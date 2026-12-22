@@ -18,6 +18,7 @@ import { drawLate, WATER_ORDER } from './drawOrder.js';
 import { freeOnUpload } from './gpuFree.js';
 import { waveNormals } from './waves.js';
 import { RoadJobs, geoOf } from './roadJobs.js';
+import { lakesK } from './paintK.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
 // a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
@@ -27,6 +28,22 @@ const POND = { deep: 0x1b3329, shallow: 0x3a5440, sand: 0x3b3526, foam: 0.12 };
 const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > z) !== (b.y > z) && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
 /* whether (x, z) is more than r from every edge */
 const clearOf = (P, x, z, r) => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], ax = a.x - x, az = a.y - z, bx = b.x - x, bz = b.y - z; if ((ax > r && bx > r) || (ax < -r && bx < -r) || (az > r && bz > r) || (az < -r && bz < -r)) continue; const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, -(ax * dx + az * dz) / (dx * dx + dz * dz || 1))), u = ax + dx * t, v = az + dz * t; if (u * u + v * v <= r * r) return false; } return true; };
+
+// RealScenery.buildLakes's points and triangles (kern/paint.cpp makes the same): { P: x, z, index, at: where each lake's points start }
+export function lakesJS(rings, step, most) {
+  const pts = [], index = [], at = [];
+  for (const flat of rings) {
+    const P = [], o = pts.length / 2; at.push(o); for (let k = 0; k < flat.length; k += 2) P.push(new THREE.Vector2(flat[k], flat[k + 1]));
+    if (P.length > 2 && P[0].equals(P[P.length - 1])) P.pop();
+    if (P.length < 3) continue;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
+    const st = Math.max(step, Math.sqrt((x1 - x0) * (z1 - z0) / most)), S = [];
+    for (let z = z0 + st / 2; z < z1; z += st) for (let x = x0 + st / 2; x < x1; x += st) if (inPoly(P, x, z) && clearOf(P, x, z, st * 0.35)) S.push([new THREE.Vector2(x, z)]);
+    const all = P.concat(S.map((h) => h[0])); for (const p of all) pts.push(p.x, p.y);
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(P, S)) { const up = (all[b].y - all[a].y) * (all[c].x - all[a].x) - (all[b].x - all[a].x) * (all[c].y - all[a].y) > 0; index.push(o + a, o + (up ? b : c), o + (up ? c : b)); }
+  }
+  at.push(pts.length / 2); return { P: Float64Array.from(pts), index: Uint32Array.from(index), at: Int32Array.from(at) };
+}
 
 // m: buildings are merged per CHUNK cell (one draw call each), hidden beyond VIEW. 2 km from Medium up: half the draws
 // (Jungfrau High 158 -> 72, Bora Bora 83 -> 38, #434), each chunk's mesh made in one go as it fills (Jungfrau High:
@@ -625,25 +642,14 @@ export class RealScenery {
   // (silty olive water over a mud bed, no surf: separate uniform values, same program). Interior points every LAKE_STEP
   // m (earcut Steiner points) carry the depth: the outline alone made every pond a 0 m shallow, all sand and foam.
   buildLakes(list) {
-    const W = this.w, H = (x, z) => W.heightAt(x, z), pos = [], dep = [], idx = [];
-    for (const [lvl, flat] of list) {
-      const P = []; for (let k = 0; k < flat.length; k += 2) P.push(new THREE.Vector2(flat[k], flat[k + 1]));
-      if (P.length < 3) continue;
-      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
-      const st = Math.max(LAKE_STEP, Math.sqrt((x1 - x0) * (z1 - z0) / LAKE_PTS)), S = [];
-      for (let z = z0 + st / 2; z < z1; z += st) for (let x = x0 + st / 2; x < x1; x += st) if (inPoly(P, x, z) && clearOf(P, x, z, st * 0.35)) S.push([new THREE.Vector2(x, z)]);
-      const all = P.concat(S.map((h) => h[0])), o = pos.length / 3;
-      for (const p of all) { pos.push(p.x, lvl + 0.05, p.y); dep.push(Math.max(0, lvl - H(p.x, p.y)) * LAKE_MURK); }
-      for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(P, S)) {
-        const up = (all[b].y - all[a].y) * (all[c].x - all[a].x) - (all[b].x - all[a].x) * (all[c].y - all[a].y) > 0;
-        idx.push(o + a, o + (up ? b : c), o + (up ? c : b));
-      }
-    }
-    if (!idx.length) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    const W = this.w, L = lakesK(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS) || lakesJS(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS), n = L.P.length / 2;
+    if (!L.index.length) return;
+    const pos = new Float32Array(n * 3), dep = new Float32Array(n), g = new THREE.BufferGeometry();
+    list.forEach(([lvl], l) => { for (let k = L.at[l]; k < L.at[l + 1]; k++) { const x = L.P[k * 2], z = L.P[k * 2 + 1]; pos[k * 3] = x; pos[k * 3 + 1] = lvl + 0.05; pos[k * 3 + 2] = z; dep[k] = Math.max(0, lvl - W.heightAt(x, z)) * LAKE_MURK; } });
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(n > 65535 ? L.index : Uint16Array.from(L.index), 1));
     const wm = W.waterMat;
     if (!wm) { g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1f4a52, roughness: 0.06, metalness: 0.1, envMapIntensity: 1 })); m.receiveShadow = true; this.group.add(m); return; } // (no World water: as before)
-    g.setAttribute('aDepth', new THREE.Float32BufferAttribute(dep, 1)); g.computeBoundingSphere();
+    g.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1)); g.computeBoundingSphere();
     const U = wm.userData.U, pal = W.loc.city ? POND : null;
     const U2 = pal ? { ...U, deepCol: { value: new THREE.Color(pal.deep) }, shallowCol: { value: new THREE.Color(pal.shallow) }, sandCol: { value: new THREE.Color(pal.sand) }, foamAmt: { value: pal.foam } } : U;
     const mat = !pal && W.layout?.mats?.water ? W.layout.mats.water : waterMaterial({ U: U2, shore: true, vdepth: true, lite: wm.userData.lite });

@@ -5,18 +5,19 @@
 import * as THREE from 'three';
 import { FOG, FOG_GLSL } from './shaders.js';
 import { makeNoise, mulberry32 } from './noise.js';
+import { puffsK } from './paintK.js';
 
 // 2x2 atlas of puff sprites. RG: normal xy, B: thickness, A: density.
 const ST = 14; // floats per puff in the source array
 let atlas = null;
-function puffAtlas() {
-  if (atlas) return atlas;
-  const T = 128, S = T * 2, data = new Uint8Array(S * S * 4), n = makeNoise(17), r = mulberry32(5);
+const PUFF = 128; // texels a puff
+export function puffPixels() {
+  const r = mulberry32(5), all = Array.from({ length: 4 }, () => { // a few overlapping blobs make a cauliflower outline
+    const blobs = [[0, -0.05, 0.36]]; for (let i = 0; i < 6; i++) { const a = r() * Math.PI * 2, d = 0.1 + r() * 0.17; blobs.push([Math.cos(a) * d, Math.sin(a) * d * 0.8 + 0.03, 0.14 + r() * 0.12]); } return blobs; });
+  const k = puffsK(PUFF, all.flat(2)); if (k) return k; // (compiled; the rest: the same without)
+  const T = PUFF, S = T * 2, data = new Uint8Array(S * S * 4), n = makeNoise(17);
   for (let v = 0; v < 4; v++) {
-    const ox = (v % 2) * T, oy = Math.floor(v / 2) * T;
-    // a few overlapping blobs make a cauliflower outline
-    const blobs = [[0, -0.05, 0.36]];
-    for (let i = 0; i < 6; i++) { const a = r() * Math.PI * 2, d = 0.1 + r() * 0.17; blobs.push([Math.cos(a) * d, Math.sin(a) * d * 0.8 + 0.03, 0.14 + r() * 0.12]); }
+    const ox = (v % 2) * T, oy = Math.floor(v / 2) * T, blobs = all[v];
     const hgt = new Float32Array(T * T);
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
       const px = (x + 0.5) / T - 0.5, py = (y + 0.5) / T - 0.5;
@@ -39,7 +40,11 @@ function puffAtlas() {
       const a = Math.min(1, Math.max(0, (h - 0.03) * 1.9)); data[i + 3] = Math.pow(a * a * (3 - 2 * a), 1.2) * 255;
     }
   }
-  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  return data;
+}
+function puffAtlas() {
+  if (atlas) return atlas;
+  const t = new THREE.DataTexture(puffPixels(), PUFF * 2, PUFF * 2, THREE.RGBAFormat);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   return (atlas = t);
 }
