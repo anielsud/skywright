@@ -11,6 +11,7 @@
 // terrain tiles (outside()); a worker has none there: NaN.
 import { RoadSurface } from './roadgrade.js';
 import { physAt } from './layout/mesh.js';
+import { GroundK, GRID, TODAY } from './groundK.js';
 
 // shared memory when there is any to share (the page cross-origin isolated, sw.js; a worker; Node), else plain
 export const canShare = () => typeof SharedArrayBuffer === 'function' && (globalThis.crossOriginIsolated !== false);
@@ -72,6 +73,11 @@ export class Ground {
   kindAt(x, z) { if (!this.chunks.size) return -1; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); if (!c || !c.m.tk) return -1; const o = (this.o2 ||= [0, 0, 0, 0]), h = physAt(c.L, c.m, c.ix, x, z, o); return h === h ? c.m.tk[o[0]] : -1; }
   layoutAt(x, z) { if (!this.chunks.size) return NaN; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); return c ? physAt(c.L, c.m, c.ix, x, z) : NaN; }
 
+  // many points at once (P: x, z pairs) -> their heights, sampleGrid's (today: sampleToday's), in compiled code (groundK.js)
+  many(P, today = false) {
+    const K = GroundK.of(this); if (K) return K.heights(P, today ? TODAY : GRID);
+    const n = P.length >> 1, H = new Float64Array(n); for (let k = 0; k < n; k++) H[k] = today ? this.sampleToday(P[k * 2], P[k * 2 + 1]) : this.sampleGrid(P[k * 2], P[k * 2 + 1]); return H;
+  }
   sampleGrid(x, z) {
     const y = this.layoutAt(x, z); if (y === y) return y; // (a baked layout chunk: its surface)
     return this.sampleToday(x, z);

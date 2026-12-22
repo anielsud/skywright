@@ -1,0 +1,82 @@
+// The larger modules' memory (kern/ground.cpp, kern/layout.cpp): a heap for what stays between calls (grids, chunks), an
+// arena for one job's working arrays (reset at the next job: nothing freed one by one), growable arrays and a number-keyed
+// hash over it. No imports: the memory grows itself.
+#pragma once
+#include "common.h"
+typedef int i32; typedef unsigned long long u64; typedef long long i64;
+extern "C" void* memcpy(void* d, const void* s, unsigned long n) { u8* a = (u8*)d; const u8* b = (const u8*)s; asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.copy 0, 0" :: "r"(a), "r"(b), "r"(n)); return d; }
+extern "C" void* memset(void* d, int c, unsigned long n) { asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.fill 0" :: "r"(d), "r"(c), "r"(n)); return d; }
+extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcpy(d, s, n); }
+
+// ---- the heap: blocks { size, free } in address order, first fit, neighbours joined on free
+struct Blk { u32 n, free, prev, pad; }; // (n: the bytes after this header; prev: the block before, 0 none)
+static u32 hTop = 0, hLast = 0;
+static bool roomTo(u32 e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
+static void* halloc(u32 n) {
+  n = (n + 15) & ~15u; if (!hTop) hTop = heap();
+  for (u32 b = hTop == heap() ? 0 : heap(); b && b < hTop; ) { Blk* B = (Blk*)b;
+    if (B->free && B->n >= n) { if (B->n >= n + 4096) { u32 c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->free = 1; C->prev = b; u32 d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; } B->free = 0; return (void*)(b + 16); }
+    b += 16 + B->n; }
+  u32 b = hTop; if (!roomTo(b + 16 + n)) __builtin_trap(); Blk* B = (Blk*)b; B->n = n; B->free = 0; B->prev = hLast; hLast = b; hTop = b + 16 + n; return (void*)(b + 16);
+}
+static void hfree(void* p) {
+  if (!p) return; u32 b = (u32)p - 16; Blk* B = (Blk*)b; B->free = 1;
+  u32 c = b + 16 + B->n; if (c < hTop && ((Blk*)c)->free) { B->n += 16 + ((Blk*)c)->n; if (hLast == c) hLast = b; else ((Blk*)(b + 16 + B->n))->prev = b; }
+  if (B->prev && ((Blk*)B->prev)->free) { u32 a = B->prev; ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
+  if (hLast == b) { hTop = b; hLast = B->prev; }
+}
+EX(halloc) void* xhalloc(u32 n) { return halloc(n); }
+EX(hfree) void xhfree(void* p) { hfree(p); }
+
+// ---- the arena: slabs kept between jobs
+struct Slab { Slab* next; u32 n; };
+static Slab *aFirst = 0, *aCur = 0; static u32 aAt = 0, aEnd = 0;
+static void aOpen(Slab* s) { aCur = s; aAt = (u32)s + 16; aEnd = (u32)s + 16 + s->n; }
+static void areset() { if (aFirst) aOpen(aFirst); }
+static void* aalloc(u32 n) {
+  n = (n + 15) & ~15u; if (aAt + n <= aEnd && aCur) { void* p = (void*)aAt; aAt += n; return p; }
+  while (aCur && aCur->next) { aOpen(aCur->next); if (aAt + n <= aEnd) { void* p = (void*)aAt; aAt += n; return p; } }
+  u32 z = n > (1u << 20) ? n : 1u << 20; Slab* s = (Slab*)halloc(z + 16); s->next = 0; s->n = z; if (aCur) aCur->next = s; else aFirst = s; aOpen(s); void* p = (void*)aAt; aAt += n; return p;
+}
+EX(aalloc) void* xaalloc(u32 n) { return aalloc(n); }
+EX(areset) void xareset() { areset(); }
+// (the arena's slabs given back: a worker's largest job isn't kept for good)
+EX(atrim) void atrim() { for (Slab* s = aFirst; s;) { Slab* n = s->next; hfree(s); s = n; } aFirst = aCur = 0; aAt = aEnd = 0; }
+template <class T> static inline T* anew(u32 n) { return (T*)aalloc(n * sizeof(T)); }
+template <class T> static inline T* azero(u32 n) { T* p = anew<T>(n); memset(p, 0, n * sizeof(T)); return p; }
+
+template <class T> struct Vec {
+  T* p = 0; int n = 0, c = 0;
+  void need(int m) { if (m <= c) return; int k = c ? c * 2 : 16; if (k < m) k = m; if (p && (u32)p + ((c * sizeof(T) + 15) & ~15u) == aAt && (u32)p + k * sizeof(T) + 16 <= aEnd) { aAt = (u32)p + ((k * sizeof(T) + 15) & ~15u); c = k; return; } /* (the arena's last: grown in place) */ T* q = anew<T>(k); if (n) memcpy(q, p, n * sizeof(T)); p = q; c = k; }
+  void push(const T& v) { T t = v; need(n + 1); p[n++] = t; }
+  T* add(int k) { need(n + k); T* q = p + n; n += k; return q; }
+  T& operator[](int i) { return p[i]; }
+  const T& operator[](int i) const { return p[i]; }
+};
+// a map from whole numbers (i64) to an int, open addressing; get: -1 when it isn't there
+struct IMap {
+  i64* k = 0; i32* v = 0; u32 m = 0; int n = 0;
+  void init(u32 want) { m = 16; while (m < want * 2) m *= 2; k = anew<i64>(m); v = anew<i32>(m); memset(v, 0xff, m * 4); n = 0; }
+  static inline u32 h(i64 x) { u64 u = (u64)x * 0x9E3779B97F4A7C15ull; return (u32)(u >> 32); }
+  u32 at(i64 x) const { u32 i = h(x) & (m - 1); while (v[i] >= 0 && k[i] != x) i = (i + 1) & (m - 1); return i; }
+  int get(i64 x) const { return m ? v[at(x)] : -1; }
+  void grow() { i64* ok = k; i32* ov = v; u32 om = m; init(m); n = 0; for (u32 i = 0; i < om; i++) if (ov[i] >= 0) { u32 j = at(ok[i]); k[j] = ok[i]; v[j] = ov[i]; n++; } }
+  void set(i64 x, int y) { if (!m) init(16); u32 i = at(x); if (v[i] < 0) { if ((u32)(n + 1) * 2 > m) { grow(); i = at(x); } n++; k[i] = x; } v[i] = y; }
+};
+// a stable merge sort (JavaScript's sort is stable): less(a, b)
+template <class T, class F> static void msort(T* a, int n, F less) {
+  for (int i = 0; i < n; i += 8) { int e = i + 8 < n ? i + 8 : n; for (int j = i + 1; j < e; j++) { T v = a[j]; int k = j - 1; while (k >= i && less(v, a[k])) { a[k + 1] = a[k]; k--; } a[k + 1] = v; } }
+  if (n <= 8) return; T* b = anew<T>(n), *s = a, *d = b;
+  for (int w = 8; w < n; w *= 2) { for (int i = 0; i < n; i += 2 * w) { int m = i + w < n ? i + w : n, e = i + 2 * w < n ? i + 2 * w : n, x = i, y = m, o = i; while (x < m && y < e) d[o++] = less(s[y], s[x]) ? s[y++] : s[x++]; while (x < m) d[o++] = s[x++]; while (y < e) d[o++] = s[y++]; } T* t = s; s = d; d = t; }
+  if (s != a) memcpy(a, s, n * sizeof(T));
+}
+
+// ---- JavaScript's arithmetic
+static inline double fl(double x) { return __builtin_floor(x); }
+static inline double jround(double x) { double r = __builtin_ceil(x); return r - 0.5 > x ? r - 1 : r; } // (Math.round)
+static inline double clampd(double v, double a, double b) { return v < a ? a : v > b ? b : v; }
+static inline double sq(double x) { return __builtin_sqrt(x); }
+// hyp of two (common.h): the largest scales to 1, the compensation is 0 at the first term
+static inline double hyp2(double a, double b) { a = ab(a); b = ab(b); double m = a > b ? a : b; if (m == 0) return 0; double q = (a > b ? b : a) / m; return sq(1 + q * q) * m; }
+static inline double hyp3(double a, double b, double c) { double v[3] = {a, b, c}; return hyp(v, 3); }
+static inline double smooth(double a, double b, double x) { double t = clampd((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }

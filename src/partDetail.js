@@ -745,6 +745,7 @@ export function strutLegs(g, spec) {
 // Glass shapes shared with the assembly pass (skinBlend.js), which seats the canopy into the body skin.
 export const FIGHTER_GLASS = [[-1.6, 0.02], [-0.8, 0.42], [0.3, 0.5], [1.4, 0.3], [2.0, 0.04]];
 const _fgc = new THREE.SplineCurve(FIGHTER_GLASS.map(([z, r]) => new THREE.Vector2(z, r))).getPoints(48);
+export const fighterGlassLine = () => _fgc.map((p) => [p.x, p.y]);
 export const fighterGlassR = (z) => { if (z <= _fgc[0].x || z >= _fgc.at(-1).x) return 0; for (let i = 1; i < _fgc.length; i++) if (_fgc[i].x >= z) { const a = _fgc[i - 1], b = _fgc[i]; return Math.max(0, a.y + (b.y - a.y) * ((z - a.x) / (b.x - a.x || 1))); } return 0; };
 // a frame bow following a glass cross-section: half-width w and height h of the section at z, from just below the base
 function bowGeo(w, h, z, rad, y0 = -0.06) {

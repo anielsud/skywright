@@ -22,6 +22,14 @@
 
 export const LEAN = { on: true, sub: 2, subMin: 0.06, many: 2 }; /* (sub: subdivision levels of edge triangles; subMin: only edges longer than this, m; many: more levels for those more than 3 layers cross) */
 const EPS = 1e-6;
+/* the lean vertices' attributes (vehicle_lean.mat's) over the buffers: positions, tangents, uv, the three vec4s, and with win the second map's uv */
+export const LEAN_ATTRS = (win) => [
+  { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
+  { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
+  { slot: 'uv0', type: 'f32x2', buffer: win ? 4 : 2, offset: 0, stride: 8 },
+  { slot: 'uv1', type: 'f32x2', buffer: 2, offset: 0, stride: 8 },
+  ...[0, 1, 2].map((k) => ({ slot: 'custom' + k, type: 'f32x4', buffer: 3, offset: 16 * k, stride: 48 })),
+];
 
 /* one layer's record (liveries.js compile: 6 RGBA32F texels a row) */
 export function layersOf(data, n) {
@@ -219,12 +227,5 @@ export function* bakeSteps(src, mat, liv, full, lod, rt) {
   /* the buffers (vehicle_lean.mat's attributes) */
   const n = V.n, pos = new Float32Array(V.P), tan = new Int16Array(n * 4), uv = new Float32Array(V.T), cu = new Float32Array(n * 12), uv2 = src.T2 ? new Float32Array(V.T2) : null; /* (T2: a second map's uv, the windows) */
   for (let i = 0; i < n; i++) { quat(V.N[i * 3], V.N[i * 3 + 1], V.N[i * 3 + 2], tan, i * 4); for (let k = 0; k < 4; k++) { cu[i * 12 + k] = V.c0[i * 4 + k]; cu[i * 12 + 4 + k] = V.c1[i * 4 + k]; cu[i * 12 + 8 + k] = V.c2[i * 4 + k]; } }
-  const attributes = [
-    { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
-    { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
-    { slot: 'uv0', type: 'f32x2', buffer: uv2 ? 4 : 2, offset: 0, stride: 8 },
-    { slot: 'uv1', type: 'f32x2', buffer: 2, offset: 0, stride: 8 },
-    ...[0, 1, 2].map((k) => ({ slot: 'custom' + k, type: 'f32x4', buffer: 3, offset: 16 * k, stride: 48 })),
-  ];
-  return { buffers: [pos, tan, uv, cu, ...(uv2 ? [uv2] : [])], attributes, n, full: fullR, lod: lodR, stats };
+  return { buffers: [pos, tan, uv, cu, ...(uv2 ? [uv2] : [])], attributes: LEAN_ATTRS(!!uv2), n, full: fullR, lod: lodR, stats };
 }

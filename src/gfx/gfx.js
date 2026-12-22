@@ -528,9 +528,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
        the world boxes a drawable is tested by (flat x0 y0 z0 x1 y1 z1, ...); which drawables' occluders count; damaged
        buildings' keys (reset: none damaged first) */
     occConfig({ on, r, max, corners, tile, x0, z0 }) { P.begin(OP.OCC_CONFIG, 0, 48).u32(on ? 1 : 0).u32(max).u32(corners).u32(0).f64(r).f64(tile).f64(x0).f64(z0).end(); },
-    occBoxes(drawable, L) {
+    occBoxes(drawable, L, key = null) { /* (key: a box's damage key, dk, as a number) */
       P.begin(OP.OCC_BOXES, 0, 8 + 152 * L.length).u32(drawable).u32(L.length);
-      for (const o of L) { P.f64(o.x).f64(o.y).f64(o.z).f64(o.ux).f64(o.uz).f64(o.hl).f64(o.hw).f64(o.hh).f64(o.r).f64(o.a); for (let k = 0; k < 7; k++) P.f64(o.b[k]); P.i32(o.ti).i32(o.tj).u32(o.ord).u32(o.dk || 0); }
+      for (const o of L) { P.f64(o.x).f64(o.y).f64(o.z).f64(o.ux).f64(o.uz).f64(o.hl).f64(o.hw).f64(o.hh).f64(o.r).f64(o.a); for (let k = 0; k < 7; k++) P.f64(o.b[k]); P.i32(o.ti).i32(o.tj).u32(o.ord).u32(key ? key(o.dk) : o.dk || 0); }
       P.end();
     },
     occDraw(drawable, boxes) { const n = Math.floor(boxes.length / 6); P.begin(OP.OCC_DRAW, 0, 8 + 48 * n).u32(drawable).u32(n); for (let k = 0; k < n * 6; k++) P.f64(boxes[k]); P.end(); },

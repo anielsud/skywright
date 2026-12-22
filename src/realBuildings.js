@@ -16,6 +16,7 @@ import { FACADE_CUT } from './cityBuild.js';
 import { waterMaterial } from './shaders.js';
 import { drawLate, WATER_ORDER } from './drawOrder.js';
 import { freeOnUpload } from './gpuFree.js';
+import { waveNormals } from './waves.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
 // a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
@@ -717,11 +718,7 @@ export class RealScenery {
     const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
     const cx = c.getContext('2d'), img = cx.createImageData(s, s), rr = mulberry32(17), wv = [];
     for (let k = 0; k < 24; k++) { const f = 1 + Math.floor(rr() ** 1.5 * 12), a = (rr() - 0.5) * 2.2; wv.push([Math.round(Math.sin(a) * f) || 1, Math.round(Math.cos(a) * f * 1.6), 1 / f, rr() * 6.28]); }
-    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-      let ddx = 0, ddy = 0; for (const [kx, ky, am, ph] of wv) { const cs = Math.cos((2 * Math.PI * (kx * x + ky * y)) / s + ph) * am; ddx += cs * kx; ddy += cs * ky; }
-      const n = new THREE.Vector3(-ddx * 0.05, -ddy * 0.05, 1).normalize(), k = (y * s + x) * 4;
-      img.data[k] = (n.x * 0.5 + 0.5) * 255; img.data[k + 1] = (n.y * 0.5 + 0.5) * 255; img.data[k + 2] = (n.z * 0.5 + 0.5) * 255; img.data[k + 3] = 255;
-    }
+    waveNormals(img.data, s, wv, 0.05);
     cx.putImageData(img, 0, 0);
     const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
     const mat = new THREE.MeshStandardMaterial({ color: this.w.loc.river?.color ?? 0x3a5a50, roughness: 0.3, metalness: 0, normalMap: nt, normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 0.5 });

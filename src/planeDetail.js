@@ -23,6 +23,7 @@ import { addCrew } from './crew.js';
 import { crewLodGeos, CREW_LOD_ERR } from './crewLod.js';
 import { routeGear, routeStruts } from './gearRoute.js';
 import { assembleCar } from './carDetail.js';
+import { hitK, rayTri } from './rayK.js';
 import { fitOut } from './fitOut.js';
 import { keepOutGen, interiorOf, wellDepth, WELL_SLACK } from './interior.js';
 import { bikeSync, wireRiders, riderInput } from './bikeParts.js';
@@ -67,7 +68,7 @@ function chunks(g) {
   }
   accel.set(g, ch); return ch;
 }
-function cast(meshes, from, dir, far = Infinity, both = false) {
+export function cast(meshes, from, dir, far = Infinity, both = false) {
   rc.set(from, dir);
   let best = null, bestD = far;
   for (const m of meshes) {
@@ -76,6 +77,13 @@ function cast(meshes, from, dir, far = Infinity, both = false) {
     if (!rc.ray.intersectsSphere(_sph) || rc.ray.distanceToPoint(_sph.center) > _sph.radius) continue;
     _inv.copy(m.matrixWorld).invert(); _ray.copy(rc.ray).applyMatrix4(_inv);
     const pos = g.attributes.position, idx = g.index, cull = !both && m.material.side === THREE.FrontSide;
+    const K = hitK(g, _ray, m.matrixWorld.elements, from, cull, bestD); if (K === null) continue; // (compiled: rayK.js; else the loop below)
+    if (K) { // (its nearest hit nearer than the best so far)
+      const i = rayTri.t * 3, i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2; _a.fromBufferAttribute(pos, i0); _b.fromBufferAttribute(pos, i1); _c.fromBufferAttribute(pos, i2);
+      bestD = K[38]; best = { p: V(K[35], K[36], K[37]), n: _b.clone().sub(_a).cross(_c.clone().sub(_a)).applyMatrix3(_m3.getNormalMatrix(m.matrixWorld)).normalize(), d: bestD, m };
+      const u1 = g.attributes.uv1; if (u1) best.uv1 = THREE.Triangle.getInterpolation(_hit.set(K[32], K[33], K[34]), _a, _b, _c, _u0.fromBufferAttribute(u1, i0), _u1.fromBufferAttribute(u1, i1), _u2.fromBufferAttribute(u1, i2), new THREE.Vector2());
+      continue;
+    }
     for (const c of chunks(g)) {
       if (!_ray.intersectsBox(c.box)) continue;
       for (let t = c.t0; t < c.t1; t++) {

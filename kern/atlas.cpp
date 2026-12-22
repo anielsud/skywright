@@ -1,0 +1,89 @@
+// The lean facade atlas baked from the packed one (src/gfx/layers/leanAtlas.js says what and why, and is its JavaScript twin): a layer
+// in two passes, `base` (its texels at level 0) and `rest` (the dark edges and the mips), the rooms behind the windows
+// painted between them by the page where a tier has them. The same bytes (tools/test/atlask.js).
+#include "mem.h"
+
+struct Atlas { // (doubles first; fieldwise from atlasK.js)
+  double rs, bandV, reliefK, reliefUp, reliefLeft, winT; const double* s2l; const u8 *l2s, *src, *cutA, *nrm; const float* codes; u8* arr; float* lc; u8** mip; const i32* size; const double* far; const i32* f0;
+  float *bl, *wl, *M, *T, *A; u8 *win, *cls, *cur, *nx; i32* out; i32 w, n, cp, pd, nmip, ncell, cells, rim0, rim0g, rimMin, edgeA, awn;
+};
+static inline u8 enc(const Atlas& S, double l) { return S.l2s[(int)jround(lo(1, hi(0, l)) * 4095)]; }
+static inline double sqw(double x, double d) { return x - fl(x) >= d ? 1 : 0; }
+static double detail(int kind, double u, double v) { // (leanAtlas.js DETAIL: 1 band, 2 corn)
+  if (kind == 1) return v < 0.22 ? 0.62 : v > 0.78 ? 1.18 : 1;
+  return v < 0.06 ? (0.72 + 0.28 * sqw(u * 12, 0.5)) * 0.85 : v < 0.2 ? 1 - 0.35 * (1 - sqw(u * 4, 0.14)) : v < 0.23 ? 0.55 : 1.08;
+}
+static inline double shade(const Atlas& S, int i) { const u8* a = S.nrm + i; double nx = (a[0] - 128) / 127.0, ny = (a[1] - 128) / 127.0, nz = hi(0.3, (a[2] - 128) / 127.0); return hi(0.35, 1 + S.reliefK * (S.reliefUp * ny - S.reliefLeft * nx) / nz); }
+
+EX(atlas) Atlas* atlas(int bytes) { areset(); (void)bytes; return azero<Atlas>(1); }
+EX(sizes) int sizes() { return sizeof(Atlas); }
+EX(begin) void begin(Atlas* S) { int n = S->n * S->n; S->bl = anew<float>(n * 3); S->wl = anew<float>(n * 3); S->M = anew<float>(n); S->T = anew<float>(n); S->A = anew<float>(n); S->win = anew<u8>(n); S->cls = anew<u8>(n); S->cur = anew<u8>(n); S->nx = anew<u8>(n); S->out = anew<i32>(n * 2);
+  i32* f = anew<i32>(S->n + 1); for (int x = 0; x <= S->n; x++) f[x] = (int)fl(x * S->rs + 1e-6); S->f0 = f; }
+
+// layer L (kind: 0 a code's own, 1 band, 2 corn, 3 awn; c its code; cut: a cut-out cell). Returns 1 when it has window texels
+EX(base) int base(Atlas* Sp, int L, int kind, int c, int cut) {
+  const Atlas& S = *Sp; const int N = S.n, NN = N * N, w = S.w, x0 = (c % 8) * S.cp + S.pd, y0 = (7 - (c >> 3)) * S.cp + S.pd, *F0 = S.f0; const float* q = S.codes + (S.ncell + c) * 4; const double cz = q[2], cw = q[3];
+  const bool selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, RK = S.nrm != 0; double tw = 0, wm = 0, mean[3] = { 0, 0, 0 }; int any = 0;
+  for (int y = 0; y < N; y++) { const int ys = kind == 1 ? (int)fl(y * S.bandV) : y, ya = F0[ys], yb = F0[ys] + 1 > F0[ys + 1] ? F0[ys] + 1 : F0[ys + 1]; const double v = (y + 0.5) / N;
+    for (int x = 0; x < N; x++) {
+      const int p = y * N + x, xa = F0[x], xb = xa + 1 > F0[x + 1] ? xa + 1 : F0[x + 1]; u8* o = S.arr + (L * NN + p) * 4; double lin[3] = { 0, 0, 0 }, al = 0, ca = 0, sf = 0; int n = 0;
+      for (int yy = ya; yy < yb; yy++) for (int xx = xa; xx < xb; xx++) { int i = ((y0 + yy) * w + x0 + xx) * 4; for (int j = 0; j < 3; j++) lin[j] += S.s2l[S.src[i + j]]; al += S.src[i + 3]; if (S.cutA) ca += S.cutA[i + 3]; if (RK) sf += shade(S, i); n++; }
+      if (n > 1) { for (int j = 0; j < 3; j++) lin[j] /= n; al = jround(al / n); ca /= n; }
+      if (RK) { double f = sf / n; for (int j = 0; j < 3; j++) lin[j] = lo(1, lin[j] * f); }
+      const double u = (x + 0.5) / N;
+      if (kind == 1 || kind == 2) { double f = detail(kind, u, v); for (int j = 0; j < 3; j++) lin[j] = lo(1, lin[j] * f); }
+      if (kind == 3) { static const double AK[3] = { 0.8, 0.78, 0.72 };
+        if (v > 0.656 && v < 0.82) { double k = 0.85 + 0.15 * smooth(0.656, 0.7, v), st = sqw(u * 7, 0.5); for (int j = 0; j < 3; j++) lin[j] = (st ? AK[j] : 0.8) * k; al = st ? 128 : 255; }
+        else if (v > 0.5 && v <= 0.656 && al >= 128) { double k = 0.55 + 0.45 * smooth(0.5, 0.656, 1.156 - v); for (int j = 0; j < 3; j++) lin[j] *= k; } }
+      const double a = al / 255, m = lo(1, hi(0, 1 - 2 * a)), k = (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)), t = lo(1, hi(0, 2 * a - 1));
+      for (int j = 0; j < 3; j++) { mean[j] += lin[j]; S.wl[p * 3 + j] = (float)(lin[j] * k); double l = lin[j] * k; if (!selfLit && m > 0.01) l = 0.015; if (glass && m > 0.5) l = 0.09; S.bl[p * 3 + j] = (float)l; o[j] = enc(S, l); }
+      o[3] = glass && m > 0.01 ? (m > 0.5 ? 0 : 128) : (u8)al; if (cut) o[3] = ca < 128 ? 0 : (u8)hi(128, al);
+      S.M[p] = (float)m; S.T[p] = (float)t; S.A[p] = (float)(o[3] / 255.0); any |= S.M[p] > 0.01; tw += t; wm += m;
+    } }
+  if (!kind) { float* l = S.lc + c * 4; l[0] = (float)cz; l[1] = (float)cw; l[2] = (float)(tw / NN); l[3] = (float)(wm / NN); l += S.cells * 4; for (int j = 0; j < 3; j++) l[j] = (float)(mean[j] / NN); l[3] = 0; }
+  else if (kind == 3) S.lc[(S.cells + c) * 4 + 3] = L;
+  return any;
+}
+// the texels of cls (s x s) within r steps of a 0 (4-neighbours, repeat wrap), into S.out
+static int rim(const Atlas& S, const u8* cls, int s, int r) {
+  int n = 0; u8 *cur = S.cur, *nx = S.nx; memcpy(cur, cls, s * s);
+  for (int k = 0; k < r; k++) { memcpy(nx, cur, s * s);
+    for (int Y = 0; Y < s; Y++) { const u8 *c = cur + Y * s, *u = cur + ((Y + 1) % s) * s, *d = cur + ((Y + s - 1) % s) * s; for (int X = 0; X < s; X++) if (c[X] && !(c[X + 1 < s ? X + 1 : 0] & c[X ? X - 1 : s - 1] & u[X] & d[X])) { nx[Y * s + X] = 0; S.out[n++] = Y * s + X; } }
+    u8* t = cur; cur = nx; nx = t; }
+  return n;
+}
+static bool bar(const u8* w, int s, int p, int b) { int X = p % s, Y = p / s; auto hit = [&](int dx, int dy) { for (int k = 1; k <= b; k++) if (w[((Y + dy * k + s) % s) * s + (X + dx * k + s) % s]) return true; return false; }; return (hit(1, 0) && hit(-1, 0)) || (hit(0, 1) && hit(0, -1)); }
+EX(rest) void rest(Atlas* Sp, int L, int c, int cut) {
+  const Atlas& S = *Sp; const int N = S.n, NN = N * N; const double cz = S.codes[(S.ncell + c) * 4 + 2]; const bool selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, RK = S.nrm != 0; const u8 dark = enc(S, 0.015);
+  if (!selfLit && !cut) {
+    for (int p = 0; p < NN; p++) { S.win[p] = S.M[p] > 0.01; S.cls[p] = glass ? S.M[p] > 0.5 : !S.win[p]; }
+    int n = rim(S, S.cls, N, glass ? S.rim0g : S.rim0); for (int i = 0; i < n; i++) { int p = S.out[i]; if (!glass && bar(S.win, N, p, 3)) continue; u8* o = S.arr + (L * NN + p) * 4; o[0] = o[1] = o[2] = dark; o[3] = glass ? 128 : S.edgeA; }
+  }
+  for (int li = 0; li < S.nmip; li++) {
+    const int s = S.size[li]; const bool last = li == S.nmip - 1; const double f = (double)N / s, rf = RK ? S.far[li] : 1; u8* out = S.mip[li]; memset(S.cls, 0, s * s);
+    for (int Y = 0; Y < s; Y++) for (int X = 0; X < s; X++) {
+      int ya = (int)fl(Y * f), yb = (int)fl((Y + 1) * f), xa = (int)fl(X * f), xb = (int)fl((X + 1) * f), cn = 0, sw = 0, nw = 0; double sm = 0, st = 0, sa = 0, b[3] = { 0, 0, 0 }, ww[3] = { 0, 0, 0 }, bw[3] = { 0, 0, 0 };
+      for (int y = ya; y < yb; y++) for (int x = xa; x < xb; x++) {
+        int p = y * N + x; double m = S.M[p]; cn++; sm += m; sa += S.A[p]; if (m <= 0.01) { st += S.T[p]; sw++; for (int j = 0; j < 3; j++) ww[j] += S.wl[p * 3 + j]; }
+        double wk = RK && m > 0.01 && !glass && !selfLit ? rf : 1; for (int j = 0; j < 3; j++) b[j] += S.bl[p * 3 + j] * wk; if (RK && m > 0.01) { nw++; for (int j = 0; j < 3; j++) bw[j] += S.bl[p * 3 + j] * wk; }
+      }
+      u8* o = out + ((L * s + Y) * s + X) * 4; double W = sm / cn;
+      if (last || selfLit || cut) { for (int j = 0; j < 3; j++) o[j] = enc(S, b[j] / cn); o[3] = (u8)jround(255 * sa / cn); continue; }
+      if (W >= (glass ? 0.5 : S.winT) || !sw) { if (nw && !glass) for (int j = 0; j < 3; j++) o[j] = enc(S, bw[j] / nw); else o[0] = o[1] = o[2] = enc(S, glass ? 0.09 : 0.015); o[3] = 0; S.cls[Y * s + X] = 1; }
+      else { for (int j = 0; j < 3; j++) o[j] = enc(S, ww[j] / sw); o[3] = (u8)(128 + jround(127 * (st / sw))); }
+    }
+    if (selfLit || cut || last || s < S.rimMin) continue;
+    if (!glass) for (int p = 0; p < s * s; p++) S.win[p] = !S.cls[p];
+    int n = rim(S, glass ? S.cls : S.win, s, 1); for (int i = 0; i < n; i++) { int p = S.out[i]; if (!glass && bar(S.cls, s, p, 2)) continue; u8* o = out + (L * s * s + p) * 4; o[0] = o[1] = o[2] = dark; o[3] = glass ? 128 : S.edgeA; }
+  }
+}
+// ---- the packed atlas (src/buildings.js packAtlas): the colour with the window and tint masks in its alpha, rows bottom up
+EX(pack) void pack(const u8* col, const u8* d, int W, int H, u8* out) {
+  for (int y = 0; y < H; y++) { const u8 *c = col + y * W * 4, *e = d + y * W * 4; u8* o = out + (H - 1 - y) * W * 4; for (int x = 0; x < W * 4; x += 4) { o[x] = c[x]; o[x + 1] = c[x + 1]; o[x + 2] = c[x + 2]; o[x + 3] = (u8)hi(0, lo(255, jround(127.5 + 0.5 * e[x + 1] - 0.5 * e[x]))); } }
+}
+// the relief painted as heights (h: rgba, where its alpha is) into the normal picture n (paintAtlas's Sobel pass)
+EX(relief) void relief(const u8* h, u8* n, int W, int H, double k) {
+  auto at = [&](int i) { return h[i * 4 + 3] ? (double)h[i * 4] : 128.0; };
+  for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++) { const int i = y * W + x; if (!(h[i * 4 + 3] | h[i * 4 - 1] | h[i * 4 + 7] | h[(i - W) * 4 + 3] | h[(i + W) * 4 + 3])) continue;
+    const double dx = (at(i + 1) - at(i - 1)) * k / 255 * 40, dy = (at(i - W) - at(i + W)) * k / 255 * 40, v[3] = { dx, dy, 1 }, l = hyp(v, 3); n[i * 4] = (u8)jround((-dx / l * 0.5 + 0.5) * 255); n[i * 4 + 1] = (u8)jround((-dy / l * 0.5 + 0.5) * 255); n[i * 4 + 2] = (u8)jround((1 / l * 0.5 + 0.5) * 255); }
+}

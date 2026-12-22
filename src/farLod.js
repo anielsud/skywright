@@ -2,6 +2,7 @@
 // under a pixel (the airport's terminal and hangars, its parked airliners, the pattern-flying Kestrel).
 import * as THREE from 'three';
 import { Builder, C } from './buildings.js';
+import { outlineK } from './vehicleK.js';
 
 // near/far switch: `near` drawn within `dist` (metres from `centre`, in this object's frame; at the flight camera's 60°
 // field of view: a zoomed-in camera switches further out), `far` beyond, a 5% margin either way so it doesn't flicker
@@ -38,7 +39,8 @@ export function* standInGen(objs, root, minSize = 0.8) {
       if (!c.isMesh || !c.visible || c.userData.isDisc || !c.geometry?.attributes.position) return;
       m.multiplyMatrices(toPart, c.matrixWorld);
       const A = c.geometry.attributes.position, step = Math.max(1, Math.floor(A.count / 1500));
-      for (let k = 0; k < A.count; k += step) { v.fromBufferAttribute(A, k).applyMatrix4(m); P.push(v.x, v.y, v.z); }
+      const pa = A.isInterleavedBufferAttribute || A.normalized || A.itemSize !== 3 ? null : A.array;
+      for (let k = 0; k < A.count; k += step) { if (pa) v.set(pa[k * 3], pa[k * 3 + 1], pa[k * 3 + 2]); else v.fromBufferAttribute(A, k); v.applyMatrix4(m); P.push(v.x, v.y, v.z); }
       const mat = Array.isArray(c.material) ? c.material[0] : c.material; if (!mat?.color || mat.transparent) return;
       const ar = area(c.geometry) * Math.abs(c.matrixWorld.determinant()) ** (2 / 3), t = mapAvg(mat.map); // (its surface, in the colour it's drawn: the material's times its texture's average)
       // glossy paint mirrors the sky, and a far plane is seen at a low angle: lighter and bluer than its colour (the
@@ -53,7 +55,7 @@ export function* standInGen(objs, root, minSize = 0.8) {
     for (let k = 0; k < P.length; k += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], P[k + a]); hi[a] = Math.max(hi[a], P[k + a]); }
     const ext = [0, 1, 2].map((a) => hi[a] - lo[a]); if (Math.max(...ext) < minSize) continue;
     const a = ext.indexOf(Math.min(...ext)), u = (a + 1) % 3, w = (a + 2) % 3; // (u, w, a) right-handed
-    let H = hull2(P, u, w);
+    let H = outlineK(P, u, w) || hull2(P, u, w); /* (compiled; below, its JavaScript) */
     while (H.length > 8) { // drop the corner that changes the outline least
       let bi = 0, ba = Infinity;
       for (let i = 0; i < H.length; i++) { const p = H[(i + H.length - 1) % H.length], q = H[i], r = H[(i + 1) % H.length], ar = Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])); if (ar < ba) { ba = ar; bi = i; } }
@@ -72,6 +74,9 @@ const RGB = ['r', 'g', 'b'], SKY = [0.58, 0.66, 0.76], GLOSS = 0.35;
 const _col = new THREE.Color(), _tri = new THREE.Triangle(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 function area(g) {
   const A = g.attributes.position, I = g.index, n = I ? I.count : A.count; let s = 0;
+  if (!A.isInterleavedBufferAttribute && !A.normalized && A.itemSize === 3) { const p = A.array, ix = I?.array;
+    for (let k = 0; k + 2 < n; k += 3) { const i = (ix ? ix[k] : k) * 3, j = (ix ? ix[k + 1] : k + 1) * 3, l = (ix ? ix[k + 2] : k + 2) * 3, ax = p[i] - p[j], ay = p[i + 1] - p[j + 1], az = p[i + 2] - p[j + 2], bx = p[l] - p[j], by = p[l + 1] - p[j + 1], bz = p[l + 2] - p[j + 2], x = by * az - bz * ay, y = bz * ax - bx * az, z = bx * ay - by * ax; s += Math.sqrt(x * x + y * y + z * z) * 0.5; }
+    return s; }
   for (let k = 0; k + 2 < n; k += 3) { const i = I ? I.getX(k) : k, j = I ? I.getX(k + 1) : k + 1, l = I ? I.getX(k + 2) : k + 2; s += _tri.set(_a.fromBufferAttribute(A, i), _b.fromBufferAttribute(A, j), _c.fromBufferAttribute(A, l)).getArea(); }
   return s;
 }
@@ -82,14 +87,14 @@ function mapAvg(t) {
   if (_avg.has(t)) return _avg.get(t);
   let c = null;
   try {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 8; const g = cv.getContext('2d'); g.drawImage(t.image, 0, 0, 8, 8);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 8; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(t.image, 0, 0, 8, 8);
     const d = g.getImageData(0, 0, 8, 8).data, s = [0, 0, 0]; for (let k = 0; k < d.length; k += 4) for (let i = 0; i < 3; i++) s[i] += d[k + i] / 255 / 64;
     c = new THREE.Color().setRGB(s[0], s[1], s[2], t.colorSpace === THREE.SRGBColorSpace ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace);
   } catch { c = null; }
   _avg.set(t, c); return c;
 }
 // convex hull (counter-clockwise) of the points' (u, w) coordinates: Andrew's monotone chain
-function hull2(P, u, w) {
+export function hull2(P, u, w) {
   const pts = []; for (let k = 0; k < P.length; k += 3) pts.push([P[k + u], P[k + w]]);
   pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
   const cross = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]), lo = [], up = [];

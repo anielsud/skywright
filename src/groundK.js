@@ -1,0 +1,49 @@
+// The ground (ground.js Ground) in compiled code (kern/ground.cpp): many heights a call, bit for bit Ground's own. It keeps
+// its own copy of the grids and the road index (7 MB at Low in New York), put in once, and of the baked layout's chunks
+// that were asked about lately (CHUNKS of them), put in when a call's points are over them.
+import { WASM } from '../vendor/kern/ground.js';
+import { instance, putIn, outOf } from './kernMod.js';
+
+const CHUNKS = 48; // (chunks held: ~0.5-1 MB each)
+export const GRID = 0, TODAY = 1, MESH = 2, COARSE = 3; // (Ground.sampleGrid, sampleToday, meshH, sampleCoarse)
+const akey = (i, j) => (i + 32768) * 65536 + (j + 32768);
+
+export class GroundK {
+  // G: a Ground; null from of(): no compiled code here
+  static of(G) {
+    const k = G.kern; if (k && k.Hh === G.Hh && k.rs === G.rs && k.cityD === G.cityD && k.H === G.H) return k;
+    const E = instance('ground', WASM); return (G.kern = E ? new GroundK(G, E) : null);
+  }
+  constructor(G, E) {
+    this.G = G; this.E = E; this.H = G.H; this.Hh = G.Hh; this.rs = G.rs; this.cityD = G.cityD; this.slots = []; this.at = new Map(); this.use = 0;
+    const p = (A) => (A ? putIn(E, A) : 0), D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
+    const g = [G.H, G.Hh, D?.L, D?.t].map(p); E.areset();
+    E.groundSet(putIn(E, F(G.half, G.step, G.hStep || 1, G.lsize || 1, D?.st || 1), E.aalloc), putIn(E, I(G.N, G.hR || 0, D?.R || 0), E.aalloc), ...g);
+    const R = G.rs; if (!R) return;
+    const jd = [], jn = [], jo = [], jt = [], ck = [], cl = [];
+    for (const B of R.jb || []) { jd.push(...B.bb, B.y ?? 0); jn.push(B.flat ? 1 : 0, B.box.length / 2, B.tris.length, B.hy.length); for (const a of [B.box, B.ey, B.vtx, B.hy]) for (let i = 0; i < a.length; i++) jd.push(a[i]); for (let i = 0; i < B.box.length / 2; i++) jo.push(B.open[i] ? 1 : 0); for (let i = 0; i < B.tris.length; i++) jt.push(B.tris[i]); }
+    for (const [c, L] of R.jcell) for (const b of L) { ck.push(c); cl.push(b); } // (a cell's boxes together, in order)
+    const a = [R.seg, R.start, R.ids, R.cs, R.sf, Float64Array.from(jd)].map(p), o = p(Uint8Array.from(jo)), t = p(Int32Array.from(jt)), l = p(Int32Array.from(cl));
+    E.roadsSet(putIn(E, F(R.half, R.S, R.cell, R.B), E.aalloc), putIn(E, I(R.nC, (R.jb || []).length, ck.length), E.aalloc), ...a, putIn(E, Int32Array.from(jn), E.aalloc), o, t, putIn(E, Int32Array.from(ck), E.aalloc), l);
+  }
+  // the layout's chunks over a box put in (those dropped or changed since taken out)
+  chunksOver(x0, z0, x1, z1) {
+    const G = this.G, S = G.lsize, E = this.E; this.use++;
+    for (const [k, s] of this.at) if (G.chunks.get(k) !== s.c) this.out(k, s);
+    if (!G.chunks.size || !S) return;
+    for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) {
+      const k = akey(i, j), c = G.chunks.get(k); if (!c) continue; let s = this.at.get(k); if (s) { s.use = this.use; continue; }
+      if (this.at.size >= CHUNKS) { let o = null; for (const [q, e] of this.at) if (e.use !== this.use && (!o || e.use < o[1].use)) o = [q, e]; if (o) this.out(...o); }
+      const P = [c.m.pos, c.m.phys, c.m.idx, c.ix.start, c.ix.list].map((A) => putIn(E, A)); if (c.m.tk) P.push(putIn(E, c.m.tk)); let q = 0; while (this.slots[q]) q++;
+      this.slots[q] = s = { c, q, P, use: this.use }; this.at.set(k, s); E.chunkSet(q, i, j, c.L.x0, c.L.z0, c.ix.nc, P[0], P[1], P[2], P[3], P[4], P[5] || 0); }
+  }
+  out(k, s) { this.E.chunkOut(s.q); for (const p of s.P) this.E.hfree(p); this.slots[s.q] = null; this.at.delete(k); }
+  // P: x, z pairs -> each one's height (mode: above); past the grids Ground.outside's, NaN without one
+  heights(P, mode = GRID) {
+    const n = P.length >> 1, E = this.E, G = this.G; if (!n) return new Float64Array(0);
+    if (mode === GRID && G.chunks.size) { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (let k = 0; k < n; k++) { const x = P[k * 2], z = P[k * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } this.chunksOver(x0, z0, x1, z1); }
+    E.areset(); const p = putIn(E, P instanceof Float64Array ? P : Float64Array.from(P), E.aalloc), o = E.aalloc(n * 8); E.heights(p, n, o, mode); const H = outOf(E, Float64Array, o, n);
+    if (G.outside) for (let k = 0; k < n; k++) if (H[k] !== H[k]) H[k] = G.outside(P[k * 2], P[k * 2 + 1]);
+    return H;
+  }
+}

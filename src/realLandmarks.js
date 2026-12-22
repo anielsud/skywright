@@ -27,6 +27,7 @@ function rod(M, a, b, r0, r1, seg, cell) {
 }
 
 const LM_CELL = 200, NO_BOXES = []; // (Landmarks.hit's grid)
+const deckCell = (i, j) => (i + 32768) * 65536 + (j + 32768); // (a 30 m cell's key in Landmarks.decks)
 export class Landmarks {
   constructor(world, D, group) {
     this.w = world; this.D = D; this.group = group;
@@ -54,7 +55,7 @@ export class Landmarks {
 
   // ---------------- bridge decks as ground ----------------
   buildDecks() {
-    this.decks = new Map();
+    this.decks = new Map(); /* (30 m cell -> the deck segments over it) */
     for (const rd of this.w.net?.roads || []) {
       if (!rd.bridge || !rd.real) continue;
       const P = rd.pts, hw = rd.width / 2 + 1.2;
@@ -64,13 +65,13 @@ export class Landmarks {
         if (Math.min(a.y, b.y) - Math.max(this.w.sampleGrid(a.x, a.z), this.w.sampleGrid(b.x, b.z), this.w.waterLevel) < 2) continue; // at ground level: the ground does
         const seg = [a.x, a.y, a.z, b.x, b.y, b.z, hw];
         const k0 = Math.floor((Math.min(a.x, b.x) - hw) / 30), k1 = Math.floor((Math.max(a.x, b.x) + hw) / 30), j0 = Math.floor((Math.min(a.z, b.z) - hw) / 30), j1 = Math.floor((Math.max(a.z, b.z) + hw) / 30);
-        for (let x = k0; x <= k1; x++) for (let z = j0; z <= j1; z++) { const k = x + ',' + z; let arr = this.decks.get(k); if (!arr) this.decks.set(k, (arr = [])); arr.push(seg); }
+        for (let x = k0; x <= k1; x++) for (let z = j0; z <= j1; z++) { const k = deckCell(x, z); let arr = this.decks.get(k); if (!arr) this.decks.set(k, (arr = [])); arr.push(seg); }
       }
     }
   }
   // the deck height under (x, z) if it is at or below y + 4 (y: the aircraft's height), else null
   deckAt(x, z, y = Infinity) {
-    const arr = this.decks.get(Math.floor(x / 30) + ',' + Math.floor(z / 30)); if (!arr) return null;
+    const arr = this.decks.get(deckCell(Math.floor(x / 30), Math.floor(z / 30))); if (!arr) return null;
     let best = null;
     for (const s of arr) {
       const dx = s[3] - s[0], dz = s[5] - s[2], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[2]) * dz) / L2));
