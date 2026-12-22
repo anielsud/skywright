@@ -263,7 +263,7 @@ export function startAt(S, name, start) {
   const at = s.at ? s.at(0) : s.pos;
   // (the trees round it: Flora grows them near the camera; a fixed amount of work per call, not 100 ms of it, so how far
   // it gets doesn't depend on the machine: stepClock.js)
-  if (w.flora?.update) stepping(() => { for (let i = 0; i < 60; i++) { w.flora.update(at, 100); if (!w.flora.queue?.some((q) => q.d < 400)) break; } });
+  if (w.flora?.update) stepping(() => { for (let i = 0; i < 60; i++) { w.flora.update(at, 100); if (!w.flora.grove?.left(400)) break; } });
   ac.spawn(S.F.env, at, s.heading);
   for (let i = 0; i < 60; i++) { ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0 }); ac.brake = 1; ac.step(DT, S.F.env); }
   const f = new S.THREE.Vector3(0, 0, -1).applyQuaternion(ac.q), ax = new S.THREE.Vector3(-Math.sin(s.heading), 0, -Math.cos(s.heading)), g = w.groundAt(ac.x.x, ac.x.z);

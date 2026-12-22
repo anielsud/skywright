@@ -475,6 +475,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       for (const q of blocks) { const b = q.box; P.u32(q.first).u32(q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
       P.end();
     },
+    /* (nb blocks as the core reads them: 8 words each, u32 first, count, f32 low corner, high corner; kern/grove.h writes them) */
+    instanceBlocksRaw(instances, words, nb, far = 0) { P.begin(OP.INSTANCES_BLOCKS, 0, 16 + 32 * nb).u32(instances).u32(nb).f32(far).u32(0).f32block(words, 0, 8 * nb).end(); },
     instanceCount(instances, count) { api.onInstances?.(instSet.get(instances), 0, count); P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
     instanceBounds(instances, aabb) { P.begin(OP.INSTANCES_BOUNDS).u32(instances).f32s(aabb.center, 3).f32s(aabb.half, 3).end(); },
     destroyInstances(id) { instSet.delete(id); P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },

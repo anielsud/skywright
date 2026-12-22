@@ -1,39 +1,30 @@
-// The vegetation in New mode (#642 P4): src/flora.js's trees, shrubs, logs and rocks (with a city's street trees, which
-// are its cells' fixed trees), their octahedral impostors (the atlas captured here, by the core) and src/farCanopy.js's
-// far canopy, at Low.
-//
-//   build side   unchanged and shared: Flora (placement, species, the variants' models, streaming in 275 m cells, the
-//                worker's cell arrays, the LOD decisions: updateNear, updateNearImp, updateImpostors, placeImpostors) and
-//                FarCanopy (the quadtree, the blocks' arrays: blockGeometry). In New mode (World.renderer is the null
-//                renderer) they write into plain stand-ins (typed arrays and flags: flora.js coreAttr / coreMesh, the
-//                canopy's block records) instead of three InstancedMeshes, geometries, materials and render targets
-//   Classic      unchanged
-//   New          this file, reading those arrays each frame:
-//     world.flora.group  per variant with near models one instanced drawable of veg_low (veg_low_rock for rocks): the
-//                        variant's "hi" instances (Low has no "near" ones), rewritten when Flora rewrote them (their
-//                        version); one box over its instances. The impostors: Low's two near forms (octimp_low, the
-//                        alpha-tested star to 400 m, and octimp_low_solid, the solid star to 700 m) from Flora's near
-//                        buffer, and one drawable of octimp_low_solid (the 4-spoke diamond) per impostor chunk, its box
-//                        the chunk's bounding sphere's. The same grain as Classic's draws.
-//     canopy             one drawable per made block (canopy_low), shown as FarCanopy shows its block
-// The impostor atlas: Flora.capture's one MRT render becomes two offscreen views (albedo into an sRGB target, normals into
-// an RGBA8 one) of the same capture drawables with the same orthographic camera, the material (impcap_low) switching on
-// the per-view global slot 3; mipmaps generated after each; then Low's support table (impsup_low, a full-screen pass, the
+// The vegetation (#642 P4): src/flora.js's trees, shrubs, logs and rocks, their octahedral impostors (the atlas pictured
+// here, by the core), the grass, and src/farCanopy.js's far canopy.
+//   what there is to draw   kept in compiled code (kern/grove.h, src/groveK.js): this layer asks it each frame for what has changed and sends
+//     that on as it is: the renderer's own records and blocks (instanceBlocksRaw), nothing rewritten on the way
+//   world.flora.group  a drawable a variant and detail (veg_low, veg_low_rock), its trees in blocks round the camera where there are many
+//     (High, Ultra). The impostors: within 700 m a drawable a 550 m square and form (octimp_low, the alpha-tested star, to 400 m, and
+//     octimp_low_solid, the solid star; High and Ultra one form, alpha-tested), past that one a chunk of 6 x 6 cells (or a far block of 18 x 18),
+//     a block a cell
+//   canopy             one drawable per made block (canopy_low), shown as FarCanopy shows its block
+// The impostor atlas: two offscreen views (albedo into an sRGB target, normals into an RGBA8 one) of the same capture
+// drawables with the same orthographic camera, the material (impcap_low) switching on
+// the per-view global slot 3; mipmaps generated after each; then the support table (impsup_low, a full-screen pass, the
 // next frame). Their drawables are on a bit of their own (CAP_BIT, below). Then Flora.captured is set (the
 // flight's start waits for it: World.waitingOn 'trees') and the capture's objects go.
-// Per frame (what three's renderer did): the wind's time (FOG.uTime) and the hand-off distance per material instance, the
+// Per frame: the wind's time (FOG.uTime) and the hand-off distance per material instance, the
 // terrain's sun shadow (re-uploaded when its texture changes). The frame-wide values (sun, sky light, envLite, fog,
-// exposure) are the core's global slots (frameGlobals.js; the materials are SG_GLOBALS 1). Draw order: renderOrder FLORA_ORDER (100) as Classic: after the ground, before
-// the sky (orderOf3); the canopy's LATE + 0.05.
+// exposure) are the core's global slots (frameGlobals.js; the materials are SG_GLOBALS 1). Draw order (TREE_ORDER): after the ground and the
+// buildings, which reject their fragments by depth first (a shader with discard can't write early depth itself), before the sky; the canopy's LATE + 0.05.
 import { wbK } from './skyTone.js';
 import { registerLayer, ORDER, BITS, orderOf3 } from '../layers.js';
-import { SAMPLER, MAX_INSTANCES } from '../gfx.js';
+import { SAMPLER } from '../gfx.js';
+import { MOST } from '../../groveK.js';
 import { FOG } from '../../shaders.js';
-import { wedgeOf } from '../../flora.js';
+import { STEP } from '../../stepClock.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { LATE } from '../../drawOrder.js';
 import { RISE } from '../../farCanopy.js';
-import { CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -43,20 +34,13 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
-const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (flora.js FLORA_ORDER, farCanopy.js CANOPY_ORDER) */
-const IMP_K = 8, MID_D = 700, MID_K = 1.2, SOLID_D = 400; /* (flora.js's Low impostor forms) */
+const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (farCanopy.js CANOPY_ORDER) */
+const IMP_K = 8, MID_D = 700, MID_K = 1.2, SOLID_D = 400; /* (an impostor is a tight star of IMP_K spokes round the tree as its captured view shows it; solid (no discard: early depth kept, Adreno's LRZ) past SOLID_D; past MID_D (kern/grove.h) a 4-spoke diamond, its spokes MID_K longer, #543, #566) */
 const VT = 3, IT = 2; /* (texels a record: veg_low, octimp_low) */
 /* (#642 High, Ultra) the far trees keep their picture: every stand-in is the alpha-tested one (the captured view, its leaves
    and gaps), near and in the far chunks. The solid forms are Low's and Medium's, for the tablet: from SOLID_D a leafy tree is a
    dark cone there, and with the full models ending at 380 m the change to it was plain to see */
 const RICH = (fl) => fl.q >= 2;
-const HI = ['hi'], HI_NEAR = ['hi', 'near']; /* (the model sets a variant draws: Low, Medium up) */
-/* (Low's near impostor forms: Flora's one near buffer (updateNearImp, to MID_D + NEAR_PAD: 40,720 trees at Lauterbrunnen,
-   over the core's MAX_INSTANCES a drawable) split by place into tiles of NEAR_TILE m (2 x 2 flora cells, on the world
-   grid), each tile a drawable per form with a box over its own trees (Classic draws the buffer unculled: two draws); a
-   tile over MAX_INSTANCES is split again by count. Each tile and form shown only when the tile's box reaches the form's
-   distance band from the camera, the core frustum-culls the rest) */
-const NEAR_TILE = 550;
 /* (the capture's passes: no bit of its own (all 8 are taken, layers.js BITS). Its views see only what is in their own small
    orthographic box (40 x 32 x 10 m at most), so what matters is a bit no clip-space or camera-following drawable has (the
    offscreen bits have the sky's and clouds' bake quads, written straight to the screen; world has the sky dome round
@@ -77,16 +61,15 @@ registerLayer({
   async create(ctx) {
     const world = ctx.flight?.world, fl = world?.flora, g = ctx.gfx;
     if (!fl) throw new Error('no World flora');
-    if (!fl.core) throw new Error('Flora was made for Classic (World.renderer is not the null renderer)');
     /* (#642 readiness: the impostor atlas is this layer's (S.atlas, its textures destroyed with the layer), the flag that
        it was captured the World's Flora's: a flight started again in the same World (a restart after a crash, a vehicle
        switch) found it set, captured nothing and drew no impostor, every tree past the near models missing. Captured again
        by each flight's layer) */
-    fl.captured = false;
+    fl.captured = false; fl.grove.fresh(); fl.cover.fresh(); /* (and everything sent again) */
     const names = ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'];
     const mats = Object.fromEntries(names.map((n, i) => [n, i]));
     (await Promise.all(names.map((n) => ctx.material(n)))).forEach((m, i) => (mats[names[i]] = m));
-    const S = (ctx.flora = { hide: null, /* (a debugging aid: { models, near, chunks } hidden) */ world, fl, mats, vars: new Map(), chunks: new Map(), near: null, mis: new Set(), key: '', ms: 0, frames: 0, uploads: 0, bytes: 0, cap: null, captureMs: 0 });
+    const S = (ctx.flora = { hide: null, /* (a debugging aid: { models, near, chunks } hidden) */ world, fl, mats, models: new Map(), chunks: new Map(), near: new Map(), pool: [], place: null, cut: NaN, mis: new Set(), ms: 0, frames: 0, uploads: 0, bytes: 0, cap: null, captureMs: 0 });
     // textures: the foliage atlas (sRGB, mipmapped, filled when its picture has loaded), the rock maps (three's flipY: the
     // materials flip v), the terrain's sun shadow (a 193 x 193 RGBA8 DataTexture, R used)
     const img = (src, srgb) => ({ src, tex: 0, srgb, done: false });
@@ -95,79 +78,70 @@ registerLayer({
     S.tsh = { tex: 0, src: null, ver: -1 };
     S.dummy = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(S.dummy, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
     // the impostor meshes: the star (IMP_K + 1 vertices numbered in x, a fan round vertex IMP_K) and the 4-spoke diamond
-    // (its spokes lengthened by MID_K in y), flora.js impBuf's
+    // (its spokes lengthened by MID_K in y)
     const fan = (y, step) => { const p = new Float32Array((IMP_K + 1) * 3), ix = []; for (let k = 0; k <= IMP_K; k++) { p[k * 3] = k; p[k * 3 + 1] = y; } for (let k = 0; k < IMP_K; k += step) ix.push(IMP_K, k, (k + step) % IMP_K);
       return ctx.mesh({ vertexCount: IMP_K + 1, indexCount: ix.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [p], indices: new Uint16Array(ix) }); };
     S.star = fan(1, 1); S.diamond = fan(MID_K, 2);
-    // the impostors' per-variant table (uVar: cell x, cell y, bounding radius, centre height)
-    const nv = fl.vars.length, uv = new Float32Array(nv * 4); fl.uVar.value.forEach((v, i) => uv.set([v.x, v.y, v.z, v.w], i * 4)); S.uVar = uv;
+    // the impostors' per-variant table (cell x, cell y, bounding radius, centre height)
+    const nv = fl.vars.length, uv = new Float32Array(nv * 4); fl.vars.forEach((V, k) => uv.set([k % fl.impGX, Math.floor(k / fl.impGX), V.bR, V.bC.y], k * 4));
     S.impVar = ctx.texture({ width: nv, height: 1, format: 'rgba32f' }); g.textureData(S.impVar, uv, { width: nv, height: 1 });
     S.gmesh = new Map(); /* (a variant's model as a core mesh: the near draw and the capture share it) */
     if (fl.cover?.P) S.mats.cover = await ctx.material('veg_low', undefined, { twin: false }); /* (#642 Medium content: the ground cover's, Medium up: veg_low itself, cover()) */
   },
 
   update(ctx, { camera }) {
-    const S = ctx.flora, g = ctx.gfx, fl = S.fl, W = S.world, t0 = performance.now();
+    const S = ctx.flora, g = ctx.gfx, fl = S.fl, t0 = performance.now();
     if (ctx.flight?.world?.flora !== fl) return; /* (a new Flora: the next flight's layer) */
     for (const T of [S.leaf, S.rockD, S.rockN]) { const im = T.src(); if (!T.done && im && im.width && (im.complete !== false)) T.make(im); }
     tshadow(S, ctx);
     if (!fl.captured && S.leaf.done) capture(S, ctx);
     else if (S.cap) capture(S, ctx);
-    else if (fl.captured && !fl.rockCaptured && S.rockD.done) { fl.captured = false; capture(S, ctx); } /* (the rocks' map arrived late: again, as Classic) */
+    else if (fl.captured && !fl.rockCaptured && S.rockD.done) { fl.captured = false; capture(S, ctx); } /* (the rocks' map arrived late: again) */
     const on = ctx.on && shown(fl.group), D = (S.visD = []), V1 = (S.visV = []); /* (every drawable's visibility, sent each frame in one record: absolute state, LAYERS.md, so Layers.show showing all of them is undone the next frame) */
-    // ---- the near and mid models: per variant, its "hi" instances (Flora.updateNear); from Medium up (Flora's T.near > 0)
-    // also its "near" ones: the detailed model within T.near m (twigs, layered crowns: SPECIES q), which cast the sun's
-    // shadow where the flight has it (#642 Medium; Classic: V.near.castShadow). Low makes no near drawable at all.
-    const withNear = (fl.T?.near || 0) > 0;
-    for (const V of fl.vars) for (const which of withNear ? HI_NEAR : HI) {
-      const m = V[which]; if (!m) continue;
-      const map = which === 'hi' ? S.vars : (S.nearVars ||= new Map());
-      let st = map.get(V);
-      if (!st) { st = { mesh: vegMesh(S, ctx, m.geometry), mi: 0, d: 0, inst: 0, hi: null, ver: -1, cap: 0, n: -1, vis: null }; map.set(V, st); }
-      if (st.hi && st.hi.geometry !== m.geometry && which === 'near') { st.mesh = vegMesh(S, ctx, m.geometry); if (st.d) { g.destroyDrawable(st.d); ctx.own.drawable.splice(ctx.own.drawable.indexOf(st.d), 1); st.d = 0; } }
-      if (!st.mi) { st.mi = mkMi(S, ctx, V.rock ? S.mats.veg_low_rock : S.mats.veg_low, V.rock ? 'rock' : 'leaf'); st.sway = V.model.sway || 0; }
-      if (!st.d) { st.d = ctx.drawable({ mesh: st.mesh, mi: st.mi, order: TREE_ORDER, cast: which === 'near' && !!V.cast }); if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); st.inst = 0; st.hi = null; } }
-      if (st.hi !== m) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.hi = m; st.cap = Math.min(m.instanceMatrix.count, MAX_INSTANCES); st.rec = new Float32Array(st.cap * VT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: VT, count: 0 }); st.ver = -1; st.n = -1; }
-      const ver = m.instanceMatrix.version;
-      if (ver !== st.ver) { st.ver = ver; const n = Math.min(m.count, st.cap); if (n) { g.instanceBounds(st.inst, vegRecords(st, m, n, V)); if (fl.T.models) g.instanceBlocks(st.inst, which === 'hi' ? vegBlocks(st, n, V, fl.nearAt) : []); /* (before the records) */ g.instanceData(st.inst, 0, n, VT, st.rec); S.uploads++; S.bytes += n * VT * 16; } if (n !== st.n) { g.instanceCount(st.inst, n); st.n = n; } }
-      D.push(st.d); V1.push(on && m.visible && st.n > 0 && !S.hide?.models);
-      g.setParam(st.mi, 'wind', 'float4', [FOG.uTime.value, st.sway, fl.loCut.value, fl.band.value]);
-    }
-    if (fl.cover?.P && S.leaf.done) cover(S, ctx, on && COVER.ctx?.on !== false, D, V1); /* (#642 Medium content: the ground cover, Medium up) */
-    // ---- the impostors (only once the atlas is in: Classic's this.imp group is hidden until then)
-    if (fl.captured && S.atlas) {
-      impNear(S, ctx, on, camera);
-      impChunks(S, ctx, on);
-    } else { for (const Pt of S.near ? [...S.near.parts.values(), ...S.near.pool] : []) for (const st of Pt.forms) { D.push(st.d); V1.push(false); } for (const st of S.chunks.values()) for (const u of st.subs) { D.push(u.d); V1.push(false); } } /* (a capture again: hidden meanwhile) */
+    const G = fl.grove, e = camera.matrixWorld.elements, eye = { x: e[12], y: e[13], z: e[14] }; G.look(eye, fl.lo);
+    models(S, ctx, on, D, V1);
+    if (fl.cover.P && S.leaf.done) cover(S, ctx, on, D, V1); /* (#642 Medium content: the ground cover, Medium up) */
+    /* ---- the impostors (only once the atlas is in) */
+    if (fl.captured && S.atlas) { stands(S, ctx, on, eye, D, V1); chunks(S, ctx, on, eye, D, V1); }
+    else { for (const P of [...S.near.values(), ...S.pool]) for (const st of P.forms) { D.push(st.d); V1.push(false); } for (const st of S.chunks.values()) for (const u of st.subs) { D.push(u.d); V1.push(false); } } /* (a capture again: hidden meanwhile) */
     if (D.length) g.visibility(D, V1);
     S.ms += performance.now() - t0; S.frames++;
   },
   dispose(ctx) { const S = ctx.flora; if (S?.cap) dropCapture(S, ctx.gfx); },
 });
 
-/* ---- the ground cover (#642 Medium content; src/flora.js GroundCover, Medium up: none at Low, so nothing here then): its three
-   sets (grass tufts in clumps, meadow flowers or desert scrub, ferns under the trees), each an InstancedMesh the build side fills
-   with the tufts of the 16 m cells within GRASS.R of the camera (Medium 60 m, 16k tufts at most; High 110 m, 110k; Ultra 150 m,
-   240k), drawn with veg_low as the trees' "hi" models are (the foliage atlas, alpha-tested, lit as the ground, the light through
-   the leaves, the wind's flutter, its shadow twin where the flight has shadows): per set, its instances in drawables of at most
-   MAX_INSTANCES (one draw each, unculled in Classic), each in blocks of COVER_BLOCK records with their boxes (a few 16 m cells:
-   the core draws the blocks in view, INSTANCES_BLOCKS), rewritten when GroundCover rewrote them (its version: the camera crossed
-   a cell). Classic shrinks a tuft to nothing between 0.72 R and R; here veg_low's hand-off fades it out over the same band
-   (its dithered fade). Its tufts' own geometry: the crossed cards with white vertex colour and a wind weight by height
-   (veg_low's flutter: about Classic's 0.12 m a metre of height at the top). At Medium it receives no shadow (veg_low itself, not
-   its twin), as Classic's Medium grass; at High and Ultra it does, as Classic's (COVER.recv, #642 High looks: received, the tufts
+const own = (ctx, kind, id) => { const L = ctx.own[kind], i = L.indexOf(id); if (i >= 0) L.splice(i, 1); };
+// room for n records in a drawable's set (st: d, mi, inst, cap, n): made bigger when it's short
+function fit(ctx, st, n, texels, spare = 1.3) {
+  if (n <= st.cap) return; const g = ctx.gfx; if (st.inst) { g.destroyInstances(st.inst); own(ctx, 'instances', st.inst); }
+  st.cap = Math.min(MOST, Math.max(64, Math.ceil(n * spare))); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels, count: 0 }); st.n = 0;
+}
+// its records now (part: groveK.js: { n, rec, nb, blocks }), the blocks first: the core keeps the records from then on
+function fill(S, ctx, st, part, box, texels) {
+  const g = ctx.gfx; fit(ctx, st, part.n, texels); if (part.nb) g.instanceBlocksRaw(st.inst, part.blocks, part.nb);
+  g.instanceData(st.inst, 0, part.n, texels, part.rec); if (part.n !== st.n) { g.instanceCount(st.inst, part.n); st.n = part.n; } g.instanceBounds(st.inst, box); S.uploads++; S.bytes += part.n * texels * 16;
+}
+// ---- the models: a set a variant and detail (near: the detailed one, which casts the sun's shadow where the flight has it; none at Low)
+function models(S, ctx, on, D, V1) {
+  const g = ctx.gfx, fl = S.fl, L = fl.grove.models();
+  if (L) for (const d of L) {
+    if (d.b && !fl.T.near) continue; const V = fl.vars[d.a], k = d.a * 2 + d.b; let st = S.models.get(k);
+    if (!st) { const mi = mkMi(S, ctx, V.rock ? S.mats.veg_low_rock : S.mats.veg_low, V.rock ? 'rock' : 'leaf'); S.models.set(k, (st = { mi, sway: V.model.sway || 0, d: ctx.drawable({ mesh: vegMesh(S, ctx, d.b ? V.near : V.far), mi, order: TREE_ORDER, cast: !!d.b && !!V.cast }), inst: 0, cap: 0, n: 0 })); }
+    if (d.n) fill(S, ctx, st, d, d.box, VT); else if (st.n) { g.instanceCount(st.inst, 0); st.n = 0; }
+  }
+  for (const st of S.models.values()) { D.push(st.d); V1.push(on && st.n > 0 && !S.hide?.models); if (st.n) g.setParam(st.mi, 'wind', 'float4', [FOG.uTime.value, st.sway, fl.reach, fl.band]); }
+}
+
+/* ---- the ground cover (#642 Medium content; src/flora.js GroundCover, Medium up: none at Low): its three
+   sets (grass tufts in clumps, meadow flowers or desert scrub, ferns under the trees), drawn with veg_low as the trees' plain models are (the
+   foliage atlas, alpha-tested, lit as the ground, the light through the leaves, the wind's flutter, its shadow twin where the flight has
+   shadows). A 16 m cell's records sit in pages of the sets' buffers (kern/grove.h Lawn), sent once as it's made; what's drawn is the pages
+   within reach, a block each, so that crossing a cell sends the new row's records and the blocks. veg_low's hand-off fades a tuft out between
+   0.72 R and R. Its tufts' own geometry: the crossed cards with white vertex colour and a wind weight by height. At Medium it receives no
+   shadow (veg_low itself, not its twin); at High and Ultra it does (COVER.recv, #642 High looks: received, the tufts
    round the camera had pulled Filament's LiSPSM warp to the first metres and the trees' shadows beside them went faint and soft;
    those tiers' shadow maps start the warp at 20 m, quality.js SHADOWS nearHint) */
-export const COVER = { on: true, ctx: null, recv: { medium: false, high: true, ultra: true } }; const COVER_BLOCK = 256, COVER_WIND = 0.4;
-/* (#642 High looks, COVER.recv: by tier, the cover drawn with veg_low's shadow twin (the trees' "hi" models' output, already warmed
-   with them), so it receives the sun's shadow, as Classic's High and Ultra grass does; Medium as Classic's, not. A run-time switch:
-   changed, the cover's drawables are made again with the other output. What had made the trees' shadows beside a received cover
-   faint (#642 Medium content) was LiSPSM's warp, which started at the nearest receiver: High and Ultra start it at 20 m (quality.js
-   SHADOWS nearHint)) */
-function coverDrop(S, ctx, T) {
-  const g = ctx.gfx, rm = (L, x) => { const i = L.indexOf(x); if (i >= 0) L.splice(i, 1); };
-  for (const st of T.sets) { for (const u of st.subs) { if (u.inst) { g.destroyInstances(u.inst); rm(ctx.own.instances, u.inst); } g.destroyDrawable(u.d); rm(ctx.own.drawable, u.d); g.destroyInstance(u.mi); rm(ctx.own.mi, u.mi); S.mis.delete(u.mi); if (S.lateTex) S.lateTex = S.lateTex.filter((x) => x[0] !== u.mi); } st.subs = []; st.ver = -1; }
-}
+export const COVER = { on: true, ctx: null, recv: { medium: false, high: true, ultra: true } }; const COVER_WIND = 0.4;
 function coverMesh(S, ctx, geo) {
   let m = S.gmesh.get(geo); if (m) return m;
   const A = geo.attributes, n = A.position.count, P = A.position.array, col = new Float32Array(n * 3).fill(1), wind = new Float32Array(n);
@@ -180,35 +154,15 @@ function coverMesh(S, ctx, geo) {
   S.gmesh.set(geo, m); return m;
 }
 function cover(S, ctx, on, D, V1) {
-  const g = ctx.gfx, C = S.fl.cover, R = C.R.value, W = [FOG.uTime.value, 1, R, R * 0.28];
-  const T = (S.cover ||= { sets: [], tris: 0, n: 0, recv: false });
-  const recv = !!COVER.recv[S.world.qName] && S.mats.veg_low !== S.mats.cover; /* (the twin: only where the flight draws veg_low as one) */
-  if (recv !== T.recv) { coverDrop(S, ctx, T); T.recv = recv; }
-  [C.grass, C.extra, C.fern].forEach((m, k) => {
-    let st = T.sets[k]; if (!st) st = T.sets[k] = { m, mesh: coverMesh(S, ctx, m.geometry), subs: [], ver: -1, n: 0, rec: null, tri: (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 };
-    const ver = m.instanceMatrix.version, n = m.visible ? m.count : 0;
-    if (ver !== st.ver || n !== st.n) {
-      st.ver = ver; st.n = n; const np = Math.ceil(n / MAX_INSTANCES);
-      if (!st.rec || st.rec.length < n * VT * 4) st.rec = new Float32Array(Math.max(n, 1024) * VT * 4);
-      const e = m.instanceMatrix.array, c = m.instanceColor.array, r = st.rec;
-      for (let i = 0; i < n; i++) { const b = i * 16, o = i * VT * 4; r[o] = e[b + 12]; r[o + 1] = e[b + 13]; r[o + 2] = e[b + 14]; r[o + 3] = e[b + 5]; r[o + 4] = e[b]; r[o + 5] = e[b + 8]; r[o + 6] = c[i * 3]; r[o + 7] = c[i * 3 + 1]; r[o + 8] = c[i * 3 + 2]; }
-      while (st.subs.length < np) { const mi = mkMi(S, ctx, recv ? S.mats.veg_low : S.mats.cover, 'leaf'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }); }
-      st.subs.forEach((u, p) => {
-        const a = p * MAX_INSTANCES, cnt = Math.max(0, Math.min(MAX_INSTANCES, n - a));
-        if (cnt > u.cap) { if (u.inst) { g.destroyInstances(u.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(u.inst), 1); } u.cap = Math.min(MAX_INSTANCES, Math.max(1024, Math.ceil(cnt * 1.25))); u.inst = ctx.instances({ drawable: u.d, mi: u.mi, capacity: u.cap, texels: VT, count: 0 }); u.n = 0; }
-        if (cnt > 0) {
-          const B = [], all = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-          for (let f = 0; f < cnt; f += COVER_BLOCK) { const bx = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], e2 = Math.min(cnt, f + COVER_BLOCK);
-            for (let w = a + f; w < a + e2; w++) { const o = w * VT * 4, h = Math.abs(r[o + 3]) * 1.3 + 0.3; for (let q = 0; q < 3; q++) { const x = r[o + q], lo = q === 1 ? x - 0.2 : x - h, hi = q === 1 ? x + h : x + h; if (lo < bx[q]) bx[q] = lo; if (hi > bx[q + 3]) bx[q + 3] = hi; } }
-            B.push({ first: f, count: e2 - f, box: bx }); for (let q = 0; q < 3; q++) { all[q] = Math.min(all[q], bx[q]); all[q + 3] = Math.max(all[q + 3], bx[q + 3]); } }
-          g.instanceBlocks(u.inst, B); g.instanceData(u.inst, 0, cnt, VT, r, a * VT * 4); u.box = box(all[0], all[1], all[2], all[3], all[4], all[5], 0); g.instanceBounds(u.inst, u.box); S.uploads++; S.bytes += cnt * VT * 16;
-        }
-        if (u.inst && cnt !== u.n) { g.instanceCount(u.inst, cnt); u.n = cnt; }
-      });
-    }
-    for (const u of st.subs) { D.push(u.d); V1.push(on && COVER.on && u.n > 0); if (u.w0 !== W[0] || u.w2 !== W[2]) { g.setParam(u.mi, 'wind', 'float4', W); u.w0 = W[0]; u.w2 = W[2]; } }
-  });
-  T.n = T.sets.reduce((t, st) => t + st.n, 0); T.tris = T.sets.reduce((t, st) => t + st.n * st.tri, 0);
+  const g = ctx.gfx, C = S.fl.cover, W = [FOG.uTime.value, 1, C.R, C.R * 0.28], T = (S.cover ||= { sets: C.geos.map((geo) => ({ mesh: coverMesh(S, ctx, geo), subs: [], n: 0, tri: geo.index.count / 3 })), n: 0, tris: 0 });
+  const one = new Float32Array(8); new Uint32Array(one.buffer)[1] = 1; /* (a block of one record: sent first, it has the core keep the set's records) */
+  for (const q of C.sends) { const st = T.sets[q.kind], w = C.lawn.size[q.kind], per = C.subs[q.kind], k = Math.floor(q.page / per); if (k >= 12) continue;
+    while (st.subs.length <= k) { const mi = mkMi(S, ctx, COVER.recv[S.world.qName] ? S.mats.veg_low : S.mats.cover, 'leaf'), u = { mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0, nb: 0 }; fit(ctx, u, per * w, VT, 1); g.instanceBlocksRaw(u.inst, one, 1); g.instanceCount(u.inst, per * w); st.subs.push(u); }
+    g.instanceData(st.subs[k].inst, (q.page % per) * w, q.n, VT, q.rec, q.from * VT * 4); S.uploads++; S.bytes += q.n * VT * 16; }
+  C.sends.length = 0;
+  if (C.lawn.dirty) { T.sets.forEach((st, k) => { const B = C.lawn.blocks(k); st.n = B.n; st.subs.forEach((u, s) => { const b = B.subs[s]; u.nb = b ? b.nb : 0; if (u.nb) { g.instanceBlocksRaw(u.inst, b.blocks, b.nb); g.instanceBounds(u.inst, B.box); } }); }); T.n = C.n = T.sets.reduce((t, st) => t + st.n, 0); T.tris = T.sets.reduce((t, st) => t + st.n * st.tri, 0); }
+  const vis = on && C.on && COVER.on && COVER.ctx?.on !== false;
+  for (const st of T.sets) for (const u of st.subs) { D.push(u.d); V1.push(vis && u.nb > 0); if (vis && u.nb) g.setParam(u.mi, 'wind', 'float4', W); }
 }
 /* (its sub-layer: shown or not, parity.py and the diagnostics' name; the flora layer draws it) */
 registerLayer({ id: 'world.flora.cover', views: ['flight'], life: 'world', order: TREE_ORDER, bits: BITS.world, create(ctx) { COVER.ctx = ctx; }, dispose(ctx) { if (COVER.ctx === ctx) COVER.ctx = null; } });
@@ -230,7 +184,7 @@ function mkMi(S, ctx, mat, kind) {
   S.mis.add(mi);
   return mi;
 }
-// the terrain's baked sun shadow (World.terrainMat's shadowTex: flora.js terrainShadowed), again when it changes
+// the terrain's baked sun shadow (World.terrainMat's shadowTex), again when it changes
 function tshadow(S, ctx) {
   const g = ctx.gfx, U = S.world.terrainMat?.userData.U;
   const tex = U?.shadowTex?.value, v = U ? [U.sOrig.value.x, U.sOrig.value.y, U.sSpan.value, U.shadowOn.value] : [0, 0, 1, 0];
@@ -257,158 +211,42 @@ function vegMesh(S, ctx, geo) {
     aabb: { center: [(bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2], half: [(bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2] } });
   S.gmesh.set(geo, m); return m;
 }
-// Flora.updateNear's instanceMatrix / instanceColor as veg_low records (the floats the shader reads), and the box over them
-function vegRecords(st, m, n, V) {
-  const e = m.instanceMatrix.array, c = m.instanceColor.array, r = st.rec;
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, sMax = 0;
-  for (let i = 0; i < n; i++) {
-    const b = i * 16, o = i * VT * 4, x = e[b + 12], y = e[b + 13], z = e[b + 14], s = e[b + 5];
-    r[o] = x; r[o + 1] = y; r[o + 2] = z; r[o + 3] = s; r[o + 4] = e[b]; r[o + 5] = e[b + 8]; r[o + 6] = c[i * 3]; r[o + 7] = c[i * 3 + 1]; r[o + 8] = c[i * 3 + 2];
-    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; if (s > sMax) sMax = s;
+// ---- the impostors within MID_D: a drawable a square and form, each shown while its band of distances reaches the square
+function stands(S, ctx, on, eye, D, V1) {
+  const g = ctx.gfx, fl = S.fl, L = fl.grove.stands();
+  if (L) {
+    const was = S.near; S.near = new Map(); for (const d of L) { const k = `${d.a},${d.b},${d.c}`, P = was.get(k); if (P) { S.near.set(k, P); was.delete(k); } } S.pool.push(...was.values());
+    for (const d of L) {
+      const k = `${d.a},${d.b},${d.c}`; let P = S.near.get(k);
+      if (!P) S.near.set(k, (P = S.pool.pop() || { forms: (RICH(fl) ? [[S.mats.octimp_low, 0, MID_D]] : [[S.mats.octimp_low, 0, SOLID_D], [S.mats.octimp_low_solid, SOLID_D, MID_D]]).map(([mat, a, b]) => { const mi = mkMi(S, ctx, mat, 'imp'); return { mi, range: [a, b], cut: NaN, d: ctx.drawable({ mesh: S.star, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }; }) }));
+      P.box = d.box; for (const st of P.forms) fill(S, ctx, st, d, d.box, IT);
+    }
   }
-  return box(x0, y0, z0, x1, y1, z1, (Math.abs(V.bC.y) + V.bR) * sMax * 1.2 + 2); /* (+ the wind's sway: a little) */
-}
-/* (High, Ultra: the full models reach far, all round the camera) a variant's trees in blocks of at most 64, by Flora.updateNear's
-   order (its wedges round the camera, nearest first in each), each with its box: the core draws the blocks in view only */
-function vegBlocks(st, n, V, at) {
-  const r = st.rec, out = [], S0 = VT * 4; let b = null, wedge = -1;
-  for (let i = 0; i < n; i++) {
-    const o = i * S0, x = r[o], y = r[o + 1], z = r[o + 2], w = wedgeOf(x - at.x, z - at.z), R = V.bR * r[o + 3] * 1.2 + 2, cy = y + V.bC.y * r[o + 3];
-    if (!b || w !== wedge || b.count >= 64) { wedge = w; out.push(b = { first: i, count: 0, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] }); }
-    const B = b.box; b.count++;
-    if (x - R < B[0]) B[0] = x - R; if (cy - R < B[1]) B[1] = cy - R; if (z - R < B[2]) B[2] = z - R; if (x + R > B[3]) B[3] = x + R; if (cy + R > B[4]) B[4] = cy + R; if (z + R > B[5]) B[5] = z + R;
+  const lo = fl.reach, vis = on && !S.hide?.near, at = [eye.x, eye.y, eye.z];
+  for (const P of S.near.values()) {
+    let a2 = 0, b2 = 0; for (let k = 0; k < 3; k++) { const d = Math.abs(at[k] - P.box.center[k]), h = P.box.half[k]; a2 += Math.max(0, d - h) ** 2; b2 += (d + h) ** 2; } /* (the camera to the box: nearest and farthest) */
+    for (const st of P.forms) { const [a, b] = st.range; D.push(st.d); V1.push(vis && a2 < b * b && b2 >= a * a); if (st.cut !== lo) { st.cut = lo; g.setParam(st.mi, 'imp', 'float4', [lo, fl.band, a, b]); } }
   }
-  return out;
+  for (const P of S.pool) for (const st of P.forms) { D.push(st.d); V1.push(false); }
 }
-const box = (x0, y0, z0, x1, y1, z1, e) => ({ center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], half: [(x1 - x0) / 2 + e, (y1 - y0) / 2 + e, (z1 - z0) / 2 + e] });
+// ---- past it: a drawable a chunk (more where it has over MOST), the changed ones sent nearest first, about 3 MB and 2 ms a frame
+function chunks(S, ctx, on, eye, D, V1) {
+  const g = ctx.gfx, fl = S.fl, G = fl.grove, rich = RICH(fl), t0 = performance.now(); let sent = 0;
+  const set = (k) => { const st = S.chunks.get(k); if (!st) return; const L = G.lumpIs(k); st.on = L.on; st.subs.forEach((u, s) => { const n = Math.max(0, Math.min(u.has, L.n - s * MOST)); if (n !== u.n) { g.instanceCount(u.inst, n); u.n = n; } }); };
+  const drop = () => { for (const k of G.gone()) { const st = S.chunks.get(k); if (st) { dropChunk(S, ctx, st); S.chunks.delete(k); } } };
+  while (sent < 3e6 && (STEP.on || !sent || performance.now() - t0 < 2)) {
+    const c = G.lump(); if (!c) break; const d = c.d; drop(); let st = S.chunks.get(c.k); if (!st) S.chunks.set(c.k, (st = { subs: [], on: false })); const np = Math.ceil(d.n / MOST);
+    while (st.subs.length < np) { const mi = mkMi(S, ctx, rich ? S.mats.octimp_low : S.mats.octimp_low_solid, 'imp'); st.subs.push({ mi, d: ctx.drawable({ mesh: rich ? S.star : S.diamond, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0, has: 0, cut: NaN }); }
+    st.subs.forEach((u, s) => { const p = d.part(s); u.has = p.n; if (p.n) fill(S, ctx, u, p, d.box, IT); }); sent += d.n * IT * 16; set(c.k);
+  }
+  drop(); const P = S.place; if (!P || (eye.x - P.x) ** 2 + (eye.y - P.y) ** 2 + (eye.z - P.z) ** 2 > 400) { S.place = eye; for (const k of G.place()) set(k); }
+  const lo = fl.reach, vis = on && !S.hide?.chunks;
+  for (const st of S.chunks.values()) for (const u of st.subs) { D.push(u.d); V1.push(vis && st.on && u.n > 0); if (u.cut !== lo) { u.cut = lo; g.setParam(u.mi, 'imp', 'float4', [lo, fl.band, MID_D, 1e9]); } }
+}
+// a chunk gone: its instances, drawable and material instance, users first
+function dropChunk(S, ctx, st) { const g = ctx.gfx; for (const u of st.subs) { if (u.inst) { g.destroyInstances(u.inst); own(ctx, 'instances', u.inst); } g.destroyDrawable(u.d); own(ctx, 'drawable', u.d); g.destroyInstance(u.mi); own(ctx, 'mi', u.mi); S.mis.delete(u.mi); } }
 
-// ---- the impostors: Low's two near forms from Flora's near buffer (updateNearImp), then a drawable per chunk
-/* (#642 cull2) an impostor chunk's trees (6 x 6 cells, ~1.6 km, one instanced draw) in blocks of IMP_BLOCKS.n records in
-   Flora's own order (its cells': nothing moved, so its counts keep their meaning), each with its box over the crowns: the
-   core draws the blocks in view only (INSTANCES_BLOCKS), still one draw. Before, ~45% of the impostors' triangles were
-   outside the frustum (vertcount.py). 0: off (the diagnostics) */
-export const IMP_BLOCKS = { n: CULL2.on ? 64 : 0 };
-function impBlocks(S, rec, first, n) {
-  const uv = S.uVar, out = [], K = IMP_BLOCKS.n;
-  for (let a = 0; a < n; a += K) {
-    const e = Math.min(n, a + K), b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let w = first + a; w < first + e; w++) { const o = w * IT * 4, s = Math.abs(rec[o + 3]), v = rec[o + 4] | 0, R = uv[v * 4 + 2] * s + 1, x = rec[o], y = rec[o + 1] + uv[v * 4 + 3] * s, z = rec[o + 2];
-      if (x - R < b[0]) b[0] = x - R; if (y - R < b[1]) b[1] = y - R; if (z - R < b[2]) b[2] = z - R; if (x + R > b[3]) b[3] = x + R; if (y + R > b[4]) b[4] = y + R; if (z + R > b[5]) b[5] = z + R; }
-    if (b[3] >= b[0]) out.push({ first: a, count: e - a, box: b });
-  }
-  return out;
-}
-const impRecords = (B, n, rec) => { const P = B.pos, D = B.data; for (let i = 0; i < n; i++) { const o = i * IT * 4; rec[o] = P[i * 4]; rec[o + 1] = P[i * 4 + 1]; rec[o + 2] = P[i * 4 + 2]; rec[o + 3] = P[i * 4 + 3]; rec[o + 4] = D[i * 2]; rec[o + 5] = D[i * 2 + 1]; rec[o + 6] = 0; rec[o + 7] = 0; } };
-// an impostor chunk's table from Flora's buffers B: made again when Flora swapped in a bigger buffer, rewritten when Flora
-// rewrote the arrays (their version), its count and box kept up. A chunk is a place already (its 6 x 6 cells, or a far
-// block's), so it is one drawable, its box the chunk's sphere; one over MAX_INSTANCES trees (a far block in dense forest)
-// is split by count over more drawables with the same box (st.subs), each its own material instance and table, instead of
-// a set the core refuses (it then drew nothing).
-function impSet(S, ctx, st, B, n, ver, sphere) {
-  const g = ctx.gfx, own = ctx.own.instances;
-  const m = Math.max(n, B.g.instanceCount, B.g4 ? B.g4.instanceCount : 0), np = Math.max(1, Math.ceil(m / MAX_INSTANCES));
-  while (st.subs.length < np) { const mi = mkMi(S, ctx, st.mat, 'imp'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, B: null, n: 0, lo: null }); }
-  if (st.B !== B) { st.B = B; st.rec = new Float32Array(B.cap * IT * 4); st.ver = -1; st.up = 0; st.r = null; }
-  st.subs.forEach((u, p) => {
-    if (u.B !== B && p < np) { if (u.inst) { g.destroyInstances(u.inst); own.splice(own.indexOf(u.inst), 1); } u.B = B; u.inst = ctx.instances({ drawable: u.d, mi: u.mi, capacity: Math.min(MAX_INSTANCES, Math.max(1, B.cap - p * MAX_INSTANCES)), texels: IT, count: 0 }); u.n = 0; u.r = null; }
-  });
-  if (ver !== st.ver || m > st.up) { /* (the arrays rewritten, or a count above what was sent: placeImpostors' far / near counts) */
-    st.ver = ver;
-    if (m > 0) { impRecords(B, m, st.rec); for (let p = 0; p < np; p++) { const c = Math.min(MAX_INSTANCES, m - p * MAX_INSTANCES); if (IMP_BLOCKS.n > 0) { g.instanceBlocks(st.subs[p].inst, impBlocks(S, st.rec, p * MAX_INSTANCES, c)); st.subs[p].blocked = true; } g.instanceData(st.subs[p].inst, 0, c, IT, st.rec, p * MAX_INSTANCES * IT * 4); } S.uploads++; S.bytes += m * IT * 16; } /* (the blocks before the records: IMP_BLOCKS) */
-    st.up = m;
-  }
-  if (!IMP_BLOCKS.n) for (const u of st.subs) if (u.blocked && u.inst) { g.instanceBlocks(u.inst, []); u.blocked = false; } /* (switched off at run time: the records as written, whole) */
-  st.subs.forEach((u, p) => {
-    const c = p < np ? Math.max(0, Math.min(MAX_INSTANCES, n - p * MAX_INSTANCES)) : 0;
-    if (u.inst && c !== u.n) { g.instanceCount(u.inst, c); u.n = c; }
-  });
-  if (sphere && sphere.radius > 0 && Number.isFinite(sphere.radius + sphere.center.x + sphere.center.y + sphere.center.z)) {
-    const bx = { center: [sphere.center.x, sphere.center.y, sphere.center.z], half: [sphere.radius, sphere.radius, sphere.radius] };
-    for (const u of st.subs) if (u.inst && (u.r !== sphere.radius || u.cx !== bx.center[0] || u.cy !== bx.center[1] || u.cz !== bx.center[2])) { u.r = sphere.radius; [u.cx, u.cy, u.cz] = bx.center; g.instanceBounds(u.inst, bx); }
-  }
-}
-function impNear(S, ctx, on, camera) {
-  const g = ctx.gfx, N = S.fl.nearImp; if (!N) return;
-  const T = (S.near ||= { parts: new Map(), pool: [], B: null, ver: -1, n: -1, rec: null });
-  const B = N.B, n = B.g.instanceCount, ver = B.g.attributes.iPos.version;
-  if (B !== T.B || ver !== T.ver || n !== T.n) { T.B = B; T.ver = ver; T.n = n; nearTiles(S, ctx, T, B, n); }
-  const e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14], vis = on && N.meshes[0].visible && n > 0 && !S.hide?.near;
-  const lo = S.fl.loCut.value, band = S.fl.band.value;
-  for (const P of T.parts.values()) {
-    let dmin = 0, dmax = 0; /* (the camera to the box: nearest and farthest; the shaders' cDist is to a crown centre inside it) */
-    for (const [c, k] of [[cx, 0], [cy, 1], [cz, 2]]) { const d = Math.abs(c - P.box.center[k]), h = P.box.half[k]; dmin += Math.max(0, d - h) ** 2; dmax += (d + h) ** 2; }
-    dmin = Math.sqrt(dmin); dmax = Math.sqrt(dmax);
-    P.forms.forEach((st, i) => {
-      const [a, b] = st.range;
-      S.visD.push(st.d); S.visV.push(vis && P.n > 0 && dmin < b && dmax >= a);
-      if (st.lo !== lo || st.band !== band) { st.lo = lo; st.band = band; g.setParam(st.mi, 'imp', 'float4', [lo, band, a, b]); }
-    });
-  }
-  for (const P of T.pool) for (const st of P.forms) { S.visD.push(st.d); S.visV.push(false); }
-}
-// the near buffer's n trees into tiles (stable: the buffer's front-to-back ring order kept within a tile), at most
-// MAX_INSTANCES a part; each part's two drawables (the alpha-tested star to SOLID_D, the solid one to MID_D) made, or taken
-// from the pool, and given its records, count and box. Parts no longer needed go back to the pool (hidden).
-function nearTiles(S, ctx, T, B, n) {
-  const g = ctx.gfx, P = B.pos, D = B.data, uv = S.uVar;
-  const key = (T.key && T.key.length >= n) ? T.key : (T.key = new Float64Array(Math.ceil(n * 1.3) + 16));
-  const cnt = new Map();
-  for (let i = 0; i < n; i++) { const k = Math.floor(P[i * 4] / NEAR_TILE) * 65536 + Math.floor(P[i * 4 + 2] / NEAR_TILE); key[i] = k; cnt.set(k, (cnt.get(k) || 0) + 1); }
-  // each tile's parts, in order: [tile key, part, first, count]
-  const want = new Map(); let at = 0;
-  for (const [k, c] of cnt) { for (let p = 0, f = 0; f < c; p++, f += MAX_INSTANCES) want.set(k + ':' + p, { first: at + f, n: Math.min(MAX_INSTANCES, c - f), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] }); cnt.set(k, at); at += c; }
-  if (!T.rec || T.rec.length < n * IT * 4) T.rec = new Float32Array(Math.ceil(n * 1.3) * IT * 4 + 64);
-  const rec = T.rec;
-  for (let i = 0; i < n; i++) {
-    const k = key[i], w = cnt.get(k); cnt.set(k, w + 1);
-    const o = w * IT * 4; rec[o] = P[i * 4]; rec[o + 1] = P[i * 4 + 1]; rec[o + 2] = P[i * 4 + 2]; rec[o + 3] = P[i * 4 + 3]; rec[o + 4] = D[i * 2]; rec[o + 5] = D[i * 2 + 1]; rec[o + 6] = 0; rec[o + 7] = 0;
-  }
-  for (const W of want.values()) { /* (each part's box over its trees' crowns: impVar's bounding radius and centre height x scale) */
-    const bx = W.box;
-    for (let w = W.first; w < W.first + W.n; w++) {
-      const o = w * IT * 4, s = Math.abs(rec[o + 3]), v = rec[o + 4] | 0, R = uv[v * 4 + 2] * s, x = rec[o], y = rec[o + 1] + uv[v * 4 + 3] * s, z = rec[o + 2];
-      if (x - R < bx[0]) bx[0] = x - R; if (y - R < bx[1]) bx[1] = y - R; if (z - R < bx[2]) bx[2] = z - R; if (x + R > bx[3]) bx[3] = x + R; if (y + R > bx[4]) bx[4] = y + R; if (z + R > bx[5]) bx[5] = z + R;
-    }
-  }
-  for (const [k, Pt] of T.parts) if (!want.has(k)) { for (const st of Pt.forms) if (st.n) { g.instanceCount(st.inst, 0); st.n = 0; } Pt.n = 0; T.pool.push(Pt); T.parts.delete(k); }
-  for (const [k, W] of want) {
-    let Pt = T.parts.get(k);
-    if (!Pt) { Pt = T.pool.pop() || { forms: (RICH(S.fl) ? [[S.mats.octimp_low, 0, MID_D]] : [[S.mats.octimp_low, 0, SOLID_D], [S.mats.octimp_low_solid, SOLID_D, MID_D]]).map(([mat, a, b]) => { const mi = mkMi(S, ctx, mat, 'imp'); return { mi, range: [a, b], d: ctx.drawable({ mesh: S.star, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }; }) }; T.parts.set(k, Pt); }
-    const bx = W.box; Pt.n = W.n; Pt.box = box(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5], 1);
-    for (const st of Pt.forms) {
-      if (W.n > st.cap) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.cap = Math.min(MAX_INSTANCES, Math.max(256, Math.ceil(W.n * 1.3))); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: IT, count: 0 }); st.n = 0; }
-      g.instanceData(st.inst, 0, W.n, IT, rec, W.first * IT * 4); S.uploads++; S.bytes += W.n * IT * 16;
-      if (W.n !== st.n) { g.instanceCount(st.inst, W.n); st.n = W.n; }
-      g.instanceBounds(st.inst, Pt.box);
-    }
-  }
-}
-function impChunks(S, ctx, on) {
-  const g = ctx.gfx, fl = S.fl;
-  for (const [key, ch] of fl.impCh) {
-    let st = S.chunks.get(key);
-    if (st && st.ch !== ch) { dropChunk(S, ctx, st); st = null; }
-    if (!st) { const rich = RICH(fl); st = { ch, mat: rich ? S.mats.octimp_low : S.mats.octimp_low_solid, mesh: rich ? S.star : S.diamond, subs: [] }; S.chunks.set(key, st); }
-    const B = ch.B, n = (B.g4 || B.g).instanceCount; /* (New mode's Flora makes the lean impostor forms at every tier: the near forms and g4, #642 Medium) */
-    impSet(S, ctx, st, B, n, B.g.attributes.iPos.version, B.g.boundingSphere);
-    const lo = fl.loCut.value, band = fl.band.value;
-    for (const u of st.subs) {
-      S.visD.push(u.d); S.visV.push(on && ch.mesh.visible && u.n > 0 && !S.hide?.chunks);
-      if (u.lo !== lo || u.band !== band) { u.lo = lo; u.band = band; g.setParam(u.mi, 'imp', 'float4', [lo, band, MID_D, 1e9]); }
-    }
-  }
-  for (const [key, st] of S.chunks) if (fl.impCh.get(key) !== st.ch) { dropChunk(S, ctx, st); S.chunks.delete(key); }
-}
-// a chunk gone (or replaced): its instances, drawable and material instance, users first
-function dropChunk(S, ctx, st) {
-  const g = ctx.gfx, o = ctx.own, rm = (a, id) => { const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); };
-  for (const u of st.subs) {
-    if (u.inst) { g.destroyInstances(u.inst); rm(o.instances, u.inst); }
-    g.destroyDrawable(u.d); rm(o.drawable, u.d); g.destroyInstance(u.mi); rm(o.mi, u.mi); S.mis.delete(u.mi);
-  }
-}
-
-// ---- the impostor atlas (Flora.capture), over three frames: the two capture views, then the support table, then done
+// ---- the impostor atlas, over three frames: the two capture views, then the support table, then done
 function capture(S, ctx) {
   const g = ctx.gfx, fl = S.fl, C = S.cap;
   if (!C) {
@@ -424,7 +262,7 @@ function capture(S, ctx) {
     const r = gx * N * 2, t = gy * N * 2, n0 = 0.01, f0 = 10, proj = [2 / r, 0, 0, 0, 0, 2 / t, 0, 0, 0, 0, -2 / (f0 - n0), 0, -1, -1, -(f0 + n0) / (f0 - n0), 1], I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     I[13] = CAP_Y;
     [c.vA, c.vN].forEach((v, i) => { g.viewLayers(CAP_BIT, v); g.clear([0, 0, 0, 0], v); g.camera(I, proj, n0, f0, v); g.globals({ viewParams: [i, 0, 0, 0] }, v); });
-    // every view of every variant an instance (Classic's matrices: the view's tile, 1 / radius, the view's rotation, the
+    // every view of every variant an instance (its matrix: the view's tile, 1 / radius, the view's rotation, the
     // bounding centre to the origin)
     const lin = (s) => (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4), stone = [0x8a, 0x85, 0x80].map((x) => lin(x / 255));
     fl.vars.forEach((V, i) => {
@@ -433,7 +271,7 @@ function capture(S, ctx) {
       const mi = g.createInstance(S.mats.impcap_low); c.own.mi.push(mi);
       if (V.rock) { if (rockReady) { g.setTexture(mi, 'map', S.rockD.tex, REPEAT); g.setParam(mi, 'capt', 'float4', [1, 1, 1, 2]); } else g.setParam(mi, 'capt', 'float4', [...stone, 0]); }
       else { g.setTexture(mi, 'map', S.leaf.tex, ANISO); g.setParam(mi, 'capt', 'float4', [1, 1, 1, 1]); }
-      const d = g.createDrawable({ mesh: vegMesh(S, ctx, V.hi.geometry), mi, layers: CAP_BIT, transform: CAP_AT }); c.own.d.push(d); /* (the records about it: impcap_low) */
+      const d = g.createDrawable({ mesh: vegMesh(S, ctx, V.far), mi, layers: CAP_BIT, transform: CAP_AT }); c.own.d.push(d); /* (the records about it: impcap_low) */
       const inst = g.createInstances({ drawable: d, mi, capacity: N * N, texels: 4, count: N * N, aabb: { center: [(bx + N / 2) * 2, (by + N / 2) * 2, -5], half: [N + 1, N + 1, 2] } }); c.own.inst.push(inst);
       g.instanceData(inst, 0, N * N, 4, rec);
     });
@@ -513,8 +351,3 @@ registerLayer({
     if (D.length) g.visibility(D, V1);
   },
 });
-
-export const floraStats = (layers) => {
-  const S = layers?.live?.get(ID)?.ctx.flora, C = layers?.live?.get(CANOPY_ID)?.ctx.canopy;
-  return S ? { msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames, uploads: S.uploads, bytes: S.bytes, variants: S.vars.size, chunks: S.chunks.size, captures: S.captures || 0, captureMs: S.fl.captureMs, canopyBlocks: C ? C.blocks.size : 0, nearParts: S.near ? S.near.parts.size : 0 } : null;
-};

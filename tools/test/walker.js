@@ -159,7 +159,7 @@ export async function runCase(c, { presets }) {
       }
     }
     // trees: grown round the start (as stunts.js startAt does), then walked into, trunk by trunk, from 6 m
-    if (W.flora?.update) stepping(() => { for (let i = 0; i < 60; i++) { W.flora.update(start, 100); if (!W.flora.queue?.some((q) => q.d < 400)) break; } });
+    if (W.flora?.update) stepping(() => { for (let i = 0; i < 60; i++) { W.flora.update(start, 100); if (!W.flora.grove?.left(400)) break; } });
     const trunks = W.flora?.trunks ? W.flora.trunks(start.x, start.z, 300, []).filter((t, i) => i % 7 === 0).slice(0, 12) : [];
     if (c.loc !== 'nyc') add(`${c.loc}: trees grown near the start`, trunks.length >= 3, trunks.length);
     let closest = Infinity, tried = 0;

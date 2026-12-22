@@ -41,7 +41,7 @@ export function sampleTile(t, x, z) {
   return C + (B - C) * (1 - u) + (D - C) * (1 - v);
 }
 // whether a road point (World.roadHash: { C, i0, j0, nI, nJ, start, d }, typed arrays) is within d (plus its own reach)
-// of (x, z): World.nearRoad, and the flora workers' (floraWork.js), the same code
+// of (x, z): World.nearRoad (kern/woods.h has its own, for what grows)
 export function nearRoadIn(H, x, z, d) {
   const { C, i0, j0, nI, nJ, start, d: D } = H, cx = Math.floor(x / C), cz = Math.floor(z / C), R = Math.ceil(d / C);
   for (let i = Math.max(cx - R, i0); i <= Math.min(cx + R, i0 + nI - 1); i++) for (let j = Math.max(cz - R, j0); j <= Math.min(cz + R, j0 + nJ - 1); j++) {

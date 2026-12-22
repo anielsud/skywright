@@ -1,10 +1,13 @@
 // The page's game (src/worldK.js puts the world in): what everything stands on and runs into, in one memory with the ground it reads.
+#define IN_GAME
 #include "ground.cpp"
 #include "world.h"
+#include "woods.h"
 #include "flight.h"
 #include "traffic.h"
 #include "people.h"
 #include "stream.h"
+#include "grove.h"
 #include "solids.h"
 namespace game {
 EX(answer) double* answer() { return O; }

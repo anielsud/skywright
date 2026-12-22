@@ -23,18 +23,30 @@ static inline double len(V3 a) { return sq(dot(a, a)); }
 static inline V3 unit(V3 a) { double l = len(a); return a * (1 / (l == 0 ? 1 : l)); }
 static const V3 UP = {0, 1, 0};
 
+// Calls out to the page. It can call back in for work of its own (a chunk put in lays the lanes over it again), which starts the arena
+// afresh: the job that asked has its own set aside meanwhile, and the page's gets another.
+struct Aside {
+  static inline Slab* spare = 0; Slab *f, *c; uptr a, e;
+  Aside() : f(aFirst), c(aCur), a(aAt), e(aEnd) { aFirst = aCur = spare; spare = 0; aAt = aEnd = 0; if (aFirst) aOpen(aFirst); }
+  ~Aside() { if (spare) atrim(); else spare = aFirst; aFirst = f; aCur = c; aAt = a; aEnd = e; }
+};
+#define PAGE_ASK(T, n, P, A) static inline T m_##n P { Aside s; return p_##n A; }
+
 // the page's part, till the streaming is in here too: a layout chunk put in (1: it is now), the height past the grids, the natural ground
 #ifdef __wasm__
 #define IMPORT(n) __attribute__((import_module("env"), import_name(#n))) extern "C"
-IMPORT(chunk) int m_chunk(int i, int j);
-IMPORT(outside) double m_outside(double x, double z);
-IMPORT(raw) double m_raw(double x, double z);
+IMPORT(chunk) int p_chunk(int i, int j);
+IMPORT(outside) double p_outside(double x, double z);
+IMPORT(raw) double p_raw(double x, double z);
 #else
-extern "C" { int m_chunk(int, int) __attribute__((weak)); double m_outside(double, double) __attribute__((weak)); double m_raw(double, double) __attribute__((weak)); }
-int m_chunk(int, int) { return 0; }
-double m_outside(double, double) { return 0; }
-double m_raw(double, double) { return 0; }
+extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(double, double) __attribute__((weak)); double p_raw(double, double) __attribute__((weak)); }
+int p_chunk(int, int) { return 0; }
+double p_outside(double, double) { return 0; }
+double p_raw(double, double) { return 0; }
 #endif
+PAGE_ASK(int, chunk, (int i, int j), (i, j))
+PAGE_ASK(double, outside, (double x, double z), (x, z))
+PAGE_ASK(double, raw, (double x, double z), (x, z))
 
 // ---- cells of a map: (i, j) -> a run of a list (open addressing; the runs given in cell order)
 struct Cells {

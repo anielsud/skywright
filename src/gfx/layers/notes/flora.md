@@ -6,34 +6,22 @@ Layers: [`flora.js`](../flora.js) (`world.flora.group`: the near and mid models 
 city's street trees with them, and the octahedral impostors; `canopy`: the far canopy). Materials:
 `gfx/materials/veg_low.mat` (`veg_low`, `veg_low_rock`), `octimp_low.mat` (`octimp_low`, `octimp_low_solid`),
 `impcap_low.mat`, `impsup_low.mat`, `canopy_low.mat`; the frame-wide values are the global slots (`SG_GLOBALS 1`).
-Low only (Medium and above have near detailed models, shadow-casting near trees and ground cover: not ported).
+Every quality. The ground cover: [medium-content.md](medium-content.md).
 
-- **The build side writes into stand-ins.** In New mode (`World.renderer.isNullRenderer`) `src/flora.js` and
-  `src/farCanopy.js` make no three `InstancedMesh`, material, render target or impostor mesh: `mkInst`, `impBuf` and the
-  chunk meshes are plain records (`coreAttr` / `coreMesh`: typed arrays, `count`, `visible`, a `version` bumped where
-  three's `needsUpdate` would flag an upload). Everything else (placement, streaming, `updateNear`, `updateNearImp`,
-  `updateImpostors`, `placeImpostors`, the canopy's quadtree) runs unchanged and decides what is drawn; the layer reads
-  the records each frame and rewrites a table only when its version moved. Classic's path is the old code.
-- **What still reads the old objects.** `Flora.hit` / `trunks` (collision, the walker) and `lateNow` read the cells'
-  arrays, not three objects: unchanged in both modes. `World.waitingOn` waits on `flora.captured` / `rockCaptured`: the
-  layer sets them when its capture is done. `flora.group.visible` (World's high-altitude hiding, goto.py's `noTrees`)
-  and `canopy.group.visible` are still three groups (empty in New mode) and the layer follows them.
-- **Draw grain.** One instanced drawable per variant for the near models (its box over its instances, which Classic
-  does not cull at all), one per impostor chunk (the 4-spoke diamond, its box the chunk's bounding sphere's), one per
-  canopy block, as Classic. Each instanced drawable has its own material instance (an instance table needs one).
-- **Low's near impostor forms are split by place** (#642 fault 1): Classic draws Flora's one near buffer (to 850 m:
-  40,720 trees at Lauterbrunnen, 36,248 at the canyon) as two unculled draws (the alpha-tested star to 400 m, the solid
-  one to 700 m), but the core refuses an instance set over 32,767 (Filament's `MAX_INSTANCE_COUNT`) and the drawable then
-  drew nothing: the whole near band was missing. The layer now buckets the buffer into 550 m tiles of the world grid (2 x
-  2 flora cells; stable, so Flora's front-to-back ring order holds within a tile), each tile a drawable per form with a
-  box over its own crowns (impVar's radius and centre height times the scale), a tile over 32,767 split again by count.
-  A tile is shown for a form only when its box reaches that form's distance band from the camera (the shaders test
-  each crown against the band anyway), and the core frustum-culls the rest, which Classic's two draws never were. Tiles
-  that empty go to a pool (hidden) and are reused. An impostor chunk over 32,767 (a far block in dense forest: 31,323
-  trees, capacity 40,720 with Flora's 1.3 headroom, at Lauterbrunnen `high_far`) is split by count over drawables with the
-  chunk's sphere. Draws, flora alone (New submitted / after culling, Classic): Lauterbrunnen falls 48 / 33 against 29,
-  airfield 32 / 14 against 10, `high_far` 10 / 10 against 8; canyon airfield 36 / 17 against 14, `low_out` 27 / 14
-  against 6, `high_far` 12 / 8 against 6.
+- **What there is to draw is kept in C++** (`kern/grove.h`, `src/groveK.js`): the cells and their plants once each, and out of them the
+  renderer's own records (`veg_low`'s 12 numbers, `octimp_low`'s 8) and blocks. The layer asks each frame for what has changed
+  (`models`, `stands`, `lump`, `place`, `gone`) and sends it on as it is (`instanceBlocksRaw`, `instanceData`). `src/flora.js` has the
+  plants' models, how far each quality's trees go, and hands out the cells to make.
+- **What else reads them.** `Flora.hit` / `trunks` (collision, the walker) and `lateNow` ask the same cells. `World.waitingOn`
+  waits on `flora.captured` / `rockCaptured`: the layer sets them when its capture is done. `flora.group.visible` (World's
+  high-altitude hiding, goto.py's `noTrees`) and `canopy.group.visible` are three groups (empty) and the layer follows them.
+- **Draw grain.** A drawable a variant and detail for the models, in blocks round the camera at High and Ultra. The impostors within
+  700 m: a drawable a 550 m square and form, nearest first, shown for a form only while its box reaches that form's band of distances.
+  Past that: one a chunk of 6 x 6 cells, or a far block of 18 x 18, a block a cell, the small things last so that a far one draws fewer.
+  A set over 32,767 (Filament's `MAX_INSTANCE_COUNT`) is split by count.
+- **A chunk isn't sent again for each cell that changes in it**: a far block is about 100,000 trees at Ultra. It waits half a second
+  (a block 1.5 s) unless a third of it is new (`due`).
+- **The grass sits in fixed pages** of its sets' buffers: a 16 m cell is sent once, as it's made; what is drawn is the pages in reach.
 - **Every instance set is checked against the limit** (`gfx.js createInstances`: a set outside 1..32,767 is a
   `console.error` naming the drawable and is listed in `gfx.instanceLimit`), and `Layers.instanceReport()` gives each
   layer's largest set (capacity) and count on one drawable since the page loaded (`parity_all.py` records it per map in

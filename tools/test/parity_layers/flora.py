@@ -11,7 +11,7 @@
 PIN = '__S.F.world.t = 50; __S.F.world.waterMat.userData.U.uTime.value = 50'
 FLUSH = ("(async () => { const W = __S.F.world, f = W.flora, cam = __S.rig.cam, SC = await import(new URL('src/stepClock.js', location.href).href); let n = 0, calm = 0;"
          " SC.stepping(() => { for (; n < 3000 && calm < 30; n++) { SC.stepTick(1 / 60); W.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); f.update(cam.position);"
-         " calm = f.queue.length || f.impJob || f.impDirty || f.tilesDirty || f.tileTouched ? 0 : calm + 1; } }); return n; })()")
+         " calm = f.busy ? 0 : calm + 1; } }); return n; })()")
 LAYERS = {
     'world.flora.group': {'shot': PIN, 'prep': FLUSH},
     'canopy': {'shot': PIN, 'prep': FLUSH},

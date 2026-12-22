@@ -48,13 +48,15 @@ static u32 seed = 0x9e3779b9; static double rnd() { seed ^= seed << 13; seed ^= 
 struct Env { i32 ground, wind, shapes; double base[3], gust[3], *th; i32 nTh; }; static Env EN; // (ground, wind: 1 the page's own)
 static double O[16];
 #ifdef __wasm__
-IMPORT(ask) void m_ask(int what, double x, double y, double z);
-IMPORT(pass) int m_pass(int wall, double x, double y, double z);
+IMPORT(ask) void p_ask(int what, double x, double y, double z);
+IMPORT(pass) int p_pass(int wall, double x, double y, double z);
 #else
-extern "C" { void m_ask(int, double, double, double); int m_pass(int, double, double, double); }
-__attribute__((weak)) void m_ask(int, double, double, double) {}
-__attribute__((weak)) int m_pass(int, double, double, double) { return 0; }
+extern "C" { void p_ask(int, double, double, double); int p_pass(int, double, double, double); }
+__attribute__((weak)) void p_ask(int, double, double, double) {}
+__attribute__((weak)) int p_pass(int, double, double, double) { return 0; }
 #endif
+PAGE_ASK(void, ask, (int what, double x, double y, double z), (what, x, y, z))
+PAGE_ASK(int, pass, (int wall, double x, double y, double z), (wall, x, y, z))
 static At envGround(double x, double z, double y) { if (!EN.ground) return groundAt(x, z, y); m_ask(0, x, y, z); return {O[0], {O[1], O[2], O[3]}, (i32)O[4], 0, 0}; }
 static double envTop(double x, double z) { if (!EN.ground) return maxGround(x, z); m_ask(1, x, 0, z); return O[0]; }
 static At envUnder(V3 top, V3 down, double reach) {
