@@ -44,8 +44,8 @@ export function capsuleCouch(L) {
   return { at: [0, -0.62 * L.R, L.eye.z + 0.18], dims: [0.56, 0.8, 0.5, 0.18], floor: -0.66 * L.R };
 }
 
-// signed distance (m, along the skin of radius rr) from a point (x, y, z) to the edge of a window: < 0 inside it
-const winD = (w, x, y, z, rr) => { let da = Math.atan2(y, x) - w.az; da = Math.atan2(Math.sin(da), Math.cos(da)); return Math.hypot(da * rr, z - w.z) - w.r; };
+// signed distance (m, along the skin of radius rr) from a point (at angle az, along at z) to the edge of a window: < 0 inside it
+const winD = (w, az, z, rr) => { let da = az - w.az; da = Math.atan2(Math.sin(da), Math.cos(da)); return Math.hypot(da * rr, z - w.z) - w.r; };
 // a point on the surface of revolution (radius from the profile, plus off) at arc length s round from the window centre
 const onSkin = (prof, w, s, dz, off) => { const z = w.z + dz, rr = profileR(prof, z) + off, a = w.az + s / profileR(prof, w.z); return V(Math.cos(a) * rr, Math.sin(a) * rr, z); };
 const loop = (prof, w, rr, off, n = 40) => Array.from({ length: n + 1 }, (_, k) => { const a = (k / n) * Math.PI * 2; return onSkin(prof, w, Math.sin(a) * rr, Math.cos(a) * rr, off); });
@@ -67,10 +67,11 @@ export function capsuleWindows(g, prof, seat) {
   g.traverse((o) => { if (!o.isMesh || o.material?.side === THREE.BackSide) return; const n = o.geometry.attributes.position.count; if (o.userData.openOk) { if (!skin?.userData.openOk) skin = o; } else if (!skin?.userData.openOk && n > most) { most = n; skin = o; } });
   if (!skin) return L;
   const P = skin.geometry.attributes.position, v = new THREE.Vector3();
-  const todo = L.wins.filter((w) => { for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); if (winD(w, v.x, v.y, v.z, Math.hypot(v.x, v.y)) < -0.03) return true; } return false; });
+  const n = P.count, az = new Float64Array(n), rr = new Float64Array(n), zz = new Float64Array(n); for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); az[i] = Math.atan2(v.y, v.x); rr[i] = Math.hypot(v.x, v.y); zz[i] = v.z; }
+  const todo = L.wins.filter((w) => { for (let i = 0; i < n; i++) if (Math.abs(zz[i] - w.z) < w.r && winD(w, az[i], zz[i], rr[i]) < -0.03) return true; return false; });
   if (!todo.length) return L;
-  const d = new Float32Array(P.count);
-  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); d[i] = Math.min(...todo.map((w) => winD(w, v.x, v.y, v.z, Math.hypot(v.x, v.y)))); }
+  const d = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let m = Infinity; for (const w of todo) if (Math.abs(zz[i] - w.z) - w.r < m + 1e-6) m = Math.min(m, winD(w, az[i], zz[i], rr[i])); d[i] = m; } // (no nearer than its distance along z)
   const cut = clipGeometry(skin.geometry, d);
   if (cut) { skin.geometry.dispose(); skin.geometry = cut; skin.userData.openOk = 'capsule windows: glazed'; }
   const b = new Bag();

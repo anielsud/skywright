@@ -25,6 +25,7 @@
 // run once on three's own physical shader text, harvest() below: the uniform objects are the live ones, shared with the
 // game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
 // Name: F.ac.root, the Classic owner.
+import { drawnTexels } from '../../materialMerge.js';
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
@@ -420,7 +421,7 @@ function paletteOf(m) {
       const t = m[k], im = t.image;
       if (t.minFilter !== THREE.NearestFilter || t.magFilter !== THREE.NearestFilter || t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x || t.offset.y || t.rotation || t.channel !== m[ks[0]].channel || !im || im.width * im.height > 64) { P = null; break; }
       let d = im.data && (im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray) && im.data.length === im.width * im.height * 4 ? im.data : null;
-      if (!d && !im.data) { try { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); d = g.getImageData(0, 0, im.width, im.height).data; } catch (e) { d = null; } }
+      if (!d && !im.data) d = drawnTexels(t);
       if (!d) { P = null; break; }
       P[k] = { t, d, W: im.width, H: im.height };
     }

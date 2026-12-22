@@ -17,6 +17,7 @@ import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry,
 export { clipGeometry };
 import { clamp } from './noise.js';
 import { projectK, unionK } from './skinK.js';
+import { placed, turned, floats3 } from './threeFast.js';
 
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const smax = (a, b, k) => -smin(-a, -b, k);
@@ -251,19 +252,14 @@ function reshape(B, fields, cks, quick) {
   let geo = revolve(prof, { segs, sx: b.sx, sy: b.sy, yOff: b.yOff, cap: true });
   const U = makeUnion(B, fields);
   // world positions/normals, push, back to local
-  const pos = geo.attributes.position, nrm = geo.attributes.normal, n = pos.count, P = new Float32Array(n * 3), N = new Float32Array(n * 3);
-  const nm = new THREE.Matrix3().getNormalMatrix(W), WT = new THREE.Matrix3().setFromMatrix4(W).transpose(), v = V();
-  for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(W).toArray(P, i * 3); v.fromBufferAttribute(nrm, i).applyMatrix3(nm).normalize().toArray(N, i * 3); }
+  const pos = geo.attributes.position, nrm = geo.attributes.normal, n = pos.count, P = placed(floats3(pos), W), N = turned(floats3(nrm), new THREE.Matrix3().getNormalMatrix(W));
+  const WT = new THREE.Matrix3().setFromMatrix4(W).transpose(), v = V();
   // vertices sharing a position (a nose or tail apex, the revolve seam) move along one averaged normal: a collapsed apex
   // ring pushed along its spread of normals opened into a hole
   { const groups = new Map(); for (let i = 0; i < n; i++) { const k = posKey(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); const gk = groups.get(k); if (gk) gk.push(i); else groups.set(k, [i]); }
     for (const gk of groups.values()) { if (gk.length < 2) continue; v.set(0, 0, 0); for (const i of gk) { v.x += N[i * 3]; v.y += N[i * 3 + 1]; v.z += N[i * 3 + 2]; } if (v.lengthSq() < 1e-12) continue; v.normalize(); for (const i of gk) v.toArray(N, i * 3); } }
   const moved = project(U, B, P, N, { steps: quick ? 7 : 12 });
-  for (let i = 0; i < n; i++) {
-    if (!moved[i]) continue;
-    v.fromArray(P, i * 3).applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z);
-    v.fromArray(N, i * 3).applyMatrix3(WT).normalize(); nrm.setXYZ(i, v.x, v.y, v.z);
-  }
+  { const p = placed(P, inv), q = turned(N, WT); for (let i = 0; i < n; i++) { if (!moved[i]) continue; const k = i * 3; pos.setXYZ(i, p[k], p[k + 1], p[k + 2]); nrm.setXYZ(i, q[k], q[k + 1], q[k + 2]); } }
   // the cockpit openings: cut the skin where it is inside a glass volume (only skin facing the glass's way)
   if (cks.length) {
     const val = new Float32Array(n).fill(1);

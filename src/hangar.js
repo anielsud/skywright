@@ -633,7 +633,7 @@ export function uprightStage(design, root, stats = analyze(design), { floor = 0 
   root.traverse((o) => {
     if (!o.isMesh || !o.visible || o.userData.isDisc || o.material?.blending === THREE.AdditiveBlending) return;
     const a = o.geometry.attributes.position, step = Math.max(1, Math.floor(a.count / 1500));
-    for (let i = 0; i < a.count; i += step) pts.push(v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).clone());
+    for (let i = 0; i < a.count; i += step) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); pts.push({ x: v.x, y: v.y, z: v.z }); }
   });
   if (!pts.length) return null;
   const box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3()), Hv = box.max.y - box.min.y;

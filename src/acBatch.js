@@ -12,7 +12,7 @@
 // Shaders that use modelMatrix for a mesh's own frame (cabin sun, grime, heat glow) take the batching matrix into
 // account (USE_BATCHING): see cabinLight.js, planeMaterials.js, sonic.js.
 import * as THREE from 'three';
-import { matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
+import { drawnTexels, matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
 import { cabinMaterial } from './cabinLight.js';
 import { heatMaterial } from './sonic.js';
 
@@ -101,7 +101,7 @@ function filled(g, want, force = false) {
   for (const k of miss) {
     const p = want.get(k) || g.attributes[k] || { array: new Float32Array(0), itemSize: 4, normalized: false }, arr = new p.array.constructor(n * p.itemSize), d = DEFAULTS[k];
     const top = p.normalized && !(arr instanceof Float32Array) ? ({ Uint8Array: 255, Int8Array: 127, Uint16Array: 65535, Int16Array: 32767 }[arr.constructor.name] || 1) : 1;
-    for (let i = 0; i < n; i++) for (let q = 0; q < p.itemSize; q++) arr[i * p.itemSize + q] = d[q] * top;
+    for (let q = 0; q < p.itemSize && n; q++) arr[q] = d[q] * top; for (let w = p.itemSize; w < arr.length; w *= 2) arr.copyWithin(w, 0, w);
     c.setAttribute(k, new THREE.BufferAttribute(arr, p.itemSize, p.normalized));
   }
   if (!_filled.has(g)) _filled.set(g, new Map()); _filled.get(g).set(key, c);
@@ -149,7 +149,7 @@ const plainNoMaps = (m) => plainPbr(m) && !MAPS.some((k) => m[k]) && !m.normalMa
 function texels(t) { // RGBA bytes of a small texture's image, rows top-down as drawn, or null
   if (!realMap(t)) return null; const im = t.image; if (!im || im.width * im.height > 64) return null;
   if (im.data) return im.data.length === im.width * im.height * 4 && (im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray) ? im.data : null;
-  try { const c = typeof document !== 'undefined' ? document.createElement('canvas') : null; if (!c) return null; c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, im.width, im.height).data; } catch (e) { return null; }
+  return drawnTexels(t);
 }
 // the material's palette maps, if it is a palette material (as above, but its geometries not checked yet)
 function paletteOf(m) {
@@ -238,7 +238,7 @@ export function batchAircraft(ac) {
   // (the per-vertex mode it joins: 'pbr', or 'relief' for raw relief materials, which share with the interior's merged ones)
   const pvOf = (m) => !PV.on ? null : pal.has(m) || PV.plain && plainNoMaps(m) ? 'pbr' : PV.relief && !m.transparent && !SHARED.has(m) && modeOf(m) === 'relief' ? 'relief' : null;
   const U = unifiedMaps(new Set([...src].map(cab).filter((m) => !pvOf(m) && !join.has(m)))); // (the material each batch draws with: unifiedMaps)
-  const sh = BATCH.shadows, pre = new Map();
+  const sh = BATCH.shadows, pre = new Map(), keys = new Map();
   for (let { o, g, flip, two } of take) {
     const base = cab(o.material), pl = pal.get(base);
     const L = join.get(base);
@@ -254,8 +254,8 @@ export function batchAircraft(ac) {
     if (ac.onePass && mat.transparent && mat.side === THREE.DoubleSide && !mat.forceSinglePass) { mat = onePass(mat); made.push(mat); }
     // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, a relief kind or
     // a livery's mask, under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)
-    const mode = modeOf(mat);
-    const key = mode + '|' + matKey(mat, PER_VERTEX[mode]) + '|' + (sh ? (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') : '') + '|' + o.layers.mask; // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
+    let mk = keys.get(mat); if (!mk) { const mode = modeOf(mat); keys.set(mat, (mk = { mode, key: mode + '|' + matKey(mat, PER_VERTEX[mode]) + '|' })); }
+    const mode = mk.mode, key = mk.key + (sh ? (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') : '') + '|' + o.layers.mask; // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
     let p = pre.get(key); if (!p) pre.set(key, (p = { mat, mode, list: [], want: new Map() }));
     const forced = cab(o.material) !== o.material; if (forced) for (const k of Object.keys(DEFAULTS)) if (!p.want.has(k)) p.want.set(k, null);
     p.list.push({ o, g, flip, mat, forced }); for (const [k, a] of Object.entries(g.attributes)) if (!p.want.get(k)) p.want.set(k, a);
