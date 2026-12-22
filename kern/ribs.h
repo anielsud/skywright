@@ -79,7 +79,7 @@ static void tarmacTri(int q) {
     int had = -1; for (int k = 0; k < i && had < 0; k++) if (C[k].ri == V.ri) had = k; if (had >= 0) { c.nm = C[had].nm; for (int k = 0; k < c.nm; k++) c.ms[k] = C[had].ms[k]; continue; } // (a street's mouths: its first line's)
     const Mouths& M = mouths(V.ri); mouthsBy(vs, c, M, xa, xb, xc, za, zb, zc); }
   if (gore.n) { CandL c; if (goreAt(vs, c)) { if (nc >= MK) nc = MK - 1; C[nc++] = c; } }
-  for (int e = 0; e < 3; e++) { const u32 v = vs[e]; const double x = X[v], z = Z[v]; float* m = corner(sTar, v); memset(m, 0, MARK * 4);
+  for (int e = 0; e < 3; e++) { const u32 v = vs[e]; const double x = X[v], z = Z[v]; float* m = corner(sTar, v); for (int i = 0; i < MARK; i += 4) wasm_v128_store(m + i, wasm_i32x4_const_splat(0));
     for (int i = 0; i < nc; i++) { const CandL& c = C[i]; float* o = m + i * MS; double dj[4]; for (int k = 0; k < c.nm; k++) dj[k] = c.ms[k].sg * ((x - c.ms[k].x) * c.ms[k].ux + (z - c.ms[k].z) * c.ms[k].uz); o[0] = (float)(c.u0 + (x - c.ax) * c.dx + (z - c.az) * c.dz); o[1] = (float)(c.dx * (z - c.az) - c.dz * (x - c.ax)); for (int k = 0; k < 4; k++) o[2 + k] = c.nm ? (float)dj[k < c.nm ? k : c.nm - 1] : 99; o[6] = (float)c.hw; o[7] = (float)c.lane; m[MK * MS + i * 2] = (float)c.lo; m[MK * MS + i * 2 + 1] = (float)c.hi; } } }
 // a street's line for a triangle of its pavement (rules.js lineOn): false where it has none
 static bool lineOn(int ri, double x, double z, Line& o) { Run& r = runs[ri]; bends(r); double bd = 0, nd = 0; int b = -1, n = -1;

@@ -17,8 +17,9 @@ struct Cutter { Vec<double> V; int k, st, n0, nv; Vec<u32> I; Vec<i32> head, nx;
     for (;;) { if ((q <= L2 && r <= L2 && s <= L2) || n > 123) { if (I.n + 3 > I.c) I.need(I.n + 3); u32* o = I.p + I.n; I.n += 3; o[0] = a; o[1] = b; o[2] = c; if (!n) return; const Tr& t = T[--n]; a = t.a; b = t.b; c = t.c; q = t.q; r = t.r; s = t.s; continue; }
       if (!(q >= r && q >= s)) { if (r >= s) { const u32 t = a; a = b; b = c; c = t; const double w = q; q = r; r = s; s = w; } else { const u32 t = c; c = b; b = a; a = t; const double w = s; s = r; r = q; q = w; } } /* (its longest edge first) */
       const u32 m = half(a, b); const double mc = d2(m, c); T[n++] = {a, m, c, d2(a, m), mc, s}; a = m; q = d2(m, b); s = mc; } }
-  // z of each corner's numbers from the o-th on, as floats (room for one more at the end: three are written as four)
-  float* out(int o, int z) const { float* F = anew<float>(nv * z + 4); const double* p = V.p + o; for (int v = 0; v < nv; v++, p += st) { float* f = F + v * z; const v128_t a = wasm_f32x4_demote_f64x2_zero(wasm_v128_load(p)); if (z == 1) f[0] = (float)p[0]; else if (z == 2) wasm_v128_store64_lane(f, a, 0); else wasm_v128_store(f, wasm_i64x2_shuffle(a, wasm_f32x4_demote_f64x2_zero(wasm_v128_load(p + 2)), 0, 2)); } return F; } };
+  // every corner's numbers as floats, an attribute an array (room for one more at each one's end: three are written as four): 3, 3, 1 of 7, or 3, 3, 2, 3, 4 of 15
+  void out(float** F) const { const double* p = V.p; for (int v = 0; v < nv; v++, p += st) { auto w = [&](int e) { return wasm_i64x2_shuffle(wasm_f32x4_demote_f64x2_zero(wasm_v128_load(p + e)), wasm_f32x4_demote_f64x2_zero(wasm_v128_load(p + e + 2)), 0, 2); }; const v128_t a = w(0), b = w(4); wasm_v128_store(F[0] + v * 3, a); wasm_v128_store(F[1] + v * 3, wasm_i32x4_shuffle(a, b, 3, 4, 5, 6));
+      if (k == 7) { wasm_v128_store32_lane(F[2] + v, b, 2); continue; } const v128_t c = w(8), d = w(12); wasm_v128_store64_lane(F[2] + v * 2, b, 1); wasm_v128_store(F[3] + v * 3, c); wasm_v128_store(F[4] + v * 4, wasm_i32x4_shuffle(c, d, 3, 4, 5, 6)); } } };
 
 // a part of the streets ready for the GPU: slot: its attributes one after another (A: st floats a corner, size[]), its index
 // (the near level then the far one), its pieces: near 0, near 1, far 0, far 1 (or 0, 1 as it is)
@@ -27,7 +28,7 @@ static void finish(int slot, const float* A, int nv, int st, const int* size, in
   float* P = anew<float>(nv * 3 + 3); for (int v = 0; v < nv; v++) for (int e = 0; e < 3; e++) P[v * 3 + e] = A[v * st + e]; Vec<Piece> L[4]; pieces(I, P, 0, vAt, sq_, L[0]); pieces(I, P, vAt, nI, sq_, L[1]); int id = (slot - 40) / 8;
   if (cut) { static Cutter C; C.init(A, nv, st); const double L2 = job.lenSplit * job.lenSplit; for (int r = 0; r < 2; r++) for (int q = 0; q < L[r].n; q++) { Piece p = L[r][q]; const int s = C.I.n; for (int t = (int)p.off; t < (int)(p.off + p.n); t += 3) C.cut(I[t], I[t + 1], I[t + 2], L2); L[2 + r].push(p); p.off = s; p.n = C.I.n - s; p.box = 1; L[r][q] = p; }
     const int nS = C.I.n; memcpy(C.I.add(nI), I, nI * 4); I = C.I.p; nI += nS; for (int r = 2; r < 4; r++) for (int q = 0; q < L[r].n; q++) { L[r][q].off += nS; L[r][q].box = 1; }
-    nv = C.nv; int o = 0; for (int a = 0; a < na; a++) { put(slot + a, C.out(o, size[a]), nv * size[a]); o += size[a]; } }
+    nv = C.nv; float* F[5]; for (int a = 0; a < na; a++) { F[a] = anew<float>(nv * size[a] + 4); put(slot + a, F[a], nv * size[a]); } C.out(F); }
   else { int o = 0; for (int a = 0; a < na; a++) { float* F = anew<float>(nv * size[a] + 1); for (int v = 0; v < nv; v++) for (int e = 0; e < size[a]; e++) F[v * size[a] + e] = A[v * st + o + e]; put(slot + a, F, nv * size[a]); o += size[a]; } }
   putIx(slot + 6, I, nI, nv); putBox(slot); Vec<Piece> all; for (int r = 0; r < 4; r++) { PCN[id][r] = L[r].n; for (int q = 0; q < L[r].n; q++) all.push(L[r][q]); } PCN[id][4] = vAt; PCN[id][5] = nv; put(slot + 7, all.p, all.n * 11); }
 
