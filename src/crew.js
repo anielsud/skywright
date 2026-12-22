@@ -1294,13 +1294,16 @@ class Rig {
       const OB = armObstacles(this, S, k); // (the seat's obstacles within the arm's reach: walls, canopy, panel)
       /* (lim: the cost to beat. Every part of the cost adds to it, so a placement already past lim is given up there, before
          the dearer parts: the obstacles and the torso) */
+      let row = NaN, set = false, L0 = 0, L = 0, miss = 0, x = 0, y = 0;
       const score = (th, ph, out, lim = Infinity) => { const top = lim * (1 + 1e-9);
         this.armEvals = (this.armEvals || 0) + 1; // (work counter: arm placements tried, for tools/test/riders.js)
-        Yt.copy(Y0).multiplyScalar(Math.cos(th)).addScaledVector(Z0, Math.sin(th)); Zt.crossVectors(X, Yt);
-        Wt.copy(c).addScaledVector(X, -G.x).addScaledVector(Yt, -G.y).addScaledVector(Zt, -G.z);
-        d.copy(Wt).sub(S); const L0 = d.length(), L = clamp(L0, Math.abs(L1 - L2) + 0.01, L1 + L2 - 0.002), miss = Math.abs(L0 - L); if (miss * 1e4 > top) return Infinity; d.divideScalar(L0); // (out of reach: the arm reaches as far as it can, at a large cost)
-        const x = (L1 * L1 - L2 * L2 + L * L) / (2 * L), y = Math.sqrt(Math.max(0, L1 * L1 - x * x));
-        u0.set(0, -1, 0).addScaledVector(d, d.y); if (u0.lengthSq() < 1e-6) u0.set(0, 0, -1).addScaledVector(d, -d.z); u0.normalize(); v0.crossVectors(d, u0);
+        if (th !== row) { row = th; set = false; /* (what only th decides, kept for a row of ph) */
+          Yt.copy(Y0).multiplyScalar(Math.cos(th)).addScaledVector(Z0, Math.sin(th)); Zt.crossVectors(X, Yt);
+          Wt.copy(c).addScaledVector(X, -G.x).addScaledVector(Yt, -G.y).addScaledVector(Zt, -G.z);
+          d.copy(Wt).sub(S); L0 = d.length(); L = clamp(L0, Math.abs(L1 - L2) + 0.01, L1 + L2 - 0.002); miss = Math.abs(L0 - L); }
+        if (miss * 1e4 > top) return Infinity; // (out of reach: the arm reaches as far as it can, at a large cost)
+        if (!set) { set = true; d.divideScalar(L0); x = (L1 * L1 - L2 * L2 + L * L) / (2 * L); y = Math.sqrt(Math.max(0, L1 * L1 - x * x));
+          u0.set(0, -1, 0).addScaledVector(d, d.y); if (u0.lengthSq() < 1e-6) u0.set(0, 0, -1).addScaledVector(d, -d.z); u0.normalize(); v0.crossVectors(d, u0); }
         pole.copy(u0).multiplyScalar(Math.cos(ph)).addScaledVector(v0, Math.sin(ph));
         E.copy(S).addScaledVector(d, x).addScaledVector(pole, y); u.copy(E).sub(S).divideScalar(L1); f.copy(Wt).sub(E).normalize();
         const sh = Math.acos(clamp(u.dot(relaxed), -1, 1));
