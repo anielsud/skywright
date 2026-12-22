@@ -32,6 +32,7 @@ import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
 import { REFLECTED } from './hangarFx.js';
 import { HW, HD, EAVE, RIDGE } from '../../hangarEnv.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -120,7 +121,7 @@ export function envLayout(g, { uv1 = false, reach = null } = {}) { /* (reach: CU
     c1[i * 4] = C ? C.getX(i) : 1; c1[i * 4 + 1] = C ? C.getY(i) : 1; c1[i * 4 + 2] = C ? C.getZ(i) : 1;
     c1[i * 4 + 3] = reach !== null ? reach : Math.abs(x) > HW + 0.4 || z < -HD - 0.2 || z > HD + 0.4 || y > roofY(x) + 0.3 ? 1 : 0; /* (outdoors: the sun reaches it; indoors Classic's sun is shadowed) */
   }
-  const f = (a, k) => (a ? (a.array instanceof Float32Array && a.itemSize === k && !a.isInterleavedBufferAttribute ? a.array : Float32Array.from({ length: n * k }, (_, i) => a.getComponent((i / k) | 0, i % k))) : new Float32Array(n * k));
+  const f = (a, k) => floatsOf(a, k, n);
   const attributes = [
     { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
     { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 },

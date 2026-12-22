@@ -76,3 +76,14 @@ THREE.SkinnedMesh.prototype.computeBoundingBox = function () {
   }
   (this.boundingBox ??= new THREE.Box3()).min.set(x0, y0, z0); this.boundingBox.max.set(x1, y1, z1);
 };
+
+// an attribute's numbers as floats, k a vertex, n vertices: getComponent's of each (a plain float one's own array, not a copy; none: zeros)
+const UNIT = new Map([[Uint32Array, 4294967295], [Uint16Array, 65535], [Uint8Array, 255], [Uint8ClampedArray, 255], [Int32Array, 2147483647], [Int16Array, 32767], [Int8Array, 127]]);
+export function floatsOf(a, k = a.itemSize, n = a.count) {
+  if (!a) return new Float32Array(n * k);
+  const il = a.isInterleavedBufferAttribute, p = il ? a.data.array : a.array, st = il ? a.data.stride : a.itemSize, o0 = il ? a.offset : 0; if (p instanceof Float32Array && !il && st === k && p.length >= n * k) return p.subarray(0, n * k);
+  const f = new Float32Array(n * k), u = a.normalized ? UNIT.get(p.constructor) || 1 : 1, low = u > 1 && !(p instanceof Uint8Array || p instanceof Uint8ClampedArray || p instanceof Uint16Array || p instanceof Uint32Array); /* (signed: -1 at least) */
+  if (u === 1) for (let i = 0, q = 0; i < n; i++) for (let c = 0, o = o0 + i * st; c < k; c++) f[q++] = p[o + c];
+  else for (let i = 0, q = 0; i < n; i++) for (let c = 0, o = o0 + i * st; c < k; c++) { const v = p[o + c] / u; f[q++] = low && v < -1 ? -1 : v; }
+  return f;
+}

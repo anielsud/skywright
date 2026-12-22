@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { FOG } from './shaders.js';
+import { floatsOf } from './threeFast.js';
 
 const DIR = new URL('../assets/traffic/', import.meta.url).href;
 let loading = null, loaded; // (loaded: the models once they're in, null if they failed: what trafficModelsNow returns)
@@ -63,9 +64,7 @@ export const trafficModelsNow = () => loaded;
 function plain(g, m) {
   const out = new THREE.BufferGeometry();
   for (const k of ['position', 'normal', 'uv']) {
-    const a = g.attributes[k], n = g.attributes.position.count, s = k === 'uv' ? 2 : 3, f = new Float32Array(n * s);
-    if (a) for (let i = 0; i < n; i++) for (let c = 0; c < s; c++) f[i * s + c] = a.getComponent(i, c); // (an all-zero attribute can come out of the compressor missing)
-    out.setAttribute(k, new THREE.BufferAttribute(f, s));
+    const s = k === 'uv' ? 2 : 3; out.setAttribute(k, new THREE.BufferAttribute(floatsOf(g.attributes[k], s, g.attributes.position.count), s)); // (an all-zero attribute can come out of the compressor missing)
   }
   out.setIndex(new THREE.BufferAttribute(Uint32Array.from(g.index.array), 1));
   out.applyMatrix4(m);

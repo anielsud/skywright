@@ -19,6 +19,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { pieces, CULL2 } from './pieces.js';
+import { floatsOf } from '../../threeFast.js';
 /* (#642 cull2) a chunk's retaining walls, rails and portals as cull pieces of PIECES.size m squares (pieces.js): the core draws
    the squares in view (and, the rails, within RAILS.far) only */
 export const PIECES = { on: CULL2.on, size: 125 };
@@ -39,7 +40,7 @@ export const RAILS = { far: 400 };
 const KIND = [[/^layout (walls \S+|block \S+ walls)$/, 'wall'], [/^layout rails \S+ near$/, 'rails'], [/^layout rails \S+ ballast$/, 'ballast'], [/^layout rails \S+ deck$/, 'deck'], [/^layout rails \S+ tube$/, 'tube']];
 const kindOf = (o) => { if (!o.isMesh || !o.geometry?.attributes.position) return null; for (const [re, k] of KIND) if (re.test(o.name || '')) return k; return null; };
 const OUT = { wall: 'struct_low_tex', rails: 'struct_low_vcol', ballast: 'struct_low_det', deck: 'struct_low', tube: 'struct_low' };
-const f32 = (a, k) => (a.array instanceof Float32Array && a.itemSize === k && !a.isInterleavedBufferAttribute ? a.array.subarray(0, a.count * k) : Float32Array.from({ length: a.count * k }, (_, i) => a.getComponent((i / k) | 0, i % k)));
+const f32 = (a, k) => floatsOf(a, k);
 const P = (slot, type, buffer, stride) => ({ slot, type, buffer, offset: 0, stride });
 const shown = (o, root) => { for (; o && o !== root.parent; o = o.parent) if (!o.visible) return false; return true; };
 /* (a roadMat's detail texture: set inside its onBeforeCompile hook (runtime.js roadMat), read by calling the hook on an

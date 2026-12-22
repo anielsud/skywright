@@ -59,11 +59,12 @@ export class Landmarks {
     this.decks = new Map(); /* (30 m cell -> the deck segments over it) */
     for (const rd of this.w.net?.roads || []) {
       if (!rd.real || !anyBridge(rd)) continue;
-      const P = rd.pts, hw = rd.width / 2 + 1.2;
+      const P = rd.pts, hw = rd.width / 2 + 1.2; let gi = -1, g = 0; /* (g: the ground under point gi, the last segment's end) */
       for (let i = 1; i < P.length; i++) {
         if (!rd.bridge[i] || !rd.bridge[i - 1]) continue;
         const a = P[i - 1], b = P[i];
-        if (Math.min(a.y, b.y) - Math.max(this.w.sampleGrid(a.x, a.z), this.w.sampleGrid(b.x, b.z), this.w.waterLevel) < 2) continue; // at ground level: the ground does
+        const g0 = gi === i - 1 ? g : this.w.sampleGrid(a.x, a.z); g = this.w.sampleGrid(b.x, b.z); gi = i;
+        if (Math.min(a.y, b.y) - Math.max(g0, g, this.w.waterLevel) < 2) continue; // at ground level: the ground does
         const seg = [a.x, a.y, a.z, b.x, b.y, b.z, hw];
         const k0 = Math.floor((Math.min(a.x, b.x) - hw) / 30), k1 = Math.floor((Math.max(a.x, b.x) + hw) / 30), j0 = Math.floor((Math.min(a.z, b.z) - hw) / 30), j1 = Math.floor((Math.max(a.z, b.z) + hw) / 30);
         for (let x = k0; x <= k1; x++) for (let z = j0; z <= j1; z++) { const k = deckCell(x, z); let arr = this.decks.get(k); if (!arr) this.decks.set(k, (arr = [])); arr.push(seg); }
