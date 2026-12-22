@@ -47,6 +47,7 @@ const MATERIAL = (cell) => ([C.WOOD, C.WOOD_WIN, C.WTANK, C.WOOD_DOOR, C.BOARDS,
   : [C.BRICK, C.BRICK_WIN].includes(cell) ? 'brick' : [C.STONE, C.STONE_WIN, C.LIME, C.LIME_WIN, C.BROWN_WIN, C.ADOBE, C.ADOBE_WIN, C.ADOBE_WIN2, C.ADOBE_DOOR, C.CHURCH_WIN, C.MASONRY_WIN].includes(cell) ? 'stone'
     : cell === C.GLASS ? 'glass' : [C.METAL, C.SEAM, C.HANGAR_DOOR].includes(cell) ? 'metal' : 'concrete');
 
+const high = (e, h) => { if (e.of) e.of.high(e, h); else e[3] = h; }; // (an entry's height: solidsK.js keeps a city's)
 export class Destruction {
   constructor(world) {
     const W = (this.w = world);
@@ -78,13 +79,13 @@ export class Destruction {
   }
   // A collision entry's height changes (knocked down, cut, a mast lowered with its tower): its first height is kept, so
   // reset() can put it back
-  setH(e, h) { if (!this.h0.has(e)) this.h0.set(e, e[3]); e[3] = h; }
+  setH(e, h) { if (!this.h0.has(e)) this.h0.set(e, e[3]); high(e, h); }
   // Everything back as a fresh World had it (main.js keeps the World for a restart): every building whole again, its
   // collision heights and vertex flags restored, the damage slots free, and no debris, mounds, scorch marks, cavities,
   // fires, toppling tops or pending dominoes left
   reset() {
     for (const B of this.states.values()) if (B.flag) this.setFlag(B, 0);
-    for (const [e, h] of this.h0) e[3] = h;
+    for (const [e, h] of this.h0) high(e, h);
     this.h0.clear(); this.states.clear();
     for (const P of this.proxies) { this.group.remove(P.mesh); P.mesh.geometry.dispose(); }
     this.proxies = []; this.anims = []; this.fires = []; this.later = []; this.events = [];
@@ -574,8 +575,8 @@ export class Destruction {
   // collision entries (every scenery keeps them in 50 m cells) within r of x, z
   near(x, z, r) {
     const out = new Set(), T = this.w.towns;
-    for (const g of [T.grid, T.city?.grid]) {
-      if (!g) continue;
+    for (const g of [T.city ? null : T.grid, T.city?.grid]) {
+      if (!g) continue; if (g.near) { for (const e of g.near(x, z, r)) out.add(e); continue; }
       for (let i = Math.floor((x - r) / 50); i <= Math.floor((x + r) / 50); i++) for (let j = Math.floor((z - r) / 50); j <= Math.floor((z + r) / 50); j++) for (const e of g.get(i + ',' + j) || []) out.add(e);
     }
     return out;

@@ -37,7 +37,7 @@ class WorkerCity extends CityBuilder {
   // a collision box: kept for the page (it makes it again, in this order), not in a grid here
   addBox(b, y0, y1, tileKey) {
     const t = [b.cx, y0, b.cz, y1 - y0, Math.hypot(b.hl, b.hw), b.ux, b.uz, b.hl, b.hw];
-    t.solid = true; t.tile = tileKey; this.ops.push({ t, b: { cx: b.cx, cz: b.cz, ux: b.ux, uz: b.uz, hl: b.hl, hw: b.hw }, y0, y1, tile: tileKey });
+    t.solid = true; t.tile = tileKey; t.k = this.ops.length; this.ops.push({ t, b: { cx: b.cx, cz: b.cz, ux: b.ux, uz: b.uz, hl: b.hl, hw: b.hw }, y0, y1, tile: tileKey });
     return t;
   }
   // which supIndex tiles' records are in (a tile not sent can't be indexed: the page sends every tile round the tile's box)
@@ -121,9 +121,8 @@ export function cityWorker() {
     const tr = [], pk = farDone(G.pk), A = C.coreCut && M.n ? assembleTall(M, G.lv, G.cells, G.ckOf, pk, tr) : null, Mo = A ? { cx: M.cx, cz: M.cz, n: M.n, rd: M.rd } : packWriter(M, tr); // (New mode: its meshes worked out here, tallAssemble.js, and only what the page needs of the writer)
     const names = new Map([[M, 'M']]), fws = [];
     for (const [fk, fw] of G.fws) { names.set(fw.box, 'b:' + fk); names.set(fw.tank, 't:' + fk); fws.push([fk, packFurn(fw, tr)]); }
-    const at = new Map(C.ops.map((o, i) => [o.t, i]));
     const ops = packOps(C.ops, (h) => names.get(h), tr);
-    const tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
+    const tIdx = G.pk.t.slice(); delete pk.t;
     tr.push(pk.prm.buffer, pk.rings.buffer, pk.pts.buffer, pk.str.buffer, pk.edges.buffer);
     const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; }), occP = pack(occ, tr);
     const stats = packStats(C, true);

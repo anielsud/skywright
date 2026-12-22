@@ -12,26 +12,33 @@ extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcp
 #include <string.h>
 #endif
 
-// ---- the heap: blocks { size, free } in address order, first fit, neighbours joined on free
-struct Blk { u32 n, free; uptr prev; }; // (n: the bytes after this header; prev: the block before, 0 none)
+// ---- the heap: blocks { size, free } in address order, neighbours joined on free; the free ones also in lists by size (a
+// power of two each), so that finding one doesn't walk every block there is
+struct Blk { u32 n, free; uptr prev; }; // (n: the bytes after this header, 16 at least; prev: the block before, 0 none)
+struct Gap { uptr next, last; }; // (a free block's place in its list: in its own first bytes)
 static uptr hTop = 0, hLast = 0;
 #ifdef __wasm__
 static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
 #else
 static bool roomTo(uptr e) { return memTo(e); }
 #endif
-static void* halloc(u32 n) {
-  n = (n + 15) & ~15u; if (!hTop) hTop = heap();
-  for (uptr b = hTop == heap() ? 0 : heap(); b && b < hTop; ) { Blk* B = (Blk*)b;
-    if (B->free && B->n >= n) { if (B->n >= n + 4096) { uptr c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->free = 1; C->prev = b; uptr d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; } B->free = 0; return (void*)(b + 16); }
-    b += 16 + B->n; }
-  uptr b = hTop; if (!roomTo(b + 16 + n)) __builtin_trap(); Blk* B = (Blk*)b; B->n = n; B->free = 0; B->prev = hLast; hLast = b; hTop = b + 16 + n; return (void*)(b + 16);
+static uptr hBin[32]; static u32 hHas = 0; // (hHas: which lists hold any)
+static inline Gap* gapOf(uptr b) { return (Gap*)(b + 16); }
+static inline int binOf(u32 n) { return 31 - __builtin_clz(n); }
+static void gapIn(uptr b) { const int k = binOf(((Blk*)b)->n); Gap* g = gapOf(b); g->last = 0; g->next = hBin[k]; if (hBin[k]) gapOf(hBin[k])->last = b; hBin[k] = b; hHas |= 1u << k; ((Blk*)b)->free = 1; }
+static void gapOut(uptr b) { const int k = binOf(((Blk*)b)->n); Gap* g = gapOf(b); if (g->next) gapOf(g->next)->last = g->last; if (g->last) gapOf(g->last)->next = g->next; else if (!(hBin[k] = g->next)) hHas &= ~(1u << k); ((Blk*)b)->free = 0; }
+static __attribute__((noinline)) void* halloc(u32 n) {
+  n = n < 16 ? 16 : (n + 15) & ~15u; if (!hTop) hTop = heap(); const int k = binOf(n); uptr b = hBin[k];
+  for (int t = 0; b && ((Blk*)b)->n < n; t++) b = t < 32 ? gapOf(b)->next : 0; // (its own size's list: not every one is big enough; any in a bigger one's is)
+  if (!b) { const u32 up = k < 31 ? hHas & ~((2u << k) - 1) : 0; if (up) b = hBin[__builtin_ctz(up)]; }
+  if (b) { gapOut(b); Blk* B = (Blk*)b; if (B->n >= n + 64) { const uptr c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->prev = b; const uptr d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; gapIn(c); } return (void*)(b + 16); }
+  b = hTop; if (!roomTo(b + 16 + n)) __builtin_trap(); Blk* B = (Blk*)b; B->n = n; B->free = 0; B->prev = hLast; hLast = b; hTop = b + 16 + n; return (void*)(b + 16);
 }
-static void hfree(void* p) {
-  if (!p) return; uptr b = (uptr)p - 16; Blk* B = (Blk*)b; B->free = 1;
-  uptr c = b + 16 + B->n; if (c < hTop && ((Blk*)c)->free) { B->n += 16 + ((Blk*)c)->n; if (hLast == c) hLast = b; else ((Blk*)(b + 16 + B->n))->prev = b; }
-  if (B->prev && ((Blk*)B->prev)->free) { uptr a = B->prev; ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
-  if (hLast == b) { hTop = b; hLast = B->prev; }
+static __attribute__((noinline)) void hfree(void* p) {
+  if (!p) return; uptr b = (uptr)p - 16; Blk* B = (Blk*)b;
+  const uptr c = b + 16 + B->n; if (c < hTop && ((Blk*)c)->free) { gapOut(c); B->n += 16 + ((Blk*)c)->n; if (hLast == c) hLast = b; else ((Blk*)(b + 16 + B->n))->prev = b; }
+  if (B->prev && ((Blk*)B->prev)->free) { const uptr a = B->prev; gapOut(a); ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
+  if (hLast == b) { hTop = b; hLast = B->prev; } else gapIn(b);
 }
 EX(halloc) void* xhalloc(u32 n) { return halloc(n); }
 EX(hfree) void xhfree(void* p) { hfree(p); }

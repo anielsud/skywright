@@ -304,7 +304,7 @@ export class WorldSound {
     const G = CITY[W.loc.id] && (W.towns?.city?.grid || W.towns?.grid);
     if (G && agl < 1500) {
       const r = 120 + agl * 0.6; let hit = 0;
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (G.get(Math.floor((lp.x + a * r) / 50) + ',' + Math.floor((lp.z + b * r) / 50))?.length) hit++;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const i = Math.floor((lp.x + a * r) / 50), j = Math.floor((lp.z + b * r) / 50); if (G.any ? G.any(i, j) : G.get(i + ',' + j)?.length) hit++; }
       city = smooth(1, 6, hit) * (1 - smooth(200, 1500, agl) * 0.75);
     }
     return { airport, town, high, cows, city };
