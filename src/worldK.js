@@ -1,6 +1,7 @@
 // What the game stands on and runs into, in compiled code (kern/game.cpp, kern/world.h): World.groundAt, maxGround, surfRay and
 // surfPoint. The World's ground is put in once (groundK.js) with the water, the paving, the decks, the launch pad and the
 // built structures; the baked layout's chunks as something first stands on them, taken out as the layout drops them.
+// The vehicles fly in the same module (flightK.js), so what they ask of the ground never leaves it.
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/game.js';
 import { KMOD, instance, putIn } from './kernMod.js';
@@ -38,7 +39,7 @@ export class WorldK extends GroundK {
     this.use++; this.room(); this.slot(k, { L: { x0: c.L.x0, z0: c.L.z0 }, m, ix: c.phys }); return 1;
   }
   // the World is gone, or this is made again: nothing of it held
-  gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.link.k = this.link.w = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
+  gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
   get o() { const b = this.E.memory.buffer; return this.buf === b ? this.f : ((this.buf = b), (this.f = new Float64Array(b, this.O, 8))); }
@@ -46,12 +47,23 @@ export class WorldK extends GroundK {
   ray(o, d, len) { if (!this.nShape || !this.E.ray(o.x, o.y, o.z, d.x, d.y, d.z, len)) return null; const r = this.o; return { t: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
   point(p) { if (!this.nShape || !this.E.point(p.x, p.y, p.z)) return null; const r = this.o; return { pen: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
 }
-// what the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
-// keeps of a module keeps a World
-function make(w) {
-  w.kern?.gone(); const at = { k: null, w }, on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
+// What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
+// keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
+// and wind (2), and whether there is a way through a wall (a hole knocked in it)
+export const ASK = { env: null, walls: null }; const _p = new THREE.Vector3();
+function start(at) {
+  const answer = () => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 8))); };
+  const ask = (what, x, y, z) => {
+    if (what === 0) { const g = ASK.env.groundAt(x, z, y === Infinity ? undefined : y), o = answer(); o[0] = g.h; o[1] = g.n.x; o[2] = g.n.y; o[3] = g.n.z; o[4] = Math.max(0, SURF.indexOf(g.type)); }
+    else if (what === 1) { const h = ASK.env.maxGround(x, z); answer()[0] = h; } else { const w = ASK.env.windAt(_p.set(x, y, z)), o = answer(); o[0] = w.x; o[1] = w.y; o[2] = w.z; }
+  };
+  const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = instance('game', WASM, { env: { chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0) } }); if (!E) throw new Error('no WebAssembly here');
-    const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (w.ground) w.ground.kern = k; return k;
+    const E = instance('game', WASM, { env: { chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0),
+      ask, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) } });
+    if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }
 }
+function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at))); k.link = at; if (w.ground) w.ground.kern = k; return k; }
+let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
+export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) });

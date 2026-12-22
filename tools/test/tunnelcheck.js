@@ -8,7 +8,7 @@
 //     and moment the flight integrated with what the tunnel reports. Simulator air: no assists add forces of their own.
 //  Browser (tunnelcheck.py --ui, ui() below): what needs the page, for two vehicles (see tunnelcheck.py).
 import * as THREE from 'three';
-import { Aircraft, REALISM, gravityAt } from '../../src/aircraft.js';
+import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { analyze } from '../../src/design.js';
 import { WindTunnel } from '../../src/windTunnel.js';
 
@@ -37,11 +37,11 @@ function flightAero(design, s) {
   ac.q.copy(q); ac.x.set(0, 0, 0); ac.v.set(0, 0, -s.V); ac.w.set(0, 0, 0); ac.trim = 0; // (the air comes from -Z, as in the tunnel)
   ac.flaps = s.flaps; ac.setControls({ pitch: s.elev, roll: s.ail, yaw: s.rud, throttle: 0 });
   const env = { windAt: () => new THREE.Vector3(), maxGround: () => -1e9, groundAt: () => ({ h: -1e9, n: new THREE.Vector3(0, 1, 0), type: 'grass' }) };
-  const g = gravityAt(0, ac.v.x * ac.v.x + ac.v.z * ac.v.z); // as substep adds it, from the velocity before the step
+  const g = 9.81 - (ac.v.x * ac.v.x + ac.v.z * ac.v.z) / 6371000; // (gravity as a step adds it, from the velocity before it)
   // (mass, CoM and inertia from before the step: a big enough load snaps a wing inside it, which changes them)
   const mass = ac.mass, com = ac.com.clone(), I = ac.I.clone(), dt = 1e-4;
   ac.substep(dt, env);
-  const Fw = ac.lastAccel.clone().multiplyScalar(mass);
+  const Fw = ac.lastAccel.multiplyScalar(mass);
   Fw.y += g * mass;
   // engine thrust (jets idle at 4 %) and its moment
   const thr = new THREE.Vector3(), Tthr = new THREE.Vector3();

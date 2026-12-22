@@ -370,12 +370,7 @@ export class Net {
     (document.querySelector('#hud .hud-tr') || fui).appendChild(this.panel);
     for (const p of this.players.values()) this.spawnRemote(p);
     // tell everyone when one of our parts breaks off
-    const ac = F.ac, orig = ac.breakPart.bind(ac);
-    ac.breakPart = (i, why) => {
-      const p = ac.parts.find((pp) => pp.i === i), was = p?.alive;
-      orig(i, why);
-      if (was && this.role && this.F?.ac === ac) { this.myBroken.push(i); this.send({ type: 'event', id: this.myId, kind: 'break', i }); }
-    };
+    const ac = F.ac; ac.onBreak = (i) => { if (this.role && this.F?.ac === ac) { this.myBroken.push(i); this.send({ type: 'event', id: this.myId, kind: 'break', i }); } };
     if (this.hasFlown) { this.myBroken = []; this.send({ type: 'respawn', id: this.myId }); }
     this.hasFlown = true;
     this.renderPanel();
