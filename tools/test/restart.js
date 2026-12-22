@@ -114,7 +114,9 @@ export async function streamingQuiet(S, rounds = 240) {
 export async function settled(S, { mem = false } = {}) {
   S.F?.world?.finishLater?.(); // (World.later and today's road tiles done: counts as a few seconds into a flight)
   S.advance(1);
-  if (mem) { await streamingQuiet(S); await upload(); }
+  /* (what a site adds later, the marina's moored boats, its layer looks for every 120 drawn frames (gfx/layers/sites.js): asked for on
+     the next one, or whether a snapshot had them hung on how many frames the streaming before it took) */
+  if (mem) { await streamingQuiet(S); for (const L of S.gfx.core.layers?.live?.values() || []) { const s = L.ctx.S; if (s?.items && s.rootOf && Number.isFinite(s.n)) s.n = 119; } await upload(); await upload(); }
   return snap(S);
 }
 export const sameSpawn = (a, b, tol = 1e-3) => a.spawn.every((x, i) => Math.abs(x - b.spawn[i]) <= tol);

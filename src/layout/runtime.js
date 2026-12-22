@@ -17,7 +17,6 @@ import { freeze } from '../freeze.js';
 import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
 import { physIndex, physAt, latticeOf, EDGE_STEP, ZEBRA_IN, ZEBRA_OUT } from './mesh.js';
 import { cliffFor, cliffJob, cliffLevel, meshCliff } from './cliff.js';
-import { drawBuffers, railBuffers } from './draw.js';
 import { catIndex } from '../weld.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
@@ -84,22 +83,9 @@ function catParts(L) {
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); for (const [a, [X, size]] of Object.entries(A)) g.setAttribute(a, new THREE.BufferAttribute(X, size));
   g.setIndex(new THREE.BufferAttribute(catIndex(L.map((p) => [p.idx, p.pos.length / 3])), 1)); sphereOver(g, L.map((p) => p.pos)); return g;
 }
-/* (#474) a fine chunk's alleys (its surface's material 1: the tarmac's texture and colour, roadMat) drawn with its tarmac,
-   their markings' coordinates all 0 (none painted: mScore), one draw not two. Their triangles out of the surface's groups,
-   onto the tarmac's arrays (d changed once: show draws from it each time the chunk turns fine) */
-function alleyIntoTarmac(d) {
-  const s = d.surf, p = d.parts?.tarmac; if (d.alleyIn || !p || !s) return; d.alleyIn = true;
-  const G = Array.from(s.groups), q = G.findIndex((v, k) => k % 3 === 2 && v === 1) - 2; if (q < 0) return;
-  const st = G[q], n = G[q + 1], map = new Map(), loc = new Uint32Array(n);
-  for (let x = 0; x < n; x++) { const v = s.idx[st + x]; let m = map.get(v); if (m === undefined) map.set(v, (m = map.size)); loc[x] = m; }
-  const nv0 = p.pos.length / 3, nv = nv0 + map.size, pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3); pos.set(p.pos); nrm.set(p.nrm);
-  for (const [v, m] of map) for (let a = 0; a < 3; a++) { pos[(nv0 + m) * 3 + a] = s.pos[v * 3 + a]; nrm[(nv0 + m) * 3 + a] = s.nrm[v * 3 + a]; }
-  const attrs = {}; for (const [a, [X, size]] of Object.entries(p.attrs)) { const Y = new X.constructor(nv * size); Y.set(X); attrs[a] = [Y, size]; }
-  const idx = new (nv > 65535 ? Uint32Array : Uint16Array)(p.idx.length + n); idx.set(p.idx); for (let x = 0; x < n; x++) idx[p.idx.length + x] = loc[x] + nv0;
-  d.parts.tarmac = { ...p, pos, nrm, attrs, idx, alleyAt: p.idx.length }; G.splice(q, 3); s.groups = G;
-}
 // a chunk's fine physics (the mesh physAt reads and its index) moved into shared memory once, as it goes active: a worker
-// told of it (onChunk) reads the very arrays, nothing copied (ground.js). Never written after: meshChunk made them.
+// told of it (onChunk) reads the very arrays, nothing copied (ground.js); made in it by the worker already (layoutWork.js), but for
+// a mesh made here (Node). Never written after.
 const sharePhys = (m, P) => { const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; }; if (!canShare()) return; m.pos = sh(m.pos); m.idx = sh(m.idx); m.phys = sh(m.phys); if (m.tk) m.tk = sh(m.tk); P.start = sh(P.start); P.list = sh(P.list); };
 /* (#469: a merged mesh's bounding sphere from its parts' boxes, each worked out once for its array (BOXES), not by
    reading every vertex of the merge again: computeBoundingSphere over a block's rails, coarse surfaces or the skirts was
@@ -108,6 +94,8 @@ const BOXES = new WeakMap();
 const boxOf = (P) => { let b = BOXES.get(P); if (b) return b; b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z; }
   BOXES.set(P, b); return b; };
+/* (a part's box from the worker that made it, gpuParts.js: known already) */
+const boxed = (o) => { if (o?.box) { if (o.pos instanceof Float32Array) BOXES.set(o.pos, o.box); else for (const k in o.pos) BOXES.set(o.pos[k], o.box[k]); } };
 const sphereOver = (g, arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
   if (!(b[3] >= b[0])) { g.computeBoundingSphere(); return; }
@@ -298,8 +286,8 @@ export class Layout {
       // byte (#475: every New York edge chunk checked; they were ~15% of the chunks, meshed in full at ~3x the cost))
       const B = c.baked, baked = level === 'fine' && B?.pts && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
       if (level === 'fine') jobStat('layout.fine', 'n_' + (baked ? 'baked' : this.liveWhy(c, B)), 0); // (flight_perf jobs: how many fine meshes from the bake's points, and why not)
-      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff, rec: true }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
-      else { const m = meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
+      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
+      else if (this.mats) { const j = { gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }; import('./layoutWork.js').then((W) => this.arrive(W.layoutJob(j)[0])); } else this.got(c, level, meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), null); // (no workers: the same functions; Node, which draws nothing: the mesh alone)
     }
   }
   // (#565) a chunk's cliff detail for this mesh (cliff.js cliffJob; null: none); c.cliff: its fine mesh has some (drawn in cliffGroup)
@@ -327,13 +315,13 @@ export class Layout {
   }
   // a mesh arrived (d: what it's drawn with, draw.js; null: tools, nothing drawn)
   got(c, level, m, d) {
-    c.m[level] = m; if (d) (c.d ||= {})[level] = d; this.dueDirty = true;
+    c.m[level] = m; if (d) { (c.d ||= {})[level] = d; boxed(d.rails); boxed(d.water); boxed(d.wall); } this.dueDirty = true;
     const st = this.stats; this.ringCheck();
     if (level === 'fine' && !c.phys) { // physics starts with the fine mesh
-      c.phys = physIndex(c.L, m); this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
+      c.phys = m.index || physIndex(c.L, m); this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
       sharePhys(m, c.phys); if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
       if (this.mats) this.railsFor(c, d?.rails);
-      if (this.wallsOn && m.walls?.length) this.wallsFor(c, m.walls);
+      if (this.wallsOn && m.walls?.length) this.wallsFor(c, m.walls, d?.wall);
       const box = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (this.place) for (const f of this.subs) f(box); // (what stands on it re-placed: onActive)
     }
     if (!this.mats) return; // (no drawing: tools)
@@ -410,9 +398,9 @@ export class Layout {
     const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK);
     if (level === 'coarse') { (this.blocks.get(bk) || this.blocks.set(bk, { k: bk, cs: new Set(), mesh: null }).get(bk)).cs.add(c); this.blocksDirty.add(bk); }
     else { if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk);
-      if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */ alleyIntoTarmac(d);
+      if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */
     }
-    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); wg.computeBoundingSphere(); const wm = drawLate(new THREE.Mesh(wg, this.mats.water), WATER_ORDER); wm.name = 'layout water'; c.mesh.add(wm); }
+    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = drawLate(new THREE.Mesh(wg, this.mats.water), WATER_ORDER); wm.name = 'layout water'; c.mesh.add(wm); }
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
     if (level === 'fine' && this.fadeMake && !this.eager() && !STEP.on) { c.gf = 0; c.gfDir = 1; c.gfStep = -1; this.fading.add(c); this.fadeStep(c); } else { c.gf = 1; c.gfDir = 0; c.gfStep = FADE_N; this.fading.delete(c); }
@@ -436,32 +424,25 @@ export class Layout {
     for (const c of this.fading) { c.gf = Math.min(1, Math.max(0, c.gf + c.gfDir * dt / FADE_S)); this.fadeStep(c);
       if ((c.gfDir > 0 && c.gf >= 1) || (c.gfDir < 0 && c.gf <= 0) || c.shown !== 'fine' || this.chunks.get(c.k) !== c) { this.fading.delete(c); if (c.gfDir < 0) this.dueDirty = true; c.gfDir = 0; } }
   }
-  // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (a box along each, its
-  // faces o0 and o1 out along n from the step, from its foot to its top) and felt by the cars (wallBoxes: as a building's)
-  wallsFor(c, S) {
-    /* (#469 tail: written straight into typed arrays, no arrays per corner or face: a wall-heavy chunk's walls took 100-170 ms
-       of one frame at 4x on the Mac, the tablet's 155-190 ms 'layout' frames; the same vertices, in the same order) */
-    const nSeg = Math.floor(S.length / SEG_N), P = new Float32Array(nSeg * 60), N = new Float32Array(nSeg * 60), U = new Float32Array(nSeg * 40), I = new Uint32Array(nSeg * 30), cells = new Map(), e = { layoutWall: true }; let along = 0, nv = 0, ni = 0;
-    const V = new Float64Array(24); /* (a segment's 8 corners: x, y, z each; iA0 iA1 iB0 iB1 oA0 oA1 oB0 oB1) */
-    const put = (k, u, nx, ny, nz) => { const q = nv * 3, w = nv * 2, y = V[k * 3 + 1]; P[q] = V[k * 3]; P[q + 1] = y; P[q + 2] = V[k * 3 + 2]; N[q] = nx; N[q + 1] = ny; N[q + 2] = nz; U[w] = u; U[w + 1] = y / 3; nv++; };
-    /* (a face: corners a b cc d, its normal; flipped (d cc b a, ua and ub swapped) when it faces the other way: each face's front outward; its 4 corners, indexed: #480) */
-    const quad = (fl, a, b, cc, d, nx, ny, nz, ua, ub) => { const b0 = nv; if (fl) { put(d, ub, nx, ny, nz); put(cc, ua, nx, ny, nz); put(b, ua, nx, ny, nz); put(a, ub, nx, ny, nz); } else { put(a, ua, nx, ny, nz); put(b, ub, nx, ny, nz); put(cc, ub, nx, ny, nz); put(d, ua, nx, ny, nz); } I[ni++] = b0; I[ni++] = b0 + 1; I[ni++] = b0 + 2; I[ni++] = b0; I[ni++] = b0 + 2; I[ni++] = b0 + 3; };
-    for (let o = 0; o < S.length; o += SEG_N) { const ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], tA = S[o + 6], fA = S[o + 7], tB = S[o + 8], fB = S[o + 9], o0 = S[o + 10], o1 = S[o + 11], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue;
-      const ua = along / 3, ub = (along + l) / 3; along += l;
-      const pt = (k, x, z, off, y) => { V[k * 3] = x + nx * off; V[k * 3 + 1] = y; V[k * 3 + 2] = z + nz * off; };
-      pt(0, ax, az, o0, fA); pt(1, ax, az, o0, tA); pt(2, bx, bz, o0, fB); pt(3, bx, bz, o0, tB); pt(4, ax, az, o1, fA); pt(5, ax, az, o1, tA); pt(6, bx, bz, o1, fB); pt(7, bx, bz, o1, tB);
-      const ux = (bx - ax) / l, uz = (bz - az) / l, side = (nx * -uz + nz * ux) > 0 ? 1 : -1, fwd = side > 0; /* (winding: each face's front outward) */
-      quad(!fwd, 4, 6, 7, 5, nx, 0, nz, ua, ub); quad(fwd, 0, 2, 3, 1, -nx, 0, -nz, ua, ub); quad(fwd, 1, 3, 7, 5, 0, 1, 0, ua, ub); quad(!fwd, 0, 4, 5, 1, -ux, 0, -uz, ua, ub); quad(!fwd, 6, 2, 3, 7, ux, 0, uz, ua, ub); /* (its faces, top and ends) */
-      // its box: along it, between its faces, foot to top (cells of 50 m by its middle, reach WALL_REACH)
-      const mx = (ax + bx) / 2 + nx * (o0 + o1) / 2, mz = (az + bz) / 2 + nz * (o0 + o1) / 2, b = { x: mx, z: mz, ux, uz, hl: l / 2 + 0.05, hw: (o1 - o0) / 2, y0: Math.min(fA, fB), y1: Math.max(tA, tB), e }, k = Math.floor(mx / 50) + ',' + Math.floor(mz / 50); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
-    c.wallCells = cells; if (!this.mats || !nv) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P.slice(0, nv * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(N.slice(0, nv * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(U.slice(0, nv * 2), 2)); g.setIndex(new THREE.BufferAttribute(nv > 65535 ? I.slice(0, ni) : Uint16Array.from(I.subarray(0, ni)), 1)); g.computeBoundingSphere();
+  // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (their mesh made in the worker,
+  // gpuParts.js wallMesh; null: tools, nothing drawn) and felt by the cars (wallBoxes: as a building's)
+  wallsFor(c, S, W) {
+    c.wallSeg = S; c.wallCells = null; if (!this.mats || !W) return;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(W.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(W.nrm, 3)); g.setAttribute('uv', new THREE.BufferAttribute(W.uv, 2)); g.setIndex(new THREE.BufferAttribute(W.idx, 1)); sphereOver(g, [W.pos]);
     const me = new THREE.Mesh(g, this.mats.wall); me.name = 'layout walls ' + c.k; me.castShadow = me.receiveShadow = true; c.walls = me; this.group.add(me);
+  }
+  // its walls' boxes: along each segment, between its faces, foot to top, in cells of 50 m by their middles (reach WALL_REACH); worked
+  // out when something first asks about walls there
+  cellsOf(c) {
+    const S = c.wallSeg, cells = (c.wallCells = new Map()), e = { layoutWall: true };
+    for (let o = 0; o < S.length; o += SEG_N) { const ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], o0 = S[o + 10], o1 = S[o + 11], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue;
+      const mx = (ax + bx) / 2 + nx * (o0 + o1) / 2, mz = (az + bz) / 2 + nz * (o0 + o1) / 2, b = { x: mx, z: mz, ux: (bx - ax) / l, uz: (bz - az) / l, hl: l / 2 + 0.05, hw: (o1 - o0) / 2, y0: Math.min(S[o + 7], S[o + 9]), y1: Math.max(S[o + 6], S[o + 8]), e }, k = Math.floor(mx / 50) + ',' + Math.floor(mz / 50); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
+    return cells;
   }
   // the retaining walls' boxes within r of (x, z), added to out (World.wallBoxes: what a car or bike meets as a building's wall)
   wallBoxes(x, z, r, out) {
     if (!this.on) return out; const R = r + WALL_REACH;
-    for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) { const c = this.chunkAt(Math.floor(i * 50 / this.size), Math.floor(j * 50 / this.size)); const L = c?.wallCells?.get(i + ',' + j); if (L) for (const b of L) if ((b.x - x) ** 2 + (b.z - z) ** 2 <= (r + b.hl + b.hw) ** 2) out.push(b); }
+    for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) { const c = this.chunkAt(Math.floor(i * 50 / this.size), Math.floor(j * 50 / this.size)); const L = c?.wallSeg && (c.wallCells || this.cellsOf(c)).get(i + ',' + j); if (L) for (const b of L) if ((b.x - x) ** 2 + (b.z - z) ** 2 <= (r + b.hl + b.hw) ** 2) out.push(b); }
     return out;
   }
   // a chunk's railways (draw.js railBuffers, made in the worker): their meshes, and a rail bridge's piers down to today's

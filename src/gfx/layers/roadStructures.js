@@ -21,6 +21,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { lampParams } from './traffic.js';
 import { pieces, CULL2 } from './pieces.js';
+import { STRUCT_PIECE } from '../../roadJobs.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -50,12 +51,12 @@ const LAY_PN = [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride:
    57-77% of their triangles outside the frustum at street level, vertcount.py) as cull pieces of PIECE m squares (layout.js
    pieces: Z order, neighbours joined in one draw), the core drawing the squares in view and within the tile's draw
    distance, per square. 0: whole (the renderer diagnostics' row) */
-export const STRUCT_PIECES = { size: CULL2.on ? 250 : 0 };
+export const STRUCT_PIECES = { size: CULL2.on ? STRUCT_PIECE : 0 };
 /* (a mesh of positions and normals, as roads.js mergeAll makes the structures' (indexed, flat normals)); pieces: its index
    ordered by STRUCT_PIECES squares and their ranges */
 function meshPN(g, geo, cut = false) {
-  const P = f32(geo.attributes.position), N = geo.attributes.normal ? f32(geo.attributes.normal) : new Float32Array(P.length), b = boxOfArr(P);
-  let ix = idxOf(geo), parts = null; if (cut && STRUCT_PIECES.size > 0) { if (ix === geo.index?.array) ix = ix.slice(); parts = pieces(ix, P, [0, ix.length], STRUCT_PIECES.size)[0]; }
+  const P = f32(geo.attributes.position), N = geo.attributes.normal ? f32(geo.attributes.normal) : new Float32Array(P.length), B = geo.boundingBox, b = B ? [B.min.x, B.min.y, B.min.z, B.max.x, B.max.y, B.max.z] : boxOfArr(P);
+  let ix = idxOf(geo), parts = null; if (cut && STRUCT_PIECES.size === STRUCT_PIECE && geo.userData.parts) parts = geo.userData.parts; /* (its index ordered so by the worker, kern/roads.h) */ else if (cut && STRUCT_PIECES.size > 0) { if (ix === geo.index?.array) ix = ix.slice(); parts = pieces(ix, P, [0, ix.length], STRUCT_PIECES.size)[0]; }
   return { parts, id: g.createMesh({ vertexCount: P.length / 3, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: LAY_PN, buffers: [P, N], indices: ix, aabb: aabbOf(b) }), box: b, tris: ix.length / 3, bytes: P.byteLength * 2 + ix.byteLength };
 }
 const colOf = (c, k = 1) => [c.r * k, c.g * k, c.b * k];

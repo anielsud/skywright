@@ -6,7 +6,7 @@
 /* (every #642 cull2 switch's start: off with the page global __skyCull2 = false, which a tool sets before the game loads
    (tools/gfx/vertcount.py --off: the same build counted without them, on any place)) */
 export const CULL2 = { on: globalThis.__skyCull2 !== false };
-const morton = (x, z) => { let k = 0; for (let b = 0; b < 12; b++) k |= (((x >> b) & 1) << (2 * b)) | (((z >> b) & 1) << (2 * b + 1)); return k >>> 0; };
+export const morton = (x, z) => { let k = 0; for (let b = 0; b < 12; b++) k |= (((x >> b) & 1) << (2 * b)) | (((z >> b) & 1) << (2 * b + 1)); return k >>> 0; };
 // idx reordered in place within each range [s0, e0) of ranges (pairs) by the square of each triangle's centre; returns
 // per range the pieces [{ offset, count, box }] in index order
 export function pieces(idx, P, ranges, size) {
