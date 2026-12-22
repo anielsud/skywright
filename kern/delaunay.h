@@ -33,7 +33,7 @@ static inline double inCircle(double ax, double ay, double bx, double by, double
 struct Tri {
   const double* q; int n; i32 *T, *H; int len = 0; // (T: each triangle's corners; H: the edge across, -1 none)
   i32 *hp, *hn, *ht, *hh; int hs, h0; double cx, cy; i32 st[512];
-  u32* vm; u8 *flip, *con; Vec<i32> list;
+  u32* vm; u8 *flip, *con, *rim; Vec<i32> list;
   static inline double d2(double ax, double ay, double bx, double by) { double x = ax - bx, y = ay - by; return x * x + y * y; }
   int key(double x, double y) const { double dx = x - cx, dy = y - cy, p = dx / (ab(dx) + ab(dy)); double a = (dy > 0 ? 3 - p : 1 + p) / 4, k = fl(a * hs); return k == k ? (int)k % hs : 0; }
   inline void link(int a, int b) { H[a] = b; if (b != -1) H[b] = a; }
@@ -78,8 +78,9 @@ struct Tri {
   // ---- fixed edges
   static inline int nx(int e) { return e % 3 == 2 ? e - 2 : e + 1; }
   static inline int pv(int e) { return e % 3 == 0 ? e + 2 : e - 1; }
-  void conInit() { vm = anew<u32>(n); memset(vm, 0xff, n * 4); flip = azero<u8>(len + 1); con = azero<u8>(len + 1); list = {}; for (int e = 0; e < len; e++) if (vm[T[e]] == 0xffffffffu) vert(e); }
-  void vert(int s) { int in = pv(s), a = H[in]; while (a != -1 && a != s) { in = pv(a); a = H[in]; } vm[T[s]] = in; }
+  void conInit() { vm = anew<u32>(n); memset(vm, 0xff, n * 4); flip = azero<u8>(len + 1); con = azero<u8>(len + 1); list = {}; rim = azero<u8>(n + 1); for (int e = 0; e < len; e++) if (H[e] == -1) rim[T[e]] = rim[T[nx(e)]] = 1; for (int e = 0; e < len; e++) if (vm[T[e]] == 0xffffffffu) vert(e); }
+  // (a point's last edge in, going round it from s: all the way round but where it's on the outside (rim, which no swap changes))
+  void vert(int s) { if (!rim[T[s]]) { vm[T[s]] = H[s]; return; } int in = pv(s), a = H[in]; while (a != -1 && a != s) { in = pv(a); a = H[in]; } vm[T[s]] = in; }
   bool cross(int p1, int p2, int p3, int p4) const { if (p1 == p3 || p1 == p4 || p2 == p3 || p2 == p4) return false;
     const double ax = q[2 * p1], ay = q[2 * p1 + 1], bx = q[2 * p2], by = q[2 * p2 + 1], cx = q[2 * p3], cy = q[2 * p3 + 1], dx = q[2 * p4], dy = q[2 * p4 + 1];
     double a = orient(ax, ay, cx, cy, dx, dy), b = orient(bx, by, cx, cy, dx, dy); if ((a > 0 && b > 0) || (a < 0 && b < 0)) return false; double c = orient(cx, cy, ax, ay, bx, by), d = orient(dx, dy, ax, ay, bx, by); if ((c > 0 && d > 0) || (c < 0 && d < 0)) return false;
