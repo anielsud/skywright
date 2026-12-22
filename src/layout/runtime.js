@@ -696,16 +696,6 @@ export class Layout {
         if (d < bd || (d === bd && best && o < bo)) { bd = d; bo = o; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
     return best;
   }
-  // World.groundAt's answer inside an active chunk (null outside): height, normal, surface type
-  ground(x, z) {
-    const o = this.out, c = this.at(x, z); if (!c) return null;
-    const h = physAt(c.L, c.m.fine, c.phys, x, z, o); if (!(h === h)) return null;
-    const k = c.m.fine.tk[o[0]], w = this.w, n = new THREE.Vector3(o[1], o[2], o[3]), lot = k <= KIND.bank && w.cityD && w.cityPaved(x, z) > 0.5 && w.real.bare(x, z); // (a city's paved lots, as World.groundAt says)
-    const air = k <= KIND.bank && w.airfieldPaved?.(x, z); // (the airfield's runways, taxiways and apron: their meshes over this ground, World.groundAt's 'runway', at least runway height)
-    if (air) return { h: Math.max(h, w.loc.rwyH), n: new THREE.Vector3(0, 1, 0), type: 'runway' };
-    const type = k === KIND.verge || k === KIND.gravel || k === KIND.ballast ? 'sand' : k >= KIND.tarmac || lot ? 'runway' : n.y < 0.8 ? 'rock' : w.loc.desert && !(w.real && w.real.forest(x, z) > 0.45) ? 'sand' : 'grass'; // (a desert's ground: sand, but pine needles under the rims' forests, as World.groundAt)
-    return { h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
-  }
   dispose() { if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : []), ...(c.railNear || [])]) o.geometry.dispose(); for (const B of this.blocks.values()) { B.water?.geometry.dispose(); for (const m of B.ms || []) m.geometry.dispose(); } for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
 }
 

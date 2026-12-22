@@ -52,6 +52,7 @@ import { netHeader, netKey } from './netBake.js';
 import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
+import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
@@ -722,13 +723,10 @@ export class World {
     this.terrainMat.userData.U.skipRect.value.set(-half + i0 * st, -half + j0 * st, -half + (i0 + P) * st, -half + (j0 + P) * st);
   }
   heightAt(x, z) { return this.sampleGrid(x, z); }
-  maxGround(x, z) {
-    const S = this.roadSurf, deck = S && S.q(x, z, true) ? S.y : -Infinity; // bridge decks count
-    return Math.max(this.sampleGrid(x, z), this.waterLevel, deck, this.pad ? this.pad.maxAt(x, z) : -Infinity, this.stunts ? this.stunts.topAt(x, z) : -Infinity, this.helipads ? this.helipads.topAt(x, z) : -Infinity, this.marina ? this.marina.topAt(x, z) : -Infinity, this.waterParks ? this.waterParks.topAt(x, z) : -Infinity) + (this.inAirportBox(x, z) ? 25 : 0); // (the launch pad, the stunt park's ramps and loop, rooftop helipads)
-  }
-  // the nearest front-face hit on a structure's collision mesh along o + d*t, t <= len (collide.js), or null
-  surfRay(o, d, len) { let best = null; for (const cm of this.surfs) { const r = cm.ray(o, d, best ? best.t : len); if (r) best = r; } return best; }
-  surfPoint(p) { for (const cm of this.surfs) { const r = cm.point(p); if (r) return r; } return null; }
+  maxGround(x, z) { return WorldK.of(this).E.top(x, z); } // (the highest anything stands there: bridge decks, the launch pad, ramps, rooftop helipads)
+  // the nearest front-face hit on a built structure along o + d*t, t <= len (collide.js), or null; what a point is inside, or null
+  surfRay(o, d, len) { return WorldK.of(this).ray(o, d, len); }
+  surfPoint(p) { return WorldK.of(this).point(p); }
   // where a vehicle of this kind starts at this place instead of the runway (null: the runway). analyze() result in.
   startSite(st) { return this.sites.find((s) => s.fits(st)) || null; }
   // where a car or bike starts (the flight setup's land choices): 'park' the stunt park's arch, 'evel' the canyon jump's
@@ -741,27 +739,7 @@ export class World {
   inAirportBox(x, z) { return x > 150 && x < 420 && Math.abs(z) < 260; }
   // y (optional): height of the point asking. A bridge deck is the ground for anything not well below it, so cars
   // drive over and planes can still fly under.
-  groundAt(x, z, y) {
-    const e = 1.5, S = this.roadSurf, pad = this.pad?.ground(x, z, y); // the launch pad's slab, trench and stand deck
-    if (pad) return pad;
-    if (S && S.q(x, z, true, y ?? Infinity)) return { h: S.y, n: new THREE.Vector3(-S.gx, 1, -S.gz).normalize(), type: 'runway' }; // (a bridge's deck, a tunnel's floor: before the layout, which is the ground under them)
-    if (this.layout?.on) { const L = this.layout.ground(x, z); if (L) { if (L.type !== 'runway') { const wt = this.waterOver(x, z, L.h, true); if (wt) return wt; } return L; } } // (the baked layout's ground; water over it: a river under a bridge)
-    const h = this.sampleGrid(x, z);
-    if (S && S.q(x, z) && S.e <= 0) return { h, n: new THREE.Vector3(-S.gx, 1, -S.gz).normalize(), type: S.surf === 2 ? 'sand' : 'runway' }; // on a road (a gravel track: loose, dusty)
-    const wt = this.waterOver(x, z, h); if (wt) return wt;
-    if (this.bake && !this.bake.dry && this.landAt(x, z, this.gL || (this.gL = [0, 0, 0, 0]))[0] > 0.6) return { h, n: new THREE.Vector3(0, 1, 0), type: 'water' }; // rivers, lakes
-    const hx = this.sampleGrid(x + e, z), hz = this.sampleGrid(x, z + e);
-    const n = new THREE.Vector3(h - hx, e, h - hz).normalize();
-    if (this.cityD && this.cityPaved(x, z) > 0.5 && this.real.bare(x, z)) return { h, n, type: 'runway' }; // a city's paved ground (cityAt)
-    const pz = this.plazaAt?.(x, z); if (pz && h >= this.waterLevel) return { h, n, type: pz.surf === 2 ? 'sand' : 'runway' }; // a plaza
-    let type = 'grass';
-    if (Math.abs(z) < RWY.len / 2 + 30 && RUNWAYS.some((r) => Math.abs(x - r.x) < RWY.width / 2 + 2)) type = 'runway';
-    else if (this.isPaved(x, z)) type = 'runway';
-    else if (n.y < 0.8) type = 'rock';
-    else if (this.loc.desert) type = this.real && this.real.forest(x, z) > 0.45 ? 'grass' : 'sand'; // (pine needles under the real rims' forests)
-    else if (h > this.loc.snowline + 100) type = 'snow';
-    return { h: type === 'runway' ? Math.max(h, this.loc.rwyH) : h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
-  }
+  groundAt(x, z, y) { return WorldK.of(this).ground(x, z, y ?? Infinity); } // (kern/world.h groundAt)
   // the water over ground h at (x, z), if any: the sea or a lake's level, a real river above it
   // (dug: the layout's ground, which may be cut below the water level from dry ground: the lake only where the natural ground is under it, as the layout draws it, #358)
   waterOver(x, z, h, dug = false) {
@@ -1582,7 +1560,7 @@ export class World {
     this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
-    poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
+    this.kern?.gone(); /* (what stands on it: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.environment = null; this.scene.fog = null; if (this.highHooked) this.scene.onBeforeRender = this.scene.onAfterRender = () => {}; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
   }
 }

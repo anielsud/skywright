@@ -268,7 +268,6 @@ export class Helipads {
     this.w.group.add(grp);
   }
   // ---- collision (World.maxGround / surfRay / surfPoint / treeHit) ----
-  topAt(x, z) { let t = -Infinity; for (const c of this.cms) t = Math.max(t, c.topAt(x, z)); return t; }
   hit(p) { for (const pad of this.pads) { const t = pad.hit(p); if (t) return t; } return null; }
   // ---- per frame: lights after dark, the socks in the wind ----
   update(dt, world) {

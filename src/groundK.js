@@ -11,12 +11,12 @@ const akey = (i, j) => (i + 32768) * 65536 + (j + 32768);
 export class GroundK {
   // G: a Ground; null from of(): no compiled code here
   static of(G) {
-    const k = G.kern; if (k && k.Hh === G.Hh && k.rs === G.rs && k.cityD === G.cityD && k.H === G.H) return k;
+    const k = G.kern; /* (the page's: worldK.js's, with the rest of the world in) */ if (k && k.Hh === G.Hh && k.rs === G.rs && k.cityD === G.cityD && k.H === G.H) return k;
     const E = instance('ground', WASM); return (G.kern = E ? new GroundK(G, E) : null);
   }
   constructor(G, E) {
     this.G = G; this.E = E; this.H = G.H; this.Hh = G.Hh; this.rs = G.rs; this.cityD = G.cityD; this.slots = []; this.at = new Map(); this.use = 0;
-    const p = (A) => (A ? putIn(E, A) : 0), D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
+    if (!G.H) return; const p = (A) => (A ? putIn(E, A) : 0), D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
     const g = [G.H, G.Hh, D?.L, D?.t].map(p); E.areset();
     E.groundSet(putIn(E, F(G.half, G.step, G.hStep || 1, G.lsize || 1, D?.st || 1), E.aalloc), putIn(E, I(G.N, G.hR || 0, D?.R || 0), E.aalloc), ...g);
     const R = G.rs; if (!R) return;
@@ -36,13 +36,15 @@ export class GroundK {
   }
   // chunks put in by their keys (an older call's taken out for them past CHUNKS)
   put(keys) {
-    const G = this.G, E = this.E;
+    const G = this.G;
     for (const k of keys) {
-      const c = G.chunks.get(k); if (!c) continue; let s = this.at.get(k); if (s) { s.use = this.use; continue; }
-      if (this.at.size >= CHUNKS) { let o = null; for (const [q, e] of this.at) if (e.use !== this.use && (!o || e.use < o[1].use)) o = [q, e]; if (o) this.out(...o); }
-      const P = [c.m.pos, c.m.phys, c.m.idx, c.ix.start, c.ix.list].map((A) => putIn(E, A)); if (c.m.tk) P.push(putIn(E, c.m.tk)); let q = 0; while (this.slots[q]) q++; if (q > 255) throw new Error('too many chunks for one job'); // (kern/ground.h's table)
-     
-      this.slots[q] = s = { c, q, P, use: this.use }; this.at.set(k, s); E.chunkSet(q, Math.floor(k / 65536) - 32768, (k % 65536) - 32768, c.L.x0, c.L.z0, c.ix.nc, P[0], P[1], P[2], P[3], P[4], P[5] || 0); }
+      const c = G.chunks.get(k); if (!c) continue; const s = this.at.get(k); if (s) { s.use = this.use; continue; }
+      this.room(); this.slot(k, c); }
+  }
+  room() { if (this.at.size < CHUNKS) return; let o = null; for (const [q, e] of this.at) if (e.use !== this.use && (!o || e.use < o[1].use)) o = [q, e]; if (o) this.out(...o); }
+  slot(k, c) {
+      const E = this.E, P = [c.m.pos, c.m.phys, c.m.idx, c.ix.start, c.ix.list].map((A) => putIn(E, A)); if (c.m.tk) P.push(putIn(E, c.m.tk)); let q = 0; while (this.slots[q]) q++; if (q > 255) throw new Error('too many chunks for one job'); // (kern/ground.h's table)
+      const s = (this.slots[q] = { c, q, P, use: this.use }); this.at.set(k, s); E.chunkSet(q, Math.floor(k / 65536) - 32768, (k % 65536) - 32768, c.L.x0, c.L.z0, c.ix.nc, P[0], P[1], P[2], P[3], P[4], P[5] || 0);
   }
   out(k, s) { this.E.chunkOut(s.q); for (const p of s.P) this.E.hfree(p); this.slots[s.q] = null; this.at.delete(k); }
   // P: x, z pairs -> each one's height (mode: above); past the grids Ground.outside's, NaN without one

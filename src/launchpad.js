@@ -23,6 +23,7 @@ const HALF = 17; // the slab: 34 m square
 const RAISE = 1.2; // slab top above the ground
 const RAMP = 11, RAMP_W = 8; // access ramp on the -z side
 const SPILL = 14; // concrete spillway beyond the trench exit (+z side)
+export const PAD = { HALF, RAMP, RAMP_W }; // (the slab and ramp as something to stand on: worldK.js, kern/world.h padAt)
 const R_SITE = 56; // the whole complex fits in this radius
 const UP = new THREE.Vector3(0, 1, 0);
 // the stock Rocket's standFit (hangar.js), as measured from the built one: tools/test/vehiclek.js says what to write here when it changes
@@ -238,26 +239,6 @@ export class LaunchPad {
   get armClear() { return !this.stand || this.armT > 0.8; }
 
   // ---------- collision ----------
-  // World.groundAt on the pad (null elsewhere). y: the height of the point asking (see the top of this file).
-  ground(x, z, y = Infinity) {
-    const dx = x - this.x, dz = z - this.z; if (!this.slab || dx * dx + dz * dz > (HALF + RAMP + 2) ** 2 * 2) return null;
-    const [lx, lz] = this.toLocal(x, z), I = this.info;
-    const r = Math.hypot(lx, lz); if (r > I.rIn && r < I.rOut && y > this.deckY - 0.5) return { h: this.deckY, n: UP.clone(), type: 'runway' };
-    if (Math.abs(lx) <= HALF && Math.abs(lz) <= HALF) {
-      if (Math.abs(lx) < this.w && lz > -this.w) return { h: this.floorY, n: UP.clone(), type: 'runway' }; // the flame trench
-      return { h: this.top, n: UP.clone(), type: 'runway' };
-    }
-    if (Math.abs(lx) < RAMP_W / 2 && lz < -HALF && lz > -HALF - RAMP) {
-      const t = (-HALF - lz) / RAMP, h = this.top + (this.lo - 0.3 - this.top) * t, n = new THREE.Vector3(0, RAMP, this.lo - 0.3 - this.top).normalize();
-      return h > this.world.heightAt(x, z) ? { h, n: n.applyAxisAngle(UP, this.yaw), type: 'runway' } : null;
-    }
-    return null;
-  }
-  // the highest the pad reaches at (x, z) (World.maxGround), or -Infinity
-  maxAt(x, z) {
-    const dx = x - this.x, dz = z - this.z; if (!this.slab || dx * dx + dz * dz > (HALF + RAMP + 2) ** 2 * 2) return -Infinity;
-    return this.deckY;
-  }
   // a solid obstacle (tower, mast, tank, building) at p, as World.treeHit returns them: [x, y0, z, height, radius]
   hit(p) {
     const dx = p.x - this.x, dz = p.z - this.z; if (dx * dx + dz * dz > (R_SITE + 8) ** 2) return null;

@@ -141,7 +141,6 @@ export class WaterParks {
     this.sites = [this.park]; this.start = this.park.start;
     this.stats = { ...this.park.stats, buildMs: Math.round(performance.now() - t1), planMs: Math.round(t1 - t0) };
   }
-  topAt(x, z) { return this.park.topAt(x, z); }
   inside(x, z, m = 0) { return this.park.inside(x, z, m); }
   update(dt, world, cam) {
     const night = world.night || (world.W?.dark ?? 0) > 0.55;

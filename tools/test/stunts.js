@@ -370,7 +370,7 @@ async function flatWorld() {
   const w = { loc: { id: 'flat', stunts: cfg, rwyH: 0 }, noise: makeNoise(1), real: null, flora: null, group: new THREE.Group(), night: false, W: { dark: 0 }, waterLevel: -50, gust: new THREE.Vector3(), gustT: new THREE.Vector3() };
   w.stuntPlan = { cfg, layout: layoutOf(cfg), theme: THEMES[cfg.theme], site: { x: 0, z: 0, yaw: 0, fixed: true }, park: { x: 0, z: 0, yaw: 0, h: 0, link: 0, linkDy: 0 }, pads: [] };
   w.stunts = new StuntParks(w, w.stuntPlan); w.surfs = w.stunts.sites.map((s) => s.cm);
-  Object.assign(w, { surfRay: World.prototype.surfRay, surfPoint: World.prototype.surfPoint, groundAt: () => ({ h: 0, n: up.clone(), type: 'grass' }), maxGround: (x, z) => Math.max(0, w.stunts.topAt(x, z)), windAt: () => new THREE.Vector3(), wallBoxes: (x, z, r, o = []) => ((o.length = 0), o), reset() {} });
+  Object.assign(w, { surfRay: World.prototype.surfRay, surfPoint: World.prototype.surfPoint, groundAt: () => ({ h: 0, n: up.clone(), type: 'grass' }), maxGround(x, z) { return Math.max(0, World.prototype.maxGround.call(this, x, z)); }, windAt: () => new THREE.Vector3(), wallBoxes: (x, z, r, o = []) => ((o.length = 0), o), reset() {} });
   return (flat = { world: w, env: envOf(w), ms: 0 });
 }
 export async function runCase(c, { presets }) {

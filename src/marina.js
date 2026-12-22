@@ -81,7 +81,6 @@ export class Marina {
   ground(lx, lz) { const p = this.W(lx, lz); return this.world.heightAt(p.x, p.z); }
   water(lx, lz) { if (!this.river) return this.wl; const p = this.W(lx, lz); return this.world.real?.waterAt(p.x, p.z, 30) ?? this.wl; }
   bare(x, z) { const [lx, lz] = this.L(x, z); return lx > this.foot[0] && lx < this.foot[1] && lz > this.foot[2] && lz < this.foot[3]; }
-  topAt(x, z) { return this.cm.topAt(x, z); }
   // the moored boats (full stock models, ~250k triangles together) only within MOORED_D of the camera: specks past it
   update(cam) { if (this.mooredMesh) this.mooredMesh.visible = Math.hypot(cam.x - this.x, cam.z - this.z) < (MOORED_D[this.world.qName] ?? 6000); }
   hit(p) {
