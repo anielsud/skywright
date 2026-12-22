@@ -147,3 +147,11 @@ the meshes dropped the frame after. main.js draws the hangar's frame while one w
   `drawPartThumbs` waits for each).
 - vehicle.js `harvest` is kept per material (hook and version): every mesh by itself ran each material's hook chain once per
   mesh, about 1 ms of shader text each.
+
+## High and Ultra: the reflection, the shafts, the dust ([`hangarFx.js`](../hangarFx.js), `gfx/materials/hangar_fx.mat`)
+
+- **Reflection.** A view of its own draws what is on `REFLECTED` (the ground bit: the building, the vehicle, its stand and
+  crew; not the floor, props or overlays) from the camera mirrored in the floor, into a half-size RGBA8 target with mips and
+  depth; the floor's mesh is then drawn once more, mixing it in by the viewing angle. On the hangar's drawn frames only.
+- **Shafts, dust.** hangarEnv.js's own geometry and tints, additive, visible when hangarEnv.js's meshes are.
+- Low and Medium make none of it (nothing loaded or drawn).

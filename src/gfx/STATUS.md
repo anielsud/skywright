@@ -4,6 +4,30 @@ What state it is in, newest first; below that, the record of the port at Low (me
 matches, what does not and why, what the JavaScript round the core costs per frame, and the faults. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
+## Ultra has what it was missing (#642, 2026-12-21)
+
+Everything Ultra had in Classic, and the holes at High, is drawn by the core now:
+
+- **Street furniture** (High, Ultra), the bridges' string of lights and cables, the lots' paving, the airfields' grass.
+- **The planet from high up**, every quality: from 14 km the land melts into one sheet (`sky_low_melt`, `layers/sky.js` `melt`):
+  no jagged sea, no square plate.
+- **The hangar** (High, Ultra; `layers/hangarFx.js`): the floor's reflection (blurred and muted, as polished concrete), light
+  shafts, dust. An explosion's flash.
+- **Screen effects** (layer `post.screen`, `core/post.inl`): ambient occlusion, sun shafts, a crash's shock wave, heat shimmer.
+  Auto sheds the first two before anything else. Their targets (25-30 MB) are freed while none is on.
+
+| 1080p, M1 Pro, NYC, Ultra | ms |
+|---|---|
+| ambient occlusion | 1.45 (barely visible: the first to question when High is defined) |
+| sun shafts | 1.2 |
+| shock wave | 1.1 |
+| heat shimmer | 1.1 |
+| all four | 1.9 |
+
+**Decided against**: terrain casting shadows (the mountains' shadow is baked). **Not checked**: any of it on the tablet, an NVIDIA or
+an integrated GPU; Auto's shedding of the effects in a real slow flight; the shock from a real crash (started by hand).
+**Next**: price each feature on the tablet and both desktops, then define Medium and High from the prices.
+
 ## Classic is gone (#642, 2026-12-21)
 
 The render core is the only renderer: every quality, every device. **"Classic" in these notes and in the layers' comments is the
@@ -121,7 +145,7 @@ The pictures are in the session's scratchpad (not kept). Each one's name is in t
 | **Far trees gone after every restart in the same World**: Fly again after a crash, a vehicle switch, Respawn | only the near tree models drew; every impostor (every tree past ~150 m) was missing (low/24, 27, 21: Classic's tree belts, none in New) | the impostor atlas belongs to the flora layer (destroyed with it), but its "captured" flag is the World's Flora's. The next flight's layer found the flag set and never captured, so it drew no impostors | `layers/flora.js` create: `fl.captured = false` (each flight's layer captures again behind its loading screen). After: low3/57 |
 | **Other players invisible in multiplayer** (only their name tags and smoke showed) | low/15 | no layer drew `remote.js` RemotePlane roots | new layer `net.peers` (`layers/peers.js`): each peer drawn by the player's vehicle drawing (`drawVehicle`, lean family) on a child context of its own, with its own nav lamps. No change to vehicle.js. `main.js` sets `F.net`; `remote.js` names each root `net.peers`. An online flight warms every vehicle output (fact `online`). After: low2/15, medium/15 |
 | **Ring Race rings invisible** (the race playable by the minimap only) | low/18 (uncovered owner `F.mission.group`, 12 meshes) | no layer | `layers/sites.js` `siteLayer('F.mission.group', ..., live)`: struct_low, the pulse every frame. A passed ring stays opaque green, as Classic's (readiness 2: looked at). After: low2/19 |
-| **NYC's landmark bridges missing above Low** (Brooklyn, Manhattan, Williamsburg, George Washington: only their decks) | bridge_before/60, 61 (Medium, main) | above Low realLandmarks.js makes the traced bridges (`bridge:<name>`, bridgeDetail.js) and their cables instead of the `bridgeLow:` meshes, and the layer took `bridgeLow:` only. The owner dump showed it as `world.towns.group` uncovered at Medium and High | `layers/landmarkBridges.js`: the traced meshes (building_low_ddn, their detail levels as draw ranges each frame) and `bridgeCables` (struct_low_vcol, opaque at their own radius: Classic's widen to a pixel and fade). After: bridge_after/60, 61 |
+| **NYC's landmark bridges missing above Low** (Brooklyn, Manhattan, Williamsburg, George Washington: only their decks) | bridge_before/60, 61 (Medium, main) | above Low realLandmarks.js makes the traced bridges (`bridge:<name>`, bridgeDetail.js) and their cables instead of the `bridgeLow:` meshes, and the layer took `bridgeLow:` only. The owner dump showed it as `world.towns.group` uncovered at Medium and High | `layers/landmarkBridges.js`: the traced meshes (building_low_ddn, their detail levels as draw ranges each frame) and `bridgeCables` (now struct_low_cable: widened to a pixel and faded by coverage). After: bridge_after/60, 61 |
 | **No core (wasm failed to load, no WebGL 2): the hangar and every flight a blank canvas, forever, with no message** | fallback_before/wasm_* (canvas flat) | `core.failed` was set and nothing acted on it | `gfx/mode.js`: a core that never started counts as dead, so `onDead` switches to Classic, shows the message and reloads. After: Classic hangar in 4-6 s (fallback_after/wasm_*) |
 | **WebGL context lost and restored: black, forever** (a GPU reset; the tablet after a long time in the background) | fallback_before/ctx_restored_* (mean 0) | Filament cannot draw on a restored context (INTERFACE.md "Context loss"), and nobody listened | `mode.js` listens for `webglcontextrestored`; `main.js` shows "The graphics were reset: restarting" and reloads, staying in New. After: New hangar in 4.5 s (fallback_after/ctx_restored_*). The flight is lost; Classic keeps flying (three restores itself) |
 
@@ -351,9 +375,9 @@ large (several days).
 | 4 | **Classic draws no livery in flight** (any vehicle, the player's own and peers', Low and High; the hangar's is right): New draws the design's livery, as the hangar does and as the peer protocol carries it (readiness 3). Not a New gap: Classic's merged batch lacks the `livPos` attribute its livery shader reads | all | every flight with a livery, Classic | Classic plainly wrong | small | `acBatch.js` / `materialMerge.js` livery mode: carry `livPos` | vehicles (Classic) |
 | 9 | **NYC's landmark bridges' cables above Low** are drawn solid at their own radius (struct_low_vcol), where Classic widens them to a pixel and fades them; lines in the core are 1 px | Medium+ | NYC flights near a bridge | worse (thin cables alias or vanish at a distance) | small to medium | a ribbon program widened in the vertex stage to a pixel, its alpha from the true width | gfx |
 | 9b | **Filament's handle arena full at High** ("HandleAllocator arena is full, using slower system heap") | High, Ultra | every High NYC flight | slower (no visible fault) | small (`FILAMENT_OPENGL_HANDLE_ARENA_SIZE_IN_MB`, rebuild per gfx/build/) | the arena sized for High | gfx |
-| 10 | Post effects above Low: the crash's chromatic shock, heat shimmer, grain, SMAA (New: FXAA), CAS; Ultra's SSAO, shafts and film | Medium+ | every crash at Medium+ | missing (cosmetic) | medium each | custom post materials, or decided against | gfx |
+| 10 | Post effects above Low: grain, SMAA (New: FXAA), CAS; Ultra's film split-tone (the shock, the shimmer, Ultra's occlusion and shafts: done, layer `post.screen`) | Medium+ | always | missing (cosmetic) | medium each | custom post materials, or decided against | gfx |
 | 11 | The explosion's flash light at Medium+ (`effects.js` PointLight) | Medium+ | every crash at Medium+ | missing | medium | a glow quad at the blast | gfx |
-| 12 | Reflections: the hangar's room reflections, mirror floor, shafts and dust (High, Ultra); glass and paint envLite (decided) | Medium+ | every desktop session | worse | large | M2 | gfx |
+| 12 | Reflections: the hangar's room reflections (its floor, shafts and dust: done); glass and paint envLite (decided) | Medium+ | every desktop session | worse | large | M2 | gfx |
 | 13 | AI and parked aircraft and boats on the old heavy vehicle programs; bikes' painted skins | all | every flight (cost) | worse (cost) | medium | the lean family for them | vehicles (parallel agent) |
 | 14 | Town levels | all | | | | | towns (parallel agent) |
 | 15 | Known before: no cabin night lamps; the pool does not light walls (a trade); the fighter HUD's strokes thinner; damaged buildings past 1 km | all | few | worse | small each | effects.md, vehicle.md | gfx |
@@ -1083,8 +1107,8 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 | receivers | - / ground, roads, everything lit / + trees, grass | flora.js:874, :1535 | - | (c) `_sh` twins (one header template, one macro) | ground families, roads, streets, paths, inst_std_low incl. the white markings, facades, the vehicle (self-shadowing and others' on it), the near trees (#642 Medium 2: 46 twins, made from their originals); the signs and the ground cover (#642 Medium content: inst_std_low's and veg_low's twins); not the crew, impostor trees |
 | post: bloom, grade (vignette, saturation, contrast, flare, grain) | - / on / on / on | post.js:270, :15-106 | - | (a) Filament bloom, ColorGrading, vignette: needs post-processing on, so the outputs must write linear HDR (a `_hdr` twin like `_sh`) and Filament's ACES take over | **grade and vignette done** (#642 Medium 2: Filament's chain on the display colour, the game's grade numbers, no twin); **bloom and flare done** (#642 Medium 3: seven `_hdr` glow twins write their highlights over 1, Filament's bloom with its threshold, added; Classic's analytic flare as a layer, `flare_low`); grain not done (not in Filament's stock chain) |
 | AA | canvas MSAA / FXAA-lite / SMAA / SMAA | main.js:121, :153, post.js:47 | MSAA 7-22 ms a frame, SMAA ~1 ms (M1 Pro, main.js:1926) | (a) the canvas MSAA New has at every tier (Smooth edges); Filament FXAA / TAA with post-processing later | FXAA (Filament's) with Smooth edges while post is on, Classic's Medium kind; canvas MSAA at Low and with post off |
-| SSAO, sun shafts, film split-tone | - / - / - / on | post.js:117-192, :293 | AO 14 samples half-res | (a) Filament SSAO; (d) shafts and film (no stock pass; a custom post material later if wanted) | not done |
-| heat shimmer, CAS sharpen | - / on / on / on | main.js:1730, :1932 | - | (d) | not done |
+| SSAO, sun shafts, film split-tone | - / - / - / on | post.js:117-192, :293 | AO 14 samples half-res | our own passes (`POST_SCREEN`, gfx/core/post.inl; layer `post.screen`): occlusion 8 samples at half res, shafts at a quarter; Auto quality sheds both first, as Classic | occlusion and shafts done; film not |
+| heat shimmer, crash shock, CAS sharpen | - / on / on / on | main.js:1730, :1932 | - | `POST_SCREEN` too: one pass, only while one is on | shimmer and shock done; CAS not |
 | pixel ratio cap | 1 / 1.25 / 1.25 / 1.25 | main.js:149 | 2x was 2.4x slower than 1.25x | (b) the game's canvas size, shared | follows the tier |
 | anisotropy | 2 / max / max / max | aniso.js:5 | - | (b) layers' samplers by tier | follows (8-16 above Low) |
 | reflection environment (PMREM) | envLite / PMREM / PMREM / PMREM | world.js:1073 | cube reads ~7% of a tablet frame (shaders.js:43) | (d) for now: envLite at every tier (leanLook); (a) Filament IBL only with lit materials | envLite. Decided against (#642 Medium): the cube reads were ~7% of a tablet frame and the owner's direction is lean programs. Tried as a candidate (#642 Medium content: facade_lean_sheen, the coated glass's sheen by its reflected ray, 311 SPIR-V instructions against facade_lean_p's 284), not adopted, and retired by the owner's decision (#642 low finish: the output, its LEAN_SHEEN define and buildings.js SHEEN are gone) |
@@ -1147,7 +1171,7 @@ NYC air, street (along a street now), the plane on the runway (chase) and in fli
 | receivers: everything lit | ground, roads, streets, paths, airport ground and markings, traffic, facades, the vehicle, near trees | the crew and far trees do not |
 | moon shadows at night | the pass stays on while the moon is bright, off under a new moon or starlight | same |
 | grade (saturation, contrast, warmth by the hour), vignette | Filament's chain with the same numbers each frame, Classic's vignette exactly | same |
-| bloom (over 4 before tone mapping), sun flare, grain, heat shimmer, CAS | none | **differs**: no glow round the sun and lights beyond the sprites' own; the plan below |
+| bloom (over 4 before tone mapping), sun flare, grain, CAS (heat shimmer: done, `post.screen`) | none | **differs**: no glow round the sun and lights beyond the sprites' own; the plan below |
 | FXAA-lite (Smooth edges) | Filament's FXAA (Smooth edges) | same in kind |
 | reflection environment (PMREM) on glass and water | envLite | **differs** (decided: lean shaders) |
 | building relief, signs, grass | not ported | **differs** (content layers) |
@@ -1380,6 +1404,22 @@ previous hour's windows and sky.
 High from the air at low sun (the shadows' reach, above); High's canyon at 17.2 h: Classic shades the wall from the
 buildings across the street, New does not (cause not found).
 
+
+### Ultra ground: the city's lots paved, the shade's blue (#642 ultra ground, 2026-12-21)
+
+| Seen | Cause | Fix |
+|---|---|---|
+| lots, plazas and yards one flat colour in big facets | `cityPave` was one grey, a tone per 3 m square, no texture; each triangle has its own street's angle (mesh.js `ang`) and turns the pattern round the map's origin, so a fraction of a degree moved it by metres from one triangle to the next | `terrain_low_rot_pave*` (`TERRAIN_PAVE`): one read of an array of four pavings (`tex/lots_d.webp`, `lotPaving.js`), one per 32 x 24 m cell; the angles snapped (`snapAngles`) |
+| the same ground olive at 17.2 h | the photo's green test ran on the graded photo, whose white balance follows the hour: grey counted as green and the bare, blurred photo showed | the test on the raw photo |
+| the same ground blue at noon | the photo is divided by the game's own light (`satWB`), the paving was not: it showed the light's blue | the paving takes `satWB` too |
+| shaded walls and all shade blue at noon | the hemisphere's sky colour (0.39 0.63 1.15), then the environment's zenith in the walls' fill | above Low by tier: `skyTone.js` keeps `hemi` 0.4 and `env` 0.5 of their colour at the same luminance; the ground's and far canopy's white balance follow |
+| parks' clearings near white | the photo there is blurred and pale | where the land cover says park, three parts lawn and dirt to one of the photo |
+
+Ultra only (`quality.js` `GROUNDS`; pave also needs its tier in `layout.js` `OUTPUTS`). Run-time switch: `Layers.setGround({ pave, hemi, env })`
+(0, 1, 1: as before). Fragment instructions / reads against the lean output replaced: 234 / 4 (236 / 3), `_m` 380 / 7
+(382 / 6), `_s` 462 / 8 (464 / 7); the plain one has no branch. The array is about 22 MB of GPU memory. Not measured on the
+tablet. Left: the lots take no street-lamp light, so at night they are near black beside the lit pavement; flat roofs
+still take the uncorrected sky; the paving is chosen by a hash, not by what is there.
 
 ## Open faults (for someone to fix)
 

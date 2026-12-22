@@ -1,0 +1,82 @@
+// hangar_fx.mat (#642): what the hangar draws above the floor and the building at High and Ultra only (Low and Medium
+// never load these). Layer: src/gfx/layers/hangarFx.js. All written as display values, no tone mapping (the floor, the
+// walls and the vehicle have already encoded theirs).
+// Outputs (materials.json):
+//   hangar_floor_refl  the polished floor's soft reflection: the floor's mesh drawn again over itself, mixing in the
+//                      mirrored view's target (its texel is this pixel's, flipped in y: the mirrored camera looks at a
+//                      floor point where the camera sees it, upside down). Blurred by the mip and a short vertical
+//                      streak; stronger at grazing angles (premultiplied transparent).
+//   hangar_shaft       hangarEnv.js shaftGeometry's prisms (the door and the skylights extruded along the sun), additive
+//   hangar_dust        its motes (points), drifting in the vertex stage
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, world); custom0 -> FLOAT3 (x: the shaft's fade, the mote's seed)
+// PARAMETERS: fx float4 (refl: x base strength, y grazing strength, z mip, w streak; shaft: x gain; dust: x time,
+//   y point scale px m), tint float3 (shafts and dust: hangarEnv.js's), refl sampler
+
+material {
+    name : hangar_fx,
+    shadingModel : unlit,
+    culling : none,
+    depthWrite : false,
+    depthCulling : true,
+    blending : ${HX_BLENDING},
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0 ],
+    variables : [ { name : vA, precision : high } ],
+    parameters : [
+        { type : float4, name : fx, precision : high },
+        { type : float3, name : tint, precision : high },
+        { type : sampler2d, name : refl, format : float, precision : medium }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec4 fx = materialParams.fx;
+#if HX_DUST
+        float seed = getCustom0().x, t = fx.x;
+        highp vec3 d = vec3(sin(t * 0.13 + seed * 17.0), sin(t * 0.07 + seed * 5.0) * 0.6 - 0.15 * fract(t * 0.01 + seed), cos(t * 0.11 + seed * 11.0)) * 0.35;
+        material.worldPosition.xyz += d;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        gl_PointSize = clamp(fx.y * (0.012 + 0.012 * fract(seed * 7.3)) / max(viewZ, 0.1), 1.6, 4.0);
+        material.vA = vec4(0.5 + 0.5 * sin(t * 0.5 + seed * 40.0), 0.0, 0.0, 0.0);
+#elif HX_SHAFT
+        material.vA = vec4(getCustom0().x, mesh_position.xyz);
+#else
+        material.vA = vec4(0.0);
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+#if HX_DUST
+        float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
+        material.baseColor = vec4(materialParams.tint * (a * variable_vA.x), 0.0);
+#elif HX_SHAFT
+        vec4 v = variable_vA;
+        float n = 0.75 + 0.25 * sin(v.y * 0.9 + v.w * 0.6) * sin(v.z * 1.3 - v.y * 0.4);
+        /* (no hard sheet where the camera passes through a face) */
+        float near = smoothstep(0.5, 12.0, length(getWorldPosition() - getWorldCameraPosition()));
+        material.baseColor = vec4(materialParams.tint * (v.x * n * near * materialParams.fx.x), 0.0);
+#else
+        vec4 fx = materialParams.fx;
+        vec3 toCam = getWorldCameraPosition() - getWorldPosition();
+        float ndv = clamp(toCam.y / max(length(toCam), 1e-3), 0.0, 1.0);
+        vec2 uv = getNormalizedViewportCoord().xy;
+        uv.y = 1.0 - uv.y;
+        vec3 c = vec3(0.0);
+        /* polished concrete, not a mirror: the smear longest along the view and wider the shallower the look (the open door's
+           sky, far down the floor, was a hard-edged blue block), and the colour muted by the floor's own grey */
+        float gz = 1.0 - ndv, wide = fx.w * (1.0 + 5.0 * gz * gz), lod = fx.z + 2.6 * gz * gz;
+        for (int i = -3; i <= 3; i++) { float k = float(i); c += textureLod(materialParams_refl, uv + vec2((abs(k) == 2.0 || k == 0.0 ? 1.0 : -1.0) * sign(k + 0.5) * wide * 1.5, k * wide), lod).rgb * (4.0 - abs(k)); }
+        c *= 1.0 / 16.0; c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.55);
+        float a = fx.x + fx.y * pow(1.0 - ndv, 3.0);
+        material.baseColor = vec4(c * a, a);
+#endif
+    }
+}

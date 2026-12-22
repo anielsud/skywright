@@ -30,6 +30,7 @@ import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.j
 import { setup as vehSetup, drawVehicle } from './vehicle.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
+import { REFLECTED } from './hangarFx.js';
 import { HW, HD, EAVE, RIDGE } from '../../hangarEnv.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -345,7 +346,7 @@ function envItems(ctx) {
     const dbl = m.side === THREE.DoubleSide;
     ctx.gfx.setState(mi, { cull: dbl ? 'none' : m.side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: m.depthWrite !== false && kind !== 'hills' && kind !== 'sky', depthTest: true,
       polygonOffset: m.polygonOffset ? [m.polygonOffsetFactor, m.polygonOffsetUnits] : [0, 0] });
-    const d = ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements, culling: kind !== 'sky' && kind !== 'hills' });
+    const d = ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements, culling: kind !== 'sky' && kind !== 'hills', ...(kind !== 'floor' ? { layers: BITS.world | REFLECTED } : {}) });
     if (kind === 'sky') ctx.gfx.drawOrder(d, ORDER.sky); /* (after everything opaque, depth tested: hangarEnv.js renderOrder 5) */
     if (kind === 'hills') ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); /* (renderOrder -1: the first blended draw) */
     if (kind === 'sky') ctx.gfx.setTexture(mi, 'map', ctx.white, SAMPLER.make()), ctx.gfx.setTexture(mi, 'lmap', ctx.white, SAMPLER.make());
@@ -408,7 +409,7 @@ function keyFalloff(H) {
   return (x, y, z) => Math.min(1.5, (at(x, y, z) * L.keyAsSun + R) / k0);
 }
 registerLayer({
-  id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world,
+  id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,
   async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = { root: ctx.hangar.designGroup, batch: null }; },
   update(ctx, { camera }) {
     const t0 = performance.now(), V = ctx.veh, H = ctx.hangar;
@@ -420,7 +421,7 @@ registerLayer({
   },
 });
 registerLayer({
-  id: STAND, views: ['hangar'], order: ORDER.world, bits: BITS.world,
+  id: STAND, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,
   async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = null; },
   update(ctx, { camera }) {
     const st = ctx.hangar.stand || null;

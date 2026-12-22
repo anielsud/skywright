@@ -107,8 +107,7 @@ async def bake_water(cdp, url):
       Object.assign(S.flightCfg, { location: 'lauterbrunnen', mode: 'free', start: 'runway', online: false, time: 11, weather: 'clear' });
       S.hangar.load(S.presets.find((d) => d.name === 'Kestrel')); S.startFlight(); return 1; })""")
     await cdp.wait_for("__sky.F && __sky.F.world && __sky.F.world.loc.id === 'lauterbrunnen' && __sky.F.world.qName === 'low' && __sky.F.world.waterParks !== undefined", 300, 'a flight at lauterbrunnen (low)')
-    flown = await cdp.js("import('./src/waterSites.js').then((m) => m.solvedWater())")
-    await cdp.js('__sky.endFlight()')
+    flown = await cdp.js("import('./src/waterSites.js').then((m) => m.solvedWater())", timeout=300)  # (software graphics: the flight's first frames hold the page up for a minute or more)
     strip = lambda s: s and {k: v for k, v in s.items() if k not in ('ms', 'why', 'tested', 'spots')}
     for k, v in flown.items():
         if strip(v) != strip(W['sites'].get(k)):
@@ -135,7 +134,9 @@ def main():
     port, cdp_port = free_port(), free_port()
     srv = start_server(port)
     profile = tempfile.mkdtemp(prefix='sky-bake-')
-    proc, ws_url = launch_chrome(cdp_port, profile, '800,600')
+    # (2D canvases kept off the GPU: on CI's software graphics the Worlds' map canvases filled its process to 4 GB, it
+    # died and the page started again in the middle of the water sites, 1.412.0; a real GPU stays under 1 GB)
+    proc, ws_url = launch_chrome(cdp_port, profile, '800,600', ['--disable-accelerated-2d-canvas'])
     try:
         r, bad = asyncio.run(run(f'http://127.0.0.1:{port}/?layout=0', ws_url))  # (the stunt sites from today's data, the layout's chunks not read)
     finally:

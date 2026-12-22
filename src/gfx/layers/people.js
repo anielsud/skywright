@@ -180,9 +180,9 @@ function figureMeshes(root, inCrew) {
 const under = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
 const inCrewOf = (root) => (o) => { for (let p = o.parent; p && p !== root.parent; p = p.parent) if (p.name === 'crew' || p.userData?.crewRig) return true; return !!o.userData?.crew; };
 
-function figureLayer(id, rootOf, { lod = null, views = ['flight'] } = {}) {
+function figureLayer(id, rootOf, { lod = null, views = ['flight'], bits = BITS.world } = {}) {
   registerLayer({
-    id, views, order: ORDER.world, bits: BITS.world,
+    id, views, order: ORDER.world, bits,
     async create(ctx) { await crewMats(ctx); ctx.set = null; ctx.root = null; ctx.n = 0; },
     update(ctx, { camera }) {
       const t0 = performance.now(), F = ctx.flight, root = rootOf(F, ctx);
@@ -205,7 +205,7 @@ figureLayer(CREW, (F) => F?.ac?.root || null, { lod: (F, camera) => { const L = 
 // the crew of the vehicle on the hangar floor (#642 H1: the same figures under the hangar's design group; their detail
 // levels as three switched them while drawing: the LOD objects' update(camera), hangar.js crewLod)
 export const HANGAR_CREW = 'hangar.crew';
-figureLayer(HANGAR_CREW, (F, ctx) => ctx.hangar?.designGroup || null, { views: ['hangar'], lod: (F, camera, ctx) => { if (camera) ctx.hangar?.designGroup.traverse((o) => { if (o.isLOD && o.autoUpdate) o.update(camera); }); } });
+figureLayer(HANGAR_CREW, (F, ctx) => ctx.hangar?.designGroup || null, { views: ['hangar'], bits: BITS.world | BITS.ground /* (also in the floor's reflection: hangarFx.js REFLECTED) */, lod: (F, camera, ctx) => { if (camera) ctx.hangar?.designGroup.traverse((o) => { if (o.isLOD && o.autoUpdate) o.update(camera); }); } });
 // the crew of the vehicle in the wind tunnel (#642 H1: the tunnel's Aircraft, windTunnel.js; its detail levels as the hangar's)
 export const TUNNEL_CREW = 'tunnel.crew';
 figureLayer(TUNNEL_CREW, (F, ctx) => ctx.tunnel?.ac?.root || null, { views: ['tunnel'], lod: (F, camera, ctx) => { if (camera) ctx.tunnel?.ac?.root.traverse((o) => { if (o.isLOD && o.autoUpdate) o.update(camera); }); } });

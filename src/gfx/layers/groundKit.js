@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { SAMPLER } from '../gfx.js';
 import { TUBES } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
+import { wbK } from './skyTone.js';
 
 const KITS = new WeakMap(), NONE = {};
 /* the samplers a layer asked a texture for that nobody has: a field gone from the build side (null: one still loading). Every
@@ -185,6 +186,8 @@ const NT = NEED.T, NE = NEED.E, NC = NEED.C, NS = NEED.S, ALL = 31;
 const LADDER = {
   terrain_low: [['terrain_low_lean_nc', 0], ['terrain_low_lean', NC], ['terrain_low_lean_m', NC | NE | NT], ['terrain_low_lean_s', NC | NE | NT | NS], ['terrain_low_lean_f', ALL]],
   terrain_low_rot: [['terrain_low_rot_lean', NC], ['terrain_low_rot_lean_m', NC | NE | NT], ['terrain_low_rot_lean_s', NC | NE | NT | NS], ['terrain_low_rot_lean_f', ALL]],
+  /* (#642 ultra ground: the layout ground in a city with its lots' paving, quality.js GROUNDS; no `_f`: a place with rock bands takes terrain_low_rot's) */
+  terrain_low_rot_pave: [['terrain_low_rot_pave', NC], ['terrain_low_rot_pave_m', NC | NE | NT], ['terrain_low_rot_pave_s', NC | NE | NT | NS]],
   terrain_low_detail: [['terrain_low_detail_lean', NC], ['terrain_low_detail_lean_m', NC | NE | NT], ['terrain_low_detail_lean_s', NC | NE | NT | NS], ['terrain_low_detail_lean_f', ALL]],
   terrain_low_layout: [['terrain_low_layout_lean_nc', 0], ['terrain_low_layout_lean', NC], ['terrain_low_layout_lean_m', NC | NE | NT], ['terrain_low_layout_lean_s', NC | NE | NT | NS], ['terrain_low_layout_lean_f', ALL]],
 };
@@ -211,7 +214,8 @@ export function boxOfGeo(g) { if (!g.boundingBox) g.computeBoundingBox(); const 
 const GROUND_U = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];
 const v = (U, k, n) => vals(U[k]?.value, n);
 // the ground_real parameters (params/ground_real.params) from a material's uniforms
-export const groundParams = (U) => [...GROUND_U.map(([k, n]) => [k, v(U, k, n)]), ['sat', [U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0]]];
+const wb = (a) => (a[0] *= wbK[0], a[1] *= wbK[1], a[2] *= wbK[2], a); /* (#642 ultra ground: the white balance of the light as drawn, skyTone.js; 1 at Low) */
+export const groundParams = (U) => [...GROUND_U.map(([k, n]) => [k, k === 'satWB' ? wb(v(U, k, n)) : v(U, k, n)]), ['sat', [U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0]]];
 // every parameter and sampler of terrain_low for a three terrain material (shaders.js terrainMaterial: its userData.U;
 // its emissive), the shared TUBES and the layout window. Samplers: ok false if an image is not in yet (draw nothing).
 export function terrainParams(kit, mi, mat) {

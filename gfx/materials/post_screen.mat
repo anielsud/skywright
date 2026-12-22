@@ -1,0 +1,73 @@
+// post_screen.mat (#642 Ultra post): view 1's picture put on the screen, above Low only, on the frames an effect needs it
+// (gfx/core/post.inl): the heat shimmer (the picture wobbled inside capsules behind hot exhausts and round a hot nose), a
+// crash's shock (red and blue pulled apart from the screen's centre), the ambient occlusion (post_ao: a factor) and the
+// sun's shafts (post_shafts: added). The first two are the old grade pass's own sums (src/post.js GradeShader at 0a3f313d0),
+// the last two its COMP_FRAG. Drawn in a view whose Filament post chain (bloom, grade, vignette, FXAA) then runs on it.
+// GEOMETRY: device domain, one full-screen triangle the core makes itself (gfx/core/post.inl): position -> POSITION (FLOAT3, clip
+// space), uv0 -> UV0 (FLOAT2, 0..1 across the target, v up). VARIABLES: none.
+// PARAMETERS
+//   src   sampler2d  view 1's colour, LINEAR, clamped
+//   ao    sampler2d  post_ao_blur's target (a 1 x 1 stand-in while off), LINEAR
+//   rays  sampler2d  post_shafts2's target (likewise)
+//   on    float4     x ambient occlusion on, y the shafts' strength, z the shock, w the shimmer on (each 0: off)
+//   tint  float3     the shafts' colour (the sun's)
+//   clk   float4     x the shimmer's clock (s), y the screen's aspect
+//   seg   float4[4]  the shimmer's capsules, end to end (uv); par float4[4]: x radius (screen heights), y strength (0 none)
+
+material {
+    name : post_screen,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : opaque,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : src, format : float, precision : high },
+        { type : sampler2d, name : ao, format : float, precision : high },
+        { type : sampler2d, name : rays, format : float, precision : medium },
+        { type : float4, name : on, precision : high },
+        { type : float3, name : tint },
+        { type : float4, name : clk, precision : high },
+        { type : float4[4], name : seg, precision : high },
+        { type : float4[4], name : par, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        /* (not uv0: Filament pads this view's buffer up to 16 pixels, and the triangle covers the padding too: 1080 rows are 1088) */
+        vec2 at = gl_FragCoord.xy / vec2(textureSize(materialParams_src, 0)), uv = at;
+        vec4 on = materialParams.on;
+        if (on.w > 0.5) {
+            float time = materialParams.clk.x; vec2 asp = vec2(materialParams.clk.y, 1.0), p = at * asp, off = vec2(0.0);
+            for (int i = 0; i < 4; i++) {
+                vec4 s = materialParams.seg[i]; vec2 r = materialParams.par[i].xy;
+                if (r.y <= 0.0) continue;
+                vec2 a = s.xy * asp, ab = s.zw * asp - a;
+                float h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+                float w = r.y * (1.0 - smoothstep(0.0, r.x, length(p - a - ab * h))) * (1.0 - 0.6 * h);
+                off += w * vec2(sin(p.y * 60.0 + time * 17.0 + 2.0 * sin(p.x * 45.0 - time * 5.0)), cos(p.x * 55.0 - time * 13.0 + 2.0 * sin(p.y * 40.0 + time * 4.0)));
+            }
+            uv += off * 0.0024;
+        }
+        vec3 c = textureLod(materialParams_src, uv, 0.0).rgb;
+        if (on.z > 0.0) {
+            vec2 o = (at - 0.5) * on.z * 0.03;
+            c.r = textureLod(materialParams_src, uv + o, 0.0).r; c.b = textureLod(materialParams_src, uv - o, 0.0).b;
+        }
+        if (on.x > 0.5) {
+            /* (post_ao_blur's texel i holds the light at the corner of its texel, half a texel down and left of its centre) */
+            c *= textureLod(materialParams_ao, uv + 0.5 / vec2(textureSize(materialParams_ao, 0)), 0.0).r;
+        }
+        if (on.y > 0.0) c += textureLod(materialParams_rays, uv, 0.0).rgb * materialParams.tint * on.y * 0.85 * max(vec3(0.0), 1.0 - c); /* (display colour: laid on as light through a screen, so it never burns past white) */
+        material.baseColor = vec4(c, 1.0);
+    }
+}

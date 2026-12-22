@@ -25,6 +25,7 @@
 // terrain's sun shadow (re-uploaded when its texture changes). The frame-wide values (sun, sky light, envLite, fog,
 // exposure) are the core's global slots (frameGlobals.js; the materials are SG_GLOBALS 1). Draw order: renderOrder FLORA_ORDER (100) as Classic: after the ground, before
 // the sky (orderOf3); the canopy's LATE + 0.05.
+import { wbK } from './skyTone.js';
 import { registerLayer, ORDER, BITS, orderOf3 } from '../layers.js';
 import { SAMPLER, MAX_INSTANCES } from '../gfx.js';
 import { FOG } from '../../shaders.js';
@@ -476,7 +477,7 @@ registerLayer({
   update(ctx) {
     const C = ctx.canopy, g = ctx.gfx, cp = C.world.flora?.canopy; if (!cp) return;
     if (!C.mi) { C.mi = ctx.instance(C.mat); g.setParam(C.mi, 'canR', 'float2', [cp.startR, RISE]); }
-    const WB = C.world.detailU?.satWB?.value, key = WB ? [WB.x, WB.y, WB.z, WB.w].join() : ''; /* (the ground's white balance: World.groundWB) */
+    const W0 = C.world.detailU?.satWB?.value, WB = W0 && { x: W0.x * wbK[0], y: W0.y * wbK[1], z: W0.z * wbK[2], w: W0.w }, key = WB ? [WB.x, WB.y, WB.z, WB.w].join() : ''; /* (the ground's white balance: World.groundWB) */
     if (key !== C.key) { C.key = key; g.setParam(C.mi, 'satWB', 'float4', WB ? [WB.x, WB.y, WB.z, WB.w] : [1, 1, 1, 1]); }
     const on = ctx.on && shown(cp.group), D = [], V1 = []; /* (absolute state each frame, as the trees') */
     for (const B of cp.blocks.values()) {

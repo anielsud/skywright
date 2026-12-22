@@ -12,7 +12,11 @@
 // below 5 km carries none of it). Not in it: the coarse ground map the far edge of the local world fades into (the
 // table's top rows, which sky_lut.mat writes black): the imagery at full detail right up to the local world, with no
 // cloud on it within 1-1.6 fog ends (where Classic's map is: the sea-of-cloud sheet, cloudsea_low, has them).
-// Outputs: sky_low; sky_low_space = SKY_SPACE (its samplers and values: the SKY_SPACE_PARAMS template).
+// Outputs: sky_low; sky_low_space = SKY_SPACE (its samplers and values: the SKY_SPACE_PARAMS template); sky_low_melt =
+// SKY_SPACE + SKY_MELT (#642 ultra): the planet's colour alone, on a flat sheet between the camera and the land, blended
+// over the far land by ground distance and by height (Classic's far edge melting into the planet, applyHeightFog's feh):
+// the same sums in the same direction as the dome behind, so the local world's square edge cannot show. POSITION is then
+// the sheet's vertex relative to the camera and clipFromDir the whole projection (real depth: the vehicle stays in front).
 //
 // GEOMETRY: device domain. POSITION is the dome's vertex (the sphere's, radius 1000: its direction is what matters);
 // the clip position is clipFromDir * position, where clipFromDir is the camera's projection times its view rotation
@@ -36,7 +40,7 @@ material {
     name : sky_low,
     shadingModel : unlit,
     vertexDomain : device,
-    blending : opaque,
+    blending : ${SKY_BLENDING},
     depthWrite : false,
     depthCulling : true,
     culling : none,
@@ -81,6 +85,9 @@ vertex {
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec3 position = getPosition().xyz;
         material.clipSpaceTransform = materialParams.clipFromDir;
+#if SKY_MELT
+        position *= materialParams.scale; /* (clipFromDir has it already) */
+#endif
         material.vDir = vec4(position, 0.0);
         vec3 d = normalize(position);
         vec3 col = skyLook(d) * (1.0 - clamp(-d.y * 6.0, 0.0, 1.0) * 0.45);
@@ -171,6 +178,12 @@ fragment {
             vec3 surf = planetShade(alb, lights, cl, dot(N, materialParams.sunDir), materialParams.sunLight, materialParams.planetAmb);
             vec3 Tv = pow(vec3(max(L.a, 1e-4)), vec3(0.4279, 1.0, 2.4414));
             if (d.y < 0.0) col = mix(col, L.rgb + Tv * surf * hitP, space);
+#if SKY_MELT
+            highp float far = length(P.xz - pc.xz) * 1000.0 / max(materialParams.fogEnd, 1.0);
+            float a = d.y < 0.0 ? hitP * max(materialParams.melt.x * smoothstep(0.3, 0.85, far), materialParams.melt.y) : 0.0;
+            material.baseColor = vec4(srgbEncode(acesFilmic(mix(col, materialParams.greyCol, materialParams.grey))) * a, a);
+            return;
+#endif
         }
 #endif
         vec3 mc = moonDisc(d) * (1.0 - mix(below, hitP, space));

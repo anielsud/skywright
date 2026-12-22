@@ -1,0 +1,94 @@
+// post_ao.mat (#642 Ultra post): ambient occlusion from view 1's depth, at half resolution, and its blur (POST_AO_BLUR).
+// The old renderer's estimator (src/post.js AO_FRAG at 0a3f313d0: scalable AO, the normal from the depth's neighbours, a world
+// radius that grows with the distance, fading out by maxDist), with 8 samples for its 14 and a 4 x 4 pattern of turns that the
+// one 4 x 4 blur pass averages away whole (the old: two passes of 9).
+// Outputs: post_ao (writes r the light kept, as a factor on DISPLAY colour, g log2 of the distance: the blur's edge key),
+//   post_ao_blur (the same two channels, r blurred within a surface). Both into RG16F targets. Drawn by the core's own views
+//   (gfx/core/post.inl), never by a layer.
+// GEOMETRY: device domain, one full-screen triangle the core makes itself (gfx/core/post.inl): position -> POSITION (FLOAT3, clip
+// space), uv0 -> UV0 (FLOAT2, 0..1 across the target, v up). VARIABLES: none.
+// Depth: view 1's (DEPTH32F, 1 near, 0 far: Filament's reversed z; exactly 0 where nothing wrote depth: the sky).
+// dist = 1 / (d * lin.x + lin.y) metres along the view axis.
+// PARAMETERS (post_ao)
+//   depth  sampler2d  view 1's depth, NEAREST
+//   lin    float4     xy the depth's line (above), zw 1 / projection[0][0], 1 / projection[1][1]
+//   ctr    float4     xy projection[2][0], [2][1] (0 for a centred frustum), z the screen's aspect, w projection[1][1] / 2
+//   ao     float4     radius as a share of the distance, its least and greatest (m), the distance it reaches (m)
+//   k      float      strength
+// PARAMETERS (post_ao_blur): src sampler2d, post_ao's target, LINEAR
+
+material {
+    name : ${POST_NAME},
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : opaque,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+${POST_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+
+#if POST_AO_BLUR
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 t = 1.0 / vec2(textureSize(materialParams_src, 0)), uv = gl_FragCoord.xy * t;
+        vec2 c = textureLod(materialParams_src, uv, 0.0).rg;
+        /* 4 bilinear taps on texel corners: the 4 x 4 texels at -2 .. +1, each of the pattern's 16 turns once */
+        vec2 a = textureLod(materialParams_src, uv + vec2(-1.5, -1.5) * t, 0.0).rg, b = textureLod(materialParams_src, uv + vec2(0.5, -1.5) * t, 0.0).rg;
+        vec2 d = textureLod(materialParams_src, uv + vec2(-1.5, 0.5) * t, 0.0).rg, e = textureLod(materialParams_src, uv + vec2(0.5, 0.5) * t, 0.0).rg;
+        vec4 w = max(vec4(0.0), 1.0 - abs(vec4(a.g, b.g, d.g, e.g) - c.g) * 10.0);
+        float ao = (dot(w, vec4(a.r, b.r, d.r, e.r)) + 0.1 * c.r) / (dot(w, vec4(1.0)) + 0.1);
+        material.baseColor = vec4(ao, c.g, 0.0, 1.0);
+    }
+#else
+    float distAt(vec2 uv) { return 1.0 / (textureLod(materialParams_depth, uv, 0.0).r * materialParams.lin.x + materialParams.lin.y); }
+    vec3 viewPos(vec2 uv, float dist) { return vec3((uv * 2.0 - 1.0 + materialParams.ctr.xy) * materialParams.lin.zw * dist, -dist); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        ivec2 sz = textureSize(materialParams_depth, 0), ip = min(ivec2(gl_FragCoord.xy) * 2, sz - 1);
+        vec2 texel = 1.0 / vec2(sz), uv = (vec2(ip) + 0.5) * texel;
+        float d0 = texelFetch(materialParams_depth, ip, 0).r, dist = 1.0 / (d0 * materialParams.lin.x + materialParams.lin.y);
+        float maxDist = materialParams.ao.w;
+        if (d0 <= 0.0 || !(dist < maxDist)) { material.baseColor = vec4(1.0, 20.0, 0.0, 1.0); return; }
+        vec3 P = viewPos(uv, dist);
+        vec2 ex = vec2(texel.x, 0.0), ey = vec2(0.0, texel.y);
+        vec3 Pr = viewPos(uv + ex, distAt(uv + ex)), Pl = viewPos(uv - ex, distAt(uv - ex));
+        vec3 Pu = viewPos(uv + ey, distAt(uv + ey)), Pd = viewPos(uv - ey, distAt(uv - ey));
+        vec3 dx = abs(Pr.z - P.z) < abs(P.z - Pl.z) ? Pr - P : P - Pl;
+        vec3 dy = abs(Pu.z - P.z) < abs(P.z - Pd.z) ? Pu - P : P - Pd;
+        vec3 N = normalize(cross(dx, dy));
+        if (dot(N, P) > 0.0) N = -N;
+        float R = clamp(dist * materialParams.ao.x, materialParams.ao.y, materialParams.ao.z);
+        float sr = min(R * materialParams.ctr.w / dist, 0.12); /* (the radius on screen, in screen heights) */
+        float ao = 1.0;
+        if (sr > texel.y * 2.0) {
+            /* the 4 x 4 pattern: 16 turns in an ordered (Bayer) spread, no two neighbours alike */
+            ivec2 q = ivec2(gl_FragCoord.xy) & 3, x = ivec2(q.x ^ q.y, q.y);
+            float turn = float(((x.x & 1) << 3) | ((x.y & 1) << 2) | (x.x & 2) | ((x.y & 2) >> 1)) / 16.0;
+            float occ = 0.0;
+            for (int i = 0; i < 8; i++) {
+                float t = (float(i) + 0.25 + 0.5 * fract(turn * 5.0)) / 8.0, ang = (turn + float(i) * 0.381966) * 6.2831853;
+                vec2 suv = uv + vec2(cos(ang) / materialParams.ctr.z, sin(ang)) * sr * t;
+                vec3 v = viewPos(suv, distAt(suv)) - P;
+                float vv = dot(v, v);
+                /* (a cosine bias of 0.1: flat or gently curved ground stays clear) */
+                occ += max(1.0 - vv / (R * R), 0.0) * max(dot(v, N) / sqrt(vv + 1e-6) - 0.1, 0.0);
+            }
+            ao = clamp(1.0 - materialParams.k * occ * 0.25, 0.0, 1.0);
+            ao = pow(ao, 0.65); /* (the old one scaled the light before the tone map and the sRGB curve: about this power on what they give, in the middle tones) */
+            ao = mix(ao, 1.0, smoothstep(maxDist * 0.55, maxDist, dist));
+        }
+        material.baseColor = vec4(ao, log2(max(dist, 0.01)), 0.0, 1.0);
+    }
+#endif
+}

@@ -2,11 +2,13 @@
    and asynchronous readback. Included by core.cpp inside its anonymous namespace, after core_textures.inc.
 
    Render order inside one sg_frame: offscreen views (target != 0) in ascending view id, each followed by its mip
-   regeneration if SG_VIEW_MIPMAPS; then view 1 (the screen); then screen overlay views (target 0) in ascending id;
+   regeneration if SG_VIEW_MIPMAPS; then view 1 (the screen; or, while POST_SCREEN has an effect on, its own target and
+   then post.inl's passes to the screen); then screen overlay views (target 0) in ascending id;
    then every READBACK requested in this frame's packet. So a target rendered by view k can be sampled by any view
    with a larger id, or by view 1, in the same frame. A view must not sample its own target (GL feedback loop). */
 
 void c2ViewGlobals(View* v); /* core_globals.inc */
+bool screenCanDraw() { return (C->c2->capFlags & SG_CAP_COLOR_FLOAT) != 0; } /* (post.inl) */
 
 /* ---------------- events ---------------- */
 void pushEvent(uint16_t op, const void* head, uint32_t headBytes, const void* data, uint32_t dataBytes) {
@@ -251,6 +253,7 @@ void c2RenderViews() {
     }
     C->renderer->setClearOptions(C->c2->mainClear);
     C->renderer->render(C->view);
+    screenRender(); /* #642 Ultra post: its passes, then the screen (nothing while no effect is on) */
     for (uint32_t id = 2; id < vs.size(); id++) {
         ViewX& x = vs[id];
         if (!x.live || x.target || !x.mode) continue;

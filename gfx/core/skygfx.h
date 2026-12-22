@@ -115,6 +115,7 @@ enum SgOp {
     SG_OP_DRAW_SHADOWS       = 0x021D, /* [IMPL]   u32 count + { u32 drawable, u32 flags (SG_D_CAST_SHADOWS) }[count]: who casts, at run time (#642 Medium, shadows.inl) */
     SG_OP_SHADOW_CONFIG      = 0x0250, /* [IMPL]   SgShadowConfig: the sun's shadow map on / off and its settings, at run time (#642 Medium, shadows.inl) */
     SG_OP_POST_CONFIG        = 0x0251, /* [IMPL]   SgPostConfig: view 1's post-processing (grade, bloom, vignette, FXAA) on / off and its settings, at run time (#642 Medium 2, post.inl) */
+    SG_OP_POST_SCREEN        = 0x0252, /* [IMPL]   SgPostScreen: view 1 drawn into the core's own colour and depth and put on the screen with ambient occlusion, sun shafts, shock, shimmer (#642 Ultra post, post.inl) */
     SG_OP_DRAW_PARTS         = 0x021C, /* [IMPL]   SgDrawParts + SgDrawPart[count]: index ranges of a ranked drawable drawn on their own near the camera (#642 near split, drawbox.inl) */
     SG_OP_LOD_CONFIG         = 0x0240, /* [IMPL]   SgLodConfig: the city's distance levels' settings (#642, citylod.inl); flags SG_LOD_RESET forgets every group */
     SG_OP_LOD_GROUP          = 0x0241, /* [IMPL]   SgLodGroup + u32 cells[nCells] + u32 furn[nFurn]: a tall group (replaced) */
@@ -250,6 +251,18 @@ typedef struct SgPostConfig {
     uint32_t flags, bloomResolution, bloomLevels, lutSize;
     float bloomStrength, saturation, contrast, warmth, vignette, vignetteRoundness, vignetteFeather, reserved;
 } SgPostConfig;              /* 48 bytes */
+/* #642 Ultra post: POST_SCREEN. flags: the effects wanted this frame (absolute state: sent again when anything changes);
+   0: none, view 1 is drawn as without this record. The materials (post_screen always; post_ao and post_ao_blur for
+   SG_SCREEN_AO; post_shafts and post_shafts2 for SG_SCREEN_SHAFTS) are held (MATERIAL_DESTROY refused) until a record names
+   others; a record with screen 0 lets go of everything: materials, views, targets. */
+enum SgPostScreenFlags { SG_SCREEN_AO = 1, SG_SCREEN_SHAFTS = 2, SG_SCREEN_SHOCK = 4, SG_SCREEN_SHIMMER = 8 };
+typedef struct SgPostScreen {
+    uint32_t flags, screen, ao, aoBlur, shafts, shafts2; /* SgPostScreenFlags; material ids */
+    float aoRadiusK, aoMin, aoMax, aoFar, aoStrength;    /* the radius as a share of the distance, its limits (m); how far it reaches (m) */
+    float sunUv[2], shaftsK, sunTint[3];
+    float shock, time;                                   /* the shock's strength; the shimmer's clock (s) */
+    float seg[4][4], par[4][2];                          /* the shimmer's capsules: end to end (uv); radius (screen heights), strength */
+} SgPostScreen;              /* 172 bytes */
 typedef struct SgLoadPhase { uint32_t loading; /* 1 on, 0 off */ } SgLoadPhase;
 
 typedef struct SgMiCreate { uint32_t id; uint32_t material; } SgMiCreate;
@@ -662,6 +675,9 @@ typedef struct SgStats {
     uint32_t postOn;             /* 1 while POST_CONFIG has view 1's post-processing on */
     uint32_t postTargetBytes;    /* its colour buffer (RGBA16F, the viewport) and the bloom pyramid: an estimate of Filament's */
     uint32_t postLutBuilds;      /* colour grading LUTs built since create (one per grade change) */
+    /* --- #642 Ultra post: POST_SCREEN (appended) --- */
+    uint32_t screenPasses;       /* full-screen passes of the core's own last frame (0: view 1 drawn as without it) */
+    uint32_t screenBytes;        /* its targets' bytes (view 1's colour and depth, AO, shafts), held for a while after the last use */
 } SgStats;
 
 /* ---------------- calls ---------------- */

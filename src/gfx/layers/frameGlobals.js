@@ -21,7 +21,8 @@ import * as THREE from 'three';
 import { registerLayer } from '../layers.js';
 import { FOG, LEAN_U } from '../../shaders.js';
 import { core } from '../mode.js';
-import { HDR, SHADE, LOOK } from '../quality.js';
+import { HDR, SHADE, LOOK, GROUND_LOOK } from '../quality.js';
+import { tone, toneWB } from './skyTone.js';
 
 export const ID = 'frame.globals';
 // the slots (CONVENTIONS.md "Global slots"); 3 is the core's per-view pass slot, 7-9 reserved there (time, weather, camera origin)
@@ -49,7 +50,8 @@ export function frameGlobals(F, scene, renderer) {
   const hemi = W?.hemi, hemiOn = lit(hemi);
   if (hemi) { hemi.updateWorldMatrix?.(true, false); _a.setFromMatrixPosition(hemi.matrixWorld).normalize(); } else _a.set(0, 1, 0);
   put('hemiDir', [_a.x, _a.y, _a.z, 0]);
-  put('hemiSky', hemiOn ? [hemi.color.r * hemi.intensity, hemi.color.g * hemi.intensity, hemi.color.b * hemi.intensity, 0] : [0, 0, 0, 0]);
+  toneWB(W); /* (#642 ultra ground: the sky light's colour by tier, skyTone.js) */
+  put('hemiSky', hemiOn ? tone([hemi.color.r * hemi.intensity, hemi.color.g * hemi.intensity, hemi.color.b * hemi.intensity, 0], GROUND_LOOK.hemi) : [0, 0, 0, 0]);
   put('hemiGround', hemiOn ? [hemi.groundColor.r * hemi.intensity, hemi.groundColor.g * hemi.intensity, hemi.groundColor.b * hemi.intensity, 0] : [0, 0, 0, 0]);
   // fog: three's uniforms (fogColor, fogNear, fogFar) from the scene's fog; none: no fog (lite off, near < 0)
   const fog = scene?.fog;
@@ -59,9 +61,9 @@ export function frameGlobals(F, scene, renderer) {
   for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLExt', 'fogLGlow']) put(k, v3(FOG[k].value));
   const SH = FOG.fogLSunH.value, LF = FOG.fogLF.value; put('fogLSF', [SH.x, SH.y, LF.x, LF.y]);
   const LH = FOG.fogLH.value; put('fogLH', [LH.x, LH.y, LH.z, LH.w]);
-  put('envLite', [FOG.envLiteHz.value.r, FOG.envLiteHz.value.g, FOG.envLiteHz.value.b, FOG.envLiteK.value]);
-  put('envZen', v3(FOG.envLiteZen.value)); put('envGnd', v3(FOG.envLiteGnd.value));
-  put('leanSky', v3(LEAN_U.uLeanSky.value)); const K = LEAN_U.uLeanK.value; put('leanK', [K.x, K.y, K.z, K.w]);
+  put('envLite', tone([FOG.envLiteHz.value.r, FOG.envLiteHz.value.g, FOG.envLiteHz.value.b, FOG.envLiteK.value], GROUND_LOOK.env));
+  put('envZen', tone(v3(FOG.envLiteZen.value), GROUND_LOOK.env)); put('envGnd', v3(FOG.envLiteGnd.value));
+  put('leanSky', tone(v3(LEAN_U.uLeanSky.value), GROUND_LOOK.hemi)); const K = LEAN_U.uLeanK.value; put('leanK', [K.x, K.y, K.z, K.w]);
   if (HDR.on) put('hdr', [HDR.gain, HDR.threshold, 0, 0]);
   if (LOOK.on) put('look', [LOOK.env, LOOK.k, LOOK.glass, LOOK.sheen * LOOK.env]); /* (#642 low sun: the facades' light above Low, quality.js LOOK: above Low only) */
   if (SHADE.on) put('shFill', [SHADE.fill, 0, 0, 0]); /* (#642 Medium 3: the fill a shadow keeps, quality.js SHADE: above Low only) */ /* (#642 Medium 3: the glow twins' gain and threshold, quality.js HDR: above Low only) */

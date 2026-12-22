@@ -34,7 +34,7 @@ import { Destruction } from './destruction.js';
 import { SLAB } from './roadgrade.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut } from './airportGround.js';
+import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
 import { buildTerminalArea, buildHangars } from './airportBuildings.js';
 import { buildApronLife } from './airportGSE.js';
 import { Helipads } from './helipad.js';
@@ -143,6 +143,7 @@ export class World {
     if (this.loc.real && !this.real) throw new Error('location data not loaded');
     this.startAt = opts.layoutAt || null; this.startHeli = !!opts.heli; // (where the flight starts, about: what's built at load first, the rest after (realCity.js buildTall))
     this.layout = this.real?.layout?.index?.chunks?.length ? new Layout(this, this.real.layout.index, this.real.layout.dir) : null; // the baked road layout (#294): its chunks stream in about the camera
+    if (this.loc.city) this.infieldTint = new THREE.Color().setRGB(0.36, 0.43, 0.24, THREE.LinearSRGBColorSpace); /* (sRGB numbers kept as they are, as infieldTint's: mown grass. airportGround.js infieldTint averages the ground round the field, which in a city is roofs and streets) */
     if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
     this.landUniforms(); // no bake on real places: rivers/lakes off (and compiled out of the terrain shader)
@@ -387,7 +388,10 @@ export class World {
   // a city's land cover (cover.png: 0 paved, else parks, lawns and woods) for the terrain shader, which paves the open
   // ground near the camera (shaders.js cityPaved)
   coverTex() {
-    const C = this.real.cover, t = new THREE.DataTexture(C.d, C.n, C.n, THREE.RedFormat, THREE.UnsignedByteType);
+    const C = this.real.cover, k = C.n / C.size, d = C.d.slice(); /* (a copy: the flora plants by the place's own) */
+    /* the game's own airfield is mown grass whatever the real place has there: marked as a park, or it was paved over */
+    for (const [x0, x1, z0, z1] of LEVEL_PARTS) for (let j = Math.max(0, Math.ceil((z0 - C.z0) * k)), j1 = Math.min(C.n, (z1 - C.z0) * k); j < j1; j++) for (let i = Math.max(0, Math.ceil((x0 - C.x0) * k)), i1 = Math.min(C.n, (x1 - C.x0) * k); i < i1; i++) if (d[j * C.n + i] < 22) d[j * C.n + i] = 22;
+    const t = new THREE.DataTexture(d, C.n, C.n, THREE.RedFormat, THREE.UnsignedByteType);
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.flipY = false; t.needsUpdate = true;
     this.coverT = freeTexOnUpload(t); /* (its pixels let go once uploaded: on the first flight at a place they are a copy, the flora making the place's own shared for its workers, flora.js; gpuFree.js) */
     return { tex: t, rect: new THREE.Vector3(C.x0, C.z0, 1 / C.size) };

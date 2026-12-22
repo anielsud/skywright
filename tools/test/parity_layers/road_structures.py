@@ -26,4 +26,8 @@ LAYERS = {
         'owner': 'world.towns.group',
         'keep': LANDMARK_KEEP,
     },
+    'world.towns.bridgeLights': {
+        'owner': 'world.towns.group',
+        'keep': "((o) => o.name === 'bridgeLights')",
+    },
 }

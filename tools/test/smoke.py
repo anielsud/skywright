@@ -68,7 +68,7 @@ def start_server(port):
 
 
 # ---------- Chrome + CDP ----------
-def launch_chrome(cdp_port, profile, size):
+def launch_chrome(cdp_port, profile, size, extra=()):
     """Start headless Chrome and return (process, the first page's CDP websocket URL). On a CI runner a cold Chrome
     can take a while to open its debugging port, and once in a while never does: up to 60 s, then once more on a
     fresh port before giving up."""
@@ -76,7 +76,7 @@ def launch_chrome(cdp_port, profile, size):
     for attempt in (1, 2):
         args = [find_chrome(), '--headless=new', f'--remote-debugging-port={cdp_port}', f'--user-data-dir={profile}',
                 '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required',
-                '--mute-audio', f'--window-size={size}', '--hide-scrollbars', 'about:blank']
+                '--mute-audio', f'--window-size={size}', '--hide-scrollbars', *extra, 'about:blank']
         if platform.system() == 'Linux':
             # CI runners have no GPU (WebGL via SwiftShader) and restrict the sandbox's user namespaces.
             args[1:1] = ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']

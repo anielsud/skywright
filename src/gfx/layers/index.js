@@ -32,6 +32,7 @@ import './people.js'; // (#642 P7: F.ac.crew, walker, world.crowd.group: the peo
 import './pictures.js'; // (#642 H1: pictures, the Vehicles window's and the part palette's pictures, offscreen)
 import './precip.js'; // (#642 P5b: world.rain, world.snow)
 import './roadStructures.js'; // (#642 P3: world.roadGroup.structures, the road network's bridges, tunnels and street lamps)
+import './screen.js'; // (#642 Ultra post: post.screen, ambient occlusion, sun shafts, a crash's shock, heat shimmer: the core's own passes above Low)
 import './sonic.js'; // (#642 P9: F.sonic.vapour, F.sonic.plasma, F.sonic.ringWarm: the vapour cone, plasma sheath and the boom's shock rings)
 import './space.js'; // (#642 world rest: world.space.sheet, the sea of cloud from high up)
 import './sites.js'; // (#642 world rest: stuntPark, waterPark, evelJump, world.pad.group, world.marina.group, world.towns.landmarks)
@@ -45,3 +46,5 @@ import './trails.js'; // (#642 P9: F.boatFx.mesh, F.streaks.lines: a boat's wake
 import './tunnel.js'; // (#642 H1: tunnel.globals, tunnel-set, tunnel.model, tunnel-flow: the wind tunnel at Low)
 import './vehicle.js'; // (#642 P6: F.ac.root, the player's vehicle)
 import './water.js'; // (#642 P5b: world.water)
+import './furniture.js'; // (#642: world.crowd.furn, the crowd's benches, hydrants and bins)
+import './hangarFx.js'; // (#642: the hangar's reflection, sun shafts and dust; the explosion's flash on the ground)

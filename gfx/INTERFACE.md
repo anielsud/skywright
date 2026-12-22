@@ -141,6 +141,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x021D | DRAW_SHADOWS | u32 count + count x { u32 drawable, u32 flags (`SG_D_CAST_SHADOWS` 2, or 0) }: who casts into the sun's shadow map, at run time (#642 Medium; a drawable made with `SG_D_CAST_SHADOWS` casts from the start). Receiving is the material's: section 7 "Shadows" | IMPL (`shadow.html`) |
 | 0x0250 | SHADOW_CONFIG | `SgShadowConfig` (48): flags (1 on, 2 stable cascades, 4 no LiSPSM), mapSize (a power of two 8..4096), cascades (1..4), reserved; f32 shadowFar, nearHint, farHint, constantBias, normalBias, splits[3] (a float of 0 keeps Filament's default). The sun's shadow map on / off at run time (#642 Medium): section 7 "Shadows" | IMPL (`shadow.html`) |
 | 0x0251 | POST_CONFIG | `SgPostConfig` (48): flags (1 on, 2 FXAA, 4 bloom, 8 bloom threshold, 16 bloom added), bloomResolution (0 or 64..2048), bloomLevels (0..11), lutSize (0 or 16..64); f32 bloomStrength (0..1), saturation, contrast (0..4, 1 = none), warmth (-4..4, 0 = none), vignette (Filament's midPoint, 0 = off), vignetteRoundness, vignetteFeather, reserved. View 1's post-processing on / off at run time (#642 Medium 2): section 7 "Post-processing" | IMPL (`post.html`) |
+| 0x0252 | POST_SCREEN | `SgPostScreen` (172): flags (1 occlusion, 2 shafts, 4 shock, 8 shimmer), the five post_* material ids, the occlusion's radius (share of the distance, least, most), reach and strength, the sun (uv, strength, tint), the shock, the shimmer's clock and four capsules. Absolute state; flags 0: view 1 as without the record; screen 0: everything let go. Section 7 "Screen effects" | IMPL (in the page: `post.screen`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 | 0x0231 | FRAME_POLICY | `SgFramePolicy` (16): `mode` 2 (default) draw while fewer than `maxPending` (1..8, default 2) core frame fences are unsignalled or Filament says yes, with a time escape after `escapeMs` (0 = 250; 0..10000) doubling to 4x; 0 Filament's skipper alone; 1 draw every frame; `flags` 1 = test only, no fence seen to signal; kept across destroy/create (G1) | IMPL |
@@ -668,6 +669,18 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   refused records). Filament's post materials are compiled the first frame each is used (they are not owned
   materials: not in the warm-up or the ledger). The core grew 3.8 KB (1,469,237 -> 1,473,045 bytes): Filament's post
   chain and colour grading were linked already.
+- **Screen effects** (`POST_SCREEN`; `gfx/core/post.inl`, whose header has the options weighed; #642 Ultra post).
+  Ambient occlusion, sun shafts, the crash's chromatic shock, heat shimmer. While one is wanted, view 1 draws into the
+  core's own RGBA16F colour and DEPTH32F depth with its post chain off, and `post_screen` (a triangle in a view and scene
+  of its own) puts that picture on the screen with the effects in it; the Post-processing chain above runs on that view.
+  None wanted: no pass, view 1 as before; the targets are freed 120 drawn frames after the last use. Passes while on: 1
+  (post_screen), + 2 for the occlusion (half resolution, 8 samples and a blur), + 2 for the shafts (quarter resolution).
+  Drawables of draw order 56 and up (cockpit HUD, sun flare) move to post_screen's scene and are drawn after it. The
+  page's side: `src/gfx/layers/screen.js`, which effects at which tier in `QUALITY.screen`. Filament pads a view it
+  post-processes to multiples of 16 pixels, so a material drawn in one must take its uv from gl_FragCoord, not from
+  uv0. Stats (appended): `screenPasses` (last frame), `screenBytes` (targets held).
+  Measured in New York at Ultra, 1920x1080 (M1 Pro, median of alternating on / off blocks, GPU): post_screen alone 1.1 ms
+  (shock or shimmer), with the occlusion 1.45 ms, with the shafts 1.2 ms, all four 1.9 ms; 24.9 to 30.1 MB of targets.
 
 ## 8. Instancing, textures, targets, skinning, points and lines (C2)
 

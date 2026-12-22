@@ -26,6 +26,8 @@
 //                    the cliff weight and tint) in the vertex stage (include/light_vertex.glsl), the paving rotation's
 //                    cos / sin per vertex; implies no tubes, rock bands, shadow, far imagery; the city paving's normal
 //                    flattening dropped (flat ground: no change), the snow factor dropped (it is 1 within 1e-4)
+//     TERRAIN_PAVE   (#642 ultra ground, with TERRAIN_LEAN and TERRAIN_ROT) the city's lots paved from the array paveA
+//                    (declared by the output's TERRAIN_LAYWIN_PARAMS text): lotGround in cityPave's place
 //     TERRAIN_FLOOR  diagnostic: satHi's colour (times the grading's constant gain), the vertex lighting and fog only
 //   The variables: the TERRAIN_VARS template (params/terrain_vars.params: the 3 above; the lean outputs give 5:
 //   vWN = (k, cliff weight, cliff tint, cos vAng), vFogB.w = sin vAng, vLa = lighting factor a, vLe = lift e)
@@ -217,6 +219,29 @@ fragment {
         float gc = photo.g / max(photo.r + photo.g + photo.b, 0.03), veg = smoothstep(0.36, 0.39, gc);
         return bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist));
     }
+#if TERRAIN_PAVE
+    /* (#642 ultra ground) the city's ground between pavement and wall: q the place in the street's rotation; raw the photo as
+       it is, c the photo graded. One unconditional read of the paving array (lotPaving.js: rgb a paving, a the growth's
+       light and dark): which paving by a hash of the plot-sized cell, the photo's own light and dark kept faintly on it so
+       that no two tiles look alike; where the photo is green or in a park, growth. The
+       green test is on the raw photo: on the graded one it moved with the light's white balance (lots turned to the bare
+       photo in the afternoon). The paving takes that white balance too, as the photo does */
+    vec3 lotGround(highp vec2 q, highp vec2 p, vec3 raw, vec3 c, float dist) {
+        highp vec2 cell = floor(q * vec2(0.03125, 0.04166667));
+        float h = tvh(mod(cell, 61.0)), h2 = fract(h * 57.31);
+        vec4 P = texture(materialParams_paveA, vec3(q * 0.08333333, floor(4.0 * h * h)));
+        /* (the growth again, bigger and turned: on a whole field its 12 m repeat showed as a grid) */
+        P.a = 0.5 * (P.a + texture(materialParams_paveA, vec3(q.yx * 0.0231, 3.0)).a);
+        float bare = 1.0 - smoothstep(0.0012, 0.0028, texture(materialParams_coverTex, (p - materialParams.coverR.xy) * materialParams.coverR.z).r);
+        float veg = smoothstep(0.36, 0.4, raw.g / max(raw.r + raw.g + raw.b, 0.03)), l = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+        vec3 pave = P.rgb * materialParams.satWB.rgb * ((0.9 + 0.2 * h2) * (0.82 + 0.36 * smoothstep(0.02, 0.4, l)));
+        /* (a park by the land cover: lawn worn to dirt by the growth's own patches, three parts to one of the photo, whose
+           clearings are blurred to near white) */
+        vec3 park = mix(vec3(0.105, 0.085, 0.058), vec3(0.062, 0.092, 0.03), smoothstep(0.28, 0.5, P.a)) * materialParams.satWB.rgb;
+        c = mix(c, park, 0.75 * (1.0 - bare)); c *= 0.4 + 1.2 * P.a;
+        return mix(c, pave, bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist)));
+    }
+#endif
     vec3 cityPave(highp vec2 p) { return vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(p / 3.0))); }
 
 #if TERRAIN_LEAN || TERRAIN_FLOOR
@@ -264,6 +289,9 @@ fragment {
         vec4 alb = texture(materialParams_albedoTex, tuv);
         vec3 c = satColor(vTW.xz, alb.rgb); float aa = mix(1.0, alb.a, 0.5);
 #endif
+#if TERRAIN_PAVE
+        vec3 raw = c;
+#endif
 #if TERRAIN_LEAN_PX
         /* (#642 ground adopt: the normal per pixel (the tile's map, or the mesh's normal interpolated), realGround's normal
            terms and the Lambert per pixel: for the rock bands and the terrain shadow, and for the tiles' normal maps, which
@@ -285,7 +313,9 @@ fragment {
         vec4 G = variable_vWN;
         c = realGroundV(c, G.x, G.y, G.z);
 #endif
-#if !TERRAIN_NO_CITY
+#if TERRAIN_PAVE
+        c = lotGround(vec2(G.w * vTW.x + variable_vFogB.w * vTW.z, -variable_vFogB.w * vTW.x + G.w * vTW.z), vTW.xz, raw, c, length(getWorldCameraPosition() - getWorldPosition()));
+#elif !TERRAIN_NO_CITY
         if (materialParams.coverR.z > 0.0) {
             float pv = cityPaved(vTW.xz, c, length(getWorldCameraPosition() - getWorldPosition()));
 #if TERRAIN_ROT
