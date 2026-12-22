@@ -29,7 +29,7 @@ import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
 import { WorldSound } from './worldsound.js';
 import { Callouts } from './callouts.js';
 import { vehicleKind, isLand, words, modeChoice, startMessage } from './vehicleKind.js';
-import { chooseStart, findWater, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './startChoice.js';
+import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './startChoice.js';
 import { Controls } from './controls.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
@@ -789,9 +789,9 @@ function startFlight(cfgOverride) {
   loadBar.phase('load', `Unfolding the map of ${loc?.name ?? 'the world'}…`, () => files * 0.5); // (the files are in well before they're unpacked: half the phase by count, the rest on time)
   // (where the flight starts, about: the baked layout's chunks there fetched with the place and meshed while the World
   // is built (#294): a car's street start near the place's hint, anything else about the airfield)
-  const st0 = hangar.stats || analyze(hangar.design), road = st0.car && !st0.heli && cfg.landStart === 'road';
+  const st0 = hangar.stats || analyze(hangar.design), spotKey = startKey(cfg, st0), spot = LS.get('startSpots', {})[spotKey], road = !spot && st0.car && !st0.heli && cfg.landStart === 'road'; /* (spot: where the last start like this one here really was) */
   // (a runway start: where Aircraft.spawn puts it, buildFlight; the layout's first view is the 900 m round it, #409)
-  const rwyAt = cfg.start === 'runway' && !road ? [(RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, RWY.len / 2 - 60] : [0, 0];
+  const rwyAt = spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len });
   let layoutAt = rwyAt; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : rwyAt);
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
@@ -1003,6 +1003,7 @@ function buildFlight(cfg, layoutAt = null) {
   analytics.capture('flight_start', { ...F.track, isolated: !!globalThis.crossOriginIsolated, design: dsum, build: buildStats.take(), parts: design.parts.length, part_types: [...new Set(design.parts.map((p) => p.id))], quality: settings.quality, touch: showTouch, control_mode: settings.controlMode });
   // The loading screen stays up while the core draws once everything the flight's layers can draw (frameBody's 'paint')
   F.startRec = rec; mark(rec, 'setup');
+  if (world.layout) { const all = LS.get('startSpots', {}); all[startKey(cfg, st)] = [Math.round(ac.x.x), Math.round(ac.x.z)]; LS.set('startSpots', all); } /* (the next start like it: startFlight's guess) */
   world.layout?.begin(ac.x.x, ac.x.z); // (the baked layout round the start: fetched and meshed from now)
   // (the first frame makes the layers and sends them the world, holding the page: the bar glides across it, painted first: one frame later)
   const warm = (F.warm = { t: performance.now(), n: 0, pending: true, rec });
@@ -1033,9 +1034,15 @@ function swStats(reset) {
 // for when it gave up (null: all in); settle_by { reason: ms after the shaders compiled that it was last waited for };
 // settle_layout_pct: the layout's first view's progress then (textures, layout, roads, trees, rocks: World.waitingOn;
 // cars: the street cars' models; under: the layout's chunk under a start on the ground)
+// hidden_frames: each frame behind the loading screen as ms of script / ms since the last one ended / of the script the
+// core's frame / the early jobs / programs still to warm, at most 60 of them, so a slow device says what its settle was (#642)
+function hiddenFrame(w, t0) {
+  const L = (w.rec.hid ||= []), now = performance.now(); if (L.length < 60) L.push([now - t0, w.hidT ? t0 - w.hidT : 0, fstat.rd, w.earlyMs || 0, gfxCore.warmQueued].map((x) => Math.round(x ?? 0)).join('/'));
+  w.hidT = now; w.earlyMs = 0;
+}
 function settleInfo(r) {
   const c = r.marks.compiled, by = r.wait && c != null ? Object.fromEntries(Object.entries(r.wait).map(([k, t]) => [k, Math.round(t - c)])) : null;
-  return { settle_wait: r.ready_ok ? null : r.waitNow || null, settle_by: by, settle_layout_pct: r.lp != null ? Math.round(r.lp * 100) : null };
+  return { settle_wait: r.ready_ok ? null : r.waitNow || null, settle_by: by, hidden_frames: r.hid?.join(' ') ?? null, settle_layout_pct: r.lp != null ? Math.round(r.lp * 100) : null };
 }
 // a start's load, for flight_ready (startStats.js load_*): its parts' times from Start, the requests, the worker's counts
 function loadInfo(r) {
@@ -1796,35 +1803,6 @@ function padBusy(pad) {
   return false;
 }
 
-// ---------- spawn planning ----------
-// Starts in the air used to be fixed offsets from the runway, which put planes inside hillsides wherever there is high
-// ground off a runway end (Jungfrau, Alpine). Sample the terrain and pick a runway end / glide angle / distance that clears it.
-const SPAWN_MARGIN = 30;
-function groundMax(world, x, z, r = 60) { let m = world.waterLevel; for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, world.heightAt(x + dx, z + dz)); return m; }
-// s = +1 approaches over +z flying towards -z (heading 0), s = -1 from -z (heading pi)
-function planApproach(world, rwy) {
-  const L = rwy.len, h = rwy.h ?? world.loc.rwyH;
-  let best = null;
-  for (const dist of [2600, 2000, 1500, 1100]) for (const deg of [3, 4, 5, 6.5]) for (const s of [1, -1]) {
-    const t = Math.tan(THREE.MathUtils.degToRad(deg)); let worst = Infinity;
-    for (let d = 0; d <= dist; d += 40) { const need = h + d * t + 3, g = groundMax(world, rwy.x, s * (L / 2 - 380 + d)); worst = Math.min(worst, need - g - (d > 500 ? SPAWN_MARGIN : 0)); }
-    const c = { s, dist, deg, worst, heading: s > 0 ? 0 : Math.PI, alt: h + dist * t + 3 };
-    if (worst >= 0) return c;
-    if (!best || worst > best.worst) best = c;
-  }
-  best.alt -= best.worst; // nothing clean: steepen the best one until it clears
-  return best;
-}
-function planAirStart(world, rwy, above) {
-  const L = rwy.len, h = rwy.h ?? world.loc.rwyH;
-  const plan = (s) => { // the start point and the 3 km run in towards the runway
-    let need = h + above;
-    for (let d = 0; d <= 3000; d += 100) { const z = s * (L / 2 + 1200 - d); need = Math.max(need, groundMax(world, rwy.x, z, 300) + 250); }
-    return { s, heading: s > 0 ? 0 : Math.PI, alt: need };
-  };
-  const a = plan(1), b = plan(-1);
-  return b.alt < a.alt - 50 ? b : a; // prefer the usual side unless the other one is clearly lower
-}
 // ---------- main loop ----------
 let last = performance.now();
 /* New mode (#642 G1): the frames the core actually drew. Filament skips a frame while the GPU is behind
@@ -1911,7 +1889,7 @@ function frame(now) {
   if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) perfFrame(F, drawnMs); else if (!F.paused && !document.hidden) F.perfRec.undrawn++; } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now();
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
-  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
+  const hid = F?.warm; try { frameBody(dt); } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
 // at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
@@ -1976,12 +1954,13 @@ function frameBody(dt) {
 // World.early (#469): what the World builds once it's up but wants behind the loading screen: the airport's parked planes,
 // the marina's moored boats (their upload was a ~270 ms frame as they came into view). Run in the settle (EARLY_MS a
 // frame); true while that isn't done or its last meshes not yet handed to the core: two frames more.
-const EARLY_MS = 100;
+const EARLY_MS = 300, EARLY_REST = 1500; // (a frame's slice while something else is waited for too; once only these jobs and the paint are: nearly all that's left)
 function runEarly(world, warm) {
+  const slice = !world.waitingOn || world.waitingOn() ? EARLY_MS : EARLY_REST;
   const E = world.early; if (!E?.length) return warm.n < (warm.earlyTo ?? 0);
-  // (#409: 100 ms a frame, not 30: the screen is up and each of its frames draws the whole scene, so the fewer the sooner)
-  const t0 = performance.now(), was = FB.later; FB.later = EARLY_MS;
-  try { while (E.length && performance.now() - t0 < EARLY_MS) E.shift()(); } finally { FB.later = was; }
+  // (#409: not 30 ms a frame: the screen is up and each of its frames draws the whole scene, so the fewer the sooner; #642: nor 100)
+  const t0 = performance.now(), was = FB.later; FB.later = slice;
+  try { while (E.length && performance.now() - t0 < slice) E.shift()(); } finally { FB.later = was; warm.earlyMs = performance.now() - t0; }
   if (!E.length) warm.earlyTo = warm.n + 2;
   return true;
 }

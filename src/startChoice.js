@@ -65,3 +65,48 @@ export function chooseStart(st, cfg, w) {
   else if (start === 'water') { const p = w.water(); if (p) { spawn = 'water'; at = p; } else start = 'air'; }
   return { start, spawn, site, park, wpark, at };
 }
+
+// Where a flight will start, about ([x, z]), before the place's data is in: the layout's chunks round it are fetched and
+// meshed while the World is built (main.js startFlight). Wrong, that work is wasted and done again behind the loading
+// screen: a start in the air was guessed at the airfield, 2 km from where it is, ~8 s of the tablet's settle (#642).
+// st: the vehicle's stats; rwy: { x, len }. In the air: the side main.js planAirStart / planApproach try first.
+const OTHER_END = { lauterbrunnen: { landing: true, heli: true } }; // the baked places where those planners choose the runway's other end (tools/test/startchoice.js checks)
+export function guessStart(cfg, st, rwy) {
+  const E = OTHER_END[cfg.location] || {};
+  if (cfg.mode === 'landing' && !st.boat) return [rwy.x, (E.landing ? -1 : 1) * (rwy.len / 2 - 380 + 2600)];
+  if (st.boat || st.car || st.vertical) return cfg.start === 'runway' ? [rwy.x, rwy.len / 2 - 60] : [0, 0];
+  if (cfg.start === 'air') return [rwy.x, (E.heli && st.heli ? -1 : 1) * (rwy.len / 2 + 1200)];
+  return cfg.start === 'runway' ? [rwy.x, rwy.len / 2 - 60] : [0, 0];
+}
+// which start it is, for the spot a last one like it really took (LS 'startSpots': the marina, a helipad, the stunt park, the other end of the runway)
+export const startKey = (cfg, st) => [cfg.location, cfg.mode === 'landing' ? 'landing' : 'free', cfg.start, cfg.rwy || 0, st.heli ? 'heli' : st.car ? 'car ' + cfg.landStart : st.boat ? 'boat ' + cfg.boatStart : st.vertical ? 'rocket' : 'plane'].join('|');
+
+// ---------- spawn planning ----------
+// Starts in the air used to be fixed offsets from the runway, which put planes inside hillsides wherever there is high
+// ground off a runway end (Jungfrau, Alpine). Sample the terrain and pick a runway end / glide angle / distance that clears it.
+const SPAWN_MARGIN = 30;
+function groundMax(world, x, z, r = 60) { let m = world.waterLevel; for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, world.heightAt(x + dx, z + dz)); return m; }
+// s = +1 approaches over +z flying towards -z (heading 0), s = -1 from -z (heading pi)
+export function planApproach(world, rwy) {
+  const L = rwy.len, h = rwy.h ?? world.loc.rwyH;
+  let best = null;
+  for (const dist of [2600, 2000, 1500, 1100]) for (const deg of [3, 4, 5, 6.5]) for (const s of [1, -1]) {
+    const t = Math.tan(THREE.MathUtils.degToRad(deg)); let worst = Infinity;
+    for (let d = 0; d <= dist; d += 40) { const need = h + d * t + 3, g = groundMax(world, rwy.x, s * (L / 2 - 380 + d)); worst = Math.min(worst, need - g - (d > 500 ? SPAWN_MARGIN : 0)); }
+    const c = { s, dist, deg, worst, heading: s > 0 ? 0 : Math.PI, alt: h + dist * t + 3 };
+    if (worst >= 0) return c;
+    if (!best || worst > best.worst) best = c;
+  }
+  best.alt -= best.worst; // nothing clean: steepen the best one until it clears
+  return best;
+}
+export function planAirStart(world, rwy, above) {
+  const L = rwy.len, h = rwy.h ?? world.loc.rwyH;
+  const plan = (s) => { // the start point and the 3 km run in towards the runway
+    let need = h + above;
+    for (let d = 0; d <= 3000; d += 100) { const z = s * (L / 2 + 1200 - d); need = Math.max(need, groundMax(world, rwy.x, z, 300) + 250); }
+    return { s, heading: s > 0 ? 0 : Math.PI, alt: need };
+  };
+  const a = plan(1), b = plan(-1);
+  return b.alt < a.alt - 50 ? b : a; // prefer the usual side unless the other one is clearly lower
+}

@@ -74,6 +74,7 @@ export const core = {
      view's layers are made, e.g. the tunnel's) */
   get warming() { const L = this.loop?.layers; if (!L) return false; if (L.warming) return true; for (const l of L.live.values()) if (!l.ready && !l.failed) return true; return false; }, /* (low finish: also while a layer is still being made (its materials fetched, its meshes sent): the loading screen lifted on a loaded machine with the ground's layers not yet made, and the city had no ground for seconds) */
   get warmLine() { const w = this.loop?.gfx.warmInfo(); return w ? `(${w.drawn + w.skipped} of ${w.drawn + w.skipped + w.queued})` : ''; },
+  get warmQueued() { return this.loop?.gfx.warmInfo()?.queued ?? 0; },
   loading(on) { this.loop?.gfx.loadPhase(on); },
   async settle(limitMs = 60000, view = null) {
     await this.ready; const t0 = performance.now();

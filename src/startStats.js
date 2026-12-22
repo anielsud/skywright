@@ -36,6 +36,7 @@
 //   Settle (#469): settle_wait what the loading screen still waited for when it gave up (textures, layout, roads, trees,
 //   rocks: World.waitingOn; cars; under: the chunk under a start on the ground; null: all in), settle_by
 //   { reason: ms after compiled it was last waited for }, settle_layout_pct (the layout's first view, % in, then).
+//   hidden_frames: each hidden frame, main.js hiddenFrame.
 // flight_perf: frame times over the first 10 s of flight after the loading screen (paused and hidden time not
 //   counted), sent when the 10 s are in or when the flight ends first (complete false). frames, seconds,
 //   ms_p50 / ms_p95 / ms_max (frame ms), over_50 (frames slower than 50 ms), gaps (frames over 1 s, left out: tab
