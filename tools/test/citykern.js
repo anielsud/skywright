@@ -2,6 +2,7 @@
 // (cityRef.js), bit for bit: New York's tall groups and low tiles at Low, a sample of them at Medium, High and Ultra, the
 // groups' far copies, the buildings' relief at every tier that has it, a far skyline block. The same jobs to both; every array, box,
 // occluder, count and facade program compared.
+import { tapeOf } from '../../src/setbackTapes.js';
 import { worldAt } from './node/world.mjs';
 import { cityWorker } from '../../src/cityWork.js';
 import { tapeFlat, reliefList, reliefFlat } from '../../src/cityKern.js';
@@ -91,7 +92,7 @@ export function pair(C, qn, make = [refWorker, cityWorker]) {
   return { H, ms,
     tall([k, rs], tapes = true) {
       const [gi, gj] = k.split(',').map(Number), data = recs(gi * 2 - 1, gi * 2 + 2, gj * 2 - 1, gj * 2 + 2), base = { type: 'tall', id: ++id, cx: h0.x0 + (gi + 0.5) * 2 * T, cz: h0.z0 + (gj + 0.5) * 2 * T, data, lyOn: C.layoutOn(), patch: C.marinaPatch(), fac: [] };
-      const tp = {}; for (const r of rs) if (C.ov.tapes[r.ord]) tp[r.ord] = C.ov.tapes[r.ord];
+      const tp = {}; for (const r of rs) { const T = tapeOf(C.ov, r.ord); if (T) tp[r.ord] = T; }
       const F = [], R = new Float64Array(rs.length * 5); rs.forEach((r, i) => { let at = -1; if (tp[r.ord]) { at = F.length; tapeFlat(tp[r.ord], F); } R.set([r.o, C.city.hdr.tiles.findIndex((t) => t[0] === r.t.i && t[1] === r.t.j), r.ord, at, r.top], i * 5); });
       let a = time(0, { ...base, recs: pack(rs.map((r) => ({ o: r.o, cx: r.cx, cz: r.cz, top: r.top, ord: r.ord, tk: r.t.i + ',' + r.t.j }))), tapes: pack(tp) }); while (a.ask) a = time(0, { type: 'tallh', ...ans(a) });
       let b = time(1, { ...base, recs: R, tapes: Float64Array.from(F), segs: null }); if (b.ask) b = time(1, { type: 'build', ...ans(b) });

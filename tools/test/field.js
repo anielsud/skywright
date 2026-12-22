@@ -1,7 +1,7 @@
 // Node suite: the natural ground in compiled code (kern/field.cpp, src/fieldK.js) is the JavaScript's, every bit, at each
 // place: World.rawHeight over the core, across the detailed square's edge, round the airport and out past the streamed
 // ground's edge; World.height; the layout's lattices; the terrain bake's normals, occlusion and shadows.
-import { heightGrid, latticeK, fieldOf, shadowTracer } from '../../src/fieldK.js';
+import { heightGrid, rawHeights, latticeK, fieldOf, shadowTracer } from '../../src/fieldK.js';
 import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
 import { KMOD } from '../../src/kernMod.js';
 
@@ -22,6 +22,7 @@ export async function runCase(c) {
     const d = diff(J, K); pts += n * n; if (d) bad.push(`${name}${JSON.stringify(o)}: ${d}`);
   }
   out.push({ name: `${c.id}: heights over whole grids are rawHeight's and height's, bit for bit`, ok: !bad.length, why: bad.join('; ') || `${pts} heights in ${Object.keys(G).length} areas` });
+  { const n2 = 40000, P2 = new Float64Array(n2 * 2), J = new Float64Array(n2); for (let k = 0; k < n2; k++) { const r = k % 4 ? w.half * 1.1 : 2500; P2[k * 2] = Math.sin(k * 1.7) * r; P2[k * 2 + 1] = Math.cos(k * 2.3) * r; J[k] = w.rawHeight(P2[k * 2], P2[k * 2 + 1]); } const d = diff(J, rawHeights(w, P2)); out.push({ name: `${c.id}: heights at points are rawHeight's, bit for bit`, ok: !d, why: d || `${n2} points` }); }
   { const g = groundGrid(w), b = []; for (const [i0, j0] of [[1000, 900], [1300, 700], [600, 1100]]) { const lat = { i0, j0, ni: 48, nj: 45 }, d = diff(latticeHeights(w, g, lat), latticeK(w, g, lat)); if (d) b.push(d); } out.push({ name: `${c.id}: the layout's lattices are latticeHeights', bit for bit`, ok: !b.length, why: b.join('; ') || `3 lattices, fine ${g.f || 0}` }); }
   { const N = 200, pad = 6, PW = N + 1 + 2 * pad, Hp = new Float32Array(PW * PW); for (let j = 0; j < PW; j++) for (let i = 0; i < PW; i++) Hp[j * PW + i] = w.sampleHi(-3000 + i * 40, -3000 + j * 40);
     const m = () => ({ alb: new Uint8Array((N + 1) ** 2 * 4), nor: new Uint8Array((N + 1) ** 2 * 4) }), run = (o, colour) => { const s = w.bakeMaps(Hp, N, pad, -3000, -3000, 40, o, colour); while (!s.next().done); return o; }, b = [];

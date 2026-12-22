@@ -7,7 +7,7 @@
 //  - a place's height grids decoded and their flat sea carved (src/realworld.js)
 // The JavaScript stays in the game's own files: it is what runs without WebAssembly (kernMod.js KMOD), what the network's and the layout's bakes run,
 // and the reference here.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { KMOD } from '../../src/kernMod.js';
 import { openNet, roadsNear, roadCells } from '../../src/netCols.js';
@@ -18,6 +18,8 @@ import { padsHeight } from '../../src/stuntPark.js';
 import { RoadLanes } from '../../src/roadLanes.js';
 import { Signals } from '../../src/signals.js';
 import { placeHeights } from '../../src/netK.js';
+import { decodeSetbacks } from '../../src/layout/setbacks.js';
+import { openSetbacks, tapeOf } from '../../src/setbackTapes.js';
 import { carveFlatSea } from '../../src/realworld.js';
 export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/net.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'src/realworld.js', 'tools/test/netkern.js'] };
 export const cases = () => ['islands', 'canyon', 'lauterbrunnen', 'nyc'].map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 20 : 4 }));
@@ -58,5 +60,6 @@ export async function runCase(c) {
   for (const f of ['hi', 'far']) { const n = meta[f].n, sp = meta[f].size / (n - 1), b = file(f + '.bin.gz'), u = new Uint16Array(b.buffer, b.byteOffset, n * n);
     const decode = () => { const H = new Float32Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } } return H; };
     check(`the ${f} heights`, decode, () => placeHeights(u, n)[0]); check(`the ${f} heights' sea`, () => { const H = decode(), m = carveFlatSea({ n, H, sp }, wl); return [H, m]; }, () => placeHeights(u, n, { sp, wl, k: 0.05, dmax: 25, minRun: 64 }, true)); }
+  if (existsSync(new URL('setbacks.bin.gz', dir))) { const b = file('setbacks.bin.gz'), A2 = decodeSetbacks(b), B2 = openSetbacks(b), { tapes: t1, ...h1 } = A2, { tapes: t2, ...h2 } = B2; let d = differ(h2, h1); for (let k = t1.length - 1; k >= 0 && !d; k--) d = differ(tapeOf(B2, k), t1[k], `tape ${k}`); out.push({ name: `${c.loc}: the baked setbacks, opened as asked`, ok: !d, why: d || `${t1.length} tapes` }); } /* (src/setbackTapes.js) */
   out.push({ name: `${c.loc}: the module's memory`, ok: true, why: `${(K.bytes / 1e6).toFixed(1)} MB for ${B.cols.P} points` }); return out;
 }

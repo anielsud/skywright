@@ -48,6 +48,12 @@ export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj
   if (miss) for (let j = 0, k = 0; j < nj; j++) for (let i = 0; i < ni; i++, k++) if (out[k] !== out[k] && !held(i, j)) out[k] = at(i, j);
   return out;
 }
+// World.rawHeight at points (P: x, z pairs), as it gives them (doubles)
+export function rawHeights(w, P) {
+  const n = P.length >> 1, F = fieldOf(w.real), H = new Float64Array(n), js = (k) => { H[k] = w.rawHeight(P[k * 2], P[k * 2 + 1]); }; if (!F || !n) { for (let k = 0; k < n; k++) js(k); return H; }
+  const { E } = F, p = F.room(n * 24), o = p + n * 16, t = F.place(w); new Float64Array(F.b, p, n * 2).set(P); const miss = E.points(F.p, p, n, o); F.views(); H.set(new Float64Array(F.b, o, n)); E.hfree(t); E.hfree(p);
+  if (miss) for (let k = 0; k < n; k++) if (H[k] !== H[k]) js(k); return H;
+}
 // layout/rules.js latticeHeights: the hi grid's points of a chunk's lattice, then the measured ground's residuals between them
 export function latticeK(w, grid, lat, js) {
   const F = fieldOf(w.real); if (!F) return js(w, grid, lat);
