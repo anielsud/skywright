@@ -11,6 +11,7 @@ import { NavLights, lightLayout, heliLamps } from './navLights.js';
 import { FarLOD, standIn, standInGen, standInMesh } from './farLod.js';
 import { FB } from './frameBudget.js';
 import { simplifyGeometry } from './meshSimplify.js';
+import { joinK } from './vehicleK.js';
 
 // Merge a static object tree into one mesh per material (huge draw-call saving for parked planes etc.).
 // (a generator: a piece's geometry a slice, ~4 ms, and a material's merge a step: mergeByMaterial runs it to its end)
@@ -24,31 +25,35 @@ export function* mergeByMaterialGen(root, skip = () => false, err = 0) {
     if (skipped.has(o) || !o.isMesh || !o.visible || o.isInstancedMesh) return;
     list.push(o);
   });
-  let tq = performance.now();
+  let tq = performance.now(); const _n = new THREE.Matrix3();
   for (const o of list) {
     if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     m.multiplyMatrices(inv, o.matrixWorld);
-    const src = err ? simplifyGeometry(o.geometry, err / m.getMaxScaleOnAxis()) : o.geometry; // (its own units: err in the root's metres)
-    let g = src.index ? src.toNonIndexed() : src.clone();
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'uv1', 'livPos'].includes(k)) g.deleteAttribute(k);
-    if (!g.attributes.normal) g.computeVertexNormals();
-    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-    g.applyMatrix4(m);
-    if (m.determinant() < 0) { // mirrored: restore outward winding
-      for (const k of ['position', 'normal', 'uv', 'uv1']) { const a = g.attributes[k]; if (!a) continue; const n = a.itemSize; for (let t = 0; t < a.count; t += 3) for (let c = 0; c < n; c++) { const x = a.array[(t + 1) * n + c]; a.array[(t + 1) * n + c] = a.array[(t + 2) * n + c]; a.array[(t + 2) * n + c] = x; } }
-    }
-    g.clearGroups();
-    const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, geos: [], shadow: o.castShadow });
-    buckets.get(key).geos.push(g);
+    let g = err ? simplifyGeometry(o.geometry, err / m.getMaxScaleOnAxis()) : o.geometry; // (its own units: err in the root's metres)
+    if (!g.attributes.normal) { g = g.index ? g.toNonIndexed() : g.clone(); g.computeVertexNormals(); }
+    const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, pieces: [], shadow: o.castShadow });
+    buckets.get(key).pieces.push({ g, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), flip: m.determinant() < 0 }); // (flip: mirrored, its outward winding put back)
   }
   const out = new THREE.Group();
   out.position.copy(root.position); out.quaternion.copy(root.quaternion); out.scale.copy(root.scale);
-  for (const { mat, geos, shadow } of buckets.values()) {
-    if (!geos.every((g) => g.attributes.uv1)) for (const g of geos) g.deleteAttribute('uv1'); // panel-skin uv1 only if every piece has it
-    const mesh = new THREE.Mesh(mergeGeometries(geos), mat); mesh.castShadow = shadow && !mat.transparent; mesh.receiveShadow = true; out.add(mesh);
+  for (const { mat, pieces, shadow } of buckets.values()) {
+    const J = joinK(pieces) || joinPieces(pieces), g = new THREE.BufferGeometry(); for (const [k, w] of [['position', 3], ['normal', 3], ['uv', 2], ['uv1', 2], ['livPos', 3]]) if (J[k]) g.setAttribute(k, new THREE.BufferAttribute(J[k], w));
+    const mesh = new THREE.Mesh(g, mat); mesh.castShadow = shadow && !mat.transparent; mesh.receiveShadow = true; out.add(mesh);
     yield;
   }
   return out;
+}
+// vehicleK.js joinK in JavaScript: the pieces' triangles joined, unindexed, posed (uv1 and livPos only when every piece has them)
+export function joinPieces(pieces) {
+  const N = pieces.reduce((s, q) => s + (q.g.index || q.g.attributes.position).count, 0), v = new THREE.Vector3(), M = new THREE.Matrix4(), Nm = new THREE.Matrix3(), J = {}; let at = 0;
+  for (const [k, w] of [['position', 3], ['normal', 3], ['uv', 2], ['uv1', 2], ['livPos', 3]]) if (k === 'position' || k === 'normal' || k === 'uv' || pieces.every((q) => q.g.attributes[k])) J[k] = new Float32Array(N * w);
+  for (const q of pieces) { const A = q.g.attributes, ix = q.g.index, n = (ix || A.position).count; M.fromArray(q.m); Nm.fromArray(q.nm);
+    for (let k = 0; k < n; k++) { const s = q.flip && k % 3 ? k - (k % 3) + 3 - (k % 3) : k, i = ix ? ix.getX(s) : s, o = at + k;
+      v.fromBufferAttribute(A.position, i).applyMatrix4(M).toArray(J.position, o * 3); v.fromBufferAttribute(A.normal, i).applyNormalMatrix(Nm).toArray(J.normal, o * 3);
+      for (const c of ['uv', 'uv1']) if (J[c] && A[c]) { J[c][o * 2] = A[c].getX(i); J[c][o * 2 + 1] = A[c].getY(i); }
+      if (J.livPos) v.fromBufferAttribute(A.livPos, i).toArray(J.livPos, o * 3); }
+    at += n; }
+  return J;
 }
 export const runGen = (g) => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, skip));

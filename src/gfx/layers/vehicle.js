@@ -29,7 +29,8 @@ import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
-import { LEAN, bakeSteps as leanBakeSteps, layersOf } from './vehicleLean.js';
+import { LEAN, bakeSteps as leanBakeSteps, layersOf, LEAN_ATTRS } from './vehicleLean.js';
+import { leanBakeK, layoutK } from '../../vehicleK.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -146,8 +147,22 @@ function texMatrix(t) {
 // a three geometry range -> the material's vertex layout (attributes: vehicle_low.mat's header). parts: per vertex
 // part row (or a constant). opts.light (the hangar's, #642 H1): a scale on the vertex colour from the vertex's world
 // position (opts.mats[k]: range k's world-from-geometry matrix, 16 floats). Returns { buffers, attributes, n }
+/* (the hangar's light on every vertex: opts.light at its place in the world; null without one) */
+function lightOf(g, ranges, opts) {
+  if (!opts.light) return null; const P = g.attributes.position, L = new Float64Array(ranges.reduce((s, r) => s + r.vc, 0)); let o = 0;
+  ranges.forEach((r, k) => { const m = opts.mats[k]; for (let i = r.vs; i < r.vs + r.vc; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); L[o++] = opts.light(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]); } });
+  return L;
+}
 const _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1), _n = new THREE.Vector3();
+const LAY_ATTRS = [
+  { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
+  { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
+  { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 },
+  { slot: 'uv1', type: 'f32x2', buffer: 3, offset: 0, stride: 8 },
+  ...[0, 1, 2, 3, 4].map((k) => ({ slot: 'custom' + k, type: 'f32x4', buffer: 4, offset: 16 * k, stride: 80 })),
+];
 export function layout(g, ranges, opts) {
+  const K = layoutK(g, ranges, { partK: opts.partK, liv: opts.liv, livM: opts.livM, light: lightOf(g, ranges, opts) }); if (K) return { ...K, attributes: LAY_ATTRS }; /* (compiled: vehicleK.js; below, its JavaScript) */
   const A = g.attributes, n = ranges.reduce((s, r) => s + r.vc, 0);
   const pos = new Float32Array(n * 3), tan = new Int16Array(n * 4), uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), cu = new Float32Array(n * 20);
   const get = (a, i, k, d) => (a ? (k < a.itemSize ? a.getComponent(i, k) : d) : d);
@@ -177,14 +192,7 @@ export function layout(g, ranges, opts) {
       cu[c + 19] = 0;
     }
   }
-  const attributes = [
-    { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
-    { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
-    { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 },
-    { slot: 'uv1', type: 'f32x2', buffer: 3, offset: 0, stride: 8 },
-    ...[0, 1, 2, 3, 4].map((k) => ({ slot: 'custom' + k, type: 'f32x4', buffer: 4, offset: 16 * k, stride: 80 })),
-  ];
-  return { buffers: [pos, tan, uv0, uv1, cu], attributes, n };
+  return { buffers: [pos, tan, uv0, uv1, cu], attributes: LAY_ATTRS, n };
 }
 export function indicesOf(g, ranges, n) {
   const ix = g.index, total = ranges.reduce((s, r) => s + (ix ? r.ic : r.vc), 0), I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
@@ -201,6 +209,7 @@ export function indicesOf(g, ranges, n) {
 // (err over the part's scale in its own), numbered as indicesOf numbers them (each range's vertices after the last's)
 export function lodIndicesOf(g, ranges, n, scales, err) {
   const ix = g.index, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, out = []; let base = 0, total = 0;
+  const raw = [[P, 3], [N, 3], [U, 2]].every(([a, w]) => !a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === w)); /* (plain floats: read from the arrays) */
   for (let k = 0; k < ranges.length; k++) {
     const r = ranges[k];
     if (!ix || r.ic < 48) { const m = ix ? r.ic : r.vc, L = new Uint32Array(m); /* (small or unindexed: as it is) */
@@ -210,7 +219,8 @@ export function lodIndicesOf(g, ranges, n, scales, err) {
     let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0;
     const L = new Uint32Array(r.ic); for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off;
     const pos = new Float32Array(r.vc * 3), at = new Float32Array(r.vc * 5);
-    for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
+    if (raw) { pos.set(P.array.subarray(r.vs * 3, (r.vs + r.vc) * 3)); const n = N?.array, u = U?.array; for (let v = 0, s3 = r.vs * 3, s2 = r.vs * 2, q = 0; v < r.vc; v++, s3 += 3, s2 += 2, q += 5) { if (n) { at[q] = n[s3]; at[q + 1] = n[s3 + 1]; at[q + 2] = n[s3 + 2]; } if (u) { at[q + 3] = u[s2]; at[q + 4] = u[s2 + 1]; } } }
+    else for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
       if (N) { at[v * 5] = N.getX(s0); at[v * 5 + 1] = N.getY(s0); at[v * 5 + 2] = N.getZ(s0); } if (U) { at[v * 5 + 3] = U.getX(s0); at[v * 5 + 4] = U.getY(s0); } }
     let [S] = MS.simplifyWithAttributes(L, pos, 3, at, 5, [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], null, 0, err / (scales[k] || 1), VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']);
     if (!S.length) S = L; /* (a part simplified away: kept whole, never a hole) */
@@ -413,6 +423,17 @@ function paletteOf(m) {
   }
   PAL.set(m, P); return P;
 }
+/* what a palette multiplies each vertex's colour (3) and roughness and metalness (2) by: its texel there, as three samples it
+   (v up, flipY rows from the top) */
+function palFactors(pal, A, ranges) {
+  const n = ranges.reduce((s, r) => s + r.vc, 0), C = new Float64Array(n * 3).fill(1), R = new Float64Array(n * 2).fill(1), q = pal[Object.keys(pal)[0]].t.channel === 1 ? A.uv1 || A.uv : A.uv; let o = 0;
+  for (const r of ranges) for (let i = r.vs; i < r.vs + r.vc; i++, o++) {
+    const pu = q ? q.getX(i) : 0, pw = q ? q.getY(i) : 0, tx = (p) => { const x = Math.min(p.W - 1, Math.max(0, Math.floor(pu * p.W))), y0 = Math.min(p.H - 1, Math.max(0, Math.floor(pw * p.H))); return ((p.t.flipY ? p.H - 1 - y0 : y0) * p.W + x) * 4; };
+    if (pal.map) { const d = pal.map.d, k = tx(pal.map), lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; for (let c = 0; c < 3; c++) C[o * 3 + c] = lin ? sLin(d[k + c]) : d[k + c] / 255; }
+    if (pal.roughnessMap) R[o * 2] = pal.roughnessMap.d[tx(pal.roughnessMap) + 1] / 255; if (pal.metalnessMap) R[o * 2 + 1] = pal.metalnessMap.d[tx(pal.metalnessMap) + 2] / 255;
+  }
+  return { C, R };
+}
 const sLin = (b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
 export const leanMap = (m, kind) => (kind === 'lean_skin_r' ? real0(m.bumpMap) : null) || real0(m.aoMap) || real0(m.roughnessMap) || real0(m.bumpMap) || real0(m.map) || real0(m.alphaMap) || null;
 export function leanKind(m) {
@@ -453,7 +474,7 @@ export function leanOutputsOf(m, heat = true) {
 function leanSource(m, g, ranges, opts) {
   const A = g.attributes, { U, f } = harvest(m), n = ranges.reduce((s, r) => s + r.vc, 0);
   const src = { n, P: new Array(n * 3), N: new Array(n * 3), T: new Array(n * 2), L: new Array(n * 3).fill(0), C: new Array(n * 3), R: new Array(n * 2), part: new Array(n), mask: new Array(n) };
-  const pal = paletteOf(m), t = pal ? null : leanMap(m, opts.kind), aoT = t ? texMatrix(t) : IDENT, ch1 = t?.channel === 1, u1 = A.uv1 || A.uv, mask0 = U.livMask?.value ?? 0;
+  const pal0 = paletteOf(m), pal = pal0 && palFactors(pal0, A, ranges), t = pal ? null : leanMap(m, opts.kind), aoT = t ? texMatrix(t) : IDENT, ch1 = t?.channel === 1, u1 = A.uv1 || A.uv, mask0 = U.livMask?.value ?? 0;
   const r0 = m.roughness ?? 1, m0 = m.metalness ?? 0;
   const wm = opts.win ? real0(m.map) : opts.kind === 'lean_skin_r' ? real0(m.roughnessMap) : null, wT = wm ? texMatrix(wm) : null, T2 = wm ? (src.T2 = new Array(n * 2)) : null; /* (the windows' uv: the map's channel and transform, unscaled) */
   /* (the cabin light, cabinLight.js: a corner whose light (1, 0, 1, 0) or sun (1, 0, 0, 0, while the sun bake is on) is not
@@ -474,13 +495,7 @@ function leanSource(m, g, ranges, opts) {
       let k = 1; if (lm) k = opts.light(lm[0] * x + lm[4] * y + lm[8] * z + lm[12], lm[1] * x + lm[5] * y + lm[9] * z + lm[13], lm[2] * x + lm[6] * y + lm[10] * z + lm[14]);
       const C = A.color; src.C[o * 3] = (C ? C.getX(i) : 1) * k; src.C[o * 3 + 1] = (C && C.itemSize > 1 ? C.getY(i) : 1) * k; src.C[o * 3 + 2] = (C && C.itemSize > 2 ? C.getZ(i) : 1) * k;
       const pv = A.pvRM && A.pvRM.getX(i) >= 0; src.R[o * 2] = pv ? A.pvRM.getX(i) : r0; src.R[o * 2 + 1] = pv ? A.pvRM.getY(i) : m0;
-      if (pal) { /* (the palette's texel at the vertex: as three samples it, v up, flipY rows from the top) */
-        const q = pal[Object.keys(pal)[0]].t.channel === 1 ? u1 : A.uv, pu = q ? q.getX(i) : 0, pw = q ? q.getY(i) : 0;
-        const tx = (p) => { const x = Math.min(p.W - 1, Math.max(0, Math.floor(pu * p.W))), y0 = Math.min(p.H - 1, Math.max(0, Math.floor(pw * p.H))); return ((p.t.flipY ? p.H - 1 - y0 : y0) * p.W + x) * 4; };
-        if (pal.map) { const d = pal.map.d, k = tx(pal.map), lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; for (let c = 0; c < 3; c++) src.C[o * 3 + c] *= lin ? sLin(d[k + c]) : d[k + c] / 255; }
-        if (pal.roughnessMap) src.R[o * 2] *= pal.roughnessMap.d[tx(pal.roughnessMap) + 1] / 255;
-        if (pal.metalnessMap) src.R[o * 2 + 1] *= pal.metalnessMap.d[tx(pal.metalnessMap) + 2] / 255;
-      }
+      if (pal) { for (let c = 0; c < 3; c++) src.C[o * 3 + c] *= pal.C[o * 3 + c]; src.R[o * 2] *= pal.R[o * 2]; src.R[o * 2 + 1] *= pal.R[o * 2 + 1]; }
       src.part[o] = r.part; src.mask[o] = A.livMaskA ? Math.round(A.livMaskA.getX(i)) : mask0;
       if (cab) { const cl = A.cabinLight, cs = A.cabinSun; cab[o] = (cl && (cl.getX(i) !== 1 || cl.getY(i) !== 0 || cl.getZ(i) !== 1 || cl.getW(i) !== 0)) || (sun && cs && (cs.getX(i) !== 1 || cs.getY(i) !== 0 || cs.getZ(i) !== 0 || cs.getW(i) !== 0)) ? 1 : 0; }
       if (f.livery) { if (A.livPos) { src.L[o * 3] = A.livPos.getX(i); src.L[o * 3 + 1] = A.livPos.getY(i); src.L[o * 3 + 2] = A.livPos.getZ(i); }
@@ -525,6 +540,18 @@ function heatParams(ctx, I) {
 /* what the bake took from a material (drawVehicle: a change of any of them is a rebuild) */
 const snapOf = (m, kind) => [m.color?.r, m.color?.g, m.color?.b, kind === 'lean_unlit' ? 0 : m.opacity, /* (an unlit part's opacity is a parameter, not baked) */ m.roughness, m.metalness, m.clearcoat, m.clearcoatRoughness, m.emissive?.r, m.emissive?.g, m.emissive?.b, m.emissiveIntensity, harvest(m).U.uGrime?.value];
 const sameSnap = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+/* the paint bake of one batch: in compiled code at once (vehicleK.js), else its JavaScript in steps (leanSource, vehicleLean.js
+   bakeSteps: the same vertices and triangles, tools/test/vehiclek.js) */
+export function* leanBakeOf(m, g, ranges, full, lod, opts) {
+  const { U, f } = harvest(m), kind = opts.kind, win = kind.endsWith('_w'), c = m.color || new THREE.Color(1, 1, 1), glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit';
+  const mat = { diffuse: [c.r, c.g, c.b], cc: m.isMeshPhysicalMaterial ? m.clearcoat || 0 : 0, w: glass ? m.opacity ?? 1 : U.uGrime?.value ?? 0, many: opts.many, sub: opts.sub }, nLay = f.livery ? U.livN?.value ?? 0 : 0;
+  const A = g.attributes, pal = paletteOf(m), t = pal ? null : leanMap(m, kind), wm = win ? real0(m.map) : kind === 'lean_skin_r' ? real0(m.roughnessMap) : null, P = pal ? palFactors(pal, A, ranges) : null;
+  const su = f.skinUv && opts.skinM ? Float64Array.from(ranges.flatMap((r, k) => { const s = opts.skinM[k]; return s ? [Math.hypot(s[8], s[9], s[10]), Math.hypot(s[0], s[1], s[2])] : [1, 1]; })) : null;
+  const K = leanBakeK({ g, ranges, full, lod, rt: opts.rt, ...mat, sub: opts.sub ?? LEAN.sub, many: opts.many ?? LEAN.many, subMin: LEAN.subMin, rough: m.roughness ?? 1, metal: m.metalness ?? 0, T: t ? texMatrix(t) : IDENT, ch1: t?.channel === 1, T2: wm ? texMatrix(wm) : null, winCh1: wm?.channel === 1,
+    su, livery: f.livery, livM: f.livery && !A.livPos ? opts.livM : null, light: lightOf(g, ranges, opts), cm: P?.C, rm: P?.R, lay: f.livery ? U.livData.value.image.data : null, nLay, mask0: U.livMask?.value ?? 0, cab: f.cabin && !!(A.cabinLight || A.cabinSun), sun: !!U.uCabinSunBake?.value });
+  if (K) return { ...K, attributes: LEAN_ATTRS(!!wm) };
+  return yield* leanBakeSteps(leanSource(m, g, ranges, { ...opts, win }), mat, f.livery ? { layers: layersOf(U.livData.value.image.data, nLay) } : null, full, lod, opts.rt);
+}
 /* one batch's (or one mesh's) lean drawing: the paint baked (vehicleLean.js), ONE mesh, a drawable per program range
    (plain, _e1, _e2, _e3; each draws its full or its chase-view range), and the fallback triangles in today's numbering
    (source indices: drawn from today's mesh with today's instance by the caller). full / lod: today's index lists
@@ -534,9 +561,7 @@ function leanBuild(ctx, own, m, kind, g, ranges, full, lod, opts) { const s = le
 /* (in steps: the hangar's leanStep runs it a few ms a frame; t: the bake's own time, not the frames between its steps) */
 function* leanBuildSteps(ctx, own, m, kind, g, ranges, full, lod, opts) {
   let t0 = performance.now(), took = 0; const { U, f } = harvest(m), V = S0(ctx);
-  const src = leanSource(m, g, ranges, { ...opts, kind, win: kind.endsWith('_w') }), c = m.color || new THREE.Color(1, 1, 1);
-  const glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit', liv = f.livery ? { layers: layersOf(U.livData.value.image.data, U.livN?.value ?? 0) } : null;
-  const steps = leanBakeSteps(src, { diffuse: [c.r, c.g, c.b], cc: m.isMeshPhysicalMaterial ? m.clearcoat || 0 : 0, w: glass ? m.opacity ?? 1 : U.uGrime?.value ?? 0, many: opts.many, sub: opts.sub }, liv, full, lod, opts.rt);
+  const glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit', steps = leanBakeOf(m, g, ranges, full, lod, { ...opts, kind });
   let r; while (!(r = steps.next()).done) { took += performance.now() - t0; yield; t0 = performance.now(); }
   const B = r.value;
   const lists = [...B.full.slice(0, 4), ...(B.lod ? B.lod.slice(0, 4) : [])], total = lists.reduce((s, l) => s + l.length, 0);

@@ -16,7 +16,7 @@ export function simplifyGeometry(g, err) {
   const pos = P.array instanceof Float32Array && !P.isInterleavedBufferAttribute ? P.array : Float32Array.from({ length: n * 3 }, (_, k) => P.getComponent(Math.floor(k / 3), k % 3));
   let ix;
   if (N) {
-    const attr = new Float32Array(n * 3); for (let i = 0; i < n; i++) { attr[i * 3] = N.getX(i); attr[i * 3 + 1] = N.getY(i); attr[i * 3 + 2] = N.getZ(i); }
+    const plain = N.array instanceof Float32Array && !N.isInterleavedBufferAttribute, attr = plain ? N.array : new Float32Array(n * 3); if (!plain) for (let i = 0; i < n; i++) { attr[i * 3] = N.getX(i); attr[i * 3 + 1] = N.getY(i); attr[i * 3 + 2] = N.getZ(i); }
     [ix] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(src.index.array), pos, 3, attr, 3, [0.02, 0.02, 0.02], null, 0, err, ['ErrorAbsolute']);
   } else [ix] = MeshoptSimplifier.simplify(new Uint32Array(src.index.array), pos, 3, 0, err, ['ErrorAbsolute']);
   if (ix.length >= src.index.count * 0.95) return g; // (next to nothing saved: the source, no second copy)
