@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
 import { PARTS } from './parts.js';
 import { COMMIT, SOLVER } from './version.js';
+import { clothier } from './figureK.js';
 import { bodyReady, body, person, poseBody, handModel, torsoPoints, bodyDims, spinePose, armRest, headSize, limbRadii } from './body.js';
 import { FOG } from './shaders.js';
 const LIP_BONES = /^oris/; // the mouth's ring muscle in the body mesh's skeleton: its skin is the lips
@@ -1511,25 +1512,18 @@ function figureGeometry(rig) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Q, 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1)); g.computeVertexNormals();
     return (_cloth = { pos: Q, nrm: g.attributes.normal.array });
   }
-  // Clothing grown from the body: the triangles of a region, pushed out along the body's normals by the garment's
-  // thickness (a thicker roll at its open edges: the hem). It keeps the body's skin weights, so it moves with it.
-  // field(i) >= 0 inside the garment; triangles crossing its edge are clipped along the zero line, so hems are clean
-  // curves however the body is meshed. smooth > 0 relaxes the shell (foam, padding: no body detail through it); base:
-  // made on the clothes' surface (clothBase) instead of the skin.
-  const bodyShell = (field, off, hex, slot, { hem = 1.6, smooth = 0, base = false, skinHem = false } = {}) => {
-    if (!BP) return;
-    const BPOS = base ? clothBase().pos : BP.pos, BNRM = base ? clothBase().nrm : BP.nrm; // (garments: all on one relaxed surface, so the layers can't cross)
-    // field: one function of the vertex (or an array of them: the garment is where they're all >= 0, each clipped in
-    // turn, so a band between two lines or a neckline meeting a hem keeps both edges exact)
-    const n = BP.pos.length / 3, FL = (Array.isArray(field) ? field : [field]).map((f) => { const F = new Float32Array(n); for (let i = 0; i < n; i++) F[i] = BP.eye[i] ? -1 : f(i); return F; }), NF = FL.length;
-    const P = [], N = [], P0 = [], N0 = [], SI = [], SW = [], rimV = [], ix = [], ids = new Map(), col3 = new THREE.Color(hex);
+  // (the same in compiled code: figureK.js clothier; this is its JavaScript, the same numbers)
+  const shellJS = (FL, { base, off, hem, smooth, skinHem }) => {
+    const n = BP.pos.length / 3, NF = FL.length, BPOS = base ? clothBase().pos : BP.pos, BNRM = base ? clothBase().nrm : BP.nrm; // (garments: all on one relaxed surface, so the layers can't cross)
+    const P = [], N = [], P0 = [], N0 = [], SI = [], SW = [], rimV = [], ix = [], ids = new Map();
     const emit = (r) => { if (ids.has(r.k)) return ids.get(r.k); P.push(r.p.x, r.p.y, r.p.z); N.push(r.n.x, r.n.y, r.n.z); P0.push(r.p0.x, r.p0.y, r.p0.z); N0.push(r.n0.x, r.n0.y, r.n0.z); for (let q = 0; q < 4; q++) { SI.push(BP.skinIndex[r.src * 4 + q]); SW.push(BP.skinWeight[r.src * 4 + q]); } rimV.push(r.rim ? 1 : 0); const id = P.length / 3 - 1; ids.set(r.k, id); return id; };
-    const vrec = new Map(), rec = (i) => { if (!vrec.has(i)) vrec.set(i, { k: 'v' + i, p: V(BPOS[i * 3], BPOS[i * 3 + 1], BPOS[i * 3 + 2]), n: V(BNRM[i * 3], BNRM[i * 3 + 1], BNRM[i * 3 + 2]), p0: V(BP.pos[i * 3], BP.pos[i * 3 + 1], BP.pos[i * 3 + 2]), n0: V(BP.nrm[i * 3], BP.nrm[i * 3 + 1], BP.nrm[i * 3 + 2]), src: i, f: FL.map((F) => F[i]), rim: false }); return vrec.get(i); };
-    const crec = new Map(), cut = (a2, b2, j) => { const [u, w] = a2.k < b2.k ? [a2, b2] : [b2, a2], key = j + ':' + u.k + '|' + w.k; if (crec.has(key)) return crec.get(key);
-      const t2 = u.f[j] / (u.f[j] - w.f[j]), nl = u.n.clone().lerp(w.n, t2), r = { k: key, p: u.p.clone().lerp(w.p, t2), n: nl.length() > 0.6 ? nl.normalize() : (u.f[j] >= 0 ? u.n : w.n).clone(), // (across a crease: the inside point's normal)
+    const vrec = new Map(), rec = (i) => { if (!vrec.has(i)) vrec.set(i, { k: i, p: V(BPOS[i * 3], BPOS[i * 3 + 1], BPOS[i * 3 + 2]), n: V(BNRM[i * 3], BNRM[i * 3 + 1], BNRM[i * 3 + 2]), p0: V(BP.pos[i * 3], BP.pos[i * 3 + 1], BP.pos[i * 3 + 2]), n0: V(BP.nrm[i * 3], BP.nrm[i * 3 + 1], BP.nrm[i * 3 + 2]), src: i, f: FL.map((F) => F[i]), rim: false }); return vrec.get(i); };
+    const crec = new Map(); let serial = n; const cut = (a2, b2, j) => { const [u, w] = a2.k < b2.k ? [a2, b2] : [b2, a2], key = j + ':' + u.k + '|' + w.k; if (crec.has(key)) return crec.get(key);
+      const t2 = u.f[j] / (u.f[j] - w.f[j]), nl = u.n.clone().lerp(w.n, t2), r = { k: serial++, p: u.p.clone().lerp(w.p, t2), n: nl.length() > 0.6 ? nl.normalize() : (u.f[j] >= 0 ? u.n : w.n).clone(), // (across a crease: the inside point's normal)
         p0: u.p0.clone().lerp(w.p0, t2), n0: (() => { const m = u.n0.clone().lerp(w.n0, t2); return m.length() > 0.6 ? m.normalize() : (u.f[j] >= 0 ? u.n0 : w.n0).clone(); })(), src: u.f[j] >= 0 ? u.src : w.src, f: u.f.map((x, q) => x + (w.f[q] - x) * t2), rim: true };
       r.f[j] = 0; crec.set(key, r); return r; };
     for (let f = 0; f < BP.index.length; f += 3) {
+      if (FL.some((F) => F[BP.index[f]] < 0 && F[BP.index[f + 1]] < 0 && F[BP.index[f + 2]] < 0)) continue; /* (wholly outside one of them) */
       let poly = [rec(BP.index[f]), rec(BP.index[f + 1]), rec(BP.index[f + 2])];
       for (let j = 0; j < NF && poly.length; j++) { if (poly.every((r) => r.f[j] >= 0)) continue; const out = [];
         for (let e = 0; e < poly.length; e++) { const a2 = poly[e], b2 = poly[(e + 1) % poly.length]; if (a2.f[j] >= 0) out.push(a2); if ((a2.f[j] >= 0) !== (b2.f[j] >= 0)) out.push(cut(a2, b2, j)); }
@@ -1537,7 +1531,7 @@ function figureGeometry(rig) {
       if (poly.length < 3) continue; const pi = poly.map(emit);
       for (let q = 1; q < pi.length - 1; q++) ix.push(pi[0], pi[q], pi[q + 1]);
     }
-    if (!ix.length) return;
+    if (!ix.length) return null;
     // open edges (cut or the mesh's own) roll into a hem
     const ecount = new Map(); for (let f = 0; f < ix.length; f += 3) for (let e = 0; e < 3; e++) { const a2 = ix[f + e], b2 = ix[f + (e + 1) % 3], key = a2 < b2 ? a2 * 1e6 + b2 : b2 * 1e6 + a2; ecount.set(key, (ecount.get(key) || 0) + 1); }
     for (const [key, c] of ecount) if (c === 1) { rimV[Math.floor(key / 1e6)] = 1; rimV[key % 1e6] = 1; }
@@ -1547,17 +1541,33 @@ function figureGeometry(rig) {
       for (let it = 0; it < 4; it++) { const T = N.slice(); for (const [v, nbs] of rn) { let x = T[v * 3] * 2, y = T[v * 3 + 1] * 2, z = T[v * 3 + 2] * 2; for (const u of nbs) { x += T[u * 3]; y += T[u * 3 + 1]; z += T[u * 3 + 2]; } const l = Math.hypot(x, y, z) || 1; N[v * 3] = x / l; N[v * 3 + 1] = y / l; N[v * 3 + 2] = z / l; } } }
     // (skinHem: the hem follows the skin itself, not the relaxed base's bridge over a hollow, so a collar round an ankle
     // never stands off in the air; along the relaxed surface's normal, as the skin's own can be wild at a crease)
-    for (let v = 0; v < nv; v++) { const d = (typeof off === 'function' ? off(v) : off) * (rimV[v] ? hem : 1), [PP, NN] = skinHem && rimV[v] ? [P0, N] : [P, N]; for (let c = 0; c < 3; c++) Q[v * 3 + c] = PP[v * 3 + c] + NN[v * 3 + c] * d; }
+    for (let v = 0; v < nv; v++) { const d = off * (rimV[v] ? hem : 1), [PP, NN] = skinHem && rimV[v] ? [P0, N] : [P, N]; for (let c = 0; c < 3; c++) Q[v * 3 + c] = PP[v * 3 + c] + NN[v * 3 + c] * d; }
     if (smooth) { const nb = Array.from({ length: nv }, () => new Set()); for (let f = 0; f < ix.length; f += 3) for (let e = 0; e < 3; e++) { nb[ix[f + e]].add(ix[f + (e + 1) % 3]); nb[ix[f + (e + 1) % 3]].add(ix[f + e]); }
       for (let it = 0; it < smooth; it++) { const T = Q.slice(); for (let v = 0; v < nv; v++) { if (rimV[v] || !nb[v].size) continue; let x = 0, y = 0, z = 0; for (const u of nb[v]) { x += T[u * 3]; y += T[u * 3 + 1]; z += T[u * 3 + 2]; } const m = nb[v].size; Q[v * 3] = T[v * 3] * 0.4 + x / m * 0.6; Q[v * 3 + 1] = T[v * 3 + 1] * 0.4 + y / m * 0.6; Q[v * 3 + 2] = T[v * 3 + 2] * 0.4 + z / m * 0.6; } }
       // (relaxing shrinks a shell over the convex parts, shoulders, toes: never closer to the body than 0.6 of its thickness)
-      for (let v = 0; v < nv; v++) { if (rimV[v]) continue; const d0 = (typeof off === 'function' ? off(v) : off) * 0.6, d = (Q[v * 3] - P[v * 3]) * N[v * 3] + (Q[v * 3 + 1] - P[v * 3 + 1]) * N[v * 3 + 1] + (Q[v * 3 + 2] - P[v * 3 + 2]) * N[v * 3 + 2];
+      for (let v = 0; v < nv; v++) { if (rimV[v]) continue; const d0 = off * 0.6, d = (Q[v * 3] - P[v * 3]) * N[v * 3] + (Q[v * 3 + 1] - P[v * 3 + 1]) * N[v * 3 + 1] + (Q[v * 3 + 2] - P[v * 3 + 2]) * N[v * 3 + 2];
         if (d < d0) for (let c = 0; c < 3; c++) Q[v * 3 + c] += N[v * 3 + c] * (d0 - d); } }
-    const C = new Float32Array(nv * 3); for (let v = 0; v < nv; v++) { C[v * 3] = col3.r; C[v * 3 + 1] = col3.g; C[v * 3 + 2] = col3.b; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Q, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4)); g.setIndex(ix); g.computeVertexNormals();
+    const open = []; for (const [key, c] of ecount) if (c === 1) open.push(Math.floor(key / 1e6), key % 1e6);
+    return { Q, nrm: null, skinIndex: Uint16Array.from(SI), skinWeight: Float32Array.from(SW), ix, open };
+  };
+  let sew; // (this body's shells: figureK.js clothier, or shellJS)
+  // Clothing grown from the body: the triangles of a region, pushed out along the body's normals by the garment's
+  // thickness (a thicker roll at its open edges: the hem). It keeps the body's skin weights, so it moves with it.
+  // field(i) >= 0 inside the garment; triangles crossing its edge are clipped along the zero line, so hems are clean
+  // curves however the body is meshed. smooth > 0 relaxes the shell (foam, padding: no body detail through it); base:
+  // made on the clothes' surface (clothBase) instead of the skin.
+  const bodyShell = (field, off, hex, slot, { hem = 1.6, smooth = 0, base = false, skinHem = false } = {}) => {
+    if (!BP) return;
+    // field: one function of the vertex or its values (or an array of them: the garment is where they're all >= 0, each
+    // clipped in turn, so a band between two lines or a neckline meeting a hem keeps both edges exact)
+    const n = BP.pos.length / 3, FL = (Array.isArray(field) ? field : [field]).map((f) => { if (f instanceof Float32Array) return f; const F = new Float32Array(n); for (let i = 0; i < n; i++) F[i] = BP.eye[i] ? -1 : f(i); return F; });
+    const r = (sew ||= clothier(BP) || shellJS)(FL, { base, off, hem, smooth, skinHem }); if (!r) return;
+    const nv = r.Q.length / 3, col3 = new THREE.Color(hex), C = new Float32Array(nv * 3); for (let v = 0; v < nv; v++) { C[v * 3] = col3.r; C[v * 3 + 1] = col3.g; C[v * 3 + 2] = col3.b; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(r.Q, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(r.skinIndex, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(r.skinWeight, 4)); g.setIndex(new THREE.BufferAttribute(nv > 65535 ? Uint32Array.from(r.ix) : Uint16Array.from(r.ix), 1));
+    if (r.nrm) g.setAttribute('normal', new THREE.BufferAttribute(r.nrm, 3)); else g.computeVertexNormals();
     k.add(g, 0, B.spine, slot);
-    return { Q, ix, rimV, ecount }; // (the shell as built: what's attached to it follows its real edge)
+    return r; // (the shell as built: what's attached to it follows its real edge)
   };
   const wOf = (i, bone) => { let w = 0; for (let q = 0; q < 4; q++) if (BP.skinIndex[i * 4 + q] === bone) w += BP.skinWeight[i * 4 + q]; return w; };
   const seg = (i) => BP.seg[i], tt = (i) => BP.along[i];
@@ -1899,7 +1909,7 @@ function figureGeometry(rig) {
   if (!BP && o.mask === true) at(B.spine, shell(0.14, 0.39, 1.07, o.suit2), o.suit2); // survival vest (on the body mesh: garmentFields)
   // the clothes over the body mesh, inside out (garmentFields): trousers, the suit or shirt, its stripes, a vest, a
   // T-shirt with its ribbed collar and shorts, shoes and boots (in a pressure suit, spaceSuit makes the rest: only the shoe's upper is from here)
-  if (BP) for (const g of GF.list) if (!o.bulk || g.name === 'shoe') bodyShell(g.F.map((F) => (i) => F[i]), g.off, g.hex, g.slot, { hem: g.hem, base: true, skinHem: !!g.skinHem });
+  if (BP) for (const g of GF.list) if (!o.bulk || g.name === 'shoe') bodyShell(g.F, g.off, g.hex, g.slot, { hem: g.hem, base: true, skinHem: !!g.skinHem });
   if (!BP && o.tee) { // crew-neck collar and a rolled hem round the waist
     at(B.spine, torusAB(0.06, 0.007, Math.PI * 2, 32).rotateX(Math.PI / 2).translate(0, D.shoulderUp + 0.005, 0.005), o.suit, 'fabric');
     { const r0 = tRows.find((r) => r[0] === B.spine && r[1] >= 0.075); const h = torusAB(1, 0.006, Math.PI * 2, 40); h.scale(r0[2] * 1.03, r0[3] * 1.03, 1); h.rotateX(Math.PI / 2); h.translate(0, 0.075, r0[4]); at(B.spine, h, o.suit, 'fabric'); }
@@ -2290,7 +2300,7 @@ function figureGeometry(rig) {
         at(B.head, ellipsoid(top.clone().add(V(0, 0.002, 0)), 0.01, 0.006, 0.01), o.cap, 'fabric'); // button
         // the crown's open edge (edges used by one triangle), its front arc ordered round the head and resampled
         const UM = 1.15, edge = [], seen = new Set();
-        for (const [key, c] of crown.ecount) if (c === 1) for (const v of [Math.floor(key / 1e6), key % 1e6]) { if (seen.has(v)) continue; seen.add(v); const p = P(v), [u] = uv(p); if (Math.abs(u) < UM + 0.15) edge.push({ u, p }); }
+        for (const v of crown.open) { if (seen.has(v)) continue; seen.add(v); const p = P(v), [u] = uv(p); if (Math.abs(u) < UM + 0.15) edge.push({ u, p }); }
         edge.sort((a, b) => a.u - b.u);
         if (edge.length > 8) {
           const NS = 48, at2 = (u) => { let k2 = edge.findIndex((e) => e.u >= u); if (k2 <= 0) k2 = 1; if (k2 < 0 || k2 >= edge.length) k2 = edge.length - 1; const a = edge[k2 - 1], b = edge[k2]; return a.p.clone().lerp(b.p, clamp((u - a.u) / (b.u - a.u || 1), 0, 1)); };

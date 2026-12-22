@@ -10,6 +10,7 @@
 // the segment transforms with the source's own skin weights (linear blend skinning), then those weights are summed
 // per rig bone for the runtime skeleton. Everything is computed once per figure kind and cached by crew.js.
 import * as THREE from 'three';
+import { poseK } from './figureK.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 let BODY = null;
@@ -328,7 +329,10 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
       list.length = 0; list.push(...rest, [K.th, wt * (1 - fs)], [K.sh, wt * fs]); return;
     }
   };
-  for (let i = 0; i < n; i++) {
+  const list0 = Object.values(segs), rec = new Map(list0.map((g) => [g, { dq: g.dq, M: g.M, src: g.src.clone().invert(), len: g.len, bone: g.bone, as: null }])); for (const [g, r] of rec) if (g.as) r.as = rec.get(g.as);
+  const K = poseK({ S, scale, KR, dq, segs: [...rec.values()], segOf: segOfBone.map((g) => rec.get(g)), knees: knees.map((q) => ({ kn: q.kn, a: q.a, th: rec.get(q.th), sh: rec.get(q.sh) })), rigid, spine: rec.get(segs.spine) }); /* (compiled: figureK.js; below, its JavaScript) */
+  if (K) { pos.set(K.pos); along.set(K.along); skI.set(K.skinIndex); skW.set(K.skinWeight); for (let i = 0; i < n; i++) seg[i] = list0[K.segI[i]].key; }
+  else for (let i = 0; i < n; i++) {
     v.set(S.pos[i * 3], S.pos[i * 3 + 1], S.pos[i * 3 + 2]).multiplyScalar(scale); acc.set(0, 0, 0);
     let anyF = false; for (let k = 0; k < 4; k++) if (S.bw[i * 4 + k] && dq[S.bi[i * 4 + k]]) anyF = true;
     if (anyF) {
