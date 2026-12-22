@@ -19,7 +19,7 @@ export async function runCase() {
   const out = [], t = (name, ok, why = '') => out.push({ name, ok, why });
   t('the module starts here', !!kernels(), 'WebAssembly with SIMD');
   for (const f of readdirSync(REPO + 'kern').filter((x) => x.endsWith('.cpp'))) {
-    const m = f.replace('.cpp', ''), src = createHash('sha256').update(readFileSync(REPO + 'kern/common.h')).update(readFileSync(REPO + 'kern/' + f)).digest('hex').slice(0, 16), { SRC } = await import(REPO + `vendor/kern/${m}.js`);
+    const m = f.replace('.cpp', ''), cpp = readFileSync(REPO + 'kern/' + f), hs = [...cpp.toString().matchAll(/^#include "(.*)"$/gm)].map((x) => x[1]).filter((x) => x !== 'common.h'), src = createHash('sha256').update(Buffer.concat(['common.h', ...hs].map((h) => readFileSync(REPO + 'kern/' + h)).concat(cpp))).digest('hex').slice(0, 16), { SRC } = await import(REPO + `vendor/kern/${m}.js`);
     t(`vendor/kern/${m}.js is today's kern/${f}`, src === SRC, src === SRC ? src : `STALE (built from ${SRC}, the source is ${src}): kern/build.sh`);
   }
   // footprints: city.bin's, their boxes and the largest box inside each
