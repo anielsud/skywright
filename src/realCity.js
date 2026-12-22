@@ -383,6 +383,7 @@ class TileLines {
 }
 
 // ---------------- the city ----------------
+const HERE_IDLE = 10000;
 export class CityScenery extends CityBuilder {
   constructor(world, D, group) {
     const H = D.city.hdr, cfg = world.loc.city || {};
@@ -737,7 +738,7 @@ export class CityScenery extends CityBuilder {
       const busy = !!(this.tallJob || this.tallQ?.length || this.queue.length); // (tall groups or low tiles waiting)
       if (!this.farBusy && (this.cwL.inline ? !this.tallJob && !this.tallQ?.length : !this.skyWant && (!busy || Q[0].key < 1e6))) this.farSend(busy && !this.cwL.inline); return; } // (in play between the tall groups and low tiles (cwYield); in place (the test stepper) once the tall groups waiting are built, as before)
     this.farCancel(); this.farDrain(Infinity);
-    const t0 = performance.now(), W = this.hereW(), { msg, jobs } = this.farTake(W, budget === Infinity ? FAR_BATCH : FAR_NOW, false, this.hereFac()); let n = 0; // (a batch: the least it does at a time)
+    const t0 = performance.now(), W = (this.hereW(), this.hereHave), { msg, jobs } = this.farTake(W, budget === Infinity ? FAR_BATCH : FAR_NOW, false, this.hereFac()); let n = 0; // (a batch: the least it does at a time)
     this.farTook(jobs, this.here(msg).outs); for (const j of jobs) n += j.recs.length;
     this.farMs(performance.now() - t0, 0); this.farDrain(Infinity);
   }
@@ -754,7 +755,8 @@ export class CityScenery extends CityBuilder {
     this.farBusy = { id: msg.id, L, jobs, groups, reply: null }; L.postMessage(msg);
     this.farMs(performance.now() - t0, 0);
   }
-  // the queue's next jobs, max buildings or so, as a message to W (a lane, or the page's own instance)
+  // the queue's next jobs, max buildings or so, as a message to W (a lane, or the page's own instance, known by its hereHave:
+  // a group remembers W, and mustn't keep an instance let go in memory)
   farTake(W, max, now, fac) {
     const Q = this.farQ, jobs = [], groups = new Map(); let nb = 0, bytes = 0;
     while (Q.length && nb < max) {
@@ -1003,7 +1005,7 @@ export class CityScenery extends CityBuilder {
   buildLowStep(t, budget) {
     if (this.core) { // (the page's own instance of the builder, the whole tile at once: the city worker's code, here())
       const tr = [], J = this.lines?.get(t) || this.roads; t.lbox ||= TileLines.prototype.box.call({ city: this }, t);
-      this.lowArrive(t, this.hereIn(this.here(this.lowMsg(t, J, this.hereHave, this.hereFac(), tr)))); return true;
+      this.lowArrive(t, this.hereIn(this.here(this.lowMsg(t, J, (this.hereW(), this.hereHave), this.hereFac(), tr)))); return true;
     }
     const t0 = performance.now(), r0 = t.st?.r ?? 0; // (r0: under the test stepper, 32 records per ms of budget a step, stepClock.js)
     const st = t.st || (t.st = { o: t.lowOff, r: 0, cells: new Map() }); // (one writer per LOW_CELL cell of the tile)
@@ -1138,7 +1140,8 @@ export class CityScenery extends CityBuilder {
     return [{ type: 'build', id: r.id, hy, hw }, [hy.buffer, hw.buffer]];
   }
   // ---- the page's own instance of the builder, run in place: what's built at load, and whatever a lane can't take
-  hereW() { if (!this.hereH) { this.hereH = cityWorker(); this.hereHave = new Set(); this.hereN = facadeTable().length; this.hereH(this.cwInit()); } return this.hereH; }
+  // (New York's is 128 MB: let go once idle HERE_IDLE ms, made again, and sent what it needs again, if ever wanted)
+  hereW() { this.hereAt = performance.now(); if (!this.hereH) { this.hereH = cityWorker(); this.hereHave = new Set(); this.hereN = facadeTable().length; this.hereH(this.cwInit()); } return this.hereH; }
   hereFac() { this.hereW(); const f = facadeTable().slice(this.hereN); this.hereN += f.length; return f; } // (the facade programs made since its last job)
   here(m) {
     const W = this.hereW(); let r = W(m)[0]; if (r.ask) r = W(this.heights(r)[0])[0];
@@ -1647,6 +1650,7 @@ export class CityScenery extends CityBuilder {
   }
   update(dt, cam) {
     if (!cam) return;
+    if (this.hereH && performance.now() - this.hereAt > HERE_IDLE) this.hereH = this.hereHave = null;
     this.cwSync();
     this.camAt = cam; const q = this.w.cam?.quaternion; this.camDir = q ? [-2 * (q.x * q.z + q.w * q.y), -(1 - 2 * (q.x * q.x + q.y * q.y))] : null; // (where it looks, on the ground: tallRank)
     const H = this.city.hdr, T = H.tile;
