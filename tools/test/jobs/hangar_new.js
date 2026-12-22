@@ -282,6 +282,11 @@ export async function medium(loc = 'islands') {
     if (L.live.get('post.screen')?.ctx?.S) fails.push('Medium made the screen effects');
     if (!(Q.LOOK.on && Q.LOOK.env > 0)) fails.push("the walls' sky light is off at Medium");
     if (Q.PTS.k !== 1) fails.push(`the lamp points are sized for FXAA at Medium (${Q.PTS.k})`);
+    { /* (the painted shadow, layers/softShadow.js: drawn on the runway under the vehicle, its patch the ground's height, its outline not empty) */
+      const o = L.live.get('F.ac.softShadow')?.ctx?.soft, m = o?.pos.length / 6 | 0, gy = o && s.F.world.groundAt(o.pos[m * 3], o.pos[m * 3 + 2], s.F.ac.x.y).h;
+      if (!o?.vis) fails.push('no painted shadow under the vehicle at Medium');
+      else { if (!o.O.data.some((v) => v > 200)) fails.push("the painted shadow's outline is empty"); if (Math.abs(o.pos[m * 3 + 1] - gy) > 0.5) fails.push(`the painted shadow is ${(o.pos[m * 3 + 1] - gy).toFixed(1)} m off the ground`); if (Math.hypot(o.pos[m * 3] - s.F.ac.x.x, o.pos[m * 3 + 2] - s.F.ac.x.z) > 40) fails.push('the painted shadow is not by the vehicle'); }
+    }
     if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
     detail = `Medium ${loc}: ${st.draws} draws, ${Math.round(st.triangles / 1000)}k triangles, no shadow map, no post`;
   } finally { s.endFlight(); await frames(6); s.settings.quality = was; s.applyQuality?.(); }

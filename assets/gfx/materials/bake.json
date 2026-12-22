@@ -2019,6 +2019,12 @@
    "hash": "f50279c1f137607dbaf3fea193bca64c480fb93b2591d9b7c461f470ca94bb3c",
    "source": "gfx/materials/sky_lut.mat"
   },
+  "soft_shadow": {
+   "bytes": 7977,
+   "defines": {},
+   "hash": "48f99fa658de75b8103acd98512639e3c33021391827500885f78993eeb37905",
+   "source": "gfx/materials/soft_shadow.mat"
+  },
   "sonic_plasma_low": {
    "bytes": 8114,
    "defines": {

@@ -24,6 +24,9 @@ Medium now is Low plus what is nearly free:
   alpha-tested stand-in at every distance, and their full models reach 500 / 700 m (270 / 380 before), fewer where a forest has more
   trees than `models` (flora.js modelReach), only those in view drawn (vegBlocks).
 - **Shorter reaches**: low buildings 1,100 m, relief 250 m, rooftops 1,300 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
+- **A painted shadow** under the vehicle, at Low too (`layers/softShadow.js`): its own blurred outline on a small patch of ground, placed by the
+  sun and the vehicle's attitude. One draw, 128 triangles, near the ground only.
+- **Shorter reaches**: low buildings 1,100 m, relief 350 m, rooftops 1,500 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
 
 Triangles in view, New York: A 1.87 M -> 1.35 M (Low 0.91), B 1.74 M -> 1.50 M (Low 0.99); before those, the shadow pass's own. **Not
 measured on the tablet yet.** No shadow under the vehicle at Low or Medium: a painted one is to come.
