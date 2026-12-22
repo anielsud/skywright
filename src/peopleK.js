@@ -80,7 +80,7 @@ export class DollK {
 // ---- the crowd: o: { looks: [Looks], hot, ped: [[x, z, r, v]], cloth: [4 lists of colours], walkable, footway }
 const RP = { ped: 1, deck: 2, skip: 4, road: 8 }, ROADS = new Set(['highway', 'main', 'street', 'service']), MET = 13;
 export class CrowdK {
-  constructor(K, o) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = E.crNew(put(E, Float64Array.from([o.looks, o.hot, o.ped, ...o.cloth].flat(2))), put(E, Int32Array.of(o.hot.length, o.ped.length, ...o.cloth.map((c) => c.length), o.walkable, o.footway))) >>> 0; this.tiles = E.crTiles(this.p) >>> 0; this.fp = E.crFurn(this.p) >>> 0; }
+  constructor(K, o) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = E.crNew(put(E, Float64Array.from([o.looks, o.hot, o.ped, ...o.cloth].flat(2))), put(E, Int32Array.of(o.hot.length, o.ped.length, ...o.cloth.map((c) => c.length), o.walkable, o.footway))) >>> 0; this.fp = E.crFurn(this.p) >>> 0; }
   add(L) { return this.E.crAdd(this.p, L.x0, L.z0, L.size); }
   drop(k) { this.E.crDrop(this.p, k); }
   wanted(c) { return this.E.crWanted(this.p, c.x, c.y, c.z); }
@@ -98,7 +98,7 @@ export class CrowdK {
   get chunks() { return this.state(0); } get near() { return this.state(1); } get far() { return this.state(2); } get people() { return this.state(3); } get things() { return this.state(4); } get busy() { return this.state(5) >= 0; } get dirty() { return this.state(6) !== 0; }
   gather(c) { this.E.crGather(this.p, c.x, c.y, c.z); }
   // what to draw: two runs of rows a chunk, near and far, and the furniture's three: [where, how many, which version, box] each
-  get runs() { return doubles(this.E, this.tiles, this.chunks * 18); }
+  get runs() { return doubles(this.E, this.E.crTiles(this.p) >>> 0, this.chunks * 18); }
   get furniture() { return doubles(this.E, this.fp, 27); }
   rows(at, n) { return new Float32Array(this.E.memory.buffer, at, n * 16); }
   met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET), out = []; for (let k = 0; k < n; k++) { const a = d.subarray(k * MET); out.push({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); } return out; }

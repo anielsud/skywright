@@ -19,7 +19,13 @@ class Field {
   views() {
     const b = this.E.memory.buffer; if (b === this.b) return; this.b = b; const { D } = this, F = D.fine;
     D.hi.H = new Float32Array(b, this.hi, D.hi.n * D.hi.n); D.far.H = new Float32Array(b, this.far, D.far.n * D.far.n);
+    if (this.px) { D.hiPx.d = new Uint8ClampedArray(b, this.px[0], D.hiPx.n ** 2 * 4); D.farPx.d = new Uint8ClampedArray(b, this.px[1], D.farPx.n ** 2 * 4); }
     if (F) this.fine.ks.forEach((k, i) => F.blocks.set(k, new Int16Array(b, this.fine.W + i * F.B * F.B * 2, F.B * F.B)));
+  }
+  // the place's photos, in the module from when their colours are first asked for (the page's arrays views of them, as the grids)
+  photos() {
+    if (!this.px) { const { E, D } = this, P = [D.hiPx, D.farPx]; this.px = P.map((p) => putIn(E, p.d)); this.ph = E.halloc(80) >>> 0; this.b = null; this.views(); P.forEach((p, i) => { new Float64Array(this.b, this.ph + i * 32, 3).set([p.x0, p.z0, p.size]); new Int32Array(this.b, this.ph + i * 32 + 24, 2).set([this.px[i], p.n]); }); }
+    return this.ph;
   }
   room(n) { const p = this.E.halloc(n) >>> 0; this.views(); return p; }
   // the place's record (field.cpp Place), for World w (null: the bare heights)
@@ -47,6 +53,21 @@ export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj
   out.set(new Float32Array(F.b, o, n)); E.hfree(t); E.hfree(o);
   if (miss) for (let j = 0, k = 0; j < nj; j++) for (let i = 0; i < ni; i++, k++) if (out[k] !== out[k] && !held(i, j)) out[k] = at(i, j);
   return out;
+}
+// the ground's colour (RealData.color, sRGB 0..1) at (x0 + i * st, z0 + j * st), three numbers a point; null: no compiled code here
+export function colourGrid(w, x0, z0, st, ni, nj) {
+  const D = w.real, F = fieldOf(D); if (!F) return null; const n = ni * nj * 3, ph = F.photos(), t = F.place(w), o = F.room(n * 8), miss = F.E.colours(F.p, ph, D.gainS, x0, z0, st, ni, nj, o); F.views();
+  const C = new Float64Array(F.b, o, n).slice(); F.E.hfree(o); F.E.hfree(t);
+  if (miss) { const c = { r: 0, g: 0, b: 0, setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; return this; }, lerp(q, a) { this.r += (q.r - this.r) * a; this.g += (q.g - this.g) * a; this.b += (q.b - this.b) * a; return this; } }; for (let k = 0; k < n; k += 3) if (C[k] !== C[k]) { const q = k / 3; D.color(x0 + (q % ni) * st, z0 + Math.floor(q / ni) * st, c); C[k] = c.r; C[k + 1] = c.g; C[k + 2] = c.b; } }
+  return C;
+}
+// the far land's cells (farfield.js: L of { i, j, segs }, T m a side): each one's { H, C }, its heights with a point more all round
+// (World.height's) and its colours (RealData.color's); NaN: that point is the page's to work out
+export function cellGrids(w, L, T) {
+  const F = fieldOf(w.real); if (!F) return L.map(() => null); let nh = 0, nc = 0; for (const c of L) { nh += (c.segs + 3) ** 2; nc += (c.segs + 1) ** 2 * 3; }
+  const ph = F.photos(), t = F.place(w), o = F.room(nc * 8 + nh * 4 + L.length * 12), h = o + nc * 8, q = h + nh * 4; new Int32Array(F.b, q, L.length * 3).set(L.flatMap((c) => [c.i, c.j, c.segs])); F.E.cells(F.p, ph, w.real.gainS, T, q, L.length, h, o); F.views();
+  const H = new Float32Array(F.b, h, nh).slice(), C = new Float64Array(F.b, o, nc).slice(); F.E.hfree(o); F.E.hfree(t); nh = nc = 0;
+  return L.map((c) => { const a = nh, b = nc; nh += (c.segs + 3) ** 2; nc += (c.segs + 1) ** 2 * 3; return { H: H.subarray(a, nh), C: C.subarray(b, nc) }; });
 }
 // World.rawHeight at points (P: x, z pairs), as it gives them (doubles)
 export function rawHeights(w, P) {

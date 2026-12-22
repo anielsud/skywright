@@ -11,6 +11,7 @@ import { FarField } from './farfield.js';
 import { placeLook } from './placeLook.js';
 import { RoadJobs, WAIT } from './roadJobs.js';
 import { toHalfFloat } from './math3.js';
+import { heightGrid } from './fieldK.js';
 
 const RADIUS = 4.3; // tiles (centre distance) kept around the camera
 
@@ -113,25 +114,21 @@ export class TerrainTiles {
     const W = this.w, T = this.size, x0 = i * T, z0 = j * T;
     const R = this.texR / lod, st = T / R, segs = R / 2, n = segs + 1; // mesh vertices on every other texel
     // mesh heights first: a tile that's all sea needs nothing else
-    const H = new Float32Array(n * n);
+    const H = heightGrid(W, new Float32Array(n * n), { x0, z0, sx: 2 * st, ni: n, nj: n, raw: true, snap: true });
     let anyLand = false;
     // real rivers narrower than the vertex spacing (Low: ~115 m) would fall between vertices and fill in: a vertex within
     // one step of one is cut down below its water, so every triangle over the river is too: the channel is always there
     // to see and to float in (at Low it reads wider than it is)
     const rv = W.real?.riverHash?.size ? W.real : null, cut = 2 * st; // (2 st: the vertex spacing)
-    for (let b = 0; b < n; b++) { for (let a = 0; a < n; a++) { const x = x0 + a * 2 * st, z = z0 + b * 2 * st; let h = W.shoreSnap(W.height(x, z)); const rw = rv && rv.waterAt(x, z, cut); if (rw != null && h > rw - 1) h = rw - 1; H[b * n + a] = h; if (h > W.waterLevel + 0.5) anyLand = true; } if (b % 8 === 7) yield; }
+    for (let b = 0; b < n; b++) { for (let a = 0; a < n; a++) { let h = H[b * n + a]; const rw = rv && rv.waterAt(x0 + a * 2 * st, z0 + b * 2 * st, cut); if (rw != null && h > rw - 1) H[b * n + a] = h = rw - 1; if (h > W.waterLevel + 0.5) anyLand = true; } }
+    yield;
     let minH = Infinity; for (let k = 0; k < H.length; k++) if (H[k] < minH) minH = H[k];
     const tile = { i, j, lod, segs, H, st: 2 * st, x0, z0, n, mesh: null, trees: [], hit: new Map(), land: minH > W.waterLevel + 20 };
     if (!anyLand) return tile; // open water: nothing to draw, the sea plane covers it
     // texel heights, padded so AO and normals continue across tile edges (and into the core)
-    const pad = W.bakePad(st), TW = R + 1, PW = TW + 2 * pad, Hp = new Float32Array(PW * PW);
-    for (let b = 0; b < PW; b++) {
-      for (let a = 0; a < PW; a++) {
-        const gi = a - pad, gj = b - pad;
-        Hp[b * PW + a] = gi >= 0 && gj >= 0 && gi <= R && gj <= R && !(gi & 1) && !(gj & 1) ? H[(gj >> 1) * n + (gi >> 1)] : W.shoreSnap(W.height(x0 + gi * st, z0 + gj * st));
-      }
-      if (b % 4 === 3) yield;
-    }
+    const pad = W.bakePad(st), TW = R + 1, PW = TW + 2 * pad, Hp = heightGrid(W, new Float32Array(PW * PW), { x0, z0, sx: st, i0: -pad, j0: -pad, ni: PW, nj: PW, raw: true, snap: true });
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) Hp[(b * 2 + pad) * PW + a * 2 + pad] = H[b * n + a]; // (every other one the mesh's own)
+    yield;
     const maps = { alb: new Uint8Array(TW * TW * 4), nor: new Uint8Array(TW * TW * 4) };
     yield* W.bakeMaps(Hp, R, pad, x0, z0, st, maps);
     // mesh (normals and colour come from the baked maps)

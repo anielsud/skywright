@@ -86,6 +86,32 @@ EX(fineGrid) void fineGrid(const Place* P, double gx, double gz, double sp, int 
   for (int j = 0; j < nj; j++) { FAx c = fineAx(gz + (j0 + j) * sp, R.z0, R.sp); for (int i = 0; i < ni; i++) out[j * ni + i] = (float)fineAt(R, C[i], c); }
 }
 
+// The ground's colour at such a grid (realworld.js RealData.color): the detailed photo, fading into the coarse one over its last
+// 300 m; three doubles a point, NaN where streamed photos have a part in it (the page's to work out). Returns how many of those
+struct Photo { double x0, z0, size; const u8* d; i32 n; };
+static Ax pxAx(double x, double x0, const Photo& P) { const double f = clampd((x - x0) / P.size * P.n - 0.5, 0, P.n - 1.001); const int i = (int)f; return { f - i, i }; }
+static inline void pixel(const Photo& P, const Ax& X, const Ax& Z, double g, double* c) {
+  const u8 *k = P.d + (Z.i * P.n + X.i) * 4, *l = k + P.n * 4; const double u = X.u, v = Z.u;
+  for (int o = 0; o < 3; o++) c[o] = lo(1, ((k[o] * (1 - u) + k[4 + o] * u) * (1 - v) + (l[o] * (1 - u) + l[4 + o] * u) * v) / 255 * g);
+}
+EX(colours) int colours(const Place* P, const Photo* ph, double gain, double gx, double gz, double sp, int ni, int nj, double* out) {
+  areset(); int miss = 0; const Photo &H = ph[0], &F = ph[1]; Ax *A = anew<Ax>(ni), *B = anew<Ax>(ni); double* X = anew<double>(ni); for (int i = 0; i < ni; i++) { const double x = X[i] = gx + i * sp; A[i] = pxAx(x, H.x0, H); B[i] = pxAx(x, F.x0, F); }
+  for (int j = 0; j < nj; j++) {
+    const double z = gz + j * sp, ez = lo(z - P->hi.z0, P->hi.z0 + P->hi.size - z), ef = lo(z - P->far.z0, P->far.z0 + P->far.size - z); const Ax a = pxAx(z, H.z0, H), b = pxAx(z, F.z0, F);
+    for (int i = 0; i < ni; i++) {
+      double* c = out + (j * ni + i) * 3; const double x = X[i], e = lo(lo(x - P->hi.x0, P->hi.x0 + P->hi.size - x), ez); if (e >= 300) { pixel(H, A[i], a, gain, c); continue; }
+      if (lo(lo(x - P->far.x0, P->far.x0 + P->far.size - x), ef) < P->band) { c[0] = c[1] = c[2] = __builtin_nan(""); miss++; continue; }
+      double f[3]; pixel(F, B[i], b, gain, f); if (e <= 0) { c[0] = f[0]; c[1] = f[1]; c[2] = f[2]; continue; } pixel(H, A[i], a, gain, c); const double t = 1 - e / 300; for (int o = 0; o < 3; o++) c[o] += (f[o] - c[o]) * t;
+    }
+  }
+  return miss;
+}
+
+// the far land's cells (farfield.js): cells: i, j, quads a side; T a cell's size: each one's heights with a point more all round, then its colours, one after another
+EX(cells) void cells(const Place* P, const Photo* ph, double gain, double T, const i32* c, int n, float* H, double* C) {
+  for (int q = 0; q < n; q++, c += 3) { const int s = c[2], k = s + 3, m = s + 1; const double st = T / s, x = c[0] * T, z = c[1] * T; grid(P, x, z, st, st, -1, -1, k, k, 0, __builtin_nan(""), 0, 0, H); H += k * k; colours(P, ph, gain, x, z, st, m, m, C); C += m * m * 3; }
+}
+
 // ---- the terrain's bake
 // a separable box blur of radius r (world.js bakeMaps blur). The second pass goes row by row, a running sum a column
 static void blur(const float* s, int W, int r, float* a, float* b, double* acc) {

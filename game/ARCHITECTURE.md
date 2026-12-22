@@ -67,11 +67,40 @@ way, and which approach each subsystem takes.
 | Online | WebRTC | Stays JavaScript, reads and writes the state block |
 | Menus, HUD | web page | Stays |
 
+## Streaming and drawing, in detail
+
+Today seven streamers (layout, outer tiles, far field, roads, city, trees, real-world data) each keep a camera track, a
+distance sort, a queue, a "what is due" pass and a share of the frame's milliseconds. All of it moves to one structure in
+the `game` module (`kern/stream.h`); JavaScript keeps only what it alone can do: fetch a file, post to a worker.
+
+- **Items.** A piece of a place (a layout chunk, an outer tile, a city tile, a tree cell) is a row: kind, square, level
+  drawn, level wanted, what it waits for. Rows sit in a dense grid per kind, so "what is near" walks cells, not maps
+  keyed by text.
+- **One track, one scan.** The camera's smoothed track is worked out once a frame. Every kind's reach, level distances
+  and drop distance are numbers in a table.
+- **One queue.** Priority is a function of distance to the track, kind and level. What to fetch, what to send to a worker
+  and what to show come out as a short list of commands, nearest first, whatever the kind.
+- **One budget.** Showing and merging spend the same frame share. Something waiting too long goes regardless.
+- **Results stay put.** A worker's reply is copied into the module once. Physics, merging and drawing read it there, and
+  sending it to the renderer hands over the address, not another copy.
+- **What a change implies is worked out where it happens**: the mask of ground already covered, skirts, fades and holding
+  the old piece until the new one can be drawn are state on the row, not callbacks between streamer and layer.
+
+Order, each one shipped by itself:
+
+1. The scheduler, with the layout on it (the largest, and the one the others wait for).
+2. Outer tiles and far field: heights and colours a whole grid at a time in C++ (`kern/field.cpp`). A tile then takes about
+   a millisecond, so it stays on the page and needs no worker.
+3. City and roads.
+4. Trees and grass.
+5. The small layers' draw side (sky, water, signs, bridges, train, boats, balloons, signals), then the scene graph goes.
+
 ## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then stored parts, then the rest.
 Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
-stays with crew, in stored parts), street traffic and birds (`kern/traffic.h`; the road graph stays JavaScript
+stays with crew, in stored parts), street traffic and birds (`kern/traffic.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the outer land's
+grids (`kern/field.cpp`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming; the train, boats, balloons and signals' drawing go with drawing).
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.
 

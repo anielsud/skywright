@@ -63,11 +63,11 @@ const quietly = { n: 0 }; { const pp = Vehicles.prototype.pathPoint; Vehicles.pr
 export function lazyLayout(world) {
   const L = world.layout; if (!L || L.lazy || globalThis.SKY_LAYOUT_LAZY === false) return world;
   const mesh = (k) => { const e = L.index.get(k); if (!e) return undefined; let c = L.chunks.get(k);
-    if (!c) { c = { k, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * L.size, cz: (e.iz + 0.5) * L.size, m: {}, phys: null, mesh: null, shown: null, asked: new Set() }; L.chunks.set(k, c);
+    if (!c) { c = { k, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * L.size, cz: (e.iz + 0.5) * L.size, m: {}, phys: null, mesh: null, shown: null }; L.chunks.set(k, c);
       if (!e.file) c.buf = groundBytes(e.ix, e.iz, !!world.loc.city).buffer; else { const b = gunzipSync(readFileSync(REPO + L.dir + e.file)); c.buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
       c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); }
     if (!c.L) return undefined; /* (being fetched by the streaming: it meshes it) */
-    if (!c.m.fine) { c.asked.add('fine'); const { grid, G } = L.lattice(c.L); L.got(c, 'fine', meshChunk(c.L, grid, G, 'fine', L.edgeH(c)), null); }
+    if (!c.m.fine) { const { grid, G } = L.lattice(c.L); L.got(c, 'fine', meshChunk(c.L, grid, G, 'fine', L.edgeH(c)), null); }
     return Map.prototype.get.call(L.active, k); };
   class Active extends Map { off = 0; get(k) { return super.get(k) ?? (this.off || quietly.n ? undefined : mesh(k)); } has(k) { return super.has(k) || (!this.off && !quietly.n && !!mesh(k)); } }
   const A = new Active(L.active); L.active = A; L.lazy = true; L.on = true;
