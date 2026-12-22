@@ -53,6 +53,7 @@ import { Ground, shareable, nearRoadIn } from './ground.js';
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
+import { waveNormals } from './waves.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -739,12 +740,7 @@ export class World {
       let kx = Math.round(Math.cos(a) * f), ky = Math.round(Math.sin(a) * f); if (!kx && !ky) kx = 1;
       waves.push([kx, ky, 1 / Math.pow(Math.hypot(kx, ky), 1.25), r() * 6.28]);
     }
-    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-      let dx = 0, dy = 0;
-      for (const [kx, ky, amp, ph] of waves) { const th = (2 * Math.PI * (kx * x + ky * y)) / s + ph; const cs = Math.cos(th) * amp; dx += cs * kx; dy += cs * ky; }
-      const v = new THREE.Vector3(-dx * 0.09, -dy * 0.09, 1).normalize();
-      const i = (y * s + x) * 4; img.data[i] = (v.x * 0.5 + 0.5) * 255; img.data[i + 1] = (v.y * 0.5 + 0.5) * 255; img.data[i + 2] = (v.z * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
-    }
+    waveNormals(img.data, s, waves, 0.09);
     g.putImageData(img, 0, 0);
     const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
     const pal = this.waterPal = this.loc.waterColors || (this.loc.id === 'islands' ? { deep: 0x05324a, shallow: 0x19b5b0, sand: 0xe9dcb0 } : this.loc.desert ? { deep: 0x163c38, shallow: 0x3d7a68, sand: 0x9a7a52 } : { deep: 0x0b2a35, shallow: 0x2f6f6a, sand: 0x6b6a55 }); // (kept: the minimap paints its water with it)
@@ -1086,9 +1082,10 @@ export class World {
     const w = 512, h = 4096, c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#4a4b4e'; g.fillRect(0, 0, w, h);
-    const id = g.getImageData(0, 0, w, h);
-    for (let i = 0; i < id.data.length; i += 4) { const k = (Math.random() - 0.5) * 22; id.data[i] += k; id.data[i + 1] += k; id.data[i + 2] += k; }
-    g.putImageData(id, 0, 0);
+    /* (grit: 256 greys round the asphalt's, four texels a random number; three calls to Math.random's two million were most of the strip's making) */
+    { const id = g.createImageData(w, h), px = new Uint32Array(id.data.buffer), T = Uint32Array.from({ length: 256 }, (_, i) => { const k = ((i + 0.5) / 256 - 0.5) * 22; return (0xff000000 | (Math.round(0x4e + k) << 16) | (Math.round(0x4b + k) << 8) | Math.round(0x4a + k)) >>> 0; });
+      let n = (Math.random() * 0xffffffff) | 1; for (let i = 0; i < px.length; i += 4) { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; px[i] = T[n & 255]; px[i + 1] = T[(n >>> 8) & 255]; px[i + 2] = T[(n >>> 16) & 255]; px[i + 3] = T[n >>> 24]; }
+      g.putImageData(id, 0, 0); }
     // patches
     for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '30,30,32' : '90,90,92'},0.12)`; g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 160, 60 + Math.random() * 300); }
     const ppm = h / RWY.len, wpm = w / RWY.width;

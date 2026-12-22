@@ -20,13 +20,13 @@ function puffAtlas() {
     const hgt = new Float32Array(T * T);
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
       const px = (x + 0.5) / T - 0.5, py = (y + 0.5) / T - 0.5;
-      let h = 0;
+      let h = 0; const edge = Math.max(0, Math.min(1, (0.5 - Math.hypot(px, py)) * 12)); if (!edge) continue; // (nothing there: its noise not asked for)
       for (const [bx, by, br] of blobs) { const d2 = (px - bx) ** 2 + (py - by) ** 2; if (d2 < br * br) h = Math.max(h, Math.sqrt(br * br - d2) / 0.36); }
       const ns = n.fbm(px * 5 + v * 13, py * 5, 3) * 0.6 + n.fbm(px * 13 + v * 7, py * 13, 3) * 0.3;
       // eroded more at the rim than in the core: soft, wispy edges instead of a disc outline
       const rim = 1 - Math.min(1, h * 1.6);
       h = Math.max(0, h * 0.85 + ns * (0.18 + 0.4 * rim));
-      h *= Math.max(0, Math.min(1, (0.5 - Math.hypot(px, py)) * 12)); // never touch the quad edge
+      h *= edge; // never touch the quad edge
       hgt[y * T + x] = h;
     }
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {

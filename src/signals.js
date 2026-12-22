@@ -81,6 +81,13 @@ export class LanesInto {
   *[Symbol.iterator]() { for (const [k, s] of this.at) yield [k, this.L.slice(this.start[s], this.start[s + 1])]; }
 }
 
+// do the lanes at a node (arriving, leaving) belong to four pieces of road or more
+const LEG = [null, null, null];
+function fourLegs(inc, out) {
+  let n = 0; for (const A of [inc, out]) if (A) for (let i = 0; i < A.length; i++) { const p = A[i].piece; let k = 0; while (k < n && LEG[k] !== p) k++; if (k === n) { if (n === 3) return true; LEG[n++] = p; } }
+  return false;
+}
+
 export class Signals {
   constructor(graph, { city = false, layout = null } = {}) {
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
@@ -89,7 +96,7 @@ export class Signals {
     const into = (this.into = new LanesInto(graph.lanes)); this.graph = graph; /* (as a Map of each node's arriving lanes, compact: LanesInto) */
     for (const [key, inc] of into) {
       if (!(key >= 0)) continue; // (a junction's node, not a dead end: laneGraph.js)
-      const legs = new Set([...inc, ...(graph.out.get(key) || [])].map((L) => L.piece)); if (legs.size < 4) continue; // (a crossroads: four legs, one-way or two-way)
+      if (!fourLegs(inc, graph.out.get(key))) continue; // (a crossroads: four legs, one-way or two-way)
       const dirs = inc.map((L) => { const { rd, a, b } = L.piece, P = rd.pts, i1 = L.fwd ? b : a, i0 = L.fwd ? Math.max(a, b - 1) : Math.min(b, a + 1), p = P[i1], q = P[i0]; return { L, yaw: Math.atan2(p.x - q.x, p.z - q.z), p }; });
       const y0 = dirs[0].yaw, ax = (y) => { const d = Math.abs(Math.atan2(Math.sin(y - y0), Math.cos(y - y0))); return d < Math.PI / 4 || d > (3 * Math.PI) / 4 ? 0 : 1; };
       const lanes = new Map(), groups = [0, 0]; for (const d of dirs) { const g = ax(d.yaw); lanes.set(d.L, g); groups[g]++; }

@@ -25,6 +25,8 @@
 import * as THREE from 'three';
 import { prepObstacle, obstacleClear } from './crew.js';
 import { dropOrphans } from './orphans.js';
+import { WASM } from '../vendor/kern/cut.js';
+import { KMOD, instance, putIn } from './kernMod.js';
 
 const MARGIN = 0.006; // (part metres: geometry lying on the interior's boundary, like the skin cut along the glass, is left alone)
 export const WELL_SLACK = 0.007; // a tub's own walls hide what is behind them: the cut reaches this far past them (part metres; the tub is kept 1 cm inside the skin)
@@ -37,14 +39,14 @@ const CONTAIN = (o) => o && (o.inside || o.well || o.plane);
 
 // one shape as a signed depth function (> 0 inside), part coordinates
 function shapeDepth(d, bottom) {
-  const o = prepObstacle(d);
-  if (o.k === 'plane') return (p) => obstacleClear(o, p, 0);
-  if (o.k === 'box') return (p) => -obstacleClear(o, p, 0);
+  const o = prepObstacle(d), rec = (kind, a, f) => { f.rec = [kind, a.length, ...a]; return f; }; /* (rec: the shape for kern/cut.cpp) */
+  if (o.k === 'plane') return rec(0, [...o.n.toArray(), o.d], (p) => obstacleClear(o, p, 0));
+  if (o.k === 'box') return rec(1, [...o.c.toArray(), ...o.h.toArray(), ...o.ax.flatMap((a) => a.toArray())], (p) => -obstacleClear(o, p, 0));
   // (a tub: open above, a canopy closes it)
-  if (o.k === 'well') return wellDepth(d.well);
+  if (o.k === 'well') { const R = d.well, A = R.flat(), at = (k) => A.map((q) => q[k]); return rec(3, [Math.min(...at(0)), Math.max(...at(0)), Math.min(...at(2)), Math.max(...at(2)), Math.min(...R.at(-1).map((p) => p[1])), R.length, R[0].length, ...R.flatMap((g) => g.slice(0, R[0].length).flatMap((p) => [p[0], p[1], p[2]]))], wellDepth(R)); }
   if (o.k === 'tube') {
     const z0 = o.rows[0][0], z1 = o.rows.at(-1)[0], top = d.top ?? Infinity, floor = d.floor ?? (o.below === 'walls' ? bottom : -Infinity);
-    return (p) => { const c = obstacleClear(o, p, 0, true); return Math.min(c === Infinity ? 1e3 : c, p.z - z0, z1 - p.z, top - p.y, p.y - floor); };
+    return rec(2, [z0, z1, top, floor, o.ex, o.ey, o.below === 'walls' ? 0 : 1, o.wBelow, o.top, o.rows.length, ...o.rows.flatMap((q) => [q[0], q[1], q[2], q[3] ?? 0, q[4] ?? NaN, q[5] ?? NaN])], (p) => { const c = obstacleClear(o, p, 0, true); return Math.min(c === Infinity ? 1e3 : c, p.z - z0, z1 - p.z, top - p.y, p.y - floor); });
   }
   return null;
 }
@@ -93,14 +95,43 @@ export function interiorOf(obj) {
     for (const r of live) { let v = Infinity; for (const g of r) { v = Math.min(v, g(p)); if (v < best) break; } if (v > best) best = v; }
     return Math.min(best, p.x - bx.min.x, bx.max.x - p.x, p.y - bx.min.y, bx.max.y - p.y, p.z - bx.min.z, bx.max.z - p.z) - MARGIN;
   };
-  return { f, box };
+  return { f, box, regions: live };
+}
+
+// The interior in compiled code (kern/cut.cpp): its instance, the record's address, null without
+let CUT; const CUT_ROOM = 24e6; // (an instance past this size isn't kept for the next design)
+function record(I) {
+  const E = !KMOD.on ? null : CUT && CUT.memory.buffer.byteLength < CUT_ROOM ? CUT : (CUT = instance('cut', WASM)); if (!E) return null;
+  const d = [I.regions.length]; let wide = 0; for (const r of I.regions) { d.push(r.length); for (const f of r) { for (const v of f.rec) d.push(v); if (f.rec[0] === 3) wide = Math.max(wide, f.rec[8]); } }
+  if (wide) E.section(wide); const at = putIn(E, Float64Array.from(d)), p = E.halloc(80) >>> 0, b = I.box;
+  new Float64Array(E.memory.buffer, p, 8).set([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, MARGIN, WELL_SLACK]); new Int32Array(E.memory.buffer, p + 64, 2).set([at, d.length]);
+  return { E, p, free() { E.hfree(at); E.hfree(p); E.atrim(); } };
+}
+// (for the tests: the depths at points [x, y, z, ...])
+export function depthsOf(I, pts) { const K = record(I); if (!K) return null; const { E } = K, a = putIn(E, Float64Array.from(pts)), o = E.halloc(pts.length / 3 * 8) >>> 0; E.depths(K.p, a, pts.length / 3, o); const r = new Float64Array(E.memory.buffer, o, pts.length / 3).slice(); E.hfree(o); E.hfree(a); K.free(); return r; }
+// cutMesh there: the triangles taken out, or -1 (not a mesh for it: the JavaScript's)
+function cutK(mesh, owner, K) {
+  const geo = mesh.geometry, P = geo.attributes.position, { E } = K; if (!(P.array instanceof Float32Array) || P.normalized || P.itemSize !== 3) return -1;
+  E.areset(); const M = _m.multiplyMatrices(_m2.copy(owner.matrixWorld).invert(), mesh.matrixWorld), n = P.count, ix = geo.index?.array, nt = Math.floor((ix ? ix.length : n) / 3), m = putIn(E, Float64Array.from(M.elements), E.aalloc), p = putIn(E, P.array, E.aalloc); let x = 0; if (ix) { x = E.aalloc(ix.length * 4) >>> 0; new Int32Array(E.memory.buffer, x, ix.length).set(ix); }
+  if (!E.probe(K.p, p, n, m, x, nt)) return 0;
+  const names = Object.keys(geo.attributes).filter((k) => !geo.attributes[k].isInterleavedBufferAttribute), src = names.map((k) => geo.attributes[k]);
+  src.forEach((a, k) => { const q = E.attr(a.itemSize, names[k] === 'normal' ? 1 : 0) >>> 0; new Float64Array(E.memory.buffer, q, n * a.itemSize).set(a.array.length === n * a.itemSize ? a.array : a.array.subarray(0, n * a.itemSize)); });
+  const removed = E.cut(); if (!removed) return 0; const c = E.kept(), g = new THREE.BufferGeometry(), ni = E.ntris(), out = E.tris() >>> 0;
+  names.forEach((k, j) => { const a = src[j], q = E.taken(j) >>> 0; g.setAttribute(k, new THREE.BufferAttribute(new a.array.constructor(new Float64Array(E.memory.buffer, q, c * a.itemSize)), a.itemSize, a.normalized)); });
+  finish(mesh, geo, g, new (c > 65535 ? Uint32Array : Uint16Array)(new Int32Array(E.memory.buffer, out, ni)), removed); return removed;
+}
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
+function finish(mesh, geo, g, index, removed) {
+  g.setIndex(new THREE.BufferAttribute(index, 1)); g.userData = geo.userData; g.computeBoundingBox(); g.computeBoundingSphere();
+  mesh.geometry = g; mesh.userData.keptOut = (mesh.userData.keptOut || 0) + removed; // (the old one is not disposed: it may be shared, and it was never drawn)
 }
 
 // Cut `mesh` (not part of the interior's own part) away inside interior I of part object `owner`. Returns the
 // number of triangles taken out (whole or in part), 0 if it was untouched.
-function cutMesh(mesh, owner, I) {
+function cutMesh(mesh, owner, I, K = null) {
   const geo = mesh.geometry, P = geo.attributes.position;
   if (!P || P.isInterleavedBufferAttribute || Array.isArray(mesh.material) || Object.keys(geo.morphAttributes).length) return 0; // (one material: its groups, if any, are not used)
+  if (K) { const k = cutK(mesh, owner, K); if (k >= 0) return k; }
   const toPart = new THREE.Matrix4().multiplyMatrices(owner.matrixWorld.clone().invert(), mesh.matrixWorld);
   const n = P.count, lp = new Float64Array(n * 3), v = new THREE.Vector3();
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(toPart); lp[i * 3] = v.x; lp[i * 3 + 1] = v.y; lp[i * 3 + 2] = v.z; }
@@ -200,8 +231,7 @@ function cutMesh(mesh, owner, I) {
     for (let i = 0; i < count; i++) if (map[i] >= 0) for (let c = 0; c < s; c++) A[map[i] * s + c] = d[i * s + c];
     g.setAttribute(k, new THREE.BufferAttribute(A, s, src[j].normalized));
   });
-  g.setIndex(m > 65535 ? new THREE.Uint32BufferAttribute(out, 1) : new THREE.Uint16BufferAttribute(out, 1)); g.userData = geo.userData; g.computeBoundingBox(); g.computeBoundingSphere();
-  mesh.geometry = g; mesh.userData.keptOut = (mesh.userData.keptOut || 0) + removed; // (the old one is not disposed: it may be shared, and it was never drawn)
+  finish(mesh, geo, g, new (m > 65535 ? Uint32Array : Uint16Array)(out), removed);
   return removed;
 }
 
@@ -219,17 +249,17 @@ export function* keepOutGen(objs) {
     owner.updateMatrixWorld(true);
     const I = interiorOf(owner); if (!I) continue;
     const wbox = I.box.clone().applyMatrix4(owner.matrixWorld);
-    let n = 0;
-    for (let j = 0; j < objs.length; j++) {
+    let n = 0, K = record(I);
+    try { for (let j = 0; j < objs.length; j++) {
       const o = objs[j]; if (!o || j === i) continue;
       let any = false;
       o.traverse((m) => {
         if (!m.isMesh || m.isSkinnedMesh || m.isInstancedMesh || !m.geometry) return;
         m.geometry.computeBoundingBox(); if (!m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld).intersectsBox(wbox)) return;
-        const k = cutMesh(m, owner, I); n += k; any = true; if (k && crewed(o)) cutCrewed.add(j);
+        const k = cutMesh(m, owner, I, K); n += k; any = true; if (k && crewed(o)) cutCrewed.add(j);
       });
       if (any) yield;
-    }
+    } } finally { K?.free(); }
     if (n) cut[i] = n;
   }
   // two cockpits set into each other: each is cut clean along the other's interior (one wide twin cockpit); whatever

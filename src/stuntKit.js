@@ -11,6 +11,7 @@ import { CollisionMesh } from './collide.js';
 import { mulberry32, clamp, smoothstep } from './noise.js';
 import { glowTexture } from './materials.js';
 import { freeOnUpload } from './gpuFree.js';
+import { waveSum } from './waves.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const Y = V(0, 1, 0);
@@ -400,20 +401,24 @@ export class Site {
 }
 
 // ---- textures ----
-function dirtTexture() { // tileable: integer-frequency waves with random phases, plus grit and pebbles
+let DIRT_MAP = null; // (its picture, drawn once: the stunt parks and the water parks each make a texture of it)
+function dirtTexture() {
+  const t = new THREE.CanvasTexture(DIRT_MAP ||= dirtCanvas()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+function dirtCanvas() { // tileable: integer-frequency waves with random phases, plus grit and pebbles
   const s = 256, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d'), r = mulberry32(5);
   const waves = []; for (let k = 0; k < 24; k++) { const f = 1 + Math.floor(r() * (k < 8 ? 4 : 18)); waves.push([f * Math.cos(r() * 7), f * Math.sin(r() * 7), r() * 7, 1 / Math.sqrt(f)].map((v, i) => (i < 2 ? Math.round(v) : v))); }
   const img = g.createImageData(s, s);
+  const sum = waveSum(s, waves.map(([a, b, p, w]) => [a, b, w, p - Math.PI / 2])); /* (sin as a cosine) */
   for (let i = 0; i < s * s; i++) {
-    const x = (i % s) / s * Math.PI * 2, y = ((i / s) | 0) / s * Math.PI * 2;
-    let n = 0; for (const [a, b, p, w] of waves) n += Math.sin(a * x + b * y + p) * w;
+    const n = sum[i];
     const v = 196 + n * 9 + (r() - 0.5) * 34;
     img.data[i * 4] = v; img.data[i * 4 + 1] = v * 0.96; img.data[i * 4 + 2] = v * 0.91; img.data[i * 4 + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   for (let k = 0; k < 220; k++) { g.fillStyle = `rgba(${r() < 0.5 ? '90,66,46' : '246,236,220'},${0.12 + r() * 0.18})`; g.beginPath(); g.arc(r() * s, r() * s, 0.5 + r() * 1.4, 0, 7); g.fill(); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
+  return c;
 }
 // the sign atlas: [u0, v0, u1, v1] per entry (v up)
 export const ATLAS = {
