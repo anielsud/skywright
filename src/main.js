@@ -1,3 +1,4 @@
+import './threeFast.js'; // (three's per-vertex helpers, fast: before anything builds a geometry)
 import { predownload } from './predownload.js';
 import { crewLodAll } from './crewLod.js';
 import { mergeCrew } from './crewMerge.js';
