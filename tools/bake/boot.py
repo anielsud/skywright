@@ -36,9 +36,15 @@ JS = """(async (prevViews) => {
   const S = window.__sky, { thumbnailDrawer } = await import('./src/hangar.js');
   const crew = await import('./src/crew.js'), V = await import('./src/version.js'), { PARTS } = await import('./src/parts.js');
   const T = { t: performance.now() }, lap = (k) => { const n = performance.now(); T[k] = Math.round(n - T.t); T.t = n; };
+  // Each picture is drawn in a hangar frame or four, and on CI's software graphics those are the cost: so Low, in a tiny
+  // window (run() sets it), for the pictures only (they come out the same). And the page's own drawing of the same
+  // pictures (main.js drawPartThumbs: none are baked yet) is held, by the flag it waits on while the sounds decode.
+  const q0 = S.settings.quality;
+  Object.defineProperty(S.audio, 'samplesLoading', { get: () => true, set() {}, configurable: true });
+  S.settings.quality = 'low'; S.applyQuality();
   await S.gfx.core.settle(); const dr = thumbnailDrawer(96, S.gfx.core), pics = {}; // (drawn by the render core, each a frame or two later)
   for (const id in PARTS) try { pics[id] = await dr.draw(id); } catch (e) { console.warn('picture failed', id, e); }
-  dr.dispose(); lap('pictures');
+  dr.dispose(); S.settings.quality = q0; S.applyQuality(); lap('pictures');
   // (the crews' postures are solved by the flight builds below: the same 21 + 3 as building each preset for the hangar
   // too, value for value, so that pass is gone)
   const { Aircraft } = await import('./src/aircraft.js'), { cloneDesign } = await import('./src/design.js'), views = await import('./src/stations.js');
@@ -61,7 +67,9 @@ async def run(url, ws_url):
         await cdp.send('Page.navigate', url=url)
         await cdp.wait_for('window.__sky && window.__sky.presets.length', 120, 'window.__sky')
         prev = load('views')  # (restored by deploy.yml from the CI cache, for this same VIEWS stamp; else none)
+        await cdp.send('Emulation.setDeviceMetricsOverride', width=160, height=120, deviceScaleFactor=1, mobile=False)
         r = await cdp.js(JS.replace('PREV', json.dumps(prev)), timeout=900)
+        await cdp.send('Emulation.clearDeviceMetricsOverride')
         write(r)
         # only views worked out now need checking: the rest come from an earlier bake, checked when it was made
         old = {json.dumps(k) for k, _ in (prev or {}).get('list', [])} if prev and prev.get('stamp') == r['views']['stamp'] else set()
