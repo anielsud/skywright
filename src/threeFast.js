@@ -3,6 +3,7 @@
 // three's order, rounded to float where it stores: tools/test/threefast.js); anything else (interleaved, normalized,
 // integer or morphed attributes, a NaN) goes to three's own.
 import * as THREE from 'three';
+import { skinBoxK } from './figureK.js';
 
 const G = THREE.BufferGeometry.prototype, A = THREE.BufferAttribute.prototype;
 const plain = (a) => a && a.array instanceof Float32Array && a.itemSize === 3 && !a.normalized && !a.isInterleavedBufferAttribute && !a.isGLBufferAttribute;
@@ -64,6 +65,7 @@ THREE.SkinnedMesh.prototype.computeBoundingBox = function () {
   if (!plain(P) || this.geometry.morphAttributes.position || !si || si.normalized || si.isInterleavedBufferAttribute || !(sw?.array instanceof Float32Array) || sw.normalized) return ORIG.skinBox.call(this);
   const S = this.skeleton, nb = S.bones.length, M = new Float64Array(nb * 16), t = new THREE.Matrix4(), p = P.array, I = si.array, W = sw.array, b = this.bindMatrix.elements, v = this.bindMatrixInverse.elements;
   for (let k = 0; k < nb; k++) M.set(t.multiplyMatrices(S.bones[k].matrixWorld, S.boneInverses[k]).elements, k * 16);
+  const K = skinBoxK(p, I, W, P.count, M, b, v); if (K) { (this.boundingBox ??= new THREE.Box3()).min.fromArray(K); this.boundingBox.max.fromArray(K, 3); return; }
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0; i < P.count; i++) {
     const px = p[i * 3], py = p[i * 3 + 1], pz = p[i * 3 + 2]; let w = 1 / (b[3] * px + b[7] * py + b[11] * pz + b[15]);

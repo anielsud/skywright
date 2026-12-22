@@ -94,3 +94,23 @@ EX(shell) Shell* shell(const float* F, int nf, int base, double off, double hem,
     for (int v = 0; v < nv; v++) { if (rim[v]) continue; const double d0 = off * 0.6, *p = P + v * 3, *m = N + v * 3; float* q = Q + v * 3; const double d = (q[0] - p[0]) * m[0] + (q[1] - p[1]) * m[1] + (q[2] - p[2]) * m[2]; if (d < d0) for (int c = 0; c < 3; c++) q[c] = (float)(q[c] + m[c] * (d0 - d)); } }
   R.N = anew<float>(nv * 3); normals(Q, nv, ix.p, ni, R.N); R.ix = ix.p; R.open = op.p; R.nv = nv; R.ni = ni; R.no = op.n; return &R;
 }
+
+// ---- a posed figure's box (src/threeFast.js SkinnedMesh.computeBoundingBox): n points P, each on 4 bones (I: u16 or u8; W), M: the
+// bones' matrices, b and v: the mesh's bind matrix and its inverse; o: min, max. 0: a point that isn't a number
+typedef double d2 __attribute__((vector_size(16)));
+struct Aff { d2 a, b, c, t; double az, bz, cz, tz, w[4]; bool flat; };
+static Aff affOf(const double* m) { Aff A = { { m[0], m[1] }, { m[4], m[5] }, { m[8], m[9] }, { m[12], m[13] }, m[2], m[6], m[10], m[14], { m[3], m[7], m[11], m[15] }, false }; A.flat = m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1; return A; }
+static inline void through(const Aff& A, double x, double y, double z, d2& o, double& oz) { o = A.a * x + A.b * y + A.c * z + A.t; oz = A.az * x + A.bz * y + A.cz * z + A.tz; if (!A.flat) { const double w = 1 / (A.w[0] * x + A.w[1] * y + A.w[2] * z + A.w[3]); o = o * w; oz *= w; } }
+template <class T> static int skinBox(const float* P, const T* I, const float* W, int n, const Aff* M, const Aff& b, const Aff& v, double* o) {
+  d2 l = { INF, INF }, h = { -INF, -INF }; double lz = INF, hz = -INF, bad = 0;
+  for (int i = 0; i < n; i++, P += 3, I += 4, W += 4) {
+    d2 p, S = {}, q; double z, Sz = 0, qz; through(b, P[0], P[1], P[2], p, z);
+    for (int k = 0; k < 4; k++) { const double s = W[k]; if (s == 0) continue; through(M[I[k]], p[0], p[1], z, q, qz); S += q * s; Sz += qz * s; }
+    through(v, S[0], S[1], Sz, q, qz); bad += (q[0] - q[0]) + (q[1] - q[1]) + (qz - qz); l = __builtin_wasm_pmin_f64x2(l, q); h = __builtin_wasm_pmax_f64x2(h, q); if (qz < lz) lz = qz; if (qz > hz) hz = qz;
+  }
+  o[0] = l[0]; o[1] = l[1]; o[2] = lz; o[3] = h[0]; o[4] = h[1]; o[5] = hz; return bad == 0;
+}
+EX(skinbox) int skinbox(const float* P, const void* I, int iw, const float* W, int n, const double* M, int nb, const double* bv, double* o) {
+  Aff* A = anew<Aff>(nb); for (int k = 0; k < nb; k++) A[k] = affOf(M + k * 16); const Aff b = affOf(bv), v = affOf(bv + 16);
+  return iw == 2 ? skinBox(P, (const u16*)I, W, n, A, b, v, o) : skinBox(P, (const u8*)I, W, n, A, b, v, o);
+}

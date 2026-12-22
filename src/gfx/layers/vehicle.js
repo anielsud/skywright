@@ -430,12 +430,14 @@ function paletteOf(m) {
 /* what a palette multiplies each vertex's colour (3) and roughness and metalness (2) by: its texel there, as three samples it
    (v up, flipY rows from the top) */
 function palFactors(pal, A, ranges) {
-  const n = ranges.reduce((s, r) => s + r.vc, 0), C = new Float64Array(n * 3).fill(1), R = new Float64Array(n * 2).fill(1), q = pal[Object.keys(pal)[0]].t.channel === 1 ? A.uv1 || A.uv : A.uv; let o = 0;
-  for (const r of ranges) for (let i = r.vs; i < r.vs + r.vc; i++, o++) {
-    const pu = q ? q.getX(i) : 0, pw = q ? q.getY(i) : 0, tx = (p) => { const x = Math.min(p.W - 1, Math.max(0, Math.floor(pu * p.W))), y0 = Math.min(p.H - 1, Math.max(0, Math.floor(pw * p.H))); return ((p.t.flipY ? p.H - 1 - y0 : y0) * p.W + x) * 4; };
-    if (pal.map) { const d = pal.map.d, k = tx(pal.map), lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; for (let c = 0; c < 3; c++) C[o * 3 + c] = lin ? sLin(d[k + c]) : d[k + c] / 255; }
-    if (pal.roughnessMap) R[o * 2] = pal.roughnessMap.d[tx(pal.roughnessMap) + 1] / 255; if (pal.metalnessMap) R[o * 2 + 1] = pal.metalnessMap.d[tx(pal.metalnessMap) + 2] / 255;
-  }
+  const n = ranges.reduce((s, r) => s + r.vc, 0), C = new Float64Array(n * 3).fill(1), R = new Float64Array(n * 2).fill(1), q = pal[Object.keys(pal)[0]].t.channel === 1 ? A.uv1 || A.uv : A.uv;
+  const U = new Float64Array(n * 2); if (q) { const w = q.itemSize, F = q.array instanceof Float32Array && !q.isInterleavedBufferAttribute && !q.normalized ? q.array : null; let o = 0; for (const r of ranges) for (let i = r.vs; i < r.vs + r.vc; i++) { U[o++] = F ? F[i * w] : q.getX(i); U[o++] = F ? F[i * w + 1] : q.getY(i); } }
+  /* (each texel's numbers worked out once: 64 at most) */
+  const lay = (p, out, nc, f) => { const { W, H, d } = p, T = new Float64Array(W * H * nc), flip = p.t.flipY; for (let k = 0; k < W * H; k++) f(T, k * nc, d, k * 4);
+    for (let i = 0; i < n; i++) { const x = Math.min(W - 1, Math.max(0, Math.floor(U[i * 2] * W))), y = Math.min(H - 1, Math.max(0, Math.floor(U[i * 2 + 1] * H))), k = ((flip ? H - 1 - y : y) * W + x) * nc; out(i, T, k); } };
+  if (pal.map) { const lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; lay(pal.map, (i, T, k) => { C[i * 3] = T[k]; C[i * 3 + 1] = T[k + 1]; C[i * 3 + 2] = T[k + 2]; }, 3, (T, o, d, k) => { for (let c = 0; c < 3; c++) T[o + c] = lin ? sLin(d[k + c]) : d[k + c] / 255; }); }
+  if (pal.roughnessMap) lay(pal.roughnessMap, (i, T, k) => { R[i * 2] = T[k]; }, 1, (T, o, d, k) => { T[o] = d[k + 1] / 255; });
+  if (pal.metalnessMap) lay(pal.metalnessMap, (i, T, k) => { R[i * 2 + 1] = T[k]; }, 1, (T, o, d, k) => { T[o] = d[k + 2] / 255; });
   return { C, R };
 }
 const sLin = (b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };

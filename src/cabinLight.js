@@ -30,6 +30,7 @@ import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
 import { interiorOf } from './interior.js';
 import { LIGHT } from './version.js';
+import { sigK } from './vehicleK.js';
 
 // ---------- the saved bakes ----------
 // A bake depends only on the vehicle's built meshes (shapes, placement, materials, the crew's pose) and on this code,
@@ -58,11 +59,11 @@ function keepBake(key, rec) {
 // The fingerprint of everything a bake reads: each shown mesh's vertex and index counts, a sample of its positions,
 // normals and indices, its placement under the root, its material's say in the bake (opaque, lit, side, glow), the
 // crew's bones where they are, and the crewed parts' declared interiors, seats and lamps.
-function sigOf(allMeshes, owners, crewOf, rootInv) {
+export function sigOf(allMeshes, owners, crewOf, rootInv) {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   const add = (v) => { const x = Math.round(v * 1e4) | 0; h1 = Math.imul(h1 ^ x, 16777619); h2 = Math.imul(h2 ^ x, 2246822519) ^ (h2 >>> 13); };
   const str = (s) => { for (let i = 0; i < s.length; i++) add(s.charCodeAt(i)); };
-  const arr = (a, step) => { if (!a) { add(-1); return; } add(a.length); for (let i = 0; i < a.length; i += step) add(a[i]); };
+  const arr = (a, step) => { if (!a) { add(-1); return; } add(a.length); const K = sigK(a, step, h1, h2); if (K) { h1 = K[0]; h2 = K[1]; return; } for (let i = 0; i < a.length; i += step) add(a[i]); };
   for (const m of allMeshes) {
     const g = m.geometry, mat = m.material, em = emission(mat, false);
     arr(g.attributes.position.array, 5); arr(g.attributes.normal?.array, 11); arr(g.index?.array, 7);
