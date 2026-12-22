@@ -23,7 +23,11 @@ Medium now is Low plus what is nearly free:
   8 x 8, so each stand-in showed a piece of another variant. The grid is a parameter now (`views`). High and Ultra also keep the
   alpha-tested stand-in at every distance, and their full models reach 500 / 700 m (270 / 380 before), fewer where a forest has more
   trees than `models` (flora.js modelReach), only those in view drawn (vegBlocks).
+- **Auto** (`src/autoQuality.js`, Node suite `autoquality`): the governor's idea of slow follows the frame pacing (Steady 30 on touch had read
+  as slow for ever), its last step turns the shadow map off, and the next flight's quality follows how the last one ran.
 - **Shorter reaches**: low buildings 1,100 m, relief 250 m, rooftops 1,300 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
+- **A painted shadow** under the vehicle, at Low too (`layers/softShadow.js`): its own blurred outline on a small patch of ground, placed by the
+  sun and the vehicle's attitude. One draw, 128 triangles, near the ground only.
 
 Triangles in view, New York: A 1.87 M -> 1.35 M (Low 0.91), B 1.74 M -> 1.50 M (Low 0.99); before those, the shadow pass's own. **Not
 measured on the tablet yet.** No shadow under the vehicle at Low or Medium: a painted one is to come.

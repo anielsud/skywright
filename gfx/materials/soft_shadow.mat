@@ -1,0 +1,49 @@
+// soft_shadow.mat: the vehicle's painted shadow at Low and Medium (#642 soft shadow), which have no shadow map: a small patch
+// draped on the ground, darkened by the vehicle's blurred outline. Layer: src/gfx/layers/softShadow.js.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, world); custom0 -> x the vertex's own strength; uv -> UV0
+// VARIABLES (1 of 5): vA (x strength x the fog's transmittance)
+// PARAMETERS: k float (strength); map sampler (alpha: the outline); gGlobals (SG_GLOBALS 1: fog)
+
+material {
+    name : soft_shadow,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, uv0 ],
+    variables : [
+        { name : vA, precision : high }
+    ],
+    parameters : [
+        { type : float, name : k, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT = vec3(1.0), fogI = vec3(0.0);
+        {   highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+            highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            fogVertex(wpU, camU, viewZ, fogT, fogI); }
+        material.vA = vec4(getCustom0().x * fogT.g, 0.0, 0.0, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.0, 0.0, 0.0, texture(materialParams_map, getUV0()).a * materialParams.k * variable_vA.x);
+    }
+}

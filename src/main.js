@@ -18,6 +18,7 @@ import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
 import { Pacer, PACE_MODES } from './pacer.js';
+import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
 import { Effects } from './effects.js';
@@ -91,7 +92,7 @@ if ((settings.v || 1) < 3) { if (settings.pacing === 'off') settings.pacing = 'a
 // exists), plus resolution and effects that adapt to the frame rate
 let autoTier = isTouch ? 'medium' : 'high';
 const qualityTier = () => (settings.quality === 'auto' ? autoTier : settings.quality);
-const perf = { scale: 1, level: 0, ema: 16.7, slowT: 0, fastT: 0, lastChange: 0, fps: 60 };
+const perf = new Governor(); // (the render resolution and effects following the frame rate: autoQuality.js)
 const flightCfg = Object.assign({ location: 'islands', moon: 'real', time: 10, weather: 'clear', realism: 'pilot', mode: 'free', start: 'runway', online: true }, LS.get('flight', {}));
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -117,9 +118,9 @@ installStaticMatrices(); // (#388: an unmoved object's matrices aren't recompute
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 setLiveRenderer(renderer); // (live cockpit screens upload only the rows they redrew)
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-// A dedicated desktop GPU (or Apple silicon) gets Ultra on Auto; integrated / software / mobile GPUs stay on High.
+// Auto starts at High on a computer, Medium on a touch device, then follows how the device's flights ran (autoQuality.js nextTier)
 const gpuStr = (() => { try { const gl = gpuGL(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; } })();
-if (!isTouch && /nvidia|geforce|rtx|radeon|apple m\d|arc\(tm\)|intel.*arc/i.test(gpuStr) && !/swiftshader|llvmpipe|software|mali|adreno|powervr/i.test(gpuStr)) autoTier = 'high'; // Ultra stays opt-in (Settings > Graphics) until frame pacing is verified on real laptops (#63)
+autoTier = remembered(LS.get('autoQuality', null), autoTier); // (what this device's last flight on Auto came to: autoNext)
 // Ultra also supersamples a little on 1x screens (1.5x internal resolution) and renders at 2x on high-DPI ones
 // Render resolution: richness over pixels. High/Ultra render at most 1.25x (not the full 2x of a Retina screen: 2x
 // was ~2.4x slower for little visible gain) and a contrast-adaptive sharpen restores crispness; the frame-rate
@@ -673,7 +674,7 @@ function settingsModal(onClose = null) {
   const m = ui.modal(`
     <h2>Settings</h2>
     <label class="lbl">Graphics</label><div class="chips">${['auto', 'low', 'medium', 'high', 'ultra'].map((q) => `<button data-q="${q}" class="${settings.quality === q ? 'on' : ''}">${q === 'auto' ? 'Auto (recommended)' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device. Ultra adds far-reaching shadows, ambient occlusion, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
+    <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device, by how your last flights ran. Ultra adds far-reaching shadows, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
     <label class="check"><input type="checkbox" id="fps" ${settings.showFps ? 'checked' : ''}> Show frame rate</label>
     <label class="check"><input type="checkbox" id="aa" ${settings.smoothEdges !== false ? 'checked' : ''}> Smooth edges (turning it off can make a tablet faster; the game restarts to change it)</label>
     <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
@@ -1188,7 +1189,7 @@ function collectGpu(root) {
 function endFlight(restarting = false) {
   if (!F) return;
   for (const id of flightTimers) clearTimeout(id); flightTimers.length = 0; /* (readiness 3: flightLater) */
-  trackFlightEnd(F, restarting ? 'restart' : 'hangar');
+  trackFlightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) autoNext(F); // (Auto: the next flight's quality)
   net.detach(); if (!restarting) net.leave();
   if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
   if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
@@ -1831,11 +1832,13 @@ let last = performance.now();
    last: whether the frame before drew; at: the rAF time of the last drawn frame */
 const drew = { last: true, at: null };
 function drawnInterval(prev) { if (!drew.last) return null; const ms = drew.at == null ? null : prev - drew.at; drew.at = prev; return ms; }
+let shadowsOn = true;
 function applyQuality() {
   const tier = qualityTier();
   renderer.setPixelRatio(pixelRatio());
   if (F) { const on = F.world.q.shadows && perf.level < 3; F.world.sun.shadow.intensity = on ? 1 : 0; F.world.sun.shadow.autoUpdate = on; }
   if (F) F.world.detailU.tDetail.value = perf.level < 3 ? 1 : 0; // photo ground detail goes last, with shadows
+  if (gfxCore.layers) { const on = settings.quality !== 'auto' || perf.level < 3; if (on !== shadowsOn) { shadowsOn = on; gfxCore.layers.setShadows(on); } } // (the sun's shadow map goes last: the dearest thing High has)
   if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds, no cirrus when struggling
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
@@ -1847,30 +1850,27 @@ function applyQuality() {
 // switching off the most expensive effects (MSAA -> bloom/post -> shadows) if needed.
 function governPerf(dt, drawnMs) {
   if (drawnMs == null) return; dt = Math.min(0.1, drawnMs / 1000); /* (per drawn frame, G1 above) */
-  const ms = dt * 1000; perf.ema += (ms - perf.ema) * 0.05; perf.fps = 1000 / perf.ema;
+  const ms = dt * 1000, steady = pacer.mode === 'steady' && state === 'flight'; perf.frame(ms);
+  if (state === 'flight' && F && !F.paused && !F.warm && F.t > 8 && !fixedRes()) autoNote(F, dt, steady);
   if (state === 'flight' && F?.t0) { if (ms < 1000) { F.frames++; F.activeT += dt; } if (!F.paused && performance.now() - F.t0 > 8000 && ms < 1000) F.fpsLow = Math.min(F.fpsLow, perf.fps); F.maxLevel = Math.max(F.maxLevel, perf.level); if (net.count > F.playersMax) F.playersMax = net.count; }
   const fpsEl = document.getElementById('fps-meter');
   if (fpsEl) { fpsEl.style.display = settings.showFps && state === 'flight' ? '' : 'none'; if (settings.showFps) fpsEl.textContent = `${Math.round(perf.fps)} fps · ${Math.round(renderer.getPixelRatio() * 100)}% res${perf.level ? ' · lite ' + perf.level : ''}`; }
   if (state !== 'flight' && state !== 'hangar') return;
   if (fixedRes()) return; // (a fixed resolution: nothing changed for the frame rate, Settings > Resolution)
-  const manual = settings.quality !== 'auto'; // a chosen tier keeps all its content; only the resolution adapts
-  const now = performance.now();
-  if (ms > Math.max(250, perf.ema * 4)) return; // ignore hitches (loading, tab switches): against the recent frame time, not a fixed 100 ms, which threw away the tablet's steady ~100 ms frames over a city (#463)
-  if (perf.ema > 22) { perf.slowT += dt; perf.fastT = 0; } else if (perf.ema < 17.5) { perf.fastT += dt; perf.slowT = 0; } else { perf.slowT = perf.fastT = 0; }
-  if (now - perf.lastChange < 1500) return;
-  if (manual) {
-    if (perf.slowT > 1.5 && perf.scale > 0.6) { perf.scale = Math.max(0.6, perf.scale - 0.1); perf.slowT = 0; perf.lastChange = now; applyQuality(); }
-    else if (perf.fastT > 5 && perf.scale < 1) { perf.scale = Math.min(1, perf.scale + 0.08); perf.fastT = 0; perf.lastChange = now; applyQuality(); }
-    return;
-  }
-  if (perf.slowT > 1.5) {
-    if (qualityTier() === 'ultra' && perf.level === 0 && perf.scale < 0.95) perf.level = 1; // Ultra: shed the post effects after one resolution step
-    else if (perf.scale > 0.55) perf.scale = Math.max(0.55, perf.scale - 0.12); else if (perf.level < 3) perf.level++;
-    perf.slowT = 0; perf.lastChange = now; applyQuality();
-  } else if (perf.fastT > 5 && (perf.scale < 1 || perf.level > 0)) {
-    if (perf.level > 0 && perf.scale >= 0.9) perf.level--; else perf.scale = Math.min(1, perf.scale + 0.08);
-    perf.fastT = 0; perf.lastChange = now; applyQuality();
-  }
+  if (perf.step(ms, performance.now(), { manual: settings.quality !== 'auto', tier: qualityTier(), steady })) applyQuality(); // (a chosen quality keeps all its content: only the resolution adapts)
+}
+// how a flight on Auto runs (autoQuality.js nextTier), and the quality the next one gets for it, kept on this device
+function autoNote(f, dt, steady) {
+  const A = (f.auto ??= { tier: qualityTier(), active: 0, bad: 0, full: 0, gpus: [], steady, n: 0 }); A.active += dt;
+  if (perf.struggling(steady)) A.bad += dt; if (perf.scale >= 1 && perf.level === 0) A.full += dt;
+  if (A.n++ % 15 === 0 && gfxCore.stats?.gpuMs > 0 && A.gpus.length < 4000) A.gpus.push(gfxCore.stats.gpuMs);
+}
+function autoNext(f) {
+  const A = f.auto; if (!A || settings.quality !== 'auto' || A.tier !== autoTier) return;
+  const g = A.gpus.sort((a, b) => a - b), t = nextTier({ ...A, gpu: g.length > 20 ? g[g.length >> 1] : null });
+  if (t === autoTier) return;
+  LS.set('autoQuality', { v: AUTO_V, tier: t }); analytics.capture('auto_quality', { from: autoTier, to: t, active_s: Math.round(A.active), bad_s: Math.round(A.bad), gpu_ms: g.length ? +g[g.length >> 1].toFixed(1) : null });
+  autoTier = t; perf.scale = 1; perf.level = 0;
 }
 // Depth precision is set almost entirely by the near plane: at 0.2 m a 24-bit depth buffer resolves only ~250 m steps
 // 30 km out, so from high up the far sea, skirt and terrain tiles z-fight in horizontal bands. Push the near plane out

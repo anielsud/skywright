@@ -12,7 +12,7 @@ export const SHADOWS = {
   low: null,
   medium: null, /* (#642 tiers: playable on the tablet, where the cheapest shadow map cost 25-40 ms a frame, dmxy5bpg2) */
   high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0], fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
-  ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
+  ultra: { mapSize: 2048, cascades: 3, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
 };
 /* (#642 High looks, nearHint: Filament's shadowNearHint, where LiSPSM's warp starts (its default 1 m). High and Ultra's ground cover
    receives the shadow (src/gfx/layers/flora.js COVER.recv): its tufts round the camera made the nearest receivers a metre or so
@@ -74,13 +74,13 @@ export const POST = {
 /* (#642 Ultra post) the effects drawn on the whole picture (gfx/core/post.inl POST_SCREEN, src/gfx/layers/screen.js), from the
    numbers main.js sets on look.js: ao, ambient occlusion from the depth; shafts, the sun's; shock, a crash's colours pulled
    apart; shimmer, the air behind hot engines. While none is wanted on a frame nothing is drawn for them; while one is, one
-   full-screen pass, plus ao's two at half resolution and the shafts' two at a quarter. ao is always on at Ultra; the shock
+   full-screen pass, plus ao's two at half resolution and the shafts' two at a quarter. No tier has ao on; the shock
    and shimmer come and go, so Medium and High have them too. Run-time switches: QUALITY.screen (Layers.setScreen) */
 export const SCREEN = {
   low: null,
   medium: null,
   high: { shock: true, shimmer: true },
-  ultra: { ao: true, shafts: true, shock: true, shimmer: true },
+  ultra: { shafts: true, shock: true, shimmer: true }, /* (no ao: 0.9 ms on an M1 Pro of the 16.7, for a difference nobody could point at; the pass stays, off. A fourth shadow cascade went the same way, 0.7 ms) */
 };
 export const screenCfg = (tier) => (tier && SCREEN[tier]) || null;
 /* the glow twins' frame-wide numbers (global slot 27: x gain, y Classic's threshold), set by Layers.applyPost: gain 0 while
