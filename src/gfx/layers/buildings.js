@@ -528,7 +528,7 @@ function make(ctx, d) {
 function occSend(ctx, d) {
   const g = ctx.gfx;
   if (OCC_KINDS.has(d.kind)) { const B = worldBounds(d); g.occDraw(d.id, B); if (d.tw) g.occDraw(d.tw.id, B); } /* (its plain half tested by the same bounds: the same answer; its occluders are the record's, d.id) */
-  if (d.occs) { g.occBoxes(d.id, d.occs.map((o) => ({ ...o, dk: dkNum(ctx, o.dk) }))); d.occLv = -1; }
+  if (d.occs) { g.occBoxes(d.id, d.occs, (k) => dkNum(ctx, k)); d.occLv = -1; }
 }
 const dkNum = (ctx, k) => { if (k == null) return 0; let n = ctx.dk.get(k); if (!n) ctx.dk.set(k, (n = ctx.dk.size + 1)); return n; };
 /* the occlusion's per-frame part: on below OCC.h m over the ground (realCity.js occlude's test, once a frame), its
