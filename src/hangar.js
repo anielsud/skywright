@@ -617,18 +617,10 @@ export function* buildDesignGen(design, root, { quick = false, near = true, cabi
   return out;
 }
 
-// A vertical launcher (a rocket with no main wing: analyze().vertical) is shown standing on its tail, the way it
-// launches, on a launch stand sized from the vehicle itself: a deck ring it rests on by its lowest points outside the
-// ring's hole (fins, a skirt), with nozzles and anything narrower hanging down into the hole over a flame deflector;
-// splayed, braced legs; and a lattice service tower with a swing arm beside it. root: the built vehicle (its own
-// group). Returns null for anything else, else { stand, y, info }: the stand (world space: add it to the scene) and the
-// height to set root.position.y to. The flight's launch pad (launchpad.js) stands the same stand on its pad: opts.floor
-// drops the flame deflector's foot into its flame trench, stand.userData.arm is the swing arm (a group pivoting at the
-// tower, so it can swing away at ignition) and info gives the shapes it collides with (deck ring, tower).
-export function uprightStage(design, root, stats = analyze(design), { floor = 0 } = {}) {
-  root.rotation.set(0, 0, 0); root.position.set(0, 0, 0);
-  if (!stats.vertical || !design.parts.length) { root.updateMatrixWorld(true); return stats.bike ? bikeStand(design, root) : stats.boat ? boatTrailer(design) : null; } // a motorbike stands on a stand, a boat sits on its trailer
-  root.rotation.x = Math.PI / 2; root.updateMatrixWorld(true); // nose up
+const ringOut = (Rf) => Rf * 1.12 + 0.15, towerAt = (Rf) => { const tw = 0.6 + Rf * 0.25, off = (ringOut(Rf) + tw * 0.5 + 0.6) * Math.SQRT1_2; return { tw, tx: off, tz: -off }; };
+// What the launch stand is sized by, measured from the built vehicle standing nose up: its middle (c), the footprint of its lower
+// third (Rf), its lowest and highest points (y0, y1), where it rests (yRest) and how far the swing arm reaches from the tower to its skin
+export function standFit(root) {
   const pts = [], v = new THREE.Vector3();
   root.traverse((o) => {
     if (!o.isMesh || !o.visible || o.userData.isDisc || o.material?.blending === THREE.AdditiveBlending) return;
@@ -641,7 +633,27 @@ export function uprightStage(design, root, stats = analyze(design), { floor = 0 
   let Rf = 0.3; for (const p of pts) if (p.y < box.min.y + Hv * 0.3) Rf = Math.max(Rf, rad(p)); // footprint of the lower third
   const rIn = Rf * 0.55; let yRest = Infinity;
   for (const p of pts) if (rad(p) > rIn) yRest = Math.min(yRest, p.y);
-  const hang = yRest - box.min.y, t = 0.1 + 0.03 * Rf, H = Math.max(0.7, hang + 0.35) + t, rOut = Rf * 1.12 + 0.15;
+  const { tw, tx, tz } = towerAt(Rf), yv = (box.max.y - yRest) * 0.62 + yRest, dirA = new THREE.Vector3(-tx, 0, -tz).normalize(); let reach = Math.hypot(tx, tz);
+  for (const p of pts) if (Math.abs(p.y - yv) < 0.3) { const q = new THREE.Vector3(p.x - c.x - tx, 0, p.z - c.z - tz), along = q.dot(dirA); if (along > 0 && q.addScaledVector(dirA, -along).length() < tw * 0.5) reach = Math.min(reach, along - 0.04); }
+  return { c, Rf, yRest, y0: box.min.y, y1: box.max.y, reach };
+}
+
+// A vertical launcher (a rocket with no main wing: analyze().vertical) is shown standing on its tail, the way it
+// launches, on a launch stand sized from the vehicle itself: a deck ring it rests on by its lowest points outside the
+// ring's hole (fins, a skirt), with nozzles and anything narrower hanging down into the hole over a flame deflector;
+// splayed, braced legs; and a lattice service tower with a swing arm beside it. root: the built vehicle (its own
+// group). Returns null for anything else, else { stand, y, info }: the stand (world space: add it to the scene) and the
+// height to set root.position.y to. The flight's launch pad (launchpad.js) stands the same stand on its pad: opts.floor
+// drops the flame deflector's foot into its flame trench, stand.userData.arm is the swing arm (a group pivoting at the
+// tower, so it can swing away at ignition) and info gives the shapes it collides with (deck ring, tower).
+// opts.fit: the vehicle's measurements when they're known (standFit: the pad's stock Rocket, launchpad.js), root then not looked at.
+export function uprightStage(design, root, stats = analyze(design), { floor = 0, fit = null } = {}) {
+  root.rotation.set(0, 0, 0); root.position.set(0, 0, 0);
+  if (!stats.vertical || !design.parts.length) { root.updateMatrixWorld(true); return stats.bike ? bikeStand(design, root) : stats.boat ? boatTrailer(design) : null; } // a motorbike stands on a stand, a boat sits on its trailer
+  root.rotation.x = Math.PI / 2; root.updateMatrixWorld(true); // nose up
+  const S = fit || standFit(root); if (!S) return null;
+  const { c, Rf, yRest, y0, y1, reach } = S, rIn = Rf * 0.55;
+  const hang = yRest - y0, t = 0.1 + 0.03 * Rf, H = Math.max(0.7, hang + 0.35) + t, rOut = ringOut(Rf);
   const stand = new THREE.Group(), b = new Bag(), deck = M.paint(0x5d6168, 'metal'), red = M.paint(0xb8321f, 'gloss'), soot = M.paint(0x2a2622, 'matte'), steel = M.steel();
   const V3 = (x, y, z) => new THREE.Vector3(c.x + x, y, c.z + z), rl = (rIn + rOut) / 2, lw = 0.08 + Rf * 0.05;
   const ring = new THREE.LatheGeometry([new THREE.Vector2(rIn, -t), new THREE.Vector2(rOut, -t), new THREE.Vector2(rOut, 0), new THREE.Vector2(rIn, 0), new THREE.Vector2(rIn, -t)], 40);
@@ -660,7 +672,7 @@ export function uprightStage(design, root, stats = analyze(design), { floor = 0 
   const dh = Math.min(H - t, rIn) * 0.8, defl = new THREE.ConeGeometry(rIn * 0.95, dh - floor, 24); defl.translate(c.x, (dh + floor) / 2, c.z); b.add(defl, soot); // flame deflector
   // service tower (to one side of both the hangar view and the picture view): four posts, a cross-braced lattice every
   // ~1.5 m, a swing arm out to the vehicle two thirds of the way up
-  const tw = 0.6 + Rf * 0.25, off = (rOut + tw * 0.5 + 0.6) * Math.SQRT1_2, tx = off, tz = -off, pr = 0.035 + Rf * 0.01, top = H + (box.max.y - yRest) * 0.8;
+  const { tw, tx, tz } = towerAt(Rf), pr = 0.035 + Rf * 0.01, top = H + (y1 - yRest) * 0.8;
   const P = (i, y) => V3(tx + (i & 1 ? tw : -tw) / 2, y, tz + (i & 2 ? tw : -tw) / 2), order = [0, 1, 3, 2];
   for (let i = 0; i < 4; i++) b.add(bar(P(i, 0), P(i, top), pr * 2, pr * 2), red);
   const lv = Math.max(2, Math.round(top / 1.5));
@@ -670,9 +682,7 @@ export function uprightStage(design, root, stats = analyze(design), { floor = 0 
     if (k < lv) b.add(bar(P(i, y0), P(j, y1), pr, pr, true, 5), red);
   }
   // swing arm: from the tower towards the vehicle's axis, stopping at its skin
-  const ya = H + (box.max.y - yRest) * 0.62, yv = ya - H + yRest, from = V3(tx, ya, tz), dirA = new THREE.Vector3(-tx, 0, -tz).normalize();
-  let reach = Math.hypot(tx, tz);
-  for (const p of pts) if (Math.abs(p.y - yv) < 0.3) { const q = new THREE.Vector3(p.x - c.x - tx, 0, p.z - c.z - tz), along = q.dot(dirA); if (along > 0 && q.addScaledVector(dirA, -along).length() < tw * 0.5) reach = Math.min(reach, along - 0.04); }
+  const ya = H + (y1 - yRest) * 0.62, from = V3(tx, ya, tz), dirA = new THREE.Vector3(-tx, 0, -tz).normalize();
   const end = from.clone().addScaledVector(dirA, Math.max(0.2, reach)), pivot = V3(tx, 0, tz), arm = new THREE.Group(), ab = new Bag();
   ab.add(bar(from, end, tw * 0.35, tw * 0.25).translate(-pivot.x, 0, -pivot.z), red); ab.add(bar(from.clone().setY(ya + tw * 0.25), end.clone().setY(ya + tw * 0.25), pr, pr, true, 5).translate(-pivot.x, 0, -pivot.z), steel);
   arm.position.copy(pivot); ab.to(arm); stand.add(arm); stand.userData.arm = arm;

@@ -115,7 +115,12 @@ export class Signals {
     return n;
   }
   // a layout chunk's surface arrived (box): the poles in it placed again (on the next update)
-  relayout(b) { for (const n of this.nodes.values()) if (n.x > b.x0 - 40 && n.x < b.x1 + 40 && n.z > b.z0 - 40 && n.z < b.z1 + 40) { n.px = undefined; this.at = null; } }
+  relayout(b) {
+    const G = this.cells(), x0 = b.x0 - 40, x1 = b.x1 + 40, z0 = b.z0 - 40, z1 = b.z1 + 40;
+    for (let i = Math.floor(x0 / GRID); i <= Math.floor(x1 / GRID); i++) for (let j = Math.floor(z0 / GRID); j <= Math.floor(z1 / GRID); j++) for (const n of G.get(i + ',' + j) || []) if (n.x > x0 && n.x < x1 && n.z > z0 && n.z < z1) { n.px = undefined; this.at = null; }
+  }
+  // the junctions by GRID m cell, made once: only the cells wanted looked at, not all of a city's (#469)
+  cells() { if (!this.grid) { this.grid = new Map(); for (const n of this.nodes.values()) { const k = Math.floor(n.x / GRID) + ',' + Math.floor(n.z / GRID); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(n); } } return this.grid; }
   // the lights' meshes (added to group): poles and heads instanced, three lamps a head whose colours update() sets
   build(group) {
     if (!this.nodes.size) return;
@@ -136,8 +141,7 @@ export class Signals {
     if (!this.heads || !cam) return;
     if (!this.at || Math.hypot(cam.x - this.at.x, cam.z - this.at.z) > 60) {
       this.at = { x: cam.x, z: cam.z };
-      // (the junctions by GRID m cell, made once: only the cells within 450 m looked at, not all of a city's, #469)
-      if (!this.grid) { this.grid = new Map(); for (const n of this.nodes.values()) { const k = Math.floor(n.x / GRID) + ',' + Math.floor(n.z / GRID); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(n); } }
+      this.cells();
       const near = [], r = Math.ceil(450 / GRID), gx = Math.floor(cam.x / GRID), gz = Math.floor(cam.z / GRID);
       for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) { const a = this.grid.get(i + ',' + j); if (a) for (const n of a) { const d = Math.hypot(n.x - cam.x, n.z - cam.z); if (d < 450) near.push([d, n]); } }
       near.sort((a, b) => a[0] - b[0]); this.near = near.slice(0, this.MAX / 4).map((e) => e[1]);

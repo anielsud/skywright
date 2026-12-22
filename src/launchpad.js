@@ -25,6 +25,8 @@ const RAMP = 11, RAMP_W = 8; // access ramp on the -z side
 const SPILL = 14; // concrete spillway beyond the trench exit (+z side)
 const R_SITE = 56; // the whole complex fits in this radius
 const UP = new THREE.Vector3(0, 1, 0);
+// the stock Rocket's standFit (hangar.js), as measured from the built one: tools/test/vehiclek.js says what to write here when it changes
+export const STOCK_FIT = { c: { x: 2.220446049250313e-16, z: 8.881784197001252e-16 }, Rf: 3.1879999399185177, yRest: -5.029999984524137, y0: -5.029999984524137, y1: 7.199999809265137, reach: 4.079059915313288 };
 
 // Where the complex goes: the flattest clear spot in the airfield's cleared zone (flora.js and realBuildings.js keep
 // trees and buildings off x -380..580, |z| < 1250 around the airport), away from the runways, apron, airport
@@ -165,14 +167,15 @@ export class LaunchPad {
   }
 
   // ---------- the slab and the stand, sized for the vehicle (once per flight) ----------
-  // design: the vehicle about to fly if it is a vertical launcher, else the stock rocket (so the pad is never bare)
-  setStand(design) {
+  // design: the vehicle about to fly if it is a vertical launcher, else the stock rocket (so the pad is never bare; fit: its
+  // measurements, STOCK_FIT, so a whole rocket isn't built to be measured)
+  setStand(design, fit = null) {
     if (this.stand) { this.group.remove(this.stand, this.slab); this.stand.traverse((o) => o.geometry?.dispose()); this.slab.geometry.dispose(); this.stand = this.slab = this.info = this.tower = null; }
     const st = design && analyze(design);
     if (!st?.vertical) return null;
-    const v = new THREE.Group(); buildDesign(design, v, { near: false });
+    const v = new THREE.Group(); if (!fit) buildDesign(design, v, { near: false });
     const floor = this.floorY - this.top; // the deflector's foot, down in the flame trench
-    const up = uprightStage(design, v, st, { floor }); v.traverse((o) => o.geometry?.dispose());
+    const up = uprightStage(design, v, st, { floor, fit }); v.traverse((o) => o.geometry?.dispose());
     if (!up) return null;
     const I = up.info;
     // the trench: wide enough for the deflector, narrow enough that the stand's legs stand on the slab either side

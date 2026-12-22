@@ -5,9 +5,12 @@
 
 struct Atlas { // (doubles first; fieldwise from atlasK.js)
   double rs, bandV, reliefK, reliefUp, reliefLeft, winT; const double* s2l; const u8 *l2s, *src, *cutA, *nrm; const float* codes; u8* arr; float* lc; u8** mip; const i32* size; const double* far; const i32* f0;
-  float *bl, *wl, *M, *T, *A; u8 *win, *cls, *cur, *nx; i32* out; i32 w, n, cp, pd, nmip, ncell, cells, rim0, rim0g, rimMin, edgeA, awn;
+  float *bl, *wl, *M, *T, *A; u8 *win, *cls, *cur, *nx; i32* out; struct Cell* cell; i32 *cellAt, *edge; i32 w, n, cp, pd, nmip, ncell, cells, rim0, rim0g, rimMin, edgeA, awn;
 };
 static inline u8 enc(const Atlas& S, double l) { return S.l2s[(int)jround(lo(1, hi(0, l)) * 4095)]; }
+struct Alpha { double m, t, k; }; // (what a texel's alpha says, with its code: its window mask, its wall's tint, its shade)
+// a level's texel's sums over the level-0 texels under it: its walls' (mask 0.01 at most) and its windows' apart
+struct Cell { double sm, st, sa, wall[3], b[3], win[3]; i32 cn, sw; inline void add(const Cell& c) { sm += c.sm; st += c.st; sa += c.sa; for (int j = 0; j < 3; j++) { wall[j] += c.wall[j]; b[j] += c.b[j]; win[j] += c.win[j]; } cn += c.cn; sw += c.sw; } };
 static inline double sqw(double x, double d) { return x - fl(x) >= d ? 1 : 0; }
 static double detail(int kind, double u, double v) { // (leanAtlas.js DETAIL: 1 band, 2 corn)
   if (kind == 1) return v < 0.22 ? 0.62 : v > 0.78 ? 1.18 : 1;
@@ -18,12 +21,14 @@ static inline double shade(const Atlas& S, int i) { const u8* a = S.nrm + i; dou
 EX(atlas) Atlas* atlas(int bytes) { areset(); (void)bytes; return azero<Atlas>(1); }
 EX(sizes) int sizes() { return sizeof(Atlas); }
 EX(begin) void begin(Atlas* S) { int n = S->n * S->n; S->bl = anew<float>(n * 3); S->wl = anew<float>(n * 3); S->M = anew<float>(n); S->T = anew<float>(n); S->A = anew<float>(n); S->win = anew<u8>(n); S->cls = anew<u8>(n); S->cur = anew<u8>(n); S->nx = anew<u8>(n); S->out = anew<i32>(n * 2);
-  i32* f = anew<i32>(S->n + 1); for (int x = 0; x <= S->n; x++) f[x] = (int)fl(x * S->rs + 1e-6); S->f0 = f; }
+  i32* f = anew<i32>(S->n + 1); for (int x = 0; x <= S->n; x++) f[x] = (int)fl(x * S->rs + 1e-6); S->f0 = f;
+  S->cellAt = anew<i32>(S->nmip); S->edge = anew<i32>(S->nmip * (S->n + 1)); int k = 0; for (int i = 0; i < S->nmip; i++) { S->cellAt[i] = k; k += S->size[i] * S->size[i]; } S->cell = anew<Cell>(k); }
 
 // layer L (kind: 0 a code's own, 1 band, 2 corn, 3 awn; c its code; cut: a cut-out cell). Returns 1 when it has window texels
 EX(base) int base(Atlas* Sp, int L, int kind, int c, int cut) {
   const Atlas& S = *Sp; const int N = S.n, NN = N * N, w = S.w, x0 = (c % 8) * S.cp + S.pd, y0 = (7 - (c >> 3)) * S.cp + S.pd, *F0 = S.f0; const float* q = S.codes + (S.ncell + c) * 4; const double cz = q[2], cw = q[3];
   const bool selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, RK = S.nrm != 0; double tw = 0, wm = 0, mean[3] = { 0, 0, 0 }; int any = 0;
+  Alpha AT[256]; for (int i = 0; i < 256; i++) { const double a = i / 255.0, m = lo(1, hi(0, 1 - 2 * a)); AT[i] = { m, lo(1, hi(0, 2 * a - 1)), (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)) }; }
   for (int y = 0; y < N; y++) { const int ys = kind == 1 ? (int)fl(y * S.bandV) : y, ya = F0[ys], yb = F0[ys] + 1 > F0[ys + 1] ? F0[ys] + 1 : F0[ys + 1]; const double v = (y + 0.5) / N;
     for (int x = 0; x < N; x++) {
       const int p = y * N + x, xa = F0[x], xb = xa + 1 > F0[x + 1] ? xa + 1 : F0[x + 1]; u8* o = S.arr + (L * NN + p) * 4; double lin[3] = { 0, 0, 0 }, al = 0, ca = 0, sf = 0; int n = 0;
@@ -35,7 +40,7 @@ EX(base) int base(Atlas* Sp, int L, int kind, int c, int cut) {
       if (kind == 3) { static const double AK[3] = { 0.8, 0.78, 0.72 };
         if (v > 0.656 && v < 0.82) { double k = 0.85 + 0.15 * smooth(0.656, 0.7, v), st = sqw(u * 7, 0.5); for (int j = 0; j < 3; j++) lin[j] = (st ? AK[j] : 0.8) * k; al = st ? 128 : 255; }
         else if (v > 0.5 && v <= 0.656 && al >= 128) { double k = 0.55 + 0.45 * smooth(0.5, 0.656, 1.156 - v); for (int j = 0; j < 3; j++) lin[j] *= k; } }
-      const double a = al / 255, m = lo(1, hi(0, 1 - 2 * a)), k = (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)), t = lo(1, hi(0, 2 * a - 1));
+      const Alpha& Q = AT[(int)al]; const double m = Q.m, k = Q.k, t = Q.t;
       for (int j = 0; j < 3; j++) { mean[j] += lin[j]; S.wl[p * 3 + j] = (float)(lin[j] * k); double l = lin[j] * k; if (!selfLit && m > 0.01) l = 0.015; if (glass && m > 0.5) l = 0.09; S.bl[p * 3 + j] = (float)l; o[j] = enc(S, l); }
       o[3] = glass && m > 0.01 ? (m > 0.5 ? 0 : 128) : (u8)al; if (cut) o[3] = ca < 128 ? 0 : (u8)hi(128, al);
       S.M[p] = (float)m; S.T[p] = (float)t; S.A[p] = (float)(o[3] / 255.0); any |= S.M[p] > 0.01; tw += t; wm += m;
@@ -59,18 +64,24 @@ EX(rest) void rest(Atlas* Sp, int L, int c, int cut) {
     for (int p = 0; p < NN; p++) { S.win[p] = S.M[p] > 0.01; S.cls[p] = glass ? S.M[p] > 0.5 : !S.win[p]; }
     int n = rim(S, S.cls, N, glass ? S.rim0g : S.rim0); for (int i = 0; i < n; i++) { int p = S.out[i]; if (!glass && bar(S.win, N, p, 3)) continue; u8* o = S.arr + (L * NN + p) * 4; o[0] = o[1] = o[2] = dark; o[3] = glass ? 128 : S.edgeA; }
   }
+  // (each level summed from the last one whose texels nest in its own; a 3 x 3 level under a 7 x 7 one: from level 0)
+  Cell* sums[16]; i32* cuts[16];
   for (int li = 0; li < S.nmip; li++) {
-    const int s = S.size[li]; const bool last = li == S.nmip - 1; const double f = (double)N / s, rf = RK ? S.far[li] : 1; u8* out = S.mip[li]; memset(S.cls, 0, s * s);
+    const int s = S.size[li]; const bool last = li == S.nmip - 1; const double f = (double)N / s, rf = RK && !glass && !selfLit ? S.far[li] : 1; u8* out = S.mip[li]; memset(S.cls, 0, s * s);
+    Cell* C = sums[li] = S.cell + S.cellAt[li]; i32 *e = cuts[li] = S.edge + li * (N + 1), from[256]; int up = li; for (int i = 0; i <= s; i++) e[i] = (int)fl(i * f);
+    while (--up >= 0) { const i32* q = cuts[up]; const int z = S.size[up]; int i = 0, k = 0; for (; i <= s; i++) { while (k < z && q[k] < e[i]) k++; if (q[k] != e[i]) break; from[i] = k; } if (i > s) break; }
     for (int Y = 0; Y < s; Y++) for (int X = 0; X < s; X++) {
-      int ya = (int)fl(Y * f), yb = (int)fl((Y + 1) * f), xa = (int)fl(X * f), xb = (int)fl((X + 1) * f), cn = 0, sw = 0, nw = 0; double sm = 0, st = 0, sa = 0, b[3] = { 0, 0, 0 }, ww[3] = { 0, 0, 0 }, bw[3] = { 0, 0, 0 };
-      for (int y = ya; y < yb; y++) for (int x = xa; x < xb; x++) {
-        int p = y * N + x; double m = S.M[p]; cn++; sm += m; sa += S.A[p]; if (m <= 0.01) { st += S.T[p]; sw++; for (int j = 0; j < 3; j++) ww[j] += S.wl[p * 3 + j]; }
-        double wk = RK && m > 0.01 && !glass && !selfLit ? rf : 1; for (int j = 0; j < 3; j++) b[j] += S.bl[p * 3 + j] * wk; if (RK && m > 0.01) { nw++; for (int j = 0; j < 3; j++) bw[j] += S.bl[p * 3 + j] * wk; }
+      Cell c = {};
+      if (up >= 0) { const int z = S.size[up]; for (int y = from[Y]; y < from[Y + 1]; y++) for (int x = from[X]; x < from[X + 1]; x++) c.add(sums[up][y * z + x]); }
+      else for (int y = e[Y]; y < e[Y + 1]; y++) for (int x = e[X]; x < e[X + 1]; x++) {
+        const int p = y * N + x; const double m = S.M[p]; const float* b = S.bl + p * 3; c.cn++; c.sm += m; c.sa += S.A[p];
+        if (m <= 0.01) { const float* w = S.wl + p * 3; c.st += S.T[p]; c.sw++; for (int j = 0; j < 3; j++) { c.wall[j] += w[j]; c.b[j] += b[j]; } } else for (int j = 0; j < 3; j++) c.win[j] += b[j];
       }
-      u8* o = out + ((L * s + Y) * s + X) * 4; double W = sm / cn;
-      if (last || selfLit || cut) { for (int j = 0; j < 3; j++) o[j] = enc(S, b[j] / cn); o[3] = (u8)jround(255 * sa / cn); continue; }
-      if (W >= (glass ? 0.5 : S.winT) || !sw) { if (nw && !glass) for (int j = 0; j < 3; j++) o[j] = enc(S, bw[j] / nw); else o[0] = o[1] = o[2] = enc(S, glass ? 0.09 : 0.015); o[3] = 0; S.cls[Y * s + X] = 1; }
-      else { for (int j = 0; j < 3; j++) o[j] = enc(S, ww[j] / sw); o[3] = (u8)(128 + jround(127 * (st / sw))); }
+      C[Y * s + X] = c; const int cn = c.cn, sw = c.sw, nw = RK ? cn - sw : 0;
+      u8* o = out + ((L * s + Y) * s + X) * 4; double W = c.sm / cn;
+      if (last || selfLit || cut) { for (int j = 0; j < 3; j++) o[j] = enc(S, (c.b[j] + c.win[j] * rf) / cn); o[3] = (u8)jround(255 * c.sa / cn); continue; }
+      if (W >= (glass ? 0.5 : S.winT) || !sw) { if (nw && !glass) for (int j = 0; j < 3; j++) o[j] = enc(S, c.win[j] * rf / nw); else o[0] = o[1] = o[2] = enc(S, glass ? 0.09 : 0.015); o[3] = 0; S.cls[Y * s + X] = 1; }
+      else { for (int j = 0; j < 3; j++) o[j] = enc(S, c.wall[j] / sw); o[3] = (u8)(128 + jround(127 * (c.st / sw))); }
     }
     if (selfLit || cut || last || s < S.rimMin) continue;
     if (!glass) for (int p = 0; p < s * s; p++) S.win[p] = !S.cls[p];

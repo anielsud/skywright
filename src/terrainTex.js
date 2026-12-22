@@ -15,7 +15,8 @@ const cache = new Map();
 const loader = new THREE.TextureLoader();
 function tex(name, srgb) {
   if (cache.has(name)) return cache.get(name);
-  const t = loader.load(`tex/${name}.jpg`);
+  const t = loader.load(`tex/${name}.jpg`, typeof createImageBitmap !== 'function' ? undefined : (t) => { // (unpacked away from the page: as an image it was unpacked again, on the page, at its upload)
+    const im = t.image, have = (b) => { t.image = b; t.needsUpdate = true; }; t.image = null; createImageBitmap(im, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then(have, () => have(im)); });
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   cache.set(name, t); return t;
 }

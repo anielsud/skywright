@@ -162,10 +162,9 @@ export class MapTiles {
   // New data for the area x0..x1, z0..z1 (world m), e.g. streamed geodata: the tiles over it are rebuilt (each keeps
   // showing its old image until the new one is done). One pixel of margin: the slopes reach into the neighbours.
   invalidate(x0, z0, x1, z1) {
-    const T = this.T, m = (2 * T) / PX;
-    for (let i = Math.floor((Math.min(x0, x1) - m) / T); i <= Math.floor((Math.max(x0, x1) + m) / T); i++) for (let j = Math.floor((Math.min(z0, z1) - m) / T); j <= Math.floor((Math.max(z0, z1) + m) / T); j++) {
-      const k = this.key(i, j), t = this.tiles.get(k); if (t) t.stale = true;
-      if (this.job?.t.key === k) this.job.redo = true;
-    }
+    const T = this.T, m = (2 * T) / PX, i0 = Math.floor((Math.min(x0, x1) - m) / T), i1 = Math.floor((Math.max(x0, x1) + m) / T), j0 = Math.floor((Math.min(z0, z1) - m) / T), j1 = Math.floor((Math.max(z0, z1) + m) / T);
+    const over = (t) => t.i >= i0 && t.i <= i1 && t.j >= j0 && t.j <= j1; // (the few tiles there are looked at, not every place one could be)
+    for (const t of this.tiles.values()) if (over(t)) t.stale = true;
+    if (this.job && over(this.job.t)) this.job.redo = true;
   }
 }
