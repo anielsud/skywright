@@ -3,14 +3,20 @@
 #pragma once
 #include "delaunay.h"
 #include "rules.h"
+#include <wasm_simd128.h>
 
 // the job (src/layoutK.js fills it: the numbers in this order)
 struct Job { double x0, z0, size, city, warp, gx0, gz0, gsp, gf, wl, dwl, latI, latJ, ni, nj, fine, nRuns, nJ, rk, rn, r0, rd, rh, su, jx, jg, jp, G, eg, ne0, ne1, ne2, ne3, nP, PX, PZ, kinds, nE, E, nE0, nKS, ks, nKF, kf, nBis, bis, nW, walls, eW, eE, eS, eN, eLen, hasC, c0, c1, c2, c3, cl, clx, clz, clf, clI, clJ, cln, clR, clMin, clTol, trig, lenSplit, sqFine, sqBlock; };
 static Job job;
 static i32 OUT[160]; // (what a job made: a pointer and a count a slot, layoutK.js)
 static inline void put(int slot, const void* p, int n) { OUT[slot * 2] = (i32)p; OUT[slot * 2 + 1] = n; }
+// (an index for nv corners: 16 bits each where that's enough)
+static void putIx(int slot, const u32* I, int n, int nv) { if (nv > 65536) return put(slot, I, n); u16* o = anew<u16>(n + 1); int i = 0; for (; i + 8 <= n; i += 8) wasm_v128_store(o + i, wasm_i8x16_shuffle(wasm_v128_load(I + i), wasm_v128_load(I + i + 4), 0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29)); for (; i < n; i++) o[i] = I[i]; put(slot, o, n); }
+// (the box of a slot's positions, in slot 12)
+static double BOX[80][6];
+static void putBox(int slot) { const float* p = (float*)OUT[slot * 2]; const int n = OUT[slot * 2 + 1]; v128_t a = wasm_f32x4_const_splat(__builtin_inff()), b = wasm_f32x4_const_splat(-__builtin_inff()); int i = 0; for (; i + 3 < n; i += 3) { const v128_t v = wasm_v128_load(p + i); a = wasm_f32x4_pmin(a, v); b = wasm_f32x4_pmax(b, v); } float A[4], B[4]; wasm_v128_store(A, a); wasm_v128_store(B, b); double* o = BOX[slot]; for (int q = 0; q < 3; q++) { if (i < n) { const float x = p[i + q]; if (x < A[q]) A[q] = x; if (x > B[q]) B[q] = x; } o[q] = A[q]; o[q + 3] = B[q]; } }
 
-static void decode() {
+static COLD void decode() {
   const Job& j = job; const u8* rk = (u8*)(u32)j.rk; const u16* rn = (u16*)(u32)j.rn; i32* r0 = (i32*)(u32)j.r0; const i16 *rd = (i16*)(u32)j.rd, *rh = (i16*)(u32)j.rh; i32* jx = (i32*)(u32)j.jx; const i16* jg = (i16*)(u32)j.jg; const double* su = (double*)(u32)j.su; const u8* jp = (u8*)(u32)j.jp;
   city = j.city != 0; warp = j.warp != 0; gX0 = j.gx0; gZ0 = j.gz0; gSp = j.gsp; gF = (int)j.gf; WL = j.wl; latI = (int)j.latI; latJ = (int)j.latJ; latNi = (int)j.ni; latNj = (int)j.nj; latG = (float*)(u32)j.G; TRIG = (double*)(u32)j.trig;
   nRuns = (int)j.nRuns; runs = azero<Run>(nRuns + 1); for (int i = 3; i < nRuns * 3; i++) r0[i] += r0[i - 3]; int d = 0, e = 0;
@@ -32,13 +38,20 @@ static int stFix, stFail, stSoft, stBend, stAdded;
 static inline int cel(double v, double c) { return (int)fl(v / c); }
 static inline bool inside(double x, double z, double m) { return x > X0 + m && z > Z0 + m && x < X0 + SZ - m && z < Z0 + SZ - m; }
 
-// the outlines' edges by rows of 2 m: which paved region a point is in (cm)
-struct Row { double ax, az, dx, dz, bz; u32 bit; };
-static i32* rowAt; static Row* rowV; static int row0, nRow; static const u8 PAVED[] = {K_lip, K_tarmac, K_kerb, K_ballast, K_pave, K_alley, K_pavers, K_gravel, K_verge};
-static void rows() { row0 = cel(Z0, 200) - 1; nRow = cel(Z0 + SZ, 200) + 2 - row0; rowAt = azero<i32>(nRow + 2);
-  for (int p = 0; p < 2; p++) { for (int e = 0; e < nE0; e++) { const int a = E3[e * 3], b = E3[e * 3 + 1]; const double az = PZ[a], bz = PZ[b]; if (az == bz) continue; int r = cel(lo(az, bz), 200) - row0, r1 = cel(hi(az, bz), 200) - row0; if (r < 0) r = 0; if (r1 >= nRow) r1 = nRow - 1; for (; r <= r1; r++) if (!p) rowAt[r + 2]++; else rowV[rowAt[r + 1]++] = {(double)PX[a], az, (double)PX[b] - PX[a], bz - az, bz, 1u << E3[e * 3 + 2]}; }
-    if (!p) { for (int r = 2; r < nRow + 2; r++) rowAt[r] += rowAt[r - 1]; rowV = anew<Row>(rowAt[nRow + 1] + 1); } } }
-static int classify(double x, double z) { int r = cel(z, 200) - row0; if (r < 0 || r >= nRow) return K_ground; u32 in = 0; for (const Row *p = rowV + rowAt[r], *e = rowV + rowAt[r + 1]; p < e; p++) if ((p->az > z) != (p->bz > z) && x < p->ax + p->dx * (z - p->az) / p->dz) in ^= p->bit; if (in) for (int k = 0; k < 9; k++) if (in & (1u << PAVED[k])) return PAVED[k]; return K_ground; }
+// the outlines' edges by rows of a metre: which paved region a point is in (cm)
+// (a row's edges four at a time; a last four filled up with edges no line crosses)
+struct Row { i32 az[4], bz[4], ax[4], bx[4]; u32 bit[4]; };
+static const int STEP = 128, ROW = 100; static i32* rowAt; static Row* rowV; static int row0, nRow; static const u8 PAVED[] = {K_lip, K_tarmac, K_kerb, K_ballast, K_pave, K_alley, K_pavers, K_gravel, K_verge};
+static void rows() { row0 = cel(Z0, ROW) - 1; nRow = cel(Z0 + SZ, ROW) + 2 - row0; rowAt = azero<i32>(nRow + 2); i32* n = azero<i32>(nRow + 1);
+  /* (the edges by how far right they reach, furthest first, in steps of STEP cm, so a row's done at the first four all left of a point) */ i32 *by = anew<i32>(nE0 + 1), *hd = 0; const int nb = SZ / STEP + 3; hd = azero<i32>(nb + 1); auto bin = [&](int e) { const int a = PX[E3[e * 3]], b = PX[E3[e * 3 + 1]], v = (X0 + SZ - (a > b ? a : b)) / STEP + 1; return v < 0 ? 0 : v >= nb ? nb - 1 : v; }; for (int e = 0; e < nE0; e++) hd[bin(e) + 1]++; for (int k = 1; k <= nb; k++) hd[k] += hd[k - 1]; for (int e = 0; e < nE0; e++) by[hd[bin(e)]++] = e;
+  for (int p = 0; p < 2; p++) { for (int o = 0; o < nE0; o++) { const int e = by[o], a = E3[e * 3], b = E3[e * 3 + 1], az = PZ[a], bz = PZ[b]; if (az == bz) continue; int r = cel(az < bz ? az : bz, ROW) - row0, r1 = cel(az < bz ? bz : az, ROW) - row0; if (r < 0) r = 0; if (r1 >= nRow) r1 = nRow - 1; for (; r <= r1; r++) if (!p) n[r]++; else { const int i = n[r]++; Row& w = rowV[rowAt[r] + (i >> 2)]; const int k = i & 3; w.az[k] = az; w.bz[k] = bz; w.ax[k] = PX[a]; w.bx[k] = PX[b]; w.bit[k] = 1u << E3[e * 3 + 2]; } }
+    if (!p) { for (int r = 0; r < nRow; r++) { rowAt[r + 1] = rowAt[r] + ((n[r] + 3) >> 2); n[r] = 0; } rowV = azero<Row>(rowAt[nRow] + 1); } } }
+// (whole numbers first: an edge is crossed at z where its ends are either side of it, for sure right of x or for sure not where both
+// its ends are, by more than any rounding; the crossing itself worked out only for what's left)
+static int classify(double x, double z) { int r = cel(z, ROW) - row0; if (r < 0 || r >= nRow) return K_ground; const v128_t zi = wasm_i32x4_splat((int)fl(z)), xl = wasm_i32x4_splat((int)fl(x) - 2), xh = wasm_i32x4_splat((int)fl(x) + 2), stop = wasm_i32x4_splat((int)fl(x) - 2 - 2 * STEP); v128_t acc = wasm_i32x4_const_splat(0); u32 in = 0;
+  for (const Row *p = rowV + rowAt[r], *e = rowV + rowAt[r + 1]; p < e; p++) { const v128_t az = wasm_v128_load(p->az), bz = wasm_v128_load(p->bz), ax = wasm_v128_load(p->ax), bx = wasm_v128_load(p->bx), mx = wasm_i32x4_max(ax, bx), on = wasm_v128_and(wasm_v128_xor(wasm_i32x4_gt(az, zi), wasm_i32x4_gt(bz, zi)), wasm_i32x4_gt(mx, xl)); if (!wasm_v128_any_true(on)) { if (!wasm_v128_any_true(wasm_i32x4_gt(mx, stop))) break; continue; } const v128_t sure = wasm_v128_and(on, wasm_i32x4_gt(wasm_i32x4_min(ax, bx), xh)); acc = wasm_v128_xor(acc, wasm_v128_and(sure, wasm_v128_load(p->bit)));
+    for (u32 m = wasm_i32x4_bitmask(wasm_v128_andnot(on, sure)); m; m &= m - 1) { const int k = __builtin_ctz(m); if (x < (double)p->ax[k] + ((double)p->bx[k] - p->ax[k]) * (z - p->az[k]) / ((double)p->bz[k] - p->az[k])) in ^= p->bit[k]; } }
+  acc = wasm_v128_xor(acc, wasm_i32x4_shuffle(acc, acc, 2, 3, 0, 1)); in ^= wasm_i32x4_extract_lane(acc, 0) ^ wasm_i32x4_extract_lane(acc, 1); if (in) for (int k = 0; k < 9; k++) if (in & (1u << PAVED[k])) return PAVED[k]; return K_ground; }
 // the carriageways' edges by cells of 4 m: how far a point is from the nearest (cm)
 static i32 *tarAt, *tarV; static int tar0i, tar0j, nTi, nTj;
 static void tarmacs() { tar0i = cel(X0, 400); tar0j = cel(Z0, 400); nTi = cel(X0 + SZ, 400) - tar0i + 1; nTj = cel(Z0 + SZ, 400) - tar0j + 1; tarAt = azero<i32>(nTi * nTj + 2); const u32 t = 1u << K_tarmac;
@@ -60,9 +73,9 @@ static bool clOn, clFade; static int clSides; static double clC[8]; static int c
 static double lift(double x, double z) { const Job& j = job; const float* R = (float*)(u32)j.clR; const int n = (int)j.cln; double fi = (x - j.clx) / j.clf - j.clI, fj = (z - j.clz) / j.clf - j.clJ; int a = (int)clampd(fl(fi), 0, n - 2), b = (int)clampd(fl(fj), 0, n - 2); double u = fi - a, v = fj - b; const float *p = R + b * n + a, *q = p + n;
   double h = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (q[0] * (1 - u) + q[1] * u) * v; if (h == 0 || !clFade) return h;
   double d = INF; const double S = j.size; if (clSides & 1) d = lo(d, x - j.x0); if (clSides & 2) d = lo(d, j.x0 + S - x); if (clSides & 4) d = lo(d, z - j.z0); if (clSides & 8) d = lo(d, j.z0 + S - z); for (int k = 0; k < clNC; k++) d = lo(d, hyp2(x - clC[k * 2], z - clC[k * 2 + 1])); return h * (d >= 40 ? 1 : d <= 0 ? 0 : smp(d / 40)); }
-static void cliffSet() { const Job& j = job; clOn = j.cl != 0; if (!clOn) return; clSides = (j.eW ? 1 : 0) | (j.eE ? 2 : 0) | (j.eS ? 4 : 0) | (j.eN ? 8 : 0); clNC = 0; if (j.hasC) { const double* c = &j.c0; for (int k = 0; k < 4; k++) if (c[k] == c[k]) { clC[clNC * 2] = j.x0 + (k & 1 ? j.size : 0); clC[clNC * 2 + 1] = j.z0 + (k & 2 ? j.size : 0); clNC++; } } clFade = clSides || clNC; }
+static COLD void cliffSet() { const Job& j = job; clOn = j.cl != 0; if (!clOn) return; clSides = (j.eW ? 1 : 0) | (j.eE ? 2 : 0) | (j.eS ? 4 : 0) | (j.eN ? 8 : 0); clNC = 0; if (j.hasC) { const double* c = &j.c0; for (int k = 0; k < 4; k++) if (c[k] == c[k]) { clC[clNC * 2] = j.x0 + (k & 1 ? j.size : 0); clC[clNC * 2 + 1] = j.z0 + (k & 2 ? j.size : 0); clNC++; } } clFade = clSides || clNC; }
 // (put on the end of PX, PZ, no regions; edges: clear of the outlines' too)
-static int cliffPoints(bool edges) {
+static COLD int cliffPoints(bool edges) {
   const Job& j = job; const double f = j.clf, tol = j.clTol; const int I0 = (int)j.clI, J0 = (int)j.clJ, n = (int)j.cln, smin = (int)j.clMin; PGrid gr; gr.init(PX.n * 2); for (int i = 0; i < PX.n; i++) gr.add(PX[i], PZ[i]);
   IMap sm; Vec<i32> sn, se; if (edges) { sm.init(nE + 16); for (int e = 0; e < nE; e++) { i64 k = PGrid::key(cel(((double)PX[E3[e * 3]] + PX[E3[e * 3 + 1]]) / 2, 400), cel(((double)PZ[E3[e * 3]] + PZ[E3[e * 3 + 1]]) / 2, 400)); sn.push(sm.get(k)); sm.set(k, se.n); se.push(e); } }
   auto nearEdge = [&](double x, double z) { if (!edges) return false; const int a = cel(x, 400), b = cel(z, 400); for (int i = -3; i <= 3; i++) for (int k = -3; k <= 3; k++) for (int q = sm.get(PGrid::key(a + i, b + k)); q >= 0; q = sn[q]) if (cmSeg(x, z, E3[se[q] * 3], E3[se[q] * 3 + 1]) < 200) return true; return false; };
@@ -81,7 +94,7 @@ static void normals(bool lifted) { memset(nrm, 0, N * 12);
   for (int k = 0; k < N; k++) { float* o = nrm + k * 3; double l = hyp3(o[0], o[1], o[2]); if (l == 0) l = 1; o[0] = (float)(o[0] / l); o[1] = (float)(o[1] / l); o[2] = (float)(o[2] / l); } }
 
 // the points (cm) and what they're in; false: this chunk's to be worked out by the JavaScript
-static bool points() {
+static COLD bool points() {
   const Job& j = job; const bool fine = j.fine != 0; PX = {}; PZ = {}; kinds = {}; nE = nE0 = 0; kerbSet = 0; gutter = 0; byPt = {}; stAdded = 0;
   if (j.nP) { const int n = (int)j.nP; PX.need(n + 4096); PZ.need(n + 4096); kinds.need(n + 4096); PX.n = PZ.n = kinds.n = n; memcpy(PX.p, (void*)(u32)j.PX, n * 4); memcpy(PZ.p, (void*)(u32)j.PZ, n * 4); memcpy(kinds.p, (void*)(u32)j.kinds, n * 4); nE = (int)j.nE; nE0 = (int)j.nE0; E3 = (i32*)(u32)j.E; if (clOn && j.clMin) stAdded = cliffPoints(true); }
   else { if (fine && nRuns) return false; byPt.init(4096); const u16* eg = (u16*)(u32)j.eg; const double* ne = &j.ne0;
@@ -136,16 +149,27 @@ static bool mesh() {
   if (more) { stAdded = cliffPoints(false); if (stAdded) { again = true; N = PX.n; double *x = anew<double>(N), *z = anew<double>(N), *y = anew<double>(N), *p = anew<double>(N); for (int k = 0; k < N; k++) { x[k] = PX[k] / 100.0; z[k] = PZ[k] / 100.0; p[k] = y[k] = k < n0 ? (double)(float)Y[k] : g(x[k], z[k]); } X = x; Z = z; Y = y; PY = p; } }
   if (!triangulate(again)) return false; pos = anew<float>(N * 3 + 3); phys = anew<float>(N + 1); nrm = anew<float>(N * 3 + 3); nat = anew<float>(N + 1);
   for (int k = 0; k < N; k++) { pos[k * 3] = (float)X[k]; pos[k * 3 + 1] = (float)Y[k]; pos[k * 3 + 2] = (float)Z[k]; phys[k] = (float)PY[k]; nat[k] = (float)g(X[k], Z[k]); } normals(false); return true; }
-static void cliffLift() { if (!clOn) return; bool any = false; for (int k = 0; k < N; k++) { const double h = lift(pos[k * 3], pos[k * 3 + 2]); if (h == 0) continue; any = true; pos[k * 3 + 1] = (float)(pos[k * 3 + 1] + h); phys[k] = (float)(phys[k] + h); nat[k] = (float)(nat[k] + h); }
+static COLD void cliffLift() { if (!clOn) return; bool any = false; for (int k = 0; k < N; k++) { const double h = lift(pos[k * 3], pos[k * 3 + 2]); if (h == 0) continue; any = true; pos[k * 3 + 1] = (float)(pos[k * 3 + 1] + h); phys[k] = (float)(phys[k] + h); nat[k] = (float)(nat[k] + h); }
   if (!any && !(job.fine == 0 && stAdded)) return; float* n = anew<float>(N * 3 + 3); nrm = n; normals(true); }
 
 // the physics: a grid of 4 m cells listing the triangles over each (physIndex), and the height on one (physAt)
 static int phN; static u32 *phS, *phL;
-static void physGrid() { const int nc = phN = (int)__builtin_ceil(job.size / 4); phS = azero<u32>(nc * nc + 2); i32* bx = anew<i32>(nt * 4 + 4); auto c = [&](double v, double o) { return (int)clampd(fl((v - o) / 4), 0, nc - 1); };
-  for (int q = 0; q < nt; q++) { if (tk[q] == K_lip) continue; const float *a = pos + idx[q * 3] * 3, *b = pos + idx[q * 3 + 1] * 3, *d = pos + idx[q * 3 + 2] * 3; i32* o = bx + q * 4; o[0] = c(lo(lo(a[0], b[0]), d[0]), job.x0); o[1] = c(hi(hi(a[0], b[0]), d[0]), job.x0); o[2] = c(lo(lo(a[2], b[2]), d[2]), job.z0); o[3] = c(hi(hi(a[2], b[2]), d[2]), job.z0); for (int i = o[0]; i <= o[1]; i++) for (int k = o[2]; k <= o[3]; k++) phS[k * nc + i + 1]++; }
-  for (int k = 1; k <= nc * nc; k++) phS[k] += phS[k - 1]; phL = anew<u32>(phS[nc * nc] + 1); u32* f = anew<u32>(nc * nc + 1); memcpy(f, phS, nc * nc * 4);
-  for (int q = 0; q < nt; q++) { if (tk[q] == K_lip) continue; const i32* o = bx + q * 4; for (int i = o[0]; i <= o[1]; i++) for (int k = o[2]; k <= o[3]; k++) phL[f[k * nc + i]++] = q; } }
-static int phK, phQ;
-static double onTri(int q, double x, double z) { const u32 a = idx[q * 3], b = idx[q * 3 + 1], c = idx[q * 3 + 2]; const double ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2], d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (d == 0) return __builtin_nan("");
-  const double l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2, E = -1e-7; if (l1 < E || l2 < E || l3 < E) return __builtin_nan(""); return l1 * phys[a] + l2 * phys[b] + l3 * phys[c]; }
-static double onMesh(double x, double z) { const double fx = (x - job.x0) / 4, fz = (z - job.z0) / 4; if (!(fx >= 0 && fz >= 0 && fx < phN && fz < phN)) return __builtin_nan(""); const int k = (int)fz * phN + (int)fx; if (phK == k) { double h = onTri(phQ, x, z); if (h == h) return h; } for (u32 s = phS[k]; s < phS[k + 1]; s++) { double h = onTri(phL[s], x, z); if (h == h) { phQ = phL[s]; phK = k; return h; } } return __builtin_nan(""); }
+static void physGrid() { const int nc = phN = (int)__builtin_ceil(job.size / 4), w = nc + 1; phS = azero<u32>(nc * nc + 2); i32 *bx = anew<i32>(nt * 4 + 4), *df = azero<i32>(w * w); const v128_t org = wasm_f64x2_make(job.x0, job.z0), qr = wasm_f64x2_const_splat(0.25), top = wasm_f64x2_splat(nc - 1), zr = wasm_f64x2_const_splat(0);
+  auto cell = [&](v128_t v) { return wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_pmin(wasm_f64x2_pmax(wasm_f64x2_floor(wasm_f64x2_mul(wasm_f64x2_sub(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(v, v, 0, 2, 0, 2)), org), qr)), zr), top)); };
+  for (int q = 0; q < nt; q++) { if (tk[q] == K_lip) continue; const v128_t a = wasm_v128_load(pos + idx[q * 3] * 3), b = wasm_v128_load(pos + idx[q * 3 + 1] * 3), d = wasm_v128_load(pos + idx[q * 3 + 2] * 3); i32* o = bx + q * 4; wasm_v128_store(o, wasm_i64x2_shuffle(cell(wasm_f32x4_pmin(wasm_f32x4_pmin(a, b), d)), cell(wasm_f32x4_pmax(wasm_f32x4_pmax(a, b), d)), 0, 2)); df[o[1] * w + o[0]]++; df[o[1] * w + o[2] + 1]--; df[(o[3] + 1) * w + o[0]]--; df[(o[3] + 1) * w + o[2] + 1]++; }
+  /* (how many over each cell: from the corners of each one's box, summed both ways) */ u32* f = anew<u32>(nc * nc + 1); u32 sum = 0; for (int k = 0; k < nc; k++) { i32 *r = df + k * w, run = 0; for (int i = 0; i < nc; i++) { if (k) r[i] += r[i - w]; run += r[i]; f[k * nc + i] = sum; sum += run; phS[k * nc + i + 1] = sum; } } phL = anew<u32>(sum + 1);
+  for (int q = 0; q < nt; q++) { if (tk[q] == K_lip) continue; const i32* o = bx + q * 4; for (int k = o[1]; k <= o[3]; k++) for (u32 *g = f + k * nc + o[0], *e = f + k * nc + o[2]; g <= e; g++) phL[(*g)++] = q; } }
+// (a cell's triangles as what the height on one asks of it, made when the cell's first asked about: s the sign of d, t what's outside past any rounding)
+struct OnT { double bcz, cbx, caz, acx, cx, cz, d, s, t; int q; }; struct OnC { OnT* p; int n; struct OnF* f; };
+// (and four at a time as floats: how far, from the cell's middle, a point is inside each edge, over its length and a bit: a point a millimetre and more outside one isn't on it)
+struct OnF { v128_t a[3], b[3], c[3]; };
+static OnC* phC; static const OnT* phQ; static int phK;
+static double onTri(const OnT& T, double x, double z) { const double ex = x - T.cx, ez = z - T.cz, n1 = T.bcz * ex + T.cbx * ez; if (n1 * T.s < T.t) return __builtin_nan(""); const double n2 = T.caz * ex + T.acx * ez; if (n2 * T.s < T.t) return __builtin_nan("");
+  const double l1 = n1 / T.d, l2 = n2 / T.d, l3 = 1 - l1 - l2, E = -1e-7; if (l1 < E || l2 < E || l3 < E) return __builtin_nan(""); const u32* v = idx + T.q * 3; return l1 * phys[v[0]] + l2 * phys[v[1]] + l3 * phys[v[2]]; }
+static inline double onMx(int k) { return job.x0 + (k % phN) * 4 + 2; }
+static inline double onMz(int k) { return job.z0 + (k / phN) * 4 + 2; }
+static COLD void onCell(int k) { OnC& C = phC[k]; C.n = 0; const int m = phS[k + 1] - phS[k]; C.p = anew<OnT>(m + 1); C.f = anew<OnF>((m + 3) / 4 + 1); const double mx = onMx(k), mz = onMz(k); for (u32 s = phS[k]; s < phS[k + 1]; s++) { const int q = phL[s]; const float *a = pos + idx[q * 3] * 3, *b = pos + idx[q * 3 + 1] * 3, *c = pos + idx[q * 3 + 2] * 3; const double ax = a[0], az = a[2], bx = b[0], bz = b[2], cx = c[0], cz = c[2], d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (d == 0) continue; const double sg = d < 0 ? -1 : 1; OnT& T = C.p[C.n++]; T = {bz - cz, cx - bx, cz - az, ax - cx, cx, cz, d, sg, -2e-7 * ab(d), q};
+    const double A[3] = {T.bcz, T.caz, -T.bcz - T.caz}, B[3] = {T.cbx, T.acx, -T.cbx - T.acx}, O[3] = {0, 0, d}; float* f = (float*)&C.f[(C.n - 1) >> 2] + ((C.n - 1) & 3); for (int e = 0; e < 3; e++) { const double l = sg / (ab(A[e]) + ab(B[e])); f[e * 4] = (float)(A[e] * l); f[e * 4 + 12] = (float)(B[e] * l); f[e * 4 + 24] = (float)((A[e] * (mx - cx) + B[e] * (mz - cz) + O[e]) * l); } }
+  for (int i = C.n; i & 3; i++) { float* f = (float*)&C.f[i >> 2] + (i & 3); for (int e = 0; e < 3; e++) { f[e * 4] = f[e * 4 + 12] = 0; f[e * 4 + 24] = -1; } } }
+static double onMesh(double x, double z) { const double fx = (x - job.x0) / 4, fz = (z - job.z0) / 4; if (!(fx >= 0 && fz >= 0 && fx < phN && fz < phN)) return __builtin_nan(""); const int k = (int)fz * phN + (int)fx; if (phK == k) { double h = onTri(*phQ, x, z); if (h == h) return h; } if (phC[k].n < 0) onCell(k); const OnC& C = phC[k]; const v128_t X = wasm_f32x4_splat((float)(x - onMx(k))), Z = wasm_f32x4_splat((float)(z - onMz(k))), E = wasm_f32x4_const_splat(-1e-3f);
+  for (int i = 0; i < C.n; i += 4) { const OnF& f = C.f[i >> 2]; auto in = [&](int e) { return wasm_f32x4_ge(wasm_f32x4_add(wasm_f32x4_add(wasm_f32x4_mul(f.a[e], X), wasm_f32x4_mul(f.b[e], Z)), f.c[e]), E); }; for (u32 m = wasm_i32x4_bitmask(wasm_v128_and(wasm_v128_and(in(0), in(1)), in(2))); m; m &= m - 1) { const OnT* t = C.p + i + __builtin_ctz(m); const double h = onTri(*t, x, z); if (h == h) { phQ = t; phK = k; return h; } } } return __builtin_nan(""); }

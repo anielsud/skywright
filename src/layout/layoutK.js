@@ -3,7 +3,7 @@
 // roadRecords.js, gpuParts.js), which stays the bake's and the tools' (tools/test/layoutkern.js compares the two).
 //   layoutK(job) -> { m, d } or null: no WebAssembly, or a chunk whose fine points weren't baked (its outlines worked out by mesh.js)
 // job: layoutWork.js's. The arrays physics reads (m.pos, phys, idx, tk, the index) are made in shared memory where there is some.
-import { instance, outOf } from '../kernMod.js';
+import { instance } from '../kernMod.js';
 import { shareable } from '../ground.js';
 import { EDGE_STEP, latticeOf } from './mesh.js';
 import { LAYOUT_V } from './format.js';
@@ -38,21 +38,21 @@ export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   if (cliff) put(1, cliff.x0, cliff.z0, cliff.f, cliff.I0, cliff.J0, cliff.n, bytes(cliff.R), cliff.plan ? cliff.plan[0] : 0, cliff.plan ? cliff.plan[1] : 0); else for (let q = 0; q < 10; q++) put(0);
   put(k.trig, SPLIT_LEN, SQ_FINE, SQ_BLOCK); new Float64Array(E.memory.buffer, E.jobAt() >>> 0, i).set(J.subarray(0, i));
   if (!E.run()) return null;
-  const mem = E.memory.buffer, O = new Uint32Array(mem, E.outAt() >>> 0, 320), get = (T, s) => outOf(E, T, O[s * 2], O[s * 2 + 1]), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
-  const idx16 = (s, nv) => { const v = new Uint32Array(mem, O[s * 2], O[s * 2 + 1]); return nv > 65536 ? v.slice() : Uint16Array.from(v); }, box = (P) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let v = 0; v < P.length; v += 3) for (let q = 0; q < 3; q++) { const x = P[v + q]; if (x < b[q]) b[q] = x; if (x > b[q + 3]) b[q + 3] = x; } return b; };
+  const mem = E.memory.buffer, O = new Uint32Array(mem, E.outAt() >>> 0, 320), get = (T, s) => new T(new T(mem, O[s * 2], O[s * 2 + 1])), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
+  const idx16 = (s, nv) => get(nv > 65536 ? Uint32Array : Uint16Array, s), box = (s) => Array.from(new Float64Array(mem, O[24] + s * 48, 6)); // (both the module's: chunk.h putIx, putBox)
   // (pieces: [{ offset, count, sq (its square of the ground), box }] a range)
   const pieces = (s, counts) => { const A = new Float64Array(mem, O[s * 2], O[s * 2 + 1]); let a = 0; return counts.map((n) => { const L = []; for (let q = 0; q < n; q++, a += 11) L.push({ offset: A[a], count: A[a + 1], sq: [A[a + 2], A[a + 3]], box: Array.from(A.subarray(a + 4, a + 10)) }); return L; }); };
   const m = { level, pos: sh(Float32Array, 0), phys: sh(Float32Array, 1), nrm: get(Float32Array, 2), idx: sh(Uint32Array, 3), tk: sh(Uint8Array, 4), walls, rib: null, stats: { points: O[1] / 3, tris: O[9], fixed: st[0], failed: st[1], softMissed: st[2], bendMissed: st[3], cliff: cliff ? { added: st[4] } : undefined } };
   if (fine) m.index = { nc: st[5], start: sh(Uint32Array, 8), list: sh(Uint32Array, 9) };
   const gr = Array.from(new Int32Array(mem, O[50], O[51])), groups = [], cnt = []; for (let q = 0; q < gr.length; q += 4) { groups.push(gr[q], gr[q + 1], gr[q + 2]); cnt.push(gr[q + 3]); }
-  const surf = { pos: get(Float32Array, 20), nrm: get(Float32Array, 21), ang: get(Float32Array, 22), idx: get(Uint32Array, 23), groups, pc: pieces(24, cnt) }; surf.box = box(surf.pos);
-  const part = (s, id, names) => { if (!O[(s + 6) * 2 + 1]) return null; const [n0, n1, n2, n3, vAt, nv] = C.subarray(id * 8, id * 8 + 6), cut = n2 + n3 > 0, P = { pos: get(Float32Array, s), nrm: get(Float32Array, s + 1), attrs: {}, idx: idx16(s + 6, nv), vAt, cut, pc: pieces(s + 7, [n0, n1, n2, n3]) }; names.forEach(([n, z], q) => { P.attrs[n] = [get(Float32Array, s + 2 + q), z]; }); P.box = box(P.pos); return P; };
+  const surf = { pos: get(Float32Array, 20), nrm: get(Float32Array, 21), ang: get(Float32Array, 22), idx: get(Uint32Array, 23), groups, pc: pieces(24, cnt) }; surf.box = box(20);
+  const part = (s, id, names) => { if (!O[(s + 6) * 2 + 1]) return null; const [n0, n1, n2, n3, vAt, nv] = C.subarray(id * 8, id * 8 + 6), cut = n2 + n3 > 0, P = { pos: get(Float32Array, s), nrm: get(Float32Array, s + 1), attrs: {}, idx: idx16(s + 6, nv), vAt, cut, pc: pieces(s + 7, [n0, n1, n2, n3]) }; names.forEach(([n, z], q) => { P.attrs[n] = [get(Float32Array, s + 2 + q), z]; }); P.box = box(s); return P; };
   const WALK = [['uv', 2], ['rinfo', 3], ['rjunc', 4]], parts = { tarmac: part(40, 0, [['rid', 1]]), walk: part(48, 1, WALK), track: part(56, 2, WALK) };
   if (parts.tarmac) { const [w, h, n, t0, t1, rounds, vIn, vOut] = C.subarray(56, 64), R = new Float64Array(mem, O[22], 4); parts.tarmac.rec = { table: get(Float32Array, 38), w, h, n }; parts.tarmac.st = { tris: t0, trisOut: t1, rounds, vIn, vOut, records: n, area: { v: R[0], d: R[1], lines3: R[2], mouths2: R[3] }, ms: 0 }; }
   const water = O[53] ? { pos: get(Float32Array, 26), dep: get(Float32Array, 27), idx: idx16(28, O[55]) } : null; let rails = null;
-  if (fine) { const r = { pos: {}, nrm: {}, idx: {}, box: {}, piers: Array.from(new Float64Array(mem, O[158], O[159])) }; let any = O[159] > 0; MATS.forEach((n, q) => { const s = 64 + q * 3; if (!O[s * 2 + 1]) return; any = true; r.pos[n] = get(Float32Array, s); r.nrm[n] = get(Float32Array, s + 1); r.idx[n] = idx16(s + 2, O[s * 2 + 1] / 3); r.box[n] = box(r.pos[n]); }); if (any) rails = r; }
+  if (fine) { const r = { pos: {}, nrm: {}, idx: {}, box: {}, piers: Array.from(new Float64Array(mem, O[158], O[159])) }; let any = O[159] > 0; MATS.forEach((n, q) => { const s = 64 + q * 3; if (!O[s * 2 + 1]) return; any = true; r.pos[n] = get(Float32Array, s); r.nrm[n] = get(Float32Array, s + 1); r.idx[n] = idx16(s + 2, O[s * 2 + 1] / 3); r.box[n] = box(s); }); if (any) rails = r; }
   const wall = O[61] ? { pos: get(Float32Array, 30), nrm: get(Float32Array, 31), uv: get(Float32Array, 32), idx: idx16(33, O[61] / 3) } : null;
-  if (water) water.box = box(water.pos); if (wall) wall.box = box(wall.pos);
+  if (water) water.box = box(26); if (wall) wall.box = box(30);
   if (E.memory.buffer.byteLength > KEEP) { E.atrim(); if (E.memory.buffer.byteLength > KEEP * 2) K = undefined; } // (memory never shrinks: past twice that, a new instance next time)
   return { m, d: { surf, water, parts, rails, wall } };
 }
