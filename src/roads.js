@@ -2,7 +2,7 @@
 // them and the towns into the heightfield, painting them into the baked albedo, and their meshes.
 import * as THREE from 'three';
 import { STEP } from './stepClock.js';
-import { shareable, isShared } from './ground.js';
+import { shareable, isShared, roadsFrom } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { RoadJobs, WAIT, T, netArrays, tileArrays, flatJunctions, geoOf } from './roadJobs.js';
 import { smoothstep, lerp, clamp } from './noise.js';
@@ -31,7 +31,7 @@ export function flattenGrid(w, net) {
     }
   };
   for (const t of net.towns) flat(t.c, 420 * t.size, t.h);
-  carveGrid(w, w.layout ? allRoads(net).filter((rd) => !inLayout(w, rd)) : allRoads(net), H, N, step, 0.6, net.junctions); // (not a road the baked layout draws: see flattenHi)
+  carve(w, net, H, N, step, 0.6);
 }
 
 // Same for the hi-res bake heights: what physics, placement and the near-camera ground use
@@ -47,13 +47,19 @@ export function flattenHi(w, net, Hh, R) {
     }
   };
   for (const t of net.towns) flat(t.c, 420 * t.size, t.h);
+  carve(w, net, Hh, R, st, 0.75, true);
+}
+// The roads into a grid, then every height off the water level (World.shoreSnap). kept: the fine grid, which cityGround and roadSurface read after
+function carve(w, net, H, R, st, bench, kept = false) {
   // (with the baked layout, a road wholly in its baked chunks isn't carved into the fine grid: the layout draws and drives
   // there; the fine grid is seen there only before a chunk arrives. 1 s of New York's load, #371)
-  carveGrid(w, w.layout ? allRoads(net).filter((rd) => !inLayout(w, rd)) : allRoads(net), Hh, R, st, 0.75, net.junctions);
+  if (net.grids) return net.grids.carve(H, R, st, bench, kept);
+  carveGrid(w, w.layout ? allRoads(net).filter((rd) => !inLayout(w, rd)) : allRoads(net), H, R, st, bench, net.junctions);
+  for (let k = 0; k < H.length; k++) H[k] = w.shoreSnap(H[k]);
 }
 const allRoads = (net) => [...net.roads, ...(net.rail ? [net.rail] : [])];
 // whether a road lies wholly in the baked layout's chunks, with room either side for its carving (World.layoutAround; kept per road)
-export const inLayout = (w, rd) => !!w.layout && (rd._lay ??= layAll(w, rd)); // (50 m: past a street's carving and the city ground's reach, CITY_REACH)
+export const inLayout = (w, rd) => !!w.layout && (rd._c?.lay ? rd._c.lay[rd._k] === 1 : (rd._lay ??= layAll(w, rd))); // (50 m: past a street's carving and the city ground's reach, CITY_REACH)
 function layAll(w, rd) {
   const C = rd._c, m = rd.width / 2 + 50; if (!C) { for (const p of rd.pts) if (!w.layoutAround(p.x, p.z, m)) return false; return true; }
   /* (from its columns; a point whose reach touches the same chunks as the one before's needn't look again) */
@@ -77,9 +83,11 @@ export const CITY_REACH = 36; // m from a street's tarmac edge (the ground lies 
 export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z): ground something else has levelled, the stunt parks)
   const C = w.real?.cover; if (!w.loc.city || !C) return null;
   const f = Math.max(1, Math.round(40 / (w.size / R))), dR = Math.floor(R / f), st = (w.size / R) * f, W = dR + 1, HW = R + 1, half = w.half, wl = w.waterLevel, N = W * W;
+  const paved = (x, z) => { const ci = Math.floor((x - C.x0) * ck), cj = Math.floor((z - C.z0) * ck); return ci >= 0 && cj >= 0 && ci < cn && cj < cn && cd[cj * cn + ci] === 0 && levelOut(x, z) >= pb && !levelled?.(x, z); }, pb = w.loc.padBlend || 700, cn = C.n, ck = cn / C.size, cd = C.d;
+  if (net.grids) return net.grids.city(f, dR, st, paved);
   // which vertices are paved ground (looked at only where a street is near): bare in the land cover (no park, lawn or
   // wood), dry, off the airport's and the stunt parks' levelled ground. 0 not yet asked, 1 paved, 2 not
-  const open = new Uint8Array(N), pb = w.loc.padBlend || 700, cn = C.n, ck = cn / C.size, cd = C.d;
+  const open = new Uint8Array(N);
   const sw = new Float32Array(N), sy = new Float32Array(N), dm = new Float32Array(N).fill(Infinity);
   // the streets' heights round each of them, inverse-distance weighted (not highways: an embankment or a cutting
   // beside them is real; not a bridge's deck or a tunnel), per straight run of a street
@@ -95,10 +103,7 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
         const ex = A.x + dx * t - x, ez = A.z + dz * t - z, d = Math.sqrt(ex * ex + ez * ez) - hw; if (d > CITY_REACH) continue;
         const k = j * W + i;
         let o = open[k];
-        if (!o) {
-          const ci = Math.floor((x - C.x0) * ck), cj = Math.floor((z - C.z0) * ck), lo = levelOut(x, z);
-          o = open[k] = Hh[j * f * HW + i * f] >= wl + 0.6 && ci >= 0 && cj >= 0 && ci < cn && cj < cn && cd[cj * cn + ci] === 0 && lo >= pb && !levelled?.(x, z) ? 1 : 2;
-        }
+        if (!o) o = open[k] = Hh[j * f * HW + i * f] >= wl + 0.6 && paved(x, z) ? 1 : 2;
         if (o !== 1) continue;
         const e = d > 1 ? d : 1, wt = 1 / (e * e);
         sw[k] += wt; sy[k] += wt * (A.y + (B.y - A.y) * t); if (d < dm[k]) dm[k] = d;
@@ -130,7 +135,11 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
 // embankment/cutting width beside a road on a heightfield of spacing st (physics and the skirt meshes)
 export const skirtWidth = (st) => Math.min(60, st * 0.75 + 10);
 // The road surface index World.sampleGrid / groundAt read (built once the fine heights are carved)
-export function roadSurface(w, net) { const M = !!w.real?.structures; return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(anyBridge(rd) || anyTube(rd)) ? [] : M ? offPieces(rd) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
+export function roadSurface(w, net) { const M = !!w.real?.structures;
+  if (net.grids) { const S = skirtWidth(w.hStep), B = w.detailGrid()[1] * 1.45; return roadsFrom({ half: w.half, S, cell: 32, B, ...net.grids.surface(w.hStep, S, B, M), jb: net.junctions, jcell: boxCells(net.junctions, w.half, Math.ceil(w.size / 32) + 1) }); }
+  return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(anyBridge(rd) || anyTube(rd)) ? [] : M ? offPieces(rd) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
+/* (as RoadSurface's constructor has the junctions' boxes: those over each cell of 32 m) */
+function boxCells(L, half, nC) { const jc = new Map(), lo = (v) => Math.max(0, Math.floor((v + half) / 32)), hi = (v) => Math.min(nC - 1, Math.floor((v + half) / 32)); L.forEach((B, b) => { const [x0, z0, x1, z1] = B.bb; for (let j = lo(z0); j <= hi(z1); j++) for (let i = lo(x0); i <= hi(x1); i++) { const c = j * nC + i, A = jc.get(c); if (A) A.push(b); else jc.set(c, [b]); } }); return jc; }
 /* (the measured roads (#603 step 4c): a road the baked layout draws, with a deck or a tube: only its deck and tube stretches, each a
    piece of its own. Its stretches on the ground are the layout's; the whole road's surface, at the network's heights, stood up to a metre
    over the layout's tarmac past a deck's end (-15,-9: cars under it). Switch off: the whole road, as before) */
@@ -165,7 +174,7 @@ export function buildRoadMeshes(w, net) {
   const deckTarmac = w.layout ? tarmacMaterial(region, { city: !!w.loc.city, layout: true, lean }) : null; // (decks' and tubes' tarmac: not clipped by the layout, #294)
   // the ways off the street network (rd.minor) and the plazas (net.areas): paving, gravel, or the tarmac with nothing
   // painted on it (an alley); made only for the surfaces this place has
-  const used = new Set([...net.roads.filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
+  const NC = colsOf(net), used = new Set([...(NC.props || net.roads).filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
   const paths = used.has(1) || used.has(2) ? pathMaterial(region, { lean }) : null;
   const MAT = { tarmac, shoulder, sidewalk, deck: deckTarmac, paths, skirt: skirtMat }; // (materials by the jobs' names)
   // (Low and Medium with the layout's ground map: the baked chunks' ground is the map's and the layout's: a road's segments in them
@@ -173,8 +182,8 @@ export function buildRoadMeshes(w, net) {
   const MAPPED = !!w.real?.mapBmp && (w.qName === 'low' || w.qName === 'medium'), KEYS = w.layout ? Int32Array.from([...w.layout.index.values()].flatMap((c) => [c.ix, c.iz])) : null;
   const tileOf = (p) => Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE), tiles = new Map();
   const tile = (key) => { let t = tiles.get(key); if (!t) { const [i, j] = key.split(',').map(Number); tiles.set(key, (t = { key, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, roads: [], built: false, meshes: [] })); } return t; };
-  const NC = colsOf(net), tileIx = new Int32Array(NC.R); // (from the network's columns, netCols.js: no road made an object for it)
-  { const near = new Map(); for (let k = 0; k < NC.R; k++) { const x = Math.floor(NC.x[NC.start[k]] / TILE), z = Math.floor(NC.z[NC.start[k]] / TILE), q = x * 65536 + z; let t = near.get(q); if (!t) near.set(q, (t = tile(x + ',' + z))); t.roads.push(k); } }
+  const tileIx = new Int32Array(NC.R); // (from the network's columns, netCols.js: no road made an object for it)
+  { const near = new Map(), { start: s, x: X, z: Z } = NC; let q = NaN, t = null; for (let k = 0; k < NC.R; k++) { const x = Math.floor(X[s[k]] / TILE), z = Math.floor(Z[s[k]] / TILE), q1 = x * 65536 + z; if (q1 !== q && !(t = near.get((q = q1)))) near.set(q, (t = tile(x + ',' + z))); t.roads.push(k); } }
   [...tiles.values()].forEach((t, i) => { t.i = i; for (const k of t.roads) tileIx[k] = i; });
   for (const A of net.areas || []) (tile(tileOf({ x: (A.bb[0] + A.bb[2]) / 2, z: (A.bb[1] + A.bb[3]) / 2 })).plazas ??= []).push(A);
   for (const B of net.junctions || []) (tile(tileOf(B)).juncs ??= []).push(B);

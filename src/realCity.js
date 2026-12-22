@@ -29,6 +29,7 @@ import { SKY, skyCompact } from './skyline.js';
 import { toLocal } from './realworld.js';
 import { OcclusionBuffer, OCC_LAYER, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
 import { chunkLines, linesIndex } from './layout/setbacks.js';
+import { tapeOf, tapeAt } from './setbackTapes.js';
 import { decodeLayout } from './layout/format.js';
 import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
 import { gunzipped } from './gunzip.js';
@@ -702,7 +703,7 @@ export class CityScenery extends CityBuilder {
   footprintAsBuilt(R, tall, t, ord) {
     if (!this.ov) return this.footprint(R, tall);
     const tp = this.tp, cl = this.curLines;
-    this.tp = tall && this.ov.tapes[ord] ? { ...this.ov.tapes[ord], at: {} } : null; this.curLines = this.lines?.get(t) || null;
+    this.tp = tall ? tapeAt(this.ov, ord) || null : null; this.curLines = this.lines?.get(t) || null;
     try { return this.footprint(R, tall); } finally { this.tp = tp; this.curLines = cl; }
   }
   // The far copies are made after load, a job at a time (each cell's copies; each group's coarser ones for its group
@@ -1312,7 +1313,7 @@ export class CityScenery extends CityBuilder {
   tallMsg(j, have, fac) {
     const [k, recs] = j, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), tr = [], F = [], R = new Float64Array(recs.length * 5);
     const data = this.recsMsg(gi * GROUP - 1, gi * GROUP + GROUP, gj * GROUP - 1, gj * GROUP + GROUP, have, tr);
-    recs.forEach((rc, i) => { const T = this.ov?.tapes[rc.ord]; let at = -1; if (T) { at = F.length; tapeFlat(T, F); } R.set([rc.o, rc.t.ix, rc.ord, at, rc.top], i * 5); });
+    recs.forEach((rc, i) => { const T = this.ov && tapeOf(this.ov, rc.ord); let at = -1; if (T) { at = F.length; tapeFlat(T, F); } R.set([rc.o, rc.t.ix, rc.ord, at, rc.top], i * 5); });
     const tapes = Float64Array.from(F); tr.push(R.buffer, tapes.buffer);
     return [{ type: 'tall', id: (this.cwId = (this.cwId || 0) + 1), k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: R, tapes, data, segs: null, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
   }

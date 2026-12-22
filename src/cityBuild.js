@@ -9,6 +9,7 @@ import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL, 
 import { inscribedBox } from './occlusion.js';
 import { obb } from './kern.js';
 import { SNAP } from './layout/setbacks.js';
+import { tapeAt } from './setbackTapes.js';
 import { onPatch } from './waterSites.js';
 import { reliefDesc } from './relief.js';
 import { setBack, holeInside, fitBox, footBoxes, boundBox, irregular, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, fillBare } from './setback.js';
@@ -803,7 +804,7 @@ export class CityBuilder {
 
   building(M, R, tall) {
     // a tall one's tape (the baked setbacks: tap), its ground from the layout's surface first
-    this.tp = !tall || this.curOrd == null ? null : this.tapes ? (this.tapes[this.curOrd] = { rec: true, raw: !!this.constructor.bake?.raw }) : this.ov ? this.ov.tapes[this.curOrd] && { ...this.ov.tapes[this.curOrd], at: {} } : null;
+    this.tp = !tall || this.curOrd == null ? null : this.tapes ? (this.tapes[this.curOrd] = { rec: true, raw: !!this.constructor.bake?.raw }) : this.ov ? tapeAt(this.ov, this.curOrd) : null;
     if (this.tp && !this.tp.rec) this.ovStats.used++;
     const g = this.tap('g', () => this.constructor.bake?.ground.get(R.o) ?? null); if (g) { R.g0 = (R.g0 * 4 + g[0]) / 4; R.g1 = (R.g1 * 4 + g[1]) / 4; } // (quarter metres, from city.bin's)
     const F = this.footprint(R, tall);

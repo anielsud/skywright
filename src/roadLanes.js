@@ -12,11 +12,12 @@ const SPEED = { highway: 27, main: 20, street: 11 }; /* (laneGraph.js's) */
 
 /* the lanes at each node in the graph's order: slot s (a node's: slotOf) has at[start[s]] .. at[start[s + 1] - 1] */
 class ByNode {
-  constructor(G, key) {
+  constructor(G, key, L) {
+    this.G = G; this.made = new Map(); if (L) { [this.start, this.at] = L; return; } /* (compiled) */
     const n = key.length, start = new Int32Array(G.slots + 1), at = new Int32Array(n); for (let i = 0; i < n; i++) start[G.slot(key[i]) + 1]++;
     for (let s = 0; s < G.slots; s++) start[s + 1] += start[s];
     const w = start.slice(); for (let i = 0; i < n; i++) at[w[G.slot(key[i])]++] = i;
-    this.G = G; this.start = start; this.at = at; this.made = new Map();
+    this.start = start; this.at = at;
   }
   get(k) { let L = this.made.get(k); if (L !== undefined) return L; const s = this.G.slot(k), a = this.start[s], b = this.start[s + 1]; if (!(b > a)) return undefined; L = []; for (let i = a; i < b; i++) L.push(this.G.lane(this.at[i])); this.made.set(k, L); return L; }
 }
@@ -25,6 +26,7 @@ export class RoadLanes extends LaneGraph {
   constructor(net, rand = Math.random) {
     super({ roads: [] }, rand);
     const C = (this.C = colsOf(net)), roads = (this.roads = net.roads), { R, start, jStart, jj, x: X, z: Z } = C;
+    if (C.K) { const L = C.K.lanes(), D = L.deg; this.K = C.K; for (const f of ['n', 'top', 'slots', 'col', 'cum', 'grid']) this[f] = L[f]; this.totalLen = L.n ? L.cum[L.n - 1] : 0; this.obj = new Array(L.n); this._all = null; this.out = new ByNode(this, null, L.out); this._into = new ByNode(this, null, L.into); this.deg = { get: (k) => D[this.slot(k)] || undefined }; return; } /* (compiled: kern/net.h lanes, the same as below; netK.js) */
     /* a road's cuts: its junctions, between its ends */
     let cap = 0; for (let k = 0; k < R; k++) cap += (jStart[k + 1] - jStart[k] + 1) * 2;
     const road = new Int32Array(cap), a = new Int32Array(cap), b = new Int32Array(cap), piece = new Int32Array(cap), from = new Int32Array(cap), to = new Int32Array(cap), fwd = new Uint8Array(cap), len = new Float64Array(cap), cum = new Float64Array(cap);

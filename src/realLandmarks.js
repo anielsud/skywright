@@ -6,7 +6,7 @@
 //    (Sketchfab, CC BY 4.0; tools/liberty/statue.mjs: assets/landmarks/liberty.glb, three levels of detail) on the
 //    pedestal's base, the foundation and Fort Wood's eleven-pointed star, at their real heights (the torch 93 m up),
 //    the flame lit at night. Without the model (it failed to load): a simple stand-in.
-import { anyBridge } from './netCols.js';
+import { colsOf } from './netCols.js';
 import * as THREE from 'three';
 import { buildingMaterial, C } from './buildings.js';
 import { MeshW } from './realCity.js';
@@ -57,19 +57,19 @@ export class Landmarks {
   // ---------------- bridge decks as ground ----------------
   buildDecks() {
     this.decks = new Map(); /* (30 m cell -> the deck segments over it) */
-    for (const rd of this.w.net?.roads || []) {
-      if (!rd.real || !anyBridge(rd)) continue;
-      const P = rd.pts, hw = rd.width / 2 + 1.2; let gi = -1, g = 0; /* (g: the ground under point gi, the last segment's end) */
-      for (let i = 1; i < P.length; i++) {
-        if (!rd.bridge[i] || !rd.bridge[i - 1]) continue;
-        const a = P[i - 1], b = P[i];
-        const g0 = gi === i - 1 ? g : this.w.sampleGrid(a.x, a.z); g = this.w.sampleGrid(b.x, b.z); gi = i;
-        if (Math.min(a.y, b.y) - Math.max(g0, g, this.w.waterLevel) < 2) continue; // at ground level: the ground does
-        const seg = [a.x, a.y, a.z, b.x, b.y, b.z, hw];
-        const k0 = Math.floor((Math.min(a.x, b.x) - hw) / 30), k1 = Math.floor((Math.max(a.x, b.x) + hw) / 30), j0 = Math.floor((Math.min(a.z, b.z) - hw) / 30), j1 = Math.floor((Math.max(a.z, b.z) + hw) / 30);
-        for (let x = k0; x <= k1; x++) for (let z = j0; z <= j1; z++) { const k = deckCell(x, z); let arr = this.decks.get(k); if (!arr) this.decks.set(k, (arr = [])); arr.push(seg); }
-      }
+    if (!this.w.net?.roads) return; /* (from the network's columns, netCols.js; the ground under every deck's points in one call) */
+    const net = this.w.net, { R, start, any, pf, x: X, y: Y, z: Z } = colsOf(net), wl = this.w.waterLevel, at = [], hs = [], P = []; let last = -1; /* (at: a segment's first point; hs: its half width; last: the point P ends with) */
+    for (let k = 0; k < R; k++) {
+      if (!(any[k] & 1) || !net.roads[k].real) continue; const hw = net.roads[k].width / 2 + 1.2;
+      for (let i = start[k] + 1, e = start[k + 1]; i < e; i++) { if (!(pf[i] & pf[i - 1] & 1) || Math.min(Y[i - 1], Y[i]) - wl < 2) continue; if (last !== i - 1) P.push(X[i - 1], Z[i - 1]); at.push(i - 1, P.length / 2 - 1); hs.push(hw); P.push(X[i], Z[i]); last = i; }
     }
+    const G = this.w.ground, had = G.kern, H = G.many(P); if (!had) G.kern = null; /* (its copy of the grids let go: nothing else here asks for many) */
+    hs.forEach((hw, q) => {
+      const a = at[q * 2], b = a + 1, h = at[q * 2 + 1], ax = X[a], az = Z[a], bx = X[b], bz = Z[b]; if (Math.min(Y[a], Y[b]) - Math.max(H[h], H[h + 1], wl) < 2) return; /* at ground level: the ground does */
+      const seg = [ax, Y[a], az, bx, Y[b], bz, hw];
+      const k0 = Math.floor((Math.min(ax, bx) - hw) / 30), k1 = Math.floor((Math.max(ax, bx) + hw) / 30), j0 = Math.floor((Math.min(az, bz) - hw) / 30), j1 = Math.floor((Math.max(az, bz) + hw) / 30);
+      for (let x = k0; x <= k1; x++) for (let z = j0; z <= j1; z++) { const k = deckCell(x, z), arr = this.decks.get(k); if (arr) arr.push(seg); else this.decks.set(k, [seg]); }
+    });
   }
   // the deck height under (x, z) if it is at or below y + 4 (y: the aircraft's height), else null
   deckAt(x, z, y = Infinity) {

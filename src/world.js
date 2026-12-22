@@ -49,7 +49,7 @@ import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { netHeader, netKey } from './netBake.js';
-import { openNet, colsOf, roadsNear } from './netCols.js';
+import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
@@ -348,29 +348,18 @@ export class World {
     this.rawFine();
     if (lay) this.layoutNet(); else gradeReal(this, (this.net = this.real.network(this)));
     this.dryLand(); // no-op without a terrain bake (real places)
+    this.net.grids = this.net.cols?.K?.grids(this); /* (compiled: the roads into the grids and the surface below, given up after them) */
     flattenGrid(this, this.net);
-    for (let k = 0; k < H.length; k++) H[k] = this.shoreSnap(H[k]);
     this.road = { samples: this.net.roads[0].pts, width: 9 };
     // road points by 40 m cell for nearRoad: x, z, half width per point, cell by cell (cells over the roads' extent,
     // start: where each cell's points begin in d)
     // (and a real place's railways on the ground (not their bridges or tunnels): nothing grows on a rail bed (flora.js), #358;
     // points every RAIL_STEP m along each, its bed RAIL_BED m either side)
-    const RAIL_STEP = 6, RAIL_BED = 2.5, rails = [];
-    for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue; const pts = [];
-      for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) pts.push({ x: ax + (bx - ax) * s / m, z: az + (bz - az) * s / m }); }
-      pts.push({ x: f[f.length - 2], z: f[f.length - 1] }); rails.push({ pts, width: RAIL_BED * 2 }); }
-    /* (the network's own points straight from its columns, netCols.js) */
-    const NC = colsOf(this.net), RH = [...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let np = NC.P; for (const rd of RH) np += rd.pts.length;
-    /* (two passes over the columns: each point's cell, then each point into its cell's place) */
-    const ends = new Float64Array(np - NC.P), ez = new Float64Array(np - NC.P), eh = new Float64Array(np - NC.P); { let q = 0; for (const rd of RH) for (const p of rd.pts) { ends[q] = p.x; ez[q] = p.z; eh[q++] = rd.width / 2; } }
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [X, Z] of [[NC.x, NC.z], [ends, ez]]) for (let i = 0; i < X.length; i++) { const x = X[i], z = Z[i]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-    const i0 = Math.floor(x0 / C), j0 = Math.floor(z0 / C), nI = np ? Math.floor(x1 / C) - i0 + 1 : 0, nJ = np ? Math.floor(z1 / C) - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3), cell = new Int32Array(np); let q = 0;
-    for (const [X, Z] of [[NC.x, NC.z], [ends, ez]]) for (let i = 0; i < X.length; i++) start[(cell[q++] = (Math.floor(Z[i] / C) - j0) * nI + Math.floor(X[i] / C) - i0) + 1]++;
-    for (let c = 0; c < nI * nJ; c++) start[c + 1] += start[c];
-    const at = start.slice(0, nI * nJ); q = 0;
-    for (let k = 0; k < NC.R; k++) { const hw = this.net.roads[k].width / 2; for (let i = NC.start[k], e = NC.start[k + 1]; i < e; i++) { const o = at[cell[q++]]++ * 3; d[o] = NC.x[i]; d[o + 1] = NC.z[i]; d[o + 2] = hw; } }
-    for (let i = 0; i < ends.length; i++) { const o = at[cell[q++]]++ * 3; d[o] = ends[i]; d[o + 1] = ez[i]; d[o + 2] = eh[i]; }
-    this.roadHash = { C, i0, j0, nI, nJ, start, d }; // (was a Map of an array per point: ~100 MB in New York, and a string key per cell looked up)
+    const RAIL_STEP = 6, RAIL_BED = 2.5, rx = [], rz = [], rh = [], add = (x, z, h) => { rx.push(x); rz.push(z); rh.push(h); }; if (this.net.rail) for (const p of this.net.rail.pts) add(p.x, p.z, this.net.rail.width / 2);
+    for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue;
+      for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) add(ax + (bx - ax) * s / m, az + (bz - az) * s / m, RAIL_BED); }
+      add(f[f.length - 2], f[f.length - 1], RAIL_BED); }
+    this.roadHash = roadCells(this.net, Float64Array.from(rx), Float64Array.from(rz), Float64Array.from(rh));
     this.bakeTerrain();
     const sst = S / (this.shadowR - 1), maps = { detailU: this.detailU, albedo: this.albedoTex, normal: this.normalTex, shadow: this.shadowTex, orig: new THREE.Vector2(-half - this.hStep / 2, -half - this.hStep / 2), span: S + this.hStep, sOrig: new THREE.Vector2(-half - sst / 2, -half - sst / 2), sSpan: S + sst, city: this.cityD ? this.coverTex() : null };
     const mat = terrainMaterial(maps);
@@ -398,8 +387,8 @@ export class World {
     this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
     // from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
-    const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null;
-    this.net.junctions = junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
+    const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null, K = B.cols.K; if (K && this.layout) K.layout(this.layBaked || this.layGrid());
+    this.net.junctions = K?.junctions(city) || junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
   }
   // everything left till after the start done now (World.later's jobs, today's road tiles in reach): tests that measure
   // a settled World (restart.js memory, the crash's shaders), as the game is a few seconds into a flight
@@ -463,16 +452,15 @@ export class World {
     if (this.hR0 !== R) this.rawFine();
     const Hh = this.Hh0; this.Hh0 = null;
     flattenHi(this, this.net, Hh, R);
-    for (let k = 0; k < Hh.length; k++) Hh[k] = this.shoreSnap(Hh[k]);
     this.Hh = Hh; this.hR = R; this.hStep = st;
     Object.assign(this.ground, { Hh, hR: R, hStep: st });
     this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
-    this.roadSurf = roadSurface(this, this.net); // from here on sampleGrid/groundAt stand on the roads and bridges
+    this.roadSurf = roadSurface(this, this.net); this.net.grids = null; // from here on sampleGrid/groundAt stand on the roads and bridges
     this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
     this.plazaAt = this.net.areas?.length ? plazaIndex(this.net.areas) : null; // the plazas (pedestrian areas, squares): paved ground (groundAt)
     // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (tunnelWalls)
     this.tunnelCells = new Map();
-    for (const rd of this.net.roads) if (rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
+    const TA = this.net.cols?.any; for (const rd of this.net.roads) if ((!TA || TA[rd._k] & 4) && rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
       const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5;
       (this.tubeSegs ??= []).push([a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6]);
       for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd, box = { x: cx, z: cz, ux, uz, hl: L / 2 + 0.6, hw: 0.4, y0, y1, e: {} }, k = Math.floor(cx / 50) + ',' + Math.floor(cz / 50); let c = this.tunnelCells.get(k); if (!c) this.tunnelCells.set(k, (c = [])); c.push(box); } } }

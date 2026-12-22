@@ -20,7 +20,10 @@ import { decodeRoadnet, way, plazas, MINOR, MINOR_KINDS } from './roadnet.js';
 import { NET_CODE, netData, netBakeWanted } from './netBake.js';
 import { decodeFine, fineAt } from './fineGround.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
-import { overlayKey, hashBytes, SETBACK_CODE, decodeSetbacks, setbacksHeader } from './layout/setbacks.js';
+import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from './layout/setbacks.js';
+import { openSetbacks } from './setbackTapes.js';
+import { placeHeights } from './netK.js';
+import { rawHeights } from './fieldK.js';
 import { gunzip, idBytes, openWords, Pieces } from './gunzip.js';
 
 const BASE = 'assets/real/';
@@ -152,10 +155,11 @@ export function toLocal(meta, lat, lon) {
   return [E * Math.cos(th) - N * Math.sin(th), -(E * Math.sin(th) + N * Math.cos(th))];
 }
 // uint16 per sample, (h + 200) * 8, delta-coded along each row
-function decodeHeights(bytes, n) {
-  const u = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n), H = new Float32Array(n * n);
+// (sea: { sp, wl }, the coarse square's: its flat sea carved too, carveFlatSea. In compiled code where there is any: netK.js, the same bits)
+function decodeHeights(bytes, n, sea = null) {
+  const u = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n), K = placeHeights(u, n, sea && { ...sea, ...SEA }); if (K) return K[0]; const H = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } }
-  return H;
+  if (sea) carveFlatSea({ n, H, sp: sea.sp }, sea.wl); return H;
 }
 async function get(url, kind) {
   const r = await fetch(url);
@@ -210,7 +214,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
     createImageBitmap(farB, texSize < 4096 ? fit : {}), createImageBitmap(coverB, opt),
   ]);
   const fineZ = meta.fine ? await get(dir + meta.fine) : null; // (the measured ground's fine residuals, #603: fineGround.js; only with the place's switch on)
-  const D = new RealData(loc, meta, decodeHeights(await gunzip(hiZ), meta.hi.n), decodeHeights(await gunzip(farZ), meta.far.n), hiBmp, farBmp, coverBmp, osm);
+  const D = new RealData(loc, meta, decodeHeights(await gunzip(hiZ), meta.hi.n), decodeHeights(await gunzip(farZ), meta.far.n, { sp: meta.far.size / (meta.far.n - 1), wl: meta.water ?? loc.water }), hiBmp, farBmp, coverBmp, osm);
   if (fineZ) D.fine = decodeFine(await gunzip(fineZ), D.hi);
   const structs = meta.structures ? await get(dir + meta.structures, 'json') : null; // (the mapped structures: what OSM tags each tunnel, #603 step 4: tools/roads/structures.py; only with the switch on)
   if (structs) D.structures = structs;
@@ -227,7 +231,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
   { const ix = layIx && (await layIx); if (ix) D.layout = { index: ix, dir: dir + 'layout/', pre: (await layPre) || new Map() }; } // (none baked here: null; the chunks themselves stream in: layout/runtime.js, the start's already here)
   // the baked setbacks (#294): only if they were baked against this layout (else realCity.js works them out as before)
-  if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(idBytes(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = decodeSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
+  if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(idBytes(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = openSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
   if (statueB) try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(statueB, '')).scene; } catch (e) { console.warn('[landmarks] statue model', e); }
   D.key = key;
   cache.get(id)?.dispose();
@@ -247,6 +251,8 @@ export function realData(loc) { return cache.get(loc.id) || null; }
 // Here it gets a sea floor the way the bake does the detailed square's: big flat runs at the water level (small ones
 // are low ground: left alone) sink under it, deeper further from the nearest dry sample (chamfer distance, 2 passes).
 // Exported for any other grid of real heights (streamed ones past the squares have the same flat sea).
+// (its text is a worker's source too, geostream.js; SEA: its own numbers, for the compiled one)
+const SEA = { k: 0.05, dmax: 25, minRun: 64 };
 export function carveFlatSea(G, wl, k = 0.05, dmax = 25, minRun = 64) {
   const n = G.n, H = G.H, N = n * n, flat = new Uint8Array(N); // 1: at the water level; then 2: in a big run (sea), 3: being filled, 4: in a small run
   let any = false;
@@ -289,8 +295,7 @@ class RealData {
     this.loc = loc; this.meta = meta; this.osm = osm;
     this.gain = loc.satGain ?? GAIN; this.gainS = Math.pow(this.gain, 1 / 2.2); // (per place: aerial photos come brighter than Sentinel-2)
     this.hi = { ...meta.hi, H: hiH, sp: meta.hi.size / (meta.hi.n - 1) };
-    this.far = { ...meta.far, H: farH, sp: meta.far.size / (meta.far.n - 1) };
-    carveFlatSea(this.far, meta.water ?? loc.water); // (the open sea off New York is flat at 0 m in this square: see carveFlatSea)
+    this.far = { ...meta.far, H: farH, /* (its flat sea carved: the open sea off New York is flat at 0 m in this square, see carveFlatSea) */ sp: meta.far.size / (meta.far.n - 1) };
     this.hiBmp = hiBmp; this.farBmp = farBmp;
     // CPU copies of the imagery for vertex colours (far terrain, grass tint, roofs): 2048 px is plenty
     this.hiPx = { ...meta.hi, n: 2048, d: pixels(hiBmp, 2048) };
@@ -550,16 +555,16 @@ class RealData {
   }
   // the plazas (roadnet.js plazas) inside the core, off the airport and the stunt sites: [{ cls, surf, ring, bb }]
   plazaList(w) {
-    const lim = w.half - 50, out = [];
+    const lim = w.half - 50, some = [], P = [];
     for (const A of plazas(this.roadnet)) {
       const r = A.ring; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
       if (x0 < -lim || z0 < -lim || x1 > lim || z1 > lim || KEEP_PARTS.some(([a0, a1, b0, b1]) => x1 > a0 - KEEP_M && x0 < a1 + KEEP_M && z1 > b0 - KEEP_M && z0 < b1 + KEEP_M)) continue;
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (inStuntCut(w.stuntPlan, cx, cz)) continue;
-      let wet = w.rawHeight(cx, cz) < w.waterLevel + 0.6; for (let i = 0; i < r.length && !wet; i += 2) wet = w.rawHeight(r[i], r[i + 1]) < w.waterLevel + 0.6; if (wet) continue; // (a quay or a pier's square, out over the water: the water there, not paving)
-      out.push({ ...A, bb: [x0, z0, x1, z1] });
+      some.push([{ ...A, bb: [x0, z0, x1, z1] }, P.length / 2]); P.push(cx, cz); for (const v of r) P.push(v);
     }
-    return out;
+    const H = rawHeights(w, P), wl = w.waterLevel + 0.6; /* (every one's ground in one call: fieldK.js) */
+    return some.filter(([A, a]) => { for (let i = a, e = a + 1 + A.ring.length / 2; i < e; i++) if (H[i] < wl) return false; return true; }).map(([A]) => A); // (a quay or a pier's square, out over the water: the water there, not paving)
   }
   // the mapped roads as plain lists (landStart: where 'On the road' starts): [{ cls, width, bridge, baked, pts: [[x, z]] }],
   // and the road tunnels' centre lines ([[x, z]] each)

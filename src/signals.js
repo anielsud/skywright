@@ -5,6 +5,7 @@
 // colours set every frame).
 import * as THREE from 'three';
 import { KIND } from './layout/format.js';
+import { crossing } from './netK.js';
 
 const GRID = 250; // (m: the junctions' cells, update)
 const G = 18, A = 3, R = 2, CYCLE = 2 * (G + A + R); // seconds: green, amber, all red (per group)
@@ -64,22 +65,26 @@ function corner(c, lanes, key, pieces) {
   return best || most;
 }
 
+// (a signal's junction, its heads made when it's first near the camera)
+class Node { constructor(M, q, make) { this.key = M.key[q]; this.x = M.p[q * 4]; this.y = M.p[q * 4 + 1]; this.z = M.p[q * 4 + 2]; this.off = M.p[q * 4 + 3]; this._q = q; this._make = make; } get heads() { return (this._heads ??= this._make(this._q)); } }
 export class Signals {
   constructor(graph, { city = false, layout = null } = {}) {
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
     this.nodes = new Map(); // node key -> { key, x, y, z, off, heads: [{ yaw, group }], px, pz (the pole, once placed) }
-    if (!city) return;
+    if (!city) { graph?.K?.done(); return; }
     /* (from the graph's columns, roadLanes.js: a node's lanes are made into objects only when its pole is placed or a car asks) */
     const g = (this.graph = graph), into = (this.into = graph.into), { road, a, b, fwd, piece, to } = g.col, { start, x: X, y: Y, z: Z } = g.C, out = g.out, seen = new Uint8Array(g.slots), LEG = [0, 0, 0];
-    this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
     const yawOf = (i) => { const s = start[road[i]], f = fwd[i], p = s + (f ? b[i] : a[i]), q = s + (f ? Math.max(a[i], b[i] - 1) : Math.min(b[i], a[i] + 1)); return Math.atan2(X[p] - X[q], Z[p] - Z[q]); };
+    const M = g.K?.signals(); /* (compiled: kern/net.h signals, the same as below) */
+    if (M) { this.group = M.group; const make = (q) => { const s = into.start[g.slot(M.key[q])]; return Array.from(M.g.subarray(M.at[q], M.at[q + 1]), (group, i) => ({ yaw: yawOf(into.at[s + i]), group })); }; for (let q = 0; q < M.n; q++) this.nodes.set(M.key[q], new Node(M, q, make)); return; }
+    this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
     for (let l = 0; l < g.n; l++) {
       const key = to[l], s = g.slot(key); if (!(key >= 0) || seen[s]) continue; seen[s] = 1; // (a junction's node, not a dead end: laneGraph.js)
       const i0 = into.start[s], i1 = into.start[s + 1];
       let n = 0, four = false; for (const T of [into, out]) for (let i = T.start[s]; i < T.start[s + 1] && !four; i++) { const p = piece[T.at[i]]; let k = 0; while (k < n && LEG[k] !== p) k++; if (k === n) { if (n === 3) four = true; else LEG[n++] = p; } }
       if (!four) continue; // (a crossroads: the lanes there of four pieces of road or more, one-way or two-way)
-      const y0 = yawOf(into.at[i0]), ax = (y) => { const d = Math.abs(Math.atan2(Math.sin(y - y0), Math.cos(y - y0))); return d < Math.PI / 4 || d > (3 * Math.PI) / 4 ? 0 : 1; };
-      const groups = [0, 0], heads = []; for (let i = i0; i < i1; i++) { const yaw = yawOf(into.at[i]), group = ax(yaw); heads.push({ yaw, group }); groups[group]++; }
+      const y0 = yawOf(into.at[i0]);
+      const groups = [0, 0], heads = []; for (let i = i0; i < i1; i++) { const yaw = yawOf(into.at[i]), group = crossing(yaw, y0); heads.push({ yaw, group }); groups[group]++; }
       if (!groups[0] || !groups[1]) continue; // (a fork, not a crossroads)
       for (let i = i0; i < i1; i++) this.group[into.at[i]] = heads[i - i0].group;
       const e = into.at[i0], p = start[road[e]] + (fwd[e] ? b[e] : a[e]), h = ((String(key).length + 1) * 7.13 + key * 0.6180339) % 1; // (as from its old key, 'n' + id)

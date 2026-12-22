@@ -65,6 +65,21 @@ EX(grid) int grid(const Place* P, double gx, double gz, double sx, double sz, in
   }
   return miss;
 }
+// World.rawHeight at n points (x, z pairs), each as it is worked out, on doubles; NaN where it is the page's to say. How many of those
+EX(points) int points(const Place* P, const double* p, int n, double* o) {
+  const Sq &H = P->hi, &F = P->far; const Fine& R = P->fine; int miss = 0;
+  for (int i = 0; i < n; i++) {
+    const double x = p[i * 2], z = p[i * 2 + 1], e = lo(lo(x - H.x0, H.x0 + H.size - x), lo(z - H.z0, H.z0 + H.size - z)); double h; auto hiAt = [&] { return sample(H, sqAx(x, H.x0, H), sqAx(z, H.z0, H)) + (R.on ? fineAt(R, fineAx(x, R.x0, R.sp), fineAx(z, R.z0, R.sp)) : 0); };
+    if (e >= P->edge) h = hiAt();
+    else {
+      if (lo(lo(x - F.x0, F.x0 + F.size - x), lo(z - F.z0, F.z0 + F.size - z)) < P->band) { o[i] = __builtin_nan(""); miss++; continue; }
+      const double f = sample(F, sqAx(x, F.x0, F), sqAx(z, F.z0, F));
+      if (e > 0) h = f + (hiAt() - f) * smooth(0, P->edge, e); else if (f < P->liftTo) { o[i] = __builtin_nan(""); miss++; continue; } else h = f;
+    }
+    o[i] = levelled(P->lev, x, z, h);
+  }
+  return miss;
+}
 // the fine residuals (fineGround.js fineAt) at such a grid
 EX(fineGrid) void fineGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, float* out) {
   areset(); const Fine& R = P->fine; FAx* C = anew<FAx>(ni); for (int i = 0; i < ni; i++) C[i] = fineAx(gx + (i0 + i) * sp, R.x0, R.sp);
