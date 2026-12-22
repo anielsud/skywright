@@ -1,7 +1,7 @@
 // Renderer diagnostics' run (#642): one tap in Settings > Developer puts a plane over Midtown, waits for the city to finish
 // loading, times gfxDiag.js's short experiments, puts everything back, shows a results screen and sends one analytics
 // event, gfx_diag (tools/analytics/gfx_diag.py prints it on the Mac). (It also flew New against Classic, until Classic
-// went: gfx_compare in older records. To be reworked for prices per feature at each quality when they are next needed.)
+// went: gfx_compare in older records.)
 //
 // Loaded only when the button is pressed or a run is in progress (main.js: a run's record in localStorage), so the
 // game's normal frame path has none of this: every hook below is installed on the run's own objects (the flight's
@@ -9,7 +9,7 @@
 //
 // The run (state in localStorage 'skywright.gfxCompare', so it survives the restarts and an app that is closed):
 //   begin     the battery checked (under 20% and not charging: refused), the player's settings, vehicle and flight
-//             set-up saved, Low written, restart.
+//             set-up saved, the first pass's quality written, restart. Each pass ends with a restart into the next.
 //   the pass  (resume, at the next start) the hangar loads a stock plane and a free flight starts at New York at noon.
 //             The plane is put at the route's start before the first frame, held there 8 s once the loading screen has
 //             gone, and on until the city has finished loading (HOLD below, gfxDiag.js cityLoaded); then the
@@ -32,10 +32,10 @@ import * as THREE from 'three';
 import { toLocal } from './realworld.js';
 import { FB } from './frameBudget.js';
 import { VERSION, COMMIT } from './version.js';
-import { cityLoaded } from './gfxDiag.js';
+import { cityLoaded, PASSES } from './gfxDiag.js';
 
 const KEY = 'skywright.gfxCompare', SETTINGS = 'skywright.settings', SAVED = ['skywright.settings', 'skywright.current', 'skywright.flight'];
-const PLAN = [{ tag: 'N', renderer: 'new' }];
+const PLAN = PASSES.map((p) => ({ ...p, renderer: 'new' })); /* (one pass a quality) */
 const planOf = () => PLAN;
 const NAME = () => 'Renderer diagnostics';
 const STALE_MS = 3 * 60e3, PASS_MS = 7 * 60e3, WARM_S = 8, MARK_S = 5, LONG_MS = 50, MIN_BATTERY = 0.2;
@@ -43,7 +43,7 @@ const CFG = { location: 'nyc', online: false, mode: 'free', start: 'air', time: 
 /* (the watchdogs: STALL_S s with the game's clock still (not hidden); a segment over OVER x the route's length; the
    hangar and the loading screen given HANGAR_MS / LOAD_MS) */
 const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, BEAT_S = 5, BEATS = 40, LOG_MAX = 80, PAUSES_MAX = 20;
-export const DIAG_MINUTES = 4; /* (about; main.js GFX_DIAG_MIN labels its button with the same) */
+export const DIAG_MINUTES = 8; /* (about; main.js GFX_DIAG_MIN labels its button with the same) */
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -67,7 +67,7 @@ function restore(st) {
 }
 function writePass(st) {
   const P = planOf(st)[st.i]; let s = {}; try { s = JSON.parse(st.orig[SETTINGS] || '{}') || {}; } catch { s = {}; }
-  s.renderer = P.renderer; s.quality = 'low'; s.v = Math.max(3, s.v || 0); /* (main.js moves a record without v onto Auto) */
+  s.renderer = P.renderer; s.quality = P.quality; s.resolution = '1'; /* (one picture size at every quality, and never changed for the frame rate) */ s.v = Math.max(3, s.v || 0); /* (main.js moves a record without v onto Auto) */
   ls.set(SETTINGS, JSON.stringify(s));
 }
 const note = (st, line) => { st.log.push(String(line).slice(0, 400)); if (st.log.length > LOG_MAX) st.log.splice(1, st.log.length - LOG_MAX); };
@@ -113,7 +113,7 @@ export async function begin(api, opts = {}) {
   if (bat && bat.level < MIN_BATTERY && !bat.charging) { info(`The battery is at ${Math.round(bat.level * 100)}%. A nearly flat battery slows the tablet down and spoils the numbers: plug in the charger (or charge it above ${MIN_BATTERY * 100}%) and try again.`); return 'battery'; }
   const steps = (await import('./gfxDiag.js')).STEPS;
   const go = opts.yes || await new Promise((res) => {
-    const what = `<p>Holds a plane over Midtown New York at Low quality, waits there for the city to finish loading, then runs ${steps} short experiments with the plain view measured between them (each a few seconds: other frame policies, a smaller canvas, parts of the world hidden or frozen, another draw order), plus a short flight. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`;
+    const what = `<p>Holds a plane over Midtown New York at each quality in turn (Low, Medium, High, Ultra; the game restarts between them), waits for the city to finish loading, and times ${steps} short views: the picture as it is, with fewer pixels, and on Ultra with one feature changed at a time. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`;
     const d = panel(`<h2 style="margin:0 0 8px">${name}</h2>${what}<p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
     d.querySelector('#gfxcmp-go').onclick = () => { d.remove(); res(true); }; d.querySelector('#gfxcmp-no').onclick = () => { d.remove(); res(false); };
   });
@@ -140,7 +140,7 @@ export async function resume(api) {
   const ctx = (live = new Guard(api, P));
   const stop = (how = 'the Stop button') => { const s = load(); if (s && !s.done) { note(s, `${P.tag} stopped by hand (${how})`); if (ctx.watch) s.diag = ctx.watch.diagnose(`stopped from ${how}`); abort(s, `stopped from ${how}`); } };
   ctx.stop = stop; ctx.install();
-  showBanner(`${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${P.renderer === 'new' ? 'New' : 'Classic'}): starting`, () => stop());
+  showBanner(`${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${P.quality}): starting`, () => stop());
   /* (in the background: the numbers are spoilt and the app may be killed. The settings go back at once; back in front,
      a restart: the results in the hangar) */
   const hide = () => { const s = load(); if (!s || s.id !== st.id) return;
@@ -169,9 +169,9 @@ export async function resume(api) {
 
 // ---------- one pass ----------
 async function runPass(api, st, P, ctx) {
-  const S = window.__sky, t00 = performance.now(), isNew = S.gfx.renderer === 'new', out = { renderer: S.gfx.renderer, tag: P.tag };
+  const S = window.__sky, t00 = performance.now(), isNew = S.gfx.renderer === 'new', out = { renderer: S.gfx.renderer, tag: P.tag, quality: P.quality, tier: null };
   const PLAN = planOf(st), diagRun = st.kind === 'diag', DG = diagRun ? await import('./gfxDiag.js') : null;
-  const setText = (t) => { if (banner && !ctx.dead) banner.querySelector('#gfxcmp-t').textContent = `${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${isNew ? 'New' : 'Classic'}): ${t}`; };
+  const setText = (t) => { if (banner && !ctx.dead) banner.querySelector('#gfxcmp-t').textContent = `${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${P.quality}): ${t}`; };
   const alive = () => { if (ctx.dead) throw new Error('stopped'); };
   while (!(S.hangar && S.presets?.length && !document.getElementById('splash') && api.state() === 'hangar')) { alive(); if (performance.now() - t00 > HANGAR_MS) throw new Error(`the hangar did not come up in ${HANGAR_MS / 1000} s`); await sleep(100); }
   // the New layers' ids: the registry (Classic loads it only here, to read the ids)
@@ -179,7 +179,6 @@ async function runPass(api, st, P, ctx) {
   if (isNew) { await S.gfx.core.ready; if (!S.gfx.core.loop) throw new Error('the render core did not start: ' + S.gfx.core.failed); S.gfx.core.loop.gfx.framePolicy(); /* (G1: the core's default policy, its own fences at depth 2) */ }
   { const L = await import('./gfx/layers.js'); await import('./gfx/layers/index.js'); ids = L.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id); }
   out.layers = ids;
-  if (DG && isNew) DG.trackOrders(S.gfx.core.loop.gfx); /* (the diagnostic's draw-order experiments: every drawable's order from now on, before the flight's layers are made) */
   const up = isNew ? new S.diag.constructor(S.gfx.core.gl).up : S.diag.up; /* (uploads: the Diag counts the game's context; in New the core's, counted the same way by a Diag made on it) */
   // a stock plane (the first preset that is a plane), the player's vehicle saved in st.orig
   const plane = S.presets.find((d) => { try { const a = S.analyze(d); return !a.car && !a.boat && !a.heli && !a.rocket && !a.bike; } catch { return false; } }) || S.presets[0];
@@ -188,7 +187,7 @@ async function runPass(api, st, P, ctx) {
   setText('loading New York');
   const tGo = performance.now(); S.startFlight(CFG);
   let F = null; while (!(F = S.F)) { alive(); if (performance.now() - tGo > LOAD_MS) throw new Error(`no flight ${LOAD_MS / 1000} s after its start`); await frames(); }
-  const route = makeRoute(F.world); out.route = route.info;
+  out.tier = F.world.qName; const route = makeRoute(F.world); out.route = route.info;
   const fly = { mode: 'hold', t0: 0, T: route.T, seg: null, pace: null, holdT: DG ? DG.A_T : 0 }; /* (the diagnostic: held at its first pose from the start) */
   const ac = F.ac, step0 = ac.step;
   const W = (ctx.watch = new Watch(S, api, ctx, st, P, F, ac, route, fly, setText, out));
@@ -211,7 +210,7 @@ async function runPass(api, st, P, ctx) {
     setText('warming up'); const t0 = performance.now(); while (performance.now() - t0 < WARM_S * 1000) { alive(); await frames(); }
     out.warm = M.warm.take(); M.warm = null;
     const player = api.paceMode();
-    { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
+    { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, isNew, up, setText, alive, ids, quality: P.quality }); } finally { S.pacer.mode = player; } }
   } finally { M?.uninstall(); W.stop(); }
   out.pauses = W.pauses; out.dialogs = W.dialogs;
   out.device = device(S, isNew); out.battery = await battery(); out.ms = Math.round(performance.now() - t00); out.ended = Date.now();

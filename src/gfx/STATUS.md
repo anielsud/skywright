@@ -4,6 +4,32 @@ What state it is in, newest first; below that, the record of the port at Low (me
 matches, what does not and why, what the JavaScript round the core costs per frame, and the faults. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
+## What each feature costs (#642, 2026-12-21; the numbers Medium and High are to be made from)
+
+Settings > Developer > **Renderer diagnostics** (`src/gfxDiag.js`; about 8 minutes) now flies every quality in turn at one picture
+size, then changes one Ultra feature at a time. Read it: `python3 tools/analytics/gfx_diag.py --device <id>`; run it here:
+`python3 tools/test/gfxdiag.py --out r.json`, then `--file r.json`.
+
+MacBook, M1 Pro, 1512x860, New York at noon, the city loaded; GPU timer, ms a frame. Two runs; A: 150 m up, B: street level.
+
+| Ultra, one thing changed | A saves | B saves |
+|---|---|---|
+| (the whole frame) | 17.5 | 15.6 |
+| no shadows | 5.4 | 2.4-3.3 |
+| High's shadows instead | 1.6-1.7 | 0.6-1.0 |
+| Medium's shadows instead | 2.6 | 1.6 |
+| no trees or grass | 3.8 | 3.0-3.6 |
+| no bloom, grade, FXAA | 2.6 | 2.9-3.1 |
+| no street furniture | 1.6-1.7 | 0.8-0.9 |
+| no wall relief | 0.9 | 0.8-1.4 |
+| no occlusion | 0.9 | 0.6-0.7 |
+| sun shafts (added) | 0.4-0.5 | 0.4 |
+| no paving; no sky light on walls | 0 | 0-0.1 |
+
+Half the pixels saves about 2.3-2.9 ms: 25-37% of the frame is pixels, the rest geometry and passes. High is about 14.4 / 12.0, Medium
+10.0 / 9.1 and Low 4.8 / 4.1, upper limits: with time to spare this GPU slows its clock. The tablet has no GPU timer and is read by its
+drawn frames; not run there yet.
+
 ## Ultra has what it was missing (#642, 2026-12-21)
 
 Everything Ultra had in Classic, and the holes at High, is drawn by the core now:
@@ -1570,6 +1596,8 @@ last of the opaque draws (47), then blended. Within a channel Filament sorts by 
 back, then material. Not confirmed from the GL stream that the sky draws last (draws were not mapped to layers).
 
 ### What the diagnostic decides
+
+(The run as it was then, New against Classic; today's: "What each feature costs", at the top.)
 
 Settings > Developer > **Renderer diagnostics** (src/gfxDiag.js through gfxCompare.js's run; result:
 `python3 tools/analytics/gfx_diag.py --device <id>`). New, then Classic restricted to New's layers; each experiment
