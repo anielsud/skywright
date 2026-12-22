@@ -21,7 +21,7 @@ import { NET_CODE, netData, netBakeWanted } from './netBake.js';
 import { decodeFine, fineAt } from './fineGround.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
 import { overlayKey, hashBytes, SETBACK_CODE, decodeSetbacks, setbacksHeader } from './layout/setbacks.js';
-import { gunzip, idBytes, openWords } from './gunzip.js';
+import { gunzip, idBytes, openWords, Pieces } from './gunzip.js';
 
 const BASE = 'assets/real/';
 const GAIN = 1.35, DESHADE = 0.3; // imagery brightness (linear, loc.satGain overrides) and how much of its baked-in shading to remove (shaders.js)
@@ -219,7 +219,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
   // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
   D.stream.prime();
-  { const b = await gunzip(roadsZ); D.roadnet = decodeRoadnet(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } // every road, with its junctions (roadnet.js)
+  { const P = Pieces.of(roadsZ); D.roadnet = P ? decodeRoadnet(P.out.buffer, (a, b) => P.need(a, b)) : decodeRoadnet((await gunzip(roadsZ)).buffer); } // every road, with its junctions (roadnet.js; opened by network() and roadList(): with the network baked only its plazas are wanted)
   // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
   if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc, fineZ, structs), code: code && !code.includes(null) ? code : null, bytes: null };
     if (netZ) try { const z = await netZ; if (z) D.net.bytes = await gunzip(z); } catch (e) { console.warn('[net]', e); } }
@@ -477,7 +477,7 @@ class RealData {
   // Tunnels too (rd.tunnel: graded under the ground, roads.js; drawn as tubes). No fields, no rail line.
   network(w) {
     const MINOR_STEP = Math.max(12, (this.loc.roads || {}).step || 8);
-    const lim = w.half + 300, roads = [], kinds = ['highway', 'main', 'main', 'street'], R = this.roadnet;
+    const lim = w.half + 300, roads = [], kinds = ['highway', 'main', 'main', 'street'], R = this.roadnet; R.all();
     const spans = (this.osm.bridges || []).map((b) => ({ ax: b.a[0], az: b.a[1], dx: b.b[0] - b.a[0], dz: b.b[1] - b.a[1] }));
     const step = (this.loc.roads || {}).step || 8;
     const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !inAirport(x, z, KEEP_M) && !inStuntCut(w.stuntPlan, x, z); // (inside the core, off the game's airport, not across a stunt site)
@@ -564,7 +564,7 @@ class RealData {
   // the mapped roads as plain lists (landStart: where 'On the road' starts): [{ cls, width, bridge, baked, pts: [[x, z]] }],
   // and the road tunnels' centre lines ([[x, z]] each)
   roadList() {
-    const R = this.roadnet, out = [], tunnels = [];
+    const R = this.roadnet, out = [], tunnels = []; R.all();
     for (let k = 0; k < R.ways; k++) {
       const W = way(R, k), pts = []; for (let i = 0; i < W.n; i++) pts.push([R.x[W.s + i], R.z[W.s + i]]);
       if (W.tunnel) tunnels.push({ pts, width: W.width }); else out.push({ cls: W.cls, width: W.width, bridge: W.bridge, baked: !!W.ys, pts });

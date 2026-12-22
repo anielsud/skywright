@@ -21,6 +21,7 @@
 //   header.extra: road index -> its other values (gate, to, cutEnds, skew, mouthG, approach)
 import * as THREE from 'three';
 import { hashBytes } from './layout/setbacks.js';
+import { idBytes } from './gunzip.js';
 
 export const NET_V = 1; // (bump with any change to the format)
 // what works the network out: its text is part of the key (fetched at load, as the setbacks' code is: layout/setbacks.js)
@@ -45,7 +46,7 @@ const LOC0 = new Map();
 export const locJSON = (loc) => LOC0.get(loc.id) ?? (LOC0.set(loc.id, JSON.stringify({ ...loc, img: undefined })), LOC0.get(loc.id));
 export function netData(roadsZ, hiZ, meta, osm, loc, fineZ = null, structs = null) { /* (structs: the mapped structures, where meta names them: realworld.js) */
   const t = JSON.stringify([meta, osm?.rails, osm?.bridges]) + locJSON(loc) + (structs ? JSON.stringify(structs) : '');
-  return [new Uint8Array(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t), ...(fineZ ? [new Uint8Array(fineZ)] : [])].map((b) => hashBytes(b)).join('');
+  return [idBytes(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t), ...(fineZ ? [new Uint8Array(fineZ)] : [])].map((b) => hashBytes(b)).join('');
 }
 // the bake wanted (with the layout; ?netbake=0 or SKY_NETBAKE=0: worked out at load, for comparisons; the bakes never load it)
 export const netBakeWanted = () => globalThis.SKY_NETBAKE ?? !((typeof process !== 'undefined' && process.env?.SKY_NETBAKE === '0') || (typeof location !== 'undefined' && /[?&]netbake=0\b/.test(location.search || '')));

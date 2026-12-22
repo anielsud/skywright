@@ -1,14 +1,15 @@
-// Packs city.bin.gz and farcity.bin.gz in pieces, so the game opens only those it wants (src/gunzip.js Pieces): one gzip after
+// Packs roads.bin.gz, city.bin.gz and farcity.bin.gz in pieces, so the game opens only those it wants (src/gunzip.js Pieces): one gzip after
 // another in one file, which any gunzip still reads as one (their contents and every offset in them are as they were). The first
 // piece is the header; its gzip header's extra field (id 'SK') holds the table: bytes packed, bytes, CRC-32 a piece.
-//   city.bin: a tile's tall records, its low ones. farcity.bin: a tile's low boxes, its tall ones; a relief group.
+//   roads.bin: the ways, the plazas. city.bin: a tile's tall records, its low ones. farcity.bin: a tile's low boxes, its tall ones; a relief group.
 //
-//   node tools/bake/pieces.mjs [place ...]   (after a new city.bin.gz (tools/realworld/city.py, demground.py) or farcity.bin.gz
+//   node tools/bake/pieces.mjs [place ...]   (after a new roads.bin.gz (tools/realworld/bake.py), city.bin.gz (tools/realworld/city.py, demground.py) or farcity.bin.gz
 //     (tools/bake/farcity.mjs): they write them whole). Files keyed to city.bin.gz's bytes whose key was today's are given its new one.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { readRec } from '../../src/cityBuild.js';
+import { decodeRoadnet } from '../../src/roadnet.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 // raw: the whole; cuts: where pieces start (bytes; 0 is one anyway)
@@ -27,13 +28,17 @@ export function cityCuts(raw) {
   for (const t of H.tiles) { let k = t[2]; cuts.push(o + k * 2); for (let r = 0; r < t[3]; r++) { readRec(U, S, k, H.q, 0, 0, R); k = R.next; } cuts.push(o + k * 2); }
   return cuts;
 }
+export function roadCuts(raw) { const b = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), R = decodeRoadnet(b); return [4 + raw.readUInt32LE(0), ...(R.ax ? [R.ax.byteOffset] : [])]; }
 export function farCuts(raw) { const [H, o] = head(raw), cuts = [o]; for (const t of H.tiles) cuts.push(o + t[2] * 2, o + (t[2] + t[3] * 10) * 2); for (const g of H.relief) cuts.push(o + g[3] * 2); return cuts; }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { idBytes } = await import('../../src/gunzip.js'), { hashBytes, setbacksHeader, overlayKey, SETBACK_CODE } = await import('../../src/layout/setbacks.js'), { farCityKey } = await import('./farcityKey.mjs');
   const mb = (b) => (b.length / 1e6).toFixed(2), code = SETBACK_CODE.map((f) => readFileSync(REPO + f, 'utf8'));
-  for (const id of process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(REPO + 'assets/real').filter((d) => existsSync(`${REPO}assets/real/${d}/city.bin.gz`))) {
-    const d = `${REPO}assets/real/${id}/`, was = readFileSync(d + 'city.bin.gz'), raw0 = gunzipSync(was), now = pack(raw0, cityCuts(raw0)); writeFileSync(d + 'city.bin.gz', now); console.log(`${id} city.bin.gz: ${mb(was)} -> ${mb(now)} MB, ${idBytes(now).length} bytes name it`);
+  for (const id of process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(REPO + 'assets/real').filter((d) => existsSync(`${REPO}assets/real/${d}/roads.bin.gz`))) {
+    const d = `${REPO}assets/real/${id}/`;
+    { const z = readFileSync(d + 'roads.bin.gz'), raw = gunzipSync(z), now = pack(raw, roadCuts(raw)); writeFileSync(d + 'roads.bin.gz', now); console.log(`${id} roads.bin.gz: ${mb(z)} -> ${mb(now)} MB${z.equals(now) ? '' : ' (the network bake is keyed to it: then restamp.mjs ' + id + ')'}`); }
+    if (!existsSync(d + 'city.bin.gz')) continue;
+    const was = readFileSync(d + 'city.bin.gz'), raw0 = gunzipSync(was), now = pack(raw0, cityCuts(raw0)); writeFileSync(d + 'city.bin.gz', now); console.log(`${id} city.bin.gz: ${mb(was)} -> ${mb(now)} MB, ${idBytes(now).length} bytes name it`);
     /* a key made of the old file's bytes -> the new one's, the same length */
     const rekey = (raw, old, key) => { const i = raw.indexOf(`"${old}"`); if (i < 0) throw new Error(`${id}: key ${old} not found`); raw.write(`"${key}"`, i); return raw; };
     if (existsSync(d + 'farcity.bin.gz')) { const raw = gunzipSync(readFileSync(d + 'farcity.bin.gz')), k = head(raw)[0].key, ok = farCityKey(was) === k; console.log(`  farcity.bin.gz: ${ok ? 'its key is now this city.bin\'s' : 'STALE before this: its key left'}`); if (ok) rekey(raw, k, farCityKey(now)); const z = pack(raw, farCuts(raw)); writeFileSync(d + 'farcity.bin.gz', z); console.log(`  farcity.bin.gz: ${mb(z)} MB`); }

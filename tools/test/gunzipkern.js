@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync, gunzipSync, gzipSync, constants } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { gunzip, idBytes, openWords, Pieces } from '../../src/gunzip.js';
+import { decodeRoadnet, plazas } from '../../src/roadnet.js';
 import { WASM } from '../../vendor/kern/inflate.js';
 import { instance } from '../../src/kernMod.js';
-import { cityCuts, farCuts, pack } from '../bake/pieces.mjs';
+import { cityCuts, farCuts, pack, roadCuts } from '../bake/pieces.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), nyc = (f) => readFileSync(`${REPO}assets/real/nyc/${f}`);
 export const nodeSuite = { files: ['src/gunzip.js', 'src/kernMod.js', 'kern/inflate.cpp', 'vendor/kern/inflate.js', 'tools/bake/pieces.mjs', 'tools/test/gunzipkern.js', 'assets/real/nyc/city.bin.gz', 'assets/real/nyc/farcity.bin.gz'], headless: true };
@@ -34,6 +35,9 @@ export async function runCase(c) {
     const X = Uint8Array.from(P); X[X.length - 3000] ^= 255; let threw = false; try { await gunzip(X); } catch { threw = true; } ok('a broken piece is said to be', threw);
     return out;
   }
+  { const z = nyc('roads.bin.gz'), raw = gunzipSync(z), P = Pieces.of(z), A = decodeRoadnet(new Uint8Array(raw).buffer), B = P && decodeRoadnet(P.out.buffer, (a, b) => P.need(a, b));
+    ok('roads.bin.gz: in pieces, cut where the game reads', P && String(Array.from(P.at)) === String([0, ...roadCuts(raw), raw.length]), P ? `${P.n} pieces` : 'packed whole');
+    ok('roads.bin.gz: its plazas, the ways not opened', P && JSON.stringify(plazas(B)) === JSON.stringify(plazas(A)) && P.in.join('') === '101', P?.in.join('')); B?.all(); ok('roads.bin.gz: every byte', P && same(P.out, raw)); }
   for (const [f, tag, cut] of [['city.bin.gz', 'SKC1', cityCuts], ['farcity.bin.gz', 'SKF1', farCuts]]) {
     const z = nyc(f), raw = gunzipSync(z), hl = raw.readUInt32LE(4), all = new Uint16Array(raw.buffer.slice(raw.byteOffset + 8 + hl, raw.byteOffset + raw.length)), W = await openWords(z, tag), P = Pieces.of(z);
     ok(`${f}: in pieces, cut where the game reads`, P && String(Array.from(P.at)) === String([...new Set([0, ...cut(raw), raw.length])].sort((a, b) => a - b)), P ? `${P.n} pieces` : 'packed whole: run node --import ./tools/test/node/setup.mjs tools/bake/pieces.mjs nyc');
