@@ -229,3 +229,13 @@ EX(piece) void piece(const Attr* a, const void* ix, int w, int n, const double* 
     for (int c = 0; c < 2; c++) { uv[o * 2 + c] = a[UV].p ? (float)rd(a[UV], i, c) : 0; if (uv1) uv1[o * 2 + c] = (float)rd(a[UV1], i, c); } if (liv) for (int c = 0; c < 3; c++) liv[o * 3 + c] = (float)rd(a[LIV], i, c);
   }
 }
+
+// ---- a far stand-in's outline (src/farLod.js hull2): the convex hull, counter-clockwise, of n points (x, y) in a row, by Andrew's
+// monotone chain; its corners' numbers in place of the points', how many
+EX(outline) int outline(double* p, int n) {
+  struct Q { double x, y; }; Q *q = (Q*)p, *h = anew<Q>(2 * n + 2); msort(q, n, [](const Q& a, const Q& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }); int m = 0;
+  auto turn = [&](const Q& o, const Q& a, const Q& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+  for (int i = 0; i < n; i++) { while (m >= 2 && turn(h[m - 2], h[m - 1], q[i]) <= 0) m--; h[m++] = q[i]; } const int lower = m - 1; Q* u = h + lower; int c = 0;
+  for (int i = n - 1; i >= 0; i--) { while (c >= 2 && turn(u[c - 2], u[c - 1], q[i]) <= 0) c--; u[c++] = q[i]; } // (the rightmost starts it: over the lower chain's last)
+  m = lower + c - 1; memcpy(q, h, m * sizeof(Q)); return m;
+}

@@ -55,3 +55,9 @@ export function joinK(pieces) {
   const f = (p, w) => new Float32Array(E.memory.buffer, p, N * w).slice();
   return { position: f(out[0], 3), normal: f(out[1], 3), uv: f(out[2], 2), ...(u1 ? { uv1: f(out[3], 2) } : {}), ...(lv ? { livPos: f(out[4], 3) } : {}) };
 }
+
+// farLod.js hull2: the convex hull of points (P: x, y, z in a row) seen along an axis, their numbers u and w: [[x, y], ...]
+export function outlineK(P, u, w) {
+  const E = mod(); if (!E) return null; E.areset(); const n = P.length / 3, p = E.aalloc(n * 16 + 16) >>> 0, q = new Float64Array(E.memory.buffer, p, n * 2); for (let i = 0; i < n; i++) { q[i * 2] = P[i * 3 + u]; q[i * 2 + 1] = P[i * 3 + w]; }
+  const m = E.outline(p, n), r = new Float64Array(E.memory.buffer, p, m * 2), H = new Array(m); for (let i = 0; i < m; i++) H[i] = [r[i * 2], r[i * 2 + 1]]; return H;
+}
