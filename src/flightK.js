@@ -95,7 +95,7 @@ function events(K, n) {
   for (let k = 0; k < n; k++) { const o = k * EVN, kind = EV[D[o]], a = Array.from(D.subarray(o + 2, o + EVN)); out.push({ kind, part: D[o + 1], a, off: kind === 'detach' ? Array.from(O.subarray(a[1], a[1] + a[2])) : null }); } return out;
 }
 // the env's World (main.js env.world), or a stand-in's own answers for what it has of its own
-function into(env, wind) {
+export function into(env, wind) {
   const w = env.world, K = w ? WorldK.of(w) : noWorld(), own = (k) => !w || Object.hasOwn(w, k), th = wind && w?.thermals || [], p = buffer(K, 'wind', 48 + th.length * 40), d = doubles(K, p, 6 + th.length * 5);
   if (wind && w?.windBase) { v3(d, 0, w.windBase); v3(d, 3, w.gust); th.forEach((t, k) => { const o = 6 + k * 5; d[o] = t.x; d[o + 1] = t.z; d[o + 2] = t.r; d[o + 3] = t.top; d[o + 4] = t.strength; }); }
   K.E.envSet(p, th.length, own('groundAt') ? 1 : 0, own('windAt') ? 1 : 0, env.surfRay ? 1 : 0); ASK.env = env; return K;

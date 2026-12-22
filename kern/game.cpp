@@ -3,6 +3,7 @@
 #include "world.h"
 #include "flight.h"
 #include "traffic.h"
+#include "people.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -87,4 +88,54 @@ EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
 EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w) { if (d) { Vehicle A = vehicleAt(d, n); S->contacts(&A, id, w); } else S->contacts(0, 0, w); }
 // birds within r of a point: struck (their places left in to)
 EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { int n = 0; const V3 p = {x, y, z}; for (int k = 0; k < S->nF; k++) { Flock& f = S->F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = S->B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; put(to + n++ * 3, b.p); } } } return n; }
+
+// ---- people (people.h). A crowd: L its looks (Looks), hot spots x, z, r, v each (n[0]) then the footways' (n[1]), clothes' colours (n[2..5]); n[6], n[7]: the
+// kinds of ground walked on, a pavement's and a footway's (bits)
+EX(crNew) Crowd* crNew(const double* L, const i32* n) {
+  Crowd* C = (Crowd*)halloc(sizeof(Crowd)); memset(C, 0, sizeof *C); memcpy(&C->L, L, sizeof(Looks)); L += sizeof(Looks) / 8; int m = (n[0] + n[1]) * 4; for (int k = 0; k < 4; k++) m += (C->nCloth[k] = n[2 + k]); double* q = (double*)halloc(m * 8); memcpy(q, L, m * 8);
+  C->hot = (Spot*)q; C->nHot = n[0]; C->ped = C->hot + n[0]; C->nPed = n[1]; q += (n[0] + n[1]) * 4; for (int k = 0; k < 4; k++) { C->cloth[k] = q; q += n[2 + k]; } C->walkable = n[6]; C->footway = n[7];
+  C->B = (Plot*)halloc(512 * sizeof(Plot)); memset(C->B, 0, 512 * sizeof(Plot)); C->T = (Tile*)halloc(1024 * sizeof(Tile)); memset(C->T, 0, 1024 * sizeof(Tile)); C->g.plot = -1; C->dirty = 1; return C;
+}
+EX(crAdd) int crAdd(Crowd* C, double x0, double z0, double size) { int k = 0; while (k < C->nB && C->B[k].on) k++; if (k == 512) return -1; if (k == C->nB) C->nB++; Plot& B = C->B[k]; B.on = 1; B.x0 = x0; B.z0 = z0; B.size = size; return k; }
+EX(crDrop) void crDrop(Crowd* C, int k) { C->drop(k); }
+EX(crWanted) int crWanted(Crowd* C, double x, double y, double z) { return C->wanted({x, y, z}); }
+// a chunk's streets to work its people out from: in d (its own block, freed when done), n[0] runs of 5 (half width, pavement, R_* bits, first point, points), n[1] points x, z, their heights,
+// n[2] junctions x, z, r, n[3] plazas' n[4] points x, z, and where each starts (n[3] + 1)
+EX(crFeed) void crFeed(Crowd* C, int plot, u32 seed, double* d, const i32* n) {
+  auto& g = C->g; g.mem = d; g.nRun = n[0]; g.nJ = n[2]; g.nA = n[3]; g.run = (Run*)d; for (int k = 0; k < n[0]; k++) { double v[5]; memcpy(v, d + k * 5, 40); g.run[k] = {v[0], v[1], (i32)v[2], (i32)v[3], (i32)v[4]}; } g.pt = d + n[0] * 5; g.h = g.pt + n[1] * 2; g.J = g.h + n[1]; g.ring = g.J + n[2] * 3;
+  double* at = g.ring + n[4] * 2; g.ringAt = (i32*)at; for (int k = 0; k <= n[3]; k++) { const i32 v = (i32)at[k]; g.ringAt[k] = v; } C->begin(plot, seed);
+}
+EX(crWork) int crWork(Crowd* C) { return C->g.plot < 0 || C->work(); } // (1: done)
+EX(crGather) void crGather(Crowd* C, double x, double y, double z) { C->gather({x, y, z}); }
+EX(crTiles) Tile* crTiles(Crowd* C) { return C->T; } // (two a chunk, near and far, 9 numbers each: where, how many, which version, box)
+EX(crFurn) Tile* crFurn(Crowd* C) { return C->furn; }
+EX(crState) int crState(Crowd* C, int q) { switch (q) { case 0: return C->nB; case 1: return C->near; case 2: return C->far; case 3: return C->people; case 4: return C->things; case 5: return C->g.plot; } return C->dirty; }
+// the people near a point, or (crHits) those the vehicle touches, or someone running (body 0) into: Mets; O[0]: how many
+EX(crAround) Met* crAround(Crowd* C, double t, double x, double z, double r) { Vec<Met> V; C->each(t, x, z, r, [&](const Met& m, float*, Plot&) { V.push(m); }); O[0] = V.n; return V.p; }
+EX(crHits) Met* crHits(Crowd* C, double t, const Body* B, double r, double x, double y, double z) {
+  Vec<Met> V; if (B) C->each(t, B->x.x, B->x.z, r + 1.5, [&](const Met& m, float*, Plot&) { if (ab(m.y - B->x.y) <= r + 2 && reach(*B, {m.x, m.y, m.z}) < 0.32) V.push(m); }); else C->each(t, x, z, 0.75, [&](const Met& m, float*, Plot&) { if (ab(m.y - y) < 1) V.push(m); }); O[0] = V.n; return V.p;
+}
+// someone out of the crowd while they're down (-> their chunk's stamp), and back in it: as they were (up 0), or where they stood up (x, y, z, heading, the time)
+EX(crHide) int crHide(Crowd* C, int plot, int i) { Plot& B = C->B[plot]; B.P[i * 16 + 10] = 0; C->moved(B); return B.stamp; }
+EX(crShow) void crShow(Crowd* C, int plot, int stamp, int i, double h, const double* up) {
+  Plot& B = C->B[plot]; if (!B.done || B.stamp != stamp) return; float* P = B.P + i * 16; P[10] = (float)h; C->moved(B); if (!up) return; const double ux = -fsin(up[3]), uz = -fcos(up[3]), sp = P[7], len = hi(P[3], 0.001);
+  P[0] = (float)up[0]; P[1] = (float)up[1]; P[2] = (float)up[2]; P[4] = (float)ux; P[5] = (float)uz; P[6] = 0; P[11] = (float)jatan2(ux, uz); if (sp > 0.001) P[8] = (float)-around1(up[4] * sp, 2 * len); // (walking on, from the start of its stretch)
+}
+// on foot: f: 1 running, 2 a jump; what is solid round them (S, T), the parked vehicle (0 none), the crowd (0 none) and its time
+EX(wkStep) void wkStep(Foot* F, double dt, double mx, double mz, int f, const Solid* S, int nS, const Trunk* T, int nT, const Body* B, Crowd* C, double t) { const Round R = {S, nS, T, nT, B}; const int n = (int)hi(1, __builtin_ceil(dt / (1.0 / 60))); for (int k = 0; k < n; k++) walk(*F, dt / n, mx, mz, f & 1, f & 2, R, C, t); }
+EX(wkExit) int wkExit(const Body* B, double x, double y, double z, const Solid* S, int nS, const Trunk* T, int nT) { return exitSpot(*B, {x, y, z}, {S, nS, T, nT, 0}); }
+EX(wkReach) double wkReach(const Body* B, double x, double y, double z) { return reach(*B, {x, y, z}); }
+EX(wkBelow) void wkBelow(double x, double z, double y) { say(below(x, z, y)); }
+// knocked over: J the body's joints, v what hit it, y how high (NaN: the hips'), hop
+EX(dlNew) Doll* dlNew(const V3* J, double vx, double vy, double vz, double y, double hop) { Doll* D = (Doll*)halloc(sizeof(Doll)); D->begin(J, {vx, vy, vz}, y, hop); return D; }
+EX(dlStep) int dlStep(Doll* D, double dt, const Solid* S, int nS, const Body* B) { return D->step(dt, {S, nS, 0, 0, B}); }
+// how far round its hips to look for walls for a frame. O: x, z, r
+EX(dlSpan) void dlSpan(Doll* D, double dt) { double r = 0, v = 0; for (int i = 0; i < NJ; i++) { r = hi(r, D->gap(PELVIS, i)); v = hi(v, len(D->x[i] - D->prev[i])); } O[0] = D->x[PELVIS].x; O[1] = D->x[PELVIS].z; O[2] = r + 1.2 + (v * 120 + 1) * lo(dt, 0.1); }
+EX(dlRise) void dlRise(Doll* D, double turn) { D->rise(turn); }
+EX(dlPose) V3* dlPose(Doll* D, int which) { return which < 0 ? D->x : D->pose[which]; }
+EX(dlState) int dlState(Doll* D) { return D->state; }
+EX(dlJoints) void dlJoints(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J) { jointsOf(p, q, M, thigh, shin, J); }
+EX(dlBones) void dlBones(const Doll* D, const double* M, V3* p, Qt* q) { bonesOf(D->P, M, p, q); }
+// how far its links are off their lengths. O: the largest share, the most in metres (tests)
+EX(dlStretch) void dlStretch(const Doll* D) { O[0] = O[1] = 0; for (int k = 0; k < NL; k++) { const double d = ab(D->gap(LINK[k][0], LINK[k][1]) - D->link[k]); O[0] = hi(O[0], d / D->link[k]); O[1] = hi(O[1], d); } }
 }

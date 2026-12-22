@@ -231,7 +231,7 @@ async function memQuiet(T) {
 // the vehicle, the walking controls), walk away on the keys (moving, on the ground, never inside the vehicle), walk
 // back (GET IN showing within reach), get in (the pilot back, the car's controls), and drive off.
 async function onFoot(T) {
-  const S = T.S, F = T.F, ac = F.ac, { reach, bodyOverlap, groundBelow, WALK } = await import('/src/walker.js');
+  const S = T.S, F = T.F, ac = F.ac, { reach, groundBelow, WALK } = await import('/src/walker.js'), { bodyOverlap } = await import('/tools/test/ref/walker.js');
   const btn = () => document.querySelector('[data-act="exit"]'), shown = () => document.querySelector('.touch').classList.contains('can-exit');
   // (from the stunt park's start arch, on the flat: the tour before leaves the buggy wherever its 3 s ended, which on CI's
   // slower frames was up on a stunt structure, where the walk away stepped off the deck's edge)

@@ -17,7 +17,7 @@ import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
 import { stepping } from '../../src/stepClock.js';
 
-export const nodeSuite = { files: ['src/walker.js', 'src/crew.js', 'src/body.js', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'src/body.js', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
 const PLACES = ['nyc', 'canyon', 'islands'];
 export function cases() {
   return [
@@ -51,7 +51,7 @@ function walkFor(w, env, world, dir, T, { run = true, boxes = null, each = null 
 
 export async function runCase(c, { presets }) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
-  const { Walker, WALK, exitSpot, reach, bodyOverlap, groundBelow } = await import('../../src/walker.js');
+  const { Walker, WALK, exitSpot, reach, groundBelow } = await import('../../src/walker.js'), { bodyOverlap } = await import('./ref/walker.js');
 
   if (c.kind === 'gait') {
     const { OUTFITS, buildCrew } = await import('../../src/crew.js'), bad = [];
