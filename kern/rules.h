@@ -37,11 +37,13 @@ static inline double l2of(double dx, double dz) { double v = dx * dx + dz * dz; 
 static inline double segT(double ax, double az, double dx, double dz, double L2, double x, double z) { return clampd(((x - ax) * dx + (z - az) * dz) / L2, 0, 1); }
 
 // ---- the grids: cells of SC m, the segments by each in the runs' order (CSR)
-struct Cells { int i0, j0, ni, nj; i32 *at, *v; void box(double x0, double z0, double x1, double z1) { i0 = (int)fl(x0 / SC); j0 = (int)fl(z0 / SC); ni = (int)fl(x1 / SC) - i0 + 1; nj = (int)fl(z1 / SC) - j0 + 1; at = azero<i32>(ni * nj + 2); v = 0; }
-  template <class F> void each(double a, double b, double c, double d, F f) { int I0 = (int)fl(a / SC), J0 = (int)fl(b / SC), I1 = (int)fl(c / SC), J1 = (int)fl(d / SC); if (I0 < i0) I0 = i0; if (J0 < j0) J0 = j0; if (I1 >= i0 + ni) I1 = i0 + ni - 1; if (J1 >= j0 + nj) J1 = j0 + nj - 1; for (int i = I0; i <= I1; i++) for (int j = J0; j <= J1; j++) f((i - i0) * nj + j - j0); }
-  void count(double a, double b, double c, double d) { each(a, b, c, d, [&](int k) { at[k + 2]++; }); }
-  void sums() { for (int k = 2; k < ni * nj + 2; k++) at[k] += at[k - 1]; v = anew<i32>(at[ni * nj + 1] + 1); }
-  void put(double a, double b, double c, double d, int q) { each(a, b, c, d, [&](int k) { v[at[k + 1]++] = q; }); }
+struct Cells { int i0, j0, ni, nj; i32 *at, *v, *df; void box(double x0, double z0, double x1, double z1) { i0 = (int)fl(x0 / SC); j0 = (int)fl(z0 / SC); ni = (int)fl(x1 / SC) - i0 + 1; nj = (int)fl(z1 / SC) - j0 + 1; at = azero<i32>(ni * nj + 2); df = azero<i32>((ni + 1) * (nj + 1)); v = 0; }
+  // (a box's cells; false: none of them here)
+  bool span(double a, double b, double c, double d, int* o) const { o[0] = (int)fl(a / SC) - i0; o[1] = (int)fl(b / SC) - j0; o[2] = (int)fl(c / SC) - i0; o[3] = (int)fl(d / SC) - j0; if (o[0] < 0) o[0] = 0; if (o[1] < 0) o[1] = 0; if (o[2] >= ni) o[2] = ni - 1; if (o[3] >= nj) o[3] = nj - 1; return o[0] <= o[2] && o[1] <= o[3]; }
+  // (how many are over each cell: from each one's corners, summed both ways after)
+  void count(double a, double b, double c, double d) { int o[4]; if (!span(a, b, c, d, o)) return; const int w = nj + 1; df[o[0] * w + o[1]]++; df[o[0] * w + o[3] + 1]--; df[(o[2] + 1) * w + o[1]]--; df[(o[2] + 1) * w + o[3] + 1]++; }
+  void sums() { const int w = nj + 1; int k = 2, sum = 0; for (int i = 0; i < ni; i++) { i32 *r = df + i * w, run = 0; for (int j = 0; j < nj; j++) { if (i) r[j] += r[j - w]; run += r[j]; at[k++] = sum += run; } } v = anew<i32>(sum + 1); }
+  void put(double a, double b, double c, double d, int q) { int o[4]; if (!span(a, b, c, d, o)) return; for (int i = o[0]; i <= o[2]; i++) for (i32 *t = at + i * nj + o[1] + 1, *e = at + i * nj + o[3] + 1; t <= e; t++) v[(*t)++] = q; }
   inline bool of(double x, double z, const i32*& p, const i32*& e) const { double fi = fl(x / SC) - i0, fj = fl(z / SC) - j0; if (!(fi >= 0 && fj >= 0 && fi < ni && fj < nj)) { p = e = 0; return false; } int k = (int)fi * nj + (int)fj; p = v + at[k]; e = v + at[k + 1]; return p < e; } };
 static Cells idxC, nearC, offC, jC;
 static double NEAR_D, FM; static bool hasRail, lxs, anyLx;
@@ -91,9 +93,13 @@ template <class F> static inline void eachFew(const Few& w, float lim, F f) { co
 static inline float roughly(const Few& w, double x, double z) { const v128_t X = wasm_f32x4_splat((float)(x - midX)), Z = wasm_f32x4_splat((float)(z - midZ)); v128_t mn = wasm_f32x4_const_splat(FAR); for (int i = 0; i < w.n; i++) { const v128_t d = rough(w.p[i], X, Z); mn = wasm_f32x4_pmin(mn, d); wasm_v128_store(roughD + i * 4, d); } return least(mn); }
 
 // (the near grid's nearest, where it's near enough to be sure of, is the wide one's: rules.js asks it first)
-static Near nearest(double x, double z, int f) { Near b = {-1, INF, 0}; if (!hasF[f]) return b; if (f != F_street) return nearestIn(idxC, x, z, f); const int k = cellAt(x, z); if (k < 0) return b; if (few[k].n < 0) fewOf(k); const Few* w = few + k; if (!w->n) return b;
-  eachFew(*w, roughly(*w, x, z) + ROUGH, [&](int q) { const Seg& s = segs[q]; const double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), ex = x - (s.ax + s.dx * t), ez = z - (s.az + s.dz * t), d = hyp2(ex, ez) - s.hw; if (b.q < 0 || d < b.d) { b.q = q; b.d = d; b.t = t; } });
-  return b; }
+static inline void nearer(Near& b, int q, double x, double z) { const Seg& s = segs[q]; const double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), ex = x - (s.ax + s.dx * t), ez = z - (s.az + s.dz * t), d = hyp2(ex, ez) - s.hw; if (b.q < 0 || d < b.d) { b.q = q; b.d = d; b.t = t; } }
+static Near nearest(double x, double z, int f) { Near b = {-1, INF, 0}; if (!hasF[f]) return b;
+  if (f == F_express) { const i32 *p, *e; if (!idxC.of(x, z, p, e)) return b; const int n = e - p; roughAll<false>(p, n, x, z); float m = FAR / 2; for (int i = 0; i < n; i++) if (roughD[i] < m && passes(runs[fseg[p[i]].run], f)) m = roughD[i]; for (int i = 0; i < n; i++) if (roughD[i] <= m + ROUGH && passes(runs[fseg[p[i]].run], f)) nearer(b, p[i], x, z); return b; }
+  if (f != F_street) return nearestIn(idxC, x, z, f); const int k = cellAt(x, z); if (k < 0) return b; if (few[k].n < 0) fewOf(k); const Few* w = few + k; if (!w->n) return b;
+  eachFew(*w, roughly(*w, x, z) + ROUGH, [&](int q) { nearer(b, q, x, z); }); return b; }
+// (which street, no more: often plain from the rough distances)
+static int nearestStreet(double x, double z) { const int k = cellAt(x, z); if (k < 0 || !hasF[F_street]) return -1; if (few[k].n < 0) fewOf(k); const Few& w = few[k]; if (!w.n) return -1; int n = 0, one = -1; eachFew(w, roughly(w, x, z) + ROUGH, [&](int q) { n++; one = q; }); return n == 1 ? one : nearest(x, z, F_street).q; }
 
 static int junction(double x, double z, double& bd) { int b = -1; bd = INF; const i32 *p, *e; if (jC.of(x, z, p, e)) for (; p < e; p++) { const Junc& J = JN[*p]; if (J.lx) continue; double d = hyp2(x - J.x, z - J.z) - J.r; if (d < JBLEND && d < bd) { bd = d; b = *p; } } return b; }
 static double streetH0(double x, double z, double h, bool lx) {
@@ -114,7 +120,8 @@ static Vec<Cand> bc;
 // (0: no road)
 static bool blendedIn(const Cells& C, double x, double z, bool rail, double& out, double& dmin) {
   const i32 *p, *e; dmin = INF; if (!C.of(x, z, p, e)) return false; bc.n = 0; const double ce = warp && !rail && !nearMouth(x, z) ? EDGE_CE : 0;
-  for (; p < e; p++) { const Seg& s = segs[*p]; const Run& r = runs[s.run]; if (rail ? !r.rail : r.minor) continue; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2, t = clampd(t0, 0, 1), ex = x - s.ax - s.dx * t, ez = z - s.az - s.dz * t; const double sd = rail ? 0 : side(r);
+  /* (streets: roughly first; the nearest's distance known from the start where no tunnel's mouth can put one out of it) */ const float* D = 0; double near = INF; if (!rail) { const float m = roughAll<false>(p, e - p, x, z); D = roughD; if (m >= FAR / 2) return false; if (!nPT) near = m + ROUGH; }
+  for (; p < e; p++) { double rd = 0; if (D) { rd = *D++; if (rd > FAR / 2) continue; } const Seg& s = segs[*p]; const Run& r = runs[s.run]; if (rail && !r.rail) continue; if (rd - ROUGH > hi(lo(near, dmin) + SBLEND, (rail ? 0 : side(r)) + ce)) continue; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2, t = clampd(t0, 0, 1), ex = x - s.ax - s.dx * t, ez = z - s.az - s.dz * t; const double sd = rail ? 0 : side(r);
     if (past(ex, ez, hi(dmin + SBLEND, sd + ce) + s.hw)) continue; if (!rail && pastCut(r, s.s, t0, O_tube) && behind(r, t0 > 1, x, z)) continue; /* (too far to count in the blend or to cover the point) */
     double d = hyp2(ex, ez) - s.hw, l = sq(s.L2); bc.push({d, s.h0 + s.dh * t, sd, s.dx / l, s.dz / l}); if (d < dmin) dmin = d; }
   bool cov = false; const Cand* c = bc.p; const int n = bc.n; if (!rail) for (int q = 0; q < n; q++) if (c[q].d <= c[q].side + ce) { cov = true; break; }
