@@ -164,8 +164,15 @@ async function get(url, kind) {
 }
 function pixels(bmp, size) {
   const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, size, size);
+  const g = c.getContext('2d', { willReadFrequently: true, alpha: false }); g.drawImage(bmp, 0, 0, size, size); // (photos: nothing in them see-through, and read back twice as fast said so)
   return g.getImageData(0, 0, size, size).data;
+}
+// an opaque grey picture's values (n x n), read a strip at a time (the whole of it as colours is 64 MB)
+function greys(bmp, n) {
+  const H = 128, c = document.createElement('canvas'), out = new Uint8Array(n * n); c.width = n; c.height = Math.min(H, n);
+  const g = c.getContext('2d', { willReadFrequently: true, alpha: false });
+  for (let y = 0, k = 0; y < n; y += H) { const h = Math.min(H, n - y); g.drawImage(bmp, 0, -y); const d = new Uint32Array(g.getImageData(0, 0, n, h).data.buffer); for (let i = 0; i < d.length; i++) out[k++] = d[i]; }
+  return out;
 }
 
 // the baked layout's chunk files within PRE_D of (x, z), fetched and unzipped: file -> bytes (layout/runtime.js Layout:
@@ -288,9 +295,7 @@ class RealData {
     // CPU copies of the imagery for vertex colours (far terrain, grass tint, roofs): 2048 px is plenty
     this.hiPx = { ...meta.hi, n: 2048, d: pixels(hiBmp, 2048) };
     this.farPx = { ...meta.far, n: Math.min(2048, farBmp.width), d: pixels(farBmp, Math.min(2048, farBmp.width)) };
-    const cn = coverBmp.width, cd = pixels(coverBmp, cn), cover = new Uint8Array(cn * cn);
-    for (let k = 0; k < cover.length; k++) cover[k] = cd[k * 4];
-    this.cover = { ...meta.hi, n: cn, d: cover }; // (meta's n is the height grid's)
+    this.cover = { ...meta.hi, n: coverBmp.width, d: greys(coverBmp, coverBmp.width) }; // (meta's n is the height grid's)
     coverBmp.close?.();
     this.edge = 1500; // blend from the detailed heights to the coarse ones over the last 1.5 km of the detailed square
     this.buildRivers(osm.rivers || []);
