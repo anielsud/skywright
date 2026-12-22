@@ -53,7 +53,7 @@ import { Ground, shareable, nearRoadIn } from './ground.js';
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
-import { waveNormals } from './waves.js';
+import { waveNormals, grit } from './waves.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -300,13 +300,15 @@ export class World {
     for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue; const pts = [];
       for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) pts.push({ x: ax + (bx - ax) * s / m, z: az + (bz - az) * s / m }); }
       pts.push({ x: f[f.length - 2], z: f[f.length - 1] }); rails.push({ pts, width: RAIL_BED * 2 }); }
-    const RH = [...this.net.roads, ...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity, np = 0;
-    for (const rd of RH) for (const p of rd.pts) { const i = Math.floor(p.x / C), j = Math.floor(p.z / C); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; np++; }
-    const nI = np ? i1 - i0 + 1 : 0, nJ = np ? j1 - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3), cell = (p) => (Math.floor(p.z / C) - j0) * nI + Math.floor(p.x / C) - i0;
-    for (const rd of RH) for (const p of rd.pts) start[cell(p) + 1]++;
+    /* (the points read once, into plain arrays: they're objects all over the heap, New York's three quarters of a million) */
+    const RH = [...this.net.roads, ...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let np = 0; for (const rd of RH) np += rd.pts.length;
+    const ci = new Int32Array(np), cj = new Int32Array(np), xzw = new Float64Array(np * 3); let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity, q = 0;
+    for (const rd of RH) { const hw = rd.width / 2, P = rd.pts; for (let k = 0; k < P.length; k++, q++) { const p = P[k], x = p.x, z = p.z, i = Math.floor(x / C), j = Math.floor(z / C); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; ci[q] = i; cj[q] = j; xzw[q * 3] = x; xzw[q * 3 + 1] = z; xzw[q * 3 + 2] = hw; } }
+    const nI = np ? i1 - i0 + 1 : 0, nJ = np ? j1 - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3);
+    for (q = 0; q < np; q++) start[(ci[q] = (cj[q] - j0) * nI + ci[q] - i0) + 1]++;
     for (let c = 0; c < nI * nJ; c++) start[c + 1] += start[c];
     const at = start.slice(0, nI * nJ);
-    for (const rd of RH) { const hw = rd.width / 2; for (const p of rd.pts) { const o = at[cell(p)]++ * 3; d[o] = p.x; d[o + 1] = p.z; d[o + 2] = hw; } }
+    for (q = 0; q < np; q++) { const o = at[ci[q]]++ * 3; d[o] = xzw[q * 3]; d[o + 1] = xzw[q * 3 + 1]; d[o + 2] = xzw[q * 3 + 2]; }
     this.roadHash = { C, i0, j0, nI, nJ, start, d }; // (was a Map of an array per point: ~100 MB in New York, and a string key per cell looked up)
     this.bakeTerrain();
     const sst = S / (this.shadowR - 1), maps = { detailU: this.detailU, albedo: this.albedoTex, normal: this.normalTex, shadow: this.shadowTex, orig: new THREE.Vector2(-half - this.hStep / 2, -half - this.hStep / 2), span: S + this.hStep, sOrig: new THREE.Vector2(-half - sst / 2, -half - sst / 2), sSpan: S + sst, city: this.cityD ? this.coverTex() : null };
@@ -1081,11 +1083,7 @@ export class World {
   buildRunwayStrip(r) {
     const w = 512, h = 4096, c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true });
-    g.fillStyle = '#4a4b4e'; g.fillRect(0, 0, w, h);
-    /* (grit: 256 greys round the asphalt's, four texels a random number; three calls to Math.random's two million were most of the strip's making) */
-    { const id = g.createImageData(w, h), px = new Uint32Array(id.data.buffer), T = Uint32Array.from({ length: 256 }, (_, i) => { const k = ((i + 0.5) / 256 - 0.5) * 22; return (0xff000000 | (Math.round(0x4e + k) << 16) | (Math.round(0x4b + k) << 8) | Math.round(0x4a + k)) >>> 0; });
-      let n = (Math.random() * 0xffffffff) | 1; for (let i = 0; i < px.length; i += 4) { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; px[i] = T[n & 255]; px[i + 1] = T[(n >>> 8) & 255]; px[i + 2] = T[(n >>> 16) & 255]; px[i + 3] = T[n >>> 24]; }
-      g.putImageData(id, 0, 0); }
+    grit(g, w, h, 0x4a4b4e, 22);
     // patches
     for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '30,30,32' : '90,90,92'},0.12)`; g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 160, 60 + Math.random() * 300); }
     const ppm = h / RWY.len, wpm = w / RWY.width;
@@ -1168,8 +1166,7 @@ export class World {
 
   taxiTexture(kind) {
     const conn = kind === 'conn', c = document.createElement('canvas'); c.width = 128; c.height = conn ? 512 : 256; const g = c.getContext('2d', { willReadFrequently: true });
-    g.fillStyle = '#4c4d50'; g.fillRect(0, 0, c.width, c.height);
-    const id = g.getImageData(0, 0, c.width, c.height); for (let i = 0; i < id.data.length; i += 4) { const k = (Math.random() - 0.5) * 18; id.data[i] += k; id.data[i + 1] += k; id.data[i + 2] += k; } g.putImageData(id, 0, 0);
+    grit(g, c.width, c.height, 0x4c4d50, 18);
     g.fillStyle = '#e2b52a';
     if (!conn) { g.fillRect(62, 0, 5, 256); g.fillRect(4, 0, 3, 256); g.fillRect(121, 0, 3, 256); } // centreline + edges (36 m wide)
     else { g.fillRect(62, 0, 5, 512); const y = (40 - 20) * 512 / 60; g.fillRect(0, y, 128, 4); g.fillRect(0, y + 8, 128, 4); for (let x = 0; x < 128; x += 16) { g.fillRect(x, y + 18, 9, 4); g.fillRect(x, y + 26, 9, 4); } }
@@ -1193,8 +1190,7 @@ export class World {
   apronTexture() {
     const W2 = 1024, H2 = 2048, c = document.createElement('canvas'); c.width = W2; c.height = H2; const g = c.getContext('2d', { willReadFrequently: true });
     const X = (x) => (x - 98) * W2 / 232, Z = (z) => (z + 200) * H2 / 400, S = W2 / 232; // world metres -> canvas px
-    g.fillStyle = '#4e4d4b'; g.fillRect(0, 0, W2, H2);
-    const id = g.getImageData(0, 0, W2, H2); for (let i = 0; i < id.data.length; i += 4) { const k = (Math.random() - 0.5) * 14; id.data[i] += k; id.data[i + 1] += k; id.data[i + 2] += k; } g.putImageData(id, 0, 0);
+    grit(g, W2, H2, 0x4e4d4b, 14);
     // concrete slabs: some a shade lighter/darker, joints every 7.5 m
     for (let x = 98; x < 330; x += 7.5) for (let z = -200; z < 200; z += 7.5) { const v = Math.random(); if (v < 0.3) { g.fillStyle = `rgba(${v < 0.15 ? '60,58,54' : '200,198,190'},0.10)`; g.fillRect(X(x), Z(z), 7.5 * S, 7.5 * S); } }
     g.fillStyle = 'rgba(40,40,40,0.35)'; for (let x = 98; x < 330; x += 7.5) g.fillRect(X(x), 0, 1, H2); for (let z = -200; z < 200; z += 7.5) g.fillRect(0, Z(z), W2, 1);
