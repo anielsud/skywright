@@ -6,6 +6,7 @@
 import { V2, triangulateShape, toHalfFloat } from './math3.js'; // (pure maths, no three.js: the half floats, a roof's triangles, as three works them out: #401)
 import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL, leanVar } from './facades.js';
 import { inscribedBox } from './occlusion.js';
+import { obb } from './kern.js';
 import { SNAP } from './layout/setbacks.js';
 import { onPatch } from './waterSites.js';
 import { reliefDesc } from './relief.js';
@@ -557,24 +558,7 @@ export function farOut(j, I, b0) {
 export const inside = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 export const area2 = (P) => { let a = 0; for (let k = 0; k < P.length; k++) { const p = P[k], c = P[(k + 1) % P.length]; a += p[0] * c[1] - c[0] * p[1]; } return a / 2; };
 // oriented bounding box: the edge direction giving the smallest rectangle
-export function obb(P) {
-  let best = null;
-  const n = P.length, step = Math.max(1, Math.floor(n / 24));
-  for (let k = 0; k < n; k += step) {
-    const a = P[k], c = P[(k + 1) % n], ex = c[0] - a[0], ez = c[1] - a[1], L = Math.hypot(ex, ez); if (L < 0.5) continue;
-    const ux = ex / L, uz = ez / L;
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-    for (const p of P) { const u = p[0] * ux + p[1] * uz, v = -p[0] * uz + p[1] * ux; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
-    const ar = (u1 - u0) * (v1 - v0);
-    if (!best || ar < best.ar) best = { ar, ux, uz, u0, u1, v0, v1 };
-  }
-  if (!best) return null;
-  let { ux, uz } = best, hl = (best.u1 - best.u0) / 2, hw = (best.v1 - best.v0) / 2;
-  const um = (best.u0 + best.u1) / 2, vm = (best.v0 + best.v1) / 2;
-  const cx = um * ux - vm * uz, cz = um * uz + vm * ux;
-  if (hw > hl) { [hl, hw] = [hw, hl]; [ux, uz] = [-uz, ux]; }
-  return { cx, cz, ux, uz, hl, hw, ar: best.ar };
-}
+export { obb };
 // a point's distance from a clear zone's centre line (setback.js segment: [ax, az, bx, bz, r, ...])
 export const segD = (s, x, z) => { const dx = s[2] - s[0], dz = s[3] - s[1], L2 = dx * dx + dz * dz || 1e-9; let t = ((x - s[0]) * dx + (z - s[1]) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t; return Math.hypot(s[0] + dx * t - x, s[1] + dz * t - z); };
 // a wall p -> r cut where it goes in and out of the region inn(x, z) says: [[t0, t1, in], ...] (sampled every 50 cm,

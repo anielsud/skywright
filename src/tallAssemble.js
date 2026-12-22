@@ -5,8 +5,9 @@
 // groups it builds itself (at load, and what a worker can't take).
 import { PQ, FAR_NP, LEVELS } from './cityBuild.js';
 import { C } from './facades.js';
-import { cityMatrix, posBox, boxOf, boxToWorld } from './cityDraw.js';
-import { binBounds } from './occlusion.js';
+import { cityMatrix, boxToWorld } from './cityDraw.js';
+import { binsOf } from './occlusion.js';
+import { MeshK, quats8 } from './kern.js';
 import { quats } from './gfx/quats.js';
 
 // the cells whose colour carries alpha (cut out by alphaTest: buildings.js paintAtlas's FRAME, RAIL_WOOD, RAIL_IRON)
@@ -62,17 +63,13 @@ function groupRoom(pk, cs = null) {
 // rounding picks the winner, pixel by pixel (#642 P2b's Midtown tower). Each building gets a rank, 1 + the highest rank
 // of the earlier ones whose box overlaps at least half of its own or theirs (0: none; at most 15), on its vertices;
 // building_low.mat moves a vertex towards the camera by that many steps of 4e-6 of its distance, so the later one
-// wins as in Classic. (cells: tallRecords's runs; I: the group's index list, main its late indices' start; P: positions)
+// wins as in Classic. (cells: tallRecords's runs; K: the writer's mesh, kern.js; S: each building's vertex run, at: a cell's first building in it)
 const RANK_G = 32 * PQ; // (the grid of earlier buildings' boxes, 32 m)
-function stackRanks(cells, I, main, P, n, M = null) {
+function stackRanks(cells, K, S, at, n) {
   const B = [];
-  for (const c of cells.values()) for (let q = 0; q < c.length; q += 5) {
-    let v0 = Infinity, v1 = -1;
-    for (const [s, e] of [[c[q], c[q + 1]], [main + c[q + 2], main + c[q + 3]]]) for (let i = s; i < e; i++) { const v = I[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; }
-    const fr = M?.fr?.get(c[q] + ',' + c[q + 2]); if (fr) for (let i = fr[0]; i < fr[1]; i++) { const v = M.fidx[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; } /* (#642 lod-far: its far quads too) */
-    if (v1 < 0) continue;
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (let v = v0; v <= v1; v++) { const x = P[v * 3], z = P[v * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  for (const [ck, c] of cells) for (let q = 0, b = at.get(ck); q < c.length; q += 5, b++) {
+    const v0 = S[b * 2], v1 = S[b * 2 + 1]; if (v0 > v1) continue;
+    const X = K.vbox(v0, v1 + 1 - v0), x0 = X[0], z0 = X[2], x1 = X[3], z1 = X[5];
     B.push({ a: c[q], v0, v1, x0, z0, x1, z1, A: (x1 - x0) * (z1 - z0), r: 0 });
   }
   B.sort((p, q) => p.a - q.a); // (the group's order: tallRecords's, tallest first)
@@ -92,12 +89,11 @@ function stackRanks(cells, I, main, P, n, M = null) {
 // camera is near the cell (src/gfx/layers/buildings.js NEAR_SPLIT, gfx/core/drawbox.inl DRAW_PARTS): per building its main and
 // late runs in the cell's list J (po: [main start, count, late start, count] each) and its world box (both runs')
 export const NEAR_PIECES = { k: 6 }; /* (the cell cut k x k by its buildings' footprint centres: its buildings in that order, a piece's together, tallest first in each; tools/gfx/nearsplit.py) */
-function piecesOrder(c, I, main, P) {
+function piecesOrder(c, X, at) {
   const K = NEAR_PIECES.k, nb = c.length / 5; if (K <= 1 || nb < 2) return { c, piece: new Uint16Array(nb) };
   const cx = new Float64Array(nb), cz = new Float64Array(nb); let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (let b = 0; b < nb; b++) {
-    let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity; const q = b * 5;
-    for (const [s, e] of [[c[q], c[q + 1]], [main + c[q + 2], main + c[q + 3]]]) for (let i = s; i < e; i++) { const v = I[i] * 3, x = P[v], z = P[v + 2]; if (x < a0) a0 = x; if (x > a1) a1 = x; if (z < b0) b0 = z; if (z > b1) b1 = z; }
+    const e = (at + b) * 6; let a0 = X[e], b0 = X[e + 2], a1 = X[e + 3], b1 = X[e + 5]; /* (its box over both its runs, kern.js boxes) */
     if (a1 < a0) { a0 = a1 = b0 = b1 = 0; }
     cx[b] = (a0 + a1) / 2; cz[b] = (b0 + b1) / 2; x0 = Math.min(x0, cx[b]); x1 = Math.max(x1, cx[b]); z0 = Math.min(z0, cz[b]); z1 = Math.max(z1, cz[b]);
   }
@@ -107,25 +103,24 @@ function piecesOrder(c, I, main, P) {
   const out = new c.constructor(c.length), piece = new Uint16Array(nb); ord.forEach((b, i) => { piece[i] = pk[b]; for (let k = 0; k < 5; k++) out[i * 5 + k] = c[b * 5 + k]; });
   return { c: out, piece };
 }
-function partsOf(P, J, po, mx, piece) {
-  const nb = po.length / 4, box = new Float32Array(nb * 6);
-  for (let b = 0; b < nb; b++) {
-    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-    for (const [s, n] of [[po[b * 4], po[b * 4 + 1]], [po[b * 4 + 2], po[b * 4 + 3]]]) for (let q = s; q < s + n; q++) { const v = J[q] * 3, x = P[v], y = P[v + 1], z = P[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+function partsOf(K, base, po, mx, piece) {
+  const nb = po.length / 4, box = new Float32Array(nb * 6), X = K.boxes(po, base);
+  for (let b = 0, e = 0; b < nb; b++, e += 6) {
+    const x0 = X[e], y0 = X[e + 1], z0 = X[e + 2], x1 = X[e + 3], y1 = X[e + 4], z1 = X[e + 5];
     const w = x1 < x0 ? [0, 0, 0, 0, 0, 0] : boxToWorld([x0, y0, z0, x1, y1, z1], mx); box.set(w, b * 6);
   }
   return { n: nb, off: po, box, piece };
 }
 
-const LAST = LEVELS.length - 2, occL = (P, I, n, k) => { const m = { userData: {} }; binBounds(m, P, I, n, k); return Float64Array.from(m.userData.occL); };
+const LAST = LEVELS.length - 2, twin = (P, I, n, k) => Float64Array.from(binsOf(P, I, n, k));
 // where each building's level starts in a list of runs [.., top] (n: LEVELS.length - 1 starts)
 const fillLv = (lv, o) => { while (lv.length < LEVELS.length - 1) lv.push(o); return lv; };
 // a cell's near list: its buildings' main runs, tallest first in each piece (piecesOrder), then their late ones. map: each
 // writer vertex's in the mesh (a chunk's), or none. po: each building's main and late runs in the list (partsOf)
-function cellList(c0, I, main, P, T, map) {
+function cellList(c0, I, main, X, at, T, map) {
   let n = 0; for (let q = 0; q < c0.length; q += 5) n += c0[q + 1] - c0[q] + c0[q + 3] - c0[q + 2];
   if (!n) return null;
-  const { c, piece } = piecesOrder(c0, I, main, P), J = new T(n), lv = [], nb = c.length / 5, po = new Uint32Array(nb * 4); let o = 0, li = 0;
+  const { c, piece } = piecesOrder(c0, X, at), J = new T(n), lv = [], nb = c.length / 5, po = new Uint32Array(nb * 4); let o = 0, li = 0;
   const put = (s, e) => { if (map) for (let i = s; i < e; i++) J[o++] = map[I[i]]; else { J.set(I.subarray(s, e), o); o += e - s; } };
   for (let q = 0, b = 0; q < c.length; q += 5, b += 4) {
     while (li < LEVELS.length - 1 && c[q + 4] < LEVELS[li]) { lv.push(o); li++; }
@@ -146,18 +141,24 @@ function cellList(c0, I, main, P, T, map) {
 export function assembleTall(M, lv, cells, ckOf, pk, tr = null) {
   const nearN = M.n, whole = groupRoom(pk), I0 = indexList(M), chunked = nearN + whole > 65535, IT = (chunked ? nearN : nearN + whole) > 65535 ? Uint32Array : Uint16Array;
   const I = IT === Uint32Array ? I0.slice() : IT.from(I0), main = M.main, P = M.pos, lvN = lv[LAST], mx = cityMatrix(M.cx, M.cz, 1 / PQ), cut = cutCells(M.atl, nearN);
-  const out = { all: M.ni, main, I, chunked, parts: null, meshes: [] }, rank = stackRanks(cells, I, main, P, nearN, M), order = cellOrder(cells);
+  const out = { all: M.ni, main, I, chunked, parts: null, meshes: [] }, order = cellOrder(cells);
+  /* every building, cell by cell in that order (at: a cell's first): its runs of the list, its vertex run (S: with its far quads'),
+     its box (X) */
+  let nb = 0; const at = new Map(); for (const [ck, c] of order) { at.set(ck, nb); nb += c.length / 5; }
+  const R = new Uint32Array(nb * 4), RF = M.fr ? new Uint32Array(nb * 4) : null; { let b = 0; for (const [, c] of order) for (let q = 0; q < c.length; q += 5, b += 4) { R[b] = c[q]; R[b + 1] = c[q + 1] - c[q]; R[b + 2] = main + c[q + 2]; R[b + 3] = c[q + 3] - c[q + 2]; const f = RF && M.fr.get(c[q] + ',' + c[q + 2]); if (f) { RF[b] = f[0]; RF[b + 1] = f[1] - f[0]; } } }
+  const K0 = new MeshK(P.subarray(0, nearN * 3), I, RF ? M.fidx.subarray(0, M.fni) : null), S = K0.spans(R), X0 = K0.boxes(R); if (RF) { const F = K0.spans(RF, true); for (let b = 0; b < nb * 2; b += 2) { if (F[b] < S[b]) S[b] = F[b]; if (F[b + 1] > S[b + 1]) S[b + 1] = F[b + 1]; } } /* (#642 lod-far: its far quads in its run) */
+  const rank = stackRanks(cells, K0, S, at, nearN);
   // a mesh from its arrays (its buildings' vertices in a, first nN), its group's own list (G, its levels lvG) and its cells
   const mesh = (n, nN, room, a, rk, T, G, lvG, fLv, cs, map, cis) => {
     for (let i = nN; i < n; i++) a.position.copyWithin(i * 3, 0, 3); /* (the room: copies of its first vertex till its far copies are written, the bounds as they were; nothing draws them) */
     const p = a.position, g0 = G.length, cl = []; let tot = g0;
-    for (const { ck, c0 } of cs) { const c = cellList(c0, I, main, P, T, map); if (!c) continue; c.ck = ck; c.base = tot; tot += c.n; cl.push(c); }
+    for (const { ck, c0 } of cs) { const c = cellList(c0, I, main, X0, at.get(ck), T, map); if (!c) continue; c.ck = ck; c.base = tot; tot += c.n; cl.push(c); }
     const fS = tot; for (const c of cl) { c.F = farList(M, c.cc, T, map); if (c.F) { c.fb = tot; tot += c.F.J.length; } } /* (#642 lod-far: the cells' far lists after their near ones) */
     const X = new T(tot); X.set(G, 0); for (const c of cl) { X.set(c.J, c.base); if (c.F) X.set(c.F.J, c.fb); }
-    const w = (b) => boxToWorld(b, mx), nq = quats(a.normal, 0, n, new Int8Array(n * 4));
-    out.meshes.push({ n, nN, room, a, nq, cut, rank: rk, X, lvN: g0, fS, tot, lv: lvG, fLv, box: posBox(p, n), gbox: w(boxOf(p, X, 0, g0)), occL: occL(p, X, g0, 8), map, cis,
-      cells: cl.map((c) => ({ ck: c.ck, ci: ckOf.get(c.ck), base: c.base, n: c.n, main: c.main, lv: c.lv, box: w(boxOf(p, c.J, 0, c.n)), occL: occL(p, c.J, c.n, 4), parts: partsOf(p, c.J, c.po, mx, c.piece),
-        ...(c.F ? { fb: c.fb, fn: c.F.J.length, fparts: partsOf(p, c.F.J, c.F.po, mx, c.piece) } : {}) })) });
+    const w = (b) => boxToWorld(b, mx), nq = quats8(a.normal, n, quats), K = new MeshK(p, X);
+    out.meshes.push({ n, nN, room, a, nq, cut, rank: rk, X, lvN: g0, fS, tot, lv: lvG, fLv, box: K.vbox(0, n), gbox: w(K.box(0, g0)), occL: K.bins(0, g0, 8, twin), map, cis,
+      cells: cl.map((c) => ({ ck: c.ck, ci: ckOf.get(c.ck), base: c.base, n: c.n, main: c.main, lv: c.lv, box: w(K.box(c.base, c.n)), occL: K.bins(c.base, c.n, 4, twin), parts: partsOf(K, c.base, c.po, mx, c.piece),
+        ...(c.F ? { fb: c.fb, fn: c.F.J.length, fparts: partsOf(K, c.fb, c.F.po, mx, c.piece) } : {}) })) });
   };
   if (!chunked) {
     const n = nearN + whole, sl = (A, T, w) => { const b = new T(n * w); b.set(A.subarray(0, nearN * w)); return b; };
@@ -170,9 +171,7 @@ export function assembleTall(M, lv, cells, ckOf, pk, tr = null) {
     /* each building's vertex run (its index runs' lowest to highest vertex) and the cells in order with their vertex counts */
     const info = order.map(([ck, c0]) => {
       const bv = []; let nv = 0;
-      for (let q = 0; q < c0.length; q += 5) { let v0 = Infinity, v1 = -1; for (const [s0, e0] of [[c0[q], c0[q + 1]], [main + c0[q + 2], main + c0[q + 3]]]) for (let i = s0; i < e0; i++) { const v = I[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; }
-        const fr = M.fr?.get(c0[q] + ',' + c0[q + 2]); if (fr) for (let i = fr[0]; i < fr[1]; i++) { const v = M.fidx[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; } /* (#642 lod-far: its far quads in its run) */
-        bv.push(v1 >= 0 ? v0 : 0, v1 + 1); if (v1 >= 0) nv += v1 + 1 - v0; }
+      for (let b = at.get(ck), e = b + c0.length / 5; b < e; b++) { const v0 = S[b * 2], v1 = S[b * 2 + 1], ok = v0 <= v1; bv.push(ok ? v0 : 0, ok ? v1 + 1 : 0); if (ok) nv += v1 + 1 - v0; }
       return { ck, c0, bv, nv, ci: ckOf.get(ck) };
     });
     const roomOf = (ci) => groupRoom(pk, ci), chunks = []; let cur = null;
