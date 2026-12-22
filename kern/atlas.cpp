@@ -81,3 +81,9 @@ EX(rest) void rest(Atlas* Sp, int L, int c, int cut) {
 EX(pack) void pack(const u8* col, const u8* d, int W, int H, u8* out) {
   for (int y = 0; y < H; y++) { const u8 *c = col + y * W * 4, *e = d + y * W * 4; u8* o = out + (H - 1 - y) * W * 4; for (int x = 0; x < W * 4; x += 4) { o[x] = c[x]; o[x + 1] = c[x + 1]; o[x + 2] = c[x + 2]; o[x + 3] = (u8)hi(0, lo(255, jround(127.5 + 0.5 * e[x + 1] - 0.5 * e[x]))); } }
 }
+// the relief painted as heights (h: rgba, where its alpha is) into the normal picture n (paintAtlas's Sobel pass)
+EX(relief) void relief(const u8* h, u8* n, int W, int H, double k) {
+  auto at = [&](int i) { return h[i * 4 + 3] ? (double)h[i * 4] : 128.0; };
+  for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++) { const int i = y * W + x; if (!(h[i * 4 + 3] | h[i * 4 - 1] | h[i * 4 + 7] | h[(i - W) * 4 + 3] | h[(i + W) * 4 + 3])) continue;
+    const double dx = (at(i + 1) - at(i - 1)) * k / 255 * 40, dy = (at(i - W) - at(i + W)) * k / 255 * 40, v[3] = { dx, dy, 1 }, l = hyp(v, 3); n[i * 4] = (u8)jround((-dx / l * 0.5 + 0.5) * 255); n[i * 4 + 1] = (u8)jround((-dy / l * 0.5 + 0.5) * 255); n[i * 4 + 2] = (u8)jround((1 / l * 0.5 + 0.5) * 255); }
+}

@@ -18,3 +18,6 @@ export function leanAtlasK(J, paint) {
 export function packK(col, d, W, H, out) {
   const E = instance('atlas', WASM); if (!E) return false; E.areset(); const a = put(E, col), b = put(E, d), o = E.aalloc(W * H * 4) >>> 0; E.pack(a, b, W, H, o); out.set(new Uint8Array(E.memory.buffer, o, W * H * 4)); return true;
 }
+export function reliefK(h, n, W, H, k) {
+  const E = instance('atlas', WASM); if (!E) return false; E.areset(); const a = put(E, h), b = put(E, n); E.relief(a, b, W, H, k); n.set(new Uint8Array(E.memory.buffer, b, n.length)); return true;
+}

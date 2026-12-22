@@ -7,7 +7,7 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
-import { packK } from './atlasK.js';
+import { packK, reliefK } from './atlasK.js';
 import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade, leanVar } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
@@ -158,7 +158,8 @@ function paintAtlas(CELL, photo) {
   const W = CELL * COLS, H = CELL * ROWS, pad = Math.round(CELL * PAD), cc = CELL - 2 * pad, s = cc / 128;
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
   const cv = mk(), dv = mk(), nv = mk(), hv = mk();
-  const g = cv.getContext('2d'), d = dv.getContext('2d'), n = nv.getContext('2d', { willReadFrequently: true }), h = hv.getContext('2d', { willReadFrequently: true });
+  /* (every one of them read back: painted in memory, not on the GPU, whose readback was half of the atlas's time) */
+  const g = cv.getContext('2d', { willReadFrequently: true }), d = dv.getContext('2d', { willReadFrequently: true }), n = nv.getContext('2d', { willReadFrequently: true }), h = hv.getContext('2d', { willReadFrequently: true });
   d.fillStyle = 'rgb(0,0,217)'; d.fillRect(0, 0, W, H);
   n.fillStyle = 'rgb(128,128,255)'; n.fillRect(0, 0, W, H);
   // roughness sheet tinted into the blue channel once
@@ -409,12 +410,12 @@ function paintAtlas(CELL, photo) {
   // relief -> normals: wherever something was painted with a height, Sobel it into the normal atlas
   for (const c of [g, d, n, h]) c.setTransform(1, 0, 0, 1, 0, 0);
   const hp = h.getImageData(0, 0, W, H).data, ni = n.getImageData(0, 0, W, H), np = ni.data, k = 2.2 / s;
-  const hv_ = (i) => (hp[i * 4 + 3] > 0 ? hp[i * 4] : 128);
+  if (!reliefK(hp, np, W, H, k)) { const hv_ = (i) => (hp[i * 4 + 3] > 0 ? hp[i * 4] : 128);
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const i = y * W + x; if (!(hp[i * 4 + 3] || hp[(i - 1) * 4 + 3] || hp[(i + 1) * 4 + 3] || hp[(i - W) * 4 + 3] || hp[(i + W) * 4 + 3])) continue;
     const dx = (hv_(i + 1) - hv_(i - 1)) * k / 255 * 40, dy = (hv_(i - W) - hv_(i + W)) * k / 255 * 40, l = Math.hypot(dx, dy, 1);
     np[i * 4] = Math.round((-dx / l * 0.5 + 0.5) * 255); np[i * 4 + 1] = Math.round((-dy / l * 0.5 + 0.5) * 255); np[i * 4 + 2] = Math.round((1 / l * 0.5 + 0.5) * 255);
-  }
+  } }
   n.putImageData(ni, 0, 0);
   // fill the gutters by wrapping each cell's content around
   // (on the pixels, read once and written back once per canvas: four drawImage calls a cell of a canvas onto itself were
