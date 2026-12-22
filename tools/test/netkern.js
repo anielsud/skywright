@@ -36,7 +36,7 @@ const js = (fn) => { KMOD.on = false; try { return fn(); } finally { KMOD.on = t
 export async function runCase(c) {
   const out = [], { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.loc), city = !!w.loc.city, dir = new URL(`../../assets/real/${c.loc}/`, import.meta.url), file = (f) => new Uint8Array(gunzipSync(readFileSync(new URL(f, dir))));
   const check = (name, fa, fb) => { let t = performance.now(); const a = js(fa), ta = performance.now() - t; t = performance.now(); const b = fb(), d = differ(b, a), tb = performance.now() - t; out.push({ name: `${c.loc}: ${name}`, ok: !d, why: d || `the same (${ta.toFixed(0)} ms in JavaScript, ${tb.toFixed(0)} compiled and compared)` }); return [a, b]; };
-  const u8 = file('net.bin.gz'), strip = ({ K, lay, ...C }) => Object.fromEntries(Object.entries(C).filter(([k]) => k !== 'pi' && k !== 'bb').sort(([p], [q]) => (p < q ? -1 : 1)));
+  const u8 = file('net.bin.gz'), strip = ({ K, lay, props, ...C }) => Object.fromEntries(Object.entries(C).filter(([k]) => k !== 'pi' && k !== 'bb').sort(([p], [q]) => (p < q ? -1 : 1)));
   let A, B; check('the columns', () => strip((A = openNet(u8)).cols), () => strip((B = openNet(u8)).cols)); const K = B.cols.K; if (!K) return [...out, { name: `${c.loc}: compiled code`, ok: false, why: 'none' }];
   check('every junction\'s shape', () => junctionShapes(A.roads, city), () => openNet(u8).cols.K.junctions(city));
   const lay = !!w.layout, on = (net) => Object.assign(Object.create(w), { net }); if (lay) K.layout(w.layBaked || w.layGrid());
@@ -53,7 +53,7 @@ export async function runCase(c) {
   check('the points by cell', () => cells(NA), () => cells(NB));
   const lanes = (G) => ({ n: G.n, top: G.top, slots: G.slots, col: G.col, cum: G.cum, totalLen: G.totalLen, grid: G.grid, out: [G.out.start, G.out.at], into: [G.into.start, G.into.at], deg: Uint16Array.from({ length: G.slots }, (_, s) => G.deg.get(s < G.top ? s : G.top - s) || 0) });
   let GA, GB; check('the traffic\'s lanes', () => lanes((GA = new RoadLanes(NA))), () => lanes((GB = new RoadLanes(NB))));
-  const sig = (S) => ({ group: S.group, nodes: [...S.nodes] }); check('the signals', () => sig(new Signals(GA, { city: true })), () => sig(new Signals(GB, { city: true })));
+  const sig = (S) => ({ group: S.group, nodes: [...S.nodes.values()].map((n) => [n.key, n.x, n.y, n.z, n.off, n.heads]) }); check('the signals', () => sig(new Signals(GA, { city: true })), () => sig(new Signals(GB, { city: true })));
   const meta = JSON.parse(readFileSync(new URL('meta.json', dir))), wl = meta.water ?? w.loc.water;
   for (const f of ['hi', 'far']) { const n = meta[f].n, sp = meta[f].size / (n - 1), b = file(f + '.bin.gz'), u = new Uint16Array(b.buffer, b.byteOffset, n * n);
     const decode = () => { const H = new Float32Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } } return H; };

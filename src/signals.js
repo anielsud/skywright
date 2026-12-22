@@ -65,6 +65,8 @@ function corner(c, lanes, key, pieces) {
   return best || most;
 }
 
+// (a signal's junction, its heads made when it's first near the camera)
+class Node { constructor(M, q, make) { this.key = M.key[q]; this.x = M.p[q * 4]; this.y = M.p[q * 4 + 1]; this.z = M.p[q * 4 + 2]; this.off = M.p[q * 4 + 3]; this._q = q; this._make = make; } get heads() { return (this._heads ??= this._make(this._q)); } }
 export class Signals {
   constructor(graph, { city = false, layout = null } = {}) {
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
@@ -72,10 +74,10 @@ export class Signals {
     if (!city) { graph?.K?.done(); return; }
     /* (from the graph's columns, roadLanes.js: a node's lanes are made into objects only when its pole is placed or a car asks) */
     const g = (this.graph = graph), into = (this.into = graph.into), { road, a, b, fwd, piece, to } = g.col, { start, x: X, y: Y, z: Z } = g.C, out = g.out, seen = new Uint8Array(g.slots), LEG = [0, 0, 0];
-    const M = g.K?.signals(); /* (compiled: kern/net.h signals, the same as below) */
-    if (M) { this.group = M.group; for (let q = 0; q < M.n; q++) { const heads = []; for (let i = M.at[q]; i < M.at[q + 1]; i++) heads.push({ yaw: M.yaw[i], group: M.g[i] }); this.nodes.set(M.key[q], { key: M.key[q], x: M.p[q * 4], y: M.p[q * 4 + 1], z: M.p[q * 4 + 2], off: M.p[q * 4 + 3], heads }); } return; }
-    this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
     const yawOf = (i) => { const s = start[road[i]], f = fwd[i], p = s + (f ? b[i] : a[i]), q = s + (f ? Math.max(a[i], b[i] - 1) : Math.min(b[i], a[i] + 1)); return Math.atan2(X[p] - X[q], Z[p] - Z[q]); };
+    const M = g.K?.signals(); /* (compiled: kern/net.h signals, the same as below) */
+    if (M) { this.group = M.group; const make = (q) => { const s = into.start[g.slot(M.key[q])]; return Array.from(M.g.subarray(M.at[q], M.at[q + 1]), (group, i) => ({ yaw: yawOf(into.at[s + i]), group })); }; for (let q = 0; q < M.n; q++) this.nodes.set(M.key[q], new Node(M, q, make)); return; }
+    this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
     for (let l = 0; l < g.n; l++) {
       const key = to[l], s = g.slot(key); if (!(key >= 0) || seen[s]) continue; seen[s] = 1; // (a junction's node, not a dead end: laneGraph.js)
       const i0 = into.start[s], i1 = into.start[s + 1];

@@ -8,7 +8,7 @@
      road's points together), jStart: Int32Array(R + 1), jj: Int32Array (point, node a junction point) }
      and where there's compiled code (netK.js) K: the arrays are views of its memory (never posted as they are: a copy of a view
      sent takes the whole memory with it), and lay (Uint8Array(R)), once the World's baked layout is known: it has the road whole
-   A road's plain values (width, kind ...) are read off its set of them (_p: the file has each distinct set once).
+   A road's plain values (width, kind ...) are read off its set of them (_p: the file has each distinct set once, cols.props).
    Nothing changes a road once it's loaded (what grades and cuts them runs before they're encoded, netWork.js).             */
 import { Vector3 } from 'three';
 import { netHeader } from './netBake.js';
@@ -37,7 +37,7 @@ export function openNet(u8) {
   const buf = u8.byteOffset ? u8.slice().buffer : u8.buffer, H = netHeader(u8), hl = new DataView(buf).getUint32(0, true), { R, P, J } = H;
   let o = 4 + hl; const at = (T, n) => { const a = new T(buf, o, n); o += n * T.BYTES_PER_ELEMENT; o += (4 - (o % 4)) % 4; return a; };
   const rs = at(Uint32Array, R * 3), rf = at(Uint8Array, R), planes = at(Uint8Array, P * 16), pf = at(Uint8Array, P), we = at(Uint8Array, P), jj = at(Int32Array, J * 2), names = new Set(H.props.flatMap((p) => Object.keys(p))); names.forEach(name);
-  const K = NetK.open(H, { rs, rf, planes, pf, we, jj }, Q), cols = K ? K.cols : inJS(), sets = H.props.map((p) => { const o = {}; for (const f of names) o[f] = p[f]; return o; }), roads = new Array(R); /* (every set with every name: one shape) */
+  const K = NetK.open(H, { rs, rf, planes, pf, we, jj }, Q), cols = K ? K.cols : inJS(), sets = H.props.map((p) => { const o = {}; for (const f of names) o[f] = p[f]; return o; }), roads = new Array(R); cols.props = sets; /* (every set with every name: one shape) */
   for (let k = 0; k < R; k++) roads[k] = new Road(cols, k, sets[rs[k * 3 + 2]]);
   for (const k in H.extra) { const e = H.extra[k], rd = roads[k]; for (const f in e) { const v = e[f]; rd[f] = f === 'skew' || f === 'mouthG' ? new Map(v) : f === 'approach' ? new Set(v) : f === 'to' ? new Vector3(...v) : v; } }
   return { key: H.key, v: H.v, stats: H.stats, roads, cols };

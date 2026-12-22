@@ -174,7 +174,7 @@ export function buildRoadMeshes(w, net) {
   const deckTarmac = w.layout ? tarmacMaterial(region, { city: !!w.loc.city, layout: true, lean }) : null; // (decks' and tubes' tarmac: not clipped by the layout, #294)
   // the ways off the street network (rd.minor) and the plazas (net.areas): paving, gravel, or the tarmac with nothing
   // painted on it (an alley); made only for the surfaces this place has
-  const used = new Set([...net.roads.filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
+  const NC = colsOf(net), used = new Set([...(NC.props || net.roads).filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
   const paths = used.has(1) || used.has(2) ? pathMaterial(region, { lean }) : null;
   const MAT = { tarmac, shoulder, sidewalk, deck: deckTarmac, paths, skirt: skirtMat }; // (materials by the jobs' names)
   // (Low and Medium with the layout's ground map: the baked chunks' ground is the map's and the layout's: a road's segments in them
@@ -182,8 +182,8 @@ export function buildRoadMeshes(w, net) {
   const MAPPED = !!w.real?.mapBmp && (w.qName === 'low' || w.qName === 'medium'), KEYS = w.layout ? Int32Array.from([...w.layout.index.values()].flatMap((c) => [c.ix, c.iz])) : null;
   const tileOf = (p) => Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE), tiles = new Map();
   const tile = (key) => { let t = tiles.get(key); if (!t) { const [i, j] = key.split(',').map(Number); tiles.set(key, (t = { key, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, roads: [], built: false, meshes: [] })); } return t; };
-  const NC = colsOf(net), tileIx = new Int32Array(NC.R); // (from the network's columns, netCols.js: no road made an object for it)
-  { const near = new Map(); for (let k = 0; k < NC.R; k++) { const x = Math.floor(NC.x[NC.start[k]] / TILE), z = Math.floor(NC.z[NC.start[k]] / TILE), q = x * 65536 + z; let t = near.get(q); if (!t) near.set(q, (t = tile(x + ',' + z))); t.roads.push(k); } }
+  const tileIx = new Int32Array(NC.R); // (from the network's columns, netCols.js: no road made an object for it)
+  { const near = new Map(), { start: s, x: X, z: Z } = NC; let q = NaN, t = null; for (let k = 0; k < NC.R; k++) { const x = Math.floor(X[s[k]] / TILE), z = Math.floor(Z[s[k]] / TILE), q1 = x * 65536 + z; if (q1 !== q && !(t = near.get((q = q1)))) near.set(q, (t = tile(x + ',' + z))); t.roads.push(k); } }
   [...tiles.values()].forEach((t, i) => { t.i = i; for (const k of t.roads) tileIx[k] = i; });
   for (const A of net.areas || []) (tile(tileOf({ x: (A.bb[0] + A.bb[2]) / 2, z: (A.bb[1] + A.bb[3]) / 2 })).plazas ??= []).push(A);
   for (const B of net.junctions || []) (tile(tileOf(B)).juncs ??= []).push(B);
