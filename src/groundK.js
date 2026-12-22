@@ -26,16 +26,23 @@ export class GroundK {
     const a = [R.seg, R.start, R.ids, R.cs, R.sf, Float64Array.from(jd)].map(p), o = p(Uint8Array.from(jo)), t = p(Int32Array.from(jt)), l = p(Int32Array.from(cl));
     E.roadsSet(putIn(E, F(R.half, R.S, R.cell, R.B), E.aalloc), putIn(E, I(R.nC, (R.jb || []).length, ck.length), E.aalloc), ...a, putIn(E, Int32Array.from(jn), E.aalloc), o, t, putIn(E, Int32Array.from(ck), E.aalloc), l);
   }
-  // the layout's chunks over a box put in (those dropped or changed since taken out)
+  // a call's start: the layout's chunks dropped or changed since taken out
+  begin() { this.use++; for (const [k, s] of this.at) if (this.G.chunks.get(k) !== s.c) this.out(k, s); }
+  // those over a box put in
   chunksOver(x0, z0, x1, z1) {
-    const G = this.G, S = G.lsize, E = this.E; this.use++;
-    for (const [k, s] of this.at) if (G.chunks.get(k) !== s.c) this.out(k, s);
-    if (!G.chunks.size || !S) return;
-    for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) {
-      const k = akey(i, j), c = G.chunks.get(k); if (!c) continue; let s = this.at.get(k); if (s) { s.use = this.use; continue; }
+    const G = this.G, S = G.lsize, L = []; this.begin(); if (!G.chunks.size || !S) return;
+    for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) L.push(akey(i, j));
+    this.put(L);
+  }
+  // chunks put in by their keys (an older call's taken out for them past CHUNKS)
+  put(keys) {
+    const G = this.G, E = this.E;
+    for (const k of keys) {
+      const c = G.chunks.get(k); if (!c) continue; let s = this.at.get(k); if (s) { s.use = this.use; continue; }
       if (this.at.size >= CHUNKS) { let o = null; for (const [q, e] of this.at) if (e.use !== this.use && (!o || e.use < o[1].use)) o = [q, e]; if (o) this.out(...o); }
-      const P = [c.m.pos, c.m.phys, c.m.idx, c.ix.start, c.ix.list].map((A) => putIn(E, A)); if (c.m.tk) P.push(putIn(E, c.m.tk)); let q = 0; while (this.slots[q]) q++;
-      this.slots[q] = s = { c, q, P, use: this.use }; this.at.set(k, s); E.chunkSet(q, i, j, c.L.x0, c.L.z0, c.ix.nc, P[0], P[1], P[2], P[3], P[4], P[5] || 0); }
+      const P = [c.m.pos, c.m.phys, c.m.idx, c.ix.start, c.ix.list].map((A) => putIn(E, A)); if (c.m.tk) P.push(putIn(E, c.m.tk)); let q = 0; while (this.slots[q]) q++; if (q > 255) throw new Error('too many chunks for one job'); // (kern/ground.h's table)
+     
+      this.slots[q] = s = { c, q, P, use: this.use }; this.at.set(k, s); E.chunkSet(q, Math.floor(k / 65536) - 32768, (k % 65536) - 32768, c.L.x0, c.L.z0, c.ix.nc, P[0], P[1], P[2], P[3], P[4], P[5] || 0); }
   }
   out(k, s) { this.E.chunkOut(s.q); for (const p of s.P) this.E.hfree(p); this.slots[s.q] = null; this.at.delete(k); }
   // P: x, z pairs -> each one's height (mode: above); past the grids Ground.outside's, NaN without one

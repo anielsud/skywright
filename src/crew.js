@@ -9,7 +9,8 @@
 // (fighter pilot, light-plane pilot with a headset, rescue crew, racing driver, airline crew, astronaut) through addCrew().
 // Visual only: nothing here is seen by physics.
 import * as THREE from 'three';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { tubeOf } from './tubeFast.js';
+import { mergeGeometries } from './shapes.js';
 import { mergeVertices } from './mergeVerts.js';
 import { PARTS } from './parts.js';
 import { COMMIT, SOLVER } from './version.js';
@@ -1291,17 +1292,19 @@ class Rig {
       // [from (0 shoulder / 1 elbow), to (1 elbow / 2 wrist), how far, the arm's radius there]
       const SAMPLES = [[0, 1, 0.45, 0.05], [0, 1, 0.7, 0.048], [0, 1, 1.0, 0.045], [1, 2, 0.25, 0.042], [1, 2, 0.5, 0.038], [1, 2, 0.75, 0.033]];
       const OB = armObstacles(this, S, k); // (the seat's obstacles within the arm's reach: walls, canopy, panel)
-      const score = (th, ph, out) => {
+      /* (lim: the cost to beat. Every part of the cost adds to it, so a placement already past lim is given up there, before
+         the dearer parts: the obstacles and the torso) */
+      const score = (th, ph, out, lim = Infinity) => { const top = lim * (1 + 1e-9);
         this.armEvals = (this.armEvals || 0) + 1; // (work counter: arm placements tried, for tools/test/riders.js)
         Yt.copy(Y0).multiplyScalar(Math.cos(th)).addScaledVector(Z0, Math.sin(th)); Zt.crossVectors(X, Yt);
         Wt.copy(c).addScaledVector(X, -G.x).addScaledVector(Yt, -G.y).addScaledVector(Zt, -G.z);
-        d.copy(Wt).sub(S); const L0 = d.length(), L = clamp(L0, Math.abs(L1 - L2) + 0.01, L1 + L2 - 0.002), miss = Math.abs(L0 - L); d.divideScalar(L0); // (out of reach: the arm reaches as far as it can, at a large cost)
+        d.copy(Wt).sub(S); const L0 = d.length(), L = clamp(L0, Math.abs(L1 - L2) + 0.01, L1 + L2 - 0.002), miss = Math.abs(L0 - L); if (miss * 1e4 > top) return Infinity; d.divideScalar(L0); // (out of reach: the arm reaches as far as it can, at a large cost)
         const x = (L1 * L1 - L2 * L2 + L * L) / (2 * L), y = Math.sqrt(Math.max(0, L1 * L1 - x * x));
         u0.set(0, -1, 0).addScaledVector(d, d.y); if (u0.lengthSq() < 1e-6) u0.set(0, 0, -1).addScaledVector(d, -d.z); u0.normalize(); v0.crossVectors(d, u0);
         pole.copy(u0).multiplyScalar(Math.cos(ph)).addScaledVector(v0, Math.sin(ph));
         E.copy(S).addScaledVector(d, x).addScaledVector(pole, y); u.copy(E).sub(S).divideScalar(L1); f.copy(Wt).sub(E).normalize();
         const sh = Math.acos(clamp(u.dot(relaxed), -1, 1));
-        const flex = Math.atan2(f.dot(Zt), f.dot(Yt)), dev = Math.asin(clamp(f.dot(X), -1, 1));
+        const flex = Math.atan2(f.dot(Zt), f.dot(Yt)), dev = Math.asin(clamp(f.dot(X), -1, 1)), part = (sh / 0.8) ** 2 + (flex / 1.05) ** 2 + (dev / 0.35) ** 2 + miss * 1e4 + (Math.abs(flex) > 1.4 || Math.abs(dev) > 0.6 ? 1e3 : 0); if (part > top) return Infinity;
         // the bones' frames as limb() makes them: N the bend plane's normal (side -1 for arms), z = N x y, x = y x z
         Nn.crossVectors(pole, d).multiplyScalar(-1).normalize();
         uz.crossVectors(Nn, u).normalize(); ux.crossVectors(u, uz); fz.crossVectors(Nn, f).normalize(); fx.crossVectors(f, fz);
@@ -1309,6 +1312,7 @@ class Rig {
         th2.copy(X).addScaledVector(f, -X.dot(f)).normalize(); const tau = wrapA(Math.atan2(cr.crossVectors(fx, th2).dot(f), fx.dot(th2)) - (AR ? AR.twist0 : 0));
         // humeral rotation: the upper arm's frame in the spine's, against the rest pose's; its twist about the arm
         let hum = 0; if (AR) { qU.setFromRotationMatrix(M4.makeBasis(ux, u, uz)); rel.copy(ARinv).multiply(qU.premultiply(spInv)); hum = wrapA(2 * Math.atan2(rel.y, rel.w)); }
+        if (part + (tau / 1.2) ** 2 + (hum / 1.0) ** 2 > top) return Infinity;
         // the arm stays outside the torso: points along the upper arm and forearm (each padded by the arm's radius)
         // against the torso's cross-sections; the cost grows with how deep any goes in
         let inside = 0;
@@ -1318,6 +1322,7 @@ class Rig {
           const e = ELL[i0], e1 = ELL[i0 + 1], w2 = fy - i0, cx = e.cx + (e1.cx - e.cx) * w2, cz = e.cz + (e1.cz - e.cz) * w2, rx = e.rx + (e1.rx - e.rx) * w2 + rad + (this.o.bulk || 0), rz = e.rz + (e1.rz - e.rz) * w2 + rad + (this.o.bulk || 0); // (a suit's sleeve is as thick as its body)
           const q2 = Math.hypot((ap.x - cx) / rx, (ap.z - cz) / rz); if (q2 < 1) inside = Math.max(inside, (1 - q2) * Math.min(rx, rz)); }
         let cost = (sh / 0.8) ** 2 + (flex / 1.05) ** 2 + (dev / 0.35) ** 2 + (tau / 1.2) ** 2 + (hum / 1.0) ** 2 + miss * 1e4 + (inside / 0.01) ** 2 * 4;
+        if (cost > top) return Infinity;
         cost += armObstacleCost(OB, S, E, Wt);
         if (Math.abs(tau) > 1.75 || Math.abs(hum) > 1.6 || Math.abs(flex) > 1.4 || Math.abs(dev) > 0.6) cost += 1e3; // (past the joints' range)
         if (out) { out.W = Wt.clone(); out.Y = Yt.clone(); out.pole = pole.clone(); out.angles = { sh, hum, tau, flex, dev, cost, inside }; }
@@ -1326,9 +1331,9 @@ class Rig {
       };
       const prev = (this.armSol ||= {})[k];
       let best = { c: Infinity, th: 0, ph: 0 };
-      const grid = (th0, ph0, span, n) => { for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const th = th0 + span * (i / (n - 1) - 0.5) * 2, ph = ph0 + span * (j / (n - 1) - 0.5) * 2, cc = score(th, ph); if (cc < best.c) best = { c: cc, th, ph }; } };
+      const grid = (th0, ph0, span, n) => { for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const th = th0 + span * (i / (n - 1) - 0.5) * 2, ph = ph0 + span * (j / (n - 1) - 0.5) * 2, cc = score(th, ph, null, best.c); if (cc < best.c) best = { c: cc, th, ph }; } };
       // downhill from best in steps of s, at most n steps (each: the 8 round it, the best taken if better)
-      const climb = (s, n) => { for (let it = 0; it < n; it++) { let nb = null; for (const [a, b] of NB8) { const th = best.th + a * s, ph = best.ph + b * s, cc = score(th, ph); if (cc < (nb ? nb.c : best.c)) nb = { c: cc, th, ph }; } if (!nb) return; best = nb; } };
+      const climb = (s, n) => { for (let it = 0; it < n; it++) { let nb = null; for (const [a, b] of NB8) { const th = best.th + a * s, ph = best.ph + b * s, cc = score(th, ph, null, nb ? nb.c : best.c); if (cc < (nb ? nb.c : best.c)) nb = { c: cc, th, ph }; } if (!nb) return; best = nb; } };
       const prevC = prev ? score(prev.th, prev.ph) : Infinity;
       // (a grip only reachable past a joint's range, e.g. the stick at full throw: the wide search found nothing better
       // last frame, so refine round that answer and search wide again only every 20 frames)
@@ -1362,6 +1367,7 @@ class Rig {
       return { t: g.t, over };
     };
     const arm = (k, S, iu, iff, ih, hint) => {
+      if (this.opts.eye) return; // (only where the head is: eyePoint)
       let c = hands[k]; const rest = this.restN?.[k], r = radii[k] ?? 0.03, G = this.hand.G(k, rest ? 0 : r), M = new THREE.Matrix4();
       const X = (axes[k] || V(k === 'R' ? -1 : 1, 0, 0)).clone().normalize().multiplyScalar(this.hand.thumb[k]);
       let free = false;
@@ -2418,10 +2424,13 @@ function figureGeometry(rig) {
     if (!ix.length) return null;
     // relax: each vertex (not on an open edge) towards its neighbours' mean and back a little past where it was, its
     // times (Taubin's smoothing: it evens out bumps without shrinking the whole the way plain averaging does)
-    const relax = (Q, ix, its) => { const nv = Q.length / 3, rim = new Uint8Array(nv), ec = new Map(), nb = Array.from({ length: nv }, () => new Set());
-      for (let f = 0; f < ix.length; f += 3) for (let e = 0; e < 3; e++) { const a = ix[f + e], b = ix[f + (e + 1) % 3], key = a < b ? a * 1e6 + b : b * 1e6 + a; ec.set(key, (ec.get(key) || 0) + 1); nb[a].add(b); nb[b].add(a); }
-      for (const [key, c] of ec) if (c === 1) { rim[Math.floor(key / 1e6)] = 1; rim[key % 1e6] = 1; }
-      for (let it = 0; it < its * 2; it++) { const T = Q.slice(), lam = it % 2 ? -0.63 : 0.6; for (let v = 0; v < nv; v++) { if (rim[v] || !nb[v].size) continue; let x = 0, y = 0, z = 0; for (const u of nb[v]) { x += T[u * 3]; y += T[u * 3 + 1]; z += T[u * 3 + 2]; } const m = nb[v].size; Q[v * 3] += (x / m - T[v * 3]) * lam; Q[v * 3 + 1] += (y / m - T[v * 3 + 1]) * lam; Q[v * 3 + 2] += (z / m - T[v * 3 + 2]) * lam; } } };
+    const relax = (Q, ix, its) => { const nv = Q.length / 3, at = new Uint32Array(nv + 1), N = ix.length; // (each vertex's neighbours from at[v], in the order the triangles name them)
+      for (let f = 0; f < N; f += 3) for (let e = 0; e < 3; e++) { at[ix[f + e] + 1]++; at[ix[f + (e + 1) % 3] + 1]++; } for (let v = 0; v < nv; v++) at[v + 1] += at[v];
+      const nb = new Uint32Array(N * 2), uses = new Uint32Array(N * 2), cn = new Uint32Array(nv), rim = new Uint8Array(nv), join = (a, b) => { const o = at[a], n = cn[a]; for (let q = 0; q < n; q++) if (nb[o + q] === b) { uses[o + q]++; return; } nb[o + n] = b; uses[o + n] = 1; cn[a] = n + 1; };
+      for (let f = 0; f < N; f += 3) for (let e = 0; e < 3; e++) { const a = ix[f + e], b = ix[f + (e + 1) % 3]; join(a, b); if (a !== b) join(b, a); }
+      for (let v = 0; v < nv; v++) for (let q = at[v], z = q + cn[v]; q < z; q++) if (uses[q] === 1) rim[v] = 1;
+      const T = new Float32Array(Q.length);
+      for (let it = 0; it < its * 2; it++) { T.set(Q); const lam = it % 2 ? -0.63 : 0.6; for (let v = 0; v < nv; v++) { const m = cn[v]; if (rim[v] || !m) continue; let x = 0, y = 0, z = 0; for (let q = at[v], z1 = q + m; q < z1; q++) { const u = nb[q] * 3; x += T[u]; y += T[u + 1]; z += T[u + 2]; } const o = v * 3; Q[o] += (x / m - T[o]) * lam; Q[o + 1] += (y / m - T[o + 1]) * lam; Q[o + 2] += (z / m - T[o + 2]) * lam; } } };
     { // pushed out and relaxed at the body's own resolution (so the relaxing reaches across the body's forms), then split
       const n0 = P.length, Q0 = new Float32Array(n0 * 3); for (let v = 0; v < n0; v++) { const p = P[v].clone().addScaledVector(NN[v], OF[v]); Q0[v * 3] = p.x; Q0[v * 3 + 1] = p.y; Q0[v * 3 + 2] = p.z; }
       relax(Q0, ix, smooth); for (let v = 0; v < n0; v++) { P[v].set(Q0[v * 3], Q0[v * 3 + 1], Q0[v * 3 + 2]); OF[v] = 0; }
@@ -2451,7 +2460,7 @@ function figureGeometry(rig) {
     return Number.isFinite(x0) ? { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, rx: (x1 - x0) / 2, rz: (z1 - z0) / 2 } : null;
   }
   // a closed tube round an ellipse (bone-local, square to the bone at height y)
-  function ellipseTube(s, y, rad, n = 40) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: n }, (_, k2) => { const a = (k2 / n) * Math.PI * 2; return V(s.cx + Math.cos(a) * s.rx, y, s.cz + Math.sin(a) * s.rz); }), true), n * 2, rad, 10, true); }
+  function ellipseTube(s, y, rad, n = 40) { return tubeOf(new THREE.CatmullRomCurve3(Array.from({ length: n }, (_, k2) => { const a = (k2 / n) * Math.PI * 2; return V(s.cx + Math.cos(a) * s.rx, y, s.cz + Math.sin(a) * s.rz); }), true), n * 2, rad, 10, true); }
   // Where the neck ring and the bubble go, from the measured head (spine-local: the bubble is fixed to the suit's neck
   // ring and the head turns inside it). The ring is centred on the neck joint, square to the line from there to the
   // middle of the head; the bubble is a sphere centred on that line, the smallest that clears the head by 2.2 cm in
@@ -2613,7 +2622,7 @@ function figureGeometry(rig) {
     for (let d = 0.008; d <= 0.032; d += 0.008) path.push(on(armY - d, end + 0.004 * (d / 0.032))); // down behind the ear
     for (let it = 0; it < 3; it++) for (let k2 = 1; k2 < path.length - 1; k2++) { // (the sampled surface is noisy: smooth the run, keeping it clear of the skin)
       const m = path[k2 - 1].clone().add(path[k2 + 1]).multiplyScalar(0.5), keep = (path[k2].x - hc.x) * sx; path[k2].lerp(m, 0.6); if ((path[k2].x - hc.x) * sx < keep) path[k2].x = hc.x + sx * keep; }
-    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), 48, rad, 8, false);
+    return tubeOf(new THREE.CatmullRomCurve3(path), 48, rad, 8, false);
   }
   function aviators(bold = false) { // two big lenses on the face, a bar across the top and arms back to the ears
     const k = bold ? 1.2 : 1, fr = bold ? 0x15161a : 0xb9a77a;
@@ -2709,7 +2718,7 @@ function figureGeometry(rig) {
 
 // Where the figure looks from (rig space, rest pose, head straight): just behind the eyes on the head bone.
 function eyePoint(rig) {
-  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride, stand: rig.opts.stand }); // (posed at rest)
+  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride, stand: rig.opts.stand, eye: true }); // (posed at rest)
   const k = rig.o.head === 'bubble' && !r.body ? 1.18 : 1; // (the old procedural bubble's big head; the mesh body's head is its own)
   return V(0, 0.155, -0.075 * k).applyQuaternion(r.q[B.head]).add(r.p[B.head]);
 }

@@ -18,11 +18,10 @@ import { Lanes } from './pool.js';
 import { isShared } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
-import { unpackWriter, unpackFurn } from './cityMsg.js';
-import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
-import { reliefJob } from './relief.js';
-import { pack, unpack, list } from './numPack.js';
-import { assembleTall, indexList, cutCells, NEAR_PIECES } from './tallAssemble.js';
+import { tapeFlat, reliefList, reliefFlat } from './cityKern.js';
+import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
+import { unpack, list } from './numPack.js';
+import { indexList, cutCells } from './tallAssemble.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
@@ -76,14 +75,9 @@ const RELIEF_D = { medium: [250], high: [700, 300], ultra: [700, 450, 180] }, RE
 // awnings' shadows; Ultra's 4 cascades drew every cell in reach 1-4 times more); the buildings a batch to the city
 // worker; the vertices made into meshes a frame at most (the uploads sliced))
 const REL_SUB = 125, REL_SH = 120, REL_BATCH = 300, REL_VERTS = 60000;
-// a cell's level 3 (brackets, sills, bulkheads, the parlour doors' hood brackets, ladders) left out of the shadow maps: its draw range
-// cut to level 2 for a shadow pass (three calls these round each object's shadow draw)
-function relShadowOn(r, o, c, sc, g) { const R = g.drawRange; this.userData.rc = R.count; if (R.count > this.userData.re2) R.count = this.userData.re2; }
-function relShadowOff(r, o, c, sc, g) { g.drawRange.count = this.userData.rc; }
-// (and its instances': the street level's only, n2)
-function relFeShadowOn() { this.userData.nc = this.count; this.count = Math.min(this.count, this.userData.n2); }
-function relFeShadowOff() { this.count = this.userData.nc; }
 /* (#642 Medium content) a writer's relief descriptors (M.rd: cityBuild.js, Medium up) by their cell's key, for its cells' records */
+// a job's facade programs given the page's own ids in its vertices (remap: CityScenery.facadesIn's; none differ: null)
+function atlIn(A, remap) { if (remap) for (let q = 0; q < A.length; q += 4) { const id = remap.get(A[q]); if (id != null) A[q] = id; } }
 function relByCell(M) { const out = new Map(); for (const d of M.rd || []) { let a = out.get(d.ck); if (!a) out.set(d.ck, (a = [])); a.push(d); } M.rd = null; return out; }
 /* a far set's bounds in the world (occlusion.js worldBounds' occB): its cells' near meshes', which share its matrix.
    From each cell's occB (worldBounds turns a mesh's occL into occB the first time it is tested, and drops occL: a far
@@ -162,20 +156,7 @@ function wasteCount(P, A, I, n, X) {
 export const CUT_STATS = {}; /* (New mode's wall cut, cityBuild.js MeshW.cutWall: walls seen, written over (trivial), cut, strips (ground, top), kept composed (small, flood)) */
 // a cell's mesh from its writer's arrays: one draw call, positions int16 about (cx, cz) (PQ a metre)
 export class MeshW extends MeshWriter {
-  // New mode (#642 P2): the writer's arrays as the render core takes them (cityDraw.js; src/gfx/layers/buildings.js),
-  // its index list finished as geometry() finishes it, no three objects; the writer's own arrays dropped as geometry() does
-  coreArrays() {
-    const I = this.indexList(), n = this.n;
-    const a = { position: this.pos.slice(0, n * 3), normal: this.nor.slice(0, n * 3), uv: this.uv.slice(0, n * 2), color: this.col.slice(0, n * 3), atl: this.atl.slice(0, n * 4), dmg: dmgAttr(n, this.dmgW).array };
-    if (this.cutN) for (const k in this.cutN) CUT_STATS[k] = (CUT_STATS[k] || 0) + this.cutN[k]; /* (the wall cut's counts, every writer's: tools) */
-    if (WASTE.on) wasteCount(this.pos, this.atl, I, n, null);
-    if (this.sh) a.sh = this.sh.slice(0, n); /* (New mode's wall cut: the shade and flood byte a vertex, cityBuild.js MeshW.cutWall) */
-    this.sh = null;
-    const cut = cutCells(a.atl, n) || !!this.dmgW?.some((r) => r[2]);
-    this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
-    return { a, I: n > 65535 ? I.slice() : Uint16Array.from(I), cut };
-  }
-  indexList() { return indexList(this); } // (tallAssemble.js: geometry() and coreArrays())
+  indexList() { return indexList(this); } // (tallAssemble.js)
   geometry() {
     const I = this.indexList(), g = new THREE.BufferGeometry(), n = this.n;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, n * 3), 3));
@@ -294,42 +275,28 @@ export class FurnK extends FurnWriter {
     this.geo = g; this.dmgW = null; this.mx = this.fi = this.ca = this.cb = this.fl = this.ex = null; // (the JS copies: uploaded and dropped)
     return m;
   }
-  // New mode (#642 P2b): the same as a render core record (cityDraw.js CoreInst) at (cx, cz): its instances as
-  // building_low_f's instance table, over its kind's unit shape (one core mesh for every drawable of the kind and tier:
-  // a tank's near and far shapes end to end, its level a draw range), its box and its boxes in 4 x 4 columns as mesh()'s
-  core(R, F, cx, cz) {
-    const n = this.n, key = furnKey(this.kind, F), units = (R.units ||= new Map());
-    let U = units.get(key);
-    if (!U) {
-      const a = furnShape(this.kind, F), b = this.kind === 'tank' ? furnShape('tankFar', F) : null, na = a.P.length / 3, nv = na + (b ? b.P.length / 3 : 0);
-      const cat = (k, T) => { const o = new T(a[k].length + (b ? b[k].length : 0)); o.set(a[k]); if (b) o.set(b[k], a[k].length); return o; };
-      const I = new Uint16Array(a.I.length + (b ? b.I.length : 0)); I.set(a.I); if (b) for (let i = 0; i < b.I.length; i++) I[a.I.length + i] = b.I[i] + na;
-      const P = cat('P', Float32Array), geo = R.geo(nv, { position: P, normal: cat('N', Float32Array), uv: cat('UV', Float32Array), fv: cat('V', Uint8Array), fe: cat('E', Float32Array) }, I, cityMatrix(0, 0, 1), posBox(P, nv), true, 'unit');
-      units.set(key, (U = { geo, lods: [[0, a.I.length], b ? [a.I.length, b.I.length] : [0, a.I.length]] }));
-    }
-    const rec = new Float32Array(n * 28), dm = dmgAttr(n, this.dmgW).array;
-    for (let i = 0; i < n; i++) {
-      const o = i * 28; rec.set(this.mx.subarray(i * 16, i * 16 + 16), o);
-      for (let c = 0; c < 4; c++) rec[o + 16 + c] = this.fi[i * 4 + c];
-      for (let c = 0; c < 3; c++) { rec[o + 20 + c] = this.ca[i * 3 + c] / 255; rec[o + 24 + c] = this.cb[i * 3 + c] / 255; }
-      rec[o + 23] = this.fl[i]; rec[o + 27] = dm[i];
-    }
-    const X = this.ex, bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < n * 6; i += 6) for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], X[i + a]); bb[a + 3] = Math.max(bb[a + 3], X[i + 3 + a]); }
-    const cut = this.kind !== 'box' || !!this.dmgW?.some((r) => r[2]); // (a tank's stand is cut out: buildings.js useSolid)
-    const m = R.inst(U.geo, rec, n, [bb[0] + cx, bb[1], bb[2] + cz, bb[3] + cx, bb[4], bb[5] + cz], U.lods, cityMatrix(cx, cz, 1), cut);
-    m.kind = 'furn'; m.bbL = bb; m.cx = cx; m.cz = cz; m.count = n; m.ex = X; /* (#642 cull2: each instance's box about (cx, cz), for its block's box: src/gfx/layers/buildings.js furnBlocks; dropped there) */
-    const Bn = 4, cols = new Float64Array(Bn * Bn * 6).fill(Infinity), sx = Bn / Math.max(1e-9, bb[3] - bb[0]), sz = Bn / Math.max(1e-9, bb[5] - bb[2]);
-    for (let q = 0; q < Bn * Bn; q++) cols.fill(-Infinity, q * 6 + 3, q * 6 + 6);
-    for (let i = 0; i < n * 6; i += 6) {
-      const q = (Math.min(Bn - 1, Math.floor(((X[i] + X[i + 3]) / 2 - bb[0]) * sx)) * Bn + Math.min(Bn - 1, Math.floor(((X[i + 2] + X[i + 5]) / 2 - bb[2]) * sz))) * 6;
-      for (let a = 0; a < 3; a++) { cols[q + a] = Math.min(cols[q + a], X[i + a]); cols[q + 3 + a] = Math.max(cols[q + 3 + a], X[i + 3 + a]); }
-    }
-    const L = []; for (let q = 0; q < Bn * Bn; q++) if (cols[q * 6] <= cols[q * 6 + 3]) L.push(...cols.subarray(q * 6, q * 6 + 6));
-    m.userData.occL = L;
-    this.geo = null; this.dmgW = null; this.mx = this.fi = this.ca = this.cb = this.fl = this.ex = null; // (the JS copies: in the record, sent and kept)
-    return m;
+}
+// New mode (#642 P2b): a kind's roof furniture as a render core record (cityDraw.js CoreInst) at (cx, cz), from its instances as the
+// city's kernels finished them (K: { kind, n, rec: building_low_f's instance table, ex: each one's box about (cx, cz), bb: all
+// of them, occL: in 4 x 4 columns, dmgW }; kern/city.cpp kindOut), over its kind's unit shape (one core mesh for every drawable
+// of the kind and tier: a tank's near and far shapes end to end, its level a draw range)
+function furnCore(K, R, F, cx, cz) {
+  const n = K.n, key = furnKey(K.kind, F), units = (R.units ||= new Map()), bb = K.bb, rec = K.rec;
+  let U = units.get(key);
+  if (!U) {
+    const a = furnShape(K.kind, F), b = K.kind === 'tank' ? furnShape('tankFar', F) : null, na = a.P.length / 3, nv = na + (b ? b.P.length / 3 : 0);
+    const cat = (k, T) => { const o = new T(a[k].length + (b ? b[k].length : 0)); o.set(a[k]); if (b) o.set(b[k], a[k].length); return o; };
+    const I = new Uint16Array(a.I.length + (b ? b.I.length : 0)); I.set(a.I); if (b) for (let i = 0; i < b.I.length; i++) I[a.I.length + i] = b.I[i] + na;
+    const P = cat('P', Float32Array), geo = R.geo(nv, { position: P, normal: cat('N', Float32Array), uv: cat('UV', Float32Array), fv: cat('V', Uint8Array), fe: cat('E', Float32Array) }, I, cityMatrix(0, 0, 1), posBox(P, nv), true, 'unit');
+    units.set(key, (U = { geo, lods: [[0, a.I.length], b ? [a.I.length, b.I.length] : [0, a.I.length]] }));
   }
+  if (K.dmgW) { const dm = dmgAttr(n, K.dmgW).array; for (let i = 0; i < n; i++) rec[i * 28 + 27] = dm[i]; } // (destruction.js: what was done to its buildings before they had a mesh)
+  const cut = K.kind !== 'box' || !!K.dmgW?.some((r) => r[2]); // (a tank's stand is cut out: buildings.js useSolid)
+  const m = R.inst(U.geo, rec, n, [bb[0] + cx, bb[1], bb[2] + cz, bb[3] + cx, bb[4], bb[5] + cz], U.lods, cityMatrix(cx, cz, 1), cut);
+  m.kind = 'furn'; m.bbL = bb; m.cx = cx; m.cz = cz; m.count = n; m.ex = K.ex; /* (#642 cull2: each instance's box about (cx, cz), for its block's box: src/gfx/layers/buildings.js furnBlocks; dropped there) */
+  m.userData.occL = K.occL;
+  K.geo = null; K.dmgW = null; K.rec = K.ex = null; // (the JS copies: in the record, sent and kept)
+  return m;
 }
 // a cell's writers, one per kind, positions from (cx, cz)
 const furnW = (cx, cz) => ({ cx, cz, box: new FurnK('box'), tank: new FurnK('tank') });
@@ -416,6 +383,7 @@ class TileLines {
 }
 
 // ---------------- the city ----------------
+const HERE_IDLE = 10000;
 export class CityScenery extends CityBuilder {
   constructor(world, D, group) {
     const H = D.city.hdr, cfg = world.loc.city || {};
@@ -524,6 +492,7 @@ export class CityScenery extends CityBuilder {
   }
   // one GROUP x GROUP group's tall buildings (recs: its records, tallest first): its meshes
   tallGroup(k, recs) {
+    if (this.core) { this.tallHere([k, recs]); return; }
     const H = this.city.hdr;
     {
       // The group's buildings, written into one vertex buffer (one writer: destruction.js finds a building's vertices
@@ -535,17 +504,14 @@ export class CityScenery extends CityBuilder {
       //  - far (only the tall ones): the whole group, tallest first, so a draw range by height level is one draw call (its
       //    near buildings till their coarser far copies are written over its index).
       const [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
-      const M = this.cellWriter(gcx, gcz, 16384), { lv, cells, occ, fws, ckOf, pk, n } = this.tallRecords(M, recs); // (the buildings: cityBuild.js, as the city worker builds them)
-      for (const ob of occ) { const t = ob.t; delete ob.t; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } // (each tile its occluders; New mode: its tile and place in it, the order occlude() visits them in, for the core's: buildings.js)
+      const M = this.cellWriter(gcx, gcz, 16384), { lv, cells, occ, fws, ckOf, pk, n } = this.tallRecords(M, recs); // (the bake's: cityBuild.js, the JavaScript the kernels were ported from)
+      for (const ob of occ) { const t = ob.t; delete ob.t; (t.occ || (t.occ = [])).push(ob); } // (each tile its occluders)
       this.stats.tall += n;
       this.tallMesh(k, M, lv, cells, occ, fws, ckOf, pk);
     }
   }
-  // a tall group's meshes, from its writer M and what tallRecords made with it (pk: its far pack, as farRec writes it or farDone packs it)
-  tallMesh(...a) { const g = this.tallMeshGen(...a); while (!g.next().done); }
-  // (a generator: a group back from the city worker is made a few ms a frame, tallStep; the biggest, all at once, ~100 ms at 4x throttle)
-  *tallMeshGen(k, M, lv, cells, occ, fws, ckOf, pk) {
-    if (this.core) { if (M.n) { const pkD = farDone(pk); yield* this.tallMakeGen(k, M, assembleTall(M, lv, cells, ckOf, pkD), occ, pkD, fws); } return; }
+  // a tall group's three meshes (the bake's), from its writer M and what tallRecords made with it (pk: its far pack, as farRec writes it)
+  tallMesh(k, M, lv, cells, occ, fws, ckOf, pk) {
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     {
       if (!M.n) return;
@@ -556,19 +522,16 @@ export class CityScenery extends CityBuilder {
       M.n += room;
       const far = M.mesh(this.mat), G = far.geometry, I = G.index.array, P = G.attributes.position.array;
       if (this.skyOn) for (const a of Object.values(G.attributes)) a.onUpload(keepOnUpload); // (its far level copied from them once made: farFinish; freed then, farFree)
-      yield;
       far.castShadow = W_SHADOW(this.w); far.receiveShadow = true;
       const g = { k, m: far, x: gcx, z: gcz, lv, all: M.ni, main: M.main, nearN, cells: [], furn: [] }, cellM = new Map();
       const rdOf = new Map(); for (const d of M.rd || []) { let a = rdOf.get(d.ck); if (!a) rdOf.set(d.ck, (a = [])); a.push(d); } M.rd = null; // (its buildings' relief by cell: relStream)
       for (const fw of fws.values()) this.furnMeshes(fw, g.furn, false, W_SHADOW(this.w));
-      yield;
       // (far: only what is drawn far, the levels down to the lowest a far group draws; no roof furniture; its far copy
       // written over it later, farStep)
       G.setIndex(new THREE.BufferAttribute(I.slice(0, lv[LEVELS.length - 2]), 1)); G.index.onUpload(function () { this.array = new this.array.constructor(0); this.sent = true; });
       binBounds(far, P, G.index.array, G.index.count, 8); // (its bounds in columns, while its vertices are here: occlude())
       g.far = { M, I, pk: farDone(pk), room, used: 0, cells: [], jobs: 0 }; // (I: the whole index, till the far copies are made)
       this.farStats.kept += farBytes(g.far.pk); this.farStats.keptI += I.byteLength;
-      yield; let tq = performance.now();
       for (const [ck, c] of cells) {
         let n = 0; for (let q = 0; q < c.length; q += 5) n += c[q + 1] - c[q] + c[q + 3] - c[q + 2];
         const J = new (I.constructor)(n), clv = [];
@@ -594,7 +557,6 @@ export class CityScenery extends CityBuilder {
         this.group.add(m);
         const [x, z] = this.cellCentre(ck, TALL_CELL), cell = { m, x, z, lv: clv, all: n, main, fm: null, rd: rdOf.get(ck) || null, rm: null, box: [far.position.x + x0 / PQ, y0 / PQ, far.position.z + z0 / PQ, far.position.x + x1 / PQ, y1 / PQ, far.position.z + z1 / PQ] };
         g.cells.push(cell); cellM.set(ck, m); g.far.cells[ckOf.get(ck)] = cell;
-        if (performance.now() - tq > 4) { yield; tq = performance.now(); }
       }
       for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
       this.group.add(far);
@@ -602,8 +564,8 @@ export class CityScenery extends CityBuilder {
       this.tallGroups.push(g); this.farNew = true; this.relNew = true; // (its far jobs queued at the next farPlan, not after 100 m of camera movement)
     }
   }
-  // New mode (#642 P2): a tall group as render core records (cityDraw.js), from its meshes worked out (A: tallAssemble.js
-  // assembleTall, in the city worker, or here for a group the page built). Each mesh: one core mesh of its vertices (and the
+  // New mode (#642 P2): a tall group as render core records (cityDraw.js), from its meshes worked out (A: kern/cityTall.h, in
+  // the city worker, or in the page's own instance, here()). Each mesh: one core mesh of its vertices (and the
   // room for the group's own far copies) whose index list is the group's own (the levels down to the lowest a far group
   // draws, tallest first) followed by each cell's; the group and each cell a drawable over its part of it. Each triangle's
   // indices are stored once (#642 city memory): no far copies of a cell (a far cell draws its own main range, farCellCore)
@@ -617,13 +579,14 @@ export class CityScenery extends CityBuilder {
   // levels, far sets and the skyline's part are each chunk's as a group's (levels, levelsCore, gfx/core/citylod.inl: the same
   // centre, so the same distances); the roof furniture the first chunk's. Damage (destruction.js) reaches a building's
   // vertices through the writer M: its geo is the mesh, or a DmgSplit over the chunks.
-  *tallMakeGen(k, M, A, occ, pk, fws) {
+  // (a generator: a group back from the city worker is made a few ms a frame, tallStep; the biggest, all at once, ~100 ms at 4x throttle)
+  *tallMakeGen(k, M, A, occ, pk, fw) {
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     const mx = cityMatrix(M.cx, M.cz, 1 / PQ), rdOf = relByCell(M), cellM = new Map(), nearN = M.n, made = []; let first = true, tq = performance.now();
     if (A.cutN) for (const q in A.cutN) CUT_STATS[q] = (CUT_STATS[q] || 0) + A.cutN[q]; /* (the wall cut's counts, every writer's: tools) */
     for (const m of A.meshes) {
       if (WASTE.on) wasteCount(m.a.position, m.a.atl, m.X.subarray(m.lvN, m.fS), m.nN, null);
-      const { n, nN, lvN, fS, tot } = m, geo = this.core.geo(n, m.a, m.X, mx, m.box, true), far = this.core.draw(geo, 0, lvN, m.gbox); made.push(geo);
+      m.a.dmg = new Uint8Array(m.n); const { n, nN, lvN, fS, tot } = m, geo = this.core.geo(n, m.a, m.X, mx, m.box, true), far = this.core.draw(geo, 0, lvN, m.gbox); made.push(geo);
       const d = geo.attributes.dmg; d.cut = A.meshes[0].cut; d.keep = true; d.rank = m.rank; geo.attributes.normal.enc = m.nq; /* (rank: which of two coplanar walls wins, stackRanks; enc: its tangents, made already: the layer's upload) */
       geo.runs = fS < tot ? [lvN, fS] : [lvN]; geo.unsplit = lvN; if (fS < tot) geo.farRun = fS; /* (#642 lod-far: the far lists a run of their own) (where the cells' part of the list starts: the layer reorders it, plain facades first, each kind in its order (src/gfx/layers/buildings.js FACADE), one part, so a run of neighbouring cells is one range of each kind, farSet. The group's levels before it are not reordered (unsplit): the group draws them whole, one draw, with facade_lean, which takes a composed code too, #642 city memory) */
       far.kind = 'group'; far.farList = m.fLv; far.userData.occL = m.occL;
@@ -638,7 +601,7 @@ export class CityScenery extends CityBuilder {
       }
       const FS = this.farStats;
       if (first) {
-        for (const fw of fws?.values() || []) this.furnMeshes(fw, g.furn, false, false); // (its roof furniture's instances, CoreInst)
+        this.furnMeshes(fw, g.furn, false, false); // (its roof furniture's instances, CoreInst)
         FS.kept += farBytes(pk); FS.keptI += A.I.byteLength; if (A.farQuads) { FS.farQuads = (FS.farQuads || 0) + A.farQuads; FS.farVerts = (FS.farVerts || 0) + A.farVerts; } /* (#642 lod-far: memory) */
       }
       if (fS < tot) FS.farIdx = (FS.farIdx || 0) + tot - fS;
@@ -749,9 +712,9 @@ export class CityScenery extends CityBuilder {
       this.farQ ??= [];
       for (const g of this.tallGroups) {
         const gf = g.far; if (!gf || g.farQueued) continue; g.farQueued = true; // (a group built after load: its jobs added then)
-        const js = []; if (!this.core) { const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r); per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); }); } /* (New mode: the group's far copies only, farCellCore) */
+        const js = []; if (!this.core) { const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r); per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs }); }); } /* (New mode: the group's far copies only, farCellCore) */
         const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) if (!gf.cellSet || gf.cellSet.has(gf.pk.prm[r * FAR_NP + 1])) recs.push(r); /* (a chunk: its cells' buildings, tallAssemble.js) */
-        if (recs.length) js.push({ g, ci: -1, recs, k: 0 }); else g.sky = null; // (sky null: nothing drawn far)
+        if (recs.length) js.push({ g, ci: -1, recs }); else g.sky = null; // (sky null: nothing drawn far)
         farSlots(gf, js); this.farQ.push(...js); gf.jobs = js.length;
         if (!gf.jobs) this.farFree(g);
       }
@@ -766,8 +729,7 @@ export class CityScenery extends CityBuilder {
       const B = j.g.far.cells[j.ci].box, bx = Math.max(B[0] - cam.x, 0, cam.x - B[3]), by = Math.max(B[1] - cam.y, 0, cam.y - B[4]), bz = Math.max(B[2] - cam.z, 0, cam.z - B[5]), d = Math.hypot(bx, by, bz);
       j.key = gnear && d > FAR.d ? d : 1e6 + Math.abs(d - FAR.d);
     }
-    const cur = this.farQ[0]?.F ? this.farQ.shift() : null; // (one under way stays first)
-    this.farQ.sort((a, b) => a.key - b.key); if (cur) this.farQ.unshift(cur);
+    this.farQ.sort((a, b) => a.key - b.key);
   }
   // (in the city worker, a batch at a time, while it has no low tile: farSend; page: on the page)
   farStep(budget, page = false) {
@@ -776,14 +738,9 @@ export class CityScenery extends CityBuilder {
       const busy = !!(this.tallJob || this.tallQ?.length || this.queue.length); // (tall groups or low tiles waiting)
       if (!this.farBusy && (this.cwL.inline ? !this.tallJob && !this.tallQ?.length : !this.skyWant && (!busy || Q[0].key < 1e6))) this.farSend(busy && !this.cwL.inline); return; } // (in play between the tall groups and low tiles (cwYield); in place (the test stepper) once the tall groups waiting are built, as before)
     this.farCancel(); this.farDrain(Infinity);
-    const t0 = performance.now(), more = slice(budget, Math.ceil(budget * 16)), FS = this.farStats; let n = 0;
-    while (Q.length) {
-      const j = Q[0], gf = j.g.far, k0 = j.k; j.cx ??= gf.M.cx; j.cz ??= gf.M.cz;
-      FS.over += farRun(gf.pk, gf.I, 0, j.size, j, more); n += j.k - k0; // (in the job's own slot of the room: farSlots)
-      if (j.k < j.recs.length) break;
-      Q.shift(); this.farFinish(j);
-    }
-    this.farMs(performance.now() - t0, n);
+    const t0 = performance.now(), W = (this.hereW(), this.hereHave), { msg, jobs } = this.farTake(W, budget === Infinity ? FAR_BATCH : FAR_NOW, false, this.hereFac()); let n = 0; // (a batch: the least it does at a time)
+    this.farTook(jobs, this.here(msg).outs); for (const j of jobs) n += j.recs.length;
+    this.farMs(performance.now() - t0, 0); this.farDrain(Infinity);
   }
   farFlush() { this.farPlan(null); this.farCancel(); this.farDrain(Infinity); while (this.farQ.length) this.farStep(Infinity, true); }
   // ---- the far copies in the city worker (cityWorker.js 'far'): the next jobs sent, FAR_BATCH buildings or so (each
@@ -794,33 +751,39 @@ export class CityScenery extends CityBuilder {
   // (now: only the jobs drawn now (farPlan's key), FAR_NOW buildings at most, between the tall groups and low tiles waiting)
   farSend(now = false) {
     const L = this.farL ? this.cwL.claimOn(this.farL, 'far') : this.cwL.claim('far', 1); if (!L) return; this.farL = L; this.cwPrep(L); this.farTurn = false;
-    const t0 = performance.now(), Q = this.farQ, jobs = [], groups = new Map(); let nb = 0, bytes = 0;
-    while (Q.length && nb < (now ? FAR_NOW : FAR_BATCH)) {
+    const t0 = performance.now(), fac = facadeTable().slice(L.st.fac), { msg, jobs, groups } = this.farTake(L, now ? FAR_NOW : FAR_BATCH, now, fac); L.st.fac += fac.length;
+    this.farBusy = { id: msg.id, L, jobs, groups, reply: null }; L.postMessage(msg);
+    this.farMs(performance.now() - t0, 0);
+  }
+  // the queue's next jobs, max buildings or so, as a message to W (a lane, or the page's own instance, known by its hereHave:
+  // a group remembers W, and mustn't keep an instance let go in memory)
+  farTake(W, max, now, fac) {
+    const Q = this.farQ, jobs = [], groups = new Map(); let nb = 0, bytes = 0;
+    while (Q.length && nb < max) {
       const j = Q[0], g = j.g, gf = g.far; if (now && !(j.key < 1e6)) break;
       let e = groups.get(g);
       if (!e) {
-        const sent = gf.inW === L, b = sent ? 0 : farBytes(gf.pk) + gf.I.byteLength;
+        const sent = gf.inW === W, b = sent ? 0 : farBytes(gf.pk) + gf.I.byteLength;
         if (jobs.length && bytes + b > FAR_SEND) break;
-        bytes += b; g.fid ??= ++this.cwGid;
+        bytes += b; g.fid ??= (this.cwGid = (this.cwGid || 0) + 1);
         e = { gid: g.fid, data: sent ? null : { prm: gf.pk.prm, rings: gf.pk.rings, pts: gf.pk.pts, str: gf.pk.str, edges: gf.pk.edges, n: gf.pk.n, I: gf.I }, base: gf.base ?? g.nearN, drop: false };
-        groups.set(g, e); gf.inW = L;
+        groups.set(g, e); gf.inW = W;
       }
-      Q.shift(); if (j.F) { j.k = 0; j.F = null; } // (begun on the page: made again in the worker)
-      gf.left ??= gf.jobs; e.drop = !--gf.left;
-      jobs.push(j); nb += j.recs.length;
+      Q.shift(); gf.left ??= gf.jobs; e.drop = !--gf.left; jobs.push(j); nb += j.recs.length;
     }
-    const fac = facadeTable().slice(L.st.fac); L.st.fac += fac.length;
-    const id = ++this.cwId; this.farBusy = { id, L, jobs, groups: [...groups.keys()], reply: null };
-    L.postMessage({ type: 'far', id, fac, groups: [...groups.values()], jobs: jobs.map((j) => ({ gid: j.g.fid, ci: j.ci, recs: j.recs, cx: j.g.far.M.cx, cz: j.g.far.M.cz, off: j.off, size: j.size })) });
-    this.farMs(performance.now() - t0, 0);
+    const msg = { type: 'far', id: (this.cwId = (this.cwId || 0) + 1), fac, groups: [...groups.values()], jobs: jobs.map((j) => ({ gid: j.g.fid, ci: j.ci, recs: j.recs, cx: j.g.far.M.cx, cz: j.g.far.M.cz, off: j.off, size: j.size })) };
+    return { msg, jobs, groups: [...groups.keys()] };
   }
   // a batch back from the worker: its jobs to be finished (farDrain)
   farArrive() {
     const b = this.farBusy, r = b?.reply; if (!r) return;
     this.farBusy = null; this.cwL?.release(b.L); this.tallKick(); // (the lane free: the next tall group's, not next frame's)
     if (r.err) { console.warn('[city worker]', r.err); this.farBack(b); this.cwStop(true); return; }
+    this.farTook(b.jobs, r.outs);
+  }
+  farTook(jobs, outs) {
     const FS = this.farStats;
-    r.outs.forEach((o, i) => { const j = b.jobs[i], gf = j.g.far; j.out = o; j.F = o.F; j.runs = o.runs; j.k = j.recs.length; gf.pend = (gf.pend || 0) + o.F.n; FS.over += o.over; FS.built += j.recs.length; (this.farDone ??= []).push(j); });
+    outs.forEach((o, i) => { const j = jobs[i], gf = j.g.far; j.out = o; j.F = o.F; j.runs = o.runs; gf.pend = (gf.pend || 0) + o.F.n; FS.over += o.over; FS.built += j.recs.length; (this.farDone ??= []).push(j); });
   }
   // the jobs back from the worker finished, budget ms of them
   farDrain(budget) {
@@ -834,16 +797,15 @@ export class CityScenery extends CityBuilder {
   farCancel() { const b = this.farBusy; if (b) { this.farBusy = null; this.cwL?.release(b.L); this.farBack(b); } }
   farBack(b) {
     for (const g of b.groups) g.far.inW = null; // (sent again with their next job: the worker may have dropped them)
-    for (const j of b.jobs) { j.k = 0; j.F = null; j.g.far.left++; }
+    for (const j of b.jobs) { j.F = null; j.g.far.left++; }
     this.farQ.unshift(...b.jobs);
   }
   // a job's copies done: its own vertices into the group's room (damage already done to them written in, their run
   // added to the building's: destruction.js), its mesh
   farFinish(j) {
     const g = j.g, gf = g.far, F = j.F, G = gf.M.geo, base = g.nearN, b0 = base + j.off, v0 = (gf.base ?? base) + j.off, FS = this.farStats, at = G.attributes; // (its own slot of the room: farSlots) (v0: where farOut puts them, the whole group's near count on for a chunk's, tallAssemble.js)
-    if (j.out) gf.pend -= F.n;
-    const o = j.out || farOut(j, gf.I, v0);
-    if (o.b0 !== v0) { console.warn('[city worker] far copies out of order: made again'); j.out = j.F = null; j.k = 0; gf.left++; gf.inW = null; this.farQ.unshift(j); return; } // (never yet: a batch's are finished in order)
+    gf.pend -= F.n; const o = j.out;
+    if (o.b0 !== v0) { console.warn('[city worker] far copies out of order: made again'); j.out = j.F = null; gf.left++; gf.inW = null; this.farQ.unshift(j); return; } // (never yet: a batch's are finished in order)
     if (F.n) {
       farPut(at.position, F.pos, b0, F.n); farPut(at.normal, F.nor, b0, F.n); farPut(at.uv, F.uv, b0, F.n); farPut(at.color, F.col, b0, F.n); farPut(at.atl, F.atl, b0, F.n);
       const dm = new Uint8Array(F.n), ds = this.w.destruct?.states;
@@ -860,7 +822,7 @@ export class CityScenery extends CityBuilder {
       if (o.nL <= (g.m.isCoreDraw ? g.lvN : ix.count)) { if (g.m.isCoreDraw) ix.put(0, o.J.subarray(0, o.nL)); else farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; this.lodQ?.add(g); FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
       if (this.skyOn && G.attributes.position.array.length) { const f = g.lvF === o.lv, J = f ? o.J : gf.I; g.skyGen = skyCompact(G.attributes, J, f ? o.nL : g.lv[LEVELS.length - 2], f ? o.lv : g.lv); (this.skyCQ ||= []).push(g); } // (made a few ms a frame: skyStep) // (what its group mesh draws, a copy of its own: skyline.js)
     }
-    j.F = j.L = j.S = j.out = j.runs = null;
+    j.F = j.out = j.runs = null;
     if (!--gf.jobs) this.farFree(g);
   }
   farFree(g) {
@@ -1041,6 +1003,10 @@ export class CityScenery extends CityBuilder {
 
   // ---------------- low buildings: streamed by tile ----------------
   buildLowStep(t, budget) {
+    if (this.core) { // (the page's own instance of the builder, the whole tile at once: the city worker's code, here())
+      const tr = [], J = this.lines?.get(t) || this.roads; t.lbox ||= TileLines.prototype.box.call({ city: this }, t);
+      this.lowArrive(t, this.hereIn(this.here(this.lowMsg(t, J, (this.hereW(), this.hereHave), this.hereFac(), tr)))); return true;
+    }
     const t0 = performance.now(), r0 = t.st?.r ?? 0; // (r0: under the test stepper, 32 records per ms of budget a step, stepClock.js)
     const st = t.st || (t.st = { o: t.lowOff, r: 0, cells: new Map() }); // (one writer per LOW_CELL cell of the tile)
     if (!this.lowRecords(t, st, () => !(STEP.on ? st.r - r0 >= budget * 32 : performance.now() - t0 > budget))) return false;
@@ -1053,9 +1019,12 @@ export class CityScenery extends CityBuilder {
     const cellM = new Map();
     for (const [ck, M] of cells) {
       if (!M.n) continue;
-      if (this.core) { // (New mode: a core record, cityDraw.js)
-        const { a, I, cut } = M.coreArrays(), mx = cityMatrix(M.cx, M.cz, 1 / PQ), b = posBox(a.position, M.n), geo = this.core.geo(M.n, a, I, mx, b), m = this.core.draw(geo, 0, I.length, boxToWorld(b, mx));
-        geo.attributes.dmg.cut = cut; M.geo = geo; m.visible = true; m.kind = 'low'; binBounds(m, a.position, I, I.length, 4);
+      if (this.core) { // (New mode: a core record, cityDraw.js, of the arrays the kernels finished)
+        const { a, I, box: b } = M, mx = cityMatrix(M.cx, M.cz, 1 / PQ); a.dmg = dmgAttr(M.n, M.dmgW).array;
+        if (M.cutN) for (const k in M.cutN) CUT_STATS[k] = (CUT_STATS[k] || 0) + M.cutN[k]; /* (the wall cut's counts: tools) */
+        if (WASTE.on) wasteCount(a.position, a.atl, I, M.n, null);
+        const geo = this.core.geo(M.n, a, I, mx, b), m = this.core.draw(geo, 0, I.length, boxToWorld(b, mx));
+        geo.attributes.dmg.cut = M.cut || !!M.dmgW?.some((r) => r[2]); M.geo = geo; m.visible = true; m.kind = 'low'; m.userData.occL = M.occL; M.a = M.I = M.dmgW = null;
         if (M.rd?.length) { const B = m.box, cy = (B[1] + B[4]) / 2; (t.rel ??= []).push({ rd: M.rd, x: M.cx, z: M.cz, sph: [(B[0] + B[3]) / 2, cy, (B[2] + B[5]) / 2, Math.hypot(B[3] - B[0], B[4] - B[1], B[5] - B[2]) / 2], rm: null }); this.relNew = true; } /* (#642 Medium content: its buildings' relief, made near the camera: relStream) */
         t.tris += M.ni / 3; t.meshes.push(m); cellM.set(ck, m); M.rd = null; continue;
       }
@@ -1077,10 +1046,8 @@ export class CityScenery extends CityBuilder {
     if (!CW_ON || !this.lines || CityScenery.bake) return null;
     try {
       // (in play the stream pool's workers, pool.js (#404 step 4); under the test stepper, and in Node, its code in place: InlineWorker, #402)
-      if (!this.dens) this.density(); // (dense(): every tile's tall records counted, and the worker gets only some tiles)
-      if (!this.cwEnd) { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); this.cwEnd = new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); } // (a tile's records: off up to the next tile's)
       this.cwL = new Lanes('city', this.cwInline(), cityWorker, (d, L) => this.cwReply(d, L));
-      this.cwJobs = new Map(); this.cwTiles = new Set(); this.cwId = 0; this.farL = null; this.cwGid ??= 0;
+      this.cwJobs = new Map(); this.cwTiles = new Set(); this.cwId ??= 0; this.farL = null; this.cwGid ??= 0;
     } catch (e) { console.warn('[city worker]', e); this.cwL = null; }
     return this.cwL;
   }
@@ -1107,7 +1074,8 @@ export class CityScenery extends CityBuilder {
   // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over
   // is given up and sent again in place, so a test's results never wait on a thread), then an in-place lane's replies)
   cwSync() { const L = this.cwL; if (L && L.inline !== this.cwInline()) this.cwStop(false); this.cwL?.drain(); }
-  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable(), cut: !!this.coreCut, farWalls: FAR_WALLS.on, pieces: NEAR_PIECES.k }; } // (and tools/test/jobs/cityworker.js's own worker)
+  cwInit() { if (!this.dens) this.density(); return { // (density: dense() counts every tile's tall records, and the builder gets only some tiles)
+     type: 'init', hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable(), cut: !!this.coreCut, farWalls: FAR_WALLS.on }; } // (and tools/test/jobs/cityworker.js's own worker)
   // the lanes gone (dead: for good, the tiles built here from now on; else made again when next wanted) and their jobs
   cwStop(dead) {
     this.cwStopping = true;
@@ -1127,18 +1095,11 @@ export class CityScenery extends CityBuilder {
     const j = t.job;
     if (!j) { this.lowSend(t); return false; }
     const r = j.reply; if (!r) return false;
-    if (hold && !STEP.on && !r.err && (r.one || j.phase !== 'foot')) return false; // (#469: in flight one tile's buildings made a frame (20-40 ms each at tablet speed): another reply waits for the next)
+    if (hold && !STEP.on && !r.err && !r.ask) return false; // (#469: in flight one tile's buildings made a frame (20-40 ms each at tablet speed): another reply waits for the next)
     j.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.cwStop(true); return false; }
-    if (j.phase === 'foot' && !r.one) { // (r.one: built in one round, the worker read its ground itself: cwPrep)
-      const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
-      for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
-      for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
-      j.phase = 'build'; this.cwJobs.set(j.id, t);
-      j.L.postMessage({ type: 'build', id: j.id, t: j.t, ly: r.ly, wp: r.wp, hy, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
-      return false;
-    }
-    t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L); this.cwRounds = (this.cwRounds || 0) + (r.one || j.L.iw ? 0 : 1); // (cwRounds: tiles that asked the page for heights, tools/test/jobs/cityworker.js)
+    if (r.ask) { this.cwJobs.set(j.id, t); const [msg, tr] = this.heights(r); j.L.postMessage(msg, tr); return false; }
+    t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L); this.cwRounds = (this.cwRounds || 0) + (r.one || j.L.iw ? 0 : 1); // (one: built in one round, the worker read its ground itself, cwPrep; cwRounds: tiles that asked the page for heights, tools/test/jobs/cityworker.js)
     if (STEP.on || CityScenery.bake) this.lowArrive(t, r); // (the test stepper, the bake: at once, as before)
     else { const g = this.lowArriveGen(t, r); t.arr = g; (this.lowArr ??= []).push(g); this.lowArrived(0); } // (in play: a slice now, the rest with the frame's share: lowArrived)
     return true;
@@ -1148,17 +1109,54 @@ export class CityScenery extends CityBuilder {
   // (false: no lane free for it now)
   lowSend(t) {
     const L = this.cwL.claim('low', this.lowMax()); if (!L) return false; this.cwPrep(L);
-    const have = L.st.have, J = this.lines.get(t), b = t.lbox, H = this.city.hdr, T = H.tile, recs = [], tr = [];
-    for (let i = Math.floor((b.x0 - H.x0) / T); i <= Math.floor((b.x1 - H.x0) / T); i++) for (let j = Math.floor((b.z0 - H.z0) / T); j <= Math.floor((b.z1 - H.z0) / T); j++) {
-      const k = i + ',' + j, tt = this.tiles.get(k); if (!tt || have.has(k)) continue;
-      have.add(k); const data = this.city.U.slice(tt.off, this.cwEnd.get(k)); recs.push({ key: k, off: tt.off, data }); tr.push(data.buffer);
-    }
-    const segs = new Float64Array(J.segs.length * 10); J.segs.forEach((s, k) => { for (let q = 0; q < 10; q++) segs[k * 10 + q] = s[q]; }); tr.push(segs.buffer);
-    const fac = facadeTable().slice(L.st.fac); L.st.fac += fac.length;
-    const id = ++this.cwId, jt = { i: t.i, j: t.j, off: t.off, nTall: t.nTall, nLow: t.nLow, lowOff: t.lowOff };
-    t.job = { id, L, phase: 'foot', t: jt, reply: null }; this.cwJobs.set(id, t); this.cwTiles.add(t);
-    L.postMessage({ type: 'foot', id, t: jt, recs, segs, set: J.set, kept: J.kept, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr);
+    const J = this.lines.get(t), tr = [], fac = facadeTable().slice(L.st.fac), msg = this.lowMsg(t, J, L.st.have, fac, tr); L.st.fac += fac.length;
+    t.job = { id: msg.id, L, reply: null }; this.cwJobs.set(msg.id, t); this.cwTiles.add(t); L.postMessage(msg, tr);
     return true;
+  }
+  // (J: its building lines; have: the tiles whose records it has)
+  lowMsg(t, J, have, fac, tr) {
+    const b = t.lbox, H = this.city.hdr, T = H.tile, l = this.linesFlat(J, tr);
+    return { type: 'foot', id: (this.cwId = (this.cwId || 0) + 1), t: { i: t.i, j: t.j, lowOff: t.lowOff }, data: this.recsMsg(Math.floor((b.x0 - H.x0) / T), Math.floor((b.x1 - H.x0) / T), Math.floor((b.z0 - H.z0) / T), Math.floor((b.z1 - H.z0) / T), have, tr), ...l, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac };
+  }
+  // the building lines as a job takes them, flat (today's whole index, on the page only: made once)
+  linesFlat(J, tr) {
+    if (J === this.todayJ) return this.todayL;
+    const segs = new Float64Array(J.segs.length * 10); J.segs.forEach((s, k) => { for (let q = 0; q < 10; q++) segs[k * 10 + q] = s[q]; });
+    const l = { segs, set: J.set }; if (this.lines && J.kept !== undefined) tr.push(segs.buffer); else { this.todayJ = J; this.todayL = l; } return l;
+  }
+  // the records of the tiles i0..i1, j0..j1 that aren't in have yet (and now are)
+  recsMsg(i0, i1, j0, j1, have, tr) {
+    const out = [], E = (this.cwEnd ||= this.tileEnds());
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i + ',' + j, tt = this.tiles.get(key); if (!tt || have.has(key)) continue; have.add(key); const data = this.city.U.slice(tt.off, E.get(key)); out.push({ key, off: tt.off, data }); tr.push(data.buffer); }
+    return out;
+  }
+  // (a tile's records: off up to the next tile's)
+  tileEnds() { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); return new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); }
+  // the ground a job asked for, as the message that goes on with it
+  heights(r) {
+    const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
+    for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
+    for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
+    return [{ type: 'build', id: r.id, hy, hw }, [hy.buffer, hw.buffer]];
+  }
+  // ---- the page's own instance of the builder, run in place: what's built at load, and whatever a lane can't take
+  // (New York's is 128 MB: let go once idle HERE_IDLE ms, made again, and sent what it needs again, if ever wanted)
+  hereW() { this.hereAt = performance.now(); if (!this.hereH) { this.hereH = cityWorker(); this.hereHave = new Set(); this.hereN = facadeTable().length; this.hereH(this.cwInit()); } return this.hereH; }
+  hereFac() { this.hereW(); const f = facadeTable().slice(this.hereN); this.hereN += f.length; return f; } // (the facade programs made since its last job)
+  here(m) {
+    const W = this.hereW(); let r = W(m)[0]; if (r.ask) r = W(this.heights(r)[0])[0];
+    if (r.err) throw new Error(r.err); return r;
+  }
+  // what a build here tells the page besides: the masts that stand, the rooftop helipads' roofs, the work it was
+  hereIn(r) {
+    r.done.forEach((d, i) => { if (d) this.masts[i].done = true; });
+    for (const { k, roof } of r.pads) { const h = this.helipads[k]; if (!(h.roof && h.roof.y >= roof.y)) h.roof = roof; }
+    for (const k in WORK) WORK[k] += r.stats.work[k]; this.roofStats.crowns?.push(...r.stats.crowns); return r;
+  }
+  tallHere(j) {
+    const today = () => this.linesFlat(this.roads, []); let [m] = this.tallMsg(j, (this.hereW(), this.hereHave), this.hereFac()); if (!this.ov) Object.assign(m, today());
+    let r = this.here(m); if (r.page) { (this.tallStats.why ??= []).push(r.why); r = this.here({ ...m, data: [], fac: [], ...today() }); } // (a tape that can't be followed: today's street lines)
+    const g = this.tallIn(j, this.hereIn(r)); while (!g.next().done);
   }
   // tile t back from the worker: its writers made again (destruction.js finds a building's vertices through them), the
   // collision boxes made in the order building() made them, the stats added, then finished as a tile built here is
@@ -1169,13 +1167,13 @@ export class CityScenery extends CityBuilder {
   // t.arr meanwhile: not built yet (t.low), not to be sent again (lowFill, the queue), dropped with the tile (dropLow))
   *lowArriveGen(t, r) {
     this.tallTurn = true; this.farTurn = true; // (a tall group's turn next, if one waits: tallStep; the far copies' before either, cwYield)
-    const remap = this.facadesIn(r), fw = r.fw && this.furnIn(r.fw, remap), cells = new Map();
+    const remap = this.facadesIn(r), fw = this.furnIn(r.fw), cells = new Map();
     let tq = performance.now(); const pause = () => STEP.on || performance.now() - tq > 3;
-    for (const c of r.cells) { cells.set(c.ck, this.writerIn(c, fw, remap)); if (pause()) { yield; tq = performance.now(); } }
+    for (const c of r.cells) { atlIn(c.a.atl, remap); cells.set(c.ck, { ...c, rd: reliefList(c.rd), geo: null, dmgW: null }); if (pause()) { yield; tq = performance.now(); } } // (geo, dmgW: destruction.js reaches a building's vertices through its writer)
     const wr = (w) => (w === 'box' || w === 'tank' ? fw[w] : cells.get(w));
     for (const O = list(r.ops); O.left;) { this.opsIn(O, 128, wr, t); if (pause()) { yield; tq = performance.now(); } }
     this.statsIn(r.stats);
-    t.arr = null; this.lowFinish(t, cells, r.occ, fw);
+    t.arr = null; this.lowFinish(t, cells, unpack(r.occ), fw);
   }
   // tile t's arrival finished now (out of turn)
   lowArrNow(t) { const g = t.arr, A = this.lowArr, k = A ? A.indexOf(g) : -1; if (k >= 0) A.splice(k, 1); while (!g.next().done); }
@@ -1193,9 +1191,8 @@ export class CityScenery extends CityBuilder {
     ids.forEach((id, k) => { const w = NCELL + r.fac0 + k; if (id !== w) (remap ||= new Map()).set(w, id); });
     return remap;
   }
-  // a writer (its arrays as written) and a cell's roof furniture's writers
-  writerIn(c, fw, remap) { return unpackWriter(c, MeshW, fw, remap); } // (cityMsg.js: packed by the worker there too)
-  furnIn(f, remap) { return unpackFurn(f, FurnK, remap); }
+  // a job's roof furniture: a writer a kind, for destruction.js, its instances finished (furnCore)
+  furnIn(f) { return f && { cx: f.cx, cz: f.cz, box: { kind: 'box', geo: null, dmgW: null, ...f.box }, tank: { kind: 'tank', geo: null, dmgW: null, ...f.tank } }; }
   // the collision boxes, made in the order building() made them, the next n of them (O: numPack.js list; wr: a writer by the name the worker gave it; t: the
   // tile a lazy one's parts are worked out for, unless the worker named its own); the entries, in that order
   opsIn(O, n, wr, t) {
@@ -1255,11 +1252,9 @@ export class CityScenery extends CityBuilder {
     J.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.tallCancel(); this.cwStop(true); return; }
     this.cwL.release(J.L);
-    if (r.page) { this.tallJob = null; this.tallStats.page++; (this.tallStats.why ??= []).push(r.why); this.tallBuilt(J.j); return; }
+    if (r.page) { this.tallJob = null; this.tallStats.page++; this.tallBuilt(J.j); return; }
     // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
-    const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = r.A ? { ...r.M, geo: null, dmgW: null } : this.writerIn(r.M, null, remap);
-    if (r.A && remap) for (const m of r.A.meshes) { const A = m.a.atl; for (let q = 0; q < m.nN * 4; q += 4) { const id = remap.get(A[q]); if (id != null) A[q] = id; } } // (its facade programs, as writerIn's)
-    this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
+    this.tallJob = null; (this.tallArr ??= []).push(this.tallIn(J.j, r));
     this.tallTurn = false; this.farTurn = true; if (this.tallQ.length && this.tallMine() && !this.cwYield('tall')) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
   }
   // the lane is a tall group's to take: with its own lane, or no low tile waiting that could be sent (its ground not in: the first of the
@@ -1302,13 +1297,7 @@ export class CityScenery extends CityBuilder {
     return d * (cs > 0.5 ? 1 : cs > -0.2 ? 1.6 : 3);
   }
   // the ground under its footprints, as soon as it asks (not a frame later: a group asks once or twice)
-  tallAnswer(J, r) {
-    const t0 = performance.now(), hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
-    for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
-    for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
-    J.L.postMessage({ type: 'tallh', id: J.id, ly: r.ly, hy, wp: r.wp, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
-    this.tallStats.ms += performance.now() - t0;
-  }
+  tallAnswer(J, r) { const t0 = performance.now(); J.L.postMessage(...this.heights(r)); this.tallStats.ms += performance.now() - t0; }
   // group j ([key, its records tallest first]) to the worker: the records of the tiles round it it hasn't got (base()
   // looks 60 m round a part: the tiles next to the group's too), the records' tapes
   tallSend(j, L) {
@@ -1319,26 +1308,24 @@ export class CityScenery extends CityBuilder {
   }
   // (have: the tiles whose records the worker has; tools/test/jobs/cityworker.js: a worker of its own)
   tallMsg(j, have, fac) {
-    const [k, recs] = j, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), data = [], tr = [];
-    if (!this.cwEnd) { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); this.cwEnd = new Map(ts.map(([key], i) => [key, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); }
-    for (let i = gi * GROUP - 1; i <= gi * GROUP + GROUP; i++) for (let jj = gj * GROUP - 1; jj <= gj * GROUP + GROUP; jj++) {
-      const key = i + ',' + jj, tt = this.tiles.get(key); if (!tt || have.has(key)) continue;
-      have.add(key); const d = this.city.U.slice(tt.off, this.cwEnd.get(key)); data.push({ key, off: tt.off, data: d }); tr.push(d.buffer);
-    }
-    const tapes = {}; for (const rc of recs) { const T = this.ov.tapes[rc.ord]; if (T) tapes[rc.ord] = T; }
-    return [{ type: 'tall', id: ++this.cwId, k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: pack(recs.map((rc) => ({ o: rc.o, cx: rc.cx, cz: rc.cz, top: rc.top, ord: rc.ord, tk: rc.t.i + ',' + rc.t.j })), tr), data, tapes: pack(tapes, tr), lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
+    const [k, recs] = j, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), tr = [], F = [], R = new Float64Array(recs.length * 5);
+    const data = this.recsMsg(gi * GROUP - 1, gi * GROUP + GROUP, gj * GROUP - 1, gj * GROUP + GROUP, have, tr);
+    recs.forEach((rc, i) => { const T = this.ov?.tapes[rc.ord]; let at = -1; if (T) { at = F.length; tapeFlat(T, F); } R.set([rc.o, rc.t.ix, rc.ord, at, rc.top], i * 5); });
+    const tapes = Float64Array.from(F); tr.push(R.buffer, tapes.buffer);
+    return [{ type: 'tall', id: (this.cwId = (this.cwId || 0) + 1), k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: R, tapes, data, segs: null, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
   }
-  // group j's buildings back (its facade programs and writers made again when it came: tallStep): its collision boxes,
-  // far pack (its entries: the boxes'), occluders and stats made here again, then its meshes as tallGroup makes them
-  *tallArriveGen(j, r, remap, fws, M) {
-    const wr = (w) => (w === 'M' ? M : fws.get(+w.slice(2))[w[0] === 'b' ? 'box' : 'tank']), E = [];
+  // group j's buildings back: its facade programs at once (the next job sent carries them), then its collision boxes,
+  // far pack (its entries: the boxes'), occluders and stats made here, and its meshes, a few ms a frame
+  tallIn(j, r) { const remap = this.facadesIn(r); if (r.A) for (const m of r.A.meshes) atlIn(m.a.atl, remap); return this.tallArriveGen(j, r, remap); }
+  *tallArriveGen(j, r, remap) {
+    const fw = this.furnIn(r.fw), M = { ...r.M, rd: reliefList(r.rd), geo: null, dmgW: null }, wr = (w) => (w === 'M' ? M : fw[w[0] === 'b' ? 'box' : 'tank']), E = [];
     let tq = performance.now();
     for (const O = list(r.ops); O.left;) { E.push(...this.opsIn(O, 64, wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, some at a time)
-    const pk = { ...r.pk, t: r.tIdx.map((i) => (i >= 0 ? E[i] : null)) };
+    const pk = { ...r.pk, t: Array.from(r.tIdx, (i) => (i >= 0 ? E[i] : null)) };
     if (remap) for (let o = 0; o < pk.n * FAR_NP; o += FAR_NP) for (const q of [3, 4, 7, 10]) { const id = remap.get(pk.prm[o + q]); if (id != null) pk.prm[o + q] = id; } // (its facade programs: front, rear, walls, roof look)
-    const occ = unpack(r.occ); for (const ob of occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } /* (New mode: as buildTall's) */
+    const occ = unpack(r.occ); for (const ob of occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } // (each tile its occluders, its tile and place in it: the order occlude() visits them in, for the core's: buildings.js)
     this.statsIn(r.stats); this.stats.tall += r.n;
-    if (r.A) { if (M.n) yield* this.tallMakeGen(j[0], M, r.A, occ, pk, fws); } else yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), occ, fws, new Map(r.ckOf), pk);
+    if (r.A) yield* this.tallMakeGen(j[0], M, r.A, occ, pk, fw);
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells);
   }
   // the groups back from the worker made, budget ms of them (in order)
@@ -1355,7 +1342,7 @@ export class CityScenery extends CityBuilder {
     for (const K of [fw.box, fw.tank]) {
       if (!K.n) continue;
       this.furnMade[K.kind] += K.n;
-      if (this.core) { const f = K.core(this.core, this.furn, fw.cx, fw.cz); f.userData.kind = K.kind; f.visible = own; L.push(f); continue; } // (New mode: a core record, cityDraw.js CoreInst)
+      if (this.core) { const f = furnCore(K, this.core, this.furn, fw.cx, fw.cz); f.userData.kind = K.kind; f.visible = own; L.push(f); continue; } // (New mode: a core record, cityDraw.js CoreInst)
       const f = K.mesh(this.fmat, this.furn, own, fw.cx, fw.cz); f.userData.kind = K.kind; f.castShadow = sh; f.receiveShadow = true; f.visible = own; L.push(f); this.group.add(f);
     }
   }
@@ -1399,7 +1386,7 @@ export class CityScenery extends CityBuilder {
   // 180 m, not the whole cell) or leave it (REL_HYST more); dropped past the roofline's reach. Made in the city worker
   // (cityWork.js 'rel', relief.js reliefJob: pure), the meshes put in here a few a frame (REL_VERTS: the uploads
   // sliced); on the page only without one. Same material and programs as the buildings (the fire escapes and tank
-  // stands: the roof furniture's box instances); level 3 casts no shadow (relShadowOn), a cell's only near (REL_SH).
+  // stands: the roof furniture's box instances); a cell's casts its shadow only near (REL_SH).
   // In the occlusion culling (occlude). Each building's relief vertices join its damage runs (destruction.js).
   relCells(fn) { for (const t of this.tiles.values()) if (t.rel) for (const c of t.rel) fn(c, null); for (const g of this.tallGroups) for (const c of g.cells) if (c.rd) fn(c, c.box); }
   // a cell's sub-cells (made the first time it's near): its buildings with a street level, by their first corner
@@ -1445,7 +1432,8 @@ export class CityScenery extends CityBuilder {
       if (this.cw() && !this.relNoWorker) { if (!this.relJob) this.relSend(Q); return; }
       while (Q.length) { // (no worker: made here, a cell a frame)
         const c = Q.shift(), j = this.relJobOf(c); if (!j) continue;
-        const R = this.roofStats, [o] = reliefJob(j, R, MeshWriter, FurnWriter); this.relPut(c, c.rKey, j.rd, o, cam);
+        const r = this.here({ type: 'rel', id: 0, jobs: [this.relMsg(j)] }), RS = this.roofStats; for (const k in r.RS) RS[k] = (RS[k] || 0) + r.RS[k];
+        this.relPutCore(c, c.rKey, j.rd, r.outs[0], cam);
         if (performance.now() - t0 > budget) return;
       }
     } finally { this.relStats.ms += performance.now() - t0; }
@@ -1458,11 +1446,13 @@ export class CityScenery extends CityBuilder {
     if (c.subs) for (const u of c.subs) u.lv = u.want;
     return { x: c.x, z: c.z, rd, lvs, fe, signs: !!this.signs?.on, max: this.relD.length };
   }
+  // (a cell's job as the kernels take it: its buildings' descriptors flat)
+  relMsg(j) { return { ...j, rd: reliefFlat(j.rd), lvs: Uint8Array.from(j.lvs) }; }
   // (in the city worker: the next cells, REL_BATCH buildings or so, one batch at a time)
   relSend(Q) {
     const lanes = this.cwL, L = lanes?.claim('rel', 1); if (!L) return; this.cwPrep(L);
     const jobs = [], cells = []; let nb = 0;
-    while (Q.length && nb < REL_BATCH) { const c = Q.shift(), j = this.relJobOf(c); if (!j) continue; jobs.push(j); cells.push([c, c.rKey, j.rd]); nb += j.rd.length; }
+    while (Q.length && nb < REL_BATCH) { const c = Q.shift(), j = this.relJobOf(c); if (!j) continue; jobs.push(this.relMsg(j)); cells.push([c, c.rKey, j.rd]); nb += j.rd.length; }
     if (!jobs.length) { lanes.release(L); return; }
     const id = ++this.cwId; this.relJob = { id, L, cells, reply: null };
     L.postMessage({ type: 'rel', id, jobs });
@@ -1483,45 +1473,24 @@ export class CityScenery extends CityBuilder {
     while (D.length) {
       const [[c, key, rd], o] = D.shift();
       if (!c.rd || c.rKey !== key) { this.relNew = true; continue; } // (dropped, or wanted otherwise meanwhile)
-      const tm = performance.now(); this.relPut(c, key, rd, o, cam); this.relStats.meshMax = Math.max(this.relStats.meshMax, performance.now() - tm);
-      nv += o.n + (o.fe ? o.fe.n * 24 : 0);
+      const tm = performance.now(); this.relPutCore(c, key, rd, o, cam); this.relStats.meshMax = Math.max(this.relStats.meshMax, performance.now() - tm);
+      nv += o.n + c.feN * 24;
       if (!STEP.on && (nv > REL_VERTS || performance.now() - t0 > budget)) return;
     }
-  }
-  // a cell's relief (reliefJob's out, o) into its meshes, in place of what it had
-  relPut(c, key, rd, o, cam) {
-    this.relDrop(c, true); c.key = key; c.lv = 1;
-    if (this.core) { this.relPutCore(c, rd, o, cam); return; }
-    const sh = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH, two = o.re[3] > o.re[1];
-    const ts = performance.now(); if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, two ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } const RS = this.relStats; RS.sgMax = Math.max(RS.sgMax || 0, performance.now() - ts); // (signs.js: the cell's lettering made here, the longest)
-    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.mesh(this.fmat, this.furn, true, c.x, c.z); if (o.fe.n2 < o.fe.n) { f.userData.n2 = o.fe.n2; f.onBeforeShadow = relFeShadowOn; f.onAfterShadow = relFeShadowOff; } f.castShadow = sh; f.receiveShadow = true; f.userData.relief = true; this.group.add(f); c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
-    if (!o.n || !o.re[3]) return;
-    const n = o.n, g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(o.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(o.nor, 3, true));
-    g.setAttribute('uv', new THREE.Float16BufferAttribute(o.uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(o.col, 3, true));
-    g.setAttribute('atl', new THREE.BufferAttribute(o.atl, 4, false)); g.setAttribute('dmg', dmgAttr(n, null)); g.setIndex(new THREE.BufferAttribute(o.idx, 1));
-    if (cutCells(o.atl, n)) g.attributes.dmg.cut = true; // (buildings.js useSolid)
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(o.sph[0], o.sph[1], o.sph[2]), o.sph[3]);
-    for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(freeSent);
-    const m = new THREE.Mesh(g, this.mat); m.customDepthMaterial = buildingDepthMaterial(); m.position.set(c.x, 0, c.z); m.scale.setScalar(1 / PQ); m.matrixAutoUpdate = false; m.updateMatrix();
-    m.castShadow = sh; m.receiveShadow = true; m.userData.relief = true; m.userData.occL = o.occL;
-    if (o.re[3] > o.re[2]) { m.userData.re2 = o.re[2]; m.onBeforeShadow = relShadowOn; m.onAfterShadow = relShadowOff; } // (level 3: no shadow)
-    const W = { geo: g }; c.re = o.re; c.rm = m; c.rng = []; // (destruction.js: a building's vertices through the writer's geo)
-    for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
-    this.group.add(m); this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
   }
   /* New mode (#642 Medium content): a cell's relief as a core record (cityDraw.js) the buildings layer draws as a low tile's
      cell: the writer's arrays as they are (the city's vertex layout), the facade outputs by its codes (src/gfx/layers/buildings.js),
      the core's frustum test and near-first priority on its box (its levels are the build side's: the sub-cells' reach). Its
      fire escapes and tank stands (High up) as a roof furniture record. Its shops' lettered boards and the billboards are
      signs.js's three meshes, drawn by src/gfx/layers/signs.js */
-  relPutCore(c, rd, o, cam) {
-    if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, o.re[3] > o.re[1] ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: three meshes drawn by src/gfx/layers/signs.js) */
-    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.core(this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.rel = true; f.userData.relief = true; f.visible = true; f.castShadow = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
+  relPutCore(c, key, rd, o, cam) { // (o: kern/city.cpp relief's; in place of what the cell had)
+    this.relDrop(c, true); c.key = key; c.lv = 1; c.feN = 0; const sg = []; if (o.signs) for (let i = 0; i < o.signs.length; i += 9) { const q = o.signs; sg.push([[q[i], q[i + 1]], [q[i + 2], q[i + 3]], q[i + 4], q[i + 5], q[i + 6], q[i + 7], q[i + 8]]); }
+    if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, sg, rd, o.re[3] > o.re[1] ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: three meshes drawn by src/gfx/layers/signs.js) */
+    if (o.fe) { const f = furnCore({ kind: 'box', dmgW: null, ...o.fe }, this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.rel = true; f.userData.relief = true; f.visible = true; f.castShadow = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
     if (!o.n || !o.re[3]) return;
-    const n = o.n, mx = cityMatrix(c.x, c.z, 1 / PQ), a = { position: o.pos, normal: o.nor, uv: o.uv, color: o.col, atl: o.atl, dmg: new Uint8Array(n) }, b = posBox(o.pos, n);
+    const n = o.n, mx = cityMatrix(c.x, c.z, 1 / PQ), a = { position: o.pos, normal: o.nor, uv: o.uv, color: o.col, atl: o.atl, dmg: new Uint8Array(n) }, b = o.box;
     const geo = this.core.geo(n, a, o.idx, mx, b), m = this.core.draw(geo, 0, o.re[3], boxToWorld(b, mx)); m.castShadow = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH; /* (as Classic: a cell's relief casts within REL_SH of it, High up) */
-    geo.attributes.dmg.cut = cutCells(o.atl, n); geo.attributes.dmg.keep = true; m.kind = 'low'; m.rel = true; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
+    geo.attributes.dmg.cut = o.cut; geo.attributes.dmg.keep = true; m.kind = 'low'; m.rel = true; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
     const W = { geo }; c.re = o.re; c.rm = m; c.rng = []; c.rn = n; // (destruction.js: a building's vertices through the writer's geo)
     for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
     this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
@@ -1681,6 +1650,7 @@ export class CityScenery extends CityBuilder {
   }
   update(dt, cam) {
     if (!cam) return;
+    if (this.hereH && performance.now() - this.hereAt > HERE_IDLE) this.hereH = this.hereHave = null;
     this.cwSync();
     this.camAt = cam; const q = this.w.cam?.quaternion; this.camDir = q ? [-2 * (q.x * q.z + q.w * q.y), -(1 - 2 * (q.x * q.x + q.y * q.y))] : null; // (where it looks, on the ground: tallRank)
     const H = this.city.hdr, T = H.tile;

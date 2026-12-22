@@ -29,7 +29,7 @@ const pick = (a, h) => a[Math.floor(h * a.length) % a.length];
 const L = (a) => a.map(linHex); // (sRGB as the photos show it -> MeshW's linear bytes)
 
 // paints (sRGB, from the photos)
-const PAINT = {
+export const PAINT = {
   row: L([0x2e2620, 0x3a2c24, 0x24282a, 0x4a3a2e, 0x2c3430, 0xcdc2aa]), // Italianate cornices: brown-black, umber, charcoal, cream
   tenement: L([0x3a2a20, 0x262626, 0xd8cfb8, 0x2f4a3a, 0x8a8a86, 0x7a3a28, 0xe8e4da, 0x4a5a6a]), // pressed metal: brown, black, cream, green, grey, rust, white, slate blue
   stone: L([0xd8ccb4, 0xcbb894, 0xe0d8c8, 0xc0b49c]), // limestone, buff

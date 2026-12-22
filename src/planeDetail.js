@@ -10,6 +10,7 @@
 // reads partInfo(), which never sees any of this.
 // Also here: the per-frame visual hook (doors, slats, spoilers, gear forks) and the hangar's control-surface preview.
 import * as THREE from 'three';
+import { tubeOf } from './tubeFast.js';
 import { PARTS, partInfo, airfoil } from './parts.js';
 import { partMatrix, partScale, scaleSurface, linScale } from './design.js';
 import { M } from './materials.js';
@@ -17,7 +18,7 @@ import { PM, lightGeometry } from './planeMaterials.js';
 import { V, bar, tube, pipe, norm, ringLoft, Bag, kitMaterial, kitSlot, kitUV, EXHAUST_ROUTES, exhaustPipes, navColour, shell, clipGeometry, OPEN_WELL } from './partDetail.js';
 import { clamp, lerp } from './noise.js';
 import { applyLivery } from './liveries.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { blendSkinsGen, addTubObstacle } from './skinBlend.js';
 import { addCrew } from './crew.js';
 import { crewLodGeos, CREW_LOD_ERR } from './crewLod.js';
@@ -408,7 +409,7 @@ function seat(cp, cobj, bp, structure) {
   const geo = gridGeo(rows, { closedCols: true, out: S[Math.floor(C.n / 4)].clone().sub(ctr) });
   addTo(cobj, geo, PM.skin(bp.color));
   // sill: a rounded frame along the seam
-  const sill = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(S, true), C.n * 3, cp.id === 'ck_open' ? 0.045 : 0.03, 6, true);
+  const sill = tubeOf(new THREE.CatmullRomCurve3(S, true), C.n * 3, cp.id === 'ck_open' ? 0.045 : 0.03, 6, true);
   addTo(cobj, sill, PM.skin(cp.id === 'ck_open' ? cp.color : bp.color));
   if (cp.id === 'ck_open') openWell(cobj, structure);
 }
@@ -691,7 +692,7 @@ function engineCollar(obj, body) {
     if (!h || h.n.dot(up) < 0.5) return; // not sitting on a deck all round: no collar
     pts.push(h.p.addScaledVector(h.n, 0.012));
   }
-  addTo(body, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 84, 0.03, 6, true), M.rubber());
+  addTo(body, tubeOf(new THREE.CatmullRomCurve3(pts, true), 84, 0.03, 6, true), M.rubber());
 }
 // A car wheel on an open-wheel body gets a fender (truck bodies carry mud flaps instead: carDetail.js, which also
 // builds the axles, drivetrain and moving suspension).

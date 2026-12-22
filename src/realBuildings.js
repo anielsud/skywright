@@ -17,6 +17,7 @@ import { waterMaterial } from './shaders.js';
 import { drawLate, WATER_ORDER } from './drawOrder.js';
 import { freeOnUpload } from './gpuFree.js';
 import { waveNormals } from './waves.js';
+import { RoadJobs, geoOf } from './roadJobs.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
 // a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
@@ -575,68 +576,19 @@ export class RealScenery {
     this.w.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
     return { ballast, steelM };
   }
+  // Merged per 2 km square (a city's rail network spans the whole map: one mesh could never be culled): squares off screen are
+  // culled, and update() shows the thin steel rails only near the camera (sub-pixel beyond) and the ballast out to a few km, past
+  // RAIL_COARSE_D its coarse copy. A square's three meshes are one job (kern/roads.h railJob: every line laid on the ground 6 m at
+  // a time, its bridges straight between their ends' ground, the rails 0.2 m over the bed), in the roads' workers (roadJobs.js)
   buildRails(list) {
-    // Merged per 2 km square (a city's rail network spans the whole map: one mesh could never be culled): squares off
-    // screen are frustum culled, and update() shows the thin steel rails only near the camera (sub-pixel beyond) and
-    // the ballast out to a few km.
-    const W = this.w, CELL = 2000, cells = new Map();
-    const cellOf = (x, z) => { const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let c = cells.get(k); if (!c) cells.set(k, (c = { pos: grow(Float32Array), idx: grow(Uint32Array), steel: grow(Float32Array), sIdx: grow(Uint32Array), cPos: grow(Float32Array), cIdx: grow(Uint32Array) })); return c; };
-    // ys given: the heights to use (the steel rails reuse their bed's: below); returns the heights it used
-    const ribbon = (pts, br, width, lift, which, ys) => {
-      // (a bridge: straight between its ends' ground, so only the ends are sampled)
-      if (!ys && br) { const a = W.sampleGrid(pts[0][0], pts[0][1]), b = W.sampleGrid(pts.at(-1)[0], pts.at(-1)[1]); ys = pts.map((_, i) => a + (b - a) * (i / (pts.length - 1)) + 1); }
-      else if (!ys) ys = pts.map((p) => W.sampleGrid(p[0], p[1]));
-      // runs of points in one square (consecutive runs share their boundary point, so the ribbon stays closed)
-      let i0 = 0;
-      while (i0 < pts.length - 1) {
-        const c = cellOf(pts[i0][0], pts[i0][1]), k0 = Math.floor(pts[i0][0] / CELL), m0 = Math.floor(pts[i0][1] / CELL);
-        let i1 = i0 + 1; while (i1 < pts.length - 1 && Math.floor(pts[i1][0] / CELL) === k0 && Math.floor(pts[i1][1] / CELL) === m0) i1++;
-        // the ballast twice: every point, and every RAIL_COARSE-th (and the run's ends) for the squares far away
-        for (const step of which ? [1] : [1, RAIL_COARSE]) {
-          const out = which ? c.steel : step > 1 ? c.cPos : c.pos, oi = which ? c.sIdx : step > 1 ? c.cIdx : c.idx, o = out.n / 3;
-          let n = 0;
-          for (let i = i0; i <= i1; i = i < i1 && i + step > i1 ? i1 : i + step) {
-            const p = pts[i], a = pts[Math.max(0, i - step)], b = pts[Math.min(pts.length - 1, i + step)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
-            const nx = -dz / L * width / 2, nz = dx / L * width / 2;
-            out.push(p[0] - nx, ys[i] + lift, p[1] - nz, p[0] + nx, ys[i] + lift, p[1] + nz);
-            if (n++) { const k = o + (n - 2) * 2; oi.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } // (counter-clockwise from above: facing up)
-            if (i === i1) break;
-          }
-        }
-        i0 = i1;
-      }
-      return ys;
-    };
-    // (a slice a frame, ~6 ms: New York's every line at once was ~0.75 s at 4x throttle, one frame after the start; then
-    // the meshes, a few squares a frame: World.later, the next slice put back first)
-    let at = 0, mk = null, cs = null;
-    const { ballast, steelM } = (this.railMats ||= this.railMaterials(list.length));
-    const job = () => {
-      const t1 = performance.now(), more = () => performance.now() - t1 < 6;
-      while (at < list.length && more()) {
-        const [kind, br, flat, , tun] = list[at++];
-        if (tun) continue; // (in a tunnel: only the baked road layout draws it, #294)
-        const raw = []; for (let k = 0; k < flat.length; k += 2) raw.push([flat[k], flat[k + 1]]);
-        const pts = densify(raw, 6);
-        if (pts.length < 2) continue;
-        // the two steel rails at the bed's centre height (+0.2 m): the bed is level across, so they sit on it exactly,
-        // whatever the ground's cross-slope does under them (sampling the ground at each rail cost ~100 ms in New York)
-        const ys = ribbon(pts, br, 3.6, 0.25, 0);
-        for (const s of [-0.55, 0.55]) ribbon(offset(pts, s), br, 0.14, 0.45, 1, ys);
-      }
-      if (at < list.length) { W.later.unshift(job); return; }
-      if (!mk) {
-        this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) };
-        this.railChunks = [];
-        const make = (p, i, m, steel, coarse = 0) => { if (!p.n) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.a.slice(0, p.n), 3)); g.setIndex(new THREE.BufferAttribute(p.n / 3 > 65535 ? i.a.slice(0, i.n) : Uint16Array.from(i.a.subarray(0, i.n)), 1)); // (setIndex's rule: 32-bit once an index reaches 65535; every vertex is used, the last one too)
-          g.setAttribute('normal', new THREE.BufferAttribute(vertexNormals(g.attributes.position.array, g.index.array), 3)); g.computeBoundingSphere(); freeOnUpload(g); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.railChunks.push({ m: mesh, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius, steel, coarse }); this.railAt = null; }; // (a new chunk: its distance looked at next frame, not only once the camera's moved 20 m: standing still, every chunk drew, #474)
-        mk = { make, ballast, steelM }; cs = [...cells.values()];
-      }
-      const t2 = performance.now();
-      while (cs.length && performance.now() - t2 < 6) { const c = cs.shift(); mk.make(c.pos, c.idx, mk.ballast, false, -1); mk.make(c.cPos, c.cIdx, mk.ballast, false, 1); mk.make(c.steel, c.sIdx, mk.steelM, true); }
-      if (cs.length) { W.later.unshift(job); return; }
-    };
-    job();
+    const W = this.w, CELL = 2000, cells = new Map(), { ballast, steelM } = (this.railMats ||= this.railMaterials(list.length)), jobs = (this.railJobs ||= W.roadGroup?.userData.jobs || new RoadJobs(W));
+    for (const e of list) { const f = e[2]; if (e[4] || f.length < 4) continue; /* (in a tunnel: only the baked road layout draws it, #294) */ const at = new Set(); for (let k = 0; k + 3 < f.length; k += 2) for (let i = Math.floor((Math.min(f[k], f[k + 2]) - 1) / CELL); i <= Math.floor((Math.max(f[k], f[k + 2]) + 1) / CELL); i++) for (let j = Math.floor((Math.min(f[k + 1], f[k + 3]) - 1) / CELL); j <= Math.floor((Math.max(f[k + 1], f[k + 3]) + 1) / CELL); j++) at.add(i + ',' + j);
+      for (const k of at) { let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push(e); } }
+    this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) }; this.railChunks = [];
+    const add = (g) => { const mesh = new THREE.Mesh(freeOnUpload(geoOf(g)), g.key === 'steel' ? steelM : ballast); mesh.receiveShadow = true; this.group.add(mesh); const b = g.box; this.railChunks.push({ m: mesh, x: b[6], z: b[8], r: b[9], steel: g.key === 'steel', coarse: g.key === 'steel' ? 0 : g.key === 'coarse' ? 1 : -1 }); this.railAt = null; }; // (a new chunk: its distance looked at next frame, not only once the camera's moved 20 m: standing still, every chunk drew, #474)
+    const arrays = (k, L) => { let n = 0; for (const e of L) n += e[2].length; const [i, j] = k.split(',').map(Number), I = new Int32Array(L.length * 2), P = new Float64Array(n); let o = 0; L.forEach((e, q) => { I[q * 2] = e[2].length >> 1; I[q * 2 + 1] = e[1] ? 1 : 0; for (let v = 0; v < (e[2].length & ~1); v++) P[o++] = e[2][v]; }); return [Float64Array.of(i, j, CELL), I, P.subarray(0, o).slice()]; };
+    this.railGen = (function* () { for (const [k, L] of cells) { const r = yield* jobs.run('rail', () => arrays(k, L)); if (!r) return; for (const g of r.geos) add(g); yield; } })();
+    if (RoadJobs.inline()) { while (this.railGen && !this.railGen.next().done); this.railGen = null; } // (in place: at once; else update: a step a frame)
   }
 
   // ---------------- cable cars / gondolas / chair lifts: sagging cables between the stations ----------------
@@ -741,6 +693,7 @@ export class RealScenery {
     return null;
   }
   update(dt, t, fx, cam) {
+    if (this.railGen?.next().done) this.railGen = null; // (the railways: a square's meshes as its worker has them)
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
     if (this.river) this.river.material.normalMap.offset.y = -(t || 0) * 0.06; // flowing downstream
@@ -799,43 +752,4 @@ const RAIL_STEEL_D = { low: 600, medium: 900, high: 1500, ultra: 1500 }, RAIL_BA
 // (#480 round 7b) a 2 km square of ballast whose nearest point is RAIL_COARSE_D or more away draws its coarse copy: every
 // RAIL_COARSE-th point of the 6 m steps (30 m chords: at 1.5 km a curve of 300 m radius is off by 0.4 m, under a pixel).
 // New York's beds were ~15% of the towns' triangles in a view over Manhattan, nearly all of them km away.
-const RAIL_COARSE = 5, RAIL_COARSE_D = 1500;
-// a growing typed array: push(6 values), the first n are written (a rail mesh's millions of numbers without a JS
-// array's boxing and the copy into a typed one after; the same float32 rounding)
-function grow(T) {
-  return {
-    a: new T(4096), n: 0,
-    push(p, q, r, s, t, u) { if (this.n + 6 > this.a.length) { const b = new T(this.a.length * 2); b.set(this.a); this.a = b; } const a = this.a, n = this.n; a[n] = p; a[n + 1] = q; a[n + 2] = r; a[n + 3] = s; a[n + 4] = t; a[n + 5] = u; this.n = n + 6; },
-  };
-}
-// three's computeVertexNormals (indexed) on the arrays: the same sums in the same order, stored as float32 at the same
-// points, so byte for byte the same normals, without its per-vertex Vector3/attribute calls (~10x faster on New York's
-// 1.4M rail vertices)
-function vertexNormals(P, I) {
-  const N = new Float32Array(P.length);
-  for (let t = 0; t < I.length; t += 3) {
-    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, bx = P[b], by = P[b + 1], bz = P[b + 2];
-    const cx = P[c] - bx, cy = P[c + 1] - by, cz = P[c + 2] - bz, ax = P[a] - bx, ay = P[a + 1] - by, az = P[a + 2] - bz;
-    const x = cy * az - cz * ay, y = cz * ax - cx * az, z = cx * ay - cy * ax;
-    // (all three read before any is written, as three does: a repeated vertex sums the same)
-    const a0 = N[a] + x, a1 = N[a + 1] + y, a2 = N[a + 2] + z, b0 = N[b] + x, b1 = N[b + 1] + y, b2 = N[b + 2] + z, c0 = N[c] + x, c1 = N[c + 1] + y, c2 = N[c + 2] + z;
-    N[a] = a0; N[a + 1] = a1; N[a + 2] = a2; N[b] = b0; N[b + 1] = b1; N[b + 2] = b2; N[c] = c0; N[c + 1] = c1; N[c + 2] = c2;
-  }
-  for (let k = 0; k < N.length; k += 3) { const x = N[k], y = N[k + 1], z = N[k + 2], s = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); N[k] = x * s; N[k + 1] = y * s; N[k + 2] = z * s; }
-  return N;
-}
-function densify(pts, step) {
-  const out = [pts[0]];
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(L / step);
-    for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
-  }
-  return out;
-}
-function offset(pts, s) {
-  return pts.map((p, i) => {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
-    return [p[0] - dz / L * s, p[1] + dx / L * s];
-  });
-}
-
+const RAIL_COARSE_D = 1500; // (every fifth: kern/roads.h railJob)

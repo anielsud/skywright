@@ -28,7 +28,8 @@ import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groun
 import { lotPaving, snapAngles } from './lotPaving.js';
 import { GROUND_LOOK, groundCfg } from '../quality.js';
 import { SAMPLER } from '../gfx.js';
-import { pieces, CULL2 } from './pieces.js';
+import { CULL2 } from './pieces.js';
+import { boxOf, lay } from '../../layout/gpuParts.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
    outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
@@ -65,7 +66,6 @@ const OUTS = { ground: groundOutputs('terrain_low_rot'), cliff: groundOutputs('t
   tarmac: [ROAD_FORM, ROAD_V, ROAD_OLD[ROAD_FORM], ROAD_OLD[ROAD_V]] };
 const oldOf = (kind) => OUTS[kind][OUTS[kind].length - 1];
 const TARMAC_UV = [{ slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 12 }, { slot: 'uv1', type: 'f32x2', buffer: 1, offset: 0, stride: 12 }]; /* (Sink.mesh alias) */
-const vAtOf = (p) => p.vAt ?? p.idx.length; /* (where a tarmac part's variables-only triangles start in its index) */
 const FADES = new Set(['alley', 'gravel', 'pavers', 'tarmac', 'walk', 'track']); // (fadeStep's: the ground and ballast keep theirs)
 
 // the uniforms a three material's program takes: its userData.U and what its onBeforeCompile hooks add (roadMat's tDet and
@@ -80,63 +80,20 @@ function uniOf(m) {
 const col3 = (c, k = 1) => [c.r * k, c.g * k, c.b * k];
 const u = (U, k, d) => U[k]?.value ?? d;
 
-// a box over positions (once per array)
-const BOX = new WeakMap();
-function boxOf(P) {
-  let b = BOX.get(P); if (b) return b; b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z; }
-  BOX.set(P, b); return b;
-}
 /* (#642 ground adopt) the fine chunks' pavements and carriageway are lit per vertex: their long triangles (a block's
    kerb strip, a lane's run between junctions) are cut by longest-edge bisection to edges of at most SPLIT.len m on the
    draw side, so the Gouraud sheen of a low sun follows the per-pixel one (every attribute is linear over a triangle and
    a midpoint takes the mean: nothing else in the picture moves; triangles are cheap, CONVENTIONS.md "Cheap ground
-   programs"). Coarse blocks are seen from far: left as they are */
-export const SPLIT = { on: true, len: 6, kinds: new Set(['tarmac', 'walk']) };
-// attrs [[slot, type, array]] (each array replaced by the longer one), idx, ranges [s0, e0 (= s1), e1, ...] of idx:
-// each range's triangles cut in order; returns { idx, ends: each range's end in the new index }
-function splitLong(attrs, idx, ranges, len) {
-  const size = attrs.map(([, t]) => +t.slice(-1)), out = attrs.map((a) => Array.from(a[2]));
-  const mid = new Map(), L2 = len * len, I = [], ends = []; let nv = out[0].length / 3;
-  const midOf = (a, b) => { const k = a < b ? a * 4294967296 + b : b * 4294967296 + a; let m = mid.get(k); if (m !== undefined) return m;
-    m = nv++; for (let q = 0; q < out.length; q++) { const s = size[q], A = out[q]; for (let c = 0; c < s; c++) A[m * s + c] = (A[a * s + c] + A[b * s + c]) / 2; } mid.set(k, m); return m; };
-  const d2 = (a, b) => { const X = out[0]; return (X[a * 3] - X[b * 3]) ** 2 + (X[a * 3 + 1] - X[b * 3 + 1]) ** 2 + (X[a * 3 + 2] - X[b * 3 + 2]) ** 2; };
-  for (let r = 0; r + 1 < ranges.length; r++) {
-    for (let t = ranges[r]; t + 2 < ranges[r + 1] + 1; t += 3) {
-      const st = [idx[t], idx[t + 1], idx[t + 2]];
-      while (st.length) { const c = st.pop(), b = st.pop(), a = st.pop(), ab = d2(a, b), bc = d2(b, c), ca = d2(c, a);
-        if (ab <= L2 && bc <= L2 && ca <= L2) { I.push(a, b, c); continue; }
-        if (ab >= bc && ab >= ca) { const m = midOf(a, b); st.push(a, m, c, m, b, c); }
-        else if (bc >= ca) { const m = midOf(b, c); st.push(b, m, a, m, c, a); }
-        else { const m = midOf(c, a); st.push(c, m, b, m, a, b); } }
-    }
-    ends.push(I.length);
-  }
-  for (let q = 0; q < attrs.length; q++) attrs[q][2] = Float32Array.from(out[q]);
-  return { idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), ends };
-}
-/* (#642 lod-far) the two levels of a fine chunk's part (LEVELS): idx's ranges (pairs) cut into squares (pieces.js, Z order:
-   the far level, the triangles as built), then each square's triangles cut to SPLIT.len in the same order (the near
-   level); the index [near ranges, far ranges] over the same vertices (attrs get the midpoints: splitLong). Returns { idx,
-   ranges: [near 0, near 1, far 0, far 1] pieces }, a near piece with its square's box (its parent triangles' box holds it) */
-function levels(attrs, idx0, ranges, size) {
-  const idx = idx0.slice(), far = pieces(idx, attrs[0][2], ranges, size), bounds = [];
-  for (let r = 0; r < far.length; r++) for (const q of far[r]) { if (!q.box) q.box = boxIdx(idx, attrs[0][2], q.offset, q.count); bounds.push(q.offset); }
-  let end = 0; for (const L of far) if (L.length) end = L[L.length - 1].offset + L[L.length - 1].count; bounds.push(end);
-  const S = splitLong(attrs, idx, bounds, SPLIT.len), nS = S.idx.length, all = new (S.idx instanceof Uint32Array ? Uint32Array : Uint16Array)(nS + idx.length);
-  all.set(S.idx, 0); all.set(idx, nS);
-  const near = []; let k = 0; for (const F of far) { const L = []; for (const q of F) { const a = k ? S.ends[k - 1] : 0, b = S.ends[k]; k++; if (b > a) L.push({ offset: a, count: b - a, box: q.box }); } near.push(L); }
-  const farOut = far.map((L) => L.filter((q) => q.count > 0).map((q) => ({ offset: q.offset + nS, count: q.count, box: q.box })));
-  return { idx: all, ranges: [near[0] || [], near[1] || [], farOut[0] || [], farOut[1] || []] };
-}
-function boxIdx(idx, P, o, n) { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = o; i < o + n; i++) { const v = idx[i] * 3; for (let q = 0; q < 3; q++) { const x = P[v + q]; if (x < b[q]) b[q] = x; if (x > b[q + 3]) b[q + 3] = x; } } return [b[0] - 0.5, b[1] - 0.5, b[2] - 0.5, b[3] + 0.5, b[4] + 0.5, b[5] + 0.5]; }
-/* (#642 cull2) cull pieces: each drawable's triangles ordered by PIECES.fine (a fine chunk) or PIECES.block (a block of
-   coarse chunks) m squares of the ground, in Z order (neighbouring squares next in the index), each square a piece with
+   programs"), where the chunk is meshed (layout/gpuParts.js SPLIT_LEN, kern/layout.cpp). Coarse blocks are seen from far: left as they
+   are. on: false, at run time: the triangles as built, for chunks drawn from then */
+export const SPLIT = { on: true };
+/* (#642 cull2) cull pieces: each drawable's triangles ordered by 125 m (a fine chunk) or 250 m (a block of coarse chunks) squares
+   of the ground (layout/gpuParts.js SQ_FINE, SQ_BLOCK: ordered where the chunk is meshed, a block's chunks' squares laid together here), in Z order (neighbouring squares next in the index), each square a piece with
    its box (DRAW_PARTS cull): the core draws the squares in view only, neighbours joined in one draw, runs at most
    PIECES.gap triangles apart joined too. Before, a chunk partly in view ran every vertex: 42-53% of the layout's
    triangles were outside the frustum (vertcount.py). on: false (at run time: #642 cull2's tablet row 'A/B ground whole', since replaced) the same
    reordered triangles drawn whole */
-export const PIECES = { on: CULL2.on, fine: 125, block: 250, gap: 400 };
+export const PIECES = { on: CULL2.on, gap: 400 };
 /* (#642 readiness 2) the hold (Sink.hold): off, a chunk's first drawing cuts today's ground at once, as before (a run-time
    switch for the before and after: tools/gfx/holes.py) */
 export const HOLD = { on: true };
@@ -152,10 +109,9 @@ export const HOLD = { on: true };
    split everywhere, as before (the diagnostics' rows, src/gfxDiag.js) */
 export const LEVELS = { on: CULL2.on && globalThis.__skyLodFar !== false, d: 300, plain: globalThis.__skyRoadPlain === true }; /* (plain off: at 300 m the avenues' crossings and lane lines still show, pictures #642 lod-far) */
 const boxArr = (a) => [a.center[0] - a.half[0], a.center[1] - a.half[1], a.center[2] - a.half[2], a.center[0] + a.half[0], a.center[1] + a.half[1], a.center[2] + a.half[2]];
-const aabbOf = (arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
+const aabbOf = (boxes) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const q of boxes) for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); }
   if (!(b[3] >= b[0])) return { center: [0, -1e4, 0], half: [1, 1, 1] };
   return { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1] }; };
-
 class Sink {
   constructor(ctx, L) {
     this.ctx = ctx; this.g = ctx.gfx; this.kit = ctx.kit; this.L = L;
@@ -240,71 +196,48 @@ class Sink {
     if (Number.isFinite(LEVELS.d)) this.g.drawParts(id, pc, LEVELS.d, { cull: true, gap: PIECES.gap, level });
     else this.g.drawParts(id, level === 'within' ? pc : [{ offset: pc[0].offset, count: 0, box: pc[0].box }], 0, { cull: true, gap: PIECES.gap });
   }
-  // a part (tarmac, walk, track) of one or more chunks, laid end to end
+  // a part (tarmac, walk, track) of one fine chunk, its arrays as the worker made them, or of a block's coarse ones, laid end to end
   part(R, name, list, step) {
-    if (!list.length) return; let nv = 0, ni = 0; for (const p of list) { nv += p.pos.length / 3; ni += p.idx.length; }
-    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3); let idx = one ? list[0].idx : new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
-    const keys = Object.keys(list[0].attrs), A = {}; for (const k of keys) { const [X, size] = list[0].attrs[k]; A[k] = one ? X : new Float32Array(nv * size); }
-    let tab = null, rowBase = 0, vAt = one ? vAtOf(list[0]) : 0;
-    if (name === 'tarmac') { /* (the record tables stacked row by row; each chunk's ids moved past the rows before it) */
-      let rows = 0; for (const p of list) rows += p.rec ? p.rec.h : 1; tab = one && list[0].rec ? list[0].rec : { table: new Float32Array(2040 * rows * 4), w: 2040, h: rows };
+    if (!list.length) return; const one = list.length === 1, tarmac = name === 'tarmac'; let pos, nrm, idx, A = {}, tab = null, pc;
+    if (one) { const p = list[0]; ({ pos, nrm, idx, pc } = p); for (const k in p.attrs) A[k] = p.attrs[k][0]; tab = p.rec; }
+    else {
+      let nv = 0, ni = 0, rows = 0, o = 0, row = 0; for (const p of list) { nv += p.pos.length / 3; ni += p.idx.length; rows += p.rec?.h || 0; }
+      pos = new Float32Array(nv * 3); nrm = new Float32Array(nv * 3); idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni); for (const k in list[0].attrs) A[k] = new Float32Array(nv * list[0].attrs[k][1]);
+      if (tarmac) tab = { table: new Float32Array(2040 * rows * 4), w: 2040, h: rows }; /* (the record tables stacked row by row; each chunk's ids moved past the rows before it) */
+      const base = []; for (const p of list) { const n = p.pos.length / 3; base.push(o); pos.set(p.pos, o * 3); nrm.set(p.nrm, o * 3);
+        for (const k in A) { const [X, size] = p.attrs[k]; if (k === 'rid' && row) { const b = row * 102, D = A.rid; for (let i = 0; i < n; i++) D[o + i] = X[i] + b; } else A[k].set(X, o * size); }
+        if (tarmac) { const r = p.rec; for (let y = 0; y < r.h; y++) tab.table.set(r.table.subarray(y * r.w * 4, (y + 1) * r.w * 4), (row + y) * 2040 * 4); row += r.h; }
+        o += n; }
+      const a = lay(list.map((p, i) => ({ idx: p.idx, base: base[i], pc: p.pc[0] })), idx, 0), b = lay(list.map((p, i) => ({ idx: p.idx, base: base[i], pc: p.pc[1] })), idx, a.end); pc = [a.pc, b.pc, [], []]; /* (the parts' form d triangles first, then their variables-only ones: one range each) */
     }
-    if (!one) { let o = 0, oi = 0;
-      for (const p of list) { const n = p.pos.length / 3; pos.set(p.pos, o * 3); nrm.set(p.nrm, o * 3);
-        for (const k of keys) { const [X, size] = p.attrs[k]; if (k === 'rid') { const base = rowBase * 102, D = A.rid; for (let i = 0; i < n; i++) D[o + i] = X[i] + base; } else A[k].set(X, o * size); }
-        if (name !== 'tarmac') for (let i = 0; i < p.idx.length; i++) idx[oi + i] = p.idx[i] + o;
-        if (tab && p.rec) { const r = p.rec; for (let y = 0; y < r.h; y++) tab.table.set(r.table.subarray(y * r.w * 4, (y + 1) * r.w * 4), (rowBase + y) * 2040 * 4); rowBase += r.h; } else if (tab) rowBase++;
-        o += n; oi += p.idx.length; }
-      if (name === 'tarmac') { /* (the parts' form d triangles first, then their variables-only ones: one range each) */
-        let q = 0; o = 0; for (const p of list) { const e = vAtOf(p); for (let i = 0; i < e; i++) idx[q++] = p.idx[i] + o; o += p.pos.length / 3; } vAt = q;
-        o = 0; for (const p of list) { for (let i = vAtOf(p); i < p.idx.length; i++) idx[q++] = p.idx[i] + o; o += p.pos.length / 3; } } }
     for (const p of list) if (p.rec?.table && p.st && !this.seen.has(p.rec.table)) { this.seen.add(p.rec.table); this.recSt.push(p.st); if (this.recSt.length > 2000) this.recSt.shift(); }
     const attrs = [['position', 'f32x3', pos], ['custom0', 'f32x3', nrm]];
-    if (name === 'tarmac') attrs.push(['custom1', 'f32x1', A.rid || new Float32Array(nv)]);
-    else attrs.push(['uv0', 'f32x2', A.uv], ['custom1', 'f32x3', A.rinfo], ['custom2', 'f32x4', A.rjunc]);
-    const split = one && R.fine && SPLIT.on && SPLIT.kinds.has(name), lv = split && LEVELS.on && CULL2.on;
-    let LV = null;
-    if (lv) LV = levels(attrs, idx, name === 'tarmac' ? [0, vAt, vAt, ni] : [0, ni], PIECES.fine);
-    else if (split) { const S = splitLong(attrs, idx, name === 'tarmac' ? [0, vAt, ni] : [0, ni], SPLIT.len); idx = S.idx; if (name === 'tarmac') vAt = S.ends[0]; ni = idx.length; }
-    let pc = null; if (LV) idx = LV.idx; else if (CULL2.on) { if (idx === list[0].idx) idx = idx.slice(); pc = pieces(idx, attrs[0][2], name === 'tarmac' ? [0, vAt, vAt, ni] : [0, ni], R.fine ? PIECES.fine : PIECES.block); }
-    const bx = aabbOf(list.map((p) => p.pos)), m = this.mesh(attrs, idx, bx, name === 'tarmac' ? TARMAC_UV : []), box = boxArr(bx); R.meshes.push(m);
-    if (LV) { /* (#642 lod-far: the near level, as before but drawn only within the ring; the far level beyond it) */
-      const [nr0, nr1, fr0, fr1] = LV.ranges, at = (L) => [L[0].offset, L[L.length - 1].offset + L[L.length - 1].count - L[0].offset];
-      if (name === 'tarmac') {
-        const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
-        R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]);
-        if (LEVELS.plain) R.fmi = g.createInstance(this.ctx.M['road_low_vl']);
-        R.tok = this.tparams(R);
-        if (nr0.length) { const [o, n] = at(nr0); R.tdraw = this.draw(R, m, 'tarmac', box, o, n, R.tmi, nr0, 'within'); }
-        if (nr1.length) { const [o, n] = at(nr1); R.vdraw = this.draw(R, m, 'tarmac', box, o, n, R.vmi, nr1, 'within'); }
-        if (R.fmi) { const F = [...fr0, ...fr1]; if (F.length) { const [o, n] = at(F); R.fdraw = this.draw(R, m, 'tarmac', box, o, n, R.fmi, F, 'beyond'); } }
-        else { if (fr0.length) { const [o, n] = at(fr0); R.tfar = this.draw(R, m, 'tarmac', box, o, n, R.tmi, fr0, 'beyond'); } if (fr1.length) { const [o, n] = at(fr1); R.vfar = this.draw(R, m, 'tarmac', box, o, n, R.vmi, fr1, 'beyond'); } }
-      } else { if (nr0.length) { const [o, n] = at(nr0); this.draw(R, m, name, box, o, n, 0, nr0, 'within'); } if (fr0.length) { const [o, n] = at(fr0); this.draw(R, m, name, box, o, n, 0, fr0, 'beyond'); } }
-      return;
-    }
-    if (name === 'tarmac') {
-      const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
-      R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
-      if (vAt > 0) R.tdraw = this.draw(R, m, 'tarmac', box, 0, vAt, R.tmi, pc?.[0]);
-      if (ni > vAt) R.vdraw = this.draw(R, m, 'tarmac', box, vAt, ni - vAt, R.vmi, pc?.[1]);
-    } else this.draw(R, m, name, box, 0, 0xffffffff, 0, pc?.[0]);
+    if (tarmac) attrs.push(['custom1', 'f32x1', A.rid]); else attrs.push(['uv0', 'f32x2', A.uv], ['custom1', 'f32x3', A.rinfo], ['custom2', 'f32x4', A.rjunc]);
+    const bx = aabbOf(list.map((p) => p.box)), m = this.mesh(attrs, idx, bx, tarmac ? TARMAC_UV : []), box = boxArr(bx), at = (L) => [L[0].offset, L[L.length - 1].offset + L[L.length - 1].count - L[0].offset]; R.meshes.push(m);
+    /* (#642 lod-far: a fine part's index holds two levels: the near one, drawn only within the ring, and the far one beyond it; one of them alone where the switches say so) */
+    const cut = one && list[0].cut, lv = cut && SPLIT.on && LEVELS.on && CULL2.on, [a0, a1] = cut && !SPLIT.on ? [pc[2], pc[3]] : [pc[0], pc[1]], [f0, f1] = lv ? [pc[2], pc[3]] : [[], []];
+    const put = (L, mi, level) => { if (!L.length) return 0; const [o, n] = at(L); return this.draw(R, m, name, box, o, n, mi, CULL2.on ? L : null, lv ? level : null); };
+    if (!tarmac) { put(a0, 0, 'within'); put(f0, 0, 'beyond'); return; }
+    const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
+    R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]);
+    if (lv && LEVELS.plain) R.fmi = g.createInstance(this.ctx.M['road_low_vl']);
+    R.tok = this.tparams(R); R.tdraw = put(a0, R.tmi, 'within'); R.vdraw = put(a1, R.vmi, 'within');
+    if (R.fmi) R.fdraw = put([...f0, ...f1], R.fmi, 'beyond'); else { R.tfar = put(f0, R.tmi, 'beyond'); R.vfar = put(f1, R.vmi, 'beyond'); }
   }
-  // a surface (ground, alleys, gravel, pavers, ballast) of one or more chunks: one mesh, a drawable per material group
+  // a surface (ground, alleys, gravel, pavers, ballast) of one fine chunk or a block's coarse ones: one mesh, a drawable per material group
   surf(R, list, cliff, step) {
-    let nv = 0, ni = 0; for (const s of list) { nv += s.ang.length; for (let q = 0; q < s.groups.length; q += 3) ni += s.groups[q + 1]; } if (!ni) return;
-    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3);
-    let idx, groups, ang = one ? list[0].ang : new Float32Array(nv);
-    if (one) { idx = list[0].idx; groups = list[0].groups; }
-    else { /* (blockMesh's merge: the chunks' triangles by material, a group per material for all of them) */
-      idx = new Uint32Array(ni); groups = []; const base = []; let o = 0, oi = 0; for (const s of list) { base.push(o); pos.set(s.pos, o * 3); nrm.set(s.nrm, o * 3); ang.set(s.ang, o); o += s.ang.length; }
-      for (let mi = 0; mi < SURF_KIND.length; mi++) { const st = oi;
-        list.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) { const b = base[k], e = s.groups[q] + s.groups[q + 1]; for (let x = s.groups[q]; x < e; x++) idx[oi++] = s.idx[x] + b; } });
-        if (oi > st) groups.push(st, oi - st, mi); } }
-    let pc = null; if (CULL2.on) { if (one) idx = idx.slice(); const rg = []; for (let q = 0; q < groups.length; q += 3) rg.push(groups[q], groups[q] + groups[q + 1]); pc = pieces(idx, pos, rg, R.fine ? PIECES.fine : PIECES.block); }
+    list = list.filter((s) => s.groups.length); if (!list.length) return; let pos, nrm, ang, idx, groups, pc;
+    if (list.length === 1) ({ pos, nrm, ang, idx, groups, pc } = list[0]);
+    else { /* (the chunks' triangles by material, a group per material for all of them) */
+      let nv = 0, ni = 0, o = 0, at = 0; for (const s of list) { nv += s.ang.length; for (let q = 0; q < s.groups.length; q += 3) ni += s.groups[q + 1]; }
+      pos = new Float32Array(nv * 3); nrm = new Float32Array(nv * 3); ang = new Float32Array(nv); idx = new Uint32Array(ni); groups = []; pc = []; const base = [];
+      for (const s of list) { base.push(o); pos.set(s.pos, o * 3); nrm.set(s.nrm, o * 3); ang.set(s.ang, o); o += s.ang.length; }
+      for (let mi = 0; mi < SURF_KIND.length; mi++) { const L = []; list.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) L.push({ idx: s.idx, base: base[k], pc: s.pc[q / 3] }); }); if (!L.length) continue;
+        const r = lay(L, idx, at); groups.push(at, r.end - at, mi); pc.push(r.pc); at = r.end; } }
     if (this.ctx.pave) ang = snapAngles(ang, pos, idx);
-    const bx = aabbOf(list.map((s) => s.pos)), box = boxArr(bx), m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, bx); R.meshes.push(m);
+    const bx = aabbOf(list.map((s) => s.box)), box = boxArr(bx), m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, bx); R.meshes.push(m);
     for (let q = 0; q < groups.length; q += 3) { let kind = SURF_KIND[groups[q + 2]]; if (kind === 'ground' && cliff) kind = 'cliff';
-      this.draw(R, m, kind, box, groups[q], groups[q + 1], 0, pc?.[q / 3]); }
+      this.draw(R, m, kind, box, groups[q], groups[q + 1], 0, CULL2.on ? pc[q / 3] : null); }
   }
   free(R) {
     if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); for (const mi of [R.tmi, R.vmi, R.fmi]) if (mi) { g.destroyInstance(mi); this.kit.forget(mi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
@@ -333,7 +266,7 @@ class Sink {
     this.free(this.skirt); this.skirt = null; const S = [...this.L.skirts.values()]; if (!S.length) return;
     let n = 0; for (const s of S) n += s.pos.length; const P = new Float32Array(n), N = new Float32Array(n), I = new Uint32Array(S.reduce((a, s) => a + s.idx.length, 0)); let o = 0, oi = 0;
     for (const s of S) { P.set(s.pos, o); N.set(s.nrm, o); for (let i = 0; i < s.idx.length; i++) I[oi + i] = s.idx[i] + o / 3; o += s.pos.length; oi += s.idx.length; }
-    const bx = aabbOf([P]), R = { meshes: [], draws: [], step: FADE_N }, m = this.mesh([['position', 'f32x3', P], ['custom0', 'f32x3', N]], I, bx); R.meshes.push(m);
+    const bx = aabbOf([boxOf(P)]), R = { meshes: [], draws: [], step: FADE_N }, m = this.mesh([['position', 'f32x3', P], ['custom0', 'f32x3', N]], I, bx); R.meshes.push(m);
     this.draw(R, m, 'skirt', boxArr(bx)); this.skirt = R;
   }
   drop(c) { this.free(this.fine.get(c)); this.fine.delete(c); this.held.delete(c); }

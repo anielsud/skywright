@@ -1,5 +1,5 @@
 // A tall group's meshes worked out from its buildings (New mode, #642): plain arrays and numbers in and out, no page, no
-// three.js, so the city worker hands a group back finished (cityWork.js 'tall') and the page only makes its records
+// three.js, so the city worker hands a group back finished (now kern/cityTall.h, ported from this: this is its reference, tools/test/cityRef.js) and the page only makes its records
 // (realCity.js tallMake). Before, the page did all of this for every group that came back: with the unpacking and the
 // tangents about a third of a streaming frame's time at 4x throttle over New York. The page runs the same code for the
 // groups it builds itself (at load, and what a worker can't take).

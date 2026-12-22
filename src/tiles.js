@@ -9,8 +9,33 @@ import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { FarField } from './farfield.js';
 import { placeLook } from './placeLook.js';
+import { RoadJobs, WAIT } from './roadJobs.js';
+import { toHalfFloat } from './math3.js';
 
 const RADIUS = 4.3; // tiles (centre distance) kept around the camera
+
+// A tile's mesh of its heights H (n a side, step st): its vertices, then a curtain 60 m down from each edge (against the cracks
+// between tiles of different detail, and the core). The triangles are the same for every tile of a size: made once
+const INDEX = new Map();
+function tileIndex(n) {
+  let I = INDEX.get(n); if (I) return I; const s = n - 1, nv = n * n + 4 * n; I = new (nv > 65535 ? Uint32Array : Uint16Array)(s * s * 6 + 4 * s * 12); let o = 0; const put = (...v) => { for (const x of v) I[o++] = x; };
+  for (let b = 0; b < s; b++) for (let a = 0; a < s; a++) { const A = b * n + a, B = A + n, C = B + 1, D = A + 1; I[o++] = A; I[o++] = B; I[o++] = D; I[o++] = B; I[o++] = C; I[o++] = D; } // (the same split as sample(): (a,b,d) + (b,c,d))
+  for (let e = 0; e < 4; e++) for (let m = 0; m < s; m++) { const t0 = edgeAt(e, m, n), t1 = edgeAt(e, m + 1, n), s0 = n * n + e * n + m, s1 = s0 + 1; put(t0, s0, t1, t1, s0, s1, t0, t1, s0, t1, s1, s0); }
+  INDEX.set(n, I); return I;
+}
+const edgeAt = (e, m, n) => (e === 0 ? m : e === 1 ? (n - 1) * n + m : e === 2 ? m * n : m * n + n - 1);
+export function tileMesh(H, n, x0, z0, st) {
+  const pos = new Float32Array((n * n + 4 * n) * 3); let o = 0; for (let b = 0, k = 0; b < n; b++) { const z = z0 + b * st; for (let a = 0; a < n; a++) { pos[o++] = x0 + a * st; pos[o++] = H[k++]; pos[o++] = z; } }
+  for (let e = 0; e < 4; e++) for (let m = 0; m < n; m++) { const k = edgeAt(e, m, n) * 3; pos[o++] = pos[k]; pos[o++] = pos[k + 1] - 60; pos[o++] = pos[k + 2]; }
+  return { pos, idx: tileIndex(n) };
+}
+// the depth map's job (kern/roads.h depthJob): the core's grid and the tiles any changed texel can be on
+export function depthArrays(tiles, { R, ox, oz, tx, di, dj, wl }, old, D) {
+  const W = tiles.w, G = W.ground, S = tiles.size, T = [[-G.half, -G.half, G.step, G.N, G.H]], span = R * tx, all = !old || di || dj;
+  for (const t of tiles.tiles.values()) if (t.x0 < ox + span && t.x0 + S > ox && t.z0 < oz + span && t.z0 + S > oz && (all || D.some((b) => t.x0 < b[2] && t.x0 + S > b[0] && t.z0 < b[3] && t.z0 + S > b[1]))) T.push([t.x0, t.z0, t.st, t.segs, t.H]);
+  let n = 0; for (const t of T) n += t[4].length; const M = new Float64Array(T.length * 5), H = new Float32Array(n); let o = 0; T.forEach((t, q) => { M.set([t[0], t[1], t[2], t[3], o], q * 5); H.set(t[4], o); o += t[4].length; });
+  return [Float64Array.of(R, ox, oz, tx, di, dj, wl, S), old ? old.slice() : new Uint16Array(0), Float64Array.from(D.flat()), M, H];
+}
 
 export class TerrainTiles {
   constructor(world) {
@@ -53,7 +78,7 @@ export class TerrainTiles {
         else if (this.treesDirty) { this.treesDirty = false; this.treeCam = null; this.job = { water: true, it: this.updateWaterDepth(cam) }; }
         else break;
       }
-      const r = this.job.it.next();
+      const r = this.job.it.next(); if (r.value === WAIT) break; // (with a worker: on next frame)
       if (r.done) {
         if (this.job.t) {
           const t = this.job.t, k = this.key(t.i, t.j); this.tiles.set(k, r.value); this.depthNote(t.i, t.j); this.tileNote(r.value, true); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
@@ -110,21 +135,10 @@ export class TerrainTiles {
     const maps = { alb: new Uint8Array(TW * TW * 4), nor: new Uint8Array(TW * TW * 4) };
     yield* W.bakeMaps(Hp, R, pad, x0, z0, st, maps);
     // mesh (normals and colour come from the baked maps)
-    const pos = new Float32Array(n * n * 3);
-    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const k = b * n + a; pos[k * 3] = x0 + a * 2 * st; pos[k * 3 + 1] = H[k]; pos[k * 3 + 2] = z0 + b * 2 * st; }
-    const idx = [];
-    for (let b = 0; b < segs; b++) for (let a = 0; a < segs; a++) { // same split as sample(): (a,b,d) + (b,c,d)
-      const A = b * n + a, B = (b + 1) * n + a, C = (b + 1) * n + a + 1, D = b * n + a + 1;
-      idx.push(A, B, D, B, C, D);
-    }
-    // skirts: a curtain hanging below each edge hides cracks against neighbours of a different detail (and the core)
-    const extra = [], edge = (f) => Array.from({ length: n }, (_, m) => f(m));
-    const skirt = (list) => { const base = n * n + extra.length / 3; list.forEach((k) => extra.push(pos[k * 3], pos[k * 3 + 1] - 60, pos[k * 3 + 2])); for (let m = 0; m < list.length - 1; m++) { const t0 = list[m], t1 = list[m + 1], s0 = base + m, s1 = base + m + 1; idx.push(t0, s0, t1, t1, s0, s1, t0, t1, s0, t1, s1, s0); } };
-    skirt(edge((m) => m)); skirt(edge((m) => (n - 1) * n + m)); skirt(edge((m) => m * n)); skirt(edge((m) => m * n + n - 1));
-    const all = new Float32Array(pos.length + extra.length); all.set(pos); all.set(extra, pos.length);
+    const M = tileMesh(H, n, x0, z0, 2 * st);
     // (#642: no three objects for drawing; the arrays as they are for its draw side, src/gfx/layers/tiles.js,
     // which hands them to the render core and lets them go)
-    tile.draw = { pos: all, idx: all.length / 3 > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx), alb: maps.alb, nor: maps.nor, TW, orig: [x0 - st / 2, z0 - st / 2], span: T + st };
+    tile.draw = { pos: M.pos, idx: M.idx, alb: maps.alb, nor: maps.nor, TW, orig: [x0 - st / 2, z0 - st / 2], span: T + st };
     if (lod === 1) yield* this.scatter(tile);
     return tile;
   }
@@ -142,13 +156,12 @@ export class TerrainTiles {
       // map and outside the tiles that changed since are kept, only the rest sampled: a tile's ~3.6k, not all 262k, #469)
       st = Math.round(2000 / tx) * tx, ox = Math.round(cam.x / st) * st - span / 2, oz = Math.round(cam.z / st) * st - span / 2;
     if (!this.depthData) { this.depthData = new Uint16Array(R * R); this.depthTex = new THREE.DataTexture(this.depthData, R, R, THREE.RedFormat, THREE.HalfFloatType); this.depthTex.magFilter = this.depthTex.minFilter = THREE.LinearFilter; }
-    const tmp = new Uint16Array(R * R), was = this.depthAt, di = was ? Math.round((ox - was.x) / tx) : R, dj = was ? Math.round((oz - was.z) / tx) : R;
-    const D = this.depthDirty || []; this.depthDirty = []; // (the tiles built or dropped since the last map: their ground may have changed)
-    const keep = (i, j) => { if (i + di < 0 || i + di >= R || j + dj < 0 || j + dj >= R) return false; const x = ox + (i + 0.5) * tx, z = oz + (j + 0.5) * tx; for (const b of D) if (x >= b[0] && x < b[2] && z >= b[1] && z < b[3]) return false; return true; }; // (texel i, j of the new map was texel i + di, j + dj of the old)
-    // relative to the water level, like the core's height maps: half floats are fine-grained near zero, i.e. at the shore
-    // (sampleCoarse: the same as sampleGrid outside the core, the only place the water shader reads this, and inside it
-    // the coarse grid, for the texels at the core's edge to blend with, without the fine bake, roads or layout to look up)
-    for (let j = 0; j < R; j++) { for (let i = 0; i < R; i++) tmp[j * R + i] = keep(i, j) ? this.depthData[(j + dj) * R + i + di] : THREE.DataUtils.toHalfFloat(W.sampleCoarse(ox + (i + 0.5) * tx, oz + (j + 0.5) * tx) - W.waterLevel); if (j % 4 === 3) yield; }
+    const was = this.depthAt, di = was ? Math.round((ox - was.x) / tx) : R, dj = was ? Math.round((oz - was.z) / tx) : R, D = this.depthDirty || []; this.depthDirty = []; // (the tiles built or dropped since the last map: their ground may have changed)
+    // (a job of the workers', kern/roads.h depthJob: relative to the water level, like the core's height maps: half floats are
+    // fine-grained near zero, i.e. at the shore. Inside the core the coarse grid (World.sampleCoarse), for the texels at its edge to
+    // blend with; outside it the tile there, as sample() reads it; where none is built, left to World.height here)
+    const jobs = (this.jobs ||= W.roadGroup?.userData.jobs || new RoadJobs(W)), wl = W.waterLevel, r = yield* jobs.run('depth', () => depthArrays(this, { R, ox, oz, tx, di, dj, wl }, was ? this.depthData : null, D)); if (!r) return;
+    const tmp = r.map, left = r.left; for (let q = 0; q < left.length; q++) { const k = left[q], i = k % R, j = (k - i) / R; tmp[k] = toHalfFloat(W.height(ox + (i + 0.5) * tx, oz + (j + 0.5) * tx) - wl); if ((q & 127) === 127) yield; }
     this.depthData.set(tmp); this.depthAt = { x: ox, z: oz };
     this.depthTex.needsUpdate = true;
     U.outerTex.value = this.depthTex; U.outerOrigin.value.set(ox, oz); U.outerSize.value = span;

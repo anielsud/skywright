@@ -4,7 +4,7 @@
 // and screen-space heat shimmer segments for post.js. Visual only: nothing here causes damage.
 import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { clamp } from './noise.js';
 import { FOG } from './shaders.js';
 

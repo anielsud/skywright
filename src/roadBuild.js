@@ -1,3 +1,5 @@
+// The JavaScript reference for the game's compiled road ribbons (kern/roads.h): the game no longer runs this file, the
+// tests compare the two (tools/test/roadkern.js), so a change to the ribbons is made in both.
 // A road's ribbons (#388: built in the road worker, roadWorker.js, as on the page, roads.js buildRoadMeshes): its tarmac,
 // shoulders, a city street's pavements and kerbs, a way off the network, embankment skirts; geometry only, no scene and no
 // World. The World through hooks (H): sampleGrid (the ground physics drives on), meshH (the baked grid's own height:

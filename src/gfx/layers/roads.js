@@ -40,6 +40,8 @@ const OUT = { tarmac: ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'], dec
 const KINDS = Object.keys(OUT);
 const reach = (S, d) => d + 0.21 * S.TILE; /* (roadStructures.js: from the tile's circle to its box's nearest point) */
 
+/* (a geometry's box: the worker's, or its positions') */
+const boxOfGeo = (geo, P) => { const B = geo.boundingBox; return B ? [B.min.x, B.min.y, B.min.z, B.max.x, B.max.y, B.max.z] : boxOfArr(P); };
 const boxOfArr = (P) => { let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
   return [x0, y0, z0, x1, y1, z1]; };
@@ -50,7 +52,7 @@ const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { con
 const SLOTS = [['position', 'position', 'f32x3', 3], ['normal', 'custom0', 'f32x3', 3], ['uv', 'uv0', 'f32x2', 2], ['rinfo', 'custom1', 'f32x3', 3], ['rjunc', 'custom2', 'f32x4', 4]];
 function ribbonMesh(g, geo) {
   const A = SLOTS.map(([name, , , n]) => { const a = geo.attributes[name]; if (a) return f32(a); const z = new Float32Array(geo.attributes.position.count * n); if (name === 'normal') for (let i = 1; i < z.length; i += 3) z[i] = 1; /* (no normals: up, the airport's landside road) */ return z; });
-  const ix = idxOf(geo), b = boxOfArr(A[0]), bytes = A.reduce((s, a) => s + a.byteLength, ix.byteLength);
+  const ix = idxOf(geo), b = boxOfGeo(geo, A[0]), bytes = A.reduce((s, a) => s + a.byteLength, ix.byteLength);
   const id = g.createMesh({ vertexCount: A[0].length / 3, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: SLOTS.map(([, slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: A, indices: ix, aabb: aabbOf(b) });
   return { id, box: b, tris: ix.length / 3, n: ix.length, bytes };
 }
@@ -153,7 +155,7 @@ function sync(ctx, t, r) {
 // a skirt mesh: positions and its index (terrain_low_layout's slots: the normal from the baked map), the output its box needs
 const SKIRT = 'terrain_low_layout';
 function skirtIn(ctx, r, m) {
-  const R = ctx.R, g = ctx.gfx, geo = m.geometry, n = geo.attributes.position.count, P = f32(geo.attributes.position), ix = idxOf(geo), b = boxOfArr(P);
+  const R = ctx.R, g = ctx.gfx, geo = m.geometry, n = geo.attributes.position.count, P = f32(geo.attributes.position), ix = idxOf(geo), b = boxOfGeo(geo, P);
   const id = g.createMesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [P], indices: ix, aabb: aabbOf(b) });
   ctx.letGo(geo); const out = groundPick(SKIRT, terrainNeed(R.RB.skirt.userData.U, b)); R.SK.used.add(out);
   const d = g.createDrawable({ mesh: id, mi: R.SK.mis.get(out), order: ORDER.ground + 1, layers: LAY, hidden: true }); g.drawBox(d, b, { cull: true, far: reach(R.S, R.S.D) });

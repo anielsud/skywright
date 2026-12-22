@@ -1,8 +1,9 @@
 // The city's buildings as data (realCity.js draws them): a record of city.bin in, its walls, roofs and roof furniture
 // out as quantised vertex arrays (MeshW, FurnK: the writers), its collision boxes and occluder. No three.js scene, no
 // World: what it needs to know of the world (the ground under a footprint, the marina's patch) it asks through a few
-// methods (CityBuilder's "the world" hooks), which CityScenery answers from the World and the city worker
-// (cityWorker.js) from what the page sent with the job. So the same code builds a low tile on the page or in a worker.
+// methods (CityBuilder's "the world" hooks). The game itself runs the compiled port of this (kern/cityBuild.h, through
+// cityKern.js), on the page and in the city worker alike; this one is what the bakes run and what tools/test/citykern.js
+// holds the port to, bit for bit: a change here goes into both.
 import { V2, triangulateShape, toHalfFloat } from './math3.js'; // (pure maths, no three.js: the half floats, a roof's triangles, as three works them out: #401)
 import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL, leanVar } from './facades.js';
 import { inscribedBox } from './occlusion.js';
@@ -596,7 +597,7 @@ export class CityBuilder {
     this.furn = FURN[qn] ?? FURN.medium; // roof furniture: every tier, its detail by tier
     this.relLv = RELIEF_LV[qn] ?? 0; // building relief levels built (relief.js; none at Low)
     this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, rCrown: 0, rStoop: 0, rEscape: 0, rEscBox: 0, rTower: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
-    this.tiles = new Map(); let ord0 = 0; for (const t of H.tiles) { this.tiles.set(t[0] + ',' + t[1], { i: t[0], j: t[1], off: t[2], nTall: t[3], nLow: t[4], low: null, ord0 }); ord0 += t[3]; } // (ord0: its first tall record's place in city.bin's order)
+    this.tiles = new Map(); let ord0 = 0; for (const t of H.tiles) { this.tiles.set(t[0] + ',' + t[1], { i: t[0], j: t[1], off: t[2], nTall: t[3], nLow: t[4], low: null, ord0, ix: this.tiles.size }); ord0 += t[3]; } // (ord0: its first tall record's place in city.bin's order; ix: its own in the header's list)
     this.masts = masts; this.hole = hole; this.helipads = helipads;
     this.ov = null; this.tp = null; this.ovStats = { used: 0, miss: 0, left: 0 }; this.curLines = null;
     this.setbacks = { cut: 0, dropped: 0, through: 0, ms: 0 }; // set back from the streets (setback.js; ms: the index and the cuts)
@@ -688,12 +689,16 @@ export class CityBuilder {
   // at load. dense(x, z): a dozen or more within a block or two (Midtown, downtown Brooklyn, Jersey City's waterfront),
   // where a small untagged building is a kiosk, a booth or a pavilion, not a clapboard house (Queens, Staten Island).
   density() {
-    const U = this.city.U, S = this.city.S, R = {}, D = (this.dens = new Map());
-    for (const t of this.tiles.values()) {
-      if (!t.nTall) continue;
+    const U = this.city.U, S = this.city.S, q = this.q, N = new Map(), D = (this.dens = new Map());
+    for (const t of this.tiles.values()) { // (readRec's layout, its first corner only)
       const [cx, cz] = this.tileCentre(t.i, t.j); let o = t.off;
-      for (let r = 0; r < t.nTall; r++) { readRec(U, S, o, this.q, cx, cz, R); o = R.next; if (R.flags & 1) continue; const k = Math.floor(R.P[0][0] / 100) + ',' + Math.floor(R.P[0][1] / 100); D.set(k, (D.get(k) || 0) + 1); }
+      for (let r = 0; r < t.nTall; r++) {
+        const w0 = U[o]; let p = o + 10 + (w0 & 4095) * 2; for (let h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2;
+        if (!(U[o + 1] & 1)) { const k = (Math.floor((cx + S[o + 10] / q) / 100) + 32768) * 65536 + Math.floor((cz + S[o + 11] / q) / 100) + 32768; N.set(k, (N.get(k) || 0) + 1); }
+        o = p;
+      }
     }
+    for (const [k, n] of N) D.set(Math.floor(k / 65536) - 32768 + ',' + (k % 65536 - 32768), n);
   }
 
   dense(x, z) {

@@ -33,11 +33,11 @@ struct Slab { Slab* next; u32 n; };
 static Slab *aFirst = 0, *aCur = 0; static u32 aAt = 0, aEnd = 0;
 static void aOpen(Slab* s) { aCur = s; aAt = (u32)s + 16; aEnd = (u32)s + 16 + s->n; }
 static void areset() { if (aFirst) aOpen(aFirst); }
-static void* aalloc(u32 n) {
-  n = (n + 15) & ~15u; if (aAt + n <= aEnd && aCur) { void* p = (void*)aAt; aAt += n; return p; }
+static __attribute__((noinline)) void* aallocSlow(u32 n) {
   while (aCur && aCur->next) { aOpen(aCur->next); if (aAt + n <= aEnd) { void* p = (void*)aAt; aAt += n; return p; } }
   u32 z = n > (1u << 20) ? n : 1u << 20; Slab* s = (Slab*)halloc(z + 16); s->next = 0; s->n = z; if (aCur) aCur->next = s; else aFirst = s; aOpen(s); void* p = (void*)aAt; aAt += n; return p;
 }
+static inline void* aalloc(u32 n) { n = (n + 15) & ~15u; if (aAt + n <= aEnd && aCur) { void* p = (void*)aAt; aAt += n; return p; } return aallocSlow(n); }
 EX(aalloc) void* xaalloc(u32 n) { return aalloc(n); }
 EX(areset) void xareset() { areset(); }
 // (the arena's slabs given back: a worker's largest job isn't kept for good)
@@ -45,9 +45,11 @@ EX(atrim) void atrim() { for (Slab* s = aFirst; s;) { Slab* n = s->next; hfree(s
 template <class T> static inline T* anew(u32 n) { return (T*)aalloc(n * sizeof(T)); }
 template <class T> static inline T* azero(u32 n) { T* p = anew<T>(n); memset(p, 0, n * sizeof(T)); return p; }
 
+// (a list's room made at least m things of z bytes; in place where it's the arena's last)
+static __attribute__((noinline, unused)) void* vecGrow(void* p, int n, int& c, int m, u32 z) { int k = c ? c * 2 : 16; if (k < m) k = m; if (p && (u32)p + ((c * z + 15) & ~15u) == aAt && (u32)p + k * z + 16 <= aEnd) { aAt = (u32)p + ((k * z + 15) & ~15u); c = k; return p; } void* q = aalloc(k * z); if (n) memcpy(q, p, n * z); c = k; return q; }
 template <class T> struct Vec {
   T* p = 0; int n = 0, c = 0;
-  void need(int m) { if (m <= c) return; int k = c ? c * 2 : 16; if (k < m) k = m; if (p && (u32)p + ((c * sizeof(T) + 15) & ~15u) == aAt && (u32)p + k * sizeof(T) + 16 <= aEnd) { aAt = (u32)p + ((k * sizeof(T) + 15) & ~15u); c = k; return; } /* (the arena's last: grown in place) */ T* q = anew<T>(k); if (n) memcpy(q, p, n * sizeof(T)); p = q; c = k; }
+  void need(int m) { if (m > c) p = (T*)vecGrow(p, n, c, m, sizeof(T)); }
   void push(const T& v) { T t = v; need(n + 1); p[n++] = t; }
   T* add(int k) { need(n + k); T* q = p + n; n += k; return q; }
   T& operator[](int i) { return p[i]; }
@@ -56,11 +58,11 @@ template <class T> struct Vec {
 // a map from whole numbers (i64) to an int, open addressing; get: -1 when it isn't there
 struct IMap {
   i64* k = 0; i32* v = 0; u32 m = 0; int n = 0;
-  void init(u32 want) { m = 16; while (m < want * 2) m *= 2; k = anew<i64>(m); v = anew<i32>(m); memset(v, 0xff, m * 4); n = 0; }
+  __attribute__((noinline)) void init(u32 want) { m = 16; while (m < want * 2) m *= 2; k = anew<i64>(m); v = anew<i32>(m); memset(v, 0xff, m * 4); n = 0; }
   static inline u32 h(i64 x) { u64 u = (u64)x * 0x9E3779B97F4A7C15ull; return (u32)(u >> 32); }
   u32 at(i64 x) const { u32 i = h(x) & (m - 1); while (v[i] >= 0 && k[i] != x) i = (i + 1) & (m - 1); return i; }
   int get(i64 x) const { return m ? v[at(x)] : -1; }
-  void grow() { i64* ok = k; i32* ov = v; u32 om = m; init(m); n = 0; for (u32 i = 0; i < om; i++) if (ov[i] >= 0) { u32 j = at(ok[i]); k[j] = ok[i]; v[j] = ov[i]; n++; } }
+  __attribute__((noinline)) void grow() { i64* ok = k; i32* ov = v; u32 om = m; init(m); n = 0; for (u32 i = 0; i < om; i++) if (ov[i] >= 0) { u32 j = at(ok[i]); k[j] = ok[i]; v[j] = ov[i]; n++; } }
   void set(i64 x, int y) { if (!m) init(16); u32 i = at(x); if (v[i] < 0) { if ((u32)(n + 1) * 2 > m) { grow(); i = at(x); } n++; k[i] = x; } v[i] = y; }
 };
 // a stable merge sort (JavaScript's sort is stable): less(a, b)
