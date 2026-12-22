@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { simplifyMesh } from '../../simplified.js';
+import { simplifyMesh, simplifyParts } from '../../simplified.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 import { LEAN, bakeSteps as leanBakeSteps, layersOf, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../vehicleK.js';
@@ -211,19 +211,22 @@ export function indicesOf(g, ranges, n) {
 export function lodIndicesOf(g, ranges, n, scales, err) {
   const ix = g.index, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, out = []; let base = 0, total = 0;
   const raw = [[P, 3], [N, 3], [U, 2]].every(([a, w]) => !a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === w)); /* (plain floats: read from the arrays) */
+  const wt = [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], flags = VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute'];
+  const K = raw && ix && ranges.some((r) => r.ic >= 48) ? simplifyParts(P.array, [{ a: N?.array, n: 3 }, { a: U?.array, n: 2 }], wt, flags) : null, KI = K?.list(ix.array);
   for (let k = 0; k < ranges.length; k++) {
     const r = ranges[k];
     if (!ix || r.ic < 48) { const m = ix ? r.ic : r.vc, L = new Uint32Array(m); /* (small or unindexed: as it is) */
       if (ix) { let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0; for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off + base; }
       else for (let j = 0; j < r.vc; j++) L[j] = base + j;
       out.push(L); total += m; base += r.vc; continue; }
+    { const S = K?.part(KI, r.is, r.ic, r.vs, r.vc, err / (scales[k] || 1)); if (S?.length) { const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base; out.push(O); total += O.length; base += r.vc; continue; } } /* (compiled: simplifyK.js; below, its JavaScript) */
     let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0;
     const L = new Uint32Array(r.ic); for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off;
     const pos = new Float32Array(r.vc * 3), at = new Float32Array(r.vc * 5);
     if (raw) { pos.set(P.array.subarray(r.vs * 3, (r.vs + r.vc) * 3)); const n = N?.array, u = U?.array; for (let v = 0, s3 = r.vs * 3, s2 = r.vs * 2, q = 0; v < r.vc; v++, s3 += 3, s2 += 2, q += 5) { if (n) { at[q] = n[s3]; at[q + 1] = n[s3 + 1]; at[q + 2] = n[s3 + 2]; } if (u) { at[q + 3] = u[s2]; at[q + 4] = u[s2 + 1]; } } }
     else for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
       if (N) { at[v * 5] = N.getX(s0); at[v * 5 + 1] = N.getY(s0); at[v * 5 + 2] = N.getZ(s0); } if (U) { at[v * 5 + 3] = U.getX(s0); at[v * 5 + 4] = U.getY(s0); } }
-    let S = simplifyMesh(L, pos, at, 5, [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], err / (scales[k] || 1), VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']);
+    let S = simplifyMesh(L, pos, at, 5, wt, err / (scales[k] || 1), flags);
     if (!S.length) S = L; /* (a part simplified away: kept whole, never a hole) */
     const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base;
     out.push(O); total += O.length; base += r.vc;
