@@ -27,7 +27,7 @@ import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js';
 import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
-import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck, worldHolds } from '../restart.js';
+import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck, worldHolds, watchMeshes } from '../restart.js';
 import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
 
@@ -51,6 +51,7 @@ const STARTS = [
 
 export async function run(T) {
   const S = T.S, started = [];
+  watchMeshes(S); // (so that a mesh left behind by a restart is named)
   // every flight started here, for the start-rule wiring: the flight's own cfg and where it started
   const rec = (name) => {
     const F = T.F, c = F.cfg;

@@ -341,7 +341,7 @@ export function buildRoadMeshes(w, net) {
   group.userData.dispose = () => jobs.dispose(); // (World.dispose: the jobs with the flight)
   // (the railways' jobs too: realBuildings.js buildRails; tools/test: a tile's arrays, its meshes made here)
   const ready = () => { if (!N) for (const g = netGen(); ;) if (g.next('page').done) break; };
-  Object.assign(group.userData, { jobs, tileArrays: (ks, structs = [], js = [], as = []) => { ready(); return tileArrays(net, N, { ks, lean: isLean, structs, near: structs.length ? N.ids : [], js, as, boxes: net.junctions, style: (rd) => roadStyle(region, rd, city), o: O }); }, junctionsOf: (k) => { ready(); return N; } });
+  Object.assign(group.userData, { jobs, busy: () => !quiet && !!(cur || relampCur || relamp.size || !restAt || todoL.some((t) => !t.built)), /* (a tile left to build from where the camera is: tools/test/restart.js) */ tileArrays: (ks, structs = [], js = [], as = []) => { ready(); return tileArrays(net, N, { ks, lean: isLean, structs, near: structs.length ? N.ids : [], js, as, boxes: net.junctions, style: (rd) => roadStyle(region, rd, city), o: O }); }, junctionsOf: (k) => { ready(); return N; } });
   return group;
 }
 

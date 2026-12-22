@@ -10,12 +10,23 @@
 // and, for the canyon-lauterbrunnen job (which drives the flights itself), restart.py's measuring steps (settled, upload)
 // and verdicts as [[name, ok, detail]] lists (damageChecks, memoryChecks, freshChecks, startTypeCheck): see the end.
 
+import { ribbonStats } from '../../src/gfx/layers/roads.js';
 const ids = new WeakMap(); let nextId = 1;
 const worldId = (w) => { if (!ids.has(w)) ids.set(w, nextId++); return ids.get(w); };
 
+// the live meshes in the core by the code that made them (a count that grew says whose): counted from the first snapshot on
+const MADE = new Map(); let watched = null;
+export function watchMeshes(S) {
+  const g = S.gfx.core.loop?.gfx; if (!g || watched === g) return; watched = g; const make = g.createMesh, end = g.destroyMesh;
+  const from = () => { for (const l of new Error().stack.split('\n').slice(3)) { const m = l.match(/src\/([\w/]+\.js)[^:]*:(\d+)/); if (m && m[1] !== 'gfx/layers.js') return `${m[1]}:${m[2]}`; } return '?'; };
+  g.createMesh = function (d) { const id = make.call(this, d); MADE.set(id, from()); return id; };
+  g.destroyMesh = function (id) { MADE.delete(id); return end.call(this, id); };
+}
+const layerMeshes = () => { const n = {}; for (const w of MADE.values()) n[w] = (n[w] || 0) + 1; return n; };
+const grew = (a, b) => Object.keys(b || {}).filter((k) => b[k] !== (a?.[k] || 0)).map((k) => `${k} ${a?.[k] || 0} -> ${b[k]}`).join(', ');
 export function snap(S) {
   const F = S.F, i = S.gfx.core.stats?.filament || {}, w = S.gfx.core.loop?.gfx.warmInfo?.(), x = F.spawn.x, q = F.spawn.q;
-  return { world: worldId(F.world), geometries: i.vertexBuffers, textures: i.textures, programs: w?.pairs, subs: F.world.layout?.subs.length ?? 0,
+  return { world: worldId(F.world), geometries: i.vertexBuffers - (ribbonStats(S.gfx.core.layers)?.meshes || 0), /* (less the road tiles' the layer holds: a tile the layout covered gets its last pieces when the camera leaves it, once each, on some runs only; one the core kept after the layer let it go still counts) */ meshes: layerMeshes(), textures: i.textures, programs: w?.pairs, subs: F.world.layout?.subs.length ?? 0,
     kids: F.scene.children.length, spawn: [x.x, x.y, x.z, q.x, q.y, q.z, q.w], start: F.cfgStart, alive: !!F.ac && !F.ac.dead,
     pos: [F.ac.x.x, F.ac.x.y, F.ac.x.z].map((v) => +v.toFixed(2)), finite: [F.ac.x.x, F.ac.x.y, F.ac.x.z, F.ac.v.x, F.ac.v.y, F.ac.v.z].every(Number.isFinite) };
 }
@@ -97,6 +108,7 @@ const busyNow = (W) => {
   return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) // (the baked layout's chunks)
     || !!(F && (F.queue?.length || F.impJob || F.impDirty || F.impDirtyCh?.size || F.tilesDirty)) // (the trees)
     || !!(T && (T.queue?.length || T.treesDirty || T.job)) // (the outer terrain tiles: queued, or one being built)
+    || !!W.roadGroup?.userData.busy?.() // (the road tiles, built in a worker: one landing late was a geometry more than the restart before, 721 721 722)
     || !!(G && (G.pending?.size || G.rects?.length)); // (streamed land: fetched, then the ground built from it rebuilt)
 };
 const sceneGeometries = (S) => { const g = new Set(); S.F.scene.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; };
@@ -140,7 +152,7 @@ export function memoryChecks(loc, snaps, world) {
   for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0], ['subs', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);
     // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go: no leak)
-    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ')]);
+    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ') + (key === 'geometries' ? ' ' + (grew(tail[0].meshes, tail[tail.length - 1].meshes) || '') : '')]);
   }
   out.push([`${loc}: one World through every restart`, snaps.every((s) => s.world === world), snaps.map((s) => s.world).join(' ')]);
   return out;

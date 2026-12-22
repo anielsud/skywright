@@ -2,6 +2,7 @@
 #include "ground.cpp"
 #include "world.h"
 #include "flight.h"
+#include "traffic.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -45,4 +46,42 @@ EX(aeroAt) double* aeroAt(double* d, const i32* n, double x, double y, double z,
   Vehicle A = vehicleAt(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
 }
 EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
+
+// ---- the street traffic and the birds (traffic.h). tnames: a car's and a model's fields
+EX(tnames) const char* tnames() { return TNAMES; }
+EX(wb) Wb* wb() { return WB; }
+// n: cars, those that drive (the rest are towed), models, shapes (the last the contact shadow), parked cars, most of them drawn, birds, flocks, a city, a road graph;
+// d: how far the traffic comes back at, the draw distance, the two detail distances
+EX(trNew) Street* trNew(const i32* n, const double* d) {
+  Street* S = (Street*)halloc(sizeof(Street)); memset(S, 0, sizeof *S); S->nc = n[0]; S->nMove = n[1]; S->nm = n[2]; S->nOut = n[3]; S->nP = n[4]; S->capSel = n[5] < n[4] ? n[5] : n[4]; S->nB = n[6]; S->nF = n[7]; S->city = n[8]; S->graph = n[9]; S->cityR = d[0]; S->drawDist = d[1]; S->d1 = d[2]; S->d2 = d[3];
+  S->first = S->tail = -1; S->pDirty = 1; S->boxId = -1; const int c = S->nc + 1; S->C = S->keep<Car>(c); S->M = S->keep<Model>(S->nm); S->P = S->keep<Parked>(S->nP + 1); S->sel = S->keep<i32>(S->capSel + 1); S->sLod = S->keep<i32>(S->capSel + 1); S->B = S->keep<Bird>(S->nB + 1); S->F = S->keep<Flock>(S->nF + 1);
+  S->far = S->keep<i32>(c * 2); S->near_ = S->keep<i32>(c * 2); S->loose = S->keep<i32>(c); S->moves = S->keep<i32>(c * 2); S->close = S->keep<i32>(c * 2); S->lp = S->keep<float>(c * 12); S->lc = S->keep<float>(c * 12); S->out = S->keep<Out>(S->nOut); S->info = S->keep<double>((S->nOut + 1) * 9);
+  S->ccl = c * 3; S->cla = S->keep<Claim>(S->ccl); S->hm = 64; while (S->hm < (u32)c * 6) S->hm *= 2; S->hKey = S->keep<u32>(S->hm); S->hEp = S->keep<u32>(S->hm); S->hAt = S->keep<i32>(S->hm); return S;
+}
+EX(trEnd) void trEnd(Street* S) { for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S); }
+// where its tables are: cars, models, parked, birds, flocks, records (9 numbers a shape: where, how many, changed, box), lamps' places and colours
+EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; case 1: return (uptr)S->M; case 2: return (uptr)S->P; case 3: return (uptr)S->B; case 4: return (uptr)S->F; case 5: return (uptr)S->info; case 6: return (uptr)S->lp; case 7: return (uptr)S->lc; case 8: return S->nLamp; case 9: return S->nLoose; case 10: return S->frame; case 11: return S->nFar + S->nNr; } return 0; }
+EX(trShape) void trShape(Street* S, int k, double r) { S->out[k].r = r; }
+// a lane: p its points' x, y, z, the length to each and whether its height is final, 5 each; d: total, speed, circle x, z, r, the light's offset; n: points,
+// flags (1 loop, 2 a turn, 4 the apron's, 8 a railway, 16, 32 a junction at its end, its start), the light's group (-1 none), nodes from, to, the lane after a turn
+EX(trLane) int trLane(Street* S, const double* p, const double* d, const i32* n) {
+  S->grow(S->lanes, S->cl, S->nl + 1); Lane& L = *(S->lanes[S->nl] = S->keep<Lane>(1)); const int m = L.n = n[0], f = n[1]; double* q = S->keep<double>(m * 4); L.x = q; L.y = q + m; L.z = q + m * 2; L.L = q + m * 3; L.fix = S->keep<u8>(m); for (int i = 0; i < m; i++) { L.x[i] = p[i * 5]; L.y[i] = p[i * 5 + 1]; L.z[i] = p[i * 5 + 2]; L.L[i] = p[i * 5 + 3]; L.fix[i] = p[i * 5 + 4] != 0; }
+  L.total = d[0]; L.speed = d[1]; L.cx = d[2]; L.cz = d[3]; L.r = d[4]; L.off = d[5]; L.last = NONE_H; L.loop = f & 1; L.transient = f >> 1 & 1; L.apron = f >> 2 & 1; L.rail = f >> 3 & 1; L.jEnd = f >> 4 & 1; L.jStart = f >> 5 & 1; L.group = n[2]; L.from = n[3]; L.to = n[4]; L.then = n[5]; L.lastOut = -1; return S->nl++;
+}
+EX(trLaneY) void trLaneY(Street* S, int i, const double* p) { Lane& L = *S->lanes[i]; for (int k = 0; k < L.n; k++) { L.x[k] = p[k * 5]; L.y[k] = p[k * 5 + 1]; L.z[k] = p[k * 5 + 2]; L.L[k] = p[k * 5 + 3]; L.fix[k] = p[k * 5 + 4] != 0; } }
+EX(trMove) void trMove(Street* S, int a, int b, int t, const double* p, int n) { Move* m = S->keep<Move>(1); m->A = a; m->B = b; m->T = t; m->n = n; memcpy(m->p, p, n * 8); m->more = S->lanes[a]->moves; S->lanes[a]->moves = m; if (t >= 0) S->lanes[t]->mv = m; }
+EX(trJoin) void trJoin(Street* S, int lane, int car) { S->join(lane, car); }
+EX(trPlace) int trPlace(Street* S, int car, int lane, double s) { return S->place(car, lane, s); }
+EX(trPoint) void trPoint(Street* S, int lane, double s, int rough, int surf) { V3 p, d; const i32 was = S->surf; S->surf = surf; S->point(lane, s, p, d, 0, rough); S->surf = was; put(O, p); put(O + 3, d); }
+EX(trCars) int trCars(Street* S, int lane, i32* to) { Lane& L = *S->lanes[lane]; for (int k = 0; k < L.nq; k++) to[k] = L.q[k]; return L.nq; }
+EX(trNear) int trNear(Street* S, i32* to) { int n = 0; for (int k = 0; k < S->nNear; k++) { Lane& L = *S->lanes[S->nearL[k]]; for (int j = 0; j < L.nq; j++) to[n++] = L.q[j]; } return n; }
+EX(trParked) void trParked(Street* S) { S->pDirty = 1; }
+// f: 1 there is a camera (x, y, z), 2 the layout's surface is in, 4 night
+EX(trStep) void trStep(Street* S, double dt, int f, double x, double y, double z) { S->cam = f & 1; S->surf = f >> 1 & 1; S->night = f >> 2 & 1; S->camx = x; S->camy = y; S->camz = z; S->update(dt); }
+EX(trBirds) void trBirds(Street* S, double dt, int cam, double x, double y, double z) { S->cam = cam; S->camx = x; S->camy = y; S->camz = z; S->fly(dt); }
+EX(trDraw) void trDraw(Street* S, const double* planes) { S->draw(planes); }
+EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
+EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w) { if (d) { Vehicle A = vehicleAt(d, n); S->contacts(&A, id, w); } else S->contacts(0, 0, w); }
+// birds within r of a point: struck (their places left in to)
+EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { int n = 0; const V3 p = {x, y, z}; for (int k = 0; k < S->nF; k++) { Flock& f = S->F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = S->B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; put(to + n++ * 3, b.p); } } } return n; }
 }
