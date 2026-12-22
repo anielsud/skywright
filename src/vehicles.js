@@ -88,7 +88,7 @@ const PAINT = [0xc8102e, 0xf2f2ee, 0x1d4e89, 0x202326, 0x8a9099, 0xd0d3d6, 0x2e6
 const PAINTED = new Set(['sedan', 'hatch', 'compact', 'suv', 'wagon', 'minivan', 'coupe', 'sport', 'pickup', 'offroad']); // (the rest wear their own livery)
 function picker(r, odds) { const k = Object.keys(odds), w = k.map((t) => odds[t]), tot = w.reduce((a, b) => a + b, 0); return () => { let x = r() * tot; for (let i = 0; i < k.length; i++) if ((x -= w[i]) < 0) return k[i]; return k[0]; }; }
 // distances (m) where a vehicle switches to lod1 and lod2, per quality
-const LOD = { low: [35, 150], medium: [50, 220], high: [70, 320], ultra: [110, 450] }; // (Ultra: the full model further out, #564)
+const LOD = { low: [35, 150], medium: [38, 170], high: [70, 320], ultra: [110, 450] }; // (Ultra: the full model further out, #564)
 const DEFAULT = { L: 4.6, W: 1.9, head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]], wheels: [] }; // (until the models arrive)
 
 // the place's baked lanes (#603 step 5, laneBake.js: assets/real/<id>/lanes.bin.gz, a place with its measured roads on), if

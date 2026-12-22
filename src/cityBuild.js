@@ -26,7 +26,7 @@ export const TALL_CELL = 500; // (m) a tall group's meshes, one per cell (realCi
 export const FAR_NP = 24; // (farRec: numbers kept per building)
 // roof furniture per tier: tank sides, rooftop units, hatches; both faces of a tank's stand (seen through it)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
-export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: false, stair: false, tanks: 0.75 }, medium: { seg: 8, units: 1, hatch: 1, both: false, platform: true, stair: true },
+export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: false, stair: false, tanks: 0.75 }, medium: { seg: 6, units: 1, hatch: 0, both: false, platform: false, stair: true },
   high: { seg: 10, units: 2, hatch: 2, both: true, platform: true, stair: true }, ultra: { seg: 12, units: 3, hatch: 2, both: true, platform: true, stair: true } };
 // building relief (relief.js) per tier: the levels built (1 the roofline, 2 the street, 3 the close-up; realCity.js RELIEF_D their reach)
 export const RELIEF_LV = { low: 0, medium: 1, high: 2, ultra: 3 };

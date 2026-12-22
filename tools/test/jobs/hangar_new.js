@@ -203,29 +203,29 @@ const ATLAS_COL_TOL = 0.12, ATLAS_WIN_TOL = 0.15; /* (the fixed bake's worst: 0.
 // #642 Medium 2: post-processing on at Medium (quality.js POST: Layers.setPost off and on, the core's POST_CONFIG); the
 // vehicle, facade and tree receivers' twins loaded (the player's vehicle drawn by a vehicle_lean *_sh twin); both
 // switches toggled together too; the ledger check after the job covers every state.
-export async function medium(loc = 'islands') {
+export async function high(loc = 'islands') {
   const fails = [], s = S(), was = s.settings.quality, out = {};
   try {
-    s.settings.quality = 'medium'; s.applyQuality?.();
+    s.settings.quality = 'high'; s.applyQuality?.();
     Object.assign(s.flightCfg, { location: loc, online: false, mode: 'free', start: 'runway' }); s.hangar.load(s.presets[0]); s.startFlight();
     for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1);
-    if (!(s.F && s.F.t > 3)) { fails.push('the Medium flight did not fly 3 s'); return { ok: false, fails, detail: '' }; }
+    if (!(s.F && s.F.t > 3)) { fails.push('the High flight did not fly 3 s'); return { ok: false, fails, detail: '' }; }
     const c = s.gfx.core, L = c.layers, rep = L.report(), st0 = c.stats;
     for (const [k, v] of Object.entries(rep)) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
-    if (s.F.world.qName !== 'medium') fails.push(`the flight's tier is ${s.F.world.qName}`);
-    if (!st0?.shadowOn) fails.push('the shadow map is off at Medium');
-    if (!(st0?.shadowCasters > 0)) fails.push('nothing casts at Medium');
+    if (s.F.world.qName !== 'high') fails.push(`the flight's tier is ${s.F.world.qName}`);
+    if (!st0?.shadowOn) fails.push('the shadow map is off at High');
+    if (!(st0?.shadowCasters > 0)) fails.push('nothing casts at High');
     const TL = L.live.get('world.towns.chunks')?.ctx?.S, TA = s.F.world.towns?.mat?._A; /* (#642 Medium 3: the towns' lean bake reads the atlas Classic's town material draws at this tier) */
     if (TL && TA && TL.A !== TA) fails.push(`the towns layer bakes the ${TL.A?.cellPx}-texel atlas, Classic's towns draw the ${TA.cellPx}`);
     const twins = [...L.warmed.keys()].filter((u) => /_sh\.filamat$/.test(u)).length; if (!twins) fails.push('no shadow twin was loaded');
-    if (!st0?.postOn) fails.push('post-processing is off at Medium');
+    if (!st0?.postOn) fails.push('post-processing is off at High');
     const vehTwin = [...L.warmed.keys()].some((u) => /vehicle_lean_[a-z0-9]+_sh\.filamat$/.test(u)); if (!vehTwin) fails.push('no vehicle shadow twin was loaded');
     /* (#642 Medium 3: bloom: the glow twins (materials.json hdrTwin) in their bases' place, their gain on while post is on and
        0 while it is off (quality.js HDR, global slot 27); the sun's flare layer made) */
     const Q = await import('/src/gfx/quality.js'), hdrTwins = [...L.warmed.keys()].filter((u) => /_hdr\.filamat$/.test(u)).length;
     if (!hdrTwins) fails.push('no glow twin (_hdr) was loaded');
     if (!(Q.HDR.gain > 0)) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post on`);
-    if (!L.live.get('post.flare')?.ctx?.F) fails.push('the flare layer (post.flare) was not made at Medium');
+    if (!L.live.get('post.flare')?.ctx?.F) fails.push('the flare layer (post.flare) was not made at High');
     out.on = { hdrTwins, draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
     L.setPost(false); await frames(6);
     if (c.stats?.postOn) fails.push('Layers.setPost(false) left post-processing on');
@@ -244,19 +244,19 @@ export async function medium(loc = 'islands') {
        layer; the ledger check after the job covers every state) */
     const FL = await import('/src/gfx/layers/flora.js'), BL = await import('/src/gfx/layers/buildings.js'), cov = () => L.live.get('world.flora.group')?.ctx?.flora?.cover;
     for (let k = 0; k < 600 && !(cov()?.n > 0); k++) await frames(1);
-    out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at Medium');
+    out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at High');
     FL.COVER.on = false; BL.RELIEF.on = false; L.show('world.towns.signs', false); await frames(6);
     FL.COVER.on = true; BL.RELIEF.on = true; L.show('world.towns.signs', true); await frames(6);
-    /* (#642 keep meshes: a Fly again at Medium: the World's layers kept (none made again), the shadow map on and casting,
+    /* (#642 keep meshes: a Fly again at High: the World's layers kept (none made again), the shadow map on and casting,
        the ground cover still drawn) */
     { const made0 = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0), old = s.F; s.restartFlight();
       for (let k = 0; k < 6000 && !(s.F && s.F !== old && s.F.t > 1 && !s.F.warm); k++) await frames(1);
-      if (!s.F || s.F === old) fails.push('the Fly again at Medium did not start');
+      if (!s.F || s.F === old) fails.push('the Fly again at High did not start');
       else {
         await frames(6); const st = c.stats, made = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0) - made0;
-        if (made) fails.push(`the Fly again at Medium made ${made} of the World's layers again`);
-        if (!st?.shadowOn || !(st?.shadowCasters > 0)) fails.push(`after the Fly again at Medium: shadow map ${st?.shadowOn ? 'on' : 'off'}, ${st?.shadowCasters} casters`);
-        if (!(cov()?.n > 0)) fails.push('after the Fly again at Medium the ground cover drew no tufts');
+        if (made) fails.push(`the Fly again at High made ${made} of the World's layers again`);
+        if (!st?.shadowOn || !(st?.shadowCasters > 0)) fails.push(`after the Fly again at High: shadow map ${st?.shadowOn ? 'on' : 'off'}, ${st?.shadowCasters} casters`);
+        if (!(cov()?.n > 0)) fails.push('after the Fly again at High the ground cover drew no tufts');
         out.again = { casters: st?.shadowCasters, casterTris: st?.shadowCasterTriangles, cover: cov()?.n ?? null, made };
       } }
     if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
@@ -264,5 +264,26 @@ export async function medium(loc = 'islands') {
     s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
     s.settings.quality = was; s.applyQuality?.();
   }
-  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on; after a Fly again ${JSON.stringify(out.again)}` };
+  return { ok: !fails.length, fails, detail: `High ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on; after a Fly again ${JSON.stringify(out.again)}` };
+}
+
+// #642 tiers: Medium is made for the tablet: a flight there has no shadow map and no post-processing, none of their twins or
+// screen effects loaded; the walls' sky light, the relief's switch and the ground cover are there; no core error.
+export async function medium(loc = 'islands') {
+  const fails = [], s = S(), was = s.settings.quality; let detail = '';
+  try {
+    s.settings.quality = 'medium'; s.applyQuality?.();
+    Object.assign(s.flightCfg, { location: loc, online: false, mode: 'free', start: 'runway' }); s.hangar.load(s.presets[0]); s.startFlight();
+    for (let k = 0; k < 6000 && !(s.F && s.F.t > 1 && !s.F.warm); k++) await frames(1);
+    const c = s.gfx.core, L = c.layers, st = c.stats, Q = await import('/src/gfx/quality.js');
+    if (s.F?.world.qName !== 'medium') fails.push(`the flight's tier is ${s.F?.world.qName}`);
+    for (const [k, v] of Object.entries(L.report())) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
+    if (st.shadowOn || L.sh) fails.push('Medium has a shadow map'); if (st.postOn || L.pp) fails.push('Medium has post-processing');
+    if (L.live.get('post.screen')?.ctx?.S) fails.push('Medium made the screen effects');
+    if (!(Q.LOOK.on && Q.LOOK.env > 0)) fails.push("the walls' sky light is off at Medium");
+    if (Q.PTS.k !== 1) fails.push(`the lamp points are sized for FXAA at Medium (${Q.PTS.k})`);
+    if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
+    detail = `Medium ${loc}: ${st.draws} draws, ${Math.round(st.triangles / 1000)}k triangles, no shadow map, no post`;
+  } finally { s.endFlight(); await frames(6); s.settings.quality = was; s.applyQuality?.(); }
+  return { ok: !fails.length, fails, detail };
 }

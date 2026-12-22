@@ -13,7 +13,7 @@ import { QUALITY, screenCfg } from '../quality.js';
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'post.screen': [
-    { output: 'post_screen', tiers: ['medium', 'high', 'ultra'] },
+    { output: 'post_screen', tiers: ['high', 'ultra'] },
     { output: 'post_ao', tiers: ['ultra'] }, { output: 'post_ao_blur', tiers: ['ultra'] },
     { output: 'post_shafts', tiers: ['ultra'] }, { output: 'post_shafts2', tiers: ['ultra'] },
   ],

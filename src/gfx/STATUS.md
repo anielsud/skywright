@@ -4,6 +4,25 @@ What state it is in, newest first; below that, the record of the port at Low (me
 matches, what does not and why, what the JavaScript round the core costs per frame, and the faults. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
+## Medium is made for the tablet (#642 tiers, 2026-12-21)
+
+The owner's rule: Medium is playable on the tablet (25 frames a second or better). It was 13-15 there; Low is 27-39 (dmxy5bpg2:
+Adreno 619, 1442x901, New York; A 150 m up / B street level). What Ultra's features cost on it, ms a frame: shadows 75 / 49
+(Medium's cheap ones about 25-40), rooftop tanks and units 36 / 9, bloom, grade and FXAA 23 / 18, wall relief 20 / 12, trees 6 / 15, paving
+and the walls' sky light 0 / 4-6 (within the noise: neighbouring views differed by up to 8%, the city still loading).
+
+Medium now is Low plus what is nearly free:
+
+- **Out**: the shadow map, all post-processing (edges are the canvas's MSAA, as at Low), shock and shimmer.
+- **In**: the lots' paving (High too). Kept: the walls' sky light and glass, the roofs' trim, signs, grass, more trees.
+- **Streets as Low has them**: past the baked layout's reach the ground picture shows them, no far ribbons (225k triangles).
+- **Shorter reaches**: low buildings 1,100 m, relief 350 m, rooftops 1,500 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
+
+Triangles in view, New York: A 1.87 M -> 1.35 M (Low 0.91), B 1.74 M -> 1.50 M (Low 0.99); before those, the shadow pass's own. **Not
+measured on the tablet yet.** No shadow under the vehicle at Low or Medium: a painted one is to come.
+
+The diagnostics fly only Low and Medium on a tablet, with Medium's own prices.
+
 ## What each feature costs (#642, 2026-12-21; the numbers Medium and High are to be made from)
 
 Settings > Developer > **Renderer diagnostics** (`src/gfxDiag.js`; about 8 minutes) now flies every quality in turn at one picture
@@ -20,7 +39,7 @@ MacBook, M1 Pro, 1512x860, New York at noon, the city loaded; GPU timer, ms a fr
 | Medium's shadows instead | 2.6 | 1.6 |
 | no trees or grass | 3.8 | 3.0-3.6 |
 | no bloom, grade, FXAA | 2.6 | 2.9-3.1 |
-| no street furniture | 1.6-1.7 | 0.8-0.9 |
+| no rooftop tanks and units | 1.6-1.7 | 0.8-0.9 |
 | no wall relief | 0.9 | 0.8-1.4 |
 | no occlusion | 0.9 | 0.6-0.7 |
 | sun shafts (added) | 0.4-0.5 | 0.4 |

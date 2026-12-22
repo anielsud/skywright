@@ -32,11 +32,11 @@ import * as THREE from 'three';
 import { toLocal } from './realworld.js';
 import { FB } from './frameBudget.js';
 import { VERSION, COMMIT } from './version.js';
-import { cityLoaded, PASSES } from './gfxDiag.js';
+import { cityLoaded, PASSES, passesFor, stepsOf } from './gfxDiag.js';
 
 const KEY = 'skywright.gfxCompare', SETTINGS = 'skywright.settings', SAVED = ['skywright.settings', 'skywright.current', 'skywright.flight'];
-const PLAN = PASSES.map((p) => ({ ...p, renderer: 'new' })); /* (one pass a quality) */
-const planOf = () => PLAN;
+/* (one pass a quality; which ones: the record's, set as the run begins) */
+const planOf = (st) => PASSES.filter((p) => !st.quals || st.quals.includes(p.quality)).map((p) => ({ ...p, renderer: 'new' }));
 const NAME = () => 'Renderer diagnostics';
 const STALE_MS = 3 * 60e3, PASS_MS = 7 * 60e3, WARM_S = 8, MARK_S = 5, LONG_MS = 50, MIN_BATTERY = 0.2;
 const CFG = { location: 'nyc', online: false, mode: 'free', start: 'air', time: 12, weather: 'clear', moon: 'real' };
@@ -111,15 +111,15 @@ export async function begin(api, opts = {}) {
   if (api.state() !== 'hangar') { api.hint(`Start the ${name.toLowerCase()} from the hangar`); return 'not in the hangar'; }
   const bat = await battery();
   if (bat && bat.level < MIN_BATTERY && !bat.charging) { info(`The battery is at ${Math.round(bat.level * 100)}%. A nearly flat battery slows the tablet down and spoils the numbers: plug in the charger (or charge it above ${MIN_BATTERY * 100}%) and try again.`); return 'battery'; }
-  const steps = (await import('./gfxDiag.js')).STEPS;
+  const passes = passesFor(matchMedia('(pointer: coarse)').matches), steps = stepsOf(passes);
   const go = opts.yes || await new Promise((res) => {
-    const what = `<p>Holds a plane over Midtown New York at each quality in turn (Low, Medium, High, Ultra; the game restarts between them), waits for the city to finish loading, and times ${steps} short views: the picture as it is, with fewer pixels, and on Ultra with one feature changed at a time. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`;
+    const what = `<p>Holds a plane over Midtown New York at each quality in turn (${passes.map((p) => p.quality).join(', ')}; the game restarts between them), waits for the city to finish loading, and times ${steps} short views: the picture as it is, with fewer pixels, and at some qualities with one feature changed at a time. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`;
     const d = panel(`<h2 style="margin:0 0 8px">${name}</h2>${what}<p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
     d.querySelector('#gfxcmp-go').onclick = () => { d.remove(); res(true); }; d.querySelector('#gfxcmp-no').onclick = () => { d.remove(); res(false); };
   });
   if (!go) return 'cancelled';
   const st = { v: 1, kind, id: 'd' + Date.now().toString(36), started: new Date().toISOString(), orig: Object.fromEntries(SAVED.map((k) => [k, ls.get(k)])), i: 0, phase: 'load', passes: {}, log: [],
-    pace: api.paceMode(), battery0: bat ? { pct: Math.round(bat.level * 100), charging: bat.charging } : null, auto: !!opts.yes };
+    pace: api.paceMode(), battery0: bat ? { pct: Math.round(bat.level * 100), charging: bat.charging } : null, auto: !!opts.yes, quals: passes.map((p) => p.quality) };
   writePass(st); save(st);
   api.hint(`Restarting for the ${name.toLowerCase()}…`); setTimeout(() => location.reload(), 600);
   return 'started';

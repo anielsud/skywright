@@ -220,9 +220,9 @@ export function buildRoadMeshes(w, net) {
   // the roads' ribbons (roadBuild.js roadMesher: the same code builds a city's tiles in the road worker, roadWorker.js):
   // the World through these hooks, materials by name
   const MAT = { tarmac, shoulder, sidewalk, kerb: KERB, deck: deckTarmac, paths, skirt: skirtMat };
-  // (Low with the layout's ground map: the baked chunks, whose ground the map and the layout draw: a road's segments in them
+  // (Low and Medium with the layout's ground map: the baked chunks, whose ground the map and the layout draw: a road's segments in them
   // aren't meshed, roadBuild.js roadMesher O.baked)
-  const BAKED = w.layout && w.real?.mapBmp && w.qName === 'low' ? { size: w.layout.size, keys: Int32Array.from([...w.layout.index.values()].flatMap((c) => [c.ix, c.iz])) } : null;
+  const MAPPED = !!w.real?.mapBmp && (w.qName === 'low' || w.qName === 'medium'), BAKED = w.layout && MAPPED ? { size: w.layout.size, keys: Int32Array.from([...w.layout.index.values()].flatMap((c) => [c.ix, c.iz])) } : null;
   const roadMesh = roadMesher({ city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW, junctions: net.junctions, baked: BAKED },
     { sampleGrid: (x, z) => w.sampleGrid(x, z), meshH, RS: w.roadSurf, style: (rd) => roadStyle(region, rd, city), J: (k) => J[k], add: (key, g) => add(MAT[key], g) }).roadMesh;
   const tileOf = (p) => Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE), tiles = new Map();
@@ -482,10 +482,10 @@ export function buildRoadMeshes(w, net) {
   const leanOf = LAY ? new Int8Array(net.roads.length).fill(-1) : null, isLean = (k) => !!leanOf && (leanOf[k] < 0 ? (leanOf[k] = roadBox(net.roads[k]) ? 1 : 0) : leanOf[k]) === 1;
   const rdOf = (k) => (isLean(k) ? { ...net.roads[k], lean: true } : net.roads[k]);
   const far = (b, cam) => Math.max(Math.abs(b[0] - cam.x), Math.abs(b[2] - cam.x)) ** 2 + Math.max(Math.abs(b[1] - cam.z), Math.abs(b[3] - cam.z)) ** 2; // (squared, to its farthest corner)
-  // (Low with the layout's ground map, #521: a road, junction or plaza wholly in baked chunks is never meshed at any
+  // (Low, and Medium since #642 tiers, with the layout's ground map, #521: a road, junction or plaza wholly in baked chunks is never meshed at any
   // distance: past the layout's reach the ground's imagery shows it, painted in the layout's colours (realworld.js
   // groundMapped); its bridges, tubes and lamps still are)
-  const mapped = !!w.real?.mapBmp && w.qName === 'low';
+  const mapped = MAPPED;
   const covered = (b, cam) => !!b && !!cam && (mapped || far(b, cam) < LAY_D * LAY_D);
   // the ground's meshes of a tile's roads ks, junctions js and plazas as, merged per material into t's meshes
   const groundMeshes = (t, ks, js, as) => {
@@ -723,7 +723,7 @@ export function plazaIndex(areas) {
 // A tile's sub-pixel detail is left out past this (m to the nearest point of the tile's circle): a city pavement's kerb
 // face (15 cm); past twice this, the street lamps' posts (their glow stays); past three times, the pavements (a few
 // pixels wide there: the ground photo shows them)
-const DETAIL_D = { low: 500, medium: 800, high: 1200, ultra: 1500 };
+const DETAIL_D = { low: 500, medium: 600, high: 1200, ultra: 1500 };
 const KERB = {}; // (pending's key for a sidewalk's kerb faces: merged after the slabs, buildTile)
 // geometries as one, flat shaded (a normal per triangle), indexed: a corner shared by triangles of the same position and
 // normal (to within NQ: the two halves of a not quite flat quad) drawn once, not once a triangle (#480: the GPU runs the

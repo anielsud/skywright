@@ -54,7 +54,8 @@ def latest(device, event='gfx_compare'):
     key, proj, host = creds()
     who = f"AND distinct_id = '{device.replace(chr(39), '')}'" if device else ''
     q = f"SELECT distinct_id, timestamp, properties FROM events WHERE event = '{event}' {who} ORDER BY timestamp DESC LIMIT 1"
-    req = urllib.request.Request(f'{host}/api/projects/{proj}/query/', method='POST', data=json.dumps({'query': {'kind': 'HogQLQuery', 'query': q}}).encode(),
+    # (force_blocking: never PostHog's cached answer, which misses a run just sent)
+    req = urllib.request.Request(f'{host}/api/projects/{proj}/query/', method='POST', data=json.dumps({'refresh': 'force_blocking', 'query': {'kind': 'HogQLQuery', 'query': q}}).encode(),
                                  headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=60) as r:
         rows = json.load(r).get('results', [])

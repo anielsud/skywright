@@ -6,10 +6,11 @@
 //
 // A pass holds the plane at two fixed poses (A: 150 m over Sixth Avenue; B: 35 m, street level). It WARMS UP at A until the
 // city is loaded (cityLoaded: the real signal, not a timing guess) or WARM_MAX_S. Then:
-//   - Low, Medium, High: the view as it is, and at half the pixels: what the quality costs, and how much of it is pixels.
+//   - Low, High: the view as it is, and at half the pixels: what the quality costs, and how much of it is pixels.
 //     What only a restart changes (how many trees, how fine the walls' relief, the ground's grid, texture sizes) shows as
 //     the difference between the qualities less the features priced below;
-//   - Ultra: PRICES, each toggling ONE feature.
+//   - Medium, Ultra: PRICES_M, PRICES, each toggling ONE feature.
+// A tablet flies Low and Medium only (passesFor).
 // A BASELINE row (the view as it is) stands between every two experiments, and each experiment is read only against the
 // mean of the baselines either side of it in the same state (analyse(): the results screen; tools/analytics/gfx_diag.py
 // the same); neighbours that disagree by more than DRIFT: no reading. Rows are 1 s settle + 3 s measured.
@@ -34,7 +35,7 @@ export function cityLoaded(F) {
 export const A_T = 20; /* (pose A, s along the route: gfxCompare.js holds the plane there from the flight's start, so the loading screen and the warm-up settle it) */
 /* one pass a quality; the run's order (gfxCompare.js) */
 export const PASSES = ['low', 'medium', 'high', 'ultra'].map((q) => ({ tag: q[0].toUpperCase(), quality: q }));
-const TREES = ['world.flora.group', 'canopy', 'world.flora.cover'], FURNITURE = ['world.towns.city.furn'];
+const TREES = ['world.flora.group', 'canopy', 'world.flora.cover'], ROOFTOPS = ['world.towns.city.furn'];
 /* [name, set]; set keys: canvas (fraction of the pixels), hide (layers), shadows (false, or another quality's settings), post
    (false: bloom, the grade, the vignette and FXAA), screen (Layers.setScreen), rays (the sun's shafts put on: at noon the
    sun is behind these views, so they are priced by adding them), ground (Layers.setGround), look (Layers.setLook), relief */
@@ -42,15 +43,21 @@ const HALF = ['1/2 px', { canvas: 0.5 }];
 const PRICES = [['no shadows', { shadows: false }], ["High's shadows", { shadows: 'high' }], ["Medium's shadows", { shadows: 'medium' }],
   ['no bloom, grade, FXAA', { post: false }], ['no occlusion', { screen: { ao: false } }], ['with sun shafts', { rays: true }],
   ['no paving', { ground: { pave: 0 } }], ['no sky light on walls', { look: { env: 0, glass: 0 } }], ['no wall relief', { relief: false }],
-  ['no street furniture', { hide: FURNITURE }], ['no trees or grass', { hide: TREES }], HALF];
+  ['no rooftop tanks and units', { hide: ROOFTOPS }], ['no trees or grass', { hide: TREES }], HALF];
+/* (Medium's own: it has no shadow map and no post-processing to turn off) */
+const PRICES_M = [['no wall relief', { relief: false }], ['no rooftop tanks and units', { hide: ROOFTOPS }], ['no trees or grass', { hide: TREES }], ['no cars', { hide: ['traffic.cars', 'traffic.signals'] }],
+  ['no people or signs', { hide: ['world.crowd.group', 'world.towns.signs'] }], ['no paving', { ground: { pave: 0 } }], ['no sky light on walls', { look: { env: 0, glass: 0 } }], HALF];
+const EXPS = { low: [HALF], medium: PRICES_M, high: [HALF], ultra: PRICES };
 /* (a pose's rows after the warm-up: [id, set, base]: a baseline before, between every two and after) */
 function poseRows(pose, ex) {
   const out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2).map(([k, set]) => [`${pose} ${k}`, set])); }
   out.push(b()); return out;
 }
-export const PLAN = (quality) => ['A', 'B'].flatMap((p) => poseRows(p, quality === 'ultra' ? PRICES : [HALF]));
-export const STEPS = PASSES.reduce((n, p) => n + PLAN(p.quality).length, 0); /* (after the warm-ups' rows) */
+export const PLAN = (quality) => ['A', 'B'].flatMap((p) => poseRows(p, EXPS[quality]));
+/* the passes a device flies: a tablet Low and Medium only (High and Ultra run at 6-9 frames a second there, dmxy5bpg2) */
+export const passesFor = (touch) => (touch ? PASSES.slice(0, 2) : PASSES);
+export const stepsOf = (P) => P.reduce((n, p) => n + PLAN(p.quality).length, 0); /* (after the warm-ups' rows) */
 
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
 const r2 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);

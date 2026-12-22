@@ -10,7 +10,7 @@
 const FILL_KEEP = 0.5, NEAR_HINT = 20;
 export const SHADOWS = {
   low: null,
-  medium: { mapSize: 1024, cascades: 1, far: 160, constantBias: 0.002, normalBias: 1.5, fillKeep: 0 },
+  medium: null, /* (#642 tiers: playable on the tablet, where the cheapest shadow map cost 25-40 ms a frame, dmxy5bpg2) */
   high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0], fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
   ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
 };
@@ -67,7 +67,7 @@ const BLOOM = { threshold: true, add: true, levels: 6 };
 export const BLOOM_K = 1, HDR_GAIN = 0.25;
 export const POST = {
   low: null,
-  medium: { bloom: BLOOM, vignette: VIGNETTE },
+  medium: null, /* (#642 tiers: 18-23 ms on the tablet; edges are the canvas's MSAA, as at Low) */
   high: { bloom: BLOOM, vignette: VIGNETTE },
   ultra: { bloom: BLOOM, vignette: VIGNETTE },
 };
@@ -78,7 +78,7 @@ export const POST = {
    and shimmer come and go, so Medium and High have them too. Run-time switches: QUALITY.screen (Layers.setScreen) */
 export const SCREEN = {
   low: null,
-  medium: { shock: true, shimmer: true },
+  medium: null,
   high: { shock: true, shimmer: true },
   ultra: { ao: true, shafts: true, shock: true, shimmer: true },
 };
@@ -107,7 +107,7 @@ export const lookCfg = (tier) => (tier && LOOKS[tier]) || null;
    luminance): hemi, the hemisphere's sky and the lean fill made of it; env, the environment's horizon and zenith (the walls'
    fill, the pavement's). The ground photo's white balance follows, so flat sunlit ground keeps its colour (layers/skyTone.js).
    A tier takes a part by its entry here (and its name in layout.js OUTPUTS `tiers` for pave); run-time switches: Layers.setGround */
-export const GROUNDS = { low: null, medium: null, high: null, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
+export const GROUNDS = { low: null, medium: { pave: 1, hemi: 0.4, env: 0.5 }, high: { pave: 1, hemi: 0.4, env: 0.5 }, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
 export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1 };
 export const groundCfg = (tier) => (tier && GROUNDS[tier]) || null;
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
