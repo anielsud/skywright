@@ -37,6 +37,7 @@ import { Facades, withFacades } from './facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsg.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
+import { assembleTall } from './tallAssemble.js';
 
 const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
 
@@ -144,16 +145,16 @@ export function cityWorker() {
     try { G = withFacades(j.F, () => C.tallRecords(M, j.recs)); } catch (e) { if (e !== TAPE_MISS) throw e; const why = `record ${C.curOrd} (${C.tp ? 'its tape has no ' + C.tapKey : 'no tape'})`; C.tjob = C.miss = null; return [{ id: j.id, tall: true, page: true, why }, []]; }
     const miss = C.miss; C.miss = null;
     if (miss.ly.length || miss.wp.length) { const ly = Float64Array.from(miss.ly), wp = Float64Array.from(miss.wp); return [{ id: j.id, tall: true, ask: true, ly, wp }, [ly.buffer, wp.buffer]]; }
-    const tr = [], Mo = packWriter(M, tr);
+    const tr = [], pk = farDone(G.pk), A = C.coreCut && M.n ? assembleTall(M, G.lv, G.cells, G.ckOf, pk, tr) : null, Mo = A ? { cx: M.cx, cz: M.cz, n: M.n, rd: M.rd } : packWriter(M, tr); // (New mode: its meshes worked out here, tallAssemble.js, and only what the page needs of the writer)
     const names = new Map([[M, 'M']]), fws = [];
     for (const [fk, fw] of G.fws) { names.set(fw.box, 'b:' + fk); names.set(fw.tank, 't:' + fk); fws.push([fk, packFurn(fw, tr)]); }
     const at = new Map(C.ops.map((o, i) => [o.t, i]));
     const ops = packOps(C.ops, (h) => names.get(h));
-    const pk = farDone(G.pk), tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
+    const tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
     tr.push(pk.prm.buffer, pk.rings.buffer, pk.pts.buffer, pk.str.buffer, pk.edges.buffer);
     const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; });
     const stats = packStats(C, true);
-    const fac = j.F.list(C.fac0), out = { id: j.id, tall: true, M: Mo, lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf], fws, occ, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
+    const fac = j.F.list(C.fac0), out = { id: j.id, tall: true, M: Mo, A, ...(A ? {} : { lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf] }), fws, occ, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
     C.tjob = C.ops = C.hy = C.hw = null; C.roads = null; C.ov = null;
     return [out, tr];
   }

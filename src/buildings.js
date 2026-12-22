@@ -7,6 +7,7 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
+import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade, leanVar } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
@@ -63,9 +64,6 @@ export const prewarmAtlas = (cellPx) => loadMats()?.then((ok) => { if (ok) build
 
 const _atlases = new Map();
 // cellPx: 128 low, 256 medium/high, 384 ultra
-// the cells whose colour carries alpha (cut out by alphaTest: paintAtlas's FRAME, RAIL_WOOD, RAIL_IRON)
-const CUT_CELLS = new Set([C.FRAME, C.RAIL_WOOD, C.RAIL_IRON]);
-export function cutCells(atl, n) { for (let i = 0; i < n * 4; i += 4) if (CUT_CELLS.has(atl[i])) return true; return false; }
 // Low (#480): each lean wall mesh of root drawn with its material's solid twin (buildingMaterial: no discard) unless its
 // geometry has cut-out cells or damage, then the cutting one. The flag: dmg.cut on its dmg attribute (shared with the far
 // copies made from it: realCity.js), set by the writers and destruction.js setFlag.

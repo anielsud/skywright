@@ -14,7 +14,7 @@
 // till its far copies are written), so the CPU copy lives only until the core has it.
 
 export class CoreAttr {
-  constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; this.count = array.length / itemSize; this.sent = false; this.updateRanges = []; this.needsUpdate = false; this.cut = false; this.puts = null; }
+  constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; this.count = array.length / itemSize; this.sent = false; this.updateRanges = []; this.needsUpdate = false; this.cut = false; this.puts = null; this.enc = null; }
   addUpdateRange(start, count) { this.updateRanges.push({ start, count }); }
   clearUpdateRanges() { this.updateRanges.length = 0; }
   // (#642 P2b) elements start .. start + src.length written from src, sent as they are (no whole-array copy kept: a tall

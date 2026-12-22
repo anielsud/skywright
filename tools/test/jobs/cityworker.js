@@ -10,7 +10,7 @@
 import { hashArrays } from './bld-hash.js';
 import { geoOf, placeOf, arraysOf, instCount, instArrays } from '../cityrec.js';
 import { CityScenery, farSlots } from '../../../src/realCity.js';
-import { farRun, farOut, farDone, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
+import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -125,8 +125,7 @@ export function tallKeep() {
     later.call(this, j); };
 }
 // The held group built in a city worker of the check's own (realCity.js tallMsg, as tallSend sends it; the ground it
-// asks for answered here) and then here, for real (tallGroup), compared: the writer's arrays, the levels, the cells'
-// index runs, the roof furniture, the occluders, the far pack, the collision boxes (their numbers, flags and parts; lazy
+// asks for answered here) and then here, for real (tallGroup), compared: its meshes as worked out (tallAssemble.js), the roof furniture, the occluders, the far pack, the collision boxes (their numbers, flags and parts; lazy
 // ones' parts by what they're worked out from). Its ground (the layout's chunks under the group) in first.
 export async function tallCheck(T) {
   if (!T.check('a tall group held back to compare', !!held, held ? '' : 'none (tallKeep not installed, or none left till after the start)')) return;
@@ -151,23 +150,26 @@ export async function tallCheck(T) {
     }
   } finally { w.terminate(); }
   if (r.err || r.page) { T.check('the worker built the held group', false, r.err || 'it couldn\'t follow a tape (built on the page)'); city.tallBuilt(j); return; }
-  const A = (W) => [W.pos.subarray(0, W.n * 3), W.nor.subarray(0, W.n * 3), W.uv.subarray(0, W.n * 2), W.col.subarray(0, W.n * 3), W.atl.subarray(0, W.n * 4), W.idx.subarray(0, W.ni), W.lidx.subarray(0, W.lni)];
+  /* its meshes worked out (src/tallAssemble.js assembleTall): every array, and the numbers of each mesh and cell */
+  const num = (o) => Object.entries(o).filter(([, v]) => v === null || typeof v !== 'object' || (Array.isArray(v) && typeof v[0] !== 'object')).map(([q, v]) => [q, v instanceof Array ? v.map((x) => (Number.isFinite(x) ? x : String(x))) : v]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const prt = (p) => (p ? [p.off, p.box, p.piece] : []);
+  const A = (a) => { const J = [num(a), a.parts, a.meshes.map((m) => [num(m), m.cells.map(num)])]; return hashArrays([new TextEncoder().encode(JSON.stringify(J)), a.I, ...(a.map ? [a.map] : []), ...a.meshes.flatMap((m) => [...Object.keys(m.a).sort().map((q) => m.a[q]), m.nq, m.X, m.occL, ...(m.rank ? [m.rank] : []), ...m.cells.flatMap((c) => [c.occL, ...prt(c.parts), ...prt(c.fparts)])])]) + ` (${a.meshes.length} mesh(es), ${a.meshes.reduce((s, m) => s + m.cells.length, 0)} cells, ${a.I.length} indices)`; };
   const K = (f) => [f.box, f.tank].map((q) => hashArrays([q.mx.subarray(0, q.n * 16), q.fi.subarray(0, q.n * 4), q.ca.subarray(0, q.n * 3), q.cb.subarray(0, q.n * 3), q.fl.subarray(0, q.n), q.ex.subarray(0, q.n * 6)])).join('/');
   // the page's, as tallGroup builds it: its writer etc. as tallMesh gets them, the grid's new entries
   const seen = new Set(); for (const a of city.grid.values()) for (const e of a) seen.add(e);
-  let P = null; const mesh = city.tallMesh; city.tallMesh = function (...a) { P = [...a]; P.h = hashArrays(A(a[1])); P.n = a[1].n; P.fu = [...a[5]].map(([fk, f]) => fk + ':' + K(f)).join(' '); return mesh.apply(this, a); }; // (its arrays hashed before its meshes take them)
-  try { city.tallBuilt(j); } finally { delete city.tallMesh; }
+  let P = null; const make = city.tallMakeGen; city.tallMakeGen = function (...a) { const [, M, X, occ, pk, fws] = a; P = { h: A(X), n: M.n, rd: JSON.stringify(M.rd ?? null), occ, pk, fu: [...fws].map(([fk, f]) => fk + ':' + K(f)).join(' ') }; return make.apply(this, a); }; // (its arrays hashed before its meshes take them)
+  try { city.tallBuilt(j); } finally { delete city.tallMakeGen; }
   const fresh = []; for (const a of city.grid.values()) for (const e of a) if (!seen.has(e)) { seen.add(e); fresh.push(e); }
-  const [, , lv, cells, occ, , ckOf, pk] = P;
+  const { occ, pk } = P;
   const ob = (o) => JSON.stringify(Object.entries(o).filter(([q]) => !['m', 't', 'tk', 'ti', 'tj', 'ord'].includes(q)).sort());
   const box = (e, p) => JSON.stringify([e, ...['through', 'passage', 'below', 'fixed'].map((q) => !!p[q]), p.dk || '', p.look || null, p.type || '', p.lz ? 'lazy' : p.parts ? p.parts.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) : null]);
   const pkA = (q) => [q.prm, q.rings, q.pts, q.str, q.edges].map((x) => Float64Array.from(x));
-  const page = [`writer ${P.n} ${P.h}`, `levels ${lv}`, `cells ${JSON.stringify([...cells])}`, `cell numbers ${JSON.stringify([...ckOf])}`,
+  const page = [`meshes ${P.n} ${P.h}`, `relief ${P.rd.length} ${hashArrays([new TextEncoder().encode(P.rd)])}`,
     `furniture ${P.fu}`, `occluders ${occ.map(ob).join('|')}`,
-    `far pack ${pk.n} ${hashArrays(pkA(farDone(pk)))} entries ${pk.t.filter(Boolean).length}`, // (packed as tallMesh packs it: the worker's comes packed)
+    `far pack ${pk.n} ${hashArrays(pkA(pk))} entries ${pk.t.filter(Boolean).length}`,
     `boxes ${fresh.length} ${hashArrays([new TextEncoder().encode(fresh.map((e) => { const lz = !!Object.getOwnPropertyDescriptor(e, 'parts')?.get; return box([...e].map((v) => +v.toFixed(6)), { through: e.through, passage: e.passage, below: e.below, fixed: e.fixed, dk: e.dk, look: e.look, type: e.type, lz, parts: lz ? null : e.parts }); }).sort().join('|'))])}`];
-  const WM = r.M, wfws = new Map(r.fws);
-  const wk = [`writer ${WM.n} ${hashArrays(A(WM))}`, `levels ${r.lv}`, `cells ${JSON.stringify(r.cells)}`, `cell numbers ${JSON.stringify(r.ckOf)}`,
+  const wrd = JSON.stringify(r.M.rd ?? null), wfws = new Map(r.fws);
+  const wk = [`meshes ${r.M.n} ${A(r.A)}`, `relief ${wrd.length} ${hashArrays([new TextEncoder().encode(wrd)])}`,
     `furniture ${[...wfws].map(([fk, f]) => fk + ':' + K(f)).join(' ')}`, `occluders ${r.occ.map(ob).join('|')}`,
     `far pack ${r.pk.n} ${hashArrays(pkA(r.pk))} entries ${r.tIdx.filter((i) => i >= 0).length}`,
     `boxes ${r.ops.length} ${hashArrays([new TextEncoder().encode(r.ops.map((o) => box([o.b.cx, o.y0, o.b.cz, o.y1 - o.y0, Math.hypot(o.b.hl, o.b.hw), o.b.ux, o.b.uz, o.b.hl, o.b.hw].map((v) => +v.toFixed(6)), o.p)).sort().join('|'))])}`];
