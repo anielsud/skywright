@@ -3,7 +3,7 @@
 //           of all of it once: the roads the baked layout has whole, the junctions' shapes, the points' cells, the traffic's lanes, the signals
 //   GridsK  the roads into the height grids, a city's open ground, the surface physics stands on: an instance of its own, over the
 //           roads those read (New York: 4,500 of 83,500), given up with its memory after
-//   placeHeights  a real place's height grid decoded, its flat sea carved (realworld.js), in another
+//   placeHeights  a real place's height grid decoded, its flat sea carved (realworld.js), in another still
 // null where there's no compiled code (kernMod.js): the callers run their JavaScript.
 import { WASM } from '../vendor/kern/net.js';
 import { instance, putIn, outOf } from './kernMod.js';
@@ -97,10 +97,10 @@ export class GridsK {
   }
 }
 
-// ---- a place's own heights
-let S = null; const seaE = () => (S ||= start());
-// realworld.js decodeHeights: n x n heights of their differences along each row (u16); carveFlatSea: the flat sea in heights H (n x n, sp m apart) carved, where
-// sea is given { sp, wl, k, dmax, minRun }: [the heights, how many of the sea]. last: the module let go after
-export function placeHeights(d, n, sea = null, last = false) {
-  const E = seaE(); if (!E) return null; const u = d ? putIn(E, d) : 0, h = E.halloc(n * n * 4) >>> 0; E.rows(u, n, h); E.hfree(u); const c = sea ? E.sea(h, n, sea.sp, sea.wl, sea.k, sea.dmax, sea.minRun) : 0, H = outOf(E, Float32Array, h, n * n); E.atrim(); E.hfree(h); if (last) S = null; return [H, c];
+// ---- a place's own heights (realworld.js decodeHeights, carveFlatSea): n x n of them from their differences along each row (d: u16), the flat sea in them
+// carved where sea is given ({ sp: metres apart, wl, k, dmax, minRun }): [heights, how many of the sea]. Each grid in an instance of its own, the heights left
+// where they are: fieldK.js takes them into its own memory, and this one goes
+export function placeHeights(d, n, sea = null) {
+  const E = start(); if (!E) return null; E.hfree(E.halloc(n * n * (sea ? 10 : 6) + 1e5)); const h = E.halloc(n * n * 4) >>> 0, u = putIn(E, d); E.rows(u, n, h); E.hfree(u);
+  const c = sea ? E.sea(h, n, sea.sp, sea.wl, sea.k, sea.dmax, sea.minRun) : 0; return [new Float32Array(E.memory.buffer, h, n * n), c];
 }

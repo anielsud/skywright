@@ -11,7 +11,8 @@ PAGE(tan) double m_tan(double x); PAGE(atan2) double m_atan2(double y, double x)
 // A load runs each of these once, and a browser swaps its quick first build of a function for the optimised one only between calls: so the
 // long loops go through many short calls of what is in them (HOT; runs: a stretch of 2,048 at a time)
 #define HOT __attribute__((noinline))
-template <class F> static inline void runs(int n, const F& f) { for (int a = 0; a < n; a += 2048) f(a, n - a < 2048 ? n : a + 2048); }
+template <class F> HOT static void hot(const F& f, int a, int b) { f(a, b); } template <class F> HOT static void hot(const F& f, int a) { f(a); }
+template <class F> static inline void runs(int n, const F& f) { for (int a = 0; a < n; a += 2048) hot(f, a, n - a < 2048 ? n : a + 2048); }
 
 enum { P_MINOR = 1, P_NOBOX = 2, P_HIGHWAY = 4, P_BAKED = 8, P_CLOSED = 16, P_MAIN = 32, P_STREET = 64, P_RAIL = 128, P_TUNNEL = 256 }; // (src/netK.js PF; bits 9 and 10: the surface)
 struct Prop { double width, rank, pave, lift, flags, oneway; inline int f() const { return (int)flags; } }; // (a distinct set of a road's plain values; rank: NaN none)
@@ -47,7 +48,7 @@ EX(columnD) void columnD(const u8* b, double q, double* C) { column(b, N.P, N.st
 EX(columnF) void columnF(const u8* b, double q, float* C) { column(b, N.P, N.start, q, C); }
 // every road's bits of its points together (any), its bounds (bb)
 EX(netScan) void netScan(u8* any, double* bb) {
-  runs(N.R, [=](int k0, int k1) HOT { for (int k = k0; k < k1; k++) { const int a = N.start[k], e = N.start[k + 1]; int b = 0; v128_t xl = wasm_f64x2_splat(INF), xh = wasm_f64x2_splat(-INF), zl = xl, zh = xh; int i = a;
+  runs(N.R, [=](int k0, int k1) { for (int k = k0; k < k1; k++) { const int a = N.start[k], e = N.start[k + 1]; int b = 0; v128_t xl = wasm_f64x2_splat(INF), xh = wasm_f64x2_splat(-INF), zl = xl, zh = xh; int i = a;
     for (; i + 1 < e; i += 2) { b |= N.pf[i] | N.pf[i + 1]; const v128_t x = wasm_v128_load(N.x + i), z = wasm_v128_load(N.z + i); xl = wasm_f64x2_pmin(xl, x); xh = wasm_f64x2_pmax(xh, x); zl = wasm_f64x2_pmin(zl, z); zh = wasm_f64x2_pmax(zh, z); }
     double* o = bb + k * 4; o[0] = lo(wasm_f64x2_extract_lane(xl, 0), wasm_f64x2_extract_lane(xl, 1)); o[1] = hi(wasm_f64x2_extract_lane(xh, 0), wasm_f64x2_extract_lane(xh, 1)); o[2] = lo(wasm_f64x2_extract_lane(zl, 0), wasm_f64x2_extract_lane(zl, 1)); o[3] = hi(wasm_f64x2_extract_lane(zh, 0), wasm_f64x2_extract_lane(zh, 1));
     if (i < e) { b |= N.pf[i]; o[0] = lo(o[0], N.x[i]); o[1] = hi(o[1], N.x[i]); o[2] = lo(o[2], N.z[i]); o[3] = hi(o[3], N.z[i]); } any[k] = (u8)b; } });
@@ -63,7 +64,7 @@ static inline bool around(double x, double z, double m) { return layBox(x - m, z
 // roads.js layAll: every road that lies in baked chunks with room m either side at each point (its bounds in them: it does;
 // its bounds past the grid: one of its points is too)
 EX(layRoads) void layRoads(u8* o) {
-  runs(N.R, [=](int k0, int k1) HOT { for (int k = k0; k < k1; k++) { const double m = N.prop(k).width / 2 + 50, *b = N.bb + k * 4, S = LG.S; if (N.start[k + 1] == N.start[k]) { o[k] = 1; continue; }
+  runs(N.R, [=](int k0, int k1) { for (int k = k0; k < k1; k++) { const double m = N.prop(k).width / 2 + 50, *b = N.bb + k * 4, S = LG.S; if (N.start[k + 1] == N.start[k]) { o[k] = 1; continue; }
     const double a0 = fl((b[0] - m) / S) - LG.i0, a1 = fl((b[1] + m) / S) - LG.i0, c0 = fl((b[2] - m) / S) - LG.j0, c1 = fl((b[3] + m) / S) - LG.j0; if (!(a0 >= 0 && c0 >= 0 && a1 < LG.n && c1 < LG.m)) { o[k] = 0; continue; }
     bool in = layIn(a0, a1, c0, c1); if (!in) { in = true; double pa = __builtin_nan(""), pb = 0, pc = 0, pd = 0; for (int i = N.start[k]; i < N.start[k + 1] && in; i++) { const double x = N.x[i], z = N.z[i], a = fl((x - m) / S), e = fl((x + m) / S), c = fl((z - m) / S), d = fl((z + m) / S); if (a == pa && e == pb && c == pc && d == pd) continue; in = around(x, z, m); pa = a; pb = e; pc = c; pd = d; } } o[k] = in; } });
   N.lay = o;
@@ -86,13 +87,13 @@ EX(cells) int cells(double C, const double* ex, const double* ez, int ne, i32* p
   double x0 = INF, x1 = -INF, z0 = INF, z1 = -INF; for (int k = 0; k < N.R; k++) { const double* b = N.bb + k * 4; x0 = lo(x0, b[0]); x1 = hi(x1, b[1]); z0 = lo(z0, b[2]); z1 = hi(z1, b[3]); }
   for (int i = 0; i < ne; i++) { x0 = lo(x0, ex[i]); x1 = hi(x1, ex[i]); z0 = lo(z0, ez[i]); z1 = hi(z1, ez[i]); }
   const int i0 = (int)fl(x0 / C), j0 = (int)fl(z0 / C), nI = (int)fl(x1 / C) - i0 + 1, nJ = (int)fl(z1 / C) - j0 + 1, nc = nI * nJ; i32* s = azero<i32>(nc + 2);
-  runs(N.P, [=](int p0, int p1) HOT { const v128_t c = wasm_f64x2_splat(C), vi = wasm_i32x4_splat(i0), vj = wasm_i32x4_splat(j0), vn = wasm_i32x4_splat(nI); int i = p0;
+  runs(N.P, [=](int p0, int p1) { const v128_t c = wasm_f64x2_splat(C), vi = wasm_i32x4_splat(i0), vj = wasm_i32x4_splat(j0), vn = wasm_i32x4_splat(nI); int i = p0;
   for (; i + 3 < p1; i += 4) { const v128_t a = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_floor(wasm_f64x2_div(wasm_v128_load(N.x + i), c))), b = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_floor(wasm_f64x2_div(wasm_v128_load(N.x + i + 2), c))), d = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_floor(wasm_f64x2_div(wasm_v128_load(N.z + i), c))), e = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_floor(wasm_f64x2_div(wasm_v128_load(N.z + i + 2), c)));
     wasm_v128_store(pos + i, wasm_i32x4_add(wasm_i32x4_mul(wasm_i32x4_sub(wasm_i64x2_shuffle(d, e, 0, 2), vj), vn), wasm_i32x4_sub(wasm_i64x2_shuffle(a, b, 0, 2), vi))); }
   for (; i < p1; i++) pos[i] = ((int)fl(N.z[i] / C) - j0) * nI + (int)fl(N.x[i] / C) - i0;
   for (i = p0; i < p1; i++) s[pos[i] + 2]++; });
   for (int q = 0; q < ne; q++) pos[N.P + q] = ((int)fl(ez[q] / C) - j0) * nI + (int)fl(ex[q] / C) - i0; for (int q = N.P; q < N.P + ne; q++) s[pos[q] + 2]++;
-  summed(s + 2, nc - 1); runs(N.P + ne, [=](int a, int b) HOT { for (int q = a; q < b; q++) pos[q] = s[pos[q] + 1]++; }); // (counted two on, placed one on: left at each cell's start)
+  summed(s + 2, nc - 1); runs(N.P + ne, [=](int a, int b) { for (int q = a; q < b; q++) pos[q] = s[pos[q] + 1]++; }); // (counted two on, placed one on: left at each cell's start)
   give(0, s); OUT[1] = i0; OUT[2] = j0; OUT[3] = nI; OUT[4] = nJ; return nc + 1;
 }
 
@@ -100,12 +101,12 @@ EX(cells) int cells(double C, const double* ex, const double* ez, int ne, i32* p
 // it (starts, lanes), 11, 12 arriving; 13 the pieces at a node; 14-17 the 400 m cells' x0, z0, W, H, 18, 19 their starts and lanes; 20 top, 21 slots
 struct Lanes { int n, top, slots; i32 *road, *a, *b, *piece, *from, *to, *os, *ol, *is, *il; u8* fwd; }; static Lanes LN;
 static inline int slotOf(int k) { return k >= 0 ? k : LN.top - k; }
-static void byNode(const i32* key, int n, i32*& s, i32*& at) { s = azero<i32>(LN.slots + 1); at = anew<i32>(n + 1); i32 *const S = s, *const A = at; runs(n, [=](int a, int b) HOT { for (int i = a; i < b; i++) S[slotOf(key[i]) + 1]++; }); summed(s, LN.slots); i32* w = anew<i32>(LN.slots + 1); memcpy(w, s, LN.slots * 4); runs(n, [=](int a, int b) HOT { for (int i = a; i < b; i++) A[w[slotOf(key[i])]++] = i; }); }
+static void byNode(const i32* key, int n, i32*& s, i32*& at) { s = azero<i32>(LN.slots + 1); at = anew<i32>(n + 1); i32 *const S = s, *const A = at; runs(n, [=](int a, int b) { for (int i = a; i < b; i++) S[slotOf(key[i]) + 1]++; }); summed(s, LN.slots); i32* w = anew<i32>(LN.slots + 1); memcpy(w, s, LN.slots * 4); runs(n, [=](int a, int b) { for (int i = a; i < b; i++) A[w[slotOf(key[i])]++] = i; }); }
 EX(lanes) int lanes() {
   areset(); int cap = 0, top = 0, mj = 0; for (int k = 0; k < N.R; k++) { const int c = N.jStart[k + 1] - N.jStart[k], m = N.start[k + 1] - N.start[k]; const Prop& p = N.prop(k); if (c > mj) mj = c; if (m < 2 || (p.f() & (P_RAIL | P_MINOR))) continue; int in = 1; for (int q = N.jStart[k]; q < N.jStart[k + 1]; q++) in += N.jj[q * 2] > 0 && N.jj[q * 2] < m - 1; cap += in * (p.oneway ? 1 : 2); } for (int q = 0; q < N.jStart[N.R]; q++) if (N.jj[q * 2 + 1] >= top) top = N.jj[q * 2 + 1] + 1;
   Lanes& L = LN; L.top = top; L.slots = top + 2 * N.R + 2; i32 *cut = anew<i32>(mj + 2), *node = anew<i32>(mj + 2);
   L.road = anew<i32>(cap); L.a = anew<i32>(cap); L.b = anew<i32>(cap); L.piece = anew<i32>(cap); L.from = anew<i32>(cap); L.to = anew<i32>(cap); L.fwd = anew<u8>(cap); double *len = anew<double>(cap), *cum = anew<double>(cap), acc = 0; int n = 0, np = 0;
-  auto road = [&](int k) HOT {
+  auto road = [&](int k) {
     const int p0 = N.start[k], m = N.start[k + 1] - p0; const Prop& pr = N.prop(k);
     int c = 1, end = -(2 * k + 2); cut[0] = 0; node[0] = -(2 * k + 1);
     for (int q = N.jStart[k]; q < N.jStart[k + 1]; q++) { const int j = N.jj[q * 2], nd = N.jj[q * 2 + 1]; if (j == 0) node[0] = nd; else if (j == m - 1) end = nd; else if (j > 0 && j < m - 1) { int i = c++; while (i > 1 && cut[i - 1] > j) { cut[i] = cut[i - 1]; node[i] = node[i - 1]; i--; } cut[i] = j; node[i] = nd; } }
@@ -118,11 +119,11 @@ EX(lanes) int lanes() {
       np++;
     }
   };
-  for (int k = 0; k < N.R; k++) if (N.start[k + 1] - N.start[k] >= 2 && !(N.prop(k).f() & (P_RAIL | P_MINOR))) road(k);
+  for (int k = 0; k < N.R; k++) if (N.start[k + 1] - N.start[k] >= 2 && !(N.prop(k).f() & (P_RAIL | P_MINOR))) hot(road, k);
   L.n = n; byNode(L.from, n, L.os, L.ol); byNode(L.to, n, L.is, L.il);
-  u16* D = azero<u16>(L.slots); runs(n, [=](int a, int b) HOT { for (int i = a; i < b; i++) if (!i || LN.piece[i] != LN.piece[i - 1]) { D[slotOf(LN.from[i])]++; D[slotOf(LN.to[i])]++; } });
+  u16* D = azero<u16>(L.slots); runs(n, [=](int a, int b) { for (int i = a; i < b; i++) if (!i || LN.piece[i] != LN.piece[i - 1]) { D[slotOf(LN.from[i])]++; D[slotOf(LN.to[i])]++; } });
   i32 *cx = anew<i32>(n), *cz = anew<i32>(n); int x0 = 0x7fffffff, x1 = -0x7fffffff, z0 = x0, z1 = x1;
-  runs(n, [&](int a, int b) HOT { for (int i = a; i < b; i++) { const int p = N.start[L.road[i]] + (L.fwd[i] ? L.a[i] : L.b[i]), u = cx[i] = (int)fl(N.x[p] / 400), v = cz[i] = (int)fl(N.z[p] / 400); if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < z0) z0 = v; if (v > z1) z1 = v; } });
+  runs(n, [&](int a, int b) { for (int i = a; i < b; i++) { const int p = N.start[L.road[i]] + (L.fwd[i] ? L.a[i] : L.b[i]), u = cx[i] = (int)fl(N.x[p] / 400), v = cz[i] = (int)fl(N.z[p] / 400); if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < z0) z0 = v; if (v > z1) z1 = v; } });
   const int W = n ? x1 - x0 + 1 : 0, H = n ? z1 - z0 + 1 : 0; i32 *cs = azero<i32>(W * H + 1), *ca = anew<i32>(n), *w = anew<i32>(W * H + 1); for (int i = 0; i < n; i++) cs[(cz[i] - z0) * W + cx[i] - x0 + 1]++; for (int c = 0; c < W * H; c++) cs[c + 1] += cs[c]; memcpy(w, cs, W * H * 4); for (int i = 0; i < n; i++) ca[w[(cz[i] - z0) * W + cx[i] - x0]++] = i;
   const void* o[] = {L.road, L.a, L.b, L.piece, L.from, L.to, L.fwd, len, cum, L.os, L.ol, L.is, L.il, D}; for (int q = 0; q < 14; q++) give(q, o[q]); OUT[14] = x0; OUT[15] = z0; OUT[16] = W; OUT[17] = H; give(18, cs); give(19, ca); OUT[20] = top; OUT[21] = L.slots; return n;
 }
@@ -133,7 +134,7 @@ EX(lanes) int lanes() {
 EX(signals) int signals() {
   const Lanes& L = LN; u8* seen = azero<u8>(L.slots);
   i8* G = anew<i8>(L.n); memset(G, 0xff, L.n); Vec<i32> node, at; Vec<double> p; Vec<u8> g; at.push(0);
-  auto at_ = [&](int key, int s) HOT {
+  auto at_ = [&](int key, int s) {
     int n = 0, leg[3] = {}; bool four = false;
     for (int t = 0; t < 2; t++) { const i32 *S = t ? L.os : L.is, *A = t ? L.ol : L.il; for (int i = S[s]; i < S[s + 1] && !four; i++) { const int p = L.piece[A[i]]; int k = 0; while (k < n && leg[k] != p) k++; if (k == n) { if (n == 3) four = true; else leg[n++] = p; } } }
     if (!four) return; double x0 = 0, z0 = 0; const int y1 = g.n; int c[2] = {};
@@ -143,6 +144,6 @@ EX(signals) int signals() {
     for (int i = y1; i < g.n; i++) G[L.il[L.is[s] + i - y1]] = g[i]; node.push(key); at.push(g.n);
     const int e = L.il[L.is[s]], o = N.start[L.road[e]] + (L.fwd[e] ? L.b[e] : L.a[e]); int dg = 1; for (int v = key; v >= 10; v /= 10) dg++; const double h = (dg + 1) * 7.13 + key * 0.6180339; p.push(N.x[o]); p.push(N.y[o]); p.push(N.z[o]); p.push((h - __builtin_trunc(h)) * 46);
   };
-  for (int l = 0; l < L.n; l++) { const int key = L.to[l], s = slotOf(key); if (key >= 0 && !seen[s]) { seen[s] = 1; at_(key, s); } }
+  for (int l = 0; l < L.n; l++) { const int key = L.to[l], s = slotOf(key); if (key >= 0 && !seen[s]) { seen[s] = 1; hot(at_, key, s); } }
   give(0, G); give(1, node.p); give(2, p.p); give(3, at.p); give(4, g.p); OUT[5] = g.n; return node.n;
 }

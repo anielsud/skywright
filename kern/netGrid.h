@@ -36,7 +36,7 @@ struct Pin {
 // then every height off the water level (netWork.js shoreSnap)
 EX(carve) void carve(float* H, int R, double st, double bench) {
   areset(); const int W = R + 1, NN = W * W; const double half = CO.half, wl = CO.wl, reach = st * bench + 46, b0 = st * bench; float *bd = anew<float>(NN), *by = anew<float>(NN); for (int k = 0; k < NN; k++) bd[k] = __builtin_inff();
-  auto near = [&](int r) HOT {
+  auto near = [&](int r) {
     const int o = N.start[r], n = N.start[r + 1] - o; const double hw = N.prop(r).width / 2 + R_VERGE, *X = N.x + o, *Y = N.y + o, *Z = N.z + o; const u8* f = N.pf + o;
     for (int i = 0; i < n; i++) {
       if (f[i] & 5) continue; const double px = X[i], py = Y[i], pz = Z[i], i0 = jround((px + half) / st), j0 = jround((pz + half) / st); const bool portal = (i + 1 < n && (f[i + 1] & 4)) || (i + 2 < n && (f[i + 2] & 4)) || (i > 0 && (f[i - 1] & 4)) || (i > 1 && (f[i - 2] & 4));
@@ -47,10 +47,10 @@ EX(carve) void carve(float* H, int R, double st, double bench) {
       }
     }
   };
-  for (int r = 0; r < N.R; r++) if (!onLay(r)) near(r);
-  runs(NN, [=](int a, int b) HOT { for (int k = a; k < b; k++) { const float bk = bd[k]; if (bk == __builtin_inff()) continue; const double h0 = H[k], y = by[k], eb = bk - b0; double h = eb <= 0 ? y - 0.05 : clampd(h0, y - R_FILL * eb, y + R_CUT * eb); if (h0 < wl && eb > 0) h = h0; if (h < h0) h = hi(h, lo(h0, wl + 0.3)); H[k] = (float)h; } });
+  for (int r = 0; r < N.R; r++) if (!onLay(r)) hot(near, r);
+  runs(NN, [=](int a, int b) { for (int k = a; k < b; k++) { const float bk = bd[k]; if (bk == __builtin_inff()) continue; const double h0 = H[k], y = by[k], eb = bk - b0; double h = eb <= 0 ? y - 0.05 : clampd(h0, y - R_FILL * eb, y + R_CUT * eb); if (h0 < wl && eb > 0) h = h0; if (h < h0) h = hi(h, lo(h0, wl + 0.3)); H[k] = (float)h; } });
   Pin P; P.H = H; P.R = R; P.W = W; P.st = st; P.half = half; double* q = P.q;
-  auto under = [&](int r) HOT {
+  auto under = [&](int r) {
     const int o = N.start[r], n = N.start[r + 1] - o, pf = N.prop(r).f(); const bool cl = pf & P_CLOSED; const double hw = N.prop(r).width / 2 + (CO.city && (pf & (P_MAIN | P_STREET)) && !(pf & P_BAKED) ? N.prop(r).pave : R_VERGE), *X = N.x + o, *Y = N.y + o, *Z = N.z + o; const u8* f = N.pf + o;
     auto frame = [&](int i, double& fx, double& fz) { const int a = cl ? (i - 1 + n) % n : i ? i - 1 : 0, b = cl ? (i + 1) % n : i + 1 < n ? i + 1 : n - 1; const double dx = X[b] - X[a], dz = Z[b] - Z[a]; double l = hyp2(dx, dz); if (l == 0) l = 1; fx = -dz / l; fz = dx / l; };
     if (!n) return; double ax, az, bx, bz; frame(0, ax, az);
@@ -60,7 +60,7 @@ EX(carve) void carve(float* H, int R, double st, double bench) {
       const double g = (Y[j] - Y[i]) / L2, rx = g * dx, rz = g * dz; P.pin(8, Y[i] - PIN - rx * Ax - rz * Az, rx, rz, lo(Y[i], Y[j]) - PIN);
     }
   };
-  for (int r = 0; r < N.R; r++) if (!onLay(r)) under(r);
+  for (int r = 0; r < N.R; r++) if (!onLay(r)) hot(under, r);
   for (int b = 0; b < BX.n; b++) {
     const i32 *h = BX.H + b * 16, *I = BX.I + h[12]; const double* D = BX.D + h[13] + 7; const int nb = h[7], nv = h[8], nt = h[9], np = h[10]; const double *V = h[11] ? D + nb * 3 : D, *Y = D + nb * 3 + (h[11] ? nv * 2 : 0), *R0 = Y + nv * 2 + h[5] * 4 + h[6]; const i32 *T = I + h[3] + h[4] + h[5] * 3 + h[6] * 3 + nb, *M = T + nt;
     for (int t = 0; t < nt; t += 3) { const int a = T[t], u = T[t + 1], c = T[t + 2]; for (int k = 0; k < 3; k++) { q[k * 2] = V[T[t + k] * 2]; q[k * 2 + 1] = V[T[t + k] * 2 + 1]; }
@@ -68,7 +68,7 @@ EX(carve) void carve(float* H, int R, double st, double bench) {
       if (ab(den) < 1e-9) { r0 = (ay + by_ + cy) / 3; rx = rz = 0; } else { rx = (uy * vz - uz * vy) / den; rz = (ux * vy - uy * vx) / den; r0 = ay - rx * ax - rz * az; } P.pin(6, r0 - PIN, rx, rz, lo(lo(ay, by_), cy) - PIN); }
     for (int p = 0; p < np; R0 += M[p], p++) for (int e = 8; e < M[p]; e += 8) { const double *a = R0 + e - 8, *c = R0 + e, r0 = lo(a[4], c[4]) - PIN; q[0] = a[0]; q[1] = a[1]; q[2] = c[0]; q[3] = c[1]; q[4] = c[2]; q[5] = c[3]; q[6] = a[2]; q[7] = a[3]; P.pin(8, r0, 0, 0, r0); }
   }
-  runs(NN, [=](int a, int b) HOT { for (int k = a; k < b; k++) { const double h = H[k]; H[k] = (float)(h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3)); } });
+  runs(NN, [=](int a, int b) { for (int k = a; k < b; k++) { const double h = H[k]; H[k] = (float)(h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3)); } });
 }
 
 // ---- a city's open ground: first the grid's vertices a street reaches (dR: its cells a side, st: their size; OUT 0: them), each to be said paved or not by the page;
@@ -106,7 +106,7 @@ EX(surface) int surface(const float* Hh, int R, double hs, double skirt, double 
   }
   const double C = 32, half = CO.half; const int nC = (int)__builtin_ceil(CO.size / C) + 1; float *S = azero<float>(ns * 9), *re = anew<float>(ns); u8 *cs = azero<u8>(ns), *sf = azero<u8>(ns); int s = 0;
   auto ground = [&](double x, double z) { return triAt(Hh, R + 1, clampd((x + half) / hs, 0, R - 1e-3), clampd((z + half) / hs, 0, R - 1e-3)); };
-  auto item = [&](int ri) HOT {
+  auto item = [&](int ri) {
     const Item& I = its[ri]; const Prop& pr = N.prop(I.r); const int pf = pr.f(), o = N.start[I.r], n = I.n, end = I.closed ? n : n - 1; const bool street = CO.city && (pf & (P_MAIN | P_STREET | P_MINOR)) && !(pf & P_BAKED); auto P = [&](int i) { return o + (I.at ? I.at[i] : i); };
     auto isD = [&](int k) { if (!I.closed && (k < 0 || k >= n - 1)) return false; const u8 a = N.pf[P((k + n) % n)], b = N.pf[P((k + 1 + n) % n)]; return ((a & b) & 5) != 0; };
     for (int i = 0; i < end; i++, s++) {
@@ -115,11 +115,11 @@ EX(surface) int surface(const float* Hh, int R, double hs, double skirt, double 
       re[s] = (float)(br ? skirt : lo(skirt, hi(ab(N.y[a] - ground(N.x[a], N.z[a])), ab(N.y[b] - ground(N.x[b], N.z[b]))) / R_FILL + 4 + bench)); if (street && !br) { cs[s] = pf & P_MAIN ? 2 : 1; re[s] = (float)hi(re[s], R_CITY_BAND + 1); }
     }
   };
-  for (int ri = 0; ri < its.n; ri++) item(ri);
+  for (int ri = 0; ri < its.n; ri++) hot(item, ri);
   i32 *cnt = azero<i32>(nC * nC + 1), *box = anew<i32>(ns * 4);
-  runs(ns, [=](int a, int e) HOT { for (int q = a; q < e; q++) { const float* g = S + q * 9; const double r = (double)g[6] + (g[7] ? 0.5 : (double)re[q]) + 1, xa = lo(g[0], g[2]) - r, xb = hi(g[0], g[2]) + r, za = lo(g[1], g[3]) - r, zb = hi(g[1], g[3]) + r; i32* b = box + q * 4; b[0] = (int)hi(0, fl((xa + half) / C)); b[1] = (int)lo(nC - 1, fl((xb + half) / C)); b[2] = (int)hi(0, fl((za + half) / C)); b[3] = (int)lo(nC - 1, fl((zb + half) / C)); for (int j = b[2]; j <= b[3]; j++) for (int i = b[0]; i <= b[1]; i++) cnt[j * nC + i + 1]++; } });
+  runs(ns, [=](int a, int e) { for (int q = a; q < e; q++) { const float* g = S + q * 9; const double r = (double)g[6] + (g[7] ? 0.5 : (double)re[q]) + 1, xa = lo(g[0], g[2]) - r, xb = hi(g[0], g[2]) + r, za = lo(g[1], g[3]) - r, zb = hi(g[1], g[3]) + r; i32* b = box + q * 4; b[0] = (int)hi(0, fl((xa + half) / C)); b[1] = (int)lo(nC - 1, fl((xb + half) / C)); b[2] = (int)hi(0, fl((za + half) / C)); b[3] = (int)lo(nC - 1, fl((zb + half) / C)); for (int j = b[2]; j <= b[3]; j++) for (int i = b[0]; i <= b[1]; i++) cnt[j * nC + i + 1]++; } });
   summed(cnt, nC * nC); i32 *ids = anew<i32>(cnt[nC * nC]), *w = anew<i32>(nC * nC + 1); memcpy(w, cnt, nC * nC * 4);
-  runs(ns, [=](int a, int e) HOT { for (int q = a; q < e; q++) { const i32* b = box + q * 4; for (int j = b[2]; j <= b[3]; j++) for (int i = b[0]; i <= b[1]; i++) ids[w[j * nC + i]++] = q; } });
+  runs(ns, [=](int a, int e) { for (int q = a; q < e; q++) { const i32* b = box + q * 4; for (int j = b[2]; j <= b[3]; j++) for (int i = b[0]; i <= b[1]; i++) ids[w[j * nC + i]++] = q; } });
   give(0, S); give(1, cnt); give(2, ids); give(3, cs); give(4, sf); OUT[5] = cnt[nC * nC]; OUT[6] = nC; return ns;
 }
 
@@ -132,17 +132,27 @@ HOT static void row(const u16* u, int n, float* H) {
     for (; i < n; i++) { a = (u16)(a + u[i]); H[i] = (float)(a / 8.0 - 200); }
 }
 EX(rows) void rows(const u16* u, int n, float* H) { for (int j = 0; j < n; j++) row(u + j * n, n, H + j * n); }
+// (a row's distances from the row before it on the way (P: the one above, then below), four at a time; then along the row. Floats all the way: a sum
+// of two floats, and the least of several, come out the same rounded before as after, but not a diagonal's, a double's step)
+static void rowDist(float* D, const float* P, int n, int dir) {
+  if (P) { const v128_t one = wasm_f32x4_splat(1), r2 = wasm_f64x2_splat(1.4142135623730951); auto diag = [&](v128_t v) { return wasm_i64x2_shuffle(wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(v), r2)), wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(v, v, 2, 3, 2, 3)), r2)), 0, 2); }; int i = 1;
+    auto one_ = [&](int q) { double d = lo(D[q], P[q] + 1.0); if (q > 0) d = lo(d, P[q - 1] + 1.4142135623730951); if (q < n - 1) d = lo(d, P[q + 1] + 1.4142135623730951); D[q] = (float)d; }; one_(0);
+    for (; i + 5 <= n; i += 4) { const v128_t d = wasm_v128_load(D + i); if (!wasm_v128_any_true(d)) continue; wasm_v128_store(D + i, wasm_f32x4_pmin(wasm_f32x4_pmin(d, wasm_f32x4_add(wasm_v128_load(P + i), one)), wasm_f32x4_pmin(diag(wasm_v128_load(P + i - 1)), diag(wasm_v128_load(P + i + 1))))); } for (; i < n; i++) one_(i); }
+  float v = 1e9f; if (dir > 0) for (int i = 0; i < n; i++) { const float d = D[i], e = v + 1; v = d < e ? d : e; D[i] = v; } else for (int i = n - 1; i >= 0; i--) { const float d = D[i], e = v + 1; v = d < e ? d : e; D[i] = v; }
+}
 EX(sea) int sea(float* H, int n, double sp, double wl, double k, double dmax, int minRun) {
-  areset(); const int NN = n * n; u8* flat = azero<u8>(NN); bool any = false; runs(NN, [&](int a, int b) HOT { bool f = false; for (int q = a; q < b; q++) if (ab(H[q] - wl) < 0.07) { flat[q] = 1; f = true; } any = any || f; }); if (!any) return 0;
+  areset(); const int NN = n * n; u8* flat = azero<u8>(NN + 8); float* D = anew<float>(NN + 4); bool any = false; auto eight = [](const u8* p) { u64 v; memcpy(&v, p, 8); return v; };
+  runs(NN, [&](int a, int b) { const v128_t w = wasm_f64x2_splat(wl), t = wasm_f64x2_splat(0.07), dry = wasm_f64x2_splat(wl + 0.07), far = wasm_f32x4_splat(1e9f); int q = a, f = 0;
+    for (; q + 4 <= b; q += 4) { const v128_t v = wasm_v128_load(H + q), l = wasm_f64x2_promote_low_f32x4(v), h = wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(v, v, 2, 3, 2, 3)); wasm_v128_store(D + q, wasm_v128_andnot(far, wasm_i32x4_shuffle(wasm_f64x2_gt(l, dry), wasm_f64x2_gt(h, dry), 0, 2, 4, 6)));
+      const v128_t m = wasm_i32x4_shuffle(wasm_f64x2_lt(wasm_f64x2_abs(wasm_f64x2_sub(l, w)), t), wasm_f64x2_lt(wasm_f64x2_abs(wasm_f64x2_sub(h, w)), t), 0, 2, 4, 6); const int g = wasm_i32x4_bitmask(m); if (g) { f = 1; for (int c = 0; c < 4; c++) flat[q + c] = g >> c & 1; } }
+    for (; q < b; q++) { D[q] = H[q] > wl + 0.07 ? 0 : 1e9f; if (ab(H[q] - wl) < 0.07) flat[q] = f = 1; } any = any || f; }); if (!any) return 0;
   // (runs found a row's stretch at a time: the same runs, so the same sizes)
-  i32* run = anew<i32>(NN); struct Sp { i32 a, b; }; Vec<Sp> st;
-  auto fill = [&](int s) HOT { int m = 0; st.n = 0; auto grow = [&](int q) { const int r0 = q - q % n, r1 = r0 + n - 1; int a = q, b = q; while (a > r0 && flat[a - 1] == 1) a--; while (b < r1 && flat[b + 1] == 1) b++; memset(flat + a, 3, b - a + 1); for (int i = a; i <= b; i++) run[m++] = i; st.push({a, b}); return b; }; grow(s);
+  struct Sp { i32 a, b; }; Vec<Sp> st, run;
+  auto fill = [&](int s) { int m = 0; st.n = run.n = 0; auto grow = [&](int q) { const int r0 = q - q % n, r1 = r0 + n - 1; int a = q, b = q; while (a > r0 && flat[a - 1] == 1) a--; while (b < r1 && flat[b + 1] == 1) b++; memset(flat + a, 3, b - a + 1); m += b - a + 1; run.push({a, b}); st.push({a, b}); return b; }; grow(s);
     while (st.n) { const Sp e = st[--st.n]; if (e.a >= n) for (int q = e.a - n; q <= e.b - n; q++) if (flat[q] == 1) q = grow(q); if (e.a < NN - n) for (int q = e.a + n; q <= e.b + n; q++) if (flat[q] == 1) q = grow(q); }
-    const u8 v = m >= minRun ? 2 : 4; for (int i = 0; i < m; i++) flat[run[i]] = v; };
-  runs(NN, [&](int a, int b) HOT { for (int s = a; s < b; s++) if (flat[s] == 1) fill(s); });
-  float* D = anew<float>(NN); const double R2 = 1.4142135623730951; runs(NN, [=](int a, int b) HOT { for (int q = a; q < b; q++) D[q] = H[q] > wl + 0.07 ? 0 : 1e9f; });
-  auto down = [=](int j) HOT { for (int i = 0; i < n; i++) { const int q = j * n + i; double d = D[q]; if (!d) continue; if (i > 0) d = lo(d, D[q - 1] + 1.0); if (j > 0) { d = lo(d, D[q - n] + 1.0); if (i > 0) d = lo(d, D[q - n - 1] + R2); if (i < n - 1) d = lo(d, D[q - n + 1] + R2); } D[q] = (float)d; } };
-  auto up = [=](int j) HOT { for (int i = n - 1; i >= 0; i--) { const int q = j * n + i; double d = D[q]; if (!d) continue; if (i < n - 1) d = lo(d, D[q + 1] + 1.0); if (j < n - 1) { d = lo(d, D[q + n] + 1.0); if (i < n - 1) d = lo(d, D[q + n + 1] + R2); if (i > 0) d = lo(d, D[q + n - 1] + R2); } D[q] = (float)d; } };
-  for (int j = 0; j < n; j++) down(j); for (int j = n - 1; j >= 0; j--) up(j);
-  int c = 0; runs(NN, [&](int a, int b) HOT { int m = 0; for (int q = a; q < b; q++) if (flat[q] == 2) { H[q] = (float)(wl - 1.2 - lo(dmax, D[q] * sp * k)); m++; } c += m; }); return c;
+    const u8 v = m >= minRun ? 2 : 4; for (int i = 0; i < run.n; i++) memset(flat + run[i].a, v, run[i].b - run[i].a + 1); };
+  runs(NN, [&](int a, int b) { for (int s = a; s < b; s++) { if (!(s & 7)) while (s + 8 < b && !eight(flat + s)) s += 8; if (flat[s] == 1) hot(fill, s); } });
+  // (the distance, in samples, to the nearest dry one: down the rows, then up)
+  auto down = [=](int j) { rowDist(D + j * n, j ? D + (j - 1) * n : 0, n, 1); }; for (int j = 0; j < n; j++) hot(down, j); auto up = [=](int j) { rowDist(D + j * n, j < n - 1 ? D + (j + 1) * n : 0, n, -1); }; for (int j = n - 1; j >= 0; j--) hot(up, j);
+  int c = 0; runs(NN, [&](int a, int b) { int m = 0; for (int q = a; q < b; q++) { if (!(q & 7)) while (q + 8 < b && !eight(flat + q)) q += 8; if (flat[q] == 2) { H[q] = (float)(wl - 1.2 - lo(dmax, D[q] * sp * k)); m++; } } c += m; }); return c;
 }
