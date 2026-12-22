@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.414.0', items: [
+    "Medium graphics are made for tablets now: smoother flying, nicer buildings, and paved city lots!",
+  ] },
   { v: '1.413.0', items: [
     "On Ultra, the city has lamp posts, twinkling bridge lights and sunbeams, and the hangar floor shines!",
     "Fly super high and the ground now blends smoothly into the planet.",
