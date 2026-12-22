@@ -251,7 +251,21 @@ EX(layout) LOut* layout(const Job* Jp, double partK, int liv) {
 // ---- pieces joined (traffic.js mergeByMaterialGen): one piece's triangles, unindexed, into the joined arrays from vertex `at`:
 // positions through M (its determinant's sign: flip, the winding put back), normals through Nm (three's normal matrix).
 // a: position, normal, uv, uv1, livPos (POS, NOR, UV, UV1, LIV of a Job's); ix: its indices (w 2 or 4 bytes; 0: none), n corners
+// (floats and an affine matrix, as nearly every piece: straight through; anything else, the loop after it)
+template <class I> static void pieceF(const float* P, const float* N, const float* U, const float* U1, const float* L, const Attr* a, const I* ix, int n, const double* M, const double* Nm, int flip, float* p, float* o, float* uv, float* uv1, float* liv) {
+  const int wu = a[UV].w, w1 = a[UV1].w, wl = a[LIV].w; const d2 X = { M[0], M[1] }, Y = { M[4], M[5] }, Z = { M[8], M[9] }, T = { M[12], M[13] }, A = { Nm[0], Nm[1] }, B = { Nm[3], Nm[4] }, C = { Nm[6], Nm[7] }; const double Xz = M[2], Yz = M[6], Zz = M[10], Tz = M[14], Az = Nm[2], Bz = Nm[5], Cz = Nm[8];
+  for (int k = 0, m = 0; k < n; k++, p += 3, o += 3, uv += 2) {
+    const int s = flip && m ? k - m + 3 - m : k; if (++m == 3) m = 0; const u32 i = ix ? ix[s] : s; const float* q = P + i * 3; double x = q[0], y = q[1], z = q[2]; d2 v = X * x + Y * y + Z * z + T; p[0] = (float)v[0]; p[1] = (float)v[1]; p[2] = (float)(Xz * x + Yz * y + Zz * z + Tz);
+    q = N + i * 3; x = q[0]; y = q[1]; z = q[2]; v = A * x + B * y + C * z; z = Az * x + Bz * y + Cz * z; x = v[0]; y = v[1]; const double l = sq(x * x + y * y + z * z), h = 1 / (l ? l : 1); o[0] = (float)(x * h); o[1] = (float)(y * h); o[2] = (float)(z * h);
+    if (U) { q = U + i * wu; uv[0] = q[0]; uv[1] = q[1]; } else uv[0] = uv[1] = 0; if (uv1) { q = U1 + i * w1; uv1[0] = q[0]; uv1[1] = q[1]; uv1 += 2; } if (liv) { q = L + i * wl; liv[0] = q[0]; liv[1] = q[1]; liv[2] = q[2]; liv += 3; }
+  }
+}
 EX(piece) void piece(const Attr* a, const void* ix, int w, int n, const double* M, const double* Nm, int flip, int at, float* pos, float* nor, float* uv, float* uv1, float* liv) {
+  const auto F = [&](int k) { return !a[k].type; };
+  if (F(POS) && a[POS].w == 3 && F(NOR) && a[NOR].w == 3 && F(UV) && (!uv1 || F(UV1)) && (!liv || F(LIV)) && M[3] == 0 && M[7] == 0 && M[11] == 0 && M[15] == 1) {
+    const auto go = [&](auto* I) { pieceF((const float*)a[POS].p, (const float*)a[NOR].p, (const float*)a[UV].p, (const float*)a[UV1].p, (const float*)a[LIV].p, a, I, n, M, Nm, flip, pos + at * 3, nor + at * 3, uv + at * 2, uv1 ? uv1 + at * 2 : 0, liv ? liv + at * 3 : 0); };
+    if (w == 2) go((const u16*)ix); else go((const u32*)ix); return;
+  }
   for (int k = 0; k < n; k++) {
     int s = flip && k % 3 ? k - k % 3 + 3 - k % 3 : k; u32 i = !ix ? s : w == 2 ? ((const u16*)ix)[s] : ((const u32*)ix)[s]; int o = at + k;
     double x = rd(a[POS], i, 0), y = rd(a[POS], i, 1), z = rd(a[POS], i, 2), q = 1 / (M[3] * x + M[7] * y + M[11] * z + M[15]); float* p = pos + o * 3;
@@ -263,8 +277,23 @@ EX(piece) void piece(const Attr* a, const void* ix, int w, int n, const double* 
 
 // ---- a far stand-in's outline (src/farLod.js hull2): the convex hull, counter-clockwise, of n points (x, y) in a row, by Andrew's
 // monotone chain; its corners' numbers in place of the points', how many
+// (n triangles' area: floats P, 3 a vertex; ix: their corners, w bytes each, or none)
+EX(area) double area(const float* P, const void* ix, int w, int n) {
+  double s = 0; const u16* a = (const u16*)ix; const u32* b = (const u32*)ix;
+  for (int k = 0; k < n * 3; k += 3) { const u32 h = !ix ? k : w == 2 ? a[k] : b[k], i = !ix ? k + 1 : w == 2 ? a[k + 1] : b[k + 1], l = !ix ? k + 2 : w == 2 ? a[k + 2] : b[k + 2]; const float *A = P + h * 3, *B = P + i * 3, *C = P + l * 3;
+    const double jx = B[0], jy = B[1], jz = B[2], ax = A[0] - jx, ay = A[1] - jy, az = A[2] - jz, bx = C[0] - jx, by = C[1] - jy, bz = C[2] - jz, x = by * az - bz * ay, y = bz * ax - bx * az, z = bx * ay - by * ax; s += sq(x * x + y * y + z * z) * 0.5; }
+  return s;
+}
 EX(outline) int outline(double* p, int n) {
-  struct Q { double x, y; }; Q *q = (Q*)p, *h = anew<Q>(2 * n + 2); msort(q, n, [](const Q& a, const Q& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }); int m = 0;
+  struct Q { double x, y; }; Q *q = (Q*)p, *h = anew<Q>(2 * n + 2);
+  if (n > 32) { // points well inside the eight furthest out can be no corner: left out before the sort
+    double top[8]; Q e[8]; for (int k = 0; k < 8; k++) top[k] = -INF;
+    for (int i = 0; i < n; i++) { const double x = q[i].x, y = q[i].y, s = x + y, d = x - y; const double v[4] = { x, s, y, -d }; for (int k = 0; k < 4; k++) { if (v[k] > top[k]) { top[k] = v[k]; e[k] = q[i]; } if (-v[k] > top[k + 4]) { top[k + 4] = -v[k]; e[k + 4] = q[i]; } } }
+    const double far = hi(hi(ab(top[0]), ab(top[2])), hi(ab(top[4]), ab(top[6]))), eps = far * far * 1e-9; double A[8], B[8], C[8]; int ne = 0;
+    for (int k = 0; k < 8; k++) { const Q a = e[k], b = e[(k + 1) & 7]; if (a.x == b.x && a.y == b.y) continue; A[ne] = a.y - b.y; B[ne] = b.x - a.x; C[ne] = -(A[ne] * a.x + B[ne] * a.y) - eps; ne++; }
+    if (ne > 2) { int m = 0; for (int i = 0; i < n; i++) { bool in = true; for (int k = 0; k < ne && in; k++) in = A[k] * q[i].x + B[k] * q[i].y + C[k] > 0; if (!in) q[m++] = q[i]; } n = m; }
+  }
+  msort(q, n, [](const Q& a, const Q& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }); int m = 0;
   auto turn = [&](const Q& o, const Q& a, const Q& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
   for (int i = 0; i < n; i++) { while (m >= 2 && turn(h[m - 2], h[m - 1], q[i]) <= 0) m--; h[m++] = q[i]; } const int lower = m - 1; Q* u = h + lower; int c = 0;
   for (int i = n - 1; i >= 0; i--) { while (c >= 2 && turn(u[c - 2], u[c - 1], q[i]) <= 0) c--; u[c++] = q[i]; } // (the rightmost starts it: over the lower chain's last)

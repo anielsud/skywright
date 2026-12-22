@@ -8,8 +8,8 @@ const mod = () => { if (!KMOD.on || !gone) return null; if (E === undefined) E =
 function handle(g) {
   let h = GEO.get(g); if (h !== undefined) return h; const P = g.attributes.position, ix = g.index?.array, n = (ix ? ix.length : P.count) / 3;
   if (!(P.array instanceof Float32Array) || P.isInterleavedBufferAttribute || P.itemSize !== 3 || (ix && !(ix instanceof Uint16Array || ix instanceof Uint32Array)) || n % 1) { GEO.set(g, 0); return 0; }
-  const p = E.halloc(P.array.byteLength) >>> 0, i = ix ? E.halloc(ix.byteLength) >>> 0 : 0; new Float32Array(E.memory.buffer, p, P.array.length).set(P.array); if (ix) new ix.constructor(E.memory.buffer, i, ix.length).set(ix);
-  h = E.add(p, i, ix ? ix.BYTES_PER_ELEMENT : 0, n) >>> 0; if (i) E.hfree(i); E.hfree(p); GEO.set(g, h); gone.register(g, h); return h;
+  E.areset(); const p = E.aalloc(P.array.byteLength) >>> 0, i = ix ? E.aalloc(ix.byteLength) >>> 0 : 0; new Float32Array(E.memory.buffer, p, P.array.length).set(P.array); if (ix) new ix.constructor(E.memory.buffer, i, ix.length).set(ix);
+  h = E.add(p, i, ix ? ix.BYTES_PER_ELEMENT : 0, n) >>> 0; GEO.set(g, h); gone.register(g, h); return h;
 }
 // the nearest hit of geometry g nearer than best (ray: in its mesh's frame; W: the mesh's world matrix's elements; from: the
 // ray's origin in the world): undefined (no compiled code for it), null (none), or the shared numbers: [..., 32: point x, y, z,

@@ -6,7 +6,7 @@ import { leanBakeOf, leanKind, layout, indicesOf, lodIndicesOf } from '../../src
 import { joinPieces } from '../../src/traffic.js';
 import { buildDesign } from '../../src/hangar.js';
 import { cast } from '../../src/planeDetail.js';
-import { hull2, standIn } from '../../src/farLod.js';
+import { hull2, standIn, area } from '../../src/farLod.js';
 import { joinK, outlineK } from '../../src/vehicleK.js';
 import { sigOf } from '../../src/cabinLight.js';
 
@@ -37,7 +37,7 @@ export async function runCase(c, { presets }) {
       const A = cast(ms, from, dir, far, both), Q = js(() => cast(ms, from, dir, far, both)); if (A) hits++; if (!A !== !Q || (A && (A.d !== Q.d || A.m !== Q.m || !A.p.equals(Q.p) || !A.n.equals(Q.n) || A.uv1?.x !== Q.uv1?.x || A.uv1?.y !== Q.uv1?.y))) rays.push(i); }
     rays.note = `${hits} of ${N} rays hit, ${ms.length} meshes`; if (!hits) rays.push('none hit'); }
   /* far stand-ins: the outline of each mesh along each axis, and the whole one's faces */
-  let hulls = ''; root.traverse((o) => { const p = o.isMesh && o.geometry.attributes.position?.array; if (p) for (const [u, w] of [[0, 1], [1, 2], [2, 0]]) if (JSON.stringify(outlineK(p, u, w)) !== JSON.stringify(hull2(p, u, w))) hulls = `${o.material.name || 'a mesh'} along ${u}${w}`; });
+  let hulls = ''; root.traverse((o) => { const p = o.isMesh && o.geometry.attributes.position?.array; if (p) for (const [u, w] of [[0, 1], [1, 2], [2, 0]]) if (JSON.stringify(outlineK(p, u, w)) !== JSON.stringify(hull2(p, u, w))) hulls = `${o.material.name || 'a mesh'} along ${u}${w}`; if (p && area(o.geometry) !== js(() => area(o.geometry))) hulls ||= 'an area'; });
   const FA = standIn(root.children, root), FB = js(() => standIn(root.children, root)); if (JSON.stringify(FA) !== JSON.stringify(FB)) hulls ||= 'the stand-in';
   let np = 0; for (const P of mats.values()) { const A = joinK(P), B = joinPieces(P); np += P.length; for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const d = A[k] && B[k] ? diff(B[k], A[k]) : 'only one has it'; if (d) join.push(`${k}: ${d}`); } }
   const all = []; root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry.attributes.position) all.push(o); }); const sig = () => sigOf(all, [], new Map(), new THREE.Matrix4()), SA = sig(), SB = js(sig);
