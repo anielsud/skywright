@@ -1367,6 +1367,7 @@ class Rig {
       return { t: g.t, over };
     };
     const arm = (k, S, iu, iff, ih, hint) => {
+      if (this.opts.eye) return; // (only where the head is: eyePoint)
       let c = hands[k]; const rest = this.restN?.[k], r = radii[k] ?? 0.03, G = this.hand.G(k, rest ? 0 : r), M = new THREE.Matrix4();
       const X = (axes[k] || V(k === 'R' ? -1 : 1, 0, 0)).clone().normalize().multiplyScalar(this.hand.thumb[k]);
       let free = false;
@@ -2717,7 +2718,7 @@ function figureGeometry(rig) {
 
 // Where the figure looks from (rig space, rest pose, head straight): just behind the eyes on the head bone.
 function eyePoint(rig) {
-  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride, stand: rig.opts.stand }); // (posed at rest)
+  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride, stand: rig.opts.stand, eye: true }); // (posed at rest)
   const k = rig.o.head === 'bubble' && !r.body ? 1.18 : 1; // (the old procedural bubble's big head; the mesh body's head is its own)
   return V(0, 0.155, -0.075 * k).applyQuaternion(r.q[B.head]).add(r.p[B.head]);
 }
