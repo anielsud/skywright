@@ -20,6 +20,7 @@ import { cliffFor, cliffJob, cliffLevel, meshCliff } from './cliff.js';
 import { drawBuffers, railBuffers } from './draw.js';
 import { catIndex } from '../weld.js';
 import { groundGrid, latticeHeights } from './rules.js';
+import { latticeK } from '../fieldK.js';
 import { MESH_CODE, meshKey, gHash } from './meshPack.js';
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
@@ -232,7 +233,7 @@ export class Layout {
     P.layoutErr = (wk) => { this.busy -= wk.lay.filter((e) => e.gen === this.gen).length; wk.lay.length = 0; this.pump(); }; // (the worker failed: its chunks lost, asked again by no one; as before, they stay today's)
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
-  lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeHeights(this.w, grid, latticeOf(L, grid)) }; }
+  lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeK(this.w, grid, latticeOf(L, grid), latticeHeights) }; }
   // a chunk's file, fetched and decoded (once)
   load(k) {
     let c = this.chunks.get(k); if (c) return c.ready.then(() => c); const e = this.index.get(k);
