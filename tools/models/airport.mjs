@@ -13,7 +13,7 @@ import { farToo, TERMINAL, TOWER, RADAR, HANGARS, FIRE, STANDS, APRON_MASTS } fr
 import { HALF } from '../../src/launchpad.js';
 
 // a Builder's arrays as they are kept
-const shapeOf = (B) => ({ pos: B.pos.slice(0, B.n * 3), nor: B.nor.slice(0, B.n * 3), uv: B.uv.slice(0, B.n * 2), col: B.col.slice(0, B.n * 3), atl: B.atl.slice(0, B.n * 4), idx: B.idx.slice(0, B.ni) });
+export const shapeOf = (B) => ({ pos: B.pos.slice(0, B.n * 3), nor: B.nor.slice(0, B.n * 3), uv: B.uv.slice(0, B.n * 2), col: B.col.slice(0, B.n * 3), atl: B.atl.slice(0, B.n * 4), idx: B.idx.slice(0, B.ni) });
 
 // the terminal, proportioned from a photo of a real regional terminal's airside face (Tuticorin's new terminal,
 // Wikimedia Commons; signage after Kristiansand Kjevik): a recessed glazed ground floor behind white columns, a white

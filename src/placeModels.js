@@ -1,6 +1,6 @@
 // What stands at a place, kept as models: the parks and the airport (assets/models/places.bin.gz, as partModels.js has it; made by tools/models/parks/): each stunt park,
 // the canyon jump and each water park in its own frame (stuntKit.js Site). Header:
-//   airport, launch: tools/models/airport.mjs airport() and launchPieces(), their arrays by number ({ $: array })
+//   airport, launch: tools/models/airport.mjs airport() and launchPieces(), marinas: tools/models/marina.mjs marinas(), their arrays by number ({ $: array })
 //   parks: { id: { mesh: { material: shape }, coll: array, boosts, arrays: { name: array }, and what drives the park says of it (tools/models/parks/) } }
 import { geometry, openModels } from './partModels.js';
 
@@ -17,5 +17,5 @@ export function parkModel(id) {
     meshes: (one) => Object.fromEntries(Object.entries(mesh).filter(([k]) => (one ? k === one : k !== 'chute')).map(([k, g]) => { const s = geometry(FILE, g); s.computeBoundingSphere(); s.computeBoundingBox(); return [k, s]; })) };
 }
 const whole = (v) => (v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(whole) : v.$ !== undefined ? FILE.array(v.$) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, whole(x)])));
-const open = (what) => { if (!FILE) throw new Error('assets/models/places.bin.gz is not here yet (placesReady)'); return whole(FILE.H[what]); };
-export const airportModel = () => open('airport'), launchPieces = () => open('launch');
+const open = (what, one) => { if (!FILE) throw new Error('assets/models/places.bin.gz is not here yet (placesReady)'); return whole(one ? FILE.H[what][one] : FILE.H[what]); };
+export const airportModel = () => open('airport'), launchPieces = () => open('launch'), marinaModel = (kind) => open('marinas', kind);
