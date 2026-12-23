@@ -521,16 +521,11 @@ export function codeTable() { const out = new Float32Array(NCELL * 2 * 4); [rect
 // buildings behind buildings were all shaded). useSolid() gives it to the meshes with neither (nearly all of them).
 // Lean v2 (#480 round 5: towns were 56% of a tablet's pixel time at Resolution Full): the facade program's four reads
 // per pixel are made per vertex instead (flat varyings: a wall face is one program), and walls with nothing cut out
-// read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2. setLeanPrev(true) gives back the
-// previous lean programs.
-const LEAN_MATS = new Set(), LEAN2 = { on: true };
+// read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2.
 function leanV2(m) {
-  const on = LEAN2.on, pack = on && m._pack;
-  if (on) m.defines.BLD_FV = ''; else delete m.defines.BLD_FV;
-  if (pack) m.defines.BLD_PACK = ''; else delete m.defines.BLD_PACK;
-  m.map = pack ? (m._A.packTex || packAtlas(m._A)) : m._A.map;
+  m.defines.BLD_FV = ''; if (m._pack) m.defines.BLD_PACK = '';
+  m.map = m._pack ? (m._A.packTex || packAtlas(m._A)) : m._A.map;
 }
-export function setLeanPrev(prev) { LEAN2.on = !prev; let n = 0; for (const r of LEAN_MATS) { const m = r.deref(); if (!m) { LEAN_MATS.delete(r); continue; } leanV2(m); m.needsUpdate = true; n++; } return n; }
 export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false, solid = false } = {}) {
   const A = buildingAtlas(cellPx);
   if (lean) interiors = false;
@@ -540,9 +535,9 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
   const U = { tData: { value: A.data }, tAvg: { value: A.avg }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
-  setLook(mat, () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean && LEAN2.on ? '2' : ''), [FOG, U, BLD_U, DMG.U]);
+  setLook(mat, () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean ? '2' : ''), [FOG, U, BLD_U, DMG.U]);
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
-  if (lean) { mat._A = A; mat._pack = solid || ground; LEAN_MATS.add(new WeakRef(mat)); /* (weak: a World's materials go with it) */ leanV2(mat); }
+  if (lean) { mat._A = A; mat._pack = solid || ground; leanV2(mat); }
   else mat._A = A; /* (#642 Medium: New mode's layers find a town building material and its atlas by _A at every tier and draw it lean; Classic reads _A on lean materials only, leanV2) */
   if (lean && !ground && !solid) twin(mat, buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }));
   return mat;

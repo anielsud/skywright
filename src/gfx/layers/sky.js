@@ -2,9 +2,9 @@
 // reads (the fog, the clear colour, Low's fog ring and envLite stand-in), with no three renderer.
 //
 //   build side   unchanged and shared: World.buildSky / applyLighting (src/world.js: sun and moon, weather, the
-//                Atmosphere's parameters, the Classic sky material's uniforms, FOG), src/sky.js Atmosphere
+//                Atmosphere's parameters, the dome's numbers world.sky.u, FOG), src/sky.js Atmosphere
 //   New          this layer. The table is baked by the core: a full-screen triangle (gfx/materials/sky_lut.mat, the
-//                same sums as sky.js LUT_FRAG) on the offscreen layer bit, drawn by a view of its own into a 192x320
+//                scattering sums) on the offscreen layer bit, drawn by a view of its own into a 192x320
 //                RGBA16F target, once each time the light changes (Atmosphere.gen: a new sun or haze). The two rows the
 //                CPU side needs (sky.js READ_ROWS) come back through the core's readback (a frame later); they go
 //                through the same sums as Classic's (Atmosphere.takeRows: horizon, zenith, the fog ring), and the
@@ -17,7 +17,6 @@
 //                is drawn with sky_low_space instead (#642 world rest: the planet below the horizon, the Earth imagery and
 //                the cloud sea on it; its program warm-drawn at create), with PLANET's values (sky.js) and the imagery
 //                through the flight's kit; below 5 km with sky_low, which carries none of it.
-// Name: world.sky, the Classic owner (the World's sky property), so parity.py shows and hides the same thing.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { SKY_LUT, READ_ROWS } from '../../sky.js';

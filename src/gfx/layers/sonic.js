@@ -1,19 +1,10 @@
-// The supersonic effects in New mode (#642 P9): the vapour cone, the plasma sheath and the sonic boom's shock rings of
-// src/sonic.js (F.sonic). The hot-skin glow is the vehicle's (its heat flag, layers/vehicle.js) and the shock diamonds in
-// the flames are meshes in the vehicle's tree (drawn by it, additive). Notes: src/gfx/layers/notes/effects.md.
-//
-//   build side   sonic.js: SonicFX.update decides from the flight (Mach, the air, humidity) how strong each effect is
-//                and where it sits (the meshes' transforms and their uniforms: intensity, the noise's time, colour),
-//                and a boom adds two ring meshes that grow and fade for 1.6 s
-//   Classic      unchanged: those meshes
-//   New          this module, reading only those meshes and uniforms: the cone and the sheath as one drawable each
-//                (sonic_shell_low, sonic_plasma_low), the rings as a small set of drawables over one ring mesh
-//                (sonic_ring_low), each given a live ring's transform and alpha; per frame only while one is visible:
-//                a transform and one parameter block each
-// The three programs are in OUTPUTS: linked behind the loading screen by the warm-up (src/gfx/LAYERS.md; sonic.js's
-// ringWarm does the same in Classic), never at the boom.
-// Names: F.sonic.vapour, F.sonic.plasma, F.sonic.ringWarm (the Classic owners; the boom's rings are unnamed scene
-// meshes, named sonic.ring by this port's parity spec).
+// The supersonic effects (#642 P9): the vapour cone, the plasma sheath and the sonic boom's shock rings of src/sonic.js
+// (F.sonic). The hot-skin glow is the vehicle's (its heat flag, layers/vehicle.js) and the shock diamonds in the flames
+// are meshes in the vehicle's tree (drawn by it, additive). Notes: src/gfx/layers/notes/effects.md.
+// SonicFX.update decides from the flight (Mach, the air, humidity) how strong each is and where it sits (Shell: m, k, t,
+// col; a boom's two rings: m, a). Here the cone and the sheath are one drawable each (sonic_shell_low, sonic_plasma_low),
+// the rings a small set over one mesh (sonic_ring_low); per frame, only while one shows, a transform and one parameter
+// block each. The three programs are in OUTPUTS: linked behind the loading screen (src/gfx/LAYERS.md), never at the boom.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { coneGeometry, ringGeometry } from '../../sonic.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data

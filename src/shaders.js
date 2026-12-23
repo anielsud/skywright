@@ -25,26 +25,25 @@ export const FOG = {
   fogSpace: { value: 0 }, fogGMap: PLANET.gmap,
   // Low (#480: the fog was ~a fifth of a tablet's pixel time, gpu_bench no_fog -23%): 1 = the height fog worked out per
   // vertex (its colour and amount, applyHeightFog's sums without the from-space part) and interpolated, for every
-  // material that takes three's fog (installFog). From high up (fogSpace > 0) the pixels take the full fog again. A
+  // material that takes the fog. From high up (fogSpace > 0) the pixels take the full fog again. A
   // uniform (the same branch for the whole draw), so a tier change needs no recompile. main.js sets it. 2: the per-vertex
   // sums as they were before #480 round 6 (gpuBench.js's fog_prev variant: what the cheaper ones save on the player's GPU)
   fogVtx: { value: 0 },
   // Low (#480 round 7, World with qName 'low'): the world's fog is a FogLite (a THREE.Fog with near -1), so every material
-  // that takes three's fog compiles the linear-fog programs, and installFog's chunks make those the cheapest height fog
+  // that takes the fog draws the cheapest height fog
   // (fogLite below): per vertex, no sky-table read, two varyings, one multiply-add per pixel. The haze's colour around the
   // horizon is a curve fitted to the sky table (sky.js Atmosphere.fitRing), mixed with the fog colour per frame (kern/air.h).
   // fogLite 1 while such a world is up (0: materials without the shared uniforms take no fog rather than garbage).
   fogLite: { value: 0 },
   // (the haze's sums a frame, FogLite's fogLiteV's: kern/air.h)
   // Low (#480 round 7): no reflection environment (scene.environment null: its cube reads were ~7% of a tablet's frame);
-  // the Standard/Physical materials take a sky-and-ground stand-in instead (installFog's lights_fragment_maps): the
+  // the Standard/Physical materials take a sky-and-ground stand-in instead (the core's envLite slots): the
   // horizon, zenith and ground colours the environment is drawn from (World.updateEnv), envLiteK its intensity (0: off).
-  // (Here because every material's hook already attaches FOG.)
   envLiteK: { value: 0 }, envLiteHz: { value: new THREE.Color() }, envLiteZen: { value: new THREE.Color() }, envLiteGnd: { value: new THREE.Color() },
 };
 
 // The world's fog at Low: a linear THREE.Fog to three (its programs differ from FogExp2's) whose near of -1 tells the
-// shaders it is the height fog's cheap form (installFog), not a plain linear fog (the hangar's). density is the haze
+// layers it is the height fog's cheap form not a plain linear fog (the hangar's). density is the haze
 // as on a FogExp2 (navLights.js reads it).
 export class FogLite extends THREE.Fog {
   constructor(color) { super(color, -1, 1); this.density = 0.00005; this.isFogLite = true; }
@@ -52,7 +51,7 @@ export class FogLite extends THREE.Fog {
 // the sky's colour just above the horizon by direction, as fitted from the sky table (sky.js Atmosphere.fitRing):
 // a + b c + k c^2 + p max(c, 0)^8, c the cosine of the angle from the sun's azimuth; z the zenith's
 export const FOG_RING = { a: new THREE.Color(0.55, 0.67, 0.82), b: new THREE.Color(0, 0, 0), k: new THREE.Color(0, 0, 0), p: new THREE.Color(0, 0, 0), z: new THREE.Color(0.2, 0.35, 0.7) };
-// the haze over the ground as seen from high up, for FogLite (Atmosphere.readGround fills it from the sky table): its
+// the haze over the ground as seen from high up, for FogLite (Atmosphere.fitGround fills it from the sky table): its
 // colour by azimuth as the ring's a + b c + k c^2 + p max(c, 0)^8, and tau the whole air column's optical depth (green)
 export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125, alt: 0 }; // (alt: the height, km, it was read from; 0: not yet)
 

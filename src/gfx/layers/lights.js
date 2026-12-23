@@ -2,18 +2,13 @@
 // the pool of light the landing light throws on the ground (src/navLights.js NavLights: F.nav). The lamps themselves
 // (point sprites) are the vehicle layer's. Notes: src/gfx/layers/notes/effects.md.
 //
-//   build side   navLights.js: NavLights.update decides each beam's strength (the lamp on, the night, the haze) and the
-//                spot's intensity; the beams are meshes in the vehicle's tree, the spot a three SpotLight aimed at a
-//                target in that tree
-//   Classic      unchanged: the beam meshes; the SpotLight, which three adds to every lit program after dark
-//   New          this layer: each beam one drawable (landing_beam_low, additive), its transform and strength while it
-//                shows; the pool ONE decal quad lying on the ground under the spot's cone (landing_pool_low, added: a
-//                VISUAL TRADE, landing_low.mat's header), placed every frame the spot is lit: on the drawn surface where
-//                the cone's lower edge meets the ground (World.groundAt), over all the ground the cone lights (footprint;
-//                #642 readiness 2: before, a square half of it, the hard wedge)
+// NavLights.update decides each beam's strength (the lamp on, the night, the haze) and the spot's; both are placed in the
+// vehicle's frame. Here each beam is one drawable (landing_beam_low, additive), its transform and strength sent while it
+// shows; the pool is ONE decal quad lying on the ground under the spot's cone (landing_pool_low, added: a VISUAL TRADE,
+// landing_low.mat's header), placed every frame the spot is lit: on the drawn surface where the cone's lower edge meets
+// the ground (World.groundAt), over all the ground the cone lights (footprint).
 // Per frame with the lights off (every day flight): nothing but one visibility check. Both programs are in OUTPUTS:
 // linked at the loading screen by the warm-up (src/gfx/LAYERS.md), not on approach.
-// Name: F.nav (a flight property, not an Object3D: the beams are part of Classic's F.ac.root, the spot is a light).
 import * as THREE from 'three';
 import { beamGeometry } from '../../navLights.js';
 import { registerLayer, ORDER, BITS } from '../layers.js';

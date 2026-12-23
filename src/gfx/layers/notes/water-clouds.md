@@ -29,7 +29,7 @@ Layers: [`water.js`](../water.js) (`world.water`: the sea plane, the core's shor
 - **Rain is 1 px lines** in Classic too (three's `LineSegments` are GL lines, 1 px in WebGL): the core's lines match. Snow
   is points with three's size attenuation (size x drawing-buffer height / 2 / depth).
 - **Testing animated layers** with `parity.py`: pin game time with `--js` (`FOG.uTime` is the water's
-  `__sky.F.world.waterMat.userData.U.uTime`), reset the decks' noise offset (`world.deck.material.uniforms.off`), reseed
+  `__sky.F.world.waterMat.userData.U.uTime`), reset the decks' noise offset (`world.deck.u.off`), reseed
   the rain's drops (`world.rainDrops`, then `world.updatePrecip(0, cam, zero)`). To move the camera after the pose (into a
   cloud, above the deck) call `world.update(0, cam, zero, [])` afterwards, so renderOrder and the fog follow it with no
   time passing.

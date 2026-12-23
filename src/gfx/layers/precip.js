@@ -1,15 +1,8 @@
-// Rain and snow in New mode (#642 P5b): World.buildPrecip's line segments and points, drawn by the core with
-// gfx/materials/precip_low.mat (precip_low_rain: 1 px lines; precip_low_snow: size-attenuated points with the glow sprite).
-//
-//   build side   unchanged and shared: World.updatePrecip (src/world.js) moves the drops round the camera each frame and
-//                writes their world positions into the geometries' arrays (rainPos, snowPos), the rain's colour (the fog's)
-//   Classic      unchanged: three LineSegments (LineBasicMaterial) and Points (PointsMaterial)
-//   New          this layer: while one is shown, its position array goes to the core each frame (MESH_DATA, 120 KB for the
-//                rain's 5,000 segments, 60 KB for the snow's points), with its colour and the fog.
-// Rain as 1 px lines: three's LineSegments are drawn with GL lines, which WebGL draws 1 px wide, so the core's 1 px lines
-// are what Classic shows (no camera-facing quads needed at Low).
-// Draw order: blended, in the sky's channel; three's renderOrder 0 for both (before the decks and the puffs), the rain
-// before the snow (three's tie-break: the order they were made). Names: world.rain, world.snow (the Classic owners).
+// Rain and snow (#642 P5b), drawn with gfx/materials/precip_low.mat (precip_low_rain: 1 px lines; precip_low_snow:
+// size-attenuated points with the glow sprite). World.updatePrecip (src/world.js) moves the drops round the camera each
+// frame and writes where they are (world.rain, world.snow: pos, ver); while one shows, its positions go to the core each
+// frame (120 KB for the rain's 5,000 lines, 60 KB for the snow), with its colour and the fog.
+// Draw order: blended, before the decks and the puffs, the rain before the snow.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { Vector2 } from 'three';

@@ -1,5 +1,5 @@
-// The sea of cloud seen from above, flying high, in New mode (#642 world rest): src/space.js SpaceView's sheet (the
-// World's space.sheet: a unit plane, scaled to the fog's reach round the camera and moved with it, shown from 7 km up
+// The sea of cloud seen from above, flying high (#642 world rest): src/space.js SpaceView's sheet (the
+// World's space.sheet: a level square, scaled to the fog's reach round the camera and moved with it, shown from 7 km up
 // when there is cloud), drawn with gfx/materials/cloudsea_low.mat on a 48 x 48 grid of the same plane (the fog per
 // vertex follows the distance across it). Per frame: its transform and visibility as space.js left them, and its values
 // (PLANET's, the sheet's own uniforms) when they change. The planet below the horizon is the sky layer's (sky.js,

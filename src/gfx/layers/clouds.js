@@ -1,24 +1,14 @@
-// The clouds in New mode (#642 P5b): the cumulus puffs (src/clouds.js CloudField) as one instanced draw of
-// gfx/materials/cloud_low.mat.
+// The clouds (#642 P5b): the cumulus puffs (src/clouds.js CloudField) as one instanced draw of gfx/materials/cloud_low.mat.
+// CloudField writes the puffs as the core holds them (rec, back to front, 16 numbers each; ver) and World.applyLighting /
+// update set its light (u). Each frame here: CloudField.updateCamera(camera) (the camera's axes, and the sort once the
+// camera has moved 25 m), then rec goes to the core's instance table if it was rewritten.
+// Draw order: blended, after the sky; the blended draws have one order among them all (blendOrder).
 //
-//   build side   unchanged and shared: CloudField (layout, light, wrap, sort: its puff arrays), World.applyLighting /
-//                update (its uniforms: sun, ambient, the light per puff)
-//   Classic      unchanged: an InstancedBufferGeometry quad with four instanced attributes, sorted back to front by its
-//                onBeforeRender (CloudField.updateCamera)
-//   New          this layer. Its update does what that hook did: CloudField.updateCamera(camera) (the camera's axes, and
-//                the back-to-front sort once the camera has moved 25 m), then, when the sort or the layout rewrote the
-//                instanced arrays (their version), the puffs go to the core's instance table in that order (4 texels a
-//                puff: cloud_low.mat's header) and the draw's count follows CloudField.count.
-// Draw order: blended, so in the sky's channel (ORDER.transparent) after the sky, ordered among the blended draws by the
-// game's renderOrder (2) as a global blend order (LAYERS.md, the sky's notes).
-// Name: world.clouds.mesh, the Classic owner.
-//
-// The overcast decks (src/clouds.js deckMaterial: World.deck, deck2, 60 km planes kept under the camera, shown when the
+// The overcast decks (src/clouds.js CloudDeck: World.deck, deck2, 60 km squares kept under the camera, shown when the
 // weather has cover) are the layer world.deck below, gfx/materials/deck_low.mat: per deck a drawable and its own material
-// instance (its opacity, noise offset, upper flag), the plane's matrix each frame. Blended too: their renderOrder (1, or
-// 3 seen from above: World.update) is their blend order. three breaks the tie between the two decks (one renderOrder)
-// by distance, back to front; with a global blend order Filament has no distance, so the layer orders them itself:
-// blend order = renderOrder x 2, + 1 for the nearer deck (the puffs: 2 x 2 + 1, after the waterfalls, made before them).
+// instance (its opacity, noise offset, upper flag). Filament has no distance to sort by with a global blend order, so
+// the layer orders the two itself: order x 2 (order 1, or 3 seen from above: World.update), + 1 for the nearer deck
+// (the puffs: 2 x 2 + 1, after the waterfalls).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { Hazed, cachedParams } from './liteFog.js';

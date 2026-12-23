@@ -1,13 +1,7 @@
-// A boat's wake and the rocket mode's speed streaks in New mode (#642 P9): src/boatFX.js's ribbon (F.boatFx.mesh) and
-// src/streaks.js's lines (F.streaks.lines). Notes: src/gfx/layers/notes/effects.md.
-//
-//   build side   boatFX.js / streaks.js: both rebuild their vertices every frame they show (the wake from a ring of
-//                points dropped behind the boat, the streaks round the camera); unchanged
-//   Classic      unchanged: the Mesh (MeshBasicMaterial, vertex colours, transparent) and the LineSegments (additive)
-//   New          this module: one drawable each over a mesh of the same size (trail_blend_low, trail_add_low: 1 px lines
-//                as Classic's), the vertices the build side wrote sent while it shows (the used range only: the wake's
-//                draw range), the opacity when it changes
-// Its programs are in OUTPUTS: linked at the loading screen by the warm-up (src/gfx/LAYERS.md).
+// A boat's wake and the rocket mode's speed streaks (#642 P9). Notes: src/gfx/layers/notes/effects.md.
+// boatFX.js and streaks.js rewrite their corners every frame they show (the wake from a ring of points dropped behind the
+// boat, the streaks round the camera) and say what to draw in their `trail`; here each is one drawable over a mesh of that
+// size (trail_blend_low, trail_add_low: 1 px lines), the used corners sent while it shows, the opacity when it changes.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */

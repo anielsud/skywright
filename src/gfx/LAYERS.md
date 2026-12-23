@@ -239,6 +239,20 @@ Where three objects may remain:
 
 Do not mirror a scene graph into the core. Submit the transforms that change, from the module that owns them.
 
+## What a layer reads: looks and plain things
+
+The game holds no shader text and no renderer state. It says what to draw in two ways:
+
+- **A material states its look** ([`src/matLook.js`](../matLook.js)). `setLook(material, key, U, traits)`: `key` names the
+  look (two materials with one key can share a draw), `U` holds its live numbers (`{ name: { value } }`), and the traits
+  say what kind it is: `skin`, `livery`, `heat`, `cabin`, `relief`, `nav`, `tint` and so on. A layer picks its core
+  material from `lookOf(material)` and reads the numbers with `lookU(material)`. three's `material.clone()` does not copy
+  a look: use `copyLook(to, from)`.
+- **What moves as one thing is plain numbers**, not an object in three's scene: the sky, the clouds and decks, rain and
+  snow, the cloud sea, the sonic effects, a wake, the streaks, the landing beams and spot, the sun's and the sky's light
+  (`world.sun`, `world.hemi`). Each has `visible` and its few values; if it writes arrays, `ver` counts the writes. New
+  things of this kind should be the same: don't make a `THREE.Mesh` that nothing in three draws.
+
 ## What three used to do in a draw
 
 - **`onBeforeRender` hooks and `LOD.update`.** Nothing runs them. A layer calls that work (nav lights, plane FX, bridge detail,
