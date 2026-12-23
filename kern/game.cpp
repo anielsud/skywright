@@ -9,6 +9,7 @@
 #include "people.h"
 #include "stream.h"
 #include "land.h"
+#include "horizon.h"
 #include "grove.h"
 #include "solids.h"
 namespace game {
@@ -226,4 +227,25 @@ EX(soName) void soName(Solids* S, int k, int dk, int odd) { Stand& t = S->s.p[k]
 EX(soHigh) void soHigh(Solids* S, int k, double h) { S->s.p[k].h = h; }
 EX(soCount) int soCount(Solids* S, int all) { return all ? S->s.n : S->count; }
 EX(soOn) int soOn(Solids* S, int k) { return S->s.p[k].on; }
+
+// ---- the far city (horizon.h; src/farCity.js)
+template <class T> static T* some(int n) { T* p = (T*)halloc(n * sizeof(T) + 8); memset(p, 0, n * sizeof(T) + 8); return p; }
+EX(hzNew) Horizon* hzNew(int nT, int nR, int nB, int nG, double tile, double gs, double reliefD, double midD) {
+  Horizon* h = some<Horizon>(1); h->nT = nT; h->nR = nR; h->nB = nB; h->nG = nG; h->tile = tile; h->gs = gs; h->reliefD = reliefD; h->midD = midD; h->look = 1;
+  h->T = some<HzTile>(nT); h->R = some<HzGroup>(nR); h->B = some<HzBlock>(nB); h->low = some<u8>(nT); h->from = some<u8>(nG); h->colours(); for (int i = 0; i < nB; i++) h->B[i].m = HZ_NOT; for (int i = 0; i < nR; i++) for (int l = 0; l < HZ_LV; l++) h->R[i].m[l] = HZ_NOT; return h;
+}
+EX(hzFree) void hzFree(Horizon* h) { h->end(); hfree(h); }
+EX(hzTile) void hzTile(Horizon* h, int i, int o, int a, int b, int c, int d, int e, int g, int r, double cx, double cz) { h->T[i] = {o, {a, b, c, d, e}, g, r, HZ_NOT, cx, cz}; HzGroup& q = h->R[r]; if (q.nt < 4) q.t[q.nt++] = i; }
+EX(hzGroup) void hzGroup(Horizon* h, int i, double x0, double z0, int b) { h->R[i].x0 = x0; h->R[i].z0 = z0; if (b >= 0 && h->B[b].nr < 16) h->B[b].r[h->B[b].nr++] = i; }
+EX(hzLevel) void hzLevel(Horizon* h, int i, int l, int o, int tops, int walls) { HzGroup& g = h->R[i]; g.rg[l][0] = o; g.rg[l][1] = tops; g.rg[l][2] = walls; g.has[l] = g.any = 1; }
+EX(hzBlock) void hzBlock(Horizon* h, int i, double x0, double z0) { h->B[i].x0 = x0; h->B[i].z0 = z0; }
+EX(hzLow) u8* hzLow(Horizon* h) { h->look = 1; return h->low; } // (a tile's low buildings built; hzFrom: the class a tall group draws from: written into, then looked at again)
+EX(hzFrom) u8* hzFrom(Horizon* h) { h->look = 1; return h->from; }
+EX(hzIn) void hzIn(Horizon* h, int m) { if (h->me.p[m].used == 1) { h->me.p[m].in = 1; h->look = 1; } }
+EX(hzStep) int hzStep(Horizon* h, double x, double z) { return h->step(x, z); }
+EX(hzWords) i16* hzWords(Horizon* h) { return h->W; }
+EX(hzMake) HzOut* hzMake(Horizon* h) { return h->make(); }
+EX(hzMesh) HzMesh* hzMesh(Horizon* h, int m) { return h->me.p + m; }
+EX(hzList) i32* hzList(Horizon* h, int q) { return q == 0 ? h->told.p : q == 1 ? h->gone.p : h->span.p; }
+EX(hzCount) int hzCount(Horizon* h, int q) { return q == 0 ? h->told.n : q == 1 ? h->gone.n : h->span.n; }
 }

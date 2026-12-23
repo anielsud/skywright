@@ -253,7 +253,7 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
 
 - **Cull pieces, furniture blocks, the plain program, made with its output (#642 cull2).** A far set ('fa') is drawn as
   cull pieces: each far cell's main range by its near record's pieces (`FAR_CELL_PIECES`, not ranked meanwhile; a lone
-  far cell likewise); a far city mesh as cull pieces of 480 triangles in its own order (`FAR_PIECES`, pieces.js `runs`:
+  far cell likewise); a far city mesh as cull pieces of 480 triangles in its own order (kern/horizon.h `pieces`:
   its draw ranges by class and facing keep their meaning), sent again when the far city sinks; roof furniture in 64 m
   blocks (`FURN_BLOCKS`). A split geo's plain half draws with `facade_lean_p` (`LEAN_PLAIN`: no composed-code path in
   the vertex stage, 660 -> 563 SPIR-V instructions (at #711), 4 -> 2 texel fetches). The city's meshes declare uv1 over uv0's

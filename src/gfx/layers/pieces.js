@@ -2,7 +2,6 @@
 // triangles ordered by the square of the ground (size m) their centre is in, the squares in Z order so neighbouring
 // squares are next in the index (the core joins visible neighbours into one draw), each square a piece with its box.
 // Used by layout.js (the ground and streets) and roadStructures.js (a tile's bridges and tunnels).
-// runs(): pieces without reordering, for a mesh whose index order means something (draw ranges by class or facing).
 /* (every #642 cull2 switch's start: off with the page global __skyCull2 = false, which a tool sets before the game loads
    (tools/gfx/vertcount.py --off: the same build counted without them, on any place)) */
 export const CULL2 = { on: globalThis.__skyCull2 !== false };
@@ -29,17 +28,6 @@ export function pieces(idx, P, ranges, size) {
   return out;
 }
 
-// the index [0, n) as pieces of k triangles in its own order (nothing moved: a draw range over it keeps its meaning), each
-// with its box: P positions (stride 3 or 4, as stored), m world-from-object (column-major 16) or null
-export function runs(idx, n, P, stride, k, m = null) {
-  const out = [], q = 3 * k;
-  for (let a = 0; a < n; a += q) {
-    const e = Math.min(n, a + q), b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = a; i < e; i++) { const v = idx[i] * stride; for (let c = 0; c < 3; c++) { const x = P[v + c]; if (x < b[c]) b[c] = x; if (x > b[c + 3]) b[c + 3] = x; } }
-    out.push({ offset: a, count: e - a, box: m ? boxTo(b, m) : b });
-  }
-  return out;
-}
 // an object box through a world-from-object matrix: the world box of its 8 corners
 export function boxTo(b, m) {
   const o = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];

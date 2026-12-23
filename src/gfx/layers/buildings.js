@@ -73,7 +73,7 @@ import { SAMPLER } from '../gfx.js';
 import { OCC, FAR_WALLS } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
 import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from './leanAtlas.js';
-import { runs, boxTo, CULL2 } from './pieces.js';
+import { boxTo, CULL2 } from './pieces.js';
 import { quats } from '../quats.js';
 import { castersOf, shadowCfg } from '../quality.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
@@ -115,7 +115,7 @@ const SKY = CITY; /* (#642 facade lean finish: a skyline block's positions int16
 const LAYOUTS = {
   city: CITY,
   sky: SKY,
-  far: [B('position', 'position', 'i16x4', 8, pad16), B('color', 'custom0', 'u8x4', 4, pad8, true), B('roof', 'custom1', 'u8x4', 4, pad8, true)],
+  far: [B('position', 'position', 'i16x4', 8, asIs(4)), B('color', 'custom0', 'u8x4', 4, asIs(4), true), B('roof', 'custom1', 'u8x4', 4, asIs(4), true)],
   unit: [B('position', 'position', 'f32x3', 12, asIs(3)), B('normal', 'tangents', 'i16x4', 8, tan, true), B('uv', 'uv0', 'f32x2', 8, asIs(2)),
     B('fv', 'custom0', 'u8x4', 4, asIs(4)), B('fe', 'custom1', 'f32x2', 8, asIs(2)), B(null, 'custom2', 'u8x4', 4, zero4)],
 };
@@ -444,7 +444,7 @@ function apply(ctx, d, on, nf) {
     if (w.vc) { if (w.cs !== d.sentS || w.cn !== d.sentN) { g.drawRange(d.id, w.cs, w.cn); d.sentS = w.cs; d.sentN = w.cn; } boxSend(g, d, d.box, ctx.nf); }
     if (w.vp) { const r = tw.r; if (r[0] !== tw.sentS || r[1] !== tw.sentN) { g.drawRange(tw.id, r[0], r[1]); tw.sentS = r[0]; tw.sentN = r[1]; } boxSend(g, tw, d.box, ctx.nf); } /* (the record's box: the same frustum test and near-first priority as its composed half) */
     if (d.parts && (w.vc || w.vp)) partsSend(ctx, d); /* (its pieces, for the core's near split: NEAR_SPLIT) */
-    if (d.kind === 'farcity' && w.vc && d.geo.runs && d.farK !== (ctx.farY || 0)) { d.farK = ctx.farY || 0; const m = ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m; g.drawParts(d.id, d.geo.runs.map((q) => ({ offset: q.offset, count: q.count, box: boxTo(q.box, m) })), 0, { cull: true, gap: 4 * FAR_PIECES.k }); } /* (its cull pieces, again when the far city sank: FAR_PIECES) */
+    if (d.kind === 'farcity' && w.vc && d.geo.runs && d.farK !== (ctx.farY || 0)) { d.farK = ctx.farY || 0; const m = ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m; g.drawParts(d.id, d.geo.runs.map((q) => ({ offset: q.offset, count: q.count, box: boxTo(q.box, m) })), 0, { cull: true, gap: 4 * 480 }); } /* (its cull pieces, again when the far city sank) */
     if (d.isInst) S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? ctx.ipc : ctx.ip); /* (its own material instance: the window values when they changed, while it's drawn) */
   }
   if ((w.vc ? 1 : 0) !== d.sent) { ctx.vis.push(d.id); ctx.visOn.push(w.vc); d.sent = w.vc ? 1 : 0; }
@@ -476,10 +476,7 @@ function check(ctx, on, C) {
    FURN_BLOCKS.size m squares, each with its box (INSTANCES_BLOCKS): the core draws the blocks in view only, still one
    draw. Before, 43-61% of the furniture's triangles were outside the frustum (vertcount.py). 0: off (the diagnostics) */
 export const FURN_BLOCKS = { size: CULL2.on ? 64 : 0 };
-/* (#642 cull2) a far city mesh (a tile's or a relief group's boxes, ~0.5-2 km, one draw, its range by class and facing) as
-   cull pieces of FAR_PIECES.k triangles in its own order (pieces.js runs: nothing moved, so its draw ranges keep their
-   meaning), each with its box: the core draws those in view. 0: whole (the diagnostics) */
-export const FAR_PIECES = { k: CULL2.on ? 480 : 0 };
+/* (a far city mesh's cull pieces, 480 triangles each in its own order, come with it: kern/horizon.h; the core draws those in view) */
 /* records (7 texels a record) sorted by block of their instance's box centre; their blocks with world boxes (X: each
    instance's box about (cx, 0, cz), realCity.js FurnK's extents) */
 function furnBlocks(rec, n, X, cx, cz) {
@@ -646,7 +643,6 @@ function upload(ctx, geo, budget) {
     { const lk = layOf(geo), m = ((S.mem ||= {})[lk] ||= { geos: 0, v: 0, idx: 0, vBytes: 0, iBytes: 0 }); m.geos++; m.v += geo.n; m.idx += ix.length; m.vBytes += geo.n * L.reduce((t, b) => t + b.stride, 0); m.iBytes += ni * ix.BYTES_PER_ELEMENT; geo.memN = { lay: lk, idx: ix.length, vBytes: geo.n * L.reduce((t, b) => t + b.stride, 0), iBytes: ni * ix.BYTES_PER_ELEMENT }; } /* (what the meshes hold, per layout: made, not live; tools) */
   }
   const U = geo.up;
-  if (U.k === 0 && U.v === 0 && !geo.runs && layOf(geo) === 'far' && FAR_PIECES.k > 0 && geo.index.array.length) geo.runs = runs(geo.index.array, geo.idxCap ?? geo.index.array.length, A.position.array, 3, FAR_PIECES.k); /* (its pieces' object boxes, while the arrays are here: FAR_PIECES) */
   while (U.k <= L.length && budget > 0) {
     if (U.k === L.length) { const ix = geo.index; if (ix.array.length) { g.meshData(geo.id, 'index', splitAll(geo, ix.array)); budget -= ix.array.byteLength; S.uploadBytes += ix.array.byteLength; } sent(geo, ix); U.k++; continue; } /* (its records' runs, plain triangles first: FACADE) */
     const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), q = b.name && A[b.name].enc && !A[b.name].updateRanges.length ? A[b.name].enc : null; /* (enc: encoded already where it was made, src/tallAssemble.js; not once written into since) */
