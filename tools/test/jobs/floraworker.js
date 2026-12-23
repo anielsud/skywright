@@ -5,7 +5,7 @@
 // warning). Real time (the worker's reply): a second or so.
 import { WorldK } from '../../../src/worldK.js';
 import { groundMessage } from '../../../src/pool.js';
-import { hashArrays } from './bld-hash.js';
+import { hashArrays } from '../hash.js';
 
 export async function floraWorkerCheck(T, n = 12) {
   const W = T.F.world, F = W.flora;

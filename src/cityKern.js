@@ -9,14 +9,14 @@ import { PAL, ROOF, TANK, FURN, RELIEF_LV } from './cityBuild.js';
 import { PAINT } from './relief.js';
 
 // ---- the answers' format: numPack.js's tagged numbers, and a typed array in the module's memory. The key lists: kern/cityOut.h's k_ list, in its order
-const CELL = ['position', 'normal', 'uv', 'color', 'atl'], CUTN = ['walls', 'trivial', 'cut', 'ground', 'band', 'upper', 'top', 'topPx', 'corn', 'flood', 'mapped', 'bandMould', 'cornMould', 'cornMiss', 'farOwn', 'farFoot', 'farUp', 'farNoGround', 'farByte'];
-const OCC = ['x', 'y', 'z', 'ux', 'uz', 'hl', 'hw', 'hh', 'r', 'a', 'dk', 'ck', 'm', 's', 'b'], TC = ['ck', 'ci', 'base', 'n', 'main', 'lv', 'box', 'occL', 'parts'], ARRS = ['pos', 'nor', 'uv', 'col', 'atl'];
+const BUFS = ['position', 'normal', 'uv', 'color', 'atl', 'dmg'], CUTN = ['walls', 'trivial', 'cut', 'ground', 'band', 'upper', 'top', 'topPx', 'corn', 'flood', 'mapped', 'bandMould', 'cornMould', 'cornMiss', 'farOwn', 'farFoot', 'farUp', 'farNoGround', 'farByte'];
+const OCC = ['x', 'y', 'z', 'ux', 'uz', 'hl', 'hw', 'hh', 'r', 'a', 'dk', 'ck', 'm', 's', 'b'], TC = ['ck', 'ci', 'base', 'n', 'np', 'box', 'occL', 'parts'];
 const KEYS = [[], ['b', 'y0', 'y1', 'tile', 'p'], ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw', 'fit'], ['cell', 'col', 'rcol', 'glass'], ['cx', 'cz', 'ux', 'uz'],
-  OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], CELL, [...CELL, 'sh'], ['ck', 'cx', 'cz', 'n', 'ni', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
-  ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map'], ['n', 'nN', 'room', 'a', 'nq', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
-  TC, [...TC, 'fb', 'fn', 'fparts'], ['n', 'off', 'box', 'piece'], ['nL', 'b0', 'h', 'K', 'off', 'oE', 'F', 'runs', 'over'], ['nL', 'b0', 'h', 'J', 'lv', 'F', 'runs', 'over'], ['n', ...ARRS],
-  ['n', ...ARRS, 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
-  ['nv', ...ARRS, 'dmg', 'sh', 'idx', 'at', 'box'], ['st', 'rs', 'cells', 'cols', 'miss', 'passages', 'crowns', 'work']];
+  OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], BUFS, ['ck', 'cx', 'cz', 'n', 'ni', 'np', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
+  ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
+  TC, [...TC, 'fb', 'fn', 'fparts'], ['n', 'off', 'box'], ['n', 'off', 'box'], ['nL', 'b0', 'h', 'K', 'off', 'oE', 'F', 'runs', 'over'], ['nL', 'b0', 'h', 'J', 'lv', 'F', 'runs', 'over'], ['n', 'a'],
+  ['n', 'np', 'a', 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
+  ['st', 'rs', 'cells', 'cols', 'miss', 'passages', 'crowns', 'work']];
 const TYPES = [Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array];
 const BOX_KEYS = ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're', 'rng']; // (a collision box's own: kern/cityBuild.h O_*, a bit each)
 const SMALL = 512, SLAB = 16384; // (arrays this small share buffers: thousands of tiny ones to transfer cost more than their bytes)

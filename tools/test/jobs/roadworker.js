@@ -5,7 +5,7 @@
 // attribute's bytes, the indices'. Each tile's ground (the baked layout's chunks under its roads) in first, as streaming waits
 // for it. Also: the game's road workers are there (a throw in one puts the tiles on the page for good, with only a warning)
 // and have the ground. Real time: ~1 s. (The JavaScript they replaced: tools/test/roadkern.js)
-import { hashArrays } from './bld-hash.js';
+import { hashArrays } from '../hash.js';
 
 const parts = (g) => [...g.attrs.map(([k, a, z]) => `${g.key}.${k} ${a.length / z}x${z} ${hashArrays([a])}`), `${g.key}.index ${g.index.length} ${hashArrays([Uint32Array.from(g.index)])}`];
 const all = (r) => [...r.geos, ...r.structs].flatMap(parts);

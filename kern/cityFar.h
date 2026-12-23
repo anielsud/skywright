@@ -52,17 +52,5 @@ static void farJob(Arena& A, Out& O, const Pack& K, const void* I, int w, const 
   if (ci < 0) { while (lv.n < 3) lv.push(nL); O.ta(w == 2 ? t_u16 : t_u32, X, nL); O.nums(lv.p, lv.n); }
   else { const u32 nt = J.S.n; int cnt[SECT + 1] = {0}, *off = mk<int>(A, SECT + 2); for (u32 t = 0; t < nt; t++) cnt[J.S[t] < 0 ? SECT : J.S[t]]++; off[0] = 0; for (int q = 0; q <= SECT; q++) off[q + 1] = off[q] + cnt[q] * 3; const int oE = off[SECT + 1], nk = oE + off[SECT - 2]; void* Z = A.get(nk * w + 8);
     if (w == 2) farSort((u16*)X, J.S.p, nt, (u16*)Z, off, oE); else farSort((u32*)X, J.S.p, nt, (u32*)Z, off, oE); O.ta(w == 2 ? t_u16 : t_u32, Z, nk); O.ta(off, SECT + 2); O.num(oE); }
-  O.head(OBJ, k_F); O.num(n); O.ta(F.pos, n * 3); O.ta(F.nor, n * 3); O.ta(F.uv, n * 2); O.ta(F.col, n * 3); O.ta(F.atl, n * 4); O.nums(runs.p, runs.n); O.num(over);
-}
-
-struct SkyPart { const i16* pos; const i8* nor; const u16* uv; const u8 *col, *atl, *dmg, *sh; const u32* idx; u32 n, ni; double ox, oz; };
-static void skyMerge(Arena& A, Out& O, const SkyPart* S, int np, double pq) {
-  u32 nv = 0, ni = 0; bool sh = false; for (int k = 0; k < np; k++) { nv += S[k].n; ni += S[k].ni; sh |= S[k].sh != 0; }
-  float *pos = mk<float>(A, nv * 3 + 4), *box = mk<float>(A, 6); i8* nor = mk<i8>(A, nv * 3 + 1); u16* uv = mk<u16>(A, nv * 2 + 1); u8 *col = mk<u8>(A, nv * 3 + 1), *atl = mk<u8>(A, nv * 4 + 1), *dmg = mk0<u8>(A, nv + 1), *shd = sh ? mk<u8>(A, nv + 1) : 0; u32* idx = mk<u32>(A, ni + 1); int* at = mk<int>(A, np + 1);
-  if (sh) fill_(shd, 255, nv); const double q = 1 / pq; v128_t l = wasm_f32x4_splat(__builtin_inff()), h = wasm_f32x4_splat(-__builtin_inff()); u32 v0 = 0, i0 = 0;
-  for (int k = 0; k < np; k++) { const SkyPart& p = S[k]; float* w = pos + v0 * 3; const i16* o = p.pos;
-    for (u32 i = 0; i < p.n; i++, w += 3, o += 3) { w[0] = o[0] * q + p.ox; w[1] = o[1] * q; w[2] = o[2] * q + p.oz; const v128_t v = wasm_f32x4_make(w[0], w[1], w[2], 0); l = wasm_f32x4_pmin(l, v); h = wasm_f32x4_pmax(h, v); }
-    cp_(nor + v0 * 3, p.nor, p.n * 3); cp_(uv + v0 * 2, p.uv, p.n * 4); cp_(col + v0 * 3, p.col, p.n * 3); cp_(atl + v0 * 4, p.atl, p.n * 4); if (p.dmg) cp_(dmg + v0, p.dmg, p.n); if (sh && p.sh) cp_(shd + v0, p.sh, p.n); at[k] = i0; for (u32 i = 0; i < p.ni; i++) idx[i0 + i] = p.idx[i] + v0; v0 += p.n; i0 += p.ni; }
-  at[np] = i0; float b[8]; wasm_v128_store(b, l); wasm_v128_store(b + 4, h); for (int c = 0; c < 3; c++) { box[c] = b[c]; box[c + 3] = b[c + 4]; }
-  O.head(OBJ, k_sky); O.num(nv); O.ta(pos, nv * 3); O.ta(nor, nv * 3); O.ta(uv, nv * 2); O.ta(col, nv * 3); O.ta(atl, nv * 4); O.ta(dmg, nv); if (sh) O.ta(shd, nv); else O.tag(NULL_); O.ta(idx, ni); O.ta(at, np + 1); O.ta(box, 6);
+  O.head(OBJ, k_F); O.num(n); bufsOut(A, O, F.pos, F.nor, F.uv, F.col, 0, F.atl, 0, n); O.nums(runs.p, runs.n); O.num(over);
 }

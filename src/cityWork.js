@@ -14,7 +14,6 @@
 //          what it has back); a group's pack and index the first time (kept till its last job: drop). Out, each job's: its own
 //          vertices, its triangles over the group's vertices (a cell's sorted by sector), its runs, for the page to finish (farFinish).
 //  'rel'   buildings' relief (realCity.js relSend): each job a cell's, its buildings' descriptors flat, each with its levels.
-//  'sky'   a block of the far skyline's (skyline.js).
 // Given the ground (#404: 'ground', ground.js Ground.data(), shared memory; then 'chunk' / 'drop' as the baked layout's
 // chunks go active and are dropped, in order with the jobs) it reads the heights itself, bit for bit as the page's
 // layoutY (the layout's surface) and worldY (World.sampleGrid), and asks only where its Ground has none (NaN: past the
@@ -76,14 +75,6 @@ export function cityWorker() {
     const [outs, RS] = kern().xJobs(m.jobs.length, (i) => { const j = m.jobs[i]; K.E.relief(j.x, j.z, K.x(j.rd), K.x(j.lvs), j.lvs.length, j.fe ? 1 : 0, j.signs ? 1 : 0, j.max || 3); });
     return [{ id: m.id, rel: true, outs, RS }, K.tr];
   }
-  function sky(m) {
-    const [[r]] = kern().xJobs(1, () => {
-      const P = new Uint32Array(m.parts.length * 10), o = new Float64Array(m.parts.length * 2);
-      m.parts.forEach((p, i) => { P.set([K.x(p.pos), K.x(p.nor), K.x(p.uv), K.x(p.col), K.x(p.atl), p.dmg ? K.x(p.dmg) : 0, p.sh ? K.x(p.sh) : 0, K.x(p.idx.BYTES_PER_ELEMENT === 4 ? p.idx : Uint32Array.from(p.idx)), p.pos.length / 3, p.idx.length], i * 10); o.set([p.ox, p.oz], i * 2); });
-      K.E.sky(K.x(P), K.x(o), m.parts.length, m.pq);
-    });
-    return [{ id: m.id, sky: true, ...r }, K.tr];
-  }
 
   return (m) => {
     const k = m.type;
@@ -93,7 +84,7 @@ export function cityWorker() {
       if (k === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); return null; }
       if (k === 'chunk') { G?.addChunk(m.c); return null; }
       if (k === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
-      return k === 'rel' ? rel(m) : k === 'sky' ? sky(m) : k === 'far' ? far(m) : k === 'build' ? heights(m) : foot(m);
-    } catch (err) { const tall = J?.tall || k === 'tall'; J = null; return [{ id: m.id, far: k === 'far', sky: k === 'sky', rel: k === 'rel', tall, err: String(err?.stack || err) }, []]; }
+      return k === 'rel' ? rel(m) : k === 'far' ? far(m) : k === 'build' ? heights(m) : foot(m);
+    } catch (err) { const tall = J?.tall || k === 'tall'; J = null; return [{ id: m.id, far: k === 'far', rel: k === 'rel', tall, err: String(err?.stack || err) }, []]; }
   };
 }

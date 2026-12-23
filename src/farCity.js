@@ -70,7 +70,7 @@ export class FarCity {
     const E = this.E, S = this.data, L = this.list(2), at = E.hzWords(this.p) >>> 0; for (let i = 0; i < L.length; i += 2) S.need(L[i], L[i] + L[i + 1]);
     const W = new Int16Array(E.memory.buffer, at, n); for (let i = 0, o = 0; i < L.length; o += L[i + 1], i += 2) W.set(S.w.subarray(L[i], L[i] + L[i + 1]), o);
     const o = E.hzMake(this.p) >>> 0, b = E.memory.buffer, [slot, nv, ni, wide, P, Cl, Rf, I, run, nr] = new Uint32Array(b, o, 10), [x, z, ...box] = new Float64Array(b, o + 40, 8), col = new Uint8Array(b, Cl, nv * 4).slice(), mx = cityMatrix(x, z, 1 / Q);
-    const g = this.core.geo(nv, { position: new Int16Array(b, P, nv * 4).slice(), color: col, roof: Rf === Cl ? col : new Uint8Array(b, Rf, nv * 4).slice() }, wide ? new Uint32Array(b, I, ni).slice() : new Uint16Array(b, I, ni).slice(), mx, box, false, 'far');
+    const g = this.core.geo(nv, { position: new Int16Array(b, P, nv * 4).slice(), color: col, roof: Rf === Cl ? col : new Uint8Array(b, Rf, nv * 4).slice() }, wide ? new Uint32Array(b, I, ni).slice() : new Uint16Array(b, I, ni).slice(), mx, box, 'far');
     const r = new Int16Array(b, run, nr * 6); g.runs = Array.from({ length: nr }, (_, i) => ({ offset: i * PIECE, count: Math.min(PIECE, ni - i * PIECE), box: Array.from(r.subarray(i * 6, i * 6 + 6)) })); /* (its cull pieces) */
     const d = (this.draws[slot] = this.core.draw(g, 0, ni, boxToWorld(box, mx))); d.kind = 'farcity'; this.late.push(slot); this.stats.made++;
   }

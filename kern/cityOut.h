@@ -20,7 +20,7 @@ struct Out : Vec<double> {
   void ta(const int* p, u32 c) { ta(t_i32, p, c); } void ta(const u32* p, u32 c) { ta(t_u32, p, c); } void ta(const float* p, u32 c) { ta(t_f32, p, c); } void ta(const double* p, u32 c) { ta(t_f64, p, c); }
 };
 // the key lists (src/cityKern.js KEYS, in this order)
-enum { k_none, k_op, k_box, k_part, k_partFit, k_look, k_q, K_OPS, k_occ = K_OPS, k_occT, k_furn, k_kind, k_cell, k_group, k_lcell, k_pad, k_pk, k_tall, k_mesh, k_tcell, k_tcellF, k_parts, k_far, k_farG, k_F, k_rel, k_fe, k_job, k_M, k_rd, k_sky, k_stats }; // (in the boxes' own list the ids from K_OPS on are the sets of OP_KEYS its boxes had: a job's masks)
+enum { k_none, k_op, k_box, k_part, k_partFit, k_look, k_q, K_OPS, k_occ = K_OPS, k_occT, k_furn, k_kind, k_bufs, k_lcell, k_pad, k_pk, k_tall, k_mesh, k_tcell, k_tcellF, k_parts, k_fparts, k_far, k_farG, k_F, k_rel, k_fe, k_job, k_M, k_rd, k_stats }; // (in the boxes' own list the ids from K_OPS on are the sets of OP_KEYS its boxes had: a job's masks)
 
 // ---- boxes over a mesh, a vertex a load (a vertex's eight bytes: its x, y, z and two of the next's, left out at the end)
 struct B6 { int a[6]; };
@@ -42,6 +42,21 @@ template <class X> static u32 binsK(const i16* P, const X* I, u32 n, int k, cons
 }
 SI bool cutCell(int c) { return c == C_FRAME || c == C_RAIL_WOOD || c == C_RAIL_IRON; }
 static bool cutCells(const u8* atl, u32 n) { for (u32 i = 0; i < n; i++) if (cutCell(atl[i * 4])) return true; return false; }
+
+// ---- a mesh's vertices as the render core has them (src/gfx/layers/buildings.js LAYOUTS city), a buffer each: position i16 x 4,
+// tangent quaternion i8 x 4, uv half x 2, colour with the wall cut's shade u8 x 4, atlas u8 x 4, damage u8 x 4 (0; the stack rank)
+static void bufsOut(Arena& A, Out& O, const i16* pos, const i8* nor, const u16* uv, const u8* col, const u8* sh, const u8* atl, const u8* rank, u32 n) {
+  i16* p = mk<i16>(A, n * 4 + 4); i8* q = mk<i8>(A, n * 4 + 4); u8 *c = mk<u8>(A, n * 4 + 4), *d = mk0<u8>(A, n * 4 + 4);
+  for (u32 i = 0; i < n; i++) { i16* o = p + i * 4; const i16* s = pos + i * 3; o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = 1; u8* w = c + i * 4; const u8* k = col + i * 3; w[0] = k[0]; w[1] = k[1]; w[2] = k[2]; w[3] = sh ? sh[i] : 255; }
+  if (rank) for (u32 i = 0; i < n; i++) d[i * 4 + 1] = rank[i];
+  quats_8(nor, n, q); O.head(OBJ, k_bufs); O.ta(p, n * 4); O.ta(q, n * 4); O.ta(uv, n * 2); O.ta(c, n * 4); O.ta(atl, n * 4); O.ta(d, n * 4);
+}
+// ---- a list's triangles by the program that draws them: the plain ones (every corner's code under 64: the wall cut's pieces, roofs)
+// first, then the composed (its ground-floor pieces), each kind in its own order
+static const int PLAIN = 64;
+SI bool plainT(const u8* atl, const u32* t) { return (atl[t[0] * 4] < PLAIN) & (atl[t[1] * 4] < PLAIN) & (atl[t[2] * 4] < PLAIN); }
+static u32 plainN(const u8* atl, const u32* I, u32 n) { u32 k = 0; for (u32 q = 0; q + 2 < n; q += 3) k += plainT(atl, I + q); return k * 3; }
+template <class X> static void splitTo(const u8* atl, const u32* I, u32 n, const int* map, X* P, X* C) { for (u32 q = 0; q + 2 < n; q += 3) { X*& o = plainT(atl, I + q) ? P : C; for (int k = 0; k < 3; k++) *o++ = map ? map[I[q + k]] : I[q + k]; } }
 template <class X> static X* idxAs(Arena& A, const u32* I, u32 n) { X* q = mk<X>(A, n + 4); for (u32 i = 0; i < n; i++) q[i] = I[i]; return q; }
 
 // ---- far packs (cityBuild.js farRec): what a tall building's far copies are made from

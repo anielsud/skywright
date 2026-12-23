@@ -1,6 +1,6 @@
 // Node suite: the compiled city builder (kern/city.cpp, src/cityWork.js) against the JavaScript it was ported from
 // (cityRef.js), bit for bit: New York's tall groups and low tiles at Low, a sample of them at Medium, High and Ultra, the
-// groups' far copies, the buildings' relief at every tier that has it, a far skyline block. The same jobs to both; every array, box,
+// groups' far copies, the buildings' relief at every tier that has it (the reference's meshes as the renderer has them: ref/gpu.js). The same jobs to both; every array, box,
 // occluder, count and facade program compared.
 import { tapeOf } from '../../src/setbackTapes.js';
 import { worldAt } from './node/world.mjs';
@@ -10,10 +10,11 @@ import { cityWorker as refWorker } from './cityRef.js';
 import { pack, unpack } from '../../src/numPack.js';
 import { indexList, cutCells } from '../../src/tallAssemble.js';
 import { posBox } from '../../src/cityDraw.js';
+import { bufs, named, split, tallMesh } from './ref/gpu.js';
 import { binsOf } from '../../src/occlusion.js';
 import { MeshW, FAR_NP, LEVELS, PQ, readRec } from '../../src/cityBuild.js';
 
-export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/city.js', 'src/cityKern.js', 'src/cityWork.js', 'src/cityBuild.js', 'src/setback.js', 'src/relief.js', 'src/facades.js', 'src/tallAssemble.js', 'src/skyline.js', 'src/numPack.js', 'tools/test/cityRef.js', 'tools/test/cityMsgRef.js', 'tools/test/citykern.js'], headless: true };
+export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/city.js', 'src/cityKern.js', 'src/cityWork.js', 'src/cityBuild.js', 'src/setback.js', 'src/relief.js', 'src/facades.js', 'src/tallAssemble.js', 'src/numPack.js', 'tools/test/cityRef.js', 'tools/test/ref/gpu.js', 'tools/test/cityMsgRef.js', 'tools/test/citykern.js'], headless: true };
 export const CASES = { low: { tall: 6, low: 6 }, medium: { tall: 12, low: 12 }, high: { tall: 24, low: 24 }, ultra: { tall: 24, low: 24 } }; // (every how many groups and tiles)
 export function cases() { return [{ id: 'nyc', cost: 30 }]; } // (one: every tier's jobs over one World)
 
@@ -49,19 +50,19 @@ function descs(rd) { // (relief.js reliefDesc, flat: kern/cityRelief.h D_*)
   return Float64Array.from(out);
 }
 function cell(c) { // (a low tile's cell: realCity.js coreArrays, lowFinish)
-  const M = Object.assign(Object.create(MeshW.prototype), c), I0 = indexList(M), n = c.n, I = n > 65535 ? I0.slice() : Uint16Array.from(I0), a = { position: c.pos, normal: c.nor, uv: c.uv, color: c.col, atl: c.atl }; if (c.sh) a.sh = c.sh;
-  return { ck: c.ck, cx: c.cx, cz: c.cz, n, ni: M.ni, a, I, cut: cutCells(c.atl, n), box: posBox(c.pos, n), occL: Float64Array.from(binsOf(c.pos, I, I.length, 4)), rd: descs(c.rd?.map((r) => ({ ck: c.ck, ...r }))), cutN: c.cutN || null };
+  const M = Object.assign(Object.create(MeshW.prototype), c), I0 = indexList(M), n = c.n, I = n > 65535 ? I0.slice() : Uint16Array.from(I0), { J, np } = split(c.atl, I);
+  return { ck: c.ck, cx: c.cx, cz: c.cz, n, ni: M.ni, np, a: bufs(named(c), n), I: J, cut: cutCells(c.atl, n), box: posBox(c.pos, n), occL: Float64Array.from(binsOf(c.pos, I, I.length, 4)), rd: descs(c.rd?.map((r) => ({ ck: c.ck, ...r }))), cutN: c.cutN || null };
 }
 const F64 = (v) => (v ? Float64Array.from(v) : v), num = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([k]) => !['ms', 'lazy', 'load', 'cells', 'cols'].includes(k))) : o);
 function mesh(A) {
   if (!A) return A;
-  const parts = (p) => p && { ...p }, m1 = (m) => { const { dmg, ...a } = m.a; return { ...m, a, occL: F64(m.occL), cells: m.cells.map((c) => ({ ...c, occL: F64(c.occL), parts: parts(c.parts), ...(c.fparts ? { fparts: parts(c.fparts) } : {}) })) }; };
+  const m1 = (m) => ({ ...m, occL: F64(m.occL), cells: m.cells.map((c) => ({ ...c, occL: F64(c.occL) })) });
   return { ...A, map: A.map || null, meshes: A.meshes.map(m1) };
 }
 const facs = (L) => L.map((o) => ({ ground: o.upper, gH: 0, door: -1, door2: -1, every: 0, band: 0, bandCell: 59, bandCol: null, groundCol: null, shop: false, metric: false, doorUp: false, top: -1, cornice: false, flood: false, ...Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && k !== 'endDoor')) }));
 const stats = (S, tall) => ({ setbacks: num(S.setbacks), footStats: num(S.footStats), roofStats: num(S.roofStats), cells: S.roofStats.cells, cols: [...S.roofStats.cols].sort((a, b) => a - b), gf: S.gf, grounded: S.grounded, nested: S.nested, kiosks: S.kiosks, passages: S.passages, ...(tall ? { ov: S.ovStats } : {}) });
 const common = (r, tall) => ({ stats: stats(r.stats, tall), fac: facs(r.fac), fac0: r.fac0, ops: unpack(r.ops) });
-const refTall = (r) => ({ ...common(r, true), M: { cx: r.M.cx, cz: r.M.cz, n: r.M.n }, rd: descs(r.M.rd), A: mesh(r.A), fw: r.fws.length ? furn(r.fws[0][1]) : null, occ: unpack(r.occ), pk: r.pk, tIdx: Int32Array.from(r.tIdx), n: r.n });
+const refTall = (r) => ({ ...common(r, true), M: { cx: r.M.cx, cz: r.M.cz, n: r.M.n }, rd: descs(r.M.rd), A: mesh(r.A && { ...r.A, meshes: r.A.meshes.map(tallMesh) }), fw: r.fws.length ? furn(r.fws[0][1]) : null, occ: unpack(r.occ), pk: r.pk, tIdx: Int32Array.from(r.tIdx), n: r.n });
 const newTall = (r) => ({ ...common(r, true), M: r.M, rd: r.rd, A: mesh(r.A), fw: r.fw, occ: unpack(r.occ), pk: r.pk, tIdx: r.tIdx, n: r.n });
 const refLow = (r) => ({ ...common(r), cells: r.cells.map(cell), fw: furn(r.fw), occ: r.occ });
 const newLow = (r) => ({ ...common(r), cells: r.cells, fw: r.fw, occ: unpack(r.occ) });
@@ -124,7 +125,7 @@ export async function tier(qn) {
       for (let q = 0; q < pk.n; q++) { const ci = pk.prm[q * FAR_NP + 1]; if (!per.has(ci)) per.set(ci, []); per.get(ci).push(q); if (pk.prm[q * FAR_NP] >= LEVELS[LEVELS.length - 2]) grp.push(q); }
       const jobs = [...per].map(([ci, recs]) => ({ ci, recs })); if (grp.length) jobs.push({ ci: -1, recs: grp }); let off = 0; for (const j of jobs) Object.assign(j, { gid, cx: r.M.cx, cz: r.M.cz, off, size: j.recs.length * 12 }), off += j.size;
       const m = { type: 'far', id: 1, fac: [], groups: [{ gid, data, base: r.M.n, drop: true }], jobs }, [a, b] = P.send(m, m);
-      for (let q = 0; q < a.outs.length; q++) yield [`group ${gid} job ${q}`, { ...a.outs[q], runs: [...a.outs[q].runs] }, b.outs[q]];
+      for (let q = 0; q < a.outs.length; q++) yield [`group ${gid} job ${q}`, { ...a.outs[q], F: { n: a.outs[q].F.n, a: bufs(named(a.outs[q].F), a.outs[q].F.n) }, runs: [...a.outs[q].runs] }, b.outs[q]];
     }
   });
   if (qn !== 'low') reach('relief', 0, function* () {
@@ -132,11 +133,10 @@ export async function tier(qn) {
     for (const [x, z, rd, F] of rel) for (let lv = 1; lv <= top; lv++) {
       const L = reliefList(F), lvs = rd.map((_, i) => 1 + ((i + lv) % top)), j = { x, z, fe: top > 1, signs: lv < 3, max: top }, [a, b] = P.send({ type: 'rel', id: 1, jobs: [{ ...j, rd, lvs }] }, { type: 'rel', id: 1, jobs: [{ ...j, rd: reliefFlat(L), lvs: Uint8Array.from(lvs) }] });
       const o = a.outs[0], fe = o.fe && kind({ kind: 'box', ...o.fe }), sg = o.signs?.flatMap(([p, r, ...v]) => [...p, ...r, ...v]) ?? null, { box, cut, ...B } = b.outs[0];
-      yield [`${x},${z} level ${lv}`, { ...o, fe, n2: o.fe?.n2 ?? B.n2, signs: sg, occL: F64(o.occL), RS: Object.fromEntries(Object.entries(a.RS).filter(([, v]) => v)) }, { ...B, RS: b.RS }];
+      const { pos, nor, uv, col, atl, idx, ...R } = o, { J, np } = split(atl, idx);
+      yield [`${x},${z} level ${lv}`, { ...R, np, a: bufs(named(o), o.n), idx: J, fe, n2: o.fe?.n2 ?? B.n2, signs: sg, occL: F64(o.occL), RS: Object.fromEntries(Object.entries(a.RS).filter(([, v]) => v)) }, { ...B, RS: b.RS }];
     }
   });
-  if (qn === 'low') reach('a far skyline block', 0, function* () {
-    const parts = far.slice(0, 3).map((r, i) => { const a = r.A.meshes[0].a; return { pos: a.position, nor: a.normal, uv: a.uv, col: a.color, atl: a.atl, sh: a.sh, dmg: i ? new Uint8Array(a.position.length / 3).fill(i) : null, idx: r.A.meshes[0].X, ox: i * 100.5, oz: -i * 33.25 }; }), m = { type: 'sky', id: 1, pq: PQ, parts }, [a, b] = P.send(m, m); yield ['', a, b]; });
   t(`${qn}: times`, true, `JavaScript ${Math.round(P.ms[0])} ms, compiled ${Math.round(P.ms[1])} ms`);
   return out;
 }
