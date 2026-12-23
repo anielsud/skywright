@@ -8,6 +8,7 @@
 #include "movers.h"
 #include "people.h"
 #include "stream.h"
+#include "land.h"
 #include "grove.h"
 #include "solids.h"
 namespace game {
@@ -178,6 +179,32 @@ EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? s->wx : q == 1 ? s->wz :
 EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
+// the ground's drawing (land.h). s: the streaming it draws, or none; lists: 0 what to show or hide, 1 first drawings in, 2 sets that go, 3 pieces that need another program
+EX(laNew) Land* laNew(Stream* s) { Land* l = (Land*)halloc(sizeof(Land)); memset(l, 0, sizeof *l); l->s = s; l->ver = -1; if (s) { l->nn = s->n * s->n; l->fine = (i32*)halloc(l->nn * 4); l->block = (i32*)halloc(l->nn * 4); memset(l->fine, 255, l->nn * 4); memset(l->block, 255, l->nn * 4); } return l; }
+EX(laFree) void laFree(Land* l) { l->end(); hfree(l); }
+EX(laMouths) double* laMouths(Land* l) { return &l->m.n; } // (then its places: laPlaces)
+EX(laPlaces) double* laPlaces(Land* l) { return &l->pl[0].rock; }
+EX(laLook) int laLook(Land* l) { return l->look(); }
+EX(laSlot) int laSlot(Land* l) { l->ok.push(0); return l->ok.n - 1; }
+EX(laOk) void laOk(Land* l, int k, int on) { l->ok.p[k] = (u8)on; }
+EX(laSet) int laSet(Land* l, int kind, int k) { return l->set(kind, k); }
+EX(laBox) void laBox(Land* l, int st, double x0, double z0, double x1, double z1) { Set& q = l->g.p[st]; q.b[0] = x0; q.b[1] = z0; q.b[2] = x1; q.b[3] = z1; q.hide = 2; }
+EX(laAdd) int laAdd(Land* l, int st, int id, int ok, int place, const float* b) { return l->add(st, (u32)id, ok, place, b); }
+EX(laId) void laId(Land* l, int i, int id) { l->p.p[i].id = (u32)id; }
+EX(laOn) void laOn(Land* l, int i, int ok) { l->p.p[i].ok = (i16)ok; }
+EX(laNeed) int laNeed(Land* l, int i) { return l->p.p[i].need; }
+EX(laMove) int laMove(Land* l, int i, const float* b) { Bit& q = l->p.p[i]; memcpy(q.b, b, 24); const int n = l->need(q), c = n != q.need; q.need = (u8)n; return c; }
+EX(laChunks) void laChunks(Land* l, int st, const i32* k, int n) { l->chunks(st, k, n); }
+EX(laHide) void laHide(Land* l, int st, int on) { l->g.p[st].hide = (u8)on; }
+EX(laLeave) void laLeave(Land* l, int st, int on) { l->g.p[st].leave = (u8)on; }
+EX(laRetire) void laRetire(Land* l, int st) { l->retire(st); }
+EX(laGone) void laGone(Land* l, int st) { l->free(st); }
+EX(laReady) int laReady(Land* l, int st) { return l->g.p[st].ready; }
+EX(laHold) void laHold(Land* l, int k) { l->hold(k); }
+EX(laDrop) void laDrop(Land* l, int k) { l->drop(k); }
+EX(laStep) int laStep(Land* l, int on) { return l->step(on); }
+EX(laList) const void* laList(Land* l, int q) { return q == 0 ? (const void*)l->show.p : q == 1 ? l->marks.p : q == 2 ? l->gone.p : q == 3 ? l->again.p : l->held.p; }
+EX(laCount) int laCount(Land* l, int q) { return q == 0 ? l->show.n : q == 1 ? l->marks.n : q == 2 ? l->gone.n : q == 3 ? l->again.n : l->held.n; }
 }
 namespace game {
 // what's solid (kern/solids.h, src/solidsK.js)

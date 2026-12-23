@@ -47,19 +47,23 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   (NYC street at dawn against the per-pixel programs: MAD 1.71, 7% of pixels over 8/255, the pavement 10-26/255 darker; 1.54 with the sheen in the sun's hue; 0.21 and none over 8/255 cut).
 
 - **Cull pieces (#642 cull2).** Each drawable's triangles are ordered by 125 m squares of the ground (a fine chunk; a
-  block's 250 m) in Z order at build (`pieces.js pieces`, `PIECES`), each square a piece with its box: the core draws
-  the squares in view, neighbours joined (runs at most `PIECES.gap` = 400 triangles apart joined too). The layout went
+  block's 250 m) in Z order at build (`layout/gpuParts.js`), each square a piece with its box: the core draws
+  the squares in view, neighbours joined (runs at most `GAP` = 400 triangles apart joined too). The layout went
   from 125 / 185 / 186 M vertex-stage instructions at poses A / B / C to 75 / 122 / 110, for +6 / +10 / +5 draws (64 m
   squares: another -9 M for +40 draws, the knee is 125 m). The carriageway's mesh declares uv0 and uv1 over its normals'
   bytes (`TARMAC_UV`, no memory): road_low_marks* require them only as interpolants, and Filament formatted 'missing
-  required attributes' for every tarmac drawable made. `PIECES.on` false at run time draws the same reordered triangles
-  whole (src/gfxDiag.js 'A/B ground whole'). The retaining walls, rails and portals (layoutStructures.js) likewise.
-- **The 6 m split near only** (#642 lod-far, `LEVELS`). A fine chunk's pavements and carriageway hold two levels over
+  required attributes' for every tarmac drawable made. The retaining walls, rails and portals (layoutStructures.js) likewise.
+- **The 6 m split near only** (#642 lod-far, `NEAR_D`). A fine chunk's pavements and carriageway hold two levels over
   shared vertices: the triangles as built (cut into 125 m squares: the far level) and the same squares' triangles cut to
   6 m (the near level, a cut triangle kept with its parent's square). Each level is a drawable with the squares as cull
-  pieces, the near one drawn within `LEVELS.d` (300 m) of a square's box, the far one beyond (the core's `DRAW_PARTS`
+  pieces, the near one drawn within `NEAR_D` (300 m) of a square's box, the far one beyond (the core's `DRAW_PARTS`
   levels, `SG_PARTS_WITHIN` / `SG_PARTS_BEYOND`): every square drawn once, at one level, no gap, no overlap. Past 300 m
   the split was sub-pixel (at B 148 k of the frame's 176 k sub-pixel triangles at 400-1,000 m were the layout's). The
   layout's vertex work at A / B / C: 75 / 122 / 110 -> 48 / 63 / 59 M instructions, sub-pixel triangles 70 / 215 / 173 k
-  -> 24 / 66 / 59 k. `LEVELS.d` Infinity at run time: the split everywhere again (src/gfxDiag.js 'A/B ground split
-  everywhere'); `LEVELS.plain` (off: crossings and lane lines still show at 300-600 m) the far carriageway on road_low_vl.
+  -> 24 / 66 / 59 k. The far carriageway on road_low_vl was tried and left: crossings and lane lines still show at
+  300-600 m.
+- **What a frame costs (`kern/land.h`).** Every drawable is a piece in a set (a fine chunk, a block of coarse ones, the
+  skirts). One pass over them says what to show and hide, which chunks' first drawing is in (only then is the ground
+  before cut away) and which sets have been replaced and go. Parameters and programs are worked out again only when one
+  of the uniforms they are read from changes (`groundKit.js Watch`) or a texture is still on its way: about one frame in
+  700 over New York. Before, all of it was, every frame: 0.175 ms of JavaScript for the streets on the Mac it was measured on.

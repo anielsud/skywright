@@ -390,7 +390,7 @@ export class Layout {
     /* (readiness 3: also while eager() still holds once the flight shows, Sink.inFlight: eager lasts till the start's first
        view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine;
        a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
-    if (!this.sk.drawn(c.n)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c, level); else this.markDrawn(c, level); }
+    if (!this.sk.drawn(c.n)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c); else this.markDrawn(c, level); }
     if (!c.mesh) { c.mesh = new THREE.Group(); c.mesh.name = 'layout ' + c.L.ix + ',' + c.L.iz; } const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
     for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear();
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
@@ -418,7 +418,7 @@ export class Layout {
   fadeSet(s) { let F = this.fadeSets[s]; if (F) return F; F = this.fadeMake({ value: s / FADE_N }); F.list = [this.mats.ground, F.alley, F.gravel, F.pavers, this.mats.ballast]; return (this.fadeSets[s] = F); }
   // each frame: the fading chunks a step on (kern/stream.h fadeOn; FADE_S s from one end to the other): the draw side
   // (src/gfx/layers/layout.js) draws one with its step's materials (its own at FADE_N); one faded out is due its coarse level
-  fadeOn(now) { if (this.gone) return; for (const k of this.sk.fade(now)) { const c = this.byNum[k]; if (c) c.gfStep = this.sk.E.stStep(this.sk.p, k); } }
+  fadeOn(now) { if (this.gone) return; for (const k of this.sk.fade(now)) { const c = this.byNum[k]; if (c) { c.gfStep = this.sk.E.stStep(this.sk.p, k); this.sink?.step(c); } } }
   // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (their mesh made in the worker,
   // gpuParts.js wallMesh; null: tools, nothing drawn) and felt by the cars (wallBoxes: as a building's)
   wallsFor(c, S, W) {

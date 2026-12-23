@@ -3193,13 +3193,6 @@
      ]
     },
     {
-     "output": "terrain_low_rot",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "terrain_low_rot_pave",
      "needs": [
       "city",
@@ -3291,48 +3284,13 @@
      ]
     },
     {
-     "output": "terrain_low",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "path_low_fade",
      "variants": [
       "plain"
      ]
     },
     {
-     "output": "road_low",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "road_low_fade",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "road_low_marks",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "road_low_marks_vl",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "road_low_marks_vlp",
-     "warm": false,
      "variants": [
       "plain"
      ]
@@ -3375,13 +3333,6 @@
      "needs": [
       "lamps"
      ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "street_low_walkfade",
-     "warm": false,
      "variants": [
       "plain"
      ]
@@ -4247,13 +4198,6 @@
       "!city",
       "rock"
      ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "terrain_low_layout",
-     "warm": false,
      "variants": [
       "plain"
      ]
@@ -6214,13 +6158,6 @@
      "variants": [
       "plain"
      ]
-    },
-    {
-     "output": "terrain_low_layout",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
     }
    ]
   },
@@ -6272,13 +6209,6 @@
      "variants": [
       "plain"
      ]
-    },
-    {
-     "output": "terrain_low_layout",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
     }
    ]
   },
@@ -6317,13 +6247,6 @@
      "needs": [
       "rock"
      ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "terrain_low_detail",
-     "warm": false,
      "variants": [
       "plain"
      ]
@@ -6371,13 +6294,6 @@
      "needs": [
       "rock"
      ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "terrain_low_layout",
-     "warm": false,
      "variants": [
       "plain"
      ]

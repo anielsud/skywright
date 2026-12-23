@@ -60,7 +60,6 @@ Traps:
   camera, a low sun turns the terrain shadow on): a change is a `DRAWABLE_SET_MI` (terrain, layout: one instance per
   output; tiles: a new instance per tile). The layout_lean outputs require no custom attribute (the tiles' and core
   chunks' meshes have only positions: no 0x319 on their swaps). Every lean output is warm-drawn at create (a degenerate
-  triangle per instance, `warmUp`, as buildings.js; since #642 D1 the core's warm-up, from `OUTPUTS`: LAYERS.md "Warm-up"); `GROUND.old` draws the programs before (the diagnostics' "old
-  ground" rows only). The layout family's lean outputs keep the normal per pixel (the tiles' normal maps carry relief at
+  triangle per instance, `warmUp`, as buildings.js; since #642 D1 the core's warm-up, from `OUTPUTS`: LAYERS.md "Warm-up"). The layout family's lean outputs keep the normal per pixel (the tiles' normal maps carry relief at
   twice the mesh's spacing: per-vertex lighting would blur it); the others light per vertex unless shadow or rock bands
   need the normal per pixel.

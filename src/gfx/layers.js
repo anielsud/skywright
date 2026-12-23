@@ -263,6 +263,7 @@ export class Layers {
         const many = Array.isArray(v); for (let i = 0; i < ids.length; i++) want(ids[i], many ? v[i] : v);
         if (!x.parked) g.visibility(ids, v);
       },
+      visibilityRaw(words) { for (let i = 0; i < words.length; i++) want(words[i] & 0x7fffffff, words[i] >>> 31); if (!x.parked) g.visibilityRaw(words); },
     });
     this.gxs.set(def.id, x);
     return x;
