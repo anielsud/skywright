@@ -42,8 +42,17 @@ export async function openModels(z) {
   } };
 }
 
+// assets/models/<name>.bin.gz, opened. A download that fails is asked for again, past any cache, twice: without the parts no vehicle can be made
+export async function loadModels(name, waits = [300, 1500]) {
+  const url = new URL(`../assets/models/${name}.bin.gz`, import.meta.url);
+  for (let k = 0; ; k++) {
+    try { const r = await fetch(url, k ? { cache: 'reload' } : undefined); if (!r.ok) throw new Error(`${r.status}`); return await openModels(await r.arrayBuffer()); }
+    catch (e) { if (k >= waits.length) throw new Error(`${name} models: ${e?.message || e}`); await new Promise((f) => setTimeout(f, waits[k])); }
+  }
+}
+
 let FILE = null;
-try { const r = await fetch(new URL('../assets/models/parts.bin.gz', import.meta.url)); if (!r.ok) throw new Error(`${r.status}`); FILE = await openModels(await r.arrayBuffer()); }
+try { FILE = await loadModels('parts'); }
 catch (e) { console.error('part models unavailable', e); }
 export const hasModel = (id) => !!FILE?.H.parts[id];
 export const modelIds = () => Object.keys(FILE?.H.parts || {});

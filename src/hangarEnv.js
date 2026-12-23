@@ -11,11 +11,11 @@ import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
 import { simplifyGeometry } from './meshSimplify.js';
-import { geometry, openModels } from './partModels.js';
+import { geometry, loadModels } from './partModels.js';
 
 // { meshes(): { a material's key in HangarEnv.M: its shape }, feet, lamps }
 const MODEL = await (async () => {
-  try { const q = await fetch(new URL('../assets/models/hangar.bin.gz', import.meta.url)); if (!q.ok) throw new Error(`${q.status}`); const F = await openModels(await q.arrayBuffer()), { mesh, feet, lamps } = F.H.hangar; return { tunnel: () => Object.fromEntries(Object.entries(F.H.tunnel).map(([k, S]) => [k, Object.fromEntries(Object.entries(S).map(([m, g]) => [m, geometry(F, g)]))])), meshes: () => Object.fromEntries(Object.entries(mesh).map(([k, g]) => [k, geometry(F, g)])), feet, lamps }; }
+  try { const F = await loadModels('hangar'), { mesh, feet, lamps } = F.H.hangar; return { tunnel: () => Object.fromEntries(Object.entries(F.H.tunnel).map(([k, S]) => [k, Object.fromEntries(Object.entries(S).map(([m, g]) => [m, geometry(F, g)]))])), meshes: () => Object.fromEntries(Object.entries(mesh).map(([k, g]) => [k, geometry(F, g)])), feet, lamps }; }
   catch (e) { console.error('the hangar model is unavailable', e); return { tunnel: () => ({ hall: {}, fan: {}, dial: {}, needle: {} }), meshes: () => ({}), feet: [], lamps: [] }; }
 })();
 export const tunnelModel = () => MODEL.tunnel(); // (the wind tunnel's, in the same file: tunnelScene.js)
