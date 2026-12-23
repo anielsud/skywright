@@ -27,8 +27,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The ground laye
   `cover` of a mesh that is no longer a three object is the same test (`Layout.drawnOver`) when `maskVer` moves.
 - **Textures from three objects**: `kit.tex(t)` uploads a `DataTexture`'s array or an `ImageBitmap` (web upload) once,
   and again when `t.version` moves; three's filters, wrap and anisotropy become sampler bits (`samplerOf`). Low caps
-  anisotropy at `aniso.js` `LOW_ANISO`, as main.js caps three's (the null renderer reports 1, so don't read
-  `anisoMax()` in New mode). A texture shared by several layers is the kit's, destroyed a task after the last layer
+  anisotropy at `aniso.js` `LOW_ANISO`. A texture shared by several layers is the kit's, destroyed a task after the last layer
   goes (its users, the material instances, are destroyed after the layer's `dispose`).
 - **Per-frame records are absolute state.** `Layers.show` writes visibility for the drawables made through
   `ctx.drawable`; a layer that also sets visibility itself must send it every frame (one `VISIBILITY` record for all its

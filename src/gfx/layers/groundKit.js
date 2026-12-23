@@ -51,7 +51,7 @@ const TYPE = { 1: 'float', 2: 'float2', 3: 'float3', 4: 'float4' };
 
 class Kit {
   constructor(gfx, world) {
-    /* (the anisotropy cap: Low's aniso.js LOW_ANISO, as main.js caps three's (setAnisoCap); else the GPU's) */
+    /* (the anisotropy cap: Low's aniso.js LOW_ANISO; else the GPU's) */
     this.aniso = Math.min(world?.qName === 'low' ? LOW_ANISO : 16, gfx.caps?.maxAnisotropy || 16);
     this.gfx = gfx; this.w = world; this.texs = new Map(); /* three texture -> { id, version, w, h } */ this.users = 0; this.dead = false;
     this.sent = new Map(); /* mi -> Map(sampler / state name -> key of what was last sent) */

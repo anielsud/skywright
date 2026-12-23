@@ -3,7 +3,6 @@ import { predownload } from './predownload.js';
 import { crewLodAll } from './crewLod.js';
 import { mergeCrew } from './crewMerge.js';
 import * as THREE from 'three';
-import { setAnisoCap, LOW_ANISO } from './aniso.js';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
 import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, launchesVertical, POWER_RANGE, BURN_RANGE } from './design.js';
@@ -62,7 +61,6 @@ import { BATCH } from './acBatch.js';
 import { GLASS } from './materials.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
-import { lowPrecision } from './precision.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
@@ -137,11 +135,7 @@ const fixedRes = () => (settings.resolution === 'full' ? window.devicePixelRatio
 const pixelRatio = () => { const f = fixedRes(); if (f) return f; const t = qualityTier(), dpr = window.devicePixelRatio || 1; return Math.max(0.5, Math.min(dpr, t === 'low' ? 1 : 1.25) * perf.scale); };
 renderer.setPixelRatio(pixelRatio());
 const post = new Look(); // (the picture's look, as numbers the core's layers read: look.js)
-// mediump fragment maths (precision.js) is OFF for players: on the tablet (Adreno) it turned the ground and the clouds
-// black (1.317), and its honest gpu_bench saving there was only ~4% of pixel time (#480). gpu_bench's precision variant
-// still measures it.
 FOG.fogVtx.value = qualityTier() === 'low' ? 1 : 0; // (Low: the height fog per vertex, shaders.js, #480)
-setAnisoCap(renderer, qualityTier() === 'low' ? LOW_ANISO : 0); // (before the hangar loads its textures: three caps each one to this as it uploads it; the hangar's floor drew at 16x on the tablet, #530)
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
@@ -831,7 +825,7 @@ function prewarmWorld() {
   // (only while nothing happens: not while the player is doing something, a window is open or the hangar is still coming back)
   let lastInput = performance.now();
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => (lastInput = performance.now()), { capture: true, passive: true });
-  const quiet = () => state === 'hangar' && performance.now() - lastInput > 2000 && !hangar.envDirty && !hangar.env?.restoring && document.getElementById('modal-root')?.style.display !== 'block';
+  const quiet = () => state === 'hangar' && performance.now() - lastInput > 2000 && document.getElementById('modal-root')?.style.display !== 'block';
   const step = () => {
     if (!quiet()) return setTimeout(step, 1000);
     const t = performance.now(); let more = true; while (more && performance.now() - t < WARM_MS) more = warmStep();
@@ -1061,7 +1055,7 @@ function flightReady(f, frames, loaded) {
     lastStart = {
       location: f.cfg.location, kind: f.kind, start: f.cfgStart, world: r.world, ...phases(r), towns_ms: ms(r.towns), city_ms: ms(r.city),
       ready_via: loaded ? 'loaded' : 'giveup', frames_hidden: frames,
-      quality: settings.quality, quality_tier: qualityTier(), mediump: lowPrecision(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
+      quality: settings.quality, quality_tier: qualityTier(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
       touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), far_city: FAR_ON.on, rock_relief: String(settings.rockRelief), cliff_detail: String(settings.cliffDetail), threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, gpu: (gpuFam ??= gpuFamily(gpuGL())),
       ...loadInfo(r), ...settleInfo(r),
     };
@@ -1818,14 +1812,12 @@ let shadowsOn = true;
 function applyQuality() {
   const tier = qualityTier();
   renderer.setPixelRatio(pixelRatio());
-  if (F) { const on = F.world.q.shadows && perf.level < 3; F.world.sun.shadow.intensity = on ? 1 : 0; F.world.sun.shadow.autoUpdate = on; }
   if (F) F.world.detailU.tDetail.value = perf.level < 3 ? 1 : 0; // photo ground detail goes last, with shadows
   if (gfxCore.layers) { const on = settings.quality !== 'auto' || perf.level < 3; if (on !== shadowsOn) { shadowsOn = on; gfxCore.layers.setShadows(on); } } // (the sun's shadow map goes last: the dearest thing High has)
   if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds, no cirrus when struggling
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
   FOG.fogVtx.value = tier === 'low' ? 1 : 0;
-  setAnisoCap(renderer, tier === 'low' ? LOW_ANISO : 0, [F?.scene, hangar.scene]); // (#480: 2x anisotropic filtering at Low, aniso.js; the hangar's too, #530)
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then
@@ -2173,7 +2165,7 @@ async function hangarReady() {
   const env = hangar.env, t0 = performance.now();
   while (env.loading && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 30));
   if (env.loading || !env.tier) return;
-  try { env.prepareBake(); hangar.bakeEnv(); } catch (e) { console.warn('hangarReady', e); }
+  hangar.needsRender = true;
 }
 // ?viewer (src/viewer.js): no hangar, menus or update checks; the place's World starts loading as soon as the code is in
 async function bootViewer() {

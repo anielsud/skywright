@@ -1,8 +1,8 @@
 // The page's side of kern/figure.cpp: a crew figure's body posed (body.js poseBody's blend) and the whole figure made on it (crew.js
 // figureGeometry). One instance: a figure is built in one go.
 import { WASM } from '../vendor/kern/figure.js';
-import { always } from './kernMod.js';
-let E0; const mod = () => (E0 ??= always('figure', WASM));
+import { always, burst } from './kernMod.js';
+let helmets = null; const mod = burst(() => { const E = always('figure', WASM); if (E && helmets) putHelmets(E, helmets); return E; });
 const put = (E, A) => { const p = E.room(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 
 // poseBody's blend: S the body (n, pos, bi, bw), dq (per bone: 8 numbers or null), segs (the segments in order, each { dq, M, src:
@@ -33,8 +33,9 @@ export function dress(n, BP, lip) {
   return out;
 }
 // the helmet models (assets/people/helmets.*), once: { meta: { road, mx, space }, pos, col, idx }
-export function helmetModels(H) {
-  const E = mod(); if (!E) return; const keep = (A) => { const p = E.halloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }, role = { shell: 0, accent: 1, visor: 2 }, L = ['road', 'mx', 'space'].map((k) => H.meta[k]), at = [0], P = []; for (const h of L) { for (const q of h.parts) P.push(role[q.role] ?? 3, MATS.indexOf(q.slot), q.v0, q.nv, q.i0, q.ni); at.push(P.length / 6); }
+export function helmetModels(H) { const had = helmets, E = mod(); helmets = H; if (E && had !== H) putHelmets(E, H); }
+function putHelmets(E, H) {
+  const keep = (A) => { const p = E.halloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }, role = { shell: 0, accent: 1, visor: 2 }, L = ['road', 'mx', 'space'].map((k) => H.meta[k]), at = [0], P = []; for (const h of L) { for (const q of h.parts) P.push(role[q.role] ?? 3, MATS.indexOf(q.slot), q.v0, q.nv, q.i0, q.ni); at.push(P.length / 6); }
   const a = [H.pos, H.col, H.idx, Int32Array.from(P)].map(keep), R = L[2].ring, p = E.halloc(32 + 13 * 8) >>> 0; new Int32Array(E.memory.buffer, p, 8).set([...a, ...at]); new Float64Array(E.memory.buffer, p + 32, 13).set([...L[0].eye, ...L[1].eye, ...R.c, ...R.n, R.r]); E.helmets(p);
 }
 

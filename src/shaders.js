@@ -56,7 +56,7 @@ export const FOG_RING = { a: new THREE.Color(0.55, 0.67, 0.82), b: new THREE.Col
 // colour by azimuth as the ring's a + b c + k c^2 + p max(c, 0)^8, and tau the whole air column's optical depth (green)
 export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125, alt: 0 }; // (alt: the height, km, it was read from; 0: not yet)
 
-// (the distances and optical depths are highp whatever the fragment shaders' precision: precision.js; in fp16 the haze
+// (the distances and optical depths are highp whatever the fragment shaders' precision; in fp16 the haze
 // over far water and land went wrong past a few km)
 // Low's vertex shaders take only FOG_LITE_GLSL (#480 round 8: the tablet's 1.337 gpu_bench, no_fog -14% of the frame while
 // fog_vs0 (the same programs, the fog's sums skipped) ~0: the cost was the programs' shape, and ~94% of every fogged vertex
@@ -642,7 +642,7 @@ export function waterMaterial(o) {
         #endif
       }`,
     fragmentShader: /* glsl */`
-      precision highp float; // (whatever the tier: its waves and foam are worked out from world positions and time, which banded in fp16: precision.js)
+      precision highp float; // (whatever the tier: its waves and foam are worked out from world positions and time, which banded in fp16)
       uniform sampler2D fineTex; uniform vec4 fineGrid; uniform mat4 projectionMatrix;
       uniform sampler2D outerTex; uniform vec2 outerOrigin; uniform float outerSize; uniform sampler2D nrm; uniform float waterLevel;
       uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyZen; uniform vec3 skyHor; uniform float amb;

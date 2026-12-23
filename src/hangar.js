@@ -18,7 +18,6 @@ import { batchAircraft, unbatchAircraft, BATCH } from './acBatch.js';
 const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skywright.flight'))?.time; return Number.isFinite(t) ? t : 10; } catch { return 10; } };
 
 const SLICE_MS = 6; // the sliced rebuild's work a frame (it runs whole steps: a step longer than this is one frame's)
-const SHADOW_HELD_MS = 250; // the sun's shadow redrawn at most this often while a part is held
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.45, depthWrite: false });
 
 export class Hangar {
@@ -49,15 +48,10 @@ export class Hangar {
   // The building, props, lighting and the view outside live in hangarEnv.js; the plane is the only thing you can pick.
   buildEnv() {
     const env = new HangarEnv(this.renderer, this.scene); this.env = env;
-    env.viewCamera = this.camera;
-    env.onChange = () => { this.envDirty = true; this.shadowsDirty(); this.needsRender = true; };
-    env.setupReflection(() => [this.markers, this.selBox, this.ghost].filter(Boolean));
+    env.onChange = () => { this.needsRender = true; };
     this.key = env.sun;
     env.setHour(flightHour());
-    this.envDirty = true;
   }
-  shadowsDirty() { if (!this.env) return; this.env.sun.shadow.needsUpdate = true; this.env.key.shadow.needsUpdate = true; }
-  bakeEnv() { this.env.bakeEnvironment([this.designGroup, this.markers, this.selBox, this.ghost].filter(Boolean)); this.envDirty = false; this.shadowsDirty(); this.needsRender = true; } // compile: no shader hitches when props come into view // (the bake drew the shadow maps without the plane)
 
   buildMarkers() {
     const g = new THREE.Group();
@@ -75,13 +69,13 @@ export class Hangar {
     this.controls.enabled = on; this.needsRender = true; this.preview.enabled = on;
     const cv = this.renderer.domElement;
     if (on) {
-      // back from a flight: re-upload the hangar a few textures per frame behind a hidden canvas, then fade it in
-      if (this.env.beginRestore()) { cv.style.transition = 'none'; cv.style.opacity = '0'; }
-      if (this.env.setHour(flightHour())) this.envDirty = true;
+      // back from a flight: faded in from the first frame drawn (update)
+      if (this.away) { this.away = false; this.fade = true; cv.style.transition = 'none'; cv.style.opacity = '0'; }
+      this.env.setHour(flightHour());
       if (rebuild) this.rebuild(); // (not at start-up: load() has just built it)
     } else {
       cv.style.transition = 'none'; cv.style.opacity = ''; // the flight shares the canvas
-      this.env.release(); // none of the hangar's GPU memory stays around during the flight
+      this.away = true;
       this.unbatch(); // (nor the vehicle's batches: activate(true) rebuilds them)
     }
   }
@@ -313,7 +307,7 @@ export class Hangar {
   // starts 400 ms after the press): spread over frames (rebuildSliced)
   fullLater() {
     clearTimeout(this.fullT);
-    const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.shadowsDirty(); this.needsRender = true; this.rebuildSliced(); };
+    const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.needsRender = true; this.rebuildSliced(); };
     this.fullT = setTimeout(later, 200);
   }
   // the vehicle's meshes gone (and their GPU memory), the group back at the origin, unturned: built there, like the
@@ -368,7 +362,6 @@ export class Hangar {
       this.designGroup.position.y = box.isEmpty() ? 2 : -box.min.y + 0.02;
     }
     this.designGroup.updateMatrixWorld(true);
-    this.shadowsDirty(); // shadows are only redrawn when something changed
     const vbox = new THREE.Box3().setFromObject(this.designGroup); if (this.stand) vbox.expandByObject(this.stand);
     this.env.setPlaneFootprint(vbox);
     this.fitOrbit(vbox);
@@ -386,7 +379,7 @@ export class Hangar {
       const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
       this.unbatch(); this.crewLod(false, true); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); } this.crewLod(true); // (the bake writes the full figures' attributes: their levels made again over them)
       g.position.y = y; g.updateMatrixWorld(true); this.batchNow(objs); // (the bake writes the meshes' cabin light: batched again from them)
-      this.shadowsDirty(); this.needsRender = true;
+      this.needsRender = true;
     }, 300);
   }
   // A held Move / Turn / Size step or a slider drag (#530): when the edit only moved, turned or sized parts (was: the
@@ -412,7 +405,6 @@ export class Hangar {
       this.stats = analyze(this.design); this.preview.attach(this.design, objs, this.stats.com); this.preview.batched(this.batch); this.placeMarkers();
       // the sun's shadow (and at Low the floor's sun bake) follow a held part 4 times a second, not every frame (a
       // whole shadow pass a frame); the release redraws it (fullLater)
-      const now = performance.now(); if (!this.holding || now - (this.shadowT || -1e9) > SHADOW_HELD_MS) { this.shadowsDirty(); this.shadowT = now; }
     }
     this.updateSelection(); this.onChange();
     this.onRebuilt(performance.now() - t0, 'move');
@@ -535,29 +527,25 @@ export class Hangar {
   }
   // Returns true when the view changed and needs drawing (the hangar only renders on demand).
   update(dt) {
-    if (this.env.restoring) {
-      if (!this.env.restoreStep()) return false;
-      const cv = this.renderer.domElement; requestAnimationFrame(() => { cv.style.transition = 'opacity 0.25s'; cv.style.opacity = ''; });
-      this.shadowsDirty(); this.needsRender = true;
+    if (this.fade) {
+      this.fade = false; this.needsRender = true; const cv = this.renderer.domElement; requestAnimationFrame(() => { cv.style.transition = 'opacity 0.25s'; cv.style.opacity = ''; });
     }
     if (this.controls.update()) this.needsRender = true;
     const moving = this.preview.update(dt); if (moving) this.needsRender = true; // (the control check moves surfaces and crew)
     if (this.env.clampCamera(this.camera, this.controls.target)) this.needsRender = true; // walls, office block
     if (this.updateNear()) this.needsRender = true;
-    if (this.envDirty && !this.env.loading && this.env.tier) this.bakeEnv();
     if (this.oldBatch && !this.job) { unbatchAircraft(this.oldBatch); this.oldBatch = null; } // (finishSliced: drawn once since)
     else if (this.crewLodLater) { this.crewLodLater = false; this.crewLod(true); }
     if (this.job) this.stepSliced(); // (the full rebuild after an edit, a slice a frame: it redraws when swapped in)
     if (this.env.animating) { this.env.update(dt); this.needsRender = true; } // Ultra: dust in the sunbeams
     if (moving && this.selBox.visible) this.updateSelection(); // (follows a moving part; a still one needs no redraw: it kept the hangar drawing every frame while anything was selected)
     if (this.placing && this.ghost?.visible) { ghostMat.opacity = 0.35 + Math.sin(performance.now() / 200) * 0.15; this.needsRender = true; }
-    const r = this.env.bakeSun(this.needsRender) || this.needsRender; this.needsRender = false; // (Low: the floor's sun texture after the sun's shadow map was redrawn: hangarEnv.js)
+    const r = this.needsRender; this.needsRender = false;
     return r;
   }
   /* (the frame-rate governor calls this on every resolution step with the same tier: the lighting is re-baked only when the tier changes, #717) */
-  setQuality(tier) { if (tier !== this._tier) { this._tier = tier; this.env.setTier(tier); this.envDirty = true; } this.needsRender = true; }
+  setQuality(tier) { if (tier !== this._tier) { this._tier = tier; this.env.setTier(tier); } this.needsRender = true; }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.controls.maxDistance = Math.max(30, this.fitDistance() * 2.5); this.needsRender = true; }
-  render() { this.renderer.render(this.scene, this.camera); }
 }
 
 // Each part's design entry less where it is, how it is turned and its size (moveParts): equal keys before and after an

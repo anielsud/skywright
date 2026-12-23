@@ -820,14 +820,6 @@ export class World {
       const y = -Math.round(sink * d); // (whole metres: matrices made again only while it moves)
       if (g && g.position.y !== y) { g.position.y = y; g.updateMatrix(); g.updateMatrixWorld(true); }
     }
-    if (!this.highHooked) {
-      this.highHooked = true; const hid = [];
-      this.scene.onBeforeRender = () => {
-        if (!this.high) return;
-        for (const o of [this.towns?.group, this.roadGroup, this.flora?.group, this.marina?.group, this.pad?.group, this.destruct?.group, ...(this.highHideExtra || []), ...(this.farGone ? [this.towns?.city?.far?.group, this.flora?.canopy?.group] : [])]) if (o?.visible) { o.visible = false; hid.push(o); }
-      };
-      this.scene.onAfterRender = () => { for (const o of hid) o.visible = true; hid.length = 0; };
-    }
   }
 
   // ---------------- sky / light ----------------
@@ -843,16 +835,8 @@ export class World {
     sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
     this.sky = sky; this.scene.add(sky);
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
-    this.sun.castShadow = this.q.shadows;
-    this.sun.shadow.mapSize.set(this.q.shadowSize, this.q.shadowSize);
-    const sc = this.sun.shadow.camera; sc.left = sc.bottom = -60; sc.right = sc.top = 60; sc.near = 1; sc.far = 1500;
-    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05;
     this.scene.add(this.sun); this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbcd6ff, 0x5a5040, 0.8); this.scene.add(this.hemi);
-    this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envScene = new THREE.Scene();
-    this.envSky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMaterial(this.atmo.texture, { env: true })); this.envScene.add(this.envSky);
-    this.envGround = new THREE.Mesh(new THREE.CircleGeometry(45, 16), new THREE.MeshBasicMaterial({ color: 0x40453a })); this.envGround.rotation.x = -Math.PI / 2; this.envGround.position.y = -2; this.envScene.add(this.envGround);
     loadMoonTexture(); // the moon is drawn by the sky dome (src/moon.js)
     // overcast deck: a lumpy ceiling from below, a sunlit cloud sea from above
     const dm = deckMaterial(cloudNoiseTexture());
@@ -961,8 +945,8 @@ export class World {
     const cirrus = this.q.cirrus === false || this.skyLite ? 0 : (W.cirrus ?? 0);
     const sunLit = sunCol.clone().multiplyScalar(1.1 * smoothstep(-0.1, 0.05, el) * (1 - dark * 0.7) + 0.03);
     const cirrusAmb = zen.clone().multiplyScalar(0.7).add(hz.clone().multiplyScalar(0.35));
-    for (const m of [this.sky.material, this.envSky.material]) {
-      const u = m.uniforms;
+    {
+      const u = this.sky.material.uniforms;
       u.sunDir.value.copy(this.sunDir); u.sunDisc.value.copy(disc); u.cirrus.value = cirrus;
       u.cirrusLit.value.copy(sunLit); u.cirrusAmb.value.copy(cirrusAmb);
       u.stars.value = (1 - smoothstep(-0.25, 0.02, el)) * (1 - dark) * (1 - 0.45 * moonK); // a bright moon washes out the faint stars
@@ -979,8 +963,6 @@ export class World {
       MOON_U.moonGlow.value.copy(MOON_U.moonCol.value).multiplyScalar(0.05 * (1 - day) * mPh.frac * (0.6 + 0.4 * (W.haze ?? 1)));
       MOON_U.moonSky.value.copy(moonSky);
     }
-    // reflections under an overcast sky see the grey cloud base, not the blue sky above it
-    this.envSky.material.uniforms.grey.value = W.cover * 0.9; this.envSky.material.uniforms.greyCol.value.copy(fogC).multiplyScalar(1.1);
     this.sky.material.uniforms.greyCol.value.copy(fogC); this.sky.material.uniforms.grey.value = this.weatherId === 'fog' ? 0.6 : 0;
     // overcast deck
     const deckOp = W.cover;
@@ -1036,35 +1018,11 @@ export class World {
     u.value.set(f(L.r, 0), f(L.g, 1), f(L.b, 2), 1 + ((g.sat ?? 1) - 1) * day);
     this.detailU.rockSun?.value.set(this.sunDir.x, this.sunDir.y, this.sunDir.z, day); // (shaders.js rockBands: walls in shade)
   }
+  // the light a shiny surface reflects: the sky's horizon, its zenith and the ground (shaders.js FOG.envLite*, the core's envLite slots)
   updateEnv() {
-    if (!this.envDirty) return;
-    this.envDirty = false;
-    this.envGround.material.color.copy(this.hemi.groundColor).multiplyScalar(0.6);
-    // (applyLighting marks it dirty every time, but often nothing it draws changed: the relight after a lightning flash,
-    // and the first update of every flight, a vehicle swapped into a kept World too. The bake is a cube render plus
-    // blur passes, seconds on a software GPU: skip it when its inputs are the ones it was made from.)
-    const key = this.envKey(), ei = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev);
-    if (this.leanLook) {
-      // Low (#480; New mode at every tier): no environment map, its sky-and-ground stand-in (shaders.js FOG.envLiteK) from the colours it is drawn from.
-      // (scene.userData.envPrev: what it would be, for gpuBench.js's env_prev variant, baked once on first use there)
-      this.scene.environment = null; this.scene.environmentIntensity = ei;
-      FOG.envLiteK.value = ei; FOG.envLiteHz.value.copy(this.atmo.horizon); FOG.envLiteZen.value.copy(this.atmo.zenith); FOG.envLiteGnd.value.copy(this.envGround.material.color);
-      this.scene.userData.envPrev = () => { if (this.envBaked !== key || !this.envRT) { this.envBaked = key; this.envRT?.dispose(); this.envRT = this.pmrem.fromScene(this.envScene, 0.02, 0.1, 200); } return this.envRT.texture; };
-      return;
-    }
-    if (this.envRT && key === this.envBaked) { this.scene.environmentIntensity = ei; return; }
-    this.envBaked = key;
-    if (this.envRT) this.envRT.dispose();
-    this.envRT = this.pmrem.fromScene(this.envScene, 0.02, 0.1, 200);
-    this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = ei;
-  }
-  // What the reflection environment is drawn from: the env sky's uniforms (with the sky LUT's sun and haze) and the ground's colour
-  envKey() {
-    const v = (x) => (x == null || typeof x !== 'object' ? x : x.isTexture ? `${x.uuid}:${x.version}` : x.toArray ? x.toArray() : null);
-    const U = this.envSky.material.uniforms, out = [this.atmoKey, this.envGround.material.color.toArray()];
-    for (const k of Object.keys(U).sort()) out.push(k, v(U[k].value));
-    return JSON.stringify(out);
+    if (!this.envDirty) return; this.envDirty = false;
+    /* (the scene's too: the lamps and lit windows read the night from it, navLights.js, planeMaterials.js) */
+    this.scene.environmentIntensity = FOG.envLiteK.value = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev); FOG.envLiteHz.value.copy(this.atmo.horizon); FOG.envLiteZen.value.copy(this.atmo.zenith); FOG.envLiteGnd.value.copy(this.hemi.groundColor).multiplyScalar(0.6);
   }
 
   // ---------------- runway & airport ----------------
@@ -1439,7 +1397,6 @@ export class World {
     const tgt = camera.userData.focus || camera.position;
     this.sun.target.position.copy(tgt);
     this.sun.position.copy(tgt).addScaledVector(this.lightDir, 600);
-    this.sun.shadow.camera.updateProjectionMatrix();
     this.deck.position.x = camera.position.x - (camera.position.x % 4000); this.deck.position.z = camera.position.z - (camera.position.z % 4000);
     this.deck2.position.x = this.deck.position.x; this.deck2.position.z = this.deck.position.z;
     // cloud layers drift with the wind
@@ -1507,12 +1464,9 @@ export class World {
     this.towns?.city?.free(); this.towns?.grid?.free?.(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
-    this.envScene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the reflection environment's own sky and ground: not in the flight scene, so nothing else frees them, #213)
-    if (this.envRT) this.envRT.dispose();
-    this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
-    this.scene.environment = null; this.scene.fog = null; if (this.highHooked) this.scene.onBeforeRender = this.scene.onAfterRender = () => {}; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
+    this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0;
   }
 }
