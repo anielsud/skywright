@@ -1,22 +1,6 @@
-// The bubble canopy's cockpit (ck_bubble detail, called from partDetail.cockpitBuild): a single-seat sport plane's
-// office under the glass, assembled from photos of real ones (Extra 300 / 330LX, Van's RV-6 / RV-8, Pitts S-2, CAP 10):
-//   - a black anti-glare glareshield following the canopy's base forward to the windscreen, with a padded roll along
-//     its edge and a whiskey compass on top;
-//   - under it a full-width instrument panel with an arched top: the six-pack (airspeed, attitude, altimeter / turn
-//     coordinator, heading, vertical speed) on the left, a moving-map screen and a com radio in the middle, tach,
-//     manifold pressure, a g-meter and the small engine gauges on the right; a key switch and a row of toggles, the
-//     push-pull prop / mixture / carb heat knobs and the circuit breakers along the bottom (all drawn in one texture
-//     atlas, with real bezels, toggles, knobs and key standing off it);
-//   - side consoles along both walls at hip height: the throttle quadrant (the crew's throttle stands in it), the fuel
-//     selector and the trim wheel on the left, a padded armrest on the right;
-//   - tuck-and-roll leather side panels under an aluminium canopy rail, a ribbed rubber floor mat (these follow the
-//     tub the canopy gets on whatever body it is seated on: skinBlend calls userData.tubFit);
-//   - the composite seat with leather cushions, a pleated back, a headrest and the harness (shoulder straps through
-//     slots in the back, lap belt anchors), on its rails.
-// Proportions: the cockpit is built round the crew's seat point (the pilot is a 0.8 scale figure); the panel's
-// gauges are sized like real 3 1/8" and 2 1/4" instruments on that scale.
-// Cost: about 7.5k triangles at full detail (lv 2) in 4 materials (the atlas, leather, matte black and the kit
-// fittings, which planeDetail merges into the one kit material); traffic (lv 1) skips the small fittings.
+// The bubble canopy's cockpit: its materials and its panel's picture, by name for the model (partModels.js; what is built
+// with them: tools/models/parts/bubble.mjs), and what waits for the body it is seated on: fitTub(), its consoles and side
+// panels fitted to the tub (skinBlend.js).
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { RELIEF_K } from './materialMerge.js';

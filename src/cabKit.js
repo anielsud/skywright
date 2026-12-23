@@ -1,4 +1,4 @@
-// Cab kit: the small furniture of enclosed cabs (the monster truck's cab, the fireboat's wheelhouse, the helicopter's
+// Cab kit's materials and pictures (what is built with them: tools/models/parts/cabkit.mjs): the small furniture of enclosed cabs (the monster truck's cab, the fireboat's wheelhouse, the helicopter's
 // bubble), taken from what real ones carry: instrument faces, screens, radios and switch panels, all drawn on one
 // texture atlas so a whole dashboard is one material (one draw call, a little self-lit like a real backlit panel);
 // gauges with bezels, toggle switches and knobs as geometry where the eye goes; a racing containment seat, harness

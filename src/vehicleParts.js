@@ -9,12 +9,6 @@ import { V, pipe } from './partDetail.js';
 import * as CK from './cabKit.js';
 import { heliShellM } from './partMaterials.js';
 
-// ---------- a boxy body: rounded-rectangle (superellipse) sections lofted along Z ----------
-
-// ---------- wheels ----------
-
-// ---------- body builders ----------
-
 export const hbox = (w, h, d, x, y, z) => { const q = new THREE.BoxGeometry(w, h, d); q.translate(x, y, z); return q; };
 const roll = (r, L, m, along = 'y') => { const g = new THREE.CapsuleGeometry(r, Math.max(0.001, L - 2 * r), 2, 8); if (along === 'x') g.rotateZ(Math.PI / 2); if (along === 'z') g.rotateX(Math.PI / 2); return m ? g.applyMatrix4(m) : g; };
 // The two-seat crew bay of a helicopter cabin: seats (on seatGeo's surfaces at (+-0.3, sy, sz)) on boxes down to the

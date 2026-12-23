@@ -1,19 +1,5 @@
-// Jet cockpit furniture: the fighter canopy's cockpit (partDetail.cockpitBuild 'ck_fighter', after the F-16 / Hawk /
-// L-39) and the tandem canopy's two stations (supersonicParts.tandemCanopy, after the SR-71's pilot and RSO cockpits).
-// Assembled from what the real ones have (museum photos on Wikimedia Commons):
-//   - an ejection seat: padded back and pan, the head box (parachute) on top with its headrest pad, side plates, the
-//     catapult rails behind, the survival-kit pan under the cushion (a fighter's), the yellow/black firing handles (a
-//     face-curtain loop on the head box, the seat-pan handle between the knees);
-//   - side consoles shaped to the tub, their tops covered in switch panels (knobs, toggles, legends, Dzus fasteners);
-//     the side-stick on its raised mount and the forearm's armrest (fighter); the throttle quadrant is crew.js's;
-//   - the instrument panel: MFDs in their bezels, the up-front control panel (keypad), standby gauges, caution lights,
-//     side wings angled to the pilot with the landing-gear handle, the glare shield with its padded lip, the HUD's body
-//     and combiner (fighter); the SR-71's black panel dense with round gauges, the triple display, its periscope; the
-//     RSO's own panel with the big round viewsight;
-//   - the mirrors on the canopy bow, a bulkhead and avionics deck behind the seat (fighter).
-// The pictures (panels, screens, dials, legends) are one canvas atlas on one material, so all of it costs one draw call;
-// the knobs and toggles that stand off them are small kit-material pieces in the near bag (hidden beyond a few dozen
-// metres, and not built at all for traffic). Every seat, control and obstacle is declared for crew.js.
+// The pictures of the jet cockpits (the fighter's and the tandem canopy's): panels, screens, dials and legends on one
+// canvas atlas and one material, by name for the models (partModels.js). What is built with them: tools/models/parts/jet.mjs.
 import { grainK } from './pixelK.js';
 import * as THREE from 'three';
 import { FOG } from './shaders.js';
