@@ -202,7 +202,7 @@ export function run({ presets, random = 20, seed = 7 } = {}) {
 // with meshcheck, riders and gvision, and a random, fitting or bike build its design with meshcheck's case of the same
 // name ('design:<name>'), so the crew postures that worker solved for the first are kept for the second.
 // SKY_COCKPIT_RANDOM / SKY_COCKPIT_SEED: cockpitcheck.py's --random / --seed.
-export const nodeSuite = { files: ['src/stations.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/partDetail.js', 'src/parts.js', 'src/cockpit*.js', 'src/interior.js', 'src/aircraft.js', 'src/planeDetail.js', 'src/cabinLight.js', 'tools/test/cockpitcheck.js', 'tools/test/meshcheck.js'], headless: false };
+export const nodeSuite = { files: ['src/stations.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/partDetail.js', 'src/parts.js', 'src/cockpit*.js', 'src/interior.js', 'src/aircraft.js', 'src/planeDetail.js', 'src/cabinLight.js', 'src/cabinK.js', 'vendor/kern/cabin.js', 'tools/test/cockpitcheck.js', 'tools/test/meshcheck.js'], headless: false };
 const opts = () => ({ random: +(process.env.SKY_COCKPIT_RANDOM ?? 20), seed: +(process.env.SKY_COCKPIT_SEED ?? 7) });
 let list = null;
 const designList = (presets) => (list ??= designs(presets, opts().random, opts().seed));

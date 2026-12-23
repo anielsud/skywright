@@ -100,14 +100,18 @@ export function interiorOf(obj) {
   return { f, box, regions: live };
 }
 
+// an interior's numbers for the compiled code (kern/interior.h): d (its regions' shapes in a row; wide: a tub's most points), its box and the two margins
+export function numbersOf(I) {
+  const d = [I.regions.length], b = I.box; let wide = 0; for (const r of I.regions) { d.push(r.length); for (const f of r) { for (const v of f.rec) d.push(v); if (f.rec[0] === 3) wide = Math.max(wide, f.rec[8]); } }
+  return { d, wide, bx: [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, MARGIN, WELL_SLACK] };
+}
 // The interior in compiled code (kern/cut.cpp): its instance, the record's address, null without
 let CUT; const CUT_ROOM = 24e6; // (an instance past this size isn't kept for the next design)
 function record(I) {
   const E = !KMOD.on ? null : CUT && CUT.memory.buffer.byteLength < CUT_ROOM ? CUT : (CUT = instance('cut', WASM)); if (!E) return null;
-  const d = [I.regions.length]; let wide = 0; for (const r of I.regions) { d.push(r.length); for (const f of r) { for (const v of f.rec) d.push(v); if (f.rec[0] === 3) wide = Math.max(wide, f.rec[8]); } }
-  if (wide) E.section(wide); const at = putIn(E, Float64Array.from(d)), p = E.halloc(80) >>> 0, b = I.box;
-  new Float64Array(E.memory.buffer, p, 8).set([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, MARGIN, WELL_SLACK]); new Int32Array(E.memory.buffer, p + 64, 2).set([at, d.length]);
-  return { E, p, rec: Float64Array.from([...d, b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]), free() { E.hfree(at); E.hfree(p); E.atrim(); } };
+  const { d, wide, bx } = numbersOf(I); if (wide) E.section(wide); const at = putIn(E, Float64Array.from(d)), p = E.halloc(80) >>> 0;
+  new Float64Array(E.memory.buffer, p, 8).set(bx); new Int32Array(E.memory.buffer, p + 64, 2).set([at, d.length]);
+  return { E, p, rec: Float64Array.from([...d, ...bx.slice(0, 6)]), free() { E.hfree(at); E.hfree(p); E.atrim(); } };
 }
 // (for the tests: the depths at points [x, y, z, ...])
 export function depthsOf(I, pts) { const K = record(I); if (!K) return null; const { E } = K, a = putIn(E, Float64Array.from(pts)), o = E.halloc(pts.length / 3 * 8) >>> 0; E.depths(K.p, a, pts.length / 3, o); const r = new Float64Array(E.memory.buffer, o, pts.length / 3).slice(); E.hfree(o); E.hfree(a); K.free(); return r; }

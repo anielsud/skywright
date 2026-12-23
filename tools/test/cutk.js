@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { KMOD } from '../../src/kernMod.js';
 import { interiorOf, depthsOf } from '../../src/interior.js';
 import { buildDesign } from '../../src/hangar.js';
-export const nodeSuite = { files: ['src/interior.js', 'src/obstacles.js', 'src/kernMod.js', 'src/kept.js', 'src/simplifyK.js', 'kern/cut.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/cut.js', 'src/planeDetail.js', 'src/design.js', 'tools/test/cutk.js'] };
+export const nodeSuite = { files: ['src/interior.js', 'src/obstacles.js', 'src/kernMod.js', 'src/kept.js', 'src/simplifyK.js', 'kern/cut.cpp', 'kern/interior.h', 'kern/simd.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/cut.js', 'src/planeDetail.js', 'src/design.js', 'tools/test/cutk.js'] };
 const KINDS = ['Kestrel', 'Twin Pod', 'Dragonfly', 'Chomper', 'Hornet', 'Fireboat', 'Dune Buggy']; // (tubes, tubs, walls and boxes, cockpits set into each other; all 22 presets passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })); }
 const build = (d) => { const root = new THREE.Group(), t0 = performance.now(); buildDesign(structuredClone(d), root); root.updateMatrixWorld(true); const ms = []; root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes.position) ms.push(o); }); return { root, ms, t: performance.now() - t0 }; };

@@ -32,7 +32,8 @@ jobs:
           SOLVER="$(cat src/crewK.js src/crew.js src/body.js src/obstacles.js kern/crew.h assets/people/* | sha1sum | cut -c1-10)"
           sed -i "s/^export const SOLVER = .*/export const SOLVER = '${SOLVER}';/" src/version.js
           # the cabin lighting bake's version: bakes each device keeps (src/cabinLight.js) stay valid until it changes
-          LIGHT="$(cat src/cabinLight.js src/interior.js | sha1sum | cut -c1-10)"
+          # (vendor/kern/cabin.js: the compiled bake, which also carries the hash of kern/cabin.cpp and every header it uses; the kern suite checks it's today's)
+          LIGHT="$(cat src/cabinLight.js src/cabinK.js src/interior.js kern/cabin.cpp kern/interior.h vendor/kern/cabin.js | sha1sum | cut -c1-10)"
           sed -i "s/^export const LIGHT = .*/export const LIGHT = '${LIGHT}';/" src/version.js
           # the cockpit views' version: which cabin linings cover the windows (baked below, and kept by each device) stays valid until it changes
           VIEWS="$(cat src/stations.js | sha1sum | cut -c1-10)"
