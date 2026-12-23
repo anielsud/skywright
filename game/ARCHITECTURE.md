@@ -126,13 +126,12 @@ Order, each one shipped by itself:
    flames, discs, clipped legs) and says what is seen. The hangar's control
    check moves its vehicle with the same tree, over a stand-in for the numbers. The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
-
-## Order
-
    A vehicle being built has one module and one memory (`kern/works.cpp`, `src/worksK.js`): its parts' shapes are unpacked into
    it, and joining, fitting, cutting, thinning and painting read each shape where the step before left it. JavaScript holds a
    shape as a three.js attribute whose array is looked up each time, since a view of the memory is dead once that has grown
    (the Node tests end every view after every call, so holding on to one fails every time).
+
+## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then what a vehicle's build works out on the device (its crew, the light in its cabin, its parts joined), then stored parts, then the rest.
 Stored parts come late because they save code, not time: over the 22 stock vehicles the parts' own builders are about 3.5% of a build.
