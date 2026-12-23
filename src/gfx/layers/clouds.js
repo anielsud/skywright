@@ -124,7 +124,7 @@ registerLayer({
   update(ctx, { camera }) {
     const D = ctx.decks, g = ctx.gfx, A = D.world.atmo;
     if (A) { /* (as the sky layer picks its dome's table: src/gfx/layers/sky.js) */
-      const high = A.bakedAlt !== 0.6, key = (high ? 'h' : 'g') + A.gGen + '|' + (high ? A.bakeN : '');
+      const high = A.at !== 0.6, key = (high ? 'h' : 'g') + A.gen + '|' + (high ? A.bakes : '');
       if (key !== D.lutKey) { D.lutKey = key; g.viewLayers(high ? BITS.offscreenHigh : BITS.offscreen, D.lutView); g.renderView(D.lutView, 'once'); D.bakes++; }
     }
     const ds = D.list.map((e) => e.d);

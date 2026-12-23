@@ -12,6 +12,8 @@ import { buildingMaterial, C } from './buildings.js';
 import { MeshW } from './realCity.js';
 import { toLocal } from './realworld.js';
 import { BridgeDetail } from './bridgeDetail.js';
+import { setLook } from './matLook.js';
+import { FOG } from './shaders.js';
 
 const STEEL = { 'Manhattan Bridge': 0x7f9cba, 'Williamsburg Bridge': 0xa89a90, 'George Washington Bridge Upper Level': 0xa8acb0, 'Robert F. Kennedy Bridge': 0xb8b0a0, 'Queensboro Bridge': 0xb0a898 };
 
@@ -230,8 +232,8 @@ export class Landmarks {
     // the scan, nearest level of detail first; facing -Z in the model
     // (at night floodlit: an emissive glow in the scan's own colours, so the copper stays green and the granite pale)
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, metalness: 0.06, emissive: 0xffffff, emissiveIntensity: 0 }), lod = new THREE.LOD();
-    mat.onBeforeCompile = (sh) => { THREE.Material.prototype.onBeforeCompile.call(mat, sh); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= diffuseColor.rgb;'); };
-    mat.customProgramCacheKey = () => 'liberty-flood'; this.flood = mat;
+    setLook(mat, 'liberty-flood', [FOG]);
+    this.flood = mat;
     [0, 450, 1600].forEach((d, i) => { const src = model.getObjectByName('lod' + i); if (!src) return; const m = src.clone(); m.material = mat; m.castShadow = i < 2 && W.qBase === 'high'; m.receiveShadow = true; lod.addLevel(m, d); });
     lod.position.set(x, y0, z); lod.rotation.y = Math.atan2(-fx, -fz); lod.name = 'liberty'; lod.updateMatrixWorld(true);
     this.group.add(lod);

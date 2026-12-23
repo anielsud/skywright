@@ -4,8 +4,8 @@
 // longitude), the cumulus and overcast become a sea of cloud seen from above, and the haze below takes the real air
 // column between us and the ground. Below 5 km none of it runs: update() returns straight away and nothing is changed.
 import * as THREE from 'three';
-import { PLANET, PLANET_R, CLOUD_SEA_GLSL, PLANET_LIGHT_GLSL, Atmosphere, cloudNoiseTexture } from './sky.js';
-import { FOG, FOG_GLSL } from './shaders.js';
+import { PLANET, PLANET_R, Atmosphere, cloudNoiseTexture } from './sky.js';
+import { FOG } from './shaders.js';
 import { smoothstep } from './noise.js';
 import { MOON_U } from './moon.js';
 
@@ -49,25 +49,7 @@ export class SpaceView {
     this.sheetU = U;
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false,
-      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */`
-        uniform sampler2D noiseTex; uniform vec2 off; uniform float cov; uniform float alpha; uniform vec3 sunDir; uniform vec3 sunLight; uniform vec3 planetAmb; uniform vec3 fogColor;
-        varying vec3 vW;
-        ${CLOUD_SEA_GLSL}
-        ${PLANET_LIGHT_GLSL}
-        ${FOG_GLSL}
-        void main() {
-          float c = cloudSea(noiseTex, vW.xz, off, cov);
-          float a = c * alpha;
-          if (a < 0.004) discard;
-          // a little relief: thicker cloud is brighter on top, thin edges let the shade through
-          vec3 col = vec3(0.8) * planetIrr(sunDir.y, sunLight, planetAmb) * (0.8 + 0.25 * c);
-          col = applyHeightFog(col, vW, fogColor);
-          gl_FragColor = vec4(col, a);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    }));
+      }));
     this.sheet.frustumCulled = false; this.sheet.visible = false; this.sheet.renderOrder = 3;
     world.scene.add(this.sheet);
   }

@@ -3,10 +3,9 @@
 //
 //   build side   unchanged and shared: World.buildSky / applyLighting (src/world.js: sun and moon, weather, the
 //                Atmosphere's parameters, the Classic sky material's uniforms, FOG), src/sky.js Atmosphere
-//   Classic      unchanged: three bakes the table (Atmosphere.bake) and reads two rows back (Atmosphere.readBack)
 //   New          this layer. The table is baked by the core: a full-screen triangle (gfx/materials/sky_lut.mat, the
 //                same sums as sky.js LUT_FRAG) on the offscreen layer bit, drawn by a view of its own into a 192x320
-//                RGBA16F target, once each time the light changes (Atmosphere.gGen: a new sun or haze). The two rows the
+//                RGBA16F target, once each time the light changes (Atmosphere.gen: a new sun or haze). The two rows the
 //                CPU side needs (sky.js READ_ROWS) come back through the core's readback (a frame later); they go
 //                through the same sums as Classic's (Atmosphere.takeRows: horizon, zenith, the fog ring), and the
 //                World's lighting is applied again with them (World.applyLighting: the fog colour, so the clear colour,
@@ -101,10 +100,10 @@ registerLayer({
   update(ctx, { camera, n }) {
     const S = ctx.sky, g = ctx.gfx, A = S.world.atmo, t0 = performance.now();
     // the table, again when the light changed: baked this frame, its two rows read back (they arrive a frame later)
-    if (A.gGen !== S.gen) {
-      S.gen = A.gGen; const gen = S.gen, u = A.mat.uniforms;
-      g.setParam(S.lutMi, 'sunHaze', 'float4', [u.sunDir.value.x, u.sunDir.value.y, u.sunDir.value.z, u.haze.value]);
-      g.setParam(S.lutMi, 'expAlt', 'float4', [u.exposure.value, 0.6, 0, 0]); /* (the CPU side's colours are the sky seen from the ground: Atmosphere.update) */
+    if (A.gen !== S.gen) {
+      S.gen = A.gen; const gen = S.gen;
+      g.setParam(S.lutMi, 'sunHaze', 'float4', [A.sunDir.x, A.sunDir.y, A.sunDir.z, A.haze]);
+      g.setParam(S.lutMi, 'expAlt', 'float4', [A.exposure, 0.6, 0, 0]); /* (the CPU side's colours are the sky seen from the ground: Atmosphere.update) */
       g.renderView(S.view, 'once'); S.bakes++;
       const rows = [READ_ROWS.horizon, READ_ROWS.zenith];
       Promise.all(rows.map((y) => g.readback(S.target, 0, y, W_LUT, 1))).then((got) => {
@@ -121,25 +120,25 @@ registerLayer({
       });
     }
     // up high: the dome's table again from the camera's height whenever the World bakes one there (space.js). The same
-    // table gives Low's haze from high up (shaders.js LITE_SPACE, Atmosphere.readGround / fitGround): one row looking
+    // table gives Low's haze from high up (shaders.js LITE_SPACE, Atmosphere.fitGround): one row looking
     // down, read back from each bake 4 km up or more, and after each change of light once from 20 km (while the dome
     // doesn't use this table: on the ground; up high the next bake there reads it)
-    const highUp = A.bakedAlt !== 0.6, u = A.mat.uniforms, sun = u.sunDir.value;
+    const highUp = A.at !== 0.6, sun = A.sunDir;
     const bakeHigh = (alt) => {
-      g.setParam(S.high.mi, 'sunHaze', 'float4', [sun.x, sun.y, sun.z, u.haze.value]);
-      g.setParam(S.high.mi, 'expAlt', 'float4', [u.exposure.value, alt, 0, 0]);
+      g.setParam(S.high.mi, 'sunHaze', 'float4', [sun.x, sun.y, sun.z, A.haze]);
+      g.setParam(S.high.mi, 'expAlt', 'float4', [A.exposure, alt, 0, 0]);
       g.renderView(S.high.view, 'once'); S.bakes++;
       if (alt < 4) return;
-      const gen = A.gGen, sa = Math.atan2(sun.z, sun.x);
+      const gen = A.gen, sa = Math.atan2(sun.z, sun.x);
       g.readback(S.high.target, 0, READ_ROWS.ground, W_LUT, 1).then((r) => {
-        if (S.disposed || gen !== A.gGen) return; /* (the light has changed since: its own reading follows) */
+        if (S.disposed || gen !== A.gen) return; /* (the light has changed since: its own reading follows) */
         A.fitGround({ buf: r.data, w: W_LUT, alt, sa }, LITE_SPACE); S.gReads++;
       });
     };
-    if (highUp && A.bakeN !== S.bakeN) bakeHigh(A.bakedAlt);
-    else if (!highUp && A.gGen !== S.primed) bakeHigh(20);
-    if (!highUp || A.bakeN !== S.bakeN) S.primed = A.gGen;
-    S.bakeN = A.bakeN;
+    if (highUp && A.bakes !== S.bakeN) bakeHigh(A.at);
+    else if (!highUp && A.gen !== S.primed) bakeHigh(20);
+    if (!highUp || A.bakes !== S.bakeN) S.primed = A.gen;
+    S.bakeN = A.bakes;
     const lut = highUp ? S.high : S.ground;
     if (S.domeLut !== lut) { S.domeLut = lut; SKY_TABLE.tex = lut.tex; for (const m of [S.mi, S.miSpace, S.miMelt]) g.setTexture(m, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
     // the dome, and from high up the planet's program (1) and the land melting into it (2); each sent what differs from what it has

@@ -118,19 +118,6 @@ export function makeAtlas() {
   return { tex, R };
 }
 // ---------- sky ----------
-const SKY_FRAG = /* glsl */`
-  uniform vec3 sunDir; uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunCol; uniform float night;
-  varying vec3 vDir;
-  float h21(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-  void main() {
-    vec3 d = normalize(vDir); float e = max(d.y, 0.0);
-    vec3 c = mix(horizon, zenith, pow(e, 0.45));
-    float s = max(dot(d, sunDir), 0.0);
-    c += sunCol * (pow(s, 900.0) * 40.0 + pow(s, 12.0) * 0.25 + pow(s, 3.0) * 0.05 * (1.0 - e));
-    if (night > 0.0) { vec3 q = floor(d * 420.0); float st = step(0.9975, h21(q)) * night * smoothstep(0.02, 0.2, d.y); c += vec3(st * 1.5); }
-    if (d.y < 0.0) c = horizon * 0.8;
-    gl_FragColor = vec4(c, 1.0);
-  }`;
 
 // ---------- the floor: tiled concrete + painted lines / stains (decal) + baked light pools and AO, and the planar reflection ----------
 export class HangarEnv {
@@ -196,7 +183,7 @@ export class HangarEnv {
     // sky dome
     this.skyU = { sunDir: { value: new THREE.Vector3(0, 1, 0) }, zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, night: { value: 0 } };
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false,
-      vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: SKY_FRAG }));
+      }));
     // drawn after everything opaque, depth tested (#530, as the flight's ground, #546): it shades only where it shows
     // (the door, the skylights), not under the whole hangar first (2.2 M of the frame's ~5 M fragments at 1920x1155)
     sky.renderOrder = 5; sky.frustumCulled = false; this.root.add(sky); this.sky = sky;
@@ -324,19 +311,12 @@ export class HangarEnv {
   buildShafts() {
     const mat = new THREE.ShaderMaterial({
       uniforms: { tint: { value: new THREE.Color() } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-      vertexShader: 'attribute float fade; varying float vF; varying vec3 vW; void main(){ vF = fade; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: 'uniform vec3 tint; varying float vF; varying vec3 vW; void main(){ float n = 0.75 + 0.25 * sin(vW.x * 0.9 + vW.z * 0.6) * sin(vW.y * 1.3 - vW.x * 0.4); gl_FragColor = vec4(tint * vF * n, 1.0); }',
-    });
+      });
     this.shaftMat = mat; this.shafts = new THREE.Mesh(new THREE.BufferGeometry(), mat); this.shafts.frustumCulled = false; this.shafts.renderOrder = 5; this.root.add(this.shafts);
     // dust motes (Ultra): positions inside the shafts, drifting in the vertex shader
     this.dustMat = new THREE.ShaderMaterial({
       uniforms: { time: { value: 0 }, tint: { value: new THREE.Color() }, scale: { value: 600 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-      vertexShader: `uniform float time; uniform float scale; attribute float seed; varying float vA;
-        void main(){ vec3 p = position + vec3(sin(time * 0.13 + seed * 17.0), sin(time * 0.07 + seed * 5.0) * 0.6 - 0.15 * fract(time * 0.01 + seed), cos(time * 0.11 + seed * 11.0)) * 0.35;
-          vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(scale * (0.008 + 0.008 * fract(seed * 7.3)) / -mv.z, 1.0, 3.5);
-          vA = 0.5 + 0.5 * sin(time * 0.5 + seed * 40.0); }`,
-      fragmentShader: 'uniform vec3 tint; varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(d)); gl_FragColor = vec4(tint * a * vA, 1.0); }',
-    });
+      });
     this.dust = new THREE.Points(new THREE.BufferGeometry(), this.dustMat); this.dust.frustumCulled = false; this.dust.renderOrder = 6; this.root.add(this.dust);
   }
   shaftGeometry(dir) { // dir: unit vector pointing from the scene towards the sun

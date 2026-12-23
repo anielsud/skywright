@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { MOTOR, isMotor, motorRpm } from './motorSound.js';
 import { TINTED } from './materialMerge.js';
 import * as SCREENS from './liveScreens.js';
+import { lookKey, setLook } from './matLook.js';
 
 // ---------- what the instruments read ----------
 // The rest state (in the hangar, and how a panel is built): engine off, standing still, level, heading north.
@@ -106,9 +107,8 @@ function liveMaterial(base, basic) {
   m = tint(base.clone()); m.vertexColors = true; _mats.set(base, m); TINTED.set(m, base); return m;
 }
 function tint(m) {
-  const prev = m.onBeforeCompile, key = m.customProgramCacheKey?.() ?? '';
-  m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance *= vColor.rgb;\n#endif'); };
-  m.customProgramCacheKey = () => key + '|live'; m.userData.live = true; return m;
+  setLook(m, lookKey(m) + '|live', [], { tint: true }, m.look);
+  m.userData.live = true; return m;
 }
 
 // ---------- 2D shapes on a face ----------

@@ -5,12 +5,13 @@
 // for a relief kind (bubbleCockpit.js: one program, the kind picked by a uniform), one material with the kind, roughness
 // and metalness per vertex. A hook is known to be stateless when:
 //   - it is three's shared prototype hook (shaders.js: the height-fog uniforms), or
-//   - it is tagged parkSafe (skinCompile, the canopy's, the decals': no state but the material itself), or
+//   - its look has a share (the skin's, the canopy's, the decals': no state but the material itself), or
 //   - it wraps another material's (sonic.js heat copies, cabinLight.js cabin variants, registered in WRAPS) with state
 //     shared by everything it is merged with (one plane's heat uniforms, the global cabin uniforms), and what it wraps is
 //     stateless too.
 // Anything else (a livery skin's hook holds its design's livery tables) is only ever shared by the very same material.
 import * as THREE from 'three';
+import { copyLook, lookKey, setLook } from './matLook.js';
 
 // bubbleCockpit.js relief(): each relief material's kind (its uRelK)
 export const RELIEF_K = new WeakMap();
@@ -36,11 +37,9 @@ export function hookKey(m) {
   const w = WRAPS.get(m); if (w) return w.tag + '>' + hookKey(w.inner);
   const lv = LIVERY.get(m); if (lv) return 'livery' + idOf(lv.L) + '>' + hookKey(lv.base);
   const sh = SHARED.get(m); if (sh) return 'pv-' + sh.mode + '>' + hookKey(sh.src);
-  const h = m.onBeforeCompile;
-  if (h === THREE.Material.prototype.onBeforeCompile) return 'proto'; // (read now: shaders.js replaces it after this module loads)
+  const L = m.look; if (!L) return 'proto';
   if (RELIEF_K.has(m)) return 'relief';
-  if (h?.parkSafe) return 'safe:' + h.parkSafe;
-  return 'fn' + idOf(h) + ':' + (m.customProgramCacheKey?.() ?? '');
+  return L.share ? 'safe:' + L.share : 'look' + idOf(L) + ':' + L.key;
 }
 const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.uuid : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
 // everything about a material but its name and the fields in skip (those that move into the vertices): equal keys, equal pixels
@@ -48,7 +47,7 @@ export function matKey(m, skip) {
   const sh = SHARED.get(m); if (sh) skip = new Set([...skip, ...PER_VERTEX[sh.mode]]); // (what its vertices hold: not its own)
   const out = [m.type, hookKey(m), JSON.stringify(m.userData)];
   for (const k of Object.keys(m).sort()) {
-    if (k === 'uuid' || k === 'id' || k === 'name' || k === 'version' || k === 'userData' || k === '_listeners' || skip.has(k) || typeof m[k] === 'function') continue;
+    if (k === 'uuid' || k === 'id' || k === 'name' || k === 'version' || k === 'userData' || k === 'look' || k === '_listeners' || skip.has(k) || typeof m[k] === 'function') continue;
     out.push(k + '=' + val(m[k]));
   }
   return out.join('|');
@@ -81,31 +80,14 @@ export const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { cons
 // vertices (color: vertexColors; relief: its kind, roughness and metalness, read from attributes by its shader).
 export function sharedMaterial(src, mode) {
   const m = src.clone(); m.name = (src.name || src.type) + ' (merged)';
-  m.onBeforeCompile = src.onBeforeCompile; m.customProgramCacheKey = src.customProgramCacheKey; // (clone doesn't copy them)
+  copyLook(m, src); // (clone doesn't copy them)
   if (mode === 'livery') { // (the layer mask from a vertex attribute instead of the livery hook's uniform: patched after the whole chain ran)
-    const hook = src.onBeforeCompile, key = src.customProgramCacheKey();
-    m.onBeforeCompile = function (sh, r) {
-      hook.call(this, sh, r);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float livMaskA; varying highp float vLivMask;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLivMask = livMaskA;');
-      sh.fragmentShader = sh.fragmentShader.replace('uniform int livMask;', 'varying highp float vLivMask;\n#define livMask int(vLivMask + 0.5)\n');
-    };
-    m.customProgramCacheKey = () => key + '|livmask-pv';
+    setLook(m, lookKey(src) + '|livmask-pv', [], {}, src.look);
     SHARED.set(m, { src, mode }); return m;
   }
   m.color.set(0xffffff); m.vertexColors = true;
   if (mode === 'relief' || mode === 'pbr') {
-    const hook = src.onBeforeCompile, key = src.customProgramCacheKey(), relief = mode === 'relief';
-    m.onBeforeCompile = function (sh, r) {
-      hook.call(this, sh, r);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 pvRM; varying vec2 vPvRM;' + (relief ? ' attribute float relK; varying float vRelK;' : ''))
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPvRM = pvRM;' + (relief ? ' vRelK = relK;' : ''));
-      /* (not #define roughness: that renames three's material.roughness too, and the program fails to link. These
-         materials have no roughness or metalness maps, so those two chunks are just the uniform read) */
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPvRM;')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPvRM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPvRM.y;');
-      if (relief) sh.fragmentShader = sh.fragmentShader.replace('uniform float uRelK;', 'varying float vRelK;\n#define uRelK vRelK');
-    };
-    m.customProgramCacheKey = () => key + '|' + mode + '-pv';
+    setLook(m, lookKey(src) + '|' + mode + '-pv', [], { pv: true }, src.look);
   }
   SHARED.set(m, { src, mode }); return m;
 }

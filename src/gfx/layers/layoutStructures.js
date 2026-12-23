@@ -20,6 +20,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { pieces, CULL2 } from './pieces.js';
 import { floatsOf } from '../../threeFast.js';
+import { lookU } from '../../matLook.js';
 /* (#642 cull2) a chunk's retaining walls, rails and portals as cull pieces of PIECES.size m squares (pieces.js): the core draws
    the squares in view (and, the rails, within RAILS.far) only */
 export const PIECES = { on: CULL2.on, size: 125 };
@@ -43,9 +44,7 @@ const OUT = { wall: 'struct_low_tex', rails: 'struct_low_vcol', ballast: 'struct
 const f32 = (a, k) => floatsOf(a, k);
 const P = (slot, type, buffer, stride) => ({ slot, type, buffer, offset: 0, stride });
 const shown = (o, root) => { for (; o && o !== root.parent; o = o.parent) if (!o.visible) return false; return true; };
-/* (a roadMat's detail texture: set inside its onBeforeCompile hook (runtime.js roadMat), read by calling the hook on an
-   empty shader once, as layout.js uniOf) */
-const detOf = (m) => { const sh = { uniforms: {}, vertexShader: '', fragmentShader: '', defines: {} }; try { m.onBeforeCompile(sh, null); } catch { /* (the hook's string replaces on empty sources) */ } return sh.uniforms.tDet?.value || null; };
+const detOf = (m) => lookU(m).tDet?.value || null; /* (a roadMat's detail texture, runtime.js) */
 
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,

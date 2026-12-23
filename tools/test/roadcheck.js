@@ -88,12 +88,12 @@ async function minorCheck(w, c, ctx) {
     for (const sp of spots) { sp.lay = await layoutMeshes(w, sp.x, sp.z); if (sp.lay) { sp.meshes = sp.lay; continue; } /* (inside a baked layout chunk: what it draws, not today's ribbons, hidden there) */
       const by = (q) => G.tiles.map((t) => [Math.hypot(t.x - q.x, t.z - q.z), t]).sort((a, b) => a[0] - b[0]).map((e) => e[1]), near = [...new Set([...by(sp).slice(0, 4), ...(sp.first ? by(sp.first).slice(0, 4) : [])])];
       for (const t of near) if (!t.built) G.update({ x: t.x, y: 0, z: t.z }, 1e9, 10);
-      sp.meshes = near.flatMap((t) => t.meshes.filter((m) => m.isMesh && !m.isInstancedMesh && /^(path3|tarmac)/.test(m.material.customProgramCacheKey?.() || ''))); }
+      sp.meshes = near.flatMap((t) => t.meshes.filter((m) => m.isMesh && !m.isInstancedMesh && /^(path3|tarmac)/.test(m.material.look?.key || ''))); }
     for (const sp of spots) {
       const meshes = sp.meshes;
       const g = w.groundAt(sp.x, sp.z), at = `(${Math.round(sp.x)}, ${Math.round(sp.z)}) ${sp.what}`;
       rc.set(new THREE.Vector3(sp.x, g.h + 20, sp.z), down); rc.far = 40;
-      const hit = rc.intersectObjects(meshes, false).filter((h) => sp.lay || /^path3/.test(h.object.material.customProgramCacheKey()) === (sp.surf !== 0)).sort((a, b) => Math.abs(a.point.y - g.h) - Math.abs(b.point.y - g.h))[0]; // (the one nearest the ground: not a bridge over it)
+      const hit = rc.intersectObjects(meshes, false).filter((h) => sp.lay || /^path3/.test(h.object.material.look?.key || '') === (sp.surf !== 0)).sort((a, b) => Math.abs(a.point.y - g.h) - Math.abs(b.point.y - g.h))[0]; // (the one nearest the ground: not a bridge over it)
       if (hit) { drawn++; if (Math.abs(hit.point.y - g.h) > 0.2) { apart++; if (ex.apart.length < 3) ex.apart.push(`${at} ${(hit.point.y - g.h).toFixed(2)} m`); } } else if (ex.drawn.length < 3) ex.drawn.push(at);
       const okType = sp.surf === 2 ? g.type === 'sand' : g.type === 'runway'; if (okType) paved++; else if (ex.paved.length < 3) ex.paved.push(`${at} ${g.type}`);
       if (sp.surf === 2) soft++;

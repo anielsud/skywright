@@ -25,6 +25,7 @@ import { PARTS } from './parts.js';
 import { PM } from './planeMaterials.js';
 import { LIVERY } from './materialMerge.js';
 import { placed, floats3 } from './threeFast.js';
+import { setLook } from './matLook.js';
 
 export const LIVERIES = {};
 export const liveryOf = (design) => LIVERIES[design?.livery] || null;
@@ -34,80 +35,7 @@ const TYPE = { band: 1, checker: 2, flames: 3, decal: 4 };
 const PROJ = { side: 0, top: 1, front: 2, around: 3 };
 
 // ---------- shader ----------
-const LIV_GLSL = /* glsl */`
-  uniform highp sampler2D livData; uniform sampler2D livArt; uniform int livMask; uniform int livN;
-  varying vec3 vLivPos;
-  vec3 livGlow = vec3(0.0); // self-lit paint (glowing decals), added to the emissive light
-  float livHash(float n) { return fract(sin(n * 91.345 + 7.13) * 43758.5453); }
-  vec3 livery(vec3 base) {
-    vec3 P = vLivPos, dpx = dFdx(P), dpy = dFdy(P);
-    vec3 N = normalize(cross(dpx, dpy)); // geometric outward normal (vehicle space)
-    float px = max(length(dpx), length(dpy)) + 1e-5; // metres per pixel, for soft edges
-    vec3 col = base;
-    for (int i = 0; i < ${MAXL}; i++) {
-      if (i >= livN) break;
-      if ((livMask & (1 << i)) == 0) continue;
-      vec4 t0 = texelFetch(livData, ivec2(0, i), 0), t1 = texelFetch(livData, ivec2(1, i), 0), A = texelFetch(livData, ivec2(2, i), 0), B = texelFetch(livData, ivec2(3, i), 0);
-      vec3 bmin = texelFetch(livData, ivec2(4, i), 0).xyz, bmax = texelFetch(livData, ivec2(5, i), 0).xyz;
-      int type = int(t0.x + 0.5), fl = int(t0.y + 0.5), proj = int(t0.z + 0.5);
-      vec3 Q = (fl & 1) != 0 ? vec3(abs(P.x), P.y, P.z) : P;
-      if (any(lessThan(Q, bmin)) || any(greaterThan(Q, bmax))) continue;
-      vec3 c = t1.rgb; float a = 0.0;
-      vec2 uv = proj == 0 ? Q.zy : proj == 1 ? Q.xz : Q.xy;
-      if (type == 1) { // band / stripes
-        float g = length(A.xyz), v = dot(Q, A.xyz) + A.w + t0.w * sin(Q.z * t0.z), w = px * g + B.w; // (optional wavy edge)
-        if (B.z > 0.0) v = mod(v, B.z);
-        a = smoothstep(B.x - w, B.x + w, v) * (1.0 - smoothstep(B.y - w, B.y + w, v));
-      } else if (type == 2) { // checkerboard
-        if (proj == 3) uv = vec2(Q.z, atan(Q.x, Q.y - B.w) * A.w); // around the body (radius A.w, axis height B.w)
-        vec2 cell = floor((uv - A.yz) / A.x);
-        c = mod(cell.x + cell.y, 2.0) < 0.5 ? t1.rgb : B.rgb; a = 1.0;
-      } else if (type == 3) { // flames: u from the front (0) to the longest tip (1), v across (-1..1)
-        float u = (Q.z - A.x) / A.y, v = proj == 0 ? (Q.y - A.z) / A.w : Q.x / A.w;
-        if (u > -0.02 && u < 1.0 && abs(v) < 1.15) {
-          float n = B.x, f = (v * 0.5 + 0.5) * n + 0.18 * sin(u * 7.0 + v * 2.0) * u, k = floor(f), fr = fract(f) - 0.5;
-          float L = 0.45 + 0.55 * livHash(k + B.y), t = u / L;
-          float wdt = 0.55 * pow(max(0.0, 1.0 - t), 0.65) * (0.8 + 0.4 * smoothstep(0.0, 0.25, u)) + 0.25 * (1.0 - smoothstep(0.0, 0.18, u));
-          float tongueW = 2.0 * A.w / n, e = px / tongueW, d = wdt - abs(fr); // distance inside the tongue (tongue units)
-          float rim = 0.045 / tongueW; // outline thickness (metres -> tongue units)
-          a = smoothstep(-e, e, d) * smoothstep(1.15, 1.0, abs(v));
-          vec3 hot = mix(vec3(1.0, 0.86, 0.12), vec3(1.0, 0.42, 0.02), smoothstep(0.05, 0.55, t));
-          hot = mix(hot, vec3(0.86, 0.06, 0.02), smoothstep(0.5, 0.95, t));
-          c = mix(c, hot, smoothstep(rim - e, rim + e, d));
-        }
-      } else if (type == 4) { // decal from the art atlas
-        float face = abs(proj == 0 ? N.x : proj == 1 ? N.y : N.z); // both faces: clip with the box where that matters
-        vec2 p = proj == 1 ? vec2(Q.x, -Q.z) : proj == 2 ? vec2(-Q.x, Q.y) : uv;
-        vec2 ctr = proj == 1 ? vec2(A.x, -A.y) : proj == 2 ? vec2(-A.x, A.y) : A.xy;
-        vec2 d = (p - ctr) / A.zw + 0.5;
-        if (face > 0.15 && all(greaterThan(d, vec2(0.0))) && all(lessThan(d, vec2(1.0)))) {
-          bool flip = (fl & 2) != 0 && (proj == 0 ? N.x > 0.0 : P.x > 0.0); // side text reads right from whichever side you look at it (N faces the viewer): no mirrored text on the inside of a wing endplate
-          if (flip) d.x = 1.0 - d.x;
-          vec2 sz = B.zw - B.xy, tuv = B.xy + d * sz;
-          vec2 gx = (proj == 0 ? dpx.zy : proj == 1 ? vec2(dpx.x, -dpx.z) : vec2(-dpx.x, dpx.y)) / A.zw * sz;
-          vec2 gy = (proj == 0 ? dpy.zy : proj == 1 ? vec2(dpy.x, -dpy.z) : vec2(-dpy.x, dpy.y)) / A.zw * sz;
-          if (flip) { gx.x = -gx.x; gy.x = -gy.x; }
-          vec4 tx = textureGrad(livArt, tuv, gx, gy);
-          c = tx.rgb; a = tx.a * smoothstep(0.15, 0.35, face);
-          livGlow += c * a * t0.w;
-        }
-      }
-      col = mix(col, c, clamp(a * t1.a, 0.0, 1.0));
-    }
-    return col;
-  }`;
 
-function liveryCompile(base, L, mask) {
-  return function (sh, r) {
-    base.onBeforeCompile.call(this, sh, r);
-    sh.uniforms.livData = { value: L.data }; sh.uniforms.livArt = { value: L.art }; sh.uniforms.livMask = { value: mask }; sh.uniforms.livN = { value: L.n };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 livPos; varying vec3 vLivPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLivPos = livPos;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + LIV_GLSL)
-      .replace('#include <map_fragment>', 'diffuseColor.rgb = livery(diffuseColor.rgb);\n#include <map_fragment>')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += livGlow;');
-  };
-}
 
 // ---------- compiling a livery: layer table (float texture) + art atlas ----------
 const lin = (hex) => new THREE.Color(hex); // working (linear) colour from an sRGB hex
@@ -163,8 +91,7 @@ function matches(on, p, i) {
   const d = PARTS[p.id];
   return on.some((k) => k === i || k === p.id || k === d.cat || (k === 'body' && (d.cat === 'fuselage' || d.cat === 'cockpit' || BODYISH.has(p.id))));
 }
-let SKIN_HOOK = null;
-const isSkin = (m) => m && m.isMeshPhysicalMaterial && m.onBeforeCompile === SKIN_HOOK;
+const isSkin = (m) => m && m.isMeshPhysicalMaterial && m.look?.share === 'skin'; // (as it was made: nothing laid over it)
 const FINISH = {
   gloss: {}, satin: { roughness: 0.5, clearcoat: 0.45 }, matte: { roughness: 0.7, clearcoat: 0.08, clearcoatRoughness: 0.5 },
   metal: { metalness: 0.95, roughness: 0.3, clearcoat: 0.3 }, chrome: { metalness: 1, roughness: 0.12, clearcoat: 0.6 },
@@ -175,8 +102,7 @@ function liveryMaterial(L, base, mask, finish) {
   if (L.mats.has(key)) return L.mats.get(key);
   const m = base.clone();
   Object.assign(m, FINISH[finish] || {});
-  m.onBeforeCompile = liveryCompile(base, L, mask);
-  m.customProgramCacheKey = () => 'skinLivery2';
+  setLook(m, 'skinLivery2', [{ livData: { value: L.data }, livArt: { value: L.art }, livMask: { value: mask }, livN: { value: L.n } }], { livery: true }, base.look);
   LIVERY.set(m, { L, base, mask }); // (materialMerge.js: one draw for a design's parts, the mask per vertex)
   L.mats.set(key, m);
   return m;
@@ -186,7 +112,6 @@ const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4();
 // objs[i]: the built object of design part i, all under root (see planeDetail.assemble).
 export function applyLivery(design, objs, root) {
   const def = liveryOf(design); if (!def) return;
-  SKIN_HOOK ??= PM.skin(0xffffff).onBeforeCompile;
   const L = compile(design.livery);
   root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
   design.parts.forEach((p, i) => {

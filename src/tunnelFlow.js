@@ -23,72 +23,7 @@ const _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _v = new THREE.
 // Lines per quality tier: [rake columns, rake rows, smoke probes per wingtip, points per line]
 export const FLOW_TIERS = { low: [7, 4, 4, 64], medium: [9, 5, 6, 88], high: [11, 6, 8, 104], ultra: [13, 7, 10, 120] };
 
-const VERT = /* glsl */`
-uniform float uTime, uFlow, uWidth, uMode, uTurbAmp, uSpacing;
-attribute vec3 aTan;
-attribute float aSide, aSeed;
-attribute vec4 aData; // x: time of flight (world m at unit speed), y: speed / free stream, z: turbulence 0-1, w: alpha
-varying vec3 vCol;
-varying float vA, vEdge, vPhase;
-vec3 ramp(float t) { // blue, cyan, green (the free stream), yellow, red
-  t = clamp(t, 0.0, 1.0);
-  vec3 a = vec3(0.15, 0.3, 1.0), b = vec3(0.15, 0.85, 1.0), c = vec3(0.3, 1.0, 0.45), d = vec3(1.0, 0.9, 0.15), e = vec3(1.0, 0.2, 0.1);
-  return t < 0.25 ? mix(a, b, t * 4.0) : t < 0.5 ? mix(b, c, t * 4.0 - 1.0) : t < 0.75 ? mix(c, d, t * 4.0 - 2.0) : mix(d, e, t * 4.0 - 3.0);
-}
-void main() {
-  vec3 p = position;
-  float tb = aData.z;
-  if (tb > 0.001) { // separated flow: smoke tumbles
-    float k = aData.x;
-    p += tb * uTurbAmp * vec3(sin(k * 1.3 + uTime * 5.0 + aSeed * 7.0) + 0.4 * sin(k * 2.9 - uTime * 8.0),
-                              sin(k * 1.1 + uTime * 6.0 + aSeed * 3.1) + 0.4 * sin(k * 2.3 + uTime * 9.0 + aSeed),
-                              0.6 * sin(k * 1.7 + uTime * 4.0 + aSeed * 5.3));
-  }
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vec3 t = (modelViewMatrix * vec4(aTan, 0.0)).xyz;
-  vec3 side = cross(t, normalize(mv.xyz));
-  float sl = length(side);
-  side = sl > 1e-5 ? side / sl : vec3(0.0, 1.0, 0.0);
-  float w = uWidth * (1.0 + tb * 1.5) * (aSeed > 1.5 ? 1.7 : 1.0); // (wingtip probes: thicker)
-  mv.xyz += side * aSide * w;
-  gl_Position = projectionMatrix * mv;
-  float s = aData.y;
-  vec3 col = aSeed > 1.5 ? vec3(0.62, 0.86, 1.0) : vec3(0.93, 0.95, 1.0); // (wingtip probes: a touch of blue smoke)
-  if (uMode > 0.5 && uMode < 1.5) col = ramp(0.5 + (s - 1.0) * 2.6);
-  else if (uMode > 1.5) col = ramp(0.5 + 0.75 * clamp(1.0 - s * s, -0.66, 0.66)); // pressure: Cp = 1 - (v/V)², high = red, suction = blue
-  vCol = mix(col, vec3(0.75, 0.72, 0.7), tb * (uMode < 0.5 ? 0.6 : 0.25));
-  vA = aData.w;
-  vEdge = aSide;
-  vPhase = aData.x / uSpacing - uFlow + aSeed * 3.7;
-}`;
-const FRAG = /* glsl */`
-uniform float uOpacity;
-varying vec3 vCol;
-varying float vA, vEdge, vPhase;
-void main() {
-  float f = fract(vPhase);
-  float puff = smoothstep(0.0, 0.18, f) * smoothstep(0.85, 0.4, f);
-  float edge = 1.0 - vEdge * vEdge;
-  float a = vA * edge * (0.28 + 0.72 * puff) * uOpacity;
-  if (a < 0.004) discard;
-  gl_FragColor = vec4(vCol * (0.85 + 0.35 * puff), a);
-}`;
 
-const CONE_VERT = /* glsl */`
-varying vec2 vUv; varying vec3 vN, vV;
-void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
-const CONE_FRAG = /* glsl */`
-uniform float uTime, uStrength; uniform vec3 uColor;
-varying vec2 vUv; varying vec3 vN, vV;
-void main() {
-  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); // edge-on: a bright line, like a schlieren photo
-  float along = vUv.y;                       // 0 at the apex end .. 1 at the far end (see shockCone)
-  float fade = smoothstep(0.0, 0.04, along) * (1.0 - smoothstep(0.6, 1.0, along));
-  float ripple = 0.65 + 0.35 * sin(along * 90.0 - uTime * 14.0);
-  float rays = 0.75 + 0.25 * sin(vUv.x * 6.2832 * 24.0);
-  float a = uStrength * fade * (0.03 + rim) * ripple * rays;
-  gl_FragColor = vec4(uColor * (0.6 + rim), a);
-}`;
 
 // open cone, apex at the origin, opening along +Z to radius 1 at z = 1; uv.y runs 0 (apex) to 1 (open end)
 function shockCone() {
@@ -105,9 +40,9 @@ export class TunnelFlow {
     this.box = box;
     this.group = new THREE.Group(); this.group.name = 'tunnel-flow';
     this.uniforms = { uTime: { value: 0 }, uFlow: { value: 0 }, uWidth: { value: 0.035 }, uMode: { value: 0 }, uTurbAmp: { value: 0.3 }, uSpacing: { value: 1.1 }, uOpacity: { value: 1 } };
-    this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.coneU = { uTime: this.uniforms.uTime, uStrength: { value: 0.8 }, uColor: { value: new THREE.Color(0.75, 0.88, 1.0) } };
-    this.coneMat = new THREE.ShaderMaterial({ vertexShader: CONE_VERT, fragmentShader: CONE_FRAG, uniforms: this.coneU, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    this.coneMat = new THREE.ShaderMaterial({ uniforms: this.coneU, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
     const cg = shockCone();
     this.cones = [new THREE.Mesh(cg, this.coneMat), new THREE.Mesh(cg, this.coneMat)];
     for (const c of this.cones) { c.renderOrder = 4; c.frustumCulled = false; this.group.add(c); }

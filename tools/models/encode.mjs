@@ -19,7 +19,7 @@ const plain = (m) => { const j = m.toJSON(); delete j.uuid; delete j.metadata; r
 // its names, the part's colour in them as '$c' (first: the one that says the most of it)
 export function namesOf(m, color) {
   const from = asked.has(m) ? m : copied.get(m); if (!asked.has(from)) throw new Error(`a material with no name: ${m.type} ${m.name}, made on the spot`);
-  if (from !== m && (plain(m) !== plain(from) || m.onBeforeCompile !== from.onBeforeCompile || m.customProgramCacheKey !== from.customProgramCacheKey)) throw new Error('a copied material that was changed afterwards');
+  if (from !== m && (plain(m) !== plain(from) || m.look !== from.look)) throw new Error('a copied material that was changed afterwards');
   /* (a material made of another, cabKit.js cabFinish: { m: that one }, once for each name it has) */
   const ways = (a) => a.reduce((L, x) => { const as = x === color ? ['$c'] : x?.isMaterial ? namesOf(x, color).map((s) => { const q = JSON.parse(s); if (q[3]) throw new Error('a material made of a copy'); return { m: q }; }) : [x]; return L.flatMap((l) => as.map((y) => [...l, y])); }, [[]]);
   const L = [...asked.get(from).values()].flatMap(([f, k, a]) => ways(a).map((c) => JSON.stringify(from === m ? [f, k, c] : [f, k, c, 1])));

@@ -10,11 +10,9 @@ import * as THREE from 'three';
 import { FOG } from './shaders.js';
 import { toLocal } from './realworld.js';
 import { placeLook } from './placeLook.js';
+import { setLook } from './matLook.js';
 
 const SEG = 24; // (rows of a ribbon: 25 x 2 vertices, 48 triangles a fall)
-const NOISE_GLSL = /* glsl */`
-  float wfH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float wfN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wfH(i), wfH(i + vec2(1.0, 0.0)), f.x), mix(wfH(i + vec2(0.0, 1.0)), wfH(i + 1.0), f.x), f.y); }`;
 
 // the lip, foot and outward direction of the cliff nearest (x, z) within r m (null: no cliff there)
 export function snapFall(h, x, z, r = 200, maxDrop = 1e4, base = 3) { // (base: half the run the walks' slope is taken over, m: wider on the 2 m cliff detail, whose ledges stopped a 3 m walk part way, #597)
@@ -69,24 +67,8 @@ export class Waterfalls {
     const g = new THREE.BufferGeometry(); g.setIndex(I); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aWf', new THREE.Float32BufferAttribute(A, 4));
     this.light = new THREE.Color(1, 1, 1);
     const ribbon = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true });
-    ribbon.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = FOG.uTime;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aWf; varying vec4 vWf;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWf = aWf;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        uniform float uTime; varying vec4 vWf;
-        ${NOISE_GLSL}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        { float x = vWf.x, t = vWf.y, y = t * vWf.w; // (metres down the fall: the streaks scroll down at a fall's speed)
-          float c = x * 5.0 + vWf.z * 17.0;
-          float s1 = wfN(vec2(c, y / 9.0 - uTime * 2.2)), s2 = wfN(vec2(c * 2.3 + 4.0, y / 3.5 - uTime * 4.0)), s3 = wfN(vec2(c * 0.6 + 9.0, y / 25.0 - uTime * 0.8));
-          float body = 1.0 - smoothstep(0.35 + 0.25 * t, 1.0, abs(x)); // (a solid core at the lip, all spray by the foot)
-          float streak = 0.45 * s1 + 0.3 * s2 + 0.25 * s3;
-          float a = body * mix(smoothstep(0.25, 0.65, streak), 0.35 + 0.4 * streak, smoothstep(0.3, 0.9, t)) * smoothstep(0.0, 0.02, t) * mix(1.0, 0.65, t);
-          diffuseColor.rgb *= mix(vec3(0.86, 0.9, 0.94), vec3(1.0), streak); diffuseColor.a *= a; }`);
-    };
+    setLook(ribbon, 'waterfall1', [{ uTime: FOG.uTime }]);
     ribbon.forceSinglePass = true; // (both faces in one draw: the water has no back to sort)
-    ribbon.customProgramCacheKey = () => 'waterfall1';
     g.computeBoundingSphere(); this.ribbon = new THREE.Mesh(g, ribbon); this.ribbon.renderOrder = 2; this.group.add(this.ribbon);
     // mist: 3 puffs a fall round its foot, camera-facing quads
     const q = new THREE.InstancedBufferGeometry(); q.setIndex([0, 1, 2, 0, 2, 3]); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -94,22 +76,7 @@ export class Waterfalls {
     this.falls.forEach((f, i) => { const R = Math.min(90, 18 + f.drop * 0.12); for (let k = 0; k < 3; k++) { const a = i * 2.1 + k * 2.09, o = R * 0.35; M.set([f.foot[0] + Math.cos(a) * o + f.dir[0] * R * 0.2, f.foot[1] + R * (0.35 + 0.2 * k), f.foot[2] + Math.sin(a) * o + f.dir[1] * R * 0.2, R * (1 - 0.15 * k) + k * 0.001], (i * 3 + k) * 4); } });
     q.setAttribute('aPuff', new THREE.InstancedBufferAttribute(M, 4)); q.instanceCount = this.falls.length * 3;
     const mist = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: true });
-    mist.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = FOG.uTime;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aPuff; varying vec3 vMs;')
-        .replace('#include <begin_vertex>', `
-        vec3 toC = normalize(cameraPosition - aPuff.xyz), rx = normalize(cross(vec3(0.0, 1.0, 0.0), toC) + vec3(1e-4, 0.0, 0.0)), ry = cross(toC, rx);
-        float R = aPuff.w;
-        vec3 transformed = aPuff.xyz + (rx * position.x + ry * position.y) * R + toC * R * 0.3; // (drawn a little toward the camera: the ground behind cuts it less)
-        vMs = vec3(position.xy, float(gl_InstanceID) * 1.7);`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        uniform float uTime; varying vec3 vMs;
-        ${NOISE_GLSL}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        { float r = length(vMs.xy), n = wfN(vMs.xy * 2.5 + vec2(vMs.z, uTime * 0.25)) * 0.6 + wfN(vMs.xy * 5.0 - vec2(uTime * 0.4, vMs.z)) * 0.4;
-          diffuseColor.a *= (1.0 - smoothstep(0.15, 1.0, r)) * (0.3 + 0.6 * n) * 0.7; }`);
-    };
-    mist.customProgramCacheKey = () => 'waterfallMist1';
+    setLook(mist, 'waterfallMist1', [{ uTime: FOG.uTime }]);
     this.mist = new THREE.Mesh(q, mist); this.mist.frustumCulled = false; this.mist.renderOrder = 3; this.group.add(this.mist);
     this.ribbon.visible = this.mist.visible = this.falls.length > 0;
   }

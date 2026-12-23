@@ -13,6 +13,7 @@ import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, 
 import { colsOf, roadCopy, anyBridge, anyTube } from './netCols.js';
 import { VERGE, carveGrid, RoadSurface, PAVE, CITY_TOP, inside as inPoly } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
+import { copyLook } from './matLook.js';
 // the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
 export { resample, gradeReal, gateRoad, gatePins } from './netGrade.js';
 
@@ -163,7 +164,7 @@ export function buildRoadMeshes(w, net) {
   // embankment skirts: the ground the physics sees just off the road (World.sampleGrid), drawn with the terrain's own
   // material where the baked grid is too coarse to show it (only there)
   const skirtMat = new THREE.MeshStandardMaterial({ roughness: w.patchMat.roughness, metalness: 0 }); // (not clone(): that JSON-copies userData, the terrain textures)
-  Object.assign(skirtMat, { onBeforeCompile: w.patchMat.onBeforeCompile, defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  copyLook(skirtMat, w.patchMat); Object.assign(skirtMat, { defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   // (the ribbons, junction boxes, plazas, bridges and tubes: made whole by compiled code in the workers, kern/roads.h, roadWork.js)
   // (bridges' detail by tier, #603 step 4c: 0 Low, 1 Medium (edge girders), 2 High and Ultra (railings too, their posts every POST_STEP m, Ultra's closer))
   const BR_TIER = { low: 0, medium: 1, high: 2, ultra: 2 }[w.qName] ?? 0, POST_STEP = w.qName === 'ultra' ? 2.4 : 4, SW = skirtWidth(w.hStep);

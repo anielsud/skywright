@@ -61,46 +61,6 @@ function tapeTex() {
   return (_tape = r8(c, true));
 }
 
-const VERT = /* glsl */`
-varying vec3 vView, vPart;
-void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; vPart = position; gl_Position = projectionMatrix * mv; }`;
-const FRAG = /* glsl */`
-uniform sampler2D uLad, uTape, uDyn; uniform mat3 uM; uniform float uHdgN, uI, uHalo, uTapeEl, uPitch, uRoll; uniform vec2 uFpm; uniform vec3 uCol, uEye, uBoxC[3], uBoxH[3];
-varying vec3 vView, vPart;
-const float D = 57.29578, PI = 3.14159265;
-float line(float d, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, d); }
-void main() {
-  vec3 d = normalize((vec4(normalize(vView), 0.0) * viewMatrix).xyz); // the look direction, world space
-  vec3 a = uM * d; // ...in the cockpit's frame
-  for (int k = 0; k < 3; k++) { // drawn after the scene without its depth: where the HUD's body or the indexers beside it hide the glass from the eye, nothing (ray / box tests)
-    vec3 inv = 1.0 / (vPart - uEye), t0 = (uBoxC[k] - uBoxH[k] - uEye) * inv, t1 = (uBoxC[k] + uBoxH[k] - uEye) * inv, lo = min(t0, t1), hi = max(t0, t1);
-    float tn = max(max(lo.x, lo.y), lo.z), tf = min(min(hi.x, hi.y), hi.z); if (tf > max(tn, 0.0) && tn < 1.0) discard; }
-  float az = atan(a.x, -a.z) * D, el = atan(a.y, length(a.xz)) * D, aa = max(fwidth(az), fwidth(el)) * 0.75;
-  float s = 0.0, h = 0.0; // the symbology, and a halo round it (from a blurrier mip level)
-  vec2 cu = vec2((az + ${AZ.toFixed(1)}) / ${(2 * AZ).toFixed(1)}, (el - (${(EL0 - EL).toFixed(2)})) / ${(2 * EL).toFixed(1)});
-  if (cu.x > 0.0 && cu.x < 1.0 && cu.y > 0.0 && cu.y < 1.0) { cu.y = 1.0 - cu.y; s = texture(uDyn, cu).r; h = texture(uDyn, cu, 2.5).r; } // (the canvas unflipped: its top row first)
-  // the ladder, as a real HUD draws it: straight rungs in the HUD's own field, the field turned back by the bank (cos /
-  // sin of uRoll) and slid by the pitch, a pitch line every 5 degrees. Past the vertical (over the top of a loop) the
-  // lines continue the other way round (180 - p, mirrored): nothing pinches or spins near straight up or down.
-  { float cr = cos(uRoll), sr = sin(uRoll), lu0 = az * cr + el * sr, pl = uPitch * D - az * sr + el * cr;
-    if (pl > 90.0) { pl = 180.0 - pl; lu0 = -lu0; } else if (pl < -90.0) { pl = -180.0 - pl; lu0 = -lu0; }
-    if (abs(lu0) < ${LADW.toFixed(1)}) { vec2 lu = vec2(lu0 / ${(2 * LADW).toFixed(1)} + 0.5, (pl + 90.0) / 180.0); s = max(s, texture(uLad, lu).r); h = max(h, texture(uLad, lu, 2.5).r); } }
-  // the heading scale, as the F-16's in NAV: fixed in the HUD (it banks with the jet, it does not turn with the world),
-  // 3 degrees of heading to one, a caret over it at the nose's heading; it sits low in the HUD (rides with the flight path
-  // marker with the gear down: uTapeEl)
-  { float b = uTapeEl - 0.6; // (the band's foot)
-    if (el > b && el < b + 1.2 && abs(az) < 4.6) { vec2 tu = vec2((uHdgN * D + az * 3.0) / 360.0, (el - b) / 1.2); float fade = 1.0 - smoothstep(3.6, 4.6, abs(az)); s = max(s, texture(uTape, tu).r * fade); h = max(h, texture(uTape, tu, 2.5).r * fade); }
-    float cy = el - (b + 1.25); if (cy > 0.0 && cy < 0.4) { float cv = line(abs(az), (0.4 - cy) * 0.55, aa); s = max(s, cv); h = max(h, cv); } }
-  vec2 p = vec2(az, el) - uFpm; float r = length(p);
-  for (int k = 0; k < 2; k++) { float w = k == 0 ? 0.045 : 0.15;
-    float f = line(abs(r - 0.42), w, aa);
-    f = max(f, line(abs(p.y), w, aa) * step(0.42, abs(p.x)) * line(abs(p.x) - 0.76, 0.34 + w - 0.045, aa));
-    f = max(f, line(abs(p.x), w, aa) * step(0.42, p.y) * line(p.y - 0.6, 0.18 + w - 0.045, aa));
-    if (k == 0) s = max(s, f); else h = max(h, f * 0.5); }
-  float halo = max(clamp(h * 2.4, 0.0, 1.0) * (1.0 - s) * uHalo, s * 0.7); // (a dark rim round each stroke and the background dimmed under it: green stays green over white cloud and sand)
-  if (s < 0.01 && halo < 0.01) discard;
-  gl_FragColor = vec4(uCol * uI * s, halo); // (the green added to the picture)
-}`;
 // the HUD drawn after the tone mapping while the player looks through it from the cockpit (its scene copy: a proxy on
 // the same geometry and material, placed where the real one is; the real one moved to a layer the camera skips)
 const OV = { mesh: null, t: 0, proxy: null, scene: new THREE.Scene() };
@@ -130,7 +90,7 @@ export function collimatedHud(lp, parent, geo, opts = {}) {
   const cv = document.createElement('canvas'); cv.width = cv.height = px; const ctx = cv.getContext('2d'), dyn = new THREE.CanvasTexture(cv);
   dyn.anisotropy = 8; dyn.minFilter = THREE.LinearMipmapLinearFilter; dyn.flipY = false; // (its rows as the canvas has them: a field is uploaded on its own)
   const U = { uLad: { value: ladderTex() }, uTape: { value: tapeTex() }, uDyn: { value: dyn }, uM: { value: new THREE.Matrix3() }, uN: { value: new THREE.Vector3(1, 0, 0) }, uPitch: { value: 0 }, uRoll: { value: 0 }, uHdgN: { value: 0 }, uTapeEl: { value: -4.6 }, uFpm: { value: new THREE.Vector2() }, uCol: { value: GREEN.clone() }, uI: { value: intensity }, uHalo: { value: 0.3 }, uEye: { value: new THREE.Vector3() }, uBoxC: { value: [0, 1, 2].map((i) => box(i, 0)) }, uBoxH: { value: [0, 1, 2].map((i) => box(i, 3)) } };
-  const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, fog: false, opacity: 0.3 }); // (opacity: unused by the shader; it marks the quad see-through, as glass, for stations.js' line of sight)
+  const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, fog: false, opacity: 0.3 }); // (opacity: unused by the shader; it marks the quad see-through, as glass, for stations.js' line of sight)
   const mesh = new THREE.Mesh(geo, mat); mesh.userData.live = lp; mesh.userData.near = true; mesh.userData.keepShape = true; mesh.castShadow = false; mesh.renderOrder = 2;
   let north = 0;
   const _inv = new THREE.Matrix4();

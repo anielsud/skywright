@@ -10,53 +10,24 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { crewLodGeos, crewLodSet } from './crewLod.js';
+import { lookKey, lookU, setLook } from './matLook.js';
 
 const KINDS = new Set(['crew_fabric', 'crew_skin', 'crew_paint', 'crew_rubber', 'crew_hair', 'crew_metal']);
 const NONE = 99; // (a kind no bump branch takes: metal)
-// the uCrewK a material's own hook would set (its kind's bump), found by running the hook chain on an empty shader
-function kindOf(m) {
-  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <color_fragment>\n#include <emissivemap_fragment>\n#include <lights_physical_fragment>' };
-  try { m.onBeforeCompile(sh, null); } catch { return NONE; }
-  return sh.uniforms.uCrewK ? sh.uniforms.uCrewK.value : NONE;
-}
+const kindOf = (m) => lookU(m).uCrewK?.value ?? NONE; // (its kind's bump, crew.js crewPatch)
 // per-vertex material: A (roughness, metalness, specular intensity, reflection strength), S (sheen colour x sheen,
 // sheen roughness), C (clearcoat, clearcoat roughness, kind)
 function fields(m) {
   const sheen = m.sheen > 0 ? m.sheen : 0, sc = m.sheenColor || new THREE.Color(0, 0, 0);
   return { A: [m.roughness, m.metalness, m.specularIntensity ?? 1, m.envMapIntensity ?? 1], S: [sc.r * sheen, sc.g * sheen, sc.b * sheen, m.sheenRoughness ?? 1], C: [m.clearcoat || 0, m.clearcoatRoughness ?? 0, kindOf(m), 0] };
 }
-const VS_HEAD = 'attribute vec4 crewA; attribute vec4 crewS; attribute vec4 crewC; flat varying vec4 vCrewA; flat varying vec4 vCrewS; flat varying vec4 vCrewC;';
-const FS_HEAD = 'flat varying vec4 vCrewA; flat varying vec4 vCrewS; flat varying vec4 vCrewC;';
 // the merged material: the fabric's (with every wrapper the plane gave it: heat, cabin light) reading its numbers per vertex
 const made = new WeakMap();
 function mergedMaterial(base) {
   let m = made.get(base); if (m) return m;
   m = base.clone(); m.name = 'crew_merged';
   m.envMapIntensity = 1; m.sheen = Math.max(base.sheen, 1e-4); m.clearcoat = Math.max(base.clearcoat, 1e-4); // (both on: the per-vertex numbers say how much)
-  const prev = base.onBeforeCompile, key = base.customProgramCacheKey();
-  m.onBeforeCompile = (sh, r) => {
-    prev.call(m, sh, r);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VS_HEAD)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrewA = crewA; vCrewS = crewS; vCrewC = crewC;');
-    let fs = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FS_HEAD);
-    fs = fs.replace(/uniform\s+float\s+uCrewK\s*;/, '#define uCrewK vCrewC.z'); // (crew.js's bump and skin tint pick by kind: now the vertex's)
-    fs = fs.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vCrewA.x;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vCrewA.y;')
-      .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(/\benvMapIntensity\b/g, '(envMapIntensity * vCrewA.w)'))
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        #ifdef IOR
-          material.specularF90 = mix(vCrewA.z, 1.0, metalnessFactor);
-          material.specularColor = mix(min(pow2((material.ior - 1.0) / (material.ior + 1.0)), 1.0) * vec3(vCrewA.z), diffuseColor.rgb, metalnessFactor);
-        #endif
-        #ifdef USE_SHEEN
-          material.sheenColor = vCrewS.rgb; material.sheenRoughness = clamp(vCrewS.a, 0.07, 1.0);
-        #endif
-        #ifdef USE_CLEARCOAT
-          material.clearcoat = vCrewC.x; material.clearcoatRoughness = vCrewC.y;
-        #endif`);
-    sh.fragmentShader = fs;
-  };
-  m.customProgramCacheKey = () => key + '|crewpv';
+  setLook(m, lookKey(base) + '|crewpv', [], {}, base.look);
   made.set(base, m); return m;
 }
 const sig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');

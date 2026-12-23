@@ -27,7 +27,6 @@ export const BIRDS = 'traffic.birds', BOATS = 'traffic.boats', PATTERN = 'traffi
 const IDENT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const REC = 4;
 const NEAREST = () => SAMPLER.make({ min: 'nearest', mag: 'nearest' });
-const PROTO = THREE.Material.prototype.onBeforeCompile;
 // (World.highHide: from high up the traffic's group is hidden inside three's scene.onBeforeRender, which New mode never runs)
 const highHidden = (W, g) => !!W.high && (W.highHideExtra || []).includes(g);
 
@@ -46,7 +45,7 @@ export const TRAFFIC_LV = { on: true, err: 0.02 };
 // which program draws a mesh (see the header)
 function pathOf(ctx, m) {
   if (m._A) return 'bld'; /* (a town building material at any tier: lean at Low, full above, drawn lean by the core either way, #642 Medium) */
-  const plain = m.onBeforeCompile === PROTO && !m.isMeshPhysicalMaterial && !m.bumpMap && !m.roughnessMap && !m.metalnessMap && !m.aoMap && !m.alphaMap && !(m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass);
+  const plain = !m.look && !m.isMeshPhysicalMaterial && !m.bumpMap && !m.roughnessMap && !m.metalnessMap && !m.aoMap && !m.alphaMap && !(m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass);
   return plain && (m.isMeshStandardMaterial || m.isMeshBasicMaterial) ? 'std' : 'veh';
 }
 // one three mesh as a drawable (its geometry once, the transform its matrixWorld)

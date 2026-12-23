@@ -37,7 +37,7 @@ import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { setCrewView } from './planeDetail.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
-import { installFog, FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
+import { FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
 import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
 import { VERSION, COMMIT, BUILT } from './version.js';
@@ -69,7 +69,6 @@ import { lent } from './lentK.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
-installFog();
 
 // ---------- persistence ----------
 const LS = {

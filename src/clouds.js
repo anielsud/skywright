@@ -3,7 +3,7 @@
 // self-shadow (dark bases, bright sunny tops), a flat cut at the condensation level, and forward
 // scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching.
 import * as THREE from 'three';
-import { FOG, FOG_GLSL } from './shaders.js';
+import { FOG } from './shaders.js';
 import { makeNoise, mulberry32 } from './noise.js';
 import { puffsK } from './paintK.js';
 
@@ -49,75 +49,6 @@ function puffAtlas() {
   return (atlas = t);
 }
 
-const vert = /* glsl */`
-  attribute vec3 iPos; attribute vec3 iSRV; attribute vec4 iLight; attribute vec4 iCloud;
-  uniform vec3 camRight; uniform vec3 camUp;
-  varying vec2 vUv; varying vec4 vLight; varying vec3 vWP; varying vec2 vRot; varying float vNear; varying vec4 vCloud;
-  #ifdef FOG_LITE
-  uniform vec3 fogColor;
-  ${FOG_GLSL}
-  varying vec3 vFT; varying vec3 vFI;
-  #endif
-  void main() {
-    vCloud = iCloud;
-    float c = cos(iSRV.y), s = sin(iSRV.y);
-    vec2 p = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * iSRV.x;
-    vec3 wp = iPos + camRight * p.x + camUp * p.y;
-    vWP = wp; vRot = vec2(c, s); vLight = iLight;
-    #ifdef FOG_LITE
-    // (Low: the haze per corner, a puff is small; shaders.js fogLite. From high up the full sums: affine in the colour)
-    if (fogSpace > 0.0) { vFI = applyHeightFog(vec3(0.0), wp, fogColor); vFT = applyHeightFog(vec3(1.0), wp, fogColor) - vFI; }
-    else fogLiteV(wp, false, vFT, vFI);
-    #endif
-    vUv = uv * 0.5 + vec2(mod(iSRV.z, 2.0), floor(iSRV.z * 0.5)) * 0.5;
-    vec4 mv = viewMatrix * vec4(wp, 1.0);
-    gl_Position = projectionMatrix * mv;
-    float d = length(mv.xyz);
-    vNear = smoothstep(iSRV.x * 0.12, iSRV.x * 0.75, d);
-  }`;
-const frag = /* glsl */`
-  uniform sampler2D map; uniform vec3 fogColor; uniform vec3 camRight; uniform vec3 camUp;
-  uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 ambTop; uniform vec3 ambBottom; uniform float opacity;
-  varying vec2 vUv; varying vec4 vLight; varying vec3 vWP; varying vec2 vRot; varying float vNear; varying vec4 vCloud;
-  #ifdef FOG_LITE
-  varying vec3 vFT; varying vec3 vFI;
-  #else
-  ${FOG_GLSL}
-  #endif
-  float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5) * 0.0795775; }
-  void main() {
-    vec4 t = texture2D(map, vUv);
-    float a = t.a * 0.9 * vLight.z * vNear * opacity;
-    a *= smoothstep(vLight.w - 10.0, vLight.w + 45.0, vWP.y); // flat cloud base at the condensation level
-    if (a < 0.004) discard;
-    vec2 nxy = t.rg * 2.0 - 1.0;
-    nxy = vec2(nxy.x * vRot.x - nxy.y * vRot.y, nxy.x * vRot.y + nxy.y * vRot.x);
-    float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
-    vec3 vd = normalize(vWP - cameraPosition);
-    vec3 np = camRight * nxy.x + camUp * nxy.y - vd * nz;
-    // blend the puff's own bumps with the whole cloud's shape, so a cloud shades as one body, not a pile of balls
-    vec3 nc = normalize((vWP - vCloud.xyz) * vec3(1.0, vCloud.w, 1.0));
-    vec3 n = normalize(nc * 0.85 + np * 0.3);
-    float thick = t.b;
-    float ndl = dot(n, sunDir);
-    float cv = dot(vd, sunDir);
-    // direct light: through-cloud transmittance (per puff) x local wrap shading, plus forward scattering on thin edges
-    float local = clamp(ndl * 0.6 + 0.45, 0.12, 1.0);
-    float fwd = hg(cv, 0.6) * 4.0 * (1.0 - thick) + hg(cv, 0.2) * 1.5;
-    float tr = vLight.x;
-    vec3 direct = sunCol * tr * (local + fwd * mix(0.35, 1.0, tr));
-    // sky light from above, darker bounce from below; cloud bases get less of it
-    vec3 amb = mix(ambBottom, ambTop, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.4, 1.0, vLight.y) * 0.85;
-    vec3 col = direct + amb;
-    #ifdef FOG_LITE
-    col = col * vFT + vFI;
-    #else
-    col = applyHeightFog(col, vWP, fogColor);
-    #endif
-    gl_FragColor = vec4(col, a);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
 
 export class CloudField {
   // lite (Low, #480): the haze per vertex (shaders.js fogLite)
@@ -139,7 +70,7 @@ export class CloudField {
       litColor: { value: new THREE.Color(1, 1, 1) }, shadeColor: { value: new THREE.Color(0.6, 0.65, 0.72) },
       ...FOG,
     };
-    const mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, defines: lite ? { FOG_LITE: 1 } : {} });
+    const mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, transparent: true, depthWrite: false, defines: lite ? { FOG_LITE: 1 } : {} });
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     // runs for whatever camera renders, so it is right even while the sim is paused
     this.mesh.onBeforeRender = (r, s, cam) => this.updateCamera(cam);
@@ -256,33 +187,5 @@ export function deckMaterial(noiseTex) {
   };
   return new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: /* glsl */`
-      uniform sampler2D noiseTex; uniform vec2 off; uniform vec3 below; uniform vec3 lit; uniform vec3 amb; uniform vec3 sunDir; uniform float opacity; uniform float upper; uniform vec3 fogColor;
-      varying vec3 vW;
-      ${FOG_GLSL}
-      void main() {
-        vec2 p = vW.xz;
-        float n = texture2D(noiseTex, p / 9000.0 + off).r * 0.6 + texture2D(noiseTex, p / 2300.0 + off * 1.6).g * 0.3 + texture2D(noiseTex, p / 1100.0 - off).b * 0.25;
-        // fake relief for the sunlit tops: compare with the cloud a little way towards the sun
-        vec2 q = p + normalize(sunDir.xz + 1e-4) * 260.0;
-        float fromAbove = step(vW.y, cameraPosition.y);
-        vec3 col;
-        if (fromAbove > 0.5) {
-          vec3 vd = normalize(vW - cameraPosition);
-          float fw = pow(max(dot(vd, sunDir), 0.0), 8.0);
-          float nq = texture2D(noiseTex, q / 2300.0 + off * 1.6).g * 0.3 + texture2D(noiseTex, q / 1100.0 - off).b * 0.25;
-          float nn = texture2D(noiseTex, p / 2300.0 + off * 1.6).g * 0.3 + texture2D(noiseTex, p / 1100.0 - off).b * 0.25;
-          float relief = clamp(1.0 + (nn - nq) * 3.5 * (1.2 - max(sunDir.y, 0.0)), 0.45, 1.35);
-          col = lit * (0.5 + 0.45 * n) * relief * (0.75 + 0.25 * max(sunDir.y, 0.0)) + amb * (0.55 + 0.35 * n) + lit * fw * 0.4;
-        } else col = below * (1.35 - 0.75 * n);
-        float a = opacity * mix(1.0, smoothstep(0.38, 0.62, n), upper);
-        a *= 1.0 - smoothstep(20000.0, 29000.0, length(vW.xz - cameraPosition.xz));
-        if (a < 0.004) discard;
-        col = applyHeightFog(col, vW, fogColor);
-        gl_FragColor = vec4(col, a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+    });
 }

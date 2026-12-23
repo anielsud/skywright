@@ -10,7 +10,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
-import { FOG, FOG_GLSL, FOG_RING, FogLite, LEAN_U, LITE_SPACE, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { FOG, FOG_RING, FogLite, LEAN_U, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -57,6 +57,7 @@ import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals, grit } from './waves.js';
+import { copyLook, setLook } from './matLook.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -825,13 +826,12 @@ export class World {
   // ---------------- sky / light ----------------
   buildSky() {
     // physically based sky: atmosphere LUT shared by the dome, the reflection map and the aerial-perspective fog
-    this.atmo = new Atmosphere(this.renderer);
-    FOG.skyLUT.value = this.atmo.texture;
+    this.atmo = new Atmosphere();
     const lean = this.leanLook;
     // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480; New mode at every tier: its programs' fog)
     this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
     // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial(this.atmo.texture, { lean, fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial({ fog: { uniforms: FOG, color: this.scene.fog.color } }));
     sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
     this.sky = sky; this.scene.add(sky);
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -1095,13 +1095,12 @@ export class World {
     this.rwyLightsMat = new THREE.PointsMaterial({ size: 4.5, sizeAttenuation: false, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
     // far rows of fixed-size lights pile up in a few pixels and, added together, bloom into blobs: dim each with
     // distance (a real light's share of the eye falls off too), never below a sixth
-    this.rwyLightsMat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef USE_COLOR\nvColor.rgb *= clamp(450.0 / max(1.0, -mvPosition.z), 0.16, 1.0);\n#endif'); };
-    this.rwyLightsMat.customProgramCacheKey = () => 'rwy-lights';
+    setLook(this.rwyLightsMat, 'rwy-lights', []);
     this.group.add(new THREE.Points(lg, this.rwyLightsMat));
     // sequenced flashing lights ('the rabbit'): one per approach light row, flashing in turn towards each threshold
     { const sp = [], n = ALS.rows; for (const { x: rx } of RUNWAYS) for (let k = n; k >= 1; k--) sp.push(rx, this.loc.rwyH + 1.6, RWY.len / 2 + ALS.start + k * ALS.step);
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(sp.length), 3));
-      this.rabbitMat = this.rwyLightsMat.clone(); this.rabbitMat.size = 6; this.rabbitMat.onBeforeCompile = this.rwyLightsMat.onBeforeCompile; this.rabbitMat.customProgramCacheKey = this.rwyLightsMat.customProgramCacheKey;
+      this.rabbitMat = this.rwyLightsMat.clone(); this.rabbitMat.size = 6; copyLook(this.rabbitMat, this.rwyLightsMat); 
       this.rabbit = new THREE.Points(g, this.rabbitMat); this.rabbit.frustumCulled = false; this.group.add(this.rabbit); }
     // PAPI (4 lights left of runway near threshold): colour depends on viewer angle, seen from papiAt (kern/airfield.h)
     this.papiAt = new THREE.Vector3(-RWY.width / 2 - 25, this.loc.rwyH, RWY.len / 2 - 300);
@@ -1417,7 +1416,6 @@ export class World {
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
     this.highHide(camera);
-    if (this.scene.fog.isFogLite) this.atmo.readGround(LITE_SPACE); // (the haze from high up: its sums a frame: kern/air.h)
     this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);
     // lightning
@@ -1464,7 +1462,7 @@ export class World {
     this.towns?.city?.free(); this.towns?.grid?.free?.(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
-    this.atmo.dispose(); this.clouds.dispose();
+    this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0;

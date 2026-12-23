@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { drawnTexels, matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
 import { cabinMaterial } from './cabinLight.js';
 import { heatMaterial } from './sonic.js';
+import { copyLook, lookKey } from './matLook.js';
 
 // main.js, per flight: whether its tier draws shadow maps. Without them (Low) what casts or receives a shadow, or casts
 // one only from the cockpit, makes no difference to a draw, so those share batches (#474)
@@ -52,12 +53,12 @@ const neutral = (k, channel) => {
   if (k === 'map' || k === 'emissiveMap') t.colorSpace = THREE.SRGBColorSpace;
   t.name = 'neutral ' + k; t.userData.neutral = true; _white.set(key, t); return t;
 };
-const progKey = (m) => [m.type, m.customProgramCacheKey?.() ?? '', m.side, !!m.vertexColors, !!m.transparent, m.alphaTest > 0, !!m.flatShading, m.clearcoat > 0, m.sheen > 0, m.transmission > 0, m.iridescence > 0, !!m.normalMap, !!m.envMap, JSON.stringify(m.defines || {})].join('|');
+const progKey = (m) => [m.type, lookKey(m), m.side, !!m.vertexColors, !!m.transparent, m.alphaTest > 0, !!m.flatShading, m.clearcoat > 0, m.sheen > 0, m.transmission > 0, m.iridescence > 0, !!m.normalMap, !!m.envMap, JSON.stringify(m.defines || {})].join('|');
 // The batches draw copies with the group's maps (each with its original's hooks, and its place in materialMerge.js's
 // tables, so it merges as the original would); the plane's own materials stay as they were, so a part knocked off and
 // drawn by itself again draws with a program compiled at load.
 function withHooks(m) {
-  const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; // (clone doesn't copy them)
+  const c = m.clone(); copyLook(c, m); // (clone doesn't copy them)
   if (WRAPS.has(m)) WRAPS.set(c, WRAPS.get(m)); if (RELIEF_K.has(m)) RELIEF_K.set(c, RELIEF_K.get(m)); if (LIVERY.has(m)) LIVERY.set(c, LIVERY.get(m)); if (SHARED.has(m)) SHARED.set(c, SHARED.get(m));
   return c;
 }
@@ -164,7 +165,7 @@ function paletteOf(m) {
   }
   if (!any) return null;
   const strip = m.clone(); for (const k of PAL_MAPS) strip[k] = null; // (what it is without its maps: plain, its fields per vertex)
-  strip.onBeforeCompile = m.onBeforeCompile; strip.customProgramCacheKey = m.customProgramCacheKey;
+  copyLook(strip, m); 
   if (WRAPS.has(m)) WRAPS.set(strip, WRAPS.get(m));
   return modeOf(strip) === 'pbr' ? { P, strip } : null;
 }

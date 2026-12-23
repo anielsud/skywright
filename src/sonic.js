@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
 import { mergeGeometries } from './shapes.js';
 import { clamp } from './noise.js';
-import { FOG } from './shaders.js';
+import { copyLook, lookKey, setLook } from './matLook.js';
 
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const _white = new THREE.Color(1, 1, 1), _violet = new THREE.Color(2.0, 0.6, 2.4), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
@@ -19,37 +19,10 @@ function coneGeometry() {
   _cone = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 40);
   return _cone;
 }
-const shellVert = /* glsl */`
-  varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-  void main() {
-    vUv = uv; vN = normalize(normalMatrix * normal);
-    vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz);
-    gl_Position = projectionMatrix * mv;
-  }`;
-const shellFrag = /* glsl */`
-  uniform float uI; uniform float uT; uniform vec3 uCol; uniform float uPlasma;
-  varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float vnoise(vec2 p, float per) { // value noise, periodic in x (around the cone)
-    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    float a = hash(vec2(mod(i.x, per), i.y)), b = hash(vec2(mod(i.x + 1.0, per), i.y));
-    float c = hash(vec2(mod(i.x, per), i.y + 1.0)), d = hash(vec2(mod(i.x + 1.0, per), i.y + 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-  }
-  void main() {
-    float v = vUv.y;
-    vec2 q = vec2(vUv.x * 28.0, v * 5.0 - uT * 9.0);
-    float n = 0.6 * vnoise(q, 28.0) + 0.4 * vnoise(q * 2.0 + 7.0, 56.0);
-    float front = smoothstep(0.0, 0.04 + 0.06 * n, v);
-    float back = pow(clamp(1.0 - v - 0.25 * n * v, 0.0, 1.0), mix(2.2, 2.6, uPlasma));
-    float rim = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-    float al = uI * front * back * (0.35 + 0.9 * n) * (0.55 + 0.45 * rim) * (1.0 + 1.4 * exp(-v * 10.0));
-    gl_FragColor = vec4(uCol * (0.85 + 0.25 * n), clamp(al, 0.0, 1.0));
-  }`;
 function shellMaterial(additive) {
   return new THREE.ShaderMaterial({
     uniforms: { uI: { value: 0 }, uT: { value: 0 }, uCol: { value: new THREE.Color(1, 1, 1) }, uPlasma: { value: additive ? 1 : 0 } },
-    vertexShader: shellVert, fragmentShader: shellFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
 }
@@ -57,15 +30,6 @@ function shellMaterial(additive) {
 // Expanding ring left behind by the sonic boom.
 let _ring;
 function ringGeometry() { return (_ring ||= new THREE.RingGeometry(0.55, 1, 72, 1)); }
-const ringFrag = /* glsl */`
-  uniform float uA; varying float vR;
-  void main() {
-    float band = smoothstep(0.55, 0.96, vR) * smoothstep(1.0, 0.965, vR);
-    gl_FragColor = vec4(vec3(0.97, 0.98, 1.0), band * uA);
-  }`;
-const ringVert = /* glsl */`
-  varying float vR;
-  void main() { vR = length(position.xy); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
 // Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle).
 function diamondGeometry(flame) {
@@ -77,7 +41,7 @@ function diamondGeometry(flame) {
   }
   const m = mergeGeometries(parts); parts.forEach((g) => g.dispose()); return m;
 }
-const ringMat = () => new THREE.ShaderMaterial({ name: 'sonicRing', uniforms: { uA: { value: 0 } }, vertexShader: ringVert, fragmentShader: ringFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+const ringMat = () => new THREE.ShaderMaterial({ name: 'sonicRing', uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 const diamondMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.5, 2.2), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 
 // Hot-skin glow: patched copy of a lit material. Kinetic heating peaks where the air stagnates, so each fragment gets
@@ -85,54 +49,15 @@ const diamondMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(3.
 // near the full skin temperature, the nose region is hottest of all, and the heat falls off along the body and on
 // faces turned away from the flow, where the paint stays visible. Colour is a cheap black-body ramp in HDR, so only
 // the hottest spots get bright enough to catch the bloom.
-const HEAT_GLSL = /* glsl */`
-  uniform vec3 uHeatFwd; uniform vec3 uHeatAxis; uniform vec3 uHeatNose; uniform float uHeatLen; uniform float uHeatC; uniform float uHeatAmb;
-  varying vec3 vHeatW;
-  // temperature (°C) -> emitted HDR radiance: invisible below ~450, dull red, orange, yellow, white-hot
-  vec3 heatRadiance(float T) {
-    float k = smoothstep(350.0, 1250.0, T), t = clamp((T - 450.0) / 1000.0, 0.0, 1.0);
-    vec3 c = vec3(1.0, 0.06 + 0.8 * pow(t, 1.35), 0.015 + 0.65 * pow(max(t - 0.45, 0.0) * 1.8, 1.6));
-    return c * (pow(k, 1.5) * 8.5 + k * 0.3);
-  }`;
 export function heatMaterial(mat, U) {
   const m = mat.clone();
   m.userData.heat = true; WRAPS.set(m, { inner: mat, tag: 'heat', U }); // (materialMerge.js: its hook adds only the plane-wide heat uniforms)
-  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey(); // keep the skin's own hook (panel skin, livery)
-  m.onBeforeCompile = (sh, r) => {
-    prev.call(m, sh, r);
-    Object.assign(sh.uniforms, FOG); // the global height-fog hook this replaces
-    sh.uniforms.uHeatFwd = U.fwd; sh.uniforms.uHeatAxis = U.axis; sh.uniforms.uHeatNose = U.nose; sh.uniforms.uHeatLen = U.len; sh.uniforms.uHeatC = U.c; sh.uniforms.uHeatAmb = U.amb;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHeatW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_BATCHING\nvHeatW = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvHeatW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + HEAT_GLSL)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float heatHot = 0.0;
-        if (uHeatC > 150.0) {
-          vec3 wn = inverseTransformDirection(normal, viewMatrix);
-          float stag = smoothstep(-0.15, 0.8, dot(wn, uHeatFwd));                 // facing into the airflow
-          float a = clamp(dot(vHeatW - uHeatNose, -uHeatAxis) / uHeatLen, 0.0, 1.0); // 0 at the nose, 1 at the tail
-          float nose = exp(-a * 4.0);
-          float e = max(stag * (1.0 - 0.35 * a), nose) + 0.3 * (1.0 - a) * (1.0 - a);
-          float T = uHeatAmb + (uHeatC - uHeatAmb) * clamp(0.4 + 0.6 * e, 0.0, 1.0);
-          // scorched dark and dull where hot (no glossy sky reflections), so the glow reads even on white paint
-          heatHot = 0.96 * smoothstep(250.0, 700.0, T);
-          diffuseColor.rgb *= 1.0 - heatHot;
-          roughnessFactor = mix(roughnessFactor, 0.85, heatHot); metalnessFactor *= 1.0 - heatHot;
-          totalEmissiveRadiance += heatRadiance(T);
-        }`)
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        #ifdef USE_CLEARCOAT
-          material.clearcoat *= 1.0 - heatHot;
-        #endif`);
-  };
-  m.customProgramCacheKey = () => 'skyheat2|' + prevKey;
+  setLook(m, 'skyheat2|' + lookKey(mat), [{ uHeatFwd: U.fwd, uHeatAxis: U.axis, uHeatNose: U.nose, uHeatLen: U.len, uHeatC: U.c, uHeatAmb: U.amb }], { heat: true }, mat.look);
   return m;
 }
 export function keepHeatPatch(from, to) { // aircraft.damage() clones materials when scorching
   if (!from.userData?.heat) return;
-  to.onBeforeCompile = from.onBeforeCompile; to.customProgramCacheKey = from.customProgramCacheKey;
+  copyLook(to, from); 
 }
 
 export class SonicFX {

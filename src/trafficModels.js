@@ -10,6 +10,7 @@ import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { FOG } from './shaders.js';
 import { floatsOf } from './threeFast.js';
+import { setLook } from './matLook.js';
 
 const DIR = new URL('../assets/traffic/', import.meta.url).href;
 let loading = null, loaded; // (loaded: the models once they're in, null if they failed: what trafficModelsNow returns)
@@ -77,13 +78,6 @@ function material(colour, data) {
   for (const t of [map, rm]) { t.flipY = false; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; }
   map.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.MeshStandardMaterial({ map, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1, alphaTest: 0.5 });
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, FOG); // (the world's height fog: shaders.js installFog)
-    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `
-#ifdef USE_COLOR
-      diffuseColor.rgb *= mix( vec3( 1.0 ), vColor, texture2D( roughnessMap, vRoughnessMapUv ).r ); // paint only where the mask says
-#endif`);
-  };
-  m.customProgramCacheKey = () => 'traffic-paint';
+  setLook(m, 'traffic-paint', [FOG]);
   return m;
 }

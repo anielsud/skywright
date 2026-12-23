@@ -22,60 +22,11 @@ const RED = [1, 0.035, 0.02], GREEN = [0.05, 1, 0.32], WHITE = [1, 0.97, 0.92], 
 // Shared by every vehicle's lamps (and refreshed from the scene in onBeforeRender: no flight code has to drive it).
 export const NAV_U = { time: { value: 0 }, night: { value: 0 }, vpH: { value: 720 }, pr: { value: 1 }, fogK: { value: 0 } };
 
-const VS = /* glsl */`
-  attribute vec3 color; attribute vec4 lamp; attribute vec3 dir; attribute float on;
-  uniform float time; uniform float night; uniform float vpH; uniform float pr; uniform float fogK;
-  varying vec3 vCol; varying float vI; varying float vCore;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    float dist = length(mv.xyz);
-    vec3 toCam = -mv.xyz / max(dist, 1e-4);
-    float d = dot(normalize(mat3(modelViewMatrix) * dir), toCam);
-    float mode = lamp.x, size = lamp.y, power = lamp.z, ph = lamp.w;
-    float I = power, grow = 1.0;
-    if (mode < 0.5) { // position light: covers its side and the front; seen from behind it is dimmer
-      I *= mix(0.3, 1.0, smoothstep(-0.55, 0.05, d));
-    } else if (mode < 1.5) { // strobe: two short white flashes every 1.3 s (the first one with the lens flash)
-      float t = fract((time + ph) / 1.3);
-      float f = step(t, 0.045) + step(0.11, t) * step(t, 0.15);
-      I *= f; grow = 1.0 + 0.4 * f;
-    } else if (mode < 2.5) { // rotating red beacon
-      I *= 0.06 + pow(max(0.0, sin((time + ph) * 5.6)), 10.0);
-    } else { // landing light: a beam; head-on it dazzles
-      float b = max(d, 0.0);
-      I *= 0.015 + smoothstep(-0.1, 0.4, d) * (0.1 + 1.2 * pow(b, 5.0) + 3.0 * pow(b, 40.0)); // a lamp in the leading edge: nothing from behind
-      grow = 1.0 + 1.5 * pow(b, 12.0);
-    }
-    I *= on * exp(-dist * fogK);
-    // brighter and with a wide halo at night; a small coloured dot by day
-    I *= mix(0.35, 1.0, night);
-    vCol = color; vI = I; vCore = mix(0.55, 0.3, night);
-    // pull the sprite towards the camera so the lamp isn't swallowed by the wingtip it sits on
-    mv.xyz += toCam * min(0.4, dist * 0.3);
-    gl_Position = projectionMatrix * mv;
-    float px = size * grow * mix(0.6, 1.0, night) * projectionMatrix[1][1] * vpH * 0.5 / max(dist, 0.1);
-    float minPx = (mode > 0.5 && mode < 1.5 ? 9.0 : 5.0) * pr * mix(0.7, 1.0, night);
-    gl_PointSize = I > 0.001 ? clamp(max(px, minPx), 1.0, 300.0) : 0.0;
-    // far away the lamp is held at a minimum size, all core: real position lights read as bright points for miles
-    float far = 1.0 - clamp(px / minPx, 0.0, 1.0);
-    vCore = mix(vCore, 0.75, far); vI = min(vI * (1.0 + 0.5 * far), mix(20.0, 8.0, far)); // (but no blocky bloom off a tiny over-bright dot)
-  }`;
-const FS = /* glsl */`
-  varying vec3 vCol; varying float vI; varying float vCore;
-  void main() {
-    vec2 c = gl_PointCoord * 2.0 - 1.0; float r2 = dot(c, c);
-    if (r2 > 1.0 || vI < 0.001) discard;
-    float core = exp(-r2 / (vCore * vCore * 0.06)), halo = exp(-r2 * 5.0) * (1.0 - r2);
-    vec3 col = vCol * vI * (core * 1.5 + halo * 0.5) + vec3(1.0) * vI * core * 0.5; // the hot centre goes white
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
 
 let _mat = null;
 function lampMaterial() {
   if (_mat) return _mat;
-  _mat = new THREE.ShaderMaterial({ uniforms: NAV_U, vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  _mat = new THREE.ShaderMaterial({ uniforms: NAV_U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   return _mat;
 }
 // Refresh the shared uniforms from what is being drawn (once a frame is plenty; it is cheap anyway).
@@ -90,27 +41,6 @@ function tick(renderer, scene) {
 
 // A faint cone of light in the air in front of a landing light / searchlight (fake volumetric: brightest along the
 // axis and near the lamp, soft at the edges, gone where it would be seen end-on).
-const BEAM_VS = /* glsl */`
-  varying float vT; varying float vEdge; varying float vPhase;
-  void main() {
-    vT = uv.y; // 0 at the lamp, 1 at the far end
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vec3 n = normalize(normalMatrix * normal), toCam = normalize(-mv.xyz);
-    vEdge = abs(dot(n, toCam));
-    // haze scatters light forwards: the beam glows when it points at you, and is barely there from behind
-    float c = dot(normalize(mat3(modelViewMatrix) * vec3(0.0, 0.0, 1.0)), toCam);
-    vPhase = 0.12 + 2.0 * pow(0.5 + 0.5 * c, 4.0);
-    gl_Position = projectionMatrix * mv;
-  }`;
-const BEAM_FS = /* glsl */`
-  uniform float k; uniform vec3 col;
-  varying float vT; varying float vEdge; varying float vPhase;
-  void main() {
-    float a = k * vPhase * pow(1.0 - vT, 2.2) * smoothstep(0.0, 0.08, vT) * pow(vEdge, 3.0);
-    gl_FragColor = vec4(col * a, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
 let _beamGeo = null;
 function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
   if (_beamGeo) return _beamGeo;
@@ -269,8 +199,7 @@ export class NavLights {
     // beams in front of the landing lights
     this.beams = [];
     if (beams) for (const l of lights) if (l.mode === L.LAND) {
-      const m = new THREE.ShaderMaterial({ uniforms: { k: { value: 0 }, col: { value: new THREE.Color(...l.color) } }, vertexShader: BEAM_VS, fragmentShader: BEAM_FS,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+      const m = new THREE.ShaderMaterial({ uniforms: { k: { value: 0 }, col: { value: new THREE.Color(...l.color) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
       const b = new THREE.Mesh(beamGeometry(), m), Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2;
       b.scale.set(R, R, Lb); b.position.copy(l.pos); b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir); b.visible = false; b.renderOrder = 4;
       b.userData.light = l; root.add(b); this.beams.push(b);
