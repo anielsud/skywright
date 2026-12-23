@@ -243,7 +243,7 @@ export class Destruction {
     if (e.look) return e.look;
     const L = { cell: C.PLAIN, col: 0xd8d0c4, rcol: 0x6a6460, glass: false };
     const [h, s0, n] = e.rng?.[0] || [];
-    const g = h?.geo, atl = g?.attributes.atl?.array, col = g?.attributes.color?.array, nor = g?.attributes.normal?.array;
+    const A = h?.geo?.attributes, atl = A?.atl?.array, col = A?.color?.array, nor = A?.normal?.array;
     if (!atl || atl.length < (s0 + n) * 4 || !col || !nor) return L;
     const cnt = new Map(); let wr = 0, wg = 0, wb = 0, wn = 0, rr = 0, rg = 0, rb = 0, rn = 0, glass = 0;
     for (let i = s0; i < s0 + n; i += 4) {
@@ -262,6 +262,7 @@ export class Destruction {
     B.flag = val;
     for (const e of B.ents) for (const [h, s, n] of e.rng || []) {
       if (!n) continue;
+      if (h.geo?.flag) { if (h.geo.flag(s, n, val)) DMG.ver++; continue; } // (a city's: cityDraw.js CoreGeo)
       const a = h.geo?.attributes.dmg;
       if (val && a && !a.cut) { a.cut = true; DMG.ver++; } // (its meshes drawn by the program that cuts holes: buildings.js useSolid)
       if (!a) { (h.dmgW || (h.dmgW = [])).push([s, n, val]); continue; } // (its mesh isn't built yet: when it is)

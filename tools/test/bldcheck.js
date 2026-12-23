@@ -20,7 +20,7 @@
 //  - lights (phase 5): the windows lit by hour (homes peak in the evening and go dark after midnight, offices empty
 //    after work but some floors stay lit, the villages earlier to bed and sparser), the lamps coming on through the dusk
 //    (not at once), floodlit programs flagged in the facade table, and New York's landmark crowns floodlit
-import { geoOf, placeOf, instCount } from './cityrec.js';
+import { viewOf, placeOf, instCount } from './cityrec.js';
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 
@@ -117,7 +117,7 @@ function kit() {
 async function decks(c) {
   const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), T = world.towns, wl = world.waterLevel;
   let deckN = 0, deckDown = 0, n = 0, wrong = 0, ex = '';
-  for (const ch of T.chunkList || []) for (const t of tris(geoOf(ch.m))) {
+  for (const ch of T.chunkList || []) for (const t of tris(viewOf(ch.m))) {
     n++;
     if (dot(t.n, t.w) < 0.9) { wrong++; ex ||= `cell ${t.cell} at y ${t.y.toFixed(1)}: normal ${t.n.map((v) => v.toFixed(2))}, wound ${t.w.map((v) => v.toFixed(2))}`; }
     if (t.cell === C.BOARDS && t.flat && t.y > wl + DECK - 0.5) { deckN++; if (t.w[1] < 0.99) deckDown++; } // (deck heights: wl + DECK, piers above)
@@ -272,7 +272,7 @@ async function facadesNyc(c) {
   const n = { shop: 0, rust: 0, cornice: 0, door: 0, walls: 0 }; let clamped = 0, inf = 0, ex = '';
   const seen = new Set(); // (a group's cell meshes share its vertices: realCity.js buildTall)
   for (const m of world.towns.city.tallMeshes) {
-    const g = geoOf(m.m), A = g.attributes.atl.array, U = g.attributes.uv.array, I = g.index.array;
+    const g = viewOf(m.m), A = g.attributes.atl.array, U = g.attributes.uv.array, I = g.index.array;
     if (!seen.has(U)) { seen.add(U); for (let i = 0; i < U.length; i++) if ((U[i] & 0x7c00) === 0x7c00) inf++; }
     for (let k = 0; k + 5 < I.length; k += 3) {
       const a = I[k]; if (I[k + 1] !== a + 1 || I[k + 2] !== a + 2 || I[k + 3] !== a || I[k + 5] !== a + 3) continue; // (a wall: MeshW.wall's quad)
@@ -297,14 +297,14 @@ async function roofsNyc(c) {
   // meshes; and the tanks' staves wound outwards (their normals out from the tank's axis), counted over the instances
   let bad = 0, out0 = 0, wound = 0, staves = 0, ex = '';
   for (const g of CS.tallMeshes) {
-    if (!(g.main <= g.all && g.lv.every((v) => v <= g.main))) { bad++; continue; }
-    const G = geoOf(g.m), A = G.attributes.atl.array, I = G.index.array;
-    for (let k = 0; k < g.all; k++) if (A[I[k] * 4] === C.WTANK || A[I[k] * 4] === C.FRAME) { out0++; ex ||= `tank cell in a building mesh`; break; }
+    { const o = g.m.parts.off, at = [g.m.base, g.m.base + g.m.np]; for (let i = 0; i < o.length; i += 2) { const k = (i >> 1) & 1; if (o[i] !== at[k]) at[k] = NaN; at[k] += o[i + 1]; } if (at[0] !== g.m.base + g.m.np || at[1] !== g.m.base + g.m.cap) { bad++; continue; } } // (its pieces: its list end to end, plain triangles then composed)
+    const G = viewOf(g.m), A = G.attributes.atl.array, I = G.index.array;
+    for (let k = g.base; k < g.base + g.all; k++) if (A[I[k] * 4] === C.WTANK || A[I[k] * 4] === C.FRAME) { out0++; ex ||= `tank cell in a building mesh`; break; }
   }
   for (const g of CS.tallGroups) {
     for (const f of g.furn) {
       if (f.userData.kind !== 'tank') continue;
-      const F = geoOf(f), P = F.attributes.position.array, V = F.attributes.fv.array, N = F.attributes.normal.array, J = F.index.array;
+      const F = viewOf(f), P = F.attributes.position.array, V = F.attributes.fv.array, N = F.attributes.normal.array, J = F.index.array;
       for (let k = 0; k + 2 < J.length; k += 3) {
         const a = J[k]; if (V[a * 4] !== C.WTANK) continue;
         staves += instCount(f);
@@ -318,7 +318,7 @@ async function roofsNyc(c) {
   out.push({ name: `${c.id}: roof furniture instanced (none in the buildings' meshes; an instance for every piece counted)`, ok: !bad && !out0 && FC.made.tank === RS.tanks && FC.made.box === boxes && FC.tall.tank + FC.low.tank === RS.tanks, why: `${bad} meshes with ranges out of order, ${out0} with tank cells in them${ex ? ` (${ex})` : ''}; instances ${JSON.stringify(FC)}, counted: tanks ${RS.tanks}, boxes ${boxes}` });
   out.push({ name: `${c.id}: every tank's staves wound the way their normals point (outwards)`, ok: staves > 1000 && !wound, why: `${wound} of ${staves} stave triangles wound inwards` });
   // floodlit crowns (realCity.js crown(): most of the pre-war towers' crowns, a few glass towers' screens), in the meshes
-  let lit = 0; for (const A of new Set(CS.tallMeshes.map((g) => geoOf(g.m).attributes.atl.array))) { for (let i = 0; i < A.length; i += 4) if (facadeSpec(A[i])?.flood) { lit++; } }
+  let lit = 0; for (const A of new Set(CS.tallMeshes.map((g) => viewOf(g.m).attributes.atl.array))) { for (let i = 0; i < A.length; i += 4) if (facadeSpec(A[i])?.flood) { lit++; } }
   out.push({ name: `${c.id}: landmark crowns floodlit at night`, ok: RS.flood > 50 && RS.flood < RS.cake + RS.screen && lit > 1000, why: `${RS.flood} of ${RS.cake + RS.screen} crowns, ${lit} floodlit vertices` });
   return out;
 }
@@ -343,7 +343,7 @@ async function streetsNyc(c) {
   let clap = 0, steep = 0, glassSlope = 0, ceil = 0, ex = '';
   const meshes = [...CS.tallMeshes.map((m) => m.m), ...[...CS.tiles.values()].flatMap((t) => t.meshes || [])];
   for (const m of meshes) {
-    const g = geoOf(m), P = g.attributes.position.array, A = g.attributes.atl.array, I = g.index.array, [ox, oz] = placeOf(m);
+    const g = viewOf(m), P = g.attributes.position.array, A = g.attributes.atl.array, I = g.index.array, [ox, oz] = placeOf(m);
     for (let k = 0; k < I.length; k += 3) {
       const a = I[k], cell = A[a * 4]; if (cell !== C.CLAP_WIN && cell !== C.SLATE && cell !== C.SHINGLE && cell !== C.GLASS && cell !== C.CONCRETE) continue;
       const b = I[k + 1], d = I[k + 2], ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[d * 3] - P[a * 3], vy = P[d * 3 + 1] - P[a * 3 + 1], vz = P[d * 3 + 2] - P[a * 3 + 2];

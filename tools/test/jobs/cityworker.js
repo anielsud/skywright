@@ -8,6 +8,7 @@
 // job's own vertices, triangles, sectors, runs and levels (farCheck).
 // Real time (the worker's replies): a second or two.
 import { hashArrays } from '../hash.js';
+import { bufs, named } from '../ref/gpu.js';
 import { geoOf, placeOf, arraysOf, instCount, instArrays } from '../cityrec.js';
 import { CityScenery, farSlots } from '../../../src/realCity.js';
 import { unpack } from '../../../src/numPack.js';
@@ -83,7 +84,8 @@ export function farKeep() {
   const free = CityScenery.prototype.farFree;
   CityScenery.prototype.farFree = function (g) { const f = g.far; if (!kept && f.pk && f.jobs === 0 && f.used) kept = { pk: f.pk, I: f.I, cells: f.cells, cellSet: f.cellSet, cx: f.M.cx, cz: f.M.cz, room: f.room, base: g.nearN }; free.call(this, g); };
 }
-const farHash = (o) => hashArrays([o.F.pos.subarray(0, o.F.n * 3), o.F.nor.subarray(0, o.F.n * 3), o.F.uv.subarray(0, o.F.n * 2), o.F.col.subarray(0, o.F.n * 3), o.F.atl.subarray(0, o.F.n * 4), Int32Array.from(o.runs), Int32Array.of(o.over, o.nL, o.b0, o.h, o.oE ?? -1), o.K || o.J, o.off || Int32Array.from(o.lv)]);
+const farBufs = (F) => F.a || bufs(Object.fromEntries(Object.entries(named(F)).map(([k, A]) => [k, A.subarray(0, F.n * { position: 3, normal: 3, uv: 2, color: 3, atl: 4, sh: 1 }[k])])), F.n);
+const farHash = (o) => hashArrays([...Object.values(farBufs(o.F)), Int32Array.from(o.runs), Int32Array.of(o.over, o.nL, o.b0, o.h, o.oE ?? -1), o.K || o.J, o.off || Int32Array.from(o.lv)]);
 // a group's far jobs (as farPlan makes them: its cells', then the group mesh's; at most n), each made on the page and in a
 // city worker of the check's own, in order (the room filling as the page's does), compared
 export async function farCheck(T, n = 8) {

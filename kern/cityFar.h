@@ -52,5 +52,5 @@ static void farJob(Arena& A, Out& O, const Pack& K, const void* I, int w, const 
   if (ci < 0) { while (lv.n < 3) lv.push(nL); O.ta(w == 2 ? t_u16 : t_u32, X, nL); O.nums(lv.p, lv.n); }
   else { const u32 nt = J.S.n; int cnt[SECT + 1] = {0}, *off = mk<int>(A, SECT + 2); for (u32 t = 0; t < nt; t++) cnt[J.S[t] < 0 ? SECT : J.S[t]]++; off[0] = 0; for (int q = 0; q <= SECT; q++) off[q + 1] = off[q] + cnt[q] * 3; const int oE = off[SECT + 1], nk = oE + off[SECT - 2]; void* Z = A.get(nk * w + 8);
     if (w == 2) farSort((u16*)X, J.S.p, nt, (u16*)Z, off, oE); else farSort((u32*)X, J.S.p, nt, (u32*)Z, off, oE); O.ta(w == 2 ? t_u16 : t_u32, Z, nk); O.ta(off, SECT + 2); O.num(oE); }
-  O.head(OBJ, k_F); O.num(n); O.ta(F.pos, n * 3); O.ta(F.nor, n * 3); O.ta(F.uv, n * 2); O.ta(F.col, n * 3); O.ta(F.atl, n * 4); O.nums(runs.p, runs.n); O.num(over);
+  O.head(OBJ, k_F); O.num(n); bufsOut(A, O, F.pos, F.nor, F.uv, F.col, 0, F.atl, 0, n); O.nums(runs.p, runs.n); O.num(over);
 }

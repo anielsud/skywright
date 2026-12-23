@@ -22,8 +22,7 @@ struct Mesh { u32 n, nN, room; i16* pos; i8* nor; u16* uv; u8 *col, *atl, *sh, *
 
 // a mesh: its group's own list (g0 long, written by the caller at the list's start), its cells' lists, their far lists; onto O
 template <class X> static void meshOut(Arena& A, Out& O, const W& M, const Mesh& m, bool cut, const TB* B, TCell** cs, int nc, X* L, u32 g0, u32 tot, u32 fS, const double* lvG, bool fLv, const int* map, bool chunk, bool far) {
-  O.head(OBJ, k_mesh); O.num(m.n); O.num(m.nN); O.num(m.room); O.head(OBJ, m.sh ? k_group : k_cell); O.ta(m.pos, m.n * 3); O.ta(m.nor, m.n * 3); O.ta(m.uv, m.n * 2); O.ta(m.col, m.n * 3); O.ta(m.atl, m.n * 4); if (m.sh) O.ta(m.sh, m.n);
-  i8* nq = mk<i8>(A, m.n * 4 + 4); quats_8(m.nor, m.n, nq); O.ta(nq, m.n * 4); O.yes(cut); if (m.rank) O.ta(m.rank, m.n); else O.tag(NULL_); O.ta(sizeof(X) == 2 ? t_u16 : t_u32, L, tot); O.num(g0); O.num(fS); O.num(tot); O.nums(lvG, 3); O.yes(fLv);
+  O.head(OBJ, k_mesh); O.num(m.n); O.num(m.nN); O.num(m.room); bufsOut(A, O, m.pos, m.nor, m.uv, m.col, m.sh, m.atl, m.rank, m.n); O.yes(cut); if (m.rank) O.ta(m.rank, m.n); else O.tag(NULL_); O.ta(sizeof(X) == 2 ? t_u16 : t_u32, L, tot); O.num(g0); O.num(fS); O.num(tot); O.nums(lvG, 3); O.yes(fLv);
   double d[6], w[6]; boxOut(boxV6(m.pos, 0, m.nN), d); O.nums(d, 6); const B6 gb = boxI6(m.pos, L, g0); boxOut(gb, d); toW(d, M.cx, M.cz, w); O.nums(w, 6); double* oc = mk<double>(A, 64 * 6); O.ta(oc, binsK(m.pos, L, g0, 8, gb, oc) * 6); O.tag(NULL_);
   if (chunk) { O.head(NUMS, nc); for (int c = 0; c < nc; c++) O.push(cs[c]->ord); } else O.tag(NULL_);
   u32 at = g0, fa = fS; double* cnt = O.more(2) + 1; cnt[-1] = ARR; u32 cntAt = (u32)(cnt - O.p); int nout = 0;
@@ -34,12 +33,15 @@ template <class X> static void meshOut(Arena& A, Out& O, const W& M, const Mesh&
     if (nb < 2) ord[0] = C.b[0]; else { double *cx = mk<double>(T, nb), *cz = mk<double>(T, nb), x0 = INF, z0 = INF, x1 = -INF, z1 = -INF; int *pk = mk<int>(T, nb), st[37] = {0};
       for (int k = 0; k < nb; k++) { const int* a = B[C.b[k]].box.a; const bool e = a[3] < a[0]; cx[k] = e ? 0 : (a[0] + a[3]) / 2.0; cz[k] = e ? 0 : (a[2] + a[5]) / 2.0; x0 = lo(x0, cx[k]); x1 = hi(x1, cx[k]); z0 = lo(z0, cz[k]); z1 = hi(z1, cz[k]); }
       auto pc = [](double v, double a, double e) { return ti(lo(5, hi(0, flo(((v - a) / hi(1e-6, e - a)) * 6)))); }; for (int k = 0; k < nb; k++) { pk[k] = pc(cx[k], x0, x1) * 6 + pc(cz[k], z0, z1); st[pk[k] + 1]++; } for (int q = 0; q < 36; q++) st[q + 1] += st[q]; for (int k = 0; k < nb; k++) { const int i = st[pk[k]]++; ord[i] = C.b[k]; piece[i] = pk[k]; } }
-    u32 *po = mk<u32>(A, nb * 4), *pf = far ? mk<u32>(A, nb * 4) : 0, o = 0, f = 0; float *bx = mk<float>(A, nb * 6), *bf = far ? mk<float>(A, nb * 6) : 0; double lv[3]; int li = 0; B6 all = NOBOX; X *J = L + at, *F = L + fa;
+    // its list: its plain triangles, then its composed ones (each kind building by building, piece by piece); its far list as it comes
+    u32 np = 0, f = 0, o = 0, q0 = 0, q1; const u8* at4 = M.atl; const u32* L0 = M.L[0].p; u32* kp = mk<u32>(T, nb); for (int k = 0; k < nb; k++) { const TB& b = B[ord[k]]; np += kp[k] = plainN(at4, L0 + b.a, b.e - b.a); } q1 = np;
+    int pcs = 0; for (int k = 0; k < nb; k++) if (!k || piece[k] != piece[k - 1]) pcs++; u32 *po = mk<u32>(A, pcs * 4), *pf = far ? mk<u32>(A, pcs * 2) : 0; float *bx = mk<float>(A, pcs * 6), *bf = far ? mk<float>(A, pcs * 6) : 0; X *J = L + at, *F = L + fa; B6 all = NOBOX;
     auto put = [&](const B6& b, float* q) { if (b.a[3] < b.a[0]) { fill_(q, 0, 24); return; } double e[6], z[6]; boxOut(b, e); toW(e, M.cx, M.cz, z); for (int k = 0; k < 6; k++) q[k] = z[k]; };
-    for (int k = 0; k < nb; k++) { const TB& b = B[ord[k]]; while (li < 3 && b.top < LEVELS[li]) lv[li++] = o; const u32 q = b.e - b.a; po[k * 4] = o; po[k * 4 + 1] = q; po[k * 4 + 2] = n; po[k * 4 + 3] = 0; run(J + o, M.L[0].p + b.a, q, map); o += q; all = join(all, b.box); put(b.box, bx + k * 6);
-      if (far) { const u32 r = b.f1 - b.f0; pf[k * 4] = f; pf[k * 4 + 1] = r; run(F + f, M.F.p + b.f0, r, map); f += r; pf[k * 4 + 2] = f; pf[k * 4 + 3] = 0; put(b.fbox, bf + k * 6); } }
-    while (li < 3) lv[li++] = o; O.head(OBJ, far ? k_tcellF : k_tcell); O.num(C.ck); O.num(C.ord); O.num(at); O.num(n); O.num(n); O.nums(lv, 3); boxOut(all, d); toW(d, M.cx, M.cz, w); O.nums(w, 6); double* ob = mk<double>(A, 16 * 6); O.ta(ob, binsK(m.pos, J, n, 4, all, ob) * 6);
-    auto parts = [&](u32* off, float* b) { O.head(OBJ, k_parts); O.num(nb); O.ta(off, nb * 4); O.ta(b, nb * 6); O.ta(piece, nb); }; parts(po, bx); if (far) { O.num(fa); O.num(f); parts(pf, bf); fa += f; } at += n;
+    for (int k = 0, i = 0; k < nb; i++) { const u32 p0 = q0, c0 = q1, f0 = f; B6 u = NOBOX, v = NOBOX;
+      const int pc = piece[k]; for (; k < nb && piece[k] == pc; k++) { const TB& b = B[ord[k]]; const u32 m_ = b.e - b.a; splitTo(at4, L0 + b.a, m_, map, J + q0, J + q1); q0 += kp[k]; q1 += m_ - kp[k]; o += m_; u = join(u, b.box); if (far) { const u32 r = b.f1 - b.f0; run(F + f, M.F.p + b.f0, r, map); f += r; v = join(v, b.fbox); } }
+      all = join(all, u); u32* w_ = po + i * 4; w_[0] = at + p0; w_[1] = q0 - p0; w_[2] = at + c0; w_[3] = q1 - c0; put(u, bx + i * 6); if (far) { pf[i * 2] = fa + f0; pf[i * 2 + 1] = f - f0; put(v, bf + i * 6); } }
+    O.head(OBJ, far ? k_tcellF : k_tcell); O.num(C.ck); O.num(C.ord); O.num(at); O.num(n); O.num(np); boxOut(all, d); toW(d, M.cx, M.cz, w); O.nums(w, 6); double* ob = mk<double>(A, 16 * 6); O.ta(ob, binsK(m.pos, J, n, 4, all, ob) * 6);
+    O.head(OBJ, k_parts); O.num(pcs); O.ta(po, pcs * 4); O.ta(bx, pcs * 6); if (far) { O.num(fa); O.num(f); O.head(OBJ, k_fparts); O.num(pcs); O.ta(pf, pcs * 2); O.ta(bf, pcs * 6); fa += f; } at += n;
   }
   O.p[cntAt] = nout;
 }
