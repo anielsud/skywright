@@ -204,7 +204,7 @@ export class Atmosphere {
     const C = (v) => new THREE.Color(v[0], v[1], v[2]);
     this.ring = { a: C(co[0]), b: C(co[1]), k: C(co[2]), p: C(co[3]), z: C(z) };
   }
-  // Low from high up (shaders.js setLiteFog, LITE_SPACE): the haze over the ground as this table sees it from up here,
+  // Low from high up (kern/air.h, shaders.js LITE_SPACE): the haze over the ground as this table sees it from up here,
   // one row looking down (vd.y -0.4) read back without stalling (the GPU hands it over when it gets there; none in
   // flight twice): the haze's colour L / (1 - T) by azimuth, fitted as fitRing does, and the column's optical depth.
   // Called every frame at Low (World.update): after each change of light (and so at load) it reads once from 20 km up

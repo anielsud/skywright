@@ -38,11 +38,12 @@ struct Land {
   // the mouths or a place's numbers changed: the pieces that need another program (again)
   int look() { again.n = 0; for (int i = 0; i < p.n; i++) { Bit& q = p.p[i]; if (!q.used || q.place < 0) continue; const int n = need(q); if (n != q.need) { q.need = (u8)n; again.push(i); } } return again.n; }
   // a frame: what to show or hide (show: a VISIBILITY record's words), whose first drawing is in (marks), which sets go (gone)
+  int wasOn;
   int step(int on) {
-    show.n = marks.n = gone.n = 0; const bool cut = s && s->ver != ver; if (cut) ver = s->ver;
+    const bool said = on == wasOn; wasOn = on; show.n = marks.n = gone.n = 0; /* (the layer hidden, or shown: the page has set every one of its drawables at once, so all are said again) */ const bool cut = s && s->ver != ver; if (cut) ver = s->ver;
     for (int i = 0; i < g.n; i++) {
       Set& q = g.p[i]; if (!q.used) continue; if (q.kind == SET_OTHER && s && (cut || q.hide == 2)) q.hide = q.b[2] > q.b[0] && s->covered(q.b[0], q.b[1], q.b[2], q.b[3]);
-      bool all = true; for (int a = q.first; a >= 0; a = p.p[a].next) { Bit& t = p.p[a]; const bool o = ok.p[t.ok], v = on && o && !q.hide; all = all && o; if (v != t.sent) { t.sent = v; show.push(t.id | (v ? 0x80000000u : 0)); } }
+      bool all = true; for (int a = q.first; a >= 0; a = p.p[a].next) { Bit& t = p.p[a]; const bool o = ok.p[t.ok], v = on && o && !q.hide; all = all && o; if (v != t.sent || !said) { t.sent = v; show.push(t.id | (v ? 0x80000000u : 0)); } }
       q.ready = all;
     }
     for (int i = 0; i < held.n;) { const int k = held.p[i]; if (!s->p[k].shown) held.cut(i); else if (ready(k)) { held.cut(i); marks.push(k); } else i++; }

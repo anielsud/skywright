@@ -7,13 +7,15 @@
 // Square's, bright by day too; the street signs', catching the street light). This layer draws each mesh with
 // inst_std_low (one instance, the airport's signs' output: map, emissive map, three's standard light; its _sh twin with
 // the sun's shadow), so it adds no program: inst_std_low is warmed for the airport already, and above Low its twin.
-// Per frame: nothing unless signs.js made or dropped a mesh (its ver: the new ones made here, the dropped ones destroyed)
-// or a material's night glow moved (its emissive intensity: the instances of that material sent again, changed values only).
+// Per frame: five compares (signs.js's ver, its three materials' glow, whether the layer is on). Its meshes are looked at only
+// when it made or dropped one (the new ones made here, the dropped ones destroyed), a material's night glow moved (the instances of that material
+// sent again, changed values only), or the layer was hidden or shown. Nothing here for the game's module to do.
 // The core culls each drawable by its box (its instance bounds).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { stdParams, whiteOf } from './traffic.js';
 import { stdItem } from './airportArea.js';
+import { Shown } from './shown.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): the one output, above Low, on a map with a city */
 export const OUTPUTS = {
   'world.towns.signs': [{ output: 'inst_std_low', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }],
@@ -34,27 +36,26 @@ registerLayer({
     const t = (ctx.tAtlas = ctx.texture({ width: W, height: H, format: 'srgba8', levels })), row = W * 4;
     for (let y0 = 0; y0 < H; y0 += BAND) { const h = Math.min(BAND, H - y0), out = new Uint8Array(h * row); for (let y = 0; y < h; y++) out.set(px.subarray((H - 1 - (y0 + y)) * row, (H - (y0 + y)) * row), y * row); ctx.gfx.textureData(t, out, { y: y0, width: W, height: h }); }
     ctx.gfx.generateMipmaps(t); S.tex.coreId = t; ctx.atlasBytes = Math.round(W * H * 4 * 4 / 3);
-    ctx.items = new Map(); ctx.ver = -1; ctx.glow = new Map(); ctx.wasOn = null;
+    ctx.items = new Map(); ctx.ver = -1; ctx.glow = new Map(); ctx.wasOn = null; ctx.vis = new Shown();
     ctx.stats = { made: 0, dropped: 0, live: 0, tris: 0, ms: 0, sends: 0 };
   },
   update(ctx) {
     const S = ctx.signs; if (!S) return;
     const t0 = performance.now(), g = ctx.gfx, st = ctx.stats, I = ctx.items;
-    if (S.ver !== ctx.ver) { /* (meshes made or dropped since: signs.js's ver) */
+    const fresh = S.ver !== ctx.ver; if (fresh) { /* (meshes made or dropped since: signs.js's ver) */
       ctx.ver = S.ver; const now = new Set();
       for (const o of S.group.children) if (o.name === 'signs' && o.isMesh && o.geometry?.attributes.position?.count) now.add(o);
       for (const [o, it] of I) if (!now.has(o)) { drop(ctx, it); I.delete(o); st.dropped++; st.tris -= it.tris; }
-      for (const o of now) if (!I.has(o)) { const it = stdItem(ctx, o, ctx.mat); it.vis = null; I.set(o, it); st.made++; st.tris += it.tris; }
+      for (const o of now) if (!I.has(o)) { const it = stdItem(ctx, o, ctx.mat); I.set(o, it); st.made++; st.tris += it.tris; }
       st.live = I.size;
     }
     /* (a material's glow by the hour, signs.js update: its items' values again, the changed ones sent) */
     let all = false; for (const m of [S.mat, S.tsMat, S.stMat]) { const k = m.emissiveIntensity; if (ctx.glow.get(m) !== k) { ctx.glow.set(m, k); all = true; } }
-    const ds = [], vs = [], on = !!ctx.on;
-    for (const it of I.values()) {
-      if (all || it.vis === null) { stdParams(ctx.kit, it.mi, it.o.material, ctx.white); st.sends++; }
-      const v = on && it.o.visible !== false; if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
+    if (fresh || all || ctx.on !== ctx.wasOn) {
+      const V = ctx.vis.begin(ctx); ctx.wasOn = ctx.on;
+      for (const it of I.values()) { if (all || it.sent === null) { stdParams(ctx.kit, it.mi, it.o.material, ctx.white); st.sends++; } V.is(it, it.o.visible !== false); }
+      V.end(g);
     }
-    if (ds.length) g.visibility(ds, vs);
     st.ms += performance.now() - t0;
   },
   dispose(ctx) { ctx.kit?.release(); },

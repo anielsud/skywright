@@ -1,8 +1,9 @@
 // Node suite: what the draw side sends only when it changed is sent when it did: a vehicle's part table from the parts its batches
 // say moved (acBatch.js B.moved, layers/vehicle.js partRow) against all of it read again, through its controls, gear and parts that
-// go; and a standard material's parameters (layers/traffic.js stdParams): nothing sent twice, each thing it reads sent when it changes.
-export const nodeSuite = { files: ['src/acBatch.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/traffic.js', 'src/layout/runtime.js', 'tools/test/sendonce.js'], headless: true };
-export const cases = () => [{ id: 'parts', cost: 2 }, { id: 'materials', cost: 1 }, { id: 'water', cost: 1 }];
+// go; and a standard material's parameters (layers/traffic.js stdParams), a lamp's and a building's, the sea's numbers (layers/water.js), and what a layer shows (shown.js): nothing sent twice, each thing
+// read sent when it changes.
+export const nodeSuite = { files: ['src/acBatch.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/traffic.js', 'src/layout/runtime.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/water.js', 'src/gfx/layers/shown.js', 'src/airK.js', 'kern/record.h', 'tools/test/sendonce.js'], headless: true };
+export const cases = () => [{ id: 'parts', cost: 2 }, { id: 'materials', cost: 1 }, { id: 'water', cost: 1 }, { id: 'layers', cost: 1 }];
 export async function runCase(c) {
   const THREE = await import('three'), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
   if (c.id === 'parts') {
@@ -42,6 +43,23 @@ export async function runCase(c) {
     step(() => L.show(C[0], 'coarse')); ok('turning coarse, its water stays till the block has it', C[0].mesh.children.length === 1); step(merge); ok('then it is the block\'s, once', !C[0].mesh.children.length && seen.split(',').length === 2, seen);
     step(() => L.show(C[1], 'coarse')); step(merge); step(() => L.show(C[0], 'fine')); step(merge); step(() => L.show(C[0], 'coarse')); step(() => L.show(C[0], 'fine')); step(merge);
     ok('never a drawn chunk without water', !dry, dry); ok('every change told', !untold, untold);
+  }
+  /* (each number read is changed in turn: sent, once; a frame after which nothing changed sends nothing) */
+  if (c.id === 'layers') {
+    const { lampParams } = await import('../../src/gfx/layers/traffic.js'), { bldParams } = await import('../../src/gfx/layers/airportArea.js'), { BLD_U } = await import('../../src/buildings.js'), { Shown } = await import('../../src/gfx/layers/shown.js');
+    let sends = 0, ready = true; const sent = new Map(), was = new Map(), kit = { sentOf: () => sent, bind(mi, name, t) { if (!ready) return false; const k = t.id + ':' + t.version; if (was.get(name) !== k) { was.set(name, k); sends++; } return true; }, set(mi, L) { for (const [k, v] of L) { const q = v.join(); if (was.get(k) !== q) { was.set(k, q); sends++; } } } };
+    const every = (what, each, ask) => { ask(); const idle = ask(), miss = []; for (const [k, f] of Object.entries(each)) { f(); const a = ask(), z = ask(); if (!a || z) miss.push(`${k} ${a} ${z}`); } ok(`${what}: nothing changed, nothing sent; each of ${Object.keys(each).length} changes sent, once`, !idle && !miss.length, `${idle} idle; ${miss.join(', ')}`); };
+    const lamp = new THREE.PointsMaterial({ size: 4, color: 0x808080 }), extra = { dim: false }; every('lamps', { size: () => { lamp.size = 5; }, near: () => { lamp.sizeAttenuation = false; }, opacity: () => { lamp.opacity = 0.3; }, fog: () => { lamp.fog = false; }, colour: () => { lamp.color.g = 0.1; }, dim: () => { extra.dim = true; } }, () => { sends = 0; lampParams(kit, 1, lamp, extra); return sends; });
+    const T = () => new THREE.Texture(), m = new THREE.MeshStandardMaterial({ alphaTest: 0.5 }), I = { mi: 2, mat: m }, keep = [BLD_U.uDay.value, BLD_U.uDark.value, BLD_U.uLit.value.clone(), BLD_U.uProf.value.clone()]; m._A = { map: T(), data: T(), avg: T() }; sent.clear(); was.clear();
+    const bld = () => { sends = 0; bldParams({ kit }, I); return sends; }; ready = false; bld(); ready = true; ok('a building\'s picture still on its way is asked for again', bld() > 0);
+    try { every('buildings', { day: () => { BLD_U.uDay.value = 0.31; }, dark: () => { BLD_U.uDark.value = 0.7; }, lit: () => { BLD_U.uLit.value.z = 0.123; }, habits: () => { BLD_U.uProf.value.w = 77; }, colour: () => { m.color.b = 0.2; }, glow: () => { m.emissive.r = 0.4; }, 'glow strength': () => { m.emissiveIntensity = 2; }, cutout: () => { m.alphaTest = 0.4; }, opacity: () => { m.opacity = 0.9; }, atlas: () => { m._A.map.needsUpdate = true; }, 'another atlas': () => { m._A = { map: T(), data: T(), avg: T() }; } }, bld); }
+    finally { BLD_U.uDay.value = keep[0]; BLD_U.uDark.value = keep[1]; BLD_U.uLit.value.copy(keep[2]); BLD_U.uProf.value.copy(keep[3]); }
+    { const { WATER, WATER_OWN, numbersOf } = await import('../../src/gfx/layers/water.js'), { air } = await import('../../src/airK.js'), { recorder } = await import('./node/records.mjs'), A = air(), g = recorder(), h = (v) => ({ value: v }), v4 = () => h(new THREE.Vector4(1, 2, 3, 4)), c3 = () => h(new THREE.Color(0.1, 0.2, 0.3)), n1 = () => h(0.5);
+      const U = { fineGrid: v4(), outerOrigin: h(new THREE.Vector2(1, 2)), outerSize: n1(), farMaskOrigin: h(new THREE.Vector2(1, 2)), farMaskSize: n1(), farCell: n1(), sunDir: h(new THREE.Vector3(0, 1, 0)), sunCol: c3(), skyZen: c3(), skyHor: c3(), deepCol: c3(), shallowCol: c3(), sandCol: c3(), amb: n1(), rough: n1(), foamAmt: n1(), reef: n1() }, W = new THREE.Vector4(5, 6, 7, 8), l = A.look(g, 9, WATER, WATER_OWN); let outer = 0, mask = 0, n = 0;
+      const sea = () => { const s = g.sends; n = numbersOf(A.own(l), U, W, outer, mask); A.send(g, l); return g.sends - s; }, each = { 'far depths in': () => { outer = 1; }, 'far mask in': () => { mask = 1; }, 'the layout\'s window': () => { W.x += 1; } }; for (const k in U) each[k] = () => { const q = U[k].value; if (typeof q === 'number') U[k].value = q + 0.25; else if (q.isColor) q.g += 0.25; else q.x += 0.25; };
+      every('the sea', each, sea); ok('every number of the sea\'s own', n === WATER_OWN && WATER.every(([k]) => g.of(9, k)?.every(Number.isFinite)) && g.of(9, 'wat')[3] === 0.75 && g.of(9, 'outer')[2] === 0.75, n); A.free(l); }
+    { const V = new Shown(), its = [{ d: 1, sent: null }, { d: 2, sent: null }, { R: { ps: [{ d: 3, n: 5 }, { d: 4, n: 0 }] }, sent: null }], core = new Map(), ctx = { on: true }, want = [true, false, true]; let said = 0; const g = { visibility(ids, v) { said++; ids.forEach((d, i) => core.set(d, v[i])); } }, go = () => { said = 0; V.begin(ctx); its.forEach((it, i) => V.is(it, want[i])); V.end(g); return said; }, now = () => [1, 2, 3, 4].map((d) => +core.get(d)).join('');
+      const a = go(), s0 = now(), b = go(); want[1] = true; const e = go(), s1 = now(); ctx.on = false; go(); const s2 = now(); for (const d of core.keys()) core.set(d, true); ctx.on = true; want[0] = false; go(); ok('what shows: sent when it changes, and all again after the layer was hidden', a && !b && e && s0 === '1010' && s1 === '1110' && s2 === '0000' && now() === '0110' && !go(), [s0, s1, s2, now()]); }
   }
   return out;
 }

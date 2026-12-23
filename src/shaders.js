@@ -32,14 +32,10 @@ export const FOG = {
   // Low (#480 round 7, World with qName 'low'): the world's fog is a FogLite (a THREE.Fog with near -1), so every material
   // that takes three's fog compiles the linear-fog programs, and installFog's chunks make those the cheapest height fog
   // (fogLite below): per vertex, no sky-table read, two varyings, one multiply-add per pixel. The haze's colour around the
-  // horizon is a curve fitted to the sky table (sky.js Atmosphere.fitRing), mixed with the fog colour per frame (setLiteFog).
+  // horizon is a curve fitted to the sky table (sky.js Atmosphere.fitRing), mixed with the fog colour per frame (kern/air.h).
   // fogLite 1 while such a world is up (0: materials without the shared uniforms take no fog rather than garbage).
   fogLite: { value: 0 },
-  fogLA: { value: new THREE.Vector3() }, fogLB: { value: new THREE.Vector3() }, fogLC: { value: new THREE.Vector3() }, fogLP: { value: new THREE.Vector3() }, fogLZ: { value: new THREE.Vector3() },
-  fogLExt: { value: new THREE.Vector3(1, 1, 1) }, fogLGlow: { value: new THREE.Vector3() }, fogLSunH: { value: new THREE.Vector2(1, 0) }, fogLE0: { value: 1 }, fogLF: { value: new THREE.Vector2(0, 0.818) },
-  // (FogLite) the height term's falloff (x, 1/m), base (y, m), haze per metre (z) and the least mean density it counts (w):
-  // the haze's near the ground, the whole air column's from high up (setLiteFog)
-  fogLH: { value: new THREE.Vector4(1 / 900, 0, 0.00008, 0.3) },
+  // (the haze's sums a frame, FogLite's fogLiteV's: kern/air.h)
   // Low (#480 round 7): no reflection environment (scene.environment null: its cube reads were ~7% of a tablet's frame);
   // the Standard/Physical materials take a sky-and-ground stand-in instead (installFog's lights_fragment_maps): the
   // horizon, zenith and ground colours the environment is drawn from (World.updateEnv), envLiteK its intensity (0: off).
@@ -56,49 +52,21 @@ export class FogLite extends THREE.Fog {
 // the sky's colour just above the horizon by direction, as fitted from the sky table (sky.js Atmosphere.fitRing):
 // a + b c + k c^2 + p max(c, 0)^8, c the cosine of the angle from the sun's azimuth; z the zenith's
 export const FOG_RING = { a: new THREE.Color(0.55, 0.67, 0.82), b: new THREE.Color(0, 0, 0), k: new THREE.Color(0, 0, 0), p: new THREE.Color(0, 0, 0), z: new THREE.Color(0.2, 0.35, 0.7) };
-// Per frame at Low (World.update): fogTarget's sums that don't depend on the point, done once here: the ring and zenith
-// mixed with the fog colour by the sky mix, the 3-colour extinction, the sun glow's weight, the camera's height term.
-export function setLiteFog(fogColor, camY) {
-  const sm = FOG.fogSkyMix.value * (fogColor.r + fogColor.g + fogColor.b > 1e-4 ? 1 : 0), u = 1 - sm, R = FOG_RING;
-  FOG.fogLA.value.set(fogColor.r * u + R.a.r * sm, fogColor.g * u + R.a.g * sm, fogColor.b * u + R.a.b * sm);
-  FOG.fogLB.value.set(R.b.r * sm, R.b.g * sm, R.b.b * sm); FOG.fogLC.value.set(R.k.r * sm, R.k.g * sm, R.k.b * sm); FOG.fogLP.value.set(R.p.r * sm, R.p.g * sm, R.p.b * sm);
-  FOG.fogLZ.value.set(fogColor.r * u + R.z.r * sm, fogColor.g * u + R.z.g * sm, fogColor.b * u + R.z.b * sm);
-  const e = FOG.fogExt.value; FOG.fogLExt.value.set(1 + (e.x - 1) * sm, 1 + (e.y - 1) * sm, 1 + (e.z - 1) * sm).multiplyScalar(Math.LOG2E);
-  const fend = Math.max(FOG.fogEnd.value, 1); FOG.fogLF.value.set(1 / (fend * 0.55), 0.45 / 0.55);
-  const g = FOG.fogSunColor.value; FOG.fogLGlow.value.set(g.r, g.g, g.b).multiplyScalar(1 - sm * 0.6);
-  const sd = FOG.fogSunDir.value, hl = Math.hypot(sd.x, sd.z); FOG.fogLSunH.value.set(hl > 1e-4 ? sd.x / hl : 1, hl > 1e-4 ? sd.z / hl : 0);
-  // From high up (#531 round 2: space.js fogSpace, 6 to 16 km) the same programs give the air column between the ground
-  // and us, as applyHeightFog's from-space part does with the sky table: the air thins 8 km per e-fold, so with that as
-  // the falloff, sea level as the base and no least density, fogLiteV's od is the column's optical depth between the
-  // point and the camera (plane-parallel: tau (m(p) - m(cam)) / -vd.y), its colour the haze over the ground seen from up
-  // here (LITE_SPACE, fitted to the table: Atmosphere.readGround), no sun glow, no fade-out at the far terrain (the planet
-  // in the sky dome carries on beyond it). Only uniforms: no other programs from space (1.340's FogExp2 swap compiled ~100).
-  // Until the table has been read from up there (Q.alt, km; Atmosphere.readGround reads it at load) the near haze's settings stay.
-  const Q = LITE_SPACE, k = Q.alt >= 4 ? FOG.fogSpace.value : 0, j = 1 - k, lh = FOG.fogLH.value;
-  lh.set(FOG.fogFalloff.value * j + k / 8000, FOG.fogBase.value * j, FOG.fogLin.value * j + Q.tau / 8000 * k, 0.3 * j);
-  if (k > 0) {
-    const m = (v, c) => v.set(v.x * j + c.r * k, v.y * j + c.g * k, v.z * j + c.b * k);
-    m(FOG.fogLA.value, Q.a); m(FOG.fogLB.value, Q.b); m(FOG.fogLC.value, Q.k); m(FOG.fogLP.value, Q.p);
-    FOG.fogLExt.value.lerp(SPACE_EXT, k); FOG.fogLGlow.value.multiplyScalar(j); FOG.fogLF.value.set(FOG.fogLF.value.x * j, FOG.fogLF.value.y * j + k);
-  }
-  FOG.fogLE0.value = Math.exp(-lh.x * Math.max(camY - lh.y, -200));
-}
 // the haze over the ground as seen from high up, for FogLite (Atmosphere.readGround fills it from the sky table): its
 // colour by azimuth as the ring's a + b c + k c^2 + p max(c, 0)^8, and tau the whole air column's optical depth (green)
 export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125, alt: 0 }; // (alt: the height, km, it was read from; 0: not yet)
-const SPACE_EXT = new THREE.Vector3(0.4279, 1, 2.4414).multiplyScalar(Math.LOG2E); // (applyHeightFog's from-space extinction by colour)
 
 // (the distances and optical depths are highp whatever the fragment shaders' precision: precision.js; in fp16 the haze
 // over far water and land went wrong past a few km)
 // Low's vertex shaders take only FOG_LITE_GLSL (#480 round 8: the tablet's 1.337 gpu_bench, no_fog -14% of the frame while
 // fog_vs0 (the same programs, the fog's sums skipped) ~0: the cost was the programs' shape, and ~94% of every fogged vertex
 // shader was the from-space branch (applyHeightFog twice, 6 sky-table reads, 30 exp/pow) that never runs below 6 km but
-// still sizes the program; from high up the same programs take the air column's haze through their uniforms: setLiteFog)
+// still sizes the program; from high up the same programs take the air column's haze through their uniforms: kern/air.h)
 export const FOG_LITE_GLSL = /* glsl */`
   uniform vec3 fogSunDir; uniform vec3 fogSunColor; uniform float fogBase; uniform float fogFalloff; uniform float fogLin;
   // (Low, FogLite: the cheapest form, per vertex) how much of a point's light gets through the haze (T) and the haze's own
   // light (I): its colour is T * colour + I. heightFogV's sums with the camera's height term from the CPU (fogLE0), the sky's
-  // colour from the fitted horizon curve and zenith (setLiteFog) instead of the table. black: fade to black (additive things).
+  // colour from the fitted horizon curve and zenith (kern/air.h) instead of the table. black: fade to black (additive things).
   uniform vec3 fogLA; uniform vec3 fogLB; uniform vec3 fogLC; uniform vec3 fogLP; uniform vec3 fogLZ; uniform vec3 fogLExt; uniform vec3 fogLGlow; uniform vec2 fogLSunH; uniform float fogLE0; uniform vec2 fogLF; uniform vec4 fogLH;
   // the colour fully hazed-out things take on looking along vd (fogTarget's, from the fitted curve); glow: the sun's share
   vec3 fogLiteColor(vec3 vd, float glow) {
@@ -111,12 +79,12 @@ export const FOG_LITE_GLSL = /* glsl */`
     highp float k = max(fogLH.x, 1e-7), dh = rd.y;
     highp float integ = abs(dh) > 1.0 ? (fogLE0 - exp(-k * max(wp.y - fogLH.y, -200.0))) / (k * dh) : fogLE0;
     highp float od = fogLH.z * dist * clamp(integ, fogLH.w, 4.0);
-    highp float fe = clamp(dist * fogLF.x - fogLF.y, 0.0, 1.0); // (fogEnd's ramp, its sums on the CPU: setLiteFog)
+    highp float fe = clamp(dist * fogLF.x - fogLF.y, 0.0, 1.0); // (fogEnd's ramp, its sums on the CPU: kern/air.h)
     od += fe * fe * 8.0;
     vec3 vd = rd * ir;
     float s = max(dot(vd, fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
     vec3 fc = black ? fogSunColor * (s8 * 0.55 + s48 * 0.6) : fogLiteColor(vd, s8 * 0.55 + s48 * 0.6);
-    T = exp2(-od * (black ? vec3(1.442695) : fogLExt)); // (fogLExt carries log2(e): setLiteFog)
+    T = exp2(-od * (black ? vec3(1.442695) : fogLExt)); // (fogLExt carries log2(e): kern/air.h)
     I = fc * (1.0 - T);
   }
 `;
@@ -264,7 +232,7 @@ export function installFog() {
       vec3 fogT = vec3( 1.0 ), fogI = vec3( 0.0 );
       if ( fogNear < 0.0 ) {
         if ( fogLite > 0.5 ) {
-          // (from high up fogLiteV gives the air column's haze, its uniforms set so by setLiteFog. FOG_SHAPE_PREV: gpuBench.js's
+          // (from high up fogLiteV gives the air column's haze, its uniforms set so by kern/air.h. FOG_SHAPE_PREV: gpuBench.js's
           // fog_shape_prev, the from-space branch kept as before #480 round 8, the result affine in the colour)
           #ifdef FOG_SHAPE_PREV
           if ( fogSpace > 0.0 ) { fogI = applyHeightFog( vec3( 0.0 ), fogP, fogColor ); fogT = applyHeightFog( vec3( 1.0 ), fogP, fogColor ) - fogI; } else

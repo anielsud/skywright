@@ -13,6 +13,9 @@
 #include "grove.h"
 #include "town.h"
 #include "solids.h"
+#include "wreck.h"
+#include "air.h"
+#include "airfield.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -288,4 +291,35 @@ EX(twCount) int twCount(Town* t, int q) { int k = 0;
   TW_LISTS(F)
 #undef F
   return 0; }
+// ---- the air of a frame, and what reads it (air.h). anames: its numbers in and out, "name:how many"; airOut 0: the numbers made, 1: the white balance, 2: the records
+EX(anames) const char* anames() { return ANAMES; }
+EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); return a; }
+EX(airIn) double* airIn(Air* a) { return (double*)&a->in; }
+EX(airWb) double* airWb(Air* a) { return a->wb; }
+EX(airStep) int airStep(Air* a) { a->step(); return a->up; } // (0: the sky from the ground, 1: from high up, 2: and the land melting into the planet)
+EX(airBegin) void airBegin(Air* a) { a->t.clear(); }
+EX(airSlots) void airSlots(Air* a, int fresh) { if (fresh) a->told = 0; a->globals(); }
+EX(airTape) const u32* airTape(Air* a) { O[0] = a->t.n; O[1] = a->t.count; return a->t.w; }
+EX(lookNew) Look* lookNew(int mi, const Ent* e, int n, int own) { return newLook((u32)mi, e, n, own); }
+EX(lookOwn) float* lookOwn(Look* l) { return l->own; }
+EX(lookSend) void lookSend(Air* a, Look* l) { l->send(a->t, (const float*)&a->o); }
+
+// ---- the airfield's moving things (airfield.h). d: the radar, the sock, the PAPI's threshold; the beacon's two colours; how far off they still turn; the area's form: its middle and distance
+EX(fieldNew) Field* fieldNew(const double* d, int rows, int across) {
+  Field* f = (Field*)halloc(sizeof(Field)); memset(f, 0, sizeof *f); memcpy(&f->radar, d, 72); for (int i = 0; i < 8; i++) f->blink[i >> 2][i & 3] = (float)d[9 + i]; f->still = d[17]; memcpy(&f->area.at, d + 18, 32); f->area.on = 1;
+  static const double TH[4] = {2.5, 2.83, 3.17, 3.5}; for (int i = 0; i < 4; i++) f->tans[i] = Field::tanOf(TH[i]);
+  f->rows = rows; f->across = across; f->forms = f->state = f->row = f->lit = f->runs = -1; f->turned = f->wind[0] = __builtin_nan(""); return f;
+}
+EX(fieldFree) void fieldFree(Field* f) { f->end(); hfree(f); }
+EX(fieldPark) void fieldPark(Field* f, double x, double y, double z, double dist) { f->park.at = {x, y, z}; f->park.dist = dist; f->park.on = 1; }
+EX(fieldAdd) void fieldAdd(Field* f, int id, int form) { f->id.push(id); f->form.push(form); }
+EX(fieldAgain) void fieldAgain(Field* f, int k) { if (k == 0) f->turned = __builtin_nan(""); else if (k == 1) f->wind[0] = __builtin_nan(""); else if (k == 2) f->state = -1; else if (k == 3) f->row = -1; else if (k == 4) f->lit = f->runs = -1; else { f->id.n = f->form.n = f->shown = 0; f->forms = -1; } }
+EX(fieldForms) int fieldForms(Field* f, double x, double y, double z, double k, int on, int again) { f->drawn({x, y, z}, k, on, again); return f->show.n; }
+EX(fieldRadar) int fieldRadar(Field* f, int id, double time, double x, double y, double z, double k) { f->turn((u32)id, time, {x, y, z}, k); return f->t.count; }
+EX(fieldSock) int fieldSock(Field* f, int id, double wx, double wy, double wz, double x, double y, double z, double k) { f->blow((u32)id, {wx, wy, wz}, {x, y, z}, k); return f->t.count; }
+EX(fieldBeacon) int fieldBeacon(Field* f, int mi, int pid, double time) { f->flash((u32)mi, pid, time); return f->t.count; }
+EX(fieldPapi) int fieldPapi(Field* f, int id, double x, double y, double z) { f->glide((u32)id, {x, y, z}); return f->t.count; }
+EX(fieldRabbit) int fieldRabbit(Field* f, int id, double time, int on, int again) { f->run((u32)id, time, on, again); return f->t.count + f->show.n; }
+EX(fieldTape) const u32* fieldTape(Field* f) { O[0] = f->t.n; O[1] = f->t.count; O[2] = f->show.n; O[3] = f->forms; return f->t.w; }
+EX(fieldShow) const u32* fieldShow(Field* f) { return f->show.p; }
 }

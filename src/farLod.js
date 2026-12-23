@@ -4,20 +4,11 @@ import * as THREE from 'three';
 import { Builder, C } from './buildings.js';
 import { outlineK, areaK } from './vehicleK.js';
 
-// near/far switch: `near` drawn within `dist` (metres from `centre`, in this object's frame; at the flight camera's 60°
-// field of view: a zoomed-in camera switches further out), `far` beyond, a 5% margin either way so it doesn't flicker
-// at the line. The renderer calls update() for isLOD objects, once per frame before drawing.
-const _p = new THREE.Vector3();
+// near/far forms: `near` drawn within `dist` (metres from `centre`, at the flight camera's 60° field of view: a zoomed-in
+// camera switches further out), `far` beyond. Which one is worked out where they are drawn (kern/airfield.h Swap, 5% either
+// way of the line): this holds what is in each.
 export class FarLOD extends THREE.Object3D {
-  constructor(dist, centre = new THREE.Vector3()) {
-    super(); this.isLOD = true; this.autoUpdate = true; this.dist = dist; this.centre = centre; this.isFar = false;
-    this.near = new THREE.Group(); this.far = new THREE.Group(); this.far.visible = false; this.add(this.near, this.far);
-  }
-  update(camera) {
-    const k = camera.isPerspectiveCamera ? camera.fov / 60 / (camera.zoom || 1) : 1, d = _p.copy(this.centre).applyMatrix4(this.matrixWorld).distanceTo(camera.position) * k;
-    const far = this.isFar ? d > this.dist * 0.95 : d > this.dist * 1.05;
-    if (far !== this.isFar) { this.isFar = far; this.near.visible = !far; this.far.visible = far; }
-  }
+  constructor(dist, centre = new THREE.Vector3()) { super(); this.dist = dist; this.centre = centre; this.near = new THREE.Group(); this.far = new THREE.Group(); this.far.visible = false; this.add(this.near, this.far); }
 }
 
 // A plane's far stand-in: each part as a prism, the convex outline of its vertices seen along the part's thinnest axis

@@ -16,7 +16,7 @@ view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and 
   `viewLayers(BITS.offscreen, view)`. Two passes that must not see each other's quads need two bits; all 8 bits are now
   taken (LAYERS.md "Bits"), so a third pass shares one of these with a pass on another frame, or a stats bit is given up.
 - **The dome follows `World.sky.visible`** (hidden in overcast, storm and the like, where the clear colour is the sky),
-  sent every frame with the layer's shown state. It first drew in every weather; parity hid that because it forced a
+  sent when it changes. Its values and the camera's clip matrix come from `kern/air.h`. It first drew in every weather; parity hid that because it forced a
   kept Classic owner visible (fixed with the integration of the sky, ground and buildings ports).
 - **The bake quads are not `ctx.drawable`s** (#642 sweep), so `Layers.show` / `only` never hide them: they did, and with
   `world.sky` hidden a change of light baked an empty table, so every colour read from it went dark (the clear colour,

@@ -1,43 +1,25 @@
-// Particle effects: smoke, fire, sparks, dust, spray, feathers.
-// (#642 P9) A particle's motion has fixed laws (drag towards the wind, gravity, growth, fade), so a spawn is ONE
-// record (where, how fast, when, how long, colour, sizes, spin, the wind then) written into a ring the render core reads
-// as an instance table (src/gfx/layers/fx.js, gfx/materials/fx_low.mat); the vertex stage works out where it is and how
-// it looks from the time. Per frame here: only the pool's clock (Pool.t). Nothing is simulated in JavaScript.
+// Particle effects: smoke, fire, sparks, dust, spray, feathers. What each is made of, and the two rings of particles, are in
+// compiled code (kern/fx.h): a particle's motion has fixed laws (drag towards the wind, gravity, growth, fade), so only its start
+// is written, and the vertex stage works out the rest from the clock (src/gfx/layers/fx.js, gfx/materials/fx_low.mat).
 import * as THREE from 'three';
-import { Billboards } from './billboard.js';
+import { noWorld, WorldK } from './worldK.js';
 import { puffTexture, glowTexture } from './materials.js';
 
-export const FX_TEXELS = 5; // floats per spawn record / 4 (fx_low.mat's header)
+export const FX_TEXELS = 5; // (numbers a start / 4: kern/fx.h FXN)
+const TRAIL = 0, ENGINE = 1, FLAME = 2, BURN = 3, SPARKS = 4, DUST = 5, SPRAY = 6, SPLASH = 7, TIRE = 8, FEATHERS = 9, LEAVES = 10, EXPLODE = 11, KIND = { sand: 1, snow: 2, rock: 3 }; // (kern/fx.h FX_*)
 class Pool {
-  constructor(cap, tex, additive, scene, name) {
-    this.bb = new Billboards(cap, tex, { additive, nearFade: additive ? 0 : 0.6 });
-    this.bb.mesh.name = name; // (the Classic owner name the New layer matches: src/gfx/layers/fx.js)
-    scene.add(this.bb.mesh);
-    this.cap = cap; this.n = 0; this.tex = tex; this.additive = additive;
-    // (the spawn ring; t the pool's clock, game seconds; lo..hi the records written since the layer last sent)
-    this.gpu = true; this.R = new Float32Array(cap * FX_TEXELS * 4); this.head = 0; this.used = 0; this.t = 0; this.end = 0;
-    this.lo = cap; this.hi = 0; this.wrap = false; this.wind = { x: 0, z: 0 }; this.spawns = 0;
-  }
-  add(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 0.5, grav = 0) {
-    // (one record: the oldest overwritten when the ring is full)
-    const i = this.head, R = this.R, o = i * FX_TEXELS * 4;
-    R[o] = x; R[o + 1] = y; R[o + 2] = z; R[o + 3] = this.t;
-    R[o + 4] = vx; R[o + 5] = vy; R[o + 6] = vz; R[o + 7] = life;
-    R[o + 8] = this.wind.x; R[o + 9] = this.wind.z; R[o + 10] = drag; R[o + 11] = grav;
-    R[o + 12] = r; R[o + 13] = g; R[o + 14] = b; R[o + 15] = a;
-    R[o + 16] = s0; R[o + 17] = s1; R[o + 18] = Math.random() * 6.28; R[o + 19] = (Math.random() - 0.5) * 1.2;
-    if (i < this.lo) this.lo = i; if (i + 1 > this.hi) this.hi = i + 1;
-    this.head = (i + 1) % this.cap; if (this.head === 0) this.wrap = true;
-    this.used = Math.max(this.used, i + 1); this.end = Math.max(this.end, this.t + life); this.spawns++;
-  }
-  update(dt, wind) { this.t += dt; this.wind.x = wind.x; this.wind.z = wind.z; }
+  constructor(fx, k, cap, tex) { this.fx = fx; this.k = k; this.cap = cap; this.tex = tex; this.additive = k === 1; this.lit = new THREE.Color(1, 1, 1); this.shade = new THREE.Color(0.5, 0.5, 0.5); }
+  add(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 0.5, grav = 0) { if (this.fx.p) this.fx.E.fxAdd(this.fx.p, this.k, x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag, grav); }
+  // R: every start; used: how many; from, to: those since they were last taken (sent: they are now); t the clock, end: when the last dies
+  look(sent) { const { E, p, o } = this.fx, q = (E.fxAt(p, this.k, sent ? 1 : 0), o()); return { at: q[0], used: q[1], from: q[2], to: q[3], t: q[4], end: q[5], spawns: q[6] }; }
+  starts(at) { return new Float32Array(this.fx.E.memory.buffer, at, this.cap * FX_TEXELS * 4); }
 }
 
 export class Effects {
-  constructor(scene, { flash = true } = {}) {
-    this.scene = scene;
-    this.smoke = new Pool(3000, puffTexture(), false, scene, 'fx.smoke');
-    this.fire = new Pool(1500, glowTexture(), true, scene, 'fx.fire');
+  // world: whose module they live in (its destruction makes dust and fires in them)
+  constructor(scene, { flash = true, world = null } = {}) {
+    const E = (this.E = world ? WorldK.of(world).E : noWorld().E), O = E.answer() >>> 0; this.scene = scene; this.p = E.fxNew(3000, 1500) >>> 0; this.o = () => new Float64Array(E.memory.buffer, O, 8);
+    this.smoke = new Pool(this, 0, 3000, puffTexture()); this.fire = new Pool(this, 1, 1500, glowTexture()); this.booms = 0;
     // One flash light for explosions, reused: the number of lights in the scene is part of every lit shader, so a new
     // light would recompile them all on impact. It's in the scene only while it glows (main.js compiles the shaders
     // with it present too, before the flight starts).
@@ -47,66 +29,33 @@ export class Effects {
     // every frame worked out; explosions there light up nothing around them.
     this.boom = new THREE.PointLight(0xffa040, 0, 300, 1.5); this.boom.userData = { t: 0, d: 1.2, i: 0, on: false, flash }; if (flash) scene.add(this.boom);
   }
-  setLighting(world, camera) {
-    for (const pool of [this.smoke, this.fire]) pool.bb.updateCamera(camera, world.scene.fog);
-    this.smoke.bb.uniforms.litColor.value.copy(world.clouds.uniforms.litColor.value);
-    this.smoke.bb.uniforms.shadeColor.value.copy(world.clouds.uniforms.shadeColor.value);
-  }
+  setLighting(world) { const u = world.clouds.uniforms; this.smoke.lit.copy(u.litColor.value); this.smoke.shade.copy(u.shadeColor.value); }
   update(dt, wind) {
-    this.smoke.update(dt, wind); this.fire.update(dt, wind);
+    this.E.fxStep(this.p, dt, wind.x, wind.z); this.flash();
     const l = this.boom, u = l.userData;
     if (u.on) { u.t += dt; l.intensity = u.i * Math.max(0, 1 - u.t / u.d); if (u.t > u.d) { u.on = false; l.intensity = 0; } }
   }
-  rnd(s) { return (Math.random() - 0.5) * s; }
+  // the light of the last explosion, whoever set it off (a second one re-fires it)
+  flash() {
+    const b = new Float64Array(this.E.memory.buffer, this.E.fxBoom(this.p) >>> 0, 5); if (b[4] === this.booms) return; this.booms = b[4];
+    const l = this.boom, u = l.userData, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0; l.position.set(b[0], b[1] + 3, b[2]); u.i = Math.max(2000 * b[3], u.i * live); u.t = 0; l.intensity = 0; u.on = true;
+  }
+  do(what, p, v, a = 0, k = 0) { if (this.p) this.E.fxDo(this.p, what, p.x, p.y, p.z, v?.x || 0, v?.y || 0, v?.z || 0, a, k); }
   puff(p, v, opt = {}) {
     const c = opt.color || [0.85, 0.85, 0.85];
     this.smoke.add(p.x, p.y, p.z, v.x, v.y, v.z, opt.life || 3, opt.s0 || 1, opt.s1 || 6, c[0], c[1], c[2], opt.a ?? 0.6, opt.drag ?? 0.6, opt.grav ?? -0.3);
   }
-  trail(p, color, size = 1) { // airshow smoke
-    this.smoke.add(p.x + this.rnd(0.3), p.y + this.rnd(0.3), p.z + this.rnd(0.3), this.rnd(1), this.rnd(1), this.rnd(1), 9, 1.2 * size, 9 * size, color.r, color.g, color.b, 0.75, 0.3, -0.05);
-  }
-  engineSmoke(p, v, dark = 0.2) {
-    this.smoke.add(p.x, p.y, p.z, v.x * 0.3 + this.rnd(1), v.y * 0.3 + 1, v.z * 0.3 + this.rnd(1), 4, 0.8, 7, dark, dark, dark, 0.55, 0.8, -0.8);
-  }
-  flame(p, v, size = 1) {
-    this.fire.add(p.x + this.rnd(size), p.y + this.rnd(size), p.z + this.rnd(size), v.x + this.rnd(2), v.y + 2 + Math.random() * 3, v.z + this.rnd(2), 0.5 + Math.random() * 0.5, size * 1.5, size * 0.4, 1, 0.45 + Math.random() * 0.2, 0.12, 0.9, 1.5, -2);
-  }
-  burn(p, intensity = 1) {
-    if (Math.random() < intensity * 0.9) this.flame(p, { x: 0, y: 0, z: 0 }, 1.2 * intensity);
-    if (Math.random() < intensity * 0.6) this.smoke.add(p.x + this.rnd(2), p.y + 2, p.z + this.rnd(2), this.rnd(1), 4 + Math.random() * 3, this.rnd(1), 8, 2, 16, 0.08, 0.08, 0.08, 0.7, 0.3, -0.4);
-  }
-  sparks(p, v, n = 10) {
-    for (let i = 0; i < n; i++) this.fire.add(p.x, p.y, p.z, v.x * 0.6 + this.rnd(14), Math.random() * 6, v.z * 0.6 + this.rnd(14), 0.3 + Math.random() * 0.6, 0.25, 0.05, 1, 0.75, 0.35, 1, 0.5, 9.8);
-  }
-  dust(p, v, type, n = 3) {
-    const c = type === 'sand' ? [0.78, 0.6, 0.42] : type === 'snow' ? [0.95, 0.96, 1] : type === 'rock' ? [0.55, 0.52, 0.5] : [0.55, 0.5, 0.38];
-    for (let i = 0; i < n; i++) this.smoke.add(p.x + this.rnd(1), p.y + 0.3, p.z + this.rnd(1), v.x * 0.2 + this.rnd(3), 1 + Math.random() * 2, v.z * 0.2 + this.rnd(3), 2.5, 1, 6, c[0], c[1], c[2], 0.5, 1.2, -0.2);
-  }
-  spray(p, speed) {
-    const n = Math.min(12, 2 + speed * 0.2);
-    for (let i = 0; i < n; i++) this.smoke.add(p.x, p.y + 0.2, p.z, this.rnd(speed * 0.4), 2 + Math.random() * speed * 0.25, this.rnd(speed * 0.4), 1.5, 0.6, 4, 0.95, 0.97, 1, 0.7, 0.8, 7);
-  }
-  splash(p, power) {
-    for (let i = 0; i < 30 + power; i++) this.smoke.add(p.x + this.rnd(4), p.y, p.z + this.rnd(4), this.rnd(power * 0.6), 4 + Math.random() * power * 0.7, this.rnd(power * 0.6), 2.5, 1, 6, 0.95, 0.97, 1, 0.8, 0.5, 9.8);
-  }
-  tireSmoke(p, speed) {
-    for (let i = 0; i < 6; i++) this.smoke.add(p.x, p.y + 0.2, p.z, this.rnd(2), 0.5 + Math.random(), this.rnd(2) + 0, 2, 0.5, 4, 0.82, 0.82, 0.82, 0.55, 1.5, -0.1);
-  }
-  feathers(p) {
-    for (let i = 0; i < 25; i++) this.smoke.add(p.x, p.y, p.z, this.rnd(10), this.rnd(10), this.rnd(10), 3, 0.25, 0.3, 1, 1, 1, 0.9, 2.5, 0.8);
-  }
-  leaves(p) {
-    for (let i = 0; i < 30; i++) this.smoke.add(p.x, p.y, p.z, this.rnd(10), Math.random() * 6, this.rnd(10), 3, 0.3, 0.4, 0.25, 0.45, 0.15, 0.95, 2, 2);
-  }
-  explosion(p, power = 1) {
-    for (let i = 0; i < 60 * power; i++) {
-      const d = new THREE.Vector3(this.rnd(2), Math.random(), this.rnd(2)).normalize().multiplyScalar(4 + Math.random() * 14 * power);
-      this.fire.add(p.x, p.y + 1, p.z, d.x, d.y, d.z, 0.6 + Math.random() * 0.9, 3 * power, 7 * power, 1, 0.55 + Math.random() * 0.3, 0.15, 1, 2.2, -1);
-    }
-    for (let i = 0; i < 40 * power; i++) this.smoke.add(p.x + this.rnd(6), p.y + 2 + Math.random() * 4, p.z + this.rnd(6), this.rnd(8), 3 + Math.random() * 8, this.rnd(8), 6 + Math.random() * 6, 4, 22 * power, 0.12, 0.11, 0.1, 0.75, 0.8, -0.6);
-    this.sparks(p, { x: 0, z: 0 }, 40);
-    const l = this.boom, u = l.userData, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0; // (a second blast re-fires it)
-    l.position.copy(p).y += 3; u.i = Math.max(2000 * power, u.i * live); u.t = 0; l.intensity = 0; u.on = true;
-  }
-  dispose() { this.scene.remove(this.smoke.bb.mesh, this.fire.bb.mesh); this.scene.remove(this.boom); }
+  trail(p, color, size = 1) { this.do(TRAIL, p, { x: color.r, y: color.g, z: color.b }, size); } // (airshow smoke)
+  engineSmoke(p, v, dark = 0.2) { this.do(ENGINE, p, v, dark); }
+  flame(p, v, size = 1) { this.do(FLAME, p, v, size); }
+  burn(p, intensity = 1) { this.do(BURN, p, null, intensity); }
+  sparks(p, v, n = 10) { this.do(SPARKS, p, v, n); }
+  dust(p, v, type, n = 3) { this.do(DUST, p, v, n, KIND[type] || 0); }
+  spray(p, speed) { this.do(SPRAY, p, null, speed); }
+  splash(p, power) { this.do(SPLASH, p, null, power); }
+  tireSmoke(p) { this.do(TIRE, p); }
+  feathers(p) { this.do(FEATHERS, p); }
+  leaves(p) { this.do(LEAVES, p); }
+  explosion(p, power = 1) { this.do(EXPLODE, p, null, power); this.flash(); }
+  dispose() { this.scene.remove(this.boom); if (this.p) this.E.fxEnd(this.p); this.p = 0; }
 }

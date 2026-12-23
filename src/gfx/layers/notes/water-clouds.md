@@ -5,9 +5,9 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide).
 Layers: [`water.js`](../water.js) (`world.water`: the sea plane, the core's shore, the layout's water, the lakes),
 [`clouds.js`](../clouds.js) (`world.clouds.mesh`: the puffs; `world.deck`: both overcast decks),
 [`precip.js`](../precip.js) (`world.rain`, `world.snow`), [`falls.js`](../falls.js) (`world.streams.group`,
-`world.falls.group`). Frame-wide fog values go per material instance for now ([`liteFog.js`](../liteFog.js), from
-`shaders.js` `FOG` and the scene's fog, as Classic's programs read them). The global slots have landed
-(`frameGlobals.js`, `SG_GLOBALS`): moving these materials to them, and dropping `liteFog.js`'s per-frame feed, is a follow-up.
+`world.falls.group`). Frame-wide fog values go per material instance for now ([`liteFog.js`](../liteFog.js): made in
+`kern/air.h`, each instance sent what differs, in flight the camera's height term). The global slots have landed
+(`frameGlobals.js`, `SG_GLOBALS`): moving these materials to them, and the water's clock with them, is a follow-up.
 
 - **Blended draws and the blend order.** All blended layers here are in `ORDER.transparent` with a global blend order of
   `renderOrder x 2 (+ 1)`: three sorts blended objects by renderOrder, then by the projected depth of the object's
@@ -18,9 +18,8 @@ Layers: [`water.js`](../water.js) (`world.water`: the sea plane, the core's shor
 - **One object, many game materials.** The game's water shares one uniform set (`waterMat.userData.U`) between several
   ShaderMaterials (plane, shore, layout water, a city's ponds with their own colours): the layer makes one material
   instance per (program, uniform set) and picks the owned output from the material's `defines`.
-- **Meshes that stream.** The layout's water meshes come and go with its chunks; `water.js` scans the layout's group
-  every 10 frames for them (by name, `layout water*`) and makes or drops their core meshes. A hook in `layout/runtime.js`
-  (`show`, `blockWater`) would be cleaner; that file is the layout port's.
+- **Meshes that stream.** The layout's water meshes come and go with its chunks; the layout counts it (`waterVer`) and `water.js`
+  looks through its group for them in that same frame (by name, `layout water*`), makes or drops their core meshes, and asks again what shows.
 - **onBeforeRender work** moved into `update`: the clouds' camera axes and back-to-front sort (`CloudField.updateCamera`).
   The instance table is rewritten only when the sort rewrote the arrays (their `version`).
 - **A second copy of the sky table without sharing a texture.** The decks' fog reads the sky-view table (`FOG.skyLUT`).

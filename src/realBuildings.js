@@ -390,7 +390,7 @@ export class RealScenery {
       e[1] += dy;
       // (its collision boxes are its entry's (World.wallBoxes, hit: e[1], e[3]; its own boxes, e.parts, made whenever,
       // have no heights of their own): moved with it. A building already hit holds its heights in its damage state too.)
-      const B = this.w.destruct?.states.get(e.dk); if (B && !shifted.has(B)) { shifted.add(B); B.y0 += dy; B.y1 += dy; B.rubble += dy; if (B.cut < 1e8) B.cut += dy; }
+      const B = this.w.destruct?.states.get(e.dk); if (B && !shifted.has(B)) { shifted.add(B); this.w.destruct.shift(B, dy); }
     }
     for (const [P, [s, t]] of moved) { P.addUpdateRange(s * 3, (t - s) * 3); P.needsUpdate = true; }
   }

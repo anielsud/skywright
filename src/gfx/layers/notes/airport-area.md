@@ -14,18 +14,17 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
   poles, the ground equipment round the stands from airportGSE.js, the fence posts), drawn with the town building
   material. So the shell is ONE drawable, its far form ('airport far', AIRPORT_FAR 2500 m) another, as in Classic. The
   ground equipment needs nothing of its own.
-- **The FarLOD switches** (World.airportLOD, World.parkedLOD inside its near group, the pattern plane's and the
-  helicopter's) are made by the layers' `update` calling `FarLOD.update(camera)`, as three's renderer did for each
-  visible LOD, then each drawable's visibility follows its objects' (`near.visible`, `far.visible`). One distance a LOD
-  a frame. The game's own state stays right in New mode (`isFar`).
+- **Which form is drawn** (the terminal area's near and far, the parked planes' stand-ins within the near one) is worked out in
+  the game's module (`kern/airfield.h`, `src/airfieldK.js`) from the camera, and every drawable's visibility sent when it changes. The
+  pattern plane's and the helicopter's: `kern/movers.h`.
 - **The parked planes** (parkedBatch.js: one BatchedMesh per shared material, plain meshes for the rest; static) use
   vehicle.js's harvest of the plane materials (liveries, relief, grime, decals, canopy glass) and `vehicle_low`, the
   player-vehicle pattern: per three object ONE core mesh holding each instance's vertices tagged with its row, ONE
   drawable, and ONE part table for all of them (a world matrix per instance), written once. Each mesh's box is the box
   of its instances, so the core culls it. 26 drawables for six planes at NYC (Classic: 26 objects, the batches multi-draw).
-- **Small things** (radar, beacon, windsock and its pole, sign mesh, name board, fence): one drawable each; the
-  transform sent when the object's matrixWorld moved (the radar turns, the sock follows the wind), the material's
-  values through the kit (sent when they change: the beacon's flash, the signs' and board's night glow).
+- **Small things** (radar, beacon, windsock and its pole, sign mesh, name board, fence): one drawable each. The radar's
+  and the sock's matrices and the beacon's colour come from the module as finished records, only when they change (and, past
+  6 km, where their turning is under a pixel, not at all); the material's values through the kit (the signs' and board's night glow).
 - **Birds and sails** (InstancedMesh): one instanced drawable each (`Inst` from traffic.js), the records each frame
   the instance matrix moved. **Boats, the pattern plane and the helicopter** are moved in C++
   (`kern/movers.h`, `src/moversK.js`). The boats: vehicle_low with a part table, a matrix a boat, written by the module and sent when one
@@ -51,7 +50,8 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
 
 - **Visibility after `Layers.show`.** `show(id)` sets every drawable of a layer at once. A layer that tracks what it
   sent and sends only changes then shows both near and far forms (the first parked-plane comparison showed the
-  planes' stand-in prisms over them). These layers send their drawables' visibility every frame (4 bytes each).
+  planes' stand-in prisms over them). So whatever tracks what it sent says all of it again when
+  the layer itself is hidden or shown (`shown.js`; the module's `again`).
 - **Classic names.** `World.airfield.signs` is named `world.airfield.signs` by gpuBench.js ownerLabels (not by its
   `.name`); the name board, the windsock's pole and the fence are unnamed or spaced: the parity prep names them.
 ## Not ported (Classic unchanged; New mode draws nothing for these yet)

@@ -185,8 +185,11 @@ function lightsBuild(ctx, V) {
   ctx.kit.bind(mi, 'map', V.lamps.map);
   T.lights = { mesh, mi, d, n: -1 };
 }
+const LAMP = new Float64Array(10);
 export function lampParams(kit, mi, m, extra = {}) {
-  const c = canvasOf(), pr = pixelRatio(), col = m.color;
+  const c = canvasOf(), pr = pixelRatio(), col = m.color, q = LAMP, was = kit.sentOf(mi).get('lamp'); /* (asked every frame: nothing it reads has changed, nothing made) */
+  q[0] = m.size * PTS.k; q[1] = m.sizeAttenuation === false ? 0 : 1; q[2] = m.opacity ?? 1; q[3] = m.fog === false ? 0 : 1; q[4] = (c?.height || 2) / 2; q[5] = pr; q[6] = extra.dim ? 1 : 0; q[7] = col.r; q[8] = col.g; q[9] = col.b;
+  let same = !!was; for (let i = 0; same && i < 10; i++) same = was[i] === q[i]; if (same) return; kit.sentOf(mi).set('lamp', q.slice());
   kit.set(mi, [['pts', [m.size * PTS.k, m.sizeAttenuation === false ? 0 : 1, m.opacity ?? 1, m.fog === false ? 0 : 1]], ['pts2', [(c?.height || 2) / 2, pr, extra.dim ? 1 : 0, 0]], ['color', [col.r, col.g, col.b]]]);
 }
 

@@ -31,9 +31,9 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
   shoulders and blast pads of airportGround.js), `inst_std_low` with one instance (an identity record) and the plane's
   matrixWorld; polygon offset (-1, -6 / -4) from the three material. The apron's night glow is its emissive map.
 - **The airfield's lights**: one points mesh per three Points (runway, taxiway, approach and in-pavement lights, the
-  airfield kit's fixtures, the floodlights, the rabbit, the PAPI), colours sent again when the World rewrites them
-  (`color.version`: the rabbit's run, the PAPI by the viewer's angle), size and opacity from the three material every
-  frame (World.update switches them by night).
+  airfield kit's fixtures, the floodlights, the rabbit, the PAPI), size and opacity from the three material when they change
+  (the World switches them by night). No colour is ever sent again: the PAPI's mesh has its four lamps white and red and an index
+  run for each count of white ones, the rabbit's has a run a row, and the module (`kern/airfield.h`) says which run is drawn.
 
 ## Materials
 

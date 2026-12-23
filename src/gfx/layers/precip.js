@@ -13,7 +13,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { Vector2 } from 'three';
-import { setLiteFogParams, cachedParams } from './liteFog.js';
+import { Hazed, cachedParams } from './liteFog.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -37,7 +37,7 @@ function precipLayer(id, key, output, prim, tie) {
       const mi = ctx.instance(mat);
       g.setParam(mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
       g.setState(mi, { depthWrite: !!o.material.depthWrite });
-      const S = (ctx.precip = { world, o, mesh, mi, vis: null, wasOn: true, ver: -1, uploads: 0 });
+      const S = (ctx.precip = { world, o, mesh, mi, vis: null, wasOn: true, ver: -1, uploads: 0, haze: new Hazed(g, mi) });
       if (o.material.map) { /* (the snow's glow sprite: the game's canvas, mipmapped as three does) */
         const c = o.material.map.image, tex = ctx.texture({ width: c.width, height: c.height, format: 'rgba8', levels: Math.floor(Math.log2(c.width)) + 1, webUpload: true });
         g.uploadImage(tex, c); g.generateMipmaps(tex); g.setTexture(mi, 'map', tex, SAMPLER.make({ min: 'linearMipLinear' }));
@@ -45,7 +45,7 @@ function precipLayer(id, key, output, prim, tie) {
       S.d = ctx.drawable({ mesh, mi, culling: false, hidden: true }); S.vis = false;
       g.drawOrder(S.d, ORDER.transparent, { blendOrder: o.renderOrder * 2 + tie, globalBlend: true });
     },
-    update(ctx) {
+    update(ctx, frame) {
       const S = ctx.precip, g = ctx.gfx, o = S.o, m = o.material, P = (S.P ||= cachedParams(g)); /* (only what changed) */
       const v = ctx.on && shown(o);
       if (ctx.on && (v !== S.vis || !S.wasOn)) { S.vis = v; g.visibility([S.d], v); }
@@ -56,8 +56,9 @@ function precipLayer(id, key, output, prim, tie) {
       P(S.mi, 'color', 'float4', [m.color.r, m.color.g, m.color.b, m.opacity]);
       if (m.isPointsMaterial) { /* (three: size x pixel ratio x (CSS height / 2) / depth = size x (drawing-buffer height / 2) / depth; precip_low.mat attenuates always, as the snow's material does) */
         const h = S.world.renderer.getDrawingBufferSize(V2).y; P(S.mi, 'pointSize', 'float2', [m.size, h * 0.5]); }
-      setLiteFogParams(g, S.mi, ctx.scene, P);
+      S.haze.step(ctx, frame);
     },
+    dispose(ctx) { ctx.precip?.haze.end(); },
   });
 }
 precipLayer('world.rain', 'rain', 'precip_low_rain', 'lines', 0);
