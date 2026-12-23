@@ -3,9 +3,11 @@
 //   CoreGeo   one core mesh: its vertex buffers and index list exactly as the core holds them (the city's kernels write them so,
 //             kern/cityOut.h bufsOut), let go once they are in it; what is written into it later (put: a tall group's far
 //             copies; flag: a building damaged) goes the same way, as runs of a buffer
-//   CoreDraw  one drawable: a range of its geo's list, shown or not, its world box, its occlusion boxes. np: how many of its
+//   CoreDraw  one drawable: a part of its geo's list, its world box, its occlusion boxes; what of it shows: kern/town.h. np: how many of its
 //             indices are plain walls' and roofs' triangles, which come first (another program than the ground floors' after them)
 //   CoreInst  roof furniture: one instanced drawable of a unit shape
+
+import { TownK } from './townK.js';
 
 // the buffers of each kind of geo, in the order the core has them (the vertex layout: buildings.js LAYOUTS)
 //   city  position i16 x 4 (PQ a metre), tangents i8 x 4, uv half x 2, colour + shade u8 x 4, atlas u8 x 4, damage + stack rank u8 x 4
@@ -29,47 +31,45 @@ export class CoreGeo {
   }
 }
 
-// a drawable: index range base + drawRange.start .. + drawRange.count of geo's list
+// a drawable of kind (townK.js KINDS): indices base .. base + count of geo's list. What of it shows, and what the render core was
+// last told, is its row i in the city's module (kern/town.h); its id there, and what it is made of, here
 export class CoreDraw {
-  constructor(geo, base, count, box) {
-    this.geo = geo; this.base = base; this.cap = count; this.drawRange = { start: 0, count }; this.box = box; // (box: world [x0,y0,z0,x1,y1,z1])
-    this.R = null; this.vis_ = false; this.occ = false; this.id = 0; this.sent = -1; this.sentS = -1; this.sentN = -1; this.dead = false; /* (R: its city's records, CoreCity: a change of what it draws marks it there for the layer) */
+  constructor(geo, kind, base, count, box, { np = -1, rel = false } = {}) {
+    this.geo = geo; this.kind = kind; this.base = base; this.cap = count; this.box = box; this.np = np; this.rel = rel; // (box: world [x0,y0,z0,x1,y1,z1]; rel: relief)
+    this.R = null; this.i = -1; this.id = 0; this.row = -1; this.placed = false; this.tw = null; this.mi = 0; this.dead = false; this.occs = null; this.parts = null; this.sets = null; this.farList = false; /* (R: its city's records, CoreCity; row, placed: the layer's, while its drawable lives; tw: its plain triangles' drawable; occs: its occluders; parts, sets: its pieces, or a far set's cells'; farList: over far lists: realCity.js farCellCore) */
     this.userData = {}; this.parent = true; this.isCoreDraw = true; // (occlusion.js: userData.occL / occB; parent: drawn while live)
-    this.np = -1; this.occs = null; this.occLv = -1; this.pc = null; this.pt = 0; this.lodId = -1; this.late = false; this.parts = null; this.partsK = null; this.farList = false; /* (farList: #642 lod-far, over its cells' far lists, realCity.js farCellCore) */ /* (parts: a near cell's pieces, realCity.js partsOf; partsK: as sent, buildings.js partsSend) */ /* (late: buildings.js, the far city drawn last; pc / pt: its share of the layer's submitted counts; lodId: the core's levels' id of a roof furniture kind, realCity.js lodSync) */ /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
     this.matrixWorld = { elements: geo.m }; // (occlusion.js worldBounds: its boxes through this)
   }
   updateWorldMatrix() {}
-  /* (#642, draw-side CPU: the build side's choice of what it draws, its visibility and draw range, marks it changed
-     (CoreCity.dirty) so the layer looks only at records that changed, not at every record every frame) */
-  get visible() { return this.vis_; }
-  set visible(v) { if (v !== this.vis_) { this.vis_ = v; if (this.R) this.R.dirty.add(this); } }
-  setDrawRange(start, count) { const r = this.drawRange; if (r.start !== start || r.count !== count) { r.start = start; r.count = count; if (this.R) this.R.dirty.add(this); } }
+  get visible() { return !!this.R?.tw.get(this.i, 0); }
+  set visible(v) { this.R?.tw.vis(this.i, v); }
+  setDrawRange(start, count) { this.R?.tw.range(this.i, start, count); } /* (within base .. base + cap) */
+  get drawRange() { const t = this.R?.tw; return { start: t ? t.get(this.i, 1) : 0, count: t ? t.get(this.i, 2) : this.cap }; }
 }
-// (#642 P2b) roof furniture: one instanced drawable of a unit shape (geo: shared by every drawable of its kind) per
-// FurnK (a kind per tall group or low tile, as Classic's InstancedMesh, so one culling box each); rec: its instances
-// as building_low_f's instance table (7 texels a record: 4 matrix columns, fi, (fcA, fl), (fcB, dmg)); lods: the unit
-// shape's index ranges, near and far (a tank's far level: FURN_FAR), far: which; cut: its cut-out twin (fdd)
+// (#642 P2b) roof furniture: one instanced drawable of a unit shape (geo: shared by every drawable of its kind), a kind per tall
+// group or low tile; rec: its n instances as building_low_f's instance table (7 texels a record: 4 matrix columns, fi, (fcA, fl),
+// (fcB, dmg)); lods: the unit shape's index ranges, near and far (a tank's: realCity.js FURN_FAR); cut: its cut-out twin (fdd)
 export class CoreInst extends CoreDraw {
-  constructor(geo, rec, n, box, lods, m, cut) {
-    super(geo, lods[0][0], lods[0][1], box);
-    this.rec = rec; this.n = n; this.lods = lods; this.far_ = false; this.isInst = true; this.cut = cut;
-    this.matrixWorld = { elements: m }; this.m = m;
+  constructor(geo, rec, n, box, lods, m, cut, o) {
+    super(geo, 'furn', lods[0][0], lods[0][1], box, o); this.rec = rec; this.n = n; this.lods = lods; this.isInst = true; this.cut = cut; this.matrixWorld = { elements: m }; this.m = m;
   }
-  get far() { return this.far_; }
-  set far(v) { if (v !== this.far_) { this.far_ = v; if (this.R) this.R.dirty.add(this); } } /* (its unit shape's level: a draw range) */
+  get far() { return !!this.R?.tw.get(this.i, 3); }
 }
 
-// the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them)
+// the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them). T: the tier's
+// distances (townK.js)
 export class CoreCity {
-  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; this.touched = new Set(); this.dirty = new Set(); this.lod = null; } /* (dirty: records whose visibility or draw range the build side changed since the layer last looked; lod: the core's distance levels while the layer is up, realCity.js levelsCore; check: tools/test/lod_parity.py's counts) */ /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
+  constructor(T) { this.tw = new TownK(T); this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; this.touched = new Set(); } /* (occAgain: drawables whose bounds, pieces or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again; touched: geos written into) */
   geo(n, a, idx, m, box, layout, cut) { const g = new CoreGeo(n, a, idx, m, box, layout, cut); g.R = this; this.geos.add(g); return g; }
-  draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.add(d); return d; }
-  inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.add(d); return d; }
-  add(d) { d.R = this; d.geo.users.push(d); this.draws.add(d); this.made.push(d); } /* (geo.users: its drawables, marked when the layer sends the geo's changes) */
-  // a drawable gone with its geo staying (a far skyline block's, a far city mesh's, roof furniture's): destroyed by the layer
-  undraw(d) { d.dead = true; d.parent = null; this.draws.delete(d); this.gone.push(d); const U = d.geo.users; if (U) { const k = U.indexOf(d); if (k >= 0) U.splice(k, 1); } }
+  draw(geo, kind, base, count, box, o) { return this.add(new CoreDraw(geo, kind, base, count, box, o)); }
+  inst(geo, rec, n, box, lods, m, cut, o) { const d = this.add(new CoreInst(geo, rec, n, box, lods, m, cut, o)), f = lods[1]; if (f[0] !== lods[0][0]) this.tw.furn(d.i, -1, f[0], f[1]); return d; }
+  add(d) { d.R = this; d.i = this.tw.row(d.kind, d.base, d.cap, d.box, d.rel); d.geo.users.push(d); this.draws.add(d); this.made.push(d); return d; } /* (geo.users: its drawables: damage changes their program) */
+  end(d) { d.dead = true; d.parent = null; this.draws.delete(d); this.tw.out(d.i); d.i = -1; }
+  // a drawable gone with its geo staying (a far set's, roof furniture's): destroyed by the layer
+  undraw(d) { this.end(d); this.gone.push(d); const U = d.geo.users, k = U.indexOf(d); if (k >= 0) U.splice(k, 1); }
   // a geo and its drawables gone (a low tile dropped): destroyed by the layer, users first
-  drop(geo, draws) { for (const d of draws) { d.dead = true; d.parent = null; this.draws.delete(d); } geo.dead = true; this.geos.delete(geo); this.touched.delete(geo); this.gone.push(geo, ...draws); }
+  drop(geo, draws) { for (const d of draws) this.end(d); geo.dead = true; this.geos.delete(geo); this.touched.delete(geo); this.gone.push(geo, ...draws); }
+  free() { this.tw.free(); }
 }
 
 // box of positions P (n points, xyz) of the index list I[s .. s+c), object space
