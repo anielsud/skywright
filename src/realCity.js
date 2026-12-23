@@ -192,8 +192,8 @@ function furnCore(K, R, F, cx, cz, rel = false) {
     units.set(key, (U = { geo, lods: [[0, a.I.length], b ? [a.I.length, b.I.length] : [0, a.I.length]] }));
   }
   if (K.dmgW) { const dm = dmgAttr(n, K.dmgW).array; for (let i = 0; i < n; i++) rec[i * 28 + 27] = dm[i]; } // (destruction.js: what was done to its buildings before they had a mesh)
-  const cut = K.kind !== 'box' || !!K.dmgW?.some((r) => r[2]); // (a tank's stand is cut out: buildings.js useSolid)
-  const m = R.inst(U.geo, rec, n, [bb[0] + cx, bb[1], bb[2] + cz, bb[3] + cx, bb[4], bb[5] + cz], U.lods, cityMatrix(cx, cz, 1), cut, { rel });
+  const dmgd = !!K.dmgW?.some((r) => r[2]), cut = K.kind !== 'box' || dmgd; // (a tank's stand is cut out: buildings.js useSolid)
+  const m = R.inst(U.geo, rec, n, [bb[0] + cx, bb[1], bb[2] + cz, bb[3] + cx, bb[4], bb[5] + cz], U.lods, cityMatrix(cx, cz, 1), cut, { rel, dmgd });
   m.bbL = bb; m.cx = cx; m.cz = cz; m.count = n; m.ex = K.ex; /* (#642 cull2: each instance's box about (cx, cz), for its block's box: src/gfx/layers/buildings.js furnBlocks; dropped there) */
   m.userData.occL = K.occL;
   K.geo = null; K.dmgW = null; K.rec = K.ex = null; // (the JS copies: in the record, sent and kept)

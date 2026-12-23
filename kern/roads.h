@@ -278,10 +278,11 @@ static void outIndex(int s, u32* I, int n, int nv) { if (nv <= 65535) { u16* d =
 static void outMat(int s, Mat& M) { if (!M.idx.n) return; const int nv = M.pos.n / 3; out(s, M.pos.p, nv * 3); out(s + 1, M.nrm.p, M.nrm.n); out(s + 2, M.uv.p, M.uv.n); out(s + 3, M.ri.p, M.ri.n); out(s + 4, M.rj.p, M.rj.n); out(s + 6, boundsOf(M.pos.p, nv), 10); i32* o = anew<i32>(2); o[0] = M.order; o[1] = M.split; out(s + 7, o, 2); outIndex(s + 5, M.idx.p, M.idx.n, nv); }
 static void lay(Mat& A, const Mat& B) { if (!B.idx.n) return; if (A.order < 0) A.order = B.order; const u32 v = A.pos.n / 3; auto cat = [](Vec<float>& a, const Vec<float>& b) { if (b.n) memcpy(a.add(b.n), b.p, b.n * 4); }; cat(A.pos, B.pos); cat(A.nrm, B.nrm); cat(A.uv, B.uv); cat(A.ri, B.ri); cat(A.rj, B.rj); u32* d = A.idx.add(B.idx.n); for (int q = 0; q < B.idx.n; q++) d[q] = B.idx[q] + v; }
 // a soup flat shaded and indexed: a corner of the same place and normal (to 1/128) once; its triangles by squares of size m
-static void outSoup(int s, Soup& S, double size) { const int n = S.p.n / 3; if (!n) return; const float* P = S.p.p; float* V = anew<float>(n * 6); i32* K = anew<i32>(n * 6); 
+// (far: its far form's cell, m, 0 none: two answers more, the index and each piece's range of it)
+static void outSoup(int s, Soup& S, double size, double far = 0) { const int n = S.p.n / 3; if (!n) return; const float* P = S.p.p; float* V = anew<float>(n * 6); i32* K = anew<i32>(n * 6); 
   for (int t = 0; t < n; t += 3) { const float *a = P + t * 3, *b = a + 3, *c = a + 6; const double cx = (double)c[0] - b[0], cy = (double)c[1] - b[1], cz = (double)c[2] - b[2], ax = (double)a[0] - b[0], ay = (double)a[1] - b[1], az = (double)a[2] - b[2], x = (float)(cy * az - cz * ay), y = (float)(cz * ax - cx * az), z = (float)(cx * ay - cy * ax), l = sq(x * x + y * y + z * z), q = 1 / (l != 0 ? l : 1); const float N[3] = {(float)(x * q), (float)(y * q), (float)(z * q)};
     for (int k = 0; k < 3; k++) { float* v = V + (t + k) * 6; i32* e = K + (t + k) * 6; memcpy(v, a + k * 3, 12); memcpy(v + 3, N, 12); memcpy(e, v, 12); for (int g = 0; g < 3; g++) e[3 + g] = (i32)jround((double)N[g] * 128); } }
-  const Weld w = weld((const float*)K, n, 6); float *p = pick(V, w, 6, 0, 3), *m = pick(V, w, 6, 3, 3); Vec<Piece> L; if (size > 0) pieces(w.ix, p, 0, n, size, L); out(s, p, w.nv * 3); out(s + 1, m, w.nv * 3); out(s + 2, L.p, L.n * 11); out(s + 6, boundsOf(p, w.nv), 10); outIndex(s + 5, w.ix, n, w.nv); }
+  const Weld w = weld((const float*)K, n, 6); float *p = pick(V, w, 6, 0, 3), *m = pick(V, w, 6, 3, 3); Vec<Piece> L; if (size > 0) pieces(w.ix, p, 0, n, size, L); out(s, p, w.nv * 3); out(s + 1, m, w.nv * 3); out(s + 2, L.p, L.n * 11); out(s + 6, boundsOf(p, w.nv), 10); if (far > 0 && L.n) { Vec<u32> A; Vec<i32> R; coarse(w.ix, L, p, m, w.nv, far, A, R); if (A.n * 3 < n * 2) { out(s + 3, A.p, A.n); out(s + 4, R.p, R.n); } } outIndex(s + 5, w.ix, n, w.nv); }
 
 // the arrays (roadWork.js tileArrays): 0 numbers { flags, tier, skirts' width, chunk's size, posts' step, pieces' size, the decks' squares }, 1-6
 // the roads, 7-9 the junction boxes near them, 10-12 those to mesh, 13-14 plazas, 15 the baked chunks, 16-18 heights
@@ -292,7 +293,7 @@ static void tileJob(const Ground& G, bool g) {
   { const i32 *I = arr<i32>(7), *K = arr<i32>(9); const double* D = arr<double>(8); for (int q = 0; q < AL[7]; q += 2, I += 2) { MB.push({D, D + 4, K, I[0], I[1]}); D += 4 + I[0] * 2; K += I[1]; } }
   for (int q = 0; q < RD.n; q++) if (RD[q].fl & R_mesh) roadMesh(RD[q]); plazas(); junctions(); structLists(); Soup B, T, L; B.p = T.p = L.p = {}; for (int q = 0; q < RD.n; q++) if (RD[q].fl & R_struct) { bridge(q, B); tube(q, T, L); }
   if (askNew.n || needCh.n) return; lay(MT[M_tarmac], MT[M_box]); lay(MT[M_walk], MT[M_pave]); MT[M_walk].split = 0; if (MT[M_kerb].idx.n) { MT[M_walk].split = MT[M_walk].idx.n; lay(MT[M_walk], MT[M_kerb]); }
-  for (int q = 0; q <= M_skirt; q++) if (q != M_kerb) outMat(8 + q * 8, MT[q]); outSoup(64, B, tN[5]); outSoup(72, T, tN[5]); outSoup(80, L, tN[5]); }
+  for (int q = 0; q <= M_skirt; q++) if (q != M_kerb) outMat(8 + q * 8, MT[q]); outSoup(64, B, tN[5], tTier < 2 ? 3 : 0); outSoup(72, T, tN[5]); outSoup(80, L, tN[5]); }
 
 // ---- the network, once a place: every road's junctions (roads.js junctionsGen), and by tile the roads its bridges and tubes ask about
 // 0 numbers { city, us, tiles }, 1 roads' first points, 2 points x z, 3 bridge or tube (a byte a point), 4 { half width, score, width } a road, 5

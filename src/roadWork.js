@@ -66,6 +66,7 @@ function answer(E, job) {
   const geo = (s) => { const n = R[s * 2 + 1] / 3; if (!n) return null; const b = outOf(E, Float64Array, R[(s + 6) * 2], 10); return { attrs: [['position', get(Float32Array, s), 3], ['normal', get(Float32Array, s + 1), 3]], index: get(n > 65535 ? Uint32Array : Uint16Array, s + 5), box: b }; };
   const mesh = (s, key) => { const g = geo(s); if (!g) return null; for (const [q, name, z] of [[2, 'uv', 2], [3, 'rinfo', 3], [4, 'rjunc', 4]]) if (R[(s + q) * 2 + 1]) g.attrs.push([name, get(Float32Array, s + q), z]); [g.order, g.split] = outOf(E, Int32Array, R[(s + 7) * 2], 2); g.key = key; return g; };
   const all = (job.type === 'rail' ? ['ballast', 'coarse', 'steel'] : MATS).map((k, q) => (k ? mesh(8 + q * 8, k) : null)).filter(Boolean).sort((a, b) => a.order - b.order); if (job.type === 'rail') return [{ id: job.id, geos: all }, tr];
-  const soup = (s, key) => { const g = geo(s); if (!g) return null; g.key = key; const A = outOf(E, Float64Array, R[(s + 2) * 2], R[(s + 2) * 2 + 1]); g.parts = []; for (let a = 0; a < A.length; a += 11) g.parts.push({ offset: A[a], count: A[a + 1], box: Array.from(A.subarray(a + 4, a + 10)) }); return g; };
+  const soup = (s, key) => { const g = geo(s); if (!g) return null; g.key = key; const A = outOf(E, Float64Array, R[(s + 2) * 2], R[(s + 2) * 2 + 1]); g.parts = []; for (let a = 0; a < A.length; a += 11) g.parts.push({ offset: A[a], count: A[a + 1], box: Array.from(A.subarray(a + 4, a + 10)) });
+    if (R[(s + 3) * 2 + 1]) g.far = { index: get(Uint32Array, s + 3), runs: get(Int32Array, s + 4) }; return g; }; /* (its far form: kern/weld.h coarse) */
   return [{ id: job.id, geos: all, structs: [soup(64, 'bridge'), soup(72, 'tube'), soup(80, 'light')].filter(Boolean) }, tr];
 }

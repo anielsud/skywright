@@ -51,7 +51,7 @@ export function tileArrays(net, N, { ks, lean, structs, near, js, as, boxes, sty
 // a mesh's geometry of a job's finished arrays, its bounds known
 export function geoOf(g) {
   const G = new THREE.BufferGeometry(), b = g.box; for (const [name, a, z] of g.attrs) G.setAttribute(name, new THREE.BufferAttribute(a, z)); G.setIndex(new THREE.BufferAttribute(g.index, 1));
-  G.boundingBox = new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])); G.boundingSphere = new THREE.Sphere(new THREE.Vector3(b[6], b[7], b[8]), b[9]); if (g.parts) G.userData.parts = g.parts; return G;
+  G.boundingBox = new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])); G.boundingSphere = new THREE.Sphere(new THREE.Vector3(b[6], b[7], b[8]), b[9]); if (g.parts) G.userData.parts = g.parts; if (g.far) G.userData.far = g.far; return G;
 }
 
 // A place's jobs: in the stream pool's workers (pool.js Lanes), or in place under the test stepper and in Node (InlineWorker, #402)

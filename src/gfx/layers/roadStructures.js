@@ -57,9 +57,14 @@ export const STRUCT_PIECES = { size: CULL2.on ? STRUCT_PIECE : 0 };
    ordered by STRUCT_PIECES squares and their ranges */
 function meshPN(g, geo, cut = false) {
   const P = f32(geo.attributes.position), N = geo.attributes.normal ? f32(geo.attributes.normal) : new Float32Array(P.length), B = geo.boundingBox, b = B ? [B.min.x, B.min.y, B.min.z, B.max.x, B.max.y, B.max.z] : boxOfArr(P);
-  let ix = idxOf(geo), parts = null; if (cut && STRUCT_PIECES.size === STRUCT_PIECE && geo.userData.parts) parts = geo.userData.parts; /* (its index ordered so by the worker, kern/roads.h) */ else if (cut && STRUCT_PIECES.size > 0) { if (ix === geo.index?.array) ix = ix.slice(); parts = pieces(ix, P, [0, ix.length], STRUCT_PIECES.size)[0]; }
-  return { parts, id: g.createMesh({ vertexCount: P.length / 3, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: LAY_PN, buffers: [P, N], indices: ix, aabb: aabbOf(b) }), box: b, tris: ix.length / 3, bytes: P.byteLength * 2 + ix.byteLength };
+  let ix = idxOf(geo), parts = null, far = null; if (cut && STRUCT_PIECES.size === STRUCT_PIECE && geo.userData.parts) parts = geo.userData.parts; /* (its index ordered so by the worker, kern/roads.h) */ else if (cut && STRUCT_PIECES.size > 0) { if (ix === geo.index?.array) ix = ix.slice(); parts = pieces(ix, P, [0, ix.length], STRUCT_PIECES.size)[0]; }
+  const tris = ix.length / 3, F = parts === geo.userData.parts && geo.userData.far; /* (the far form's index after its own, a range a piece: the same corners) */
+  if (F && parts?.length) { const n = ix.length, a = new ix.constructor(n + F.index.length); a.set(ix); a.set(F.index, n); ix = a; far = parts.map((q, i) => ({ offset: n + F.runs[i * 2], count: F.runs[i * 2 + 1], box: q.box, level: 2 })).filter((q) => q.count); }
+  return { parts, far, id: g.createMesh({ vertexCount: P.length / 3, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: LAY_PN, buffers: [P, N], indices: ix, aabb: aabbOf(b) }), box: b, tris, bytes: P.byteLength * 2 + ix.byteLength };
 }
+/* (Low, Medium) a bridge's square of STRUCT_PIECE m is drawn in its far form (corners within 3 m as one, kern/weld.h coarse) from here on:
+   past it the full one was New York's bridges at 0.04 of a pixel a triangle */
+const FAR_AT = 2500;
 const colOf = (c, k = 1) => [c.r * k, c.g * k, c.b * k];
 
 registerLayer({
@@ -124,7 +129,8 @@ function sync(ctx, t, r) {
     const ms = meshPN(g, m.geometry, true); ctx.letGo(m.geometry); /* (#642 keep meshes: kept for the World, its arrays let go: gpuFree.js coreSent) */
     const d = g.createDrawable({ mesh: ms.id, mi: R.M[k], order: k === 'concrete' ? ORDER.world : ORDER.ground + 1, layers: BITS.world, hidden: true });
     g.drawBox(d, ms.box, { cull: true, far: reach(S, S.D) });
-    if (ms.parts?.length > 1) g.drawParts(d, ms.parts, 0, { cull: true });
+    if (ms.far?.length) g.drawParts(d, [...ms.parts.map((q) => ({ ...q, level: 1 })), ...ms.far], 0, { cull: true, levels: FAR_AT }); /* (each square by its own distance: SG_PARTS_LEVELS) */
+    else if (ms.parts?.length > 1) g.drawParts(d, ms.parts, 0, { cull: true });
     r.items.set(m, { d, mesh: ms.id, tris: ms.tris, bytes: ms.bytes }); R.stats.meshes++; R.stats.tris += ms.tris; R.stats.bytes += ms.bytes; R.dirty = true;
   }
   for (const [m, it] of r.items) if (!live.has(m)) { drop(ctx, it); r.items.delete(m); R.dirty = true; }

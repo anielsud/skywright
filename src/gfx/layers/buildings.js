@@ -14,8 +14,8 @@
 //   facade_lean_gf   the composed ones   facade_lean      a tall group's own levels, either kind
 //   facade_lean_fu   far lists: walls as whole quads
 //   building_low_dd  a geo carved by damage, all of it
-//   building_low_f / _fdd  roof furniture, an instance table and a material instance each; _fdd for a tank (its stand is cut
-//                    out) or damage;  far_city_low  the far city
+//   furn_lean / _cut  roof furniture at Low and Medium, an instance table and a material instance each; _cut for a tank (its
+//                    stand is cut out); building_low_f / _fdd  the same at High and Ultra; _fdd for damage at every tier;  far_city_low  the far city
 // The lean programs' atlas is the layer's own pass over the packed one (leanAtlas.js), again when it repaints. Above Low the
 // outputs ending in _r: lit rooms behind the windows.
 // Pieces: a cell is ~500 m across, and drawn whole its far triangles shade pixels its near ones then cover. It comes in pieces
@@ -39,7 +39,7 @@ import { castersOf, shadowCfg } from '../quality.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'], tiers: ['low'] }, { output: 'far_city_low_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_p', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_gf', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_p_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_gf_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'building_low_dd', needs: ['city'] }],
+  'world.towns.city': [{ output: 'building_low_f', needs: ['city'], tiers: ['high', 'ultra'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'furn_lean', needs: ['city'], tiers: ['low'] }, { output: 'furn_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'furn_lean_r', needs: ['city'], tiers: ['medium'] }, { output: 'furn_lean_cut_r', needs: ['city'], tiers: ['medium'] }, { output: 'far_city_low', needs: ['city'], tiers: ['low'] }, { output: 'far_city_low_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_p', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_gf', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_p_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_gf_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'building_low_dd', needs: ['city'] }],
 };
 
 export const ID = 'world.towns.city';
@@ -136,8 +136,9 @@ registerLayer({
     HELD.city = city; HELD.gfx = ctx.gfx;
     ctx.city = city; ctx.R = R;
     const lr = leanTier(ctx.flight?.world?.qName), g = ctx.gfx, A = city.atlas, lk = Object.keys(LEAN);
-    const [mFs, mFc, mD, mFar, ...mL] = await Promise.all(['building_low_f', 'building_low_fdd', 'building_low_dd', 'far_city_low' + lr, ...lk.map((k) => LEAN[k] + lr)].map((n) => ctx.material(n)));
-    ctx.mFurn = [mFs, mFc]; const MI = (ctx.MI = { d: ctx.instance(mD) }); lk.forEach((k, i) => { MI[k] = ctx.instance(mL[i]); });
+    const q = ctx.flight?.world?.qName, lf = q === 'low' || q === 'medium'; /* (the roof furniture's light program: gfx/materials/furn_lean.mat) */
+    const [mFl, mFlc, mFc, mD, mFar, ...mL] = await Promise.all([...(lf ? ['furn_lean' + lr, 'furn_lean_cut' + lr] : ['building_low_f', 'building_low_fdd']), 'building_low_fdd', 'building_low_dd', 'far_city_low' + lr, ...lk.map((k) => LEAN[k] + lr)].map((n) => ctx.material(n)));
+    ctx.furnLean = lf; ctx.mFurn = [mFl, mFlc, mFc]; const MI = (ctx.MI = { d: ctx.instance(mD) }); lk.forEach((k, i) => { MI[k] = ctx.instance(mL[i]); });
     ctx.leanMis = lk.map((k) => MI[k]); const mc = MI.d; ctx.mf = ctx.instance(mFar);
     const tex = (w, h, format, data, levels = 1) => { const id = ctx.texture({ width: w, height: h, format, levels }); g.textureData(id, data, { width: w, height: h }); return id; };
     const near = (ctx.near = SAMPLER.make({ min: 'nearest', mag: 'nearest' })), lvOf = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
@@ -220,7 +221,7 @@ registerLayer({
     const tw = R.tw; tw.flush(on, RELIEF.on);
     const V = tw.list('show'), Q = tw.list('ranges'), C = tw.list('casts'), O = tw.list('occs');
     /* (come into view: its box and pieces, the first time; roof furniture, which has material instances of its own, the window values, and when they change) */
-    const give = (d) => { S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? IPC : IP); };
+    const give = (d) => { if (d.lean) return; S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? IPC : IP); };
     for (const i of tw.list('lit')) { const d = ctx.rows.get(i); if (!d.placed) place(ctx, d); if (d.isInst) give(d); } if (ipN) for (const d of ctx.furn) if (tw.get(d.i, 5)) give(d);
     for (let i = 0; i < Q.length; i += 3) g.drawRange(Q[i], Q[i + 1], Q[i + 2]);
     if (V.length) g.visibilityRaw(V);
@@ -267,10 +268,13 @@ function furnBlocks(rec, n, X, cx, cz) {
 function make(ctx, d) {
   const g = ctx.gfx, S = ctx.stats, bits = BITS.world | BITS.city; // (layers.js BITS: 64 and 128 are the offscreen passes', not drawn by the screen's view)
   if (d.isInst) {
-    const cut = d.cut, mi = (d.mi = g.createInstance(ctx.mFurn[cut ? 1 : 0])), near = ctx.near; d.seen = {};
+    const cut = d.cut, near = ctx.near, lean = ctx.furnLean && !d.dmgd, mi = (d.mi = g.createInstance(ctx.mFurn[!cut ? 0 : lean ? 1 : 2])); d.seen = {}; d.lean = lean;
+    if (lean) g.setTexture(mi, 'atlasA', ctx.tLean, ctx.sLean);
+    else {
     g.setTexture(mi, 'map', cut ? ctx.tCol : ctx.tMap, cut ? ctx.aniso8 : ctx.aniso2); g.setTexture(mi, 'tData', cut ? ctx.tDat : ctx.one8, cut ? ctx.aniso8 : near);
     g.setTexture(mi, 'tDmg', cut ? ctx.tDmg : ctx.one, near); g.setTexture(mi, 'tAvg', ctx.tAvg, near); g.setTexture(mi, 'tFacU', ctx.tFac, near); g.setTexture(mi, 'codes', ctx.codes, near);
     g.setParam(mi, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    }
     const L = d.lods[0]; d.id = g.createDrawable({ mesh: d.geo.id, mi, transform: d.m, order: ORDER.world, layers: bits, hidden: true, offset: L[0], count: L[1] });
     const b = d.bbL; // (its instances' box, about its own position)
     d.ins = g.createInstances({ drawable: d.id, mi, capacity: d.n, texels: 7, recordsPerRow: 256, count: d.n, sampler: 'inst', aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1] } });

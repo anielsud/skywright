@@ -23,6 +23,15 @@ function differ([A, sa], [B, sb], order = true) {
   const a = new Int32Array(A.buffer, A.byteOffset, A.length), b = new Int32Array(B.buffer, B.byteOffset, B.length); let n = 0, max = 0, at = -1; for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(A[i] === 0 && B[i] === 0)) { n++; const d = Math.abs(A[i] - B[i]); if (!(d <= max)) { max = d; at = i; } } return { n, max, at: at < 0 ? '' : `triangle ${Math.floor(at / sa / 3)} number ${at % sa}: ${A[at]} not ${B[at]}`, of: a.length };
 }
 
+// a bridge mesh's far form: corners in the same 3 m cell facing the same of six ways are the first of them, a piece's triangles once each
+function farOf(g) {
+  const [P, N] = g.attrs.map((a) => a[1]), first = new Map(), index = [], runs = [], rep = (v) => { const n = N.subarray(v * 3, v * 3 + 3), [x, y, z] = n.map(Math.abs), a = y >= x && y >= z ? 1 : x >= z ? 0 : 2;
+    const k = [0, 1, 2].map((c) => Math.floor(P[v * 3 + c] / 3)).join() + ',' + a + (n[a] < 0); if (!first.has(k)) first.set(k, v); return first.get(k); };
+  for (const q of g.parts) { const seen = new Set(), at = index.length; for (let k = q.offset; k < q.offset + q.count; k += 3) { const t = [rep(g.index[k]), rep(g.index[k + 1]), rep(g.index[k + 2])]; if (new Set(t).size < 3) continue;
+    while (t[0] > t[1] || t[0] > t[2]) t.push(t.shift()); if (!seen.has(t.join())) { seen.add(t.join()); index.push(...t); } } runs.push(at, index.length - at); }
+  return index.length * 3 < g.index.length * 2 ? { index, runs } : null;
+}
+
 const keysOf = (RU) => { const rm = RU.ribbonMats, sm = RU.structs; return new Map([[rm.tarmac, 'tarmac'], [rm.deck, 'deck'], [rm.shoulder, 'shoulder'], [rm.walk, 'sidewalk'], [rm.path, 'paths'], [rm.skirt, 'skirt'], [sm.concrete, 'bridge'], [sm.tubeMat, 'tube'], [sm.tubeLight, 'light']]); };
 
 export async function runCase(c) {
@@ -45,6 +54,12 @@ export async function runCase(c) {
       for (const m of R) m.geometry?.dispose(); }
     check(what, !bad.length, bad.length ? bad.slice(0, 8).join(' | ') : `${tiles.length} tiles, ${meshes} meshes, ${tris} triangles (${Math.round(ms0)} ms in JavaScript; compiled ${Math.round(ms1)} with the heights asked for, ${Math.round(ms2)} with the ground)${soft.length ? ' | last places: ' + soft.slice(0, 4).join('; ') : ''}`); };
   compare('tiles: every mesh the JavaScript\'s, bit for bit', pick, grounded());
+  // the bridges' far form (kern/weld.h coarse; Low and Medium only), worked out here too: none where it wouldn't drop a third of the triangles
+  { const bad = []; let full = 0, few = 0, sets = 0, none = 0; const lean = w.qName === 'low' || w.qName === 'medium';
+    for (const t of pick) for (const g of U.jobs.now('tile', U.tileArrays(t.roads, t.roads.filter(struct), t.juncs || [], t.plazas || [])).structs) { const F = g.key === 'bridge' && lean ? farOf(g) : null;
+      if (!F !== !g.far) { bad.push(`${t.key} ${g.key}: ${g.far ? 'a far form it has no use for' : 'no far form'}`); continue; } if (g.key === 'bridge' && !F) none++; if (!F) continue;
+      sets++; full += g.index.length / 3; few += F.index.length / 3; for (const k of ['index', 'runs']) if (F[k].length !== g.far[k].length || F[k].some((v, q) => v !== g.far[k][q])) bad.push(`${t.key}: another ${k}`); }
+    check('the bridges\' far form', !bad.length, bad.length ? bad.slice(0, 6).join(' | ') : `${sets} tiles, ${few} triangles for ${full}; ${none} not worth one`); }
   { const w2 = Object.create(w, { qName: { value: 'ultra' } }), { buildRoadMeshes } = await import('../../src/roads.js'), n = (await import('./ref/roads.js')).buildRoadMeshes(w2, net).userData, k2 = keysOf(n); compare('Ultra\'s bridges, with their girders and rails', pick.slice(0, 2), grounded(), buildRoadMeshes(w2, net).userData, n, k2); }
   // the railways
   const rails = w.real?.osm?.rails || []; if (rails.length) { const { refRails, vertexNormals } = await import('./ref/rails.js'); let q = performance.now(); const R = refRails(rails, w), ms0 = performance.now() - q, B = grounded(); let bad = [], n = 0, ms1 = 0, tris = 0;
