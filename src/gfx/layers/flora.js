@@ -16,7 +16,7 @@
 // terrain's sun shadow (re-uploaded when its texture changes). The frame-wide values (sun, sky light, envLite, fog,
 // exposure) are the core's global slots (frameGlobals.js; the materials are SG_GLOBALS 1). Draw order (TREE_ORDER): after the ground and the
 // buildings, which reject their fragments by depth first (a shader with discard can't write early depth itself), before the sky; the canopy's LATE + 0.05.
-import { wbK } from './skyTone.js';
+import { wbK } from '../../airK.js';
 import { registerLayer, ORDER, BITS, orderOf3 } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { MOST } from '../../groveK.js';

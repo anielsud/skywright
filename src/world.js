@@ -10,7 +10,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
-import { FOG, FOG_GLSL, FOG_RING, FogLite, LEAN_U, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { FOG, FOG_GLSL, FOG_RING, FogLite, LEAN_U, LITE_SPACE, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -1148,7 +1148,8 @@ export class World {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(sp.length), 3));
       this.rabbitMat = this.rwyLightsMat.clone(); this.rabbitMat.size = 6; this.rabbitMat.onBeforeCompile = this.rwyLightsMat.onBeforeCompile; this.rabbitMat.customProgramCacheKey = this.rwyLightsMat.customProgramCacheKey;
       this.rabbit = new THREE.Points(g, this.rabbitMat); this.rabbit.frustumCulled = false; this.group.add(this.rabbit); }
-    // PAPI (4 lights left of runway near threshold): colour depends on viewer angle
+    // PAPI (4 lights left of runway near threshold): colour depends on viewer angle, seen from papiAt (kern/airfield.h)
+    this.papiAt = new THREE.Vector3(-RWY.width / 2 - 25, this.loc.rwyH, RWY.len / 2 - 300);
     const pg = new THREE.BufferGeometry();
     const pp = []; for (let k = 0; k < 4; k++) pp.push(-RWY.width / 2 - 12 - k * 9, this.loc.rwyH + 1, RWY.len / 2 - 300);
     pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
@@ -1495,8 +1496,7 @@ export class World {
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
     this.highHide(camera);
-    if (this.scene.fog.isFogLite) this.atmo.readGround(LITE_SPACE); // (setLiteFog's haze from high up)
-    if (this.scene.fog.isFogLite) setLiteFog(this.scene.fog.color, camera.position.y); // (from high up too: the same programs, shaders.js)
+    if (this.scene.fog.isFogLite) this.atmo.readGround(LITE_SPACE); // (the haze from high up: its sums a frame: kern/air.h)
     this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);
     // lightning
@@ -1506,23 +1506,7 @@ export class World {
     }
     if (this.flash > 0) { this.flash -= dt * 4; this.hemi.intensity += Math.max(0, this.flash) * 3; }
     else if (this.flash > -1) { this.flash = -2; this.applyLighting(); }
-    // windsock
-    const w = this.windBase.clone().add(this.gust);
-    if (w.lengthSq() > 0.01) { this.sock.lookAt(this.sock.position.clone().add(w)); this.sock.rotateX(-0.35 * Math.max(0, 1 - w.length() / 12)); }
-    // the rabbit: two flashes a second run in along the approach lights
-    if (this.rabbit && this.rabbitMat.opacity > 0) { const n = ALS.rows, k = Math.floor((this.t * 2 % 1) * (n + 3)), col = this.rabbit.geometry.attributes.color; for (let i = 0; i < col.count; i++) { const v = i % n === k ? 1 : 0; col.setXYZ(i, v, v, v); } col.needsUpdate = true; }
-    // radar antenna turning (15 rpm)
-    if (this.radar) this.radar.rotation.y = this.t * 1.57;
-    // beacon
-    this.beacon.material.color.setHex(Math.floor(this.t * 1.2) % 2 ? 0x40ff80 : 0xffffff).multiplyScalar(5);
-    // PAPI
-    const thr = new THREE.Vector3(-RWY.width / 2 - 25, this.loc.rwyH, RWY.len / 2 - 300);
-    const rel = camera.position.clone().sub(thr);
-    const ang = THREE.MathUtils.radToDeg(Math.atan2(rel.y, Math.hypot(rel.x, rel.z)));
-    const cols = this.papi.geometry.attributes.color;
-    const th = [2.5, 2.83, 3.17, 3.5];
-    for (let k = 0; k < 4; k++) { const white = ang > th[k]; cols.setXYZ(k, 1, white ? 1 : 0.1, white ? 1 : 0.1); }
-    cols.needsUpdate = true;
+    // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by src/gfx/layers/airport.js, airportArea.js)
     this.space.update(camera, dt);
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
     this.helipads?.update(dt, this);

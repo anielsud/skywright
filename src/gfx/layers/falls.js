@@ -11,7 +11,7 @@
 // Names: world.streams.group, world.falls.group (the Classic owners).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { FOG } from '../../shaders.js';
-import { setLiteFogParams, cachedParams } from './liteFog.js';
+import { Hazed, cachedParams } from './liteFog.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -39,18 +39,19 @@ registerLayer({
       attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, offset: 0, stride: 16 }, { slot: 'custom1', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }],
       buffers: [f32(pos), f32(a.aSt.array), f32(a.aDir.array)], indices: idxOf(I, n) });
     const mi = ctx.instance(mat); g.setParam(mi, 'exposure', 'float', 1);
-    ctx.st = { st, mi, list: [{ o: st.mesh, d: ctx.drawable({ mesh, mi, culling: false }), vis: true }], range: -1 };
+    ctx.st = { st, mi, haze: new Hazed(g, mi), list: [{ o: st.mesh, d: ctx.drawable({ mesh, mi, culling: false }), vis: true }], range: -1 };
     ctx.wasOn = true;
   },
-  update(ctx) {
+  update(ctx, frame) {
     const S = ctx.st; if (!S) return; const g = ctx.gfx, st = S.st, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     syncVis(ctx, S.list);
     const c = st.mesh.geometry.drawRange.count, n = Number.isFinite(c) ? c : 0xffffffff;
     if (n !== S.range) { S.range = n; g.drawRange(S.list[0].d, 0, n); }
     P(S.mi, 'st', 'float4', [st.uPx.value, st.uK.value, FOG.uTime.value, 0]);
     P(S.mi, 'uWater', 'float3', S.water ??= colorsOf(st, 'uWater')); P(S.mi, 'uBank', 'float3', S.bank ??= colorsOf(st, 'uBank'));
-    setLiteFogParams(g, S.mi, ctx.scene, P);
+    S.haze.step(ctx, frame);
   },
+  dispose(ctx) { ctx.st?.haze.end(); },
 });
 // Streams keeps its two colours only inside its onBeforeCompile closure: run that hook on a stand-in shader to read them
 function colorsOf(st, k) { const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; st.mesh.material.onBeforeCompile(sh); const c = sh.uniforms[k].value; return [c.r, c.g, c.b]; }
@@ -75,16 +76,17 @@ registerLayer({
     const puffs = mg.attributes.aPuff.array, count = mg.instanceCount;
     const inst = ctx.instances({ drawable: dm, mi, capacity: count, texels: 1, count });
     g.instanceData(inst, 0, count, 1, f32(puffs));
-    ctx.wf = { wf, ri, mi, list: [{ o: wf.ribbon, d: dr, vis: true, m: ri }, { o: wf.mist, d: dm, vis: true, m: mi }] };
+    ctx.wf = { wf, ri, mi, haze: new Hazed(g, ri, mi), list: [{ o: wf.ribbon, d: dr, vis: true, m: ri }, { o: wf.mist, d: dm, vis: true, m: mi }] };
     ctx.wasOn = true;
   },
-  update(ctx) {
+  update(ctx, frame) {
     const S = ctx.wf; if (!S) return; const g = ctx.gfx, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     syncVis(ctx, S.list);
     for (const e of S.list) {
       const c = e.o.material.color; P(e.m, 'color', 'float3', [c.r, c.g, c.b]);
       P(e.m, 'uTime', 'float', FOG.uTime.value);
-      setLiteFogParams(g, e.m, ctx.scene, P);
     }
+    S.haze.step(ctx, frame);
   },
+  dispose(ctx) { ctx.wf?.haze.end(); },
 });

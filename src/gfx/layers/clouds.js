@@ -21,7 +21,7 @@
 // blend order = renderOrder x 2, + 1 for the nearer deck (the puffs: 2 x 2 + 1, after the waterfalls, made before them).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { setLiteFogParams, cachedParams } from './liteFog.js';
+import { Hazed, cachedParams } from './liteFog.js';
 import { SKY_LUT } from '../../sky.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -50,7 +50,7 @@ registerLayer({
     const base = cf.geo.attributes, idx = cf.geo.index.array;
     const mesh = ctx.mesh({ vertexCount: base.position.count, indexCount: idx.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 8 }],
       buffers: [new Float32Array(base.position.array), new Float32Array(base.uv.array)], indices: new Uint16Array(idx) });
-    S.mi = ctx.instance(mat);
+    S.mi = ctx.instance(mat); S.haze = new Hazed(g, S.mi);
     g.setTexture(S.mi, 'map', S.atlas, SAMPLER.make({ min: 'linearMipLinear' }));
     g.setParam(S.mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
     S.d = ctx.drawable({ mesh, mi: S.mi, culling: false }); /* (frustumCulled false in Classic: the puffs ring the camera) */
@@ -58,8 +58,8 @@ registerLayer({
     S.inst = ctx.instances({ drawable: S.d, mi: S.mi, capacity: cf.capacity, texels: TEX, count: 0 });
   },
 
-  update(ctx, { camera }) {
-    const S = ctx.clouds, g = ctx.gfx, cf = S.cf, U = cf.uniforms, t0 = performance.now();
+  update(ctx, frame) {
+    const { camera } = frame, S = ctx.clouds, g = ctx.gfx, cf = S.cf, U = cf.uniforms, t0 = performance.now();
     if (camera) cf.updateCamera(camera); /* (Classic's onBeforeRender: the camera's axes, and the sort) */
     const at = cf.geo.attributes, ver = at.iPos.version + at.iLight.version, n = cf.count;
     if (ver !== S.ver || n !== S.count) {
@@ -77,15 +77,16 @@ registerLayer({
     }
     if (ctx.on) { if (!S.wasOn) S.vis = true; const v = shown(cf.mesh); if (v !== S.vis) { S.vis = v; g.visibility([S.d], v); } }
     S.wasOn = ctx.on;
-    g.drawOrder(S.d, ORDER.transparent, { blendOrder: cf.mesh.renderOrder * 2 + 1, globalBlend: true });
+    if (S.order !== cf.mesh.renderOrder) { S.order = cf.mesh.renderOrder; g.drawOrder(S.d, ORDER.transparent, { blendOrder: S.order * 2 + 1, globalBlend: true }); }
     const m = S.mi, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     P(m, 'camRight', 'float3', v3(U.camRight.value)); P(m, 'camUp', 'float3', v3(U.camUp.value));
     P(m, 'sunDir', 'float3', v3(U.sunDir.value)); P(m, 'sunCol', 'float3', c3(U.sunCol.value));
     P(m, 'ambTop', 'float3', c3(U.ambTop.value)); P(m, 'ambBottom', 'float3', c3(U.ambBottom.value));
     P(m, 'opacity', 'float', U.opacity.value);
-    setLiteFogParams(g, m, ctx.scene, P);
+    S.haze.step(ctx, frame);
     S.ms += performance.now() - t0; S.frames++;
   },
+  dispose(ctx) { ctx.clouds?.haze?.end(); },
 });
 
 // ---- the overcast decks ----

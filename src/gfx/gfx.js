@@ -46,7 +46,7 @@ const attribType = (s) => { const m = /^(f32|f16|i8|u8|i16|u16|i32|u32)x([1-4])$
 const PRIM = { points: 0, lines: 1, lineStrip: 3, triangles: 4, triangleStrip: 5 };
 export const PARAM = { float: 1, float2: 2, float3: 3, float4: 4, int: 5, int2: 6, int3: 7, int4: 8,
   uint: 9, uint2: 10, uint3: 11, uint4: 12, bool: 13, mat3: 14, mat4: 15 };
-const PARAM_WORDS = [0, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 9, 16];
+export const PARAM_WORDS = [0, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 9, 16];
 export const TEXFMT = { rgba8: 1, srgba8: 2, rgba16f: 3, rgba32f: 4, r8: 5, rg8: 6, r32f: 7, rgba32ui: 8, depth24: 9, r16f: 10, rg16f: 11, depth32f: 12 };
 const TEX_BPP = [0, 4, 4, 8, 16, 1, 2, 4, 16, 4, 2, 4, 4];
 export const SAMPLER = { /* min (bits 0-2), mag (3), wrap s (4-5), t (6-7), r (8-9), anisotropy log2 (10-12) */
@@ -104,6 +104,11 @@ export class Packet {
   bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
   /* f32 matrices straight from a Float32Array (fast path for transforms) */
   f32block(fa, offset, count) { this.ensure(4 * count); new Float32Array(this.buf, this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
+  /* finished records as a compiled module wrote them (kern/record.h Tape): `words` words of its memory at `at`, `count` records */
+  whole(mem, at, words, count) {
+    if (this.at > this.limit && this.onFull) this.onFull(); const n = words * 4, a = this.at; this.ensure(n); this.u8.set(new Uint8Array(mem, at, n), a); this.at += n; this.records += count;
+    for (let k = a; k < this.at; k += 8 + this.dv.getUint32(k + 4, true)) { const q = this.nrec++ % TRAIL; this.trailOp[q] = this.dv.getUint16(k, true); this.trailTag[q] = this.tag; }
+  }
   /* the trail, oldest first: [{ op: 'MESH_DATA', tag }] */
   trail() { const out = [], n = Math.min(this.nrec, TRAIL); for (let i = this.nrec - n; i < this.nrec; i++) { const k = i % TRAIL; out.push({ op: OP_NAME[this.trailOp[k]] || '0x' + this.trailOp[k].toString(16), tag: this.trailTag[k] }); } return out; }
   /* after a packet that needed more than twice the limit (one big record): back to the starting size */
@@ -390,6 +395,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       if (t >= 5 && t <= 13) { for (let i = 0; i < w * count; i++) P.i32(v[i] | 0); } else P.f32s(v, w * count);
       P.end();
     },
+    /* a material's parameters by number, for a module that writes its own MI_PARAM records; and its finished records (never VISIBILITY: that goes by visibilityRaw, which a layer's counted view reads) */
+    paramIds(mi, names) { const m = miMaterial.get(mi); return names.map((n) => paramId(m, n)); },
+    records(mem, at, words, count) { P.whole(mem, at, words, count); },
     setTexture(mi, name, texture, sampler = SAMPLER.make()) { const pid = paramId(miMaterial.get(mi), name); P.begin(OP.MI_TEXTURE).u32(mi).u32(pid).u32(texture).u32(sampler).end(); },
     destroyInstance(id) { P.begin(OP.MI_DESTROY).u32(id).end(); miMaterial.delete(id); ids.mi.release(id); },
     /* ---- drawables ---- */

@@ -105,7 +105,7 @@ export const lookCfg = (tier) => (tier && LOOKS[tier]) || null;
    pavement and the walls drawn with the paving array (src/gfx/layers/lotPaving.js; the terrain_low_rot_pave* outputs), 0 the
    plain lean ladder. sky: how much of its colour the sky light keeps (1: as World gives it, as at Low; 0: grey of the same
    luminance): hemi, the hemisphere's sky and the lean fill made of it; env, the environment's horizon and zenith (the walls'
-   fill, the pavement's). The ground photo's white balance follows, so flat sunlit ground keeps its colour (layers/skyTone.js).
+   fill, the pavement's). The ground photo's white balance follows, so flat sunlit ground keeps its colour (kern/air.h, src/airK.js wbK).
    A tier takes a part by its entry here (and its name in layout.js OUTPUTS `tiers` for pave); run-time switches: Layers.setGround */
 export const GROUNDS = { low: null, medium: { pave: 1, hemi: 0.4, env: 0.5 }, high: { pave: 1, hemi: 0.4, env: 0.5 }, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
 export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1 };

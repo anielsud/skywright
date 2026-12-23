@@ -1,4 +1,4 @@
-// The rest of the airport in New mode (#642 P8b): the terminal area and its far form, the parked planes, the radar,
+// The rest of the airport (#642 P8b): the terminal area and its far form, the parked planes, the radar,
 // the beacon, the windsock, the signs and the name board and the perimeter fence (the landside road: airport.road, roads.js).
 // Notes: src/gfx/layers/notes/airport-area.md.
 //
@@ -7,21 +7,17 @@
 //                posts; a second Builder for its far form), addParked (parkedBatch.js: one BatchedMesh per shared
 //                material; the planes' far stand-ins in one Builder mesh), airportGround.js and airportKit.js (read
 //                only: NET_CODE)
-//   Classic      unchanged: those three objects, and three's renderer switching the FarLODs
-//   New          this module, reading only the arrays and fields those objects hold (no scene-graph mirror):
+//   draw side    this module, reading only the arrays and fields those objects hold (no scene-graph mirror):
 //     world.airportLOD  World.airportLOD's subtree. The Builder meshes (the shell, 'airport far', 'parked mid',
 //                       'parked far': the town building material, lean, no glass) as building_low_ddn, one drawable
 //                       each, the build side's vertices laid out once. The parked planes (parkedBatch.js's meshes and
 //                       BatchedMeshes, vehicle materials: liveries, relief, heat, cabin) with vehicle.js's material
 //                       harvest and vehicle_low: per material ONE mesh (each instance's vertices, tagged with its row)
 //                       and ONE drawable, posed by ONE part table (a matrix per instance, written once: they never
-//                       move). The FarLOD switches (AIRPORT_FAR, PARKED_FAR) three's renderer made (FarLOD.update) are
-//                       made here, from the camera, then each drawable's visibility follows its objects' (sent when
-//                       it changes)
-//     world.radar       the radar's mesh (building_low_ddn), its transform when it turned (World.update)
-//     world.beacon      the tower's beacon (inst_std_low, unlit: MeshBasicMaterial), its colour when it changed
-//     world.sock        the windsock (inst_std_low, vertex colours, both sides) and its pole (M.paint: vehicle_low_a, a
-//                       MeshPhysicalMaterial with clearcoat, roughness and bump maps), the sock's pose when it moved
+//                       move). Which form is drawn (AIRPORT_FAR, PARKED_FAR: near, the planes' stand-ins, all of it far)
+//                       is the game's module's (kern/airfield.h), sent when it changes
+//     world.radar, world.beacon, world.sock (with its pole): one drawable each; the radar's and the sock's matrices and
+//                       the beacon's colour are the module's finished records, sent when they change
 //     world.airfield.signs  airportKit.js's sign mesh (the airfield's and the terminal's signs) and
 //     airport.nameBoard     the terminal's name board: inst_std_low, map + emissive map; lit with the windows at night
 //                           (World.windowMats)
@@ -39,6 +35,8 @@ import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehI
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
 import { CULL2 } from './pieces.js';
+import { Shown } from './shown.js';
+import { AirfieldK, NEAR, PARKED, MID, FAR, NEVER, RADAR as RADAR_K, SOCK as SOCK_K, BEACON as BEACON_K, AREA as AREA_K } from '../../airfieldK.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other); the vehicle_lean_*
    outputs: the lean vehicle family's (#642 vehicles rest: the parked planes, the windsock's pole) */
@@ -92,21 +90,20 @@ export function bldInstance(ctx, mat, m) {
 }
 // per frame: what changes (the window values, the night factor, a repainted atlas, new facade programs, damage); each
 // sent only when it changed (kit.set, kit.bind)
+const BP = new Float64Array(24);
 export function bldParams(ctx, I) {
-  const kit = ctx.kit, m = I.mat, A = m._A, e = m.emissive, k = m.emissiveIntensity ?? 1, c = m.color;
-  kit.bind(I.mi, 'map', A.map); kit.bind(I.mi, 'tData', A.data); kit.bind(I.mi, 'tAvg', A.avg);
-  kit.set(I.mi, [['diffuse', [c.r, c.g, c.b]], ['emissive', [e.r * k, e.g * k, e.b * k]], ['bld', [BLD_U.uDay.value, BLD_U.uDark.value, m.alphaTest, m.opacity ?? 1]],
-    ['uLit', BLD_U.uLit.value.toArray()], ['uProf', BLD_U.uProf.value.toArray()]]);
+  const kit = ctx.kit, m = I.mat, A = m._A, e = m.emissive, k = m.emissiveIntensity ?? 1, c = m.color, L = BLD_U.uLit.value, F = BLD_U.uProf.value, q = BP, was = I.was; let n = 0;
+  q[n++] = c.r; q[n++] = c.g; q[n++] = c.b; q[n++] = e.r * k; q[n++] = e.g * k; q[n++] = e.b * k; q[n++] = BLD_U.uDay.value; q[n++] = BLD_U.uDark.value; q[n++] = m.alphaTest; q[n++] = m.opacity ?? 1;
+  q[n++] = L.x; q[n++] = L.y; q[n++] = L.z; q[n++] = L.w; q[n++] = F.x; q[n++] = F.y; q[n++] = F.z; q[n++] = F.w; q[n++] = A.map.id; q[n++] = A.map.version; q[n++] = A.data.id; q[n++] = A.data.version; q[n++] = A.avg.id; q[n++] = A.avg.version;
+  if (was) { let same = true; for (let i = 0; same && i < n; i++) same = was[i] === q[i] || (q[i] !== q[i] && was[i] !== was[i]); if (same) return; } /* (NaN: a number it hasn't got) */
+  const now = q.slice(), all = [kit.bind(I.mi, 'map', A.map), kit.bind(I.mi, 'tData', A.data), kit.bind(I.mi, 'tAvg', A.avg)].every(Boolean); I.was = all ? now : null; /* (a picture still on its way: asked again) */
+  kit.set(I.mi, [['diffuse', [c.r, c.g, c.b]], ['emissive', [e.r * k, e.g * k, e.b * k]], ['bld', [BLD_U.uDay.value, BLD_U.uDark.value, m.alphaTest, m.opacity ?? 1]], ['uLit', L.toArray()], ['uProf', F.toArray()]]);
 }
 export function bldFrame(ctx) {
   const T = ctx.bt; if (!T) return;
   if (FAC_UTEX.version !== T.facVer) { ctx.gfx.textureData(T.fac, facHalves(), { width: 2, height: NFAC }); T.facVer = FAC_UTEX.version; }
   if (DMG.tex.version !== T.dmgVer) { ctx.gfx.textureData(T.dmg, DMG.data, { width: 1 + DMG_HOLES, height: DMG_SLOTS }); T.dmgVer = DMG.tex.version; }
 }
-
-// a drawable's visibility: sent every frame (absolute state: Layers.show sets all of a layer's drawables at once, so a
-// tracked "unchanged" would hide its call; one VISIBILITY record of 4 bytes a drawable, LAYERS.md)
-function vis(ds, vs, it, v) { ds.push(it.d); vs.push(v); it.sent = v; }
 
 // ---------- world.airportLOD ----------
 // the parked planes (parkedBatch.js objects) as vehicle_low batches: per object ONE mesh of its instances' vertices
@@ -176,39 +173,37 @@ function lodBld(ctx, o, kind) {
   if (o.material !== m.mat) throw new Error('airport: a building mesh with another material'); /* (one material instance for the airport's material) */
   return { o, mesh, d: ctx.drawable({ mesh, mi: m.mi, transform: o.matrixWorld.elements }), tris, sent: null, kind };
 }
+// an item: its drawables given to the module with the form they belong to (a lean piece with nothing in it: to none)
+const FORM = { shell: NEAR, parked: PARKED, parkedMid: MID, far: FAR, parkedFar: FAR };
+function add(ctx, it) { const f = FORM[it.kind], F = ctx.field; ctx.L.items.push(it); if (it.R) for (const p of it.R.ps) F.add(p.d, p.n > 0 ? f : NEVER); else F.add(it.d, f); }
 registerLayer({
   id: LOD, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, lod = W?.airportLOD; if (!lod) throw new Error('no airport');
     ctx.kit = kitFor(ctx).acquire();
     const [mat] = await Promise.all([ctx.material('building_low_ddn'), vehSetup(ctx, true, false)]);
-    ctx.L = { W, lod, mat, items: [], parked: null, ms: 0, frames: 0, n: 0 };
+    ctx.L = { W, lod, mat, items: [], parked: null, on: null, ms: 0, frames: 0, n: 0 }; ctx.field = AirfieldK.of(W); ctx.field.again(AREA_K);
     lod.updateMatrixWorld(true);
     const shell = lod.near.children.find((o) => o.isMesh && o.material === W.airportMat), far = lod.far.children.find((o) => o.name === 'airport far');
-    if (shell && leanOk(shell)) ctx.L.items.push(lodBld(ctx, shell, 'shell'));
-    if (far && leanOk(far)) ctx.L.items.push(lodBld(ctx, far, 'far'));
+    if (shell && leanOk(shell)) add(ctx, lodBld(ctx, shell, 'shell'));
+    if (far && leanOk(far)) add(ctx, lodBld(ctx, far, 'far'));
   },
   update(ctx, { camera }) {
     const L = ctx.L, W = L.W, t0 = performance.now(), g = ctx.gfx;
     if (W.airportLOD !== L.lod) return;
-    // three's renderer ran FarLOD.update for each visible LOD before drawing: here, from the camera (a nested one only
-    // while its parent group is drawn, as three's traversal reaches it)
-    if (camera) { L.lod.update(camera); const pl = W.parkedLOD; if (pl && shown(pl.parent)) pl.update(camera); }
     // the parked planes and their stand-ins arrive with addParked (World.early): built once
     if (W.parked && L.parked !== W.parked) {
-      L.parked = W.parked; const P = parkedBuild(ctx, W.parked.objects); L.items.push(...P.items); L.parkedRows = P.rows; L.tableBytes = P.bytes;
+      L.parked = W.parked; const P = parkedBuild(ctx, W.parked.objects); if (W.parkedLOD) ctx.field.park(W.parkedLOD); for (const it of P.items) add(ctx, it); L.parkedRows = P.rows; L.tableBytes = P.bytes;
       for (const o of W.parked.objects) ctx.letGo(o.geometry); /* (#642 keep meshes: built once for the World; the batches' arrays let go once their bounds are in, gpuFree.js coreSent) */
       const mid = W.parkedLOD?.far.children.find((o) => o.name === 'parked mid'), pfar = L.lod.far.children.find((o) => o.name === 'parked far');
-      if (mid && leanOk(mid)) L.items.push(lodBld(ctx, mid, 'parkedMid')); if (pfar && leanOk(pfar)) L.items.push(lodBld(ctx, pfar, 'parkedFar'));
+      if (mid && leanOk(mid)) add(ctx, lodBld(ctx, mid, 'parkedMid')); if (pfar && leanOk(pfar)) add(ctx, lodBld(ctx, pfar, 'parkedFar'));
     }
     if (L.bldMi) bldParams(ctx, L.bldMi); bldFrame(ctx);
-    const ds = [], vs = [], on = ctx.on && shown(W.group);
-    for (const it of L.items) { const v = on && shown(it.o) && it.o.material.visible !== false; if (it.R) { const sh = leanShown(it.R, v); it.R.ps.forEach((p, k) => { ds.push(p.d); vs.push(sh[k]); }); it.sent = v; } else vis(ds, vs, it, v); }
-    if (ds.length) g.visibility(ds, vs);
-    if ((L.n++ & 15) === 0) for (const it of L.items) { const I = it.I || it.R?.fall?.I; if (I && it.sent) frameParams(ctx, I); } /* (the planes' patches' uniforms: cabin sun, heat; slow, sent when changed) */
+    if (camera) ctx.field.area(g, camera, ctx.on && shown(W.group), ctx.on !== L.on); L.on = ctx.on;
+    if ((L.n++ & 15) === 0) if (ctx.field.forms & PARKED) for (const it of L.items) { const I = it.I || it.R?.fall?.I; if (I) frameParams(ctx, I); } /* (the planes' patches' uniforms: cabin sun, heat; slow, sent when changed) */
     L.ms += performance.now() - t0; L.frames++;
   },
-  dispose(ctx) { ctx.kit?.release(); },
+  dispose(ctx) { ctx.field?.release(); ctx.kit?.release(); },
 });
 
 // ---------- the small things: one drawable each ----------
@@ -235,24 +230,19 @@ export function vehItem(ctx, o) {
   return { o, d: ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements }), I, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
 }
 function identityRow(ctx) { return (ctx.idRow ||= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, IDENT, { width: REC, height: 1 }); return t; })()); }
-// per frame: the transform when the object moved, the material's values (std), visibility when it changed
-function smallUpdate(ctx) {
-  const S = ctx.S, g = ctx.gfx, t0 = performance.now(), ds = [], vs = [], xs = [], M = [];
+// per frame: the materials' values, what shows (each sent when it changes) and what moves of it: step (the module's: the radar, the sock, the beacon)
+function smallUpdate(ctx, frame, step) {
+  const S = ctx.S, g = ctx.gfx, t0 = performance.now(), V = S.vis.begin(ctx); let any = false;
   for (const it of S.items) {
-    const o = it.o, e = o.matrixWorld.elements;
-    let moved = false; for (let k = 0; k < 16; k++) if (e[k] !== it.m[k]) { moved = true; break; }
-    if (moved) { for (let k = 0; k < 16; k++) it.m[k] = e[k]; for (const d of it.ds || [it.d]) { xs.push(d); M.push(...e); } }
-    if (it.std) stdParams(ctx.kit, it.mi, o.material, ctx.white); else if (it.bld) bldParams(ctx, it.bld);
-    const v = ctx.on && shown(o) && o.material.visible !== false;
-    if (it.R) { const sh = leanShown(it.R, v); it.R.ps.forEach((p, k) => { ds.push(p.d); vs.push(sh[k]); }); it.sent = v; } else vis(ds, vs, it, v);
+    const o = it.o; if (it.std) stdParams(ctx.kit, it.mi, o.material, ctx.white); else if (it.bld) bldParams(ctx, it.bld);
+    const v = shown(o) && o.material.visible !== false; V.is(it, v); any ||= v && ctx.on;
   }
-  if (S.bld) bldFrame(ctx);
-  if (xs.length) g.xformList(xs, new Float32Array(M));
-  if (ds.length) g.visibility(ds, vs);
-  S.ms += performance.now() - t0; S.frames++; S.moved += xs.length;
+  if (S.bld) bldFrame(ctx); V.end(g);
+  if (step && any && S.items.length) step(ctx, S.items[0], frame.camera);
+  S.ms += performance.now() - t0; S.frames++;
 }
 // a layer of small things: pick(W) gives [[object, 'std' | 'mask' | 'veh' | 'bld'], ...]
-const small = (id, pick, order = ORDER.world) => registerLayer({
+const small = (id, pick, step = null, again = 0, order = ORDER.world) => registerLayer({
   id, views: ['flight'], life: 'world', order, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; if (!W?.airportLOD) throw new Error('no airport');
@@ -260,7 +250,7 @@ const small = (id, pick, order = ORDER.world) => registerLayer({
     const list = pick(W).filter(([o, k]) => o?.geometry?.attributes.position?.count && (k !== 'bld' || leanOk(o))), kinds = new Set(list.map(([, k]) => k));
     const mats = {};
     for (const k of kinds) mats[k] = k === 'veh' ? await vehSetup(ctx, true, false) : await ctx.material({ std: 'inst_std_low', mask: 'inst_std_low_mask', bld: 'building_low_ddn' }[k]);
-    ctx.S = { W, items: [], ms: 0, frames: 0, moved: 0 };
+    ctx.S = { W, items: [], vis: new Shown(), ms: 0, frames: 0 }; if (step) { ctx.field = AirfieldK.of(W); ctx.field.again(again); }
     for (const [o, k] of list) {
       if (k === 'veh') ctx.S.items.push(vehItem(ctx, o));
       else if (k === 'bld') { const I = bldInstance(ctx, o.material, mats.bld), { mesh, tris } = bldMesh(ctx, o.geometry); o.updateMatrixWorld(); ctx.S.bld = true;
@@ -268,17 +258,17 @@ const small = (id, pick, order = ORDER.world) => registerLayer({
       else ctx.S.items.push(stdItem(ctx, o, mats[k]));
     }
   },
-  update: smallUpdate,
-  dispose(ctx) { ctx.kit?.release(); },
+  update(ctx, frame) { smallUpdate(ctx, frame, step); },
+  dispose(ctx) { ctx.field?.release(); ctx.kit?.release(); },
 });
 // (the World group's direct children world.js made unnamed: found by what the World holds)
 const child = (W, f) => W.group.children.find(f);
 export const nameBoard = (W) => { const sm = W.windowMats?.find((m) => m !== W.airportMat && m !== W.apronMat && m !== W.airfield?.signMat); return sm && child(W, (o) => o.isMesh && o.material === sm); };
 export const sockPole = (W) => child(W, (o) => o.isMesh && o.geometry?.type === 'CylinderGeometry' && Math.abs(o.position.x + 45) < 0.01 && Math.abs(o.position.z - 600) < 0.01);
 const groundMesh = (W, name) => W.airportGround?.meshes.find((o) => o.name === name);
-small(RADAR, (W) => [[W.radar, 'bld']]);
-small(BEACON, (W) => [[W.beacon, 'std']]);
-small(SOCK, (W) => [[W.sock, 'std'], [sockPole(W), 'veh']]);
+small(RADAR, (W) => [[W.radar, 'bld']], (ctx, it, cam) => ctx.field.radar(ctx.gfx, it.d, cam), RADAR_K);
+small(BEACON, (W) => [[W.beacon, 'std']], (ctx, it) => ctx.field.beacon(ctx.gfx, it.mi, (it.pid ??= ctx.gfx.paramIds(it.mi, ['diffuse'])[0])), BEACON_K);
+small(SOCK, (W) => [[W.sock, 'std'], [sockPole(W), 'veh']], (ctx, it, cam) => ctx.field.sock(ctx.gfx, it.d, cam), SOCK_K);
 small(SIGNS, (W) => [[W.airfield?.signs, 'std']]);
 small(BOARD, (W) => [[nameBoard(W), 'std']]);
 small(FENCE, (W) => [[groundMesh(W, 'perimeter fence'), 'mask']]);
@@ -287,12 +277,13 @@ small(FENCE, (W) => [[groundMesh(W, 'perimeter fence'), 'mask']]);
 export function airportAreaStats(layers) {
   const out = {};
   const L = layers?.live?.get(LOD)?.ctx.L;
-  if (L) { const by = {}; for (const it of L.items) { const k = it.kind, s = (by[k] ||= { drawables: 0, shown: 0, tris: 0, lean: 0, leanBytes: 0, lodTris: 0, kinds: {} }); s.drawables++; if (it.sent) { s.shown++; s.tris += it.tris; }
+  const forms = L ? layers.live.get(LOD).ctx.field.forms : 0;
+  if (L) { const by = {}; for (const it of L.items) { const k = it.kind, s = (by[k] ||= { drawables: 0, shown: 0, tris: 0, lean: 0, leanBytes: 0, lodTris: 0, kinds: {} }); s.drawables++; if (FORM[k] & forms) { s.shown++; s.tris += it.tris; }
       if (it.R) { s.lean++; s.leanBytes += it.bytes; s.lodTris += it.lodTris; for (const p of it.R.ps) s.kinds[p.I.kind || 'fallback'] = (s.kinds[p.I.kind || 'fallback'] || 0) + 1; } }
-    out[LOD] = { msPerFrame: L.frames ? L.ms / L.frames : 0, parts: by, parkedRows: L.parkedRows, tableBytes: L.tableBytes, isFar: L.lod.isFar, parkedFar: L.W.parkedLOD?.isFar }; }
+    out[LOD] = { msPerFrame: L.frames ? L.ms / L.frames : 0, parts: by, parkedRows: L.parkedRows, tableBytes: L.tableBytes, isFar: !!(forms & FAR), parkedFar: !!(forms & MID) }; }
   for (const id of [RADAR, BEACON, SOCK, SIGNS, BOARD, FENCE]) {
     const S = layers?.live?.get(id)?.ctx.S; if (!S) continue;
-    out[id] = { msPerFrame: S.frames ? S.ms / S.frames : 0, drawables: S.items.length, shown: S.items.filter((it) => it.sent).length, tris: S.items.reduce((s, it) => s + (it.sent ? it.tris : 0), 0), moved: S.moved };
+    out[id] = { msPerFrame: S.frames ? S.ms / S.frames : 0, drawables: S.items.length, shown: S.items.filter((it) => it.sent).length, tris: S.items.reduce((s, it) => s + (it.sent ? it.tris : 0), 0) };
   }
   return out;
 }

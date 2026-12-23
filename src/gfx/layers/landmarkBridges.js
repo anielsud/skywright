@@ -16,13 +16,14 @@
 //   world.towns.bridgeLights  'bridgeLights' (Ultra: bridgeDetail.js's necklace, lamp and tower lights, one THREE.Points
 //                        with the runway lights' material, added once the World has it) -> lamp_pts_low, as the
 //                        airfield's (airport.js pointsItem), shown while the material is lit
-// Built once at the flight's start (Landmarks is made with the city); per frame only the building material's values
-// (night, the atlas: bldParams, only changes go) and visibility when the group's or the layer's changes. The core culls
-// each by its box (DRAW_BOX).
+// Built once at the flight's start (Landmarks is made with the city). Per frame, compares only: the building material's
+// numbers (night, the atlas: bldParams) against those last sent, whether they show (shown.js), and at most four bridges' detail
+// levels; so this stays JavaScript: nothing here for the game's module to do. The core culls each by its box (DRAW_BOX).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { bldMesh, bldInstance, bldParams, bldFrame } from './airportArea.js';
 import { pointsItem, pointsSync } from './airport.js';
+import { Shown } from './shown.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -43,7 +44,7 @@ registerLayer({
     const g = ctx.gfx, objs = T.group.children.filter(isBridge), hang = T.group.children.find((o) => o.name === 'bridgeHangers' && o.isLineSegments);
     const cables = T.group.children.filter(isCable);
     const [mB, mL, mC] = await Promise.all([objs.length ? ctx.material('building_low_ddn') : null, hang ? ctx.material('struct_low_line') : null, cables.length ? ctx.material('struct_low_cable') : null]);
-    const B = ctx.B = { T, items: [], vis: null, tris: 0, lines: 0 };
+    const B = ctx.B = { T, items: [], vis: new Shown(), tris: 0, lines: 0 };
     T.group.updateMatrixWorld(true);
     if (objs.length) {
       /* (one material instance per three material: the landmarks' building material, and the variants the city gives some
@@ -53,7 +54,7 @@ registerLayer({
         if (!o.material?._A) continue;
         let I = B.bld.get(o.material); if (!I) B.bld.set(o.material, (I = bldInstance(ctx, o.material, mB)));
         const { mesh, tris } = bldMesh(ctx, o.geometry), d = ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements });
-        g.drawBox(d, boxW(o), { cull: true }); B.items.push({ o, d, dr: o.name.startsWith('bridge:') ? [-1, -1] : null, n: o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count }); B.tris += tris;
+        g.drawBox(d, boxW(o), { cull: true }); B.items.push({ o, d, sent: null, dr: o.name.startsWith('bridge:') ? [-1, -1] : null, n: o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count }); B.tris += tris;
       }
     }
     for (const o of cables) { /* (position, its normal, colour and radius: struct_low_cable's layout) */
@@ -67,7 +68,7 @@ registerLayer({
       g.setState(mi, { cull: 'back', doubleSided: false, depthWrite: false, depthTest: true, polygonOffset: [0, 0] });
       const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, transform: o.matrixWorld.elements });
       g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); g.drawBox(d, cb.map((v, i) => v + (i < 3 ? -8 : 8)), { cull: true }); /* (the box with room for the widening far off) */
-      B.items.push({ o, d }); B.tris += ix.length / 3;
+      B.items.push({ o, d, sent: null }); B.tris += ix.length / 3;
     }
     if (hang) {
       const P = hang.geometry.attributes.position, n = P.count, pos = P.array instanceof Float32Array ? P.array.subarray(0, n * 3) : Float32Array.from(P.array), ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
@@ -78,14 +79,13 @@ registerLayer({
       ctx.kit.set(mi, [['albedo', [1, 1, 1, m.opacity ?? 1]], ['emis', [c.r, c.g, c.b, 1]]]);
       const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, transform: hang.matrixWorld.elements });
       g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); g.drawBox(d, lb, { cull: true });
-      B.items.push({ o: hang, d }); B.lines = n / 2;
+      B.items.push({ o: hang, d, sent: null }); B.lines = n / 2;
     }
   },
   update(ctx) {
     const B = ctx.B, g = ctx.gfx;
     if (B.bld?.size) { for (const I of B.bld.values()) bldParams(ctx, I); bldFrame(ctx); }
-    const on = ctx.on && B.T.group.visible !== false; /* (absolute every frame: a few drawables; Layers.show sets them all at once) */
-    const ds = B.items.map((it) => it.d); if (ds.length) g.visibility(ds, on);
+    const on = B.T.group.visible !== false, V = B.vis.begin(ctx); for (const it of B.items) V.is(it, on); V.end(g);
     for (const it of B.items) if (it.dr) { /* (a traced bridge's detail level: BridgeDetail.update's draw range) */
       const r = it.o.geometry.drawRange, a = r.start, c = Math.min(it.n - a, r.count === Infinity ? it.n : r.count);
       if (a !== it.dr[0] || c !== it.dr[1]) { it.dr[0] = a; it.dr[1] = c; g.drawRange(it.d, a, c); }
@@ -101,12 +101,12 @@ registerLayer({
   async create(ctx) {
     const LM = ctx.flight?.world?.towns?.landmarks; if (!LM?.detail?.lightGeo) return; /* (below Ultra, a map with no traced bridge: nothing) */
     ctx.kit = kitFor(ctx).acquire(); ctx.group = ctx.flight.world.towns.group;
-    ctx.mat = await ctx.material('lamp_pts_low'); ctx.it = null;
+    ctx.mat = await ctx.material('lamp_pts_low'); ctx.it = null; ctx.vis = new Shown();
   },
   update(ctx) {
     if (!ctx.mat) return;
     if (!ctx.it) { const o = ctx.group.children.find((c) => c.name === 'bridgeLights' && c.isPoints); if (!o) return; o.updateMatrixWorld(); ctx.it = pointsItem(ctx, ctx.mat, o, true); }
-    const d = ctx.it.d; ctx.gfx.visibility([d], pointsSync(ctx, ctx.it) && ctx.group.visible !== false);
+    ctx.vis.begin(ctx).is(ctx.it, pointsSync(ctx, ctx.it) && ctx.group.visible !== false); ctx.vis.end(ctx.gfx);
   },
   dispose(ctx) { ctx.kit?.release(); },
 });
