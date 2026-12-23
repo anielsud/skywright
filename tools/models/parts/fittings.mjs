@@ -1,7 +1,8 @@
 // The greenhouse nose and the lights. (index.mjs: how these become models.)
 import * as THREE from 'three';
 import { M } from '../../../src/materials.js';
-import { Bag, V, bar, pipe, smoothPts } from '../../../src/partDetail.js';
+import { Bag, V, bar, pipe } from '../../../src/partDetail.js';
+import { smoothPts } from './common.mjs';
 import { revolve } from '../../../src/parts.js';
 import { PM, lightGeometry } from '../../../src/planeMaterials.js';
 import { cap } from '../../../src/shapes.js';

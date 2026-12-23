@@ -17,7 +17,10 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { NAMED } from './named.js';
-import './partMaterials.js'; // (every name there known)
+import './partMaterials.js'; // (every name there known; and what cabs and cockpits are painted with)
+import './cabKit.js';
+import './jetCockpit.js';
+import './bubbleCockpit.js';
 import { LivePanel } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
 import { gunzip, Pieces } from './gunzip.js';

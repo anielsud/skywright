@@ -5,7 +5,8 @@ import { M } from '../../../src/materials.js';
 import { PM } from '../../../src/planeMaterials.js';
 import { mergeGeometries } from '../../../src/shapes.js';
 import { tubeOf } from '../../../src/tubeFast.js';
-import { EXHAUST_ROUTES, V, Bag, bar, capHoles, clipGeometry, exhaustPipes, mx, norm, pipe, revolveZ, ringLoft, shell, smoothPts, tube } from '../../../src/partDetail.js';
+import { EXHAUST_ROUTES, V, Bag, bar, clipGeometry, exhaustPipes, norm, pipe, ringLoft, shell, tube } from '../../../src/partDetail.js';
+import { capHoles, mx, revolveZ, smoothPts } from './common.mjs';
 import { WJ } from '../../../src/boatParts.js';
 
 export const MODELS = {};

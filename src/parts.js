@@ -4,7 +4,7 @@ import { M } from './materials.js';
 import { PM, SKIN_TILE } from './planeMaterials.js';
 import { indexAttr } from './shapes.js';
 import { modelOf } from './partModels.js';
-import { gearLegDetailed, strutLegs, cockpitBuild, openCockpitBuild, airlinerNoseBuild } from './partDetail.js';
+import { gearLegDetailed, strutLegs } from './partDetail.js';
 
 // ---------- geometry helpers ----------
 // Body of revolution around Z. profile: [[z, r], ...] nose (most negative z) first.
@@ -168,7 +168,7 @@ export function ensureUv1(obj) {
 // build(color, { detail }): detail 0 (default) is the plain part every physics query uses (partInfo); 1-2 add the
 // visual-only detail of partDetail.js. Builders read it as lv.
 // A part without a build of its own is a model (partModels.js; what made it: tools/models/parts/).
-export function def(p) { const b = p.build; p.build = b ? (c, o) => ensureUv1(b(c, o?.detail || 0)) : (c, o) => modelOf(p.id, c, o?.detail || 0); PARTS[p.id] = p; }
+export function def(p) { const b = p.build; p.build = b ? (c, o) => ensureUv1(b(c, o?.detail || 0)) : (c, o) => ensureUv1(modelOf(p.id, c, o?.detail || 0)); /* (a model has them, but for its live panels' meshes) */ PARTS[p.id] = p; }
 
 // --- Fuselages ---
 def({ id: 'fus_light', cat: 'fuselage', name: 'Light Cabin', desc: 'Four-seat high-wing cabin. The classic trainer body.', mass: 380, hp: 900, color: C.white });
@@ -181,56 +181,11 @@ def({ id: 'fus_boom', cat: 'fuselage', name: 'Tail Boom', desc: 'Thin carbon tub
 def({ id: 'fus_glider', cat: 'fuselage', name: 'Glider Body', desc: 'Long slender sailplane fuselage.', mass: 120, hp: 450, color: C.white });
 
 // --- Cockpits / noses ---
-def({ id: 'ck_bubble', cat: 'cockpit', name: 'Bubble Canopy', desc: 'All-round view glass bubble. Sits on top of a body.', mass: 60, hp: 250, color: C.darkgray, eye: [0, 0.25, 0.1],
-  build: (c, lv) => {
-    if (lv) return cockpitBuild('ck_bubble', c, lv); // detail: the whole cockpit inside the glass (bubbleCockpit.js; skinBlend seats it)
-    const g = new THREE.Group();
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.5, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), PM.canopy()); glass.scale.set(0.9, 0.85, 2.0); g.add(glass);
-    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 40), PM.skin(c)); frame.rotation.x = Math.PI / 2; frame.scale.set(0.9, 2.0, 1); g.add(frame);
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.02, 6, 20, Math.PI), PM.skin(c)); arch.scale.set(0.95, 0.9, 1); arch.position.z = -0.25; g.add(arch);
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.6, 0.15), PM.seat()); seat.position.set(0, 0.1, 0.45); g.add(seat);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.22), M.black()); panel.position.set(0, 0.07, -0.55); g.add(panel);
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), M.pilot()); helmet.position.set(0, 0.28, 0.2); g.add(helmet);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 8, -0.9, 1.8, 1.0, 0.7), M.visor()); visor.position.copy(helmet.position); visor.rotation.y = Math.PI; g.add(visor);
-    return g;
-  } });
-def({ id: 'ck_fighter', cat: 'cockpit', name: 'Fighter Canopy', desc: 'Gold-tinted teardrop canopy with an ejection seat.', mass: 150, hp: 300, color: C.gray, eye: [0, 0.35, 0.2],
-  build: (c, lv) => {
-    if (lv) return cockpitBuild('ck_fighter', c);
-    const g = new THREE.Group();
-    const glass = new THREE.Mesh(revolve(smoothProfile([[-1.6, 0.02], [-0.8, 0.42], [0.3, 0.5], [1.4, 0.3], [2.0, 0.04]], 24), { segs: 24, sy: 1.15 }), PM.canopy(0x6b5524));
-    g.add(glass);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 3.6), PM.skin(c)); sill.position.y = -0.03; g.add(sill);
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.14), PM.seat()); seat.position.set(0, 0.28, 0.46); seat.rotation.x = -0.25; g.add(seat);
-    const coaming = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.4), M.black()); coaming.position.set(0, 0.14, -0.55); g.add(coaming);
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), M.pilot()); helmet.position.set(0, 0.3, 0.2); g.add(helmet);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 8, -0.9, 1.8, 1.0, 0.7), M.visor()); visor.position.copy(helmet.position); visor.rotation.y = Math.PI; g.add(visor);
-    return g;
-  } });
-def({ id: 'ck_airliner', cat: 'cockpit', name: 'Airliner Nose', desc: 'Flight deck with wrap-around windscreen. Bolts to the front of a tube.', mass: 1600, hp: 2500, color: C.white, eye: [0, 0.4, -2.4],
-  build: (c, lv) => {
-    if (lv) return airlinerNoseBuild(c, PM.skin(c)); // detail: windscreen cut into the skin, flight deck and crew seats
-    const g = new THREE.Group();
-    const prof = smoothProfile([[-4.6, 0], [-4.4, 0.7], [-3.4, 1.4], [-1.8, 1.82], [0, 1.9]], 24), yOff = (z) => (z + 0) * -0.04;
-    g.add(new THREE.Mesh(revolve(prof, { segs: 40, yOff, cap: true }), PM.skin(c))); g.userData.tube = { prof, rise: riseOf(prof, yOff) };
-    const ws = new THREE.Mesh(new THREE.SphereGeometry(1.86, 24, 8, Math.PI * 0.3, Math.PI * 0.4, Math.PI * 0.3, Math.PI * 0.12), PM.windscreen());
-    ws.position.set(0, 0.0, -1.7); ws.scale.set(1, 1, 1.25); ws.rotation.y = Math.PI / 2 + Math.PI; g.add(ws);
-    const radome = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 12), PM.skin(0x30343a)); radome.position.z = -4.25; radome.scale.z = 0.5; g.add(radome);
-    return g;
-  } });
+def({ id: 'ck_bubble', cat: 'cockpit', name: 'Bubble Canopy', desc: 'All-round view glass bubble. Sits on top of a body.', mass: 60, hp: 250, color: C.darkgray, eye: [0, 0.25, 0.1] });
+def({ id: 'ck_fighter', cat: 'cockpit', name: 'Fighter Canopy', desc: 'Gold-tinted teardrop canopy with an ejection seat.', mass: 150, hp: 300, color: C.gray, eye: [0, 0.35, 0.2] });
+def({ id: 'ck_airliner', cat: 'cockpit', name: 'Airliner Nose', desc: 'Flight deck with wrap-around windscreen. Bolts to the front of a tube.', mass: 1600, hp: 2500, color: C.white, eye: [0, 0.4, -2.4] });
 def({ id: 'ck_glassnose', cat: 'cockpit', name: 'Greenhouse Nose', desc: 'Framed glass nose, like an old bomber.', mass: 220, hp: 400, color: C.navy, eye: [0, 0.1, -0.6] });
-def({ id: 'ck_open', cat: 'cockpit', name: 'Open Cockpit', desc: 'Windscreen, leather seat and a pilot with goggles. Wind in your hair.', mass: 40, hp: 150, color: 0x6b4226, eye: [0, 0.35, 0.25],
-  build: (c, lv) => {
-    if (lv) return openCockpitBuild(c); // detail: seat for a crew.js pilot
-    const g = new THREE.Group();
-    const ws = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16, 1, true, -0.9, 1.8), PM.canopy()); ws.position.set(0, 0.12, -0.2); ws.rotation.y = Math.PI; g.add(ws);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 24), PM.skin(c)); rim.rotation.x = Math.PI / 2; rim.scale.set(1, 1.4, 1); g.add(rim); g.userData.rim = rim; // skinBlend swaps it for a coaming along the seam
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.4, 12), PM.skin(0x5a4632)); body.position.set(0, 0.05, 0.15); g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), M.paint(0x6b4226, 'matte')); head.position.set(0, 0.36, 0.12); g.add(head);
-    const goggles = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 6, 16), M.chrome()); goggles.position.set(0, 0.38, 0.03); g.add(goggles);
-    const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.5), M.paint(0xffffff, 'matte')); scarf.position.set(0.08, 0.25, 0.4); scarf.rotation.y = 0.2; g.add(scarf);
-    return g;
-  } });
+def({ id: 'ck_open', cat: 'cockpit', name: 'Open Cockpit', desc: 'Windscreen, leather seat and a pilot with goggles. Wind in your hair.', mass: 40, hp: 150, color: 0x6b4226, eye: [0, 0.35, 0.25] });
 
 // --- Wings ---
 const wingDef = (id, name, desc, mass, hp, color, o) => def({ id, cat: 'wing', name, desc, mass, hp, color, attach: 'wing', wing: o });

@@ -1,6 +1,7 @@
 // Hulls, outboards, inboards and the water cannon. (index.mjs: how these become models.)
 import * as THREE from 'three';
-import { CANNON, IB, OB, WHITE, WORK, dense, hullSkin, st, stationAt } from '../../../src/boatParts.js';
+import { CANNON, IB, OB, WORK, dense, st, stationAt } from '../../../src/boatParts.js';
+import { WHITE, hullSkin } from './speedboat.mjs';
 import { M } from '../../../src/materials.js';
 import { Bag, V, bar, pipe, ringLoft, seatGeo } from '../../../src/partDetail.js';
 import { brassM, bronzeM, gel, nonSkid, vinyl } from '../../../src/partMaterials.js';

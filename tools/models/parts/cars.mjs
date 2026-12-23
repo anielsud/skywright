@@ -6,7 +6,9 @@ import { M } from '../../../src/materials.js';
 import { PARTS, gearLeg, revolve, riseOf, smoothProfile } from '../../../src/parts.js';
 import { Bag, V, bar, clipGeometry, pipe, ringLoft, seatGeo, shell, tube } from '../../../src/partDetail.js';
 import { PM } from '../../../src/planeMaterials.js';
-import { CORNERS, chaikin, heliCrewBay, lampRect, secAt, superLoft, topY } from '../../../src/vehicleParts.js';
+import { CORNERS, heliCrewBay } from '../../../src/vehicleParts.js';
+import { chaikin, superLoft } from './common.mjs';
+import { lampRect, secAt, topY } from './cabs.mjs';
 import { cabinLining, knobby, liner, rimPaint, tubePaint } from '../../../src/partMaterials.js';
 
 export const MODELS = {};

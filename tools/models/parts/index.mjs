@@ -15,5 +15,10 @@ import { MODELS as fittings } from './fittings.mjs';
 import { MODELS as cars } from './cars.mjs';
 import { MODELS as bikes } from './bikes.mjs';
 import { MODELS as boats } from './boats.mjs';
+import { MODELS as cockpits } from './cockpits.mjs';
+import { MODELS as jet } from './jet.mjs';
+import { MODELS as cabs } from './cabs.mjs';
+import { MODELS as sportbike } from './sportbike.mjs';
+import { MODELS as speedboat } from './speedboat.mjs';
 
-export const MODELS = Object.fromEntries(Object.entries({ ...bodies, ...wings, ...engines, ...rotors, ...extras, ...fast, ...fittings, ...cars, ...bikes, ...boats }).map(([id, f]) => [id, (color, detail = 0) => ensureUv1(f(color, detail))]));
+export const MODELS = Object.fromEntries(Object.entries({ ...bodies, ...wings, ...engines, ...rotors, ...extras, ...fast, ...fittings, ...cars, ...bikes, ...boats, ...cockpits, ...jet, ...cabs, ...sportbike, ...speedboat }).map(([id, f]) => [id, (color, detail = 0) => ensureUv1(f(color, detail))]));

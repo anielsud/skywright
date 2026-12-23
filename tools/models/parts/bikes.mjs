@@ -1,11 +1,12 @@
 // Bike frames, forks, swingarms and engines. (index.mjs: how these become models.)
 import * as THREE from 'three';
-import { BLACK, DIRT_F, DIRT_R, DIRT_T, SPORT_F, SPORT_R, _up, _z, box, headTube, poseBikeWheel, side, xCyl } from '../../../src/bikeParts.js';
+import { DIRT_F, DIRT_R, SPORT_F, SPORT_R, _up, _z, box, poseBikeWheel, xCyl } from '../../../src/bikeParts.js';
+import { BLACK, DIRT_T, headTube, side } from './sportbike.mjs';
 import { M } from '../../../src/materials.js';
 import { Bag, V, bar, pipe, tube } from '../../../src/partDetail.js';
 import { PM } from '../../../src/planeMaterials.js';
 import { tubeOf } from '../../../src/tubeFast.js';
-import { chaikin, superLoft } from '../../../src/vehicleParts.js';
+import { chaikin, superLoft } from './common.mjs';
 import { anod, framePaint, gold, plastic, rubber, seatMat } from '../../../src/partMaterials.js';
 
 export const MODELS = {};
