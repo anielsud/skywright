@@ -366,7 +366,7 @@ async function flatWorld() {
   if (flat) return flat;
   const THREE = await import('three'), { StuntParks, layoutOf } = await import('../../src/stuntPark.js'), { THEMES } = await import('../../src/stuntKit.js');
   const { makeNoise } = await import('../../src/noise.js'), { World } = await import('../../src/world.js'), { envOf } = await import('./node/world.mjs');
-  const cfg = { layout: 'compact', theme: 'tropical' }, up = new THREE.Vector3(0, 1, 0);
+  await (await import('../../src/parkModels.js')).parksReady(); const cfg = { layout: 'compact', theme: 'tropical' }, up = new THREE.Vector3(0, 1, 0);
   const w = { loc: { id: 'flat', stunts: cfg, rwyH: 0 }, noise: makeNoise(1), real: null, flora: null, group: new THREE.Group(), night: false, W: { dark: 0 }, waterLevel: -50, gust: new THREE.Vector3(), gustT: new THREE.Vector3() };
   w.stuntPlan = { cfg, layout: layoutOf(cfg), theme: THEMES[cfg.theme], site: { x: 0, z: 0, yaw: 0, fixed: true }, park: { x: 0, z: 0, yaw: 0, h: 0, link: 0, linkDy: 0 }, pads: [] };
   w.stunts = new StuntParks(w, w.stuntPlan); w.surfs = w.stunts.sites.map((s) => s.cm);
@@ -407,7 +407,11 @@ export async function runCase(c, { presets }) {
     if (W.stunts.evel) { const e = startAt(S, car, 'evel'); add(`${car} picks the canyon jump start: at its run-up, facing the ramp`, e && e.d < 3 && e.fx > 0.95 && e.evel, e ? `${e.d.toFixed(1)} m from it, heading ${e.fx.toFixed(2)}` : 'no canyon jump start'); }
     if (c.loc !== 'canyon') { r.loop.push(loopRun(S, car, 'pilot')); r.jump.push(jumpRun(S, car, 'pilot')); }
   }
-  if (W.stunts.evel) r.evelShort = evelShort(S);
+  if (W.stunts.evel) {
+    const { GAP } = await import('../models/parks/index.mjs'), E = W.stuntPlan.evel, d = Math.max(...Object.keys(GAP).map((k) => Math.abs(GAP[k] - E[k])));
+    add('the canyon jump was built for this gap (tools/models/parks/index.mjs GAP)', d < 0.002, `gap ${E.gap}, hA ${E.hA}, hB ${E.hB}`);
+    r.evelShort = evelShort(S);
+  }
   out.push(...judged(r, c.loc));
   return out;
 }
