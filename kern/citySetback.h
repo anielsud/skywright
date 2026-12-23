@@ -47,8 +47,8 @@ NI static SD segDist(Seg s, Ring P) {
   if (odd) return {0, 0, true};
   return {sqr(d2), t, false};
 }
-// (cone 0: cityBuild.js CONE, the only one the city asks for)
-NI static u8* streetWalls(Arena& A, Roads& I, Ring P, double reach, double fallback) {
+// (cone: cityBuild.js CONE, 0, unless given)
+NI static u8* streetWalls(Arena& A, Roads& I, Ring P, double reach, double fallback, double cone = 0) {
   int n = P.n; u8* out = mk0<u8>(A, n); if (!I.n || n < 3) return out; Mark mk_(T); double sg = area(P) > 0 ? 1 : -1;
   for (int pass = 0; pass < (fallback > reach ? 2 : 1); pass++) {
     double lim = pass ? fallback : reach; Segs S = near(I, P, lim); if (!S.n) continue; bool any = false; double best = INF; int* bk = mk<int>(T, n * S.n + 1); int nb = 0;
@@ -56,10 +56,10 @@ NI static u8* streetWalls(Arena& A, Roads& I, Ring P, double reach, double fallb
       const Pt &p = P.p[k], &q = P.p[(k + 1) % n]; double ex = q.x - p.x, ez = q.z - p.z, L = hp(ex, ez); if (L < (pass ? 4 : 2)) continue;
       double mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2, ox = sg * ez / L, oz = -sg * ex / L;
       for (int i = 0; i < S.n; i++) { Seg s = S.p[i]; double ax = s[0], az = s[1], bx = s[2], bz = s[3];
-        if (!pass) { double fa = (ax - mx) * ox + (az - mz) * oz - 2, fb = (bx - mx) * ox + (bz - mz) * oz - 2; if (fa < 0 && fb < 0) continue;
+        if (!pass && cone <= 0) { double fa = (ax - mx) * ox + (az - mz) * oz - 2, fb = (bx - mx) * ox + (bz - mz) * oz - 2; if (fa < 0 && fb < 0) continue;
           if (fa < 0) { double u = fa / (fa - fb); ax += (bx - ax) * u; az += (bz - az) * u; } else if (fb < 0) { double u = fa / (fa - fb); bx = ax + (bx - ax) * u; bz = az + (bz - az) * u; } }
         double dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz; if (!L2) L2 = 1e-9; double t = clamp1(((mx - ax) * dx + (mz - az) * dz) / L2), cx = ax + dx * t - mx, cz = az + dz * t - mz, d = hp(cx, cz), g = d - s[4];
-        if (g >= lim || (pass && cx * ox + cz * oz <= 0.6 * d)) continue;
+        if (g >= lim || ((cone > 0 || pass) && cx * ox + cz * oz <= (pass ? 0.6 : cone) * d)) continue;
         if (!pass) { out[k] = any = true; break; }
         if (g < best - 2) { best = g; nb = 0; bk[nb++] = k; } else if (g < best + 2) bk[nb++] = k; }
     }
@@ -140,9 +140,9 @@ NI static Ring untangle(Ring P) {
 }
 static bool clear(const Seg* S, int n, Ring Q, double set) { for (int i = 0; i < n; i++) if (!(segDist(S[i], Q).d >= S[i][4] + set - TOL)) return false; return true; }
 struct Frame { double ux, uz, f[4], ar; }; // (f: u0 u1 v0 v1)
-static bool frame(Ring P, Frame& B) {
+static bool frame(Ring P, Frame& B, bool safe = false) { // (safe: its lengths as Math.hypot has them, to the last bit: which of a rectangle's equal sides wins hangs on it)
   bool have = false;
-  for (int k = 0; k < P.n; k++) { const Pt &a = P.p[k], &c = P.p[(k + 1) % P.n]; double ex = c.x - a.x, ez = c.z - a.z, L = hp(ex, ez); if (L < 0.5) continue; double ux = ex / L, uz = ez / L, u0 = INF, u1 = -INF, v0 = INF, v1 = -INF;
+  for (int k = 0; k < P.n; k++) { const Pt &a = P.p[k], &c = P.p[(k + 1) % P.n]; double ex = c.x - a.x, ez = c.z - a.z, L = safe ? h2(ex, ez) : hp(ex, ez); if (L < 0.5) continue; double ux = ex / L, uz = ez / L, u0 = INF, u1 = -INF, v0 = INF, v1 = -INF;
     for (int i = 0; i < P.n; i++) { double x = P.p[i].x, z = P.p[i].z, u = x * ux + z * uz, v = -x * uz + z * ux; u0 = lo(u0, u); u1 = hi(u1, u); v0 = lo(v0, v); v1 = hi(v1, v); }
     double ar = (u1 - u0) * (v1 - v0); if (!have || ar < B.ar) { have = true; B = {ux, uz, {u0, u1, v0, v1}, ar}; } }
   return have;
@@ -169,15 +169,16 @@ NI static Box fitBox(Roads& I, Box ob) {
 }
 // a footprint set back: P (in T, or P itself), what became of it, the clear zones under it (through: in T)
 struct SB { Ring P; bool cut, drop, through; Seg* pass; int np; };
-NI static SB setBack(Roads& I, Ring P, bool major, double h, bool tagged) {
-  SB none = {P, false, false, false, 0, 0}; if (!I.n) return none; Segs segs = near(I, P); if (!segs.n) return none;
+// (rect: trimmed as its bounding rectangle whatever its shape: a house under a pitched roof, which covers that anyway, kern/village.h)
+NI static SB setBack(Roads& I, Ring P, bool major, double h, bool tagged, bool rect = false) {
+  SB none = {P, false, false, false, 0, 0}; if (!I.n) return none; Frame fr; bool hf = rect && frame(P, fr); Pt c4[4]; if (hf) corners(fr, c4); const bool boxed = hf; Segs segs = near(I, boxed ? Ring{c4, 4} : P); if (!segs.n) return none;
   double S = I.set, A0 = ab(area(P)); bool hit = false, cross = false; SD* D = mk<SD>(T, segs.n);
-  for (int i = 0; i < segs.n; i++) { SD d = D[i] = segDist(segs.p[i], P); if (d.cross) cross = true; if (segs.p[i][4] + S - d.d > TOL) hit = true; } if (!hit) return none;
+  for (int i = 0; i < segs.n; i++) { SD d = D[i] = segDist(segs.p[i], P); if (d.cross) cross = true; if (segs.p[i][4] + S - (boxed ? segDist(segs.p[i], {c4, 4}).d : d.d) > TOL) hit = true; } if (!hit) return none;
   if (major && cross) { Vec<Seg> run(T); double len = roadRun(I, P, run);
     if (tagged && h >= PCLEAR + POVER && len <= PRUN) { Seg* o = mk<Seg>(T, segs.n); int n = 0; for (int i = 0; i < segs.n; i++) if (!D[i].cross && segs.p[i][4] + S - D[i].d > TOL) o[n++] = segs.p[i];
       SB r = {P, false, false, true, run.p, (int)run.n}; if (n) { Ring R = untangle(tidy(pushOut(P, o, n, S))); if (R.n >= 3 && clear(o, n, R, S)) { r.P = R; r.cut = true; } } return r; } }
-  Frame fr; bool hf = frame(P, fr); Pt c4[4]; if (hf) corners(fr, c4); segs = near(I, hf ? Ring{c4, 4} : P, 3);
-  if (hf && A0 / fr.ar > 0.92) { Frame b = fr; if (shrinkRect(b, segs, S)) { Ring R = {mk<Pt>(T, 5), 4}; corners(b, R.p); double A = ab(area(R)); if (area(P) < 0) flip(R); return {R, true, A < KEEP * A0 || A < MIN_A || lo(b.f[1] - b.f[0], b.f[3] - b.f[2]) < MIN_W, false, 0, 0}; } }
+  if (!boxed && (hf = frame(P, fr))) corners(fr, c4); segs = near(I, hf ? Ring{c4, 4} : P, 3);
+  if (hf && (rect || A0 / fr.ar > 0.92)) { Frame b = fr; const bool ok = shrinkRect(b, segs, S); if (!ok && rect) return {P, true, true, false, 0, 0}; if (ok) { Ring R = {mk<Pt>(T, 5), 4}; corners(b, R.p); double A = ab(area(R)); if (area(P) < 0) flip(R); return {R, true, A < KEEP * A0 || A < MIN_A || lo(b.f[1] - b.f[0], b.f[3] - b.f[2]) < MIN_W, false, 0, 0}; } }
   Ring Q = P; for (int i = 0; i < segs.n; i++) { if (Q.n < 3) break; SD d = segDist(segs.p[i], Q); if (d.cross) Q = cutAcross(Q, segs.p[i], d, segs.p[i][4] + S); }
   if (Q.n >= 3) Q = untangle(tidy(pushOut(Q, segs.p, segs.n, S)));
   if (Q.n < 3 || !clear(segs.p, segs.n, Q, S)) { Q = P;

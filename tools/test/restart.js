@@ -74,7 +74,7 @@ export function whole(S) {
   for (const { e, h, rng } of touched.ents) {
     if (Math.abs(e[3] - h) > 1e-6) bad.push(`${e.dk} height ${e[3].toFixed(1)} != ${h.toFixed(1)}`);
     for (const [g, s, n] of rng) {
-      const a = g.geo?.attributes.dmg; if (!a || !n) continue;
+      const a = g.geo?.attributes?.dmg; if (!a || !n) continue; // (none: a village chunk, its bytes only in the core; its building's flag below says)
       const arr = a.array; if (arr.length !== a.count) continue; // (a static mesh freed its array: its stand-in only carries the last run written)
       for (let k = s; k < s + n; k++) if (arr[k]) { bad.push(`${e.dk} dmg byte ${arr[k]}`); break; }
     }

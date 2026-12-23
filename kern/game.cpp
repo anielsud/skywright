@@ -13,6 +13,7 @@
 #include "grove.h"
 #include "town.h"
 #include "solids.h"
+#include "village.h"
 #include "wreck.h"
 #include "air.h"
 #include "airfield.h"

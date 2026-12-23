@@ -25,11 +25,11 @@ const CROWN = ['screen', 'flat', 'copper', 'slate'];
 
 // ---- a facade program as 16 numbers (facades.js facade's options; NaN: none) and back
 const FN = 16, B01 = (v) => (v ? 1 : 0), OR = (v) => v ?? NaN, NU = (v) => (v === v ? v : null);
-function facRow(o, D, k) {
+export function facRow(o, D, k) {
   const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop, metric, doorUp, top = -1, cornice, flood } = o;
   D.set([upper, ground, gH, door, door2, every, band, bandCell, OR(bandCol), OR(groundCol), B01(shop), B01(metric), B01(doorUp), top, B01(cornice), B01(flood)], k);
 }
-const facOpts = (D) => { const out = []; for (let k = 0; k < D.length; k += FN) { const [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood] = D.slice(k, k + FN); out.push({ upper, ground, gH, door, door2, every, band, bandCell, bandCol: NU(bandCol), groundCol: NU(groundCol), shop: !!shop, metric: !!metric, doorUp: !!doorUp, top, cornice: !!cornice, flood: !!flood }); } return out; };
+export const facOpts = (D) => { const out = []; for (let k = 0; k < D.length; k += FN) { const [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood] = D.slice(k, k + FN); out.push({ upper, ground, gH, door, door2, every, band, bandCell, bandCol: NU(bandCol), groundCol: NU(groundCol), shop: !!shop, metric: !!metric, doorUp: !!doorUp, top, cornice: !!cornice, flood: !!flood }); } return out; };
 
 // a tall building's baked setbacks (layout/setbacks.js: each answer a list, one asked at most but the walls') as numbers, onto out:
 // kern/cityBuild.h tapeOf reads them back

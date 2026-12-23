@@ -9,7 +9,7 @@ struct Stand { double x, y, z, h, ux, uz, hl, hw, r; i32 tape, at, dk, tile, see
 struct Solids {
   struct Square { i32 i, j; Row<i32> k; };
   struct Of { i32 tile, first; };
-  Row<Stand> s; Row<Square> q; Row<Of> tiles; Row<i32> head, next, spare, out; i32 stamp, cur, count; // (squares by a hash of i, j)
+  Row<Stand> s; Row<Square> q; Row<Of> tiles; Row<i32> head, next, spare, out; i32 stamp, cur, count; double deep; // (squares by a hash of i, j; deep: how far below its foot a building is still hit)
   static u32 of(int i, int j) { return ((u32)i * 73856093u ^ (u32)j * 19349663u) >> 5 & 4095; }
   Square* square(int i, int j, bool make) {
     if (!head.n) { if (!make) return 0; for (int k = 0; k < 4096; k++) head.push(-1); }
@@ -30,7 +30,7 @@ struct Solids {
   // the boxes (x, y, z) is in, one a call (first: from the start), in the order they came; -1: no more
   int hit(double x, double y, double z, bool first) {
     if (first) cur = 0; const Square* c = square((int)fl(x / 50), (int)fl(z / 50), false); if (!c) return -1;
-    while (cur < c->k.n) { const int k = c->k.p[cur++]; const Stand& t = s.p[k]; if (y > t.y + t.h || y < t.y) continue; const double dx = x - t.x, dz = z - t.z; if (ab(dx * t.ux + dz * t.uz) < t.hl && ab(-dx * t.uz + dz * t.ux) < t.hw) return k; } return -1;
+    while (cur < c->k.n) { const int k = c->k.p[cur++]; const Stand& t = s.p[k]; if (y > t.y + t.h || y < t.y - deep) continue; const double dx = x - t.x, dz = z - t.z; if (ab(dx * t.ux + dz * t.uz) < t.hl && ab(-dx * t.uz + dz * t.ux) < t.hw) return k; } return -1;
   }
   // those filed in the squares within r (out: each once); walls: only what stands, within r of the box
   int near(double x, double z, double r, bool walls) {

@@ -60,7 +60,7 @@ function start(at) {
   };
   const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = instance('game', WASM, { env: { chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0),
+    const E = instance('game', WASM, { env: { chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
       ask, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0, wreck: (what, a, x, y, z) => ASK.wreck.asked(what, a, x, y, z) ?? -1, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) } });
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }

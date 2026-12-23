@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.439.0', items: [
+    "Village houses now get built just before you fly up to them, so there's less work for your tablet or computer.",
+  ] },
   { v: '1.438.0', items: [
     "Planes, cars and boats get put together about three times faster, pilots and all.",
   ] },

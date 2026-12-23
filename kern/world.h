@@ -38,15 +38,18 @@ struct Aside {
 IMPORT(chunk) int p_chunk(int i, int j);
 IMPORT(outside) double p_outside(double x, double z);
 IMPORT(raw) double p_raw(double x, double z);
+IMPORT(land) double p_land(double x, double z); // (the survey's height, nothing levelled)
 #else
-extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(double, double) __attribute__((weak)); double p_raw(double, double) __attribute__((weak)); }
+extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(double, double) __attribute__((weak)); double p_raw(double, double) __attribute__((weak)); double p_land(double, double) __attribute__((weak)); }
 int p_chunk(int, int) { return 0; }
 double p_outside(double, double) { return 0; }
 double p_raw(double, double) { return 0; }
+double p_land(double, double) { return 0; }
 #endif
 PAGE_ASK(int, chunk, (int i, int j), (i, j))
 PAGE_ASK(double, outside, (double x, double z), (x, z))
 PAGE_ASK(double, raw, (double x, double z), (x, z))
+PAGE_ASK(double, land, (double x, double z), (x, z))
 
 // ---- cells of a map: (i, j) -> a run of a list (open addressing; the runs given in cell order)
 struct Cells {
