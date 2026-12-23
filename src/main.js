@@ -19,7 +19,7 @@ import { prefetchMeshes } from './layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
-import { Pacer, PACE_MODES } from './pacer.js';
+import { Pacer, PACE_MODES, FRAME_MAX, stepParts } from './pacer.js';
 import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
@@ -1128,8 +1128,8 @@ function trackFlightEnd(f, exit) {
     quality_level: f.maxLevel, res_scale: +perf.scale.toFixed(2), players_max: f.playersMax,
     end_title: f.endTitle ? f.endTitle.replace(/[^\w !:.-]/g, '').trim().slice(0, 40) : null, // (outcome 'crashed' covers "Crashed!" and "Crash landing!")
     // physics health: numeric blow-ups reset, spin clamped (substeps), deep pushes out of a ramp/loop (tunnelling), deepest
-    // penetration (m), bikes/cars set back on their wheels, gear/wheels collapsed; frames under 20 fps (the game runs slow
-    // there) and the worst frame
+    // penetration (m), bikes/cars set back on their wheels, gear/wheels collapsed; frames under 20 fps and the worst
+    // frame
     diag: { ...f.ac.diag, maxPen: +f.ac.diag.maxPen.toFixed(2), slow_frames: f.slowFrames || 0, worst_frame_ms: Math.round(f.worstMs || 0) },
     deep_pen_at: f.penAt || null, // (frames with a deep push-out, by stunt feature: where the "glitch" jolts happen)
     loops_tried: f.loops?.tried || 0, loops_made: f.loops?.made || 0, parts_lost_events: f.partEvents || 0,
@@ -1516,37 +1516,17 @@ function stepWalker(f, c, dt) {
   f.wasAir = !w.onGround && w.air > 0.3;
 }
 
-function stepFlight(dtReal) {
-  const f = F; if (!f || f.paused) return;
+// the vehicle (or the walker) moved on dt s, and what it ran into on the way: people, ramps, trees and buildings, birds
+// (real: the same in real time, not slowed by slow motion). A long frame runs this in parts (stepFlight)
+function stepVehicle(f, c, dt, real) {
   const { ac, world, effects, traffic } = f;
-  f.t = (f.t || 0) + dtReal;
-  if (f.slowmo > 0) { f.slowmo -= dtReal; f.timeScale = 0.3; } else f.timeScale = Math.min(1, f.timeScale + dtReal * 2);
-  const dt = Math.min(dtReal, 1 / 20) * f.timeScale;
-  if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (under 20 fps the game itself runs slow: physics gets at most 1/20 s a frame)
-  f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
-  bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
-  { const fx = ac.q.x, fy = ac.q.y, fz = ac.q.z, fw = ac.q.w, h = Math.atan2(2 * (fx * fz + fw * fy), 1 - 2 * (fx * fx + fy * fy)); /* (heading, + left: the nose's -z, flattened) */
-    if (f.tOff == null) { if (!ac.onGround && f.t > 1) { f.tOff = f.t; f.turn = 0; f.hdg = h; } } else { let d = h - f.hdg; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; f.turn += d * 57.29578; f.hdg = h; } } // (since take-off: flight_end's hitches, diag.js)
-  const c = controls.update(dtReal);
-  if (f.onFoot) { // the vehicle parked, the engine let go: brakes on, nothing pressed (a boat drifts as boats do)
-    engineSwitch(f, ac, 0, dtReal); f.thr = 0;
-    ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); ac.brake = 1;
-  } else if (ac.isCar || ac.isBoat) { // pedals: the engine starts on the first press of either (it drives you backwards too)
-    const want = Math.max(c.gas, c.rev), go = want > 0 ? engineSwitch(f, ac, want, dtReal) / want : (engineSwitch(f, ac, 0, dtReal), 1);
-    ac.setControls({ pitch: 0, roll: c.roll, yaw: 0, throttle: c.gas * go, rev: c.rev * (go || (ac.groundSpeed > 0.6 ? 1 : 0)), hand: c.hand });
-    ac.brake = want < 0.03 && ac.onGround && ac.v.length() < 1.5 ? 1 : 0; // parked: hold still (even on a slope)
-  } else {
-    const thr = engineSwitch(f, ac, c.throttle, dtReal); f.thr = thr;
-    ac.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: thr });
-    ac.brake = c.brake || (thr < 0.03 && ac.onGround && ac.v.length() < 3 ? 1 : 0); // parking brake
-  }
   ac.step(dt, f.env);
   if (f.onFoot) stepWalker(f, c, dt);
   if (f.repairT > 0) stepRepair(f, dt);
   { const hit = world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env }); // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
     if (hit) { const at = f.onFoot ? f.walker.x : ac.x; audio.play('impact', f.onFoot ? 0.15 : 0.3, at.clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99); } }
   if (f.clamp) holdDown(f, ac, world.pad);
-  if (f.cfgStart === 'pad') world.pad.update(dtReal, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
+  if (f.cfgStart === 'pad') world.pad.update(real, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
   const s1 = world.stunts?.drive(ac, dt), s2 = world.waterParks?.drive(ac, dt), stunt = s1 && s2 ? s1.concat(s2) : s1 || s2; // boost pads, big air, loops; the water park's ramps
   if (ac.diag.deepPens !== (f.pens ?? 0)) { // pushed out from deep inside a ramp/loop this frame (aircraft.js diag): which feature, for flight_end
     f.pens = ac.diag.deepPens; const w = world.stunts?.where?.(ac), k = w?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1;
@@ -1581,6 +1561,39 @@ function stepFlight(dtReal) {
       if (best) { ac.cause = { why: 'bird' }; ac.damage(best, best.engine ? best.hp * 0.35 : best.hp * 0.08, h); hud.toast(best.engine ? `Bird strike! ${best.name} damaged` : 'Bird strike!', 'bad'); ac.cause = null; }
     }
   }
+}
+// the traffic cars met (#625: shoved aside by your vehicle, the walker knocked over by one: vehicles.js)
+function meetTraffic(f, dt) {
+  const { ac, traffic } = f;
+  const T = traffic.vehicles.contacts(dt, { ac, walker: f.onFoot ? f.walker : null, env: f.env });
+  if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), ac.x.clone()); if (!f.onFoot) rig.shake(Math.min(0.4, T.bump / 40)); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
+  if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
+}
+function stepFlight(dtReal) {
+  const f = F; if (!f || f.paused) return;
+  const { ac, world, effects, traffic } = f;
+  f.t = (f.t || 0) + dtReal;
+  if (f.slowmo > 0) { f.slowmo -= dtReal; f.timeScale = 0.3; } else f.timeScale = Math.min(1, f.timeScale + dtReal * 2);
+  const dt = dtReal * f.timeScale, parts = stepParts(dt), h = dt / parts; /* (dtReal: at most FRAME_MAX, frame(); parts: pacer.js) */
+  if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
+  f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
+  bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
+  { const fx = ac.q.x, fy = ac.q.y, fz = ac.q.z, fw = ac.q.w, h = Math.atan2(2 * (fx * fz + fw * fy), 1 - 2 * (fx * fx + fy * fy)); /* (heading, + left: the nose's -z, flattened) */
+    if (f.tOff == null) { if (!ac.onGround && f.t > 1) { f.tOff = f.t; f.turn = 0; f.hdg = h; } } else { let d = h - f.hdg; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; f.turn += d * 57.29578; f.hdg = h; } } // (since take-off: flight_end's hitches, diag.js)
+  const c = controls.update(dtReal);
+  if (f.onFoot) { // the vehicle parked, the engine let go: brakes on, nothing pressed (a boat drifts as boats do)
+    engineSwitch(f, ac, 0, dtReal); f.thr = 0;
+    ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); ac.brake = 1;
+  } else if (ac.isCar || ac.isBoat) { // pedals: the engine starts on the first press of either (it drives you backwards too)
+    const want = Math.max(c.gas, c.rev), go = want > 0 ? engineSwitch(f, ac, want, dtReal) / want : (engineSwitch(f, ac, 0, dtReal), 1);
+    ac.setControls({ pitch: 0, roll: c.roll, yaw: 0, throttle: c.gas * go, rev: c.rev * (go || (ac.groundSpeed > 0.6 ? 1 : 0)), hand: c.hand });
+    ac.brake = want < 0.03 && ac.onGround && ac.v.length() < 1.5 ? 1 : 0; // parked: hold still (even on a slope)
+  } else {
+    const thr = engineSwitch(f, ac, c.throttle, dtReal); f.thr = thr;
+    ac.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: thr });
+    ac.brake = c.brake || (thr < 0.03 && ac.onGround && ac.v.length() < 3 ? 1 : 0); // parking brake
+  }
+  for (let k = 1; k <= parts; k++) { stepVehicle(f, c, h, dtReal / parts); if (k < parts) meetTraffic(f, h); } // (the last part's meeting: after the traffic has moved, below)
   handleEvents(f, dt);
   net.update(dtReal, f, flightCam, settings.units);
   f.mission?.update(dt, ac, f.events);
@@ -1600,7 +1613,7 @@ function stepFlight(dtReal) {
   // debris
   const burnPts = [];
   for (const d of f.debris) {
-    d.step(dt, f.env);
+    for (let k = 0; k < parts; k++) d.step(h, f.env);
     if (d.burning > 0 && d.age < 40) burnPts.push([d.x, d.burning]);
     else if (d.smoking > 0 && d.age < 6 && Math.random() < 0.3) effects.engineSmoke(d.x, d.v, 0.25);
   }
@@ -1617,13 +1630,11 @@ function stepFlight(dtReal) {
   if (!ac.dead && Math.abs(ac.g) > 4 && ac.airspeed > 60) for (const p of ac.parts) if (p.alive && p.d.wing && p.d.cat === 'wing') { const tip = p.surfaces.at(-1); if (tip && Math.random() < 0.5) effects.puff(ac.worldPoint(tip.pos), ac.v.clone().multiplyScalar(0.8), { color: [1, 1, 1], s0: 0.3, s1: 1.5, life: 0.5, a: 0.4, drag: 2 }); }
   f.sonic.update(dt, { effects, world });
   { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
-  { const T = traffic.vehicles.contacts(dt, { ac, walker: f.onFoot ? f.walker : null, env: f.env }); // (#625: traffic cars shoved aside by your vehicle, the walker knocked over by one: vehicles.js)
-    if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), ac.x.clone()); if (!f.onFoot) rig.shake(Math.min(0.4, T.bump / 40)); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
-    if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); } }
+  meetTraffic(f, h);
   f.boatFx?.update(dt, effects);
   const wind = world.windBase.clone().add(world.gust);
   effects.update(dt, wind);
-  world.destruct.update(dt, effects, flightCam.position, f.events); // falling buildings, debris, dust, fires
+  for (let k = 0; k < parts; k++) world.destruct.update(h, effects, flightCam.position, f.events); // falling buildings, debris, dust, fires
   // camera
   let focus = null;
   if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
@@ -1870,7 +1881,7 @@ function frame(now) {
   const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
   if (!pacer.tick(now, t, flying)) return;
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
-  const raw = now - last, dt = Math.min(0.1, raw / 1000), drawnMs = drawnInterval(last); last = now;
+  const raw = now - last, dt = Math.min(FRAME_MAX, raw / 1000), drawnMs = drawnInterval(last); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
   governPerf(dt, drawnMs);
   if (state !== prevState) { if (state === 'hangar') hperf.arm(); else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)

@@ -73,8 +73,8 @@ export class CameraRig {
   shake(a) { this.shakeAmt = Math.min(2, this.shakeAmt + a); }
 
   // dt: the frame's real time (the player's own look drift, shake); gameDt: the game time the vehicle was stepped this
-  // frame (main.js stepFlight: at most 1/20 s, slowed in slow motion). Everything that follows the vehicle's motion
-  // integrates over gameDt: over the real time a long frame (the vehicle moved only 1/20 s of it) read as the plane
+  // frame (main.js stepFlight: slowed in slow motion). Everything that follows the vehicle's motion
+  // integrates over gameDt: over the real time a frame the vehicle moved less than (slow motion) read as the plane
   // slowing down, so the camera's lag and with it its look direction jumped on every slow frame (the tablet's judder).
   update(dt, ac, world, focusOverride, gameDt = dt) {
     const cam = this.cam; this.frame = (this.frame || 0) + 1;

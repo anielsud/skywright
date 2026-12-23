@@ -3,7 +3,7 @@
 // flight_end's flight_long / flight_hitch_cls (diag.js longClass, #469: what held the frame). Plain logic, counts only.
 import { sendable } from '../../src/analytics.js';
 import { longClass } from '../../src/diag.js';
-import { Pacer, PACE_N } from '../../src/pacer.js';
+import { Pacer, PACE_N, FRAME_MAX, stepParts } from '../../src/pacer.js';
 
 export const nodeSuite = { files: ['src/analytics.js', 'src/diag.js', 'src/frameBudget.js', 'src/pacer.js', 'tools/test/telemetry.js'] };
 
@@ -31,6 +31,10 @@ export async function runCase(c) {
       check(`${n}: input-to-GPU-done quicker than off`, R.f.ip_p50 < off.f.ip_p50, `${R.f.ip_p50} vs ${off.f.ip_p50}`);
     }
     for (const [n, R] of [['off', off], ['smooth', sm], ['steady', st]]) check(`${n}: no time lost to let-go rAFs (drawn intervals sum to the span)`, Math.abs(R.sumRaw - R.span) < 1e-6, `${R.sumRaw} vs ${R.span}`);
+    // the game keeps real time down to 10 fps, in steps of at most 1/20 s (#508)
+    const pace = (ms) => { const P = new Pacer(null); P.start(); for (let k = 0; k < 10; k++) P.begin(k * ms, k * ms, ms); return P.finish().gt_pct; };
+    check('real time kept at 10 fps, not at 5', pace(100) === 100 && pace(200) === 50, `${pace(100)}, ${pace(200)}`);
+    check('a long frame stepped in parts of at most 1/20 s', [[1 / 60, 1], [0.05, 1], [0.051, 2], [FRAME_MAX, 2]].every(([dt, n]) => stepParts(dt) === n && dt / n <= 0.05 + 1e-6), [1 / 60, 0.05, 0.051, FRAME_MAX].map(stepParts).join());
     check('steady: every interval at least 3 vsyncs (30 a second at 90 Hz)', st.minGap >= 3 * VS - 1e-6, String(st.minGap));
   } else {
     const L = (o) => ({ js: 10, rd: 8, top: null, sb: {}, ...o });
