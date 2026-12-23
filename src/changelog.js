@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.443.0', items: [
+    "Cars have their springs, shocks and wheel arms back, and you can watch them move as you drive over bumps.",
+  ] },
   { v: '1.442.0', items: [
     "The helipads on top of New York's skyscrapers are back! Land on them, day or night.",
   ] },
