@@ -8,7 +8,7 @@
 //     { t: 1 a mesh, 2 an Object3D, 3 a live panel's mesh (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
 //       s: scale, x: its matrix is already worked out, f: [castShadow, receiveShadow, visible] where not three's own, o: renderOrder, g: geometry, m: material (or a list), u: userData }
 //     a live panel's (liveDisplays.js LivePanel): { l: [which of the tree's panels, its 0 needles, 1 screens or 2 head-up display (g: its quad, u: its options)], L: the panel (record(), m: its base material), on the first of its meshes }
-//   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (fitOut.js, sonic.js read them) }
+//   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (fitK.js, sonic.js read them) }
 //   mats: [factory (M: materials.js, PM: planeMaterials.js, N: named.js), name, what it is asked with ('$c': the part's colour, { m }: another of these)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
 //   arrays: [byte offset, numbers, kind (KIND)], their bytes sorted by place in the number (all the first bytes, then all the second: it packs better); an index
 //     as the step from the corner three before it.

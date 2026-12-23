@@ -617,7 +617,7 @@ export async function safetyCheck(w) {
       if (k < 30 * 8 || k % EVERY) continue;
       out.samples++;
       // bodies drawn (positions), and the moving cars' places and headings
-      const bodies = [], I = V.K.draw(null), lamps = V.K.lamps; for (let k = 0; k < V.blob.shape; k++) { const R = V.K.records(k, I); for (let i = 0; i < R.length; i += 16) bodies.push({ x: R[i + 3], z: R[i + 11] }); } // (the records the renderer takes: kern/traffic.h draw)
+      const bodies = [], I = V.K.draw(null), lamps = { n: V.K.lamps.n, p: V.K.lamps.p.slice() /* (copied: the module's memory may grow in pathPoint below, and a view of it is then empty) */ }; for (let k = 0; k < V.blob.shape; k++) { const R = V.K.records(k, I); for (let i = 0; i < R.length; i += 16) bodies.push({ x: R[i + 3], z: R[i + 11] }); } // (the records the renderer takes: kern/traffic.h draw)
       const cars = V.cars.filter((c) => c.path && !c.path.loop && c.path.pts).map((c) => { V.pathPoint(c.path, c.s, p, d); return { c, x: p.x, z: p.z, dx: d.x, dz: d.z, L: V.model(c.type).L, W: V.model(c.type).W }; });
       const near = cars.filter((q) => Math.hypot(q.x - cam.x, q.z - cam.z) < 400); out.cars += near.length; for (const q of near) { if (q.c.v < 0.3) out.still++; else out.moving++; }
       // lamps: four a car (head, head, tail, tail), packed

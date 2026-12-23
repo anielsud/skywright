@@ -134,7 +134,7 @@ function offroadCorner({ r, w, len, color, steer, lv, arm = 0.55, blocks = 18, l
 // Detail corner (every car wheel: off-road, monster and road): the tyre seated on its rim, and a knuckle that steers
 // with the wheel, carrying the hub, brake caliper, ball joints and steering arm. The suspension that joins it to the
 // chassis moves (carRig.js): wishbones pivot, the coil-over squeezes, so nothing parts company when the wheel rises.
-// The assembly pass (carDetail.js) swaps the wishbones for a solid axle where the vehicle has one and carries the
+// The assembly pass (kern/fittings.h) swaps the wishbones for a solid axle where the vehicle has one and carries the
 // chassis mounts up to the real body. On its own (part pictures) the corner shows its links at rest.
 function cornerDetail({ r, w, len, color, steer, arm = 0.55, blocks = 18, lugs = false, tread = 'knobby' }) {
   const g = new THREE.Group(), strut = new THREE.Group(), wheels = new THREE.Group(), fixed = new THREE.Group();
@@ -192,7 +192,7 @@ function buggyTub(c, lv) {
   const skid = new THREE.BoxGeometry(0.9, 0.04, 1.2); skid.translate(0, -0.37, -1.4); b.add(skid, M.aluminum());
   for (const sx of [-1, 1]) b.add(tb([V(sx * 0.7, -0.3, -0.9), V(sx * 0.86, -0.28, -0.6), V(sx * 0.86, -0.28, 0.6), V(sx * 0.7, -0.3, 0.9)], 0.04, 8, 30), tp);
   if (lv) { // detail: the guard is one welded structure bolted to the tub: uprights from the top hoop to the bumper, and every
-    // tube end, plus two bumper brackets, carried to the nose or the side it mounts on (carDetail.js, against the built skin)
+    // tube end, plus two bumper brackets, carried to the nose or the side it mounts on (kern/fittings.h, against the built skin)
     for (const sx of [-1, 1]) b.add(pipe([V(sx * 0.35, 0.05, -2.3), V(sx * 0.42, -0.06, -2.32), V(sx * 0.45, -0.18, -2.32)], 0.03, 8, 16), tp);
     // the tube frame the tub sits on, seen from below: two rails following the floor, cross tubes, a front hoop
     const under = (x, z) => { const sc = secAt(S, z); return 2 * ((sc.top + sc.bot) / 2) - topY(sc, x) - 0.03; };
@@ -273,7 +273,7 @@ function heliCabinDetail(g, prof, c) {
   const whole = [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]]; g.userData.tube = { prof: whole, sx, sy, rise: riseOf(whole, (z) => heliYOff(Math.min(z, zt))) }; // the cabin with its boom fairing (skinBlend fairs a boom into it)
 }
 
-// a foot spec for carDetail: the tube end `a` (coming from `q`), radius, material
+// a foot spec for kern/fittings.h: the tube end `a` (coming from `q`), radius, material
 export const footOf = (a, q, r, mat, o = {}) => ({ p: a.toArray(), d: a.clone().sub(q).normalize().toArray(), r, kind: 'rod', mat, on: 'body', ...o });
 
 // Rocket stage: a tall cylinder with an ogive nose (a body of revolution, so planeDetail dresses it like a fuselage).
@@ -295,7 +295,7 @@ MODELS.c_rollcage = (c, lv) => {
     b.add(bar(V(-0.62, 0.05, 0.5), V(0.48, 1.0, 0.45), r * 1.8, r * 1.8, true, 8), p); // X behind the seat
     b.add(bar(V(-0.5, 0.95, -0.32), V(0.48, 1.0, 0.45), r * 1.6, r * 1.6, true, 8), p); // roof diagonal
     b.to(g);
-    // detail: every tube that ends low is carried down to the body it stands on and welded to a foot plate (carDetail.js)
+    // detail: every tube that ends low is carried down to the body it stands on and welded to a foot plate (kern/fittings.h)
     if (lv) g.userData.feet = [[hoopF, 0], [hoopF, 1], [hoopM, 0], [hoopM, 1]].map(([h, e]) => { const a = e ? h.at(-1) : h[0], q = e ? h.at(-2) : h[1]; return footOf(a, q, r, p); })
       .concat([-1, 1].map((sx) => footOf(V(sx * 0.56, 0.0, 1.75), V(sx * 0.48, 1.0, 0.45), r, p)));
     return g;

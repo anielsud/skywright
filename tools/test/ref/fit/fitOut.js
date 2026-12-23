@@ -8,10 +8,10 @@
 //     clear of its skin) get mounting struts to the nearest skin, unless a pylon (planeDetail) already carries them.
 // Physics never sees any of it.
 import * as THREE from 'three';
-import { PARTS } from './parts.js';
-import { M } from './materials.js';
-import { V, bar } from './partDetail.js';
-import { interiorOf } from './interior.js';
+import { PARTS } from '../../../../src/parts.js';
+import { M } from '../../../../src/materials.js';
+import { V, bar } from '../../../../src/partDetail.js';
+import { interiorOf } from '../../../../src/interior.js';
 
 const opaque = (m) => m.isMesh && m.visible && !m.userData.isDisc && !m.material?.transparent && m.material?.blending !== THREE.AdditiveBlending;
 

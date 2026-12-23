@@ -265,7 +265,7 @@ export function fighterInterior(g, b0, nb, paint) {
   // the side-stick's raised mount (the stick from crew.js stands on it) and the forearm's armrest behind it
   { const mt = roundBox(0.1, 0.065, 0.14, 0.015); mt.translate(0.275, CT + 0.0295, 0.06); b.add(mt, con);
     const pad = roundBox(0.1, 0.045, 0.18, 0.016); pad.translate(0.29, -0.1555, 0.23); b.add(pad, seatM); }
-  // instrument panel (on a narrow pedestal from fitOut): the MFDs either side, the up-front controls under the HUD, the
+  // instrument panel (on a narrow pedestal from kern/fittings.h): the MFDs either side, the up-front controls under the HUD, the
   // standby instruments between the MFDs, caution lights over them
   const pf = mx([0, 0.11, -0.6 + PZ], [-0.2, 0, 0]), on = (x, y, z) => pf.clone().multiply(mx([x, y, z]));
   { const body = new THREE.BoxGeometry(0.52, 0.24, 0.03); body.applyMatrix4(on(0, 0, -0.009)); b.add(body, dark); } // (its face where the old panel's was, top edge under the glare shield's lid)
