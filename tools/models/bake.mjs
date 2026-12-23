@@ -41,20 +41,23 @@ export function bake() {
   }
   return F.done();
 }
-// the hangar building (hangar.mjs): a mesh for each of its materials, what stands on its floor, its lamps
+// a three.js geometry kept: its number in H.geos
+const shapes = (H, put) => (g) => H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }) - 1;
+// the hangar building (hangar.mjs): a mesh for each of its materials, what stands on its floor, its lamps; the wind tunnel's (tunnel.mjs)
 export async function bakeHangar() {
-  const { hangar } = await import('./hangar.mjs'), { mesh, feet, lamps } = hangar(), H = { geos: [], hangar: { mesh: {}, feet, lamps } }, { put, done } = filling(H);
-  for (const [k, g] of Object.entries(mesh)) { H.hangar.mesh[k] = H.geos.length; H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }); }
+  const { hangar } = await import('./hangar.mjs'), { mesh, feet, lamps } = hangar(), H = { geos: [], hangar: { mesh: {}, feet, lamps } }, { put, done } = filling(H), shape = shapes(H, put);
+  for (const [k, g] of Object.entries(mesh)) H.hangar.mesh[k] = shape(g);
+  const { tunnel } = await import('./tunnel.mjs'); H.tunnel = Object.fromEntries(Object.entries(tunnel()).map(([k, S]) => [k, Object.fromEntries(Object.entries(S).map(([m, g]) => [m, shape(g)]))]));
   return done();
 }
-// what stands at a place: the airport and the launch complex (airport.mjs), the marinas' docks (marina.mjs), and the parks (parks/index.mjs), a piece each
+// what stands at a place: the airport and the launch complex (airport.mjs), the marinas' docks (marina.mjs), New York's helipads (helipad.mjs) and street furniture (furniture.mjs), and the parks (parks/index.mjs), a piece each
 export async function bakePlaces() {
-  const { PARKS } = await import('./parks/index.mjs'), { airport, launchPieces } = await import('./airport.mjs'), H = { geos: [], parks: {} }, F = filling(H), { put } = F;
+  const { PARKS } = await import('./parks/index.mjs'), { airport, launchPieces } = await import('./airport.mjs'), H = { geos: [], parks: {} }, F = filling(H), { put } = F, shape = shapes(H, put);
   const down = (v) => (v === null || typeof v !== 'object' ? v : ArrayBuffer.isView(v) ? { $: put(v) } : Array.isArray(v) ? v.map(down) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, down(x)])));
-  F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas());
+  F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas()); H.helipads = down((await import('./helipad.mjs')).helipads()); H.furniture = (await import('./furniture.mjs')).furniture().map(shape);
   for (const [id, make] of Object.entries(PARKS)) {
     F.start(); const { mesh, coll, ...rest } = make().model(), d = { mesh: {}, coll: put(coll), arrays: {} };
-    for (const [k, g] of Object.entries(mesh)) { d.mesh[k] = H.geos.length; H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }); }
+    for (const [k, g] of Object.entries(mesh)) d.mesh[k] = shape(g);
     for (const [k, v] of Object.entries(rest)) if (ArrayBuffer.isView(v)) d.arrays[k] = put(v); else d[k] = v;
     H.parks[id] = d;
   }
@@ -63,6 +66,6 @@ export async function bakePlaces() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const write = (name, { raw, cuts, H }, say) => { const f = fileURLToPath(new URL(`../../assets/models/${name}.bin.gz`, import.meta.url)), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z); console.log(`${say(H)}: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'})`); };
   write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
-  write('hangar', await bakeHangar(), (H) => `the hangar, ${H.geos.length} shapes`);
-  write('places', await bakePlaces(), (H) => `the airport, the marinas, ${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
+  write('hangar', await bakeHangar(), (H) => `the hangar and the wind tunnel, ${H.geos.length} shapes`);
+  write('places', await bakePlaces(), (H) => `the airport, the marinas, the helipads, the street furniture, ${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
 }

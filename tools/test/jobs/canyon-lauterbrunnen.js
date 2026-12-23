@@ -12,7 +12,7 @@
 //     impact, 5 frames drawn; parts must come off)
 //   - Rocket swapped in on the pad: padcheck.js rocket() (stepped)
 //   lauterbrunnen (built by the Rocket's flight there: the pad check needs no extra swap):
-//   - Rocket on the pad (padcheck); startbakes-stunts (stuntsIn: no flight needed); streaming quiet and the whole scene
+//   - Rocket on the pad (padcheck); streaming quiet and the whole scene
 //     drawn; #187: nothing compiled mid-flight from before the build to here
 //   - the restart suite (restart.py's checks, driven here; the fresh-start memory comparison local only), ordered so
 //     no flight is started twice: damage, restart (also the launch pad start type's restart), whole again; 2 more
@@ -26,7 +26,6 @@
 import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js';
-import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck, worldHolds, watchMeshes } from '../restart.js';
 import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
@@ -122,12 +121,6 @@ export async function run(T) {
   await T.step(`${L}: road worker: ribbons as the page builds them`, () => roadWorkerCheck(T)); // (off a city: skirts and overlaps too, #404)
   await T.step(`${L}: flora worker: cells as the page makes them`, () => floraWorkerCheck(T)); // (#404 step 5)
 
-  await T.step(`${L}: startbakes-stunts`, async () => {
-    const r = await stuntsIn(T.F.world, L);
-    T.checks(stuntsChecks(r));
-    T.checks(waterChecks(await waterIn(T.F.world))); // (the water park's and marina's sites: waterSites.js)
-    return r.searched ? `site (${r.planned?.x}, ${r.planned?.z}); ${JSON.stringify(r.ms)}` : 'no site search here';
-  });
   await T.step(`${L}: sweep: scene drawn + #187`, async () => {
     const q = await T.settle(), r = await sceneDrawn();
     T.checks(phaseChecks(`${L} scene`, r));

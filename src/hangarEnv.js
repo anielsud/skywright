@@ -15,9 +15,10 @@ import { geometry, openModels } from './partModels.js';
 
 // { meshes(): { a material's key in HangarEnv.M: its shape }, feet, lamps }
 const MODEL = await (async () => {
-  try { const q = await fetch(new URL('../assets/models/hangar.bin.gz', import.meta.url)); if (!q.ok) throw new Error(`${q.status}`); const F = await openModels(await q.arrayBuffer()), { mesh, feet, lamps } = F.H.hangar; return { meshes: () => Object.fromEntries(Object.entries(mesh).map(([k, g]) => [k, geometry(F, g)])), feet, lamps }; }
-  catch (e) { console.error('the hangar model is unavailable', e); return { meshes: () => ({}), feet: [], lamps: [] }; }
+  try { const q = await fetch(new URL('../assets/models/hangar.bin.gz', import.meta.url)); if (!q.ok) throw new Error(`${q.status}`); const F = await openModels(await q.arrayBuffer()), { mesh, feet, lamps } = F.H.hangar; return { tunnel: () => Object.fromEntries(Object.entries(F.H.tunnel).map(([k, S]) => [k, Object.fromEntries(Object.entries(S).map(([m, g]) => [m, geometry(F, g)]))])), meshes: () => Object.fromEntries(Object.entries(mesh).map(([k, g]) => [k, geometry(F, g)])), feet, lamps }; }
+  catch (e) { console.error('the hangar model is unavailable', e); return { tunnel: () => ({ hall: {}, fan: {}, dial: {}, needle: {} }), meshes: () => ({}), feet: [], lamps: [] }; }
 })();
+export const tunnelModel = () => MODEL.tunnel(); // (the wind tunnel's, in the same file: tunnelScene.js)
 const SUN_LAYER = 7; // (the floor's sun bake: drawn by its own camera only)
 export const HW = 48, HD = 40, EAVE = 16, RIDGE = 21; // interior half width (x), half depth (z), eave and ridge heights
 export const DOOR = { x0: -20, x1: 28, h: 15 };

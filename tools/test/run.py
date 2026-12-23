@@ -11,8 +11,7 @@ one Chrome per job, one World per map, the jobs run in parallel).
 
 A Node suite declares the files it covers in its module (export const nodeSuite = { files }); a browser job in JOBS
 below. A change to the test harness itself, or to a file no suite claims, runs everything (--changed).
-The old one-suite-one-browser scripts still around (smoke.py, placecheck.py, startbakes.py's stunts part,
-tunnelcheck.py --ui) still run on their own, but are no longer listed here:
+The old one-suite-one-browser scripts still around (smoke.py, placecheck.py, tunnelcheck.py --ui) still run on their own, but are no longer listed here:
 their checks are moving into the jobs (#278).
 Exits non-zero if any suite fails.
 """
@@ -24,9 +23,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PAGE = ['src/*', 'index.html', 'style.css', 'sw.js', 'assets/*', 'vendor/*', 'tools/test/jobs.py', 'tools/test/jobs/harness.js', 'tools/test/jobs/wiring.js']
 JOBS = {
     'hangar': PAGE + ['tools/test/jobs/hangar.js', 'tools/test/tunnelcheck.js'],
-    'nyc': PAGE + ['tools/test/jobs/nyc.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/helipadcheck.js', 'tools/test/shadercheck.js', 'tools/test/startbakes.js', 'tools/test/stunts.js', 'tools/test/waterpark.js', 'tools/test/walls.js', 'tools/bake/*'],
-    'islands': PAGE + ['tools/test/jobs/islands.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/shadercheck.js', 'tools/test/startbakes.js', 'tools/test/sr71flight.js', 'tools/bake/*'],
-    'canyon-lauterbrunnen': PAGE + ['tools/test/jobs/canyon-lauterbrunnen.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/shadercheck.js', 'tools/test/startbakes.js', 'tools/test/restart.js', 'tools/test/jobs/wiring.js', 'tools/bake/*'],
+    'nyc': PAGE + ['tools/test/jobs/nyc.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/helipadcheck.js', 'tools/test/shadercheck.js', 'tools/test/stunts.js', 'tools/test/waterpark.js', 'tools/test/walls.js', 'tools/bake/*'],
+    'islands': PAGE + ['tools/test/jobs/islands.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/shadercheck.js', 'tools/test/sr71flight.js', 'tools/bake/*'],
+    'canyon-lauterbrunnen': PAGE + ['tools/test/jobs/canyon-lauterbrunnen.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/shadercheck.js', 'tools/test/restart.js', 'tools/test/jobs/wiring.js', 'tools/bake/*'],
     'ultra': PAGE + ['tools/test/jobs/ultra.js', 'tools/test/shadercheck.js', 'tools/bake/*'],
 }
 # --ci: jobs.py --ci --quality low (a CI runner's software GPU; Low: ~100 shader programs a place instead of 140)

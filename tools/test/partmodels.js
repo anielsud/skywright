@@ -5,7 +5,7 @@ import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
 export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntKit.js', 'src/stuntPark.js', 'src/evelJump.js', 'src/waterPark.js', 'src/collide.js', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -21,7 +21,8 @@ const corners = (g, k) => { const a = g.attributes[k], z = a.itemSize, o = new F
 async function hangarCase() {
   const { hangar } = await import('../models/hangar.mjs'), { geometry, openModels } = await import('../../src/partModels.js'), F = await openModels(await (await fetch(new URL('../../assets/models/hangar.bin.gz', import.meta.url))).arrayBuffer()), A = hangar(), B = F.H.hangar;
   let w = apart(Object.keys(A.mesh), Object.keys(B.mesh), 'materials') || apart(A.feet, B.feet, 'feet') || apart(A.lamps, B.lamps, 'lamps'); for (const k in A.mesh) w ||= apart(all(A.mesh[k]), all(geometry(F, B.mesh[k])), k);
-  return [{ name: 'the hangar: the model is what tools/models/hangar.mjs makes', ok: !w, why: w || `${Object.keys(A.mesh).length} meshes` }];
+  const { tunnel } = await import('../models/tunnel.mjs'), T = tunnel(), U = F.H.tunnel; let v = apart(Object.keys(T), Object.keys(U), 'sets'); for (const k in T) { v ||= apart(Object.keys(T[k]), Object.keys(U[k]), k); for (const m in T[k]) v ||= apart(all(T[k][m]), all(geometry(F, U[k][m])), `${k}.${m}`); }
+  return [{ name: 'the hangar: the model is what tools/models/hangar.mjs makes', ok: !w, why: w || `${Object.keys(A.mesh).length} meshes` }, { name: 'the wind tunnel: the model is what tools/models/tunnel.mjs makes', ok: !v, why: v || `${Object.keys(T.hall).length} meshes` }];
 }
 // the stunt and water parks and the canyon jump: their meshes, what you can drive on, their boost pads and what drives them
 async function parksCase() {
@@ -48,10 +49,19 @@ async function airportCase() {
 }
 // the marinas' docks; the sites they were made for; the Colorado as the landing has it, against the real one
 async function marinaCase() {
-  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../../src/placeModels.js'), { pinnedMarina } = await import('../../src/marina.js'); await P.placesReady(); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
+  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../../src/placeModels.js'), { pinnedMarina } = await import('../../src/sites.js'); await P.placesReady(); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
   const odd = ['islands', 'lauterbrunnen', 'nyc'].map((id) => [id, pinnedMarina(id)]).filter(([, s]) => s.len !== M.harbour.pier.len || s.channel !== 450 || s.side !== -1).map(([id]) => id); out.push({ name: 'every pinned harbour has the room its docks take', ok: !odd.length, why: odd.join() });
   const { worldAt } = await import('./node/world.mjs'), m = (await worldAt('canyon')).world.marina, far = Math.max(...RIVER.map(([x, y]) => Math.abs(m.water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
   return out;
+}
+// New York's helipads and street furniture; the roofs the pads were made for, against the ones the city has
+async function helipadCase() {
+  const { helipads, PADS } = await import('../models/helipad.mjs'), { furniture } = await import('../models/furniture.mjs'), P = await import('../../src/placeModels.js'); await P.placesReady(); const A = helipads(), B = P.helipadModels(), F = furniture(), G = P.furnitureModels();
+  const out = [], w = apart(A, B, 'helipads'), v = F.length !== G.length ? 'how many' : F.map((g, i) => apart(all(g), all(G[i]), `${i}`)).find(Boolean); out.push({ name: 'the helipads: the models are what tools/models/helipad.mjs makes', ok: !w, why: w || `${Object.keys(A.pads).length} pads` }, { name: 'the street furniture: the models are what tools/models/furniture.mjs makes', ok: !v, why: v || `${F.length} models` });
+  const { worldAt } = await import('./node/world.mjs'), city = (await worldAt('nyc')).world, pads = Object.fromEntries(city.helipads.pads.map((p) => [p.name, p])), names = [Object.keys(pads).sort().join(), Object.keys(PADS).sort().join()];
+  const odd = names[0] !== names[1] ? names.join(' / ') : Object.entries(PADS).filter(([k, r]) => ['hl', 'hw', 'off', 'back'].some((n) => !(Math.abs(pads[k][n] - r[n]) < 0.01))).map(([k]) => `${k}: ${['hl', 'hw', 'off', 'back'].map((n) => pads[k][n])}`).join('; ');
+  const { HELIPAD_ROOFS } = await import('../../src/sites.js'), off = city.towns.city.helipads.filter((h) => { const b = HELIPAD_ROOFS[h.name], r = h.roof; return !r || !(Math.abs(r.y - b.y) < 0.01) || ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'].some((k) => !(Math.abs(r.box[k] - b[k]) < 0.01)); }).map((h) => `${h.name}: ${JSON.stringify({ y: h.roof?.y, ...h.roof?.box })}`);
+  out.push({ name: 'every helipad is on the roof it was made for', ok: !odd, why: odd }, { name: 'the pinned roofs are where the city has them', ok: !off.length, why: off.join('; ') }); return out;
 }
 // a part out to a .glb and in again (tools/models/made.mjs): as it was; then with what a 3D tool may do to it
 async function madeCase() {
@@ -68,7 +78,7 @@ async function madeCase() {
 }
 export async function runCase(c) {
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
-  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase();
+  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase(); if (c.id === 'the helipads') return helipadCase();
   const bad = []; let n = 0;
   for (const color of COLORS) for (const detail of [0, 1, 2]) {
     const A = describe(PARTS[c.id].build(color, { detail }), color, (v) => v), B = describe(MODELS[c.id](color, detail), color, (v) => v), w = apart(turned(A.nodes), turned(B.nodes), 'node') || apart(A.geos, B.geos, 'shape'); n += A.nodes.length;

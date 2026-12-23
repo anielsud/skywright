@@ -1,5 +1,5 @@
 // Marinas: where boats start. Every real location with suitable water has one (loc.marina in realworld.js: how big the waves are), at a pinned spot
-// (PINNED below: found from the water and shoreline data by tools/models/marinaSite.mjs). The docks are stored models (tools/models/marina.mjs).
+// (sites.js). The docks are stored models (tools/models/marina.mjs).
 //
 // On a sea or a lake: a stretch of shore with deep water in front of it (at least ~2.5 m under the docks,
 // clear water 450 m out for a channel), low, gently sloping land behind it for the boathouse, and no buildings, bridges
@@ -23,22 +23,13 @@ import { makePresets, analyze } from './design.js';
 import { STOCK_BOATS, stockKey } from './stockBoats.js';
 import { mergeByMaterialGen, buildStaticGen, runGen, sliced } from './traffic.js';
 import { marinaModel } from './placeModels.js';
-import { marinaPatch, onPatch } from './waterSites.js';
+import { marinaPatch, onPatch, pinnedMarina } from './sites.js';
 import { freeOnUpload } from './gpuFree.js';
 
 const MOORED_D = { low: 2500, medium: 4000, high: 6000, ultra: 8000 }; // (m: Marina.update)
 
-// Each place's marina site (#381), the same on every tier. The towns leave its patch clear (onMarina: realBuildings.js, realCity.js). A place without one
-// here has no marina: tools/models/marinaSite.mjs finds one.
-const PINNED = {
-  islands: { score: 83.11050323545848, x: 5730.050393577178, z: -3630.0200493005646, s: { x: 0.19509032201612866, y: 0, z: 0.9807852804032303 }, side: -1, len: 58, channel: 450, wl: 0, depth: 1.4108622317172979 },
-  lauterbrunnen: { score: 48.93733274445665, x: -1554, z: 3820, s: { x: -1, y: 0, z: 0 }, side: -1, len: 58, channel: 450, wl: 561, depth: 2.0196500000001834 },
-  nyc: { score: 101.97678209724906, x: -1489.4651226111291, z: 252.96240514177444, s: { x: -0.19509032201612833, y: 0, z: -0.9807852804032304 }, side: -1, len: 58, channel: 450, wl: 0, depth: 1.5494229342275985 },
-  canyon: { score: 26.788475242354178, x: 394.00167189275396, z: -17275.195107662144, s: { x: -0.016261402506864645, y: 0, z: 0.9998677746524837 }, w: 35, wl: 753.4, down: -1.5707963267948966, side: -1 },
-};
-export const pinnedMarina = (id) => (PINNED[id] ? JSON.parse(JSON.stringify(PINNED[id])) : undefined);
 // does a footprint (P: [[x, z]...]) stand on the marina's patch (pad m round it)? Its corners or its middle inside it
-// (waterSites.js onPatch: the city worker asks it too, of the patch as plain data)
+// (sites.js onPatch: the city worker asks it too, of the patch as plain data)
 export function onMarina(world, P, pad = 3) { return onPatch(marinaPatch(world.marinaSite, !!world.loc.marina?.river), P, pad); }
 export class Marina {
   // cfg: loc.marina ({ at: [x, z] (where to look), r (how far), river (on a real river), waves (swell, m), seed })

@@ -11,7 +11,7 @@ import { Landmarks } from './realLandmarks.js';
 import { mulberry32 } from './noise.js';
 import { roadIndex, WORK, workSince } from './setback.js';
 import { Villages } from './villageK.js';
-import { pinnedMarina } from './marina.js';
+import { pinnedMarina } from './sites.js';
 import { FACADE_CUT } from './cityBuild.js';
 import { waterMaterial } from './shaders.js';
 import { drawLate, WATER_ORDER } from './drawOrder.js';

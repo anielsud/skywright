@@ -135,7 +135,7 @@ export function judge(r, loc) {
   const out = [], add = (name, ok, why = '') => out.push([`${loc}: ${name}`, !!ok, why]), s = r.site;
   if (s) {
     add('site: open, deep water, nothing built, no bridge, clear of the marina', s.dry === 0 && s.shallow === 0 && s.built === 0 && s.bridge === 0 && s.marinaDist > 300,
-      `(${s.site.x.toFixed(0)}, ${s.site.z.toFixed(0)}), ${s.n} points: ${s.dry} dry, ${s.shallow} too shallow, ${s.built} built, ${s.bridge} under a bridge; shallowest ${s.minDepth} m; marina ${s.marinaDist} m away; found in ${s.site.ms ?? 0} ms`);
+      `(${s.site.x.toFixed(0)}, ${s.site.z.toFixed(0)}), ${s.n} points: ${s.dry} dry, ${s.shallow} too shallow, ${s.built} built, ${s.bridge} under a bridge; shallowest ${s.minDepth} m; marina ${s.marinaDist} m away`);
     const st = s.stats;
     add('draw calls and triangles', st.draws <= MAX_DRAWS && st.tris <= MAX_TRIS, `${st.draws} draw calls, ${st.tris} triangles, ${st.collTris} collision triangles, built in ${st.buildMs} ms`);
   }
@@ -166,7 +166,7 @@ export function startAt(S, design) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Node tier (tools/test/node/run.mjs): the same runs on real Worlds built in Node (node/world.mjs), headless.
 //
-// What differs per location (loc.waterPark, findWaterSite): the course (C above) is the same everywhere, in the park's
+// What differs per location (loc.waterPark, src/sites.js): the course (C above) is the same everywhere, in the park's
 // own frame. A place changes: the site (found from its water, depths, buildings and bridges, and its marina), the
 // water level (Lake Brienz is at 561 m: thinner air), the swell (loc.marina.waves: New York's harbour is twice as
 // rough as the lakes), the wind, and the theme (the MEGA JUMP's obstacle: an island, a container barge, a log raft).

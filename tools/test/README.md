@@ -111,7 +111,7 @@ and game seconds stepped, its checks under it as they happen. A step fails if it
 shader program compiles mid-flight during it (a stall), or the page logs a console error, throws, or a request for a
 file of ours fails while it runs. The old suites' modules export the checks the jobs reuse against a running flight
 (`smoke.js` `tour`/`tourChecks`, `padcheck.js` `rocket`/`rocketChecks`, `helipadcheck.js` `heliRun`/`heliChecks`,
-`shadercheck.js` `sceneDrawn`/`eventsFired`/`crash`/`phaseChecks`, `startbakes.js` `stuntsIn`/`stuntsChecks`,
+`shadercheck.js` `sceneDrawn`/`eventsFired`/`crash`/`phaseChecks`, 
 `tunnelcheck.js` `sweepStepped`/`pivotStepped`). `jobs/wiring.js` `wiringChecks(T, started)` checks the start rule's
 wiring at the place a job is in: call it once per map, while it is up, with every `{ name, location, cfg, start }` the
 job started there.
@@ -180,7 +180,7 @@ The jobs:
 - **islands** (Bora Bora, built once by the first flight; every vehicle swapped in once): the Kestrel from the runway
   (the tour flight: full power on the real loop over every cockpit view drawn once, at least 2 frames, each stepping
   a fixed 1/60 s, `__sky.fixedDt`; out of the cockpit, 3 s stepped; then streaming
-  quiet and the sweep's scene phase: no stalls, nothing waited for its shader); startbakes-stunts; the
+  quiet and the sweep's scene phase: no stalls, nothing waited for its shader); the
   Albatross's water start and the Kite's air start (2 s stepped: finite, in one piece); the Speedboat from the marina
   (an AudioContext with no clips decoded, as a boat's motor voice is synthesized: the tour flight, then the level the
   game set its motor voice to at full gas, `motorVoice`: audible); the Rocket on the pad (padcheck); the SR-71
@@ -195,7 +195,7 @@ The jobs:
   voice to, `motorVoice`: judged on every machine); streaming quiet, the whole scene
   drawn (no stalls, nothing waits for its shader); the Dune Buggy's ground crash (stepped to the impact, 5 frames drawn,
   parts must come off); the Rocket swapped in on the pad (padcheck, stepped). **Lauterbrunnen**, built by the Rocket's
-  flight there: the pad check; startbakes-stunts (`stuntsIn`); streaming quiet and the whole scene drawn; #187: nothing
+  flight there: the pad check; streaming quiet and the whole scene drawn; #187: nothing
   compiled mid-flight from before the second place was built to there. Then the restart suite (`restart.py`'s checks,
   as CI ran them: 3 restarts, no fresh-start memory comparison on `--ci`): damage, restart (same World, everything
   whole, same spawn; this restart is also the launch pad start type's), two more restarts with memory flat, back to the
@@ -350,7 +350,7 @@ python3 tools/test/run.py startchoice      # or: node tools/test/node/run.mjs st
 
 ## Stunt park check
 
-`stunts.py` checks every location's stunt park (`src/stuntPark.js`; sites found by `src/stuntSite.js`) and the Grand
+`stunts.py` checks every location's stunt park (`src/stuntPark.js`; sites pinned in `src/sites.js`) and the Grand
 Canyon's daredevil canyon jump (`src/evelJump.js`), driving the stock Dune Buggy, Chomper, Dirt Bike and Sport Bike
 through them on the real flight model (stepped at a fixed 60 Hz from `stunts.js`, scripted inputs: gas plus a simple
 lane-keeping steer; gusts zeroed so every run is the same), in Pilot and Arcade.
@@ -628,32 +628,20 @@ view of every preset through the camera button's path.
 
 ## Start-up bakes check
 
-`startbakes.py` checks that what the deploy bakes into `assets/boot` (`tools/bake/boot.py`) and what the game keeps for
-the visit or on the device is exactly what it would work out itself:
+The Node suite `startbakes` checks that the **cockpit views** the deploy bakes into `assets/boot` (`tools/bake/boot.py`) and the game keeps on the device
+(`src/stations.js`: which cabin linings cover the windows) are exactly what it would work out itself, for a sample of the stock vehicles (every one with
+linings, and three without; `SKY_BAKES_VIEWS=all` for every one, or their names): worked out with no cache, from the visit's cache, and from a bake
+round-tripped through JSON (as `views.json` and localStorage are): the same linings and the same settled eyes for every seat, and the cache really used
+for every seat that has linings.
 
-- **cockpit views** (Node tier, `startbakes` suite; `src/stations.js`: which cabin linings cover the windows) of a
-  sample of the stock vehicles (every one with linings, and three without; `--presets all` for every one): worked out
-  with no cache, from the visit's cache, and from a bake round-tripped through JSON (as `views.json` and localStorage
-  are): the same linings and the same settled eyes for every seat, and the cache really used for every seat that has
-  linings;
-- **stunt park sites** (browser, `startbakes.py --only stunts`; moving into the map jobs as `stuntsIn`; `src/stuntSite.js` `findSite`) at every place that
-  searches for one, in that place's World built as a flight builds it (at Low, no vehicle): the site the World planned
-  == a fresh search on that World == the bake's (`bakeStuntSites`, as `boot.py` writes it); planning again there (what
-  a second flight does) takes it from the visit's cache and gets the same site.
-
-The deploy's bake checks every stock vehicle itself: `tools/bake/boot.py` reads its `views.json` and `stunts.json` back
-and, through `startbakes.js` `verifyBake`, requires every stock vehicle's views from the bake alone to equal the views
-worked out with no cache (no seat missing from it) and every stunt site to be exactly what `findSite` finds; otherwise
-it removes those files and fails the deploy step. So the local check is a sample. (The stunt sites stay in the
-browser: New York's search reads the satellite photo as the browser decodes and scales it.)
+The deploy's bake checks every stock vehicle itself: it reads its `views.json` back and, through `startbakes.js` `verifyBake`, requires every stock
+vehicle's views from the bake alone to equal the views worked out with no cache; otherwise it removes the file and fails the deploy step.
 
 ```sh
-python3 tools/test/startbakes.py                                   # ~25 s
-python3 tools/test/startbakes.py --only views --presets Jumbo      # one vehicle
-python3 tools/test/startbakes.py --only stunts --locations islands # one place
+node tools/test/node/run.mjs startbakes
 ```
 
-Run it when you change `stations.js`, `stuntSite.js`, `stuntPark.js` or what they read, or `tools/bake/boot.py`.
+Run it when you change `stations.js` or what it reads, or `tools/bake/boot.py`.
 
 ## Car handling test
 

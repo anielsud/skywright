@@ -231,8 +231,8 @@ export class World {
       this.stunts = new StuntParks(this, this.stuntPlan);
       const F = this.flora, bare = F.bare, S = this.stunts; F.setForestMask(F.mask, (x, z) => S.bare(x, z) || (bare ? bare(x, z) : false));
     }
-    // rooftop helipads (New York): on the roofs the city found for them; helicopters start on the first
-    const hp = this.towns.city?.helipads; this.helipads = hp?.some((h) => h.roof) ? new Helipads(this, hp) : null;
+    // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
+    const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
     // structures the flight model stands on (collide.js CollisionMesh: World.surfRay / surfPoint)
     this.surfs = [...(this.stunts?.sites.map((x) => x.cm) || []), ...(this.helipads?.cms || [])];
     // a place's own starts for some kinds of vehicle, instead of the runway (startSite): fits(st) picks the vehicles

@@ -408,8 +408,8 @@ export async function runCase(c, { presets }) {
     if (c.loc !== 'canyon') { r.loop.push(loopRun(S, car, 'pilot')); r.jump.push(jumpRun(S, car, 'pilot')); }
   }
   if (W.stunts.evel) {
-    const { GAP } = await import('../models/parks/index.mjs'), E = W.stuntPlan.evel, d = Math.max(...Object.keys(GAP).map((k) => Math.abs(GAP[k] - E[k])));
-    add('the canyon jump was built for this gap (tools/models/parks/index.mjs GAP)', d < 0.002, `gap ${E.gap}, hA ${E.hA}, hB ${E.hB}`);
+    const { gapFor } = await import('../sites/find.mjs'), E = W.stuntPlan.evel, G = gapFor(W), d = G ? Math.max(...['x', 'z', 'gap', 'hA', 'hB'].map((k) => Math.abs(G[k] - E[k]))) : NaN;
+    add('the canyon jump crosses the gap that is there (src/sites.js, found again by tools/sites/find.mjs)', d < 0.002, `pinned gap ${E.gap}, rims ${E.hA}, ${E.hB}; found ${JSON.stringify(G)}`);
     r.evelShort = evelShort(S);
   }
   out.push(...judged(r, c.loc));

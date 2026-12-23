@@ -1,8 +1,5 @@
-// Finds where a place's marina could go, for src/marina.js PINNED: run it for a new place (its loc.marina in realworld.js says where to look), look
-// at what it found, and pin it there.
-//   node --import ./tools/test/node/setup.mjs tools/models/marinaSite.mjs nyc
+// Finds where a place's marina could go (find.mjs): loc.marina in realworld.js says where to look.
 import * as THREE from 'three';
-import { fileURLToPath } from 'node:url';
 import { naturalGround } from '../../src/layout/rules.js';
 
 // ---------- finding a site ----------
@@ -91,8 +88,4 @@ export function findRiver(world, cfg) {
     }
   }
   return best;
-}
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { worldAt } = await import('../test/node/world.mjs'), w = (await worldAt(process.argv[2])).world, cfg = w.loc.marina;
-  console.log(JSON.stringify(cfg.river ? findRiver(w, cfg) : findShore(w, cfg))); process.exit(0);
 }

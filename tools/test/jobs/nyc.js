@@ -2,8 +2,6 @@
 // for T and the rules (build once, step with T.advance, draw fixed frame counts only for drawing claims, wait on
 // states). The steps, in order (drawn = frames drawn on the real loop; stepped = game time, no drawing):
 //   build + Dragonfly (Pilot)   New York built, the Dragonfly started (it is the one T.start that builds the World)
-//   stunt site planned          startbakes' stunts check on this World right after it was built (stuntsIn: the site it
-//                               planned == a fresh search == the bake; planned again from the visit's cache)
 //   Dragonfly (Pilot): helipad  stepped (helipadcheck.js heliRun + heliChecks): starts on the H, level, facing the
 //                               view, skids on the deck, engines off; the building under it has no damage key; the
 //                               runway resting baseline (the same Dragonfly teleported to the runway, settled); back on
@@ -54,7 +52,6 @@ import { heliRun, heliChecks } from '../helipadcheck.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { tour, tourChecks } from '../smoke.js';
 import { sceneDrawn, eventsFired, phaseChecks } from '../shadercheck.js';
-import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { siteCheck, loopRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
@@ -81,12 +78,6 @@ export async function run(T) {
       const d = await begin('Dragonfly');
       T.log(`start cost (info only, no verdict; flight_ready, src/startStats.js): ${JSON.stringify(S.lastStart)}`);
       return d;
-    });
-
-    await T.step('stunt site planned == search == bake', async () => {
-      const r = await stuntsIn(T.F.world);
-      T.checks(stuntsChecks(r));
-      T.checks(waterChecks(await waterIn(T.F.world))); // (the water park's and marina's sites: waterSites.js)
     });
 
     await T.step('Dragonfly (Pilot): helipad', () => helipad(T));

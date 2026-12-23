@@ -1,5 +1,4 @@
-// Where the stunt sites go, found from the real-world data at world build (before the terrain is made: the sites
-// level the ground under them). Deterministic: a fixed seed and the location's own data, so a site is the same every
+// Finds where a place's stunt sites could go (find.mjs), from its real-world data. Deterministic: a fixed seed and the location's own data, so a site is the same every
 // time and on every device.
 //
 // findSite: a stunt park's pad. First a map of open ground round a centre (loc.stunts.near): every cell tested for dry
@@ -14,8 +13,8 @@
 // rough direction), lines are tried at offsets and turns; each must leave level rim ground, drop at least `dip`
 // metres, and come back up to level ground on the far side, with a level run-up behind it and a level run-out
 // beyond, both clear of roads and buildings. The narrowest gap wins.
-import { mulberry32 } from './noise.js';
-import { toLocal } from './realworld.js';
+import { mulberry32 } from '../../src/noise.js';
+import { toLocal } from '../../src/realworld.js';
 
 const AIRPORT = { x0: -380, x1: 580, z: 1250 }; // the game's airfield: runways, apron, the launch complex (launchpad.js)
 
