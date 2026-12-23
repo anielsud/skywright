@@ -58,7 +58,7 @@ way, and which approach each subsystem takes.
 | Traffic | cars as objects on lanes | Keep the rules. Arrays by lane, sorted, so each car looks only at the one ahead |
 | People, birds | per-object, skinned | Keep the look. Arrays; far ones stepped less often |
 | Vehicle parts, cockpits, crew, hangar, stunt kits | code runs at load | **Change: store them as models.** The builders become a tool that runs before release. Colour stays a material setting |
-| Joining parts (skin blend, fillets, wells) | depends on the player's design | Port: it has to run on the device |
+| Joining parts (skin blend, fillets, wells) | depends on the player's design | Port: it has to run on the device. Done: the skins, canopies, tubs and seams (`kern/join.h`, a vehicle in one call). Left: fillets, pylons, gear wells and small fittings (`planeDetail.js`), about 1% of a build: with the parts' own shapes, from `kern/prims.h` |
 | Streaming (tiles, layout, trees, city) | several streamers, each with its own queue | Change: one queue, nearest first, one budget |
 | Draw layers | read the scene graph | Change: write records from the arrays |
 | Sky, clouds, weather, effects | particles as objects | Port with arrays, one particle system (done for the effects: `kern/fx.h`; what an explosion or a splash is made of is there too) |
@@ -121,7 +121,7 @@ Order, each one shipped by itself:
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then what a vehicle's build works out on the device (its crew, the light in its cabin, its parts joined), then stored parts, then the rest.
 Stored parts come late because they save code, not time: over the 22 stock vehicles the parts' own builders are about 3.5% of a build.
 Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), buildings knocked about and every particle effect (`kern/wreck.h`, `kern/fx.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
-is `kern/crew.h`: seats, controls, riders and the gait), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
+is `kern/crew.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, `kern/cloth.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
 grids (`kern/field.cpp`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming).
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.
