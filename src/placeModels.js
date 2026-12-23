@@ -18,4 +18,4 @@ export function parkModel(id) {
 }
 const whole = (v) => (v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(whole) : v.$ !== undefined ? FILE.array(v.$) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, whole(x)])));
 const open = (what, one) => { if (!FILE) throw new Error('assets/models/places.bin.gz is not here yet (placesReady)'); return whole(one ? FILE.H[what][one] : FILE.H[what]); };
-export const airportModel = () => open('airport'), launchPieces = () => open('launch'), marinaModel = (kind) => open('marinas', kind);
+export const airportModel = () => open('airport'), launchPieces = () => open('launch'), marinaModel = (kind) => open('marinas', kind), helipadModels = () => open('helipads'), furnitureModels = () => open('furniture').map((g) => geometry(FILE, g));
