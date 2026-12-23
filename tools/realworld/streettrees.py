@@ -17,7 +17,7 @@ import argparse, csv, gzip, io, json, math, os, struct, sys, time, urllib.reques
 import numpy as np
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-CELL = 275  # src/floraGen.js CELL
+CELL = 275  # src/woodsK.js CELL
 URL = 'https://data.cityofnewyork.us/resource/uvpi-gqnh.csv?$select=latitude,longitude,tree_dbh,status&$order=:id&$limit=100000&$offset={}'
 
 

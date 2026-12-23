@@ -93,14 +93,16 @@ Order, each one shipped by itself:
    a millisecond, so it stays on the page and needs no worker.
 3. City and roads. (Done: every building's boxes, `kern/solids.h`: what a shot, a crash, a blast or a sound asks of them
    is asked there, and a box becomes a JavaScript object only when something happens to it.)
-4. Trees and grass.
+4. Trees and grass. (Done: `kern/woods.h` makes them, on the page or in a worker; `kern/grove.h` keeps them once each, by cell,
+   and writes what is drawn as the renderer's own records and blocks. The layer asks each frame for what has changed and sends
+   it on as it is: the shape the other layers' drawing should take.)
 5. The small layers' draw side (sky, water, signs, bridges, train, boats, balloons, signals), then the scene graph goes.
 
 ## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then stored parts, then the rest.
 Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
-stays with crew, in stored parts), street traffic and birds (`kern/traffic.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the outer land's
+stays with crew, in stored parts), street traffic and birds (`kern/traffic.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
 grids (`kern/field.cpp`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming; the train, boats, balloons and signals' drawing go with drawing).
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.

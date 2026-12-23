@@ -5,7 +5,7 @@
 // the parks and the photo can't see them, so without this Brooklyn, Queens and the Bronx had no trees at all.
 // Format (streettrees.py): 'STR1', uint32 C; int16 ci[C], cj[C]; uint32 start[C + 1]; uint16 x[N], z[N] (cm from the
 // 275 m cell's corner); uint8 dbh[N] (inches).
-import { CELL } from './floraGen.js';
+import { CELL } from './woodsK.js';
 import { gunzipped } from './gunzip.js';
 
 export const STREET_TREES = { nyc: true }; // (places with a trees.bin.gz)

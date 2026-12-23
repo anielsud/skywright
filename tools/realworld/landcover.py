@@ -26,7 +26,7 @@ TREE = 1
 
 def code(f, inside):
     """density 0..1 -> cover value, 17 levels as rgb_forest's (1 + k / 16 * 254); a land-cover pixel's one higher (254 for
-    the full level), so the trees can tell the two sources apart (floraGen.js LC_V: inside the city the canopy share is
+    the full level), so the trees can tell the two sources apart (kern/woods.h trueShare: inside the city the canopy share is
     true, and the higher tiers' extra trees fill it without #579's noise glades). 1 / 254 of density: nothing to see."""
     k = np.round(np.clip(f, 0, 1) * 16).astype(np.int64)
     v = np.floor(1.5 + k / 16 * 254).astype(np.int64)

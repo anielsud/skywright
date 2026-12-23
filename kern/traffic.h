@@ -16,11 +16,12 @@ namespace game {
 // the walker knocked over (1: he is) or pushed
 enum { Q_PICK, Q_NEAR, Q_NEXT, Q_TURN, Q_RND, Q_WALLS, Q_OPEN, Q_KNOCK, Q_PUSH };
 #ifdef __wasm__
-IMPORT(street) double m_street(int what, double a, double b, double c, double d);
+IMPORT(street) double p_street(int what, double a, double b, double c, double d);
 #else
-extern "C" double m_street(int, double, double, double, double);
-__attribute__((weak)) double m_street(int, double, double, double, double) { return -1; }
+extern "C" double p_street(int, double, double, double, double);
+__attribute__((weak)) double p_street(int, double, double, double, double) { return -1; }
 #endif
+PAGE_ASK(double, street, (int what, double a, double b, double c, double d), (what, a, b, c, d))
 
 #define CAR(X) X(s) X(v) X(want) X(brake) X(roll) X(px) X(py) X(pz) X(hx) X(hz) X(at) X(stopFor) X(stopAt) X(path) X(next) X(from) X(jw) X(tow) X(cart0) X(type) X(r) X(g) X(b) \
   X(loose) X(vx) X(vz) X(yaw) X(w) X(t) X(still) X(home) X(seg) X(segP) X(gx) X(gy) X(gz) X(fx) X(fy) X(fz) X(lod)

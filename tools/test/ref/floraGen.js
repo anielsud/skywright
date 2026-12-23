@@ -5,7 +5,7 @@
 // the airport's fence and lights' rectangles, passed in, as that file isn't the workers' to load: it's in the network
 // bake's key, netBake.js NET_CODE), cid (null, or an array each instance's candidate index is pushed to: -1 a fixed tree)). On the page they are the World and
 // the Flora themselves (flora.js genCell).
-import { mulberry32, smoothstep } from './noise.js';
+import { mulberry32, smoothstep } from '../../../src/noise.js';
 
 export const CELL = 275; // 22000 / 80: cells tile the core map and the 5500 m outer tiles exactly
 export const STRIDE = 6; // per instance: x, y, z, scale, variant, yaw
