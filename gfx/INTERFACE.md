@@ -502,7 +502,8 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   three's `Matrix4.invert` of the `CAMERA` model matrix: the same frames give the same occluded set, counts and
   pixels (`tools/test/occlusion_parity.py`). `sg_occ_info` (gfx.js `occInfo`) reads the last pass back for checks
   (counts, each tested drawable and whether it was occluded); nothing reads it per frame.
-- **The city's distance levels by the core** (`LOD_*`, `gfx/core/citylod.inl`, #642). `src/realCity.js levels` (what
+- **The city's distance levels by the core** (`LOD_*`, `gfx/core/citylod.inl`, #642). Not used by the game since
+  `kern/town.h` chooses them; to go when the core is next built. `src/realCity.js levels` (what
   Classic runs: once the camera has moved `visMove` m, or the group count or the shadows changed, or a far copy came
   in) moved into the core for New mode: per tall group its height level (its own far mesh's count: `lv[k]` past
   `levelD[levels - 1 - k]` from its centre less `groupR`, none while near), whether it is near (within the last level),
