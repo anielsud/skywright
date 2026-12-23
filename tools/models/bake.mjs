@@ -1,4 +1,4 @@
-// Writes assets/models/hangar.bin.gz, the hangar building (hangar.mjs), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
+// Writes assets/models/hangar.bin.gz, the hangar building (hangar.mjs), parks.bin.gz, the stunt and water parks (parks/), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
 // is not what the builders make.
 //   node --import ./tools/test/node/setup.mjs tools/models/bake.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -47,8 +47,20 @@ export async function bakeHangar() {
   for (const [k, g] of Object.entries(mesh)) { H.hangar.mesh[k] = H.geos.length; H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }); }
   return done();
 }
+// the parks (parks/index.mjs): a piece each
+export async function bakeParks() {
+  const { PARKS } = await import('./parks/index.mjs'), H = { geos: [], parks: {} }, F = filling(H), { put } = F;
+  for (const [id, make] of Object.entries(PARKS)) {
+    F.start(); const { mesh, coll, ...rest } = make().model(), d = { mesh: {}, coll: put(coll), arrays: {} };
+    for (const [k, g] of Object.entries(mesh)) { d.mesh[k] = H.geos.length; H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }); }
+    for (const [k, v] of Object.entries(rest)) if (ArrayBuffer.isView(v)) d.arrays[k] = put(v); else d[k] = v;
+    H.parks[id] = d;
+  }
+  return F.done();
+}
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const write = (name, { raw, cuts, H }, say) => { const f = fileURLToPath(new URL(`../../assets/models/${name}.bin.gz`, import.meta.url)), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z); console.log(`${say(H)}: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'})`); };
   write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
   write('hangar', await bakeHangar(), (H) => `the hangar, ${H.geos.length} shapes`);
+  write('parks', await bakeParks(), (H) => `${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
 }

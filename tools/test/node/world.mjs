@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { World, LOCATIONS } from '../../../src/world.js';
 import { loadReal } from '../../../src/realworld.js';
+import { parksReady } from '../../../src/parkModels.js';
 import { Aircraft, REALISM } from '../../../src/aircraft.js';
 import { analyze } from '../../../src/design.js';
 import { readFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ export async function worldAt(id, { time = 11, composed = false } = {}) {
   const warn = console.warn, warns = []; console.warn = (...a) => { warns.push(a.map(String).join(' ')); warn(...a); }; // (kept: e.g. '[stunts] no flat, clear site')
   let world; const cut = FACADE_CUT.on; if (composed) FACADE_CUT.on = false;
   try {
-    await loadReal(loc, 'low');
+    await loadReal(loc, 'low'); await parksReady();
     world = new World(renderer, new THREE.Scene(), { location: id, quality: 'low', time, weather: 'clear' });
     while (world.later?.length) world.later.shift()(); // (what the game builds once the flight has started, World.later: here at once)
   } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
@@ -109,7 +110,7 @@ export async function nodeWorld(location, quality = 'low', { time = 10, weather 
   if (quiet) { console.log = console.warn = keep; console.error = (...a) => (String(a[0]).startsWith('THREE.') ? keep(...a) : error(...a)); }
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
-    await loadReal(loc, quality);
+    await loadReal(loc, quality); await parksReady();
     const world = new World(renderer, new THREE.Scene(), { location, quality, time, weather }); while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }

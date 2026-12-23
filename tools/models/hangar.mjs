@@ -1,9 +1,9 @@
 // The hangar building, what is built into it (the office, the crane, workbenches, an engine on its stand, the tug) and the ground outside its door, merged into a
 // mesh for each material: written to assets/models/hangar.bin.gz by bake.mjs, read by src/hangarEnv.js, which has the materials, the light, the sky and the
 // props. The suite partmodels fails while the file is not what this makes.
-import { Buffer } from 'node:buffer';
 import * as THREE from 'three';
 import { mergeGeometries } from '../../vendor/addons/BufferGeometryUtils.js';
+import { weld } from './weld.mjs';
 import { DOOR, EAVE, FIRE_L, FIRE_R, HD, HW, RIDGE, makeAtlas, rng, roofY } from '../../src/hangarEnv.js';
 
 const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
@@ -459,13 +459,6 @@ class Hangar {
       add(new THREE.BoxGeometry(0.1, 1.8, 0.12).translate(0, 1.6, -2.95), 0x222222);
     }
   }
-}
-// one point for the corners that are the same in everything (each triangle came with three of its own)
-function weld(g) {
-  const A = Object.values(g.attributes), n = A[0].count, seen = new Map(), idx = new Uint32Array(n), first = [];
-  for (let i = 0; i < n; i++) { let k = ''; for (const a of A) k += Buffer.from(a.array.buffer, a.array.byteOffset + i * a.itemSize * 4, a.itemSize * 4).toString('latin1'); let at = seen.get(k); if (at === undefined) { seen.set(k, (at = first.length)); first.push(i); } idx[i] = at; }
-  const o = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) { const z = a.itemSize, v = new Float32Array(first.length * z); first.forEach((i, j) => { for (let c = 0; c < z; c++) v[j * z + c] = a.array[i * z + c]; }); o.setAttribute(k, new THREE.BufferAttribute(v, z)); }
-  o.setIndex(new THREE.BufferAttribute(first.length > 65535 ? idx : Uint16Array.from(idx), 1)); return o;
 }
 // => { mesh: { material: geometry }, feet: [[x, z, w, d, rot, strength]], lamps: [[x, z]] }
 export function hangar() { const H = new Hangar(), mesh = {}; for (const k in H.B) { const g = H.B[k].merged(); if (g) mesh[k] = g; } return { mesh, feet: H.footprints, lamps: H.lamps }; }
