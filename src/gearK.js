@@ -1,15 +1,14 @@
 // kern/fit.cpp started, its numbers in and its pieces out; and what's made there of a part by itself: a landing leg, a float's or a skid's posts, straight up
 // to the part's origin. On a vehicle the assembly makes them again, on their way to the skin they really meet (fitK.js)
 import * as THREE from 'three';
-import { WASM } from '../vendor/kern/fit.js';
-import { always } from './kernMod.js';
+import { works, put, nums, lying, lyingIndex, room, shape, unweave } from './worksK.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { named } from './named.js';
 
-export const PSIZE = 808, MSIZE = 144; let E0;
-export function mod() { if (E0) return E0; E0 = always('fit', WASM); if (E0 && (E0.sizes(0) !== PSIZE || E0.sizes(1) !== MSIZE)) throw new Error(`fit: records of ${E0.sizes(0)} and ${E0.sizes(1)} bytes, not ${PSIZE} and ${MSIZE}`); return E0; }
-export const put = (E, A) => { if (!A?.length) return 0; const p = E.room(A.byteLength + 8) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }, nums = (E, A) => put(E, A && Float64Array.from(A));
+export { put, nums } from './worksK.js';
+export const PSIZE = 808, MSIZE = 144; let told = false;
+export function mod() { const E = works(); if (!told && (E.fitSizes(0) !== PSIZE || E.fitSizes(1) !== MSIZE)) throw new Error(`fit: records of ${E.fitSizes(0)} and ${E.fitSizes(1)} bytes, not ${PSIZE} and ${MSIZE}`); told = true; return E; }
 export const frame = (F, o, W) => { const e = W.elements; for (let k = 0; k < 12; k++) F[o + k] = e[Math.floor(k / 3) * 4 + (k % 3)]; };
 export const flags = (T, on) => { let f = 0; for (const k in on) if (on[k]) f |= T[k]; return f; };
 export const legOf = (o) => ({ g: [o.len, o.r, o.w || 0], f: flags(GEAR, { LEG: true, BOGIE: o.bogie, TAILWHEEL: o.tail, STEERS: o.steer, FAIRED: o.fairing }) }), strutsOf = (s) => [s.y, ...s.stations, s.w, s.c];
@@ -22,12 +21,13 @@ export const MATS = [(c) => PM.skin(c), (c) => PM.carPaint(c), (c) => M.paint(c,
   PM.seat, (c) => PM.duct(c), PM.bay, PM.wear, PM.walkway, PM.soot, PM.exhaust, PM.windscreen, PM.formation, PM.light, PM.tyre, M.intake, () => housing(), () => linkPaint()], GIVEN = 64, LAMP = 22;
 
 // ---- pieces out
-const c = (b, T, p, n) => new T(b, p, n).slice(), F32 = (A, n) => new THREE.BufferAttribute(A, n), indexOf = (b, p, n, nv) => F32(nv > 65535 ? c(b, Uint32Array, p, n) : Uint16Array.from(new Uint32Array(b, p, n)), 1);
+// (what the works made, as geometries that lie there; the two sets of texture places a run may lack: noughts)
+const c = (E, T, p, n) => new T(E.memory.buffer, p >>> 0, n).slice(), bare = (E, nv) => { const a = room(E, Float32Array, nv * 2, 2); a.array.fill(0); return a; };
 export function read(E, h) {
-  const b = E.memory.buffer, [nr, nl, nc, , ra, la, ca] = new Uint32Array(b, h >>> 0, 7), runs = [];
-  for (let k = 0; k < nr; k++) { const [part, group, mat, color, f, nv, ni, , P, N, ix, uv, uv1] = new Int32Array(b, ra + k * 52, 13), g = new THREE.BufferGeometry(); g.setAttribute('position', F32(c(b, Float32Array, P >>> 0, nv * 3), 3)); g.setAttribute('normal', F32(c(b, Float32Array, N >>> 0, nv * 3), 3)); [uv, uv1].forEach((a, i) => g.setAttribute(i ? 'uv1' : 'uv', F32(a ? c(b, Float32Array, a >>> 0, nv * 2) : new Float32Array(nv * 2), 2))); g.setIndex(indexOf(b, ix >>> 0, ni, nv)); runs.push({ part, group, mat, color, f, g }); }
-  const cuts = Array.from({ length: nc }, (_, k) => { const [mesh, nv, ni, size, P, N, more, ix] = new Uint32Array(b, ca + k * 32, 8); return { mesh, geo: (names) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', F32(c(b, Float32Array, P, nv * 3), 3)); g.setAttribute('normal', F32(c(b, Float32Array, N, nv * 3), 3)); let at = 0; const Q = new Float32Array(b, more, nv * size); for (const [k, z] of names) { const o = new Float32Array(nv * z); for (let i = 0; i < nv; i++) for (let j = 0; j < z; j++) o[i * z + j] = Q[i * size + at + j]; g.setAttribute(k, F32(o, z)); at += z; } g.setIndex(indexOf(b, ix, ni, nv)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; } }; });
-  return { runs, cuts, log: c(b, Float64Array, la, nl) };
+  const [nr, nl, nc, , ra, la, ca] = c(E, Uint32Array, h, 7), runs = [];
+  for (let k = 0; k < nr; k++) { const [part, group, mat, color, f, nv, ni, , P, N, ix, uv, uv1] = c(E, Int32Array, ra + k * 52, 13), g = shape(E, P >>> 0, N >>> 0, ix >>> 0, nv, ni); [uv, uv1].forEach((a, i) => g.setAttribute(i ? 'uv1' : 'uv', a ? lying(E, Float32Array, a >>> 0, nv * 2, 2) : bare(E, nv))); runs.push({ part, group, mat, color, f, g }); }
+  const cuts = Array.from({ length: nc }, (_, k) => { const [mesh, nv, ni, , P, N, more, ix] = c(E, Uint32Array, ca + k * 32, 8); return { mesh, geo: (names) => { const g = unweave(E, shape(E, P, N, 0, nv, 0), names, more, nv); g.setIndex(lyingIndex(E, ix, ni, nv)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; } }; });
+  return { runs, cuts, log: c(E, Float64Array, la, nl) };
 }
 export function meshOf(r, given = []) {
   const mat = r.mat >= GIVEN ? given[r.mat - GIVEN] : MATS[r.mat](r.color), m = new THREE.Mesh(r.g, mat), u = m.userData; m.castShadow = !!(r.f & SHADE) && !mat.transparent; m.receiveShadow = true;

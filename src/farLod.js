@@ -66,7 +66,7 @@ const RGB = ['r', 'g', 'b'], SKY = [0.58, 0.66, 0.76], GLOSS = 0.35;
 const _col = new THREE.Color(), _tri = new THREE.Triangle(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 export function area(g) {
   const A = g.attributes.position, I = g.index, n = I ? I.count : A.count; let s = 0;
-  if (!A.isInterleavedBufferAttribute && !A.normalized && A.itemSize === 3) { const p = A.array, ix = I?.array, K = areaK(p, ix, n); if (K !== null) return K;
+  if (!A.isInterleavedBufferAttribute && !A.normalized && A.itemSize === 3) { const K = areaK(A, I, n); if (K !== null) return K; const p = A.array, ix = I?.array;
     for (let k = 0; k + 2 < n; k += 3) { const i = (ix ? ix[k] : k) * 3, j = (ix ? ix[k + 1] : k + 1) * 3, l = (ix ? ix[k + 2] : k + 2) * 3, ax = p[i] - p[j], ay = p[i + 1] - p[j + 1], az = p[i + 2] - p[j + 2], bx = p[l] - p[j], by = p[l + 1] - p[j + 1], bz = p[l + 2] - p[j + 2], x = by * az - bz * ay, y = bz * ax - bx * az, z = bx * ay - by * ax; s += Math.sqrt(x * x + y * y + z * z) * 0.5; }
     return s; }
   for (let k = 0; k + 2 < n; k += 3) { const i = I ? I.getX(k) : k, j = I ? I.getX(k + 1) : k + 1, l = I ? I.getX(k + 2) : k + 2; s += _tri.set(_a.fromBufferAttribute(A, i), _b.fromBufferAttribute(A, j), _c.fromBufferAttribute(A, l)).getArea(); }

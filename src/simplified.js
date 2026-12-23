@@ -4,6 +4,7 @@
 import { MeshoptSimplifier } from '../vendor/addons/meshopt_simplifier.module.js';
 import { simplifier } from './simplifyK.js';
 import { keeper } from './kept.js';
+import { view } from './worksK.js';
 
 const kept = keeper(6e6);
 export const simplifyStats = { asked: 0, kept: 0 };
@@ -14,11 +15,11 @@ const store = {
   get(key) { const r = kept.get(key); simplifyStats.asked++; if (r) simplifyStats.kept++; return r; },
   set(key, r) { kept.set(key, r, r.byteLength); },
 };
-// ix: Uint32Array; pos: 3 numbers a vertex; attr: `stride` numbers a vertex, weighed by weights; err; flags: meshoptimizer's
+// ix: Uint32Array; pos: 3 numbers a vertex; attr: `stride` numbers a vertex, weighed by weights (both an array or an attribute); err; flags: meshoptimizer's
 // (ErrorAbsolute, and Permissive or not). Returns the new index (not to be changed: it is the kept one)
 export function simplifyMesh(ix, pos, attr, stride, weights, err, flags) {
-  const r = flags[0] === 'ErrorAbsolute' && stride === weights.length && simplifier(pos, [{ a: attr, n: stride }], weights, flags.includes('Permissive'))?.part(ix, 0, ix.length, 0, pos.length / 3, err, store);
-  return r || simplifyJS(ix, pos, attr, stride, weights, err, flags);
+  const r = flags[0] === 'ErrorAbsolute' && stride === weights.length && simplifier(pos, [{ a: attr, n: stride }], weights, flags.includes('Permissive'))?.part(ix, 0, ix.length, 0, view(pos).length / 3, err, store);
+  return r || simplifyJS(ix, view(pos), view(attr), stride, weights, err, flags);
 }
 export function simplifyJS(ix, pos, attr, stride, weights, err, flags) {
   const h = [0x811c9dc5 | 0, 0x1234567]; hash(ix, h); hash(pos, h); hash(attr, h);

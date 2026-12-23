@@ -28,27 +28,21 @@ function partOf(p, o, pods) {
 }
 // a mesh in join.h's numbers: names, the attributes past its points and normals, side by side
 function meshOf(m, role, part, names = []) {
-  const A = m.geometry.attributes, n = A.position.count, size = names.reduce((s, k) => s + A[k].itemSize, 0), more = size ? new Float32Array(n * size) : null; let at = 0;
-  for (const k of names) { const a = A[k], z = a.itemSize; for (let i = 0; i < n; i++) for (let c = 0; c < z; c++) more[i * size + at + c] = a.getComponent(i, c); at += z; }
-  return { m, role, part, W: m.matrixWorld, P: floats3(A.position), N: A.normal ? floats3(A.normal) : null, ix: names.length || role === 2 ? (m.geometry.index ? Uint32Array.from(m.geometry.index.array) : Uint32Array.from({ length: n }, (_, i) => i)) : null, more, size, names: names.map((k) => [k, A[k].itemSize]), decal: m.userData.decal };
-}
-const F32 = (A, n) => new THREE.BufferAttribute(A, n);
-function geometryOf(G, names = []) {
-  const g = new THREE.BufferGeometry(), n = G.P.length / 3, size = names.reduce((s, q) => s + q[1], 0); let at = 0; g.setAttribute('position', F32(G.P, 3)); g.setAttribute('normal', F32(G.N, 3));
-  for (const [k, z] of names) { const o = new Float32Array(n * z); for (let i = 0; i < n; i++) for (let c = 0; c < z; c++) o[i * z + c] = G.more[i * size + at + c]; g.setAttribute(k, F32(o, z)); at += z; } g.setIndex(F32(G.ix, 1)); return g;
+  const g = m.geometry, A = g.attributes, n = A.position.count, corners = names.length || role === 2; // (P, N, ix: looked up when they're used: a view taken before the works' memory grew is empty)
+  return { m, role, part, W: m.matrixWorld, get P() { return floats3(A.position); }, get N() { return A.normal ? floats3(A.normal) : null; }, get ix() { return corners ? (g.index ? (g.index.array instanceof Uint32Array ? g.index.array : Uint32Array.from(g.index.array)) : Uint32Array.from({ length: n }, (_, i) => i)) : null; }, size: names.reduce((s, k) => s + A[k].itemSize, 0), names: names.map((k) => [k, A[k].itemSize]), decal: m.userData.decal };
 }
 const into = (a, A) => { if (a.array instanceof Float32Array && a.array.length === A.length && !a.isInterleavedBufferAttribute) a.array.set(A); else for (let i = 0; i < a.count; i++) a.setXYZ(i, A[i * 3], A[i * 3 + 1], A[i * 3 + 2]); a.needsUpdate = true; };
 const bounds = (g) => { g.computeBoundingSphere(); g.computeBoundingBox(); };
-const replace = (m, g) => { const old = m.geometry; m.geometry = g; old.dispose(); };
+const replace = (m, g) => { m.geometry = g; }; // (the old one isn't disposed of: another mesh may have it too, and nothing has drawn it yet; so too below)
 const isGlass = (m) => m.isMesh && !m.userData.near && m.material?.transparent && m.material.blending !== THREE.AdditiveBlending && !m.userData.isDisc && !m.userData.screenGlass;
 
 // what came back for one canopy (F), its object: its sill, its windscreen, rivets, its tub
 function seat(F, cobj, part, bodyColor, addTo, rivets) {
   const W = cobj.matrixWorld, inv = W.clone().invert(), open = part.id === 'ck_open', p3 = (A, i) => V(A[i], A[i + 1], A[i + 2]);
-  addTo(cobj, geometryOf(F.sill, [['uv', 2]]), open ? leatherMat(part.color) : PM.skin(bodyColor)); // (a leather coaming on an open cockpit)
+  addTo(cobj, F.sill, open ? leatherMat(part.color) : PM.skin(bodyColor)); // (a leather coaming on an open cockpit)
   if (cobj.userData.screen) cobj.userData.screen.position.set(0, F.scr[0], F.scr[1]);
   if (F.rivets) { const P = [], N = []; for (let i = 0; i < F.rivets.length; i += 6) { P.push(p3(F.rivets, i)); N.push(p3(F.rivets, i + 3)); } rivets(cobj, P, N); }
-  if (!F.tub) return; addTo(cobj, geometryOf(F.tub), PM.seat(), { shadow: false });
+  if (!F.tub) return; addTo(cobj, F.tub, PM.seat(), { shadow: false });
   const rings = [0, 1, 2].map((r) => Array.from({ length: 64 }, (_, k) => p3(F.rings, (r * 64 + k) * 3))); addTubObstacle(cobj, rings, inv);
   // furniture that follows the tub (a bubble cockpit's: fitTub(it, the rings in its own frame) -> [[geometry, material]] in that frame: side panels, consoles pressed onto the walls, a floor)
   if (cobj.userData.tubFit) try { for (const [geo, mat] of fitTub(cobj, rings.map((r) => r.map((p) => p.clone().applyMatrix4(inv))))) addTo(cobj, geo.applyMatrix4(W), mat, { shadow: false }); } catch (e) { console.warn('tubFit', e); }
@@ -65,7 +59,7 @@ export function addTubObstacle(cobj, rings, inv) {
 function fair(S, P, objs) {
   const L = []; [S.i, S.j].forEach((i, role) => objs[i].traverse((m) => {
     if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh || m.userData.keepShape || !m.geometry?.attributes.position) return; // (a frame or flange ring that stands proud on purpose keeps its shape)
-    m.updateMatrixWorld(true); const was = L.find((q) => q.m.geometry === m.geometry && q.W.equals(m.matrixWorld)); if (was) was.also.push(m); else L.push({ ...meshOf(m, role, 0), first: !L.some((q) => q.m.geometry === m.geometry), also: [] });
+    m.updateMatrixWorld(true); const was = L.find((q) => q.m.geometry === m.geometry && q.W.equals(m.matrixWorld)); if (was) was.also.push(m); else L.push(Object.assign(meshOf(m, role, 0), { first: !L.some((q) => q.m.geometry === m.geometry), also: [] }));
   }));
   const out = seamK(P[S.i], P[S.j], S, L); if (!out) return;
   L.forEach((q, k) => { const o = out[k]; if (!o) return; if (!q.first) { const g = q.m.geometry.clone(); for (const m of [q.m, ...q.also]) m.geometry = g; } const g = q.m.geometry; into(g.attributes.position, o.P); if (o.N) into(g.attributes.normal, o.N); bounds(g); });
@@ -86,16 +80,16 @@ export function* blendSkinsGen(design, objs, { pods, addTo, quick = false, rivet
   });
   const J = joinK(P, L, GLASS, quick, !!rivets && !quick); if (!J) return seated; yield;
   for (const S of J.skins) {
-    const i = S.part, skin = objs[i].userData.body.skin, g = geometryOf(S.geo, [['uv', 2], ['uv1', 2]]); bounds(g); replace(skin, g); if (S.opened) skin.userData.openOk = 'cockpit opening: the sill and the tub close it';
-    L.forEach((q, k) => { if (q.role === 1 && q.part === i && J.cut[k]) { into(q.m.geometry.attributes.position, J.cut[k].P); q.m.geometry.computeBoundingSphere(); } }); // (the letters ride the swollen skin)
+    const i = S.part, skin = objs[i].userData.body.skin, g = S.geo; bounds(g); replace(skin, g); if (S.opened) skin.userData.openOk = 'cockpit opening: the sill and the tub close it';
+    L.forEach((q, k) => { if (q.role === 1 && q.part === i && J.cut[k]) { into(q.m.geometry.attributes.position, J.cut[k].attributes.position.array); q.m.geometry.computeBoundingSphere(); } }); // (the letters ride the swollen skin)
     for (const F of J.fits) if (P[F.part].parent === i) {
-      const c = objs[F.part]; L.forEach((q, k) => { if (q.role !== 2 || q.part !== F.part) return; if (J.cut[k] && !J.cut[k].ix.length) { q.m.removeFromParent(); q.m.geometry.dispose(); return; } if (J.cut[k]) replace(q.m, geometryOf(J.cut[k], q.names)); if (q.m.userData.glassSkirt) q.m.visible = true; }); if (c.userData.rim) c.userData.rim.visible = false; // (the glass trimmed inside the skin; its skirt below the base shows once it is)
+      const c = objs[F.part]; L.forEach((q, k) => { if (q.role !== 2 || q.part !== F.part) return; if (J.cut[k] && !J.cut[k].index.count) { q.m.removeFromParent(); return; } if (J.cut[k]) replace(q.m, J.cut[k]); if (q.m.userData.glassSkirt) q.m.visible = true; }); if (c.userData.rim) c.userData.rim.visible = false; // (the glass trimmed inside the skin; its skirt below the base shows once it is)
       if (F.seated) { seated.add(F.part); try { seat(F, c, parts[F.part], parts[i].color, addTo, rivets); } catch (e) { console.warn('skinBlend seat', parts[F.part].id, e); } }
     }
     yield;
   }
   for (const S of J.seams) for (const [i, s] of [[S.i, S.sA], [S.j, S.sB]]) { // a part faired onto a body's front covers its own nose (planeDetail's rule)
-    const o = objs[i], nc = o.userData.noseCap; if (nc && s === 1 && nc.obj.parent === o) { o.remove(nc.obj); nc.obj.traverse((m) => m.geometry?.dispose()); o.userData.seats = null; }
+    const o = objs[i], nc = o.userData.noseCap; if (nc && s === 1 && nc.obj.parent === o) { o.remove(nc.obj); o.userData.seats = null; }
   }
   for (const S of J.seams) { try { fair(S, P, objs); } catch (e) { console.warn('skinBlend seam', parts[S.i].id, parts[S.j].id, e); } yield; }
   return seated;

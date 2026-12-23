@@ -172,7 +172,7 @@ function randomBuild(rand, k, { bodies = BODIES, wings = WINGS, pods = ['x_tank'
 
 // ---------- Node tier: one case per build ----------
 // SKY_GEAR_RANDOM / SKY_GEAR_SEED / SKY_GEAR_SPEED: as gearcheck.py's --random / --seed / --speed.
-export const nodeSuite = { files: ['src/gear*.js', 'src/fitK.js', 'kern/gear.h', 'vendor/kern/fit.js', 'src/parts.js', 'src/partDetail.js', 'src/planeDetail.js', 'src/hangar.js', 'tools/test/gearcheck.js'], headless: false };
+export const nodeSuite = { files: ['src/gear*.js', 'src/fitK.js', 'kern/gear.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/parts.js', 'src/partDetail.js', 'src/planeDetail.js', 'src/hangar.js', 'tools/test/gearcheck.js'], headless: false };
 export function cases({ presets }) {
   const env = process.env, seed = +(env.SKY_GEAR_SEED ?? 1), nRandom = +(env.SKY_GEAR_RANDOM ?? 20), nSpeed = +(env.SKY_GEAR_SPEED ?? 6), out = [];
   for (const d of presets) out.push({ id: d.name, preset: d.name }, { id: d.name + ' resized', preset: d.name, v: 'resized' }, { id: d.name + ' mirrored', preset: d.name, v: 'mirrored' });

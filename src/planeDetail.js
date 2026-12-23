@@ -144,7 +144,7 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
     o.updateMatrixWorld(true); const f = V(...nc.front).applyMatrix4(o.matrixWorld);
     const covers = (q) => { let hit = false; q.traverse((m) => { if (!hit && m.isMesh && !m.userData.isDisc && new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position).applyMatrix4(m.matrixWorld).containsPoint(f)) hit = true; }); return hit; };
     if (objs.some((q, j) => j !== i && valid(j) && !PARTS[parts[j].id].gear && PARTS[parts[j].id].cat !== 'rotor' && covers(q))) {
-      o.remove(nc.obj); nc.obj.traverse((m) => m.geometry?.dispose()); o.userData.seats = null;
+      o.remove(nc.obj); o.userData.seats = null;
     }
   });
   const tm = (out.timing = {}), T = (k, f) => { const t0 = performance.now(); const r = f(); tm[k] = (tm[k] || 0) + performance.now() - t0; return r; }, rivets = []; let seated = new Set(); const t0 = performance.now();

@@ -66,10 +66,10 @@ export function sigOf(allMeshes, owners, crewOf, rootInv) {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   const add = (v) => { const x = Math.round(v * 1e4) | 0; h1 = Math.imul(h1 ^ x, 16777619); h2 = Math.imul(h2 ^ x, 2246822519) ^ (h2 >>> 13); };
   const str = (s) => { for (let i = 0; i < s.length; i++) add(s.charCodeAt(i)); };
-  const arr = (a, step) => { if (!a) { add(-1); return; } add(a.length); const K = sigK(a, step, h1, h2); if (K) { h1 = K[0]; h2 = K[1]; return; } for (let i = 0; i < a.length; i += step) add(a[i]); };
+  const arr = (b, step) => { if (!b) { add(-1); return; } add(b.array.length); const K = sigK(b, step, h1, h2); if (K) { h1 = K[0]; h2 = K[1]; return; } const a = b.array; for (let i = 0; i < a.length; i += step) add(a[i]); };
   for (const m of allMeshes) {
     const g = m.geometry, mat = m.material, em = emission(mat, false);
-    arr(g.attributes.position.array, 5); arr(g.attributes.normal?.array, 11); arr(g.index?.array, 7);
+    arr(g.attributes.position, 5); arr(g.attributes.normal, 11); arr(g.index, 7);
     for (const e of _m.multiplyMatrices(rootInv, m.matrixWorld).elements) add(e);
     add(OPAQUE(mat, m) ? 1 : 0); add(LIT(mat) ? 1 : 0); add(mat.side ?? 0); add(m.userData.near ? 1 : 0); add(m.isSkinnedMesh ? 1 : 0); add(crewOf.has(m) ? 1 : 0);
     if (em) { add(em.k); const im = (mat.emissiveMap || mat.map)?.image; if (im) { add(im.width || 0); add(im.height || 0); } }

@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { M } from '../../../../src/materials.js';
 import { PM } from '../../../../src/planeMaterials.js';
 import { V, bar, tube, ringLoft, Bag } from '../../../../src/partDetail.js';
-import { keeper, built } from '../../../../src/kept.js';
+import { keeper } from '../../../../src/kept.js';
+import { built } from './built.js';
 export function withLegs(g) {
   const u = g.userData; if (u.strutLegs) strutLegs(g, u.strutLegs.kind === 'float' ? u.strutLegs : { ...u.strutLegs, paint: u.strutGroup.children[0].material }, u.strutGroup);
   if (!u.gearLeg) return; const { opts: o, into: [leg, fixed, wheels] } = u.gearLeg; u.gearLeg = { ...u.gearLeg, anchors: (side) => gearAnchors(o, side), dims: gearDims(o) }; u.reroute = (route) => buildGearLeg(o, route, leg, fixed, wheels);
@@ -123,7 +124,7 @@ function defaultRoute(o) {
   return { q: new THREE.Quaternion(), side: -1, legs, braces, fwd: V(0, 0, -1) };
 }
 
-function clearGroup(grp) { for (const c of grp.children.slice()) { grp.remove(c); c.traverse((m) => m.geometry?.dispose()); } }
+function clearGroup(grp) { for (const c of grp.children.slice()) grp.remove(c); }
 const WHEELS = keeper(2e6);
 function buildGearLeg(o, route, ...into) { for (const grp of into) clearGroup(grp); makeGearLeg(o, route, ...into); }
 function makeGearLeg(o, route, leg, fixed, wheels) {

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { JOIN, blendSkinsGen } from '../../src/skinBlend.js';
 import { blendSkinsGen as before } from './ref/skinBlend.js';
 import { buildDesign } from '../../src/hangar.js';
-export const nodeSuite = { files: ['src/skinBlend.js', 'src/skinK.js', 'src/kernMod.js', 'src/partDetail.js', 'src/parts.js', 'src/planeDetail.js', 'kern/skin.cpp', 'kern/join.h', 'kern/fields.h', 'kern/prims.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/skin.js', 'src/design.js', 'tools/test/skink.js', 'tools/test/ref/skinBlend.js'] };
+export const nodeSuite = { files: ['src/skinBlend.js', 'src/skinK.js', 'src/kernMod.js', 'src/partDetail.js', 'src/parts.js', 'src/planeDetail.js', 'kern/skin.cpp', 'kern/join.h', 'kern/fields.h', 'kern/prims.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/design.js', 'tools/test/skink.js', 'tools/test/ref/skinBlend.js'] };
 const KINDS = ['Kestrel', 'Viper', 'Twin Pod', 'Jumbo', 'Centipede', 'Kite', 'Hornet']; // (pods, a deck under each canopy, sponsons, seams; all 22 passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })).concat({ id: 'made up', cost: 3 }); }
 // what no stock vehicle has: an open cockpit, a glass nose and a rotor's mast on a body with a skin, a leg hung off its side, booms through a wing (one mirrored, leaning), a body on a body, an engine on its back

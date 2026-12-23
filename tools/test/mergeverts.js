@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeVertices as three } from '../../vendor/addons/BufferGeometryUtils.js';
 import { mergeVertices } from '../../src/mergeVerts.js';
 import { PARTS } from '../../src/parts.js';
-export const nodeSuite = { files: ['src/mergeVerts.js', 'src/vehicleK.js', 'kern/vehicle.cpp', 'vendor/kern/vehicle.js', 'vendor/addons/BufferGeometryUtils.js', 'tools/test/mergeverts.js'] };
+export const nodeSuite = { files: ['src/mergeVerts.js', 'src/vehicleK.js', 'kern/vehicle.cpp', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/BufferGeometryUtils.js', 'tools/test/mergeverts.js'] };
 export const cases = () => [{ id: 'odd shapes' }, { id: 'parts', cost: 2 }];
 const same = (a, b) => a.length === b.length && a.constructor === b.constructor && a.every((v, i) => Object.is(v, b[i]));
 export function runCase(c) {

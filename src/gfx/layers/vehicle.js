@@ -195,7 +195,7 @@ export function lodIndicesOf(g, ranges, n, scales, err) {
   const ix = g.index, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, out = []; let base = 0, total = 0;
   const raw = [[P, 3], [N, 3], [U, 2]].every(([a, w]) => !a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === w)); /* (plain floats: read from the arrays) */
   const wt = [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], flags = VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute'];
-  const K = raw && ix && ranges.some((r) => r.ic >= 48) ? simplifyParts(P.array, [{ a: N?.array, n: 3 }, { a: U?.array, n: 2 }], wt, flags) : null, KI = K?.list(ix.array);
+  const K = raw && ix && ranges.some((r) => r.ic >= 48) ? simplifyParts(P, [{ a: N, n: 3 }, { a: U, n: 2 }], wt, flags) : null, KI = K?.list(ix);
   for (let k = 0; k < ranges.length; k++) {
     const r = ranges[k];
     if (!ix || r.ic < 48) { const m = ix ? r.ic : r.vc, L = new Uint32Array(m); /* (small or unindexed: as it is) */

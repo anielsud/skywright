@@ -630,7 +630,7 @@ export function describe(r) {
 // ---------- Node tier (tools/test/node/run.mjs meshcheck) ----------
 // One case per design. A case carries the whole design (plain data), so --only matches part ids as well as names
 // ("--only ck_bubble": every build with a bubble cockpit).
-export const nodeSuite = { files: ['src/parts.js', 'src/partDetail.js', 'src/*Parts.js', 'src/skinBlend.js', 'src/planeDetail.js', 'src/fitK.js', 'src/gearK.js', 'vendor/kern/fit.js', 'src/hangar.js', 'src/interior.js', 'src/cabKit.js', 'src/bubbleCockpit.js', 'src/design.js', 'tools/test/meshcheck.js', 'tools/test/meshfast.js'] };
+export const nodeSuite = { files: ['src/parts.js', 'src/partDetail.js', 'src/*Parts.js', 'src/skinBlend.js', 'src/planeDetail.js', 'src/fitK.js', 'src/gearK.js', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/hangar.js', 'src/interior.js', 'src/cabKit.js', 'src/bubbleCockpit.js', 'src/design.js', 'tools/test/meshcheck.js', 'tools/test/meshfast.js'] };
 // Keys (run.mjs): a stock vehicle shares 'crew:<name>' with cockpitcheck, riders and gvision; a random, fitting or
 // bike build shares 'design:<name>' with cockpitcheck's case of the same name (the same design), and a placed build
 // with the random build it was placed from (the same parts, so the same seats): one worker solves their crew postures
