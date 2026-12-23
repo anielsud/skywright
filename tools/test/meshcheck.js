@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
 import { newPart, mirroredOf } from '../../src/design.js';
-import { partInfo } from '../../src/parts.js';
+import { partInfo, riseAt } from '../../src/parts.js';
 import { buildDesign, placePart } from '../../src/hangar.js';
 import { interiorOf } from '../../src/interior.js';
 import { chunked, srcOf, floatingParts } from './meshfast.js';
@@ -426,7 +426,7 @@ const TUBE_PARTS = {
   ck_heli: { prof: Array.from({ length: 13 }, (_, k) => { const z = -1.247 + 1.247 * (k / 12); return [z, 0.86 * Math.sqrt(Math.max(0, 1 - (z / 1.247) ** 2))]; }), sx: 0.95, sy: 1.08 },
 };
 function tubeOf(obj, id) {
-  const b = obj?.userData.body, t = b ? { prof: b.prof, sx: b.sx ?? 1, sy: b.sy ?? 1, yOff: b.yOff } : TUBE_PARTS[id] ? { sx: 1, sy: 1, ...TUBE_PARTS[id] } : null;
+  const b = obj?.userData.body, t = b ? { prof: b.prof, sx: b.sx ?? 1, sy: b.sy ?? 1, rise: b.rise } : TUBE_PARTS[id] ? { sx: 1, sy: 1, ...TUBE_PARTS[id] } : null;
   if (!t) return null;
   const W = (b?.skin || obj).matrixWorld, inv = W.clone().invert(), e = W.elements, sc = Math.cbrt(Math.abs(W.determinant()));
   const z0 = t.prof[0][0], z1 = t.prof.at(-1)[0], rMax = Math.max(...t.prof.map((q) => q[1]));
@@ -435,7 +435,7 @@ function tubeOf(obj, id) {
     for (let i = 1; i < t.prof.length; i++) { const a = t.prof[i - 1], c = t.prof[i], lo = Math.min(a[0], c[0]), hi = Math.max(a[0], c[0]); if (z < lo - 1e-9 || z > hi + 1e-9) continue; best = Math.max(best, hi - lo < 1e-9 ? Math.max(a[1], c[1]) : a[1] + (c[1] - a[1]) * ((z - a[0]) / (c[0] - a[0]))); }
     return best;
   };
-  const yo = (z) => (t.yOff ? t.yOff(z) : 0), l = new THREE.Vector3();
+  const yo = (z) => riseAt(t, z), l = new THREE.Vector3();
   const f = (p) => { l.copy(p).applyMatrix4(inv); if (l.z < z0 || l.z > z1) return Math.max(z0 - l.z, l.z - z1) * sc; return (Math.hypot(l.x / t.sx, (l.y - yo(l.z)) / t.sy) - rAt(l.z)) * Math.min(t.sx, t.sy) * sc; };
   const axis = new THREE.Vector3(e[8], e[9], e[10]).normalize(), L = z1 - z0;
   const ends = [];

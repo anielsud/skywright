@@ -15,7 +15,7 @@
 // a white gunwale cap and deck, each one strip so the creases stay crisp; the transom closes the stern.
 import * as THREE from 'three';
 import { mergeVertices } from './mergeVerts.js';
-import { PARTS } from './parts.js';
+import { def } from './parts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { V, bar, pipe, Bag, seatGeo, ringLoft } from './partDetail.js';
@@ -69,12 +69,6 @@ function piping(w, d, r, y, rad = 0.008) {
 }
 const rubberM = () => M.rubber();
 const WHITE = 0xf4f4f0, TEAK = 0xb8956a;
-
-function ensureUv1(obj) {
-  obj.traverse((m) => { const g = m.geometry; if (m.isMesh && !g.attributes.uv1) g.setAttribute('uv1', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); });
-  return obj;
-}
-function def(p) { const b = p.build; p.build = (c, o) => ensureUv1(b(c, o?.detail || 0)); PARTS[p.id] = p; }
 
 // ---------- hull lofting ----------
 // A station: { z, yk (keel), hc, yc (chine half-width, height), hg, ys (gunwale), yd (deck / cockpit floor), t (gunwale
@@ -433,21 +427,7 @@ function inboard(c, lv) {
 }
 // Water jet: an intake under the hull, a pump behind it and a nozzle out of the transom that swivels to steer.
 // Origin: the bottom of the transom on the keel line (the transom face at z = 0).
-const WJ = { intake: [0, -0.02, -0.75], nozzle: [0, 0.1, 0.34], pivotZ: 0.12 };
-function waterJet(c, lv) {
-  const g = new THREE.Group(), b = new Bag(), black = M.black(), steel = M.steel();
-  { const grate = new THREE.BoxGeometry(0.3, 0.05, 0.6); grate.translate(0, 0.0, -0.72); b.add(grate, black); // (half in the hull bottom)
-    const pump = new THREE.CylinderGeometry(0.14, 0.12, 0.5, 14); pump.rotateX(Math.PI / 2); pump.translate(0, 0.1, -0.12); b.add(pump, steel);
-    const plate = new THREE.BoxGeometry(0.4, 0.03, 0.35); plate.translate(0, -0.03, 0.14); b.add(plate, steel);
-    const duct = new THREE.BoxGeometry(0.22, 0.14, 0.5); duct.translate(0, 0.03, -0.4); b.add(duct, black); }
-  const nz = new THREE.Group(); nz.position.z = WJ.pivotZ;
-  { const n = new Bag(), cone = new THREE.CylinderGeometry(0.075, 0.115, 0.3, 14); cone.rotateX(Math.PI / 2); cone.translate(0, WJ.nozzle[1], 0.12); n.add(cone, steel);
-    const ring = new THREE.TorusGeometry(0.082, 0.014, 6, 16); ring.translate(0, WJ.nozzle[1], 0.27); n.add(ring, black); n.to(nz); }
-  g.add(nz); b.to(g);
-  const imp = new THREE.Group(); imp.position.set(0, 0.1, 0.12); g.add(imp); // (the impeller, hidden in the pump: spun so the sound follows)
-  g.userData.strut = nz;
-  return g;
-}
+export const WJ = { intake: [0, -0.02, -0.75], nozzle: [0, 0.1, 0.34], pivotZ: 0.12 };
 
 // ---------- fittings ----------
 // Wheelhouse: a cabin with glass all round, a helm inside, a roof with a mast, a searchlight and work lights. Laid
@@ -617,8 +597,7 @@ def({ id: 'm_inboard', cat: 'boat', name: 'Prop & Rudder', desc: 'An inboard eng
   engine: { type: 'marine', kind: 'rudder', thrust: 12000, vmax: 17, propAt: IB.prop, thrustAt: IB.prop, rudderAt: IB.rudder, rudderArea: 0.18, steer: 0.6, pivotZ: IB.rudder[2], sound: 'inboard', idleRpm: 600, maxRpm: 2600, cyl: 8 },
   build: (c, lv) => inboard(c, lv) });
 def({ id: 'm_jet', cat: 'boat', name: 'Water Jet', desc: 'Sucks water in underneath and squirts it out the back. The nozzle swivels to steer. Great for jet skis.', mass: 90, hp: 700, color: 0x8b9097,
-  engine: { type: 'marine', kind: 'swivel', thrust: 4400, vmax: 27, propAt: WJ.intake, thrustAt: WJ.nozzle, steer: 0.42, pivotZ: WJ.pivotZ, sound: 'jetski', idleRpm: 1200, maxRpm: 4200, cyl: 3 },
-  build: (c, lv) => waterJet(c, lv) });
+  engine: { type: 'marine', kind: 'swivel', thrust: 4400, vmax: 27, propAt: WJ.intake, thrustAt: WJ.nozzle, steer: 0.42, pivotZ: WJ.pivotZ, sound: 'jetski', idleRpm: 1200, maxRpm: 4200, cyl: 3 } });
 def({ id: 'b_wheelhouse', cat: 'boat', name: 'Wheelhouse', desc: 'A cabin with windows all round and the captain at the wheel. Put it on a big deck.', mass: 650, hp: 2000, color: 0xc8102e,
   build: (c, lv) => wheelhouse(c, lv) });
 def({ id: 'b_cannon', cat: 'boat', name: 'Water Cannon', desc: 'A fire monitor. Press the smoke button (or Space) to squirt water!', mass: 60, hp: 500, color: 0xc8102e, smoke: true, cannon: CANNON,

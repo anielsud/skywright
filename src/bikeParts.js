@@ -9,7 +9,7 @@
 // bolted them under, so a bike built from any parts holds together. The rider is crew.js's ('bars' seats).
 import * as THREE from 'three';
 import { tubeOf } from './tubeFast.js';
-import { PARTS } from './parts.js';
+import { PARTS, def } from './parts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { V, bar, tube, pipe, Bag, shell } from './partDetail.js';
@@ -26,12 +26,6 @@ const gold = () => mat('gold', () => new THREE.MeshStandardMaterial({ color: 0xc
 const seatMat = () => mat('seat', () => new THREE.MeshStandardMaterial({ color: 0x17181a, metalness: 0, roughness: 0.78 }));
 const glass = () => mat('screen', () => new THREE.MeshPhysicalMaterial({ color: 0x3a4652, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.35, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
 const BLACK = 0x17181b;
-
-function ensureUv1(obj) {
-  obj.traverse((m) => { const g = m.geometry; if (m.isMesh && !g.attributes.uv1) g.setAttribute('uv1', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); });
-  return obj;
-}
-function def(p) { const b = p.build; p.build = (c, o) => ensureUv1(b(c, o?.detail || 0)); PARTS[p.id] = p; }
 
 // ---------- geometry helpers ----------
 // A flat shape drawn in the side view ([[z, y], ...]) and given a thickness across the bike, centred on x.

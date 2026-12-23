@@ -12,12 +12,15 @@
 // follows resizing and mirroring). Everything here is cosmetic: physics reads partInfo(), which never sees it.
 import * as THREE from 'three';
 import { tubeOf } from '../../../src/tubeFast.js';
-import { PARTS, revolve, airfoil } from '../../../src/parts.js';
+import { PARTS, revolve, airfoil, riseAt } from '../../../src/parts.js';
 import { PM } from '../../../src/planeMaterials.js';
 import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry, posKey, leatherMat } from '../../../src/partDetail.js';
 export { clipGeometry };
 import { clamp } from '../../../src/noise.js';
 import { placed, turned, floats3 } from '../../../src/threeFast.js';
+// (a body's rise and a nose's sections were functions when this was the game's; they are tables now: src/parts.js riseOf, src/partDetail.js tubeOfSections)
+const yOffOf = (b) => (b.rise ? (z) => riseAt(b, z) : null);
+const secOf = (t) => (z) => { const u = Math.min(1024, Math.max(0, ((z - t.z0) / (t.z1 - t.z0)) * 1024)), i = Math.min(1023, Math.floor(u)), f = u - i; return [0, 1, 2].map((k) => t.secs[i * 3 + k] * (1 - f) + t.secs[i * 3 + 3 + k] * f); };
 
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const smax = (a, b, k) => -smin(-a, -b, k);
@@ -80,7 +83,7 @@ function profTable(prof) {
 }
 function bodyField(obj) {
   const b = obj.userData.body, W = b.skin.matrixWorld, inv = W.clone().invert(), sc = axisScales(W), s = Math.min(...sc);
-  const T = profTable(b.prof), sxy = Math.min(b.sx, b.sy), yo_ = new Float32Array(257); if (b.yOff) for (let i = 0; i < 257; i++) yo_[i] = b.yOff(T.z0 + (T.z1 - T.z0 || 1) * (i / 256)); /* (the body's rise along it, a table as its radius) */
+  const T = profTable(b.prof), sxy = Math.min(b.sx, b.sy), yo_ = new Float32Array(257); if (yOffOf(b)) for (let i = 0; i < 257; i++) yo_[i] = yOffOf(b)(T.z0 + (T.z1 - T.z0 || 1) * (i / 256)); /* (the body's rise along it, a table as its radius) */
   const f = (p) => {
     _l.copy(p).applyMatrix4(inv);
     const z = _l.z, zc = z < T.z0 ? T.z0 : z > T.z1 ? T.z1 : z, r = T.at(zc), sl = T.slope(zc), yo = T.of(yo_, zc);
@@ -141,7 +144,7 @@ function sponsonField(O, axis, r, hl) {
 // the body axis point closest to a world point, and a skin-function helper
 function axisPoint(B, wp) {
   const l = wp.clone().applyMatrix4(B.inv), z = clamp(l.z, B.T.z0, B.T.z1);
-  return V(0, B.b.yOff ? B.b.yOff(z) : 0, z).applyMatrix4(B.W);
+  return V(0, yOffOf(B.b)?.(z) ?? 0, z).applyMatrix4(B.W);
 }
 const boxNear = (a, b, k) => a.clone().expandByScalar(k).intersectsBox(b);
 
@@ -249,7 +252,7 @@ function reshape(B, fields, cks, quick) {
   }
   const rL = Math.max(...b.prof.map((q) => q[1])), circ = 2 * Math.PI * rL * Math.max(b.sx * sc[0], b.sy * sc[1]);
   const segs = Math.max(b.segs || 32, Math.min(quick ? 64 : 112, Math.ceil(circ / hW / 4) * 4));
-  let geo = revolve(prof, { segs, sx: b.sx, sy: b.sy, yOff: b.yOff, cap: true });
+  let geo = revolve(prof, { segs, sx: b.sx, sy: b.sy, yOff: yOffOf(b), cap: true });
   const U = makeUnion(B, fields);
   // world positions/normals, push, back to local
   const pos = geo.attributes.position, nrm = geo.attributes.normal, n = pos.count, P = placed(floats3(pos), W), N = turned(floats3(nrm), new THREE.Matrix3().getNormalMatrix(W));
@@ -367,11 +370,11 @@ export function addTubObstacle(cobj, rings, inv) {
 // line; there is no geometric groove. Visual only: physics never sees any of it.
 const SEAM_M = 64, SEAM_ANG = Math.cos(THREE.MathUtils.degToRad(50));
 function tubeShape(obj) {
-  const t = obj.userData.tube || obj.userData.body; if (!t?.prof && !t?.sec) return null;
+  const t = obj.userData.tube || obj.userData.body; if (!t?.prof && !t?.secs) return null;
   let z0, z1, sec;
-  if (t.sec) ({ z0, z1, sec } = t);
+  if (t.secs) ({ z0, z1 } = t), (sec = secOf(t));
   else { // the widest the profile is at each z, over its whole length (a rounded end can bulge past its first point)
-    const pr = t.prof, sx = t.sx ?? 1, sy = t.sy ?? 1, yo = t.yOff, N = 1024, tab = new Float32Array(N + 1);
+    const pr = t.prof, sx = t.sx ?? 1, sy = t.sy ?? 1, yo = yOffOf(t), N = 1024, tab = new Float32Array(N + 1);
     z0 = Math.min(...pr.map((q) => q[0])); z1 = Math.max(...pr.map((q) => q[0])); const span = z1 - z0 || 1;
     for (let k = 1; k < pr.length; k++) {
       const [za, ra] = pr[k - 1], [zb, rb] = pr[k], i0 = Math.ceil(((Math.min(za, zb) - z0) / span) * N - 1e-6), i1 = Math.floor(((Math.max(za, zb) - z0) / span) * N + 1e-6);

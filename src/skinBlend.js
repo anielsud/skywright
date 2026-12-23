@@ -8,20 +8,20 @@ import { V, fighterGlassLine, leatherMat } from './partDetail.js';
 import { joinK, seamK } from './skinK.js';
 import { floats3 } from './threeFast.js';
 
-const NONE = 0, BODY = 1, POD = 2, SEAT = 3, WING = 4, GEAR = 5, MAST = 6, YN = 256, TN = 1024; // (join.h's)
+const NONE = 0, BODY = 1, POD = 2, SEAT = 3, WING = 4, GEAR = 5, MAST = 6, YN = 256; // (join.h's)
 const DECKS = ['ck_bubble', 'ck_fighter', 'ck_open', 'ck_glassnose'], HIGH = { r_main: 0.7, r_main4: 0.9 }, GLASS = Float64Array.from(fighterGlassLine().flat());
 // an engine's rear radius as a share of its front one, just inside the real cowl
 const TAPER = { e_radial: 0.7, e_piston: 0.92, e_turboprop: 0.92, e_jet_small: 0.8, e_jet_ab: 0.8, e_turbofan: 0.62, e_electric: 0.82, e_ramjet: 1, x_tank: 0.6, x_smoke: 0.6 };
-const along = (n, z0, z1, f) => { const o = new Float64Array(n + 1); if (f) for (let i = 0; i <= n; i++) o[i] = f(z0 + (z1 - z0) * (i / n)); return o; };
+const riseIn = (b) => (b.rise ? Float64Array.from(b.rise) : new Float64Array(YN + 1));
 // design part p (object o) in join.h's numbers
 function partOf(p, o, pods) {
   const d = PARTS[p.id], u = o.userData, b = u.body?.skin ? u.body : null, t = u.tube || u.body, w = d.wing, pod = pods[p.id], q = { W: o.matrixWorld, parent: p.parent ?? -1, kind: NONE, a: new Float64Array(8) };
-  if (b) { const z = b.prof; q.kind = BODY; q.prof = Float64Array.from(z.flat()); q.rise = along(YN, z[0][0], z.at(-1)[0], b.yOff); q.segs = b.segs; q.box = new THREE.Box3().setFromObject(b.skin); q.a.set([b.sx, b.sy]); }
+  if (b) { const z = b.prof; q.kind = BODY; q.prof = Float64Array.from(z.flat()); q.rise = riseIn(b); q.segs = b.segs; q.box = new THREE.Box3().setFromObject(b.skin); q.a.set([b.sx, b.sy]); }
   else if (pod && !w) { q.kind = POD; q.a.set([pod.r, pod.z0, pod.z1, TAPER[p.id] ?? 1]); } else if (DECKS.includes(p.id)) { q.kind = SEAT; q.a[0] = DECKS.indexOf(p.id); }
   else if (w) { q.kind = WING; q.box = new THREE.Box3().setFromObject(o); } else if (d.gear?.retract) { q.kind = GEAR; q.a[0] = d.gear.r; } else if (HIGH[p.id]) { q.kind = MAST; q.a[0] = HIGH[p.id]; }
   if (w) { const fin = d.attach === 'fin'; q.w = [fin ? 1 : 0, w.planform === 'ellipse' ? 1 : 0, w.tip, w.root, w.sweep, w.span, fin ? 0 : THREE.MathUtils.degToRad(w.dihedral || 0), w.thick ?? 0.12, fin ? 0 : w.camber ?? 0.02]; }
-  if (t?.sec) { q.joins = 2; q.tz = [t.z0, t.z1]; q.tube = new Float64Array(3 * (TN + 1)); for (let i = 0; i <= TN; i++) q.tube.set(t.sec(t.z0 + (t.z1 - t.z0) * (i / TN)), i * 3); }
-  else if (t?.prof) { const z = t.prof.map((r) => r[0]); q.joins = 1; q.tz = [Math.min(...z), Math.max(...z)]; q.tube = Float64Array.from(t.prof.flat()); q.tubeRise = along(YN, ...q.tz, t.yOff); q.a[6] = t.sx ?? 1; q.a[7] = t.sy ?? 1; }
+  if (t?.secs) { q.joins = 2; q.tz = [t.z0, t.z1]; q.tube = Float64Array.from(t.secs); }
+  else if (t?.prof) { const z = t.prof.map((r) => r[0]); q.joins = 1; q.tz = [Math.min(...z), Math.max(...z)]; q.tube = Float64Array.from(t.prof.flat()); q.tubeRise = riseIn(t); q.a[6] = t.sx ?? 1; q.a[7] = t.sy ?? 1; }
   return q;
 }
 // a mesh in join.h's numbers: names, the attributes past its points and normals, side by side

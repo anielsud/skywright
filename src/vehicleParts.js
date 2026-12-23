@@ -3,10 +3,10 @@
 // They register into PARTS like parts.js's own (same fields, same build(color, { detail }) contract), so the hangar,
 // physics and save codes treat them like any other part.
 import * as THREE from 'three';
-import { PARTS, revolve, smoothProfile } from './parts.js';
+import { PARTS, def, ensureUv1, revolve, riseOf, smoothProfile } from './parts.js';
 import { M } from './materials.js';
-import { PM, lightGeometry } from './planeMaterials.js';
-import { V, bar, tube, pipe, Bag, seatGeo, flightDeckGlass, shell, capHoles, ringLoft, insideRows, boxObstacle, clipGeometry } from './partDetail.js';
+import { PM } from './planeMaterials.js';
+import { V, bar, tube, pipe, Bag, seatGeo, flightDeckGlass, shell, capHoles, ringLoft, insideRows, boxObstacle, clipGeometry, tubeOfSections } from './partDetail.js';
 import { Rig, cornerLinks, cornerGeometry } from './carRig.js';
 import { capsuleWindows, capsuleCouch } from './capsule.js';
 import * as CK from './cabKit.js';
@@ -17,12 +17,6 @@ const mat = (k, make) => { if (!cached.has(k)) cached.set(k, make()); return cac
 const knobby = () => mat('knobby', () => new THREE.MeshStandardMaterial({ color: 0x1c1c1e, metalness: 0, roughness: 0.93 }));
 const rimPaint = (c) => mat('rim' + c, () => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.75, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.1 }));
 const tubePaint = (c) => mat('tube' + c, () => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
-
-function ensureUv1(obj) {
-  obj.traverse((m) => { const g = m.geometry; if (m.isMesh && !g.attributes.uv1) g.setAttribute('uv1', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); });
-  return obj;
-}
-function def(p) { const b = p.build; p.build = (c, o) => ensureUv1(b(c, o?.detail || 0)); PARTS[p.id] = p; }
 
 // ---------- a boxy body: rounded-rectangle (superellipse) sections lofted along Z ----------
 // secs: [{ z, hw, top, bot, n }] nose first; n = squareness (2 = ellipse, 4+ = boxy). Linear between sections (add
@@ -496,7 +490,7 @@ const heliYOff = (z) => (z > 0.5 ? (z - 0.5) * 0.2 : 0);
 function heliCabin(c, lv) {
   const g = new THREE.Group(), prof = smoothProfile(HELI_PROF, 40);
   if (lv) heliCabinDetail(g, prof, c); else g.add(new THREE.Mesh(revolve(prof, { sy: 1.12, sx: 0.92, yOff: heliYOff, segs: 40, cap: true }), PM.skin(c)));
-  g.userData.body = { prof, sx: 0.92, sy: 1.12, yOff: heliYOff };
+  g.userData.body = { prof, sx: 0.92, sy: 1.12, rise: riseOf(prof, heliYOff) };
   // engine cowling hump on top, exhausts
   const hump = revolve(smoothProfile([[-0.2, 0], [0.0, 0.3], [0.8, 0.36], [1.5, 0.22], [1.75, 0]], 20), { segs: 24, sy: 0.7, sx: 1.1, cap: true }); hump.translate(0, 0.86, 0); g.add(new THREE.Mesh(hump, PM.skin(c)));
   const b = new Bag(); for (const sx of [-1, 1]) { const ex = new THREE.CylinderGeometry(0.08, 0.1, 0.32, 12); ex.rotateX(Math.PI / 2.6); ex.translate(sx * 0.3, 1.08, 1.45); b.add(ex, M.darkMetal()); } b.to(g);
@@ -545,7 +539,7 @@ function heliCabinDetail(g, prof, c) {
   const cb = new Bag(), col = new THREE.TorusGeometry(rt * 0.84, 0.022, 6, 32); col.scale(sx, sy, 1); col.translate(0, yt, zt + 0.24); cb.add(col, M.darkMetal());
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, bolt = new THREE.SphereGeometry(0.012, 6, 4); bolt.translate(Math.cos(a) * rt * 0.86 * sx, yt + Math.sin(a) * rt * 0.86 * sy, zt + 0.24); cb.add(bolt, M.steel()); }
   const n0 = g.children.length; cb.to(g); for (const m of g.children.slice(n0)) { m.userData.trim = 'boom collar: a bolted flange standing proud of the skin, not part of it'; m.userData.keepShape = true; }
-  g.userData.tube = { prof: [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]], sx, sy, yOff: (z) => heliYOff(Math.min(z, zt)) }; // the cabin with its boom fairing (skinBlend fairs a boom into it)
+  const whole = [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]]; g.userData.tube = { prof: whole, sx, sy, rise: riseOf(whole, (z) => heliYOff(Math.min(z, zt))) }; // the cabin with its boom fairing (skinBlend fairs a boom into it)
 }
 // The two-seat crew bay of a helicopter cabin: seats (on seatGeo's surfaces at (+-0.3, sy, sz)) on boxes down to the
 // deck at fl, the collective's housing between them, and the crew's seats: the pilot on the right (cyclic from the
@@ -612,7 +606,7 @@ function heliCrewBay(b, fl, sy, sz) {
 // with their handles, slot plates in the floor where the pedals come up, a grey carpeted floor.
 function heliNose(c, lv) {
   const g = new THREE.Group(), R = 0.86;
-  g.userData.tube = { z0: -R * 1.45, z1: 0, sec: (z) => { const r = R * Math.sqrt(Math.max(0, 1 - (z / (R * 1.45)) ** 2)); return [0, r * 0.95, r * 1.08]; } }; // the bubble's section up to the cabin bulkhead (skinBlend's seam)
+  g.userData.tube = tubeOfSections(-R * 1.45, 0, (z) => { const r = R * Math.sqrt(Math.max(0, 1 - (z / (R * 1.45)) ** 2)); return [0, r * 0.95, r * 1.08]; }); // the bubble's section up to the cabin bulkhead (skinBlend's seam)
   const glass = new THREE.SphereGeometry(R, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.62); // dome around +Y, opening downwards
   glass.rotateX(-Math.PI / 2); glass.scale(0.95, 1.08, 1.45); // now opens towards +Z (the cabin)
   g.add(new THREE.Mesh(glass, PM.canopy(0x1d2a33)));
@@ -728,7 +722,7 @@ for (const [id, w, o] of [['c_wheel', 0.3, { tread: 'road', arm: 0.3 }], ['c_whe
 PARTS.c_monster.axle = 'solid';
 
 // a foot spec for carDetail: the tube end `a` (coming from `q`), radius, material
-const footOf = (a, q, r, mat, o = {}) => ({ p: a.toArray(), d: a.clone().sub(q).normalize().toArray(), r, kind: 'rod', mat, on: 'body', ...o });
+export const footOf = (a, q, r, mat, o = {}) => ({ p: a.toArray(), d: a.clone().sub(q).normalize().toArray(), r, kind: 'rod', mat, on: 'body', ...o });
 def({ id: 'c_rollcage', cat: 'car', name: 'Roll Cage', desc: 'Steel tube cage. Looks tough and keeps the driver safe when you flip.', mass: 45, hp: 1400, color: 0xe8601c,
   build: (c, lv) => {
     const g = new THREE.Group(), b = new Bag(), p = tubePaint(c), r = 0.042, tb = lv ? pipe : tube;
@@ -749,20 +743,7 @@ def({ id: 'c_rollcage', cat: 'car', name: 'Roll Cage', desc: 'Steel tube cage. L
       .concat([-1, 1].map((sx) => footOf(V(sx * 0.56, 0.0, 1.75), V(sx * 0.48, 1.0, 0.45), r, p)));
     return g;
   } });
-def({ id: 'c_lightbar', cat: 'car', name: 'Light Bar', desc: 'Four big spotlights for racing through the night.', mass: 8, hp: 200, color: 0x1a1b1e,
-  build: (c, lv) => {
-    const g = new THREE.Group(), b = new Bag();
-    if (lv) g.userData.feet = [-1, 1].map((sx) => footOf(V(sx * 0.5, -0.12, 0.02), V(sx * 0.5, 0, 0.02), 0.02, M.darkMetal(), { on: 'any', reach: 0.8 })); // legs down to the roof or cage
-    const beam = new THREE.BoxGeometry(1.1, 0.08, 0.08); b.add(beam, M.paint(c, 'matte'));
-    for (const sx of [-1, 1]) b.add(bar(V(sx * 0.5, -0.12, 0.02), V(sx * 0.5, 0, 0.02), 0.04, 0.04, true, 6), M.darkMetal());
-    for (let i = 0; i < 4; i++) {
-      const x = -0.42 + i * 0.28, h = new THREE.CylinderGeometry(0.1, 0.085, 0.12, 16); h.rotateX(Math.PI / 2); h.translate(x, 0.11, -0.02); b.add(h, M.paint(c, 'matte'));
-      const lens = new THREE.Mesh(lightGeometry(new THREE.CircleGeometry(0.088, 18), 2), PM.light()); lens.userData.planeLight = true; lens.userData.cosmetic = true; lens.castShadow = false;
-      lens.position.set(x, 0.11, -0.085); lens.rotation.y = Math.PI; g.add(lens);
-      const ring = new THREE.TorusGeometry(0.095, 0.012, 6, 20); ring.translate(x, 0.11, -0.082); b.add(ring, M.chrome());
-    }
-    b.to(g); return g;
-  } });
+def({ id: 'c_lightbar', cat: 'car', name: 'Light Bar', desc: 'Four big spotlights for racing through the night.', mass: 8, hp: 200, color: 0x1a1b1e });
 def({ id: 'c_rearwing', cat: 'car', name: 'Rear Wing', desc: 'Big racing wing on two struts. Just for looks (and bragging).', mass: 16, hp: 400, color: 0x15161a,
   build: (c, lv) => {
     const g = new THREE.Group(), b = new Bag(), skin = lv ? PM.carPaint(c) : PM.skin(c);
@@ -783,7 +764,7 @@ const ROCKET_PROF = [...smoothProfile([[-7.2, 0], [-6.8, 0.32], [-6.0, 0.66], [-
 def({ id: 'fus_rocket', cat: 'fuselage', name: 'Rocket Stage', desc: 'Tall fuel tank with a pointy nose. Rocket engines at the bottom, fins at the back: it launches standing up!', mass: 1600, hp: 3000, color: 0xf2f2ee,
   build: (c, lv) => {
     const g = new THREE.Group();
-    g.userData.body = { prof: ROCKET_PROF, sx: 1, sy: 1, yOff: null };
+    g.userData.body = { prof: ROCKET_PROF, sx: 1, sy: 1, rise: null };
     const b = new Bag(); // stage rings
     for (const z of [-4.4, -1.2, 2.2]) { const r = new THREE.TorusGeometry(0.905, 0.025, 6, 40); r.translate(0, 0, z); b.add(r, M.darkMetal()); }
     if (!lv) { g.add(new THREE.Mesh(revolve(ROCKET_PROF, { segs: 40, cap: true }), PM.skin(c))); b.to(g); return g; }

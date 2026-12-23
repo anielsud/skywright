@@ -1,0 +1,40 @@
+// Writes assets/models/parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
+// is not what the builders make.
+//   node --import ./tools/test/node/setup.mjs tools/models/bake.mjs
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, digest, listen } from './encode.mjs';
+listen(); /* (before any part is built: it hears what each material is called) */
+const { MODELS } = await import('./parts/index.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
+
+const PROBE = [0x123457, 0xfedcb9]; // two colours no part is painted with, a dark one and a light one: what differs between them is the part's colour
+export function bake() {
+  const H = { parts: {}, trees: [], geos: [], mats: [], arrays: [] }, bytes = [], cuts = [], arrayAt = new Map(), geoAt = new Map(), matAt = new Map(), treeAt = new Map(); let len = 0;
+  const put = (a) => {
+    const kind = KIND.findIndex((T) => a instanceof T); if (kind < 0) throw new Error(`arrays of ${a.constructor.name} are not kept`); const key = digest(a); if (arrayAt.has(key)) return arrayAt.get(key);
+    const d = a.slice(), n = a.length, b = a.BYTES_PER_ELEMENT, out = Buffer.alloc(n * b); if (kind === 1 || kind === 2) for (let i = n - 1; i >= 3; i--) d[i] = a[i] - a[i - 3];
+    const u = new Uint8Array(d.buffer); for (let i = 0; i < n; i++) for (let k = 0; k < b; k++) out[k * n + i] = u[i * b + k];
+    arrayAt.set(key, H.arrays.length); H.arrays.push([len, n, kind]); bytes.push(out); len += out.length; return H.arrays.length - 1;
+  };
+  const once = (map, list, key, v) => { if (!map.has(key)) { map.set(key, list.length); list.push(v); } return map.get(key); };
+  for (const [id, build] of Object.entries(MODELS)) {
+    cuts.push(len);
+    H.parts[id] = [0, 1, 2].map((detail) => {
+      let D; try {
+        const [A, B] = PROBE.map((c) => describe(build(c, detail), c, put)), seen = new Map(), nth = (key) => { const n = seen.get(key) || 0; seen.set(key, n + 1); return `${key}#${n}`; }; /* (two alike in one part stay two: each may be changed) */
+        if (JSON.stringify([A.nodes, A.geos]) !== JSON.stringify([B.nodes, B.geos])) throw new Error('its shape changes with its colour'); D = A;
+        const mats = A.mats.map((L, i) => { const s = L.find((x) => B.mats[i].includes(x)); if (!s) throw new Error(`no one name for a material in both colours: ${L} / ${B.mats[i]}`); const m = JSON.parse(s); return m[3] ? once(matAt, H.mats, nth(s), m) : once(matAt, H.mats, s, m); });
+        const turn = (v, M, G) => { if (Array.isArray(v)) return v.map((x) => turn(x, M, G)); if (!v || typeof v !== 'object') return v; if (v.$ === 'mat') return { $: 'mat', v: M[v.v] }; if (v.$ === 'geo') return { $: 'geo', v: G[v.v] }; return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, turn(x, M, G)])); };
+        const geos = D.geos.map((g) => { const q = g.u ? { ...g, u: turn(g.u, mats, []) } : g; return once(geoAt, H.geos, nth(JSON.stringify(q)), q); });
+        const nodes = D.nodes.map((n) => { const q = { ...n }; if (n.g !== undefined) { q.g = geos[n.g]; q.m = Array.isArray(n.m) ? n.m.map((k) => mats[k]) : mats[n.m]; } if (n.u) q.u = turn(n.u, mats, geos); return q; });
+        return once(treeAt, H.trees, JSON.stringify(nodes), nodes);
+      } catch (e) { e.message = `${id}, detail ${detail}: ${e.message}`; throw e; }
+    });
+  }
+  let head = JSON.stringify(H); while ((Buffer.byteLength(head) + 8) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKPM'); top.writeUInt32LE(h.length, 4);
+  return { raw: Buffer.concat([top, h, ...bytes]), cuts: [8, 8 + h.length, ...cuts.map((c) => c + 8 + h.length)], H };
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const f = fileURLToPath(new URL('../../assets/models/parts.bin.gz', import.meta.url)), t = performance.now(), { raw, cuts, H } = bake(), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z);
+  console.log(`${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'}), ${Math.round(performance.now() - t)} ms`);
+}

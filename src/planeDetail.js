@@ -11,7 +11,7 @@
 // Also here: the per-frame visual hook (doors, slats, spoilers, gear forks) and the hangar's control-surface preview.
 import * as THREE from 'three';
 import { tubeOf } from './tubeFast.js';
-import { PARTS, partInfo, airfoil } from './parts.js';
+import { PARTS, partInfo, airfoil, riseAt } from './parts.js';
 import { partMatrix, partScale, scaleSurface, linScale } from './design.js';
 import { M } from './materials.js';
 import { PM, lightGeometry } from './planeMaterials.js';
@@ -542,7 +542,7 @@ function bodyFurniture(p, obj, info, ctx) {
   const z0 = b.prof[0][0], z1 = b.prof.at(-1)[0], rMax = Math.max(...b.prof.map((q) => q[1])) * Math.max(b.sx, b.sy);
   const sc = partScale(p), R = rMax * Math.max(sc[0], sc[1]), Lz = (z1 - z0) * sc[2];
   if (R < 0.2 || p.id === 'fus_boom') return;
-  const yo = (z) => (b.yOff ? b.yOff(z) : 0);
+  const yo = (z) => riseAt(b, z);
   const skin = (f, ang) => { // skin point at length fraction f, angle round (0 top, +pi/2 right)
     const z = z0 + (z1 - z0) * f, dirL = V(Math.sin(ang), Math.cos(ang), 0), from = V(0, yo(z), z).addScaledVector(dirL, rMax * 3).applyMatrix4(W);
     const to = V(0, yo(z), z).applyMatrix4(W); const h = cast(meshes, from, to.clone().sub(from).normalize(), from.distanceTo(to));
