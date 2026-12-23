@@ -17,7 +17,7 @@ export function listen() {
 }
 const plain = (m) => { const j = m.toJSON(); delete j.uuid; delete j.metadata; return JSON.stringify(j); };
 // its names, the part's colour in them as '$c' (first: the one that says the most of it)
-function namesOf(m, color) {
+export function namesOf(m, color) {
   const from = asked.has(m) ? m : copied.get(m); if (!asked.has(from)) throw new Error(`a material with no name: ${m.type} ${m.name}, made on the spot`);
   if (from !== m && (plain(m) !== plain(from) || m.onBeforeCompile !== from.onBeforeCompile || m.customProgramCacheKey !== from.customProgramCacheKey)) throw new Error('a copied material that was changed afterwards');
   /* (a material made of another, cabKit.js cabFinish: { m: that one }, once for each name it has) */

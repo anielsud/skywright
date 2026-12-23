@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
-const { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
-export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/parts.bin.gz', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
+export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/parts.bin.gz', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -16,8 +16,22 @@ function apart(a, b, at = '') {
 }
 // (how a node is turned as a quaternion: which of the two the file says can hang on that last bit)
 const turned = (N) => N.map(({ r, ...d }) => { if (r) { const o = new THREE.Object3D(); o.rotation.set(...r); d.q = o.quaternion.toArray(); } return d; });
+// a part out to a .glb and in again (tools/models/made.mjs): as it was; then with what a 3D tool may do to it
+async function madeCase() {
+  const { toGlb, fromGlb } = await import('../models/made.mjs'), { readGlb, writeGlb } = await import('../models/glb.mjs'), color = COLORS[1], out = [], check = (name, ok, why = '') => out.push({ name: `a part in a 3D tool: ${name}`, ok: !!ok, why });
+  for (const id of ['ck_heli', 'b_fork_road', 'fus_truck']) { const A = describe(MODELS[id](color, 2), color, (v) => v), B = describe(fromGlb(MODELS[id](color, 2), toGlb(MODELS[id](color, 2), color), color), color, (v) => v); check(`${id} comes back as it went`, !(apart(A.nodes, B.nodes) || apart(A.geos, B.geos) || apart(A.mats, B.mats)), apart(A.nodes, B.nodes) || apart(A.geos, B.geos) || apart(A.mats, B.mats)); }
+  const edit = (id, f) => { const { nodes, paints } = readGlb(toGlb(MODELS[id](color, 2), color)); f(nodes, paints); return fromGlb(MODELS[id](color, 2), writeGlb(nodes, paints), color); };
+  const box = { geometry: new THREE.BoxGeometry(0.1, 0.1, 0.1), materials: ['My red'] }, was = MODELS.b_fork_road(color, 2);
+  const got = edit('b_fork_road', (N, P) => { P['My red'] = P['M.steel().001'] = { color: [1, 0, 0, 1], metalness: 0.2, roughness: 0.4 }; N.push({ name: 'badge', parent: 0, matrix: new THREE.Matrix4().makeTranslation(0, 1, 0).toArray(), mesh: box }); const m = N.find((n) => n.mesh && n !== N.at(-1)); m.matrix = new THREE.Matrix4().makeTranslation(0.5, 0, 0).multiply(new THREE.Matrix4().fromArray(m.matrix)).toArray(); m.mesh.materials = ['M.steel().001']; });
+  const L = []; got.traverse((o) => L.push(o)); const badge = L.find((o) => o.name === 'badge'), first = L.find((o) => o.isMesh);
+  check('a new piece, in a paint of its own', badge?.parent === got && badge.position.y === 1 && badge.material.color.getHex() === 0xff0000 && badge.material.roughness === 0.4);
+  const w0 = []; was.traverse((o) => w0.push(o)); const f0 = w0.find((o) => o.isMesh); check('a piece moved, in one of the game\'s materials', Math.abs(first.position.x - f0.position.x - 0.5) < 1e-6 && first.material === M.steel()); check('the game still knows its wheel', Object.keys(got.userData).join() === Object.keys(was.userData).join());
+  let said = ''; try { edit('b_fork_road', (N) => { const i = N.findIndex((n) => /^0\b/.test(n.name)); N[i].name = 'part'; }); } catch (e) { said = e.message; } check('a part without its first piece is refused', /starts with 0/.test(said), said);
+  return out;
+}
 export async function runCase(c) {
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
+  if (c.id === 'a 3D tool') return madeCase();
   const bad = []; let n = 0;
   for (const color of COLORS) for (const detail of [0, 1, 2]) {
     const A = describe(PARTS[c.id].build(color, { detail }), color, (v) => v), B = describe(MODELS[c.id](color, detail), color, (v) => v), w = apart(turned(A.nodes), turned(B.nodes), 'node') || apart(A.geos, B.geos, 'shape'); n += A.nodes.length;
