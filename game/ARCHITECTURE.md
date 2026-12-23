@@ -113,8 +113,11 @@ Order, each one shipped by itself:
    move whole.)
    Left in the render core until it is next built: its own copy of the city's levels (`gfx/core/citylod.inl`, `LOD_*`,
    `gfx.js lod*`, `gfx/test/order.html` part 7), which nothing in the game calls now.
-   Your own vehicle's drawing waits for stored parts: its part tree is three.js objects until then, and moving only the
-   drawing would copy that tree over every frame.
+   A vehicle in flight, yours and the other players': `kern/craft.h` holds its tree of pieces and what moves each (hinges,
+   propellers, wheels, legs, doors, a bike's fork and arm, a car's links and axles), reads the vehicle's own block of numbers
+   and writes the renderer's table of parts, all in one call a frame. The page still places what draws itself (crew, lamps,
+   flames, discs, clipped legs) and says what is seen. The hangar and the wind tunnel still move their three.js objects in
+   JavaScript (`planeDetail.js updateDetail`, `acBatch.js syncBatch`) until they take the same tree.
 
 ## Order
 

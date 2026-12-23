@@ -3,19 +3,20 @@
 // kern/flight.h, stepped through flightK.js: once a frame, and the events it hands back are played out here (happened()).
 import * as THREE from 'three';
 import { simplifyGeometry } from './meshSimplify.js';
-import { batchAircraft, syncBatch, unbatchAircraft } from './acBatch.js';
+import { batchAircraft, unbatchAircraft } from './acBatch.js';
+import { CraftK } from './craftK.js';
 import { prepInterior } from './interiorDraws.js';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from './design.js';
 import { M } from './materials.js';
 import { clamp, lerp } from './noise.js';
 import { keepHeatPatch } from './sonic.js';
-import { assemble, updateDetail, mergeStatic } from './planeDetail.js';
+import { assemble, updateCrew, mergeStatic } from './planeDetail.js';
 import * as FK from './flightK.js';
 import { SURF } from './worldK.js';
 import { detectBike } from './bike.js';
 import { buildStations, showStation } from './stations.js';
-import { detectBoat, boatVisuals } from './boat.js';
+import { detectBoat } from './boat.js';
 import { driveMode } from './drive.js';
 import { bakeCabinLight, keepCabinPatch } from './cabinLight.js';
 
@@ -402,7 +403,7 @@ export class Aircraft {
     const wW = W.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4));
     this.root.quaternion.copy(Q); this.root.position.copy(com).negate().applyQuaternion(Q).add(X); this.root.updateMatrixWorld(true); // (the vehicle where it was: Debris keeps its meshes' world places)
     const deb = new Debris(objs, c, v, wW, mass, hull, { burning: why === 'wreck' && burning ? burning : burning * 0.5, smoking: 1, name: names[0] });
-    syncBatch(this.batch, true); // its meshes left the plane: they draw themselves again (now, even if the plane is gone)
+    this.craft?.check(true); // its meshes left the plane: they draw themselves again (now, even if the plane is gone)
     const how = FK.CAUSE[a[19]], cause = !how ? this.cause && { ...this.cause } : how === 'overload' ? { why: how, g: a[20] } : how === 'scrape' ? { why: how, impact: a[20] } : { why: how, impact: a[20], [how === 'hit' ? 'thr' : 'limit']: a[21], surf: SURF[a[22]], stunt: !!a[23] };
     this.emit('debris', { debris: deb, why, names, ids: L.map((k) => this.parts[k].p.id), pos: c.clone(), speed: v.length(), cause });
     if (why !== 'wreck') { this.emit('msg', { text: `${names[0]} ${why === 'gear' ? 'snapped off' : 'broke off'}!`, bad: true }); this.onBreak?.(this.parts[L[0]].i); } // (onBreak: the other players told, net.js)
@@ -434,39 +435,14 @@ export class Aircraft {
     const tgt = this.gearDown ? 1 : 0;
     this.gearT += clamp(tgt - this.gearT, -dt / 3, dt / 3);
     for (const p of this.parts) {
-      if (!p.alive) continue;
-      for (const s of p.surfaces) if (s.ctrlObj) s.ctrlObj.rotation.x = lerp(s.ctrlObj.rotation.x, s.delta, Math.min(1, dt * 12));
-      const e = p.engine;
-      if (e) {
-        if (e.prop) {
-          const rps = e.type === 'prop' ? (e.rpm / 60) : e.type === 'rotor' ? e.rpm / 300 * (e.spoolT || 0) : e.type === 'tailrotor' ? e.rpm / 60 * (e.spoolT || 0) : 0;
-          e.angle += rps * Math.PI * 2 * dt * e.spinDir * (e.sound === 'electric' ? 0.3 : 1);
-          e.prop.userData.spinner.rotation.z = e.angle;
-          const fast = e.type === 'rotor' || e.type === 'tailrotor' ? clamp((e.spoolT || 0) * 1.2 - 0.2, 0, 1) : clamp((e.rpm - 500) / 1200, 0, 1);
-          e.prop.userData.disc.material.opacity = 0;
-          e.prop.userData.spinner.visible = true;
-          if (!e.discMat) { e.discMat = e.prop.userData.disc.material.clone(); e.prop.userData.disc.material = e.discMat; }
-          e.discMat.opacity = fast * 0.14;
-          e.prop.userData.spinner.children.forEach((c) => (c.visible = fast < 0.85 || Math.random() < 0.3));
-        }
-        if (e.fan) e.fan.rotation.z += (e.spoolT * 40 + 0.5) * dt;
-        if (e.flame) {
-          const on = e.type === 'rocket' ? (e.burning ? 1 : 0) : e.abOn ? 1 : 0;
-          const flick = 0.85 + Math.random() * 0.3;
-          e.flame.material.opacity = lerp(e.flame.material.opacity, on * 0.75 * flick, Math.min(1, dt * 10));
-          e.flameCore.material.opacity = lerp(e.flameCore.material.opacity, on * 0.9 * flick, Math.min(1, dt * 10));
-          e.flame.scale.set(1, 0.8 + on * 0.3 * flick, 1);
-          e.flame.visible = e.flame.material.opacity > 0.02; e.flameCore.visible = e.flame.visible;
-        }
-      }
-      if (p.gear) {
-        if (p.gear.retract && p.gear.strut) this.animateRetract(p);
-        const w = p.gear.wheels[0];
-        if (p.gear.wheelObj && !w.float) {
-          p.gear.wheelObj.position.y = (-w.len + w.comp) / w.ls;
-          p.gear.wheelObj.children.forEach((c) => { if (!p.d.gear.wheels) c.rotation.x = -(w.spin || 0); });
-          if (w.steer) p.gear.wheelObj.rotation.y = this.steerAngle(w) * (p.p.mirror ? -1 : 1); // (a mirrored part's local frame is flipped)
-        }
+      if (!p.alive) continue; const e = p.engine;
+      if (e?.flame) {
+        const on = e.type === 'rocket' ? (e.burning ? 1 : 0) : e.abOn ? 1 : 0;
+        const flick = 0.85 + Math.random() * 0.3;
+        e.flame.material.opacity = lerp(e.flame.material.opacity, on * 0.75 * flick, Math.min(1, dt * 10));
+        e.flameCore.material.opacity = lerp(e.flameCore.material.opacity, on * 0.9 * flick, Math.min(1, dt * 10));
+        e.flame.scale.set(1, 0.8 + on * 0.3 * flick, 1);
+        e.flame.visible = e.flame.material.opacity > 0.02; e.flameCore.visible = e.flame.visible;
       }
       if (p.light?.bulb && p.light.type === 'nav') {
         const strobe = p.light.color === 0xffffff;
@@ -475,20 +451,22 @@ export class Aircraft {
       }
     }
     if (this.landingLight) this.landingLight.intensity = env.night ? 4000 : 0;
-    if (!HEADLESS.on) updateDetail(this, dt); // gear doors, slats, spoilers
-    if (this.isBoat) boatVisuals(this);
     if (this.normalsDirty) {
       this.normalsDirty = false;
       this.root.traverse((o) => { if (o.isMesh && o.userData.dirtyNormals) { o.geometry.computeVertexNormals(); o.userData.dirtyNormals = false; } });
     }
-    // draw-call batching (acBatch.js): built on the first visual frame (after SonicFX's heat copies), then kept in sync
+    if (!this.craft) this.toDraw(); // (on the first visual frame: after SonicFX's heat copies)
+    this.craft.step(dt); if (!HEADLESS.on) updateCrew(this, dt); this.craft.placed();
+  }
+  // made ready to draw: its meshes in batches (acBatch.js; interior: fewer draws, its shadows only from the cockpit, interiorDraws.js),
+  // and its tree of pieces, all that moves on it, in compiled code (craftK.js)
+  toDraw() {
+    for (const p of this.parts) if (p.alive) { if (p.gear?.retract && p.gear.strut) this.foldable(p); if (p.engine?.prop) { const d = p.engine.prop.userData.disc; d.material = p.engine.discMat = d.material.clone(); } }
     if (this.batchOff !== true) {
-      try {
-        if (!this.batch) { try { this.interiorStats = prepInterior(this); } catch (err) { console.warn('interiorDraws', err); } this._insideView = undefined; this.batch = batchAircraft(this); } // (interior: fewer draws, its shadows only from the cockpit; interiorDraws.js)
-        else syncBatch(this.batch);
-      }
-      catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
+      try { this.interiorStats = prepInterior(this); } catch (err) { console.warn('interiorDraws', err); }
+      this._insideView = undefined; try { this.batch = batchAircraft(this); } catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
     }
+    this.craft = new CraftK(this);
   }
 
   // The interior's shadows (interiorDraws.js) only while the camera is in the cockpit: from outside they fall behind the
@@ -500,22 +478,11 @@ export class Aircraft {
 
   // Retractable gear folds into the body: main legs swing inwards (towards the centreline), nose/centre legs
   // forwards, and everything above the attachment point is clipped so nothing pokes through the wing.
-  animateRetract(p) {
-    const g = p.gear, up = 1 - this.gearT;
-    if (!g.clip) {
-      g.clip = new THREE.Plane();
-      g.strut.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.clippingPlanes = [g.clip]; o.material.clipShadows = true; } });
-      const xw = p.p.pos[0], centre = Math.abs(xw) < 0.35 || p.d.gear.steer;
-      g.fold = centre ? { axis: 'x', sign: p.d.gear.steer ? 1 : -1 } : { axis: 'z', sign: -Math.sign(xw) * (p.p.mirror ? -1 : 1) };
-    }
-    g.strut.rotation.x = g.strut.rotation.z = 0;
-    g.strut.rotation[g.fold.axis] = up * (Math.PI / 2) * g.fold.sign;
-    g.strut.visible = this.gearT > 0.02;
-    // clip plane at the skin: keep only what hangs below the attachment point (in world space)
-    p.obj.updateMatrixWorld();
-    const n = new THREE.Vector3(0, -1, 0).transformDirection(p.obj.matrixWorld), o = new THREE.Vector3(0, -0.03, 0).applyMatrix4(p.obj.matrixWorld);
-    g.clip.setFromNormalAndCoplanarPoint(n, o);
-    if (this.gearT > 0.999) g.clip.constant = 1e6; // fully down: no clipping
+  foldable(p) {
+    const g = p.gear; g.clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
+    g.strut.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.clippingPlanes = [g.clip]; o.material.clipShadows = true; } });
+    const xw = p.p.pos[0], centre = Math.abs(xw) < 0.35 || p.d.gear.steer;
+    g.fold = centre ? { axis: 'x', sign: p.d.gear.steer ? 1 : -1 } : { axis: 'z', sign: -Math.sign(xw) * (p.p.mirror ? -1 : 1) };
   }
   // Cockpit views (stations.js): one per seat, built from the assembled meshes the first time they are asked for.
   get stations() { return this._stations || (this._stations = buildStations(this)); }

@@ -306,6 +306,11 @@ export function batchAircraft(ac) {
 const STILL = 30;
 // (B.moved: the parts whose pose or visibility changed since its drawer last took them, src/gfx/layers/vehicle.js; each once)
 const tell = (B, e) => { if (!e.told) { e.told = true; B.moved.push(e); } };
+// B's entry k: gone from under the root, or its material or shape changed underneath: it draws itself again
+export function evict(B, k) {
+  const E = B.entries, e = E[k], o = e.o; if (o.material === e.mat && o.geometry === e.geo && o.geometry.attributes.position.version === e.ver) { let q = o; while (q && q !== B.root) q = q.parent; if (q) return false; }
+  e.batch.setVisibleAt(e.id, false); tell(B, e); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
+}
 export function syncBatch(B, full = false) {
   if (!B) return;
   const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert(); (B.at ||= new Float64Array(16)).set(root.matrixWorld.elements); /* (at: where the root was: everything under it stands so) */
@@ -313,11 +318,8 @@ export function syncBatch(B, full = false) {
   for (let k = E.length - 1; k >= 0; k--) {
     const e = E[k], o = e.o;
     if (!full && e.still > STILL && (k + fr) & 3) continue;
-    let vis = true, under = false;
-    for (let q = o; q; q = q.parent) { if (q === root) { under = true; break; } if (!q.visible) vis = false; }
-    if (!under || o.material !== e.mat || o.geometry !== e.geo || o.geometry.attributes.position.version !== e.ver) { // changed underneath: it draws itself again
-      e.batch.setVisibleAt(e.id, false); tell(B, e); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); continue;
-    }
+    if (evict(B, k)) continue;
+    let vis = true; for (let q = o; q !== root; q = q.parent) if (!q.visible) vis = false;
     // (only what changed: each write marks the batch's whole matrix texture for upload, and most of a plane never moves
     // on it, #469; a pose within 1e-6 of the last kept)
     let moved = vis !== e.vis; if (moved) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); }

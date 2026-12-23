@@ -953,18 +953,20 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   const V = S0(ctx), g = ctx.gfx, F = ctx.flight;
   let b = V.built;
   if (b && (b.ac !== ac || b.B !== (ac?.batch || NO_BATCH) || b.nb !== ac?.batch?.batches.length || b.mode !== VEH.mode || b.lean0 !== LEAN.on || b.stale)) { drop(ctx, b); V.built = b = null; }
-  if (!b && (ac?.batch || (hangar && ac?.root))) { b = V.built = build(ctx, ac, hangar); b.nb = ac.batch?.batches.length; b.sig = b; /* (a new build looks for its loose meshes at once) */ }
+  if (!b && (ac?.batch || (hangar && ac?.root))) { ac.craft?.settle(); b = V.built = build(ctx, ac, hangar); b.nb = ac.batch?.batches.length; b.sig = b; /* (a new build looks for its loose meshes at once) */ }
   if (!b) return;
   const root = ac.root, on = ctx.on && shown(root) && (!hangar || hangar.on !== false), camMask = camera?.layers?.mask ?? 1;
   if (b.leanQ?.length) leanStep(ctx, b);
   // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part: the parts it moved since the last frame
   const T = b.table, mv = b.B.moved || [], n0 = mv.length;
-  if (b.fresh) { b.fresh = false; for (const it of b.items) for (const r of it.ranges) partRow(b, it, r.id); g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; }
+  const C = ac.craft; /* (a vehicle in flight: its table is written in compiled code, craftK.js) */
+  if (C) { if (b.fresh) { b.fresh = false; C.slots((e) => { const it = b.itemOf.get(e.batch); return it ? it.base + e.id : -1; }, PER_ROW, b.tw, T.length); } const sent = !C.changed; b.table = C.table(); if (!sent) { g.textureData(b.tableId, b.table, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; } }
+  else if (b.fresh) { b.fresh = false; for (const it of b.items) for (const r of it.ranges) partRow(b, it, r.id); g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; }
   else if (n0) { let any = false; for (const e of mv) { const it = b.itemOf.get(e.batch); if (it && partRow(b, it, e.id)) any = true; } if (any) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; } }
   for (const e of mv) e.told = false; mv.length = 0;
   // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
   /* (everything under the root stands where syncBatch put it, unless the root moved since) */
-  root.updateWorldMatrix(true, false); if (hangar || !b.B.at || !root.matrixWorld.elements.every((v, i) => v === b.B.at[i])) root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
+  root.updateWorldMatrix(true, false); if (C) C.walk(); else if (hangar || !b.B.at || !root.matrixWorld.elements.every((v, i) => v === b.B.at[i])) root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
   const ds = b.dl ||= [], vis = b.vl ||= []; ds.length = vis.length = 0; let k = 0;
   const RM = F32(rm.elements), look = !!hangar || (V.frames & 7) === 0; /* (RM: once, as the record has it: a copy from a plain array for each drawable was half of this function) */
   for (const it of b.items) {
@@ -973,9 +975,10 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
     const L = it.lean, leanOn = !!L, hot = !!L?.heatD && L.heat.value > 150;
     if (L && look && !asBaked(L.snap, it.batch.material, L.kind)) b.stale = true; /* (a colour or finish the bake took changed: made again next frame) */
     it.ds.forEach((d, j) => {
-      if (it.ds.length > 1) { const r = it.ranges[j]; P.fromArray(it.batch._matricesTexture.image.data, r.id * 16); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
+      const own = it.ds.length > 1, r = it.ranges[j], row = it.base + r?.id, q = ((row % PER_ROW) * REC + Math.floor(row / PER_ROW) * b.tw) * 4; /* (a part drawn by itself: from its row) */
+      if (own) { P.fromArray(b.table, q); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
       else b.m16.set(RM, k * 16);
-      ds.push(d); vis.push(bv && !leanOn && (it.ds.length === 1 || !!it.batch._instanceInfo[it.ranges[j].id]?.visible)); k++;
+      ds.push(d); vis.push(bv && !leanOn && (!own || b.table[q + 15] !== 0)); k++;
     });
     if (L) for (const p of L.ds) { b.m16.set(RM, k * 16); ds.push(p.d); vis.push(bv && leanOn && p.n > 0); k++; }
     if (L?.heatD) { b.m16.set(RM, k * 16); ds.push(L.heatD.d); vis.push(bv && hot && L.heatD.n > 0); k++; if (hot) heatParams(ctx, L.heatD.I); }

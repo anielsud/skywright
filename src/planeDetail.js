@@ -242,24 +242,30 @@ function specificForce(ac, dt) {
 function crewForce(r, gW) { if (!gW) return null; r.root.getWorldQuaternion(_gq).invert(); return gW.clone().applyQuaternion(_gq); }
 
 // ---------- per-frame visual hook (flight and remote planes) ----------
-// Called at the end of Aircraft.updateVisuals: gear doors follow gearT, slats ride out with the flaps, spoilers rise
-// with roll (on the wing whose aileron goes up) and on the ground after landing, gear forks follow the wheels.
+// The crew at the controls (called by Aircraft.updateVisuals, and by updateDetail).
+export function updateCrew(ac, dt) {
+  const D = ac.root.userData.detail; if (!D) return false; let crewMoving = false;
+  const gW = specificForce(ac, dt); // (what the seat pushes the crew with, world frame, in g: they sway against it)
+  const pose = D.lod?.poseLod ? D.lod.crewPose(dt) : { dt, coarse: false }; if (!pose) return false; // (other players' crews: less often far away, not at all unseen)
+  for (const p of ac.parts) {
+    const u = p.obj.userData; if (!p.alive || !u.crew) continue;
+    const c = ac.ctl, steer = ac.isCar && ac.steerAngle ? ac.steerAngle() * 2.6 : ac.crewSteer ?? 0;
+    for (const r of u.crew) { r.rig.coarse = pose.coarse; if (r.update({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: c.throttle, steer, gf: crewForce(r, gW), ...(r.bars ? riderInput(ac, r) : null) }, pose.dt)) crewMoving = true; }
+  }
+  return crewMoving;
+}
+// The hangar's preview: gear doors follow gearT, slats ride out with the flaps, spoilers rise with roll (on the wing whose
+// aileron goes up) and on the ground after landing, gear forks follow the wheels. (In flight kern/craft.h does this.)
 export function updateDetail(ac, dt) {
   const D = ac.root.userData.detail; if (!D) return;
   for (const dd of D.doors) setDoors(dd, ac.gearT);
   const k = Math.min(1, dt * 4), spd = ac.v?.length?.() || 0;
-  let crewMoving = false;
   bikeSync(ac); // bike forks steer and slide, swingarms swing (before the riders reach for the bars)
-  const gW = specificForce(ac, dt); // (what the seat pushes the crew with, world frame, in g: they sway against it)
-  const pose = D.lod?.poseLod ? D.lod.crewPose(dt) : { dt, coarse: false }; // (other players' crews: less often far away, not at all unseen)
+  const crewMoving = updateCrew(ac, dt);
   const ground = ac.onGround && (ac.ctl.throttle || 0) < 0.1 && spd > 6 ? 1 : 0;
   for (const p of ac.parts) {
     if (!p.alive) continue;
     const u = p.obj.userData;
-    if (u.crew && pose) {
-      const c = ac.ctl, steer = ac.isCar && ac.steerAngle ? ac.steerAngle() * 2.6 : ac.crewSteer ?? 0;
-      for (const r of u.crew) { r.rig.coarse = pose.coarse; if (r.update({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: c.throttle, steer, gf: crewForce(r, gW), ...(r.bars ? riderInput(ac, r) : null) }, pose.dt)) crewMoving = true; }
-    }
     if (u.wheelsFixed && u.wheels) { u.wheelsFixed.position.copy(u.wheels.position); u.wheelsFixed.rotation.y = u.wheels.rotation.y; }
     if (u.spike) u.spike.position.z = RAMJET.spikeTravel * smooth(clamp(((ac.mach || 0) - 1.6) / 1.6, 0, 1)); // inlet spike: locked forward to Mach 1.6, fully back by 3.2
     if (u.slats) { const t = ac.flaps > 0 ? 1 : 0; for (const s of u.slats) { s.t = lerp(s.t || 0, t, k * 0.6); s.obj.position.set(0, -0.022 * s.chord * s.t, -0.05 * s.chord * s.t); } }
