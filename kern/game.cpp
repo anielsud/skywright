@@ -6,6 +6,7 @@
 #include "flight.h"
 #include "traffic.h"
 #include "movers.h"
+#include "craft.h"
 #include "people.h"
 #include "stream.h"
 #include "land.h"

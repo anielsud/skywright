@@ -119,8 +119,3 @@ export function detectBoat(ac) {
     cH: 2 * 0.45 * Math.sqrt(RHO * G * ac.mass / Math.max(0.5, Awp)), // heave damping per m² of wet bottom (ζ ≈ 0.45)
   };
 }
-
-// Visual: outboards, nozzles and rudders swing with the steering (aircraft.updateVisuals).
-export function boatVisuals(ac) {
-  for (const mo of ac.boat.motors) { const s = mo.part.obj.userData.strut; if (s) s.rotation.y += (mo.steer * (mo.part.p.mirror ? -1 : 1) - s.rotation.y) * 0.3; }
-}
