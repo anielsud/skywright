@@ -5,6 +5,7 @@
 #include "woods.h"
 #include "flight.h"
 #include "traffic.h"
+#include "movers.h"
 #include "people.h"
 #include "stream.h"
 #include "grove.h"

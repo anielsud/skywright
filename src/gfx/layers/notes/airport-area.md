@@ -3,7 +3,7 @@
 From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide); continues [`traffic-airports.md`](traffic-airports.md).
 Layers: [`airportArea.js`](../airportArea.js) (`world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`,
 `world.airfield.signs`, `airport.nameBoard`, `airport.fence`) and [`airWater.js`](../airWater.js) (`traffic.birds`,
-`traffic.boats`, `traffic.balloons`, `traffic.pattern`, `traffic.heli`). Parity needs:
+`traffic.boats`, `traffic.pattern`, `traffic.heli`). Parity needs:
 [`tools/test/parity_layers/airport_area.py`](../../../../tools/test/parity_layers/airport_area.py),
 [`air_water.py`](../../../../tools/test/parity_layers/air_water.py). No existing `src/` file outside `src/gfx/layers/` is
 edited; `vehicle.js` and `buildings.js` (layers) only export helpers they already had.
@@ -27,9 +27,10 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
   transform sent when the object's matrixWorld moved (the radar turns, the sock follows the wind), the material's
   values through the kit (sent when they change: the beacon's flash, the signs' and board's night glow).
 - **Birds and sails** (InstancedMesh): one instanced drawable each (`Inst` from traffic.js), the records each frame
-  the instance matrix moved. **Boats** (one BatchedMesh, M.paint with vertex colours): vehicle_low with a part table,
-  re-sent when a boat moved (8 rows). **Balloons, pattern plane, helicopter**: every mesh under each root a drawable,
-  as `mergeByMaterial` left them (one per material).
+  the instance matrix moved. **Boats, the pattern plane and the helicopter** are moved in C++
+  (`kern/movers.h`, `src/moversK.js`). The boats: vehicle_low with a part table, a matrix a boat, written by the module and sent when one
+  moved. The other two are a `Rig` each: the layer hands over its pieces once (where each sits, what it spins with, in which form it's
+  drawn) and gets every piece's matrix a frame and whether the far form is on. Anything else made of moving pieces can use it.
 - **Programs**, chosen by the material: the town building material -> `building_low_ddn`; plain MeshStandard /
   MeshBasic (only the shared fog hook) -> `inst_std_low` (`_mask`, `_blend`); anything else (MeshPhysical, bump or
   roughness maps, shader hooks) -> vehicle.js's harvest (`vehicle_low_a`, `vehicle_low_blend`, `vehicle_low`).
@@ -53,14 +54,6 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
   planes' stand-in prisms over them). These layers send their drawables' visibility every frame (4 bytes each).
 - **Classic names.** `World.airfield.signs` is named `world.airfield.signs` by gpuBench.js ownerLabels (not by its
   `.name`); the name board, the windsock's pole and the fence are unnamed or spaced: the parity prep names them.
-- **Balloons are black in Classic.** `mergeByMaterial` drops the envelope's colour attribute and three reads a missing
-  attribute as black. The port matches it (a zero colour buffer where the material wants vertex colours and the
-  geometry has none). No location sets `loc.balloons` today; the parity shot builds them to compare them.
-- **Moving traffic in a paused shot**: the parity shot puts flocks, boats, balloons, the pattern plane and the
-  helicopter in fixed states with traffic.js's own update functions (Math.random seeded, performance.now fixed while
-  they run), fixes the lamps' clock (as vehicle.py), and aims the camera at the subject the pose names
-  (`at = [1000 + k, distance]`).
-
 ## Not ported (Classic unchanged; New mode draws nothing for these yet)
 
 - **The landside road**: ported since (#642 world rest, `airport.road` in roads.js, [world-rest.md](world-rest.md)): the

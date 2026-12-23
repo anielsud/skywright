@@ -13,7 +13,7 @@ import { isMotor } from './motorSound.js';
 // Weighted dBFS at the reference distance, sliders at 100%: car ≈-32 @10 m, truck ≈-30, train ≈-32 @30 m,
 // horn ≈-27 @80 m, bell ≈-36 @15 m, flock flaps ≈-36 @20 m, calls ≈-37 @25 m; another plane at full power ≈-33 @15 m
 // (a few dB under your own engine in the chase view).
-const LVL = { car: 1.5, truck: 2, train: 5, horn: 3.6, bell: 1.1, flock: 1.4, call: 1.1, plane: 1.4 };
+const LVL = { car: 1.5, truck: 2, flock: 1.4, call: 1.1, plane: 1.4 };
 // Ambience beds (weighted dBFS at full amount, measured over 7 s): airport ≈-40 (under an idling engine), town ≈-39 (bells to ≈-31),
 // high wind ≈-38 (gusts to ≈-33), storm wind ≈-34, canopy rain in a storm ≈-35 (on top of the existing rain bed). Nature beds sit at -41..-34.
 const AMB = { airport: 0.7, town: 0.7, high: 1, storm: 1, canopy: 0.55, cows: 1.3, city: 1.4 };
@@ -36,7 +36,7 @@ const CITY = { nyc: 1 }, LVL_SIREN = 3.5;
 // big river, ≈-42 at 150 m; ≈-37 by a small stream
 const REAL_RIVER = 0.8; // mapped real rivers carry no size: treat them as big ones
 const LVL_RIVER = 3.8, RIVER_RANGE = 450, RIVER_RINGS = [0, 25, 50, 90, 140, 210, 300, 420];
-const CAR_VOICES = 3, CAR_RANGE = 240, TRAIN_RANGE = 1600, PLANE_VOICES = 3, PLANE_RANGE = 3500, FLOCK_RANGE = 160;
+const CAR_VOICES = 3, CAR_RANGE = 240, PLANE_VOICES = 3, PLANE_RANGE = 3500, FLOCK_RANGE = 160;
 const HEAVY = { tanker: 1, garbage: 1, citybus: 1, schoolbus: 1, firetruck: 1, towtruck: 1 }; // (traffic model ids: vehicles.js)
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -87,37 +87,18 @@ export class WorldSound {
     this.low = A.ctx.createBiquadFilter(); this.low.type = 'lowshelf'; this.low.frequency.value = 160; this.low.gain.value = -8;
     this.bus = A.gain(1); this.bus.connect(this.low); this.low.connect(A.airBus);
     this.cars = Array.from({ length: CAR_VOICES }, () => new Spot(A, this.bus, 10));
-    this.train = new Spot(A, this.bus, 30); this.bell = new Spot(A, this.bus, 15);
     this.planes = Array.from({ length: PLANE_VOICES }, () => new Spot(A, A.engBus, 14)); // engines slider
     this.v = { p: new THREE.Vector3(), d: new THREE.Vector3() };
-    this.hornT = 20 + Math.random() * 20; this.crossings = this.findCrossings(); this.crossHorn = new Map();
     this.flockT = new Map();
     this.fall = new Spot(A, this.bus, 100); this.falls = this.findFalls(); this.rails = this.railPoints(); this.railHornT = 15 + Math.random() * 25;
     this.river = new Spot(A, this.bus, 50, 0.7); this.riverP = null; this.riverT = 1; this.riverOff = 0; this.lw = [0, 0, 0, 0]; // gentle roll-off on the river: it's a line of sound, not a point
   }
-  // level crossings: rail points that sit on a road (bridges excluded), as arc lengths along the train's out-and-back path
-  findCrossings() {
-    const net = this.world.net, rail = net?.rail, T = this.traffic?.vehicles?.train; if (!rail || !T) return [];
-    const cell = 20, grid = new Map(), key = (x, z) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
-    for (const rd of net.roads) rd.pts.forEach((p, i) => { if (!rd.bridge?.[i]) { const k = key(p.x, p.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); } });
-    const out = [], n = rail.pts.length;
-    rail.pts.forEach((p, i) => {
-      if (rail.bridge[i] || out.some((c) => c.p.distanceTo(p) < 120)) return;
-      const cx = Math.floor(p.x / cell), cz = Math.floor(p.z / cell);
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of grid.get(`${cx + a},${cz + b}`) || []) {
-        if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 49 && !out.some((c) => c.i === i)) out.push({ i, p: p.clone(), s: [T.path.len[i], T.path.len[2 * n - 1 - i]] });
-      }
-    });
-    return out;
-  }
-
   update(f, lp, dt, players, cockpit = false) {
     if (!this.on || !lp) return;
     this.t += dt;
     const rank = this.t - this.rankT > 0.25; if (rank) this.rankT = this.t;
     const agl = lp.y - Math.max(this.world.heightAt(lp.x, lp.z), this.world.waterLevel);
     this.updateCars(lp, rank, agl);
-    this.updateTrain(lp, dt);
     this.updatePlanes(f, lp, rank, players);
     if (rank) this.updateFlocks(lp);
     this.updateAmbience(lp, dt, agl, cockpit);
@@ -156,46 +137,13 @@ export class WorldSound {
     }
   }
 
-  // ---------- train: rumble at the nearest carriage, horn now and then and before level crossings, crossing bells ----------
-  updateTrain(lp, dt) {
-    const T = this.traffic?.vehicles?.train; if (!T) return;
-    let near = null, nd = 1e18;
-    for (const m of T.cars) { const q = m.position, dd = (q.x - lp.x) ** 2 + (q.y - lp.y) ** 2 + (q.z - lp.z) ** 2; if (dd < nd) { nd = dd; near = q; } }
-    const dist = Math.sqrt(nd), moving = Math.min(1, T.v / 25);
-    if (dist < TRAIN_RANGE && T.v > 0.5) {
-      if (!this.train.on) this.train.start(['train_rumble']);
-      this.train.place(near, lp); this.train.rate(0.65 + 0.4 * moving);
-      this.train.level(LVL.train * (0.25 + 0.75 * moving) * (1 - smooth(TRAIN_RANGE * 0.7, TRAIN_RANGE, dist)), 0.3);
-    } else if (this.train.on) this.train.release();
-    const loco = T.cars[0].position, ld = loco.distanceTo(lp);
-    // level crossings: horn on the approach (long, long, short, long), bell while the train is close to it
-    let bellAt = null, bellAmt = 0;
-    for (const c of this.crossings) {
-      const ahead = Math.min(...c.s.map((s) => (s - T.s + T.path.total) % T.path.total));
-      const near2 = Math.min(ahead, c.p.distanceTo(loco));
-      if (near2 < 260) { const a = 1 - near2 / 260; if (a > bellAmt) { bellAmt = a; bellAt = c.p; } }
-      if (ahead > 80 && ahead < 260 && T.v > 3 && ld < TRAIN_RANGE && this.t - (this.crossHorn.get(c) ?? -99) > 40) { this.crossHorn.set(c, this.t); this.horn(loco, lp, [0, 1.6, 3.2]); }
-    }
-    if (bellAt && bellAt.distanceTo(lp) < 600) {
-      if (!this.bell.on) this.bell.start(['train_bell']);
-      this.bell.place(bellAt, lp); this.bell.level(LVL.bell * Math.min(1, bellAmt * 2.5), 0.3);
-    } else if (this.bell.on) this.bell.release();
-    // and now and then out on the line
-    this.hornT -= dt;
-    if (this.hornT < 0) { this.hornT = 35 + Math.random() * 40; if (ld < TRAIN_RANGE && T.v > 5) this.horn(loco, lp, Math.random() < 0.5 ? [0] : [0, 1.5]); }
-  }
-  horn(pos, lp, times) {
-    const d = pos.distanceTo(lp);
-    for (const t of times) this.shotAt('train_horn', pos, lp, { gain: LVL.horn, ref: 80, delay: t + d / 343, rate: 0.97 + Math.random() * 0.05 });
-  }
-
   // ---------- other planes: remote players, the circuit plane and the shuttle helicopter, with the recorded engine layers ----------
   updatePlanes(f, lp, rank, players) {
     if (rank) {
       const list = [];
       for (const pl of players || []) { const ac = pl.remote?.ac; if (ac && !ac.dead && ac.root.visible) list.push({ key: pl, pos: ac.x, ...this.remoteEngine(ac) }); }
-      const P = this.traffic?.pattern; if (P) list.push({ key: P, pos: P.obj.position, kind: 'piston', n: 0.62, count: 1 });
-      const H = this.traffic?.heli; if (H) list.push({ key: H, pos: H.g.position, kind: SAMPLE_ENGINES.rotor ? 'rotor' : 'turboprop', n: 0.75, count: 1 });
+      const P = this.traffic?.pattern; if (P) list.push({ key: P, pos: P.pos, kind: 'piston', n: 0.62, count: 1 });
+      const H = this.traffic?.heli; if (H) list.push({ key: H, pos: H.pos, kind: SAMPLE_ENGINES.rotor ? 'rotor' : 'turboprop', n: 0.75, count: 1 });
       const near = list.filter((x) => x.kind && x.pos.distanceTo(lp) < PLANE_RANGE).sort((a, b) => a.pos.distanceTo(lp) - b.pos.distanceTo(lp)).slice(0, PLANE_VOICES);
       for (const s of this.planes) if (s.owner && !near.some((x) => x.key === s.owner.key && x.kind === s.owner.kind)) s.release();
       for (const x of near) {
@@ -423,7 +371,7 @@ export class WorldSound {
 
   dispose() {
     if (!this.on) return; this.on = false;
-    for (const s of [...this.cars, ...this.planes, this.train, this.bell, this.fall, this.river]) s.dispose();
+    for (const s of [...this.cars, ...this.planes, this.fall, this.river]) s.dispose();
     for (const b of Object.values(this.beds || {})) { this.A.set(b.g.gain, 0, 0.05); setTimeout(() => { try { b.src.stop(); b.g.disconnect(); } catch { /* gone */ } }, 300); }
     this.A.set(this.bus.gain, 0, 0.05); setTimeout(() => { try { this.bus.disconnect(); } catch { /* gone */ } }, 300);
   }

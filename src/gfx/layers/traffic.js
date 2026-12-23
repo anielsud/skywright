@@ -8,8 +8,8 @@
 //                      shape whose records are as they were is not sent again. Draws = the shapes in view this frame.
 //                      Culling box per drawable: round its records. The contact shadows: one more shape. The lights: one
 //                      points mesh, the first `n` slots rewritten each frame, its draw range.
-//     traffic.signals  the four InstancedMeshes (poles, arms, heads, lamps): one instanced drawable each, records sent
-//                      when signals.js marked them (needsUpdate: version), the lamps' colours from its instanceColor.
+//     traffic.signals  the poles, arms, heads and lamps: one instanced drawable each, their records the module's
+//                      (kern/movers.h Lights), sent when it changed them.
 // Materials: gfx/materials/inst_std_low.mat (_mask: the cars, alpha test; _blend: the blobs; plain: the signals) and
 //   lamp_pts_low.mat (the lights). Frame-wide values from the core's global slots; per instance only what the three
 //   material holds, sent when it changes (groundKit.js set).
@@ -212,23 +212,16 @@ registerLayer({
 function signalsUpdate(ctx) {
   const S = ctx.S, sig = ctx.flight.traffic?.vehicles?.signals, t0 = performance.now(), W = ctx.flight.world;
   if (sig !== S.sig) { if (S.parts) kill(ctx, S.parts.map((P) => P.inst), S.parts.map((P) => P.inst.mesh)); S.parts = null; S.sig = sig; }
-  if (!sig?.heads) return;
+  if (!sig?.K) return;
   const on = ctx.on && shownGroup(ctx.flight.traffic.vehicles.group) && !W.high; let bytes = 0;
-  if (!S.parts) S.parts = [sig.poles, sig.arms, sig.heads, sig.lamps].map((o) => {
-    const L = stdLayout(o.geometry), ix = indexOf(o.geometry);
-    const mesh = ctx.mesh({ ...L, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(o.geometry) });
-    const mi = ctx.instance(S.mat); o.geometry.boundingSphere || o.geometry.computeBoundingSphere();
-    return { o, inst: new Inst(ctx, mesh, mi, { r: o.geometry.boundingSphere.radius + o.geometry.boundingSphere.center.length(), tris: ix.length / 3 }), mv: -1, cv: -1, on: null };
+  if (!S.parts) S.parts = sig.parts.map(({ geometry: g, material, lit }) => {
+    const ix = indexOf(g), mesh = ctx.mesh({ ...stdLayout(g), indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(g) }), mi = ctx.instance(S.mat); g.boundingSphere || g.computeBoundingSphere();
+    return { material, lit, inst: new Held(ctx, mesh, mi, { r: g.boundingSphere.radius + g.boundingSphere.center.length(), tris: ix.length / 3 }) };
   });
-  for (const P of S.parts) {
-    const o = P.o, I = P.inst, vis = on && o.visible, n = vis ? o.count : 0, mv = o.instanceMatrix.version, cv = o.instanceColor?.version ?? 0;
-    const dirty = mv !== P.mv || cv !== P.cv || vis !== P.on;
-    if (dirty) { I.begin(); const m = o.instanceMatrix.array, c = o.instanceColor?.array;
-      for (let i = 0; i < n; i++) if (c) I.add(m, i * 16, c[i * 3], c[i * 3 + 1], c[i * 3 + 2]); else I.add(m, i * 16);
-      P.mv = mv; P.cv = cv; P.on = vis; }
-    stdParams(ctx.kit, I.mi, o.material, ctx.white, { instColor: !!o.instanceColor });
-    bytes += I.send(dirty);
-  }
+  const I = sig.K.info; S.parts.forEach((P, k) => {
+    if (!on) { P.inst.none(); return; } stdParams(ctx.kit, P.inst.mi, P.material, ctx.white, { instColor: P.lit });
+    bytes += P.inst.give(sig.K.records(k, I), I[k * 9 + 1], I[k * 9 + 2] !== 0, I, k * 9 + 3); I[k * 9 + 2] = 0; /* (sent) */
+  });
   S.bytes += bytes; S.lastBytes = bytes; S.ms += performance.now() - t0; S.frames++;
 }
 registerLayer({

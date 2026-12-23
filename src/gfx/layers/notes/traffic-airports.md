@@ -25,8 +25,8 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
 - **Blobs**: one instanced drawable (the InstancedMesh's matrices), blended, polygon offset (-2, -2) from the three
   material, blend order 0 (renderOrder -1: first of the blended draws). **Lights**: one points mesh; vehicles.js packs
   the lit slots first, so each frame only `drawRange.count` positions and colours are sent, and the draw range set.
-- **Signals**: the core's instancing, one drawable per InstancedMesh (poles, arms, heads, lamps); records sent only when
-  signals.js marks them (`instanceMatrix` / `instanceColor` version), the lamps' colour from `instanceColor`.
+- **Signals**: the core's instancing, one drawable each for poles, arms, heads and lamps. Which crossroads are near and the records
+  are the module's (`kern/movers.h` Lights): all dealt again when the camera has moved 60 m, between only a changed head's three lamps.
 - **The airfield's paint**: one drawable per decal plane (runway strips, shoulders, taxiway, connectors, apron, the
   shoulders and blast pads of airportGround.js), `inst_std_low` with one instance (an identity record) and the plane's
   matrixWorld; polygon offset (-1, -6 / -4) from the three material. The apron's night glow is its emissive map.
@@ -67,6 +67,6 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
 ## Not ported here
 
 Ported since by P8b ([`airport-area.md`](airport-area.md)): the terminal area and its far form, the ground equipment,
-signs, name board, beacon, radar, windsock, fence, the parked planes, birds, boats, balloons, the pattern plane and the
-helicopter. Still not ported: the landing-light beams (the landside road since: world-rest.md), the train (none in NYC). Nothing needed
+signs, name board, beacon, radar, windsock, fence, the parked planes, birds, boats, the pattern plane and the
+helicopter. Still not ported: the landing-light beams (the landside road since: world-rest.md). Nothing needed
 editing in the NET_CODE files (airportGround.js, airportKit.js): the layers read their objects only.

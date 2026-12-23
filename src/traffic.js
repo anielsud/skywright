@@ -1,11 +1,13 @@
-// Living world: cars on the road, bird flocks, hot-air balloons, boats and a pattern-flying light aircraft.
+// Living world: cars on the road, bird flocks, boats, a helicopter and a pattern-flying light aircraft: what they look like, and where
+// they start. Where they go is compiled (kern/traffic.h, kern/movers.h).
 import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { partMatrix } from './design.js';
-import { mulberry32, clamp } from './noise.js';
+import { mulberry32 } from './noise.js';
 import { M } from './materials.js';
 import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
+import { MoversK, HELI, PLANE } from './moversK.js';
 import { assembleGen, kitify } from './planeDetail.js';
 import { NavLights, lightLayout, heliLamps } from './navLights.js';
 import { FarLOD, standIn, standInGen, standInMesh } from './farLod.js';
@@ -101,7 +103,6 @@ export const parkedStatic = (design) => runGen(parkedStaticGen(design));
 export const sliced = (gen, L) => { const job = () => { const t = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; return job; }; // (FB.later: the frame's share for World.later, frameBudget.js)
 
 
-const BOAT_FAR = 1500; // (m: past it a boat goes on round its circle 4 times a second, no wake: Traffic.updateBoats)
 // a flock, for what listens to it (worldsound.js): its middle, how many are left of it, and where one of those is
 class Flock {
   constructor(T, k, gull) { this.T = T; this.k = k; this.seagull = gull; this.at = new THREE.Vector3(); this.one = new THREE.Vector3(); }
@@ -112,8 +113,7 @@ export class Traffic {
   constructor(scene, world, presets) {
     this.scene = scene; this.world = world; this.group = new THREE.Group(); scene.add(this.group);
     this.r = mulberry32(world.loc.seed + 5);
-    const flocks = this.buildBirds(); this.vehicles = new Vehicles(scene, world, flocks); flocks.forEach((f, k) => this.vehicles.K.flock(k, f, f.birds)); this.buildHeli();
-    if (world.loc.balloons) this.buildBalloons();
+    const flocks = this.buildBirds(); this.vehicles = new Vehicles(scene, world, flocks); flocks.forEach((f, k) => this.vehicles.K.flock(k, f, f.birds)); this.movers = new MoversK(world); this.buildHeli();
     if (world.loc.boats) this.buildBoats();
     this.buildPatternPlane(presets);
   }
@@ -134,48 +134,9 @@ export class Traffic {
     return flocks;
   }
   birdStrikes(pos, radius) { return this.vehicles.K.strike(pos, radius); } // (where the birds were that it hit: they're gone)
-  // ---------- balloons ----------
-  buildBalloons() {
-    this.balloons = [];
-    const prof = []; for (let i = 0; i <= 16; i++) { const t = i / 16; const a = t * Math.PI; prof.push(new THREE.Vector2(Math.sin(a) * (t < 0.8 ? 9 : 9 * (1 - (t - 0.8) * 3.5)) + 0.6, -Math.cos(a) * 11)); }
-    prof[0].x = 1.5; prof.reverse();
-    const env = new THREE.LatheGeometry(prof.map((p) => new THREE.Vector2(Math.max(0.01, p.x), p.y)), 24);
-    const palettes = [[0xc8102e, 0xf2b705], [0x1d4e89, 0xf2f2ee], [0x2e6b3f, 0xe8601c], [0x7b2d8b, 0x6fb7e9], [0xf2b705, 0x1b2a41]];
-    for (let i = 0; i < 6; i++) {
-      const pal = palettes[i % palettes.length];
-      const g = env.clone(); const pos = g.attributes.position; const col = new Float32Array(pos.count * 3); const c1 = new THREE.Color(pal[0]), c2 = new THREE.Color(pal[1]);
-      for (let v = 0; v < pos.count; v++) { const ang = Math.atan2(pos.getZ(v), pos.getX(v)); const c = Math.floor((ang + Math.PI) / (Math.PI * 2) * 12) % 2 ? c1 : c2; col.set([c.r, c.g, c.b], v * 3); }
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      let b = new THREE.Group();
-      const em = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide })); em.position.y = 16; b.add(em);
-      const basket = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 1.4), new THREE.MeshStandardMaterial({ color: 0x7a5a36, roughness: 1 })); b.add(basket);
-      const burner = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), M.light(0xffa040).clone()); burner.position.y = 3; b.add(burner);
-      for (const [x, z] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 4.5), M.black()); r.position.set(x * 1.5, 2.6, z * 1.5); b.add(r); }
-      b.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      const bm = mergeByMaterial(b, (o) => o === burner); bm.add(burner); b = bm;
-      const x = (this.r() - 0.5) * 6000, z = (this.r() - 0.5) * 6000;
-      b.position.set(x, Math.max(this.world.heightAt(x, z), 0) + 250 + this.r() * 500, z);
-      b.userData = { burner, t: this.r() * 10, base: b.position.y };
-      this.group.add(b); this.balloons.push(b);
-    }
-  }
-  updateBalloons(dt) {
-    for (const b of this.balloons) {
-      b.userData.t += dt;
-      b.position.addScaledVector(this.world.windBase, dt * 0.6);
-      b.position.y = b.userData.base + Math.sin(b.userData.t * 0.1) * 30;
-      b.rotation.y += dt * 0.02;
-      b.userData.burner.visible = Math.sin(b.userData.t * 0.8) > 0.6;
-      if (b.position.length() > 9000) b.position.multiplyScalar(-0.9);
-    }
-  }
   // ---------- boats ----------
+  // (boats: { geometry: the kinds of boat there are, one after another, parts: each boat's stretch of it, material, sail }: a boat's place is its row of the movers' table)
   buildBoats() {
-    this.boats = [];
-    const hull = new THREE.LatheGeometry([new THREE.Vector2(0.01, -5), new THREE.Vector2(1.6, -3), new THREE.Vector2(1.9, 0), new THREE.Vector2(1.7, 4), new THREE.Vector2(0.01, 5)], 12);
-    hull.scale(1, 0.25, 1); hull.rotateX(Math.PI / 2); hull.scale(1, 1, 1);
-    // (all the boats one batch, their paint as vertex colours, and the sails one instanced mesh: 2 draws, not 3-5 a boat,
-    // #474. Each boat stays a Group, empty, that its batch instance follows: updateBoats)
     const part = (g, col, f) => { f(g); const c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) a.set([c.r, c.g, c.b], k * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
     const shape = (cab, mast) => mergeGeometries([
       part(new THREE.BoxGeometry(3.4, 1.4, 10), 0xf2f2ee, (g) => g.translate(0, 0.4, 0)),
@@ -184,40 +145,15 @@ export class Traffic {
       ...(mast ? [part(new THREE.CylinderGeometry(0.08, 0.1, 12), 0xdddddd, (g) => g.translate(0, 7, 0))] : []),
     ]);
     const paint = M.paint(0xffffff).clone(); paint.vertexColors = true; // (its own: a material shared with plain meshes switches programs every draw, materialMerge.js)
-    const shapes = new Map(), batch = (this.boatBatch = new THREE.BatchedMesh(8, 8 * 200, 8 * 400, paint)); batch.castShadow = true; batch.frustumCulled = false; batch.perObjectFrustumCulled = false; // (8 small boats: all drawn, the batch's draw list rebuilt only when one shows or hides, not each frame, #474)
-    const sails = (this.boatSails = new THREE.InstancedMesh(new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 3)); sails.castShadow = true; sails.count = 0; sails.frustumCulled = false;
+    const shapes = new Map(), kinds = [], parts = []; let vs = 0, is = 0;
     for (let i = 0; i < 8; i++) {
       let x, z, tries = 0;
       do { x = (this.r() - 0.5) * 12000; z = (this.r() - 0.5) * 12000; tries++; } while ((this.world.heightAt(x, z) > -8 || this.world.waterParks?.inside(x, z, 700)) && tries < 200); // (their circles keep clear of the water park)
-      const b = new THREE.Group(), cab = i % 2 ? 0x1d4e89 : 0xc8102e, mast = i % 3 === 0, key = cab + '|' + mast;
-      if (!shapes.has(key)) shapes.set(key, batch.addGeometry(shape(cab, mast)));
-      b.position.set(x, this.world.waterLevel, z);
-      b.userData = { c: new THREE.Vector3(x, 0, z), r: 150 + this.r() * 300, a: this.r() * 6.28, sp: (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), id: batch.addInstance(shapes.get(key)), sail: mast ? sails.count++ : -1 };
-      this.group.add(b); this.boats.push(b); this.placeBoat(b);
+      const cab = i % 2 ? 0x1d4e89 : 0xc8102e, mast = i % 3 === 0, key = cab + '|' + mast; let s = shapes.get(key);
+      if (!s) { const g = shape(cab, mast); shapes.set(key, (s = { vs, vc: g.attributes.position.count, is, ic: g.index.count })); vs += s.vc; is += s.ic; kinds.push(g); }
+      parts.push({ part: i, ...s }); this.movers.boat(x, z, 150 + this.r() * 300, this.r() * 6.28, (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), mast);
     }
-    this.group.add(batch, sails);
-  }
-  placeBoat(b) { // (its batch instance and sail where the Group is)
-    b.updateMatrix(); this.boatBatch.setMatrixAt(b.userData.id, b.matrix);
-    if (b.userData.sail >= 0) { this.boatSails.setMatrixAt(b.userData.sail, b.matrix); this.boatSails.instanceMatrix.needsUpdate = true; }
-  }
-  updateBoats(dt, fx, cam) {
-    for (const b of this.boats) {
-      const u = b.userData;
-      // (#469: past BOAT_FAR from the camera a boat only goes on round its circle (a few metres a frame at most, under a
-      // pixel there): no wake, no bob, and the shore looked for 4 times a second)
-      const far = cam && (b.position.x - cam.x) ** 2 + (b.position.z - cam.z) ** 2 > BOAT_FAR * BOAT_FAR;
-      let bdt = dt; if (far) { u.acc = (u.acc || 0) + dt; if (u.acc < 0.25) continue; bdt = u.acc; } u.acc = 0;
-      u.a += u.sp * bdt;
-      const nx = u.c.x + Math.cos(u.a) * u.r, nz = u.c.z + Math.sin(u.a) * u.r;
-      if (this.world.heightAt(nx, nz) > -3) { u.sp *= -1; continue; }
-      const d = new THREE.Vector3(nx - b.position.x, 0, nz - b.position.z);
-      b.position.set(nx, this.world.waterLevel + Math.sin(performance.now() / 700 + u.a) * 0.15, nz);
-      if (d.lengthSq() > 1e-6) b.rotation.y = Math.atan2(-d.x, -d.z);
-      b.rotation.z = Math.sin(performance.now() / 900 + u.r) * 0.04;
-      this.placeBoat(b);
-      if (fx && !far && Math.random() < 0.5) { const back = new THREE.Vector3(0, 0, 5).applyEuler(b.rotation).add(b.position); fx.smoke.add(back.x, this.world.waterLevel + 0.3, back.z, (Math.random() - 0.5), 0.2, (Math.random() - 0.5), 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); }
-    }
+    this.boats = { geometry: mergeGeometries(kinds), parts, material: paint, sail: { geometry: new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), material: new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }) } };
   }
   // ---------- pattern plane ----------
   buildPatternPlane(presets) {
@@ -234,22 +170,9 @@ export class Traffic {
     const lod = new FarLOD(PATTERN_FAR); lod.near.add(merged); lod.far.add(standInMesh(standIn(obj.children, obj, 0.4), this.world.windowMats[0])); lod.userData.props = props;
     const h = this.world.loc.rwyH + 320;
     const pts = [[-700, -1400], [-700, 1400], [-450, 1900], [0, 2050], [450, 1900], [700, 1400], [700, -1400], [450, -1900], [0, -2050], [-450, -1900]].map(([x, z]) => new THREE.Vector3(x - 600, h, z));
-    this.pattern = { obj: lod, curve: new THREE.CatmullRomCurve3(pts, true), t: 0, speed: 52 };
-    this.pattern.len = this.pattern.curve.getLength();
+    this.movers.circuit(new THREE.CatmullRomCurve3(pts, true)); this.pattern = { obj: lod, pos: this.movers.at[PLANE], spins: props.slice(0, 1).map((pr) => ({ o: pr.userData.spinner, axis: 2 })) };
     this.pattern.nav = new NavLights(lod, lightLayout(obj, design.parts.map((p, i) => ({ obj: obj.children[i], d: PARTS[p.id], i })), 'plane'), { phase: 0.5 }); // running lights, landing lights on in the circuit
     this.group.add(lod);
-  }
-  updatePattern(dt) {
-    const P = this.pattern; if (!P) return;
-    P.t = (P.t + (P.speed * dt) / P.len) % 1;
-    const p = P.curve.getPointAt(P.t), ahead = P.curve.getPointAt((P.t + 0.004) % 1), ahead2 = P.curve.getPointAt((P.t + 0.012) % 1);
-    const fwd = ahead.clone().sub(p).normalize();
-    const turn = new THREE.Vector3().crossVectors(fwd, ahead2.clone().sub(ahead).normalize()).y;
-    P.obj.position.copy(p);
-    P.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), fwd);
-    P.obj.rotateZ(clamp(turn * 25, -0.6, 0.6));
-    for (const pr of P.obj.userData.props) pr.userData.spinner.rotation.z += dt * 120;
-    P.nav.update(dt, { land: 1 });
   }
   // ---------- helicopter shuttling between town and airport ----------
   buildHeli() {
@@ -271,26 +194,13 @@ export class Traffic {
     for (const o of [rotor, tail]) o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
     this.group.add(lod);
     const a = new THREE.Vector3(250, W.loc.rwyH, -60), b = t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z));
-    this.heli = { g: lod, rotor, tail, a, b, t: 0, phase: 0, nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
-  }
-  updateHeli(dt) {
-    const H = this.heli; if (!H) return;
-    H.t += dt; const cycle = 120, u = (H.t % cycle) / cycle; // hover-climb-cruise-descend-sit, both ways
-    const leg = u < 0.5 ? u * 2 : (u - 0.5) * 2, from = u < 0.5 ? H.a : H.b, to = u < 0.5 ? H.b : H.a;
-    const k = Math.min(1, Math.max(0, (leg - 0.15) / 0.7)), e = k * k * (3 - 2 * k);
-    const p = from.clone().lerp(to, e); const lift = Math.sin(Math.min(1, Math.max(0, (leg - 0.05) / 0.9)) * Math.PI);
-    p.y = Math.max(this.world.sampleGrid(p.x, p.z), from.y + (to.y - from.y) * e) + 2 + lift * 160;
-    const dir = to.clone().sub(from).setY(0).normalize();
-    H.g.position.copy(p); H.g.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0); H.g.rotateX(-0.15 * Math.sin(k * Math.PI));
-    H.rotor.rotation.y += dt * (leg > 0.03 && leg < 0.97 ? 30 : 6); H.tail.rotation.x += dt * 50;
-    H.nav.update(dt, { land: p.y - this.world.sampleGrid(p.x, p.z) < 250 ? 1 : 0 }); // searchlight on near the ground
+    this.movers.heli(a, b); this.heli = { obj: lod, pos: this.movers.at[HELI], spins: [{ o: rotor, axis: 1 }, { o: tail, axis: 0 }], nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
   }
   update(dt, fx, cam) {
-    this.vehicles.update(dt, cam); this.vehicles.K.fly(dt, cam); this.updateHeli(dt);
+    this.vehicles.update(dt, cam); this.vehicles.K.fly(dt, cam);
+    const puffs = this.movers.step(dt, cam), wl = this.world.waterLevel + 0.3; if (puffs && fx) for (let k = 0; k < puffs.length; k += 4) fx.smoke.add(puffs[k], wl, puffs[k + 1], puffs[k + 2], 0.2, puffs[k + 3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); // (the boats' wakes)
+    this.heli?.nav.update(dt, { land: this.movers.land }); this.pattern?.nav.update(dt, { land: 1 }); // (the helicopter's searchlight on near the ground)
     if (cam) { this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
-    if (this.balloons) this.updateBalloons(dt);
-    if (this.boats) this.updateBoats(dt, fx, cam);
-    this.updatePattern(dt);
   }
-  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.birds.geometry.dispose(); this.birds.material.dispose(); }
+  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); this.birds.geometry.dispose(); this.birds.material.dispose(); }
 }
