@@ -25,7 +25,7 @@ class AirK {
   get heap() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.I = new Float64Array(b, this.i, this.ins.size_); this.WB = new Float64Array(b, this.w, 3); this.o = new Float64Array(b, this.O, 8); } return this; }
   // this frame's (n: its number), made for the first layer that asks. 0: the sky from the ground, 1: from high up, 2: and the land melting into the planet
   step(flight, scene, camera, n) {
-    if (n === this.n && flight === this.flight) return this.up; this.n = n; this.flight = flight; const W = flight?.world, U = W?.sky?.material.uniforms, I = this.heap.I; let k = 0;
+    if (n === this.n && this.flight?.deref() === flight) return this.up; this.n = n; if (this.flight?.deref() !== flight) this.flight = flight ? new WeakRef(flight) : null; /* (weak: this outlives every flight, and one holds its World) */ const W = flight?.world, U = W?.sky?.material.uniforms, I = this.heap.I; let k = 0;
     const v = (h) => { const q = h.value; I[k++] = q.x; I[k++] = q.y; I[k++] = q.z; }, c = (q) => { I[k++] = q.r; I[k++] = q.g; I[k++] = q.b; }, f = scene?.fog, G = FOG, R = FOG_RING, Q = LITE_SPACE, S = W?.sun, H = W?.hemi, M = MOON_U, L = LEAN_U;
     if (!W || !U || !S || !H) return (this.up = 0);
     c(f ? f.color : BLACK); I[k++] = f?.near ?? 0; I[k++] = f?.far ?? 1; I[k++] = f ? 1 : 0; I[k++] = f && (f.isFogLite || f.near == null) ? 1 : 0; I[k++] = G.fogLite.value; I[k++] = G.fogSkyMix.value; v(G.fogExt); I[k++] = G.fogEnd.value; c(G.fogSunColor.value); v(G.fogSunDir); I[k++] = G.fogFalloff.value; I[k++] = G.fogBase.value; I[k++] = G.fogLin.value; I[k++] = G.fogSpace.value;

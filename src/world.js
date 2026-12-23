@@ -52,7 +52,7 @@ import { netHeader, netKey } from './netBake.js';
 import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
-import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
+import { ASK, WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
 import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
@@ -1532,6 +1532,7 @@ export class World {
     this.mapTiles?.invalidate(x0, z0, x1, z1);
   }
   dispose() {
+    if (ASK.wreck === this.destruct) ASK.wreck = null; // (or the page would hold the World by it)
     this.disposed = true; /* (New mode's layers free what they kept for a next flight on this World: src/gfx/layers/buildings.js, towns.js) */
     this.real?.detach();
     /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what
