@@ -24,7 +24,7 @@ import { quats } from './gfx/quats.js';
 import { unpack } from './numPack.js';
 import { indexList, cutCells } from './tallAssemble.js';
 import { Signs } from './signs.js';
-import { marinaPatch } from './waterSites.js';
+import { marinaPatch } from './sites.js';
 import { FarCity, loadFarCity } from './farCity.js';
 import { toLocal } from './realworld.js';
 import { worldBounds } from './occlusion.js';

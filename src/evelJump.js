@@ -1,6 +1,6 @@
 // The daredevil canyon jump at the Grand Canyon: a huge launch ramp on the rim of a real side canyon, aimed across the
-// gap at a matching landing ramp on the far rim. Found from the terrain (stuntSite.js findGap: the narrowest crossing
-// near the hint that is a real gap, with level rim ground both sides, clear of roads and buildings).
+// gap at a matching landing ramp on the far rim. Where: pinned (sites.js: the narrowest crossing
+// near its hint that is a real gap, with level rim ground both sides, clear of roads and buildings).
 //
 // The run: a stars-and-stripes run-up with a rocket strip down its middle (a steady push on top of your own speed: from
 // the start line it gives you the speed the jump needs; flat out from the stunt park, through the fork, more: a bigger
@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { clamp } from './noise.js';
 import { Site, V, Y, kicker } from './stuntKit.js';
-import { findGap } from './stuntSite.js';
+import { JUMP_GAPS } from './sites.js';
 
 const G = 9.81;
 export const HK = 16, THETA = (25 * Math.PI) / 180, LIP = -8, RL = 260; // launch ramp height, lip angle, lip x; landing curve radius
@@ -26,8 +26,8 @@ export const SW = 2.8, OVER = 1.25; // the rocket strip's half-width (down the m
 // than the plan it can send you (on top of your own speed: a long run-up's speed is kept)
 
 // Where the jump goes, its flight and the ground it levels.
-export function planEvel(w, cfg) {
-  const g = findGap(w, { run: 300, out: 230, ...cfg }); if (!g) return null;
+export function planEvel(w) {
+  const g = JUMP_GAPS[w.loc.id]; if (!g) return null;
   const P = evelFlight(g), pad = (x0, x1, h) => ({ x: g.x + g.dx * (x0 + x1) / 2, z: g.z + g.dz * (x0 + x1) / 2, c: Math.cos(g.yaw), s: Math.sin(g.yaw), hx: (x1 - x0) / 2, hz: 60, blend: 50, h, fill: 12 }); // (wide and long: flat under the decks at every terrain resolution)
   return { ...P, pads: [pad(P.runStart - 10, -2, g.hA), pad(g.gap + 6, g.gap + 290, g.hB)] };
 }

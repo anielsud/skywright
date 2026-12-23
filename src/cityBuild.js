@@ -10,7 +10,7 @@ import { inscribedBox } from './occlusion.js';
 import { obb } from './kern.js';
 import { SNAP } from './layout/setbacks.js';
 import { tapeAt } from './setbackTapes.js';
-import { onPatch } from './waterSites.js';
+import { onPatch } from './sites.js';
 import { reliefDesc } from './relief.js';
 import { setBack, holeInside, fitBox, footBoxes, boundBox, irregular, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, fillBare } from './setback.js';
 
@@ -607,7 +607,7 @@ export class CityBuilder {
   }
   // ---- the world: what building() asks of it (CityScenery: the World's answers; the city worker: the page's, sent
   // with the job). layoutOn: whether buildings stand on the baked layout's surface (#294), layoutY its height there
-  // (NaN off it), worldY the World's ground (heightAt), marinaPatch the marina's patch (waterSites.js marinaPatch, or
+  // (NaN off it), worldY the World's ground (heightAt), marinaPatch the marina's patch (sites.js marinaPatch, or
   // null); restore(t): a collision entry made (destruction.js: damage done earlier this flight back on it); lazyBoxes:
   // an irregular building's boxes, to work out when first asked for (realCity.js lazyBoxes)
   layoutOn() { return false; }

@@ -5,7 +5,6 @@
 //       tour(): D every cockpit view at full power on the real loop, at least 2 frames; S 3 s) and tourChecks; then the
 //       shader sweep's scene phase (streaming quiet first: T.settle; sceneDrawn D 1; events: nyc job only):
 //       no stalls, nothing waited for its shader
-//   islands: startbakes-stunts                 startbakes.js stuntsIn(world) + stuntsChecks (no flight work)
 //   islands: Albatross (water start), islands: Kite (air start)   swapped in; S 2 s at full power: still flying,
 //       finite, in one piece (smoke.py's 'quick' steps)
 //   islands: Speedboat from the marina         the AudioContext started here (no recorded clips: a boat's motor voice
@@ -31,7 +30,6 @@
 import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js'; // (event effects fire in the nyc job only: they are the same at every place)
-import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { roadWorkerCheck } from './roadworker.js';
 
 const LOC = 'islands', SR71 = 'SR-71 Blackbird';
@@ -50,13 +48,6 @@ export async function run(T) {
     const scene = await sceneDrawn();
     T.checks(phaseChecks('scene', scene));
     return `${begun(s)}; ${f.ride?.speed.toFixed(0)} m/s, ${f.views} cockpit view(s); settled in ${q.rounds} rounds, ${scene.objects} hidden/culled shown`;
-  });
-
-  await T.step(`${LOC}: startbakes-stunts`, async () => {
-    const r = await stuntsIn(T.F.world, LOC);
-    T.checks(stuntsChecks(r));
-    T.checks(waterChecks(await waterIn(T.F.world))); // (the water park's and marina's sites: waterSites.js)
-    return r.searched ? `site (${r.planned?.x}, ${r.planned?.z})` : 'no site search here';
   });
 
   for (const [name, what] of [['Albatross', 'water start'], ['Kite', 'air start']]) {

@@ -8,7 +8,7 @@ import { shapeOf } from './airport.mjs';
 
 const DECK = 0.9; // pier decks above the water (fixed piers on pilings)
 const BED = -12, RIVER_BED = -3.5; // how far down the piles go: into the bed at every place (Interlaken's falls to 9 m under the outer ones)
-const LEN = 58, CHANNEL = 450; // the pier's length and the clear water ahead of it (what the pinned sites have: src/marina.js PINNED)
+const LEN = 58, CHANNEL = 450; // the pier's length and the clear water ahead of it (what the pinned sites have: src/sites.js)
 const RIVER_W = 35; // the Colorado's half width there
 // the Colorado's surface along the landing, above the site's own level: x, m (the suite partmodels holds it to the real river's)
 export const RIVER = [[-90, -0.1], [-39, -0.1], [-19, 0], [19, 0], [39, 0.1], [45, 0.1], [90, 0.153]];
