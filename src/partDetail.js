@@ -7,8 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
-import { LivePanel } from './liveDisplays.js';
-import { airlinerPFD, airlinerND, airlinerENG, airlinerGear, airlinerISFD, pfdKey, ndKey, engKey, gearKey, attKey } from './liveScreens.js';
+import { LivePanel, sweep } from './liveDisplays.js';
 import { FOG } from './shaders.js';
 import { bubbleInterior } from './bubbleCockpit.js'; // (circular, used at build time only)
 import { tubeOf } from './tubeFast.js';
@@ -17,7 +16,7 @@ import { clip, cap, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { fighterInterior } from './jetCockpit.js'; // (circular too: build time only)
 import { named } from './named.js';
-import { leatherMat } from './partMaterials.js';
+import { flightDeckGlass, leatherMat } from './partMaterials.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
@@ -454,8 +453,8 @@ export function openCockpitBuild(color) {
   const pf = mx([0, -0.19, -0.5], [-0.15, 0, 0]), dash = new THREE.BoxGeometry(0.47, 0.2, 0.025); dash.applyMatrix4(pf); b.add(dash, M.black());
   const nb = new Bag(); for (let i = 0; i < 3; i++) { const d = new THREE.CircleGeometry(0.03, 12); d.applyMatrix4(pf.clone().multiply(mx([-0.12 + i * 0.12, 0.02, 0.0135]))); nb.add(d, PM.dial()); }
   { // their needles (liveDisplays.js): the revs, the speed, and a fuel gauge that stays put
-    const lp = new LivePanel(null, { basic: true }), at = (f) => Math.PI * 0.75 + Math.PI * 1.5 * Math.max(-0.02, Math.min(1.03, f)), F = (i) => pf.clone().multiply(mx([-0.12 + i * 0.12, 0.02, 0.0135]));
-    for (const [i, src, col] of [[0, 'rpmK', '#ff6a1a'], [1, (S) => S.spd / 50, '#f2f2f2'], [2, () => 0.7, '#f2f2f2']]) lp.needle(F(i), { src, at, len: 0.022, w: 0.0024, z: 0.0008, color: col, hub: 2.4, hubCol: '#2a2b2e' });
+    const lp = new LivePanel(null, { basic: true }), at = (one) => sweep(0, one, Math.PI * 0.75, Math.PI * 2.25, -0.02, 1.03), F = (i) => pf.clone().multiply(mx([-0.12 + i * 0.12, 0.02, 0.0135]));
+    for (const [i, src, one, col] of [[0, 'rpmK', 1, '#ff6a1a'], [1, 'spd', 50, '#f2f2f2'], [2, 0.7, 1, '#f2f2f2']]) lp.needle(F(i), { src, at: at(one), len: 0.022, w: 0.0024, z: 0.0008, color: col, hub: 2.4, hubCol: '#2a2b2e' });
     lp.to(g); }
   b.to(g); nb.to(g, true);
   g.userData.fit = [{ kind: 'seat', p: [0, -0.393, 0.18], w: 0.22, d: 0.2 }];
@@ -503,16 +502,6 @@ export function exhaustPipes(route, ex) {
 // Detail build of the airliner nose: the same skin of revolution, with the flight-deck windows cut into it facing
 // forward (the plain part's windscreen patch faced sideways), framed panes, a dark flight deck behind them with the
 // glare shield and panel, and two crew seats (crew.js seats the captain and first officer with their yokes).
-// flight-deck windows: the canopy glass, darker and less mirror-like (at the low angles you see them from, the bubble
-// canopy glass turned the windscreen milky white)
-let _fdg = null;
-export function flightDeckGlass() {
-  if (_fdg) return _fdg;
-  const base = PM.canopy(0x1c2a36); _fdg = base.clone();
-  Object.assign(_fdg, { opacity: 0.45, envMapIntensity: 0.55, color: new THREE.Color(0x0f171e) });
-  _fdg.onBeforeCompile = base.onBeforeCompile; _fdg.customProgramCacheKey = base.customProgramCacheKey;
-  return _fdg;
-}
 export const AIRLINER_NOSE =[[-4.6, 0], [-4.4, 0.7], [-3.4, 1.4], [-1.8, 1.82], [0, 1.9]];
 // Detail nose shape, in side view: crown line T, keel line B and half-width W along z (z = 0 joins the tube, r = 1.9).
 // A 737's, traced off a side-on photo (scaled by its 1.83 m front door, the tip and the fuselage axis lined up): the
@@ -976,9 +965,9 @@ function airlinerFlightDeck(g, bR, nbR, { SY, SZ, SEAT, FLOOR, zs, DY, DZ }) {
   for (const cx of [-0.51, -0.215, 0.215, 0.51]) { const W = 0.26 / 0.87, H = 0.2 / 0.83, bz = fdBezel(W, H, 0.26, 0.2, 0.006, 0.044); bz.applyMatrix4(P(cx, 0.025, 0)); b.add(bz, A);
     const gl = new THREE.PlaneGeometry(0.26, 0.2); gl.applyMatrix4(P(cx, 0.025, 0.0395)); nb.add(gl, glassM); }
   // (each at its own pace, redrawn and uploaded only when what it shows changed: the attitude smooth, the map and the engines slower)
-  const pfdL = live(-0.51, 0.025, 0.26, 0.2, airlinerPFD, null, 12, pfdKey); live(-0.215, 0.025, 0.26, 0.2, airlinerND, null, 6, ndKey); live(0.215, 0.025, 0.26, 0.2, airlinerENG, null, 4, engKey); live(0.51, 0.025, 0.26, 0.2, null, pfdL);
-  lp.screen(SH.clone().multiply(P(0, 0.04, 0.0309)), 0.06, 0.024, { px: [120, 48], hz: 4, z: 0, dark: true, glow: 0.95, draw: airlinerGear, key: gearKey });
-  lp.screen(SH.clone().multiply(P(0, 0.09, 0.0382)), 0.07, 0.07, { px: [96, 96], hz: 10, z: 0, dark: true, glow: 0.95, draw: airlinerISFD, key: attKey }); // (the standby attitude, over its painted face)
+  const pfdL = live(-0.51, 0.025, 0.26, 0.2, 'airlinerPFD', null, 12, 'pfdKey'); live(-0.215, 0.025, 0.26, 0.2, 'airlinerND', null, 6, 'ndKey'); live(0.215, 0.025, 0.26, 0.2, 'airlinerENG', null, 4, 'engKey'); live(0.51, 0.025, 0.26, 0.2, null, pfdL);
+  lp.screen(SH.clone().multiply(P(0, 0.04, 0.0309)), 0.06, 0.024, { px: [120, 48], hz: 4, z: 0, dark: true, glow: 0.95, draw: 'airlinerGear', key: 'gearKey' });
+  lp.screen(SH.clone().multiply(P(0, 0.09, 0.0382)), 0.07, 0.07, { px: [96, 96], hz: 10, z: 0, dark: true, glow: 0.95, draw: 'airlinerISFD', key: 'attKey' }); // (the standby attitude, over its painted face)
   screenAt(0, 0.09, 0.07, 0.07, FDA.isfd);
   { const s = fdUV(new THREE.PlaneGeometry(0.1, 0.14), FDA.gear); s.applyMatrix4(P(0, -0.0, 0.0305)); b.add(s, A);
     nb.add(bar(V(0, 0, 0).applyMatrix4(P(0.022, -0.035, 0.03)), V(0, 0, 0).applyMatrix4(P(0.022, -0.02, 0.1)), 0.012, 0.012, true, 6), kit.alu); // the gear lever and its wheel-shaped knob

@@ -20,7 +20,6 @@ import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { V, bar, pipe, Bag, seatGeo, ringLoft } from './partDetail.js';
 import * as CK from './cabKit.js';
-import * as LS from './liveScreens.js';
 import { carpetM, floorMat, gel, nonSkid, vinyl } from './partMaterials.js';
 
 // An upholstered cushion: a rounded box (corner radius r) whose faces bulge out by `bulge`; `pleats` horizontal channels
@@ -195,7 +194,7 @@ function speedHull(c, lv) {
     // the helm's engine display in a binnacle on the console's dash, raised and turned to the driver (as a bowrider's
     // glass dash): the revs, the speed, trim and fuel, live (liveDisplays.js)
     { const lp = CK.livePanel(), m = CK.faceM(V(0.5, 1.2, -0.64), V(0, 0.42, 0.91));
-      CK.screen(b, nb, m, 0.2, 0.1, 'engine', { d: 0.035, border: 0.012, housing: M.black(), fittings: false, live: { panel: lp, draw: CK.boatDash, px: [256, 128] } }); // (in the dash's own black: no extra draw call but the display's)
+      CK.screen(b, nb, m, 0.2, 0.1, 'engine', { d: 0.035, border: 0.012, housing: M.black(), fittings: false, live: { panel: lp, draw: 'boatDash', px: [256, 128] } }); // (in the dash's own black: no extra draw call but the display's)
       lp.to(g); }
     for (const sx of [1, -1]) { // bow rail on stanchions
       const pts = []; for (let k = 0; k <= 8; k++) { const z = -3.0 + 1.6 * (k / 8), s = stationAt(SPEED, z); pts.push(V(sx * Math.max(0.05, s.hg - 0.08), s.ys + 0.38, z)); }
@@ -315,7 +314,7 @@ function wheelhouse(c, lv) {
   CK.box(b, fm(0, L / 2, 0.004), [0, 0, 0], [W - 0.25, L - 0.02, 0.008], CK.satinBlack()); // the instrument face: a black panel on the slope
   if (lv) {
     const lp = CK.livePanel(); // (the engine monitor shows the engines live: liveDisplays.js)
-    const LV = { radar: { draw: LS.boatRadar, px: [256, 200], hz: 8 }, chart: { draw: LS.chartBoat, px: [256, 200], hz: 6, key: LS.chartKey }, engine: { draw: CK.engineMonitor, px: [256, 192] } }; // (radar, chart plotter, engines: all live)
+    const LV = { radar: { draw: 'boatRadar', px: [256, 200], hz: 8 }, chart: { draw: 'chartBoat', px: [256, 200], hz: 6, key: 'chartKey' }, engine: { draw: 'engineMonitor', px: [256, 192] } }; // (radar, chart plotter, engines: all live)
     for (const [x, w, h, t] of [[0.18, 0.28, 0.22, 'radar'], [0.53, 0.28, 0.22, 'chart'], [0.9, 0.2, 0.15, 'engine']]) CK.screen(b, nb, fm(x, L / 2, 0.008), w, h, t, { live: { panel: lp, ...LV[t] } });
     CK.screws(nb, fm(0, L / 2, 0.008), W - 0.28, L - 0.05, 0.0005); CK.placard(nb, fm(-0.58, L / 2 + 0.105, 0.0085), 0.08, 0.03, 0); CK.placard(nb, fm(-0.95, L / 2 + 0.105, 0.0085), 0.08, 0.03, 2);
     { const m = fm(-0.2, L / 2 + 0.03, 0.009); CK.screen(b, nb, m, 0.19, 0.095, 'vhf', { d: 0.04, border: 0.012 }); // VHF radio and its handset
@@ -329,7 +328,7 @@ function wheelhouse(c, lv) {
       for (const dx of [-0.03, 0.03]) { nb.add(bar(V(dx, 0, 0.05), V(dx, 0.08, 0.17), 0.01, 0.01, true, 6).applyMatrix4(m), M.chrome()); const k = new THREE.SphereGeometry(0.02, 10, 8); k.applyMatrix4(CK.local(m, dx, 0.085, 0.18)); nb.add(k, dx < 0 ? M.paint(0xc8102e) : M.paint(0x2a7d3a)); } }
     // compass binnacle on the dash top, in front of the helm
     { const by = CON.top, bz = -1.1; const base = new THREE.CylinderGeometry(0.058, 0.068, 0.04, 20); base.translate(0.4, by + 0.02, bz); b.add(base, CK.blackM());
-      lp.screen(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0.4, by + 0.05, bz), 0.1, 0.1, { px: [128, 128], hz: 10, z: 0, dark: true, round: true, draw: LS.compassRose, key: LS.compassKey }); // (its card: turning to stay on north)
+      lp.screen(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0.4, by + 0.05, bz), 0.1, 0.1, { px: [128, 128], hz: 10, z: 0, dark: true, round: true, draw: 'compassRose', key: 'compassKey' }); // (its card: turning to stay on north)
       const dome = new THREE.SphereGeometry(0.058, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2); dome.translate(0.4, by + 0.04, bz); g.add(new THREE.Mesh(dome, M.glass(0xdfe8ee))); }
     lp.to(g); // (the live displays and the compass card: one draw call)
     // the column's boss where it goes into the console
@@ -377,7 +376,7 @@ function wheelhouse(c, lv) {
     b.add(bar(V(ax, 0.66, 0.07), V(ax, spt - 0.115, 0.07), 0.03, 0.03), CK.blackM()); b.add(bar(V(ax + s * 0.015, spt - 0.1, 0.07), V(sx0 + s * 0.16, spt - 0.1, 0.07), 0.03, 0.03), CK.blackM());
     ARM.push({ name: 'armrest', capsule: [[ax, 0.685, -0.17], [ax, 0.685, 0.13]], r: 0.035, parts: ['arms', 'hands', 'torso'] }); }
   { const kinds = new Map([[nonSkid(0x33373c), 'floor'], [gel(TEAK), 'brushed'], [vinyl(0x2b2d31), 'leather'], [vinyl(0x1d1e21), 'leather']]);
-    CK.cabFinish(CK.collect(g, () => { b.to(g); nb.to(g, true); }), [[-W / 2 + 0.04, FL, -D / 2 + 0.04], [W / 2 - 0.04, H1 - 0.01, D / 2 - 0.04]], { key: 'wheelhouse', kinds, fallback: 'gel' }); } // (grain, scuffs and occlusion into its corners)
+    CK.cabFinish(CK.collect(g, () => { b.to(g); nb.to(g, true); }), [[-W / 2 + 0.04, FL, -D / 2 + 0.04], [W / 2 - 0.04, H1 - 0.01, D / 2 - 0.04]], { kinds, fallback: 'gel' }); } // (grain, scuffs and occlusion into its corners)
   // the helmsman: on the chair's surfaces, feet on the sole, hands on the wheel on the console's face (seats[0].helm)
   const st = { p: [0.4, 0.47, -0.05], s: 1, ctl: 'wheel', fit: { at: SEAT.at, dims: SEAT.dims, floor: FL }, helm: { col: [0, 0.36, -0.5], tilt: 0.42 } };
   st.obstacles = [{ name: 'console', box: [0, (FL + CON.top) / 2, (CON.z0 + CON.z1) / 2], size: [W - 0.17, CON.top - FL, CON.z1 - CON.z0] },

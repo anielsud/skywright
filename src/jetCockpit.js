@@ -20,9 +20,8 @@ import { mergeVertices } from './mergeVerts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { V, mx, bar, pipe, ringLoft, seatGeo, Bag, shell, capHoles, boxObstacle, hoodObstacle, insideRows, fighterGlassR, FIGHTER_GLASS } from './partDetail.js';
-import { LivePanel, Shape, color as liveColor } from './liveDisplays.js';
+import { LivePanel, Shape, sweep, turning, color as liveColor } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
-import { fighterRadar, fighterMap, cautionLamps, gearLamps, sr71Triple, cautionPanel, cautionKey, fighterMapKey } from './liveScreens.js';
 import { FOG } from './shaders.js';
 import { named } from './named.js';
 
@@ -328,7 +327,7 @@ function bezels(nb, cell, m, w, h, minR = 0.05) {
 
 // ---------- live instruments (liveDisplays.js) ----------
 // a panel on the atlas (needles and symbols tinted from its white swatch), and its dials made live by index: a needle
-// (spec: a signal, or (S) => 0..1 of the 270 degree sweep), the attitude ball ('adi'), the heading card ('hsi')
+// (spec: [a signal, what it is at the end of the 270 degree sweep]), the attitude ball ('adi'), the heading card ('hsi')
 const livePanel = () => new LivePanel(panelMat(), { white: [752 / S, 1 - 240 / SH] });
 function liveDials(lp, cell, m, w, h, spec) {
   const [cx, cy, cw, ch] = CELLS[cell];
@@ -338,10 +337,10 @@ function liveDials(lp, cell, m, w, h, spec) {
     if (sp === 'adi') lp.attitude(f, r, { sky: '#3d7fc4', ground: '#6b4a2b', symbol: '#f6a01a', z: 0.0006 });
     else if (sp === 'hsi') {
       const uvAt = (x, y) => [(cx + (d.u + x / w) * cw) / S, 1 - (cy + (d.v - y / h) * ch) / SH], wc = liveColor('#f2f2f2'), uv = lp.white;
-      lp.part(f, new Shape().card(r * 0.97, 0.0005, uvAt), { src: 'hdg', xf: (hd) => -hd, wrap: true, w: 6 });
+      lp.part(f, new Shape().card(r * 0.97, 0.0005, uvAt), { src: 'hdg', xf: turning(0, 1, 0, -1), wrap: true, w: 6 });
       lp.part(f, new Shape().bar(0, -r * 0.55, 0, r * 0.35, r * 0.08, 0.0012, wc, uv).bar(-r * 0.3, r * 0.05, r * 0.3, r * 0.05, r * 0.07, 0.0012, wc, uv).bar(-r * 0.14, -r * 0.48, r * 0.14, -r * 0.48, r * 0.06, 0.0012, wc, uv)
         .poly([[0, r * 0.95], [-r * 0.08, r * 1.08], [r * 0.08, r * 1.08]], 0.0012, liveColor('#f2c300'), uv));
-    } else lp.needle(f, { src: sp, at: (v) => -Math.PI * 1.25 + Math.PI * 1.5 * Math.max(-0.02, Math.min(1.02, v)), len: r * 0.8, w: r * 0.08, z: 0.0012, hub: 2.4, hubCol: '#2a2b2e', damp: 8 });
+    } else lp.needle(f, { src: sp[0], at: sweep(0, sp[1], -Math.PI * 1.25, Math.PI * 0.25, -0.02, 1.02), len: r * 0.8, w: r * 0.08, z: 0.0012, hub: 2.4, hubCol: '#2a2b2e', damp: 8 });
   });
 }
 
@@ -450,15 +449,15 @@ export function fighterInterior(g, b0, nb, paint) {
   quad(b, 'gauges', on(0, -0.06, 0.0068), 0.15, 0.1125); bezels(nb, 'gauges', on(0, -0.06, 0.0068), 0.15, 0.1125, 0.08);
   // live (liveDisplays.js): the standby attitude, airspeed (hundreds of knots), altitude (ten thousands of feet) and
   // heading; the MFDs (radar on the left, a moving map and the engine on the right), the master caution and AB lights
-  const lp = livePanel(); liveDials(lp, 'gauges', on(0, -0.06, 0.0068), 0.15, 0.1125, { 0: 'adi', 1: (S) => S.kt / 1000, 2: (S) => S.alt / 100000, 5: 'hsi' });
-  for (const sx of [-1, 1]) lp.screen(on(sx * 0.165, -0.035, 0.0312), 0.1078, 0.1078, { px: [256, 256], hz: sx < 0 ? 6 : 8, z: 0, dark: true, draw: sx < 0 ? fighterRadar : fighterMap, key: sx < 0 ? null : fighterMapKey }); // (the radar's sweep 6 times a second; the map when it changes)
-  lp.screen(on(-0.086, 0.083, 0.0072), 0.026, 0.04, { px: [64, 96], hz: 8, z: 0, dark: true, draw: cautionLamps });
-  for (const sx of [-1, 1]) { quad(b, 'warn', on(sx * 0.165, 0.08, 0.0068), 0.13, 0.049); lp.screen(on(sx * 0.165, 0.08, 0.0074), 0.13, 0.049, { px: [256, 96], hz: 6, z: 0, dark: true, draw: cautionPanel(sx < 0 ? 0 : 1), key: cautionKey }); } // (live: each legend lit while what it warns of is so)
+  const lp = livePanel(); liveDials(lp, 'gauges', on(0, -0.06, 0.0068), 0.15, 0.1125, { 0: 'adi', 1: ['kt', 1000], 2: ['alt', 100000], 5: 'hsi' });
+  for (const sx of [-1, 1]) lp.screen(on(sx * 0.165, -0.035, 0.0312), 0.1078, 0.1078, { px: [256, 256], hz: sx < 0 ? 6 : 8, z: 0, dark: true, draw: sx < 0 ? 'fighterRadar' : 'fighterMap', key: sx < 0 ? null : 'fighterMapKey' }); // (the radar's sweep 6 times a second; the map when it changes)
+  lp.screen(on(-0.086, 0.083, 0.0072), 0.026, 0.04, { px: [64, 96], hz: 8, z: 0, dark: true, draw: 'cautionLamps' });
+  for (const sx of [-1, 1]) { quad(b, 'warn', on(sx * 0.165, 0.08, 0.0068), 0.13, 0.049); lp.screen(on(sx * 0.165, 0.08, 0.0074), 0.13, 0.049, { px: [256, 96], hz: 6, z: 0, dark: true, draw: sx < 0 ? 'cautionLeft' : 'cautionRight', key: 'cautionKey' }); } // (live: each legend lit while what it warns of is so)
   // side wings angled in towards the pilot under the glare shield, the landing-gear handle on the left one
   const wings = [-1, 1].map((sx) => mx([sx * 0.325, -0.03, -0.545 + PZ], [0, -sx * 0.71, 0]));
   wings.forEach((wm, i) => { const sx = i ? 1 : -1, bx = new THREE.BoxGeometry(0.17, 0.14, 0.02); bx.applyMatrix4(wm.clone().multiply(mx([0, 0, -0.01]))); b.add(bx, dark);
     const fm = wm.clone().multiply(mx([0, 0, 0.0008])), cell = sx < 0 ? 'wingFL' : 'wingFR'; quad(b, cell, fm, 0.16, 0.12); bezels(nb, cell, fm, 0.16, 0.12, 0.1);
-    if (sx < 0) { lp.screen(wm.clone().multiply(mx([0.05, -0.006, 0.0016])), 0.026, 0.02, { px: [64, 48], hz: 8, z: 0, dark: true, draw: gearLamps }); // (the gear's three greens, under its handle)
+    if (sx < 0) { lp.screen(wm.clone().multiply(mx([0.05, -0.006, 0.0016])), 0.026, 0.02, { px: [64, 48], hz: 8, z: 0, dark: true, draw: 'gearLamps' }); // (the gear's three greens, under its handle)
       const k0 = V(0.045, 0.035, 0).applyMatrix4(wm), k1 = V(0.045, 0.035, 0.04).applyMatrix4(wm); nb.add(bar(k0, k1, 0.008, 0.008, true, 6), M.steel());
       const kn = new THREE.CylinderGeometry(0.014, 0.014, 0.018, 10); kn.rotateX(Math.PI / 2); kn.applyMatrix4(wm.clone().multiply(mx([0.045, 0.035, 0.045]))); nb.add(kn, M.pilot()); } });
   // glare shield over the panel (a part-cylinder hood, open behind), its padded lip along the rear edge
@@ -606,8 +605,8 @@ export function tandemInterior(g, b0, nb, { T, tcPt, split, paint }) {
     const pm = mx([0, -0.19, -1.4095]); quad(b, 'sr71', pm, 0.48, 0.42); bezels(nb, 'sr71', pm, 0.48, 0.42, 0.055); quad(b, 'warn', mx([0, 0.058, -1.4095]), 0.2, 0.0625);
     // live (liveDisplays.js): the attitude ball, the heading card, airspeed (hundreds of knots) and altitude (ten
     // thousands of feet), the triple display's KEAS / Mach / altitude
-    const lp = livePanel(); liveDials(lp, 'sr71', pm, 0.48, 0.42, { 0: 'adi', 1: 'hsi', 2: (S) => S.kt / 1000, 3: (S) => S.alt / 100000 });
-    lp.screen(pm.clone().multiply(mx([-0.1344, 0.1575, 0.0006])), 0.1344, 0.0546, { px: [256, 104], hz: 8, z: 0, dark: true, draw: sr71Triple }); lp.to(g); }
+    const lp = livePanel(); liveDials(lp, 'sr71', pm, 0.48, 0.42, { 0: 'adi', 1: 'hsi', 2: ['kt', 1000], 3: ['alt', 100000] });
+    lp.screen(pm.clone().multiply(mx([-0.1344, 0.1575, 0.0006])), 0.1344, 0.0546, { px: [256, 104], hz: 8, z: 0, dark: true, draw: 'sr71Triple' }); lp.to(g); }
   const gl = new THREE.CylinderGeometry(0.3, 0.3, 0.16, 18, 1, true, -1.3, 2.6); gl.scale(1, 1, 0.55); gl.rotateY(Math.PI); gl.translate(0, 0.02, -1.5); b.add(shellOf(gl), coam);
   const glTop = new THREE.CylinderGeometry(0.3, 0.3, 0.012, 18, 1, false, -1.3, 2.6); glTop.scale(1, 1, 0.55); glTop.rotateY(Math.PI); glTop.translate(0, 0.1, -1.5); b.add(capOf(glTop), coam);
   b.add(pipe([V(-0.288, 0.1, -1.544), V(-0.14, 0.1, -1.52), V(0, 0.1, -1.5), V(0.14, 0.1, -1.52), V(0.288, 0.1, -1.544)], 0.011, 6, 30), coam);

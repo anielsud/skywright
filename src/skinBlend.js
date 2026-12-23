@@ -8,6 +8,7 @@ import { V, fighterGlassLine } from './partDetail.js';
 import { joinK, seamK } from './skinK.js';
 import { floats3 } from './threeFast.js';
 import { leatherMat } from './partMaterials.js';
+import { fitTub } from './bubbleCockpit.js';
 
 const NONE = 0, BODY = 1, POD = 2, SEAT = 3, WING = 4, GEAR = 5, MAST = 6, YN = 256; // (join.h's)
 const DECKS = ['ck_bubble', 'ck_fighter', 'ck_open', 'ck_glassnose'], HIGH = { r_main: 0.7, r_main4: 0.9 }, GLASS = Float64Array.from(fighterGlassLine().flat());
@@ -49,8 +50,8 @@ function seat(F, cobj, part, bodyColor, addTo, rivets) {
   if (F.rivets) { const P = [], N = []; for (let i = 0; i < F.rivets.length; i += 6) { P.push(p3(F.rivets, i)); N.push(p3(F.rivets, i + 3)); } rivets(cobj, P, N); }
   if (!F.tub) return; addTo(cobj, geometryOf(F.tub), PM.seat(), { shadow: false });
   const rings = [0, 1, 2].map((r) => Array.from({ length: 64 }, (_, k) => p3(F.rings, (r * 64 + k) * 3))); addTubObstacle(cobj, rings, inv);
-  // furniture that follows the tub (a cockpit's userData.tubFit(the rings in its own frame) -> [[geometry, material]] in that frame: side panels, consoles pressed onto the walls, a floor)
-  if (cobj.userData.tubFit) try { for (const [geo, mat] of cobj.userData.tubFit(rings.map((r) => r.map((p) => p.clone().applyMatrix4(inv))))) addTo(cobj, geo.applyMatrix4(W), mat, { shadow: false }); } catch (e) { console.warn('tubFit', e); }
+  // furniture that follows the tub (a bubble cockpit's: fitTub(it, the rings in its own frame) -> [[geometry, material]] in that frame: side panels, consoles pressed onto the walls, a floor)
+  if (cobj.userData.tubFit) try { for (const [geo, mat] of fitTub(cobj, rings.map((r) => r.map((p) => p.clone().applyMatrix4(inv))))) addTo(cobj, geo.applyMatrix4(W), mat, { shadow: false }); } catch (e) { console.warn('tubFit', e); }
 }
 // The tub just built (rings of world points round its wall, top first) as an obstacle for the crew of seats that declare
 // obstacles (crew.js: { well }), in the cockpit's own coordinates, every other point round

@@ -124,7 +124,8 @@ export function renderHudOverlay(renderer, camera, target) {
 const _m3 = new THREE.Matrix3(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 // the HUD on a quad (geo, in the part's own coordinates) for a LivePanel lp (its hook redraws the canvas)
 // occluders: up to three boxes [cx, cy, cz, hx, hy, hz] (part coordinates) that hide the glass's foot from the eye (the HUD's body, things beside it)
-export function collimatedHud(lp, parent, geo, { intensity = 2.2, px = 512, hz = 10, occluders = [] } = {}) {
+export function collimatedHud(lp, parent, geo, opts = {}) {
+  const { intensity = 2.2, px = 512, hz = 10, occluders = [] } = opts;
   const box = (i, o) => new THREE.Vector3(...(occluders[i] || [0, -100, 0, 0, 0, 0]).slice(o, o + 3));
   const cv = document.createElement('canvas'); cv.width = cv.height = px; const ctx = cv.getContext('2d'), dyn = new THREE.CanvasTexture(cv);
   dyn.anisotropy = 8; dyn.minFilter = THREE.LinearMipmapLinearFilter; dyn.flipY = false; // (its rows as the canvas has them: a field is uploaded on its own)
@@ -155,7 +156,7 @@ export function collimatedHud(lp, parent, geo, { intensity = 2.2, px = 512, hz =
     if ((t += dt) >= 1 / hz) { t = 0; draw(S); }
     OV.mesh = mesh; OV.t = performance.now(); mesh.layers.set(OV_LAYER); // (seen from the cockpit: drawn after the tone mapping)
   });
-  parent.add(mesh); return mesh;
+  parent.add(mesh); lp.hud = { mesh, opts }; return mesh;
 }
 // what is drawn fixed to the aircraft (white on black: the shader takes red as the symbology's brightness), 32 texels a
 // degree: strokes about a tenth of a degree, a real HUD's thin lines. In fields, each redrawn and uploaded (its own

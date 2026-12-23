@@ -4,13 +4,14 @@ import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { FACTORY, KIND } from '../../src/partModels.js';
 import { onNamed } from '../../src/named.js';
+import { LivePanel } from '../../src/liveDisplays.js';
 
 // ---------- which named material a material is ----------
-// every way a material has been asked for (JSON of [factory, name, arguments]), and what a copy was copied from
+// every way a material has been asked for (its key: [factory, name, arguments]), and what a copy was copied from
 const asked = new Map(), copied = new WeakMap(); let on = false;
 export function listen() {
   if (on) return; on = true;
-  const heard = (m, f, k, a) => { if (!asked.has(m)) asked.set(m, new Set()); asked.get(m).add(JSON.stringify([f, k, a])); };
+  const heard = (m, f, k, a) => { if (!asked.has(m)) asked.set(m, new Map()); asked.get(m).set(JSON.stringify([f, k, a.map((x) => (x?.isMaterial ? x.uuid : x))]), [f, k, [...a]]); };
   for (const f of ['M', 'PM']) { const O = FACTORY[f]; for (const k in O) { const make = O[k]; O[k] = function (...a) { const m = make.apply(this, a); if (m?.isMaterial) heard(m, f, k, a); return m; }; } } onNamed((m, k, a) => heard(m, 'N', k, a));
   const clone = THREE.Material.prototype.clone; THREE.Material.prototype.clone = function () { const m = clone.call(this); copied.set(m, this); return m; };
 }
@@ -19,7 +20,9 @@ const plain = (m) => { const j = m.toJSON(); delete j.uuid; delete j.metadata; r
 function namesOf(m, color) {
   const from = asked.has(m) ? m : copied.get(m); if (!asked.has(from)) throw new Error(`a material with no name: ${m.type} ${m.name}, made on the spot`);
   if (from !== m && (plain(m) !== plain(from) || m.onBeforeCompile !== from.onBeforeCompile || m.customProgramCacheKey !== from.customProgramCacheKey)) throw new Error('a copied material that was changed afterwards');
-  const L = [...asked.get(from)].map((s) => { const [f, k, a] = JSON.parse(s), c = a.map((x) => (x === color ? '$c' : x)); return JSON.stringify(from === m ? [f, k, c] : [f, k, c, 1]); });
+  /* (a material made of another, cabKit.js cabFinish: { m: that one }, once for each name it has) */
+  const ways = (a) => a.reduce((L, x) => { const as = x === color ? ['$c'] : x?.isMaterial ? namesOf(x, color).map((s) => { const q = JSON.parse(s); if (q[3]) throw new Error('a material made of a copy'); return { m: q }; }) : [x]; return L.flatMap((l) => as.map((y) => [...l, y])); }, [[]]);
+  const L = [...asked.get(from).values()].flatMap(([f, k, a]) => ways(a).map((c) => JSON.stringify(from === m ? [f, k, c] : [f, k, c, 1])));
   return [...new Set(L)].sort((a, b) => b.split('$c').length - a.split('$c').length || (a < b ? -1 : 1));
 }
 
@@ -29,7 +32,7 @@ const FRESH = Object.fromEntries([['Mesh', new THREE.Mesh()], ['Object3D', new T
 const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]), say = (t) => t.toArray().map((x) => { if (Object.is(x, -0) || !Number.isFinite(x)) return x === 0 ? 0 : (() => { throw new Error('a place that is no number'); })(); return x; });
 // root in the file's terms: { nodes, geos, mats: a list of each material's names }; put(array) gives an array's number. color: what it was built in
 export function describe(root, color, put) {
-  const list = [], at = new Map(), geos = [], geoAt = new Map(), mats = [], matAt = new Map(); const all = (r) => r.traverse((o) => { at.set(o, list.length); list.push(o); }); all(root);
+  const panels = [], list = [], at = new Map(), geos = [], geoAt = new Map(), mats = [], matAt = new Map(); const all = (r) => r.traverse((o) => { at.set(o, list.length); list.push(o); }); all(root);
   /* what userData alone holds (the wheel a bike's fork stands in for): kept too, hung on nothing */
   for (let i = 0; i < list.length; i++) for (const v of Object.values(list[i].userData)) if (v?.isObject3D && !at.has(v) && !v.parent) all(v);
   const mat = (m) => { if (!matAt.has(m)) { matAt.set(m, mats.length); mats.push(namesOf(m, color)); } return matAt.get(m); };
@@ -51,7 +54,14 @@ export function describe(root, color, put) {
     if (g.type !== 'BufferGeometry') { d.k = g.type; const q = g.parameters; if (q && Object.values(q).every((x) => x === undefined || typeof x !== 'object')) d.q = Object.fromEntries(Object.entries(q).filter(([, x]) => x !== undefined)); } /* (a shape or a path it was drawn from: not kept) */
     if (Object.keys(g.userData).length) { for (const v of Object.values(g.userData)) if (v && typeof v === 'object') times.delete(v); d.u = tell(g.userData, 'geometry'); } return geos.indexOf(d);
   };
+  /* a live panel's mesh (liveDisplays.js): made again from the panel, which its first mesh carries */
+  const liveNode = (o) => {
+    const lp = o.userData.live, what = o === lp.mesh ? 0 : o === lp.screenMesh ? 1 : o === lp.hud?.mesh ? 2 : -1, d = { t: 3, h: at.get(o.parent), l: [panels.indexOf(lp), what] }, odd = Object.keys(o.userData).filter((k) => !['live', 'near', 'keepShape'].includes(k));
+    if (what < 0 || !o.parent || odd.length || o.name || o.children.length || !o.matrix.equals(new THREE.Matrix4()) || o.position.lengthSq() || o.rotation.x || o.rotation.y || o.rotation.z || !o.visible) throw new Error(`a live panel's mesh that was changed afterwards: ${odd}`); if (lp.hooks.length !== (lp.hud ? 1 : 0)) throw new Error('a live panel with a function of its own');
+    if (d.l[0] < 0) { d.l[0] = panels.length; panels.push(lp); d.L = { m: lp.base ? mat(lp.base) : null, ...lp.record(put) }; } if (what === 2) { d.g = geo(o.geometry); d.u = lp.hud.opts; } return d;
+  };
   const nodes = list.map((o, i) => {
+    if (o.userData.live instanceof LivePanel) return liveNode(o);
     const kind = o.isMesh ? 'Mesh' : o.type, was = FRESH[kind], d = {}; if (!was || (o.isMesh && o.constructor !== THREE.Mesh)) throw new Error(`a ${o.constructor?.name} can't be kept`);
     for (const k of Object.keys(o)) { if (!(k in was)) throw new Error(`${kind}.${k}: a property of its own`); if (['matrixAutoUpdate', 'matrixWorldAutoUpdate', 'frustumCulled', 'renderOrder'].includes(k) ? k !== 'renderOrder' && o[k] !== was[k] : typeof o[k] === 'function' && o[k] !== was[k]) throw new Error(`${kind}.${k} is not as three.js makes it`); }
     if (o.layers.mask !== 1) throw new Error('a layer of its own'); if (kind === 'Mesh') d.t = 1; else if (kind === 'Object3D') d.t = 2; if (o.parent) d.h = at.get(o.parent); if (o.name) d.n = o.name;

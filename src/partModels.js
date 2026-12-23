@@ -5,10 +5,11 @@
 //
 // The file: 'SKPM', uint32 header length, the header (JSON, padded to 4 bytes), then the arrays. Header:
 //   parts: { id: [a tree for detail 0, 1, 2] }, trees: lists of nodes, each after its parent:
-//     { t: 1 a mesh, 2 an Object3D (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
+//     { t: 1 a mesh, 2 an Object3D, 3 a live panel's mesh (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
 //       s: scale, x: its matrix is already worked out, f: [castShadow, receiveShadow, visible] where not three's own, o: renderOrder, g: geometry, m: material (or a list), u: userData }
+//     a live panel's (liveDisplays.js LivePanel): { l: [which of the tree's panels, its 0 needles, 1 screens or 2 head-up display (g: its quad, u: its options)], L: the panel (record(), m: its base material), on the first of its meshes }
 //   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (fitOut.js, sonic.js read them) }
-//   mats: [factory (M: materials.js, PM: planeMaterials.js, N: named.js), name, what it is asked with ('$c': the part's colour)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
+//   mats: [factory (M: materials.js, PM: planeMaterials.js, N: named.js), name, what it is asked with ('$c': the part's colour, { m }: another of these)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
 //   arrays: [byte offset, numbers, kind (KIND)], their bytes sorted by place in the number (all the first bytes, then all the second: it packs better); an index
 //     as the step from the corner three before it.
 //   userData: plain, but for { $: what, v }: see tell().
@@ -17,6 +18,8 @@ import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { NAMED } from './named.js';
 import './partMaterials.js'; // (every name there known)
+import { LivePanel } from './liveDisplays.js';
+import { collimatedHud } from './liveHud.js';
 import { gunzip, Pieces } from './gunzip.js';
 
 export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array];
@@ -51,11 +54,15 @@ function geometry(F, k) {
 // part id's model in a colour (0xrrggbb), at a detail (0-2)
 export function modelOf(id, color, detail = 0, F = FILE) {
   const t = F?.H.parts[id]; if (!t) throw new Error(`no model of part ${id} in assets/models/parts.bin.gz (tools/models/bake.mjs)`);
-  const N = F.H.trees[t[detail]], obj = [], geo = new Map(), mats = new Map(), same = [];
+  const N = F.H.trees[t[detail]], obj = [], geo = new Map(), mats = new Map(), same = [], panels = [];
   const geoOf = (k) => { let g = geo.get(k); if (!g) geo.set(k, (g = geometry(F, k))); return g; };
   const matOf = (k) => {
-    let m = mats.get(k); if (m) return m; const [f, name, args, own] = F.H.mats[k]; if (!FACTORY[f][name]) throw new Error(`part ${id}: no material named ${name}`); m = FACTORY[f][name](...args.map((a) => (a === '$c' ? color : a ?? undefined)));
-    if (own) m = m.clone(); mats.set(k, m); return m;
+    let m = mats.get(k); if (m) return m; m = made(F.H.mats[k]); if (F.H.mats[k][3]) m = m.clone(); mats.set(k, m); return m;
+  };
+  const made = ([f, name, args]) => { if (!FACTORY[f][name]) throw new Error(`part ${id}: no material named ${name}`); return FACTORY[f][name](...args.map((a) => (a === '$c' ? color : a?.m ? made(a.m) : a ?? undefined))); };
+  const live = ({ h, l: [k, what], L, g, u }) => {
+    const lp = panels[k] ||= LivePanel.from(L.m === null ? null : matOf(L.m), L, F.array), on = obj[h];
+    if (what === 2) return collimatedHud(lp, on, geoOf(g), u); if (what) { lp.buildScreens(on); return lp.screenMesh; } lp.buildItems(on); return lp.mesh;
   };
   const tell = (v) => {
     if (v === null || typeof v !== 'object') return v; if (Array.isArray(v)) return v.map(tell); const w = v.v;
@@ -69,10 +76,11 @@ export function modelOf(id, color, detail = 0, F = FILE) {
     }
   };
   for (const d of N) {
+    if (d.t === 3) { obj.push(live(d)); continue; }
     const o = d.t === 1 ? new THREE.Mesh(geoOf(d.g), Array.isArray(d.m) ? d.m.map(matOf) : matOf(d.m)) : d.t === 2 ? new THREE.Object3D() : new THREE.Group();
     if (d.n) o.name = d.n; if (d.p) o.position.set(...d.p); if (d.r) o.rotation.set(...d.r); else if (d.q) o.quaternion.set(...d.q); if (d.s) o.scale.set(...d.s); if (d.x) o.updateMatrix();
     if (d.f) [o.castShadow, o.receiveShadow, o.visible] = d.f.map(Boolean); if (d.o) o.renderOrder = d.o; obj.push(o); if (d.h !== undefined) obj[d.h].add(o); /* (none: the part itself, or something userData alone holds, as the wheel a bike's fork stands in for) */
   }
-  N.forEach((d, i) => { if (d.u) obj[i].userData = tell(d.u); }); for (const [k, g] of geo) if (F.H.geos[k].u) g.userData = tell(F.H.geos[k].u);
+  N.forEach((d, i) => { if (d.u && d.t !== 3) obj[i].userData = tell(d.u); }); for (const [k, g] of geo) if (F.H.geos[k].u) g.userData = tell(F.H.geos[k].u);
   return obj[0];
 }

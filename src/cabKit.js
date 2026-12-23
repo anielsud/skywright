@@ -10,8 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { mergeVertices } from './mergeVerts.js';
 import { V, ringLoft, pipe, bar } from './partDetail.js';
-import { LivePanel, Shape, shapeGeometry } from './liveDisplays.js';
-import { compassRound, compassKey } from './liveScreens.js';
+import { LivePanel, Shape, shapeGeometry, sweep, turning } from './liveDisplays.js';
 import { named } from './named.js';
 
 const cache = new Map();
@@ -173,7 +172,7 @@ export const local = at;
 export function face(bag, m, w, h, tile, off = 0.001) { const g = toTile(new THREE.PlaneGeometry(w, h), tile); g.applyMatrix4(at(m, 0, 0, off)); bag.add(g, atlasMat()); return g; }
 // a round instrument: a dial from the atlas inside a bezel ring, with a domed glass rim
 // Its needle is geometry over the face: fixed at val (0..1 of the sweep; the altimeter: feet) or, given a live panel
-// (livePanel() below), moving with src (a liveDisplays signal name or (S) => the same); an attitude indicator's ball
+// (livePanel() below), moving with src (a liveDisplays signal's name, or [its name, what stands for 1]); an attitude indicator's ball
 // and a live altimeter's hands likewise.
 export function gauge(bag, m, r, tile = 'gauge', bezel = null, { live = null, src = null, val = null } = {}) {
   const d = toTile(new THREE.CircleGeometry(r, 24), tile); d.applyMatrix4(at(m, 0, 0, 0.002)); bag.add(d, atlasMat());
@@ -194,68 +193,19 @@ function dialNeedles(bag, m, r, tile, L, val) {
   const hub = (rr, zz = z + 0.0003) => new Shape().disc(0, 0, rr, zz, WHITE_C, swatchUV('hub'), 12);
   if (NEEDLE[tile]) {
     const [col, v0] = NEEDLE[tile], len = R * 0.82, w = r * 0.06, at = (f) => SW.a0 + SW.span * Math.max(-0.02, Math.min(1.03, f));
-    if (L) { L.live.needle(m, { src: L.src, at, len, w, z, color: col === 'orange' ? '#ff6a1a' : '#f4f4f0', hubCol: '#222326', hub: 2.6 }); }
+    if (L) { const [src, one] = [L.src].flat(); L.live.needle(m, { src, at: sweep(0, one || 1, SW.a0, SW.a0 + SW.span, -0.02, 1.03), len, w, z, color: col === 'orange' ? '#ff6a1a' : '#f4f4f0', hubCol: '#222326', hub: 2.6 }); }
     else { fixed(blade(len, w, col, at(val ?? v0))); fixed(hub(w * 1.3)); }
   } else if (tile === 'alt') {
     const ft = val ?? 550;
     if (L) {
-      L.live.needle(m, { src: L.src, at: (f) => turn(f / 10000), len: R * 0.5, w: r * 0.1, z, tail: 0.15, damp: 9, hub: 0 });
-      L.live.needle(m, { src: L.src, at: (f) => turn(f / 1000), len: R * 0.84, w: r * 0.055, z: z + 0.0004, damp: 9, hubCol: '#222326', hub: 2.4 });
+      L.live.needle(m, { src: L.src, at: turning(0, 10000, TOP, TOP + 2 * Math.PI), len: R * 0.5, w: r * 0.1, z, tail: 0.15, damp: 9, hub: 0 });
+      L.live.needle(m, { src: L.src, at: turning(0, 1000, TOP, TOP + 2 * Math.PI), len: R * 0.84, w: r * 0.055, z: z + 0.0004, damp: 9, hubCol: '#222326', hub: 2.4 });
     } else { fixed(blade(R * 0.5, r * 0.1, 'white', turn(ft / 10000), 0.15)); fixed(blade(R * 0.84, r * 0.055, 'white', turn(ft / 1000))); fixed(hub(r * 0.07, z + 0.0006)); }
-  } else if (tile === 'compass' && L) { L.live.screen(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.0012)), R * 2, R * 2, { px: [96, 96], hz: 10, z: 0, dark: true, round: true, draw: compassRound, key: compassKey });
+  } else if (tile === 'compass' && L) { L.live.screen(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.0012)), R * 2, R * 2, { px: [96, 96], hz: 10, z: 0, dark: true, round: true, draw: 'compassRound', key: 'compassKey' });
   } else if (tile === 'ai' && L) L.live.attitude(m, R * 0.96, { sky: '#2f7fd0', ground: '#7a4a22', symbol: '#f2b705' }); // (over the painted ball)
 }
 const WHITE_C = new THREE.Color(1, 1, 1);
 function rotShape(sh, a) { const c = Math.cos(-a), s = Math.sin(-a), p = sh.p; for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1]; p[i] = c * x - s * y; p[i + 1] = s * x + c * y; } return sh; }
-// a race truck's digital dash (AiM / MoTeC style), drawn live on a LivePanel screen: shift lights across the top, the
-// gear big on the left, the speed, the revs, a brake light
-export function raceDash(c, S, w, h) {
-  const T = (...a) => _T(c, ...a);
-  c.fillStyle = '#050607'; c.fillRect(0, 0, w, h);
-  const lit = S.running ? Math.round(Math.max(0, Math.min(1, (S.rpmK - 0.45) / 0.5)) * 10) : 0, flash = S.rpmK > 0.97 && (S.t * 8) % 1 < 0.5;
-  for (let i = 0; i < 10; i++) { const on = i < lit && !flash; c.fillStyle = i < 5 ? (on ? '#3ccf6a' : '#0f2a17') : i < 8 ? (on ? '#f2b705' : '#2e2408') : (on ? '#e23b3b' : '#2e0f0f'); c.beginPath(); c.roundRect(14 + i * 23, 7, 18, 11, 3); c.fill(); }
-  T(S.gearNo < 0 ? 'R' : S.gearNo === 0 ? 'N' : String(S.gearNo), 52, 62, 58, S.gearNo === 0 ? '#3ccf6a' : '#ffffff');
-  const [sp, su] = speedTxt(S); T(sp, 172, 52, 40, '#64e0ff'); T(su, 172, 80, 13, '#9a9a9a');
-  T(`${Math.round(S.rpm / 50) * 50} RPM`, 104, 92, 11, '#9a9a9a', 'left');
-  if (S.brake) T('BRAKE', 246, 92, 11, '#e23b3b', 'right');
-}
-// the speed in the driver's units (mph unless the settings say metric)
-const speedTxt = (S) => [String(Math.round(S.metric ? S.kmh : S.mph)), S.metric ? 'KM/H' : 'MPH'];
-const _T = (c, s, x, y, px, col, al = 'center', w = 'bold') => { c.font = `${w} ${px}px Helvetica, Arial, sans-serif`; c.fillStyle = col; c.textAlign = al; c.textBaseline = 'middle'; c.fillText(s, x, y); };
-// a twin-engine monitor (the fireboat's helm): rpm, coolant, oil pressure and volts for both engines, as bars and numbers
-export function engineMonitor(c, S, w, h) {
-  c.fillStyle = '#0b0d10'; c.fillRect(0, 0, w, h);
-  const rows = [['RPM', Math.round(S.rpm / 10) * 10, S.rpmK], ['TEMP', `${Math.round(40 + 45 * S.oilT / 0.6)}°`, S.oilT * 1.2], ['OIL', (S.oilP * 6.5).toFixed(1), S.oilP], ['VOLT', (S.running ? 14.1 : 12.4).toFixed(1), S.running ? 0.7 : 0.5]];
-  for (const [k, nm] of [[0, 'PORT'], [1, 'STBD']]) {
-    const x0 = 10 + k * w / 2, bw = w / 2 - 20; _T(c, nm, x0 + bw / 2, 14, 15, '#9fd0ff');
-    rows.forEach(([lab, val, f], i) => { const y = 32 + i * (h - 40) / 4, ff = Math.max(0, Math.min(1, f * (1 + (k ? -0.01 : 0.01))));
-      c.fillStyle = '#20242a'; c.beginPath(); c.roundRect(x0, y, bw, 13, 3); c.fill(); c.fillStyle = i === 0 && ff > 0.92 ? '#e23b3b' : i === 1 && ff > 0.85 ? '#f2b705' : '#3ccf6a'; c.beginPath(); c.roundRect(x0, y, Math.max(4, bw * ff), 13, 3); c.fill();
-      _T(c, lab, x0, y + 24, 11, '#9a9a9a', 'left'); _T(c, String(val), x0 + bw, y + 24, 14, '#e8e8e2', 'right'); });
-  }
-}
-// a sterndrive / outboard boat's engine display (as Mercury's VesselView or a Garmin gauge page): a tach arc with the
-// revs, the speed big, trim and fuel
-export function boatDash(c, S, w, h) {
-  c.fillStyle = '#080b10'; c.fillRect(0, 0, w, h);
-  const cx = 70, cy = 82, R = 56, a0 = Math.PI * 0.85, a1 = Math.PI * 2.15, f = Math.max(0, Math.min(1, S.rpm / 6000)), at = (v) => a0 + (a1 - a0) * v;
-  c.lineWidth = 9; c.strokeStyle = '#1d2530'; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
-  c.strokeStyle = '#2f9bff'; c.beginPath(); c.arc(cx, cy, R, a0, at(Math.min(f, 0.9))); c.stroke(); if (f > 0.9) { c.strokeStyle = '#e23b3b'; c.beginPath(); c.arc(cx, cy, R, at(0.9), at(f)); c.stroke(); }
-  c.strokeStyle = '#e8e8e2'; c.lineWidth = 2; for (let i = 0; i <= 6; i++) { const a = at(i / 6); c.beginPath(); c.moveTo(cx + Math.cos(a) * (R - 14), cy + Math.sin(a) * (R - 14)); c.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6)); c.stroke(); _T(c, String(i), cx + Math.cos(a) * (R - 23), cy + Math.sin(a) * (R - 23), 11, '#9a9a9a'); }
-  _T(c, String(Math.round(S.rpm / 10) * 10), cx, cy + 6, 22, '#ffffff'); _T(c, 'RPM', cx, cy + 26, 10, '#9a9a9a');
-  const [sp, su] = speedTxt(S); _T(c, sp, 190, 48, 46, '#ffffff'); _T(c, su, 190, 80, 12, '#9fd0ff');
-  _T(c, 'TRIM', 148, 104, 10, '#9a9a9a', 'left'); for (let i = 0; i < 5; i++) { c.fillStyle = i < 2 ? '#2f9bff' : '#1d2530'; c.fillRect(176 + i * 13, 99, 10, 10); }
-  _T(c, 'FUEL', 148, 119, 10, '#9a9a9a', 'left'); c.fillStyle = '#1d2530'; c.fillRect(176, 115, 62, 8); c.fillStyle = '#3ccf6a'; c.fillRect(176, 115, 62 * S.fuelL, 8);
-}
-// a sport bike's TFT dash: a rev bar sweeping across the top into the red, the speed big, the gear in a box
-export function bikeTFT(c, S, w, h) {
-  c.fillStyle = '#050608'; c.fillRect(0, 0, w, h);
-  const n = 28, f = Math.max(0, Math.min(1, S.rpm / 14000)), lit = Math.round(f * n);
-  for (let i = 0; i < n; i++) { const x = 10 + i * ((w - 20) / n), hh = 8 + i * 0.7, red = i >= n * 0.82; c.fillStyle = i < lit ? (red ? '#ff3b3b' : i >= n * 0.7 ? '#f2b705' : '#e8e8e2') : (red ? '#3a1010' : '#1c1f24'); c.fillRect(x, 34 - hh, (w - 20) / n - 2, hh); }
-  for (let k = 0; k <= 14; k += 2) _T(c, String(k), 10 + (k / 14) * (w - 20), 44, 10, k >= 12 ? '#ff5b5b' : '#8a8f96');
-  const [sp, su] = speedTxt(S); _T(c, sp, 118, 84, 46, '#ffffff', 'right'); _T(c, su, 124, 96, 12, '#9a9a9a', 'left');
-  c.strokeStyle = '#8a8f96'; c.lineWidth = 2; c.strokeRect(186, 56, 52, 58); _T(c, S.gearNo <= 0 ? 'N' : String(S.gearNo), 212, 87, 44, S.gearNo <= 0 ? '#3ccf6a' : '#ffffff');
-  _T(c, `${Math.round(S.rpm / 100) * 100}`, 14, 112, 12, '#8a8f96', 'left');
-}
 // a cab's live panel (liveDisplays.js) on this atlas: one more draw call for all its moving needles and lamps
 export const livePanel = () => new LivePanel(atlasMat(), { white: swatchUV('white'), lamp: swatchUV('white') });
 // a toggle switch: a hex nut on the panel and a short bat lever tilted up
@@ -458,31 +408,29 @@ const KIND = {
 // one program per base material set-up instead of one per kind as well (each program costs a compile at load).
 const KINDS = Object.keys(KIND);
 const byKind = (tail) => KINDS.map((kd, i) => `${i ? 'else ' : ''}if (uCabKind < ${i}.5) { ${KIND[kd]} ${tail} }`).join('\n');
-const _variants = new Map(), _noOBC = THREE.Material.prototype.onBeforeCompile, _noKey = THREE.Material.prototype.customProgramCacheKey;
+const _noOBC = THREE.Material.prototype.onBeforeCompile, _noKey = THREE.Material.prototype.customProgramCacheKey;
+const finished = named('cab.finish', (base, kd, box, ao) => {
+  const v = base.clone(), bob = base.onBeforeCompile, bkey = base.customProgramCacheKey !== _noKey ? base.customProgramCacheKey() : '';
+  const uni = { uCab0: { value: new THREE.Vector3(...box[0]) }, uCab1: { value: new THREE.Vector3(...box[1]) }, uCabAO: { value: ao }, uCabKind: { value: KINDS.indexOf(kd) } };
+  v.onBeforeCompile = (sh, r) => {
+    if (bob && bob !== _noOBC) bob.call(base, sh, r);
+    Object.assign(sh.uniforms, uni);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP; uniform float uCabKind;\n' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n{ vec3 p = vCabP; ${byKind('diffuseColor.rgb *= c * mix(1.0, cabOcc(p), 0.45);')} }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n{ vec3 p = vCabP; ${byKind('roughnessFactor = clamp(roughnessFactor + r, 0.04, 1.0);')} }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ vec3 p = vCabP; ${byKind('normal = cBump(normal, -vViewPosition, h, k);')} }`)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ float o = cabOcc(vCabP); reflectedLight.indirectDiffuse *= o; reflectedLight.indirectSpecular *= o; }');
+  };
+  v.customProgramCacheKey = () => 'cab2-' + bkey; return v;
+});
 // a cab's interior meshes onto their surface variants. box: the cab's inner bounds [[x0, y0, z0], [x1, y1, z1]] (part
-// space, as the meshes are); fallback: the kind for materials that carry none (painted moulding, gelcoat)
-export function cabFinish(meshes, box, { ao = 1, fallback = 'powder', key = '', kinds = null } = {}) {
+// space, as the meshes are); fallback: the kind for materials that carry none (painted moulding, gelcoat). Not a live
+// panel's: its screens have a material of their own in every cab built
+export function cabFinish(meshes, box, { ao = 1, fallback = 'powder', kinds = null } = {}) {
   for (const m of meshes) {
-    const base = m.material; if (!m.isMesh || !base || Array.isArray(base) || !base.isMeshStandardMaterial || base.transparent || base === atlasMat()) continue;
-    const kd = kinds?.get(base) || base.userData.cabKind || (base.metalness > 0.8 && base.roughness < 0.2 ? null : fallback); if (!kd) continue;
-    const vk = base.uuid + '|' + kd + '|' + key; let v = _variants.get(vk);
-    if (!v) {
-      v = base.clone(); const bob = base.onBeforeCompile, bkey = base.customProgramCacheKey !== _noKey ? base.customProgramCacheKey() : '';
-      const uni = { uCab0: { value: new THREE.Vector3(...box[0]) }, uCab1: { value: new THREE.Vector3(...box[1]) }, uCabAO: { value: ao }, uCabKind: { value: KINDS.indexOf(kd) } };
-      v.onBeforeCompile = (sh, r) => {
-        if (bob && bob !== _noOBC) bob.call(base, sh, r);
-        Object.assign(sh.uniforms, uni);
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabP = position;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP; uniform float uCabKind;\n' + NOISE)
-          .replace('#include <color_fragment>', `#include <color_fragment>\n{ vec3 p = vCabP; ${byKind('diffuseColor.rgb *= c * mix(1.0, cabOcc(p), 0.45);')} }`)
-          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n{ vec3 p = vCabP; ${byKind('roughnessFactor = clamp(roughnessFactor + r, 0.04, 1.0);')} }`)
-          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ vec3 p = vCabP; ${byKind('normal = cBump(normal, -vViewPosition, h, k);')} }`)
-          .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ float o = cabOcc(vCabP); reflectedLight.indirectDiffuse *= o; reflectedLight.indirectSpecular *= o; }');
-      };
-      v.customProgramCacheKey = () => 'cab2-' + bkey;
-      _variants.set(vk, v);
-    }
-    m.material = v;
+    const base = m.material; if (!m.isMesh || m.userData.live || !base || Array.isArray(base) || !base.isMeshStandardMaterial || base.transparent || base === atlasMat()) continue;
+    const kd = kinds?.get(base) || base.userData.cabKind || (base.metalness > 0.8 && base.roughness < 0.2 ? null : fallback); if (kd) m.material = finished(base, kd, box, ao);
   }
 }
 // the meshes added to `parent` while fn runs (to finish a cab's interior and leave its outside alone)
@@ -492,12 +440,12 @@ export function collect(parent, fn) { const n0 = parent.children.length; fn(); r
 const screenGlass = named('cab.screenGlass', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0c0e, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4, depthWrite: false }));
 // a display inset in its bezel: a housing (depth d) whose front is a frame standing proud of the recessed face, the
 // face from the atlas, a glass with a sheen over it, two screws
-// (live: { panel, draw, px, hz }: the face is a canvas display of a LivePanel instead, redrawn while it is watched)
+// (live: { panel, draw, key, px, hz }: the face is a canvas display of a LivePanel instead, redrawn while it is watched)
 export function screen(bag, nb, m, w, h, tile, { d = 0.03, border = 0.014, housing = blackM(), live = null, fittings = true } = {}) { // (fittings: the glass and screws)
   const W = w + 2 * border, H = h + 2 * border;
   box(bag, m, [0, 0, (d - 0.008) / 2], [W, H, d - 0.008], housing);
   for (const [cx, cy, sw, sh] of [[0, (H - border) / 2, W, border], [0, -(H - border) / 2, W, border], [(W - border) / 2, 0, border, h], [-(W - border) / 2, 0, border, h]]) box(bag, m, [cx, cy, d - 0.004], [sw, sh, 0.008], housing);
-  if (live) live.panel.screen(at(m, 0, 0, d - 0.0075), w, h, { px: live.px || [256, Math.round(256 * h / w)], hz: live.hz || 10, draw: live.draw, z: 0 });
+  if (live) live.panel.screen(at(m, 0, 0, d - 0.0075), w, h, { px: live.px || [256, Math.round(256 * h / w)], hz: live.hz || 10, draw: live.draw, key: live.key || null, z: 0 });
   else face(nb, m, w, h, tile, d - 0.0075);
   if (!fittings) return;
   const gl = new THREE.PlaneGeometry(w, h); gl.applyMatrix4(at(m, 0, 0, d - 0.005)); nb.add(gl, screenGlass());

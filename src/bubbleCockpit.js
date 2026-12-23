@@ -23,8 +23,7 @@ import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { RELIEF_K } from './materialMerge.js';
 import { V, mx, bar, pipe, shell, Bag, seatGeo, boxObstacle } from './partDetail.js';
-import { LivePanel, Shape, sweep, color } from './liveDisplays.js';
-import { planeMap, planeMapKey } from './liveScreens.js';
+import { LivePanel, Shape, sweep, turning, color } from './liveDisplays.js';
 import { FOG } from './shaders.js';
 import { named } from './named.js';
 
@@ -322,6 +321,7 @@ function grid(P, toward) {
   g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
+const CON = { x0: 0.28, top: -0.385, z0: -0.3, z1: 0.46 }; // the side consoles
 // ---------- the walls the canopy's tub ended up with ----------
 // rings: skinBlend's tub rings (top first) in the cockpit's frame. x(s, y, z): the wall's distance from the centre line
 // on side s at that height (the wall goes straight up above the top ring); top(s, z): the top ring's height there.
@@ -419,33 +419,33 @@ export function bubbleInterior(g, b, nb, lv = 2) {
   if (hi) {
     const mid = (c) => [(c.u0 + c.u1) / 2, (c.v0 + c.v1) / 2], lp = new LivePanel(AT, { white: mid(cellUV(CELLS.white)), lamp: mid(cellUV(CELLS.lamp)) });
     const F = (x, y) => P(mx([x, y, 0.004])), Q = Object.fromEntries(GAUGES.map((q) => [q.k, q])); // (a face's frame: on the panel's face)
-    const dial = (k, src, o = {}) => { const q = Q[k], D = DIAL[k]; return lp.needle(F(q.x, q.y), { src, at: sweep(D.v0, D.v1, D.a0, D.a1), len: q.r * 0.82, w: q.r * 0.075, hub: 2.6, hubCol: '#202124', ...o }); };
-    dial('asi', 'kt'); dial('vsi', (S) => S.vs / 100, { damp: 4 }); dial('tach', (S) => S.rpm / 100, { damp: 8 }); dial('map', 'map', { damp: 8 });
+    const dial = (k, src, o = {}, per = 1) => { const q = Q[k], D = DIAL[k]; return lp.needle(F(q.x, q.y), { src, at: sweep(D.v0 * per, D.v1 * per, D.a0, D.a1), len: q.r * 0.82, w: q.r * 0.075, hub: 2.6, hubCol: '#202124', ...o }); };
+    dial('asi', 'kt'); dial('vsi', 'vs', { damp: 4 }, 100); dial('tach', 'rpm', { damp: 8 }, 100); dial('map', 'map', { damp: 8 });
     for (const k of ['gMin', 'gMax']) dial('g', k, { color: '#f29a1f', w: Q.g.r * 0.05, len: Q.g.r * 0.78, hub: 0, z: 0.0007, damp: 20 }); // (the g meter's drag needles stay at the extremes)
     dial('g', 'g', { damp: 10 });
     { const q = Q.alt, f = F(q.x, q.y), R = q.r; // two hands: thousands, hundreds
-      lp.needle(f, { src: 'alt', at: (ft) => T0 + 2 * Math.PI * (ft / 10000), len: R * 0.5, w: R * 0.12, tail: 0.15, hub: 0, damp: 9 });
-      lp.needle(f, { src: 'alt', at: (ft) => T0 + 2 * Math.PI * (ft / 1000), len: R * 0.85, w: R * 0.07, z: 0.0016, hub: 2.4, hubCol: '#202124', damp: 9 }); }
+      lp.needle(f, { src: 'alt', at: turning(0, 10000, T0, T0 + 2 * Math.PI), len: R * 0.5, w: R * 0.12, tail: 0.15, hub: 0, damp: 9 });
+      lp.needle(f, { src: 'alt', at: turning(0, 1000, T0, T0 + 2 * Math.PI), len: R * 0.85, w: R * 0.07, z: 0.0016, hub: 2.4, hubCol: '#202124', damp: 9 }); }
     lp.attitude(F(Q.ai.x, Q.ai.y), Q.ai.r, { sky: '#2f7cc8', ground: '#7a4f2a', symbol: '#f29a1f' });
     { const q = Q.tc, f = F(q.x, q.y), R = q.r, wc = color('#f4f4f0'), uv = lp.white, z = 0.0012; // the aeroplane banks with the rate of turn (2 min: the index), the ball with the slip
       const ac = new Shape().bar(-R * 0.66, 0, R * 0.66, 0, R * 0.07, z, wc, uv).bar(0, R * 0.05, 0, R * 0.25, R * 0.04, z, wc, uv).disc(0, 0, R * 0.1, z + 0.0002, wc, uv, 12);
-      lp.part(f, ac, { src: 'turn', xf: (t) => Math.max(-0.5, Math.min(0.5, (t / 3) * 0.26)), w: 6 });
-      lp.part(f, new Shape().disc(0, -R * 0.82, R * 0.065, 0.0006, color('#050506'), uv, 12), { src: 'slip', xf: (sl) => Math.max(-0.42, Math.min(0.42, -sl * 1.2)), pivot: [0, R * 0.2], w: 5 }); }
+      lp.part(f, ac, { src: 'turn', xf: sweep(0, 3, 0, 0.26, -0.5 / 0.26, 0.5 / 0.26), w: 6 });
+      lp.part(f, new Shape().disc(0, -R * 0.82, R * 0.065, 0.0006, color('#050506'), uv, 12), { src: 'slip', xf: sweep(0, 1, 0, -1.2, -0.35, 0.35), pivot: [0, R * 0.2], w: 5 }); }
     { const q = Q.dg, f = F(q.x, q.y), R = q.r, wc = color('#f4f4f0'), uv = lp.white, z = 0.0012; // the card turns under a fixed aeroplane and lubber line
-      lp.part(f, new Shape().card(R * 0.975, 0.0004, (x, y) => panelUV(q.x + x, q.y + y)), { src: 'hdg', xf: (h) => -h, wrap: true, w: 6 });
+      lp.part(f, new Shape().card(R * 0.975, 0.0004, (x, y) => panelUV(q.x + x, q.y + y)), { src: 'hdg', xf: turning(0, 1, 0, -1), wrap: true, w: 6 });
       const plane = [[0, -0.32], [0.05, -0.05], [0.32, 0.04], [0.32, 0.1], [0.05, 0.08], [0.04, 0.24], [0.13, 0.3], [-0.13, 0.3], [-0.04, 0.24], [-0.05, 0.08], [-0.32, 0.1], [-0.32, 0.04], [-0.05, -0.05]].map(([x, y]) => [x * R, -y * R]);
       const sym = new Shape().outline(plane, z, wc, uv)
         .poly([[0, R * 0.97], [-R * 0.07, R * 0.83], [R * 0.07, R * 0.83]], z, color('#f29a1f'), uv);
       lp.part(f, sym); }
-    for (const k of Object.keys(SMALL.src)) { const q = Q[k]; lp.needle(F(q.x, q.y), { src: SMALL.src[k], at: (v) => SMALL.a0 + (SMALL.a1 - SMALL.a0) * Math.max(-0.03, Math.min(1.03, v)), len: q.r * 0.78, w: q.r * 0.09, pivot: [0, -q.r * 0.25], hub: 2.8, hubCol: '#202124', damp: 6 }); }
+    for (const k of Object.keys(SMALL.src)) { const q = Q[k]; lp.needle(F(q.x, q.y), { src: SMALL.src[k], at: sweep(0, 1, SMALL.a0, SMALL.a1, -0.03, 1.03), len: q.r * 0.78, w: q.r * 0.09, pivot: [0, -q.r * 0.25], hub: 2.8, hubCol: '#202124', damp: 6 }); }
     ANN.forEach(([, x, , src], i) => { const [lx, ly] = ANN_LIT(i); lp.lamp(F(x, 0.128), { src, w: 80 / pS, h: 24 / pS, uv: [lx / TW, 1 - (ly + 24) / TH, (lx + 80) / TW, 1 - ly / TH] }); });
     for (const [dx, dy] of GEAR.at) lp.lamp(F(GEAR.x + dx, GEAR.y + dy), { src: 'gearDown', r: GEAR.r, color: '#3cdc5a' });
-    lp.screen(F((SCREEN.x0 + SCREEN.x1) / 2, (SCREEN.y0 + SCREEN.y1) / 2), SCREEN.x1 - SCREEN.x0, SCREEN.y1 - SCREEN.y0, { px: [256, 208], hz: 6, z: 0.0006, dark: true, draw: planeMap, key: planeMapKey }); // (the moving map: live)
+    lp.screen(F((SCREEN.x0 + SCREEN.x1) / 2, (SCREEN.y0 + SCREEN.y1) / 2), SCREEN.x1 - SCREEN.x0, SCREEN.y1 - SCREEN.y0, { px: [256, 208], hz: 6, z: 0.0006, dark: true, draw: 'planeMap', key: 'planeMapKey' }); // (the moving map: live)
     lp.to(g);
   }
   // ---- side consoles along the walls at hip height (their outer faces are pressed onto the tub's walls once the
   // canopy is seated: userData.tubFit), the throttle quadrant on the left (the crew's throttle box sits on it)
-  const hug = new Bag(), CON = { x0: 0.28, top: -0.385, z0: -0.3, z1: 0.46 };
+  const hug = new Bag();
   for (const s of [-1, 1]) {
     const sh = new THREE.Shape(); sh.moveTo(CON.x0, CON.top - 0.006); sh.lineTo(CON.x0 + 0.006, CON.top); sh.lineTo(0.47, CON.top); sh.lineTo(0.47, -0.53); sh.lineTo(CON.x0, -0.45); sh.closePath();
     const con = new THREE.ExtrudeGeometry(sh, { depth: CON.z1 - CON.z0, bevelEnabled: false, curveSegments: 1 }); con.translate(0, 0, CON.z0); if (s < 0) { con.scale(-1, 1, 1); flipWinding(con); }
@@ -516,39 +516,41 @@ export function bubbleInterior(g, b, nb, lv = 2) {
     { name: 'glare shield', box: [0, 0.03, -0.75], size: [0.78, 0.2, 0.5] },
     { name: 'left console', box: [-0.375, -0.455, 0.08], size: [0.19, 0.14, 0.76] }, { name: 'right console', box: [0.375, -0.44, 0.08], size: [0.19, 0.17, 0.76] },
     { name: 'floor', plane: [0, 1, 0], at: [0, -0.668, 0], parts: ['feet', 'legs'] }];
-  // ---- once the canopy is seated (skinBlend: the tub's rings, this frame): the consoles pressed onto the walls, the
-  // leather side panels under an aluminium canopy rail, the ribbed floor mat. Returns [geometry, material] to add.
-  g.userData.tubFit = (rings) => {
-    const W = tubWalls(rings), out = [];
-    for (const m of g.userData.hug || []) { // consoles: outer vertices onto the wall (2 mm off it), never past their inner face
-      const p = m.geometry.attributes.position;
-      const lo = m.userData.hugMin ?? CON.x0 + 0.012;
-      for (let i = 0; i < p.count; i++) { const x = p.getX(i), s = x < 0 ? -1 : 1, ax = Math.abs(x); if (ax < lo) continue; const w = Math.max(lo, W.x(s, p.getY(i), p.getZ(i)) - 0.002); if (ax > w) p.setX(i, s * w); }
-      p.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere();
+  g.userData.tubFit = { hi }; // (fitTub, below: skinBlend.js)
+}
+// Once the canopy is seated (skinBlend: the tub's rings, in the cockpit's frame): the consoles pressed onto the walls, the
+// leather side panels under an aluminium canopy rail, the ribbed floor mat. Returns [geometry, material] to add.
+export function fitTub(g, rings) {
+  const { hi } = g.userData.tubFit, LT = leather();
+  const W = tubWalls(rings), out = [];
+  for (const m of g.userData.hug || []) { // consoles: outer vertices onto the wall (2 mm off it), never past their inner face
+    const p = m.geometry.attributes.position;
+    const lo = m.userData.hugMin ?? CON.x0 + 0.012;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), s = x < 0 ? -1 : 1, ax = Math.abs(x); if (ax < lo) continue; const w = Math.max(lo, W.x(s, p.getY(i), p.getZ(i)) - 0.002); if (ax > w) p.setX(i, s * w); }
+    p.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere();
+  }
+  const ZS = 26, z0 = -0.47, z1 = 0.76, yb = CON.top - 0.01, yF = -0.668, flo = (x, z) => Math.max(yF, W.floor(x, z) + 0.012);
+  for (const s of [-1, 1]) {
+    const rows = [], rail = [];
+    for (let j = 0; j <= ZS; j++) {
+      const z = z0 + (z1 - z0) * (j / ZS), yt = W.top(s, z) - 0.014, r = [];
+      for (let i = 0; i <= 6; i++) { const y = yt + (yb - yt) * (i / 6); r.push(V(s * (W.x(s, y, z) - 0.005), y, z)); }
+      rows.push(r); rail.push(V(s * (W.x(s, yt + 0.004, z) - 0.012), yt + 0.002, z));
     }
-    const ZS = 26, z0 = -0.47, z1 = 0.76, yb = CON.top - 0.01, yF = -0.668, flo = (x, z) => Math.max(yF, W.floor(x, z) + 0.012);
-    for (const s of [-1, 1]) {
-      const rows = [], rail = [];
-      for (let j = 0; j <= ZS; j++) {
-        const z = z0 + (z1 - z0) * (j / ZS), yt = W.top(s, z) - 0.014, r = [];
-        for (let i = 0; i <= 6; i++) { const y = yt + (yb - yt) * (i / 6); r.push(V(s * (W.x(s, y, z) - 0.005), y, z)); }
-        rows.push(r); rail.push(V(s * (W.x(s, yt + 0.004, z) - 0.012), yt + 0.002, z));
-      }
-      out.push([grid(rows, (p) => V(-p.x, 0, 0)), LT]);
-      const low = []; // carpeted kick panels below it, down to the floor (behind the consoles where they are)
-      for (let j = 0; j <= ZS; j++) { const z = -0.56 + (z1 + 0.56) * (j / ZS), r = []; for (let i = 0; i <= 3; i++) { const y0 = flo(s * (W.x(s, yb, z) - 0.03), z), y = yb + 0.004 + (y0 - yb - 0.004) * (i / 3); r.push(V(s * (W.x(s, y, z) - 0.006), y, z)); } low.push(r); }
-      out.push([grid(low, (p) => V(-p.x, 0, 0)), carpet()]);
-      out.push([pipe(rail, 0.0075, 6, hi ? 60 : 30), M.aluminum()]);
-    }
-    { const z = 0.76, yt = Math.min(W.top(1, z), W.top(-1, z)) - 0.014, rows = []; // the rear bulkhead behind the seat, upholstered
-      for (let i = 0; i <= 6; i++) { const y = yt + (-0.7 - yt) * (i / 6), w = Math.min(W.x(1, y, z), W.x(-1, y, z)) - 0.005, r = []; for (let k = 0; k <= 8; k++) r.push(V(w * (k / 4 - 1), y, z)); rows.push(r); }
-      if (yt > -0.5) out.push([grid(rows, () => V(0, 0, -1)), LT]); }
-    { const rows = []; // the carpeted floor, wall to wall, from the firewall back under the seat to the bulkhead
-      for (let j = 0; j <= 14; j++) { const z = -0.56 + 1.32 * (j / 14), yc = flo(0, z), w = Math.min(W.x(1, yc, z), W.x(-1, yc, z)) - 0.007, r = []; for (let i = 0; i <= 8; i++) { const x = w * (i / 4 - 1); r.push(V(x, flo(x, z), z)); } rows.push(r); }
-      out.push([grid(rows, () => V(0, 1, 0)), carpet()]);
-    }
-    return out;
-  };
+    out.push([grid(rows, (p) => V(-p.x, 0, 0)), LT]);
+    const low = []; // carpeted kick panels below it, down to the floor (behind the consoles where they are)
+    for (let j = 0; j <= ZS; j++) { const z = -0.56 + (z1 + 0.56) * (j / ZS), r = []; for (let i = 0; i <= 3; i++) { const y0 = flo(s * (W.x(s, yb, z) - 0.03), z), y = yb + 0.004 + (y0 - yb - 0.004) * (i / 3); r.push(V(s * (W.x(s, y, z) - 0.006), y, z)); } low.push(r); }
+    out.push([grid(low, (p) => V(-p.x, 0, 0)), carpet()]);
+    out.push([pipe(rail, 0.0075, 6, hi ? 60 : 30), M.aluminum()]);
+  }
+  { const z = 0.76, yt = Math.min(W.top(1, z), W.top(-1, z)) - 0.014, rows = []; // the rear bulkhead behind the seat, upholstered
+    for (let i = 0; i <= 6; i++) { const y = yt + (-0.7 - yt) * (i / 6), w = Math.min(W.x(1, y, z), W.x(-1, y, z)) - 0.005, r = []; for (let k = 0; k <= 8; k++) r.push(V(w * (k / 4 - 1), y, z)); rows.push(r); }
+    if (yt > -0.5) out.push([grid(rows, () => V(0, 0, -1)), LT]); }
+  { const rows = []; // the carpeted floor, wall to wall, from the firewall back under the seat to the bulkhead
+    for (let j = 0; j <= 14; j++) { const z = -0.56 + 1.32 * (j / 14), yc = flo(0, z), w = Math.min(W.x(1, yc, z), W.x(-1, yc, z)) - 0.007, r = []; for (let i = 0; i <= 8; i++) { const x = w * (i / 4 - 1); r.push(V(x, flo(x, z), z)); } rows.push(r); }
+    out.push([grid(rows, () => V(0, 1, 0)), carpet()]);
+  }
+  return out;
 }
 // mirrored geometry keeps its faces outward
 function flipWinding(geo) {

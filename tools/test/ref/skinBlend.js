@@ -19,6 +19,7 @@ export { clipGeometry };
 import { clamp } from '../../../src/noise.js';
 import { placed, turned, floats3 } from '../../../src/threeFast.js';
 import { leatherMat } from '../../../src/partMaterials.js';
+import { fitTub } from '../../../src/bubbleCockpit.js';
 // (a body's rise and a nose's sections were functions when this was the game's; they are tables now: src/parts.js riseOf, src/partDetail.js tubeOfSections)
 const yOffOf = (b) => (b.rise ? (z) => riseAt(b, z) : null);
 const secOf = (t) => (z) => { const u = Math.min(1024, Math.max(0, ((z - t.z0) / (t.z1 - t.z0)) * 1024)), i = Math.min(1023, Math.floor(u)), f = u - i; return [0, 1, 2].map((k) => t.secs[i * 3 + k] * (1 - f) + t.secs[i * 3 + 3 + k] * f); };
@@ -342,9 +343,9 @@ function seatCanopy(ck, U, bodyColor, addTo, rivets) {
   tg.computeVertexNormals();
   addTo(cobj, tg, PM.seat(), { shadow: false });
   addTubObstacle(cobj, rings, ck.inv);
-  // furniture that follows the tub (a cockpit's userData.tubFit(the rings in its own frame) -> [[geometry, material]]
+  // furniture that follows the tub (a bubble cockpit's: fitTub(it, the rings in its own frame) -> [[geometry, material]]
   // in that frame: side panels, consoles pressed onto the walls, a floor)
-  if (cobj.userData.tubFit) try { for (const [geo, mat] of cobj.userData.tubFit(rings.map((r) => r.map((p) => p.clone().applyMatrix4(ck.inv))))) addTo(cobj, geo.applyMatrix4(W), mat, { shadow: false }); } catch (e) { console.warn('tubFit', e); }
+  if (cobj.userData.tubFit) try { for (const [geo, mat] of fitTub(cobj, rings.map((r) => r.map((p) => p.clone().applyMatrix4(ck.inv))))) addTo(cobj, geo.applyMatrix4(W), mat, { shadow: false }); } catch (e) { console.warn('tubFit', e); }
   return true;
 }
 // The tub just built (rings of world points round its wall, top first) as an obstacle for the crew of seats that declare

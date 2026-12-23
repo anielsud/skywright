@@ -79,7 +79,7 @@ function sportFrame(c, lv) {
     b.add(scr, glass()); // the screen
     { // the TFT dash under the screen, ahead of the top clamp on a bracket off the nose: revs, speed, gear (live: liveDisplays.js)
       const lp = CK.livePanel(), m = CK.faceM(V(0, 0.445, -0.505), V(0, 0.62, 0.78));
-      CK.screen(b, b, m, 0.11, 0.055, 'engine', { d: 0.022, border: 0.008, housing: dark, fittings: false, live: { panel: lp, draw: CK.bikeTFT, px: [256, 128] } }); // (in the bike's dark anodising: one more draw call, the display)
+      CK.screen(b, b, m, 0.11, 0.055, 'engine', { d: 0.022, border: 0.008, housing: dark, fittings: false, live: { panel: lp, draw: 'bikeTFT', px: [256, 128] } }); // (in the bike's dark anodising: one more draw call, the display)
       b.add(bar(V(0, 0.395, -0.51), V(0, 0.43, -0.505), 0.014, 0.02, true, 6), dark); lp.to(g); }
     for (const sx of [-1, 1]) { // twin headlights in the nose, mirrors on stalks
       const l = new THREE.SphereGeometry(0.06, 16, 10); l.scale(1.3, 0.55, 0.5); l.rotateX(-Math.PI / 2 - 0.35); l.translate(sx * 0.1, 0.25, -0.8); b.add(l, M.light(0xfff4dd));

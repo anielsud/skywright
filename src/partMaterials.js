@@ -56,3 +56,7 @@ export const landLensMat = named('detail.landLensMat', () => { const c = PM.cano
 export const navLensMat = named('detail.navLensMat', () => new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.9, metalness: 0, roughness: 0.1, transparent: true, opacity: 0.86, depthWrite: false }));
 // behind a capsule's windows
 export const liner = named('capsule.liner', () => new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.9, side: THREE.BackSide }));
+// flight-deck windows: the canopy glass, darker and less mirror-like (at the low angles you see them from, the bubble
+// canopy glass turned the windscreen milky white)
+export const flightDeckGlass = named('detail.flightDeckGlass', () => { const c = PM.canopy(0x1c2a36), m = c.clone(); Object.assign(m, { opacity: 0.45, envMapIntensity: 0.55, color: new THREE.Color(0x0f171e) });
+  m.onBeforeCompile = c.onBeforeCompile; m.customProgramCacheKey = c.customProgramCacheKey; return m; });

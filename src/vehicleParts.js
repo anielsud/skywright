@@ -6,10 +6,9 @@ import * as THREE from 'three';
 import { PARTS, def } from './parts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
-import { V, bar, tube, pipe, Bag, flightDeckGlass, shell, capHoles, ringLoft, insideRows, boxObstacle, clipGeometry, tubeOfSections } from './partDetail.js';
+import { V, bar, tube, pipe, Bag, shell, capHoles, ringLoft, insideRows, boxObstacle, clipGeometry, tubeOfSections } from './partDetail.js';
 import * as CK from './cabKit.js';
-import { compassStrip, compassKey, chartRoad, chartKey } from './liveScreens.js';
-import { cabinLining, heliShellM, tubePaint } from './partMaterials.js';
+import { cabinLining, flightDeckGlass, heliShellM, tubePaint } from './partMaterials.js';
 
 
 // ---------- a boxy body: rounded-rectangle (superellipse) sections lofted along Z ----------
@@ -189,7 +188,7 @@ function truckCab(g, S0, c) {
   // the race cab built into it (truckInterior)
   const ic = clipGeometry(geo, d) || geo, inner = new THREE.Mesh(ic, cabinLining(0x3c3f45, 0.3, 0.7)); inner.castShadow = false; g.add(inner);
   // (the inside of the cab, and the skin's inside, get their surfaces: grain, scuffs, occlusion into its corners)
-  CK.cabFinish([inner, ...CK.collect(g, () => truckInterior(g, S, S0))], [[-0.86, 0, -0.77], [0.86, 1.43, 0.74]], { key: 'truck' });
+  CK.cabFinish([inner, ...CK.collect(g, () => truckInterior(g, S, S0))], [[-0.86, 0, -0.77], [0.86, 1.43, 0.74]]);
   const b = new Bag(), nb = new Bag(), black = M.black(), chrome = M.chrome(), seam = M.paint(0x0b0c0e, 'matte');
   // shut lines (thin dark grooves just proud of the paint), door handles, mirrors
   const line = (pts) => nb.add(tube(pts, 0.007, 4, pts.length * 4), seam);
@@ -240,7 +239,7 @@ function truckInterior(g, S, S0) {
   CK.box(b, fm(-0.395, 0.137, 0.003), [0, 0, 0], [0.53, 0.235, 0.005], alu); CK.screws(nb, fm(-0.395, 0.137, 0.003), 0.5, 0.205, 0.003);
   // (live: the tach and the oil pressure follow the engine, the dash pod shows the gear and the speed: liveDisplays.js)
   const lp = CK.livePanel();
-  CK.gauge(nb, fm(-0.585, 0.15, 0.006), 0.058, 'tach', null, { live: lp, src: (S) => S.rpm / 9000 });
+  CK.gauge(nb, fm(-0.585, 0.15, 0.006), 0.058, 'tach', null, { live: lp, src: ['rpm', 9000] });
   for (const [x, s2, val] of [[-0.25, 0.19, 'oilP'], [-0.175, 0.19, 0.55], [-0.25, 0.095, 0.3], [-0.175, 0.095, 0.62]]) CK.gauge(nb, fm(x, s2, 0.006), 0.031, 'gauge', null, typeof val === 'string' ? { live: lp, src: val } : { val });
   { // the column's collar, where the column (from the wheel's centre, forward and down at its tilt) meets the face
     const W0 = V(-0.4 + TRUCK_COL[0], 0.27 + TRUCK_COL[1], 0.3 + TRUCK_COL[2]), dir = V(0, -Math.sin(0.28), -Math.cos(0.28)), F0 = V(0, y0, z0), t = F0.clone().sub(W0).dot(N) / dir.dot(N), hit = W0.clone().addScaledVector(dir, t);
@@ -251,11 +250,11 @@ function truckInterior(g, S, S0) {
     for (let i = 0; i < 8; i++) CK.toggle(nb, m, (40 + i * 62) / 512 * W - W / 2, (0.5 - 69 / 256) * H, chrome);
     const st = new THREE.CylinderGeometry(0.012, 0.012, 0.008, 14); st.rotateX(Math.PI / 2); st.applyMatrix4(CK.local(m, (1 - 72 / 512) * W - W / 2, (0.5 - 176 / 256) * H, 0.007)); nb.add(st, M.paint(0xc8102e)); }
   // GPS on the passenger's side, in a bezel; the fire system's pull handle under the switch panel
-  CK.screen(b, nb, fm(0.4, 0.135, 0.003), 0.19, 0.13, 'chart', { live: { panel: lp, draw: chartRoad, px: [256, 176], hz: 6, key: chartKey } }); // (the GPS: a live map)
+  CK.screen(b, nb, fm(0.4, 0.135, 0.003), 0.19, 0.13, 'chart', { live: { panel: lp, draw: 'chartRoad', px: [256, 176], hz: 6, key: 'chartKey' } }); // (the GPS: a live map)
   { const m = fm(0.03, 0.03, 0.003); nb.add(bar(V(0, 0, 0), V(0, 0, 0.04), 0.012, 0.012, true, 8).applyMatrix4(m), chrome); nb.add(bar(V(-0.03, 0, 0.045), V(0.03, 0, 0.045), 0.016, 0.016, true, 8).applyMatrix4(m), M.paint(0xc8102e)); }
   // digital dash pod on the hood, behind the wheel's top, tilted to the driver
   const POD = { c: [-0.4, 0.9, -0.52], s: [0.26, 0.11, 0.07], rx: -0.25 };
-  { const m = new THREE.Matrix4().makeRotationX(POD.rx).setPosition(...POD.c); CK.box(b, m, [0, 0, 0], POD.s, CK.carbon()); lp.screen(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, POD.s[2] / 2)), 0.22, 0.085, { px: [256, 100], z: 0.0015, hz: 12, glow: 0.8, draw: CK.raceDash }); CK.gaugeGlass(nb, m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, POD.s[2] / 2 - 0.005)).scale(V(2.4, 0.95, 1)), 0.046); }
+  { const m = new THREE.Matrix4().makeRotationX(POD.rx).setPosition(...POD.c); CK.box(b, m, [0, 0, 0], POD.s, CK.carbon()); lp.screen(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, POD.s[2] / 2)), 0.22, 0.085, { px: [256, 100], z: 0.0015, hz: 12, glow: 0.8, draw: 'raceDash' }); CK.gaugeGlass(nb, m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, POD.s[2] / 2 - 0.005)).scale(V(2.4, 0.95, 1)), 0.046); }
   lp.to(g);
   // seats: composite bucket seats (as a BRIDE / Sparco: hip width 53 cm, wider shoulders, head wings) on side-mount
   // plates and floor rails; harness over the harness bar. prof: the shell's [half-width, side-wall rise] up the back,
@@ -422,9 +421,9 @@ function heliNose(c, lv) {
     CK.placard(nb, CK.local(face, 0.215, -0.112), 0.06, 0.03, 2);
     // (live: the attitude ball, the altimeter's hands, the tach and an oil pressure follow the aircraft: liveDisplays.js)
     // (the other pressures: fuel, hydraulic and the main gearbox's oil, with the engine and the rotor's revs)
-    const lp = CK.livePanel(), LIVE = { ai: 'att', alt: 'alt', tach: (S) => S.rpm / 9000, compass: 'hdg' }, P = { fuelP: (S) => (S.running ? 0.46 + 0.04 * S.thr : 0), hydP: (S) => (S.running ? 0.62 + 0.03 * S.rpmK : 0.04), xmsnP: (S) => 0.34 * Math.min(1, S.rpmK * 1.4) + (S.running ? 0.06 : 0) };
-    for (const [x, y, t, val] of [[-0.19, 0.045, 'gauge', 'oilP'], [-0.065, 0.045, 'ai'], [0.065, 0.045, 'alt'], [0.19, 0.045, 'gauge', P.fuelP], [-0.19, -0.055, 'tach'], [-0.065, -0.055, 'gauge', P.hydP], [0.065, -0.055, 'compass'], [0.19, -0.055, 'gauge', P.xmsnP]])
-      CK.gauge(nb, CK.local(face, x, y), 0.044, t, null, LIVE[t] || typeof val === 'string' || typeof val === 'function' ? { live: lp, src: LIVE[t] || val } : { val });
+    const lp = CK.livePanel(), LIVE = { ai: 'att', alt: 'alt', tach: ['rpm', 9000], compass: 'hdg' };
+    for (const [x, y, t, val] of [[-0.19, 0.045, 'gauge', 'oilP'], [-0.065, 0.045, 'ai'], [0.065, 0.045, 'alt'], [0.19, 0.045, 'gauge', 'fuelP'], [-0.19, -0.055, 'tach'], [-0.065, -0.055, 'gauge', 'hydP'], [0.065, -0.055, 'compass'], [0.19, -0.055, 'gauge', 'xmsnP']])
+      CK.gauge(nb, CK.local(face, x, y), 0.044, t, null, LIVE[t] || typeof val === 'string' ? { live: lp, src: LIVE[t] || val } : { val });
     CK.face(nb, CK.local(face, 0, -0.112), 0.25, 0.04, 'heliSw');
     for (let i = 0; i < 7; i++) CK.toggle(nb, CK.local(face, 0, -0.112), (22 + i * 35) / 256 * 0.25 - 0.125, 0.004, M.chrome());
     // the pedestal (tapering, its back face leaning forward), the avionics stack on that face
@@ -435,12 +434,12 @@ function heliNose(c, lv) {
       CK.face(nb, m, 0.15, 0.3, 'avionics'); CK.gaugeGlass(nb, m.clone().scale(V(1, 2, 1)), 0.075); CK.screws(nb, m, 0.15, 0.31, 0.002);
       for (const yy of [0.11, 0.03, -0.05, -0.12]) for (const xx of [-0.055, 0.055]) CK.knob(nb, m, xx, yy, 0.009, CK.blackM()); }
     // magnetic compass on the hood, facing the crew
-    { const cm = pm.clone().multiply(new THREE.Matrix4().makeTranslation(0, HOOD.c[1] + 0.04, 0.02)); CK.box(b, cm, [0, 0, 0], [0.06, 0.05, 0.05], CK.blackM()); lp.screen(CK.local(cm, 0, 0, 0.0262), 0.04, 0.03, { px: [80, 60], hz: 10, z: 0, dark: true, draw: compassStrip, key: compassKey }); // (the magnetic compass's card, live)
+    { const cm = pm.clone().multiply(new THREE.Matrix4().makeTranslation(0, HOOD.c[1] + 0.04, 0.02)); CK.box(b, cm, [0, 0, 0], [0.06, 0.05, 0.05], CK.blackM()); lp.screen(CK.local(cm, 0, 0, 0.0262), 0.04, 0.03, { px: [80, 60], hz: 10, z: 0, dark: true, draw: 'compassStrip', key: 'compassKey' }); // (the magnetic compass's card, live)
       b.add(bar(V(0, HOOD.c[1] + 0.012, 0.02).applyMatrix4(pm), V(0, HOOD.c[1] + 0.02, 0.02).applyMatrix4(pm), 0.02, 0.02, true, 6), CK.blackM()); }
     lp.to(g); // (the live gauges, the compasses' cards)
     g.userData.seats = heliCrewBay(b, FL, -0.34, SZ);
     { const ms = CK.collect(g, () => { b.to(g); nb.to(g, true); }); for (const m of ms) { m.userData.keepShape = true; if (m.material === paint) m.userData.trim = 'door and chin-window frames: tubes standing proud of the glass, not the skin'; }
-      CK.cabFinish(ms, [[-0.8, FL, -1.2], [0.8, 0.9, 0.45]], { key: 'heli', kinds: new Map([[CK.suede(0x55595f), 'floor']]) }); } // (grain, scuffs and occlusion) // (furniture, frames and fittings keep their shapes: skinBlend fairs only the skin into the cabin)
+      CK.cabFinish(ms, [[-0.8, FL, -1.2], [0.8, 0.9, 0.45]], { kinds: new Map([[CK.suede(0x55595f), 'floor']]) }); } // (grain, scuffs and occlusion) // (furniture, frames and fittings keep their shapes: skinBlend fairs only the skin into the cabin)
     // what the crew must keep clear of: inside the bubble (the glass's ellipsoid, to where it meets the cabin), the
     // panel with its hood, the pedestal, and (heliCrewBay) the collective's housing
     const hoodM = pm.clone().multiply(new THREE.Matrix4().makeTranslation(HOOD.c[0], HOOD.c[1], HOOD.c[2] + 0.04));
