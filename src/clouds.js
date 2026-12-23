@@ -4,6 +4,7 @@
 // scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching.
 import * as THREE from 'three';
 import { FOG } from './shaders.js';
+import { cloudNoiseTexture } from './sky.js';
 import { makeNoise, mulberry32 } from './noise.js';
 import { puffsK } from './paintK.js';
 
@@ -44,36 +45,26 @@ export function puffPixels() {
 }
 function puffAtlas() {
   if (atlas) return atlas;
-  const t = new THREE.DataTexture(puffPixels(), PUFF * 2, PUFF * 2, THREE.RGBAFormat);
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
-  return (atlas = t);
+  return (atlas = { data: puffPixels(), width: PUFF * 2, height: PUFF * 2 });
 }
 
 
+// What the core draws of a cloud puff (gfx/layers/clouds.js, gfx/materials/cloud_low.mat): 16 numbers, back to front
+//   x y z size | rotation, sprite, 0, 0 | light through, height in the cloud, alpha, base | cloud centre xyz, r / ry
+export const PUFF_N = 16;
 export class CloudField {
-  // lite (Low, #480): the haze per vertex (shaders.js fogLite)
-  constructor(capacity = 2400, { lite = false } = {}) {
-    this.capacity = capacity; this.count = 0;
-    const g = new THREE.InstancedBufferGeometry(), base = new THREE.PlaneGeometry(1, 1);
-    g.index = base.index; g.attributes.position = base.attributes.position; g.attributes.uv = base.attributes.uv;
-    this.aPos = new Float32Array(capacity * 3); this.aSRV = new Float32Array(capacity * 3); this.aLight = new Float32Array(capacity * 4); this.aCloud = new Float32Array(capacity * 4);
-    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(this.aPos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('iSRV', new THREE.InstancedBufferAttribute(this.aSRV, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('iLight', new THREE.InstancedBufferAttribute(this.aLight, 4).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('iCloud', new THREE.InstancedBufferAttribute(this.aCloud, 4).setUsage(THREE.DynamicDrawUsage));
-    g.instanceCount = 0; this.geo = g;
+  constructor(capacity = 2400) {
+    this.capacity = capacity; this.count = 0; this.visible = true;
+    this.rec = new Float32Array(capacity * PUFF_N); this.ver = 0; // (ver: how often rec was written)
     // litColor/shadeColor are read by the smoke particles so they match the clouds
+    this.atlas = puffAtlas();
     this.uniforms = {
-      map: { value: puffAtlas() }, camRight: { value: new THREE.Vector3(1, 0, 0) }, camUp: { value: new THREE.Vector3(0, 1, 0) },
+      camRight: { value: new THREE.Vector3(1, 0, 0) }, camUp: { value: new THREE.Vector3(0, 1, 0) },
       fogColor: { value: new THREE.Color(0xbfd1e5) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) },
       ambTop: { value: new THREE.Color(0.4, 0.5, 0.65) }, ambBottom: { value: new THREE.Color(0.2, 0.22, 0.25) }, opacity: { value: 1 },
       litColor: { value: new THREE.Color(1, 1, 1) }, shadeColor: { value: new THREE.Color(0.6, 0.65, 0.72) },
       ...FOG,
     };
-    const mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, transparent: true, depthWrite: false, defines: lite ? { FOG_LITE: 1 } : {} });
-    this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
-    // runs for whatever camera renders, so it is right even while the sim is paused
-    this.mesh.onBeforeRender = (r, s, cam) => this.updateCamera(cam);
     this.src = new Float32Array(capacity * ST); // x y z size rot variant trans hfrac alpha base | cloud centre xyz, r/ry
     this.order = []; this.lastSort = new THREE.Vector3(1e9, 0, 0);
     this.list = []; // per cloud: {x,y,z,r,ry,first,count,base,top}
@@ -106,7 +97,7 @@ export class CloudField {
       }
       cl.count = k - cl.first; this.list.push(cl);
     }
-    this.count = k; this.geo.instanceCount = k;
+    this.count = k;
     this.lastSort.set(1e9, 0, 0);
   }
 
@@ -163,29 +154,27 @@ export class CloudField {
     const key = this.key;
     for (let i = 0; i < n; i++) { const o = i * ST, x = s[o] - cp.x, y = s[o + 1] - cp.y, z = s[o + 2] - cp.z; key[i] = x * x + y * y + z * z; }
     this.order.sort((a, b) => key[b] - key[a]);
-    const P = this.aPos, R = this.aSRV, L = this.aLight, C = this.aCloud;
+    const r = this.rec;
     for (let k = 0; k < n; k++) {
-      const o = this.order[k] * ST;
-      P[k * 3] = s[o]; P[k * 3 + 1] = s[o + 1]; P[k * 3 + 2] = s[o + 2];
-      R[k * 3] = s[o + 3]; R[k * 3 + 1] = s[o + 4]; R[k * 3 + 2] = s[o + 5];
-      L[k * 4] = s[o + 6]; L[k * 4 + 1] = s[o + 7]; L[k * 4 + 2] = s[o + 8]; L[k * 4 + 3] = s[o + 9];
-      C[k * 4] = s[o + 10]; C[k * 4 + 1] = s[o + 11]; C[k * 4 + 2] = s[o + 12]; C[k * 4 + 3] = s[o + 13];
+      const o = this.order[k] * ST, q = k * PUFF_N;
+      r[q] = s[o]; r[q + 1] = s[o + 1]; r[q + 2] = s[o + 2]; r[q + 3] = s[o + 3]; r[q + 4] = s[o + 4]; r[q + 5] = s[o + 5];
+      for (let i = 0; i < 8; i++) r[q + 8 + i] = s[o + 6 + i];
     }
-    for (const k of ['iPos', 'iSRV', 'iLight', 'iCloud']) { const at = this.geo.attributes[k]; at.clearUpdateRanges?.(); at.addUpdateRange?.(0, n * at.itemSize); at.needsUpdate = true; }
+    this.ver++;
   }
 
-  dispose() { this.geo.dispose(); this.mesh.material.dispose(); }
 }
 const _v = new THREE.Vector3();
 
 // Overcast deck: a noise-textured layer. From below it is a lumpy grey ceiling, from above a sunlit sea of cloud.
-export function deckMaterial(noiseTex) {
-  const U = {
-    noiseTex: { value: noiseTex }, off: { value: new THREE.Vector2() }, below: { value: new THREE.Color(0.5, 0.52, 0.55) }, lit: { value: new THREE.Color(1, 1, 1) },
-    amb: { value: new THREE.Color(0.4, 0.45, 0.55) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, opacity: { value: 1 }, upper: { value: 0 }, fogColor: { value: new THREE.Color() },
-    ...FOG,
-  };
-  return new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    });
+// upper: 1 for the higher of the two. A 60 km square at height y, kept under the camera; order: 1 under the clouds, 3 over them.
+export class CloudDeck {
+  constructor(y, upper) {
+    this.visible = true; this.order = 1; this.x = 0; this.y = y; this.z = 0;
+    this.u = {
+      noiseTex: { value: cloudNoiseTexture() }, off: { value: new THREE.Vector2() }, below: { value: new THREE.Color(0.5, 0.52, 0.55) }, lit: { value: new THREE.Color(1, 1, 1) },
+      amb: { value: new THREE.Color(0.4, 0.45, 0.55) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, opacity: { value: 1 }, upper: { value: upper }, fogColor: { value: new THREE.Color() },
+      ...FOG,
+    };
+  }
 }

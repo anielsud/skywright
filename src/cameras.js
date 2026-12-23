@@ -226,6 +226,5 @@ export class CameraRig {
     this.vel.copy(cam.position).sub(this.prev).divideScalar(Math.max(dt, 1e-3));
     if (this.vel.length() > 2000) this.vel.set(0, 0, 0);
     this.prev.copy(cam.position);
-    cam.userData.focus = this.lookAt.clone();
   }
 }

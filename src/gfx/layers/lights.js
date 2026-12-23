@@ -15,6 +15,7 @@
 // linked at the loading screen by the warm-up (src/gfx/LAYERS.md), not on approach.
 // Name: F.nav (a flight property, not an Object3D: the beams are part of Classic's F.ac.root, the spot is a light).
 import * as THREE from 'three';
+import { beamGeometry } from '../../navLights.js';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -77,9 +78,9 @@ registerLayer({
   async create(ctx) {
     const N = ctx.flight?.nav; if (!N) throw new Error('no landing lights');
     const [beamM, poolM] = await Promise.all(['landing_beam_low', 'landing_pool_low'].map((n) => ctx.material(n)));
-    const g = ctx.gfx, beams = (N.beams || []).map((b) => {
-      const mi = ctx.instance(beamM), mesh = meshOf(ctx, b.geometry), d = ctx.drawable({ mesh, mi, culling: false, transform: ZERO });
-      g.drawOrder(d, ORDER.transparent, { blendOrder: b.renderOrder * 2, globalBlend: true });
+    let cone = null; const g = ctx.gfx, beams = (N.beams || []).map((b) => {
+      const mi = ctx.instance(beamM), mesh = (cone ||= meshOf(ctx, beamGeometry())), d = ctx.drawable({ mesh, mi, culling: false, transform: ZERO });
+      g.drawOrder(d, ORDER.transparent, { blendOrder: 8, globalBlend: true });
       return { b, mi, d, vis: true, k: '' };
     });
     const pmi = ctx.instance(poolM), pmesh = meshOf(ctx, QUAD()), pd = ctx.drawable({ mesh: pmesh, mi: pmi, culling: false, transform: ZERO });
@@ -96,16 +97,15 @@ registerLayer({
   update(ctx) {
     const L = ctx.L, N = L.N, g = ctx.gfx, W = ctx.flight?.world, t0 = performance.now();
     if (ctx.flight?.nav !== N) return;
-    const ds = [], vs = [], xs = [], M = [];
+    const ds = [], vs = [], xs = [], M = [], seen = shown(N.root);
     for (const it of L.beams) {
-      const b = it.b, on = ctx.on && shown(b);
-      if (on) { const u = b.material.uniforms, c = u.col.value, v = [c.r, c.g, c.b, u.k.value]; const k = v.join(); if (k !== it.k) { it.k = k; g.setParam(it.mi, 'beam', 'float4', v); } b.updateMatrixWorld(); xs.push(it.d); M.push(...b.matrixWorld.elements); }
+      const b = it.b, on = ctx.on && b.visible && seen;
+      if (on) { const c = b.col, v = [c.r, c.g, c.b, b.k]; const k = v.join(); if (k !== it.k) { it.k = k; g.setParam(it.mi, 'beam', 'float4', v); } xs.push(it.d); M.push(..._m.multiplyMatrices(N.root.matrixWorld, b.m).elements); }
       const v = on; if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
     }
     const sp = N.spot, P = L.pool; let pv = false;
-    if (sp && sp.intensity > 0 && ctx.on && W && shown(N.root)) {
-      sp.updateMatrixWorld(); sp.target.updateMatrixWorld();
-      sp.getWorldPosition(_p); sp.target.getWorldPosition(_t); _d.copy(_t).sub(_p).normalize();
+    if (sp && sp.intensity > 0 && ctx.on && W && seen) {
+      _p.copy(sp.pos).applyMatrix4(N.root.matrixWorld); _t.copy(sp.at).applyMatrix4(N.root.matrixWorld); _d.copy(_t).sub(_p).normalize();
       const reach = sp.distance || 1600, s = groundHit(W, _p, _d, reach);
       /* (the cone's lower edge: where the brightest, nearest ground is) */
       _u.set(0, 1, 0).addScaledVector(_d, -_d.y); if (_u.lengthSq() < 1e-6) _u.set(1, 0, 0); _u.normalize();

@@ -8,33 +8,26 @@ import * as THREE from 'three';
 import { clamp } from './noise.js';
 
 const N = 160; // wake points kept
-let wakeMat = null;
 const _v = new THREE.Vector3(), _xb = new THREE.Vector3(), _zb = new THREE.Vector3(), _p = new THREE.Vector3();
 
 export class BoatFX {
-  constructor(scene, ac) {
-    this.ac = ac; this.scene = scene;
+  constructor(ac) {
+    this.ac = ac;
     this.pts = []; this.dropT = 0; this.t = 0;
-    const g = (this.geo = new THREE.BufferGeometry());
     this.pos = new Float32Array(N * 6 * 3); this.col = new Float32Array(N * 6 * 4);
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     const idx = new Uint16Array((N - 1) * 3 * 6); let k = 0;
     for (let i = 0; i < N - 1; i++) for (let s = 0; s < 3; s++) { const a = i * 6 + s * 2, b = a + 1, c = a + 6, d = a + 7; idx.set([a, c, b, b, c, d], k); k += 6; }
-    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setDrawRange(0, 0);
-    this.mat = wakeMat || (wakeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide })); // (kept between flights: its shader too)
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.name = 'wake';
-    scene.add(this.mesh);
+    /* what the core draws (gfx/layers/trails.js): triangles, the first `count` of the index's corners */
+    this.trail = { visible: true, lines: false, n: N * 6, count: 0, pos: this.pos, col: this.col, index: idx, opacity: 1, haze: true, order: 2, offset: [-4, -4] };
     // the stern and the hull's half beam, in the design frame (from the floating columns)
     const b = ac.boat; let zMax = -Infinity, xMax = 0; for (const c of b.cols) { zMax = Math.max(zMax, c.b.z); xMax = Math.max(xMax, Math.abs(c.b.x)); }
     this.stern = new THREE.Vector3(0, Infinity, zMax); for (const c of b.cols) if (c.n && c.b.z > zMax - b.L * 0.12) this.stern.y = Math.min(this.stern.y, c.b.y);
     this.half = Math.max(0.3, xMax);
   }
-  dispose() { this.scene.remove(this.mesh); this.geo.dispose(); }
 
   update(dt, effects) {
     const ac = this.ac, b = ac.boat; this.t += dt;
-    if (!b || ac.dead) { this.geo.setDrawRange(0, 0); return; }
+    if (!b || ac.dead) { this.trail.count = 0; return; }
     const u = b.speed, spd = Math.abs(u), q = ac.q;
     _xb.set(1, 0, 0).applyQuaternion(q); _zb.set(0, 0, -1).applyQuaternion(q);
     const stern = ac.worldPoint(this.stern, _p), sCol = this.sternColumn(), wl = sCol?.wl;
@@ -95,7 +88,7 @@ export class BoatFX {
   // three strips over the points: the foam trail (white, widening and fading) and the two arms of the V
   buildWake() {
     const P = this.pts, n = P.length, pos = this.pos, col = this.col;
-    if (n < 2) { this.geo.setDrawRange(0, 0); return; }
+    if (n < 2) { this.trail.count = 0; return; }
     for (let i = 0; i < n; i++) {
       const p = P[i], fade = clamp(1 - p.age / 14, 0, 1), young = clamp(p.age / 0.25, 0, 1), k = p.k * young;
       const w = p.w0 + p.age * 0.45, arm = p.w0 + p.age * p.spread * 3.2, aw = 0.35 + p.age * 0.12;
@@ -107,7 +100,6 @@ export class BoatFX {
         for (const e of [0, 4]) { col[oc + e] = 0.93; col[oc + e + 1] = 0.96; col[oc + e + 2] = 0.98; col[oc + e + 3] = alpha; }
       });
     }
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.color.needsUpdate = true;
-    this.geo.setDrawRange(0, (n - 1) * 18);
+    this.trail.count = (n - 1) * 18;
   }
 }

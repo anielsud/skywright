@@ -145,14 +145,12 @@ export function cloudNoiseTexture() {
 // Sky dome: atmosphere + sun disc + stars + a high cirrus/altocumulus layer (+ the planet below, from high up).
 // fog: { uniforms, color } (the world's haze): below the horizon the dome shows exactly the colour the far terrain
 // fades into, so the edge of the world melts into it.
-export function skyMaterial({ fog = null } = {}) {
+export function skyParams({ fog = null } = {}) {
   const U = {
     noiseTex: { value: cloudNoiseTexture() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunDisc: { value: new THREE.Color(0, 0, 0) },
     stars: { value: 0 }, cirrus: { value: 0 }, cirrusOff: { value: new THREE.Vector2() }, cirrusLit: { value: new THREE.Color(1, 1, 1) }, cirrusAmb: { value: new THREE.Color(0.5, 0.6, 0.7) },
     grey: { value: 0 }, greyCol: { value: new THREE.Color(0.5, 0.5, 0.5) }, uTime: { value: 0 }, ...PLANET, ...MOON_U,
   };
   if (fog) { for (const k in fog.uniforms) if (k.startsWith('fog')) U[k] = fog.uniforms[k]; U.fogColor = { value: fog.color }; }
-  return new THREE.ShaderMaterial({
-    uniforms: U, depthWrite: false, depthTest: true, side: THREE.BackSide, fog: false, // (drawn after the opaque world on the far plane: only the pixels nothing covers are shaded, #463)
-  });
+  return U;
 }

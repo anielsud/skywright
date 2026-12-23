@@ -11,8 +11,8 @@ import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
 import { FOG, FOG_RING, FogLite, LEAN_U, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
-import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
-import { CloudField, deckMaterial } from './clouds.js';
+import { Atmosphere, skyParams } from './sky.js';
+import { CloudField, CloudDeck } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
@@ -260,7 +260,7 @@ export class World {
     this.space = new SpaceView(this); // up high: the planet below, a black sky, a sea of cloud (nothing below 5 km)
     paintDone(); // (its pictures are painted: their module's memory let go)
     this.flat = new Map(); // trees and other collision entries a flight flattened (flatten), with their first heights
-    this.fresh = { deck: this.deck.material.uniforms.off.value.clone(), deck2: this.deck2.material.uniforms.off.value.clone(), cirrus: this.sky.material.uniforms.cirrusOff.value.clone() };
+    this.fresh = { deck: this.deck.u.off.value.clone(), deck2: this.deck2.u.off.value.clone(), cirrus: this.sky.u.cirrusOff.value.clone() };
   }
   // the inputs a World is built from: a restart with the same key keeps this World (main.js) and only reset()s it
   static key(o) { return JSON.stringify([o.location, o.quality, o.time, o.weather, o.moon ?? null]); }
@@ -276,8 +276,8 @@ export class World {
     this.flat.clear(); this.flora.felled?.clear();
     if (this.space.active) this.space.leave();
     this.t = 0; this.gust.set(0, 0, 0); this.gustT.set(0, 0, 0); this.cloudAnchor = null;
-    this.deck.material.uniforms.off.value.copy(this.fresh.deck); this.deck2.material.uniforms.off.value.copy(this.fresh.deck2);
-    this.sky.material.uniforms.cirrusOff.value.copy(this.fresh.cirrus);
+    this.deck.u.off.value.copy(this.fresh.deck); this.deck2.u.off.value.copy(this.fresh.deck2);
+    this.sky.u.cirrusOff.value.copy(this.fresh.cirrus);
     this.nextBolt = 5; this.flash = 0; // (the first update re-lights it, as in a fresh World)
     const S = this.stunts;
     if (S) { S.park.st = { air: 0, upside: false }; S.park.la = null; for (const b of S.park.boosts || []) b.glow = 0; if (S.evel) { S.evel.st = { phase: 'idle', chute: null, open: 0 }; if (S.evel.chute) S.evel.chute.visible = false; for (const b of S.evel.boosts || []) b.glow = 0; } }
@@ -830,18 +830,15 @@ export class World {
     const lean = this.leanLook;
     // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480; New mode at every tier: its programs' fog)
     this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
-    // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial({ fog: { uniforms: FOG, color: this.scene.fog.color } }));
-    sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
-    this.sky = sky; this.scene.add(sky);
-    this.sun = new THREE.DirectionalLight(0xffffff, 3);
-    this.scene.add(this.sun); this.scene.add(this.sun.target);
-    this.hemi = new THREE.HemisphereLight(0xbcd6ff, 0x5a5040, 0.8); this.scene.add(this.hemi);
+    // (Low: the sky's colour per vertex, sky_low.mat: a finer dome then, 3.75 degrees a step)
+    /* (drawn last of the opaque things, at the far plane: it costs only the pixels nothing else covers, #463; gfx/layers/sky.js) */
+    this.sky = { visible: true, geometry: new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), u: skyParams({ fog: { uniforms: FOG, color: this.scene.fog.color } }) };
+    // the light on everything: the sun's (or the moon's) from lightDir, the sky's from above and the ground's from below
+    this.sun = { color: new THREE.Color(0xffffff), intensity: 3 };
+    this.hemi = { color: new THREE.Color(0xbcd6ff), groundColor: new THREE.Color(0x5a5040), intensity: 0.8 };
     loadMoonTexture(); // the moon is drawn by the sky dome (src/moon.js)
     // overcast deck: a lumpy ceiling from below, a sunlit cloud sea from above
-    const dm = deckMaterial(cloudNoiseTexture());
-    this.deck = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), dm); this.deck.rotation.x = -Math.PI / 2; this.deck.position.y = this.loc.cloudBase + 200; this.deck.renderOrder = 1; this.scene.add(this.deck);
-    this.deck2 = this.deck.clone(); this.deck2.material = deckMaterial(cloudNoiseTexture()); this.deck2.material.uniforms.upper.value = 1; this.deck2.position.y = this.deck.position.y + 250; this.scene.add(this.deck2);
+    const y = this.loc.cloudBase + 200; this.deck = new CloudDeck(y, 0); this.deck2 = new CloudDeck(y + 250, 1);
   }
 
   setTime(t) {
@@ -946,7 +943,7 @@ export class World {
     const sunLit = sunCol.clone().multiplyScalar(1.1 * smoothstep(-0.1, 0.05, el) * (1 - dark * 0.7) + 0.03);
     const cirrusAmb = zen.clone().multiplyScalar(0.7).add(hz.clone().multiplyScalar(0.35));
     {
-      const u = this.sky.material.uniforms;
+      const u = this.sky.u;
       u.sunDir.value.copy(this.sunDir); u.sunDisc.value.copy(disc); u.cirrus.value = cirrus;
       u.cirrusLit.value.copy(sunLit); u.cirrusAmb.value.copy(cirrusAmb);
       u.stars.value = (1 - smoothstep(-0.25, 0.02, el)) * (1 - dark) * (1 - 0.45 * moonK); // a bright moon washes out the faint stars
@@ -963,11 +960,11 @@ export class World {
       MOON_U.moonGlow.value.copy(MOON_U.moonCol.value).multiplyScalar(0.05 * (1 - day) * mPh.frac * (0.6 + 0.4 * (W.haze ?? 1)));
       MOON_U.moonSky.value.copy(moonSky);
     }
-    this.sky.material.uniforms.greyCol.value.copy(fogC); this.sky.material.uniforms.grey.value = this.weatherId === 'fog' ? 0.6 : 0;
+    this.sky.u.greyCol.value.copy(fogC); this.sky.u.grey.value = this.weatherId === 'fog' ? 0.6 : 0;
     // overcast deck
     const deckOp = W.cover;
     for (const [d, k] of [[this.deck, 1], [this.deck2, 0.9]]) {
-      const u = d.material.uniforms;
+      const u = d.u;
       u.opacity.value = deckOp * k;
       u.below.value.copy(fogC).lerp(new THREE.Color(0xb5bbc2).multiplyScalar(0.15 + day * 0.85), 0.5).multiplyScalar(0.72 * (1 - dark * 0.5));
       u.lit.value.copy(sunLit); u.amb.value.copy(cirrusAmb).multiplyScalar(0.8); u.sunDir.value.copy(this.sunDir);
@@ -1249,8 +1246,7 @@ export class World {
   }
   // ---------------- clouds ----------------
   buildClouds() {
-    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800, { lite: this.leanLook });
-    this.scene.add(this.clouds.mesh);
+    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800);
   }
   layoutClouds() {
     if (!this.clouds) return;
@@ -1276,7 +1272,7 @@ export class World {
   // How visible is the sun from the camera? (terrain, clouds and overcast block it)
   sunVisibility(cam) {
     const d = this.sunDir; if (!d || d.y < -0.02) return 0;
-    if (this.W.cover && cam.position.y < this.deck2.position.y + 50) return 0;
+    if (this.W.cover && cam.position.y < this.deck2.y + 50) return 0;
     const p = cam.position.clone(); let vis = 1;
     for (let i = 1; i <= 36; i++) {
       const t = i * i * 9; p.copy(cam.position).addScaledVector(d, t);
@@ -1293,22 +1289,19 @@ export class World {
   }
   inCloud(p) {
     let best = this.clouds ? this.clouds.inCloud(p) : 0;
-    if (this.W.cover) { const dy = Math.abs(p.y - (this.deck.position.y + 120)); if (dy < 180) best = Math.max(best, 1 - dy / 180); }
+    if (this.W.cover) { const dy = Math.abs(p.y - (this.deck.y + 120)); if (dy < 180) best = Math.max(best, 1 - dy / 180); }
     return best;
   }
 
   // ---------------- precipitation ----------------
   buildPrecip() {
     const n = 5000;
-    const rg = new THREE.BufferGeometry(); this.rainPos = new Float32Array(n * 6); this.rainDrops = new Float32Array(n * 3);
+    this.rainPos = new Float32Array(n * 6); this.rainDrops = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { this.rainDrops[i * 3] = (Math.random() - 0.5) * 120; this.rainDrops[i * 3 + 1] = (Math.random() - 0.5) * 80; this.rainDrops[i * 3 + 2] = (Math.random() - 0.5) * 120; }
-    rg.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
-    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xaab4c0, transparent: true, opacity: 0.35, fog: true }));
-    this.rain.frustumCulled = false; this.rain.visible = false; this.scene.add(this.rain);
-    const sg = new THREE.BufferGeometry(); this.snowPos = new Float32Array(n * 3);
-    sg.setAttribute('position', new THREE.BufferAttribute(this.snowPos, 3));
-    this.snow = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 0.25, map: glowTexture(), transparent: true, depthWrite: false }));
-    this.snow.frustumCulled = false; this.snow.visible = false; this.scene.add(this.snow);
+    /* pos: world metres (rain: a line's two ends; snow: a flake); ver: how often they were written (gfx/layers/precip.js) */
+    this.snowPos = new Float32Array(n * 3);
+    this.rain = { visible: false, pos: this.rainPos, ver: 0, color: new THREE.Color(0xaab4c0), opacity: 0.35 };
+    this.snow = { visible: false, pos: this.snowPos, ver: 0, color: new THREE.Color(0xffffff), opacity: 1, size: 0.25, map: glowTexture() };
     this.flash = 0; this.nextBolt = 5;
   }
   updatePrecip(dt, cam, camVel) {
@@ -1330,8 +1323,8 @@ export class World {
         this.rainPos[o] = x; this.rainPos[o + 1] = y; this.rainPos[o + 2] = z;
         this.rainPos[o + 3] = x - rel.x * 1.5; this.rainPos[o + 4] = y - rel.y * 1.5; this.rainPos[o + 5] = z - rel.z * 1.5;
       }
-      this.rain.geometry.attributes.position.needsUpdate = true;
-      this.rain.material.color.copy(this.fogColor).multiplyScalar(1.15);
+      this.rain.ver++;
+      this.rain.color.copy(this.fogColor).multiplyScalar(1.15);
     }
     if (this.snow.visible) {
       for (let i = 0; i < n; i++) {
@@ -1339,7 +1332,7 @@ export class World {
         for (let a = 0; a < 3; a++) { const lim = a === 1 ? 40 : 60; if (d[i * 3 + a] < -lim) d[i * 3 + a] += lim * 2; else if (d[i * 3 + a] > lim) d[i * 3 + a] -= lim * 2; }
         this.snowPos[i * 3] = cam.position.x + d[i * 3]; this.snowPos[i * 3 + 1] = cam.position.y + d[i * 3 + 1]; this.snowPos[i * 3 + 2] = cam.position.z + d[i * 3 + 2];
       }
-      this.snow.geometry.attributes.position.needsUpdate = true;
+      this.snow.ver++;
     }
   }
 
@@ -1392,27 +1385,22 @@ export class World {
     const snap = (v, g) => Math.round(v / g) * g;
     this.water.position.x = snap(cp.x, 2000); this.water.position.z = snap(cp.z, 2000);
     if (!this.cloudAnchor || Math.hypot(cp.x - this.cloudAnchor.x, cp.z - this.cloudAnchor.z) > 3000) { this.cloudAnchor = cp.clone(); this.wrapClouds(cp); }
-    // lights follow camera
-    const tgt = camera.userData.focus || camera.position;
-    this.sun.target.position.copy(tgt);
-    this.sun.position.copy(tgt).addScaledVector(this.lightDir, 600);
-    this.deck.position.x = camera.position.x - (camera.position.x % 4000); this.deck.position.z = camera.position.z - (camera.position.z % 4000);
-    this.deck2.position.x = this.deck.position.x; this.deck2.position.z = this.deck.position.z;
+    for (const d of [this.deck, this.deck2]) { d.x = camera.position.x - (camera.position.x % 4000); d.z = camera.position.z - (camera.position.z % 4000); }
     // cloud layers drift with the wind
     const drift = this.windBase;
-    for (const d of [this.deck, this.deck2]) d.material.uniforms.off.value.addScaledVector(new THREE.Vector2(drift.x, drift.z), -dt / 9000);
-    this.sky.material.uniforms.cirrusOff.value.addScaledVector(new THREE.Vector2(drift.x, drift.z), -dt * 0.000012);
-    this.sky.material.uniforms.uTime.value = this.t;
+    for (const d of [this.deck, this.deck2]) d.u.off.value.addScaledVector(new THREE.Vector2(drift.x, drift.z), -dt / 9000);
+    this.sky.u.cirrusOff.value.addScaledVector(new THREE.Vector2(drift.x, drift.z), -dt * 0.000012);
+    this.sky.u.uTime.value = this.t;
     // in-cloud whiteout
     const ic = this.inCloud(camera.position);
     FOG.fogLin.value = this.fogBase + ic * 0.03;
     if (ic > 0) this.scene.fog.color.copy(this.fogColor).lerp(new THREE.Color(0xd8dde3).multiplyScalar(0.3 + 0.7 * smoothstep(-0.1, 0.25, this.sunElev)), ic);
     else this.scene.fog.color.copy(this.fogColor);
     // above deck: clear fog
-    const aboveDeck = W.cover && camera.position.y > this.deck2.position.y + 50;
+    const aboveDeck = W.cover && camera.position.y > this.deck2.y + 50;
     if (aboveDeck) FOG.fogLin.value = 0.00003;
     FOG.fogSkyMix.value = aboveDeck ? 1 : this.fogSkyMix * (1 - ic);
-    this.deck.renderOrder = this.deck2.renderOrder = aboveDeck ? 3 : 1; // over the low scud when seen from above
+    this.deck.order = this.deck2.order = aboveDeck ? 3 : 1; // over the low scud when seen from above
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
     this.highHide(camera);
@@ -1457,12 +1445,11 @@ export class World {
     /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what
        it hooked on it, the infield painter and the geodata's radius: in the hangar they kept the whole World alive) */
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
-    this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
+    this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
     this.towns?.city?.free(); this.towns?.grid?.free?.(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
-    this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0;

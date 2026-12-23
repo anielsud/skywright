@@ -9,27 +9,23 @@ import { clamp } from './noise.js';
 import { copyLook, lookKey, setLook } from './matLook.js';
 
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const _white = new THREE.Color(1, 1, 1), _violet = new THREE.Color(2.0, 0.6, 2.4), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
+const _white = new THREE.Color(1, 1, 1), _violet = new THREE.Color(2.0, 0.6, 2.4), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
 
 // Bell-shaped collar around the aircraft: local +Y runs from the front edge (0) to the back (1).
 let _cone;
-function coneGeometry() {
+export function coneGeometry() {
   if (_cone) return _cone;
   const prof = [[0.5, 0], [0.74, 0.07], [0.9, 0.22], [0.98, 0.45], [1.02, 0.72], [1.05, 1]];
   _cone = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 40);
   return _cone;
 }
-function shellMaterial(additive) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uI: { value: 0 }, uT: { value: 0 }, uCol: { value: new THREE.Color(1, 1, 1) }, uPlasma: { value: additive ? 1 : 0 } },
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  });
+// One of the effects, as the core draws it (gfx/layers/sonic.js): where it is, whether it shows, its few numbers.
+class Shell {
+  constructor(plasma) { this.visible = false; this.m = new THREE.Matrix4(); this.k = 0; this.t = 0; this.col = new THREE.Color(1, 1, 1); this.plasma = plasma ? 1 : 0; }
 }
-
 // Expanding ring left behind by the sonic boom.
 let _ring;
-function ringGeometry() { return (_ring ||= new THREE.RingGeometry(0.55, 1, 72, 1)); }
+export function ringGeometry() { return (_ring ||= new THREE.RingGeometry(0.55, 1, 72, 1)); }
 
 // Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle).
 function diamondGeometry(flame) {
@@ -41,7 +37,6 @@ function diamondGeometry(flame) {
   }
   const m = mergeGeometries(parts); parts.forEach((g) => g.dispose()); return m;
 }
-const ringMat = () => new THREE.ShaderMaterial({ name: 'sonicRing', uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 const diamondMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.5, 2.2), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 
 // Hot-skin glow: patched copy of a lit material. Kinetic heating peaks where the air stagnates, so each fragment gets
@@ -61,8 +56,8 @@ export function keepHeatPatch(from, to) { // aircraft.damage() clones materials 
 }
 
 export class SonicFX {
-  constructor(ac, scene) {
-    this.ac = ac; this.scene = scene; this.t = 0;
+  constructor(ac) {
+    this.ac = ac; this.t = 0;
     this.armed = false; this.best = Math.floor(ac.mach || 0); this.rings = []; this.onBoom = null; this.onMilestone = null;
     // body-frame extent (relative to the centre of mass)
     let minZ = 1e9, maxZ = -1e9, span = 0.5, hgt = 0.5;
@@ -80,12 +75,7 @@ export class SonicFX {
       });
     }
     // vapour cone + plasma sheath
-    this.vapour = new THREE.Mesh(coneGeometry(), shellMaterial(false)); this.vapour.frustumCulled = false; this.vapour.visible = false; this.vapour.renderOrder = 2;
-    this.plasma = new THREE.Mesh(coneGeometry(), shellMaterial(true)); this.plasma.frustumCulled = false; this.plasma.visible = false; this.plasma.renderOrder = 3;
-    // a boom's shock rings are made when it happens; this hidden one is here from the start so the loading screen's
-    // warm-up compiles their shader and the boom shows at once (#273: events are never held back)
-    this.ringWarm = new THREE.Mesh(ringGeometry(), ringMat()); this.ringWarm.visible = false; this.ringWarm.frustumCulled = false;
-    scene.add(this.vapour, this.plasma, this.ringWarm);
+    this.vapour = new Shell(false); this.plasma = new Shell(true);
     // shock diamonds in every flame
     this.diamonds = [];
     for (const p of ac.parts) {
@@ -122,10 +112,9 @@ export class SonicFX {
     _q.setFromUnitVectors(_Y, _v2.copy(fwd).negate());
     if (this.vapourI > 0.01 && !dead) {
       const m = this.vapour, R = Math.max(this.span * 0.62, this.hgt * 1.6), L = this.len * 0.42;
-      m.visible = true; m.quaternion.copy(_q); m.scale.set(R, L, R);
-      m.position.copy(ac.x).addScaledVector(fwd, Math.min(this.len * 0.15, -this.minZ * 0.5));
-      const u = m.material.uniforms; u.uI.value = this.vapourI * 0.95; u.uT.value = this.t;
-      if (ctx.world?.clouds) u.uCol.value.copy(ctx.world.clouds.uniforms.litColor.value).lerp(_white, 0.6).multiplyScalar(1.15);
+      m.visible = true; m.m.compose(_p.copy(ac.x).addScaledVector(fwd, Math.min(this.len * 0.15, -this.minZ * 0.5)), _q, _s.set(R, L, R));
+      m.k = this.vapourI * 0.95; m.t = this.t;
+      if (ctx.world?.clouds) m.col.copy(ctx.world.clouds.uniforms.litColor.value).lerp(_white, 0.6).multiplyScalar(1.15);
       // streaming condensation off the wings
       if (ctx.effects && Math.random() < this.vapourI * 1.5) {
         const parts = ac.parts.filter((p) => p.alive && p.surfaces.length);
@@ -138,10 +127,9 @@ export class SonicFX {
     this.plasmaI += (pl - this.plasmaI) * Math.min(1, dt * 4);
     if (this.plasmaI > 0.01) {
       const m = this.plasma, R = Math.max(this.span * 0.45, this.hgt * 1.6), L = this.len * 0.9;
-      m.visible = true; m.quaternion.copy(_q); m.scale.set(R, L, R);
-      m.position.copy(ac.x).addScaledVector(fwd, -this.minZ + 0.6);
-      const u = m.material.uniforms; u.uT.value = this.t; u.uI.value = this.plasmaI * (0.4 + 0.08 * Math.sin(this.t * 37));
-      u.uCol.value.setRGB(2.4, 0.9 + 0.3 * Math.sin(this.t * 3), 0.35).lerp(_violet, smooth(5.5, 9, M));
+      m.visible = true; m.m.compose(_p.copy(ac.x).addScaledVector(fwd, -this.minZ + 0.6), _q, _s.set(R, L, R));
+      m.t = this.t; m.k = this.plasmaI * (0.4 + 0.08 * Math.sin(this.t * 37));
+      m.col.setRGB(2.4, 0.9 + 0.3 * Math.sin(this.t * 3), 0.35).lerp(_violet, smooth(5.5, 9, M));
     } else this.plasma.visible = false;
     // --- shock diamonds ---
     for (const { p, d } of this.diamonds) {
@@ -151,23 +139,21 @@ export class SonicFX {
     }
     // --- boom rings ---
     for (const r of this.rings) {
-      r.t += dt; const k = Math.max(0, r.t) / r.life; r.m.position.addScaledVector(r.vel, dt);
-      r.m.scale.setScalar(r.r0 + r.grow * k ** 0.55);
-      r.m.material.uniforms.uA.value = r.t < 0 ? 0 : 0.6 * (1 - k) ** 1.5 * Math.min(1, r.t * 12);
+      r.t += dt; const k = Math.max(0, r.t) / r.life; r.x.addScaledVector(r.vel, dt);
+      r.m.compose(r.x, r.q, _s.setScalar(r.r0 + r.grow * k ** 0.55));
+      r.a = r.t < 0 ? 0 : 0.6 * (1 - k) ** 1.5 * Math.min(1, r.t * 12);
     }
-    this.rings = this.rings.filter((r) => { if (r.t < r.life) return true; this.scene.remove(r.m); r.m.material.dispose(); return false; });
+    this.rings = this.rings.filter((r) => r.t < r.life);
   }
 
   boom(ctx) {
     const ac = this.ac, fwd = this.U.fwd.value;
     _q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fwd);
     for (const [delay, grow] of [[0, 140], [0.14, 110]]) { // bow and tail shock: the double "ba-boom"
-      const m = new THREE.Mesh(ringGeometry(), ringMat());
-      m.position.copy(ac.x).addScaledVector(ac.v, -delay); m.quaternion.copy(_q); m.frustumCulled = false; m.renderOrder = 2;
-      m.name = 'F.sonic.ringWarm'; /* (the owner name the New layer that draws the rings goes by: src/gfx/layers/sonic.js) */
-      const r0 = Math.max(this.span, 3) * 1.2; m.scale.setScalar(r0);
       // the shock is dragged along with the plane and slides back past the chase camera
-      this.scene.add(m); this.rings.push({ m, t: -delay, life: 1.6, r0, grow, vel: ac.v.clone().multiplyScalar(0.86) });
+      // (m, a: where it is and how strongly it shows; t < 0: not yet)
+      const r0 = Math.max(this.span, 3) * 1.2, x = ac.x.clone().addScaledVector(ac.v, -delay), q = _q.clone();
+      this.rings.push({ m: new THREE.Matrix4().compose(x, q, _s.setScalar(r0)), a: 0, x, q, t: -delay, life: 1.6, r0, grow, vel: ac.v.clone().multiplyScalar(0.86) });
     }
     if (ctx.effects) { // a burst of condensation blown outwards in a ring
       const a = new THREE.Vector3(), b = new THREE.Vector3();
@@ -214,9 +200,6 @@ export class SonicFX {
   }
 
   dispose() {
-    this.scene.remove(this.vapour, this.plasma, this.ringWarm);
-    this.vapour.material.dispose(); this.plasma.material.dispose(); this.ringWarm.material.dispose(); this.ringWarm.geometry.dispose();
-    for (const r of this.rings) { this.scene.remove(r.m); r.m.material.dispose(); }
     for (const { d } of this.diamonds) { d.parent?.remove(d); d.geometry.dispose(); d.material.dispose(); }
     this.rings = [];
   }

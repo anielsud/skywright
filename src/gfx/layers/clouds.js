@@ -33,51 +33,40 @@ export const OUTPUTS = {
 export const ID = 'world.clouds.mesh';
 const TEX = 4;
 const c3 = (c) => [c.r, c.g, c.b], v3 = (v) => [v.x, v.y, v.z];
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world, g = ctx.gfx, cf = world?.clouds;
     if (!cf) throw new Error('no World clouds');
-    const S = (ctx.clouds = { world, cf, ver: -1, count: -1, rec: new Float32Array(cf.capacity * TEX * 4), vis: true, wasOn: true, uploads: 0, ms: 0, frames: 0 });
+    const S = (ctx.clouds = { world, cf, ver: -1, count: -1, vis: true, wasOn: true, uploads: 0, ms: 0, frames: 0 });
     const mat = await ctx.material('cloud_low');
     // the atlas: the game's DataTexture (RGBA8, rows as given: no flip either side), mipmapped as three does
-    const im = cf.uniforms.map.value.image, lv = Math.floor(Math.log2(Math.max(im.width, im.height))) + 1;
+    const im = cf.atlas, lv = Math.floor(Math.log2(Math.max(im.width, im.height))) + 1;
     S.atlas = ctx.texture({ width: im.width, height: im.height, format: 'rgba8', levels: lv });
     g.textureData(S.atlas, im.data, { width: im.width, height: im.height }); g.generateMipmaps(S.atlas);
-    // the quad: three's PlaneGeometry(1, 1), position and uv
-    const base = cf.geo.attributes, idx = cf.geo.index.array;
-    const mesh = ctx.mesh({ vertexCount: base.position.count, indexCount: idx.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 8 }],
-      buffers: [new Float32Array(base.position.array), new Float32Array(base.uv.array)], indices: new Uint16Array(idx) });
+    // the quad, 1 x 1: position and uv
+    const mesh = ctx.mesh({ vertexCount: 4, indexCount: 6, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 8 }],
+      buffers: [new Float32Array([-0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 0]), new Float32Array([0, 1, 1, 1, 0, 0, 1, 0])], indices: new Uint16Array([0, 2, 1, 2, 3, 1]) });
     S.mi = ctx.instance(mat); S.haze = new Hazed(g, S.mi);
     g.setTexture(S.mi, 'map', S.atlas, SAMPLER.make({ min: 'linearMipLinear' }));
     g.setParam(S.mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
     S.d = ctx.drawable({ mesh, mi: S.mi, culling: false }); /* (frustumCulled false in Classic: the puffs ring the camera) */
-    g.drawOrder(S.d, ORDER.transparent, { blendOrder: cf.mesh.renderOrder * 2 + 1, globalBlend: true });
+    g.drawOrder(S.d, ORDER.transparent, { blendOrder: 5, globalBlend: true });
     S.inst = ctx.instances({ drawable: S.d, mi: S.mi, capacity: cf.capacity, texels: TEX, count: 0 });
   },
 
   update(ctx, frame) {
     const { camera } = frame, S = ctx.clouds, g = ctx.gfx, cf = S.cf, U = cf.uniforms, t0 = performance.now();
     if (camera) cf.updateCamera(camera); /* (Classic's onBeforeRender: the camera's axes, and the sort) */
-    const at = cf.geo.attributes, ver = at.iPos.version + at.iLight.version, n = cf.count;
-    if (ver !== S.ver || n !== S.count) {
-      const P = cf.aPos, R = cf.aSRV, L = cf.aLight, C = cf.aCloud, r = S.rec;
-      for (let k = 0; k < n; k++) {
-        const o = k * 16;
-        r[o] = P[k * 3]; r[o + 1] = P[k * 3 + 1]; r[o + 2] = P[k * 3 + 2]; r[o + 3] = R[k * 3];
-        r[o + 4] = R[k * 3 + 1]; r[o + 5] = R[k * 3 + 2]; r[o + 6] = 0; r[o + 7] = 0;
-        r[o + 8] = L[k * 4]; r[o + 9] = L[k * 4 + 1]; r[o + 10] = L[k * 4 + 2]; r[o + 11] = L[k * 4 + 3];
-        r[o + 12] = C[k * 4]; r[o + 13] = C[k * 4 + 1]; r[o + 14] = C[k * 4 + 2]; r[o + 15] = C[k * 4 + 3];
-      }
-      if (n) g.instanceData(S.inst, 0, n, TEX, r);
+    const n = cf.count;
+    if (cf.ver !== S.ver || n !== S.count) {
+      if (n) g.instanceData(S.inst, 0, n, TEX, cf.rec);
       if (n !== S.count) g.instanceCount(S.inst, n);
-      S.ver = ver; S.count = n; S.uploads++;
+      S.ver = cf.ver; S.count = n; S.uploads++;
     }
-    if (ctx.on) { if (!S.wasOn) S.vis = true; const v = shown(cf.mesh); if (v !== S.vis) { S.vis = v; g.visibility([S.d], v); } }
+    if (ctx.on) { if (!S.wasOn) S.vis = true; const v = cf.visible; if (v !== S.vis) { S.vis = v; g.visibility([S.d], v); } }
     S.wasOn = ctx.on;
-    if (S.order !== cf.mesh.renderOrder) { S.order = cf.mesh.renderOrder; g.drawOrder(S.d, ORDER.transparent, { blendOrder: S.order * 2 + 1, globalBlend: true }); }
     const m = S.mi, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     P(m, 'camRight', 'float3', v3(U.camRight.value)); P(m, 'camUp', 'float3', v3(U.camUp.value));
     P(m, 'sunDir', 'float3', v3(U.sunDir.value)); P(m, 'sunCol', 'float3', c3(U.sunCol.value));
@@ -90,9 +79,11 @@ registerLayer({
 });
 
 // ---- the overcast decks ----
+const DECK = 30000; /* (m, half a side; the square stands in x, y and lies down by its transform: deck_low.mat reads only the world position) */
+const flat = (o, out, at) => { out.set([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, o.x, o.y, o.z, 1], at); return out; };
 // an object origin's z after view and projection (three's projectObject sort key)
-function ndcZ(camera, m) {
-  const V = camera.matrixWorldInverse.elements, P = camera.projectionMatrix.elements, x = m[12], y = m[13], zz = m[14];
+function ndcZ(camera, o) {
+  const V = camera.matrixWorldInverse.elements, P = camera.projectionMatrix.elements, x = o.x, y = o.y, zz = o.z;
   const vx = V[0] * x + V[4] * y + V[8] * zz + V[12], vy = V[1] * x + V[5] * y + V[9] * zz + V[13], vz = V[2] * x + V[6] * y + V[10] * zz + V[14], vw = V[3] * x + V[7] * y + V[11] * zz + V[15];
   const cz = P[2] * vx + P[6] * vy + P[10] * vz + P[14] * vw, cw = P[3] * vx + P[7] * vy + P[11] * vz + P[15] * vw;
   return cz / cw;
@@ -103,12 +94,11 @@ registerLayer({
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.deck || !world.deck2) throw new Error('no World decks');
     const mat = await ctx.material('deck_low');
-    const nt = world.deck.material.uniforms.noiseTex.value, im = nt.image;
+    const nt = world.deck.u.noiseTex.value, im = nt.image;
     const tex = ctx.texture({ width: im.width, height: im.height, format: 'rgba8', levels: Math.floor(Math.log2(im.width)) + 1 });
     g.textureData(tex, im.data, { width: im.width, height: im.height }); g.generateMipmaps(tex);
-    const geo = world.deck.geometry, pos = geo.attributes.position.array, idx = geo.index.array;
-    const mesh = ctx.mesh({ vertexCount: pos.length / 3, indexCount: idx.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [new Float32Array(pos)], indices: new Uint16Array(idx),
-      aabb: { center: [0, 0, 0], half: [30000, 30000, 1] } });
+    const mesh = ctx.mesh({ vertexCount: 4, indexCount: 6, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }],
+      buffers: [new Float32Array([-DECK, DECK, 0, DECK, DECK, 0, -DECK, -DECK, 0, DECK, -DECK, 0])], indices: new Uint16Array([0, 2, 1, 2, 3, 1]), aabb: { center: [0, 0, 0], half: [DECK, DECK, 1] } });
     // the sky-view table their fog reads (FOG.skyLUT: Classic's one table, baked from the camera's height up high): a copy
     // of the sky layer's, made by a view of this layer's own that draws the sky layer's bake quad (the offscreen layer
     // bits) into its own target whenever the sky bakes, so no texture is shared between the two layers
@@ -119,7 +109,7 @@ registerLayer({
     ctx.decks = { world, m16: new Float32Array(32), list: [world.deck, world.deck2].map((o) => {
       const mi = ctx.instance(mat); g.setTexture(mi, 'noiseTex', tex, SAMPLER.make({ min: 'linearMipLinear', wrapS: 'repeat', wrapT: 'repeat' })); g.setParam(mi, 'exposure', 'float', 1);
       g.setTexture(mi, 'skyLUT', lut, SAMPLER.make({ wrapS: 'repeat' }));
-      return { o, mi, d: ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements }), vis: true }; }), wasOn: true, lutKey: '', lutView, bakes: 0 };
+      return { o, mi, d: ctx.drawable({ mesh, mi, transform: flat(o, new Float32Array(16), 0) }), vis: true }; }), wasOn: true, lutKey: '', lutView, bakes: 0 };
   },
   update(ctx, { camera }) {
     const D = ctx.decks, g = ctx.gfx, A = D.world.atmo;
@@ -128,17 +118,17 @@ registerLayer({
       if (key !== D.lutKey) { D.lutKey = key; g.viewLayers(high ? BITS.offscreenHigh : BITS.offscreen, D.lutView); g.renderView(D.lutView, 'once'); D.bakes++; }
     }
     const ds = D.list.map((e) => e.d);
-    D.list.forEach((e, i) => D.m16.set(e.o.matrixWorld.elements, i * 16));
+    D.list.forEach((e, i) => flat(e.o, D.m16, i * 16));
     g.xformList(ds, D.m16);
-    if (ctx.on) { const vs = []; let ch = false; for (const e of D.list) { const v = shown(e.o); if (!D.wasOn || v !== e.vis) ch = true; e.vis = v; vs.push(v); } if (ch) g.visibility(ds, vs); }
+    if (ctx.on) { const vs = []; let ch = false; for (const e of D.list) { const v = e.o.visible; if (!D.wasOn || v !== e.vis) ch = true; e.vis = v; vs.push(v); } if (ch) g.visibility(ds, vs); }
     D.wasOn = ctx.on;
     /* (the nearer of the two draws last: three's back-to-front tie-break within one renderOrder, by the object's origin's
        depth after the camera's projection, as WebGLRenderer's projectObject) */
-    const z = D.list.map((e) => (camera ? ndcZ(camera, e.o.matrixWorld.elements) : 0)), near = z[0] <= z[1] ? 0 : 1;
-    D.list.forEach((e, i) => g.drawOrder(e.d, ORDER.transparent, { blendOrder: e.o.renderOrder * 2 + (i === near ? 1 : 0), globalBlend: true }));
+    const z = D.list.map((e) => (camera ? ndcZ(camera, e.o) : 0)), near = z[0] <= z[1] ? 0 : 1;
+    D.list.forEach((e, i) => g.drawOrder(e.d, ORDER.transparent, { blendOrder: e.o.order * 2 + (i === near ? 1 : 0), globalBlend: true }));
     const P = (D.P ||= cachedParams(g)); /* (only what changed) */
     for (const { o, mi } of D.list) {
-      const u = o.material.uniforms;
+      const u = o.u;
       P(mi, 'deck', 'float4', [u.off.value.x, u.off.value.y, u.opacity.value, u.upper.value]);
       P(mi, 'below', 'float3', c3(u.below.value)); P(mi, 'lit', 'float3', c3(u.lit.value)); P(mi, 'amb', 'float3', c3(u.amb.value));
       P(mi, 'sunDir', 'float3', v3(u.sunDir.value));

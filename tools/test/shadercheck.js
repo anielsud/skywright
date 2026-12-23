@@ -61,6 +61,8 @@ export async function sceneDrawn({ n = 1 } = {}) {
     if (!o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
     if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => (o.frustumCulled = true)); }
   });
+  /* (what is no object of the scene: the air's things, the vehicle's effects, the landing lights' beams) */
+  for (const o of [W.sky, W.clouds, W.deck, W.deck2, W.rain, W.snow, W.space?.sheet, F.sonic?.vapour, F.sonic?.plasma, F.streaks?.trail, F.boatFx?.trail, ...(F.nav?.beams || [])]) if (o && !never.has(o) && !o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
   try { await frames(n, { what: 'the whole scene drawn' }); } finally { for (const u of undo.reverse()) u(); }
   return { ...delta(c0), objects: undo.length };
 }
@@ -80,7 +82,7 @@ export async function eventsFired({ n = 1, settled = true } = {}) {
   // for its every frame (an explosion's smoke lives up to 12 s), and a screen of smoke, fire and shock rings costs
   // seconds a frame of software WebGL on CI (#278: the New York tour after this paid it). Stepped for the longest life
   // left among the particles, shock rings and flash (the pools also hold the place's own steady smoke, so not "empty").
-  const left = (P) => { let m = 0; for (let i = 0; i < P.n; i++) m = Math.max(m, P.max[i] - P.life[i]); return m; }, u = E.boom.userData;
+  const left = (P) => { let m = 0; for (let i = 0; i < P.n; i++) m = Math.max(m, P.max[i] - P.life[i]); return m; }, u = E.boom;
   const out = Math.max(left(E.smoke), left(E.fire), u.on ? u.d - u.t : 0, ...F.sonic.rings.map((r) => r.life - r.t));
   if (out > 0) advance(out + 0.1);
   return { ...delta(c0), out };

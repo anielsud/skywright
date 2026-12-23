@@ -17,38 +17,34 @@ export const OUTPUTS = {
 };
 
 export const WAKE = 'F.boatFx.mesh', STREAKS = 'F.streaks.lines';
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
-// the object's vertices in trail_low's layout: position, colour as rgba (rgb + 1)
-function make(ctx, o, mat, lines) {
-  const g = o.geometry, A = g.attributes, n = A.position.count, ci = A.color.itemSize;
-  const col = new Float32Array(n * 4), ix = g.index ? Uint16Array.from(g.index.array) : Uint16Array.from({ length: n }, (_, i) => i);
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indices: ix, primitive: lines ? 'lines' : 'triangles', aabb: { center: [0, 0, 0], half: [1e5, 1e4, 1e5] },
+// what boatFX.js and streaks.js write (their `trail`): positions and colours (rgba) of n corners, `count` of them drawn
+function make(ctx, o, mat) {
+  const n = o.n, ix = o.index || Uint16Array.from({ length: n }, (_, i) => i);
+  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indices: ix, primitive: o.lines ? 'lines' : 'triangles', aabb: { center: [0, 0, 0], half: [1e5, 1e4, 1e5] },
     attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, offset: 0, stride: 16 }],
-    buffers: [new Float32Array(n * 3), col] });
-  const mi = ctx.instance(mat), m = o.material, d = ctx.drawable({ mesh, mi, culling: false, offset: 0, count: lines ? 2 : 3 });
-  ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: o.renderOrder * 2, globalBlend: true });
-  if (m.polygonOffset) ctx.gfx.setState(mi, { polygonOffset: [m.polygonOffsetFactor, m.polygonOffsetUnits] });
-  ctx.gfx.setParam(mi, 'trail', 'float4', [m.opacity ?? 1, m.fog === false ? 0 : 1, 0, 0]);
-  return { o, mesh, mi, d, col, ci, n, lines, vis: true, cnt: -1, op: m.opacity };
+    buffers: [new Float32Array(n * 3), new Float32Array(n * 4)] });
+  const mi = ctx.instance(mat), d = ctx.drawable({ mesh, mi, culling: false, offset: 0, count: o.lines ? 2 : 3 });
+  ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: o.order * 2, globalBlend: true });
+  if (o.offset) ctx.gfx.setState(mi, { polygonOffset: o.offset });
+  ctx.gfx.setParam(mi, 'trail', 'float4', [o.opacity, o.haze ? 1 : 0, 0, 0]);
+  return { o, mesh, mi, d, vis: true, cnt: -1, op: o.opacity };
 }
-const layer = (id, find, mat, lines) => registerLayer({
+const layer = (id, find, mat) => registerLayer({
   id, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
-  async create(ctx) { const o = find(ctx.flight); ctx.T = o ? make(ctx, o, await ctx.material(mat), lines) : null; }, /* (no boat, no rocket: nothing made, nothing to do; the program is linked with the flight that has one) */
+  async create(ctx) { const o = find(ctx.flight); ctx.T = o ? make(ctx, o, await ctx.material(mat)) : null; }, /* (no boat, no rocket: nothing made, nothing to do; the program is linked with the flight that has one) */
   update(ctx) {
     const T = ctx.T; if (!T) return;
-    const o = T.o, g = ctx.gfx, G = o.geometry, A = G.attributes;
-    if (find(ctx.flight) !== o) return;
-    const count = G.index ? Math.min(G.index.count, G.drawRange.count) : Math.min(T.n, G.drawRange.count), on = ctx.on && shown(o) && count > 0;
+    const o = T.o, g = ctx.gfx; if (find(ctx.flight) !== o) return;
+    const on = ctx.on && o.visible && o.count > 0;
     if (on) {
-      const nv = lines ? T.n : Math.min(T.n, Math.ceil(count / 18 + 1) * 6), p = A.position.array, c = A.color.array; /* (the wake: its first k + 1 points' 6 vertices each hold every triangle drawn) */
-      for (let i = 0; i < nv; i++) { for (let k = 0; k < 3; k++) T.col[i * 4 + k] = c[i * T.ci + k]; T.col[i * 4 + 3] = T.ci > 3 ? c[i * 4 + 3] : 1; }
-      g.meshData(T.mesh, 0, p.subarray(0, nv * 3)); g.meshData(T.mesh, 1, T.col.subarray(0, nv * 4));
-      if (count !== T.cnt) { g.drawRange(T.d, 0, count); T.cnt = count; }
-      if (o.material.opacity !== T.op) { T.op = o.material.opacity; g.setParam(T.mi, 'trail', 'float4', [T.op, o.material.fog === false ? 0 : 1, 0, 0]); }
+      const nv = o.lines ? o.n : Math.min(o.n, Math.ceil(o.count / 18 + 1) * 6); /* (the wake: its first k + 1 points' 6 corners each hold every triangle drawn) */
+      g.meshData(T.mesh, 0, o.pos.subarray(0, nv * 3)); g.meshData(T.mesh, 1, o.col.subarray(0, nv * 4));
+      if (o.count !== T.cnt) { g.drawRange(T.d, 0, o.count); T.cnt = o.count; }
+      if (o.opacity !== T.op) { T.op = o.opacity; g.setParam(T.mi, 'trail', 'float4', [T.op, o.haze ? 1 : 0, 0, 0]); }
     }
-    const v = on; if (v !== T.vis) { g.visibility([T.d], v); T.vis = v; }
+    if (on !== T.vis) { g.visibility([T.d], on); T.vis = on; }
   },
 });
-layer(WAKE, (F) => F?.boatFx?.mesh, 'trail_blend_low', false);
-layer(STREAKS, (F) => F?.streaks?.lines, 'trail_add_low', true);
+layer(WAKE, (F) => F?.boatFx?.trail, 'trail_blend_low');
+layer(STREAKS, (F) => F?.streaks?.trail, 'trail_add_low');

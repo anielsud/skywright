@@ -27,7 +27,7 @@ export async function runCase(c) {
       } } finally { W.destruct = was; } return { rows, gives, ev, n };
   };
   const R = new Ref(W); R.fx = noop; const rnd = Math.random; let a; Math.random = () => 0.5; try { for (let k = 0; k < 2; k++) { if (k) { R.reset(); R.fx = noop; } a = run( /* (twice: the first time round, the ground under a town settles as it is first stood on) */ R, (q, B, E, p, d) => q.damage(B, E, p, d, q.normal(B, p, V()), 40), (_, B) => ({ y0: B.y0, y1: B.y1, hp: B.hp, cut: B.cut, slot: B.slot, down: B.collapsed, falling: !!B.anim, holes: B.holes.length }), noop); } R.reset(); } finally { Math.random = rnd; }
-  const D = W.destruct, fx = new Effects(new THREE.Scene(), { world: W }); D.fx = fx; const h0 = L.map((e) => e[3]), b = run(D, (q, B, E, p, d) => q.damage(B, E, p, d), (q, B) => q.state(B), fx);
+  const D = W.destruct, fx = new Effects({ world: W }); D.fx = fx; const h0 = L.map((e) => e[3]), b = run(D, (q, B, E, p, d) => q.damage(B, E, p, d), (q, B) => q.state(B), fx);
   const worst = (x, y) => { let m = x.length === y.length ? 0 : Infinity, at = ''; x.forEach((r, i) => r.forEach((v, k) => { const d = Math.abs(v - y[i]?.[k]); if (!(d <= m)) { m = d; at = `row ${r} against ${y[i]}`; } })); return [m, at]; };
   { const [m, at] = worst(a.rows, b.rows); add('cuts, holes, slots and heights as before', m < 1e-3, `${a.rows.length} rows, ${a.n} buildings, worst ${m} ${at}`); }
   { const [m, at] = worst([a.gives], [b.gives]); add('the same share of each blow given back', m < 1e-9, `${a.gives.length} blows: ${b.gives.join(' ')}; worst ${m} ${at}`); }
@@ -48,6 +48,6 @@ export async function runCase(c) {
   D.reset(); const i = D.info(), left = Object.entries(i).filter(([k, v]) => (k === 'free' ? v !== 254 : v)); add('whole again after a reset', !left.length && L.every((e, k) => Math.abs(e[3] - h0[k]) < 1e-6), `${JSON.stringify(i)}`);
   // the particles: a start is written as asked, the ring goes round, and only those not yet sent are sent
   { const P = fx.smoke; P.look(true); const s0 = P.look(false).spawns; P.add(1, 2, 3, 4, 5, 6, 7, 8, 9, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6); const k = P.look(false), r = P.starts(k.at).subarray(k.from * 20, k.from * 20 + 20); add('a particle\'s start as asked', k.to === k.from + 1 && k.spawns === s0 + 1 && [1, 2, 3, k.t, 4, 5, 6, 7].every((v, j) => Math.abs(r[j] - v) < 1e-3) && Math.abs(r[10] - 0.5) < 1e-6 && Math.abs(r[17] - 9) < 1e-6 && P.look(true).to > P.look(false).to, JSON.stringify(k));
-    fx.explosion(V(0, 5, 0), 1); add('an explosion', fx.boom.userData.on && fx.fire.look(false).to > 0, `${fx.fire.look(false).spawns} of fire`); fx.dispose(); D.fx = null; }
+    fx.explosion(V(0, 5, 0), 1); add('an explosion', fx.boom.on && fx.fire.look(false).to > 0, `${fx.fire.look(false).spawns} of fire`); fx.dispose(); D.fx = null; }
   return out;
 }

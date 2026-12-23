@@ -105,7 +105,6 @@ export class Aircraft {
     // part that breaks off says why (the 'debris' event carries it)
     this.cause = null;
     this.g = 1;
-    this.landingLight = null;
     const m = new THREE.Matrix4();
     design.parts.forEach((p, i) => {
       const d = PARTS[p.id]; if (!d) return;
@@ -146,11 +145,6 @@ export class Aircraft {
         if (d.light === 'nav' && part.light.bulb) {
           const x = part.light.pos.x; part.light.color = x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff;
           part.light.bulb.material.color.setHex(part.light.color).multiplyScalar(6);
-        }
-        if (d.light === 'landing' && !this.landingLight) {
-          const sl = new THREE.SpotLight(0xfff2dd, 0, 450, 0.35, 0.5, 1.2); sl.position.copy(part.light.pos);
-          const tgt = new THREE.Object3D(); tgt.position.copy(part.light.pos).add(new THREE.Vector3(0, -0.25, -1).transformDirection(m)); this.root.add(tgt); sl.target = tgt;
-          this.root.add(sl); this.landingLight = sl; part.light.spot = sl;
         }
       }
       if (d.eye) part.eye = new THREE.Vector3(...d.eye).applyMatrix4(m);
@@ -395,7 +389,6 @@ export class Aircraft {
       for (const h of p.hull) hull.push(world(h));
       if (p.gear) for (const w of p.gear.wheels) hull.push(world(w.top.clone().add(new THREE.Vector3(0, -(w.len + w.r), 0))), world(w.top));
       if (p.engine && (p.engine.spoolT > 0.2 || why === 'wreck')) burning = Math.max(burning, p.engine.type === 'jet' || p.engine.type === 'rocket' ? 1 : 0.6);
-      if (p.light?.spot) { p.light.spot.intensity = 0; }
     }
     c.divideScalar(mass);
     if (!hull.length) hull.push(c.clone());
@@ -450,7 +443,6 @@ export class Aircraft {
         p.light.bulb.visible = on;
       }
     }
-    if (this.landingLight) this.landingLight.intensity = env.night ? 4000 : 0;
     if (this.normalsDirty) {
       this.normalsDirty = false;
       this.root.traverse((o) => { if (o.isMesh && o.userData.dirtyNormals) { o.geometry.computeVertexNormals(); o.userData.dirtyNormals = false; } });

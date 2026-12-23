@@ -7,15 +7,11 @@ const N = 80, R = 45; // streaks, and the radius (m) of the space round the came
 const _d = new THREE.Vector3(), _r = new THREE.Vector3(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
 
 export class Streaks {
-  constructor(scene) {
+  constructor() {
     this.p = Array.from({ length: N }, () => new THREE.Vector3(1e9, 0, 0));
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage));
-    const col = new Float32Array(N * 6); for (let i = 0; i < N; i++) col.set([1, 1, 1, 0, 0, 0], i * 6); // bright head, dark tail
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    this.lines = new THREE.LineSegments(geo, this.mat); this.lines.frustumCulled = false; this.lines.visible = false; this.lines.renderOrder = 5;
-    scene.add(this.lines);
+    /* what the core draws (gfx/layers/trails.js): lines, two ends each, a bright head and a dark tail */
+    const col = new Float32Array(N * 8); for (let i = 0; i < N; i++) col.set([1, 1, 1, 1, 0, 0, 0, 1], i * 8);
+    this.trail = { visible: false, lines: true, n: N * 2, count: N * 2, pos: new Float32Array(N * 6), col, index: null, opacity: 0, haze: false, order: 5, offset: null };
   }
   // seed a streak somewhere ahead of the camera along the way we're going, off to the side of the line of flight
   spawn(p, cam, dir, ahead) {
@@ -26,18 +22,16 @@ export class Streaks {
   }
   update(dt, camPos, ac, on) {
     const V = ac.v.length(), k = on && !ac.dead ? clamp((V - 50) / 120, 0, 1) * clamp(ac.airFx ?? 1, 0, 1) : 0;
-    this.mat.opacity += (k * 0.4 - this.mat.opacity) * Math.min(1, dt * 3);
-    const vis = this.mat.opacity > 0.01; this.lines.visible = vis;
+    const T = this.trail; T.opacity += (k * 0.4 - T.opacity) * Math.min(1, dt * 3);
+    const vis = (T.visible = T.opacity > 0.01);
     if (!vis) { for (const p of this.p) p.set(1e9, 0, 0); return; }
-    const dir = _d.copy(ac.v).divideScalar(Math.max(V, 1e-3)), len = clamp(V * 0.03, 1.5, 9), a = this.lines.geometry.attributes.position;
+    const dir = _d.copy(ac.v).divideScalar(Math.max(V, 1e-3)), len = clamp(V * 0.03, 1.5, 9), a = T.pos;
     this.p.forEach((p, i) => {
       _r.copy(p).sub(camPos);
       const along = _r.dot(dir);
       if (_r.lengthSq() > R * R * 2.2 || along < -R * 0.6) this.spawn(p, camPos, dir, p.x < 1e8);
       _t.copy(p).addScaledVector(dir, -len); // the air stands still: the tail trails back along our path
-      a.setXYZ(i * 2, p.x, p.y, p.z); a.setXYZ(i * 2 + 1, _t.x, _t.y, _t.z);
+      p.toArray(a, i * 6); _t.toArray(a, i * 6 + 3);
     });
-    a.needsUpdate = true;
   }
-  dispose() { this.lines.removeFromParent(); this.lines.geometry.dispose(); this.mat.dispose(); }
 }

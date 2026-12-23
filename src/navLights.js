@@ -42,7 +42,7 @@ function tick(renderer, scene) {
 // A faint cone of light in the air in front of a landing light / searchlight (fake volumetric: brightest along the
 // axis and near the lamp, soft at the edges, gone where it would be seen end-on).
 let _beamGeo = null;
-function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
+export function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
   if (_beamGeo) return _beamGeo;
   const g = new THREE.CylinderGeometry(1, 0.02, 1, 20, 1, true);
   // CylinderGeometry: uv.y 1 at the top (+y). Put the apex (top) at the origin and the open end at +z.
@@ -176,10 +176,10 @@ export function heliLamps({ side, top, belly, tail, nose }) {
 
 // ---------------- the lamps on one vehicle ----------------
 // NavLights(root, lights, opts): lights from lightLayout (or hand-made). opts.phase: offsets this vehicle's flash
-// timing (traffic shouldn't all blink in step); opts.spot: a real SpotLight for the landing lights (the player's
-// plane, at night only: adding a light to the scene later would recompile every shader).
+// timing (traffic shouldn't all blink in step); opts.spot: the landing lights light
+// the ground too (the player's vehicle, after dark).
 export class NavLights {
-  constructor(root, lights, { phase = 0, spot = null, spotPower = 12000, beams = true } = {}) {
+  constructor(root, lights, { phase = 0, spot = false, spotPower = 12000, beams = true } = {}) {
     this.root = root; this.lights = lights; this.land = 0;
     const n = lights.length, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lamp = new Float32Array(n * 4), dir = new Float32Array(n * 3);
     this.on = new Float32Array(n);
@@ -199,22 +199,17 @@ export class NavLights {
     // beams in front of the landing lights
     this.beams = [];
     if (beams) for (const l of lights) if (l.mode === L.LAND) {
-      const m = new THREE.ShaderMaterial({ uniforms: { k: { value: 0 }, col: { value: new THREE.Color(...l.color) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
-      const b = new THREE.Mesh(beamGeometry(), m), Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2;
-      b.scale.set(R, R, Lb); b.position.copy(l.pos); b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir); b.visible = false; b.renderOrder = 4;
-      b.userData.light = l; root.add(b); this.beams.push(b);
+      const Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2; /* m: in the vehicle's frame; k: how bright (gfx/layers/lights.js) */
+      this.beams.push({ light: l, visible: false, k: 0, col: new THREE.Color(...l.color), m: new THREE.Matrix4().compose(l.pos, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir), new THREE.Vector3(R, R, Lb)) });
     }
-    // the real light: one spot between the landing lights (shadows off)
-    this.spot = spot;
+    // the light they throw on the ground: one spot between them, from pos towards at (both in the vehicle's frame)
+    this.spot = null;
     if (spot) {
       const ls = lights.filter((l) => l.mode === L.LAND);
       const c = ls.reduce((a, l) => a.add(l.pos), new THREE.Vector3()).divideScalar(Math.max(1, ls.length));
       const d = ls[0]?.dir.clone() ?? new THREE.Vector3(0, -0.1, -1);
       if (lights.box) c.z = Math.min(c.z, lights.box.min.z - 0.5); // out in front of the nose: it must not light up its own plane
-      if (spot.parent !== root) root.add(spot);
-      spot.position.copy(c); spot.target.position.copy(c).addScaledVector(d.clone().setY(d.y - 0.03).normalize(), 50);
-      if (spot.target.parent !== root) root.add(spot.target);
-      spot.castShadow = false; spot.color.set(0xfff0d8); spot.angle = 0.3; spot.penumbra = 0.6; spot.decay = 1.6; spot.distance = 1600; spot.intensity = 0;
+      this.spot = { pos: c, at: c.clone().addScaledVector(d.setY(d.y - 0.03).normalize(), 50), color: new THREE.Color(0xfff0d8), intensity: 0, angle: 0.3, penumbra: 0.6, decay: 1.6, distance: 1600 };
       this.spotPower = spotPower;
     }
   }
@@ -228,9 +223,9 @@ export class NavLights {
     });
     if (dirty) this.points.geometry.attributes.on.needsUpdate = true;
     for (const b of this.beams) {
-      const i = this.lights.indexOf(b.userData.light), haze = THREE.MathUtils.clamp(NAV_U.fogK.value / 2.7e-5, 1, 4); // murk shows the beam
+      const i = this.lights.indexOf(b.light), haze = THREE.MathUtils.clamp(NAV_U.fogK.value / 2.7e-5, 1, 4); // murk shows the beam
       const k = this.on[i] * night * (0.05 + 0.03 * haze);
-      b.material.uniforms.k.value = k; b.visible = k > 0.002;
+      b.k = k; b.visible = k > 0.002;
     }
     if (this.spot) {
       const lit = this.lights.some((l, i) => l.mode === L.LAND && this.on[i] > 0) ? this.land : 0;
@@ -238,9 +233,7 @@ export class NavLights {
     }
   }
   dispose() {
-    this.root.remove(this.points, ...this.beams); this.points.geometry.dispose();
-    for (const b of this.beams) b.material.dispose();
-    if (this.spot) this.root.remove(this.spot, this.spot.target);
+    this.root.remove(this.points); this.points.geometry.dispose();
   }
 }
 
@@ -250,10 +243,8 @@ export function aircraftLights(ac, { spot = false, phase = 0 } = {}) {
   const parts = ac.parts.map((p) => ({ obj: p.obj, d: p.d, i: p.i }));
   const kind = ac.isHeli ? 'heli' : ac.isBike ? 'bike' : ac.isCar && !parts.some((p) => p.d.cat === 'wing') ? 'car' : 'plane';
   const lights = lightLayout(ac.root, parts, kind);
-  let sl = null;
-  if (spot) sl = ac.landingLight || new THREE.SpotLight(0xfff0d8, 0);
   // (low lamps light the ground close by: a car's headlights and a helicopter's searchlight are much weaker than an airliner's)
-  const nl = new NavLights(ac.root, lights, { phase, spot: sl, spotPower: kind === 'car' || kind === 'bike' ? 900 : kind === 'heli' ? 1500 : 12000 });
+  const nl = new NavLights(ac.root, lights, { phase, spot, spotPower: kind === 'car' || kind === 'bike' ? 900 : kind === 'heli' ? 1500 : 12000 });
   nl.ac = ac; nl.kind = kind; nl.aglT = 0; nl.agl = 0; nl.byI = new Map(ac.parts.map((p) => [p.i, p]));
   return nl;
 }

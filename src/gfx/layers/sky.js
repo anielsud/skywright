@@ -149,7 +149,7 @@ registerLayer({
     const img = MOON_U.moonTex.value?.image;
     if (img !== S.moonSrc && img?.complete && img.naturalWidth === 256 && img.naturalHeight === 256) { S.moonSrc = img; g.uploadImage(S.moonTex, img); g.generateMipmaps(S.moonTex); }
     /* (the dome drawn when the World draws its own: World.sky is hidden in overcast, storm and the like, where the clear colour is the sky) */
-    const V = S.vis.begin(ctx); V.is(S.its[0], S.world.sky.visible !== false && S.world.sky.parent?.visible !== false); V.is(S.its[1], up > 1); V.end(g);
+    const V = S.vis.begin(ctx); V.is(S.its[0], S.world.sky.visible); V.is(S.its[1], up > 1); V.end(g);
     S.ms += performance.now() - t0; S.frames++;
   },
 
