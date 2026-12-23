@@ -1,9 +1,9 @@
 // A mesh simplified in compiled code (kern/simplify.cpp): meshoptimizer's own answer, the same corners in the same order
 // (tools/test/simplifyk.js), without the work it does again each round. Asked through simplified.js, which keeps the answers.
 import { WASM } from '../vendor/kern/simplify.js';
-import { KMOD, instance, putIn } from './kernMod.js';
+import { KMOD, instance, burst, putIn } from './kernMod.js';
 
-let E0, turn = 0; const mod = () => (!KMOD.on ? null : E0 && E0.memory.buffer.byteLength < 64e6 ? E0 : (E0 = instance('simplify', WASM))); // (a big mesh's memory isn't kept for good)
+let turn = 0; const kept = burst(() => instance('simplify', WASM)), mod = () => (KMOD.on ? kept() : null); // (a simplifier in use holds its own)
 /* what a mesh's parts share: P (3 numbers a vertex), the attributes as { a: Float32Array or null (zeros), n: numbers a vertex } (one or
    two of them), a weight for each number, how; null: no compiled code, or a weight of 0 (left to meshoptimizer) */
 export function simplifier(P, attrs, weights, permissive) {

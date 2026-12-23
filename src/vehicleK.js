@@ -2,9 +2,9 @@
 // JavaScript twin), today's vertex layout (gfx/layers/vehicle.js layout) and a parked model's pieces joined (traffic.js).
 // Plain arrays and three's BufferAttributes in, new typed arrays out; each returns null where there's no compiled code.
 import { WASM } from '../vendor/kern/vehicle.js';
-import { KMOD, instance } from './kernMod.js';
+import { KMOD, instance, burst } from './kernMod.js';
 
-let E0; const mod = () => (!KMOD.on ? null : E0 && E0.memory.buffer.byteLength < 64e6 ? E0 : (E0 = instance('vehicle', WASM))); // (a big merge's memory isn't kept for good)
+const kept = burst(() => instance('vehicle', WASM)), mod = () => (KMOD.on ? kept() : null);
 const TYPE = new Map([[Float32Array, 0], [Uint8Array, 1], [Uint8ClampedArray, 1], [Int8Array, 2], [Uint16Array, 3], [Int16Array, 4]]);
 const put = (E, A) => { if (!A) return 0; const p = E.aalloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 // a BufferAttribute's record [ptr, numbers a vertex, type, normalized] (an interleaved or odd one: copied out as floats)

@@ -13,6 +13,12 @@ export function compiled(name, WASM) {
 export function instance(name, WASM, imports) { const M = KMOD.on ? compiled(name, WASM) : null; return M && new WebAssembly.Instance(M, imports).exports; }
 // one with no JavaScript to fall back on: KMOD.on doesn't turn it off
 export function always(name, WASM) { const on = KMOD.on; KMOD.on = true; try { return instance(name, WASM); } finally { KMOD.on = on; } }
+// a module that works in bursts (a vehicle built, a figure dressed) and keeps nothing between calls: () -> its instance, made by make when there's
+// none. Wasm memory never shrinks, so one found grown past keep bytes, `after` ms from its first use, is let go: the next call makes another, small
+export function burst(make, keep = 4 << 20, after = 2000) {
+  let E = null, t = 0; const look = () => { t = 0; if (E && E.memory.buffer.byteLength > keep) E = null; };
+  return () => { if (!t) { t = setTimeout(look, after); t.unref?.(); } return (E ||= make()); };
+}
 // typed arrays into a module's heap (halloc) or its job arena (aalloc); views of its memory, made after the last call that can grow it
 export const putIn = (E, A, alloc = E.halloc) => { const p = alloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 // a small table of a module's (doubles), copied into A (made when it isn't there): what goes through it may make the memory grow, which drops every

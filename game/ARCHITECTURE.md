@@ -45,8 +45,10 @@ way, and which approach each subsystem takes.
 1. Foundation: the existing C++ compiles for arm64 and gives the same answers there. Checked by running it natively
    on the Mac.
 2. One module on the page and one in workers, instead of fifteen. (The workers' is done: New York's four hold about 380 MB at Low,
-   490 at Medium; as three modules each, 630 and 730. The page's: the game and the renderer share a memory. Left: the small kernels
-   the page runs itself.)
+   490 at Medium; as three modules each, 630 and 730. The page's: the game and the renderer share a memory. The small kernels it runs
+   itself stay apart: those that work in bursts are let go once they have grown (`kernMod.js` `burst`), and the terrain's grids and the road
+   network (`field`, `net`) are read by JavaScript as views of their memory, which a memory that grows for others would keep dropping: they
+   move in when what reads them has.)
 3. One ground and collision structure, asked in batches.
 4. The scene graph goes, a layer at a time, as each subsystem's draw side moves to `scene`.
 5. A subsystem's JavaScript is its test reference while it is ported, and is deleted once it ships. Its answers for the test cases
