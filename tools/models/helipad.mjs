@@ -94,7 +94,7 @@ class Pad {
       for (let i = 0; i <= m; i++) {
         const t = -D + (i / m) * 2 * D; if (gap(side, t)) continue;
         const p = nu ? this.W(nu * (D + 0.15), Y + 0.08, t) : this.W(t, Y + 0.08, nw * (D + 0.15));
-        this.lightBox(lamp, p.clone().setY(Y - 0.02), 0.1, 0.14, col(0x48e060)); H.lamp(p.clone().setY(Y + 0.15), [0.25, 1, 0.35], true);
+        this.lightBox(lamp, p.clone().setY(Y - 0.02), 0.1, 0.14, col(0x48e060)); H.lamp(p.clone().setY(Y + 0.15), [0.01, 0.35, 0.04], true);
       }
       // a flood light in the middle of each side, on a short post at the net's outer rail, aimed back at the deck
       if (side !== this.back * 2) {
@@ -125,7 +125,7 @@ class Pad {
       paint.quad(this.W(fu, r, -bu * 0.6), this.W(fu, r, bu * 0.6), this.W(fu, r + 2.2, bu * 0.6), this.W(fu, r + 2.2, -bu * 0.6), col(0x2c3a4a));
       lamp.quad(this.W(fu - bu * 0.01, r + 2.45, -bu * 0.25), this.W(fu - bu * 0.01, r + 2.45, bu * 0.25), this.W(fu - bu * 0.01, r + 2.65, bu * 0.25), this.W(fu - bu * 0.01, r + 2.65, -bu * 0.25), col(0xfff0d0));
       H.lamp(this.W(fu - bu * 0.15, r + 2.55, 0), [1, 0.85, 0.6]);
-      H.lamp(this.W((a0 + a1) / 2, r + sh + 0.6, 0), [1, 0.12, 0.08]); // obstruction light
+      H.lamp(this.W((a0 + a1) / 2, r + sh + 0.6, 0), [0.7, 0.02, 0.012]); // obstruction light
       this.post(paint, this.W((a0 + a1) / 2, r + sh + 0.25, 0), this.W((a0 + a1) / 2, r + sh + 0.55, 0), dark);
       this.solids.push({ u0: a0 - 0.3, u1: a1 + 0.3, w0: -sw - 0.3, w1: sw + 0.3, y0: r - 1, y1: r + sh + 0.9 });
     }
@@ -145,7 +145,7 @@ class Pad {
     // ---- the windsock: a mast on the roof by the deck's back corner, the sock turned by the wind each frame (update)
     { const cu = bu * (D + NET + 1.5), cw = Math.min(D + NET + 1.5, this.hw - 1.5), base = this.W(cu, r, cw), h = 6;
       this.post(paint, base, base.clone().setY(r + h), col(0xe8e8e2), 0.09);
-      H.lamp(base.clone().setY(r + h + 0.25), [1, 0.12, 0.08]);
+      H.lamp(base.clone().setY(r + h + 0.25), [0.7, 0.02, 0.012]);
       this.solids.push({ u0: cu - 0.5, u1: cu + 0.5, w0: cw - 0.5, w1: cw + 0.5, y0: r - 1, y1: r + h + 0.5 });
       this.sockAt = base.clone().setY(r + h - 0.2);
     }

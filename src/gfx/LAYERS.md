@@ -313,7 +313,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   core (`DRAW_BOX` far), instanced posts with 1-texel records, lamps as points, the layout's meshes by three's
   `childadded` events, programs worked out per vertex.
 - [`world-rest.md`](layers/notes/world-rest.md): `world.roadGroup.ribbons`, `airport.road`, `stuntPark`, `waterPark`,
-  `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.towns.landmarks`, `world.space.sheet` and
+  `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.helipads.group`, `world.towns.landmarks`, `world.space.sheet` and
   the planet in `world.sky` (#642 world rest): a streamed build side's ribbons by material, a pavement's two draw
   distances over one mesh, a generic site layer picking an output per mesh from its three material, a LOD at its
   nearest level, an output swapped in only while its state needs it (the space view).

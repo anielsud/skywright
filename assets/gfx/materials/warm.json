@@ -5655,6 +5655,68 @@
     }
    ]
   },
+  "world.helipads.group": {
+   "file": "src/gfx/layers/sites.js",
+   "outputs": [
+    {
+     "output": "inst_std_low",
+     "maps": [
+      "nyc"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "inst_std_low_mask",
+     "maps": [
+      "nyc"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "struct_low_vcol",
+     "maps": [
+      "nyc"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "struct_low_vcol_em",
+     "maps": [
+      "nyc"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "lamp_pts_low",
+     "maps": [
+      "nyc"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "glow_quad_low",
+     "maps": [
+      "nyc"
+     ],
+     "needs": [
+      "lights"
+     ],
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "F.mission.group": {
    "file": "src/gfx/layers/sites.js",
    "outputs": [

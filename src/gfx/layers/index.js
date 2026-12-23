@@ -35,7 +35,7 @@ import './roadStructures.js'; // (#642 P3: world.roadGroup.structures, the road 
 import './screen.js'; // (#642 Ultra post: post.screen, ambient occlusion, sun shafts, a crash's shock, heat shimmer: the core's own passes above Low)
 import './sonic.js'; // (#642 P9: F.sonic.vapour, F.sonic.plasma, F.sonic.ringWarm: the vapour cone, plasma sheath and the boom's shock rings)
 import './space.js'; // (#642 world rest: world.space.sheet, the sea of cloud from high up)
-import './sites.js'; // (#642 world rest: stuntPark, waterPark, evelJump, world.pad.group, world.marina.group, world.towns.landmarks)
+import './sites.js'; // (#642 world rest: stuntPark, waterPark, evelJump, world.pad.group, world.marina.group, world.helipads.group, world.towns.landmarks)
 import './signs.js'; // (#642 Medium content: world.towns.signs, the city's shop signs, billboards and street signs above Low)
 import './roads.js'; // (#642 world rest: world.roadGroup.ribbons, the road tiles' tarmac, shoulders, pavements, kerbs and paths)
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)

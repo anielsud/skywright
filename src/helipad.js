@@ -19,7 +19,6 @@ import * as THREE from 'three';
 import { CollisionMesh } from './collide.js';
 import { glowTexture } from './materials.js';
 import { helipadModels } from './placeModels.js';
-import { FOG } from './shaders.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NET = 1.6; // safety net width beyond the deck edge
@@ -110,7 +109,7 @@ export class Helipads {
       lamp: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }), // (glows in its own colour: below)
       pool: new THREE.MeshBasicMaterial({ map: glowTexture(), color: new THREE.Color(1.0, 0.94, 0.8), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
     };
-    this.mats.lamp.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
+    this.mats.lamp.customProgramCacheKey = () => 'own-glow'; // (gfx/layers/sites.js kindOf)
     this.meshes = {};
     for (const k of ['deck', 'paint', 'net', 'lamp', 'pool']) {
       const m = new THREE.Mesh(shape(this.placed((M) => M.shapes[k].pos), this.placed((M) => M.shapes[k].nor, true), this.joined((M) => M.shapes[k].col), this.joined((M) => M.shapes[k].uv)), this.mats[k]); m.name = 'helipad-' + k;
@@ -134,7 +133,7 @@ export class Helipads {
   update(dt, world) {
     const night = world.night || (world.W?.dark ?? 0) > 0.55;
     if (this.mats.small) this.mats.small.opacity = world.lightsMat.opacity;
-    if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 12 : 0.2; this.mats.pool.opacity = night ? 0.5 : 0; }
+    if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 0.8 : 0.2; this.mats.pool.opacity = night ? 0.5 : 0; this.meshes.pool.visible = night; }
     const w = world.windBase, sp = Math.hypot(w.x, w.z), droop = 1.35 - Math.min(1, sp / 8) * 1.2; // limp in calm air, straight out in a breeze
     const yaw = sp > 0.05 ? Math.atan2(w.x, w.z) : 0; // (the sock points downwind)
     this.sway = (this.sway || 0) + dt;

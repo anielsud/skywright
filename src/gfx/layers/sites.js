@@ -1,5 +1,5 @@
 // The places built into the world, in New mode (#642 world rest): the stunt parks, the water park, Evel's jump, the
-// rocket launch complex, the marina and the Statue of Liberty. Each is a Classic owner of static three meshes made once
+// rocket launch complex, the marina, New York's rooftop helipads and the Statue of Liberty. Each is a Classic owner of static three meshes made once
 // with the World (stunts.js, waterPark.js, rocketPad.js, marina.js, realLandmarks.js); the draw side reads their
 // arrays once and draws them with the outputs the airport's small things use (airportArea.js), picked per mesh from its
 // three material (kindOf):
@@ -10,7 +10,8 @@
 //                                                                                 vertex, no read)
 //   vcol    a lit material with vertex colours only (the parks' painted ground, the statue's scan)
 //                                                                              -> struct_low_vcol (lean); the statue's
-//                                                                                 floodlight (liberty-flood) -> _vcol_em
+//                                                                                 floodlight (liberty-flood), the helipads' lamps
+//                                                                                 (own-glow) -> _vcol_em
 //   std     anything else (a map, alpha test, basic, blended)                  -> inst_std_low / _mask / _blend
 //   pts     a glow sprite set (PointsMaterial with a map)                      -> lamp_pts_low
 //   glow    an additive basic mesh with a glow map (the parks' light pools)    -> glow_quad_low
@@ -35,6 +36,7 @@ export const OUTPUTS = {
   'evelJump-chute': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'world.pad.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'world.marina.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'world.helipads.group': [{ output: 'inst_std_low', maps: ['nyc'] }, { output: 'inst_std_low_mask', maps: ['nyc'] }, { output: 'struct_low_vcol', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'] }, { output: 'glow_quad_low', maps: ['nyc'], needs: ['lights'] }],
   'F.mission.group': [{ output: 'struct_low', needs: ['rings'] }],
   'world.towns.landmarks': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', maps: ['nyc'] }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
 };
@@ -57,7 +59,7 @@ export function kindOf(o) {
   if (o.isInstancedMesh) return null; /* (none in these sites) */
   const lit = m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial, plain = !m.map && !m.transparent && !(m.alphaTest > 0) && m.blending === THREE.NormalBlending;
   if (lit && plain && !m.vertexColors && !m.emissiveMap) return 'struct';
-  if (lit && plain && m.vertexColors && !m.emissiveMap && o.geometry.attributes.color) return k === 'liberty-flood' ? 'vcolEm' : 'vcol';
+  if (lit && plain && m.vertexColors && !m.emissiveMap && o.geometry.attributes.color) return k === 'liberty-flood' || k === 'own-glow' ? 'vcolEm' : 'vcol';
   if (m.blending === THREE.AdditiveBlending) return m.isMeshBasicMaterial && m.map ? 'glow' : null; /* (an additive basic mesh with a glow map: the parks' night light pools, glow_quad_low) */
   return m.transparent ? 'blend' : m.alphaTest > 0 ? 'mask' : 'std';
 }
@@ -214,6 +216,7 @@ siteLayer('evelJump', (W, F) => named(W, F, 'evelJump'));
 siteLayer('evelJump-chute', (W, F) => named(W, F, 'evelJump-chute'));
 siteLayer('world.pad.group', (W) => W.pad?.group);
 siteLayer('world.marina.group', (W) => W.marina?.group);
+siteLayer('world.helipads.group', (W) => W.helipads?.group, undefined, true); // (live: the socks turn in the wind)
 /* (the Statue of Liberty: realLandmarks.js's 'liberty' objects in world.towns.group: the star, foundation and pedestal (the
    building material), the scan (a LOD: its nearest level) or the simple stand-in's copper, the flame; and realBuildings.js's
    cable-car cables, 'cableCars': Lauterbrunnen's) */
