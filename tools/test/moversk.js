@@ -2,6 +2,7 @@
 // JavaScript they were ported from (tools/test/ref/movers.js): in the same places, turned the same way, frame by frame; the same poles, arms, heads
 // and lamps as the camera goes about, lit the same.
 import * as THREE from 'three';
+import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { HELI, PLANE } from '../../src/moversK.js';
 import { MoversRef, SignalsRef } from './ref/movers.js';
@@ -14,7 +15,7 @@ export async function runCase(c, { presets }) {
   const M = (await import('../../src/moversK.js')).MoversK.prototype, was = {}, R = new MoversRef({ waterLevel: W.waterLevel, heightAt: (x, z) => W.sampleToday(x, z), sampleGrid: (x, z) => W.sampleToday(x, z) }), note = (k, f) => { was[k] = M[k]; M[k] = function (...a) { f(...a); return was[k].apply(this, a); }; };
   note('boat', (...a) => R.boat(...a)); note('heli', (a, b) => { R.heli = { a: a.clone(), b: b.clone(), t: 0, g: new THREE.Object3D(), rotor: new THREE.Object3D(), tail: new THREE.Object3D() }; });
   note('circuit', (curve) => { const C = new THREE.CatmullRomCurve3(curve.points.map((p) => p.clone()), true); C.arcLengthDivisions = 2000; R.pattern = { obj: new THREE.Object3D(), curve: C, t: 0, speed: 52, len: C.getLength() }; });
-  let T; try { T = new Traffic(new THREE.Scene(), W, presets); } finally { Object.assign(M, was); }
+  let T; try { T = new Traffic(new Stage(), W, presets); } finally { Object.assign(M, was); }
   const K = T.movers, clock = performance.now, cam = new THREE.Vector3(0, 60, 0), m = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), worst = { boat: 0, turn: 0, heli: 0, plane: 0, lean: 0, bank: 0, spin: 0 }, camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5);
   if (T.heli) K.rig(HELI, [{ o: T.heli.obj, when: 3 }, { o: T.heli.spins[0].o, when: 1 }], T.heli.spins, T.heli.obj.dist); if (T.pattern) K.rig(PLANE, [{ o: T.pattern.obj, when: 3 }], T.pattern.spins, T.pattern.obj.dist);
   const rotorAt = T.heli?.spins[0].o.position.clone(); let puffs = 0, table = 0, forms = new Set(), wet = 0;

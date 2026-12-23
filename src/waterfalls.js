@@ -7,6 +7,7 @@
 // of value noise scrolling down at the fall's speed, thinning into spray lower down; no textures, no branches on a
 // switch, the fog as every material has it (MeshBasicMaterial's chunks). Both programs compiled at load with the World.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { FOG } from './shaders.js';
 import { toLocal } from './realworld.js';
 import { placeLook } from './placeLook.js';
@@ -62,7 +63,7 @@ export class Waterfalls {
       }
       this.falls.push({ name: f.name, top: s.top, foot: s.foot, dir: s.dir, w: W, drop });
     }
-    this.group = new THREE.Group(); this.group.name = 'waterfalls'; w.group.add(this.group);
+    this.group = new Place('waterfalls'); w.group.add(this.group);
     const n = Math.max(1, this.falls.length);
     const g = new THREE.BufferGeometry(); g.setIndex(I); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aWf', new THREE.Float32BufferAttribute(A, 4));
     this.light = new THREE.Color(1, 1, 1);

@@ -6,6 +6,7 @@
 // plane will do. Free pivot integrates pitch and yaw about the CoM with those aero moments only (the sting holds it in
 // place and keeps it from rolling). The smoke is tunnelFlow.js; the building tunnelScene.js.
 import * as THREE from 'three';
+import { Stage } from './place.js';
 import { OrbitControls } from '../vendor/addons/OrbitControls.js';
 import { Aircraft, REALISM, airDensity, speedOfSound } from './aircraft.js';
 import { analyze } from './design.js';
@@ -115,7 +116,7 @@ export class WindTunnel {
     // scale model: fits the test section with room to swing round on the pivot
     const fit = 4.2 / ac.radius, n = fit >= 1 ? 1 : SCALES.find((k) => 1 / k <= fit) || Math.ceil(1 / fit);
     this.scaleN = n; this.s = 1 / n;
-    this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x0b0d10);
+    this.scene = new Stage(); this.scene.background = new THREE.Color(0x0b0d10);
     this.set = buildTunnelSet({ shadows: this.tier !== 'low' });
     this.scene.add(this.set.root);
     this.model = new THREE.Group(); this.model.position.set(0, Y0, 0); this.model.scale.setScalar(this.s);

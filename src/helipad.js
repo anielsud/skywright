@@ -16,6 +16,7 @@
 // faces that glow in their own colour after dark, and a pool of flood light on the deck (no light objects: the
 // scene's fixed light set stays as it is).
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { CollisionMesh } from './collide.js';
 import { glowTexture } from './materials.js';
 import { helipadModels } from './placeModels.js';
@@ -103,7 +104,7 @@ export class Helipads {
   // the pads' own numbers one after another
   joined(get) { const L = this.pads.map((p) => get(p.M)), out = new Float32Array(L.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of L) { out.set(a, o); o += a.length; } return out; }
   buildMeshes(sock) {
-    const grp = (this.group = new THREE.Group()); grp.name = 'helipads';
+    const grp = (this.group = new Place('helipads'));
     this.mats = {
       deck: new THREE.MeshStandardMaterial({ map: deckTexture(), roughness: 0.85, metalness: 0.05 }),
       paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 }),
@@ -124,7 +125,7 @@ export class Helipads {
     points('lamps', this.w.lightsMat); this.mats.small = this.w.lightsMat.clone(); this.mats.small.size = this.w.lightsMat.size / 3; points('small', this.mats.small); // (switched with the world's)
     // windsocks: one small mesh each, turned by the wind
     const sg = shape(sock.pos, sock.nor, sock.col, sock.uv), sm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
-    this.socks = this.pads.map((p) => { const m = new THREE.Mesh(sg, sm); m.position.copy(p.sockAt); m.castShadow = true; grp.add(m); return m; });
+    this.socks = this.pads.map((p) => { const m = new THREE.Mesh(sg, sm); m.position.copy(p.sockAt); m.castShadow = true; grp.addMoving(m); return m; });
     this.mats.sock = sm;
     this.stats = { pads: this.pads.length, tris: Object.values(this.meshes).reduce((a, m) => a + m.geometry.attributes.position.count / 3, 0), collTris: this.cms.reduce((a, c) => a + c.n, 0) };
     this.w.group.add(grp);

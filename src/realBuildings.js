@@ -3,6 +3,7 @@
 // buildings.js, gabled / hipped / flat roofs, Swiss chalet style up in the villages), railways, cable car lines,
 // mountain lakes and rivers above the World's water level. (Generated towns, towns.js, went with the generated valley.)
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { FB } from './frameBudget.js';
 import { buildingMaterial, updateBuildingLights, useSolid } from './buildings.js';
 import { toLocal } from './realworld.js';
@@ -14,7 +15,6 @@ import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
 import { FACADE_CUT } from './cityBuild.js';
 import { waterMaterial } from './shaders.js';
-import { drawLate, WATER_ORDER } from './drawOrder.js';
 import { freeOnUpload } from './gpuFree.js';
 import { waveNormals } from './waves.js';
 import { RoadJobs, geoOf } from './roadJobs.js';
@@ -53,7 +53,7 @@ const VIEW = { low: 4500, medium: 8000, high: 14000, ultra: 15000 }; // (Ultra: 
 export class RealScenery {
   constructor(world) {
     const W = (this.w = world), D = world.real;
-    this.group = new THREE.Group(); world.group.add(this.group);
+    this.group = new Place('towns'); world.group.add(this.group);
     
     this.view = VIEW[W.qName] ?? 8000; this.chunkM = CHUNK[W.qBase] ?? 2000;
     world.flora?.setForestMask?.((x, z) => D.forest(x, z), W.loc.flora?.bare ? (x, z) => D.bare(x, z) : null); // mapped forests (OSM) instead of noise
@@ -174,7 +174,7 @@ export class RealScenery {
     const U = wm.userData.U, pal = W.loc.city ? POND : null;
     const U2 = pal ? { ...U, deepCol: { value: new THREE.Color(pal.deep) }, shallowCol: { value: new THREE.Color(pal.shallow) }, sandCol: { value: new THREE.Color(pal.sand) }, foamAmt: { value: pal.foam } } : U;
     const mat = !pal && W.layout?.mats?.water ? W.layout.mats.water : waterMaterial({ U: U2, shore: true, vdepth: true, lite: wm.userData.lite });
-    const m = drawLate(new THREE.Mesh(g, mat), WATER_ORDER); m.name = 'lakes'; this.lakes = m; this.group.add(m);
+    const m = new THREE.Mesh(g, mat); m.name = 'lakes'; this.lakes = m; this.group.add(m);
   }
 
   // ---------------- rivers above the World's water level (the Colorado): a ribbon on the baked downhill surface ----------------

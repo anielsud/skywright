@@ -13,6 +13,7 @@
 // like town buildings). Everything is merged: the slab, buildings and tanks are one draw call on the airport's building
 // material, the stand is a handful of meshes on cached paint materials, and the lamps join the world's night lights.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { ALS, LOC_Z } from './airportKit.js';
 import { Builder, C } from './buildings.js';
 import { launchPieces } from './placeModels.js';
@@ -89,7 +90,7 @@ export class LaunchPad {
     for (let i = -HALF; i <= HALF; i += HALF / 4) for (let j = -HALF; j <= HALF + SPILL; j += HALF / 4) { const p = this.toWorld(i, j), h = world.heightAt(p.x, p.z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
     this.lo = lo; this.g0 = hi; this.top = hi + RAISE; this.floorY = hi + 0.05;
     this.solids = []; this.stand = null; this.info = null; this.armT = 0;
-    this.group = new THREE.Group(); world.group.add(this.group);
+    this.group = new Place('pad'); world.group.add(this.group);
     this.buildStatic();
   }
   toWorld(lx, lz, out = new THREE.Vector3()) { return out.set(this.x + lx * this.cs + lz * this.sn, 0, this.z - lx * this.sn + lz * this.cs); }
@@ -146,7 +147,7 @@ export class LaunchPad {
     const s = up.stand; s.rotation.y = this.yaw;
     const o = this.toWorld(0, 0), off = new THREE.Vector3(I.c.x, 0, I.c.y).applyAxisAngle(UP, this.yaw);
     s.position.set(o.x - off.x, this.top, o.z - off.z); s.updateMatrixWorld(true);
-    this.stand = s; this.arm = s.userData.arm; this.armT = 0; this.group.add(s);
+    this.stand = s; this.arm = s.userData.arm; this.armT = 0; this.group.addMoving(s);
     // tower, in pad coordinates
     this.tower = { lx: I.tower.x - I.c.x, lz: I.tower.z - I.c.y, hw: I.tower.w / 2 + 0.15, top: this.top + I.tower.top };
     this.slab = this.buildSlab(); this.group.add(this.slab);

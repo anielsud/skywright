@@ -59,6 +59,7 @@ import { BoatFX } from './boatFX.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { BATCH } from './acBatch.js';
 import { GLASS } from './materials.js';
+import { Stage } from './place.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { FAR_ON } from './farCity.js';
@@ -159,7 +160,7 @@ const ui = {
 // (?viewer, the developer viewer, tools/viewer/README.md: straight into a place, so no hangar built, drawn or shown: a
 // stand-in holding only what a flight asks of it (bootViewer))
 const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
-const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
+const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new Stage(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
   load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
 // hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
@@ -868,7 +869,7 @@ function buildFlight(cfg, layoutAt = null) {
   if (kept?.key === key) { ({ scene, world, kids } = kept); kept = null; reused = true; } // (already reset by endFlight)
   else {
     freeKept();
-    scene = new THREE.Scene(); scene.matrixAutoUpdate = false; // (never moved: its own matrix made each frame marked the whole scene's world matrices to be made again, frozen or not, ~5k objects a frame at New York, #469)
+    scene = new Stage(); // (what the flight draws: place.js)
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
     BATCH.shadows = !!world.q.shadows; // (acBatch.js: without shadow maps, casters and the rest share batches)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase

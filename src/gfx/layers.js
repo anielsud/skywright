@@ -55,7 +55,7 @@ import { coreSent, coreSentTex } from '../gpuFree.js';
 import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE, PTS, LOOK, lookCfg, GROUND_LOOK, groundCfg } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
-// order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
+// order (drawOrder.js): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
 // the water (WATER_ORDER), then the ground (LATE: terrain, roads, the layout's surfaces), then anything with an order
 // of its own (renderOrder 1..), the sky last (renderOrder 1e4), overlays (cockpit HUD, debug on top) after it.
 /* (the sky, 47: last of channel 5's opaque draws, so before every blended draw of that channel; blended draws must share

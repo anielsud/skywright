@@ -8,6 +8,7 @@
 //             him), tumbles, lies a moment and gets back up on his feet, on the ground and out of any building; the car
 //             stops for him while he's down
 import * as THREE from 'three';
+import { Stage } from '../../src/place.js';
 
 export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'src/ragdoll.js', 'tools/test/traffichits.js'], headless: true };
 export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }]; }
@@ -48,7 +49,7 @@ export async function runCase(c, ctx) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
   const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js');
   W.reset();
-  const V = new Vehicles(new THREE.Scene(), W); V.disposed = true; await V.lanesReady; // (the stand-in sizes: the real models never arrive in Node)
+  const V = new Vehicles(new Stage(), W); V.disposed = true; await V.lanesReady; // (the stand-in sizes: the real models never arrive in Node)
   const lane = testLane(W, V, env, c.kind === 'shove' ? 40 : 45);
   add('a straight lane on open street near Times Square', !!lane, lane ? `${lane.L.total.toFixed(0)} m lane` : 'none');
   if (!lane) return out;

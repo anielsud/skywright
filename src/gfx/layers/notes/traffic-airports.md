@@ -61,8 +61,7 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
 - **Random textures.** world.js paints the runway strips, taxiway, connectors and apron with `Math.random` (grain, patches,
   slabs, oil stains): Classic against Classic was 2.8-4.4 / 255 at the airfield. The prep paints them again with a seeded
   `Math.random` in both modes (world.js's own painters).
-- **From high up** World.highHide hides the traffic inside three's scene.onBeforeRender, which New mode never runs: the
-  traffic layers read `World.high` themselves.
+- **From high up** the traffic isn't drawn: its layers read `World.high`.
 
 ## Not ported here
 

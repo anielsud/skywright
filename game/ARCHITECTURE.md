@@ -107,7 +107,8 @@ Order, each one shipped by itself:
    and sky of a frame, `kern/air.h`: the World's numbers go in as one run, what is made of them is one run of floats, and every
    reader (the frame-wide slots, the dome, the sea, clouds, rain, falls) is a list of which of them its material takes, sent what
    differs. The airfield's moving things, `kern/airfield.h`. Both write the renderer's finished records (`kern/record.h`), which the
-   page appends to its packet as they are. Signs, bridges, the runways and their lights stay in JavaScript: a frame of
+   page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
+   and only what moves is looked at in a frame. Signs, bridges, the runways and their lights stay in JavaScript: a frame of
    them is a few compares (`layers/shown.js`). The ground: `kern/land.h` has every piece of streets, outer land, terrain and road
    ribbon in sets, picks which program each needs where it is, and shows, holds and swaps them in one pass. What the
    materials' numbers are read from is watched (`groundKit.js Watch`), so nothing is worked out again until one of them

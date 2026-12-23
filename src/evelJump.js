@@ -67,7 +67,7 @@ export class EvelJump extends Site {
     this.buildMeshes(world, mats, 'evelJump');
     { // the parachute: a red, white and blue canopy on lines from the hitch at the origin, opening along +z
       const m = (this.chute = new THREE.Mesh(this.model.meshes('chute').chute, mats.paint)); m.name = 'evelJump-chute'; m.castShadow = true; m.receiveShadow = true; m.visible = false; m.frustumCulled = false;
-      world.group.add(m);
+      world.group.addMoving(m);
     }
     const back = this.Wd(V(-1, 0, 0)), side = this.Wd(V(0, 0, 1)), pos = this.W(V(P.ramp0 - STRIP - SPAWN, 0, 0));
     this.start = { id: 'evel', pos, heading: this.heading(1), lane: 4, at: (slot) => pos.clone().addScaledVector(back, 10 * slot).addScaledVector(side, slot % 2 ? -4 : slot ? 4 : 0), msg: 'DAREDEVIL CANYON JUMP! Full gas, hit the rocket strip!' };

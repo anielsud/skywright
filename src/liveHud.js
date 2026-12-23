@@ -7,8 +7,7 @@
 //     one, slid by the heading; riding under the flight path marker with the gear down), the flight path marker (a ring with wings where the velocity points)
 //   - fixed to the aircraft (a small canvas redrawn ~10 times a second while it is watched): airspeed and altitude
 //     boxes, Mach, g and the peak g, the gun cross, the heading caret, warnings
-// Seen from the cockpit it is drawn after the tone mapping (renderHudOverlay: post.js's last pass before the grade, or
-// straight after the scene without post): a saturated green added to the picture as a real HUD's light is, not dimmed
+// Seen from the cockpit it is drawn last, over everything (src/gfx/layers/hud.js): a saturated green added to the picture as a real HUD's light is, not dimmed
 // by the exposure, the tone curve or fog; thin strokes from single-channel textures (mipmapped, anisotropic) with a
 // faint dark halo round each stroke only, so it reads over white cloud and sand. Elsewhere (the chase camera, the
 // hangar, other players' jets) it is drawn in the scene like any glowing glass.
@@ -61,26 +60,13 @@ function tapeTex() {
   return (_tape = r8(c, true));
 }
 
-// the HUD drawn after the tone mapping while the player looks through it from the cockpit (its scene copy: a proxy on
-// the same geometry and material, placed where the real one is; the real one moved to a layer the camera skips)
-const OV = { mesh: null, t: 0, proxy: null, scene: new THREE.Scene() };
+// the HUD the player looks through from the cockpit: drawn last, over everything (the real mesh on a layer the camera skips)
+const OV = { mesh: null, t: 0 };
 const OV_LAYER = 31;
-// is this HUD seen from the cockpit (drawn after the tone mapping, as renderHudOverlay draws it)? The New renderer's HUD
-// layer asks (src/gfx/layers/hud.js, #642 P9): it never runs renderHudOverlay, so the mesh's layer alone does not say
+// is this HUD seen from the cockpit? (src/gfx/layers/hud.js asks: the mesh's layer alone does not say)
 export const hudOverlayOn = (m) => OV.mesh === m && performance.now() - OV.t <= 300;
 export const HUD_GREEN_OUT = GREEN_OUT; // (the overlay's green, display-referred)
 export const HUD_AZ = AZ, HUD_EL0 = EL0, HUD_EL = EL, HUD_LADW = LADW;
-export function renderHudOverlay(renderer, camera, target) {
-  const m = OV.mesh; if (!m) return;
-  if (performance.now() - OV.t > 300 || !m.parent) { m.layers.set(0); OV.mesh = null; return; } // (left the cockpit: back in the scene)
-  if (!OV.proxy || OV.proxy.userData.of !== m) { if (OV.proxy) OV.scene.remove(OV.proxy); OV.proxy = new THREE.Mesh(m.geometry, m.material); OV.proxy.matrixAutoUpdate = false; OV.proxy.userData.of = m; OV.proxy.onBeforeRender = m.onBeforeRender; OV.proxy.frustumCulled = false; OV.scene.add(OV.proxy); }
-  m.updateMatrixWorld(); OV.proxy.matrix.copy(m.matrixWorld);
-  const U = m.material.uniforms, i0 = U.uI.value, h0 = U.uHalo.value, dt0 = m.material.depthTest, ac = renderer.autoClear, prev = renderer.getRenderTarget();
-  const c0 = U.uCol.value.clone(); U.uCol.value.copy(GREEN_OUT); U.uI.value = 1.0; U.uHalo.value = 0.5; m.material.depthTest = false; // (display space: green as is)
-  const ar = renderer.info.autoReset; renderer.info.autoReset = false; // (keep the frame's draw counts)
-  renderer.setRenderTarget(target); renderer.autoClear = false; renderer.render(OV.scene, camera);
-  renderer.info.autoReset = ar; renderer.autoClear = ac; renderer.setRenderTarget(prev); U.uCol.value.copy(c0); U.uI.value = i0; U.uHalo.value = h0; m.material.depthTest = dt0;
-}
 const _m3 = new THREE.Matrix3(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 // the HUD on a quad (geo, in the part's own coordinates) for a LivePanel lp (its hook redraws the canvas)
 // occluders: up to three boxes [cx, cy, cz, hx, hy, hz] (part coordinates) that hide the glass's foot from the eye (the HUD's body, things beside it)

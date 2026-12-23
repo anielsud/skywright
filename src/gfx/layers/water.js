@@ -25,6 +25,7 @@ import { SAMPLER } from '../gfx.js';
 import { air } from '../../airK.js';
 import { HAZE } from './liteFog.js';
 import { Shown } from './shown.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -48,7 +49,6 @@ const NEAREST = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 // the owned output for a game water material: its defines (shaders.js waterMaterial) pick the program
 const outputOf = (m) => { const d = m.defines || {}, reef = 'WATER_REEF' in d ? '_reef' : ''; return 'WATER_VDEPTH' in d ? 'water_low_vdepth' + reef : 'WATER_SHORE' in d ? 'water_low_shore' + reef : 'water_low' + reef; };
 // shown as three would draw it: it and every parent up to the scene visible
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 // a core mesh from three BufferGeometry arrays (position, optional aDepth -> CUSTOM0), its index as u16 or u32
 function meshOf(ctx, pos, idx, dep = null) {

@@ -37,6 +37,7 @@ import { NCELL, NFAC } from '../../facades.js';
 import { CULL2 } from './pieces.js';
 import { Shown } from './shown.js';
 import { AirfieldK, NEAR, PARKED, MID, FAR, NEVER, RADAR as RADAR_K, SOCK as SOCK_K, BEACON as BEACON_K, AREA as AREA_K } from '../../airfieldK.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other); the vehicle_lean_*
    outputs: the lean vehicle family's (#642 vehicles rest: the parked planes, the windsock's pole) */
@@ -53,7 +54,6 @@ export const OUTPUTS = {
 export const LOD = 'world.airportLOD', RADAR = 'world.radar', BEACON = 'world.beacon', SOCK = 'world.sock', SIGNS = 'world.airfield.signs', BOARD = 'airport.nameBoard', FENCE = 'airport.fence';
 const IDENT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const REC = 4, PER_ROW = 256; // (vehicle.js's part table: 4 texels a part, 256 parts a row)
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const NEAREST = () => SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 
 // ---------- the town building material (lean, Low) for a Builder's geometry ----------

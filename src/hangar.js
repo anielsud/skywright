@@ -1,5 +1,6 @@
 // The hangar: assemble a plane from parts.
 import * as THREE from 'three';
+import { Stage } from './place.js';
 import { OrbitControls } from '../vendor/addons/OrbitControls.js';
 import { PARTS, CATEGORIES, PAINTS, partInfo } from './parts.js';
 import { isRocketDesign, analyze, partMatrix, partScale, sizeAxes, mirroredOf, newPart, subtree, removeParts, cloneDesign, SYM_MODES, symAxis, symMakers, offAxis, sameSpot } from './design.js';
@@ -23,7 +24,7 @@ const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: tru
 export class Hangar {
   constructor(renderer, ui, audio) {
     this.renderer = renderer; this.ui = ui; this.audio = audio;
-    this.scene = new THREE.Scene();
+    this.scene = new Stage();
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
     this.camera.position.set(14, 7, 16);
     this.controls = new OrbitControls(this.camera, renderer.domElement);

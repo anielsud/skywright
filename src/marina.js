@@ -16,6 +16,7 @@
 // per material (all of them merged), lamps on the world's night-lights points: no new shaders.
 import { PARTS } from './parts.js';
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { Builder, C } from './buildings.js';
 import { CollisionMesh } from './collide.js';
 import { mulberry32 } from './noise.js';
@@ -46,7 +47,7 @@ export class Marina {
     this.rnd = mulberry32((cfg.seed ?? 77) + Math.round(site.x) * 7 + Math.round(site.z) * 13);
     const M = marinaModel(this.river ? 'landing' : 'harbour'), { x, z, wl, cs, sn } = this, up = (o) => ({ ...o, y0: o.y0 + wl, y1: o.y1 + wl });
     this.cm = new CollisionMesh(4); this.solids = M.solids.map(up); this.moored = []; this.slips = M.slips; this.startAt = M.startAt; this.tie = M.tie; this.foot = marinaPatch(site, this.river).F;
-    this.group = new THREE.Group(); this.group.name = 'marina'; world.group.add(this.group);
+    this.group = new Place('marina'); world.group.add(this.group);
     const A = (this.A = new Builder()); A.setFrame(x, wl, z, this.yaw); A.append(M.shape); this.buildLand(M);
     { const ramps = this.cm.raw, dock = CollisionMesh.placed(M.coll, { x, y: wl, z }, cs, sn); this.cm.raw = [...dock.raw, ...ramps]; this.cm.n += dock.n; this.cm.build(); }
     { const L = (world.early ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats, a boat a frame (prewarmMarina's steps), then placed, behind the loading screen: World.early (main.js runEarly), #469; was World.later, #371)

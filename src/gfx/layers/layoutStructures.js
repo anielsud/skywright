@@ -11,7 +11,7 @@
 //     'layout rails <block> ballast' the railway's bed (roadMat gravel_d, no markings) -> struct_low_det
 //     'layout rails <block> deck'    rail bridges' decks and their piers (MeshStandardMaterial) -> struct_low
 //     'layout rails <block> tube'    rail tunnels' tubes (DoubleSide, lit from within) -> struct_low
-// Which meshes: the layout group's own 'childadded' / 'childremoved' events (three's Object3D), filtered by the names
+// Which meshes: told by the layout's Place as they come and go (place.js onAdd, onRemove), filtered by the names
 // above: each is uploaded once when it is added and goes when it is removed (runtime.js makes a block's again when one of
 // its chunks comes or goes). Per frame only the visibility runtime.js gives them (a chunk's walls hidden while its
 // block's merged ones are drawn), sent when it changed; the core culls each by its box (DRAW_BOX).
@@ -61,9 +61,9 @@ registerLayer({
     M.deck = { mi: ctx.instance(mats.struct_low) }; std(M.deck.mi, Lm.deck);
     M.tube = { mi: ctx.instance(mats.struct_low) }; std(M.tube.mi, Lm.tube);
     const S = ctx.S = { LY, M, items: new Map(), wasOn: null, stats: { meshes: 0, tris: 0, bytes: 0, by: {} } };
-    S.add = (e) => { const o = e.child; if (kindOf(o)) S.pend.add(o); }; S.rem = (e) => { S.pend.delete(e.child); S.gone.add(e.child); };
+    S.add = (o) => { if (kindOf(o)) S.pend.add(o); }; S.rem = (o) => { S.pend.delete(o); S.gone.add(o); };
     S.pend = new Set(LY.group.children.filter(kindOf)); S.gone = new Set();
-    LY.group.addEventListener('childadded', S.add); LY.group.addEventListener('childremoved', S.rem);
+    LY.group.onAdd = S.add; LY.group.onRemove = S.rem;
   },
   update(ctx) {
     const S = ctx.S, g = ctx.gfx;
@@ -78,7 +78,7 @@ registerLayer({
     S.wasOn = ctx.on;
   },
   dispose(ctx) {
-    const S = ctx.S; if (S) { S.LY.group.removeEventListener('childadded', S.add); S.LY.group.removeEventListener('childremoved', S.rem); const g = ctx.gfx; for (const it of S.items.values()) { g.destroyDrawable(it.d); g.destroyMesh(it.mesh); } S.items.clear(); }
+    const S = ctx.S; if (S) { if (S.LY.group.onAdd === S.add) S.LY.group.onAdd = S.LY.group.onRemove = null; const g = ctx.gfx; for (const it of S.items.values()) { g.destroyDrawable(it.d); g.destroyMesh(it.mesh); } S.items.clear(); }
     ctx.kit?.release();
   },
 });

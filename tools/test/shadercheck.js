@@ -48,16 +48,11 @@ const delta = (c0) => { const d = since(c0); return { stall: d.stall, messages: 
 // last frame is checked by flushNew before that render (a late show); a second frame of the same scene adds neither.
 export async function sceneDrawn({ n = 1 } = {}) {
   const F = S.F, c0 = counters(), undo = [];
-  // Lights are not drawn things: the scene's light set is part of every lit shader, so showing a hidden one (a landing
-  // light's spot, hidden by day) would recompile the lot and test a lighting no player sees. Every light keeps the
-  // visibility it has now, also one inside a hidden group opened up below.
-  const lit = []; F.scene.traverseVisible((o) => { if (o.isLight) lit.push(o); }); const shown = new Set(lit);
   /* (what this flight can never show stays hidden, by the facts its own warm-up went by (layers.js warmFacts): the overcast
      decks in clear weather, the cloud sea from space for a vehicle that can't climb: not warmed, and rightly) */
   const can = warmFacts(S.gfx.core.layers.globals), W = F.world, never = new Set([...(can.get('cover') ? [] : [W.deck, W.deck2]), ...(can.get('air') ? [] : [W.space?.sheet])]);
   F.scene.traverse((o) => {
     if (never.has(o)) return;
-    if (o.isLight) { if (!shown.has(o) && o.visible) { o.visible = false; undo.push(() => (o.visible = true)); } return; }
     if (!o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
     if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => (o.frustumCulled = true)); }
   });

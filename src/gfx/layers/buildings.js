@@ -211,10 +211,10 @@ registerLayer({
     { const LP = leanParams(R.emissiveK); for (const m of ctx.leanMis) setChanged(g, m, seen(m), LP); }
     if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; }
     // (far_city_low: only its colour per instance; the rest global slots)
-    // (World.highHide: from high up the towns aren't drawn (three's scene.onBeforeRender, not run in New mode), the far
-    // city sinks into the ground (its group's y) and then isn't drawn either (farGone))
+    // (World.highHide: from high up the towns aren't drawn , the far
+    // city sinks into the ground (its group's sink) and then isn't drawn either (farGone))
     const W = F.world, towns = city.group?.visible !== false && W.towns?.group?.visible !== false && !W.high, farOn = FAR_ON.on && W.group?.visible !== false && !(W.high && W.farGone);
-    const fy = city.far?.group?.position?.y || 0;
+    const fy = -(city.far?.group?.sink || 0);
     if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); if (d.placed) place(ctx, d); } if (ids.length) g.xformList(ids, new Float32Array(M)); } /* (a Float32Array: gfx.js f32block; a plain array threw inside the record and every later record of the frame failed) */
     const on = ctx.onK; for (const k in KIND) on[k] = (KIND[k] === ID ? ctx.on : shown(KIND[k])) && (k === 'farcity' ? farOn : towns);
     /* (a switch of the diagnostics: every box and piece again) */

@@ -22,6 +22,7 @@
 //   flora.addTrees(list)     [{ x, z, kind?: 'conifer'|'broadleaf'|'palm'|'shrub'|..., scale? }] extra trees
 //   flora.clearTrees()       remove everything added with addTrees
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { STEP, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { mulberry32, smoothstep } from './noise.js';
@@ -508,7 +509,7 @@ export class Flora {
   constructor(world) {
     if (lastFlora) lastFlora.dispose(); lastFlora = this; // one flight at a time: what the last one held is let go
     const t0 = performance.now();
-    this.w = world; this.group = new THREE.Group(); world.group.add(this.group); // (the group: shown or not, for all of it)
+    this.w = world; this.group = new Place('flora'); world.group.add(this.group); // (the group: shown or not, for all of it)
     const W = world, loc = W.loc, r = mulberry32(loc.seed * 3 + 11);
     this.T = TIER[W.qName] || TIER.medium; this.perfLevel = 0;
     // the far forest canopy (farCanopy.js, #513): past CANOPY_R (Low) or the tier's own reach, from the place's bake; in

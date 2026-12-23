@@ -41,7 +41,7 @@ export class FarCity {
   // city: the CityScenery (its tiles, tallGroups, core), data: decodeFarCity's, q: the tier's name
   constructor(city, data, q) {
     const H = data.hdr, gs = FAR_CITY.G * H.tile, E = (this.E = noWorld().E); this.city = city; this.data = data; this.core = city.core; this.reliefD = RELIEF_D[q] ?? RELIEF_D.medium;
-    this.group = { visible: true, position: { y: 0 }, updateMatrix() {}, updateMatrixWorld() {} }; /* (World.highHide sinks it from high up: the layer reads its y) */
+    this.group = { visible: true, sink: 0 }; /* (sink: metres down, from high up: World.highHide) */
     const num = (M, k) => { let i = M.get(k); if (i === undefined) M.set(k, (i = M.size)); return i; }, R = new Map(), G = new Map(), B = new Map(), of = (n) => (t) => Math.floor(t[0] / n) + ',' + Math.floor(t[1] / n), rk = of(FAR_CITY.G), gk = of(2);
     for (const r of H.relief) { num(R, r[1] + ',' + r[2]); num(B, Math.floor(r[1] / SB) + ',' + Math.floor(r[2] / SB)); } const nb = B.size; for (const t of H.tiles) { num(R, rk(t)); num(G, gk(t)); }
     this.p = E.hzNew(H.tiles.length, R.size, nb, G.size, H.tile, gs, this.reliefD, MID_D[q] ?? MID_D.medium) >>> 0; const at = (k) => k.split(',').map(Number), baked = new Set(H.relief.map((r) => r[1] + ',' + r[2]));

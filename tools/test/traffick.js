@@ -3,6 +3,7 @@
 // Every car on the same lane, as far along it, at the same speed, every frame: one car deciding otherwise once would send
 // the whole street another way. And the birds: they keep over the ground and near their flock, and one that's hit is gone.
 import * as THREE from 'three';
+import { Stage } from '../../src/place.js';
 import { Vehicles } from '../../src/vehicles.js';
 import { Vehicles as Ref } from './ref/vehicles.js';
 export const nodeSuite = { files: ['kern/traffic.h', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/test/ref/vehicles.js', 'tools/test/traffick.js'], headless: true };
@@ -12,14 +13,14 @@ const lane = (L) => (!L ? 'none' : L.loop ? 'loop' : L.transient ? `turn ${L.nod
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = []; W.reset();
   if (c.id === 'birds') {
-    const { Traffic } = await import('../../src/traffic.js'), T = new Traffic(new THREE.Scene(), W, presets), K = T.vehicles.K, F = T.flocks[2], cam = new THREE.Vector3(), one = () => { F.left; return F.one.clone(); };
+    const { Traffic } = await import('../../src/traffic.js'), T = new Traffic(new Stage(), W, presets), K = T.vehicles.K, F = T.flocks[2], cam = new THREE.Vector3(), one = () => { F.left; return F.one.clone(); };
     let low = 0, far = 0, bad = 0; const n0 = F.left, was = one(); cam.copy(F.c);
     for (let f = 0; f < 1200; f++) { K.fly(1 / 60, cam); if (f % 20) continue; cam.copy(F.c); for (const q of T.flocks) { q.left; const p = q.one; if (![p.x, p.y, p.z].every(Number.isFinite)) bad++; else { if (p.y < W.heightAt(p.x, p.z) - 1) low++; if (p.distanceTo(q.c) > 250) far++; } } }
     const moved = was.distanceTo(one()), hit = T.birdStrikes(one(), 2), left = F.left, I = K.info, drawn = I[K.nShapes * 9 + 1]; T.dispose();
     return [{ name: 'birds: they fly, over the ground, by their flock', ok: !bad && !low && !far && moved > 5, why: `${bad} nowhere, ${low} under the ground, ${far} strayed; one went ${moved.toFixed(0)} m` },
       { name: 'birds: one flown into is gone', ok: hit.length > 0 && left === n0 - hit.length, why: `${hit.length} hit, ${n0} -> ${left}` }, { name: 'birds: those near are drawn', ok: drawn > 0, why: `${drawn} drawn` }];
   }
-  const a = new Ref(new THREE.Scene(), W), b = new Vehicles(new THREE.Scene(), W); a.disposed = b.disposed = true; await Promise.all([a.lanesReady, b.lanesReady]);
+  const a = new Ref(new Stage(), W), b = new Vehicles(new Stage(), W); a.disposed = b.disposed = true; await Promise.all([a.lanesReady, b.lanesReady]);
   const cam = new THREE.Vector3(), home = W.crowd?.ts || [0, 0], bad = []; let worst = 0, tJ = 0, tC = 0, turns = 0, stood = 0, seen = 0; const N = 60 * 60, last = a.cars.map((q) => q.path);
   for (let f = 0; f < N && !bad.length; f++) {
     const t = f / 60; cam.set(home[0] + 900 * Math.sin(t / 9), 60, home[1] + 900 * Math.sin(t / 13)); const t0 = performance.now(); a.update(1 / 60, cam); const t1 = performance.now(); b.update(1 / 60, cam); tJ += t1 - t0; tC += performance.now() - t1;

@@ -15,9 +15,9 @@ export async function runCase(c) {
   }
   /* (the sea is cut out under a layout chunk that is drawn: its own water must be there all the while, and the draw side told of every change) */
   if (c.id === 'water') {
-    const { Layout } = await import('../../src/layout/runtime.js'), L = Object.create(Layout.prototype), w = () => ({ pos: new Float32Array(9), dep: new Float32Array(3), idx: new Uint16Array([0, 1, 2]) });
+    const { Layout } = await import('../../src/layout/runtime.js'), { Place } = await import('../../src/place.js'), L = Object.create(Layout.prototype), w = () => ({ pos: new Float32Array(9), dep: new Float32Array(3), idx: new Uint16Array([0, 1, 2]) });
     const sk = { E: { stShow() {}, stStep: () => 0, stDrop() {} }, p: 1, drawn: () => true };
-    Object.assign(L, { sk, mats: { water: new THREE.MeshBasicMaterial() }, group: new THREE.Group(), cliffGroup: new THREE.Group(), blocks: new Map(), blocksDirty: new Set(), waterVer: 0, byNum: [], eager: () => false });
+    Object.assign(L, { sk, mats: { water: new THREE.MeshBasicMaterial() }, group: new Place('layout'), cliffGroup: new Place('layoutCliff'), blocks: new Map(), blocksDirty: new Set(), waterVer: 0, byNum: [], eager: () => false });
     const C = [0, 1].map((i) => ({ n: i, k: i + ',0', ix: i, iz: 0, L: { ix: i, iz: 0 }, d: { fine: { water: w() }, coarse: { surf: {}, water: w() } } })), has = () => { const s = []; L.group.traverse((o) => { if (o.name.startsWith('layout water')) s.push(o.geometry.uuid); }); return s.sort().join(); };
     let seen = has(), ver = 0, untold = 0, dry = 0; const step = (f) => { f(); const s = has(); if (s !== seen && L.waterVer === ver) untold++; seen = s; ver = L.waterVer; for (const c of C) if (c.shown && !c.mesh.children.length && ![...L.blocks.values()].some((B) => B.water && B.water.count.includes(c))) dry++; };
     const merge = () => { for (const k of L.blocksDirty) { const B = L.blocks.get(k); if (B) { L.blockMesh(B); if (B.water) B.water.count = [...B.cs]; } } L.blocksDirty.clear(); };

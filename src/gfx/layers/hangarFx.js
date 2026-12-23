@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
+import { shown } from '../../place.js';
 
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up") */
 export const OUTPUTS = {
@@ -24,7 +25,6 @@ export const REFLECTED = BITS.ground;
 export const REFLECT_LOOK = { base: 0.07, graze: 0.45, lod: 1.3, streak: 0.004, scale: 0.5 };
 export const SHAFT_LOOK = { gain: 3.5, dust: 2.0 }; /* (x hangarEnv.js's tints: those were added in linear light before tone mapping, these to display values) */
 
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const POS = { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, C0 = { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 };
 const widen = (a) => { const out = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) out[i * 3] = a.getX(i); return out; };
 

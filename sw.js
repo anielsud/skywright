@@ -16,7 +16,7 @@ const ASSETS = 'skywright-assets-v1';
 const MANAGED = /\/(assets|tex)\//;
 const GEO_HOSTS = /^https:\/\/(s3\.amazonaws\.com\/elevation-tiles-prod|tiles\.maps\.eox\.at)\//;
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',
-  'vendor/three.module.min.js', 'vendor/peerjs.min.js', 'vendor/addons/Sky.js', 'vendor/addons/BufferGeometryUtils.js', 'vendor/addons/OrbitControls.js', 'vendor/addons/RoomEnvironment.js', 'vendor/addons/meshopt_simplifier.module.js',
+  'vendor/three.module.min.js', 'vendor/peerjs.min.js', 'vendor/addons/BufferGeometryUtils.js', 'vendor/addons/OrbitControls.js', 'vendor/addons/meshopt_simplifier.module.js',
 ];
 // (textures, sounds and the rest of assets/: the game's download at launch, src/predownload.js, not this list)
 // precache: the page's own files, for offline (bypassing the HTTP cache so a new deploy precaches fresh files)

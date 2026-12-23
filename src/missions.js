@@ -1,5 +1,6 @@
 // Game modes: free flight, ring race, landing challenge.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { clamp } from './noise.js';
 
 export const MODES = {
@@ -10,7 +11,7 @@ export const MODES = {
 
 export class RingRace {
   constructor(scene, world, ac, realism) {
-    this.scene = scene; this.world = world; this.group = new THREE.Group(); scene.add(this.group);
+    this.scene = scene; this.world = world; this.group = new Place('mission'); scene.add(this.group);
     this.R = realism === 'arcade' ? 32 : realism === 'pilot' ? 26 : 22;
     this.R = Math.max(this.R, ac.radius * 1.6);
     this.rings = []; this.idx = 0; this.time = 0; this.done = false; this.started = false;
@@ -40,7 +41,7 @@ export class RingRace {
       const dir = next.clone().sub(prev).setY(0).normalize();
       const m = new THREE.Mesh(tor, mat.clone());
       m.position.copy(q); m.lookAt(q.clone().add(dir));
-      this.group.add(m);
+      this.group.addMoving(m);
       this.rings.push({ p: q.clone(), n: dir, mesh: m, passed: false });
     });
     this.prevSide = null;

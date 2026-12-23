@@ -34,6 +34,7 @@ import { REFLECTED } from './hangarFx.js';
 import { HW, HD, EAVE, RIDGE } from '../../hangarEnv.js';
 import { floatsOf } from '../../threeFast.js';
 import { FloorLight, embossK } from '../../pixelK.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -47,7 +48,6 @@ export const GLOBALS = 'hangar.globals', ENV = 'env.root', VEHICLE = 'hangar.des
 const DOOR = { x0: -20, x1: 28, h: 15 }; // (hangarEnv.js DOOR: the open part of the door wall, z = -HD)
 const SKYLIGHTS = [[-34, -30], [-14, -10], [10, 14], [30, 34]]; // (hangarEnv.js buildShell sky1: the roof's glazed strips)
 const roofY = (x) => EAVE + (RIDGE - EAVE) * (1 - Math.abs(x) / HW);
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const enc = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 

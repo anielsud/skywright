@@ -30,6 +30,7 @@ import { LandK, OTHER_SET } from '../../landK.js';
 import { SAMPLER } from '../gfx.js';
 import { ROAD_U } from '../../roadSurface.js';
 import { floatsOf } from '../../threeFast.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -183,7 +184,7 @@ registerLayer({
     const night = ROAD_U.rLamp.value > 0, mi = R.M.tarmac.mis[night ? 1 : 0];
     if ((R.n = (R.n || 0) + 1) % 8 === 1 || ROAD_U.rLamp.value !== R.lamp) { R.lamp = ROAD_U.rLamp.value; params(ctx, 'tarmac', mi); } /* (every 8th frame, at once when the lamps change) */
     if (night !== R.night) { ctx.gfx.setMaterial(R.d, mi); R.night = night; }
-    const on = ctx.on && R.o.visible !== false && R.o.parent?.visible !== false; if (on !== R.vis) { ctx.gfx.visibility([R.d], on); R.vis = on; }
+    const on = ctx.on && shown(R.o); if (on !== R.vis) { ctx.gfx.visibility([R.d], on); R.vis = on; }
   },
   dispose(ctx) { ctx.kit?.release(); },
 });
