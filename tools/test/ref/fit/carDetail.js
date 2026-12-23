@@ -12,14 +12,13 @@
 // Chassis mounts and brackets search the actual body with rays, sized from the body and the fitted wheels, so any
 // size, position and mirroring works. Physics never sees any of it.
 import * as THREE from 'three';
-import { PARTS } from './parts.js';
-import { M } from './materials.js';
-import { V, bar, Bag, shell } from './partDetail.js';
-import { Rig, cornerLinks, cornerGeometry } from './carRig.js';
-import { named } from './named.js';
+import { PARTS } from '../../../../src/parts.js';
+import { M } from '../../../../src/materials.js';
+import { V, bar, Bag, shell } from '../../../../src/partDetail.js';
+import { Rig, cornerLinks, cornerGeometry } from '../../../../src/carRig.js';
+import { MATS } from '../../../../src/gearK.js';
 
-const linkPaint = named('corner.linkPaint', () => new THREE.MeshPhysicalMaterial({ color: 0x26272b, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
-const housing = named('corner.housing', () => new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.6, roughness: 0.42 }));
+const linkPaint = MATS[26], housing = MATS[25];
 
 // h: { valid, isBody, cast, solidMeshes, addTo, structure, near }
 export function assembleCar(design, objs, root, h) {
@@ -40,7 +39,7 @@ export function assembleCar(design, objs, root, h) {
   // ---- corners, grouped by the body they hang from: mirrored pairs share an axle line
   const byBody = new Map(), rs = sOf(root); // (rs before the first addCorner: a corner hung off a non-body part threw here)
   for (const k of corners) { if (k.bi < 0) { addCorner(k, null); continue; } if (!byBody.has(k.bi)) byBody.set(k.bi, []); byBody.get(k.bi).push(k); }
-  function addCorner(k, solid) { const { links, feet: f } = cornerLinks(k.c, { solid, scale: k.s / rs }); for (const l of links) rig.link(l); for (const x of f) feet.push(x); }
+  function addCorner(k, solid) { const { links, feet: f } = cornerLinks(k.c, { solid, scale: k.s / rs }); for (const l of links) rig.link(l); for (const x of f) feet.push({ ...x, parent: k.c.parentObj }); } // (its parent wasn't said, so a coil-over's mount with no body above it was welded to one behind it, 25 cm off its end: now it looks in towards the body, as every other foot does)
   for (const [bi, list] of byBody) {
     // the body's metric frame (its axes, unscaled): sizes are metres whatever the body's size sliders say
     const body = objs[bi], B = body.matrixWorld, inv = B.clone().invert(), q = new THREE.Quaternion(), pw = V();
@@ -238,7 +237,7 @@ function mudFlap(k, meshes, { up, back, side, color }, b, h) {
   const at = (x, t) => hub.clone().addScaledVector(side, x).addScaledVector(up, top - t * H).addScaledVector(back, z0 + r * 0.06 * t * t + r * 0.03 * t * t * (2 * x / fw) ** 2);
   const pos = [], idx = [];
   for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) pos.push(...at((i / NX - 0.5) * fw, j / NY).toArray());
-  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, c = a + NX + 1; idx.push(a, c, a + 1, a + 1, c, c + 1); }
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, c = a + NX + 1; idx.push(a, c, c + 1, a, c + 1, a + 1); } /* (each square cut along its other diagonal, as kern/fit.h grid does) */
   let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   if (V(...[0, 1, 2].map((q) => g.attributes.normal.array[q])).dot(back) < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
   g = shell(g, th); b.add(g, M.rubber()); // (normals face back: the shell grows towards the tyre)

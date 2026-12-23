@@ -81,7 +81,7 @@ const cornerDef = (id, name, desc, mass, steer) => { const o = CORNERS[id]; def(
 cornerDef('c_offroad', 'Off-Road Wheel', 'Knobby tyre on long-travel suspension. Drives. Put them at the back.', 55, false);
 cornerDef('c_offroad_steer', 'Off-Road Steering Wheel', 'Knobby tyre on long-travel suspension. Drives and steers. Put them at the front.', 57, true);
 cornerDef('c_bigfoot', 'Monster Tyre', 'Gigantic knobby tyre that drives and steers. Climb over anything.', 140, true);
-// Solid axles: monster tyres ride on one beam per pair (carDetail.js), like a real monster truck; so does anything on a
+// Solid axles: monster tyres ride on one beam per pair (kern/fittings.h), like a real monster truck; so does anything on a
 // truck body (PARTS.fus_truck.axles). Everything else gets independent wishbones and half shafts.
 PARTS.c_bigfoot.axle = 'solid';
 PARTS.c_monster.axle = 'solid';

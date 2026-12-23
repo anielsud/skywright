@@ -38,13 +38,3 @@ export const TC = { z0: -2.3, z1: 2.3, split: 0.05,
 export const tcPt = (z, a, k = 1) => { const w = TC.w(z) * k, h = TC.h(z) * k, c = Math.cos(a); return V(Math.sin(a) * w, -0.06 + (h + 0.06) * Math.sign(c) * Math.abs(c) ** 0.75, z); }; // a = -pi/2 (left base) .. pi/2 (right base)
 def({ id: 'ck_tandem', cat: 'cockpit', name: 'Tandem Canopy', desc: 'Small raked two-seat canopy: the pilot in front, a second crew member behind. Sits on top of a long body.', mass: 320, hp: 500, color: 0x2b2f37,
   eye: [0, 0.36, -0.95] });
-// for planeDetail's canopy seat (the skirt down to the body when it sits on a body): th runs round the base from the
-// front, ph from the base (0) over the top (pi/2)
-// Signed distance-like value of a point (part coordinates) to the glass and hatch volume (< 0 inside): planeDetail cuts
-// the opening in the body skin the canopy sinks into with it
-export const TANDEM_VOL = (x, y, z) => {
-  if (z < TC.z0 || z > TC.z1) return Math.max(TC.z0 - z, z - TC.z1) + 0.01;
-  const w = TC.w(z), H = TC.h(z) + 0.06, yy = y + 0.06; if (yy <= 0) return Math.abs(x) - w;
-  return (Math.hypot(x / w, (yy / H) ** (4 / 3)) - 1) * Math.min(w, H); // (the section: x = w sin a, y + 0.06 = H cos^0.75 a)
-};
-export const TANDEM_SHAPE = (th, ph) => tcPt(-(TC.z1 - 0.04) * Math.cos(th), (Math.sin(th) >= 0 ? 1 : -1) * (Math.PI / 2 - ph));

@@ -1,7 +1,7 @@
 // Landing gear geometry check: a Node-tier suite (tools/test/node/run.mjs; gearcheck.py runs it).
 // Builds every preset (as is, resized, mirrored) and seeded random player builds (gear, floats and skids dropped on
 // bodies, wings, wingtips, pods and flaps the way the hangar places them; resized, rotated, mirrored), then checks the
-// routed struts (gearRoute.js) against the real built meshes with double-sided rays:
+// routed struts (kern/gear.h) against the real built meshes with double-sided rays:
 //   - no leg, knee, brace or float strut passes through any part (control surfaces included) on its way up,
 //   - every leg and brace ends on a solid surface (not in the air, not on a control surface),
 //   - every wheel stands upright and rolls straight ahead (axle level and square to the flight direction),
@@ -172,7 +172,7 @@ function randomBuild(rand, k, { bodies = BODIES, wings = WINGS, pods = ['x_tank'
 
 // ---------- Node tier: one case per build ----------
 // SKY_GEAR_RANDOM / SKY_GEAR_SEED / SKY_GEAR_SPEED: as gearcheck.py's --random / --seed / --speed.
-export const nodeSuite = { files: ['src/gear*.js', 'src/parts.js', 'src/partDetail.js', 'src/planeDetail.js', 'src/hangar.js', 'tools/test/gearcheck.js'], headless: false };
+export const nodeSuite = { files: ['src/gear*.js', 'src/fitK.js', 'kern/gear.h', 'vendor/kern/fit.js', 'src/parts.js', 'src/partDetail.js', 'src/planeDetail.js', 'src/hangar.js', 'tools/test/gearcheck.js'], headless: false };
 export function cases({ presets }) {
   const env = process.env, seed = +(env.SKY_GEAR_SEED ?? 1), nRandom = +(env.SKY_GEAR_RANDOM ?? 20), nSpeed = +(env.SKY_GEAR_SPEED ?? 6), out = [];
   for (const d of presets) out.push({ id: d.name, preset: d.name }, { id: d.name + ' resized', preset: d.name, v: 'resized' }, { id: d.name + ' mirrored', preset: d.name, v: 'mirrored' });

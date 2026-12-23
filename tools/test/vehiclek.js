@@ -7,12 +7,11 @@ import { joinPieces } from '../../src/traffic.js';
 import { buildDesign, standFit } from '../../src/hangar.js';
 import { STOCK_FIT } from '../../src/launchpad.js';
 import { analyze } from '../../src/design.js';
-import { cast } from '../../src/planeDetail.js';
 import { hull2, standIn, area } from '../../src/farLod.js';
 import { joinK, outlineK } from '../../src/vehicleK.js';
 import { sigOf } from '../../src/cabinLight.js';
 
-export const nodeSuite = { files: ['src/vehicleK.js', 'src/rayK.js', 'src/planeDetail.js', 'src/kernMod.js', 'kern/rays.cpp', 'vendor/kern/rays.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/vehicle.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/traffic.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
+export const nodeSuite = { files: ['src/vehicleK.js', 'src/kernMod.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/vehicle.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/traffic.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
 const KINDS = ['Kestrel', 'Centipede', 'Dune Buggy', 'Sport Bike', 'Jumbo', 'Speedboat', 'Dragonfly', 'SR-71 Blackbird']; // (every kind of vehicle, every lean kind of paint; all 22 presets passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })).concat({ id: 'the stock rocket', cost: 1 }); }
 const diff = (A, B) => { if (A.length !== B.length) return `${A.length} / ${B.length} long`; let n = 0, f = -1; for (let k = 0; k < A.length; k++) if (A[k] !== B[k] && !(A[k] !== A[k] && B[k] !== B[k])) { n++; if (f < 0) f = k; } return n ? `${n} of ${A.length} differ, first at ${f}: ${A[f]} / ${B[f]}` : ''; };
@@ -40,11 +39,6 @@ export async function runCase(c, { presets }) {
     A.buffers.forEach((b, i) => at('buffer ' + i, B.buffers[i], b)); for (let k = 0; k < 5; k++) { at('list ' + k, B.full[k], A.full[k]); at('lod ' + k, B.lod[k], A.lod[k]); at('runs ' + k, B.full.runs[k], A.full.runs[k]); at('lod runs ' + k, B.lod.runs[k], A.lod.runs[k]); }
     for (const k in A.stats) if (Math.abs(A.stats[k] - (k === 'verts' ? B.n : B.stats[k])) > 1e-9 * Math.max(1, Math.abs(A.stats[k]))) bad.push(`${kind} ${k}: ${B.stats[k]} / ${A.stats[k]}`);
   });
-  /* rays: at the vehicle from round it, both ways of culling, a short reach among them */
-  const rays = []; { const ms = []; root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry.attributes.position?.count) ms.push(o); }); const B = new THREE.Box3().setFromObject(root), C = B.getCenter(new THREE.Vector3()), R = B.getSize(new THREE.Vector3()).length() / 2; let hits = 0; const N = 160;
-    for (let i = 0; i < N; i++) { const a = i * 2.39996, y = 1 - (2 * (i + 0.5)) / N, r = Math.sqrt(1 - y * y), from = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(R).add(C), to = C.clone().add(new THREE.Vector3(Math.sin(i * 7.1), Math.sin(i * 3.3), Math.sin(i * 5.7)).multiplyScalar(R * 0.4)), dir = to.sub(from).normalize(), far = i % 5 ? Infinity : R * 0.8, both = i % 2 === 1;
-      const A = cast(ms, from, dir, far, both), Q = js(() => cast(ms, from, dir, far, both)); if (A) hits++; if (!A !== !Q || (A && (A.d !== Q.d || A.m !== Q.m || !A.p.equals(Q.p) || !A.n.equals(Q.n) || A.uv1?.x !== Q.uv1?.x || A.uv1?.y !== Q.uv1?.y))) rays.push(i); }
-    rays.note = `${hits} of ${N} rays hit, ${ms.length} meshes`; if (!hits) rays.push('none hit'); }
   /* far stand-ins: the outline of each mesh along each axis, and the whole one's faces */
   let hulls = ''; root.traverse((o) => { const p = o.isMesh && o.geometry.attributes.position?.array; if (p) for (const [u, w] of [[0, 1], [1, 2], [2, 0]]) if (JSON.stringify(outlineK(p, u, w)) !== JSON.stringify(hull2(p, u, w))) hulls = `${o.material.name || 'a mesh'} along ${u}${w}`; if (p && area(o.geometry) !== js(() => area(o.geometry))) hulls ||= 'an area'; });
   const FA = standIn(root.children, root), FB = js(() => standIn(root.children, root)); if (JSON.stringify(FA) !== JSON.stringify(FB)) hulls ||= 'the stand-in';
@@ -52,5 +46,5 @@ export async function runCase(c, { presets }) {
   const all = []; root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry.attributes.position) all.push(o); }); const sig = () => sigOf(all, [], new Map(), new THREE.Matrix4()), SA = sig(), SB = js(sig);
   return [{ name: `${c.id}: its cabin's fingerprint is the JavaScript's`, ok: SA === SB, why: `${SA} / ${SB}` }, { name: `${c.id}: the paint bake is the JavaScript's, every bit`, ok: n > 0 && !bad.length, why: bad.slice(0, 3).join('; ') || `${n} meshes, ${tris} triangles (${sub} by splitting, ${fall} fallback), ${edge} with edges, ${[...kinds].join(' ')}; ${tk.toFixed(0)} ms, JavaScript ${tj.toFixed(0)}` },
     { name: `${c.id}: its far stand-in is the JavaScript's`, ok: !hulls && FA.length > 0, why: hulls || `${FA.length} faces` },
-    { name: `${c.id}: today's layout is the JavaScript's, every bit`, ok: !lay.length, why: lay.slice(0, 3).join('; ') }, { name: `${c.id}: rays hit what the JavaScript's do, every bit`, ok: !rays.length, why: rays.length ? `${rays.length} differ, first ray ${rays[0]}` : rays.note }, { name: `${c.id}: its pieces joined are the JavaScript's, every bit`, ok: np > 0 && !join.length, why: join.slice(0, 3).join('; ') || `${np} pieces` }];
+    { name: `${c.id}: today's layout is the JavaScript's, every bit`, ok: !lay.length, why: lay.slice(0, 3).join('; ') }, { name: `${c.id}: its pieces joined are the JavaScript's, every bit`, ok: np > 0 && !join.length, why: join.slice(0, 3).join('; ') || `${np} pieces` }];
 }

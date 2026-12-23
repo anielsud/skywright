@@ -13,8 +13,8 @@
 // Everything is found by rays against the placed parts in world space (resized and mirrored parts just work) and
 // handed back to the part's builder (partDetail.js) in the part's own frame.
 import * as THREE from 'three';
-import { PARTS } from './parts.js';
-import { V } from './partDetail.js';
+import { PARTS } from '../../../../src/parts.js';
+import { V } from '../../../../src/partDetail.js';
 
 const DEG = Math.PI / 180;
 

@@ -5,7 +5,7 @@
 // centreline make the vehicle a bike (bike.js). Visual: the wheel parts carry their own moving rig (poseBikeWheel below,
 // run from planeDetail.updateDetail): the fork turns about its raked steering head and its lower legs slide up the
 // outer tubes as the wheel rises; the swingarm swings about its pivot and the shock squeezes. Their mounts (steering
-// stem, swingarm pivot, shock top, engine and exhaust hangers) are feet that carDetail.js carries to whatever the kid
+// stem, swingarm pivot, shock top, engine and exhaust hangers) are feet that kern/fittings.h carries to whatever the kid
 // bolted them under, so a bike built from any parts holds together. The rider is crew.js's ('bars' seats).
 import * as THREE from 'three';
 import { PARTS, def } from './parts.js';
