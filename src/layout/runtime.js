@@ -13,7 +13,7 @@
 // out here, not fetched (format.js groundBytes). The airfield's runways, apron and
 // landside road, the stunt sites' pads and the land past the core are in the natural ground (rules.js groundNode). Bridges' decks and tunnels' tubes stay today's (roads.js), the layout meeting them at their heights, a skirt closes the gap.
 import * as THREE from 'three';
-import { freeze } from '../freeze.js';
+import { Place } from '../place.js';
 import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
 import { physIndex, physAt, latticeOf, EDGE_STEP } from './mesh.js';
 import { cliffFor, cliffJob, cliffLevel, meshCliff } from './cliff.js';
@@ -31,7 +31,6 @@ import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurfa
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
 import { terrainMaterial, waterMaterial, FOG } from '../shaders.js';
-import { drawLate, WATER_ORDER } from '../drawOrder.js';
 import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
 import { lookKey, setLook } from '../matLook.js';
@@ -113,14 +112,14 @@ export class Layout {
   // index: the place's layout/index.json ({ size, chunks: [{ ix, iz, file }], ground: [[iz, ix0, ix1]] (chunks only
   // ground: no file, format.js groundBytes), fallback }); dir: where its files are
   constructor(w, index, dir) {
-    this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new THREE.Group(); this.group.name = 'layout'; freeze(this.group, true); /* (everything in it at the world's origin, never moved: no matrix walk over its hundreds of meshes a frame, freeze.js) */
+    this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new Place('layout'); /* (everything in it at the world's origin) */
     this.gen = ++GEN; // (this layout's jobs: a result from an earlier one's, still in a shared worker, is dropped)
     this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ this.layKey = layKey(index); this.lanesBaked = !!index.lanes; /* (the baked lanes' key for this layout: laneBake.js, vehicles.js bakedLanes) */ const cs = indexChunks(index);
     // (#565) the cliff detail (cliff.js): its level for this World's tier, and the chunks the place's cliffs reach past the
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core)
     this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? cliffFor(w.loc.id) : null; if (!this.cl) this.clv = 0;
     if (this.cl) { const have = new Set(cs.map((c) => c.ix + ',' + c.iz)); for (const k of this.cl.chunks.keys()) if (!have.has(k)) { const [ix, iz] = k.split(',').map(Number); cs.push({ ix, iz, file: null, cliff: true }); } }
-    this.cliffGroup = new THREE.Group(); this.cliffGroup.name = 'layoutCliff'; freeze(this.cliffGroup, true); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.nDrawn = 0; this.workers = [];
+    this.cliffGroup = new Place('layoutCliff'); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.nDrawn = 0; this.workers = [];
     // which chunks are wanted, the order they're made in, the levels drawn, the fades and the ground covered (streamK.js:
     // kern/stream.h); byNum: a chunk by its number there. The shaders' copy of what is covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
@@ -368,7 +367,7 @@ export class Layout {
     let n = 0; for (const w of ws) n += w.dep.length;
     const P = new Float32Array(n * 3), D = new Float32Array(n); let o = 0; for (const w of ws) { P.set(w.pos, o * 3); D.set(w.dep, o); o += w.dep.length; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aDepth', new THREE.BufferAttribute(D, 1)); g.setIndex(new THREE.BufferAttribute(catIndex(ws.map((w) => [w.idx, w.dep.length])), 1)); sphereOver(g, ws.map((w) => w.pos));
-    const wm = drawLate(new THREE.Mesh(g, this.mats.water), WATER_ORDER); wm.name = 'layout water block ' + B.k; this.group.add(wm); B.water = wm; this.waterVer++;
+    const wm = new THREE.Mesh(g, this.mats.water); wm.name = 'layout water block ' + B.k; this.group.add(wm); B.water = wm; this.waterVer++;
   }
   /* a chunk's own (fine) water let go; waterVer: the water's draw side (src/gfx/layers/water.js) takes up what came and went in the same frame */
   dropWater(c) { if (!c.mesh?.children.length) return; for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear(); this.waterVer++; }
@@ -381,7 +380,7 @@ export class Layout {
        view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine;
        a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
     if (!this.sk.drawn(c.n)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c); else this.markDrawn(c, level); }
-    if (!c.mesh) { c.mesh = new THREE.Group(); c.mesh.name = 'layout ' + c.L.ix + ',' + c.L.iz; } const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
+    if (!c.mesh) c.mesh = new Place('layout ' + c.L.ix + ',' + c.L.iz); const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
     if (level !== 'coarse') this.dropWater(c); /* (turning coarse, its fine water stays till its block's has it: blockMesh. The sea is cut out under the chunk all the while) */
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
     // (draw.js drawBuffers, in the worker: the main thread only wraps its arrays)
@@ -391,7 +390,7 @@ export class Layout {
     else { if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk);
       if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */
     }
-    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = drawLate(new THREE.Mesh(wg, this.mats.water), WATER_ORDER); wm.name = 'layout water'; c.mesh.add(wm); this.waterVer++; }
+    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = new THREE.Mesh(wg, this.mats.water); wm.name = 'layout water'; c.mesh.add(wm); this.waterVer++; }
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
     this.sk.E.stShow(this.sk.p, c.n, level === 'fine' ? FINE : COARSE, this.fadeMake && !this.eager() && !STEP.on ? 1 : 0); c.gfStep = this.sk.E.stStep(this.sk.p, c.n);

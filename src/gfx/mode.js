@@ -57,10 +57,10 @@ export const core = {
     canvas.addEventListener('webglcontextrestored', () => { if (!this.dead) { this.contextRestored = true; try { this.onContextRestored?.(); } catch (e) { console.error('render core onContextRestored', e); } } }, false);
   },
   frame(camera, globals) {
-    // (as three's render does first: the scene's and camera's world matrices brought up to date. The core needs them,
-    // and game code reads them after a frame: keep this)
+    // (the world matrices of what moves brought up to date: the core needs them, and game code reads them after a frame.
+    // A flight's scene is a Stage, place.js; the hangar's and the wind tunnel's are three.js scenes)
     const scene = globals?.scene;
-    if (scene?.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+    if (scene) scene.isPlace ? scene.update() : scene.updateMatrixWorld();
     if (camera && camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     if (this.loop) this.stats = this.loop.frame(camera, globals);
   },

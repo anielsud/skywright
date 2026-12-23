@@ -1,6 +1,7 @@
 // Living world: cars on the road, bird flocks, boats, a helicopter and a pattern-flying light aircraft: what they look like, and where
 // they start. Where they go is compiled (kern/traffic.h, kern/movers.h).
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { PARTS } from './parts.js';
 import { partMatrix } from './design.js';
 import { mulberry32 } from './noise.js';
@@ -111,7 +112,7 @@ class Flock {
 }
 export class Traffic {
   constructor(scene, world, presets) {
-    this.scene = scene; this.world = world; this.group = new THREE.Group(); scene.add(this.group);
+    this.scene = scene; this.world = world; this.group = new Place('traffic'); scene.add(this.group);
     this.r = mulberry32(world.loc.seed + 5);
     const flocks = this.buildBirds(); this.vehicles = new Vehicles(scene, world, flocks); flocks.forEach((f, k) => this.vehicles.K.flock(k, f, f.birds)); this.movers = new MoversK(world); this.buildHeli();
     if (world.loc.boats) this.buildBoats();
@@ -172,7 +173,7 @@ export class Traffic {
     const pts = [[-700, -1400], [-700, 1400], [-450, 1900], [0, 2050], [450, 1900], [700, 1400], [700, -1400], [450, -1900], [0, -2050], [-450, -1900]].map(([x, z]) => new THREE.Vector3(x - 600, h, z));
     this.movers.circuit(new THREE.CatmullRomCurve3(pts, true)); this.pattern = { obj: lod, pos: this.movers.at[PLANE], spins: props.slice(0, 1).map((pr) => ({ o: pr.userData.spinner, axis: 2 })) };
     this.pattern.nav = new NavLights(lod, lightLayout(obj, design.parts.map((p, i) => ({ obj: obj.children[i], d: PARTS[p.id], i })), 'plane'), { phase: 0.5 }); // running lights, landing lights on in the circuit
-    this.group.add(lod);
+    this.group.addMoving(lod);
   }
   // ---------- helicopter shuttling between town and airport ----------
   buildHeli() {
@@ -192,7 +193,7 @@ export class Traffic {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(5.5, 32), M.propDisc()); disc.rotation.x = -Math.PI / 2; disc.position.y = 1.72; lod.near.add(disc);
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2, 0.2), dark); tail.position.set(0.3, 1, 7.3); lod.near.add(tail);
     for (const o of [rotor, tail]) o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
-    this.group.add(lod);
+    this.group.addMoving(lod);
     const a = new THREE.Vector3(250, W.loc.rwyH, -60), b = t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z));
     this.movers.heli(a, b); this.heli = { obj: lod, pos: this.movers.at[HELI], spins: [{ o: rotor, axis: 1 }, { o: tail, axis: 0 }], nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
   }

@@ -7,6 +7,7 @@
 // stand straight into what the renderer takes (gfx/layers/traffic.js). The models load in the background: until they
 // arrive the cars already drive (and sound), just unseen.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { FIRE } from './airportPlan.js';
 import { mulberry32 } from './noise.js';
 import { glowTexture } from './materials.js';
@@ -68,7 +69,7 @@ export async function bakedLanes(w) {
 }
 export class Vehicles {
   constructor(scene, world, birds = []) { /* (birds: traffic.js's flocks, in the same module) */
-    this.world = world; this.group = new THREE.Group(); scene.add(this.group);
+    this.world = world; this.group = new Place('vehicles'); scene.add(this.group);
     const r = (this.r = mulberry32(world.loc.seed + 77));
     const city = (this.city = world.loc.id === 'nyc'), mix = { ...MIX }; if (city) for (const t in CITY) mix[t] += CITY[t];
     const pick = picker(r, mix), pickStreet = picker(r, Object.fromEntries(Object.entries(mix).filter(([t]) => !NO_STREET.has(t))));

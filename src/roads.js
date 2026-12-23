@@ -1,6 +1,7 @@
 // Road networks at the real places (realworld.js maps them from OpenStreetMap): grading them (gradeReal), carving
 // them and the towns into the heightfield, painting them into the baked albedo, and their meshes.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { STEP } from './stepClock.js';
 import { shareable, isShared, roadsFrom } from './ground.js';
 import { grant, spent } from './frameBudget.js';
@@ -153,7 +154,7 @@ function offPieces(rd) { const P = rd.pts, n = P.length, out = [], off = (i) => 
 
 // ---------------- meshes ----------------
 export function buildRoadMeshes(w, net) {
-  const group = new THREE.Group();
+  const group = new Place('roads');
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 0.8, side: THREE.DoubleSide });
   // Lazy tiles (#228: every road of a real place, ~54k in New York, took ~22 s to mesh up front): each road and bridge
   // belongs to the TILE-metre square its first point is in, and a square's meshes (merged per material: few draw

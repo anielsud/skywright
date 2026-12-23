@@ -19,6 +19,7 @@ import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held } from './traffic.j
 import { bldInstance, bldMesh, bldParams, bldFrame } from './airportArea.js';
 import { WINDOW_RECTS } from '../../buildings.js';
 import { pieceGeo } from '../../destruction.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -26,7 +27,6 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.destruct.group';
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const ROCK = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); // (a chunk's or a mound's surface: the building's colour, matte)
 const SLAB = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 }); // (a chunk's wall faces: some of the sky's light on their shaded sides, as Classic's facade program gives them)
 const GLINT = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.4, roughness: 0.06, side: THREE.DoubleSide, envMapIntensity: 1.6 }); // (glass shards: bright, tumbling)

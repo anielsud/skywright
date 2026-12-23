@@ -25,6 +25,7 @@ import { STEP } from '../../stepClock.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { LATE } from '../../drawOrder.js';
 import { RISE } from '../../farCanopy.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -52,7 +53,6 @@ const RICH = (fl) => fl.q >= 2;
    difference to the atlas. (#642 P4 first found "5 km down: nothing drawn": the capture's steps running ahead of a frame
    the core skipped, see capture(), not the depth.) */
 const CAP_BIT = BITS.city, CAP_Y = -5000, CAP_AT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, CAP_Y, 0, 1];
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const ANISO = SAMPLER.make({ min: 'linearMipLinear', anisotropy: LOW_ANISO }), REPEAT = SAMPLER.make({ min: 'linearMipLinear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: LOW_ANISO });
 const MIPS = SAMPLER.make({ min: 'linearMipLinear' }), NEAREST = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 const levels = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
@@ -344,7 +344,7 @@ registerLayer({
     if (!C.mi) { C.mi = ctx.instance(C.mat); g.setParam(C.mi, 'canR', 'float2', [cp.startR, RISE]); }
     const W0 = C.world.detailU?.satWB?.value, WB = W0 && { x: W0.x * wbK[0], y: W0.y * wbK[1], z: W0.z * wbK[2], w: W0.w }, key = WB ? [WB.x, WB.y, WB.z, WB.w].join() : ''; /* (the ground's white balance: World.groundWB) */
     if (key !== C.key) { C.key = key; g.setParam(C.mi, 'satWB', 'float4', WB ? [WB.x, WB.y, WB.z, WB.w] : [1, 1, 1, 1]); }
-    const on = ctx.on && shown(cp.group), D = [], V1 = []; /* (absolute state each frame, as the trees') */
+    const sink = cp.group.sink || 0, on = ctx.on && shown(cp.group) && !(C.world.high && C.world.farGone), D = [], V1 = [], moved = sink !== (C.sink || 0), at = (p) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, p.x, -sink, p.z, 1]; C.sink = sink; /* (sunk into the ground from high up, then gone: World.highHide) */ /* (absolute state each frame, as the trees') */
     for (const B of cp.blocks.values()) {
       const m = B.m; if (!m) continue;
       let st = C.blocks.get(B);
@@ -353,9 +353,10 @@ registerLayer({
         const mesh = ctx.mesh({ vertexCount: A.position.count, indexCount: geo.index.count, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'custom0', type: 'f32x1', buffer: 1, stride: 4 }, { slot: 'custom1', type: 'f32x3', buffer: 2, stride: 12 }],
           buffers: [A.position.array, A.canH.array, A.color.array], indices: geo.index.array,
           aabb: { center: [(bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2 - 30, (bb.min.z + bb.max.z) / 2], half: [(bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2 + 30, (bb.max.z - bb.min.z) / 2] } }); /* (down to 60 m under: the skin inside the hand-off) */
-        st = { d: ctx.drawable({ mesh, mi: C.mi, order: CANOPY_ORDER, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, m.position.x, 0, m.position.z, 1] }), vis: null };
+        st = { d: ctx.drawable({ mesh, mi: C.mi, order: CANOPY_ORDER, transform: at(m.position) }), vis: null };
         C.blocks.set(B, st); C.made++;
       }
+      if (moved) g.xformList([st.d], new Float32Array(at(m.position)));
       D.push(st.d); V1.push(on && m.visible);
     }
     if (D.length) g.visibility(D, V1);

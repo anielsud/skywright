@@ -12,6 +12,7 @@
 export const nodeSuite = { files: ['src/roads.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
 
 import { layoutWanted } from '../../src/layout/format.js';
+import { Stage } from '../../src/place.js';
 
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
 const STEP = 0.35, STEEP = 0.45, JOIN = 0.3, SNAP = 3, STEP_CITY = 0.12, STEP_W = 5;
@@ -129,7 +130,7 @@ async function minorCheck(w, c, ctx) {
   const C = 20, cells = new Map(), put = (rd, tag) => { const P = rd.pts; for (let i = 0; i + 1 < P.length; i++) { const a = P[i], b = P[i + 1]; for (let u = Math.floor(Math.min(a.x, b.x) / C); u <= Math.floor(Math.max(a.x, b.x) / C); u++) for (let v = Math.floor(Math.min(a.z, b.z) / C); v <= Math.floor(Math.max(a.z, b.z) / C); v++) { const k = u + ',' + v; let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push([a, b, rd.width / 2 + (tag ? 0 : 3), tag]); } } };
   for (const rd of w.net.roads) if (rd.kind !== 'rail') put(rd, rd.minor ? 1 : 0);
   const where = (x, z) => { let m = false; for (const [a, b, hw, tag] of cells.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) { const ex2 = b.x - a.x, ez = b.z - a.z, l = ex2 * ex2 + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - a.x) * ex2 + (z - a.z) * ez) / l)) : 0; if (Math.hypot(a.x + ex2 * t - x, a.z + ez * t - z) < hw) { if (!tag) return 0; m = true; } } return m ? 1 : 0; };
-  const V = new Vehicles(new THREE.Scene(), w); let seen = 0, onMinor = 0; const oex = [];
+  const V = new Vehicles(new Stage(), w); let seen = 0, onMinor = 0; const oex = [];
   for (let k = 0; k < 20 * 30; k++) { V.update(1 / 20, null); if (k % 20 === 0) for (const q of V.cars) { if (!q.path?.pts || q.path.kind === 'apron') continue; const p = new THREE.Vector3(); V.pathPoint(q.path, q.s, p, new THREE.Vector3()); seen++; if (where(p.x, p.z) && !MINOR_KNOWN.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 20)) { onMinor++; if (oex.length < 3) oex.push(`(${Math.round(p.x)}, ${Math.round(p.z)})`); } } }
   // their own grades (the streets' checks above leave them out): along them, where they join the streets and each
   // other, where they cross. Farm tracks up the Alps' hillsides and steep driveways meeting a street are rougher than
@@ -602,7 +603,7 @@ export async function modelsCheck() {
 // overlapping for over 2 s: a car that didn't see the other).
 export async function safetyCheck(w) {
   const THREE = await import('three'), { Vehicles } = await import('../../src/vehicles.js'), { toLocal } = await import('../../src/realworld.js');
-  const V = new Vehicles(new THREE.Scene(), w); V.disposed = true; // (the stand-ins stay: the real models never arrive in Node, and mustn't replace them if they did)
+  const V = new Vehicles(new Stage(), w); V.disposed = true; // (the stand-ins stay: the real models never arrive in Node, and mustn't replace them if they did)
   const types = ['sedan', 'taxi', 'suv', 'hatch', 'compact'], meta = {}, geo = {}, box = () => new THREE.BoxGeometry(1.9, 1.4, 4.6).translate(0, 0.7, 0);
   for (const t of types) { meta[t] = { L: 4.6, W: 1.9, H: 1.4, wheels: [], head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]] }; geo[t] = { lod: [box(), box(), box()], wheels: [] }; }
   V.buildBatch({ meta, geo, material: new THREE.MeshBasicMaterial() });
@@ -712,7 +713,7 @@ export async function runCase(c, ctx) {
 
   if (c.traffic) { // the cars drive the road graph (laneGraph.js): onto the next road at a junction, turning round only at a dead end
     const THREE = await import('three'), { Vehicles } = await import('../../src/vehicles.js');
-    const V = new Vehicles(new THREE.Scene(), w), G = V.graph, orig = G.next.bind(G), baked = await V.lanesReady; let on = 0, back = 0, none = 0; /* (baked: the place's baked lanes in use, #603 step 5) */
+    const V = new Vehicles(new Stage(), w), G = V.graph, orig = G.next.bind(G), baked = await V.lanesReady; let on = 0, back = 0, none = 0; /* (baked: the place's baked lanes in use, #603 step 5) */
     G.next = (L) => { const N = orig(L); if (!N) none++; else if (N === L.rev) back++; else on++; return N; };
     let still = 0, seen = 0;
     for (let k = 0; k < 60 * 20; k++) { V.update(1 / 20, null); if (k > 400 && k % 20 === 0) for (const q of V.cars) if (!q.path.loop && !q.path.transient) { seen++; if (q.v < 0.5) still++; } }

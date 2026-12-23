@@ -1,13 +1,14 @@
 <!doctype html><meta charset="utf-8"><title>traffic preview</title>
 <style>html,body{margin:0;background:#9fb4c8}canvas{display:block}</style>
-<script type="importmap">{ "imports": { "three": "../../vendor/three.module.min.js" } }</script>
-<!-- Every traffic model in a grid, drawn by the game's own loader and material (src/trafficModels.js) in one
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.min.js" } }</script>
+<!-- (the whole of three.js, off its site: the game's own copy has no renderer, tools/three.mjs)
+     Every traffic model in a grid, drawn by the game's own loader and material (src/trafficModels.js) in one
      BatchedMesh, one tile each. ?view=three|side|front|rear|top &lod=0|1|2 &paint=1 (random colours) &quality=low (half-size
      atlas) &only=id,id. Screenshots: tools/traffic/preview.py. -->
 <script>const _e = console.error; console.error = (...a) => { window.err = (window.err || "") + a.map(String).join(" ").slice(0, 1500); _e(...a); }; const _w = console.warn; console.warn = (...a) => { window.warns = (window.warns || "") + a.map((x) => x?.stack || String(x)).join(" ") + "\n"; _w(...a); }; addEventListener("error", (e) => window.err = String(e.message)); addEventListener("unhandledrejection", (e) => window.err = String(e.reason?.stack || e.reason));</script>
 <script type="module">
 import * as THREE from 'three';
-import { RoomEnvironment } from '../../vendor/addons/RoomEnvironment.js';
+import { RoomEnvironment } from 'https://unpkg.com/three@0.170.0/examples/jsm/environments/RoomEnvironment.js';
 import { trafficModels } from '../../src/trafficModels.js';
 const q = new URLSearchParams(location.search), view = q.get('view') || 'three', lod = +(q.get('lod') || 0), only = q.get('only');
 const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(innerWidth, innerHeight); document.body.appendChild(R.domElement);

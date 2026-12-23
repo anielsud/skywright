@@ -1,7 +1,6 @@
 // Environment: terrain, water, sky, sun, weather, clouds, airport and scenery.
-import { drawLate, WATER_ORDER } from './drawOrder.js';
 import * as THREE from 'three';
-import { freeze } from './freeze.js';
+import { Place } from './place.js';
 import { freeTexOnUpload, freeBatchWhenBounded } from './gpuFree.js';
 import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
@@ -210,7 +209,7 @@ export class World {
     this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
-    this.group = new THREE.Group(); this.group.matrixAutoUpdate = false; scene.add(this.group); // (never moved: as the scene, main.js; what moves under it makes its own matrices, #469)
+    this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0; this.night = false;
     this.windBase = new THREE.Vector3(); this.gust = new THREE.Vector3(); this.gustT = new THREE.Vector3();
     this.thermals = [];
@@ -225,7 +224,7 @@ export class World {
     this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
     this.streams = makeStreams(this); // (its rivers and streams as water ribbons: placeLook.js streams, osm.json streams)
     if (this.real) this.net.towns = this.real.towns(this);
-    this.towns = new RealScenery(this); freeze(this.towns.group, true); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
+    this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
     if (this.plazaAt) { const F = this.flora, bare = F.bare, P = this.plazaAt; F.setForestMask(F.mask, (x, z) => !!P(x, z) || (bare ? bare(x, z) : false)); } // (nothing grows on a plaza)
     if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
@@ -364,11 +363,10 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.terrain = this.coreChunks(mat); this.group.add(this.terrain); freeze(this.terrain);
-    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup); freeze(this.roadGroup, true);
+    this.terrain = this.coreChunks(mat); this.group.add(this.terrain);
+    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
     this.buildPatch(); this.buildDetail();
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
-    for (const o of [this.terrain, this.roadGroup, this.patch, this.detail, this.layout?.group, this.layout?.cliffGroup, this.tiles?.group]) drawLate(o); // (the ground drawn after what stands on it: drawOrder.js)
   }
   // The network the layout's roads are (#294, #358), baked (netBake.js, #371): loaded when its key is this data's and code's,
   // else worked out: twin carriageways each narrowed to fit beside the other (twins.js); every road graded on the
@@ -412,8 +410,7 @@ export class World {
   // chunk's edge are copied into both chunks, so they meet exactly), with the one material and its uniforms.
   // (normals from the heights' central differences: the shader lights this mesh from the baked normal map)
   coreChunks(mat) {
-    const N = this.N, W = N + 1, H = this.H, step = this.step, half = this.half, K = Math.min(CORE_CHUNKS[this.qName] ?? CORE_CHUNKS.other, N), cut = (k) => Math.round((k * N) / K), g = new THREE.Group();
-    g.name = 'terrain core';
+    const N = this.N, W = N + 1, H = this.H, step = this.step, half = this.half, K = Math.min(CORE_CHUNKS[this.qName] ?? CORE_CHUNKS.other, N), cut = (k) => Math.round((k * N) / K), g = new Place('terrain core');
     for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
       const i0 = cut(ci), i1 = cut(ci + 1), j0 = cut(cj), j1 = cut(cj + 1), n = i1 - i0 + 1, m = j1 - j0 + 1, c = new THREE.BufferGeometry(), pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3), uv = new Float32Array(n * m * 2);
       for (let j = j0, v = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, v++) {
@@ -781,10 +778,9 @@ export class World {
     const w = new THREE.Mesh(waterGrid(), mat); // under the whole far terrain (tiles.js / farfield.js)
     w.rotation.x = -Math.PI / 2; w.position.y = this.waterLevel;
     this.waterMat = mat;
-    this.water = w; this.group.add(w);
-    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true, lite })); freeze(this.shoreWater);
+    this.water = w; this.group.addMoving(w); // (with the camera, in steps)
+    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true, lite }));
     this.group.add(this.shoreWater);
-    drawLate(w, WATER_ORDER); drawLate(this.shoreWater, WATER_ORDER); // (after the opaque world, before the ground: drawOrder.js)
     this.layout?.waterReady(); // (the layout started in buildTerrain, before this: its water hooked up now, #358)
   }
 
@@ -795,7 +791,7 @@ export class World {
   buildShoreWater(mat) {
     const R = this.hR, H = this.Hh, wl = this.waterLevel, st = this.hStep, o = -this.half;
     const C = Math.max(1, Math.round(SHORE_CHUNK / st)); // in SHORE_CHUNK squares (one draw each, culled off screen: the whole core's shores are ~70k triangles), sharing one vertex buffer
-    const S = shoreK(H, R, st, o, wl, C) || shoreJS(H, R, st, o, wl, C), group = new THREE.Group(), P = new THREE.BufferAttribute(S.P, 3);
+    const S = shoreK(H, R, st, o, wl, C) || shoreJS(H, R, st, o, wl, C), group = new Place('shore water'), P = new THREE.BufferAttribute(S.P, 3);
     for (const { index, box: [x0, y0, z0, x1, y1, z1] } of S.chunks) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setIndex(new THREE.BufferAttribute(P.count > 65535 ? index : Uint16Array.from(index), 1));
       g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -812,14 +808,13 @@ export class World {
   // The far city and canopy (farCity.js, farCanopy.js) go too, but gently: flat-shaded boxes and treetops in their own
   // colours, from space they were a dark blue-grey patch round New York on the photo that already shows the city and the
   // woods. From FAR_SINK[0] they sink into the ground (the tallest towers last), from FAR_SINK[1] they aren't drawn.
-  // (A group's offset, its matrices made again: no new shader programs on the climb, #535.)
+  // (sink: how far down, m; the layers buildings.js and flora.js move them.)
   highHide(camera) {
     const h = camera.position.y;
     this.high = h > HIGH_UP ? true : h < HIGH_DOWN ? false : !!this.high;
     const sink = smoothstep(FAR_SINK[0], FAR_SINK[1], h); this.farGone = sink >= 1;
     for (const [g, d] of [[this.towns?.city?.far?.group, 600], [this.flora?.canopy?.group, 60]]) {
-      const y = -Math.round(sink * d); // (whole metres: matrices made again only while it moves)
-      if (g && g.position.y !== y) { g.position.y = y; g.updateMatrix(); g.updateMatrixWorld(true); }
+      if (g) g.sink = Math.round(sink * d); // (whole metres: sent only while it moves)
     }
   }
 
@@ -1191,7 +1186,7 @@ export class World {
     const sockG = new THREE.ConeGeometry(0.7, 4, 12, 5, true); sockG.rotateX(-Math.PI / 2); sockG.translate(0, 0, 2);
     const cols = []; const sp = sockG.attributes.position; for (let i = 0; i < sp.count; i++) { const band = Math.floor(sp.getZ(i) / 0.81) % 2; cols.push(1, band ? 1 : 0.35, band ? 1 : 0.05); }
     sockG.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    this.sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 })); this.sock.position.set(-45, y + 7.6, 600); this.group.add(this.sock);
+    this.sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 })); this.sock.position.set(-45, y + 7.6, 600); this.group.addMoving(this.sock);
   }
   addParked(objs) { // place parked aircraft meshes on the apron stands (painted in apronTexture)
     const spots = STANDS, lod = this.airportLOD, B = new Builder(); // (B: their far stand-ins, traffic.js parkedStatic, in one mesh)

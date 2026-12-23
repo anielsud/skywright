@@ -11,6 +11,7 @@
 // Level knob (#584, program-neutral): STREAMS.level 2 rivers and streams, 1 rivers only, 0 none (the index's draw range:
 // rivers first). gpu_bench owner: world.streams.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { FOG } from './shaders.js';
 import { placeLook } from './placeLook.js';
 import { setLook } from './matLook.js';
@@ -49,7 +50,7 @@ export class Streams {
     const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, side: THREE.DoubleSide }); // (seen from above whichever way it was wound)
     setLook(m, 'streams1', [{ uTime: FOG.uTime, uPx: this.uPx, uK: this.uK, uWater: { value: water }, uBank: { value: bank } }]);
     this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'streams'; this.mesh.frustumCulled = false;
-    this.group = new THREE.Group(); this.group.name = 'streams'; this.group.add(this.mesh); w.group.add(this.group);
+    this.group = new Place('streams'); this.group.add(this.mesh); w.group.add(this.group);
     this.setLevel(STREAMS.level);
   }
   setLevel(lv) { this.level = lv; this.mesh.geometry.setDrawRange(0, lv >= 2 ? this.nAll : lv >= 1 ? this.nRiver : 0); this.mesh.visible = lv > 0 && this.nAll > 0; }

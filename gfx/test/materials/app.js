@@ -8,7 +8,7 @@
    Roads are left out of every run (not owned yet; R0 decides their shape). ?families=<regex> limits all runs to
    those programs. Default: one pose after the other, A, B, T, 3 frames each (parity, not timing); screenshots and
    B-vs-A / T-vs-A differences POSTed to ./result (serve.py). ?pose=street&runs=A,B&frames=480 for timing. */
-import * as THREE from '../../../vendor/three.module.min.js';
+import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.min.js'; /* (whole: the game's own copy has no renderer, tools/three.mjs) */
 import { OWNED, ROAD_FORMS, ROAD_RECORDS } from './bind.js';
 
 const Q = new URLSearchParams(location.search);

@@ -41,7 +41,6 @@ export function airportParts(W) {
   const len = R[0].len, x0 = Math.min(...R.map((r) => r.x)) - 400, x1 = Math.max(...R.map((r) => r.x)) + 500, z0 = -len / 2 - 300, z1 = len / 2 + 300;
   const inside = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(o.matrixWorld); return c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1; };
   const lm = new Set([W.rwyLightsMat, W.rabbitMat, W.lightsMat, W.papi?.material].filter(Boolean)), out = { ground: [], lights: [] };
-  W.group.updateMatrixWorld();
   for (const o of W.group.children) {
     if (o.isMesh && !o.isInstancedMesh && o.material?.isMeshStandardMaterial && o.material.polygonOffset && !o.material.look /* (not a patched program: the landside road's tarmac) */ && o.geometry?.attributes.position && inside(o)) out.ground.push(o);
     else if (o.isPoints && lm.has(o.material) && inside(o)) out.lights.push(o);

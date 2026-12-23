@@ -19,6 +19,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { PTS } from '../quality.js';
+import { shown } from '../../place.js';
 import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -142,7 +143,7 @@ export function kill(ctx, insts, meshes) {
 }
 
 // ---------- traffic.cars ----------
-function shownGroup(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+
 // an instanced drawable whose records a module writes (R: where they are, n: how many, changed: not what it had last time, box: round
 // their places): sent as they are, only when they changed (or this drawable has none of them yet). A module's table I has 9 numbers of each at o:
 // where, n, changed, box (E: the module)
@@ -207,7 +208,7 @@ function carsUpdate(ctx, frame) {
   const T = ctx.T, g = ctx.gfx, t0 = performance.now(), W = ctx.flight.world, V = ctx.flight.traffic?.vehicles;
   if (V !== T.V) { carsDrop(ctx); T.V = V; }
   if (!V) return;
-  const on = ctx.on && shownGroup(V.group) && !W.high; let bytes = 0;
+  const on = ctx.on && shown(V.group) && !W.high; let bytes = 0;
   if (V.shapes && T.shapes !== V.shapes) carsBuild(ctx, V);
   if (T.shapes) {
     if (on) { const I = V.K.draw(planesOf(frame?.camera)), give = (q, k) => { bytes += q.give(V.K.E, I, k * 9); }; T.geos.forEach(give); give(T.blob, V.blob.shape); }
@@ -233,7 +234,7 @@ function signalsUpdate(ctx) {
   const S = ctx.S, sig = ctx.flight.traffic?.vehicles?.signals, t0 = performance.now(), W = ctx.flight.world;
   if (sig !== S.sig) { if (S.parts) kill(ctx, S.parts.map((P) => P.inst), S.parts.map((P) => P.inst.mesh)); S.parts = null; S.sig = sig; }
   if (!sig?.K) return;
-  const on = ctx.on && shownGroup(ctx.flight.traffic.vehicles.group) && !W.high; let bytes = 0;
+  const on = ctx.on && shown(ctx.flight.traffic.vehicles.group) && !W.high; let bytes = 0;
   if (!S.parts) S.parts = sig.parts.map(({ geometry: g, material, lit }) => {
     const ix = indexOf(g), mesh = ctx.mesh({ ...stdLayout(g), indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(g) }), mi = ctx.instance(S.mat); g.boundingSphere || g.computeBoundingSphere();
     return { material, lit, inst: new Held(ctx, mesh, mi, { r: g.boundingSphere.radius + g.boundingSphere.center.length(), tris: ix.length / 3 }) };

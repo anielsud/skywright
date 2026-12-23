@@ -19,6 +19,7 @@
 // Level knob (#584: its cost measured per level in gpu_bench as the owners world.crowd.group / world.crowd.furn):
 // LEVELS[0..3]; the tier picks one (TIER). Program-neutral: every level draws with the same program.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { furnitureModels } from './placeModels.js';
 import { KIND } from './layout/format.js';
 import { toLocal } from './realworld.js';
@@ -131,7 +132,7 @@ export class Crowd {
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
     this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
-    this.group = new THREE.Group(); this.group.name = 'crowd'; world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
+    this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE.levels; this.frames = { ...PEOPLE.meta.frames, stride: PEOPLE.meta.stride }; // (near and far: geometry and poses)
     const fm = this.L.furn ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }) : null; this.furnKinds = fm ? furnitureModels().map((geometry) => ({ geometry, material: fm })) : [];
     if (typeof document !== 'undefined') warmFallers(); // (the knocked-over people's figure, built while the place loads)
@@ -171,7 +172,7 @@ export class Crowd {
     if (this.fallers.length >= MAX_FALLERS) return false;
     const w = new Walker({ outfit: 'light', colors: MARK, seed: 0, tall: o.h, recolor: recolorFor(...o.wears) });
     w.root.position.set(o.x, o.y, o.z); w.root.rotation.set(0, o.yaw + Math.PI, 0); w.rig.walk({ phase: o.ph, speed: o.sp });
-    this.w.group.add(w.root); this.k.hide(o); // (out of the crowd while down)
+    this.w.group.addMoving(w.root); this.k.hide(o); // (out of the crowd while down)
     this.fallers.push({ o, w, rd: new Ragdoll(w.figure, w.rig, hit, { ac, env, world: this.w }) }); return true;
   }
   // a frame of the people's reactions (main.js): a vehicle (ac) hitting them, the walker running into them, and the

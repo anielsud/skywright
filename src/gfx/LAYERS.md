@@ -104,7 +104,7 @@ registerLayer({
   `gfx/INTERFACE.md` section 5, e.g. at most `MAX_INSTANCES` (gfx.js, 32,767) instances per set: split more over
   drawables or draw fewer. If the core ever dies (a trap or a Filament abort), the record trail in its report
   (`core.dead.records`) names the layer that wrote each of the last 32 records (Layers tags them).
-- **Order.** `ORDER` maps the game's draw order (`src/drawOrder.js`, main.js `setOpaqueSort`) to core channels
+- **Order.** `ORDER` maps the game's draw order (`src/drawOrder.js`) to core channels
   (`channel * 8 + priority`, lower draws first):
 
   | Group | Value | Covers |
@@ -248,6 +248,8 @@ The game holds no shader text and no renderer state. It says what to draw in two
   say what kind it is: `skin`, `livery`, `heat`, `cabin`, `relief`, `nav`, `tint` and so on. A layer picks its core
   material from `lookOf(material)` and reads the numbers with `lookU(material)`. three's `material.clone()` does not copy
   a look: use `copyLook(to, from)`.
+- **A flight's scene is a `Stage`** (`src/place.js`): lists of things in world coordinates. What is added with `add` has its
+  matrix made once; what moves after that is added with `addMoving`, or it stays where it was drawn first.
 - **What moves as one thing is plain numbers**, not an object in three's scene: the sky, the clouds and decks, rain and
   snow, the cloud sea, the sonic effects, a wake, the streaks, the landing beams and spot, the sun's and the sky's light
   (`world.sun`, `world.hemi`). Each has `visible` and its few values; if it writes arrays, `ver` counts the writes. New
@@ -325,7 +327,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`road-structures.md`](layers/notes/road-structures.md): `world.roadGroup.structures`, `world.towns.bridges`,
   `world.layout.structures` (P3, road structures): a streamed build side's pieces uploaded once, draw distances by the
   core (`DRAW_BOX` far), instanced posts with 1-texel records, lamps as points, the layout's meshes by three's
-  `childadded` events, programs worked out per vertex.
+  the layout's Place telling it (`src/place.js`), programs worked out per vertex.
 - [`world-rest.md`](layers/notes/world-rest.md): `world.roadGroup.ribbons`, `airport.road`, `stuntPark`, `waterPark`,
   `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.helipads.group`, `world.towns.landmarks`, `world.space.sheet` and
   the planet in `world.sky` (#642 world rest): a streamed build side's ribbons by material, a pavement's two draw

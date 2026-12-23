@@ -31,6 +31,7 @@ import { envLayout } from './hangar.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
 import { floatsOf } from '../../threeFast.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). The
    tunnel opens from the hangar with no loading screen: the hangar's warm-up warms the tunnel's outputs too (layers.js) */
@@ -41,7 +42,6 @@ export const OUTPUTS = {
 };
 
 export const GLOBALS = 'tunnel.globals', SET = 'tunnel-set', MODEL = 'tunnel.model', FLOW = 'tunnel-flow';
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 // ---------------- the look: what stands for what Classic's tunnel has and the core does not ----------------
 // (tuned by looking, Classic | New side by side: tools/gfx/hangar_shots.py tunnel scenes)

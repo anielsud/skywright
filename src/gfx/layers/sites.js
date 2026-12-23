@@ -28,6 +28,7 @@ import { bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './a
 import { setup as vehSetup, frameParams, leanShown } from './vehicle.js';
 import { floatsOf } from '../../threeFast.js';
 import { lookKey } from '../../matLook.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -42,7 +43,6 @@ export const OUTPUTS = {
   'world.towns.landmarks': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', maps: ['nyc'] }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
 };
 
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 0.5, b.min.y - 0.5, b.min.z - 0.5, b.max.x + 0.5, b.max.y + 0.5, b.max.z + 0.5]; };
 const aabb = (b) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] });
 const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? (a instanceof Uint32Array ? a : Uint32Array.from(a)) : (a instanceof Uint16Array ? a : Uint16Array.from(a)); } return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i); };

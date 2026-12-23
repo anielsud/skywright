@@ -45,8 +45,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 
 - **Static data uploaded once per streamed piece.** roadStructures.js looks at the road tiles each drawn frame (137
   `t.built` / `t.meshes.length` / `t.lampObjs` checks), uploads a tile's structure meshes when they appear and drops what
-  roads.js swapped (relamp); layoutStructures.js listens to the layout group's own `childadded` / `childremoved` (three's
-  Object3D events), no walk of the scene; landmarkBridges.js uploads once at the flight's start.
+  roads.js swapped (relamp); layoutStructures.js listens to what the layout's Place says comes and goes (`src/place.js` `onAdd`,
+  `onRemove`), no walk of the scene; landmarkBridges.js uploads once at the flight's start.
 - **Draw distances in the core.** Each tile drawable has a `DRAW_BOX` with `SG_BOX_FAR` (new, gfx/core/drawbox.inl):
   culled by the frustum and past `far` m of its box horizontally, every frame, from the box sent once: D + 0.21 TILE for
   the meshes and the glow, POLE_D + 0.21 TILE for the posts (roads.js measures from the tile's circle, centre less

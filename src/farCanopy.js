@@ -10,7 +10,7 @@
 // has it), no shadows. Meshes made when first wanted, a few a frame, nearest first. Settings > Whole city to the
 // horizon (CANOPY_ON, with the far city's FAR_ON) turns it off: Flora's trees then reach as far as they did before.
 import * as THREE from 'three';
-import { freeze } from './freeze.js';
+import { Place } from './place.js';
 import { placeLook } from './placeLook.js';
 import { gunzipped } from './gunzip.js';
 
@@ -80,7 +80,7 @@ export class FarCanopy {
     this.gain = world.real?.gain ?? 1; const H = (this.H = data.hdr);
     const t = placeLook(world.loc?.id).canopy; this.tree = t ? [...new THREE.Color(t.tree).toArray(), t.mix] : null;
     this.body = data.body; this.startR = startR;
-    this.group = new THREE.Group(); this.group.name = 'canopy'; world.group.add(this.group); freeze(this.group, true);
+    this.group = new Place('canopy'); world.group.add(this.group);
     this.blocks = new Map(); for (const [lv, bi, bj, off] of H.blocks) this.blocks.set(lv + ',' + bi + ',' + bj, { lv, bi, bj, off, m: undefined, x0: H.x0 + bi * H.block * H.res[lv], z0: H.z0 + bj * H.block * H.res[lv], s: H.block * H.res[lv] });
     this.top = H.res.length - 1; this.want = []; this.shown = new Set(); this.at = null;
     this.stats = { blocks: 0, tris: 0, made: 0, ms: 0 }; this.off = false; // (off: this one hidden, whatever the setting: a test's A/B)

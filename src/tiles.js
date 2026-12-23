@@ -4,6 +4,7 @@
 // Each tile bakes its own albedo/AO/normal maps with exactly the core's bake (World.bakeMaps) and draws with the
 // core's terrain material, so crossing the edge of the core map doesn't change the look of the ground.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { slice } from './stepClock.js';
 import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
@@ -43,7 +44,7 @@ export class TerrainTiles {
     this.w = world;
     this.size = world.size / 4; // the core map is exactly 4x4 tiles: indices -2..1
     this.tiles = new Map(); this.queue = [];
-    this.group = new THREE.Group(); world.group.add(this.group);
+    this.group = new Place('tiles'); world.group.add(this.group);
     // texels per tile at full detail: the core's bake spacing, or a place's finer one (placeLook.js tiles.texR: the Grand
     // Canyon's walls past the core's edge, #565)
     this.texR = Math.max(Math.round(world.q.bake * world.coreK / 4), placeLook(world.loc.id).tiles?.texR || 0);

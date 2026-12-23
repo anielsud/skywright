@@ -12,6 +12,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { FOG } from '../../shaders.js';
 import { Hazed, cachedParams } from './liteFog.js';
 import { lookU } from '../../matLook.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -19,7 +20,6 @@ export const OUTPUTS = {
   'world.falls.group': [{ output: 'fall_low', needs: ['falls'] }, { output: 'fall_low_mist', needs: ['falls'] }],
 };
 
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const f32 = (a) => (a instanceof Float32Array ? a : new Float32Array(a));
 const idxOf = (a, n) => (n > 65535 ? Uint32Array.from(a) : Uint16Array.from(a));
 function bbox(pos) { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < pos.length; i += 3) for (let a = 0; a < 3; a++) { const v = pos[i + a]; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; } return { center: lo.map((l, a) => (l + hi[a]) / 2), half: lo.map((l, a) => Math.max(1, (hi[a] - l) / 2 + 100)) }; }

@@ -7,6 +7,7 @@
 // Node: setup.mjs). What doesn't: anything read from the imagery colours (JPEGs don't decode in Node), which only New
 // York's stunt site search uses (its tree-canopy rule): there the Node World's park is not where the game's is.
 import * as THREE from 'three';
+import { Stage } from '../../../src/place.js';
 import { World, LOCATIONS } from '../../../src/world.js';
 import { loadReal } from '../../../src/realworld.js';
 import { placesReady } from '../../../src/placeModels.js';
@@ -40,7 +41,7 @@ export async function worldAt(id, { time = 11, composed = false } = {}) {
   let world; const cut = FACADE_CUT.on; if (composed) FACADE_CUT.on = false;
   try {
     await loadReal(loc, 'low'); await placesReady();
-    world = new World(renderer, new THREE.Scene(), { location: id, quality: 'low', time, weather: 'clear' });
+    world = new World(renderer, new Stage(), { location: id, quality: 'low', time, weather: 'clear' });
     while (world.later?.length) world.later.shift()(); // (what the game builds once the flight has started, World.later: here at once)
   } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
   world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
@@ -111,7 +112,7 @@ export async function nodeWorld(location, quality = 'low', { time = 10, weather 
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
     await loadReal(loc, quality); await placesReady();
-    const world = new World(renderer, new THREE.Scene(), { location, quality, time, weather }); while (world.later?.length) world.later.shift()(); lazyLayout(world);
+    const world = new World(renderer, new Stage(), { location, quality, time, weather }); while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }
 }

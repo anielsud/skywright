@@ -23,6 +23,7 @@
 // material, size} on every blow, and {type: 'collapse', pos, size, phase: 'start' | 'end'} when a building (or a
 // top section) comes down and when it has settled; the toppled top hitting the ground is a 'building_hit' too.
 import * as THREE from 'three';
+import { Place } from './place.js';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells } from './buildings.js';
 import { WorldK, ASK } from './worldK.js';
 import { putIn, tableOf } from './kernMod.js';
@@ -48,7 +49,7 @@ const noDamage = () => { DMG.data.fill(0); for (let s = 0; s < DMG_SLOTS; s++) D
 export class Destruction {
   constructor(world) {
     this.w = world; this.T = TIER[world.qName] || TIER[world.qBase] || TIER.medium;
-    this.group = new THREE.Group(); this.group.name = 'destruction'; world.group.add(this.group); // (empty: whether it is to be drawn)
+    this.group = new Place('destruction'); world.group.add(this.group); // (empty: whether it is to be drawn)
     this.states = new Map(); // building key (collision entry .dk) -> what's known of it here
     this.h0 = new Map(); // collision entry -> its height before any damage (setH; reset puts it back)
     this.byId = []; this.rows = null; this.events = []; this.tops = 0; this.K = null; this.p = 0; this.fxOn = 0; this.vehicles = 0;

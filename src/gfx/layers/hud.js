@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { hudOverlayOn, HUD_GREEN_OUT } from '../../liveHud.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -24,7 +25,6 @@ export const OUTPUTS = {
 
 export const ID = 'F.hud';
 const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const isHud = (o) => o.isMesh && o.material?.isShaderMaterial && !!o.material.uniforms?.uLad;
 
 // an R8 data texture (the ladder, the tape) or the canvas, mipmapped, in the core
