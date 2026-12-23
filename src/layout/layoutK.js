@@ -3,17 +3,16 @@
 // roadRecords.js, gpuParts.js), which stays the bake's and the tools' (tools/test/layoutkern.js compares the two).
 //   layoutK(job) -> { m, d } or null: no WebAssembly, or a chunk whose fine points weren't baked (its outlines worked out by mesh.js)
 // job: layoutWork.js's. The arrays physics reads (m.pos, phys, idx, tk, the index) are made in shared memory where there is some.
-import { instance } from '../kernMod.js';
 import { shareable } from '../ground.js';
 import { EDGE_STEP, latticeOf } from './mesh.js';
 import { LAYOUT_V } from './format.js';
-import { WASM } from '../../vendor/kern/layout.js';
+import { build } from '../buildK.js';
 import { SPLIT_LEN, SQ_FINE, SQ_BLOCK } from './gpuParts.js';
 
-let K, KEEP = 48 << 20; // (the arena given back after a job that took it past this)
+let K; // (this thread's module, with its table of angles in)
 const dec = new TextDecoder(), MATS = ['steel', 'sleeper', 'deck', 'tube', 'ballast'], pad4 = (n) => (4 - (n % 4)) % 4;
 function kern() {
-  if (K !== undefined) return K; const E = instance('layout', WASM); if (!E) return (K = null);
+  const E = build(); if (!E || K?.E === E) return E && K;
   const T = new Float64Array(512); for (let k = 0; k < 256; k++) { const a = (k - 128) * Math.PI / 180; T[k * 2] = Math.cos(a); T[k * 2 + 1] = Math.sin(a); }
   const p = E.halloc(T.byteLength) >>> 0; new Float64Array(E.memory.buffer, p, 512).set(T); return (K = { E, trig: p });
 }
@@ -36,9 +35,9 @@ export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   const side = (s) => (edgeH?.[s] ? bytes(Float32Array.from(edgeH[s])) : 0), c = edgeH?.c;
   put(side('w'), side('e'), side('s'), side('n'), Math.round(H.size / EDGE_STEP) + 1, c ? 1 : 0, ...[0, 1, 2, 3].map((q) => c?.[q] ?? NaN));
   if (cliff) put(1, cliff.x0, cliff.z0, cliff.f, cliff.I0, cliff.J0, cliff.n, bytes(cliff.R), cliff.plan ? cliff.plan[0] : 0, cliff.plan ? cliff.plan[1] : 0); else for (let q = 0; q < 10; q++) put(0);
-  put(k.trig, SPLIT_LEN, SQ_FINE, SQ_BLOCK); new Float64Array(E.memory.buffer, E.jobAt() >>> 0, i).set(J.subarray(0, i));
-  if (!E.run()) return null;
-  const mem = E.memory.buffer, O = new Uint32Array(mem, E.outAt() >>> 0, 320), get = (T, s) => new T(new T(mem, O[s * 2], O[s * 2 + 1])), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
+  put(k.trig, SPLIT_LEN, SQ_FINE, SQ_BLOCK); new Float64Array(E.memory.buffer, E.layoutJob() >>> 0, i).set(J.subarray(0, i));
+  if (!E.layoutRun()) return null;
+  const mem = E.memory.buffer, O = new Uint32Array(mem, E.layoutOut() >>> 0, 320), get = (T, s) => new T(new T(mem, O[s * 2], O[s * 2 + 1])), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
   const idx16 = (s, nv) => get(nv > 65536 ? Uint32Array : Uint16Array, s), box = (s) => Array.from(new Float64Array(mem, O[24] + s * 48, 6)); // (both the module's: chunk.h putIx, putBox)
   // (pieces: [{ offset, count, sq (its square of the ground), box }] a range)
   const pieces = (s, counts) => { const A = new Float64Array(mem, O[s * 2], O[s * 2 + 1]); let a = 0; return counts.map((n) => { const L = []; for (let q = 0; q < n; q++, a += 11) L.push({ offset: A[a], count: A[a + 1], sq: [A[a + 2], A[a + 3]], box: Array.from(A.subarray(a + 4, a + 10)) }); return L; }); };
@@ -53,6 +52,6 @@ export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   if (fine) { const r = { pos: {}, nrm: {}, idx: {}, box: {}, piers: Array.from(new Float64Array(mem, O[158], O[159])) }; let any = O[159] > 0; MATS.forEach((n, q) => { const s = 64 + q * 3; if (!O[s * 2 + 1]) return; any = true; r.pos[n] = get(Float32Array, s); r.nrm[n] = get(Float32Array, s + 1); r.idx[n] = idx16(s + 2, O[s * 2 + 1] / 3); r.box[n] = box(s); }); if (any) rails = r; }
   const wall = O[61] ? { pos: get(Float32Array, 30), nrm: get(Float32Array, 31), uv: get(Float32Array, 32), idx: idx16(33, O[61] / 3) } : null;
   if (water) water.box = box(26); if (wall) wall.box = box(30);
-  if (E.memory.buffer.byteLength > KEEP) { E.atrim(); if (E.memory.buffer.byteLength > KEEP * 2) K = undefined; } // (memory never shrinks: past twice that, a new instance next time)
+  E.atrim(); // (its arena given back: the next job's, or the ground's or the city's)
   return { m, d: { surf, water, parts, rails, wall } };
 }

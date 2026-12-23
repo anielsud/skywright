@@ -2,7 +2,7 @@
 // follows step for step: src/layout/{format,rules,mesh,cliff,draw,rails,roadRecords}.js, which the bake and the tools run):
 // layoutK.js hands in the numbers and reads the finished arrays back. All in the job's arena.
 // (built for speed but for what runs seldom or little, COLD, made small: some 165 KB; all of it small is 135 for a job about 6% longer)
-// optimise: -O2
+// in: build.cpp
 #define COLD __attribute__((minsize, noinline))
 #include "mem.h"
 #include "jsmath.h"
@@ -13,13 +13,13 @@
 #include "weld.h"
 #include "draw.h"
 #include "rails.h"
-EX(jobAt) Job* jobAt() { return &job; }
-EX(outAt) iptr* outAt() { return OUT; }
-EX(jsExp) double x1(double x) { return jexp(x); }
-EX(jsPowM8) double x2(double x) { return powm8(x); }
-EX(jsAtan2) double x3(double y, double x) { return jatan2(y, x); }
+EX(layoutJob) Job* layoutJob() { return &job; }
+EX(layoutOut) iptr* layoutOut() { return OUT; }
+EX(jsExp) double jsExp(double x) { return jexp(x); }
+EX(jsPowM8) double jsPowM8(double x) { return powm8(x); }
+EX(jsAtan2) double jsAtan2(double y, double x) { return jatan2(y, x); }
 // 1: made; 0: this one's the JavaScript's (its points not baked, or nothing to triangulate)
-EX(run) int run() {
+EX(layoutRun) int layoutRun() {
   memset(OUT, 0, sizeof OUT); memset(PCN, 0, sizeof PCN); decode(); if (!mesh()) return 0; ribs(); cliffLift(); const bool fine = job.fine != 0;
   Tarmac tr = {0, 0, 0, 0, 0}; const bool tar = sTar.n > 0; if (tar) { const Weld w = weld(sTar.v.p, sTar.n, 46); tr = records(sTar.v.p, w, sTar.n); }
   surface(fine && tar, tr); const double sz = fine ? job.sqFine : job.sqBlock; static const int S3[] = {3, 3, 1}, S5[] = {3, 3, 2, 3, 4};

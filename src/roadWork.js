@@ -8,14 +8,13 @@
 //       ground's height, 1 the baked grid's own, 2 whether two roads' footprints overlap there
 // Given the ground (#404: 'ground', ground.js Ground.data(), shared memory; then 'chunk' / 'drop' as the baked layout's chunks go
 // active and are dropped, in order with the jobs; or the worker's one, workerGround.js) it reads it itself, bit for bit as the page.
-import { WASM } from '../vendor/kern/ground.js';
-import { instance, putIn, outOf } from './kernMod.js';
+import { build, buildOnce } from './buildK.js';
+import { putIn, outOf } from './kernMod.js';
 import { GroundK } from './groundK.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
 
 const KIND = { net: 0, tile: 1, rail: 2, depth: 3 }, MATS = ['tarmac', 'shoulder', 'sidewalk', null, 'deck', 'paths', 'skirt'], NONE = new Float64Array(0), KP = 16;
-let bare; // (an instance without a ground: every height asked for)
 
 // one run: 0 made (the answer in E's memory), else what it needs: { ask, chunks }
 function runIn(E, K, job) {
@@ -32,7 +31,7 @@ export function roadWorker() {
   const jobs = new Map(); let Gown = null;
   function run(job) {
     const net = job.type === 'net', G = net || job.type === 'depth' ? null : Gown || WG.G, K = G ? GroundK.of(G) : null; if (K) K.begin();
-    const E = K ? K.E : net ? instance('ground', WASM) : (bare ||= instance('ground', WASM)); if (!E) throw new Error('no WebAssembly here'); // (the network's numbers are 16 MB at New York, once: an instance of its own, let go after)
+    const E = K ? K.E : net ? buildOnce() : build(); /* (without a ground: every height asked for) */ if (!E) throw new Error('no WebAssembly here'); // (the network's numbers are 16 MB at New York, once: an instance of its own, let go after)
     for (;;) {
       const need = runIn(E, K, job); if (!need) break;
       if (need.chunks.length) K.put(need.chunks);
@@ -48,8 +47,8 @@ export function roadWorker() {
   }
   return (m) => {
     try {
-      if (m.type === 'forget' || m.type === 'init') { jobs.clear(); Gown = null; return null; } /* (its World gone, pool.js forget; or a place's start) */
-      if (m.type === 'ground') { Gown = new Ground(m.data); for (const c of m.chunks) Gown.addChunk(c); return null; } // (its own: in place, a test's worker)
+      if (m.type === 'forget' || m.type === 'init') { jobs.clear(); Gown?.kern?.free(); Gown = null; return null; } /* (its World gone, pool.js forget; or a place's start) */
+      if (m.type === 'ground') { Gown?.kern?.free(); Gown = new Ground(m.data); for (const c of m.chunks) Gown.addChunk(c); return null; } // (its own: in place, a test's worker)
       if (m.type === 'chunk') { Gown?.addChunk(m.c); return null; }
       if (m.type === 'drop') { Gown?.dropChunk(m.ix, m.iz); return null; }
       if (m.type === 'heights') { const job = jobs.get(m.id); if (!job) return null; job.kp = cat(job.kp, job.asked); job.kh = cat(job.kh, m.h); return run(job); }

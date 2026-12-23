@@ -15,7 +15,7 @@ import { lay, SQ_BLOCK } from '../../src/layout/gpuParts.js';
 import { pieces } from '../../src/gfx/layers/pieces.js';
 import { hiGrid } from './layoutcheck.js';
 
-export const nodeSuite = { files: ['src/layout/layoutK.js', 'src/layout/layoutWork.js', 'src/layout/gpuParts.js', 'src/layout/mesh.js', 'src/layout/cliff.js', 'src/layout/draw.js', 'src/layout/rails.js', 'src/layout/rules.js', 'src/layout/roadRecords.js', 'kern/layout.cpp', 'kern/chunk.h', 'kern/rules.h', 'kern/ribs.h', 'kern/draw.h', 'kern/rails.h', 'kern/delaunay.h', 'kern/jsmath.h', 'kern/weld.h', 'kern/mem.h', 'vendor/kern/layout.js', 'tools/test/layoutkern.js'] };
+export const nodeSuite = { files: ['src/layout/layoutK.js', 'src/layout/layoutWork.js', 'src/layout/gpuParts.js', 'src/layout/mesh.js', 'src/layout/cliff.js', 'src/layout/draw.js', 'src/layout/rails.js', 'src/layout/rules.js', 'src/layout/roadRecords.js', 'kern/layout.cpp', 'kern/chunk.h', 'kern/rules.h', 'kern/ribs.h', 'kern/draw.h', 'kern/rails.h', 'kern/delaunay.h', 'kern/jsmath.h', 'kern/weld.h', 'kern/mem.h', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'tools/test/layoutkern.js'] };
 const PLACES = ['nyc', 'lauterbrunnen', 'canyon', 'islands'], N = +(process.env.SKY_LK_N || 14);
 export function cases() { return [{ id: 'the maths', cost: 1 }, ...PLACES.map((place) => ({ id: `${place} chunks`, place, cost: 4 }))]; }
 // (chunks that once went wrong, or have what few do: a rail bridge, a tunnel's portals, walls)

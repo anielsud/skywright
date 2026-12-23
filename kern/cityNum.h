@@ -11,8 +11,8 @@ typedef unsigned long long u64;
 // ---- memory: blocks taken from the memory's end as they're needed, each arena's kept and used again job after job. An arena
 // is handed out front to back and given back all at once (reset), so nothing is ever freed on its own. J: a job's own (its
 // answer lies in it till the next job), T: scratch, reset many times a job, K: kept (the city's records, its index)
-#ifdef IN_GAME
-static void* sys(u32 n) { return halloc(n); } // (in the game's module: its heap, mem.h)
+#ifdef SHARED_HEAP
+static void* sys(u32 n) { return halloc(n); } // (in a module with more in it: its heap, mem.h)
 #else
 static uptr sysAt = 0;
 static void* sys(u32 n) { if (!sysAt) sysAt = heap(); const uptr a = (sysAt + 15) & ~(uptr)15, e = a + n; if (!memTo(e)) __builtin_trap(); sysAt = e; return (void*)a; }
@@ -36,10 +36,13 @@ struct Arena {
   // the last thing handed out made longer where it is, if it was the last and there's room
   bool longer(void* p, u32 was, u32 n) { was = (was + 15) & ~15u; n = (n + 15) & ~15u; if (!cur || (char*)p + was != base() + at || at - was + n > cur->cap) return false; at += n - was; return true; }
   void reset() { cur = first; at = 0; }
+#ifdef SHARED_HEAP
+  void drop() { for (Chunk* c = first; c;) { Chunk* n = c->next; hfree(c); c = n; } first = cur = 0; at = all = 0; } // (its memory given back)
+#endif
 };
 struct Mark { Arena& A; Chunk* c; u32 at; Mark(Arena& a) : A(a), c(a.cur), at(a.at) {} ~Mark() { if (c) { A.cur = c; A.at = at; } else A.reset(); } };
 static constinit Arena J(1 << 20), T(1 << 18), K(1 << 18);
-#ifndef IN_GAME
+#ifndef SHARED_HEAP
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
 #endif
 template <class X> SI X* mk(Arena& A, u32 n) { return (X*)A.get(n * sizeof(X)); }

@@ -6,7 +6,7 @@
 // then on the page; those given up, after all the others.
 import { FACADES } from '../../src/facades.js';
 import { arraysOf } from './cityrec.js';
-export const nodeSuite = { files: ['src/cityWork.js', 'src/cityKern.js', 'vendor/kern/city.js', 'src/inlineWorker.js', 'src/facades.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/test/onepath.js'] };
+export const nodeSuite = { files: ['src/cityWork.js', 'src/cityKern.js', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/inlineWorker.js', 'src/facades.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/test/onepath.js'] };
 
 export function cases() { return [{ id: 'nyc: low tiles, worker and page alike', world: 'nyc', cost: 20 }]; }
 

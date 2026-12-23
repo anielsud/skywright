@@ -1,9 +1,9 @@
-// The city builder's compiled module (kern/city.cpp, built by kern/build.sh into vendor/kern/city.js), called with plain arrays:
+// The city builder's compiled module (kern/city.cpp, in kern/build.cpp's), called with plain arrays:
 // New York's tall groups, low tiles, far copies, relief and far skyline blocks. The module keeps the city (its records, facade
 // programs, density map, street lines) in its own memory and leaves each answer there finished; read() copies it out:
 // typed arrays (each its own buffer, to transfer) and small numbers. Used by cityWork.js, in the worker and on the page alike:
-// an instance per city per thread. No World, no three.js.
-import { WASM } from '../vendor/kern/city.js';
+// one city a thread (buildK.js). No World, no three.js.
+import { hold, letGo } from './buildK.js';
 import { C } from './facades.js';
 import { PAL, ROOF, TANK, FURN, RELIEF_LV } from './cityBuild.js';
 import { PAINT } from './relief.js';
@@ -60,12 +60,9 @@ export function reliefList(F) { const out = []; for (let a = 0; a < F.length;) {
 // some of them as one flat list (a relief job's)
 export function reliefFlat(L) { let n = 0; for (const r of L) n += r.len; const F = new Float64Array(n); n = 0; for (const r of L) { F.set(r.flat, n); n += r.len; } return F; }
 
-let MOD = null;
-const module_ = () => { if (!MOD) { const s = atob(WASM), b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i); MOD = new WebAssembly.Module(b); } return MOD; };
-
 export class CityKern {
   constructor() {
-    this.E = new WebAssembly.Instance(module_()).exports; this.tr = null;
+    this.E = hold('city', this, true); this.tr = null;
     // its colours (cityBuild.js, relief.js) and the few sines and cosines its shapes turn by, JavaScript's own
     const lists = [...['brick', 'brown', 'lime', 'glass', 'concrete', 'siding', 'kiosk', 'roofs'].map((k) => PAL[k]), ...['membrane', 'silver', 'tar', 'gravel', 'pavers', 'green', 'plant', 'unit', 'screen', 'hatch', 'hatchLight', 'copper', 'slate'].map((k) => ROOF[k]), TANK.staves, TANK.cone, ...['row', 'tenement', 'stone', 'copper', 'terra', 'coping', 'metal', 'sign', 'letters', 'awning', 'pier', 'canopy', 'stoop', 'door', 'escape'].map((k) => PAINT[k])].map((x) => [].concat(x));
     const at = [0], all = []; for (const x of lists) { all.push(...x); at.push(all.length); }
@@ -73,36 +70,38 @@ export class CityKern {
     for (let k = 0; k < N; k++) { const t = (k + 0.5) * (2 * Math.PI / N); rt[k] = Math.cos(t); rt[10 + k] = Math.sin(t); } rt[20] = Math.sin(Math.PI / N);
     for (let r = 0; r <= 4; r++) { const t = r / 4; rt[24 + r] = Math.cos(t * Math.PI / 2); rt[29 + r] = Math.sin(t * Math.PI / 2); }
     for (let k = 0; k <= seg; k++) { const t = (k / seg) * Math.PI * 2; rt[34 + k] = Math.sin(t); rt[43 + k] = Math.cos(t); }
-    this.E.reset(); this.E.tables(this.x(Int32Array.from(at)), this.x(Int32Array.from(all)), this.x(rt));
+    this.E.cityReset(); this.E.cityTables(this.x(Int32Array.from(at)), this.x(Int32Array.from(all)), this.x(rt));
   }
+  // its World gone, or another city next: its memory given back (a module of its own goes by itself)
+  free() { if (letGo('city', this)) this.E.cityForget(); this.E = null; }
   // an array into the module's memory: kept (the city's), for a build (gone at the next one's foot), for any other job
-  keep(A) { return this.put(this.E.keep(A.byteLength), A); }
-  job(A) { return this.put(this.E.jobRoom(A.byteLength), A); }
-  x(A) { return this.put(this.E.room(A.byteLength), A); }
+  keep(A) { return this.put(this.E.cityKeep(A.byteLength), A); }
+  job(A) { return this.put(this.E.cityJob(A.byteLength), A); }
+  x(A) { return this.put(this.E.cityRoom(A.byteLength), A); }
   put(p, A) { new A.constructor(this.E.memory.buffer, p, A.length).set(A); return p; }
   // the city (cityWork.js 'init')
   init(m) {
     const H = m.hdr, F = FURN[m.qn] ?? FURN.medium, dens = []; for (const [k, n] of m.dens) dens.push(...k.split(',').map(Number), n);
     const a = Float64Array.of(H.x0, H.z0, H.tile, H.q, m.water ?? NaN, m.hole ? m.hole[0] : NaN, m.hole ? m.hole[1] : NaN, m.qn === 'low' ? 60 : m.qn === 'medium' ? 25 : 0, RELIEF_LV[m.qn] ?? 0, F.units, F.hatch, F.tanks ?? 1, B01(F.stair), B01(m.cut), B01(m.farWalls ?? true));
     this.tile = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])); this.names = H.tiles.map((t) => t[0] + ',' + t[1]); this.nf = 0; this.streetsOf = null;
-    this.E.init(this.keep(a), this.keep(Int32Array.from(H.tiles.flatMap((t) => t.slice(0, 5)))), H.tiles.length, this.keep(Int32Array.from(dens)), dens.length / 3, this.keep(Float64Array.from((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)]))), m.masts?.length || 0, this.keep(Float64Array.from((m.helipads || []).flatMap((s) => [s.x, s.z]))), m.helipads?.length || 0);
+    this.E.cityInit(this.keep(a), this.keep(Int32Array.from(H.tiles.flatMap((t) => t.slice(0, 5)))), H.tiles.length, this.keep(Int32Array.from(dens)), dens.length / 3, this.keep(Float64Array.from((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)]))), m.masts?.length || 0, this.keep(Float64Array.from((m.helipads || []).flatMap((s) => [s.x, s.z]))), m.helipads?.length || 0);
   }
-  records(list) { for (const r of list) this.E.records(this.tile.get(r.key), this.keep(r.data), r.data.length); }
-  programs(list) { if (!list.length) return; this.E.reset(); const D = new Float64Array(list.length * FN); list.forEach((o, i) => facRow(o, D, i * FN)); this.nf = this.E.programs(this.x(D), list.length); }
+  records(list) { for (const r of list) this.E.cityRecords(this.tile.get(r.key), this.keep(r.data), r.data.length); }
+  programs(list) { if (!list.length) return; this.E.cityReset(); const D = new Float64Array(list.length * FN); list.forEach((o, i) => facRow(o, D, i * FN)); this.nf = this.E.cityPrograms(this.x(D), list.length); }
   // the building lines (setback.js segments, flat, 10 numbers each; null: none here)
-  streets(segs, set) { if (!segs) { this.E.noStreets(); return; } const p = this.E.streets(segs.length / 10); this.put(p, segs); this.E.streetsIn(p, segs.length / 10, set); }
-  place(p, lyOn) { this.E.reset(); this.E.patch(this.x(p ? Float64Array.of(p.x, p.z, p.cs, p.sn, ...p.F) : new Float64Array(8)), B01(p), B01(lyOn)); }
+  streets(segs, set) { if (!segs) { this.E.cityNoStreets(); return; } const p = this.E.cityStreets(segs.length / 10); this.put(p, segs); this.E.cityStreetsIn(p, segs.length / 10, set); }
+  place(p, lyOn) { this.E.cityReset(); this.E.cityPatch(this.x(p ? Float64Array.of(p.x, p.z, p.cs, p.sn, ...p.F) : new Float64Array(8)), B01(p), B01(lyOn)); }
   // a build's first step -> 0, or why it can't (kern/city.cpp state())
-  footLow(t) { this.E.jobReset(); return this.E.footLow(this.tile.get(t.i + ',' + t.j), t.lowOff); }
-  footTall(m) { this.E.jobReset(); const r = this.job(m.recs), t = this.job(m.tapes); return this.E.footTall(r, m.recs.length / 5, t, m.cx, m.cz); }
+  footLow(t) { this.E.cityJobReset(); return this.E.cityFootLow(this.tile.get(t.i + ',' + t.j), t.lowOff); }
+  footTall(m) { this.E.cityJobReset(); const r = this.job(m.recs), t = this.job(m.tapes); return this.E.cityFootTall(r, m.recs.length / 5, t, m.cx, m.cz); }
   // the points whose ground it needs (x, z each): the layout's, the World's
-  points() { const { E } = this, at = (p, n) => new Float64Array(E.memory.buffer, p, n * 2).slice(); return { ly: at(E.lyPts(), E.lyN()), wp: at(E.wpPts(), E.wpN()) }; }
+  points() { const { E } = this, at = (p, n) => new Float64Array(E.memory.buffer, p, n * 2).slice(); return { ly: at(E.cityLyPts(), E.cityLyN()), wp: at(E.cityWpPts(), E.cityWpN()) }; }
   // its second -> its answer (kern/city.cpp build()), or why not
-  build(hy, hw) { const y = this.job(hy), w = this.job(hw), s = this.E.build(y, w); return s || this.read(); }
-  xJobs(n, each) { this.E.reset(); this.E.xBegin(n); for (let i = 0; i < n; i++) each(i); const rs = new Float64Array(this.E.memory.buffer, this.E.xEnd(), RS_KEYS.length), RS = {}; RS_KEYS.forEach((k, i) => { if (rs[i]) RS[k] = rs[i]; }); return [this.read(), RS]; }
+  build(hy, hw) { const y = this.job(hy), w = this.job(hw), s = this.E.cityBuild(y, w); if (s) return s; const r = this.read(); this.E.cityDone(0); return r; }
+  xJobs(n, each) { this.E.cityReset(); this.E.cityXBegin(n); for (let i = 0; i < n; i++) each(i); const rs = new Float64Array(this.E.memory.buffer, this.E.cityXEnd(), RS_KEYS.length), RS = {}; RS_KEYS.forEach((k, i) => { if (rs[i]) RS[k] = rs[i]; }); const r = this.read(); this.E.cityDone(1); return [r, RS]; }
   // the last job's answer, copied out; its buffers in this.tr
   read() {
-    const { E } = this, mem = E.memory.buffer, D = new Float64Array(mem, E.out(), E.outN()), tr = (this.tr = []); let i = 0, slab = null, so = SLAB;
+    const { E } = this, mem = E.memory.buffer, D = new Float64Array(mem, E.cityOut(), E.cityOutN()), tr = (this.tr = []); let i = 0, slab = null, so = SLAB;
     const arr = (T, p, n) => {
       const b = n * T.BYTES_PER_ELEMENT; if (b > SMALL) { const a = new T(mem, p, n).slice(); tr.push(a.buffer); return a; }
       if (so + b > SLAB) { slab = new ArrayBuffer(SLAB); so = 0; tr.push(slab); } const a = new T(slab, so, n); a.set(new T(mem, p, n)); so = (so + b + 7) & ~7; return a;

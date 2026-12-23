@@ -7,7 +7,7 @@
 //  - the same on the baked layout's surface, for a few roads (its chunks put in as they are needed)
 //  - the railways of the 2 km squares with the most of them (src/realBuildings.js buildRails)
 //  - the outer sea's depth map (src/tiles.js)
-export const nodeSuite = { files: ['kern/roads.h', 'kern/ground.cpp', 'vendor/kern/ground.js', 'src/roadWork.js', 'src/roadJobs.js', 'src/groundK.js', 'src/roads.js', 'src/roadBuild.js', 'src/realBuildings.js', 'src/tiles.js', 'tools/test/ref/roads.js', 'tools/test/ref/rails.js', 'tools/test/roadkern.js'] };
+export const nodeSuite = { files: ['kern/roads.h', 'kern/ground.cpp', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/roadWork.js', 'src/roadJobs.js', 'src/groundK.js', 'src/roads.js', 'src/roadBuild.js', 'src/realBuildings.js', 'src/tiles.js', 'tools/test/ref/roads.js', 'tools/test/ref/rails.js', 'tools/test/roadkern.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], N_TILES = +process.env.SKY_RK_N || 3;
 export function cases() { return PLACES.map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 40 : 10 })); }
 
