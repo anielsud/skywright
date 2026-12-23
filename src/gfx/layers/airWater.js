@@ -5,6 +5,7 @@
 //                    sails one instanced drawable
 //   traffic.pattern, a rig each (kern/movers.h): the near form's merged meshes and what spins on them, the far form's stand-in;
 //   traffic.heli     every piece's matrix comes from the module. The lamps: one points mesh, vehicle_lamp_low
+import { rendererStub } from '../canvasSize.js';
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
@@ -93,7 +94,6 @@ function lampsOf(ctx, nav) {
   ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: pts.renderOrder * 2, globalBlend: true });
   return { o: pts, mesh, mi, d, col, ver: -1, sent: new Map() };
 }
-const rendererStub = () => { const c = globalThis.document?.getElementById('c'); return { getDrawingBufferSize: (v) => v.set(c?.width || 1, c?.height || 1), getPixelRatio: () => (c && c.clientWidth ? c.width / c.clientWidth : 1) }; };
 function putP(ctx, Lp, name, v) { const p = Lp.sent.get(name); if (p && p.every((x, i) => x === v[i])) return; Lp.sent.set(name, v); ctx.gfx.setParam(Lp.mi, name, 'float4', v); }
 const _c = new THREE.Vector3(), _m = new THREE.Matrix4();
 // a rig: root's meshes a drawable or more each, each a piece of it, and its lamps

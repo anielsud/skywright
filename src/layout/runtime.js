@@ -126,7 +126,7 @@ export class Layout {
     // kern/stream.h); byNum: a chunk by its number there. The shaders' copy of what is covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
     this.U = { layBits: { value: new Uint32Array(WIN_U) }, layWin: { value: new THREE.Vector4(0, 0, S, 0) } }; /* (layWin: the window's corner (m), a chunk's size, WIN; 0 wide until the first chunk's drawn) */
-    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.rblocks = new Map(); this.rdirty = new Set(); this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
+    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.waterVer = 0; this.rblocks = new Map(); this.rdirty = new Set(); this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
     this.wallsOn = !(typeof location !== 'undefined' && /[?&]laywalls=0\b/.test(location.search || '')); /* (false: no retaining walls drawn or felt (?laywalls=0, to compare shots)) */
     this.place = !(typeof location !== 'undefined' && /[?&]layplace=0\b/.test(location.search || '')); // (false: what stands on the roads placed as before this (?layplace=0, to compare shots))
   }
@@ -362,7 +362,8 @@ export class Layout {
   /* a block's coarse surfaces, in one mesh: a group (a draw) per material for all of them, not per chunk (made again when one
      comes, goes or turns fine: update) */
   blockMesh(B) {
-    if (B.water) { this.group.remove(B.water); B.water.geometry.dispose(); B.water = null; }
+    if (B.water) { this.group.remove(B.water); B.water.geometry.dispose(); B.water = null; this.waterVer++; }
+    for (const c of B.cs) this.dropWater(c);
     const ss = [...B.cs].map((c) => c.d.coarse.surf); if (!ss.length) { for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } this.blocks.delete(B.k); this.sink?.block(B); return; }
     this.blockWater(B);
     this.sink?.block(B); for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } B.ms = []; this.blockWalls(B); /* (#642 P3: the core's draw side merges the surfaces and ribbons) */
@@ -380,8 +381,10 @@ export class Layout {
     let n = 0; for (const w of ws) n += w.dep.length;
     const P = new Float32Array(n * 3), D = new Float32Array(n); let o = 0; for (const w of ws) { P.set(w.pos, o * 3); D.set(w.dep, o); o += w.dep.length; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aDepth', new THREE.BufferAttribute(D, 1)); g.setIndex(new THREE.BufferAttribute(catIndex(ws.map((w) => [w.idx, w.dep.length])), 1)); sphereOver(g, ws.map((w) => w.pos));
-    const wm = drawLate(new THREE.Mesh(g, this.mats.water), WATER_ORDER); wm.name = 'layout water block ' + B.k; this.group.add(wm); B.water = wm;
+    const wm = drawLate(new THREE.Mesh(g, this.mats.water), WATER_ORDER); wm.name = 'layout water block ' + B.k; this.group.add(wm); B.water = wm; this.waterVer++;
   }
+  /* a chunk's own (fine) water let go; waterVer: the water's draw side (src/gfx/layers/water.js) takes up what came and went in the same frame */
+  dropWater(c) { if (!c.mesh?.children.length) return; for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear(); this.waterVer++; }
   show(c, level) {
     const d = c.d?.[level]; if (!d) return;
     /* (New mode in flight, #642 readiness 2: held by the core's draw side until what it draws there is drawable, the block
@@ -392,7 +395,7 @@ export class Layout {
        a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
     if (!this.sk.drawn(c.n)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c); else this.markDrawn(c, level); }
     if (!c.mesh) { c.mesh = new THREE.Group(); c.mesh.name = 'layout ' + c.L.ix + ',' + c.L.iz; } const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
-    for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear();
+    if (level !== 'coarse') this.dropWater(c); /* (turning coarse, its fine water stays till its block's has it: blockMesh. The sea is cut out under the chunk all the while) */
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
     // (draw.js drawBuffers, in the worker: the main thread only wraps its arrays)
     /* (a coarse surface goes into its block's one mesh, BLOCK chunks a side (blockMesh); a fine one is its own) */
@@ -401,7 +404,7 @@ export class Layout {
     else { if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk);
       if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */
     }
-    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = drawLate(new THREE.Mesh(wg, this.mats.water), WATER_ORDER); wm.name = 'layout water'; c.mesh.add(wm); }
+    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = drawLate(new THREE.Mesh(wg, this.mats.water), WATER_ORDER); wm.name = 'layout water'; c.mesh.add(wm); this.waterVer++; }
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
     this.sk.E.stShow(this.sk.p, c.n, level === 'fine' ? FINE : COARSE, this.fadeMake && !this.eager() && !STEP.on ? 1 : 0); c.gfStep = this.sk.E.stStep(this.sk.p, c.n);
@@ -514,7 +517,7 @@ export class Layout {
     const was = this.sk.drawn(c.n); if (this.byNum[c.n] === c) { this.sk.E.stDrop(this.sk.p, c.n); this.byNum[c.n] = null; }
     this.done = this.done.filter((r) => r.id !== c.k);
     if (c.railArr) { this.railsDirty(c); this.nearRails(c, true); }
-    for (const g of [c.mesh]) if (g) { for (const o of g.children) o.geometry.dispose(); g.removeFromParent(); }
+    this.dropWater(c); c.mesh?.removeFromParent();
     { const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK); if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk); }
     if (c.walls) { c.walls.geometry.dispose(); this.group.remove(c.walls); }
     this.sink?.drop(c);

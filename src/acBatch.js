@@ -267,7 +267,7 @@ export function batchAircraft(ac) {
     let b = buckets.get(k2); if (!b) buckets.set(k2, (b = { mat: p.mat, mode: p.mode, list: [], cast: false, recv: false, mask: o.layers.mask, inner: sh && !!o.userData.innerShadow }));
     b.cast ||= o.castShadow; b.recv ||= o.receiveShadow; b.list.push(x);
   }
-  const B = { root, batches: [], entries: [], draws: 0, meshes: 0, owned: [...new Set([...U.values()].filter((m) => !U.has(m)).concat(made))] };
+  const B = { root, batches: [], entries: [], moved: [], draws: 0, meshes: 0, owned: [...new Set([...U.values()].filter((m) => !U.has(m)).concat(made))] };
   for (const b of buckets.values()) {
     // (one mesh batched too: not a draw saved, but its program the batched one, shared with the rest, not a program of its own, #474)
     const mats = new Set(b.list.map((x) => x.mat)), per = mats.size > 1 ? b.mode : 'none';
@@ -304,9 +304,11 @@ export function batchAircraft(ac) {
 // (#469: a part unchanged for STILL looks is looked at every 4th frame, staggered, till it changes again; most of a plane
 // never moves on it. full: every part now, as after a part has broken off)
 const STILL = 30;
+// (B.moved: the parts whose pose or visibility changed since its drawer last took them, src/gfx/layers/vehicle.js; each once)
+const tell = (B, e) => { if (!e.told) { e.told = true; B.moved.push(e); } };
 export function syncBatch(B, full = false) {
   if (!B) return;
-  const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
+  const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert(); (B.at ||= new Float64Array(16)).set(root.matrixWorld.elements); /* (at: where the root was: everything under it stands so) */
   const E = B.entries, fr = (B.frame = (B.frame || 0) + 1);
   for (let k = E.length - 1; k >= 0; k--) {
     const e = E[k], o = e.o;
@@ -314,7 +316,7 @@ export function syncBatch(B, full = false) {
     let vis = true, under = false;
     for (let q = o; q; q = q.parent) { if (q === root) { under = true; break; } if (!q.visible) vis = false; }
     if (!under || o.material !== e.mat || o.geometry !== e.geo || o.geometry.attributes.position.version !== e.ver) { // changed underneath: it draws itself again
-      e.batch.setVisibleAt(e.id, false); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); continue;
+      e.batch.setVisibleAt(e.id, false); tell(B, e); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); continue;
     }
     // (only what changed: each write marks the batch's whole matrix texture for upload, and most of a plane never moves
     // on it, #469; a pose within 1e-6 of the last kept)
@@ -325,7 +327,7 @@ export function syncBatch(B, full = false) {
       for (let i = 0; i < 16; i++) if (!(Math.abs(a[i] - l[i]) <= 1e-6)) { same = false; break; }
       if (!same) { l.set(a); e.batch.setMatrixAt(e.id, _m); moved = true; }
     }
-    e.still = moved ? 0 : (e.still || 0) + 1;
+    if (moved) tell(B, e); e.still = moved ? 0 : (e.still || 0) + 1;
   }
 }
 

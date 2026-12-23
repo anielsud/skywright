@@ -6,12 +6,13 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { decodeFarCity, boxGeometry, reliefGeometry, ReliefBuild, facing, FAR_CITY } from '../../src/farCity.js';
+import { decodeFarCity, FAR_CITY } from '../../src/farCity.js';
+import { boxGeometry, reliefGeometry, ReliefBuild, facing } from './ref/farcity.js'; /* (kern/horizon.h makes the same: tools/test/horizonk.js) */
 import { readRec, LEVELS } from '../../src/cityBuild.js';
 import { farCityKey } from '../bake/farcityKey.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/farCity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farcity.js'], headless: true };
+export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farcity.js'], headless: true };
 export function cases() { return [{ id: 'far city nyc', cost: 3 }]; }
 
 export async function runCase() {

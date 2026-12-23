@@ -84,7 +84,7 @@ Same layer and records; what the second buildings port added and the traps it me
   tiles and the layer's uploads have all settled, the same in both modes. A child of an owner is kept if any of the
   parts asked for keeps it (`parity.py`: several parts of one owner shown together).
 - **Records per layout.** `CoreGeo` has a layout (`cityDraw.js LAYOUT`): `city` (a writer's), `sky` (a skyline block:
-  positions `f32x3` metres), `far` (the far city's `int16` positions and two colours), `unit` (a roof furniture unit
+  positions `f32x3` metres), `far` (the far city's `int16` x 4 positions and two colours, converted nowhere), `unit` (a roof furniture unit
   shape). The layer has the vertex layout and conversion of each (`LAYOUTS`).
 - **Each triangle's indices stored once (#642 city memory).** A tall group's index list is its levels list (the
   buildings a far group draws, tallest first; its own far copies written over it once made) and then its cells' lists,
@@ -124,9 +124,10 @@ Same layer and records; what the second buildings port added and the traps it me
   far level (`FURN_FAR`) is the second half of its unit mesh, chosen by draw range. Each instanced drawable needs
   its own material instance (the core requires it); with the global slots only its window values go per instance,
   and only when they change (`stats.furnParams`).
-- **The far city** builds raw arrays in New mode (`BoxBuild.geometry(raw)`, `reliefGen(..., raw)`) and makes core
-  records (`FarCity.mesh`). A record carries a `geometry` shim (`drawRange`, `setDrawRange`, `index.count`,
-  `userData.fo`) so `FarCity.update` and `facing` run unchanged. `far_city_low.mat` is Lambert with the face normal
+- **The far city** is `kern/horizon.h`: what draws what, which mesh is next, and the meshes whole, in the layout the
+  core takes (`far` below is sent as it is), with their cull pieces. `src/farCity.js` makes each a core record. A mesh
+  takes over from another only once it is in the core (`hzIn`), so nothing goes while its replacement uploads.
+  `far_city_low.mat` is Lambert with the face normal
   from screen derivatives (as three's `flatShading`); `interpolation: flat` would flatten the per-vertex fog too.
   It reads the global slots (`SG_GLOBALS 1`).
 - **From high up.** `World.highHide` hides the towns, then sinks and hides the far city, inside three's
@@ -253,7 +254,7 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
 
 - **Cull pieces, furniture blocks, the plain program, made with its output (#642 cull2).** A far set ('fa') is drawn as
   cull pieces: each far cell's main range by its near record's pieces (`FAR_CELL_PIECES`, not ranked meanwhile; a lone
-  far cell likewise); a far city mesh as cull pieces of 480 triangles in its own order (`FAR_PIECES`, pieces.js `runs`:
+  far cell likewise); a far city mesh as cull pieces of 480 triangles in its own order (kern/horizon.h `pieces`:
   its draw ranges by class and facing keep their meaning), sent again when the far city sinks; roof furniture in 64 m
   blocks (`FURN_BLOCKS`). A split geo's plain half draws with `facade_lean_p` (`LEAN_PLAIN`: no composed-code path in
   the vertex stage, 660 -> 563 SPIR-V instructions (at #711), 4 -> 2 texel fetches). The city's meshes declare uv1 over uv0's

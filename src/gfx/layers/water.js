@@ -13,8 +13,9 @@
 //                (outerTex, farMask: by their version) uploaded again when they change. The layout window's bits
 //                (layBits, 16 words) become a WIN x WIN R8 table (layCut), rewritten when a word changes.
 //                The layout's water meshes come and go as its chunks stream and change level (layout/runtime.js show,
-//                blockWater): every SCAN frames the layer looks through the layout's group for them (a few hundred
-//                objects, about 0.05 ms) and makes or drops their core meshes; each frame it copies their visibility.
+//                blockWater), and it counts it (waterVer): the layer then looks through the layout's group for them and makes or
+//                drops their core meshes, in the same frame (the sea is cut out under a chunk at once: a chunk's water
+//                taken up later was a hole in the sea till then); each frame it copies their visibility.
 // Draw order: ORDER.water (the game's WATER_ORDER: after the opaque world, before the ground).
 // Name: world.water, the Classic owner of the plane. Classic's world.shoreWater, the layout's water (inside
 // world.layout.group) and the lakes (inside world.towns.group) are drawn by this layer too.
@@ -29,7 +30,6 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.water';
-const SCAN = 10;
 const c3 = (c) => [c.r, c.g, c.b], v3 = (v) => [v.x, v.y, v.z];
 const NEAREST = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 
@@ -56,7 +56,7 @@ registerLayer({
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.waterMat || !world.water) throw new Error('no World water');
     const U = world.waterMat.userData.U;
-    const S = (ctx.water = { world, U, mis: new Map(), mats: new Map(), meshes: new Map(), m16: new Float32Array(16), outerVer: -1, outerSrc: null, maskVer: -1, maskSrc: null, laySig: '', wasOn: true, n: 0, ms: 0, frames: 0, scans: 0 });
+    const S = (ctx.water = { world, U, mis: new Map(), mats: new Map(), meshes: new Map(), m16: new Float32Array(16), outerVer: -1, outerSrc: null, maskVer: -1, maskSrc: null, laySig: '', wasOn: true, ms: 0, frames: 0, scans: 0 });
     // every program the game's water can use here, loaded up front (a layout or lake mesh may need one mid-flight)
     const reef = (U.reef.value ?? 0) > 0 ? '_reef' : '';
     for (const o of ['water_low' + reef, 'water_low_shore' + reef, 'water_low_vdepth' + reef, 'water_low_vdepth']) S.mats.set(o, null); /* (the last: a city's ponds, realBuildings.js POND, no reef) */
@@ -110,7 +110,7 @@ registerLayer({
 
   // the layout's water meshes (chunks' 'layout water', blocks' 'layout water block') and the lakes: made, dropped
   scan(ctx) {
-    const S = ctx.water, W = S.world, g = ctx.gfx, seen = new Set(); S.scans++;
+    const S = ctx.water, W = S.world, g = ctx.gfx, seen = new Set(); S.scans++; S.waterVer = W.layout?.waterVer; S.lakes = W.towns?.lakes;
     const add = (o) => { if (!o?.isMesh || !o.geometry?.attributes.aDepth) return; seen.add(o.geometry); if (!S.meshes.has(o.geometry)) S.meshes.set(o.geometry, this.track(ctx, o)); };
     for (const grp of [W.layout?.group, W.layout?.cliffGroup]) for (const o of grp?.children || []) { if (o.isMesh) { if (o.name.startsWith('layout water')) add(o); } else for (const k of o.children) if (k.name === 'layout water') add(k); }
     if (W.towns?.lakes) add(W.towns.lakes);
@@ -121,7 +121,7 @@ registerLayer({
 
   update(ctx) {
     const S = ctx.water, g = ctx.gfx, U = S.U, W = S.world, t0 = performance.now();
-    if (++S.n % SCAN === 0) this.scan(ctx);
+    if (S.waterVer !== W.layout?.waterVer || S.lakes !== W.towns?.lakes) this.scan(ctx);
     S.m16.set(W.water.matrixWorld.elements); g.xformList([S.plane.d], S.m16);
     // what the game shows of them (Layers.show still hides the whole layer)
     if (ctx.on) {

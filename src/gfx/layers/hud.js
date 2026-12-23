@@ -11,6 +11,7 @@
 //                draws last (the overlay channel) with the depth test off and the overlay's values, as renderHudOverlay
 // Its program is in OUTPUTS (the warm-up, src/gfx/LAYERS.md). Name: F.hud (the glass is part of Classic's
 // F.ac.root; the vehicle layer leaves ShaderMaterials out).
+import { rendererStub } from '../canvasSize.js';
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
@@ -25,7 +26,6 @@ export const ID = 'F.hud';
 const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const isHud = (o) => o.isMesh && o.material?.isShaderMaterial && !!o.material.uniforms?.uLad;
-const rendererStub = () => { const c = globalThis.document?.getElementById('c'); return { getDrawingBufferSize: (v) => v.set(c?.width || 1, c?.height || 1), getPixelRatio: () => (c && c.clientWidth ? c.width / c.clientWidth : 1) }; };
 
 // an R8 data texture (the ladder, the tape) or the canvas, mipmapped, in the core
 function tex(ctx, t) {

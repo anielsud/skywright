@@ -25,11 +25,11 @@ export class CoreAttr {
 // the build side's attributes per kind of geo (name, items a vertex), the layer's vertex layout for each (buildings.js):
 //   city  a writer's (MeshW): position Int16 (PQ a metre), normal Int8, uv Uint16 halves, color Uint8, atl Uint8, dmg Uint8
 //   sky   a far skyline block's (skyline.js skyMerge): the same, position Float32 metres about the block's middle
-//   far   the far city's (farCity.js BoxBuild / reliefGen): position Int16 (Q a metre), color Uint8, roof Uint8
+//   far   the far city's (kern/horizon.h): position Int16 (Q a metre), color Uint8, roof Uint8, as the core has them
 //   unit  a roof furniture unit shape (realCity.js furnGeo): position, normal, uv, fe Float32; fv Uint8
 export const LAYOUT = {
   city: [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['atl', 4], ['dmg', 1]],
-  far: [['position', 3], ['color', 3], ['roof', 3]],
+  far: [['position', 4], ['color', 4], ['roof', 4]],
   unit: [['position', 3], ['normal', 3], ['uv', 2], ['fv', 4], ['fe', 2]],
 };
 LAYOUT.sky = LAYOUT.city;

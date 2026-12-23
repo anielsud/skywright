@@ -13,6 +13,7 @@
 // Materials: gfx/materials/inst_std_low.mat (_mask: the cars, alpha test; _blend: the blobs; plain: the signals) and
 //   lamp_pts_low.mat (the lights). Frame-wide values from the core's global slots; per instance only what the three
 //   material holds, sent when it changes (groundKit.js set).
+import { canvasOf, pixelRatio } from '../canvasSize.js';
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
@@ -51,13 +52,26 @@ export function indexOf(g) {
 export function boxOf(g) { g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(0.5); return { center: [c.x, c.y, c.z], half: [h.x + 1e-3, h.y + 1e-3, h.z + 1e-3] }; }
 
 // a three material's values as inst_std_low's parameters and render state (one material instance)
+/* (asked every frame by many layers: when nothing it reads has changed since it last sent all of it (asSent), nothing is made or compared by name) */
+const ST = new Float64Array(28);
+function asSent(kit, mi, m, paint, instColor, vertexColors) {
+  const c = m.color, e = m.emissive, t = m.map, q = ST; let k = 0;
+  q[k++] = c ? c.r : 1; q[k++] = c ? c.g : 1; q[k++] = c ? c.b : 1; q[k++] = m.opacity ?? 1; q[k++] = e ? e.r : 0; q[k++] = e ? e.g : 0; q[k++] = e ? e.b : 0; q[k++] = m.emissiveIntensity ?? 1; q[k++] = m.roughness ?? 1; q[k++] = m.metalness ?? 0;
+  q[k++] = m.side; q[k++] = m.alphaTest || 0; q[k++] = (paint ? 1 : 0) + (instColor ? 2 : 0) + (vertexColors ? 4 : 0) + (m.toneMapped === false ? 8 : 0) + (m.fog === false ? 16 : 0) + (m.depthWrite === false ? 32 : 0) + (m.depthTest === false ? 64 : 0) + (m.polygonOffset ? 128 : 0);
+  q[k++] = m.polygonOffsetFactor || 0; q[k++] = m.polygonOffsetUnits || 0;
+  if (t) { q[k++] = t.id; q[k++] = t.version; if (t.matrixAutoUpdate) { q[k++] = t.offset.x; q[k++] = t.offset.y; q[k++] = t.repeat.x; q[k++] = t.repeat.y; q[k++] = t.rotation; } else { const a = t.matrix.elements; q[k++] = a[0]; q[k++] = a[4]; q[k++] = a[6]; q[k++] = a[7]; q[k++] = 0; } } else { q[k++] = -1; q[k++] = 0; q[k++] = 0; q[k++] = 0; q[k++] = 0; q[k++] = 0; q[k++] = 0; }
+  const r = m.roughnessMap || m.metalnessMap, i = m.emissiveMap; q[k++] = r ? r.id : -1; q[k++] = r ? r.version : 0; q[k++] = i ? i.id : -1; q[k++] = i ? i.version : 0;
+  const S = kit.sentOf(mi), o = S.get('std'); if (!o) return false; for (let j = 0; j < k; j++) if (o[j] !== q[j]) return false; return true;
+}
 export function stdParams(kit, mi, m, white, { paint = false, instColor = false, vertexColors = !!m.vertexColors } = {}) {
+  if (asSent(kit, mi, m, paint, instColor, vertexColors)) return; const now = ST.slice(); let all = true;
   const g = kit.gfx, lit = !!m.isMeshStandardMaterial, c = m.color || new THREE.Color(1, 1, 1), e = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
   const map = m.map || null, rm = m.roughnessMap || m.metalnessMap || null, em = m.emissiveMap || null;
   const sent = kit.sentOf(mi);
-  if ((!map || !kit.bind(mi, 'map', map)) && sent.get('map') !== 'w') { g.setTexture(mi, 'map', white, SAMPLER.make()); sent.set('map', 'w'); }
-  if ((!rm || !kit.bind(mi, 'rmMap', rm)) && sent.get('rmMap') !== 'w') { g.setTexture(mi, 'rmMap', white, SAMPLER.make()); sent.set('rmMap', 'w'); }
-  if ((!em || !kit.bind(mi, 'emMap', em)) && sent.get('emMap') !== 'w') { g.setTexture(mi, 'emMap', white, SAMPLER.make()); sent.set('emMap', 'w'); }
+  if ((!map || !(kit.bind(mi, 'map', map) || (all = false))) && sent.get('map') !== 'w') { g.setTexture(mi, 'map', white, SAMPLER.make()); sent.set('map', 'w'); }
+  if ((!rm || !(kit.bind(mi, 'rmMap', rm) || (all = false))) && sent.get('rmMap') !== 'w') { g.setTexture(mi, 'rmMap', white, SAMPLER.make()); sent.set('rmMap', 'w'); }
+  if ((!em || !(kit.bind(mi, 'emMap', em) || (all = false))) && sent.get('emMap') !== 'w') { g.setTexture(mi, 'emMap', white, SAMPLER.make()); sent.set('emMap', 'w'); }
+  if (all) sent.set('std', now); else sent.delete('std'); /* (a picture still on its way: asked again) */
   let uvT = [1, 1, 0, 0]; if (map) { if (map.matrixAutoUpdate) map.updateMatrix(); const e = map.matrix.elements; uvT = [e[0], e[4], e[6], e[7]]; } /* (three's mapTransform; no rotation here) */
   kit.set(mi, [['diffuse', [c.r, c.g, c.b, m.opacity ?? 1]], ['emissive', [e.r, e.g, e.b]], ['pbr', [lit ? m.roughness ?? 1 : 1, lit ? m.metalness ?? 0 : 0, 0, 0]],
     ['uvT', uvT], ['fl3', [em ? 1 : 0, 0, 0, 0]], ['fl', [lit ? 1 : 0, map ? 1 : 0, rm && lit ? 1 : 0, paint ? 1 : 0]], ['fl2', [m.toneMapped === false ? 0 : 1, m.fog === false ? 0 : 1, vertexColors ? 1 : 0, instColor ? 1 : 0]]]);
@@ -172,7 +186,7 @@ function lightsBuild(ctx, V) {
   T.lights = { mesh, mi, d, n: -1 };
 }
 export function lampParams(kit, mi, m, extra = {}) {
-  const c = globalThis.document?.getElementById('c'), pr = c && c.clientWidth ? c.width / c.clientWidth : 1, col = m.color;
+  const c = canvasOf(), pr = pixelRatio(), col = m.color;
   kit.set(mi, [['pts', [m.size * PTS.k, m.sizeAttenuation === false ? 0 : 1, m.opacity ?? 1, m.fog === false ? 0 : 1]], ['pts2', [(c?.height || 2) / 2, pr, extra.dim ? 1 : 0, 0]], ['color', [col.r, col.g, col.b]]]);
 }
 

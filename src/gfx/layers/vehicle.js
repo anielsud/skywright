@@ -25,6 +25,7 @@
 // run once on three's own physical shader text, harvest() below: the uniform objects are the live ones, shared with the
 // game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
 // Name: F.ac.root, the Classic owner.
+import { rendererStub } from '../canvasSize.js';
 import { drawnTexels } from '../../materialMerge.js';
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
@@ -378,7 +379,7 @@ export function frameParams(ctx, I) {
   const U = I.U, f = I.f, m = I.m, c = m.color;
   if (c) put(ctx, I, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]); /* (animated: a rotor disc's opacity) */
   put(ctx, I, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief ? 1 : 0, f.heat ? 1 : 0]);
-  if (f.heat) {
+  if (f.heat && (U.uHeatC.value > 150 || !I.cool)) { I.cool = U.uHeatC.value <= 150; /* (cool: nothing glows at or below it, vehicle_low.mat: its numbers sent once, not every frame) */
     const fw = U.uHeatFwd.value, ax = U.uHeatAxis.value, no = U.uHeatNose.value;
     put(ctx, I, 'heatA', 'float4', [fw.x, fw.y, fw.z, U.uHeatLen.value]); put(ctx, I, 'heatB', 'float4', [ax.x, ax.y, ax.z, U.uHeatC.value]); put(ctx, I, 'heatC', 'float4', [no.x, no.y, no.z, U.uHeatAmb.value]);
   }
@@ -386,11 +387,6 @@ export function frameParams(ctx, I) {
   if (f.nav) put(ctx, I, 'nav', 'float4', [U.navTime.value, U.navNight.value, 0, 0]);
 }
 
-// what three's draw-time hooks read from the renderer (navLights.js tick, planeMaterials.js tickFx)
-function rendererStub() {
-  const c = globalThis.document?.getElementById('c');
-  return { getDrawingBufferSize: (v) => v.set(c?.width || 1, c?.height || 1), getPixelRatio: () => (c && c.clientWidth ? c.width / c.clientWidth : 1) };
-}
 
 // ---------------- the lean family (#642 vehicle lean adopt) ----------------
 /* What a three material draws with on the lean family (gfx/materials/vehicle_lean.mat), or null (today's programs): the
@@ -546,7 +542,9 @@ function heatParams(ctx, I) {
 }
 /* what the bake took from a material (drawVehicle: a change of any of them is a rebuild) */
 const snapOf = (m, kind) => [m.color?.r, m.color?.g, m.color?.b, kind === 'lean_unlit' ? 0 : m.opacity, /* (an unlit part's opacity is a parameter, not baked) */ m.roughness, m.metalness, m.clearcoat, m.clearcoatRoughness, m.emissive?.r, m.emissive?.g, m.emissive?.b, m.emissiveIntensity, harvest(m).U.uGrime?.value];
-const sameSnap = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+/* (the same, looked at every frame: nothing made) */
+const asBaked = (s, m, kind) => { const c = m.color, e = m.emissive; return s[0] === c?.r && s[1] === c?.g && s[2] === c?.b && s[3] === (kind === 'lean_unlit' ? 0 : m.opacity) && s[4] === m.roughness && s[5] === m.metalness && s[6] === m.clearcoat && s[7] === m.clearcoatRoughness
+  && s[8] === e?.r && s[9] === e?.g && s[10] === e?.b && s[11] === m.emissiveIntensity && s[12] === harvest(m).U.uGrime?.value; };
 /* the paint bake of one batch: in compiled code at once (vehicleK.js), else its JavaScript in steps (leanSource, vehicleLean.js
    bakeSteps: the same vertices and triangles, tools/test/vehiclek.js) */
 export function* leanBakeOf(m, g, ranges, full, lod, opts) {
@@ -773,7 +771,7 @@ function build(ctx, ac, hangar = null) {
   out.evictable = new Set(B.entries.map((e) => e.o)); /* (what the batches drew: one of these back on its own is an eviction) */
   // the part table: one for the vehicle (rows of PER_ROW records of REC texels)
   const h = Math.max(1, Math.ceil(row / PER_ROW)), w = Math.min(row, PER_ROW) * REC || REC;
-  out.tw = w; out.th = h; out.table = new Float32Array(w * h * 4); out.last = new Float32Array(w * h * 4).fill(NaN);
+  out.tw = w; out.th = h; out.table = new Float32Array(w * h * 4); out.fresh = true;
   out.tableId = ctx.texture({ width: w, height: h, format: 'rgba32f' });
   for (const it of out.items) for (const x of [it.I, ...(it.lean ? it.lean.Is : [])]) if (x) ctx.gfx.setTexture(x.mi, 'parts', out.tableId, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
   out.m16 = new Float32Array(16 * out.items.reduce((s, it) => s + it.ds.length + (it.lean ? it.lean.ds.length + (it.lean.heatD ? 1 : 0) : 0) + (it.fallD ? 1 : 0), 0));
@@ -946,6 +944,11 @@ function solo(ctx, b, o, livMax) {
 // hangar's options ({ on, sig }): every mesh not in a batch is drawn by itself, looked for at once when sig (what the
 // hangar built last) changes, and dropped when an edit takes it away (the flight's way would leave a stale one: there a
 // vehicle is only ever made again whole)
+// a part's row of the table; returns whether it changed
+export function partRow(b, it, id) {
+  const part = it.base + id, o = ((part % PER_ROW) * REC + Math.floor(part / PER_ROW) * b.tw) * 4, q = it.batch._instanceInfo[id], on = q?.visible && q?.active, M = it.batch._matricesTexture.image.data, T = b.table; let ch = false;
+  for (let k = 0; k < 16; k++) { const v = on ? M[id * 16 + k] : 0; if (T[o + k] !== v) { T[o + k] = v; ch = true; } } return ch;
+}
 export function drawVehicle(ctx, ac, camera, hangar = null) {
   const V = S0(ctx), g = ctx.gfx, F = ctx.flight;
   let b = V.built;
@@ -954,44 +957,40 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   if (!b) return;
   const root = ac.root, on = ctx.on && shown(root) && (!hangar || hangar.on !== false), camMask = camera?.layers?.mask ?? 1;
   if (b.leanQ?.length) leanStep(ctx, b);
-  // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part
-  const T = b.table; let changed = false;
-  for (const it of b.items) {
-    const md = it.batch._matricesTexture.image.data, info = it.batch._instanceInfo;
-    for (const r of it.ranges) {
-      const o = ((r.part % PER_ROW) * REC + Math.floor(r.part / PER_ROW) * b.tw) * 4, vis = info[r.id]?.visible && info[r.id]?.active;
-      for (let k = 0; k < 16; k++) { const v = vis ? md[r.id * 16 + k] : 0; T[o + k] = v; if (!(b.last[o + k] === v)) changed = true; }
-    }
-  }
-  if (changed) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); b.last.set(T); V.uploads++; V.bytes += T.byteLength; }
+  // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part: the parts it moved since the last frame
+  const T = b.table, mv = b.B.moved || [], n0 = mv.length;
+  if (b.fresh) { b.fresh = false; for (const it of b.items) for (const r of it.ranges) partRow(b, it, r.id); g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; }
+  else if (n0) { let any = false; for (const e of mv) { const it = b.itemOf.get(e.batch); if (it && partRow(b, it, e.id)) any = true; } if (any) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; } }
+  for (const e of mv) e.told = false; mv.length = 0;
   // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
-  root.updateMatrixWorld(); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
-  const ds = [], vis = []; let k = 0;
+  /* (everything under the root stands where syncBatch put it, unless the root moved since) */
+  root.updateWorldMatrix(true, false); if (hangar || !b.B.at || !root.matrixWorld.elements.every((v, i) => v === b.B.at[i])) root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
+  const ds = b.dl ||= [], vis = b.vl ||= []; ds.length = vis.length = 0; let k = 0;
+  const RM = F32(rm.elements), look = !!hangar || (V.frames & 7) === 0; /* (RM: once, as the record has it: a copy from a plain array for each drawable was half of this function) */
   for (const it of b.items) {
     const bv = on && it.batch.visible && (it.batch.layers.mask & camMask) !== 0;
     /* (#642 vehicle lean adopt: the lean drawing, or today's; #642 vehicles rest: past Mach 1 the heat glow's own pass over it) */
     const L = it.lean, leanOn = !!L, hot = !!L?.heatD && L.heat.value > 150;
-    if (L && !sameSnap(L.snap, snapOf(it.batch.material, L.kind))) b.stale = true; /* (a colour or finish the bake took changed: made again next frame) */
+    if (L && look && !asBaked(L.snap, it.batch.material, L.kind)) b.stale = true; /* (a colour or finish the bake took changed: made again next frame) */
     it.ds.forEach((d, j) => {
       if (it.ds.length > 1) { const r = it.ranges[j]; P.fromArray(it.batch._matricesTexture.image.data, r.id * 16); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
-      else b.m16.set(rm.elements, k * 16);
+      else b.m16.set(RM, k * 16);
       ds.push(d); vis.push(bv && !leanOn && (it.ds.length === 1 || !!it.batch._instanceInfo[it.ranges[j].id]?.visible)); k++;
     });
-    if (L) for (const p of L.ds) { b.m16.set(rm.elements, k * 16); ds.push(p.d); vis.push(bv && leanOn && p.n > 0); k++; }
-    if (L?.heatD) { b.m16.set(rm.elements, k * 16); ds.push(L.heatD.d); vis.push(bv && hot && L.heatD.n > 0); k++; if (hot) heatParams(ctx, L.heatD.I); }
-    if (it.fallD) { b.m16.set(rm.elements, k * 16); ds.push(it.fallD.d); vis.push(bv && leanOn && it.fallD.n > 0); k++; }
+    if (L) for (const p of L.ds) { b.m16.set(RM, k * 16); ds.push(p.d); vis.push(bv && leanOn && p.n > 0); k++; }
+    if (L?.heatD) { b.m16.set(RM, k * 16); ds.push(L.heatD.d); vis.push(bv && hot && L.heatD.n > 0); k++; if (hot) heatParams(ctx, L.heatD.I); }
+    if (it.fallD) { b.m16.set(RM, k * 16); ds.push(it.fallD.d); vis.push(bv && leanOn && it.fallD.n > 0); k++; }
     if (it.I) { frameParams(ctx, it.I); texWatch(ctx, it.I); }
     if (L) { for (const x of L.Is) texWatch(ctx, x); leanFrame(ctx, L, it.batch.material); }
   }
   g.xformList(ds, b.m16.subarray(0, k * 16));
-  g.visibility(ds, vis);
+  if (!b.seen || b.seen.length !== vis.length || b.seen.some((v, i) => v !== vis[i])) { g.visibility(ds, vis); b.seen = vis.slice(); }
   /* (VEH_LOD: the chase view's index while its error is under a fraction of a pixel) */
   if (!hangar) { const want = lodWanted(camera, _rp.setFromMatrixPosition(rm), b.lod);
     if (want !== b.lod) { b.lod = want; for (const it of b.items) if (it.lodN && it.ds.length <= 1) { it.lod = want; if (it.ds.length) g.drawRange(it.ds[0], want ? it.fullN : 0, want ? it.lodN : it.fullN);
       for (const p of [...(it.lean ? it.lean.ds : []), ...(it.lean?.heatD ? [it.lean.heatD] : []), ...(it.fallD ? [it.fallD] : [])]) { const r = want && p.lod ? p.lod : p.full; p.n = r[1]; if (r[1]) g.drawRange(p.d, r[0], r[1]); } } } }
   // evicted meshes: acBatch.js gave them back their layers; each draws itself (its own pose and visibility)
-  const live = new Set(b.B.entries.map((e) => e.o));
-  if ((V.frames & 7) === 0 || (hangar && b.sig !== hangar.sig)) { /* (the hangar: also at once when its meshes changed, hangar.sig: an edit made them again) */
+  if ((V.frames & 7) === 0 || (hangar && b.sig !== hangar.sig)) { const live = new Set(b.B.entries.map((e) => e.o)); /* (the hangar: also at once when its meshes changed, hangar.sig: an edit made them again) */
     const lm = hangar ? hangarLivMax(b, root, live, hangar.sig) : undefined; if (hangar) b.sig = hangar.sig;
     root.traverse((o) => {
       /* (an evicted mesh, or one acBatch.js never takes: clipped gear struts, the rotor and prop discs; not the crew, a
@@ -1016,7 +1015,7 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   }
   for (const [o, s] of b.solo) {
     if (hangar && !under(o, root)) { dropSolo(ctx, b, o, s); continue; } /* (the hangar: a mesh an edit took away) */
-    if (o.material !== s.mat || o.geometry !== s.geo || (s.lean && (attrVers(s.geo) !== s.vers || !sameSnap(s.lean.snap, snapOf(o.material, s.lean.kind))))) { dropAny(ctx, b, o, s); b.solo.set(o, (s.piece && piece(ctx, b, o)) || solo(ctx, b, o, hangar ? b.lm : undefined)); } /* (a lean record: its geometry or a colour it baked changed) */
+    if (o.material !== s.mat || o.geometry !== s.geo || (s.lean && (attrVers(s.geo) !== s.vers || !asBaked(s.lean.snap, o.material, s.lean.kind)))) { dropAny(ctx, b, o, s); b.solo.set(o, (s.piece && piece(ctx, b, o)) || solo(ctx, b, o, hangar ? b.lm : undefined)); } /* (a lean record: its geometry or a colour it baked changed) */
     const sv = b.solo.get(o), v = (b.debris?.has(o) ? ctx.on : on) && shown(o) && (o.layers.mask & camMask) !== 0; /* (a break-up piece: not the root's, which a wreck hides) */
     for (const d of soloDs(sv)) g.xformList([d], F32(o.matrixWorld.elements));
     if (v !== sv.vis) { sv.vis = v; const dl = soloDs(sv); g.visibility(dl, dl.map((d) => v && !(sv.lean && sv.lean.ds.some((p) => p.d === d && !p.n)))); }
