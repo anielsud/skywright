@@ -12,6 +12,7 @@ import { tubeOf } from './tubeFast.js';
 import { clip, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { named } from './named.js';
+import { setLook } from './matLook.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
@@ -408,38 +409,13 @@ function fdAtlasTextures() {
   const emi = tex(ce, true); emi.repeat.set(2, 1); // (the emissive map covers the left half only)
   return { map: tex(ca, true), emi, rm: tex(small, false) };
 }
-// The deck's surface grain, in the shader (crew.js's crewPatch does the same for the crew): a value-noise height field at
-// the surface's own scale bumps the normal and breaks up colour and roughness, so no surface reads as a flat colour. How
-// strong and how coarse comes from the roughness map's red and blue (or `fixed` [strength, coarseness]); a slower noise
-// mottles everything a little, as light does across real panels.
-const FD_GLSL = /* glsl */`varying vec3 vFdP;
-  float fdH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-  float fdN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(fdH(i), fdH(i + vec3(1,0,0)), f.x), mix(fdH(i + vec3(0,1,0)), fdH(i + vec3(1,1,0)), f.x), f.y), mix(mix(fdH(i + vec3(0,0,1)), fdH(i + vec3(1,0,1)), f.x), mix(fdH(i + vec3(0,1,1)), fdH(i + vec3(1,1,1)), f.x), f.y), f.z); }
-  vec3 fdBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
-    vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * n - k * g); }`;
-function fdPatch(m, fixed, extra = '') {
-  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFdP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFdP = position;');
-    const cls = fixed ? `vec4 fdC = vec4(${fixed[0].toFixed(3)}, 0.0, ${fixed[1].toFixed(3)}, 0.0);` : 'vec4 fdC = texture2D(roughnessMap, vRoughnessMapUv);';
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FD_GLSL)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        ${cls} float fdGs = fdC.r, fdSc = fdC.b, fdF = mix(900.0, 75.0, fdSc);
-        float fdFw = clamp(length(fwidth(vFdP)) * fdF * 0.7, 0.0, 1.0);
-        float fdN1 = fdN(vFdP * fdF), fdN2 = fdN(vFdP * fdF * 2.3 + 3.7), fdLo = fdN(vFdP * 2.2), fdMid = fdN(vFdP * 14.0 + 1.3);
-        float fdHt = mix((fdN1 - 0.5) + (fdN2 - 0.5) * 0.5, 0.0, fdFw);
-        diffuseColor.rgb *= 1.0 + (fdLo - 0.5) * 0.14 + (fdMid - 0.5) * 0.08 + fdHt * 0.22 * fdGs; ${extra}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor * (1.0 + (fdMid - 0.5) * 0.45 + fdHt * 0.35 * fdGs), 0.04, 1.0);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = fdBump(normal, -vViewPosition, fdHt, fdGs * mix(0.00035, 0.0016, fdSc));');
-  };
-  m.customProgramCacheKey = () => 'fd-' + (fixed ? fixed.join('-') : 'atlas');
-  return m;
-}
-export const fdMat = named('detail.fdMat', () => { const t = fdAtlasTextures(); return fdPatch(new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emi, emissive: 0xffffff, emissiveIntensity: 0.95, roughnessMap: t.rm, roughness: 1, metalness: 0 })); });
+// (the deck's surface grain, a value noise over the position, isn't drawn by the render core: it has no trait for it)
+const deck = (m, fixed) => setLook(m, 'fd-' + (fixed ? fixed.join('-') : 'atlas'), [FOG]);
+export const fdMat = named('detail.fdMat', () => { const t = fdAtlasTextures(); return deck(new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emi, emissive: 0xffffff, emissiveIntensity: 0.95, roughnessMap: t.rm, roughness: 1, metalness: 0 })); });
 // glass over the displays: a black, glossy layer added on top (only its reflection shows)
 export const fdGlassMat = named('detail.fdGlassMat', () => new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.06, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 1.8 }));
 // the lining inside the skin (seen from inside: back faces), a mid grey (the photos' deck reads dark round its bright windows), with the same grain
-export const fdLinerMat = named('detail.fdLinerMat', () => fdPatch(new THREE.MeshStandardMaterial({ color: 0x6d757c, roughness: 0.86, side: THREE.BackSide }), [0.4, 0.08], 'diffuseColor.rgb *= 0.55 + 0.45 * clamp((vFdP.y + 0.1) / 1.1, 0.0, 1.0) * clamp((vFdP.z + 3.6) / 1.2, 0.35, 1.0);')); // (shade baked by height and depth: darker low down and far forward, under the panel)
+export const fdLinerMat = named('detail.fdLinerMat', () => deck(new THREE.MeshStandardMaterial({ color: 0x6d757c, roughness: 0.86, side: THREE.BackSide }), [0.4, 0.08]));
 
 // ---------- small fittings: greenhouse nose, electric fan motor, landing and position lights, pylon ----------
 

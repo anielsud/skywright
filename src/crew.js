@@ -15,6 +15,7 @@ import { bodyReady, poseBody } from './body.js';
 import { Rig } from './crewK.js';
 export { setRefit, solvedPostures } from './crewK.js';
 import { FOG } from './shaders.js';
+import { setLook } from './matLook.js';
 const LIP_BONES = /^oris/; // the mouth's ring muscle in the body mesh's skeleton: its skin is the lips
 // Helmet models (assets/people/helmets.*, made by tools/people/helmets.py from three Sketchfab models): unit width, facing
 // -Z, centred on their eye point; parts by role (shell, accent, visor, liner, rubber, metal, baked colours). Without them
@@ -40,41 +41,10 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // Fine surface detail (cloth weave, skin pores, hair strands) is a procedural bump computed from the REST position of
 // each vertex (before skinning), so it stays put on the body as the limbs move instead of swimming through the cloth.
 let _mats = null;
-const BUMP_GLSL = /* glsl */`
-  varying vec3 vRest; varying vec3 vRestN;
-  float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-  float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
-  vec3 crewBump(vec3 n, vec3 viewPos, float h, float k) { // screen-space bump from a scalar height field (k: strength)
-    vec3 dpx = dFdx(viewPos), dpy = dFdy(viewPos); float dhx = dFdx(h), dhy = dFdy(h);
-    vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1);
-    vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * n - k * g);
-  }`;
-const CREW_FIELD = {
-  // jersey knit: fine crossed ribs plus a soft low-frequency drape (both fade out when smaller than a pixel)
-  fabric: 'float fw = length(fwidth(vRest)) * 700.0; float rib = sin(vRest.y * 1400.0 + sin(vRest.x * 900.0) * 1.2) * sin(vRest.x * 1300.0 + vRest.z * 1300.0); float h = mix(rib * 0.3, 0.0, clamp(fw, 0.0, 1.0)) + (vn(vRest * 38.0) - 0.5) * 1.2 + (vn(vRest * 9.0) - 0.5) * 1.6; float k = 0.0008;',
-  skin: 'float h = (vn(vRest * 520.0) - 0.5) * 0.25 + (vn(vRest * 90.0) - 0.5) * 0.25; float k = 0.00028;',
-  rubber: 'float h = (vn(vRest * 300.0) - 0.5) * 1.0 + (vn(vRest * 30.0) - 0.5) * 1.2; float k = 0.0007;',
-  hair: 'float fwh = clamp(length(fwidth(vRest)) * 1500.0, 0.0, 1.0); float h = mix(sin(vRest.x * 2600.0 + vn(vRest * 70.0) * 8.0) * 0.35, 0.0, fwh) + (vn(vRest * vec3(18.0, 30.0, 12.0)) - 0.5) * 1.6; float k = 0.0009;',
-  paint: 'float h = (vn(vRest * 900.0) - 0.5) * 0.15; float k = 0.0004;', // orange peel
-};
-const CREW_KINDS = Object.keys(CREW_FIELD);
-// Every kind's bump goes into the one shader, picked by the uCrewK uniform (one branch per draw): the kinds that share
-// their material set-up (fabric and hair: sheen; paint and rubber: clearcoat) share a program instead of one each.
-const crewPick = (f) => CREW_KINDS.map((k, i) => `${i ? 'else ' : ''}if (uCrewK < ${i}.5) { ${f(k)} }`).join('\n');
+const CREW_KINDS = ['fabric', 'skin', 'rubber', 'hair', 'paint']; // (uCrewK: whose bump the crew's program draws, crew_low.mat)
 function crewPatch(m, kind) {
   const K = { value: CREW_KINDS.indexOf(kind) };
-  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
-    sh.uniforms.uCrewK = K;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying vec3 vRestN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCrewK;\n' + BUMP_GLSL)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${crewPick((k) => `${CREW_FIELD[k]} normal = crewBump(normal, -vViewPosition, h, k);`)}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      if (abs(uCrewK - ${CREW_KINDS.indexOf('skin')}.0) < 0.5) diffuseColor.rgb *= vec3(1.0) + (vn(vRest * 28.0) - 0.5) * vec3(0.1, 0.16, 0.16) - (vn(vRest * 7.0) - 0.5) * vec3(-0.04, 0.05, 0.06);`); // blotchy warmth (skin)
-  };
-  m.customProgramCacheKey = () => 'crew2';
+  setLook(m, 'crew2', [FOG, { uCrewK: K }]);
   return m;
 }
 // (#474: the kinds with a crewPatch all one program, not three: sheen and clearcoat each on in all of them, where a
@@ -104,15 +74,8 @@ function clearMaterial() {
   const mats = crewMaterials(); if (mats.clear) return mats.clear;
   const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.06, clearcoat: 1, clearcoatRoughness: 0.02,
     envMapIntensity: 1.5, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  m.onBeforeCompile = (sh) => {
-    THREE.Material.prototype.onBeforeCompile.call(m, sh); // (the shared fog uniforms)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
-      float fres = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 4.0);
-      float ga = mix(diffuseColor.a, 0.85, fres);
-      gl_FragColor = vec4(totalDiffuse * ga + max(outgoingLight - totalDiffuse, 0.0), ga);`)
-      .replace('#include <fog_fragment>', 'vec3 preFog = gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb = mix(preFog, gl_FragColor.rgb, gl_FragColor.a);');
-  };
-  m.customProgramCacheKey = () => 'crew-clear'; m.name = 'crew_clear';
+  setLook(m, 'crew-clear', [FOG]);
+  m.name = 'crew_clear';
   return (mats.clear = m);
 }
 // The gold film's colour: a layer that multiplies whatever is behind it (the face, the sky) by its colour, drawn before
@@ -128,7 +91,7 @@ function goldFilmMaterial() {
 function tintMaterial() {
   const mats = crewMaterials(); if (mats.tint) return mats.tint;
   const m = clearMaterial().clone(); Object.assign(m, { roughness: 0.04, metalness: 0.95, opacity: 0.25, envMapIntensity: 2.2 });
-  m.onBeforeCompile = clearMaterial().onBeforeCompile; m.customProgramCacheKey = () => 'crew-tint'; m.name = 'crew_tint';
+  setLook(m, 'crew-tint', [FOG]); m.name = 'crew_tint';
   return (mats.tint = m);
 }
 

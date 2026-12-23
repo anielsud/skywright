@@ -33,7 +33,7 @@ export function buildRoadMeshes(w, net) {
   // embankment skirts: the ground the physics sees just off the road (World.sampleGrid), drawn with the terrain's own
   // material where the baked grid is too coarse to show it (only there)
   const skirtMat = new THREE.MeshStandardMaterial({ roughness: w.patchMat.roughness, metalness: 0 }); // (not clone(): that JSON-copies userData, the terrain textures)
-  Object.assign(skirtMat, { onBeforeCompile: w.patchMat.onBeforeCompile, defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  skirtMat.look = w.patchMat.look; Object.assign(skirtMat, { defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   // (a bridge's abutment or pier standing on another way's carriageway or over a tube (a carriageway's bridge starting over the
   // other's tunnel carried out under it, layout/tubes.js underRoads, #358): none there, the deck's end on the tube's cover)
   // (every road's footprint on the ground (and a railway's on its bed, OpenStreetMap's: no pier on its track, #358) by FG m

@@ -44,26 +44,3 @@ export function loadMoonTexture() {
 
 // Sky-dome chunk (src/sky.js): the disc (texture, phase terminator, a hint of earthshine on the dark side) and a soft
 // glow around it. Needs the sky dome's `space` uniform declared first. Sets moonMask (1 on the disc) for the stars.
-export const MOON_GLSL = /* glsl */`
-  uniform vec3 moonDir; uniform vec3 moonLit; uniform vec3 moonCol; uniform vec3 moonGlow; uniform vec3 moonSky; uniform float moonR; uniform sampler2D moonTex;
-  float moonMask = 0.0;
-  vec3 moonDisc(vec3 d) {
-    float cm = dot(d, moonDir);
-    if (cm < 0.9) return vec3(0.0);
-    vec3 rt = normalize(cross(moonDir, abs(moonDir.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), up = cross(rt, moonDir);
-    vec2 q = vec2(dot(d, rt), dot(d, up)) / moonR;
-    float ang = acos(clamp(cm, -1.0, 1.0)) / moonR; // in moon radii
-    float r = length(q), aa = max(fwidth(r), 0.002);
-    float m = smoothstep(1.0, 1.0 - aa * 1.5, r);
-    // aureole: a little glow in the air around a bright moon (more in haze)
-    vec3 c = moonGlow * (exp(-max(ang - 1.0, 0.0) * 1.2) * 0.12 + exp(-ang * 0.2) * 0.3 + exp(-ang * 0.05) * 0.07) * (1.0 - m) * smoothstep(0.9, 0.98, cm) * (1.0 - space); // (no air, no halo: space.js)
-    if (m > 0.0) {
-      moonMask = m;
-      vec3 n = q.x * rt + q.y * up - sqrt(max(0.0, 1.0 - r * r)) * moonDir;
-      float mu0 = dot(n, moonLit), mu = sqrt(max(0.0, 1.0 - r * r));
-      float lit = smoothstep(-0.02, 0.05, mu0) * clamp(2.0 * max(mu0, 0.0) / (max(mu0, 0.0) + mu + 1e-3), 0.0, 1.25); // Lommel-Seeliger: a full moon is flat, not a ball
-      float alb = texture2D(moonTex, q * 0.5 + 0.5).g;
-      c += moonCol * m * (alb * (lit * 1.6 + 0.006) + 0.0015);
-    }
-    return c;
-  }`;

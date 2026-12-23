@@ -17,28 +17,22 @@ class Pool {
 
 export class Effects {
   // world: whose module they live in (its destruction makes dust and fires in them)
-  constructor(scene, { flash = true, world = null } = {}) {
-    const E = (this.E = world ? WorldK.of(world).E : noWorld().E), O = E.answer() >>> 0; this.scene = scene; this.p = E.fxNew(3000, 1500) >>> 0; this.o = () => new Float64Array(E.memory.buffer, O, 8);
+  constructor({ flash = true, world = null } = {}) {
+    const E = (this.E = world ? WorldK.of(world).E : noWorld().E), O = E.answer() >>> 0; this.p = E.fxNew(3000, 1500) >>> 0; this.o = () => new Float64Array(E.memory.buffer, O, 8);
     this.smoke = new Pool(this, 0, 3000, puffTexture()); this.fire = new Pool(this, 1, 1500, glowTexture()); this.booms = 0;
-    // One flash light for explosions, reused: the number of lights in the scene is part of every lit shader, so a new
-    // light would recompile them all on impact. It's in the scene only while it glows (main.js compiles the shaders
-    // with it present too, before the flight starts).
-    // Always in the scene (at intensity 0 when idle): adding/removing a light changes the light count, and three.js
-    // then recompiles every lit shader mid-crash (#99). Only its intensity ever changes.
-    // Low (flash false, #480): no flash light at all. Idle at intensity 0, it was still a point light every lit pixel of
-    // every frame worked out; explosions there light up nothing around them.
-    this.boom = new THREE.PointLight(0xffa040, 0, 300, 1.5); this.boom.userData = { t: 0, d: 1.2, i: 0, on: false, flash }; if (flash) scene.add(this.boom);
+    // the light of the last explosion: where, its age t (s) of d, how strong i; drawn as a glow on the ground round it
+    // (gfx/layers/hangarFx.js fx.flash). flash false (Low, #480): not drawn
+    this.boom = { x: 0, y: 0, z: 0, t: 0, d: 1.2, i: 0, on: false, flash };
   }
   setLighting(world) { const u = world.clouds.uniforms; this.smoke.lit.copy(u.litColor.value); this.smoke.shade.copy(u.shadeColor.value); }
   update(dt, wind) {
     this.E.fxStep(this.p, dt, wind.x, wind.z); this.flash();
-    const l = this.boom, u = l.userData;
-    if (u.on) { u.t += dt; l.intensity = u.i * Math.max(0, 1 - u.t / u.d); if (u.t > u.d) { u.on = false; l.intensity = 0; } }
+    const u = this.boom; if (u.on && (u.t += dt) > u.d) u.on = false;
   }
   // the light of the last explosion, whoever set it off (a second one re-fires it)
   flash() {
     const b = new Float64Array(this.E.memory.buffer, this.E.fxBoom(this.p) >>> 0, 5); if (b[4] === this.booms) return; this.booms = b[4];
-    const l = this.boom, u = l.userData, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0; l.position.set(b[0], b[1] + 3, b[2]); u.i = Math.max(2000 * b[3], u.i * live); u.t = 0; l.intensity = 0; u.on = true;
+    const u = this.boom, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0; u.x = b[0]; u.y = b[1] + 3; u.z = b[2]; u.i = Math.max(2000 * b[3], u.i * live); u.t = 0; u.on = true;
   }
   do(what, p, v, a = 0, k = 0) { if (this.p) this.E.fxDo(this.p, what, p.x, p.y, p.z, v?.x || 0, v?.y || 0, v?.z || 0, a, k); }
   puff(p, v, opt = {}) {
@@ -57,5 +51,5 @@ export class Effects {
   feathers(p) { this.do(FEATHERS, p); }
   leaves(p) { this.do(LEAVES, p); }
   explosion(p, power = 1) { this.do(EXPLODE, p, null, power); this.flash(); }
-  dispose() { this.scene.remove(this.boom); if (this.p) this.E.fxEnd(this.p); this.p = 0; }
+  dispose() { if (this.p) this.E.fxEnd(this.p); this.p = 0; }
 }

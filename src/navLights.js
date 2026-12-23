@@ -22,60 +22,11 @@ const RED = [1, 0.035, 0.02], GREEN = [0.05, 1, 0.32], WHITE = [1, 0.97, 0.92], 
 // Shared by every vehicle's lamps (and refreshed from the scene in onBeforeRender: no flight code has to drive it).
 export const NAV_U = { time: { value: 0 }, night: { value: 0 }, vpH: { value: 720 }, pr: { value: 1 }, fogK: { value: 0 } };
 
-const VS = /* glsl */`
-  attribute vec3 color; attribute vec4 lamp; attribute vec3 dir; attribute float on;
-  uniform float time; uniform float night; uniform float vpH; uniform float pr; uniform float fogK;
-  varying vec3 vCol; varying float vI; varying float vCore;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    float dist = length(mv.xyz);
-    vec3 toCam = -mv.xyz / max(dist, 1e-4);
-    float d = dot(normalize(mat3(modelViewMatrix) * dir), toCam);
-    float mode = lamp.x, size = lamp.y, power = lamp.z, ph = lamp.w;
-    float I = power, grow = 1.0;
-    if (mode < 0.5) { // position light: covers its side and the front; seen from behind it is dimmer
-      I *= mix(0.3, 1.0, smoothstep(-0.55, 0.05, d));
-    } else if (mode < 1.5) { // strobe: two short white flashes every 1.3 s (the first one with the lens flash)
-      float t = fract((time + ph) / 1.3);
-      float f = step(t, 0.045) + step(0.11, t) * step(t, 0.15);
-      I *= f; grow = 1.0 + 0.4 * f;
-    } else if (mode < 2.5) { // rotating red beacon
-      I *= 0.06 + pow(max(0.0, sin((time + ph) * 5.6)), 10.0);
-    } else { // landing light: a beam; head-on it dazzles
-      float b = max(d, 0.0);
-      I *= 0.015 + smoothstep(-0.1, 0.4, d) * (0.1 + 1.2 * pow(b, 5.0) + 3.0 * pow(b, 40.0)); // a lamp in the leading edge: nothing from behind
-      grow = 1.0 + 1.5 * pow(b, 12.0);
-    }
-    I *= on * exp(-dist * fogK);
-    // brighter and with a wide halo at night; a small coloured dot by day
-    I *= mix(0.35, 1.0, night);
-    vCol = color; vI = I; vCore = mix(0.55, 0.3, night);
-    // pull the sprite towards the camera so the lamp isn't swallowed by the wingtip it sits on
-    mv.xyz += toCam * min(0.4, dist * 0.3);
-    gl_Position = projectionMatrix * mv;
-    float px = size * grow * mix(0.6, 1.0, night) * projectionMatrix[1][1] * vpH * 0.5 / max(dist, 0.1);
-    float minPx = (mode > 0.5 && mode < 1.5 ? 9.0 : 5.0) * pr * mix(0.7, 1.0, night);
-    gl_PointSize = I > 0.001 ? clamp(max(px, minPx), 1.0, 300.0) : 0.0;
-    // far away the lamp is held at a minimum size, all core: real position lights read as bright points for miles
-    float far = 1.0 - clamp(px / minPx, 0.0, 1.0);
-    vCore = mix(vCore, 0.75, far); vI = min(vI * (1.0 + 0.5 * far), mix(20.0, 8.0, far)); // (but no blocky bloom off a tiny over-bright dot)
-  }`;
-const FS = /* glsl */`
-  varying vec3 vCol; varying float vI; varying float vCore;
-  void main() {
-    vec2 c = gl_PointCoord * 2.0 - 1.0; float r2 = dot(c, c);
-    if (r2 > 1.0 || vI < 0.001) discard;
-    float core = exp(-r2 / (vCore * vCore * 0.06)), halo = exp(-r2 * 5.0) * (1.0 - r2);
-    vec3 col = vCol * vI * (core * 1.5 + halo * 0.5) + vec3(1.0) * vI * core * 0.5; // the hot centre goes white
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
 
 let _mat = null;
 function lampMaterial() {
   if (_mat) return _mat;
-  _mat = new THREE.ShaderMaterial({ uniforms: NAV_U, vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  _mat = new THREE.ShaderMaterial({ uniforms: NAV_U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   return _mat;
 }
 // Refresh the shared uniforms from what is being drawn (once a frame is plenty; it is cheap anyway).
@@ -90,29 +41,8 @@ function tick(renderer, scene) {
 
 // A faint cone of light in the air in front of a landing light / searchlight (fake volumetric: brightest along the
 // axis and near the lamp, soft at the edges, gone where it would be seen end-on).
-const BEAM_VS = /* glsl */`
-  varying float vT; varying float vEdge; varying float vPhase;
-  void main() {
-    vT = uv.y; // 0 at the lamp, 1 at the far end
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vec3 n = normalize(normalMatrix * normal), toCam = normalize(-mv.xyz);
-    vEdge = abs(dot(n, toCam));
-    // haze scatters light forwards: the beam glows when it points at you, and is barely there from behind
-    float c = dot(normalize(mat3(modelViewMatrix) * vec3(0.0, 0.0, 1.0)), toCam);
-    vPhase = 0.12 + 2.0 * pow(0.5 + 0.5 * c, 4.0);
-    gl_Position = projectionMatrix * mv;
-  }`;
-const BEAM_FS = /* glsl */`
-  uniform float k; uniform vec3 col;
-  varying float vT; varying float vEdge; varying float vPhase;
-  void main() {
-    float a = k * vPhase * pow(1.0 - vT, 2.2) * smoothstep(0.0, 0.08, vT) * pow(vEdge, 3.0);
-    gl_FragColor = vec4(col * a, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
 let _beamGeo = null;
-function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
+export function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
   if (_beamGeo) return _beamGeo;
   const g = new THREE.CylinderGeometry(1, 0.02, 1, 20, 1, true);
   // CylinderGeometry: uv.y 1 at the top (+y). Put the apex (top) at the origin and the open end at +z.
@@ -246,10 +176,10 @@ export function heliLamps({ side, top, belly, tail, nose }) {
 
 // ---------------- the lamps on one vehicle ----------------
 // NavLights(root, lights, opts): lights from lightLayout (or hand-made). opts.phase: offsets this vehicle's flash
-// timing (traffic shouldn't all blink in step); opts.spot: a real SpotLight for the landing lights (the player's
-// plane, at night only: adding a light to the scene later would recompile every shader).
+// timing (traffic shouldn't all blink in step); opts.spot: the landing lights light
+// the ground too (the player's vehicle, after dark).
 export class NavLights {
-  constructor(root, lights, { phase = 0, spot = null, spotPower = 12000, beams = true } = {}) {
+  constructor(root, lights, { phase = 0, spot = false, spotPower = 12000, beams = true } = {}) {
     this.root = root; this.lights = lights; this.land = 0;
     const n = lights.length, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lamp = new Float32Array(n * 4), dir = new Float32Array(n * 3);
     this.on = new Float32Array(n);
@@ -269,23 +199,17 @@ export class NavLights {
     // beams in front of the landing lights
     this.beams = [];
     if (beams) for (const l of lights) if (l.mode === L.LAND) {
-      const m = new THREE.ShaderMaterial({ uniforms: { k: { value: 0 }, col: { value: new THREE.Color(...l.color) } }, vertexShader: BEAM_VS, fragmentShader: BEAM_FS,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
-      const b = new THREE.Mesh(beamGeometry(), m), Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2;
-      b.scale.set(R, R, Lb); b.position.copy(l.pos); b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir); b.visible = false; b.renderOrder = 4;
-      b.userData.light = l; root.add(b); this.beams.push(b);
+      const Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2; /* m: in the vehicle's frame; k: how bright (gfx/layers/lights.js) */
+      this.beams.push({ light: l, visible: false, k: 0, col: new THREE.Color(...l.color), m: new THREE.Matrix4().compose(l.pos, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir), new THREE.Vector3(R, R, Lb)) });
     }
-    // the real light: one spot between the landing lights (shadows off)
-    this.spot = spot;
+    // the light they throw on the ground: one spot between them, from pos towards at (both in the vehicle's frame)
+    this.spot = null;
     if (spot) {
       const ls = lights.filter((l) => l.mode === L.LAND);
       const c = ls.reduce((a, l) => a.add(l.pos), new THREE.Vector3()).divideScalar(Math.max(1, ls.length));
       const d = ls[0]?.dir.clone() ?? new THREE.Vector3(0, -0.1, -1);
       if (lights.box) c.z = Math.min(c.z, lights.box.min.z - 0.5); // out in front of the nose: it must not light up its own plane
-      if (spot.parent !== root) root.add(spot);
-      spot.position.copy(c); spot.target.position.copy(c).addScaledVector(d.clone().setY(d.y - 0.03).normalize(), 50);
-      if (spot.target.parent !== root) root.add(spot.target);
-      spot.castShadow = false; spot.color.set(0xfff0d8); spot.angle = 0.3; spot.penumbra = 0.6; spot.decay = 1.6; spot.distance = 1600; spot.intensity = 0;
+      this.spot = { pos: c, at: c.clone().addScaledVector(d.setY(d.y - 0.03).normalize(), 50), color: new THREE.Color(0xfff0d8), intensity: 0, angle: 0.3, penumbra: 0.6, decay: 1.6, distance: 1600 };
       this.spotPower = spotPower;
     }
   }
@@ -299,9 +223,9 @@ export class NavLights {
     });
     if (dirty) this.points.geometry.attributes.on.needsUpdate = true;
     for (const b of this.beams) {
-      const i = this.lights.indexOf(b.userData.light), haze = THREE.MathUtils.clamp(NAV_U.fogK.value / 2.7e-5, 1, 4); // murk shows the beam
+      const i = this.lights.indexOf(b.light), haze = THREE.MathUtils.clamp(NAV_U.fogK.value / 2.7e-5, 1, 4); // murk shows the beam
       const k = this.on[i] * night * (0.05 + 0.03 * haze);
-      b.material.uniforms.k.value = k; b.visible = k > 0.002;
+      b.k = k; b.visible = k > 0.002;
     }
     if (this.spot) {
       const lit = this.lights.some((l, i) => l.mode === L.LAND && this.on[i] > 0) ? this.land : 0;
@@ -309,9 +233,7 @@ export class NavLights {
     }
   }
   dispose() {
-    this.root.remove(this.points, ...this.beams); this.points.geometry.dispose();
-    for (const b of this.beams) b.material.dispose();
-    if (this.spot) this.root.remove(this.spot, this.spot.target);
+    this.root.remove(this.points); this.points.geometry.dispose();
   }
 }
 
@@ -321,10 +243,8 @@ export function aircraftLights(ac, { spot = false, phase = 0 } = {}) {
   const parts = ac.parts.map((p) => ({ obj: p.obj, d: p.d, i: p.i }));
   const kind = ac.isHeli ? 'heli' : ac.isBike ? 'bike' : ac.isCar && !parts.some((p) => p.d.cat === 'wing') ? 'car' : 'plane';
   const lights = lightLayout(ac.root, parts, kind);
-  let sl = null;
-  if (spot) sl = ac.landingLight || new THREE.SpotLight(0xfff0d8, 0);
   // (low lamps light the ground close by: a car's headlights and a helicopter's searchlight are much weaker than an airliner's)
-  const nl = new NavLights(ac.root, lights, { phase, spot: sl, spotPower: kind === 'car' || kind === 'bike' ? 900 : kind === 'heli' ? 1500 : 12000 });
+  const nl = new NavLights(ac.root, lights, { phase, spot, spotPower: kind === 'car' || kind === 'bike' ? 900 : kind === 'heli' ? 1500 : 12000 });
   nl.ac = ac; nl.kind = kind; nl.aglT = 0; nl.agl = 0; nl.byI = new Map(ac.parts.map((p) => [p.i, p]));
   return nl;
 }

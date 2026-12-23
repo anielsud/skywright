@@ -31,6 +31,7 @@ import { lotPaving, snapAngles } from './lotPaving.js';
 import { GROUND_LOOK, groundCfg } from '../quality.js';
 import { SAMPLER } from '../gfx.js';
 import { boxOf, lay } from '../../layout/gpuParts.js';
+import { lookU } from '../../matLook.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -61,15 +62,9 @@ const OUTS = { ground: groundOutputs('terrain_low_rot'), cliff: groundOutputs('t
 const TARMAC_UV = [{ slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 12 }, { slot: 'uv1', type: 'f32x2', buffer: 1, offset: 0, stride: 12 }]; /* (Sink.mesh alias) */
 const FADES = new Set(['alley', 'gravel', 'pavers', 'tarmac', 'walk', 'track']); // (fadeStep's: the ground and ballast keep theirs)
 
-// the uniforms a three material's program takes: its userData.U and what its onBeforeCompile hooks add (roadMat's tDet and
-// uYellow, groundFade's imagery and uGF, the fog): the same live { value } objects Classic's program reads
+// a material's live values: its userData.U and its look's (roadMat's tDet and uYellow, groundFade's imagery and uGF)
 const UNI = new WeakMap();
-function uniOf(m) {
-  let U = UNI.get(m); if (U) return U;
-  const sh = { uniforms: {}, vertexShader: '', fragmentShader: '', defines: {} };
-  try { m.onBeforeCompile?.(sh, null); } catch { /* (a hook that needs a renderer: its userData.U only) */ }
-  U = { ...(m.userData?.U || {}), ...sh.uniforms }; UNI.set(m, U); return U;
-}
+function uniOf(m) { let U = UNI.get(m); if (!U) UNI.set(m, U = { ...(m.userData?.U || {}), ...lookU(m) }); return U; }
 const col3 = (c, k = 1) => [c.r * k, c.g * k, c.b * k];
 const u = (U, k, d) => U[k]?.value ?? d;
 

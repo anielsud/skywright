@@ -1,20 +1,12 @@
-// The supersonic effects in New mode (#642 P9): the vapour cone, the plasma sheath and the sonic boom's shock rings of
-// src/sonic.js (F.sonic). The hot-skin glow is the vehicle's (its heat flag, layers/vehicle.js) and the shock diamonds in
-// the flames are meshes in the vehicle's tree (drawn by it, additive). Notes: src/gfx/layers/notes/effects.md.
-//
-//   build side   sonic.js: SonicFX.update decides from the flight (Mach, the air, humidity) how strong each effect is
-//                and where it sits (the meshes' transforms and their uniforms: intensity, the noise's time, colour),
-//                and a boom adds two ring meshes that grow and fade for 1.6 s
-//   Classic      unchanged: those meshes
-//   New          this module, reading only those meshes and uniforms: the cone and the sheath as one drawable each
-//                (sonic_shell_low, sonic_plasma_low), the rings as a small set of drawables over one ring mesh
-//                (sonic_ring_low), each given a live ring's transform and alpha; per frame only while one is visible:
-//                a transform and one parameter block each
-// The three programs are in OUTPUTS: linked behind the loading screen by the warm-up (src/gfx/LAYERS.md; sonic.js's
-// ringWarm does the same in Classic), never at the boom.
-// Names: F.sonic.vapour, F.sonic.plasma, F.sonic.ringWarm (the Classic owners; the boom's rings are unnamed scene
-// meshes, named sonic.ring by this port's parity spec).
+// The supersonic effects (#642 P9): the vapour cone, the plasma sheath and the sonic boom's shock rings of src/sonic.js
+// (F.sonic). The hot-skin glow is the vehicle's (its heat flag, layers/vehicle.js) and the shock diamonds in the flames
+// are meshes in the vehicle's tree (drawn by it, additive). Notes: src/gfx/layers/notes/effects.md.
+// SonicFX.update decides from the flight (Mach, the air, humidity) how strong each is and where it sits (Shell: m, k, t,
+// col; a boom's two rings: m, a). Here the cone and the sheath are one drawable each (sonic_shell_low, sonic_plasma_low),
+// the rings a small set over one mesh (sonic_ring_low); per frame, only while one shows, a transform and one parameter
+// block each. The three programs are in OUTPUTS: linked behind the loading screen (src/gfx/LAYERS.md), never at the boom.
 import { registerLayer, ORDER, BITS } from '../layers.js';
+import { coneGeometry, ringGeometry } from '../../sonic.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -27,7 +19,6 @@ export const OUTPUTS = {
 export const VAPOUR = 'F.sonic.vapour', PLASMA = 'F.sonic.plasma', RINGS = 'F.sonic.ringWarm';
 const RING_MAX = 4;
 const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]); /* (no size: hidden until used) */
-const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 // a three geometry (position, normal, uv) as sonic_low's layout
 function meshOf(ctx, g) {
@@ -48,7 +39,7 @@ function item(ctx, mat, mesh, order) {
   return { mi, d, vis: true, k: '', m: null };
 }
 function pose(ctx, it, o, xs, M) {
-  const e = o.matrixWorld.elements; if (it.m && e.every((x, k) => x === it.m[k])) return;
+  const e = o.m.elements; if (it.m && e.every((x, k) => x === it.m[k])) return;
   it.m = e.slice(); xs.push(it.d); M.push(...e);
 }
 
@@ -74,22 +65,22 @@ const part = (id, make, live) => registerLayer({
     S.frames++; S.ms += performance.now() - t0;
   },
 });
-const shellSh = (m) => { const u = m.material.uniforms; return [u.uI.value, u.uT.value, u.uPlasma.value, 0]; };
-const colOf = (m) => { const c = m.material.uniforms.uCol.value; return [c.r, c.g, c.b]; };
-const LIVE_V = (X) => [[X.vapour, shown(X.vapour), shellSh(X.vapour), colOf(X.vapour)]], LIVE_P = (X) => [[X.plasma, shown(X.plasma), shellSh(X.plasma), colOf(X.plasma)]];
-const LIVE_R = (X) => Array.from({ length: RING_MAX }, (_, k) => { const r = X.rings[k]; return [r?.m, !!r && r.t >= 0, r ? [0, 0, 0, r.m.material.uniforms.uA.value] : null, null]; });
-part(VAPOUR, async (ctx, X) => [item(ctx, await ctx.material('sonic_shell_low'), meshOf(ctx, X.vapour.geometry), X.vapour.renderOrder)], LIVE_V);
-part(PLASMA, async (ctx, X) => [item(ctx, await ctx.material('sonic_plasma_low'), meshOf(ctx, X.plasma.geometry), X.plasma.renderOrder)], LIVE_P);
-part(RINGS, async (ctx, X) => { const mat = await ctx.material('sonic_ring_low'), rm = meshOf(ctx, X.ringWarm.geometry); return Array.from({ length: RING_MAX }, () => item(ctx, mat, rm, 2)); }, LIVE_R);
+const shell = (s) => [[s, s.visible, [s.k, s.t, s.plasma, 0], [s.col.r, s.col.g, s.col.b]]];
+const LIVE_V = (X) => shell(X.vapour), LIVE_P = (X) => shell(X.plasma);
+const LIVE_R = (X) => Array.from({ length: RING_MAX }, (_, k) => { const r = X.rings[k]; return [r, !!r && r.t >= 0, r ? [0, 0, 0, r.a] : null, null]; });
+const VAPOUR_AT = 2, PLASMA_AT = 3, RING_AT = 2; /* (which blended thing is over which) */
+part(VAPOUR, async (ctx) => [item(ctx, await ctx.material('sonic_shell_low'), meshOf(ctx, coneGeometry()), VAPOUR_AT)], LIVE_V);
+part(PLASMA, async (ctx) => [item(ctx, await ctx.material('sonic_plasma_low'), meshOf(ctx, coneGeometry()), PLASMA_AT)], LIVE_P);
+part(RINGS, async (ctx) => { const mat = await ctx.material('sonic_ring_low'), rm = meshOf(ctx, ringGeometry()); return Array.from({ length: RING_MAX }, () => item(ctx, mat, rm, RING_AT)); }, LIVE_R);
 
 /* (#642 readiness 2) the other players' supersonic effects in multiplayer: remote.js gives each RemotePlane a SonicFX of its
    own (its cone, sheath and booms from the peer's speed), drawn here as the player's above, a set of items per peer made
    when it appears and destroyed when it goes; per frame, as above, only what is visible */
 export const PEER_SONIC = 'net.sonic';
 const rmOwn = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); };
-function peerItems(ctx, X) {
-  const [mV, mP, mR] = ctx.M, meshes = [meshOf(ctx, X.vapour.geometry), meshOf(ctx, X.plasma.geometry), meshOf(ctx, X.ringWarm.geometry)];
-  return { meshes, groups: [[LIVE_V, [item(ctx, mV, meshes[0], X.vapour.renderOrder)]], [LIVE_P, [item(ctx, mP, meshes[1], X.plasma.renderOrder)]], [LIVE_R, Array.from({ length: RING_MAX }, () => item(ctx, mR, meshes[2], 2))]] };
+function peerItems(ctx) {
+  const [mV, mP, mR] = ctx.M, meshes = [meshOf(ctx, coneGeometry()), meshOf(ctx, coneGeometry()), meshOf(ctx, ringGeometry())];
+  return { meshes, groups: [[LIVE_V, [item(ctx, mV, meshes[0], VAPOUR_AT)]], [LIVE_P, [item(ctx, mP, meshes[1], PLASMA_AT)]], [LIVE_R, Array.from({ length: RING_MAX }, () => item(ctx, mR, meshes[2], RING_AT))]] };
 }
 function dropItems(ctx, e) {
   const g = ctx.gfx, own = ctx.own;
@@ -104,7 +95,7 @@ registerLayer({
     for (const [X, e] of ctx.P) if (!now.has(X)) { dropItems(ctx, e); ctx.P.delete(X); }
     const ds = [], vs = [], xs = [], M = [];
     for (const X of now) {
-      let e = ctx.P.get(X); if (!e) ctx.P.set(X, (e = peerItems(ctx, X)));
+      let e = ctx.P.get(X); if (!e) ctx.P.set(X, (e = peerItems(ctx)));
       for (const [live, items] of e.groups) live(X).forEach(([o, on, sh, col], k) => {
         const it = items[k], v = ctx.on && on;
         if (v) { pose(ctx, it, o, xs, M); put(ctx, it, sh, col); }

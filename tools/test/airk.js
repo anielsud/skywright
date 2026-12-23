@@ -14,7 +14,7 @@ export async function runCase() {
   const rnd = mulberry32(5), r = (a, b) => a + rnd() * (b - a), dye = (c, m = 1) => c.setRGB(r(0, m), r(0, m), r(0, m)), dir = (v) => v.set(r(-1, 1), r(-1, 1), r(-1, 1)).normalize();
   const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(), hemi = new THREE.HemisphereLight(), U = Object.fromEntries(['stars', 'grey', 'uTime', 'space'].map((k) => [k, { value: 0 }])); Object.assign(U, { sunDir: { value: new THREE.Vector3() }, sunDisc: { value: new THREE.Color() }, greyCol: { value: new THREE.Color() }, space: PLANET.space });
   scene.add(sun, sun.target, hemi); scene.fog = new THREE.Fog(0xffffff, -1, 1); scene.fog.isFogLite = true;
-  const W = { sun, hemi, lightDir: new THREE.Vector3(0, 1, 0), sunDir: new THREE.Vector3(), sunElev: 0.3, crowd: { on: false, t: 0 }, sky: { material: { uniforms: U } } }, F = { world: W }, cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), was = {};
+  const W = { sun, hemi, lightDir: new THREE.Vector3(0, 1, 0), sunDir: new THREE.Vector3(), sunElev: 0.3, crowd: { on: false, t: 0 }, sky: { u: U } }, F = { world: W }, cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), was = {};
   const keep = [Q.HDR, Q.LOOK, Q.SHADE, Q.GROUND_LOOK].map((o) => [o, { ...o }]), fog0 = Object.entries(FOG).map(([k, h]) => [h, h.value?.clone ? h.value.clone() : h.value]);
   const light = () => {
     dye(scene.fog.color); scene.fog.far = r(1e3, 1e5); FOG.fogLite.value = 1; FOG.fogSkyMix.value = rnd(); FOG.fogExt.value.set(r(0, 2), r(0, 2), r(0, 2)); FOG.fogEnd.value = r(1e4, 3e5); dye(FOG.fogSunColor.value, 2); dir(FOG.fogSunDir.value); FOG.fogFalloff.value = r(1e-4, 2e-3); FOG.fogBase.value = r(0, 200); FOG.fogLin.value = r(1e-5, 1e-3);

@@ -33,6 +33,7 @@ import { WRAPS } from './materialMerge.js';
 import { bakeK } from './cabinK.js';
 import { LIGHT } from './version.js';
 import { sigK } from './vehicleK.js';
+import { copyLook, lookKey, setLook } from './matLook.js';
 
 // ---------- the saved bakes ----------
 // A bake depends only on the vehicle's built meshes (shapes, placement, materials, the crew's pose) and on this code,
@@ -82,7 +83,7 @@ export function sigOf(allMeshes, owners, crewOf, rootInv) {
 // map lights): baked like the rest (irradiance at each cabin surface and crew vertex, shadowed through the voxels), and
 // switched on with the night (uCabinNight) in a warm colour; plus a share of their mean, the light they bounce round the
 // deck. With them the panels' integral lighting comes up: the dim legends in the emissive maps glow BACKLIT times more.
-const LAMP_MAX = 4, BACKLIT = 4.0, LAMP_GAIN = 8.0; // (LAMP_GAIN: baked irradiance -> radiance on the deck, by eye against the night photo)
+const LAMP_MAX = 4; // (baked: the render core doesn't draw them yet, nor the legends' glow; three did at x8 and x4)
 
 // ---------- the shader side ----------
 export const CABIN = {
@@ -95,45 +96,7 @@ export const CABIN = {
 // called by the flight each frame (and by the hangar): the light's direction, whether shadow maps are on, how dark it is
 export function cabinSun(dir, shadows, night = 0) { CABIN.uCabinSunDir.value.copy(dir); CABIN.uCabinSunBake.value = shadows ? 0 : 1; CABIN.uCabinNight.value = night; }
 
-const VERT_PARS = /* glsl */`
-attribute vec4 cabinLight; attribute vec4 cabinSun; varying vec4 vCabin; varying float vCabinSun; uniform vec3 uCabinSunDir;
-#ifdef CABIN_LAMP
-attribute vec2 cabinLamp; varying vec2 vCabinLamp;
-#endif`;
-const VERT = /* glsl */`
-vCabin = cabinLight;
-#ifdef CABIN_LAMP
-vCabinLamp = cabinLamp;
-#endif
-{ mat4 cabM = modelMatrix;
-#ifdef USE_BATCHING
-cabM = modelMatrix * batchingMatrix; // (a batched plane: the mesh's own frame, acBatch.js)
-#endif
-vec3 sd = normalize((vec4(uCabinSunDir, 0.0) * cabM).xyz); vCabinSun = clamp(cabinSun.x + 2.0 * dot(cabinSun.yzw, sd), 0.0, 1.0); }`;
-const FRAG_PARS = /* glsl */`
-varying vec4 vCabin; varying float vCabinSun; uniform float uCabinSunBake; uniform float uCabinDebug;
-#ifdef CABIN_LAMP
-varying vec2 vCabinLamp; uniform float uCabinNight; uniform vec3 uCabinLampCol;
-#endif`;
 // (a double-sided skin's two faces are lit apart: its outside by the sky, its inside by what gets in)
-const FRAG = /* glsl */`
-{ float ca = gl_FrontFacing ? vCabin.x : vCabin.z, cg = (gl_FrontFacing ? vCabin.y : vCabin.w) * 4.0;
-  reflectedLight.indirectDiffuse *= ca; reflectedLight.indirectSpecular *= ca;
-  #if defined( USE_CLEARCOAT )
-    clearcoatSpecularIndirect *= ca;
-  #endif
-  #if defined( USE_SHEEN )
-    sheenSpecularIndirect *= ca;
-  #endif
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * cg * vec3(0.85, 0.95, 1.0);
-  #ifdef CABIN_LAMP
-  if (uCabinNight > 0.0) { // (the deck's lamps, and the panels' integral lighting)
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * uCabinLampCol * ((gl_FrontFacing ? vCabinLamp.x : vCabinLamp.y) * ${(LAMP_MAX * LAMP_GAIN).toFixed(1)} * uCabinNight);
-    float em = max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b));
-    totalEmissiveRadiance *= 1.0 + uCabinNight * ${BACKLIT.toFixed(1)} * (1.0 - smoothstep(0.1, 0.35, em)); }
-  #endif
-  if (uCabinSunBake > 0.5) { float s = smoothstep(0.15, 0.6, vCabinSun); reflectedLight.directDiffuse *= s; reflectedLight.directSpecular *= s; }
-  if (uCabinDebug > 0.5) { reflectedLight.directDiffuse = reflectedLight.directSpecular = reflectedLight.indirectSpecular = vec3(0.0); reflectedLight.indirectDiffuse = vec3(uCabinDebug < 1.5 ? ca : uCabinDebug < 2.5 ? cg : vCabinSun); } }`;
 
 const LIT = (m) => m && !Array.isArray(m) && (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) && !m.transparent && !(m.transmission > 0);
 const VARIANTS = new WeakMap(), LAMP_VARIANTS = new WeakMap();
@@ -144,15 +107,7 @@ export function cabinMaterial(base, lamp = false) {
   const V = lamp ? LAMP_VARIANTS : VARIANTS;
   let v = V.get(base); if (v) return v;
   try { v = base.clone(); } catch { return null; }
-  const bob = base.onBeforeCompile, bkey = base.customProgramCacheKey();
-  v.onBeforeCompile = (sh, r) => {
-    bob.call(base, sh, r);
-    Object.assign(sh.uniforms, CABIN);
-    const def = lamp ? '\n#define CABIN_LAMP\n' : ''; // (in the source, not material.defines: a material's copy() resets those)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + def + VERT_PARS).replace('#include <begin_vertex>', '#include <begin_vertex>' + VERT);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + def + FRAG_PARS).replace('#include <aomap_fragment>', '#include <aomap_fragment>' + FRAG);
-  };
-  v.customProgramCacheKey = () => (lamp ? 'cabin2|' : 'cabin1|') + bkey;
+  setLook(v, (lamp ? 'cabin2|' : 'cabin1|') + lookKey(base), [CABIN], lamp ? { cabin: true, lamp: true } : { cabin: true }, base.look);
   WRAPS.set(v, { inner: base, tag: lamp ? 'cabin-lamp' : 'cabin' }); // (materialMerge.js: its hook adds only the global cabin uniforms)
   v.userData.cabinLit = true; // (a flag, not the base itself: userData is copied through JSON when a material is cloned)
   V.set(base, v);
@@ -160,7 +115,7 @@ export function cabinMaterial(base, lamp = false) {
 }
 
 // a material cloned from a cabin-lit one (scorched in a crash) keeps the cabin light, and its compiled shader
-export function keepCabinPatch(from, to) { if (from.userData?.cabinLit) { to.onBeforeCompile = from.onBeforeCompile; to.customProgramCacheKey = from.customProgramCacheKey; } }
+export function keepCabinPatch(from, to) { if (from.userData?.cabinLit) { copyLook(to, from); } }
 
 // ---------- emissive radiance of a material (and its emissive map, sampled where it is hit) ----------
 const texData = new WeakMap();

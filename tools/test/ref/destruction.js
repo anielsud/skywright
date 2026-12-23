@@ -1,6 +1,6 @@
 // Buildings knocked about as it was in JavaScript (src/destruction.js before kern/wreck.h): the reference of the suite wreckk.
 import * as THREE from 'three';
-import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, buildingDepthMaterial, tierCells } from '../../../src/buildings.js';
+import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells } from '../../../src/buildings.js';
 import { FOG } from '../../../src/shaders.js';
 
 const K_BLD = 800; // J per m³ of building: the energy that brings it down
@@ -586,7 +586,7 @@ export class Destruction {
     const um = (u0 + u1) / 2, vm = (v0 + v1) / 2, o = { x: um * ux - vm * uz, z: um * uz + vm * ux, ux, uz, hl: (u1 - u0) / 2, hw: (v1 - v0) / 2 }, yc = cutY + H / 2;
     const L = boxes.filter((b) => b.y1 - b.y0 > 0.5).map((b) => { const dx = b.x - o.x, dz = b.z - o.z; return { x: dx * ux + dz * uz, z: -dx * uz + dz * ux, y: (b.y0 + b.y1) / 2 - yc, cu: b.ux * ux + b.uz * uz, cv: -b.ux * uz + b.uz * ux, hl: b.hl, hh: (b.y1 - b.y0) / 2, hw: b.hw }; });
     const geo = pieceGeo(L, B.look);
-    const mesh = new THREE.Mesh(geo, mat); mesh.customDepthMaterial = buildingDepthMaterial(); mesh.castShadow = this.T.shadows; mesh.receiveShadow = true;
+    const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = this.T.shadows; mesh.receiveShadow = true;
     const yaw = Math.atan2(-o.uz, o.ux);
     mesh.quaternion.setFromAxisAngle(_v.set(0, 1, 0), yaw);
     mesh.position.set(o.x, yc, o.z);

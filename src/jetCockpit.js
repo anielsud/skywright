@@ -4,6 +4,7 @@ import { grainK } from './pixelK.js';
 import * as THREE from 'three';
 import { FOG } from './shaders.js';
 import { named } from './named.js';
+import { setLook } from './matLook.js';
 
 // cockpit paint (matt, a little sheen)
 // Cockpit paint (consoles, panel bodies, seat frames, cushions) is a solid swatch of the atlas: the furniture shares the
@@ -206,34 +207,9 @@ function drawAtlas() {
 // The surface shader: the atlas picture times a grain from the part-space position (colour and roughness), the baked
 // occlusion (uv1.x: darker diffuse and reflections), and a bump: fine grain on paint, a weave with quilting seams and
 // stitches on fabric (uv1.y = 1), a coarse matt texture on the coaming (0.5); faded out where it would alias.
-const SURF = /* glsl */`
-  varying vec3 vJP; varying vec2 vJA;
-  float jH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-  float jN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(jH(i), jH(i + vec3(1,0,0)), f.x), mix(jH(i + vec3(0,1,0)), jH(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(jH(i + vec3(0,0,1)), jH(i + vec3(1,0,1)), f.x), mix(jH(i + vec3(0,1,1)), jH(i + vec3(1,1,1)), f.x), f.y), f.z); }
-  vec3 jBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
-    vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }`;
 export const panelMat = named('jet.panelMat', () => {
   const t = drawAtlas(), m = new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 1, roughnessMap: t.roughnessMap, metalness: 0.1 });
-  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vJP; varying vec2 vJA;\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvJP = position; vJA = uv1;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + SURF)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float jFab = step(0.75, vJA.y), jCoam = step(0.25, vJA.y) * (1.0 - jFab), jG = jN(vJP * 260.0), jF = jN(vJP * 1500.0);
-        float jFw = clamp(length(fwidth(vJP)) * 500.0, 0.0, 1.0);
-        float jSeam = abs(fract(vJP.y / 0.065) - 0.5) * 0.065;
-        diffuseColor.rgb *= (0.92 + 0.12 * jG + 0.06 * (jF - 0.5) * (1.0 - jFw)) * (1.0 - min(vJA.x, 0.9) * 0.62) * (1.0 - jFab * 0.3 * smoothstep(0.004, 0.0, jSeam));`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (jG - 0.5) * 0.14 + (jF - 0.5) * 0.08, 0.04, 1.0);')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { vec3 q = vJP * 1100.0; float h = (jF - 0.5) * 0.35 * roughnessFactor;
-          h += jFab * (sin(q.x + q.z) * sin(q.y) * 0.45 - smoothstep(0.005, 0.0, jSeam) * 2.0 + step(0.5, fract((vJP.x + vJP.z) * 140.0)) * smoothstep(0.009, 0.006, jSeam) * smoothstep(0.004, 0.006, jSeam) * 0.8);
-          h += jCoam * (jN(vJP * 700.0) - 0.5) * 1.4;
-          normal = jBump(normal, -vViewPosition, h * (1.0 - jFw), 0.0005); }`)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.0 - min(vJA.x, 0.9) * 0.5; reflectedLight.indirectSpecular *= 1.0 - min(vJA.x, 0.9) * 0.6;');
-  };
-  m.customProgramCacheKey = () => 'jetSurf1';
+  setLook(m, 'jetSurf1', [FOG]);
   return m;
 });
 // (the HUD's symbology: liveHud.js)

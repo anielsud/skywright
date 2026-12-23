@@ -3,7 +3,8 @@
 // self-shadow (dark bases, bright sunny tops), a flat cut at the condensation level, and forward
 // scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching.
 import * as THREE from 'three';
-import { FOG, FOG_GLSL } from './shaders.js';
+import { FOG } from './shaders.js';
+import { cloudNoiseTexture } from './sky.js';
 import { makeNoise, mulberry32 } from './noise.js';
 import { puffsK } from './paintK.js';
 
@@ -44,105 +45,26 @@ export function puffPixels() {
 }
 function puffAtlas() {
   if (atlas) return atlas;
-  const t = new THREE.DataTexture(puffPixels(), PUFF * 2, PUFF * 2, THREE.RGBAFormat);
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
-  return (atlas = t);
+  return (atlas = { data: puffPixels(), width: PUFF * 2, height: PUFF * 2 });
 }
 
-const vert = /* glsl */`
-  attribute vec3 iPos; attribute vec3 iSRV; attribute vec4 iLight; attribute vec4 iCloud;
-  uniform vec3 camRight; uniform vec3 camUp;
-  varying vec2 vUv; varying vec4 vLight; varying vec3 vWP; varying vec2 vRot; varying float vNear; varying vec4 vCloud;
-  #ifdef FOG_LITE
-  uniform vec3 fogColor;
-  ${FOG_GLSL}
-  varying vec3 vFT; varying vec3 vFI;
-  #endif
-  void main() {
-    vCloud = iCloud;
-    float c = cos(iSRV.y), s = sin(iSRV.y);
-    vec2 p = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * iSRV.x;
-    vec3 wp = iPos + camRight * p.x + camUp * p.y;
-    vWP = wp; vRot = vec2(c, s); vLight = iLight;
-    #ifdef FOG_LITE
-    // (Low: the haze per corner, a puff is small; shaders.js fogLite. From high up the full sums: affine in the colour)
-    if (fogSpace > 0.0) { vFI = applyHeightFog(vec3(0.0), wp, fogColor); vFT = applyHeightFog(vec3(1.0), wp, fogColor) - vFI; }
-    else fogLiteV(wp, false, vFT, vFI);
-    #endif
-    vUv = uv * 0.5 + vec2(mod(iSRV.z, 2.0), floor(iSRV.z * 0.5)) * 0.5;
-    vec4 mv = viewMatrix * vec4(wp, 1.0);
-    gl_Position = projectionMatrix * mv;
-    float d = length(mv.xyz);
-    vNear = smoothstep(iSRV.x * 0.12, iSRV.x * 0.75, d);
-  }`;
-const frag = /* glsl */`
-  uniform sampler2D map; uniform vec3 fogColor; uniform vec3 camRight; uniform vec3 camUp;
-  uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 ambTop; uniform vec3 ambBottom; uniform float opacity;
-  varying vec2 vUv; varying vec4 vLight; varying vec3 vWP; varying vec2 vRot; varying float vNear; varying vec4 vCloud;
-  #ifdef FOG_LITE
-  varying vec3 vFT; varying vec3 vFI;
-  #else
-  ${FOG_GLSL}
-  #endif
-  float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5) * 0.0795775; }
-  void main() {
-    vec4 t = texture2D(map, vUv);
-    float a = t.a * 0.9 * vLight.z * vNear * opacity;
-    a *= smoothstep(vLight.w - 10.0, vLight.w + 45.0, vWP.y); // flat cloud base at the condensation level
-    if (a < 0.004) discard;
-    vec2 nxy = t.rg * 2.0 - 1.0;
-    nxy = vec2(nxy.x * vRot.x - nxy.y * vRot.y, nxy.x * vRot.y + nxy.y * vRot.x);
-    float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
-    vec3 vd = normalize(vWP - cameraPosition);
-    vec3 np = camRight * nxy.x + camUp * nxy.y - vd * nz;
-    // blend the puff's own bumps with the whole cloud's shape, so a cloud shades as one body, not a pile of balls
-    vec3 nc = normalize((vWP - vCloud.xyz) * vec3(1.0, vCloud.w, 1.0));
-    vec3 n = normalize(nc * 0.85 + np * 0.3);
-    float thick = t.b;
-    float ndl = dot(n, sunDir);
-    float cv = dot(vd, sunDir);
-    // direct light: through-cloud transmittance (per puff) x local wrap shading, plus forward scattering on thin edges
-    float local = clamp(ndl * 0.6 + 0.45, 0.12, 1.0);
-    float fwd = hg(cv, 0.6) * 4.0 * (1.0 - thick) + hg(cv, 0.2) * 1.5;
-    float tr = vLight.x;
-    vec3 direct = sunCol * tr * (local + fwd * mix(0.35, 1.0, tr));
-    // sky light from above, darker bounce from below; cloud bases get less of it
-    vec3 amb = mix(ambBottom, ambTop, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.4, 1.0, vLight.y) * 0.85;
-    vec3 col = direct + amb;
-    #ifdef FOG_LITE
-    col = col * vFT + vFI;
-    #else
-    col = applyHeightFog(col, vWP, fogColor);
-    #endif
-    gl_FragColor = vec4(col, a);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
 
+// What the core draws of a cloud puff (gfx/layers/clouds.js, gfx/materials/cloud_low.mat): 16 numbers, back to front
+//   x y z size | rotation, sprite, 0, 0 | light through, height in the cloud, alpha, base | cloud centre xyz, r / ry
+export const PUFF_N = 16;
 export class CloudField {
-  // lite (Low, #480): the haze per vertex (shaders.js fogLite)
-  constructor(capacity = 2400, { lite = false } = {}) {
-    this.capacity = capacity; this.count = 0;
-    const g = new THREE.InstancedBufferGeometry(), base = new THREE.PlaneGeometry(1, 1);
-    g.index = base.index; g.attributes.position = base.attributes.position; g.attributes.uv = base.attributes.uv;
-    this.aPos = new Float32Array(capacity * 3); this.aSRV = new Float32Array(capacity * 3); this.aLight = new Float32Array(capacity * 4); this.aCloud = new Float32Array(capacity * 4);
-    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(this.aPos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('iSRV', new THREE.InstancedBufferAttribute(this.aSRV, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('iLight', new THREE.InstancedBufferAttribute(this.aLight, 4).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('iCloud', new THREE.InstancedBufferAttribute(this.aCloud, 4).setUsage(THREE.DynamicDrawUsage));
-    g.instanceCount = 0; this.geo = g;
+  constructor(capacity = 2400) {
+    this.capacity = capacity; this.count = 0; this.visible = true;
+    this.rec = new Float32Array(capacity * PUFF_N); this.ver = 0; // (ver: how often rec was written)
     // litColor/shadeColor are read by the smoke particles so they match the clouds
+    this.atlas = puffAtlas();
     this.uniforms = {
-      map: { value: puffAtlas() }, camRight: { value: new THREE.Vector3(1, 0, 0) }, camUp: { value: new THREE.Vector3(0, 1, 0) },
+      camRight: { value: new THREE.Vector3(1, 0, 0) }, camUp: { value: new THREE.Vector3(0, 1, 0) },
       fogColor: { value: new THREE.Color(0xbfd1e5) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) },
       ambTop: { value: new THREE.Color(0.4, 0.5, 0.65) }, ambBottom: { value: new THREE.Color(0.2, 0.22, 0.25) }, opacity: { value: 1 },
       litColor: { value: new THREE.Color(1, 1, 1) }, shadeColor: { value: new THREE.Color(0.6, 0.65, 0.72) },
       ...FOG,
     };
-    const mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, defines: lite ? { FOG_LITE: 1 } : {} });
-    this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
-    // runs for whatever camera renders, so it is right even while the sim is paused
-    this.mesh.onBeforeRender = (r, s, cam) => this.updateCamera(cam);
     this.src = new Float32Array(capacity * ST); // x y z size rot variant trans hfrac alpha base | cloud centre xyz, r/ry
     this.order = []; this.lastSort = new THREE.Vector3(1e9, 0, 0);
     this.list = []; // per cloud: {x,y,z,r,ry,first,count,base,top}
@@ -175,7 +97,7 @@ export class CloudField {
       }
       cl.count = k - cl.first; this.list.push(cl);
     }
-    this.count = k; this.geo.instanceCount = k;
+    this.count = k;
     this.lastSort.set(1e9, 0, 0);
   }
 
@@ -232,57 +154,27 @@ export class CloudField {
     const key = this.key;
     for (let i = 0; i < n; i++) { const o = i * ST, x = s[o] - cp.x, y = s[o + 1] - cp.y, z = s[o + 2] - cp.z; key[i] = x * x + y * y + z * z; }
     this.order.sort((a, b) => key[b] - key[a]);
-    const P = this.aPos, R = this.aSRV, L = this.aLight, C = this.aCloud;
+    const r = this.rec;
     for (let k = 0; k < n; k++) {
-      const o = this.order[k] * ST;
-      P[k * 3] = s[o]; P[k * 3 + 1] = s[o + 1]; P[k * 3 + 2] = s[o + 2];
-      R[k * 3] = s[o + 3]; R[k * 3 + 1] = s[o + 4]; R[k * 3 + 2] = s[o + 5];
-      L[k * 4] = s[o + 6]; L[k * 4 + 1] = s[o + 7]; L[k * 4 + 2] = s[o + 8]; L[k * 4 + 3] = s[o + 9];
-      C[k * 4] = s[o + 10]; C[k * 4 + 1] = s[o + 11]; C[k * 4 + 2] = s[o + 12]; C[k * 4 + 3] = s[o + 13];
+      const o = this.order[k] * ST, q = k * PUFF_N;
+      r[q] = s[o]; r[q + 1] = s[o + 1]; r[q + 2] = s[o + 2]; r[q + 3] = s[o + 3]; r[q + 4] = s[o + 4]; r[q + 5] = s[o + 5];
+      for (let i = 0; i < 8; i++) r[q + 8 + i] = s[o + 6 + i];
     }
-    for (const k of ['iPos', 'iSRV', 'iLight', 'iCloud']) { const at = this.geo.attributes[k]; at.clearUpdateRanges?.(); at.addUpdateRange?.(0, n * at.itemSize); at.needsUpdate = true; }
+    this.ver++;
   }
 
-  dispose() { this.geo.dispose(); this.mesh.material.dispose(); }
 }
 const _v = new THREE.Vector3();
 
 // Overcast deck: a noise-textured layer. From below it is a lumpy grey ceiling, from above a sunlit sea of cloud.
-export function deckMaterial(noiseTex) {
-  const U = {
-    noiseTex: { value: noiseTex }, off: { value: new THREE.Vector2() }, below: { value: new THREE.Color(0.5, 0.52, 0.55) }, lit: { value: new THREE.Color(1, 1, 1) },
-    amb: { value: new THREE.Color(0.4, 0.45, 0.55) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, opacity: { value: 1 }, upper: { value: 0 }, fogColor: { value: new THREE.Color() },
-    ...FOG,
-  };
-  return new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: /* glsl */`
-      uniform sampler2D noiseTex; uniform vec2 off; uniform vec3 below; uniform vec3 lit; uniform vec3 amb; uniform vec3 sunDir; uniform float opacity; uniform float upper; uniform vec3 fogColor;
-      varying vec3 vW;
-      ${FOG_GLSL}
-      void main() {
-        vec2 p = vW.xz;
-        float n = texture2D(noiseTex, p / 9000.0 + off).r * 0.6 + texture2D(noiseTex, p / 2300.0 + off * 1.6).g * 0.3 + texture2D(noiseTex, p / 1100.0 - off).b * 0.25;
-        // fake relief for the sunlit tops: compare with the cloud a little way towards the sun
-        vec2 q = p + normalize(sunDir.xz + 1e-4) * 260.0;
-        float fromAbove = step(vW.y, cameraPosition.y);
-        vec3 col;
-        if (fromAbove > 0.5) {
-          vec3 vd = normalize(vW - cameraPosition);
-          float fw = pow(max(dot(vd, sunDir), 0.0), 8.0);
-          float nq = texture2D(noiseTex, q / 2300.0 + off * 1.6).g * 0.3 + texture2D(noiseTex, q / 1100.0 - off).b * 0.25;
-          float nn = texture2D(noiseTex, p / 2300.0 + off * 1.6).g * 0.3 + texture2D(noiseTex, p / 1100.0 - off).b * 0.25;
-          float relief = clamp(1.0 + (nn - nq) * 3.5 * (1.2 - max(sunDir.y, 0.0)), 0.45, 1.35);
-          col = lit * (0.5 + 0.45 * n) * relief * (0.75 + 0.25 * max(sunDir.y, 0.0)) + amb * (0.55 + 0.35 * n) + lit * fw * 0.4;
-        } else col = below * (1.35 - 0.75 * n);
-        float a = opacity * mix(1.0, smoothstep(0.38, 0.62, n), upper);
-        a *= 1.0 - smoothstep(20000.0, 29000.0, length(vW.xz - cameraPosition.xz));
-        if (a < 0.004) discard;
-        col = applyHeightFog(col, vW, fogColor);
-        gl_FragColor = vec4(col, a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+// upper: 1 for the higher of the two. A 60 km square at height y, kept under the camera; order: 1 under the clouds, 3 over them.
+export class CloudDeck {
+  constructor(y, upper) {
+    this.visible = true; this.order = 1; this.x = 0; this.y = y; this.z = 0;
+    this.u = {
+      noiseTex: { value: cloudNoiseTexture() }, off: { value: new THREE.Vector2() }, below: { value: new THREE.Color(0.5, 0.52, 0.55) }, lit: { value: new THREE.Color(1, 1, 1) },
+      amb: { value: new THREE.Color(0.4, 0.45, 0.55) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, opacity: { value: 1 }, upper: { value: upper }, fogColor: { value: new THREE.Color() },
+      ...FOG,
+    };
+  }
 }

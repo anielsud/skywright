@@ -4,8 +4,8 @@
 // longitude), the cumulus and overcast become a sea of cloud seen from above, and the haze below takes the real air
 // column between us and the ground. Below 5 km none of it runs: update() returns straight away and nothing is changed.
 import * as THREE from 'three';
-import { PLANET, PLANET_R, CLOUD_SEA_GLSL, PLANET_LIGHT_GLSL, Atmosphere, cloudNoiseTexture } from './sky.js';
-import { FOG, FOG_GLSL } from './shaders.js';
+import { PLANET, PLANET_R, Atmosphere, cloudNoiseTexture } from './sky.js';
+import { FOG } from './shaders.js';
 import { smoothstep } from './noise.js';
 import { MOON_U } from './moon.js';
 
@@ -46,36 +46,13 @@ export class SpaceView {
     // the sea of cloud over the local world, seen from above (the planet carries the same pattern on beyond it)
     const U = { noiseTex: { value: cloudNoiseTexture() }, off: PLANET.cloudOff, cov: PLANET.cloudCov, alpha: { value: 0 },
       sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunLight: PLANET.sunLight, planetAmb: PLANET.planetAmb, fogColor: { value: new THREE.Color() }, ...FOG };
-    this.sheetU = U;
-    this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-      uniforms: U, transparent: true, depthWrite: false,
-      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */`
-        uniform sampler2D noiseTex; uniform vec2 off; uniform float cov; uniform float alpha; uniform vec3 sunDir; uniform vec3 sunLight; uniform vec3 planetAmb; uniform vec3 fogColor;
-        varying vec3 vW;
-        ${CLOUD_SEA_GLSL}
-        ${PLANET_LIGHT_GLSL}
-        ${FOG_GLSL}
-        void main() {
-          float c = cloudSea(noiseTex, vW.xz, off, cov);
-          float a = c * alpha;
-          if (a < 0.004) discard;
-          // a little relief: thicker cloud is brighter on top, thin edges let the shade through
-          vec3 col = vec3(0.8) * planetIrr(sunDir.y, sunLight, planetAmb) * (0.8 + 0.25 * c);
-          col = applyHeightFog(col, vW, fogColor);
-          gl_FragColor = vec4(col, a);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    }));
-    this.sheet.frustumCulled = false; this.sheet.visible = false; this.sheet.renderOrder = 3;
-    world.scene.add(this.sheet);
+    this.sheet = { visible: false, x: 0, y: 0, z: 0, size: 1, u: U }; // (a level square, size metres a side)
   }
 
   // world.applyLighting() just ran: remember what it set (restored when we come back down), then re-apply ours
   onLighting() {
-    const w = this.w, u = w.sky.material.uniforms;
-    this.base = { stars: u.stars.value, cirrus: u.cirrus.value, disc: u.sunDisc.value.clone(), deck: [w.deck.material.uniforms.opacity.value, w.deck2.material.uniforms.opacity.value], moon: MOON_U.moonCol.value.clone() };
+    const w = this.w, u = w.sky.u;
+    this.base = { stars: u.stars.value, cirrus: u.cirrus.value, disc: u.sunDisc.value.clone(), deck: [w.deck.u.opacity.value, w.deck2.u.opacity.value], moon: MOON_U.moonCol.value.clone() };
     this.lightKey = null;
   }
 
@@ -100,7 +77,7 @@ export class SpaceView {
     PLANET.sunLight.value.setRGB(1.06, 1.15, 1.3).multiplyScalar(SUN_K); // top-of-atmosphere sun, matched to the local terrain by eye
     PLANET.planetAmb.value.setRGB(0.12, 0.17, 0.26);
     PLANET.cloudCov.value = W.cover ? 0.92 : (W.clouds || 0) * 0.45;
-    PLANET.cloudOff.value.copy(w.deck.material.uniforms.off.value);
+    PLANET.cloudOff.value.copy(w.deck.u.off.value);
     // the ground map follows the camera (re-centred every 20 km), out past where the local world fades into the planet
     const gm = PLANET.gmap.value, half = FOG.fogEnd.value * 2.2 / 1000;
     if (Math.hypot(p.x / 1000 - gm.x, p.z / 1000 - gm.y) > 20 || Math.abs(gm.z - half) > 1) { gm.set(p.x / 1000, p.z / 1000, half); rebake = true; }
@@ -113,7 +90,7 @@ export class SpaceView {
     }
     this.pendingBake = rebake;
     // sky dome: stars by day from ~25 km, no cirrus once we're above it, a harder and whiter sun
-    const u = w.sky.material.uniforms, B = this.base;
+    const u = w.sky.u, B = this.base;
     u.stars.value = Math.max(B.stars, 0.45 * smoothstep(22000, 45000, h));
     u.cirrus.value = B.cirrus * (1 - smoothstep(7000, 9500, h));
     const key = `${atmo.alt.toFixed(2)}|${k.toFixed(2)}|${sd.x.toFixed(3)},${sd.y.toFixed(3)}`;
@@ -128,16 +105,16 @@ export class SpaceView {
     MOON_U.moonCol.value.copy(B.moon).lerp(_c.setRGB(2.2, 2.2, 2.15).multiplyScalar(smoothstep(-0.3, -0.05, w.moonElev ?? 0)), k);
     // clouds: the 3D cumulus and the overcast deck give way to a flat sea of cloud seen from above (8-14 km)
     const fade = 1 - smoothstep(8000, 14000, h);
-    w.clouds.uniforms.opacity.value = fade; w.clouds.mesh.visible = fade > 0.001;
-    [w.deck, w.deck2].forEach((d, i) => { d.material.uniforms.opacity.value = B.deck[i] * fade; d.visible = B.deck[i] * fade > 0.01; });
+    w.clouds.uniforms.opacity.value = fade; w.clouds.visible = fade > 0.001;
+    [w.deck, w.deck2].forEach((d, i) => { d.u.opacity.value = B.deck[i] * fade; d.visible = B.deck[i] * fade > 0.01; });
     // the sea under the world is a 300 km square: trim it to just past the far terrain, so its hazed-out corners can't show
     const ws = Math.min(1, FOG.fogEnd.value * 2.04 / 300000); w.water.scale.set(ws, ws, 1);
     const S = this.sheet, sa = smoothstep(7000, 13000, h) * (PLANET.cloudCov.value > 0.01 ? 1 : 0);
-    this.sheetU.alpha.value = sa; S.visible = sa > 0.001;
+    this.sheet.u.alpha.value = sa; S.visible = sa > 0.001;
     if (S.visible) {
       const r = Math.min(FOG.fogEnd.value, 200000) * 1.3;
-      S.position.set(p.x, w.loc.cloudBase * (W.cover ? 0.75 : 1) + (W.cover ? 450 : 700), p.z); S.scale.set(r * 2, 1, r * 2);
-      this.sheetU.sunDir.value.copy(sd); this.sheetU.fogColor.value.copy(w.scene.fog.color);
+      S.x = p.x; S.y = w.loc.cloudBase * (W.cover ? 0.75 : 1) + (W.cover ? 450 : 700); S.z = p.z; S.size = r * 2;
+      this.sheet.u.sunDir.value.copy(sd); this.sheet.u.fogColor.value.copy(w.scene.fog.color);
     }
   }
 
@@ -148,16 +125,15 @@ export class SpaceView {
     PLANET.space.value = 0; FOG.fogSpace.value = 0;
     w.atmo.setAlt(0.6); this.sinceBake = 0;
     if (B) {
-      const u = w.sky.material.uniforms; u.stars.value = B.stars; u.cirrus.value = B.cirrus; u.sunDisc.value.copy(B.disc); MOON_U.moonCol.value.copy(B.moon);
-      [w.deck, w.deck2].forEach((d, i) => { d.material.uniforms.opacity.value = B.deck[i]; d.visible = B.deck[i] > 0.01; });
+      const u = w.sky.u; u.stars.value = B.stars; u.cirrus.value = B.cirrus; u.sunDisc.value.copy(B.disc); MOON_U.moonCol.value.copy(B.moon);
+      [w.deck, w.deck2].forEach((d, i) => { d.u.opacity.value = B.deck[i]; d.visible = B.deck[i] > 0.01; });
     }
-    w.clouds.uniforms.opacity.value = 1; w.clouds.mesh.visible = true;
+    w.clouds.uniforms.opacity.value = 1; w.clouds.visible = true;
     w.water.scale.set(1, 1, 1);
     this.sheet.visible = false;
   }
 
   dispose() {
     if (this.active) this.leave();
-    this.w.scene.remove(this.sheet); this.sheet.geometry.dispose(); this.sheet.material.dispose();
   }
 }

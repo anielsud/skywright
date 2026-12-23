@@ -13,12 +13,10 @@
 import * as THREE from 'three';
 import { FOG } from './shaders.js';
 import { placeLook } from './placeLook.js';
+import { setLook } from './matLook.js';
 
 export const STREAMS = { level: 2 };
 const FOREST_HIDE = 0.5; // (the mapped forest's density over which a stream is under the canopy)
-const NOISE_GLSL = /* glsl */`
-  float stH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float stN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(stH(i), stH(i + vec2(1.0, 0.0)), f.x), mix(stH(i + vec2(0.0, 1.0)), stH(i + 1.0), f.x), f.y); }`;
 
 export class Streams {
   // w: the World; list: osm.json streams ([half width m, x, z, x, z, ...] downstream); look: placeLook streams
@@ -49,31 +47,7 @@ export class Streams {
     const water = new THREE.Color(look.water ?? 0x5aa7a8), bank = new THREE.Color(look.bank ?? 0xa9a79e);
     this.uPx = { value: 0.001 }; this.uK = { value: 1 };
     const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, side: THREE.DoubleSide }); // (seen from above whichever way it was wound)
-    m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uTime: FOG.uTime, uPx: this.uPx, uK: this.uK, uWater: { value: water }, uBank: { value: bank } });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSt; attribute vec2 aDir; uniform float uPx; varying vec4 vSt;')
-        .replace('#include <begin_vertex>', `
-        vec3 c0 = position; float dC = distance(c0, cameraPosition);
-        float hw = max(aSt.w, dC * uPx); // (at least ~2 pixels across)
-        vec3 transformed = c0 + vec3(aDir.x, 0.0, aDir.y) * aSt.x * hw;
-        transformed += (cameraPosition - transformed) * min(0.006, 25.0 / max(dC, 1.0)); // (toward the camera, up to 25 m: the ground's triangles don't cut it)
-        vSt = vec4(aSt.x, aSt.y, aSt.z, (aSt.w >= 4.0 ? 1.0 : -1.0) * aSt.w / hw); // (w: the share of its real width, + a river (banks), - a stream)`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        uniform float uTime; uniform float uK; uniform vec3 uWater; uniform vec3 uBank; varying vec4 vSt;
-        ${NOISE_GLSL}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        { float x = abs(vSt.x), y = vSt.y, s = vSt.z, full = abs(vSt.w), river = step(0.0, vSt.w); // (full: 1 at its real width, less where widened)
-          float sp = 1.5 + 6.0 * min(s, 0.5); // (m/s, faster down the steep streams)
-          float n = 0.6 * stN(vec2(vSt.x * 2.5 + 3.0, (y - uTime * sp) / 4.0)) + 0.4 * stN(vec2(vSt.x * 5.0, (y - uTime * sp * 1.3) / 1.6));
-          float rough = clamp(0.12 + s * 0.8, 0.12, 0.5); // (white water: riffles on the flat, all foam down the falls)
-          float foam = smoothstep(1.0 - rough, 1.0 - rough * 0.4, n) * smoothstep(0.95, 0.5, x) * smoothstep(0.2, 0.7, full); // (widened past its width: the foam's sub-pixel, the water's colour reads)
-          vec3 col = mix(uWater * (0.85 + 0.25 * n), vec3(1.0), foam * 0.85);
-          float b = smoothstep(0.72, 0.8, x) * smoothstep(0.5, 0.9, full) * river; // (a river's own gravel banks, at its real width)
-          col = mix(col, uBank, b);
-          col *= mix(0.8, 1.0, smoothstep(1.0, 0.85, x)); // (a darker wet edge: a clear line against the meadow)
-          diffuseColor.rgb = col * uK; }`);
-    };
-    m.customProgramCacheKey = () => 'streams1';
+    setLook(m, 'streams1', [{ uTime: FOG.uTime, uPx: this.uPx, uK: this.uK, uWater: { value: water }, uBank: { value: bank } }]);
     this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'streams'; this.mesh.frustumCulled = false;
     this.group = new THREE.Group(); this.group.name = 'streams'; this.group.add(this.mesh); w.group.add(this.group);
     this.setLevel(STREAMS.level);

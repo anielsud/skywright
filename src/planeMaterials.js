@@ -6,6 +6,7 @@ import { mulberry32 } from './noise.js';
 import { noisesK } from './pixelK.js';
 import { paintSkinDetail, SKIN_TEX_SIZE, SKIN_TILE } from './skinTexture.js';
 import { FOG } from './shaders.js';
+import { setLook } from './matLook.js';
 
 const cache = new Map();
 function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); }
@@ -33,46 +34,10 @@ function skinDetailTexture() {
   });
 }
 
-// uv1 is in metres of the unscaled part; scale it by the mesh's world scale along part Z (u) and X (v).
-// Weathering (uGrime 0..1): dirt collects on surfaces facing down and in the panel seams, rain/oil streaks run down the
-// sides (world space, so they follow gravity whatever the part's orientation), and grimy paint loses its gloss.
-const GRIME_GLSL = /* glsl */`
-  uniform float uGrime; varying vec3 vGrimeW;
-  float gH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-  float gN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(gH(i), gH(i + vec3(1,0,0)), f.x), mix(gH(i + vec3(0,1,0)), gH(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(gH(i + vec3(0,0,1)), gH(i + vec3(1,0,1)), f.x), mix(gH(i + vec3(0,1,1)), gH(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
-function skinCompile(sh) {
-  Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
-  {
-    sh.uniforms.uGrime = { value: this?.userData?.grime ?? 0.32 };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGrimeW;')
-      .replace('#include <uv_vertex>', `
-    #ifdef USE_BATCHING
-    mat4 skinM = modelMatrix * getBatchingMatrix( getIndirectIndex( gl_DrawID ) ); // (a batched plane: acBatch.js)
-    #else
-    mat4 skinM = modelMatrix;
-    #endif
-    vec2 uv1M = uv1 * vec2(length(skinM[2].xyz), length(skinM[0].xyz));
-    #define uv1 uv1M
-    #include <uv_vertex>
-    #undef uv1`).replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGrimeW = (skinM * vec4(transformed, 1.0)).xyz;');
-    // seams and rivets also darken the paint a little under direct sun (the aoMap alone only dims ambient light)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GRIME_GLSL).replace('#include <color_fragment>', `#include <color_fragment>
-    vec3 skinT = texture2D(aoMap, vAoMapUv).rgb;
-    diffuseColor.rgb *= mix(1.0, skinT.r, 0.4);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.6, 0.62), skinT.b * 0.55); // chipped paint: bare aluminium
-    vec3 gWN = normalize(transpose(mat3(viewMatrix)) * normalize(vNormal));
-    float streak = gN(vec3(vGrimeW.x * 26.0, vGrimeW.y * 1.1, vGrimeW.z * 26.0)) * (0.6 + 0.4 * gN(vGrimeW * 7.0)); // thin vertical runs
-    float grime = clamp(smoothstep(0.1, -0.8, gWN.y) * 0.65 + smoothstep(0.55, 0.9, streak) * 0.3 * (1.0 - abs(gWN.y)) + (1.0 - skinT.r) * 1.6, 0.0, 1.0) * uGrime;
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.55, 0.46) + vec3(0.035, 0.028, 0.02), grime);
-    float dust = smoothstep(0.45, 0.95, gWN.y) * (0.35 + 0.65 * smoothstep(0.35, 0.8, gN(vGrimeW * 45.0))) * uGrime * 0.32; // a fine film of settled dust on top surfaces
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.54, 0.45), dust); grime = max(grime, dust);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n    roughnessFactor = mix(roughnessFactor, 0.82, grime);')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n    material.clearcoat *= 1.0 - grime * 0.85;');
-  }
-}
-skinCompile.parkSafe = 'skin'; /* (its state is this.userData.grime, part of what materialMerge.js compares) */
+// The panelled skin (matLook.js): uv1 is in metres of the unscaled part, scaled by the mesh's world scale along part Z (u)
+// and X (v). Weathering (userData.grime 0..1, 0.32 without): dirt on surfaces facing down and in the panel seams, rain and
+// oil streaks down the sides (world space: they follow gravity whatever the part's orientation), less gloss.
+const SKIN = { skin: true, share: 'skin' };
 
 // Cabin windows for airliner tubes: channel-0 lathe UVs (u along the body 0..1, v around: 0 top, 0.25 right, 0.75 left).
 export function windowTexture(count = 40) {
@@ -114,18 +79,6 @@ function tickFx(renderer, scene) {
 }
 // One material for every plane light; the kind comes from the geometry (uv.x = 0 wingtip, 1 beacon, 2 landing lens),
 // so all lights on a plane share one material (and one merged mesh on parked planes).
-const LIGHT_GLSL = `
-  vec3 col;
-  if (vMode < 0.5) { // wingtip: steady red (left) / green (right) plus a short white strobe flash
-    // kept below ~2 so ACES tone mapping doesn't wash the colour out to pastel (green desaturates fastest)
-    col = vSide > 0.0 ? vec3(0.0, 1.0, 0.1) * mix(0.9, 1.3, navNight) : vec3(1.0, 0.02, 0.01) * mix(1.3, 1.9, navNight);
-    col = mix(col, vec3(1.0, 0.97, 0.92) * mix(4.5, 8.0, navNight), step(fract(navTime / 1.3), 0.045));
-  } else if (vMode < 1.5) { // fin beacon: red pulse about once a second
-    col = vec3(1.0, 0.03, 0.015) * (0.5 + pow(max(0.0, sin(navTime * 5.6)), 12.0) * mix(2.0, 3.0, navNight));
-  } else { // landing light lens: white by day, glowing at night
-    col = vec3(1.0, 0.96, 0.87) * mix(1.0, 7.0, navNight);
-  }
-  vec4 diffuseColor = vec4(col, opacity);`;
 export function lightGeometry(geo, mode) {
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, mode, 0);
   return geo;
@@ -133,29 +86,12 @@ export function lightGeometry(geo, mode) {
 function lightMat() {
   return cached('light', () => {
     const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, transparent: true }); // transparent: drawn after the skin and never a shadow caster
-    m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG);
-      sh.uniforms.navTime = PLANE_FX.navTime; sh.uniforms.navNight = PLANE_FX.navNight;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSide; varying float vMode;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvSide = sign(determinant(mat3(modelMatrix * getBatchingMatrix(getIndirectIndex(gl_DrawID))))) * sign(position.x);\n#else\nvSide = sign(determinant(mat3(modelMatrix))) * sign(position.x);\n#endif\nvMode = uv.x;'); // (batched: acBatch.js, all the plane's lights in one draw)
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSide; varying float vMode; uniform float navTime; uniform float navNight;')
-        .replace('vec4 diffuseColor = vec4( diffuse, opacity );', LIGHT_GLSL);
-    };
-    m.customProgramCacheKey = () => 'planeLight';
+    setLook(m, 'planeLight', [FOG, PLANE_FX], { nav: true });
     m.onBeforeRender = tickFx;
     return m;
   });
 }
 
-const DECAL_VS = (sh) => {
-  Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
-  // registration text reads nose-to-tail on the left side and tail-to-nose on the right (left-to-right for the viewer);
-  // the side comes from the normal and the mirror sign, so mirrored and merged (parked) planes read correctly too.
-  sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-    #ifdef USE_MAP
-      if (sign(determinant(mat3(modelMatrix))) * normal.x > 0.0) vMapUv.x = 1.0 - vMapUv.x;
-    #endif`);
-};
-DECAL_VS.parkSafe = 'decal'; /* (stateless: materialMerge.js may share it between equal materials) */
 
 function regTexture(text, dark) {
   return cached('regTex' + text + dark, () => {
@@ -180,7 +116,7 @@ function roundelTexture() {
 }
 const decalMat = (key, map) => cached(key, () => {
   const m = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.35, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  m.onBeforeCompile = DECAL_VS; m.customProgramCacheKey = () => 'decal';
+  setLook(m, 'decal', [FOG], { decal: true, share: 'decal' }); 
   return m;
 });
 
@@ -218,7 +154,7 @@ export const PM = {
         bumpMap: t, bumpScale: 2.2, roughnessMap: t, aoMap: t, aoMapIntensity: 1,
       });
       if (windows) m.map = windowTexture(windows);
-      m.onBeforeCompile = skinCompile;
+      setLook(m, 'skin', [FOG], SKIN);
       return m;
     });
   },
@@ -231,7 +167,7 @@ export const PM = {
         const tx = new THREE.CanvasTexture(c); tx.channel = 1; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; return tx;
       });
       const satin = finish === 'satin', m = new THREE.MeshPhysicalMaterial({ color, metalness: satin ? 0 : 0.1, roughness: satin ? 0.52 : 0.38, clearcoat: satin ? 0.2 : 1, clearcoatRoughness: satin ? 0.45 : 0.05, sheen: satin ? 0.3 : 0, sheenRoughness: 0.6, bumpMap: t, bumpScale: 0, roughnessMap: t, aoMap: t, aoMapIntensity: 1 });
-      m.onBeforeCompile = skinCompile; m.userData.grime = 0.75; // ground vehicles live in the dust
+      setLook(m, 'skin', [FOG], SKIN); m.userData.grime = 0.75; // ground vehicles live in the dust
       return m;
     });
   },
@@ -240,17 +176,7 @@ export const PM = {
   canopy: (tint = 0x2c3c4a) => cached('canopy' + tint, () => {
     const m = new THREE.MeshPhysicalMaterial({ color: tint, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.02,
       envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, userData: { glassLow: true } }); // (one pass at Low in flight: materials.js GLASS)
-    m.onBeforeCompile = (sh) => {
-      THREE.Material.prototype.onBeforeCompile.call(m, sh); // the shared height-fog uniforms (shaders.js): without them fogEnd is 0 and the glass is all haze from a metre away
-      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
-        float fres = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 4.0);
-        float ga = mix(diffuseColor.a, 0.9, fres);
-        gl_FragColor = vec4(totalDiffuse * ga + max(outgoingLight - totalDiffuse, 0.0), ga);`)
-        // premultiplied: the haze laid over the glass is only as strong as the glass is opaque
-        .replace('#include <fog_fragment>', 'vec3 preFog = gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb = mix(preFog, gl_FragColor.rgb, gl_FragColor.a);');
-    };
-    m.onBeforeCompile.parkSafe = 'canopy'; /* (no state but this material's own: materialMerge.js may share it between equal ones) */
-    m.customProgramCacheKey = () => 'canopy';
+    setLook(m, 'canopy', [FOG], { canopy: true, share: 'canopy' });
     return m;
   }),
   // Airliner windscreen / dark glazing: opaque, glossy, reflective.

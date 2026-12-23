@@ -233,7 +233,7 @@ export function stage(name, x, z, dir, v, cond, T = 12, speed = null, which = 'p
   const S = window.__sky, F = S.F, site = which === 'evel' ? F.world.stunts.evel : park(S); F.paused = true; F.world.gust.set(0, 0, 0);
   if (S.__stageAc) F.scene.remove(S.__stageAc.root);
   F.ac.root.visible = false;
-  const ac = place(S, name, 'pilot', x, z, dir, v, site); F.scene.add(ac.root); new SonicFX(ac, F.scene); S.__stageAc = ac;
+  const ac = place(S, name, 'pilot', x, z, dir, v, site); F.scene.add(ac.root); new SonicFX(ac); S.__stageAc = ac;
   if (which === 'evel') site.st.phase = 'idle';
   drive(S, ac, { z, dir, T, speed, site, steer, until: (a) => { const q = site.Lp(a.x); return cond(a, q.x, q.z, q.y); } });
   ac.syncVisual?.();

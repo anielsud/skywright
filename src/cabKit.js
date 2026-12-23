@@ -11,6 +11,7 @@ import { mergeGeometries } from './shapes.js';
 import { mergeVertices } from './mergeVerts.js';
 import { V, ringLoft, pipe } from './partDetail.js';
 import { named } from './named.js';
+import { lookKey, setLook } from './matLook.js';
 
 const cache = new Map();
 const cached = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
@@ -261,49 +262,12 @@ export function cushion(w, h, d, r = 0.04, bulge = 0.015, pleats = 0, seg = [12,
 // light dies into a recess; a surface lying on a face of the box isn't darkened by that face). Cost: a few noise
 // lookups per pixel, no textures, no extra draw calls (one variant per material per cab).
 export function kind(k, m) { m.userData.cabKind = k; return m; }
-const NOISE = /* glsl */`
-  uniform vec3 uCab0; uniform vec3 uCab1; uniform float uCabAO;
-  float cH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-  float cN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(cH(i), cH(i + vec3(1,0,0)), f.x), mix(cH(i + vec3(0,1,0)), cH(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(cH(i + vec3(0,0,1)), cH(i + vec3(1,0,1)), f.x), mix(cH(i + vec3(0,1,1)), cH(i + vec3(1,1,1)), f.x), f.y), f.z); }
-  vec3 cBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
-    vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }
-  float cFace(float d, float r, float w) { return d < 0.012 ? 1.0 : mix(1.0 - w, 1.0, smoothstep(0.0, r, d)); }
-  float cabOcc(vec3 p) { if (uCabAO <= 0.0) return 1.0; vec3 a = p - uCab0, b = uCab1 - p; if (min(min(a.x, a.y), a.z) < -0.03 || min(min(b.x, b.y), b.z) < -0.03) return 1.0; a = max(a, 0.0); b = max(b, 0.0);
-    return cFace(a.y, 0.22, 0.5 * uCabAO) * cFace(b.y, 0.25, 0.3 * uCabAO) * cFace(a.x, 0.18, 0.35 * uCabAO) * cFace(b.x, 0.18, 0.35 * uCabAO) * cFace(a.z, 0.18, 0.35 * uCabAO) * cFace(b.z, 0.18, 0.35 * uCabAO); }`;
-// per kind: h (bump height field), k (its strength), c (colour factor), r (roughness offset)
-const KIND = {
-  powder: 'float h = (cN(p * 900.0) - 0.5) * 0.25 + (cN(p * 150.0) - 0.5) * 0.2; float k = 0.00035; float c = 1.0 + (cN(p * 55.0) - 0.5) * 0.1 + (cN(p * 7.0) - 0.5) * 0.12; float r = (cN(p * 35.0) - 0.5) * 0.22;',
-  brushed: 'float s = cN(p * vec3(3.0, 420.0, 420.0)); float h = (s - 0.5) * 0.3 + (cN(p * 60.0) - 0.5) * 0.1; float k = 0.00022; float c = 1.0 + (s - 0.5) * 0.16 + (cN(p * 6.0) - 0.5) * 0.12; float r = (s - 0.5) * 0.3 + (cN(p * 9.0) - 0.5) * 0.15;',
-  fabric: 'float fw = clamp(length(fwidth(p)) * 900.0, 0.0, 1.0); float h = mix(sin(p.x * 2600.0 + p.z * 900.0) * sin(p.y * 2600.0 - p.z * 1700.0) * 0.25, 0.0, fw) + (cN(p * 45.0) - 0.5) * 0.5; float k = 0.0006; float c = 1.0 + (cN(p * 30.0) - 0.5) * 0.14 + (cN(p * 5.0) - 0.5) * 0.1; float r = (cN(p * 25.0) - 0.5) * 0.1;',
-  foam: 'float h = (cN(p * 380.0) - 0.5) * 0.8 + (cN(p * 45.0) - 0.5) * 0.5; float k = 0.0007; float c = 1.0 + (cN(p * 22.0) - 0.5) * 0.16; float r = (cN(p * 40.0) - 0.5) * 0.08;',
-  leather: 'float h = (cN(p * 650.0) - 0.5) * 0.55 + (cN(p * 110.0) - 0.5) * 0.3; float k = 0.0004; float c = 1.0 + (cN(p * 14.0) - 0.5) * 0.12 + (cN(p * 70.0) - 0.5) * 0.05; float r = (cN(p * 30.0) - 0.5) * 0.18;',
-  rubber: 'float h = (cN(p * 320.0) - 0.5) * 0.7 + (cN(p * 25.0) - 0.5) * 0.4; float k = 0.0006; float c = 1.0 + (cN(p * 18.0) - 0.5) * 0.14; float r = (cN(p * 20.0) - 0.5) * 0.1;',
-  gel: 'float h = (cN(p * 800.0) - 0.5) * 0.2 + (cN(p * 120.0) - 0.5) * 0.12; float k = 0.0003; float c = 1.0 + (cN(p * 50.0) - 0.5) * 0.035 + (cN(p * 5.0) - 0.5) * 0.05; float r = (cN(p * 30.0) - 0.5) * 0.12;', // gelcoat: orange peel, a faint mottle
-  carbon: 'float h = (cN(p * 400.0) - 0.5) * 0.05; float k = 0.0002; float c = 1.0 + (cN(p * 9.0) - 0.5) * 0.12; float r = (cN(p * 14.0) - 0.5) * 0.12;',
-  // floors: grain plus lighter scuffs where feet go (worn towards the bare material), darker grime patches
-  floor: 'float h = (cN(p * 700.0) - 0.5) * 0.25; float k = 0.0003; float sc = smoothstep(0.55, 0.8, cN(p * vec3(2.2, 1.0, 3.5)) * 0.7 + cN(p * 18.0) * 0.3); float c = 1.0 + sc * 0.28 - smoothstep(0.6, 0.85, cN(p * 4.0 + 7.0)) * 0.18 + (cN(p * 60.0) - 0.5) * 0.1; float r = sc * 0.2 + (cN(p * 30.0) - 0.5) * 0.15;',
-};
-// Every kind's snippet goes into the one shader, picked by the uCabKind uniform (each draw takes one branch throughout):
-// one program per base material set-up instead of one per kind as well (each program costs a compile at load).
-const KINDS = Object.keys(KIND);
-const byKind = (tail) => KINDS.map((kd, i) => `${i ? 'else ' : ''}if (uCabKind < ${i}.5) { ${KIND[kd]} ${tail} }`).join('\n');
-const _noOBC = THREE.Material.prototype.onBeforeCompile, _noKey = THREE.Material.prototype.customProgramCacheKey;
+const KINDS = ['powder', 'brushed', 'fabric', 'foam', 'leather', 'rubber', 'gel', 'carbon', 'floor'];
 export const finished = named('cab.finish', (base, kd, box, ao) => {
-  const v = base.clone(), bob = base.onBeforeCompile, bkey = base.customProgramCacheKey !== _noKey ? base.customProgramCacheKey() : '';
+  const v = base.clone();
   const uni = { uCab0: { value: new THREE.Vector3(...box[0]) }, uCab1: { value: new THREE.Vector3(...box[1]) }, uCabAO: { value: ao }, uCabKind: { value: KINDS.indexOf(kd) } };
-  v.onBeforeCompile = (sh, r) => {
-    if (bob && bob !== _noOBC) bob.call(base, sh, r);
-    Object.assign(sh.uniforms, uni);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP; uniform float uCabKind;\n' + NOISE)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n{ vec3 p = vCabP; ${byKind('diffuseColor.rgb *= c * mix(1.0, cabOcc(p), 0.45);')} }`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n{ vec3 p = vCabP; ${byKind('roughnessFactor = clamp(roughnessFactor + r, 0.04, 1.0);')} }`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ vec3 p = vCabP; ${byKind('normal = cBump(normal, -vViewPosition, h, k);')} }`)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ float o = cabOcc(vCabP); reflectedLight.indirectDiffuse *= o; reflectedLight.indirectSpecular *= o; }');
-  };
-  v.customProgramCacheKey = () => 'cab2-' + bkey; return v;
+  setLook(v, 'cab2-' + lookKey(base), [uni], {}, base.look);
+  return v;
 });
 
 // ---------- screens, glass, screws, placards ----------

@@ -1,5 +1,5 @@
-// The sea of cloud seen from above, flying high, in New mode (#642 world rest): src/space.js SpaceView's sheet (the
-// World's space.sheet: a unit plane, scaled to the fog's reach round the camera and moved with it, shown from 7 km up
+// The sea of cloud seen from above, flying high (#642 world rest): src/space.js SpaceView's sheet (the
+// World's space.sheet: a level square, scaled to the fog's reach round the camera and moved with it, shown from 7 km up
 // when there is cloud), drawn with gfx/materials/cloudsea_low.mat on a 48 x 48 grid of the same plane (the fog per
 // vertex follows the distance across it). Per frame: its transform and visibility as space.js left them, and its values
 // (PLANET's, the sheet's own uniforms) when they change. The planet below the horizon is the sky layer's (sky.js,
@@ -40,10 +40,9 @@ registerLayer({
   },
   update(ctx) {
     const S = ctx.S; if (!S) return;
-    const g = ctx.gfx, o = S.sheet, on = ctx.on && o.visible !== false;
+    const g = ctx.gfx, o = S.sheet, on = ctx.on && o.visible;
     if (on) {
-      o.updateMatrixWorld(); const e = o.matrixWorld.elements; let moved = false; for (let k = 0; k < 16; k++) if (e[k] !== S.m[k]) { moved = true; S.m[k] = e[k]; }
-      if (moved) g.xformList([S.d], S.m);
+      const m = S.m; if (m[12] !== o.x || m[13] !== o.y || m[14] !== o.z || m[0] !== o.size) { m.set([o.size, 0, 0, 0, 0, 1, 0, 0, 0, 0, o.size, 0, o.x, o.y, o.z, 1]); g.xformList([S.d], m); }
       params(ctx);
     }
     if (on !== S.vis) { g.visibility([S.d], on); S.vis = on; }
@@ -52,7 +51,7 @@ registerLayer({
 });
 
 function params(ctx) {
-  const S = ctx.S, U = S.sheet.material.uniforms, P = S.P, mi = S.mi, v3 = (x) => [x.x ?? x.r, x.y ?? x.g, x.z ?? x.b];
+  const S = ctx.S, U = S.sheet.u, P = S.P, mi = S.mi, v3 = (x) => [x.x ?? x.r, x.y ?? x.g, x.z ?? x.b];
   S.kit.bind(mi, 'noiseTex', U.noiseTex.value);
   if (SKY_TABLE.tex && SKY_TABLE.tex !== S.lut) { S.lut = SKY_TABLE.tex; ctx.gfx.setTexture(mi, 'skyLUT', S.lut, SAMPLER.make({ wrapS: 'repeat' })); }
   P(mi, 'fogSpace', 'float', FOG.fogSpace.value); P(mi, 'fogEnd', 'float', FOG.fogEnd.value);

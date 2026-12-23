@@ -71,15 +71,12 @@ export class RemotePlane {
   constructor(player, scene, labelRoot) {
     this.player = player; this.scene = scene;
     this.ac = new Aircraft(player.design, REALISM[player.realism] || REALISM.pilot);
-    // no real lights on other players' planes (their running lights are sprites): a light arriving mid-flight changes
-    // the scene's light count and recompiles every lit shader for everyone
-    const lights = []; this.ac.root.traverse((o) => { if (o.isLight) lights.push(o); }); for (const l of lights) l.parent.remove(l); this.ac.landingLight = null;
     this.ac.ctl.throttle = 0;
     this.ac.root.userData.detail?.lod?.crewDetail(); // (their people get lighter with distance: planeDetail DetailLOD)
     this.ac.root.name = 'net.peers'; /* (#642: the owner name New's layer of the peers goes by, layers/peers.js) */
     scene.add(this.ac.root);
     this.ac.root.visible = false; // until the first snapshot
-    this.sonic = new SonicFX(this.ac, scene); // vapour cone, glow and sonic booms for other players too
+    this.sonic = new SonicFX(this.ac); // vapour cone, glow and sonic booms for other players too
     this.nav = aircraftLights(this.ac, { phase: Math.random() * 1.3 }); // running lights (out of step with ours)
     this.st = { x: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3() };
     this.first = true;

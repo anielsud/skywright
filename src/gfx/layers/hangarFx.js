@@ -136,7 +136,7 @@ function glowData(n = 64) {
 registerLayer({
   id: 'fx.flash', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
-    const F = ctx.flight, boom = F?.effects?.boom; if (!boom?.userData.flash) return; /* (Low: no flash) */
+    const F = ctx.flight, boom = F?.effects?.boom; if (!boom?.flash) return; /* (Low: no flash) */
     const g = ctx.gfx, mat = await ctx.material('glow_quad_low'), n = FLASH_N + 1;
     const tex = ctx.texture({ width: 64, height: 64, format: 'rgba8' }); g.textureData(tex, glowData(), { width: 64, height: 64 });
     const uv = new Float32Array(n * n * 2), ix = new Uint16Array(FLASH_N * FLASH_N * 6), pos = new Float32Array(n * n * 3);
@@ -154,9 +154,9 @@ registerLayer({
   },
   update(ctx) {
     const S = ctx.flash; if (!S) return;
-    const g = ctx.gfx, l = S.boom, u = l.userData, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0, on = ctx.on && live > 0;
+    const g = ctx.gfx, u = S.boom, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0, on = ctx.on && live > 0;
     if (on) {
-      const W = ctx.flight.world, p = l.position, at = `${p.x},${p.y},${p.z}`;
+      const W = ctx.flight.world, p = u, at = `${p.x},${p.y},${p.z}`;
       if (S.at !== at) { /* (a new blast: the sheet draped on the ground round it) */
         S.at = at;
         const ground = (x, z) => Math.max(W.heightAt(x, z), W.waterLevel ?? -1e9), R = FLASH_LOOK.radius, n = FLASH_N + 1;

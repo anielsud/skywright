@@ -7,63 +7,28 @@ import { RELIEF_K } from './materialMerge.js';
 import { V, pipe } from './partDetail.js';
 import { FOG } from './shaders.js';
 import { named } from './named.js';
+import { setLook } from './matLook.js';
 
 // the glass (partDetail's dome: half-axes across, up, along)
 export const A = 0.45, C = 0.425, BB = 1.0;
 export const dk = (z) => Math.sqrt(Math.max(0, 1 - (z / BB) ** 2));
 
 // ---------- materials ----------
-// procedural relief from the object-space position (no uvs): leather grain, sewn channels
-const RELIEF = /* glsl */`
-  varying vec3 vRelP;
-  float rH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-  float rN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(rH(i), rH(i + vec3(1,0,0)), f.x), mix(rH(i + vec3(0,1,0)), rH(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(rH(i + vec3(0,0,1)), rH(i + vec3(1,0,1)), f.x), mix(rH(i + vec3(0,1,1)), rH(i + vec3(1,1,1)), f.x), f.y), f.z); }
-  vec3 rBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
-    vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }`;
-// Every relief material compiles to ONE program: the kinds' snippets all go into the shader, picked by a uniform (a
-// branch every pixel of a draw takes the same way), instead of one program per kind (each costs a compile at load).
-const RELIEFS = [];
-function relief(m, field, key, tint = '', rough = '') { // (key: which kind, for reading)
-  const K = { value: RELIEFS.length }; RELIEFS.push({ field, tint, rough });
-  RELIEF_K.set(m, K.value); // (materialMerge.js: the kind per vertex, so relief materials can share a draw)
-  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
-    sh.uniforms.uRelK = K;
-    const pick = (f) => RELIEFS.map((r, i) => `${i ? 'else ' : ''}if (uRelK < ${i}.5) { ${f(r)} }`).join('\n');
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRelP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRelP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRelK;\n' + RELIEF).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${pick((r) => `${r.field} normal = rBump(normal, -vViewPosition, h, k);`)}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${pick((r) => r.tint)}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${pick((r) => r.rough)}`);
-  };
-  m.customProgramCacheKey = () => 'relief2-bub'; return m;
-}
+// procedural relief from the object-space position (no uvs), drawn by the render core (vehicle_low.mat): kind K, 0 leather,
+// 1 moulded interior, 2 coaming cloth, 3 carpet (materialMerge.js keeps it per vertex, so relief materials share a draw)
+function relief(m, K) { RELIEF_K.set(m, K); return setLook(m, 'relief2-bub', [FOG, { uRelK: { value: K } }], { relief: true }); }
 // saddle-tan leather: a fine grain, and horizontal channels sewn every 3.8 cm (tuck and roll: on the side panels and
 // the seat back they read as pleats; on the flat cushion tops they don't show)
 // stitched leather: grain, sewn channels with a row of light thread stitches either side of each seam, the hide's colour
 // and sheen varying patch to patch, darker down in the seams
-export const leather = named('bubble.leather', () => relief(new THREE.MeshStandardMaterial({ color: 0x7d5234, metalness: 0, roughness: 0.55 }),
-  'float g = (rN(vRelP * 360.0) - 0.5) * 0.5 + (rN(vRelP * 1000.0) - 0.5) * 0.2; float s = fract(vRelP.y * 26.0); float fw = clamp(fwidth(vRelP.y) * 120.0, 0.0, 1.0); float h = g + mix(sqrt(sin(3.14159 * s)) * 1.4, 0.9, fw); float k = 0.0013;', 'bubLeather',
-  `float s = fract(vRelP.y * 26.0), fw = clamp(fwidth(vRelP.y) * 120.0, 0.0, 1.0);
-   float dash = step(0.45, fract((vRelP.x + vRelP.z) * 260.0)), row = (smoothstep(0.07, 0.085, s) - smoothstep(0.1, 0.115, s)) + (smoothstep(0.885, 0.9, s) - smoothstep(0.915, 0.93, s));
-   diffuseColor.rgb *= (0.86 + 0.26 * rN(vRelP * 7.0)) * mix(0.66 + 0.34 * smoothstep(0.0, 0.1, s) * smoothstep(1.0, 0.9, s), 0.92, fw);
-   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.6, 0.44), row * dash * 0.55 * (1.0 - fw));`,
-  'roughnessFactor = clamp(roughnessFactor * (0.7 + 0.6 * rN(vRelP * 18.0)), 0.25, 1.0);'));
+export const leather = named('bubble.leather', () => relief(new THREE.MeshStandardMaterial({ color: 0x7d5234, metalness: 0, roughness: 0.55 }), 0));
 // moulded / powder-coated interior parts (consoles, the firewall, the seat shell, the panel's back): a fine grain, the
 // colour and sheen drifting across the part, darker the deeper it is in the tub (baked occlusion)
-export const interior = named('bubble.interior', () => relief(new THREE.MeshStandardMaterial({ color: 0x34373c, metalness: 0.05, roughness: 0.62 }),
-  'float h = (rN(vRelP * 900.0) - 0.5) * 0.6 + (rN(vRelP * 2600.0) - 0.5) * 0.3; float k = 0.0002;', 'bubInterior',
-  'diffuseColor.rgb *= (0.84 + 0.3 * (rN(vRelP * 9.0) * 0.6 + rN(vRelP * 41.0) * 0.4)) * mix(0.45, 1.0, smoothstep(-0.72, -0.28, vRelP.y));',
-  'roughnessFactor = clamp(roughnessFactor * (0.75 + 0.5 * rN(vRelP * 15.0)), 0.3, 1.0);'));
+export const interior = named('bubble.interior', () => relief(new THREE.MeshStandardMaterial({ color: 0x34373c, metalness: 0.05, roughness: 0.62 }), 1));
 // the glareshield's anti-glare coaming fabric: a woven cloth, near black, dead matte
-export const coaming = named('bubble.coaming', () => relief(new THREE.MeshStandardMaterial({ color: 0x18191b, metalness: 0, roughness: 0.95 }),
-  'float fd = 1.0 - clamp(length(fwidth(vRelP)) * 700.0, 0.0, 1.0); float h = sin(vRelP.x * 2200.0) * sin(vRelP.z * 2200.0) * 0.5 * fd + (rN(vRelP * 700.0) - 0.5) * 0.5; float k = 0.00016;', 'bubCoaming',
-  'diffuseColor.rgb *= 0.8 + 0.35 * rN(vRelP * 22.0);'));
+export const coaming = named('bubble.coaming', () => relief(new THREE.MeshStandardMaterial({ color: 0x18191b, metalness: 0, roughness: 0.95 }), 2));
 // carpet (floor, kick panels, baggage floor): a dense pile, darker towards the walls and down in the footwell
-export const carpet = named('bubble.carpet', () => relief(new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0, roughness: 0.97 }),
-  'float h = (rN(vRelP * 700.0) - 0.5) * 0.8 + (rN(vRelP * 90.0) - 0.5) * 0.3; float k = 0.0007;', 'bubCarpet',
-  'diffuseColor.rgb *= (0.82 + 0.3 * rN(vRelP * 30.0)) * mix(1.0, 0.62, smoothstep(0.12, 0.3, abs(vRelP.x))) * mix(0.7, 1.0, smoothstep(-0.68, -0.45, vRelP.y));'));
-leather(); interior(); coaming(); carpet(); // (all registered before anything compiles: every relief program holds every kind)
+export const carpet = named('bubble.carpet', () => relief(new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0, roughness: 0.97 }), 3));
 
 // ---------- the panel atlas ----------
 // One 2048 x 1024 texture: the panel face in the top 923 rows (panel x -0.37..0.37, y -0.15..0.18 in its own frame),

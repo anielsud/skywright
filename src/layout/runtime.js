@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { freeze } from '../freeze.js';
 import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
-import { physIndex, physAt, latticeOf, EDGE_STEP, ZEBRA_IN, ZEBRA_OUT } from './mesh.js';
+import { physIndex, physAt, latticeOf, EDGE_STEP } from './mesh.js';
 import { cliffFor, cliffJob, cliffLevel, meshCliff } from './cliff.js';
 import { catIndex } from '../weld.js';
 import { groundGrid, latticeHeights } from './rules.js';
@@ -30,10 +30,11 @@ import { STEP } from '../stepClock.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
-import { terrainMaterial, waterMaterial, FOG, REAL_GROUND_GLSL } from '../shaders.js';
+import { terrainMaterial, waterMaterial, FOG } from '../shaders.js';
 import { drawLate, WATER_ORDER } from '../drawOrder.js';
 import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
+import { lookKey, setLook } from '../matLook.js';
 
 const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const CLIFF_PAINT = 0.4; // (#565: the painted ledges' and the rock relief's share on chunks with cliff detail: matCliff)
@@ -107,8 +108,6 @@ const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); /* (an active chunk's 
    camera's chunk, more than a drawn chunk's reach (dropped past DROP_D, 4 km, checked about every 100 m: scan); a
    chunk drawn outside the window is today's there too until it's dropped. */
 const WIN = 22, WIN_U = 16; /* (WIN * WIN bits in WIN_U uints) */
-const MASK_GLSL = 'uniform highp uint layBits[' + WIN_U + ']; uniform vec4 layWin;';
-const maskTest = (xz) => '{ vec2 lc = floor((' + xz + ' - layWin.xy) / layWin.z); if (lc.x >= 0.0 && lc.y >= 0.0 && lc.x < layWin.w && lc.y < layWin.w) { highp int b = int(lc.y * layWin.w + lc.x); if (((layBits[b >> 5] >> uint(b & 31)) & 1u) != 0u) discard; } }';
 
 export class Layout {
   // index: the place's layout/index.json ({ size, chunks: [{ ix, iz, file }], ground: [[iz, ix0, ix1]] (chunks only
@@ -144,14 +143,7 @@ export class Layout {
     const U = this.U;
     for (const m of mats) {
       if (!m || m.userData.layoutClip) continue; m.userData.layoutClip = true;
-      const ob = m.onBeforeCompile, key = m.customProgramCacheKey();
-      m.onBeforeCompile = function (sh, r) {
-        ob.call(this, sh, r); Object.assign(sh.uniforms, U);
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLayXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLayXZ; ' + MASK_GLSL)
-          .replace('void main() {', 'void main() {\n  ' + maskTest('vLayXZ'));
-      };
-      m.customProgramCacheKey = () => key + '|layout3';
+      setLook(m, lookKey(m) + '|layout3', [U], {}, m.look);
     }
   }
   // today's water materials (World.buildWater: ShaderMaterials, their world position vW): not drawn inside an active chunk
@@ -159,20 +151,15 @@ export class Layout {
     const U = this.U;
     for (const m of mats) {
       if (!m || m.userData.layoutClip) continue; m.userData.layoutClip = true;
-      const key = m.customProgramCacheKey();
-      m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', MASK_GLSL + '\nvoid main() {\n  ' + maskTest('vW.xz')); };
-      m.customProgramCacheKey = () => key + '|layoutWater2';
+      setLook(m, lookKey(m) + '|layoutWater2', [U], {}, m.look);
     }
   }
   // maps: the terrain's (World.terrainMaps) for the ground's material
   start(maps) {
     const loc = this.w.loc, look = regionLook(loc.id), yellow = look.yellow ? 1 : 0, skirt = terrainMaterial(maps, 'detail'); skirt.side = THREE.DoubleSide;
     // (the ground: the terrain's own material, a city's paving turned to each triangle's street (aAng), not the world's axes)
-    const layGround = (U2) => { const ground = terrainMaterial(maps, 'detail'), ob = ground.onBeforeCompile; ground.onBeforeCompile = function (sh, r) { ob.call(this, sh, r); if (U2) Object.assign(sh.uniforms, U2);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aAng; varying float vAng;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAng = aAng;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAng; vec2 layRot(vec2 p) { float c = cos(vAng), s = sin(vAng); return vec2(c * p.x + s * p.y, -s * p.x + c * p.y); }').replace('cityPave(vTW.xz,', 'cityPave(layRot(vTW.xz),'); }; // (only the slabs turned: cityPaved reads the land cover where the point really is)
-    ground.customProgramCacheKey = () => 'layoutGround'; return ground; }, ground = layGround(null);
+    const layGround = (U2) => { const ground = terrainMaterial(maps, 'detail'); setLook(ground, 'layoutGround', U2 ? [U2] : [], {}, ground.look); // (only the slabs turned: cityPaved reads the land cover where the point really is)
+    return ground; }, ground = layGround(null);
     // (#565) the fine chunks with cliff detail (cliff.js): their real ledges in the mesh, the painted ones (shaders.js rockBands'
     // ledge cycles, rockCliff.y) and the rock relief's tilt (rockRel.y) at CLIFF_PAINT of the place's; the same program, its own uniforms
     const DU = maps?.detailU; this.matCliff = this.clv && DU?.rockCliff && DU.rockRel ? layGround({ rockCliff: { value: DU.rockCliff.value.clone().multiply(new THREE.Vector4(1, CLIFF_PAINT, 1, 1)) }, rockRel: { value: DU.rockRel.value.clone().multiply(new THREE.Vector4(1, CLIFF_PAINT, 1, 1)) } }) : null;
@@ -681,9 +668,6 @@ export class Layout {
 // mLine: how much of a pixel h m either side of d (across the street, from a line's middle) a line w m either side of its
 // middle covers (a box filter: a line thinner than a pixel is faint, not a pixel wide at full strength: #521, the lines
 // were bold out to the fine ring's edge and popped there, where the ground map has none)
-const MARK_GLSL = `float mLine(float d, float w, float h) { return clamp((min(d + h, w) - max(d - h, -w)) / (2.0 * h), 0.0, 1.0); }
-float mDj(vec4 A, vec4 B) { float dj = abs(A.w) < abs(A.z) ? A.w : A.z; dj = abs(B.x) < abs(dj) ? B.x : dj; return abs(B.y) < abs(dj) ? B.y : dj; }
-float mScore(vec4 A, vec4 B, vec2 S) { if (B.z <= 0.0) return 1e9; if (B.w >= 256.0) { float g = abs(A.y) - B.z * A.x; return A.x >= 0.0 && A.x <= S.y && g < 0.0 ? g - 2e4 : 1e9; } /* (a gore's wedge (mesh.js GORE): inside it, it wins) */ float ex = max(0.0, max(S.x - A.x, A.x - S.y)), d = sqrt(A.y * A.y + ex * ex) - B.z, dj = mDj(A, B); return d < 0.0 && B.w >= 128.0 && mod(floor(B.w / 64.0), 2.0) > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} ? d - 1e4 : d; }`;
 /* (#521) the fine level's paved materials (the streets, pavements, paving, gravel) turned to the ground's look (the
    imagery, with the ground map drawn in: shaders.js realGround, as the terrain's material shows it, the coarse level's)
    by GF (1: their own look; 0: the ground's): a copy of each for each of FADE_N steps (Layout.fadeSet), drawn by a
@@ -691,63 +675,20 @@ float mScore(vec4 A, vec4 B, vec2 S) { if (B.z <= 0.0) return 1e9; if (B.w >= 25
    in the one branch, taken for a whole draw (a uniform). A real place's only (the imagery's uniforms: maps.detailU, D) */
 const FADE_N = 12;
 function groundFade(m, D, GF) {
-  const ob = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m);
-  m.onBeforeCompile = function (sh, r) { ob.call(this, sh, r);
-    for (const k of ['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff', 'satWB', 'rockBand', 'rockK']) sh.uniforms[k] = D[k]; sh.uniforms.uGF = GF;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGF;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGF = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D satHi; uniform vec4 satHiR; uniform float uGF; varying vec2 vGF;\n' + REAL_GROUND_GLSL)
-      .replace('#include <alphamap_fragment>', `if (uGF < 1.0) { vec2 su = clamp((vGF - satHiR.xy) * satHiR.z, 0.0, 1.0); diffuseColor.rgb = mix(realGround(texture2D(satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0)), diffuseColor.rgb, uGF); }
-      #include <alphamap_fragment>`); };
-  m.customProgramCacheKey = () => key() + '|groundFade';
+  setLook(m, lookKey(m) + '|groundFade', [() => Object.fromEntries(['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff', 'satWB', 'rockBand', 'rockK'].map((k) => [k, D[k]])), { uGF: GF }], {}, m.look);
   return m;
 }
 /* (#474) a fine chunk's rails and sleepers in one mesh (nearRails): the sleeper's and the steel's materials' colour (vertex
    colours), metalness and roughness (aMR) per vertex */
 function railPair() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
-  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aMR; varying vec2 vMR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMR = aMR;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vMR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMR.x;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMR.y;'); };
-  m.customProgramCacheKey = () => 'layoutRailPair';
+  setLook(m, 'layoutRailPair', [FOG]);
   return m;
 }
 function roadMat(texName, color, marks = false, yellow = 0) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0 }), T = tex(texName);
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG); sh.uniforms.tDet = { value: T }; sh.uniforms.uYellow = { value: yellow }; // (the shared fog's uniforms: every custom hook must add them)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM0; attribute vec4 aM1; attribute vec4 aM2; attribute vec4 aM3; attribute vec4 aM4; attribute vec4 aM5; attribute vec4 aM6; attribute vec4 aM7; attribute vec4 aM8; attribute vec4 aM9; varying vec4 vM0; varying vec4 vM1; varying vec4 vM2; varying vec4 vM3; varying vec4 vM4; varying vec4 vM5; varying vec4 vM6; varying vec4 vM7; varying vec4 vM8; varying vec4 vM9; varying vec2 vLW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvM0 = aM0; vM1 = aM1; vM2 = aM2; vM3 = aM3; vM4 = aM4; vM5 = aM5; vM6 = aM6; vM7 = aM7; vM8 = aM8; vM9 = aM9; vLW = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tDet; uniform float uYellow; varying vec4 vM0; varying vec4 vM1; varying vec4 vM2; varying vec4 vM3; varying vec4 vM4; varying vec4 vM5; varying vec4 vM6; varying vec4 vM7; varying vec4 vM8; varying vec4 vM9; varying vec2 vLW;\n' + MARK_GLSL)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        vec3 det = texture2D(tDet, vLW / 3.0).rgb; diffuseColor.rgb *= 0.55 + 0.9 * dot(det, vec3(0.333));
-        ${marks ? `{
-          float f0 = fwidth(vM0.y), f1 = fwidth(vM2.y), f2 = fwidth(vM4.y), f3 = fwidth(vM6.y), g0 = fwidth(vM0.x), g1 = fwidth(vM2.x), g2 = fwidth(vM4.x), g3 = fwidth(vM6.x);
-          float d0 = mScore(vM0, vM1, vM8.xy), d1 = mScore(vM2, vM3, vM8.zw), d2 = mScore(vM4, vM5, vM9.xy), d3 = mScore(vM6, vM7, vM9.zw);
-          vec4 A = vM0, B = vM1; float fv = f0, fu = g0, bd = d0;
-          if (d1 < bd) { A = vM2; B = vM3; fv = f1; fu = g1; bd = d1; }
-          if (d2 < bd) { A = vM4; B = vM5; fv = f2; fu = g2; bd = d2; }
-          if (d3 < bd) { A = vM6; B = vM7; fv = f3; fu = g3; }
-          float vLane = B.w, dj = mDj(A, B);
-          float v = A.y, u = A.x, hw = B.z, h = 0.5 * fv + 0.005; /* (h: half a pixel's footprint across the street, m: mLine) */
-          float lanes = max(1.0, mod(vLane, 16.0)), oneway = mod(floor(vLane / 16.0), 2.0), painted = mod(floor(vLane / 32.0), 2.0), zebra = mod(floor(vLane / 64.0), 2.0);
-          float paint = 0.0; vec3 col = vec3(0.92);
-          if (vLane >= 256.0) { /* (a gore (#603 step 3b): its two edges' solid lines and chevrons between them, pointing at its tip) */
-            float e = hw * u - abs(v); paint = mLine(e - 0.12, 0.08, h);
-            if (e > 0.35) paint = max(paint, mix(step(fract((u + abs(v) * 1.5) / 3.0), 0.3), 0.3, smoothstep(2.0, 6.0, fu)));
-          } else if (hw > 0.5 && dj > 0.5) { // (dj below 0: inside the junction's circle)
-            float dash = mix(step(fract(u / 9.0), 0.45), 0.45, smoothstep(2.0, 6.0, fu)) * painted; /* (a dash a pixel or less along: its average, not a flicker) */
-            if (oneway < 0.5) { // two-way: the centre line, and lane lines each side
-              float c = uYellow > 0.5 ? min(1.0, mLine(v - 0.12, 0.05, h) + mLine(v + 0.12, 0.05, h)) : mLine(v, 0.06, h) * dash;
-              if (c > 0.0) { paint = c; col = uYellow > 0.5 ? vec3(0.85, 0.66, 0.12) : vec3(0.92); }
-              float per = max(1.0, floor(lanes / 2.0)), lw = hw / per;
-              for (int k = 1; k < 4; k++) { if (float(k) >= per) break; paint = max(paint, mLine(abs(v) - lw * float(k), 0.06, h) * dash); }
-            } else { float lw = 2.0 * hw / lanes; for (int k = 1; k < 6; k++) { if (float(k) >= lanes) break; paint = max(paint, mLine(v + hw - lw * float(k), 0.06, h) * dash); } }
-            if (zebra > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} && abs(v) < hw - 0.3) { paint = max(paint, mix(step(0.5, fract(v / 1.2)), 0.5, smoothstep(0.3, 1.2, fv))); col = vec3(0.92); } // (the zebra; its stripes a pixel or less: their average)
-          }
-          diffuseColor.rgb = mix(diffuseColor.rgb, col, paint * 0.9);
-        }` : ''}`);
-  };
-  m.customProgramCacheKey = () => 'layoutRoad|' + marks; // (the texture and the yellow are uniforms: asphalt without marks, gravel, pavers and the pavements one program, not three)
+  setLook(m, 'layoutRoad|' + marks, [FOG, { tDet: { value: T }, uYellow: { value: yellow } }]);
+  // (the texture and the yellow are uniforms: asphalt without marks, gravel, pavers and the pavements one program, not three)
   return m;
 }
 

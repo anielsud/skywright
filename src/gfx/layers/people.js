@@ -18,6 +18,7 @@ import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { crewLodAll } from '../../crewLod.js';
 import { floatsOf } from '../../threeFast.js';
+import { lookU } from '../../matLook.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -51,20 +52,10 @@ const matOf = (ctx, m) => { const n = m.material.name; return n === 'crew_glass'
 const NONE = 99; // (crewMerge.js: the bump kind no branch takes: metal)
 
 // ---------------- the material numbers of a slot (crewMerge.js fields / kindOf, read the same way) ----------------
-function kindOf(m) {
-  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <color_fragment>\n#include <emissivemap_fragment>\n#include <lights_physical_fragment>' };
-  try { m.onBeforeCompile(sh, null); } catch { return NONE; }
-  return sh.uniforms.uCrewK ? sh.uniforms.uCrewK.value : NONE;
-}
+const kindOf = (m) => lookU(m).uCrewK?.value ?? NONE;
 function fieldsOf(m) {
   const sheen = m.sheen > 0 ? m.sheen : 0, sc = m.sheenColor || new THREE.Color(0, 0, 0);
   return [m.roughness, m.metalness, m.specularIntensity ?? 1, 0, sc.r * sheen, sc.g * sheen, sc.b * sheen, m.sheenRoughness ?? 1, m.clearcoat || 0, m.clearcoatRoughness ?? 0, kindOf(m), 0];
-}
-// the uniforms the material's hook chain attaches (the plane's heat and cabin wrappers: live objects), on three's own text
-function hookUniforms(m) {
-  const L = THREE.ShaderLib.physical, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader, defines: {} };
-  try { m.onBeforeCompile?.(sh, null); } catch { /* (a hook that needs a renderer: no wrappers read) */ }
-  return sh.uniforms;
 }
 
 // ---------------- a figure mesh in the core ----------------
@@ -115,7 +106,7 @@ class Figures {
     g.setParam(mi, 'emissive', 'float3', [em.r * (M.emissiveIntensity ?? 1), em.g * (M.emissiveIntensity ?? 1), em.b * (M.emissiveIntensity ?? 1)]);
     const ir = M.iridescenceThicknessRange; g.setParam(mi, 'irid', 'float4', [M.iridescence || 0, M.iridescenceIOR ?? 1.3, ir ? ir[1] : 0, M.opacity ?? 1]);
     if (M.side === THREE.DoubleSide) g.setState(mi, { cull: 'none' }); else if (M.side === THREE.BackSide) g.setState(mi, { cull: 'front' });
-    const U = hookUniforms(M);
+    const U = lookU(M);
     const dr = ctx.drawable({ mesh, mi, culling: false, transform: m.matrixWorld.elements, ...(blend ? { order: ORDER.transparent + Math.min(7, m.renderOrder | 0) } : null) });
     const sk = this.skinOf(m); g.attachSkin(dr, sk.id);
     const it = { m, mesh, mi, tex, dr, d, U, sk, geo: m.geometry, pos: m.geometry.attributes.position, lv: -1, par: {} };

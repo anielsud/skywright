@@ -19,6 +19,8 @@
 import * as THREE from 'three';
 import { C } from './buildings.js';
 import { MeshW } from './realCity.js';
+import { setLook } from './matLook.js';
+import { FOG } from './shaders.js';
 
 export const BRIDGE_TIER = { low: 0, medium: 1, high: 2, ultra: 3 };
 // reach of detail levels 1, 2, 3 (m from the bridge's nearest point) per tier
@@ -93,13 +95,7 @@ export const CABLE = { px: { value: 0.0008 } };
 export function cableMaterial() {
   if (_cableMat) return _cableMat;
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
-  m.onBeforeCompile = (sh) => {
-    THREE.Material.prototype.onBeforeCompile.call(m, sh); sh.uniforms.cablePx = CABLE.px;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float crad; uniform float cablePx; varying float vCov;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float cw = max(crad, -(modelViewMatrix * vec4(position, 1.0)).z * cablePx); transformed += objectNormal * (cw - crad); vCov = crad / cw; }');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCov;').replace('#include <alphatest_fragment>', 'diffuseColor.a *= vCov;\n#include <alphatest_fragment>');
-  };
-  m.customProgramCacheKey = () => 'bridge-cable';
+  setLook(m, 'bridge-cable', [FOG, { cablePx: CABLE.px }]);
   return (_cableMat = m);
 }
 // pixels: the radius a cable is never drawn thinner than, from the camera's vertical fov and the canvas height

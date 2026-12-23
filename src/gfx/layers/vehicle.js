@@ -21,9 +21,8 @@
 //   a vehicle rebuilt     F.ac or ac.batch is a new object: every core object of the old one is destroyed, then made again
 // The lean family (#642 vehicle lean adopt: leanKind, leanBuild, the paint bake vehicleLean.js): a batch it can draw has a
 // second mesh, its paint baked per vertex, a drawable per program range; notes/vehicle.md "The lean family in the game"
-// Materials: a batch's three material is read once: its fields, its maps, and its shader hooks' uniforms (the hook chain
-// run once on three's own physical shader text, harvest() below: the uniform objects are the live ones, shared with the
-// game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
+// Materials: a batch's three material is read once: its fields, its maps, and its look (matLook.js: the live values, shared
+// with the game, and the traits that decide the program and its feature flags), harvest() below.
 // Name: F.ac.root, the Classic owner.
 import { rendererStub } from '../canvasSize.js';
 import { drawnTexels } from '../../materialMerge.js';
@@ -34,6 +33,7 @@ import { simplifyMesh, simplifyParts } from '../../simplified.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 import { LEAN, bakeSteps as leanBakeSteps, layersOf, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../vehicleK.js';
+import { lookOf, lookU } from '../../matLook.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -98,35 +98,17 @@ const FLIPV = [1, 0, 0, 0, -1, 0, 0, 1, 1]; // (u, 1 - v), column-major mat3
 const _f32 = new Float32Array(16), F32 = (e) => { _f32.set(e); return _f32; }, _rp = new THREE.Vector3();
 const inCrew = (o, root) => { for (; o && o !== root; o = o.parent) if (o.name === 'crew') return true; return false; };
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-const KNOWN = new Set(['fogColor', 'fogNear', 'fogFar', 'fogLite', 'fogSunDir', 'fogSunColor', 'fogBase', 'fogFalloff', 'fogLin', 'fogLA', 'fogLB', 'fogLC', 'fogLP',
-  'fogLZ', 'fogLExt', 'fogLGlow', 'fogLSunH', 'fogLE0', 'fogLF', 'fogLH', 'envLiteK', 'envLiteHz', 'envLiteZen', 'envLiteGnd', 'fogSpace', 'skyLUT', 'fogExt', 'fogSkyMix',
-  'uHeatFwd', 'uHeatAxis', 'uHeatNose', 'uHeatLen', 'uHeatC', 'uHeatAmb', 'uCabinSunDir', 'uCabinSunBake', 'uCabinDebug', 'uCabinNight', 'uCabinLampCol',
-  'uGrime', 'livData', 'livArt', 'livN', 'livMask', 'uRelK', 'navTime', 'navNight']);
 const warned = new Set();
 const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); console.warn('vehicle layer: ' + msg); } };
 
-// the material's hook chain run on three's physical (standard) or basic shader text: its uniforms and patched source.
-// Kept per material while its hook and version are the same (#642 H1: the hangar's pictures and the tunnel draw every mesh
-// by itself, and a vehicle shares a few materials over hundreds of meshes: ~1 ms of shader text per call)
-const HARVESTED = new WeakMap();
-function harvest(m) {
-  const k = HARVESTED.get(m); if (k && k.hook === m.onBeforeCompile && k.version === m.version) return k.out;
-  const out = harvestNow(m); HARVESTED.set(m, { hook: m.onBeforeCompile, version: m.version, out }); return out;
-}
-function harvestNow(m) {
-  const lib = m.isMeshStandardMaterial ? THREE.ShaderLib.physical : m.isMeshBasicMaterial ? THREE.ShaderLib.basic : null;
-  const sh = { uniforms: {}, vertexShader: lib?.vertexShader || '', fragmentShader: lib?.fragmentShader || '', defines: { ...(m.defines || {}) } };
-  try { m.onBeforeCompile.call(m, sh, null); } catch (e) { warnOnce('hook' + m.uuid, `hook of ${m.name || m.type} failed: ${e.message}`); }
-  const U = sh.uniforms, src = sh.vertexShader + sh.fragmentShader;
-  /* (boatParts.js relief: one kind per material, no uniform; told apart by its bump's code: vehicle_low.mat kinds 4-6) */
-  const boatK = /rBump/.test(src) && !/vRelK|uRelK/.test(src) ? (/vRelP\.xz \* 55\.0/.test(src) ? 4 : /rN\(vRelP \* 320\.0\)/.test(src) ? 5 : /rN\(vRelP \* 700\.0\)/.test(src) ? 6 : -1) : -1;
-  if (/rBump/.test(src) && !/vRelK|uRelK/.test(src) && boatK < 0) warnOnce('relief' + m.uuid, `an unported relief (${m.name || m.customProgramCacheKey?.() || m.type}): drawn without it`);
-  const f = { heat: !!U.uHeatC, cabin: /vCabinSun/.test(src), lamp: /#define CABIN_LAMP/.test(src), grime: !!U.uGrime, skinUv: /uv1M/.test(src), livery: !!U.livData,
-    relief: (/vRelK|uRelK/.test(src) && /rBump/.test(src)) || boatK >= 0, boatK, nav: !!U.navTime, pv: /vPvRM/.test(src) };
-  const unknown = Object.keys(U).filter((k) => !KNOWN.has(k));
-  if (unknown.length) warnOnce('u' + unknown.join(), `unported uniforms ${unknown.join(', ')} (${m.name || m.type}): drawn without them`);
-  if (f.lamp) warnOnce('lamp', 'the cabin night lamps (CABIN_LAMP) are not ported: drawn without them');
-  return { U, f, src };
+// what a material's look (matLook.js) says: its live values and its traits. Kept per material while its look and version are
+// the same (a vehicle shares a few materials over hundreds of meshes)
+const LOOKS = new WeakMap();
+export function harvest(m) {
+  const k = LOOKS.get(m); if (k && k.look === m.look && k.version === m.version) return k.out;
+  const L = lookOf(m), U = lookU(m); if (L.skin) U.uGrime = { value: m.userData.grime ?? 0.32 };
+  const f = { heat: !!L.heat, cabin: !!L.cabin, lamp: !!L.lamp, grime: !!L.skin, skinUv: !!L.skin, livery: !!L.livery, relief: !!L.relief, boatK: L.boatK ?? -1, nav: !!L.nav, pv: !!L.pv, tint: !!L.tint, canopy: !!L.canopy, decal: !!L.decal };
+  const out = { U, f }; LOOKS.set(m, { look: m.look, version: m.version, out }); return out;
 }
 
 const MAPS = { map: 'mapT', aoMap: 'aoT', bumpMap: 'bumpT', roughnessMap: 'roughT', emissiveMap: 'emisT', alphaMap: 'alphaT', metalnessMap: 'metalT' };
@@ -325,7 +307,7 @@ export function pickMat(m, mode, livMax) {
 export const MAT_OUTPUT = { opaque: 'vehicle_low', blend: 'vehicle_low_blend', a: 'vehicle_low_a', clip: 'vehicle_low_clip', lamp: 'vehicle_lamp_low', l0: 'vehicle_low_l0', l8: 'vehicle_low_l8',
   blendL0: 'vehicle_low_blend_l0', clipL0: 'vehicle_low_clip_l0', addL0: 'vehicle_low_add_l0' };
 export function makeInstance(ctx, m, own, mode, livMax) {
-  const V = S0(ctx), g = ctx.gfx, { U, f, src } = harvest(m);
+  const V = S0(ctx), g = ctx.gfx, { U, f } = harvest(m);
   const blend = !!m.transparent || f.nav;
   const livN = f.livery ? liveryN(U) : 0;
   const mi = ctx.instance(V.mats[pickMat(m, mode, livMax)]);
@@ -337,7 +319,7 @@ export function makeInstance(ctx, m, own, mode, livMax) {
   g.setParam(mi, 'fA', 'float4', [+!!m.map, +!!m.aoMap, +!!m.bumpMap, +!!m.roughnessMap]);
   g.setParam(mi, 'fB', 'float4', [+!!m.emissiveMap, +!!m.alphaMap, +!!m.metalnessMap, f.livery ? 1 : 0]);
   g.setParam(mi, 'ch', 'float4', [chOf(m.map), chOf(m.aoMap), chOf(m.bumpMap), chOf(m.roughnessMap)]);
-  g.setParam(mi, 'ch2', 'float4', [chOf(m.emissiveMap), chOf(m.alphaMap), chOf(m.metalnessMap), /totalEmissiveRadiance \*= vColor\.rgb/.test(src) ? 1 : 0]); /* (w: liveDisplays.js tint) */
+  g.setParam(mi, 'ch2', 'float4', [chOf(m.emissiveMap), chOf(m.alphaMap), chOf(m.metalnessMap), f.tint ? 1 : 0]); /* (w: liveDisplays.js tint) */
   const c = m.color || new THREE.Color(1, 1, 1);
   g.setParam(mi, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]);
   const e = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
@@ -349,8 +331,7 @@ export function makeInstance(ctx, m, own, mode, livMax) {
   const sh = phys ? m.sheen || 0 : 0, shc = m.sheenColor; /* (three: sheenColor x sheen; the roughness clamped 0.07..1) */
   g.setParam(mi, 'sheen', 'float4', sh > 0 && shc ? [shc.r * sh, shc.g * sh, shc.b * sh, Math.min(1, Math.max(0.07, m.sheenRoughness ?? 1))] : [0, 0, 0, 1]);
   g.setParam(mi, 'clipP', 'float4', [0, 0, 0, 1e6]);
-  const canopy = /float ga = mix\(diffuseColor\.a, 0\.9, fres\)/.test(src), decal = /vMapUv\.x = 1\.0 - vMapUv\.x/.test(src);
-  g.setParam(mi, 'fD', 'float4', [f.nav ? 1 : 0, f.skinUv ? 1 : 0, phys && m.clearcoat > 0 ? 1 : 0, canopy ? 1 : decal ? 2 : 0]);
+  g.setParam(mi, 'fD', 'float4', [f.nav ? 1 : 0, f.skinUv ? 1 : 0, phys && m.clearcoat > 0 ? 1 : 0, f.canopy ? 1 : f.decal ? 2 : 0]);
   const pre = m.blending === THREE.CustomBlending && m.blendSrc === THREE.OneFactor ? 1 : 0;
   if (f.livery) {
     g.setTexture(mi, 'livData', coreTexture(ctx, U.livData.value, own), SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
@@ -442,20 +423,20 @@ export const leanMap = (m, kind) => (kind === 'lean_skin_r' ? real0(m.bumpMap) :
 export function leanKind(m) {
   if (!LEAN.on || !m) return null;
   /* (#642 vehicles rest: an unlit blended part with no map: the prop and rotor discs, parts.js M.propDisc) */
-  if (m.isMeshBasicMaterial) { const { f, src } = harvest(m); return m.transparent && !real0(m.map) && !real0(m.alphaMap) && m.blending === THREE.NormalBlending && !f.nav && !f.livery && !/totalEmissiveRadiance|vSide|navTime/.test(src) && !m.vertexColors ? 'lean_unlit' : null; }
+  if (m.isMeshBasicMaterial) { const { f } = harvest(m); return m.transparent && !real0(m.map) && !real0(m.alphaMap) && m.blending === THREE.NormalBlending && !f.nav && !f.livery && !m.vertexColors ? 'lean_unlit' : null; }
   if (!m.isMeshStandardMaterial) return null;
-  const { U, f, src } = harvest(m);
+  const { U, f } = harvest(m);
   if (f.relief || f.nav || f.boatK >= 0) return null; /* (the cabin light: per triangle, leanSource's cab; the cabin's night lamps (CABIN_LAMP) are not drawn by today's program either) */
   if (real0(m.emissiveMap) || (real0(m.metalnessMap) && !paletteOf(m)) || m.normalMap || m.lightMap || m.envMap || m.displacementMap) return null;
   if (m.isMeshPhysicalMaterial && (((m.sheen || 0) > 0 && !black3(m.sheenColor)) || (m.specularIntensity ?? 1) !== 1 || (m.ior ?? 1.5) !== 1.5 || !white3(m.specularColor) || (m.transmission || 0) > 0 || (m.iridescence || 0) > 0 || (m.anisotropy || 0) > 0)) return null;
-  if (/totalEmissiveRadiance \*= vColor\.rgb/.test(src) || m.blending === THREE.AdditiveBlending || m.alphaTest > 0) return null;
+  if (f.tint || m.blending === THREE.AdditiveBlending || m.alphaTest > 0) return null;
   if (paletteOf(m)) return f.livery || f.grime ? null : m.isMeshPhysicalMaterial && m.clearcoat > 0 ? 'lean_cc' : 'lean_px'; /* (its maps baked per vertex) */
   const map = real0(m.map), alpha = real0(m.alphaMap);
   const ao = real0(m.aoMap), rmap = real0(m.roughnessMap), bump = real0(m.bumpMap); /* (acBatch.js's neutral 1x1 maps change nothing) */
   const win = !!map && !alpha && !m.transparent && f.grime && !!ao; /* (a skin's own map: the windows, the _w outputs) */
   if ((map || alpha) && !win) return m.transparent && !(map && alpha) && !ao && !rmap && !bump && !f.livery && !f.grime && !(m.isMeshPhysicalMaterial && m.clearcoat > 0) && m.blending === THREE.NormalBlending ? 'lean_decal' : null;
   const t = ao || rmap || bump, maps = !!t;
-  if (m.transparent) return /float ga = mix\(diffuseColor\.a, 0\.9, fres\)/.test(src) && !maps && !f.livery ? 'lean_glass' : null;
+  if (m.transparent) return f.canopy && !maps && !f.livery ? 'lean_glass' : null;
   if (maps) {
     if (bump && rmap && rmap !== bump && !ao && !f.grime && !f.livery) return 'lean_skin_r'; /* (two maps: the bump's and the roughness's) */
     if ((ao && ao !== t) || (rmap && rmap !== t) || (bump && bump !== t)) return null;

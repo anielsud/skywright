@@ -10,6 +10,7 @@ import { FOG, LEAN_U } from './shaders.js';
 import { packK, reliefK } from './atlasK.js';
 import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
+import { setLook } from './matLook.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
 // ---------------- atlas layout ----------------
@@ -495,49 +496,8 @@ const dmgTex = new THREE.DataTexture(dmgData, 1 + DMG_HOLES, DMG_SLOTS, THREE.RG
 dmgTex.needsUpdate = true;
 export const DMG = { tex: dmgTex, data: dmgData, U: { tDmg: { value: dmgTex } }, ver: 0 }; // (ver: bumped as a building's damaged, useSolid)
 // (the building material already has its world position, vWP (from vViewPosition): the shadow material brings its own)
-const DMG_VERT_HEAD = 'attribute float dmg; flat varying float vDmgS;', DMG_VERT = 'vDmgS = dmg;';
-const DMG_DEPTH_VERT_HEAD = DMG_VERT_HEAD + ' varying vec3 vDmgP;', DMG_DEPTH_VERT = DMG_VERT + ' vDmgP = (modelMatrix * vec4(position, 1.0)).xyz;';
-const DMG_VERT_KILL = 'if (dmg > 254.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);'; // a removed building: off screen (whole triangles)
-const DMG_FRAG_HEAD = `uniform highp sampler2D tDmg; flat varying float vDmgS; float dmgChar = 0.0, dmgDark = 0.0;
-  float dmgH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-  float dmgN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(dmgH(i), dmgH(i + vec3(1, 0, 0)), f.x), mix(dmgH(i + vec3(0, 1, 0)), dmgH(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(dmgH(i + vec3(0, 0, 1)), dmgH(i + vec3(1, 0, 1)), f.x), mix(dmgH(i + vec3(0, 1, 1)), dmgH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
-const DMG_FRAG = `if (vDmgS > 0.5) {
-    int dS = int(vDmgS + 0.5); vec4 d0 = texelFetch(tDmg, ivec2(0, dS), 0);
-    float above = vDmgP.y - d0.x - (dmgN(vec3(vDmgP.xz * 0.35, 0.5)) * 0.7 + dmgN(vec3(vDmgP.xz * 1.3, 2.5)) * 0.3 - 0.5) * d0.y;
-    if (above > 0.0) discard;
-    dmgChar = 1.0 - smoothstep(0.0, 2.5 + d0.y, -above); dmgDark = d0.z;
-    for (int k = 1; k <= ${DMG_HOLES}; k++) {
-      vec4 h = texelFetch(tDmg, ivec2(k, dS), 0);
-      if (h.w > 0.0) { float dd = length(vDmgP - h.xyz) + (dmgN(vDmgP * (2.2 / h.w)) - 0.5) * h.w * 0.6; if (dd < h.w) discard; dmgChar = max(dmgChar, 1.0 - smoothstep(h.w, h.w * 1.7, dd)); }
-    }
-  }`;
 export function dmgAttr(n, runs) { const d = new Uint8Array(n); for (const [s, c, v] of runs || []) d.fill(v, s, s + c); return new THREE.BufferAttribute(d, 1); }
-// shadow casting for the merged building meshes: the same holes and missing buildings in the shadow maps
-let _bldDepth = null;
-export function buildingDepthMaterial() {
-  if (_bldDepth) return _bldDepth;
-  const m = (_bldDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, DMG.U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + DMG_DEPTH_VERT_HEAD)
-      .replace('#include <clipping_planes_vertex>', '#include <clipping_planes_vertex>\n' + DMG_DEPTH_VERT + DMG_VERT_KILL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDmgP;\n' + DMG_FRAG_HEAD)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + DMG_FRAG);
-  };
-  m.customProgramCacheKey = () => 'bldgDepth1';
-  return m;
-}
 // (lean v2) the facade program's bytes for a wall face, fetched per vertex (after vAtl is final: furnMaterial sets it)
-const FV_VERT_HEAD = `#ifdef BLD_FV
-  uniform highp usampler2D tFacU; flat varying highp uvec4 vFU; flat varying float vSK;
-  #endif`;
-const FV_VERT = `
-  #ifdef BLD_FV
-  { float fci = floor(vAtl.x + 0.5); vSK = fract(sin(dot(vec2(vAtl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453); vFU = uvec4(0u);
-    if (fci > ${NCELL - 0.5}) vFU = texelFetch(tFacU, ivec2(0, int(fci)), 0); }
-  #endif`;
 // a lean wall material and its solid twin (not userData: Material.copy JSON-copies that). The twin's lamps follow the
 // cutting one's (realCity.js sets emissiveIntensity on that one by the hour: the solid walls stayed dark at night)
 function twin(mat, s) {
@@ -561,16 +521,11 @@ export function codeTable() { const out = new Float32Array(NCELL * 2 * 4); [rect
 // buildings behind buildings were all shaded). useSolid() gives it to the meshes with neither (nearly all of them).
 // Lean v2 (#480 round 5: towns were 56% of a tablet's pixel time at Resolution Full): the facade program's four reads
 // per pixel are made per vertex instead (flat varyings: a wall face is one program), and walls with nothing cut out
-// read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2. setLeanPrev(true) gives back the
-// previous lean programs.
-const LEAN_MATS = new Set(), LEAN2 = { on: true };
+// read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2.
 function leanV2(m) {
-  const on = LEAN2.on, pack = on && m._pack;
-  if (on) m.defines.BLD_FV = ''; else delete m.defines.BLD_FV;
-  if (pack) m.defines.BLD_PACK = ''; else delete m.defines.BLD_PACK;
-  m.map = pack ? (m._A.packTex || packAtlas(m._A)) : m._A.map;
+  m.defines.BLD_FV = ''; if (m._pack) m.defines.BLD_PACK = '';
+  m.map = m._pack ? (m._A.packTex || packAtlas(m._A)) : m._A.map;
 }
-export function setLeanPrev(prev) { LEAN2.on = !prev; let n = 0; for (const r of LEAN_MATS) { const m = r.deref(); if (!m) { LEAN_MATS.delete(r); continue; } leanV2(m); m.needsUpdate = true; n++; } return n; }
 export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false, solid = false } = {}) {
   const A = buildingAtlas(cellPx);
   if (lean) interiors = false;
@@ -580,364 +535,9 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
   const U = { tData: { value: A.data }, tAvg: { value: A.avg }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; vec3 vWP; ' + DMG_VERT_HEAD)
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtl = atl; vWP = (modelMatrix * vec4(position, 1.0)).xyz; ' + DMG_VERT)
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL + (lean ? FV_VERT : ''));
-    if (lean) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FV_VERT_HEAD);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tData; uniform highp sampler2D tAvg; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
-      varying vec4 vAtl; vec3 vWP; ${DMG_FRAG_HEAD}
-      #ifdef BLD_FV
-      flat varying highp uvec4 vFU; flat varying float vSK;
-      vec4 facB(highp uint u) { return vec4(uvec4(u, u >> 8u, u >> 16u, u >> 24u) & 255u); } // (a facade texel's 4 bytes, 0-255)
-      #endif
-      #define vDmgP vWP
-      float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-      float sqw(float x, float d, float fw) { return mix(step(d, fract(x)), 1.0 - d, smoothstep(0.25, 0.5, fw)); } // step(d, fract(x)), its average once a period is under ~3 px (fw: periods a pixel)
-      float vn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 o = vec2(1.0, 0.0);
-        float a = mix(mix(bh1(i.xy + i.z * 7.1), bh1(i.xy + o.xy + i.z * 7.1), f.x), mix(bh1(i.xy + o.yx + i.z * 7.1), bh1(i.xy + o.xx + i.z * 7.1), f.x), f.y);
-        float b = mix(mix(bh1(i.xy + (i.z + 1.0) * 7.1), bh1(i.xy + o.xy + (i.z + 1.0) * 7.1), f.x), mix(bh1(i.xy + o.yx + (i.z + 1.0) * 7.1), bh1(i.xy + o.xx + (i.z + 1.0) * 7.1), f.x), f.y);
-        return mix(a, b, f.z); }
-      vec3 roomPal(float h) { return h < 0.25 ? vec3(0.86, 0.82, 0.74) : h < 0.45 ? vec3(0.92, 0.9, 0.86) : h < 0.6 ? vec3(0.72, 0.78, 0.8) : h < 0.75 ? vec3(0.8, 0.84, 0.72) : h < 0.88 ? vec3(0.88, 0.76, 0.7) : vec3(0.6, 0.64, 0.7); }
-      vec3 fabric(float h) { return h < 0.3 ? vec3(0.9, 0.88, 0.8) : h < 0.5 ? vec3(0.62, 0.18, 0.16) : h < 0.65 ? vec3(0.2, 0.3, 0.5) : h < 0.8 ? vec3(0.85, 0.75, 0.5) : vec3(0.35, 0.45, 0.3); }
-      float bGlass = 0.0, bPan = 1.0; vec3 bJambN = vec3(0.0); float bJamb = 0.0;
-      // shopfront paint (linear): black, bottle green, oxblood, navy, cream, slate, teal, red
-      vec3 shopPal(float h) { return h < 0.2 ? vec3(0.03) : h < 0.34 ? vec3(0.03, 0.09, 0.05) : h < 0.46 ? vec3(0.2, 0.02, 0.025) : h < 0.58 ? vec3(0.02, 0.04, 0.12)
-        : h < 0.7 ? vec3(0.75, 0.68, 0.52) : h < 0.82 ? vec3(0.12, 0.13, 0.14) : h < 0.91 ? vec3(0.02, 0.14, 0.13) : vec3(0.45, 0.04, 0.03); }
-      `)
-      .replace('#include <map_fragment>', `
-        vWP = cameraPosition - vViewPosition * mat3(viewMatrix); // (the world position, from the view one: one varying fewer a vertex, #474)
-        ${solid ? '' : DMG_FRAG}
-        float ci = floor(vAtl.x + 0.5), ly = vAtl.z / ${LYS}.0 - ${LY0}.0;
-        // ---- facade programs (FAC_TEX): which cell this fragment of the wall shows, and where in it
-        vec2 muv = vMapUv; vec3 bTint = vColor;
-        vec2 dUx = dFdx(vMapUv), dUy = dFdy(vMapUv), dLx = vec2(dUx.x, dFdx(ly)), dLy = vec2(dUy.x, dFdy(ly)); // (derivatives out here: the branches below only pick)
-        float fBand = -1.0, fTop = -1.0, fShade = 1.0, fCorn = 0.0, fAwn = 0.0, fFlood = 0.0; vec3 awnC = vec3(0.0);
-        float fpB = max(max(length(dUx), length(dUy)), 1e-4); // (a pixel's footprint in bays / floors: far away, the lights are averaged)
-        if (ci > ${NCELL - 0.5}) {
-          int pid = int(ci);
-          #ifdef BLD_FV
-          vec4 f0 = facB(vFU.x), f1 = facB(vFU.y), f2 = facB(vFU.z) / 255.0, f3 = facB(vFU.w) / 255.0;
-          #else
-          vec4 f0 = floor(texelFetch(tFac, ivec2(0, pid), 0) * 255.0 + 0.5), f1 = floor(texelFetch(tFac, ivec2(1, pid), 0) * 255.0 + 0.5), f2 = texelFetch(tFac, ivec2(2, pid), 0), f3 = texelFetch(tFac, ivec2(3, pid), 0);
-          #endif
-          float gH = f1.x / 20.0, bH = f1.y / 80.0, b0 = floor(vMapUv.x); int fl = int(f1.w + 0.5);
-          float shopH = vAtl.y * 0.37 + ci; // (its colour worked out only for a shop, below)
-          ci = f0.x; fFlood = float((fl & 64) != 0);
-          bool door0 = b0 == 0.0 && f0.z < 254.5, door2 = f1.z > 0.5 && f0.w < 254.5 && mod(b0, f1.z) < 0.5;
-          if ((fl & 32) != 0 && door0 && vMapUv.y < 1.0) ci = f0.z; // (a door from the ground up through the first floor, over any plinth)
-          else if (ly < gH && gH > 0.0) { // the ground floor (gH 0: none; the wall below the floor too then)
-            float gs = (fl & 1) != 0 ? 1.0 / 3.0 : 1.0 / gH;
-            muv = vec2(vMapUv.x, max(ly, 0.0) * gs); dUx = dLx * vec2(1.0, gs); dUy = dLy * vec2(1.0, gs);
-            ci = f0.y;
-            if (door0) ci = f0.z; else if (door2) ci = f0.w;
-            if ((fl & 2) != 0) { // a shop: its colour; some have a striped awning over the window (over the transom)
-              bTint = shopPal(bh1(vec2(shopH, floor((b0 + 1.0) / 3.0)))); float sk = floor((b0 + 1.0) / 3.0);
-              if (bh1(vec2(sk + 0.5, vAtl.y * 1.37 + 11.0)) < 0.45 && dot(vViewPosition, vViewPosition) > uProf.w) { fAwn = 1.0; // (uProf.w: nearer, the relief's 3D awnings instead, relief.js)
-                awnC = shopPal(bh1(vec2(sk, vAtl.y + 3.1))); }
-            } else if ((fl & 4) != 0) bTint = f3.rgb;
-            if (bH > 0.0) fShade = 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly); // in the band's shadow
-          }
-          if (bH > 0.0 && ly >= gH && ly < gH + bH) { fBand = (ly - gH) / bH; ci = floor(f2.w * 255.0 + 0.5); bTint = (fl & 8) != 0 ? f2.rgb : vColor; }
-          float tv = vMapUv.y - vAtl.w; // the top: floors past the eave
-          if (vAtl.w > 0.5 && tv > -0.12) {
-            if (tv < 0.0) { if ((fl & 16) != 0) fShade *= 1.0 - 0.45 * smoothstep(-0.12, 0.0, tv); }
-            else { ci = floor(f3.w * 255.0 + 0.5); fTop = tv; fCorn = float((fl & 16) != 0); if ((fl & 8) != 0) bTint = f2.rgb; }
-          }
-        }
-        int ii = int(ci);
-        vec2 cxy = vec2(mod(ci, ${COLS}.0), floor(ci / ${COLS}.0 + 0.01));
-        vec2 fu = fract(muv), bay = floor(muv);
-        const float CCF = ${(1 - 2 * PAD).toFixed(5)}, PADF = ${PAD.toFixed(5)};
-        vec2 gdx = dUx * vec2(CCF / ${COLS}.0, CCF / ${ROWS}.0), gdy = dUy * vec2(CCF / ${COLS}.0, CCF / ${ROWS}.0);
-        { // never sample coarser than the gutter can protect (the cell's own content stays >= 16 texels across)
-          vec2 ts = vec2(${A.map.image.width}.0, ${A.map.image.height}.0); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / ${COLS}.0 / 16.0;
-          if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; } }
-        vec4 rc = uRect[ii], cp = uCP[ii];
-        vec2 suv = fu; float inWin = 0.0; vec3 rdT = vec3(0.0, 0.0, -1.0);
-        vec3 Ng = normalize(vNormal);
-        #ifdef BLD_LEAN
-        vec3 Tt = vec3(1.0, 0.0, 0.0), Bt = vec3(0.0, 1.0, 0.0); // (unused: no normal map, no rooms)
-        #else
-        mat3 tfr = getTangentFrame(-vViewPosition, Ng, vMapUv);
-        vec3 Tt = normalize(tfr[0]), Bt = normalize(tfr[1]);
-        #endif
-        #ifdef BLD_INTERIOR
-        if (cp.z >= 0.0 && fu.x > rc.x && fu.x < rc.z && fu.y > rc.y && fu.y < rc.w) {
-          vec3 rd = -normalize(vViewPosition);
-          rdT = vec3(dot(rd, Tt), dot(rd, Bt), min(dot(rd, Ng), -0.02));
-          float tg = cp.x / -rdT.z; vec2 q = fu + rdT.xy * tg;
-          float tsx = 1e9, tsy = 1e9;
-          if (q.x < rc.x) tsx = (rc.x - fu.x) / rdT.x; else if (q.x > rc.z) tsx = (rc.z - fu.x) / rdT.x;
-          if (q.y < rc.y) tsy = (rc.y - fu.y) / rdT.y; else if (q.y > rc.w) tsy = (rc.w - fu.y) / rdT.y;
-          float ts = min(tsx, tsy);
-          if (ts < tg) { bJamb = 1.0; bJambN = tsx < tsy ? (q.x < rc.x ? Tt : -Tt) : (q.y < rc.y ? Bt : -Bt); suv = vec2(0.03, clamp(fu.y, 0.05, 0.95)); bJamb = 1.0 - 0.3 * (ts / tg); }
-          else { suv = q; inWin = 1.0; }
-        }
-        #endif
-        vec2 fuc = clamp(suv, 0.0, 1.0) * CCF + PADF;
-        vec2 auv = vec2((cxy.x + fuc.x) / ${COLS}.0, 1.0 - (cxy.y + 1.0 - fuc.y) / ${ROWS}.0);
-        vec4 bTex = textureGrad(map, auv, gdx, gdy);
-        #ifdef BLD_PACK
-        vec4 bDat = vec4(clamp(1.0 - 2.0 * bTex.a, 0.0, 1.0), clamp(2.0 * bTex.a - 1.0, 0.0, 1.0), 1.0, 1.0); bTex.a = 1.0;
-        #else
-        vec4 bDat = textureGrad(tData, auv, gdx, gdy);
-        #endif
-        // far away (#564): a cell under ~2 px a bay blends to its averages (cellAverages: wall colour, window and tint
-        // shares), from ~3 px. The sample above can't: the gutter caps its mip at 16 texels a cell, so the window grid
-        // shimmered and moired at distance at every tier (no MSAA/SMAA fixes shader aliasing). Not to one flat colour:
-        // to floor lines, the window band's average inside the window rect's rows and the spandrel's outside, box-filtered
-        // over the pixel's height in floors (fpF), and those to the cell's average (fh: the band's share) as a floor goes
-        // from 2 px to 1 px tall. Floor lines are horizontal (a pan doesn't make them flicker) and keep a far tower's scale
-        float pf = smoothstep(0.3, 0.6, fpB), fpF = max(abs(dUx.y), abs(dUy.y)) + 1e-4, fh = clamp(rc.w - rc.y, 0.0, 1.0);
-        vec2 fy = muv.y - rc.y + vec2(0.5, -0.5) * fpF, fF = floor(fy) * fh + clamp(fract(fy), 0.0, fh);
-        float fb = mix((fF.x - fF.y) / fpF, fh, smoothstep(0.5, 1.0, fpF));
-        vec4 bAs = texelFetch(tAvg, ivec2(ii, 0), 0), bAb = texelFetch(tAvg, ivec2(ii, 2), 0);
-        vec2 bAv = floor(vec2(bAs.a, bAb.a) * 255.0 + 0.5), bAw = floor(bAv / 16.0), bAt = bAv - 16.0 * bAw;
-        bTex.rgb = mix(bTex.rgb, mix(bAs.rgb, bAb.rgb, fb), pf); bDat.rg = mix(bDat.rg, mix(vec2(bAw.x, bAt.x), vec2(bAw.y, bAt.y), fb) / 15.0, pf);
-        #ifndef BLD_LEAN
-        bDat.b = mix(bDat.b, texelFetch(tAvg, ivec2(ii, 1), 0).r, pf);
-        #endif
-        float winM = bDat.r * (1.0 - step(0.5, bJamb));
-        float seed = vAtl.y;
-        diffuseColor.rgb *= bTex.rgb; diffuseColor.a *= bTex.a;
-        // per building variation and weathering
-        #ifdef BLD_LEAN
-        float wn = 0.5;
-        #else
-        float wn = vn3(vWP * 0.35) * 0.6 + vn3(vWP * 1.7) * 0.4;
-        #endif
-        `)
-      .replace('#include <color_fragment>', `
-        diffuseColor.rgb *= mix(vec3(1.0), bTint, bDat.g);
-        // mouldings: a string course over the ground floor, a cornice along the top (its brackets and dentils), the
-        // shadows they cast on the wall below (their profile shades through the normal, below)
-        diffuseColor.rgb *= fShade;
-        float awnB = 0.0; // the awning: canvas stripes over the transom (rows 24..44 of a shop cell), its shadow on the window
-        if (fAwn > 0.5) { if (fu.y > 0.656 && fu.y < 0.82) { awnB = 1.0; winM = 0.0; diffuseColor.rgb = mix(awnC, vec3(0.8, 0.78, 0.72), sqw(muv.x * 7.0, 0.5, fpB * 7.0)) * (0.85 + 0.15 * smoothstep(0.656, 0.7, fu.y)); } else if (fu.y > 0.5 && fu.y <= 0.656) diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.5, 0.656, 0.5 + 0.656 - fu.y); }
-        if (fTop >= 0.0 && fCorn > 0.5) {
-          if (fTop < 0.06) diffuseColor.rgb *= 0.72 + 0.28 * sqw(vMapUv.x * 12.0, 0.5, fpB * 12.0); // dentils
-          else if (fTop < 0.2) diffuseColor.rgb *= 1.0 - 0.35 * (1.0 - sqw(vMapUv.x * 4.0, 0.14, fpB * 4.0)); // brackets' shadowed sides
-          else if (fTop < 0.23) diffuseColor.rgb *= 0.55; // under the corona
-        }
-        vec3 wN = normalize((vec4(Ng, 0.0) * viewMatrix).xyz);
-        float wall = 1.0 - smoothstep(0.35, 0.7, abs(wN.y));
-        float ground = smoothstep(0.85, 0.95, wN.y) * step(ly, 0.6);
-        #ifdef BLD_FV
-        float seedK = vSK;
-        #else
-        float seedK = bh1(vec2(seed, 3.7));
-        #endif
-        diffuseColor.rgb *= 0.92 + 0.16 * seedK - 0.08 * wn * (1.0 - winM);
-        // splash dirt at the foot of walls, rain streaks below roof lines, moss + soot on roofs
-        diffuseColor.rgb *= 1.0 - wall * (1.0 - smoothstep(0.0, 0.8, ly)) * 0.35 * (1.0 - winM);
-        float roof = smoothstep(0.3, 0.6, wN.y) * (1.0 - ground) * step(0.6, ly);
-        #ifndef BLD_LEAN
-        diffuseColor.rgb *= 1.0 - wall * 0.12 * smoothstep(0.55, 0.9, vn3(vec3(vWP.x * 3.0 + vWP.z * 3.0, vWP.y * 0.25, seed))) * (1.0 - winM);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.78, 0.6), roof * smoothstep(0.45, 0.8, vn3(vWP * 0.6 + seed)) * 0.7);
-        #endif
-        if (bJamb > 0.0) diffuseColor.rgb *= bJamb;
-        #ifdef BLD_LEAN
-        diffuseColor.rgb *= 1.0 - 0.7 * cp.w * (1.0 - winM); // (metal: dark in diffuse light, what PBR's metalness did)
-        #endif
-        diffuseColor.rgb *= 1.0 - 0.82 * dmgChar; // soot round holes and broken edges
-      `)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(bDat.b, 0.04, winM);
-        roughnessFactor = mix(roughnessFactor, min(1.0, roughnessFactor + 0.15), roof * wn);`)
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cp.w * (1.0 - winM);')
-      .replace('#include <normal_fragment_maps>', lean ? '' : `
-        vec3 mapN = textureGrad(normalMap, auv, gdx, gdy).xyz * 2.0 - 1.0;
-        mapN.xy *= normalScale * (1.0 - pf);
-        normal = normalize(mat3(Tt, Bt, normal) * mapN);
-        if (bJamb > 0.0) normal = normalize(bJambN + Ng * 0.8);
-        if (winM > 0.5) normal = Ng;
-        #ifdef BLD_GLASS
-        if (winM > 0.5 && cp.z > 3.5) { // curtain-wall panes, each a little off true and pillowed, each floor's row a little
-          // out of line: the reflections break from pane to pane and band floor by floor (each only while it is a few pixels
-          // across: no sparkle far away)
-          vec2 pn = vec2(floor(fu.x * 4.0) + bay.x * 4.0, bay.y * 2.0 + step(0.45, fu.y));
-          float pa = 1.0 - smoothstep(0.03, 0.12, fpB), fa = 1.0 - smoothstep(0.4, 1.5, fpB);
-          bPan = 1.0 + (bh1(pn + seed) - 0.5) * 0.3 * (1.0 - smoothstep(0.1, 0.4, fpB)) + (bh1(vec2(bay.y, seed)) - 0.5) * 0.2 * fa;
-          normal = normalize(Ng + Tt * (((bh1(pn + seed * 0.7) - 0.5) * 0.035 + (fract(fu.x * 4.0) - 0.5) * 0.04) * pa)
-            + Bt * ((bh1(pn + 7.3) - 0.5) * 0.035 * pa + (bh1(vec2(bay.y + 0.5, seed)) - 0.5) * 0.035 * fa));
-        }
-        #endif
-        if (awnB > 0.5) normal = normalize(Ng - Bt * 0.5); // (sloping out and down)
-        if (fBand >= 0.0) normal = normalize(normal + Bt * (fBand < 0.22 ? -1.3 : fBand > 0.78 ? 1.1 : 0.0)); // bed mould faces down, the wash up
-        if (fTop >= 0.0 && fCorn > 0.5) normal = normalize(normal + Bt * (fTop < 0.06 ? -0.8 : fTop < 0.2 ? 0.0 : fTop < 0.23 ? -1.4 : 0.9));`)
-      .replace('#include <emissivemap_fragment>', `
-        // ---- behind the glass ----
-        float nightK = emissive.r * (1.0 - dmgDark); // a damaged building's power is out
-        vec2 wid = bay + vec2(seed * 0.618, ci * 0.37);
-        #ifdef BLD_LEAN
-        float wh = 0.0, wh2 = 0.0, wh3 = 0.0, bS = 0.0, far = 0.0; // (worked out below only where they're used: by day only wh)
-        #else
-        float wh = bh1(wid), wh2 = bh1(wid + 17.3), wh3 = bh1(wid + 41.9);
-        float bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB);
-        #endif // (bS: how busy the building is; far: average the lights)
-        vec3 rad = vec3(0.0);
-        if (winM > 0.01) {
-          if (cp.z > 1.5 && cp.z < 3.5) { // stained glass / neon: glow with the painted colour (offices, kind 4: rooms below)
-            rad = (cp.z > 2.5 ? bTex.rgb * 3.0 : bTex.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * smoothstep(0.2, 0.5, uDark) // (a church: lit warm and dim from within, not a white blaze)
-               + (cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0));
-          } else {
-            float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
-            #ifdef BLD_LEAN
-            // who's in with a lamp on, as below (the same hashes), the room behind the pane its average instead of traced;
-            // by day the sky in the glass (and only that: no lamp is on before uDark 0.08, so by day none of this is worked out)
-            wh = mix(bh1(wid), 0.5, pf);
-            float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
-            vec3 skyG = uLeanK.z * uLeanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
-            rad = skyG;
-            if (uDark > 0.08) {
-            wh2 = bh1(wid + 17.3); wh3 = bh1(wid + 41.9); bS = bh1(vec2(seed, 5.3)); far = smoothstep(1.2, 4.0, fpB);
-            float isOff = office;
-            if (ii == ${C.APT} || ii == ${C.WIN_TALL}) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
-            float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == ${C.SHOP3_N})) : mix(uLit.x, uLit.y, isOff);
-            occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0);
-            float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(bh1(vec2(seed, bay.y)) * 6.0) : 2.0 + floor(bS * 2.0);
-            vec2 unit = vec2(floor((bay.x + floor(bh1(vec2(bay.y, seed + 2.0)) * uw)) / uw), bay.y);
-            float uh = bh1(unit + vec2(seed * 1.37, 3.1));
-            float on = max(step(uh, occ), isOff * step(bh1(vec2(bay.y + 0.5, seed + 9.0)), occ * 0.3));
-            on *= step(isOff > 0.5 || shop > 0.5 ? 0.06 : 0.3, wh3);
-            on *= step(bh1(unit + 7.7) * 0.85 + 0.08, uDark);
-            float ct = bh1(unit + 2.3);
-            vec3 lampC = ct < 0.55 ? vec3(1.0, 0.62, 0.34) : ct < 0.85 ? vec3(1.0, 0.74, 0.5) : vec3(1.0, 0.88, 0.74);
-            if (isOff > 0.5) lampC = ct < 0.55 ? vec3(1.0, 0.84, 0.62) : ct < 0.85 ? vec3(1.0, 0.92, 0.8) : vec3(0.88, 0.94, 1.0);
-            if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
-            lampC = mix(lampC, vec3(1.0, 0.64, 0.36), uProf.y * (1.0 - shop));
-            vec3 alb = roomPal(wh2);
-            rad = skyG + alb * lampC * on * nightK * (isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
-            vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
-            float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
-            rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
-            }
-            diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM)); // (far: the wall between the windows too)
-            #else
-            vec3 ro = vec3(suv, -cp.x);
-            float x0 = -0.15 - wh2 * 0.5, x1 = 1.15 + wh3 * 0.5, back = -cp.x - cp.y * (0.8 + 0.4 * wh);
-            vec3 rd3 = rdT;
-            #ifndef BLD_INTERIOR
-            rd3 = vec3(0.0, 0.0, -1.0);
-            #endif
-            float tx = ((rd3.x > 0.0 ? x1 : x0) - ro.x) / (abs(rd3.x) > 1e-4 ? rd3.x : 1e-4);
-            float ty = ((rd3.y > 0.0 ? 1.0 : 0.0) - ro.y) / (abs(rd3.y) > 1e-4 ? rd3.y : 1e-4);
-            float tz = (back - ro.z) / rd3.z;
-            float t = min(min(tx, ty), tz);
-            vec3 hp = ro + rd3 * t;
-            vec3 wallC = roomPal(wh2);
-            vec3 alb; float ao;
-            if (t == tz) { // back wall: furniture band, a picture
-              alb = wallC; float fx = (hp.x - x0) / (x1 - x0);
-              if (hp.y < 0.32 + 0.12 * wh3 && abs(fx - 0.3 - 0.4 * wh) < 0.25) alb = fabric(wh3) * 0.7;
-              if (hp.y > 0.45 && hp.y < 0.68 && abs(fx - 0.6 + 0.2 * wh2) < 0.08) alb = vec3(0.3, 0.35, 0.4) + 0.4 * fabric(wh);
-              ao = smoothstep(0.0, 0.12, min(min(hp.y, 1.0 - hp.y), min(fx, 1.0 - fx)));
-            } else if (t == ty) {
-              alb = rd3.y > 0.0 ? vec3(0.93) : (wh < 0.5 ? vec3(0.42, 0.3, 0.2) : vec3(0.5, 0.48, 0.45));
-              ao = smoothstep(0.0, 0.25, (hp.z - back));
-            } else { alb = wallC * 0.85; ao = smoothstep(0.0, 0.2, min(hp.y, 1.0 - hp.y)); }
-            // who is in with a lamp on: a flat (2-3 bays of a floor), an office (a run of 3-8 bays, or the whole floor lit
-            // end to end), a shop (its three bays); a city's concrete towers are half of them offices; lobbies never close
-            float isOff = office;
-            if (ii == ${C.APT} || ii == ${C.WIN_TALL}) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
-            float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == ${C.SHOP3_N})) : mix(uLit.x, uLit.y, isOff);
-            occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0);
-            float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(bh1(vec2(seed, bay.y)) * 6.0) : 2.0 + floor(bS * 2.0);
-            vec2 unit = vec2(floor((bay.x + floor(bh1(vec2(bay.y, seed + 2.0)) * uw)) / uw), bay.y);
-            float uh = bh1(unit + vec2(seed * 1.37, 3.1));
-            float on = max(step(uh, occ), isOff * step(bh1(vec2(bay.y + 0.5, seed + 9.0)), occ * 0.3));
-            on *= step(isOff > 0.5 || shop > 0.5 ? 0.06 : 0.3, wh3); // (not every room of a flat lit)
-            on *= step(bh1(unit + 7.7) * 0.85 + 0.08, uDark); // each switched on at its own darkness, through the dusk
-            // the lamp: homes warm (2700-3000 K, some 4000 K; warm only in the villages), offices neutral to cool white,
-            // shops bright, a television's flicker now and then
-            float ct = bh1(unit + 2.3);
-            vec3 lampC = ct < 0.55 ? vec3(1.0, 0.62, 0.34) : ct < 0.85 ? vec3(1.0, 0.74, 0.5) : vec3(1.0, 0.88, 0.74);
-            if (isOff > 0.5) lampC = ct < 0.55 ? vec3(1.0, 0.84, 0.62) : ct < 0.85 ? vec3(1.0, 0.92, 0.8) : vec3(0.88, 0.94, 1.0); // (from the night photos: mostly warm white, some fluorescent)
-            if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
-            lampC = mix(lampC, vec3(1.0, 0.64, 0.36), uProf.y * (1.0 - shop));
-            if ((1.0 - isOff) * (1.0 - shop) * step(bh1(unit + 11.1), uProf.z) > 0.5)
-              lampC = vec3(0.42, 0.55, 1.0) * (0.5 + 0.3 * sin(uTime * 7.0 + uh * 40.0) * sin(uTime * 2.3 + uh * 13.0) + 0.2 * step(0.7, fract(uTime * 0.37 + uh)));
-            ao = 0.55 + 0.45 * ao;
-            float depth = clamp((-hp.z - cp.x) / max(cp.y, 0.1), 0.0, 1.5);
-            vec3 lp = vec3(0.5, 0.95, -cp.x - cp.y * 0.5); float ld = length(hp - lp);
-            float lamp = isOff > 0.5 ? 0.6 : 0.25 + 0.9 / (1.0 + 7.0 * ld * ld); // (an office: panels lighting it evenly)
-            vec3 day = alb * ao * uDay * (0.4 - 0.1 * shop) * exp(-depth * 1.2);
-            vec3 night = alb * ao * lampC * lamp * on * nightK * (0.6 + 0.4 * shop);
-            rad = day + night;
-            // curtains / blinds on the glass plane
-            float cw = rc.z - rc.x, chh = rc.w - rc.y, cu = (suv.x - rc.x) / max(cw, 1e-3), cv = (suv.y - rc.y) / max(chh, 1e-3);
-            float sel = bh1(wid + 5.1), cov = 0.0; vec3 fc = fabric(bh1(wid + 9.3));
-            if (shop < 0.5 && office < 0.5) {
-              if (sel < 0.45) { float k1 = 0.12 + 0.3 * wh, k2 = 0.12 + 0.3 * wh2; cov = step(cu, k1) + step(1.0 - k2, cu); fc *= 0.8 + 0.2 * sin(suv.x * 260.0); }
-              else if (sel < 0.65) { cov = step(1.0 - (0.2 + 0.7 * wh3), cv); fc = vec3(0.86, 0.84, 0.8) * (0.85 + 0.15 * step(0.5, fract(suv.y * 70.0))); }
-            } else if (office > 0.5) { cov = step(1.0 - 0.6 * wh3 * step(0.5, sel), cv); fc = vec3(0.8, 0.82, 0.84) * (0.85 + 0.15 * step(0.5, fract(suv.y * 50.0))); }
-            cov = clamp(cov, 0.0, 1.0);
-            rad = mix(rad, fc * (uDay * 0.18 + lampC * on * nightK * 0.45), cov);
-            // far away (a pixel over several bays): the facade's average, its share lit times a lamp, not one window's
-            // draw per pixel (which sparkles as the camera moves)
-            vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
-            float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
-            rad = mix(rad, vec3(0.1 * uDay) + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
-            diffuseColor.rgb = mix(mix(vec3(0.015), fc * 0.25, cov), diffuseColor.rgb, pf * (1.0 - winM));
-            #endif
-          }
-        }
-        #if defined(BLD_GLASS) && defined(BLD_LEAN)
-        if (winM > 0.5 && cp.z > 3.5) { // coated glass: the tinted sky it reflects (no environment to reflect at Low)
-          vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
-          float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
-          diffuseColor.rgb = vColor * 0.09 * bPan;
-          rad = rad * mix(0.6, 0.12, uDay) + uLeanK.y * uLeanSky * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
-        }
-        #elif defined(BLD_GLASS)
-        if (winM > 0.5 && cp.z > 3.5) { // curtain walls (city towers): coated glass, dark itself; what it reflects (the sky,
-          // the towers round it: after the lights, below) is its colour. At night the lit floors show through, and no
-          // moon glare across every pane
-          bGlass = 1.0; diffuseColor.rgb = vColor * 0.09 * bPan; metalnessFactor = 0.0; roughnessFactor = mix(0.3, 0.04, uDay);
-          rad *= mix(0.6, 0.12, uDay); // (tinted, coated: by day the rooms barely show through the reflection)
-        } else if (cp.z > 3.5) roughnessFactor = max(roughnessFactor, 0.55); // the mullions and spandrels: satin, not mirrors
-        #endif
-        // a crown floodlit from below (realCity.js: a landmark tower's top tiers, its cap, a glass tower's screen):
-        // brightest at the foot of each tier, its cornice catching the light; and a city's lit streets on the walls' feet
-        vec3 bLit = vec3(0.0);
-        if (fFlood > 0.5) {
-          float tvF = vAtl.w > 0.5 ? vMapUv.y - vAtl.w : -3.0, fg = tvF > 0.0 ? 0.8 : mix(1.0, 0.45, smoothstep(-5.0, 0.0, tvF));
-          vec3 flc = bh1(vec2(seed, 21.0)) < 0.7 ? vec3(1.0, 0.84, 0.62) : vec3(0.86, 0.93, 1.0);
-          bLit += flc * fg * 1.1 * uLit.w * smoothstep(0.3, 0.65, uDark);
-        }
-        bLit += vec3(1.0, 0.78, 0.52) * uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * smoothstep(0.3, 0.6, uDark);
-        totalEmissiveRadiance = rad * winM + diffuseColor.rgb * bLit * nightK * (1.0 - winM);`)
-      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-        #ifdef BLD_LEAN
-        irradiance += uLeanK.x * uLeanSky; // (the sky light the reflection environment gave the full material)
-        #endif
-        #if defined(BLD_GLASS) && defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV) && defined(RE_IndirectSpecular)
-        if (bGlass > 0.5) {
-          // a city's glass reflects the towers round it, not only the sky: their roofs a stepped skyline (each building a
-          // few degrees of the reflected ray's bearing, lower seen from high up), their faces in the light of the horizon
-          // (the environment's irradiance at this wall), their windows lit at night
-          vec3 rW = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix);
-          float el = rW.y / max(length(rW.xz), 1e-3), az = atan(rW.z, abs(rW.x) > 1e-5 ? rW.x : 1e-5);
-          float kb = az * 7.0 + seed * 0.37, bi = floor(kb), nh = bh1(vec2(bi, seed * 0.1 + 4.0));
-          float sk = (0.03 + 0.55 * nh * nh) * clamp(1.5 - vWP.y / 260.0, 0.1, 1.0), ew = 0.006 + 0.02 * fpB;
-          float occN = (1.0 - smoothstep(sk - ew, sk + ew, el)) * uProf.x;
-          vec3 nb = iblIrradiance * RECIPROCAL_PI * mix(vec3(0.2, 0.22, 0.25), vec3(0.42, 0.38, 0.32), bh1(vec2(bi, 3.0)));
-          float wn = 1.0 - smoothstep(0.3, 1.2, fpB);
-          vec2 wc = floor(vec2(kb * 3.0, el * 30.0));
-          nb += vec3(1.0, 0.8, 0.56) * emissive.r * smoothstep(0.3, 0.7, uDark) * 0.2 * mix(uLit.y * 0.5, step(bh1(wc + bi), uLit.y * 0.6), wn);
-          radiance = mix(radiance, nb, occN);
-          // coated glass: a tinted reflection some four times plain glass's head on, a clear mirror at grazing
-          float fres = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 5.0);
-          vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
-          radiance *= mix(tintN * 4.0 * bPan, vec3(1.0), fres);
-        }
-        #endif`);
-  };
+  setLook(mat, () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean ? '2' : ''), [FOG, U, BLD_U, DMG.U]);
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
-  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean && LEAN2.on ? '2' : '');
-  if (lean) { mat._A = A; mat._pack = solid || ground; LEAN_MATS.add(new WeakRef(mat)); /* (weak: a World's materials go with it) */ leanV2(mat); }
+  if (lean) { mat._A = A; mat._pack = solid || ground; leanV2(mat); }
   else mat._A = A; /* (#642 Medium: New mode's layers find a town building material and its atlas by _A at every tier and draw it lean; Classic reads _A on lean materials only, leanV2) */
   if (lean && !ground && !solid) twin(mat, buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }));
   return mat;
@@ -954,56 +554,11 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
 // MeshW writes for the shape at that size: 1 / 2 a wall along x / z (MeshW.wall: whole bays of 3 m, floors of 3 m),
 // 3 a top (MeshW.poly: metres / fl), 4 a tank platform's beams (0.4 m deep), 5 its staves (bays round it), 6 its roof
 // (metres / 3: the unit uv times the diameter).
-const FURN_VERT_HEAD = `attribute vec4 fv; attribute vec2 fe; attribute vec4 fi; attribute vec3 fcA; attribute vec3 fcB; attribute float fl;
-  vec2 fRot(vec2 w, mat4 m) { return vec2(dot(w, normalize(m[0].xz)), dot(w, normalize(m[2].xz))); }
-  float fNb(float L) { return max(1.0, floor(L / 3.0 + 0.5)); }`;
-const FURN_POS = `vec3 fS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-  transformed.y += (fe.x + fe.y * fl) / fS.y;
-  if (fv.w > 0.5) transformed.xz = fRot(transformed.xz, instanceMatrix);`;
 export function furnMaterial(opts, steel) {
-  const mat = buildingMaterial(opts), base = mat.onBeforeCompile, s = [(steel >> 16) & 255, (steel >> 8) & 255, steel & 255].map((v) => (v / 255).toFixed(5)).join(', ');
-  mat.onBeforeCompile = (sh, r) => {
-    base(sh, r);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FURN_VERT_HEAD)
-      .replace('#include <color_vertex>', `#include <color_vertex>
-        vColor = fv.y < 0.5 ? fcA : fv.y < 1.5 ? fcB : vec3(${s});
-        vAtl = vec4(fv.x > 254.5 ? fi.x : fv.x > 253.5 ? fi.y : fv.x, fi.z, fi.w, 0.0);
-        { vec3 fS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vec2 fu = uv; float fm = fv.z;
-          if (fm > 5.5) fu = uv * fS.x;
-          else if (fm > 4.5) fu = vec2(uv.x * max(1.0, floor(PI * fS.x / 3.0 + 0.5)), uv.y);
-          else if (fm > 3.5) fu = vec2(uv.x * fNb(1.02 * fS.x), uv.y * (0.4 / 3.0));
-          else if (fm > 2.5) fu = uv * fS.xz / fl;
-          else if (fm > 1.5) fu = vec2(uv.x * fNb(fS.z), uv.y * fS.y / 3.0);
-          else if (fm > 0.5) fu = vec2(uv.x * fNb(fS.x), uv.y * fS.y / 3.0);
-          vMapUv = (mapTransform * vec3(fu, 1.0)).xy; }`)
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nif (fv.w > 0.5) objectNormal.xz = fRot(objectNormal.xz, instanceMatrix);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FURN_POS + '\nvWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-  };
-  const key = mat.customProgramCacheKey;
-  mat.customProgramCacheKey = () => key() + 'f';
+  const mat = buildingMaterial(opts);
+  { const L = mat.look; setLook(mat, () => L.key + 'f', [], {}, L); }
   if (mat.solidTwin) twin(mat, furnMaterial({ ...opts, solid: true }, steel));
   return mat;
-}
-// any material drawing the furniture instances in their shapes (tools/test/jobs/bldcull.js: an id colour each)
-export function furnShaped(mat) {
-  mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FURN_VERT_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FURN_POS); };
-  mat.customProgramCacheKey = () => 'furnShaped1';
-  return mat;
-}
-let _furnDepth = null;
-export function furnDepthMaterial() {
-  if (_furnDepth) return _furnDepth;
-  const m = (_furnDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, DMG.U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FURN_VERT_HEAD + DMG_DEPTH_VERT_HEAD)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FURN_POS)
-      .replace('#include <clipping_planes_vertex>', '#include <clipping_planes_vertex>\n' + DMG_VERT + ' vDmgP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;' + DMG_VERT_KILL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDmgP;\n' + DMG_FRAG_HEAD)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + DMG_FRAG);
-  };
-  m.customProgramCacheKey = () => 'furnDepth1';
-  return m;
 }
 
 // ---------------- geometry builder ----------------

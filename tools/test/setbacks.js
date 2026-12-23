@@ -269,7 +269,7 @@ function slowest(fs) {
 // walls, sampled at the start and every 1/3 s of its fall, against what a plane meets (destruction.js pieceHit)
 async function topples(w, F) {
   const THREE = await import('three'), D = w.destruct, T = w.towns.city, byDk = new Map(F.map((f) => [f.dk, f]));
-  const { Effects } = await import('../../src/effects.js'), fx = new Effects(new THREE.Scene(), { world: w }); D.reset(); D.fx = fx;
+  const { Effects } = await import('../../src/effects.js'), fx = new Effects({ world: w }); D.reset(); D.fx = fx;
   const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const dPoly = (P, x, z) => { let d = 1e9; for (let k = 0, m = P.length - 1; k < P.length; m = k++) d = Math.min(d, ptSeg(x, z, { ax: P[m][0], az: P[m][1], bx: P[k][0], bz: P[k][1] })); return d; };
   const ents = new Map(), pick = []; for (const a of T.grid.values()) for (const e of a) if (e.dk && !e.through) ents.set(e.dk, e);

@@ -3,7 +3,6 @@
 //
 //   build side   unchanged and shared: Streams / Waterfalls (their arrays, built with the World), their update(): the
 //                light they're in (uK, the falls' colour), the least width in pixels (uPx), the level knob's draw range
-//   Classic      unchanged: three MeshBasicMaterials patched by onBeforeCompile
 //   New          this layer: their arrays once, then each frame the values the game left in their uniforms and the
 //                streams' draw range (STREAMS.level)
 // Draw order: the streams are opaque, renderOrder 0 (ORDER.world); the ribbons (renderOrder 2) and the mist (3) are blended,
@@ -12,6 +11,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { FOG } from '../../shaders.js';
 import { Hazed, cachedParams } from './liteFog.js';
+import { lookU } from '../../matLook.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -53,8 +53,7 @@ registerLayer({
   },
   dispose(ctx) { ctx.st?.haze.end(); },
 });
-// Streams keeps its two colours only inside its onBeforeCompile closure: run that hook on a stand-in shader to read them
-function colorsOf(st, k) { const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; st.mesh.material.onBeforeCompile(sh); const c = sh.uniforms[k].value; return [c.r, c.g, c.b]; }
+function colorsOf(st, k) { const c = lookU(st.mesh.material)[k].value; return [c.r, c.g, c.b]; }
 
 registerLayer({
   id: 'world.falls.group', views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,

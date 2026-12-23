@@ -43,7 +43,7 @@ export function airportParts(W) {
   const lm = new Set([W.rwyLightsMat, W.rabbitMat, W.lightsMat, W.papi?.material].filter(Boolean)), out = { ground: [], lights: [] };
   W.group.updateMatrixWorld();
   for (const o of W.group.children) {
-    if (o.isMesh && !o.isInstancedMesh && o.material?.isMeshStandardMaterial && o.material.polygonOffset && o.material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile /* (not a patched program: the landside road's tarmac) */ && o.geometry?.attributes.position && inside(o)) out.ground.push(o);
+    if (o.isMesh && !o.isInstancedMesh && o.material?.isMeshStandardMaterial && o.material.polygonOffset && !o.material.look /* (not a patched program: the landside road's tarmac) */ && o.geometry?.attributes.position && inside(o)) out.ground.push(o);
     else if (o.isPoints && lm.has(o.material) && inside(o)) out.lights.push(o);
   }
   return out;
@@ -97,7 +97,7 @@ const lightsLayer = (id, pick, points = null, step = null, again = 0) => registe
     const W = ctx.flight?.world; if (!W) throw new Error('no world');
     ctx.kit = kitFor(ctx).acquire();
     const mat = await ctx.material('lamp_pts_low');
-    /* (world.js rwyLightsMat's onBeforeCompile, shared by the rabbit's clone: the colour dimmed with distance) */
+    /* (world.js rwyLightsMat, the rabbit's too: the colour dimmed with distance) */
     ctx.A = { W, shown: new Shown(), items: airportParts(W).lights.filter((o) => pick(o, W)).map((o) => pointsItem(ctx, mat, o, o.material === W.rwyLightsMat || o.material === W.rabbitMat, points?.(o))) };
     if (step) { ctx.field = AirfieldK.of(W); ctx.field.again(again); }
   },

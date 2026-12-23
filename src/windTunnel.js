@@ -98,7 +98,6 @@ export class WindTunnel {
     this.design = design; this.stats = analyze(design);
     const ac = (this.ac = new Aircraft(design, REALISM[this.st.air]));
     ac.trim = 0; ac.gearDown = true; ac.gearT = 1;
-    if (ac.landingLight) { ac.landingLight.parent?.remove(ac.landingLight); ac.landingLight = null; } // (the tunnel's light set is fixed)
     for (const p of ac.parts) {
       const e = p.engine; if (!e) continue;
       if (e.prop?.userData.disc) e.prop.userData.disc.visible = false;

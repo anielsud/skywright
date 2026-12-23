@@ -37,7 +37,7 @@ import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { setCrewView } from './planeDetail.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
-import { installFog, FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
+import { FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
 import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
 import { VERSION, COMMIT, BUILT } from './version.js';
@@ -69,7 +69,6 @@ import { lent } from './lentK.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
-installFog();
 
 // ---------- persistence ----------
 const LS = {
@@ -887,14 +886,9 @@ function buildFlight(cfg, layoutAt = null) {
   mergeCrew(ac.root, ac.root.userData.detail?.lod); // (each person's opaque slots one draw: crewMerge.js, #474)
   ac.root.userData.detail?.lod?.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; lighter as they get small on screen (the chase view), full up close (planeDetail DetailLOD); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
   const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
-  const nav = aircraftLights(ac, { spot }); // running lights (a real landing light after dark)
-  // By day a landing light part's own SpotLight stays dark the whole flight (Aircraft.update: lit only at night, and
-  // time and weather are fixed per World), so it leaves the scene's lights: every vehicle then flies with the same
-  // light set (none by day, the one spot after dark), and swapping one in keeps the kept World's compiled shaders
-  // (a light more or less recompiles every lit material in the scene: ~120 programs at NYC, ~0.3 s each on a software GPU).
-  if (!spot && ac.landingLight) ac.landingLight.visible = false;
-  const effects = new Effects(scene, { flash: world.qName !== 'low', world }); // (Low: no explosion flash light, effects.js)
-  const sonic = new SonicFX(ac, scene);
+  const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
+  const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
+  const sonic = new SonicFX(ac);
   const traffic = new Traffic(scene, world, presets);
   world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
   const st = analyze(design);
@@ -971,8 +965,8 @@ function buildFlight(cfg, layoutAt = null) {
   F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, shim: [], traffic, env, cfg, mission, debris: [], timeScale: 1, slowmo: 0, endT: null, paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start, lastSlowmo: -99 };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
-  if (ac.isRocket) F.streaks = new Streaks(scene); // rockets: air rushing past (a climbing rocket sees only sky)
-  if (ac.isBoat) F.boatFx = new BoatFX(scene, ac); // spray and wake (before the shaders compile)
+  if (ac.isRocket) F.streaks = new Streaks(); // rockets: air rushing past (a climbing rocket sees only sky)
+  if (ac.isBoat) F.boatFx = new BoatFX(ac); // spray and wake (before the shaders compile)
   if (start === 'pad') F.clamp = { x: ac.x.clone(), q: ac.q.clone() }; // held down on the stand until the engines lift it
   applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
   F.callouts = new Callouts(audio, ac, F.kind);
@@ -1197,7 +1191,7 @@ function endFlight(restarting = false) {
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
   f.effects.dispose(); f.sonic.dispose(); post.shimmer(null); f.traffic.dispose(); f.mission?.dispose?.();
-  f.worldSound?.dispose(); f.boatFx?.dispose();
+  f.worldSound?.dispose();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
   const keep = collectGpu(hangar.scene);

@@ -11,7 +11,7 @@
 // the roofs. Collisions: an oriented box per building.
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
-import { buildingDepthMaterial, dmgAttr, buildingAtlas, packAtlas } from './buildings.js';
+import { dmgAttr, buildingAtlas, packAtlas } from './buildings.js';
 import { LAYOUT, CoreCity, cityMatrix, posBox, boxToWorld } from './cityDraw.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
@@ -129,7 +129,7 @@ export class MeshW extends MeshWriter {
     const g = this.geometry();
     // static: once on the GPU the JS copies only cost memory (collisions use their own boxes)
     for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = new this.array.constructor(0); this.sent = true; });
-    const m = new THREE.Mesh(g, mat); m.customDepthMaterial = buildingDepthMaterial();
+    const m = new THREE.Mesh(g, mat);
     m.position.set(this.cx, 0, this.cz); m.scale.setScalar(1 / PQ); m.matrixAutoUpdate = false; m.updateMatrix();
     return m;
   }

@@ -27,6 +27,7 @@ import { whiteOf, lampParams, stdParams } from './traffic.js';
 import { bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './airportArea.js';
 import { setup as vehSetup, frameParams, leanShown } from './vehicle.js';
 import { floatsOf } from '../../threeFast.js';
+import { lookKey } from '../../matLook.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -45,7 +46,6 @@ const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; ret
 const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 0.5, b.min.y - 0.5, b.min.z - 0.5, b.max.x + 0.5, b.max.y + 0.5, b.max.z + 0.5]; };
 const aabb = (b) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] });
 const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? (a instanceof Uint32Array ? a : Uint32Array.from(a)) : (a instanceof Uint16Array ? a : Uint16Array.from(a)); } return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i); };
-const key = (m) => { try { return m.customProgramCacheKey?.() || ''; } catch { return ''; } };
 
 // what a three object is drawn with (null: not drawn)
 export function kindOf(o) {
@@ -54,7 +54,7 @@ export function kindOf(o) {
   if (o.isLineSegments) return m.isLineBasicMaterial ? 'line' : null;
   if (!o.isMesh || o.isSkinnedMesh) return null;
   if (m._A) return o.geometry.attributes.atl && o.geometry.attributes.dmg ? 'bld' : null;
-  const k = key(m);
+  const k = lookKey(m);
   if (m.isMeshPhysicalMaterial || /^(cab2-|relief-)/.test(k)) return o.isInstancedMesh ? null : 'veh';
   if (o.isInstancedMesh) return null; /* (none in these sites) */
   const lit = m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial, plain = !m.map && !m.transparent && !(m.alphaTest > 0) && m.blending === THREE.NormalBlending;
