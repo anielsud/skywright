@@ -160,7 +160,7 @@ const ui = {
 // (?viewer, the developer viewer, tools/viewer/README.md: straight into a place, so no hangar built, drawn or shown: a
 // stand-in holding only what a flight asks of it (bootViewer))
 const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
-const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
+const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new Stage(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
   load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
 // hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {

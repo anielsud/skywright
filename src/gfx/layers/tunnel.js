@@ -155,7 +155,7 @@ registerLayer({
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
     const [env, blend, flat] = await Promise.all(['hangar_low', 'hangar_low_blend', 'hangar_flat_low'].map((n) => ctx.material(n)));
     ctx.mats = { env, blend, flat };
-    T.scene.updateMatrixWorld(true);
+    T.scene.update();
     const skip = new Set([T.model, T.flow.group]), items = [];
     const walk = (o) => { if (skip.has(o)) return; if (o.isMesh && o.geometry?.attributes.position?.count && !Array.isArray(o.material)) items.push(setItem(ctx, o)); for (const c of o.children) walk(c); };
     walk(T.scene); ctx.items = items; ctx.ex = exposure();

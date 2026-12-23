@@ -58,9 +58,9 @@ export const core = {
   },
   frame(camera, globals) {
     // (the world matrices of what moves brought up to date: the core needs them, and game code reads them after a frame.
-    // A flight's scene is a Stage, place.js; the hangar's and the wind tunnel's are three.js scenes)
+    // The scene is a Stage: place.js)
     const scene = globals?.scene;
-    if (scene) scene.isPlace ? scene.update() : scene.updateMatrixWorld();
+    scene?.update();
     if (camera && camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     if (this.loop) this.stats = this.loop.frame(camera, globals);
   },

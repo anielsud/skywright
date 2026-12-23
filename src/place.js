@@ -32,10 +32,10 @@ export class Place {
 }
 Object.assign(Place.prototype, { isPlace: true, matrixWorld: HERE, matrix: HERE, layers: ALL, raycast() {} });
 
-// A flight's: the World's Place and the flight's own things (vehicles, traffic, debris, the mission), which all move. With
-// the fog, and how dark it is (userData.nightK, environmentIntensity) for the lamps and lit windows.
+// What a frame draws: a flight's (the World's Place and the flight's own things: vehicles, traffic, debris, the mission,
+// which all move), the hangar's or the wind tunnel's. With the fog, and how dark it is (userData.nightK, environmentIntensity) for the lamps and lit windows.
 export class Stage extends Place {
-  constructor() { super('flight'); this.fog = null; this.background = null; this.environmentIntensity = 1; }
+  constructor() { super('stage'); this.fog = null; this.background = null; this.environmentIntensity = 1; }
   update() { for (const o of this.children) if (o.isPlace) o.update(); else o.updateMatrixWorld(); }
 }
 
