@@ -174,7 +174,7 @@ export class HangarEnv {
     this.tier = null; this.hour = -1; this.texSet = null; this.propSet = null; this.loading = 0;
     this.onChange = () => {}; // something visible changed (assets arrived): redraw, re-bake the reflections
     this.root = new THREE.Group(); scene.add(this.root);
-    this.footprints = MODEL.feet; // [x, z, w, d, rot, strength] for the floor's ambient occlusion
+    this.footprints = [...MODEL.feet]; // [x, z, w, d, rot, strength] for the floor's ambient occlusion
     this.lamps = MODEL.lamps; // [x, z]
     this.atlas = makeAtlas();
     this.buildMaterials();
@@ -571,7 +571,7 @@ export class HangarEnv {
         if (m.material.transmission > 0) Object.assign(m.material, { transmission: 0, transparent: true, opacity: Math.min(m.material.opacity, 0.35), depthWrite: false });
         m.material.envMapIntensity = 1; m.material.side = THREE.FrontSide; out.add(im); // (Poly Haven flags them double-sided: twice the raster work for nothing)
       }
-      for (const [, x, y, z, ry, s = 1] of groups[id]) if (y < 0.05) { this.foot(x, z, sz.x * s, sz.z * s, ry, 0.9); foot = true; }
+      for (const [, x, y, z, ry, s = 1] of groups[id]) if (y < 0.05) { this.footprints.push([x, z, sz.x * s, sz.z * s, ry, 0.9]); foot = true; }
     }
     if (foot) { this.repaintAO(); }
     return out;
