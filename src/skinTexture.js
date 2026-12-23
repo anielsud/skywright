@@ -1,7 +1,8 @@
 // The aircraft skin's detail texture (see planeMaterials.js), painted on canvases. Its own module, needing nothing but
 // noise.js, so a worker can paint it (skinWorker.js) while the main thread builds the vehicle; the page paints it
 // itself only where workers can't draw (no OffscreenCanvas).
-import { makeNoise, mulberry32 } from './noise.js';
+import { mulberry32 } from './noise.js';
+import { skinK } from './pixelK.js';
 
 export const SKIN_TEX_SIZE = 1024;
 export const SKIN_TILE = 2.4; // metres covered by one tile of the panel texture
@@ -61,11 +62,6 @@ export function paintSkinDetail(mk) {
   chips(0.6 * px, 0, 0.6 * px, row, 30, 1.8); chips(0, row, S * 0.4, row, 26, 1.6);
   // combine (R = height/AO, G = roughness with low-frequency grime)
   const H = h.getImageData(0, 0, S, S).data, R = r.getImageData(0, 0, S, S).data, W = w.getImageData(0, 0, S, S).data;
-  const img = h.createImageData(S, S), o = img.data, n = makeNoise(5);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const i = (y * S + x) * 4, a = (x / S) * Math.PI * 2, b = (y / S) * Math.PI * 2;
-    const g = n.fbm(Math.cos(a) * 1.3 + 7, Math.sin(a) * 1.3 + Math.cos(b) * 1.1, 4) * 0.5 + n.fbm(Math.sin(b) * 2.2 + 3, Math.cos(b) * 2.2 + Math.sin(a) * 0.8, 3) * 0.5;
-    o[i] = H[i]; o[i + 1] = Math.min(255, Math.max(0, R[i] * (0.92 + g * 0.25))); o[i + 2] = W[i + 2]; o[i + 3] = 255;
-  }
+  const img = h.createImageData(S, S); img.data.set(skinK(S, H, R, W));
   return img;
 }

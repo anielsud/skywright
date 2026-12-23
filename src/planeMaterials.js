@@ -2,7 +2,8 @@
 // Panel detail lives on uv1, which revolve()/loft() fill in real metres (u = part-local Z, v = around/span);
 // the skin shader rescales uv1 by the mesh's own scale so panel lines stay the same size when a part is resized.
 import * as THREE from 'three';
-import { makeNoise, mulberry32 } from './noise.js';
+import { mulberry32 } from './noise.js';
+import { noisesK } from './pixelK.js';
 import { paintSkinDetail, SKIN_TEX_SIZE, SKIN_TILE } from './skinTexture.js';
 import { FOG } from './shaders.js';
 
@@ -316,12 +317,14 @@ function dialTexture() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   });
 }
+// (a W x H picture's points: x, y by the texel, y0 the first row's)
+const grid = (W, H, dx, dy, y0 = 0) => [Float64Array.from({ length: W * H }, (_, i) => (i % W) * dx), Float64Array.from({ length: W * H }, (_, i) => y0 + Math.floor(i / W) * dy)];
 // u = along the streak (0 at the exhaust), v = across (0..1). alphaMap reads G.
 function sootTexture() {
   return cached('sootTex', () => {
-    const W = 256, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), img = g.createImageData(W, H), n = makeNoise(9);
+    const W = 256, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), img = g.createImageData(W, H), N = noisesK(9, 3, ...grid(W, H, 3 / W, 14 / H, -7));
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const u = x / W, v = y / H - 0.5, streak = 0.75 + 0.25 * n.fbm(u * 3, v * 14, 3);
+      const u = x / W, v = y / H - 0.5, streak = 0.75 + 0.25 * N[y * W + x];
       const a = Math.pow(1 - u, 1.4) * Math.exp(-(v * v) / (0.02 + u * 0.06)) * streak * Math.min(1, u * 25);
       const i = (y * W + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, a * 300)); img.data[i + 3] = 255;
     }
@@ -342,9 +345,9 @@ function walkwayTexture() {
 // Leading-edge erosion: solid along the edge (u = 0.5), breaking up into chips towards both borders.
 function wearTexture() {
   return cached('wearTex', () => {
-    const W = 512, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), img = g.createImageData(W, H), n = makeNoise(13);
+    const W = 512, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), img = g.createImageData(W, H), N = noisesK(13, 3, ...grid(W, H, 1 / 18, 1 / 6));
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const d = Math.abs(y / H - 0.5) * 2, k = n.fbm(x / 18, y / 6, 3) * 0.5 + 0.5;
+      const d = Math.abs(y / H - 0.5) * 2, k = N[y * W + x] * 0.5 + 0.5;
       const a = d < 0.35 ? 1 : k > 0.35 + (d - 0.35) * 1.2 ? 1 : 0, i = (y * W + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = a * 255; img.data[i + 3] = 255;
     }

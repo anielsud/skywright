@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeNoise } from './noise.js';
+import { noisesK } from './pixelK.js';
 
 const cache = new Map();
 function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); }
@@ -20,14 +20,10 @@ Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { configurabl
 export function grimeTexture() {
   if (_grime) return _grime;
   const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
-  const g = c.getContext('2d'), img = g.createImageData(s, s), n = makeNoise(7);
-  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-    // tileable-ish by sampling on a torus
-    const a = (x / s) * Math.PI * 2, b = (y / s) * Math.PI * 2;
-    const v = n.fbm(Math.cos(a) * 1.5 + Math.cos(b) * 0.7, Math.sin(a) * 1.5 + Math.sin(b) * 0.7, 4);
-    const k = 200 + v * 40 + (Math.random() - 0.5) * 10;
-    const i = (y * s + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = k; img.data[i + 3] = 255;
-  }
+  const g = c.getContext('2d'), img = g.createImageData(s, s), X = new Float64Array(s * s), Y = new Float64Array(s * s);
+  /* (tileable-ish by sampling on a torus) */
+  for (let y = 0, i = 0; y < s; y++) { const b = (y / s) * Math.PI * 2, cb = Math.cos(b) * 0.7, sb = Math.sin(b) * 0.7; for (let x = 0; x < s; x++, i++) { const a = (x / s) * Math.PI * 2; X[i] = Math.cos(a) * 1.5 + cb; Y[i] = Math.sin(a) * 1.5 + sb; } }
+  const V = noisesK(7, 4, X, Y); for (let i = 0; i < s * s; i++) { const k = 200 + V[i] * 40 + (Math.random() - 0.5) * 10, o = i * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = k; img.data[o + 3] = 255; }
   g.putImageData(img, 0, 0);
   _grime = new THREE.CanvasTexture(c);
   _grime.wrapS = _grime.wrapT = THREE.RepeatWrapping;
@@ -87,11 +83,10 @@ export function puffTexture() {
   return cached('puff', () => {
     const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
     const g = c.getContext('2d');
-    const n = makeNoise(3);
-    const img = g.createImageData(s, s);
+    const img = g.createImageData(s, s), at = Float64Array.from({ length: s * s }, (_, i) => (i % s) / 28), N = noisesK(3, 4, at, at.map((_, i) => Math.floor(i / s) / 28));
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
       const dx = x / s - 0.5, dy = y / s - 0.5, r = Math.sqrt(dx * dx + dy * dy) * 2;
-      const nn = n.fbm(x / 28, y / 28, 4) * 0.35;
+      const nn = N[y * s + x] * 0.35;
       let a = Math.max(0, 1 - (r + nn * 0.6)); a = a * a * (3 - 2 * a);
       const i = (y * s + x) * 4;
       const shade = 230 + 25 * (0.5 - dy) ;

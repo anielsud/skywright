@@ -78,6 +78,9 @@ class Spot {
   dispose() { this.kill(); try { this.pan.disconnect(); } catch { /* gone */ } }
 }
 
+// a faded sound's node (and its source) ended once it's silent: on its own, so that the timer holds no World meanwhile
+function endSoon(node, src) { setTimeout(() => { try { src?.stop(); node.disconnect(); } catch { /* gone */ } }, 300); }
+
 export class WorldSound {
   constructor(audio, world, traffic) {
     this.A = audio; this.world = world; this.traffic = traffic; this.t = 0; this.rankT = -1; this.on = !!audio.ctx;
@@ -372,7 +375,7 @@ export class WorldSound {
   dispose() {
     if (!this.on) return; this.on = false;
     for (const s of [...this.cars, ...this.planes, this.fall, this.river]) s.dispose();
-    for (const b of Object.values(this.beds || {})) { this.A.set(b.g.gain, 0, 0.05); setTimeout(() => { try { b.src.stop(); b.g.disconnect(); } catch { /* gone */ } }, 300); }
-    this.A.set(this.bus.gain, 0, 0.05); setTimeout(() => { try { this.bus.disconnect(); } catch { /* gone */ } }, 300);
+    for (const b of Object.values(this.beds || {})) { this.A.set(b.g.gain, 0, 0.05); endSoon(b.g, b.src); }
+    this.A.set(this.bus.gain, 0, 0.05); endSoon(this.bus);
   }
 }
