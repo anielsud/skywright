@@ -24,8 +24,8 @@ import { LivePanel, Shape, color as liveColor } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
 import { fighterRadar, fighterMap, cautionLamps, gearLamps, sr71Triple, cautionPanel, cautionKey, fighterMapKey } from './liveScreens.js';
 import { FOG } from './shaders.js';
+import { named } from './named.js';
 
-const cache = new Map(), cached = (k, f) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k); };
 // cockpit paint (matt, a little sheen)
 // Cockpit paint (consoles, panel bodies, seat frames, cushions) is a solid swatch of the atlas: the furniture shares the
 // panels' material, one draw call. jetPaint(c) names a swatch; a bag wrapped by paintBag puts geometry added with it on
@@ -254,7 +254,7 @@ const SURF = /* glsl */`
                mix(mix(jH(i + vec3(0,0,1)), jH(i + vec3(1,0,1)), f.x), mix(jH(i + vec3(0,1,1)), jH(i + vec3(1,1,1)), f.x), f.y), f.z); }
   vec3 jBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
     vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }`;
-export const panelMat = () => cached('panelMat', () => {
+export const panelMat = named('jet.panelMat', () => {
   const t = drawAtlas(), m = new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 1, roughnessMap: t.roughnessMap, metalness: 0.1 });
   m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vJP; varying vec2 vJA;\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif')
@@ -279,7 +279,7 @@ export const panelMat = () => cached('panelMat', () => {
 // (the HUD's symbology: liveHud.js)
 
 // the combiner: clear glass plates with the faintest green-gold cast (as the F-16's: you see the symbology, hardly the glass)
-export const combinerMat = () => cached('combiner', () => new THREE.MeshBasicMaterial({ color: 0x3a4422, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide, fog: false })); // (barely there: the faintest green-gold dimming, as a real combiner's coating; a lit glass material mirrored the bright sky over the whole plate, and a light tint lifted a dark sea behind it)
+export const combinerMat = named('jet.combinerMat', () => new THREE.MeshBasicMaterial({ color: 0x3a4422, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide, fog: false })); // (barely there: the faintest green-gold dimming, as a real combiner's coating; a lit glass material mirrored the bright sky over the whole plate, and a light tint lifted a dark sea behind it)
 
 // ---------- small geometry ----------
 // a textured quad showing an atlas cell, w x h, facing +z, placed by m

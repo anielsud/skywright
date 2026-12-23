@@ -17,6 +17,7 @@ import { keeper, copyOf, bytesOf, built } from './kept.js';
 import { clip, cap, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { fighterInterior } from './jetCockpit.js'; // (circular too: build time only)
+import { named } from './named.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
@@ -861,11 +862,11 @@ function fdPatch(m, fixed, extra = '') {
   m.customProgramCacheKey = () => 'fd-' + (fixed ? fixed.join('-') : 'atlas');
   return m;
 }
-const fdMat = () => pdMat('fdAtlas', () => { const t = fdAtlasTextures(); return fdPatch(new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emi, emissive: 0xffffff, emissiveIntensity: 0.95, roughnessMap: t.rm, roughness: 1, metalness: 0 })); });
+const fdMat = named('detail.fdMat', () => { const t = fdAtlasTextures(); return fdPatch(new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emi, emissive: 0xffffff, emissiveIntensity: 0.95, roughnessMap: t.rm, roughness: 1, metalness: 0 })); });
 // glass over the displays: a black, glossy layer added on top (only its reflection shows)
-const fdGlassMat = () => pdMat('fdGlass', () => new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.06, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 1.8 }));
+const fdGlassMat = named('detail.fdGlassMat', () => new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.06, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 1.8 }));
 // the lining inside the skin (seen from inside: back faces), a mid grey (the photos' deck reads dark round its bright windows), with the same grain
-const fdLinerMat = () => pdMat('fdLiner', () => fdPatch(new THREE.MeshStandardMaterial({ color: 0x6d757c, roughness: 0.86, side: THREE.BackSide }), [0.4, 0.08], 'diffuseColor.rgb *= 0.55 + 0.45 * clamp((vFdP.y + 0.1) / 1.1, 0.0, 1.0) * clamp((vFdP.z + 3.6) / 1.2, 0.35, 1.0);')); // (shade baked by height and depth: darker low down and far forward, under the panel)
+const fdLinerMat = named('detail.fdLinerMat', () => fdPatch(new THREE.MeshStandardMaterial({ color: 0x6d757c, roughness: 0.86, side: THREE.BackSide }), [0.4, 0.08], 'diffuseColor.rgb *= 0.55 + 0.45 * clamp((vFdP.y + 0.1) / 1.1, 0.0, 1.0) * clamp((vFdP.z + 3.6) / 1.2, 0.35, 1.0);')); // (shade baked by height and depth: darker low down and far forward, under the panel)
 // a geometry's uv (0..1 over a face) into an atlas rect, or all of it onto a swatch
 function fdUV(g, r) {
   norm(g); const a = g.attributes.uv;
@@ -1148,12 +1149,10 @@ export function airlinerNoseBuild(color, skinMat) {
 }
 
 // ---------- small fittings: greenhouse nose, electric fan motor, landing and position lights, pylon ----------
-const _pdm = new Map();
-const pdMat = (k, make) => { if (!_pdm.has(k)) _pdm.set(k, make()); return _pdm.get(k); };
 // polished reflector (seen from inside a lamp bowl): mirror metal on both faces
-const mirrorMat = () => pdMat('mirror', () => new THREE.MeshStandardMaterial({ color: 0xf4f6f8, metalness: 1, roughness: 0.06, side: THREE.DoubleSide }));
+const mirrorMat = named('detail.mirrorMat', () => new THREE.MeshStandardMaterial({ color: 0xf4f6f8, metalness: 1, roughness: 0.06, side: THREE.DoubleSide }));
 // padded leather (cockpit coamings, cushions)
-export const leatherMat = (c = 0x4a2e1c) => pdMat('leather' + c, () => new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.62 }));
+export const leatherMat = named('detail.leatherMat', (c) => new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.62 }), 0x4a2e1c);
 
 // Greenhouse nose (ck_glassnose detail): the same dome as the plain part (radius 0.7 at the base ring, 0.98 long, looking
 // forward along -z), glazed with real canopy glass and framed like a bomber's nose: meridian frames from the base ring to a
@@ -1217,7 +1216,7 @@ export function landLightBuild(color) {
 }
 // the cover glass: the canopy's, front faces only (a dome seen from outside; the canopy's two-sided glass is drawn twice,
 // back faces then front, #434)
-const landLensMat = () => pdMat('landLens', () => { const c = PM.canopy(0x8fa4b4), m = c.clone(); m.onBeforeCompile = c.onBeforeCompile; m.customProgramCacheKey = c.customProgramCacheKey; m.side = THREE.FrontSide; return m; });
+const landLensMat = named('detail.landLensMat', () => { const c = PM.canopy(0x8fa4b4), m = c.clone(); m.onBeforeCompile = c.onBeforeCompile; m.customProgramCacheKey = c.customProgramCacheKey; m.side = THREE.FrontSide; return m; });
 
 // Position light (x_navlight detail): a streamlined teardrop housing (half sunk into the skin it sits on) with a domed
 // lens over its front half. The lens is the part's bulb: aircraft.js colours it by side in flight (red left, green right,
@@ -1239,7 +1238,7 @@ export function navLightBuild(color) {
 }
 // coloured glass over the lamp: tinted, glossy, a little self-lit so it reads as a lit lens by day (cloned per light: the
 // assembly pass sets each one's colour)
-const navLensMat = () => pdMat('navLens', () => new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.9, metalness: 0, roughness: 0.1, transparent: true, opacity: 0.86, depthWrite: false }));
+const navLensMat = named('detail.navLensMat', () => new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.9, metalness: 0, roughness: 0.1, transparent: true, opacity: 0.86, depthWrite: false }));
 // the colour a position light shows at this lateral position (vehicle frame): the rule aircraft.js uses for the bulb
 export const navColour = (x) => (x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff);
 

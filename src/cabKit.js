@@ -12,6 +12,7 @@ import { mergeVertices } from './mergeVerts.js';
 import { V, ringLoft, pipe, bar } from './partDetail.js';
 import { LivePanel, Shape, shapeGeometry } from './liveDisplays.js';
 import { compassRound, compassKey } from './liveScreens.js';
+import { named } from './named.js';
 
 const cache = new Map();
 const cached = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
@@ -149,7 +150,7 @@ function atlasCanvas() {
   }
   return c;
 }
-export const atlasMat = () => cached('atlas', () => {
+export const atlasMat = named('cab.atlasMat', () => {
   const t = new THREE.CanvasTexture(atlasCanvas()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.55, metalness: 0, roughness: 0.35 });
 });
@@ -270,17 +271,17 @@ export function knob(bag, m, x, y, r, mat) {
 export function box(bag, m, c, s, mat) { const g = new THREE.BoxGeometry(...s); g.translate(...c); if (m) g.applyMatrix4(m); bag.add(g, mat); return g; }
 
 // ---------- materials ----------
-export const blackM = () => cached('ckBlack', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x141518, metalness: 0.2, roughness: 0.55 })));
-export const satinBlack = () => cached('ckSatin', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.1, roughness: 0.62 })));
+export const blackM = named('cab.blackM', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x141518, metalness: 0.2, roughness: 0.55 })));
+export const satinBlack = named('cab.satinBlack', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.1, roughness: 0.62 })));
 // powder-coated / anodised sheet aluminium (dash panels, door cards, floor plates)
-export const sheetAlu = (c = 0x9aa0a8) => cached('ckAlu' + c, () => kind('brushed', new THREE.MeshStandardMaterial({ color: c, metalness: 0.85, roughness: 0.42, roughnessMap: brushed() })));
-export const carbon = () => cached('ckCarbon', () => { const t = carbonTex(); return kind('carbon', new THREE.MeshPhysicalMaterial({ color: 0x2a2c30, map: t, metalness: 0.2, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.12 })); });
+export const sheetAlu = named('cab.sheetAlu', (c) => kind('brushed', new THREE.MeshStandardMaterial({ color: c, metalness: 0.85, roughness: 0.42, roughnessMap: brushed() })), 0x9aa0a8);
+export const carbon = named('cab.carbon', () => { const t = carbonTex(); return kind('carbon', new THREE.MeshPhysicalMaterial({ color: 0x2a2c30, map: t, metalness: 0.2, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.12 })); });
 // suede / race fabric (seat inserts, harness pads)
-export const suede = (c = 0x202124) => cached('ckSuede' + c, () => kind('fabric', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.95, sheen: 0.6, sheenRoughness: 0.7, sheenColor: new THREE.Color(0.25, 0.25, 0.25) })));
-export const webbing = (c) => cached('ckWeb' + c, () => kind('fabric', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.8 })));
-export const foam = (c = 0x1a1b1d) => cached('ckFoam' + c, () => kind('foam', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.98 })));
+export const suede = named('cab.suede', (c) => kind('fabric', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.95, sheen: 0.6, sheenRoughness: 0.7, sheenColor: new THREE.Color(0.25, 0.25, 0.25) })), 0x202124);
+export const webbing = named('cab.webbing', (c) => kind('fabric', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.8 })));
+export const foam = named('cab.foam', (c) => kind('foam', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.98 })), 0x1a1b1d);
 // diamond tread plate (a race truck's floor): a bump map of raised diamonds on brushed aluminium, box uvs (repeat set per use)
-export const treadPlate = () => cached('ckTread', () => {
+export const treadPlate = named('cab.treadPlate', () => {
   const W = 128, c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, W, W); g.fillStyle = '#fff';
   for (const [x, y, a] of [[32, 32, 0.6], [96, 96, 0.6], [96, 32, -0.6], [32, 96, -0.6]]) { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.ellipse(0, 0, 22, 5, 0, 0, 7); g.fill(); g.restore(); }
@@ -384,7 +385,7 @@ export function raceSeat(bag, at, [w, , panL, tilt], { prof, top, shell = carbon
   if (sw != null) { const [hw, f] = prof(top - 0.01), sm = (sw + top) / 2; for (const sx of [-1, 1]) { const cc = P(sx * (hw - t / 2), sm, -f / 2); obs.push({ name: 'head wing', box: cc.toArray(), size: [t + 0.01, top - sw, f], rot: [tilt, 0, 0], parts: ['head'] }); } }
   return { panTop: pt, P, obs, panHW: prof(0)[0], bottom: pt - c - t - bulge };
 }
-export const stitchM = () => cached('ckStitch', () => new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0, roughness: 0.8 }));
+export const stitchM = named('cab.stitchM', () => new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0, roughness: 0.8 }));
 // a flat belt (webbing) along points, width wd, thickness th, its flat face turned towards `n` (or flat on the way)
 export function strap(bag, pts, wd, th, mat, n = V(0, 0, 1)) {
   const rings = [];
@@ -402,7 +403,7 @@ export function pad(bag, a, b, r, mat = foam()) {
 }
 export { mergeGeometries, pipe };
 // leather upholstery (light aircraft and helicopter seats): a soft sheen, a fine grain from the roughness
-export const leather = (c = 0x8d9096) => cached('ckLeather' + c, () => kind('leather', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.55, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.35, 0.35, 0.35), clearcoat: 0.15, clearcoatRoughness: 0.4 })));
+export const leather = named('cab.leather', (c) => kind('leather', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.55, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.35, 0.35, 0.35), clearcoat: 0.15, clearcoatRoughness: 0.4 })), 0x8d9096);
 // An upholstered cushion: a rounded box (corner radius r) whose faces bulge out by `bulge`, with `pleats` channels sewn
 // across its front (-z) face. Centred on the origin, w x h x d. (As the boats' cushions.) seg: the box's segments
 // (fewer for small pads: tablet triangles).
@@ -488,7 +489,7 @@ export function cabFinish(meshes, box, { ao = 1, fallback = 'powder', key = '', 
 export function collect(parent, fn) { const n0 = parent.children.length; fn(); return parent.children.slice(n0); }
 
 // ---------- screens, glass, screws, placards ----------
-const screenGlass = () => cached('ckScrGlass', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0c0e, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4, depthWrite: false }));
+const screenGlass = named('cab.screenGlass', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0c0e, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4, depthWrite: false }));
 // a display inset in its bezel: a housing (depth d) whose front is a frame standing proud of the recessed face, the
 // face from the atlas, a glass with a sheen over it, two screws
 // (live: { panel, draw, px, hz }: the face is a canvas display of a LivePanel instead, redrawn while it is watched)
@@ -502,7 +503,7 @@ export function screen(bag, nb, m, w, h, tile, { d = 0.03, border = 0.014, housi
   const gl = new THREE.PlaneGeometry(w, h); gl.applyMatrix4(at(m, 0, 0, d - 0.005)); nb.add(gl, screenGlass());
   screws(nb, m, W - border, H - border, d + 0.0005, 2);
 }
-export const screwM = () => cached('ckScrew', () => new THREE.MeshStandardMaterial({ color: 0x9a9fa6, metalness: 1, roughness: 0.35 }));
+export const screwM = named('cab.screwM', () => new THREE.MeshStandardMaterial({ color: 0x9a9fa6, metalness: 1, roughness: 0.35 }));
 // screw heads at a plate's corners: w x h apart, at z off; n: 4 corners or 2 (diagonal)
 export function screws(bag, m, w, h, off = 0.003, n = 4) {
   for (const [sx, sy] of [[-1, -1], [1, 1], [-1, 1], [1, -1]].slice(0, n)) { const g = new THREE.CylinderGeometry(0.0042, 0.0045, 0.0022, 8); g.rotateX(Math.PI / 2); g.applyMatrix4(at(m, sx * w / 2, sy * h / 2, off)); bag.add(g, screwM()); }
@@ -515,4 +516,4 @@ export function placard(bag, m, w, h, k) { const g = new THREE.PlaneGeometry(w, 
   g.applyMatrix4(at(m, 0, 0, 0.0012)); bag.add(g, atlasMat()); }
 // seam lines: thin dark grooves along points (panel joints, door gaps)
 export function seam(bag, pts, w = 0.003) { for (let i = 0; i < pts.length - 1; i++) bag.add(bar(pts[i], pts[i + 1], w, w), seamM()); }
-export const seamM = () => cached('ckSeam', () => new THREE.MeshStandardMaterial({ color: 0x08090a, metalness: 0, roughness: 0.9 }));
+export const seamM = named('cab.seamM', () => new THREE.MeshStandardMaterial({ color: 0x08090a, metalness: 0, roughness: 0.9 }));

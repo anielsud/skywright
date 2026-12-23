@@ -11,12 +11,12 @@ import { Rig, cornerLinks, cornerGeometry } from './carRig.js';
 import { capsuleWindows, capsuleCouch } from './capsule.js';
 import * as CK from './cabKit.js';
 import { compassStrip, compassKey, chartRoad, chartKey } from './liveScreens.js';
+import { named } from './named.js';
 
-const cached = new Map();
-const mat = (k, make) => { if (!cached.has(k)) cached.set(k, make()); return cached.get(k); };
-const knobby = () => mat('knobby', () => new THREE.MeshStandardMaterial({ color: 0x1c1c1e, metalness: 0, roughness: 0.93 }));
-const rimPaint = (c) => mat('rim' + c, () => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.75, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.1 }));
-const tubePaint = (c) => mat('tube' + c, () => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
+const knobby = named('car.knobby', () => new THREE.MeshStandardMaterial({ color: 0x1c1c1e, metalness: 0, roughness: 0.93 }));
+const rimPaint = named('car.rimPaint', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.75, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.1 }));
+const cabinLining = named('car.cabinLining', (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.BackSide })); // (a body's inside, seen through its windows)
+const tubePaint = named('car.tubePaint', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
 
 // ---------- a boxy body: rounded-rectangle (superellipse) sections lofted along Z ----------
 // secs: [{ z, hw, top, bot, n }] nose first; n = squareness (2 = ellipse, 4+ = boxy). Linear between sections (add
@@ -359,7 +359,7 @@ function truckCab(g, S0, c) {
   const glass = clipGeometry(geo, nd); if (glass) g.add(new THREE.Mesh(glass, flightDeckGlass())); // tinted: the bubble-canopy glass went milky white in daylight
   // the cab's inside: the skin's inside faces (painted interior, clipped like the skin so the windows see out) and
   // the race cab built into it (truckInterior)
-  const ic = clipGeometry(geo, d) || geo, inner = new THREE.Mesh(ic, mat('cabIn2', () => new THREE.MeshStandardMaterial({ color: 0x3c3f45, roughness: 0.7, metalness: 0.3, side: THREE.BackSide }))); inner.castShadow = false; g.add(inner);
+  const ic = clipGeometry(geo, d) || geo, inner = new THREE.Mesh(ic, cabinLining(0x3c3f45, 0.3, 0.7)); inner.castShadow = false; g.add(inner);
   // (the inside of the cab, and the skin's inside, get their surfaces: grain, scuffs, occlusion into its corners)
   CK.cabFinish([inner, ...CK.collect(g, () => truckInterior(g, S, S0))], [[-0.86, 0, -0.77], [0.86, 1.43, 0.74]], { key: 'truck' });
   const b = new Bag(), nb = new Bag(), black = M.black(), chrome = M.chrome(), seam = M.paint(0x0b0c0e, 'matte');
@@ -507,7 +507,7 @@ function heliCabinDetail(g, prof, c) {
   const geo = revolve([...prof.slice(front), [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8], [zt + 0.31, 0]], { sy, sx, yOff: (z) => heliYOff(Math.min(z, zt)), segs: 48, cap: false });
   { const P = geo.attributes.position, U = geo.attributes.uv; for (let i = 0; i < P.count; i++) U.setX(i, (P.getZ(i) - z0) / (zt - z0)); }
   const sk = new THREE.Mesh(geo, PM.skin(c)); sk.userData.openOk = 'glazed nose in front, boom fairing behind'; g.add(sk);
-  const inner = new THREE.Mesh(geo, mat('heliIn', () => new THREE.MeshStandardMaterial({ color: 0x4a4e55, roughness: 0.9, side: THREE.BackSide }))); inner.castShadow = false; g.add(inner);
+  const inner = new THREE.Mesh(geo, cabinLining(0x4a4e55, 0, 0.9)); inner.castShadow = false; g.add(inner);
   // nose: half an ellipsoid on the front ring, glass above a chin line, paint below (with a wall)
   const nose = new THREE.Group(), b = new Bag(), nb = new Bag(), rx = r0 * sx, ry = r0 * sy, L = 0.62;
   const dome = new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2); dome.rotateX(-Math.PI / 2); dome.scale(rx, ry, L); dome.translate(0, 0, z0);
@@ -550,7 +550,7 @@ function heliCabinDetail(g, prof, c) {
 // headrest its narrower top), a tubular frame round the seat's base with struts to the shell, the shoulder harness
 // through slots in the shell down to its inertia reel on the back, lap-belt anchors at the sides; the seat boxes
 // panelled, the collective's housing with its slotted cover and friction knob.
-let _heliShell = null; const heliShellM = () => (_heliShell ??= CK.surfaceKind('gel', new THREE.MeshStandardMaterial({ color: 0x6a6e76, metalness: 0.05, roughness: 0.45 }))); // the seat backs' moulded shells
+const heliShellM = named('car.heliShell', () => CK.surfaceKind('gel', new THREE.MeshStandardMaterial({ color: 0x6a6e76, metalness: 0.05, roughness: 0.45 }))); // the seat backs' moulded shells
 const hbox = (w, h, d, x, y, z) => { const q = new THREE.BoxGeometry(w, h, d); q.translate(x, y, z); return q; };
 const roll = (r, L, m, along = 'y') => { const g = new THREE.CapsuleGeometry(r, Math.max(0.001, L - 2 * r), 2, 8); if (along === 'x') g.rotateZ(Math.PI / 2); if (along === 'z') g.rotateX(Math.PI / 2); return m ? g.applyMatrix4(m) : g; };
 function heliCrewBay(b, fl, sy, sz) {
@@ -704,21 +704,18 @@ def({ id: 'fus_heli', cat: 'fuselage', name: 'Heli Cabin', desc: 'Helicopter cab
 def({ id: 'ck_heli', cat: 'cockpit', name: 'Bubble Nose', desc: 'Wrap-around glass helicopter nose with two seats. Bolts to the front of a Heli Cabin.', mass: 70, hp: 300, color: 0xc8102e, eye: [0.3, 0.4, 0.02],
   build: (c, lv) => heliNose(c, lv) });
 
-const cornerDef = (id, name, desc, mass, o, steer) => def({ id, cat: 'car', name, desc, mass, hp: o.hp, color: o.color, attach: 'gear',
-  gear: { len: o.len, r: o.r, steer, brake: true, drive: true, limit: o.limit, k: 3 },
-  build: (c, lv) => offroadCorner({ ...o, color: c, steer, lv }) });
-cornerDef('c_offroad', 'Off-Road Wheel', 'Knobby tyre on long-travel suspension. Drives. Put them at the back.', 55, { r: 0.5, w: 0.42, len: 0.55, limit: 10, hp: 900, color: 0xd9a400 }, false);
-cornerDef('c_offroad_steer', 'Off-Road Steering Wheel', 'Knobby tyre on long-travel suspension. Drives and steers. Put them at the front.', 57, { r: 0.5, w: 0.42, len: 0.55, limit: 10, hp: 900, color: 0xd9a400 }, true);
-cornerDef('c_bigfoot', 'Monster Tyre', 'Gigantic knobby tyre that drives and steers. Climb over anything.', 140, { r: 0.85, w: 0.72, len: 0.7, limit: 12, hp: 1600, color: 0xc8102e, arm: 0.35, blocks: 16, lugs: true }, true);
+// What an off-road corner is made with (tools/models/parts/cars.mjs); steers: PARTS[id].gear.steer.
+export const CORNERS = {
+  c_offroad: { r: 0.5, w: 0.42, len: 0.55, limit: 10, hp: 900, color: 0xd9a400 }, c_offroad_steer: { r: 0.5, w: 0.42, len: 0.55, limit: 10, hp: 900, color: 0xd9a400 },
+  c_bigfoot: { r: 0.85, w: 0.72, len: 0.7, limit: 12, hp: 1600, color: 0xc8102e, arm: 0.35, blocks: 16, lugs: true },
+};
+const cornerDef = (id, name, desc, mass, steer) => { const o = CORNERS[id]; def({ id, cat: 'car', name, desc, mass, hp: o.hp, color: o.color, attach: 'gear', gear: { len: o.len, r: o.r, steer, brake: true, drive: true, limit: o.limit, k: 3 } }); };
+cornerDef('c_offroad', 'Off-Road Wheel', 'Knobby tyre on long-travel suspension. Drives. Put them at the back.', 55, false);
+cornerDef('c_offroad_steer', 'Off-Road Steering Wheel', 'Knobby tyre on long-travel suspension. Drives and steers. Put them at the front.', 57, true);
+cornerDef('c_bigfoot', 'Monster Tyre', 'Gigantic knobby tyre that drives and steers. Climb over anything.', 140, true);
 // Solid axles: monster tyres ride on one beam per pair (carDetail.js), like a real monster truck; so does anything on a
 // truck body (PARTS.fus_truck.axles). Everything else gets independent wishbones and half shafts.
 PARTS.c_bigfoot.axle = 'solid';
-// The plain car wheels (parts.js) get the same detail corner: a road tyre on its rim, or a monster tread, on moving
-// suspension (their detail build was an aircraft oleo leg with a fork and a boot fairing).
-for (const [id, w, o] of [['c_wheel', 0.3, { tread: 'road', arm: 0.3 }], ['c_wheel_steer', 0.3, { tread: 'road', arm: 0.3 }], ['c_monster', 0.6, { lugs: true, blocks: 16, arm: 0.35 }]]) {
-  const d = PARTS[id], plain = d.build, gi = d.gear;
-  d.build = (c, opt) => (opt?.detail ? ensureUv1(cornerDetail({ r: gi.r, w, len: gi.len, color: c, steer: gi.steer, ...o })) : plain(c, opt));
-}
 PARTS.c_monster.axle = 'solid';
 
 // a foot spec for carDetail: the tube end `a` (coming from `q`), radius, material
@@ -773,7 +770,7 @@ def({ id: 'fus_rocket', cat: 'fuselage', name: 'Rocket Stage', desc: 'Tall fuel 
     const P = skin.attributes.position, d = new Float32Array(P.count), v = new THREE.Vector3();
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); d[i] = v.x > 0 ? Math.hypot(Math.atan2(v.y, v.x) * 0.9, v.z - W.z) - W.r : 1; }
     const cut = clipGeometry(skin, d) || skin, sk = new THREE.Mesh(cut, PM.skin(c)); sk.userData.openOk = 'porthole: glazed'; g.add(sk);
-    const inner = new THREE.Mesh(revolve([[-5.0, 0.86], [-2.6, 0.88]], { segs: 32, cap: true }), mat('capsuleIn', () => new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.9, side: THREE.BackSide }))); g.add(inner);
+    const inner = new THREE.Mesh(revolve([[-5.0, 0.86], [-2.6, 0.88]], { segs: 32, cap: true }), cabinLining(0x3a3d42, 0, 0.9)); g.add(inner);
     // glass, frame ring and bolt circle laid on the curved skin (the porthole is a circle in arc length round the
     // tank and z, as cut above): the flat ring and bolts stood off the curve, the bolts up to 8 cm proud of it
     const Rs = 0.9, onSkin = (s, dz, rr = Rs) => V(Math.cos(s / Rs) * rr, Math.sin(s / Rs) * rr, W.z + dz); // s: arc length from +x

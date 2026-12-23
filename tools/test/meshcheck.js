@@ -10,6 +10,7 @@
 // Everything is visual only; it never touches physics.
 import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
+import { poseBikeWheel } from '../../src/bikeParts.js';
 import { newPart, mirroredOf } from '../../src/design.js';
 import { partInfo, riseAt } from '../../src/parts.js';
 import { buildDesign, placePart } from '../../src/hangar.js';
@@ -272,7 +273,7 @@ export function speedBuilds(n = 10, seed = 71) {
 export function poseCar(det, comp, steer) {
   for (const o of det.parts) {
     const u = o?.userData;
-    if (u?.bikeSync) { u.bikeSync({ comp: comp * -u.wheels.position.y, steer: u.bikeWheel === 'front' ? steer : 0, spin: comp }); continue; } // bike forks and swingarms (bikeParts.js)
+    if (u?.bike) { poseBikeWheel(u, { comp: comp * -u.wheels.position.y, steer: u.bikeWheel === 'front' ? steer : 0, spin: comp }); continue; } // bike forks and swingarms (bikeParts.js)
     if (!u?.corner) continue; u.wheels.position.y = -u.corner.len * (1 - comp); u.wheels.rotation.y = u.steer ? steer : 0; u.wheelsFixed.position.copy(u.wheels.position); u.wheelsFixed.rotation.y = u.wheels.rotation.y; }
   det.rig?.update();
 }

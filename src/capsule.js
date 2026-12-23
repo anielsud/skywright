@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { V, pipe, Bag, seatGeo, clipGeometry } from './partDetail.js';
+import { named } from './named.js';
 
 // radius of a profile ([[z, r], ...], nose first) at z
 export function profileR(prof, z) {
@@ -55,8 +56,7 @@ function glassDisc(prof, w, rr, off) {
   g.computeVertexNormals(); return g;
 }
 
-const cache = new Map(), mat = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
-const liner = () => mat('liner', () => new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.9, side: THREE.BackSide }));
+const liner = named('capsule.liner', () => new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.9, side: THREE.BackSide }));
 
 // Cut the layout's windows into a body's skin (the skin mesh: g's glazed mesh, else its biggest), glaze and frame them,
 // and line the cabin behind them. A window the body's own builder already cut (no skin left inside it) is left alone.
@@ -110,11 +110,11 @@ function quilt() { // diamond-quilted padding, 25 cm a diamond
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const cabin = (o) => Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.85, envMapIntensity: 0.2, ...o }));
-const padMat = () => mat('pad', () => cabin({ color: 0xaeb3ba, map: quilt(), emissive: 0x15171a, side: THREE.BackSide })); // quilted cabin wall
-const wallMat = () => mat('bulk', () => cabin({ color: 0x8c929a, emissive: 0x111215 }));
-const ribMat = () => mat('rib', () => cabin({ color: 0x4a4f57, roughness: 0.55, metalness: 0.4 }));
-const floorMat = () => mat('floor', () => cabin({ color: 0x3a3e45, roughness: 0.9 }));
-const panelMat = () => mat('panel', () => cabin({ color: 0x2b2f36, roughness: 0.6, metalness: 0.2, emissive: 0x0a0b0d, envMapIntensity: 0.4 }));
+const padMat = named('capsule.padMat', () => cabin({ color: 0xaeb3ba, map: quilt(), emissive: 0x15171a, side: THREE.BackSide })); // quilted cabin wall
+const wallMat = named('capsule.wallMat', () => cabin({ color: 0x8c929a, emissive: 0x111215 }));
+const ribMat = named('capsule.ribMat', () => cabin({ color: 0x4a4f57, roughness: 0.55, metalness: 0.4 }));
+const floorMat = named('capsule.floorMat', () => cabin({ color: 0x3a3e45, roughness: 0.9 }));
+const panelMat = named('capsule.panelMat', () => cabin({ color: 0x2b2f36, roughness: 0.6, metalness: 0.2, emissive: 0x0a0b0d, envMapIntensity: 0.4 }));
 // the panel's screens: a trajectory arc, a fuel gauge, a little Earth (drawn once, glowing)
 function screenTex(kind) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 88; const g = c.getContext('2d');
@@ -124,10 +124,10 @@ function screenTex(kind) {
   else { g.fillStyle = '#020a18'; g.fillRect(0, 0, 128, 88); g.fillStyle = '#1f6fd1'; g.beginPath(); g.arc(64, 44, 34, 0, 7); g.fill(); g.fillStyle = '#3fbf5a'; for (const [x, y, r] of [[52, 34, 12], [76, 52, 10], [70, 28, 6]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } g.strokeStyle = '#9fd4ff'; g.lineWidth = 2; g.beginPath(); g.ellipse(64, 44, 54, 14, -0.3, 0, 7); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const screenMat = (k) => mat('scr' + k, () => { const t = screenTex(k); return new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.25, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.1 }); });
-const knobMat = (c) => mat('knob' + c, () => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, emissive: c, emissiveIntensity: 0.35 }));
-const seatMat = () => mat('seat', () => cabin({ color: 0x3b4450, roughness: 0.9, emissive: 0x0b0d10 }));
-const glassIn = () => mat('glassIn', () => new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, roughness: 0.05, transparent: true, opacity: 0.12, depthWrite: false }));
+const screenMat = named('capsule.screenMat', (k) => { const t = screenTex(k); return new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.25, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.1 }); });
+const knobMat = named('capsule.knobMat', (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, emissive: c, emissiveIntensity: 0.35 }));
+const seatMat = named('capsule.seatMat', () => cabin({ color: 0x3b4450, roughness: 0.9, emissive: 0x0b0d10 }));
+const glassIn = named('capsule.glassIn', () => new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, roughness: 0.05, transparent: true, opacity: 0.12, depthWrite: false }));
 
 // For a vehicle flown from inside a round body: the body part (its built object is hidden while you're in the view) and
 // a first-person interior in its place. ac: the Aircraft. Returns null when there is no round crewed body.

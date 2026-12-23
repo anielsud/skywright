@@ -2,7 +2,7 @@
 // wheels on a monoshock, two engines. They register into PARTS like parts.js's own (same fields, same
 // build(color, { detail }) contract), so the hangar, physics and save codes treat them like any other part. Physics:
 // the wheels are ordinary car wheels (one ray each, straight down from the part's origin); two of them in line on the
-// centreline make the vehicle a bike (bike.js). Visual: the wheel parts carry their own moving rig (bikeSync below,
+// centreline make the vehicle a bike (bike.js). Visual: the wheel parts carry their own moving rig (poseBikeWheel below,
 // run from planeDetail.updateDetail): the fork turns about its raked steering head and its lower legs slide up the
 // outer tubes as the wheel rises; the swingarm swings about its pivot and the shock squeezes. Their mounts (steering
 // stem, swingarm pivot, shock top, engine and exhaust hangers) are feet that carDetail.js carries to whatever the kid
@@ -15,16 +15,15 @@ import { PM } from './planeMaterials.js';
 import { V, bar, tube, pipe, Bag, shell } from './partDetail.js';
 import { superLoft, chaikin } from './vehicleParts.js';
 import * as CK from './cabKit.js';
+import { named } from './named.js';
 
-const cached = new Map();
-const mat = (k, make) => { if (!cached.has(k)) cached.set(k, make()); return cached.get(k); };
-const rubber = () => mat('tyre', () => new THREE.MeshStandardMaterial({ color: 0x1b1b1d, metalness: 0, roughness: 0.92 }));
-const plastic = (c) => mat('plas' + c, () => new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.55 }));
-const framePaint = (c) => mat('frame' + c, () => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.35, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
-const anod = (c) => mat('anod' + c, () => new THREE.MeshStandardMaterial({ color: c, metalness: 0.85, roughness: 0.28 }));
-const gold = () => mat('gold', () => new THREE.MeshStandardMaterial({ color: 0xc8962a, metalness: 1, roughness: 0.22 }));
-const seatMat = () => mat('seat', () => new THREE.MeshStandardMaterial({ color: 0x17181a, metalness: 0, roughness: 0.78 }));
-const glass = () => mat('screen', () => new THREE.MeshPhysicalMaterial({ color: 0x3a4652, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.35, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
+const rubber = named('bike.rubber', () => new THREE.MeshStandardMaterial({ color: 0x1b1b1d, metalness: 0, roughness: 0.92 }));
+const plastic = named('bike.plastic', (c) => new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.55 }));
+const framePaint = named('bike.framePaint', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.35, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
+const anod = named('bike.anod', (c) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.85, roughness: 0.28 }));
+const gold = named('bike.gold', () => new THREE.MeshStandardMaterial({ color: 0xc8962a, metalness: 1, roughness: 0.22 }));
+const seatMat = named('bike.seatMat', () => new THREE.MeshStandardMaterial({ color: 0x17181a, metalness: 0, roughness: 0.78 }));
+const glass = named('bike.glass', () => new THREE.MeshPhysicalMaterial({ color: 0x3a4652, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.35, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
 const BLACK = 0x17181b;
 
 // ---------- geometry helpers ----------
@@ -209,12 +208,7 @@ function forkWheel(o, color, lv) {
   const a = V(0, ca, sa), stem = T.clone().addScaledVector(a, -Hc + 0.021);
   g.userData.feet = lv ? [{ p: stem.toArray(), d: a.toArray(), r: 0.022, kind: 'rod', mat: M.steel(), on: 'any', back: 0.05, reach: 1.2 }] : undefined;
   const proxy = new THREE.Group(); proxy.add(new THREE.Group()); proxy.position.y = -o.len; // aircraft.js writes the wheel's travel, steering and spin here
-  const comp0 = V();
-  Object.assign(g.userData, { strut, wheels: proxy, steer: true, bikeWheel: 'front', rigid: [steer, slide, spin], grips: grips.map((p) => ({ o: steer, p })), axleHalf: fx + 0.03 });
-  g.userData.bikeSync = (st) => { // st: { comp, steer, spin } in the part's units
-    const c = Math.max(0, st.comp); steer.quaternion.copy(rakeQ).multiply(_qs.setFromAxisAngle(_up, st.steer));
-    slide.position.copy(comp0.set(0, -o.Lf + c / ca, 0)); spin.rotation.x = st.spin;
-  };
+  Object.assign(g.userData, { strut, wheels: proxy, steer: true, bikeWheel: 'front', rigid: [steer, slide, spin], grips: grips.map((p) => ({ o: steer, p })), axleHalf: fx + 0.03, bike: { steer, slide, spin, rakeQ, ca, Lf: o.Lf } });
   return g;
 }
 const _qs = new THREE.Quaternion(), _z = V(0, 0, 1);
@@ -283,16 +277,8 @@ function swingWheel(o, color, lv) {
   sB.to(strut);
   wheelSpin(o, lv).to(spin);
   const proxy = new THREE.Group(); proxy.add(new THREE.Group()); proxy.position.y = -o.len;
-  const ax = V(), dd = V();
-  const sync = (st) => {
-    const y = -o.len + Math.max(0, st.comp), dy = y - P.y, dz = Math.sqrt(Math.max(1e-6, La * La - dy * dy)), dir = dd.set(0, dy, dz).normalize();
-    arm.quaternion.setFromUnitVectors(_z, dir); spin.rotation.x = st.spin;
-    const B = lugAt();
-    const L = aim(body, top, B); aim(shaft, B, top); aim(spring, top, B); spring.position.addScaledVector(ax.copy(B).sub(top).normalize(), bL * 0.25 + 0.009);
-    spring.scale.set(1, Math.max(0.3, (L - bL * 0.25 - 0.03 - 0.018) / sL), 1);
-  };
-  sync({ comp: 0, spin: 0 });
-  Object.assign(g.userData, { strut, wheels: proxy, steer: false, bikeWheel: 'rear', rigid: [arm, spin, body, shaft, spring], bikeSync: sync, axleHalf: o.ax + o.aw / 2 + 0.012 });
+  Object.assign(g.userData, { strut, wheels: proxy, steer: false, bikeWheel: 'rear', rigid: [arm, spin, body, shaft, spring], axleHalf: o.ax + o.aw / 2 + 0.012, bike: { arm, spin, body, shaft, spring, lug, top, py: P.y, La, len: o.len, bL, sL } });
+  poseBikeWheel(g.userData, { comp: 0, steer: 0, spin: 0 });
   if (lv) g.userData.feet = [
     { p: [0, top.y + 0.017, top.z], d: [0, 1, 0], r: 0.016, kind: 'sq', mat: dark, on: 'any', back: 0.02, reach: 0.8 },
     ...[-1, 1].map((sx) => ({ p: [sx * o.pfx, P.y, P.z], d: [0, 0.6, -0.8], r: 0.02, kind: 'sq', mat: dark, on: 'any', back: 0.03, reach: 0.8 })),
@@ -473,9 +459,9 @@ def({ id: 'b_dirt', cat: 'bike', name: 'Dirt Bike Frame', desc: 'Motocross frame
 def({ id: 'b_sport', cat: 'bike', name: 'Sport Bike Frame', desc: 'Racing frame with a full fairing, a screen and a tail. Add a road fork wheel, a road swingarm wheel and the four-cylinder engine.', mass: 185, hp: 1100, color: 0x1d4e89, stand: 'paddock', riderDrag: 0.36,
   build: (c, lv) => sportFrame(c, lv) });
 const forkDef = (id, name, desc, o, mass) => def({ id, cat: 'bike', name, desc, mass, hp: 700, color: o.knobby ? 0xe8601c : 0x1d4e89, attach: 'gear',
-  gear: { len: o.len, r: o.r, steer: true, brake: true, drive: false, limit: o.knobby ? 11 : 8, k: 3 }, build: (c, lv) => forkWheel(o, c, lv) });
+  gear: { len: o.len, r: o.r, steer: true, brake: true, drive: false, limit: o.knobby ? 11 : 8, k: 3 } });
 const swingDef = (id, name, desc, o, mass) => def({ id, cat: 'bike', name, desc, mass, hp: 800, color: 0x1a1a1c, attach: 'gear',
-  gear: { len: o.len, r: o.r, steer: false, brake: true, drive: true, limit: o.knobby ? 11 : 8, k: 3, grip: 1.15 }, build: (c, lv) => swingWheel(o, c, lv) });
+  gear: { len: o.len, r: o.r, steer: false, brake: true, drive: true, limit: o.knobby ? 11 : 8, k: 3, grip: 1.15 } });
 forkDef('b_fork_dirt', 'Dirt Fork Wheel', 'Knobby front wheel on long-travel forks with wide bars and a number plate. It steers. Put it at the front of a bike.', DIRT_F, 16);
 forkDef('b_fork_road', 'Road Fork Wheel', 'Sticky front wheel on stiff racing forks with low clip-on bars and twin brakes. It steers.', SPORT_F, 18);
 swingDef('b_swing_dirt', 'Dirt Swingarm Wheel', 'Knobby back wheel on a swingarm with a big shock and a chain. The engine drives it.', DIRT_R, 18);
@@ -491,12 +477,25 @@ def({ id: 'b_four', cat: 'bike', name: 'Sport Bike Engine', desc: 'Screaming fou
 
 // ---------- per frame (planeDetail.updateDetail): every bike wheel follows its physics wheel ----------
 // ac: the Aircraft (or the hangar's preview stand-in, which has no wheels moving: then the fork just follows the stick)
+// one wheel part (its userData) posed: st { comp, steer, spin } in the part's units
+const _ca = V(), _cb = V(), _cd = V();
+export function poseBikeWheel(u, st) {
+  const k = u.bike;
+  if (u.bikeWheel === 'front') { // the fork: turned about its raked stem, the lower legs slid up it
+    k.steer.quaternion.copy(k.rakeQ).multiply(_qs.setFromAxisAngle(_up, st.steer)); k.slide.position.set(0, -k.Lf + Math.max(0, st.comp) / k.ca, 0); k.spin.rotation.x = st.spin; return;
+  }
+  // the swingarm swung to the axle's height, the shock between its lug and its top mount
+  const dy = -k.len + Math.max(0, st.comp) - k.py, dz = Math.sqrt(Math.max(1e-6, k.La * k.La - dy * dy)); k.arm.quaternion.setFromUnitVectors(_z, _cd.set(0, dy, dz).normalize()); k.spin.rotation.x = st.spin;
+  k.arm.updateMatrix(); const B = _cb.copy(k.lug).applyMatrix4(k.arm.matrix);
+  const L = aim(k.body, k.top, B); aim(k.shaft, B, k.top); aim(k.spring, k.top, B); k.spring.position.addScaledVector(_ca.copy(B).sub(k.top).normalize(), k.bL * 0.25 + 0.009);
+  k.spring.scale.set(1, Math.max(0.3, (L - k.bL * 0.25 - 0.03 - 0.018) / k.sL), 1);
+}
 export function bikeSync(ac) {
   for (const p of ac.parts) {
-    const u = p.obj?.userData; if (!p.alive || !u?.bikeSync) continue;
+    const u = p.obj?.userData; if (!p.alive || !u?.bike) continue;
     const px = u.wheels, d = PARTS[p.p?.id ?? '']?.gear;
-    if (d && p.gear) u.bikeSync({ comp: px.position.y + d.len, steer: px.rotation.y, spin: px.children[0]?.rotation.x || 0 });
-    else u.bikeSync({ comp: 0, steer: u.bikeWheel === 'front' ? clamp(-(ac.crewSteer || 0) * 0.3, -0.5, 0.5) : 0, spin: 0 });
+    if (d && p.gear) poseBikeWheel(u, { comp: px.position.y + d.len, steer: px.rotation.y, spin: px.children[0]?.rotation.x || 0 });
+    else poseBikeWheel(u, { comp: 0, steer: u.bikeWheel === 'front' ? clamp(-(ac.crewSteer || 0) * 0.3, -0.5, 0.5) : 0, spin: 0 });
   }
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

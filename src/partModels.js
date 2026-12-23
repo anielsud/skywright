@@ -8,17 +8,18 @@
 //     { t: 1 a mesh, 2 an Object3D (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
 //       s: scale, x: its matrix is already worked out, f: [castShadow, receiveShadow, visible] where not three's own, o: renderOrder, g: geometry, m: material (or a list), u: userData }
 //   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (fitOut.js, sonic.js read them) }
-//   mats: [factory, name, what it is asked with ('$c': the part's colour)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
+//   mats: [factory (M: materials.js, PM: planeMaterials.js, N: named.js), name, what it is asked with ('$c': the part's colour)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
 //   arrays: [byte offset, numbers, kind (KIND)], their bytes sorted by place in the number (all the first bytes, then all the second: it packs better); an index
 //     as the step from the corner three before it.
 //   userData: plain, but for { $: what, v }: see tell().
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
+import { NAMED } from './named.js';
 import { gunzip, Pieces } from './gunzip.js';
 
 export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array];
-export const FACTORY = { M, PM };
+export const FACTORY = { M, PM, N: NAMED };
 
 const HEAD = 8, tag = (B) => String.fromCharCode(...B.subarray(0, 4));
 // a file's bytes, opened: { H: its header, array(k): array k, new }
@@ -69,7 +70,7 @@ export function modelOf(id, color, detail = 0, F = FILE) {
   for (const d of N) {
     const o = d.t === 1 ? new THREE.Mesh(geoOf(d.g), Array.isArray(d.m) ? d.m.map(matOf) : matOf(d.m)) : d.t === 2 ? new THREE.Object3D() : new THREE.Group();
     if (d.n) o.name = d.n; if (d.p) o.position.set(...d.p); if (d.r) o.rotation.set(...d.r); else if (d.q) o.quaternion.set(...d.q); if (d.s) o.scale.set(...d.s); if (d.x) o.updateMatrix();
-    if (d.f) [o.castShadow, o.receiveShadow, o.visible] = d.f.map(Boolean); if (d.o) o.renderOrder = d.o; obj.push(o); if (d.h !== undefined) obj[d.h].add(o);
+    if (d.f) [o.castShadow, o.receiveShadow, o.visible] = d.f.map(Boolean); if (d.o) o.renderOrder = d.o; obj.push(o); if (d.h !== undefined) obj[d.h].add(o); /* (none: the part itself, or something userData alone holds, as the wheel a bike's fork stands in for) */
   }
   N.forEach((d, i) => { if (d.u) obj[i].userData = tell(d.u); }); for (const [k, g] of geo) if (F.H.geos[k].u) g.userData = tell(F.H.geos[k].u);
   return obj[0];

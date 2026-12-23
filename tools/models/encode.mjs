@@ -3,13 +3,15 @@
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { FACTORY, KIND } from '../../src/partModels.js';
+import { onNamed } from '../../src/named.js';
 
 // ---------- which named material a material is ----------
 // every way a material has been asked for (JSON of [factory, name, arguments]), and what a copy was copied from
 const asked = new Map(), copied = new WeakMap(); let on = false;
 export function listen() {
   if (on) return; on = true;
-  for (const [f, O] of Object.entries(FACTORY)) for (const k in O) { const make = O[k]; O[k] = function (...a) { const m = make.apply(this, a); if (m?.isMaterial) { if (!asked.has(m)) asked.set(m, new Set()); asked.get(m).add(JSON.stringify([f, k, a])); } return m; }; }
+  const heard = (m, f, k, a) => { if (!asked.has(m)) asked.set(m, new Set()); asked.get(m).add(JSON.stringify([f, k, a])); };
+  for (const f of ['M', 'PM']) { const O = FACTORY[f]; for (const k in O) { const make = O[k]; O[k] = function (...a) { const m = make.apply(this, a); if (m?.isMaterial) heard(m, f, k, a); return m; }; } } onNamed((m, k, a) => heard(m, 'N', k, a));
   const clone = THREE.Material.prototype.clone; THREE.Material.prototype.clone = function () { const m = clone.call(this); copied.set(m, this); return m; };
 }
 const plain = (m) => { const j = m.toJSON(); delete j.uuid; delete j.metadata; return JSON.stringify(j); };
@@ -27,7 +29,9 @@ const FRESH = Object.fromEntries([['Mesh', new THREE.Mesh()], ['Object3D', new T
 const eq = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i])), say = (t) => t.toArray().map((x) => { if (Object.is(x, -0) || !Number.isFinite(x)) return x === 0 ? 0 : (() => { throw new Error('a place that is no number'); })(); return x; });
 // root in the file's terms: { nodes, geos, mats: a list of each material's names }; put(array) gives an array's number. color: what it was built in
 export function describe(root, color, put) {
-  const list = [], at = new Map(), geos = [], geoAt = new Map(), mats = [], matAt = new Map(); root.traverse((o) => { at.set(o, list.length); list.push(o); });
+  const list = [], at = new Map(), geos = [], geoAt = new Map(), mats = [], matAt = new Map(); const all = (r) => r.traverse((o) => { at.set(o, list.length); list.push(o); }); all(root);
+  /* what userData alone holds (the wheel a bike's fork stands in for): kept too, hung on nothing */
+  for (let i = 0; i < list.length; i++) for (const v of Object.values(list[i].userData)) if (v?.isObject3D && !at.has(v) && !v.parent) all(v);
   const mat = (m) => { if (!matAt.has(m)) { matAt.set(m, mats.length); mats.push(namesOf(m, color)); } return matAt.get(m); };
   const times = new Map(), named = new Map(), count = (v) => { if (!v || typeof v !== 'object' || v.isObject3D || v.isMaterial || v.isBufferGeometry) return; times.set(v, (times.get(v) || 0) + 1); if (times.get(v) > 1 || ArrayBuffer.isView(v)) return; for (const k in v) if (typeof v[k] === 'object') count(v[k]); };
   for (const o of list) for (const k in o.userData) count(o.userData[k]);
@@ -50,7 +54,7 @@ export function describe(root, color, put) {
   const nodes = list.map((o, i) => {
     const kind = o.isMesh ? 'Mesh' : o.type, was = FRESH[kind], d = {}; if (!was || (o.isMesh && o.constructor !== THREE.Mesh)) throw new Error(`a ${o.constructor?.name} can't be kept`);
     for (const k of Object.keys(o)) { if (!(k in was)) throw new Error(`${kind}.${k}: a property of its own`); if (['matrixAutoUpdate', 'matrixWorldAutoUpdate', 'frustumCulled', 'renderOrder'].includes(k) ? k !== 'renderOrder' && o[k] !== was[k] : typeof o[k] === 'function' && o[k] !== was[k]) throw new Error(`${kind}.${k} is not as three.js makes it`); }
-    if (o.layers.mask !== 1) throw new Error('a layer of its own'); if (kind === 'Mesh') d.t = 1; else if (kind === 'Object3D') d.t = 2; if (i) d.h = at.get(o.parent); if (o.name) d.n = o.name;
+    if (o.layers.mask !== 1) throw new Error('a layer of its own'); if (kind === 'Mesh') d.t = 1; else if (kind === 'Object3D') d.t = 2; if (o.parent) d.h = at.get(o.parent); if (o.name) d.n = o.name;
     const p = say(o.position), s = say(o.scale), e = o.rotation, q = o.quaternion; if (p.some(Boolean)) d.p = p; if (s.some((x) => x !== 1)) d.s = s;
     if (q.x || q.y || q.z || q.w !== 1 || e.x || e.y || e.z || e.order !== 'XYZ') {
       const E = [e.x, e.y, e.z, e.order], byE = new THREE.Object3D(), byQ = new THREE.Object3D(); byE.rotation.set(...E); byQ.quaternion.copy(q);

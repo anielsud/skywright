@@ -22,10 +22,9 @@ import { V, bar, pipe, Bag, seatGeo, ringLoft } from './partDetail.js';
 import * as CK from './cabKit.js';
 import * as LS from './liveScreens.js';
 import { FOG } from './shaders.js';
+import { named } from './named.js';
 
-const cached = new Map();
-const mat = (k, make) => { if (!cached.has(k)) cached.set(k, make()); return cached.get(k); };
-const gel = (c) => mat('gel' + c, () => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.08 }));
+const gel = named('boat.gel', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.08 }));
 // Procedural surface relief from the object-space position (no UVs needed): marine vinyl grain, non-skid diamonds
 const RELIEF = /* glsl */`
   varying vec3 vRelP;
@@ -42,11 +41,15 @@ function relief(m, field, key) {
   };
   m.customProgramCacheKey = () => 'relief-' + key; return m;
 }
-const nonSkid = (c) => mat('deck' + c, () => relief(new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.82 }),
+const nonSkid = named('boat.nonSkid', (c) => relief(new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.82 }),
   'vec2 q = vRelP.xz * 55.0; vec2 dq = abs(fract(vec2(q.x + q.y, q.x - q.y) * 0.5) - 0.5); float fw = clamp(length(fwidth(vRelP)) * 60.0, 0.0, 1.0); float h = mix(smoothstep(0.32, 0.18, max(dq.x, dq.y)), 0.0, fw) * 0.8 + (rN(vRelP * 140.0) - 0.5) * 0.3; float k = 0.0009;', 'deck'));
 // marine vinyl: a soft sheen, a little clearcoat and a fine leather grain
-const vinyl = (c) => mat('vinyl' + c, () => relief(new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.42, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.4, 0.4, 0.4), clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+const vinyl = named('boat.vinyl', (c) => relief(new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.42, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.4, 0.4, 0.4), clearcoat: 0.35, clearcoatRoughness: 0.35 }),
   'float h = (rN(vRelP * 320.0) - 0.5) * 0.6 + (rN(vRelP * 900.0) - 0.5) * 0.25; float k = 0.00035;', 'vinyl'));
+const carpetM = named('boat.carpet', () => relief(new THREE.MeshStandardMaterial({ color: 0x3b3e43, metalness: 0, roughness: 0.96 }), 'float h = (rN(vRelP * 700.0) - 0.5) * 0.8 + (rN(vRelP * 90.0) - 0.5) * 0.3; float k = 0.0007;', 'carpet'));
+const bronzeM = named('boat.bronze', () => new THREE.MeshStandardMaterial({ color: 0xb08a4a, metalness: 1, roughness: 0.3 }));
+const brassM = named('boat.brass', () => new THREE.MeshStandardMaterial({ color: 0xc8a050, metalness: 1, roughness: 0.25 }));
+const floorMat = named('boat.floorMat', () => CK.surfaceKind('rubber', new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.9 })));
 // An upholstered cushion: a rounded box (corner radius r) whose faces bulge out by `bulge`; `pleats` horizontal channels
 // sewn across the front face (backrests). Centred on the origin, w x h x d.
 function cushion(w, h, d, r = 0.05, bulge = 0.02, pleats = 0) {
@@ -230,7 +233,7 @@ function speedHull(c, lv) {
     for (const [sx, z] of [[1, -2.5], [-1, -2.5], [1, 2.9], [-1, 2.9]]) { const s = stationAt(SPEED, z), cl = new THREE.BoxGeometry(0.05, 0.05, 0.2); cl.translate(sx * (s.hg - 0.06), s.ys + 0.02, z); nb.add(cl, chrome); }
     // the cockpit's furniture: upholstered side bolsters along both inner gunwales, a snap-in carpet, cup holders in the
     // gunwale tops, speaker grilles low on the side panels and a grab handle for the passenger
-    const carpet = mat('carpet', () => relief(new THREE.MeshStandardMaterial({ color: 0x3b3e43, metalness: 0, roughness: 0.96 }), 'float h = (rN(vRelP * 700.0) - 0.5) * 0.8 + (rN(vRelP * 90.0) - 0.5) * 0.3; float k = 0.0007;', 'carpet'));
+    const carpet = carpetM();
     { const m = new THREE.Shape(), hw = 0.82, z0 = -0.52, z1 = 1.74, rr = 0.12; m.moveTo(-hw + rr, z0); m.lineTo(hw - rr, z0); m.quadraticCurveTo(hw, z0, hw, z0 + rr); m.lineTo(hw, z1 - rr); m.quadraticCurveTo(hw, z1, hw - rr, z1); m.lineTo(-hw + rr, z1); m.quadraticCurveTo(-hw, z1, -hw, z1 - rr); m.lineTo(-hw, z0 + rr); m.quadraticCurveTo(-hw, z0, -hw + rr, z0);
       const mg = new THREE.ExtrudeGeometry(m, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.006, bevelSegments: 2, curveSegments: 6 }); mg.rotateX(Math.PI / 2); mg.translate(0, 0.418, 0); b.add(mg, carpet); }
     for (const sx of [1, -1]) {
@@ -412,7 +415,7 @@ function screw(R, n, m) {
 // hull bottom. The rudder blade (behind the propeller) turns to steer.
 const IB = { prop: [0, -0.42, 0.42], rudder: [0, -0.42, 0.85] };
 function inboard(c, lv) {
-  const g = new THREE.Group(), b = new Bag(), steel = M.steel(), bronze = mat('bronze', () => new THREE.MeshStandardMaterial({ color: 0xb08a4a, metalness: 1, roughness: 0.3 }));
+  const g = new THREE.Group(), b = new Bag(), steel = M.steel(), bronze = bronzeM();
   { const flange = new THREE.BoxGeometry(0.32, 0.14, 0.7); flange.translate(0, 0.05, 0.2); b.add(flange, M.darkMetal()); // (half sunk into the hull)
     b.add(bar(V(0, 0.05, -0.2), V(0, IB.prop[1], IB.prop[2] - 0.25), 0.07, 0.07, true, 10), steel); // the shaft, out of the hull
     b.add(bar(V(0, 0.02, 0.25), V(0, IB.prop[1] + 0.02, IB.prop[2] - 0.2), 0.03, 0.12), M.darkMetal()); // shaft strut
@@ -527,8 +530,8 @@ function wheelhouse(c, lv) {
     // the console cabinet's doors (seams, latches) on its vertical face, a rubber mat in the helmsman's footwell
     for (const [x0, x1] of [[-1.06, -0.6], [-0.54, -0.06], [0.68, 1.06]]) { const z = CON.z1 + 0.0015, y0d = FL + 0.08, y1d = 0.66;
       CK.seam(nb, [V(x0, y0d, z), V(x1, y0d, z), V(x1, y1d, z), V(x0, y1d, z), V(x0, y0d, z)]); CK.box(nb, null, [x1 - 0.05, y1d - 0.06, z + 0.006], [0.05, 0.016, 0.012], M.steel()); }
-    { const mt = new THREE.BoxGeometry(0.8, 0.006, 0.4); mt.translate(0.4, FL + 0.003, -0.47); b.add(mt, CK.surfaceKind('rubber', mat('whMat', () => new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.9 }))));
-      for (let k = 0; k < 9; k++) { const rb = new THREE.BoxGeometry(0.76, 0.004, 0.012); rb.translate(0.4, FL + 0.007, -0.65 + k * 0.045); b.add(rb, mat('whMat', () => null)); } }
+    { const mt = new THREE.BoxGeometry(0.8, 0.006, 0.4); mt.translate(0.4, FL + 0.003, -0.47); b.add(mt, floorMat());
+      for (let k = 0; k < 9; k++) { const rb = new THREE.BoxGeometry(0.76, 0.004, 0.012); rb.translate(0.4, FL + 0.007, -0.65 + k * 0.045); b.add(rb, floorMat()); } }
     CK.placard(nb, CK.faceM(V(-0.25, 0.95, D / 2 - 0.041), V(0, 0, -1)), 0.12, 0.06, 2); // data plate on the door, under its window
     for (const [x0, x1] of [[-1.0, 0.12], [0.68, 1.05]]) { // a stainless grab rail along the console's front, clear of the wheel
       b.add(pipe([V(x0, 0.78, CON.z1 + 0.045), V(x1, 0.78, CON.z1 + 0.045)], 0.012, 8, 2), M.steel());
@@ -565,7 +568,7 @@ function wheelhouse(c, lv) {
 // the water on (main.js / boatFX.js shoot it from userData-free data: d.cannon).
 const CANNON = { tip: [0, 0.88, -0.86], dir: [0, 0.42, -0.91] };
 function cannon(c, lv) {
-  const g = new THREE.Group(), b = new Bag(), paint = gel(c), brass = mat('brass', () => new THREE.MeshStandardMaterial({ color: 0xc8a050, metalness: 1, roughness: 0.25 }));
+  const g = new THREE.Group(), b = new Bag(), paint = gel(c), brass = brassM();
   { const ped = new THREE.CylinderGeometry(0.1, 0.16, 0.5, 14); ped.translate(0, 0.24, 0); b.add(ped, paint);
     const body = new THREE.SphereGeometry(0.15, 14, 10); body.translate(0, 0.52, 0); b.add(body, paint);
     const d = V(...CANNON.dir), tip = V(...CANNON.tip), from = V(0, 0.52, 0);

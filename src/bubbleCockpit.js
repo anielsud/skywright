@@ -26,13 +26,13 @@ import { V, mx, bar, pipe, shell, Bag, seatGeo, boxObstacle } from './partDetail
 import { LivePanel, Shape, sweep, color } from './liveDisplays.js';
 import { planeMap, planeMapKey } from './liveScreens.js';
 import { FOG } from './shaders.js';
+import { named } from './named.js';
 
 // the glass (partDetail's dome: half-axes across, up, along)
 const A = 0.45, C = 0.425, BB = 1.0;
 const dk = (z) => Math.sqrt(Math.max(0, 1 - (z / BB) ** 2));
 
 // ---------- materials ----------
-const _m = new Map(), mat = (k, f) => { if (!_m.has(k)) _m.set(k, f()); return _m.get(k); };
 // procedural relief from the object-space position (no uvs): leather grain, sewn channels
 const RELIEF = /* glsl */`
   varying vec3 vRelP;
@@ -62,7 +62,7 @@ function relief(m, field, key, tint = '', rough = '') { // (key: which kind, for
 // the seat back they read as pleats; on the flat cushion tops they don't show)
 // stitched leather: grain, sewn channels with a row of light thread stitches either side of each seam, the hide's colour
 // and sheen varying patch to patch, darker down in the seams
-const leather = () => mat('leather', () => relief(new THREE.MeshStandardMaterial({ color: 0x7d5234, metalness: 0, roughness: 0.55 }),
+const leather = named('bubble.leather', () => relief(new THREE.MeshStandardMaterial({ color: 0x7d5234, metalness: 0, roughness: 0.55 }),
   'float g = (rN(vRelP * 360.0) - 0.5) * 0.5 + (rN(vRelP * 1000.0) - 0.5) * 0.2; float s = fract(vRelP.y * 26.0); float fw = clamp(fwidth(vRelP.y) * 120.0, 0.0, 1.0); float h = g + mix(sqrt(sin(3.14159 * s)) * 1.4, 0.9, fw); float k = 0.0013;', 'bubLeather',
   `float s = fract(vRelP.y * 26.0), fw = clamp(fwidth(vRelP.y) * 120.0, 0.0, 1.0);
    float dash = step(0.45, fract((vRelP.x + vRelP.z) * 260.0)), row = (smoothstep(0.07, 0.085, s) - smoothstep(0.1, 0.115, s)) + (smoothstep(0.885, 0.9, s) - smoothstep(0.915, 0.93, s));
@@ -71,16 +71,16 @@ const leather = () => mat('leather', () => relief(new THREE.MeshStandardMaterial
   'roughnessFactor = clamp(roughnessFactor * (0.7 + 0.6 * rN(vRelP * 18.0)), 0.25, 1.0);'));
 // moulded / powder-coated interior parts (consoles, the firewall, the seat shell, the panel's back): a fine grain, the
 // colour and sheen drifting across the part, darker the deeper it is in the tub (baked occlusion)
-const interior = () => mat('interior', () => relief(new THREE.MeshStandardMaterial({ color: 0x34373c, metalness: 0.05, roughness: 0.62 }),
+const interior = named('bubble.interior', () => relief(new THREE.MeshStandardMaterial({ color: 0x34373c, metalness: 0.05, roughness: 0.62 }),
   'float h = (rN(vRelP * 900.0) - 0.5) * 0.6 + (rN(vRelP * 2600.0) - 0.5) * 0.3; float k = 0.0002;', 'bubInterior',
   'diffuseColor.rgb *= (0.84 + 0.3 * (rN(vRelP * 9.0) * 0.6 + rN(vRelP * 41.0) * 0.4)) * mix(0.45, 1.0, smoothstep(-0.72, -0.28, vRelP.y));',
   'roughnessFactor = clamp(roughnessFactor * (0.75 + 0.5 * rN(vRelP * 15.0)), 0.3, 1.0);'));
 // the glareshield's anti-glare coaming fabric: a woven cloth, near black, dead matte
-const coaming = () => mat('coaming', () => relief(new THREE.MeshStandardMaterial({ color: 0x18191b, metalness: 0, roughness: 0.95 }),
+const coaming = named('bubble.coaming', () => relief(new THREE.MeshStandardMaterial({ color: 0x18191b, metalness: 0, roughness: 0.95 }),
   'float fd = 1.0 - clamp(length(fwidth(vRelP)) * 700.0, 0.0, 1.0); float h = sin(vRelP.x * 2200.0) * sin(vRelP.z * 2200.0) * 0.5 * fd + (rN(vRelP * 700.0) - 0.5) * 0.5; float k = 0.00016;', 'bubCoaming',
   'diffuseColor.rgb *= 0.8 + 0.35 * rN(vRelP * 22.0);'));
 // carpet (floor, kick panels, baggage floor): a dense pile, darker towards the walls and down in the footwell
-const carpet = () => mat('carpet', () => relief(new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0, roughness: 0.97 }),
+const carpet = named('bubble.carpet', () => relief(new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0, roughness: 0.97 }),
   'float h = (rN(vRelP * 700.0) - 0.5) * 0.8 + (rN(vRelP * 90.0) - 0.5) * 0.3; float k = 0.0007;', 'bubCarpet',
   'diffuseColor.rgb *= (0.82 + 0.3 * rN(vRelP * 30.0)) * mix(1.0, 0.62, smoothstep(0.12, 0.3, abs(vRelP.x))) * mix(0.7, 1.0, smoothstep(-0.68, -0.45, vRelP.y));'));
 leather(); interior(); coaming(); carpet(); // (all registered before anything compiles: every relief program holds every kind)
@@ -284,7 +284,7 @@ function panelTextures() {
   const rt = new THREE.CanvasTexture(rv); rt.anisotropy = 4;
   return { map: tex(cv), glow: tex(gv), rough: rt };
 }
-const atlas = () => mat('atlas', () => { const { map, glow, rough } = panelTextures(); return new THREE.MeshStandardMaterial({ map, emissiveMap: glow, roughnessMap: rough, emissive: 0xffffff, emissiveIntensity: 0.75, metalness: 0.1, roughness: 1 }); });
+const atlas = named('bubble.atlas', () => { const { map, glow, rough } = panelTextures(); return new THREE.MeshStandardMaterial({ map, emissiveMap: glow, roughnessMap: rough, emissive: 0xffffff, emissiveIntensity: 0.75, metalness: 0.1, roughness: 1 }); });
 // geometry coloured by one atlas cell (all its uvs at the cell's centre), or mapped onto it (its own 0..1 uvs)
 const solid = (geo, cell) => { const { u0, u1, v0, v1 } = cellUV(cell), u = (u0 + u1) / 2, v = (v0 + v1) / 2, a = geo.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u, v); return geo; };
 const onCell = (geo, cell, w = 1) => { const { u0, u1, v0, v1 } = cellUV(cell, w), a = geo.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u0 + a.getX(i) * (u1 - u0), v0 + a.getY(i) * (v1 - v0)); return geo; };
