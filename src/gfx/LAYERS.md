@@ -178,8 +178,7 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   entry does not hold is not warmed, even when the layer obtains it (it stays declared: `ctx.material` allows every
   declared output). `needs` names facts of the flight, known when its layers are made (`layers.js` `warmFacts`: time
   of day and weather are fixed per World, the vehicle is built): the world's (`city`, `rock` bands, `reef`, `shore`,
-  `falls`, `streams`, `rockveg`, `crowd`, `lamps` / `unlit` (the street lamps), `lights` (the night lights), `bday` /
-  `bnight` / `bdark` / `bnotday` (the buildings' phases), `navnight`, `cover`, `rain`, `snow`) and the ones a layer
+  `falls`, `streams`, `rockveg`, `crowd`, `lamps` / `unlit` (the street lamps), `lights` (the night lights), `navnight`, `cover`, `rain`, `snow`) and the ones a layer
   module adds with `registerFacts((globals, add) => ...)`: vehicle.js `air`, `hud`, `streaks`, `boatfx`, `beams`,
   `spot` and `veh:<output>` (what the vehicle's own materials are drawn with, by makeInstance's choice), people.js
   `crew:<output>` (the pilot's outfit). A fact nobody states holds, so a mistyped need warms rather than skips. Decide

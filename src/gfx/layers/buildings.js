@@ -51,7 +51,7 @@ const KIND = { group: [ID], cell: [ID], low: [ID], far: [SUBS.far], fa: [SUBS.fa
 const UPLOAD = 6 << 20; // (bytes of mesh data a frame at most, at least a vertex)
 const HELD = { city: null, gfx: null }; // (the city whose meshes are in the core; #642 keep meshes: the layer itself is kept for the World, life 'world', so a next create on the same city is only a layer made again on a kept World)
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
-const OCC_KINDS = new Set(['group', 'fa', 'cell', 'far', 'low', 'furn']); /* (what realCity.js occlude tests: the tall groups' own far level, far sets, cells, far cells, the low tiles' cells, roof furniture) */
+const OCC_KINDS = new Set(['group', 'fa', 'cell', 'far', 'low', 'furn']); /* (what the occlusion tests: the tall groups' own far level, far sets, cells, far cells, the low tiles' cells, roof furniture) */
 
 export { quats };
 // each kind of geo's buffers (cityDraw.js LAYOUT, in its order) as the materials' slots
@@ -75,7 +75,7 @@ const LEAN = { l: 'facade_lean', lp: 'facade_lean_p', g: 'facade_lean_gf', lk: '
 export const RELIEF = { on: true };
 
 // the values building_low still takes per material instance: its colours and the window lights (buildings.js BLD_U,
-// updateBuildingLights), as three's uniforms carry them in Classic. The frame-wide fog, sun, sky light, exposure and
+// updateBuildingLights). The frame-wide fog, sun, sky light, exposure and
 // lean-sky values are the core's global slots (frameGlobals.js; building_low.mat and far_city_low.mat are SG_GLOBALS 1)
 export function instanceParams(emissiveK, alphaTest) {
   return {
@@ -130,7 +130,7 @@ const shown = (id) => (id === ID ? null : SUB_CTX[id] ? SUB_CTX[id].on : true);
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.city,
   async create(ctx) {
-    const city = ctx.flight?.world?.towns?.city, R = city?.core; if (!R) return; // (no city, or Classic's: nothing to draw)
+    const city = ctx.flight?.world?.towns?.city, R = city?.core; if (!R) return; // (no city: nothing to draw)
     // (the meshes outlive a flight while its World does: a next flight on the same World makes only its drawables again.
     // Another World's are destroyed here)
     if (HELD.city && HELD.city !== city) { for (const geo of HELD.city.core.geos) if (geo.id) HELD.gfx.destroyMesh(geo.id); HELD.city = null; }
@@ -148,8 +148,7 @@ registerLayer({
     ctx.tMap = tex(W, H, 'srgba8', pt.image.data, lvOf(W, H)); g.generateMipmaps(ctx.tMap); ctx.mapVer = pt.version;
     ctx.aniso2 = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: 2 });
     // cut: the colour atlas (sRGB) and the data atlas (linear) as three uploads their canvases (flipped: rows bottom up),
-    // mips, anisotropy 8 (buildingAtlas) capped at Low's LOW_ANISO, as three caps it in Classic (aniso.js: the cut walls drew at 8x
-    // in New, up to 4x the texture lookups of Classic's at a slant; #642 pixel cost). (ctx.aniso8 keeps its name: the cut twins' sampler)
+    // mips, anisotropy 8 (buildingAtlas) capped at Low's LOW_ANISO (aniso.js)
     ctx.tCol = tex(W, H, 'srgba8', canvasRows(A.map.image), lvOf(W, H)); ctx.tDat = tex(W, H, 'rgba8', canvasRows(A.data.image), lvOf(W, H));
     g.generateMipmaps(ctx.tCol); g.generateMipmaps(ctx.tDat); ctx.colVer = A.map.version; ctx.datVer = A.data.version;
     const aniso8 = (ctx.aniso8 = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: ctx.flight?.world?.qName === 'low' ? LOW_ANISO : 8 }));
@@ -302,7 +301,7 @@ function furnBlocks(rec, n, X, cx, cz) {
   return { rec: out, blocks };
 }
 // a record's drawable (and an instanced one's instances and material instance: building_low_f, or its cut twin fdd for
-// a tank (its stand is cut out) or damage, as Classic's useSolid; the textures as the walls' twin of the same kind)
+// a tank (its stand is cut out) or damage; the textures as the walls' twin of the same kind)
 function make(ctx, d) {
   const g = ctx.gfx, S = ctx.stats, bits = BITS.world | BITS.city; // (layers.js BITS: 64 and 128 are the offscreen passes', not drawn by the screen's view)
   if (d.isInst) {
@@ -333,7 +332,7 @@ function occSend(ctx, d) {
   if (d.occs) { g.occBoxes(d.id, d.occs, (k) => dkNum(ctx, k)); d.occLv = -1; }
 }
 const dkNum = (ctx, k) => { if (k == null) return 0; let n = ctx.dk.get(k); if (!n) ctx.dk.set(k, (n = ctx.dk.size + 1)); return n; };
-/* the occlusion's per-frame part: on below OCC.h m over the ground (realCity.js occlude's test, once a frame), its
+/* the occlusion's per-frame part: on below OCC.h m over the ground (one height a frame), its
    settings when they change; buildings damaged since (destruction.js states: a Map, added to in order, cleared on a
    reset) */
 function occFrame(ctx, camera, W) {
@@ -351,7 +350,7 @@ function occFrame(ctx, camera, W) {
 // of its box: 0 inside it, then doubling rings from 64 m. Filament sorts opaque draws of one priority by a coarse
 // log2 bucket of the distance to the box's CENTRE, then by material: the big tile the camera stands in (its centre
 // hundreds of metres off) drew after the tiles beyond it, which shaded ~0.9 of the screen's pixels at street level for
-// nothing (tools/gfx/fragcount.py, #642). Classic's sort (three: material, then depth) happened to draw it first.
+// nothing (tools/gfx/fragcount.py, #642).
 /* (ranked by the core every frame, DRAW_BOX's SG_BOX_CULL | SG_BOX_NEAR_FIRST, gfx/core/drawbox.inl: by the camera's
    distance to each box's nearest point, the two halves of a record in one slot, from priority 0 (interleaved there by
    depth with the world channel's other drawables) to 6.
@@ -362,7 +361,7 @@ function occFrame(ctx, camera, W) {
 function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(x.id, b, { cull: true, nearFirst: nf && !x.late }); x.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; } }
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
 /* the near split (header): on, and within d m of a cell's box (nearest point) the core draws its pieces on their own
-   (src/gfxDiag.js 'B no split' / 'route no split' turn it off; tools/gfx/nearsplit.py) */
+*/
 export const NEAR_SPLIT = { on: true, d: 250 };
 /* (gap: past the split's distance a cell's pieces, in view or not, are joined over up to this many triangles between them into
    one draw; gapF: a far list's, whose runs are shorter) */

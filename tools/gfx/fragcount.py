@@ -118,7 +118,7 @@ MEM = """(async () => { const S = window.__sky, c = S.F.world.towns?.city, R = c
   const per = {}; for (const g of R.geos) { const m = g.memN; if (!m || !g.id) continue; const o = (per[m.lay] ||= { geos: 0, v: 0, tris: 0, vBytes: 0, iBytes: 0 }); o.geos++; o.v += g.n; o.tris += m.idx / 3; o.vBytes += m.vBytes; o.iBytes += m.iBytes; }
   const rc = await import(new URL('src/realCity.js', location.href).href), pl = await import(new URL('src/pool.js', location.href).href);
   const jobs = {}; for (const [k, v] of Object.entries(pl.JOBS)) if (v.work) jobs[k] = v.work;
-  return { live: per, cut: { ...rc.CUT_STATS }, waste: rc.WASTE.on ? { ...rc.WASTE.n } : null, jobs, tall: { ...(c.tallStats || {}) }, preTris: { ...(R.stats?.preTris || {}) }, pre: { ...(R.stats?.pre || {}) } }; })()"""
+  return { live: per, cut: { ...rc.CUT_STATS }, jobs, tall: { ...(c.tallStats || {}) }, preTris: { ...(R.stats?.preTris || {}) }, pre: { ...(R.stats?.pre || {}) } }; })()"""
 
 
 async def count_pose(cdp, pose, label):
@@ -128,7 +128,7 @@ async def count_pose(cdp, pose, label):
         await cdp.js(f'window.__fcPose.at = null, window.__fcPose.t = {POSES[pose]}, 1')
     await asyncio.sleep(4)
     t = time.time(); m = await cdp.js(f'{COUNT}({json.dumps({'split': ARGS.split})})', timeout=600); m['pose'] = pose; m['label'] = label; m['tall'] = await cdp.js(TALL)
-    m['split'] = await cdp.js("(() => { const S = window.__sky, c = S.F.world.towns?.city?.core; return S.gfx.renderer === 'new' ? { split: c?.stats?.split ?? null, twins: c?.stats?.twins ?? null, errors: S.gfx.core.loop.gfx.stats().errors } : null; })()")  # (New: the buildings layer's plain / composed split, src/gfx/layers/buildings.js FACADE; the core's errors)
+    m['split'] = await cdp.js("(() => { const S = window.__sky, c = S.F.world.towns?.city?.core; return S.gfx.renderer === 'new' ? { twins: c?.stats?.twins ?? null, errors: S.gfx.core.loop.gfx.stats().errors } : null; })()")  # (New: the buildings layer's plain halves; the core's errors)
     m['mem'] = await cdp.js(MEM)  # (New: the city's meshes in the core per vertex layout, the wall cut's counts, the triangles submitted per kind)
     print(f'  {label}: {len(m["keys"])} keys counted in {time.time() - t:.0f} s', flush=True)
     return m
@@ -139,7 +139,7 @@ async def run_mode(a, mode, origin, ws_url):
         cdp = CDP(ws)
         await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
         await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=open(os.path.join(HERE, 'fragcount.js')).read())
-        if a.waste or a.cut_off: await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=(('window.__skyWaste = true;' if a.waste else '') + ('window.__skyFacadeCut = false;' if a.cut_off else '')))  # (src/realCity.js WASTE, src/cityBuild.js FACADE_CUT: read as the game loads)
+        if a.cut_off: await cdp.send('Page.addScriptToEvaluateOnNewDocument', source='window.__skyFacadeCut = false;')  # (src/cityBuild.js FACADE_CUT: read as the game loads)
         await cdp.send('Page.navigate', url=origin + '/')
         await cdp.wait_for('window.__sky && window.__sky.settings', 120, 'boot')
         await cdp.js(f"""(() => {{ let s = {{}}; try {{ s = JSON.parse(localStorage.getItem('skywright.settings') || '{{}}') || {{}}; }} catch {{}}
@@ -224,7 +224,6 @@ if __name__ == '__main__':
     ap.add_argument('--size', default='1920x1021')
     ap.add_argument('--settle', type=float, default=20)
     ap.add_argument('--early', action='store_true')
-    ap.add_argument('--waste', action='store_true', help="New: count the city writers' triangles by kind and the wasted ones (src/realCity.js WASTE)")
     ap.add_argument('--cut-off', action='store_true', help="New: the walls as before New's wall cut (src/cityBuild.js FACADE_CUT off)")
     ap.add_argument('--poses', default='A,B')
     ap.add_argument('--hide', default='', help='New: these layers hidden (comma-separated ids: what a layer adds, against a run without --hide)')

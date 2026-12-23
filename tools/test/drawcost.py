@@ -31,12 +31,10 @@ INSTALL = r"""(async () => {
     if (d.stream) w.stream = function (ctx, fr) { const t = performance.now(); try { return d.stream.call(this, ctx, fr); } finally { if (fly.phase) { const r = (rec().layers[id] ||= { up: [], st: [], bytes: 0 }); r.st.push(performance.now() - t); } } };
     Lv.def = w; }
   let lay = 0, send = 0, total = 0, bytes = 0;
-  /* the page's whole JS per animation frame (every rAF callback: the game's frame, main.js occlude included) and the
-     buildings' JS occlusion (realCity.js occlude: Classic's path, and New's before #642 moved it into the core) */
+  /* the page's whole JS per animation frame (every rAF callback: the game's frame) */
   const raf0 = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => raf0((ts) => { const t = performance.now(); try { cb(ts); } finally { if (fly.phase) { const r = rec(); r.page = (r.page || 0) + performance.now() - t; r.pageN = (r.pageN || 0) + 1; } } });
   const city = F.world.towns?.city;
-  if (city?.occlude) { const oc = city.occlude; city.occlude = function (...x) { const t = performance.now(); try { return oc.apply(this, x); } finally { if (fly.phase) { const r = rec(); r.occ = (r.occ || 0) + performance.now() - t; r.occN = (r.occN || 0) + 1; } } }; }
   /* the city's build side per page frame (realCity.js update: its streaming and its levels by distance) and the levels
      alone (levels: Classic's JS; levelsCore: New's, the core's decision and its answer written into the records) */
   if (city?.update) { const up = city.update; city.update = function (...x) { const t = performance.now(); try { return up.apply(this, x); } finally { if (fly.phase) { const r = rec(); r.cu = (r.cu || 0) + performance.now() - t; } } }; }
@@ -64,7 +62,7 @@ REPORT = r"""(() => {
     const k = ['total', 'layers', 'send', 'core', 'apply', 'render', 'execute', 'stats'], o = { drawn: fr.length, undrawn: A.undrawn || 0, layers };
     k.forEach((name, i) => { o[name + '_p50'] = r3(q(col(i), 0.5)); o[name + '_mean'] = r3(mean(col(i))); });
     o.bytes_mean = Math.round(mean(col(8))); o.draws_p50 = q(col(9), 0.5);
-    o.page_per_raf = r3((A.page || 0) / Math.max(1, A.pageN || 0)); o.page_per_drawn = r3((A.page || 0) / n); o.raf = A.pageN || 0; o.occlude_per_raf = r3((A.occ || 0) / Math.max(1, A.pageN || 0)); o.occlude_calls = A.occN || 0; o.city_update_per_raf = r3((A.cu || 0) / Math.max(1, A.pageN || 0)); o.levels_per_raf = A.lv == null ? null : r3(A.lv / Math.max(1, A.pageN || 0));
+    o.page_per_raf = r3((A.page || 0) / Math.max(1, A.pageN || 0)); o.page_per_drawn = r3((A.page || 0) / n); o.raf = A.pageN || 0; o.city_update_per_raf = r3((A.cu || 0) / Math.max(1, A.pageN || 0)); o.levels_per_raf = A.lv == null ? null : r3(A.lv / Math.max(1, A.pageN || 0));
     out[ph] = o;
   }
   return out; })()"""
@@ -126,7 +124,7 @@ async def main(a):
             print(f'   {100 * v / tot:5.1f}%  {k}')
     print('live drawables', out_n)
     for ph, o in out['phases'].items():
-        print(f"{ph}: page JS {o['page_per_raf']} ms a page frame ({o['raf']}), {o['page_per_drawn']} a drawn frame; JS occlude {o['occlude_per_raf']} ms a page frame ({o['occlude_calls']} calls)")
+        print(f"{ph}: page JS {o['page_per_raf']} ms a page frame ({o['raf']}), {o['page_per_drawn']} a drawn frame")
         print(f"{ph}: realCity update {o['city_update_per_raf']} ms a page frame, of which its levels {o['levels_per_raf']}")
         print(f"{ph}: drawn {o['drawn']} (undrawn {o['undrawn']}), coreLoop.frame p50 {o['total_p50']} ms: layers {o['layers_p50']}, send {o['send_p50']} (core {o['core_p50']}: apply {o['apply_p50']}, render {o['render_p50']}, stats {o['stats_p50']}); {o['bytes_mean']} B, {o['draws_p50']} draws")
         for id, l in sorted(o['layers'].items(), key=lambda kv: -((kv[1]['up_mean'] or 0) + (kv[1]['st_mean'] or 0))):

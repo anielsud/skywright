@@ -109,7 +109,6 @@ export function warmFacts(globals) {
     add('rockveg', (W.flora?.groups || []).some((g) => g?.rock)); add('crowd', W.crowd?.on);
     add('lamps', lk > 0.29 || storm); add('unlit', lk < 0.31 || storm); /* (street lamps: ROAD_U.rLamp = smoothstep(0.3, 0.55, lightsK), world.js applyLighting) */
     add('lights', W.night || (wx.dark || 0) > 0.5 || storm); /* (the night lights: W.lightsMat, the cars' lamps) */
-    add('bday', lk < 0.1 || storm); add('bnight', (lk > 0.02 && lk < 0.99) || storm); add('bdark', lk > 0.9 || storm); add('bnotday', lk > 0.02 || storm); /* (buildings.js day / night / dark: 0.06 and 0.97, with hysteresis) */
     add('navnight', (W.scene?.userData?.nightK ?? 1) > 0.001); add('cover', (wx.cover || 0) > 0.01 || (W.cover || 0) > 0.01);
     add('rain', (wx.rain || 0) > 0); add('snow', (wx.snow || 0) > 0);
   }

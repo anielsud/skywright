@@ -39,10 +39,10 @@ SETUP = r"""(() => { const S = window.__sky, F = S.F, Q = window.__cq, W = F.wor
   let last = 0;
   Q.tick = (e) => { if (e - last < 250) return; last = e;
     if (Q.t0 == null) { if (F.warm) return; Q.t0 = e; }
-    const c = C, q = (c.tallQ?.length || 0) + (c.tallJob ? 1 : 0) + (c.tallArr?.length || 0), sk = c.skyInfo?.() || {};
+    const c = C, q = (c.tallQ?.length || 0) + (c.tallJob ? 1 : 0) + (c.tallArr?.length || 0);
     const built = new Set(c.tallGroups.map((g) => g.k)), cam = Q.cam, ac = F.ac.x; let fx = ac.x - cam.x, fz = ac.z - cam.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
     let nv = 0, nb = 0; for (const t of todo) { if (built.has(t.k)) continue; nb++; const dx = t.x - cam.x, dz = t.z - cam.z, d = Math.hypot(dx, dz); if (d < Q.view[0] && (dx * fx + dz * fz) / (d || 1) > Math.cos(Q.view[1] * Math.PI / 180)) nv++; }
-    Q.samples.push({ t: +((e - Q.t0) / 1000).toFixed(2), q, later: W.later?.length || 0, sky: sk.pend || 0, farQ: c.farQ?.length ?? null, low: (c.queue?.length || 0) + (c.lowArr?.length || 0), lowJobs: c.cwTiles?.size || 0, boxes: nb, view: nv, built: built.size, ft: +F.t.toFixed(1) });
+    Q.samples.push({ t: +((e - Q.t0) / 1000).toFixed(2), q, later: W.later?.length || 0, farQ: c.farQ?.length ?? null, low: (c.queue?.length || 0) + (c.lowArr?.length || 0), lowJobs: c.cwTiles?.size || 0, boxes: nb, view: nv, built: built.size, ft: +F.t.toFixed(1) });
   };
   Q.on = true;
   return todo.length; })()"""
@@ -110,8 +110,8 @@ def report(out):
     last = -99
     for s in S_:
         if s['t'] - last >= 4:
-            last = s['t']; print(f"  {s['t']:6.1f}s  tall_q {s['q']:4d}  later {s['later']:4d}  sky {s['sky']:3d}  farQ {s['farQ']}  low {s['low']:3d}  boxes-in-view {s['view']:3d}")
-    z = next((s['t'] for s in S_ if s['view'] == 0), None); ld = next((s['t'] for s in S_ if s['q'] == 0 and not s['sky'] and not s['later']), None)
+            last = s['t']; print(f"  {s['t']:6.1f}s  tall_q {s['q']:4d}  later {s['later']:4d}  farQ {s['farQ']}  low {s['low']:3d}  boxes-in-view {s['view']:3d}")
+    z = next((s['t'] for s in S_ if s['view'] == 0), None); ld = next((s['t'] for s in S_ if s['q'] == 0 and not s['later']), None)
     print(f'  nothing in view is boxes at {z} s; city loaded at {ld} s')
     fr = sorted(D['frames'], key=lambda f: -f[1])[:5]
     print('  worst frames (s, ms):', fr)

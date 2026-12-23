@@ -71,7 +71,7 @@ export const FACADE_CUT = { on: globalThis.__skyFacadeCut !== false, lean: false
    writer keeps a second index stream (fidx) of each building's far triangles: its main triangles but the cut walls' pieces,
    then those walls' quads; tallRecords keeps each building's range in it (fr). on: false (a page global a tool sets before
    the game loads) the far cells draw their near lists, as before */
-export const FAR_WALLS = { on: globalThis.__skyFarWalls !== false && globalThis.__skyLodFar !== false, draw: true }; /* (draw: false at run time, the far cells and far sets drawn from their near lists again, the far lists kept: src/gfxDiag.js 'A / B far walls cut') */ /* (__skyLodFar false: every #642 lod-far level off, src/gfx/layers/layout.js LEVELS too: the build before, for picture pairs) */
+export const FAR_WALLS = { on: globalThis.__skyFarWalls !== false && globalThis.__skyLodFar !== false }; /* (__skyLodFar false: every #642 lod-far level off, src/gfx/layers/layout.js LEVELS too: the build before, for picture pairs) */
 export class MeshW {
   constructor(cx, cz, cap = 8192) { this.cx = cx; this.cz = cz; this.n = 0; this.ni = 0; this.cap = 0; this.idx = new Uint32Array(cap * 2); this.grow(cap); this.seed = 0; this.yg = 0; this.top = 0; this.late = false; this.lidx = new Uint32Array(1024); this.lni = 0; this.fw = null; }
   // Late triangles (roof furniture): their vertices go with the building's (one run, destruction.js), their indices
