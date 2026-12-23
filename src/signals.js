@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import { KIND } from './layout/format.js';
 import { crossing } from './netK.js';
+import { LightsK } from './moversK.js';
 
-const GRID = 250; // (m: the junctions' cells, update)
 const G = 18, A = 3, R = 2, CYCLE = 2 * (G + A + R); // seconds: green, amber, all red (per group)
 
 // The pole's place at a junction (node point c, the lanes in and out of it): on a corner's pavement, KERB metres past
@@ -115,62 +115,17 @@ export class Signals {
     return n;
   }
   // a layout chunk's surface arrived (box): the poles in it placed again (on the next update)
-  relayout(b) {
-    const G = this.cells(), x0 = b.x0 - 40, x1 = b.x1 + 40, z0 = b.z0 - 40, z1 = b.z1 + 40;
-    for (let i = Math.floor(x0 / GRID); i <= Math.floor(x1 / GRID); i++) for (let j = Math.floor(z0 / GRID); j <= Math.floor(z1 / GRID); j++) for (const n of G.get(i + ',' + j) || []) if (n.x > x0 && n.x < x1 && n.z > z0 && n.z < z1) { n.px = undefined; this.at = null; }
-  }
-  // the junctions by GRID m cell, made once: only the cells wanted looked at, not all of a city's (#469)
-  cells() { if (!this.grid) { this.grid = new Map(); for (const n of this.nodes.values()) { const k = Math.floor(n.x / GRID) + ',' + Math.floor(n.z / GRID); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(n); } } return this.grid; }
-  // the lights' meshes (added to group): poles and heads instanced, three lamps a head whose colours update() sets
-  build(group) {
-    if (!this.nodes.size) return;
-    const MAX = 220 * 4; // heads drawn at most (the junctions nearest the camera)
+  relayout(b) { this.K?.again(b.x0 - 40, b.z0 - 40, b.x1 + 40, b.z1 + 40); }
+  // what the lights look like (parts: poles, an arm and a head over each way in, three lamps a head), and which are near the camera (kern/movers.h Lights)
+  build() {
+    if (!this.nodes.size) return; const list = [...this.nodes.values()]; this.K = new LightsK(list, (k) => { const n = list[k]; n.px = undefined; return this.pole(n); });
     const pole = new THREE.CylinderGeometry(0.09, 0.11, 5.2, 6).translate(0, 2.6, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, 3.2).translate(0, 5.0, 1.6);
     const head = new THREE.BoxGeometry(0.34, 1.0, 0.28).translate(0, 4.4, 3.0);
     const metal = new THREE.MeshStandardMaterial({ color: 0x2f3a34, roughness: 0.6, metalness: 0.4 });
-    this.poles = new THREE.InstancedMesh(pole, metal, MAX / 4); this.arms = new THREE.InstancedMesh(arm, metal, MAX); this.heads = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 }), MAX);
     const lamp = new THREE.CircleGeometry(0.11, 10).translate(0, 0, 0.145);
-    this.lamps = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), MAX * 3);
-    for (const m of [this.poles, this.arms, this.heads, this.lamps]) { m.count = 0; m.visible = false; m.frustumCulled = false; group.add(m); }
-    this.lamps.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 9), 3);
-    this.MAX = MAX; this.near = []; this.at = null;
+    this.parts = [[pole, metal], [arm, metal], [head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 })], [lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), true]].map(([geometry, material, lit = false]) => ({ geometry, material, lit }));
   }
-  // every frame: the junctions near the camera (re-picked when it has moved 60 m) and their lamps' colours
-  update(cam, t) {
-    if (!this.heads || !cam) return;
-    if (!this.at || Math.hypot(cam.x - this.at.x, cam.z - this.at.z) > 60) {
-      this.at = { x: cam.x, z: cam.z };
-      this.cells();
-      const near = [], r = Math.ceil(450 / GRID), gx = Math.floor(cam.x / GRID), gz = Math.floor(cam.z / GRID);
-      for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) { const a = this.grid.get(i + ',' + j); if (a) for (const n of a) { const d = Math.hypot(n.x - cam.x, n.z - cam.z); if (d < 450) near.push([d, n]); } }
-      near.sort((a, b) => a[0] - b[0]); this.near = near.slice(0, this.MAX / 4).map((e) => e[1]);
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3();
-      let np = 0, nh = 0;
-      for (const n of this.near) {
-        // the pole on the corner, back from the junction's middle; an arm and a head over each approach
-        const { px: cx, pz: cz } = this.pole(n);
-        const cy = n.py; this.poles.setMatrixAt(np++, m4.compose(p.set(cx, cy, cz), q.identity(), one));
-        for (const hd of n.heads) { if (nh >= this.MAX) break; const yaw = hd.yaw + Math.PI; q.setFromAxisAngle(up, Math.atan2(n.x - cx, n.z - cz)); this.arms.setMatrixAt(nh, m4.compose(p.set(cx, cy, cz), q, one)); this.heads.setMatrixAt(nh, m4.compose(p.set(cx, cy, cz), q.setFromAxisAngle(up, yaw), one)); hd.slot = nh++; hd.q = q.clone(); hd.c = new THREE.Vector3(cx, cy, cz); }
-      }
-      this.poles.count = np; this.arms.count = nh; this.heads.count = nh; this.lamps.count = nh * 3;
-      for (const m of [this.poles, this.arms, this.heads, this.lamps]) m.visible = m.count > 0; // (none near: no draw at all, #474)
-      for (const m of [this.poles, this.arms, this.heads]) m.instanceMatrix.needsUpdate = true;
-      // lamps: red, amber, green, top to bottom, on the head's face
-      const m2 = new THREE.Matrix4(), o = new THREE.Vector3();
-      for (const n of this.near) for (const hd of n.heads) { if (hd.slot === undefined || hd.slot >= nh) continue; for (let k = 0; k < 3; k++) { o.set(0, 4.75 - k * 0.33, 3.0).applyQuaternion(hd.q).add(hd.c); this.lamps.setMatrixAt(hd.slot * 3 + k, m2.compose(o, hd.q, one)); } }
-      this.lamps.instanceMatrix.needsUpdate = true; this.lit = new Map(); // (slot -> its state written: dealt again, all written)
-    }
-    // (a head's lamps written only when its light changes, #469)
-    const C = this.lamps.instanceColor.array, dim = 0.06, lit = (this.lit ??= new Map()); let any = false;
-    for (const n of this.near) for (const hd of n.heads) {
-      if (hd.slot === undefined) continue;
-      const c = (t + n.off + (hd.group ? G + A + R : 0)) % CYCLE, s = c < G ? 2 : c < G + A ? 1 : 0, o = hd.slot * 9;
-      if (lit.get(hd.slot) === s) continue; lit.set(hd.slot, s); any = true;
-      C[o] = s === 0 ? 3 : dim; C[o + 1] = dim; C[o + 2] = dim; // red
-      C[o + 3] = s === 1 ? 3 : dim; C[o + 4] = s === 1 ? 1.6 : dim; C[o + 5] = dim; // amber
-      C[o + 6] = dim; C[o + 7] = s === 2 ? 3 : dim; C[o + 8] = s === 2 ? 1.6 : dim; // green
-    }
-    if (any) this.lamps.instanceColor.needsUpdate = true;
-  }
+  update(cam, t) { if (cam) this.K?.update(cam.x, cam.z, t); }
+  dispose() { this.K?.end(); this.K = null; }
 }

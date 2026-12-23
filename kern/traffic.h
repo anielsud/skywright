@@ -209,7 +209,7 @@ struct Street {
   }
 
   // ---- the renderer's records
-  void put(Out& o, const float* m, float r, float g, float b) {
+  static void put(Out& o, const float* m, float r, float g, float b) {
     if (o.n == o.cap) { const int k = o.cap ? o.cap * 2 : 16; float* q = (float*)halloc(k * 64); memset(q, 0, k * 64); if (o.R) { memcpy(q, o.R, o.cap * 64); hfree(o.R); } o.R = q; o.cap = k; o.dirty = 1; }
     float* R = o.R + o.n++ * 16; const float v[4] = {r, g, b, 1}; int same = 1; for (int i = 0; i < 12; i++) { same &= R[i] == m[i]; R[i] = m[i]; } for (int i = 0; i < 4; i++) { same &= R[12 + i] == v[i]; R[12 + i] = v[i]; } if (!same) o.dirty = 1;
     for (int k = 0; k < 3; k++) { const double x = m[k * 4 + 3]; o.b[k] = lo(o.b[k], x); o.b[3 + k] = hi(o.b[3 + k], x); }

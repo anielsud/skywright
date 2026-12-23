@@ -1,5 +1,5 @@
 // Road traffic, parked cars and airport ground vehicles (models: src/trafficModels.js, built by tools/traffic/build.mjs
-// from CC BY models), plus the train (still built here from simple shapes).
+// from CC BY models).
 //
 // What moves them, and what they do to you and you to them, is compiled (kern/traffic.h, through trafficK.js): here is what
 // a place has of them, and their models. Each is drawn as its type's level of detail for its distance (lod0 near, with its
@@ -8,8 +8,7 @@
 // arrive the cars already drive (and sound), just unseen.
 import * as THREE from 'three';
 import { FIRE } from './airportBuildings.js';
-import { mergeGeometries } from './shapes.js';
-import { mulberry32, clamp } from './noise.js';
+import { mulberry32 } from './noise.js';
 import { glowTexture } from './materials.js';
 import { RoadLanes } from './roadLanes.js';
 import { decodeLanes, lanesHeader } from './laneBake.js';
@@ -19,20 +18,6 @@ import { gunzipped } from './gunzip.js';
 import { StreetK } from './trafficK.js';
 import { lent } from './flightK.js';
 
-// ---------- simple shapes (the train) ----------
-function vcol(g, hex) {
-  const geo = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-  geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.deleteAttribute('uv'); return geo;
-}
-// side profile (x = length, forward = -z later), extruded across the width
-function sideExtrude(pts, width, bevel = 0.06) {
-  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(s, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 6 });
-  g.translate(0, 0, -(width - bevel * 2) / 2); g.rotateY(Math.PI / 2); // length now along -z ... +z
-  return g;
-}
-const DARK = 0x14181d, GLASS = 0x1c2733;
 
 // the contact shadow: a soft rounded rectangle (alpha), darkest under the middle of the car
 let _blobTex = null;
@@ -94,7 +79,7 @@ export class Vehicles {
     this.graph = new RoadLanes(world.net, r);
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
     this.lanesReady = lay ? bakedLanes(world).then((B) => { const ok = !!B && !this.disposed && this.graph.useBaked(B); if (ok) this.K.again(); return ok; }) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
-    this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(this.group); // (a city's crossroads: traffic lights)
+    this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(); // (a city's crossroads: traffic lights)
     const movers = [], on = []; // (every car that drives: its type and paint; its lane, where along it, its speed and the speed it likes)
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
     const taken = new Map(); // (lane -> where cars are put down on it: not on top of each other)
@@ -136,7 +121,6 @@ export class Vehicles {
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
     this.offActive = lay?.onActive((b) => { this.graph.relevel(b); this.K.again(b); this.signals.relayout(b); this.parked.forEach((c, i) => { if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) this.K.parkedAt(i, (c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03)); }); });
     this.lamps = new THREE.PointsMaterial({ size: 1.4, map: glowTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }); // (the head and tail lights)
-    this.buildTrain();
     this.t = 0;
     // (ready: the cars' models are in, or failed: main.js holds the loading screen until then: frame)
     const M = trafficModelsNow();
@@ -167,7 +151,6 @@ export class Vehicles {
   loosen(c) { return this.K.loosen(c); }
   update(dt, camPos) {
     this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t);
-    this.updateTrain(dt);
   }
   // A frame of the traffic meeting you (main.js, after update; #625): your vehicle (ac) shoving cars aside, as if each weighed a
   // tenth of it; cars knocking the walker over or (slow) holding him back; and every near car told how far ahead of it something
@@ -175,39 +158,5 @@ export class Vehicles {
   contacts(dt, { ac = null, walker = null, env = null } = {}) {
     const on = ac && !ac.dead, [bump, knocked] = this.K.contacts({ walker, env }, on ? (K, f) => lent(ac, K, f) : (K, f) => f(0, 0, 0)); return { bump, knocked };
   }
-  // ---------- train ----------
-  buildTrain() {
-    const rail = this.world.net.rail; if (!rail) return;
-    const path = { pts: [...rail.pts, ...rail.pts.slice().reverse()], bridge: [...rail.bridge, ...rail.bridge.slice().reverse()] };
-    path.len = []; let L = 0; path.pts.forEach((q, i) => { if (i) L += q.distanceTo(path.pts[i - 1]); path.len.push(L); }); path.total = L + 1;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.4 });
-    const car = (loco) => {
-      const g = [];
-      const body = sideExtrude(loco ? [[-9, 0.9], [9, 0.9], [9.1, 3.2], [8.2, 4.1], [-9, 4.1]] : [[-10, 0.9], [10, 0.9], [10, 3.8], [9.6, 4.15], [-9.6, 4.15], [-10, 3.8]], 2.9, 0.12);
-      g.push(vcol(body, loco ? 0xc8102e : 0xd8dce0));
-      g.push(vcol(new THREE.BoxGeometry(2.92, 0.9, loco ? 3 : 17).translate(0, 2.8, loco ? -7.4 : 0), GLASS));
-      if (!loco) g.push(vcol(new THREE.BoxGeometry(2.94, 0.25, 19.6).translate(0, 1.6, 0), 0xc8102e));
-      for (const z of loco ? [-6, 6] : [-7, 7]) { g.push(vcol(new THREE.BoxGeometry(2.4, 0.7, 3.2).translate(0, 0.6, z), DARK)); }
-      return mergeGeometries(g);
-    };
-    this.train = { path, s: 0, v: 0, cars: [] };
-    for (let k = 0; k < 7; k++) { const m = new THREE.Mesh(car(k === 0), mat); m.castShadow = true; this.group.add(m); this.train.cars.push(m); }
-    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 5) })); hl.position.set(0, 3.4, -9.1); this.train.cars[0].add(hl);
-  }
-  updateTrain(dt) {
-    const T = this.train; if (!T) return;
-    const half = T.path.total / 2, inHalf = T.s % half;
-    const remain = half - inHalf;
-    const want = remain < 300 ? Math.max(2, remain / 300 * 30) : 30;
-    T.v += clamp(want - T.v, -2 * dt, 0.8 * dt); T.s = (T.s + T.v * dt) % T.path.total;
-    const p = new THREE.Vector3(), d = new THREE.Vector3(), p2 = new THREE.Vector3(), d2 = new THREE.Vector3();
-    T.cars.forEach((m, k) => {
-      const s = T.s - k * 20.6 - (k ? 1 : 0);
-      this.pathPoint(T.path, s, p, d); p.y += 0.25;
-      this.pathPoint(T.path, s - 8, p2, d2);
-      m.position.copy(p);
-      m.lookAt(p.clone().add(p.clone().sub(p2).setLength(10))); m.rotateY(Math.PI);
-    });
-  }
-  dispose() { this.disposed = true; this.offActive?.(); this.offActive = null; /* (the kept World's layout lets go of this flight's traffic) */ this.group.parent?.remove(this.group); this.K.end(); this.blob?.geometry.dispose(); this.blob?.material.dispose(); this.lamps.dispose(); }
+  dispose() { this.disposed = true; this.offActive?.(); this.offActive = null; /* (the kept World's layout lets go of this flight's traffic) */ this.group.parent?.remove(this.group); this.K.end(); this.signals.dispose(); this.blob?.geometry.dispose(); this.blob?.material.dispose(); this.lamps.dispose(); }
 }

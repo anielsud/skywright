@@ -345,18 +345,6 @@
   "end": 6.0,
   "loop": true
  },
- "train_rumble": {
-  "id": 831430,
-  "start": 15,
-  "end": 25,
-  "loop": true
- },
- "train_bell": {
-  "id": 843361,
-  "start": 2,
-  "end": 8,
-  "loop": true
- },
  "train_horn": {
   "id": 799291,
   "start": 0,

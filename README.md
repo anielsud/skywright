@@ -63,7 +63,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 - Seven weather types, including thunderstorms with lightning and thunder. Clouds you can fly through.
 - Wind, gusts, ridge lift and thermals.
 - Runway lights and PAPI lights.
-- Traffic: cars and trucks with headlights, bird flocks (bird strikes!), hot-air balloons, boats and a plane flying the circuit.
+- Traffic: cars and trucks with headlights, bird flocks (bird strikes!), boats and a plane flying the circuit.
 
 **A living world**
 - **Roads:** a ring road, highways, town streets and long bridges (one crosses the sea to the volcano island).
@@ -72,7 +72,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 - **Towns:** houses, apartments, shops, churches and stations. Building style follows the location: chalets in the Alps, adobe in the desert, painted houses, thatched resorts and overwater bungalows on Bora Bora. Windows light up at night, chimneys smoke, and street lamps glow.
 - **Farmland:** fields of crops (pivot-irrigation circles in the desert), plus farms with barns and silos, and grazing sheep or cows.
 - **Plants:** procedural trees in many variants (pines, broadleaf, birch, palms, saguaro cacti, shrubs, rocks), with near/far detail levels and grass near the ground.
-- **More life:** a railway with a train in the mountains and the desert, wind turbines, a helicopter shuttle, a radio mast, and boats in the Bora Bora lagoon.
+- **More life:** wind turbines, a helicopter shuttle, a radio mast, and boats in the Bora Bora lagoon.
 - **Obstacles:** you can crash into buildings and trees. Buildings break the way you hit them (`src/destruction.js`): a small hit punches a hole or knocks off a corner or the roof, a big one brings the whole building down in a cloud of dust, and a skyscraper hit high up loses its top (the floors pancake down, or the top section topples off). Debris wears the building's own walls, glass towers shower glass, and the rubble smoulders. You can fly through the gap afterwards. Damage lasts the whole flight.
 
 **Graphics**
@@ -127,7 +127,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | `src/design.js` | Design model, mirroring, balance analysis, presets, share codes |
 | `src/aircraft.js` | Rigid-body flight model, ground contact, damage, deformation, break-up, debris |
 | `src/world.js` | Terrain, water, sky, lighting, weather, clouds, airport, trees, village |
-| `src/traffic.js` | Cars, birds, balloons, boats, the circuit plane |
+| `src/traffic.js` | Cars, birds, boats, the helicopter, the circuit plane |
 | `src/effects.js`, `src/billboard.js` | Particles and instanced billboards |
 | `src/roads.js`, `src/vehicles.js`, `src/flora.js`, `src/towns.js` | Road/rail network, traffic, vegetation, towns and landmarks |
 | `src/layout/` | The baked road layout: roads, pavements and ground as one surface, streamed in per chunk |

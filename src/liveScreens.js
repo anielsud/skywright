@@ -7,13 +7,12 @@ const D2R = Math.PI / 180;
 const T = (c, s, x, y, px, col, al = 'center', w = 'bold', font = 'monospace') => { c.font = `${w} ${px}px ${font}`; c.textAlign = al; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); };
 const worldHdg = (S) => S.hdg - (S.north || 0) * D2R; // (the heading in the world's frame: S.hdg is the compass's)
 const hdgDeg = (S) => Math.round(((S.hdg * 180 / Math.PI) % 360 + 360) % 360) % 360 || 360;
-// other aircraft and balloons about: the traffic's circuit plane and helicopter, its balloons, other players
+// other aircraft about: the traffic's circuit plane and helicopter, other players
 export function contacts(S) {
   const E = S.env, out = []; if (!E) return out;
   const tr = E.traffic; if (tr) {
-    if (tr.pattern?.obj) out.push({ x: tr.pattern.obj.position.x, y: tr.pattern.obj.position.y, z: tr.pattern.obj.position.z, k: 'air' });
-    if (tr.heli?.g) out.push({ x: tr.heli.g.position.x, y: tr.heli.g.position.y, z: tr.heli.g.position.z, k: 'heli' });
-    for (const b of tr.balloons || []) out.push({ x: b.position.x, y: b.position.y, z: b.position.z, k: 'balloon' });
+    if (tr.pattern) out.push({ x: tr.pattern.pos.x, y: tr.pattern.pos.y, z: tr.pattern.pos.z, k: 'air' });
+    if (tr.heli) out.push({ x: tr.heli.pos.x, y: tr.heli.pos.y, z: tr.heli.pos.z, k: 'heli' });
   }
   return out;
 }

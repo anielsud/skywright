@@ -1,6 +1,6 @@
 # Road traffic and signals (#642 P8; src/gfx/layers/traffic.js, src/gfx/layers/notes/traffic-airports.md). Classic's
 # owner is vehicles.js's group (unnamed in the game, one level too deep for gpuBench.js ownerLabels): the prep names it
-# 'traffic.vehicles'. The cars and the signals are two parts of it.
+# 'traffic.vehicles'.
 #
 # The traffic moves on its own clock from the flight's start, and the two launches reach a pose after different frame
 # counts, so the prep pins it (both modes, after a pose's streaming): the vehicles made again from the place's seed
@@ -17,9 +17,6 @@ TRAFFIC_PREP = """(async () => { const F = __S.F, cam = __S.rig.cam; if (!F?.tra
   V.update(0.1, p);
   for (let i = 0; i < m; i++) V.update(1 / 30, p);
   return V.cars.length; })()"""
-SIG = "((o, F) => { const s = F.traffic.vehicles.signals; return !!s && [s.poles, s.arms, s.heads, s.lamps].includes(o); })"
 LAYERS = {
-    # (the batch, the blobs, the lights: everything of the group but the signals' meshes)
-    'traffic.cars': {'owner': 'traffic.vehicles', 'prep': TRAFFIC_PREP, 'keep': "((o, F) => !" + SIG + "(o, F))"},
-    'traffic.signals': {'owner': 'traffic.vehicles', 'prep': TRAFFIC_PREP, 'keep': SIG},
+    'traffic.cars': {'owner': 'traffic.vehicles', 'prep': TRAFFIC_PREP},
 }
