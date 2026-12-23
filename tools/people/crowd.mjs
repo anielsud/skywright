@@ -16,7 +16,7 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { buildCrew, BONES } from '../../src/crew.js';
-import { poseBody } from '../../src/body.js';
+import { poseBody, PARTS } from '../../src/body.js';
 import { simplifyGeometry } from '../../src/meshSimplify.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), report = process.argv.includes('--report');
@@ -46,7 +46,7 @@ const toModel = (P, i, out) => out.set(-P[i * 3] / H, (P[i * 3 + 1] - floor) / H
 const headM = new THREE.Matrix4().compose(rig.p[BONES.head], rig.q[BONES.head], new THREE.Vector3(1, 1, 1)).invert(), hc = rest.head.centre, v = new THREE.Vector3();
 const mat = new Uint8Array(n);
 for (let i = 0; i < n; i++) {
-  const sg = rest.seg[i], t = rest.along[i];
+  const sg = PARTS[rest.part[i]], t = rest.along[i];
   let m = 1;
   if (sg === 'head') { v.fromArray(rest.pos, i * 3).applyMatrix4(headM).sub(hc); m = v.y > 0.035 || (v.z > 0.01 && v.y > -0.03) ? 4 : 0; } // (the crown and the back of the head: hair; the face and neck: skin)
   else if (sg.startsWith('hand')) m = 0;

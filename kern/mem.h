@@ -5,8 +5,9 @@
 #include "common.h"
 typedef int i32; typedef unsigned long long u64; typedef long long i64;
 #ifdef __wasm__
-extern "C" void* memcpy(void* d, const void* s, unsigned long n) { u8* a = (u8*)d; const u8* b = (const u8*)s; asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.copy 0, 0" :: "r"(a), "r"(b), "r"(n)); return d; }
-extern "C" void* memset(void* d, int c, unsigned long n) { asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.fill 0" :: "r"(d), "r"(c), "r"(n)); return d; }
+// ("memory": reads and writes mustn't be moved past these)
+extern "C" void* memcpy(void* d, const void* s, unsigned long n) { u8* a = (u8*)d; const u8* b = (const u8*)s; asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.copy 0, 0" :: "r"(a), "r"(b), "r"(n) : "memory"); return d; }
+extern "C" void* memset(void* d, int c, unsigned long n) { asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.fill 0" :: "r"(d), "r"(c), "r"(n) : "memory"); return d; }
 extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcpy(d, s, n); }
 #else
 #include <string.h>
