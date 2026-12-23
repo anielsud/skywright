@@ -44,6 +44,10 @@
 //                daylight (not the wall's sun) under less of the sky; with LEAN_GF a shop's window traced as a shop room (interior
 //                mapping in the piece's bay / storey units, the frame from the pixel's derivatives: no read, no variable), lit as
 //                a whole at night
+//   LEAN_NEAR    (with LEAN_ROOMS: the _r outputs, High and Ultra; not Medium's _m ones) what is marked "High looks" above and below:
+//                the mirrored and tinted rooms, the shop traced behind its glass. Medium's near walls were 6 ms of the tablet's 37
+//   LEAN_FIXED   (the _m outputs, Medium) LEAN_ENV's switches (G_LOOK.x, .z) taken as on, as Medium has them: only the light they
+//                choose is worked out, not both; and a flat wall's normal, the same at its corners, not normalised again
 //   LEAN_ENV     (#642 low sun: the _r outputs and facade_lean_fu_r, above Low) the walls' and roofs' sky light from the environment's
 //                colours by the face's normal (include/lean_env.glsl leanEnvFill) in the lean sky fill's place, kept whole in a
 //                shadow; a faint sheen of the sun on the wall; the panes' reflection by their reflected ray (the sky by its height,
@@ -190,7 +194,11 @@ vertex {
         /* (#642 low sun) above Low the sky light is the environment's (include/lean_env.glsl: what Classic's reflection
            environment gives a wall or a roof, by its normal, in the hour's sky colours) in the lean sky fill's place, switched
            by G_LOOK.x (quality.js LOOK) */
+#if LEAN_FIXED
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + leanEnvFill(n);
+#else
         vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(n), G_LOOK.x);
+#endif
 #else
         vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
 #endif
@@ -281,6 +289,11 @@ fragment {
 #if LEAN_ENV
 #include "include/lean_env.glsl"
 #endif
+#if LEAN_FIXED
+#define LEAN_N vertex_worldNormal
+#else
+#define LEAN_N normalize(vertex_worldNormal)
+#endif
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
@@ -320,7 +333,7 @@ fragment {
 #else
         /* (#642 facade detail: a LOD bias of -0.5, half a level finer: mid-distance windows keep their rectangles and mullions, as
            Classic's capped gradients did, instead of the next level's rounder dots; the far blend's pf is from the derivatives) */
-#if LEAN_ROOMS
+#if LEAN_NEAR
 #if LEAN_GF
         vec4 t = texture(materialParams_atlasA, vec3(muv, layer), -0.5);
 #else
@@ -372,10 +385,14 @@ fragment {
 #else
         /* (#642 High looks: each window's room a little warmer, cooler, greener or paler, by its hash: with the mirror, eight rooms a
            code instead of one; the coated glass and the far blend as before) */
+#if LEAN_NEAR
         float hq = fract(hv * 7.77);
         vec3 rmT = mix(mix(vec3(1.06, 0.95, 0.84), vec3(0.9, 0.96, 1.08), step(0.25, hq)), mix(vec3(0.95, 1.04, 0.9), vec3(1.04, 1.02, 0.98), step(0.75, hq)), step(0.5, hq));
         rmT = mix(vec3(1.0), rmT, wm * (1.0 - glass) * (1.0 - pf));
         alb *= rmT;
+#else
+        const vec3 rmT = vec3(1.0);
+#endif
         /* (#642 High looks: near, a room is lit by its own daylight, as Classic's rooms are (alb x ao x uDay x 0.4: the texel holds
            the room's ao and fall-off with depth, x LEAN_ROOM.k), not by the sun on the wall outside; the sky in its pane at 0.6, so
            the room shows through as in Classic's street views. A self-lit code, the coated glass and the far blend as before) */
@@ -398,23 +415,31 @@ fragment {
             highp vec3 Vv = getWorldCameraPosition() - getWorldPosition();
             float fr = 1.0 - abs(dot(vertex_worldNormal, Vv)) * inversesqrt(dot(Vv, Vv)), f2 = fr * fr, uD = materialParams.lean.x;
             vec3 sky = (G_LEANK.z * uD * (0.07 + 0.3 * f2)) * G_LEANSKY, tN = tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
+#if LEAN_FIXED
+            vec3 Gp;
+#else
             vec3 Gp = mix(sky, sky * mix(0.6, 0.12, uD) + (G_LEANK.y * uD) * G_LEANSKY * mix(tN * 0.35, vec3(0.9), f2 * fr), glass);
+#endif
 #if LEAN_ENV
             /* (#642 low sun) above Low, switched by G_LOOK.z: a pane reflects what its reflected ray meets, as Classic's do
                (include/lean_env.glsl leanEnvRefl: the sky by its height, the towers round it, the ground), at its Fresnel; the
                coated glass tinted head on, its glint. Seen from the air a pane looks down: the towers and the ground, dark */
             {
-                highp vec3 Rv = reflect(-Vv * inversesqrt(dot(Vv, Vv)), normalize(vertex_worldNormal));
+                highp vec3 Rv = reflect(-Vv * inversesqrt(dot(Vv, Vv)), LEAN_N);
                 vec3 envR = leanEnvRefl(Rv, variable_vLight.w * 97.0, variable_vFogB.z, fpB, materialParams.uProf.x, glass);
                 float f5 = f2 * f2 * fr, gl = pow(max(dot(Rv, G_SUNDIR), 0.0), 250.0) * glass;
                 vec3 Gr = envR * mix(mix(vec3(0.04), tN * 0.16, glass), vec3(1.0), f5) + sky * mix(0.6, 0.12, uD) * glass + G_SUNCOLOR * (gl * 0.6 * uD);
+#if LEAN_FIXED
+                Gp = Gr;
+#else
                 Gp = mix(Gp, Gr, G_LOOK.z);
+#endif
             }
 #endif
             Gw = mix(Gp, Gw, step(-0.5, Gw.r));
         }
 #endif
-#if LEAN_GF && LEAN_ROOMS
+#if LEAN_GF && LEAN_NEAR
         /* (#642 High looks) a shop's window above Low: the shop behind its glass by interior mapping, as Classic's facade program
            draws it (src/buildings.js BLD_INTERIOR), here one room a three-bay shop group (the facade's shops: bays 3k-1 .. 3k+1)
            instead of a room a bay: its back wall with shelves of goods, the side walls, a tiled or wooden floor, the ceiling's light
@@ -472,7 +497,7 @@ fragment {
 #endif
 #endif
         vec3 emis = wm * Gw * var;
-#if LEAN_GF && LEAN_ROOMS
+#if LEAN_GF && LEAN_NEAR
         emis += shD;
 #endif
 #if LEAN_ROOMS
@@ -494,6 +519,10 @@ fragment {
            nearer, each unit lit or not, points of light; before, from a third of a bay, an even glow) */
         float pfo = smoothstep(1.2, 4.0, fpB);
         float on = mix(max(step(hu, occ), glass * step(fract(hr * 11.0), occ * 0.3)), occ, pfo);
+#if LEAN_GF && LEAN_ROOMS && !LEAN_NEAR
+        /* (Medium: a shop is lit or not as a whole, as LEAN_NEAR's shops are, and about as bright: x 1.7, by eye) */
+        on = mix(on, 1.7 * mix(step(fract(hs * 5.17), occ), occ, pfo), step(variable_vWin.g, -1.5));
+#endif
         /* the lamp (#642 night city): the ramp 2700 K (1, 0.62, 0.34) .. warm white (1, 0.92, 0.72) at 0.6 .. fluorescent (0.88,
            0.94, 1) at 1; the unit's place on it, the kind's (vertex: cool) + 0, k / 2 or k by the unit's hash */
         float ax = getUV1().x, kq = floor(ax), pl = cool + 0.05 * kq * (step(0.55, h3) + step(0.85, h3));
@@ -509,7 +538,7 @@ fragment {
 #else
         vec3 roomL = mix(min(t.rgb * rmT * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
 #endif
-#if LEAN_GF
+#if LEAN_GF && LEAN_NEAR
         /* (#642 High looks: a shop's window near, its room lit by its lamps, Classic's room light: alb x ao x lamp x fall-off x the
            night factor, the shop at full strength) */
         float onS = mix(step(fract(hs * 5.17), occ), occ, pfo); /* (a shop lit or not as a whole, by its group's hash: Classic's unit of a shop is its three bays) */
@@ -525,7 +554,7 @@ fragment {
         vec3 lit = alb * E + emis;
 #if LEAN_ENV
         /* (#642 low sun: and the wall's faint sheen of the sun, include/lean_env.glsl leanEnvSheen, on the wall, not its panes) */
-        vec3 Nk = normalize(vertex_worldNormal);
+        vec3 Nk = LEAN_N;
         lit += leanEnvSheen(Nk) * ((1.0 - wm) * shF);
 #endif
 #if SG_SHADOW
