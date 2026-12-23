@@ -409,20 +409,18 @@ function paintAtlas(CELL, photo) {
 
   // relief -> normals: wherever something was painted with a height, Sobel it into the normal atlas
   for (const c of [g, d, n, h]) c.setTransform(1, 0, 0, 1, 0, 0);
-  const hp = h.getImageData(0, 0, W, H).data, ni = n.getImageData(0, 0, W, H), np = ni.data, k = 2.2 / s;
+  const [ig, id, ni, ih] = [g, d, n, h].map((c) => c.getImageData(0, 0, W, H)), hp = ih.data, np = ni.data, k = 2.2 / s; // (each canvas read once and written once)
   if (!reliefK(hp, np, W, H, k)) { const hv_ = (i) => (hp[i * 4 + 3] > 0 ? hp[i * 4] : 128);
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const i = y * W + x; if (!(hp[i * 4 + 3] || hp[(i - 1) * 4 + 3] || hp[(i + 1) * 4 + 3] || hp[(i - W) * 4 + 3] || hp[(i + W) * 4 + 3])) continue;
     const dx = (hv_(i + 1) - hv_(i - 1)) * k / 255 * 40, dy = (hv_(i - W) - hv_(i + W)) * k / 255 * 40, l = Math.hypot(dx, dy, 1);
     np[i * 4] = Math.round((-dx / l * 0.5 + 0.5) * 255); np[i * 4 + 1] = Math.round((-dy / l * 0.5 + 0.5) * 255); np[i * 4 + 2] = Math.round((1 / l * 0.5 + 0.5) * 255);
   } }
-  n.putImageData(ni, 0, 0);
   // fill the gutters by wrapping each cell's content around
-  // (on the pixels, read once and written back once per canvas: four drawImage calls a cell of a canvas onto itself were
-  // ~0.6 s of a start, #371)
+  // (on the pixels: four drawImage calls a cell of a canvas onto itself were ~0.6 s of a start, #371)
   const pxs = [];
-  for (const c of [g, d, n]) {
-    const im = c.getImageData(0, 0, W, H), px = im.data; pxs.push(px);
+  for (const [c, im] of [[g, ig], [d, id], [n, ni]]) {
+    const px = im.data; pxs.push(px);
     const cp = (sx, sy, w, hh, dx, dy) => { for (let r = 0; r < hh; r++) px.copyWithin(((dy + r) * W + dx) * 4, ((sy + r) * W + sx) * 4, ((sy + r) * W + sx + w) * 4); };
     for (let cell = 0; cell < NCELL; cell++) {
       const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad;
