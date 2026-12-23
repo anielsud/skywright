@@ -36,9 +36,9 @@ INSTALL = r"""(async () => {
   window.requestAnimationFrame = (cb) => raf0((ts) => { const t = performance.now(); try { cb(ts); } finally { if (fly.phase) { const r = rec(); r.page = (r.page || 0) + performance.now() - t; r.pageN = (r.pageN || 0) + 1; } } });
   const city = F.world.towns?.city;
   /* the city's build side per page frame (realCity.js update: its streaming and its levels by distance) and the levels
-     alone (levels: Classic's JS; levelsCore: New's, the core's decision and its answer written into the records) */
+     alone (look: kern/town.h's choice and what the page does about it) */
   if (city?.update) { const up = city.update; city.update = function (...x) { const t = performance.now(); try { return up.apply(this, x); } finally { if (fly.phase) { const r = rec(); r.cu = (r.cu || 0) + performance.now() - t; } } }; }
-  for (const k of ['levels', 'levelsCore']) if (city?.[k]) { const f = city[k]; city[k] = function (...x) { const t = performance.now(); try { return f.apply(this, x); } finally { if (fly.phase) { const r = rec(); r.lv = (r.lv || 0) + performance.now() - t; } } }; }
+  for (const k of ['look']) if (city?.[k]) { const f = city[k]; city[k] = function (...x) { const t = performance.now(); try { return f.apply(this, x); } finally { if (fly.phase) { const r = rec(); r.lv = (r.lv || 0) + performance.now() - t; } } }; }
   const lf = L.frame; L.frame = function (...x) { const t = performance.now(); try { return lf.apply(this, x); } finally { lay = performance.now() - t; } };
   const gf = g.frame; g.frame = function (...x) { bytes = P.at; const t = performance.now(); try { return gf.apply(this, x); } finally { send = performance.now() - t; } };
   const cf = loop.frame; loop.frame = function (...x) { const t = performance.now(); try { return cf.apply(this, x); } finally { total = performance.now() - t;

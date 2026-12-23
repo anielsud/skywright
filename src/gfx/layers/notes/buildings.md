@@ -38,7 +38,8 @@ over another's footprint) would change the setback tapes.
   in would draw after everything beyond it, so the core ranks each drawable by its box's nearest point (`NEAR_FIRST`).
   Within a rank the material made first draws first: the walls' program before the ground floors'.
 - A drawable is culled by its own box (`DRAW_BOX`), as the mesh's covers the whole group.
-- Distance levels and occlusion are the core's (`gfx/core/citylod.inl`, `occlusion.inl`). A tall group's cells can be made
+- Distance levels are the city's own (`kern/town.h`: each drawable a row, what changed sent by `flush`); occlusion is the
+  core's (`occlusion.inl`). A drawable's box and pieces go when it is first shown. A tall group's cells can be made
   before their occluders are known, and a far set's bounds change: `CoreCity.occAgain` has them sent again.
 - `World.highHide` hides the towns from high up and sinks the far city; the layer reads `World.high`, `farGone` and the far
   city's height itself.

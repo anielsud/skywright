@@ -11,6 +11,7 @@
 #include "land.h"
 #include "horizon.h"
 #include "grove.h"
+#include "town.h"
 #include "solids.h"
 namespace game {
 EX(answer) double* answer() { return O; }
@@ -232,15 +233,15 @@ EX(soOn) int soOn(Solids* S, int k) { return S->s.p[k].on; }
 template <class T> static T* some(int n) { T* p = (T*)halloc(n * sizeof(T) + 8); memset(p, 0, n * sizeof(T) + 8); return p; }
 EX(hzNew) Horizon* hzNew(int nT, int nR, int nB, int nG, double tile, double gs, double reliefD, double midD) {
   Horizon* h = some<Horizon>(1); h->nT = nT; h->nR = nR; h->nB = nB; h->nG = nG; h->tile = tile; h->gs = gs; h->reliefD = reliefD; h->midD = midD; h->look = 1;
-  h->T = some<HzTile>(nT); h->R = some<HzGroup>(nR); h->B = some<HzBlock>(nB); h->low = some<u8>(nT); h->from = some<u8>(nG); h->colours(); for (int i = 0; i < nB; i++) h->B[i].m = HZ_NOT; for (int i = 0; i < nR; i++) for (int l = 0; l < HZ_LV; l++) h->R[i].m[l] = HZ_NOT; return h;
+  h->T = some<HzTile>(nT); h->R = some<HzGroup>(nR); h->B = some<HzBlock>(nB); h->low = some<u8>(nT); h->from = some<u8>(nG); memset(h->from, 5, nG); h->colours(); for (int i = 0; i < nB; i++) h->B[i].m = HZ_NOT; for (int i = 0; i < nR; i++) for (int l = 0; l < HZ_LV; l++) h->R[i].m[l] = HZ_NOT; return h;
 }
 EX(hzFree) void hzFree(Horizon* h) { h->end(); hfree(h); }
 EX(hzTile) void hzTile(Horizon* h, int i, int o, int a, int b, int c, int d, int e, int g, int r, double cx, double cz) { h->T[i] = {o, {a, b, c, d, e}, g, r, HZ_NOT, cx, cz}; HzGroup& q = h->R[r]; if (q.nt < 4) q.t[q.nt++] = i; }
 EX(hzGroup) void hzGroup(Horizon* h, int i, double x0, double z0, int b) { h->R[i].x0 = x0; h->R[i].z0 = z0; if (b >= 0 && h->B[b].nr < 16) h->B[b].r[h->B[b].nr++] = i; }
 EX(hzLevel) void hzLevel(Horizon* h, int i, int l, int o, int tops, int walls) { HzGroup& g = h->R[i]; g.rg[l][0] = o; g.rg[l][1] = tops; g.rg[l][2] = walls; g.has[l] = g.any = 1; }
 EX(hzBlock) void hzBlock(Horizon* h, int i, double x0, double z0) { h->B[i].x0 = x0; h->B[i].z0 = z0; }
-EX(hzLow) u8* hzLow(Horizon* h) { h->look = 1; return h->low; } // (a tile's low buildings built; hzFrom: the class a tall group draws from: written into, then looked at again)
-EX(hzFrom) u8* hzFrom(Horizon* h) { h->look = 1; return h->from; }
+EX(hzLow) void hzLow(Horizon* h, int i, int on) { h->low[i] = on; h->look = 1; } // (a tile's low buildings built; hzFrom: the class a tall group draws from)
+EX(hzFrom) void hzFrom(Horizon* h, int i, int c) { h->from[i] = c; h->look = 1; }
 EX(hzIn) void hzIn(Horizon* h, int m) { if (h->me.p[m].used == 1) { h->me.p[m].in = 1; h->look = 1; } }
 EX(hzStep) int hzStep(Horizon* h, double x, double z) { return h->step(x, z); }
 EX(hzWords) i16* hzWords(Horizon* h) { return h->W; }
@@ -248,4 +249,43 @@ EX(hzMake) HzOut* hzMake(Horizon* h) { return h->make(); }
 EX(hzMesh) HzMesh* hzMesh(Horizon* h, int m) { return h->me.p + m; }
 EX(hzList) i32* hzList(Horizon* h, int q) { return q == 0 ? h->told.p : q == 1 ? h->gone.p : h->span.p; }
 EX(hzCount) int hzCount(Horizon* h, int q) { return q == 0 ? h->told.n : q == 1 ? h->gone.n : h->span.n; }
+// ---- the near city, and the rows of all the city draws (town.h; src/townK.js)
+// d: the levels' three distances, furniture's, a group's radius, furniture's far shape's, the low tiles', a tile's radius, relief's three
+EX(twNew) Town* twNew(const double* d, int nRel, int casts) { Town* t = some<Town>(1); memcpy(t->levelD, d, 24); t->furnD = d[3]; t->groupR = d[4]; t->furnFar = d[5]; t->lowR = d[6]; t->tileR = d[7]; memcpy(t->relD, d + 8, 24); t->nRel = nRel; t->casts = casts; t->look = 1; t->px = Town::NOWHERE; t->key = -1; return t; }
+EX(twFree) void twFree(Town* t) { t->end(); hfree(t); }
+EX(twRow) int twRow(Town* t, int kind, int base, int cap, int rel, const double* box) { const int i = t->row(kind, base, cap); t->R.p[i].rel = rel; memcpy(t->R.p[i].box, box, 48); return i; }
+EX(twFar) void twFar(Town* t, int i, int g, int b, int bn) { TwRow& r = t->R.p[i]; r.g = g; r.b = b; r.bn = bn; t->look = 1; } // (furniture's group, -1 none, and its far part)
+EX(twOut) void twOut(Town* t, int i) { t->out(i); }
+EX(twIn) void twIn(Town* t, int i, u32 id, u32 tw, int at, int cnt, int more, int many) { t->in(i, id, tw, at, cnt, more, many); }
+EX(twOcc) void twOcc(Town* t, int i, int on) { TwRow& r = t->R.p[i]; r.occ = on; r.so = 2; t->mark(i); }
+EX(twVis) void twVis(Town* t, int i, int v) { t->vis(i, v); }
+EX(twRange) void twRange(Town* t, int i, int a, int n) { t->range(i, a, n); }
+EX(twGet) int twGet(Town* t, int i, int q) { const TwRow& r = t->R.p[i]; return q == 0 ? r.vis : q == 1 ? r.a : q == 2 ? r.n : q == 3 ? r.lv : q == 4 ? r.cast : r.sv == 1; }
+EX(twFlush) void twFlush(Town* t, u32 mask, int relief) { t->flush(mask, relief); }
+EX(twTally) double* twTally(Town* t) { t->count(O); return O; }
+EX(twGroup) int twGroup(Town* t, double x, double z, int a, int b, int c, int row) { TwGroup g; memset(&g, 0, sizeof g); g.x = x; g.z = z; g.lv[0] = a; g.lv[1] = b; g.lv[2] = c; g.row = row; g.fa = -1; g.c0 = t->C.n; t->G.push(g); t->look = 1; return t->G.n - 1; }
+EX(twCell) void twCell(Town* t, int g, int near, int far) { t->C.push({near, far, 0, 0}); t->G.p[g].nc++; } // (the newest group's)
+EX(twLevels) void twLevels(Town* t, int g, int a, int b, int c) { i32* l = t->G.p[g].lv; l[0] = a; l[1] = b; l[2] = c; t->look = 1; }
+EX(twSet) void twSet(Town* t, int g, int row) { t->G.p[g].fa = row; t->vis(row, t->G.p[g].one); }
+EX(twTile) int twTile(Town* t, double x, double z) { t->T.push({x, z, 0}); return t->T.n - 1; }
+EX(twHas) void twHas(Town* t, int i, int on) { t->T.p[i].in = on; }
+EX(twStep) int twStep(Town* t, double x, double y, double z, double farD, int set) { return t->step(x, y, z, farD, set); }
+EX(twRel) int twRel(Town* t, double x, double z, const double* box, const double* D, int n) { return t->relAdd(x, z, box, D, n); }
+EX(twRelOut) void twRelOut(Town* t, int i) { t->relOut(i); }
+EX(twRelRows) void twRelRows(Town* t, int i, int rm, int fe) { t->relRows(i, rm, fe); }
+EX(twRelTake) int twRelTake(Town* t, int most, const i32* dead, int n) { return t->take(most, dead, n); }
+EX(twRelData) const void* twRelData(Town* t, int q) { return q ? (const void*)t->lvs : (const void*)t->W; }
+EX(twRelBack) int twRelBack(Town* t, int i, int job, int ok) { return t->back(i, job, ok); }
+EX(twRelLeft) int twRelLeft(Town* t) { return t->q.n - t->head; }
+#define TW_LISTS(F) F(show) F(ranges) F(castL) F(occs) F(lit) F(sets) F(froms) F(drops) F(wants) F(outs) F(job)
+EX(twList) const void* twList(Town* t, int q) { int k = 0;
+#define F(l) if (k++ == q) return t->l.p;
+  TW_LISTS(F)
+#undef F
+  return 0; }
+EX(twCount) int twCount(Town* t, int q) { int k = 0;
+#define F(l) if (k++ == q) return t->l.n;
+  TW_LISTS(F)
+#undef F
+  return 0; }
 }

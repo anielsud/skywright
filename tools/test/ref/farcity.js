@@ -146,8 +146,8 @@ export class FarCity {
   mesh(g, x, z) {
     if (g.raw) { // New mode: a core record (layout far), its draw range and fields as update reads them off a mesh (geometry: drawRange, index.count, userData.fo)
       const mx = cityMatrix(x, z, 1 / Q), b = posBox(g.P, g.nv), geo = this.core.geoRef(g.nv, { position: g.P, color: g.Cl, roof: g.Rf }, g.nv > 65535 || g.I.BYTES_PER_ELEMENT === 4 ? Uint32Array.from(g.I) : g.I, mx, b, false, 'far');
-      const m = this.core.draw(geo, 0, g.ni, boxToWorld(b, mx)); m.kind = 'farcity';
-      m.geometry = { drawRange: m.drawRange, index: { count: g.ni }, userData: g.userData, setDrawRange: (s, n) => m.setDrawRange(s, n) };
+      const m = this.core.draw(geo, 'farcity', 0, g.ni, boxToWorld(b, mx));
+      m.geometry = { index: { count: g.ni }, userData: g.userData, setDrawRange: (s, n) => m.setDrawRange(s, n) };
       return m;
     }
     const m = new THREE.Mesh(g, this.mat); m.position.set(x, 0, z); m.scale.setScalar(1 / Q); m.castShadow = m.receiveShadow = false; m.visible = false; this.group.add(m); return m; }

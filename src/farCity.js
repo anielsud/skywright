@@ -3,7 +3,7 @@
 //  - boxes: each building a box (its footprint's min-area rectangle, ground to top), merged per city.bin tile (1 km),
 //    in classes by height (low | tall < 35 | 35-70 | 70-150 | >= 150 m), so what a tile draws is one draw range: from
 //    after its low buildings once its low tile is built (CityScenery's t.low), up to the height level its tall group
-//    already draws (realCity.js update: tallFrom). Nothing is drawn twice, nothing left out.
+//    already draws (kern/town.h, from). Nothing is drawn twice, nothing left out.
 //  - relief: past RELIEF_D, a group of G x G tiles' low buildings drawn as the city's 2.5D relief (cells of RES m: the
 //    highest building's top in each, tops of one height merged into rectangles, walls between), coarser past MID_D,
 //    once none of its tiles has its low buildings built (otherwise its tiles draw their boxes, made before the relief
@@ -38,7 +38,7 @@ export async function loadFarCity(id) {
 }
 
 export class FarCity {
-  // city: the CityScenery (its tiles, tallFrom, core), data: decodeFarCity's, q: the tier's name
+  // city: the CityScenery (its tiles, tallGroups, core), data: decodeFarCity's, q: the tier's name
   constructor(city, data, q) {
     const H = data.hdr, gs = FAR_CITY.G * H.tile, E = (this.E = noWorld().E); this.city = city; this.data = data; this.core = city.core; this.reliefD = RELIEF_D[q] ?? RELIEF_D.medium;
     this.group = { visible: true, position: { y: 0 }, updateMatrix() {}, updateMatrixWorld() {} }; /* (World.highHide sinks it from high up: the layer reads its y) */
@@ -49,15 +49,17 @@ export class FarCity {
     for (const [k, i] of R) { const [x, z] = at(k); E.hzGroup(this.p, i, H.x0 + x * gs, H.z0 + z * gs, baked.has(k) ? B.get(Math.floor(x / SB) + ',' + Math.floor(z / SB)) : -1); }
     for (const r of H.relief) E.hzLevel(this.p, R.get(r[1] + ',' + r[2]), r[0], r[3], r[4], r[5]);
     H.tiles.forEach((t, i) => E.hzTile(this.p, i, t[2], t[3], t[4], t[5], t[6], t[7], G.get(gk(t)), R.get(rk(t)), H.x0 + (t[0] + 0.5) * H.tile, H.z0 + (t[1] + 0.5) * H.tile));
-    this.tiles = H.tiles.map((t) => city.tiles.get(t[0] + ',' + t[1])); this.tall = [...G.keys()]; this.ver = -1; this.draws = []; this.late = []; /* (draws: by the module's numbers; late: those not in the render core yet) */
+    this.tileN = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])); this.tallN = G; for (const t of city.tiles.values()) if (t.low) this.low(t, true); for (const g of city.tallGroups) this.from(g.k, g.from); this.draws = []; this.late = []; /* (draws: by the module's numbers; late: those not in the render core yet) */
     this.stats = { made: 0, ms: 0, maxMs: 0, n: 0 };
   }
-  // each frame (CityScenery.update, after the tall groups' levels; budget: ms; ver: bumped when a tile's low buildings or a tall
-  // group's level changed): what draws what, once there is a reason to look again, and the nearest wanted meshes (one at least)
-  update(cam, budget, ver) {
-    this.group.visible = FAR_ON.on; if (!FAR_ON.on) return;
+  // a tile's low buildings built or dropped; the class of height tall group k draws from (5: none)
+  low(t, on) { const i = this.tileN.get(t.i + ',' + t.j); if (i !== undefined && this.p) this.E.hzLow(this.p, i, on ? 1 : 0); }
+  from(k, c) { const i = this.tallN.get(k); if (i !== undefined && this.p) this.E.hzFrom(this.p, i, c); }
+  free() { if (this.p) { this.E.hzFree(this.p); this.p = 0; } }
+  // each frame (CityScenery.update, after the tall groups' levels; budget: ms): what draws what, once there is a reason to look again, and the nearest wanted meshes (one at least)
+  update(cam, budget) {
+    this.group.visible = FAR_ON.on; if (!FAR_ON.on || !this.p) return;
     const t0 = performance.now(), E = this.E, p = this.p;
-    if (ver !== this.ver) { this.ver = ver; const T = this.tiles, F = this.city.tallFrom, G = this.tall, a = new Uint8Array(E.memory.buffer, E.hzLow(p) >>> 0, T.length), b = new Uint8Array(E.memory.buffer, E.hzFrom(p) >>> 0, G.length); for (let i = 0; i < T.length; i++) a[i] = T[i]?.low ? 1 : 0; for (let i = 0; i < G.length; i++) b[i] = F.get(G[i]) ?? 5; }
     for (let i = this.late.length - 1; i >= 0; i--) { const m = this.late[i], d = this.draws[m]; if (d && !d.geo.ready) continue; this.late.splice(i, 1); if (d) E.hzIn(p, m); }
     for (;;) { const n = E.hzStep(p, cam.x, cam.z); this.told(); if (n) this.make(n); this.gone(); if (!n || performance.now() - t0 > budget * 0.5) break; }
     const ms = performance.now() - t0, S = this.stats; S.ms += ms; S.maxMs = Math.max(S.maxMs, ms); S.n++;
@@ -72,7 +74,7 @@ export class FarCity {
     const o = E.hzMake(this.p) >>> 0, b = E.memory.buffer, [slot, nv, ni, wide, P, Cl, Rf, I, run, nr] = new Uint32Array(b, o, 10), [x, z, ...box] = new Float64Array(b, o + 40, 8), col = new Uint8Array(b, Cl, nv * 4).slice(), mx = cityMatrix(x, z, 1 / Q);
     const g = this.core.geo(nv, { position: new Int16Array(b, P, nv * 4).slice(), color: col, roof: Rf === Cl ? col : new Uint8Array(b, Rf, nv * 4).slice() }, wide ? new Uint32Array(b, I, ni).slice() : new Uint16Array(b, I, ni).slice(), mx, box, 'far');
     const r = new Int16Array(b, run, nr * 6); g.runs = Array.from({ length: nr }, (_, i) => ({ offset: i * PIECE, count: Math.min(PIECE, ni - i * PIECE), box: Array.from(r.subarray(i * 6, i * 6 + 6)) })); /* (its cull pieces) */
-    const d = (this.draws[slot] = this.core.draw(g, 0, ni, boxToWorld(box, mx))); d.kind = 'farcity'; this.late.push(slot); this.stats.made++;
+    const d = (this.draws[slot] = this.core.draw(g, 'farcity', 0, ni, boxToWorld(box, mx))); this.late.push(slot); this.stats.made++;
   }
   info() { let n = 0, shown = 0, tris = 0; for (const d of this.draws) if (d) { n++; if (d.visible) { shown++; tris += d.drawRange.count / 3; } } return { meshes: n, shown, tris: Math.round(tris), made: this.stats }; }
 }
