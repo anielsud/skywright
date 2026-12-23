@@ -110,7 +110,7 @@ export class Destruction {
   }
   // what it's made of: its walls' cell, their colour and its roof's (linear), glass (from its vertices when the arrays are still around)
   look(e) {
-    const l = e.look; if (l) return { cell: l.cell, wall: lin(l.col), roof: lin(l.rcol ?? 0x6a6460), glass: !!l.glass };
+    const l = e.look; if (l?.wall) return l; if (l) return { cell: l.cell, wall: lin(l.col), roof: lin(l.rcol ?? 0x6a6460), glass: !!l.glass };
     const L = { cell: C.PLAIN, wall: lin(0xd8d0c4), roof: lin(0x6a6460), glass: false }, [h, s0, n] = e.rng?.[0] || [];
     const A = h?.geo?.attributes, atl = A?.atl?.array, col = A?.color?.array, nor = A?.normal?.array;
     if (!atl || atl.length < (s0 + n) * 4 || !col || !nor) return L;

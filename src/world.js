@@ -1314,14 +1314,7 @@ export class World {
       // an irregular building's own boxes (setback.js footBoxes), the same entry e on each
       for (const q of e.parts) if ((q.x - x) ** 2 + (q.z - z) ** 2 <= (r + Math.hypot(q.hl, q.hw)) ** 2) out.push({ x: q.x, z: q.z, ux: q.ux, uz: q.uz, hl: q.hl, hw: q.hw, y0: e[1], y1: e[1] + e[3], e });
     };
-    const scan = (g, reach) => {
-      if (!g) return;
-      const R = r + reach, i0 = Math.floor((x - R) / 50), i1 = Math.floor((x + R) / 50), j0 = Math.floor((z - R) / 50), j1 = Math.floor((z + R) / 50);
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = g.get(i + ',' + j); if (a) for (const e of a) if (e.solid) add(e); }
-    };
-    const reach = (g) => { let m = 0; for (const a of g.values()) for (const e of a) { const b = D.box(e); m = Math.max(m, Math.hypot(b.hl, b.hw)); } return m; };
-    if (T.city) { for (const e of T.city.grid.walls(x, z, r)) add(e); }
-    else if (T.grid) { if (T.wallN !== T.grid.size) { T.wallN = T.grid.size; T.wallReach = reach(T.grid); } scan(T.grid, T.wallReach); }
+    for (const e of (T.city || T).grid?.walls(x, z, r) || []) add(e);
     for (const e of T.landmarks?.boxes || []) add(e);
     this.layout?.wallBoxes(x, z, r, out); /* (the baked layout's retaining walls, layout/walls.js) */
     return out;
@@ -1540,7 +1533,7 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.envScene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the reflection environment's own sky and ground: not in the flight scene, so nothing else frees them, #213)

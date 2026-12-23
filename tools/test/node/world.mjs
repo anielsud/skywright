@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
+import { Villages } from '../../../src/villageK.js';
+Villages.raw = true; // (a village chunk's vertices as they were written, for what reads them back: bldcheck.js)
 
 const worlds = new Map();
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });

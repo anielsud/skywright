@@ -8,19 +8,20 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 
 ## Inventory (Classic, Low)
 
-- **The chunks.** A place with no city (islands, the canyon, Lauterbrunnen) builds every mapped footprint with
-  `buildBuildings` into one `Builder` (src/buildings.js) per 1 km square, one three mesh each, `chunkList` (centre, reach):
-  the buildings within 3.5 km of the start at load, the rest after it (`World.later`, nearest square first). Lauterbrunnen
-  ends with 897 chunks, 2.75 M vertices, 1.37 M triangles (76 within the 4.5 km view at the start pose); islands 27
-  visible, canyon 15. Everything a building has is in its square's mesh, one vertex run per building (destruction.js):
-  walls (facade programs on the street walls: plinths, doors, a chalet's masonry ground floor, shops), roofs (gable, hip,
-  cut to the footprint, flat with a parapet, thatch), fascias, barge boards, ridge caps, steeples, verandas, motel
-  walkways (iron railings), chalet balconies (carved railings), bungalow decks on stilts, piers and jetties. Material:
-  the town building material at Low (`buildingMaterial({ lean: true })`, its solid twin unless the mesh has cut-out
-  cells: `useSolid`), the same 128-px atlas as the city's. Per frame Classic: each chunk shown within `view` (4.5 km at
-  Low) of its centre plus its reach (RealScenery.update); three uploads a chunk the first time it draws it.
+- **The chunks.** A place with no city (islands, the canyon, Lauterbrunnen) builds its mapped footprints in C++
+  (`kern/village.h`, the page's side `src/villageK.js`) a 1 km square at a time (2 km from Medium up): the squares within
+  3.5 km of the start at load, the others once the camera is within the view and 1 km more, a frame's share at a time, or
+  at once where something asks what is solid there. (Lauterbrunnen has 876 squares; at Low a flight sees those within 4.5 km.)
+  Everything a building has is in its square's mesh, one vertex run per building (destruction.js): walls (facade programs
+  on the street walls: plinths, doors, a chalet's masonry ground floor, shops), roofs (gable, hip, cut to the footprint,
+  flat, thatch), fascias, barge boards, ridge caps, steeples, verandas, motel walkways (iron railings), chalet balconies
+  (carved railings), bungalow decks on stilts, piers and jetties; from High, gutters and downpipes. The kernel hands over
+  each square already in the core's pieces (`chunkList[].subs`), and the layer keeps only their positions after the upload.
+  A house is always planned on the ground without the baked layout (its type and heights hang on the ground, and the
+  layout's chunks are in or not as the camera has moved), then moved onto the layout's.
 - **What the build side writes later.** `relayout`: a baked layout chunk arriving moves each building standing in it onto
-  its surface (its position run, `addUpdateRange`). `destruction.js setFlag`: a damaged building's dmg bytes.
+  its surface. `destruction.js setFlag`: a damaged building's dmg bytes. Both are queued as vertex runs (`dirty`), which the
+  layer sends.
 - **The railways.** `buildRails` (after the start, World.later): per 2 km square a fine ballast ribbon, a coarse one
   (every 5th point) and the two steel rails, `railChunks` (Lauterbrunnen 243 meshes, 313k triangles; the canyon 51; New
   York's lines too). MeshStandardMaterial (ballast 0x4e463e rough; steel 0x8b9097, metalness 0.8), polygon offset, and
@@ -39,8 +40,7 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 
 ## How they are drawn
 
-- **The cut on the build side** (src/buildings.js `Builder.cutWall`, switched on per chunk Builder by realBuildings.js
-  `chunk()` in New mode only, `leanCut`: Classic's geometry is unchanged). A wall written with a facade program is written
+- **The cut on the build side** (`kern/village.h` Mesh::cut). A wall written with a facade program is written
   as plain pieces, each with the atlas code its pixels draw in Classic's composed path (building_low.mat): a grid over the
   wall in (u, y), rows at the program's lines (the ground floor's top, the shade's foot under a band, the band's top, a
   doorUp door's first floor) and columns at the door's bay and, for shops, every bay; each cell the code Classic picks at
@@ -79,7 +79,7 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 - The lean facade's look, as the city's: windows' glass and lit rooms by flats, no interior mapping (Low has none anyway),
   shop colours another pick of the same palette where the GPU's `sin` differs from JavaScript's single-precision one. Since
   #642 facade detail the windows' mullions and frames are back (the atlas's dark edge spares them: `leanAtlas.js bar`), and
-  `Builder.cutWall` writes the detail layers (`src/facades.js LEAN_VAR`) through the piece byte (CUSTOM0 w, runs kept in the
+  `kern/village.h` Mesh::cut writes the detail layers (`src/facades.js LEAN_VAR`) through the piece byte (CUSTOM0 w, runs kept in the
   geometry's `userData.shR`, put in by this layer's `conv`): a shop group's striped awning where Classic's hash gives one (the
   shop's colour, not Classic's second pick), a band's mouldings (its v 0..1 over the band). The mouldings are a fixed shading.
 - Below a building's floor datum (its downhill foot) a plinth (metric: 3 m tiles) runs on at its own scale, v linear in ly and
@@ -89,11 +89,11 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 
 ## The walls' far level (#642 vehicles rest)
 
-- `Builder.cutWall` (src/buildings.js, New mode only: `lvFar`, set by realBuildings.js chunk with `leanCut`) writes each
+- `Mesh::cut` (kern/village.h) writes each
   wall it cuts into more than one piece once more whole: one quad, the upper code from the foot to the top, the
   building's colour (as the city's far walls, cityBuild.js FAR_WALLS). The pieces' index ranges and the quad's go in
   `geometry.userData.lv` (near, far). Classic never sets it: its picture is unchanged.
-- `piecesOf` orders each tile's triangles shared / near / far (per kind: main and cut-out cells) and gives each part its
+- `Village::pack` (kern/village.h) orders each tile's triangles shared / near / far (per kind: main and cut-out cells) and gives each part its
   level and the tile's box over all three, so a tile switches as one; `boxes` always sends a piece's parts with
   `levels: TOWN_FAR.d` (1 km; the core's `SG_PARTS_LEVELS`, INTERFACE.md): the ranked near split within 250 m and cull
   pieces past it as before, each part drawn only on its side of 1 km. `TOWN_FAR.d` changed at run time re-sends the

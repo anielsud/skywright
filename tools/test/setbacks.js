@@ -27,7 +27,7 @@ import { VERGE } from '../../src/roadgrade.js';
 import { FOOT } from '../../src/setback.js';
 const FS_MAX = FOOT.max;
 
-export const nodeSuite = { files: ['src/setback.js', 'src/cityBuild.js', 'src/layout/setbacks.js', 'src/realBuildings.js', 'src/realCity.js', 'src/destruction.js', 'src/world.js', 'tools/test/setbacks.js'] };
+export const nodeSuite = { files: ['src/setback.js', 'src/cityBuild.js', 'src/layout/setbacks.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/destruction.js', 'src/world.js', 'tools/test/setbacks.js'] };
 const PLACES = ['lauterbrunnen', 'canyon', 'islands', 'nyc'];
 const TOL = 0.1, PAVE = { main: 4.5, street: 3.5 }, C = 25, OUT_TOL = 2, OUT_1 = 1, NEAR = 12, OUT_MAX = 0.002, COVER = 0.95; // (OUT_TOL, OUT_1: m a collision box may reach past its walls, out on the open ground within NEAR of a street's pavement; setback.js footBoxes keeps an irregular building's boxes within FOOT.out = 1 m of them. COVER: how much of the footprints the boxes cover)
 
@@ -195,7 +195,7 @@ export async function measure(w, which = 'after') {
     const byKey = new Map(); for (const e of seen) if (e.dk && !e.through) byKey.set(e.dk, e);
     for (const f of F) {
       const e = byKey.get(f.dk); if (!e || f.through) continue;
-      const B = e.parts || [w.destruct.box(e)], inB = (x, z) => B.some((b) => { const dx = x - b.x, dz = z - b.z; return Math.abs(dx * b.ux + dz * b.uz) < b.hl && Math.abs(-dx * b.uz + dz * b.ux) < b.hw; });
+      const B = e.parts || [w.destruct.box(e)], inB = (x, z) => B.some((b) => { const dx = x - b.x, dz = z - b.z; return Math.abs(dx * b.ux + dz * b.uz) < b.hl + 1e-3 && Math.abs(-dx * b.uz + dz * b.ux) < b.hw + 1e-3; }); // (1 mm: a row of points can lie along a box's side)
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of f.P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
       let n = 0, k = 0;
       for (let x = x0 + 0.35; x < x1; x += 0.7) for (let z = z0 + 0.35; z < z1; z += 0.7) if (inPoly(f.P, x, z) && !(f.holes || []).some((h) => inPoly(h, x, z))) { n++; if (inB(x, z)) k++; }
@@ -241,7 +241,7 @@ const EXEMPT = { nyc: {
   c263982: 'a low deck ends inside it: left whole as a passage building, 3.8 m over the next street\'s pavement (layout)',
   c2641559: 'through building, a tunnel\'s open approach clips its corner 6.0 m (#368)',
   c2652126: 'through building, a tunnel\'s open approach clips its corner 4.6 m (#368)',
-}, lauterbrunnen: {}, canyon: { r64: 'its boxes cover under 90% of it: new by the airport since the fence moved in (#368)' }, islands: {} };
+}, lauterbrunnen: {}, canyon: { r68: 'its boxes cover under 90% of it: new by the airport since the fence moved in (#368)' }, islands: {} };
 
 // The work caps (setback.js WORK, counted: a time would depend on the machine). Per place: sb, the setbacks' work at
 // load per building (index + tests); eager, irregular buildings boxed at load; load, the boxes' work at load per

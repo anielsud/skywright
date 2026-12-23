@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
 import { packK, reliefK } from './atlasK.js';
 import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
-import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade, leanVar } from './facades.js';
+import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
 // ---------------- atlas layout ----------------
@@ -1010,13 +1010,12 @@ export function furnDepthMaterial() {
 
 // ---------------- geometry builder ----------------
 const _c = new THREE.Color();
-const SILL_TOP = 10.5; // m: walls up to this high get window sills (detail)
-/* #642 vehicles rest: the towns' walls' far level in New mode (Builder.cutWall: each cut wall also written whole; d: the
+/* #642 vehicles rest: the towns' walls' far level in New mode (kern/village.h Mesh::cut: each cut wall also written whole; d: the
    core's level distance, src/gfx/layers/towns.js). A page global a tool sets before the game loads turns it off
    (__skyTownFar, or every lod-far level: __skyLodFar): the build before, for picture pairs */
 export const TOWN_FAR = { on: globalThis.__skyTownFar !== false && globalThis.__skyLodFar !== false, d: 1000 };
 export class Builder {
-  constructor() { this.cap = 0; this.ni = 0; this.idx = new Uint32Array(1024); this.n = 0; this._grow(256); this.setFrame(0, 0, 0, 0); this.seed = 0; this.det = null; this.fine = 1; this.lyOff = 0; } // (lyOff: atl.z's datum above the frame's base)
+  constructor() { this.cap = 0; this.ni = 0; this.idx = new Uint32Array(1024); this.n = 0; this._grow(256); this.setFrame(0, 0, 0, 0); this.seed = 0; this.lyOff = 0; } // (lyOff: atl.z's datum above the frame's base)
   // typed, growable vertex storage (a big town is ~1M vertices: plain JS arrays would cost hundreds of MB)
   _grow(need) {
     if (need <= this.cap) return;
@@ -1068,109 +1067,12 @@ export class Builder {
     const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) / s, H = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]) / s, u = uvs || [0, 0, L, 0, L, H, 0, H];
     this.quad(p0, p1, p2, p3, u, cell, col); this.quad(p1, p0, p3, p2, [u[2], u[3], u[0], u[1], u[6], u[7], u[4], u[5]], cell, col);
   }
-  // vertical wall from (ax,az) to (bx,bz) seen from outside; u = whole bays, v = floors. Window cells get sills (detail:
-  // the det builder at fine > 2, on house-sized walls only, up to SILL_TOP. Not used yet: in a Swiss valley at High
-  // they were +70% of the buildings' vertices, for a 14 cm ledge)
+  // vertical wall from (ax,az) to (bx,bz) seen from outside; u = whole bays, v = floors
   // (yf: the floor datum, v = 0 there; u0: the first bay's number, a facade program's door goes in bay 0)
   wall(ax, az, bx, bz, y0, y1, cell, col, bay = 3, fl = 3, u0 = 0, yf = 0) {
     if (facadeSpec(cell)?.gH > 0 && y1 > 56 && y0 < 54) { this.wall(ax, az, bx, bz, y0, 55, cell, col, bay, fl, u0, yf); this.wall(ax, az, bx, bz, 55, y1, cell, col, bay, fl, u0, yf); return; } // (atl.z stops 60 m up: LY0)
     const L = Math.hypot(bx - ax, bz - az), nb = Math.max(1, Math.round(L / bay)), v0 = (y0 - yf) / fl, v1 = (y1 - yf) / fl;
-    if (this.leanCut && cell >= NCELL && this.cutWall(ax, az, bx, bz, y0, y1, cell, col, nb, fl, u0, yf)) return; /* (New mode's towns: plain pieces, cutWall) */
     this.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [u0, v0, u0 + nb, v0, u0 + nb, v1, u0, v1], cell, col);
-    const wr = WIN[cell], D = this.det;
-    if (D && wr && wr.sill && wr.kind <= 1 && this.fine > 2 && L > 1 && y1 <= SILL_TOP) {
-      const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux, bw = L / nb, sx = D.sillCol ?? 0xd8d4cc;
-      D.setFrame(this.fx, this.fy, this.fz, this.yaw); D.seed = this.seed;
-      for (let f = Math.ceil(v0 - wr.r[1] - 1e-3); (f + wr.r[3]) * fl + yf <= y1 + 0.05; f++) {
-        const ys = (f + wr.r[1]) * fl + yf; if (ys < y0 - 0.05 || ys < 0.3) continue;
-        for (let j = 0; j < nb; j++) {
-          const s0 = (j + wr.r[0]) * bw - 0.1, s1 = (j + wr.r[2]) * bw + 0.1, cx = ax + ux * (s0 + s1) / 2, cz = az + uz * (s0 + s1) / 2;
-          // one sloped quad from the wall out over the facade (seen from the street and from above alike)
-          const h0 = (s1 - s0) / 2, ex = cx + nx * 0.14, ez = cz + nz * 0.14, y0s = ys - 0.07, y1s = ys + 0.03;
-          D.plainQuad([ex - ux * h0, y0s, ez - uz * h0], [ex + ux * h0, y0s, ez + uz * h0], [cx + ux * h0, y1s, cz + uz * h0], [cx - ux * h0, y1s, cz - uz * h0], C.CONCRETE, sx);
-        }
-      }
-    }
-  }
-  /* New mode's wall cut for the towns (#642 towns; the city's writers: cityBuild.js MeshW.cutWall). On (leanCut, set by
-     realBuildings.js chunk() in New mode only), a wall written with a facade program (cell >= NCELL) is written as plain
-     pieces instead, each with the atlas code its pixels draw in Classic's composed path (building_low.mat), so New's
-     facade_lean draws every town wall with no composed path: a grid over the wall in (u, y), its rows at the program's
-     lines (the floor datum, the ground floor's top and the shade's foot under a band, the band's top, a doorUp door's
-     first floor) and its columns at the bays where a door or a shop is, each cell what Classic picks at its middle:
-       door     a doorUp door (bay 0, v < 1: the first floor, over any plinth), v as the wall's
-       ground   ly < gH: bay 0's door, door2 every n-th bay, else the ground code; v = max(ly, 0) / gH (a plinth's: / 3); the
-                shop colours by three-bay group (the lean program's palette, Classic's hash in single precision: the GPU's
-                sin may still differ, another pick for some groups), else the ground colour or the building's; under a band its shade as the corners' colour
-       band     gH <= ly < gH + band: the band code, its colour or the building's
-       upper    the upper code
-     Cells in a row with the same code, v and colour are one quad. Returns false when the code is not a program here */
-  cutWall(ax, az, bx, bz, y0, y1, cell, col, nb, fl, u0, yf) {
-    const W = facadeWords(cell); if (!W) return false;
-    const i0 = this.ni, n0 = this.n;
-    const up = W[0], gr = W[1], door = W[2] < 255 ? W[2] : -1, door2 = W[3] < 255 && W[6] > 0 ? W[3] : -1, gH = W[4] / 20, bH = W[5] / 80, every = W[6], f = W[7];
-    const gs = f & 1 ? 1 / 3 : gH > 0 ? 1 / gH : 1, shop = (f & 2) !== 0, gCol = f & 4 ? [W[12], W[13], W[14]] : null, bCol = f & 8 ? [W[8], W[9], W[10]] : null, doorUp = (f & 32) !== 0 && door >= 0;
-    _c.set(col); const base = [Math.round(Math.min(1, _c.r) * 255), Math.round(Math.min(1, _c.g) * 255), Math.round(Math.min(1, _c.b) * 255)];
-    const lo = this.lyOff, ly = (y) => Math.max(-LY0, Math.min(255 / LYS - LY0, y - lo)), vOf = (y) => (y - yf) / fl;
-    const rows = [y0, y1];
-    /* (no row at the floor datum: the ground's v goes linearly from the wall's foot. A plinth (metric: its 3 m tiles, #642 facade
-       detail) has v linear in ly, negative below the datum: its stone runs on at its own scale, not stretched; another ground code
-       holds Classic's max(ly, 0) at the foot, a little stretched there. A row at the datum would cost +10% of the towns' vertices) */
-    if (gH > 0) { rows.push(lo + gH); if (bH > 0) rows.push(lo + gH - 0.35, lo + gH + bH); }
-    if (doorUp) rows.push(yf + fl);
-    const R = [...new Set(rows.filter((y) => y >= y0 && y <= y1).map((y) => Math.round(y * 1000) / 1000))].sort((a, b) => a - b).filter((y, i, A) => i === 0 || y - A[i - 1] > 0.01);
-    const ua = u0, ub = u0 + nb, cols = [ua, ub];
-    if (door >= 0 && gH + (doorUp ? 1 : 0) > 0) cols.push(0, 1);
-    if (shop || door2 >= 0) for (let u = Math.ceil(ua); u <= ub; u++) cols.push(u);
-    const U = [...new Set(cols.filter((u) => u >= ua && u <= ub))].sort((a, b) => a - b);
-    const fr = Math.fround, bh1 = (x, y) => { const s = fr(fr(Math.sin(fr(fr(x * fr(12.9898)) + fr(y * fr(78.233))))) * fr(43758.5453)); return s - Math.floor(s); }; /* (in single precision, as the GPU's) */
-    const shopH = fr(fr((this.seed & 255) * fr(0.37)) + cell);
-    const pal = (h) => (h < 0.2 ? [0.03, 0.03, 0.03] : h < 0.34 ? [0.03, 0.09, 0.05] : h < 0.46 ? [0.2, 0.02, 0.025] : h < 0.58 ? [0.02, 0.04, 0.12] : h < 0.7 ? [0.75, 0.68, 0.52] : h < 0.82 ? [0.12, 0.13, 0.14] : h < 0.91 ? [0.02, 0.14, 0.13] : [0.45, 0.04, 0.03]).map((x) => Math.round(x * 255));
-    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    /* what a cell (rows ya..yb, bays from u) draws: [code, v of a height, colour, shade of a height] */
-    const gvF = f & 1 ? (y) => ly(y) * gs : (y) => Math.max(ly(y), 0) * gs, shF = bH > 0 ? (y) => 1 - 0.4 * sm(gH - 0.35, gH, ly(y)) : null, PAL = new Map();
-    /* (#642 facade detail: the detail layers, facades.js LEAN_VAR, read through the piece byte (1 + the layer, + 128 not floodlit; atl.w
-       0: all of the piece): a shop group's awning (Classic's pick: its hash of the group and the seed under 0.45), the band's mouldings
-       (v 0..1 over the band)) */
-    const awnL = shop ? leanVar('awn', gr) : -1, bandL = bH > 0 ? leanVar('band', W[11]) : -1, sd = this.seed & 255;
-    const bvF = (y) => Math.min(0.995, Math.max(0, (ly(y) - gH) / bH));
-    const pick = (ym, um) => {
-      const l = ly(ym), b0 = Math.floor(um);
-      if (doorUp && b0 === 0 && vOf(ym) < 1) return [door, vOf, base, null, 255];
-      if (gH > 0 && l < gH) {
-        const c = door >= 0 && b0 === 0 ? door : door2 >= 0 && ((b0 % every) + every) % every === 0 ? door2 : gr, gp = Math.floor((b0 + 1) / 3);
-        const tint = shop ? PAL.get(gp) || PAL.set(gp, pal(bh1(shopH, gp))).get(gp) : gCol || base;
-        return [c, gvF, tint, shF, c === gr && awnL >= 0 && bh1(fr(gp + 0.5), fr(fr(sd * fr(1.37)) + 11)) < 0.45 ? 129 + awnL : 255];
-      }
-      if (bH > 0 && l < gH + bH) return bandL >= 0 ? [W[11], bvF, bCol || base, null, 129 + bandL] : [W[11], vOf, bCol || base, null, 255];
-      return [up, vOf, base, null, 255];
-    };
-    const at = (u) => { const t = (u - u0) / nb; return [ax + (bx - ax) * t, az + (bz - az) * t]; };
-    for (let r = 0; r + 1 < R.length; r++) {
-      const ya = R[r], yb = R[r + 1], ym = (ya + yb) / 2;
-      for (let k = 0; k + 1 < U.length;) {
-        const P = pick(ym, (U[k] + U[k + 1]) / 2); let e = k + 1;
-        while (e + 1 < U.length) { const Q = pick(ym, (U[e] + U[e + 1]) / 2); if (Q[0] !== P[0] || Q[1] !== P[1] || Q[2] !== P[2] || Q[3] !== P[3] || Q[4] !== P[4]) break; e++; }
-        const [sx, sz] = at(U[k]), [ex, ez] = at(U[e]), va = P[1](ya), vb = P[1](yb);
-        this.quad([sx, ya, sz], [ex, ya, ez], [ex, yb, ez], [sx, yb, sz], [U[k], va, U[e], va, U[e], vb, U[k], vb], P[0], 0);
-        const o = this.n - 4, Cl = this.col;
-        for (let j = 0; j < 4; j++) { const s = P[3] ? P[3](j < 2 ? ya : yb) : 1; for (let q = 0; q < 3; q++) Cl[(o + j) * 3 + q] = Math.round(P[2][q] * s); }
-        if (P[4] !== 255) { const R = (this.shR ||= []), l = R[R.length - 1]; if (l && l[0] + l[1] === o && l[2] === P[4]) l[1] += 4; else R.push([o, 4, P[4]]); } /* (the piece byte's runs: [first vertex, count, byte]) */
-        k = e;
-      }
-    }
-    /* (#642 vehicles rest, the towns' far level: lvFar on (realBuildings.js chunk, New mode), a wall cut into more than one
-       piece is also written whole, its quad before the cut with the upper code and the building's colour from the foot to
-       the top, as the city's far walls (cityBuild.js FAR_WALLS). Its pieces' triangles are the near level's, the quad the
-       far level's (userData.lv: index ranges); src/gfx/layers/towns.js draws each by the core's distance levels) */
-    if (this.lvFar && this.n - n0 > 4) {
-      (this.lvN ||= []).push(i0, this.ni - i0);
-      const fi = this.ni, va = vOf(y0), vb = vOf(y1);
-      this.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [ua, va, ub, va, ub, vb, ua, vb], up, 0);
-      const o = this.n - 4, Cl = this.col; for (let j = 0; j < 4; j++) for (let q = 0; q < 3; q++) Cl[(o + j) * 3 + q] = base[q];
-      (this.lvF ||= []).push(fi, this.ni - fi);
-    }
-    return true;
   }
   // oriented box: centre (cx,cz), along-axis (ux,uz) half length hu, half depth hn, from y0 to y1. sides: which of the
   // four sides to write (0 faces +n, 1 +u, 2 -n, 3 -u; n = (-uz, ux)), default all
@@ -1214,7 +1116,7 @@ export class Builder {
   }
   // gable roof over a w x d footprint, ridge along z. Gable ends filled with wallCell. The roof has thickness (fascia
   // and barge boards), a soffit underneath, a ridge cap; gutters + downpipes go to the detail builder.
-  gable(w, d, y, rise, over, cell, col, wallCell, wallCol, { under = null, ends = true, overZ = over, overN = over, trim = C.TRIM, trimCol = 0xf0eee8, gutter = true, th = 0.22 } = {}) {
+  gable(w, d, y, rise, over, cell, col, wallCell, wallCol, { under = null, ends = true, overZ = over, overN = over, trim = C.TRIM, trimCol = 0xf0eee8, th = 0.22 } = {}) {
     // (overN: the eave overhang on the -x side, when it differs: a veranda under the roof carried on down)
     const hw = w / 2, ex = hw + over, exN = hw + overN, ez = d / 2 + overZ, ye = y - over * rise / hw, yeN = y - overN * rise / hw, yr = y + rise, sl = Math.hypot(ex, yr - ye) / 3, slN = Math.hypot(exN, yr - yeN) / 3, L = (2 * ez) / 3;
     this.quad([ex, ye, ez], [ex, ye, -ez], [0, yr, -ez], [0, yr, ez], [0, 0, L, 0, L, sl, 0, sl], cell, col);
@@ -1244,21 +1146,9 @@ export class Builder {
     const rcw = 0.22, rcy = rcw * rise / ex;
     this.quad([rcw, yr - rcy + 0.02, ez], [rcw, yr - rcy + 0.02, -ez], [0, yr + 0.12, -ez], [0, yr + 0.12, ez], [0, 0, L, 0, L, 0.1, 0, 0.1], cell, _c.set(col).multiplyScalar(0.8).getHex());
     this.quad([-rcw, yr - rcy + 0.02, -ez], [-rcw, yr - rcy + 0.02, ez], [0, yr + 0.12, ez], [0, yr + 0.12, -ez], [0, 0, L, 0, L, 0.1, 0, 0.1], cell, _c.set(col).multiplyScalar(0.8).getHex());
-    if (gutter && this.det && this.fine > 0 && over > 0.15) { if (overN === over) this._gutters([[ex, -ez, ex, ez], [-exN, ez, -exN, -ez]], ye - 0.12, y); else { this._gutters([[ex, -ez, ex, ez]], ye - 0.12, y); this._gutters([[-exN, ez, -exN, -ez]], yeN - 0.12, y); } }
   }
-  // gutters along local edges [[x0,z0,x1,z1]...] at height gy, downpipes at the ends down to the ground
-  _gutters(edges, gy, wallTop) {
-    const D = this.det; D.setFrame(this.fx, this.fy, this.fz, this.yaw); D.seed = this.seed;
-    for (const [x0, z0, x1, z1] of edges) {
-      const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, nx = -uz, nz = ux;
-      // (n points in under the roof: only the faces seen from outside are written: the gutter's outer face and the
-      // downpipe's, 8 vertices an eave)
-      D.obox((x0 + x1) / 2 + nx * 0.06, (z0 + z1) / 2 + nz * 0.06, ux, uz, L / 2, 0.08, gy - 0.07, gy + 0.07, C.METAL, 0x8a8a84, { top: false, sides: [2] });
-      if (this.fine > 1) { const px = x1 - ux * 0.4 + nx * 0.02, pz = z1 - uz * 0.4 + nz * 0.02; D.obox(px - nx * 0.25, pz - nz * 0.25, ux, uz, 0.05, 0.05, -0.3, gy, C.METAL, 0x7a7a74, { top: false, sides: [2] }); }
-    }
-  }
-  // hip roof (or pyramid when square), with fascia, soffit, hip caps and gutters on all four sides
-  hip(w, d, y, rise, over, cell, col, { trim = C.TRIM, trimCol = 0xf0eee8, gutter = true, th = 0.2 } = {}) {
+  // hip roof (or pyramid when square), with fascia, soffit, hip caps on all four sides
+  hip(w, d, y, rise, over, cell, col, { trim = C.TRIM, trimCol = 0xf0eee8, th = 0.2 } = {}) {
     const ex = w / 2 + over, ez = d / 2 + over, ye = y - over * rise / (w / 2), yr = y + rise, rz = Math.max(0, ez - ex), slx = Math.hypot(ex, yr - ye) / 3, slz = Math.hypot(ez - rz, yr - ye) / 3;
     this.quad([ex, ye, ez], [ex, ye, -ez], [0, yr, -rz], [0, yr, rz], [0, 0, 2 * ez / 3, 0, (ez + rz) / 3, slx, (ez - rz) / 3, slx], cell, col);
     this.quad([-ex, ye, -ez], [-ex, ye, ez], [0, yr, rz], [0, yr, -rz], [0, 0, 2 * ez / 3, 0, (ez + rz) / 3, slx, (ez - rz) / 3, slx], cell, col);
@@ -1271,7 +1161,6 @@ export class Builder {
       const ix = w / 2, iz = d / 2; // soffit ring: from the fascia in to the wall line
       const ci = [[ix, iz], [ix, -iz], [-ix, -iz], [-ix, iz]];
       for (let k = 0; k < 4; k++) { const p = c[k], q = c[(k + 1) % 4], pi = ci[k], qi = ci[(k + 1) % 4]; this.plainQuad([q[0], yb, q[1]], [p[0], yb, p[1]], [pi[0], y - 0.05, pi[1]], [qi[0], y - 0.05, qi[1]], trim, trimCol); }
-      if (gutter && this.det && this.fine > 0 && over > 0.2) this._gutters([[ex, -ez, ex, ez], [-ex, ez, -ex, -ez], [ex, ez, -ex, ez], [-ex, -ez, ex, -ez]], ye - 0.12, y);
     }
   }
   // lean-to (shed) roof: high edge at -z, low edge at +z
@@ -1321,8 +1210,6 @@ export class Builder {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3, true));
     g.setAttribute('atl', new THREE.BufferAttribute(this.atl.slice(0, n * 4), 4, false));
     g.setAttribute('dmg', dmgAttr(n, this.dmgW));
-    if (this.lvN) { g.userData.lv = { near: Uint32Array.from(this.lvN), far: Uint32Array.from(this.lvF) }; this.lvN = this.lvF = null; } /* (#642 vehicles rest: the far level's index ranges, cutWall) */
-    if (this.shR) { g.userData.shR = this.shR; this.shR = null; } /* (New mode's towns: the piece byte's runs, Builder.cutWall; src/gfx/layers/towns.js puts them in CUSTOM0 w) */
     if (cutCells(g.attributes.atl.array, n) || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (useSolid)
     const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));
