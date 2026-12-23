@@ -269,8 +269,7 @@ function slowest(fs) {
 // walls, sampled at the start and every 1/3 s of its fall, against what a plane meets (destruction.js pieceHit)
 async function topples(w, F) {
   const THREE = await import('three'), D = w.destruct, T = w.towns.city, byDk = new Map(F.map((f) => [f.dk, f]));
-  const noop = new Proxy(function () {}, { get: () => noop, apply: () => noop });
-  D.reset(); D.fx = noop;
+  const { Effects } = await import('../../src/effects.js'), fx = new Effects(new THREE.Scene(), { world: w }); D.reset(); D.fx = fx;
   const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const dPoly = (P, x, z) => { let d = 1e9; for (let k = 0, m = P.length - 1; k < P.length; m = k++) d = Math.min(d, ptSeg(x, z, { ax: P[m][0], az: P[m][1], bx: P[k][0], bz: P[k][1] })); return d; };
   const ents = new Map(), pick = []; for (const a of T.grid.values()) for (const e of a) if (e.dk && !e.through) ents.set(e.dk, e);
@@ -278,22 +277,22 @@ async function topples(w, F) {
   let inN = 0, inH = 0, offN = 0, offH = 0, frames = 0, boxes = 0, n = 0; const v = new THREE.Vector3();
   for (const e of pick) {
     const B = D.get(e), q = e.parts.reduce((m, p) => (p.hl * p.hw > m.hl * m.hw ? p : m)), dir = new THREE.Vector3(1, 0, 0);
-    const k0 = D.proxies.length; D.topCollapse(B, new THREE.Vector3(q.x, e[1] + e[3] * 0.75, q.z), dir, dir.clone().negate(), 'topple');
-    const P = D.proxies[k0]; if (!P) continue; n++; boxes += P.boxes.length;
-    const shape = []; for (const dk of P.hit) { const f = byDk.get(dk), C = D.states.get(dk); if (f && C && C.y1 > B.cut) shape.push({ P: f.P, holes: f.holes || [], y0: Math.max(B.cut, C.y0), y1: C.y1 }); }
+    const k0 = D.tops; D.behead(B, new THREE.Vector3(q.x, e[1] + e[3] * 0.75, q.z), dir);
+    const P = D.falling()[k0], cut = D.state(B).cut; if (!P) continue; n++; boxes += P.boxes.length;
+    const shape = []; for (const m of P.met) { const f = byDk.get(m.dk), C = D.state(m); if (f && C.y1 > cut) shape.push({ P: f.P, holes: f.holes || [], y0: Math.max(cut, C.y0), y1: C.y1 }); }
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, ya = 1e9, yb = -1e9; for (const s of shape) { for (const p of s.P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } ya = Math.min(ya, s.y0); yb = Math.max(yb, s.y1); }
-    P.mesh.updateMatrixWorld(); const M0i = new THREE.Matrix4().copy(P.mesh.matrixWorld).invert(), IN = [], OFF = [], st = Math.max(1.5, Math.sqrt((x1 - x0) * (z1 - z0) / 900));
+    const M0i = new THREE.Matrix4().fromArray(P.m).invert(), M = new THREE.Matrix4(), IN = [], OFF = [], st = Math.max(1.5, Math.sqrt((x1 - x0) * (z1 - z0) / 900));
     for (let x = x0 - 6; x < x1 + 6; x += st) for (let z = z0 - 6; z < z1 + 6; z += st) for (let k = 0; k < 4; k++) {
       const y = ya + (yb - ya) * (k + 0.5) / 4, l = new THREE.Vector3(x, y, z).applyMatrix4(M0i);
       if (shape.some((s) => y > s.y0 && y < s.y1 && inPoly(s.P, x, z) && !s.holes.some((h) => inPoly(h, x, z)))) IN.push(l);
       else if (shape.every((s) => !inPoly(s.P, x, z) && dPoly(s.P, x, z) > 2)) OFF.push(l);
     }
-    for (let t = 0, fr = 0; D.proxies.includes(P) && t < 15; t += 1 / 60, fr++) {
-      if (fr % 20 === 0) { frames++; for (const l of IN) { inN++; if (D.pieceHit(v.copy(l).applyMatrix4(P.mesh.matrixWorld)) === P.solid) inH++; } for (const l of OFF) { offN++; if (D.pieceHit(v.copy(l).applyMatrix4(P.mesh.matrixWorld)) === P.solid) offH++; } }
-      D.update(1 / 60, noop, { x: 0, y: 0, z: 0 }, null);
+    for (let t = 0, fr = 0, Q; (Q = D.falling().find((x) => x.id === P.id)) && t < 15; t += 1 / 60, fr++) { M.fromArray(Q.m);
+      if (fr % 20 === 0) { frames++; for (const l of IN) { inN++; if (D.pieceHit(v.copy(l).applyMatrix4(M))) inH++; } for (const l of OFF) { offN++; if (D.pieceHit(v.copy(l).applyMatrix4(M))) offH++; } }
+      D.update(1 / 60, fx, { x: 0, y: 0, z: 0 }, null);
     }
   }
-  D.reset();
+  D.reset(); fx.dispose();
   return { n, boxes, frames, inside: inH / Math.max(1, inN), off: offH / Math.max(1, offN) };
 }
 
@@ -305,8 +304,8 @@ function perBuilding(w) {
   for (const e of list) {
     const n0 = D.states.size, mid = e[1] + e[3] / 2, at = (q) => `(${Math.round(q.x)}, ${Math.round(q.z)})`;
     for (const q of e.parts) { const h = T.hit({ x: q.x, y: mid, z: q.z }); if (!h) bad.push(`${at(q)}: no hit`); else if (h !== e && h.dk === e.dk) bad.push(`${at(q)}: another entry of the same building`); }
-    const B = D.get(e); D.setCut(B, B.y0 + 2, 0);
-    for (const q of e.parts) { boxes++; const got = w.wallBoxes(q.x, q.z, 0.5).filter((b) => b.e === e); if (!got.length && e[3] > 0.3) bad.push(`${at(q)}: not a wall box`); for (const b of got) if (Math.abs(b.y1 - (B.y0 + 2)) > 0.05) bad.push(`${at(q)}: ${b.y1.toFixed(1)} m tall, not ${(B.y0 + 2).toFixed(1)}`); }
+    const B = D.get(e); const y0 = D.state(B).y0; D.cut(B, y0 + 2);
+    for (const q of e.parts) { boxes++; const got = w.wallBoxes(q.x, q.z, 0.5).filter((b) => b.e === e); if (!got.length && e[3] > 0.3) bad.push(`${at(q)}: not a wall box`); for (const b of got) if (Math.abs(b.y1 - (y0 + 2)) > 0.05) bad.push(`${at(q)}: ${b.y1.toFixed(1)} m tall, not ${(y0 + 2).toFixed(1)}`); }
     if (D.states.size !== n0 + 1) bad.push(`${at(e.parts[0])}: ${D.states.size - n0} damage states`);
   }
   D.reset();

@@ -262,8 +262,8 @@ class Job:
                 /* (#642 looks rest: a building's debris in New mode, the destruct layer's records (a typed-array fault there once
                    killed the renderer unnoticed): wall chunks of a windowed cell and a plain one, glass shards, round p) */
                 const X = F.world.destruct, Cm = await import('/src/facades.js');
-                for (let i = 0; i < 24; i++) X.spawn(X.chunks, p.x + (i % 5) * 2, p.y + 4, p.z + (i % 3) * 2, i % 4 - 2, 3, i % 3 - 1, 1.2, 0.8, 1, [i % 2 ? Cm.C.GLASS : Cm.C.PLAIN, 120, 140, 160], 4);
-                for (let i = 0; i < 12; i++) X.spawn(X.shards, p.x + i, p.y + 3, p.z, 1, 2, 1, 0.4, 0.4, 1, new S.THREE.Color(0.6, 0.7, 0.8), 10);
+                X.fx = F.effects; for (let i = 0; i < 24; i++) X.bit(false, p.x + (i % 5) * 2, p.y + 4, p.z + (i % 3) * 2, 1.2, i % 2 ? Cm.C.GLASS : Cm.C.PLAIN, 0.4, 0.5, 0.6);
+                for (let i = 0; i < 12; i++) X.bit(true, p.x + i, p.y + 3, p.z, 0.4, 0, 0.6, 0.7, 0.8);
                 const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
                 const t0 = F.t; while (F.t - t0 < 1.5) await raf();
                 const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.built; /* (the pieces are looked for every 8 drawn frames: a loaded machine draws few in 1.5 s) */

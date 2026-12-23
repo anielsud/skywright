@@ -61,8 +61,8 @@ way, and which approach each subsystem takes.
 | Joining parts (skin blend, fillets, wells) | depends on the player's design | Port: it has to run on the device |
 | Streaming (tiles, layout, trees, city) | several streamers, each with its own queue | Change: one queue, nearest first, one budget |
 | Draw layers | read the scene graph | Change: write records from the arrays |
-| Sky, clouds, weather, effects | particles as objects | Port with arrays, one particle system |
-| Destruction | objects and proxies | Port. Pieces share debris physics |
+| Sky, clouds, weather, effects | particles as objects | Port with arrays, one particle system (done for the effects: `kern/fx.h`; what an explosion or a splash is made of is there too) |
+| Destruction | objects and proxies | Done (`kern/wreck.h`). All debris is stepped in one pass on the ground in its own memory, what lies still costs nothing, and records are written only when something moved. The page is asked a few things a blow (which building is here, what stands near), never once a frame |
 | Sound | synthesised with Web Audio | Stays JavaScript, fed by the state block |
 | Online | WebRTC | Stays JavaScript, reads and writes the state block |
 | Menus, HUD | web page | Stays |
@@ -115,7 +115,7 @@ Order, each one shipped by itself:
 ## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then stored parts, then the rest.
-Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
+Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), buildings knocked about and every particle effect (`kern/wreck.h`, `kern/fx.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
 stays with crew, in stored parts), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
 grids (`kern/field.cpp`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming).

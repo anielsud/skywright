@@ -897,7 +897,7 @@ function buildFlight(cfg, layoutAt = null) {
   // light set (none by day, the one spot after dark), and swapping one in keeps the kept World's compiled shaders
   // (a light more or less recompiles every lit material in the scene: ~120 programs at NYC, ~0.3 s each on a software GPU).
   if (!spot && ac.landingLight) ac.landingLight.visible = false;
-  const effects = new Effects(scene, { flash: world.qName !== 'low' }); // (Low: no explosion flash light, effects.js)
+  const effects = new Effects(scene, { flash: world.qName !== 'low', world }); // (Low: no explosion flash light, effects.js)
   const sonic = new SonicFX(ac, scene);
   const traffic = new Traffic(scene, world, presets);
   world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
@@ -1554,7 +1554,7 @@ function stepFlight(dtReal) {
   if (stunt) for (const m of stunt) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); if (m.slowmo && f.t - f.lastSlowmo > 4) { f.slowmo = m.slowmo; f.lastSlowmo = f.t; } if (m.splash) effects.splash(m.splash, m.power || 6); }
   // trees
   const acAgl = ac.x.y - Math.max(world.heightAt(ac.x.x, ac.x.z), 0);
-  if (!ac.dead && (acAgl < 30 || world.towns.tall || world.destruct.proxies.length)) { // (a city's towers reach far higher; a toppling top falls from them)
+  if (!ac.dead && (acAgl < 30 || world.towns.tall || world.destruct.tops)) { // (a city's towers reach far higher; a toppling top falls from them)
     const trees = acAgl < 60 + ac.radius; // (the trees only looked through near the ground: none stands 60 m tall, #469)
     for (const p of ac.parts) {
       if (!p.alive) continue;
@@ -1640,7 +1640,7 @@ function stepFlight(dtReal) {
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
   updateAircraftLights(f.nav, dtReal, f.env);
-  effects.setLighting(world, flightCam);
+  effects.setLighting(world);
   post.shimmer(f.sonic.shimmer(flightCam, f.shim), perf.level < 1 && qualityTier() !== 'low'); // heat haze is the first thing Auto quality sheds
   // end of flight detection
   const stopped = ac.v.length() < 0.6;

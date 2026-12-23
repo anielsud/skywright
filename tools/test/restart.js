@@ -48,7 +48,7 @@ export function damage(S) {
   list.forEach((e, k) => {
     const B = D.get(e), o = B.ob, p = new T.Vector3(o.x + o.ux * o.hl, e[1] + e[3] * 0.5, o.z + o.uz * o.hl), n = new T.Vector3(o.ux, 0, o.uz);
     // half of them brought right down, the rest hit hard enough for holes and a cut
-    D.damage(B, k % 2 ? B.hp * 0.25 : B.hp * 3, p, n.clone().negate(), n, 40);
+    D.damage(B, D.state(B).hp * (k % 2 ? 0.25 : 3), p, n.clone().negate());
   });
   // trees (and any non-solid collision entry): flattened the way main.js does when a part hits one
   const T2 = W.towns; let nt = 0;
@@ -64,7 +64,7 @@ export function damage(S) {
 
 export function damaged(S) {
   const D = S.F.world.destruct, i = D.info();
-  return { ...i, mounds: D.mounds.used, shards: D.shards.used, scorch: D.scorch.used, cav: D.cav.used, flattened: S.F.world.flat.size, lowered: D.h0.size,
+  return { ...i, flattened: S.F.world.flat.size, lowered: D.h0.size,
     cut: touched ? touched.ents.filter((t) => t.e[3] < t.h - 0.01).length : 0, flagged: [...D.states.values()].filter((B) => B.flag).length };
 }
 
@@ -82,9 +82,9 @@ export function whole(S) {
   for (const { e, h } of touched.trees) if (e[3] !== h) bad.push(`tree still flat (${e[3]} != ${h})`);
   const d = damaged(S);
   for (const k of ['buildings', 'slots', 'anims', 'proxies', 'fires', 'flattened', 'lowered', 'flagged']) if (d[k]) bad.push(`${k}: ${d[k]}`);
-  for (const k of ['chunks', 'mounds', 'shards', 'scorch', 'cav']) if (d[k] > 1 && !S.F.ac.dead) bad.push(`${k} pool in use: ${d[k]}`);
-  if (D.free.length !== 254) bad.push(`free damage slots ${D.free.length}`);
-  if (D.later.length) bad.push(`pending dominoes ${D.later.length}`);
+  for (const k of ['chunks', 'mounds', 'shards', 'scorch', 'cav']) if (d[k] && !S.F.ac.dead) bad.push(`${k} pool in use: ${d[k]}`);
+  if (d.free !== 254) bad.push(`free damage slots ${d.free}`);
+  if (d.later) bad.push(`pending dominoes ${d.later}`);
   const st = W.stunts; if (st?.evel && st.evel.st.phase !== 'idle') bad.push('evel jump not idle');
   if (W.space.active) bad.push('space view active');
   return bad;
