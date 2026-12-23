@@ -69,7 +69,7 @@ export function planStunts(w, cfg) {
     // track runs on through a fork at the east turn, down a link lane, onto the run-up (the park frame turned like the jump's)
     const xe = evel.runStart - LINK - L.XS, { dx, dz } = evel;
     site = { x: evel.x + xe * dx + RT * dz, z: evel.z + xe * dz - RT * dx, yaw: evel.yaw, link: LINK, atJump: true };
-  } else { const P = cfg.x != null ? cfg : STUNT_SITES[w.loc.id]; site = P && { x: P.x, z: P.z, yaw: P.yaw || 0 }; }
+  } else { const P = cfg.x != null ? cfg : STUNT_SITES[w.loc.id]; site = P && { x: P.x, z: P.z, yaw: P.yaw || 0, fixed: cfg.x != null }; } // (fixed: placed by hand, not found by tools/sites)
   if (!site) { console.warn(`[stunts] no site pinned for the stunt park at ${w.loc.id} (sites.js)`); return null; }
   const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
   let sum = 0, n = 0;

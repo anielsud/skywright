@@ -60,7 +60,8 @@ async function helipadCase() {
   const out = [], w = apart(A, B, 'helipads'), v = F.length !== G.length ? 'how many' : F.map((g, i) => apart(all(g), all(G[i]), `${i}`)).find(Boolean); out.push({ name: 'the helipads: the models are what tools/models/helipad.mjs makes', ok: !w, why: w || `${Object.keys(A.pads).length} pads` }, { name: 'the street furniture: the models are what tools/models/furniture.mjs makes', ok: !v, why: v || `${F.length} models` });
   const { worldAt } = await import('./node/world.mjs'), city = (await worldAt('nyc')).world, pads = Object.fromEntries(city.helipads.pads.map((p) => [p.name, p])), names = [Object.keys(pads).sort().join(), Object.keys(PADS).sort().join()];
   const odd = names[0] !== names[1] ? names.join(' / ') : Object.entries(PADS).filter(([k, r]) => ['hl', 'hw', 'off', 'back'].some((n) => !(Math.abs(pads[k][n] - r[n]) < 0.01))).map(([k]) => `${k}: ${['hl', 'hw', 'off', 'back'].map((n) => pads[k][n])}`).join('; ');
-  out.push({ name: "every helipad is on the roof it was made for", ok: !odd, why: odd }); return out;
+  const { HELIPAD_ROOFS } = await import('../../src/sites.js'), off = city.towns.city.helipads.filter((h) => { const b = HELIPAD_ROOFS[h.name], r = h.roof; return !r || !(Math.abs(r.y - b.y) < 0.01) || ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'].some((k) => !(Math.abs(r.box[k] - b[k]) < 0.01)); }).map((h) => `${h.name}: ${JSON.stringify({ y: h.roof?.y, ...h.roof?.box })}`);
+  out.push({ name: 'every helipad is on the roof it was made for', ok: !odd, why: odd }, { name: 'the pinned roofs are where the city has them', ok: !off.length, why: off.join('; ') }); return out;
 }
 // a part out to a .glb and in again (tools/models/made.mjs): as it was; then with what a 3D tool may do to it
 async function madeCase() {

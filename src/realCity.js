@@ -291,7 +291,7 @@ export class CityScenery extends CityBuilder {
     super(D.city, world.qName, {
       masts: (cfg.masts || []).map((m) => { const [x, z] = toLocal(D.meta, m.lat, m.lon); return { ...m, x, z }; }),
       hole: cfg.statue ? toLocal(D.meta, cfg.statue.lat, cfg.statue.lon) : null, // footprints there: drawn as a model
-      // rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof)
+      // rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof: the check of sites.js HELIPAD_ROOFS)
       helipads: (cfg.helipads || []).map((h) => { const [x, z] = toLocal(D.meta, h.lat, h.lon), L = h.look && toLocal(D.meta, h.look.lat, h.look.lon); return { ...h, x, z, look: L ? { x: L[0], z: L[1] } : null, roof: null }; }),
       water: D.meta.water ?? null, // (no building's ground under it: cityBuild.js aboveWater)
     });

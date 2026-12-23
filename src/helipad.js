@@ -3,8 +3,8 @@
 // Helicopters start on the first one (loc.city.helipads[0].start: 55 Water Street, by the harbour); the others are
 // places to land on.
 //
-// The roofs come from the building data (realCity.js finds the tallest flat roof at each configured point while the
-// skyline is built: h.roof = { y, box, P }), so the deck sits exactly on the roof the city draws. Those buildings
+// The roofs are pinned (sites.js HELIPAD_ROOFS; the suite partmodels holds them to the tallest flat roof the city's
+// builder finds at each point, h.roof), so every flight has the pads, whenever their buildings are made. Those buildings
 // have no damage key: destruction.js never knocks them down (and leaves them standing when a neighbour falls).
 //
 // Collision: the deck is triangles in a CollisionMesh (collide.js), one per pad: skids and hull points stand on it
@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { CollisionMesh } from './collide.js';
 import { glowTexture } from './materials.js';
 import { helipadModels } from './placeModels.js';
+import { HELIPAD_ROOFS } from './sites.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NET = 1.6; // safety net width beyond the deck edge
@@ -49,7 +50,7 @@ function netTexture() {
 // one pad: a stored model (tools/models/helipad.mjs) on its roof (u along the roof's long axis, w across it, y up), its collision mesh and solids
 class Pad {
   constructor(cfg, M) {
-    const R = cfg.roof, b = R.box;
+    const b = HELIPAD_ROOFS[cfg.name], R = b;
     this.name = cfg.name; this.start = !!cfg.start;
     this.ux = b.ux; this.uz = b.uz; // the roof's long axis
     const D = (this.D = M.D); // the deck's half size
@@ -83,11 +84,11 @@ class Pad {
 
 const shape = (pos, nor, col, uv) => { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['uv', uv, 2]]) g.setAttribute(k, new THREE.BufferAttribute(a, n)); g.computeBoundingSphere(); return g; };
 export class Helipads {
-  // cfgs: realCity.js CityScenery.helipads (each with .roof when its building was found)
+  // cfgs: realCity.js CityScenery.helipads
   constructor(world, cfgs) {
     this.w = world;
     const M = helipadModels();
-    this.pads = cfgs.filter((c) => c.roof?.box && M.pads[c.name]).map((c) => new Pad(c, M.pads[c.name]));
+    this.pads = cfgs.filter((c) => HELIPAD_ROOFS[c.name] && M.pads[c.name]).map((c) => new Pad(c, M.pads[c.name]));
     this.start = this.pads.find((p) => p.start) || null;
     this.cms = this.pads.map((p) => p.cm);
     this.buildMeshes(M.sock);

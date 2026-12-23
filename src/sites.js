@@ -26,6 +26,13 @@ export const WATER_SITES = {
   nyc: { x: -7374.9, z: 14452.4, yaw: 4.399152553401156 },
 };
 
+// New York's rooftop helipads (helipad.js): the roof each stands on: its height, its middle, the way its long side runs, half its length and width
+export const HELIPAD_ROOFS = {
+  '55 Water Street': { y: 211.375, cx: -5050.25, cz: 12890.6875, ux: 0.9567805413616636, uz: 0.29081092770334777, hl: 49.677918, hw: 25.466256 },
+  'One Penn Plaza': { y: 240.125, cx: -6689.543024, cz: 7586.06474, ux: 0.9986471377580314, uz: -0.051998983140938884, hl: 46.875917, hw: 12.394008 },
+  'Javits Federal Building': { y: 188.375, cx: -5417.622904, cz: 11488.875543, ux: -0.008403064652344153, uz: 0.9999646936289542, hl: 36.939347, hw: 22.313288 },
+};
+
 // The marina's patch, the ground its buildings leave clear (marina.js onMarina), as plain data: site, the marina's water
 // site (World.marinaSite: x, z, side, s (the way along the shore)); river: on a real river. null: no marina. F: the patch on
 // land (Marina.foot) in the marina's own frame (x along the shore, z out over the water): [x0, x1, z0, z1].

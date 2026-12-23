@@ -5708,9 +5708,6 @@
      "maps": [
       "nyc"
      ],
-     "needs": [
-      "lights"
-     ],
      "variants": [
       "plain"
      ]
