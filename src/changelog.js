@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.446.0', items: [
+    "The graphics test in Settings now checks each big part of the world by itself.",
+  ] },
   { v: '1.445.0', items: [
     "On Low and Medium, faraway trees and bridges and the tanks on rooftops are now simpler for your device to draw.",
   ] },

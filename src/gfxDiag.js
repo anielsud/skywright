@@ -6,7 +6,8 @@
 //
 // A pass holds the plane at two fixed poses (A: 150 m over Sixth Avenue; B: 35 m, street level). It WARMS UP at A until the
 // city is loaded (cityLoaded: the real signal, not a timing guess) or WARM_MAX_S. Then:
-//   - Low, High: the view as it is, and at half the pixels: what the quality costs, and how much of it is pixels.
+//   - Low, High: the view as it is, and at half the pixels: what the quality costs, and how much of it is pixels
+//     (Low also: LAYERS, the big layers hidden one at a time, as Medium).
 //     What only a restart changes (how many trees, how fine the walls' relief, the ground's grid, texture sizes) shows as
 //     the difference between the qualities less the features priced below;
 //   - Medium, Ultra: PRICES_M, PRICES, each toggling ONE feature.
@@ -40,14 +41,20 @@ const TREES = ['world.flora.group', 'canopy', 'world.flora.cover'], ROOFTOPS = [
    (false: bloom, the grade, the vignette and FXAA), screen (Layers.setScreen), rays (the sun's shafts put on: at noon the
    sun is behind these views, so they are priced by adding them), ground (Layers.setGround), look (Layers.setLook), relief */
 const HALF = ['1/2 px', { canvas: 0.5 }];
+/* (Low and Medium, the tablet's: the big layers one at a time, and hardly any pixels: what is left there is geometry and the
+   page. What a layer hides is drawn instead, so its row is the least it costs; and drawn frames stop at the screen's rate: a
+   row at ~16.7 ms says "at least this much") */
+const LAYERS = [['no near city', { hide: ['world.towns.city', ...ROOFTOPS] }], ['no far city', { hide: ['world.towns.city.far', 'farCity', 'farfield'] }],
+  ['no ground', { hide: ['world.layout.group', 'world.terrain', 'world.tiles.group', 'world.patch'] }], ['no bridges or raised roads', { hide: ['world.roadGroup.structures', 'world.layout.structures', 'world.towns.bridges', 'world.towns.landmarks'] }],
+  ['no water or sky', { hide: ['world.water', 'world.sky', 'world.clouds.mesh'] }], ['1/16 px', { canvas: 1 / 16 }]];
 const PRICES = [['no shadows', { shadows: false }], ["High's shadows", { shadows: 'high' }], ["Medium's shadows", { shadows: 'medium' }],
   ['no bloom, grade, FXAA', { post: false }], ['with sun shafts', { rays: true }],
   ['no paving', { ground: { pave: 0 } }], ['no sky light on walls', { look: { env: 0, glass: 0 } }], ['no wall relief', { relief: false }],
   ['no rooftop tanks and units', { hide: ROOFTOPS }], ['no trees or grass', { hide: TREES }], HALF];
 /* (Medium's own: it has no shadow map and no post-processing to turn off) */
 const PRICES_M = [['no wall relief', { relief: false }], ['no rooftop tanks and units', { hide: ROOFTOPS }], ['no trees or grass', { hide: TREES }], ['no cars', { hide: ['traffic.cars', 'traffic.signals'] }],
-  ['no people or signs', { hide: ['world.crowd.group', 'world.towns.signs'] }], ['no paving', { ground: { pave: 0 } }], ['no sky light on walls', { look: { env: 0, glass: 0 } }], HALF];
-const EXPS = { low: [HALF], medium: PRICES_M, high: [HALF], ultra: PRICES };
+  ['no people or signs', { hide: ['world.crowd.group', 'world.towns.signs'] }], HALF, ...LAYERS]; /* (paving and the walls' sky light: ~0 on the tablet, 1.443.0) */
+const EXPS = { low: [HALF, ['no trees or grass', { hide: TREES }], ...LAYERS], medium: PRICES_M, high: [HALF], ultra: PRICES };
 /* (a pose's rows after the warm-up: [id, set, base]: a baseline before, between every two and after) */
 function poseRows(pose, ex) {
   const out = [], b = () => [`${pose} base`, {}, true];
