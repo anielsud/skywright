@@ -1,27 +1,9 @@
-// Node suite: what the draw side sends only when it changed is sent when it did: a vehicle's part table from the parts its batches
-// say moved (acBatch.js B.moved, layers/vehicle.js partRow) against all of it read again, through its controls, gear and parts that
-// go; and a standard material's parameters (layers/traffic.js stdParams), a lamp's and a building's, the sea's numbers (layers/water.js), and what a layer shows (shown.js): nothing sent twice, each thing
+// Node suite: what the draw side sends only when it changed is sent when it did: a standard material's parameters (layers/traffic.js stdParams), a lamp's and a building's, the sea's numbers (layers/water.js), and what a layer shows (shown.js): nothing sent twice, each thing
 // read sent when it changes.
-export const nodeSuite = { files: ['src/acBatch.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/traffic.js', 'src/layout/runtime.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/water.js', 'src/gfx/layers/shown.js', 'src/airK.js', 'kern/record.h', 'tools/test/sendonce.js'], headless: true };
-export const cases = () => [{ id: 'parts', cost: 2 }, { id: 'materials', cost: 1 }, { id: 'water', cost: 1 }, { id: 'layers', cost: 1 }];
+export const nodeSuite = { files: ['src/gfx/layers/traffic.js', 'src/layout/runtime.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/water.js', 'src/gfx/layers/shown.js', 'src/airK.js', 'kern/record.h', 'tools/test/sendonce.js'], headless: true };
+export const cases = () => [{ id: 'materials', cost: 1 }, { id: 'water', cost: 1 }, { id: 'layers', cost: 1 }];
 export async function runCase(c) {
   const THREE = await import('three'), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
-  if (c.id === 'parts') {
-    const { batchAircraft, syncBatch } = await import('../../src/acBatch.js'), { partRow } = await import('../../src/gfx/layers/vehicle.js'), { mulberry32 } = await import('../../src/noise.js'), R = mulberry32(3);
-    /* (a tree of 60 meshes on 20 joints three deep, some mirrored) */
-    const root = new THREE.Group(), J = [], M = [], mats = [0xff0000, 0x00ff00, 0x222222].map((color, i) => new THREE.MeshStandardMaterial({ color, roughness: 0.3 + i * 0.2, transparent: i === 2, opacity: i === 2 ? 0.5 : 1 }));
-    for (let i = 0; i < 20; i++) { const g = new THREE.Group(); g.position.set(R() * 4, R() * 2, R() * 6); if (i % 5 === 4) g.scale.x = -1; (i % 3 ? J[i - 1] : root).add(g); J.push(g); }
-    for (let i = 0; i < 60; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1 + i % 4, 1, 1), mats[i % 3]); m.position.set(R(), R(), R()); J[i % 20].add(m); M.push(m); }
-    const B = batchAircraft({ root, parts: [] }), items = [], itemOf = new Map(); let row = 0; for (const batch of B.batches) { const it = { batch, base: row, ranges: batch._instanceInfo.map((_, id) => ({ id })) }; items.push(it); itemOf.set(batch, it); row += batch._instanceInfo.length; }
-    const b = { itemOf, tw: 64 * 4, table: new Float32Array(64 * 4 * 4 * Math.ceil(row / 64)) }, full = () => { const f = { itemOf, tw: b.tw, table: new Float32Array(b.table.length) }; for (const it of items) for (const r of it.ranges) partRow(f, it, r.id); return f.table; };
-    b.table.set(full()); for (const e of B.moved) e.told = false; B.moved.length = 0; let bad = 0, rows = 0, gone = 0; const n = B.entries.length;
-    for (let f = 0; f < 400; f++) {
-      root.position.set(f, 2, R()); root.rotation.set(R(), R(), R()); for (const j of [J[1], J[7]]) j.rotation.x += 0.1; if (R() < 0.1) J[(R() * 20) | 0].visible = R() < 0.5; if (R() < 0.05) J[(R() * 20) | 0].position.y += 0.3;
-      if (f % 90 === 89) { M[(f / 9) | 0].material = mats[0].clone(); gone++; } const whole = f % 50 === 0; syncBatch(B, whole);
-      const L = B.moved; for (const e of L) { e.told = false; partRow(b, itemOf.get(e.batch), e.id); } rows += L.length; L.length = 0; const w = full(); for (let k = 0; k < w.length; k++) if (w[k] !== b.table[k]) { bad++; break; }
-    }
-    ok('the table from the parts that moved is the table read whole, every frame', !bad && n === 60, `${bad} of 400 frames, ${n} parts`); ok('only the parts that moved', rows > 800 && rows < 400 * 30, `${(rows / 400).toFixed(1)} a frame of ${n}`); ok('a part that goes leaves an empty row', B.entries.length === n - gone, `${B.entries.length} left`);
-  }
   if (c.id === 'materials') {
     const { stdParams } = await import('../../src/gfx/layers/traffic.js'); let sends = 0; const gfx = { setState() { sends++; }, setTexture() { sends++; } }, sent = new Map(), was = new Map(); let ready = true;
     const kit = { gfx, sentOf: () => sent, bind(mi, name, t) { if (!ready) return false; const k = t.id + ':' + t.version; if (sent.get(name) !== k) { sent.set(name, k); sends++; } return true; }, set(mi, L) { for (const [k, v] of L) { const s = v.join(); if (was.get(k) !== s) { was.set(k, s); sends++; } } } };

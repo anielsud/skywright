@@ -1,14 +1,15 @@
 // Runtime aircraft: rigid-body flight model built from parts, ground contact, damage & break-up.
 import * as THREE from 'three';
 import { simplifyGeometry } from '../../../src/meshSimplify.js';
-import { batchAircraft, syncBatch, unbatchAircraft } from '../../../src/acBatch.js';
+import { batchAircraft, unbatchAircraft } from '../../../src/acBatch.js';
+import { syncBatch, updateDetail } from './craft.js';
 import { prepInterior } from '../../../src/interiorDraws.js';
 import { PARTS, partInfo } from '../../../src/parts.js';
 import { partMatrix, partScale, partMass, partHp, subtree, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from '../../../src/design.js';
 import { M } from '../../../src/materials.js';
 import { clamp, lerp } from '../../../src/noise.js';
 import { keepHeatPatch } from '../../../src/sonic.js';
-import { assemble, updateDetail, mergeStatic } from '../../../src/planeDetail.js';
+import { assemble, mergeStatic } from '../../../src/planeDetail.js';
 import { groundUnder, groundAtPoint } from './collide.js';
 import { detectBike, bikeSteer, bikeAssist } from './bike.js';
 import { buildStations, showStation } from '../../../src/stations.js';

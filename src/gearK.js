@@ -40,7 +40,7 @@ function postsK(s, color) { const E = mod(); E.areset(); return read(E, E.posts(
 
 
 // A landing leg: a tree the flight moves. userData.strut (origin: its top), .wheels (at y = -len: aircraft.js moves it with the spring and spins its children), .wheelsFixed (fork,
-// axle, piston and spat: they follow the wheel without spinning, planeDetail.js updateDetail), .steer, .gearLeg { opts, into: the leg's own group, wheelsFixed, wheels }
+// axle, piston and spat: they follow the wheel without spinning, kern/craft.h), .steer, .gearLeg { opts, into: the leg's own group, wheelsFixed, wheels }
 export function gearLegDetailed(o) {
   const g = new THREE.Group(), strut = new THREE.Group(), wheels = new THREE.Group(), fixed = new THREE.Group(), leg = new THREE.Group(); wheels.position.y = fixed.position.y = -o.len;
   strut.add(leg); if (!o.bogie) strut.add(fixed); strut.add(wheels); g.add(strut); const u = g.userData; u.strut = strut; u.wheels = wheels; u.steer = !!o.steer; if (!o.bogie) u.wheelsFixed = fixed; u.gearLeg = { opts: o, into: [leg, fixed, wheels] };

@@ -40,7 +40,7 @@ struct Craft {
     for (int i = 0; i < nD; i++) {
       Drv& d = D[i]; double* k = d.k; if (!live(d.part)) continue;
       switch (d.kind) {
-        case D_SURF: euler(d.node, 0, mix(N[d.node].e.x, f[d.at], lo(1, dt * 12))); break;
+        case D_SURF: euler(d.node, 0, k[0] != 0 ? f[d.at] : mix(N[d.node].e.x, f[d.at], lo(1, dt * 12))); break; // (k: at once)
         case D_PROP: { // (n: its blades, in kids; k: how far it has turned; how clear its disc is)
           const Eng& e = *(const Eng*)(f + d.at); const int t = (int)e.type; const bool rotor = t == 4 || t == 5; const double rps = t == 0 ? e.rpm / 60 : t == 4 ? e.rpm / 300 * e.spoolT : t == 5 ? e.rpm / 60 * e.spoolT : 0;
           k[0] += rps * Movers::TURN_ * dt * e.spinDir * (e.electric != 0 ? 0.3 : 1); euler(d.node, 2, k[0]); const double fast = rotor ? clampd(e.spoolT * 1.2 - 0.2, 0, 1) : clampd((e.rpm - 500) / 1200, 0, 1);

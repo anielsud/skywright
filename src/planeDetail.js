@@ -1,7 +1,7 @@
 // What a vehicle's parts become once they are together: their skins joined (skinBlend.js), everything that joins them up or stands on them added (fillets, pylons,
 // landing gear, aerials, a car's axles: fitK.js, kern/fit.cpp), other parts kept out of its cabins (interior.js), its crew seated, its livery put on. All of it is cosmetic: the
-// physics reads partInfo(), which never sees any of this. Also here: how much of it shows from how far, its meshes merged for flight, the per-frame visual hook
-// (doors, slats, spoilers, gear forks) and the hangar's control-surface preview.
+// physics reads partInfo(), which never sees any of this. Also here: how much of it shows from how far, its meshes merged for flight, the crew at the controls
+// (updateCrew) and the hangar's control-surface preview.
 import * as THREE from 'three';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix, partScale, scaleSurface } from './design.js';
@@ -14,8 +14,9 @@ import { POD, fitK } from './fitK.js';
 import { addCrew } from './crew.js';
 import { crewLodGeos, CREW_LOD_ERR } from './crewLod.js';
 import { keepOutGen } from './interior.js';
-import { bikeSync, wireRiders, riderInput } from './bikeParts.js';
-import { RAMJET } from './supersonicParts.js';
+import { CraftK } from './craftK.js';
+import { Surf, stub } from './flightK.js';
+import { wireRiders, riderInput } from './bikeParts.js';
 
 // world-space geometry -> local space of obj (flipping the winding back for mirrored parts)
 function toLocal(geo, obj) {
@@ -69,7 +70,7 @@ export function setCrewView(h, tier) { VIEW.h = h || 800; VIEW.low = tier === 'l
 // simplification: a strap a millimetre or two over the vest may go under it, but only by a fraction of a pixel.)
 //
 // Posing follows its own opt-in (crewDetail({ pose: true }): every vehicle, ours too since #469; crewPose, from
-// updateDetail before the frame is drawn, with the camera of the frame before): a vehicle off screen, or past where its
+// updateCrew before the frame is drawn, with the camera of the frame before): a vehicle off screen, or past where its
 // people are hidden, isn't posed at all (the pose waits where it was; margins all round, so it's posed again before it
 // can be seen); one whose people are small on screen (under POSE_FAR.px pixels a metre, a person under about 40 px tall;
 // on Low under 40 px a metre, about 70 px tall) is posed POSE_FAR.hz times a second, each time with all the time since
@@ -242,7 +243,7 @@ function specificForce(ac, dt) {
 function crewForce(r, gW) { if (!gW) return null; r.root.getWorldQuaternion(_gq).invert(); return gW.clone().applyQuaternion(_gq); }
 
 // ---------- per-frame visual hook (flight and remote planes) ----------
-// The crew at the controls (called by Aircraft.updateVisuals, and by updateDetail).
+// The crew at the controls (each visual frame, once the pieces they hold are where they should be).
 export function updateCrew(ac, dt) {
   const D = ac.root.userData.detail; if (!D) return false; let crewMoving = false;
   const gW = specificForce(ac, dt); // (what the seat pushes the crew with, world frame, in g: they sway against it)
@@ -254,30 +255,6 @@ export function updateCrew(ac, dt) {
   }
   return crewMoving;
 }
-// The hangar's preview: gear doors follow gearT, slats ride out with the flaps, spoilers rise with roll (on the wing whose
-// aileron goes up) and on the ground after landing, gear forks follow the wheels. (In flight kern/craft.h does this.)
-export function updateDetail(ac, dt) {
-  const D = ac.root.userData.detail; if (!D) return;
-  for (const dd of D.doors) setDoors(dd, ac.gearT);
-  const k = Math.min(1, dt * 4), spd = ac.v?.length?.() || 0;
-  bikeSync(ac); // bike forks steer and slide, swingarms swing (before the riders reach for the bars)
-  const crewMoving = updateCrew(ac, dt);
-  const ground = ac.onGround && (ac.ctl.throttle || 0) < 0.1 && spd > 6 ? 1 : 0;
-  for (const p of ac.parts) {
-    if (!p.alive) continue;
-    const u = p.obj.userData;
-    if (u.wheelsFixed && u.wheels) { u.wheelsFixed.position.copy(u.wheels.position); u.wheelsFixed.rotation.y = u.wheels.rotation.y; }
-    if (u.spike) u.spike.position.z = RAMJET.spikeTravel * smooth(clamp(((ac.mach || 0) - 1.6) / 1.6, 0, 1)); // inlet spike: locked forward to Mach 1.6, fully back by 3.2
-    if (u.slats) { const t = ac.flaps > 0 ? 1 : 0; for (const s of u.slats) { s.t = lerp(s.t || 0, t, k * 0.6); s.obj.position.set(0, -0.022 * s.chord * s.t, -0.05 * s.chord * s.t); } }
-    if (u.spoilers) {
-      const ail = p.surfaces.find((s) => s.role === 'aileron'), roll = ail ? Math.max(0, -ail.delta) * 1.6 : 0, tgt = Math.max(ground * 0.9, roll);
-      for (const s of u.spoilers) s.obj.rotation.x = lerp(s.obj.rotation.x, -tgt, k * 2);
-    }
-  }
-  D.rig?.update(); // suspension links follow the wheels (carRig.js)
-  return crewMoving;
-}
-
 // ---------- hangar: control-surface preview ----------
 // Mirrors Aircraft's control mixing so the hangar can move the surfaces like a pre-flight control check:
 // arrow keys / WASD = stick, Q/E = rudder, F = flaps. A short automatic check plays when a plane is loaded.
@@ -305,15 +282,18 @@ export class ControlPreview {
       const surfaces = [];
       info.surfaces.forEach((s0, si) => {
         const s = scaleSurface(s0, partScale(p)), pos = V(...s.pos).applyMatrix4(m), n = V(...s.n).transformDirection(m);
-        const r = pos.clone().sub(com), t = r.cross(n), tn = t.length(), sv = { role: s.role, flaps: !!d.wing?.flaps, obj: ctrl.find((c) => c.strip === si)?.obj, mix: { pitch: 0, roll: 0, yaw: 0 }, delta: 0 };
-        if (!(tn < 0.05 || s.role === 'fixed' || s.role === 'flap')) { t.divideScalar(tn); sv.mix = { pitch: t.x, yaw: -t.y, roll: -t.z }; for (const k in maxs) maxs[k] = Math.max(maxs[k], Math.abs(sv.mix[k])); }
+        const r = pos.clone().sub(com), t = r.cross(n), tn = t.length(), sv = new Surf({ role: s.role, flaps: !!d.wing?.flaps, ctrlObj: ctrl.find((c) => c.strip === si)?.obj, want: { pitch: 0, roll: 0, yaw: 0 }, delta: 0 });
+        if (!(tn < 0.05 || s.role === 'fixed' || s.role === 'flap')) { t.divideScalar(tn); sv.want = { pitch: t.x, yaw: -t.y, roll: -t.z }; for (const k in maxs) maxs[k] = Math.max(maxs[k], Math.abs(sv.want[k])); }
         surfaces.push(sv); this.surfs.push(sv);
       });
-      this.parts.push({ obj, surfaces, alive: true });
+      this.parts.push({ obj, surfaces, alive: true, p, d });
     });
-    for (const s of this.surfs) for (const k in maxs) { s.mix[k] /= maxs[k]; if (Math.abs(s.mix[k]) < 0.12) s.mix[k] = 0; }
-    this.objs = objs; this.root = objs.find(Boolean)?.parent;
+    for (const s of this.surfs) for (const k in maxs) { s.want[k] /= maxs[k]; if (Math.abs(s.want[k]) < 0.12) s.want[k] = 0; }
+    this.objs = objs; this.root = objs.find(Boolean)?.parent; this.ac = this.root ? stub({ root: this.root, parts: this.parts, batch: null, gearT: 1, ctl: { throttle: 1 }, onGround: false, v: null, flaps: 0, crewSteer: 0 }) : null; this._craft = null;
   }
+  // its tree of pieces, as in flight (craftK.js), over the batches the hangar draws it with (null: its meshes draw themselves); made again when those are
+  batched(batch) { if (this.ac) this.ac.batch = batch; this._craft = null; }
+  get craft() { return (this._craft ||= this.ac && new CraftK(this.ac)); }
   playCheck() { this.demo = 0.001; this.moving = true; }
   // returns true while anything is still moving (the hangar renders on demand)
   update(dt) {
@@ -330,15 +310,12 @@ export class ControlPreview {
     for (const a of ['pitch', 'roll', 'yaw']) { c[a] = lerp(c[a], tgt[a], k); if (Math.abs(c[a] - tgt[a]) > 0.002) moving = true; }
     const flapDefl = [0, 0.18, 0.35, 0.6][flaps];
     for (const s of this.surfs) {
-      const want = clamp(c.pitch * s.mix.pitch + c.roll * s.mix.roll + c.yaw * s.mix.yaw, -1, 1) * 0.38 + (s.role === 'flap' && s.flaps ? flapDefl : 0);
+      const want = clamp(c.pitch * s.want.pitch + c.roll * s.want.roll + c.yaw * s.want.yaw, -1, 1) * 0.38 + (s.role === 'flap' && s.flaps ? flapDefl : 0);
       s.delta = lerp(s.delta, want, k);
       if (Math.abs(s.delta - want) > 0.002) moving = true;
-      if (s.obj) s.obj.rotation.x = s.delta;
     }
-    // slats and spoilers through the same hook as in flight
-    if (this.root) {
-      const fake = { root: this.root, gearT: 1, ctl: { throttle: 1, pitch: c.pitch, roll: c.roll, yaw: c.yaw }, onGround: false, v: null, flaps, parts: this.parts, crewSteer: -(c.roll + c.yaw) * 1.2 };
-      if (updateDetail(fake, dt)) moving = true; // the crew follows the stick / wheel
+    if (this.ac) { // (the crew follows the stick / wheel)
+      const a = this.ac; Object.assign(a.ctl, c); a.flaps = flaps; a.crewSteer = -(c.roll + c.yaw) * 1.2; this.craft.step(dt); if (updateCrew(a, dt)) moving = true; this.craft.all();
     }
     const was = this.moving; this.moving = moving;
     return moving || was;

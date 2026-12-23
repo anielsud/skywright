@@ -267,7 +267,7 @@ export function batchAircraft(ac) {
     let b = buckets.get(k2); if (!b) buckets.set(k2, (b = { mat: p.mat, mode: p.mode, list: [], cast: false, recv: false, mask: o.layers.mask, inner: sh && !!o.userData.innerShadow }));
     b.cast ||= o.castShadow; b.recv ||= o.receiveShadow; b.list.push(x);
   }
-  const B = { root, batches: [], entries: [], moved: [], draws: 0, meshes: 0, owned: [...new Set([...U.values()].filter((m) => !U.has(m)).concat(made))] };
+  const B = { root, batches: [], entries: [], draws: 0, meshes: 0, owned: [...new Set([...U.values()].filter((m) => !U.has(m)).concat(made))] };
   for (const b of buckets.values()) {
     // (one mesh batched too: not a draw saved, but its program the batched one, shared with the rest, not a program of its own, #474)
     const mats = new Set(b.list.map((x) => x.mat)), per = mats.size > 1 ? b.mode : 'none';
@@ -296,41 +296,19 @@ export function batchAircraft(ac) {
     }
     root.add(batch); B.batches.push(batch); B.draws++; B.meshes += b.list.length;
   }
-  syncBatch(B);
+  fill(B);
   return B;
 }
 
-// Each visual frame, after the plane's own animation: poses and visibility into the batch, evictions.
-// (#469: a part unchanged for STILL looks is looked at every 4th frame, staggered, till it changes again; most of a plane
-// never moves on it. full: every part now, as after a part has broken off)
-const STILL = 30;
-// (B.moved: the parts whose pose or visibility changed since its drawer last took them, src/gfx/layers/vehicle.js; each once)
-const tell = (B, e) => { if (!e.told) { e.told = true; B.moved.push(e); } };
-// B's entry k: gone from under the root, or its material or shape changed underneath: it draws itself again
+// B's entry k: gone from under the root, or its material or shape changed underneath: it draws itself again (craftK.js asks)
 export function evict(B, k) {
   const E = B.entries, e = E[k], o = e.o; if (o.material === e.mat && o.geometry === e.geo && o.geometry.attributes.position.version === e.ver) { let q = o; while (q && q !== B.root) q = q.parent; if (q) return false; }
-  e.batch.setVisibleAt(e.id, false); tell(B, e); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
+  e.batch.setVisibleAt(e.id, false); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
 }
-export function syncBatch(B, full = false) {
-  if (!B) return;
-  const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert(); (B.at ||= new Float64Array(16)).set(root.matrixWorld.elements); /* (at: where the root was: everything under it stands so) */
-  const E = B.entries, fr = (B.frame = (B.frame || 0) + 1);
-  for (let k = E.length - 1; k >= 0; k--) {
-    const e = E[k], o = e.o;
-    if (!full && e.still > STILL && (k + fr) & 3) continue;
-    if (evict(B, k)) continue;
-    let vis = true; for (let q = o; q !== root; q = q.parent) if (!q.visible) vis = false;
-    // (only what changed: each write marks the batch's whole matrix texture for upload, and most of a plane never moves
-    // on it, #469; a pose within 1e-6 of the last kept)
-    let moved = vis !== e.vis; if (moved) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); }
-    if (vis) {
-      _m.multiplyMatrices(_inv, o.matrixWorld); if (e.flip) _m.multiply(FLIP);
-      const a = _m.elements, l = (e.last ??= new Float32Array(16).fill(NaN)); let same = true;
-      for (let i = 0; i < 16; i++) if (!(Math.abs(a[i] - l[i]) <= 1e-6)) { same = false; break; }
-      if (!same) { l.set(a); e.batch.setMatrixAt(e.id, _m); moved = true; }
-    }
-    if (moved) tell(B, e); e.still = moved ? 0 : (e.still || 0) + 1;
-  }
+// the batches' own matrices and what shows, from where the meshes stand now (what a layer is made from; each frame's are craftK.js's)
+export function fill(B) {
+  const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
+  for (const e of B.entries) { let vis = true; for (let q = e.o; q && q !== root; q = q.parent) if (!q.visible) vis = false; e.batch.setVisibleAt(e.id, vis); if (!vis) continue; _m.multiplyMatrices(_inv, e.o.matrixWorld); if (e.flip) _m.multiply(FLIP); e.batch.setMatrixAt(e.id, _m); }
 }
 
 export function unbatchAircraft(B) {

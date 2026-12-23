@@ -333,7 +333,7 @@ registerLayer({
   async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = { root: ctx.hangar.designGroup, batch: null }; },
   update(ctx, { camera }) {
     const t0 = performance.now(), V = ctx.veh, H = ctx.hangar;
-    ctx.ac.root = H.designGroup; ctx.ac.batch = H.batch || null;
+    ctx.ac.root = H.designGroup; ctx.ac.batch = H.batch || null; ctx.ac.craft = H.batch ? H.preview.craft : null;
     const opt = (ctx.opt ||= { on: true, sig: null }); opt.sig = H.objs || null; /* (what the hangar built last: its meshes looked for again when it changes) */
     opt.light = keyFalloff(H); /* (read when the records are made: a rebuild) */
     drawVehicle(ctx, ctx.ac, camera, opt);

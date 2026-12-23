@@ -16,7 +16,7 @@ def({ id: 'fus_chine', cat: 'fuselage', name: 'Chined Body', desc: 'Long blended
 
 // ---------- Spike Ramjet ----------
 // Local: the inlet lip at z = 0, the nacelle back to the ejector at z = L. The spike (userData.spike) pokes out in front;
-// planeDetail.updateDetail slides it aft with the Mach number (locked forward below Mach 1.6, fully back by 3.2).
+// kern/craft.h slides it aft with the Mach number (locked forward below Mach 1.6, fully back by 3.2).
 const RJ = { L: 15.5, R: 1.2, spikeTravel: 0.66, fanZ: 2.0, nozZ: 13.6 };
 export const RAMJET = RJ;
 def({ id: 'e_ramjet', cat: 'engine', name: 'Spike Ramjet', desc: 'Turbo-ramjet with an inlet spike. Pushes harder the faster you go, up to about Mach 3, and breathes very high. Full throttle for the afterburner.', mass: 2800, hp: 4000, color: 0x3a3e46, frontal: 0.4, // (the inlet swallows most of the front)

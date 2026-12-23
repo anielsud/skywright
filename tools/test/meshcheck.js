@@ -10,7 +10,7 @@
 // Everything is visual only; it never touches physics.
 import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
-import { poseBikeWheel } from '../../src/bikeParts.js';
+import { poseBikeWheel } from '../models/bikePose.mjs';
 import { newPart, mirroredOf } from '../../src/design.js';
 import { partInfo, riseAt } from '../../src/parts.js';
 import { buildDesign, placePart } from '../../src/hangar.js';

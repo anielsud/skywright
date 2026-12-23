@@ -2,8 +2,8 @@
 // wheels on a monoshock, two engines. They register into PARTS like parts.js's own (same fields, same
 // build(color, { detail }) contract), so the hangar, physics and save codes treat them like any other part. Physics:
 // the wheels are ordinary car wheels (one ray each, straight down from the part's origin); two of them in line on the
-// centreline make the vehicle a bike (bike.js). Visual: the wheel parts carry their own moving rig (poseBikeWheel below,
-// run from planeDetail.updateDetail): the fork turns about its raked steering head and its lower legs slide up the
+// centreline make the vehicle a bike (bike.js). Visual: the wheel parts carry their own moving rig (kern/craft.h moves
+// it): the fork turns about its raked steering head and its lower legs slide up the
 // outer tubes as the wheel rises; the swingarm swings about its pivot and the shock squeezes. Their mounts (steering
 // stem, swingarm pivot, shock top, engine and exhaust hangers) are feet that kern/fittings.h carries to whatever the kid
 // bolted them under, so a bike built from any parts holds together. The rider is crew.js's ('bars' seats).
@@ -16,14 +16,12 @@ import { anod, rubber } from './partMaterials.js';
 // ---------- geometry helpers ----------
 export const xCyl = (r, x0, x1, y = 0, z = 0, segs = 16) => { const g = new THREE.CylinderGeometry(r, r, Math.abs(x1 - x0), segs); g.rotateZ(Math.PI / 2); g.translate((x0 + x1) / 2, y, z); return g; };
 export const box = (sx, sy, sz, x, y, z) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); return g; };
-// group g placed at `from`, its +Y pointing at `to`
 export const _up = V(0, 1, 0);
-function aim(g, from, to) { g.position.copy(from); const d = to.clone().sub(from); const L = d.length(); if (L > 1e-6) g.quaternion.setFromUnitVectors(_up, d.divideScalar(L)); return L; }
 
 // ---------- wheels ----------
 
 // ---------- the front wheel: telescopic fork that steers ----------
-export const _qs = new THREE.Quaternion(), _z = V(0, 0, 1);
+export const _z = V(0, 0, 1);
 
 // ---------- the rear wheel: swingarm on a monoshock ----------
 
@@ -58,29 +56,6 @@ def({ id: 'b_single', cat: 'bike', name: 'Dirt Bike Engine', desc: 'Big single-c
 def({ id: 'b_four', cat: 'bike', name: 'Sport Bike Engine', desc: 'Screaming four-cylinder racing engine. Very fast!', mass: 60, hp: 900, color: 0x2b2d31,
   engine: { type: 'drive', thrust: 2700, vmax: 70, sound: 'sportbike', idleRpm: 1300, maxRpm: 2700, cyl: 4 } });
 
-// ---------- per frame (planeDetail.updateDetail): every bike wheel follows its physics wheel ----------
-// ac: the Aircraft (or the hangar's preview stand-in, which has no wheels moving: then the fork just follows the stick)
-// one wheel part (its userData) posed: st { comp, steer, spin } in the part's units
-const _ca = V(), _cb = V(), _cd = V();
-export function poseBikeWheel(u, st) {
-  const k = u.bike;
-  if (u.bikeWheel === 'front') { // the fork: turned about its raked stem, the lower legs slid up it
-    k.steer.quaternion.copy(k.rakeQ).multiply(_qs.setFromAxisAngle(_up, st.steer)); k.slide.position.set(0, -k.Lf + Math.max(0, st.comp) / k.ca, 0); k.spin.rotation.x = st.spin; return;
-  }
-  // the swingarm swung to the axle's height, the shock between its lug and its top mount
-  const dy = -k.len + Math.max(0, st.comp) - k.py, dz = Math.sqrt(Math.max(1e-6, k.La * k.La - dy * dy)); k.arm.quaternion.setFromUnitVectors(_z, _cd.set(0, dy, dz).normalize()); k.spin.rotation.x = st.spin;
-  k.arm.updateMatrix(); const B = _cb.copy(k.lug).applyMatrix4(k.arm.matrix);
-  const L = aim(k.body, k.top, B); aim(k.shaft, B, k.top); aim(k.spring, k.top, B); k.spring.position.addScaledVector(_ca.copy(B).sub(k.top).normalize(), k.bL * 0.25 + 0.009);
-  k.spring.scale.set(1, Math.max(0.3, (L - k.bL * 0.25 - 0.03 - 0.018) / k.sL), 1);
-}
-export function bikeSync(ac) {
-  for (const p of ac.parts) {
-    const u = p.obj?.userData; if (!p.alive || !u?.bike) continue;
-    const px = u.wheels, d = PARTS[p.p?.id ?? '']?.gear;
-    if (d && p.gear) poseBikeWheel(u, { comp: px.position.y + d.len, steer: px.rotation.y, spin: px.children[0]?.rotation.x || 0 });
-    else poseBikeWheel(u, { comp: 0, steer: u.bikeWheel === 'front' ? clamp(-(ac.crewSteer || 0) * 0.3, -0.5, 0.5) : 0, spin: 0 });
-  }
-}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------- riders (crew.js 'bars' seats) ----------

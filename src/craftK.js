@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { block, field, nth } from './flightK.js';
 import { PARTS } from './parts.js';
 import { RAMJET } from './supersonicParts.js';
-import { evict } from './acBatch.js';
+import { evict, fill } from './acBatch.js';
 
 const SURF = 0, PROP = 1, FAN = 2, STRUT = 3, WHEEL = 4, FIXED = 5, SPIKE = 6, SLAT = 7, SPOIL = 8, DOOR = 9, WELL = 10, MOTOR = 11, FORK = 12, ARM = 13, AXLE = 14; // (kern/craft.h D_*)
 const TURN_E = 1, WHOLE = 2, TURN_Z = 3, OWN = 4, ROW = 40, MAT = 16; // (OWN: seen or not is its drive's to say; a node there: ROW doubles, its place, angles, quaternion and size first, then whole numbers, its matrix from MAT)
@@ -29,7 +29,7 @@ export class CraftK {
     const euler = (o) => { const r = o.rotation.order; if (r !== 'XYZ' && r !== 'ZYX') throw new Error(`craft: turned ${r}`); how[at(o)] = r === 'XYZ' ? TURN_E : TURN_Z; }, list = (A) => { const k = kids.length; for (const o of A) { euler(o); kids.push(at(o)); } return [k, A.length]; }, live = ac.parts.filter((p) => p.alive), detail = root.userData.detail;
     this.discs = []; this.folds = [];
     for (const p of live) {
-      for (const s of p.surfaces) if (s.ctrlObj) { euler(s.ctrlObj); drive(SURF, s.ctrlObj, field(s, 'surf', 'defl'), p); }
+      for (const s of p.surfaces) if (s.ctrlObj) { euler(s.ctrlObj); drive(SURF, s.ctrlObj, field(s, 'surf', 'defl'), p, [], [ac.counts ? 0 : 1]); }
       const e = p.engine, g = p.gear; if (e?.prop) { const { spinner } = e.prop.userData; euler(spinner); for (const b of spinner.children) own[at(b)] = 1; this.discs.push([drive(PROP, spinner, e._o, p, list([...spinner.children]), [e.angle]), e.discMat]); }
       if (e?.fan) { euler(e.fan); drive(FAN, e.fan, e._o, p); }
       if (g?.retract && g.strut) { euler(g.strut); own[at(g.strut)] = 1; drive(STRUT, g.strut, 0, p, [g.fold.axis === 'x' ? 0 : 2], [g.fold.sign]); this.folds.push(p); }
@@ -62,7 +62,7 @@ export class CraftK {
       this.m = E.halloc(48 + kids.length * 4 + nN) >>> 0; this.kids = this.m + 48; this.see = this.kids + kids.length * 4; new Int32Array(E.memory.buffer, this.kids, kids.length).set(kids);
       this.N = E.craftAt(C, 0, 0) >>> 0; this.k = this.discs.map(([i]) => E.craftAt(C, 3, i) >>> 0); spent.register(this, { E, C, m: this.m });
     });
-    this.up = up.map((u) => (u < 0 ? null : N[u])); this.t = 0; this.look = 0; this.T = 0; this.changed = 0; this.listen(); root.updateMatrixWorld = (force) => (force ? this.all() : this.walk());
+    this.up = up.map((u) => (u < 0 ? null : N[u])); this.t = 0; this.look = 0; this.T = 0; this.changed = 0; this.listen(); if (ac.counts) root.updateMatrixWorld = (force) => (force ? this.all() : this.walk()); // (not a stand-in's, the hangar's: its Object3Ds are all told each time, they're picked and measured)
   }
   // its memory, as it is now (the module's can grow at any call)
   get f() { const b = this.E.memory.buffer; if (this.buf !== b) { this.buf = b; this.D = new Float64Array(b); this.I = new Int32Array(b); this.B = new Uint8Array(b); } return this.D; }
@@ -110,5 +110,5 @@ export class CraftK {
   }
   table() { this.changed = 0; return new Float32Array(this.E.memory.buffer, this.T, this.floats); }
   // the batches' own matrices brought up to date (a layer about to be made from them)
-  settle() { this.all(); const m = new THREE.Matrix4(), v = new THREE.Matrix4().copy(this.root.matrixWorld).invert(); for (const e of this.ac.batch?.entries || []) { let on = true; for (let q = e.o; q && q !== this.root; q = q.parent) on &&= q.visible; e.batch.setVisibleAt(e.id, on); if (!on) continue; m.multiplyMatrices(v, e.o.matrixWorld); if (e.flip) for (let k = 0; k < 3; k++) m.elements[k] = -m.elements[k]; e.batch.setMatrixAt(e.id, m); } }
+  settle() { this.all(); if (this.ac.batch) fill(this.ac.batch); }
 }
