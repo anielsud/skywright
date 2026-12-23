@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
-export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/parkModels.js', 'src/stuntKit.js', 'src/stuntPark.js', 'src/evelJump.js', 'src/waterPark.js', 'src/collide.js', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntKit.js', 'src/stuntPark.js', 'src/evelJump.js', 'src/waterPark.js', 'src/collide.js', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -25,13 +25,32 @@ async function hangarCase() {
 }
 // the stunt and water parks and the canyon jump: their meshes, what you can drive on, their boost pads and what drives them
 async function parksCase() {
-  const { PARKS } = await import('../models/parks/index.mjs'), { parkIds, parkModel, parksReady } = await import('../../src/parkModels.js'); await parksReady();
+  const { PARKS } = await import('../models/parks/index.mjs'), { parkIds, parkModel, placesReady } = await import('../../src/placeModels.js'); await placesReady();
   const a = parkIds().sort().join(), b = Object.keys(PARKS).sort().join(), out = [{ name: 'every park has its model', ok: a === b, why: a === b ? '' : `${a} / ${b}` }];
   for (const id of a === b ? Object.keys(PARKS) : []) {
     const { mesh, ...A } = PARKS[id]().model(), { meshes, coll, ...B } = parkModel(id), M = { ...meshes(), ...meshes('chute') }; B.coll = coll(); let w = apart(Object.keys(mesh).sort(), Object.keys(M).sort(), 'meshes');
     for (const k of Object.keys(A)) w ||= apart(ArrayBuffer.isView(A[k]) ? A[k] : JSON.parse(JSON.stringify(A[k])), B[k], k); for (const k in mesh) w ||= apart(all(mesh[k]), all(M[k]), k);
     out.push({ name: `${id}: the model is what tools/models/parks makes`, ok: !w, why: w || `${Object.keys(mesh).length} meshes, ${B.coll.length / 20} triangles to drive on` });
   }
+  return out;
+}
+// the airport and the launch complex: each corner of each shape, the signs, the lamps, what is solid
+const placeCase = (made) => {
+  /* (kept in whole steps: a half may round either way on another machine, so one step apart is the same; not the atlas cell and seed) */
+  const near = (a, b) => { for (const k of ['pos', 'nor', 'uv', 'col', 'atl']) { const x = a[k], y = b[k]; if (x.length !== y?.length) return `${k}: ${x.length} long / ${y?.length}`; if (x instanceof Float32Array) { const w = apart(x, y, k); if (w) return w; } else for (let i = 0; i < x.length; i++) if (Math.abs(x[i] - y[i]) > (k === 'atl' && i % 4 !== 2 ? 0 : 1)) return `${k}[${i}] ${x[i]} / ${y[i]}`; } return ''; };
+  const sh = ({ idx, ...a }) => Object.fromEntries(Object.entries(a).map(([k, v]) => { const n = a.pos.length / 3, z = v.length / n, o = new v.constructor(idx.length * z); idx.forEach((j, i) => { for (let c = 0; c < z; c++) o[i * z + c] = v[j * z + c]; }); return [k, o]; }));
+  const flat = (v, L) => (v === null || typeof v !== 'object' || ArrayBuffer.isView(v) ? v : v.idx ? `shape ${L.push(sh(v))}` : Array.isArray(v) ? v.map((x) => flat(x, L)) : Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, flat(x, L)])));
+  return made.map(([name, a, b, by, count]) => { const L = [], M = [], w = apart(flat(a, L), flat(b, M), name) || L.map((s, i) => near(s, M[i])).find(Boolean); return { name: `${name}: the model is what tools/models/${by}.mjs makes`, ok: !w, why: w || `${count / 3} triangles` }; });
+};
+async function airportCase() {
+  const { airport, launchPieces } = await import('../models/airport.mjs'), P = await import('../../src/placeModels.js'); await P.placesReady(); const A = airport(), L = launchPieces();
+  return placeCase([['the airport', A, P.airportModel(), 'airport', A.near.idx.length], ['the launch complex', L, P.launchPieces(), 'airport', L.reduce((n, p) => n + p.shape.idx.length, 0)]]);
+}
+// the marinas' docks; the sites they were made for; the Colorado as the landing has it, against the real one
+async function marinaCase() {
+  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../../src/placeModels.js'), { pinnedMarina } = await import('../../src/marina.js'); await P.placesReady(); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
+  const odd = ['islands', 'lauterbrunnen', 'nyc'].map((id) => [id, pinnedMarina(id)]).filter(([, s]) => s.len !== M.harbour.pier.len || s.channel !== 450 || s.side !== -1).map(([id]) => id); out.push({ name: 'every pinned harbour has the room its docks take', ok: !odd.length, why: odd.join() });
+  const { worldAt } = await import('./node/world.mjs'), m = (await worldAt('canyon')).world.marina, far = Math.max(...RIVER.map(([x, y]) => Math.abs(m.water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
   return out;
 }
 // a part out to a .glb and in again (tools/models/made.mjs): as it was; then with what a 3D tool may do to it
@@ -49,7 +68,7 @@ async function madeCase() {
 }
 export async function runCase(c) {
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
-  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase();
+  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase();
   const bad = []; let n = 0;
   for (const color of COLORS) for (const detail of [0, 1, 2]) {
     const A = describe(PARTS[c.id].build(color, { detail }), color, (v) => v), B = describe(MODELS[c.id](color, detail), color, (v) => v), w = apart(turned(A.nodes), turned(B.nodes), 'node') || apart(A.geos, B.geos, 'shape'); n += A.nodes.length;

@@ -74,7 +74,7 @@ export async function stuntsAt(locId) {
   const loc = LOCATIONS[locId], cfg = loc?.stunts;
   if (!cfg || cfg.atJump || cfg.x != null) return { id: locId, searched: false };
   const t0 = performance.now();
-  await loadReal(loc, 'low'); await (await import('../../src/parkModels.js')).parksReady();
+  await loadReal(loc, 'low'); await (await import('../../src/placeModels.js')).placesReady();
   const t1 = performance.now(), w = new World(S.renderer, new THREE.Scene(), { location: locId, quality: 'low', time: 11, weather: 'clear' }), t2 = performance.now();
   try { const r = await stuntsIn(w, locId); r.ms.load = Math.round(t1 - t0); r.ms.world = Math.round(t2 - t1); return r; } finally { w.dispose(); }
 }

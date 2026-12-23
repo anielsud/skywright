@@ -7,7 +7,7 @@ import { airportGate, buildAirfieldKit } from '../../src/airportKit.js';
 import { inAirport, FENCE } from '../../src/airportGround.js';
 import { Builder } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/airportKit.js', 'src/airportGround.js', 'src/airportGSE.js', 'src/airportBuildings.js', 'src/world.js', 'src/launchpad.js', 'tools/test/airportcheck.js'], headless: true };
+export const nodeSuite = { files: ['src/airportKit.js', 'src/airportGround.js', 'src/airportPlan.js', 'src/placeModels.js', 'tools/models/airport.mjs', 'assets/models/places.bin.gz', 'src/world.js', 'src/launchpad.js', 'tools/test/airportcheck.js'], headless: true };
 const PLACES = Object.values(LOCATIONS).filter((l) => l && !l.hidden).map((l) => l.id);
 export function cases() { return PLACES.map((id) => ({ id, world: id, cost: 4 })); }
 

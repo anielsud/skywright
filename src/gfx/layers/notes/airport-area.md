@@ -11,7 +11,7 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
 ## Which pattern where
 
 - **The terminal area is one Builder mesh** (world.js buildAirport: hangars, terminal, tower, fuel farm, car park, mast
-  poles, the ground equipment round the stands from airportGSE.js, the fence posts), drawn with the town building
+  poles, the ground equipment round the stands from tools/models/airport.mjs, the fence posts), drawn with the town building
   material. So the shell is ONE drawable, its far form ('airport far', AIRPORT_FAR 2500 m) another, as in Classic. The
   ground equipment needs nothing of its own.
 - **Which form is drawn** (the terminal area's near and far, the parked planes' stand-ins within the near one) is worked out in

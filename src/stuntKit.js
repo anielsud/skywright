@@ -1,13 +1,13 @@
 // The stunt parks' kit in the game, for every stunt park (stuntPark.js), the Grand Canyon's daredevil jump (evelJump.js) and
 // the water parks (waterPark.js): a Site is a frame on the ground (origin O, turned yaw about y) where a park's model stands
-// (parkModels.js: its few merged meshes, the triangles you can drive on, its boost pads; built by tools/models/parks/).
+// (placeModels.js: its few merged meshes, the triangles you can drive on, its boost pads; built by tools/models/parks/).
 //
 // Everything draws with five shared materials (earth, paint, signs, lamps, night light pools) and no
 // lights of its own (the light set is fixed: see main.js applyQuality), so nothing compiles mid-flight.
 import * as THREE from 'three';
 import { CollisionMesh } from './collide.js';
 import { mulberry32 } from './noise.js';
-import { parkModel } from './parkModels.js';
+import { parkModel } from './placeModels.js';
 import { glowTexture } from './materials.js';
 import { freeOnUpload } from './gpuFree.js';
 import { waveSum } from './waves.js';

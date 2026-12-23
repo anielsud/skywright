@@ -15,11 +15,12 @@
 import * as THREE from 'three';
 import { ALS, LOC_Z } from './airportKit.js';
 import { Builder, C } from './buildings.js';
+import { launchPieces } from './placeModels.js';
 import { buildDesign, uprightStage } from './hangar.js';
 import { analyze } from './design.js';
 import { inFence } from './airportGround.js';
 
-const HALF = 17; // the slab: 34 m square
+export const HALF = 17; // the slab: 34 m square
 const RAISE = 1.2; // slab top above the ground
 const RAMP = 11, RAMP_W = 8; // access ramp on the -z side
 const SPILL = 14; // concrete spillway beyond the trench exit (+z side)
@@ -101,56 +102,14 @@ export class LaunchPad {
     const at = (lx, lz) => { const p = this.toWorld(lx, lz); p.y = W.heightAt(p.x, p.z); A.setFrame(p.x, p.y, p.z, this.yaw); return p; };
     const solid = (lx, lz, r, y0, y1) => this.solids.push({ lx, lz, r, y0, y1 });
     const lamp = (lx, ly, lz, c) => { const p = this.toWorld(lx, lz); lamps.push(p.x, ly, p.z); lampCol.push(...c); };
-    // lightning masts at the slab corners (tall, thin, red light on top)
-    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const lx = i * (HALF + 4), lz = j * (HALF + 4), p = at(lx, lz), h = 34;
-      A.cyl(0, 0, -0.5, 0.4, 0.9, 0.9, 8, C.CONCRETE, 0xb8b4ac, { cap: true });
-      A.cyl(0, 0, 0.4, h, 0.35, 0.12, 6, C.PLAIN, 0xc8ccd0); A.cyl(0, 0, h, h + 3, 0.05, 0.05, 4, C.PLAIN, 0x9a9ea4);
-      lamp(lx, p.y + h + 0.2, lz, [1, 0.12, 0.08]); solid(lx, lz, 0.6, p.y - 1, p.y + h + 3);
-    }
-    // flood-light masts on the ramp side, lamps aimed at the stand
-    for (const i of [-1, 1]) {
-      const lx = i * 25, lz = -26, p = at(lx, lz), h = 18;
-      A.cyl(0, 0, -0.3, h, 0.35, 0.22, 6, C.PLAIN, 0xa8acb2); A.box(0, h - 0.2, 0, 3.2, 1.4, 0.6, C.METAL, 0x5a5e64, { bottom: true });
-      for (const d of [-1, 0, 1]) lamp(lx + d, p.y + h + 0.4, lz + 0.5, [1, 0.92, 0.75]);
-      solid(lx, lz, 1.2, p.y - 1, p.y + h + 1.3);
-    }
-    // blockhouse: a low concrete bunker with a domed roof, a door and slit windows
-    {
-      const lx = -36, lz = -40, p = at(lx, lz);
-      A.box(0, -0.5, 0, 14, 4.3, 10, C.CONCRETE, 0xc8c4bc);
-      A.dome(0, 0, 3.8, 4.8, 16, 4, C.CONCRETE, 0xc0bcb4);
-      A.plainQuad([-1, 0, 5.02], [1, 0, 5.02], [1, 2.3, 5.02], [-1, 2.3, 5.02], C.CONCRETE, 0x3a3c40);
-      for (const x of [-5, -3, 3, 5]) A.plainQuad([x - 0.7, 2.6, 5.02], [x + 0.7, 2.6, 5.02], [x + 0.7, 3.0, 5.02], [x - 0.7, 3.0, 5.02], C.GLASS, 0xffffff);
-      A.cyl(4, -2, 6, 10, 0.08, 0.08, 4, C.METAL, 0x9a9ea4); // antenna
-      lamp(lx, p.y + 4.6, lz + 5.4, [1, 0.85, 0.6]);
-      solid(lx, lz, 7.5, p.y - 1, p.y + 10);
-    }
-    // propellant: two spheres on legs (oxidiser white, fuel white with a blue band)
-    for (const [lz, r, band] of [[-30, 5, 0xffffff], [-44, 4.2, 0x2a5aa8]]) {
-      const lx = 38, p = at(lx, lz), yc = r + 3.5;
-      for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; A.cyl(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8, -0.3, yc, 0.22, 0.22, 6, C.PLAIN, 0xb8bcc2); }
-      sphere(A, 0, 0, yc, r, 16, 8, C.SEAM, 0xf4f4f0);
-      A.cyl(0, 0, yc - 0.5, yc + 0.5, r * 1.005, r * 1.005, 16, C.PLAIN, band);
-      A.cyl(0, 0, yc + r - 0.2, yc + r + 0.8, 0.5, 0.5, 6, C.METAL, 0x9a9ea4, { cap: true });
-      solid(lx, lz, r + 0.6, p.y - 1, p.y + yc + r + 1);
+    // the masts, the blockhouse, the tanks, the gas bottles, the water tower: stored shapes (tools/models/airport.mjs), each on the ground where it stands
+    for (const { at: [lx, lz], shape, lamps: L, solids } of launchPieces()) {
+      const p = at(lx, lz); A.append(shape); for (const [x, y, z, c] of L) lamp(x, p.y + y, z, c); for (const [x, z, r, y0, y1] of solids) solid(x, z, r, p.y + y0, p.y + y1);
     }
     // pipes from the tanks along the ground to the pad
     { const p0 = this.toWorld(33, -32), p1 = this.toWorld(HALF, -6); const y = W.heightAt(p0.x, p0.z);
       A.setFrame(0, y, 0, 0); const L = p0.distanceTo(p1), ux = (p1.x - p0.x) / L, uz = (p1.z - p0.z) / L;
       for (const o of [-0.6, 0.6]) A.obox((p0.x + p1.x) / 2 - uz * o, (p0.z + p1.z) / 2 + ux * o, ux, uz, L / 2, 0.2, 0.1, 0.5, C.METAL, 0xc8ccd2); }
-    // high-pressure gas bottles
-    for (let k = 0; k < 4; k++) { const lx = -40 + k * 3, lz = 26, p = at(lx, lz); A.cyl(0, 0, -0.3, 7, 1.1, 1.1, 10, C.SEAM, 0x7a8a6a); A.dome(0, 0, 7, 1.1, 10, 2, C.SEAM, 0x7a8a6a); solid(lx, lz, 1.4, p.y - 1, p.y + 8.2); }
-    // water tower (it floods the pad with water at launch to soak up the noise)
-    {
-      const lx = -40, lz = 4, p = at(lx, lz), y0 = 20;
-      for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2 + Math.PI / 4; A.cyl(Math.cos(a) * 4, Math.sin(a) * 4, -0.3, y0, 0.3, 0.3, 6, C.PLAIN, 0xb0b4ba); }
-      A.cyl(0, 0, -0.3, y0, 0.6, 0.6, 8, C.PLAIN, 0xb0b4ba);
-      A.cyl(0, 0, y0, y0 + 7, 5, 5, 20, C.SEAM, 0xe8e8e2); A.cyl(0, 0, y0 + 7, y0 + 9, 5, 0.4, 20, C.SEAM, 0xd8d8d2);
-      A.cyl(0, 0, y0 + 3, y0 + 4, 5.03, 5.03, 20, C.PLAIN, 0xc8282e);
-      lamp(lx, p.y + y0 + 9.3, lz, [1, 0.12, 0.08]);
-      solid(lx, lz, 5.3, p.y - 1, p.y + y0 + 9);
-    }
     // spillway: concrete at the trench exit, following the ground
     {
       const q = (lx, lz) => { const p = this.toWorld(lx, lz); return [p.x, Math.max(W.heightAt(p.x, p.z), this.lo) + 0.06, p.z]; };
@@ -264,13 +223,5 @@ export class LaunchPad {
     }
     // and out across the deck around the stand (exhaust splashing off it)
     for (let i = Math.round(k * 2 + Math.random() * 0.5); i > 0; i--) { const c = this.toWorld(0, 0), a = Math.random() * Math.PI * 2, sp = 8 + 12 * k; c.y = this.top + 1; effects.puff(c, { x: Math.cos(a) * sp, y: 1 + Math.random() * 3, z: Math.sin(a) * sp }, { color: [0.82, 0.81, 0.79], s0: 3, s1: 14, life: 4, a: 0.6, drag: 0.6, grav: -0.5 }); }
-  }
-}
-
-// a sphere from stacked frustums (Builder has upright cylinders and domes only)
-function sphere(A, cx, cz, yc, r, seg, rings, cell, col) {
-  for (let j = 0; j < rings; j++) {
-    const b0 = -Math.PI / 2 + (j / rings) * Math.PI, b1 = -Math.PI / 2 + ((j + 1) / rings) * Math.PI;
-    A.cyl(cx, cz, yc + Math.sin(b0) * r, yc + Math.sin(b1) * r, Math.cos(b0) * r, Math.cos(b1) * r, seg, cell, col);
   }
 }

@@ -25,7 +25,7 @@ import { LivePanel } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
 import { gunzip, Pieces } from './gunzip.js';
 
-export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array];
+export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array, Int8Array, Uint8Array];
 export const FACTORY = { M, PM, N: NAMED };
 
 const HEAD = 8, tag = (B) => String.fromCharCode(...B.subarray(0, 4));
