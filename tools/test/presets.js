@@ -12,8 +12,9 @@ import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { analyze } from '../../src/design.js';
 import { MOTOR, isMotor } from '../../src/motorSound.js';
 import { CameraRig } from '../../src/cameras.js';
+import { FRAME_MAX, stepParts } from '../../src/pacer.js';
 
-export const nodeSuite = { files: ['src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/carRig.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: true };
+export const nodeSuite = { files: ['src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/carRig.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: true };
 
 // the engine voices audio.js plays (Audio.update: the voice kinds it starts and silences), and main.js engSound
 const VOICES = new Set(['piston', 'radial', 'turboprop', 'electric', 'jet', 'fan', 'rocket', 'rotor', ...Object.keys(MOTOR)]);
@@ -59,8 +60,8 @@ export async function runCase(c, ctx) {
   return out;
 }
 
-// The chase camera at uneven frame times (#507): main.js stepFlight steps the vehicle by at most 1/20 s of game time a
-// frame and hands the camera both times. The camera's look direction, against the plane's flight direction, must be as
+// The chase camera at uneven frame times (#507): main.js steps the vehicle by at most FRAME_MAX of game time a
+// frame, in parts (pacer.js), and hands the camera both times. The camera's look direction, against the plane's flight direction, must be as
 // smooth over game time as at a steady 60 fps: its high-frequency part (what's left after a local quadratic fit over
 // +-0.2 s) was 0.06-0.11 deg with the camera following over the frame's real time (the tablet's judder), 0.003-0.007
 // deg after. Deterministic: scripted frame times, no clocks.
@@ -73,10 +74,10 @@ function chaseCase(ctx) {
     rig.set('chase'); rig.lastDrag = -1e9;
     const world = { heightAt: () => 0, waterLevel: -100, loc: { rwyH: 0 } }, out = [], fw = new THREE.Vector3();
     for (let t = 0, i = 0; t < 6; i++) {
-      const dtReal = Math.min(0.1, frameDt(i)), dt = Math.min(dtReal, 1 / 20); // (main.js frame + stepFlight)
+      const dt = Math.min(FRAME_MAX, frameDt(i)), parts = stepParts(dt); // (main.js frame + stepFlight)
       ac.setControls({ pitch: t > 1.5 && t < 5 ? 0.35 : 0, roll: t > 1.5 && t < 2.7 ? -0.6 : 0, yaw: 0, throttle: 0.85 }); ac.brake = 0;
-      ac.step(dt, env); ac.events.length = 0; t += dt;
-      rig.update(dtReal, ac, world, null, dt);
+      for (let k = 0; k < parts; k++) ac.step(dt / parts, env); ac.events.length = 0; t += dt;
+      rig.update(dt, ac, world, null, dt);
       fw.set(0, 0, -1).applyQuaternion(cam.quaternion); const v = ac.v.clone().normalize();
       if (t > 1) out.push({ t, yaw: Math.atan2(fw.x, -fw.z) - Math.atan2(v.x, -v.z), pitch: Math.asin(fw.y) - Math.asin(v.y) });
     }

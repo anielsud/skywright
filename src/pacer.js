@@ -11,13 +11,20 @@
 //             even frames when the device can't keep up the free rate.
 // A let-go rAF does nothing at all (no step, no drawing, no telemetry): the time since the last frame carries over to
 // the next one, so the game's clock and physics get every millisecond (main.js frame: `last` is only moved by a drawn
-// frame; the per-frame caps, 0.1 s and the flight's 1/20 s step, are as for any frame that long).
+// frame; the per-frame cap, FRAME_MAX, is as for any frame that long).
 // Telemetry, the same in every mode (fences are always put in during a flight, so the A/B compares like with like):
 //   fif_0 / fif_1 / fif_2 / fif_3p: frames started with 0, 1, 2, 3+ earlier frames unfinished on the GPU;
 //   ip_p50 / ip_p95 / ip_n: input-to-GPU-done proxy, ms from a frame's start (when its input is read) to the first rAF
 //     that sees its fence signalled (in steps of a vsync; the display adds about one more);
 //   pace_skip_q / pace_skip_h: rAFs let go for the GPU queue / for the steady interval; gt_pct: the game's clock
-//   against real time over the drawn frames (100: none lost to the 1/20 s step cap, #508).
+//   against real time over the drawn frames (100: none lost to FRAME_MAX, #508).
+// The most time one frame moves the game on (s): the controls, the camera and the physics alike, so the game keeps real
+// time down to 10 fps (#508: the physics had 1/20 s, so under 20 fps the vehicle fell behind the rest, unevenly).
+export const FRAME_MAX = 0.1;
+// What is checked once a step (ramps and loops, people, trees, cars shoved, pieces falling) moves on at most PART_MAX
+// at a time: a longer frame takes them in this many equal parts
+const PART_MAX = 1 / 20;
+export const stepParts = (dt) => Math.max(1, Math.ceil(dt / PART_MAX - 1e-6));
 export const PACE_MODES = ['off', 'smooth', 'steady'];
 export const PACE_N = 1; // (unfinished frames allowed when starting one)
 const STEADY_FPS = 30, MAX_Q = 8, GIVE_UP = 500; // (waited this long (ms) in a row: start the frame anyway; a lost context never wedges the game)
@@ -55,7 +62,7 @@ export class Pacer {
   // a frame starts (drawn): how many earlier ones are still on the GPU
   begin(now, t, raw) {
     const n = this.q.length; this.prevDraw = this.lastDraw; this.lastDraw = now; this.t0 = t; this.armed = true;
-    for (const W of [this.win, this.fl, ...this.extra]) if (W) { W.fif[Math.min(3, n)]++; if (raw != null && raw < 1000) { W.real += raw; W.game += Math.min(raw, 50); } }
+    for (const W of [this.win, this.fl, ...this.extra]) if (W) { W.fif[Math.min(3, n)]++; if (raw != null && raw < 1000) { W.real += raw; W.game += Math.min(raw, FRAME_MAX * 1000); } }
   }
   // straight after the frame's drawing: its fence (only a frame begin() opened: a flight's, not paused)
   submit() {
