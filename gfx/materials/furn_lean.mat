@@ -1,0 +1,114 @@
+// furn_lean.mat: the city's roof furniture at Low and Medium (#642 tablet geometry): bulkheads, plant rooms, rooftop units,
+// hatches, water tanks. building_low_f / _fdd drew them with the walls' first program (nine samplers, the whole facade per
+// pixel, a dozen texels a pixel); on the tablet they were 3 ms of Medium's frame for 4% of its triangles, most of them a few
+// pixels wide, each shading whole 2 x 2 blocks. None of their codes has a window (src/cityBuild.js roofTop, tank: masonry,
+// louvres, metal, tar, staves, a stand's frame), so a pixel is one texture read, a tint and the light and fog of its corners.
+// High and Ultra keep building_low_f; a record with damage keeps building_low_fdd at every tier (src/gfx/layers/buildings.js).
+//
+//   FURN_CUT   the alpha test: a tank's stand is cut out of its texels' alpha (leanAtlas.js: the cut-out cells)
+//   LEAN_ENV   above Low: the sky light from the environment's colours by the face's normal, as the walls' (lean_env.glsl)
+//
+// VERTEX ATTRIBUTES, INSTANCE RECORD: building_low.mat's FACADE_INSTANCED (the unit shape; 7 texels a record)
+// VARIABLES   vFogA rgb fog T, w fog I.r;  vFogB xy fog I.gb, z atlas layer;  vLight rgb the light;  vTint rgb tint;  uv0
+// PARAMETERS  atlasA the walls' baked atlas, a layer a code (src/gfx/layers/leanAtlas.js; alpha over a half: the tint's share);  inst
+
+material {
+    name : furn_lean,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    postLightingBlending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    instanced : true,
+    requires : [ tangents, uv0, custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vLight, precision : high },
+        { name : vTint, precision : high }
+    ],
+    parameters : [
+        { type : sampler2dArray, name : atlasA, format : float, precision : high },
+        { type : sampler2d, name : inst, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/datatex.glsl"
+#include "include/fog_vertex.glsl"
+#include "include/light_lambert.glsl"
+#if LEAN_ENV
+#include "include/lean_env.glsl"
+#endif
+
+    float fNb(float L) { return max(1.0, floor(L / 3.0 + 0.5)); }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 p = getPosition().xyz;
+        vec2 uv = material.uv0, fe = getCustom1().xy;
+        vec4 fv = getCustom0();   /* (x code, 254 / 255 the instance's; y the tint picked; z uv mode; w aligned to the world) */
+        vec3 no;
+        toTangentFrame(mesh_tangents, no);
+        int ii = getInstanceIndex();
+        highp vec4 m0 = recordFetch(materialParams_inst, ii, 7, 0), m1 = recordFetch(materialParams_inst, ii, 7, 1), m2 = recordFetch(materialParams_inst, ii, 7, 2), m3 = recordFetch(materialParams_inst, ii, 7, 3);
+        vec4 fi = recordFetch(materialParams_inst, ii, 7, 4), cA = recordFetch(materialParams_inst, ii, 7, 5), cB = recordFetch(materialParams_inst, ii, 7, 6);
+        float fl = cA.w, code = floor((fv.x > 254.5 ? fi.x : fv.x > 253.5 ? fi.y : fv.x) + 0.5);
+        /* an instance stands upright: turned about y and scaled along its own axes (kern/cityMesh.h Furn.add) */
+        vec3 fS = vec3(length(m0.xz), m1.y, length(m2.xz));
+        vec2 ax = m0.xz / fS.x, az = m2.xz / fS.z;
+        float fm = fv.z;
+        if (fm > 5.5) uv *= fS.x;
+        else if (fm > 4.5) uv.x *= max(1.0, floor(3.141592653589793 * fS.x / 3.0 + 0.5));
+        else if (fm > 3.5) uv *= vec2(fNb(1.02 * fS.x), 0.4 / 3.0);
+        else if (fm > 2.5) uv *= fS.xz / fl;
+        else if (fm > 1.5) uv *= vec2(fNb(fS.z), fS.y / 3.0);
+        else if (fm > 0.5) uv *= vec2(fNb(fS.x), fS.y / 3.0);
+        material.uv0 = uv;
+        p.y += (fe.x + fe.y * fl) / fS.y;
+        if (fv.w > 0.5) { p.xz = vec2(dot(p.xz, ax), dot(p.xz, az)); no.xz = vec2(dot(no.xz, ax), dot(no.xz, az)); }
+        no /= fS;
+        vec3 n = normalize(vec3(ax.x * no.x + az.x * no.z, no.y, ax.y * no.x + az.y * no.z));
+        material.worldNormal = n;
+        material.worldPosition = getWorldFromModelMatrix() * vec4(m0.xyz * p.x + m1.xyz * p.y + m2.xyz * p.z + m3.xyz, 1.0);
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, -(getViewFromWorldMatrix() * material.worldPosition).z, fogT, fogI);
+        /* the light of a flat face, as facade_lean's walls, and the building's brightness */
+#if LEAN_ENV
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(n), G_LOOK.x);
+#else
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
+#endif
+        E *= 0.92 + 0.16 * fract(sin(dot(vec2(fi.z, 3.7), vec2(12.9898, 78.233))) * 43758.5453);
+        material.vFogA = vec4(fogT, fogI.r);
+        material.vFogB = vec4(fogI.gb, code, 0.0);
+        material.vLight = vec4(E, 0.0);
+        material.vTint = vec4(fv.y < 0.5 ? cA.rgb : fv.y < 1.5 ? cB.rgb : vec3(0.03529), 0.0);
+        /* (dmg 255, hidden: behind the camera, clipped) */
+        if (cB.w > 254.5) material.worldPosition = vec4(getWorldCameraPosition() + (getWorldFromViewMatrix() * vec4(0.0, 0.0, 10.0, 0.0)).xyz, 1.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 t = texture(materialParams_atlasA, vec3(getUV0(), floor(variable_vFogB.z + 0.5)), -0.5);
+#if FURN_CUT
+        if (t.a < 0.25) discard;
+#endif
+        vec3 lit = t.rgb * mix(vec3(1.0), variable_vTint.rgb, clamp(2.0 * t.a - 1.0, 0.0, 1.0)) * variable_vLight.rgb;
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
+    }
+}

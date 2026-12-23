@@ -30,3 +30,13 @@ static void pieces(u32* I, const float* P, int s0, int e0, double size, Vec<Piec
   if (S.n > 1) { u32* src = anew<u32>(n * 3); memcpy(src, I + s0, n * 12); for (int t = 0; t < n; t++) { u32* d = I + s0 + 3 * S[of[t]].at++; d[0] = src[3 * t]; d[1] = src[3 * t + 1]; d[2] = src[3 * t + 2]; } } else S[0].at += S[0].n;
   for (int q = 0; q < S.n; q++) { const Sq& s = S[ord[q]]; Piece p; p.off = s0 + 3 * (s.at - s.n); p.n = s.n * 3; p.cx = s.cx; p.cz = s.cz; p.box = S.n > 1; boxIn(I, P, (int)p.off, (int)p.off + s.n * 3, p.b); L.push(p); } }
 
+// ---- a mesh's far form: over its own corners, those within a cell of `cell` m that face the same of six ways as one (the first of them
+// that comes), the triangles that leaves with an area, each once. I, L: its index and pieces; A: the new index; R: a piece's range of it
+static void coarse(const u32* I, const Vec<Piece>& L, const float* P, const float* N, int nv, double cell, Vec<u32>& A, Vec<i32>& R) {
+  u32 cap = 16; while (cap < (u32)nv * 2) cap *= 2; i32 *tb = anew<i32>(cap), *to = anew<i32>(nv + 1), (*C)[4] = (i32(*)[4])anew<i32>(nv * 4 + 4); memset(tb, 0xff, cap * 4); memset(to, 0xff, nv * 4);
+  auto rep = [&](u32 v) { if (to[v] >= 0) return (u32)to[v]; const float *p = P + v * 3, *n = N + v * 3; const float x = n[0] < 0 ? -n[0] : n[0], y = n[1] < 0 ? -n[1] : n[1], z = n[2] < 0 ? -n[2] : n[2]; const int a = y >= x && y >= z ? 1 : x >= z ? 0 : 2; i32* c = C[v]; for (int q = 0; q < 3; q++) c[q] = (i32)fl(p[q] / cell); c[3] = a * 2 + (n[a] < 0);
+    u32 h = 0x811c9dc5u; for (int q = 0; q < 4; q++) h = (h ^ (u32)c[q]) * 0x9E3779B1u, h ^= h >> 15; for (u32 s = h & (cap - 1);; s = (s + 1) & (cap - 1)) { const i32 u = tb[s]; if (u < 0) { tb[s] = v; return (u32)(to[v] = (i32)v); } const i32* d = C[u]; if (d[0] == c[0] && d[1] == c[1] && d[2] == c[2] && d[3] == c[3]) return (u32)(to[v] = u); } };
+  for (int q = 0; q < L.n; q++) { const int s = (int)L[q].off, e = s + (int)L[q].n, a0 = A.n; u32 tc = 16; while (tc < (u32)(e - s)) tc *= 2; i32* ts = anew<i32>(tc); memset(ts, 0xff, tc * 4);
+    for (int t = s; t < e; t += 3) { u32 a = rep(I[t]), b = rep(I[t + 1]), c = rep(I[t + 2]); if (a == b || b == c || a == c) continue; while (a > b || a > c) { const u32 k = a; a = b; b = c; c = k; }
+      bool had = false; for (u32 k = ((a * 0x9E3779B1u) ^ (b * 0x85EBCA6Bu) ^ (c * 0xC2B2AE35u)) & (tc - 1);; k = (k + 1) & (tc - 1)) { const i32 u = ts[k]; if (u < 0) { ts[k] = A.n; break; } if (A[u] == a && A[u + 1] == b && A[u + 2] == c) { had = true; break; } } if (had) continue; A.push(a); A.push(b); A.push(c); }
+    R.push(a0); R.push(A.n - a0); } }

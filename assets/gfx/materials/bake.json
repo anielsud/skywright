@@ -1323,6 +1323,42 @@
    "hash": "a45c35b8d6f8d34c50c44aaa7e2a792472983756bb9244c197ee5161ae9f5adb",
    "source": "gfx/materials/flare_low.mat"
   },
+  "furn_lean": {
+   "bytes": 14733,
+   "defines": {
+    "FURN_CUT": 0,
+    "LEAN_ENV": 0
+   },
+   "hash": "0464e67188765e25a92fa90202b37490fe668c627193f2adf92dca971c8afec8",
+   "source": "gfx/materials/furn_lean.mat"
+  },
+  "furn_lean_cut": {
+   "bytes": 15774,
+   "defines": {
+    "FURN_CUT": 1,
+    "LEAN_ENV": 0
+   },
+   "hash": "17972718029681e54a34d9fe388a5be8134d71cf384dc5894378bb95cbfed752",
+   "source": "gfx/materials/furn_lean.mat"
+  },
+  "furn_lean_cut_r": {
+   "bytes": 16181,
+   "defines": {
+    "FURN_CUT": 1,
+    "LEAN_ENV": 1
+   },
+   "hash": "fd83e82e66922e902a03fc2a7953891595cb6f2840aaff2c26a0f91e7d896815",
+   "source": "gfx/materials/furn_lean.mat"
+  },
+  "furn_lean_r": {
+   "bytes": 15140,
+   "defines": {
+    "FURN_CUT": 0,
+    "LEAN_ENV": 1
+   },
+   "hash": "094f9995354206d2f8cb398d14576f105d882b6606992a71171f97b143388352",
+   "source": "gfx/materials/furn_lean.mat"
+  },
   "fx_fire_low": {
    "bytes": 10986,
    "defines": {
@@ -3979,6 +4015,12 @@
    },
    "hash": "a510bbd4abf3af74baee1a976fafc8d489aa431b9a14cb11bd154508693652c8",
    "source": "gfx/materials/trail_low.mat"
+  },
+  "tree_far": {
+   "bytes": 12694,
+   "defines": {},
+   "hash": "72b7587981d5421051859f6d3ccc42f82da062d69595c443296e2615337cee09",
+   "source": "gfx/materials/tree_far.mat"
   },
   "tunnel_cone_low": {
    "bytes": 6086,

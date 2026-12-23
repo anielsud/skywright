@@ -51,7 +51,7 @@ export class CoreDraw {
 // (fcB, dmg)); lods: the unit shape's index ranges, near and far (a tank's: realCity.js FURN_FAR); cut: its cut-out twin (fdd)
 export class CoreInst extends CoreDraw {
   constructor(geo, rec, n, box, lods, m, cut, o) {
-    super(geo, 'furn', lods[0][0], lods[0][1], box, o); this.rec = rec; this.n = n; this.lods = lods; this.isInst = true; this.cut = cut; this.matrixWorld = { elements: m }; this.m = m;
+    super(geo, 'furn', lods[0][0], lods[0][1], box, o); this.rec = rec; this.n = n; this.lods = lods; this.isInst = true; this.cut = cut; this.dmgd = !!o?.dmgd; this.matrixWorld = { elements: m }; this.m = m;
   }
   get far() { return !!this.R?.tw.get(this.i, 3); }
 }

@@ -6,6 +6,7 @@ import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
 import { CELL, STRIDE, TUFT } from './woodsK.js';
 
+export const BLOCKS = 1024; // (chunks' numbers from here on are the far blocks': kern/grove.h num, L1 * L1)
 export const MOST = 32767; // records a draw (kern/grove.h, gfx.js MAX_INSTANCES)
 const DRAW = 26, SUBS = 12; // (a Draw's words, kern/grove.h: a, b, c, n, m, nb, rec, blk, sub x 12, box x 6)
 const M = { E: null, buf: null, at: 0, o: null };

@@ -204,6 +204,7 @@
     "veg_low":               { "source": "veg_low.mat", "defines": {}, "templates": { "VEG_STATE": "blending : masked, maskThreshold : 0.5, alphaToCoverage : false, culling : none" }, "programs": ["flora.js vegPatch veg3c (leaves)"] , "shadowTwin": true },
     "veg_low_rock":          { "source": "veg_low.mat", "defines": { "VEG_ROCK": 1 }, "templates": { "VEG_STATE": "blending : opaque, culling : back" }, "programs": ["flora.js vegPatch veg3c (rocks: normal map)"] , "shadowTwin": true },
     "octimp_low":            { "source": "octimp_low.mat", "defines": {}, "templates": { "IMP_STATE": "blending : masked, maskThreshold : 0.5, alphaToCoverage : false" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2 (IMP_LEAN)"] },
+    "tree_far":              { "source": "tree_far.mat", "defines": {}, "programs": ["octimp_low_solid on the far blocks at Low and Medium: a triangle a tree, coloured at its corners (#642 tablet geometry)"] },
     "octimp_low_solid":      { "source": "octimp_low.mat", "defines": { "IMP_SOLID": 1 }, "templates": { "IMP_STATE": "blending : opaque" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2s (IMP_LEAN, IMP_SOLID)"] },
     "impcap_low":            { "source": "impcap_low.mat", "defines": {}, "programs": ["flora.js Flora.capture MRT (two views here)"] },
     "impsup_low":            { "source": "impsup_low.mat", "defines": {}, "programs": ["flora.js impostorSupport"] },
@@ -222,6 +223,10 @@
     "facade_lean_fu_r": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_FARUP": 1, "LEAN_ENV": 1}, "programs": ["facade_lean_fu above Low: the environment's sky light and the panes' reflection by their reflected ray, as the near walls' (#642 low sun)"] , "shadowTwin": true },
     "facade_lean_cut": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_CUT": 1}, "programs": ["bldg6ql2 (building_low_dd_nc) on the plain half of an undamaged city geo with cut-out cells: facade_lean with the alpha test (#642 facade lean adopt)"] , "shadowTwin": true },
     "facade_lean_gf": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_GF": 1}, "programs": ["bldg6qls2 on the wall cut's ground-floor pieces (their composed code: doors by bay and shop colours by group per pixel; #642 facade lean adopt)"] , "shadowTwin": true },
+    "furn_lean": { "source": "furn_lean.mat", "defines": {}, "programs": ["building_low_f at Low: the roof furniture without windows, damage or the facade per pixel (#642 tablet geometry)"] },
+    "furn_lean_cut": { "source": "furn_lean.mat", "defines": {"FURN_CUT": 1}, "programs": ["furn_lean with the alpha test: the water tanks, their stands cut out (building_low_fdd undamaged)"] },
+    "furn_lean_r": { "source": "furn_lean.mat", "defines": {"LEAN_ENV": 1}, "programs": ["furn_lean at Medium: the environment's sky light, as the walls' there"] },
+    "furn_lean_cut_r": { "source": "furn_lean.mat", "defines": {"FURN_CUT": 1, "LEAN_ENV": 1}, "programs": ["furn_lean_cut at Medium"] },
     "facade_lean_grad": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad)", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_GRAD": 1}, "programs": [] },
     "facade_lean_px": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean with the Lambert term per pixel", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PXLIGHT": 1}, "programs": [] }
   }

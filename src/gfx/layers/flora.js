@@ -19,7 +19,7 @@
 import { wbK } from '../../airK.js';
 import { registerLayer, ORDER, BITS, orderOf3 } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { MOST } from '../../groveK.js';
+import { MOST, BLOCKS } from '../../groveK.js';
 import { FOG } from '../../shaders.js';
 import { STEP } from '../../stepClock.js';
 import { LOW_ANISO } from '../../aniso.js';
@@ -28,7 +28,7 @@ import { RISE } from '../../farCanopy.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'],
+  'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', { output: 'tree_far', tiers: ['low', 'medium'] }, 'impcap_low', 'impsup_low'],
   'canopy': ['canopy_low'],
   'world.flora.cover': [{ output: 'veg_low', tiers: ['medium', 'high', 'ultra'], twin: false }], /* (#642 Medium content: the ground cover, veg_low itself where it receives no shadow (Medium); High and Ultra draw it with the trees' veg_low twin, already warmed for them (#642 High looks: COVER.recv, cover())) */
 };
@@ -36,6 +36,7 @@ export const OUTPUTS = {
 export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
 const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (farCanopy.js CANOPY_ORDER) */
 const IMP_K = 8, MID_D = 700, MID_K = 1.2, SOLID_D = 400; /* (an impostor is a tight star of IMP_K spokes round the tree as its captured view shows it; solid (no discard: early depth kept, Adreno's LRZ) past SOLID_D; past MID_D (kern/grove.h) a 4-spoke diamond, its spokes MID_K longer, #543, #566) */
+const TRI_D = 2500; /* (m: from here a tree is a triangle: under 6 pixels tall on the tablet) */
 const VT = 3, IT = 2; /* (texels a record: veg_low, octimp_low) */
 /* (#642 High, Ultra) the far trees keep their picture: every stand-in is the alpha-tested one (the captured view, its leaves
    and gaps), near and in the far chunks. The solid forms are Low's and Medium's, for the tablet: from SOLID_D a leafy tree is a
@@ -66,7 +67,7 @@ registerLayer({
        switch) found it set, captured nothing and drew no impostor, every tree past the near models missing. Captured again
        by each flight's layer) */
     fl.captured = false; fl.grove.fresh(); fl.cover.fresh(); /* (and everything sent again) */
-    const names = ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'];
+    const names = ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low', ...(RICH(fl) ? [] : ['tree_far'])];
     const mats = Object.fromEntries(names.map((n, i) => [n, i]));
     (await Promise.all(names.map((n) => ctx.material(n)))).forEach((m, i) => (mats[names[i]] = m));
     const S = (ctx.flora = { hide: null, /* (a debugging aid: { models, near, chunks } hidden) */ world, fl, mats, models: new Map(), chunks: new Map(), near: new Map(), pool: [], place: null, cut: NaN, mis: new Set(), ms: 0, frames: 0, uploads: 0, bytes: 0, cap: null, captureMs: 0 });
@@ -82,6 +83,10 @@ registerLayer({
     const fan = (y, step) => { const p = new Float32Array((IMP_K + 1) * 3), ix = []; for (let k = 0; k <= IMP_K; k++) { p[k * 3] = k; p[k * 3 + 1] = y; } for (let k = 0; k < IMP_K; k += step) ix.push(IMP_K, k, (k + step) % IMP_K);
       return ctx.mesh({ vertexCount: IMP_K + 1, indexCount: ix.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [p], indices: new Uint16Array(ix) }); };
     S.star = fan(1, 1); S.diamond = fan(MID_K, 2);
+    /* (Low, Medium) a far block's tree: the diamond, then past TRI_D one triangle (gfx/materials/tree_far.mat): an index range each */
+    { const p = new Float32Array((IMP_K + 4) * 3), ix = []; for (let k = 0; k <= IMP_K; k++) { p[k * 3] = k; p[k * 3 + 1] = MID_K; } p.set([0, 1, 0, 1, -1, 0, -1, -1, 0], (IMP_K + 1) * 3);
+      for (let k = 0; k < IMP_K; k += 2) ix.push(IMP_K, k, (k + 2) % IMP_K); ix.push(IMP_K + 1, IMP_K + 3, IMP_K + 2);
+      S.far = ctx.mesh({ vertexCount: IMP_K + 4, indexCount: ix.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [p], indices: new Uint16Array(ix) }); }
     // the impostors' per-variant table (cell x, cell y, bounding radius, centre height)
     const nv = fl.vars.length, uv = new Float32Array(nv * 4); fl.vars.forEach((V, k) => uv.set([k % fl.impGX, Math.floor(k / fl.impGX), V.bR, V.bC.y], k * 4));
     S.impVar = ctx.texture({ width: nv, height: 1, format: 'rgba32f' }); g.textureData(S.impVar, uv, { width: nv, height: 1 });
@@ -176,8 +181,8 @@ function mkMi(S, ctx, mat, kind) {
     if (kind === 'rock' && S.rockN.tex) g.setTexture(mi, 'normalMap', S.rockN.tex, REPEAT); else { g.setTexture(mi, 'normalMap', S.dummy); if (kind === 'rock') (S.lateTex ||= []).push([mi, 'rockN']); } /* (leaves read no normal map: the core binds no dummy itself) */
     g.setParam(mi, 'transl', 'float', kind === 'leaf' ? 1 : 0); g.setParam(mi, 'rough', 'float2', [kind === 'leaf' ? 0.78 : 0.95, 0]);
   } else { /* (an impostor form: the atlas, support table, variant table) */
-    g.setTexture(mi, 'map', S.atlas.a, MIPS); g.setTexture(mi, 'tImpN', S.atlas.n, MIPS); g.setTexture(mi, 'tSup', S.atlas.sup, NEAREST); g.setTexture(mi, 'impVar', S.impVar, NEAREST);
-    g.setParam(mi, 'dims', 'float2', [fl.impGX * fl.oct, fl.impGY * fl.oct]); g.setParam(mi, 'transl', 'float', 0.7); g.setParam(mi, 'views', 'float', fl.oct); g.setParam(mi, 'rough', 'float2', [0.85, 0]);
+    g.setTexture(mi, 'map', S.atlas.a, MIPS); if (kind !== 'far') g.setTexture(mi, 'tImpN', S.atlas.n, MIPS); else g.setTexture(mi, 'sgInstances', S.dummy); /* (its slot known to the core before a drawable with trees is given it: DRAWABLE_SET_MI) */ g.setTexture(mi, 'tSup', S.atlas.sup, NEAREST); g.setTexture(mi, 'impVar', S.impVar, NEAREST);
+    g.setParam(mi, 'dims', 'float2', [fl.impGX * fl.oct, fl.impGY * fl.oct]); g.setParam(mi, 'transl', 'float', 0.7); g.setParam(mi, 'views', 'float', fl.oct); if (kind !== 'far') g.setParam(mi, 'rough', 'float2', [0.85, 0]);
   }
   if (S.tsh.tex) g.setTexture(mi, 'tShadow', S.tsh.tex, SAMPLER.make()); else { g.setTexture(mi, 'tShadow', S.dummy); (S.lateTex ||= []).push([mi, 'tsh']); }
   g.setParam(mi, 'tsh', 'float4', S.tshV || [0, 0, 1, 0]);
@@ -235,16 +240,21 @@ function chunks(S, ctx, on, eye, D, V1) {
   const set = (k) => { const st = S.chunks.get(k); if (!st) return; const L = G.lumpIs(k); st.on = L.on; st.subs.forEach((u, s) => { const n = Math.max(0, Math.min(u.has, L.n - s * MOST)); if (n !== u.n) { g.instanceCount(u.inst, n); u.n = n; } }); };
   const drop = () => { for (const k of G.gone()) { const st = S.chunks.get(k); if (st) { dropChunk(S, ctx, st); S.chunks.delete(k); } } };
   while (sent < 3e6 && (STEP.on || !sent || performance.now() - t0 < 2)) {
-    const c = G.lump(); if (!c) break; const d = c.d; drop(); let st = S.chunks.get(c.k); if (!st) S.chunks.set(c.k, (st = { subs: [], on: false })); const np = Math.ceil(d.n / MOST);
-    while (st.subs.length < np) { const mi = mkMi(S, ctx, rich ? S.mats.octimp_low : S.mats.octimp_low_solid, 'imp'); st.subs.push({ mi, d: ctx.drawable({ mesh: rich ? S.star : S.diamond, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0, has: 0, cut: NaN }); }
+    const c = G.lump(); if (!c) break; const d = c.d; drop(); let st = S.chunks.get(c.k); if (!st) S.chunks.set(c.k, (st = { subs: [], on: false })); const np = Math.ceil(d.n / MOST), far = !rich && c.k >= BLOCKS; st.box = far ? d.box : null;
+    while (st.subs.length < np) { const mi = mkMi(S, ctx, rich ? S.mats.octimp_low : S.mats.octimp_low_solid, 'imp'); st.subs.push({ mi, tri: 0, other: 0, d: ctx.drawable({ mesh: rich ? S.star : far ? S.far : S.diamond, mi, order: TREE_ORDER, ...(far ? { offset: 0, count: 12 } : {}) }), inst: 0, cap: 0, n: 0, has: 0, cut: NaN }); }
     st.subs.forEach((u, s) => { const p = d.part(s); u.has = p.n; if (p.n) fill(S, ctx, u, p, d.box, IT); }); sent += d.n * IT * 16; set(c.k);
   }
   drop(); const P = S.place; if (!P || (eye.x - P.x) ** 2 + (eye.y - P.y) ** 2 + (eye.z - P.z) ** 2 > 400) { S.place = eye; for (const k of G.place()) set(k); }
   const lo = fl.reach, vis = on && !S.hide?.chunks;
+  for (const st of S.chunks.values()) if (st.box) { /* (a far block: triangles once all of it is past TRI_D, 100 m either way) */
+    const c = st.box.center, h = st.box.half, gap = Math.hypot(Math.max(0, Math.abs(eye.x - c[0]) - h[0]), Math.max(0, Math.abs(eye.y - c[1]) - h[1]), Math.max(0, Math.abs(eye.z - c[2]) - h[2])), tri = gap > TRI_D + (st.subs[0]?.tri ? -100 : 100) ? 1 : 0;
+    for (const u of st.subs) if (tri !== u.tri && u.inst) { /* (mi: the one it is drawn with, other: its other form's, once it has been) */
+      const mi = u.other || mkMi(S, ctx, S.mats.tree_far, 'far'); u.other = u.mi; u.mi = mi; u.tri = tri; g.setMaterial(u.d, mi); g.drawRange(u.d, tri ? 12 : 0, tri ? 3 : 12); u.cut = NaN; }
+  }
   for (const st of S.chunks.values()) for (const u of st.subs) { D.push(u.d); V1.push(vis && st.on && u.n > 0); if (u.cut !== lo) { u.cut = lo; g.setParam(u.mi, 'imp', 'float4', [lo, fl.band, MID_D, 1e9]); } }
 }
 // a chunk gone: its instances, drawable and material instance, users first
-function dropChunk(S, ctx, st) { const g = ctx.gfx; for (const u of st.subs) { if (u.inst) { g.destroyInstances(u.inst); own(ctx, 'instances', u.inst); } g.destroyDrawable(u.d); own(ctx, 'drawable', u.d); g.destroyInstance(u.mi); own(ctx, 'mi', u.mi); S.mis.delete(u.mi); } }
+function dropChunk(S, ctx, st) { const g = ctx.gfx; for (const u of st.subs) { if (u.inst) { g.destroyInstances(u.inst); own(ctx, 'instances', u.inst); } g.destroyDrawable(u.d); own(ctx, 'drawable', u.d); for (const m of [u.mi, u.other]) if (m) { g.destroyInstance(m); own(ctx, 'mi', m); S.mis.delete(m); } } }
 
 // ---- the impostor atlas, over three frames: the two capture views, then the support table, then done
 function capture(S, ctx) {
