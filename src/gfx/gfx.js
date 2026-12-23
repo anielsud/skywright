@@ -114,6 +114,8 @@ export class Packet {
     if (!this.o || v?.buffer !== this.host.buffer) return v; const at = v.byteOffset, n = v.length, T = v.constructor;
     if (this.rec < 0 && this.at + this.held > this.limit && this.onFull) this.onFull(); this.ensure(room + 4096); return v.buffer === this.host.buffer ? v : new T(this.host.buffer, at, n);
   }
+  /* arrays that go one after another: () -> each, looked up when its turn comes (sending the one before may have grown the memory) */
+  later(L) { return L.map((v) => { if (!v || !this.o || v.buffer !== this.host.buffer) return () => v; const at = v.byteOffset, n = v.length, T = v.constructor; return () => new T(this.host.buffer, at, n); }); }
   /* a record left open by what threw while writing it: taken out, so what comes after it can be written */
   mend() { if (this.rec < 0) return; this.at = this.rec; this.rec = -1; this.far = false; }
   begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); if (this.at + this.held > this.limit && this.onFull) this.onFull(); this.ensure(8 + (payloadHint < 4096 ? payloadHint : 64)); const k = this.nrec++ % TRAIL; this.trailOp[k] = op; this.trailTag[k] = this.tag; this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
@@ -279,14 +281,14 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     get dead() { return dead; },
     /* ---- meshes ---- */
     createMesh({ vertexCount, indexCount, indexType = 'u16', primitive = 'triangles', attributes, buffers, indices, aabb = { center: [0, 0, 0], half: [1, 1, 1] } }) {
-      const id = ids.mesh.alloc();
+      const id = ids.mesh.alloc(), sent = P.later([...(buffers || []), indices]), ix = sent.pop();
       const nbuf = buffers ? buffers.length : 1 + Math.max(...attributes.map((a) => a.buffer || 0));
       P.begin(OP.MESH_CREATE, 0, 40 + 12 * attributes.length).u32(id).u32(vertexCount).u32(indexCount)
         .u8v(indexType === 'u32' ? 2 : 1).u8v(PRIM[primitive]).u8v(nbuf).u8v(attributes.length).f32s(aabb.center, 3).f32s(aabb.half, 3);
       for (const a of attributes) P.u8v(SLOT[a.slot] ?? a.slot).u8v(a.buffer || 0).u8v(attribType(a.type)).u8v((a.normalized ? 1 : 0) | (a.integer ? 2 : 0)).u32(a.offset || 0).u32(a.stride || 0);
       P.end();
-      if (buffers) buffers.forEach((b, i) => b && api.meshData(id, i, b));
-      if (indices) api.meshData(id, 'index', indices);
+      sent.forEach((b, i) => { const v = b(); if (v) api.meshData(id, i, v); });
+      if (indices) api.meshData(id, 'index', ix());
       return id;
     },
     /* whole buffer or a byte range of it (in-place update) */
