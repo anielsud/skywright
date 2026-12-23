@@ -4,9 +4,10 @@
 import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { PM } from './planeMaterials.js';
-import { V, fighterGlassLine, leatherMat } from './partDetail.js';
+import { V, fighterGlassLine } from './partDetail.js';
 import { joinK, seamK } from './skinK.js';
 import { floats3 } from './threeFast.js';
+import { leatherMat } from './partMaterials.js';
 
 const NONE = 0, BODY = 1, POD = 2, SEAT = 3, WING = 4, GEAR = 5, MAST = 6, YN = 256; // (join.h's)
 const DECKS = ['ck_bubble', 'ck_fighter', 'ck_open', 'ck_glassnose'], HIGH = { r_main: 0.7, r_main4: 0.9 }, GLASS = Float64Array.from(fighterGlassLine().flat());

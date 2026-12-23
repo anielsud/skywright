@@ -3,9 +3,9 @@
 import { describe, digest, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
-export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/gunzip.js', 'assets/models/parts.bin.gz', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/test/partmodels.js'], headless: true };
+export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/parts.bin.gz', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/test/partmodels.js'], headless: true };
 export function cases() { return [{ id: 'the list', cost: 1 }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
-const COLORS = [PAINTS[0], PAINTS[1], PAINTS[8]];
+const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 export async function runCase(c) {
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
   const bad = []; let n = 0;

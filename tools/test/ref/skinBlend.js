@@ -14,10 +14,11 @@ import * as THREE from 'three';
 import { tubeOf } from '../../../src/tubeFast.js';
 import { PARTS, revolve, airfoil, riseAt } from '../../../src/parts.js';
 import { PM } from '../../../src/planeMaterials.js';
-import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry, posKey, leatherMat } from '../../../src/partDetail.js';
+import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry, posKey } from '../../../src/partDetail.js';
 export { clipGeometry };
 import { clamp } from '../../../src/noise.js';
 import { placed, turned, floats3 } from '../../../src/threeFast.js';
+import { leatherMat } from '../../../src/partMaterials.js';
 // (a body's rise and a nose's sections were functions when this was the game's; they are tables now: src/parts.js riseOf, src/partDetail.js tubeOfSections)
 const yOffOf = (b) => (b.rise ? (z) => riseAt(b, z) : null);
 const secOf = (t) => (z) => { const u = Math.min(1024, Math.max(0, ((z - t.z0) / (t.z1 - t.z0)) * 1024)), i = Math.min(1023, Math.floor(u)), f = u - i; return [0, 1, 2].map((k) => t.secs[i * 3 + k] * (1 - f) + t.secs[i * 3 + 3 + k] * f); };

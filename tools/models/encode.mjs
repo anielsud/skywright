@@ -26,7 +26,7 @@ function namesOf(m, color) {
 // ---------- a part, as plain data ----------
 const NUM = (x) => (Object.is(x, -0) ? { $: 'num', v: 'z' } : Number.isFinite(x) ? x : { $: 'num', v: Number.isNaN(x) ? 'n' : x > 0 ? 'i' : 'j' });
 const FRESH = Object.fromEntries([['Mesh', new THREE.Mesh()], ['Object3D', new THREE.Object3D()], ['Group', new THREE.Group()]]);
-const eq = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i])), say = (t) => t.toArray().map((x) => { if (Object.is(x, -0) || !Number.isFinite(x)) return x === 0 ? 0 : (() => { throw new Error('a place that is no number'); })(); return x; });
+const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]), say = (t) => t.toArray().map((x) => { if (Object.is(x, -0) || !Number.isFinite(x)) return x === 0 ? 0 : (() => { throw new Error('a place that is no number'); })(); return x; });
 // root in the file's terms: { nodes, geos, mats: a list of each material's names }; put(array) gives an array's number. color: what it was built in
 export function describe(root, color, put) {
   const list = [], at = new Map(), geos = [], geoAt = new Map(), mats = [], matAt = new Map(); const all = (r) => r.traverse((o) => { at.set(o, list.length); list.push(o); }); all(root);

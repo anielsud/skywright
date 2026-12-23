@@ -2,7 +2,7 @@
 // they make to assets/models/parts.bin.gz, which src/partModels.js reads. What a part is (name, mass, thrust, a wing's sizes) stays in src/parts.js and
 // its like; a part with no build there is one of these. After a change here, or to the helpers in src/ they use: run bake.mjs.
 //   detail 0: the plain part, which the physics reads (partInfo); 1 and 2 add what is only looked at.
-//   A material is asked for by name (M.steel(), PM.skin(colour)) and may be copied, not changed; userData holds data, no functions.
+//   A material is asked for by name (M.steel(), PM.skin(colour), or one of src/named.js's) and may be copied, not changed; userData holds data, no functions.
 import { ensureUv1 } from '../../../src/parts.js';
 import '../../../src/design.js'; // (every part known)
 import { MODELS as bodies } from './bodies.mjs';
@@ -11,5 +11,9 @@ import { MODELS as engines } from './engines.mjs';
 import { MODELS as rotors } from './rotors.mjs';
 import { MODELS as extras } from './extras.mjs';
 import { MODELS as fast } from './fast.mjs';
+import { MODELS as fittings } from './fittings.mjs';
+import { MODELS as cars } from './cars.mjs';
+import { MODELS as bikes } from './bikes.mjs';
+import { MODELS as boats } from './boats.mjs';
 
-export const MODELS = Object.fromEntries(Object.entries({ ...bodies, ...wings, ...engines, ...rotors, ...extras, ...fast }).map(([id, f]) => [id, (color, detail = 0) => ensureUv1(f(color, detail))]));
+export const MODELS = Object.fromEntries(Object.entries({ ...bodies, ...wings, ...engines, ...rotors, ...extras, ...fast, ...fittings, ...cars, ...bikes, ...boats }).map(([id, f]) => [id, (color, detail = 0) => ensureUv1(f(color, detail))]));

@@ -8,7 +8,6 @@
 //   open to the sky and framed, an aft bulkhead, a seat under you and an instrument panel ahead.
 import * as THREE from 'three';
 import { M } from './materials.js';
-import { PM } from './planeMaterials.js';
 import { V, pipe, Bag, seatGeo, clipGeometry } from './partDetail.js';
 import { named } from './named.js';
 
@@ -45,51 +44,21 @@ export function capsuleCouch(L) {
 }
 
 // signed distance (m, along the skin of radius rr) from a point (at angle az, along at z) to the edge of a window: < 0 inside it
-const winD = (w, az, z, rr) => { let da = az - w.az; da = Math.atan2(Math.sin(da), Math.cos(da)); return Math.hypot(da * rr, z - w.z) - w.r; };
+export const winD = (w, az, z, rr) => { let da = az - w.az; da = Math.atan2(Math.sin(da), Math.cos(da)); return Math.hypot(da * rr, z - w.z) - w.r; };
 // a point on the surface of revolution (radius from the profile, plus off) at arc length s round from the window centre
 const onSkin = (prof, w, s, dz, off) => { const z = w.z + dz, rr = profileR(prof, z) + off, a = w.az + s / profileR(prof, w.z); return V(Math.cos(a) * rr, Math.sin(a) * rr, z); };
-const loop = (prof, w, rr, off, n = 40) => Array.from({ length: n + 1 }, (_, k) => { const a = (k / n) * Math.PI * 2; return onSkin(prof, w, Math.sin(a) * rr, Math.cos(a) * rr, off); });
+export const loop = (prof, w, rr, off, n = 40) => Array.from({ length: n + 1 }, (_, k) => { const a = (k / n) * Math.PI * 2; return onSkin(prof, w, Math.sin(a) * rr, Math.cos(a) * rr, off); });
 // a disc of glass laid on the curved skin
-function glassDisc(prof, w, rr, off) {
+export function glassDisc(prof, w, rr, off) {
   const g = new THREE.CircleGeometry(rr, 28), P = g.attributes.position;
   for (let i = 0; i < P.count; i++) { const p = onSkin(prof, w, P.getX(i), P.getY(i), off); P.setXYZ(i, p.x, p.y, p.z); }
   g.computeVertexNormals(); return g;
 }
 
-const liner = named('capsule.liner', () => new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.9, side: THREE.BackSide }));
-
-// Cut the layout's windows into a body's skin (the skin mesh: g's glazed mesh, else its biggest), glaze and frame them,
-// and line the cabin behind them. A window the body's own builder already cut (no skin left inside it) is left alone.
-export function capsuleWindows(g, prof, seat) {
-  const L = capsuleLayout(prof, seat); g.userData.capsuleSeat = seat; // (CapsuleView finds the crewed body by this)
-  let skin = null, most = 0;
-  g.traverse((o) => { if (!o.isMesh || o.material?.side === THREE.BackSide) return; const n = o.geometry.attributes.position.count; if (o.userData.openOk) { if (!skin?.userData.openOk) skin = o; } else if (!skin?.userData.openOk && n > most) { most = n; skin = o; } });
-  if (!skin) return L;
-  const P = skin.geometry.attributes.position, v = new THREE.Vector3();
-  const n = P.count, az = new Float64Array(n), rr = new Float64Array(n), zz = new Float64Array(n); for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i); az[i] = Math.atan2(v.y, v.x); rr[i] = Math.hypot(v.x, v.y); zz[i] = v.z; }
-  const todo = L.wins.filter((w) => { for (let i = 0; i < n; i++) if (Math.abs(zz[i] - w.z) < w.r && winD(w, az[i], zz[i], rr[i]) < -0.03) return true; return false; });
-  if (!todo.length) return L;
-  const d = new Float32Array(n);
-  for (let i = 0; i < n; i++) { let m = Infinity; for (const w of todo) if (Math.abs(zz[i] - w.z) - w.r < m + 1e-6) m = Math.min(m, winD(w, az[i], zz[i], rr[i])); d[i] = m; } // (no nearer than its distance along z)
-  const cut = clipGeometry(skin.geometry, d);
-  if (cut) { skin.geometry.dispose(); skin.geometry = cut; skin.userData.openOk = 'capsule windows: glazed'; }
-  const b = new Bag();
-  for (const w of todo) {
-    g.add(new THREE.Mesh(glassDisc(prof, w, w.r + 0.03, -0.03), PM.canopy(0x1d2a33)));
-    b.add(pipe(loop(prof, w, w.r + 0.02, 0.008), 0.03, 8, 80), M.darkMetal());
-  }
-  // the dark cabin wall behind windows that the body's own lining doesn't reach (a skin is one-sided: through the glass
-  // you'd see out of the far side)
-  const zs = todo.map((w) => w.z), z0 = Math.min(...zs) - 0.4, z1 = Math.max(...zs) + 0.4, pts = [];
-  for (let z = z0; z <= z1 + 1e-6; z += 0.05) pts.push([z, profileR(prof, z) - 0.04]);
-  b.add(revolveXY(pts, 48), liner());
-  b.to(g);
-  return L;
-}
 
 // a surface of revolution about z (outward normals), angle from +x towards +y like the layout, open ends
 // (uv in metres: round the wall, along z)
-function revolveXY(pts, segs) {
+export function revolveXY(pts, segs) {
   const pos = [], uv = [], idx = [], row = segs + 1;
   for (const [z, r] of pts) for (let i = 0; i <= segs; i++) { const a = (i / segs) * Math.PI * 2; pos.push(Math.cos(a) * r, Math.sin(a) * r, z); uv.push(a * r, z); }
   for (let j = 0; j < pts.length - 1; j++) for (let i = 0; i < segs; i++) { const a = j * row + i, b = a + row; idx.push(a, a + 1, b + 1, a, b + 1, b); }

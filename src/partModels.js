@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { NAMED } from './named.js';
+import './partMaterials.js'; // (every name there known)
 import { gunzip, Pieces } from './gunzip.js';
 
 export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array];
@@ -53,7 +54,7 @@ export function modelOf(id, color, detail = 0, F = FILE) {
   const N = F.H.trees[t[detail]], obj = [], geo = new Map(), mats = new Map(), same = [];
   const geoOf = (k) => { let g = geo.get(k); if (!g) geo.set(k, (g = geometry(F, k))); return g; };
   const matOf = (k) => {
-    let m = mats.get(k); if (m) return m; const [f, name, args, own] = F.H.mats[k]; m = FACTORY[f][name](...args.map((a) => (a === '$c' ? color : a ?? undefined)));
+    let m = mats.get(k); if (m) return m; const [f, name, args, own] = F.H.mats[k]; if (!FACTORY[f][name]) throw new Error(`part ${id}: no material named ${name}`); m = FACTORY[f][name](...args.map((a) => (a === '$c' ? color : a ?? undefined)));
     if (own) m = m.clone(); mats.set(k, m); return m;
   };
   const tell = (v) => {

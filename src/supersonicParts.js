@@ -7,7 +7,7 @@
 //   - All-Moving Fin: the whole fin turns on a spindle above a short fixed root (tilt it inwards on top of engines).
 //   - Tandem Canopy: a small raked two-seat canopy: a pilot under glass, the second crew member under a hatch behind.
 // They register into PARTS like parts.js's own (same fields, same build(color, { detail }) contract). Everything is
-// procedural and built in part space, so any size, mirror or position works.
+// built in part space, so any size, mirror or position works.
 import * as THREE from 'three';
 import { tubeOf } from './tubeFast.js';
 import { def, smoothProfile } from './parts.js';

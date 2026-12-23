@@ -4,7 +4,7 @@ import { airfoil, revolve, smoothProfile } from '../../../src/parts.js';
 import { M } from '../../../src/materials.js';
 import { PM, lightGeometry } from '../../../src/planeMaterials.js';
 import { V, Bag, bar, ringLoft } from '../../../src/partDetail.js';
-import { footOf } from '../../../src/vehicleParts.js';
+import { footOf } from './cars.mjs';
 
 export const MODELS = {};
 

@@ -1,10 +1,10 @@
 // Parts library. Conventions: forward = -Z, up = +Y, right = +X. Meters / kg / Newtons.
 import * as THREE from 'three';
 import { M } from './materials.js';
-import { PM, SKIN_TILE, lightGeometry } from './planeMaterials.js';
+import { PM, SKIN_TILE } from './planeMaterials.js';
 import { indexAttr } from './shapes.js';
 import { modelOf } from './partModels.js';
-import { gearLegDetailed, strutLegs, cockpitBuild, openCockpitBuild, airlinerNoseBuild, glassNoseBuild, landLightBuild, navLightBuild } from './partDetail.js';
+import { gearLegDetailed, strutLegs, cockpitBuild, openCockpitBuild, airlinerNoseBuild } from './partDetail.js';
 
 // ---------- geometry helpers ----------
 // Body of revolution around Z. profile: [[z, r], ...] nose (most negative z) first.
@@ -104,7 +104,7 @@ function wheel(r, w) {
   return g;
 }
 
-function gearLeg({ len, r, w = null, color = 0xdddddd, fairing = false, bogie = false, steer = false, tail = false, lv = 0 }) {
+export function gearLeg({ len, r, w = null, color = 0xdddddd, fairing = false, bogie = false, steer = false, tail = false, lv = 0 }) {
   if (lv) return gearLegDetailed({ len, r, w, color, fairing, bogie, steer, tail });
   const g = new THREE.Group();
   const strut = new THREE.Group();
@@ -218,15 +218,7 @@ def({ id: 'ck_airliner', cat: 'cockpit', name: 'Airliner Nose', desc: 'Flight de
     const radome = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 12), PM.skin(0x30343a)); radome.position.z = -4.25; radome.scale.z = 0.5; g.add(radome);
     return g;
   } });
-def({ id: 'ck_glassnose', cat: 'cockpit', name: 'Greenhouse Nose', desc: 'Framed glass nose, like an old bomber.', mass: 220, hp: 400, color: C.navy, eye: [0, 0.1, -0.6],
-  build: (c, lv) => {
-    if (lv) return glassNoseBuild(c); // detail: framed panes of real glass, a gun in the nose ring, the bomb aimer's station inside
-    const g = new THREE.Group();
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.7, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), PM.canopy()); glass.rotation.x = -Math.PI / 2; glass.scale.z = 1.4; g.add(glass);
-    for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.018, 6, 24, Math.PI), PM.skin(c)); r.rotation.z = (i / 6) * Math.PI; r.rotation.y = Math.PI / 2; r.scale.set(1.4, 1, 1); const h = new THREE.Group(); h.rotation.x = 0; h.add(r); g.add(h); }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.04, 8, 32), PM.skin(c)); g.add(ring);
-    return g;
-  } });
+def({ id: 'ck_glassnose', cat: 'cockpit', name: 'Greenhouse Nose', desc: 'Framed glass nose, like an old bomber.', mass: 220, hp: 400, color: C.navy, eye: [0, 0.1, -0.6] });
 def({ id: 'ck_open', cat: 'cockpit', name: 'Open Cockpit', desc: 'Windscreen, leather seat and a pilot with goggles. Wind in your hair.', mass: 40, hp: 150, color: 0x6b4226, eye: [0, 0.35, 0.25],
   build: (c, lv) => {
     if (lv) return openCockpitBuild(c); // detail: seat for a crew.js pilot
@@ -319,14 +311,8 @@ def({ id: 'x_tailcone', cat: 'extra', name: 'Tail Cone', desc: 'Tapered tail end
 def({ id: 'x_tank', cat: 'extra', name: 'Drop Tank', desc: 'Streamlined pod. Adds weight down low.', mass: 160, hp: 300, color: C.gray });
 def({ id: 'x_ballast', cat: 'extra', name: 'Ballast Weight', desc: '250 kg lead block. Fix (or ruin) your balance.', mass: 250, hp: 2000, color: 0x555555 });
 def({ id: 'x_smoke', cat: 'extra', name: 'Smoke Generator', desc: 'Airshow smoke! Toggle with the smoke button (or Space).', mass: 20, hp: 200, color: C.red, smoke: true });
-def({ id: 'x_navlight', cat: 'extra', name: 'Strobe Light', desc: 'Blinking position light. Red on the left, green on the right, white strobe in the middle.', mass: 2, hp: 80, color: 0xeeeeee, light: 'nav',
-  build: (c, lv) => { if (lv) return navLightBuild(c); // detail: a teardrop housing with a coloured lens (planeDetail colours and aims it)
-    const g = new THREE.Group(); const base = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.06, 10), PM.skin(c)); g.add(base);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), M.light(0xffffff).clone()); bulb.position.y = 0.05; g.add(bulb); g.userData.bulb = bulb; return g; } });
-def({ id: 'x_landlight', cat: 'extra', name: 'Landing Light', desc: 'Bright spotlight for night landings.', mass: 4, hp: 80, color: 0xcccccc, light: 'landing',
-  build: (c, lv) => { if (lv) return landLightBuild(c); // detail: bezel, reflector bowl, glowing lamp, cover glass
-    const g = new THREE.Group(); const h = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.15, 14), PM.skin(c)); h.rotation.x = Math.PI / 2; g.add(h);
-    const lens = new THREE.Mesh(lightGeometry(new THREE.CircleGeometry(0.11, 14), 2), PM.light()); lens.userData.planeLight = true; lens.position.z = -0.08; lens.rotation.y = Math.PI; g.add(lens); return g; } });
+def({ id: 'x_navlight', cat: 'extra', name: 'Strobe Light', desc: 'Blinking position light. Red on the left, green on the right, white strobe in the middle.', mass: 2, hp: 80, color: 0xeeeeee, light: 'nav' });
+def({ id: 'x_landlight', cat: 'extra', name: 'Landing Light', desc: 'Bright spotlight for night landings.', mass: 4, hp: 80, color: 0xcccccc, light: 'landing' });
 def({ id: 'x_rcs', cat: 'extra', name: 'RCS Thrusters', desc: 'Little gas jets for steering in space, where wings and rudders do nothing. Rockets have some built in.', mass: 40, hp: 300, color: C.white, rcs: true });
 def({ id: 'x_strut', cat: 'extra', name: 'Strut', desc: 'Structural strut. Connect wings for biplanes.', mass: 12, hp: 400, color: 0x888888 });
 def({ id: 'x_pylon', cat: 'extra', name: 'Pylon', desc: 'Vertical mounting pylon. Hang engines lower or higher.', mass: 40, hp: 600, color: C.gray });
