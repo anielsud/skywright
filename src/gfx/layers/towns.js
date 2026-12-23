@@ -31,7 +31,7 @@ import { buildingAtlas, packAtlas, FAC_UTEX, DMG, DMG_SLOTS, DMG_HOLES, codeTabl
 import { NCELL, NFAC } from '../../facades.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { SAMPLER } from '../gfx.js';
-import { CITY, ATTRS, leanParams, instanceParams, setChanged, leanBake, leanTexture, leanTier, canvasRows, facHalves, NEAR_FIRST } from './buildings.js';
+import { CITY, ATTRS, leanParams, instanceParams, setChanged, leanBake, leanTexture, wallTier, canvasRows, facHalves, NEAR_FIRST } from './buildings.js';
 import { LEAN_CELLS } from './leanAtlas.js';
 import { CULL2 } from './pieces.js';
 import { TOWN_FAR } from '../../buildings.js';
@@ -39,7 +39,7 @@ import { TOWN_FAR } from '../../buildings.js';
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data */
 export const OUTPUTS = {
-  'world.towns.chunks': [{ output: 'facade_lean', tiers: ['low'] }, { output: 'facade_lean_cut', tiers: ['low'] }, 'building_low_dd', { output: 'facade_lean_r', tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', tiers: ['medium', 'high', 'ultra'] }],
+  'world.towns.chunks': [{ output: 'facade_lean', tiers: ['low'] }, { output: 'facade_lean_cut', tiers: ['low'] }, 'building_low_dd', { output: 'facade_lean_m', tiers: ['medium'] }, { output: 'facade_lean_r', tiers: ['high', 'ultra'] }, { output: 'facade_lean_cut_m', tiers: ['medium'] }, { output: 'facade_lean_cut_r', tiers: ['high', 'ultra'] }],
   'world.towns.rails': ['struct_low'],
   'world.towns.river': [{ output: 'river_low', maps: ['canyon'] }],
 };
@@ -51,7 +51,7 @@ registerLayer({
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns; if (!T || T.city || !T.chunkList) return; /* (a city's place: no towns of their own, the city layer's) */
     const g = ctx.gfx, cellPx = { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, A = buildingAtlas(cellPx); if (!A.packTex) packAtlas(A);
-    const lr = leanTier(W.qName), [mL, mK, mD] = await Promise.all(['facade_lean' + lr, 'facade_lean_cut' + lr, 'building_low_dd'].map((n) => ctx.material(n))); /* (#642 Medium content: above Low the _r outputs, buildings.js leanTier) */
+    const lr = wallTier(W.qName), [mL, mK, mD] = await Promise.all(['facade_lean' + lr, 'facade_lean_cut' + lr, 'building_low_dd'].map((n) => ctx.material(n))); /* (#642 Medium content: above Low the _r outputs, buildings.js wallTier) */
     if (HELD.T !== T || HELD.gfx !== g) { if (HELD.chunks && HELD.gfx === g) for (const ch of HELD.chunks.values()) for (const s of ch.subs || []) g.destroyMesh(s.mesh); HELD.T = T; HELD.gfx = g; HELD.chunks = new Map(); }
     const S = (ctx.S = { W, T, A, chunks: HELD.chunks, live: [], ms: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, verts: 0, tris: 0, meshes: 0, vBytes: 0, iBytes: 0, shown: null, seen: new Map(), freed: 0 });
     ctx.MI = { l: ctx.instance(mL), k: ctx.instance(mK), d: ctx.instance(mD) };
