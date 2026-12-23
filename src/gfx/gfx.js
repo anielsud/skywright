@@ -503,6 +503,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       P.end();
     },
     visibility(drawables, visible) { P.begin(OP.VISIBILITY, 0, 4 + 4 * drawables.length).u32(drawables.length); for (let i = 0; i < drawables.length; i++) P.u32((drawables[i] | ((Array.isArray(visible) ? visible[i] : visible) ? 0x80000000 : 0)) >>> 0); P.end(); },
+    /* (the record's words as a compiled module wrote them: a drawable each, its top bit shown) */
+    visibilityRaw(words) { P.begin(OP.VISIBILITY, 0, 4 + 4 * words.length).u32(words.length); for (let i = 0; i < words.length; i++) P.u32(words[i]); P.end(); },
     drawRange(drawable, offset, count) { P.begin(OP.DRAW_RANGE).u32(drawable).u32(offset).u32(count).end(); },
     /* order 0..63 = channel * 8 + priority; blendOrder 0..32767 for blended materials (globalBlend: ignore distance) */
     drawOrder(drawable, order, { blendOrder = 0, globalBlend = false } = {}) { P.begin(OP.DRAW_ORDER, globalBlend ? 1 : 0).u32(drawable).u32((order & 63) | ((blendOrder & 0x7fff) << 16)).end(); },

@@ -175,12 +175,10 @@ function flipped(img) { const c = new OffscreenCanvas(img.width, img.height), x 
 
 // ---- the lean ground programs (#642 ground adopt; gfx/materials/CONVENTIONS.md "Cheap ground programs") ----
 // A ground drawable is drawn with the cheapest output that has every feature its tile, piece or place needs, picked from
-// state the layers already have, again whenever it changes (the tubes follow the camera, the terrain shadow turns on
-// where a hill shades something, the night): the features (NEED bits) a terrain drawable needs (terrainNeed), the
+// state the layers already have, again whenever it changes (Watch: the tubes follow the camera, the terrain shadow turns on
+// where a hill shades something, the night): the features (NEED bits) a terrain drawable needs, the
 // outputs of a family cheapest first with what each has (LADDER), the pick (groundPick). The street and road outputs
-// are picked by layout.js (fade step, lamps). GROUND.old: the game's programs before this (the renderer diagnostics'
-// "A old ground" / "B old ground" rows only, src/gfxDiag.js); the layers pick every frame, so a flip of it takes the next frame.
-export const GROUND = { old: false };
+// are picked by layout.js (fade step, lamps). Which features a box needs is worked out in kern/land.h.
 export const NEED = { T: 1, R: 2, S: 4, E: 8, C: 16 }; /* tunnel mouths, rock bands, terrain shadow, far-imagery edge, city paving */
 const NT = NEED.T, NE = NEED.E, NC = NEED.C, NS = NEED.S, ALL = 31;
 const LADDER = {
@@ -191,23 +189,10 @@ const LADDER = {
   terrain_low_detail: [['terrain_low_detail_lean', NC], ['terrain_low_detail_lean_m', NC | NE | NT], ['terrain_low_detail_lean_s', NC | NE | NT | NS], ['terrain_low_detail_lean_f', ALL]],
   terrain_low_layout: [['terrain_low_layout_lean_nc', 0], ['terrain_low_layout_lean', NC], ['terrain_low_layout_lean_m', NC | NE | NT], ['terrain_low_layout_lean_s', NC | NE | NT | NS], ['terrain_low_layout_lean_f', ALL]],
 };
-// every output a family's drawables can be drawn with (each layer's OUTPUTS lists them: warm-drawn at the loading screen): the lean ones, then the family's old one (GROUND.old)
-export const groundOutputs = (fam) => [...LADDER[fam].map(([o]) => o), fam];
-export const leanOutputs = (fam) => LADDER[fam].map(([o]) => o);
-export function groundPick(fam, need) { if (GROUND.old) return fam; for (const [o, has] of LADDER[fam]) if ((need & ~has) === 0) return o; return fam; }
-// the features a terrain drawable needs: U, its material's uniforms (a three material's userData.U, or a tile's stand-in);
-// b, its world box [x0, y0, z0, x1, y1, z1]. Each test is the fragment program's own condition taken over the box
-export function terrainNeed(U, b) {
-  let n = 0; const tb = TUBES.tubeBox.value, ty = TUBES.tubeY.value;
-  if (TUBES.tubeN.value > 0 && b[0] < tb.z && b[3] > tb.x && b[2] < tb.w && b[5] > tb.y && b[1] < ty.y && b[4] > ty.x) n |= NT;
-  if ((U.rockK?.value?.w ?? 0) > 0) n |= NEED.R;
-  if ((U.shadowOn?.value ?? 0) > 0) n |= NEED.S;
-  const s = U.satHiR?.value; /* (satColor: satHi alone where e >= 0.01, its uv 1% inside every edge) */
-  if (!s || !(s.z > 0) || b[0] < s.x + 0.01 / s.z || b[3] > s.x + 0.99 / s.z || b[2] < s.y + 0.01 / s.z || b[5] > s.y + 0.99 / s.z) n |= NE;
-  const c = U.coverR?.value; if (c && c.z > 0 && b[0] < c.x + 1 / c.z && b[3] > c.x && b[2] < c.y + 1 / c.z && b[5] > c.y) n |= NC;
-  return n;
-}
-// a three geometry's box as terrainNeed takes it
+// every output a family's drawables can be drawn with (each layer's OUTPUTS lists them: warm-drawn at the loading screen)
+export const groundOutputs = (fam) => LADDER[fam].map(([o]) => o);
+export function groundPick(fam, need) { const L = LADDER[fam]; for (const [o, has] of L) if ((need & ~has) === 0) return o; return L[L.length - 1][0]; }
+// a three geometry's box [x0, y0, z0, x1, y1, z1]
 export function boxOfGeo(g) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox; return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; }
 
 // ---- the terrain material family (gfx/materials/terrain_low.mat) ----
@@ -232,4 +217,29 @@ export function terrainParams(kit, mi, mat) {
   let ok = true;
   for (const [s, k] of [['albedoTex', 'albedoTex'], ['normTex', 'normTex'], ['shadowTex', 'shadowTex'], ['satFar', 'satFar'], ['coverTex', 'coverTex'], ['satHi', 'satHi']]) ok = kit.bind(mi, s, U[k]?.value) && ok;
   return ok;
+}
+
+// ---- what the ground's parameters are read from, watched (#642) ----
+// Every value the parameters above and the street layers' come from is one of these uniforms, or a colour or number of the
+// material: each once for a layer, however many tiles and chunks read it. dirty(): any of them other than when last asked, in
+// one pass over plain numbers; only then are the parameters worked out and compared again, and the programs picked again.
+const READ = [...GROUND_U.map(([k]) => k), 'satGain', 'satDeshade', 'satDetail', 'tOrig', 'tSpan', 'sOrig', 'sSpan', 'shadowOn', 'skipRect', 'satFarR', 'coverR', 'albedoTex', 'normTex', 'shadowTex', 'satFar', 'coverTex', 'satHi',
+  'rRegion', 'rWear', 'rLay', 'rLW', 'rYellow', 'rLit', 'rCity', 'rLamp', 'rDash', 'rTint', 'uGF', 'uYellow', 'pSize', 'pVary', 'pJoint', 'pTint', 'gTint', 'pD', 'gD', 'sD', 'rD', 'tDet'];
+export class Watch {
+  constructor(kit) { this.L = []; this.seen = new Set(); this.hold(TUBES.tubeN, TUBES.tubeBox, TUBES.tubeY, { value: wbK }, kit.w?.layout?.U?.layWin); }
+  hold(...H) { for (const h of H) if (h && !this.seen.has(h)) { this.seen.add(h); const r = { h, v: undefined, k: -1, a: 0, b: 0, c: 0, d: 0 }; moved(r); this.L.push(r); } return this; } /* (as it is now: whoever asks for it has sent it) */
+  // a material, by its uniforms U (own: and its colours and finish)
+  of(mat, U = mat?.userData?.U, own = true) {
+    if (!mat || this.seen.has(U || mat)) return this; this.seen.add(U || mat); if (U) for (const k of READ) this.hold(U[k]);
+    if (own) for (const k of ['emissive', 'color']) if (mat[k]) this.hold({ value: mat[k] }); if (own) for (const k of ['emissiveIntensity', 'roughness', 'metalness']) if (mat[k] !== undefined) this.hold({ get value() { return mat[k]; } }); return this;
+  }
+  dirty() { let ch = false; for (const r of this.L) if (moved(r)) ch = true; return ch; }
+}
+function moved(r) {
+  const v = r.h.value; let k = 0, a = 0, b = 0, c = 0, d = 0;
+  if (typeof v === 'number' || typeof v === 'boolean') a = +v;
+  else if (v) { if (v.isTexture) { k = v.version + 1; if (r.v !== v) { r.v = v; r.k = -1; } } else if (v.isColor) { a = v.r; b = v.g; c = v.b; } else if (v.x !== undefined) { a = v.x; b = v.y; c = v.z ?? 0; d = v.w ?? 0; } else { a = v[0]; b = v[1] ?? 0; c = v[2] ?? 0; d = v[3] ?? 0; } }
+  else k = -2;
+  if (k === r.k && a === r.a && b === r.b && c === r.c && d === r.d) return false;
+  r.k = k; r.a = a; r.b = b; r.c = c; r.d = d; return true;
 }
