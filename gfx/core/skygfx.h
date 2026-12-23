@@ -39,6 +39,11 @@ typedef struct SgRecordHeader {
     uint16_t flags;    /* op-specific, 0 unless stated */
     uint32_t size;     /* payload bytes after this header, multiple of 4 */
 } SgRecordHeader;      /* 8 bytes */
+/* Record flag: the data isn't after the record's fields but elsewhere in the core's own memory, where a guest module made it (src/lentK.js):
+   in its place the payload ends with u32 address, u32 bytes (a multiple of 4). Read while the record is applied, not after; bytes | 1: a block
+   of malloc's given to the core, which frees it once uploaded. For MESH_DATA,
+   TEXTURE_DATA, INSTANCES_DATA, INSTANCES_BLOCKS, XFORM_RANGE, SKIN_BONES. In a browser only. */
+#define SG_FAR 0x8000
 
 /* ------------------------------------------------------------------------------------------------
    Handles: caller-chosen uint32 ids, one id space per object type, 0 = none. Ids should be dense (the core
@@ -687,6 +692,8 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
 int32_t sg_destroy(void);
 /* Apply a packet. Returns failed record count, or a negative SgError for a rejected packet. */
 int32_t sg_submit(const uint8_t* packet, uint32_t bytes);
+/* Apply `count` records with no packet header, where a guest module wrote them (kern/record.h Tape). Same return convention. */
+int32_t sg_tape(const uint8_t* records, uint32_t bytes, uint32_t count);
 /* Apply a packet (may be null) and render one frame. Same return convention. */
 int32_t sg_frame(const uint8_t* packet, uint32_t bytes);
 /* G1: whether the next sg_frame will draw under FRAME_POLICY, decided now and kept for that sg_frame (which then

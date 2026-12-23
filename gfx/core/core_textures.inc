@@ -150,7 +150,7 @@ int opTextureData(const uint8_t* p, uint32_t size) {
     if (h.byteLength != need) return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: %u bytes, %s %ux%ux%u needs %llu", h.byteLength, f.name, h.width, h.height, h.depth, (unsigned long long)need);
     /* rows tightly packed: alignment 1 (Filament sets GL_UNPACK_ALIGNMENT from it) */
     t->t->setImage(*C->engine, h.level, h.x, h.y, h.z, h.width, h.height, h.depth,
-        Texture::PixelBufferDescriptor(copyBytes(p + sizeof h, h.byteLength), h.byteLength, f.pf, f.pt, 1, 0, 0, 0, freeCb));
+        Texture::PixelBufferDescriptor(copyBytes(dataOf(p, sizeof h), h.byteLength), h.byteLength, f.pf, f.pt, 1, 0, 0, 0, freeCb));
     return SG_OK;
 }
 

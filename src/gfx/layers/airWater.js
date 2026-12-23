@@ -122,7 +122,7 @@ function rigUpdate(ctx, k, camera) {
     putP(ctx, Lp, 'lampU', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); putP(ctx, Lp, 'lampF', [U.fogK.value, 0, 0, 0]);
     ds.push(Lp.d); vs.push(v); Lp.on = v;
   }
-  if (R) { g.xformList(A.ids, R.M); A.bytes += R.M.byteLength; }
+  if (R) { g.xformList(A.ids, R.M); A.bytes += A.ids.length * 64; }
   if (ds.length) g.visibility(ds, vs);
   A.n++;
 }
@@ -146,7 +146,7 @@ registerLayer({
   async create(ctx) { await common(ctx); const { geometry, material } = ctx.A.T.birds; ctx.A.birds = heldOf(ctx, geometry, material); },
   update(ctx) {
     const A = ctx.A, t0 = performance.now(), on = ctx.on && !highHidden(A.W, A.T.group);
-    const K = A.T.vehicles.K, k = K.nShapes, I = K.info, o = k * 9; if (on) A.bytes += A.birds.give(K.records(k, I), I[o + 1], I[o + 2] !== 0, I, o + 3); else A.birds.none(); ctx.gfx.visibility([A.birds.d], on && I[o + 1] > 0); /* (written each frame: kern/traffic.h fly) */
+    const K = A.T.vehicles.K, k = K.nShapes, I = K.info, o = k * 9; if (on) A.bytes += A.birds.give(K.E, I, o); else A.birds.none(); ctx.gfx.visibility([A.birds.d], on && I[o + 1] > 0); /* (written each frame: kern/traffic.h fly) */
     A.ms += performance.now() - t0; A.frames++;
   },
   dispose(ctx) { ctx.kit?.release(); },
@@ -171,7 +171,7 @@ registerLayer({
     if (!on) { if (A.boats) { ctx.gfx.visibility(A.boats.ds, false); A.boats.sent = false; ctx.gfx.visibility([A.sails.d], false); } return; }
     const K = A.T.movers.boats(camera.position); if (!A.boats) { A.boats = boatsOf(ctx, B, K.T); A.items.push(A.boats); A.sails = heldOf(ctx, B.sail.geometry, B.sail.material); }
     const it = A.boats; if (K.moved || it.fresh) { ctx.gfx.textureData(it.table, K.T, { width: it.w, height: 1 }); A.bytes += K.T.byteLength; }
-    A.bytes += A.sails.give(K.R, K.I[1], K.moved || it.fresh, K.I, 3); it.fresh = false; it.sent = true;
+    A.bytes += A.sails.give(A.T.movers.E, K.I, 0, K.moved || it.fresh); it.fresh = false; it.sent = true;
     /* (the lean drawing's level: the chase-view lists while the nearest boat is far enough for them, about 40 m) */
     if (it.R) { setLod(ctx, it.R, lodOk(camera, null, TRAFFIC_LV.err, it.R.want, Math.sqrt(K.d2))); ctx.gfx.visibility(it.ds, leanShown(it.R, true)); } else ctx.gfx.visibility(it.ds, true);
     ctx.gfx.visibility([A.sails.d], K.I[1] > 0); if ((A.n & 15) === 0 && it.I) frameParams(ctx, it.I); A.n++; A.ms += performance.now() - t0; A.frames++;

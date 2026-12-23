@@ -28,7 +28,7 @@ registerLayer({
     const C = ctx.C; if (!C) return;
     const ds = [], vs = [], on = ctx.on && C.group.visible !== false, R = C.k?.furniture;
     ctx.items.forEach((it, k) => {
-      const I = it.inst, o = k * 9; if (R && R[o + 2] !== it.v) { I.give(C.k.rows(R[o], R[o + 1]), R[o + 1], true, R, o + 3); it.v = R[o + 2]; }
+      const I = it.inst, o = k * 9; if (R && R[o + 2] !== it.v) { I.give(C.k.E, R, o, true); it.v = R[o + 2]; }
       stdParams(ctx.kit, I.mi, it.material, ctx.white);
       ds.push(I.d); vs.push(on && I.n > 0);
     });

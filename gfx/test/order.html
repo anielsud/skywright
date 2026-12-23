@@ -28,10 +28,10 @@
    5. DRAW_BOX: culling by a world box, the near-first priority from the camera's distance, the box taken away; the
       ranked order (cull and near first): by the distance to the box, after priority 0, equal boxes together.
    6. OCC_* (#642): occlusion culling, a perspective camera: an occluder box in front of a quad hides it (the same
-      answer and pixel count as src/occlusion.js's OcclusionBuffer for the same boxes); not while its drawable's
+      answer and pixel count as tools/test/ref/occlusion.js's OcclusionBuffer for the same boxes); not while its drawable's
       occluders do not count (OCC_LIVE), its building is damaged (OCC_DEAD, and reset), the switch is off
       (OCC_CONFIG); its drawable destroyed, its occluders go with it; a bad OCC_CONFIG is refused. */
-import { OcclusionBuffer } from '../../src/occlusion.js';
+import { OcclusionBuffer } from '../../tools/test/ref/occlusion.js';
 import { perspective, canvas, ortho, lookAtModel, translate, quadMesh, start, materials, pixel, near, check, draw, loop, finish, failed } from './lib.js';
 
 async function main() {

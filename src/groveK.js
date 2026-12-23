@@ -16,9 +16,9 @@ const tmp = (A) => putIn(M.E, A, M.E.aalloc);
 const boxOf = (f, k) => ({ center: [(f[k] + f[k + 3]) / 2, (f[k + 1] + f[k + 4]) / 2, (f[k + 2] + f[k + 5]) / 2], half: [(f[k + 3] - f[k]) / 2, (f[k + 4] - f[k + 1]) / 2, (f[k + 5] - f[k + 2]) / 2] });
 // w: a record's numbers. part(s): its s-th draw of at most MOST records: { n, rec, blocks (8 words each: gfx.js instanceBlocksRaw), nb }
 function draw(p, w) {
-  const b = M.E.memory.buffer, i = new Int32Array(b, p, DRAW), f = new Float32Array(b, p, DRAW), n = i[3], nb = i[5], rec = i[6] >>> 0, blk = i[7] >>> 0;
-  return { a: i[0], b: i[1], c: i[2], n, m: i[4], box: boxOf(f, 20), rec: new Float32Array(b, rec, n * w), blocks: nb ? new Float32Array(b, blk, nb * 8) : null, nb,
-    part(s) { const a = s * MOST, k = Math.max(0, Math.min(MOST, n - a)), from = i[8 + s], to = s + 1 < SUBS ? i[9 + s] : nb; return { n: k, rec: new Float32Array(b, rec + a * w * 4, k * w), nb: to - from, blocks: new Float32Array(b, blk + from * 32, (to - from) * 8) }; } };
+  const b = M.E.memory.buffer, i = new Int32Array(b, p, DRAW).slice(), f = new Float32Array(b, p, DRAW), n = i[3], nb = i[5], rec = i[6] >>> 0, blk = i[7] >>> 0, at = (q, k) => new Float32Array(M.E.memory.buffer, q, k); /* (made as each is read: the memory may have grown since) */
+  return { a: i[0], b: i[1], c: i[2], n, m: i[4], box: boxOf(f, 20), get rec() { return at(rec, n * w); }, get blocks() { return nb ? at(blk, nb * 8) : null; }, nb,
+    part(s) { const a = s * MOST, k = Math.max(0, Math.min(MOST, n - a)), from = i[8 + s], to = s + 1 < SUBS ? i[9 + s] : nb; return { n: k, get rec() { return at(rec + a * w * 4, k * w); }, nb: to - from, get blocks() { return at(blk + from * 32, (to - from) * 8); } }; } };
 }
 const draws = (n, w) => { const p = O()[0]; return Array.from({ length: n }, (_, k) => draw(p + k * DRAW * 4, w)); };
 const list = (n) => (n > 0 ? Int32Array.from(new Int32Array(M.E.memory.buffer, O()[0], n)) : []);
@@ -88,5 +88,5 @@ export class LawnK {
   put(k, job, r) { M.E.areset(); const n = M.E.lwPut(this.p, k, job, tmp(Int32Array.of(r.g.length / TUFT, r.e.length / TUFT, r.f.length / TUFT)), tmp(r.b)); if (n < 0) return null; this.dirty = true; return list(n * 4); }
   // what is drawn of a kind now: { n, box, subs: [{ nb, blocks }] a draw }
   blocks(k) { M.E.lwBlocks(this.p, k); if (k === 2) this.dirty = false; const p = O()[0], b = M.E.memory.buffer, i = new Int32Array(b, p, DRAW), blk = i[7] >>> 0;
-    return { n: i[3], box: boxOf(new Float32Array(b, p, DRAW), 20), subs: Array.from({ length: i[4] }, (_, s) => { const from = i[8 + s], nb = (s + 1 < SUBS ? i[9 + s] : i[5]) - from; return { nb, blocks: new Float32Array(b, blk + from * 32, nb * 8) }; }) }; }
+    return { n: i[3], box: boxOf(new Float32Array(b, p, DRAW), 20), subs: Array.from({ length: i[4] }, (_, s) => { const from = i[8 + s], nb = (s + 1 < SUBS ? i[9 + s] : i[5]) - from; return { nb, get blocks() { return new Float32Array(M.E.memory.buffer, blk + from * 32, nb * 8); } }; }) }; }
 }

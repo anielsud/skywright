@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells } from './buildings.js';
 import { WorldK, ASK } from './worldK.js';
-import { putIn } from './kernMod.js';
+import { putIn, tableOf } from './kernMod.js';
 
 const TIER = {
   low: { chunks: 110, shards: 50, dust: 0.3, fires: 3, mounds: 24 },
@@ -190,7 +190,7 @@ export class Destruction {
       L.push({ id: o[0], B: this.byId[o[1]], boxes: Array.from({ length: o[3] }, (_, i) => { const [x, y, z, cu, cv, hl, hh, hw] = b.slice(i * 8, i * 8 + 8); return { x, y, z, cu, cv, hl, hh, hw }; }), met: Array.from(new Int32Array(E.memory.buffer, o[4], o[5]), (i) => this.byId[i]), m: new Float32Array(E.memory.buffer, q, 16).slice() }); } return L;
   }
   // to draw (src/gfx/layers/destruct.js): records by kind, 9 numbers each (where, how many, changed, box); a facade cell's look, 8 numbers each, once they are known
-  draw(looks) { const E = this.here(); if (looks && this.looksIn !== looks) { this.looksIn = looks; E.wrLooks(this.p, putIn(E, looks), looks.length / 8); } return new Float64Array(E.memory.buffer, E.wrDraw(this.p) >>> 0, 54); }
+  draw(looks) { const E = this.here(); if (looks && this.looksIn !== looks) { this.looksIn = looks; E.wrLooks(this.p, putIn(E, looks), looks.length / 8); } return (this._i = tableOf(this._i, E, E.wrDraw(this.p), 54)); }
   records(I, k) { return new Float32Array(this.K.E.memory.buffer, I[k * 9], I[k * 9 + 1] * 16); }
   hollows() { const E = this.here(), changed = E.wrHollows(this.p) !== 0, o = this.o; return { changed, n: o[1], R: new Float32Array(E.memory.buffer, o[0], o[1] * 20) }; }
   // tests: a building's state; one cut down to y; its top knocked off at p along dir; a piece of debris

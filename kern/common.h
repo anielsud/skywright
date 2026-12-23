@@ -4,13 +4,18 @@
 typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef signed char i8; typedef short i16;
 // Where a module runs (game/ARCHITECTURE.md). In a browser: its own memory, from the end of its data, grown as needed. Anywhere else (a phone, the
 // Mac in tests): a stretch of addresses set aside for it, real memory only where it's touched, zero like a browser's. uptr / iptr: an address as a number.
+// LENT_MEMORY (kern/game.cpp): in a browser, a guest in another module's memory, the renderer's: wherever it's put, its heap in pieces asked of its
+// host (src/lentK.js), so that what it makes is read where it lies.
 #ifdef __wasm__
 #define EX(name) __attribute__((export_name(#name))) extern "C"
 typedef unsigned int uptr; typedef int iptr;
+#ifndef LENT_MEMORY
 extern "C" unsigned char __heap_base;
 EX(heap) uptr heap() { return ((uptr)&__heap_base + 15) & ~15u; }
 static bool memTo(uptr e) { const uptr have = (uptr)__builtin_wasm_memory_size(0) << 16; return e <= have || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
+#endif
 #else
+#undef LENT_MEMORY
 #include <sys/mman.h>
 #define EX(name) __attribute__((visibility("default"), used)) extern "C"
 typedef unsigned long long uptr; typedef long long iptr;

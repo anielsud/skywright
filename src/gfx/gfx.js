@@ -3,6 +3,8 @@
    flush() sends it with sg_submit. The only JS state is handle bookkeeping (id allocation per type and each
    material's parameter-name -> param-id map). Browser-safe: no process.env, no bundler. */
 
+import { lend } from '../lentK.js';
+
 const MAGIC = 0x31504753, VERSION = 1;
 /* the context's UNPACK_ROW_LENGTH, noted as it's set: asking the context waits for the GPU process to catch up (Chrome doesn't
    keep it: 4 ms a texture uploaded on a Mac, up to 64), asked once a context (TEXTURE_BINDING_2D is kept: no wait) */
@@ -67,6 +69,8 @@ export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shado
    instance set of more, and that drawable then draws nothing. A layer that can pass it splits its set over several drawables
    (flora.js impNear); createInstances reports any set over it loudly (console.error + gfx.instanceLimit). */
 export const MAX_INSTANCES = 32767;
+/* records that may name their data's place in the core's memory (skygfx.h SG_FAR) */
+const FAR = 0x8000, FAR_OPS = new Set([OP.MESH_DATA, OP.TEXTURE_DATA, OP.INSTANCES_DATA, OP.INSTANCES_BLOCKS, OP.XFORM_RANGE, OP.SKIN_BONES]);
 export const EV = { ERROR: 0x0901, READBACK: 0x0902, COMPILED: 0x0903, FRAME_DONE: 0x0904, CONTEXT: 0x0905, CAPS: 0x0906 };
 const OP_NAME = {}; for (const [k, v] of Object.entries(OP)) OP_NAME[v] = k;
 const ERR = { '-1': 'PACKET', '-2': 'RECORD', '-3': 'UNKNOWN_OP', '-4': 'UNSUPPORTED', '-5': 'ID', '-6': 'LIVE', '-7': 'DEAD', '-8': 'IN_USE', '-9': 'VALUE', '-10': 'FILAMENT', '-11': 'STATE' };
@@ -78,20 +82,42 @@ const TRAIL = 32;
 export class Packet {
   /* limit / onFull (readiness 3): a record begun once the packet holds more than `limit` bytes first hands what is
      there to onFull (createGfx: sg_submit, the same records in the same order, applied before the rest of the frame's),
-     so neither this buffer nor the core's copy of it (gfx.js toHeap, in the wasm heap, which never shrinks) grows past
+     so this buffer (in the core's memory, which never shrinks) doesn't grow past
      about limit + the largest record. Before, a flight's first frames grew both to 64 MiB, kept for the page's life.
      peak: the largest packet finished */
-  constructor(bytes = 1 << 16) { this.base = bytes; this.buf = new ArrayBuffer(bytes); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); this.tag = ''; this.trailOp = new Uint16Array(TRAIL); this.trailTag = new Array(TRAIL).fill(''); this.nrec = 0; this.limit = Infinity; this.onFull = null; this.peak = 0; this.reset(); }
-  reset() { this.at = 16; this.records = 0; this.rec = -1; return this; }
+  /* host: the core's memory ({ buffer, malloc(n), free(p), tape(at, bytes, count) }): the packet is written there, so sending it copies nothing.
+     And data already there (made by a guest module, src/lentK.js) goes by its address: the record that says so is applied at its end, while the
+     data is as it was given (FAR). Memory that grew: a new buffer, the views made again (view) */
+  constructor(bytes = 1 << 16, host = null) { this.base = bytes; this.host = host; this.tag = ''; this.trailOp = new Uint16Array(TRAIL); this.trailTag = new Array(TRAIL).fill(''); this.nrec = 0; this.limit = Infinity; this.onFull = null; this.peak = 0; this.far = false; this.o = 0; this.room(bytes); this.reset(); }
+  room(cap) { this.o = this.host ? this.host.malloc(cap) : 0; if (!this.o) this.own = new ArrayBuffer(cap); this.cap = cap; this.view(); }
+  view() { this.buf = this.o ? this.host.buffer : this.own; this.dv = new DataView(this.buf, this.o, this.cap); this.u8 = new Uint8Array(this.buf, this.o, this.cap); }
+  drop() { if (this.o) this.host.free(this.o); this.o = 0; this.own = null; }
+  reset() { this.at = 16; this.records = 0; this.rec = -1; this.far = false; this.held = 0; return this; }
   get empty() { return this.records === 0; }
   ensure(n) {
-    if (this.at + n <= this.buf.byteLength) return;
-    let cap = this.buf.byteLength * 2; while (cap < this.at + n) cap *= 2;
-    const nb = new ArrayBuffer(cap); new Uint8Array(nb).set(this.u8.subarray(0, this.at));
-    this.buf = nb; this.dv = new DataView(nb); this.u8 = new Uint8Array(nb);
+    if (this.at + n <= this.cap && this.buf.byteLength) return; if (!this.buf.byteLength) this.view(); if (this.at + n <= this.cap) return;
+    let cap = this.cap * 2; while (cap < this.at + n) cap *= 2;
+    const o = this.o, own = this.own; this.room(cap); /* (the memory may have grown for it: the old one's bytes read through today's buffer) */
+    this.u8.set(new Uint8Array(o ? this.host.buffer : own, o, this.at)); if (o) this.host.free(o);
   }
-  begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); if (this.at > this.limit && this.onFull) this.onFull(); this.ensure(8 + payloadHint); const k = this.nrec++ % TRAIL; this.trailOp[k] = op; this.trailTag[k] = this.tag; this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
-  end() { const size = this.at - this.rec - 8; this.dv.setUint32(this.rec + 4, size, true); this.records++; this.rec = -1; return this; }
+  /* bytes at `at` of the core's memory, n of them, in place of the open record's data */
+  there(at, n) { this.dv.setUint16(this.rec + 2, this.dv.getUint16(this.rec + 2, true) | FAR, true); this.far = true; return this.u32(at).u32(n); }
+  /* a big one from outside: into a block the core takes over and frees (its one copy); counted as the packet's, for its limit */
+  given(b, n) {
+    if (n < 4096 || !this.o || this.rec < 0 || !FAR_OPS.has(this.dv.getUint16(this.rec, true))) return false; const p = (n + 3) & ~3, q = this.host.malloc(p); if (!q) return false;
+    this.ensure(8); new Uint8Array(this.host.buffer, q + n, p - n).fill(0); new Uint8Array(this.host.buffer, q, n).set(b); this.there(q, p | 1); this.far = false; this.held += p; return true;
+  }
+  isThere(view, n) { return n >= 1024 && this.o !== 0 && this.rec >= 0 && view.buffer === this.host.buffer && FAR_OPS.has(this.dv.getUint16(this.rec, true)); }
+  /* data as it is to be read once its record is begun: a view of the core's memory is dropped if that grows (sending what is before it, or making
+     room, may do that), so both are done first and the view made again. room: bytes its record copies */
+  sure(v, room = v.byteLength >= 1024 ? 0 : v.byteLength) {
+    if (!this.o || v?.buffer !== this.host.buffer) return v; const at = v.byteOffset, n = v.length, T = v.constructor;
+    if (this.rec < 0 && this.at + this.held > this.limit && this.onFull) this.onFull(); this.ensure(room + 4096); return v.buffer === this.host.buffer ? v : new T(this.host.buffer, at, n);
+  }
+  /* a record left open by what threw while writing it: taken out, so what comes after it can be written */
+  mend() { if (this.rec < 0) return; this.at = this.rec; this.rec = -1; this.far = false; }
+  begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); if (this.at + this.held > this.limit && this.onFull) this.onFull(); this.ensure(8 + (payloadHint < 4096 ? payloadHint : 64)); const k = this.nrec++ % TRAIL; this.trailOp[k] = op; this.trailTag[k] = this.tag; this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
+  end() { const size = this.at - this.rec - 8; this.dv.setUint32(this.rec + 4, size, true); this.records++; this.rec = -1; if (this.far) { this.far = false; this.onFull(); } return this; }
   u8v(v) { this.ensure(1); this.dv.setUint8(this.at, v); this.at += 1; return this; }
   u16(v) { this.ensure(2); this.dv.setUint16(this.at, v, true); this.at += 2; return this; }
   u32(v) { this.ensure(4); this.dv.setUint32(this.at, v >>> 0, true); this.at += 4; return this; }
@@ -101,19 +127,21 @@ export class Packet {
   f32s(a, n = a.length) { this.ensure(4 * n); for (let i = 0; i < n; i++) this.dv.setFloat32(this.at + 4 * i, a[i], true); this.at += 4 * n; return this; }
   f64s(a, n = a.length) { this.ensure(8 * n); for (let i = 0; i < n; i++) this.dv.setFloat64(this.at + 8 * i, a[i], true); this.at += 8 * n; return this; }
   /* raw bytes (any typed array / ArrayBuffer view), padded to 4; little-endian hosts only, as is the wasm heap */
-  bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
+  bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; if (this.isThere(b, n) && !(n & 3)) return this.there(b.byteOffset, n); if (this.given(b, n)) return this; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
   /* f32 matrices straight from a Float32Array (fast path for transforms) */
-  f32block(fa, offset, count) { this.ensure(4 * count); new Float32Array(this.buf, this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
+  f32block(fa, offset, count) { if (this.isThere(fa, 4 * count)) return this.there(fa.byteOffset + 4 * offset, 4 * count); if (fa instanceof Float32Array && this.given(new Uint8Array(fa.buffer, fa.byteOffset + 4 * offset, 4 * count), 4 * count)) return this; this.ensure(4 * count); new Float32Array(this.buf, this.o + this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
   /* finished records as a compiled module wrote them (kern/record.h Tape): `words` words of its memory at `at`, `count` records */
   whole(mem, at, words, count) {
-    if (this.at > this.limit && this.onFull) this.onFull(); const n = words * 4, a = this.at; this.ensure(n); this.u8.set(new Uint8Array(mem, at, n), a); this.at += n; this.records += count;
-    for (let k = a; k < this.at; k += 8 + this.dv.getUint32(k + 4, true)) { const q = this.nrec++ % TRAIL; this.trailOp[q] = this.dv.getUint16(k, true); this.trailTag[q] = this.tag; }
+    const n = words * 4, there = this.o !== 0 && mem === this.host.buffer, d = new DataView(mem, at, n); for (let k = 0; k < n; k += 8 + d.getUint32(k + 4, true)) { const q = this.nrec++ % TRAIL; this.trailOp[q] = d.getUint16(k, true); this.trailTag[q] = this.tag; }
+    if ((there && !this.empty) || this.at > this.limit) this.onFull?.(); if (there) { this.host.tape(at, n, count); return; } /* (applied where they lie) */
+    this.ensure(n); this.u8.set(new Uint8Array(mem, at, n), this.at); this.at += n; this.records += count;
   }
   /* the trail, oldest first: [{ op: 'MESH_DATA', tag }] */
   trail() { const out = [], n = Math.min(this.nrec, TRAIL); for (let i = this.nrec - n; i < this.nrec; i++) { const k = i % TRAIL; out.push({ op: OP_NAME[this.trailOp[k]] || '0x' + this.trailOp[k].toString(16), tag: this.trailTag[k] }); } return out; }
   /* after a packet that needed more than twice the limit (one big record): back to the starting size */
-  trim() { if (this.buf.byteLength > 2 * this.limit && this.at <= 16) { this.buf = new ArrayBuffer(this.base); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); } }
-  finish() { if (this.at > this.peak) this.peak = this.at; this.dv.setUint32(0, MAGIC, true); this.dv.setUint16(4, VERSION, true); this.dv.setUint16(6, 0, true); this.dv.setUint32(8, this.at, true); this.dv.setUint32(12, this.records, true); return this.u8.subarray(0, this.at); }
+  trim() { if (this.cap > 2 * this.limit && this.at <= 16) { this.drop(); this.room(this.base); } }
+  /* its header written -> its length; it lies at `o` of the core's memory */
+  finish() { this.ensure(0); if (this.at > this.peak) this.peak = this.at; this.dv.setUint32(0, MAGIC, true); this.dv.setUint16(4, VERSION, true); this.dv.setUint16(6, 0, true); this.dv.setUint32(8, this.at, true); this.dv.setUint32(12, this.records, true); return this.at; }
 }
 
 /* ---------------- handle bookkeeping ---------------- */
@@ -137,18 +165,27 @@ class Ids {
    onEvent(e): every non-error event ({ type: 'compiled' | 'frameDone' | 'context', ... }); the last 1000 are in gfx.events.
    wasm: the core's WebAssembly, supplied by the caller so it can fetch and cache the file itself: an ArrayBuffer or
    typed array of the bytes, or a URL string (default: skygfx.wasm next to moduleUrl). */
+/* The core's module started, with hold of its memory (its glue keeps that to itself: found among the exports as they're made) and lent from here
+   on to the game's module (src/lentK.js) */
+async function coreModule(factory, opts) {
+  let memory = null; const url = opts.locateFile('skygfx.wasm');
+  opts.instantiateWasm = (imports, done) => {
+    const made = ({ instance, module }) => { for (const v of Object.values(instance.exports)) if (v instanceof WebAssembly.Memory) memory = v; done(instance, module); }, whole = async () => made(await WebAssembly.instantiate(opts.wasmBinary || (await (await fetch(url)).arrayBuffer()), imports));
+    (opts.wasmBinary || !WebAssembly.instantiateStreaming ? whole() : WebAssembly.instantiateStreaming(fetch(url), imports).then(made, whole)).catch((e) => opts.failed(e)); return {};
+  };
+  const M = await Promise.race([new Promise((_, no) => { opts.failed = no; }), factory(opts)]); if (memory) lend({ memory, malloc: (n) => M._malloc(n) >>> 0, free: (p) => M._free(p) }); return M;
+}
 export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, wasm = null, onError = null, onEvent = null, onDead = null } = {}) {
   const factory = (await import(moduleUrl)).default;
   const opts = { locateFile: (f) => (typeof wasm === 'string' && f.endsWith('.wasm') ? new URL(wasm, location.href).href : new URL(f, moduleUrl).href) };
   if (wasm && typeof wasm !== 'string') opts.wasmBinary = wasm instanceof ArrayBuffer ? wasm : wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
-  const M = await factory(opts);
+  const M = await coreModule(factory, opts);
   if (!canvas.id) canvas.id = 'skygfx-' + Math.random().toString(36).slice(2, 10);
   const sel = '#' + canvas.id, selPtr = M._malloc(M.lengthBytesUTF8(sel) + 1); M.stringToUTF8(sel, selPtr, M.lengthBytesUTF8(sel) + 1);
   const rc = M._sg_web_create(selPtr, canvas.width, canvas.height, (antialias ? 1 : 0) | (alpha ? 2 : 0) | (preserveDrawingBuffer ? 4 : 0));
   M._free(selPtr);
   if (rc !== 0) throw new Error(`gfx: sg_web_create ${ERR[rc] || rc}: ${M.UTF8ToString(M._sg_last_error())}`);
 
-  let stage = 0, stageCap = 0;
   const statsPtr = M._malloc(512); let evCap = 1 << 16, evPtr = M._malloc(evCap);
   const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids(), instances: new Ids(), skin: new Ids(), target: new Ids(), view: new Ids() };
   ids.view.next = 2; /* view 1 is the screen */
@@ -158,13 +195,17 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   const params = new Map(); /* material id -> Map(name -> param id) */
   const miMaterial = new Map(); /* mi id -> material id (to resolve parameter names) */
   const instSet = new Map(), instanceLimit = { over: [] }; /* instance set id -> its drawable; sets refused for their size */
-  const P = new Packet(1 << 20);
+  const host = { get buffer() { return M.HEAPU8.buffer; }, malloc: (n) => (dead || destroyed ? 0 : M._malloc(n) >>> 0), free: (p) => { if (!dead && !destroyed) M._free(p); }, tape: (at, n, count) => { if (dead || destroyed) return; sent++; call(() => M._sg_tape(at, n, count)); } };
+  let destroyed = false, dead = null;
+  const P = new Packet(1 << 20, host);
   /* (readiness 3, Packet limit: the packet so far applied with sg_submit, with no event drain: the frame's send drains) */
   P.limit = 4 << 20;
-  P.onFull = () => { if (dead || destroyed || P.empty) return; const bytes = P.finish(), at = toHeap(bytes); sent++; call(() => M._sg_submit(at, bytes.byteLength)); P.reset(); };
+  P.onFull = () => { if (P.empty) return; if (!dead && !destroyed) { const n = P.finish(); placed(); sent++; call(() => M._sg_submit(P.o, n)); } P.reset(); };
+  /* (a packet with no place in the core's memory: a failed malloc) */
+  const placed = () => { if (!P.o) { P.host = null; throw new Error('gfx: no memory for a packet'); } };
   const errors = [], events = [];
   const pushEvent = (e) => { events.push(e); if (events.length > 1000) events.shift(); if (onEvent) onEvent(e); };
-  let destroyed = false, dead = null, lastStats = null, sent = 0;
+  let lastStats = null, sent = 0;
   /* every call into the module: the first throw out of it is a dead core (above) */
   const call = (fn) => {
     if (dead) return -1;
@@ -172,21 +213,10 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       const records = P.trail();
       dead = { message: String(e?.message || e).split('\n')[0].slice(0, 300), frame: lastStats?.frame ?? null, sends: sent, records, tag: records.length ? records[records.length - 1].tag : '', at: Date.now() };
       console.error(`render core dead: ${dead.message} (after ${records.map((r) => r.op + (r.tag ? ' [' + r.tag + ']' : '')).slice(-6).join(', ')})`);
-      try { onDead?.(dead); } catch (e2) { console.error('render core onDead', e2); }
+      lend(null); try { onDead?.(dead); } catch (e2) { console.error('render core onDead', e2); }
       return -1;
     }
   };
-  const toHeap = (u8) => {
-    if (u8.byteLength > stageCap) {
-      if (stage) M._free(stage); stage = 0; stageCap = Math.max(u8.byteLength, stageCap * 2, 1 << 16); stage = M._malloc(stageCap) >>> 0;
-      /* (a failed malloc is 0: the packet would be written over the module's own memory from address 0) */
-      if (!stage) { stageCap = 0; throw new Error(`gfx: no memory for a ${u8.byteLength}-byte packet`); }
-    }
-    M.HEAPU8.set(u8, stage); return stage;
-  };
-  /* a stage grown past twice the packet limit (one big record) is given back to the module's allocator after its send:
-     the wasm heap keeps its size, but the next allocations reuse that memory rather than growing it further */
-  const unstage = () => { if (stageCap > 2 * P.limit) { M._free(stage); stage = 0; stageCap = 0; } };
   const drain = () => {
     for (;;) {
       const n = call(() => M._sg_events(evPtr, evCap)) >>> 0; if (!n || dead) break;
@@ -226,11 +256,10 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     if (destroyed) throw new Error('gfx: destroyed');
     if (dead) { P.reset(); return -1; } /* (the packet dropped: nothing reaches a dead module) */
     try {
-      const bytes = P.empty ? null : P.finish();
-      const at = bytes ? toHeap(bytes) : 0;
+      const n = P.empty ? 0 : P.finish(); if (n) placed();
       sent++;
-      return call(() => (bytes ? fn(at, bytes.byteLength) : fn(0, 0)));
-    } finally { P.reset(); P.trim(); unstage(); if (!dead) drain(); }
+      return call(() => (n ? fn(P.o, n) : fn(0, 0)));
+    } finally { P.reset(); P.trim(); if (!dead) drain(); }
   };
   const paramId = (material, name) => {
     let m = params.get(material); if (!m) params.set(material, (m = new Map()));
@@ -262,6 +291,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
     /* whole buffer or a byte range of it (in-place update) */
     meshData(mesh, buffer, data, byteOffset = 0) {
+      data = P.sure(data);
       P.begin(OP.MESH_DATA, 0, 16 + data.byteLength + 4).u32(mesh).u32(buffer === 'index' ? 0xff : buffer).u32(byteOffset).u32(data.byteLength).bytes(data).end();
     },
     destroyMesh(id) { P.begin(OP.MESH_DESTROY).u32(id).end(); ids.mesh.release(id); },
@@ -276,7 +306,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
     /* a region of one level (sub-rectangle = partial update); data: typed array of the format's texels, rows top first */
     textureData(tex, data, { level = 0, x = 0, y = 0, z = 0, width, height, depth = 1 }) {
-      P.begin(OP.TEXTURE_DATA, 0, 36 + data.byteLength + 4).u32(tex).u32(level).u32(x).u32(y).u32(z).u32(width).u32(height).u32(depth).u32(data.byteLength).bytes(data).end();
+      data = P.sure(data); P.begin(OP.TEXTURE_DATA, 0, 36 + data.byteLength + 4).u32(tex).u32(level).u32(x).u32(y).u32(z).u32(width).u32(height).u32(depth).u32(data.byteLength).bytes(data).end();
     },
     generateMipmaps(tex) { P.begin(OP.TEXTURE_MIPMAPS).u32(tex).end(); },
     /* quality setting: every sampler's anisotropy capped (the game's Low uses 2) */
@@ -472,7 +502,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
     /* records first .. first+count-1: 4 * texels * count floats of a Float32Array from `offset` */
     instanceData(instances, first, count, texels, rows, offset = 0) {
-      const n = 4 * texels * count;
+      const n = 4 * texels * count; rows = P.sure(rows);
       P.begin(OP.INSTANCES_DATA, 0, 12 + 4 * n).u32(instances).u32(first).u32(count).f32block(rows, offset, n).end();
     },
     /* #642 cull2: blocks of a set's records (each { first, count, box: [x0, y0, z0, x1, y1, z1] world }), culled by the
@@ -484,7 +514,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       P.end();
     },
     /* (nb blocks as the core reads them: 8 words each, u32 first, count, f32 low corner, high corner; kern/grove.h writes them) */
-    instanceBlocksRaw(instances, words, nb, far = 0) { P.begin(OP.INSTANCES_BLOCKS, 0, 16 + 32 * nb).u32(instances).u32(nb).f32(far).u32(0).f32block(words, 0, 8 * nb).end(); },
+    instanceBlocksRaw(instances, words, nb, far = 0) { words = P.sure(words); P.begin(OP.INSTANCES_BLOCKS, 0, 16 + 32 * nb).u32(instances).u32(nb).f32(far).u32(0).f32block(words, 0, 8 * nb).end(); },
     instanceCount(instances, count) { api.onInstances?.(instSet.get(instances), 0, count); P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
     instanceBounds(instances, aabb) { P.begin(OP.INSTANCES_BOUNDS).u32(instances).f32s(aabb.center, 3).f32s(aabb.half, 3).end(); },
     destroyInstances(id) { instSet.delete(id); P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },
@@ -494,7 +524,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* ---- skinning (C2g): one skin per skeleton, shared by its drawables ---- */
     createSkin(boneCount) { const id = ids.skin.alloc(); P.begin(OP.SKIN_CREATE).u32(id).u32(boneCount).end(); return id; },
     /* matrices: Float32Array, 16 per bone, column-major object-from-bind, for bones first .. first + count - 1 */
-    skinBones(skin, matrices, first = 0, count = (matrices.length / 16) | 0, offset = 0) { P.begin(OP.SKIN_BONES, 0, 12 + 64 * count).u32(skin).u32(first).u32(count).f32block(matrices, offset, 16 * count).end(); },
+    skinBones(skin, matrices, first = 0, count = (matrices.length / 16) | 0, offset = 0) { matrices = P.sure(matrices); P.begin(OP.SKIN_BONES, 0, 12 + 64 * count).u32(skin).u32(first).u32(count).f32block(matrices, offset, 16 * count).end(); },
     attachSkin(drawable, skin) { P.begin(OP.SKIN_ATTACH).u32(drawable).u32(skin || 0).end(); },
     destroySkin(id) { P.begin(OP.SKIN_DESTROY).u32(id).end(); ids.skin.release(id); },
     /* ---- per-frame records ---- */
@@ -504,15 +534,16 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     viewport(width, height, x = 0, y = 0, view = 1) { P.begin(OP.VIEWPORT).u32(view).i32(x).i32(y).u32(width).u32(height).end(); },
     viewLayers(mask, view = 1) { P.begin(OP.VIEW_LAYERS).u32(view).u32(mask).end(); },
     /* matrices: Float32Array of 16 * count, column-major, for drawables first .. first + count - 1 */
-    xformRange(first, count, matrices, offset = 0) { P.begin(OP.XFORM_RANGE, 0, 8 + 64 * count).u32(first).u32(count).f32block(matrices, offset, 16 * count).end(); },
+    xformRange(first, count, matrices, offset = 0) { matrices = P.sure(matrices); P.begin(OP.XFORM_RANGE, 0, 8 + 64 * count).u32(first).u32(count).f32block(matrices, offset, 16 * count).end(); },
     xformList(drawables, matrices) {
+      matrices = P.sure(matrices, 68 * drawables.length);
       P.begin(OP.XFORM_LIST, 0, 4 + 68 * drawables.length).u32(drawables.length);
       for (let i = 0; i < drawables.length; i++) P.u32(drawables[i]).f32block(matrices, 16 * i, 16);
       P.end();
     },
     visibility(drawables, visible) { P.begin(OP.VISIBILITY, 0, 4 + 4 * drawables.length).u32(drawables.length); for (let i = 0; i < drawables.length; i++) P.u32((drawables[i] | ((Array.isArray(visible) ? visible[i] : visible) ? 0x80000000 : 0)) >>> 0); P.end(); },
     /* (the record's words as a compiled module wrote them: a drawable each, its top bit shown) */
-    visibilityRaw(words) { P.begin(OP.VISIBILITY, 0, 4 + 4 * words.length).u32(words.length); for (let i = 0; i < words.length; i++) P.u32(words[i]); P.end(); },
+    visibilityRaw(words) { words = P.sure(words, 4 * words.length); P.begin(OP.VISIBILITY, 0, 4 + 4 * words.length).u32(words.length); for (let i = 0; i < words.length; i++) P.u32(words[i]); P.end(); },
     drawRange(drawable, offset, count) { P.begin(OP.DRAW_RANGE).u32(drawable).u32(offset).u32(count).end(); },
     /* order 0..63 = channel * 8 + priority; blendOrder 0..32767 for blended materials (globalBlend: ignore distance) */
     drawOrder(drawable, order, { blendOrder = 0, globalBlend = false } = {}) { P.begin(OP.DRAW_ORDER, globalBlend ? 1 : 0).u32(drawable).u32((order & 63) | ((blendOrder & 0x7fff) << 16)).end(); },
@@ -653,9 +684,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     lastError() { const p = call(() => M._sg_last_error()); return p === -1 ? (dead?.message ?? '') : M.UTF8ToString(p); },
     destroy() {
       if (destroyed) return 0;
-      const r = dead ? -1 : call(() => M._sg_web_destroy()); destroyed = true;
+      const r = dead ? -1 : call(() => M._sg_web_destroy()); destroyed = true; lend(null);
       if (dead) return r; /* (a dead module's heap is not touched again) */
-      if (stage) M._free(stage); M._free(statsPtr); M._free(evPtr);
+      P.host = null; M._free(P.o); P.o = 0; P.own = new ArrayBuffer(P.cap); P.view(); M._free(statsPtr); M._free(evPtr);
       return r;
     },
   };

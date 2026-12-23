@@ -212,7 +212,7 @@ export class Layers {
     if (W && this.held?.world === W && !this.held.layers.size) this.held = null; /* (all taken back: the holder lets go of the World) */
   }
 
-  fail(L, e) { L.failed = String(e?.message || e); console.error(`render core layer ${L.def.id}: ${L.failed}`); if (globalThis.__skyStack) console.error(String(e?.stack).slice(0, 600)); }
+  fail(L, e) { this.gfx.packet?.mend?.(); L.failed = String(e?.message || e); console.error(`render core layer ${L.def.id}: ${L.failed}`); if (globalThis.__skyStack) console.error(String(e?.stack).slice(0, 600)); }
 
   context(def, globals) {
     const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this, gx = this.gxOf(def);

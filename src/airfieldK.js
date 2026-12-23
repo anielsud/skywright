@@ -29,8 +29,8 @@ export class AirfieldK {
   papi(g, d, cam) { const p = cam.position; if (this.E.fieldPapi(this.p, d, p.x, p.y, p.z)) this.send(g); }
   rabbit(g, d, on, again) { if (this.E.fieldRabbit(this.p, d, this.W.t, on ? 1 : 0, again ? 1 : 0)) this.send(g); }
   send(g) {
-    const E = this.E, q = E.fieldTape(this.p) >>> 0, b = E.memory.buffer, o = new Float64Array(b, this.O, 3); if (o[1]) g.records(b, q, o[0], o[1]);
-    if (o[2]) g.visibilityRaw(new Uint32Array(b, E.fieldShow(this.p) >>> 0, o[2]));
+    const E = this.E, q = E.fieldTape(this.p) >>> 0, [w, n, s] = new Float64Array(E.memory.buffer, this.O, 3); if (n) g.records(E.memory.buffer, q, w, n);
+    if (s) g.visibilityRaw(new Uint32Array(E.memory.buffer, E.fieldShow(this.p) >>> 0, s));
   }
   // which forms are drawn (tools)
   get forms() { this.E.fieldTape(this.p); return new Float64Array(this.E.memory.buffer, this.O, 4)[3]; }

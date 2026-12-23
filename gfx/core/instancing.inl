@@ -149,7 +149,7 @@ int opInstancesData(const uint8_t* p, uint32_t size) {
     if (!h.count || uint64_t(h.first) + h.count > s->capacity) return fail(SG_E_VALUE, h.id, "INSTANCES_DATA: rows %u+%u outside capacity %u", h.first, h.count, s->capacity);
     uint64_t floats = uint64_t(h.count) * s->texels * 4;
     if (size != sizeof h + 4 * floats) return fail(SG_E_RECORD, h.id, "INSTANCES_DATA: size %u for %u rows of %u texels", size, h.count, s->texels);
-    const uint8_t* src = p + sizeof h;
+    const uint8_t* src = dataOf(p, sizeof h);
     if (!s->blocks.empty()) { memcpy(s->rec.data() + size_t(h.first) * s->texels * 4, src, size_t(floats) * 4); s->dirty = true; return SG_OK; } /* (blocks: packed by the frame's pass) */
     uploadRecords(s, h.first, h.count, src);
     return SG_OK;
@@ -229,7 +229,7 @@ int opInstancesBlocks(const uint8_t* p, uint32_t size) {
     if (!std::isfinite(h.far) || h.far < 0) return fail(SG_E_VALUE, h.id, "INSTANCES_BLOCKS: far not finite or < 0");
     uint32_t end = 0;
     for (uint32_t k = 0; k < h.count; k++) {
-        SgInstanceBlock b; memcpy(&b, p + sizeof h + sizeof b * k, sizeof b);
+        SgInstanceBlock b; memcpy(&b, dataOf(p, sizeof h) + sizeof b * k, sizeof b);
         if (b.first < end || uint64_t(b.first) + b.count > s->capacity) return fail(SG_E_VALUE, h.id, "INSTANCES_BLOCKS[%u]: %u+%u overlaps or past capacity %u", k, b.first, b.count, s->capacity);
         for (int a = 0; a < 3; a++) if (!std::isfinite(b.min[a]) || !std::isfinite(b.max[a]) || b.min[a] > b.max[a]) return fail(SG_E_VALUE, h.id, "INSTANCES_BLOCKS[%u]: box axis %d not finite or min > max", k, a);
         end = b.first + b.count;
@@ -250,7 +250,7 @@ int opInstancesBlocks(const uint8_t* p, uint32_t size) {
         rm.setInstanceCount(rm.getInstance(d.e), 0); s->drawn = 0; if (!d.empty) { d.empty = true; applyLayerMask(d); }
     }
     s->blocks.resize(h.count); s->inView.assign(h.count, 2); s->far = h.far; s->dirty = true;
-    for (uint32_t k = 0; k < h.count; k++) { SgInstanceBlock b; memcpy(&b, p + sizeof h + sizeof b * k, sizeof b); s->blocks[k].first = b.first; s->blocks[k].count = b.count; memcpy(s->blocks[k].box, b.min, 12); memcpy(s->blocks[k].box + 3, b.max, 12); }
+    for (uint32_t k = 0; k < h.count; k++) { SgInstanceBlock b; memcpy(&b, dataOf(p, sizeof h) + sizeof b * k, sizeof b); s->blocks[k].first = b.first; s->blocks[k].count = b.count; memcpy(s->blocks[k].box, b.min, 12); memcpy(s->blocks[k].box + 3, b.max, 12); }
     return SG_OK;
 }
 

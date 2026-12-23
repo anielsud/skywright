@@ -224,7 +224,11 @@ template<typename T> bool readAt(const uint8_t* p, uint32_t size, T& out) {
     memcpy(&out, p, sizeof(T));
     return true;
 }
-void* copyBytes(const uint8_t* src, size_t n) { void* p = malloc(n ? n : 1); memcpy(p, src, n); return p; }
+/* a record whose data lies elsewhere in this memory (SG_FAR): where; null: it follows the record's fields */
+const uint8_t* gFar = nullptr; bool gOwn = false; /* (gOwn: a block of its own, the core's to free) */
+inline const uint8_t* dataOf(const uint8_t* p, size_t fields) { return gFar ? gFar : p + fields; }
+/* bytes for Filament to keep till they're uploaded (freeCb): a block given to the core as it is, else a copy */
+void* copyBytes(const uint8_t* src, size_t n) { if (gOwn && src == gFar) { gOwn = false; return const_cast<uint8_t*>(src); } void* p = malloc(n ? n : 1); memcpy(p, src, n); return p; }
 void freeCb(void* buffer, size_t, void*) { free(buffer); }
 
 bool attribType(uint8_t t, VertexBuffer::AttributeType& out, uint32_t& bytes) {
@@ -379,7 +383,7 @@ int opMeshData(const uint8_t* p, uint32_t size) {
     Mesh* m = C->meshes.get(h.mesh);
     if (!m) return fail(SG_E_DEAD, h.mesh, "MESH_DATA: mesh %u not live", h.mesh);
     if ((h.byteOffset & 3) || !h.byteLength) return fail(SG_E_VALUE, h.mesh, "MESH_DATA: offset %u / length %u", h.byteOffset, h.byteLength);
-    const uint8_t* src = p + sizeof h;
+    const uint8_t* src = dataOf(p, sizeof h);
     if (h.buffer == SG_MESH_INDEX_BUFFER) {
         uint64_t cap = uint64_t(m->indexCount) * m->indexSize;
         if (uint64_t(h.byteOffset) + h.byteLength > cap || (h.byteLength % m->indexSize))
@@ -663,7 +667,7 @@ int opXformRange(const uint8_t* p, uint32_t size) {
     for (uint32_t i = 0; i < h.count; i++) {
         Drawable* d = C->drawables.get(h.first + i);
         if (!d) { bad = fail(SG_E_DEAD, h.first + i, "XFORM_RANGE: drawable %u not live", h.first + i); continue; }
-        float m[16]; memcpy(m, p + 8 + 64 * i, 64);
+        float m[16]; memcpy(m, dataOf(p, 8) + 64 * i, 64);
         tm.setTransform(tm.getInstance(d->e), mat4fFrom(m)); partsXform(*d);
     }
     return bad;
@@ -821,6 +825,44 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
     }
 }
 
+/* one record: a far one's data found first (checked against the memory there is), its size then what it would be in place */
+int applyOne(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
+    if (!(flags & SG_FAR)) return dispatch(op, flags, p, size);
+#ifdef __wasm__
+    if (op != SG_OP_MESH_DATA && op != SG_OP_TEXTURE_DATA && op != SG_OP_INSTANCES_DATA && op != SG_OP_INSTANCES_BLOCKS && op != SG_OP_XFORM_RANGE && op != SG_OP_SKIN_BONES)
+        return fail(SG_E_RECORD, 0, "op 0x%x takes no data from elsewhere", op);
+    uint32_t w[2]; if (size < 8) return fail(SG_E_RECORD, 0, "far record: size %u", size); memcpy(w, p + size - 8, 8);
+    const bool own = w[1] & 1; w[1] &= ~1u;
+    if (!w[0] || (w[1] & 3) || uint64_t(w[0]) + w[1] > uint64_t(__builtin_wasm_memory_size(0)) << 16 || w[1] > 0xffffff00u - size) return fail(SG_E_VALUE, 0, "far record: %u bytes at %u", w[1], w[0]);
+    gFar = reinterpret_cast<const uint8_t*>(uintptr_t(w[0])); gOwn = own && op != SG_OP_INSTANCES_DATA; /* (that one goes up in parts) */
+    const int r = dispatch(op, uint16_t(flags & ~SG_FAR), p, size - 8 + w[1]);
+    if (gOwn || (own && op == SG_OP_INSTANCES_DATA)) free(const_cast<uint8_t*>(gFar)); /* (not taken: refused, or read already) */
+    gFar = nullptr; gOwn = false; return r;
+#else
+    return fail(SG_E_UNSUPPORTED, 0, "far record");
+#endif
+}
+/* `count` records in n bytes, a packet's or a tape's; walked once first to check the framing, so a torn one applies nothing */
+int32_t apply(const uint8_t* bytes, uint32_t n, uint32_t want) {
+    uint32_t at = 0, count = 0;
+    while (at < n) {
+        SgRecordHeader rh;
+        if (n - at < sizeof rh) return fail(SG_E_PACKET, 0, "packet: torn record header at %u", at);
+        memcpy(&rh, bytes + at, sizeof rh);
+        if ((rh.size & 3) || rh.size > n - at - sizeof rh) return fail(SG_E_PACKET, 0, "packet: record %u size %u at %u", count, rh.size, at);
+        at += sizeof rh + rh.size; count++;
+    }
+    if (count != want) return fail(SG_E_PACKET, 0, "packet: %u records, header says %u", count, want);
+    int failed = 0;
+    at = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        SgRecordHeader rh; memcpy(&rh, bytes + at, sizeof rh);
+        C->recordIndex = i; C->recordOp = rh.op;
+        if (applyOne(rh.op, rh.flags, bytes + at + sizeof rh, rh.size) < 0) failed++;
+        at += sizeof rh + rh.size;
+    }
+    return failed;
+}
 int32_t submit(const uint8_t* bytes, uint32_t n) {
     if (!C) return fail(SG_E_STATE, 0, "core not created");
     if (!bytes || !n) return 0;
@@ -829,25 +871,7 @@ int32_t submit(const uint8_t* bytes, uint32_t n) {
     memcpy(&ph, bytes, sizeof ph);
     if (ph.magic != SG_MAGIC || ph.version != SG_VERSION || ph.bytes != n || (n & 3))
         return fail(SG_E_PACKET, 0, "packet: magic %08x version %u bytes %u/%u", ph.magic, ph.version, ph.bytes, n);
-    /* walk once to check framing, so a truncated packet applies nothing */
-    uint32_t at = sizeof ph, count = 0;
-    while (at < n) {
-        SgRecordHeader rh;
-        if (n - at < sizeof rh) return fail(SG_E_PACKET, 0, "packet: torn record header at %u", at);
-        memcpy(&rh, bytes + at, sizeof rh);
-        if ((rh.size & 3) || rh.size > n - at - sizeof rh) return fail(SG_E_PACKET, 0, "packet: record %u size %u at %u", count, rh.size, at);
-        at += sizeof rh + rh.size; count++;
-    }
-    if (count != ph.records) return fail(SG_E_PACKET, 0, "packet: %u records, header says %u", count, ph.records);
-    int failed = 0;
-    at = sizeof ph;
-    for (uint32_t i = 0; i < count; i++) {
-        SgRecordHeader rh; memcpy(&rh, bytes + at, sizeof rh);
-        C->recordIndex = i; C->recordOp = rh.op;
-        if (dispatch(rh.op, rh.flags, bytes + at + sizeof rh, rh.size) < 0) failed++;
-        at += sizeof rh + rh.size;
-    }
-    return failed;
+    return apply(bytes + sizeof ph, n - sizeof ph, ph.records);
 }
 
 void countStats() {
@@ -968,6 +992,12 @@ int32_t sg_destroy(void) {
 }
 
 int32_t sg_submit(const uint8_t* packet, uint32_t bytes) { return submit(packet, bytes); }
+int32_t sg_tape(const uint8_t* records, uint32_t bytes, uint32_t count) {
+    if (!C) return fail(SG_E_STATE, 0, "core not created");
+    if (!records || !bytes) return 0;
+    if (bytes & 3) return fail(SG_E_PACKET, 0, "tape: %u bytes", bytes);
+    return apply(records, bytes, count);
+}
 
 int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     if (!C) return fail(SG_E_STATE, 0, "sg_frame: core not created");

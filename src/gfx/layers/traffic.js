@@ -104,6 +104,7 @@ export class Inst {
     this.cap = GROW(0); this.ins = ctx.instances({ drawable: this.d, mi, capacity: this.cap, texels: TEX, count: 0, sampler: 'inst' }); this.sent = 0; this.kept = -1;
   }
   begin() { this.n = 0; const b = this.b; b[0] = b[1] = b[2] = Infinity; b[3] = b[4] = b[5] = -Infinity; }
+  rows() { return this.R; }
   room(n) { if (this.R.length < n * TEX * 4) { const R = new Float32Array(GROW(n) * TEX * 4); R.set(this.R); this.R = R; } }
   add(m, o, cr = 1, cg = 1, cb = 1) {
     this.room(this.n + 1); rec(this.R, this.n * TEX * 4, m, o, cr, cg, cb); this.n++;
@@ -120,7 +121,7 @@ export class Inst {
     }
     if (!this.ins) return 0;
     let bytes = 0;
-    if (this.n && dirty && !this.same(this.n * TEX * 4)) { g.instanceData(this.ins, 0, this.n, TEX, this.R); bytes += this.n * TEX * 16; this.keep(this.n * TEX * 4);
+    if (this.n && dirty && !this.same(this.n * TEX * 4)) { g.instanceData(this.ins, 0, this.n, TEX, this.rows()); bytes += this.n * TEX * 16; this.keep(this.n * TEX * 4);
       const b = this.b, r = this.r; g.instanceBounds(this.ins, { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + r, (b[4] - b[1]) / 2 + r, (b[5] - b[2]) / 2 + r] }); }
     if (this.n !== this.sent) { g.instanceCount(this.ins, this.n); this.sent = this.n; }
     return bytes;
@@ -143,12 +144,14 @@ export function kill(ctx, insts, meshes) {
 // ---------- traffic.cars ----------
 function shownGroup(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
 // an instanced drawable whose records a module writes (R: where they are, n: how many, changed: not what it had last time, box: round
-// their places): sent as they are, only when they changed (or this drawable has none of them yet)
+// their places): sent as they are, only when they changed (or this drawable has none of them yet). A module's table I has 9 numbers of each at o:
+// where, n, changed, box (E: the module)
 export class Held extends Inst {
-  give(R, n, changed, b, o) {
-    this.n = n; const fresh = this.fresh !== false, big = n > this.cap; this.R = R; if (n) for (let k = 0; k < 6; k++) this.b[k] = b[o + k];
-    this.kept = changed || fresh || big ? -1 : n * TEX * 4; const sent = this.send(this.kept < 0); if (n) this.fresh = false; this.R = null; return sent;
+  give(E, I, o = 0, changed = I[o + 2] !== 0) {
+    const n = (this.n = I[o + 1]), fresh = this.fresh !== false, big = n > this.cap; this.E = E; this.at = I[o]; if (n) for (let k = 0; k < 6; k++) this.b[k] = I[o + 3 + k];
+    this.kept = changed || fresh || big ? -1 : n * TEX * 4; const sent = this.send(this.kept < 0); if (n) this.fresh = false; return sent;
   }
+  rows() { return new Float32Array(this.E.memory.buffer, this.at, this.n * TEX * 4); }
   same() { return false; } keep() {} none() { this.n = 0; this.fresh = true; this.send(false); }
 }
 async function carsCreate(ctx) {
@@ -207,7 +210,7 @@ function carsUpdate(ctx, frame) {
   const on = ctx.on && shownGroup(V.group) && !W.high; let bytes = 0;
   if (V.shapes && T.shapes !== V.shapes) carsBuild(ctx, V);
   if (T.shapes) {
-    if (on) { const I = V.K.draw(planesOf(frame?.camera)), b = V.K.E.memory.buffer, give = (q, k) => { const o = k * 9; bytes += q.give(new Float32Array(b, I[o], I[o + 1] * 16), I[o + 1], I[o + 2] !== 0, I, o + 3); }; T.geos.forEach(give); give(T.blob, V.blob.shape); }
+    if (on) { const I = V.K.draw(planesOf(frame?.camera)), give = (q, k) => { bytes += q.give(V.K.E, I, k * 9); }; T.geos.forEach(give); give(T.blob, V.blob.shape); }
     else for (const q of [...T.geos, T.blob]) q.none();
     if (!T.lights) lightsBuild(ctx, V);
     const Lt = T.lights, l = on ? V.K.lamps : null, n = l?.n || 0;
@@ -237,7 +240,7 @@ function signalsUpdate(ctx) {
   });
   const I = sig.K.info; S.parts.forEach((P, k) => {
     if (!on) { P.inst.none(); return; } stdParams(ctx.kit, P.inst.mi, P.material, ctx.white, { instColor: P.lit });
-    bytes += P.inst.give(sig.K.records(k, I), I[k * 9 + 1], I[k * 9 + 2] !== 0, I, k * 9 + 3); I[k * 9 + 2] = 0; /* (sent) */
+    bytes += P.inst.give(sig.K.E, I, k * 9); sig.K.sent(k);
   });
   S.bytes += bytes; S.lastBytes = bytes; S.ms += performance.now() - t0; S.frames++;
 }

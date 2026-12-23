@@ -25,6 +25,7 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_web_create(selector, w, h, flags)` | Web only: makes a WebGL 2 context on the canvas, then `sg_create`. flags: 1 antialias, 2 alpha, 4 preserveDrawingBuffer | IMPL |
 | `sg_create(nativeWindow, w, h, flags)` | Creates the engine, swap chain, renderer, scene 1 and view 1 on the current GL context or native window | IMPL (through `sg_web_create`) |
 | `sg_submit(packet, bytes)` | Applies a packet. Returns the number of failed records, or a negative `SgError` if the packet was rejected whole | IMPL |
+| `sg_tape(at, bytes, count)` | Web only: applies `count` records lying anywhere in the core's memory, as a module that shares it wrote them (`kern/record.h`), without a packet round them (section 3, "One memory") | IMPL |
 | `sg_frame(packet, bytes)` | Applies the frame's packet (may be null), then renders one frame | IMPL |
 | `sg_frame_ready()` | Whether the next `sg_frame` will draw under FRAME_POLICY, decided now and kept by that `sg_frame` (section 7; G1) | IMPL |
 | `sg_stats(out)` | Copies `SgStats` for the last frame (section 7, "Stats") | IMPL (per-layer GPU time SPEC) |
@@ -65,10 +66,20 @@ record  = u16 op | u16 flags | u32 size | payload[size]       (size a multiple o
   `sg_submit` at any time.
 - **Bounded packets (gfx.js, readiness 3).** A record begun once the packet holds more than `Packet.limit` (4 MiB)
   first sends what is there with `sg_submit` (the same records, in order, applied before the rest of the frame's; no
-  event drain until the frame's send), so the JS packet and its copy in the wasm heap (`toHeap`'s stage) stay near the
-  limit plus the largest record. Before, a New York start grew both to 64 MiB, kept for the page's life (the wasm heap
-  never shrinks). A buffer or stage grown past twice the limit for one big record goes back to its start size after
+  event drain until the frame's send), so the packet stays near the limit plus the largest record. Before, a New York start grew both to 64 MiB, kept for the page's life (the wasm heap
+  never shrinks). A packet grown past twice the limit for one big record goes back to its start size after
   that send. `Packet.peak` is the largest packet sent.
+- **One memory (web).** The packet is written straight into the core's memory, and the game's compiled module lives there
+  too (`src/lentK.js`), so nothing is copied on its way to the core:
+  - Records the module wrote are applied where they lie (`sg_tape`; what the packet held first goes before them).
+  - Bulk data in that memory (1 KiB or more) goes by address: the record has the flag `SG_FAR` (0x8000) and, in place of its
+    bytes, their address and count. The core takes its own copy as the record is applied, which `gfx.js` has it do at the record's end, so the
+    module may write there again at once.
+  - Bulk data from JavaScript or a worker (4 KiB or more) is written once, into a block the core takes over (`SG_FAR`, its count's lowest bit set)
+    and frees when Filament has uploaded it.
+  - A view of this memory is dropped whenever it grows, which any call into the core can make it do. So a layer never keeps one past a call into
+    `gfx`: small tables are copied out (`kernMod.js` `tableOf`), views of the large ones are made as each is sent, and `gfx.js` makes again the one
+    it was handed if it must send first (`Packet.sure`). The browser jobs nyc, islands and ultra run with every view dropped after every call.
 - Adding an op does not change the version. Changing a record's layout bumps `SG_VERSION`.
 
 ### Records

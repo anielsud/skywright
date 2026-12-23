@@ -67,6 +67,7 @@ import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
 import { RENDERER, failsNow, makeRenderer, core as gfxCore, FAIL_LIMIT } from './gfx/mode.js';
+import { lent } from './lentK.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
@@ -2099,6 +2100,7 @@ async function boot() {
   dlState = !dl ? 'error' : dl.none ? 'none' : dl.failed ? 'failed:' + dl.failed : dl.total ? 'downloaded' : 'current'; // (flight_ready load_dl, #469)
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   await cabinBakesReady; // (this device's saved cabin lighting, so a vehicle built before isn't baked again)
+  await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
   const ready = hangarReady(); // (lit and compiled while the menus are built)
@@ -2179,6 +2181,7 @@ async function bootViewer() {
   preloadTownTextures(); preloadFoliage();
   await cabinBakesReady;
   exposeSky();
+  await Promise.race([lent, gfxCore.ready]); /* (as in boot: the memory the game's module lives in) */
   const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)
   on.catch((e) => console.error('viewer:', e));
   requestAnimationFrame(frame);

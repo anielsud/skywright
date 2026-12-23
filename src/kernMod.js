@@ -4,14 +4,18 @@
 // run their JavaScript instead. KMOD.on = false: the same (tests).
 export const KMOD = { on: true };
 const MODS = new Map();
-export function instance(name, WASM, imports) {
-  if (!KMOD.on) return null;
+// its module, compiled; null: none here
+export function compiled(name, WASM) {
   let M = MODS.get(name);
   if (M === undefined) { M = null; try { const s = atob(WASM), b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i); M = new WebAssembly.Module(b); } catch (e) { console.warn(`[kern] ${name}: its JavaScript instead:`, e?.message || e); } MODS.set(name, M); }
-  return M && new WebAssembly.Instance(M, imports).exports;
+  return M;
 }
+export function instance(name, WASM, imports) { const M = KMOD.on ? compiled(name, WASM) : null; return M && new WebAssembly.Instance(M, imports).exports; }
 // one with no JavaScript to fall back on: KMOD.on doesn't turn it off
 export function always(name, WASM) { const on = KMOD.on; KMOD.on = true; try { return instance(name, WASM); } finally { KMOD.on = on; } }
 // typed arrays into a module's heap (halloc) or its job arena (aalloc); views of its memory, made after the last call that can grow it
 export const putIn = (E, A, alloc = E.halloc) => { const p = alloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
+// a small table of a module's (doubles), copied into A (made when it isn't there): what goes through it may make the memory grow, which drops every
+// view of it. The records it tells of are large and stay where they are: a view of those is made as each is sent (gfx/layers/traffic.js Held)
+export const tableOf = (A, E, at, n) => { if (A?.length !== n) A = new Float64Array(n); A.set(new Float64Array(E.memory.buffer, at >>> 0, n)); return A; };
 export const outOf = (E, T, p, n) => new T(E.memory.buffer, p >>> 0, n).slice();
