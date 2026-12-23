@@ -2,11 +2,11 @@
 // the canyon jump and each water park in its own frame (stuntKit.js Site). Header:
 //   airport, launch: tools/models/airport.mjs airport() and launchPieces(), marinas: tools/models/marina.mjs marinas(), their arrays by number ({ $: array })
 //   parks: { id: { mesh: { material: shape }, coll: array, boosts, arrays: { name: array }, and what drives the park says of it (tools/models/parks/) } }
-import { geometry, openModels } from './partModels.js';
+import { geometry, loadModels } from './partModels.js';
 
 // Asked for at once, waited for only where a World is about to be made (main.js startFlight): the hangar needs none of it.
 let FILE = null, coming = null;
-export const placesReady = () => (coming ||= (async () => { const r = await fetch(new URL('../assets/models/places.bin.gz', import.meta.url)); if (!r.ok) throw new Error(`the places' models: ${r.status}`); FILE = await openModels(await r.arrayBuffer()); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
+export const placesReady = () => (coming ||= (async () => { FILE = await loadModels('places'); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
 placesReady().catch((e) => console.warn(e));
 export const parkIds = () => Object.keys(FILE?.H.parks || {});
 // park id's model: { coll(): the triangles you can drive on, meshes(): its shapes by material (or just the one asked for), and the rest as it was written }

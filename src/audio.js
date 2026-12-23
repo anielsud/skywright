@@ -122,6 +122,7 @@ export class Audio {
   // one-shot recording; returns false (so callers fall back to synthesis) if it isn't loaded
   shot(name, { gain = 1, rate = 1, dest = this.fx, delay = 0 } = {}) {
     const b = this.buffers[name]; if (!b || !this.ctx) return false;
+    if (!Number.isFinite(gain * rate * delay)) { console.warn(`sound ${name}: gain ${gain}, rate ${rate}, delay ${delay}`); return true; } /* (a number gone wrong is a sound missed, not a frame stopped: the caller has no stand-in to play either) */
     const src = this.ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
     const g = this.gain(gain); src.connect(g); g.connect(dest); src.start(this.ctx.currentTime + delay);
     src.onended = () => g.disconnect(); return true;
@@ -163,7 +164,7 @@ export class Audio {
   noise(type = 'white') { const s = this.ctx.createBufferSource(); s.buffer = type === 'brown' ? this.brown : type === 'crackle' ? this.crackle : this.white; s.loop = true; s.start(0, Math.random() * 1.5); return s; }
   osc(type, f, wave) { const o = this.ctx.createOscillator(); if (wave) o.setPeriodicWave(wave); else o.type = type; o.frequency.value = f; o.start(); return o; }
   filt(type, f, Q = 1) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q; return b; }
-  gain(v = 0) { const g = this.ctx.createGain(); g.gain.value = v; return g; }
+  gain(v = 0) { const g = this.ctx.createGain(); g.gain.value = Number.isFinite(v) ? v : 0; return g; }
   shape() { const s = this.ctx.createWaveShaper(); s.curve = this.shaper; return s; }
   // every ramped parameter heads for v; the target is kept on the param (param.goal): what the game asked for, readable
   // at once (the value itself only gets there on the audio clock, which a stalled or slow output device holds back)

@@ -5,7 +5,7 @@ import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
 export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntKit.js', 'src/stuntPark.js', 'src/evelJump.js', 'src/waterPark.js', 'src/collide.js', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'a failed download', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -76,7 +76,15 @@ async function madeCase() {
   let said = ''; try { edit('b_fork_road', (N) => { const i = N.findIndex((n) => /^0\b/.test(n.name)); N[i].name = 'part'; }); } catch (e) { said = e.message; } check('a part without its first piece is refused', /starts with 0/.test(said), said);
   return out;
 }
+// a download that fails twice is asked for a third time, past the cache; one that keeps failing says so
+async function failedCase() {
+  const { loadModels } = await import('../../src/partModels.js'), real = globalThis.fetch, asked = []; let bad = 2, got = null, said = '';
+  globalThis.fetch = (u, o) => { if (!String(u?.url ?? u).endsWith('hangar.bin.gz')) return real(u, o); asked.push(o?.cache || 'any'); return bad-- > 0 ? (bad ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('', { status: 503 }))) : real(u); };
+  try { got = await loadModels('hangar', [1, 1]); bad = 9; await loadModels('hangar', [1, 1]).catch((e) => { said = e.message; }); } finally { globalThis.fetch = real; }
+  const ok = !!got?.H.hangar && asked.join() === 'any,reload,reload,any,reload,reload' && /^hangar models: /.test(said); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }];
+}
 export async function runCase(c) {
+  if (c.id === 'a failed download') return failedCase();
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
   if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase(); if (c.id === 'the helipads') return helipadCase();
   const bad = []; let n = 0;
