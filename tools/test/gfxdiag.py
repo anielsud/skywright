@@ -2,7 +2,7 @@
 """The renderer diagnostics (Settings > Developer, src/gfxDiag.js) run on this machine from start to finish, as a player's tap
 runs them: every restart, the settings put back, the result.
 
-  python3 tools/test/gfxdiag.py [--out result.json] [--size 1512x860] [--scale 2] [--verbose]
+  python3 tools/test/gfxdiag.py [--out result.json] [--size 1512x860] [--scale 2] [--tablet] [--verbose]
 
 About 5-8 minutes. Then: python3 tools/analytics/gfx_diag.py --file result.json. Checks: every quality's pass ran, no
 experiment failed, the settings are back byte for byte. Nothing else heavy should run meanwhile.
@@ -17,7 +17,8 @@ import websockets  # noqa: E402
 async def run(a, url, ws_url):
     async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
         cdp = CDP(ws); await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
-        w, h = map(int, a.size.split('x')); await cdp.send('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=a.scale, mobile=False)
+        w, h = map(int, a.size.split('x')); await cdp.send('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=a.scale, mobile=a.tablet)
+        if a.tablet: await cdp.send('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
         await cdp.send('Page.navigate', url=url)
         await cdp.wait_for("window.__sky && __sky.hangar && __sky.presets.length && !document.getElementById('splash')", 60, 'the hangar')
         before = await cdp.js("localStorage.getItem('skywright.settings')")
@@ -43,6 +44,7 @@ async def run(a, url, ws_url):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', default='gfxdiag.json'); ap.add_argument('--size', default='1512x860'); ap.add_argument('--scale', type=float, default=2, help='device pixels per CSS pixel')
+    ap.add_argument('--tablet', action='store_true', help="as a touch screen: a tablet's passes (Low and Medium)")
     ap.add_argument('--limit', type=float, default=15, help='minutes before giving up'); ap.add_argument('--verbose', action='store_true')
     a = ap.parse_args()
     port = free_port(); srv = start_server(port); prof = tempfile.mkdtemp(prefix='skydiag-'); proc, ws_url = launch_chrome(free_port(), prof, a.size.replace('x', ','))
