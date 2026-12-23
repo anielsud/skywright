@@ -2,18 +2,18 @@
 // already makes, with gfx/materials/vehicle_low.mat. Notes: src/gfx/layers/notes/vehicle.md.
 //
 //   build side   unchanged and shared: the part tree (aircraft.js, parts.js, partDetail.js, ...), three's geometry
-//                classes, and acBatch.js, which gathers the plain meshes into one BatchedMesh per shared material and
-//                keeps each part's pose (root-relative matrix) and visibility in that batch every frame (syncBatch)
+//                classes, and acBatch.js, which gathers the plain meshes into one BatchedMesh per shared material;
+//                kern/craft.h (craftK.js) keeps each part's pose (root-relative matrix) and whether it's seen
 //   Classic      unchanged: those BatchedMeshes
 //   New          this layer, at the acBatch.js choke point. Per batch: ONE mesh (the batch's vertices, each part's copy
 //                tagged with its row in a part table), ONE material instance, ONE drawable whose transform is the
-//                vehicle root's. The part table (RGBA32F, 4 texels a part: the batch's own instance matrices, zero for a
+//                vehicle root's. The part table (RGBA32F, 4 texels a part: its matrix, zero for a
 //                hidden part) is one texture for the whole vehicle, rewritten when a pose changed. So a 100-part vehicle
 //                is about 10 draws and one small texture upload a frame (the measurement: notes/vehicle.md).
 // How each kind of change reaches the core:
-//   pose every frame      syncBatch writes three's batch matrices; update() copies them into the part table and sends
-//                         one TEXTURE_DATA when any changed, plus the root's transform (XFORM_LIST)
-//   a part damaged        syncBatch evicts it (hidden in its batch: a zero row here) and the mesh draws itself again:
+//   pose every frame      craftK.js writes the part table; update() sends it in
+//                         one TEXTURE_DATA when any of it changed, plus the root's transform (XFORM_LIST)
+//   a part damaged        craftK.js evicts it (a zero row here) and the mesh draws itself again:
 //                         update() finds the evicted meshes (their layers back on) and gives each a drawable of its own
 //                         (its geometry, its material through the same harvest), posed by its matrixWorld every frame
 //   a part swapped        the same path (a new material or geometry is an eviction in acBatch.js)
@@ -944,11 +944,6 @@ function solo(ctx, b, o, livMax) {
 // hangar's options ({ on, sig }): every mesh not in a batch is drawn by itself, looked for at once when sig (what the
 // hangar built last) changes, and dropped when an edit takes it away (the flight's way would leave a stale one: there a
 // vehicle is only ever made again whole)
-// a part's row of the table; returns whether it changed
-export function partRow(b, it, id) {
-  const part = it.base + id, o = ((part % PER_ROW) * REC + Math.floor(part / PER_ROW) * b.tw) * 4, q = it.batch._instanceInfo[id], on = q?.visible && q?.active, M = it.batch._matricesTexture.image.data, T = b.table; let ch = false;
-  for (let k = 0; k < 16; k++) { const v = on ? M[id * 16 + k] : 0; if (T[o + k] !== v) { T[o + k] = v; ch = true; } } return ch;
-}
 export function drawVehicle(ctx, ac, camera, hangar = null) {
   const V = S0(ctx), g = ctx.gfx, F = ctx.flight;
   let b = V.built;
@@ -957,16 +952,11 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   if (!b) return;
   const root = ac.root, on = ctx.on && shown(root) && (!hangar || hangar.on !== false), camMask = camera?.layers?.mask ?? 1;
   if (b.leanQ?.length) leanStep(ctx, b);
-  // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part: the parts it moved since the last frame
-  const T = b.table, mv = b.B.moved || [], n0 = mv.length;
-  const C = ac.craft; /* (a vehicle in flight: its table is written in compiled code, craftK.js) */
-  if (C) { if (b.fresh) { b.fresh = false; C.slots((e) => { const it = b.itemOf.get(e.batch); return it ? it.base + e.id : -1; }, PER_ROW, b.tw, T.length); } const sent = !C.changed; b.table = C.table(); if (!sent) { g.textureData(b.tableId, b.table, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; } }
-  else if (b.fresh) { b.fresh = false; for (const it of b.items) for (const r of it.ranges) partRow(b, it, r.id); g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; }
-  else if (n0) { let any = false; for (const e of mv) { const it = b.itemOf.get(e.batch); if (it && partRow(b, it, e.id)) any = true; } if (any) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); V.uploads++; V.bytes += T.byteLength; } }
-  for (const e of mv) e.told = false; mv.length = 0;
+  // the part table: written in compiled code (craftK.js: the flight's, the hangar's), sent when it changed. Nothing batched (a picture, the tunnel): no rows
+  const C = ac.craft; if (C && b.craft !== C) { b.craft = C; b.fresh = true; } if (b.fresh && C) C.slots((e) => { const it = b.itemOf.get(e.batch); return it ? it.base + e.id : -1; }, PER_ROW, b.tw, b.tw * b.th * 4);
+  const send = C ? C.changed : b.fresh; b.fresh = false; if (C) b.table = C.table(); if (send) { g.textureData(b.tableId, b.table, { width: b.tw, height: b.th }); V.uploads++; V.bytes += b.table.byteLength; }
   // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
-  /* (everything under the root stands where syncBatch put it, unless the root moved since) */
-  root.updateWorldMatrix(true, false); if (C) C.walk(); else if (hangar || !b.B.at || !root.matrixWorld.elements.every((v, i) => v === b.B.at[i])) root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
+  root.updateWorldMatrix(true, false); if (C && !hangar) C.walk(); else root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
   const ds = b.dl ||= [], vis = b.vl ||= []; ds.length = vis.length = 0; let k = 0;
   const RM = F32(rm.elements), look = !!hangar || (V.frames & 7) === 0; /* (RM: once, as the record has it: a copy from a plain array for each drawable was half of this function) */
   for (const it of b.items) {

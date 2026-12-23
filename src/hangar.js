@@ -12,7 +12,7 @@ import { boatTrailer } from './boatTrailer.js';
 import { bakeCabinLight } from './cabinLight.js';
 import { setRefit } from './crew.js';
 import { crewLodAll, crewLodForget } from './crewLod.js';
-import { batchAircraft, syncBatch, unbatchAircraft, BATCH } from './acBatch.js';
+import { batchAircraft, unbatchAircraft, BATCH } from './acBatch.js';
 
 // the hour the flight settings will fly at: the hangar's daylight follows it
 const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skywright.flight'))?.time; return Number.isFinite(t) ? t : 10; } catch { return 10; } };
@@ -390,7 +390,7 @@ export class Hangar {
     }, 300);
   }
   // A held Move / Turn / Size step or a slider drag (#530): when the edit only moved, turned or sized parts (was: the
-  // design's shapeKeys before it), the parts' meshes as last built are moved there (their batches follow: syncBatch),
+  // design's shapeKeys before it), the parts' meshes as last built are moved there (their batches follow),
   // and the full rebuild waits for the release, as after quick rebuilds. A quick rebuild was ~250-300 ms a step at 4x
   // CPU (~3 fps while held) with ~1.5 MB of geometry uploaded; this is under a millisecond and uploads nothing. While
   // held, what the assembly fits round a moved part (fillets, skin blends, gear legs, interiors cut) stays as it was
@@ -408,8 +408,8 @@ export class Hangar {
     }
     this.cancelSliced(); clearTimeout(this.cabinT); this.fullLater();
     if (n) {
-      g.updateMatrixWorld(true); syncBatch(this.batch, true);
-      this.stats = analyze(this.design); this.preview.attach(this.design, objs, this.stats.com); this.placeMarkers();
+      g.updateMatrixWorld(true);
+      this.stats = analyze(this.design); this.preview.attach(this.design, objs, this.stats.com); this.preview.batched(this.batch); this.placeMarkers();
       // the sun's shadow (and at Low the floor's sun bake) follow a held part 4 times a second, not every frame (a
       // whole shadow pass a frame); the release redraws it (fullLater)
       const now = performance.now(); if (!this.holding || now - (this.shadowT || -1e9) > SHADOW_HELD_MS) { this.shadowsDirty(); this.shadowT = now; }
@@ -437,7 +437,7 @@ export class Hangar {
   batchNow(objs) {
     if (this.batchOff) return; // (once batching failed: the meshes draw themselves from then on)
     BATCH.shadows = true; // (the hangar's sun casts shadows on every tier: casters and the rest batched apart)
-    try { this.batch = batchAircraft({ root: this.designGroup, parts: objs.filter(Boolean).map((obj) => ({ obj })) }); }
+    try { this.batch = batchAircraft({ root: this.designGroup, parts: objs.filter(Boolean).map((obj) => ({ obj })) }); this.preview.batched(this.batch); }
     catch (e) { console.warn('acBatch (hangar)', e); this.unbatch(); this.batchOff = true; }
     this.needsRender = true;
   }
@@ -453,7 +453,7 @@ export class Hangar {
     }
     this.needsRender = true;
   }
-  unbatch() { if (!this.batch) return; unbatchAircraft(this.batch); this.batch = null; this.needsRender = true; }
+  unbatch() { if (!this.batch) return; unbatchAircraft(this.batch); this.batch = null; this.preview.batched(null); this.needsRender = true; }
   updateSelection() {
     this.needsRender = true;
     const o = this.designGroup.children.find((c) => c.userData.partIndex === this.sel);
@@ -541,7 +541,7 @@ export class Hangar {
       this.shadowsDirty(); this.needsRender = true;
     }
     if (this.controls.update()) this.needsRender = true;
-    const moving = this.preview.update(dt); if (moving) { this.needsRender = true; syncBatch(this.batch); } // (the control check moves surfaces and crew)
+    const moving = this.preview.update(dt); if (moving) this.needsRender = true; // (the control check moves surfaces and crew)
     if (this.env.clampCamera(this.camera, this.controls.target)) this.needsRender = true; // walls, office block
     if (this.updateNear()) this.needsRender = true;
     if (this.envDirty && !this.env.loading && this.env.tier) this.bakeEnv();

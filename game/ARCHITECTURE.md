@@ -116,8 +116,9 @@ Order, each one shipped by itself:
    A vehicle in flight, yours and the other players': `kern/craft.h` holds its tree of pieces and what moves each (hinges,
    propellers, wheels, legs, doors, a bike's fork and arm, a car's links and axles), reads the vehicle's own block of numbers
    and writes the renderer's table of parts, all in one call a frame. The page still places what draws itself (crew, lamps,
-   flames, discs, clipped legs) and says what is seen. The hangar and the wind tunnel still move their three.js objects in
-   JavaScript (`planeDetail.js updateDetail`, `acBatch.js syncBatch`) until they take the same tree.
+   flames, discs, clipped legs) and says what is seen. The hangar's control
+   check moves its vehicle with the same tree, over a stand-in for the numbers. The wind tunnel still turns its few hinges and
+   propellers as three.js objects, its vehicle unbatched.
 
 ## Order
 
