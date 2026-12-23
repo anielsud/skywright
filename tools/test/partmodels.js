@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
-export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/parts.bin.gz', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'the hangar', cost: 2 }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -16,6 +16,13 @@ function apart(a, b, at = '') {
 }
 // (how a node is turned as a quaternion: which of the two the file says can hang on that last bit)
 const turned = (N) => N.map(({ r, ...d }) => { if (r) { const o = new THREE.Object3D(); o.rotation.set(...r); d.q = o.quaternion.toArray(); } return d; });
+// the hangar building: every corner of every triangle, what stands on the floor, the lamps (not how the corners are shared: that hangs on the last bit)
+async function hangarCase() {
+  const { hangar } = await import('../models/hangar.mjs'), { geometry, openModels } = await import('../../src/partModels.js'), F = await openModels(await (await fetch(new URL('../../assets/models/hangar.bin.gz', import.meta.url))).arrayBuffer()), A = hangar(), B = F.H.hangar;
+  const corners = (g, k) => { const a = g.attributes[k], z = a.itemSize, o = new Float32Array(g.index.count * z); for (let i = 0; i < g.index.count; i++) for (let c = 0; c < z; c++) o[i * z + c] = a.array[g.index.array[i] * z + c]; return o; }, all = (g) => Object.fromEntries(Object.keys(g.attributes).map((k) => [k, corners(g, k)]));
+  let w = apart(Object.keys(A.mesh), Object.keys(B.mesh), 'materials') || apart(A.feet, B.feet, 'feet') || apart(A.lamps, B.lamps, 'lamps'); for (const k in A.mesh) w ||= apart(all(A.mesh[k]), all(geometry(F, B.mesh[k])), k);
+  return [{ name: 'the hangar: the model is what tools/models/hangar.mjs makes', ok: !w, why: w || `${Object.keys(A.mesh).length} meshes` }];
+}
 // a part out to a .glb and in again (tools/models/made.mjs): as it was; then with what a 3D tool may do to it
 async function madeCase() {
   const { toGlb, fromGlb } = await import('../models/made.mjs'), { readGlb, writeGlb } = await import('../models/glb.mjs'), color = COLORS[1], out = [], check = (name, ok, why = '') => out.push({ name: `a part in a 3D tool: ${name}`, ok: !!ok, why });
@@ -31,7 +38,7 @@ async function madeCase() {
 }
 export async function runCase(c) {
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
-  if (c.id === 'a 3D tool') return madeCase();
+  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase();
   const bad = []; let n = 0;
   for (const color of COLORS) for (const detail of [0, 1, 2]) {
     const A = describe(PARTS[c.id].build(color, { detail }), color, (v) => v), B = describe(MODELS[c.id](color, detail), color, (v) => v), w = apart(turned(A.nodes), turned(B.nodes), 'node') || apart(A.geos, B.geos, 'shape'); n += A.nodes.length;

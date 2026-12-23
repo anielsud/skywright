@@ -124,7 +124,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | File | What it does |
 |---|---|
 | `src/parts.js` | Parts library: what each part is (name, mass, surfaces, engine, gear), and the shapes of those not yet kept as models |
-| `src/partModels.js` | Reads the parts kept as models, `assets/models/parts.bin.gz` |
+| `src/partModels.js` | Reads the parts kept as models, `assets/models/parts.bin.gz` (`src/hangarEnv.js` reads the hangar's, `hangar.bin.gz`) |
 | `tools/models/` | Makes that file: the builders (`parts/`) and `bake.mjs`, run after changing one: `node --import ./tools/test/node/setup.mjs tools/models/bake.mjs` |
 | `src/design.js` | Design model, mirroring, balance analysis, presets, share codes |
 | `src/aircraft.js` | Rigid-body flight model, ground contact, damage, deformation, break-up, debris |

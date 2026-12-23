@@ -48,7 +48,7 @@ catch (e) { console.error('part models unavailable', e); }
 export const hasModel = (id) => !!FILE?.H.parts[id];
 export const modelIds = () => Object.keys(FILE?.H.parts || {});
 
-function geometry(F, k) {
+export function geometry(F, k) {
   const d = F.H.geos[k], g = new THREE.BufferGeometry();
   for (const [name, size, a] of d.a) g.setAttribute(name, new THREE.BufferAttribute(F.array(a), size)); if (d.i !== undefined) g.setIndex(new THREE.BufferAttribute(F.array(d.i), 1));
   for (const [s, n, m] of d.gr || []) g.addGroup(s, n, m); if (d.k) { g.type = d.k; if (d.q) g.parameters = { ...d.q }; }

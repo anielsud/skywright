@@ -1,4 +1,4 @@
-// Writes assets/models/parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
+// Writes assets/models/hangar.bin.gz, the hangar building (hangar.mjs), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
 // is not what the builders make.
 //   node --import ./tools/test/node/setup.mjs tools/models/bake.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,17 +8,25 @@ listen(); /* (before any part is built: it hears what each material is called) *
 const { MODELS } = await import('./parts/index.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
 
 const PROBE = [0x123457, 0xfedcb9]; // two colours no part is painted with, a dark one and a light one: what differs between them is the part's colour
-export function bake() {
-  const H = { parts: {}, trees: [], geos: [], mats: [], arrays: [] }, bytes = [], cuts = [], arrayAt = new Map(), geoAt = new Map(), matAt = new Map(), treeAt = new Map(); let len = 0;
+// a file being filled: put(array) gives its number there, start() begins a piece that is unpacked on its own, done() is its bytes
+function filling(H) {
+  const bytes = [], cuts = [], arrayAt = new Map(); let len = 0; H.arrays = [];
   const put = (a) => {
     const kind = KIND.findIndex((T) => a instanceof T); if (kind < 0) throw new Error(`arrays of ${a.constructor.name} are not kept`); const key = digest(a); if (arrayAt.has(key)) return arrayAt.get(key);
     const d = a.slice(), n = a.length, b = a.BYTES_PER_ELEMENT, out = Buffer.alloc(n * b); if (kind === 1 || kind === 2) for (let i = n - 1; i >= 3; i--) d[i] = a[i] - a[i - 3];
     const u = new Uint8Array(d.buffer); for (let i = 0; i < n; i++) for (let k = 0; k < b; k++) out[k * n + i] = u[i * b + k];
     arrayAt.set(key, H.arrays.length); H.arrays.push([len, n, kind]); bytes.push(out); len += out.length; return H.arrays.length - 1;
   };
+  return { put, start: () => cuts.push(len), done() {
+    let head = JSON.stringify(H); while ((Buffer.byteLength(head) + 8) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKPM'); top.writeUInt32LE(h.length, 4);
+    return { raw: Buffer.concat([top, h, ...bytes]), cuts: [8, 8 + h.length, ...cuts.map((c) => c + 8 + h.length)], H };
+  } };
+}
+export function bake() {
+  const H = { parts: {}, trees: [], geos: [], mats: [] }, F = filling(H), { put } = F, geoAt = new Map(), matAt = new Map(), treeAt = new Map();
   const once = (map, list, key, v) => { if (!map.has(key)) { map.set(key, list.length); list.push(v); } return map.get(key); };
   for (const [id, build] of Object.entries(MODELS)) {
-    cuts.push(len);
+    F.start();
     H.parts[id] = [0, 1, 2].map((detail) => {
       let D; try {
         const [A, B] = PROBE.map((c) => describe(build(c, detail), c, put)), seen = new Map(), nth = (key) => { const n = seen.get(key) || 0; seen.set(key, n + 1); return `${key}#${n}`; }; /* (two alike in one part stay two: each may be changed) */
@@ -31,10 +39,16 @@ export function bake() {
       } catch (e) { e.message = `${id}, detail ${detail}: ${e.message}`; throw e; }
     });
   }
-  let head = JSON.stringify(H); while ((Buffer.byteLength(head) + 8) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKPM'); top.writeUInt32LE(h.length, 4);
-  return { raw: Buffer.concat([top, h, ...bytes]), cuts: [8, 8 + h.length, ...cuts.map((c) => c + 8 + h.length)], H };
+  return F.done();
+}
+// the hangar building (hangar.mjs): a mesh for each of its materials, what stands on its floor, its lamps
+export async function bakeHangar() {
+  const { hangar } = await import('./hangar.mjs'), { mesh, feet, lamps } = hangar(), H = { geos: [], hangar: { mesh: {}, feet, lamps } }, { put, done } = filling(H);
+  for (const [k, g] of Object.entries(mesh)) { H.hangar.mesh[k] = H.geos.length; H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }); }
+  return done();
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const f = fileURLToPath(new URL('../../assets/models/parts.bin.gz', import.meta.url)), t = performance.now(), { raw, cuts, H } = bake(), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z);
-  console.log(`${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'}), ${Math.round(performance.now() - t)} ms`);
+  const write = (name, { raw, cuts, H }, say) => { const f = fileURLToPath(new URL(`../../assets/models/${name}.bin.gz`, import.meta.url)), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z); console.log(`${say(H)}: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'})`); };
+  write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
+  write('hangar', await bakeHangar(), (H) => `the hangar, ${H.geos.length} shapes`);
 }
