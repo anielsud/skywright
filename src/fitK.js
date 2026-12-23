@@ -3,6 +3,7 @@
 // (planeDetail.js assembleGen)
 import * as THREE from 'three';
 import { GEAR, MATS, MSIZE, PSIZE, flags, frame, legOf, meshOf, mod, nums, put, read, strutsOf } from './gearK.js';
+import { weave } from './worksK.js';
 import { PARTS } from './parts.js';
 import { partScale, linScale } from './design.js';
 import { M } from './materials.js';
@@ -55,8 +56,8 @@ function meshesOf(E, p, i, o, L, same) {
       const q = m.userData, s = skip.has(m), clear = m.material.transparent, glow = glows(m), disc = !!q.isDisc, rays = !disc && !glow, solid = rays && !s && !clear && !q.cosmetic && !q.joint && !q.near;
       const f = flags(MESH, { SOLID: solid, GLASSY: rays && m.visible && clear, STANDS: rays && stands && shown && !s && !q.near && !clear, MOVES: moves.has(m), NEARBY: q.near, JOINT: q.joint, OPAQUE: rays && m.visible && !clear && !s, ONESIDED: m.material.side === THREE.FrontSide, FOOTING: q.footTarget, HOLDS: rays && m.visible && !q.near, OLDPIPE: pipe.has(m), WHEELY: wheels.has(m), OLDLEG: old.has(m) });
       const cut = body && solid && A.normal, names = cut ? Object.keys(A).filter((k) => k !== 'position' && k !== 'normal').map((k) => [k, A[k].itemSize]) : [], g = m.geometry; let r = same.get(g);
-      if (!r || (cut && !r.cut)) { const n = A.position.count, size = names.reduce((t, q) => t + q[1], 0), more = size ? new Float32Array(n * size) : null; let at = 0, uv1 = -1; for (const [k, z] of names) { if (k === 'uv1') uv1 = at; for (let v = 0; v < n; v++) for (let c = 0; c < z; c++) more[v * size + at + c] = A[k].getComponent(v, c); at += z; }
-        const ix = g.index?.array, tri = f & (MESH.SOLID | MESH.GLASSY | MESH.STANDS | MESH.OPAQUE | MESH.FOOTING | MESH.HOLDS) ? ix : null; r = { cut, at: [put(E, floats3(A.position)), cut ? put(E, floats3(A.normal)) : 0, put(E, more), put(E, tri)], n: [ix ? ix.BYTES_PER_ELEMENT : 4, n, tri ? ix.length : 0, size, uv1] }; same.set(g, r); }
+      if (!r || (cut && !r.cut)) { const n = A.position.count, size = names.reduce((t, q) => t + q[1], 0); let at = 0, uv1 = -1; for (const [k, z] of names) { if (k === 'uv1') uv1 = at; at += z; }
+        const ix = g.index, tri = f & (MESH.SOLID | MESH.GLASSY | MESH.STANDS | MESH.OPAQUE | MESH.FOOTING | MESH.HOLDS) ? ix : null; r = { cut, at: [put(E, floats3(A.position)), cut ? put(E, floats3(A.normal)) : 0, weave(E, names.map(([k]) => A[k]), n, size), put(E, tri?.array)], n: [ix ? ix.array.BYTES_PER_ELEMENT : 4, n, tri ? ix.count : 0, size, uv1] }; same.set(g, r); }
       L.push({ m, names, W: m.matrixWorld, at: r.at, n: [...r.n, i, f, 0] });
     }
     for (const c of m.children) walk(c, shown);
@@ -69,13 +70,13 @@ let TW, TH; // (the tandem canopy's width and height along it, [z v])
 // in the world, along those joints. near: the small pieces too. -> { doors: [{ gobj, doors, well }], rig: a car's moving links or null }
 export function fitK(parts, objs, root, { seated, rivets, near, quick }) {
   const E = mod(); if (!E) return { doors: [], rig: null }; E.areset(); const ids = Object.keys(PARTS), given = [], L = [], same = new Map(), riveted = new Set(rivets.map((r) => r[0])), valid = (i) => i >= 0 && objs[i] && PARTS[parts[i]?.id];
-  parts.forEach((_, i) => { if (valid(i) && objs[i].userData.corner) for (const q of objs[i].children.slice()) if (q.userData.rigFallback) { q.removeFromParent(); q.traverse((m) => m.geometry?.dispose()); } }); root.updateMatrixWorld(true);
+  parts.forEach((_, i) => { if (valid(i) && objs[i].userData.corner) for (const q of objs[i].children.slice()) if (q.userData.rigFallback) q.removeFromParent(); /* (nothing taken off here is disposed of: its shapes may be another piece's too, and none has been drawn) */ }); root.updateMatrixWorld(true);
   const P = parts.map((p, i) => (valid(i) ? partOf(E, p, i, objs[i], ids, given, seated, riveted, quick) : IDLE)); parts.forEach((p, i) => { if (valid(i)) meshesOf(E, p, i, objs[i], L, same); });
   if (!TW) { const zs = Array.from({ length: 301 }, (_, i) => TC.z0 + (TC.z1 - TC.z0) * (i / 300)); TW = Float64Array.from(zs.flatMap((z) => [z, TC.w(z)])); TH = Float64Array.from(zs.flatMap((z) => [z, TC.h(z)])); }
   const R = new Float64Array(12); frame(R, 0, root.matrixWorld); const r = put(E, R), rv = nums(E, rivets.flat()), tw = put(E, TW), th = put(E, TH), pa = E.room(P.length * PSIZE + 8) >>> 0, ma = E.room(L.length * MSIZE + 8) >>> 0;
   { const F = new Float64Array(E.memory.buffer), I = new Int32Array(E.memory.buffer); P.forEach((p, i) => { const f = (pa + i * PSIZE) / 8; F.set(p.a, f); I.set(p.at, f * 2 + 184); I.set(p.n, f * 2 + 189); }); L.forEach((m, i) => { const f = (ma + i * MSIZE) / 8; frame(F, f, m.W); I.set(m.at, f * 2 + 24); I.set(m.n, f * 2 + 28); }); }
   const { runs, cuts, log } = read(E, E.assemble(pa, P.length, ma, L.length, r, rv, rivets.length, tw, th, 301, near ? 1 : 0, quick ? 1 : 0));
-  for (const q of cuts) { const { m, names } = L[q.mesh], was = m.geometry; m.geometry = q.geo(names); was.dispose(); }
+  for (const q of cuts) { const { m, names } = L[q.mesh]; m.geometry = q.geo(names); }
   const doors = new Map(), pipes = new Map(), axles = [], rig = new Rig(root), v3 = (at) => new THREE.Vector3(log[at], log[at + 1], log[at + 2]), s0 = Math.cbrt(Math.abs(root.matrixWorld.determinant()));
   const anchor = (at) => { const k = log[at + 1], q = log[at]; return { o: q === 0 ? objs[k] : q === 1 ? objs[k].userData.wheelsFixed : axles[k], p: v3(at + 2), noRot: !!log[at + 5] }; };
   for (let at = 0; at < log.length; at += log[at + 1] + 2) {
@@ -84,7 +85,7 @@ export function fitK(parts, objs, root, { seated, rivets, near, quick }) {
       case ROUTE: { const [, nl, nb, nf] = log.subarray(a, a + 4); let q = a + 4; const legs = Array.from({ length: nl }, () => { const l = { a: v3(q), knee: log[q + 3] ? v3(q + 4) : null, top: v3(q + 7), n: log[q + 10] ? v3(q + 11) : null }; q += 14; return l; }), pair = () => { const s = { a: v3(q), b: v3(q + 3) }; q += 6; return s; }, two = (n) => Array.from({ length: n }, pair);
         u.gearRoute = { legs, braces: two(nb), ...(u.strutLegs ? { free: two(nf) } : {}) }; /* (tools/test/gearcheck.js) */ if (u.strutLegs) clear(u.strutGroup.children.slice()); else { for (const g of u.gearLeg.into) clear(g.children.filter((c) => !c.isGroup)); standUp(parts[log[a]], u.gearLeg); } break; }
       case DOORS: { const D = { gobj: o, doors: [], well: null }; for (const q of [a + 1, a + 8]) { const piv = new THREE.Object3D(); piv.position.copy(v3(q)); o.add(piv); D.doors.push({ piv, axis: v3(q + 3), sign: log[q + 6] }); } doors.set(o, D); break; }
-      case PIPES: { const old = o.children.find((c) => c.userData.route), way = EXHAUST_ROUTES[log[a + 1]]; if (old) { old.removeFromParent(); old.traverse((m) => m.geometry?.dispose()); } if (way) { const g = new THREE.Group(); g.userData.route = way.name; o.add(g); pipes.set(o, g); } u.exhaustPaths = way ? [1, -1].map((s) => way.pts.map(([x, y, z]) => new THREE.Vector3(s * x, y, z).applyMatrix4(o.matrixWorld).toArray())) : []; /* (tools/test/meshcheck.js) */ break; }
+      case PIPES: { const old = o.children.find((c) => c.userData.route), way = EXHAUST_ROUTES[log[a + 1]]; old?.removeFromParent(); if (way) { const g = new THREE.Group(); g.userData.route = way.name; o.add(g); pipes.set(o, g); } u.exhaustPaths = way ? [1, -1].map((s) => way.pts.map(([x, y, z]) => new THREE.Vector3(s * x, y, z).applyMatrix4(o.matrixWorld).toArray())) : []; /* (tools/test/meshcheck.js) */ break; }
       case AXLE: { const obj = new THREE.Object3D(), hub = (i) => ({ o: objs[i].userData.wheelsFixed, p: new THREE.Vector3(), noRot: true }); root.add(obj); axles[log[a]] = obj; rig.axle({ obj, a: hub(log[a + 2]), b: hub(log[a + 3]), up: new THREE.Vector3(0, 1, 0).applyQuaternion(objs[log[a + 1]].quaternion) }); break; }
       case CORNER: { const k = log[a + 1]; for (const l of cornerLinks(u.corner, { solid: k >= 0 ? { o: axles[k], p: v3(a + 2) } : null, scale: Math.cbrt(Math.abs(o.matrixWorld.determinant())) / s0 }).links) rig.link(l); break; }
       case LINK: { const l = { a: anchor(a), b: anchor(a + 6), kind: 'rod', mat: MATS[log[a + 12]](), r: log[a + 13] }; if (log[a + 14]) l.len = log[a + 14]; rig.link(l); break; }

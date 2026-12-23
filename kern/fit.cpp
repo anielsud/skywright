@@ -1,13 +1,12 @@
+// in: works.cpp
 // The assembly of a vehicle once its skins are joined (kern/skin.cpp): makes a set of parts look like one built machine. Fillets where wings meet
 // bodies, pylons, nacelles, canopy skirts and sills, landing gear routed to the skin it meets with its wells and doors, aerials, ports, walkways, soot,
 // exhausts, fenders, seats' risers and rotors' masts, a car's axles and drivetrain, and the feet of everything that stands on something. All for
 // looks: the physics never sees it. What goes in and comes out is laid out in src/fitK.js; checked against the JavaScript it was (tools/test/fitk.js).
-// optimise: -Os
 #include "joints.h"
 #include "gear.h"
 #include "fittings.h"
-EX(room) void* room(int n) { return aalloc(n); }
-EX(sizes) int sizes(int k) { return k ? sizeof(fit::In) : sizeof(fit::Part); }
+EX(fitSizes) int fitSizes(int k) { return k ? sizeof(fit::In) : sizeof(fit::Part); }
 struct Out { i32 nr, nl, nc, pad; const void *runs, *log, *cuts; };
 struct RunOut { i32 part, group, mat, colour, f, nv, ni, pad; const void *P, *N, *ix, *uv, *uv1; };
 struct CutOut { i32 mesh, nv, ni, size; const void *P, *N, *more, *ix; };

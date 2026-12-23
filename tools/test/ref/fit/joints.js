@@ -351,7 +351,7 @@ function opening(C, cobj, structure, S, up) {
       n.fromBufferAttribute(nrm, i).applyMatrix3(nm).normalize(); if (n.dot(up) < 0.2) { val[i] = 1; continue; }
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv); val[i] = WELL_SLACK - wd(v);
     }
-    const g2 = clipGeometry(g, val); if (g2) { m.geometry = g2; g.dispose(); }
+    const g2 = clipGeometry(g, val); if (g2) { m.geometry = g2; }
   }
   const tg = ringLoft(rings, false, true), idx = tg.index.array;
   addTubObstacle(cobj, rings, inv); // (the crew keep inside it)
@@ -660,7 +660,7 @@ function routeExhaust(obj, objs) {
   }
   const old = obj.children.find((c) => c.userData.route);
   if (!best) { if (old) old.visible = false; obj.userData.exhaustPaths = []; return; }
-  if (old?.userData.route !== best.route.name) { if (old) { obj.remove(old); old.traverse((m) => m.geometry?.dispose()); } obj.add(exhaustPipes(best.route, ex)); }
+  if (old?.userData.route !== best.route.name) { if (old) { obj.remove(old); } obj.add(exhaustPipes(best.route, ex)); }
   obj.userData.exhaustPaths = best.paths.map((p) => p.map((q) => q.toArray()));
 }
 // Where an engine sits on a body (through a hood or a deck): a rubber-edged collar on the skin round its sump.

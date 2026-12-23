@@ -25,10 +25,7 @@
 import * as THREE from 'three';
 import { prepObstacle, obstacleClear } from './obstacles.js';
 import { dropOrphans } from './orphans.js';
-import { WASM } from '../vendor/kern/cut.js';
-import { KMOD, instance, putIn } from './kernMod.js';
-import { contentHash } from './simplifyK.js';
-import { keeper } from './kept.js';
+import { KIND, Lying, attr, lyingIndex, nums, put, worksIf } from './worksK.js';
 
 const MARGIN = 0.006; // (part metres: geometry lying on the interior's boundary, like the skin cut along the glass, is left alone)
 export const WELL_SLACK = 0.007; // a tub's own walls hide what is behind them: the cut reaches this far past them (part metres; the tub is kept 1 cm inside the skin)
@@ -105,34 +102,27 @@ export function numbersOf(I) {
   const d = [I.regions.length], b = I.box; let wide = 0; for (const r of I.regions) { d.push(r.length); for (const f of r) { for (const v of f.rec) d.push(v); if (f.rec[0] === 3) wide = Math.max(wide, f.rec[8]); } }
   return { d, wide, bx: [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, MARGIN, WELL_SLACK] };
 }
-// The interior in compiled code (kern/cut.cpp): its instance, the record's address, null without
-let CUT; const CUT_ROOM = 24e6; // (an instance past this size isn't kept for the next design)
+// The interior in compiled code (kern/cut.cpp): the works, the record's address there, null without
 function record(I) {
-  const E = !KMOD.on ? null : CUT && CUT.memory.buffer.byteLength < CUT_ROOM ? CUT : (CUT = instance('cut', WASM)); if (!E) return null;
-  const { d, wide, bx } = numbersOf(I); if (wide) E.section(wide); const at = putIn(E, Float64Array.from(d)), p = E.halloc(80) >>> 0;
-  new Float64Array(E.memory.buffer, p, 8).set(bx); new Int32Array(E.memory.buffer, p + 64, 2).set([at, d.length]);
-  return { E, p, rec: Float64Array.from([...d, ...bx.slice(0, 6)]), free() { E.hfree(at); E.hfree(p); E.atrim(); } };
+  const E = worksIf(); if (!E) return null; const { d, wide, bx } = numbersOf(I); if (wide) E.section(wide);
+  const at = E.halloc(d.length * 8) >>> 0, p = E.halloc(80) >>> 0, b = E.memory.buffer; new Float64Array(b, at, d.length).set(d); new Float64Array(b, p, 8).set(bx); new Int32Array(b, p + 64, 2).set([at, d.length]);
+  return { E, p, free() { E.hfree(at); E.hfree(p); } };
 }
 // (for the tests: the depths at points [x, y, z, ...])
-export function depthsOf(I, pts) { const K = record(I); if (!K) return null; const { E } = K, a = putIn(E, Float64Array.from(pts)), o = E.halloc(pts.length / 3 * 8) >>> 0; E.depths(K.p, a, pts.length / 3, o); const r = new Float64Array(E.memory.buffer, o, pts.length / 3).slice(); E.hfree(o); E.hfree(a); K.free(); return r; }
-const CUTS = keeper(6e6); // (what a cut gave, by all that went into it)
-// cutMesh there: the triangles taken out, or -1 (not a mesh for it: the JavaScript's)
+export function depthsOf(I, pts) { const K = record(I); if (!K) return null; const { E } = K, n = pts.length / 3; E.areset(); const a = nums(E, pts), o = E.aalloc(n * 8) >>> 0; E.depths(K.p, a, n, o); const r = new Float64Array(E.memory.buffer, o, n).slice(); K.free(); return r; }
+// cutMesh there, the shape read where it lies and what's left of it left there: the triangles taken out, or -1 (not a mesh for it: the JavaScript's)
 function cutK(mesh, owner, K) {
-  const geo = mesh.geometry, P = geo.attributes.position, { E } = K; if (!(P.array instanceof Float32Array) || P.normalized || P.itemSize !== 3) return -1;
-  E.areset(); const M = _m.multiplyMatrices(_m2.copy(owner.matrixWorld).invert(), mesh.matrixWorld), n = P.count, ix = geo.index?.array, nt = Math.floor((ix ? ix.length : n) / 3), m = putIn(E, Float64Array.from(M.elements), E.aalloc), p = putIn(E, P.array, E.aalloc); let x = 0; if (ix) { x = E.aalloc(ix.length * 4) >>> 0; new Int32Array(E.memory.buffer, x, ix.length).set(ix); }
-  if (!E.probe(K.p, p, n, m, x, nt)) return 0;
-  const names = Object.keys(geo.attributes).filter((k) => !geo.attributes[k].isInterleavedBufferAttribute), src = names.map((k) => geo.attributes[k]);
-  const key = contentHash([K.rec, Float64Array.from(M.elements), ...(ix ? [ix] : []), ...src.map((a) => a.array)]) + names.map((k, j) => `${k}${src[j].itemSize}`), was = key && CUTS.get(key);
-  const whole = ({ removed, index, data }) => { const g = new THREE.BufferGeometry(); names.forEach((k, j) => g.setAttribute(k, new THREE.BufferAttribute(data[j].slice(), src[j].itemSize, src[j].normalized))); finish(mesh, geo, g, index.slice(), removed); return removed; };
-  if (was) return was.removed && whole(was);
-  src.forEach((a, k) => { const q = E.attr(a.itemSize, names[k] === 'normal' ? 1 : 0) >>> 0; new Float64Array(E.memory.buffer, q, n * a.itemSize).set(a.array.length === n * a.itemSize ? a.array : a.array.subarray(0, n * a.itemSize)); });
-  const removed = E.cut(), r = { removed, index: null, data: null }; let size = 64;
-  if (removed) { const c = E.kept(), ni = E.ntris(), out = E.tris() >>> 0; r.data = src.map((a, j) => { const q = E.taken(j) >>> 0; return new a.array.constructor(new Float64Array(E.memory.buffer, q, c * a.itemSize)); }); r.index = new (c > 65535 ? Uint32Array : Uint16Array)(new Int32Array(E.memory.buffer, out, ni)); for (const A of [r.index, ...r.data]) size += A.byteLength; }
-  if (key) CUTS.set(key, r, size); return removed && whole(r);
+  const geo = mesh.geometry, P = geo.attributes.position, { E } = K, names = Object.keys(geo.attributes).filter((k) => !geo.attributes[k].isInterleavedBufferAttribute), src = names.map((k) => geo.attributes[k]);
+  if (P.normalized || P.itemSize !== 3 || !(P.array instanceof Float32Array) || src.some((a) => !KIND.has(a.array.constructor))) return -1;
+  E.areset(); const M = _m.multiplyMatrices(_m2.copy(owner.matrixWorld).invert(), mesh.matrixWorld), n = P.count, ix = geo.index, ib = ix ? ix.array.BYTES_PER_ELEMENT : 0;
+  if (!E.probe(K.p, put(E, P.array), n, nums(E, M.elements), put(E, ix?.array), ib, Math.floor((ix ? ix.count : n) / 3))) return 0;
+  src.forEach((a, k) => { const [p, w, kind] = attr(E, a); E.attr(p, kind, w, names[k] === 'normal' ? 1 : 0); });
+  const removed = E.cut(); if (!removed) return 0; const g = new THREE.BufferGeometry(), c = E.kept();
+  src.forEach((a, k) => g.setAttribute(names[k], new Lying(E, a.array.constructor, E.taken(k) >>> 0, c * a.itemSize, a.itemSize, a.normalized))); finish(mesh, geo, g, lyingIndex(E, E.tris() >>> 0, E.ntris(), c), removed); return removed;
 }
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 function finish(mesh, geo, g, index, removed) {
-  g.setIndex(new THREE.BufferAttribute(index, 1)); g.userData = geo.userData; g.computeBoundingBox(); g.computeBoundingSphere();
+  g.setIndex(index); g.userData = geo.userData; g.computeBoundingBox(); g.computeBoundingSphere();
   mesh.geometry = g; mesh.userData.keptOut = (mesh.userData.keptOut || 0) + removed; // (the old one is not disposed: it may be shared, and it was never drawn)
 }
 
@@ -241,7 +231,7 @@ function cutMesh(mesh, owner, I, K = null) {
     for (let i = 0; i < count; i++) if (map[i] >= 0) for (let c = 0; c < s; c++) A[map[i] * s + c] = d[i * s + c];
     g.setAttribute(k, new THREE.BufferAttribute(A, s, src[j].normalized));
   });
-  finish(mesh, geo, g, new (m > 65535 ? Uint32Array : Uint16Array)(out), removed);
+  finish(mesh, geo, g, new THREE.BufferAttribute(new (m > 65535 ? Uint32Array : Uint16Array)(out), 1), removed);
   return removed;
 }
 

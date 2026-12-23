@@ -24,6 +24,7 @@ import './bubbleCockpit.js';
 import { LivePanel } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
 import { gunzip, Pieces } from './gunzip.js';
+import { put, room, works } from './worksK.js';
 
 export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array, Int8Array, Uint8Array];
 export const FACTORY = { M, PM, N: NAMED };
@@ -33,7 +34,10 @@ const HEAD = 8, tag = (B) => String.fromCharCode(...B.subarray(0, 4));
 export async function openModels(z) {
   const u = new Uint8Array(z), P = Pieces.of(u), B = P ? P.out : await gunzip(u); P?.need(0, HEAD); if (tag(B) !== 'SKPM') throw new Error('not a file of part models');
   const base = HEAD + new DataView(B.buffer, B.byteOffset).getUint32(4, true); P?.need(0, base); const H = JSON.parse(new TextDecoder().decode(B.subarray(HEAD, base)));
-  return { H, array(k) {
+  // (lie: the same array in the vehicle works, as an attribute of `size` numbers a point: src/worksK.js)
+  return { H, lie(E, k, size) {
+    const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const a = room(E, T, n, size), s = put(E, B.subarray(o, o + n * b)); E.plait(s, n, b, kind === 1 || kind === 2 ? 1 : 0, a.at.p); return a;
+  }, array(k) {
     const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const out = new T(n);
     if (b === 4) { const w = kind === 2 ? out : new Uint32Array(out.buffer), o1 = o + n, o2 = o1 + n, o3 = o2 + n; for (let i = 0; i < n; i++) w[i] = B[o + i] | (B[o1 + i] << 8) | (B[o2 + i] << 16) | (B[o3 + i] << 24); }
     else { const w = new Uint8Array(out.buffer); for (let k = 0; k < b; k++) for (let i = 0, f = o + k * n; i < n; i++) w[i * b + k] = B[f + i]; }
@@ -57,17 +61,19 @@ catch (e) { console.error('part models unavailable', e); }
 export const hasModel = (id) => !!FILE?.H.parts[id];
 export const modelIds = () => Object.keys(FILE?.H.parts || {});
 
-export function geometry(F, k) {
+// geometry k; E: made in the vehicle works (else in arrays of its own)
+export function geometry(F, k, E = null) {
+  E?.areset(); const of = (a, z) => (E ? F.lie(E, a, z) : new THREE.BufferAttribute(F.array(a), z));
   const d = F.H.geos[k], g = new THREE.BufferGeometry();
-  for (const [name, size, a] of d.a) g.setAttribute(name, new THREE.BufferAttribute(F.array(a), size)); if (d.i !== undefined) g.setIndex(new THREE.BufferAttribute(F.array(d.i), 1));
+  for (const [name, size, a] of d.a) g.setAttribute(name, of(a, size)); if (d.i !== undefined) g.setIndex(of(d.i, 1));
   for (const [s, n, m] of d.gr || []) g.addGroup(s, n, m); if (d.k) { g.type = d.k; if (d.q) g.parameters = { ...d.q }; }
   return g;
 }
 // part id's model in a colour (0xrrggbb), at a detail (0-2)
 export function modelOf(id, color, detail = 0, F = FILE) {
   const t = F?.H.parts[id]; if (!t) throw new Error(`no model of part ${id} in assets/models/parts.bin.gz (tools/models/bake.mjs)`);
-  const N = F.H.trees[t[detail]], obj = [], geo = new Map(), mats = new Map(), same = [], panels = [];
-  const geoOf = (k) => { let g = geo.get(k); if (!g) geo.set(k, (g = geometry(F, k))); return g; };
+  const N = F.H.trees[t[detail]], obj = [], geo = new Map(), mats = new Map(), same = [], panels = [], E = works();
+  const geoOf = (k) => { let g = geo.get(k); if (!g) geo.set(k, (g = geometry(F, k, E))); return g; };
   const matOf = (k) => {
     let m = mats.get(k); if (m) return m; m = made(F.H.mats[k]); if (F.H.mats[k][3]) m = m.clone(); mats.set(k, m); return m;
   };

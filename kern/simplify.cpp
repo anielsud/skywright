@@ -1,3 +1,4 @@
+// in: works.cpp
 // A mesh simplified by edge collapse: meshoptimizer 1.1's meshopt_simplifyWithAttributes (vendor/addons/meshopt_simplifier.module.js,
 // its twin: the same triangles in the same order, tools/test/simplifyk.js), for what we ask of it: an absolute error, no target
 // count, no locked vertices. Its arithmetic, in single precision and in its order; made again each round there, kept here: which
@@ -187,14 +188,14 @@ static int simplify(const u32* ix, int ni, const float* p, int nv, const float* 
 }
 
 // numbers' bits into four 32-bit sums (h), by which the caller keeps an answer
-EX(hash) void hash(const u8* p, u32 bytes, u32* h) {
+EX(hashOf) void hashOf(const u8* p, u32 bytes, u32* h) {
   f4 x = wasm_v128_load(h); const f4 k = wasm_i32x4_make((int)0x9E3779B1u, (int)0x85EBCA77u, (int)0xC2B2AE3Du, 0x27D4EB2F); u32 i = 0;
   auto mix = [&](f4 v) { x = wasm_i32x4_mul(wasm_v128_xor(x, v), k); x = wasm_v128_xor(x, wasm_u32x4_shr(x, 15)); x = wasm_i32x4_shuffle(x, x, 1, 2, 3, 0); };
   for (; i + 16 <= bytes; i += 16) mix(wasm_v128_load(p + i)); if (i < bytes) { u8 t[16] = {}; memcpy(t, p + i, bytes - i); mix(wasm_v128_load(t)); } mix(wasm_i32x4_splat((int)bytes)); wasm_v128_store(h, x);
 }
 // a part's corners out of a shared list (w: 2 or 4 bytes each), numbered from its first vertex vs (from 0 where they already are)
 EX(local) void local(const void* I, int w, u32 s, u32 n, u32 vs, u32* o) { u32 l = NONE; for (u32 i = 0; i < n; i++) { u32 v = w == 2 ? ((const u16*)I)[s + i] : ((const u32*)I)[s + i]; o[i] = v; l = v < l ? v : l; } if (l >= vs) for (u32 i = 0; i < n; i++) o[i] -= vs; }
-EX(run) int run(const u32* ix, int ni, const float* p, int nv, const float* a1, int n1, const float* a2, int n2, const float* w, float err, int permissive, u32* out) { return simplify(ix, ni, p, nv, a1, n1, a2, n2, w, err, permissive, out); }
+EX(thin) int thin(const u32* ix, int ni, const float* p, int nv, const float* a1, int n1, const float* a2, int n2, const float* w, float err, int permissive, u32* out) { return simplify(ix, ni, p, nv, a1, n1, a2, n2, w, err, permissive, out); }
 // the arena as it is, and back to it (what several parts share, then each part's own)
 static Slab* keptS = 0; static uptr keptAt = 0, keptEnd = 0;
 EX(keep) void keep() { keptS = aCur; keptAt = aAt; keptEnd = aEnd; } EX(back) void back() { aCur = keptS; aAt = keptAt; aEnd = keptEnd; }

@@ -1,3 +1,4 @@
+// in: works.cpp
 // A vehicle's geometry in compiled code: the lean paint bake (what src/gfx/layers/vehicleLean.js explains and does in
 // JavaScript, its twin): the source vertices gathered from the geometry's attributes, every triangle's livery classified, the
 // edge triangles split, the lean vertices and index lists written; today's layout (vehicle.js layout) and the pieces of
@@ -208,9 +209,9 @@ static inline void tan2(const double* n, i16* o) {
   x = q(x * s); y = q(y * s); w = q(w * s); for (int e = 0; e < 2; e++) { o[e * 4] = (i16)(i32)x[e]; o[e * 4 + 1] = (i16)(i32)y[e]; o[e * 4 + 2] = 0; o[e * 4 + 3] = (i16)(i32)w[e]; }
 }
 
-EX(job) Job* job() { areset(); return azero<Job>(1); } // (first: the arrays after it go in the arena, then bake)
-EX(sizes) int sizes(int k) { return k == 0 ? __builtin_offsetof(Job, a) : k == 1 ? __builtin_offsetof(Job, rg) : k == 2 ? sizeof(Job) : k == 3 ? sizeof(Attr) : __builtin_offsetof(Out, srcTris); }
-EX(bake) Out* bake(const Job* Jp) {
+EX(paintJob) Job* paintJob() { areset(); return azero<Job>(1); } // (first: the arrays after it go in the arena, then bake)
+EX(paintSizes) int paintSizes(int k) { return k == 0 ? __builtin_offsetof(Job, a) : k == 1 ? __builtin_offsetof(Job, rg) : k == 2 ? sizeof(Job) : k == 3 ? sizeof(Attr) : __builtin_offsetof(Out, srcTris); }
+EX(paint) Out* paint(const Job* Jp) {
   const Job& J = *Jp; Vec<V> S; source(J, S); int n0 = S.n; Out* O = azero<Out>(1); Layer* Ls = 0;
   if (J.lay) { Ls = anew<Layer>(J.nLay); for (int i = 0; i < J.nLay; i++) { const float* f = J.lay + i * 24; double* d = Ls[i].t0; for (int k = 0; k < 24; k++) d[k] = f[k]; Ls[i].type = (i32)jround(Ls[i].t0[0]); Ls[i].fl = (i32)jround(Ls[i].t0[1]); Ls[i].proj = (i32)jround(Ls[i].t0[2]); } }
   const u32* t = J.full; int nt = J.nf / 3; O->srcTris = nt; Cls* cls = anew<Cls>(nt); for (int i = 0; i < nt; i++) cls[i] = classify(J, Ls, S.p, t[i * 3], t[i * 3 + 1], t[i * 3 + 2]);
@@ -232,7 +233,7 @@ EX(bake) Out* bake(const Job* Jp) {
 
 // ---- today's layout (vehicle.js layout): a vertex's position, tangent, uvs and five vec4s. partK: the material's; vm: a livery's frames
 struct LOut { i32 n; float* pos; i16* tan; float *uv0, *uv1, *cu; };
-EX(layout) LOut* layout(const Job* Jp, double partK, int liv) {
+EX(lay) LOut* lay(const Job* Jp, double partK, int liv) {
   const Job& J = *Jp; const Attr* A = J.a; int n = 0; for (int k = 0; k < J.nr; k++) n += J.rg[k].vc;
   LOut* O = anew<LOut>(1); O->n = n; O->pos = anew<float>(n * 3); O->tan = anew<i16>(n * 4); O->uv0 = azero<float>(n * 2); O->uv1 = azero<float>(n * 2); O->cu = azero<float>(n * 20); const Attr& U1 = A[UV1].p ? A[UV1] : A[UV]; int o = 0;
   auto g = [&](int a, u32 i, int k, double d) { return A[a].p && k < A[a].w ? rd(A[a], i, k) : d; };

@@ -6,7 +6,7 @@ import { fitK } from '../../src/fitK.js';
 import { PARTS } from '../../src/parts.js';
 import { fitRef } from './ref/fit/joints.js';
 import { buildDesign } from '../../src/hangar.js';
-export const nodeSuite = { files: ['src/planeDetail.js', 'src/fitK.js', 'src/gearK.js', 'src/kernMod.js', 'src/partDetail.js', 'src/parts.js', 'src/carRig.js', 'src/interior.js', 'src/skinBlend.js', 'kern/fit.cpp', 'kern/fit.h', 'kern/joints.h', 'kern/gear.h', 'kern/fittings.h', 'kern/tris.h', 'kern/join.h', 'kern/interior.h', 'kern/fields.h', 'kern/prims.h', 'kern/earcut.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/fit.js', 'src/design.js', 'tools/test/fitk.js', 'tools/test/ref/fit/*.js'] };
+export const nodeSuite = { files: ['src/planeDetail.js', 'src/fitK.js', 'src/gearK.js', 'src/kernMod.js', 'src/partDetail.js', 'src/parts.js', 'src/carRig.js', 'src/interior.js', 'src/skinBlend.js', 'kern/fit.cpp', 'kern/fit.h', 'kern/joints.h', 'kern/gear.h', 'kern/fittings.h', 'kern/tris.h', 'kern/join.h', 'kern/interior.h', 'kern/fields.h', 'kern/prims.h', 'kern/earcut.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/design.js', 'tools/test/fitk.js', 'tools/test/ref/fit/*.js'] };
 const at = (id, x, y, z, parent = 0, o = {}) => ({ id, pos: [x, y, z], quat: [0, 0, 0, 1], mirror: false, color: 0x3366aa, parent, ...o }), turn = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray();
 const two = (id, x, y, z, parent = 0, o = {}) => [at(id, x, y, z, parent, o), at(id, -x, y, z, parent, { ...o, mirror: true })];
 // what no stock vehicle has

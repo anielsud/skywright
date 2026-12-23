@@ -178,7 +178,7 @@ export function plan(presets) {
 // and for a bike every bike check too (building a vehicle's crew is most of the cost, and a repeat build of the same
 // design is much cheaper, so a bike's checks share one worker). Each row carries the posing cost (msBefore / msAfter:
 // ms per frame, on Node's clock) as information.
-export const nodeSuite = { files: ['src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/bikeParts.js', 'src/planeDetail.js', 'src/fitK.js', 'vendor/kern/fit.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
+export const nodeSuite = { files: ['src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/bikeParts.js', 'src/planeDetail.js', 'src/fitK.js', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
 export function cases({ presets }) { return presets.map((d) => ({ id: d.name, name: d.name, bike: isBike(d), key: 'crew:' + d.name, cost: 2 })); } // (key: gvision builds the same crews)
 export function runCase(c, { presets }) {
   const d = presets.find((x) => x.name === c.name);

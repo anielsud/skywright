@@ -31,7 +31,7 @@ export function assembleCar(design, objs, root, h) {
     if (u.feet) for (const f of u.feet) feet.push({ ...f, obj: o, p: V(...f.p), d: V(...f.d), parent: h.valid(p.parent) ? objs[p.parent] : null });
     if (!u.corner) return;
     u.corner.parentObj = h.valid(p.parent) ? objs[p.parent] : null;
-    for (const c of o.children.slice()) if (c.userData.rigFallback) { o.remove(c); c.traverse((m) => m.geometry?.dispose()); }
+    for (const c of o.children.slice()) if (c.userData.rigFallback) o.remove(c);
     const bi = h.valid(p.parent) && h.isBody(parts[p.parent].id) ? p.parent : -1, s = sOf(o);
     corners.push({ i, p, o, c: u.corner, bi, s, r: u.corner.r * s, w: u.corner.w * s, hub: V().setFromMatrixPosition(u.wheelsFixed.matrixWorld) });
   });
