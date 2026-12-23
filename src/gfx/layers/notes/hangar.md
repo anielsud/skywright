@@ -74,15 +74,15 @@ sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/
 
 Three things Classic's floor has that the first port lacked are now in the CPU composite (`floorComposite`), so the floor's
 program is unchanged (52 instructions, 2 reads):
-- **The roof's steel in the skylights' sun** (`roofShade`): each skylight ray from a floor texel is tested against the portal
+- **The roof's steel in the skylights' sun** (kern/pixel.cpp `Roof`; it, the shadows and the bytes were JavaScript here until 1.440): each skylight ray from a floor texel is tested against the portal
   frames' trusses (top and bottom chords, the verticals every 4 m), the purlins, the sprinkler mains and the heating ducts
   (hangarEnv.js buildShell's sizes). The patches are broken into Classic's panes; `floorSkySun` (the glazing's share) went
-  from 0.45 (which stood for the steel too) to 0.8. Part of the hour's work (about 0.1 s on the Mac, once per hour change).
-- **The vehicle's sun shadow** (`vehicleShadow`): the vehicle's and stand's triangles projected along the sun onto the floor
-  and filled into a mask on the composite's grid (768 x 640, a 3 x 3 blur as the shadow map's PCF; a stride above 120k
-  triangles), taking `vehShadow` (0.85) of the sun's patches where it falls. The key's pool is untouched (Classic's key casts
-  no shadow at Low). Made when the vehicle is built again or the hour changes, not while a part is held (about 20 ms for the
-  Kestrel on the Mac). Only visible where a patch reaches the vehicle (15 h for the Kestrel, 9 h for the Jumbo), and faint
+  from 0.45 (which stood for the steel too) to 0.8. Part of the hour's work (about 18 ms on the Mac, once per hour change).
+- **The vehicle's sun shadow** (`castShadow`): the vehicle's and stand's triangles projected along the sun onto the floor
+  and filled into a mask on the composite's grid (768 x 640, a 3 x 3 blur as the shadow map's PCF; every triangle: the
+  JavaScript skipped some above 120k, which left holes under the Jumbo), taking `vehShadow` (0.85) of the sun's patches where it falls. The key's pool is untouched (Classic's key casts
+  no shadow at Low). Made when the vehicle is built again or the hour changes, not while a part is held (about 5 ms for
+  200,000 triangles on the Mac). Only visible where a patch reaches the vehicle (15 h for the Kestrel, 9 h for the Jumbo), and faint
   near the key's pool, which lights the floor under the vehicle more than the sun does.
 - **The floor's tone**: Classic's floor is warmer and a little darker (its reflection map of the hangar); `floorTint`
   colours the ambient and `floorFill` went from 1.8 to 1.15 (by looking, at 9, 10, 12 and 15 h).
