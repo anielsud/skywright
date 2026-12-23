@@ -19,14 +19,17 @@ page stops answering altogether this side gives up on it too). Exits non-zero on
 Geodata tiles come from tools/test/fixtures/geo, never the outside network (--geo; see GeoTiles).
 Needs Python 3.9+, the `websockets` package (pip install websockets) and Chrome/Chromium. See tools/test/README.md.
 """
-import argparse, asyncio, base64, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.request
+import argparse, asyncio, base64, functools, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 
 import websockets
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smoke import CDP, Problems, free_port, start_server, launch_chrome  # noqa: E402
+from smoke import CDP, Problems, QuietHandler, ROOT, free_port, start_server, launch_chrome  # noqa: E402
 
 JOBS = ['hangar', 'nyc', 'islands', 'canyon-lauterbrunnen', 'ultra']
+# these run with every JavaScript view of the core's memory dropped after every call into it, as happens in a player's game whenever that
+# memory grows (the game's compiled module lives in it: src/lentK.js). Code that keeps a view past a call fails here each time, not once in a while
+STALE = {'nyc', 'islands', 'ultra'}
 TAG = '\u0001T'
 S = 'window.__sky'
 # every WebGL context the page makes, from its start: { c: the canvas, t: the kind, stack } (hangar_new.js checks there is only the game's)
@@ -442,9 +445,37 @@ class Job:
                 return
 
 
+def stale_views(port):
+    """start_server, with the render core's two scripts changed so that its memory 'grows' (by nothing, which drops every view all the same)
+    after each call into it"""
+    def patched(path, old, new):
+        with open(os.path.join(ROOT, path), encoding='utf-8') as f:
+            s = f.read()
+        if s.count(old) != 1:
+            raise SystemExit(f'jobs.py stale_views: {path} no longer has "{old.strip()}" once')
+        return s.replace(old, new).encode()
+    made, view = '  const M = await coreModule(factory, opts);\n', 'function updateMemoryViews'
+    files = {'/vendor/gfx/skygfx.js': patched('vendor/gfx/skygfx.js', view, 'Module["bump"]=()=>{wasmMemory.grow(0);updateMemoryViews()};' + view),
+             '/src/gfx/gfx.js': patched('src/gfx/gfx.js', made, made + "  for (const k of ['_sg_submit', '_sg_tape', '_malloc', '_sg_frame']) { const f = M[k]; M[k] = (...a) => { const r = f(...a); M.bump(); return r; }; }\n")}
+
+    class Handler(QuietHandler):
+        def do_GET(self):
+            body = files.get(self.path.split('?')[0])
+            if body is None:
+                return super().do_GET()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/javascript')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', port), functools.partial(Handler, directory=ROOT))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
 def run_one(a, job):
     port = a.port or free_port()
-    srv = None if a.url else start_server(port)
+    srv = None if a.url else stale_views(port) if job in STALE else start_server(port)
     url = (a.url or f'http://127.0.0.1:{port}').rstrip('/') + '/'
     shots = os.path.abspath(a.out) if a.out else tempfile.mkdtemp(prefix=f'skywright-{job}-')
     os.makedirs(shots, exist_ok=True)

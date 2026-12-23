@@ -4,7 +4,8 @@
 // The vehicles fly in the same module (flightK.js), so what they ask of the ground never leaves it.
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/game.js';
-import { KMOD, instance, putIn } from './kernMod.js';
+import { KMOD, putIn } from './kernMod.js';
+import { guest, finish } from './lentK.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 import { PAD } from './launchpad.js';
 
@@ -40,6 +41,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
+  end() { const E = this.E; this.gone(); finish(E); }
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
@@ -61,8 +63,8 @@ function start(at) {
   };
   const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = instance('game', WASM, { env: { chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
-      ask, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0, wreck: (what, a, x, y, z) => ASK.wreck.asked(what, a, x, y, z) ?? -1, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) } });
+    const E = guest('game', WASM, { chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
+      ask, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0, wreck: (what, a, x, y, z) => ASK.wreck.asked(what, a, x, y, z) ?? -1, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) });
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }
 }

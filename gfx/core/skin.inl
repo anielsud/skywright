@@ -72,7 +72,7 @@ int opSkinBones(const uint8_t* p, uint32_t size) {
         return fail(SG_E_VALUE, h.id, "SKIN_BONES: bones %u+%u outside %u", h.first, h.count, s->boneCount);
     /* (the packet is only 4-byte aligned; mat4f wants 16) */
     static std::vector<mat4f> m; m.resize(h.count);
-    memcpy(m.data(), p + sizeof h, 64ull * h.count);
+    memcpy(m.data(), dataOf(p, sizeof h), 64ull * h.count);
     for (uint32_t i = 0; i < h.count; i++) {  /* NaN or infinite bones would make the whole figure vanish silently */
         const float* f = &m[i][0][0];
         for (int k = 0; k < 16; k++) if (!std::isfinite(f[k])) return fail(SG_E_VALUE, h.id, "SKIN_BONES: bone %u is not finite", h.first + i);

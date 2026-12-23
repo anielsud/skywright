@@ -1,7 +1,7 @@
 // The boats, the helicopter, the plane in the circuit and a city's traffic lights: the page's side of their compiled code
 // (kern/movers.h). What they look like is made in traffic.js and signals.js; where they are and what is drawn of them is in there.
 import * as THREE from 'three';
-import { putIn } from './kernMod.js';
+import { putIn, tableOf } from './kernMod.js';
 import { WorldK, noWorld } from './worldK.js';
 
 export const HELI = 0, PLANE = 1, LAPS = 1024, NEAR = 1, FAR = 2; // (kern/movers.h)
@@ -36,8 +36,8 @@ export class MoversK {
     return n ? new Float64Array(E.memory.buffer, this.q[0], n * 4) : null;
   }
   // to draw: a rig's matrices (16 numbers a piece) and whether its far form is; the boats' table, whether it changed, the nearest's distance squared, and the sails' records
-  draw(k, camera) { const p = camera.position; const far = this.E.mvDraw(this.p, k, p.x, p.y, p.z, camera.isPerspectiveCamera ? camera.fov / 60 / (camera.zoom || 1) : 1); return { far: far !== 0, M: new Float32Array(this.E.memory.buffer, this.q[3 + k], this.n[k] * 16) }; }
-  boats(p) { const E = this.E, moved = E.mvBoats(this.p, p.x, p.y, p.z) !== 0, d2 = this.W.o[0], b = E.memory.buffer, I = new Float64Array(b, this.q[2], 9); return { moved, d2, T: new Float32Array(b, this.q[1], this.nB * 16), I, R: new Float32Array(b, I[0], I[1] * 16) }; }
+  draw(k, camera) { const p = camera.position; const far = this.E.mvDraw(this.p, k, p.x, p.y, p.z, camera.isPerspectiveCamera ? camera.fov / 60 / (camera.zoom || 1) : 1); const E = this.E, q = this.q[3 + k], n = this.n[k] * 16; return { far: far !== 0, get M() { return new Float32Array(E.memory.buffer, q, n); } }; }
+  boats(p) { const E = this.E, moved = E.mvBoats(this.p, p.x, p.y, p.z) !== 0, d2 = this.W.o[0], I = (this._i = tableOf(this._i, E, this.q[2], 9)), q = this.q[1], n = this.nB * 16; return { moved, d2, I, get T() { return new Float32Array(E.memory.buffer, q, n); }, get R() { return new Float32Array(E.memory.buffer, I[0], I[1] * 16); } }; }
   end() { if (this.p) this.E.mvEnd(this.p); this.p = 0; }
 }
 
@@ -50,7 +50,8 @@ export class LightsK {
     E.sgDraw(this.p, t);
   }
   // poles, arms, heads, lamps: 9 numbers each (where, how many, changed since `seen`, box)
-  get info() { return new Float64Array(this.E.memory.buffer, this.q, 36); }
+  get info() { return (this._i = tableOf(this._i, this.E, this.q, 36)); }
+  sent(k) { new Float64Array(this.E.memory.buffer, this.q + (k * 9 + 2) * 8, 1)[0] = 0; } // (they are in the core)
   records(k, I) { return new Float32Array(this.E.memory.buffer, I[k * 9], I[k * 9 + 1] * 16); }
   end() { if (this.p) this.E.sgEnd(this.p); this.p = 0; }
 }

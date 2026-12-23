@@ -17,8 +17,15 @@ extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcp
 // power of two each), so that finding one doesn't walk every block there is
 struct Blk { u32 n, free; uptr prev; }; // (n: the bytes after this header, 16 at least; prev: the block before, 0 none)
 struct Gap { uptr next, last; }; // (a free block's place in its list: in its own first bytes)
+#ifdef LENT_MEMORY
+// (its heap: pieces the host gives, each one free block with an end mark after it, never free; none given back till the module goes)
+extern "C" __attribute__((import_module("env"), import_name("more"))) uptr p_more(u32);
+static uptr hTop = ~(uptr)0, hLast = 0; static u32 hAll = 0;
+#else
 static uptr hTop = 0, hLast = 0;
-#ifdef __wasm__
+#endif
+#ifdef LENT_MEMORY
+#elif defined __wasm__
 static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
 #else
 static bool roomTo(uptr e) { return memTo(e); }
@@ -28,12 +35,26 @@ static inline Gap* gapOf(uptr b) { return (Gap*)(b + 16); }
 static inline int binOf(u32 n) { return 31 - __builtin_clz(n); }
 static void gapIn(uptr b) { const int k = binOf(((Blk*)b)->n); Gap* g = gapOf(b); g->last = 0; g->next = hBin[k]; if (hBin[k]) gapOf(hBin[k])->last = b; hBin[k] = b; hHas |= 1u << k; ((Blk*)b)->free = 1; }
 static void gapOut(uptr b) { const int k = binOf(((Blk*)b)->n); Gap* g = gapOf(b); if (g->next) gapOf(g->next)->last = g->last; if (g->last) gapOf(g->last)->next = g->next; else if (!(hBin[k] = g->next)) hHas &= ~(1u << k); ((Blk*)b)->free = 0; }
+#ifdef LENT_MEMORY
+static uptr hMore(u32 n) { u32 z = hAll / 4; z = z < (1u << 18) ? 1u << 18 : z > (8u << 20) ? 8u << 20 : z & ~15u; if (z < n) z = n; const uptr b = p_more(z + 32); if (!b) __builtin_trap(); hAll += z; Blk *B = (Blk*)b, *E = (Blk*)(b + 16 + z); B->n = z; B->prev = 0; E->n = 0; E->free = 0; E->prev = b; gapIn(b); return b; }
+#endif
 static __attribute__((noinline)) void* halloc(u32 n) {
-  n = n < 16 ? 16 : (n + 15) & ~15u; if (!hTop) hTop = heap(); const int k = binOf(n); uptr b = hBin[k];
+  n = n < 16 ? 16 : (n + 15) & ~15u;
+#ifndef LENT_MEMORY
+  if (!hTop) hTop = heap();
+#endif
+  const int k = binOf(n); uptr b = hBin[k];
   for (int t = 0; b && ((Blk*)b)->n < n; t++) b = t < 32 ? gapOf(b)->next : 0; // (its own size's list: not every one is big enough; any in a bigger one's is)
   if (!b) { const u32 up = k < 31 ? hHas & ~((2u << k) - 1) : 0; if (up) b = hBin[__builtin_ctz(up)]; }
+#ifdef LENT_MEMORY
+  if (!b) b = hMore(n);
+#endif
   if (b) { gapOut(b); Blk* B = (Blk*)b; if (B->n >= n + 64) { const uptr c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->prev = b; const uptr d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; gapIn(c); } return (void*)(b + 16); }
+#ifdef LENT_MEMORY
+  __builtin_trap();
+#else
   b = hTop; if (!roomTo(b + 16 + n)) __builtin_trap(); Blk* B = (Blk*)b; B->n = n; B->free = 0; B->prev = hLast; hLast = b; hTop = b + 16 + n; return (void*)(b + 16);
+#endif
 }
 static __attribute__((noinline)) void hfree(void* p) {
   if (!p) return; uptr b = (uptr)p - 16; Blk* B = (Blk*)b;

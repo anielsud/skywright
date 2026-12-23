@@ -12,7 +12,14 @@ srcs() { for h in $(sed -n 's/^#include "\(.*\)".*/\1/p' "kern/$1"); do case " $
 one() {
   local N="$1" SEEN O W
   SEEN=""; O=$(sed -n 's/^\/\/ optimise: \(-O[a-z0-9]*\)$/\1/p' "kern/$N.cpp"); W=$(sed -n 's/^\/\/ calls: kept.*/--no-wasm-opt/p' "kern/$N.cpp"); srcs "$N.cpp"
-  "$B/clang++" --target=wasm32 -std=c++20 ${O:--O3} $W -msimd128 -mbulk-memory -nostdlib -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wno-unused-function -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -Wl,--initial-memory=1048576 "kern/$N.cpp" -o "$T/$N.wasm"
+  local F="-std=c++20 ${O:--O3} -msimd128 -mbulk-memory -nostdlib -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wno-unused-function"
+  if grep -q '^#define LENT_MEMORY' "kern/$N.cpp"; then # (a guest in the renderer's memory, kern/common.h: put wherever there's room, src/lentK.js)
+    "$B/clang++" --target=wasm32 $F -fPIC -fvisibility=hidden -c "kern/$N.cpp" -o "$T/$N.o"
+    "$B/wasm-ld" --experimental-pic -shared --no-entry --strip-debug --allow-undefined "$T/$N.o" -o "$T/$N.0.wasm"
+    "$B/wasm-opt" -O3 --strip-producers --strip-target-features --enable-simd --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int "$T/$N.0.wasm" -o "$T/$N.wasm"
+  else
+    "$B/clang++" --target=wasm32 $F $W -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -Wl,--initial-memory=1048576 "kern/$N.cpp" -o "$T/$N.wasm"
+  fi
   { echo "/* built by kern/build.sh from kern/$N.cpp: don't edit */"; echo "export const SRC = '$(cd kern && cat $SEEN | shasum -a 256 | cut -c1-16)'; /* (its source's hash: tools/test/kern.js) */"; echo "export const WASM = '$(base64 < "$T/$N.wasm" | tr -d '\n')';"; } > "vendor/kern/$N.js"
   echo "vendor/kern/$N.js: $(($(wc -c < "$T/$N.wasm"))) bytes of wasm"
 }

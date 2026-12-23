@@ -1,6 +1,7 @@
 // The page's game (src/worldK.js puts the world in): what everything stands on and runs into, in one memory with the ground it reads.
 #define IN_GAME
 #define SHARED_HEAP
+#define LENT_MEMORY
 #include "ground.cpp"
 #include "world.h"
 #include "woods.h"

@@ -3,6 +3,7 @@
 // a lane goes in when a car first drives it (laneGraph.js makes them, and says where a road's end leads).
 import * as THREE from 'three';
 import { WorldK, noWorld, ASK } from './worldK.js';
+import { tableOf } from './kernMod.js';
 
 const AT = {}, SIZE = {}; // (AT.car[field], AT.model[field]: its place in a row; the module's own list)
 function init() {
@@ -96,9 +97,9 @@ export class StreetK {
   }
   // ---- the records to draw: pl, the camera's planes (24 numbers; null: everything). -> per shape at info[k * 9]: where, how many, changed, box
   draw(pl) { this.E.areset(); this.E.trDraw(this.S, pl ? this.put(pl) : 0); return this.info; }
-  get info() { return this.f64(5, (this.nShapes + 1) * 9); }
+  get info() { return (this._i = tableOf(this._i, this.E, this.at[5], (this.nShapes + 1) * 9)); }
   records(k, I = this.info) { return new Float32Array(this.E.memory.buffer, I[k * 9], I[k * 9 + 1] * 16); }
-  get lamps() { const n = this.E.trAt(this.S, 8), b = this.E.memory.buffer; return { n, p: new Float32Array(b, this.at[6], n * 3), c: new Float32Array(b, this.at[7], n * 3) }; }
+  get lamps() { const n = this.E.trAt(this.S, 8), f = (q) => new Float32Array(this.E.memory.buffer, this.at[q], n * 3); return { n, get p() { return f(6); }, get c() { return f(7); } }; }
   // ---- birds
   flock(k, f, birds) { const n = birds.length, i0 = (this.nb ||= 0); this.f64(4, this.n[7] * 8).set([f.x, f.y, f.z, f.heading, f.t, f.gull ? 1 : 0, i0, i0 + n], k * 8); const B = this.f64(3, this.n[6] * 8); birds.forEach((b, i) => B.set([b.x, b.y, b.z, 0, 0, 0, b.phase, 1], (i0 + i) * 8)); this.nb += n; }
   fly(dt, cam) { this.E.trBirds(this.S, dt, cam ? 1 : 0, cam?.x || 0, cam?.y || 0, cam?.z || 0); }

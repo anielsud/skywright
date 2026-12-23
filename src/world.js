@@ -1512,7 +1512,7 @@ export class World {
     this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
-    this.kern?.gone(); /* (what stands on it: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
+    this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.environment = null; this.scene.fog = null; if (this.highHooked) this.scene.onBeforeRender = this.scene.onAfterRender = () => {}; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
   }
 }

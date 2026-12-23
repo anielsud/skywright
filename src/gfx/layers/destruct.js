@@ -145,7 +145,7 @@ registerLayer({
   update(ctx) {
     const D = ctx.D, X = D.X, g = ctx.gfx, t0 = performance.now(), on = ctx.on && !!X.p && shown(X.group); /* (nothing hit yet: nothing there) */
     const av = D.looks ? null : X.bmat._A?.avg?.image?.data; if (av) D.looks = cellLooks(av);
-    if (on) { const I = X.draw(D.looks); D.sets.forEach((s, k) => { D.bytes += s.give(X.records(I, k), I[k * 9 + 1], I[k * 9 + 2] !== 0, I, k * 9 + 3); }); } else for (const s of D.sets) if (s.n) s.none();
+    if (on) { const I = X.draw(D.looks); D.sets.forEach((s, k) => { D.bytes += s.give(X.K.E, I, k * 9); }); } else for (const s of D.sets) if (s.n) s.none();
     D.bytes += cavUpdate(ctx, D.cav, X, on);
     if (X.tops || D.tops.size) { /* (made when it appears, gone when it shatters) */
       const L = X.tops ? X.falling() : [], here = new Set(), xs = [], M = [];

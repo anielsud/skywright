@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { WorldK, noWorld, ASK, SURF } from './worldK.js';
 import { into } from './flightK.js';
+import { tableOf } from './kernMod.js';
 
 const put = (E, A) => { const p = E.aalloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 const doubles = (E, p, n) => new Float64Array(E.memory.buffer, p, n);
@@ -98,8 +99,8 @@ export class CrowdK {
   get chunks() { return this.state(0); } get near() { return this.state(1); } get far() { return this.state(2); } get people() { return this.state(3); } get things() { return this.state(4); } get busy() { return this.state(5) >= 0; } get dirty() { return this.state(6) !== 0; }
   gather(c) { this.E.crGather(this.p, c.x, c.y, c.z); }
   // what to draw: two runs of rows a chunk, near and far, and the furniture's three: [where, how many, which version, box] each
-  get runs() { return doubles(this.E, this.E.crTiles(this.p) >>> 0, this.chunks * 18); }
-  get furniture() { return doubles(this.E, this.fp, 27); }
+  get runs() { return (this._r = tableOf(this._r, this.E, this.E.crTiles(this.p), this.chunks * 18)); }
+  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 27)); }
   rows(at, n) { return new Float32Array(this.E.memory.buffer, at, n * 16); }
   met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET), out = []; for (let k = 0; k < n; k++) { const a = d.subarray(k * MET); out.push({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); } return out; }
   around(t, x, z, r) { this.E.areset(); return this.met(this.E.crAround(this.p, t, x, z, r)); }
