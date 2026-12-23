@@ -16,6 +16,7 @@
 #include "wreck.h"
 #include "air.h"
 #include "airfield.h"
+#include "crew.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -322,4 +323,22 @@ EX(fieldPapi) int fieldPapi(Field* f, int id, double x, double y, double z) { f-
 EX(fieldRabbit) int fieldRabbit(Field* f, int id, double time, int on, int again) { f->run((u32)id, time, on, again); return f->t.count + f->show.n; }
 EX(fieldTape) const u32* fieldTape(Field* f) { O[0] = f->t.n; O[1] = f->t.count; O[2] = f->show.n; O[3] = f->forms; return f->t.w; }
 EX(fieldShow) const u32* fieldShow(Field* f) { return f->show.p; }
+
+// ---- the people in the seats and on foot (crew.h). What a rig is made from: its body, its seat's numbers (crewNames), what is round it, a ride's bodywork
+EX(crewNames) const char* crewNames() { return crew::SETNAMES; }
+EX(crewPerson) crew::Person* crewPerson(const double* m, const V3* hip, int nHip, const V3* sp, const i32* spB, int nSp, const crew::SBone* B, int nB) { return crew::person(m, hip, nHip, sp, spB, nSp, B, nB); }
+EX(crewGait) void crewGait(const double* d, int n) { crew::Gait& g = crew::GT; V3* f = (V3*)halloc(n * 2 * crew::NK * sizeof(V3)); g.stride[0] = d[0]; g.stride[1] = d[1]; memcpy(g.rest, d + 2, sizeof g.rest); memcpy(f, d + 2 + crew::NK * 3, n * 2 * crew::NK * sizeof(V3)); g.f[0] = f; g.f[1] = f + n * crew::NK; g.n = n; }
+EX(crewNew) crew::Rig* crewNew(crew::Person* P, const double* set, const double* o, int nO, int lenO, const double* l, int lenL) { return crew::rigOf(P, set, o, nO, lenO, l, lenL); }
+EX(crewFree) void crewFree(crew::Rig* R) { hfree(R); }
+EX(crewV) double* crewV(crew::Rig* R) { return R->v; } // (the posture, then where its hands hold a wheel's rim, its score, a rider's tuck: read after a solve, written before crewSit or crewRide)
+EX(crewSit) void crewSit(crew::Rig* R, int usual) { if (usual) R->usual(); R->configure(R->v); R->pose(); }
+EX(crewSolve) void crewSolve(crew::Rig* R) { R->solve(); R->configure(R->v); R->pose(); }
+EX(crewTry) double crewTry(crew::Rig* R) { R->solving = true; R->letGo(); const double c = R->tryOn(R->v); R->solving = false; return c; }
+EX(crewRide) void crewRide(crew::Rig* R) { R->configureRide(R->v); R->pose(); }
+EX(crewSolveRide) void crewSolveRide(crew::Rig* R) { R->solveRide(); R->configureRide(R->v); R->pose(); }
+EX(crewStand) void crewStand(crew::Rig* R) { R->standUp(); R->walk(0, 0, 0, 0, 0, 0); }
+EX(crewWalk) void crewWalk(crew::Rig* R, double phase, double speed, double air, double lean, double sit, double look) { R->walk(phase, speed, air, lean, sit, look); }
+EX(crewStride) double crewStride(crew::Rig* R, double speed) { return R->strideAt(speed); }
+EX(crewStep) int crewStep(crew::Rig* R, const double* in, double dt, int coarse) { R->coarse = coarse; return R->step(in, dt); }
+EX(crewHits) double crewHits(crew::Rig* R) { const double c = R->hits(); O[0] = R->hitLegs; O[1] = R->hitTorso; O[2] = R->hitArms; O[3] = R->hitHead; return c; }
 }

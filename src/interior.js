@@ -7,7 +7,7 @@
 //
 // A part's interior, in its own coordinates (the same frame as its seats), is the union of:
 //   - obj.userData.interior, if it declares one: a list of regions, each either a single shape or { all: [shape, ...] }
-//     (the intersection of those shapes). A shape is any of crew.js's cockpit-obstacle forms that bound a space
+//     (the intersection of those shapes). A shape is any of obstacles.js's forms that bound a space
 //     (see the cockpit-obstacles comment in crew.js), read as "inside it is interior":
 //       { inside: [[z, w, h, yc, n?, wb?], ...], ex?, ey?, below?, wBelow?, top?, floor? }   a cab / canopy / bubble
 //          section by section; closed before its first row and after its last, above `top` (if given) and below
@@ -23,7 +23,7 @@
 //     bike, a jet ski, an open boat deck) has no interior: it is open air.
 // Every interior is also kept within the part's own bounds (its meshes before the crew), less a few millimetres.
 import * as THREE from 'three';
-import { prepObstacle, obstacleClear } from './crew.js';
+import { prepObstacle, obstacleClear } from './obstacles.js';
 import { dropOrphans } from './orphans.js';
 import { WASM } from '../vendor/kern/cut.js';
 import { KMOD, instance, putIn } from './kernMod.js';

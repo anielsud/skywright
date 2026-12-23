@@ -32,8 +32,8 @@ export function skeletonCheck(r) {
 function timed(ac) {
   const t = { ms: 0, work: 0, frames: 0, per: [] };
   for (const r of crews(ac)) {
-    const u = r.update.bind(r); r.update = (c, dt) => { const t0 = performance.now(), e0 = r.rig.armEvals || 0, p0 = r.rig.poses || 0; const m = u(c, dt); t.ms += performance.now() - t0; t.work += (r.rig.armEvals || 0) - e0 + (r.rig.poses || 0) - p0; return m; };
-    const pose = r.rig.pose.bind(r.rig); r.rig.pose = (s) => { r.rig.poses = (r.rig.poses || 0) + 1; return pose(s); };
+    const u = r.update.bind(r), step = r.rig.step.bind(r.rig); let poses = 0; r.rig.step = (c, dt) => { const m = step(c, dt); if (m & 2) poses++; return m; };
+    r.update = (c, dt) => { const t0 = performance.now(), e0 = r.rig.armEvals, p0 = poses, m = u(c, dt); t.ms += performance.now() - t0; t.work += r.rig.armEvals - e0 + poses - p0; return m; };
   }
   return t;
 }
@@ -44,7 +44,7 @@ export function run(design, { T = 6, mode = 'pilot', breakFork = false, script =
   if (spawn.speed) ac.v.set(0, spawn.vy || 0, -spawn.speed);
   if (spawn.alt) { ac.x.y = spawn.alt; ac.syncVisual(); }
   const people = crews(ac); if (!people.length) return null;
-  const stand = !!people[0].rig.v?.hy; // (a standing rider: an attack stance, fitted when the vehicle is built)
+  const stand = !!people[0].rig.v.hy; // (a standing rider: an attack stance, fitted when the vehicle is built)
   const tm = timed(ac), dt = 1 / 60, out = { name: design.name, people: people.length, stand, gap: 0, far: 0, finite: true, letGo: 0, held: null, knee: [], hits: 0, msBefore: [], msAfter: [], workBefore: [], workAfter: [], broke: null, events: [] };
   let deb = null;
   for (let f = 0; f * dt < T; f++) {
@@ -61,9 +61,9 @@ export function run(design, { T = 6, mode = 'pilot', breakFork = false, script =
     if (f > 2) { (deb ? out.msAfter : out.msBefore).push(tm.ms); (deb ? out.workAfter : out.workBefore).push(tm.work); }
     for (const r of people) { const s = skeletonCheck(r); if (f > 0) { out.gap = Math.max(out.gap, s.gap); out.far = Math.max(out.far, s.far); out.finite &&= s.finite; } }
     for (const r of people) { const q = r.rig.q, up = V(0, 1, 0), kn = Math.min(...[[7, 8], [9, 10]].map(([a, b]) => 180 - Math.acos(Math.max(-1, Math.min(1, up.clone().applyQuaternion(q[a]).dot(up.clone().applyQuaternion(q[b]))))) * 57.3)); out.knee.push(+kn.toFixed(1)); (out.hipZ ||= []).push(+r.rig.p[0].z.toFixed(4));
-      if (r.rig.opts.ride) { const h = r.rig.rideHits(); const hh = Math.max(h.legs, h.torso, h.head); if (out.hitsRest == null) out.hitsRest = hh; if (hh > out.hits) out.hitsBy = Object.fromEntries(Object.entries(h).map(([a, b]) => [a, +(b * 100).toFixed(1)])); out.hits = Math.max(out.hits, hh); } }
-    for (const r of people) for (const k of ['R', 'L']) if (r.rig.grab?.[k] && r.rig.grab[k].t < 1) out.letGo++; // (hand-frames off their grips)
-    out.held = people.every((r) => ['R', 'L'].every((k) => !r.rig.grab?.[k] || r.rig.grab[k].t >= 1)); // (at the end)
+      if (r.rig.opts.ride) { const h = r.rig.hits(); const hh = Math.max(h.legs, h.torso, h.head); if (out.hitsRest == null) out.hitsRest = hh; if (hh > out.hits) out.hitsBy = Object.fromEntries(Object.entries(h).map(([a, b]) => [a, +(b * 100).toFixed(1)])); out.hits = Math.max(out.hits, hh); } }
+    for (const r of people) for (const t of r.rig.held) if (t < 1) out.letGo++; // (hand-frames off their grips)
+    out.held = people.every((r) => r.rig.held.every((t) => t >= 1)); // (at the end)
     if (ac.dead) break;
   }
   const stat = (a) => a.length ? { mean: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(3), p95: +[...a].sort((x, y) => x - y)[Math.floor(a.length * 0.95)].toFixed(3) } : null;
@@ -178,7 +178,7 @@ export function plan(presets) {
 // and for a bike every bike check too (building a vehicle's crew is most of the cost, and a repeat build of the same
 // design is much cheaper, so a bike's checks share one worker). Each row carries the posing cost (msBefore / msAfter:
 // ms per frame, on Node's clock) as information.
-export const nodeSuite = { files: ['src/crew.js', 'src/body.js', 'src/bikeParts.js', 'src/planeDetail.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
+export const nodeSuite = { files: ['src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/bikeParts.js', 'src/planeDetail.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
 export function cases({ presets }) { return presets.map((d) => ({ id: d.name, name: d.name, bike: isBike(d), key: 'crew:' + d.name, cost: 2 })); } // (key: gvision builds the same crews)
 export function runCase(c, { presets }) {
   const d = presets.find((x) => x.name === c.name);

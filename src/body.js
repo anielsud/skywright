@@ -65,7 +65,7 @@ export function person(p) {
 }
 
 // source bone -> rig segment
-function segmentOf(name) {
+export function segmentOf(name) {
   const side = name.endsWith('.R') ? 'R' : name.endsWith('.L') ? 'L' : '';
   if (/^(root|pelvis)/.test(name) || name === 'spine05') return 'hips';
   if (/^(spine0[1-4]|clavicle|shoulder01|breast)/.test(name)) return 'spine';
@@ -79,7 +79,7 @@ function segmentOf(name) {
 }
 
 // A frame: origin o, +Y along `dir`, +Z = -front (the rig's bones look down local -Z), as a matrix
-function frame(o, dir, front) {
+export function frame(o, dir, front) {
   const y = dir.clone().normalize(), z = front.clone().negate(); z.addScaledVector(y, -z.dot(y)).normalize();
   const x = new THREE.Vector3().crossVectors(y, z).normalize(); z.crossVectors(x, y);
   return new THREE.Matrix4().makeBasis(x, y, z).setPosition(o);
@@ -183,25 +183,6 @@ export function armRest(S = BODY, scale = 1.07) {
     out[s] = { uInSpine: spineQ.clone().invert().multiply(uQ), twist0: Math.atan2(-hx.z, hx.x) };
   }
   restCache.set(key, out); return out;
-}
-
-// The torso's surface in its rig bones' local frames (as poseBody places it): { hips: [Vector3], spine: [Vector3] }.
-// The rig uses it to sit the body in a seat: the buttocks on the cushion, the back against the seat back.
-const torsoCache = new Map();
-export function torsoPoints(DIM, SP = null, S = BODY, scale = 1.07) {
-  if (!S) return null; const key = S.id + '|' + scale + '|' + DIM.spine + '|' + (SP ? SP.key : ''); if (torsoCache.has(key)) return torsoCache.get(key); if (torsoCache.size > 60) torsoCache.clear();
-  const { bones: SB, byName: N } = S, J = (n) => SB[N[n]].h.clone().multiplyScalar(scale), FRONT = V(0, 0, -1);
-  const hipC = J('upperleg01.L').add(J('upperleg01.R')).multiplyScalar(0.5), neckB = J('neck01'), up = neckB.clone().sub(hipC);
-  const Lh = frame(hipC, up, FRONT).invert();
-  const Ls = new THREE.Matrix4().makeScale(1, DIM.spine / (up.length() - 0.03), 1).multiply(frame(hipC.clone().add(V(0, 0.03, 0)), up, FRONT).invert());
-  const segOf = SB.map((b) => segmentOf(b.name)), out = { hips: [], spine: [] };
-  for (let i = 0; i < S.n; i++) {
-    let wh = 0, ws = 0; for (let k = 0; k < 4; k++) { const w = S.bw[i * 4 + k], g = segOf[S.bi[i * 4 + k]]; if (g === 'hips') wh += w; else if (g === 'spine') ws += w; }
-    if (wh + ws < 200) continue; // (mostly torso)
-    const v = V(S.pos[i * 3], S.pos[i * 3 + 1], S.pos[i * 3 + 2]).multiplyScalar(scale);
-    if (wh >= ws) out.hips.push(v.applyMatrix4(Lh)); else { const bm = SP && SP.boneM[S.bi[i * 4]]; if (bm) v.applyMatrix4(bm); out.spine.push(v.applyMatrix4(Ls)); }
-  }
-  torsoCache.set(key, out); return out;
 }
 
 // rig: { p: [Vector3], q: [Quaternion], B: bone ids, DIM }. Returns { pos, nrm, skinIndex, skinWeight, seg (per vertex
