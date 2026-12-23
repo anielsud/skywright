@@ -3,7 +3,7 @@
 // Notes: src/gfx/layers/notes/airport-area.md.
 //
 //   build side   unchanged and shared: world.js buildAirport (one Builder for every solid thing: hangars, terminal,
-//                tower, fuel farm, car park, mast poles, ground equipment round the stands (airportGSE.js), fence
+//                tower, fuel farm, car park, mast poles, ground equipment round the stands (tools/models/airport.mjs), fence
 //                posts; a second Builder for its far form), addParked (parkedBatch.js: one BatchedMesh per shared
 //                material; the planes' far stand-ins in one Builder mesh), airportGround.js and airportKit.js (read
 //                only: NET_CODE)

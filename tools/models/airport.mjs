@@ -1,25 +1,29 @@
-// The airport's terminal, control tower and radar (#227 phase 3). Everything solid goes into World.buildAirport's
-// Builder (the towns' building atlas: glass, concrete, metal, windows lit at night), so it costs no draw calls. The
-// radar's antenna turns, so it is its own small mesh with the same material. Signs (gate numbers, departures /
+// The airport's buildings and what stands on its apron (terminal, tower, radar, hangars, fire station, fuel farm, car park, light masts, ground
+// equipment), the same at every place: one shape for near, one for far, at the runway's height (World.buildAirport puts them there and adds what follows
+// the ground: airportGround.js, airportKit.js). And the launch complex's masts, tanks and buildings, each a shape of its own that stands on
+// the ground where it is (src/launchpad.js). Kept in assets/models/places.bin.gz (bake.mjs).
+//
+// Everything is on the towns' building atlas (glass, concrete, metal, windows lit at night), so it costs no draw calls. Signs (gate numbers, departures /
 // arrivals) are handed to airportKit.js, which draws every airport sign in one mesh.
 //
 // Airport coordinates (see airportKit.js): the apron is x 100..330, the terminal stands on its east edge, its airside
 // face towards -x. Builder frames: setFrame(x, y, z, yaw) maps local +z to world (sin yaw, cos yaw).
-import * as THREE from 'three';
-import { Builder, C } from './buildings.js';
+import { Builder, C } from '../../src/buildings.js';
+import { farToo, TERMINAL, TOWER, RADAR, HANGARS, FIRE, STANDS, APRON_MASTS } from '../../src/airportPlan.js';
+import { HALF } from '../../src/launchpad.js';
+
+// a Builder's arrays as they are kept
+const shapeOf = (B) => ({ pos: B.pos.slice(0, B.n * 3), nor: B.nor.slice(0, B.n * 3), uv: B.uv.slice(0, B.n * 2), col: B.col.slice(0, B.n * 3), atl: B.atl.slice(0, B.n * 4), idx: B.idx.slice(0, B.ni) });
 
 // the terminal, proportioned from a photo of a real regional terminal's airside face (Tuticorin's new terminal,
 // Wikimedia Commons; signage after Kristiansand Kjevik): a recessed glazed ground floor behind white columns, a white
 // floor band, a continuous tinted curtain wall with mullions and transoms, a thin white roof slab cantilevered past the
 // glass with the name on its fascia, and solid white gate cores standing out every 38 m, each with a parked jet bridge.
-export const TERMINAL = { x: 315, z: 120, len: 120, depth: 34, gf: 4.6, band: 1.2, cw: 7.6, slab: 1.6, over: 3, cant: 6, cores: [-38, 0, 38] };
-export const TOWER = { x: 256, z: 218, shaft: 20, service: 6.4, cab: 3.8 }; // (after Bern-Belp's tower: Wikimedia Commons)
-export const RADAR = { x: 430, z: -140, h: 12 };
 const F = -Math.PI / 2; // frame yaw for buildings facing the apron (local +z = world -x)
 
 // A: the airport's Builder, y: runway height. Returns { signs: [...] for buildAirfieldKit, radar: Mesh (needs the
 // building material: World sets it), beacon: Vector3 (the tower's rotating beacon), boards: { nameBoard: { x, y, z } } }.
-export function buildTerminalArea(A, y) {
+function buildTerminalArea(A, y) {
   const T = TERMINAL, hw = T.len / 2, hd = T.depth / 2, signs = [];
   const yB = T.gf, yC = T.gf + T.band, yS = yC + T.cw, yR = yS + T.slab; // band, curtain wall, slab bottom / roof
   const ALU = 0x30363a, WHITE = 0xf2f1ec, GLASS = 0x3f7c84, GF_GLASS = 0x3a565c, rec = 3; // mullions, cladding, tinted glass, ground floor recess
@@ -132,7 +136,7 @@ export function buildTerminalArea(A, y) {
   for (const [hgt, len] of [[mh - 1.2, 3.2], [mh - 3.4, 2.2]]) { A.box(W.x, m0 + hgt, W.z, len, 0.12, 0.12, C.PLAIN, 0xdedede); A.box(W.x, m0 + hgt, W.z, 0.12, 0.12, len, C.PLAIN, 0xdedede); }
   for (const [dx, dz, h] of [[1.5, 0, 2.2], [-1.5, 0, 2.2], [0, 1.5, 1.6], [0, -1.5, 1.6]]) A.box(W.x + dx, m0 + mh - 1.2, W.z + dz, 0.05, h, 0.05, C.PLAIN, 0xdedede);
   const c2b = m0 + mh - 7.6; // (the beacon sits on the mast's top)
-  const beacon = new THREE.Vector3(W.x, y + c2b + 8.2, W.z);
+  const beacon = [W.x, y + c2b + 8.2, W.z];
 
   // ---- surveillance radar: a lattice tower by the cargo shed, the antenna turning on top ----
   const R = RADAR;
@@ -149,7 +153,7 @@ export function buildTerminalArea(A, y) {
     B.quad(P(xb, zb + 0.06, 0), P(xa, za + 0.06, 0), P(xa, za + 0.06, 1), P(xb, zb + 0.06, 1), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, 0xd0d2d4);
   }
   B.box(0, 1.1, -1.0, 0.16, 0.16, 2.2, C.METAL, 0x8a8e92); B.box(0, 1.0, -2.1, 0.5, 0.5, 0.5, C.PLAIN, 0x5a5e62); // feed horn arm
-  const radar = new THREE.Mesh(B.toGeometry()); radar.position.set(R.x, y + R.h + 0.35, R.z); radar.castShadow = true; radar.name = 'airport radar';
+  const radar = { at: [R.x, y + R.h + 0.35, R.z], shape: shapeOf(B) };
 
   return { signs, radar, beacon, nameBoard: { x: T.x - hd - T.over - 0.06, y: y + yS + T.slab / 2 + 0.3, z: T.z + 26, w: 36, h: 1.5, flush: true } };
 }
@@ -159,10 +163,7 @@ export function buildTerminalArea(A, y) {
 // Tegel hangar doors (a shallow arched roof over a deep header, six-leaf sliding doors with a panel grid and a row of
 // small windows, door pockets either side, an office annex behind); the T-hangar row after Caernarfon's GA hangars;
 // the fire station after Edinburgh Airport's (a long low block of red-framed bays, a training tower).
-export const HANGARS = [{ x: 300, z: -120, col: 0xd0d6da }, { x: 300, z: -40, col: 0xb8c8d4 }];
-export const FIRE = { x: 190, z: 236 };
-
-export function buildHangars(A, y) {
+function buildHangars(A, y) {
   const DOOR = 0xc8cdd0, FRAME = 0x3a4046, DARK = 0x16181a, W = 44, D = 60, H = 12, RISE = 6, F2 = -Math.PI / 2;
   for (const hg of HANGARS) {
     A.setFrame(hg.x, y, hg.z, F2); A.seed = 7;
@@ -238,4 +239,168 @@ export function buildHangars(A, y) {
   for (const h of [3.5, 7, 10.5]) A.box(0, h, 2.15, 1.4, 1.6, 0.08, C.PLAIN, 0x2a2c30); // its window openings
   A.box(2.3, -0.5, 0, 0.1, 15.3, 1.2, C.RAIL_IRON, 0xc8282e); // escape ladder
   A.setFrame(0, y, 0, 0);
+}
+
+// ---- ground equipment ----
+// Frames: every piece is built facing local +z (its front), placed with A.setFrame(x, y, z, yaw) (local +z -> world
+// (sin yaw, cos yaw)). Stands (World.addParked / apronTexture): parked planes nose towards -x, in a 32 x 28 m box
+// (x - 14 .. x + 18, z +- 14); the equipment stays on or just outside the box edges, so it clears any plane.
+const YEL = 0xf2b705, WHITE = 0xf2f2ee, DARK = 0x2a2c30, TYRE = 0x1c1c1e, GREY = 0x8a8e92, GLASS = 0x5a6e80;
+
+// a wheel: an octagonal prism across local x at (x, r, z)
+function wheel(A, x, z, r, w) {
+  const n = 8, P = (k, s) => { const a = (k / n) * Math.PI * 2; return [x + s * w / 2, r + Math.cos(a) * r, z + Math.sin(a) * r]; };
+  for (let k = 0; k < n; k++) {
+    A.quad(P(k, -1), P(k + 1, -1), P(k + 1, 1), P(k, 1), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, TYRE);
+    for (const s of [-1, 1]) { const c = [x + s * w / 2, r, z]; if (s > 0) A.tri(c, P(k, 1), P(k + 1, 1), [0, 0, 1, 0, 0.5, 0.5], C.PLAIN, GREY); else A.tri(c, P(k + 1, -1), P(k, -1), [0, 0, 1, 0, 0.5, 0.5], C.PLAIN, GREY); }
+  }
+}
+const wheels4 = (A, hx, zf, zr, r, w = 0.3) => { for (const s of [-1, 1]) for (const z of [zf, zr]) wheel(A, s * hx, z, r, w); };
+
+// pushback tug: long low body, a cab offset to one side, push bar at the front
+function tug(A) {
+  wheels4(A, 1.15, 1.6, -1.6, 0.45, 0.45);
+  A.box(0, 0.45, 0, 2.6, 0.9, 5.2, C.PLAIN, YEL); A.box(0, 1.35, 0, 2.5, 0.12, 5.0, C.PLAIN, DARK);
+  A.box(0.55, 1.35, -1.2, 1.3, 1.25, 1.6, C.PLAIN, YEL); A.box(0.55, 1.75, -0.38, 1.2, 0.75, 0.04, C.PLAIN, GLASS); // cab + windscreen
+  A.box(0, 0.5, 2.75, 2.2, 0.35, 0.3, C.PLAIN, DARK); A.box(0, 0.62, 3.6, 0.18, 0.12, 1.5, C.PLAIN, GREY); // bumper, tow bar
+  A.box(0.55, 2.6, -1.2, 0.18, 0.12, 0.18, C.PLAIN, 0xff8a20); // beacon
+}
+// belt loader: chassis with the conveyor up at an angle, a small driver's seat beside it
+function beltLoader(A) {
+  wheels4(A, 0.85, 1.5, -1.5, 0.32, 0.25);
+  A.box(0, 0.32, 0, 1.8, 0.5, 4.4, C.PLAIN, WHITE); A.box(-0.55, 0.82, -1.3, 0.6, 0.9, 0.7, C.PLAIN, WHITE);
+  const L = 7.4, a = 0.32, ca = Math.cos(a), sa = Math.sin(a), z0 = -2.6, y0 = 0.9; // conveyor: from low at the back to the hold door at the front
+  const P = (x, t, h) => [x, y0 + t * sa + h, z0 + t * ca];
+  for (const [x0, x1, h, col] of [[-0.55, 0.55, 0.12, DARK], [-0.65, -0.55, 0.35, YEL], [0.55, 0.65, 0.35, YEL]]) {
+    A.quad(P(x0, 0, h), P(x1, 0, h), P(x1, L, h), P(x0, L, h), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, col);
+    A.quad(P(x1, 0, 0), P(x0, 0, 0), P(x0, L, 0), P(x1, L, 0), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, GREY);
+  }
+  A.box(0, 0.8, 0.6, 0.25, 1.2, 0.25, C.PLAIN, GREY); // strut
+}
+// airstairs truck: a small truck with a stair flight on its back, rails both sides, a landing at the top
+function stairs(A) {
+  wheels4(A, 0.95, 1.9, -1.9, 0.4, 0.3);
+  A.box(0, 0.4, 0, 2.1, 0.5, 5.6, C.PLAIN, WHITE); A.box(0, 0.9, 2.1, 2.0, 1.3, 1.3, C.PLAIN, WHITE); A.box(0, 1.6, 2.77, 1.8, 0.6, 0.04, C.PLAIN, GLASS); // chassis, cab
+  const n = 12, rise = 2.9, run = 4.2, z0 = -2.6, y0 = 0.9;
+  for (let k = 0; k < n; k++) A.box(0, y0 + (k * rise) / n, z0 + (k * run) / n, 1.2, 0.1, run / n + 0.05, C.PLAIN, GREY); // treads
+  A.box(0, y0 + rise, z0 + run + 0.6, 1.4, 0.12, 1.4, C.PLAIN, GREY); // landing
+  for (const s of [-1, 1]) { // stringers and handrails
+    const P = (t, h) => [s * 0.7, y0 + t * rise + h, z0 + t * run];
+    A.quad(P(0, -0.25), P(1, -0.25), P(1, 0.1), P(0, 0.1), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, WHITE); A.quad(P(1, -0.25), P(0, -0.25), P(0, 0.1), P(1, 0.1), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, WHITE);
+    A.quad(P(0, 0.9), P(1, 0.9), P(1, 1.0), P(0, 1.0), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, YEL); A.quad(P(1, 0.9), P(0, 0.9), P(0, 1.0), P(1, 1.0), [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, YEL);
+    for (const t of [0, 0.5, 1]) A.box(s * 0.7, y0 + t * rise, z0 + t * run, 0.06, 1.0, 0.06, C.PLAIN, YEL);
+  }
+}
+// ground power unit: a box on a two-wheel trailer with a cable reel
+function gpu(A) {
+  wheel(A, -0.7, -0.3, 0.3, 0.2); wheel(A, 0.7, -0.3, 0.3, 0.2);
+  A.box(0, 0.4, 0, 1.3, 1.1, 2.0, C.PLAIN, YEL); A.box(0, 1.5, 0.2, 1.1, 0.06, 1.4, C.PLAIN, DARK);
+  A.box(0, 0.55, 1.35, 0.12, 0.12, 0.9, C.PLAIN, GREY); A.cyl(0, -0.6, 1.5, 1.7, 0.35, 0.35, 8, C.PLAIN, DARK, { cap: true });
+}
+// baggage tractor: small open tractor with a canopy
+function tractor(A) {
+  wheel(A, -0.6, 0.8, 0.32, 0.25); wheel(A, 0.6, 0.8, 0.32, 0.25); wheel(A, -0.6, -0.7, 0.36, 0.3); wheel(A, 0.6, -0.7, 0.36, 0.3);
+  A.box(0, 0.35, 0.1, 1.3, 0.6, 2.6, C.PLAIN, WHITE); A.box(0, 0.95, 0.8, 1.2, 0.35, 0.9, C.PLAIN, WHITE);
+  for (const [x, z] of [[-0.55, -0.9], [0.55, -0.9], [-0.55, 0.3], [0.55, 0.3]]) A.box(x, 0.95, z, 0.06, 1.1, 0.06, C.PLAIN, DARK);
+  A.box(0, 2.05, -0.3, 1.3, 0.06, 1.4, C.PLAIN, YEL); A.box(0, 0.95, -0.5, 0.8, 0.5, 0.5, C.PLAIN, DARK); // canopy, seat
+}
+function cone(A) { A.cyl(0, 0, 0, 0.05, 0.22, 0.22, 4, C.PLAIN, 0xd84a1a, { cap: true }); A.cyl(0, 0, 0.05, 0.72, 0.15, 0.03, 6, C.PLAIN, 0xf05a20); A.cyl(0, 0, 0.36, 0.46, 0.105, 0.09, 6, C.PLAIN, 0xf4f4f0); }
+
+
+// Equipment round each stand. stands: [[x, z, yaw], ...] (World.addParked's spots), y: apron height. Returns the
+// footprints it used ([{ x, z, hx, hz }], for tests), so nothing lands on the apron vehicles' loop (x 120 / 250, z +-150).
+function apronLife(A, y, stands) {
+  const out = [], put = (fn, x, z, yaw, r = 3) => { A.setFrame(x, y, z, yaw); A.seed = 13; fn(A); out.push({ x, z, hx: r, hz: r }); };
+  const E = Math.PI / 2, W = -Math.PI / 2;
+  stands.forEach(([sx, sz], i) => {
+    put(tug, sx - 19, sz, E, 3); // on the lead-in line, facing the nose, ready to push back
+    put(cone, sx - 14, sz - 14, 0, 0.3); put(cone, sx - 14, sz + 14, 0, 0.3); put(cone, sx + 18, sz - 14, 0, 0.3); put(cone, sx + 18, sz + 14, 0, 0.3);
+    if (i % 3 === 0) put(stairs, sx + 4, sz - 17, E, 3.2); // (alongside the box: its stairs reach towards the plane's door)
+    if (i % 3 === 1 && sx + 24 < 245) put(beltLoader, sx + 21, sz + 4, W, 4); // behind the tail, its belt up towards the plane
+    if (i % 2 === 0) put(gpu, sx - 8, sz + 17, 0, 1.4);
+    if (i % 3 === 2) put(tractor, sx + 6, sz + 17, E, 1.6);
+  });
+  return out;
+}
+
+// => { near, far (shapes), signs, radar: { at, shape }, beacon, nameBoard, lamps: { p, c } (the light masts'), apronLife } at runway height 0
+export function airport() {
+  const y = 0, A = new Builder(), AF = farToo(A);
+  buildHangars(A, y);
+  const TA = buildTerminalArea(A, y);
+  // fuel farm
+  A.setFrame(0, y, 0, 0);
+  for (let k = 0; k < 3; k++) { A.cyl(360 + k * 13, -200, -0.3, 9, 5, 5, 16, C.SEAM, 0xf2f2ee, { cap: true, capCol: 0xd8d8d4 }); A.cyl(360 + k * 13, -200, 6.5, 7.4, 5.05, 5.05, 16, C.PLAIN, 0xc8282e); }
+  A.box(373, -0.5, -186, 30, 1.0, 1.0, C.CONCRETE, 0xbbbbbb);
+  // landside car park
+  A.plainQuad([346, 0.04, 112], [376, 0.04, 112], [376, 0.04, 52], [346, 0.04, 52], C.CONCRETE, 0x5a5a5c); // (east of the kerb canopy)
+  // apron flood-light masts (lamps join the night lights)
+  const fp = [], fc = [];
+  for (const [x, z] of APRON_MASTS) {
+    A.setFrame(0, y, 0, 0); A.cyl(x, z, -0.3, 20, 0.4, 0.25, 6, C.METAL, 0x9a9ea4); A.box(x, 19.9, z, 1.6, 0.6, 3, C.METAL, 0x6a6e74, { bottom: true });
+    for (const dz of [-1, 0, 1]) { fp.push(x + (x < 200 ? 0.9 : -0.9), y + 19.9, z + dz); fc.push(1, 0.9, 0.7); }
+  }
+  const life = apronLife(A, y, STANDS);
+  return { near: shapeOf(A), far: shapeOf(AF), ...TA, lamps: { p: fp, c: fc }, apronLife: life };
+}
+
+// ---- the launch complex ----
+// => [{ at: [x, z] on the pad's frame, shape, lamps: [[x, y, z, colour]], solids: [[x, z, r, y0, y1]] }], heights above the ground there
+export function launchPieces() {
+  const out = []; let now;
+  const at = (lx, lz) => { const A = new Builder(); out.push((now = { at: [lx, lz], A, lamps: [], solids: [] })); return A; }, solid = (lx, lz, r, y0, y1) => now.solids.push([lx, lz, r, y0, y1]), lamp = (lx, ly, lz, c) => now.lamps.push([lx, ly, lz, c]);
+  // lightning masts at the slab corners (tall, thin, red light on top)
+  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const lx = i * (HALF + 4), lz = j * (HALF + 4), A = at(lx, lz), h = 34;
+    A.cyl(0, 0, -0.5, 0.4, 0.9, 0.9, 8, C.CONCRETE, 0xb8b4ac, { cap: true });
+    A.cyl(0, 0, 0.4, h, 0.35, 0.12, 6, C.PLAIN, 0xc8ccd0); A.cyl(0, 0, h, h + 3, 0.05, 0.05, 4, C.PLAIN, 0x9a9ea4);
+    lamp(lx, h + 0.2, lz, [1, 0.12, 0.08]); solid(lx, lz, 0.6, -1, h + 3);
+  }
+  // flood-light masts on the ramp side, lamps aimed at the stand
+  for (const i of [-1, 1]) {
+    const lx = i * 25, lz = -26, A = at(lx, lz), h = 18;
+    A.cyl(0, 0, -0.3, h, 0.35, 0.22, 6, C.PLAIN, 0xa8acb2); A.box(0, h - 0.2, 0, 3.2, 1.4, 0.6, C.METAL, 0x5a5e64, { bottom: true });
+    for (const d of [-1, 0, 1]) lamp(lx + d, h + 0.4, lz + 0.5, [1, 0.92, 0.75]);
+    solid(lx, lz, 1.2, -1, h + 1.3);
+  }
+  // blockhouse: a low concrete bunker with a domed roof, a door and slit windows
+  {
+    const lx = -36, lz = -40, A = at(lx, lz);
+    A.box(0, -0.5, 0, 14, 4.3, 10, C.CONCRETE, 0xc8c4bc);
+    A.dome(0, 0, 3.8, 4.8, 16, 4, C.CONCRETE, 0xc0bcb4);
+    A.plainQuad([-1, 0, 5.02], [1, 0, 5.02], [1, 2.3, 5.02], [-1, 2.3, 5.02], C.CONCRETE, 0x3a3c40);
+    for (const x of [-5, -3, 3, 5]) A.plainQuad([x - 0.7, 2.6, 5.02], [x + 0.7, 2.6, 5.02], [x + 0.7, 3.0, 5.02], [x - 0.7, 3.0, 5.02], C.GLASS, 0xffffff);
+    A.cyl(4, -2, 6, 10, 0.08, 0.08, 4, C.METAL, 0x9a9ea4); // antenna
+    lamp(lx, 4.6, lz + 5.4, [1, 0.85, 0.6]);
+    solid(lx, lz, 7.5, -1, 10);
+  }
+  // propellant: two spheres on legs (oxidiser white, fuel white with a blue band)
+  for (const [lz, r, band] of [[-30, 5, 0xffffff], [-44, 4.2, 0x2a5aa8]]) {
+    const lx = 38, A = at(lx, lz), yc = r + 3.5;
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; A.cyl(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8, -0.3, yc, 0.22, 0.22, 6, C.PLAIN, 0xb8bcc2); }
+    sphere(A, 0, 0, yc, r, 16, 8, C.SEAM, 0xf4f4f0);
+    A.cyl(0, 0, yc - 0.5, yc + 0.5, r * 1.005, r * 1.005, 16, C.PLAIN, band);
+    A.cyl(0, 0, yc + r - 0.2, yc + r + 0.8, 0.5, 0.5, 6, C.METAL, 0x9a9ea4, { cap: true });
+    solid(lx, lz, r + 0.6, -1, yc + r + 1);
+  }
+  // high-pressure gas bottles
+  for (let k = 0; k < 4; k++) { const lx = -40 + k * 3, lz = 26, A = at(lx, lz); A.cyl(0, 0, -0.3, 7, 1.1, 1.1, 10, C.SEAM, 0x7a8a6a); A.dome(0, 0, 7, 1.1, 10, 2, C.SEAM, 0x7a8a6a); solid(lx, lz, 1.4, -1, 8.2); }
+  // water tower (it floods the pad with water at launch to soak up the noise)
+  {
+    const lx = -40, lz = 4, A = at(lx, lz), y0 = 20;
+    for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2 + Math.PI / 4; A.cyl(Math.cos(a) * 4, Math.sin(a) * 4, -0.3, y0, 0.3, 0.3, 6, C.PLAIN, 0xb0b4ba); }
+    A.cyl(0, 0, -0.3, y0, 0.6, 0.6, 8, C.PLAIN, 0xb0b4ba);
+    A.cyl(0, 0, y0, y0 + 7, 5, 5, 20, C.SEAM, 0xe8e8e2); A.cyl(0, 0, y0 + 7, y0 + 9, 5, 0.4, 20, C.SEAM, 0xd8d8d2);
+    A.cyl(0, 0, y0 + 3, y0 + 4, 5.03, 5.03, 20, C.PLAIN, 0xc8282e);
+    lamp(lx, y0 + 9.3, lz, [1, 0.12, 0.08]);
+    solid(lx, lz, 5.3, -1, y0 + 9);
+  }
+  return out.map(({ A, ...d }) => ({ ...d, shape: shapeOf(A) }));
+}
+// a sphere from stacked frustums (Builder has upright cylinders and domes only)
+function sphere(A, cx, cz, yc, r, seg, rings, cell, col) {
+  for (let j = 0; j < rings; j++) {
+    const b0 = -Math.PI / 2 + (j / rings) * Math.PI, b1 = -Math.PI / 2 + ((j + 1) / rings) * Math.PI;
+    A.cyl(cx, cz, yc + Math.sin(b0) * r, yc + Math.sin(b1) * r, Math.cos(b0) * r, Math.cos(b1) * r, seg, cell, col);
+  }
 }

@@ -1,4 +1,4 @@
-// Every park kept as a model, by name: what assets/models/parks.bin.gz holds (tools/models/bake.mjs writes it).
+// Every park kept as a model, by name: what assets/models/places.bin.gz holds (tools/models/bake.mjs writes it).
 import { StuntPark } from './stunt.mjs';
 import { EvelJump } from './evel.mjs';
 import { WaterPark } from './water.mjs';

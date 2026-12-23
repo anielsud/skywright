@@ -1029,6 +1029,17 @@ export class Builder {
     this.uv[i * 2] = u; this.uv[i * 2 + 1] = v; this.col[i * 3] = cr; this.col[i * 3 + 1] = cg; this.col[i * 3 + 2] = cb;
     this.atl[i * 4] = cell; this.atl[i * 4 + 1] = this.seed; this.atl[i * 4 + 2] = Math.max(0, Math.min(255, Math.round((p[1] - this.lyOff + LY0) * LYS))); // (height above the frame's base: LY0 below it to 60 m above, 1/4 m steps)
   }
+  // a stored shape (tools/models/airport.mjs), put in the frame
+  append({ pos, nor, uv, col, atl, idx }) {
+    const n = pos.length / 3, o = this.n, { cs, sn } = this, turned = sn !== 0 || cs !== 1; this._grow(o + n);
+    if (this.ni + idx.length > this.idx.length) { const b = new Uint32Array(Math.max(this.idx.length * 2, this.ni + idx.length)); b.set(this.idx); this.idx = b; }
+    this.nor.set(nor, o * 3); this.uv.set(uv, o * 2); this.col.set(col, o * 3); this.atl.set(atl, o * 4);
+    for (let i = 0, k = o * 3; i < pos.length; i += 3, k += 3) {
+      this.pos[k] = this.fx + pos[i] * cs + pos[i + 2] * sn; this.pos[k + 1] = this.fy + pos[i + 1]; this.pos[k + 2] = this.fz - pos[i] * sn + pos[i + 2] * cs;
+      if (turned) { const x = nor[i], z = nor[i + 2]; this.nor[k] = Math.round(x * cs + z * sn); this.nor[k + 2] = Math.round(-x * sn + z * cs); }
+    }
+    for (let i = 0; i < idx.length; i++) this.idx[this.ni + i] = idx[i] + o; this.n += n; this.ni += idx.length;
+  }
   // quad p0..p3 counter-clockwise seen from the front (p0 bottom-left), uv given per corner
   quad(p0, p1, p2, p3, uvs, cell, col) { this._poly(p2 === p3 ? [p0, p1, p2] : [p0, p1, p2, p3], uvs, cell, col); }
   tri(p0, p1, p2, uvs, cell, col) { this._poly([p0, p1, p2], uvs, cell, col); }

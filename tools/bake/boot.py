@@ -102,7 +102,7 @@ async def bake_water(cdp, url):
     # each took ~23 s on CI's software renderer, 376 s for the 16)
     n = await cdp.js(f"""(async () => {{ const S = window.__sky, THREE = S.THREE, {{ World, LOCATIONS }} = await import('./src/world.js'), {{ loadReal }} = await import('./src/realworld.js'); let n = 0;
       for (const id of {json.dumps(locs)}) for (const q of {json.dumps(TIERS)}) {{
-        await loadReal(LOCATIONS[id], q); await (await import('./src/parkModels.js')).parksReady();
+        await loadReal(LOCATIONS[id], q); await (await import('./src/placeModels.js')).placesReady();
         const w = new World(S.renderer, new THREE.Scene(), {{ location: id, quality: q, time: 11, weather: 'clear', layoutAt: [0, 0], heli: false }}); w.dispose(); n++;
       }}
       return n; }})()""", timeout=1800)
