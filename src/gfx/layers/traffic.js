@@ -13,6 +13,7 @@
 // Materials: gfx/materials/inst_std_low.mat (_mask: the cars, alpha test; _blend: the blobs; plain: the signals) and
 //   lamp_pts_low.mat (the lights). Frame-wide values from the core's global slots; per instance only what the three
 //   material holds, sent when it changes (groundKit.js set).
+import { canvasOf, pixelRatio } from '../canvasSize.js';
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
@@ -184,11 +185,8 @@ function lightsBuild(ctx, V) {
   ctx.kit.bind(mi, 'map', V.lamps.map);
   T.lights = { mesh, mi, d, n: -1 };
 }
-/* (pixels a CSS pixel: read again only when the canvas is another size: clientWidth asks for the page's layout) */
-const CV = { c: null, w: 0, h: 0, pr: 1 };
-function canvasOf() { const c = (CV.c ||= globalThis.document?.getElementById('c')); if (c && (c.width !== CV.w || c.height !== CV.h)) { CV.w = c.width; CV.h = c.height; CV.pr = c.clientWidth ? c.width / c.clientWidth : 1; } return c; }
 export function lampParams(kit, mi, m, extra = {}) {
-  const c = canvasOf(), pr = CV.pr, col = m.color;
+  const c = canvasOf(), pr = pixelRatio(), col = m.color;
   kit.set(mi, [['pts', [m.size * PTS.k, m.sizeAttenuation === false ? 0 : 1, m.opacity ?? 1, m.fog === false ? 0 : 1]], ['pts2', [(c?.height || 2) / 2, pr, extra.dim ? 1 : 0, 0]], ['color', [col.r, col.g, col.b]]]);
 }
 

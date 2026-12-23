@@ -25,6 +25,7 @@
 // run once on three's own physical shader text, harvest() below: the uniform objects are the live ones, shared with the
 // game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
 // Name: F.ac.root, the Classic owner.
+import { rendererStub } from '../canvasSize.js';
 import { drawnTexels } from '../../materialMerge.js';
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
@@ -386,11 +387,6 @@ export function frameParams(ctx, I) {
   if (f.nav) put(ctx, I, 'nav', 'float4', [U.navTime.value, U.navNight.value, 0, 0]);
 }
 
-// what three's draw-time hooks read from the renderer (navLights.js tick, planeMaterials.js tickFx)
-function rendererStub() {
-  const c = globalThis.document?.getElementById('c');
-  return { getDrawingBufferSize: (v) => v.set(c?.width || 1, c?.height || 1), getPixelRatio: () => (c && c.clientWidth ? c.width / c.clientWidth : 1) };
-}
 
 // ---------------- the lean family (#642 vehicle lean adopt) ----------------
 /* What a three material draws with on the lean family (gfx/materials/vehicle_lean.mat), or null (today's programs): the

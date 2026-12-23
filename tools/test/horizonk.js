@@ -39,6 +39,10 @@ export async function runCase(c) {
         const cx = (d.geo.m[12] - X0) / G, cz = (d.geo.m[14] - Z0) / G, one = Math.abs(cx - Math.floor(cx) - 0.5) < 1e-6; if (one) for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) put(Math.floor(cx) * 2 + a, Math.floor(cz) * 2 + b); else for (const t of H.tiles) if (Math.floor(t[0] / 8) * 4 + 2 === Math.round(cx) && Math.floor(t[1] / 8) * 4 + 2 === Math.round(cz) && (cov.get(t[0] + ',' + t[1]) || 0) === 0) put(t[0], t[1]); }
       for (const t of H.tiles) { const k = t[0] + ',' + t[1], n = cov.get(k) || 0; if (!t[3] || tiles.get(k).low) { was.delete(k); continue; } if (n) { was.add(k); seen++; } else if (was.has(k)) holes++; if (n > 1) twice++; }
     }
+    /* (the near city still standing where the camera was, the camera far off: each mesh made once, not dropped and made again) */
+    for (const T of tiles.values()) T.low = true; ver++; const cam = { x: X0 - 40000, y: 9000, z: Z0 }, n0 = K.stats.made; for (let q = 0; q < 60; q++) { K.update(cam, 1, ver); inn(kc); if (K.stats.made - n0 > 5000) break; } const n1 = K.stats.made; for (let q = 0; q < 30; q++) { K.update({ ...cam, x: cam.x + q * 30 }, 1, ver); inn(kc); }
+    for (const T of tiles.values()) T.low = null; ver++; for (let q = 0; q < 900; q++) { K.update(cam, 1, ver); inn(kc); } const n2 = K.stats.made; for (let q = 0; q < 30; q++) { K.update({ ...cam, x: cam.x + q * 30 }, 1, ver); inn(kc); }
+    ok('far off, whether or not the near city still stands: nothing made over and over', n1 - n0 < 1500 && n2 === K.stats.made, `${n1 - n0}, then ${K.stats.made - n2}`);
     ok('a tile\'s low buildings, once drawn, never go while a mesh is on its way', !holes && seen > 1e4, `${holes} of ${seen}`); ok('and none is drawn twice', !twice, twice);
   }
   return out;

@@ -42,6 +42,7 @@ struct Horizon {
       bool rests = true; if (ok) for (int k = 0; k < nc; k++) { int i = 0; while (i < g.nr && g.rest[i].g != cg[k]) i++; if (i == g.nr) { ask(d, JOB_REST, q, cg[k]); rests = false; } else if (!in(g.rest[i].m)) rests = false; }
       int has = rests && g.m[lv] >= 0 && in(g.m[lv]) ? lv : -1; // (another level while this one's not in: this fineness first, the most classes)
       if (has < 0 && rests) for (int i = 0; i < nw + no; i++) { const int l = i < nw ? want[i] : other[i - nw]; if (g.m[l] >= 0 && in(g.m[l]) && HZ_C[l] <= cap && (has < 0 || HZ_C[l] > HZ_C[has])) has = l; }
+      const bool give = !ok; // (its tiles' boxes are to take its place)
       if (g.on && !(ok && has >= 0)) { // (what it draws stays till what takes its place is in: another level, or its tiles' boxes)
         bool w = ok; if (!ok) for (int i = 0; i < g.nt; i++) { const int m = T[g.t[i]].m; if (m < 0) ask(-1, JOB_BOXES, g.t[i], 0); if (m < 0 || !in(m)) w = true; }
         if (w) { ok = true; has = g.lv; nc = g.nc; for (int k = 0; k < nc; k++) { cg[k] = g.cg[k]; cc[k] = g.cc[k]; } }
@@ -49,9 +50,9 @@ struct Horizon {
       g.on = ok && has >= 0; if (g.on) { g.nc = nc; for (int k = 0; k < nc; k++) { g.cg[k] = cg[k]; g.cc[k] = cc[k]; } g.lv = has; }
       for (int l = 0; l < HZ_LV; l++) if (g.m[l] >= 0) { HzMesh& m = me.p[g.m[l]]; m.vis = g.on && l == has; if (m.vis) facing(g.m[l], X, Z, g.x0, g.z0, gs); }
       for (int i = 0; i < g.nr; i++) { const HzRest& x = g.rest[i]; if (x.m < 0) continue; int c = 1; for (int k = 0; k < g.nc; k++) if (g.cg[k] == x.g) c = g.cc[k]; const int a = g.on ? x.upTo[HZ_C[g.lv]] : 0, n = g.on ? (int)hi(0, x.upTo[c] - a) : 0; HzMesh& m = me.p[x.m]; m.a = a * HZ_BOX_I; m.n = n * HZ_BOX_I; m.vis = n > 0; } // (what its tall group doesn't draw)
-      if (d > midD + HZ_FREE) for (int l : HZ_FINE) if (g.m[l] >= 0 && !(g.on && l == has)) drop(g.m[l]); // (the coarse levels kept)
+      if (d > midD + HZ_FREE) for (int l : HZ_FINE) if (g.m[l] >= 0 && l != lv && !(g.on && l == has)) drop(g.m[l]); // (the coarse levels kept)
       if (!g.on && d < reliefD + HZ_AHEAD) for (int i = 0; i < g.nt; i++) { const HzTile& t = T[g.t[i]]; if (t.m < 0) ask(away(X, Z, t.cx - tile / 2, t.cz - tile / 2, tile), JOB_BOXES, g.t[i], 0); }
-      if (g.on && d > reliefD + HZ_FREE) for (int i = 0; i < g.nt; i++) if (T[g.t[i]].m >= 0) drop(T[g.t[i]].m);
+      if (g.on && !give && d > reliefD + HZ_FREE) for (int i = 0; i < g.nt; i++) if (T[g.t[i]].m >= 0) drop(T[g.t[i]].m);
     }
     for (int q = 0; q < nB; q++) {
       HzBlock& b = B[q]; i32 sig[16]; int n = 0; double dn = 1e300; for (int i = 0; i < b.nr; i++) { const HzGroup& g = R[b.r[i]]; if (g.on && g.m[g.lv] >= 0 && me.p[g.m[g.lv]].vis) { sig[n++] = b.r[i] * 8 + g.lv; dn = lo(dn, g.d); } }

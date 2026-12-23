@@ -1,8 +1,8 @@
 // Node suite: what the draw side sends only when it changed is sent when it did: a vehicle's part table from the parts its batches
 // say moved (acBatch.js B.moved, layers/vehicle.js partRow) against all of it read again, through its controls, gear and parts that
 // go; and a standard material's parameters (layers/traffic.js stdParams): nothing sent twice, each thing it reads sent when it changes.
-export const nodeSuite = { files: ['src/acBatch.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/traffic.js', 'tools/test/sendonce.js'], headless: true };
-export const cases = () => [{ id: 'parts', cost: 2 }, { id: 'materials', cost: 1 }];
+export const nodeSuite = { files: ['src/acBatch.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/traffic.js', 'src/layout/runtime.js', 'tools/test/sendonce.js'], headless: true };
+export const cases = () => [{ id: 'parts', cost: 2 }, { id: 'materials', cost: 1 }, { id: 'water', cost: 1 }];
 export async function runCase(c) {
   const THREE = await import('three'), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
   if (c.id === 'parts') {
@@ -29,6 +29,19 @@ export async function runCase(c) {
     const each = { colour: () => { m.color.g = 0.9; }, opacity: () => { m.opacity = 0.4; }, glow: () => { m.emissive.r = 0.5; }, 'glow strength': () => { m.emissiveIntensity = 3; }, roughness: () => { m.roughness = 0.2; }, metalness: () => { m.metalness = 0.7; }, map: () => { m.map = tex(); }, 'map redrawn': () => { m.map.needsUpdate = true; }, 'map moved': () => { m.map.offset.x = 0.25; }, 'map scaled': () => { m.map.repeat.y = 3; },
       'roughness map': () => { m.roughnessMap = tex(); }, 'glow map': () => { m.emissiveMap = tex(); }, sides: () => { m.side = THREE.DoubleSide; }, 'depth write': () => { m.depthWrite = false; }, 'depth test': () => { m.depthTest = false; }, offset: () => { m.polygonOffset = true; m.polygonOffsetFactor = -1; }, 'offset units': () => { m.polygonOffsetUnits = -2; }, cutout: () => { m.alphaTest = 0.5; }, tone: () => { m.toneMapped = false; }, fog: () => { m.fog = false; }, 'no map': () => { m.map = null; } };
     const miss = []; for (const [k, f] of Object.entries(each)) { f(); const a = ask(), z = ask(); if (!a || z) miss.push(`${k} ${a} ${z}`); } ok(`each of ${Object.keys(each).length} changes is sent, once`, !miss.length, miss.join(', ')); ok('asked another way (a colour each): sent', ask({ instColor: true }) > 0 && ask({ instColor: true }) === 0);
+  }
+  /* (the sea is cut out under a layout chunk that is drawn: its own water must be there all the while, and the draw side told of every change) */
+  if (c.id === 'water') {
+    const { Layout } = await import('../../src/layout/runtime.js'), L = Object.create(Layout.prototype), w = () => ({ pos: new Float32Array(9), dep: new Float32Array(3), idx: new Uint16Array([0, 1, 2]) });
+    const sk = { E: { stShow() {}, stStep: () => 0, stDrop() {} }, p: 1, drawn: () => true };
+    Object.assign(L, { sk, mats: { water: new THREE.MeshBasicMaterial() }, group: new THREE.Group(), cliffGroup: new THREE.Group(), blocks: new Map(), blocksDirty: new Set(), waterVer: 0, byNum: [], eager: () => false });
+    const C = [0, 1].map((i) => ({ n: i, k: i + ',0', ix: i, iz: 0, L: { ix: i, iz: 0 }, d: { fine: { water: w() }, coarse: { surf: {}, water: w() } } })), has = () => { const s = []; L.group.traverse((o) => { if (o.name.startsWith('layout water')) s.push(o.geometry.uuid); }); return s.sort().join(); };
+    let seen = has(), ver = 0, untold = 0, dry = 0; const step = (f) => { f(); const s = has(); if (s !== seen && L.waterVer === ver) untold++; seen = s; ver = L.waterVer; for (const c of C) if (c.shown && !c.mesh.children.length && ![...L.blocks.values()].some((B) => B.water && B.water.count.includes(c))) dry++; };
+    const merge = () => { for (const k of L.blocksDirty) { const B = L.blocks.get(k); if (B) { L.blockMesh(B); if (B.water) B.water.count = [...B.cs]; } } L.blocksDirty.clear(); };
+    for (const c of C) step(() => L.show(c, 'fine')); ok('fine: each its own', C.every((c) => c.mesh.children.length === 1));
+    step(() => L.show(C[0], 'coarse')); ok('turning coarse, its water stays till the block has it', C[0].mesh.children.length === 1); step(merge); ok('then it is the block\'s, once', !C[0].mesh.children.length && seen.split(',').length === 2, seen);
+    step(() => L.show(C[1], 'coarse')); step(merge); step(() => L.show(C[0], 'fine')); step(merge); step(() => L.show(C[0], 'coarse')); step(() => L.show(C[0], 'fine')); step(merge);
+    ok('never a drawn chunk without water', !dry, dry); ok('every change told', !untold, untold);
   }
   return out;
 }
