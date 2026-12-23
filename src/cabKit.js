@@ -1,4 +1,4 @@
-// Cab kit: the small furniture of enclosed cabs (the monster truck's cab, the fireboat's wheelhouse, the helicopter's
+// Cab kit's materials and pictures (what is built with them: tools/models/parts/cabkit.mjs): the small furniture of enclosed cabs (the monster truck's cab, the fireboat's wheelhouse, the helicopter's
 // bubble), taken from what real ones carry: instrument faces, screens, radios and switch panels, all drawn on one
 // texture atlas so a whole dashboard is one material (one draw call, a little self-lit like a real backlit panel);
 // gauges with bezels, toggle switches and knobs as geometry where the eye goes; a racing containment seat, harness
@@ -9,15 +9,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { mergeVertices } from './mergeVerts.js';
-import { V, ringLoft, pipe, bar } from './partDetail.js';
-import { LivePanel, Shape, shapeGeometry } from './liveDisplays.js';
-import { compassRound, compassKey } from './liveScreens.js';
+import { V, ringLoft, pipe } from './partDetail.js';
+import { named } from './named.js';
 
 const cache = new Map();
 const cached = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
 
 // ---------- the atlas ----------
-const S = 1024;
+export const S = 1024;
 // tile rects [x, y, w, h] in atlas pixels (canvas y down)
 export const TILE = {
   gauge: [0, 0, 256, 256], tach: [256, 0, 256, 256], chart: [512, 0, 256, 256], radar: [768, 0, 256, 256],
@@ -27,7 +26,7 @@ export const TILE = {
 };
 // solid swatches (pixel offsets in the attitude tile's corners): the needles' colours, and white for vertex-tinted pieces
 const SWATCH = { white: [4, 4], orange: [22, 4], hub: [4, 22] };
-const swatchUV = (k) => { const [x, y] = TILE.ai, [u, v] = SWATCH[k]; return [(x + u + 7) / S, 1 - (y + v + 7) / S]; };
+export const swatchUV = (k) => { const [x, y] = TILE.ai, [u, v] = SWATCH[k]; return [(x + u + 7) / S, 1 - (y + v + 7) / S]; };
 export const WHITE_UV = swatchUV('white');
 function atlasCanvas() {
   const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
@@ -149,138 +148,27 @@ function atlasCanvas() {
   }
   return c;
 }
-export const atlasMat = () => cached('atlas', () => {
+export const atlasMat = named('cab.atlasMat', () => {
   const t = new THREE.CanvasTexture(atlasCanvas()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.55, metalness: 0, roughness: 0.35 });
 });
-// remap a geometry's 0..1 uvs into a tile
-export function toTile(geo, tile) {
-  const [x, y, w, h] = TILE[tile], uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / S, 1 - (y + (1 - uv.getY(i)) * h) / S);
-  return geo;
-}
 
 // ---------- placing things on a panel ----------
-// a matrix at p whose local +Z is n (out of the panel) and local +Y as near `up` as it can be
-export function faceM(p, n, up = V(0, 1, 0)) {
-  const z = n.clone().normalize(), x = up.clone().cross(z); if (x.lengthSq() < 1e-6) x.set(1, 0, 0); x.normalize(); const y = z.clone().cross(x);
-  return new THREE.Matrix4().makeBasis(x, y, z).setPosition(p);
-}
-const at = (m, x, y, z = 0) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
-export const local = at;
-// a face from the atlas (w x h) at m, standing `off` proud of the panel
-export function face(bag, m, w, h, tile, off = 0.001) { const g = toTile(new THREE.PlaneGeometry(w, h), tile); g.applyMatrix4(at(m, 0, 0, off)); bag.add(g, atlasMat()); return g; }
-// a round instrument: a dial from the atlas inside a bezel ring, with a domed glass rim
-// Its needle is geometry over the face: fixed at val (0..1 of the sweep; the altimeter: feet) or, given a live panel
-// (livePanel() below), moving with src (a liveDisplays signal name or (S) => the same); an attitude indicator's ball
-// and a live altimeter's hands likewise.
-export function gauge(bag, m, r, tile = 'gauge', bezel = null, { live = null, src = null, val = null } = {}) {
-  const d = toTile(new THREE.CircleGeometry(r, 24), tile); d.applyMatrix4(at(m, 0, 0, 0.002)); bag.add(d, atlasMat());
-  const ring = new THREE.TorusGeometry(r * 1.04, r * 0.12, 6, 24); ring.applyMatrix4(at(m, 0, 0, 0.004)); bag.add(ring, bezel || blackM());
-  const can = new THREE.CylinderGeometry(r * 1.1, r * 1.1, 0.012, 20, 1, true); can.rotateX(Math.PI / 2); can.applyMatrix4(at(m, 0, 0, -0.004)); bag.add(can, bezel || blackM());
-  const back = new THREE.CircleGeometry(r * 1.1, 20); back.rotateY(Math.PI); back.applyMatrix4(at(m, 0, 0, -0.01)); bag.add(back, bezel || blackM()); // (the can's back, closed: it is behind the panel's face, or out in the open behind a free-standing pod)
-  gaugeGlass(bag, m, r * 1.02);
-  dialNeedles(bag, at(m, 0, 0, 0.002), r, tile, live && src != null ? { live, src } : null, val);
-}
-// the dials' sweeps (canvas angles, as atlasCanvas paints them): 270 degrees from 7:30 round to 4:30; the altimeter's
-// hands all the way round from 12 (hundreds: one turn per 1000 ft, thousands: per 10 000)
-const SW = { a0: Math.PI * 0.75, span: Math.PI * 1.5 }, NEEDLE = { gauge: ['white', 0.42], tach: ['orange', 0.12] };
-const TOP = -Math.PI / 2, turn = (f) => TOP + 2 * Math.PI * f;
-function dialNeedles(bag, m, r, tile, L, val) {
-  const R = r * 0.92, z = 0.0011; // (the face's painted radius; just over the face, under the bezel and the glass)
-  const fixed = (shape) => bag.add(shapeGeometry(shape).applyMatrix4(m), atlasMat());
-  const blade = (len, w, col, ang, tail = 0.18) => { const sh = new Shape().needle({ len, w, tail, z, col: WHITE_C, uv: swatchUV(col), hub: 0 }); return rotShape(sh, ang); };
-  const hub = (rr, zz = z + 0.0003) => new Shape().disc(0, 0, rr, zz, WHITE_C, swatchUV('hub'), 12);
-  if (NEEDLE[tile]) {
-    const [col, v0] = NEEDLE[tile], len = R * 0.82, w = r * 0.06, at = (f) => SW.a0 + SW.span * Math.max(-0.02, Math.min(1.03, f));
-    if (L) { L.live.needle(m, { src: L.src, at, len, w, z, color: col === 'orange' ? '#ff6a1a' : '#f4f4f0', hubCol: '#222326', hub: 2.6 }); }
-    else { fixed(blade(len, w, col, at(val ?? v0))); fixed(hub(w * 1.3)); }
-  } else if (tile === 'alt') {
-    const ft = val ?? 550;
-    if (L) {
-      L.live.needle(m, { src: L.src, at: (f) => turn(f / 10000), len: R * 0.5, w: r * 0.1, z, tail: 0.15, damp: 9, hub: 0 });
-      L.live.needle(m, { src: L.src, at: (f) => turn(f / 1000), len: R * 0.84, w: r * 0.055, z: z + 0.0004, damp: 9, hubCol: '#222326', hub: 2.4 });
-    } else { fixed(blade(R * 0.5, r * 0.1, 'white', turn(ft / 10000), 0.15)); fixed(blade(R * 0.84, r * 0.055, 'white', turn(ft / 1000))); fixed(hub(r * 0.07, z + 0.0006)); }
-  } else if (tile === 'compass' && L) { L.live.screen(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.0012)), R * 2, R * 2, { px: [96, 96], hz: 10, z: 0, dark: true, round: true, draw: compassRound, key: compassKey });
-  } else if (tile === 'ai' && L) L.live.attitude(m, R * 0.96, { sky: '#2f7fd0', ground: '#7a4a22', symbol: '#f2b705' }); // (over the painted ball)
-}
-const WHITE_C = new THREE.Color(1, 1, 1);
-function rotShape(sh, a) { const c = Math.cos(-a), s = Math.sin(-a), p = sh.p; for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1]; p[i] = c * x - s * y; p[i + 1] = s * x + c * y; } return sh; }
-// a race truck's digital dash (AiM / MoTeC style), drawn live on a LivePanel screen: shift lights across the top, the
-// gear big on the left, the speed, the revs, a brake light
-export function raceDash(c, S, w, h) {
-  const T = (...a) => _T(c, ...a);
-  c.fillStyle = '#050607'; c.fillRect(0, 0, w, h);
-  const lit = S.running ? Math.round(Math.max(0, Math.min(1, (S.rpmK - 0.45) / 0.5)) * 10) : 0, flash = S.rpmK > 0.97 && (S.t * 8) % 1 < 0.5;
-  for (let i = 0; i < 10; i++) { const on = i < lit && !flash; c.fillStyle = i < 5 ? (on ? '#3ccf6a' : '#0f2a17') : i < 8 ? (on ? '#f2b705' : '#2e2408') : (on ? '#e23b3b' : '#2e0f0f'); c.beginPath(); c.roundRect(14 + i * 23, 7, 18, 11, 3); c.fill(); }
-  T(S.gearNo < 0 ? 'R' : S.gearNo === 0 ? 'N' : String(S.gearNo), 52, 62, 58, S.gearNo === 0 ? '#3ccf6a' : '#ffffff');
-  const [sp, su] = speedTxt(S); T(sp, 172, 52, 40, '#64e0ff'); T(su, 172, 80, 13, '#9a9a9a');
-  T(`${Math.round(S.rpm / 50) * 50} RPM`, 104, 92, 11, '#9a9a9a', 'left');
-  if (S.brake) T('BRAKE', 246, 92, 11, '#e23b3b', 'right');
-}
-// the speed in the driver's units (mph unless the settings say metric)
-const speedTxt = (S) => [String(Math.round(S.metric ? S.kmh : S.mph)), S.metric ? 'KM/H' : 'MPH'];
-const _T = (c, s, x, y, px, col, al = 'center', w = 'bold') => { c.font = `${w} ${px}px Helvetica, Arial, sans-serif`; c.fillStyle = col; c.textAlign = al; c.textBaseline = 'middle'; c.fillText(s, x, y); };
-// a twin-engine monitor (the fireboat's helm): rpm, coolant, oil pressure and volts for both engines, as bars and numbers
-export function engineMonitor(c, S, w, h) {
-  c.fillStyle = '#0b0d10'; c.fillRect(0, 0, w, h);
-  const rows = [['RPM', Math.round(S.rpm / 10) * 10, S.rpmK], ['TEMP', `${Math.round(40 + 45 * S.oilT / 0.6)}°`, S.oilT * 1.2], ['OIL', (S.oilP * 6.5).toFixed(1), S.oilP], ['VOLT', (S.running ? 14.1 : 12.4).toFixed(1), S.running ? 0.7 : 0.5]];
-  for (const [k, nm] of [[0, 'PORT'], [1, 'STBD']]) {
-    const x0 = 10 + k * w / 2, bw = w / 2 - 20; _T(c, nm, x0 + bw / 2, 14, 15, '#9fd0ff');
-    rows.forEach(([lab, val, f], i) => { const y = 32 + i * (h - 40) / 4, ff = Math.max(0, Math.min(1, f * (1 + (k ? -0.01 : 0.01))));
-      c.fillStyle = '#20242a'; c.beginPath(); c.roundRect(x0, y, bw, 13, 3); c.fill(); c.fillStyle = i === 0 && ff > 0.92 ? '#e23b3b' : i === 1 && ff > 0.85 ? '#f2b705' : '#3ccf6a'; c.beginPath(); c.roundRect(x0, y, Math.max(4, bw * ff), 13, 3); c.fill();
-      _T(c, lab, x0, y + 24, 11, '#9a9a9a', 'left'); _T(c, String(val), x0 + bw, y + 24, 14, '#e8e8e2', 'right'); });
-  }
-}
-// a sterndrive / outboard boat's engine display (as Mercury's VesselView or a Garmin gauge page): a tach arc with the
-// revs, the speed big, trim and fuel
-export function boatDash(c, S, w, h) {
-  c.fillStyle = '#080b10'; c.fillRect(0, 0, w, h);
-  const cx = 70, cy = 82, R = 56, a0 = Math.PI * 0.85, a1 = Math.PI * 2.15, f = Math.max(0, Math.min(1, S.rpm / 6000)), at = (v) => a0 + (a1 - a0) * v;
-  c.lineWidth = 9; c.strokeStyle = '#1d2530'; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
-  c.strokeStyle = '#2f9bff'; c.beginPath(); c.arc(cx, cy, R, a0, at(Math.min(f, 0.9))); c.stroke(); if (f > 0.9) { c.strokeStyle = '#e23b3b'; c.beginPath(); c.arc(cx, cy, R, at(0.9), at(f)); c.stroke(); }
-  c.strokeStyle = '#e8e8e2'; c.lineWidth = 2; for (let i = 0; i <= 6; i++) { const a = at(i / 6); c.beginPath(); c.moveTo(cx + Math.cos(a) * (R - 14), cy + Math.sin(a) * (R - 14)); c.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6)); c.stroke(); _T(c, String(i), cx + Math.cos(a) * (R - 23), cy + Math.sin(a) * (R - 23), 11, '#9a9a9a'); }
-  _T(c, String(Math.round(S.rpm / 10) * 10), cx, cy + 6, 22, '#ffffff'); _T(c, 'RPM', cx, cy + 26, 10, '#9a9a9a');
-  const [sp, su] = speedTxt(S); _T(c, sp, 190, 48, 46, '#ffffff'); _T(c, su, 190, 80, 12, '#9fd0ff');
-  _T(c, 'TRIM', 148, 104, 10, '#9a9a9a', 'left'); for (let i = 0; i < 5; i++) { c.fillStyle = i < 2 ? '#2f9bff' : '#1d2530'; c.fillRect(176 + i * 13, 99, 10, 10); }
-  _T(c, 'FUEL', 148, 119, 10, '#9a9a9a', 'left'); c.fillStyle = '#1d2530'; c.fillRect(176, 115, 62, 8); c.fillStyle = '#3ccf6a'; c.fillRect(176, 115, 62 * S.fuelL, 8);
-}
-// a sport bike's TFT dash: a rev bar sweeping across the top into the red, the speed big, the gear in a box
-export function bikeTFT(c, S, w, h) {
-  c.fillStyle = '#050608'; c.fillRect(0, 0, w, h);
-  const n = 28, f = Math.max(0, Math.min(1, S.rpm / 14000)), lit = Math.round(f * n);
-  for (let i = 0; i < n; i++) { const x = 10 + i * ((w - 20) / n), hh = 8 + i * 0.7, red = i >= n * 0.82; c.fillStyle = i < lit ? (red ? '#ff3b3b' : i >= n * 0.7 ? '#f2b705' : '#e8e8e2') : (red ? '#3a1010' : '#1c1f24'); c.fillRect(x, 34 - hh, (w - 20) / n - 2, hh); }
-  for (let k = 0; k <= 14; k += 2) _T(c, String(k), 10 + (k / 14) * (w - 20), 44, 10, k >= 12 ? '#ff5b5b' : '#8a8f96');
-  const [sp, su] = speedTxt(S); _T(c, sp, 118, 84, 46, '#ffffff', 'right'); _T(c, su, 124, 96, 12, '#9a9a9a', 'left');
-  c.strokeStyle = '#8a8f96'; c.lineWidth = 2; c.strokeRect(186, 56, 52, 58); _T(c, S.gearNo <= 0 ? 'N' : String(S.gearNo), 212, 87, 44, S.gearNo <= 0 ? '#3ccf6a' : '#ffffff');
-  _T(c, `${Math.round(S.rpm / 100) * 100}`, 14, 112, 12, '#8a8f96', 'left');
-}
-// a cab's live panel (liveDisplays.js) on this atlas: one more draw call for all its moving needles and lamps
-export const livePanel = () => new LivePanel(atlasMat(), { white: swatchUV('white'), lamp: swatchUV('white') });
-// a toggle switch: a hex nut on the panel and a short bat lever tilted up
-export function toggle(bag, m, x, y, metal) {
-  const nut = new THREE.CylinderGeometry(0.006, 0.006, 0.004, 6); nut.rotateX(Math.PI / 2); nut.applyMatrix4(at(m, x, y, 0.002)); bag.add(nut, metal);
-  const lever = bar(V(0, 0, 0), V(0, 0.008, 0.02), 0.0045, 0.0045, true, 6); lever.applyMatrix4(at(m, x, y, 0.003)); bag.add(lever, metal);
-}
-// a round knob (radio, dimmer)
-export function knob(bag, m, x, y, r, mat) {
-  const k = new THREE.CylinderGeometry(r, r * 1.08, r * 0.9, 14); k.rotateX(Math.PI / 2); k.applyMatrix4(at(m, x, y, r * 0.45)); bag.add(k, mat);
-}
 // a box, centre c (local to m), size s
 export function box(bag, m, c, s, mat) { const g = new THREE.BoxGeometry(...s); g.translate(...c); if (m) g.applyMatrix4(m); bag.add(g, mat); return g; }
 
 // ---------- materials ----------
-export const blackM = () => cached('ckBlack', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x141518, metalness: 0.2, roughness: 0.55 })));
-export const satinBlack = () => cached('ckSatin', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.1, roughness: 0.62 })));
+export const blackM = named('cab.blackM', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x141518, metalness: 0.2, roughness: 0.55 })));
+export const satinBlack = named('cab.satinBlack', () => kind('powder', new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.1, roughness: 0.62 })));
 // powder-coated / anodised sheet aluminium (dash panels, door cards, floor plates)
-export const sheetAlu = (c = 0x9aa0a8) => cached('ckAlu' + c, () => kind('brushed', new THREE.MeshStandardMaterial({ color: c, metalness: 0.85, roughness: 0.42, roughnessMap: brushed() })));
-export const carbon = () => cached('ckCarbon', () => { const t = carbonTex(); return kind('carbon', new THREE.MeshPhysicalMaterial({ color: 0x2a2c30, map: t, metalness: 0.2, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.12 })); });
+export const sheetAlu = named('cab.sheetAlu', (c) => kind('brushed', new THREE.MeshStandardMaterial({ color: c, metalness: 0.85, roughness: 0.42, roughnessMap: brushed() })), 0x9aa0a8);
+export const carbon = named('cab.carbon', () => { const t = carbonTex(); return kind('carbon', new THREE.MeshPhysicalMaterial({ color: 0x2a2c30, map: t, metalness: 0.2, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.12 })); });
 // suede / race fabric (seat inserts, harness pads)
-export const suede = (c = 0x202124) => cached('ckSuede' + c, () => kind('fabric', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.95, sheen: 0.6, sheenRoughness: 0.7, sheenColor: new THREE.Color(0.25, 0.25, 0.25) })));
-export const webbing = (c) => cached('ckWeb' + c, () => kind('fabric', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.8 })));
-export const foam = (c = 0x1a1b1d) => cached('ckFoam' + c, () => kind('foam', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.98 })));
+export const suede = named('cab.suede', (c) => kind('fabric', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.95, sheen: 0.6, sheenRoughness: 0.7, sheenColor: new THREE.Color(0.25, 0.25, 0.25) })), 0x202124);
+export const webbing = named('cab.webbing', (c) => kind('fabric', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.8 })));
+export const foam = named('cab.foam', (c) => kind('foam', new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.98 })), 0x1a1b1d);
 // diamond tread plate (a race truck's floor): a bump map of raised diamonds on brushed aluminium, box uvs (repeat set per use)
-export const treadPlate = () => cached('ckTread', () => {
+export const treadPlate = named('cab.treadPlate', () => {
   const W = 128, c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, W, W); g.fillStyle = '#fff';
   for (const [x, y, a] of [[32, 32, 0.6], [96, 96, 0.6], [96, 32, -0.6], [32, 96, -0.6]]) { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.ellipse(0, 0, 22, 5, 0, 0, 7); g.fill(); g.restore(); }
@@ -334,57 +222,7 @@ export function shellLoft(bag, frames, { c, t, R = 0.05, Ri = 0.03, bulge = 0.00
 }
 // the seat's own frame: x across, s up the back's line, d behind its face (as seatGeo's surfaces), at `at` raked by tilt
 export const seatM = ([ax, ay, az], tilt) => new THREE.Matrix4().makeBasis(V(1, 0, 0), V(0, Math.cos(tilt), Math.sin(tilt)), V(0, -Math.sin(tilt), Math.cos(tilt))).setPosition(ax, ay, az + 0.02);
-// a rounded slot through a shell (a dark capsule in the seat's frame m, centred at [x, s, d]): along 'x' an oval
-// across the back (half-lengths long x short) through the shell's depth (d, half depthH); along 's' an oval up a side
-// wall through its thickness (x, half depthH)
-function slot(bag, m, [x, s, d], long, short, depthH, along = 'x') {
-  const g = new THREE.CapsuleGeometry(1, 2 * (long / short - 1), 2, 8);
-  if (along === 'x') { g.rotateZ(Math.PI / 2); g.scale(short, short, depthH); } else g.scale(depthH, short, short);
-  g.translate(x, s, d); g.applyMatrix4(m); bag.add(g, blackM());
-}
-// A racing bucket seat (Sparco / OMP / BRIDE style, as photographed) on the same surfaces a seatGeo(w, backH, panL,
-// tilt) placed at `at` declares (crew.js seatSurfaces: the cushion's top at at.y + 0.02 + 0.126 w, the back's front
-// face through (at.y, at.z + 0.02) raked back by tilt), so the crew sit on it exactly as before. One moulded composite
-// shell (shellLoft) runs from the pan's front edge, round a filleted crease and up the back to the head: thigh
-// bolsters on the pan, tall rib bolsters at the hips, shoulder wings outside the arms, head wings either side of the
-// helmet, the top's corners rounded; padded (suede) inside, bare composite outside, a solid back seen from behind. In
-// it: a pleated lumbar insert and a cushion on the declared surfaces, a head pad, the harness's shoulder slots
-// through the back, lap-belt slots through the hip bolsters, contrast stitching. prof(s) gives the shell's
-// [half-width, side-wall rise] at s metres up the back's line; panF the pan's thigh-bolster rise [front, back];
-// top: how far up it goes; insert: the cushions' cover (a contrast panel). Returns the head wings as obstacles (part space) and the pan's half-width (for mounts).
-export function raceSeat(bag, at, [w, , panL, tilt], { prof, top, shell = carbon(), pad = suede(), insert = pad, slots = 0.72, headPad = null, panF = [0.05, 0.07], c = 0.03, t = 0.042, rc = 0.12, bulge = 0.006 } = {}) {
-  const [ax, ay, az] = at, sn = Math.sin(tilt), cs = Math.cos(tilt), pt = ay + 0.02 + 0.126 * w, m = seatM(at, tilt);
-  const P = (x, s, d) => V(ax + x, ay + s * cs - d * sn, az + 0.02 + s * sn + d * cs); // x across, s up the back's line, d behind its face
-  // the spine in (y, z): the pan's top from its front edge to the crease, a fillet of radius rc, the back's face up to the top
-  const sC = (pt - ay) / cs, Cz = az + 0.02 + sC * sn, th = Math.PI / 2 - tilt, L = rc * Math.tan(th / 2), zF = az + 0.03 - panL, sB = sC + L;
-  const hwP = (p) => prof(0)[0] - 0.015 * (p / panL), fP = (p) => panF[1] + (panF[0] - panF[1]) * Math.min(1, p / panL); // (p: distance forward of the crease)
-  const fr = [];
-  for (let k = 0; k <= 3; k++) { const z = zF + (Cz - L - zF) * (k / 3), p = Cz - z; fr.push({ o: V(ax, pt, z), N: V(0, 1, 0), hw: hwP(p), f: fP(p) }); }
-  const [h0, f0] = [hwP(L), fP(L)], [h1, f1] = prof(sB);
-  for (let k = 1; k <= 5; k++) { const ph = th * (k / 5), u = k / 5; fr.push({ o: V(ax, pt + rc - rc * Math.cos(ph), Cz - L + rc * Math.sin(ph)), N: V(0, Math.cos(ph), -Math.sin(ph)), hw: h0 + (h1 - h0) * u, f: f0 + (f1 - f0) * u }); }
-  const ss = []; for (let s = sB + 0.05; s < top - 0.07; s += s > 0.76 && s < 0.95 ? 0.03 : 0.06) ss.push(s);
-  const back = (s, hw, f) => fr.push({ o: P(0, s, 0), N: V(0, sn, -cs), hw, f });
-  for (const s of ss) back(s, ...prof(s));
-  for (const a of [0, 0.5, 0.9, 1.25, Math.PI / 2]) { const s = top - 0.07 + 0.07 * Math.sin(a), [hw, f] = prof(s); back(s, hw - 0.07 + 0.07 * Math.cos(a), f); } // the top's corners rounded
-  shellLoft(bag, fr, { c, t, bulge }, shell, pad);
-  // the cushion on the pan (its top the declared pan), the lumbar insert (its face the declared back), the head pad
-  { const wc = 2 * (hwP(panL) - t) - 0.01, z0 = zF + 0.01, z1 = Cz - L - 0.004, cu = cushion(wc, c, z1 - z0, 0.012, 0, 0, [4, 1, 4]); cu.translate(ax, pt - c / 2, (z0 + z1) / 2); bag.add(cu, insert);
-    for (const x of [-(wc / 2 - 0.05), wc / 2 - 0.05]) bag.add(pipe([V(ax + x, pt + 0.0012, z0 + 0.02), V(ax + x, pt + 0.0012, z1 - 0.02)], 0.0016, 4, 2), stitchM());
-    bag.add(pipe([V(ax - wc / 2 + 0.05, pt + 0.0012, (z0 + z1) / 2), V(ax + wc / 2 - 0.05, pt + 0.0012, (z0 + z1) / 2)], 0.0016, 4, 2), stitchM()); }
-  const s0 = sB + 0.004, s1 = slots - 0.05, wi = 2 * (Math.min(prof(s0)[0], prof(s1)[0]) - t) - 0.01;
-  { const g = cushion(wi, s1 - s0, c, 0.012, 0, 4, [4, 16, 1]); g.translate(0, (s0 + s1) / 2, c / 2); g.applyMatrix4(m); bag.add(g, insert);
-    for (const x of [-(wi / 2 - 0.06), wi / 2 - 0.06]) bag.add(pipe([P(x, s0 + 0.02, -0.0012), P(x, s1 - 0.02, -0.0012)], 0.0016, 4, 2), stitchM()); }
-  if (headPad) { const g = cushion(0.2, 0.15, c, 0.012, 0, 0, [4, 4, 2]); g.translate(0, headPad, c / 2 - 0.004); g.applyMatrix4(m); bag.add(g, insert); }
-  // the harness: shoulder slots through the back, lap-belt slots through the hip bolsters
-  { const d0 = c - 0.002, d1 = c + t + bulge + 0.003; for (const sx of [-1, 1]) slot(bag, m, [sx * 0.075, slots, (d0 + d1) / 2], 0.034, 0.011, (d1 - d0) / 2); }
-  { const s = sB + 0.07, [hw] = prof(s); for (const sx of [-1, 1]) slot(bag, m, [sx * (hw - t / 2), s, -0.045], 0.024, 0.01, t / 2 + 0.003, 's'); }
-  // obstacles: the head wings (where the shell's sides reach forward round the head)
-  const obs = []; let sw = null;
-  for (let s = sB; s <= top; s += 0.02) if (prof(s)[1] > 0.1 && s > 0.6) sw ??= s;
-  if (sw != null) { const [hw, f] = prof(top - 0.01), sm = (sw + top) / 2; for (const sx of [-1, 1]) { const cc = P(sx * (hw - t / 2), sm, -f / 2); obs.push({ name: 'head wing', box: cc.toArray(), size: [t + 0.01, top - sw, f], rot: [tilt, 0, 0], parts: ['head'] }); } }
-  return { panTop: pt, P, obs, panHW: prof(0)[0], bottom: pt - c - t - bulge };
-}
-export const stitchM = () => cached('ckStitch', () => new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0, roughness: 0.8 }));
+export const stitchM = named('cab.stitchM', () => new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0, roughness: 0.8 }));
 // a flat belt (webbing) along points, width wd, thickness th, its flat face turned towards `n` (or flat on the way)
 export function strap(bag, pts, wd, th, mat, n = V(0, 0, 1)) {
   const rings = [];
@@ -395,14 +233,9 @@ export function strap(bag, pts, wd, th, mat, n = V(0, 0, 1)) {
   }
   bag.add(ringLoft(rings, true, true), mat);
 }
-// a foam pad round a tube from a to b (tube radius r): a thicker sleeve, its ends rounded
-export function pad(bag, a, b, r, mat = foam()) {
-  const d = b.clone().sub(a), L = d.length(), g = new THREE.CapsuleGeometry(r + 0.022, Math.max(0.01, L - 2 * (r + 0.022)), 3, 10);
-  g.applyMatrix4(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()), V(1, 1, 1))); bag.add(g, mat);
-}
 export { mergeGeometries, pipe };
 // leather upholstery (light aircraft and helicopter seats): a soft sheen, a fine grain from the roughness
-export const leather = (c = 0x8d9096) => cached('ckLeather' + c, () => kind('leather', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.55, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.35, 0.35, 0.35), clearcoat: 0.15, clearcoatRoughness: 0.4 })));
+export const leather = named('cab.leather', (c) => kind('leather', new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.55, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.35, 0.35, 0.35), clearcoat: 0.15, clearcoatRoughness: 0.4 })), 0x8d9096);
 // An upholstered cushion: a rounded box (corner radius r) whose faces bulge out by `bulge`, with `pleats` channels sewn
 // across its front (-z) face. Centred on the origin, w x h x d. (As the boats' cushions.) seg: the box's segments
 // (fewer for small pads: tablet triangles).
@@ -427,8 +260,7 @@ export function cushion(w, h, d, r = 0.04, bulge = 0.015, pleats = 0, seg = [12,
 // bump from the same field, and occlusion from the cab's inner box (corners and the floor's edges darker, the way
 // light dies into a recess; a surface lying on a face of the box isn't darkened by that face). Cost: a few noise
 // lookups per pixel, no textures, no extra draw calls (one variant per material per cab).
-function kind(k, m) { m.userData.cabKind = k; return m; }
-export const surfaceKind = kind;
+export function kind(k, m) { m.userData.cabKind = k; return m; }
 const NOISE = /* glsl */`
   uniform vec3 uCab0; uniform vec3 uCab1; uniform float uCabAO;
   float cH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -457,62 +289,24 @@ const KIND = {
 // one program per base material set-up instead of one per kind as well (each program costs a compile at load).
 const KINDS = Object.keys(KIND);
 const byKind = (tail) => KINDS.map((kd, i) => `${i ? 'else ' : ''}if (uCabKind < ${i}.5) { ${KIND[kd]} ${tail} }`).join('\n');
-const _variants = new Map(), _noOBC = THREE.Material.prototype.onBeforeCompile, _noKey = THREE.Material.prototype.customProgramCacheKey;
-// a cab's interior meshes onto their surface variants. box: the cab's inner bounds [[x0, y0, z0], [x1, y1, z1]] (part
-// space, as the meshes are); fallback: the kind for materials that carry none (painted moulding, gelcoat)
-export function cabFinish(meshes, box, { ao = 1, fallback = 'powder', key = '', kinds = null } = {}) {
-  for (const m of meshes) {
-    const base = m.material; if (!m.isMesh || !base || Array.isArray(base) || !base.isMeshStandardMaterial || base.transparent || base === atlasMat()) continue;
-    const kd = kinds?.get(base) || base.userData.cabKind || (base.metalness > 0.8 && base.roughness < 0.2 ? null : fallback); if (!kd) continue;
-    const vk = base.uuid + '|' + kd + '|' + key; let v = _variants.get(vk);
-    if (!v) {
-      v = base.clone(); const bob = base.onBeforeCompile, bkey = base.customProgramCacheKey !== _noKey ? base.customProgramCacheKey() : '';
-      const uni = { uCab0: { value: new THREE.Vector3(...box[0]) }, uCab1: { value: new THREE.Vector3(...box[1]) }, uCabAO: { value: ao }, uCabKind: { value: KINDS.indexOf(kd) } };
-      v.onBeforeCompile = (sh, r) => {
-        if (bob && bob !== _noOBC) bob.call(base, sh, r);
-        Object.assign(sh.uniforms, uni);
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabP = position;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP; uniform float uCabKind;\n' + NOISE)
-          .replace('#include <color_fragment>', `#include <color_fragment>\n{ vec3 p = vCabP; ${byKind('diffuseColor.rgb *= c * mix(1.0, cabOcc(p), 0.45);')} }`)
-          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n{ vec3 p = vCabP; ${byKind('roughnessFactor = clamp(roughnessFactor + r, 0.04, 1.0);')} }`)
-          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ vec3 p = vCabP; ${byKind('normal = cBump(normal, -vViewPosition, h, k);')} }`)
-          .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ float o = cabOcc(vCabP); reflectedLight.indirectDiffuse *= o; reflectedLight.indirectSpecular *= o; }');
-      };
-      v.customProgramCacheKey = () => 'cab2-' + bkey;
-      _variants.set(vk, v);
-    }
-    m.material = v;
-  }
-}
-// the meshes added to `parent` while fn runs (to finish a cab's interior and leave its outside alone)
-export function collect(parent, fn) { const n0 = parent.children.length; fn(); return parent.children.slice(n0); }
+const _noOBC = THREE.Material.prototype.onBeforeCompile, _noKey = THREE.Material.prototype.customProgramCacheKey;
+export const finished = named('cab.finish', (base, kd, box, ao) => {
+  const v = base.clone(), bob = base.onBeforeCompile, bkey = base.customProgramCacheKey !== _noKey ? base.customProgramCacheKey() : '';
+  const uni = { uCab0: { value: new THREE.Vector3(...box[0]) }, uCab1: { value: new THREE.Vector3(...box[1]) }, uCabAO: { value: ao }, uCabKind: { value: KINDS.indexOf(kd) } };
+  v.onBeforeCompile = (sh, r) => {
+    if (bob && bob !== _noOBC) bob.call(base, sh, r);
+    Object.assign(sh.uniforms, uni);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCabP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP; uniform float uCabKind;\n' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n{ vec3 p = vCabP; ${byKind('diffuseColor.rgb *= c * mix(1.0, cabOcc(p), 0.45);')} }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n{ vec3 p = vCabP; ${byKind('roughnessFactor = clamp(roughnessFactor + r, 0.04, 1.0);')} }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ vec3 p = vCabP; ${byKind('normal = cBump(normal, -vViewPosition, h, k);')} }`)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ float o = cabOcc(vCabP); reflectedLight.indirectDiffuse *= o; reflectedLight.indirectSpecular *= o; }');
+  };
+  v.customProgramCacheKey = () => 'cab2-' + bkey; return v;
+});
 
 // ---------- screens, glass, screws, placards ----------
-const screenGlass = () => cached('ckScrGlass', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0c0e, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4, depthWrite: false }));
-// a display inset in its bezel: a housing (depth d) whose front is a frame standing proud of the recessed face, the
-// face from the atlas, a glass with a sheen over it, two screws
-// (live: { panel, draw, px, hz }: the face is a canvas display of a LivePanel instead, redrawn while it is watched)
-export function screen(bag, nb, m, w, h, tile, { d = 0.03, border = 0.014, housing = blackM(), live = null, fittings = true } = {}) { // (fittings: the glass and screws)
-  const W = w + 2 * border, H = h + 2 * border;
-  box(bag, m, [0, 0, (d - 0.008) / 2], [W, H, d - 0.008], housing);
-  for (const [cx, cy, sw, sh] of [[0, (H - border) / 2, W, border], [0, -(H - border) / 2, W, border], [(W - border) / 2, 0, border, h], [-(W - border) / 2, 0, border, h]]) box(bag, m, [cx, cy, d - 0.004], [sw, sh, 0.008], housing);
-  if (live) live.panel.screen(at(m, 0, 0, d - 0.0075), w, h, { px: live.px || [256, Math.round(256 * h / w)], hz: live.hz || 10, draw: live.draw, z: 0 });
-  else face(nb, m, w, h, tile, d - 0.0075);
-  if (!fittings) return;
-  const gl = new THREE.PlaneGeometry(w, h); gl.applyMatrix4(at(m, 0, 0, d - 0.005)); nb.add(gl, screenGlass());
-  screws(nb, m, W - border, H - border, d + 0.0005, 2);
-}
-export const screwM = () => cached('ckScrew', () => new THREE.MeshStandardMaterial({ color: 0x9a9fa6, metalness: 1, roughness: 0.35 }));
-// screw heads at a plate's corners: w x h apart, at z off; n: 4 corners or 2 (diagonal)
-export function screws(bag, m, w, h, off = 0.003, n = 4) {
-  for (const [sx, sy] of [[-1, -1], [1, 1], [-1, 1], [1, -1]].slice(0, n)) { const g = new THREE.CylinderGeometry(0.0042, 0.0045, 0.0022, 8); g.rotateX(Math.PI / 2); g.applyMatrix4(at(m, sx * w / 2, sy * h / 2, off)); bag.add(g, screwM()); }
-}
-// a gauge glass: a faint sheen over a dial
-export function gaugeGlass(bag, m, r) { const g = new THREE.CircleGeometry(r, 20); g.applyMatrix4(at(m, 0, 0, 0.0075)); bag.add(g, screenGlass()); }
-// a placard / sticker from the atlas's placard strip (k: 0 caution, 1 fire extinguisher, 2 data plate, 3 kill switch)
-export function placard(bag, m, w, h, k) { const g = new THREE.PlaneGeometry(w, h), [x, y] = TILE.placard, uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + (k % 2) * 128 + uv.getX(i) * 128) / S, 1 - (y + Math.floor(k / 2) * 64 + (1 - uv.getY(i)) * 64) / S);
-  g.applyMatrix4(at(m, 0, 0, 0.0012)); bag.add(g, atlasMat()); }
-// seam lines: thin dark grooves along points (panel joints, door gaps)
-export function seam(bag, pts, w = 0.003) { for (let i = 0; i < pts.length - 1; i++) bag.add(bar(pts[i], pts[i + 1], w, w), seamM()); }
-export const seamM = () => cached('ckSeam', () => new THREE.MeshStandardMaterial({ color: 0x08090a, metalness: 0, roughness: 0.9 }));
+export const screenGlass = named('cab.screenGlass', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0c0e, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4, depthWrite: false }));
+export const screwM = named('cab.screwM', () => new THREE.MeshStandardMaterial({ color: 0x9a9fa6, metalness: 1, roughness: 0.35 }));
+export const seamM = named('cab.seamM', () => new THREE.MeshStandardMaterial({ color: 0x08090a, metalness: 0, roughness: 0.9 }));

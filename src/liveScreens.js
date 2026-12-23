@@ -251,7 +251,7 @@ export function chartPlotter(c, S, w, h, { range = 1500, water = true } = {}) {
   let tail = ''; if (water) { const W = S.env?.world; if (W) { const d = W.waterLevel - W.heightAt(S.x, S.z); tail = `  DPT ${d > 0 ? d.toFixed(0) : '--'}m`; } }
   c.fillStyle = 'rgba(10,14,20,0.85)'; c.fillRect(0, h * 0.9, w, h * 0.1); T(c, `SOG ${sp}  COG ${String(Math.round(hd360(S))).padStart(3, '0')}${tail}`, w / 2, h * 0.95, Math.round(h * 0.055), '#e8e8e2', 'center', 'bold', 'Helvetica, Arial, sans-serif');
 }
-export const chartKey = (S) => `${rk3(S.x, 6)} ${rk3(S.z, 6)} ${rk3(S.hdg, 0.01)} ${rk3(S.spd, 0.3)} ${S.metric}`;
+export const chartKey = (S) => `${rk3(S.x, 6)} ${rk3(S.z, 6)} ${rk3(S.hdg, 0.01)} ${rk3(S.spd, 0.3)} ${S.metric} ${rk3(S.t || 0, 1)}`; // (and once a second: the map under it may have just come in)
 export const chartBoat = (c, S, w, h) => chartPlotter(c, S, w, h, { range: 1500, water: true });
 export const chartRoad = (c, S, w, h) => chartPlotter(c, S, w, h, { range: 2500, water: false });
 // a boat's radar: heading up, range rings, land as echoes (the map's land, tinted), other players (always), a sweep
@@ -279,7 +279,7 @@ export function planeMap(c, S, w, h) {
   T(c, `GS ${Math.round(S.kt)}KT`, 8, 13, 16, '#f2f2ee', 'left', 'bold', 'Helvetica, Arial, sans-serif'); T(c, `TRK ${String(Math.round(hd360(S))).padStart(3, '0')}°`, w / 2, 13, 16, '#e040e0', 'center', 'bold', 'Helvetica, Arial, sans-serif'); T(c, `${Math.round(S.alt / 10) * 10}FT`, w - 8, 13, 16, '#7cf29a', 'right', 'bold', 'Helvetica, Arial, sans-serif');
   ['MAP', 'WPT', 'AUX', 'NRST'].forEach((s, i) => T(c, s, (i + 0.5) * (w / 4), h - 11, 13, '#e8e8e2', 'center', 'bold', 'Helvetica, Arial, sans-serif'));
 }
-export const planeMapKey = (S) => `${rk3(S.x, 15)} ${rk3(S.z, 15)} ${rk3(S.hdg, 0.008)} ${rk3(S.kt, 1)} ${rk3(S.alt, 10)}`;
+export const planeMapKey = (S) => `${rk3(S.t || 0, 1)} ${rk3(S.x, 15)} ${rk3(S.z, 15)} ${rk3(S.hdg, 0.008)} ${rk3(S.kt, 1)} ${rk3(S.alt, 10)}`;
 // the F-16's caution panels: a grid of legends, each lit while what it warns of is so (amber; NWS green)
 const CAUTIONS = [
   [['FLCS', 'FAULT', 0], ['ENGINE', '', (S) => !S.running || (S.engDmg || 0) > 0.5], ['ELEC', 'SYS', (S) => !S.running], ['HYD/OIL', 'PRESS', (S) => !S.running], ['FUEL', 'LOW', 0], ['OVER', 'G', (S) => (S.g || 1) > 7.5 || (S.g || 1) < -2.5],
@@ -289,7 +289,7 @@ const CAUTIONS = [
    ['FWD FUEL', 'LOW', 0], ['AFT FUEL', 'LOW', 0], ['BUC', '', 0], ['NUCLEAR', '', 0], ['PROBE', 'HEAT', 0], ['ATF NOT', 'ENGAGED', 0],
    ['SPEED', 'BRAKE', (S) => S.brake && !S.onGround], ['DUAL FC', '', 0], ['EEC', '', 0], ['TO/LDG', 'CONFIG', (S) => S.gearDown && !S.onGround && S.kt < 220], ['OBOGS', '', 0], ['MASTER', 'ARM', 0]],
 ];
-export function cautionPanel(side) {
+const cautionPanel = (side) => {
   const L = CAUTIONS[side];
   return (c, S, w, h) => {
     c.fillStyle = '#202225'; c.fillRect(0, 0, w, h);
@@ -302,7 +302,8 @@ export function cautionPanel(side) {
       if (b) T(c, b, x + ww / 2, y + hh * 0.7, px, lit ? '#1a1200' : '#8a7550', 'center', 'bold', 'Helvetica, Arial, sans-serif');
     });
   };
-}
+};
+export const cautionLeft = cautionPanel(0), cautionRight = cautionPanel(1);
 export const cautionKey = (S) => `${S.running}${(S.engDmg || 0) > 0.5}${(S.engDmg || 0) > 0.75}${(S.g || 1) > 7.5 || (S.g || 1) < -2.5}${S.stall}${S.gearMove}${S.brake}${S.onGround}${S.ab}${S.gearDown}${S.kt < 220}${(S.agl ?? 1e4) < 300}`;
 // a boat's binnacle compass card seen from above: the rose turning so north stays north
 export function compassRose(c, S, w, h) {
@@ -315,3 +316,53 @@ export function compassRose(c, S, w, h) {
 }
 // the fighter's map page: redrawn when the map under it, the heading or the engine readouts change
 export const fighterMapKey = (S) => `${rk3(S.x, 25)} ${rk3(S.z, 25)} ${rk3(S.hdg, 0.008)} ${Math.round((S.n1 || 0) * 100)} ${Math.round(300 + 600 * (S.egtJ || 0))} ${S.ab} ${rk3(S.t || 0, 1)}`;
+// ---------- cars, bikes and boats ----------
+// a race truck's digital dash (AiM / MoTeC style), drawn live on a LivePanel screen: shift lights across the top, the
+// gear big on the left, the speed, the revs, a brake light
+export function raceDash(c, S, w, h) {
+  const T = (...a) => _T(c, ...a);
+  c.fillStyle = '#050607'; c.fillRect(0, 0, w, h);
+  const lit = S.running ? Math.round(Math.max(0, Math.min(1, (S.rpmK - 0.45) / 0.5)) * 10) : 0, flash = S.rpmK > 0.97 && (S.t * 8) % 1 < 0.5;
+  for (let i = 0; i < 10; i++) { const on = i < lit && !flash; c.fillStyle = i < 5 ? (on ? '#3ccf6a' : '#0f2a17') : i < 8 ? (on ? '#f2b705' : '#2e2408') : (on ? '#e23b3b' : '#2e0f0f'); c.beginPath(); c.roundRect(14 + i * 23, 7, 18, 11, 3); c.fill(); }
+  T(S.gearNo < 0 ? 'R' : S.gearNo === 0 ? 'N' : String(S.gearNo), 52, 62, 58, S.gearNo === 0 ? '#3ccf6a' : '#ffffff');
+  const [sp, su] = speedTxt(S); T(sp, 172, 52, 40, '#64e0ff'); T(su, 172, 80, 13, '#9a9a9a');
+  T(`${Math.round(S.rpm / 50) * 50} RPM`, 104, 92, 11, '#9a9a9a', 'left');
+  if (S.brake) T('BRAKE', 246, 92, 11, '#e23b3b', 'right');
+}
+// the speed in the driver's units (mph unless the settings say metric)
+const speedTxt = (S) => [String(Math.round(S.metric ? S.kmh : S.mph)), S.metric ? 'KM/H' : 'MPH'];
+const _T = (c, s, x, y, px, col, al = 'center', w = 'bold') => { c.font = `${w} ${px}px Helvetica, Arial, sans-serif`; c.fillStyle = col; c.textAlign = al; c.textBaseline = 'middle'; c.fillText(s, x, y); };
+// a twin-engine monitor (the fireboat's helm): rpm, coolant, oil pressure and volts for both engines, as bars and numbers
+export function engineMonitor(c, S, w, h) {
+  c.fillStyle = '#0b0d10'; c.fillRect(0, 0, w, h);
+  const rows = [['RPM', Math.round(S.rpm / 10) * 10, S.rpmK], ['TEMP', `${Math.round(40 + 45 * S.oilT / 0.6)}°`, S.oilT * 1.2], ['OIL', (S.oilP * 6.5).toFixed(1), S.oilP], ['VOLT', (S.running ? 14.1 : 12.4).toFixed(1), S.running ? 0.7 : 0.5]];
+  for (const [k, nm] of [[0, 'PORT'], [1, 'STBD']]) {
+    const x0 = 10 + k * w / 2, bw = w / 2 - 20; _T(c, nm, x0 + bw / 2, 14, 15, '#9fd0ff');
+    rows.forEach(([lab, val, f], i) => { const y = 32 + i * (h - 40) / 4, ff = Math.max(0, Math.min(1, f * (1 + (k ? -0.01 : 0.01))));
+      c.fillStyle = '#20242a'; c.beginPath(); c.roundRect(x0, y, bw, 13, 3); c.fill(); c.fillStyle = i === 0 && ff > 0.92 ? '#e23b3b' : i === 1 && ff > 0.85 ? '#f2b705' : '#3ccf6a'; c.beginPath(); c.roundRect(x0, y, Math.max(4, bw * ff), 13, 3); c.fill();
+      _T(c, lab, x0, y + 24, 11, '#9a9a9a', 'left'); _T(c, String(val), x0 + bw, y + 24, 14, '#e8e8e2', 'right'); });
+  }
+}
+// a sterndrive / outboard boat's engine display (as Mercury's VesselView or a Garmin gauge page): a tach arc with the
+// revs, the speed big, trim and fuel
+export function boatDash(c, S, w, h) {
+  c.fillStyle = '#080b10'; c.fillRect(0, 0, w, h);
+  const cx = 70, cy = 82, R = 56, a0 = Math.PI * 0.85, a1 = Math.PI * 2.15, f = Math.max(0, Math.min(1, S.rpm / 6000)), at = (v) => a0 + (a1 - a0) * v;
+  c.lineWidth = 9; c.strokeStyle = '#1d2530'; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
+  c.strokeStyle = '#2f9bff'; c.beginPath(); c.arc(cx, cy, R, a0, at(Math.min(f, 0.9))); c.stroke(); if (f > 0.9) { c.strokeStyle = '#e23b3b'; c.beginPath(); c.arc(cx, cy, R, at(0.9), at(f)); c.stroke(); }
+  c.strokeStyle = '#e8e8e2'; c.lineWidth = 2; for (let i = 0; i <= 6; i++) { const a = at(i / 6); c.beginPath(); c.moveTo(cx + Math.cos(a) * (R - 14), cy + Math.sin(a) * (R - 14)); c.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6)); c.stroke(); _T(c, String(i), cx + Math.cos(a) * (R - 23), cy + Math.sin(a) * (R - 23), 11, '#9a9a9a'); }
+  _T(c, String(Math.round(S.rpm / 10) * 10), cx, cy + 6, 22, '#ffffff'); _T(c, 'RPM', cx, cy + 26, 10, '#9a9a9a');
+  const [sp, su] = speedTxt(S); _T(c, sp, 190, 48, 46, '#ffffff'); _T(c, su, 190, 80, 12, '#9fd0ff');
+  _T(c, 'TRIM', 148, 104, 10, '#9a9a9a', 'left'); for (let i = 0; i < 5; i++) { c.fillStyle = i < 2 ? '#2f9bff' : '#1d2530'; c.fillRect(176 + i * 13, 99, 10, 10); }
+  _T(c, 'FUEL', 148, 119, 10, '#9a9a9a', 'left'); c.fillStyle = '#1d2530'; c.fillRect(176, 115, 62, 8); c.fillStyle = '#3ccf6a'; c.fillRect(176, 115, 62 * S.fuelL, 8);
+}
+// a sport bike's TFT dash: a rev bar sweeping across the top into the red, the speed big, the gear in a box
+export function bikeTFT(c, S, w, h) {
+  c.fillStyle = '#050608'; c.fillRect(0, 0, w, h);
+  const n = 28, f = Math.max(0, Math.min(1, S.rpm / 14000)), lit = Math.round(f * n);
+  for (let i = 0; i < n; i++) { const x = 10 + i * ((w - 20) / n), hh = 8 + i * 0.7, red = i >= n * 0.82; c.fillStyle = i < lit ? (red ? '#ff3b3b' : i >= n * 0.7 ? '#f2b705' : '#e8e8e2') : (red ? '#3a1010' : '#1c1f24'); c.fillRect(x, 34 - hh, (w - 20) / n - 2, hh); }
+  for (let k = 0; k <= 14; k += 2) _T(c, String(k), 10 + (k / 14) * (w - 20), 44, 10, k >= 12 ? '#ff5b5b' : '#8a8f96');
+  const [sp, su] = speedTxt(S); _T(c, sp, 118, 84, 46, '#ffffff', 'right'); _T(c, su, 124, 96, 12, '#9a9a9a', 'left');
+  c.strokeStyle = '#8a8f96'; c.lineWidth = 2; c.strokeRect(186, 56, 52, 58); _T(c, S.gearNo <= 0 ? 'N' : String(S.gearNo), 212, 87, 44, S.gearNo <= 0 ? '#3ccf6a' : '#ffffff');
+  _T(c, `${Math.round(S.rpm / 100) * 100}`, 14, 112, 12, '#8a8f96', 'left');
+}

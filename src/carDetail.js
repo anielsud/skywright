@@ -16,11 +16,10 @@ import { PARTS } from './parts.js';
 import { M } from './materials.js';
 import { V, bar, Bag, shell } from './partDetail.js';
 import { Rig, cornerLinks, cornerGeometry } from './carRig.js';
+import { named } from './named.js';
 
-const _mats = new Map();
-const mat = (k, make) => { if (!_mats.has(k)) _mats.set(k, make()); return _mats.get(k); };
-const linkPaint = () => mat('link', () => new THREE.MeshPhysicalMaterial({ color: 0x26272b, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
-const housing = () => mat('housing', () => new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.6, roughness: 0.42 }));
+const linkPaint = named('corner.linkPaint', () => new THREE.MeshPhysicalMaterial({ color: 0x26272b, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
+const housing = named('corner.housing', () => new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.6, roughness: 0.42 }));
 
 // h: { valid, isBody, cast, solidMeshes, addTo, structure, near }
 export function assembleCar(design, objs, root, h) {

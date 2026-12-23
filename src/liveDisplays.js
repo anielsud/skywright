@@ -26,13 +26,14 @@
 import * as THREE from 'three';
 import { MOTOR, isMotor, motorRpm } from './motorSound.js';
 import { TINTED } from './materialMerge.js';
+import * as SCREENS from './liveScreens.js';
 
 // ---------- what the instruments read ----------
 // The rest state (in the hangar, and how a panel is built): engine off, standing still, level, heading north.
 export const REST = Object.freeze({
   spd: 0, kt: 0, mph: 0, kmh: 0, alt: 0, vs: 0, hdg: 0, pitch: 0, roll: 0, turn: 0, slip: 0,
   rpm: 0, rpmK: 0, thr: 0, map: 29.9, g: 1, gMax: 1, gMin: 1, oilP: 0, oilT: 0.1, cht: 0.1, egt: 0.1, fuelL: 0.72, fuelR: 0.68, amp: 0.35,
-  gearDown: 1, gearMove: 0, stall: 0, running: 0, off: 1, brake: 1, ab: 0, gearNo: 0, rev: 0, t: 0, metric: 0, mach: 0, fpmAz: 0, fpmEl: 0, north: 0, flaps: 0, n1: 0.2, egtJ: 0.05,
+  gearDown: 1, gearMove: 0, stall: 0, running: 0, off: 1, brake: 1, ab: 0, gearNo: 0, rev: 0, t: 0, metric: 0, mach: 0, fpmAz: 0, fpmEl: 0, north: 0, flaps: 0, n1: 0.2, egtJ: 0.05, fuelP: 0, hydP: 0.04, xmsnP: 0,
 });
 const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _q = new THREE.Quaternion();
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -77,6 +78,7 @@ export function signals(ac, ctx, S, dt) {
   const warm = (k, target, tau) => { S[k] += (target - S[k]) * Math.min(1, dt / tau); };
   S.oilP = run ? 0.32 + 0.4 * clamp(rpmK, 0, 1) : Math.max(0, S.oilP - dt * 0.5);
   warm('oilT', run ? 0.5 + 0.12 * S.thr : 0.1, 60); warm('cht', run ? 0.38 + 0.35 * S.thr : 0.1, 25); warm('egt', run ? 0.35 + 0.4 * S.thr : 0.1, 4);
+  S.fuelP = run ? 0.46 + 0.04 * S.thr : 0; S.hydP = run ? 0.62 + 0.03 * rpmK : 0.04; S.xmsnP = 0.34 * Math.min(1, rpmK * 1.4) + (run ? 0.06 : 0); // (a helicopter's fuel, hydraulic and main gearbox oil pressures)
   S.amp = run ? 0.58 + 0.06 * S.thr : 0.35;
   S.gearDown = (ac.gearT ?? 1) > 0.98 ? 1 : 0; S.gearMove = (ac.gearT ?? 1) > 0.02 && (ac.gearT ?? 1) < 0.98 ? 1 : 0;
   S.stall = ac.stalled && ctx.stallWarn !== false ? 1 : 0;
@@ -145,7 +147,41 @@ export function shapeGeometry(sh) {
 export const color = (c) => new THREE.Color(c); // (sRGB hex or css -> linear, as vertex colours are)
 const WHITE = color(0xffffff), DARK = color(0x1c1d20);
 // a dial's sweep: v from v0 to v1 over the canvas angles a0..a1 (clamped a little past its stops, like a real pointer)
-export const sweep = (v0, v1, a0, a1, over = 0.04) => (v) => { const t = clamp((v - v0) / (v1 - v0), -over, 1 + over); return a0 + (a1 - a0) * t; };
+export const sweep = (v0, v1, a0, a1, lo = -0.04, hi = 1.04) => [v0, v1, a0, a1, lo, hi];
+// (with no stops: a card or an altimeter's hand, going round and round)
+export const turning = (v0, v1, a0, a1) => [v0, v1, a0, a1, -1e9, 1e9];
+const turnOf = (f, v) => f[2] + (f[3] - f[2]) * clamp((v - f[0]) / (f[1] - f[0]), f[4], f[5]);
+
+// an attitude ball's vertices for how it stands (horizon(), below)
+function rollBall(S, it, P) {
+  const { r, ring, k, N, L0, L1, bars, ptr } = it.ball, damp = it.w;
+  const st = it.st ||= { p: 0, r: 0, vp: 0, vr: 0 }, dt = it.dt;
+  spring(st, 'p', 'vp', S.pitch, damp, dt); spring(st, 'r', 'vr', S.roll, damp, dt);
+  const ph = st.r, dx = Math.cos(ph), dy = Math.sin(ph), nx = -dy, ny = dx; // the horizon's direction (it turns against the bank) and its up
+  const off = clamp(st.p * k, -r * 1.6, r * 1.6), sx = -nx * off, sy = -ny * off;
+  segFill(P, N, L0, ring, 0, 0, 0, dx, dy); segFill(P, N, L1, r, off, sx, sy, dx, dy);
+  for (const [i0, deg, hw] of bars) { // pitch lines (the horizon line full width), dropped where they would leave the ball
+    const c = (deg * Math.PI / 180) * k, cx = sx + nx * c, cy = sy + ny * c, half = deg === 0 ? Math.sqrt(Math.max(0, r * r - off * off)) : hw * r, th = deg === 0 ? r * 0.035 : r * 0.022;
+    const ok = deg === 0 ? Math.abs(off) < r : Math.hypot(cx, cy) + half < r * 0.96;
+    const ax = dx * half, ay = dy * half, bx = nx * th / 2, by = ny * th / 2;
+    if (!ok) { for (let q = 0; q < 4; q++) P(i0 + q, 0, 0); continue; }
+    P(i0, cx - ax - bx, cy - ay - by); P(i0 + 1, cx + ax - bx, cy + ay - by); P(i0 + 2, cx + ax + bx, cy + ay + by); P(i0 + 3, cx - ax + bx, cy - ay + by);
+  }
+  const pr = ring * 0.97, pw = r * 0.09, ux = nx, uy = ny; // the sky pointer: points up the card (at the bank scale's zero when level)
+  P(ptr, ux * (r * 1.04), uy * (r * 1.04)); P(ptr + 1, ux * pr + dx * pw, uy * pr + dy * pw); P(ptr + 2, ux * pr - dx * pw, uy * pr - dy * pw);
+}
+// one layer of it: the disc of radius rr split by the line through (sx, sy) along (dx, dy)
+function segFill(P, N, i0, rr, s0, sx, sy, dx, dy) {
+  const h2 = rr * rr - s0 * s0;
+  if (h2 <= 0) { // the line misses it: all sky (s0 > 0) or all ground
+    const [a, b] = s0 > 0 ? [i0, i0 + N] : [i0 + N, i0];
+    for (let k2 = 0; k2 < N; k2++) { const an = k2 === 0 ? 0 : ((k2 - 1) / (N - 2)) * Math.PI * 2; P(a + k2, k2 === 0 ? 0 : Math.cos(an) * rr, k2 === 0 ? 0 : Math.sin(an) * rr); P(b + k2, 0, 0); }
+    return;
+  }
+  const h = Math.sqrt(h2), e1x = sx - dx * h, e1y = sy - dy * h, e2x = sx + dx * h, e2y = sy + dy * h, a1 = Math.atan2(e1y, e1x), a2 = Math.atan2(e2y, e2x);
+  let span = a1 - a2; while (span < 0) span += 2 * Math.PI; while (span > 2 * Math.PI) span -= 2 * Math.PI;
+  for (const [j, from, sp] of [[i0, a2, span], [i0 + N, a1, 2 * Math.PI - span]]) { P(j, sx, sy); for (let k2 = 1; k2 < N; k2++) { const an = from + sp * ((k2 - 1) / (N - 2)); P(j + k2, Math.cos(an) * rr, Math.sin(an) * rr); } }
+}
 
 // ---------- a cockpit's live panel ----------
 export class LivePanel {
@@ -154,14 +190,16 @@ export class LivePanel {
   constructor(base = null, { white = [0, 0], lamp = null, basic = false } = {}) {
     this.base = base; this.white = white; this.lampUV = lamp || white; this.basic = basic; this.items = []; this.screens = []; this.hooks = [];
   }
-  // anything that moves on a face: shape (in the face's frame, round the pivot); src: a signal name or (S) => value;
-  // xf(value, out): out = [turn (canvas radians), dx, dy, scale] (or a number: just the turn); w: the damping (rad/s:
+  // (a panel is plain data, no functions, so that a part kept as a model can hold one: record() and LivePanel.from())
+  // anything that moves on a face: shape (in the face's frame, round the pivot); src: a signal's name, or a number (it
+  // stays there); xf: how far that turns it (sweep, turning), or 'lamp' (there while src is on); w: the damping (rad/s:
   // ~12 a quick needle, ~4 a lazy one, 0 none); wrap: the value is an angle (damped the short way round)
-  part(m, shape, { src = null, xf = null, w = 12, wrap = false, pivot = [0, 0], custom = null } = {}) {
-    const it = { m: m.clone(), shape, src, xf, w, wrap, pivot, custom, x: 0, vx: 0, init: false, out: [0, 0, 0, 1] };
+  part(m, shape, { src = null, xf = null, w = 12, wrap = false, pivot = [0, 0], ball = null } = {}) {
+    if (src !== null && typeof src !== 'number' && !(src in REST)) throw new Error(`no signal named ${src}`);
+    const it = { m: m.clone(), shape, src, xf, w, wrap, pivot, ball, x: 0, vx: 0, init: false };
     this.items.push(it); return it;
   }
-  // a needle: at(value) -> canvas angle; len, w: blade length and width (metres); z: above the face
+  // a needle: at: its sweep (canvas angles); len, w: blade length and width (metres); z: above the face
   needle(m, { src, at, len, w, tail, tipW, z = 0.0012, color: col = '#f4f4f0', hub, hubCol, damp = 12, pivot = [0, 0], wrap = false }) {
     const s = new Shape().needle({ len, w, tail, tipW, z, col: color(col), uv: this.white, hub, hubCol: hubCol && color(hubCol) });
     return this.part(m, s, { src, xf: at, w: damp, pivot, wrap });
@@ -173,7 +211,7 @@ export class LivePanel {
     if (r) s.disc(0, 0, r, z, c, this.lampUV, 14);
     else if (uv) { const [u0, v0, u1, v1] = uv, a = s.v(-w / 2, -h / 2, z, c, [u0, v0]), b = s.v(w / 2, -h / 2, z, c, [u1, v0]), cc = s.v(w / 2, h / 2, z, c, [u1, v1]), d = s.v(-w / 2, h / 2, z, c, [u0, v1]); s.quad(a, b, cc, d); }
     else s.poly([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], z, c, this.lampUV);
-    return this.part(m, s, { src: typeof src === 'function' ? src : (S) => (S[src] ? 1 : 0), xf: (v, o) => { o[0] = 0; o[1] = 0; o[2] = 0; o[3] = v > 0.5 ? 1 : 0; }, w: 0 });
+    return this.part(m, s, { src, xf: 'lamp', w: 0 });
   }
   // an attitude indicator's ball, behind no mask: the sky and ground halves of a disc of radius r clipped exactly at
   // the horizon each frame, pitch lines every 5 degrees; and round it a ring (out to ring) that only rolls. k: card
@@ -184,33 +222,7 @@ export class LivePanel {
     const L0 = layer(z), L1 = layer(z + 0.0004); // the rolling ring (pitch 0), the ball
     const bars = []; for (const [deg, hw] of [[0, 1], [5, 0.16], [-5, 0.16], [10, 0.3], [-10, 0.3], [15, 0.16], [-15, 0.16], [20, 0.3], [-20, 0.3]]) { const i0 = s.n; for (let q = 0; q < 4; q++) s.v(0, 0, z + 0.0008, cl, uv); s.quad(i0, i0 + 1, i0 + 2, i0 + 3); bars.push([i0, deg, hw]); }
     const ptr = s.n; s.poly([[0, 0], [0, 0], [0, 0]], z + 0.0008, color('#f4f4f0'), uv); // the sky pointer at the top of the rolling ring
-    const segFill = (P, i0, rr, s0, sx, sy, dx, dy) => { // one layer: the disc of radius rr split by the line through (sx, sy) along (dx, dy)
-      const h2 = rr * rr - s0 * s0;
-      if (h2 <= 0) { // the line misses it: all sky (s0 > 0) or all ground
-        const [a, b] = s0 > 0 ? [i0, i0 + N] : [i0 + N, i0];
-        for (let k2 = 0; k2 < N; k2++) { const an = k2 === 0 ? 0 : ((k2 - 1) / (N - 2)) * Math.PI * 2; P(a + k2, k2 === 0 ? 0 : Math.cos(an) * rr, k2 === 0 ? 0 : Math.sin(an) * rr); P(b + k2, 0, 0); }
-        return;
-      }
-      const h = Math.sqrt(h2), e1x = sx - dx * h, e1y = sy - dy * h, e2x = sx + dx * h, e2y = sy + dy * h, a1 = Math.atan2(e1y, e1x), a2 = Math.atan2(e2y, e2x);
-      let span = a1 - a2; while (span < 0) span += 2 * Math.PI; while (span > 2 * Math.PI) span -= 2 * Math.PI;
-      for (const [j, from, sp] of [[i0, a2, span], [i0 + N, a1, 2 * Math.PI - span]]) { P(j, sx, sy); for (let k2 = 1; k2 < N; k2++) { const an = from + sp * ((k2 - 1) / (N - 2)); P(j + k2, Math.cos(an) * rr, Math.sin(an) * rr); } }
-    };
-    return this.part(m, s, { w: damp, custom: (S, it, P) => {
-      const st = it.st ||= { p: 0, r: 0, vp: 0, vr: 0 }, dt = it.dt;
-      spring(st, 'p', 'vp', S.pitch, damp, dt); spring(st, 'r', 'vr', S.roll, damp, dt);
-      const ph = st.r, dx = Math.cos(ph), dy = Math.sin(ph), nx = -dy, ny = dx; // the horizon's direction (it turns against the bank) and its up
-      const off = clamp(st.p * k, -r * 1.6, r * 1.6), sx = -nx * off, sy = -ny * off;
-      segFill(P, L0, ring, 0, 0, 0, dx, dy); segFill(P, L1, r, off, sx, sy, dx, dy);
-      for (const [i0, deg, hw] of bars) { // pitch lines (the horizon line full width), dropped where they would leave the ball
-        const c = (deg * Math.PI / 180) * k, cx = sx + nx * c, cy = sy + ny * c, half = deg === 0 ? Math.sqrt(Math.max(0, r * r - off * off)) : hw * r, th = deg === 0 ? r * 0.035 : r * 0.022;
-        const ok = deg === 0 ? Math.abs(off) < r : Math.hypot(cx, cy) + half < r * 0.96;
-        const ax = dx * half, ay = dy * half, bx = nx * th / 2, by = ny * th / 2;
-        if (!ok) { for (let q = 0; q < 4; q++) P(i0 + q, 0, 0); continue; }
-        P(i0, cx - ax - bx, cy - ay - by); P(i0 + 1, cx + ax - bx, cy + ay - by); P(i0 + 2, cx + ax + bx, cy + ay + by); P(i0 + 3, cx - ax + bx, cy - ay + by);
-      }
-      const pr = ring * 0.97, pw = r * 0.09, ux = nx, uy = ny; // the sky pointer: points up the card (at the bank scale's zero when level)
-      P(ptr, ux * (r * 1.04), uy * (r * 1.04)); P(ptr + 1, ux * pr + dx * pw, uy * pr + dy * pw); P(ptr + 2, ux * pr - dx * pw, uy * pr - dy * pw);
-    } });
+    return this.part(m, s, { w: damp, ball: { r, ring, k, N, L0, L1, bars, ptr } });
   }
   // a whole attitude indicator on a face of radius R: the ball and the rolling ring (horizon above), the bank scale's
   // ticks on the case and the little aeroplane fixed over them
@@ -223,19 +235,33 @@ export class LivePanel {
     sc.disc(0, 0, R * 0.05, zz + 0.0003, oc, uv, 10);
     return this.part(m, sc);
   }
-  // a canvas display: w x h on the face (its centre at m's origin, z above it); px: its canvas size; draw(ctx, S, w, h)
-  // is called hz times a second while it is watched. All a panel's screens share one canvas and one material.
+  // a canvas display: w x h on the face (its centre at m's origin, z above it); px: its canvas size; draw: the name in
+  // liveScreens.js of what draws it (ctx, S, w, h), called hz times a second while it is watched. All a panel's screens share one canvas and one material.
   // (same: another screen of this panel whose picture this one shows too, as a second PFD; dark: no diffuse, the
   // picture only glows, as a real display's black glass)
-  // (key(S): what the picture shows, as a string: unchanged, it is neither redrawn nor uploaded)
+  // (key: the name there of what the picture shows, as a string of S: unchanged, it is neither redrawn nor uploaded)
   // (round: a disc w across, as a dial's face, not a rectangle)
-  screen(m, w, h, { px = [256, 128], hz = 10, draw, z = 0.0005, glow = 0.9, same = null, dark = false, key = null, round = false }) { const sc = { m: m.clone(), w, h, px, hz, draw, z, glow, same, key, round, last: null, y: 0, t: 1e9 }; if (dark) this.dark = true; this.screens.push(sc); return sc; }
+  screen(m, w, h, { px = [256, 128], hz = 10, draw, z = 0.0005, glow = 0.9, same = null, dark = false, key = null, round = false }) { const sc = { m: m.clone(), w, h, px, hz, draw, z, glow, same, key, round, last: null, y: 0, t: 1e9 }; for (const f of [draw, key]) if (f && !SCREENS[f]) throw new Error(`no screen named ${f} in liveScreens.js`); if (dark) this.dark = true; this.screens.push(sc); return sc; }
+  // what it is, as data: LivePanel.from() makes the same one again (its base material and its meshes are the model's to
+  // say: tools/models/encode.mjs, partModels.js). keep(array): how the file holds an array
+  record(keep) {
+    return { o: { white: this.white, lamp: this.lampUV, basic: this.basic }, dark: !!this.dark,
+      items: this.items.map(({ m, shape: s, src, xf, w, wrap, pivot, ball }) => ({ m: m.elements.slice(), s: [keep(Float32Array.from(s.p)), keep(Float32Array.from(s.c)), keep(Float32Array.from(s.uv)), keep(Uint16Array.from(s.i))], src, xf, w, wrap, pivot, ball })),
+      screens: this.screens.map(({ m, w, h, px, hz, draw, z, glow, same, key, round }) => ({ m: m.elements.slice(), w, h, px, hz, draw, z, glow, same: same ? this.screens.indexOf(same) : -1, key, round })) };
+  }
+  static from(base, d, array) {
+    const lp = new LivePanel(base, d.o), at = (e) => new THREE.Matrix4().fromArray(e);
+    for (const { m, s, ...o } of d.items) { const sh = new Shape(); [sh.p, sh.c, sh.uv, sh.i] = s.map(array); lp.part(at(m), sh, o); }
+    for (const { m, w, h, same, ...o } of d.screens) lp.screen(at(m), w, h, { ...o, same: lp.screens[same] || null, dark: d.dark });
+    return lp;
+  }
   // anything else to do each frame while watched (fn(S, dt)): a HUD's uniforms and canvas (liveHud.js)
   hook(fn) { this.hooks.push(fn); return this; }
 
   // build the mesh(es) and add them to the part's group
-  to(parent) {
-    if (this.items.length) {
+  to(parent) { if (this.items.length) this.buildItems(parent); if (this.screens.length) this.buildScreens(parent); return parent; }
+  buildItems(parent) {
+    {
       let nv = 0, ni = 0; for (const it of this.items) { it.v0 = nv; nv += it.shape.n; ni += it.shape.i.length; }
       const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
       let k = 0;
@@ -257,8 +283,6 @@ export class LivePanel {
       mesh.userData.live = this; mesh.userData.near = true; mesh.userData.keepShape = true; mesh.castShadow = false; mesh.receiveShadow = true;
       parent.add(mesh); this.mesh = mesh;
     }
-    if (this.screens.length) this.buildScreens(parent);
-    return parent;
   }
   buildScreens(parent) {
     const own = this.screens.filter((s) => !s.same), cw = Math.max(...own.map((s) => s.px[0])); let ch = 0; for (const s of own) { s.y = ch; ch += s.px[1]; }
@@ -285,7 +309,7 @@ export class LivePanel {
     const dirty = [];
     for (const s of this.screens) {
       if (s.same) continue; s.t += dt; if (s.t < 1 / (s.hz * liveStats.rate)) continue; s.t = 0;
-      if (s.key) { const k = s.key(S); if (k === s.last) continue; s.last = k; }
+      if (s.key) { const k = SCREENS[s.key](S); if (k === s.last) continue; s.last = k; }
       this.drawScreen(s, S); dirty.push(s);
     }
     if (!dirty.length) return;
@@ -293,28 +317,28 @@ export class LivePanel {
     if (R && R.properties.get(tex).__webglTexture && tex.version > 0) dirty.forEach((s, i) => uploadRegion(R, this.canvas, tex, 0, s.y, s.px[0], s.px[1], i === dirty.length - 1)); // (each screen redrawn, its own rows; the mip levels rebuilt once)
     else { tex.needsUpdate = true; liveStats.bytes += cw * this.canvas.height * 4; liveStats.uploads++; }
   }
-  drawScreen(s, S) { const c = s.ctx; c.save(); c.beginPath(); c.rect(0, s.y, s.px[0], s.px[1]); c.clip(); c.translate(0, s.y); s.draw(c, S, s.px[0], s.px[1]); c.restore(); }
+  drawScreen(s, S) { const c = s.ctx; c.save(); c.beginPath(); c.rect(0, s.y, s.px[0], s.px[1]); c.clip(); c.translate(0, s.y); SCREENS[s.draw](c, S, s.px[0], s.px[1]); c.restore(); }
 
   // one frame: damp every item towards what it shows, rewrite its vertices (snap: straight there)
   step(S, dt, snap = false) {
-    const P = this.pos.array, out = [0, 0, 0, 1];
+    const P = this.pos.array;
     for (const it of this.items) {
-      if (it.done && !it.src && !it.custom) continue; // (fixed pieces: written once)
+      if (it.done && !it.src && !it.ball) continue; // (fixed pieces: written once)
       const o = it.o, ex = it.ex, ey = it.ey, ez = it.ez, sp = it.shape.p, v0 = it.v0, n = it.shape.n;
-      if (it.custom) { // the item writes its own vertices (face coordinates, z from its shape)
+      if (it.ball) { // (its vertices rewritten: face coordinates, z from its shape)
         it.dt = snap ? 1e3 : dt;
-        it.custom(S, it, (i, x, y) => { const z = sp[i * 3 + 2], j = (v0 + i) * 3; P[j] = o[0] + ex[0] * x + ey[0] * y + ez[0] * z; P[j + 1] = o[1] + ex[1] * x + ey[1] * y + ez[1] * z; P[j + 2] = o[2] + ex[2] * x + ey[2] * y + ez[2] * z; });
+        rollBall(S, it, (i, x, y) => { const z = sp[i * 3 + 2], j = (v0 + i) * 3; P[j] = o[0] + ex[0] * x + ey[0] * y + ez[0] * z; P[j + 1] = o[1] + ex[1] * x + ey[1] * y + ez[1] * z; P[j + 2] = o[2] + ex[2] * x + ey[2] * y + ez[2] * z; });
         it.done = true; continue;
       }
-      let a = 0, tx = 0, ty = 0, k = 1;
+      let a = 0, k = 1;
       if (it.src) {
-        const target = typeof it.src === 'function' ? it.src(S) : S[it.src];
+        const target = typeof it.src === 'number' ? it.src : S[it.src];
         if (snap || !it.init || !it.w) { it.x = target; it.vx = 0; it.init = true; }
         else if (it.wrap) { const d = wrapPi(target - it.x); const tgt = it.x + d; it.x = springTo(it, tgt, dt); }
         else it.x = springTo(it, target, dt);
-        const r = it.xf(it.x, out); if (typeof r === 'number') a = r; else if (r === undefined) [a, tx, ty, k] = out;
+        if (it.xf === 'lamp') k = it.x ? 1 : 0; else a = turnOf(it.xf, it.x);
       }
-      const c = Math.cos(-a) * k, s = Math.sin(-a) * k, px = it.pivot[0] + tx, py = it.pivot[1] + ty;
+      const c = Math.cos(-a) * k, s = Math.sin(-a) * k, px = it.pivot[0], py = it.pivot[1];
       for (let i = 0; i < n; i++) {
         const lx = sp[i * 3], ly = sp[i * 3 + 1], z = sp[i * 3 + 2], x = px + c * lx - s * ly, y = py + s * lx + c * ly, j = (v0 + i) * 3;
         P[j] = o[0] + ex[0] * x + ey[0] * y + ez[0] * z; P[j + 1] = o[1] + ex[1] * x + ey[1] * y + ez[1] * z; P[j + 2] = o[2] + ex[2] * x + ey[2] * y + ez[2] * z;
