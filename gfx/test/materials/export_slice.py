@@ -58,7 +58,7 @@ async def stream(cdp, steps):
 HANGAR = {'name': 'hangar', 'hangar': True, 'meshes': ['env_floor', 'env_clad'], 'texPrefix': 'hangar_', 'cam': [14, 7, 16], 'target': [0, 3, -6]}
 # (tools/gfx/hangar_shots.py's settle: textures, props, the reflection bake and the floor's sun bake done, then frames drawn)
 SETTLE = """(async () => { const h = window.__sky.hangar, fr = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
-    for (let k = 0; k < 1200 && (h.env.restoring || h.env.loading || h.job || !h.env.props || h.crewLodLater || h.oldBatch); k++) { h.needsRender = true; await fr(1); }
+    for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || h.crewLodLater || h.oldBatch); k++) { h.needsRender = true; await fr(1); }
     h.needsRender = true; await fr(%d); return h.env.loading; })()"""
 
 

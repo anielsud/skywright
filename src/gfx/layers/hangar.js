@@ -253,12 +253,11 @@ function envMaps(ctx, it) {
   } else if (!it.lmap) { g.setTexture(it.mi, 'lmap', ctx.white, SAMPLER.make()); it.lmap = true; }
 }
 
-const ENV_SKIP = new Set(['env_sunBake']);
 function envItems(ctx) {
   const E = ctx.hangar.env, out = [], M = ctx.mats;
   E.root.updateMatrixWorld(true);
   for (const o of E.root.children) {
-    if (ENV_SKIP.has(o.name) || o === E.shafts || o === E.dust || o === E.props || !o.isMesh) continue;
+    if (o === E.shafts || o === E.dust || o === E.props || !o.isMesh) continue;
     const kind = o === E.floor ? 'floor' : o === E.sky ? 'sky' : o.material === E.hillsMat ? 'hills' : 'batch';
     const g = o.geometry, L = envLayout(g, { uv1: kind === 'floor' }), ix = indexOf(g);
     const mesh = ctx.mesh({ ...L, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(g) });

@@ -7,7 +7,6 @@
 // place and keeps it from rolling). The smoke is tunnelFlow.js; the building tunnelScene.js.
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/addons/OrbitControls.js';
-import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
 import { Aircraft, REALISM, airDensity, speedOfSound } from './aircraft.js';
 import { analyze } from './design.js';
 import { buildTunnelSet, Y0, SECTION } from './tunnelScene.js';
@@ -124,10 +123,7 @@ export class WindTunnel {
     ac.root.position.copy(ac.com).negate(); ac.root.quaternion.identity(); this.model.add(ac.root);
     this.scene.add(this.model);
     { const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 12), new THREE.MeshStandardMaterial({ color: 0xcfd5db, metalness: 1, roughness: 0.2 })); ball.position.set(0, Y0 - 0.18, 0); this.scene.add(ball); }
-    // reflections: a small studio environment (freed on close)
-    this.pmrem = new THREE.PMREMGenerator(r); const room = new RoomEnvironment();
-    this.envRT = this.pmrem.fromScene(room, 0.04); room.dispose();
-    this.scene.environment = this.envRT.texture; this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.55; // (indoors: how far the lamps are lit, navLights.js, planeMaterials.js)
     // smoke
     this.flow = new TunnelFlow(this.tier, { x0: SECTION.x0, x1: SECTION.x1, y0: SECTION.y0, y1: SECTION.y1, zRake: -11, zEnd: SECTION.z1 + 3 });
     this.flow.setModel(ac, this.s, new THREE.Vector3(0, Y0, 0));
@@ -563,13 +559,9 @@ export class WindTunnel {
     this.controls?.dispose(); this.ui?.remove();
     const a = this.o.audio; if (a?.ctx && a.bedGain) a.bedGain('wind_ext', a.airBus, 0, 0.2);
     if (!this.scene) return;
-    this.scene.environment = null;
     const res = this.o.collectGpu(this.scene), keep = this.o.keepGpu?.() || { geo: new Set(), tex: new Set() };
     for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
     this.flow.dispose(); this.arrowGeo.shaft.dispose(); this.arrowGeo.head.dispose();
-    this.envRT.dispose(); this.pmrem.dispose();
-    this.set.sun.shadow.dispose?.(); this.set.sun.shadow.map = null;
-    this.renderer.renderLists.dispose();
     this.scene.clear(); this.scene = null;
   }
 }

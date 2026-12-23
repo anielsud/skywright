@@ -314,7 +314,7 @@ export function cloudNoiseTexture() {
 // lean (Low, #480): the sky's colour (the table, the haze below the horizon, the moonlit tint) worked out per vertex of the
 // dome and interpolated (a tablet spent ~3 ns a pixel on it, ~7 ms a frame at 1920x1155 where the sky shows); the
 // sun and moon discs, stars and the view from space stay per pixel. Give the dome enough vertices (World.buildSky).
-export function skyMaterial(lut, { env = false, fog = null, lean = false } = {}) {
+export function skyMaterial(lut, { fog = null, lean = false } = {}) {
   const U = {
     skyLUT: { value: lut }, noiseTex: { value: cloudNoiseTexture() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunDisc: { value: new THREE.Color(0, 0, 0) },
     stars: { value: 0 }, cirrus: { value: 0 }, cirrusOff: { value: new THREE.Vector2() }, cirrusLit: { value: new THREE.Color(1, 1, 1) }, cirrusAmb: { value: new THREE.Color(0.5, 0.6, 0.7) },
@@ -323,7 +323,7 @@ export function skyMaterial(lut, { env = false, fog = null, lean = false } = {})
   if (fog) { for (const k in fog.uniforms) if (k.startsWith('fog')) U[k] = fog.uniforms[k]; U.fogColor = { value: fog.color }; }
   return new THREE.ShaderMaterial({
     uniforms: U, depthWrite: false, depthTest: true, side: THREE.BackSide, fog: false, // (drawn after the opaque world on the far plane: only the pixels nothing covers are shaded, #463)
-    defines: { ...(env ? { ENV: 1 } : {}), ...(lean && fog ? { SKY_LEAN: 1 } : {}) },
+    defines: { ...(lean && fog ? { SKY_LEAN: 1 } : {}) },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       #ifdef SKY_LEAN
@@ -369,7 +369,6 @@ export function skyMaterial(lut, { env = false, fog = null, lean = false } = {})
         col += moonSky * (0.6 + 0.8 * (1.0 - abs(d.y))) * (1.0 - space);
         ${fog ? 'vec3 fext; col = mix(col, fogTarget(d, fogColor, fext), smoothstep(0.0, -0.012, d.y));' : ''}
         #endif
-        #ifndef ENV
         // from high up: the round Earth below the horizon, seen through its own atmosphere (sky-view table: in-scattered
         // light, and in alpha how much of the ground's light gets through), with a glowing limb above it
         float hitP = 0.0;
@@ -416,7 +415,6 @@ export function skyMaterial(lut, { env = false, fog = null, lean = false } = {})
         // "two moons?"): the glare a camera sees round it instead (sunDisc is 0 once it's set below our horizon, space.js).
         // (Low only: Medium and up have the bloom, which gives the sun its glare already)
         if (space > 0.001) col += sunDisc * (space * 0.02 / (1.0 + (1.0 - cs) * 2e4));
-        #endif
         #endif
         // high cirrus / altocumulus layer, 8 km up
         if (cirrus > 0.003 && d.y > 0.01) {

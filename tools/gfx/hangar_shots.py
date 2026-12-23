@@ -32,7 +32,7 @@ HELPERS = r"""
 window.__hs = {
   frames(n) { return new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); },
   ready() { const c = __sky.gfx.core; if (__sky.gfx.renderer !== 'new') return true; const L = c.layers?.report() || {}; return !!c.loop && Object.keys(L).length > 0 && Object.values(L).every((l) => l.ready || l.failed); },
-  async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.restoring || h.env.loading || h.job || !h.env.props || !this.ready() || h.crewLodLater || h.oldBatch); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
+  async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || !this.ready() || h.crewLodLater || h.oldBatch); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
   look(pos, target) { const h = __sky.hangar; h.camera.position.set(...pos); h.controls.target.set(...target); h.controls.update(); h.updateNear(true); h.needsRender = true; },
   async load(name) { const h = __sky.hangar, d = name ? __sky.presets.find((p) => p.name === name) : { name: 'My Vehicle', parts: [] }; h.load(d); h.cancelPlacing(); h.sel = -1; h.updateSelection(); await this.settle(); return h.design.parts.length; },
   wing() { const ps = __sky.hangar.design.parts; return ps.findIndex((p) => /^w_/.test(p.id)); },
@@ -54,7 +54,7 @@ window.__hs = {
     for (const id of parts) { const t0 = performance.now(); out.parts[id] = await dr.draw(id); out.partMs.push(performance.now() - t0); }
     dr.dispose(); return out;
   },
-  async hour(h) { const H = __sky.hangar; H.env.setHour(h); H.envDirty = true; H.needsRender = true; await this.settle(10); return 1; },
+  async hour(h) { const H = __sky.hangar; H.env.setHour(h); H.needsRender = true; await this.settle(10); return 1; },
   async untunnel() { const S = __sky; if (S.tunnel) { S.tunnel.exit(); await this.frames(5); await this.settle(10); } return 1; },
   stats() {
     const c = __sky.gfx.core, r = __sky.renderer, nw = __sky.gfx.renderer === 'new';
