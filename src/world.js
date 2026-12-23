@@ -803,7 +803,7 @@ export class World {
   // From high up (#531 round 2: kids fly the Rocket to space) the near detail is sub-pixel or hazed away, so it isn't drawn:
   // the city's near and tall buildings, road ribbons, flora, boats, pads, debris, and the traffic (highHideExtra,
   // main.js). What's left is the ground (the layout's included: where it draws, the terrain has a hole), the water, the
-  // far city and canopy, the sky and the clouds, and the player's own vehicle. Hidden only while a frame draws (the scene's before/after render): streaming, culling and
+  // far city and canopy, the sky and the clouds, and the player's own vehicle. Only not drawn (Place.high, and World.high for the towns' layers): streaming, culling and
   // physics see them as always, so coming back down they are just there again.
   // The far city and canopy (farCity.js, farCanopy.js) go too, but gently: flat-shaded boxes and treetops in their own
   // colours, from space they were a dark blue-grey patch round New York on the photo that already shows the city and the
@@ -812,6 +812,7 @@ export class World {
   highHide(camera) {
     const h = camera.position.y;
     this.high = h > HIGH_UP ? true : h < HIGH_DOWN ? false : !!this.high;
+    for (const g of [this.flora?.group, this.roadGroup, this.marina?.group, this.pad?.group, this.helipads?.group, this.destruct?.group, ...(this.highHideExtra || [])]) if (g) g.high = this.high; // (place.js shown; the towns' layers read World.high)
     const sink = smoothstep(FAR_SINK[0], FAR_SINK[1], h); this.farGone = sink >= 1;
     for (const [g, d] of [[this.towns?.city?.far?.group, 600], [this.flora?.canopy?.group, 60]]) {
       if (g) g.sink = Math.round(sink * d); // (whole metres: sent only while it moves)

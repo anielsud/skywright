@@ -23,6 +23,7 @@ import { lampParams } from './traffic.js';
 import { pieces, CULL2 } from './pieces.js';
 import { STRUCT_PIECE } from '../../roadJobs.js';
 import { floatsOf } from '../../threeFast.js';
+import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -100,7 +101,7 @@ registerLayer({
       for (const r of R.tiles.values()) { const L = r.lamps; if (!L?.blocks) continue; if (LAMPS.on) { g.instanceBlocks(L.ins, L.blocks, LAMPS.far ?? S.POLE_D); g.instanceData(L.ins, 0, Math.min(L.n, 32767), 1, L.rec); } else g.instanceBlocks(L.ins, []); }
     }
     /* (shown: the layer on and the group shown (World hides it high up); the glow while the lamps' material is: dusk to dawn) */
-    const on = ctx.on && R.G.visible !== false, lampOn = on && S.lampMat.visible !== false && S.lampMat.opacity > 0;
+    const on = ctx.on && shown(R.G), lampOn = on && S.lampMat.visible !== false && S.lampMat.opacity > 0;
     if (lampOn) lampParams(ctx.kit, R.M.lamp, S.lampMat);
     if (on !== R.vis || lampOn !== R.lampOn || R.dirty || ctx.on !== R.wasOn) { /* (wasOn: Layers.show sets every drawable a layer made through ctx; these are the layer's own, so a show or hide is caught up here) */
       const ids = [], vs = [];

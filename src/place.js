@@ -8,7 +8,7 @@ import { Matrix4, Layers } from 'three';
 const HERE = Object.freeze(new Matrix4()), ALL = Object.freeze(new Layers());
 
 export class Place {
-  constructor(name = '') { this.name = name; this.visible = true; this.parent = null; this.children = []; this.moving = new Set(); this.userData = {}; this.onAdd = this.onRemove = null; }
+  constructor(name = '') { this.name = name; this.visible = true; this.high = false; this.parent = null; this.children = []; this.moving = new Set(); this.userData = {}; this.onAdd = this.onRemove = null; }
   add(...things) {
     for (const o of things) {
       if (o.parent) o.parent.remove(o);
@@ -39,5 +39,6 @@ export class Stage extends Place {
   update() { for (const o of this.children) if (o.isPlace) o.update(); else o.updateMatrixWorld(); }
 }
 
-// a thing or a Place drawn at all: it and everything it is in shown
-export const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+// a thing or a Place drawn at all: it and everything it is in shown (high: a Place not drawn now, seen from high up:
+// World.highHide)
+export const shown = (o) => { for (; o; o = o.parent) if (!o.visible || o.high) return false; return true; };
