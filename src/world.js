@@ -1,7 +1,7 @@
 // Environment: terrain, water, sky, sun, weather, clouds, airport and scenery.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { freeTexOnUpload, freeBatchWhenBounded } from './gpuFree.js';
+import { freeTexOnUpload } from './gpuFree.js';
 import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
@@ -1197,14 +1197,13 @@ export class World {
       if (o.userData.far) standInInto(B, o.userData.far, o.position.x, o.position.y, o.position.z, s[2]);
       return o;
     });
-    const P = (this.parked = batchParked(placed)); let near = lod?.near ?? this.group; // (as few draw calls as their materials allow: parkedBatch.js)
+    this.parked = batchParked(placed); // (as few draw calls as their materials allow: parkedBatch.js)
     const g = lod && B.n ? B.toGeometry() : null;
     if (g) { // (past PARKED_FAR the parked planes too are their far stand-ins, as the pattern plane's from PATTERN_FAR: ~30 draws as 1, #474)
       const c = new THREE.Vector3(); for (const o of placed) c.add(o.position); c.divideScalar(placed.length);
-      const pl = (this.parkedLOD = new FarLOD(PARKED_FAR, c)); lod.near.add(pl); near = pl.near;
+      const pl = (this.parkedLOD = new FarLOD(PARKED_FAR, c)); lod.near.add(pl);
       const m2 = new THREE.Mesh(g, this.airportMat); m2.receiveShadow = true; m2.name = 'parked mid'; pl.far.add(m2);
     }
-    for (const o of P.objects) { near.add(o); if (o.isBatchedMesh) freeBatchWhenBounded(o, o.userData.geoIds, (this.later ??= [])); } /* (a batch's arrays let go once its bounds are worked out: gpuFree.js) */
     if (g) { const m = new THREE.Mesh(g, this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
   }
 

@@ -4,14 +4,14 @@
 //
 //   build side   unchanged and shared: world.js buildAirport (one Builder for every solid thing: hangars, terminal,
 //                tower, fuel farm, car park, mast poles, ground equipment round the stands (tools/models/airport.mjs), fence
-//                posts; a second Builder for its far form), addParked (parkedBatch.js: one BatchedMesh per shared
+//                posts; a second Builder for its far form), addParked (parkedBatch.js: one Bundle per shared
 //                material; the planes' far stand-ins in one Builder mesh), airportGround.js and airportKit.js (read
 //                only: NET_CODE)
 //   draw side    this module, reading only the arrays and fields those objects hold (no scene-graph mirror):
 //     world.airportLOD  World.airportLOD's subtree. The Builder meshes (the shell, 'airport far', 'parked mid',
 //                       'parked far': the town building material, lean, no glass) as building_low_ddn, one drawable
 //                       each, the build side's vertices laid out once. The parked planes (parkedBatch.js's meshes and
-//                       BatchedMeshes, vehicle materials: liveries, relief, heat, cabin) with vehicle.js's material
+//                       Bundles, vehicle materials: liveries, relief, heat, cabin) with vehicle.js's material
 //                       harvest and vehicle_low: per material ONE mesh (each instance's vertices, tagged with its row)
 //                       and ONE drawable, posed by ONE part table (a matrix per instance, written once: they never
 //                       move). Which form is drawn (AIRPORT_FAR, PARKED_FAR: near, the planes' stand-ins, all of it far)
@@ -121,25 +121,10 @@ export const PARKED_PIECES = { on: CULL2.on };
 export const PARKED_LV = { on: true, err: 0.05, near: 100 };
 function parkedBuild(ctx, objs) {
   const g = ctx.gfx, own = new Set(), items = [], rows = [];
-  const M = new THREE.Matrix4(), P = new THREE.Matrix4(), box = new THREE.Box3(), b = new THREE.Box3();
+  const b = new THREE.Box3();
   for (const o of objs) {
-    o.updateMatrixWorld(true);
-    const G = o.geometry, ranges = [], bb = new THREE.Box3(), boxes = [];
-    if (o.isBatchedMesh) {
-      const info = o._instanceInfo, gi = o._geometryInfo, md = o._matricesTexture.image.data;
-      for (let id = 0; id < info.length; id++) {
-        const ii = info[id]; if (!ii?.active || !ii.visible) continue; const q = gi[ii.geometryIndex];
-        P.fromArray(md, id * 16); M.multiplyMatrices(o.matrixWorld, P);
-        ranges.push({ part: rows.length, vs: q.vertexStart, vc: q.vertexCount, is: q.indexStart, ic: q.indexCount }); rows.push(M.clone());
-        o.getBoundingBoxAt(ii.geometryIndex, b); bb.union(b.applyMatrix4(M)); boxes.push([b.min.x - 0.05, b.min.y - 0.05, b.min.z - 0.05, b.max.x + 0.05, b.max.y + 0.05, b.max.z + 0.05]);
-      }
-    } else {
-      const n = G.attributes.position.count;
-      ranges.push({ part: rows.length, vs: 0, vc: n, is: 0, ic: G.index ? G.index.count : n }); rows.push(o.matrixWorld.clone());
-      G.boundingBox || G.computeBoundingBox(); bb.union(box.copy(G.boundingBox).applyMatrix4(o.matrixWorld));
-    }
-    if (!ranges.length) continue;
-    if (!boxes.length) boxes.push([bb.min.x - 0.05, bb.min.y - 0.05, bb.min.z - 0.05, bb.max.x + 0.05, bb.max.y + 0.05, bb.max.z + 0.05]);
+    const G = o.geometry, ranges = o.ranges(rows.length), bb = new THREE.Box3(), own1 = o.shapes.map((_, k) => o.box(k, new THREE.Box3())), boxes = [];
+    for (const r of ranges) { const M = new THREE.Matrix4().fromArray(o.at, r.id * 16); rows.push(M); bb.union(b.copy(own1[o.of[r.id]]).applyMatrix4(M)); boxes.push([b.min.x - 0.05, b.min.y - 0.05, b.min.z - 0.05, b.max.x + 0.05, b.max.y + 0.05, b.max.z + 0.05]); }
     { const c = bb.getCenter(new THREE.Vector3()), h = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5), aabb = { center: [c.x, c.y, c.z], half: [h.x + 0.05, h.y + 0.05, h.z + 0.05] };
       const rs = ranges.map((r) => rows[r.part]);
       const R = PARKED_LV.on ? leanOther(ctx, own, o.material, G, ranges, { lodErr: PARKED_LV.err, scales: rs.map((m) => m.getMaxScaleOnAxis()), skinM: rs.map((m) => m.elements.slice()), aabb, mode: 'b' }) : null;

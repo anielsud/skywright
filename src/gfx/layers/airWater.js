@@ -78,7 +78,7 @@ function identityTable(ctx) { return (ctx.idT ||= (() => { const t = ctx.texture
 // every mesh under root (not the lamps' Points, not ShaderMaterials: the landing-light beams, night only, not ported)
 function treeItems(ctx, root) {
   const out = []; root.updateMatrixWorld(true);
-  root.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || Array.isArray(o.material) || o.material?.isShaderMaterial || !o.geometry?.attributes.position?.count) return; out.push(meshItem(ctx, o)); });
+  root.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.material?.isShaderMaterial || !o.geometry?.attributes.position?.count) return; out.push(meshItem(ctx, o)); });
   return out;
 }
 // navLights.js's lamps (a Points under root) as vehicle.js draws the player's: one points mesh, vehicle_lamp_low

@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { simplifyGeometry } from './meshSimplify.js';
 import { batchAircraft, unbatchAircraft } from './acBatch.js';
 import { CraftK } from './craftK.js';
-import { prepInterior } from './interiorDraws.js';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from './design.js';
 import { M } from './materials.js';
@@ -450,22 +449,14 @@ export class Aircraft {
     if (!this.craft) this.toDraw(); // (on the first visual frame: after SonicFX's heat copies)
     this.craft.step(dt); if (!HEADLESS.on) updateCrew(this, dt); this.craft.placed();
   }
-  // made ready to draw: its meshes in batches (acBatch.js; interior: fewer draws, its shadows only from the cockpit, interiorDraws.js),
+  // made ready to draw: its meshes in batches (acBatch.js),
   // and its tree of pieces, all that moves on it, in compiled code (craftK.js)
   toDraw() {
     for (const p of this.parts) if (p.alive) { if (p.gear?.retract && p.gear.strut) this.foldable(p); if (p.engine?.prop) { const d = p.engine.prop.userData.disc; d.material = p.engine.discMat = d.material.clone(); } }
     if (this.batchOff !== true) {
-      try { this.interiorStats = prepInterior(this); } catch (err) { console.warn('interiorDraws', err); }
-      this._insideView = undefined; try { this.batch = batchAircraft(this); } catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
+      try { this.batch = batchAircraft(this); } catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
     }
     this.craft = new CraftK(this);
-  }
-
-  // The interior's shadows (interiorDraws.js) only while the camera is in the cockpit: from outside they fall behind the
-  // glass and the skin. Called every frame; does something only when the view changes.
-  setInsideView(on) {
-    if (on === this._insideView) return; this._insideView = on;
-    this.root.traverse((o) => { if (o.userData.innerShadow) o.castShadow = on; });
   }
 
   // Retractable gear folds into the body: main legs swing inwards (towards the centreline), nose/centre legs

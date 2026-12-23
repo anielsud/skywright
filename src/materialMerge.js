@@ -21,8 +21,7 @@ export const WRAPS = new WeakMap();
 // part's layer bits }. Liveries of one design differ only in that mask, which can go per vertex (#474)
 export const LIVERY = new WeakMap();
 // sharedMaterial's results: material -> { src, mode }. Two of them made from equal materials draw alike (their
-// per-vertex fields already in their geometries), so they can share a draw again: a cockpit's merged interior pieces
-// (interiorDraws.js) batched with each other by acBatch.js (#474)
+// per-vertex fields already in their geometries), so they can share a draw again (acBatch.js, #474)
 export const SHARED = new WeakMap();
 // liveDisplays.js liveMaterial: a copy of a material whose only change is that vertex colours tint it (colour and glow)
 // -> the material it copies. Its base's meshes, given white vertex colours, draw alike with it (acBatch.js, #474)

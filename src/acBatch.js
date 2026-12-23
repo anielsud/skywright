@@ -1,26 +1,21 @@
-// Aircraft draw-call batching. A plane is many meshes: even after mergeStatic (one mesh per material per rigid piece) a
-// small Kestrel was ~105 draw calls, nearly half a Low frame, and on a tablet the per-draw cost is what hurts. Here
-// every plain mesh of the plane goes into a THREE.BatchedMesh per material (one draw call each), its own pose kept
-// as a per-instance matrix, so moving pieces (control surfaces, wheels, struts, the prop's blades) batch too.
+// A vehicle's pieces gathered into as few drawables as their materials allow: every plain mesh of it goes into a Bundle per
+// material (bundle.js), its own pose kept as a matrix, so moving pieces (control surfaces, wheels, struts, the prop's
+// blades) are in them too.
 //
-// The original meshes stay exactly where they were and every bit of code that animates, hides, swaps or dents them
-// keeps working unchanged: they're only taken off all render layers, and each frame sync() copies their pose and
-// visibility into the batch. A mesh that's changed underneath (its material swapped: scorched, gear-clip copies; its
-// geometry replaced or its vertices dented; carried off as debris) is evicted: its layers come back and it draws
-// itself again, so correctness never depends on knowing every runtime change.
-//
-// Shaders that use modelMatrix for a mesh's own frame (cabin sun, grime, heat glow) take the batching matrix into
-// account (USE_BATCHING): see cabinLight.js, planeMaterials.js, sonic.js.
+// The meshes themselves stay where they were and every bit of code that animates, hides, swaps or dents them works
+// unchanged: they're only taken off all layers, and each frame craftK.js writes where they stand and which are seen into the
+// renderer's table. A mesh that's changed underneath (its material swapped: scorched, gear-clip copies; its geometry
+// replaced or its vertices dented; carried off as debris) is evicted: its layers come back and it's drawn by itself
+// again, so correctness never depends on knowing every runtime change.
 import * as THREE from 'three';
 import { drawnTexels, matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
 import { cabinMaterial } from './cabinLight.js';
 import { heatMaterial } from './sonic.js';
 import { copyLook, lookKey } from './matLook.js';
+import { Bundle } from './bundle.js';
 
-// main.js, per flight: whether its tier draws shadow maps. Without them (Low) what casts or receives a shadow, or casts
-// one only from the cockpit, makes no difference to a draw, so those share batches (#474)
 // single: double-sided opaque materials drawn front-sided in two copies (singleSided below; off: a same-frame A/B)
-export const BATCH = { shadows: true, single: true };
+export const BATCH = { single: true };
 // ac.onePass (main.js: our plane in flight at Low): a double-sided transparent material (canopy glass) drawn in one pass, not three's
 // two (inner faces, then outer): one draw and one program fewer a frame; where glass is seen through glass (the far side
 // of the canopy behind its near side) the two may then blend in the other order, faint either way (#474)
@@ -133,7 +128,7 @@ const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g
 
 // Fewer draws (#474): one per-vertex material for everything plain. Three kinds of opaque material end up as the same
 // SHARED 'pbr' material (materialMerge.js: colour, roughness and metalness per vertex) and so share one draw:
-//   - a cockpit's merged interior pieces (interiorDraws.js), already SHARED;
+//   - materials already SHARED;
 //   - plain materials with no maps (mode 'pbr'), even one alone: its batch-mates are the others above;
 //   - palette materials: maps of a few texels, read nearest, where every triangle reads one texel (planeMaterials.js's
 //     blade: black with yellow tips; a kit's part colours in a 17-texel strip). Each vertex gets its texel's colour,
@@ -203,7 +198,7 @@ export function batchAircraft(ac) {
   root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
   const buckets = new Map(), mir = new Map(), take = [];
   root.traverse((o) => {
-    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || skip.has(o)) return;
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || skip.has(o)) return;
     const mat = o.material, g = o.geometry;
     if (!mat || Array.isArray(mat) || o.userData.isDisc || o.renderOrder !== 0 || mat.clippingPlanes?.length) return; // (the lights batch too: one shared material, animated in its shader, which reads the batch's matrix)
     if (!g?.attributes?.position || g.morphAttributes?.position || Object.values(g.attributes).some((a) => a.isInterleavedBufferAttribute)) return; // (geometry groups don't matter: with one material three.js draws the whole geometry anyway, as the batch does; a helicopter's rotor blades were ~26 draws, #434)
@@ -239,7 +234,7 @@ export function batchAircraft(ac) {
   // (the per-vertex mode it joins: 'pbr', or 'relief' for raw relief materials, which share with the interior's merged ones)
   const pvOf = (m) => !PV.on ? null : pal.has(m) || PV.plain && plainNoMaps(m) ? 'pbr' : PV.relief && !m.transparent && !SHARED.has(m) && modeOf(m) === 'relief' ? 'relief' : null;
   const U = unifiedMaps(new Set([...src].map(cab).filter((m) => !pvOf(m) && !join.has(m)))); // (the material each batch draws with: unifiedMaps)
-  const sh = BATCH.shadows, pre = new Map(), keys = new Map();
+  const pre = new Map(), keys = new Map();
   for (let { o, g, flip, two } of take) {
     const base = cab(o.material), pl = pal.get(base);
     const L = join.get(base);
@@ -256,7 +251,7 @@ export function batchAircraft(ac) {
     // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, a relief kind or
     // a livery's mask, under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)
     let mk = keys.get(mat); if (!mk) { const mode = modeOf(mat); keys.set(mat, (mk = { mode, key: mode + '|' + matKey(mat, PER_VERTEX[mode]) + '|' })); }
-    const mode = mk.mode, key = mk.key + (sh ? (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') : '') + '|' + o.layers.mask; // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
+    const mode = mk.mode, key = mk.key + '|' + o.layers.mask;
     let p = pre.get(key); if (!p) pre.set(key, (p = { mat, mode, list: [], want: new Map() }));
     const forced = cab(o.material) !== o.material; if (forced) for (const k of Object.keys(DEFAULTS)) if (!p.want.has(k)) p.want.set(k, null);
     p.list.push({ o, g, flip, mat, forced }); for (const [k, a] of Object.entries(g.attributes)) if (!p.want.get(k)) p.want.set(k, a);
@@ -265,8 +260,8 @@ export function batchAircraft(ac) {
   for (const [key, p] of pre) for (const x of p.list) {
     x.g = filled(x.g, p.want, x.forced);
     const k2 = key + '|' + attrSig(x.g), o = x.o;
-    let b = buckets.get(k2); if (!b) buckets.set(k2, (b = { mat: p.mat, mode: p.mode, list: [], cast: false, recv: false, mask: o.layers.mask, inner: sh && !!o.userData.innerShadow }));
-    b.cast ||= o.castShadow; b.recv ||= o.receiveShadow; b.list.push(x);
+    let b = buckets.get(k2); if (!b) buckets.set(k2, (b = { mat: p.mat, mode: p.mode, list: [], mask: o.layers.mask }));
+    b.list.push(x);
   }
   const B = { root, batches: [], entries: [], draws: 0, meshes: 0, owned: [...new Set([...U.values()].filter((m) => !U.has(m)).concat(made))] };
   for (const b of buckets.values()) {
@@ -277,25 +272,19 @@ export function batchAircraft(ac) {
     // its stripe)
     const mat = per === 'none' ? b.list[0].mat : sharedMaterial(b.mat, per); if (mat !== b.mat && per !== 'none') B.owned.push(mat);
     // (each source geometry with its material's per-vertex fields, mirrored if its mesh is: the geometry the batch gets)
-    const geos = new Map(), fields = new Map(); let nv = 0, ni = 0;
+    const geos = new Map(), fields = new Map();
     for (const x of b.list) {
       const k = x.g.uuid + '|' + (per === 'none' ? '' : x.mat.uuid) + (x.flip ? '|f' : ''); x.k = k; if (geos.has(k)) continue;
       const fk = x.g.uuid + '|' + (per === 'none' ? '' : x.mat.uuid); let fg = fields.get(fk); if (!fg) fields.set(fk, (fg = withFields(x.g, x.mat, per)));
-      const g = x.flip ? mirrored(fg, mir) : fg; geos.set(k, g); nv += g.attributes.position.count; ni += g.index ? g.index.count : 0;
+      const g = x.flip ? mirrored(fg, mir) : fg; geos.set(k, g);
     }
-    const batch = new THREE.BatchedMesh(b.list.length, nv, ni || undefined, mat);
-    batch.castShadow = b.cast; batch.receiveShadow = b.recv; batch.layers.mask = b.mask; batch.frustumCulled = false;
-    // (and not per instance either: a plane is on screen nearly whole, and three's per-instance culling re-tested every
-    // part and re-uploaded the batch's draw list on every draw, the shadow maps' too: ~90 µs a batch at 4x, #474)
-    batch.perObjectFrustumCulled = false;
-    batch.sortObjects = !!mat.transparent; batch.userData.cosmetic = true; batch.userData.innerShadow = b.inner; batch.name = 'acBatch';
-    const ids = new Map(); for (const [k, g] of geos) ids.set(k, batch.addGeometry(g));
-    for (const { o, k, flip } of b.list) {
-      const id = batch.addInstance(ids.get(k));
-      B.entries.push({ o, batch, id, flip, mat: o.material, geo: o.geometry, ver: o.geometry.attributes.position.version, mask: o.layers.mask });
-      o.layers.mask = 0; // (no camera or shadow map draws it: the batch does)
+    const ids = new Map(); for (const k of geos.keys()) ids.set(k, ids.size);
+    const batch = new Bundle(mat, [...geos.values()], b.list.map((x) => ids.get(x.k)), b.mask); let id = 0;
+    for (const { o, flip } of b.list) {
+      B.entries.push({ o, batch, id: id++, flip, mat: o.material, geo: o.geometry, ver: o.geometry.attributes.position.version, mask: o.layers.mask });
+      o.layers.mask = 0; // (it isn't drawn by itself: the batch does)
     }
-    root.add(batch); B.batches.push(batch); B.draws++; B.meshes += b.list.length;
+    B.batches.push(batch); B.draws++; B.meshes += b.list.length;
   }
   fill(B);
   return B;
@@ -304,18 +293,17 @@ export function batchAircraft(ac) {
 // B's entry k: gone from under the root, or its material or shape changed underneath: it draws itself again (craftK.js asks)
 export function evict(B, k) {
   const E = B.entries, e = E[k], o = e.o; if (o.material === e.mat && o.geometry === e.geo && o.geometry.attributes.position.version === e.ver) { let q = o; while (q && q !== B.root) q = q.parent; if (q) return false; }
-  e.batch.setVisibleAt(e.id, false); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
+  o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
 }
-// the batches' own matrices and what shows, from where the meshes stand now (what a layer is made from; each frame's are craftK.js's)
+// the batches' own matrices, from where the meshes stand now (what a layer is made from; each frame's are craftK.js's)
 export function fill(B) {
   const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
-  for (const e of B.entries) { let vis = true; for (let q = e.o; q && q !== root; q = q.parent) if (!q.visible) vis = false; e.batch.setVisibleAt(e.id, vis); if (!vis) continue; _m.multiplyMatrices(_inv, e.o.matrixWorld); if (e.flip) _m.multiply(FLIP); e.batch.setMatrixAt(e.id, _m); }
+  for (const e of B.entries) { _m.multiplyMatrices(_inv, e.o.matrixWorld); if (e.flip) _m.multiply(FLIP); _m.toArray(e.batch.at, e.id * 16); }
 }
 
 export function unbatchAircraft(B) {
   if (!B) return;
   for (const e of B.entries) e.o.layers.mask = e.mask;
-  for (const b of B.batches) { b.removeFromParent(); b.dispose(); }
   for (const m of B.owned || []) m.dispose();
   B.entries.length = 0; B.batches.length = 0;
 }

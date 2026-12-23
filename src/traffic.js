@@ -34,14 +34,14 @@ export function* mergeByMaterialGen(root, skip = () => false, err = 0) {
     m.multiplyMatrices(inv, o.matrixWorld);
     let g = err ? simplifyGeometry(o.geometry, err / m.getMaxScaleOnAxis()) : o.geometry; // (its own units: err in the root's metres)
     if (!g.attributes.normal) { g = g.index ? g.toNonIndexed() : g.clone(); g.computeVertexNormals(); }
-    const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, pieces: [], shadow: o.castShadow });
+    const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, pieces: [] });
     buckets.get(key).pieces.push({ g, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), flip: m.determinant() < 0 }); // (flip: mirrored, its outward winding put back)
   }
   const out = new THREE.Group();
   out.position.copy(root.position); out.quaternion.copy(root.quaternion); out.scale.copy(root.scale);
-  for (const { mat, pieces, shadow } of buckets.values()) {
+  for (const { mat, pieces } of buckets.values()) {
     const J = joinK(pieces) || joinPieces(pieces), g = new THREE.BufferGeometry(); for (const [k, w] of [['position', 3], ['normal', 3], ['uv', 2], ['uv1', 2], ['livPos', 3]]) if (J[k]) g.setAttribute(k, new THREE.BufferAttribute(J[k], w));
-    const mesh = new THREE.Mesh(g, mat); mesh.castShadow = shadow && !mat.transparent; mesh.receiveShadow = true; out.add(mesh);
+    const mesh = new THREE.Mesh(g, mat); out.add(mesh);
     yield;
   }
   return out;

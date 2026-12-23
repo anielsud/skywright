@@ -21,7 +21,7 @@ export class CraftK {
   constructor(ac) {
     this.ac = ac; const root = (this.root = ac.root), N = (this.nodes = [root]), up = [-1], id = (this.id = new Map([[root, 0]])), crew = (this.crew = new Set()); this.grips = new Set(); /* (the bars their hands are on) */
     for (const p of ac.parts) if (p.alive) for (const r of p.obj.userData.crew || []) { crew.add(r.root); for (const h of r.bars?.grips || []) this.grips.add(h.o); }
-    const add = (o, u) => { if (o.isBatchedMesh || crew.has(o)) return; const i = N.length; id.set(o, i); N.push(o); up.push(u); for (const c of o.children) add(c, i); }; for (const o of root.children) add(o, 0);
+    const add = (o, u) => { if (crew.has(o)) return; const i = N.length; id.set(o, i); N.push(o); up.push(u); for (const c of o.children) add(c, i); }; for (const o of root.children) add(o, 0);
     for (const p of ac.parts) if (p.alive && p.gear?.wheelObj && !id.has(p.gear.wheelObj)) add(p.gear.wheelObj, -1); // (a bike's wheel, as the suspension moves it: on nothing, its fork or arm follows it)
     const gone = N.length; N.push(null); up.push(-1); const how = new Uint8Array(N.length), own = (this.own = new Uint8Array(N.length)), at = (o) => id.get(o) ?? gone; own[0] = own[gone] = 1;
     // what moves them, in the order the parts are asked
@@ -95,7 +95,7 @@ export class CraftK {
   // who's awake: what no batch draws, and all it's on
   listen() {
     const on = new Set(), drawn = new Set((this.ac.batch?.entries || []).map((e) => e.o)), deep = (this.deep = []); let n = 0; const hold = (o) => { for (let q = o; q && q !== this.root && !on.has(q); q = q.parent) on.add(q); };
-    const see = (o) => { n++; if (o === this.root) { o.children.forEach(see); return; } if (o.isBatchedMesh) return; if (this.crew.has(o) || o.isSkinnedMesh) { deep.push(o); hold(o.parent); o.traverse(() => n++); n--; return; } if (o.isLight || o.isCamera || o.isLOD || ((o.isMesh || o.isPoints || o.isSprite || o.isLine) && !drawn.has(o)) || !o.children.length && !o.isMesh || this.grips.has(o)) hold(o); o.children.forEach(see); };
+    const see = (o) => { n++; if (o === this.root) { o.children.forEach(see); return; } if (this.crew.has(o) || o.isSkinnedMesh) { deep.push(o); hold(o.parent); o.traverse(() => n++); n--; return; } if (o.isLight || o.isCamera || o.isLOD || ((o.isMesh || o.isPoints || o.isSprite || o.isLine) && !drawn.has(o)) || !o.children.length && !o.isMesh || this.grips.has(o)) hold(o); o.children.forEach(see); };
     see(this.root); this.count = n; this.awake = []; this.root.traverse((o) => { if (on.has(o)) this.awake.push(o); }); this.told = this.moves.filter((i) => on.has(this.nodes[i]));
   }
   // a batched mesh whose material or shape was changed, or that has gone, draws itself again (every: all of them looked at now, not a quarter)

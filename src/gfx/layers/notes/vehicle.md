@@ -5,7 +5,7 @@ Layer [`vehicle.js`](../vehicle.js) (`F.ac.root`), materials `gfx/materials/vehi
 Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/parity_layers/vehicle.py).
 
 - **The choke point is acBatch.js.** The part tree, its metadata, picking and physics stay three objects. The layer reads
-  each `BatchedMesh` acBatch.js made (its geometry, its per-instance matrices, its instance visibility) and nothing else
+  each `Bundle` acBatch.js made (src/bundle.js: its arrays, its shapes, its pieces' matrices) and nothing else
   of the tree, except meshes acBatch.js leaves out (below). No edit to any existing `src/` file.
 - **Batching: one mesh per batch, a part table.** Every part's copy of its geometry carries its row (CUSTOM0.w); the
   vertex stage reads that row's matrix (4 texels, RGBA32F, one table for the whole vehicle) and the drawable's transform

@@ -2,8 +2,9 @@
 // and on the odd cases (a corner used twice, an empty geometry, a point without area, a mirroring matrix).
 import * as THREE from 'three';
 import { ORIG, floatsOf } from '../../src/threeFast.js';
+import { Bundle } from '../../src/bundle.js';
 import { buildDesign } from '../../src/hangar.js';
-export const nodeSuite = { files: ['src/threeFast.js', 'vendor/three.module.min.js', 'tools/test/threefast.js'] };
+export const nodeSuite = { files: ['src/threeFast.js', 'src/bundle.js', 'vendor/three.module.min.js', 'tools/test/threefast.js'] };
 export function cases({ presets }) { return [{ id: 'odd shapes' }, ...['Kestrel'].filter((n) => presets.some((p) => p.name === n)).map((id) => ({ id, cost: 2 }))]; }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (v !== v && b[i] !== b[i]));
 export function runCase(c, { presets }) {
@@ -26,12 +27,10 @@ export function runCase(c, { presets }) {
     a.attributes.position.applyMatrix4(M); ORIG.matrix.call(b.attributes.position, M); if (!same(a.attributes.position.array, b.attributes.position.array)) bad.push('applyMatrix4');
     a.attributes.normal.applyNormalMatrix(Nm); ORIG.normalMatrix.call(b.attributes.normal, Nm); if (!same(a.attributes.normal.array, b.attributes.normal.array)) bad.push('applyNormalMatrix');
   }
-  for (const ix of [true, false]) { // a batch of them, and one not filling the room it is given
+  for (const ix of [true, false]) { // a Bundle of them (src/bundle.js): the arrays and places three's own batch of them has, a box round every corner (three's: round those the triangles use)
     const T = L.filter((g) => g.attributes.position.count && !!g.index === ix && g.attributes.position.array instanceof Float32Array).map((g) => { const o = new THREE.BufferGeometry(); o.setAttribute('position', g.attributes.position); if (g.index) o.setIndex(g.index); return o; }); if (!T.length) continue;
-    const make = () => { const nv = T.reduce((s, g) => s + g.attributes.position.count, 9), B = new THREE.BatchedMesh(T.length, nv, ix ? T.reduce((s, g) => s + g.index.count, 9) : undefined); T.forEach((g, i) => (i ? B.addGeometry(g) : B.addGeometry(g, g.attributes.position.count + 9, ix ? g.index.count + 9 : -1))); return B; }, mine = make(), fast = THREE.BatchedMesh.prototype.setGeometryAt; let its;
-    THREE.BatchedMesh.prototype.setGeometryAt = ORIG.setGeometryAt; try { its = make(); } finally { THREE.BatchedMesh.prototype.setGeometryAt = fast; }
-    const p = (B) => B.geometry.attributes.position, about = (B) => JSON.stringify([B._geometryInfo, p(B).updateRanges, p(B).version > 0, B.geometry.index?.updateRanges, B.geometry.index?.version > 0]);
-    if (!same(p(mine).array, p(its).array) || (ix && !same(mine.geometry.index.array, its.geometry.index.array)) || about(mine) !== about(its)) bad.push('a batch');
+    const mine = new Bundle(null, T, T.map((_, i) => i)), its = new THREE.BatchedMesh(T.length, T.reduce((s, g) => s + g.attributes.position.count, 0), ix ? T.reduce((s, g) => s + g.index.count, 0) : undefined); for (const g of T) its.addGeometry(g);
+    const b = new THREE.Box3(); if (!same(mine.geometry.attributes.position.array, its.geometry.attributes.position.array) || (ix && !same(mine.geometry.index.array, its.geometry.index.array)) || its._geometryInfo.some((q, i) => { const s = mine.shapes[i]; return s.vs !== q.vertexStart || s.vc !== q.vertexCount || (ix && (s.is !== q.indexStart || s.ic !== q.indexCount || !mine.box(i, b).containsBox(its.getBoundingBoxAt(i, new THREE.Box3())))); })) bad.push('a bundle');
   }
   return [{ name: `${c.id}: the fast vertex helpers are three's, every bit`, ok: L.length > 0 && !bad.length, why: bad.length ? `${bad.length} differ: ${[...new Set(bad)].join(', ')}` : `${L.length} geometries` }];
 }
