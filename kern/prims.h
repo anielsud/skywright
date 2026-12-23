@@ -38,7 +38,12 @@ ONCE Fr along(V3 dir, V3 t) { const V3 y = unit(dir); V3 h = {0, 0, -1}; if (ab(
 
 // ---- one material's triangles, and a piece being added to them (its corners counted from its own first point until it's done)
 struct Mat { Vec<float> P, N, C, W; Vec<u16> B; Vec<u32> ix; };
-static void facing(const float* p, int nv, const u32* ix, int ni, float* o); // (figure.cpp normals: from the triangles)
+ONCE void facing(const float* p, int nv, const u32* ix, int ni, float* o) { // (three's computeVertexNormals: each corner's sum rounded as it's stored)
+  memset(o, 0, nv * 12);
+  for (int t = 0; t < ni; t += 3) { const int a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3; const double bx = p[b], by = p[b + 1], bz = p[b + 2], cx = p[c] - bx, cy = p[c + 1] - by, cz = p[c + 2] - bz, ax = p[a] - bx, ay = p[a + 1] - by, az = p[a + 2] - bz, x = cy * az - cz * ay, y = cz * ax - cx * az, z = cx * ay - cy * ax;
+    const float a0 = (float)(o[a] + x), a1 = (float)(o[a + 1] + y), a2 = (float)(o[a + 2] + z), b0 = (float)(o[b] + x), b1 = (float)(o[b + 1] + y), b2 = (float)(o[b + 2] + z), c0 = (float)(o[c] + x), c1 = (float)(o[c + 1] + y), c2 = (float)(o[c + 2] + z); o[a] = a0; o[a + 1] = a1; o[a + 2] = a2; o[b] = b0; o[b + 1] = b1; o[b + 2] = b2; o[c] = c0; o[c + 1] = c1; o[c + 2] = c2; }
+  for (int i = 0; i < nv * 3; i += 3) { const double x = o[i], y = o[i + 1], z = o[i + 2]; double l = sq(x * x + y * y + z * z); const double k = 1 / (l == 0 ? 1 : l); o[i] = (float)(x * k); o[i + 1] = (float)(y * k); o[i + 2] = (float)(z * k); }
+}
 struct Pen {
   Mat& m; const int v0, i0; bool own = false; // (own: its normals are given with its points)
   Pen(Mat& M) : m(M), v0(M.P.n / 3), i0(M.ix.n) {}

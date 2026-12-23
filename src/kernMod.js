@@ -10,6 +10,8 @@ export function instance(name, WASM, imports) {
   if (M === undefined) { M = null; try { const s = atob(WASM), b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i); M = new WebAssembly.Module(b); } catch (e) { console.warn(`[kern] ${name}: its JavaScript instead:`, e?.message || e); } MODS.set(name, M); }
   return M && new WebAssembly.Instance(M, imports).exports;
 }
+// one with no JavaScript to fall back on: KMOD.on doesn't turn it off
+export function always(name, WASM) { const on = KMOD.on; KMOD.on = true; try { return instance(name, WASM); } finally { KMOD.on = on; } }
 // typed arrays into a module's heap (halloc) or its job arena (aalloc); views of its memory, made after the last call that can grow it
 export const putIn = (E, A, alloc = E.halloc) => { const p = alloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 export const outOf = (E, T, p, n) => new T(E.memory.buffer, p >>> 0, n).slice();

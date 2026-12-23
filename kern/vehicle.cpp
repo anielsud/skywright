@@ -286,6 +286,7 @@ EX(area) double area(const float* P, const void* ix, int w, int n) {
   return s;
 }
 EX(outline) int outline(double* p, int n) {
+  if (n < 1) return 0;
   struct Q { double x, y; }; Q *q = (Q*)p, *h = anew<Q>(2 * n + 2);
   if (n > 32) { // points well inside the eight furthest out can be no corner: left out before the sort
     double top[8]; Q e[8]; for (int k = 0; k < 8; k++) top[k] = -INF;

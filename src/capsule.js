@@ -9,8 +9,7 @@
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
-import { V, pipe, Bag, seatGeo } from './partDetail.js';
-import { clipGeometry } from './skinBlend.js';
+import { V, pipe, Bag, seatGeo, clipGeometry } from './partDetail.js';
 
 // radius of a profile ([[z, r], ...], nose first) at z
 export function profileR(prof, z) {

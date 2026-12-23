@@ -6,7 +6,6 @@
 #pragma once
 #include "prims.h"
 namespace fig {
-static void facing(const float* p, int nv, const u32* ix, int ni, float* o) { normals(p, nv, ix, ni, o); }
 enum { FABRIC, SKIN, PAINT, GLASS, RUBBER, METAL, HAIR, TINT, GOLD, NMAT, AUTO = -1, GLOSS = -2 };
 enum { B_HIPS, B_SPINE, B_HEAD, B_UARMR, B_FARMR, B_UARML, B_FARML, B_THIGHR, B_SHINR, B_THIGHL, B_SHINL, B_CTLA, B_CTLB, B_PEDR, B_PEDL, B_CTLC };
 enum { S_HIPS = 0, S_SPINE = 2, S_HEAD = 4, S_UARM = 6, S_FARM = 8, S_HAND = 10, S_THIGH = 12, S_SHIN = 14 }; // (a point's part of the body; + 1: the left one)

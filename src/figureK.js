@@ -1,8 +1,8 @@
 // The page's side of kern/figure.cpp: a crew figure's body posed (body.js poseBody's blend) and the whole figure made on it (crew.js
 // figureGeometry). One instance: a figure is built in one go.
 import { WASM } from '../vendor/kern/figure.js';
-import { KMOD, instance } from './kernMod.js';
-let E0; const mod = () => (!KMOD.on ? null : (E0 ??= instance('figure', WASM)));
+import { always } from './kernMod.js';
+let E0; const mod = () => (E0 ??= always('figure', WASM));
 const put = (E, A) => { const p = E.room(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 
 // poseBody's blend: S the body (n, pos, bi, bw), dq (per bone: 8 numbers or null), segs (the segments in order, each { dq, M, src:
