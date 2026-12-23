@@ -7,7 +7,9 @@ import { cityWorker } from './cityWork.js';
 import { roadWorker } from './roadWork.js';
 import { floraWorker } from './floraWork.js';
 import { groundMsg } from './workerGround.js';
+import { SHARE } from './buildK.js';
 
+SHARE.on = true; // (one compiled module, one memory, for all of them)
 const H = { city: cityWorker(), road: roadWorker(), flora: floraWorker() };
 let busy = 0; // (this worker's handlers' time so far, ms: each reply carries it, wb, for flight_perf's worker_busy_ms, #463)
 // the same by job kind (k.type: 'layout', 'city.build', 'city.far', 'road.tile', 'flora.cells', 'ground', ...): each reply

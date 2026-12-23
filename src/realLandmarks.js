@@ -63,7 +63,7 @@ export class Landmarks {
       if (!(any[k] & 1) || !net.roads[k].real) continue; const hw = net.roads[k].width / 2 + 1.2;
       for (let i = start[k] + 1, e = start[k + 1]; i < e; i++) { if (!(pf[i] & pf[i - 1] & 1) || Math.min(Y[i - 1], Y[i]) - wl < 2) continue; if (last !== i - 1) P.push(X[i - 1], Z[i - 1]); at.push(i - 1, P.length / 2 - 1); hs.push(hw); P.push(X[i], Z[i]); last = i; }
     }
-    const G = this.w.ground, had = G.kern, H = G.many(P); if (!had) G.kern = null; /* (its copy of the grids let go: nothing else here asks for many) */
+    const G = this.w.ground, had = G.kern, H = G.many(P); if (!had) G.kern?.free(); /* (its copy of the grids let go: nothing else here asks for many) */
     hs.forEach((hw, q) => {
       const a = at[q * 2], b = a + 1, h = at[q * 2 + 1], ax = X[a], az = Z[a], bx = X[b], bz = Z[b]; if (Math.min(Y[a], Y[b]) - Math.max(H[h], H[h + 1], wl) < 2) return; /* at ground level: the ground does */
       const seg = [ax, Y[a], az, bx, Y[b], bz, hw];

@@ -31,7 +31,8 @@ way, and which approach each subsystem takes.
 
 - **On the page, one module**: `game` is linked with `gfx/core`, in one memory. A mesh built there reaches the renderer
   without crossing into JavaScript.
-- **In workers, one module**: `build` alone.
+- **In workers, one module**: `build` alone. Done: `kern/build.cpp` (the ground and roads, the baked pieces, the city), handed out by
+  `src/buildK.js`: one instance and one heap a worker, a job's memory given back as soon as its answer is copied out.
 - **Jobs are bytes in, bytes out**, with no pointers inside. In browsers they are messages to workers, on a phone the
   same functions on threads. Shared memory is not required: it is missing in some browsers.
 - **The state block** is one struct at a fixed address, its JavaScript offsets generated from the C++ header. HUD, sound
@@ -42,7 +43,8 @@ way, and which approach each subsystem takes.
 
 1. Foundation: the existing C++ compiles for arm64 and gives the same answers there. Checked by running it natively
    on the Mac.
-2. One module on the page and one in workers, instead of fifteen.
+2. One module on the page and one in workers, instead of fifteen. (The workers' is done: New York's four hold about 380 MB at Low,
+   490 at Medium; as three modules each, 630 and 730. Left: the page's, which takes in the small kernels it runs itself.)
 3. One ground and collision structure, asked in batches.
 4. The scene graph goes, a layer at a time, as each subsystem's draw side moves to `scene`.
 5. A subsystem's JavaScript is its test reference while it is ported, and is deleted once it ships. Its answers for the test cases

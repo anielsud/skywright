@@ -25,7 +25,7 @@ import { WG } from './workerGround.js';
 const WHY = ['', 'it needs the street lines', "a tile's records weren't sent", "the facade programs' table is full"];
 
 export function cityWorker() {
-  let K = null, G = null, J = null, lines = null; // (the module's instance, the city in it; the ground, once sent; the job under way; the street lines it has)
+  let K = null, G = null, J = null, lines = null; // (the city, in the module; the ground, once sent; the job under way; the street lines it has)
   const groups = new Map(); // (the tall groups' packs and indices, by the page's id for them)
   const kern = () => (K ||= new CityKern());
 
@@ -35,7 +35,7 @@ export function cityWorker() {
     K.records(m.data); K.programs(m.fac); K.place(m.patch, m.lyOn);
     if (m.segs !== lines) { K.streets(m.segs, m.set); lines = m.segs; }
     const s = tall ? K.footTall(m) : K.footLow(m.t);
-    if (s === 1) return [{ id: m.id, tall, page: true, why: `record ${K.E.missed()} (a tape it can't follow)` }, []];
+    if (s === 1) return [{ id: m.id, tall, page: true, why: `record ${K.E.cityMissed()} (a tape it can't follow)` }, []];
     if (s) throw new Error('city worker: ' + WHY[s]);
     const { ly, wp } = K.points(), GG = G || WG.G, hy = new Float64Array(ly.length / 2), hw = new Float64Array(wp.length / 2);
     J = { id: m.id, tall, hy, hw, ly: null, wp: null };
@@ -66,22 +66,22 @@ export function cityWorker() {
     const at = new Map();
     const [outs] = K.xJobs(m.jobs.length, (i) => {
       const j = m.jobs[i], D = groups.get(j.gid); let p = at.get(D); if (!p) at.set(D, (p = [D.prm, D.rings, D.pts, D.str, D.edges, D.I].map((A) => K.x(A))));
-      K.E.far(...p, D.I.BYTES_PER_ELEMENT, K.x(Int32Array.from(j.recs)), j.recs.length, j.ci, j.cx, j.cz, j.size, D.base + j.off, K.lean ? 1 : 0);
+      K.E.cityFar(...p, D.I.BYTES_PER_ELEMENT, K.x(Int32Array.from(j.recs)), j.recs.length, j.ci, j.cx, j.cz, j.size, D.base + j.off, K.lean ? 1 : 0);
     });
     for (const g of m.groups) if (g.drop) groups.delete(g.gid);
     return [{ id: m.id, far: true, outs }, K.tr];
   }
   function rel(m) {
-    const [outs, RS] = kern().xJobs(m.jobs.length, (i) => { const j = m.jobs[i]; K.E.relief(j.x, j.z, K.x(j.rd), K.x(j.lvs), j.lvs.length, j.fe ? 1 : 0, j.signs ? 1 : 0, j.max || 3); });
+    const [outs, RS] = kern().xJobs(m.jobs.length, (i) => { const j = m.jobs[i]; K.E.cityRelief(j.x, j.z, K.x(j.rd), K.x(j.lvs), j.lvs.length, j.fe ? 1 : 0, j.signs ? 1 : 0, j.max || 3); });
     return [{ id: m.id, rel: true, outs, RS }, K.tr];
   }
 
   return (m) => {
     const k = m.type;
     try {
-      if (k === 'init') { K = new CityKern(); K.init(m); K.lean = !!m.cut; K.programs(m.fac); groups.clear(); G = J = lines = null; return null; } /* (a pool worker is kept between flights: a new city's init starts afresh, its memory too) */
-      if (k === 'forget') { K = G = J = lines = null; groups.clear(); return null; } /* (its World gone, pool.js forget) */
-      if (k === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); return null; }
+      if (k === 'init') { K?.free(); G?.kern?.free(); K = new CityKern(); K.init(m); K.lean = !!m.cut; K.programs(m.fac); groups.clear(); G = J = lines = null; return null; } /* (a pool worker is kept between flights: a new city's init starts afresh, its memory too) */
+      if (k === 'forget') { K?.free(); G?.kern?.free(); K = G = J = lines = null; groups.clear(); return null; } /* (its World gone, pool.js forget) */
+      if (k === 'ground') { G?.kern?.free(); G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); return null; }
       if (k === 'chunk') { G?.addChunk(m.c); return null; }
       if (k === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
       return k === 'rel' ? rel(m) : k === 'far' ? far(m) : k === 'build' ? heights(m) : foot(m);

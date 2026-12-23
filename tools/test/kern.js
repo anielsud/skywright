@@ -11,14 +11,14 @@ import { quats } from '../../src/gfx/quats.js';
 import { readRec } from '../../src/cityBuild.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/kern.js', ...readdirSync(REPO + 'kern').map((f) => 'kern/' + f), 'vendor/kern/mesh.js', 'vendor/kern/city.js', 'src/occlusion.js', 'src/gfx/quats.js', 'src/cityBuild.js', 'tools/test/kern.js'], headless: true };
+export const nodeSuite = { files: ['src/kern.js', ...readdirSync(REPO + 'kern').map((f) => 'kern/' + f), 'vendor/kern/mesh.js', 'vendor/kern/build.js', 'src/occlusion.js', 'src/gfx/quats.js', 'src/cityBuild.js', 'tools/test/kern.js'], headless: true };
 export function cases() { return [{ id: 'kernels', cost: 2 }]; }
 
 const same = (a, b) => (a === null || b === null ? a === b : typeof a === 'number' ? Object.is(a, b) || (a === 0 && b === 0) : ArrayBuffer.isView(a) || Array.isArray(a) ? a.length === b.length && a.every((x, i) => same(x, b[i])) : Object.keys(a).every((k) => same(a[k], b[k])));
 export async function runCase() {
   const out = [], t = (name, ok, why = '') => out.push({ name, ok, why });
   t('the module starts here', !!kernels(), 'WebAssembly with SIMD');
-  for (const f of readdirSync(REPO + 'kern').filter((x) => x.endsWith('.cpp'))) {
+  for (const f of readdirSync(REPO + 'kern').filter((x) => x.endsWith('.cpp') && !/^\/\/ in: /m.test(readFileSync(REPO + 'kern/' + x, 'utf8')))) { /* (the rest are part of one: kern/build.cpp) */
     const m = f.replace('.cpp', ''), H = createHash('sha256'), seen = new Set();
     const add = (g) => { if (seen.has(g)) return; seen.add(g); const b = readFileSync(REPO + 'kern/' + g); for (const [, h] of b.toString().matchAll(/^#include "(.*)"/gm)) add(h); H.update(b); }; add(f); // (kern/build.sh SRC: every header it includes, each once, before what includes it)
     const src = H.digest('hex').slice(0, 16), { SRC } = await import(REPO + `vendor/kern/${m}.js`);

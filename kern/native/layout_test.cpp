@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
     u32 at, size; memcpy(&at, d, 4); memcpy(&size, d + 4, 4); static_assert(sizeof job == 576); u8* img = (u8*)halloc(size); memcpy(&job, d + 8, 576); memcpy(img, d + 584, size);
     double* A[] = { &job.rk, &job.rn, &job.r0, &job.rd, &job.rh, &job.su, &job.jx, &job.jg, &job.jp, &job.G, &job.eg, &job.PX, &job.PZ, &job.kinds, &job.E, &job.ks, &job.kf, &job.bis, &job.walls, &job.eW, &job.eE, &job.eS, &job.eN, &job.clR, &job.trig };
     for (double* p : A) if (*p) *p = (double)(uptr)(img + ((u32)*p - at));
-    areset(); timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); const int ok = run(); clock_gettime(CLOCK_MONOTONIC, &t1); ms += (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+    areset(); timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); const int ok = layoutRun(); clock_gettime(CLOCK_MONOTONIC, &t1); ms += (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
     const u8* w = d + 584 + size; if (!ok) { printf("%s: not made\n", argv[a]); bad++; }
     for (int s = 0; s < 80; s++) { u32 c; memcpy(&c, w, 4); w += 4; const u32 b = c * SIZE[s]; if (SIZE[s] && ok) { arrays += c > 0; if ((u32)OUT[s * 2 + 1] != c) { printf("%s: slot %d: %d, not %u\n", argv[a], s, (int)OUT[s * 2 + 1], c); bad++; } else if (c && memcmp((void*)OUT[s * 2], w, b)) { u32 k = 0; while (((u8*)OUT[s * 2])[k] == w[k]) k++; printf("%s: slot %d differs at %u of %u\n", argv[a], s, k / SIZE[s], c); bad++; } } w += b; }
     hfree(img); free(d);

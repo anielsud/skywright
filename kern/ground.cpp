@@ -1,5 +1,6 @@
 // The ground's module (src/groundK.js calls it): many heights a call; and what's laid on it, a road tile's meshes a call
 // (src/roadWork.js): here, so that they read the one copy of the ground a thread has.
+// in: build.cpp (the stream workers') and game.cpp (the page's)
 #include "mem.h"
 #include "ground.h"
 #include "weld.h"
@@ -8,6 +9,8 @@
 static Ground G;
 EX(groundAt) Ground* groundAt() { return &G; }
 EX(groundForget) void groundForget() { G.nch = 0; gI = 1e300; gLast = 0; }
+// all of it out, for another place's (its arrays are the caller's to free: src/groundK.js)
+EX(groundDrop) void groundDrop() { if (Roads* R = G.rs) { hfree(R->jb); hfree(R->jk); hfree(R->js); hfree(R); } for (int q = 0; q < G.nch; q++) if (G.ch[q]) { hfree(G.ch[q]); G.ch[q] = 0; } G.rs = 0; G.N = 0; G.H = G.Hh = G.L = G.t = 0; groundForget(); }
 // d: half, step, hStep, lsize, cst; n: N, hR, cR; the grids (0: none)
 EX(groundSet) void groundSet(const double* d, const i32* n, const float* H, const float* Hh, const float* L, const float* t) { G.half = d[0]; G.step = d[1]; G.hStep = d[2]; G.lsize = d[3]; G.cst = d[4]; G.N = n[0]; G.hR = n[1]; G.cR = n[2]; G.H = H; G.Hh = Hh; G.L = L; G.t = t; G.rs = 0; groundForget(); }
 // the road index; jd: the boxes' numbers (JBox.bb, y; then its polygon, edge heights, points, their heights), jn: theirs

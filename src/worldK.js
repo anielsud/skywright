@@ -40,6 +40,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
+  free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
   get o() { const b = this.E.memory.buffer; return this.buf === b ? this.f : ((this.buf = b), (this.f = new Float64Array(b, this.O, 8))); }
@@ -65,6 +66,6 @@ function start(at) {
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }
 }
-function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at))); k.link = at; if (w.ground) w.ground.kern = k; return k; }
+function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at))); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
 export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) });

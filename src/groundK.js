@@ -1,8 +1,8 @@
 // The ground (ground.js Ground) in compiled code (kern/ground.cpp): many heights a call, bit for bit Ground's own. It keeps
 // its own copy of the grids and the road index (7 MB at Low in New York), put in once, and of the baked layout's chunks
 // that were asked about lately (CHUNKS of them), put in when a call's points are over them.
-import { WASM } from '../vendor/kern/ground.js';
-import { instance, putIn, outOf } from './kernMod.js';
+import { hold, letGo } from './buildK.js';
+import { putIn, outOf } from './kernMod.js';
 
 const CHUNKS = 48; // (chunks held: ~0.5-1 MB each)
 export const GRID = 0, TODAY = 1, MESH = 2, COARSE = 3; // (Ground.sampleGrid, sampleToday, meshH, sampleCoarse)
@@ -12,11 +12,11 @@ export class GroundK {
   // G: a Ground; null from of(): no compiled code here
   static of(G) {
     const k = G.kern; /* (the page's: worldK.js's, with the rest of the world in) */ if (k && k.Hh === G.Hh && k.rs === G.rs && k.cityD === G.cityD && k.H === G.H) return k;
-    const E = instance('ground', WASM); return (G.kern = E ? new GroundK(G, E) : null);
+    k?.free?.(); const E = hold('ground', G); return (G.kern = E ? new GroundK(G, E) : null);
   }
   constructor(G, E) {
     this.G = G; this.E = E; this.H = G.H; this.Hh = G.Hh; this.rs = G.rs; this.cityD = G.cityD; this.slots = []; this.at = new Map(); this.use = 0;
-    if (!G.H) return; const p = (A) => (A ? putIn(E, A) : 0), D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
+    this.P = []; if (!G.H) return; const p = (A) => { if (!A) return 0; const q = putIn(E, A); this.P.push(q); return q; }, D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
     const g = [G.H, G.Hh, D?.L, D?.t].map(p); E.areset();
     E.groundSet(putIn(E, F(G.half, G.step, G.hStep || 1, G.lsize || 1, D?.st || 1), E.aalloc), putIn(E, I(G.N, G.hR || 0, D?.R || 0), E.aalloc), ...g);
     const R = G.rs; if (!R) return;
@@ -26,6 +26,8 @@ export class GroundK {
     const a = [R.seg, R.start, R.ids, R.cs, R.sf, Float64Array.from(jd)].map(p), o = p(Uint8Array.from(jo)), t = p(Int32Array.from(jt)), l = p(Int32Array.from(cl));
     E.roadsSet(putIn(E, F(R.half, R.S, R.cell, R.B), E.aalloc), putIn(E, I(R.nC, (R.jb || []).length, ck.length), E.aalloc), ...a, putIn(E, Int32Array.from(jn), E.aalloc), o, t, putIn(E, Int32Array.from(ck), E.aalloc), l);
   }
+  // its World gone, or its grids changed: its copy of them let go of (a module of its own goes by itself)
+  free() { const { E, G } = this; if (G?.kern === this) G.kern = null; this.at.clear(); this.slots = this.slots.filter(Boolean); if (!letGo('ground', G)) return; for (const s of this.slots) for (const p of s.P) E.hfree(p); E.groundDrop(); for (const p of this.P) E.hfree(p); this.slots = []; this.P = []; }
   // a call's start: the layout's chunks dropped or changed since taken out
   begin() { this.use++; for (const [k, s] of this.at) if (this.G.chunks.get(k) !== s.c) this.out(k, s); }
   // those over a box put in

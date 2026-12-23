@@ -6,36 +6,42 @@
 //  - No objects a point: flat arrays, taken from arenas that are emptied whole (cityNum.h): J a build's, X any other job's (one can come
 //    between a build's two steps), T scratch, K and K2 the city's own.
 //  - A building's box and vertex run are worked out as it's written, while its triangles are in the cache; nothing later goes over them.
+// in: build.cpp
 #include "cityBuild.h"
 
 static constinit Arena X(1 << 20); static uptr outP; static u32 outN;
 static void done(const Out& O) { outP = (uptr)O.p; outN = O.n; }
-EX(out) uptr out_() { return outP; }
-EX(outN) u32 out_n() { return outN; }
-EX(keep) void* keep(u32 n) { return K.get(n + 8); }
-EX(jobRoom) void* job_room(u32 n) { return J.get(n + 8); }
-EX(room) void* room_(u32 n) { return X.get(n + 8); }
-EX(reset) void reset() { X.reset(); T.reset(); }
-EX(jobReset) void job_reset() { J.reset(); T.reset(); }
-EX(work) double* work_() { return &WORK.index; }
+EX(cityOut) uptr cityOut() { return outP; }
+EX(cityOutN) u32 cityOutN() { return outN; }
+EX(cityKeep) void* cityKeep(u32 n) { return K.get(n + 8); }
+EX(cityJob) void* cityJob(u32 n) { return J.get(n + 8); }
+EX(cityRoom) void* cityRoom(u32 n) { return X.get(n + 8); }
+EX(cityReset) void cityReset() { X.reset(); T.reset(); }
+EX(cityJobReset) void cityJobReset() { J.reset(); T.reset(); }
+EX(cityWork) double* cityWork() { return &WORK.index; }
+
+// a build (0) or another job (1) done and its answer copied out: its memory given back, for whoever's job is next
+EX(cityDone) void cityDone(int x) { (x ? X : J).drop(); outP = 0; outN = 0; }
+// the city gone, or another one next: all its memory given back
+EX(cityForget) void cityForget() { Arena* const all[] = {&J, &T, &K, &K2, &RD, &X}; for (Arena* a : all) a->drop(); supL.p = 0; supL.n = supL.cap = 0; supE = 0; supH = 0; supN = supCap = supHn = supHc = 0; ROAD = Roads(); roadsIn = needRoads = lostTile = facFull = false; facN = 0; fill_(&CT, 0, sizeof CT); fill_(&PT, 0, sizeof PT); outP = 0; outN = 0; }
 
 // ---- what the page tells it
 // n lists of colours (at: where each starts, one more: the end), the sines and cosines
-EX(tables) void tables(const int* at, const int* c, const double* rt) { for (int i = 0; i <= NPAL; i++) palAt[i] = at[i]; for (int i = 0; i < at[NPAL]; i++) palC[i] = c[i]; for (int i = 0; i < 52; i++) RT[i] = rt[i]; halfInit(); }
+EX(cityTables) void cityTables(const int* at, const int* c, const double* rt) { for (int i = 0; i <= NPAL; i++) palAt[i] = at[i]; for (int i = 0; i < at[NPAL]; i++) palC[i] = c[i]; for (int i = 0; i < 52; i++) RT[i] = rt[i]; halfInit(); }
 // a: x0 z0 tile q water holeX holeZ minA relLv units hatch tanks stair cut farWalls; t: a tile's i, j, first word, tall and low records; d: 100 m cells
-EX(init) void init(const double* a, const int* t, int nt, const int* d, int nd, const double* m, int nm, const double* p, int np) {
+EX(cityInit) void cityInit(const double* a, const int* t, int nt, const int* d, int nd, const double* m, int nm, const double* p, int np) {
   CT.x0 = a[0]; CT.z0 = a[1]; CT.T = a[2]; CT.q = a[3]; CT.water = a[4]; CT.hx = a[5]; CT.hz = a[6]; CT.minA = a[7]; CT.relLv = ti(a[8]); CT.units = ti(a[9]); CT.hatch = ti(a[10]); CT.tanks = a[11]; CT.stair = a[12]; CT.cut = a[13]; CT.farW = a[14];
   CT.nt = nt; CT.t = mk0<Tile>(K, nt); int i0 = 1 << 30, i1 = -i0, j0 = i0, j1 = -i0; for (int k = 0; k < nt; k++, t += 5) { Tile& q = CT.t[k]; q.i = t[0]; q.j = t[1]; q.off = t[2]; q.nTall = t[3]; q.nLow = t[4]; if (q.i < i0) i0 = q.i; if (q.i > i1) i1 = q.i; if (q.j < j0) j0 = q.j; if (q.j > j1) j1 = q.j; }
   CT.i0 = i0; CT.j0 = j0; CT.ni = nt ? i1 - i0 + 1 : 0; CT.nj = nt ? j1 - j0 + 1 : 0; CT.at = mk<int>(K, CT.ni * CT.nj + 1); fill_(CT.at, 255, CT.ni * CT.nj * 4); for (int k = 0; k < nt; k++) CT.at[(CT.t[k].i - i0) * CT.nj + CT.t[k].j - j0] = k;
   i0 = j0 = 1 << 30; i1 = j1 = -i0; for (int k = 0; k < nd; k++) { const int *q = d + k * 3; if (q[0] < i0) i0 = q[0]; if (q[0] > i1) i1 = q[0]; if (q[1] < j0) j0 = q[1]; if (q[1] > j1) j1 = q[1]; } CT.d0 = i0; CT.e0 = j0; CT.dn = nd ? i1 - i0 + 1 : 0; CT.dm = nd ? j1 - j0 + 1 : 0; CT.dens = mk0<u16>(K, CT.dn * CT.dm + 1); for (int k = 0; k < nd; k++) CT.dens[(d[k * 3] - i0) * CT.dm + d[k * 3 + 1] - j0] = d[k * 3 + 2];
   CT.nm = nm; CT.m = mk<Mast>(K, nm + 1); for (int k = 0; k < nm; k++) CT.m[k] = {m[k * 4], m[k * 4 + 1], m[k * 4 + 2], m[k * 4 + 3] != 0}; CT.np = np; CT.p = mk<Pad>(K, np + 1); for (int k = 0; k < np; k++) CT.p[k] = {p[k * 2], p[k * 2 + 1]};
 }
-EX(records) void records(int i, const u16* p, u32 n) { CT.t[i].rec = p; CT.t[i].len = n; }
-EX(programs) int programs(const double* o, int n) { for (int i = 0; i < n; i++) facade(o + i * FN); return facN; }
-EX(streets) void* streets(int n) { RD.reset(); return mk<double>(RD, n * 10 + 1); }
-EX(streetsIn) void streets_in(double* s, int n, double set) { indexSegs(RD, ROAD, s, n, set); roadsIn = true; }
-EX(noStreets) void no_streets() { ROAD = Roads(); roadsIn = false; }
-EX(patch) void patch(const double* p, int on, int ly) { PT.on = on; PT.lyOn = ly; if (on) { PT.x = p[0]; PT.z = p[1]; PT.cs = p[2]; PT.sn = p[3]; for (int k = 0; k < 4; k++) PT.F[k] = p[4 + k]; } }
+EX(cityRecords) void cityRecords(int i, const u16* p, u32 n) { CT.t[i].rec = p; CT.t[i].len = n; }
+EX(cityPrograms) int cityPrograms(const double* o, int n) { for (int i = 0; i < n; i++) facade(o + i * FN); return facN; }
+EX(cityStreets) void* cityStreets(int n) { RD.reset(); return mk<double>(RD, n * 10 + 1); }
+EX(cityStreetsIn) void cityStreetsIn(double* s, int n, double set) { indexSegs(RD, ROAD, s, n, set); roadsIn = true; }
+EX(cityNoStreets) void cityNoStreets() { ROAD = Roads(); roadsIn = false; }
+EX(cityPatch) void cityPatch(const double* p, int on, int ly) { PT.on = on; PT.lyOn = ly; if (on) { PT.x = p[0]; PT.z = p[1]; PT.cs = p[2]; PT.sn = p[3]; for (int k = 0; k < 4; k++) PT.F[k] = p[4 + k]; } }
 
 // ---- a job's first step: every footprint; the points whose ground it needs (lyPts: the layout's, wpPts: the World's)
 static void begin(bool tall) { jobTall = tall; needRoads = lostTile = facFull = false; missOrd = -1; ST = Stats(); fill_(&RC, 0, sizeof RC); for (int i = 0; i < NRS; i++) RSr[i] = 0; WORK.index = WORK.tests = WORK.cells = WORK.verts = 0; nItems = nLy = nWp = 0; lyP = wpP = 0; }
@@ -43,22 +49,22 @@ static void points() { u32 a = 0, b = 0; for (u32 i = 0; i < nItems; i++) { Item
   for (u32 i = 0; i < nItems; i++) { Item& I = items[i]; if (!I.F.ok || footArea(I.F) < 6) continue; const u32 n = I.F.P.n; if (PT.lyOn && !I.tp) { I.ly = nLy; cp_(lyP + nLy * 2, I.F.P.p, n * 16); nLy += n; } if (I.F.np) { I.wp = nWp; cp_(wpP + nWp * 2, I.F.P.p, n * 16); nWp += n; } } }
 // 0 done, 1 it needs the street lines, 2 a tile's records weren't sent, 3 the facade programs' table is full
 static int state() { return needRoads ? 1 : lostTile ? 2 : facFull ? 3 : 0; }
-EX(footLow) int foot_low(int tile, u32 o) {
+EX(cityFootLow) int cityFootLow(int tile, u32 o) {
   begin(false); Tile& t = CT.t[tile]; jobTile = &t; jobMid = tileMid(t); if (!t.rec) { lostTile = true; return 2; } items = mk<Item>(J, t.nLow + 1);
   for (int r = 0; r < t.nLow; r++) { Item& I = items[nItems]; I = Item(); I.tile = tile; readRec(J, t, o, I.R); o = I.R.next; if (skipped(I.R.P)) continue; if (CT.minA && ab(area(I.R.P)) < CT.minA) break; I.ck = cellKey(I.R.P, 500, &t); footprint(I); nItems++; if (needRoads) return 1; }
   points(); return state();
 }
 // recs: per record its first word, its tile, its place in city.bin's order, where its tape starts in tapes (< 0: none), its height
-EX(footTall) int foot_tall(const double* recs, int n, const double* tapes, double cx, double cz) {
+EX(cityFootTall) int cityFootTall(const double* recs, int n, const double* tapes, double cx, double cz) {
   begin(true); jobTile = 0; jobMid = {cx, cz}; items = mk<Item>(J, n + 1);
   for (int r = 0; r < n; r++, recs += 5) { Item& I = items[nItems]; I = Item(); I.tile = ti(recs[1]); const Tile& t = CT.t[I.tile]; if (!t.rec) { lostTile = true; return 2; } I.top = recs[4]; I.tp = recs[3] >= 0 ? tapeOf(tapes + (u32)recs[3]) : 0; readRec(J, t, (u32)recs[0], I.R); if (skipped(I.R.P)) continue; I.ck = cellKey(I.R.P, 500, 0); footprint(I); nItems++; if (needRoads) { missOrd = ti(recs[2]); return 1; } }
   points(); return state();
 }
-EX(lyN) u32 ly_n() { return nLy; }
-EX(wpN) u32 wp_n() { return nWp; }
-EX(lyPts) double* ly_pts() { return lyP; }
-EX(wpPts) double* wp_pts() { return wpP; }
-EX(missed) int missed() { return missOrd; }
+EX(cityLyN) u32 cityLyN() { return nLy; }
+EX(cityWpN) u32 cityWpN() { return nWp; }
+EX(cityLyPts) double* cityLyPts() { return lyP; }
+EX(cityWpPts) double* cityWpPts() { return wpP; }
+EX(cityMissed) int cityMissed() { return missOrd; }
 
 // ---- its second: all of it built. ly, wp: those points' heights (NaN: none there)
 static void kindOut(Arena& A, Out& O, const Furn& a, const Furn* b) {
@@ -78,7 +84,7 @@ template <class X_> static void cellOut(Out& O, const W& M, double ck, const Vec
   O.ta(I, ni); O.yes(cutCells(M.atl, n)); double d[6]; boxOut(boxV6(M.pos, 0, n), d); O.nums(d, 6); double* oc = mk<double>(J, 96); const B6 b = boxI6(M.pos, I, ni); O.ta(oc, binsK(M.pos, I, ni, 4, b, oc) * 6); O.ta(rd.p, rd.n); if (M.cut) O.objn(k_rd, M.cutN, NCUT); else O.tag(NULL_);
 }
 struct LowCell { double ck; W M; Vec<double> rd; };
-EX(build) int build(const double* ly, const double* wp) {
+EX(cityBuild) int cityBuild(const double* ly, const double* wp) {
   lyH = ly; wpH = wp; const int fac0 = facN; Out ops(J), occ(J), O(J); ops.room(1 << 14); occ.room(1 << 12); O.room(1 << 12); OP = &ops; OC = &occ; nOps = nOcc = 0; nMasks = nTileS = 0; nPads = 0; Vec<double> cv(J), mv(J), pv(J), wv(J), dv(J); cols = &cv; missV = &mv; passV = &pv; crownV = &wv; padsV = &dv; fill_(maskAt, 0, sizeof maskAt); ops.head(ARR, 0); occ.head(ARR, 0);
   u8* wasDone = mk<u8>(J, CT.nm + 1); for (int i = 0; i < CT.nm; i++) wasDone[i] = CT.m[i].done; FurnW fw; fw.c = jobMid; fw.box.init(J); fw.tank.init(J); Bld B; B.fw = &fw; int at[8]; O.head(OBJ, k_job);
   if (!jobTall) {
@@ -101,11 +107,11 @@ failed: for (int i = 0; i < CT.nm; i++) CT.m[i].done = wasDone[i]; facN = fac0; 
 
 // ---- far copies, relief, the far skyline: none needs the city's records
 static Out* xo;
-EX(xBegin) void x_begin(int n) { xo = new (X.get(sizeof(Out))) Out(X); xo->room(1 << 12); xo->head(ARR, n); for (int i = 0; i < NRS; i++) RSr[i] = 0; }
-EX(xEnd) const double* x_end() { done(*xo); return RSr; }
-EX(far) void far_(const float* prm, const int* rings, const i16* pts, const u8* str, const int* edges, const void* I, int w, const int* recs, int nr, int ci, double cx, double cz, u32 size, u32 b0, int up) { const Pack K_ = {(float*)prm, (int*)rings, (i16*)pts, (u8*)str, (int*)edges, 0}; farJob(X, *xo, K_, I, w, recs, nr, ci, cx, cz, size, b0, up); }
+EX(cityXBegin) void cityXBegin(int n) { xo = new (X.get(sizeof(Out))) Out(X); xo->room(1 << 12); xo->head(ARR, n); for (int i = 0; i < NRS; i++) RSr[i] = 0; }
+EX(cityXEnd) const double* cityXEnd() { done(*xo); return RSr; }
+EX(cityFar) void cityFar(const float* prm, const int* rings, const i16* pts, const u8* str, const int* edges, const void* I, int w, const int* recs, int nr, int ci, double cx, double cz, u32 size, u32 b0, int up) { const Pack K_ = {(float*)prm, (int*)rings, (i16*)pts, (u8*)str, (int*)edges, 0}; farJob(X, *xo, K_, I, w, recs, nr, ci, cx, cz, size, b0, up); }
 template <class X_> static void* reliefIdx(const W& M, u32 ni, u32 np) { X_ *I = mk<X_>(X, ni + 8), *P = I, *C = I + np; for (int k = 1; k < 4; k++) { const u32 *L = M.L[k].p, n = M.L[k].n, p = plainN(M.atl, L, n); splitTo(M.atl, L, n, 0, P, C); P += p; C += n - p; } return I; }
-EX(relief) void relief(double x, double z, const double* rd, const u8* lvs, int n, int fe, int signs, int max) {
+EX(cityRelief) void cityRelief(double x, double z, const double* rd, const u8* lvs, int n, int fe, int signs, int max) {
   Out& O = *xo; W M; M.init(X, x, z, 1024, false); Furn a, b; a.init(X); b.init(X); Vec<double> sg(X), at(X); Relief R; R.M = &M; R.fe = fe ? &a : 0; R.fe3 = fe ? &b : 0; R.ox = x; R.oz = z; R.detLv = max; R.signs = signs ? &sg : 0;
   for (int i = 0; i < n; i++) { const u32 v0 = M.n; R.build(rd, lvs[i]); if (M.n > v0) { at.push(i); at.push(v0); at.push(M.n - v0); } rd += DH + 3 * ti(rd[D_n]) + 7 * ti(rd[D_tanks]); }
   const u32 nv = M.n, ni = M.L[1].n + M.L[2].n + M.L[3].n; u32 np = 0; for (int k = 1; k < 4; k++) np += plainN(M.atl, M.L[k].p, M.L[k].n); const bool wide = nv > 65535; void* I = wide ? reliefIdx<u32>(M, ni, np) : reliefIdx<u16>(M, ni, np); const double re[4] = {0, (double)M.L[1].n, (double)M.L[1].n + M.L[2].n, (double)ni}; const B6 bx = boxV6(M.pos, 0, nv); double d[6]; boxOut(bx, d);
