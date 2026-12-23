@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.447.0', items: [
+    "If part of the game doesn't download the first time, it now tries again by itself.",
+  ] },
   { v: '1.446.0', items: [
     "The graphics test in Settings now checks each big part of the world by itself.",
   ] },
