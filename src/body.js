@@ -35,7 +35,7 @@ export const bodyReady = (async () => {
       targets = Object.fromEntries(meta.targets.map((t, k) => [t.name, { d: new Int8Array(tb, k * per, per), s: t.scale }]));
     } catch (e) { console.warn('body targets unavailable: one body shape for everyone', e); }
     BODY = { id: 'base', n, pos, idx, bi, bw, eye, bones, byName, jn, jpos, joints: meta.joints, targets };
-  } catch (e) { console.warn('body mesh unavailable, procedural crew instead', e); }
+  } catch (e) { console.warn('body mesh unavailable: seats with their controls only', e); }
   return BODY;
 })();
 export const body = () => BODY;
@@ -65,7 +65,7 @@ export function person(p) {
 }
 
 // source bone -> rig segment
-function segmentOf(name) {
+export function segmentOf(name) {
   const side = name.endsWith('.R') ? 'R' : name.endsWith('.L') ? 'L' : '';
   if (/^(root|pelvis)/.test(name) || name === 'spine05') return 'hips';
   if (/^(spine0[1-4]|clavicle|shoulder01|breast)/.test(name)) return 'spine';
@@ -79,7 +79,7 @@ function segmentOf(name) {
 }
 
 // A frame: origin o, +Y along `dir`, +Z = -front (the rig's bones look down local -Z), as a matrix
-function frame(o, dir, front) {
+export function frame(o, dir, front) {
   const y = dir.clone().normalize(), z = front.clone().negate(); z.addScaledVector(y, -z.dot(y)).normalize();
   const x = new THREE.Vector3().crossVectors(y, z).normalize(); z.crossVectors(x, y);
   return new THREE.Matrix4().makeBasis(x, y, z).setPosition(o);
@@ -185,31 +185,15 @@ export function armRest(S = BODY, scale = 1.07) {
   restCache.set(key, out); return out;
 }
 
-// The torso's surface in its rig bones' local frames (as poseBody places it): { hips: [Vector3], spine: [Vector3] }.
-// The rig uses it to sit the body in a seat: the buttocks on the cushion, the back against the seat back.
-const torsoCache = new Map();
-export function torsoPoints(DIM, SP = null, S = BODY, scale = 1.07) {
-  if (!S) return null; const key = S.id + '|' + scale + '|' + DIM.spine + '|' + (SP ? SP.key : ''); if (torsoCache.has(key)) return torsoCache.get(key); if (torsoCache.size > 60) torsoCache.clear();
-  const { bones: SB, byName: N } = S, J = (n) => SB[N[n]].h.clone().multiplyScalar(scale), FRONT = V(0, 0, -1);
-  const hipC = J('upperleg01.L').add(J('upperleg01.R')).multiplyScalar(0.5), neckB = J('neck01'), up = neckB.clone().sub(hipC);
-  const Lh = frame(hipC, up, FRONT).invert();
-  const Ls = new THREE.Matrix4().makeScale(1, DIM.spine / (up.length() - 0.03), 1).multiply(frame(hipC.clone().add(V(0, 0.03, 0)), up, FRONT).invert());
-  const segOf = SB.map((b) => segmentOf(b.name)), out = { hips: [], spine: [] };
-  for (let i = 0; i < S.n; i++) {
-    let wh = 0, ws = 0; for (let k = 0; k < 4; k++) { const w = S.bw[i * 4 + k], g = segOf[S.bi[i * 4 + k]]; if (g === 'hips') wh += w; else if (g === 'spine') ws += w; }
-    if (wh + ws < 200) continue; // (mostly torso)
-    const v = V(S.pos[i * 3], S.pos[i * 3 + 1], S.pos[i * 3 + 2]).multiplyScalar(scale);
-    if (wh >= ws) out.hips.push(v.applyMatrix4(Lh)); else { const bm = SP && SP.boneM[S.bi[i * 4]]; if (bm) v.applyMatrix4(bm); out.spine.push(v.applyMatrix4(Ls)); }
-  }
-  torsoCache.set(key, out); return out;
-}
-
-// rig: { p: [Vector3], q: [Quaternion], B: bone ids, DIM }. Returns { pos, nrm, skinIndex, skinWeight, seg (per vertex
-// rig segment name), along (0..1 along its segment), eye, index, head: { centre, radii } (head-bone local) }.
+// Which part of the body a point is (the numbers kern/cloth.h knows them by: the left one of a pair is odd)
+export const PARTS = ['hips', '', 'spine', '', 'head', '', 'uArmR', 'uArmL', 'fArmR', 'fArmL', 'handR', 'handL', 'thighR', 'thighL', 'shinR', 'shinL', 'footR', 'footL'];
+const P_SPINE = 2, P_HEAD = 4, P_THIGH = 12;
+// rig: { p: [Vector3], q: [Quaternion], B: bone ids, DIM }. Returns { pos, skinIndex, skinWeight, part (per vertex: PARTS),
+// along (0..1 along it), eye, index, rest (the mesh standing, unscaled), head: { centre, radii } (head-bone local) }.
 export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, back: 0.125 } } = {}) {
   const S = rig.body || BODY; if (!S) return null;
   const { bones: SB, byName: N } = S, { B, DIM } = rig, J = (n, end = 'h') => SB[N[n]][end].clone().multiplyScalar(scale);
-  const FRONT = V(0, 0, -1), UP = V(0, 1, 0), HM = handModel(S, scale);
+  const FRONT = V(0, 0, -1), HM = handModel(S, scale);
   const rigM = (i, at = null) => new THREE.Matrix4().compose(at || rig.p[i], rig.q[i], V(1, 1, 1));
   // segment frames in the source, the rig bone each goes to, and its length there
   const hipC = J('upperleg01.L').add(J('upperleg01.R')).multiplyScalar(0.5), neckB = J('neck01');
@@ -295,8 +279,8 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
     SB.forEach((b, i) => { if (b.name.endsWith('.' + s) && /^(foot|toe)/.test(b.name)) boneM[i] = boneM[i] ? Ms.clone().multiply(boneM[i]) : Ms.clone(); });
   }
   // blend
-  const n = S.n, pos = new Float32Array(n * 3), seg = new Array(n), along = new Float32Array(n), skI = new Uint16Array(n * 4), skW = new Float32Array(n * 4);
-  const segOfBone = SB.map((b) => (rig.feet && /^(foot|toe)/.test(b.name) ? segs['foot' + b.name.slice(-1)] : segs[segmentOf(b.name)]) || segs.spine), v = V(), acc = V(), tmp = V();
+  const n = S.n;
+  const segOfBone = SB.map((b) => (rig.feet && /^(foot|toe)/.test(b.name) ? segs['foot' + b.name.slice(-1)] : segs[segmentOf(b.name)]) || segs.spine), tmp = V();
   // The finger joints blend as dual quaternions (rigid transforms blended without the collapse linear blending gives
   // at a strongly bent knuckle); the rig segments then blend linearly as before.
   const toDQ = (M) => { const q = new THREE.Quaternion(), t = V(); M.decompose(t, q, V());
@@ -306,13 +290,6 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
   // quaternions too (elbows and knees keep their volume instead of folding in); a stretched segment falls back to linear
   const rigid = Object.values(segs).every((g) => !g.len || Math.abs(g.len[1] / g.len[0] - 1) < 1e-3);
   for (const g of Object.values(segs)) g.dq = toDQ(g.M);
-  const ID = [0, 0, 0, 1, 0, 0, 0, 0], bl = new Float64Array(8);
-  const dqApply = (p) => { // p <- blended dual quaternion applied to p
-    const n2 = Math.hypot(bl[0], bl[1], bl[2], bl[3]); for (let k = 0; k < 8; k++) bl[k] /= n2;
-    const [x, y, z, w, dx, dy, dz, dw] = bl, q = new THREE.Quaternion(x, y, z, w);
-    const tx = 2 * (-dw * x + dx * w - dy * z + dz * y), ty = 2 * (-dw * y + dx * z + dy * w - dz * x), tz = 2 * (-dw * z - dx * y + dy * x + dz * w);
-    p.applyQuaternion(q).add(V(tx, ty, tz));
-  };
   // The knees: MakeHuman's weights there are uneven front to back (the kneecap goes mostly with the thigh), so a knee
   // bent past a right angle juts its kneecap past the shin in a sharp corner. Near each knee (the leg's vertices within
   // 12 cm of it) the thigh / shin split is redrawn by distance across the joint, along the bisector of the thigh's and
@@ -320,54 +297,9 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
   // so the blended transform turns the knee round its joint smoothly (a rounded kneecap).
   const KR = 0.045, knees = ['R', 'L'].map((s) => { const hp = J('upperleg01.' + s), kn = J('lowerleg01.' + s), an = J('foot.' + s);
     return { th: segs['thigh' + s], sh: segs['shin' + s], kn, a: kn.clone().sub(hp).normalize().add(an.clone().sub(kn).normalize()).normalize() }; });
-  const sstepK = (x) => { const t = Math.min(1, Math.max(0, (x + KR) / (2 * KR))); return t * t * (3 - 2 * t); };
-  const kneeW = (pv, list) => { // list: [[segment, weight]], adjusted in place for a vertex near a knee
-    for (const K of knees) {
-      let wt = 0; for (const e of list) if (e[0] === K.th || e[0] === K.sh) wt += e[1]; if (wt <= 0) continue;
-      const d = pv.clone().sub(K.kn); if (d.length() > 0.12) continue;
-      const fs = sstepK(d.dot(K.a)); const rest = list.filter((e) => e[0] !== K.th && e[0] !== K.sh);
-      list.length = 0; list.push(...rest, [K.th, wt * (1 - fs)], [K.sh, wt * fs]); return;
-    }
-  };
   const list0 = Object.values(segs), rec = new Map(list0.map((g) => [g, { dq: g.dq, M: g.M, src: g.src.clone().invert(), len: g.len, bone: g.bone, as: null }])); for (const [g, r] of rec) if (g.as) r.as = rec.get(g.as);
-  const K = poseK({ S, scale, KR, dq, segs: [...rec.values()], segOf: segOfBone.map((g) => rec.get(g)), knees: knees.map((q) => ({ kn: q.kn, a: q.a, th: rec.get(q.th), sh: rec.get(q.sh) })), rigid, spine: rec.get(segs.spine) }); /* (compiled: figureK.js; below, its JavaScript) */
-  if (K) { pos.set(K.pos); along.set(K.along); skI.set(K.skinIndex); skW.set(K.skinWeight); for (let i = 0; i < n; i++) seg[i] = list0[K.segI[i]].key; }
-  else for (let i = 0; i < n; i++) {
-    v.set(S.pos[i * 3], S.pos[i * 3 + 1], S.pos[i * 3 + 2]).multiplyScalar(scale); acc.set(0, 0, 0);
-    let anyF = false; for (let k = 0; k < 4; k++) if (S.bw[i * 4 + k] && dq[S.bi[i * 4 + k]]) anyF = true;
-    if (anyF) {
-      bl.fill(0); let ref = null;
-      for (let k = 0; k < 4; k++) { const w = S.bw[i * 4 + k] / 255; if (w <= 0) continue; const d = dq[S.bi[i * 4 + k]] || ID;
-        if (!ref) ref = d; const sg = (d[0] * ref[0] + d[1] * ref[1] + d[2] * ref[2] + d[3] * ref[3]) < 0 ? -w : w; for (let j = 0; j < 8; j++) bl[j] += d[j] * sg; }
-      dqApply(v);
-    }
-    if (rigid) {
-      bl.fill(0); let ref = null; const wsum2 = {}; let best2 = null, bw2 = -1;
-      const list = []; for (let k = 0; k < 4; k++) { const w = S.bw[i * 4 + k] / 255; if (w > 0) list.push([segOfBone[S.bi[i * 4 + k]], w]); }
-      kneeW(v, list); // (the source position: the knee's split is drawn in the rest pose)
-      for (const [g, w] of list) { if (w <= 0) continue; const d = g.dq;
-        if (!ref) ref = d; const sg = (d[0] * ref[0] + d[1] * ref[1] + d[2] * ref[2] + d[3] * ref[3]) < 0 ? -w : w; for (let j = 0; j < 8; j++) bl[j] += d[j] * sg;
-        wsum2[g.bone] = (wsum2[g.bone] || 0) + w; if (wsum2[g.bone] > bw2) { bw2 = wsum2[g.bone]; best2 = g; } }
-      const pv = v.clone(); dqApply(pv); acc.copy(pv);
-      pos[i * 3] = acc.x; pos[i * 3 + 1] = acc.y; pos[i * 3 + 2] = acc.z;
-      const g2 = best2?.as || best2; seg[i] = g2 ? g2.key : 'spine'; if (g2 && g2.len) { const local = v.clone().applyMatrix4(g2.src.clone().invert()); along[i] = local.y / g2.len[0]; }
-      const ent = Object.entries(wsum2).sort((a, b) => b[1] - a[1]).slice(0, 4), tot = ent.reduce((s2, e) => s2 + e[1], 0) || 1;
-      ent.forEach(([bn, w], k) => { skI[i * 4 + k] = +bn; skW[i * 4 + k] = w / tot; });
-      continue;
-    }
-    const wsum = {}; let best = null, bw = -1;
-    for (let k = 0; k < 4; k++) {
-      const w = S.bw[i * 4 + k] / 255; if (w <= 0) continue;
-      const b = S.bi[i * 4 + k], g = segOfBone[b];
-      tmp.copy(v).applyMatrix4(g.M); acc.addScaledVector(tmp, w);
-      wsum[g.bone] = (wsum[g.bone] || 0) + w; const gw = (wsum[g.bone]); if (gw > bw) { bw = gw; best = g; }
-    }
-    pos[i * 3] = acc.x; pos[i * 3 + 1] = acc.y; pos[i * 3 + 2] = acc.z;
-    const gb = best?.as || best; seg[i] = gb ? gb.key : 'spine';
-    if (gb && gb.len) { const local = v.clone().applyMatrix4(gb.src.clone().invert()); along[i] = local.y / gb.len[0]; }
-    const ent = Object.entries(wsum).sort((a, b) => b[1] - a[1]).slice(0, 4), tot = ent.reduce((s, e) => s + e[1], 0) || 1;
-    ent.forEach(([bn, w], k) => { skI[i * 4 + k] = +bn; skW[i * 4 + k] = w / tot; });
-  }
+  const K = poseK({ S, scale, KR, dq, segs: [...rec.values()], segOf: segOfBone.map((g) => rec.get(g)), knees: knees.map((q) => ({ kn: q.kn, a: q.a, th: rec.get(q.th), sh: rec.get(q.sh) })), rigid, spine: rec.get(segs.spine) }); /* (kern/figure.cpp) */
+  const { pos, along, skinIndex: skI, skinWeight: skW } = K, code = list0.map((g) => PARTS.indexOf(g.key)), part = K.segI.map((g) => code[g]);
   // contact with the seat: the rig's hip point sits on the cushion (procedural figures' pelvis reached 9 cm under it).
   // Flesh below the cushion flattens onto it, and (seated in a chair) the back flattens against the seat back, the
   // way a real body squashes into a seat instead of passing through it. Only flesh over the seat (seat.over(x, z), when
@@ -377,16 +309,16 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
   if (seat) {
     const sp = rig.p[B.spine], sinv = new THREE.Matrix4().compose(sp, rig.q[B.spine], V(1, 1, 1)).invert(), sM = new THREE.Matrix4().compose(sp, rig.q[B.spine], V(1, 1, 1));
     for (let i = 0; i < n; i++) {
-      const g = seg[i]; if (!(g === 'hips' || g === 'spine' || g.startsWith('thigh'))) continue;
-      if (g !== 'spine' && pos[i * 3 + 1] < seat.y && (!seat.over || seat.over(pos[i * 3], pos[i * 3 + 2]))) { const d = seat.y - pos[i * 3 + 1], d2 = squash(d); pos[i * 3 + 1] = seat.y - d2; if (g.startsWith('thigh')) pos[i * 3 + 2] -= (d - d2) * 0.12; }
-      if (seat.back != null && (g === 'spine' || g === 'hips')) { tmp.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).applyMatrix4(sinv); if (tmp.z > seat.back && tmp.y > -0.05) { tmp.z = seat.back + (tmp.z - seat.back) * 0.15; tmp.applyMatrix4(sM); pos[i * 3] = tmp.x; pos[i * 3 + 1] = tmp.y; pos[i * 3 + 2] = tmp.z; } }
+      const g = part[i], th = (g & ~1) === P_THIGH; if (!(g <= P_SPINE || th)) continue;
+      if (g !== P_SPINE && pos[i * 3 + 1] < seat.y && (!seat.over || seat.over(pos[i * 3], pos[i * 3 + 2]))) { const d = seat.y - pos[i * 3 + 1], d2 = squash(d); pos[i * 3 + 1] = seat.y - d2; if (th) pos[i * 3 + 2] -= (d - d2) * 0.12; }
+      if (seat.back != null && !th) { tmp.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).applyMatrix4(sinv); if (tmp.z > seat.back && tmp.y > -0.05) { tmp.z = seat.back + (tmp.z - seat.back) * 0.15; tmp.applyMatrix4(sM); pos[i * 3] = tmp.x; pos[i * 3 + 1] = tmp.y; pos[i * 3 + 2] = tmp.z; } }
     }
   }
   // the head, in head-bone space (for hair, helmets and caps)
   const hinv = rigM(B.head).invert(), hb = new THREE.Box3();
-  for (let i = 0; i < n; i++) if (seg[i] === 'head') { tmp.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).applyMatrix4(hinv); if (tmp.y > 0.06) hb.expandByPoint(tmp); }
+  for (let i = 0; i < n; i++) if (part[i] === P_HEAD) { tmp.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).applyMatrix4(hinv); if (tmp.y > 0.06) hb.expandByPoint(tmp); }
   const centre = hb.getCenter(V()), radii = hb.getSize(V()).multiplyScalar(0.5);
-  return { pos, skinIndex: skI, skinWeight: skW, seg, along, eye: S.eye, index: S.idx, head: { centre, radii } };
+  return { pos, skinIndex: skI, skinWeight: skW, part, along, eye: S.eye, index: S.idx, rest: S.pos, head: { centre, radii } };
 }
 
 // The head's size, measured from the mesh: the box round the head's vertices above the jaw (more than 6 cm up the head

@@ -17,7 +17,7 @@ import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
 import { stepping } from '../../src/stepClock.js';
 
-export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'src/body.js', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
 const PLACES = ['nyc', 'canyon', 'islands'];
 export function cases() {
   return [

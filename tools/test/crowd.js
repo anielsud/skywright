@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/ragdoll.js', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'src/body.js', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
+export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/ragdoll.js', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
 export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }, { id: 'ragdoll', kind: 'ragdoll', cost: 4 }, { id: 'nyc knocked over', kind: 'knock', world: 'nyc', cost: 8 }]; }
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
