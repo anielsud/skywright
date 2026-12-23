@@ -1,27 +1,11 @@
-// The far city (#493): every building of a real city drawn past the reach of its detailed buildings (realCity.js), so
-// the whole city stands to the horizon on every tier, from a baked file (tools/bake/farcity.mjs: farcity.bin.gz):
-//  - boxes: each building a box (its footprint's min-area rectangle, ground to top), merged per city.bin tile (1 km),
-//    in classes by height (low | tall < 35 | 35-70 | 70-150 | >= 150 m), so what a tile draws is one draw range: from
-//    after its low buildings once its low tile is built (CityScenery's t.low), up to the height level its tall group
-//    already draws (realCity.js update: tallFrom). Nothing is drawn twice, nothing left out.
-//  - relief: past RELIEF_D, a group of G x G tiles' low buildings drawn as the city's 2.5D relief (cells of RES m: the
-//    highest building's top in each, tops of one height merged into rectangles, walls between), coarser past MID_D,
-//    once none of its tiles has its low buildings built (otherwise its tiles draw their boxes, made before the relief
-//    gives way); its tall buildings then boxes per tall group, the classes below what that group draws (one range).
-//    Levels with the tall buildings below 35, 70 and 150 m in them too (FAR_CITY.C), each drawn where the tall group
-//    draws only what's above (boxes then only for the classes between, if any: #498, mid-rise boxes were most of the
-//    layer's triangles).
-// One flat-shaded program (Lambert, normals from the screen derivatives, vertex colours, the fog as every material has it:
-// shaders.js installFog), no shadows. Meshes made a few at a time, nearest first, within the frame's share; freed again far away.
+// Test reference: the far city before kern/horizon.h (src/farCity.js): its meshes and what draws what, as it was in JavaScript, its
+// records' arrays three numbers a vertex. (geo: tools/test/farcity.js's checks of the faces, on three's geometries)
 import * as THREE from 'three';
-import { FOG, LEAN_U } from './shaders.js';
-import { freeze } from './freeze.js';
-import { cityMatrix, posBox, boxToWorld } from './cityDraw.js';
-import { openWords } from './gunzip.js';
+import { FAR_CITY } from '../../../src/farCity.js';
+import { cityMatrix, posBox, boxToWorld } from '../../../src/cityDraw.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area
-export const FAR_CITY = { G: 2, RES: [31.25, 62.5, 62.5, 31.25, 62.5], HQ: [3, 6, 6, 3, 6], C: [1, 1, 4, 2, 3], FILL: 0.75 }; // (levels: the classes below C in cells of RES m: 0 fine and 1 coarse, the low buildings; 2 coarse, all below 150 m; 3 fine below 35 m; 4 coarse below 70 m)
 // (m) relief past this from a group's square (else boxes); its coarser levels past MID_D; boxes made ahead within
 // RELIEF_D + AHEAD, freed past RELIEF_D + FREE; the fine levels' meshes freed past MID_D + FREE
 const RELIEF_D = { low: 1600, medium: 1900, high: 3200, ultra: 3600 }, MID_D = { low: 3000, medium: 3300, high: 5000, ultra: 5500 };
@@ -32,32 +16,6 @@ export const FAR_K = { wall: 0.25, roof: 0.45 };
 // Settings > Whole city to the horizon (main.js): off, none of it drawn or made
 export const FAR_ON = { on: true };
 const BOX_I = 30, Q = 8; // (indices a box; position units a metre)
-
-let _mat = null;
-export function farCityMaterial() {
-  if (_mat) return _mat;
-  const m = (_mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG, LEAN_U); // (the fog: shaders.js installFog's chunks, per vertex at Low)
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 farRoof; varying vec3 vRoof;').replace('#include <color_vertex>', '#include <color_vertex>\nvRoof = farRoof;');
-    // (a face looking up takes the roof's colour: a box's corners are shared by its walls and its roof, BoxBuild)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK; varying vec3 vRoof;')
-      .replace('#include <color_fragment>', 'vec3 fUp = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));\ndiffuseColor.rgb *= dot(fUp, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) > 0.5 ? vRoof : vColor;')
-      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.x * uLeanSky; // (the sky light, as the lean buildings have it)');
-  };
-  m.customProgramCacheKey = () => 'farCity2';
-  return m;
-}
-
-// farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
-export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
-// a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
-export async function loadFarCity(id) {
-  try {
-    const r = await fetch(`assets/real/${id}/farcity.bin.gz`); if (!r.ok) return null;
-    return await decodeFarCity(await r.arrayBuffer());
-  } catch (e) { console.warn('[farCity]', e); return null; }
-}
 
 const un565 = (c, k, out, o) => { c &= 0xffff; out[o] = Math.min(255, Math.round((((c >> 11) & 31) / 31) * k * 255)); out[o + 1] = Math.min(255, Math.round((((c >> 5) & 63) / 63) * k * 255)); out[o + 2] = Math.min(255, Math.round(((c & 31) / 31) * k * 255)); };
 // (Rf: the roofs' colours, a box's corners being its walls' and its roof's; none: the colour is the roof's too, one attribute)
@@ -169,7 +127,6 @@ export class FarCity {
     // (New mode, #642 P2b: no three material or group; its meshes are render core records in the city's, cityDraw.js,
     // drawn by src/gfx/layers/buildings.js as the layer 'farCity', shown by FAR_ON)
     if (this.core) { this.mat = null; this.group = { visible: true, position: { y: 0 }, updateMatrix() {}, updateMatrixWorld() {} }; } /* (World.highHide sinks it from high up: the layer reads its y) */
-    else { this.mat = farCityMaterial(); this.group = new THREE.Group(); this.group.name = 'farCity'; (city.w?.group ?? city.group).add(this.group); freeze(this.group, true); } // (under the World's group: its own owner in gpu_bench, apart from the near buildings)
     const gs = (this.gs = FAR_CITY.G * H.tile), G = FAR_CITY.G;
     this.tiles = H.tiles.map((t) => ({ t, cx: H.x0 + (t[0] + 0.5) * H.tile, cz: H.z0 + (t[1] + 0.5) * H.tile, ct: city.tiles.get(t[0] + ',' + t[1]), m: null, from: -1, to: -1, rk: Math.floor(t[0] / G) + ',' + Math.floor(t[1] / G), gk: (t[0] >> 1) + ',' + (t[1] >> 1) }));
     // relief groups: { gi, gj, rg: per level, m: per level (undefined: not made, false: being made, null: none), rests:
@@ -188,7 +145,7 @@ export class FarCity {
   }
   mesh(g, x, z) {
     if (g.raw) { // New mode: a core record (layout far), its draw range and fields as update reads them off a mesh (geometry: drawRange, index.count, userData.fo)
-      const mx = cityMatrix(x, z, 1 / Q), b = posBox(g.P, g.nv), geo = this.core.geo(g.nv, { position: g.P, color: g.Cl, roof: g.Rf }, g.nv > 65535 || g.I.BYTES_PER_ELEMENT === 4 ? Uint32Array.from(g.I) : g.I, mx, b, false, 'far');
+      const mx = cityMatrix(x, z, 1 / Q), b = posBox(g.P, g.nv), geo = this.core.geoRef(g.nv, { position: g.P, color: g.Cl, roof: g.Rf }, g.nv > 65535 || g.I.BYTES_PER_ELEMENT === 4 ? Uint32Array.from(g.I) : g.I, mx, b, false, 'far');
       const m = this.core.draw(geo, 0, g.ni, boxToWorld(b, mx)); m.kind = 'farcity';
       m.geometry = { drawRange: m.drawRange, index: { count: g.ni }, userData: g.userData, setDrawRange: (s, n) => m.setDrawRange(s, n) };
       return m;
@@ -239,6 +196,7 @@ export class FarCity {
       // tall ones in it are then not boxes too (#498: mid-rise boxes were most of the far layer's triangles))
       const cap = caps.size ? Math.min(...caps.values()) : 1, want = d > this.midD ? COARSE : FINE;
       let lv = -1; for (const l of want) if (R.rg[l] && C[l] <= cap && (lv < 0 || C[l] > C[lv])) lv = l;
+      if (lv < 0) for (const l of want === FINE ? COARSE : FINE) if (R.rg[l] && C[l] <= cap && (lv < 0 || C[l] > C[lv])) lv = l; /* (put right with the port: a group with no level of this fineness was drawn by nothing) */
       if (lv < 0) lv = want[0];
       if (ok && R.m[lv] === undefined) ask(d, () => this.reliefJob(R, lv));
       let restsIn = true; if (ok) for (const k of caps.keys()) { const X = R.rests.get(k); if (!X) ask(d, () => this.reliefJob(R, k)); if (!X || X.m === false) restsIn = false; }
@@ -248,7 +206,7 @@ export class FarCity {
       R.on = ok && has >= 0; if (R.on) { R.caps = caps; R.lv = has; }
       for (let l = 0; l < R.m.length; l++) if (R.m[l]) { R.m[l].visible = R.on && l === has; if (R.m[l].visible) facing(R.m[l], cam, R.x0, R.z0, gs); }
       for (const [k, X] of R.rests) if (X.m) { const a = R.on ? X.upTo[C[R.lv]] : 0, n = R.on ? Math.max(0, X.upTo[R.caps.get(k) ?? 1] - a) : 0; X.m.geometry.setDrawRange(a * BOX_I, n * BOX_I); X.m.visible = n > 0; } // (what its tall group doesn't draw)
-      for (const l of FINE) if (R.m[l] && d > this.midD + FREE) { this.free(R.m[l]); R.m[l] = undefined; } // (the coarse levels kept: the whole city's ~0.2M triangles each)
+      for (const l of FINE) if (R.m[l] && d > this.midD + FREE && !(R.on && R.lv === l)) { this.free(R.m[l]); R.m[l] = undefined; } // (the coarse levels kept: the whole city's ~0.2M triangles each)
       if (!R.on && d < this.reliefD + AHEAD) for (const T of R.tiles) if (!T.m && !T.job) ask(sqD(T.cx - H.tile / 2, T.cz - H.tile / 2, H.tile), () => this.boxJob(T));
       if (R.on && d > this.reliefD + FREE) for (const T of R.tiles) if (T.m) { this.free(T.m); T.m = null; }
     }

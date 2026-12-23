@@ -37,13 +37,15 @@ struct Horizon {
       int cap = nc ? 9 : 1; for (int k = 0; k < nc; k++) if (cc[k] < cap) cap = cc[k];
       // (the level: fine or coarse by distance, with the most classes below what the tall groups here draw: those are then not boxes too)
       const bool far = d > midD; const int *want = far ? HZ_COARSE : HZ_FINE, nw = far ? 3 : 2, *other = far ? HZ_FINE : HZ_COARSE, no = far ? 2 : 3;
-      int lv = -1; for (int i = 0; i < nw; i++) { const int l = want[i]; if (g.has[l] && HZ_C[l] <= cap && (lv < 0 || HZ_C[l] > HZ_C[lv])) lv = l; } if (lv < 0) lv = want[0];
+      int lv = -1; for (int i = 0; i < nw + no; i++) { if (i == nw && lv >= 0) break; const int l = i < nw ? want[i] : other[i - nw]; if (g.has[l] && HZ_C[l] <= cap && (lv < 0 || HZ_C[l] > HZ_C[lv])) lv = l; } if (lv < 0) lv = want[0]; // (none of this fineness: the other's)
       if (ok && g.m[lv] == HZ_NOT) ask(d, JOB_RELIEF, q, lv);
       bool rests = true; if (ok) for (int k = 0; k < nc; k++) { int i = 0; while (i < g.nr && g.rest[i].g != cg[k]) i++; if (i == g.nr) { ask(d, JOB_REST, q, cg[k]); rests = false; } else if (!in(g.rest[i].m)) rests = false; }
       int has = rests && g.m[lv] >= 0 && in(g.m[lv]) ? lv : -1; // (another level while this one's not in: this fineness first, the most classes)
       if (has < 0 && rests) for (int i = 0; i < nw + no; i++) { const int l = i < nw ? want[i] : other[i - nw]; if (g.m[l] >= 0 && in(g.m[l]) && HZ_C[l] <= cap && (has < 0 || HZ_C[l] > HZ_C[has])) has = l; }
-      if (!ok && g.on) { bool w = false; for (int i = 0; i < g.nt; i++) if (T[g.t[i]].m < 0 || !in(T[g.t[i]].m)) w = true; // (its tiles' boxes in first, then the relief gives way)
-        if (w) { ok = true; has = g.lv; nc = g.nc; for (int k = 0; k < nc; k++) { cg[k] = g.cg[k]; cc[k] = g.cc[k]; } for (int i = 0; i < g.nt; i++) if (T[g.t[i]].m < 0) ask(-1, JOB_BOXES, g.t[i], 0); } }
+      if (g.on && !(ok && has >= 0)) { // (what it draws stays till what takes its place is in: another level, or its tiles' boxes)
+        bool w = ok; if (!ok) for (int i = 0; i < g.nt; i++) { const int m = T[g.t[i]].m; if (m < 0) ask(-1, JOB_BOXES, g.t[i], 0); if (m < 0 || !in(m)) w = true; }
+        if (w) { ok = true; has = g.lv; nc = g.nc; for (int k = 0; k < nc; k++) { cg[k] = g.cg[k]; cc[k] = g.cc[k]; } }
+      }
       g.on = ok && has >= 0; if (g.on) { g.nc = nc; for (int k = 0; k < nc; k++) { g.cg[k] = cg[k]; g.cc[k] = cc[k]; } g.lv = has; }
       for (int l = 0; l < HZ_LV; l++) if (g.m[l] >= 0) { HzMesh& m = me.p[g.m[l]]; m.vis = g.on && l == has; if (m.vis) facing(g.m[l], X, Z, g.x0, g.z0, gs); }
       for (int i = 0; i < g.nr; i++) { const HzRest& x = g.rest[i]; if (x.m < 0) continue; int c = 1; for (int k = 0; k < g.nc; k++) if (g.cg[k] == x.g) c = g.cc[k]; const int a = g.on ? x.upTo[HZ_C[g.lv]] : 0, n = g.on ? (int)hi(0, x.upTo[c] - a) : 0; HzMesh& m = me.p[x.m]; m.a = a * HZ_BOX_I; m.n = n * HZ_BOX_I; m.vis = n > 0; } // (what its tall group doesn't draw)
