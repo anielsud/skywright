@@ -3,7 +3,7 @@
 // its walls' relief, the aircraft skin's detail and noise by the point. A level in 255 apart at most (single precision); the
 // skin two, a texel in a thousand (its grime is taken at every fourth texel).
 import * as THREE from 'three';
-import { FloorLight, embossK, noisesK, skinK } from '../../src/pixelK.js';
+import { FloorLight, embossK, grainK, noisesK, skinK } from '../../src/pixelK.js';
 import { makeNoise } from '../../src/noise.js';
 import { HW, HD, EAVE, RIDGE } from '../../src/hangarEnv.js';
 import { HANGAR_LOOK, floorHour } from '../../src/gfx/layers/hangar.js';
@@ -29,6 +29,7 @@ export async function runCase() {
   }
   { const w = 256, nrm = bytes(w * w * 4, () => 60 + rnd() * 195), d = bytes(w * w * 4, () => rnd() * 255), e = d.slice(); embossK(d, nrm, 0.55); R.emboss(e, nrm, 0.55); t("the walls' relief", far(d, e)); }
   { const s = 1024, P = [0, 1, 2].map(() => bytes(s * s * 4, () => rnd() * 255)), A = skinK(s, ...P), B = R.skin(s, ...P); let two = 0; for (let i = 1; i < A.length; i += 4) if (Math.abs(A[i] - B[i]) > 1) two++; t("the skin's detail", far(A, B), 2); t('its texels two levels off', { m: two, n: two }, s * s / 1000, `${two}`); }
+  { const d = bytes(1 << 18, () => rnd() * 255), r = bytes(1 << 18, () => rnd() * 255), e = d.slice(), f = r.slice(); grainK(d, r, 77, 9, 14); R.grain(e, f, 77, 9, 14); t("the cockpit panel's grain", far(d, e), 0); t('its roughness', far(r, f), 0); }
   { const X = Float64Array.from({ length: 5000 }, () => rnd() * 90 - 45), Y = X.map(() => rnd() * 90 - 45), N = makeNoise(9); t('noise by the point', far(noisesK(9, 4, X, Y), X.map((x, i) => N.fbm(x, Y[i], 4))), 0); }
   return out;
 }

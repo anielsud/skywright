@@ -27,6 +27,7 @@ export class FloorLight {
   bytes(ao) { const E = this.E; E.areset(); const a = inJob(E, ao), o = E.aalloc(this.n * 4) >>> 0; E.light(this.S, a, o); return new Uint8ClampedArray(E.memory.buffer, o, this.n * 4); }
 }
 export function embossK(d, nrm, k) { const E = start(), p = inJob(E, d); E.emboss(p, inJob(E, nrm), d.length / 4, k); d.set(new Uint8ClampedArray(E.memory.buffer, p, d.length)); }
+export function grainK(d, r, seed, a, b) { const E = start(), p = inJob(E, d), q = inJob(E, r); E.grain(p, q, d.length / 4, seed, a, b); d.set(new Uint8ClampedArray(E.memory.buffer, p, d.length)); r.set(new Uint8ClampedArray(E.memory.buffer, q, r.length)); }
 // the skin's three paintings (height, roughness, wear: rgba, s x s) as one
 export function skinK(s, H, R, W) {
   const E = start(), m = s / 4 + 1, c = Float64Array.from({ length: m * 2 }, (_, i) => (i < m ? Math.cos : Math.sin)(((i % m) * 4 / s) * Math.PI * 2)), a = [H, R, W, c].map((x) => inJob(E, x)), o = E.aalloc(s * s * 4) >>> 0;

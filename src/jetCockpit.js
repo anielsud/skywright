@@ -14,6 +14,7 @@
 // The pictures (panels, screens, dials, legends) are one canvas atlas on one material, so all of it costs one draw call;
 // the knobs and toggles that stand off them are small kit-material pieces in the near bag (hidden beyond a few dozen
 // metres, and not built at all for traffic). Every seat, control and obstacle is declared for crew.js.
+import { grainK } from './pixelK.js';
 import * as THREE from 'three';
 import { mergeVertices } from './mergeVerts.js';
 import { M } from './materials.js';
@@ -236,8 +237,8 @@ function drawAtlas() {
     lit('GEAR', w * 0.83, h * 0.12, 7); for (const [i, s] of ['MASTER ARM', 'LASER ARM'].entries()) { const x = w * (0.2 + i * 0.45), y = h * 0.88; lit(s, x + 18, y - 6, 7); circ(g, x, y + 3, 3.5); g.fillStyle = '#9a9ea4'; g.fill(); } });
   at('wingFR', (w, h) => { plate(0, 0, w, h, GF); DIALS.wingFR.forEach((d, i) => { dial(d.u * w, d.v * h, d.r * w, 'gauge', i + 81); lit(['FUEL FLOW', 'OIL', 'NOZ POS', 'RPM', 'FTIT', 'HYD'][i], d.u * w, d.v * h + d.r * w + 8, 6); }); });
   // a fine plastic / powder-coat grain over all of it (colour and roughness)
-  { const id = g.getImageData(0, 0, S, SH), d = id.data, ir = ro.getImageData(0, 0, S, SH), dr = ir.data, R3 = rnd(77);
-    for (let i = 0; i < d.length; i += 4) { const n = (R3() - 0.5) * 9; d[i] += n; d[i + 1] += n; d[i + 2] += n; dr[i + 1] += (R3() - 0.5) * 14; }
+  { const id = g.getImageData(0, 0, S, SH), ir = ro.getImageData(0, 0, S, SH);
+    grainK(id.data, ir.data, 77, 9, 14);
     g.putImageData(id, 0, 0); ro.putImageData(ir, 0, 0); }
   const tex = (c, srgb = true) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   return { map: tex(cA), emissiveMap: tex(cE), roughnessMap: tex(cR, false) };

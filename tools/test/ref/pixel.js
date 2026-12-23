@@ -117,3 +117,5 @@ export function skin(S, H, R, W) {
   }
   return o;
 }
+const rnd = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+export function grain(d, dr, seed, a, b) { const R3 = rnd(seed); for (let i = 0; i < d.length; i += 4) { const n = (R3() - 0.5) * a; d[i] += n; d[i + 1] += n; d[i + 2] += n; dr[i + 1] += (R3() - 0.5) * b; } }

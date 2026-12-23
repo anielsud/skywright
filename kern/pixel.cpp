@@ -109,6 +109,12 @@ EX(emboss) void emboss(u8* d, const u8* nrm, int n, double k) {
   for (n *= 4; n; n -= 4, d += 4, nrm += 4) { float s = G[nrm[1]] + B[nrm[2]]; if (s < 0.2f) s = 0.2f; for (int c = 0; c < 3; c++) { const float v = d[c] * s; d[c] = v > 255 ? 255 : (u8)__builtin_rintf(v); } }
 }
 
+// a painted panel's grain: every texel (rgba) a random step lighter or darker, up to a / 2 levels, and its roughness (the second picture's green) up to b / 2
+EX(grain) void grain(u8* d, u8* r, int n, u32 seed, double a, double b) {
+  u64 s = seed; auto next = [&]() { s = s * 16807 % 2147483647; return (double)(s - 1) / 2147483646 - 0.5; };
+  for (; n--; d += 4, r += 4) { const double k = next() * a; for (int c = 0; c < 3; c++) d[c] = byteOf(d[c] + k); r[1] = byteOf(r[1] + next() * b); }
+}
+
 // ---------------- noise ----------------
 // noise.js fbm at n points
 EX(noises) void noises(u32 seed, int oct, const double* x, const double* y, int n, double* out) { const Noise* N = new (aalloc(sizeof(Noise))) Noise(seed); for (int i = 0; i < n; i++) out[i] = N->fbm(x[i], y[i], oct); }
