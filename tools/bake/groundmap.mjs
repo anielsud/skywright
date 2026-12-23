@@ -24,7 +24,6 @@ import { meshChunk, latticeOf } from '../../src/layout/mesh.js';
 import { unpackMesh, pointsFrom } from '../../src/layout/meshPack.js';
 import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
 
-globalThis.SKY_LAYOUT ??= false;
 // what's painted, by surface kind (format.js KIND): sRGB 0-255 as the photo would show it (before the place's gain)
 // and how much a sample of it counts towards the texel's colour and cover (a carriageway over 1: a street a texel or two
 // wide still reads as a dark line from the air, not averaged into the photo's blur and its own light pavements, which
@@ -36,6 +35,7 @@ export const PAINT = {
 const SUB = 3; // (samples a texel side)
 
 export async function bakeGroundMap(arg, out) {
+  globalThis.SKY_LAYOUT ??= false; /* (here, not where this file is read: the suite bakekeys reads it, and every World its worker built after had no layout) */
   const [id, box] = arg.split(':'), bb = box?.split(',').map(Number), dir = `assets/real/${id}/`, meta = JSON.parse(readFileSync(dir + 'meta.json', 'utf8')), idx = JSON.parse(readFileSync(dir + 'layout/index.json', 'utf8'));
   const N = pngSize(dir + 'hi.jpg') ?? meta.hi.n, { x0, z0, size } = meta.hi, ppm = N / size, t0 = performance.now();
   const { world } = await worldAt(id), grid = groundGrid(world), gain = world.real?.gainS ?? 1;

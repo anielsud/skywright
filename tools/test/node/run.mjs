@@ -33,13 +33,14 @@ async function context() { const { makePresets } = await import(pathToFileURL(RE
 
 if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   await import(pathToFileURL(here + 'setup.mjs').href);
-  const ctx = await context(), mods = {};
+  const ctx = await context(), mods = {}, switches = () => ['SKY_LAYOUT', 'SKY_LAYOUT_BAKE', 'SKY_LAYOUT_LAZY', 'SKY_SETBACKS'].filter((k) => globalThis[k] !== undefined).map((k) => `${k} ${globalThis[k]}`).join(', ');
   parentPort.on('message', async ({ suite, i, c }) => {
     const t = performance.now();
     try {
       if (!mods[suite]) { mods[suite] = await import(modUrl(suite)); }
       const { HEADLESS } = await import(pathToFileURL(REPO + 'src/aircraft.js').href); HEADLESS.on = !!mods[suite].nodeSuite?.headless && !process.env.SKY_VISUALS;
       const checks = await mods[suite].runCase(c, ctx);
+      if (switches()) checks.push({ name: `${c.id ?? i}: leaves the World's switches as they were`, ok: false, why: `${switches()}: every World this worker builds from here on would differ` }); /* (a bake tool that sets one when it's read: "no tunnel", 2026-12) */
       parentPort.postMessage({ suite, i, ms: performance.now() - t, checks: JSON.parse(JSON.stringify(checks)) });
     } catch (e) { parentPort.postMessage({ suite, i, ms: performance.now() - t, checks: [{ name: `${c.id ?? i}: threw`, ok: false, why: String(e?.stack || e).split('\n').slice(0, 4).join(' | ') }] }); }
   });

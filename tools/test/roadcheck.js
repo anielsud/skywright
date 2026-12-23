@@ -671,21 +671,22 @@ export async function runCase(c, ctx) {
   if (c.minor) return minorCheck(w, c, ctx);
   if (c.tunnel) { // a car driven into the place's longest tunnel stays on its floor, under the hill or the river, in one piece
     const THREE = await import('three'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { envOf } = await import('./node/world.mjs');
-    const env = envOf(w); let best = null;
+    const env = envOf(w), len = (P, a, b) => { let s = 0; for (let i = a; i < b; i++) s += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); return s; }; let best = null;
     const inCore = (p) => Math.abs(p.x) < w.half && Math.abs(p.z) < w.half; /* (the World's square: the roads' surface, a tunnel's floor too, RoadSurface, covers it only; a tunnel past it (Lauterbrunnen's at 3,-23, #358) has no floor to drive on yet) */
-    w.net.roads.forEach((r) => { if (!r.tube) return; const a = r.tube.indexOf(true), b = r.tube.lastIndexOf(true); if (a > 3 && inCore(r.pts[Math.max(0, a - 5)]) && inCore(r.pts[b]) && (!best || b - a > best.b - best.a)) best = { r, a, b }; });
+    w.net.roads.forEach((r) => { if (!r.tube) return; const a = r.tube.indexOf(true), b = r.tube.lastIndexOf(true); if (a > 3 && inCore(r.pts[Math.max(0, a - 5)]) && inCore(r.pts[b]) && (!best || len(r.pts, a, b) > len(best.r.pts, best.a, best.b))) best = { r, a, b }; }); /* (the longest in metres: a measured road's points lie further apart, #638) */
     if (!best) return [{ name: `${c.loc}: a car drives through a tunnel`, ok: false, why: 'no tunnel' }];
     const { r, a } = best, P = r.pts, i0 = a - 5, d = new THREE.Vector3().subVectors(P[i0 + 1], P[i0]).setY(0).normalize();
     const ac = new Aircraft(ctx.presets.find((x) => x.name === 'Dune Buggy'), REALISM.pilot); ac.spawn(env, new THREE.Vector3(P[i0].x, P[i0].y + 1, P[i0].z), Math.atan2(-d.x, -d.z));
-    let inTube = 0, above = 0, off = 0;
+    let inTube = 0, above = 0, off = 0, out = false; /* (out: through it, at the end of its road: New York's tunnels are short roads end to end, 83 m the longest, #638) */
     for (let k = 0; k < 60 * 20; k++) {
       let bi = 0, bd = 1e9; for (let i = 0; i < P.length; i++) { const dd = (P[i].x - ac.x.x) ** 2 + (P[i].z - ac.x.z) ** 2; if (dd < bd) { bd = dd; bi = i; } }
+      if (bi > best.b && bi >= P.length - 3) { out = true; break; }
       const t = P[Math.min(P.length - 1, bi + 3)], f = ac.forward, e = Math.atan2(Math.sin(Math.atan2(-(t.x - ac.x.x), -(t.z - ac.x.z)) - Math.atan2(-f.x, -f.z)), Math.cos(Math.atan2(-(t.x - ac.x.x), -(t.z - ac.x.z)) - Math.atan2(-f.x, -f.z)));
       ac.setControls({ throttle: 0.5, roll: Math.max(-1, Math.min(1, -e * 2)), pitch: 0, yaw: 0, rev: 0, hand: 0 }); ac.step(1 / 60, env);
       off = Math.max(off, Math.sqrt(bd)); if (r.tube[bi]) { inTube++; above = Math.max(above, ac.x.y - P[bi].y); }
     }
     const alive = ac.parts.filter((q) => q.alive).length;
-    return [{ name: `${c.loc}: a car drives through a tunnel on its floor`, ok: inTube > 300 && above < 2.5 && alive === ac.parts.length, why: `${inTube} steps in the tube, at most ${above.toFixed(2)} m over its floor, ${alive}/${ac.parts.length} parts, ${off.toFixed(1)} m off the line` }];
+    return [{ name: `${c.loc}: a car drives through a tunnel on its floor`, ok: (inTube > 300 || (out && inTube > 60 && off < 5)) && above < 2.5 && alive === ac.parts.length, why: `${inTube} steps in the tube${out ? ' and out at its far end' : ''}, at most ${above.toFixed(2)} m over its floor, ${alive}/${ac.parts.length} parts, ${off.toFixed(1)} m off the line` }];
   }
   if (c.posts) {
     const o = await postsCheck(w);
