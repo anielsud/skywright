@@ -15,7 +15,6 @@ import { RoadLanes } from '../../../src/roadLanes.js';
 import { decodeLanes, lanesHeader } from '../../../src/laneBake.js';
 import { Signals } from '../../../src/signals.js';
 import { trafficModels, trafficModelsNow } from '../../../src/trafficModels.js';
-import { freeBatchWhenBounded } from '../../../src/gpuFree.js';
 import { gunzipped } from '../../../src/gunzip.js';
 
 // ---------- simple shapes (the train) ----------
@@ -203,7 +202,7 @@ export class Vehicles {
     this.group.add(B);
     /* (the batch's vertices are written once, here: its arrays let go once each geometry's bounds is worked out, a few a
        frame after the start, gpuFree.js) */
-    freeBatchWhenBounded(B, [...used].flatMap((t) => [...this.gid[t].lod, ...this.gid[t].wheels]), (this.world.later ??= []));
+
     // a soft dark patch under each car (one more draw call for all of them): its contact with the road. Without it a
     // car on Low/Medium (no shadow maps) seems to hover; on High it's lighter, under the real shadow.
     const blob = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.15, 0); // (15 cm up: road meshes stand a little above the lane line the cars follow; still under every car's floor)

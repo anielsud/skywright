@@ -115,7 +115,7 @@ function buildHash(root) {
   let h = 0x811c9dc5 >>> 0, meshes = 0, bytes = 0; const mix = (x) => { h = Math.imul(h ^ x, 16777619) >>> 0; };
   const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer), num = (v) => { f32[0] = v; mix(u32[0]); }, str = (t) => { for (let k = 0; k < t.length; k++) mix(t.charCodeAt(k)); };
   root.traverse((o) => {
-    if (o.isBatchedMesh) return; str(o.type + '|' + (o.name || ''));
+    str(o.type + '|' + (o.name || ''));
     if (o.isMesh) { o.updateMatrix(); for (const e of o.matrix.elements) num(e); mix(o.visible ? 1 : 0); }
     if (o.geometry) { meshes++; const g = o.geometry; for (const k of Object.keys(g.attributes).sort()) { str(k); const a = g.attributes[k].array; bytes += a.byteLength; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i + 3 < u.length; i += 4) mix(u[i] | (u[i + 1] << 8) | (u[i + 2] << 16) | (u[i + 3] << 24)); }
       if (g.index) for (const x of g.index.array) mix(x); }
@@ -130,7 +130,6 @@ function tunnelOwn(scene, other) {
     if (o.geometry) out.add(o.geometry);
     if (o.skeleton?.boneTexture) out.add(o.skeleton.boneTexture);
     for (const m of [].concat(o.material || [])) if (m) for (const v of Object.values(m)) { if (v?.isTexture) out.add(v); else if (Array.isArray(v)) v.forEach((x) => x?.isTexture && out.add(x)); }
-    if (o.isBatchedMesh) for (const k of ['_matricesTexture', '_indirectTexture', '_colorsTexture']) if (o[k]?.isTexture) out.add(o[k]);
     for (const m of [].concat(o.material || [])) for (const v of [...Object.values(m?.uniforms || {}), ...Object.values(m?.userData?.U || {})]) if (v?.value?.isTexture) out.add(v.value);
   }); return out; }; // (as main.js collectGpu, which the tunnel's dispose frees by; not the scene's environment, a render target it frees itself)
   const keep = collect(other), own = collect(scene); for (const r of keep) own.delete(r); return own;

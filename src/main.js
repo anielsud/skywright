@@ -57,7 +57,6 @@ import { Streaks } from './streaks.js';
 import { WindTunnel } from './windTunnel.js';
 import { BoatFX } from './boatFX.js';
 import { cabinSun, CABIN } from './cabinLight.js';
-import { BATCH } from './acBatch.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
@@ -871,7 +870,6 @@ function buildFlight(cfg, layoutAt = null) {
     freeKept();
     scene = new Stage(); // (what the flight draws: place.js)
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
-    BATCH.shadows = !!world.q.shadows; // (acBatch.js: without shadow maps, casters and the rest share batches)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
     { const L = (world.early ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; a plane a frame behind the loading screen: World.early, #469)
     kids = new Set(scene.children);
@@ -1164,7 +1162,6 @@ function collectGpu(root) {
     for (const g of o.userData?.lods || []) geo.add(g); // (roof furniture's far level: realCity.js furnLod)
     for (const g of crewLodAll(o)) geo.add(g); // (a crew figure's every detail level: crewLod.js)
     if (o.skeleton?.boneTexture) tex.add(o.skeleton.boneTexture); // the crew's bones (crew.js), uploaded as a texture
-    if (o.isBatchedMesh) for (const k of ['_matricesTexture', '_indirectTexture', '_colorsTexture']) addTex(o[k]); // a batched plane's per-instance data (acBatch.js)
     for (const m of [].concat(o.material || [])) {
       if (!m) continue; mat.add(m);
       for (const v of Object.values(m)) addTex(v);
@@ -1670,7 +1667,6 @@ function stepFlight(dtReal) {
   }
   for (const k in engines) engines[k].pos.divideScalar(engines[k].count);
   const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot;
-  ac.setInsideView?.(rig.mode === 'cockpit'); // (the interior's shadows: interiorDraws.js)
   let doppler = 1;
   if (!cockpit) {
     const toCam = flightCam.position.clone().sub(ac.x).normalize();

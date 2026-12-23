@@ -87,7 +87,7 @@ const tell = (B, e) => { if (!e.told) { e.told = true; (B.moved ||= []).push(e);
 // B's entry k: gone from under the root, or its material or shape changed underneath: it draws itself again
 function evict(B, k) {
   const E = B.entries, e = E[k], o = e.o; if (o.material === e.mat && o.geometry === e.geo && o.geometry.attributes.position.version === e.ver) { let q = o; while (q && q !== B.root) q = q.parent; if (q) return false; }
-  e.batch.setVisibleAt(e.id, false); tell(B, e); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
+  (e.batch.seen ||= [])[e.id] = false; tell(B, e); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); return true;
 }
 export function syncBatch(B, full = false) {
   if (!B) return;
@@ -100,12 +100,12 @@ export function syncBatch(B, full = false) {
     let vis = true; for (let q = o; q !== root; q = q.parent) if (!q.visible) vis = false;
     // (only what changed: each write marks the batch's whole matrix texture for upload, and most of a plane never moves
     // on it, #469; a pose within 1e-6 of the last kept)
-    let moved = vis !== e.vis; if (moved) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); }
+    let moved = vis !== e.vis; if (moved) { e.vis = vis; (e.batch.seen ||= [])[e.id] = vis; }
     if (vis) {
       _m.multiplyMatrices(_inv, o.matrixWorld); if (e.flip) _m.multiply(FLIP);
       const a = _m.elements, l = (e.last ??= new Float32Array(16).fill(NaN)); let same = true;
       for (let i = 0; i < 16; i++) if (!(Math.abs(a[i] - l[i]) <= 1e-6)) { same = false; break; }
-      if (!same) { l.set(a); e.batch.setMatrixAt(e.id, _m); moved = true; }
+      if (!same) { l.set(a); _m.toArray(e.batch.at, e.id * 16); moved = true; }
     }
     if (moved) tell(B, e); e.still = moved ? 0 : (e.still || 0) + 1;
   }

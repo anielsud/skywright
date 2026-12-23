@@ -17,7 +17,7 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
 - **Which form is drawn** (the terminal area's near and far, the parked planes' stand-ins within the near one) is worked out in
   the game's module (`kern/airfield.h`, `src/airfieldK.js`) from the camera, and every drawable's visibility sent when it changes. The
   pattern plane's and the helicopter's: `kern/movers.h`.
-- **The parked planes** (parkedBatch.js: one BatchedMesh per shared material, plain meshes for the rest; static) use
+- **The parked planes** (parkedBatch.js: one Bundle (bundle.js) per shared material, plain meshes for the rest; static) use
   vehicle.js's harvest of the plane materials (liveries, relief, grime, decals, canopy glass) and `vehicle_low`, the
   player-vehicle pattern: per three object ONE core mesh holding each instance's vertices tagged with its row, ONE
   drawable, and ONE part table for all of them (a world matrix per instance), written once. Each mesh's box is the box

@@ -94,7 +94,7 @@ registerLayer({
 - **Letting go of the build side's arrays** (#642 keep meshes). A layer that has sent a geometry and keeps what it made
   for as long as that geometry lives (a World-lived layer, or a flight's layer for a geometry of that flight's own) calls
   `ctx.letGo(geometry)`: what the build side marked as nobody reads it again after upload (gpuFree.js `freeOnUpload`,
-  `freeBatchWhenBounded`) lets go of its arrays then (`coreSent`, bounds first), as three's upload does in Classic.
+  or `freeOnUpload` in its userData) lets go of its arrays then (`coreSent`, bounds first), as three's upload does in Classic.
   A layer still being made when its flight ends is made again by the next flight from those arrays, so `letGo` waits
   until the layer is up. Today: the road tiles' ribbons, kerbs, bridges and tubes (roads.js, roadStructures.js), the
   moored boats and the stunt and water parks (sites.js), the rail chunks' positions and normals (towns.js; the index is

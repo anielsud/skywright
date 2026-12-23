@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { simplifyGeometry } from '../../../src/meshSimplify.js';
 import { batchAircraft, unbatchAircraft } from '../../../src/acBatch.js';
 import { syncBatch, updateDetail } from './craft.js';
-import { prepInterior } from '../../../src/interiorDraws.js';
 import { PARTS, partInfo } from '../../../src/parts.js';
 import { partMatrix, partScale, partMass, partHp, subtree, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from '../../../src/design.js';
 import { M } from '../../../src/materials.js';
@@ -1267,19 +1266,13 @@ export class Aircraft {
     // draw-call batching (acBatch.js): built on the first visual frame (after SonicFX's heat copies), then kept in sync
     if (this.batchOff !== true) {
       try {
-        if (!this.batch) { try { this.interiorStats = prepInterior(this); } catch (err) { console.warn('interiorDraws', err); } this._insideView = undefined; this.batch = batchAircraft(this); } // (interior: fewer draws, its shadows only from the cockpit; interiorDraws.js)
+        if (!this.batch) { this.batch = batchAircraft(this); } // (interior: fewer draws, its shadows only from the cockpit; interiorDraws.js)
         else syncBatch(this.batch);
       }
       catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
     }
   }
 
-  // The interior's shadows (interiorDraws.js) only while the camera is in the cockpit: from outside they fall behind the
-  // glass and the skin. Called every frame; does something only when the view changes.
-  setInsideView(on) {
-    if (on === this._insideView) return; this._insideView = on;
-    this.root.traverse((o) => { if (o.userData.innerShadow) o.castShadow = on; });
-  }
 
   // Retractable gear folds into the body: main legs swing inwards (towards the centreline), nose/centre legs
   // forwards, and everything above the attachment point is clipped so nothing pokes through the wing.

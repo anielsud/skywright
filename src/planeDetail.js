@@ -194,8 +194,8 @@ export function mergeStatic(objs, root) {
         if (skip.has(o) || (o !== r && rigid.has(o)) || o.userData.isDisc || o.userData.live || o.isSkinnedMesh) return; // crew: skinned, posed every frame; live instruments (liveDisplays.js): rewritten every frame
         if (o.isMesh && o.visible && !o.isInstancedMesh) {
           const slot = kitSlot(o.material), mat = slot >= 0 ? kitMaterial() : o.material;
-          const ga = o.geometry.attributes, key = mat.uuid + (o.castShadow ? 's' : '') + (o.userData.near ? 'n' : '') + (o.userData.planeLight ? 'l' : '') + (ga.cabinLight ? 'c' : '') + (ga.cabinLamp ? 'L' : ''); // (cabin-lit meshes only merge with each other: the same attributes)
-          if (!buckets.has(key)) buckets.set(key, { mat, geos: [], shadow: o.castShadow, near: !!o.userData.near, light: !!o.userData.planeLight, recv: o.receiveShadow });
+          const ga = o.geometry.attributes, key = mat.uuid + (o.userData.near ? 'n' : '') + (o.userData.planeLight ? 'l' : '') + (ga.cabinLight ? 'c' : '') + (ga.cabinLamp ? 'L' : ''); // (cabin-lit meshes only merge with each other: the same attributes)
+          if (!buckets.has(key)) buckets.set(key, { mat, geos: [], near: !!o.userData.near, light: !!o.userData.planeLight });
           m.multiplyMatrices(inv, o.matrixWorld);
           const g = norm(o.geometry.clone()); g.applyMatrix4(m); if (slot >= 0) kitUV(g, slot);
           if (m.determinant() < 0) { const idx = g.index; for (let i = 0; i < idx.count; i += 3) { const t = idx.getX(i + 1); idx.setX(i + 1, idx.getX(i + 2)); idx.setX(i + 2, t); } }
@@ -208,7 +208,7 @@ export function mergeStatic(objs, root) {
       for (const v of victims) v.parent.remove(v);
       for (const b of buckets.values()) {
         const mesh = new THREE.Mesh(b.geos.length > 1 ? mergeGeometries(b.geos) : b.geos[0], b.mat);
-        mesh.castShadow = b.shadow; mesh.receiveShadow = b.recv; mesh.userData.cosmetic = true;
+        mesh.userData.cosmetic = true;
         if (b.near) { mesh.userData.near = true; items.push(mesh); }
         if (b.light) mesh.userData.planeLight = true;
         r.add(mesh);

@@ -2,9 +2,8 @@
 // already makes, with gfx/materials/vehicle_low.mat. Notes: src/gfx/layers/notes/vehicle.md.
 //
 //   build side   unchanged and shared: the part tree (aircraft.js, parts.js, partDetail.js, ...), three's geometry
-//                classes, and acBatch.js, which gathers the plain meshes into one BatchedMesh per shared material;
+//                classes, and acBatch.js, which gathers the plain meshes into one Bundle (bundle.js) per shared material;
 //                kern/craft.h (craftK.js) keeps each part's pose (root-relative matrix) and whether it's seen
-//   Classic      unchanged: those BatchedMeshes
 //   New          this layer, at the acBatch.js choke point. Per batch: ONE mesh (the batch's vertices, each part's copy
 //                tagged with its row in a part table), ONE material instance, ONE drawable whose transform is the
 //                vehicle root's. The part table (RGBA32F, 4 texels a part: its matrix, zero for a
@@ -682,31 +681,26 @@ function build(ctx, ac, hangar = null) {
      the order they were made, and of two coincident surfaces the one drawn last wins in both renderers. The cabin
      linings' tie is settled for good in makeInstance (a polygon offset); this keeps any other tie the way three breaks it) */
   for (const batch of [...B.batches].sort((a, b) => a.material.id - b.material.id)) {
-    const info = batch._instanceInfo, ginfo = batch._geometryInfo, ranges = [];
-    for (let id = 0; id < info.length; id++) {
-      const ii = info[id]; if (!ii?.active) continue; const gi = ginfo[ii.geometryIndex];
-      ranges.push({ id, part: row + id, vs: gi.vertexStart, vc: gi.vertexCount, is: gi.indexStart, ic: gi.indexCount });
-    }
-    if (!ranges.length) continue;
+    const ranges = batch.ranges(row), at = batch.at, placed = (r) => _bm.fromArray(at, r.id * 16);
     /* (#642 vehicle lean adopt: a batch the lean family can draw gets its paint baked (leanBuild) and draws with it; today's
        mesh and instance are made too in flight (the heat glow past Mach 1, the break-up pieces, the switch back: LEAN.on)
        and wherever fallback triangles need them; in the hangar's way only then) */
     const m = batch.material, mf = harvest(m).f, kind = mode !== 'a' && V.mats.lean_px ? leanKind(m) : null;
-    const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, _bm.fromArray(batch._matricesTexture.image.data, r.id * 16)).elements.slice()) : null;
+    const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, placed(r)).elements.slice()) : null;
     /* (a livery batch without livPos: the flight's draw-call merge (planeDetail.js mergeStatic -> partDetail.js norm, which
        keeps only its KEEP attributes) drops it from every liveried skin, so every layer read (0, 0, 0) and painted nothing in
        flight: the Kestrel's swoosh, tips and fin number, the Centipede's title, eye and checkers, the Dune Buggy's flames.
        Classic's flight loses them the same way (not changed here). livPos is the part's rest position in vehicle space
        (liveries.js applyLivery): here each part's vertices through its batch matrix, its pose relative to the root, as the
        batch is made, which is what applyLivery wrote before the merge dropped it) */
-    const livM = mf.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(batch._matricesTexture.image.data.subarray(r.id * 16, r.id * 16 + 16))) : null;
+    const livM = mf.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(at.subarray(r.id * 16, r.id * 16 + 16))) : null;
     const nV = ranges.reduce((s, r) => s + r.vc, 0), full = indicesOf(batch.geometry, ranges, nV);
     /* (VEH_LOD: the chase view's index after the full one, the flight's 'b' batches only) */
     let lod = null;
-    if (!hangar && mode !== 'a') { const t0 = performance.now(), md = batch._matricesTexture.image.data, sc = ranges.map((r) => _bm.fromArray(md, r.id * 16).getMaxScaleOnAxis());
+    if (!hangar && mode !== 'a') { const t0 = performance.now(), sc = ranges.map((r) => placed(r).getMaxScaleOnAxis());
       const l = lodIndicesOf(batch.geometry, ranges, nV, sc, VEH_LOD.err); out.lodMs = (out.lodMs || 0) + performance.now() - t0;
       if (l.length < full.length * 0.9) lod = l; }
-    const skinM = kind ? ranges.map((r) => _wm.multiplyMatrices(rootW, _bm.fromArray(batch._matricesTexture.image.data, r.id * 16)).elements.slice()) : null;
+    const skinM = kind ? ranges.map((r) => _wm.multiplyMatrices(rootW, placed(r)).elements.slice()) : null;
     /* (the hangar: the bake waits for the frames after this build (leanStep), so an edit shows at once on today's programs
        and the lean drawing takes over a batch a frame: a paint at 4x CPU throttle showed after 1.46 s with the bake in
        the build, 0.64 s without it, #703's bar 0.9 s) */
@@ -745,7 +739,7 @@ function build(ctx, ac, hangar = null) {
     if (defer) (out.leanQ ||= []).push({ item, ...args });
     out.items.push(item); out.verts += nOld + (L?.n || 0); out.tris += full.length / 3; out.lodTris = (out.lodTris || 0) + (lodN || full.length) / 3;
     if (L) { const S = (out.lean ||= { batches: 0, verts: 0, tris: 0, srcTris: 0, edgeArea: 0, plainArea: 0, fallbackTris: 0, bytes: 0, ms: 0 }); S.batches++; S.verts += L.n; S.tris += L.stats.tris; S.srcTris += L.stats.srcTris; S.edgeArea += L.stats.edgeArea; S.plainArea += L.stats.plainArea; S.fallbackTris += L.stats.fallbackTris; S.trimTris = (S.trimTris || 0) + L.stats.trimTris; S.bytes += L.bytes; }
-    row += info.length;
+    row += ranges.length;
   }
   out.rows = row; out.livMax = livMax; out.entryOf = new Map(B.entries.map((e) => [e.o, e])); out.itemOf = new Map(out.items.map((it) => [it.batch, it]));
   V.screens = new Map(); ac.root.traverse((o) => { const lp = o.userData.live; if (lp?.screenTex && lp.screens?.length) { V.screens.set(lp.screenTex, lp); watchScreens(lp); } });
@@ -941,7 +935,7 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   const ds = b.dl ||= [], vis = b.vl ||= []; ds.length = vis.length = 0; let k = 0;
   const RM = F32(rm.elements), look = !!hangar || (V.frames & 7) === 0; /* (RM: once, as the record has it: a copy from a plain array for each drawable was half of this function) */
   for (const it of b.items) {
-    const bv = on && it.batch.visible && (it.batch.layers.mask & camMask) !== 0;
+    const bv = on && (it.batch.mask & camMask) !== 0;
     /* (#642 vehicle lean adopt: the lean drawing, or today's; #642 vehicles rest: past Mach 1 the heat glow's own pass over it) */
     const L = it.lean, leanOn = !!L, hot = !!L?.heatD && L.heat.value > 150;
     if (L && look && !asBaked(L.snap, it.batch.material, L.kind)) b.stale = true; /* (a colour or finish the bake took changed: made again next frame) */
@@ -969,7 +963,7 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
     root.traverse((o) => {
       /* (an evicted mesh, or one acBatch.js never takes: clipped gear struts, the rotor and prop discs; not the crew, a
          separate port, nor three ShaderMaterials: the landing-light beams, night only) */
-      if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
       if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || o.geometry.index?.count === 0 || inCrew(o, root)) return; /* (an empty index: the core refuses an empty mesh) */
       b.solo.set(o, solo(ctx, b, o, lm));
     });
@@ -979,7 +973,7 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   if (!hangar && (V.frames & 7) === 0 && (F?.debris?.length || b.debris?.size)) {
     const groups = new Set((F?.debris || []).map((d) => d.group)), seen = new Set(); let budget = 2; /* (pieces laid out again, dented ones: at most 2 a check) */
     for (const gr of groups) gr.traverse((o) => {
-      if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.layers.mask === 0) return;
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.layers.mask === 0) return;
       if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || o.geometry.index?.count === 0 || inCrew(o, gr)) return;
       seen.add(o); if (b.solo.has(o)) return;
       let sv = piece(ctx, b, o); if (!sv && budget > 0) { budget--; sv = solo(ctx, b, o); }
@@ -1025,7 +1019,7 @@ function dropSolo(ctx, b, o, s) {
 function hangarLivMax(b, root, live, sig) {
   if (b.lm !== undefined && b.lmSig === sig) return b.lm; b.lmSig = sig; /* (harvest runs each material's hook chain: once per set of meshes) */
   if (b.items.length) return (b.lm = liveryMax(b.items.map((it) => it.batch.material)));
-  const ms = []; root.traverse((o) => { if (o.isMesh && !o.isBatchedMesh && !live.has(o) && !Array.isArray(o.material) && o.material?.isMeshStandardMaterial) ms.push(o.material); });
+  const ms = []; root.traverse((o) => { if (o.isMesh && !live.has(o) && !Array.isArray(o.material) && o.material?.isMeshStandardMaterial) ms.push(o.material); });
   return (b.lm = liveryMax([...new Set(ms)]));
 }
 

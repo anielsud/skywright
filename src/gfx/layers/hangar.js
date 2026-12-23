@@ -181,7 +181,7 @@ export function floorHour(E) {
 function castShadow(H, F, k) { /* (k: 0 the sun's, 1 the key's) */
   const F_ = F.light; F_.begin(k);
   for (const r of [H.designGroup, H.stand]) { if (!r) continue; r.updateMatrixWorld(true);
-    r.traverse((o) => { if (o.isMesh && !o.isBatchedMesh && !o.isInstancedMesh && o.geometry?.attributes.position && shown(o) && !o.material?.userData?.noShadow) { const P = o.geometry.attributes.position; F_.cast(k, floatsOf(P, 3, P.count), o.geometry.index?.array, o.matrixWorld.elements); } }); }
+    r.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes.position && shown(o) && !o.material?.userData?.noShadow) { const P = o.geometry.attributes.position; F_.cast(k, floatsOf(P, 3, P.count), o.geometry.index?.array, o.matrixWorld.elements); } }); }
   F_.end(k, k ? 2 : 1, k ? HANGAR_LOOK.keyShadow : HANGAR_LOOK.vehShadow);
 }
 // the floor's composite: its paint (base colour + decal) x its light, at the decal's size (an sRGB canvas: the core

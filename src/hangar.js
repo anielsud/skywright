@@ -13,7 +13,7 @@ import { boatTrailer } from './boatTrailer.js';
 import { bakeCabinLight } from './cabinLight.js';
 import { setRefit } from './crew.js';
 import { crewLodAll, crewLodForget } from './crewLod.js';
-import { batchAircraft, unbatchAircraft, BATCH } from './acBatch.js';
+import { batchAircraft, unbatchAircraft } from './acBatch.js';
 
 // the hour the flight settings will fly at: the hangar's daylight follows it
 const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skywright.flight'))?.time; return Number.isFinite(t) ? t : 10; } catch { return 10; } };
@@ -429,7 +429,6 @@ export class Hangar {
   // (picking, the selection box, the control check move them as before; update() copies their poses in).
   batchNow(objs) {
     if (this.batchOff) return; // (once batching failed: the meshes draw themselves from then on)
-    BATCH.shadows = true; // (the hangar's sun casts shadows on every tier: casters and the rest batched apart)
     try { this.batch = batchAircraft({ root: this.designGroup, parts: objs.filter(Boolean).map((obj) => ({ obj })) }); this.preview.batched(this.batch); }
     catch (e) { console.warn('acBatch (hangar)', e); this.unbatch(); this.batchOff = true; }
     this.needsRender = true;
@@ -522,7 +521,7 @@ export class Hangar {
   pick(v) {
     this.raycaster.setFromCamera(v, this.camera);
     const E = this.batch?.entries || []; for (const e of E) e.o.layers.mask = e.mask; // (batched meshes are on no layer: the raycaster skips those)
-    let hits; try { hits = this.raycaster.intersectObject(this.designGroup, true).filter((h) => h.object.visible && !h.object.isBatchedMesh && !h.object.userData.isDisc && h.face); }
+    let hits; try { hits = this.raycaster.intersectObject(this.designGroup, true).filter((h) => h.object.visible && !h.object.userData.isDisc && h.face); }
     finally { for (const e of E) e.o.layers.mask = 0; }
     return hits[0] || null;
   }
