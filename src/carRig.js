@@ -7,8 +7,8 @@
 //   - a link is a unit piece (rod, square tube, coil spring) stretched from one anchor to the other, or a fixed length
 //     from the first anchor towards the second (a shock body);
 //   - an axle is an object placed between two hub anchors every frame (housing, diff, brackets ride on it).
-// Links are drawn as one InstancedMesh per piece kind and material for the whole vehicle (a handful of draw calls for
-// every arm, spring and shaft), or baked into static geometry where nothing moves (part pictures, parked models).
+// Each link is a mesh of its own under the root, its unit piece stretched by its matrix, so the vehicle's batches (acBatch.js)
+// take it as they take every other moving piece; or static geometry where nothing moves (part pictures, parked models).
 // Nothing here is read by physics.
 import * as THREE from 'three';
 import { tubeOf } from './tubeFast.js';
@@ -75,20 +75,15 @@ export class Rig {
     if (!l.geo) { const A = this.pt(l.a, V()), B = A && this.pt(l.b, V()), L = A && B ? A.distanceTo(B) : l.r * 6; l.geo = coilGeo(l.r, Math.round(Math.max(l.r, L) * 200) / 200); }
     return l.geo;
   }
-  // The links' instanced meshes (near: flight/hangar) or static geometry under root (parked models: nothing moves).
+  // The links' meshes (near: flight/hangar) or static geometry under root (parked models: nothing moves).
   build(near = true) {
-    const kinds = new Map();
-    for (const l of this.links) { const geo = this.geoOf(l), k = geo.uuid + ':' + l.mat.uuid; if (!kinds.has(k)) kinds.set(k, { geo, mat: l.mat, list: [] }); kinds.get(k).list.push(l); }
     if (!near) { const b = new Bag(); this.bake(b); for (const [mat, g] of b.merged()) this.root.add(tag(new THREE.Mesh(g, mat))); this.links = []; return; }
-    for (const { geo, mat, list } of kinds.values()) {
-      const m = new THREE.InstancedMesh(geo, mat, list.length); m.frustumCulled = false; tag(m);
-      m.userData.rigLinks = list; this.root.add(m); this.meshes.push(m);
-    }
+    for (const l of this.links) { const m = tag(new THREE.Mesh(this.geoOf(l), l.mat)); m.matrixAutoUpdate = false; m.userData.rigLink = l; this.root.add(m); this.meshes.push(m); }
     this.update();
   }
   update() {
     for (const x of this.axles) this.placeAxle(x);
-    for (const m of this.meshes) { const L = m.userData.rigLinks; for (let i = 0; i < L.length; i++) m.setMatrixAt(i, this.matrixOf(L[i], _m)); m.instanceMatrix.needsUpdate = true; m.boundingBox = null; m.boundingSphere = null; }
+    for (const m of this.meshes) { this.matrixOf(m.userData.rigLink, _m); m.visible = _m.elements[4] !== 0 || _m.elements[5] !== 0 || _m.elements[6] !== 0; if (m.visible) { m.matrix.copy(_m); m.matrixWorldNeedsUpdate = true; } } // (nothing to hold on to: a wheel that broke away)
   }
   // static copy of the links into a Bag (a corner on its own: part pictures, no assembly)
   bake(bag) { for (const l of this.links) bag.add(this.geoOf(l).clone(), l.mat, this.matrixOf(l, new THREE.Matrix4())); }

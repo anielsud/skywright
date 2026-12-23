@@ -19,15 +19,15 @@ const MADE = [
 export function cases({ presets }) { return [...presets, ...MADE].map((d) => ({ id: d.name, cost: 2 })); }
 const _v = new THREE.Vector3();
 function snapshot(root, objs) {
-  const S = new Map(), links = [], put = (key, m, W) => { let L = S.get(key); if (!L) S.set(key, (L = [])); const P = m.geometry.attributes.position, I = m.geometry.index, n = I ? I.count : P.count, Q = new Float64Array(P.count * 3); for (let i = 0; i < P.count; i++) _v.fromBufferAttribute(P, i).applyMatrix4(W).toArray(Q, i * 3);
+  let inst = 0; const S = new Map(), links = [], put = (key, m, W) => { let L = S.get(key); if (!L) S.set(key, (L = [])); const P = m.geometry.attributes.position, I = m.geometry.index, n = I ? I.count : P.count, Q = new Float64Array(P.count * 3); for (let i = 0; i < P.count; i++) _v.fromBufferAttribute(P, i).applyMatrix4(W).toArray(Q, i * 3);
     for (let t = 0; t < n; t += 3) { const f = new Float64Array(10); for (let e = 0; e < 3; e++) { const i = I ? I.getX(t + e) : t + e; f.set(Q.subarray(i * 3, i * 3 + 3), e * 3); } const x = f[3] - f[0], y = f[4] - f[1], z = f[5] - f[2], a = f[6] - f[0], b = f[7] - f[1], c = f[8] - f[2]; f[9] = Math.hypot(y * c - z * b, z * a - x * c, x * b - y * a) / 2; if (!(f[9] < 1e-9)) L.push(f); } };
   root.updateMatrixWorld(true); root.traverse((m) => {
     if (!m.isMesh || !m.geometry?.attributes.position) return; let shown = true; for (let q = m; q; q = q.parent) shown &&= q.visible;
-    const mat = m.material.name || `${m.material.type} ${m.material.color?.getHexString()} ${m.material.roughness}`; if (m.isInstancedMesh) { const M = new THREE.Matrix4(); for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M); links.push([mat + m.geometry.attributes.position.count, M.elements.slice()]); } return; }
+    const mat = m.material.name || `${m.material.type} ${m.material.color?.getHexString()} ${m.material.roughness}`; if (m.isInstancedMesh) inst++; if (m.userData.rigLink) { links.push([mat + m.geometry.attributes.position.count, m.matrix.elements.slice()]); return; }
     let o = m, how = ''; while (o && !objs.includes(o)) { const p = o.parent; if (o.userData.route) how = 'exhaust'; if (p?.type === 'Object3D' && !o.userData.live) how ||= 'hinged'; o = p; } const u = o?.userData || {}; for (let q = m; q && q !== o; q = q.parent) { if (q === u.wheelsFixed) how = 'fixed'; if (q === u.wheels) how = 'wheels'; }
     put(`${objs.indexOf(o)} ${o ? '' : 'axle'}|${how}|${mat}|${m.userData.near ? 'near' : ''}${m.userData.cosmetic ? ' joint' : ''}${shown ? '' : ' hidden'}`, m, m.matrixWorld);
   });
-  return { S, links };
+  return { S, links, inst };
 }
 // the triangles of A that aren't in B, to a tenth of a millimetre; their area
 function missing(A, B) {
@@ -54,5 +54,6 @@ export async function runCase(c, { presets }) {
   const off = L.filter((q) => Math.abs(q.aa - q.ab) > 1e-3 * Math.max(q.ab, 0.05) || q.sa.length > 4 || q.sb.length > 4), num = (P, Q, lim) => (P.length !== Q.length ? `${P.length} / ${Q.length}` : P.some((x, i) => Math.abs(x - Q[i]) > lim) ? 'moved' : '');
   const order = (K) => K.map(([m, e]) => [m, ...e]).sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p.slice(1).reduce((s, x, i) => s || (Math.abs(x - q[i + 1]) > 1e-3 ? x - q[i + 1] : 0), 0))), la = order(A.links), lb = order(B.links);
   return [{ name: `${c.id}: put together as the JavaScript did`, ok: n > 1e3 && !off.length && !A.warns.length, why: [...A.warns, ...off.map((q) => `${q.k}: ${q.na} / ${q.nb} triangles, ${q.x.n} / ${q.y.n} not in the other, ${q.sa.length} / ${q.sb.length} corners, ${q.aa.toFixed(4)} / ${q.ab.toFixed(4)} m²`)].slice(0, 5).join('; ') || `${n} triangles; ${A.ms.toFixed(1)} ms, JavaScript ${B.ms.toFixed(1)}` },
-    { name: `${c.id}: what moves on it is where the JavaScript had it`, ok: !num(A.doors.flat(), B.doors.flat(), 1e-4) && la.length === lb.length && la.every((l, i) => l[0] === lb[i][0] && !num(l.slice(1), lb[i].slice(1), 1e-3)), why: `${A.doors.length} / ${B.doors.length} pairs of doors, ${la.length} / ${lb.length} links` }];
+    { name: `${c.id}: what moves on it is where the JavaScript had it`, ok: !num(A.doors.flat(), B.doors.flat(), 1e-4) && la.length === lb.length && la.every((l, i) => l[0] === lb[i][0] && !num(l.slice(1), lb[i].slice(1), 1e-3)), why: `${A.doors.length} / ${B.doors.length} pairs of doors, ${la.length} / ${lb.length} links` },
+    { name: `${c.id}: nothing on it the renderer leaves out`, ok: !A.inst, why: A.inst ? `${A.inst} instanced meshes (layers/vehicle.js draws none: a car's arms and springs were missing)` : 'every piece a mesh' }];
 }
