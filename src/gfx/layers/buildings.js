@@ -85,8 +85,8 @@ export const OUTPUTS = {
 export const ID = 'world.towns.city';
 // each kind of drawable: its sub-layer (shown alone by parity.py); every drawable on BITS.world | BITS.city (the layer's
 // own stats count by kind)
-export const SUBS = { far: 'world.towns.city.far', sky: 'world.towns.city.sky', furn: 'world.towns.city.furn', farcity: 'farCity' };
-const KIND = { group: [ID], cell: [ID], low: [ID], far: [SUBS.far], fa: [SUBS.far], sky: [SUBS.sky], furn: [SUBS.furn], farcity: [SUBS.farcity] };
+export const SUBS = { far: 'world.towns.city.far', furn: 'world.towns.city.furn', farcity: 'farCity' };
+const KIND = { group: [ID], cell: [ID], low: [ID], far: [SUBS.far], fa: [SUBS.far], furn: [SUBS.furn], farcity: [SUBS.farcity] };
 const UPLOAD = 6 << 20; // (bytes of mesh data a frame at most, at least a vertex)
 const HELD = { city: null, gfx: null }; // (the city whose meshes are in the core; #642 keep meshes: the layer itself is kept for the World, life 'world', so a next create on the same city is only a layer made again on a kept World)
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
@@ -111,10 +111,8 @@ const zero4 = (a, first, n) => new Uint8Array(n * 4);
 const B = (name, slot, type, stride, conv, normalized = false) => ({ name, slot, type, stride, conv, normalized });
 export const CITY = [B('position', 'position', 'i16x4', 8, pad16), B('normal', 'tangents', 'i8x4', 4, tan8, true), B('uv', 'uv0', 'f16x2', 4, asIs(2)),
   B('color', 'custom0', 'u8x4', 4, padSh, true), B('atl', 'custom1', 'u8x4', 4, asIs(4)), B('dmg', 'custom2', 'u8x4', 4, dmgRank)];
-const SKY = CITY; /* (#642 facade lean finish: a skyline block's positions int16 as a tall group's, realCity.js skyMesh) */
 const LAYOUTS = {
   city: CITY,
-  sky: SKY,
   far: [B('position', 'position', 'i16x4', 8, asIs(4)), B('color', 'custom0', 'u8x4', 4, asIs(4), true), B('roof', 'custom1', 'u8x4', 4, asIs(4), true)],
   unit: [B('position', 'position', 'f32x3', 12, asIs(3)), B('normal', 'tangents', 'i16x4', 8, tan, true), B('uv', 'uv0', 'f32x2', 8, asIs(2)),
     B('fv', 'custom0', 'u8x4', 4, asIs(4)), B('fe', 'custom1', 'f32x2', 8, asIs(2)), B(null, 'custom2', 'u8x4', 4, zero4)],
@@ -123,10 +121,10 @@ const LAYOUTS = {
    meshes declare uv1 over uv0's own bytes (the same buffer, no memory), so Filament's 'missing required attributes' check
    passes on every drawable made or swapped to them (it was formatted ~13,000 times at load and ~40 a second in flight:
    3.6% of the core's frame, #707's profile). Nothing reads that input: the vertex stage writes uv1 before any use */
-const UV1_ALIAS = { city: 'uv', sky: 'uv' };
+const UV1_ALIAS = { city: 'uv' };
 export const ATTRS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, L]) => { const A = L.map((b, i) => ({ slot: b.slot, type: b.type, normalized: b.normalized, buffer: i, offset: 0, stride: b.stride }));
   const u = UV1_ALIAS[k] ? L.findIndex((b) => b.name === UV1_ALIAS[k]) : -1; if (u >= 0) A.push({ ...A[u], slot: 'uv1' }); return [k, A]; }));
-const SPLIT = new Set(['city', 'sky']); /* (the layouts drawn by building_low: their records split plain / composed) */
+const SPLIT = new Set(['city']); /* (the layouts drawn by building_low: their records split plain / composed) */
 const layOf = (geo) => geo.layout; /* (its vertex layout: LAYOUTS) */
 
 /* ---- the facade outputs (#642 facade adopt: the header) ---- */
@@ -388,7 +386,6 @@ registerLayer({
     R.dirty.clear();
     if (vis.length) g.visibility(vis, vo);
     if (oL.length) g.occLive(oL, oO);
-    if (R.check) check(ctx, on, R.check);
     S.ms += performance.now() - t0;
   },
   dispose(ctx) { /* (the drawables and the roof furniture's instances and material instances; the meshes stay with the World's records: HELD) */
@@ -450,28 +447,6 @@ function apply(ctx, d, on, nf) {
   if ((w.vc ? 1 : 0) !== d.sent) { ctx.vis.push(d.id); ctx.visOn.push(w.vc); d.sent = w.vc ? 1 : 0; }
   if (tw && (w.vp ? 1 : 0) !== tw.sent) { ctx.vis.push(tw.id); ctx.visOn.push(w.vp); tw.sent = w.vp ? 1 : 0; }
 }
-/* (tools/test/lod_parity.py: every live record's state as sent against what looking at it now would send, every frame:
-   the changed-records-only update must leave nothing behind) */
-const sameBox = (o, b) => !!o && o[0] === b[0] && o[1] === b[1] && o[2] === b[2] && o[3] === b[3] && o[4] === b[4] && o[5] === b[5];
-function check(ctx, on, C) {
-  const w = { mi: 0, twMi: 0, v: false, vc: false, vp: false, cs: 0, cn: 0, n: 0 }; let bad = 0, shownN = 0; C.layerFrames++;
-  for (const d of ctx.live) {
-    want(ctx, d, on, w); const tw = d.tw, why = []; C.layerRecords++;
-    if (!d.isInst && w.mi !== d.mi) why.push('mi');
-    if (tw && w.twMi !== tw.mi) why.push('twMi');
-    if ((w.vc ? 1 : 0) !== d.sent) why.push('shown');
-    if (w.vc && (w.cs !== d.sentS || w.cn !== d.sentN)) why.push('range');
-    if (w.vc && !sameBox(d.sb, d.box)) why.push('box');
-    if (tw && (w.vp ? 1 : 0) !== tw.sent) why.push('twShown');
-    if (tw && w.vp && (tw.r[0] !== tw.sentS || tw.r[1] !== tw.sentN)) why.push('twRange');
-    if (d.occs && (d.visible ? 1 : 0) !== d.occLv) why.push('occLive');
-    if (d.parts && (w.vc || w.vp) && d.partsK !== partsKey(d)) why.push('parts');
-    if (d.sent === 1) shownN++; if (tw?.sent === 1) shownN++;
-    if (why.length) { bad++; if (C.layerEx.length < 12) C.layerEx.push({ kind: d.kind, id: d.id, why: why.join(',') }); }
-  }
-  C.layerDiff += bad; C.layerShown += shownN;
-}
-
 /* (#642 cull2) a roof furniture kind's instances (one instanced draw a tall group or low tile, ~500 m) in blocks of
    FURN_BLOCKS.size m squares, each with its box (INSTANCES_BLOCKS): the core draws the blocks in view only, still one
    draw. Before, 43-61% of the furniture's triangles were outside the frustum (vertcount.py). 0: off (the diagnostics) */

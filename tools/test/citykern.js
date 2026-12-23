@@ -135,8 +135,6 @@ export async function tier(qn) {
       yield [`${x},${z} level ${lv}`, { ...o, fe, n2: o.fe?.n2 ?? B.n2, signs: sg, occL: F64(o.occL), RS: Object.fromEntries(Object.entries(a.RS).filter(([, v]) => v)) }, { ...B, RS: b.RS }];
     }
   });
-  if (qn === 'low') reach('a far skyline block', 0, function* () {
-    const parts = far.slice(0, 3).map((r, i) => { const a = r.A.meshes[0].a; return { pos: a.position, nor: a.normal, uv: a.uv, col: a.color, atl: a.atl, sh: a.sh, dmg: i ? new Uint8Array(a.position.length / 3).fill(i) : null, idx: r.A.meshes[0].X, ox: i * 100.5, oz: -i * 33.25 }; }), m = { type: 'sky', id: 1, pq: PQ, parts }, [a, b] = P.send(m, m); yield ['', a, b]; });
   t(`${qn}: times`, true, `JavaScript ${Math.round(P.ms[0])} ms, compiled ${Math.round(P.ms[1])} ms`);
   return out;
 }

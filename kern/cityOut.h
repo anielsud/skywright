@@ -20,7 +20,7 @@ struct Out : Vec<double> {
   void ta(const int* p, u32 c) { ta(t_i32, p, c); } void ta(const u32* p, u32 c) { ta(t_u32, p, c); } void ta(const float* p, u32 c) { ta(t_f32, p, c); } void ta(const double* p, u32 c) { ta(t_f64, p, c); }
 };
 // the key lists (src/cityKern.js KEYS, in this order)
-enum { k_none, k_op, k_box, k_part, k_partFit, k_look, k_q, K_OPS, k_occ = K_OPS, k_occT, k_furn, k_kind, k_cell, k_group, k_lcell, k_pad, k_pk, k_tall, k_mesh, k_tcell, k_tcellF, k_parts, k_far, k_farG, k_F, k_rel, k_fe, k_job, k_M, k_rd, k_sky, k_stats }; // (in the boxes' own list the ids from K_OPS on are the sets of OP_KEYS its boxes had: a job's masks)
+enum { k_none, k_op, k_box, k_part, k_partFit, k_look, k_q, K_OPS, k_occ = K_OPS, k_occT, k_furn, k_kind, k_cell, k_group, k_lcell, k_pad, k_pk, k_tall, k_mesh, k_tcell, k_tcellF, k_parts, k_far, k_farG, k_F, k_rel, k_fe, k_job, k_M, k_rd, k_stats }; // (in the boxes' own list the ids from K_OPS on are the sets of OP_KEYS its boxes had: a job's masks)
 
 // ---- boxes over a mesh, a vertex a load (a vertex's eight bytes: its x, y, z and two of the next's, left out at the end)
 struct B6 { int a[6]; };

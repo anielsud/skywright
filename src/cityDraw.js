@@ -24,7 +24,6 @@ export class CoreAttr {
 
 // the build side's attributes per kind of geo (name, items a vertex), the layer's vertex layout for each (buildings.js):
 //   city  a writer's (MeshW): position Int16 (PQ a metre), normal Int8, uv Uint16 halves, color Uint8, atl Uint8, dmg Uint8
-//   sky   a far skyline block's (skyline.js skyMerge): the same, position Float32 metres about the block's middle
 //   far   the far city's (kern/horizon.h): position Int16 (Q a metre), color Uint8, roof Uint8, as the core has them
 //   unit  a roof furniture unit shape (realCity.js furnGeo): position, normal, uv, fe Float32; fv Uint8
 export const LAYOUT = {
@@ -32,7 +31,6 @@ export const LAYOUT = {
   far: [['position', 4], ['color', 4], ['roof', 4]],
   unit: [['position', 3], ['normal', 3], ['uv', 2], ['fv', 4], ['fe', 2]],
 };
-LAYOUT.sky = LAYOUT.city;
 export class CoreGeo {
   // a: the layout's arrays (LAYOUT; city: { position Int16 n*3, normal Int8 n*3, uv Uint16 (halves) n*2, color Uint8 n*3,
   // atl Uint8 n*4, dmg Uint8 n }); idx: Uint32Array or Uint16Array; m: world-from-object (column-major 16); box:
@@ -78,7 +76,7 @@ export class CoreInst extends CoreDraw {
 
 // the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them)
 export class CoreCity {
-  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; this.dirty = new Set(); this.lod = null; this.check = null; } /* (dirty: records whose visibility or draw range the build side changed since the layer last looked; lod: the core's distance levels while the layer is up, realCity.js levelsCore; check: tools/test/lod_parity.py's counts) */ /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
+  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; this.dirty = new Set(); this.lod = null; } /* (dirty: records whose visibility or draw range the build side changed since the layer last looked; lod: the core's distance levels while the layer is up, realCity.js levelsCore; check: tools/test/lod_parity.py's counts) */ /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
   geo(n, a, idx, m, box, keep, layout) { const g = new CoreGeo(n, a, idx, m, box, keep, layout); this.geos.add(g); return g; }
   draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.add(d); return d; }
   inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.add(d); return d; }

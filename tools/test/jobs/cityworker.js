@@ -7,7 +7,7 @@
 // (cityBuild.js farRun) and in a city worker of the check's own (the game's has its streaming to do), compared: each
 // job's own vertices, triangles, sectors, runs and levels (farCheck).
 // Real time (the worker's replies): a second or two.
-import { hashArrays } from './bld-hash.js';
+import { hashArrays } from '../hash.js';
 import { geoOf, placeOf, arraysOf, instCount, instArrays } from '../cityrec.js';
 import { CityScenery, farSlots } from '../../../src/realCity.js';
 import { unpack } from '../../../src/numPack.js';

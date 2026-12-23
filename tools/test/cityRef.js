@@ -3,7 +3,6 @@
 // compare with, bit for bit. Not loaded by the game. Its messages are the ones it had: records and tapes as numPack.js packs.
 import { CityBuilder, readRec, area2, farRun, farOut, farDone, MeshW, FurnK, FACADE_CUT, FAR_WALLS } from '../../src/cityBuild.js';
 import { reliefJob } from '../../src/relief.js';
-import { skyMerge } from '../../src/skyline.js';
 import { indexSegs } from '../../src/setback.js';
 import { Facades, withFacades } from '../../src/facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsgRef.js';
@@ -164,9 +163,8 @@ export function cityWorker() {
       if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); C.G = G; return null; }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
       if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
-      if (m.type === 'sky') { const r = skyMerge(m.parts, m.pq); return [{ id: m.id, sky: true, ...r }, [r.pos.buffer, r.nor.buffer, r.uv.buffer, r.col.buffer, r.atl.buffer, r.dmg.buffer, r.idx.buffer, r.at.buffer, r.box.buffer]]; } // (a block of the far skyline's: skyline.js)
       if (C) C.G = G || WG.G; // (its own ground, or the worker's one: workerGround.js) // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
       return (m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m)) || null;
-    } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', sky: m.type === 'sky', rel: m.type === 'rel', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
+    } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', rel: m.type === 'rel', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
   };
 }
