@@ -58,8 +58,11 @@ vertex {
         vec4 look = texelFetch(materialParams_kinds, ivec2(kind, 0), 0), way = texelFetch(materialParams_kinds, ivec2(kind, 1), 0);
         highp float dist = length(getWorldCameraPosition() - material.worldPosition.xyz);
 #if SQ_STRIP
-        /* (never thinner than most of a pixel: a line thinner than that is widened to it, and as much fainter) */
-        highp float px = dist * 1.4 / (abs(getClipFromViewMatrix()[1][1]) * getResolution().y), hw = c0.y * 0.01, wide = max(hw, 0.5 * px);
+        /* (never thinner than a pixel, which on the ground is longer the way one looks the lower one looks along it: a thinner line is widened to it, and as much fainter) */
+        highp vec3 away = (material.worldPosition.xyz - getWorldCameraPosition()) / max(dist, 0.1);
+        highp vec2 side = c0.xz / max(length(c0.xz), 1.0); highp float along = dot(side, normalize(away.xz + vec2(1e-5, 0.0))), low = max(abs(away.y), 0.04);
+        highp float px = dist * 2.0 / (abs(getClipFromViewMatrix()[1][1]) * getResolution().y) * sqrt(1.0 - along * along + along * along / (low * low));
+        highp float hw = c0.y * 0.01, wide = max(hw, 0.5 * px);
         material.worldPosition.xz += c0.xz * 0.02 * (wide - hw);
         vec3 under = texelFetch(materialParams_kinds, ivec2(int(way.a + 0.5), 0), 0).rgb;
         look.rgb = mix(under, look.rgb, (hw / wide) * (1.0 - clamp((dist - materialParams.far.z) * materialParams.far.w, 0.0, 1.0)));
@@ -144,7 +147,9 @@ fragment {
 #endif
         vec3 em = diffuse * vec3(1.0, 0.86, 0.66) * variable_vFogA.w, lit = diffuse * variable_vLa.rgb + variable_vLs.rgb + em;
 #if SG_SHADOW
-        SG_FINISH_E(lit, em, variable_vFogA.rgb, variable_vFogB.rgb)
+        /* (what a face keeps without the sun is its own: one turned from it loses nothing to a shadow) */
+        highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * sgShadeKeepN(fn, G_LEANK.w * G_LEANSKY) + em, variable_vFogA.rgb, variable_vFogB.rgb)
 #else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
 #endif
