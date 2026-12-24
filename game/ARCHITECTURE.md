@@ -106,7 +106,9 @@ Order, each one shipped by itself:
    `Rig`, a thing drawn in pieces, some of them spinning, with a near and a far form, is there for the others. The light, haze
    and sky of a frame, `kern/air.h`: the World's numbers go in as one run, what is made of them is one run of floats, and every
    reader (the frame-wide slots, the dome, the sea, clouds, rain, falls) is a list of which of them its material takes, sent what
-   differs. Those readers are drawn whole by `kern/skies.h` (the sky's table and dome, the clouds, the decks, rain and snow, the flare) and `kern/waters.h` (the sea, shores, lakes, streams and falls). The airfield's moving things, `kern/airfield.h`. Both write the renderer's finished records (`kern/record.h`), which the
+   differs. Those readers are drawn whole by `kern/skies.h` (the sky's table and dome, the clouds, the decks, rain and snow, the flare) and `kern/waters.h` (the sea, shores, lakes, streams and falls).
+   The airfield's moving things, `kern/airfield.h`. The hangar's room and the wind tunnel's, `kern/shed.h` (its smoke: `kern/flow.h`), the railways
+   and the river, `kern/tracks.h`, an explosion's flash, `kern/flash.h`. They write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
    and only what moves is looked at in a frame. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
    The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.

@@ -48,6 +48,6 @@ export async function runCase(c) {
   D.reset(); const i = D.info(), left = Object.entries(i).filter(([k, v]) => (k === 'free' ? v !== 254 : v)); add('whole again after a reset', !left.length && L.every((e, k) => Math.abs(e[3] - h0[k]) < 1e-6), `${JSON.stringify(i)}`);
   // the particles: a start is written as asked, the ring goes round, and only those not yet sent are sent
   { const P = fx.smoke; P.look(true); const s0 = P.look(false).spawns; P.add(1, 2, 3, 4, 5, 6, 7, 8, 9, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6); const k = P.look(false), r = P.starts(k.at).subarray(k.from * 20, k.from * 20 + 20); add('a particle\'s start as asked', k.to === k.from + 1 && k.spawns === s0 + 1 && [1, 2, 3, k.t, 4, 5, 6, 7].every((v, j) => Math.abs(r[j] - v) < 1e-3) && Math.abs(r[10] - 0.5) < 1e-6 && Math.abs(r[17] - 9) < 1e-6 && P.look(true).to > P.look(false).to, JSON.stringify(k));
-    fx.explosion(V(0, 5, 0), 1); add('an explosion', fx.boom.on && fx.fire.look(false).to > 0, `${fx.fire.look(false).spawns} of fire`); fx.dispose(); D.fx = null; }
+    fx.explosion(V(0, 5, 0), 1); add('an explosion', fx.fire.look(false).to > 0, `${fx.fire.look(false).spawns} of fire`); fx.dispose(); D.fx = null; }
   return out;
 }

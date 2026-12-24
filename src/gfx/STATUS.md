@@ -67,7 +67,7 @@ Everything Ultra had in Classic, and the holes at High, is drawn by the core now
 - **Street furniture** (High, Ultra), the bridges' string of lights and cables, the lots' paving, the airfields' grass.
 - **The planet from high up**, every quality: from 14 km the land melts into one sheet (`sky_low_melt`, `layers/sky.js` `melt`):
   no jagged sea, no square plate.
-- **The hangar** (High, Ultra; `layers/hangarFx.js`): the floor's reflection (blurred and muted, as polished concrete), light
+- **The hangar** (High, Ultra; `kern/shed.h`): the floor's reflection (blurred and muted, as polished concrete), light
   shafts, dust. An explosion's flash.
 - **Screen effects** (layer `post.screen`, `core/post.inl`): ambient occlusion, sun shafts, a crash's shock wave, heat shimmer.
   Auto sheds the first two before anything else. Their targets (25-30 MB) are freed while none is on.
@@ -1086,7 +1086,7 @@ cladding 1183 / 24 against 44 / 1 (`hangar_low`). Tablet: pending (`gfx/test/mat
 
 ### The rest of the hangar side (#642 H1, second part)
 
-The wind tunnel is drawn in New (`tunnel.*`, `tunnel-set`, `tunnel-flow`, `tunnel.crew`); the Vehicles window's and the part
+The wind tunnel is drawn in New (`tunnel-set`, `tunnel.model`, `tunnel.crew`); the Vehicles window's and the part
 palette's pictures are drawn by the core (`pictures`): **New mode makes no three WebGLRenderer** (the hangar job checks every
 WebGL context the page makes). The hangar's floor got the roof steel's shadows in its sun patches, the vehicle's sun shadow
 and a warmer tone; a big vehicle's outer parts get the key spot's fall-off in their vertex colours (the Jumbo's engines were

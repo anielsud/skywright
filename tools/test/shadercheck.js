@@ -77,8 +77,8 @@ export async function eventsFired({ n = 1, settled = true } = {}) {
   // for its every frame (an explosion's smoke lives up to 12 s), and a screen of smoke, fire and shock rings costs
   // seconds a frame of software WebGL on CI (#278: the New York tour after this paid it). Stepped for the longest life
   // left among the particles, shock rings and flash (the pools also hold the place's own steady smoke, so not "empty").
-  const left = (P) => { let m = 0; for (let i = 0; i < P.n; i++) m = Math.max(m, P.max[i] - P.life[i]); return m; }, u = E.boom;
-  const out = Math.max(left(E.smoke), left(E.fire), u.on ? u.d - u.t : 0, ...F.sonic.rings.map((r) => r.life - r.t));
+  const left = (P) => { const q = P.look(false); return Math.max(0, q.end - q.t); };
+  const out = Math.max(left(E.smoke), left(E.fire), E.flash ? 1.2 : 0, ...F.sonic.rings.map((r) => r.life - r.t));
   if (out > 0) advance(out + 0.1);
   return { ...delta(c0), out };
 }

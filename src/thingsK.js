@@ -6,6 +6,7 @@ import { put, attr } from './worksK.js';
 import { linear } from './vehicleK.js';
 import { Paints } from './paints.js';
 import { floatsOf } from './threeFast.js';
+import { shown } from './place.js';
 import { CABIN } from './cabinLight.js';
 import { PLANE_FX } from './planeMaterials.js';
 import { BLD_U } from './buildings.js';
@@ -100,6 +101,8 @@ export class ThingsK {
   mesh(o, kind, see, black = false) { o.updateMatrixWorld(); const s = this.skin(kind, o.material), L = this.lists(o.geometry, black); return this.saw(this.E.thingsMesh(this.p, s, ...L, f32(this.E, o.matrixWorld.elements), -1), see); }
   // a shape drawn many times, reaching r from its place
   many(g, kind, m, r, o) { const s = this.skin(kind, m, o); return this.saw(this.E.thingsMesh(this.p, s, ...this.lists(g), 0, r)); }
+  // one of three's instanced meshes, where they stand for good; among: its place among what's seen through
+  still(o, among = 0) { const g = o.geometry, i = this.many(g, o.material.transparent ? BLEND : STD, o.material, g.boundingSphere?.radius ?? 2); this.E.thingsStand(this.p, i, o.count, put(this.E, o.instanceMatrix.array.subarray(0, o.count * 16)), among); return this.saw(i, () => shown(o)); }
   // several shapes that wear one: an item each
   shapes(G, kind, m, o) {
     const E = this.E, s = this.skin(kind, m, o), L = (k) => each(E, G, (g) => g.attributes[k].array, Float32Array), n = i32(E, ...G.flatMap((g) => [g.attributes.position.count, g.index.count])), P = [L('position'), L('normal'), L('uv')]; E.thingsShapes(this.p, s, G.length, n, ...P, each(E, G, (g) => g.index.array, Uint32Array)); for (let i = 0; i < G.length; i++) this.saw(this.sees.length);

@@ -14,9 +14,10 @@ import { roadIndex, WORK, workSince } from './setback.js';
 import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
 import { FACADE_CUT } from './cityBuild.js';
-import { freeOnUpload } from './gpuFree.js';
 import { waveNormals } from './waves.js';
-import { RoadJobs, geoOf } from './roadJobs.js';
+import { RoadJobs } from './roadJobs.js';
+import { TracksK } from './tracksK.js';
+import { WorldK } from './worldK.js';
 import { lakesK } from './paintK.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
@@ -63,7 +64,7 @@ export class RealScenery {
     else { this.buildBuildings(D.osm.buildings); W.layout?.onActive((b) => this.grid.relayout(b)); }
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
-    this.railMats = this.railMaterials(D.osm.rails?.length); (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update shows them once built; their materials now)
+    (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update takes them in as they come)
     this.buildCables(D.osm.cables);
     this.buildLakes(D.osm.lakes || []);
     this.buildRivers(D.rivers);
@@ -106,25 +107,16 @@ export class RealScenery {
   get setbacks() { return { ...this.grid.stats, ms: this.roadsMs }; }
 
   // ---------------- railways: ballast + rails draped on the ground, bridges straight ----------------
-  // the rails' two materials
-  railMaterials(any) {
-    const ballast = new THREE.MeshStandardMaterial({ color: 0x4e463e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-    const steelM = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
-    this.w.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
-    return { ballast, steelM };
-  }
   // Merged per 2 km square (a city's rail network spans the whole map: one mesh could never be culled): squares off screen are
-  // culled, and update() shows the thin steel rails only near the camera (sub-pixel beyond) and the ballast out to a few km, past
-  // RAIL_COARSE_D its coarse copy. A square's three meshes are one job (kern/roads.h railJob: every line laid on the ground 6 m at
+  // culled, and drawn (kern/tracks.h) by how far off they are: the thin steel rails only near the camera, the ballast out to a few km, past
+  // 1500 m its coarse copy. A square's three meshes are one job (kern/roads.h railJob: every line laid on the ground 6 m at
   // a time, its bridges straight between their ends' ground, the rails 0.2 m over the bed), in the roads' workers (roadJobs.js)
   buildRails(list) {
-    const W = this.w, CELL = 2000, cells = new Map(), { ballast, steelM } = (this.railMats ||= this.railMaterials(list.length)), jobs = (this.railJobs ||= W.roadGroup?.userData.jobs || new RoadJobs(W));
+    const W = this.w, CELL = 2000, cells = new Map(), rails = (this.rails = new TracksK(WorldK.of(W).E, W.qName, this.view)), jobs = (this.railJobs ||= W.roadGroup?.userData.jobs || new RoadJobs(W));
     for (const e of list) { const f = e[2]; if (e[4] || f.length < 4) continue; /* (in a tunnel: only the baked road layout draws it, #294) */ const at = new Set(); for (let k = 0; k + 3 < f.length; k += 2) for (let i = Math.floor((Math.min(f[k], f[k + 2]) - 1) / CELL); i <= Math.floor((Math.max(f[k], f[k + 2]) + 1) / CELL); i++) for (let j = Math.floor((Math.min(f[k + 1], f[k + 3]) - 1) / CELL); j <= Math.floor((Math.max(f[k + 1], f[k + 3]) + 1) / CELL); j++) at.add(i + ',' + j);
       for (const k of at) { let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push(e); } }
-    this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) }; this.railChunks = [];
-    const add = (g) => { const mesh = new THREE.Mesh(freeOnUpload(geoOf(g)), g.key === 'steel' ? steelM : ballast); mesh.receiveShadow = true; this.group.add(mesh); const b = g.box; this.railChunks.push({ m: mesh, x: b[6], z: b[8], r: b[9], steel: g.key === 'steel', coarse: g.key === 'steel' ? 0 : g.key === 'coarse' ? 1 : -1 }); this.railAt = null; }; // (a new chunk: its distance looked at next frame, not only once the camera's moved 20 m: standing still, every chunk drew, #474)
     const arrays = (k, L) => { let n = 0; for (const e of L) n += e[2].length; const [i, j] = k.split(',').map(Number), I = new Int32Array(L.length * 2), P = new Float64Array(n); let o = 0; L.forEach((e, q) => { I[q * 2] = e[2].length >> 1; I[q * 2 + 1] = e[1] ? 1 : 0; for (let v = 0; v < (e[2].length & ~1); v++) P[o++] = e[2][v]; }); return [Float64Array.of(i, j, CELL), I, P.subarray(0, o).slice()]; };
-    this.railGen = (function* () { for (const [k, L] of cells) { const r = yield* jobs.run('rail', () => arrays(k, L)); if (!r) return; for (const g of r.geos) add(g); yield; } })();
+    this.railGen = (function* () { for (const [k, L] of cells) { const r = yield* jobs.run('rail', () => arrays(k, L)); if (!r) return; for (const g of r.geos) rails.take(g); yield; } })();
     if (RoadJobs.inline()) { while (this.railGen && !this.railGen.next().done); this.railGen = null; } // (in place: at once; else update: a step a frame)
   }
 
@@ -208,16 +200,8 @@ export class RealScenery {
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
     if (this.river) this.river.material.normalMap.offset.y = -(t || 0) * 0.06; // flowing downstream
-    if (cam && this.railChunks && !(this.railAt && (cam.x - this.railAt.x) ** 2 + (cam.z - this.railAt.z) ** 2 < 400)) { this.railAt = { x: cam.x, z: cam.z }; for (const c of this.railChunks) { const d = Math.hypot(c.x - cam.x, c.z - cam.z) - c.r; c.m.visible = d < (c.steel ? this.railView.steel : this.railView.ballast) && (!c.coarse || (c.coarse > 0) === d >= RAIL_COARSE_D); } } // (again only once the camera's moved 20 m: views of hundreds of m, #469)
     if (this.city) { this.city.update(dt, cam); this.landmarks.update(dt, cam); return; }
     if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
     if (cam) this.villages(cam);
   }
 }
-
-// railways: how far the steel rails (14 cm wide: under a pixel beyond this) and the ballast bed (3.6 m) are drawn
-const RAIL_STEEL_D = { low: 600, medium: 900, high: 1500, ultra: 1500 }, RAIL_BALLAST_D = { low: 4000, medium: 6000, high: 10000, ultra: 12000 };
-// (#480 round 7b) a 2 km square of ballast whose nearest point is RAIL_COARSE_D or more away draws its coarse copy: every
-// RAIL_COARSE-th point of the 6 m steps (30 m chords: at 1.5 km a curve of 300 m radius is off by 0.4 m, under a pixel).
-// New York's beds were ~15% of the towns' triangles in a view over Manhattan, nearly all of them km away.
-const RAIL_COARSE_D = 1500; // (every fifth: kern/roads.h railJob)

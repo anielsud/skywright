@@ -23,7 +23,7 @@
    (OWNED.vlean) with the paint per vertex, the bench's bake of the paint atlas (vehAtlas) and the edge slots.
    ?pose=hangar (#642 hangar pixel cost): the hangar's snapshot (snapshot/bench_hangar.json: export_slice.py --hangar, then
    bench_surfaces.py --pose hangar): its floor (hangar_floor) and wall cladding (hangar_wall), Classic's Low programs against
-   hangar_low_floor / hangar_low, bound as src/gfx/layers/hangar.js binds them (OWNED.hangar); the pipeline floor row
+   hangar_low_floor / hangar_low, bound as kern/shed.h binds them (OWNED.hangar); the pipeline floor row
    (?only=floor) is made from the first wall surface when the snapshot has no facade.
    ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_a,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120
    ?warmmax=S (the warm phase's cap, default max(200, warm + 60)) ?scale=1 */
@@ -348,7 +348,7 @@ const OWNED = {
     return { attrs };
   },
 };
-/* the hangar (#642 hangar pixel cost; gfx/materials/hangar_low.mat): src/gfx/layers/hangar.js envLayout / envParams / envMaps
+/* the hangar (#642 hangar pixel cost; gfx/materials/hangar_low.mat): kern/shed.h Room::add, dress
    from the captured three material and lights. The values the layer takes from three's objects come from the draw's
    uniforms: the hemisphere (three's colours already x intensity), the key spot (view space -> world: keyD towards its
    target, three's direction points at the light; its colour x intensity), the sun; HANGAR_LOOK's fill and floor gain as
@@ -356,7 +356,7 @@ const OWNED = {
    light, made on the CPU at the decal's size, sRGB, mipmapped) is the captured decal (tDecal, 1536 x 1280 sRGB at Low)
    bound as sRGB: the same size, format and filtering, so the same cost (cost is measured, not the picture: the floor's
    picture differs from Classic's by the composite's content) */
-const HANGAR_FILL = [0.30, 0.31, 0.32], HANGAR_FLOOR_GAIN = 2.5; /* (src/gfx/layers/hangar.js HANGAR_LOOK fill, floorGain) */
+const HANGAR_FILL = [0.30, 0.31, 0.32], HANGAR_FLOOR_GAIN = 2.5; /* (src/hangarFloor.js HANGAR_LOOK fill, floorGain) */
 OWNED.hangar = function (S, A, kit, gfx, mi) {
   const U = S.uniforms, floor = !!A.uv1, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
   const attrs = [['position', 'f32x3', A.position.flat()], ['custom0', 'f32x3', nrm.flat()], ['uv0', 'f32x2', A.uv.flat()],

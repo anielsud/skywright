@@ -70,6 +70,11 @@ struct Things : build::Coats {
   }
   // a shape drawn many times (from, count: its run of the mesh), reaching r from its place
   int many(int skin, u32 m, u32 from, u32 count, double r) { const u32 i = wearing(skin); How w = how(skin, UNIT); w.from = from; w.count = count; const u32 d = draw(m, i, w); if (skins.p[skin] == SK_BLEND) rank(d, build::THROUGH, 0); const int k = add(MANY, m, d, UNIT); Item& t = items.p[k]; t.many.mi = i; t.many.d = d; t.r = (float)r; return k; }
+  // where a shape stands, for good: n matrices
+  void stands(int item, int n, const float* M, int among) {
+    Item& t = items.p[item]; if (n > MOST) n = MOST; float *R = anew<float>(n * 16 + 1), b[6] = {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f}; for (int i = 0; i < n; i++) { const float* m = M + i * 16; float* o = R + i * 16; for (int k = 0; k < 3; k++) { for (int e = 0; e < 4; e++) o[k * 4 + e] = m[e * 4 + k]; b[k] = (float)lo(b[k], m[12 + k]); b[3 + k] = (float)hi(b[3 + k], m[12 + k]); } for (int e = 12; e < 16; e++) o[e] = 1; }
+    if (n) { Box B = boxOf(b); for (float& h : B.h) h += t.r; t.many.fill(*this, R, n, 0, 0, B, REC4, par::inst_std_low::inst); } if (among) rank(t.d, build::THROUGH, among);
+  }
   // several shapes end to end in one mesh, a run of it each; n: each one's vertices and corners
   void shapes(int skin, int k, const i32* n, const float* pos, const float* nor, const float* uv, const u32* ix) {
     int v = 0, c = 0; for (int i = 0; i < k; i++) { v += n[i * 2]; c += n[i * 2 + 1]; } u32* o = anew<u32>(c + 1); for (int i = 0, a = 0, b = 0; i < k; a += n[i * 2], b += n[i * 2 + 1], i++) for (int j = 0; j < n[i * 2 + 1]; j++) o[b + j] = ix[b + j] + (u32)a;

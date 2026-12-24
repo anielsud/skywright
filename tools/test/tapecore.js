@@ -52,9 +52,9 @@ export class TapeCore {
       else if (op === 0x0161) { const S = this.live('skin', u[p]), n = u[p + 2], d = new Float32Array(data(3, n * 64)); if (S) { if (u[p + 1] + n > S.n) this.no(`skin ${u[p]}: bones to ${u[p + 1] + n} of ${S.n}`); if (!d.every(Number.isFinite)) this.no(`skin ${u[p]}: a bone that isn't a number`); (S.m ||= new Float32Array(S.n * 16)).set(d, u[p + 1] * 16); S.sent++; } }
       else if (op === 0x0163) { const D = this.live('draw', u[p]); this.live('skin', u[p + 1]); if (D) { D.skin = u[p + 1]; const M = this.mesh.get(D.mesh), has = (s) => M?.attrs.some((a) => a.slot === s); if (!has(5) || !has(6)) this.no(`draw ${u[p]}: a skin, and no bones in its mesh`); } used = 2; }
       else if (op === 0x0170) { this.live('tex', u[p + 1]); if (u[p + 2]) this.live('tex', u[p + 2]); this.make('target', u[p], { colour: u[p + 1], depth: u[p + 2] }); used = 6; }
-      else if (op === 0x0180) { this.live('target', u[p + 2]); this.make('view', u[p], { target: u[p + 2], asked: 0 }); used = 4; }
+      else if (op === 0x0180) { this.live('target', u[p + 2]); this.make('view', u[p], { target: u[p + 2], kind: u[p + 3], asked: 0 }); used = 4; }
       else if (op === 0x0182) { const V = this.live('view', u[p]); if (V) V.asked++; used = 2; }
-      else if (op === 0x0201) { this.live('view', u[p]); used = 70; } else if (op === 0x0202) { this.live('view', u[p]); used = 6; } else if (op === 0x0203) { this.live('view', u[p]); used = 2; }
+      else if (op === 0x0201) { const V = this.live('view', u[p]); if (V) V.camera = [...new Float64Array(mem.slice(at + (p + 2) * 4, at + (p + 70) * 4))]; used = 70; } else if (op === 0x0202) { const V = this.live('view', u[p]); if (V) V.clear = [u[p + 1], ...f.subarray(p + 2, p + 6)]; used = 6; } else if (op === 0x0203) { const V = this.live('view', u[p]); if (V) V.bits = u[p + 1]; used = 2; }
       else if (op === 0x0210) { used = 1 + u[p] * 17; for (let q = 0; q < u[p]; q++) { const D = this.live('draw', u[p + 1 + q * 17]); if (D) D.m = [...f.subarray(p + 2 + q * 17, p + 18 + q * 17)]; } }
       else if (op === 0x0212) { used = 1 + u[p]; for (let q = 1; q <= u[p]; q++) { const D = this.live('draw', u[p + q] & 0x7fffffff); if (D) D.shown = u[p + q] >>> 31 === 1; } }
       else if (op === 0x0213) { const D = this.live('draw', u[p]); if (D) { D.from = u[p + 1]; D.count = u[p + 2]; if (D.count !== 0xffffffff && D.from + D.count > (this.mesh.get(D.mesh)?.nix ?? 0)) this.no(`draw ${u[p]}: to ${D.from + D.count} of its mesh`); } used = 3; }
@@ -67,7 +67,7 @@ export class TapeCore {
       else if (op === 0x0219) { const D = this.live('draw', u[p]), n = u[p + 1]; used = 2 + n * 12; if (D) D.tested = [...new Float64Array(mem.slice(at + (p + 2) * 4, at + (p + 2 + n * 12) * 4))]; }
       else if (op === 0x021a) { used = 1 + u[p]; for (let q = 1; q <= u[p]; q++) { const D = this.live('draw', u[p + q] & 0x7fffffff); if (D) { if (!D.hides) this.no(`draw ${u[p + q] & 0x7fffffff} hides nothing`); D.live = u[p + q] >>> 31 === 1; } } }
       else if (op === 0x021b) { used = 1 + u[p]; this.dead ||= new Set(); if (flags & 1) this.dead.clear(); for (let q = 1; q <= u[p]; q++) if (u[p + q] >>> 31) this.dead.add(u[p + q] & 0x7fffffff); else this.dead.delete(u[p + q] & 0x7fffffff); }
-      else if (op === 0x0220) { this.live('view', flags); used = 1 + u[p] * 5; }
+      else if (op === 0x0220) { if (flags) this.live('view', flags); used = 1 + u[p] * 5; for (let q = p + 1; q < p + used; q += 5) (this.slots ||= new Map()).set(u[q], [...f.subarray(q + 1, q + 5)]); } /* (the frame-wide numbers: slots) */
       else if ([0x0103, 0x0112, 0x0134, 0x0141, 0x0153, 0x0171, 0x0181, 0x0162].includes(op)) { this.drop({ 0x0103: 'mesh', 0x0112: 'tex', 0x0134: 'mi', 0x0141: 'draw', 0x0153: 'set', 0x0171: 'target', 0x0181: 'view', 0x0162: 'skin' }[op], u[p]); used = 1; }
       else this.no(`record ${op.toString(16)} isn't known here`);
       if (used !== size) this.no(`record ${op.toString(16)}: ${size} words, not ${used}`); k = p + size; n++;

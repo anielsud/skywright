@@ -374,10 +374,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4), drawn by C++: a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
 
-- [`hangar.md`](layers/notes/hangar.md): `hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`,
-  `hangar.crew` (H1): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
+- [`hangar.md`](layers/notes/hangar.md): `env.root`, `hangar.props`, `hangar.designGroup`, `hangar.stand`, `hangar.crew` (H1), the room drawn by C++
+  (`kern/shed.h`): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
   programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic; the wind
-  tunnel (`tunnel.*`, `tunnel-set`, `tunnel-flow`: ribbons widened and animated in the vertex stage, byte-range buffer updates)
+  tunnel (`tunnel-set`, `tunnel.model`: its smoke traced by `kern/flow.h`, ribbons widened and animated in the vertex stage)
   and `pictures` (an offscreen view and readback for the Vehicles window and the part palette: one renderer per session).
 - [`effects.md`](layers/notes/effects.md): `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.*`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` (P9): the
   inventory of Classic's transient effects, particles from one spawn record moved in the vertex stage, debris records from the

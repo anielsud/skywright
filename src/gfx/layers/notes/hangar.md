@@ -2,12 +2,18 @@
 
 (The wind tunnel and the pictures: below, "The wind tunnel" and "Pictures".)
 
-Layers [`hangar.js`](../hangar.js) (`hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`) and
+Layers [`hangar.js`](../hangar.js) (`env.root`, `hangar.props`, `hangar.designGroup`, `hangar.stand`) and
 [`people.js`](../people.js) (`hangar.crew`); material `gfx/materials/hangar_low.mat` (outputs `hangar_low`, `hangar_low_floor`,
 `hangar_low_blend`, `hangar_sky_low`, `hangar_flat_low`). Pictures and figures: `tools/gfx/hangar_shots.py` (Classic | New contact
 sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/hangar_new.js`). Pixel bench rows:
 `gfx/test/materials/serve.py --bench hangar`.
 
+- **The room is drawn by C++** ([`kern/shed.h`](../../../../kern/shed.h); the page's side
+  [`src/shedK.js`](../../../shedK.js)): `env.root` is one call a frame. The page says how each mesh is now (a row: shown, where,
+  its colour, picture), the lamps, the camera; what differs from what was sent is sent, and a still hangar sends nothing
+  (from High up: the mirrored view only). In that layer too: the frame-wide light, the balance markers, the selection's box
+  and the ghost, the reflection, the shafts and the dust. The floor's picture stays a canvas of the page's
+  ([`src/hangarFloor.js`](../../../hangarFloor.js)).
 - **The layers get the Hangar itself.** `core.frame`'s globals carry `hangar` in the hangar (main.js `hangarFrame`), and every
   layer's ctx has it (`ctx.hangar`): the design group, its batches, the environment, the overlays. The layers are made per
   scene (the hangar's scene is the key), so they go when a flight starts and are made again on the way back, as Classic
@@ -38,7 +44,7 @@ sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/
     per AO change about 2 ms of table lookups plus the canvas composite and one upload;
   - `hangar_sky_low`: the dome's own formula per pixel (sun disc, glow, stars); `hangar_low_blend`: the hills band;
     `hangar_flat_low`: the overlays (a colour, tone mapped; depth test per instance).
-- **The vehicle's light in the hangar** is the frame-wide slots (`hangar.globals`): the key spot as the sun (its direction, its
+- **The vehicle's light in the hangar** is the frame-wide slots (kern/shed.h Room::light): the key spot as the sun (its direction, its
   irradiance at the vehicle's centre), the hemisphere, the hangar's linear fog (lite fog off), envLite's horizon, zenith and
   ground set to the hangar's greys for its reflections. `HANGAR_LOOK` holds every stand-in value, tuned by looking at the
   sheets (the bench page keeps a copy of the fill and floor gain: change both).
@@ -94,7 +100,7 @@ program is unchanged (52 instructions, 2 reads):
   over two-triangle walls); metals and the vehicle's reflections show envLite's greys, not the hangar's own cube (a baked
   environment would be a second texture read on every vehicle pixel, and the core has no cube textures yet: not done).
 - **Big vehicles' outer parts were too bright** (the Jumbo's engines, about 12% on the nacelles' blue). Cause (measured): the
-  vehicle's programs take the key spot as a directional sun with its irradiance at the vehicle's centre (`hangarGlobals`: 5.4
+  vehicle's programs take the key spot as a directional sun with its irradiance at the vehicle's centre (5.4
   for the Jumbo), but the key is a spot that falls off: at the Jumbo's engines it gives 1.8; Classic lights per pixel. Fixed
   with no program change: the hangar's vehicle layer passes `keyFalloff` to the vehicle layer's `layout` (vehicle.js
   `opts.light`), which scales each vertex's colour by (key there + `keyRest`) / (key at the centre + `keyRest`) when the
@@ -108,22 +114,23 @@ program is unchanged (52 instructions, 2 reads):
 
 ## The wind tunnel
 
-Layers [`tunnel.js`](../tunnel.js) (`tunnel.globals`, `tunnel-set`, `tunnel.model`, `tunnel-flow`) and [`people.js`](../people.js)
+Layers [`tunnel.js`](../tunnel.js) (`tunnel-set`: the room, the smoke and the shocks, drawn by C++, `kern/shed.h` and
+`kern/flow.h`; `tunnel.model`) and [`people.js`](../people.js)
 (`tunnel.crew`); material `gfx/materials/tunnel_low.mat` (outputs `tunnel_flow_low`, `tunnel_cone_low`). main.js passes the
 WindTunnel in `core.frame`'s globals (`tunnel`, `ctx.tunnel`); the layers are made per tunnel scene.
 
 | Drawable (Classic owner) | Classic at Low | New |
 |---|---|---|
 | `tunnel-set`: the hall, test section, contraction, diffuser, fan, desk, pillars (one merged mesh per material) | MeshStandardMaterial, hemisphere + sun + fill directional, RoomEnvironment PMREM x 0.55; no shadows at Low | `hangar_low`: the sun as its sun (every vertex reached), the fill directional as its key (a point 10 km off, the cone open), a fill for the room's reflections and `spec` added to dielectrics' albedo (the room's reflection, strong at the floor's grazing view); BackSide walls with their normals flipped |
-| lamps, screens, LEDs, needles, the sign (MeshBasic) | MeshBasicMaterial (the sign toneMapped false) | `hangar_low` unlit (the sign x `basicGain`) |
-| glass walls and roof | MeshStandard, transparent 0.1, envMapIntensity 2.2 | `hangar_low_blend` (`glassA` 0.2, the fill as its reflection) |
+| lamps, screens, LEDs, needles, the sign (MeshBasic) | MeshBasicMaterial (the sign toneMapped false) | `hangar_low` unlit (the sign x `SIGN`) |
+| glass walls and roof | MeshStandard, transparent 0.1, envMapIntensity 2.2 | `hangar_low_blend` (`GLASS_A` 0.2, the fill as its reflection) |
 | the fan, the dials' needles | spun by windTunnel.js | the same meshes, posed by matrixWorld when it changes |
 | the rake, the ball | MeshStandard metal | `hangar_low` |
-| force arrows | MeshBasic, toneMapped false, depth test off, renderOrder 30 | `hangar_flat_low` in the overlay channel, the colours sent through the inverse of its tone map (`acesInverse`) |
+| force arrows | MeshBasic, toneMapped false, depth test off, renderOrder 30 | `hangar_flat_low` in the overlay channel, the colours sent through the inverse of its tone map (`Room::untoned`) |
 | the model (`tunnel.model`) | the Aircraft unbatched, its meshes | the vehicle layer (`drawVehicle`), every mesh by itself (112 drawables for the Kestrel; Classic draws as many) |
 | crew | crew.js figures | `crew_low` (`tunnel.crew`) |
-| smoke (tunnelFlow.js `TunnelFlow.mesh`) | ShaderMaterial ribbons: widened in view space, tumbled and coloured per vertex, puffs per pixel; NormalBlending | `tunnel_flow_low`: the same, in world space (the cross product is the same in either), 2 variables, no read; the retraced lines' byte ranges sent as `MESH_DATA` (three's `updateRanges`, cleared here as three's renderer clears them) |
-| shock cones above Mach 1 | ShaderMaterial, AdditiveBlending | `tunnel_cone_low`: the rim per vertex, ripple and rays per pixel; drawn at no size on the first two frames to link its program |
+| smoke (`kern/flow.h`; tunnelFlow.js) | ShaderMaterial ribbons: widened in view space, tumbled and coloured per vertex, puffs per pixel; NormalBlending | `tunnel_flow_low`: the same, in world space (the cross product is the same in either), 2 variables, no read; the lines traced again since the last frame sent as runs of their buffers |
+| shock cones above Mach 1 | ShaderMaterial, AdditiveBlending | `tunnel_cone_low`: the rim per vertex, ripple and rays per pixel |
 | labels, gauges, chart, tips | DOM | unchanged |
 
 What differs (sheets: `tools/gfx/hangar_shots.py --only tunnel,tunnel_speed,tunnel_super,tunnel_dragonfly,tunnel_hall`): the
@@ -148,7 +155,7 @@ the meshes dropped the frame after. main.js draws the hangar's frame while one w
 - vehicle.js `harvest` is kept per material (hook and version): every mesh by itself ran each material's hook chain once per
   mesh, about 1 ms of shader text each.
 
-## High and Ultra: the reflection, the shafts, the dust ([`hangarFx.js`](../hangarFx.js), `gfx/materials/hangar_fx.mat`)
+## High and Ultra: the reflection, the shafts, the dust ([`kern/shed.h`](../../../../kern/shed.h), `gfx/materials/hangar_fx.mat`)
 
 - **Reflection.** A view of its own draws what is on `REFLECTED` (the ground bit: the building, the vehicle, its stand and
   crew; not the floor, props or overlays) from the camera mirrored in the floor, into a half-size RGBA8 target with mips and

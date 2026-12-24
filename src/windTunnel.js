@@ -124,7 +124,6 @@ export class WindTunnel {
     // smoke
     this.flow = new TunnelFlow(this.tier, { x0: SECTION.x0, x1: SECTION.x1, y0: SECTION.y0, y1: SECTION.y1, zRake: -11, zEnd: SECTION.z1 + 3 });
     this.flow.setModel(ac, this.s, new THREE.Vector3(0, Y0, 0));
-    this.scene.add(this.flow.group);
     this.buildRake();
     this.buildArrows();
     // camera
@@ -525,8 +524,8 @@ export class WindTunnel {
     if (ms > 100) return;
     P.ema += (ms - P.ema) * 0.05;
     if (P.ema > 24) { P.slowT += dt; P.fastT = 0; } else if (P.ema < 17.5) { P.fastT += dt; P.slowT = 0; } else P.slowT = P.fastT = 0;
-    if (P.slowT > 1.5 && P.frac > 0.35) { P.frac = Math.max(0.35, P.frac - 0.15); P.slowT = 0; this.flow.setActive(P.frac); this.flow.dirty = true; }
-    else if (P.fastT > 5 && P.frac < 1) { P.frac = Math.min(1, P.frac + 0.15); P.fastT = 0; this.flow.setActive(P.frac); this.flow.dirty = true; this.flow.dirtyAt = performance.now(); }
+    if (P.slowT > 1.5 && P.frac > 0.35) { P.frac = Math.max(0.35, P.frac - 0.15); P.slowT = 0; this.flow.setActive(P.frac); }
+    else if (P.fastT > 5 && P.frac < 1) { P.frac = Math.min(1, P.frac + 0.15); P.fastT = 0; this.flow.setActive(P.frac); }
   }
   sound() {
     const a = this.o.audio; if (!a?.ctx || !a.bedGain) return;

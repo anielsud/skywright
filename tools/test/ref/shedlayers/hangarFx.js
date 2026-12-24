@@ -1,3 +1,4 @@
+// The layers of src/gfx/layers/hangarFx.js as they were in JavaScript, for tools/test/shedk.js.
 // The hangar's High / Ultra looks in the core (#642): the floor's reflection, the sun shafts, the dust; and the flash an
 // explosion throws on the ground in flight. Material: gfx/materials/hangar_fx.mat. Below High the hangar layers here
 // load nothing and draw nothing (their outputs are made when first wanted).
@@ -8,17 +9,11 @@
 //   fx.flash           effects.js boom (a PointLight the core does not read): an additive glow quad draped on the ground
 //                      round it (glow_quad_low), fading as the light does; Medium up
 import * as THREE from 'three';
-import { registerLayer, ORDER, BITS } from '../layers.js';
-import { SAMPLER } from '../gfx.js';
-import { shown } from '../../place.js';
+import { ORDER, BITS } from '../../../../src/gfx/layers.js';
+import { def } from '../airlayers/defs.js';
+import { SAMPLER } from '../../../../src/gfx/gfx.js';
+import { shown } from '../../../../src/place.js';
 
-/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up") */
-export const OUTPUTS = {
-  'hangar.reflection': [{ output: 'hangar_floor_refl', tiers: ['high', 'ultra'] }],
-  'hangar.shafts': [{ output: 'hangar_shaft', tiers: ['high', 'ultra'] }],
-  'hangar.dust': [{ output: 'hangar_dust', tiers: ['ultra'] }],
-  'fx.flash': [{ output: 'glow_quad_low', tiers: ['medium', 'high', 'ultra'] }],
-};
 
 /* the drawables the mirrored view sees (hangar.js, people.js): the hangar has no ground, so its stats bit is free there */
 export const REFLECTED = BITS.ground;
@@ -55,7 +50,7 @@ function reflTarget(ctx, w, h) {
   return (ctx.target = { w, h, color, depth, id, view });
 }
 const MIRROR = new THREE.Matrix4().makeScale(1, -1, 1), world = new THREE.Matrix4(), proj = new THREE.Matrix4();
-registerLayer({
+def({
   id: 'hangar.reflection', views: ['hangar'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); },
   update(ctx, { camera }) {
@@ -90,7 +85,7 @@ registerLayer({
 
 // ---------------- the sun shafts and the dust ----------------
 function sunLayer(id, output, key, primitive, matKey) {
-  registerLayer({
+  def({
     id, views: ['hangar'], order: ORDER.transparent, bits: BITS.world,
     async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); },
     update(ctx) {
@@ -133,7 +128,7 @@ function glowData(n = 64) {
   }
   return out;
 }
-registerLayer({
+def({
   id: 'fx.flash', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const F = ctx.flight, boom = F?.effects?.boom; if (!boom?.flash) return; /* (Low: no flash) */
