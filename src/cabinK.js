@@ -3,7 +3,8 @@
 // those give their normals and skin, and only their display pictures are read back (the dear part); bake does the rest.
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/cabin.js';
-import { always } from './kernMod.js';
+import { KMOD } from './kernMod.js';
+import { finish, guest } from './lentK.js';
 import { interiorOf, numbersOf } from './interior.js';
 
 const NEAR = 0.5; // the cabin air is flooded out to this far round the interior (the deck in front of and above the crew)
@@ -25,7 +26,7 @@ function plain(a, w, T = Float32Array) {
 // list: { mesh, solid, clear, lit, crew, who (the crewed part whose crew it is), light() -> { k, map } or null } a mesh
 // -> { meshes: [{ i, L, S, Lm }], stats }
 export function bakeK(list, owners, rootInv, lampMax) {
-  const E = always('cabin', WASM); // (its own each time: 25-40 MB of voxels and vertices, not held between builds)
+  const E = cabinE();
   const J = E.job() >>> 0, SM = E.sizes(0), SMP = E.sizes(1), SMI = E.sizes(2), SO = E.sizes(3), SOP = E.sizes(4), SOI = E.sizes(5), laid = new Map();
   const put = (A, T = A?.constructor) => { if (!A) return 0; let p = laid.get(A); if (p === undefined) { p = E.aalloc(A.length * T.BYTES_PER_ELEMENT) >>> 0; new T(E.memory.buffer, p, A.length).set(A); laid.set(A, p); } return p; }; // (an array two meshes share: once)
   const F = (at, v) => new Float64Array(E.memory.buffer, at, v.length).set(v), I = (at, v) => new Int32Array(E.memory.buffer, at, v.length).set(v), nums = (v) => put(Float64Array.from(v));
@@ -60,8 +61,10 @@ export function bakeK(list, owners, rootInv, lampMax) {
   const buf = E.memory.buffer, meshes = [], stats = { interiors: 0, verts: 0, samples: 0, probes: 0, open: 0, seatsOnly: 0 };
   list.forEach((q, i) => { const [l, s, lm, n] = new Int32Array(buf, M + i * SM + SMP + 32, 4); if (l) meshes.push({ i, L: new Uint16Array(buf, l >>> 0, n * 4).slice(), S: new Int8Array(buf, s >>> 0, n * 4).slice(), Lm: lm ? new Uint16Array(buf, lm >>> 0, n * 2).slice() : null }); });
   owners.forEach((_, j) => { const [h, avg] = new Float64Array(buf, O + j * SO + SOP - 16, 2), [samples, probes, state, leak] = new Int32Array(buf, O + j * SO + SOI + 20, 4); if (!state) return; stats.interiors++; stats.samples += samples; stats.probes += probes; stats.h = +h.toFixed(3); stats.avg = +avg.toFixed(3); stats.open += leak; stats.seatsOnly += state === 2 ? 1 : 0; });
-  return { meshes, stats };
+  finish(E); return { meshes, stats };
 }
+// the module, a new one each time (25-40 MB of voxels: given back at once, finish()); beside: in the same memory as that one
+export function cabinE(beside = null) { const on = KMOD.on; KMOD.on = true; try { return guest('cabin', WASM, {}, beside); } finally { KMOD.on = on; } }
 // the rays' directions: a Fibonacci sphere, even, the same for every point (no noise between neighbours)
-const K = 48, DIRS = new Float32Array(K * 3);
+export const K = 48, DIRS = new Float32Array(K * 3);
 for (let i = 0; i < K; i++) { const y = 1 - (2 * (i + 0.5)) / K, r = Math.sqrt(1 - y * y), a = i * 2.399963229728653; DIRS[i * 3] = Math.cos(a) * r; DIRS[i * 3 + 1] = y; DIRS[i * 3 + 2] = Math.sin(a) * r; }

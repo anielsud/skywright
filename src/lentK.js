@@ -9,18 +9,23 @@ const STACK = 65536; let host = null, came; export const lent = new Promise((r) 
 // h: { memory, malloc(n) -> address or 0, free(p) }; null: gone (a dead core)
 export const lend = (h) => { host = h; if (h) came(); };
 export const lentBuffer = () => host?.memory.buffer ?? null;
-const own = () => { const memory = new WebAssembly.Memory({ initial: 1 }); let at = 16; /* (address 0: nowhere) */ return { memory, malloc(n) { const p = at; at += (n + 15) & ~15; const k = at - memory.buffer.byteLength; if (k > 0) memory.grow((k + 65535) >> 16); return p; }, free() {} }; };
+// (one of its own: what a finished guest gives back goes to the next that asks for no more)
+const own = () => {
+  const memory = new WebAssembly.Memory({ initial: 1 }), size = new Map(), spare = []; let at = 16; /* (address 0: nowhere) */
+  return { memory, own: true, free(p) { spare.push(p); }, malloc(n) { n = (n + 15) & ~15; let b = -1; spare.forEach((p, i) => { const z = size.get(p); if (z >= n && (b < 0 || z < size.get(spare[b]))) b = i; }); if (b >= 0) return spare.splice(b, 1)[0]; const p = at; at += n; const k = at - memory.buffer.byteLength; if (k > 0) memory.grow((k + 65535) >> 16); size.set(p, n); return p; } };
+};
 const left = typeof FinalizationRegistry === 'undefined' ? null : new FinalizationRegistry(({ h, P }) => { if (h === host) for (const p of P) h.free(p); }), GIVEN = new WeakMap(); // (E -> what it was given)
 // a guest that's finished with, its memory given back at once (else it is once nothing holds it). What still calls it after gets 0: a layer or a
 // part of the World let go of later frees what is gone already
-export function finish(E) { const g = GIVEN.get(E); if (!g) return; GIVEN.delete(E); left?.unregister(g); for (const k in E) if (typeof E[k] === 'function') E[k] = () => (globalThis.__late?.(k), 0); if (g.h === host) for (const p of g.P) g.h.free(p); }
+export function finish(E) { const g = GIVEN.get(E); if (!g) return; GIVEN.delete(E); left?.unregister(g); for (const k in E) if (typeof E[k] === 'function') E[k] = () => (globalThis.__late?.(k), 0); if (g.h === host || g.h.own) for (const p of g.P) g.h.free(p); }
 const NEED = new WeakMap(); // a module's fixed data: its bytes, how many functions its table holds (its first section, dylink.0)
 function needs(M) {
   let r = NEED.get(M); if (r) return r; const b = new Uint8Array(WebAssembly.Module.customSections(M, 'dylink.0')[0]); let i = 0; const leb = () => { let v = 0, s = 0, c; do { c = b[i++]; v |= (c & 127) << s; s += 7; } while (c & 128); return v >>> 0; };
   while (i < b.length) { const kind = b[i++], n = leb(), end = i + n; if (kind === 1) { const size = leb(); leb(); r = { size, table: leb() }; } i = end; } NEED.set(M, r); return r;
 }
-export function guest(name, WASM, env) {
-  const M = compiled(name, WASM); if (!KMOD.on || !M) return null; const h = host || own(), P = [], { size, table } = needs(M), num = (v, mutable = false) => new WebAssembly.Global({ value: 'i32', mutable }, v);
+// beside: another guest's exports, to be in the memory that one is in
+export function guest(name, WASM, env, beside = null) {
+  const M = compiled(name, WASM); if (!KMOD.on || !M) return null; const h = GIVEN.get(beside)?.h || host || own(), P = [], { size, table } = needs(M), num = (v, mutable = false) => new WebAssembly.Global({ value: 'i32', mutable }, v);
   const more = (n) => { const p = h.malloc((n >>> 0) + 16) >>> 0; if (!p) return 0; P.push(p); const a = (p + 15) & ~15; new Uint8Array(h.memory.buffer, a, n >>> 0).fill(0); return a >>> 0; }, base = more(size + STACK + 32), stack = (base + size + 31) & ~15;
   const X = new WebAssembly.Instance(M, { env: { ...env, more, memory: h.memory, __indirect_function_table: new WebAssembly.Table({ element: 'anyfunc', initial: table }), __memory_base: num(base), __table_base: num(0), __stack_pointer: num(stack + STACK, true) } }).exports;
   X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;

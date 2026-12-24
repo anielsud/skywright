@@ -98,7 +98,7 @@ export function cabinSun(dir, shadows, night = 0) { CABIN.uCabinSunDir.value.cop
 
 // (a double-sided skin's two faces are lit apart: its outside by the sky, its inside by what gets in)
 
-const LIT = (m) => m && !Array.isArray(m) && (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) && !m.transparent && !(m.transmission > 0);
+export const LIT = (m) => m && !Array.isArray(m) && (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) && !m.transparent && !(m.transmission > 0);
 const VARIANTS = new WeakMap(), LAMP_VARIANTS = new WeakMap();
 // the cabin-lit variant of a material (one per material, shared by every vehicle; its own hook and key kept); lamp: the
 // one that also takes a deck's night lamps (cabinLamp)
@@ -120,7 +120,7 @@ export function keepCabinPatch(from, to) { if (from.userData?.cabinLit) { copyLo
 // ---------- emissive radiance of a material (and its emissive map, sampled where it is hit) ----------
 const texData = new WeakMap();
 // a texture's brightness at 256 px at most, and how it is laid on: { L, w, h, m (its matrix's six numbers), wrapS, wrapT (1 repeats, 2 mirrored, 0 held), flip }
-function texLight(t) {
+export function texLight(t) {
   if (!t?.image) return null;
   if (texData.has(t)) return texData.get(t);
   let s = null;
@@ -175,7 +175,7 @@ export function cabinValues({ rootInv, owners, allMeshes, crewOf }) {
 
 // Put a bake's values on a mesh: a new geometry on the same attributes plus the bake's (crew geometry is shared between
 // figures, part geometry may be too), and its material's cabin variant.
-function applyCabin(m, L, S, Lm, mat = cabinMaterial(m.material, !!Lm)) {
+export function applyCabin(m, L, S, Lm, mat = cabinMaterial(m.material, !!Lm)) {
   if (!mat) return;
   const o = m.geometry, g = new THREE.BufferGeometry();
   for (const k in o.attributes) g.setAttribute(k, o.attributes[k]);

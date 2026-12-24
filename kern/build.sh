@@ -4,7 +4,7 @@
 # ports side by side never touch the same built file; a source marked "// in: build.cpp" is part of that one, not a module). What they share: kern/common.h, kern/shapes.h. SRC: the hash of the
 # source and every header it includes, each once, before what includes it. Needs the emsdk's clang
 # (gfx/build/01_emsdk.sh). A big module's own level: a line "// optimise: -Os";
-# "// calls: kept": without the linker's wasm-opt, which inlines what is marked noinline too (kern/net.h HOT). All at once: about 10 s.   kern/build.sh [name ...]
+# "// calls: kept": without wasm-opt's own optimising, which inlines what is marked noinline too (kern/net.h HOT). All at once: about 10 s.   kern/build.sh [name ...]
 set -euo pipefail
 cd "$(dirname "$0")/.."; source gfx/build/env.sh
 B="$EMSDK/upstream/bin"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; [ $# -gt 0 ] || set -- $(cd kern && grep -L '^// in: ' *.cpp | sed 's/\.cpp$//')
@@ -16,7 +16,7 @@ one() {
   if grep -q '^#define LENT_MEMORY' "kern/$N.cpp"; then # (a guest in the renderer's memory, kern/common.h: put wherever there's room, src/lentK.js)
     "$B/clang++" --target=wasm32 $F -fPIC -fvisibility=hidden -c "kern/$N.cpp" -o "$T/$N.o"
     "$B/wasm-ld" --experimental-pic -shared --no-entry --strip-debug --allow-undefined "$T/$N.o" -o "$T/$N.0.wasm"
-    "$B/wasm-opt" -O3 --strip-producers --strip-target-features --enable-simd --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int "$T/$N.0.wasm" -o "$T/$N.wasm"
+    "$B/wasm-opt" $([ -n "$W" ] || echo -O3) --strip-producers --strip-target-features --enable-simd --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int "$T/$N.0.wasm" -o "$T/$N.wasm"
   else
     "$B/clang++" --target=wasm32 $F $W -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=65536 -Wl,--initial-memory=1048576 "kern/$N.cpp" -o "$T/$N.wasm"
   fi

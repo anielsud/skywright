@@ -10,6 +10,10 @@ import { fighterGlassLine } from './partDetail.js';
 import { TC } from './supersonicParts.js';
 import { FINISH, LIVERIES } from './liveries.js';
 import { linear } from './vehicleK.js';
+import { DIRS, K as RAYS, cabinE } from './cabinK.js';
+import { Glass } from './liveGlass.js';
+import { finish } from './lentK.js';
+import { LIT, texLight } from './cabinLight.js';
 
 const SIGNALS = Object.keys(REST), numbersOf = (S) => Float64Array.from(SIGNALS, (k) => +S[k] || 0);
 
@@ -54,6 +58,20 @@ export class Shop {
       const root = buildCrew(outfit, ctl, { seed: part * 3 + k, colors, pegs, groundY, seat, helm: Object.keys(helm).length ? helm : null, ride }), v = root.userData.crewRig.rig.v; E.areset(); E.sitterSlid(V, q, v.seatZ || 0, v.seatY || 0); out.push({ part, seat: k, node, kind, ctl, role, root }); }
     return out;
   }
+  // its cabins lit (kern/build/cabinlit.h), its people (crew(V)'s) in them: the cabin's own module next to the works for the moment it takes, reading what lies there. -> the people's: [{ mesh, L, S, Lm }]
+  light(V, crew = []) {
+    const E = this.E, m4 = new THREE.Matrix4(), v = new THREE.Vector3(), W = [], at3 = [], bones = new Map(), N = crew.length ? this.see(V, 0) : null, F = N && new Float64Array(N.b), one = (a, T) => { if (!(a.array instanceof T) || a.isInterleavedBufferAttribute) throw new Error('a figure\'s numbers of another kind'); return a; };
+    for (const c of crew) { c.root.updateMatrixWorld(true); const to = new THREE.Matrix4().fromArray(F, (c.node * N.z) / 8 + 10).multiply(c.root.matrixWorld.clone().invert()); c.root.traverse((m) => { if (!m.isSkinnedMesh || !LIT(m.material)) return;
+      const B = m.skeleton.bones.map((o) => { let k = bones.get(o); if (k === undefined) { bones.set(o, (k = bones.size)); at3.push(...o.getWorldPosition(v).applyMatrix4(to).toArray()); } return k; }); W.push({ mesh: m, M: m4.multiplyMatrices(to, m.matrixWorld).toArray(), B, part: c.part }); }); }
+    E.areset(); const R = W.map(({ mesh: { geometry: g }, B }) => { const A = g.attributes; return [put(E, one(A.position, Float32Array)), put(E, one(A.normal, Float32Array)), g.index ? put(E, Uint32Array.from(g.index.array)) : 0, put(E, one(A.skinIndex, Uint16Array)), put(E, one(A.skinWeight, Float32Array)), put(E, Int32Array.from(B)), A.position.count, g.index?.count || 0, B.length]; });
+    const z = E.cabinSizes(3), w = E.aalloc(W.length * z + 8) >>> 0, pb = put(E, Float64Array.from(at3)), pd = put(E, DIRS); W.forEach((q, i) => { new Float64Array(E.memory.buffer, w + i * z, 16).set(q.M); new Int32Array(E.memory.buffer, w + i * z + 128, 10).set([...R[i], q.part]); });
+    const J = E.vehicleCabin(V, w, W.length, pb, bones.size, pd, RAYS) >>> 0, M = new Uint32Array(E.memory.buffer, J + 8, 1)[0], no = new Int32Array(E.memory.buffer, J + 28, 1)[0]; if (!no) return []; const C = cabinE(E); if (!C) return [];
+    C.plan(J); for (;;) { const q = E.vehicleGlow(V, J) >>> 0, n = new Int32Array(E.memory.buffer, q, 1)[0], L = new Int32Array(E.memory.buffer, q + 4, n).slice(); if (!n) break; for (const k of L) { const t = texLight(this.paints.pics[k]); E.pictureLight(k, t ? put(E, t.L) : 0, t?.w || 0, t?.h || 0, t?.wrapS || 0, (t?.wrapT || 0) + (t?.flip ? 4 : 0), put(E, Float64Array.from(t?.m || [1, 0, 0, 1, 0, 0]))); } }
+    C.bake(J); E.vehicleLit(V, J); const zm = E.cabinSizes(0), first = E.cabinSizes(4), at = E.cabinSizes(1), an = E.cabinSizes(2), buf = E.memory.buffer, out = [];
+    W.forEach(({ mesh }, i) => { const p = M + (first + i) * zm, [l, s, lm] = new Uint32Array(buf, p + at, 3), n = new Int32Array(buf, p + an, 1)[0]; if (l) out.push({ mesh, L: new Uint16Array(buf, l, n * 4).slice(), S: new Int8Array(buf, s, n * 4).slice(), Lm: lm ? new Uint16Array(buf, lm, n * 2).slice() : null }); }); finish(C); return out;
+  }
+  // its glass screens, one a panel that has any (liveGlass.js)
+  glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints.pics)).filter(Boolean); }
   // its needles, a frame on: S as liveDisplays.js signals() has them
   live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, put(E, numbersOf(S)), dt); }
   // what it's drawn from (kern/build/drawn.h), made: err: how far its outside may move to save triangles; fittings: small ones as plain colours

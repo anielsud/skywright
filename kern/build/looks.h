@@ -33,3 +33,10 @@ EX(schemeGiven) void schemeGiven(int word, int layers, int finishes, int roundel
 }
 // the fifth: its paint scheme, and what goes with distance
 EX(vehicleLooks) void vehicleLooks(build::Vehicle* V, int quick, int full) { build::nearby(*V, full); build::schemed(*V); }
+// panel k's screens, for whoever draws them (src/liveGlass.js): the picture they're on, how wide and tall it is, how many are drawn, then of each: which of
+// liveScreens.js's draws it, which says it has changed (words), how wide and tall, how far down, how often a second; 0: none
+EX(liveGlass) const double* liveGlass(const build::Vehicle* V, int k) {
+  using namespace build; const Live& l = V->L.p[k]; const Panel& w = F.W[l.panel]; if (l.node[1] < 0 || !w.screens) return 0; i32* down = anew<i32>(w.screens); const Canvas c = canvasOf(w, down); double *o = anew<double>(4 + w.screens * 6), *q = o + 4; int n = 0;
+  for (int i = 0; i < w.screens; i++) { const Screen& s = F.V[w.screen + i]; if (s.same >= 0) continue; const double v[6] = {(double)s.draw, (double)s.key, (double)s.px, (double)s.py, (double)down[i], numsOf(s).hz}; memcpy(q, v, 48); q += 6; n++; } o[0] = coat(V->N.p[l.node[1]].paint).map[M_GLOW]; o[1] = c.w; o[2] = c.h; o[3] = n; return o;
+}
+EX(livePanels) int livePanels(const build::Vehicle* V) { return V->L.n; }
