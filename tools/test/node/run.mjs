@@ -40,7 +40,7 @@ function sweeper() {
   setFlagsFromString('--expose-gc'); const gc = runInNewContext('gc'), M = WebAssembly.Memory, I = WebAssembly.Instance, all = new Set(), seen = new WeakSet(); let last = 0;
   const note = (m) => { if (m && !seen.has(m)) { seen.add(m); all.add(new WeakRef(m)); } }, held = () => { let n = 0; for (const r of all) { const m = r.deref(); if (m) n += m.buffer.byteLength; else all.delete(r); } return n; };
   WebAssembly.Memory = new Proxy(M, { construct(T, a) { const m = new T(...a); note(m); return m; } }); WebAssembly.Instance = new Proxy(I, { construct(T, a) { const i = new T(...a); note(i.exports.memory); return i; } });
-  return async (now) => { if (!now && held() < last + DEAD) return; await new Promise((r) => setImmediate(r)); /* (a WeakRef just read holds until its turn is over) */ gc(); await new Promise((r) => setImmediate(r)); last = held(); };
+  return async (now) => { if (!now && held() < last + DEAD) return; const turn = () => new Promise((r) => setTimeout(r, 1)); await turn(); /* (a WeakRef just read holds until its turn is over) */ gc(); await turn(); gc(); await turn(); last = held(); }; // (twice: what lies in a module gives its room back after the first, and only then does nothing hold the module)
 }
 
 if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
