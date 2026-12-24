@@ -39,12 +39,12 @@ export async function inHangar() {
   h.load(s.presets.find((p) => p.name === 'Kestrel')); await settle();
   const L0 = common(fails); out.draws = s.gfx.core.stats.draws; out.env = L0['env.root']?.drawables;
   // a held Move step: the wing's meshes move (hangar.js moveParts), the batches follow; New only rewrites the part table
-  const i = h.design.parts.findIndex((p) => /^w_/.test(p.id)), V = veh(), b0 = V.builds, up0 = V.uploads, p0 = [...h.design.parts[i].pos];
+  const i = h.design.parts.findIndex((p) => /^w_/.test(p.id)), V = veh(), b0 = V.builds, up0 = V.stats.uploads, p0 = [...h.design.parts[i].pos];
   h.sel = i; h.updateSelection(); h.holding = true;
   for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await frames(1); }
   if (V.builds !== b0) fails.push(`a held Move step made the vehicle's records again (${V.builds - b0} builds)`);
-  if (!(V.uploads > up0)) fails.push('a held Move step sent no part table');
-  out.held = { builds: V.builds - b0, tableUploads: V.uploads - up0 };
+  if (!(V.stats.uploads > up0)) fails.push('a held Move step sent no part table');
+  out.held = { builds: V.builds - b0, tableUploads: V.stats.uploads - up0 };
   h.holding = false; for (const t0 = performance.now(); !h.job && V.builds === b0; await frames(1)) if (performance.now() - t0 > 60000) { fails.push('the release started no rebuild in 60 s'); break; } await settle(); /* (the release's rebuild starts 200 ms after it, hangar.js fullLater: waited on, not slept for) */
   if (V.builds === b0) fails.push('the release\'s rebuild drew no new batches');
   // paint, place a part on the vehicle (a tap at the screen's centre), remove it

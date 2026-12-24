@@ -62,7 +62,7 @@ function hurt(c, d) {
   return flown(d, (ac) => {
     const b = ac.built, S = b.shop, bad = [], soup = () => S.soup(b.V).p.slice(), alike = (p, q) => p.length === q.length && p.every((v, i) => v === q[i]), T0 = b.craft.table().slice(), P0 = soup(), n = b.rows.length; let hit = 0;
     const shown = (r) => { const a = b.craft.across; return b.craft.table()[(Math.floor(r / a) * a + (r % a)) * 16 + 15] === 1; };
-    for (const p of ac.parts) { if (!b.dent(p.i, p.center.clone().add(new THREE.Vector3(0, 0.3, 0)), new THREE.Vector3(0, -1, 0), 0.3)) continue; if (p.i % 2) b.scorch(p.i); b.again(9); b.step(0); hit++; const L = b.hurt.get(p.i), was = b.batch.batches.reduce((s, x) => s + x.ranges().filter((r) => b.rows[r.id] === p.i).reduce((q, r) => q + r.ic, 0), 0) / 3;
+    for (const p of ac.parts) { if (!b.dent(p.i, p.center.clone().add(new THREE.Vector3(0, 0.3, 0)), new THREE.Vector3(0, -1, 0), 0.3)) continue; if (p.i % 2) b.scorch(p.i); b.again(9); b.step(0); hit++; const L = b.hurtLots(p.i), was = b.batch.batches.reduce((s, x) => s + x.ranges().filter((r) => b.rows[r.id] === p.i).reduce((q, r) => q + r.ic, 0), 0) / 3;
       if (tris(L) < was * 0.999) bad.push(`${p.p.id}: ${tris(L)} triangles of ${was}`); for (const x of L) for (const r of x.ranges()) { if (b.rows[r.id - n] !== p.i) bad.push(`${p.p.id}: another part's row`); else if (shown(r.id - n)) bad.push(`${p.p.id}: drawn twice`); } }
     if (alike(P0, soup())) bad.push('nothing dented');
     const k0 = b.tops.findIndex((t) => t >= 0), g = new THREE.Group(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(); b.root.position.set(100, 50, 20); b.root.updateMatrixWorld(true); b.craft.at(b.tops[k0], m0); m0.premultiply(b.root.matrixWorld); g.position.set(5, 3, 2); g.updateMatrixWorld(true);

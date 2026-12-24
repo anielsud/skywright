@@ -171,7 +171,7 @@ MEASURE = r"""
     if (E.sunRT) add(E.sunRT, E.sunRT.width, E.sunRT.height, 4, false, 'sunRT'); if (E.envRT) add(E.envRT, E.envRT.width, E.envRT.height, 8, false, 'pmrem'); if (E.cubeRT) add(E.cubeRT, 256 * 6, 256, 8, false, 'cube');
   } else {
     const L = S.gfx.core.layers;
-    for (const [, l] of L.live) { const c = l.ctx; if (c.kit) for (const [t, r] of c.kit.texs) add('k' + r.id, r.w, r.h, r.fmt === 'r8' ? 1 : 4, r.levels > 1, 'kit'); if (c.veh) for (const [t, e] of c.veh.tex) { const im = t.image; if (im?.width) add('v' + e.id, im.width, im.height, im.data instanceof Float32Array ? 16 : 4, t.generateMipmaps !== false && !(im.data instanceof Float32Array), 'veh'); } }
+    for (const [, l] of L.live) { const c = l.ctx; if (c.kit) for (const [t, r] of c.kit.texs) add('k' + r.id, r.w, r.h, r.fmt === 'r8' ? 1 : 4, r.levels > 1, 'kit'); if (c.veh) for (const [t, e] of c.veh.pics.of) { const im = t.image; if (im?.width) add('v' + e.id, im.width, im.height, im.data instanceof Float32Array ? 16 : 4, t.generateMipmaps !== false && !(im.data instanceof Float32Array), 'veh'); } }
   }
   out.texMB = [...tex.values()].reduce((s, t) => s + t.b, 0) / 1048576; out.textures = tex.size;
   // pictures (#642 H1): the Vehicles window's (a picture asked for, to its answer, each of 6 vehicles, after one to warm up)

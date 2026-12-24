@@ -60,7 +60,7 @@ export function texMatrix(t) {
 export const layout = (g, ranges, opts) => ({ ...layoutK({ g, ranges, ...opts }), attributes: LAY_ATTRS });
 // what the bake or the layout made, as a mesh: at once (it lies in the works' room till they're next asked for anything), copied nowhere
 export const meshOf = (ctx, L, more) => ctx.mesh({ vertexCount: L.n, indexCount: L.indices.length, indexType: L.indices instanceof Uint32Array ? 'u32' : 'u16', attributes: L.attributes, buffers: L.buffers, indices: L.indices, ...more });
-export const cornersOf = (g, ranges) => ranges.reduce((s, r) => s + (g.index ? r.ic : r.vc), 0);
+const cornersOf = (g, ranges) => ranges.reduce((s, r) => s + (g.index ? r.ic : r.vc), 0);
 const LAY_ATTRS = [
   { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
   { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
@@ -143,25 +143,21 @@ function coreTexture(ctx, t, own) {
 }
 
 const liveryN = (U) => U.livN?.value ?? 24;
-// the vehicle's livery bucket: the most layers any of its batches' liveries has (0: no livery)
-export function liveryMax(materials) { let n = 0; for (const m of materials) { const { U, f } = harvest(m); if (f.livery && !m.transparent) n = Math.max(n, liveryN(U)); } return n; }
 // the material instance for a three material (a batch's, or an evicted mesh's)
-// livMax: the most livery layers of any batch of the vehicle (liveryMax): a liveried opaque batch draws with the bucket for
+// livMax: the most livery layers of any batch of the vehicle : a liveried opaque batch draws with the bucket for
 // that (setup); left out (the parked aircraft, the boats), the 24-layer program as before. An opaque batch with NO livery
 // draws with vehicle_low_l0 whatever the vehicle's bucket (#642 vehicle lean: the same pixels, its program without the
 // livery's 3,569 instructions and 56 reads that it never took). (It was one program per vehicle while Filament's
 // tie-break by material decided the Dragonfly's coplanar body and lining: the lining's polygon offset decides it now.)
 // which of setup's materials a three material is drawn with (V.mats' key), by mode and livMax as makeInstance
-export function pickMat(m, mode, livMax, fine = false) {
+function pickMat(m, mode, livMax, fine = false) {
   const { U, f } = harvest(m); if (fine && isFine(m) && mode !== 'a' && mode !== 'clip') return 'fin'; const blend = !!m.transparent || f.nav, livN = f.livery ? liveryN(U) : 0;
   const opaque = !livN && mode !== 'a' ? 'l0' : livMax === undefined ? 'opaque' : !livMax ? 'l0' : livMax <= 8 ? 'l8' : 'opaque';
   const add = blend && m.blending === THREE.AdditiveBlending && !livN;
   return add ? 'addL0' : blend ? (livN ? 'blend' : 'blendL0') : mode === 'clip' ? (livN ? 'clip' : 'clipL0') : mode === 'a' ? 'a' : livN > (livMax ?? 24) ? 'opaque' : opaque;
 }
 /* (a cabin's surfaces with their finish, and a deck's lamps at night: a program of their own, vehicle_low.mat VEH_FIN, in flight on High and Ultra (setup's fine); elsewhere a plain paint) */
-export const FINE_TIERS = ['high', 'ultra'], isFine = (m) => { const { f } = harvest(m); return (f.finish || f.lamp) && !f.livery && !f.relief && !m.transparent; };
-export const MAT_OUTPUT = { fin: 'vehicle_low_fin', opaque: 'vehicle_low', blend: 'vehicle_low_blend', a: 'vehicle_low_a', clip: 'vehicle_low_clip', lamp: 'vehicle_lamp_low', l0: 'vehicle_low_l0', l8: 'vehicle_low_l8',
-  blendL0: 'vehicle_low_blend_l0', clipL0: 'vehicle_low_clip_l0', addL0: 'vehicle_low_add_l0' };
+const isFine = (m) => { const { f } = harvest(m); return (f.finish || f.lamp) && !f.livery && !f.relief && !m.transparent; };
 // a texture to look at again each frame: a canvas (it is redrawn), or a picture still on its way (pictures.js)
 function watched(canv, mi, name, t, own) { if (t.isCanvasTexture || t.image?.getContext || !t.image) canv.push({ t, ver: t.version, late: t.image ? null : { mi, name, own } }); }
 export function makeInstance(ctx, m, own, mode, livMax, fine = false) {
@@ -231,10 +227,9 @@ export function frameParams(ctx, I) {
 // ---------------- the lean family (#642 vehicle lean adopt) ----------------
 /* What a three material draws with on the lean family (gfx/materials/vehicle_lean.mat), or null (today's programs): the
    rare features stay on today's (relief, cabin light, sheen, nav lights, maps other than the skin's panel map, a
-   specular colour or IOR of its own, an unlit material, a live panel's tint); the heat glow is today's too, switched to
-   per frame (drawVehicle: past Mach 1). glass: a canopy with no map; grime / skin: a panelled skin (its one panel map
+   specular colour or IOR of its own, an unlit material, a live panel's tint). glass: a canopy with no map; grime / skin: a panelled skin (its one panel map
    as ao, roughness and bump); cc / px: a plain part with / without clearcoat. A livery (skins only) adds the edge programs */
-export const LEAN_OUT = { lean_px: 'vehicle_lean_px', lean_cc: 'vehicle_lean_cc', lean_skin: 'vehicle_lean_skin', lean_grime: 'vehicle_lean_grime',
+const LEAN_OUT = { lean_px: 'vehicle_lean_px', lean_cc: 'vehicle_lean_cc', lean_skin: 'vehicle_lean_skin', lean_grime: 'vehicle_lean_grime',
   lean_e1: 'vehicle_lean_e1', lean_e2: 'vehicle_lean_e2', lean_e3: 'vehicle_lean_e3', lean_glass: 'vehicle_lean_glass', lean_rmap: 'vehicle_lean_rmap', lean_decal: 'vehicle_lean_decal', lean_heat: 'vehicle_lean_heat', lean_unlit: 'vehicle_lean_unlit',
   lean_skin_r: 'vehicle_lean_skin_r', lean_skin_w: 'vehicle_lean_skin_w', lean_grime_w: 'vehicle_lean_grime_w', lean_e1_w: 'vehicle_lean_e1_w', lean_e2_w: 'vehicle_lean_e2_w', lean_e3_w: 'vehicle_lean_e3_w' };
 const white3 = (c) => !c || (c.r === 1 && c.g === 1 && c.b === 1);
@@ -292,11 +287,6 @@ export function leanKind(m) {
   if (f.livery || f.grime) return null;
   return m.isMeshPhysicalMaterial && m.clearcoat > 0 ? 'lean_cc' : 'lean_px';
 }
-export function leanOutputsOf(m, heat = true) {
-  const k = leanKind(m); if (!k) return [];
-  const f = harvest(m).f, w = k.endsWith('_w') ? '_w' : '';
-  return [LEAN_OUT[k], ...(f.livery ? [1, 2, 3].map((e) => LEAN_OUT['lean_e' + e + w]) : []), ...(heat && f.heat ? [LEAN_OUT.lean_heat] : [])];
-}
 /* a lean material instance (kind: LEAN_OUT's key) for a three material: its skin's panel map, its livery's tables, the
    emissive colour and the clearcoat roughness / bump / AO; the state as makeInstance's */
 function leanInstance(ctx, m, own, kind) {
@@ -335,7 +325,6 @@ export function paintOf(m, g, ranges, lod, opts) {
 }
 /* its lean drawing: the paint baked, ONE mesh, a drawable per program range (plain, _e1, _e2, _e3; each draws its full or its chase-view range), and
    the fallback triangles as source vertices (drawn in today's layout with today's instance by the caller) */
-export const leanStats = { builds: 0, ms: 0, last: null };
 function leanBuild(ctx, own, m, kind, g, ranges, lod, opts) {
   const t0 = performance.now(), { U, f } = harvest(m), V = S0(ctx), glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit';
   const B = paintOf(m, g, ranges, lod, { ...opts, kind }), at = [...B.full.at, ...(B.lod ? B.lod.at : [])], total = at.reduce((s, a) => s + a[1], 0);
@@ -353,8 +342,7 @@ function leanBuild(ctx, own, m, kind, g, ranges, lod, opts) {
       out.ds.push({ d, I: Ik, full: fa, lod: la, n: fa[1], k });
     }
   }
-  const ms = performance.now() - t0; leanStats.builds++; leanStats.ms += ms; V.leanMs = (V.leanMs || 0) + ms;
-  leanStats.last = { ...B.stats, ms };
+  const ms = performance.now() - t0; V.leanMs = (V.leanMs || 0) + ms;
   return out;
 }
 /* #642 vehicles rest: another layer's vehicle mesh on the lean family (airportArea.js: the parked planes, the windsock's

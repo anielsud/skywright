@@ -70,10 +70,8 @@ export async function heldMove(T) {
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
   const placed = () => { const B = h.built, m = new THREE.Matrix4(); B.craft.at(B.tops[i], m); return m; }, inWorld = () => new THREE.Vector3().setFromMatrixPosition(placed().premultiply(h.built.root.matrixWorld));
   await T.until(() => h.built?.tops[i] >= 0, { what: 'the vehicle built', timeout: 60 });
-  // the vehicle's lean meshes are baked about 6 ms a frame after its build (vehicle.js leanQ): on a slow machine that is
-  // still going on here, and would count as sent while held
-  const built = () => T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.built;
-  await T.until(() => built() && !built().leanQ?.length, { what: "the vehicle's lean meshes baked", timeout: 120 });
+  // (what its layer sends as it is made would count as sent while held)
+  await T.until(() => { const n = T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.now; return !!n && n.built === h.built && n.uploads > 0; }, { what: 'the vehicle drawn', timeout: 120 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], B0 = h.built, w0 = inWorld();
   const U = vehicleSent(T.S); let R = null;
@@ -116,7 +114,7 @@ function buildHash(B) {
   const all = (a) => { bytes += a.byteLength; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i + 3 < u.length; i += 4) mix(u[i] | (u[i + 1] << 8) | (u[i + 2] << 16) | (u[i + 3] << 24)); };
   const mesh = (g, m, live = false) => { meshes++; for (const k of Object.keys(g.attributes).sort()) { str(k); if (!live || k !== 'position') all(g.attributes[k].array); } if (g.index) all(g.index.array); str(m.type + '|' + m.name); if (m.color) all(Float32Array.of(m.color.r, m.color.g, m.color.b)); };
   for (const b of B.batch.batches) { mesh(b.geometry, b.material); for (const r of b.ranges()) all(Int32Array.of(r.part, r.vs, r.vc, r.is, r.ic)); } all(B.at);
-  for (const q of B.solos) { mesh(q.mesh.geometry, q.mesh.material, q.what === 5 /* (solo.js LIVE) */); mix(q.node); mix(q.part); }
+  const solid = B.solidOf(); for (const q of B.solos) { const { P, ix } = solid(q.node), m = q.paint >= 0 ? B.material(q.paint) : q.mesh.material; /* (a head-up display's its own) */ meshes++; if (q.what !== 5 /* (solo.js LIVE) */) all(P); if (ix) all(ix); str(m.type + '|' + m.name); all(Float32Array.from(q.colour || [])); mix(q.what); mix(q.node); mix(q.part); }
   for (const c of B.crew) c.root.traverse((o) => { if (o.isMesh) mesh(o.geometry, o.material); });
   return { hash: h.toString(16), meshes, mb: +(bytes / 1048576).toFixed(1) };
 }

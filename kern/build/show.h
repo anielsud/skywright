@@ -8,7 +8,7 @@
 //  - The builder's (h.room): an edit shows at once on the whole program, then a few lots a frame are baked.
 //  - Hot (past Mach 1): a pass of the glow alone over the lean ones; the whole program has it in it.
 #pragma once
-#include "../pen.h"
+#include "pen.h"
 namespace build {
 using game::Kit; using game::PEN; namespace low = ::par::vehicle_low; namespace lean = ::par::vehicle_lean; namespace mat = ::mat;
 // what a paint is beyond its numbers (Coat.trait; src/paints.js): the shader's own features, and which surface a boat's relief is
