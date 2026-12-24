@@ -1,10 +1,11 @@
 // The towns outside a city, the page's side of kern/village.h: a place's mapped buildings and piers, a chunk made when the camera comes
 // within reach of it or something first asks what's solid there (need). What's solid is kept as the city's is (solidsK.js: near, walls,
 // hit, any); a building's entry, what destruction.js and the walls know it by, is made when something first touches it. A chunk's
-// pieces are what src/gfx/layers/towns.js uploads: it lets go of all but the positions (moved when a layout chunk comes in: relayout).
+// pieces go straight to what draws them, in the same module (homes: homesK.js, kern/homes.h).
 import * as THREE from 'three';
 import { WorldK } from './worldK.js';
 import { SolidsK } from './solidsK.js';
+import { HomesK } from './homesK.js';
 import { FACADES, facade, NCELL } from './facades.js';
 import { facRow, facOpts } from './cityKern.js';
 import { footBoxes, fitBox, fillBare, inParts, lazyParts, Refiner, WORK, workSince } from './setback.js';
@@ -19,17 +20,17 @@ const flatKey = (i, j) => (i + 32768) * 65536 + (j + 32768), WALL0 = [0.686, 0.6
 // a building's own random sequence, seeded from where its middle is (to half a metre); kern/village.h rngOf
 export const buildingRng = (seed, x, z) => mulberry32((Math.imul(Math.round(x * 2), 73856093) ^ Math.imul(Math.round(z * 2), 19349663) ^ Math.imul(seed, 83492791)) >>> 0);
 
-// a chunk built: { x, z: its middle, r: round it, subs: its pieces }. flag: a run of its vertices damaged (destruction.js setFlag); dirty: what the layer hasn't sent
+// a chunk built: { x, z: its middle, r: round it }. flag: a run of its vertices damaged (destruction.js setFlag); shift: moved up by dy
 class Built {
-  constructor(id) { this.id = id; this.subs = []; this.dirty = []; this.x = this.z = this.r = 0; this.geo = this; }
-  flag(first, n, val) { this.dirty.push({ first, n, val }); return true; }
-  shift(first, n, dy) { const d = Math.round(dy * 16); for (const s of this.subs) { const a = Math.max(first, s.vs), b = Math.min(first + n, s.vs + s.nv); for (let v = a; v < b; v++) s.pos[(v - s.vs) * 4 + 1] += d; } if (this.attributes) { const P = this.attributes.position.array; for (let v = first; v < first + n; v++) P[v * 3 + 1] += dy; } this.dirty.push({ first, n, val: -1 }); }
+  constructor(id, homes) { this.id = id; this.homes = homes; this.c = homes.chunk(); this.subs = []; this.x = this.z = this.r = 0; this.geo = this; }
+  flag(first, n, val) { this.homes.flag(this.c, first, n, val); return true; }
+  shift(first, n, dy) { if (this.attributes) { const P = this.attributes.position.array; for (let v = first; v < first + n; v++) P[v * 3 + 1] += dy; } this.homes.shift(this.c, first, n, dy); }
 }
 export class Villages extends SolidsK {
-  static raw = false; // (tests: each chunk's vertices as they were written too, as a geometry)
+  static raw = false; static piece = null; // (tests: each chunk's vertices as they were written too, as a geometry; what copies a piece out: Built.subs)
   // list, piers: osm.json's; roads: setback.js roadIndex; o: { chunkM, minA (m2: smaller ones left out), seed, style, det, whole }
   constructor(W, list, piers, roads, o) {
-    super({ E: WorldK.of(W).E }); this.W = W; this.kern = W.kern; this.roads = roads; this.M = o.chunkM; this.built = []; this.todo = new Map(); this.cur = null; this.nf = -1; this.recAt = 0; const { E } = this;
+    super({ E: WorldK.of(W).E }); this.W = W; this.homes = new HomesK(this.E, W.qName); this.kern = W.kern; this.roads = roads; this.M = o.chunkM; this.built = []; this.todo = new Map(); this.cur = null; this.nf = -1; this.recAt = 0; const { E } = this;
     this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner(); this.ms = 0;
     const nB = list.length, put = (A) => { const p = E.halloc(A.byteLength + 8) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }; let np = 0; for (const b of list) np += b[6].length;
     const H = new Int16Array(nB * 6), S = new Uint32Array(nB + 1), P = new Int32Array(np); let q = 0; list.forEach((b, i) => { for (let k = 0; k < 6; k++) H[i * 6 + k] = Math.round(b[k] * 100); const f = b[6]; for (let k = 0; k < f.length; k++) P[q++] = Math.round(f[k] * 10); S[i + 1] = q >> 1; }); // (the bake's numbers: tenths of a metre)
@@ -41,7 +42,7 @@ export class Villages extends SolidsK {
     for (let i = 0; i < nB; i++) { if (off[i]) continue; const x = mid[i * 2], z = mid[i * 2 + 1]; if (inAirport(x, z, KEEP_BUILDING)) off[i] = 1; else if (m && Math.abs(x - m.x) < 1000 && Math.abs(z - m.z) < 1000) { const f = list[i][6], R = []; for (let k = 0; k < f.length; k += 2) R.push([f[k], f[k + 1]]); if (onMarina(W, R)) off[i] = 1; } }
     const n = E.vlSort(this.v); E.vlWanted(this.v, 0, 0, 1e9); const ids = new Int32Array(E.memory.buffer, E.vlOut(this.v) >>> 0, n), at = E.vlBlocks(this.v) >>> 0, B = new Int32Array(E.memory.buffer, at, n * 5); for (const c of ids) this.todo.set(flatKey(B[c * 5], B[c * 5 + 1]), c);
   }
-  free() { if (this.v) { this.E.vlFree(this.v); this.E.hfree(this.segs); this.v = 0; } super.free(); }
+  free() { this.homes.free(); if (this.v) { this.E.vlFree(this.v); this.E.hfree(this.segs); this.v = 0; } super.free(); }
   get stats() { const s = new Int32Array(this.E.memory.buffer, this.E.vlStats(this.v) >>> 0, 16); return { n: s[0], roof: [...s.subarray(1, 7)], tiered: s[7], balcony: s[8], porch: s[9], walk: s[10], steeple: s[11], cut: s[12], dropped: s[13], through: s[14], flat: s[15] }; }
   get work() { const w = new Float64Array(this.E.memory.buffer, this.E.vlWork() >>> 0, 4); return { index: w[0], tests: w[1], cells: w[2], verts: w[3] }; }
   // ---- building
@@ -53,13 +54,12 @@ export class Villages extends SolidsK {
   // some of the chunk being made: 1 done
   some() {
     const { E, cur } = this; if (cur.left) { this.programs(false); cur.left = E.vlRun(this.v, SOME); this.programs(true); if (!cur.left && Villages.raw) this.keepRaw(cur.o); return 0; }
-    const p = E.vlPack(this.v) >>> 0; if (p) { cur.o.subs.push(pieceOf(E.memory.buffer, p)); return 0; }
-    const o = cur.o, b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; this.cur = null; for (const s of o.subs) for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], s.box[k]); b[k + 3] = Math.max(b[k + 3], s.box[k + 3]); }
-    if (o.subs.length) { o.x = (b[0] + b[3]) / 2; o.z = (b[2] + b[5]) / 2; o.r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2; this.built.push(o); }
+    const p = E.vlPack(this.v) >>> 0; if (p) { this.homes.take(cur.o.c, p); if (Villages.piece) cur.o.subs.push(Villages.piece(E.memory.buffer, p)); return 0; }
+    const o = cur.o, at = this.homes.done(o.c); this.cur = null; if (at) { Object.assign(o, at); this.built.push(o); }
     const LY = this.W.layout?.active; if (LY?.size) for (const c of [...LY.values()]) { const L = c.L, S = this.M / 2 + 300; if (Math.abs(L.x0 + L.size / 2 - o.x) < S + L.size && Math.abs(L.z0 + L.size / 2 - o.z) < S + L.size) this.relayout({ x0: L.x0, z0: L.z0, x1: L.x0 + L.size, z1: L.z0 + L.size }); } // (chunks of the layout already in under it)
     return 1;
   }
-  begin(c) { for (const [k, id] of this.todo) if (id === c) { this.todo.delete(k); break; } this.E.vlBegin(this.v, c); this.of ||= []; this.cur = { left: 1, o: (this.of[c] = new Built(c)) }; }
+  begin(c) { for (const [k, id] of this.todo) if (id === c) { this.todo.delete(k); break; } this.E.vlBegin(this.v, c); this.of ||= []; this.cur = { left: 1, o: (this.of[c] = new Built(c, this.homes)) }; }
   finish() { const t = performance.now(); while (this.cur && !this.some()); this.ms += performance.now() - t; }
   wanted(x, z, r) { const n = this.todo.size && this.v ? this.E.vlWanted(this.v, x, z, r) : 0; return n ? new Int32Array(this.E.memory.buffer, this.E.vlOut(this.v) >>> 0, n) : []; } // (nearest first)
   // the chunks within r, up to ms of work (nearest first): whether there's more
@@ -93,12 +93,6 @@ export class Villages extends SolidsK {
     if (!n) return; A('position', of(Float32Array, pos, n * 3), 3); A('normal', of(Int8Array, nor, n * 3), 3, true); A('uv', of(Float32Array, uv, n * 2), 2); A('color', of(Uint8Array, col, n * 3), 3, true); A('atl', of(Uint8Array, atl, n * 4), 4); A('dmg', new Uint8Array(n), 1); g.setIndex(new THREE.BufferAttribute(of(Uint32Array, idx, ni), 1)); g.userData.lv = { near: run(10), far: run(13) }; g.userData.sh = run(16);
     o.attributes = g.attributes; o.index = g.index; o.userData = g.userData; o.m = { geometry: g, position: new THREE.Vector3() };
   }
-}
-// a piece (kern/village.h Piece): bufs: the core's vertex buffers but the damage (towns.js), ix: its triangles; parts: [what's drawn whole, what's cut out], each tile's run at each level
-function pieceOf(buf, p) {
-  const q = new Uint32Array(buf, p, 14), d = new Float64Array(buf, p + 56, 9), [pos, tan, uv, ix, col, atl, at, vs, nv, ni, nMain, n0, n1, lv] = q, of = (T, a, n) => new T(buf, a, n).slice(), D = new Float64Array(buf, at, (n0 + n1) * 9), parts = [[], []];
-  for (let k = 0; k < n0 + n1; k++) parts[k < n0 ? 0 : 1].push({ offset: D[k * 9], count: D[k * 9 + 1], level: D[k * 9 + 2], box: Array.from(D.subarray(k * 9 + 3, k * 9 + 9)) }); const P = of(Int16Array, pos, nv * 4);
-  return { vs, nv, pos: P, bufs: [P, of(Int8Array, tan, nv * 4), of(Uint16Array, uv, nv * 2), of(Uint8Array, col, nv * 4), of(Uint8Array, atl, nv * 4)], ix: of(Uint16Array, ix, ni), nMain, nCut: ni - nMain, lv: !!lv, parts, box: Array.from(d.subarray(0, 6)), c: Array.from(d.subarray(6, 9)) };
 }
 // an irregular building's boxes (setback.js footBoxes), each kept off the roads (fitBox) unless a road runs through it, worked out when something
 // first asks for them

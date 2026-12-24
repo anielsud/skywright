@@ -1,22 +1,11 @@
 // The towns outside a city in New mode (#642 towns): the draw side of src/realBuildings.js RealScenery's buildings
 // (buildBuildings: every building of a place with no city, its piers, porches, balconies, steeples, written by
-// kern/village.h (src/villageK.js) a 1 km chunk at a time, `chunkList`) and its railways (buildRails: ballast and steel per
+// kern/village.h (src/villageK.js) a 1 km chunk at a time) and its railways (buildRails: ballast and steel per
 // 2 km square, `railChunks`), the parts of Classic's world.towns.group the city, landmark, bridge and site layers leave.
 // Notes: src/gfx/layers/notes/towns.md.
 //
-//   world.towns.chunks  each chunk's pieces, as the build side made them in the city's vertex layout (buildings.js CITY: int16
-//                       positions about the piece's middle, the int8 normal's quaternion, uv halves, colour, atl, dmg; 28 B a
-//                       vertex), under 65,536 vertices each (16-bit indices), uploaded once the chunk is within reach. The walls
-//                       are plain pieces (New mode's cut), so each piece is drawn with facade_lean, and its cut-out cells'
-//                       triangles (railings, frames: leanAtlas.js LEAN_CUT) with facade_lean_cut, a drawable each, the city's
-//                       atlas pass (leanAtlas.js) over the same atlas; a piece with a damaged building (a slot in its dmg bytes)
-//                       both with building_low_dd, the city's damage path. Each drawable's triangles are ordered by tile (125 m),
-//                       so the core draws the tiles on their own, nearest first, near the camera (DRAW_PARTS within NEAR m; at
-//                       street level a chunk drawn in build order shades far walls first), and by level: the walls' near level (a
-//                       cut wall's pieces) and far level (its whole quad), switched at TOWN_FAR.d of the tile's box; culled by the
-//                       core past the view (DRAW_BOX far: RealScenery.view). What the build side writes after (Built.dirty): a
-//                       building moved onto a baked layout chunk (relayout: positions) and damage (destruction.js setFlag: dmg
-//                       bytes), sent as in-place ranges
+//   world.towns.chunks  the houses, drawn by C++ (kern/homes.h; src/homesK.js), one call a frame; here the materials, the pictures (wallPics.js)
+//                       and the frame's numbers
 //   world.towns.river   the canyon's river (buildRivers) -> river_low: the diffuse per vertex, the ripples (one read
 //                       of the river's own normal map, drifting), the sky's reflection and the sun's glint per pixel
 //   world.towns.rails   the railway squares: ballast (fine near, coarse far) and steel rails -> struct_low (Classic's
@@ -27,14 +16,13 @@
 //                       again when the window's bits change: per triangle, no per-pixel test)
 // Every drawable on BITS.world | BITS.city (the buildings' stats class).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { buildingAtlas, packAtlas, FAC_UTEX, DMG, DMG_SLOTS, DMG_HOLES, codeTable, wallPx } from '../../buildings.js';
-import { NCELL, NFAC } from '../../facades.js';
+import { Pen } from '../pen.js';
+import { buildingAtlas, packAtlas, wallPx, TOWN_FAR } from '../../buildings.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { SAMPLER } from '../gfx.js';
-import { CITY, ATTRS, leanParams, instanceParams, setChanged, leanBake, leanTexture, wallTier, facHalves, NEAR_FIRST } from './buildings.js';
-import { LEAN_CELLS } from './leanAtlas.js';
-import { CULL2 } from './pieces.js';
-import { TOWN_FAR } from '../../buildings.js';
+import { castersOf, shadowCfg } from '../quality.js';
+import { NEAR_FIRST } from './buildings.js';
+import { WallPics, wallTier, hourOf } from './wallPics.js';
 
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data */
@@ -43,122 +31,23 @@ export const OUTPUTS = {
   'world.towns.rails': ['struct_low'],
   'world.towns.river': [{ output: 'river_low', maps: ['canyon'] }],
 };
-const PQ = 16, NEAR = 250, REACH = 1000, UPLOAD = 6 << 20; /* (PQ: position units a metre, as the city's; NEAR: the core draws the tiles on their own within it (the city's NEAR_SPLIT.d); REACH: a chunk is uploaded within view + REACH; UPLOAD: bytes a frame) */
-const BITS_T = BITS.world | BITS.city;
-const HELD = { T: null, gfx: null, chunks: null }; /* (the towns whose chunk meshes are in the core: they outlive a flight while its World does, as the city's; only the drawables are made per flight; #642 keep meshes: the layer is kept for the World, life 'world', so this serves only a layer made again on a kept World) */
+const REACH = 1000, UPLOAD = 6 << 20; /* (REACH: a railway square is uploaded within its view + REACH; UPLOAD: bytes of houses a frame) */
 registerLayer({
-  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS_T,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.city,
   async create(ctx) {
-    const W = ctx.flight?.world, T = W?.towns; if (!T || T.city || !T.chunkList) return; /* (a city's place: no towns of their own, the city layer's) */
-    const g = ctx.gfx, cellPx = wallPx(W.qName), A = buildingAtlas(cellPx); if (!A.packTex) packAtlas(A);
-    const lr = wallTier(W.qName), [mL, mK, mD] = await Promise.all(['facade_lean' + lr, 'facade_lean_cut' + lr, 'building_low_dd'].map((n) => ctx.material(n))); /* (#642 Medium content: above Low the _r outputs, buildings.js wallTier) */
-    if (HELD.T !== T || HELD.gfx !== g) { if (HELD.chunks && HELD.gfx === g) for (const ch of HELD.chunks.values()) for (const s of ch.subs || []) g.destroyMesh(s.mesh); HELD.T = T; HELD.gfx = g; HELD.chunks = new Map(); }
-    const S = (ctx.S = { W, T, A, chunks: HELD.chunks, live: [], ms: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, verts: 0, tris: 0, meshes: 0, vBytes: 0, iBytes: 0, shown: null, seen: new Map(), freed: 0 });
-    ctx.MI = { l: ctx.instance(mL), k: ctx.instance(mK), d: ctx.instance(mD) };
-    const tex = (w, h, format, data, levels = 1) => { const id = ctx.texture({ width: w, height: h, format, levels }); g.textureData(id, data, { width: w, height: h }); return id; };
-    const near = SAMPLER.make({ min: 'nearest', mag: 'nearest' }), lvOf = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
-    /* the lean atlas (the city layer's pass, leanAtlas.js, over the same packed atlas) and the facade words */
-    ctx.tLean = leanTexture(ctx, A); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
-    leanBake(ctx, A); S.leanVer = A.packTex.version;
-    ctx.tFac = tex(2, NFAC, 'rgba32f', facHalves()); S.facVer = FAC_UTEX.version; ctx.one8 = tex(1, 1, 'rgba8', new Uint8Array(4)); ctx.one = tex(1, 1, 'rgba32f', new Float32Array(4));
-    const sLean = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: 2 });
-    for (const m of [ctx.MI.l, ctx.MI.k]) { g.setTexture(m, 'atlasA', ctx.tLean, sLean); g.setTexture(m, 'atlas2', ctx.one8, near); g.setTexture(m, 'lcodes', ctx.tLc, near); g.setTexture(m, 'tFacU', ctx.tFac, near); }
-    /* the damage program's (building_low_dd: the colour and data atlases, the damage table, as the city layer binds its cut twin) */
-    const W0 = A.map.image.width, H0 = A.map.image.height, m = ctx.MI.d, an = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: W.qName === 'low' ? LOW_ANISO : 8 });
-    ctx.tCol = tex(W0, H0, 'srgba8', A.map.image.data, lvOf(W0, H0)); ctx.tDat = tex(W0, H0, 'rgba8', A.data.image.data, lvOf(W0, H0)); g.generateMipmaps(ctx.tCol); g.generateMipmaps(ctx.tDat);
-    S.colVer = A.map.version; S.datVer = A.data.version;
-    ctx.tDmg = tex(1 + DMG_HOLES, DMG_SLOTS, 'rgba32f', DMG.data); S.dmgVer = DMG.tex.version;
-    ctx.tAvg = tex(NCELL, A.avg.image.height, 'rgba8', A.avg.image.data); S.avgVer = A.avg.version; ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable());
-    g.setTexture(m, 'map', ctx.tCol, an); g.setTexture(m, 'tData', ctx.tDat, an); g.setTexture(m, 'tDmg', ctx.tDmg, near); g.setTexture(m, 'tAvg', ctx.tAvg, near); g.setTexture(m, 'tFacU', ctx.tFac, near);
-    g.setTexture(m, 'codes', ctx.codes, near); g.setTexture(m, 'inst', ctx.one, near); g.setParam(m, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]);
-    S.up = []; for (const ch of S.chunks.values()) if (ch.subs) { S.up.push(ch); for (const s of ch.subs) makeDraw(ctx, s); } /* (a next flight on the same World: its meshes are in) */
+    const W = ctx.flight?.world, T = W?.towns, K = T?.grid?.homes; if (!K?.live || T.city) return; /* (a city's place: no towns of their own, the city layer's) */
+    const A = buildingAtlas(wallPx(W.qName)), q = wallTier(W.qName), names = ['facade_lean' + q, 'facade_lean_cut' + q, 'building_low_dd'], ids = await Promise.all(names.map((n) => ctx.material(n))); if (!A.packTex) packAtlas(A); if (!K.live) return;
+    const pen = new Pen(ctx, K.E, K.p); K.hold(pen); K.casts(castersOf(W.qName).has(ID) && !!shadowCfg(W.qName)); pen.mats(Object.fromEntries(names.map((n, i) => [n, ids[i]]))); ctx.S = { W, T, K, A, pics: new WallPics(ctx, A, false, (k, id) => K.pic(k, id)), ms: 0 };
   },
-  /* (every page frame: the atlas repainted, the chunks to upload on a budget, what the build side wrote since) */
-  stream(ctx, { camera }) {
-    const S = ctx.S; if (!S || !camera) return;
-    const t0 = performance.now(), g = ctx.gfx, A = S.A, T = S.T;
-    if (A.packTex.version !== S.leanVer) { leanBake(ctx, A); S.leanVer = A.packTex.version; }
-    if (A.map.version !== S.colVer) { g.textureData(ctx.tCol, A.map.image.data, { width: A.map.image.width, height: A.map.image.height }); g.generateMipmaps(ctx.tCol); S.colVer = A.map.version; }
-    if (A.data.version !== S.datVer) { g.textureData(ctx.tDat, A.data.image.data, { width: A.data.image.width, height: A.data.image.height }); g.generateMipmaps(ctx.tDat); S.datVer = A.data.version; }
-    if (A.avg.version !== S.avgVer) { g.textureData(ctx.tAvg, A.avg.image.data, { width: NCELL, height: A.avg.image.height }); S.avgVer = A.avg.version; }
-    if (DMG.tex.version !== S.dmgVer) { g.textureData(ctx.tDmg, DMG.data, { width: 1 + DMG_HOLES, height: DMG_SLOTS }); S.dmgVer = DMG.tex.version; }
-    if (FAC_UTEX.version !== S.facVer) { g.textureData(ctx.tFac, facHalves(), { width: 2, height: NFAC }); S.facVer = FAC_UTEX.version; }
-    const L = T.chunkList, e = camera.matrixWorld.elements, cx = e[12], cz = e[14], reach = T.view + REACH;
-    let added = false; for (let i = S.chunks.size; i < L.length; i++) { S.chunks.set(L[i], { c: L[i], subs: null }); added = true; } /* (chunks are only ever added, in order) */
-    for (const ch of S.up || []) sync(ctx, ch);
-    /* (the chunks within reach looked for again when some were added, the camera moved 50 m, or the budget ran out) */
-    if (added || S.more || !S.at || (cx - S.at[0]) ** 2 + (cz - S.at[1]) ** 2 > 2500) {
-      S.at = [cx, cz]; S.more = false; let budget = UPLOAD; S.up ||= [];
-      for (const ch of S.chunks.values()) {
-        if (ch.subs || Math.hypot(ch.c.x - cx, ch.c.z - cz) > reach + ch.c.r) continue;
-        if (budget <= 0) { S.more = true; break; }
-        budget -= upload(ctx, ch); S.up.push(ch);
-      }
-    }
-    S.ms += performance.now() - t0;
-  },
-  update(ctx) {
-    const S = ctx.S; if (!S) return;
-    const t0 = performance.now(), g = ctx.gfx, W = S.W, MI = ctx.MI;
-    const nk = S.T.mat?.emissiveIntensity ?? 0, LP = leanParams(nk), IP = instanceParams(nk, 0.5), sm = S.seen;
-    for (const mi of [MI.l, MI.k]) setChanged(g, mi, sm.get(mi) || sm.set(mi, {}).get(mi), LP);
-    setChanged(g, MI.d, sm.get(MI.d) || sm.set(MI.d, {}).get(MI.d), IP);
-    /* (World.highHide: the towns not drawn from high up, three's scene.onBeforeRender in Classic) */
-    const on = ctx.on && S.T.group.visible !== false && W.group?.visible !== false && !W.high, nf = NEAR_FIRST.on;
-    if (TOWN_FAR.d !== S.lvD) { S.lvD = TOWN_FAR.d; for (const s of S.live) if (s.lv) boxes(ctx, s); } /* (the level distance changed at run time: a diagnostic, the popping check) */
-    if (on !== S.shown || nf !== S.nf) { S.shown = on; S.nf = nf; const ids = []; for (const s of S.live) { ids.push(s.d); if (s.dc) ids.push(s.dc); if (nf !== s.nf) boxes(ctx, s); } if (ids.length) g.visibility(ids, on); }
-    S.ms += performance.now() - t0;
-  },
-  dispose(ctx) { for (const s of ctx.S?.live || []) { s.d = 0; s.dc = 0; } /* (the drawables are ctx's, destroyed for it; the meshes stay: HELD) */
-    /* (#642 readiness 2: the World gone, back to the hangar: its chunks' meshes go too, as the city's, buildings.js dispose) */
-    if (ctx.S && ctx.flight?.world?.disposed && HELD.T === ctx.S.T && HELD.chunks) { const g = HELD.gfx, cs = HELD.chunks; HELD.T = null; HELD.chunks = null;
-      Promise.resolve().then(() => { for (const ch of cs.values()) for (const s of ch.subs || []) if (s.mesh) g.destroyMesh(s.mesh); }); } }, /* (after ctx's drawables, destroyed for it once this returns: a mesh is destroyed after its users) */
+  /* (every page frame, drawn or not: what's sent keeps its pace while the GPU is behind; a drawn one's call is update's) */
+  stream(ctx, { camera, draw }) { if (!draw) homes(ctx, camera, false); },
+  update(ctx, { camera }) { homes(ctx, camera, true); },
+  dispose(ctx) { ctx.S?.K.leave(!!ctx.flight?.world?.disposed); }, /* (its meshes stay in the core as long as the World: a layer made again on it draws them) */
 });
-
-/* a piece's draw boxes (the core's frustum test, Classic's view as far, near-first rank) and its tiles (DRAW_PARTS: the near
-   split within NEAR; #642 cull2: past it the same tiles as cull pieces, SG_PARTS_FAR, TILES_FAR) */
-export const TILES_FAR = { on: CULL2.on, gap: 300 };
-/* (#642 vehicles rest: a piece with the walls' far level always sends its parts, with their levels: ranked near split and
-   cull pieces (TILES_FAR) or cull pieces alone (NEAR_FIRST off), never drawn whole, which would draw both levels) */
-function boxes(ctx, s) {
-  const g = ctx.gfx, far = ctx.S.T.view, nf = NEAR_FIRST.on, lv = s.lv ? TOWN_FAR.d : 0;
-  const o = lv ? (nf ? { far: true, gap: TILES_FAR.gap, levels: lv } : { cull: true, gap: TILES_FAR.gap, levels: lv }) : TILES_FAR.on ? { far: true, gap: TILES_FAR.gap } : undefined; s.nf = nf;
-  g.drawBox(s.d, s.box, { cull: true, nearFirst: nf, far }); if ((nf || lv) && (s.parts[0].length > 1 || lv)) g.drawParts(s.d, s.parts[0], NEAR, o);
-  if (s.dc) { g.drawBox(s.dc, s.box, { cull: true, nearFirst: nf, far }); if ((nf || lv) && (s.parts[1].length > 1 || lv)) g.drawParts(s.dc, s.parts[1], NEAR, o); }
-}
-/* a piece's drawables (its main triangles, its cut-out cells' triangles), shown as the layer is */
-function makeDraw(ctx, s) {
-  const q = 1 / PQ, M = [q, 0, 0, 0, 0, q, 0, 0, 0, 0, q, 0, s.c[0], s.c[1], s.c[2], 1], S = ctx.S;
-  s.d = ctx.drawable({ mesh: s.mesh, mi: s.dmgd ? ctx.MI.d : ctx.MI.l, transform: M, order: ORDER.world, layers: BITS_T, hidden: true, offset: 0, count: s.nMain || 0 });
-  s.dc = s.nCut ? ctx.drawable({ mesh: s.mesh, mi: s.dmgd ? ctx.MI.d : ctx.MI.k, transform: M, order: ORDER.world, layers: BITS_T, hidden: true, offset: s.nMain, count: s.nCut }) : 0;
-  boxes(ctx, s); S.live.push(s); const ids = [s.d]; if (s.dc) ids.push(s.dc); ctx.gfx.visibility(ids, !!S.shown);
-}
-/* a chunk's pieces uploaded (returns the bytes); all but their positions let go after */
-function upload(ctx, ch) {
-  const S = ctx.S, g = ctx.gfx, c = ch.c; let bytes = 0;
-  ch.subs = c.subs;
-  for (const s of ch.subs) {
-    const b = s.box, dmg = new Uint8Array(s.nv * 4), bufs = [...s.bufs, dmg]; s.dmgd = false;
-    for (const d of c.dirty) if (d.val >= 0) { const v0 = Math.max(d.first, s.vs), v1 = Math.min(d.first + d.n, s.vs + s.nv); for (let v = v0; v < v1; v++) dmg[(v - s.vs) * 4] = d.val; if (v1 > v0 && slot(d.val)) s.dmgd = true; }
-    s.mesh = g.createMesh({ vertexCount: s.nv, indexCount: s.ix.length, indexType: 'u16', attributes: ATTRS.city, buffers: bufs, indices: s.ix,
-      aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] } });
-    s.vb = bufs.reduce((t, x) => t + x.byteLength, 0); s.ib = s.ix.byteLength; bytes += s.vb + s.ib; s.nt = s.ix.length / 3; s.bufs = s.ix = null; S.freed += s.nv;
-    makeDraw(ctx, s);
-  }
-  c.dirty.length = 0; S.uploads++; S.uploadBytes += bytes; return bytes;
-}
-const slot = (x) => x > 0 && x < 255; /* (a damage slot: the carving program for the piece's both drawables, as the city's geo.dmgd) */
-/* what the build side wrote into a chunk since it was sent (villageK.js Built.dirty), to the pieces it falls in: positions moved (val -1), a
-   damage byte over a building's vertices */
-function sync(ctx, ch) {
-  const Q = ch.c.dirty; if (!Q.length) return; const S = ctx.S, g = ctx.gfx;
-  for (const { first, n, val } of Q) for (const s of ch.subs) {
-    const a = Math.max(first, s.vs) - s.vs, b = Math.min(first + n, s.vs + s.nv) - s.vs; if (b <= a) continue; const k = val < 0 ? 0 : 5;
-    let D; if (k) { D = new Uint8Array((b - a) * 4); for (let v = 0; v < b - a; v++) D[v * 4] = val; } else D = s.pos.slice(a * 4, b * 4);
-    g.meshData(s.mesh, k, D, a * CITY[k].stride); S.ranges++; S.rangeBytes += D.byteLength;
-    if (k && slot(val) && !s.dmgd) { s.dmgd = true; if (s.d) g.setMaterial(s.d, ctx.MI.d); if (s.dc) g.setMaterial(s.dc, ctx.MI.d); }
-  }
-  Q.length = 0;
+function homes(ctx, camera, drawn) {
+  const S = ctx.S; if (!S?.K.live || !camera) return; const t0 = performance.now(), { W, T, K } = S, e = camera.matrixWorld.elements; S.pics.sync();
+  const on = ctx.on && T.group.visible !== false && W.group?.visible !== false && !W.high; /* (World.highHide: not drawn from high up) */
+  K.frame([e[12], e[14], on ? 1 : 0, NEAR_FIRST.on ? 1 : 0, T.view, TOWN_FAR.d, UPLOAD, ...hourOf(T.mat?.emissiveIntensity ?? 0)], drawn); ctx.pen.send(); S.ms += performance.now() - t0;
 }
 // ---------------- the railways ----------------
 const colOf = (c) => [c.r, c.g, c.b];
@@ -266,10 +155,3 @@ registerLayer({
       V.off = V.nm.offset.y; ctx.gfx.setParam(V.mi, 'uvT', 'float4', [V.nm.repeat.x, -V.nm.repeat.y, V.nm.offset.x, -V.off]); }
   },
 });
-
-/* what the towns' meshes hold in the core (tools: the PR's memory figures) */
-export function townsStats() {
-  const o = { chunks: 0, meshes: 0, verts: 0, tris: 0, vBytes: 0, iBytes: 0 };
-  for (const ch of HELD.chunks?.values() || []) if (ch.subs) { o.chunks++; for (const s of ch.subs) { o.meshes++; o.verts += s.nv; o.tris += s.nt; o.vBytes += s.vb; o.iBytes += s.ib; } }
-  return o;
-}

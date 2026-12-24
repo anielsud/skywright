@@ -90,7 +90,7 @@ export class Destruction {
   reset() {
     for (const B of this.states.values()) if (B.flag) this.setFlag(B, 0);
     for (const [e, h] of this.h0) high(e, h);
-    this.h0.clear(); this.states.clear(); this.byId = []; this.events = []; this.tops = 0; this.fx = null; this.onImpact = null; noDamage();
+    this.h0.clear(); this.states.clear(); this.byId = []; this.events = []; this.tops = 0; this.fx = null; this.onImpact = null; noDamage(); this.w.towns?.city?.core?.hurt(null);
     if (this.p) { const E = this.K.E; E.wrClear(this.p); E.wrFx(this.p, (this.fxOn = 0)); }
   }
 
@@ -106,7 +106,7 @@ export class Destruction {
     let B = this.states.get(e.dk); if (B) return B; const E = this.here(), ob = this.box(e), parts = e.parts || null, L = this.look(e); // (its own boxes: setback.js footBoxes)
     B = { id: -1, dk: e.dk, ents: [e], ob, parts, flag: 0, look: L }; E.areset(); const put = (A) => putIn(E, A, E.aalloc);
     B.id = E.wrAdd(this.p, put(F64([ob.x, ob.z, ob.ux, ob.uz, ob.hl, ob.hw, e[1], e[3], ...L.wall, ...L.roof])), put(I32([L.cell, L.glass ? 1 : 0, KIND[e.type] || 0, e.ob || e.length >= 9 ? 0 : 1, parts?.length || 0])), parts?.length ? put(boxes(parts)) : 0);
-    this.states.set(e.dk, (this.byId[B.id] = B)); return B;
+    this.states.set(e.dk, (this.byId[B.id] = B)); this.w.towns?.city?.core?.hurt(e.dk); return B; // (hurt: what stood behind it is drawn from now on)
   }
   // what it's made of: its walls' cell, their colour and its roof's (linear), glass (from its vertices when the arrays are still around)
   look(e) {

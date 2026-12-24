@@ -1,6 +1,7 @@
 # Towns port notes (#642 towns)
 
-From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer module is [`towns.js`](../towns.js): three ids,
+From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The buildings are drawn by C++
+([`kern/homes.h`](../../../../kern/homes.h)); the layer module [`towns.js`](../towns.js) has their materials, pictures and frame, and draws the other two of its three ids,
 `world.towns.chunks` (the towns' buildings outside a city), `world.towns.rails` (the railways) and `world.towns.river` (the
 canyon's river), all parts of Classic's
 `world.towns.group` (`src/realBuildings.js` RealScenery). Parity needs: [`tools/test/parity_layers/towns.py`](../../../../tools/test/parity_layers/towns.py),
@@ -16,12 +17,12 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   on the street walls: plinths, doors, a chalet's masonry ground floor, shops), roofs (gable, hip, cut to the footprint,
   flat, thatch), fascias, barge boards, ridge caps, steeples, verandas, motel walkways (iron railings), chalet balconies
   (carved railings), bungalow decks on stilts, piers and jetties; from High, gutters and downpipes. The kernel hands over
-  each square already in the core's pieces (`chunkList[].subs`), and the layer keeps only their positions after the upload.
+  each square's pieces straight to `kern/homes.h` in the same module, which keeps only their positions once they are sent.
   A house is always planned on the ground without the baked layout (its type and heights hang on the ground, and the
   layout's chunks are in or not as the camera has moved), then moved onto the layout's.
 - **What the build side writes later.** `relayout`: a baked layout chunk arriving moves each building standing in it onto
-  its surface. `destruction.js setFlag`: a damaged building's dmg bytes. Both are queued as vertex runs (`dirty`), which the
-  layer sends.
+  its surface. `destruction.js setFlag`: a damaged building's dmg bytes. Both go into the piece while it is still here, else as vertex runs
+  with the next frame.
 - **The railways.** `buildRails` (after the start, World.later): per 2 km square a fine ballast ribbon, a coarse one
   (every 5th point) and the two steel rails, `railChunks` (Lauterbrunnen 243 meshes, 313k triangles; the canyon 51; New
   York's lines too). MeshStandardMaterial (ballast 0x4e463e rough; steel 0x8b9097, metalness 0.8), polygon offset, and
@@ -50,7 +51,7 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   single precision), the shade under a band as the corners' colour. Neighbouring cells with the same code, v and tint are
   one quad. So every town triangle is plain-coded and `facade_lean` draws all of them: no composed path, no `_gf`.
   The cost: +50% vertices against Classic's quads (Lauterbrunnen within 5 km of the start: 595k -> 895k).
-- **The vertex layout** is the city's (`buildings.js` CITY, 28 B a vertex: int16 positions about the piece's middle with
+- **The vertex layout** is the city's (`kern/walls.h` CITY_AT, 28 B a vertex: int16 positions about the piece's middle with
   1/16 m in the transform, the int8 normal's quaternion, uv halves, colour, atl, dmg), converted from the chunk's three
   arrays at upload. A chunk is cut into pieces of whole primitives under 65,536 vertices (16-bit indices; the Builder writes
   each primitive's triangles after its vertices, so a run of the index list spans one vertex range). After the upload the
@@ -59,11 +60,11 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 - **Two drawables a piece**: its triangles with a cut-out cell (railings, frames: `leanAtlas.js LEAN_CUT`) with
   `facade_lean_cut` (alpha test), the rest with `facade_lean`, so the discard is only where a railing is. A piece with a
   damage slot in its dmg bytes draws both with `building_low_dd` (the city's damage path: carving, holes, the fallen top).
-  The lean atlas is the city layer's own pass (`leanAtlas.js`), made again by this layer from the same packed atlas.
+  The pictures are the city layer's (`wallPics.js`), made again for this layer from the same atlas.
 - **In the core, not in JavaScript**: each drawable's box (`DRAW_BOX`) culls it by the frustum and past Classic's view
   (`far` = RealScenery.view, horizontally from the box), ranks it near-first, and within 250 m of the box the core draws its
-  tiles on their own, nearest first (`DRAW_PARTS`: each drawable's triangles are ordered by 125 m tile at upload). Per frame
-  the layer sends only the window values (when they change) and visibility when the towns are shown or hidden (high up:
+  tiles on their own, nearest first (`DRAW_PARTS`: each drawable's triangles are ordered by 125 m tile). Per frame
+  the C++ sends only the window values (when they change) and visibility when the towns are shown or hidden (high up:
   `World.high`). A chunk is uploaded once the camera is within view + 1 km of it, a 6 MB budget a frame.
 - **Night**: `facade_lean`'s own lit windows, from the game's window values (`BLD_U`, the place's light profile) and the
   towns' material's emissive (World.update: `windowMats`), the street-lamp glow on the walls' feet.
@@ -71,14 +72,14 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   their distance + 1 km; shown by Classic's own rule once the camera has moved 20 m (the fine / coarse swap needs a near
   bound the core's `far` does not have). Instead of `layout.clip`'s per-pixel discard, each triangle whose middle lies in a
   chunk the layout window has on is left out of the index, written again when the window's bits change.
-- **A World outlives a flight**: the chunk meshes stay in the core with the towns (`HELD`), a next flight makes only the
-  drawables (their uv and index arrays are gone after the first upload).
+- **A World outlives a flight**: the chunk meshes stay in the core with the towns (`src/lastingK.js`), a next flight makes only the
+  drawables.
 
 ## What differs from Classic (by design or not done)
 
 - The lean facade's look, as the city's: windows' glass and lit rooms by flats, no interior mapping (Low has none anyway),
   shop colours another pick of the same palette where the GPU's `sin` differs from JavaScript's single-precision one. Since
-  #642 facade detail the windows' mullions and frames are back (the atlas's dark edge spares them: `leanAtlas.js bar`), and
+  #642 facade detail the windows' mullions and frames are back (the atlas's dark edge spares them: `kern/atlas.cpp bar`), and
   `kern/village.h` Mesh::cut writes the detail layers (`src/facades.js LEAN_VAR`) through the piece byte (CUSTOM0 w, runs kept in the
   geometry's `userData.shR`, put in by this layer's `conv`): a shop group's striped awning where Classic's hash gives one (the
   shop's colour, not Classic's second pick), a band's mouldings (its v 0..1 over the band). The mouldings are a fixed shading.
@@ -94,8 +95,8 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   building's colour (as the city's far walls, cityBuild.js FAR_WALLS). The pieces' index ranges and the quad's go in
   `geometry.userData.lv` (near, far). Classic never sets it: its picture is unchanged.
 - `Village::pack` (kern/village.h) orders each tile's triangles shared / near / far (per kind: main and cut-out cells) and gives each part its
-  level and the tile's box over all three, so a tile switches as one; `boxes` always sends a piece's parts with
-  `levels: TOWN_FAR.d` (1 km; the core's `SG_PARTS_LEVELS`, INTERFACE.md): the ranked near split within 250 m and cull
+  level and the tile's box over all three, so a tile switches as one; `kern/homes.h place` always sends a piece's parts with
+  the distance `TOWN_FAR.d` (1 km; the core's `SG_PARTS_LEVELS`, INTERFACE.md): the ranked near split within 250 m and cull
   pieces past it as before, each part drawn only on its side of 1 km. `TOWN_FAR.d` changed at run time re-sends the
   parts (the popping check sets 1e9: every wall cut); `__skyTownFar = false` before the game loads: no far quads.
 - What it costs: +272 k vertices at Lauterbrunnen (33.3 -> 41.8 MB of town meshes). What it saves: a third of the towns'

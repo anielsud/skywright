@@ -887,4 +887,9 @@ export function piecesOf(geo) {
   }
   return out;
 }
-
+// a piece (kern/village.h Piece): bufs: the core's vertex buffers but the damage (towns.js), ix: its triangles; parts: [what's drawn whole, what's cut out], each tile's run at each level
+export function pieceOf(buf, p) {
+  const q = new Uint32Array(buf, p, 14), d = new Float64Array(buf, p + 56, 9), [pos, tan, uv, ix, col, atl, at, vs, nv, ni, nMain, n0, n1, lv] = q, of = (T, a, n) => new T(buf, a, n).slice(), D = new Float64Array(buf, at, (n0 + n1) * 9), parts = [[], []];
+  for (let k = 0; k < n0 + n1; k++) parts[k < n0 ? 0 : 1].push({ offset: D[k * 9], count: D[k * 9 + 1], level: D[k * 9 + 2], box: Array.from(D.subarray(k * 9 + 3, k * 9 + 9)) }); const P = of(Int16Array, pos, nv * 4);
+  return { vs, nv, pos: P, bufs: [P, of(Int8Array, tan, nv * 4), of(Uint16Array, uv, nv * 2), of(Uint8Array, col, nv * 4), of(Uint8Array, atl, nv * 4)], ix: of(Uint16Array, ix, ni), nMain, nCut: ni - nMain, lv: !!lv, parts, box: Array.from(d.subarray(0, 6)), c: Array.from(d.subarray(6, 9)) };
+}

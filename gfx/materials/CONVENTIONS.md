@@ -585,7 +585,7 @@ lit 0.95 all night.
 
 How it is built, and what moved where (the rule below):
 
-- **The atlas pass** (`src/gfx/layers/leanAtlas.js`, called by the buildings layer at create and whenever the packed atlas
+- **The atlas pass** (`src/gfx/layers/leanAtlas.js` and `kern/atlas.cpp`, called by `wallPics.js` at create and whenever the packed atlas
   repaints): Classic's packed atlas baked per code into the 112 x 112 sRGB array (64 code layers, then the detail layers:
   69) with mips and `lcodes`, the bench's `leanAtlas` (the reference) byte for byte but for the sRGB tables' rounding and
   the mips; the cut-out cells (40, 46, 47) carry the colour atlas's cut-out in alpha (0 cut away, >= 128 kept). Classic's
@@ -647,7 +647,7 @@ How it is built, and what moved where (the rule below):
 
 Pieces cost triangles and, more, index-list copies (a tall group's levels and cells list every triangle about 2.5 times):
 prefer a per-pixel select over a piece wherever the class constants do not change. **The vertex layout of a city geo**
-(CITY, `src/gfx/layers/buildings.js`): POSITION i16x4 (8 B), TANGENTS i8x4 normalised (4: the int8 normal's quaternion),
+(`kern/walls.h` CITY_AT): POSITION i16x4 (8 B), TANGENTS i8x4 normalised (4: the int8 normal's quaternion),
 UV0 f16x2 (4), CUSTOM0 u8x4 normalised (4: the tint, w the piece byte: flood bit + the top line's layer), CUSTOM1
 u8x4 (4: code, seed, height, the top line's v), CUSTOM2 u8x4 (4: the damage slot, the stack rank): 28 B a vertex, the
 skyline's too (its positions int16 about the block's middle, the scale in its matrix: #642 facade lean finish). A far cell's

@@ -119,7 +119,8 @@ Order, each one shipped by itself:
    meshes whole, in the renderer's own layout. The near city: its meshes come from the worker ready to hand on, and
    `kern/town.h` chooses what each group, cell and roof draws, which low tiles are wanted, and which buildings get their
    relief and in what order. Every drawable of the city is a row there: what it shows and what the renderer was last told, so
-   a frame sends what changed. The queues of worker jobs stay JavaScript until the building is one worker module; then they
+   a frame sends what changed. `kern/cityDraw.h` makes and draws all of it, near and far, and `kern/homes.h` the towns' houses, by
+   the pen. The queues of worker jobs stay JavaScript until the building is one worker module; then they
    move whole.)
    Left in the render core until it is next built: its own copy of the city's levels (`gfx/core/citylod.inl`, `LOD_*`,
    `gfx.js lod*`, `gfx/test/order.html` part 7), which nothing in the game calls now.

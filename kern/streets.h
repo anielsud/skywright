@@ -22,7 +22,7 @@ static u32 morton(int x, int z) { u32 k = 0; for (int b = 0; b < 12; b++) k |= (
 static int lay(const Lump* L, int n, u32* out, int at, Vec<Stretch>& pc) {
   struct Q { u32 key; i32 l, k; }; Vec<Q> q; int mx = 0x7fffffff, mz = mx; for (int l = 0; l < n; l++) for (int k = 0; k < L[l].n; k++) { const Square& s = L[l].sq[k]; if (s.x < mx) mx = s.x; if (s.z < mz) mz = s.z; }
   for (int l = 0; l < n; l++) for (int k = 0; k < L[l].n; k++) q.push({morton(L[l].sq[k].x - mx, L[l].sq[k].z - mz), l, k}); msort(q.p, q.n, [](const Q& a, const Q& b) { return a.key < b.key; });
-  for (int i = 0; i < q.n; i++) { const Lump& e = L[q[i].l]; const Square& s = e.sq[q[i].k]; Stretch t = {(u32)at, (u32)s.count, {}}; memcpy(t.b, s.b, 24); pc.push(t); for (int j = 0; j < s.count; j++) out[at++] = e.ix[s.from + j] + (u32)e.base; }
+  for (int i = 0; i < q.n; i++) { const Lump& e = L[q[i].l]; const Square& s = e.sq[q[i].k]; Stretch t = {(u32)at, (u32)s.count, {}}; memcpy(t.box, s.b, 24); pc.push(t); for (int j = 0; j < s.count; j++) out[at++] = e.ix[s.from + j] + (u32)e.base; }
   return at;
 }
 static const void* narrow(const u32* ix, int n, int verts, bool& wide) { wide = verts > 65535; if (wide) return ix; u16* o = anew<u16>(n); for (int i = 0; i < n; i++) o[i] = (u16)ix[i]; return o; }
@@ -44,9 +44,9 @@ struct Streets {
   Land& L; Words w; int st; int meshes;
   void keep(u32 mesh) { L.g.p[st].mesh[meshes++] = mesh; }
   void put(int of, u32 mesh, const float* b, u32 from, u32 count, const Stretch* P, int n, int level = 0, int coat = -1) {
-    Kit::How h; h.from = from; h.count = count; const int i = L.add(st, L.street[of], mesh, b, h, coat); const u32 d = L.p.p[i].id; /* (add() may move the row) */ if (level) L.parts(d, P, n, GAP, level, NEAR_D); else if (n > 1) L.parts(d, P, n, GAP);
+    Kit::How h; h.from = from; h.count = count; const int i = L.add(st, L.street[of], mesh, b, h, coat); const u32 d = L.p.p[i].id; /* (add() may move the row) */ if (level || n > 1) memcpy(L.parts(d, n, level ? NEAR_D : 0, P_CULL | (u32)level, GAP), P, (u32)n * sizeof(Stretch));
   }
-  static void copy(const Square* q, int n, Vec<Stretch>& o) { for (int i = 0; i < n; i++) { Stretch t = {(u32)q[i].from, (u32)q[i].count, {}}; memcpy(t.b, q[i].b, 24); o.push(t); } }
+  static void copy(const Square* q, int n, Vec<Stretch>& o) { for (int i = 0; i < n; i++) { Stretch t = {(u32)q[i].from, (u32)q[i].count, {}}; memcpy(t.box, q[i].b, 24); o.push(t); } }
   // a box as the renderer has it (a metre wider), what a piece's program is picked by too
   static Box around(const float* b, float* out) { const Box x = padded(b); for (int k = 0; k < 3; k++) { out[k] = x.c[k] - x.h[k]; out[k + 3] = x.c[k] + x.h[k]; } return x; }
 

@@ -83,22 +83,3 @@ export function binsOf(pos, idx, count, n) { // (kern/mesh.cpp binBounds' twin)
   const out = []; for (let b = 0; b < n * n; b++) if (B[b * 6] <= B[b * 6 + 3]) out.push(...B.subarray(b * 6, b * 6 + 6));
   return out;
 }
-// ...in the world: [x0 y0 z0 x1 y1 z1] boxes, flat (computed once and kept: static meshes). Without binBounds' boxes,
-// the geometry's box.
-export function worldBounds(m) {
-  if (m.userData.occB) return m.userData.occB;
-  m.updateWorldMatrix(true, false);
-  let L = m.userData.occL;
-  if (!L) { const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox; L = [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]; }
-  const e = m.matrixWorld.elements, out = new Float64Array(L.length);
-  for (let k = 0; k < L.length; k += 6) { // (eight corners through the matrix: its box)
-    let a0 = Infinity, a1 = Infinity, a2 = Infinity, b0 = -Infinity, b1 = -Infinity, b2 = -Infinity;
-    for (const x of [L[k], L[k + 3]]) for (const y of [L[k + 1], L[k + 4]]) for (const z of [L[k + 2], L[k + 5]]) {
-      const X = e[0] * x + e[4] * y + e[8] * z + e[12], Y = e[1] * x + e[5] * y + e[9] * z + e[13], Z = e[2] * x + e[6] * y + e[10] * z + e[14];
-      if (X < a0) a0 = X; if (X > b0) b0 = X; if (Y < a1) a1 = Y; if (Y > b1) b1 = Y; if (Z < a2) a2 = Z; if (Z > b2) b2 = Z;
-    }
-    out.set([a0, a1, a2, b0, b1, b2], k);
-  }
-  m.userData.occL = null;
-  return (m.userData.occB = out);
-}

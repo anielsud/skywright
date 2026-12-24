@@ -12,9 +12,9 @@ CITY_PREP = """(async () => { const F = __S.F, T = F.world.towns, C = T?.city, c
   const raf = () => new Promise((r) => requestAnimationFrame(r)), step = () => { C.visAt = null; F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); T.update(1 / 60, F.world.t, null, cam.position); if (C.skyCQ?.length) C.skyStep(1e9); };
   let quiet = 0, last = '';
   for (let n = 0; n < 3000 && quiet < 8; n++) { step(); if (C.far) { C.far.at = null; C.far.update(cam.position, 1e9, C.farVer); }
-    const si = C.skyInfo?.(), busy = [...(C.sky?.values() || [])].some((B) => B.job || B.up), fs = C.far?.stats, key = JSON.stringify([si?.pend, si?.formed, fs?.boxes, fs?.reliefs, fs?.blocks, C.farQ?.length, C.core?.made.length]);
+    const si = C.skyInfo?.(), busy = [...(C.sky?.values() || [])].some((B) => B.job || B.up), fs = C.far?.stats, key = JSON.stringify([si?.pend, si?.formed, fs?.boxes, fs?.reliefs, fs?.blocks, C.farQ?.length, C.core?.stats.made]);
     const low = C.queue?.length || C.cwTiles?.size || C.lowArr?.length; /* (low tiles still to come; the far city not fetched yet) */
-    quiet = !busy && !low && C.far && !si?.pend && !C.far?.job && !C.farQ?.length && !C.core?.made.length && key === last ? quiet + 1 : 0; last = key; await raf(); }
+    quiet = !busy && !low && C.far && !si?.pend && !C.far?.job && !C.farQ?.length && !C.core?.stats.made && key === last ? quiet + 1 : 0; last = key; await raf(); }
   if (__S.gfx.renderer === 'classic' && T?.group && T.w?.qName === 'low') (await import(new URL('src/buildings.js', location.href).href)).useSolid(T.group, { ver: -1, n: 0 });
   return quiet; })()"""
 # (the city's near wall meshes in Classic: its material or its twins, not instanced)

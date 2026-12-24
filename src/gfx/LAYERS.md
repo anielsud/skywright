@@ -46,7 +46,8 @@ Traps:
   arguments the page put in the arena are copied before `begin()`.
 - A drawable starts hidden: `show(d, true)`. Send only what changes: keep the last value and compare.
 - The pen is dropped before the layer's `dispose`, and `dispose` frees the struct. If something other than the layer owns the struct, it must
-  outlive the layer (`farCanopy.js` `hold`, `let`).
+  outlive the layer (`farCanopy.js` `hold`, `let`; with meshes that outlive the layer too, and a World's module, `src/lastingK.js`).
+- A mesh whose data comes later or in pieces is a `shell` that `fill` writes into; it isn't on the Kit's lists, so its layer drops it (`scrap`).
 - A set holds at most 32,767 instances (`MOST`).
 
 Tests: a Node suite that runs the C++ against [`tools/test/tapecore.js`](../../tools/test/tapecore.js) `TapeCore`, which applies the tape as the real core does and lists what

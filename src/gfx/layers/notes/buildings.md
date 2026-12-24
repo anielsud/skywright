@@ -1,8 +1,9 @@
 # Buildings notes (#642)
 
-From [`src/gfx/LAYERS.md`](../../LAYERS.md). The layer is [`buildings.js`](../buildings.js) (its header: what it draws with which
-program); its records are [`src/cityDraw.js`](../../../cityDraw.js); what is there and which of it shows is `src/realCity.js`
-(the near city) and `src/farCity.js` with `kern/horizon.h` (the far one). How it came to be, with counts and tablet times, is
+From [`src/gfx/LAYERS.md`](../../LAYERS.md). The layer is C++: `kern/cityDraw.h` makes and keeps up to
+date what is drawn, `kern/town.h` says what shows of the near city, `kern/horizon.h` of the far one, `kern/walls.h` has the wall
+programs. [`buildings.js`](../buildings.js) fetches the materials, [`wallPics.js`](../wallPics.js) uploads the pictures, and `src/realCity.js`
+and `src/farCity.js` hand over what was built through `src/cityDraw.js`. How it came to be, with counts and tablet times, is
 in [`src/gfx/STATUS.md`](../../STATUS.md) and this file's history.
 
 ## Meshes
@@ -17,9 +18,12 @@ in [`src/gfx/STATUS.md`](../../STATUS.md) and this file's history.
   and their list over the group's own, never longer than it.
 - **Far lists** draw a cell past 1 km: each wall as the one quad it was before the ground floor was cut from it, on the cut's
   own corners, so no vertices of their own.
-- **Writes wait for the upload.** What is put into a geo before it is in the core (`CoreGeo.put`, `flag`) is kept and sent after
-  it, in order.
-- **A World outlives a flight** (a restart keeps it): its meshes stay in the core, only the drawables are made again.
+- **Handed over as they are used up.** The module's memory never shrinks and a city's meshes at the start are ~150 MB, so they wait
+  on the page and go in at most 6 MB ahead of what a frame sends (`CityK.feed`), with what was written into them meanwhile, in
+  order; the module lets go of each once it is sent.
+- **A World outlives a flight** (a restart keeps it): its meshes stay in the core, only the drawables are made again. The meshes go
+  when both the World and the layer have let go, whichever is first (`src/lastingK.js`); the module they are in waits for that
+  (`src/lentK.js` keep).
 
 ## Damage
 
@@ -38,9 +42,9 @@ over another's footprint) would change the setback tapes.
   in would draw after everything beyond it, so the core ranks each drawable by its box's nearest point (`NEAR_FIRST`).
   Within a rank the material made first draws first: the walls' program before the ground floors'.
 - A drawable is culled by its own box (`DRAW_BOX`), as the mesh's covers the whole group.
-- Distance levels are the city's own (`kern/town.h`: each drawable a row, what changed sent by `flush`); occlusion is the
+- Distance levels are the city's own (`kern/town.h`: each drawable a row, what changed sent by `cityDraw.h` tell); occlusion is the
   core's (`occlusion.inl`). A drawable's box and pieces go when it is first shown. A tall group's cells can be made
-  before their occluders are known, and a far set's bounds change: `CoreCity.occAgain` has them sent again.
+  before their occluders are known, and a far set's bounds change: both are then sent again (`redo`).
 - `World.highHide` hides the towns from high up and sinks the far city; the layer reads `World.high`, `farGone` and the far
   city's height itself.
 
@@ -52,6 +56,6 @@ change.
 
 ## The atlas
 
-`leanAtlas.js` bakes the packed atlas per code into a texture array with its own mips (windows keep their contrast far off: never
+`leanAtlas.js` (`kern/atlas.cpp`) bakes the packed atlas per code into a texture array with its own mips (windows keep their contrast far off: never
 `generateMipmaps`), again when the photos repaint it. Layers past the 64 codes are details (a moulded cornice, a band, an awning),
 named by a vertex's shade byte.

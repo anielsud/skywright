@@ -112,10 +112,10 @@ def new_family(p):
     return 'other'
 
 
-# (New: the city's meshes in the core now, per vertex layout (src/gfx/layers/buildings.js geo.memN); the wall cut's counts
+# (New: the city's meshes in the core now, per vertex layout (src/cityDraw.js CityK stats.mem); the wall cut's counts
 # (src/realCity.js CUT_STATS: every writer since the start); the triangles the layer submitted per kind (preTris))
 MEM = """(async () => { const S = window.__sky, c = S.F.world.towns?.city, R = c?.core; if (S.gfx.renderer !== 'new' || !R) return null;
-  const per = {}; for (const g of R.geos) { const m = g.memN; if (!m || !g.id) continue; const o = (per[m.lay] ||= { geos: 0, v: 0, tris: 0, vBytes: 0, iBytes: 0 }); o.geos++; o.v += g.n; o.tris += m.idx / 3; o.vBytes += m.vBytes; o.iBytes += m.iBytes; }
+  const per = {}; for (const [k, m] of Object.entries(R.stats?.mem || {})) if (m.geos) per[k] = { geos: m.geos, v: m.v, tris: m.idx / 3, vBytes: m.vBytes, iBytes: m.iBytes };
   const rc = await import(new URL('src/realCity.js', location.href).href), pl = await import(new URL('src/pool.js', location.href).href);
   const jobs = {}; for (const [k, v] of Object.entries(pl.JOBS)) if (v.work) jobs[k] = v.work;
   return { live: per, cut: { ...rc.CUT_STATS }, jobs, tall: { ...(c.tallStats || {}) }, preTris: { ...(R.stats?.preTris || {}) }, pre: { ...(R.stats?.pre || {}) } }; })()"""

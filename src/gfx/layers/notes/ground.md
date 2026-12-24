@@ -29,8 +29,8 @@ Patterns that worked:
   null, so nothing keeps a CPU copy for drawing. Subscribe to the build side's own notes (`TerrainTiles.onTile`) and
   check for replacements it does not note (a tile rebuilt at another detail replaces the old one silently).
   **Since the arrays are gone, the next flight's layer in the same World (a Fly again, a vehicle switch) cannot upload
-  them again**: whatever the core holds for them must outlive the layer while its World does (`tiles.js` `HELD`, as
-  `towns.js` / `buildings.js`: the meshes and maps kept, only drawables and instances made per flight; held through
+  them again**: whatever the core holds for them must outlive the layer while its World does (`tiles.js` `HELD`, as the city's and the towns'
+  houses, `src/lastingK.js`: the meshes and maps kept, only drawables and instances made per flight; held through
   WeakRefs so a World is never kept by it). Before readiness 3 every restart dropped the tiles and drew none until each
   was built again (0 of 40 at New York, the space view's pale patch). The far field rebuilds at each flight's start.
 - **`onBeforeRender` work** is called from `update` (the far field's sectors in view, `kern/farland.h see` -> `DRAW_RANGE`); the layout's

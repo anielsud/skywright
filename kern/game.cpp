@@ -18,8 +18,10 @@
 #include "canopy.h"
 #include "throng.h"
 #include "town.h"
+#include "cityDraw.h"
 #include "solids.h"
 #include "village.h"
+#include "homes.h"
 #include "signs.h"
 #include "wreck.h"
 #include "air.h"
@@ -252,55 +254,61 @@ EX(soHigh) void soHigh(Solids* S, int k, double h) { S->s.p[k].h = h; }
 EX(soCount) int soCount(Solids* S, int all) { return all ? S->s.n : S->count; }
 EX(soOn) int soOn(Solids* S, int k) { return S->s.p[k].on; }
 
-// ---- the far city (horizon.h; src/farCity.js)
+// ---- the city: what shows of it (town.h), the far city (horizon.h) and how it is all drawn (cityDraw.h); src/cityDraw.js, src/farCity.js
 template <class T> static T* some(int n) { T* p = (T*)halloc(n * sizeof(T) + 8); memset(p, 0, n * sizeof(T) + 8); return p; }
-EX(hzNew) Horizon* hzNew(int nT, int nR, int nB, int nG, double tile, double gs, double reliefD, double midD) {
-  Horizon* h = some<Horizon>(1); h->nT = nT; h->nR = nR; h->nB = nB; h->nG = nG; h->tile = tile; h->gs = gs; h->reliefD = reliefD; h->midD = midD; h->look = 1;
-  h->T = some<HzTile>(nT); h->R = some<HzGroup>(nR); h->B = some<HzBlock>(nB); h->low = some<u8>(nT); h->from = some<u8>(nG); memset(h->from, 5, nG); h->colours(); for (int i = 0; i < nB; i++) h->B[i].m = HZ_NOT; for (int i = 0; i < nR; i++) for (int l = 0; l < HZ_LV; l++) h->R[i].m[l] = HZ_NOT; return h;
+// d: the levels' three distances, furniture's, a group's radius, furniture's far shape's, the low tiles', a tile's radius, relief's three; the city's tiles: size, corner
+EX(ctNew) City* ctNew(const double* d, int nRel, int casts, int tier, int blocks) {
+  City* c = some<City>(1); Town* t = &c->near; memcpy(t->levelD, d, 24); t->furnD = d[3]; t->groupR = d[4]; t->furnFar = d[5]; t->lowR = d[6]; t->tileR = d[7]; memcpy(t->relD, d + 8, 24); t->nRel = nRel; t->casts = casts; t->look = 1; t->px = Town::NOWHERE;
+  memcpy(c->grid, d + 11, 24); c->tier = tier; c->slant = MIPS | aniso(tier ? 3 : 1); c->blocks = blocks; c->mask = c->relief = -1; return c; // (aniso: src/aniso.js LOW_ANISO)
 }
-EX(hzFree) void hzFree(Horizon* h) { h->end(); hfree(h); }
-EX(hzTile) void hzTile(Horizon* h, int i, int o, int a, int b, int c, int d, int e, int g, int r, double cx, double cz) { h->T[i] = {o, {a, b, c, d, e}, g, r, HZ_NOT, cx, cz}; HzGroup& q = h->R[r]; if (q.nt < 4) q.t[q.nt++] = i; }
-EX(hzGroup) void hzGroup(Horizon* h, int i, double x0, double z0, int b) { h->R[i].x0 = x0; h->R[i].z0 = z0; if (b >= 0 && h->B[b].nr < 16) h->B[b].r[h->B[b].nr++] = i; }
-EX(hzLevel) void hzLevel(Horizon* h, int i, int l, int o, int tops, int walls) { HzGroup& g = h->R[i]; g.rg[l][0] = o; g.rg[l][1] = tops; g.rg[l][2] = walls; g.has[l] = g.any = 1; }
-EX(hzBlock) void hzBlock(Horizon* h, int i, double x0, double z0) { h->B[i].x0 = x0; h->B[i].z0 = z0; }
-EX(hzLow) void hzLow(Horizon* h, int i, int on) { h->low[i] = on; h->look = 1; } // (a tile's low buildings built; hzFrom: the class a tall group draws from)
-EX(hzFrom) void hzFrom(Horizon* h, int i, int c) { h->from[i] = c; h->look = 1; }
-EX(hzIn) void hzIn(Horizon* h, int m) { if (h->me.p[m].used == 1) { h->me.p[m].in = 1; h->look = 1; } }
-EX(hzStep) int hzStep(Horizon* h, double x, double z) { return h->step(x, z); }
-EX(hzWords) i16* hzWords(Horizon* h) { return h->W; }
-EX(hzMake) HzOut* hzMake(Horizon* h) { return h->make(); }
-EX(hzMesh) HzMesh* hzMesh(Horizon* h, int m) { return h->me.p + m; }
-EX(hzList) i32* hzList(Horizon* h, int q) { return q == 0 ? h->told.p : q == 1 ? h->gone.p : h->span.p; }
-EX(hzCount) int hzCount(Horizon* h, int q) { return q == 0 ? h->told.n : q == 1 ? h->gone.n : h->span.n; }
-// ---- the near city, and the rows of all the city draws (town.h; src/townK.js)
-// d: the levels' three distances, furniture's, a group's radius, furniture's far shape's, the low tiles', a tile's radius, relief's three
-EX(twNew) Town* twNew(const double* d, int nRel, int casts) { Town* t = some<Town>(1); memcpy(t->levelD, d, 24); t->furnD = d[3]; t->groupR = d[4]; t->furnFar = d[5]; t->lowR = d[6]; t->tileR = d[7]; memcpy(t->relD, d + 8, 24); t->nRel = nRel; t->casts = casts; t->look = 1; t->px = Town::NOWHERE; t->key = -1; return t; }
-EX(twFree) void twFree(Town* t) { t->end(); hfree(t); }
-EX(twRow) int twRow(Town* t, int kind, int base, int cap, int rel, const double* box) { const int i = t->row(kind, base, cap); t->R.p[i].rel = rel; memcpy(t->R.p[i].box, box, 48); return i; }
-EX(twFar) void twFar(Town* t, int i, int g, int b, int bn) { TwRow& r = t->R.p[i]; r.g = g; r.b = b; r.bn = bn; t->look = 1; } // (furniture's group, -1 none, and its far part)
-EX(twOut) void twOut(Town* t, int i) { t->out(i); }
-EX(twIn) void twIn(Town* t, int i, u32 id, u32 tw, int at, int cnt, int more, int many) { t->in(i, id, tw, at, cnt, more, many); }
-EX(twOcc) void twOcc(Town* t, int i, int on) { TwRow& r = t->R.p[i]; r.occ = on; r.so = 2; t->mark(i); }
+EX(ctFree) void ctFree(City* c) { c->end_(); hfree(c); }
+EX(ctTown) Town* ctTown(City* c) { return &c->near; }
+EX(ctCast) void ctCast(City* c, int on) { c->caster = on; }
+EX(ctPic) void ctPic(City* c, int k, u32 id) { c->pic[k] = id; }
+EX(ctFrame) void ctFrame(City* c, const double* a, int drawn) { c->frame(a, drawn); }
+EX(ctLeave) void ctLeave(City* c, int gone) { c->leave(gone); }
+EX(ctWaiting) u32 ctWaiting(City* c) { return c->waiting; }
+// a mesh: b: its box, metres a unit, where; its data's room, its ranks'; what is written into it; damaged; gone
+EX(ctMass) int ctMass(City* c, int lay, int n, int ni, int wide, int cut, const double* b) { float f[6]; for (int k = 0; k < 6; k++) f[k] = (float)b[k]; return c->mass(lay, n, ni, wide, cut, f, b[6], b[7], b[8]); }
+EX(ctRoom) u8* ctRoom(City* c, int g) { return c->room(g); }
+EX(ctRank) u8* ctRank(City* c, int g) { return c->M.p[g].rank = (u8*)halloc(c->M.p[g].n); }
+EX(ctPut) void* ctPut(City* c, int g, int buf, int first, u32 bytes) { return c->put(g, buf, first, bytes); }
+EX(ctFlag) int ctFlag(City* c, int g, int s, int n, int v, int write) { return c->flag(g, s, n, v, write); }
+EX(ctMassOff) void ctMassOff(City* c, int g) { c->massOff(g); }
+// a row: its box; its pieces, bounds, what it hides; a roof furniture's: b: where, all its instances' box
+EX(ctRow) int ctRow(City* c, int kind, int g, int base, int cap, int np, int rel, const double* b) { return c->row(kind, g, base, cap, np, rel, b); }
+EX(ctRowOff) void ctRowOff(City* c, int i) { c->rowOff(i); }
+EX(ctFar) void ctFar(City* c, int i) { c->D.p[i].far = 1; }
+EX(ctLike) void ctLike(City* c, int i, int as) { c->D.p[i].like = as; }
+EX(ctParts) void ctParts(City* c, int i, int n, int w, const u32* off, const float* box) { c->parts(i, n, w, off, box); }
+EX(ctBounds) void ctBounds(City* c, int i, const double* b, int n) { c->bounds(i, b, n); }
+EX(ctHides) void ctHides(City* c, int i, const Hider* h, int n) { c->hides(i, h, n); }
+EX(ctRoof) void ctRoof(City* c, int i, int n, int tank, int carved, const double* b) { Form& d = c->D.p[i]; d.nInst = n; d.tank = tank; d.carved = carved; d.given = 0; d.x = b[0]; d.z = b[1]; for (int k = 0; k < 6; k++) d.box[k] = (float)b[2 + k]; }
+EX(ctRoofs) float* ctRoofs(City* c, int i) { Form& d = c->D.p[i]; d.given = 1; d.rec = (float*)halloc(d.nInst * (City::CELLS * 16 + 24)); d.ex = d.rec + d.nInst * City::CELLS * 4; return d.rec; } // (its records, then a box each)
+EX(ctGroup) int ctGroup(City* c, double x, double z, int a, int b, int e, int row, int cb, int cn) { TwGroup g; memset(&g, 0, sizeof g); g.x = x; g.z = z; g.lv[0] = a; g.lv[1] = b; g.lv[2] = e; g.row = row; g.fa = g.hz = -1; g.from = 5; g.c0 = c->near.C.n; g.cb = cb; g.cn = cn; c->near.G.push(g); c->near.look = 1; return c->near.G.n - 1; }
+EX(ctStep) int ctStep(City* c, double x, double y, double z, double farD, int set) { return c->step(x, y, z, farD, set); }
+EX(ctHurt) void ctHurt(City* c, int o) { if (o < 0) c->heal(); else c->hurt.push(o); } // (a building damaged, by its record; -1: all as they were)
+EX(ctTake) int ctTake(City* c, int most) { return c->near.take(most, c->hurt.p, c->hurt.n); }
+// (for the page's count and the tests: 0: what was sent and there is, 1: the meshes sent by their layout, five each; 2: a mesh; 3: a row)
+EX(ctInfo) double* ctInfo(City* c, int q, int i) {
+  if (q == 0) { memcpy(O, c->stat, sizeof c->stat); O[City::STATS] = c->made.n; O[City::STATS + 1] = c->up.n; } else if (q == 1) memcpy(O, c->mem, sizeof c->mem); else if (q == 2) { const Mass& m = c->M.p[i]; O[0] = m.in; O[1] = m.cut; O[2] = m.carved; } else { const Form& d = c->D.p[i]; O[0] = d.mass; O[1] = d.P.n; O[2] = d.P.w; O[3] = (double)(uptr)d.P.off; O[4] = d.placed; } return O;
+}
 EX(twVis) void twVis(Town* t, int i, int v) { t->vis(i, v); }
-EX(twRange) void twRange(Town* t, int i, int a, int n) { t->range(i, a, n); }
 EX(twGet) int twGet(Town* t, int i, int q) { const TwRow& r = t->R.p[i]; return q == 0 ? r.vis : q == 1 ? r.a : q == 2 ? r.n : q == 3 ? r.lv : q == 4 ? r.cast : r.sv == 1; }
-EX(twFlush) void twFlush(Town* t, u32 mask, int relief) { t->flush(mask, relief); }
+EX(twFar) void twFar(Town* t, int i, int g, int b, int bn) { TwRow& r = t->R.p[i]; r.g = g; r.b = b; r.bn = bn; t->look = 1; } // (furniture's group, -1 none, and its far part)
 EX(twTally) double* twTally(Town* t) { t->count(O); return O; }
-EX(twGroup) int twGroup(Town* t, double x, double z, int a, int b, int c, int row) { TwGroup g; memset(&g, 0, sizeof g); g.x = x; g.z = z; g.lv[0] = a; g.lv[1] = b; g.lv[2] = c; g.row = row; g.fa = -1; g.c0 = t->C.n; t->G.push(g); t->look = 1; return t->G.n - 1; }
 EX(twCell) void twCell(Town* t, int g, int near, int far) { t->C.push({near, far, 0, 0}); t->G.p[g].nc++; } // (the newest group's)
+EX(twGroup) int twGroup(Town* t, int g, int q) { const TwGroup& G = t->G.p[g]; return q == 0 ? G.from : q == 1 ? G.fa : q == 2 ? G.one : t->C.p[G.c0 + q - 3].inSet; }
 EX(twLevels) void twLevels(Town* t, int g, int a, int b, int c) { i32* l = t->G.p[g].lv; l[0] = a; l[1] = b; l[2] = c; t->look = 1; }
-EX(twSet) void twSet(Town* t, int g, int row) { t->G.p[g].fa = row; t->vis(row, t->G.p[g].one); }
 EX(twTile) int twTile(Town* t, double x, double z) { t->T.push({x, z, 0}); return t->T.n - 1; }
 EX(twHas) void twHas(Town* t, int i, int on) { t->T.p[i].in = on; }
-EX(twStep) int twStep(Town* t, double x, double y, double z, double farD, int set) { return t->step(x, y, z, farD, set); }
 EX(twRel) int twRel(Town* t, double x, double z, const double* box, const double* D, int n) { return t->relAdd(x, z, box, D, n); }
 EX(twRelOut) void twRelOut(Town* t, int i) { t->relOut(i); }
 EX(twRelRows) void twRelRows(Town* t, int i, int rm, int fe) { t->relRows(i, rm, fe); }
-EX(twRelTake) int twRelTake(Town* t, int most, const i32* dead, int n) { return t->take(most, dead, n); }
 EX(twRelData) const void* twRelData(Town* t, int q) { return q ? (const void*)t->lvs : (const void*)t->W; }
 EX(twRelBack) int twRelBack(Town* t, int i, int job, int ok) { return t->back(i, job, ok); }
 EX(twRelLeft) int twRelLeft(Town* t) { return t->q.n - t->head; }
-#define TW_LISTS(F) F(show) F(ranges) F(castL) F(occs) F(lit) F(sets) F(froms) F(drops) F(wants) F(outs) F(job)
+#define TW_LISTS(F) F(sets) F(froms) F(drops) F(wants) F(outs) F(job)
 EX(twList) const void* twList(Town* t, int q) { int k = 0;
 #define F(l) if (k++ == q) return t->l.p;
   TW_LISTS(F)
@@ -311,6 +319,22 @@ EX(twCount) int twCount(Town* t, int q) { int k = 0;
   TW_LISTS(F)
 #undef F
   return 0; }
+// the far city's file, as it says what there is
+EX(hzNew) Horizon* hzNew(City* c, int nT, int nR, int nB, int nG, double tile, double gs, double reliefD, double midD) {
+  Horizon* h = c->far = some<Horizon>(1); h->nT = nT; h->nR = nR; h->nB = nB; h->nG = nG; h->tile = tile; h->gs = gs; h->reliefD = reliefD; h->midD = midD; h->look = 1;
+  h->T = some<HzTile>(nT); h->R = some<HzGroup>(nR); h->B = some<HzBlock>(nB); h->low = some<u8>(nT); h->from = some<u8>(nG); memset(h->from, 5, nG); h->colours(); for (int i = 0; i < nB; i++) h->B[i].m = HZ_NOT; for (int i = 0; i < nR; i++) for (int l = 0; l < HZ_LV; l++) h->R[i].m[l] = HZ_NOT; return h;
+}
+EX(hzTile) void hzTile(Horizon* h, int i, int o, int a, int b, int c, int d, int e, int g, int r, double cx, double cz) { h->T[i] = {o, {a, b, c, d, e}, g, r, HZ_NOT, cx, cz}; HzGroup& q = h->R[r]; if (q.nt < 4) q.t[q.nt++] = i; }
+EX(hzGroup) void hzGroup(Horizon* h, int i, double x0, double z0, int b) { h->R[i].x0 = x0; h->R[i].z0 = z0; if (b >= 0 && h->B[b].nr < 16) h->B[b].r[h->B[b].nr++] = i; }
+EX(hzLevel) void hzLevel(Horizon* h, int i, int l, int o, int tops, int walls) { HzGroup& g = h->R[i]; g.rg[l][0] = o; g.rg[l][1] = tops; g.rg[l][2] = walls; g.has[l] = g.any = 1; }
+EX(hzBlock) void hzBlock(Horizon* h, int i, double x0, double z0) { h->B[i].x0 = x0; h->B[i].z0 = z0; }
+EX(hzLow) void hzLow(Horizon* h, int i, int on) { h->low[i] = on; h->look = 1; } // (a tile's low buildings built)
+EX(hzOf) void hzOf(City* c, int g, int i) { c->near.G.p[g].hz = i; c->tellFar(g); } // (a tall group's number in it: the class it draws from told from here on)
+EX(hzStep) int hzStep(City* c, double x, double z) { return c->farStep(x, z); } // (how many words the next mesh takes: hzWords, from hzSpans; then hzMake)
+EX(hzWords) i16* hzWords(City* c) { return c->far->W; }
+EX(hzSpans) i32* hzSpans(City* c) { return c->far->span.p; }
+EX(hzSpanN) int hzSpanN(City* c) { return c->far->span.n; }
+EX(hzMake) void hzMake(City* c) { c->farMake(); }
 // ---- the air of a frame, and what reads it (air.h). anames: its numbers in and out, "name:how many"; airOut 0: the numbers made, 1: the white balance, 2: the records
 EX(anames) const char* anames() { return ANAMES; }
 EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); return a; }
