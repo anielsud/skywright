@@ -6,7 +6,6 @@
 import * as THREE from 'three';
 import { now, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
-import { FOG } from './shaders.js';
 import { cellGrids } from './fieldK.js';
 
 const SEA_DROP = 100; // drowned vertices sit at least this far under the sea, so coasts can't z-fight from far away
@@ -39,7 +38,7 @@ export class FarField {
     const R = level >= 2 ? Math.min(this.maxR, 15) : this.maxR;
     if (R !== this.R) { this.R = R; this.applyRadius(); this.center = null; }
   }
-  applyRadius() { FOG.fogEnd.value = this.fadeEnd(); }
+  applyRadius() { this.w.fogEnd = this.fadeEnd(); }
   fadeEnd() { return (this.R - 1) * this.T; } // everything is fully hazed by here, inside the far field's ragged rim
   viewDist() { return (this.R + 1.5) * this.T; } // camera far plane
 
@@ -169,5 +168,5 @@ export class FarField {
     return { i, j, segs, pos, nrm, col, land };
   }
   info() { return `${this.cells.size} cells, ${this.draw ? this.draw.pos.length / 3 : this.drawn ?? 0} verts, R=${this.R}`; }
-  dispose() { FOG.fogEnd.value = 1e9; this.mask.dispose(); this.draw = null; }
+  dispose() { this.w.fogEnd = 1e9; this.mask.dispose(); this.draw = null; }
 }

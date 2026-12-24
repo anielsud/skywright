@@ -19,7 +19,7 @@ registerLayer({
   id: 'fx', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) { const F = ctx.flight, X = F?.effects; if (!X) throw new Error('no effects'); const not = { trail_blend_low: !F.boatFx, trail_add_low: !F.streaks }, M = await matsOf(ctx, [...new Set(OUTPUTS.fx.map((o) => o.output || o))].filter((n) => !not[n])), E = X.E; ctx.X = X; ctx.E = E; keep(E); /* (its World may go first) */ ctx.p = E.effectsNew(pictureOf(ctx, puffTexture()), pictureOf(ctx, glowTexture())) >>> 0; new Pen(ctx, E, ctx.p).mats(M); },
   update(ctx) {
-    const { X, E, p } = ctx; if (!p || !X.p) return; /* (the flight is over) */ const U = ctx.flight.world.clouds.uniforms, l = U.litColor.value, s = U.shadeColor.value;
+    const { X, E, p } = ctx; if (!p || !X.p) return; /* (the flight is over) */ const { lit: l, shade: s } = ctx.flight.world.smoke;
     E.penBegin(p); E.effectsFrame(p, X.p, ctx.on ? 1 : 0, l.r, l.g, l.b, s.r, s.g, s.b); ctx.pen.send();
   },
   dispose(ctx) { if (ctx.p) { ctx.E.effectsFree(ctx.p); letGo(ctx.E); } },

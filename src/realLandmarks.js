@@ -9,7 +9,6 @@ import * as THREE from 'three';
 import { buildingMaterial } from './buildings.js';
 import { toLocal } from './realworld.js';
 import { setLook } from './matLook.js';
-import { FOG } from './shaders.js';
 
 // where the statue stands and which way she faces ((fx, fz): game frame), the ground there, her feet
 export function scanAt(world, cfg) {
@@ -70,7 +69,7 @@ export class Landmarks {
     // the scan, nearest level of detail first; facing -Z in the model
     // (at night floodlit: an emissive glow in the scan's own colours, so the copper stays green and the granite pale)
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, metalness: 0.06, emissive: 0xffffff, emissiveIntensity: 0 }), lod = new THREE.LOD();
-    setLook(mat, 'liberty-flood', [FOG]);
+    setLook(mat, 'liberty-flood', []);
     this.flood = mat;
     [0, 450, 1600].forEach((d, i) => { const src = model.getObjectByName('lod' + i); if (!src) return; const m = src.clone(); m.material = mat; m.castShadow = i < 2 && W.qBase === 'high'; m.receiveShadow = true; lod.addLevel(m, d); });
     lod.position.set(x, y0, z); lod.rotation.y = Math.atan2(-fx, -fz); lod.name = 'liberty'; lod.updateMatrixWorld(true);

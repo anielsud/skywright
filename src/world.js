@@ -805,6 +805,8 @@ export class World {
     this.wx.hour(this.time, this.moonAge); this.applyLighting();
   }
   setMoonAge(age) { this.moonAge = age; this.setTime(this.time); }
+  // rising air under the clouds (weatherK.js: x, z, radius, top, how strong)
+  get thermals() { return this.wx.thermals; }
   // the kind of weather (WEATHER): how windy, how dark, how much cloud
   get W() { return this.kind; }
   set W(k) { this.kind = k; this.wx.set({ wind: k.wind, turb: k.turb, dark: k.dark, haze: k.haze ?? 1, cover: k.cover || 0, murk: k.fog, clouds: k.clouds || 0, rain: k.rain, snow: k.snow, storm: k.storm, clear: this.weatherId === 'clear', foggy: this.weatherId === 'fog' }); }

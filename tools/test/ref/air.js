@@ -1,10 +1,8 @@
 // The JavaScript kern/air.h was ported from: shaders.js setLiteFog (World.update), layers/skyTone.js, frameGlobals.js, liteFog.js
 // and sky.js's values of a frame. As they were, but that the haze's sums are kept here (HZ), not in shaders.js FOG.
 import * as THREE from 'three';
-import { FOG, LEAN_U } from '../../../src/shaders.js';
+import { FOG, LEAN_U, MOON_U, PLANET } from './sky/weather.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK } from '../../../src/gfx/quality.js';
-import { MOON_U } from '../../../src/moon.js';
-import { PLANET } from '../../../src/sky.js';
 import { SLOT } from '../../../src/gfx/layers/frameGlobals.js';
 
 // the sky's colour near the horizon by direction and the haze over the ground from high up, as sky.js fitted them (sky/atmosphere.js): shaders.js FOG_RING, LITE_SPACE as they were

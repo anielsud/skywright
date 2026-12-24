@@ -59,7 +59,7 @@ export class SonicFX {
 
   // dt: game seconds
   update(dt, { world } = {}) {
-    if (!this.live) return; const { ac, fx, U } = this, W = world?.W, L = world?.clouds?.uniforms.litColor.value, dead = ac.dead || !ac.root.visible;
+    if (!this.live) return; const { ac, fx, U } = this, W = world?.W, L = world?.smoke?.lit, dead = ac.dead || !ac.root.visible;
     seen(ac, fx.K, (d, n) => fx.E.sonicStep(fx.p, this.p, d, n, dt, ac.root.visible ? 1 : 0, (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, L ? 1 : 0, L?.r || 0, L?.g || 0, L?.b || 0));
     const o = this.out, boom = o[11], mile = o[12], M = dead ? 0 : ac.mach || 0; U.fwd.value.set(o[0], o[1], o[2]); U.axis.value.set(o[3], o[4], o[5]); U.nose.value.set(o[6], o[7], o[8]); U.c.value = o[9]; U.amb.value = o[10];
     for (const { p, d, f } of this.diamonds) {

@@ -30,7 +30,7 @@ import { STEP } from '../stepClock.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
-import { terrainMaterial, FOG } from '../shaders.js';
+import { terrainMaterial } from '../shaders.js';
 import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
 import { lookKey, setLook } from '../matLook.js';
@@ -650,12 +650,12 @@ function groundFade(m, D) {
    colours), metalness and roughness (aMR) per vertex */
 function railPair() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
-  setLook(m, 'layoutRailPair', [FOG]);
+  setLook(m, 'layoutRailPair', []);
   return m;
 }
 function roadMat(texName, color, marks = false, yellow = 0) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0 }), T = tex(texName);
-  setLook(m, 'layoutRoad|' + marks, [FOG, { tDet: { value: T }, uYellow: { value: yellow } }]);
+  setLook(m, 'layoutRoad|' + marks, [{ tDet: { value: T }, uYellow: { value: yellow } }]);
   // (the texture and the yellow are uniforms: asphalt without marks, gravel, pavers and the pavements one program, not three)
   return m;
 }

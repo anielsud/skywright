@@ -8,7 +8,7 @@
 // switch, the fog as every material has it (MeshBasicMaterial's chunks). Both programs compiled at load with the World.
 import * as THREE from 'three';
 import { Place } from '../../../../src/place.js';
-import { FOG } from '../../../../src/shaders.js';
+import { FOG } from './weather.js';
 import { toLocal } from '../../../../src/realworld.js';
 import { placeLook } from '../../../../src/placeLook.js';
 import { setLook } from '../../../../src/matLook.js';

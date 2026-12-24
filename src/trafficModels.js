@@ -8,7 +8,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
-import { FOG } from './shaders.js';
 import { floatsOf } from './threeFast.js';
 import { setLook } from './matLook.js';
 
@@ -78,6 +77,6 @@ function material(colour, data) {
   for (const t of [map, rm]) { t.flipY = false; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; }
   map.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.MeshStandardMaterial({ map, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1, alphaTest: 0.5 });
-  setLook(m, 'traffic-paint', [FOG]);
+  setLook(m, 'traffic-paint', []);
   return m;
 }

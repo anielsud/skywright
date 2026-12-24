@@ -36,7 +36,7 @@ import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { setCrewView } from './aboard.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
-import { FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
+import { ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
 import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
 import { VERSION, COMMIT, BUILT } from './version.js';
@@ -131,7 +131,6 @@ const fixedRes = () => (settings.resolution === 'full' ? window.devicePixelRatio
 const pixelRatio = () => { const f = fixedRes(); if (f) return f; const t = qualityTier(), dpr = window.devicePixelRatio || 1; return Math.max(0.5, Math.min(dpr, t === 'low' ? 1 : 1.25) * perf.scale); };
 renderer.setPixelRatio(pixelRatio());
 const post = new Look(); // (the picture's look, as numbers the core's layers read: look.js)
-FOG.fogVtx.value = qualityTier() === 'low' ? 1 : 0; // (Low: the height fog per vertex, shaders.js, #480)
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
@@ -1567,10 +1566,9 @@ function applyQuality() {
   renderer.setPixelRatio(pixelRatio());
   if (F) F.world.detailU.tDetail.value = perf.level < 3 ? 1 : 0; // photo ground detail goes last, with shadows
   if (gfxCore.layers) { const on = settings.quality !== 'auto' || perf.level < 3; if (on !== shadowsOn) { shadowsOn = on; gfxCore.layers.setShadows(on); } } // (the sun's shadow map goes last: the dearest thing High has)
-  if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds, no cirrus when struggling
+  if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds when struggling
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
-  FOG.fogVtx.value = tier === 'low' ? 1 : 0;
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then

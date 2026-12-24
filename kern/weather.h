@@ -97,7 +97,7 @@ struct Weather {
     V3 hz = s.horizon; const V3 zen = s.zenith; const double top = most(hz); if (top > 0.95) hz = hz * (0.95 / top);
     V3 fog = mixed(hz, hexOf(0x9aa1aa) * (0.25 + 0.75 * day), dark * 0.9); if (s.desert) fog = mixed(fog, hexOf(0xe8c9a6) * (0.2 + 0.8 * day), 0.2 * day);
     const V3 moonSky = s.moonSky = V3{0.006, 0.011, 0.024} * (moonK * (1 - day)); fog = fog + moonSky * 1.3; s.fogC = fog;
-    const bool own = !s.foggy; s.fogBase = s.murk * (s.clear ? 1 : 1.5) * (s.coarse ? 1.3 : 1); s.densNow = s.fogBase;
+    const bool own = !s.foggy; s.fogBase = s.murk * (s.clear ? 1 : 1.5) * (s.coarse ? 1.3 : 1); s.densNow = s.fogBase; s.fogNow = fog;
     s.falloff = own && s.hazeH ? 1 / s.hazeH : s.foggy ? 1.0 / 220 : s.cover ? 1.0 / 1400 : 1.0 / 750; s.floor = own && s.hazeFloor == s.hazeFloor ? s.hazeFloor : s.fogFloor == s.fogFloor ? s.fogFloor : s.water;
     s.glow = sun * ((0.25 + golden * 0.9) * day * (1 - dark * 0.9));
     s.mix = s.mixNow = (1 - s.cover * 0.85) * (1 - smooth(0.2, 0.8, dark)) * (s.foggy ? 0.4 : 1); // (how much the haze takes the sky's colour; ext: how much bluer it scatters)
@@ -150,7 +150,7 @@ struct Weather {
   // beyond the local world), the cumulus and the overcast become a sea of cloud seen from above, and the haze below takes the real air's column. Below 5 km: as light() left it
   void climb(double dt) {
     const double h = s.eye.y; s.starsNow = s.stars; s.discNow = s.disc; s.moonNow = s.moonCol; s.cloudK = 1; s.seaScale = 1; s.sheetK = 0; s.space = s.up = 0; s.cloudCov = s.cover ? 0.92 : s.clouds * 0.45;
-    s.aloft = h >= HIGH_AT; if (!s.aloft) { if (s.alt != 0.6) height(0.6); since = 0; return; }
+    s.aloft = h >= HIGH_AT; if (!s.aloft) { if (s.alt != 0.6) height(0.6); since = 1; return; }
     const double k = s.up = smooth(6000, 16000, h), km = h / 1000; s.space = s.earth ? k : 0; s.planetCam = {s.eye.x / 1000, PLANET_R + km, s.eye.z / 1000}; s.planetC = (s.eye.x * s.eye.x + h * h + s.eye.z * s.eye.z) / 1e6 + 2 * PLANET_R * h / 1000;
     const double want = 0.6 + hi(0, km - 0.6) * smooth(HIGH_AT, 11000, h); since += dt; if (since >= 0.12 && ab(want - s.alt) > 0.03 + 0.015 * s.alt) { s.alt = want; bake(want); since = 0; } // (at most 8 times a second as we climb)
     s.starsNow = hi(s.stars, 0.45 * smooth(22000, 45000, h)); const double dip = facos(PLANET_R / (PLANET_R + s.alt)); // (the horizon sinks as we climb: the sun sets later up here)
@@ -160,7 +160,7 @@ struct Weather {
   }
   double since;
   // a flight's start: the clocks, the gusts, the lightning and the clouds' drift
-  void reset(u32 seed) { rnd.a = seed; s.eye = {}; s.gust = s.gustT = {}; wraps = 0; s.offX = s.offZ = 0; s.nextBolt = 5; s.flash = 0; since = 0; rain.steps = snow.steps = 0; rain.dt = snow.dt = 0; rain.move = snow.move = {}; climb(0); }
+  void reset(u32 seed) { rnd.a = seed; s.eye = {}; s.gust = s.gustT = {}; wraps = 0; s.offX = s.offZ = 0; s.nextBolt = 5; s.flash = 0; since = 1; rain.steps = snow.steps = 0; rain.dt = snow.dt = 0; rain.move = snow.move = {}; climb(0); }
 
   // ---- into the frame's air
   void give(Air& A) const {
@@ -176,7 +176,7 @@ static_assert(__builtin_offsetof(Weather, s) == 0);
 
 EX(wxNew) Weather* wxNew(u32 seed) {
   Weather* w = (Weather*)halloc(sizeof(Weather)); memset((void*)w, 0, sizeof *w); WeatherNums& s = w->s; s.sunLat = s.fogFloor = s.hazeFloor = __builtin_nan(""); s.kSun = s.kSky = s.hazeBlue = s.sat = s.gain = s.haze = 1; s.tint = {1, 1, 1};
-  s.horizon = {0.55, 0.67, 0.82}; s.zenith = {0.2, 0.35, 0.7}; s.alt = s.bakedAt = 0.6; s.fogEnd = 1e9; w->reset(seed); return w; // (the horizon and the zenith: until the table is read back)
+  s.horizon = {0.55, 0.67, 0.82}; s.zenith = {0.2, 0.35, 0.7}; s.alt = s.bakedAt = 0.6; s.fogEnd = 1e9; s.domeOn = 1; w->reset(seed); return w; // (the horizon and the zenith: until the table is read back)
 }
 EX(wxFree) void wxFree(Weather* w) { hfree(w->th.p); hfree(w->thOf.p); hfree(w); }
 EX(wxNames) const char* wxNames() { return WNAMES; }

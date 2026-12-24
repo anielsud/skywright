@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { RELIEF_K } from './materialMerge.js';
 import { V, pipe } from './partDetail.js';
-import { FOG } from './shaders.js';
 import { named } from './named.js';
 import { picture } from './pictures.js';
 import { setLook } from './matLook.js';
@@ -17,7 +16,7 @@ export const dk = (z) => Math.sqrt(Math.max(0, 1 - (z / BB) ** 2));
 // ---------- materials ----------
 // procedural relief from the object-space position (no uvs), drawn by the render core (vehicle_low.mat): kind K, 0 leather,
 // 1 moulded interior, 2 coaming cloth, 3 carpet (materialMerge.js keeps it per vertex, so relief materials share a draw)
-function relief(m, K) { RELIEF_K.set(m, K); return setLook(m, 'relief2-bub', [FOG, { uRelK: { value: K } }], { relief: true }); }
+function relief(m, K) { RELIEF_K.set(m, K); return setLook(m, 'relief2-bub', [{ uRelK: { value: K } }], { relief: true }); }
 // saddle-tan leather: a fine grain, and horizontal channels sewn every 3.8 cm (tuck and roll: on the side panels and
 // the seat back they read as pleats; on the flat cushion tops they don't show)
 // stitched leather: grain, sewn channels with a row of light thread stitches either side of each seam, the hide's colour
