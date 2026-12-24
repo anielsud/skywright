@@ -25,6 +25,7 @@ import { openSetbacks } from './setbackTapes.js';
 import { placeHeights } from './netK.js';
 import { rawHeights } from './fieldK.js';
 import { gunzip, idBytes, openWords, Pieces } from './gunzip.js';
+import { bridgesFile, openBridges } from './bridges.js';
 
 const BASE = 'assets/real/';
 const GAIN = 1.35, DESHADE = 0.3; // imagery brightness (linear, loc.satGain overrides) and how much of its baked-in shading to remove (shaders.js)
@@ -197,6 +198,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   const files = [get(dir + 'meta.json', 'json'), get(dir + 'hi.bin.gz'), get(dir + 'far.bin.gz'), get(dir + (loc.img?.[quality] || 'hi.jpg'), 'blob'), get(dir + 'far.jpg', 'blob'), get(dir + 'cover.png', 'blob'), get(dir + 'osm.json', 'json'), get(dir + 'roads.bin.gz'), get(dir + 'geo.bin').catch(() => null)]; // (geo.bin: the streamed coarse backdrop, GeoStream.seed)
   if (loc.city) files.push(get(dir + 'city.bin.gz')); // a city's buildings (realCity.js)
   if (loc.city?.statue) files.push(get('assets/landmarks/liberty.glb').catch((e) => (console.warn('[landmarks] statue model', e), null))); // the Statue of Liberty scan (realLandmarks.js; tools/liberty)
+  const brZ = loc.city ? get(dir + bridgesFile(quality)).catch((e) => (console.warn('[landmarks] bridges', e), null)) : null; // the landmark bridges, as models (bridges.js; tools/bake/bridges.mjs)
   const sbZ = loc.city && layoutWanted() && setbacksWanted() ? get(dir + 'setbacks.bin.gz').catch(() => null) : null; // (the baked setbacks: layout/setbacks.js; not waited for with the rest)
   const sbCode = sbZ ? Promise.all(SETBACK_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null)))).catch(() => null) : null; // (the setback code's own text: part of the overlay's key)
   const netLay = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1'); // (the network the layout's roads are: netBake.js)
@@ -232,6 +234,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   { const ix = layIx && (await layIx); if (ix) D.layout = { index: ix, dir: dir + 'layout/', pre: (await layPre) || new Map() }; } // (none baked here: null; the chunks themselves stream in: layout/runtime.js, the start's already here)
   // the baked setbacks (#294): only if they were baked against this layout (else realCity.js works them out as before)
   if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(idBytes(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = openSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
+  { const z = await brZ; if (z) D.bridges = await openBridges(z, quality); }
   if (statueB) try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(statueB, '')).scene; } catch (e) { console.warn('[landmarks] statue model', e); }
   D.key = key;
   cache.get(id)?.dispose();

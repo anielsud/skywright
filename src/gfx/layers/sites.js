@@ -217,9 +217,8 @@ siteLayer('evelJump-chute', (W, F) => named(W, F, 'evelJump-chute'));
 siteLayer('world.pad.group', (W) => W.pad?.group);
 siteLayer('world.marina.group', (W) => W.marina?.group);
 siteLayer('world.helipads.group', (W) => W.helipads?.group, undefined, true); // (live: the socks turn in the wind)
-/* (the Statue of Liberty: realLandmarks.js's 'liberty' objects in world.towns.group: the star, foundation and pedestal (the
-   building material), the scan (a LOD: its nearest level) or the simple stand-in's copper, the flame; and realBuildings.js's
-   cable-car cables, 'cableCars': Lauterbrunnen's) */
+/* (the Statue of Liberty: realLandmarks.js's 'liberty' in world.towns.group: the scan (a LOD: its nearest level) and its flame; the
+   pedestal is with the bridges (landmarkBridges.js); and realBuildings.js's cable-car cables, 'cableCars': Lauterbrunnen's) */
 export const LANDMARKS = 'world.towns.landmarks';
 siteLayer(LANDMARKS, (W) => W.towns?.group?.children.filter((o) => /^liberty/.test(o.name || '') || o.name === 'cableCars'));
 /* (#642 readiness: the Ring Race's twelve rings, missions.js RingRace: F.mission.group in the scene, plain lit tori

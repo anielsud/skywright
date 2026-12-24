@@ -108,8 +108,10 @@ Order, each one shipped by itself:
    reader (the frame-wide slots, the dome, the sea, clouds, rain, falls) is a list of which of them its material takes, sent what
    differs. The airfield's moving things, `kern/airfield.h`. Both write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
-   and only what moves is looked at in a frame. Signs, bridges, the runways and their lights stay in JavaScript: a frame of
-   them is a few compares (`layers/shown.js`). The ground: `kern/land.h` has every piece of streets, outer land, terrain and road
+   and only what moves is looked at in a frame. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
+   The runways and their lights stay in JavaScript: a frame of
+   them is a few compares (`layers/shown.js`). The city's signs are laid out whole by `kern/signs.h` (shops, street blades, Times
+   Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground: `kern/land.h` has every piece of streets, outer land, terrain and road
    ribbon in sets, picks which program each needs where it is, and shows, holds and swaps them in one pass. What the
    materials' numbers are read from is watched (`groundKit.js Watch`), so nothing is worked out again until one of them
    changes: about one frame in 700 over New York. The far city: `kern/horizon.h` chooses what draws what and makes its

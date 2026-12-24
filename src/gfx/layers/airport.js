@@ -76,7 +76,7 @@ registerLayer({
 /* a three Points with a PointsMaterial drawn with lamp_pts_low (dim: the runway lights' distance dimming); also the
    bridges' lights (landmarkBridges.js). ctx.kit: the layer's. made: other points than its own: { pos, col, ix } */
 export function pointsItem(ctx, mat, o, dim = false, made = null) {
-  const A = o.geometry.attributes, k = A.position.count, pos = made?.pos || floatsOf(A.position, 3, k), col = made?.col || floatsOf(A.color, 3, k), n = pos.length / 3, ix = made?.ix || (n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i));
+  const A = o.geometry?.attributes, k = A?.position.count, pos = made?.pos || floatsOf(A.position, 3, k), col = made?.col || floatsOf(A.color, 3, k), n = pos.length / 3, ix = made?.ix || (n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i));
   const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix,
     attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }], buffers: [pos, col] });
   const mi = ctx.instance(mat), d = ctx.drawable({ mesh, mi, culling: false, transform: o.matrixWorld.elements });

@@ -1,11 +1,10 @@
-// New York's landmark bridges at Medium and up (realLandmarks.js builds Low's: towers, rod cables, 1-px hangers).
-// Each bridge is traced from reference photos and its real dimensions (main span, side spans, tower height, cables,
-// stiffening truss), placed on the bake's bridge record (osm.json 'bridges': the main span's ends and the deck's
-// height) and on the decks the game already has (Landmarks.deckAt). Nothing here is part of the network bake
-// (netBake.js NET_CODE): the records are only read.
+// New York's landmark bridges at Medium and up (bridgeLow.mjs has Low's: towers, rod cables, 1-px hangers), for the stored model
+// bridges.mjs writes. Each bridge is traced from reference photos and its real dimensions (main span, side spans, tower height,
+// cables, stiffening truss), placed on the bake's bridge record (osm.json 'bridges': the main span's ends and the deck's
+// height) and on the decks the game has there (Landmarks.deckAt).
 //
 // What each tier adds (a bridge's own mesh, the building program; its detail by distance in one draw: MeshW's relief
-// levels 1..3, a draw range per bridge, BridgeDetail.update):
+// levels 1..3, a draw range per bridge, realLandmarks.js):
 //  - Medium: the towers' real shapes (the Brooklyn Bridge's Gothic arches, the steel legs, the GWB's arched portal,
 //    the Queensboro's pier towers), anchorages, deck edge girders, main cables with thickness; Queensboro's truss
 //    outline (chords and posts)
@@ -13,18 +12,12 @@
 //    the Queensboro's cantilever diagonals
 //  - Ultra: the Brooklyn Bridge's diagonal stays, cable bands, floor beams and lateral bracing, the trusses' lacing,
 //    lamp posts, and at night the necklace lights along the main cables, lamps and red lights on the tower tops
-// Cables (main, suspenders, stays) are one mesh per bridge in their own small program (cableMaterial): each rod
+// Cables (main, suspenders, stays) are one mesh per bridge in their own small program (struct_low_cable): each rod
 // widens with distance to stay at least a pixel and fades by how much of that pixel it covers, so thin cables never
 // break up into crawling dots.
 import * as THREE from 'three';
-import { C } from './buildings.js';
-import { MeshW } from './realCity.js';
-import { setLook } from './matLook.js';
-import { FOG } from './shaders.js';
-
-export const BRIDGE_TIER = { low: 0, medium: 1, high: 2, ultra: 3 };
-// reach of detail levels 1, 2, 3 (m from the bridge's nearest point) per tier
-const LV_D = { medium: [0, 0, 0], high: [4000, 1500, 0], ultra: [6000, 2500, 1000] };
+import { C } from '../../src/buildings.js';
+import { MeshW } from '../../src/realCity.js';
 
 // Traced from photos (Wikimedia Commons) and the bridges' published dimensions. s along the bridge, n across.
 //  span: main span (m); side: side spans to the anchorages; top: tower top above the water; cab: cable planes (n, m
@@ -50,56 +43,13 @@ const SPEC = {
   'Queensboro Bridge': { type: 'cantilever', spans: [143, 360, 192, 300, 140], peak: 50, mid: 12, down: 7.5, panel: 12, n: [-14.5, 14.5], col: 0xa89a80, stone: 0x9a8e7e, lamps: 'edges', lampD: 30 },
 };
 
-const lin = (h) => h; // (raw, as realLandmarks.js's Low bridges: the photo colours read right on the atlas cells)
+const lin = (h) => h; // (raw, as bridgeLow.mjs's: the photo colours read right on the atlas cells)
 const STL = C.PLAIN; // painted steel (STL is dark in diffuse light: bare metal)
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export class BridgeDetail {
-  // lm: the Landmarks (deckAt, boxes, obox), bridges: osm.json's records, mat: the landmarks' building material
-  constructor(lm, bridges, mat) {
-    const w = lm.w; this.lm = lm; this.w = w; this.tier = BRIDGE_TIER[w.qName] ?? 1; this.D = LV_D[w.qName] || LV_D.medium;
-    this.items = []; this.lights = null; this.lightsAdded = false; this.stats = {};
-    const lp = [], lc = [];
-    this.cableMat = cableMaterial();
-    for (const b of bridges) {
-      const sp = SPEC[b.name]; if (!sp) { this.items.push({ b, plain: true }); continue; }
-      const t0 = performance.now();
-      const B = new BridgeBuild(this, b, sp, lp, lc);
-      const it = B.finish(mat, this.cableMat); it.ms = performance.now() - t0; this.items.push(it);
-      for (const m of it.meshes) lm.group.add(m);
-    }
-    if (lp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3)); this.lightGeo = g; }
-  }
-  // the levels drawn by each bridge's distance; the night lights once the world has its light material
-  update(cam) {
-    if (this.lightGeo && !this.lightsAdded && this.w.rwyLightsMat) { const p = new THREE.Points(this.lightGeo, this.w.rwyLightsMat); p.name = 'bridgeLights'; p.frustumCulled = false; this.lm.group.add(p); this.lightsAdded = true; }
-    if (!cam) return;
-    for (const it of this.items) {
-      if (!it.mesh) continue;
-      const d = segDist(cam, it.p0, it.p1) - it.halfW;
-      let k = 0; for (let j = 0; j < 3; j++) if (this.D[j] > 0 && d < this.D[j]) k = j + 1;
-      if (k !== it.k) { it.k = k; it.mesh.geometry.setDrawRange(0, it.re[k]); }
-    }
-  }
-}
-function segDist(c, a, b) {
-  const dx = b[0] - a[0], dz = b[2] - a[2], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((c.x - a[0]) * dx + (c.z - a[2]) * dz) / L2));
-  return Math.hypot(a[0] + dx * t - c.x, a[1] + (b[1] - a[1]) * t - c.y, a[2] + dz * t - c.z);
-}
-
-// ---------------- the cables' program ----------------
-// Lambert, vertex colours; each vertex carries its rod's radius (crad) and is pushed out along its normal to at least
-// cablePx metres per metre of distance (~0.7 px), its alpha the share of that it really covers
-let _cableMat = null;
-export const CABLE = { px: { value: 0.0008 } };
-export function cableMaterial() {
-  if (_cableMat) return _cableMat;
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
-  setLook(m, 'bridge-cable', [FOG, { cablePx: CABLE.px }]);
-  return (_cableMat = m);
-}
-// pixels: the radius a cable is never drawn thinner than, from the camera's vertical fov and the canvas height
-export function setCablePixels(fovDeg, heightPx, minPx = 0.7) { CABLE.px.value = (2 * Math.tan((fovDeg * Math.PI) / 360) / Math.max(1, heightPx)) * minPx; }
+// one bridge at a tier (1 Medium, 2 High, 3 Ultra). lm: what it stands in (bridges.mjs: deckAt, boxes, obox, w), b: osm.json's
+// record; lp, lc: the night lights' positions and colours, filled. null: a bridge nobody has traced
+export function traced(lm, b, tier, lp, lc) { const sp = SPEC[b.name]; return sp ? new BridgeBuild(lm, b, sp, tier, lp, lc).finish() : null; }
 
 // the cables' vertices: rods of `seg` sides between points, radius per vertex
 class CableW {
@@ -122,22 +72,12 @@ class CableW {
       this.I.push(a, b, d, a, d, c);
     }
   }
-  mesh(mat) {
-    if (!this.I.length) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.N, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.Cl, 3)); g.setAttribute('crad', new THREE.Float32BufferAttribute(this.R, 1));
-    g.setIndex(this.P.length / 3 > 65535 ? this.I : new THREE.Uint16BufferAttribute(this.I, 1)); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.name = 'bridgeCables'; m.matrixAutoUpdate = false;
-    m.onBeforeRender = (r, sc, cam) => { if (cam.isPerspectiveCamera) setCablePixels(cam.fov, r.getRenderTarget()?.height || r.domElement.height); };
-    return m;
-  }
 }
 
 // ---------------- one bridge ----------------
 class BridgeBuild {
-  constructor(bd, b, sp, lp, lc) {
-    this.bd = bd; this.lm = bd.lm; this.w = bd.w; this.b = b; this.sp = sp; this.tier = bd.tier; this.lp = lp; this.lc = lc;
+  constructor(lm, b, sp, tier, lp, lc) {
+    this.lm = lm; this.w = lm.w; this.b = b; this.sp = sp; this.tier = tier; this.lp = lp; this.lc = lc;
     const L = Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]); this.ux = (b.b[0] - b.a[0]) / L; this.uz = (b.b[1] - b.a[1]) / L; this.nx = -this.uz; this.nz = this.ux;
     this.wl = this.w.waterLevel;
     // the main span's centre: the bake's (the middle of the water under it); the deck's centre line across from the
@@ -492,15 +432,5 @@ class BridgeBuild {
     this.M.rel(0);
   }
 
-  finish(mat, cableMat) {
-    const meshes = [], M = this.M, it = { b: this.b, meshes, k: -1 };
-    if (M.n) {
-      const m = M.mesh(mat); m.castShadow = this.w.qBase === 'high'; m.receiveShadow = true; m.name = 'bridge:' + this.b.name; meshes.push(m);
-      it.mesh = m; it.re = M.re; it.tris = M.re.map((x) => x / 3); m.geometry.setDrawRange(0, M.re[0]);
-    }
-    const cm = this.Cw.mesh(cableMat); if (cm) { cm.updateMatrix(); meshes.push(cm); it.cable = cm; it.cableTris = cm.geometry.index.count / 3; }
-    if (this.piers) it.piers = this.piers.map((s) => this.P(s, 0, 0));
-    it.p0 = this.P(this.s0, 0, this.deck(this.s0)); it.p1 = this.P(this.s1, 0, this.deck(this.s1)); it.halfW = 30;
-    return it;
-  }
+  finish() { return { M: this.M, Cw: this.Cw, p0: this.P(this.s0, 0, this.deck(this.s0)), p1: this.P(this.s1, 0, this.deck(this.s1)), halfW: 30 }; }
 }
