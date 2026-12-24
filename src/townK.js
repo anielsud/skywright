@@ -13,7 +13,7 @@ export class TownK {
   }
   free() { if (this.p) { this.E.twFree(this.p); this.E.hfree(this.t); this.p = 0; } }
   f64(at, n) { return new Float64Array(this.E.memory.buffer, at, n); }
-  list(k) { const q = LIST[k], n = this.p ? this.E.twCount(this.p, q) : 0; return n ? new Int32Array(this.E.memory.buffer, this.E.twList(this.p, q) >>> 0, n) : NONE; } // (read before the next call: a view)
+  list(k) { const q = LIST[k], n = this.p ? this.E.twCount(this.p, q) : 0; if (!n) return NONE; const at = this.E.twList(this.p, q) >>> 0; return new Int32Array(this.E.memory.buffer, at, n).slice(); } // (its own: whoever goes through it asks more of the module as they go, and its memory may grow)
   // ---- rows
   row(kind, base, cap, box, rel) { this.f64(this.t, 6).set(box || ZERO); return this.p ? this.E.twRow(this.p, KINDS.indexOf(kind), base, cap, rel ? 1 : 0, this.t) : -1; }
   out(i) { if (this.p && i >= 0) this.E.twOut(this.p, i); }
