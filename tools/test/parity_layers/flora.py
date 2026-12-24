@@ -8,7 +8,7 @@
 #  steps: no cell queued, no impostor rebuild pending or running, no terrain tile it waits for. The stream rounds alone
 #  leave the far edge's impostor chunks part-built, by how far the last job got: Classic against Classic at Central Park
 #  from 300 m differed by 1.9 of 255 there, New against New from 1,500 m by 0.9)
-PIN = '__S.F.world.t = 50; __S.F.world.waterMat.userData.U.uTime.value = 50'
+PIN = '__S.F.world.t = 50'
 FLUSH = ("(async () => { const W = __S.F.world, f = W.flora, cam = __S.rig.cam, SC = await import(new URL('src/stepClock.js', location.href).href); let n = 0, calm = 0;"
          " SC.stepping(() => { for (; n < 3000 && calm < 30; n++) { SC.stepTick(1 / 60); W.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); f.update(cam.position);"
          " calm = f.busy ? 0 : calm + 1; } }); return n; })()")

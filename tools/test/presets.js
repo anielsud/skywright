@@ -13,7 +13,7 @@ import { MOTOR, isMotor } from '../../src/motorSound.js';
 import { CameraRig } from '../../src/cameras.js';
 import { FRAME_MAX, stepParts } from '../../src/pacer.js';
 
-export const nodeSuite = { files: ['src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: false };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: false };
 
 // the engine voices audio.js plays (Audio.update: the voice kinds it starts and silences), and main.js engSound
 const VOICES = new Set(['piston', 'radial', 'turboprop', 'electric', 'jet', 'fan', 'rocket', 'rotor', ...Object.keys(MOTOR)]);

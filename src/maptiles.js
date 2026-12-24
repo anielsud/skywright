@@ -33,7 +33,7 @@ export class MapTiles {
     this.mos = document.createElement('canvas'); this.mos.width = this.mos.height = this.n * PX;
     this.mg = this.mos.getContext('2d'); this.mosAt = null; this.mosDirty = true;
     // water as the water shader draws it seen from straight above, by depth (0.5 m steps): shallow -> deep, the seabed
-    // showing through the shallows with red absorbed first (shaders.js waterMaterial); in linear light, stored as sRGB
+    // showing through the shallows with red absorbed first (gfx/materials/water_low.mat); in linear light, stored as sRGB
     const P = w.waterPal, deep = new THREE.Color(P.deep), sh = new THREE.Color(P.shallow), sand = new THREE.Color(P.sand), K = [0.38, 0.072, 0.05], sky = new THREE.Color().setRGB(0.6, 0.73, 0.84); // (sRGB-coded)
     this.water = new Uint8Array(128 * 3);
     for (let q = 0; q < 128; q++) {

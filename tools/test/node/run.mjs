@@ -8,7 +8,7 @@
 // fails is re-run once, alone, in a fresh worker: passing then, it is listed as FLAKY at the end and does not fail the run.
 //
 // A suite module exports:
-//   export const nodeSuite = { files: ['src/bike.js', ...], headless: true }   // the sources it covers (run.py --changed
+//   export const nodeSuite = { files: ['src/net.js', ...], headless: true }   // the sources it covers (run.py --changed
 //     uses this); headless: physics only, Aircraft skips its visual detail (aircraft.js HEADLESS; SKY_VISUALS=1 to compare)
 //   export function cases(ctx) { return [{ id: 'Dirt Bike', ... }, ...] }   // plain, serialisable case descriptors (world: the
 //     node/world.mjs World it builds, if any: cases needing the same World go to the same worker where they can)
@@ -19,23 +19,36 @@
 // what that worker built and cached for the first is warm for the rest. A case may say what it costs (c.cost, seconds
 // of work, roughly): the costly ones go out first, so they are not left running at the end.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { availableParallelism } from 'node:os';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { totalmem, availableParallelism } from 'node:os';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url)), REPO = fileURLToPath(new URL('../../../', import.meta.url));
-export const SUITES = ['autoquality', 'kern', 'bench', 'gunzipkern', 'paintkern', 'airpaint', 'pixelk', 'netkern', 'roadkern', 'layoutkern', 'citykern', 'field', 'worldk', 'flightk', 'traffick', 'moversk', 'thingsk', 'airk', 'landk', 'sendonce', 'horizonk', 'townk', 'citydraw', 'peoplek', 'streamk', 'solidsk', 'villagek', 'signsk', 'bridges', 'wreckk', 'woodsk', 'grovek', 'vehiclek', 'simplifyk', 'threefast', 'atlask', 'wallpics', 'storedpics', 'folkk', 'netcols', 'packetk', 'buildk', 'wholek', 'showk', 'mergeverts', 'drawn', 'partmodels', 'shapes', 'bikeride', 'drivecheck', 'rocketcheck', 'riders', 'gvision', 'boatride', 'stunts', 'waterpark', 'walls', 'meshcheck', 'cockpitcheck', 'gearcheck', 'tunnelcheck', 'startchoice', 'presets', 'roadcheck', 'airportcheck', 'bldcheck', 'setbacks', 'layoutcheck', 'wallcheck', 'bakekeys', 'netbake', 'onepath', 'ground', 'farcity', 'canopy', 'streettrees', 'telemetry', 'roadharness', 'walker', 'crowd', 'traffichits', 'warmmanifest']; // (tools/test/<name>.js; add a suite here once it exports nodeSuite)
+export const SUITES = ['autoquality', 'kern', 'bench', 'made', 'gunzipkern', 'paintkern', 'airpaint', 'pixelk', 'netkern', 'roadkern', 'layoutkern', 'citykern', 'field', 'worldk', 'flightk', 'traffick', 'moversk', 'thingsk', 'shedk', 'structk', 'airk', 'camerask', 'parksk', 'playk', 'airdraw', 'landk', 'sendonce', 'horizonk', 'townk', 'citydraw', 'peoplek', 'streamk', 'solidsk', 'villagek', 'signsk', 'bridges', 'wreckk', 'woodsk', 'grovek', 'vehiclek', 'simplifyk', 'threefast', 'atlask', 'wallpics', 'storedpics', 'folkk', 'netcols', 'packetk', 'buildk', 'wholek', 'showk', 'mergeverts', 'drawn', 'partmodels', 'shapes', 'bikeride', 'drivecheck', 'rocketcheck', 'riders', 'gvision', 'boatride', 'stunts', 'waterpark', 'walls', 'meshcheck', 'cockpitcheck', 'gearcheck', 'tunnelcheck', 'startchoice', 'presets', 'roadcheck', 'airportcheck', 'bldcheck', 'setbacks', 'layoutcheck', 'wallcheck', 'bakekeys', 'netbake', 'onepath', 'ground', 'farcity', 'canopy', 'streettrees', 'telemetry', 'roadharness', 'walker', 'crowd', 'traffichits', 'warmmanifest']; // (tools/test/<name>.js; add a suite here once it exports nodeSuite)
 // what building a place's World costs (ms: node/world.mjs worldAt on a quiet Mac, 2026-11; New York's also ~1.2 GB): pick
 const BUILD_MS = { nyc: 13000, lauterbrunnen: 4000, islands: 2500, canyon: 2000 }; for (const k of Object.keys(BUILD_MS)) BUILD_MS[k + ' composed'] = BUILD_MS[k]; // (world.mjs worldAt: composed)
 const modUrl = (name) => pathToFileURL(`${REPO}tools/test/${name}.js`).href;
 
 async function context() { (await import(pathToFileURL(REPO + 'src/worksK.js').href)).works.shaken = true; /* (code that holds on to a view of the vehicle works' memory fails) */ const { makePresets } = await import(pathToFileURL(REPO + 'src/design.js').href); await (await import(pathToFileURL(REPO + 'src/pictures.js').href)).picturesReady(); /* (as the game waits for them: a cabin's light reads its panels) */ return { presets: makePresets() }; }
 
+// Compiled modules nothing holds any more go when Node next clears up, but it doesn't count their memories, and so puts it off: a worker came to hold 1 GB of dead ones, and the whole run
+// 14 GB and more. Between cases, then, once the live and the dead of them have grown by this much since it last did, a worker clears up itself
+const DEAD = 200 << 20;
+function sweeper() {
+  setFlagsFromString('--expose-gc'); const gc = runInNewContext('gc'), M = WebAssembly.Memory, I = WebAssembly.Instance, all = new Set(), seen = new WeakSet(); let last = 0;
+  const note = (m) => { if (m && !seen.has(m)) { seen.add(m); all.add(new WeakRef(m)); } }, held = () => { let n = 0; for (const r of all) { const m = r.deref(); if (m) n += m.buffer.byteLength; else all.delete(r); } return n; };
+  WebAssembly.Memory = new Proxy(M, { construct(T, a) { const m = new T(...a); note(m); return m; } }); WebAssembly.Instance = new Proxy(I, { construct(T, a) { const i = new T(...a); note(i.exports.memory); return i; } });
+  return async (now) => { if (!now && held() < last + DEAD) return; const turn = () => new Promise((r) => setTimeout(r, 1)); await turn(); /* (a WeakRef just read holds until its turn is over) */ gc(); await turn(); gc(); await turn(); last = held(); }; // (twice: what lies in a module gives its room back after the first, and only then does nothing hold the module)
+}
+
 if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
+  const sweep = sweeper(); let place = null, grown = false; // (the World it has; whether one was just let go)
   await import(pathToFileURL(here + 'setup.mjs').href);
   const ctx = await context(), mods = {}, switches = () => ['SKY_LAYOUT', 'SKY_LAYOUT_BAKE', 'SKY_LAYOUT_LAZY', 'SKY_SETBACKS'].filter((k) => globalThis[k] !== undefined).map((k) => `${k} ${globalThis[k]}`).join(', ');
   parentPort.on('message', async ({ suite, i, c }) => {
-    const t = performance.now();
+    if (c.world != null && c.world !== place) { (await import(pathToFileURL(here + 'world.mjs').href)).only(c.world); if (place != null) grown = true; place = c.world; } await sweep(grown); grown = false; const t = performance.now();
     try {
       if (!mods[suite]) { mods[suite] = await import(modUrl(suite)); }
       const { HEADLESS } = await import(pathToFileURL(REPO + 'src/aircraft.js').href); HEADLESS.on = !!mods[suite].nodeSuite?.headless && !process.env.SKY_VISUALS;
@@ -47,7 +60,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   parentPort.postMessage({ ready: true });
 } else {
   const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
-  const jobs = +opt('--jobs', Math.max(1, availableParallelism() - 2)), only = opt('--only', null), jsonOut = opt('--json', null);
+  const jobs = +opt('--jobs', Math.max(1, Math.min(availableParallelism() - 2, process.env.CI ? 99 : Math.round(totalmem() / 2 ** 33)))) /* (a worker comes to about 3 GB: one for each 8 GB there is) */, only = opt('--only', null), jsonOut = opt('--json', null);
   const [shardK, shardN] = (opt('--shard', '1/1')).split('/').map(Number); // (part K of N, for parallel CI jobs: shardPlan below)
   const list = args.includes('--list'), files = args.includes('--files'), writeTimes = args.includes('--write-times'), names = args.filter((a) => !a.startsWith('--'));
   const suites = names.length ? names : SUITES;

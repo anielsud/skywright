@@ -54,8 +54,8 @@ export class WorldK extends GroundK {
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
 // and wind (2), and whether there is a way through a wall (a hole knocked in it). street: the traffic being
-// stepped (trafficK.js asked); wreck: the buildings being knocked about (destruction.js asked)
-export const ASK = { env: null, walls: null, street: null, wreck: null }; const _p = new THREE.Vector3();
+// stepped (trafficK.js asked); wreck: the buildings being knocked about (destruction.js asked); play: the flight whose frame it is (playK.js asked)
+export const ASK = { env: null, walls: null, street: null, wreck: null, play: null }; const _p = new THREE.Vector3();
 function start(at) {
   const answer = () => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 8))); };
   const ask = (what, x, y, z) => {
@@ -66,7 +66,7 @@ function start(at) {
   try {
     const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
-      ask, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0, wreck: (what, a, x, y, z) => ASK.wreck.asked(what, a, x, y, z) ?? -1, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) });
+      ask, play: (what, d) => ASK.play.asked(what, d) ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0, wreck: (what, a, x, y, z) => ASK.wreck.asked(what, a, x, y, z) ?? -1, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) });
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }
 }

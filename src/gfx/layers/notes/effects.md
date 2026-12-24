@@ -2,7 +2,8 @@
 
 Layers: [`fx.js`](../fx.js) (`fx.smoke`, `fx.fire`), [`destruct.js`](../destruct.js) (`world.destruct.group`), [`hud.js`](../hud.js) (`F.hud`), [`trails.js`](../trails.js) (`F.boatFx.mesh`, `F.streaks.lines`),
 [`sonic.js`](../sonic.js) (`F.sonic.vapour`, `F.sonic.plasma`, `F.sonic.ringWarm`), [`lights.js`](../lights.js) (`F.nav`),
-and the break-up pieces and additive flames in [`vehicle.js`](../vehicle.js) (`F.ac.root`). Materials:
+and the break-up pieces and additive flames in [`vehicleShow.js`](../vehicleShow.js) (`F.ac.root`). `destruct.js` and `lights.js` hand their shapes to C++ once
+(`kern/things.h debris`, `kern/nightlamps.h`), which decides and draws the rest; the suite `structk` runs both beside the JavaScript they were. Materials:
 `gfx/materials/fx_low.mat` (`fx_smoke_low`, `fx_fire_low`), `cavity_low.mat`, `sonic_low.mat` (`sonic_shell_low`,
 `sonic_plasma_low`, `sonic_ring_low`), `landing_low.mat` (`landing_beam_low`, `landing_pool_low`), `hud_low.mat`, `trail_low.mat`
 (`trail_blend_low`, `trail_add_low`), and
@@ -24,7 +25,7 @@ transonic condensation are smoke-pool particles).
 | glass shards | InstancedMesh, MeshStandardMaterial, instanceColor, 50 | `inst_std_low`, instance colours |
 | scorch marks | InstancedMesh of a canvas-textured plane, transparent, polygon offset, 48 | `inst_std_low_blend` |
 | burnt cavities behind holes | InstancedMesh of a BackSide sphere, clipped per pixel to the building's box, embers (onBeforeCompile), 48 | `cavity_low` (its own program: the clip is a discard every pixel it draws needs) |
-| a tall tower's toppling top | a Mesh of the town building material per falling top (at most 3) | `building_low_ddn` (airportArea.js's building drawable), its transform per frame. Until #642 looks rest a New city's tower never toppled: destruction.js topple() wanted the city's three material, which New mode's city does not make (realCity.js core: `mat` null), so the top was cut off and vanished with no falling piece; now it takes the debris' building material (the same atlas) there |
+| a tall tower's toppling top | a Mesh of the town building material per falling top (at most 3) | `building_low_ddn` (`things.h top`), its transform per frame. Until #642 looks rest a New city's tower never toppled: destruction.js topple() wanted the city's three material, which New mode's city does not make (realCity.js core: `mat` null), so the top was cut off and vanished with no falling piece; now it takes the debris' building material (the same atlas) there |
 | the damaged wall | building_low_dd's carving | already the buildings layer's (not this port) |
 | vehicle break-up (aircraft.js Debris) | each broken part's meshes in a Group in the scene (14 groups for a fighter) | vehicle.js: a piece that is still its batch entry's geometry is drawn from the batch's own mesh, its index range, with a material instance whose part table is all identity (no vertex laid out again: laying out a fighter's 160k vertices took 64 ms on the Mac, a hitch at the crash); a dented piece is laid out again, at most 2 every 8 frames |
 | engine flames, flame cores, shock diamonds | MeshBasicMaterial, AdditiveBlending, in the vehicle's tree | were drawn by vehicle.js as straight alpha; now `vehicle_low_add_l0` (Filament's add) |

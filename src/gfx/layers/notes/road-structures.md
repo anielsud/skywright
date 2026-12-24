@@ -8,8 +8,12 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 |---|---|---|
 | [`world.roadGroup.structures`](../roadStructures.js) | part of `world.roadGroup` (src/roads.js buildRoadMeshes, per road tile): bridges (`concrete`: decks, parapets, girders and railings by tier, pier caps, 8-sided piers, abutments), tubes (`tubeMat`: walls, vault, walkways, mouth plates, portals' headwalls outside the baked layout), the tubes' light strips (`tubeLight`), the street lamps' posts (`poleMat`, an InstancedMesh a tile) and their glow (`lampMat`, additive points) | `struct_low` (concrete, tube), `struct_low_unlit` (strips), `struct_low_inst` (posts, 1-texel records), `lamp_pts_low` (glow) |
 | [`world.towns.bridges`](../landmarkBridges.js) | the landmark bridges and the Statue of Liberty's pedestal, stored models (src/bridges.js; baked by tools/bake/bridges.mjs, which stands them on the network's decks): a mesh a bridge with its detail levels as draw ranges, Low's suspenders as lines, the others' cables | `building_low_ddn`, `struct_low_line`, `struct_low_cable` |
-| [`world.towns.bridgeLights`](../landmarkBridges.js) | Ultra: the bridges' night lights, from the same file, with the runway lights' material once the World has it | `lamp_pts_low` (airport.js `pointsItem`) |
+| [`world.towns.bridgeLights`](../landmarkBridges.js) | Ultra: the bridges' night lights, from the same file, with the runway lights' material once the World has it | `lamp_pts_low` (`things.h points`) |
 | [`world.layout.structures`](../layoutStructures.js) | objects of `world.layout.group` (src/layout/runtime.js): `layout walls <chunk>`, `layout block <k> walls` (retaining walls), `layout rails <chunk> near` (rails and sleepers), `layout rails <block> ballast` / `deck` / `tube` | `struct_low_tex`, `struct_low_vcol`, `struct_low_det`, `struct_low` |
+
+All four are drawn by C++ ([`kern/things.h`](../../../../kern/things.h) `built`, `posts`, `span`; the page's side [`src/thingsK.js`](../../../thingsK.js)): a layer hands
+each mesh over once with the kind of thing it is, and C++ makes the records, shows, places and drops it. Checked by the suite `structk` (tools/test/structk.js) beside the JavaScript it was
+(tools/test/ref/airlayers/).
 
 ## Inventory (NYC Low unless stated; Classic's objects, what streams, what Classic does per frame)
 
@@ -45,7 +49,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 - **Static data uploaded once per streamed piece.** roadStructures.js looks at the road tiles each drawn frame (137
   `t.built` / `t.meshes.length` / `t.lampObjs` checks), uploads a tile's structure meshes when they appear and drops what
   roads.js swapped (relamp); layoutStructures.js listens to what the layout's Place says comes and goes (`src/place.js` `onAdd`,
-  `onRemove`), no walk of the scene; landmarkBridges.js uploads once at the flight's start.
+  `onRemove`), no walk of the scene; landmarkBridges.js uploads once at the flight's start, and C++ picks each bridge's level by the camera's distance from its line
+  (`Things::levels`).
 - **Draw distances in the core.** Each tile drawable has a `DRAW_BOX` with `SG_BOX_FAR` (new, gfx/core/drawbox.inl):
   culled by the frustum and past `far` m of its box horizontally, every frame, from the box sent once: D + 0.21 TILE for
   the meshes and the glow, POLE_D + 0.21 TILE for the posts (roads.js measures from the tile's circle, centre less
@@ -90,22 +95,20 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 
 ## Draw distances (#642 vertex cost)
 
-- **The rails** (`layoutStructures.js RAILS`): a fine chunk's rails and sleepers are culled past 400 m (horizontally, to
+- **The rails** (`layoutStructures.js RAILS_FAR`): a fine chunk's rails and sleepers are culled past 400 m (horizontally, to
   the mesh's box: `DRAW_BOX` far). From the street pose B the rail yard west of Penn Station (one mesh, 247k triangles,
   529k vertices, ~700 m off) was a fifth of the frame's vertex work and drew no pixel: behind the towers, and every one
   of its triangles in the frustum under a pixel's area (`tools/gfx/vertcount.py`). Pictures with the rails hidden at A,
   B and the route's 2 s changed no pixel past the frames' own noise. Classic still draws them: New against Classic at a
   pose with the yard far off in view differs by those sub-pixel specks.
-- **Not done, the lamp posts** (`struct_low_inst`, one instanced draw a tile within 1 km): at A 108k triangles, 10% of
-  the vertex work; 37.6k of the biggest tile's 41.4k outside the frustum, and every one on screen under a pixel. A
-  per-block cull of the posts, or a shorter distance from high up, is the next step there.
+- **The lamp posts** (`struct_low_inst`, one instanced draw a tile within 1 km): in blocks of 125 m squares, those in view and
+  within `POLE_D` drawn. Whole, they were 108k triangles at A, 10% of the vertex work, 37.6k of the biggest tile's 41.4k outside the frustum.
 
 ## Traps
 
 - **An instance table belongs to one material instance.** `INSTANCES_CREATE` on a second drawable with the same material
   instance logs `IN_USE` ("instance N holds the rows of instances M") and the drawable is refused: every later record on it
   is `DEAD`.
-- **airportArea.js `bldInstance(ctx, threeMaterial, coreMaterial)`**: the three material first.
 - **The parity file uses `objects` for the layout's structures** (they are world.layout.group's children, and layout.py's
   prep takes them off Classic's camera for the ground's own shots): wanted, `objects` puts them back on.
 

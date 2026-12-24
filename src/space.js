@@ -4,7 +4,7 @@
 // longitude), the cumulus and overcast become a sea of cloud seen from above, and the haze below takes the real air
 // column between us and the ground. Below 5 km none of it runs: update() returns straight away and nothing is changed.
 import * as THREE from 'three';
-import { PLANET, PLANET_R, Atmosphere, cloudNoiseTexture } from './sky.js';
+import { PLANET, PLANET_R, Atmosphere } from './sky.js';
 import { FOG } from './shaders.js';
 import { smoothstep } from './noise.js';
 import { MOON_U } from './moon.js';
@@ -44,9 +44,7 @@ export class SpaceView {
     this.toEcef = E.multiply(Wm);
     this.active = false; this.k = 0; this.base = null; this.bakeT = 0;
     // the sea of cloud over the local world, seen from above (the planet carries the same pattern on beyond it)
-    const U = { noiseTex: { value: cloudNoiseTexture() }, off: PLANET.cloudOff, cov: PLANET.cloudCov, alpha: { value: 0 },
-      sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunLight: PLANET.sunLight, planetAmb: PLANET.planetAmb, fogColor: { value: new THREE.Color() }, ...FOG };
-    this.sheet = { visible: false, x: 0, y: 0, z: 0, size: 1, u: U }; // (a level square, size metres a side)
+    this.sheet = { visible: false, x: 0, y: 0, z: 0, size: 1, alpha: 0 }; // (a level square, size metres a side, and how solid: kern/skies.h CloudSea)
   }
 
   // world.applyLighting() just ran: remember what it set (restored when we come back down), then re-apply ours
@@ -108,13 +106,12 @@ export class SpaceView {
     w.clouds.uniforms.opacity.value = fade; w.clouds.visible = fade > 0.001;
     [w.deck, w.deck2].forEach((d, i) => { d.u.opacity.value = B.deck[i] * fade; d.visible = B.deck[i] * fade > 0.01; });
     // the sea under the world is a 300 km square: trim it to just past the far terrain, so its hazed-out corners can't show
-    const ws = Math.min(1, FOG.fogEnd.value * 2.04 / 300000); w.water.scale.set(ws, ws, 1);
+    const ws = Math.min(1, FOG.fogEnd.value * 2.04 / 300000); w.water.scale = ws;
     const S = this.sheet, sa = smoothstep(7000, 13000, h) * (PLANET.cloudCov.value > 0.01 ? 1 : 0);
-    this.sheet.u.alpha.value = sa; S.visible = sa > 0.001;
+    S.alpha = sa; S.visible = sa > 0.001;
     if (S.visible) {
       const r = Math.min(FOG.fogEnd.value, 200000) * 1.3;
       S.x = p.x; S.y = w.loc.cloudBase * (W.cover ? 0.75 : 1) + (W.cover ? 450 : 700); S.z = p.z; S.size = r * 2;
-      this.sheet.u.sunDir.value.copy(sd); this.sheet.u.fogColor.value.copy(w.scene.fog.color);
     }
   }
 
@@ -129,7 +126,7 @@ export class SpaceView {
       [w.deck, w.deck2].forEach((d, i) => { d.u.opacity.value = B.deck[i]; d.visible = B.deck[i] > 0.01; });
     }
     w.clouds.uniforms.opacity.value = 1; w.clouds.visible = true;
-    w.water.scale.set(1, 1, 1);
+    w.water.scale = 1;
     this.sheet.visible = false;
   }
 

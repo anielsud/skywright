@@ -24,7 +24,7 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   its surface. `destruction.js setFlag`: a damaged building's dmg bytes. Both go into the piece while it is still here, else as vertex runs
   with the next frame.
 - **The railways.** `buildRails` (after the start, World.later): per 2 km square a fine ballast ribbon, a coarse one
-  (every 5th point) and the two steel rails, `railChunks` (Lauterbrunnen 243 meshes, 313k triangles; the canyon 51; New
+  (every 5th point) and the two steel rails (Lauterbrunnen 243 meshes, 313k triangles; the canyon 51; New
   York's lines too). MeshStandardMaterial (ballast 0x4e463e rough; steel 0x8b9097, metalness 0.8), polygon offset, and
   `layout.clip`: inside a baked layout chunk the layout lays its own rails, so Classic discards these pixels there (a
   texture of the layout window's bits read per pixel). Shown by distance once the camera has moved 20 m: steel within 600

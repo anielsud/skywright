@@ -4,7 +4,7 @@
 //  of      each piece's shape
 //  at      each piece's matrix, 16 numbers
 //  mask    the camera layers it's seen on
-// Plain numbers, not an object of three's: nothing stands in a scene, the renderer's layers read it (gfx/layers/vehicle.js, airportArea.js).
+// Plain numbers, not an object of three's: nothing stands in a scene, the renderer's layers read it (gfx/layers/vehicleShow.js, airportArea.js).
 import { gather } from './gather.js';
 
 const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

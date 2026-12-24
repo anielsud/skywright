@@ -106,13 +106,16 @@ Order, each one shipped by itself:
    `Rig`, a thing drawn in pieces, some of them spinning, with a near and a far form, is there for the others. The light, haze
    and sky of a frame, `kern/air.h`: the World's numbers go in as one run, what is made of them is one run of floats, and every
    reader (the frame-wide slots, the dome, the sea, clouds, rain, falls) is a list of which of them its material takes, sent what
-   differs. The airfield's moving things, `kern/airfield.h`. Both write the renderer's finished records (`kern/record.h`), which the
+   differs. Those readers are drawn whole by `kern/skies.h` (the sky's table and dome, the clouds, the decks, rain and snow, the flare) and `kern/waters.h` (the sea, shores, lakes, streams and falls).
+   The airfield's moving things, `kern/airfield.h`. The hangar's room and the wind tunnel's, `kern/shed.h` (its smoke: `kern/flow.h`), the railways
+   and the river, `kern/tracks.h`, an explosion's flash, `kern/flash.h`. They write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
-   and only what moves is looked at in a frame. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
+   and only what moves is looked at in a frame. What stands and goes about in the world (the airport, the signs, the bridges, the roads' and layout's structures, the street's furniture, a wrecked building's debris, the parks and landmarks) is
+   drawn by `kern/things.h`: a layer file hands each mesh over once and says what it is; a vehicle's landing lights are `kern/nightlamps.h`. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
    The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.
    The runways and their lights stay in JavaScript: a frame of
    them is a few compares (`layers/shown.js`). The city's signs are laid out whole by `kern/signs.h` (shops, street blades, Times
-   Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground is drawn whole by C++: `kern/land.h` has every piece of streets, outer land, terrain and road
+   Square's screens), and sent from there (`kern/things.h signs`); the page only loads their picture (`src/signs.js`). The ground is drawn whole by C++: `kern/land.h` has every piece of streets, outer land, terrain and road
    ribbon in sets, picks which program each needs where it is, and shows, holds and swaps them in one pass; `kern/streets.h` makes
    the streets' meshes, `kern/farland.h` draws the far field. What the materials' numbers are read from is copied into its memory
    once a frame (`src/landK.js feed`) and compared, so nothing is worked out again until one of them changes: about one frame in 700 over New York. The far city: `kern/horizon.h` chooses what draws what and makes its
@@ -129,7 +132,12 @@ Order, each one shipped by itself:
    and writes the renderer's table of parts, all in one call a frame. The page still places what draws itself (crew, lamps,
    flames, discs, clipped legs) and says what is seen. The hangar's control
    check moves its vehicle with the same tree, over a stand-in for the numbers. The design itself is `kern/bench.h`: the
-   parts list, its mirrored copies, every edit and its undo, the analysis and the control check. The wind tunnel still turns its few hinges and
+   parts list, its mirrored copies, every edit and its undo, the analysis and the control check. A vehicle's numbers are
+   made of its design by `kern/made.h` (mass, strips, wheels, engines, hull; whether it is a plane, car, bike, boat or rocket; how real it is)
+   and moved on by `kern/flight.h`; `src/flightK.js` shows the page one block of them, `src/aircraft.js` plays out what happened. A flight's frame is one call, `kern/play.h` (`src/playK.js`): the clock and slow motion,
+   the engines' switch, the parts a long frame is cut into, the clamp on the launch pad, trees, buildings, birds and cars met, the stunt and water parks (`kern/parks.h`, `src/parksK.js`),
+   broken-off pieces, the smoke and sparks, what there is to hear, heights passed and the flight's end. The page is told what to play, show and log. What stands at a point is still asked of
+   the page (`World.treeHit`). The diagnostics and tests steer a flight through `F.steer`, called after each step; nothing breaks while it is set. The cameras are `kern/cameras.h` (`src/cameras.js`). The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
    The vehicle build, whole (branch `native/vehicle-whole`; nothing of it is wired into the game until all of it is there, then the
    JavaScript goes in the same change; no copies kept in step in between). `kern/build/`:
@@ -179,8 +187,8 @@ writes. The page's loading and worker queues stay as they are: place setup is th
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then what a vehicle's build works out on the device (its crew, the light in its cabin, its parts joined), then stored parts, then the rest.
 Stored parts come late because they save code, not time: over the 22 stock vehicles the parts' own builders are about 3.5% of a build.
-Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), buildings knocked about and every particle effect (`kern/wreck.h`, `kern/fx.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
-is `kern/folk/rig.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, and their drawing, the rest of `kern/folk/`; the crowd's drawing `kern/throng.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`, `kern/streets.h`, `kern/farland.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the villages' houses (`kern/village.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
+Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), a flight's frame (`kern/play.h`), the cameras (`kern/cameras.h`), the parks (`kern/parks.h`), buildings knocked about and every particle effect (`kern/wreck.h`, `kern/fx.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
+is `kern/folk/rig.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, and their drawing, the rest of `kern/folk/`; the crowd's drawing `kern/throng.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`, `kern/streets.h`, `kern/farland.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the sky, clouds, rain and snow (`kern/skies.h`), the water (`kern/waters.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the villages' houses (`kern/village.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
 grids (`kern/field.cpp`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming).
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.

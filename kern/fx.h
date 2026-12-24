@@ -16,7 +16,9 @@ struct Puffs {
 };
 enum { FX_TRAIL, FX_ENGINE, FX_FLAME, FX_BURN, FX_SPARKS, FX_DUST, FX_SPRAY, FX_SPLASH, FX_TIRE, FX_FEATHERS, FX_LEAVES, FX_EXPLODE };
 struct Fx {
-  Puffs smoke, fire; double boom[5]; // (boom: the last explosion's place and power, and how many there have been: its flash is the page's)
+  Puffs smoke, fire; struct { V3 p; double t, k; i32 on; } boom; // (boom: the light of the last explosion: where, how old, how strong (1: one of power 1): flash.h draws it on the ground)
+  static constexpr double FLASH = 1.2; // (s: how long it lasts)
+  double glow() const { return boom.on ? hi(0, 1 - boom.t / FLASH) : 0; }
   static double j(double s) { return (rnd() - 0.5) * s; }
   void trail(V3 p, V3 c, double size) { smoke.add(p.x + j(0.3), p.y + j(0.3), p.z + j(0.3), j(1), j(1), j(1), 9, 1.2 * size, 9 * size, c.x, c.y, c.z, 0.75, 0.3, -0.05); }
   void engine(V3 p, V3 v, double dark) { smoke.add(p.x, p.y, p.z, v.x * 0.3 + j(1), v.y * 0.3 + 1, v.z * 0.3 + j(1), 4, 0.8, 7, dark, dark, dark, 0.55, 0.8, -0.8); }
@@ -37,7 +39,7 @@ struct Fx {
   void explode(V3 p, double power) {
     for (int i = 0; i < 60 * power; i++) { V3 d = {j(2), rnd(), j(2)}; const double l = len(d); d = d * ((4 + rnd() * 14 * power) / (l > 1e-9 ? l : 1)); fire.add(p.x, p.y + 1, p.z, d.x, d.y, d.z, 0.6 + rnd() * 0.9, 3 * power, 7 * power, 1, 0.55 + rnd() * 0.3, 0.15, 1, 2.2, -1); }
     for (int i = 0; i < 40 * power; i++) smoke.add(p.x + j(6), p.y + 2 + rnd() * 4, p.z + j(6), j(8), 3 + rnd() * 8, j(8), 6 + rnd() * 6, 4, 22 * power, 0.12, 0.11, 0.1, 0.75, 0.8, -0.6);
-    sparks(p, {0, 0, 0}, 40); boom[0] = p.x; boom[1] = p.y; boom[2] = p.z; boom[3] = power; boom[4]++;
+    sparks(p, {0, 0, 0}, 40); boom = {{p.x, p.y + 3, p.z}, 0, hi(power, boom.k * glow()), 1};
   }
 };
 EX(fxNew) Fx* fxNew(int smoke, int fire) { Fx* F = (Fx*)halloc(sizeof(Fx)); memset(F, 0, sizeof *F); F->smoke.make(smoke); F->fire.make(fire); return F; }
@@ -49,8 +51,7 @@ EX(fxDo) void fxDo(Fx* F, int what, double x, double y, double z, double vx, dou
   switch (what) { case FX_TRAIL: return F->trail(p, v, a); case FX_ENGINE: return F->engine(p, v, a); case FX_FLAME: return F->flame(p, v, a); case FX_BURN: return F->burn(p, a); case FX_SPARKS: return F->sparks(p, v, (int)a); case FX_DUST: return F->dust(p, v, k, (int)a);
     case FX_SPRAY: return F->spray(p, a); case FX_SPLASH: return F->splash(p, a); case FX_TIRE: return F->tire(p); case FX_FEATHERS: return F->feathers(p); case FX_LEAVES: return F->leaves(p); case FX_EXPLODE: return F->explode(p, a); }
 }
-EX(fxStep) void fxStep(Fx* F, double dt, double wx, double wz) { Puffs* P = &F->smoke; for (int k = 0; k < 2; k++, P = &F->fire) { P->t += dt; P->wx = wx; P->wz = wz; } }
+EX(fxStep) void fxStep(Fx* F, double dt, double wx, double wz) { Puffs* P = &F->smoke; for (int k = 0; k < 2; k++, P = &F->fire) { P->t += dt; P->wx = wx; P->wz = wz; } auto& b = F->boom; if (b.on && (b.t += dt) > Fx::FLASH) b.on = 0; }
 // a pool: O: its ring, how many are in use, those to send (from, to), its clock, when its last dies, how many there have been; sent: they are now
 EX(fxAt) void fxAt(Fx* F, int fire, int sent) { Puffs& P = fire ? F->fire : F->smoke; O[0] = (double)(uptr)P.R; O[1] = P.used; O[2] = P.lo_; O[3] = P.hi_; O[4] = P.t; O[5] = P.end; O[6] = P.spawns; if (sent) { P.lo_ = P.cap; P.hi_ = 0; } }
-EX(fxBoom) double* fxBoom(Fx* F) { return F->boom; }
 }

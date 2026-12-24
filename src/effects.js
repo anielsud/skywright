@@ -19,21 +19,11 @@ export class Effects {
   // world: whose module they live in (its destruction makes dust and fires in them)
   constructor({ flash = true, world = null } = {}) {
     const E = (this.E = world ? WorldK.of(world).E : noWorld().E), O = E.answer() >>> 0; this.p = E.fxNew(3000, 1500) >>> 0; this.o = () => new Float64Array(E.memory.buffer, O, 8);
-    this.smoke = new Pool(this, 0, 3000, puffTexture()); this.fire = new Pool(this, 1, 1500, glowTexture()); this.booms = 0;
-    // the light of the last explosion: where, its age t (s) of d, how strong i; drawn as a glow on the ground round it
-    // (gfx/layers/hangarFx.js fx.flash). flash false (Low, #480): not drawn
-    this.boom = { x: 0, y: 0, z: 0, t: 0, d: 1.2, i: 0, on: false, flash };
+    this.smoke = new Pool(this, 0, 3000, puffTexture()); this.fire = new Pool(this, 1, 1500, glowTexture());
+    this.flash = flash; // (whether an explosion's light shows on the ground round it, gfx/layers/flash.js: not at Low, #480)
   }
   setLighting(world) { const u = world.clouds.uniforms; this.smoke.lit.copy(u.litColor.value); this.smoke.shade.copy(u.shadeColor.value); }
-  update(dt, wind) {
-    this.E.fxStep(this.p, dt, wind.x, wind.z); this.flash();
-    const u = this.boom; if (u.on && (u.t += dt) > u.d) u.on = false;
-  }
-  // the light of the last explosion, whoever set it off (a second one re-fires it)
-  flash() {
-    const b = new Float64Array(this.E.memory.buffer, this.E.fxBoom(this.p) >>> 0, 5); if (b[4] === this.booms) return; this.booms = b[4];
-    const u = this.boom, live = u.on ? Math.max(0, 1 - u.t / u.d) : 0; u.x = b[0]; u.y = b[1] + 3; u.z = b[2]; u.i = Math.max(2000 * b[3], u.i * live); u.t = 0; u.on = true;
-  }
+  update(dt, wind) { this.E.fxStep(this.p, dt, wind.x, wind.z); }
   do(what, p, v, a = 0, k = 0) { if (this.p) this.E.fxDo(this.p, what, p.x, p.y, p.z, v?.x || 0, v?.y || 0, v?.z || 0, a, k); }
   puff(p, v, opt = {}) {
     const c = opt.color || [0.85, 0.85, 0.85];
@@ -50,6 +40,6 @@ export class Effects {
   tireSmoke(p) { this.do(TIRE, p); }
   feathers(p) { this.do(FEATHERS, p); }
   leaves(p) { this.do(LEAVES, p); }
-  explosion(p, power = 1) { this.do(EXPLODE, p, null, power); this.flash(); }
+  explosion(p, power = 1) { this.do(EXPLODE, p, null, power); }
   dispose() { if (this.p) this.E.fxEnd(this.p); this.p = 0; }
 }

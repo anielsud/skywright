@@ -17,8 +17,6 @@ export const STREAMS = [['pos', 8], ['tan', 8], ['uv', 4], ['col', 4], ['atl', 4
 const TIER = { low: { levels: 1, reach: [] }, medium: { levels: 1, reach: [] }, high: { levels: 3, reach: [[4000, LEVELS.near], [1500, LEVELS.high]] }, ultra: { levels: 5, reach: [[6000, LEVELS.near], [2500, LEVELS.close], [1000, LEVELS.closest]] } };
 
 export const bridgesFile = (quality) => (quality === 'low' ? 'bridges-low.bin.gz' : 'bridges.bin.gz');
-let QUADS = null; // (0 1 2 0 2 3 and so on: every mesh's corners in the one order)
-const quads = (n, T) => { const k = T === Uint32Array ? 1 : 0; QUADS ||= [null, null]; if (!QUADS[k] || QUADS[k].length < n * 6) { const I = new T(n * 6); for (let q = 0, i = 0, v = 0; q < n; q++, v += 4) { I[i++] = v; I[i++] = v + 1; I[i++] = v + 2; I[i++] = v; I[i++] = v + 2; I[i++] = v + 3; } QUADS[k] = I; } return QUADS[k].subarray(0, n * 6); };
 
 export async function openBridges(z, quality) {
   const P = Pieces.of(z), B = P ? P.out : await gunzip(z); P?.need(0, 8); if (String.fromCharCode(...B.subarray(0, 4)) !== 'SKBR') throw new Error('not a file of bridges');
@@ -28,22 +26,15 @@ export async function openBridges(z, quality) {
 class Bridges {
   constructor(H, view, tier, ultra) {
     this.H = H; this.view = view; this.tier = tier; this.ultra = ultra;
-    this.items = H.meshes.map((m) => ({ m, name: m.name, levels: Math.min(tier.levels, m.n.length), k: -1, count: m.n[0] * 6 })); // (count: the indices its level now draws)
+    this.items = H.meshes.map((m) => ({ m, name: m.name, levels: Math.min(tier.levels, m.n.length) }));
   }
   get boxes() { return this.H.boxes.map((b) => b.slice()); }
-  // each bridge's level by its distance
-  update(cam) {
-    const { reach } = this.tier; if (!reach.length) return;
-    for (const it of this.items) {
-      if (it.levels < 2) continue; const { p0: a, p1: b, halfW, n } = it.m, dx = b[0] - a[0], dz = b[2] - a[2], t = Math.max(0, Math.min(1, ((cam.x - a[0]) * dx + (cam.z - a[2]) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.hypot(a[0] + dx * t - cam.x, a[1] + (b[1] - a[1]) * t - cam.y, a[2] + dz * t - cam.z) - halfW; let k = 0; for (const [far, l] of reach) if (d < far) k = l;
-      if (k !== it.k) { it.k = k; it.count = n[k] * 6; }
-    }
-  }
-  // what a mesh is made of: { vertices, indices, buffers (STREAMS), transform, box: [min, max] in the world }
+  // a tier's levels, by how near they are drawn from (kern/things.h Things::levels)
+  get reach() { return this.tier.reach; }
+  // what a mesh is made of: { vertices, buffers (STREAMS), transform, box: [min, max] in the world, levels, counts: how many corners each level draws, line: what its distance is from, halfW }
   mesh(it) {
-    const { m } = it, n = m.n[it.levels - 1] * 4, [x, z] = m.c, s = 1 / this.H.pq, ix = quads(n / 4, n > 65535 ? Uint32Array : Uint16Array);
-    return { vertices: n, indices: ix, buffers: [this.view(Int16Array, m.at.pos, n * 4), this.view(Int16Array, m.at.tan, n * 4), this.view(Uint16Array, m.at.uv, n * 2), this.view(Uint8Array, m.at.col, n * 4), this.view(Uint8Array, m.at.atl, n * 4)],
+    const { m } = it, n = m.n[it.levels - 1] * 4, [x, z] = m.c, s = 1 / this.H.pq;
+    return { vertices: n, levels: it.levels, counts: Array.from({ length: 5 }, (_, k) => (m.n[k] ?? 0) * 6), line: [m.p0, m.p1], halfW: m.halfW, buffers: [this.view(Int16Array, m.at.pos, n * 4), this.view(Int16Array, m.at.tan, n * 4), this.view(Uint16Array, m.at.uv, n * 2), this.view(Uint8Array, m.at.col, n * 4), this.view(Uint8Array, m.at.atl, n * 4)],
       local: m.box, transform: Float32Array.of(s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, z, 1), box: m.box.map((v, i) => v * s + (i % 3 === 0 ? x : i % 3 === 2 ? z : 0)) };
   }
   cables() { const u = this.ultra ? 1 : 0; return this.H.cables.map((c) => ({ vertices: c.n[u], indices: this.view(c.n[1] > 65535 ? Uint32Array : Uint16Array, c.ix, c.i[u]), pos: this.view(Float32Array, c.pos, c.n[u] * 3), nor: this.view(Float32Array, c.nor, c.n[u] * 3), col: this.view(Float32Array, c.col, c.n[u] * 4), box: c.box })); }

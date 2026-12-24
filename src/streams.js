@@ -1,9 +1,8 @@
 // Rivers and streams (#566): a place's OSM waterways (osm.json streams, bake.py bake_streams) as ribbons of milky
 // glacier water laid on the ground, so the Weisse Lütschine and the valley's streams read from the air as bright
-// turquoise lines with white water, not lost in the photo's 10 m pixels. One mesh, one draw, one program (compiled with
-// the World, as the waterfalls'): MeshBasicMaterial's chunks (the fog every material takes), the water all arithmetic,
-// no textures. Each ribbon is at least ~2 pixels wide at any distance (the vertex shader widens it), so a 3 m stream
-// still shows from a 350 m flyby without a wider ribbon up close. The ribbon is drawn a little toward the camera
+// turquoise lines with white water, not lost in the photo's 10 m pixels. One mesh, drawn by kern/waters.h Ribbons with
+// gfx/materials/stream_low.mat: the water all arithmetic, no textures. Each ribbon is at least ~2 pixels wide at any distance (the vertex shader
+// widens it), so a 3 m stream still shows from a 350 m flyby without a wider ribbon up close. The ribbon is drawn a little toward the camera
 // (its screen position unchanged) so the 20 m ground's triangles don't cut it.
 // Under forest (#597): a stream's reach through dense forest isn't drawn (the canopy hides the real one; drawn over the
 // trees' ground it read as a thin line through the woods). Forest from the place's mapped cover (RealWorld.forest),
@@ -12,9 +11,7 @@
 // rivers first). gpu_bench owner: world.streams.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { FOG } from './shaders.js';
 import { placeLook } from './placeLook.js';
-import { setLook } from './matLook.js';
 
 export const STREAMS = { level: 2 };
 const FOREST_HIDE = 0.5; // (the mapped forest's density over which a stream is under the canopy)
@@ -41,28 +38,13 @@ export class Streams {
       }
       if (hw >= 5) nRiver = I.length;
     }
-    this.nRiver = nRiver; this.nAll = I.length;
-    const g = new THREE.BufferGeometry(); g.setIndex(I); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    g.setAttribute('aSt', new THREE.Float32BufferAttribute(S, 4)); g.setAttribute('aDir', new THREE.Float32BufferAttribute(D, 2)); g.computeBoundingSphere();
+    this.pos = new Float32Array(P); this.st = new Float32Array(S); this.dir = new Float32Array(D); this.index = Uint32Array.from(I); this.nRiver = nRiver; this.nAll = I.length; // (st: which edge, m along, the slope, half the width)
     // the water's colour (sRGB as a photo of it shows it in sun: the Lütschine's milky grey-turquoise), the gravel banks'
-    const water = new THREE.Color(look.water ?? 0x5aa7a8), bank = new THREE.Color(look.bank ?? 0xa9a79e);
-    this.uPx = { value: 0.001 }; this.uK = { value: 1 };
-    const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, side: THREE.DoubleSide }); // (seen from above whichever way it was wound)
-    setLook(m, 'streams1', [{ uTime: FOG.uTime, uPx: this.uPx, uK: this.uK, uWater: { value: water }, uBank: { value: bank } }]);
-    this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'streams'; this.mesh.frustumCulled = false;
-    this.group = new Place('streams'); this.group.add(this.mesh); w.group.add(this.group);
-    this.setLevel(STREAMS.level);
+    this.water = new THREE.Color(look.water ?? 0x5aa7a8); this.bank = new THREE.Color(look.bank ?? 0xa9a79e); this.group = new Place('streams'); w.group.add(this.group);
   }
-  setLevel(lv) { this.level = lv; this.mesh.geometry.setDrawRange(0, lv >= 2 ? this.nAll : lv >= 1 ? this.nRiver : 0); this.mesh.visible = lv > 0 && this.nAll > 0; }
-  // per frame: the light (unlit material, as the waterfalls: w's sun and sky), the pixel size for the least width
-  update(w, cam, H) {
-    if (this.level !== STREAMS.level) this.setLevel(STREAMS.level);
-    if (cam && H) this.uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / H * 1.1;
-    const s = w.sun, hm = w.hemi; if (!s || !hm) return;
-    const sky = (hm.color.r * 0.2126 + hm.color.g * 0.7152 + hm.color.b * 0.0722) * hm.intensity, sun = (s.color.r * 0.2126 + s.color.g * 0.7152 + s.color.b * 0.0722) * s.intensity * Math.max(w.sunDir?.y ?? 1, 0);
-    this.uK.value = Math.min(1, Math.max(0.05, (sky * 1.5 + sun) / 4.5));
-  }
-  dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.group.removeFromParent(); }
+  // how much of it is drawn (corners)
+  get drawn() { return STREAMS.level >= 2 ? this.nAll : STREAMS.level >= 1 ? this.nRiver : 0; }
+  dispose() { this.group.removeFromParent(); }
 }
 
 // the World's rivers and streams for its place (placeLook streams and the baked osm.json streams), or null

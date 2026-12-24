@@ -1,11 +1,11 @@
 // A building's destruction in New mode (#642 P9): the debris chunks, glass shards, rubble mounds and scorch marks of
-// src/destruction.js (World.destruct), and the toppling top section of a tall tower. The damaged wall itself is the
+// src/destruction.js (World.destruct), the burnt hollows and the toppling top section of a tall tower, drawn by C++ (kern/things.h, src/thingsK.js) out of what
+// kern/wreck.h has fall, tumble and lie there. The damaged wall itself is the
 // buildings layer's (its damage program, building_low_dd); the dust, smoke and fires are effects.js's (layers/fx.js).
 // Notes: src/gfx/layers/notes/effects.md.
 //
-// What falls, tumbles and lies there is compiled code (kern/wreck.h), which writes this layer's records whole, and only in a frame in
-// which something moved: per kind ONE instanced drawable of inst_std_low (_blend for the scorch marks); the burnt hollows, cavity_low;
-// a toppling top, its own boxes as one mesh, building_low_ddn (airportArea.js's building drawable), its transform a frame.
+// Per kind ONE instanced drawable of inst_std_low (_blend for the scorch marks), its records sent only in a frame in which something moved; the hollows, cavity_low;
+// a toppling top, its own boxes as one mesh, building_low_ddn. Here: the shapes and their materials, handed over once.
 // Lean by choice (notes/effects.md): no facade texture on a chunk or a mound. A chunk's faces take the colours of bits of its facade
 // cell (chunkGeo: the bay's corners on five faces, a bit of window on the sixth): the cell's wall colour (buildings.js cellAverages) times
 // the building's, mixed with the glass by how much of that bit is window (WINDOW_RECTS), a shade per face (vertex colours), and the window
@@ -15,21 +15,22 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held, bldInstance, bldMesh, bldParams, bldFrame } from './threeKit.js';
 import { WINDOW_RECTS } from '../../buildings.js';
-import { pieceGeo } from '../../destruction.js';
+import { WorldK } from '../../worldK.js';
+import { ThingsK, matsOf, inFlight, STD, BLEND, BLD, DEBRIS } from '../../thingsK.js';
 import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'world.destruct.group': ['inst_std_low', 'inst_std_low_blend', 'building_low_ddn', 'cavity_low'],
 };
-
 export const ID = 'world.destruct.group';
-const ROCK = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); // (a chunk's or a mound's surface: the building's colour, matte)
-const SLAB = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 }); // (a chunk's wall faces: some of the sky's light on their shaded sides, as Classic's facade program gives them)
-const GLINT = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.4, roughness: 0.06, side: THREE.DoubleSide, envMapIntensity: 1.6 }); // (glass shards: bright, tumbling)
-const PANE = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0 }); // (a chunk's window face: glossy)
+const mat = (o) => new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, ...o });
+const ROCK = mat({ roughness: 1 }); // (a mound's surface: the building's colour, matte)
+const SLAB = mat({ roughness: 0.6, vertexColors: true }); // (a chunk's wall faces: some of the sky's light on their shaded sides)
+const PANE = mat({ roughness: 0.18, vertexColors: true }); // (a chunk's window face: glossy)
+const GLINT = mat({ metalness: 0.4, roughness: 0.06, side: THREE.DoubleSide }); // (glass shards: bright, tumbling)
+const BURNT = new THREE.MeshBasicMaterial({ color: 0x2a221c }); // (a hollow's inside)
 
 /* a chunk (destruction.js chunkGeo, a box): the uv rect each face shows of its cell (faces 0-3, 5: a corner of the bay; 4: a
    bit of window), a shade per face, the glass's colour (kern/wreck.h GLASS)
@@ -42,7 +43,7 @@ function chunkMeshGeo(g) {
   for (let i = 0; i < n; i++) col.fill(FACE_K[Math.min(5, (i / 4) | 0)], i * 3, i * 3 + 3);
   const I = g.index.array, ix = new Uint16Array(36); let k = 0;
   for (const f of [0, 1, 2, 3, 5, 4]) for (let j = 0; j < 6; j++) ix[k++] = I[f * 6 + j];
-  return { geo: { attributes: { position: A.position, normal: A.normal, uv: A.uv, color: { array: col, itemSize: 3 } } }, ix };
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(new THREE.BufferAttribute(ix, 1)); return g;
 }
 /* per cell, 8 numbers (kern/wreck.h draw): its wall's colour (linear), the window share of the wall faces' bits and of the window face's,
    its colour from afar (a mound's: the wall's, darkened by the cell's window share in its window band, alpha's high nibble) */
@@ -55,42 +56,6 @@ function cellLooks(av) {
   }
   return out;
 }
-// each kind of record (kern/wreck.h R_*) as an instanced drawable of a mesh: the chunks three over one mesh (a chunk of a cell without a window
-// whole and matt; one with, its wall faces matt and its window face glossy), mounds, glass, scorch marks (white: their map)
-function sets(ctx) {
-  const std = (m, blend, opt) => { const mi = ctx.instance(blend ? ctx.M.blend : ctx.M.std); stdParams(ctx.kit, mi, m, ctx.white, opt); return mi; }, col = { instColor: true, vertexColors: true }, one = { instColor: true, vertexColors: false }; /* (one each: an instance set's table is its material instance's) */
-  const cg = chunkGeo(), { geo, ix } = chunkMeshGeo(cg), chunk = ctx.mesh({ ...stdLayout(geo), indexCount: 36, indexType: 'u16', indices: ix, aabb: boxOf(cg) });
-  const pool = (g, mi, opt) => { const A = g.attributes, q = { attributes: { position: A.position, normal: A.normal, uv: A.uv }, index: g.index }, ix = indexOf(q); return new Held(ctx, ctx.mesh({ ...stdLayout(q), indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(g) }), mi, { ...opt, tris: ix.length / 3 }); };
-  const soot = new THREE.MeshBasicMaterial({ map: sootTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-  return [new Held(ctx, chunk, std(SLAB, false, col), { r: 8, tris: 12 }), new Held(ctx, chunk, std(SLAB, false, col), { count: WALLS, r: 8, tris: 10 }), new Held(ctx, chunk, std(PANE, false, col), { offset: WALLS, count: 6, r: 8, tris: 2 }),
-    pool(moundGeo(), std(ROCK, false, one), { r: 90 }), pool(shardGeo(), std(GLINT, false, one), { r: 8 }), pool(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), std(soot, true, { instColor: false, vertexColors: false }), { r: 90, order: ORDER.transparent, blendOrder: 2 })];
-}
-
-// the burnt hollows (a BackSide sphere per hole, clipped to its building's box): cavity_low, one instanced drawable, records of
-// 5 texels (the matrix's rows, the box: x, z, ux, uz; hl, hw, y0, y1)
-const CAV_T = 5, CAVS = 48;
-function cavItem(ctx) {
-  const g = new THREE.SphereGeometry(1, 18, 12), A = g.attributes, ix = indexOf(g), n = A.position.count, c = new THREE.Color(0x2a221c);
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(g),
-    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }],
-    buffers: [Float32Array.from(A.position.array), Float32Array.from(A.normal.array)] });
-  const mi = ctx.instance(ctx.M.cav); ctx.gfx.setParam(mi, 'diffuse', 'float4', [c.r, c.g, c.b, 1]);
-  const d = ctx.drawable({ mesh, mi, culling: false }), ins = ctx.instances({ drawable: d, mi, capacity: CAVS, texels: CAV_T, count: 1, sampler: 'inst' });
-  ctx.gfx.instanceData(ins, 0, 1, CAV_T, new Float32Array(CAV_T * 4)); /* (a blank record: a sphere of no size) */
-  return { d, mi, ins, n: 0, count: 1, sent: true };
-}
-function cavUpdate(ctx, it, X, on) {
-  let bytes = 0; if (on) { const h = X.hollows(); if (h.changed) { it.n = h.n; if (h.n) { ctx.gfx.instanceData(it.ins, 0, h.n, CAV_T, h.R); bytes = h.n * CAV_T * 16; if (h.n !== it.count) { ctx.gfx.instanceCount(it.ins, h.n); it.count = h.n; } } } }
-  const show = on && it.n > 0; if (show !== it.sent) { ctx.gfx.visibility([it.d], show); it.sent = show; } return bytes;
-}
-
-// a toppling top (kern/wreck.h Top): its own boxes as one mesh, drawn as the airport's buildings are (building_low_ddn)
-function topItem(ctx, X, P) {
-  const T = X.w.towns, mat = [T.mat, T.city?.mat, X.bmat].find((m) => m?._A); if (!mat) return null;
-  const I = (ctx.D.bldI ||= bldInstance(ctx, mat, ctx.M.bld)), g = pieceGeo(P.boxes, P.B.look), mesh = bldMesh(ctx, g).mesh; g.dispose();
-  return { mesh, d: ctx.drawable({ mesh, mi: I.mi, transform: P.m }), m: P.m };
-}
-
 // a chunk: a box with its corners knocked about; each face shows part of one facade bay
 function chunkGeo() {
   const g = new THREE.BoxGeometry(1, 1, 1), p = g.attributes.position, uv = g.attributes.uv;
@@ -132,34 +97,26 @@ function sootTexture() {
   }
   return new THREE.CanvasTexture(c);
 }
+// what each kind of record (kern/wreck.h R_*) is drawn as, in its order: the chunks three over one mesh (a chunk of a cell without a window
+// whole and matt; one with, its wall faces matt and its window face glossy), mounds, glass, scorch marks (white: their map); then the hollows
+function made(ctx, K) {
+  const T = new ThingsK(ctx, K.E, DEBRIS, ctx.M, { world: K }), col = { instColor: true }, G = (ctx.shapes ||= { chunk: chunkMeshGeo(chunkGeo()), mound: moundGeo(), shard: shardGeo(), mark: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), ball: new THREE.SphereGeometry(1, 18, 12),
+    soot: new THREE.MeshBasicMaterial({ map: sootTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }) });
+  T.make(() => { T.runs(G.chunk, [[SLAB, 0, 36], [SLAB, 0, WALLS], [PANE, WALLS, 6]], col); T.many(G.mound, STD, ROCK, 0, col); T.many(G.shard, STD, GLINT, 0, col); T.rank(T.many(G.mark, BLEND, G.soot, 0), 2); T.hollows(G.ball, BURNT); }); return T;
+}
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
-    const W = ctx.flight?.world, X = W?.destruct; if (!X) throw new Error('no destruction');
-    ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
-    const [std, blend, bld, cav] = await Promise.all(['inst_std_low', 'inst_std_low_blend', 'building_low_ddn', 'cavity_low'].map((n) => ctx.material(n)));
-    ctx.M = { std, blend, bld, cav };
-    ctx.D = { X, sets: sets(ctx), cav: cavItem(ctx), looks: null, tops: new Map(), frames: 0, ms: 0, bytes: 0, bldI: null };
+    const W = ctx.flight?.world, X = W?.destruct; if (!X) throw new Error('no destruction'); ctx.kit = kitFor(ctx).acquire(); ctx.M = await matsOf(ctx, OUTPUTS[ID]); ctx.X = X; const K = WorldK.of(W); inFlight(ctx, W, K, 1, () => made(ctx, K));
   },
-  update(ctx) {
-    const D = ctx.D, X = D.X, g = ctx.gfx, t0 = performance.now(), on = ctx.on && !!X.p && shown(X.group); /* (nothing hit yet: nothing there) */
-    const av = D.looks ? null : X.bmat._A?.avg?.image?.data; if (av) D.looks = cellLooks(av);
-    if (on) { const I = X.draw(D.looks); D.sets.forEach((s, k) => { D.bytes += s.give(X.K.E, I, k * 9); }); } else for (const s of D.sets) if (s.n) s.none();
-    D.bytes += cavUpdate(ctx, D.cav, X, on);
-    if (X.tops || D.tops.size) { /* (made when it appears, gone when it shatters) */
-      const L = X.tops ? X.falling() : [], here = new Set(), xs = [], M = [];
-      for (const P of L) { here.add(P.id); let it = D.tops.get(P.id); if (!it) { it = topItem(ctx, X, P); if (it) D.tops.set(P.id, it); } else { xs.push(it.d); M.push(...P.m); } }
-      for (const [k, it] of D.tops) if (!here.has(k)) { g.destroyDrawable(it.d); g.destroyMesh(it.mesh); const o = ctx.own, rm = (l, id) => { const q = l.indexOf(id); if (q >= 0) l.splice(q, 1); }; rm(o.drawable, it.d); rm(o.mesh, it.mesh); D.tops.delete(k); }
-      if (xs.length) g.xformList(xs, new Float32Array(M));
-      if (D.bldI) { bldParams(ctx, D.bldI); bldFrame(ctx); }
-    }
-    D.frames++; D.ms += performance.now() - t0;
+  update(ctx, { camera }) {
+    const X = ctx.X, W = X.w, K = WorldK.of(W), T = inFlight(ctx, W, K, 1, () => made(ctx, K)); if (!T) return; const on = ctx.on && !!X.p && shown(X.group); /* (nothing hit yet: nothing there) */
+    const av = ctx.looks ? null : X.bmat._A?.avg?.image?.data; if (av) ctx.looks = cellLooks(av); if (on) X.looks(ctx.looks);
+    if (X.tops && !T.walls) { const m = [W.towns.mat, W.towns.city?.mat, X.bmat].find((m) => m?._A); if (m) { T.skin(BLD, m); T.walls = true; } } /* (a falling top's: the last skin) */
+    T.frame(on && X.K === K, camera, { of: X.p });
   },
-  dispose(ctx) { ctx.kit?.release(); },
+  dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
 
-// chunks: how many records of each of their three kinds; mounds, shards, marks
-export function destructStats(layers) {
-  const D = layers?.live?.get(ID)?.ctx.D; if (!D) return null; const of = (s) => ({ n: s.n, cap: s.cap });
-  return { chunks: D.sets.slice(0, 3).map(of), pools: D.sets.slice(3).map(of), hollows: D.cav.n, tops: D.tops.size, bytes: D.bytes, frames: D.frames, msPerFrame: D.frames ? D.ms / D.frames : 0 };
-}
+// how many are drawn: the chunks' three kinds of record; mounds, shards, marks (tools)
+export function destructStats(layers) { const T = layers?.live?.get(ID)?.ctx.T; if (!T) return null; const n = [0, 1, 2, 3, 4, 5].map((k) => ({ n: T.count(k) })); return { chunks: n.slice(0, 3), pools: n.slice(3) }; }

@@ -11,12 +11,7 @@ const doubles = (E, p, n) => new Float64Array(E.memory.buffer, p, n);
 // ---- the parked vehicle as boxes in its own frame, its live parts' hull points and whole tyres: [x, q, how many, low and high corners]
 export function partBoxes(ac) {
   const key = ac.parts.reduce((n, p) => n + (p.alive ? 1 : 0), 0); if (ac._boxes?.key === key) return ac._boxes;
-  const list = [], a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (const p of ac.parts) {
-    if (!p.alive) continue; const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate(); for (const h of p.hull) { lo.min(h); hi.max(h); }
-    if (p.gear) for (const w of p.gear.wheels) for (const s of [-1, 1]) { a.copy(w.top).addScaledVector(w.dir, w.len).add(b.set(0, s * w.r, s * w.r)); lo.min(a); hi.max(a); lo.min(w.top); hi.max(w.top); }
-    if (Number.isFinite(lo.x)) list.push({ lo, hi, cat: p.d.cat, centre: p.center });
-  }
+  const list = [], B = ac.boxes(); ac.parts.forEach((p, k) => { const o = k * 6; if (p.alive && Number.isFinite(B[o])) list.push({ lo: new THREE.Vector3().fromArray(B, o), hi: new THREE.Vector3().fromArray(B, o + 3), cat: p.d.cat, centre: p.center }); });
   const block = new Float64Array(8 + list.length * 6); block[7] = list.length; list.forEach((q, k) => block.set([q.lo.x, q.lo.y, q.lo.z, q.hi.x, q.hi.y, q.hi.z], 8 + k * 6)); return (ac._boxes = { key, list, block });
 }
 const bodyIn = (E, ac) => { if (!ac) return 0; const { block } = partBoxes(ac), { x, q } = ac; block[0] = x.x; block[1] = x.y; block[2] = x.z; block[3] = q.x; block[4] = q.y; block[5] = q.z; block[6] = q.w; return put(E, block); };
@@ -41,6 +36,8 @@ export function stepFoot(w, dt, input, env, world) {
     x.set(r[0], r[1], r[2]); v.set(r[3], r[4], r[5]); w.heading = r[6]; w.onGround = r[7] !== 0; w.air = r[8]; w.blocked = r[9]; w.shoved = r[10]; w.ground = { h: r[11], n: new THREE.Vector3(r[12], r[13], r[14]), type: SURF[r[15]] };
   });
 }
+// the camera behind whoever is on foot (cameras.h walk; rig: Eye): nothing between it and them, a wall within r or the vehicle
+export function walked(rig, w, env, world, ac, r) { asking(env, (E) => { const [S, n] = solids(E, env, world, w.x.x, w.x.z, r, { tunnels: false, trees: false }); E.rigWalk(rig, w.x.x, w.x.y, w.x.z, w.heading, w.speed, S, n, bodyIn(E, ac)); }); }
 // how far feet at f are from the vehicle (its nearest part, at body height)
 export function reachOf(ac, f) { const E = noWorld().E; E.areset(); return E.wkReach(bodyIn(E, ac), f.x, f.y, f.z); }
 // where to get out of the vehicle: { x, y, z, heading } (feet on the ground), or null if there's nowhere clear

@@ -32,12 +32,12 @@ HELPERS = r"""window.__rd = (() => {
     if (swap) { Object.assign(old.cfg, want); Object.assign(S.flightCfg, want); S.swapVehicle(d); } else { if (old) S.endFlight(); Object.assign(S.flightCfg, want); S.hangar.load(d); S.startFlight(want); }
     const ok = await R.until(() => S.F && S.F !== old && S.F.t > 0.3 && !S.F.warm, 240000);
     if (!ok) throw new Error('flight did not start: ' + name);
-    S.rig.init = false; return S.F.kind;
+    S.rig.fresh(); return S.F.kind;
   };
   /* step the flight in game time (no drawing), then hold it */
   R.step = (s) => { if (S.F) { S.F.paused = false; S.advance(s); } return S.F?.t; };
   R.hold = () => { if (S.F) S.F.paused = true; };
-  R.cam = (mode) => { S.rig.set(mode, S.F.ac); S.rig.init = false; };
+  R.cam = (mode) => { S.rig.set(mode, S.F.ac); S.rig.fresh(); };
   /* the camera put at an offset from the vehicle (metres: behind, up, right, in the vehicle's heading), looking at it */
   R.look = (back = 25, up = 6, right = 0, at = null) => { const T = S.THREE, F = S.F, c = S.rig.cam, p = at ? new T.Vector3(...at) : F.ac.x.clone();
     const f = new T.Vector3(0, 0, -1).applyQuaternion(F.ac.q); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize(); const r = new T.Vector3(-f.z, 0, f.x);

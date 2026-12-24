@@ -65,7 +65,7 @@ export async function rocket(location, { name = 'Rocket', hold = 5, burn = 10 } 
   const ev = [], emit = ac.emit.bind(ac); ac.emit = (type, data) => { ev.push(type); emit(type, data); };
   const nose = () => new T.Vector3(0, 0, -1).applyQuaternion(ac.q).y; // 1 = pointing straight up
   const dmg = () => ac.parts.reduce((a, p) => a + p.dmg, 0), alive = () => ac.parts.filter((p) => p.alive).length;
-  r.spawn = { axis: P.axisDist(ac.x.x, ac.x.z), nose: nose(), clamp: !!F.clamp }; // (held by the clamps through the warm-up's steps)
+  r.spawn = { axis: P.axisDist(ac.x.x, ac.x.z), nose: nose(), clamp: F.play.held }; // (held by the clamps through the warm-up's steps)
   // 5 s on the stand with the engines off
   S.controls.setThrottle(0);
   const x0 = ac.x.clone(), q0 = ac.q.clone(), t0 = F.t; let drift = 0, tilt = 0, off = 0, n = 0, vmax = 0;
@@ -75,7 +75,7 @@ export async function rocket(location, { name = 'Rocket', hold = 5, burn = 10 } 
   ev.length = 0; S.controls.setThrottle(1);
   const tw = P.tower, t1 = F.t, hp = new T.Vector3(); let rel = null, clear = Infinity, hits = 0, tiltLow = 0, armAtRelease = null;
   steps(F, () => {
-    if (rel === null && !F.clamp) { rel = F.t - t1; armAtRelease = P.armT; }
+    if (rel === null && !F.play.held) { rel = F.t - t1; armAtRelease = P.armT; }
     if (ac.x.y - P.deckY < tw.top - P.top + 20) {
       tiltLow = Math.max(tiltLow, Math.acos(Math.min(1, nose())));
       for (const p of ac.parts) {

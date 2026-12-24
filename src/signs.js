@@ -13,7 +13,6 @@
 // billboards) and per 250 m cell near the camera (street signs, gantries). No brands: every name and picture here is invented.
 import * as THREE from 'three';
 import { gunzipped } from './gunzip.js';
-import { WorldK } from './worldK.js';
 
 export const AW = 2048, AH = 3072; // (#600: 2048 tall until the billboards' 28 more designs; 3072 x 2048 RGBA, mipmapped: 32 MB)
 
@@ -49,8 +48,8 @@ export const TIER = {
 };
 const TIMES_SQ = [40.7580, -73.9855]; // (Times Square: the bowtie between 42nd and 47th Streets, Broadway and 7th Avenue)
 
-// A group of signs is asked for here (todo) and made by src/gfx/layers/signs.js as it's sent (make): a relief cell's (its buildings' descriptors, its
-// shops' boards) or a street cell's (its number, its level). Nothing of it is kept on the page
+// A relief cell's signs (its buildings' descriptors, its shops' boards) are asked for here; they and the street signs near the camera are made and drawn by kern/signs.h and kern/things.h
+// (src/gfx/layers/signs.js). Nothing of them is kept on the page
 export class Signs {
   // meta: the place's (toLocal); q: the tier's name; solids: the city's (solidsK.js), what a board mustn't hang inside
   constructor(world, meta, q, solids) {
@@ -64,7 +63,7 @@ export class Signs {
   open(meta, T, G) {
     this.G = G; this.tsGlow = T.tsGlow; const { solids } = this, at = meta ? toLocal(meta, TIMES_SQ[0], TIMES_SQ[1]) : [1e9, 1e9], f = faces(G.adv), n = f.length, E = (this.E = solids.E), p = E.halloc((n + G.adv.length) * 8) >>> 0; new Float64Array(E.memory.buffer, p, n + G.adv.length).set([...f, ...G.adv]);
     this.p = E.snNew(this.in(E, Float64Array.of(T.bb, T.wall, T.paint, T.ts, T.tsAll ? 1 : 0, T.post, T.gantry, ...at)), p, p + n * 8) >>> 0;
-    this.todo = []; this.gone = []; this.streets = new Map(); this.want = []; return this; // (todo, gone: for the layer; streets: the groups by street cell)
+    return this;
   }
   in(E, A) { E.areset(); const p = E.aalloc(A.byteLength + 8) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }
   async load(id) {
@@ -76,25 +75,13 @@ export class Signs {
     const L = [[D.posts.length / 10, D.stops.length / 5, D.gantries.length / 7], D.posts, D.stops, D.gantries, at, text], p = E.halloc(L.reduce((s, a) => s + a.length * 4, 8)) >>> 0; let q = p; const ps = L.map((a) => { new Int32Array(E.memory.buffer, q, a.length).set(a); const o = q; q += a.length * 4; return o; });
     E.snSurvey(this.p, ...ps, p);
   }
-  // a relief cell's signs asked for (D: its buildings' descriptors, boards: the relief's, 9 numbers each, or none); let go of
-  cell(x, z, D, boards) { const g = { x, z, D, boards }; this.todo.push(g); return g; }
-  drop(g) { const i = this.todo.indexOf(g); if (i >= 0) this.todo.splice(i, 1); else this.gone.push(g); }
-  // a group made, read where it lies, good until the module's next asked for anything: { x, z, vertices, indices, runs: [first, how many, box] a material }, or null
-  make(g) { // (in the World's module, whose ground they stand on; what lasts is the session's, E: one heap has it all)
-    const { E } = WorldK.of(this.w); let p; if (g.street !== undefined) p = E.snStreet(this.p, g.street, g.lv); else { const n = g.D.length, B = g.boards || [], A = new Float64Array(n + B.length); A.set(g.D); A.set(B, n); const a = this.in(E, A); p = E.snCell(this.p, g.x, g.z, a, n, a + n * 8, B.length / 9, this.solids.p); g.D = g.boards = null; }
-    const b = E.memory.buffer, O = new Int32Array(b, p >>> 0, 8), box = new Float32Array(b, (p >>> 0) + 32, 18), nv = O[2]; if (!nv) return null;
-    const [x, z] = new Float64Array(b, (p >>> 0) + 104, 2);
-    return { x, z, nv, vertices: new Uint8Array(b, O[0] >>> 0, nv * 28), indices: new (nv > 65535 ? Uint32Array : Uint16Array)(b, O[1] >>> 0, O[3]), runs: [0, 1, 2].map((k) => [O[4 + k], O[5 + k] - O[4 + k], [...box.subarray(k * 6, k * 6 + 6)]]) }; /* (the boxes copied out: they're read once more is made, when the memory may have grown) */
-  }
-  // the street signs and gantries near the camera (asked for nearest first, as the frame's share allows: next), and the signs' glow by the hour
-  update(cam) {
-    if (!this.on) return; const k = this.w.lightsK ?? (this.w.night ? 1 : 0), lit = Math.min(1, k / 0.12); [1.1 * lit, 0.3 * lit, 0.5 + this.tsGlow * lit].forEach((v, i) => { this.mats[i].emissiveIntensity = v; });
-    const { E, p } = this; if (!cam || !E.snStep(p, cam.x, cam.z)) return; const list = (q) => { const n = E.snCount(p, q); return n ? [...new Int32Array(E.memory.buffer, E.snOut(p, q) >>> 0, n)] : []; };
-    for (const c of list(0)) { this.gone.push(this.streets.get(c)); this.streets.delete(c); } this.want = list(1);
-  }
-  next() { if (this.todo.length) return this.todo.shift(); if (!this.want.length) return null; const [street, lv] = this.want.splice(0, 2), g = { street, lv }; this.streets.set(street, g); return g; }
+  // a relief cell's signs asked for (D: its buildings' descriptors, boards: the relief's, 9 numbers each, or none) -> their number; let go of
+  cell(x, z, D, boards) { const { E } = this, B = boards || [], n = D.length, p = E.halloc((n + B.length) * 8 + 8) >>> 0, A = new Float64Array(E.memory.buffer, p, n + B.length); A.set(D); A.set(B, n); return E.snAsk(this.p, x, z, p, n, B.length / 9, this.solids.p); }
+  drop(id) { if (this.p) this.E.snDrop(this.p, id); }
+  // the signs' glow by the hour
+  update() { if (!this.on) return; const k = this.w.lightsK ?? (this.w.night ? 1 : 0), lit = Math.min(1, k / 0.12); [1.1 * lit, 0.3 * lit, 0.5 + this.tsGlow * lit].forEach((v, i) => { this.mats[i].emissiveIntensity = v; }); }
   // how many of each have been made (kern/signs.h ST_*)
-  get stats() { const { E } = this, n = new Int32Array(E.memory.buffer, E.snOut(this.p, 2) >>> 0, 10); return Object.fromEntries(['shop', 'neon', 'blade', 'bb', 'wall', 'paint', 'ts', 'post', 'stop', 'gantry'].map((k, i) => [k, n[i]])); }
+  get stats() { const { E } = this, n = new Int32Array(E.memory.buffer, E.snMade(this.p) >>> 0, 10); return Object.fromEntries(['shop', 'neon', 'blade', 'bb', 'wall', 'paint', 'ts', 'post', 'stop', 'gantry'].map((k, i) => [k, n[i]])); }
   free() { if (this.p) { this.E.snFree(this.p); this.p = 0; } this.on = false; }
 }
 // (realworld.js toLocal, without its module: three.js only)

@@ -234,7 +234,6 @@ struct Street {
     for (int k = 0; k < nOut; k++) shut(out[k]);
   }
   static void shut(Out& o) { if (o.dirty || o.n != o.was) o.ver++; }
-  static void say(const Out& o, double* d) { d[0] = (double)(uptr)o.R; d[1] = o.n; d[2] = o.dirty || o.n != o.was; for (int k = 0; k < 6; k++) d[3 + k] = o.b[k]; } // (for a page that sends them itself: wreck.h)
 
   // ---- knocked cars: off their lane with the speed they had, sliding and spinning to a stop on their tyres
   void loosen(int ci) {
@@ -266,6 +265,8 @@ struct Street {
   // ---- the traffic meeting you: your vehicle (A; 0 none) shoving cars aside, cars knocking the walker over or holding him back, and
   // every near car told how far ahead of it something is in its way. w: the walker's x, y, z, then what is to be stopped for (x, z),
   // whether he can be knocked over. O: the hardest shove's closing speed, whether he was knocked over
+  // birds within r of a point: struck (their places left in to)
+  int strike(V3 p, double r, double* to) { int n = 0; for (int k = 0; k < nF; k++) { Flock& f = F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; game::put(to + n++ * 3, b.p); } } } return n; }
   void contacts(Vehicle* A, double id, double* w) {
     O[0] = O[1] = 0; int n = 0; for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; for (int j = 0; j < L.nq; j++) { const Car& c = C[L.q[j]]; if (c.at == frame && !c.tow) close[n++] = L.q[j]; } } for (int k = 0; k < nLoose; k++) close[n++] = loose[k]; if (!n) return;
     double cx = 0, cz = 0, pr = 0, ay = 0; if (A) {

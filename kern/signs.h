@@ -24,11 +24,12 @@ struct Signs {
   struct Tier { double bb, wall, paint, ts, tsAll, post, gantry; }; // (signs.js TIER)
   struct Rect { double u0, v0, u1, v1; };
   struct Cell { i32 i, j, at[4], lv; }; // (at: its posts, stops, gantries in list; lv: 0 not made, 1 gantries only, 2 all)
+  struct Ask { double x, z; double* D; i32 nD, nB, id, made; const Solids* S; }; // (a relief cell's signs asked for: its buildings' numbers, then its shops' boards; kept, to be made again for a new renderer)
   struct Vtx { float p[3]; i8 n[4]; float uv[2]; u8 c[4]; };
   struct Out { Vtx* v; void* ix; i32 nv, ni, at[4]; float box[3][6]; double x, z; };
   struct Frame { double L; V3 along, out; }; // (a wall seen from outside: its unit along, its normal out)
   Tier T; double tx, tz, at[2]; i32 placed, near; const Rect* face; const double* adv; const i32 *post, *stop, *gant, *nameAt, *text; i32 nPost, nStop, nGant; void* own;
-  Row<Cell> cells; i32* list; Row<i32> out, want; i32 st[10]; // (out: cells to let go, then want: to make, nearest first; st: how many of each made: ST_*)
+  Row<Cell> cells; i32* list; Row<i32> want; Row<Ask> asks; i32 st[10], asked, wants; // (want: the street cells to make, nearest first, from wants on; asked: the number the next asked for has; st: how many of each made: ST_*)
   enum { ST_SHOP, ST_NEON, ST_BLADE, ST_BB, ST_WALL, ST_PAINT, ST_TS, ST_POST, ST_STOP, ST_GANTRY };
 
   // ---- being made: three runs of rectangles about (ox, oz)
@@ -180,23 +181,37 @@ struct Signs {
     const int n = nPost + nStop + nGant; struct E { i64 k; i32 q, i; }; E* e = anew<E>(n + 1); int m = 0; auto in = [&](const i32* v, int c, int z, int q) { for (int i = 0; i < c; i++) e[m++] = {((i64)fl(v[i * z] / 10.0 / CELL) << 32) + (i64)fl(v[i * z + 1] / 10.0 / CELL), q, i}; };
     in(post, nPost, 10, 0); in(stop, nStop, 5, 1); in(gant, nGant, 7, 2); msort(e, n, [](const E& a, const E& b) { return a.k < b.k || (a.k == b.k && a.q < b.q); }); list = (i32*)halloc(n * 4 + 4);
     for (int i = 0; i < n;) { Cell C = {}; const i64 k = e[i].k; C.j = (i32)k; C.i = (i32)((k - C.j) >> 32); for (int q = 0; q < 3; q++) { C.at[q] = i; while (i < n && e[i].k == k && e[i].q == q) { list[i] = e[i].i; i++; } } C.at[3] = i; cells.push(C); }
+    want.c = cells.n * 2; want.p = (i32*)halloc(want.c * 4 + 4); // (room for them all: it is filled in the World's module, whose heap is another)
   }
-  // the camera's at (x, z): which cells go (out) and which are wanted (want: cell, level each, nearest first), looked at each 40 m; 1 when it looked
-  int step(double x, double z) {
-    if (placed && !(hyp2(x - at[0], z - at[1]) > 40)) return 0; placed = 1; at[0] = x; at[1] = z; out.n = want.n = 0; struct N { double d; i32 c, lv; }; Vec<N> L;
+  // the camera's at (x, z): which cells go (their level then 0) and which are wanted (want: cell, level each, nearest first), looked at each 40 m
+  void step(double x, double z) {
+    if (placed && !(hyp2(x - at[0], z - at[1]) > 40)) return; placed = 1; at[0] = x; at[1] = z; want.n = wants = 0; struct N { double d; i32 c, lv; }; Vec<N> L;
     for (int c = 0; c < cells.n; c++) { Cell& C = cells.p[c]; const double X = C.i * CELL, Z = C.j * CELL, d = hyp2(hi(hi(X - x, 0), x - X - CELL), hi(hi(Z - z, 0), z - Z - CELL)); const int lv = d < T.post ? 2 : d < T.gantry && C.at[3] > C.at[2] ? 1 : 0;
-      if (C.lv && C.lv != lv) { out.push(c); C.lv = 0; } if (lv && !C.lv) L.push({d, c, lv}); }
-    msort(L.p, L.n, [](const N& a, const N& b) { return a.d < b.d; }); for (int k = 0; k < L.n; k++) { want.push(L.p[k].c); want.push(L.p[k].lv); } return 1;
+      if (C.lv && C.lv != lv) C.lv = 0; if (lv && !C.lv) L.push({d, c, lv}); }
+    msort(L.p, L.n, [](const N& a, const N& b) { return a.d < b.d; }); for (int k = 0; k < L.n; k++) { want.push(L.p[k].c); want.push(L.p[k].lv); }
   }
+  // ---- what is asked for and what isn't any more. id: a relief cell's number, or -1 less a street cell's
+  bool wanted(int id) const { if (id < 0) return cells.p[-1 - id].lv != 0; for (int k = 0; k < asks.n; k++) if (asks.p[k].id == id) return true; return false; }
+  bool pressing() const { for (int k = 0; k < asks.n; k++) if (!asks.p[k].made) return true; return false; } // (a relief cell's: made in the frame it's asked for)
+  const Out* next(int& id) {
+    for (int k = 0; k < asks.n; k++) { Ask& a = asks.p[k]; if (a.made) continue; a.made = 1; id = a.id; return cell(a.x, a.z, a.D, a.nD, a.D + a.nD, a.nB, a.S); }
+    if (wants >= want.n) return 0; const int c = want.p[wants], lv = want.p[wants + 1]; wants += 2; id = -1 - c; return street(c, lv);
+  }
+  void again() { placed = 0; for (int k = 0; k < asks.n; k++) asks.p[k].made = 0; for (int c = 0; c < cells.n; c++) cells.p[c].lv = 0; } // (none of it is drawn: another renderer)
 };
 // t: the tier (Signs::Tier), Times Square; faces: F_* rectangles, then the letters'; adv: how wide each letter is
 EX(snNew) Signs* snNew(const double* t, const double* faces, const double* adv) { Signs* S = (Signs*)halloc(sizeof(Signs)); memset(S, 0, sizeof *S); memcpy(&S->T, t, sizeof(Signs::Tier)); S->tx = t[7]; S->tz = t[8]; S->face = (const Signs::Rect*)faces; S->adv = adv; return S; }
 // the place's survey (n: posts, stops, gantries); nameAt: where each name starts in text, its letters' numbers; own: the block it's all in
 EX(snSurvey) void snSurvey(Signs* S, const i32* n, const i32* post, const i32* stop, const i32* gant, const i32* nameAt, const i32* text, void* own) { S->nPost = n[0]; S->nStop = n[1]; S->nGant = n[2]; S->post = post; S->stop = stop; S->gant = gant; S->nameAt = nameAt; S->text = text; S->own = own; areset(); S->file(); S->placed = 0; }
-EX(snCell) void* snCell(Signs* S, double x, double z, const double* D, int nD, const double* B, int nB, const Solids* s) { return S->cell(x, z, D, nD, B, nB, s); }
-EX(snStreet) void* snStreet(Signs* S, int c, int lv) { areset(); return S->street(c, lv); }
-EX(snStep) int snStep(Signs* S, double x, double z) { areset(); return S->step(x, z); }
-EX(snOut) i32* snOut(Signs* S, int k) { return k == 0 ? S->out.p : k == 1 ? S->want.p : S->st; }
-EX(snCount) int snCount(Signs* S, int k) { return k ? S->want.n : S->out.n; }
-EX(snFree) void snFree(Signs* S) { hfree(S->own); hfree((void*)S->face); hfree(S->cells.p); hfree(S->list); hfree(S->out.p); hfree(S->want.p); hfree(S); }
+// D: nD numbers of its buildings', then nB boards of 9: the signs' from here -> its number
+EX(snAsk) int snAsk(Signs* S, double x, double z, double* D, int nD, int nB, const Solids* s) { S->asks.push({x, z, D, nD, nB, S->asked, 0, s}); return S->asked++; }
+EX(snDrop) void snDrop(Signs* S, int id) { for (int k = 0; k < S->asks.n; k++) if (S->asks.p[k].id == id) { hfree(S->asks.p[k].D); for (; k + 1 < S->asks.n; k++) S->asks.p[k] = S->asks.p[k + 1]; S->asks.n--; } }
+EX(snAgain) void snAgain(Signs* S) { S->again(); }
+EX(snMade) i32* snMade(Signs* S) { return S->st; }
+// tests: the camera's at (x, z); the next group to be made: its number (O[0]), its vertices
+EX(snStep) void snStep(Signs* S, double x, double z) { areset(); S->step(x, z); }
+EX(snNext) const void* snNext(Signs* S) { areset(); int id = 0; const void* p = S->next(id); O[0] = id; return p; }
+EX(snRoom) const void* snRoom(Signs* S) { return S->want.p; } // (where want lies: never moved by a frame, which another module's heap has)
+EX(snWanted) int snWanted(Signs* S, int id) { return S->wanted(id); }
+EX(snFree) void snFree(Signs* S) { hfree(S->own); hfree((void*)S->face); hfree(S->cells.p); hfree(S->list); for (int k = 0; k < S->asks.n; k++) hfree(S->asks.p[k].D); hfree(S->asks.p); hfree(S->want.p); hfree(S); }
 }

@@ -10,7 +10,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
-import { FOG, FOG_RING, FogLite, LEAN_U, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { FOG, FogLite, LEAN_U, TUBES, terrainMaterial, waterValues } from './shaders.js';
 import { Atmosphere, skyParams } from './sky.js';
 import { CloudField, CloudDeck } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -92,7 +92,6 @@ const AIRPORT_FAR = 2500;
 // the parked planes: their far stand-ins (farLod.js) from this far from the apron (as traffic.js PATTERN_FAR: a Kestrel's
 // stand-in error well under a pixel at 720p), the rest of the airport still near
 const PARKED_FAR = 800;
-const SHORE_CHUNK = 12000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater): big, as the whole core's shores are a few draws' worth of triangles, and each square is a draw
 // World.buildShoreWater's points and triangles (kern/paint.cpp makes the same): H the fine grid, (R + 1) squared, st apart from o
 export function shoreJS(H, R, st, o, wl, C) {
   const W = R + 1;
@@ -148,16 +147,7 @@ export function tilePixels(seed, s, octs, tint, base, amp) {
   }
   return d;
 }
-// The sea plane's mesh (300 km, centred within 1 km of the camera: World.update snaps it to 2 km): a grid whose cells
-// are 200 m out to 1.2 km, then each 1.35x the last, so a cell is never more than about a third of its distance from
-// the camera. The water's depth lift is worked out per vertex (waterMaterial), and over cells that size its linear
-// interpolation stays within a hair of the per-pixel lift. (Was 2 triangles.) ~2.7k triangles.
-function waterGrid() {
-  const c = [0]; for (let x = 200; x <= 1200; x += 200) c.push(x); while (c[c.length - 1] < 150000) c.push(Math.min(150000, c[c.length - 1] * 1.35));
-  const t = [...c.slice(1).reverse().map((v) => -v), ...c], N = t.length - 1, g = new THREE.PlaneGeometry(1, 1, N, N), P = g.attributes.position;
-  for (let i = 0; i < P.count; i++) { P.setX(i, t[i % (N + 1)]); P.setY(i, -t[Math.floor(i / (N + 1))]); }
-  g.computeBoundingSphere(); return g;
-}
+const DROPS = 5000, _fall = new THREE.Vector3(); // (the rain's, the snow's: kern/skies.h Drops has as many)
 const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, cirrus: false, pixel: 1, post: false },
@@ -280,9 +270,7 @@ export class World {
     this.deck.u.off.value.copy(this.fresh.deck); this.deck2.u.off.value.copy(this.fresh.deck2);
     this.sky.u.cirrusOff.value.copy(this.fresh.cirrus);
     this.nextBolt = 5; this.flash = 0; // (the first update re-lights it, as in a fresh World)
-    const S = this.stunts;
-    if (S) { S.park.st = { air: 0, upside: false }; S.park.la = null; for (const b of S.park.boosts || []) b.glow = 0; if (S.evel) { S.evel.st = { phase: 'idle', chute: null, open: 0 }; if (S.evel.chute) S.evel.chute.visible = false; for (const b of S.evel.boosts || []) b.glow = 0; } }
-    if (this.waterParks) for (const s of this.waterParks.sites) { s.st = new WeakMap(); for (const b of s.boosts || []) b.glow = 0; }
+    this.stunts?.K.reset(); this.waterParks?.K.reset();
     if (this.helipads) this.helipads.sway = 0;
     this.pad?.setStand(null); // (the next flight fits its own)
   }
@@ -775,31 +763,18 @@ export class World {
     // where the water is drawn at all, shallows and foam: the fine baked grid, which the ground near the camera is drawn
     // from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift)
     const fine = { tex: this.heightTex(this.Hh, this.hR + 1), grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
-    const lite = this.leanLook; // (Low: the cheaper water shader, waterMaterial o.lite; New mode at every tier)
-    const mat = waterMaterial({ fine, normal: nt, level: this.waterLevel, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0), lite }); // waterReef: less made-up coral where the depths are real
-    const w = new THREE.Mesh(waterGrid(), mat); // under the whole far terrain (tiles.js / farfield.js)
-    w.rotation.x = -Math.PI / 2; w.position.y = this.waterLevel;
-    this.waterMat = mat;
-    this.water = w; this.group.addMoving(w); // (with the camera, in steps)
-    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true, lite }));
-    this.group.add(this.shoreWater);
-    this.layout?.waterReady(); // (the layout started in buildTerrain, before this: its water hooked up now, #358)
+    this.waterU = waterValues({ fine, normal: nt, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0) }); // waterReef: less made-up coral where the depths are real
+    this.water = { visible: true, x: 0, y: this.waterLevel, z: 0, scale: 1 }; // (the plane, 300 km, with the camera in steps, under the whole far terrain (tiles.js / farfield.js): kern/waters.h)
+    this.shoreWater = this.buildShoreWater();
   }
 
   // The water along the core's shores as a mesh whose edge IS the shoreline: every grid cell that is partly under water,
   // cut along the water level through the very triangles the ground is drawn with (the fine grid: detail patch and
   // physics), so water and land meet exactly, with no per-pixel test and antialiased like any other edge. A ring of
   // fully wet cells around those overlaps the plane, which draws only fully wet cells in the core (no cracks between).
-  buildShoreWater(mat) {
-    const R = this.hR, H = this.Hh, wl = this.waterLevel, st = this.hStep, o = -this.half;
-    const C = Math.max(1, Math.round(SHORE_CHUNK / st)); // in SHORE_CHUNK squares (one draw each, culled off screen: the whole core's shores are ~70k triangles), sharing one vertex buffer
-    const S = shoreK(H, R, st, o, wl, C) || shoreJS(H, R, st, o, wl, C), group = new Place('shore water'), P = new THREE.BufferAttribute(S.P, 3);
-    for (const { index, box: [x0, y0, z0, x1, y1, z1] } of S.chunks) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setIndex(new THREE.BufferAttribute(P.count > 65535 ? index : Uint16Array.from(index), 1));
-      g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-      group.add(new THREE.Mesh(g, mat));
-    }
-    return group;
+  buildShoreWater() {
+    const R = this.hR, st = this.hStep, S = shoreK(this.Hh, R, st, -this.half, this.waterLevel, R) || shoreJS(this.Hh, R, st, -this.half, this.waterLevel, R); let n = 0; for (const c of S.chunks) n += c.index.length; if (!n) return null;
+    const index = new Uint32Array(n); n = 0; for (const c of S.chunks) { index.set(c.index, n); n += c.index.length; } return { visible: true, pos: S.P, index };
   }
 
   // From high up (#531 round 2: kids fly the Rocket to space) the near detail is sub-pixel or hazed away, so it isn't drawn:
@@ -830,7 +805,7 @@ export class World {
     this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
     // (Low: the sky's colour per vertex, sky_low.mat: a finer dome then, 3.75 degrees a step)
     /* (drawn last of the opaque things, at the far plane: it costs only the pixels nothing else covers, #463; gfx/layers/sky.js) */
-    this.sky = { visible: true, geometry: new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), u: skyParams({ fog: { uniforms: FOG, color: this.scene.fog.color } }) };
+    this.sky = { visible: true, u: skyParams({ fog: { uniforms: FOG, color: this.scene.fog.color } }) };
     // the light on everything: the sun's (or the moon's) from lightDir, the sky's from above and the ground's from below
     this.sun = { color: new THREE.Color(0xffffff), intensity: 3 };
     this.hemi = { color: new THREE.Color(0xbcd6ff), groundColor: new THREE.Color(0x5a5040), intensity: 0.8 };
@@ -883,7 +858,7 @@ export class World {
     this.scene.userData.nightK = clamp(1 - day + dark * 0.6, 0, 1); // running lights (navLights.js): full glow after dark or in murk
     // the atmosphere decides the sky, the horizon haze and the colour of the sunlight
     const atmoKey = `${this.sunDir.x.toFixed(4)},${this.sunDir.y.toFixed(4)},${this.sunDir.z.toFixed(4)},${W.haze ?? 1}`;
-    if (atmoKey !== this.atmoKey) { this.atmoKey = atmoKey; this.atmo.update(this.sunDir, W.haze ?? 1); if (this.atmo.ring) for (const k in FOG_RING) FOG_RING[k].copy(this.atmo.ring[k]); } // GPU bake + readback: only when it changes
+    if (atmoKey !== this.atmoKey) { this.atmoKey = atmoKey; this.atmo.update(this.sunDir, W.haze ?? 1); } // (baked by the renderer and read back, src/skyK.js: only when it changes)
     const trans = Atmosphere.sunTransmittance(this.sunDir, W.haze ?? 1);
     const tm = Math.max(trans.r, trans.g, trans.b, 1e-4);
     const sunCol = new THREE.Color(trans.r / tm, trans.g / tm, trans.b / tm).lerp(new THREE.Color(1, 0.97, 0.92).lerp(new THREE.Color(1, 0.62, 0.32), golden), 0.45);
@@ -926,8 +901,8 @@ export class World {
     const blue = (1 - dark) * day;
     const hb = 1 + ((hz0?.blue ?? 1) - 1) * (this.weatherId === 'fog' ? 0 : 1); // (placeLook haze.blue: how much bluer the far haze scatters)
     FOG.fogExt.value.set(1 - 0.28 * blue * hb, 1 - 0.06 * blue * hb, 1 + 0.32 * blue * hb);
-    if (this.waterMat) {
-      const U = this.waterMat.userData.U;
+    if (this.waterU) {
+      const U = this.waterU;
       U.sunDir.value.copy(lightDir); U.sunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3.2);
       U.skyZen.value.copy(zen).multiplyScalar(1.3).lerp(skyC.clone().multiplyScalar(0.55 + 0.45 * day), 0.35 + dark * 0.6); U.skyHor.value.copy(fogC).lerp(new THREE.Color(1, 0.75, 0.5), golden * 0.3);
       U.amb.value = 0.25 + 0.75 * day; U.rough.value = W.turb * 0.5;
@@ -1223,45 +1198,23 @@ export class World {
 
   // ---------------- precipitation ----------------
   buildPrecip() {
-    const n = 5000;
-    this.rainPos = new Float32Array(n * 6); this.rainDrops = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { this.rainDrops[i * 3] = (Math.random() - 0.5) * 120; this.rainDrops[i * 3 + 1] = (Math.random() - 0.5) * 80; this.rainDrops[i * 3 + 2] = (Math.random() - 0.5) * 120; }
-    /* pos: world metres (rain: a line's two ends; snow: a flake); ver: how often they were written (gfx/layers/precip.js) */
-    this.snowPos = new Float32Array(n * 3);
-    this.rain = { visible: false, pos: this.rainPos, ver: 0, color: new THREE.Color(0xaab4c0), opacity: 0.35 };
-    this.snow = { visible: false, pos: this.snowPos, ver: 0, color: new THREE.Color(0xffffff), opacity: 1, size: 0.25, map: glowTexture() };
+    /* (the drops are kept and moved in C++, kern/skies.h Drops. Here: whether they show, how far they have moved since the last frame drawn (steps World.updates, dt s in all: a
+       flake sways too), a line's far end from its near one, how many) */
+    const drops = (o) => ({ visible: false, steps: 0, dt: 0, move: new THREE.Vector3(), tail: new THREE.Vector3(), count: DROPS, ...o });
+    this.rain = drops({ color: new THREE.Color(0xaab4c0), opacity: 0.35 });
+    this.snow = drops({ color: new THREE.Color(0xffffff), opacity: 1, size: 0.25, map: glowTexture() });
     this.flash = 0; this.nextBolt = 5;
   }
   updatePrecip(dt, cam, camVel) {
     const W = this.W;
     const below = cam.position.y < this.loc.cloudBase + 200;
     this.rain.visible = W.rain > 0 && below; this.snow.visible = W.snow > 0 && below;
-    const d = this.rainDrops, n = d.length / 3;
-    const wind = this.windBase;
-    if (this.rain.visible) {
-      const fall = new THREE.Vector3(wind.x, -14, wind.z);
-      const rel = fall.clone().sub(camVel).multiplyScalar(0.025 + 0.0);
-      const count = Math.floor(n * Math.min(1, W.rain * 0.7));
-      for (let i = 0; i < n; i++) {
-        d[i * 3] += (fall.x - camVel.x) * dt; d[i * 3 + 1] += (fall.y - camVel.y) * dt; d[i * 3 + 2] += (fall.z - camVel.z) * dt;
-        for (let a = 0; a < 3; a++) { const lim = a === 1 ? 40 : 60; if (d[i * 3 + a] < -lim) d[i * 3 + a] += lim * 2; else if (d[i * 3 + a] > lim) d[i * 3 + a] -= lim * 2; }
-        const x = cam.position.x + d[i * 3], y = cam.position.y + d[i * 3 + 1], z = cam.position.z + d[i * 3 + 2];
-        const o = i * 6;
-        if (i >= count) { this.rainPos.fill(0, o, o + 6); continue; }
-        this.rainPos[o] = x; this.rainPos[o + 1] = y; this.rainPos[o + 2] = z;
-        this.rainPos[o + 3] = x - rel.x * 1.5; this.rainPos[o + 4] = y - rel.y * 1.5; this.rainPos[o + 5] = z - rel.z * 1.5;
-      }
-      this.rain.ver++;
-      this.rain.color.copy(this.fogColor).multiplyScalar(1.15);
+    const wind = this.windBase, R = this.rain, S = this.snow;
+    if (R.visible) {
+      _fall.set(wind.x, -14, wind.z).sub(camVel); R.move.addScaledVector(_fall, dt); R.tail.copy(_fall).multiplyScalar(0.025 * 1.5); R.steps++; R.dt += dt;
+      R.count = Math.floor(DROPS * Math.min(1, W.rain * 0.7)); R.color.copy(this.fogColor).multiplyScalar(1.15);
     }
-    if (this.snow.visible) {
-      for (let i = 0; i < n; i++) {
-        d[i * 3] += (wind.x + Math.sin(this.t + i) * 0.8 - camVel.x) * dt; d[i * 3 + 1] += (-1.5 - camVel.y) * dt; d[i * 3 + 2] += (wind.z + Math.cos(this.t * 0.7 + i) * 0.8 - camVel.z) * dt;
-        for (let a = 0; a < 3; a++) { const lim = a === 1 ? 40 : 60; if (d[i * 3 + a] < -lim) d[i * 3 + a] += lim * 2; else if (d[i * 3 + a] > lim) d[i * 3 + a] -= lim * 2; }
-        this.snowPos[i * 3] = cam.position.x + d[i * 3]; this.snowPos[i * 3 + 1] = cam.position.y + d[i * 3 + 1]; this.snowPos[i * 3 + 2] = cam.position.z + d[i * 3 + 2];
-      }
-      this.snow.ver++;
-    }
+    if (S.visible) { S.move.addScaledVector(_fall.set(wind.x, -1.5, wind.z).sub(camVel), dt); S.steps++; S.dt += dt; }
   }
 
   // ---------------- wind ----------------
@@ -1311,7 +1264,7 @@ export class World {
     if (this.layout && this.patchAt) { const st = this.hStep, x0 = -this.half + this.patchAt[0] * st, z0 = -this.half + this.patchAt[1] * st, e = this.patchP * st; this.layout.coverRect(this.patch, x0, z0, x0 + e, z0 + e); } /* (wholly in drawn layout chunks: not drawn) */
     if (this.layout && this.detailAt) { const DS = this.detailS, x0 = this.detailAt[0] * DS, z0 = this.detailAt[1] * DS, e = this.detailD * DS; this.layout.coverRect(this.detail, x0, z0, x0 + e, z0 + e); }
     const snap = (v, g) => Math.round(v / g) * g;
-    this.water.position.x = snap(cp.x, 2000); this.water.position.z = snap(cp.z, 2000);
+    this.water.x = snap(cp.x, 2000); this.water.z = snap(cp.z, 2000);
     if (!this.cloudAnchor || Math.hypot(cp.x - this.cloudAnchor.x, cp.z - this.cloudAnchor.z) > 3000) { this.cloudAnchor = cp.clone(); this.wrapClouds(cp); }
     for (const d of [this.deck, this.deck2]) { d.x = camera.position.x - (camera.position.x % 4000); d.z = camera.position.z - (camera.position.z % 4000); }
     // cloud layers drift with the wind
@@ -1332,7 +1285,6 @@ export class World {
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
     this.highHide(camera);
-    this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);
     // lightning
     if (W.storm) {
@@ -1345,7 +1297,6 @@ export class World {
     this.space.update(camera, dt);
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
     this.helipads?.update(dt, this);
-    this.falls?.update(this); this.streams?.update(this, camera, this.renderer.domElement.height);
     this.updateEnv();
   }
 
@@ -1376,10 +1327,10 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
-    this.waterMat?.userData.U.fineTex.value.dispose();
+    this.waterU?.fineTex.value.dispose(); this.clouds?.let(); this.thermals = [];
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0;
   }

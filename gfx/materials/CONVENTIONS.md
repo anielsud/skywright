@@ -136,7 +136,7 @@ compile time:
   landing_low (#642 P9) do this (sonic_low reads no frame-wide value: Classic's sonic programs take no fog).
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
   S1's first materials declared them. P5b's water, cloud, deck, precipitation, stream and fall
-  materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
+  materials (fed by `kern/skies.h` and `kern/waters.h`, `HAZE_OF`; moving them is a follow-up).
 
 Where the values come from in the shader:
 

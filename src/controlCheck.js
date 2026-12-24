@@ -1,7 +1,7 @@
 // The hangar's control check: the arrow keys or WASD, Q and E for the rudder and F for the flaps move a parked vehicle's surfaces and its people's hands as they
 // would in flight; played through once when a vehicle is opened. Which way each surface goes, and how far: compiled code (kern/bench.h aim, check).
 import { PARTS, partInfo } from './parts.js';
-import { Surf, stub } from './flightK.js';
+import { strips } from './flightK.js';
 import { pose } from './aboard.js';
 
 const KEYS = { ArrowDown: 1, s: 1, ArrowUp: 2, w: 2, ArrowRight: 4, d: 4, ArrowLeft: 8, a: 8, e: 16, q: 32, f: 0 }; // (a bit a way to go)
@@ -18,9 +18,8 @@ export class ControlPreview {
   }
   // built: the bench's vehicle, made again (built.js), which from now on flies by this
   attach(design, built) {
-    this.built = built; this.surfs = []; this.parts = [];
-    design.parts.forEach((p, i) => { const d = PARTS[p.id]; if (!d) return; const surfaces = partInfo(p.id).surfaces.map((s) => new Surf({ role: s.role, delta: 0 })); this.surfs.push(...surfaces); this.parts.push({ i, surfaces, alive: true, p, d }); });
-    this.ac = stub({ root: built.root, parts: this.parts, gearT: 1, ctl: { throttle: 1 }, onGround: false, v: null, flaps: 0, crewSteer: 0 }); built.fly(this.ac); this.bench.aim(true);
+    this.built = built; this.parts = design.parts.map((p, i) => ({ i, p, d: PARTS[p.id], alive: true })).filter((p) => p.d); this.ac = { root: built.root, parts: this.parts, gearT: 1, ctl: { throttle: 1 }, onGround: false, v: null, flaps: 0, crewSteer: 0 };
+    const own = this.parts.map((p) => partInfo(p.p.id).surfaces); this.surfs = strips(this.ac, own.flat()); let k = 0; this.parts.forEach((p, i) => { p.surfaces = this.surfs.slice(k, (k += own[i].length)); }); built.fly(this.ac); this.bench.aim(true);
   }
   playCheck() { this.bench.play(); this.moving = true; }
   // returns true while anything is still moving (the hangar renders on demand)

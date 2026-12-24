@@ -32,7 +32,7 @@ export const FOG = {
   // Low (#480 round 7, World with qName 'low'): the world's fog is a FogLite (a THREE.Fog with near -1), so every material
   // that takes the fog draws the cheapest height fog
   // (fogLite below): per vertex, no sky-table read, two varyings, one multiply-add per pixel. The haze's colour around the
-  // horizon is a curve fitted to the sky table (sky.js Atmosphere.fitRing), mixed with the fog colour per frame (kern/air.h).
+  // horizon is a curve fitted to the sky table (kern/skies.h SkyTable.rows), mixed with the fog colour per frame (kern/air.h).
   // fogLite 1 while such a world is up (0: materials without the shared uniforms take no fog rather than garbage).
   fogLite: { value: 0 },
   // (the haze's sums a frame, FogLite's fogLiteV's: kern/air.h)
@@ -48,12 +48,6 @@ export const FOG = {
 export class FogLite extends THREE.Fog {
   constructor(color) { super(color, -1, 1); this.density = 0.00005; this.isFogLite = true; }
 }
-// the sky's colour just above the horizon by direction, as fitted from the sky table (sky.js Atmosphere.fitRing):
-// a + b c + k c^2 + p max(c, 0)^8, c the cosine of the angle from the sun's azimuth; z the zenith's
-export const FOG_RING = { a: new THREE.Color(0.55, 0.67, 0.82), b: new THREE.Color(0, 0, 0), k: new THREE.Color(0, 0, 0), p: new THREE.Color(0, 0, 0), z: new THREE.Color(0.2, 0.35, 0.7) };
-// the haze over the ground as seen from high up, for FogLite (Atmosphere.fitGround fills it from the sky table): its
-// colour by azimuth as the ring's a + b c + k c^2 + p max(c, 0)^8, and tau the whole air column's optical depth (green)
-export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125, alt: 0 }; // (alt: the height, km, it was read from; 0: not yet)
 
 
 // Low (#480): what the lean materials (buildings.js BLD_LEAN, terrainMaterial's TERRAIN_LEAN) share. uLeanSky: the sky's
@@ -144,25 +138,18 @@ export const ROCK_N = 10; // (rock layers per place at most: placeLook.js)
 // and not far off, where the aerial photo (the streets, roofs and plazas as they really look) is the better picture.
 
 // ---------- water ----------
-// Two materials share one set of uniforms (o.U): the big plane (open water, and the core's fully-wet grid cells) and,
-// with o.shore, the core's shore mesh (World.buildShoreWater), whose edge is the shoreline itself. o.lite (Low, #480):
-// the reflection only the sky's horizon and zenith colours (no sky-table read, no clouds in it), FogLite's haze.
-export function waterMaterial(o) {
-  const U = o.U || {
+// The water's values, one set for all of it (World.waterU): the big plane, the core's shores, the baked layout's water, the lakes. Drawn by
+// kern/waters.h Sea (gfx/layers/water.js hands these over).
+export function waterValues(o) {
+  return {
     // ground heights for the shore, shallows and foam: the fine baked grid (World.heightTex), relative to the water level
     fineTex: { value: o.fine.tex }, fineGrid: { value: o.fine.grid },
-    outerTex: { value: null }, outerOrigin: { value: new THREE.Vector2(0, 0) }, outerSize: { value: 1 }, nrm: { value: o.normal }, waterLevel: { value: o.level },
+    outerTex: { value: null }, outerOrigin: { value: new THREE.Vector2(0, 0) }, outerSize: { value: 1 }, nrm: { value: o.normal },
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) }, skyZen: { value: new THREE.Color(0.3, 0.5, 0.8) },
     skyHor: { value: new THREE.Color(0.7, 0.8, 0.9) }, amb: { value: 1 }, deepCol: { value: new THREE.Color(o.deep) }, shallowCol: { value: new THREE.Color(o.shallow) },
-    sandCol: { value: new THREE.Color(o.sand) }, fogColor: { value: new THREE.Color(0, 0, 0) }, foamAmt: { value: o.foam ?? 1 }, rough: { value: 0.35 }, reef: { value: o.reef ?? 0 },
+    sandCol: { value: new THREE.Color(o.sand) }, foamAmt: { value: o.foam ?? 1 }, rough: { value: 0.35 }, reef: { value: o.reef ?? 0 },
     // tile-grid cells known to be dry land all over (farfield.js): no water drawn there at all
     farMask: { value: null }, farMaskOrigin: { value: new THREE.Vector2() }, farMaskSize: { value: 0 }, farCell: { value: 1 },
   };
-  if (!o.U) Object.assign(U, FOG);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: U, defines: { ...(o.shore ? { WATER_SHORE: '' } : {}), ...(o.vdepth ? { WATER_VDEPTH: '' } : {}), ...(o.lite ? { WATER_LITE: '' } : {}), ...((o.reef ?? U.reef.value) > 0 ? { WATER_REEF: '' } : {}) }, // (vdepth: the ground's depth under each vertex given (aDepth), not read from the fine grid: the baked layout's water, layout/runtime.js)
-    });
-  mat.userData.U = U; mat.userData.lite = !!o.lite;
-  return mat;
 }
 

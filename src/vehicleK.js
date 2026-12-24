@@ -1,13 +1,13 @@
-// A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (what gfx/layers/vehicleLean.js explains) and today's vertex
-// layout (gfx/layers/vehicle.js). three's BufferAttributes in, read where they lie; what's made is read where it lies too: views of the works' room,
-// good until it's next asked for anything, so they're sent at once (vehicle.js meshOf) and copied nowhere.
+// A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (what gfx/layers/vehicleLean.js explains) and the whole program's vertex
+// layout. three's BufferAttributes in, read where they lie; what's made is read where it lies too: views of the works' room,
+// good until it's next asked for anything, so they're sent at once and copied nowhere.
 import { works, worksIf as mod, put, nums, attr } from './worksK.js';
 
 const NAMES = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun', 'cabinLamp'], AT = 52 + NAMES.length * 4; /* (AT: where Job's pointers start, after its attributes) */
-// an sRGB texel's byte as the GPU decodes it; a palette's maps (built.js, vehicle.js paletteOf) as the compiled code reads them (vehicle.cpp Texels)
+// an sRGB texel's byte as the GPU decodes it; a palette's maps (built.js) as the compiled code reads them (vehicle.cpp Texels)
 let LIN = null; export const linear = (E) => put(E, (LIN ||= Float64Array.from({ length: 256 }, (_, b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); })));
 export const texelsOf = (E, P) => put(E, Int32Array.from([P.map, P.roughnessMap, P.metalnessMap].flatMap((p) => (p ? [put(E, p.d), p.W, p.H, p.t.flipY ? 1 : 0, p.t.colorSpace === 'srgb' ? 1 : 0] : [0, 0, 0, 0, 0]))));
-// the record both read (vehicle.cpp Job); J: { g, ranges: { part, vs, vc, is, ic } each, ...the rest by name there }; lod: vehicle.js lodIndicesOf's list; only: [list, list]; mats, livM: a matrix a range; pal: a palette's maps
+// the record both read (vehicle.cpp Job); J: { g, ranges: { part, vs, vc, is, ic } each, ...the rest by name there }; lod: the thinned triangles' list; only: [list, list]; mats, livM: a matrix a range; pal: a palette's maps
 function job(E, J) {
   const p = E.paintJob() >>> 0, { g } = J, ix = g.index, A = NAMES.flatMap((k) => attr(E, g.attributes[k])), nr = J.ranges.length, mats = (L) => (L ? nums(E, L.flatMap((m) => [...m])) : 0), only = J.only && [J.only[0], J.only[1] || []];
   const ptr = [put(E, Int32Array.from(J.ranges.flatMap((r) => [r.part, r.vs, r.vc, r.is, r.ic]))), put(E, J.su || new Float64Array(nr * 2).fill(1)), mats(J.livM), J.key ? mats(J.mats) : 0, nums(E, J.key), J.pal ? linear(E) : 0, J.pal ? texelsOf(E, J.pal) : 0, put(E, J.lay), put(E, ix), put(E, J.lod), J.lod ? put(E, Int32Array.from(J.lod.counts)) : 0, only ? put(E, Uint32Array.from([...only[0], ...only[1], 0])) : 0];
@@ -19,7 +19,7 @@ function job(E, J) {
 }
 const viewed = (E, L) => L.map(([T, p, n]) => new T(E.memory.buffer, p >>> 0, n)), indexed = (n, p, k) => [n > 65535 ? Uint32Array : Uint16Array, p, k], bytes = (o) => { o.bytes = o.buffers.reduce((s, b) => s + b.byteLength, 0) + o.indices.byteLength; return o; };
 // the paint bake: { buffers, indices (vehicleLean.js LEAN_ATTRS: every list the programs draw), n, bytes, full, lod: each { at: [first, how many] a program's list (0 plain, 1 to 3 the
-// edge programs), fall: the fallback triangles' own list, source vertices (vehicle.js layout's only), runs: with J.runs, the triangles a range in each of the five }, stats }
+// edge programs), fall: the fallback triangles' own list, source vertices (the layout's only), runs: with J.runs, the triangles a range in each of the five }, stats }
 export function leanBakeK(J) {
   const E = works(), p = E.paint(job(E, J)) >>> 0, b = E.memory.buffer, O = new Int32Array(b, p, 52), S = new Float64Array(b, p + 136, 3), n = O[0], nr = J.ranges.length;
   const lists = (at, run) => ({ at: [0, 1, 2, 3].map((k) => [O[42 + at + k], O[16 + at + k]]), fall: new Uint32Array(b, O[10 + at] >>> 0, O[20 + at]).slice(), runs: run ? [0, 1, 2, 3, 4].map((k) => new Int32Array(b, (run >>> 0) + k * nr * 4, nr).slice()) : null });

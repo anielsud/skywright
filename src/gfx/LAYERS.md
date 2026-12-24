@@ -295,7 +295,7 @@ The game holds no shader text and no renderer state. It says what to draw in two
 - **`onBeforeRender` hooks and `LOD.update`.** Nothing runs them. A layer calls that work (nav lights, plane FX, bridge detail,
   `farLod`, `DetailLOD`) from its `update`.
 - **The sky.** Ported (P5a, `world.sky`, [notes](layers/notes/sky.md)): the fog, clear and envLite colours are the
-  real ones. Up high (space.js, from 5 km) the planet below the horizon is not drawn yet (the sky above it is).
+  real ones. Up high (space.js, from 5 km) the planet is in the dome.
 - **Globals** (sun, fog, sky light, exposure, envLite) are global slots, written once per frame by
   [`layers/frameGlobals.js`](layers/frameGlobals.js) (`frame.globals`, a layer with no drawables). A material reads them
   with `SG_GLOBALS` (`gfx/materials/CONVENTIONS.md` "Global slots"); do not pass frame-wide values per instance.
@@ -374,10 +374,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4), drawn by C++: a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
 
-- [`hangar.md`](layers/notes/hangar.md): `hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`,
-  `hangar.crew` (H1): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
+- [`hangar.md`](layers/notes/hangar.md): `env.root`, `hangar.props`, `hangar.designGroup`, `hangar.stand`, `hangar.crew` (H1), the room drawn by C++
+  (`kern/shed.h`): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
   programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic; the wind
-  tunnel (`tunnel.*`, `tunnel-set`, `tunnel-flow`: ribbons widened and animated in the vertex stage, byte-range buffer updates)
+  tunnel (`tunnel-set`, `tunnel.model`: its smoke traced by `kern/flow.h`, ribbons widened and animated in the vertex stage)
   and `pictures` (an offscreen view and readback for the Vehicles window and the part palette: one renderer per session).
 - [`effects.md`](layers/notes/effects.md): `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.*`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` (P9): the
   inventory of Classic's transient effects, particles from one spawn record moved in the vertex stage, debris records from the
@@ -386,7 +386,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - [`medium-content.md`](layers/notes/medium-content.md): the content above Low (#642 Medium content): the buildings' relief
   (the tier's atlas cells, the normal atlas's light and the rooms baked into the lean layers; relief.js's geometry as core
-  records), `world.towns.signs` (signs.js's meshes through inst_std_low), `world.flora.cover` (the ground cover through
+  records), `world.towns.signs` (kern/signs.h's meshes through inst_std_low), `world.flora.cover` (the ground cover through
   veg_low), material instances destroyed by a layer forgotten by the kit.
 
 - `net.peers` ([`layers/peers.js`](layers/peers.js), #642 readiness): the other players' vehicles, the player's vehicle

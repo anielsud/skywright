@@ -1,5 +1,5 @@
-// The vehicles' physics: planes, helicopters, rockets, cars, bikes and boats, one frame a call (src/flightK.js; what each force is
-// for is said in src/aircraft.js, bike.js, boat.js and drive.js, whose arithmetic this is). A vehicle is flat tables of numbers: its head, parts, lifting
+// The vehicles' physics: planes, helicopters, rockets, cars, bikes and boats, one frame a call (src/flightK.js). Its numbers
+// are made of the design by kern/made.h. A vehicle is flat tables of numbers: its head, parts, lifting
 // strips, wheels, engines, hull points and hull columns. The page writes what it may have changed before a frame and reads all of it
 // after, by the names here (names()): so nothing of a vehicle lives only in here, and any thread's module can step it.
 // What happens on the way (a touch-down, a scrape, a part breaking off) is a list of events in order; a part that breaks off is
@@ -18,11 +18,12 @@ namespace game {
   X(aeroTorque) X(assist) X(liftMult) X(minArea) X(stallSharp) X(sideslipKill) X(gearMult) X(crashMult) X(gLimit) X(thrustTorque) X(propTorque) X(dragMult) X(autoLevel) X(waveMult) X(spaceRCS) X(rocketHigh) \
   X(hasD) X(turnG) X(latMu) X(antiRoll) X(level) X(yawHelp) X(top) X(tc) X(abs) X(drift) X(driftMax) \
   X(bFront) X(bRear) X(bL) X(bCdA) X(bLeanMax) X(bBal) X(bLeanK) X(bTricks) X(bAir) X(bYaw) X(bLean) X(bLeanT) X(bSteer) X(bPitch) X(bTuck) X(bWheelie) X(bStoppie) X(bWheelieT) X(bStoppieT) X(bTrick) X(bSkid) X(bShift) X(bDec) X(bAcc) X(bVg) \
-  X(oT) X(oWave) X(oL) X(oAwp) X(oPlaning) X(oTurn) X(oBank) X(oCH) X(oSteer) X(oWet) X(oFlipT) X(oFn) X(oSpeed) X(oTrim)
+  X(oT) X(oWave) X(oL) X(oAwp) X(oPlaning) X(oTurn) X(oBank) X(oCH) X(oSteer) X(oWet) X(oFlipT) X(oFn) X(oSpeed) X(oTrim) \
+  X(flaps) X(gearDown) X(hasEngine) X(hasRetract) X(hasAB) X(skinK) X(skinC) X(airFx) X(sSpeed) X(sAlt) X(sG) X(sMach) X(sTime) X(sAir) X(sLandings) X(sBest) X(sLost) X(sDist)
 #define PART(X) X(alive) X(core) X(parent) X(mass) X(hp) X(dmg) X(scorched) F3(X, c) F3(X, s) X(R0) X(R1) X(R2) X(R3) X(R4) X(R5) X(R6) X(R7) X(R8) X(s0) X(s1) X(h0) X(h1) X(w0) X(w1) X(eng) X(hasDrag) F3(X, a) X(gear) X(retract) X(limit) X(wing) X(flaps) X(rcs) X(lift) X(liftS) X(overT) X(strain)
 #define SURF(X) F3(X, p) F3(X, n) F3(X, f) F3(X, s) X(area) X(ar) X(cl0) X(delta) X(flap) X(fixed) X(ctrl) X(mixPitch) X(mixRoll) X(mixYaw) X(defl) X(load)
 #define WHEEL(X) F3(X, t) F3(X, d) X(len) X(r) X(steer) X(brake) X(drive) X(flt) X(grip) X(hasL) X(L) X(xo) X(comp) X(contact) X(was) X(spin) X(vf) X(slip) X(spinX) X(locked)
-#define ENGINE(X) X(type) X(part) X(thrust) X(ab) F3(X, p) F3(X, d) X(spool) X(ram) X(electric) X(spinDir) X(idleRpm) X(maxRpm) X(vmax) F3(X, pa) F3(X, ta) F3(X, ra) X(hasRud) F3(X, fw) X(steerMax) X(swivel) X(rudderArea) X(spoolT) X(rpm) X(thrustNow) X(burn) X(burning) X(abOn) X(flamed) X(health) X(bite) X(steer)
+#define ENGINE(X) X(type) X(part) X(thrust) X(ab) F3(X, p) F3(X, d) X(ram) X(electric) X(spinDir) X(idleRpm) X(maxRpm) X(vmax) F3(X, pa) F3(X, ta) F3(X, ra) X(hasRud) F3(X, fw) X(steerMax) X(swivel) X(rudderArea) X(spoolT) X(rpm) X(thrustNow) X(burn) X(burning) X(abOn) X(flamed) X(health) X(bite) X(steer) X(flame) X(core) X(flare)
 #define COLUMN(X) F3(X, b) F3(X, a) X(h) X(dA) X(hasN) F3(X, n) X(side) X(part) X(cp) X(lat) X(wl) X(wx) X(wz) X(wet) X(sub)
 #define WALL(X) X(x) X(z) X(ux) X(uz) X(hl) X(hw) X(y0) X(y1) X(id) X(parts) X(t)
 struct Head { HEAD(D_) }; struct Part { PART(D_) }; struct Surf { SURF(D_) }; struct Wheel { WHEEL(D_) }; struct Eng { ENGINE(D_) }; struct Col { COLUMN(D_) }; struct Wall { WALL(D_) };
@@ -32,11 +33,13 @@ static const double E_PROP = 0, E_JET = 1, E_ROCKET = 2, E_DRIVE = 3, E_ROTOR = 
 struct Vehicle { Head& h; i32 np, ns, nw, ne, nc, nh; Part* P; Surf* S; Wheel* Wh; Eng* En; Col* C; V3* H; Wall* B; i32 nWall; };
 static Vehicle vehicleAt(double* d, const i32* n) { Head* h = (Head*)d; Part* P = (Part*)(h + 1); Surf* S = (Surf*)(P + n[0]); Wheel* W = (Wheel*)(S + n[1]); Eng* E = (Eng*)(W + n[2]); Col* C = (Col*)(E + n[3]); return {*h, n[0], n[1], n[2], n[3], n[4], n[5], P, S, W, E, C, (V3*)(C + n[4]), 0, 0}; }
 
-// ---- events: kind, part and up to 26 numbers; a detach's parts in a list of their own
+// ---- events: kind, part and up to 38 numbers; a detach's parts in a list of their own, and its hull's points in another
 enum { V_TOUCH, V_SPRAY, V_SKID, V_DUST, V_SCRAPE, V_IMPACT, V_LANDING, V_WALL, V_COLLAPSE, V_IGNITION, V_BURNOUT, V_FLAMEOUT, V_STRAIN, V_OVERG, V_DEFORM, V_SCORCH, V_DETACH, V_WRECK, V_UPRIGHT, V_AFLOAT, V_ROCKETSTEER, V_PLANESTEER };
 enum { C_NONE, C_HARD, C_SCRAPE, C_HIT, C_OVERLOAD }; enum { Y_IMPACT, Y_GEAR, Y_OVERLOAD, Y_WRECK };
-struct Ev { double kind, part, a[26]; }; static Ev EV[640]; static i32 nEv, OFF[4096], nOff;
+struct Ev { double kind, part, a[38]; }; static Ev EV[640]; static i32 nEv, OFF[4096], nOff;
 static struct { double why, impact, thr, surf, built; } CAUSE;
+static V3* BITS; static i32 nBits, roomBits;
+static void bit(V3 p) { if (nBits == roomBits) { roomBits = roomBits ? roomBits * 2 : 512; V3* q = (V3*)halloc(roomBits * sizeof(V3)); if (BITS) { memcpy(q, BITS, nBits * sizeof(V3)); hfree(BITS); } BITS = q; } BITS[nBits++] = p; }
 static Ev NOWHERE; static Ev& ev(int kind, int part = -1) { const bool keep = kind >= V_LANDING; if (nEv >= (keep ? 640 : 480)) return NOWHERE; Ev& e = EV[nEv++]; e.kind = kind; e.part = part; return e; }
 static void put(double* a, V3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; }
 static u32 seed = 0x9e3779b9; static double rnd() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed / 4294967296.0; } // (only for which moments make a spark or a splash: never the motion)
@@ -127,11 +130,21 @@ struct Flight {
     h.authPitch = mx[0] > 0.01; h.authRoll = mx[1] > 0.01; h.authYaw = mx[2] > 0.01;
   }
   // ---- damage and break-up
+  // what the parts still on let it do -> how many are on
+  int able() { int n = 0; h.hasRCS = h.hasEngine = 0; for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (!p.alive) continue; n++; if (p.eng >= 0) { h.hasEngine = 1; if (A.En[(int)p.eng].type == E_ROCKET) h.hasRCS = 1; } if (p.rcs) h.hasRCS = 1; } return n; }
+  // parts L in one piece as they come off: its middle, how it flies and tumbles, its mass, whether it burns, its hull's points about its middle (BITS) and how far they reach
+  void piece(Ev& e, const i32* L, int n, bool wreck) {
+    double m = 0, burn = 0; V3 c = {0, 0, 0}; const int b0 = nBits; const V3 down = {0, -1, 0};
+    for (int k = 0; k < n; k++) { const Part& p = A.P[L[k]]; m += p.mass; c = c + at(V(p, c)) * p.mass; for (int i = p.h0; i < p.h1; i++) bit(at(A.H[i])); for (int i = p.w0; i < p.w1; i++) { const Wheel& w = A.Wh[i]; bit(at(V(w, t) + down * (w.len + w.r))); bit(at(V(w, t))); }
+      if (p.eng >= 0) { const Eng& g = A.En[(int)p.eng]; if (g.spoolT > 0.2 || wreck) burn = hi(burn, g.type == E_JET || g.type == E_ROCKET ? 1 : 0.6); } }
+    c = c * (1 / m); if (nBits == b0) bit(c); for (int i = b0; i < nBits; i++) BITS[i] = BITS[i] - c;
+    const double r[6] = {rnd(), rnd(), rnd(), rnd(), rnd(), rnd()}; put(e.a + 24, c); put(e.a + 27, cross(wW, c - x) + v + V3{(r[0] - 0.5) * 3, r[1] * 2, (r[2] - 0.5) * 3}); put(e.a + 30, wW + V3{(r[3] - 0.5) * 4, (r[4] - 0.5) * 4, (r[5] - 0.5) * 4});
+    e.a[33] = m; e.a[34] = wreck ? burn : burn * 0.5; e.a[35] = b0; e.a[36] = nBits - b0; double far = 0.5; for (int i = b0; i < nBits; i++) far = hi(far, len(BITS[i])); e.a[37] = far;
+  }
   void detach(const i32* L, int n, int why) {
     Ev& e = ev(V_DETACH, n ? L[0] : -1); e.a[0] = why; e.a[1] = nOff; int m = 0; for (int k = 0; k < n && nOff < 4096; k++) if (A.P[L[k]].alive) { A.P[L[k]].alive = 0; OFF[nOff++] = L[k]; m++; }
-    if (!m) { if (&e != &NOWHERE) nEv--; return; } e.a[2] = m; put(e.a + 3, x); e.a[6] = q.x; e.a[7] = q.y; e.a[8] = q.z; e.a[9] = q.w; put(e.a + 10, v); put(e.a + 13, wW); put(e.a + 16, com); memcpy(e.a + 19, &CAUSE, 40);
-    int left = 0; h.hasRCS = 0; for (int i = 0; i < A.np; i++) if (A.P[i].alive) { left++; if (A.P[i].eng >= 0 && A.En[(int)A.P[i].eng].type == E_ROCKET) h.hasRCS = 1; if (A.P[i].rcs) h.hasRCS = 1; }
-    boxed = false; if (!left) { h.dead = 1; return; } balance(false); if (h.mass < h.initialMass * 0.35 || !A.P[0].alive) h.wrecked = 1;
+    if (!m) { if (&e != &NOWHERE) nEv--; return; } e.a[2] = m; put(e.a + 3, x); e.a[6] = q.x; e.a[7] = q.y; e.a[8] = q.z; e.a[9] = q.w; put(e.a + 10, v); put(e.a + 13, wW); put(e.a + 16, com); memcpy(e.a + 19, &CAUSE, 40); piece(e, OFF + (int)e.a[1], m, why == Y_WRECK); h.sLost += m;
+    const int left = able(); boxed = false; if (!left) { h.dead = 1; return; } balance(false); if (h.mass < h.initialMass * 0.35 || !A.P[0].alive) h.wrecked = 1;
   }
   void breakPart(int i, int why) {
     if (!A.P[i].alive) return; i32* L = (i32*)__builtin_alloca(A.np * 4 + 4); int n = 0;
@@ -177,7 +190,7 @@ struct Flight {
   // ---- helicopters
   void rotors(double dt, double rho, V3& F, V3& T) {
     const double run = h.throttle > 0.02 || !h.onGround ? 1 : 0; double maxT = 0; int nM = 0, nT = 0;
-    for (int i = 0; i < A.ne; i++) { Eng& e = A.En[i]; const Part& p = A.P[(int)e.part]; if (!p.alive) continue; if (e.type == E_TAIL) nT++; if (e.type != E_ROTOR) continue; nM++; e.spoolT += (run - e.spoolT) * lo(1, dt / e.spool); e.health = (1 - clampd(p.dmg / p.hp, 0, 1) * 0.7) * (p.dmg > p.hp * 0.75 ? 0.3 : 1); maxT += e.thrust * e.spoolT * e.health * (rho / 1.225); }
+    for (int i = 0; i < A.ne; i++) { Eng& e = A.En[i]; const Part& p = A.P[(int)e.part]; if (!p.alive) continue; if (e.type == E_TAIL) nT++; if (e.type != E_ROTOR) continue; nM++; e.spoolT = run; e.health = (1 - clampd(p.dmg / p.hp, 0, 1) * 0.7) * (p.dmg > p.hp * 0.75 ? 0.3 : 1); maxT += e.thrust * e.spoolT * e.health * (rho / 1.225); }
     double total = maxT * h.throttle; if (h.assist > 0) total = h.throttle < 0.02 && h.onGround ? 0 : h.mass * (GR + 1.6 * ((h.throttle - 0.5) * 2 * 7 - v.y)) / hi(0.5, rot(UP, q).y);
     total = clampd(total, 0, maxT); h.collective = maxT > 0 ? total / maxT : 0; double twist = 0, spool = 0, mast = 0;
     for (int i = 0; i < A.ne; i++) { Eng& e = A.En[i]; if (e.type != E_ROTOR || !A.P[(int)e.part].alive) continue; const double th = total * (maxT > 0 ? e.thrust * e.spoolT * e.health * (rho / 1.225) / maxT : 0); e.thrustNow = th; e.rpm = mix(e.idleRpm, e.maxRpm, e.spoolT * (0.75 + 0.25 * h.collective));
@@ -208,7 +221,7 @@ struct Flight {
     }
   }
 
-  // ---- bikes: the rider (bike.js)
+  // ---- bikes: the rider
   struct Pivot { double Ieff, grav; };
   Pivot pivot(int k, V3 fwd) const { const Wheel& W = A.Wh[k]; V3 p = at(V(W, t)) + rot({0, -1, 0}, q) * (W.len - W.comp); p.y -= W.r; const V3 a = x - p; return {I.m[0] + h.mass * dot(a, a), h.mass * GR * dot(a, unit(V3{fwd.x, 0, fwd.z}))}; }
   void bikeAssist(V3& F, V3& T, double dt) {
@@ -243,7 +256,7 @@ struct Flight {
     h.bTuck = smooth(16, 30, spd) * (h.throttle > 0.3 ? 1 : 0.6); if (h.reversing && h.driveF < 0) h.driveF *= 0.35 * clampd(1 - hi(0, -vg) / 2.2, 0, 1); const double az = rot(v, qi).z; F.z -= 0.5 * h.rho * h.bCdA * (1 - 0.25 * h.bTuck) * az * ab(az);
   }
 
-  // ---- boats: the water (boat.js)
+  // ---- boats: the water
   double wave(double X, double Z) const { return h.oWave ? h.oWave * (0.62 * fsin(0.19 * X + 0.12 * Z - 1.25 * h.oT) + 0.38 * fsin(-0.09 * X + 0.23 * Z - 1.6 * h.oT + 1.3)) : 0; }
   void boatFrame(double dt) { h.oT += dt; for (int k = 0; k < A.nc; k++) { Col& c = A.C[k]; if (!A.P[(int)c.part].alive) { c.wl = NONE_H; continue; } const V3 p = at(V(c, b)); c.wx = p.x; c.wz = p.z; const At g = envGround(p.x, p.z, p.y); c.wl = g.type == T_WATER ? g.h : NONE_H; } }
   double waterAt(V3 p) const { double best = NONE_H, bd = INF; for (int k = 0; k < A.nc; k++) { const Col& c = A.C[k]; if (c.wl != c.wl) continue; const double dx = c.wx - p.x, dz = c.wz - p.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = c.wl; } } return best + wave(p.x, p.z); }
@@ -326,7 +339,7 @@ struct Flight {
     if (nSl) for (int i = 0; i < A.np; i++) if (HT[i].sord >= 0) { CAUSE = {C_SCRAPE, HT[i].slide, 0, 0, 0}; damage(i, HT[i].slide * dt * 2.5 / h.crashMult / (A.P[i].core ? 3 : 1)); } CAUSE = {}; if (inWater) { v = v * (1 - 0.9 * dt); wW = wW * (1 - 1.5 * dt); }
     if (nHit) for (int i = 0; i < A.np; i++) if (HT[i].ord >= 0) { const Pt& o = HT[i]; Ev& d = ev(V_DEFORM, i); put(d.a, rot(o.pt - x, inv(q)) + com); put(d.a + 3, rot(o.n, inv(q))); d.a[6] = lo(0.5, (o.impact - o.thr * 0.4) * 0.025); if (o.impact > o.thr) { const double k = o.impact - o.thr; CAUSE = {C_HIT, o.impact, o.thr, (double)o.surf, (double)o.built}; damage(i, k * k * 22 / (A.P[i].core ? 3 : 1)); Ev& e = ev(V_IMPACT, i); put(e.a, o.pt); e.a[3] = o.impact; e.a[4] = o.surf; } } CAUSE = {};
     if (sPen > 0.3) h.deepPens++; h.maxPen = hi(h.maxPen, hi(sPen, maxPen)); if (maxPen > 0) x.y += lo(maxPen, 0.5) * 0.3; if (sPen > 0) x = x + push * (lo(sPen, 0.5) * 0.3); h.hasStunt = nStunt > 0; if (nStunt) V(h, stunt) = unit(sN);
-    const bool was = h.onGround; h.onGround = anyWheel || maxPen > 0 || sPen > 0; if (anyWheel && !was && h.airTimeNow > 3) ev(V_LANDING).a[0] = -v.y; if (h.onGround) h.airTimeNow = 0;
+    const bool was = h.onGround; h.onGround = anyWheel || maxPen > 0 || sPen > 0; if (anyWheel && !was && h.airTimeNow > 3) { ev(V_LANDING).a[0] = -v.y; h.sLandings++; if (!(h.sBest <= -v.y)) h.sBest = -v.y; } if (h.onGround) h.airTimeNow = 0;
   }
   // ---- buildings: the whole box against each of theirs nearby (aircraft.js wallContacts)
   void makeBox() {
@@ -367,7 +380,7 @@ struct Flight {
         h.driveF += rev > 0 ? -e.thrust * 0.5 * e.spoolT * hi(0, 1 - a * a) * d : e.thrust * e.spoolT * hi(0, 1 - b * b) * d; if (gas < 0.05 && rev < 0.05) h.driveF -= cl1(vg / 1.5) * m * GR * 0.14 * (1 - hi(gas, rev) * 20) / hi(1, h.motorCount); e.thrustNow = 0; e.rpm = mix(e.idleRpm, e.maxRpm, hi(e.spoolT * 0.6, clampd(ab(fs) / e.vmax, 0, 1))); continue;
       }
       double target = h.throttle; if (ty == E_ROCKET) { if (e.burning) burning = true; if (!e.burning && h.throttle > 0.5 && e.burn > 0) { e.burning = 1; ev(V_IGNITION, pi); } target = e.burning ? 1 : 0; if (e.burning) { e.burn -= dt; if (e.burn <= 0) { e.burning = 0; ev(V_BURNOUT, pi); } } }
-      const double spool = ty == E_JET ? (e.spool ? e.spool : 3) : ty == E_ROCKET ? 0.15 : e.electric ? 0.1 : e.spool ? e.spool : 0.5; e.spoolT += (target - e.spoolT) * lo(1, dt / (spool * 0.5)); double th = 0;
+      const double spool = ty == E_JET ? 3 : ty == E_ROCKET ? 0.15 : e.electric ? 0.1 : 0.5; e.spoolT += (target - e.spoolT) * lo(1, dt / (spool * 0.5)); double th = 0;
       if (ty == E_PROP) th = e.thrust * e.spoolT * hi(0, 1 - fpow(hi(0, fs) / e.vmax, 1.6)) * smooth(0.03, 0.25, rho);
       else if (ty == E_JET) {
         th = e.thrust * (0.04 + 0.96 * e.spoolT) * (1 + 0.25 * lo(1, fs / 300)); e.abOn = e.ab && h.throttle > 0.95 && e.spoolT > 0.9; if (e.abOn) th += e.ab - e.thrust; if (e.ram) th *= ramThrust(mach); else if (e.ab) th *= 1 + 0.9 * clampd((mach - 0.8) / 1.2, 0, 1);
@@ -395,6 +408,21 @@ struct Flight {
     }
   }
   void upright() { V3 f = rot({0, 0, -1}, q); q = turnAbout(UP, jatan2(-f.x, -f.z)); v = w = wW = {0, 0, 0}; }
+  // what the air and the time do to it, a frame at a time (another player's too, whose motion comes from elsewhere). spawn: the ground's height where it set off
+  void age(double dt, double spawn) {
+    const double y = x.y, warm = airTemp(y); h.mach = h.airspeed / speedOfSound(y); if (!(ab(h.mach) < INF)) h.mach = 0; h.sMach = hi(h.sMach, h.mach);
+    // air hitting the skin is squeezed and heats it towards T (1 + 0.2 M^2), with a lag; only where there's air to squeeze: all of it below ~42 km, fading out towards space (a re-entry glows at 40-60 km)
+    const double rho = airDensity(y), T = warm * (1 + 0.2 * h.mach * h.mach * lo(1, sq(rho / 0.003))); h.rho = rho; h.airFx = smooth(1e-5, 5e-4, rho);
+    if (!(h.skinK > 0)) h.skinK = warm; h.skinK += (T - h.skinK) * (1 - fexp(-dt / (T > h.skinK ? 6 : 12))); h.skinC = h.skinK - 273.15;
+    const double s = len(v); h.sSpeed = hi(h.sSpeed, s); h.sAlt = hi(h.sAlt, y - spawn); if (!h.onGround) { h.sAir += dt; h.airTimeNow += dt; } h.sG = hi(h.sG, ab(h.g)); h.sDist += s * dt; h.gearT += clampd((h.gearDown ? 1 : 0) - h.gearT, -dt / 3, dt / 3);
+    const double k = lo(1, dt * 10); for (int i = 0; i < A.ne; i++) { Eng& e = A.En[i]; if (e.type != E_ROCKET && !e.ab) continue; const double f = (e.type == E_ROCKET ? e.burning : e.abOn) * (0.85 + rnd() * 0.3); e.flame = mix(e.flame, f * 0.75, k); e.core = mix(e.core, f * 0.9, k); e.flare = f; } // (how bright its flame is, the flame's core, and how it flickers now)
+  }
+  // another player's: its surfaces and engines as its controls have them, with nothing of the air (its motion comes from them). rocket: its rockets are lit
+  void mimic(double dt, bool rocket) {
+    for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (p.alive) for (int k = p.s0; k < p.s1; k++) { Surf& s = A.S[k]; s.defl = cl1(h.pitch * s.mixPitch + h.roll * s.mixRoll + h.yaw * s.mixYaw) * 0.38 + (s.flap && p.flaps ? h.flapDefl : 0); } }
+    for (int i = 0; i < A.ne; i++) { Eng& e = A.En[i]; if (!A.P[(int)e.part].alive) continue; const bool jet = e.type == E_JET, burns = e.type == E_ROCKET; e.spoolT += ((burns ? rocket : h.throttle) - e.spoolT) * lo(1, dt / ((jet ? 3 : burns ? 0.15 : e.electric ? 0.1 : 0.5) * 0.5));
+      e.burning = burns && rocket; e.abOn = jet && e.ab && h.throttle > 0.95 && e.spoolT > 0.9; e.rpm = e.type == E_PROP ? (h.throttle <= 0.001 && e.spoolT < 0.01 ? 0 : mix(e.idleRpm, e.maxRpm, e.spoolT)) : e.spoolT; }
+  }
   void step(double dtF) {
     const double qd = 0.5 * airDensity(x.y) * dot(v, v), hz = 240 * clampd(sq(qd / 150000), 1, 4); const int n = hi(1, __builtin_ceil(dtF * hz)); const double dt = dtF / n; const V3 v0 = v, x0 = x; const Qt q0 = q; h.cePitch = h.pitch; h.ceRoll = h.roll; h.ceYaw = h.yaw;
     if (h.isRocket) rocketControls(dtF); if (h.isBoat) boatFrame(dtF); for (int i = 0; i < n && !h.dead; i++) substep(dt);

@@ -81,20 +81,6 @@ export class Site {
   // a heading (the flight model's: 0 = -z, -pi/2 = +x) of the park frame's +x (dir 1) or -x (dir -1)
   heading(dir = 1) { return this.yaw + (dir > 0 ? -Math.PI / 2 : Math.PI / 2); }
 
-  // ---- boost pads ----
-  // the boost pads under a car on the ground: push or hold it back (messages for the HUD into msgs)
-  boostPads(ac, dt, fwd, msgs) {
-    for (const b of this.boosts) {
-      const d = ac.x.clone().sub(b.a), s = d.dot(b.t), l = d.dot(b.r);
-      if (s < 0 || s > b.L || Math.abs(l) > b.w || Math.abs(d.y) > 3) continue;
-      const v = ac.v.dot(fwd);
-      if (fwd.dot(b.t) < 0.7) continue;
-      if (b.add) { if (v < b.target) { ac.v.addScaledVector(fwd, Math.min(b.target - v, b.add * dt)); if (!b.glow || b.glow < 0.2) msgs.push({ center: b.msg }); b.glow = 1; } continue; } // (a steady push on top of your own speed, up to a ceiling: the faster you come in, the faster you go out)
-      if (v < b.target && !b.rumble) { ac.v.addScaledVector(fwd, Math.min(b.target - v, b.push * dt)); if (!b.glow || b.glow < 0.2) msgs.push({ center: b.msg }); b.glow = 1; }
-      else if (b.cap && v > b.target + (b.exact ? 0 : 1)) ac.v.addScaledVector(fwd, -Math.min(v - b.target - (b.exact ? 0 : 1), (b.exact ? 30 : 12) * dt)); // too fast for what's next: it holds you back
-    }
-  }
-
   // ---- meshes ----
   // the model's meshes, one for each material; ground: a shape of the game's own that goes in with the earth (the pad: stuntPark.js)
   buildMeshes(world, mats, name, ground = null) {
@@ -113,7 +99,6 @@ export class Site {
   update(night, cam, dt) {
     if (this.meshes.pool) this.meshes.pool.visible = night;
     if (cam) this.group.visible = Math.hypot(cam.x - this.O.x, cam.z - this.O.z) < this.hideAt;
-    for (const b of this.boosts) b.glow = (b.glow || 0) * Math.exp(-dt * 3);
   }
   dispose() { for (const m of Object.values(this.meshes || {})) m.geometry.dispose(); }
 }

@@ -27,6 +27,10 @@
 #include "air.h"
 #include "airfield.h"
 #include "bench.h"
+#include "made.h"
+#include "parks.h"
+#include "play.h"
+#include "cameras.h"
 // what bakes a vehicle's paint and thins its corners, for those drawn here (things.h): the works' own code, nothing of it for the page to call
 #pragma push_macro("EX")
 #undef EX
@@ -40,6 +44,11 @@ namespace thinning {
 #pragma pop_macro("EX")
 #include "build/coats.h"
 #include "things.h"
+#include "waters.h"
+#include "tracks.h"
+#include "flash.h"
+#include "shed.h"
+#include "nightlamps.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -67,20 +76,32 @@ EX(under) void under(double x, double y, double z, double dx, double dy, double 
 EX(names) const char* names() { return NAMES; }
 // the world a vehicle is in: d: the wind's base and gust, then thermals; ground, wind: 1 the page answers; shapes: its structures count
 EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; EN.ground = ground; EN.wind = wind; EN.shapes = shapes; }
-// what happened in the last call: nEv events (28 numbers each), and the parts of each piece that came off
+// what happened in the last call: nEv events (40 numbers each), and the parts of each piece that came off
 EX(events) Ev* events() { return EV; }
 EX(offs) i32* offs() { return OFF; }
-static void fresh() { nEv = nOff = 0; CAUSE = {}; }
-EX(balance) void balance(double* d, const i32* n, int first) { Vehicle A = vehicleAt(d, n); Flight(A).balance(first); }
-EX(step) int step(double* d, const i32* n, double dt, Wall* B, int nWall) { fresh(); Vehicle A = vehicleAt(d, n); A.B = B; A.nWall = nWall; Flight(A).step(dt); return nEv; }
-EX(substep) int substep(double* d, const i32* n, double dt) { fresh(); Vehicle A = vehicleAt(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
-EX(damage) int damage(double* d, const i32* n, int part, double amount) { fresh(); Vehicle A = vehicleAt(d, n); Flight(A).damage(part, amount); return nEv; }
-EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { fresh(); Vehicle A = vehicleAt(d, n); Flight(A).breakPart(part, why); return nEv; }
-EX(settle) int settle(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return Flight(A).settle(); }
+EX(bits) V3* bits() { return BITS; }
+// a design's block (made.h): its six counts, how long it is, then the block, then which part of the design each of its is. mode: 0 Arcade, 1 Pilot, 2 Simulator
+// what each part is, given once (after benchFacts); points: all their hulls' points
+EX(madeGists) int madeGists(const double* g, int n, const double* p, int np) { double* a = (double*)halloc(n * sizeof(made::Gist)), *b = (double*)halloc(np * 24 + 8); memcpy(a, g, n * sizeof(made::Gist)); memcpy(b, p, np * 24); made::GISTS = (const made::Gist*)a; made::POINTS = (const V3*)b; return sizeof(made::Gist) / 8; }
+EX(made) made::Made* madeOf(const bench::Part* p, int n, int mode) { return made::made(p, n, mode); }
+EX(real) void real(double* d, const i32* n, int mode) { made::real(vehicleAt(d, n).h, mode); }
+EX(spawn) void spawn(double* d, const i32* n, double x, double z, double heading, double pitch, int air, double y, double speed) { Vehicle A = vehicleAt(d, n); made::spawn(A, x, z, heading, pitch, air, y, speed); }
+EX(rest) void rest(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); made::rest(A); }
+EX(mend) int mend(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return made::mend(A); }
+EX(mimic) void mimic(double* d, const i32* n, double dt, int rocket, double spawn) { Vehicle A = fresh(d, n); Flight F(A); F.mimic(dt, rocket); F.age(dt, spawn); }
+// the box of each part (none: infinite), six numbers; tyres: its wheels too
+EX(partBoxes) V3* partBoxes(double* d, const i32* n, int tyres) { /* (no areset: a body falling on it may be asking, its own numbers in there) */ Vehicle A = vehicleAt(d, n); V3* o = anew<V3>(A.np * 2 + 1); for (int k = 0; k < A.np; k++) made::boxOf(A, k, tyres, o[k * 2], o[k * 2 + 1]); return o; }
+// a frame flown, and aged by it
+EX(step) int step(double* d, const i32* n, double dt, Wall* B, int nWall, double spawn) { Vehicle A = fresh(d, n); A.B = B; A.nWall = nWall; Flight F(A); F.step(dt); A.h.sTime += dt; if (!A.h.dead) F.age(dt, spawn); return nEv; }
+EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
+EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return nEv; }
+EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
 EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
 EX(aeroAt) double* aeroAt(double* d, const i32* n, double x, double y, double z, double alt, double* probe) {
-  Vehicle A = vehicleAt(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
+  Vehicle A = fresh(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
 }
+// the air at a height: its density, or the speed of sound
+EX(airAt) double airAt(double h, int sound) { return sound ? speedOfSound(h) : airDensity(h); }
 EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 
 // ---- the street traffic and the birds (traffic.h). tnames: a car's and a model's fields
@@ -122,7 +143,7 @@ EX(trDraw) void trDraw(Street* S, const double* planes) { S->draw(planes); }
 EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
 EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w) { if (d) { Vehicle A = vehicleAt(d, n); S->contacts(&A, id, w); } else S->contacts(0, 0, w); }
 // birds within r of a point: struck (their places left in to)
-EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { int n = 0; const V3 p = {x, y, z}; for (int k = 0; k < S->nF; k++) { Flock& f = S->F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = S->B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; put(to + n++ * 3, b.p); } } } return n; }
+EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { return S->strike({x, y, z}, r, to); }
 
 // ---- people (people.h). A crowd: L its looks (Looks), hot spots x, z, r, v each (n[0]) then the footways' (n[1]), clothes' colours (n[2..5]); n[6], n[7]: the
 // kinds of ground walked on, a pavement's and a footway's (bits)
@@ -351,16 +372,13 @@ EX(hzSpanN) int hzSpanN(City* c) { return c->far->span.n; }
 EX(hzMake) void hzMake(City* c) { c->farMake(); }
 // ---- the air of a frame, and what reads it (air.h). anames: its numbers in and out, "name:how many"; airOut 0: the numbers made, 1: the white balance, 2: the records
 EX(anames) const char* anames() { return ANAMES; }
-EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); return a; }
+EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); static const double SKYS[29] = {0.55, 0.67, 0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.35, 0.7, 0.75, 0.69, 0.7, -0.15, -0.14, -0.135, 0.09, 0.085, 0.082, 0, 0, 0, 0.125, 0}; memcpy(a->in.ringA, SKYS, sizeof SKYS); return a; } // (the sky's curves till its table has been read: skies.h SkyTable)
 EX(airIn) double* airIn(Air* a) { return (double*)&a->in; }
 EX(airWb) double* airWb(Air* a) { return a->wb; }
 EX(airStep) int airStep(Air* a) { a->step(); return a->up; } // (0: the sky from the ground, 1: from high up, 2: and the land melting into the planet)
 EX(airBegin) void airBegin(Air* a) { a->t.clear(); }
 EX(airSlots) void airSlots(Air* a, int fresh) { if (fresh) a->told = 0; a->globals(); }
 EX(airTape) const u32* airTape(Air* a) { O[0] = a->t.n; O[1] = a->t.count; return a->t.w; }
-EX(lookNew) Look* lookNew(int mi, const Ent* e, int n, int own) { return newLook((u32)mi, e, n, own); }
-EX(lookOwn) float* lookOwn(Look* l) { return l->own; }
-EX(lookSend) void lookSend(Air* a, Look* l) { l->send(a->t, (const float*)&a->o); }
 
 // ---- the airport and what goes about round it, drawn (things.h). what: which; d: its thing's place, the area's middle and distance, the beacon's two colours; which: a rig's number, the rabbit's rows; across: how many a row
 EX(thingsNew) Things* thingsNew(int what, int which, int across, const double* d) {
@@ -376,9 +394,25 @@ EX(thingsForm) void thingsForm(Things* t, int item, int form) { t->items.p[item]
 EX(thingsMesh) int thingsMesh(Things* t, int skin, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const void* ix, const float* box, const float* at, double r) {
   Lists s = {n[0], pos, nor, uv, col, ix, n[1], n[2], *(const Box*)box}; return r < 0 ? t->single(skin, s, at, n[3]) : t->many(skin, t->plainMesh(s), 0, 0xffffffffu, r);
 }
+// a structure's mesh (Things::built). n: vertices, corners, bytes a corner, what more it has, triangles or lines
+EX(thingsBuilt) int thingsBuilt(Things* t, int skin, const i32* n, const float* pos, const float* nor, const void* more, const void* ix, const float* at, const Ways* w) { return t->built(skin, {n[0], pos, nor, 0, 0, ix, n[1], n[2], {}}, more, n[3], n[4], at, *w); }
+// a shape many things share: positions and normals; then the places it stands at
+EX(thingsShape) u32 thingsShape(Things* t, const i32* n, const float* pos, const float* nor, const void* ix, const float* box) { static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{pos, (u32)n[0] * 12}, {nor, (u32)n[0] * 12}}; return t->mesh(n[0], A, 2, B, 2, ix, n[1], *(const Box*)box, n[2]); }
+EX(thingsPosts) int thingsPosts(Things* t, int skin, u32 shape, int n, const float* P, double block, const double* far) { return t->posts(skin, shape, n, P, block, far); }
+EX(thingsSpan) int thingsSpan(Things* t, int skin, int n, const u32* B, const float* own, const float* at, const float* round, const Span* s) { const void* L[5]; for (int k = 0; k < 5; k++) L[k] = (const void*)(uptr)B[k]; return t->span(skin, n, L, own, at, round, *s); }
+EX(thingsReach) void thingsReach(Things* t, int n, const double* d) { t->nReach = n; memcpy(t->reach, d, n * 16); }
+// runs of one mesh, a shape each: k of them (from, count)
+EX(thingsRuns) void thingsRuns(Things* t, const i32* skin, int k, const i32* run, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const void* ix, const float* box) { const u32 m = t->plainMesh({n[0], pos, nor, uv, col, ix, n[1], n[2], *(const Box*)box}); for (int i = 0; i < k; i++) t->many(skin[i], m, (u32)run[i * 2], (u32)run[i * 2 + 1], 0); }
+// the burnt hollows' ball
+EX(thingsHollow) int thingsHollow(Things* t, int skin, u32 shape) { const u32 i = t->wearing(skin); Kit::How h; h.cast = true; h.cull = false; const u32 d = t->draw(shape, i, h); const int k = t->add(MANY, shape, d, UNIT); Many& q = t->items.p[k].many; q.mi = i; q.d = d; return k; }
+EX(thingsRank) void thingsRank(Things* t, int item, int k) { t->rank(t->items.p[item].d, build::THROUGH, k); }
+EX(thingsBand) void thingsBand(Things* t, int item, const float* box, double near, double far) { t->band(item, box, near, far); }
+EX(thingsDrop) void thingsDrop(Things* t, int item) { t->drop(item); }
+EX(thingsPut) void thingsPut(Things* t, int n, const i32* item, const float* M) { for (int k = 0; k < n; k++) memcpy(t->items.p[item[k]].home, M + k * 16, 64); }
+EX(thingsCount) int thingsCount(Things* t, int item) { const Item& q = t->items.p[item]; return Kit::up(q.d) ? q.many.n : 0; }
 EX(thingsShapes) void thingsShapes(Things* t, int skin, int k, const i32* n, const float* pos, const float* nor, const float* uv, const u32* ix) { t->shapes(skin, k, n, pos, nor, uv, ix); }
 EX(thingsBuilding) int thingsBuilding(Things* t, int skin, const i32* n, const float* pos, const i8* nor, const float* uv, const u8* col, const u8* atl, const u8* dmg, const void* ix, const float* box, const float* at) { return t->building(skin, {n[0], pos, 0, uv, 0, ix, n[1], n[2], *(const Box*)box}, nor, col, atl, dmg, at); }
-EX(thingsPoints) int thingsPoints(Things* t, int skin, int n, const float* pos, const float* col, const void* ix, int ni, const float* at) { return t->points(skin, n, pos, col, ix, ni, at); }
+EX(thingsPoints) int thingsPoints(Things* t, int skin, int n, const float* pos, const float* col, const void* ix, int ni, const float* at, const float* round) { return t->points(skin, n, pos, col, ix, ni, at, round); }
 // a vehicle's paint (src/paints.js record), what is laid over it: did, its scheme's mask or its relief, its scheme's number; a scheme: its layers' numbers there and here, its art's picture
 EX(thingsCoat) int thingsCoat(Things* t, const double* d, const i32* w, int did, int mask, int relief, int scheme) { build::Coat c; memset(&c, 0, sizeof c); memcpy(&c, d, 24 * 8); memcpy(&c.type, w, 20 * 4); c.did = did; c.mask = mask; if (relief >= 0) c.relief = relief; c.livery = scheme; t->coats.push(c); return t->coats.n - 1; }
 EX(thingsScheme) int thingsScheme(Things* t, u32 data, int art, int flip, int n, const float* lay) { build::Livery S = {}; S.data = data; S.pic = art; S.flip = flip; S.n = n; S.lay = (float*)halloc(n * 96 + 16); memcpy(S.lay, lay, n * 96); t->schemes.push(S); return t->schemes.n - 1; }
@@ -387,6 +421,8 @@ EX(thingsRows) void thingsRows(Things* t, int n, const float* M) { t->rowsOf(n, 
 // n: its corners' bytes, its ranges, whether it's posed as a whole; A: its lists (vehicle.cpp Attr); boxes: a range's own each, or 0; round: a box round it all, or 0; err: thinned that much for further off
 EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const void* A, const void* ix, const void* R, const double* M, const float* boxes, const float* round, double err, const float* at) { return t->vehicle(coat, (const painting::Attr*)A, ix, n[0], (const painting::Range*)R, n[1], M, boxes, (const Box*)round, err, n[2], at); }
 EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float* col, const float* lam) { t->strung(n, pos, col, lam); }
+// a shape's places, where they never change: n matrices; rank: its place among what's seen through
+EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
 EX(thingsFrame) void thingsFrame(Things* t, const Now* f) { t->frame(*f); }
 
 }

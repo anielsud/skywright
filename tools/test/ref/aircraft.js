@@ -1,14 +1,15 @@
 // Runtime aircraft: rigid-body flight model built from parts, ground contact, damage & break-up.
 import * as THREE from 'three';
 import { PARTS, partInfo } from '../../../src/parts.js';
-import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn } from '../../../src/design.js';
+import { partMatrix, partScale, thrustScale, partPower, partBurn } from '../../../src/design.js';
+import { partMass, partHp, scaleSurface, linScale } from './scale.js';
 import { subtree, isRocketDesign, onRoadWheels } from './bench.js';
 import { M } from '../../../src/materials.js';
 import { clamp, lerp } from '../../../src/noise.js';
 import { groundUnder, groundAtPoint } from './collide.js';
 import { detectBike, bikeSteer, bikeAssist } from './bike.js';
 import { detectBoat, boatFrame, boatForces, boatRecover, settleBoat, boatVisuals } from './boat.js';
-import { driveMode } from '../../../src/drive.js';
+import { driveMode } from './drive.js';
 
 // spaceRCS: every plane can turn in space (no RCS part needed). rocketHigh: rockets push up to 1 + rocketHigh times harder
 // in the thin air above ~10 km (a generous shove towards space). Nothing changes lower down.

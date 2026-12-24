@@ -29,9 +29,9 @@ struct Box { float c[3], h[3]; }; // (centre, half size)
 static inline Box boxOf(const float* lo_hi) { Box b; for (int k = 0; k < 3; k++) { b.c[k] = (lo_hi[k] + lo_hi[k + 3]) / 2; b.h[k] = (lo_hi[k + 3] - lo_hi[k]) / 2; } return b; }
 // samplers: how a texture is read (the bits as skygfx.h has them; aniso: its log2)
 enum { NEAREST = 0, LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; static constexpr u32 aniso(int log2) { return (u32)log2 << 10; }
-enum { RGBA8 = 1, SRGBA8 = 2, RGBA16F = 3, RGBA32F = 4, DEPTH24 = 9 }; enum { ON_TARGET = 1 };
+enum { RGBA8 = 1, SRGBA8 = 2, RGBA16F = 3, RGBA32F = 4, R8 = 5, DEPTH24 = 9, R16F = 10 }; enum { ON_TARGET = 1 };
 enum { CULL = 1, CAST = 2, HIDDEN = 8 };
-enum { IN_VIEW = 1, NEAR_FIRST = 2, WITHIN_FAR = 4 }; // (a drawable's box: Kit::box)
+enum { IN_VIEW = 1, NEAR_FIRST = 2, WITHIN_FAR = 4, FROM_NEAR = 8 }; // (a drawable's box: Kit::box)
 enum { P_CULL = 1, P_FAR = 2, WITHIN = 4, BEYOND = 8, P_LEVELS = 16 }; // (its pieces: Kit::parts. WITHIN, BEYOND: drawn only this near, or only further off)
 struct Stretch { u32 from, count; float box[6]; }; // (a run of a mesh's indices and its box: low corner, high corner; with P_LEVELS its level in the top two bits of count)
 static const float UNIT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -115,6 +115,7 @@ struct Kit {
   static void cast(u32 draw, bool on) { u32* p = PEN.t.rec(R_CASTS, 3); p[0] = 1; p[1] = draw; p[2] = on ? CAST : 0; }
   // its box in the world (low corner, high corner): culled by it (IN_VIEW, and past `far` m: WITHIN_FAR), ranked by how near it is (NEAR_FIRST)
   static void box(u32 draw, const float* b, u32 flags, float far = 0) { const bool f = flags & WITHIN_FAR; u32* p = PEN.t.rec(R_BOX, f ? 9 : 8); p[0] = draw; p[1] = flags; memcpy(p + 2, b, 24); if (f) memcpy(p + 8, &far, 4); }
+  static void band(u32 draw, const float* b, float far, float near) { if (near <= 0) { within(draw, b, far); return; } u32* p = PEN.t.rec(R_BOX, 10); p[0] = draw; p[1] = IN_VIEW | FROM_NEAR | (far > 0 ? WITHIN_FAR : 0); memcpy(p + 2, b, 24); p[8] = p[9] = 0; if (far > 0) memcpy(p + 8, &far, 4); memcpy(p + 9, &near, 4); } // (and left out nearer than near m)
   static void within(u32 draw, const float* b, float far = 0) { box(draw, b, far > 0 ? IN_VIEW | WITHIN_FAR : IN_VIEW, far); } // (left out while out of view, or more than far m off; 0: however far)
   // its triangles in n pieces, in the order of its indices, a box each: on their own within `near` m of its box, or what is in view of them (P_CULL), or both (P_FAR), or only those
   // WITHIN or BEYOND near m; pieces up to gap triangles apart drawn as one; levels: the distance theirs change at (P_LEVELS). Where to write them: before the next record
@@ -126,8 +127,8 @@ struct Kit {
   // ---- sets of instances: `texels` x 4 numbers a record, read by the material through its parameter pid
   u32 set(u32 draw, int cap, int texels, int pid, int count, const Box& b) { const u32 id = own(SET); u32* p = PEN.t.rec(R_SET, 13); p[0] = id; p[1] = draw; p[2] = (u32)cap; p[3] = (u32)texels; p[4] = 0; p[5] = (u32)pid; p[6] = (u32)count; memcpy(p + 7, &b, 24); n[N_SETS]++; if (cap > n[N_MOST]) n[N_MOST] = cap; return id; }
   void records(u32 set, int first, int count, int texels, const float* d) { if (!count) return; const u32 bytes = (u32)(count * texels) * 16; u32* p = PEN.with(R_SET_DATA, 3, d, bytes); p[0] = set; p[1] = (u32)first; p[2] = (u32)count; n[B_SET] += bytes; }
-  // runs of a set's records with a box each (8 words: first, count, low corner, high corner): what is in view of them drawn. Before its records: the renderer keeps them from here on
-  static void blocks(u32 set, const void* b, int nb) { u32* p = PEN.with(R_SET_BLOCKS, 4, b, (u32)nb * 32); p[0] = set; p[1] = (u32)nb; p[2] = p[3] = 0; }
+  // runs of a set's records with a box each (8 words: first, count, low corner, high corner): what is in view of them drawn, and within far m (0: however far). Before its records: the renderer keeps them from here on
+  static void blocks(u32 set, const void* b, int nb, float far = 0) { u32* p = PEN.with(R_SET_BLOCKS, 4, b, (u32)nb * 32); p[0] = set; p[1] = (u32)nb; p[3] = 0; memcpy(p + 2, &far, 4); }
   static void count(u32 set, int k) { u32* p = PEN.t.rec(R_SET_COUNT, 2); p[0] = set; p[1] = (u32)k; }
   static void bounds(u32 set, const Box& b) { u32* p = PEN.t.rec(R_SET_BOX, 7); p[0] = set; memcpy(p + 1, &b, 24); }
   // ---- pictures drawn by the renderer itself: a target, a view of it with a camera

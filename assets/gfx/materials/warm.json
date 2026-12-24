@@ -1283,6 +1283,22 @@
     }
    ]
   },
+  "fx.flash": {
+   "file": "src/gfx/layers/flash.js",
+   "outputs": [
+    {
+     "output": "glow_quad_low",
+     "tiers": [
+      "medium",
+      "high",
+      "ultra"
+     ],
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "world.flora.group": {
    "file": "src/gfx/layers/flora.js",
    "outputs": [
@@ -1432,6 +1448,46 @@
       "plain"
      ]
     },
+    {
+     "output": "hangar_flat_low",
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "hangar_floor_refl",
+     "tiers": [
+      "high",
+      "ultra"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "hangar_shaft",
+     "tiers": [
+      "high",
+      "ultra"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "hangar_dust",
+     "tiers": [
+      "ultra"
+     ],
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "hangar.props": {
+   "file": "src/gfx/layers/hangar.js",
+   "outputs": [
     {
      "output": "inst_std_low",
      "variants": [
@@ -1778,77 +1834,6 @@
     },
     {
      "output": "vehicle_lean_e3_w",
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "hangar.overlay": {
-   "file": "src/gfx/layers/hangar.js",
-   "outputs": [
-    {
-     "output": "hangar_flat_low",
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "hangar.reflection": {
-   "file": "src/gfx/layers/hangarFx.js",
-   "outputs": [
-    {
-     "output": "hangar_floor_refl",
-     "tiers": [
-      "high",
-      "ultra"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "hangar.shafts": {
-   "file": "src/gfx/layers/hangarFx.js",
-   "outputs": [
-    {
-     "output": "hangar_shaft",
-     "tiers": [
-      "high",
-      "ultra"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "hangar.dust": {
-   "file": "src/gfx/layers/hangarFx.js",
-   "outputs": [
-    {
-     "output": "hangar_dust",
-     "tiers": [
-      "ultra"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "fx.flash": {
-   "file": "src/gfx/layers/hangarFx.js",
-   "outputs": [
-    {
-     "output": "glow_quad_low",
-     "tiers": [
-      "medium",
-      "high",
-      "ultra"
-     ],
      "variants": [
       "plain"
      ]
@@ -5297,6 +5282,18 @@
      "variants": [
       "plain"
      ]
+    },
+    {
+     "output": "tunnel_flow_low",
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "tunnel_cone_low",
+     "variants": [
+      "plain"
+     ]
     }
    ]
   },
@@ -5463,23 +5460,6 @@
     },
     {
      "output": "vehicle_lean_e3_w",
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "tunnel-flow": {
-   "file": "src/gfx/layers/tunnel.js",
-   "outputs": [
-    {
-     "output": "tunnel_flow_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "tunnel_cone_low",
      "variants": [
       "plain"
      ]

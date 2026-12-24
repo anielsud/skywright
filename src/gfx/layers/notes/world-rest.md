@@ -28,11 +28,9 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
   fetch inside the layout window, none outside it). The shoulder is a new pattern in street_low.mat (STREET_SHOULDER:
   the gravel grain, the shadow line, the outer part dropped as Classic's lean program does with fbm 0.5).
 - **Sites, generically**: a site layer walks its roots once at create and again every 120 drawn frames for what was
-  added (the marina's boats appear as the camera nears), makes one drawable per mesh (its matrixWorld once, again only
-  if it moved), shares a material instance per three material for `struct_low` and the building material, and sends
-  the materials' values every 8 frames (only changes go) and visibility only when it changed. A `THREE.LOD` (the
-  statue's scan) is drawn at its nearest level always: three switched at 450 and 1,600 m inside its renderer, which New
-  does not run; the near level is 91k triangles, cheap on this GPU, and small on screen from far.
+  added (the marina's boats appear as the camera nears) and hands each mesh to C++ (`kern/things.h`) once, with its kind (`kindOf`): one drawable
+  each, a material instance shared by what wears one three material. Every eighth drawn frame it tells what moved or was shown or hidden
+  (the glow sprites, whose opacity follows the dusk, every frame; the rings and the helipads' socks too), and only changes go.
 - **The space view**: below 5 km the dome is `sky_low` (no space code compiled in: the Adreno pays for a dormant
   branch); from 5 km up the layer swaps `sky_low_space` in (the planet's imagery and cloud sea, 6 texture reads, only
   where the planet is) with PLANET's values (sky.js, written by space.js each frame) and the imagery through the

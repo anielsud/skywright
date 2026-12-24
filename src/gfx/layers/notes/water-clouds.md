@@ -2,12 +2,10 @@
 
 From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide).
 
-Layers: [`water.js`](../water.js) (`world.water`: the sea plane, the core's shore, the layout's water, the lakes),
-[`clouds.js`](../clouds.js) (`world.clouds.mesh`: the puffs; `world.deck`: both overcast decks),
-[`precip.js`](../precip.js) (`world.rain`, `world.snow`), [`falls.js`](../falls.js) (`world.streams.group`,
-`world.falls.group`). Frame-wide fog values go per material instance for now ([`liteFog.js`](../liteFog.js): made in
-`kern/air.h`, each instance sent what differs, in flight the camera's height term). The global slots have landed
-(`frameGlobals.js`, `SG_GLOBALS`): moving these materials to them, and the water's clock with them, is a follow-up.
+Drawn by C++ through the pen, each layer a struct: `kern/waters.h` `Sea` ([`water.js`](../water.js), `world.water`: the sea plane, the core's shore, the layout's water, the lakes), `Ribbons` and
+`Falls` ([`falls.js`](../falls.js), `world.streams.group`, `world.falls.group`); `kern/skies.h` `Cumulus` and `Decks` ([`clouds.js`](../clouds.js), `world.clouds.mesh`: the puffs; `world.deck`: both
+overcast decks), `CloudSea` ([`space.js`](../space.js)), `Drops` ([`precip.js`](../precip.js), `world.rain`, `world.snow`), `Flare` ([`flare.js`](../flare.js)). The page's side of them all is
+`src/skyK.js` `Aloft`: a frame puts the few numbers a layer has of its own into the struct's `st`, makes one call and sends. The haze is read from `kern/air.h` where it lies. The suite is `tools/test/airdraw.js`.
 
 - **Blended draws and the blend order.** All blended layers here are in `ORDER.transparent` with a global blend order of
   `renderOrder x 2 (+ 1)`: three sorts blended objects by renderOrder, then by the projected depth of the object's
@@ -15,26 +13,21 @@ Layers: [`water.js`](../water.js) (`world.water`: the sea plane, the core's shor
   broken by hand: the two decks (one renderOrder) by their projected depth each frame, the puffs after the waterfall
   ribbons (both renderOrder 2; the falls are made first), the rain before the snow. A blended port with a renderOrder of
   its own should take a value in this scheme.
-- **One object, many game materials.** The game's water shares one uniform set (`waterMat.userData.U`) between several
-  ShaderMaterials (plane, shore, layout water, a city's ponds with their own colours): the layer makes one material
-  instance per (program, uniform set) and picks the owned output from the material's `defines`.
-- **Meshes that stream.** The layout's water meshes come and go with its chunks; the layout counts it (`waterVer`) and `water.js`
-  looks through its group for them in that same frame (by name, `layout water*`), makes or drops their core meshes, and asks again what shows.
-- **onBeforeRender work** moved into `update`: the clouds' camera axes and back-to-front sort (`CloudField.updateCamera`).
-  The instance table is rewritten only when the sort rewrote the arrays (their `version`).
-- **A second copy of the sky table without sharing a texture.** The decks' fog reads the sky-view table (`FOG.skyLUT`).
-  Binding the sky layer's texture would make the sky layer's release fail (its texture still bound here). Instead
-  `world.deck` has its own target and a view whose layer mask is the sky's bake bit (`BITS.offscreen`, or `offscreenHigh`
-  up high), rendered once whenever the sky bakes: the sky's own bake quad draws into both.
+- **One set of numbers, several programs.** The water's numbers are one set (`World.waterU`), read by an instance for each program (the plane, the shore, water whose corners know their depth), and by one more with a
+  city's ponds' own colours. An instance is made for the first piece that needs it.
+- **Meshes that stream.** The layout keeps what water is in (`Layout.wet`: a chunk's by its key, a block's chunks together) and counts it (`waterVer`); `water.js` hands over what came and lets go of what went in that same
+  frame. Which chunks the sea is left out of, C++ reads from the layout's own window (`kern/stream.h`).
+- **The puffs** are laid out, lit, wrapped round the camera and sorted in C++ (`CloudField`, a handle of it in `src/clouds.js`), and sent only when the sort is made again (25 m of the camera's way, or new light). The World reads back
+  only the clouds' middles, for its thermals.
+- **The drops** are kept and moved in C++. The World says how far they have moved since the last frame drawn, so a step costs it a few sums and the drops move once a frame.
+- **The sky's table** is shared by the layers that read it ([sky.md](sky.md)).
 - **Rain is 1 px lines** in Classic too (three's `LineSegments` are GL lines, 1 px in WebGL): the core's lines match. Snow
   is points with three's size attenuation (size x drawing-buffer height / 2 / depth).
-- **Testing animated layers** with `parity.py`: pin game time with `--js` (`FOG.uTime` is the water's
-  `__sky.F.world.waterMat.userData.U.uTime`), reset the decks' noise offset (`world.deck.u.off`), reseed
-  the rain's drops (`world.rainDrops`, then `world.updatePrecip(0, cam, zero)`). To move the camera after the pose (into a
+- **Testing animated layers** with `parity.py`: pin game time with `--js` (`world.t`, then a `world.update(0, ...)`), reset the decks' noise offset (`world.deck.u.off`) (the drops start at random places: two
+  runs differ in them). To move the camera after the pose (into a
   cloud, above the deck) call `world.update(0, cam, zero, [])` afterwards, so renderOrder and the fog follow it with no
   time passing.
 - **Not ported:** from high up (`FOG.fogSpace > 0`, about 6 km and up) Classic's puffs and decks take the full height fog
-  with the from-space sums; here they keep the near-ground forms. The planet below the horizon (space.js) is still not
-  drawn. `include/sg_instances.glsl`'s usage comment names an `#include`, which `gfx/build/materials.py`'s include scanner
+  with the from-space sums; here they keep the near-ground forms. `include/sg_instances.glsl`'s usage comment names an `#include`, which `gfx/build/materials.py`'s include scanner
   then tried to resolve; the scanner now skips `#include`s inside comments, so `sg_instances.glsl` can be included (the
   materials here still read their record with their own two-line `texelFetch`).

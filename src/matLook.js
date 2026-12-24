@@ -7,7 +7,7 @@
 //   setLook(m, 'heat|' + lookKey(base), [heatU], { heat: true }, base.look)   the same laid over another's
 //
 // key: a string, or a function giving one (a kind that follows a setting). U's entries: objects, or functions giving one.
-// Traits read by gfx/layers/vehicle.js:
+// Traits read by thingsK.js harvest (and kept with a vehicle's paints, paints.js):
 //   skin      the panelled paint: grime (userData.grime, 0.32 without) and uv1 in the part's metres
 //   livery    a livery's layers (livData, livArt, livN, livMask)      heat    hypersonic glow (uHeat*)
 //   cabin     baked cabin light (uCabin*); lamp: a deck's night lamps too

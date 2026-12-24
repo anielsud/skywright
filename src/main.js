@@ -17,7 +17,8 @@ import { prefetchMeshes } from './layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
-import { Pacer, PACE_MODES, FRAME_MAX, stepParts } from './pacer.js';
+import { Pacer, PACE_MODES, FRAME_MAX } from './pacer.js';
+import { PlayK, soundOf, engineKinds } from './playK.js';
 import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
@@ -763,7 +764,7 @@ const controls = new Controls($('#touch-root'), (a) => onAction(a));
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
-const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg });
+const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg, addDebris: (f, d) => addDebris(f, d, false) });
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
 
@@ -891,7 +892,7 @@ function buildFlight(cfg, layoutAt = null) {
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
-    waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (boat.js)
+    waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
     // buildings as solid boxes for cars and bikes (aircraft.js wallContacts); a hole knocked in one lets you through
     walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => world.tunnelWalls(x, z, r, out), wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
     onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
@@ -955,21 +956,22 @@ function buildFlight(cfg, layoutAt = null) {
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
   sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); audio.play('ring'); };
-  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, shim: [], traffic, env, cfg, mission, debris: [], timeScale: 1, slowmo: 0, endT: null, paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start, lastSlowmo: -99 };
+  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, shim: [], traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
   if (ac.isRocket) F.streaks = new Streaks(); // rockets: air rushing past (a climbing rocket sees only sky)
   if (ac.isBoat) F.boatFx = new BoatFX(ac); // spray and wake (before the shaders compile)
-  if (start === 'pad') F.clamp = { x: ac.x.clone(), q: ac.q.clone() }; // held down on the stand until the engines lift it
   applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
   F.callouts = new Callouts(audio, ac, F.kind);
   F.worldSound = new WorldSound(audio, world, traffic);
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
-  F.eng = { on: start === 'air' || start === 'approach', hold: 0, idleT: 0 }; ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
+  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach', started: (kinds) => audio.engineStart(kinds) }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
+  ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
   F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
   net.attach(F);
-  rig.init = false; rig.set('chase'); rig.look.dist = 1;
+  rig.fresh(); rig.set('chase'); rig.look.dist = 1;
   hud.setUnits(settings.units, ac.isCar || ac.isBoat); hud.stallLamp = F.stallWarn; hud.land = isLand(F.kind) || F.kind === 'boat'; hud.show(true); // (the stall horn, buffeting and STALL lamp are for planes)
   flightUI.style.display = ''; $('#hangar-ui').style.display = 'none';
   const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
@@ -1180,7 +1182,7 @@ function endFlight(restarting = false) {
   freeKept();
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
-  f.effects.dispose(); f.sonic.dispose(); post.shimmer(null); f.traffic.dispose(); f.mission?.dispose?.();
+  f.play.end(); f.effects.dispose(); f.sonic.dispose(); post.shimmer(null); f.traffic.dispose(); f.mission?.dispose?.();
   f.worldSound?.dispose();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
@@ -1320,94 +1322,37 @@ function showEnd(title, extra = '') {
 
 // ---------- flight event handling ----------
 const _v = new THREE.Vector3();
-function handleEvents(f, dt) {
-  const { ac, effects, world } = f;
-  for (const e of ac.events) {
-    switch (e.type) {
-      case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) audio.play('warn'); break;
-      case 'strain': audio.strain(ac.x, rig.mode === 'cockpit'); break;
-      case 'impact': {
-        const p = Math.min(2, e.speed / 18);
-        if (e.surf === 'water' || e.surf === 'slick') effects.splash(e.pos, e.speed); // (slick: a wet water-park ramp)
-        else { effects.sparks(e.pos, ac.v, 12); effects.dust(e.pos, ac.v, e.surf, 4); }
-        if (!f.lastImpact || f.t - f.lastImpact > 0.15) { audio.play(e.surf === 'water' ? 'splash' : 'impact', p, e.pos); f.lastImpact = f.t; }
-        rig.shake(p); if (p > 0.6) post.shock(p * 0.6);
-        break;
-      }
-      case 'touch': if (e.water || e.float) { effects.splash(e.pos, e.speed * 3); audio.play('splash', 0.4, e.pos); } else { effects.tireSmoke(e.pos, e.speed); audio.play('chirp', Math.min(1.5, e.speed / 2)); } break;
-      case 'landing': {
-        const vs = e.vs; F?.callouts?.landing(vs); const ok = vs < 1.0 ? 'Butter! ' : vs < 2 ? 'Nice landing! ' : vs < 3.2 ? 'Firm landing. ' : 'Ouch! ';
-        hud.toast(`${ok}${vs.toFixed(1)} m/s`, vs < 2 ? 'good' : ''); break;
-      }
-      case 'scrape': if (e.surf !== 'water') { effects.sparks(e.pos, ac.v, 4); effects.dust(e.pos, ac.v, e.surf, 2); } f.scrapeT = 0.2; f.scrape = e.speed; break;
-      case 'wall': { // a car or bike into a building (aircraft.js wallContacts): sparks, a dent, and the blow shared with the building
-        const p = Math.min(2, e.speed / 18); effects.sparks(e.pos, ac.v, 6 + Math.round(p * 6)); effects.dust(e.pos, ac.v, 'rock', 3);
-        if (!f.lastImpact || f.t - f.lastImpact > 0.15) { audio.play('impact', p, e.pos); f.lastImpact = f.t; }
-        rig.shake(p * 0.7);
-        let part = null, bd = Infinity; for (const q of ac.parts) { if (!q.alive) continue; const d = ac.worldPoint(q.center, _v).distanceTo(e.pos); if (d < bd) { bd = d; part = q; } }
-        const thr = 4.5 * ac.R.crashMult;
-        if (part && e.speed > thr * 0.6) {
-          const give = e.e.dk ? world.destruct.impact(e.e, e.pos, ac, part) : 1;
-          ac.deform(part, e.pos, e.n, Math.min(0.5, (e.speed - thr * 0.4) * 0.025));
-          if (e.speed > thr) { ac.cause = { why: 'wall', impact: e.speed, thr }; ac.damage(part, ((e.speed - thr) ** 2 * 22 * give) / (part.i === 0 ? 3 : 1), e.pos); ac.cause = null; }
-        }
-        break;
-      }
-      case 'spray': effects.spray(e.pos, e.speed); break;
-      case 'dust': effects.dust(e.pos, ac.v, e.surf, 1); break;
-      case 'skid': if (e.surf === 'runway' || e.surf === 'road') effects.tireSmoke(e.pos, e.speed); else effects.dust(e.pos, ac.v, e.surf, 2); break;
-      case 'gear': audio.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
-      case 'rocket': audio.play('rocket'); break;
-      case 'debris': {
-        trackPartLost(f, e);
-        f.debris.push(e.debris); f.scene.add(e.debris.group);
-        audio.play('crack', 1, e.pos); if (e.names.some((n) => /Canopy|Cockpit|Nose/.test(n))) audio.play('glass', 1, e.pos); rig.shake(1.2);
-        effects.sparks(e.pos, ac.v, 25);
-        effects.puff(e.pos, { x: 0, y: 1, z: 0 }, { color: [0.3, 0.3, 0.3], s0: 2, s1: 10, life: 3 });
-        if (e.speed > 12 && f.t - f.lastSlowmo > 8) { f.slowmo = 2.2; f.lastSlowmo = f.t; }
-        if (f.debris.length > 40) { f.debris.shift().drop(); }
-        break;
-      }
-      case 'wreck': {
-        post.shock(1.2);
-        if (e.speed > 25 || ac.parts.some((p) => p.engine)) { effects.explosion(e.pos, Math.min(2, 0.6 + e.speed / 50)); audio.play('explosion', 1, e.pos); }
-        else audio.play('impact', 2, e.pos);
-        rig.shake(2); f.slowmo = 2.5; f.lastSlowmo = f.t;
-        hud.center('CRASH!', 2500);
-        break;
-      }
+// what the frame's step says happened (playK.js), once the vehicle has had its own (Aircraft.happened): what's heard, written and noted of it. Its smoke and sparks are made already (kern/play.h)
+function played(f, L) {
+  const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
+  for (const { kind, part, a } of L) switch (kind) {
+    case 'sound': { const [name, p, at] = soundOf(a); audio.play(name, p, at); break; }
+    case 'engineoff': audio.engineStop(engineKinds(ac)); break;
+    case 'struck': bbox.log('hit', `${a[0] ? 'building' : 'tree'} at ${a[1].toFixed(1)} m/s`); break;
+    case 'bird': hud.toast(a[0] ? `Bird strike! ${ac.parts[part].name} damaged` : 'Bird strike!', 'bad'); break;
+    case 'bump': bbox.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
+    case 'pens': { const k = f.world.stunts?.where?.(ac)?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1; break; } // (which feature it was pushed out of, for flight_end)
+    case 'height': passed(f, a[0]); break;
+    case 'reentry': hud.toast('Re-entry! The air is squeezed so hard it glows', 'bad'); break;
+  }
+  for (const m of (f.world.stunts || f.world.waterParks)?.K.said(L, ac) || []) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); } // (boost pads, big air, loops, the water park's ramps)
+}
+function handleEvents(f) {
+  for (const e of f.ac.events) switch (e.type) {
+    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) audio.play('warn'); break;
+    case 'strain': audio.strain(f.ac.x, rig.mode === 'cockpit'); break;
+    case 'landing': {
+      const vs = e.vs; F?.callouts?.landing(vs); const ok = vs < 1.0 ? 'Butter! ' : vs < 2 ? 'Nice landing! ' : vs < 3.2 ? 'Firm landing. ' : 'Ouch! ';
+      hud.toast(`${ok}${vs.toFixed(1)} m/s`, vs < 2 ? 'good' : ''); break;
     }
+    case 'gear': audio.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
+    case 'rocket': audio.play('rocket'); break;
+    case 'debris': trackPartLost(f, e); addDebris(f, e.debris); break;
+    case 'wreck': hud.center('CRASH!', 2500); break;
   }
 }
-
-// Engine start and shutdown. On a ground start the engines are off: the first throttle-up plays the start sequence and the
-// throttle waits until the engine catches. Parked with the throttle closed for a few seconds, they shut down. Air starts never
-// play a start (the engines are running already), and with ac.engineRunning set, a prop idles at zero throttle instead of stopping.
-// which engine voice a part uses: main rotors get the helicopter rotor voice (tail rotors are part of it)
-const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
-// The driven wheels as the engine sound hears them (motorSound.js): their surface speed, faster than the car while they
-// spin (aircraft.js w.spinX), 0 while locked; spin: how much faster or slower than the road they turn (the tyre squeal).
-// null when no driven wheel touches the ground (in the air, or a wheelie with a front-drive bike): the engine revs freely.
-// (spinX is the last substep's, which jumps about as the springs work: smoothed over ~0.15 s here)
-function drivenWheels(ac, gs, dt) {
-  let n = 0, v = 0;
-  for (const p of ac.parts) if (p.alive && p.gear) for (const w of p.gear.wheels) if (w.drive) {
-    w.spinA = (w.spinA || 0) + ((w.contact ? w.spinX || 0 : 0) - (w.spinA || 0)) * Math.min(1, dt * 7);
-    if (w.contact) { n++; v += w.locked ? 0 : Math.abs(w.vf || 0) + 14 * Math.min(1, w.spinA); }
-  }
-  if (!n) return null;
-  v /= n; return { v, spin: Math.abs(v - gs) };
-}
-const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive && p.engine && engSound(p.engine)).map((p) => engSound(p.engine)))];
-function engineSwitch(f, ac, thr, dt) {
-  const E = f.eng; if (!E || ac.dead || !ac.hasEngine) return thr;
-  if (E.hold > 0) { E.hold -= dt; if (E.hold <= 0) E.on = true; else thr = 0; }
-  else if (!E.on && thr > 0.02) { E.hold = audio.engineStart(engineKinds(ac)); if (E.hold > 0) thr = 0; else E.on = true; }
-  else if (E.on && ac.onGround && thr < 0.02 && ac.v.length() < 0.5) { E.idleT += dt; if (E.idleT > 6) { E.on = false; E.idleT = 0; audio.engineStop(engineKinds(ac)); } }
-  else E.idleT = 0;
-  ac.engineRunning = E.on || E.hold > 0;
-  return thr;
-}
+// a piece of a vehicle, lying about from now on (kern/play.h moves them: in the same order there). mine: it has it already
+function addDebris(f, d, mine = true) { f.debris.push(d); f.scene.add(d.group); if (!mine) f.play.piece(d); if (f.debris.length > 40) f.debris.shift().drop(); }
 
 // ---------- on foot (#620): getting out of the vehicle, walking about, getting back in (walker.js) ----------
 // stopped (on the ground, or a boat), in one piece enough to have a seat
@@ -1438,7 +1383,7 @@ function getOut(f) {
     if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? R.outfit : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
     const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
     f.pilot = pilot; if (f.pilot) f.pilot.hidden = true; /* (Built.place shows whoever isn't hidden) */
-    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.walkInit = false; f.stepPh = w.phase;
+    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot(); f.stepPh = w.phase;
     controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
     bbox.log('foot', 'out'); analytics.capture('on_foot', { ...f.track, act: 'out', kind: f.kind });
@@ -1450,7 +1395,7 @@ function getIn(f) {
   blink(f, () => {
     f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.hidden = false;
     controls.setVehicle(...f.ctlKind); document.body.classList.remove('onfoot');
-    rig.set(f.camWas || 'chase', ac); rig.init = false;
+    rig.set(f.camWas || 'chase', ac); rig.fresh();
     bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });
   });
 }
@@ -1477,7 +1422,7 @@ function stepRepair(f, dt) {
   if (f.repairT > 0) return;
   f.repairT = 0;
   const back = ac.repair();
-  f.debris = f.debris.filter((d) => { if (d.parts.size) return true; d.drop(); return false; }); // (debris whose every part went back on)
+  for (let k = f.debris.length; k-- > 0;) if (!f.debris[k].parts.size) { f.debris[k].drop(); f.debris.splice(k, 1); f.play.drop(k); } // (debris whose every part went back on)
   ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
   analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
 }
@@ -1495,85 +1440,30 @@ function stepWalker(f, c, dt) {
   f.wasAir = !w.onGround && w.air > 0.3;
 }
 
-// the vehicle (or the walker) moved on dt s, and what it ran into on the way: people, ramps, trees and buildings, birds
-// (real: the same in real time, not slowed by slow motion). A long frame runs this in parts (stepFlight)
-function stepVehicle(f, c, dt, real) {
-  const { ac, world, effects, traffic } = f;
-  ac.step(dt, f.env);
-  if (f.onFoot) stepWalker(f, c, dt);
-  if (f.repairT > 0) stepRepair(f, dt);
-  { const hit = world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env }); // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
-    if (hit) { const at = f.onFoot ? f.walker.x : ac.x; audio.play('impact', f.onFoot ? 0.15 : 0.3, at.clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99); } }
-  if (f.clamp) holdDown(f, ac, world.pad);
-  if (f.cfgStart === 'pad') world.pad.update(real, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
-  const s1 = world.stunts?.drive(ac, dt), s2 = world.waterParks?.drive(ac, dt), stunt = s1 && s2 ? s1.concat(s2) : s1 || s2; // boost pads, big air, loops; the water park's ramps
-  if (ac.diag.deepPens !== (f.pens ?? 0)) { // pushed out from deep inside a ramp/loop this frame (aircraft.js diag): which feature, for flight_end
-    f.pens = ac.diag.deepPens; const w = world.stunts?.where?.(ac), k = w?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1;
-  }
-  if (stunt) for (const m of stunt) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); if (m.slowmo && f.t - f.lastSlowmo > 4) { f.slowmo = m.slowmo; f.lastSlowmo = f.t; } if (m.splash) effects.splash(m.splash, m.power || 6); }
-  // trees
-  const acAgl = ac.x.y - Math.max(world.heightAt(ac.x.x, ac.x.z), 0);
-  if (!ac.dead && (acAgl < 30 || world.towns.tall || world.destruct.tops)) { // (a city's towers reach far higher; a toppling top falls from them)
-    const trees = acAgl < 60 + ac.radius; // (the trees only looked through near the ground: none stands 60 m tall, #469)
-    for (const p of ac.parts) {
-      if (!p.alive) continue;
-      const wp = ac.worldPoint(p.center, _v);
-      let t = world.treeHit(wp, trees);
-      if (t?.dk && world.destruct.passes(t, wp)) t = null; // through a hole knocked in a building
-      if (t?.solid && ac.walls) t = null; // cars and bikes meet buildings as solid walls (aircraft.js wallContacts, the 'wall' event)
-      if (t && ac.v.length() > 5) {
-        const give = t.dk ? world.destruct.impact(t, wp, ac, p) : 1; // a building that gives way takes some of the blow (never more than a wall would)
-        if (t.solid) effects.dust(wp, { x: 0, z: 0 }, 'rock', 6); else effects.leaves(wp);
-        audio.play('impact', 0.5, wp.clone()); rig.shake(0.5);
-        bbox.log('hit', `${t.solid ? 'building' : 'tree'} at ${ac.v.length().toFixed(1)} m/s`); ac.cause = { why: t.solid ? 'building' : 'tree', impact: ac.v.length() }; ac.damage(p, ac.v.length() * 8 / ac.R.crashMult * give, wp); ac.cause = null;
-        ac.v.multiplyScalar(give < 1 ? 0.95 : 0.92);
-        if (!t.solid) world.flatten(t); // flatten the tree so we don't hit it forever (walls stay; a restart stands it up again)
-      }
-    }
-  }
-  // bird strikes
-  if (!ac.dead) {
-    const hits = traffic.birdStrikes(ac.x, ac.radius * 0.7);
-    for (const h of hits) {
-      effects.feathers(h); audio.play('bird', 1, h);
-      let best = null, bd = 1e9; for (const p of ac.parts) { if (!p.alive) continue; const d = ac.worldPoint(p.center).distanceTo(h); if (d < bd) { bd = d; best = p; } }
-      if (best) { ac.cause = { why: 'bird' }; ac.damage(best, best.engine ? best.hp * 0.35 : best.hp * 0.08, h); hud.toast(best.engine ? `Bird strike! ${best.name} damaged` : 'Bird strike!', 'bad'); ac.cause = null; }
-    }
+// on foot, a part of the frame: the walker and who they run into; and whoever the vehicle does
+function stepPeople(f, c, dt) {
+  const { ac, world } = f; if (f.onFoot) stepWalker(f, c, dt); if (f.repairT > 0) stepRepair(f, dt);
+  if (world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env })) { // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
+    audio.play('impact', f.onFoot ? 0.15 : 0.3, (f.onFoot ? f.walker.x : ac.x).clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99);
   }
 }
-// the traffic cars met (#625: shoved aside by your vehicle, the walker knocked over by one: vehicles.js)
+// the traffic cars met on foot (#625: you're knocked over by one: vehicles.js; in the vehicle: kern/play.h)
 function meetTraffic(f, dt) {
-  const { ac, traffic } = f;
-  const T = traffic.vehicles.contacts(dt, { ac, walker: f.onFoot ? f.walker : null, env: f.env });
-  if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), ac.x.clone()); if (!f.onFoot) rig.shake(Math.min(0.4, T.bump / 40)); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
+  if (!f.onFoot) return; const T = f.traffic.vehicles.contacts(dt, { ac: f.ac, walker: f.walker, env: f.env });
+  if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), f.ac.x.clone()); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
   if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
 }
 function stepFlight(dtReal) {
   const f = F; if (!f || f.paused) return;
   const { ac, world, effects, traffic } = f;
-  f.t = (f.t || 0) + dtReal;
-  if (f.slowmo > 0) { f.slowmo -= dtReal; f.timeScale = 0.3; } else f.timeScale = Math.min(1, f.timeScale + dtReal * 2);
-  const dt = dtReal * f.timeScale, parts = stepParts(dt), h = dt / parts; /* (dtReal: at most FRAME_MAX, frame(); parts: pacer.js) */
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
+  const c = controls.update(dtReal), L = f.play.fly(dtReal, c, f.env, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  ac.happened(L); const [dt, h, parts] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion; moved on in parts of h)
+  for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); if (k < parts) meetTraffic(f, h); } // (the last part's meeting: after the traffic has moved, below)
+  played(f, L); if (f.cfgStart === 'pad') world.pad.update(dtReal, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
-  { const fx = ac.q.x, fy = ac.q.y, fz = ac.q.z, fw = ac.q.w, h = Math.atan2(2 * (fx * fz + fw * fy), 1 - 2 * (fx * fx + fy * fy)); /* (heading, + left: the nose's -z, flattened) */
-    if (f.tOff == null) { if (!ac.onGround && f.t > 1) { f.tOff = f.t; f.turn = 0; f.hdg = h; } } else { let d = h - f.hdg; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; f.turn += d * 57.29578; f.hdg = h; } } // (since take-off: flight_end's hitches, diag.js)
-  const c = controls.update(dtReal);
-  if (f.onFoot) { // the vehicle parked, the engine let go: brakes on, nothing pressed (a boat drifts as boats do)
-    engineSwitch(f, ac, 0, dtReal); f.thr = 0;
-    ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); ac.brake = 1;
-  } else if (ac.isCar || ac.isBoat) { // pedals: the engine starts on the first press of either (it drives you backwards too)
-    const want = Math.max(c.gas, c.rev), go = want > 0 ? engineSwitch(f, ac, want, dtReal) / want : (engineSwitch(f, ac, 0, dtReal), 1);
-    ac.setControls({ pitch: 0, roll: c.roll, yaw: 0, throttle: c.gas * go, rev: c.rev * (go || (ac.groundSpeed > 0.6 ? 1 : 0)), hand: c.hand });
-    ac.brake = want < 0.03 && ac.onGround && ac.v.length() < 1.5 ? 1 : 0; // parked: hold still (even on a slope)
-  } else {
-    const thr = engineSwitch(f, ac, c.throttle, dtReal); f.thr = thr;
-    ac.setControls({ pitch: c.pitch, roll: c.roll, yaw: c.yaw, throttle: thr });
-    ac.brake = c.brake || (thr < 0.03 && ac.onGround && ac.v.length() < 3 ? 1 : 0); // parking brake
-  }
-  for (let k = 1; k <= parts; k++) { stepVehicle(f, c, h, dtReal / parts); if (k < parts) meetTraffic(f, h); } // (the last part's meeting: after the traffic has moved, below)
-  handleEvents(f, dt);
+  handleEvents(f);
   net.update(dtReal, f, flightCam, settings.units);
   f.mission?.update(dt, ac, f.events);
   ac.events.length = 0;
@@ -1587,30 +1477,13 @@ function stepFlight(dtReal) {
     const near = e.type === 'building_hit' || e.type === 'collapse' ? Math.max(0, 1 - e.pos.distanceTo(flightCam.position) / 900) : 0; // (shake the camera only close by)
     if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; audio.buildingHit(e); rig.shake((0.4 + e.power) * near); }
     if (e.type === 'collapse') audio.collapse(e);
-    if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && f.t - f.lastSlowmo > 6 && near > 0.2) { f.slowmo = 1.6; f.lastSlowmo = f.t; } }
+    if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); }
   }
-  // debris
-  const burnPts = [];
-  for (const d of f.debris) {
-    for (let k = 0; k < parts; k++) d.step(h, f.env);
-    if (d.burning > 0 && d.age < 40) burnPts.push([d.x, d.burning]);
-    else if (d.smoking > 0 && d.age < 6 && Math.random() < 0.3) effects.engineSmoke(d.x, d.v, 0.25);
-  }
-  for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
-  for (const [p, b] of burnPts) effects.burn(p, b);
-  // engine smoke for damaged engines, airshow smoke, exhaust
-  if (!ac.dead) for (const p of ac.parts) {
-    if (!p.alive) continue;
-    if (p.engine && p.dmg > p.hp * 0.3 && Math.random() < 0.6) effects.engineSmoke(ac.worldPoint(p.engine.pos), ac.v, p.dmg > p.hp * 0.6 ? 0.08 : 0.35);
-    if (p.engine && p.dmg > p.hp * 0.7 && Math.random() < 0.5) effects.flame(ac.worldPoint(p.engine.pos), ac.v, 0.6);
-    if (p.engine?.burning) for (let k = 0; k < 2; k++) effects.engineSmoke(ac.worldPoint(p.center.clone().add(p.engine.dir.clone().multiplyScalar(-3.5))), ac.v, 0.85);
-    if (p.smoke && ac.smokeOn) { if (p.d.cannon) f.boatFx?.cannon(p, effects); else effects.trail(ac.worldPoint(p.smoke.pos), p.smoke.color, 1); } // (a fireboat's monitors squirt water)
-  }
-  // wingtip contrails / vortices when pulling hard in humid air
-  if (!ac.dead && Math.abs(ac.g) > 4 && ac.airspeed > 60) for (const p of ac.parts) if (p.alive && p.d.wing && p.d.cat === 'wing') { const tip = p.surfaces.at(-1); if (tip && Math.random() < 0.5) effects.puff(ac.worldPoint(tip.pos), ac.v.clone().multiplyScalar(0.8), { color: [1, 1, 1], s0: 0.3, s1: 1.5, life: 0.5, a: 0.4, drag: 2 }); }
+  f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
+  if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p, effects); // (a fireboat's monitors squirt water)
   f.sonic.update(dt, { effects, world });
   { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
-  meetTraffic(f, h);
+  if (f.onFoot) meetTraffic(f, h); else played(f, f.play.met());
   f.boatFx?.update(dt, effects);
   const wind = world.windBase.clone().add(world.gust);
   effects.update(dt, wind);
@@ -1618,7 +1491,7 @@ function stepFlight(dtReal) {
   // camera
   let focus = null;
   if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, (p) => !ac.dead && reach(ac, p.clone().setY(p.y - 1)) < 0.15); gvis.update(dt, ac, null, false); f.streaks?.update(dtReal, flightCam.position, ac, false); ac.setCockpitView(null); }
+  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, ac.dead ? null : ac); gvis.update(dt, ac, null, false); f.streaks?.update(dtReal, flightCam.position, ac, false); ac.setCockpitView(null); }
   else {
     rig.update(dtReal, ac, world, focus, dt); // (dt: the game time the vehicle just moved, which the chase camera follows over)
     gvis.update(dt, ac, ac.dead ? null : rig.curStation(ac), rig.mode === 'cockpit' && !focus); // (the body feels the g whatever the camera; it shows from the seat)
@@ -1633,114 +1506,29 @@ function stepFlight(dtReal) {
   updateAircraftLights(f.nav, dtReal, f.env);
   effects.setLighting(world);
   post.shimmer(f.sonic.shimmer(flightCam, f.shim), perf.level < 1 && qualityTier() !== 'low'); // heat haze is the first thing Auto quality sheds
-  // end of flight detection
-  const stopped = ac.v.length() < 0.6;
-  if (!f.shownEnd && f.mission?.done !== true && !f.onFoot) { // (on foot: walked away from it; the pause menu still has restart and the hangar)
-    if (ac.dead || (ac.wrecked && stopped)) { f.endT = (f.endT ?? 0) + dtReal; if (f.endT > 4) showEnd(ac.dead ? 'Kaboom! It’s in pieces.' : 'Crashed!'); }
-    else if (ac.onGround && stopped && ac.stats.partsLost > 0 && ac.stats.airTime > 3) { f.endT = (f.endT ?? 0) + dtReal; if (f.endT > 4) showEnd('Crash landing!'); }
-    else if (ac.x.y < world.waterLevel - 2) { f.endT = (f.endT ?? 0) + dtReal; if (f.endT > 3) showEnd('Splashdown! Glub glub.'); }
-    else f.endT = null;
-  }
-  // audio
-  const engines = {};
-  if (!ac.dead) for (const p of ac.parts) {
-    if (!p.alive || !p.engine || !engSound(p.engine)) continue; const e = p.engine;
-    const k = engSound(e); if (!engines[k]) engines[k] = { sound: k, rpm: 0, spoolT: 0, count: 0, blades: { e_turboprop: 4, e_radial: 3, e_electric: 6, r_main4: 4 }[p.p.id] || 2, ab: false, burning: false, pos: new THREE.Vector3(), fwd: ac.forward };
-    if (k === 'rotor') { engines[k].load = ac.collective ?? 0.5; engines[k].tail = ac.parts.some((q) => q.alive && q.engine?.type === 'tailrotor'); }
-    const a = engines[k]; a.idleRpm = e.idleRpm; a.maxRpm = e.maxRpm; if (e.bite != null) a.bite = Math.max(a.bite ?? 0, e.bite); a.vmax = Math.max(a.vmax || 0, e.vmax || 0); a.count++; a.rpm = Math.max(a.rpm, e.rpm || 0); a.spoolT = Math.max(a.spoolT, e.spoolT || 0); a.ab = a.ab || e.abOn; a.burning = a.burning || e.burning;
-    a.pos.add(ac.worldPoint(e.pos)); a.dmg = Math.max(a.dmg || 0, p.dmg / p.hp); // damage: sputter and misfire (audio.engineDamage)
-  }
-  // damage audio: the worst burning engine (same > 70 % rule as the flames above), and damaged parts still attached (rattle)
-  const dmgAudio = { fire: null, rattle: 0 };
-  if (!ac.dead) for (const p of ac.parts) {
-    if (!p.alive) continue; const fr = p.dmg / p.hp;
-    if (p.engine && fr > 0.7 && fr > (dmgAudio.fire?.fr ?? 0)) dmgAudio.fire = { fr, amt: 0.5 + 0.5 * Math.min(1, (fr - 0.7) / 0.3), pos: ac.worldPoint(p.engine.pos) };
-    else if (!p.engine && !p.gear) dmgAudio.rattle = Math.max(dmgAudio.rattle, fr);
-  }
-  for (const k in engines) engines[k].pos.divideScalar(engines[k].count);
-  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot;
-  let doppler = 1;
-  if (!cockpit) {
-    const toCam = flightCam.position.clone().sub(ac.x).normalize();
-    doppler = clamp((343 - rig.vel.dot(toCam)) / (343 - ac.v.dot(toCam)), 0.5, 2);
-  }
-  f.scrapeT = (f.scrapeT || 0) - dtReal;
-  const gs = ac.v.length();
-  const surf = world.groundAt(ac.x.x, ac.x.z).type;
+  // what there is to hear, and whether the flight is over (kern/play.h listen)
+  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; f.play.over(f.shownEnd || f.mission?.done === true); played(f, f.play.listen(dtReal, flightCam.position, rig.vel, cockpit));
+  const S = f.play.sounds, over = f.play.ended; if (over) showEnd(over === 'pieces' ? 'Kaboom! It’s in pieces.' : over === 'crashed' ? 'Crashed!' : over === 'landing' ? 'Crash landing!' : 'Splashdown! Glub glub.');
   const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(flightCam.quaternion), camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flightCam.quaternion);
-  const agl = flightCam.position.y - Math.max(world.heightAt(flightCam.position.x, flightCam.position.z), world.waterLevel);
-  const drive = ac.isCar && !ac.dead ? drivenWheels(ac, gs, dtReal) : null;
-  audio.update({ engines: Object.values(engines), airspeed: ac.dead ? 0 : (ac.airspeed || 0), buffet: ac.dead || ac.onGround || !f.stallWarn ? 0 : Math.max(0, ac.alpha - 0.22) + (ac.stalled ? 0.15 : 0),
-    onGround: ac.onGround && ac.parts.some((p) => p.alive && p.gear?.wheels.some((w) => w.contact)), groundSpeed: gs, surface: surf,
-    slip: ac.isCar && !ac.dead ? Math.hypot(ac.v.dot(new THREE.Vector3(1, 0, 0).applyQuaternion(ac.q)), drive?.spin ?? 0) : null, wheelV: drive?.v ?? null,
-    gear: contactGear(ac), scrape: f.scrapeT > 0 ? f.scrape : 0, stall: ac.stalled && !ac.dead && f.stallWarn, cockpit, doppler, rain: world.rain.visible ? world.W.rain : 0,
-    listener: { pos: flightCam.position, fwd: camFwd, up: camUp },
-    amb: { loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0, agl, waterNear: waterProximity(f, world, flightCam.position) },
-    fire: dmgAudio.fire, rattle: dmgAudio.rattle, g: ac.dead ? 0 : ac.g, acPos: ac.x, airDensity: ac.rho ?? 1.225, // (kg/m³: wind and engines could fade in thin air)
-    music: flightMusic(f, ac, world) });
+  audio.update({ ...S, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, cockpit, rain: world.rain.visible ? world.W.rain : 0, listener: { pos: flightCam.position, fwd: camFwd, up: camUp },
+    amb: { loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0, agl: f.play.agl, waterNear: f.play.water },
+    g: ac.dead ? 0 : ac.g, acPos: ac.x, airDensity: ac.rho ?? 1.225, // (kg/m³: wind and engines could fade in thin air)
+    music: ac.dead || ac.wrecked ? null : f.mission && !f.mission.done ? 'mission' : f.play.high ? 'cruise' : null }); // (the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash)
   f.worldSound?.update(f, flightCam.position, dtReal, net.players?.values(), cockpit);
   f.callouts?.update(world, dtReal);
-  spaceMilestones(f, ac);
   flightCam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit';
   hud.update(ac, world, f.mission, flightCam, net.markers());
-  updateLive(ac, { dt: dtReal, cockpit, world, wheelV: drive?.v ?? null, stallWarn: f.stallWarn, metric: settings.units === 'metric', traffic, net, rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1 }); // (rate: the screens redraw slower when frames are tight) // the cockpit's needles and lamps (liveDisplays.js: only ours, only seen from the cockpit)
+  updateLive(ac, { dt: dtReal, cockpit, world, wheelV: S.wheelV, stallWarn: f.stallWarn, metric: settings.units === 'metric', traffic, net, rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1 }); // (rate: the screens redraw slower when frames are tight) // the cockpit's needles and lamps (liveDisplays.js: only ours, only seen from the cockpit)
   if (f.debug) $('#debug').textContent = `α ${(ac.alpha * 57.3).toFixed(1)}° g ${ac.g.toFixed(2)} V ${ac.airspeed?.toFixed(1)} m=${Math.round(ac.mass)} com=${ac.com.toArray().map((v) => v.toFixed(2))} w=${ac.w.toArray().map((v) => v.toFixed(2))}`;
   $('#debug').style.display = f.debug ? '' : 'none';
 }
 
-// Flying high: a toast (or a big moment) the first time each height is passed in a flight, and RCS puffs in space.
-const HEIGHTS = [
-  [15000, 'Above the weather, in the stratosphere!'], [20000, 'The sky is getting darker…'], [30000, 'You can see stars in the daytime!'],
-  [50000, 'Halfway to space!'], [80000, 'Astronaut wings! (80 km)'], [100000, 'SPACE'],
-];
-function spaceMilestones(f, ac) {
-  if (ac.dead) return;
-  const h = ac.x.y, next = HEIGHTS[f.heightN || 0];
-  if (next && h > next[0]) {
-    f.heightN = (f.heightN || 0) + 1;
-    if (next[1] === 'SPACE') {
-      hud.center('SPACE!', 3500); hud.toast('You flew into space! Above the Kármán line, 100 km up', 'good');
-      audio.mission('checkpoint', 12, 12); rig.shake(0.3); analytics.capture('space', { ...f.track, speed_kmh: Math.round(ac.v.length() * 3.6) });
-    } else { hud.toast(next[1], next[0] >= 80000 ? 'good' : ''); if (next[0] >= 50000) audio.play('ring'); }
-  }
-  if (h > 25000 && ac.v.y < -300 && (ac.skinC ?? 0) > 400 && !f.reentry) { f.reentry = true; hud.toast('Re-entry! The air is squeezed so hard it glows', 'bad'); }
-  // attitude jets: little white puffs from RCS pods while they fire
-  if (ac.rcsFire > 0.08 && !ac.onGround) for (const p of ac.parts) {
-    if (!p.alive || !p.d.rcs || Math.random() > ac.rcsFire) continue;
-    const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-    f.effects.puff(ac.worldPoint(p.center), dir.multiplyScalar(6).add(ac.v), { color: [1, 1, 1], s0: 0.15, s1: 0.9, life: 0.35, a: 0.55, drag: 0, grav: 0 });
-  }
-}
-
-// Which music track suits the moment: the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash.
-function flightMusic(f, ac, world) {
-  if (ac.dead || ac.wrecked) return null;
-  if (f.mission && !f.mission.done) return 'mission';
-  const h = ac.x.y - Math.max(world.heightAt(ac.x.x, ac.x.z), world.waterLevel);
-  f.musicHigh = h > (f.musicHigh ? 120 : 250); // hysteresis so it doesn't flicker around the threshold
-  return f.musicHigh && !ac.onGround ? 'cruise' : null;
-}
-// what is touching the ground: 'skid' (helicopter skids), 'float' or 'wheel' (picks the ground-roll sound)
-function contactGear(ac) {
-  for (const p of ac.parts) if (p.alive && p.gear?.wheels.some((w) => w.contact)) return p.gear.skid ? 'skid' : p.gear.float ? 'float' : 'wheel';
-  return 'wheel';
-}
-// 0..1: how close the camera is to open water (sampled in rings, refreshed twice a second)
-function waterProximity(f, world, p) {
-  if (f.waterT && f.t - f.waterT < 0.5) return f.waterNear;
-  f.waterT = f.t;
-  let best = 1e9;
-  for (const r of [0, 30, 70, 130, 220, 340, 500]) {
-    for (let k = 0; k < (r ? 12 : 1); k++) {
-      const a = (k / 12) * Math.PI * 2;
-      if (world.sampleGrid(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r) < world.waterLevel) { best = r; break; }
-    }
-    if (best < 1e9) break;
-  }
-  // height above the water also counts as distance
-  const d = Math.hypot(best, Math.max(0, p.y - world.waterLevel));
-  f.waterNear = best < 1e9 ? Math.max(0, 1 - d / 450) : 0;
-  return f.waterNear;
+// Flying high: a toast (or a big moment) the first time each height is passed in a flight (kern/play.h heightsPassed: 15, 20, 30, 50, 80, 100 km)
+const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
+function passed(f, k) {
+  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) audio.play('ring'); return; }
+  hud.center('SPACE!', 3500); hud.toast('You flew into space! Above the Kármán line, 100 km up', 'good');
+  audio.mission('checkpoint', 12, 12); rig.shake(0.3); analytics.capture('space', { ...f.track, speed_kmh: Math.round(f.ac.v.length() * 3.6) });
 }
 
 // ---------- launch pad ----------
@@ -1753,21 +1541,7 @@ function padSpawn(ac, pad, env) {
   ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); // (gear state etc.; the pose is set below)
   ac.q.copy(P.q); ac.v.set(0, 0, 0); ac.w.set(0, 0, 0); ac.wW.set(0, 0, 0);
   ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin);
-  let lift = -Infinity; const hp = new THREE.Vector3();
-  for (const p of ac.parts) {
-    for (const h of p.hull) { ac.worldPoint(h, hp); lift = Math.max(lift, env.groundAt(hp.x, hp.z, hp.y).h - hp.y); }
-    if (p.gear) for (const w of p.gear.wheels) { ac.worldPoint(w.top.clone().addScaledVector(w.dir, w.len + w.r), hp); lift = Math.max(lift, env.groundAt(hp.x, hp.z, hp.y).h - hp.y); }
-  }
-  if (Number.isFinite(lift)) ac.x.y += lift - 0.001; // resting on it (in contact), not dropped onto it
-  ac.syncVisual();
-}
-// Hold-down clamps: the vehicle stays exactly where it stands (no jitter, no toppling over on a narrow deck) until its
-// engines push up harder than its weight and the swing arm is out of the way, then lets go.
-function holdDown(f, ac, pad) {
-  let up = 0;
-  if (!ac.dead && !ac.wrecked) for (const p of ac.parts) if (p.alive && p.engine) up += (p.engine.thrustNow || 0) * _v.copy(p.engine.dir).applyQuaternion(ac.q).y;
-  if (ac.dead || ac.wrecked || (up > ac.mass * 9.81 && pad.armClear)) { f.clamp = null; return; }
-  ac.x.copy(f.clamp.x); ac.q.copy(f.clamp.q); ac.v.set(0, 0, 0); ac.w.set(0, 0, 0); ac.wW.set(0, 0, 0); ac.syncVisual();
+  ac.rest(env); // resting on it (in contact), not dropped onto it
 }
 // online: someone is already on a start site (or just above it): start from the runway instead
 function siteBusy(x, z, y, r) {

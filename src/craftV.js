@@ -45,6 +45,6 @@ export class Craft {
   again() { this.changed += this.E.craftAgain(this.C); }
   // its small pieces drawn too, or not (from afar)
   near(on) { this.E.craftNear(this.C, on ? 1 : 0); }
-  settle() {} // (gfx/layers/vehicle.js)
+  settle() {}
   end() { spent.unregister(this); this.E.craftEnd(this.C); this.E.hfree(this.m); this.C = 0; }
 }

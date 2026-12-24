@@ -2,7 +2,7 @@
 // the paint bake and today's layout of each of its meshes, every bit; and its pieces joined, every way gather.js joins them, as said the plain way (ref/gather.js).
 import * as THREE from 'three';
 import { KMOD } from '../../src/kernMod.js';
-import { paintOf, leanKind, layout, lodIndicesOf } from '../../src/gfx/layers/vehicle.js';
+import { paintOf, leanKind, layout, lodIndicesOf } from './ref/airlayers/vehicle.js';
 import { compactRef, indicesRef, keyOf, layoutRef, paintRef } from './ref/paint.js';
 import { gather, same } from '../../src/gather.js';
 import { gatherDiff } from './ref/gather.js';
@@ -14,7 +14,7 @@ import { analyze } from '../../src/design.js';
 import { hull2, standIn, area } from '../../src/farLod.js';
 import { outlineK } from '../../src/vehicleK.js';
 
-export const nodeSuite = { files: ['src/vehicleK.js', 'src/kernMod.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'tools/test/ref/paint.js', 'src/gather.js', 'src/bundle.js', 'src/materialMerge.js', 'tools/test/ref/gather.js', 'src/farLod.js', 'src/liveries.js', 'src/built.js', 'tools/test/objects.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
+export const nodeSuite = { files: ['src/vehicleK.js', 'src/kernMod.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'tools/test/ref/airlayers/vehicle.js', 'tools/test/ref/airlayers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'tools/test/ref/paint.js', 'src/gather.js', 'src/bundle.js', 'src/materialMerge.js', 'tools/test/ref/gather.js', 'src/farLod.js', 'src/liveries.js', 'src/built.js', 'tools/test/objects.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
 const KINDS = ['Kestrel', 'Centipede', 'Dune Buggy', 'Sport Bike', 'Jumbo', 'Speedboat', 'Dragonfly', 'SR-71 Blackbird']; // (every kind of vehicle, every lean kind of paint; all 22 presets passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })).concat({ id: 'the stock rocket', cost: 1 }); }
 const diff = (A, B) => { if (A.length !== B.length) return `${A.length} / ${B.length} long`; let n = 0, f = -1; for (let k = 0; k < A.length; k++) if (A[k] !== B[k] && !(A[k] !== A[k] && B[k] !== B[k])) { n++; if (f < 0) f = k; } return n ? `${n} of ${A.length} differ, first at ${f}: ${A[f]} / ${B[f]}` : ''; };

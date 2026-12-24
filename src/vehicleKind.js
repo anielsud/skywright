@@ -2,7 +2,7 @@
 // boats), "Flight time" or "Drive time", the start message, the driving modes, the voice callouts. The physics keeps its
 // own flags (ac.isCar, ac.isBike, ac.isHeli...); this is the player-facing kind.
 //   plane | heli | rocket | car | bike | boat
-// A car with real wings (a flying car) is a plane here: it flies. A boat (st.boat / ac.isBoat: boat.js) sails.
+// A car with real wings (a flying car) is a plane here: it flies. A boat (st.boat / ac.isBoat: kern/made.h) sails.
 import { DRIVE } from './drive.js';
 
 export function vehicleKind(st) { // st: analyze(design)
@@ -37,7 +37,7 @@ export const words = (k) => WORDS[k] || FLY;
 // the driving modes (drive.js), which fill the same three slots (arcade / pilot / sim), so saved settings, online
 // sessions and the tests carry over.
 const REAL_DESC = { arcade: 'Anything flies, even with one wing. Very hard to break.', pilot: 'Balance and drag matter a bit. Gentle stalls and some help.', sim: 'Real weight, balance, stalls, G-limits and hard landings.' };
-const BOAT_MODE = { // boat.js: the help scales with R.assist (Arcade 1, Pilot 0.45, Sim 0)
+const BOAT_MODE = { // (kern/flight.h: the help scales with how real it is, Arcade 1, Pilot 0.45, Sim 0)
   arcade: { name: 'Easy', desc: 'Turns where you steer, never slides and is very hard to tip over.' },
   pilot: { name: 'Skipper', desc: 'Some help steering. Flip it and it pops back up after two seconds.' },
   sim: { name: 'Pro', desc: 'No help: it slides through turns, the bow can rear up and you can capsize.' },
@@ -56,7 +56,7 @@ export function modeChoice(k, R) { // -> { label, name, desc } for realism level
 // plane's. c: { loc, rwy, site (a helipad's or marina's name), stall (the take-off speed, in the player's units), touch }
 export function startMessage(k, start, c) {
   const go = c.touch ? 'GAS to go' : 'W to go', steer = c.touch ? 'steer with the stick' : 'A D to steer', lean = c.touch ? 'lean into the turns with the stick' : 'A D to lean into the turns';
-  const afloat = `Afloat! ${go}, ${steer}. Drive up onto land to ride!`; // (an amphibious car or bike: boat.js)
+  const afloat = `Afloat! ${go}, ${steer}. Drive up onto land to ride!`; // (an amphibious car or bike)
   const at = { runway: `Runway ${c.rwy} · ${c.loc}.`, park: `Stunt park · ${c.loc}.`, road: `On the road · ${c.loc}.`, evel: 'Daredevil canyon jump.',
     helipad: `Rooftop helipad · ${c.site || c.loc}.`, marina: `At ${c.site || 'the marina'} · ${c.loc}.`, waterpark: `Water park · ${c.loc}.`, water: `On the water · ${c.loc}.` }[start] || `${c.loc}.`;
   const M = {

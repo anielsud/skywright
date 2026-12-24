@@ -11,7 +11,7 @@
 // Each returns { ok, detail, fails: [what failed] }; jobs.py prints them as checks.
 const S = () => window.__sky;
 const frames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
-const LAYERS = ['hangar.globals', 'env.root', 'hangar.designGroup', 'hangar.stand', 'hangar.overlay', 'hangar.crew'];
+const LAYERS = ['env.root', 'hangar.props', 'hangar.designGroup', 'hangar.stand', 'hangar.crew'];
 
 async function settle(timeout = 60) {
   const h = S().hangar, t0 = performance.now();
@@ -137,7 +137,7 @@ async function pictures(fails) {
   if (!p) fails.push('the part picture was not drawn'); else { const q = await spread(p); if (!(q.opaque > 0.02 && q.opaque < 0.9)) fails.push(`the part picture covers ${(q.opaque * 100).toFixed(0)}% of its square`); }
   return `vehicle ${(t1 - t0).toFixed(0)} ms, part ${(t2 - t1).toFixed(0)} ms`;
 }
-const TUNNEL = ['tunnel.globals', 'tunnel-set', 'tunnel.model', 'tunnel-flow', 'tunnel.crew'];
+const TUNNEL = ['tunnel-set', 'tunnel.model', 'tunnel.crew'];
 async function tunnel(fails) {
   const s = S(), c = s.gfx.core;
   s.hangar.load(s.presets.find((p) => p.name === 'Kestrel')); await settle();
@@ -146,11 +146,12 @@ async function tunnel(fails) {
     for (let k = 0; k < 1200 && !s.tunnel?.ready; k++) await frames(1);
     const t = s.tunnel; if (!t?.ready) { fails.push('the tunnel did not open'); return 'not open'; }
     for (let k = 0; k < 600; k++) { const L = c.layers.report(); if (TUNNEL.every((id) => L[id]?.ready || L[id]?.failed)) break; await frames(1); }
+    t.controls.enableDamping = false; t.st.V = 100; await frames(6); const slow = c.stats?.draws;
     t.st.V = 700; t.st.mode = 2; t.flow.setMode(2); await frames(6); /* (Mach 2: the cones; the pressure colours) */
-    const L = c.layers.report(), F = c.layers.live.get('tunnel-flow')?.ctx;
+    const L = c.layers.report();
     for (const id of TUNNEL) if (!L[id]) fails.push(`tunnel layer ${id} not made`); else if (L[id].failed) fails.push(`tunnel layer ${id}: ${L[id].failed}`);
-    if (!F?.ribbon) fails.push('the tunnel drew no smoke');
-    if (!F?.cones.every((k) => k.vis)) fails.push('the shock cones are not drawn above Mach 1');
+    if (!(t.flow.active > 8) || t.flow.dirty) fails.push(`the smoke: ${t.flow.active} lines${t.flow.dirty ? ', not all traced' : ''}`);
+    if (!(c.stats?.draws >= slow + 2)) fails.push(`the shock cones are not drawn above Mach 1: ${c.stats?.draws} draws, ${slow} below it`);
     if (!(c.stats?.draws > 50)) fails.push(`the core drew ${c.stats?.draws} draws in the tunnel`); /* (75 with the vehicle in batches) */
     if (c.errors.length) fails.push('core errors in the tunnel: ' + c.errors.slice(0, 3).map((e) => e.message).join('; '));
     return `${c.stats?.draws} draws, ${L['tunnel.model']?.drawables} for the vehicle`;

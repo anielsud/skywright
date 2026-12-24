@@ -1,5 +1,5 @@
 // Pictures worked out texel by texel, in compiled code (kern/pixel.cpp): the hangar floor's light and its walls' relief
-// (gfx/layers/hangar.js), the aircraft skin's detail (tools/bake/pictures/skin.js), noise at many points.
+// (hangarFloor.js), the aircraft skin's detail (tools/bake/pictures/skin.js), noise at many points.
 import { WASM } from '../vendor/kern/pixel.js';
 import { always, putIn, outOf } from './kernMod.js';
 
@@ -13,7 +13,7 @@ export class FloorLight {
     const E = (this.E = start()); this.hall = hall; this.n = w * h; this.S = E.hall(w, h) >>> 0;
     E.tables(putIn(E, Float32Array.from({ length: 256 }, (_, i) => lin(i / 255))), putIn(E, Uint8Array.from({ length: 4096 }, (_, i) => Math.round(255 * enc(i / 4095)))));
   }
-  // an hour's light (gfx/layers/hangar.js floorHour) and the lamps' light map (rgba, w x h); the shadows are to be cast again
+  // an hour's light (hangarFloor.js floorHour) and the lamps' light map (rgba, w x h); the shadows are to be cast again
   hour(o, lamps) {
     const { E, hall: H, S } = this, v = [H.HW, H.HD, H.EAVE, H.RIDGE, ...H.door, ...H.skylights, o.floorSun, ...o.sun, o.up ? 1 : 0, ...o.keyAt, ...o.keyDir, o.outer, o.inner, o.keyK, ...o.amb, o.lamps, ...o.sunC, ...o.keyC, o.g];
     if (v.length !== E.hallIn()) throw new Error(`pixelK: ${v.length} numbers`);

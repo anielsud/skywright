@@ -19,10 +19,11 @@
 //   east turn: banked (20 degrees)            straight 2 (z = -RT, heading -x): boost, mesa ramp, gap, landing, whoops
 //   west turn: the bowl (wall ride)
 import * as THREE from 'three';
-import { clamp, smoothstep, mulberry32 } from './noise.js';
-import { Site, THEMES, V, Y, col, stuntMaterials } from './stuntKit.js';
+import { smoothstep, mulberry32 } from './noise.js';
+import { Site, THEMES, V, col, stuntMaterials } from './stuntKit.js';
 import { STUNT_SITES } from './sites.js';
 import { EvelJump, planEvel } from './evelJump.js';
+import { ParksK, WAYS_IN, nums, ints } from './parksK.js';
 
 export const RT = 30, TW = 7, LANE = 3.5; // turn radius, track half width, lane offset
 const BANK = 26; // the east turn's banking (degrees)
@@ -91,10 +92,11 @@ export function planStunts(w, cfg) {
 export class StuntParks {
   constructor(world, plan) {
     const t0 = performance.now();
-    this.plan = plan; this.mats = stuntMaterials(plan.theme);
+    this.plan = plan; this.mats = stuntMaterials(plan.theme); this.K = new ParksK(world);
     this.park = new StuntPark(world, plan, this.mats);
     this.evel = plan.evel ? new EvelJump(world, plan.evel, this.mats) : null;
     this.sites = [this.park, this.evel].filter(Boolean);
+    for (const s of this.sites) this.K.site(s, (...a) => s.put(...a));
     this.start = this.park.start;
     this.stats = { tris: 0, collTris: 0, draws: 0 };
     for (const s of this.sites) for (const k of Object.keys(this.stats)) this.stats[k] += s.stats[k];
@@ -109,11 +111,12 @@ export class StuntParks {
     if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 7 : 0.4; this.mats.sign.emissiveIntensity = night ? 0.9 : 0.25; }
     for (const s of this.sites) s.update(night, cam, dt);
   }
-  drive(ac, dt) { let out = null; for (const s of this.sites) { const m = s.drive(ac, dt); if (m) out = out ? out.concat(m) : m; } return out; }
+  // a vehicle, dt on, through them (kern/parks.h): what's said of it, or null
+  drive(ac, dt) { return this.K.drive(ac, dt, WAYS_IN.stunts); }
   // which feature a vehicle is at, for analytics (main.js part_lost): { feature, x, z } in the site's own frame, or null
   where(ac) { for (const s of this.sites) { const w = s.where?.(ac); if (w) return w; } return null; }
   dispose() {
-    for (const s of this.sites) s.dispose();
+    this.K.end(); for (const s of this.sites) s.dispose();
     for (const m of Object.values(this.mats)) { if (m.map && m.map !== this.mats.pool.map) m.map.dispose(); m.dispose(); }
   }
 }
@@ -137,7 +140,7 @@ export class StuntPark extends Site {
     super(world, V(P.x, P.h, P.z), P.yaw, M);
     this.L = plan.layout; this.XS = this.L.XS; this.link = P.link; this.bankInfo = bankOf(!!P.link); this.bowlInfo = bowlOf();
     const { loop, guide, gapAt, jumpAim, trees } = this.model, at = (i) => V(guide[i], guide[i + 1], guide[i + 2]), F = Array.from({ length: guide.length / 12 }, (_, i) => ({ p: at(i * 12), t: at(i * 12 + 3), b: at(i * 12 + 6), n: at(i * 12 + 9) }));
-    this.loopInfo = { ...loop, guide: F, frames: F.slice(loop.lead), i: null }; this.gapAt = gapAt; this.jumpAim = jumpAim;
+    this.loopInfo = { ...loop, guide: F, frames: F.slice(loop.lead) }; this.gapAt = gapAt; this.jumpAim = jumpAim;
     this.buildMeshes(world, mats, 'stuntPark', this.pad(plan.theme));
     // the island's own palms (flora.js: textured fronds, ringed trunks, wind sway, LODs, impostors far away), placed as
     // fixed trees round the park: they match the forest behind and cost one instance each instead of park geometry
@@ -145,8 +148,12 @@ export class StuntPark extends Site {
     // start: at the arch, in the right-hand lane, facing the first kicker; online, the others line up behind in alternate lanes
     const back = this.Wd(V(-1, 0, 0)), side = this.Wd(V(0, 0, 1)), pos = this.W(V(-this.XS + this.L.start, 0, RT + LANE));
     this.start = { id: 'park', pos, heading: this.heading(1), lane: LANE, at: (slot) => pos.clone().addScaledVector(back, 9 * slot).addScaledVector(side, slot % 2 ? -2 * LANE : 0) };
-    this.st = { air: 0, upside: false };
     this.stats.buildMs = Math.round(performance.now() - t0);
+  }
+  // what drives a car through it (kern/parks.h Stunt), its numbers in that struct's order
+  put(E, P, O, B, nb, put) {
+    const { XS, L, bankInfo: b, bowlInfo: w, jumpAim: J, loopInfo: g } = this;
+    E.pkStunt(P, O, B, nb, put(nums(XS, L.pad[0], L.pad[1], (BANK * Math.PI) / 180, b.f0, w.rimA, w.rimY, J ? [J.x0, J.x1, J.x, J.y] : [0, 0, 0, 0], g.guide.map((f) => [f.p.toArray(), f.t.toArray(), f.b.toArray(), f.n.toArray()]))), put(ints(+!!this.link, +!!J, g.guide.length, g.lead, g.topI)));
   }
   inside(x, z, m = 0) { const [lx, lz] = this.local(x, z); return Math.abs(lx) < this.L.pad[0] + m && Math.abs(lz) < this.L.pad[1] + m; }
   bare(x, z) { return this.inside(x, z, 12); } // no trees or grass tufts on the pad
@@ -177,48 +184,6 @@ export class StuntPark extends Site {
 
   // ---- per frame ----
   // A car in the park: boost pads push it to their speed; tells about big air and loops. Returns messages for the HUD.
-  drive(ac, dt) {
-    if (!ac.isCar || ac.dead || !this.inside(ac.x.x, ac.x.z, 20)) { this.st.air = 0; return null; }
-    const st = this.st, msgs = [], up = ac.up || Y;
-    const fwd = V(0, 0, -1).applyQuaternion(ac.q);
-    this.rimCatch(ac, dt); this.bankCatch(ac, dt);
-    if (ac.onGround) {
-      this.boostPads(ac, dt, fwd, msgs);
-      this.guide(ac, dt); this.bowlGuide(ac, dt); this.bankGuide(ac, dt);
-      if (st.air > 1.0) msgs.push({ toast: `BIG AIR! ${st.air.toFixed(1)} s`, good: true });
-      st.air = 0;
-      if (up.y < -0.6 && ac.stuntUp) st.upside = true; // on the wheels, upside down: in the loop
-      if (st.upside && up.y > 0.8) { st.upside = false; msgs.push({ center: 'LOOP THE LOOP!' }); }
-    } else { st.air += dt; if (st.air > 3) st.upside = false; this.jumpGuide(ac, dt); if (ac.isBike) this.bikeAir(ac, dt); }
-    this.loopTrack(ac, dt, msgs);
-    return msgs.length ? msgs : null;
-  }
-  // ---- analytics ----
-  // One loop_attempt per go at the loop (main.js sends { track } messages to PostHog): how far round it got (progress
-  // 0-1 along the deck), the speeds in, over the top and at the slowest, the g, time off the deck, and how it ended:
-  // made (reached the exit), fell_off (wheels off the deck for 0.5 s: too slow over the top, or bounced off), rolled_back,
-  // left_deck (off the side), destroyed, timeout
-  loopTrack(ac, dt, msgs) {
-    const L = this.loopInfo, n = L.guide.length, on = ac.onGround && L.i != null && L.i >= L.lead, spd = ac.v.length();
-    let A = this.la;
-    if (!A) {
-      if (on && L.i < L.topI - 30 && this.Ld(ac.v).dot(L.guide[L.i].t) > 2) this.la = { t: 0, entry: spd, maxI: L.i, top: null, min: spd, maxG: Math.abs(ac.g), air: 0, airT: 0, lost: ac.stats.partsLost, pen: ac.diag.deepPens, ups: 0 };
-      return;
-    }
-    A.t += dt; A.maxG = Math.max(A.maxG, Math.abs(ac.g));
-    if (on) { A.maxI = Math.max(A.maxI, L.i); A.min = Math.min(A.min, spd); if (A.top == null && L.i >= L.topI) A.top = spd; }
-    if (!ac.onGround) { A.air += dt; A.airT += dt; } else A.air = 0;
-    const out = ac.dead ? 'destroyed' : A.maxI >= n - 4 ? 'made' : A.air > 0.5 ? 'fell_off' : on && L.i < A.maxI - 10 ? 'rolled_back'
-      : ac.onGround && L.i == null ? 'left_deck' : A.t > 12 ? 'timeout' : null;
-    if (!out) return;
-    this.la = null;
-    const kmh = (v) => (v == null ? null : Math.round(v * 3.6));
-    msgs.push({ track: { event: 'loop_attempt', props: {
-      outcome: out, progress: +((A.maxI - L.lead) / (n - 1 - L.lead)).toFixed(2), entry_kmh: kmh(A.entry), top_kmh: kmh(A.top), min_kmh: kmh(A.min), exit_kmh: kmh(spd),
-      max_g: +A.maxG.toFixed(1), air_s: +A.airT.toFixed(2), seconds: +A.t.toFixed(1), parts_lost: ac.stats.partsLost - A.lost, deep_pens: ac.diag.deepPens - A.pen,
-      up_y: +(ac.up?.y ?? 1).toFixed(2),
-    } } });
-  }
   where(ac) {
     if (!this.inside(ac.x.x, ac.x.z, 20)) return null;
     const lp = this.Lp(ac.x), L = this.loopInfo, at = { x: Math.round(lp.x), z: Math.round(lp.z), site: 'park' };
@@ -229,159 +194,5 @@ export class StuntPark extends Site {
     const bx = lp.x + this.XS, r = Math.hypot(bx, lp.z); if (bx < 0 && r > RT - 2 && r < RT + 18) return { ...at, feature: 'bowl' };
     return { ...at, feature: lp.y > 0.6 ? 'ramp' : 'track' };
   }
-  // Over the mesa jump's gap: the flight is nudged (a little: 6 m/s^2) to come down on the middle of the landing ramp,
-  // whatever came off the lip (a light, quick bike flies higher and further than a buggy)
-  jumpGuide(ac, dt) {
-    const J = this.jumpAim, lp = this.Lp(ac.x), vl = this.Ld(ac.v);
-    if (lp.x > J.x0 || lp.x < J.x1 || Math.abs(lp.z + RT) > 12 || vl.x > -5) return;
-    const D = vl.y * vl.y + 2 * 9.81 * (lp.y - J.y); if (D <= 0) return;
-    const t = (vl.y + Math.sqrt(D)) / 9.81; if (t < 0.12) return;
-    const dvx = (J.x - lp.x) / t - vl.x, dvz = (-RT - lp.z) / t - vl.z, m = Math.hypot(dvx, dvz), k = Math.min(1, (6 * dt) / (m || 1));
-    ac.v.add(this.Wd(V(dvx * k, 0, dvz * k)));
-  }
-  // A bike off a kicker or the mesa: held level and pointed a touch above its flight path (back wheel first), so it
-  // doesn't flip over the bars when the front leaves the lip before the back (bike.js levels it too, more gently)
-  bikeAir(ac, dt) {
-    const vh = Math.hypot(ac.v.x, ac.v.z); if (vh < 4 || ac.up.y < 0) return;
-    const pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(ac.v.y, vh) * 0.5)) + 0.05, f = V(ac.v.x / vh * Math.cos(pitch), Math.sin(pitch), ac.v.z / vh * Math.cos(pitch));
-    const up = Y.clone().addScaledVector(f, -f.y).normalize(), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f.clone().cross(up), up, f.clone().negate()));
-    ac.q.slerp(q, Math.min(1, 5 * dt)).normalize(); ac.w.multiplyScalar(Math.max(0, 1 - 8 * dt));
-  }
-  // The loop's side rails steer you: on its deck the car is held to the middle and pointed along it (a kid can't steer
-  // upside down, and the loop steps a lane sideways). Only sideways and yaw: whether you make it over the top is up to
-  // your speed.
-  guide(ac, dt) {
-    const L = this.loopInfo, F = L.guide, lp = this.Lp(ac.x), x = lp.x, y = lp.y, z = lp.z;
-    let bi = -1, bd = 49; // (within 7 m: the lead-in catches you anywhere across the track)
-    const i0 = L.i == null ? 0 : Math.max(0, L.i - 8), i1 = L.i == null ? F.length : Math.min(F.length, L.i + 9);
-    for (let i = i0; i < i1; i++) { const p = F[i].p, d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; bi = i; } }
-    L.i = bi < 0 ? null : bi;
-    if (bi < 2 || bi > F.length - 3 || (!ac.stuntUp && bi >= L.lead)) return; // (on the deck: only with the wheels on it)
-    if (bi < L.lead && ac.v.dot(this.Wd(F[bi].t)) < 8) return; // the lead-in only pulls you in when you're going for it
-    // like a slot car: turn the car and its velocity together about the deck's normal towards the deck's direction, and
-    // ease it back to the middle (no tyre slip, so the tyres don't fight it)
-    const f = F[bi], e = (x - f.p.x) * f.b.x + (y - f.p.y) * f.b.y + (z - f.p.z) * f.b.z;
-    const fwd = this.Ld(V(0, 0, -1).applyQuaternion(ac.q)), err = Math.asin(clamp(fwd.clone().cross(f.t).dot(f.n), -1, 1));
-    const turn = new THREE.Quaternion().setFromAxisAngle(this.Wd(f.n), err * Math.min(1, 10 * dt));
-    ac.q.premultiply(turn).normalize(); ac.v.applyQuaternion(turn);
-    ac.x.addScaledVector(this.Wd(f.b), -e * Math.min(1, 5 * dt));
-  }
-  // The catch fence along the bowl's lip: whatever comes up the wall too fast (a motorbike flat out rides right up to
-  // the lip, and the wall is lowered under you at the exit) loses its speed outwards and upwards there instead of
-  // flying over the top. Every mode: it's a fence. Only for what came in from the bowl's side of it.
-  rimCatch(ac, dt) {
-    const B = this.bowlInfo, lp = this.Lp(ac.x), x = lp.x + this.XS, z = lp.z, r = Math.hypot(x, z), d = r - RT; // (d: out from the lane's middle)
-    if (x > 1 || d < -TW - 2) { ac.bowlIn = false; return; }
-    if (d < B.rimA - 3) ac.bowlIn = true;
-    if (!ac.bowlIn) return;
-    const psi = Math.atan2(z, x), s = clamp((psi < 0 ? -Math.PI / 2 - psi : 1.5 * Math.PI - psi) * RT, 0, B.L), lip = B.env(s) * B.rimY;
-    // Arcade and Pilot: no faster than the banking here can carry you round (the wall is lowered towards the exit, and
-    // what's left of it can't hold a motorbike flat out): eased off like a rider braking for the bend
-    if (ac.R.assist > 0 && ac.onGround && d > -TW) {
-      const e = B.env(s), vmax = Math.sqrt((RT + 5) * 9.81 * (e * 1.73 + 1)), v = ac.v.length(); // (banked at 60 degrees, half way up: plus the tyres' grip)
-      if (v > vmax) ac.v.multiplyScalar(Math.max(vmax, v - 14 * dt) / v);
-    }
-    if (lp.y > lip + 5) return; // (over the fence)
-    const k = smoothstep(B.rimA - 1, B.rimA, d); if (k <= 0) return; // (riding the wall below the lip: left alone)
-    const rad = this.Wd(V(x / r, 0, z / r)), vr = ac.v.dot(rad), f = k >= 1 ? 1 : Math.min(1, k * 12 * dt);
-    const back = lp.y > lip + 0.3 && d > B.rimA - 0.6 ? -3 : 0; // (up on the rim's top: back in over the lip, not along it)
-    if (vr > back) ac.v.addScaledVector(rad, (back - vr) * f);
-    if (ac.v.y > 0 && lp.y > lip + 0.5 && d > B.rimA - 0.4) ac.v.y *= 1 - f; // (no climbing up the barrier, or on over the lowered lip)
-    if (d > B.rimA) ac.x.addScaledVector(rad, B.rimA - d); // (held at the fence)
-  }
-  // Where a car is on the east turn (park x, z): along it (s, from the end of straight 1), out from the lane's middle (d),
-  // the outward and the forward directions (site frame)
-  bankAt(x, z) {
-    const cx = x - this.XS, r = Math.hypot(cx, z), psi = Math.atan2(z, cx);
-    return { cx, r, d: r - RT, s: (Math.PI / 2 - psi) * RT, rad: V(cx / r, 0, z / r), t: V(z / r, 0, -cx / r) };
-  }
-  // The barrier on top of the east turn's berm, as a catch fence (every mode): what comes up the bank too fast loses its
-  // speed outwards and upwards at the top instead of flying over it. Only for what is riding the turn (not the link lane
-  // to the canyon jump, which runs on straight from its start).
-  bankCatch(ac, dt) {
-    const B = this.bankInfo, lp = this.Lp(ac.x), k0 = this.bankAt(lp.x, lp.z), { d, s } = k0;
-    if (k0.cx < -1 || s > B.L + 2 || d < -TW - 3 || d > TW + 6) { ac.bankIn = false; return; }
-    if (s >= B.f0 && d < TW - 2) ac.bankIn = true;
-    if (!ac.bankIn || s < B.f0) return;
-    const top = B.top(clamp(s, 0, B.L)), edge = TW - 0.3; // (the vehicle's middle stops short of the barrier)
-    if (lp.y > top + 5) return; // (over it: too late)
-    const k = smoothstep(edge - 1.5, edge, d); if (k <= 0) return;
-    const rad = this.Wd(k0.rad), vr = ac.v.dot(rad), f = k >= 1 ? 1 : Math.min(1, k * 12 * dt);
-    if (vr > 0) ac.v.addScaledVector(rad, -vr * f);
-    if (ac.v.y > 0 && lp.y > top - 0.5) ac.v.y *= 1 - f; // (no riding up off the top)
-    if (d > edge) ac.x.addScaledVector(rad, edge - d);
-  }
-  // Arcade and Pilot: round the east turn for you. Off the loop flat out with little steering, nothing gets round a 30 m
-  // bend by steering alone (the tyres' grip, the steering's speed limit), so like the bowl: the car is turned to run
-  // round it, at a line up the bank that suits its speed, no faster than the bank and the tyres could carry it (eased off
-  // like a rider braking for the bend). Where the track forks to the canyon jump, holding the steering towards the jump
-  // (right) takes the link lane instead.
-  bankGuide(ac, dt) {
-    if (!(ac.R.assist > 0)) return;
-    const B = this.bankInfo, lp = this.Lp(ac.x), k0 = this.bankAt(lp.x, lp.z), { d, s, r } = k0;
-    const fwd = this.Ld(V(0, 0, -1).applyQuaternion(ac.q));
-    if (this.link) { // the fork: a held steer towards the jump (from the end of the straight on) picks the link lane
-      const fork = k0.cx > -12 && s < B.f0 && Math.abs(lp.z - RT) < TW + 2 && fwd.x > 0.5;
-      if (!fork) { if (k0.cx < -12 || s >= B.f0 + 8) ac.forkJump = false; ac.forkHold = 0; }
-      else { ac.forkHold = ac.ctl.roll > 0.3 ? (ac.forkHold || 0) + dt : 0; if (ac.forkHold > 0.2) ac.forkJump = true; }
-      if (ac.forkJump) return;
-    }
-    if (k0.cx < 0 || s > B.L || d < -TW - 2 || d > TW + 2) return;
-    const nW = ac.stuntUp || Y, n = this.Ld(nW), t = k0.t.clone();
-    if (fwd.dot(t) < 0.3) return; // (not going round it, or the wrong way)
-    const v = ac.v.length(), bank = B.bank(s), mu = 1.0;
-    // no faster than the bank and the tyres can carry you round
-    const tb = Math.tan(bank), vmax = Math.sqrt(r * 9.81 * (tb + mu) / Math.max(0.2, 1 - mu * tb));
-    if (v > vmax) ac.v.multiplyScalar(Math.max(vmax, v - 14 * dt) / v);
-    // aim along the bend, towards a line up the bank that suits the speed (slow: low down, fast: higher up), and come
-    // back down to the middle for the exit
-    // (the bend goes on to the very end: easing off the turn early sends you straight up the bank as it flattens out)
-    const late = smoothstep(B.L - 50, B.L - 30, s), dT = clamp((v - 14) / 4, -2, 3) * (1 - late), end = 1 - smoothstep(B.L - 3, B.L, s);
-    t.addScaledVector(k0.rad, -clamp((d - dT) * 0.12, -0.3, 0.3));
-    t.addScaledVector(n, -t.dot(n)).normalize();
-    // (a bike also gets the bend's own turn rate here: bike.js keeps its yaw rate to its steering, and nobody steers)
-    const ff = ac.isBike ? (v / r) * end * dt : 0;
-    const err = Math.asin(clamp(fwd.clone().cross(t).dot(n), -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(nW, err * Math.min(1, 4 * dt * ac.R.assist / 0.45) + ff);
-    ac.q.premultiply(turn).normalize(); ac.v.applyQuaternion(turn);
-    // held on the bank as it rises under you (no taking off from it like a kicker)
-    const vn = ac.v.dot(nW); if (vn > 0) ac.v.addScaledVector(nW, -vn * Math.min(1, 10 * dt));
-    // the velocity too: turned to run along the car (no sliding wide off the bank)
-    const fw = V(0, 0, -1).applyQuaternion(ac.q), vf = ac.v.dot(fw), side = ac.v.clone().addScaledVector(fw, -vf).addScaledVector(nW, -ac.v.dot(nW));
-    ac.v.addScaledVector(side, -Math.min(1, 6 * dt));
-    // and turning at the rate the bend needs (cars: bike.js keeps its own yaw rate)
-    if (!ac.isBike) {
-      const qi = ac.q.clone().invert(), wn = ac.w.clone().applyQuaternion(ac.q).dot(nW), want = (vf / r) * end; ac.w.add(nW.clone().multiplyScalar((want - wn) * Math.min(1, 6 * dt)).applyQuaternion(qi));
-      // and kept flat on the bank (no rolling over sideways, tall trucks!)
-      const up = V(0, 1, 0).applyQuaternion(ac.q), rollErr = Math.asin(clamp(up.clone().cross(nW).dot(fw), -1, 1));
-      ac.q.premultiply(new THREE.Quaternion().setFromAxisAngle(fw, rollErr * Math.min(1, 5 * dt))).normalize();
-      ac.w.z *= Math.max(0, 1 - 5 * dt);
-    }
-  }
-  // Arcade and Pilot: on the bowl's wall the car is turned to run round it (the bowl is a 180-degree turn you'd have
-  // to steer hard into at full speed; kids hit it flat out). How high you ride is still your speed.
-  bowlGuide(ac, dt) {
-    if (!(ac.R.assist > 0) || !ac.stuntUp || ac.stuntUp.y > 0.97) return;
-    const lp = this.Lp(ac.x), x = lp.x + this.XS, z = lp.z, r = Math.hypot(x, z);
-    if (x > 0 || r < RT || r > RT + 16) return;
-    const nW = ac.stuntUp, n = this.Ld(nW), t = V(z / r, 0, -x / r), psi = Math.atan2(z, x); // (round from psi = -pi/2 via pi to pi/2)
-    const out = z > 0 && psi < Math.PI ? smoothstep(1.4, 0.3, psi - Math.PI / 2) : 0; // coming up to the exit: back down off the wall
-    // ride the wall where the banking suits your speed (slow: low down, flat out: high up), and come down for the exit
-    const bank = Math.acos(clamp(n.y, -1, 1)), eq = Math.atan(ac.v.lengthSq() / (r * 9.81));
-    t.addScaledVector(V(-x / r, 0, -z / r), clamp((bank - eq) * 0.8, -0.3, 0.4) * (1 - out) + 0.6 * out * clamp((r - RT - 1) / 6, 0, 1));
-    t.addScaledVector(n, -t.dot(n)).normalize();
-    const fwd = this.Ld(V(0, 0, -1).applyQuaternion(ac.q));
-    if (fwd.dot(t) < 0.3) return; // (not going round it)
-    const err = Math.asin(clamp(fwd.clone().cross(t).dot(n), -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(nW, err * Math.min(1, 4 * dt * ac.R.assist / 0.45));
-    ac.q.premultiply(turn).normalize(); ac.v.applyQuaternion(turn);
-    // turning at the rate the bend needs (and not at all as you leave it: no slide off sideways at the exit)
-    // (the bend goes on to the end of the bowl: easing off the turn early sends a fast car straight up the lowered wall
-    // and over its lip, so only let go in the last few degrees)
-    const late = z > 0 && psi < Math.PI ? smoothstep(0.3, 0.05, psi - Math.PI / 2) : 0;
-    const qi = ac.q.clone().invert(), wn = ac.w.clone().applyQuaternion(ac.q).dot(nW), want = (ac.v.length() / r) * (1 - late);
-    ac.w.add(nW.clone().multiplyScalar((want - wn) * Math.min(1, 6 * dt)).applyQuaternion(qi));
-    // and it keeps you flat on the wall (no tipping over sideways, tall trucks!), coming level with it as it flattens out
-    const up = V(0, 1, 0).applyQuaternion(ac.q), f2 = V(0, 0, -1).applyQuaternion(ac.q), rollErr = Math.asin(clamp(up.clone().cross(nW).dot(f2), -1, 1));
-    ac.q.premultiply(new THREE.Quaternion().setFromAxisAngle(f2, rollErr * Math.min(1, 5 * dt))).normalize();
-    ac.w.z *= Math.max(0, 1 - 5 * dt);
-  }
+
 }

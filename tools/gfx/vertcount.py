@@ -59,7 +59,7 @@ COUNT = r"""(async (o) => {
 # (another place: the vehicle held over its middle from the air, level, at a heading; the chase camera follows)
 HOLD = r"""(() => { const S = window.__sky, F = S.F, ac = F.ac, T3 = S.THREE, up = new T3.Vector3(0, 1, 0), x0 = new T3.Vector3(0, (F.world.heightAt?.(0, 0) || 0) + 200, 0);
   const h0 = 0, H = (window.__vcHold = { h: h0, turn: (d) => { H.h = h0 + d * Math.PI / 180; } });
-  const step0 = ac.step; ac.step = function (dt, env) { step0.call(this, dt, env); ac.x.copy(x0); ac.q.setFromAxisAngle(up, -H.h); ac.v?.set(Math.sin(H.h) * 55, 0, -Math.cos(H.h) * 55); ac.w?.set?.(0, 0, 0); };
+  F.steer = () => { ac.x.copy(x0); ac.q.setFromAxisAngle(up, -H.h); ac.v?.set(Math.sin(H.h) * 55, 0, -Math.cos(H.h) * 55); ac.w?.set?.(0, 0, 0); };
   return 1; })()"""
 
 

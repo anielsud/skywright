@@ -126,7 +126,7 @@ export function plan(presets, modes = ['arcade', 'pilot', 'sim'], { strict = tru
 // Racer, ~1 s). The kid's cars are built once, here (placing their parts the hangar's way is most of
 // their cost), and travel in the case.
 export const isStockCar = (d) => { const s = analyze(d); return s.car && !s.bike && !s.heli && s.wingArea < 0.5; };
-export const nodeSuite = { files: ['src/drive.js', 'src/aircraft.js', 'src/built.js', 'src/parts.js', 'src/design.js', 'tools/test/drivecheck.js', 'tools/test/meshcheck.js'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/drive.js', 'src/aircraft.js', 'src/built.js', 'src/parts.js', 'src/design.js', 'tools/test/drivecheck.js', 'tools/test/meshcheck.js'], headless: true };
 export function cases({ presets }) {
   const kids = KID_CARS().map((d, k) => ({ k, d })), groups = [];
   for (let i = 0; i < kids.length; i += 2) groups.push({ id: `kid's cars ${i}-${i + 1}`, kids: kids.slice(i, i + 2) });

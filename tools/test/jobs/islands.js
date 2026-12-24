@@ -96,7 +96,7 @@ export async function run(T) {
   });
 
   await T.step(`${LOC}: SR-71 water crash`, async () => {
-    const F = T.F; F.paused = false; T.go(false); T.S.rig.init = false; // (the camera jumps to it)
+    const F = T.F; F.paused = false; T.go(false); T.S.rig.fresh(); // (the camera jumps to it)
     const r = await crash(LOC);
     T.checks(phaseChecks('crash', r));
     return `into ${r.target}: ${r.partsLost} parts lost`;
@@ -140,7 +140,7 @@ function sr71Land(T) {
 // one picture (the flight unpaused for a step so the chase camera comes to it; throttle off: the parking brake holds)
 async function sr71Shot(T, name) {
   const S = T.S, F = T.F;
-  S.controls.setThrottle(0); F.paused = false; S.rig.set('chase'); S.rig.init = false;
+  S.controls.setThrottle(0); F.paused = false; S.rig.set('chase'); S.rig.fresh();
   T.advance(1 / 30);
   await T.shot(name);
   F.paused = true;

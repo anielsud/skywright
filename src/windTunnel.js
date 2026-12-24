@@ -124,7 +124,6 @@ export class WindTunnel {
     // smoke
     this.flow = new TunnelFlow(this.tier, { x0: SECTION.x0, x1: SECTION.x1, y0: SECTION.y0, y1: SECTION.y1, zRake: -11, zEnd: SECTION.z1 + 3 });
     this.flow.setModel(ac, this.s, new THREE.Vector3(0, Y0, 0));
-    this.scene.add(this.flow.group);
     this.buildRake();
     this.buildArrows();
     // camera
@@ -317,7 +316,7 @@ export class WindTunnel {
           const q = this.attitude(p.th, p.ps, _q2);
           const wb = _w.set(0, p.psd, 0).applyQuaternion(_qi.copy(q).invert()); wb.x += p.thd;
           this.aero(q, st.V, wb);
-          const Tw = _t.copy(this.T).multiplyScalar(ac.R.aeroTorque).applyQuaternion(q);
+          const Tw = _t.copy(this.T).multiplyScalar(ac.aeroTorque).applyQuaternion(q);
           const ax = _ax.set(1, 0, 0).applyQuaternion(q), c = Math.cos(p.th), s = Math.sin(p.th);
           const thdd = Tw.dot(ax) / Ix - 0.35 * p.thd, psdd = Tw.y / (Iy * c * c + Iz * s * s) - 0.35 * p.psd;
           p.thd = clamp(p.thd + thdd * h, -9, 9); p.psd = clamp(p.psd + psdd * h, -9, 9);
@@ -340,7 +339,7 @@ export class WindTunnel {
     let wa = 0, sa = 0;
     for (const e of this.probe) if (e.s.part.d.cat === 'wing' && Math.abs(e.s.n.y) > 0.6) { wa += e.s.area; if (e.stalled && Math.abs(e.a) < 1.5) sa += e.s.area; }
     this.stallFrac = wa > 0 ? sa / wa : 0;
-    this.stalled = ac.R.stallSharp > 0 && st.V > 8 && this.stallFrac > 0.33;
+    this.stalled = ac.stallSharp > 0 && st.V > 8 && this.stallFrac > 0.33;
     this.mach = st.V / speedOfSound(0);
     this.model.quaternion.copy(q);
     ac.w.set(0, 0, 0);
@@ -363,7 +362,7 @@ export class WindTunnel {
     this.liftMax = best;
     // stability: how the moments change with angle (finite differences of the same forces)
     const Vref = Math.max(st.V, 25), a0 = clamp(st.pivot ? 2 : st.aoa, -4, 10), d = 1;
-    const mom = (a, b) => { this.aero(this.attitude(a * D2R, b * D2R, q), Vref, zero); return { T: this.T.clone().multiplyScalar(this.ac.R.aeroTorque), L: this.F.clone().applyQuaternion(q).y }; };
+    const mom = (a, b) => { this.aero(this.attitude(a * D2R, b * D2R, q), Vref, zero); return { T: this.T.clone().multiplyScalar(this.ac.aeroTorque), L: this.F.clone().applyQuaternion(q).y }; };
     const pA = mom(a0 + d, 0), pB = mom(a0 - d, 0), yA = mom(a0, d), yB = mom(a0, -d);
     const dM = (pA.T.x - pB.T.x) / (2 * d * D2R), dL = (pA.L - pB.L) / (2 * d * D2R), dN = (yA.T.y - yB.T.y) / (2 * d * D2R);
     const S = this.stats, qd = 0.5 * airDensity(0) * Vref * Vref, mac = S.wingArea > 0 ? Math.sqrt(S.wingArea / 7) : 1, span = Math.max(1, this.flow.span || 1);
@@ -374,7 +373,7 @@ export class WindTunnel {
 
   // ---------- readouts ----------
   verdicts() {
-    const pm = this.pitchMargin, ps = this.pitchStiff, ys = this.yawStiff, aero = this.ac.R.aeroTorque > 0;
+    const pm = this.pitchMargin, ps = this.pitchStiff, ys = this.yawStiff, aero = this.ac.aeroTorque > 0;
     const pitch = !aero ? ['warn', 'Magic', 'Arcade air keeps it steady'] : pm !== null ? (pm > 0.04 ? (pm > 0.6 ? ['warn', 'Very stable', 'nose-heavy: hard to pull up'] : ['good', 'Stable ✓', 'swings back to the wind']) : pm > -0.01 ? ['warn', 'Wobbly', 'only just stable'] : ['bad', 'Will flip! ✗', 'unstable'])
       : ps > 0.004 ? ['good', 'Stable ✓', 'swings back to the wind'] : ps > -0.002 ? ['warn', 'Wobbly', 'hardly any pull back'] : ['bad', 'Will flip! ✗', 'unstable'];
     const yaw = !aero ? ['warn', 'Magic', 'Arcade air keeps it steady'] : ys > 0.004 ? ['good', 'Stable ✓', 'points into the wind'] : ys > -0.0005 ? ['warn', 'Wobbly', 'hardly any pull back'] : ['bad', 'Will spin! ✗', 'unstable'];
@@ -393,8 +392,8 @@ export class WindTunnel {
     g.ld.b.textContent = ld === null ? '—' : fmt(ld, 1);
     g.ld.small.textContent = ld === null ? '' : ld > 15 ? 'glider-slick!' : ld > 8 ? 'nice and slippery' : ld > 3 ? 'OK' : ld > 0 ? 'draggy' : 'no lift';
     g.ld.box.className = `wt-g ${ld === null ? '' : ld > 8 ? 'good' : ld > 3 ? '' : 'warn'}`;
-    g.stall.b.textContent = this.stallAt === null ? (this.ac.R.stallSharp > 0 ? '—' : 'never') : `${fmt(this.stallAt, 1)}°`;
-    g.stall.small.textContent = this.stallAt === null ? (this.ac.R.stallSharp > 0 ? 'no stall in range' : 'Arcade wings never stall') : `max lift ${kg(this.liftMax / G)}`;
+    g.stall.b.textContent = this.stallAt === null ? (this.ac.stallSharp > 0 ? '—' : 'never') : `${fmt(this.stallAt, 1)}°`;
+    g.stall.small.textContent = this.stallAt === null ? (this.ac.stallSharp > 0 ? 'no stall in range' : 'Arcade wings never stall') : `max lift ${kg(this.liftMax / G)}`;
     const v = this.verdicts();
     for (const k of ['pitch', 'yaw']) { g[k].b.textContent = v[k][1]; g[k].small.textContent = v[k][2]; g[k].box.className = `wt-g ${v[k][0]}`; }
     this.el.stall.style.display = this.stalled ? 'block' : 'none';
@@ -412,7 +411,7 @@ export class WindTunnel {
     if (this.stalled) out.push(['bad', 'STALL! The wing is tipped up so far that the air can’t follow its top any more: it tumbles off and the lift drops. Lower the nose!']);
     if (this.mach > 1.02) out.push(['warn', 'Supersonic! The air can’t get out of the way in time, so it piles up into shock waves: the cone-shaped lines.']);
     else if (this.mach > 0.85) out.push(['warn', 'Near the speed of sound the drag shoots up: this is the sound barrier.']);
-    if (this.ac.R.gLimit < Infinity && L > W * this.ac.R.gLimit * 1.1) out.push(['bad', `In a real flight this much lift (${fmt(L / W, 0)} times the plane’s weight) would snap the wings off!`]);
+    if (this.ac.gLimit < Infinity && L > W * this.ac.gLimit * 1.1) out.push(['bad', `In a real flight this much lift (${fmt(L / W, 0)} times the plane’s weight) would snap the wings off!`]);
     if (v.pitch[0] === 'bad') out.push(['bad', S.finArea > 0 || S.wingArea > 0.5 ? 'Your tail is too small, the plane wants to flip! Try a bigger tail, move it further back, or move the wings back a bit.' : 'It wants to flip! Add a tail at the back.']);
     else if (v.pitch[1] === 'Wobbly') out.push(['warn', 'Only just stable in pitch: it will bob up and down. A bigger tail would help.']);
     else if (v.pitch[1] === 'Very stable') out.push(['warn', 'Very nose-heavy: it will be hard to lift the nose. Move the wings forward a little.']);
@@ -452,7 +451,7 @@ export class WindTunnel {
       pts.forEach(([a, L], i) => (i ? g.lineTo(X(a), Yp(L)) : g.moveTo(X(a), Yp(L)))); g.stroke();
       // stall: the peak, once the curve has gone past it
       let bi = 0; pts.forEach(([, L], i) => { if (L > pts[bi][1]) bi = i; });
-      if (bi < pts.length - 3 && pts.at(-1)[1] < pts[bi][1] * 0.97 && this.ac.R.stallSharp > 0) {
+      if (bi < pts.length - 3 && pts.at(-1)[1] < pts[bi][1] * 0.97 && this.ac.stallSharp > 0) {
         const [a, L] = pts[bi]; g.fillStyle = '#ff5a4f'; g.beginPath(); g.arc(X(a), Yp(L), 5, 0, 7); g.fill(); g.font = 'bold 11px system-ui, sans-serif'; g.fillText(`stall ${fmt(a, 1)}°`, Math.min(X(a) + 6, w - 62), Yp(L) + 4);
       }
     }
@@ -497,7 +496,7 @@ export class WindTunnel {
     this.analyse();
     this.physics(dt);
     // the smoke follows the flight model's per-strip loads
-    this.flow.setState(this.q, this.mach, this.probe, airDensity(0), st.V, ac.R.stallSharp > 0);
+    this.flow.setState(this.q, this.mach, this.probe, airDensity(0), st.V, ac.stallSharp > 0);
     this.flow.update(dt, st.V, BUDGET[this.tier] * (this.perf.frac < 1 ? 0.6 : 1));
     // control surfaces swing to their deflections; props windmill
     for (const p of ac.parts) {
@@ -525,8 +524,8 @@ export class WindTunnel {
     if (ms > 100) return;
     P.ema += (ms - P.ema) * 0.05;
     if (P.ema > 24) { P.slowT += dt; P.fastT = 0; } else if (P.ema < 17.5) { P.fastT += dt; P.slowT = 0; } else P.slowT = P.fastT = 0;
-    if (P.slowT > 1.5 && P.frac > 0.35) { P.frac = Math.max(0.35, P.frac - 0.15); P.slowT = 0; this.flow.setActive(P.frac); this.flow.dirty = true; }
-    else if (P.fastT > 5 && P.frac < 1) { P.frac = Math.min(1, P.frac + 0.15); P.fastT = 0; this.flow.setActive(P.frac); this.flow.dirty = true; this.flow.dirtyAt = performance.now(); }
+    if (P.slowT > 1.5 && P.frac > 0.35) { P.frac = Math.max(0.35, P.frac - 0.15); P.slowT = 0; this.flow.setActive(P.frac); }
+    else if (P.fastT > 5 && P.frac < 1) { P.frac = Math.min(1, P.frac + 0.15); P.fastT = 0; this.flow.setActive(P.frac); }
   }
   sound() {
     const a = this.o.audio; if (!a?.ctx || !a.bedGain) return;

@@ -28,7 +28,7 @@ SAMPLE = r"""(async () => { const S = window.__sky, C = S.gfx.core, L = C.layers
     shadowMB: +((st.shadowMapBytes || 0) / 1e6).toFixed(1), postMB: +((st.postTargetBytes || 0) / 1e6).toFixed(1), wasmMB: +((st.heapBytes || 0) / 1e6).toFixed(1), drawables: st.drawables, fil: st.filament, own, layers: L ? L.live.size : 0,
     errors: C.errors.length, dead: C.dead?.message ?? null, frame: st.frame, kind: S.F?.kind ?? null, t: S.F?.t ?? null }; })()"""
 GO = r"""((x, z, nx, nz) => { const S = window.__sky, F = S.F, ac = F.ac, T = S.THREE; const d = new T.Vector3(nx - x, 0, nz - z).normalize(), y = Math.max(F.world.heightAt(x, z), 0) + (F.kind === 'plane' || F.kind === 'heli' ? 320 : 2);
-  ac.x.set(x, y, z); ac.q.setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(-d.x, -d.z)); if (F.kind === 'plane') { ac.v.copy(d).multiplyScalar(65); S.controls.setThrottle(0.8); } else { ac.v.set(0, 0, 0); S.controls.pedal.gas = 1; S.controls.setThrottle(0.6); } ac.syncVisual?.(); S.rig.init = false; return F.kind; })"""
+  ac.x.set(x, y, z); ac.q.setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(-d.x, -d.z)); if (F.kind === 'plane') { ac.v.copy(d).multiplyScalar(65); S.controls.setThrottle(0.8); } else { ac.v.set(0, 0, 0); S.controls.pedal.gas = 1; S.controls.setThrottle(0.6); } ac.syncVisual?.(); S.rig.fresh(); return F.kind; })"""
 CRASH = r"""(() => { const ac = window.__sky.F.ac; ac.parts.forEach((p, k) => { if (k && p.alive) ac.breakPart(p.i, 'impact'); }); return ac.parts.filter((p) => p.alive).length; })()"""
 
 

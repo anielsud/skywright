@@ -15,9 +15,9 @@
 // Frame (stuntKit.js Site): x along the jump from the launch rim's edge (x = 0), z across it, y up from the launch
 // rim's level. The far rim's edge is at x = gap.
 import * as THREE from 'three';
-import { clamp } from './noise.js';
-import { Site, V, Y, kicker } from './stuntKit.js';
+import { Site, V, kicker } from './stuntKit.js';
 import { JUMP_GAPS } from './sites.js';
+import { nums } from './parksK.js';
 
 const G = 9.81;
 export const HK = 16, THETA = (25 * Math.PI) / 180, LIP = -8, RL = 260; // launch ramp height, lip angle, lip x; landing curve radius
@@ -71,7 +71,6 @@ export class EvelJump extends Site {
     }
     const back = this.Wd(V(-1, 0, 0)), side = this.Wd(V(0, 0, 1)), pos = this.W(V(P.ramp0 - STRIP - SPAWN, 0, 0));
     this.start = { id: 'evel', pos, heading: this.heading(1), lane: 4, at: (slot) => pos.clone().addScaledVector(back, 10 * slot).addScaledVector(side, slot % 2 ? -4 : slot ? 4 : 0), msg: 'DAREDEVIL CANYON JUMP! Full gas, hit the rocket strip!' };
-    this.st = { phase: 'idle', chute: null, open: 0 };
     this.stats.buildMs = Math.round(performance.now() - t0);
     Object.assign(this.stats, { gap: Math.round(P.gap), jump: Math.round(P.jump), dip: Math.round(P.dip), speed: Math.round(P.v0) });
   }
@@ -79,113 +78,15 @@ export class EvelJump extends Site {
   bare(x, z) { const [u, v] = this.local(x, z), P = this.P; return (u > P.runStart - 12 && u < 2 && Math.abs(v) < 40) || (u > P.gap - 2 && u < P.runEnd + 12 && Math.abs(v) < 40); }
 
 
+  // what drives a car over it (kern/parks.h Leap), its numbers in that struct's order
+  put(E, P, O, B, nb, put) { const q = this.P; E.pkLeap(P, O, B, nb, put(nums(q.runStart, q.runEnd, q.ramp0, q.gap, q.yB, q.xT, q.v, HK, THETA, LIP, RL, landing(q).end))); }
+
   // ---- per frame ----
+  // how the jump's going: 'idle', 'run', 'air', 'landed', 'done', 'rescue'
+  get phase() { return this.parks.phase; }
+  set phase(s) { this.parks.phase = s; }
+  update(night, cam, dt) { super.update(night, cam, dt); if (this.chute) this.parks.chute(this.chute); }
   // for analytics (StuntSites.where): which part of the jump a vehicle is at
-  where(ac) { if (!this.inside(ac.x.x, ac.x.z)) return null; const lp = this.Lp(ac.x); return { site: 'evel', feature: `evel_${this.st.phase}`, x: Math.round(lp.x), z: Math.round(lp.z) }; }
-  reset() { const st = this.st; if (st.phase !== 'idle') { st.phase = 'idle'; st.chute = null; } }
-  // A car at the jump: the rocket strip, the lane, the flight, the landing, the parachutes. Messages for the HUD.
-  drive(ac, dt) {
-    const P = this.P, lp = ac.isCar && !ac.dead ? this.Lp(ac.x) : null;
-    if (!lp || lp.x < P.runStart - 60 || lp.x > P.runEnd + 60 || Math.abs(lp.z) > 400) { this.reset(); this.chuteUpdate(ac, dt); return null; }
-    const st = this.st, msgs = [], fwd = V(0, 0, -1).applyQuaternion(ac.q), fl = this.Ld(fwd), vl = this.Ld(ac.v);
-    const onRun = lp.x < LIP + 1 && lp.x > P.runStart - 5 && Math.abs(lp.z) < 12, onOut = lp.x > P.gap && lp.x < P.runEnd + 5 && Math.abs(lp.z) < 14;
-    if (ac.onGround) {
-      this.boostPads(ac, dt, fwd, msgs);
-      if (st.phase === 'air') { // down: on the landing ramp, or somewhere else
-        if (onOut && lp.y > P.yB - 3) {
-          st.phase = 'landed'; st.chute = 'brake'; st.open = 0;
-          msgs.push({ center: 'YOU MADE IT!' }, { toast: `DAREDEVIL! ${Math.round(lp.x - st.x0)} m over the canyon`, good: true });
-        } else st.phase = 'done';
-      } else if (st.phase === 'rescue') { st.phase = 'done'; st.chuteT = 1.5; }
-      if (onRun && st.phase !== 'landed') st.phase = 'run';
-      if ((st.phase === 'run' && onRun) || (st.phase === 'landed' && onOut)) this.lane(ac, dt, fl, lp);
-      if (st.phase === 'landed') { // the brake parachute: pulls you down to a crawl on the run-out
-        const s = ac.v.length();
-        const room = Math.max(8, P.runEnd - 25 - lp.x), dec = Math.max(22, (s * s) / (2 * room)); // (harder when a big jump came down far along it)
-        if (s > 5) ac.v.multiplyScalar(Math.max(5, s - dec * dt) / s); // (more than any engine can push against)
-        else if (st.chute === 'brake') { st.chute = null; st.phase = 'done'; msgs.push({ toast: 'Stopped by the parachute. What a jump!', good: true }); }
-      }
-    } else {
-      if (st.phase === 'run' && lp.x > LIP - 6 && vl.x > 5) { st.phase = 'air'; st.x0 = lp.x; st.vy = vl.y; st.peak = false; st.k = vl.length() / P.v; st.vt = this.flightSpeed(st.k); } // (k: the launch speed against the plan's; vt: the flight it's guided along)
-      if (st.phase === 'air') {
-        if (!st.peak && st.vy > 0 && vl.y <= 0) { st.peak = true; msgs.push({ slowmo: 1.8, center: 'DAREDEVIL!' }); } // over the top: slow motion
-        st.vy = vl.y;
-        if (lp.y < Math.min(0, P.yB) - 30) { st.phase = 'rescue'; st.chute = 'rescue'; st.open = 0; msgs.push({ center: 'PARACHUTE!' }); }
-        else this.airGuide(ac, dt, lp, vl);
-      }
-      if (st.phase === 'rescue') this.rescue(ac, dt);
-    }
-    this.chuteUpdate(ac, dt);
-    return msgs.length ? msgs : null;
-  }
-  // the rails of the run-up, the ramp and the run-out: pointed along the lane and eased back to its middle
-  // (on the run-up you pick your line, on the rocket strip or beside it: only kept on the deck and, unless you're steering,
-  // pointed down it; on the ramp and the run-out, held straight and eased in to the middle)
-  lane(ac, dt, fl, lp) {
-    if (fl.x < 0.5 || ac.v.length() < 6) return;
-    const P = this.P, ramp = lp.x > P.ramp0 - 8 || lp.x > P.gap, funnel = !ramp && lp.x > P.ramp0 - 60, steer = Math.abs(ac.ctl?.roll || 0), free = !ramp && !funnel && steer > 0.15;
-    const err = Math.asin(clamp(fl.clone().cross(V(1, 0, 0)).y, -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(Y, err * Math.min(1, (free ? 0 : ramp || funnel ? 4 : 2.5) * dt));
-    ac.q.premultiply(turn).normalize(); ac.v.applyQuaternion(turn);
-    // kept on the deck; over the last 60 m funnelled in to the ramp (no sliding wide into its side at full speed)
-    const keep = ramp ? (lp.x > P.gap ? 0 : 3.5) : 7 - 2.5 * clamp((lp.x - P.ramp0 + 60) / 50, 0, 1), over = Math.sign(lp.z) * Math.max(0, Math.abs(lp.z) - keep);
-    const side = this.Wd(V(0, 0, 1)), k = ramp || funnel ? 6 : 2;
-    ac.x.addScaledVector(side, -over * Math.min(1, k * dt));
-    if (over !== 0) { const vs = ac.v.dot(side); if (vs * over > 0) ac.v.addScaledVector(side, -vs * Math.min(1, k * dt)); } // (and no drifting further out)
-  }
-  // In the air: nudge the flight back onto the planned path (its height, climb and speed at this point of the jump),
-  // which comes down along the landing ramp, and keep the car level and pointed along its flight path, wheels down.
-  // Limited (7 m/s^2, 4.5 in Simulator): a car that missed the rocket strip still falls short.
-  // Faster than the plan (a long run-up): a free, bigger flight, only kept off the far end of the run-out and caught
-  // softly as it comes down. Much slower (you rode beside the rocket strip): no help, into the canyon.
-  // the flight from the lip at speed v: its height at x (in the jump's frame)
-  flyY(v, x) { const c = Math.cos(THETA); return HK + (x - LIP) * Math.tan(THETA) - (G * (x - LIP) ** 2) / (2 * v * v * c * c); }
-  flySlope(v, x) { const c = Math.cos(THETA); return Math.tan(THETA) - (G * (x - LIP)) / (v * v * c * c); }
-  // the flight a launch is guided along: the plan's (down along the landing ramp) near the planned speed, a bigger one
-  // when faster, but coming down no further than 130 m from the run-out's end (room for the parachute) and still on the
-  // landing ramp's curve, 25 m short of its foot (it flies on ~10 m past the guided flight: landing past the curve, flat
-  // onto the deck nose down, a monster truck rears up; how far along the curve ends depends on how far up the far rim is)
-  flightSpeed(k) {
-    const P = this.P; if (k < 1.09) return P.v;
-    const xMax = Math.min(P.runEnd - 130, this.landEnd - 25), c = Math.cos(THETA), lands = (v) => { const a = (G / (2 * v * v * c * c)), b = Math.tan(THETA), d = HK - P.yB; return LIP + (b + Math.sqrt(b * b + 4 * a * d)) / (2 * a); };
-    let lo = P.v, hi = k * P.v; if (lands(hi) <= xMax) return hi;
-    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (lands(m) > xMax) hi = m; else lo = m; }
-    return lo;
-  }
-  airGuide(ac, dt, lp, vl) {
-    const P = this.P, st = this.st, k0 = st.k ?? 1, vt = st.vt ?? P.v, lim = (ac.R.assist > 0 ? 7 : 4.5) * dt;
-    const ys = (x) => (x < this.landEnd ? this.landY(x) : P.yB), far = lp.x > P.gap + 3, h = far ? lp.y - ys(lp.x) : Infinity;
-    if (k0 > 0.8 && (vt === P.v ? lp.x < P.xT - 2 : h > 22)) {
-      const vx = vt * Math.cos(THETA), vy = this.flySlope(vt, lp.x) * vx + 1.5 * (this.flyY(vt, lp.x) + 0.9 - lp.y);
-      const dvx = vx - vl.x, dvy = vy - vl.y, dvz = -0.8 * lp.z - vl.z, m = Math.hypot(dvx, dvy, dvz), k = m > lim ? lim / m : 1;
-      ac.v.add(this.Wd(V(dvx * k, dvy * k, dvz * k)));
-    }
-    // a bigger flight's soft catch: the last 25 m down onto the landing ramp or the run-out, no faster than it can take
-    if (vt > P.v && far && vl.y < 0 && h < 25) {
-      const sl = (ys(lp.x + 1) - ys(lp.x - 1)) / 2, ok = sl * vl.x - (3 + 0.8 * Math.max(0, h));
-      if (vl.y < ok) ac.v.y += (ok - vl.y) * Math.min(1, 5 * dt);
-    }
-    const f = ac.v.clone().normalize(), up = Y.clone().addScaledVector(f, -f.y).normalize(), right = f.clone().cross(up);
-    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, f.clone().negate()));
-    ac.q.slerp(q, Math.min(1, 3 * dt)).normalize(); ac.w.multiplyScalar(Math.max(0, 1 - 6 * dt));
-  }
-  // the rescue parachute: down gently (7 m/s), level. (Its pull holds the fall against gravity too: easing towards 7 m/s
-  // alone settled where gravity's pull matched it, at 10 m/s)
-  rescue(ac, dt) {
-    if (ac.v.y < -7) ac.v.y = Math.min(-7, ac.v.y + (-7 - ac.v.y) * Math.min(1, 3 * dt) + G * dt);
-    ac.v.x *= Math.max(0, 1 - 0.7 * dt); ac.v.z *= Math.max(0, 1 - 0.7 * dt);
-    const fw = V(0, 0, -1).applyQuaternion(ac.q); fw.y = 0; if (fw.lengthSq() < 1e-4) fw.set(0, 0, -1); fw.normalize();
-    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(fw.clone().cross(Y), Y, fw.clone().negate()));
-    ac.q.slerp(q, Math.min(1, 2 * dt)).normalize(); ac.w.multiplyScalar(Math.max(0, 1 - 4 * dt));
-  }
-  chuteUpdate(ac, dt) {
-    const st = this.st, m = this.chute;
-    if (st.chuteT > 0) { st.chuteT -= dt; if (st.chuteT <= 0) st.chute = null; }
-    if (!st.chute || ac.dead) { m.visible = false; st.open = 0; return; }
-    st.open = Math.min(1, st.open + dt * 2.5);
-    const v = ac.v.lengthSq() > 1 ? ac.v.clone().normalize() : V(0, 0, -1).applyQuaternion(ac.q);
-    if (st.chute === 'brake') { m.position.copy(ac.x).addScaledVector(v, -1.6); m.lookAt(m.position.clone().addScaledVector(v, -10).add(V(0, 1.2, 0))); m.scale.setScalar(0.25 + 0.75 * st.open); }
-    else { m.position.copy(ac.x).add(V(0, 0.6, 0)); m.lookAt(m.position.clone().add(V(0, 10, 0))); m.scale.setScalar((0.25 + 0.75 * st.open) * 2); }
-    m.visible = true;
-  }
+  where(ac) { if (!this.inside(ac.x.x, ac.x.z)) return null; const lp = this.Lp(ac.x); return { site: 'evel', feature: `evel_${this.phase}`, x: Math.round(lp.x), z: Math.round(lp.z) }; }
   dispose() { super.dispose(); this.chute?.geometry.dispose(); this.chute?.parent?.remove(this.chute); }
 }

@@ -25,6 +25,8 @@ import { Villages } from '../../../src/villageK.js';
 Villages.raw = true; // (a village chunk's vertices as they were written, for what reads them back: bldcheck.js)
 
 const worlds = new Map();
+// a worker goes on to another place only when no case is left for the one it has (run.mjs pick): that one's World goes
+export const only = (id) => { for (const k of [...worlds.keys()]) if (k !== id) worlds.delete(k); };
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });
 
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }

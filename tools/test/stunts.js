@@ -118,7 +118,7 @@ export function forkRun(S, name, realism) {
   const P = park(S), E = S.F.world.stunts.evel, XS = P.XS, s0 = P.Lp(P.start.pos), e0 = E.Lp(E.start.pos), ac = place(S, name, realism, s0.x, s0.z, 1);
   const keep = (lp, fl, z) => Math.max(-1, Math.min(1, 0.12 * (z - lp.z) - 1.6 * Math.atan2(fl.z, fl.x)));
   const rollAt = (lp, fl) => (!ac.onGround || ac.up.y < 0.5 ? 0 : lp.x < P.loopInfo.entryX ? keep(lp, fl, s0.z) : lp.x < XS - 10 ? 0 : lp.x < XS + 8 ? 0.6 : keep(lp, fl, 30));
-  E.st.phase = 'idle';
+  E.phase = 'idle';
   const tr = drive(S, ac, { z: s0.z, dir: 1, T: 30, rollAt, until: (a) => E.Lp(a.x).x > e0.x + 15 || P.Lp(a.x).z < 0 });
   const e = E.Lp(ac.x), end = tr.at(-1);
   return { name, realism, onRunUp: e.x > e0.x + 15 && Math.abs(e.z) < 8, runUp: { x: r2(e.x - e0.x), z: r2(e.z) }, park: { x: r2(end.x), z: r2(end.z) }, up: r2(ac.up.y), dead: !!ac.dead };
@@ -172,7 +172,7 @@ export function longRun(S, name, realism, zE = 0) {
   const P = park(S), E = S.F.world.stunts.evel, EP = E.P, XS = P.XS, s0 = P.Lp(P.start.pos), ac = place(S, name, realism, s0.x, s0.z, 1), parts = ac.parts.length, msgs = [];
   const keep = (lp, fl, z) => Math.max(-1, Math.min(1, 0.12 * (z - lp.z) - 1.6 * Math.atan2(fl.z, fl.x)));
   const rollAt = (lp, fl) => { if (!ac.onGround || ac.up.y < 0.5) return 0; const e = E.Lp(ac.x); if (e.x > EP.runStart - 20) { const f = E.Ld(new S.THREE.Vector3(0, 0, -1).applyQuaternion(ac.q)), far = Math.abs(zE - e.z) > 1.5, r = Math.max(-1, Math.min(1, (far ? 0.12 : 0.05) * (zE - e.z) - (far ? 1.6 : 0.8) * Math.atan2(f.z, f.x))); return e.x < EP.ramp0 && Math.abs(r) > 0.04 ? r : 0; } return lp.x < P.loopInfo.entryX ? keep(lp, fl, s0.z) : lp.x < XS - 10 ? 0 : lp.x < XS + 8 ? 0.6 : keep(lp, fl, 30); };
-  E.st.phase = 'idle';
+  E.phase = 'idle';
   const tr = drive(S, ac, { z: s0.z, dir: 1, T: 60, rollAt, msgs, until: (a, t) => { const e = E.Lp(a.x); return (e.x > EP.gap + 40 && a.onGround && a.v.length() < 6) || e.y < -150 || P.Lp(a.x).z < 0; } });
   // speeds in the jump's frame (the trace is in the park's)
   const W = (p) => E.Lp(P.W(new S.THREE.Vector3(p.x, p.y, p.z))), et = tr.map((p) => ({ ...p, ...W(p) }));
@@ -182,11 +182,11 @@ export function longRun(S, name, realism, zE = 0) {
     air: r2(air.t), peakY: r2(Math.max(...et.map((p) => p.y))), touchX: r2(landed.x), touchV: r2(landed.v), landUp: r2(air.landUp), endX: r2(end.x), endY: r2(end.y), runEnd: r2(EP.runEnd),
     onFarSide: end.x > EP.gap + 10 && end.y > EP.yB - 3, msgs: [...new Set(msgs.map((m) => m.center || m.toast).filter(Boolean))] };
 }
-export function evelRun(S, name, realism) {
+export function evelRun(S, name, realism, { stop = false } = {}) { // stop: off the gas once it's across, till it stands
   const E = S.F.world.stunts.evel, P = E.P, s0 = E.Lp(E.start.pos);
   const ac = place(S, name, realism, s0.x, 0, 1, 0, E), parts = ac.parts.length, msgs = [];
-  E.st.phase = 'idle';
-  const tr = drive(S, ac, { z: 0, dir: 1, T: 35, steer: false, site: E, msgs, until: (a, t) => (t.at(-1).x > P.gap + 40 && t.at(-1).g && a.v.length() < 6) || t.at(-1).y < -150 });
+  E.phase = 'idle';
+  const tr = drive(S, ac, { z: 0, dir: 1, T: 35, steer: false, site: E, msgs, speed: stop ? (x) => (x > P.gap ? 0 : 1e3) : null, until: (a, t) => (t.at(-1).x > P.gap + 40 && t.at(-1).g && a.v.length() < (stop ? 2 : 6)) || t.at(-1).y < -150 });
   const lipI = tr.findIndex((p) => p.x > -8), air = longestAir(tr), over = tr.filter((p) => p.x > 0 && p.x < P.gap);
   const land = tr.filter((p, i) => i > (air.i ?? 0)), landed = tr[air.i] || tr.at(-1), end = tr.at(-1);
   return {
@@ -200,7 +200,7 @@ export function evelRun(S, name, realism) {
 // Too slow for the jump (no rocket strip: from the ramp's foot at 30 m/s): the rescue parachute lowers you into the canyon.
 export function evelShort(S, name = 'Dune Buggy') {
   const E = S.F.world.stunts.evel, P = E.P, ac = place(S, name, 'pilot', P.ramp0 + 2, 0, 1, 30, E), msgs = [];
-  E.st.phase = 'run';
+  E.phase = 'run';
   const tr = drive(S, ac, { z: 0, dir: 1, T: 40, gas: 0, steer: false, site: E, msgs, until: (a, t) => t.at(-1).g && t.at(-1).x > 0 && t.length > 120 });
   const fall = tr.filter((p) => p.x > 0 && !p.g), vmin = Math.min(...fall.map((p) => p.vy)), end = tr.at(-1);
   return { name, chute: msgs.some((m) => m.center === 'PARACHUTE!'), fastestFall: r2(vmin), touchVy: r2(tr.at(-2)?.vy ?? 0), air: r2(fall.length * DT), endY: r2(end.y), endUp: r2(end.up), alive: end.alive, parts: ac.parts.length, dead: end.dead };
@@ -223,7 +223,7 @@ export function run(opts = {}) {
 export function trace(which, name = 'Dune Buggy', realism = 'pilot', x0 = -1e9, x1 = 1e9, n = 3, o = {}) {
   const S = window.__sky; S.F.paused = true; const P = park(S), E = S.F.world.stunts.evel;
   let tr;
-  if (which === 'evel') { const s0 = E.Lp(E.start.pos), ac = place(S, name, realism, o.x ?? s0.x, 0, 1, o.v || 0, E); E.st.phase = 'idle'; tr = drive(S, ac, { z: 0, dir: 1, T: o.T || 30, steer: false, site: E }); }
+  if (which === 'evel') { const s0 = E.Lp(E.start.pos), ac = place(S, name, realism, o.x ?? s0.x, 0, 1, o.v || 0, E); E.phase = 'idle'; tr = drive(S, ac, { z: 0, dir: 1, T: o.T || 30, steer: false, site: E }); }
   else if (which === 'loop') { const s0 = P.Lp(P.start.pos), ac = place(S, name, realism, o.x ?? s0.x, s0.z, 1, o.v || 0); tr = drive(S, ac, { z: s0.z, dir: 1, T: o.T || 30, speed: o.speed }); }
   else { const ac = place(S, name, realism, o.x ?? P.XS - 10, -30, -1, o.v || 0); tr = drive(S, ac, { z: -30, dir: -1, T: o.T || 25, speed: o.speed }); }
   return tr.filter((p, i) => i % n === 0 && p.x > x0 && p.x < x1).map((p) => [p.t, p.x, p.y, p.z, p.up, p.fy, p.v, p.g ? 1 : 0, p.st ? 1 : 0, p.w, p.alive, p.m ? p.m.join('|') : ''].map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)).join(' '));
@@ -234,7 +234,7 @@ export function stage(name, x, z, dir, v, cond, T = 12, speed = null, which = 'p
   if (S.__stageAc) F.scene.remove(S.__stageAc.root);
   F.ac.root.visible = false;
   const ac = place(S, name, 'pilot', x, z, dir, v, site); F.scene.add(ac.root); new SonicFX(ac); S.__stageAc = ac;
-  if (which === 'evel') site.st.phase = 'idle';
+  if (which === 'evel') site.phase = 'idle';
   drive(S, ac, { z, dir, T, speed, site, steer, until: (a) => { const q = site.Lp(a.x); return cond(a, q.x, q.z, q.y); } });
   ac.syncVisual?.();
   const q = site.Lp(ac.x); return [q.x, q.y, q.z];
@@ -350,7 +350,7 @@ export function judge(r, loc) {
 // New York's site needs the imagery (tree canopy), which Node can't read: the browser tier checks it (stunts.py), and
 // drives the loop run there. In Node, New York's park stands where the search puts it without the canopy rule.
 export const LOCS = ['canyon', 'nyc', 'lauterbrunnen', 'islands'], CARS = ['Dune Buggy', 'Chomper', 'Dirt Bike', 'Sport Bike'], MODES = ['pilot', 'arcade'];
-export const nodeSuite = { files: ['src/stunt*.js', 'src/evelJump.js', 'src/aircraft.js', 'src/bike*.js', 'src/drive.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/stunt*.js', 'src/evelJump.js', 'src/aircraft.js', 'src/bike*.js', 'src/drive.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
 export function cases() {
   return [
     ...[[CARS[0], CARS[2]], [CARS[1], CARS[3]]].map((cars) => ({ id: `canyon ${cars.join(', ')}`, kind: 'canyon', loc: 'canyon', world: 'canyon', cars })), // (a car and a bike each: about the same work)
@@ -362,7 +362,7 @@ export function cases() {
 // main.js's flight env over it: no terrain, roads or buildings to build (the places' own ground is what the location
 // runs are for)
 let flat = null;
-async function flatWorld() {
+export async function flatWorld() {
   if (flat) return flat;
   const THREE = await import('three'), { StuntParks, layoutOf } = await import('../../src/stuntPark.js'), { THEMES } = await import('../../src/stuntKit.js');
   const { makeNoise } = await import('../../src/noise.js'), { World } = await import('../../src/world.js'), { envOf } = await import('./node/world.mjs');
@@ -377,7 +377,7 @@ export async function runCase(c, { presets }) {
   const { worldAt, skyOf } = await import('./node/world.mjs');
   const w = c.kind === 'ref' ? await flatWorld() : await worldAt(c.loc), S = skyOf(w, presets), out = [], judged = (r, where) => judge(r, where).map(([name, ok, why]) => ({ name, ok, why }));
   w.world.reset(); w.world.gust.set(0, 0, 0); w.world.gustT.set(0, 0, 0);
-  const park0 = w.world.stunts.park; park0.st = { air: 0, upside: false }; park0.la = null;
+  w.world.stunts.K.reset();
   const r = { loop: [], speeds: [], jump: [], bowl: [], turn: [], fork: [], planes: null, evel: [], evelShort: null, longRun: [] };
   if (c.kind === 'ref') { // the whole set, one car and mode
     r.loop.push(loopRun(S, c.car, c.rl)); r.speeds.push(loopSpeeds(S, c.car, c.rl)); r.jump.push(jumpRun(S, c.car, c.rl));

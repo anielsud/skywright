@@ -1,11 +1,10 @@
 // The places built into the world, in New mode (#642 world rest): the stunt parks, the water park, Evel's jump, the
 // rocket launch complex, the marina, New York's rooftop helipads and the Statue of Liberty. Each is a Classic owner of static three meshes made once
-// with the World (stunts.js, waterPark.js, rocketPad.js, marina.js, realLandmarks.js); the draw side reads their
-// arrays once and draws them with the outputs the airport's small things use (airportArea.js), picked per mesh from its
-// three material (kindOf):
-//   bld     the town building material (a MeshW / Builder mesh: material._A)   -> building_low_ddn (bldMesh, bldInstance)
+// with the World (stunts.js, waterPark.js, rocketPad.js, marina.js, realLandmarks.js), drawn by C++ (kern/things.h, src/thingsK.js): each is handed over once, with the
+// program picked from its three material (kindOf):
+//   bld     the town building material (a MeshW / Builder mesh: material._A)   -> building_low_ddn
 //   veh     a vehicle's materials (a parked boat, the rocket: MeshPhysical, the cab2- / relief- programs)
-//                                                                              -> vehicle_low_a (vehicle.js harvest)
+//                                                                              -> vehicle_low_a, the lean programs
 //   struct  a plain lit material, opaque, no map, no vertex colours            -> struct_low (lean: the whole colour per
 //                                                                                 vertex, no read)
 //   vcol    a lit material with vertex colours only (the parks' painted ground, the statue's scan)
@@ -23,8 +22,8 @@
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { whiteOf, lampParams, stdParams, bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './threeKit.js';
-import { setup as vehSetup, frameParams, leanShown } from './vehicle.js';
+import { noWorld } from '../../worldK.js';
+import { ThingsK, matsOf, STD, MASK, BLEND, BLD, STRUCT, VCOL, GLOWING, GLOW, LINE, FIXED } from '../../thingsK.js';
 import { floatsOf } from '../../threeFast.js';
 import { lookKey } from '../../matLook.js';
 import { shown } from '../../place.js';
@@ -43,9 +42,6 @@ export const OUTPUTS = {
 };
 
 const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 0.5, b.min.y - 0.5, b.min.z - 0.5, b.max.x + 0.5, b.max.y + 0.5, b.max.z + 0.5]; };
-const aabb = (b) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] });
-const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? (a instanceof Uint32Array ? a : Uint32Array.from(a)) : (a instanceof Uint16Array ? a : Uint16Array.from(a)); } return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i); };
-
 // what a three object is drawn with (null: not drawn)
 export function kindOf(o) {
   const m = Array.isArray(o.material) ? null : o.material; if (!m || !o.geometry?.attributes.position?.count) return null;
@@ -84,86 +80,35 @@ export function pickAll(root, skip = () => false) {
 const boxAll = (o) => { const b = new THREE.Box3().setFromObject(o); return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; };
 
 const MATS = { std: 'inst_std_low', mask: 'inst_std_low_mask', blend: 'inst_std_low_blend', bld: 'building_low_ddn', struct: 'struct_low', vcol: 'struct_low_vcol', vcolEm: 'struct_low_vcol_em', pts: 'lamp_pts_low', glow: 'glow_quad_low', line: 'struct_low_line' };
-const LAY_PN = [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }];
-// struct_low's values for a plain three material: albedo (colour, metalness), emis (emissive x intensity, roughness)
-function structParams(kit, mi, m) {
-  const c = m.color || { r: 1, g: 1, b: 1 }, e = m.emissive || { r: 0, g: 0, b: 0 }, k = m.emissiveIntensity ?? 1, st = !!m.isMeshStandardMaterial;
-  kit.set(mi, [['albedo', [c.r, c.g, c.b, st ? m.metalness ?? 0 : 0]], ['emis', [e.r * k, e.g * k, e.b * k, st ? m.roughness ?? 1 : 1]]]);
+const PLAIN = { std: STD, mask: MASK, blend: BLEND }, LIT = { struct: STRUCT, vcol: VCOL, vcolEm: GLOWING };
+const whole = (a, n) => (a ? floatsOf(a, 3) : new Float32Array(n * 3).fill(1));
+// one object handed over -> its item. see: whether it shows
+function hand(T, o, k, see) {
+  const m = o.material, g = o.geometry, A = g.attributes, n = A.position.count, at = o.matrixWorld.elements;
+  if (k === 'veh') return T.alone(o, { see }); if (k === 'bld') return T.building(o, 0, see); if (PLAIN[k] !== undefined) return T.mesh(o, PLAIN[k], see);
+  if (k === 'pts') return T.points(o, () => see() && (m.opacity ?? 1) > 0, { white: !(A.color && m.vertexColors) });
+  if (k === 'glow') return T.built(g, GLOW, m, { at, nor: whole(m.vertexColors && A.color, n), more: floatsOf(A.uv, 2), how: 1, order: ORDER.transparent, rank: 2 * (o.renderOrder || 0), pad: 0, see });
+  if (k === 'line') return T.built(g, LINE, m, { at, nor: new Float32Array(n * 3), lines: true, order: ORDER.transparent, rank: 0, pad: 2, see });
+  let V = null; if (k !== 'struct') { const C = A.color, met = m.metalness ?? 0; V = new Float32Array(n * 4); for (let i = 0; i < n; i++) { V[i * 4] = C.getX(i); V[i * 4 + 1] = C.getY(i); V[i * 4 + 2] = C.getZ(i); V[i * 4 + 3] = met; } } /* (its colour and the metalness per vertex, as runtime.js railPair) */
+  return T.built(g, LIT[k], m, { at, more: V, how: V ? 2 : 0, pad: 0, see });
 }
-function structItem(ctx, o, mat, kind) {
-  const geo = o.geometry, n = geo.attributes.position.count, ix = idxOf(geo), P = floatsOf(geo.attributes.position, 3, n), N = floatsOf(geo.attributes.normal, 3, n);
-  const attrs = [...LAY_PN], bufs = [P, N];
-  if (kind !== 'struct') { /* (_vcol: colour rgb and the metalness per vertex, as runtime.js railPair) */
-    const C = geo.attributes.color, met = o.material.metalness ?? 0, cs = C.itemSize, V = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) { V[i * 4] = C.getX(i); V[i * 4 + 1] = C.getY(i); V[i * 4 + 2] = C.getZ(i); V[i * 4 + 3] = met; } void cs;
-    attrs.push({ slot: 'custom1', type: 'f32x4', buffer: 2, offset: 0, stride: 16 }); bufs.push(V);
-  }
-  geo.boundingBox || geo.computeBoundingBox(); const bb = geo.boundingBox;
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: attrs, buffers: bufs, indices: ix, aabb: aabb([bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]) });
-  const S = ctx.S; let mi = S.smi.get(o.material); if (!mi) { mi = ctx.instance(mat); S.smi.set(o.material, mi); if (o.material.polygonOffset) ctx.gfx.setState(mi, { polygonOffset: [o.material.polygonOffsetFactor, o.material.polygonOffsetUnits] }); }
-  structParams(ctx.kit, mi, o.material);
-  return { o, d: ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements }), smi: mi, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
-}
-function ptsItem(ctx, o, mat) {
-  const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = floatsOf(P, 3, n), C = o.geometry.attributes.color, col = C && o.material.vertexColors ? floatsOf(C, 3, n) : new Float32Array(n * 3).fill(1);
-  const ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i), b = boxW(o);
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix, attributes: LAY_PN, buffers: [pos, col], aabb: aabb(boxOfP(pos)) });
-  const mi = ctx.instance(mat); ctx.kit.bind(mi, 'map', o.material.map); lampParams(ctx.kit, mi, o.material);
-  const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, culling: false, transform: o.matrixWorld.elements });
-  g.drawOrder(d, ORDER.transparent, { blendOrder: 1, globalBlend: true }); g.drawBox(d, b, { cull: true });
-  return { o, d, pmi: mi, tris: n, sent: null, m: o.matrixWorld.elements.slice() };
-}
-// an additive glow mesh (stuntKit.js's light pools: MeshBasicMaterial, a glow map, its colour and opacity, polygon offset,
-// renderOrder 2) as glow_quad_low: the map at uv0, no lighting, fog per vertex
-function glowItem(ctx, o, mat) {
-  const g = ctx.gfx, geo = o.geometry, n = geo.attributes.position.count, ix = idxOf(geo), m = o.material, C = geo.attributes.color;
-  const col = C && m.vertexColors ? floatsOf(C, 3, n) : new Float32Array(n * 3).fill(1);
-  geo.boundingBox || geo.computeBoundingBox(); const bb = geo.boundingBox;
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: aabb([bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]),
-    attributes: [...LAY_PN, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }], buffers: [floatsOf(geo.attributes.position, 3, n), col, floatsOf(geo.attributes.uv, 2, n)] });
-  const mi = ctx.instance(mat); ctx.kit.bind(mi, 'map', m.map); glowParams(ctx.kit, mi, m);
-  if (m.polygonOffset) g.setState(mi, { polygonOffset: [m.polygonOffsetFactor, m.polygonOffsetUnits] });
-  const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, culling: false, transform: o.matrixWorld.elements });
-  g.drawOrder(d, ORDER.transparent, { blendOrder: 2 * (o.renderOrder || 0), globalBlend: true });
-  return { o, d, gmi: mi, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
-}
-const glowParams = (kit, mi, m) => kit.set(mi, [['pts', [0, 0, m.opacity ?? 1, 1]], ['color', [m.color.r, m.color.g, m.color.b]]]);
-function lineItem(ctx, o, mat) {
-  const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = floatsOf(P, 3, n), b = boxOfP(pos), m = o.material, c = m.color;
-  const ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'lines', indices: ix, attributes: LAY_PN, buffers: [pos, new Float32Array(n * 3)], aabb: aabb(b) });
-  const mi = ctx.instance(mat); ctx.kit.set(mi, [['albedo', [1, 1, 1, m.opacity ?? 1]], ['emis', [c.r, c.g, c.b, 1]]]);
-  const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, transform: o.matrixWorld.elements });
-  g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); g.drawBox(d, b, { cull: true });
-  return { o, d, tris: n / 2, sent: null, m: o.matrixWorld.elements.slice() };
-}
-const boxOfP = (P) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], P[i + k]); b[k + 3] = Math.max(b[k + 3], P[i + k]); } for (let k = 0; k < 3; k++) { b[k] -= 2; b[k + 3] += 2; } return b; };
 
 // the roots' objects not drawn yet, added (their materials loaded first, once a kind)
 async function scan(ctx) {
   const S = ctx.S, roots = [S.rootOf(S.W, S.F)].flat().filter(Boolean); if (!roots.length) return;
   const list = []; for (const r of roots) { r.updateMatrixWorld(true); for (const e of pickAll(r, S.skip)) if (!S.seen.has(e[0])) list.push(e); }
   if (!list.length) return;
-  for (const k of new Set(list.map(([, k]) => k))) if (!S.mats[k]) S.mats[k] = k === 'veh' ? await vehSetup(ctx, true, false) : await ctx.material(MATS[k]);
-  if (ctx.S !== S) return;
-  for (const [o, k, band] of list) {
-    if (S.seen.has(o)) continue; S.seen.add(o);
-    let it; const mats = S.mats;
-    if (k === 'veh') it = vehItem(ctx, o);
-    else if (k === 'bld') { let I = S.bmi.get(o.material); if (!I) S.bmi.set(o.material, (I = bldInstance(ctx, o.material, mats.bld))); const { mesh, tris } = bldMesh(ctx, o.geometry);
-      it = { o, d: ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements }), bld: I, tris, sent: null, m: o.matrixWorld.elements.slice() }; }
-    else if (k === 'struct' || k === 'vcol' || k === 'vcolEm') it = structItem(ctx, o, mats[k], k);
-    else if (k === 'pts') it = ptsItem(ctx, o, mats.pts);
-    else if (k === 'glow') it = glowItem(ctx, o, mats.glow);
-    else if (k === 'line') it = lineItem(ctx, o, mats.line);
-    else { it = stdItem(ctx, o, mats[k]); if (k === 'blend') ctx.gfx.drawOrder(it.d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); }
-    for (const d of it.ds || [it.d]) { /* (a lean vehicle mesh, #642 vehicles rest: a drawable per program, airportArea.js vehItem) */
-      if (band) ctx.gfx.drawBox(d, band.box, { cull: true, near: band.near, far: band.far }); /* (a LOD's level: its band, by the core) */
-      else if (k !== 'pts' && k !== 'line') ctx.gfx.drawBox(d, boxW(o), { cull: true }); }
-    it.sent = null; S.items.push(it); S.tris += it.tris; if (it.pmi) S.pts.push(it); S.fresh = true;
-    ctx.letGo(o.geometry); /* (#642 keep meshes: sent and kept for the World: a mesh the build side marked lets go of its arrays, gpuFree.js coreSent: the moored boats, the stunt park) */
-  }
+  for (const k of new Set(list.map(([, k]) => k))) if (!S.mats.has(k)) { S.T.pen.mats(await matsOf(ctx, k === 'veh' ? OUTPUTS[S.id].map((o) => o.output || o).filter((n) => n.startsWith('vehicle_l')) : [MATS[k]])); S.mats.add(k); }
+  if (ctx.S !== S || !S.T.p) return; const T = S.T, L = list.filter(([o]) => !S.seen.has(o)); T.paint(L.filter(([, k]) => k === 'veh').map(([o]) => o.material));
+  T.make(() => {
+    for (const [o, k, band] of L) {
+      S.seen.add(o); const it = { o, inS: inScene(o, S.F), m: o.matrixWorld.elements.slice() }; it.i = hand(T, o, k, () => it.inS && shown(o) && o.material.visible !== false); if (k === 'pts') S.pts.push(it); S.items.push(it);
+      if (band) T.band(it.i, band.box, band.near, band.far); /* (a LOD's level: its band, by the core) */ else if (k === 'line') { const P = floatsOf(o.geometry.attributes.position, 3); T.band(it.i, boxOfP(P)); } else T.band(it.i, boxW(o));
+    }
+    return () => { for (const [o] of L) ctx.letGo(o.geometry); }; /* (#642 keep meshes: sent and kept for the World: a mesh the build side marked lets go of its arrays, gpuFree.js coreSent: the moored boats, the stunt park) */
+  }); S.fresh = true;
 }
+const boxOfP = (P) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = 0; i < P.length; i++) { const k = i % 3; b[k] = Math.min(b[k], P[i] - 2); b[k + 3] = Math.max(b[k + 3], P[i] + 2); } return b; };
 // (in the scene: an object taken out of it (a site's part made again) is hidden, not shown by its own visible flag)
 const inScene = (o, F) => { let p = o; while (p.parent) p = p.parent; return p === F.scene; };
 
@@ -173,39 +118,24 @@ export const siteLayer = (id, rootOf, skip, live = false) => registerLayer({
   id, views: ['flight'], life: id.startsWith('F.') || id === 'world.pad.group' ? 'flight' : 'world', /* (#642 keep meshes: a site is the World's; the rings are the flight's, and the launch pad's: its stand is fitted to each flight's vehicle, launchpad.js setStand, so a kept layer would keep every flight's) */ order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; ctx.S = null; if (!W) return;
-    ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
-    ctx.S = { W, F: ctx.flight, rootOf, skip, items: [], pts: [], seen: new WeakSet(), mats: {}, smi: new Map(), bmi: new Map(), tris: 0, n: 0 };
+    ctx.kit = kitFor(ctx).acquire(); ctx.T = new ThingsK(ctx, noWorld().E, FIXED, {});
+    ctx.S = { W, F: ctx.flight, id, rootOf, skip, T: ctx.T, items: [], pts: [], seen: new WeakSet(), mats: new Set(), n: 0 };
     await scan(ctx);
   },
   resume(ctx) { if (ctx.S) { ctx.S.F = ctx.flight; ctx.S.fresh = true; } }, /* (#642 keep meshes: the next flight's scene looked in, at once) */
-  update(ctx) {
+  update(ctx, { camera }) {
     const S = ctx.S; if (!S) return;
     /* (what a site adds later (the marina's moored boats as the camera nears them): looked for every 120 drawn frames) */
     if (S.n % 120 === 119 && !S.scanning) { S.scanning = true; scan(ctx).finally(() => { S.scanning = false; }); }
-    const g = ctx.gfx, ds = [], vs = [], xs = [], M = [], slow = (S.n++ & 7) === 0;
     /* (a site is static: its items looked at every 8th drawn frame, at once when the layer is shown or hidden or items
        were added; the glow sprites, whose opacity follows the dusk, every frame) */
-    const full = live || slow || ctx.on !== S.wasOn || S.fresh; S.fresh = false; /* (live: a layer whose items change every frame, the rings) */
-    for (const it of full ? S.items : S.pts) {
-      const o = it.o, e = o.matrixWorld.elements;
-      let moved = false; for (let k = 0; k < 16; k++) if (e[k] !== it.m[k]) { moved = true; break; }
-      if (moved) { for (let k = 0; k < 16; k++) it.m[k] = e[k]; for (const d of it.ds || [it.d]) { xs.push(d); M.push(...e); } }
-      if (it.pmi) lampParams(ctx.kit, it.pmi, o.material);
-      else if (it.gmi) glowParams(ctx.kit, it.gmi, o.material);
-      else { if (it.smi) structParams(ctx.kit, it.smi, o.material); else if (it.bld) bldParams(ctx, it.bld); else if (it.std) stdParams(ctx.kit, it.mi, o.material, ctx.white); else if (it.I) frameParams(ctx, it.I); }
-      if (full || it.inS === undefined) it.inS = inScene(o, S.F);
-      const v = ctx.on && it.inS && shown(o) && o.material.visible !== false && (!it.pmi || (o.material.opacity ?? 1) > 0);
-      if (v !== it.sent || ctx.on !== S.wasOn) { if (it.R) { const sh = leanShown(it.R, v); it.R.ps.forEach((p, k) => { ds.push(p.d); vs.push(sh[k]); }); } else { ds.push(it.d); vs.push(v); } it.sent = v; }
-    }
-    if (S.bmi.size) bldFrame(ctx);
-    if (xs.length) g.xformList(xs, new Float32Array(M));
-    if (ds.length) g.visibility(ds, vs);
-    S.wasOn = ctx.on;
+    const full = live || (S.n++ & 7) === 0 || ctx.on !== S.wasOn || S.fresh; if (live) S.n++; S.fresh = false; S.wasOn = ctx.on; /* (live: a layer whose items change every frame, the rings) */
+    if (!full && !S.pts.length) return;
+    { const L = []; for (const it of full ? S.items : S.pts) { const e = it.o.matrixWorld.elements, m = it.m; it.inS = inScene(it.o, S.F); for (let k = 0; k < 16; k++) if (e[k] !== m[k]) { for (let j = 0; j < 16; j++) m[j] = e[j]; L.push([it.i, m]); break; } } if (L.length) S.T.move(L); }
+    S.T.frame(ctx.on, camera, { quick: !full });
   },
-  dispose(ctx) { ctx.kit?.release(); },
+  dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
-
-export function siteStats(layers, id) { const S = layers?.live?.get(id)?.ctx.S; return S ? { items: S.items.length, tris: Math.round(S.tris) } : null; }
 
 // (the Classic owners: a World property, or a named direct child of the World's group)
 const named = (W, F, n) => [...W.group.children, ...(F?.scene?.children || [])].filter((o) => o.name === n);

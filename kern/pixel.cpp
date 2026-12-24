@@ -1,5 +1,5 @@
 // Pictures the page works out texel by texel (src/pixelK.js): the light on the hangar's floor (the lamp over the bay, the sun
-// through the door and the skylights, the vehicle's shadows) and its walls' relief (src/gfx/layers/hangar.js), the aircraft
+// through the door and the skylights, the vehicle's shadows) and its walls' relief (src/hangarFloor.js), the aircraft
 // skin's detail (src/skinTexture.js), and noise at many points for the small ones. Against the JavaScript they were
 // (tools/test/ref/pixel.js): tools/test/pixelk.js.
 #include "mem.h"

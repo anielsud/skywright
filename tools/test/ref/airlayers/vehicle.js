@@ -1,15 +1,16 @@
+// (tools/test/structk.js: what the layers here share as it was in JavaScript: src/gfx/layers/vehicle.js of 8112df832)
 // A vehicle's meshes drawn from three's materials, for the layers that still have theirs so (airportArea.js, airWater.js, sites.js: the parked planes, the air and water
 // traffic): their paint baked for the lean programs (leanOther), the rest on the whole one (makeInstance). A player's, and all that is built in the works, is drawn there
 // (kern/build/show.h, vehicleShow.js), by the same rules; this goes when those layers do. Notes: src/gfx/layers/notes/vehicle.md.
-import { drawnTexels } from '../../materialMerge.js';
+import { drawnTexels } from '../../../../src/materialMerge.js';
 import * as THREE from 'three';
-import { ORDER } from '../layers.js';
-import { SAMPLER } from '../gfx.js';
-import { simplifyParts } from '../../simplified.js';
-import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
-import { LEAN, LEAN_ATTRS } from './vehicleLean.js';
-import { leanBakeK, layoutK } from '../../vehicleK.js';
-import { lookOf, lookU } from '../../matLook.js';
+import { ORDER } from '../../../../src/gfx/layers.js';
+import { SAMPLER } from '../../../../src/gfx/gfx.js';
+import { simplifyParts } from '../../../../src/simplified.js';
+import { MeshoptSimplifier as MS } from '../../../../vendor/addons/meshopt_simplifier.module.js';
+import { LEAN, LEAN_ATTRS } from '../../../../src/gfx/layers/vehicleLean.js';
+import { leanBakeK, layoutK } from '../../../../src/vehicleK.js';
+import { lookOf, lookU } from '../../../../src/matLook.js';
 /* (#642 vertex cost: the chase view's level. From the chase camera (~20 m) a Kestrel's 60.5k triangles were 26k of its 32k
    on screen under a pixel's area (tools/gfx/vertcount.py, pose A, 1920 x 934): each such triangle shades whole 2 x 2 pixel
    quads of a 3,000-7,700-instruction fragment program. Each batch's mesh carries a second index after its own, every part's

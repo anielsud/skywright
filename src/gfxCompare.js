@@ -189,11 +189,10 @@ async function runPass(api, st, P, ctx) {
   let F = null; while (!(F = S.F)) { alive(); if (performance.now() - tGo > LOAD_MS) throw new Error(`no flight ${LOAD_MS / 1000} s after its start`); await frames(); }
   out.tier = F.world.qName; const route = makeRoute(F.world); out.route = route.info;
   const fly = { mode: 'hold', t0: 0, T: route.T, seg: null, pace: null, holdT: DG ? DG.A_T : 0 }; /* (the diagnostic: held at its first pose from the start) */
-  const ac = F.ac, step0 = ac.step;
+  const ac = F.ac;
   const W = (ctx.watch = new Watch(S, api, ctx, st, P, F, ac, route, fly, setText, out));
-  ac.damage = () => {}; /* (the run's flights only: this aircraft) */
-  ac.step = function (dt, env) { W.steps++; step0.call(this, dt, env); pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT || 0, fly.mode !== 'run'); }; /* (holdT: the diagnostic's poses) */
-  W.wrapped = ac.step; W.start(tGo);
+  F.steer = () => { W.steps++; pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT || 0, fly.mode !== 'run'); }; /* (holdT: the diagnostic's poses) */
+  W.wrapped = F.steer; W.start(tGo);
   pose(ac, route, fly.holdT, true);
   let M = null;
   try {
@@ -292,9 +291,9 @@ class Watch {
     if (F.warm) { this.progAt = now; if (now - this.tGo > LOAD_MS) return ctx.fail(`the loading screen was still up after ${LOAD_MS / 1000} s`, this.diagnose('load')); }
     else if (F.t !== this.lastT || blocked) { this.lastT = F.t; this.progAt = now; }
     else if (now - this.progAt > STALL_S * 1000) return ctx.fail(`the flight stood still: its clock did not move for ${STALL_S} s (${this.where()})`, this.diagnose('stall'));
-    /* (the route is the wrapped step's: it must be the one called, every frame the clock moves) */
+    /* (the route is F.steer's: it must be the one called, every frame the clock moves) */
     if (this.steps !== this.lastSteps || F.warm || blocked) { this.lastSteps = this.steps; this.stepAt = now; }
-    else if (this.ac.step !== this.wrapped) return ctx.fail("the aircraft's step was replaced: the route no longer flies it", this.diagnose('step'));
+    else if (F.steer !== this.wrapped) return ctx.fail("the flight's steering was replaced: the route no longer flies it", this.diagnose('step'));
     else if (now - this.stepAt > STALL_S * 1000) return ctx.fail(`the route's step was not called for ${STALL_S} s (${this.where()})`, this.diagnose('step'));
     if (this.segAt != null && now - this.segAt > OVER * this.route.T * 1000) return ctx.fail(`route ${this.fly.seg} took over ${OVER}x its ${Math.round(this.route.T)} s`, this.diagnose('slow'));
     const rt = this.routeT();
@@ -312,8 +311,8 @@ class Watch {
   diagnose(why) {
     const S = this.S, F = this.F, sf = S.F, c = this.sec;
     const r = { why, at: this.where(), wall_s: r1((performance.now() - this.tGo) / 1000), state: this.api.state(), paused: !!F.paused, warm: !!F.warm, warm_pending: !!F.warm?.pending, hidden: document.hidden,
-      on_foot: !!F.onFoot, kind: F.kind, vehicle: this.out.vehicle, same_flight: sf === F, same_aircraft: (sf || F).ac === this.ac, step_wrapped: this.ac.step === this.wrapped,
-      steps_1s: c.steps, frames_1s: c.frames, raf_1s: c.raf, steps: this.steps, frames: this.frames, game_t: r2(F.t || 0), route_t: r2(this.routeT()), time_scale: r2(F.timeScale), slowmo: r2(F.slowmo),
+      on_foot: !!F.onFoot, kind: F.kind, vehicle: this.out.vehicle, same_flight: sf === F, same_aircraft: (sf || F).ac === this.ac, step_wrapped: F.steer === this.wrapped,
+      steps_1s: c.steps, frames_1s: c.frames, raf_1s: c.raf, steps: this.steps, frames: this.frames, game_t: r2(F.t || 0), route_t: r2(this.routeT()), time_scale: r2(F.timeScale),
       fly_mode: this.fly.mode, pacing: S.pacer?.mode, pauses: this.pauses, modals: this.ctx.modals(), loading: !!document.getElementById('loading')?.classList.contains('show'),
       pos: [Math.round(this.ac.x.x), Math.round(this.ac.x.y), Math.round(this.ac.x.z)], speed: r1(this.ac.v.length()), errors: this.ctx.errs.slice() };
     return r;

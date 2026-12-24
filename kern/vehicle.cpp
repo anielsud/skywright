@@ -1,7 +1,7 @@
 // in: works.cpp
 // A vehicle's geometry on its way to the renderer (src/vehicleK.js, src/gather.js). The lean paint bake (what src/gfx/layers/vehicleLean.js
 // explains): the source vertices gathered from the geometry's attributes, every triangle's livery classified, the edge triangles split, the lean
-// vertices and index lists written. Today's layout (vehicle.js layout). Its pieces joined, before either. One job a call, everything in the
+// vertices and index lists written. Or the whole program's layout. Its pieces joined, before either. One job a call, everything in the
 // arena (mem.h), read there by what draws it. Doubles in the order the JavaScript had them: the same bits (tools/test/vehiclek.js).
 #include "simd.h"
 #include "mem.h"
@@ -250,7 +250,7 @@ EX(paint) Out* paint(Job* Jp) {
   return O;
 }
 
-// ---- today's layout (vehicle.js layout): a vertex's position, tangent, uvs and five vec4s. partK: the material's; vm: a livery's frames
+// ---- the whole program's layout (gfx/materials/vehicle_low.mat): a vertex's position, tangent, uvs and five vec4s. partK: the material's; vm: a livery's frames
 // (compact: only the vertices its lists use, in the order they do)
 struct LOut { i32 n; float* pos; i16* tan; float *uv0, *uv1, *cu; void* ix; i32 nix, at[2]; };
 EX(lay) LOut* lay(Job* Jp, double partK, int liv) {
