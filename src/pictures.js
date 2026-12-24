@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 export const PICTURES = ['cab', 'cab-tread', 'cab-brushed', 'cab-carbon', 'jet-colour', 'jet-glow', 'jet-rough', 'bubble-colour', 'bubble-glow', 'bubble-rough', 'deck-colour', 'deck-glow', 'deck-rough',
   'capsule-quilt', 'capsule-screen0', 'capsule-screen1', 'capsule-screen2', 'skin', 'windows-46', 'roundel', 'tyre', 'brushed', 'dial', 'soot', 'walkway', 'wear', 'grime', 'panels', 'puff', 'glow',
-  'jet-ladder', 'jet-tape', 'hangar-signs', 'hangar-hills', 'stunt-dirt', 'stunt-classic', 'stunt-graffiti', 'stunt-alpine', 'stunt-tropical', 'stunt-water-alpine', 'stunt-water-tropical', 'stunt-water-graffiti', 'signs'];
+  'jet-ladder', 'jet-tape', 'hangar-signs', 'hangar-hills', 'stunt-dirt', 'stunt-classic', 'stunt-graffiti', 'stunt-alpine', 'stunt-tropical', 'stunt-water-alpine', 'stunt-water-tropical', 'stunt-water-graffiti', 'signs', 'glyphs'];
 const got = new Map(), coming = new Map(), waiting = new Map(); /* (waiting: name -> the textures made without their image) */
 const have = (name, b) => { got.set(name, b); for (const t of waiting.get(name) || []) { t.image = b; t.needsUpdate = true; } waiting.delete(name); return b; };
 const load = (name) => { let p = coming.get(name); if (!p) coming.set(name, (p = fetch1(name).then((b) => have(name, b)).catch((e) => { coming.delete(name); throw e; }))); return p; };

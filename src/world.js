@@ -36,7 +36,7 @@ import { SLAB } from './roadgrade.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
 import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS, LEVEL_BOX } from './airportGround.js';
-import { STANDS, APRON_MASTS, farToo } from './airportPlan.js';
+import { STANDS, farToo } from './airportPlan.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
 import { StuntParks, planStunts, padsHeight } from './stuntPark.js';
@@ -56,7 +56,8 @@ import { ASK, WorldK } from './worldK.js'; // (what everything stands on and run
 import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
-import { waveNormals, grit } from './waves.js';
+import { waveNormals } from './waves.js';
+import { runwayTexture, taxiTexture, apronTexture, apronGlow } from './airfieldPaint.js';
 import { copyLook, setLook } from './matLook.js';
 
 export const RWY = { len: 1800, width: 45 };
@@ -1020,31 +1021,9 @@ export class World {
   }
 
   // ---------------- runway & airport ----------------
-  // one runway: painted asphalt texture (numbers at both ends) on a flat strip at x = r.x
+  // one runway: painted asphalt texture (numbers at both ends: airfieldPaint.js) on a flat strip at x = r.x
   buildRunwayStrip(r) {
-    const w = 512, h = 4096, c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    grit(g, w, h, 0x4a4b4e, 22);
-    // patches
-    for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '30,30,32' : '90,90,92'},0.12)`; g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 160, 60 + Math.random() * 300); }
-    const ppm = h / RWY.len, wpm = w / RWY.width;
-    g.fillStyle = '#e9e9e4';
-    g.fillRect(wpm * 1, 0, wpm * 0.9, h); g.fillRect(w - wpm * 1.9, 0, wpm * 0.9, h); // edges
-    for (let z = 120; z < RWY.len - 120; z += 50) g.fillRect(w / 2 - wpm * 0.45, z * ppm, wpm * 0.9, 30 * ppm); // centreline
-    const ends = [[0, 1], [h, -1]];
-    for (const [base, dir] of ends) {
-      for (let k = 0; k < 8; k++) { const x = wpm * (3 + k * 2.4); g.fillRect(x, base + dir * 6 * ppm - (dir < 0 ? 30 * ppm : 0), wpm * 1.6, 30 * ppm); g.fillRect(w - x - wpm * 1.6, base + dir * 6 * ppm - (dir < 0 ? 30 * ppm : 0), wpm * 1.6, 30 * ppm); }
-      for (const off of [300, 450, 600]) for (const sx of [-1, 1]) g.fillRect(w / 2 + sx * wpm * 6 - wpm * 1.5, base + dir * off * ppm - (dir < 0 ? 22 * ppm : 0), wpm * 3, 22 * ppm);
-      for (const sx of [-1, 1]) g.fillRect(w / 2 + sx * wpm * 9 - wpm * 2.5, base + dir * 380 * ppm - (dir < 0 ? 45 * ppm : 0), wpm * 5, 45 * ppm);
-      // skid marks
-      g.fillStyle = 'rgba(15,15,15,0.25)';
-      for (let k = 0; k < 40; k++) { const x = w / 2 + (Math.random() - 0.5) * wpm * 12; g.fillRect(x, base + dir * (250 + Math.random() * 450) * ppm, 3, 40 * ppm * Math.random()); }
-      g.fillStyle = '#e9e9e4';
-    }
-    g.font = `bold ${Math.round(12 * ppm)}px Arial`; g.textAlign = 'center';
-    g.save(); g.translate(w / 2, h - 60 * ppm); g.scale(1, 1.6); g.fillText(r.name, 0, 0); g.restore();
-    g.save(); g.translate(w / 2, 60 * ppm); g.rotate(Math.PI); g.scale(1, 1.6); g.fillText(r.back, 0, 0); g.restore();
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
+    const t = runwayTexture(RWY, r.name, r.back, 101 + Math.abs(r.x));
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(RWY.width, RWY.len), new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 }));
     mesh.rotation.x = -Math.PI / 2; mesh.position.set(r.x, this.loc.rwyH + 0.05, 0); mesh.receiveShadow = true; this.group.add(mesh);
   }
@@ -1060,9 +1039,9 @@ export class World {
     const add = (w2, l, x, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w2, l), asph); m.rotation.x = -Math.PI / 2; m.position.set(x, this.loc.rwyH + 0.03, z); m.receiveShadow = true; this.group.add(m); };
     // taxiway (centreline + edge lines), connectors with hold-short bars (to both runways), concrete apron with stand markings
     const paved = (tex, w2, l, x, z, rotZ = false, glow = null) => { const geo = new THREE.PlaneGeometry(w2, l); if (rotZ) geo.rotateZ(Math.PI / 2); const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, ...(glow ? { emissive: 0xffffff, emissiveMap: glow, emissiveIntensity: 0 } : {}) }); if (glow) this.apronMat = mat; const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, this.loc.rwyH + 0.03, z); m.receiveShadow = true; this.group.add(m); };
-    paved(this.taxiTexture('taxi'), 36, RWY.len, 80, 0);
-    const conn = this.taxiTexture('conn'); for (const z of [RWY.len / 2 - 20, -RWY.len / 2 + 20, 0]) { paved(conn, 22, 60, 50, z, true); add(160, 22, -100, z); }
-    paved(this.apronTexture(), 232, 400, 214, 0, false, this.apronGlow()); // (glow: the floodlights' pools at night)
+    paved(taxiTexture('taxi', RWY.len), 36, RWY.len, 80, 0);
+    const conn = taxiTexture('conn'); for (const z of [RWY.len / 2 - 20, -RWY.len / 2 + 20, 0]) { paved(conn, 22, 60, 50, z, true); add(160, 22, -100, z); }
+    paved(apronTexture(), 232, 400, 214, 0, false, apronGlow()); // (glow: the floodlights' pools at night)
     this.runways = rwys.map((r) => ({ x: r.x, z: 0, h: this.loc.rwyH, len: RWY.len, width: RWY.width, name: r.name, back: r.back, threshold: new THREE.Vector3(r.x, this.loc.rwyH, RWY.len / 2 - 60), heading: 0 }));
     this.runway = this.runways[0];
     // runway & approach lights (points shown at night)
@@ -1105,53 +1084,6 @@ export class World {
     this.group.add(this.papi);
   }
 
-  taxiTexture(kind) {
-    const conn = kind === 'conn', c = document.createElement('canvas'); c.width = 128; c.height = conn ? 512 : 256; const g = c.getContext('2d', { willReadFrequently: true });
-    grit(g, c.width, c.height, 0x4c4d50, 18);
-    g.fillStyle = '#e2b52a';
-    if (!conn) { g.fillRect(62, 0, 5, 256); g.fillRect(4, 0, 3, 256); g.fillRect(121, 0, 3, 256); } // centreline + edges (36 m wide)
-    else { g.fillRect(62, 0, 5, 512); const y = (40 - 20) * 512 / 60; g.fillRect(0, y, 128, 4); g.fillRect(0, y + 8, 128, 4); for (let x = 0; x < 128; x += 16) { g.fillRect(x, y + 18, 9, 4); g.fillRect(x, y + 26, 9, 4); } }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapT = THREE.RepeatWrapping; if (!conn) t.repeat.set(1, RWY.len / 40);
-    return t;
-  }
-  // the apron floodlights' pools of light (emissive, lit at night with the windows: World.windowMats): an ellipse thrown
-  // out from each mast across the concrete, warm white, brightest under the lamps. Same mapping as apronTexture.
-  apronGlow() {
-    const W2 = 256, H2 = 512, c = document.createElement('canvas'); c.width = W2; c.height = H2; const g = c.getContext('2d');
-    if (!g?.createRadialGradient) return new THREE.CanvasTexture(c);
-    const X = (x) => (x - 98) * W2 / 232, Z = (z) => (z + 200) * H2 / 400, S = W2 / 232;
-    g.fillStyle = '#000'; g.fillRect(0, 0, W2, H2); g.globalCompositeOperation = 'lighter';
-    for (const [x, z] of APRON_MASTS) {
-      const cx = X(x + (x < 200 ? 34 : -30)), cz = Z(z + (z < -150 ? 20 : z > 150 ? -20 : 0)), r = 48 * S;
-      const gr = g.createRadialGradient(cx, cz, 0, cx, cz, r); gr.addColorStop(0, 'rgba(255,226,180,0.17)'); gr.addColorStop(0.45, 'rgba(255,220,170,0.07)'); gr.addColorStop(1, 'rgba(255,220,170,0)');
-      g.fillStyle = gr; g.save(); g.translate(cx, cz); g.scale(1.25, 1); g.translate(-cx, -cz); g.fillRect(cx - r * 1.3, cz - r, r * 2.6, r * 2); g.restore();
-    }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-  }
-  apronTexture() {
-    const W2 = 1024, H2 = 2048, c = document.createElement('canvas'); c.width = W2; c.height = H2; const g = c.getContext('2d', { willReadFrequently: true });
-    const X = (x) => (x - 98) * W2 / 232, Z = (z) => (z + 200) * H2 / 400, S = W2 / 232; // world metres -> canvas px
-    grit(g, W2, H2, 0x4e4d4b, 14);
-    // concrete slabs: some a shade lighter/darker, joints every 7.5 m
-    for (let x = 98; x < 330; x += 7.5) for (let z = -200; z < 200; z += 7.5) { const v = Math.random(); if (v < 0.3) { g.fillStyle = `rgba(${v < 0.15 ? '60,58,54' : '200,198,190'},0.10)`; g.fillRect(X(x), Z(z), 7.5 * S, 7.5 * S); } }
-    g.fillStyle = 'rgba(40,40,40,0.35)'; for (let x = 98; x < 330; x += 7.5) g.fillRect(X(x), 0, 1, H2); for (let z = -200; z < 200; z += 7.5) g.fillRect(0, Z(z), W2, 1);
-    // oil stains
-    for (let k = 0; k < 40; k++) { g.fillStyle = 'rgba(30,28,25,0.12)'; g.beginPath(); g.ellipse(X(140 + Math.random() * 120), Z(-180 + Math.random() * 360), 4 + Math.random() * 10, 3 + Math.random() * 8, 0, 0, 7); g.fill(); }
-    const line = (pts, w, col) => { g.strokeStyle = col; g.lineWidth = w * S; g.lineCap = 'round'; g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); };
-    // apron taxi lane + lead-in lines to each stand (matches addParked spots)
-    line([[128, -198], [128, 198]], 0.35, '#e2b52a');
-    for (const [x, z] of STANDS) {
-      g.strokeStyle = '#e2b52a'; g.lineWidth = 0.35 * S; g.beginPath(); g.moveTo(X(128), Z(z - 32)); g.quadraticCurveTo(X(128), Z(z), X(150), Z(z)); g.lineTo(X(x + 14), Z(z)); g.stroke();
-      line([[x + 14, z - 5], [x + 14, z + 5]], 0.6, '#e2b52a'); // stop bar
-      g.strokeStyle = '#d23a2a'; g.lineWidth = 0.25 * S; g.strokeRect(X(x - 14), Z(z - 14), 32 * S, 28 * S); // stand clearance box
-      g.save(); g.translate(X(x + 20), Z(z)); g.rotate(Math.PI / 2); g.fillStyle = '#e2b52a'; g.font = `bold ${Math.round(5 * S)}px Arial`; g.textAlign = 'center'; g.fillText(String.fromCharCode(65 + Math.floor((z + 200) / 70)) + (1 + Math.round(Math.abs(z) / 40) % 9), 0, 0); g.restore();
-    }
-    // service road (white dashes) along the buildings and hatched no-parking zones in front of hangars
-    g.setLineDash([3 * S, 3 * S]); line([[258, -198], [258, 198]], 0.25, '#e8e8e2'); line([[250, -198], [250, 198]], 0.25, '#e8e8e2'); g.setLineDash([]);
-    for (const z0 of [-142, -62]) { g.strokeStyle = '#e2b52a'; g.lineWidth = 0.3 * S; g.strokeRect(X(262), Z(z0), 8 * S, 44 * S); for (let z = z0; z < z0 + 44; z += 3) line([[262, z], [270, z + 3]], 0.3, '#e2b52a'); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    return t;
-  }
   buildAirport() {
     const y = this.loc.rwyH, A = new Builder();
     // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs), and its far stand-in (AIRPORT_FAR), which what is built after it adds to
@@ -1190,7 +1122,7 @@ export class World {
     sockG.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     this.sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 })); this.sock.position.set(-45, y + 7.6, 600); this.group.addMoving(this.sock);
   }
-  addParked(objs) { // place parked aircraft meshes on the apron stands (painted in apronTexture)
+  addParked(objs) { // place parked aircraft meshes on the apron stands (painted on the apron: airfieldPaint.js)
     const spots = STANDS, lod = this.airportLOD, B = new Builder(); // (B: their far stand-ins, traffic.js parkedStatic, in one mesh)
     const placed = spots.map((s, i) => {
       const o = objs[i % objs.length].clone(); // (a clone shares its original's geometry and materials; only its pose is new)

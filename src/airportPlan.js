@@ -6,7 +6,7 @@ export const TOWER = { x: 256, z: 218, shaft: 20, service: 6.4, cab: 3.8 }; // (
 export const RADAR = { x: 430, z: -140, h: 12 };
 export const HANGARS = [{ x: 300, z: -120, col: 0xd0d6da }, { x: 300, z: -40, col: 0xb8c8d4 }];
 export const FIRE = { x: 190, z: 236 };
-// the apron's stands: x, z, the parked plane's yaw (apronTexture paints them, addParked fills them, tools/models/airport.mjs services them)
+// the apron's stands: x, z, the parked plane's yaw (airfieldPaint.js apronTexture paints them, addParked fills them, tools/models/airport.mjs services them)
 export const STANDS = [[200, -160, 1.2], [200, -80, 1.6], [190, 40, 1.4], [230, 160, 1.8], [200, 100, 1.5], [200, -20, 1.3]];
 // apron floodlight masts (World.buildAirport): their lamps join the night lights, their pools are in the apron's glow
 export const APRON_MASTS = [[104, -196], [104, 196], [104, 0], [326, -196], [326, 30]];
