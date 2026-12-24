@@ -27,7 +27,7 @@ import { STEP, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { mulberry32 } from './noise.js';
 import { CELL, OPEN_C, WoodsK, woodsOf, sift, siftTufts } from './woodsK.js';
-import { GroveK, LawnK, MOST } from './groveK.js';
+import { GroveK, LawnK } from './groveK.js';
 import { WorldK } from './worldK.js';
 import { AT, REG, biome } from './floraBiome.js';
 import { coverForms, plantModel } from './plantModels.js';
@@ -275,7 +275,7 @@ export class Flora {
   }
   update(cam, budgetMs) {
     const G = this.grove;
-    if (this.canopy) { this.canopy.update(cam, STEP.on ? Infinity : 1); if (this.canopyOn !== this.canopy.on) { this.canopyOn = this.canopy.on; this.wantAt = null; } } // (the switch: the trees' reach again)
+    if (this.canopy) { if (this.canopyOn !== this.canopy.on) { this.canopyOn = this.canopy.on; this.wantAt = null; } } // (the switch: the trees' reach again)
     if (this.tilesDirty) { this.tilesDirty = false; if (this.w.tiles) { this.tilesChanged(this.w.tiles.tiles); this.wantAt = null; } }
     if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150) { this.wantAt = cam.clone(); this.plan(cam); }
     // time-sliced generation
@@ -334,14 +334,12 @@ const PAGE = [128, 32, 32], AHEAD = 48; // (records a page of the renderer's buf
 class GroundCover {
   constructor(flora) {
     this.f = flora; const W = flora.w; this.P = GRASS[W.qName] || null; this.level = 0; this.on = false; this.n = 0;
-    this.drawn = false; this.sends = []; // (drawn: a layer sends it on (gfx/layers/flora.js), else nothing's made; sends: what it has to, { kind, page, rec, from, n })
+    this.drawn = false; // (a layer draws it (gfx/layers/flora.js), else nothing's made)
     if (!this.P) return;
-    this.R = this.P.R; this.desert = !!W.loc.desert; this.subs = PAGE.map((n, k) => Math.min(Math.floor(MOST / n), W.qName === 'medium' ? 255 : 1023)); this.lawn = new LawnK(PAGE, this.subs);
+    this.R = this.P.R; this.desert = !!W.loc.desert; this.subs = PAGE.map((n, k) => Math.min(Math.floor(32767 / n), W.qName === 'medium' ? 255 : 1023)); this.lawn = new LawnK(PAGE, this.subs);
     this.forms = coverForms(this.desert); // (tufts, flowers or desert scrub, ferns)
   }
   setPerf(level) { this.level = level; }
-  // a new layer to draw it: all of it made again
-  fresh() { this.drawn = true; this.sends.length = 0; this.lawn?.clear(); }
   // ---- cells in the stream pool (floraWork.js 'tufts'), on flora's lanes (Flora.fw):
   // a cell inside the core (its ground the worker's), GW_BATCH a job, one job at once; the page's own tests on return
   grassInit() { const st = this.straw || (this.straw = this.desert ? [0.42, 0.33, 0.17] : [0.32, 0.36, 0.14]); return { per: this.P.per, desert: this.desert, straw: st, snowline: this.f.w.loc.snowline }; }
@@ -353,7 +351,7 @@ class GroundCover {
   }
   fwBack(d) { for (const o of d.outs) if (o.page) this.lawn.back(o.k, d.id, true); else this.take(o.k, d.id, o); } // (past the core: on the page)
   // a cell's tufts as they were made, less those that can't grow there
-  take(k, job, o) { const r = siftTufts(o, this.barred(o.ci, o.cj)), L = this.lawn.put(k, job, r); if (L) for (let q = 0; q < L.length; q += 4) this.sends.push({ kind: L[q], page: L[q + 1], rec: r['gef'[L[q]]], from: L[q + 2], n: L[q + 3] }); }
+  take(k, job, o) { this.lawn.put(k, job, siftTufts(o, this.barred(o.ci, o.cj))); }
   // where nothing grows, as only the page can say (Flora.barred), and near the airport on what's paved
   barred(ci, cj) { const W = this.f.w, no = this.f.barred(10), apt = Math.abs(ci * 16 - 140) < 800 && Math.abs(cj * 16) < 1500; return apt ? (x, z) => !!(no && no(x, z)) || W.groundAt(x, z).type === 'runway' : no; }
   gen(k, ci, cj) { const o = this.genIn(ci, cj); this.take(k, 0, Object.assign(this.f.grown().tufts(WorldK.of(this.f.w), ci, cj, o.cc, o.F), { ci, cj })); }
@@ -374,5 +372,5 @@ class GroundCover {
     }
     if (ask.length) this.gwSend(ask);
   }
-  dispose() { this.sends.length = 0; this.drawn = false; this.lawn?.free(); }
+  dispose() { this.drawn = false; this.lawn?.free(); }
 }

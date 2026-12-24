@@ -19,6 +19,40 @@ renderer the game had until 2026-12-21; [`STATUS.md`](STATUS.md).)
 - **The registry** is [`layers.js`](layers.js). Each layer is one module under [`layers/`](layers/) that calls
   `registerLayer`, plus one import line in [`layers/index.js`](layers/index.js).
 
+## A layer drawn by C++ (the pen)
+
+Every layer goes this way ([`game/ARCHITECTURE.md`](../../game/ARCHITECTURE.md), "Joining the game to the renderer"). The trees are the example:
+[`kern/trees.h`](../../kern/trees.h), [`kern/canopy.h`](../../kern/canopy.h), [`layers/flora.js`](layers/flora.js).
+
+The layer is a struct in C++ that is a `Kit` ([`kern/pen.h`](../../kern/pen.h)). It decides what is drawn, makes and drops the meshes, instances,
+drawables and sets, and writes their records itself, on one tape a frame. The page keeps only what a browser must do:
+fetch the materials, upload pictures, hand in the camera and the few numbers still kept in JavaScript, and send the tape on.
+
+How to move one:
+
+1. **Move the whole layer.** Its tables of ids, its keys for "has this changed", its lists: all in C++, and the JavaScript for them deleted in
+   the same change, with the exports and the `*K.js` methods nobody calls any more. No list goes to the page to come back as calls.
+2. **The struct**: `struct Trees : Kit`. An `xxNew`, an `xxFrame` that calls `begin()`, does the frame and calls `end()`, an `xxFree`.
+   Everything goes through the Kit's own calls (`mesh`, `texture`, `mi`, `draw`, `set`, `show`, `drop`): what was made is on its lists, so hiding it
+   between flights, dropping it all and starting again on a new renderer need no code of the layer's.
+3. **Materials**: `mat[mat::veg_low]`, parameters `par::veg_low::x` (`kern/mats.h`, written by `gfx/build/warm_manifest.mjs`: run it after a material changes).
+4. **The page's side**: `new Pen(ctx, E, p)` ([`pen.js`](pen.js)), `pen.mats({ name: id })`, then a frame is one call into C++ and `ctx.pen.send()`.
+   `layers.js` does the rest: held, taken back, dropped.
+5. **What the layer reads** that already lives in the `game` module (the flight, the traffic, the ground, the light) is read there, not passed.
+
+Traps:
+
+- `begin()` resets the arena. Data given by address must lie still until the tape has gone, so nothing else in a frame may reset it, and
+  arguments the page put in the arena are copied before `begin()`.
+- A drawable starts hidden: `show(d, true)`. Send only what changes: keep the last value and compare.
+- The pen is dropped before the layer's `dispose`, and `dispose` frees the struct. If something other than the layer owns the struct, it must
+  outlive the layer (`farCanopy.js` `hold`, `let`).
+- A set holds at most 32,767 instances (`MOST`).
+
+Tests: a Node suite that runs the C++ against [`tools/test/tapecore.js`](../../tools/test/tapecore.js) `TapeCore`, which applies the tape as the real core does and lists what
+the core would refuse in `.bad`. Check that `.bad` is empty, that what is shown is what the old layer showed, that a second frame with nothing
+changed writes nothing, and that `.left()` is empty after a drop. Then pictures before and after, at Low and at Ultra.
+
 ## A layer module
 
 ```js
@@ -337,7 +371,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   city through the city's lean facade (composed walls cut into plain pieces on the build side, `kern/village.h` Mesh::cut), a
   chunk's mesh in 16-bit pieces with the city's vertex layout, meshes kept with the World, the railways' layout clip per
   triangle instead of per pixel.
-- [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4): a build side writing into plain stand-ins,
+- [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4), drawn by C++: a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
 
 - [`hangar.md`](layers/notes/hangar.md): `hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`,

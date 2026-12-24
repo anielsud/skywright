@@ -7,11 +7,11 @@
 //  - simpler pictures past that (lump()): 6 x 6 cells a draw, or 18 x 18 far away; a block a cell; the small things after the trees, so
 //    that a far one draws fewer. Only what changed is written again
 #pragma once
-#include "stream.h"
+#include "pen.h"
 namespace grove {
-using game::Row; using game::O; using woods::CELL;
+using game::Row; using game::O; using game::MOST; using woods::CELL;
 static const double MID_D = 700, NEAR_PAD = 150, NEAR_MOVE = 75, SMALL_FAR = 2500, STREET_NEAR = 700, BIG_FAR = 3000; static const float CLEAR = 1e30f;
-enum { STRIDE = 6, DRAWS = 12, CH = 6, BIG = 3, RINGS = 48, MOST = 32767, L1 = 32, L2 = 16, TN = 32}; static const int AGAIN = 30; // (CH cells a chunk's side, BIG chunks a block's; MOST: records a draw; L1, L2, TN: sides of the tables below, places by remainder; AGAIN: frames between two makings of a chunk, three times that for a block; less while much of it is new: due)
+enum { STRIDE = 6, DRAWS = 12, CH = 6, BIG = 3, RINGS = 48, L1 = 32, L2 = 16, TN = 32}; static const int AGAIN = 30; // (CH cells a chunk's side, BIG chunks a block's; MOST: records a draw; L1, L2, TN: sides of the tables below, places by remainder; AGAIN: frames between two makings of a chunk, three times that for a block; less while much of it is new: due)
 struct Look { float R, H, bR, bY; i32 hit, small; }; // (a variant: its crown, height, bounding ball's radius and middle; something to run into; gone past SMALL_FAR)
 struct Cell { i32 ci, cj; float* d; i32 n, nBase, nRest, job, tile, over, at; double dist; u8 on, dense, want, only, had, sn, regen, reseat, no, shown, queued; }; // (tile: the Land it stands on, 0 the core; job: in a worker, over: the Land it is made on there; at: in live; only: its street trees; had: made so; sn: near enough for the near-only ones; no: a worker couldn't)
 struct Land { i32 i, j, n, segs, refs, live; double x0, z0, st; float* H; }; // (an outer tile's heights, kept while anything stands on them)
@@ -19,6 +19,7 @@ struct Lump { i32 ki, kj, used, on, dirty, far, vis, big, leave, n, nBig, built,
 struct Block { u32 first, n; float b[6]; void clear(u32 f) { first = f; n = 0; for (int q = 0; q < 3; q++) { b[q] = CLEAR; b[q + 3] = -CLEAR; } } void take(float x, float y, float z, float r) { const float v[3] = {x, y, z}; n++; for (int q = 0; q < 3; q++) { if (v[q] - r < b[q]) b[q] = v[q] - r; if (v[q] + r > b[q + 3]) b[q + 3] = v[q] + r; } } };
 struct Draw { i32 a, b, c, n, m, nb; float* rec; Block* blk; i32 sub[DRAWS]; float box[6]; }; // (what it is: a, b, c; n records, m without the small things; nb blocks, of them the k-th MOST records' from sub[k])
 struct Q { double d; i32 k; };
+struct Send { i32 kind, page, n; float* rec; }; // (records of the grass still to be sent, and where to)
 struct Tree { u64 key; const float* t; };
 static inline void grow(float* b, const Block& k) { for (int q = 0; q < 3; q++) { if (k.b[q] < b[q]) b[q] = k.b[q]; if (k.b[q + 3] > b[q + 3]) b[q + 3] = k.b[q + 3]; } }
 static inline void empty(float* b) { for (int q = 0; q < 3; q++) { b[q] = CLEAR; b[q + 3] = -CLEAR; } }
@@ -124,7 +125,7 @@ struct Grove {
     }
   }
   void write(Lump& L, int span, Draw& D) {
-    areset(); D = {}; empty(D.box); L.cells = 0; Vec<Cell*> V; int n = 0; for (int i = L.ki * span; i < (L.ki + 1) * span; i++) for (int j = L.kj * span; j < (L.kj + 1) * span; j++) if (Cell* c = cellAt(i, j)) if (c->d) { c->shown = 1; L.cells++; const int m = drawn(*c); if (m) { V.push(c); n += m; } } if (!n) return;
+    D = {}; empty(D.box); L.cells = 0; Vec<Cell*> V; int n = 0; for (int i = L.ki * span; i < (L.ki + 1) * span; i++) for (int j = L.kj * span; j < (L.kj + 1) * span; j++) if (Cell* c = cellAt(i, j)) if (c->d) { c->shown = 1; L.cells++; const int m = drawn(*c); if (m) { V.push(c); n += m; } } if (!n) return;
     Vec<Block> K; D.rec = anew<float>(n * 8); float* w = D.rec; int at = 0; Block b;
     auto end = [&] { if (b.n) { K.push(b); grow(D.box, b); } }; b.clear(0);
     for (int pass = 0; pass < 2; pass++) { for (int e = 0; e < V.n; e++) { end(); b.clear(at % MOST);
@@ -139,7 +140,7 @@ struct Grove {
 
   // ---- the pictures out to MID_D: 2 x 2 cells a draw (more if it's over MOST), nearest first
   int stands(Vec<Draw>& V) {
-    const double mx = cx - sx, my = cy - sy, mz = cz - sz; if (standAt && mx * mx + my * my + mz * mz < NEAR_MOVE * NEAR_MOVE && (!standDirty || frame - standAt < 10)) return -1; standDirty = 0; standAt = frame ? frame : 1; sx = cx; sy = cy; sz = cz; areset();
+    const double mx = cx - sx, my = cy - sy, mz = cz - sz; if (standAt && mx * mx + my * my + mz * mz < NEAR_MOVE * NEAR_MOVE && (!standDirty || frame - standAt < 10)) return -1; standDirty = 0; standAt = frame ? frame : 1; sx = cx; sy = cy; sz = cz;
     const double R = MID_D + NEAR_PAD, S = CELL * 2, k = (int)RINGS / R;
     for (int i = (int)fl((cx - R) / S); i <= (int)fl((cx + R) / S); i++) for (int j = (int)fl((cz - R) / S); j <= (int)fl((cz + R) / S); j++) {
       i32 cnt[RINGS + 1] = {}; int n = 0; float* rec = 0; auto each = [&](auto f) { for (int a = 0; a < 4; a++) if (const Cell* c = cellAt(i * 2 + a / 2, j * 2 + a % 2)) if (c->d) for (const float *p = c->d, *e = p + drawn(*c) * STRIDE; p < e; p += STRIDE) { const double x = p[0] - cx, y = p[1] - cy, z = p[2] - cz, d = x * x + y * y + z * z; if (d <= R * R) { const int r = (int)(sq(d) * k); f(p, r < RINGS ? r : RINGS - 1); } } };
@@ -160,7 +161,7 @@ struct Grove {
   static int wedge(double x, double z) { const int w = (int)((jatan2(z, x) / 3.141592653589793 + 1) * 8); return w > 15 ? 15 : w; } // (which of 16 round the camera)
   // V: a set for each variant and detail (0 the plain model, 1 the detailed one within `near`), empty ones too; -1: as they are. top: how far they'd reach
   int models(Vec<Draw>& V, double top) {
-    const double step = most ? 45 : 20, mx = cx - nx, my = cy - ny, mz = cz - nz; if (!nearDirty && mx * mx + my * my + mz * mz < step * step) return -1; nearDirty = 0; nx = cx; ny = cy; nz = cz; areset(); if (most) reach(top); else cut = top;
+    const double step = most ? 45 : 20, mx = cx - nx, my = cy - ny, mz = cz - nz; if (!nearDirty && mx * mx + my * my + mz * mz < step * step) return -1; nearDirty = 0; nx = cx; ny = cy; nz = cz; if (most) reach(top); else cut = top;
     const double r = cut + step + 15, r2 = r * r, n1 = lo2(near, cut * 0.7), n2 = n1 * n1; Vec<Tree> L;
     for (int i = (int)fl((cx - r) / CELL); i <= (int)fl((cx + r) / CELL); i++) for (int j = (int)fl((cz - r) / CELL); j <= (int)fl((cz + r) / CELL); j++) if (const Cell* c = cellAt(i, j)) if (c->d) for (const float *p = c->d, *e = p + count(*c) * STRIDE; p < e; p += STRIDE) {
       const double x = p[0] - cx, y = p[1] - cy, z = p[2] - cz, d = x * x + y * y + z * z; if (d <= r2) L.push({(u64)((u32)p[4] * 2 + (d < n2)) << 36 | (u64)(most ? wedge(x, z) : 0) << 32 | (u32)(d * 64), p}); }
@@ -193,9 +194,10 @@ struct Grove {
 struct Plot { i32 ci, cj, on, have, job, no, n[3]; float b[3][6]; };
 struct Page { i32 of, n; }; // (whose: a plot's place, -1 nobody's)
 struct Lawn {
-  enum { M = 32 }; Plot P[M * M]; Row<Page> pg[3]; i32 size[3], subs[3], low[3], dirty, ai, aj; double R, x, z; Row<i32> out; // (size: records a page; subs: pages a draw; low: no page free before it)
+  enum { M = 32, TUFT = 12 }; Plot P[M * M]; Row<Page> pg[3]; i32 size[3], subs[3], low[3], dirty, ai, aj; double R, x, z; Row<i32> out; Row<Send> sends; // (size: records a page; subs: pages a draw; low: no page free before it)
   Plot& at(int i, int j) { return P[(i & (M - 1)) * M + (j & (M - 1))]; }
   static double gap(int i, int j, double x, double z) { const double a = hi(0, ab((i + 0.5) * 16 - x) - 8), b = hi(0, ab((j + 0.5) * 16 - z) - 8); return a * a + b * b; }
+  void unsent() { for (int k = 0; k < sends.n; k++) hfree(sends.p[k].rec); sends.n = 0; }
   void drop(Plot& c) { if (c.have) for (int k = 0; k < 3; k++) { const int me = (i32)(&c - P); for (int p = 0; p < pg[k].n; p++) if (pg[k].p[p].of == me) { pg[k].p[p].of = -1; if (p < low[k]) low[k] = p; } } c.on = c.have = c.job = 0; dirty = 1; }
   // the camera now: what's far let go; out: the cells wanted, nearest first
   int look(double X, double Z, double r) {
@@ -203,18 +205,18 @@ struct Lawn {
     areset(); Vec<Q> V; for (int i = ci - n; i <= ci + n; i++) for (int j = cj - n; j <= cj + n; j++) { const double d = gap(i, j, x, z); if (d > R * R) continue; Plot& c = at(i, j); if (!c.on || c.ci != i || c.cj != j) { if (c.on) drop(c); c = {}; c.ci = i; c.cj = j; c.on = 1; } if (!c.have && !c.job) V.push({d, (i32)(&c - P)}); }
     msort(V.p, V.n, [](const Q& a, const Q& b) { return a.d < b.d; }); out.n = 0; for (int k = 0; k < V.n; k++) out.push(V[k].k); return out.n;
   }
-  // a cell's, made (n of each kind, their boxes): out: where to send them (kind, page, from which, how many)
-  int put(Plot& c, const i32* n, const float* b) {
-    out.n = 0; c.have = 1; c.job = 0; dirty = 1; memcpy(c.b, b, 72); for (int k = 0; k < 3; k++) { c.n[k] = n[k]; for (int f = 0; f < n[k]; f += size[k]) { int p = low[k]; while (p < pg[k].n && pg[k].p[p].of >= 0) p++; if (p == pg[k].n) pg[k].push({}); low[k] = p + 1; const int m = n[k] - f < size[k] ? n[k] - f : size[k]; pg[k].p[p] = {(i32)(&c - P), m}; out.push(k); out.push(p); out.push(f); out.push(m); } } return out.n / 4;
+  // a cell's, made (n of each kind, their records one kind after another, their boxes): in pages, to be sent
+  void put(Plot& c, const i32* n, const float* rec, const float* b) {
+    c.have = 1; c.job = 0; dirty = 1; memcpy(c.b, b, 72); for (int k = 0; k < 3; k++) { c.n[k] = n[k]; for (int f = 0; f < n[k]; f += size[k]) { int p = low[k]; while (p < pg[k].n && pg[k].p[p].of >= 0) p++; if (p == pg[k].n) pg[k].push({}); low[k] = p + 1; const int m = n[k] - f < size[k] ? n[k] - f : size[k]; pg[k].p[p] = {(i32)(&c - P), m}; float* q = (float*)halloc(m * TUFT * 4); memcpy(q, rec + f * TUFT, m * TUFT * 4); sends.push({k, p, m, q}); } rec += n[k] * TUFT; }
   }
   // what's drawn of a kind: a block a page within reach, by draw (D.sub, D.m of them)
   void blocks(int k, Draw& D) {
-    areset(); D = {}; empty(D.box); Vec<Block> K; int s = 0; for (int p = 0; p < pg[k].n; p++) { if (p % subs[k] == 0) { if (s == DRAWS) break; D.sub[s++] = K.n; } const Page& g = pg[k].p[p]; if (g.of < 0) continue; const Plot& c = P[g.of]; if (gap(c.ci, c.cj, x, z) > R * R) continue; Block b; b.first = p % subs[k] * size[k]; b.n = g.n; memcpy(b.b, c.b[k], 24); K.push(b); grow(D.box, b); D.n += g.n; }
+    D = {}; empty(D.box); Vec<Block> K; int s = 0; for (int p = 0; p < pg[k].n; p++) { if (p % subs[k] == 0) { if (s == DRAWS) break; D.sub[s++] = K.n; } const Page& g = pg[k].p[p]; if (g.of < 0) continue; const Plot& c = P[g.of]; if (gap(c.ci, c.cj, x, z) > R * R) continue; Block b; b.first = p % subs[k] * size[k]; b.n = g.n; memcpy(b.b, c.b[k], 24); K.push(b); grow(D.box, b); D.n += g.n; }
     D.m = s; for (; s < DRAWS; s++) D.sub[s] = K.n; D.blk = K.p; D.nb = K.n;
   }
 };
 // ---- what JavaScript calls. O (game.cpp answer) carries what isn't a count; a list's address in O[0]
-typedef Grove G; static Draw one;
+typedef Grove G;
 template <class T> static T* fresh() { T* p = (T*)halloc(sizeof(T)); memset(p, 0, sizeof(T)); return p; }
 // n: cells a side of the table, variants, most models, cells a tile's side; L: the variants
 EX(grNew) G* grNew(const i32* n, const Look* L, double lo, double near) { G* g = fresh<G>(); g->N = n[0]; g->nLook = n[1]; g->most = n[2]; g->per = n[3]; g->lo = g->cut = lo; g->near = near; g->nx = 1e9; g->C = (Cell*)halloc(g->N * g->N * sizeof(Cell)); memset(g->C, 0, g->N * g->N * sizeof(Cell)); g->look = (Look*)halloc(g->nLook * sizeof(Look)); memcpy(g->look, L, g->nLook * sizeof(Look)); return g; }
@@ -233,14 +235,6 @@ EX(grBackAll) void grBackAll(G* g) { for (int k = 0; k < g->live.n; k++) if (g->
 EX(grPut) int grPut(G* g, int k, int job, const float* D, int n, int nBase, int nRest, int dense, int only) { return g->put(k, job, D, n, nBase, nRest, dense, only); }
 EX(grLeft) int grLeft(G* g, double d) { return g->left(d); }
 EX(grBusy) int grBusy(G* g) { return g->dirt; }
-EX(grLook) void grLook(G* g, double x, double y, double z, double lo) { g->frame++; g->cx = x; g->cy = y; g->cz = z; if (lo != g->lo) { g->lo = lo; g->nearDirty = 1; } }
-static int list(int n, Vec<Draw>& V) { O[0] = (double)(uptr)V.p; return n; }
-EX(grModels) int grModels(G* g) { Vec<Draw> V; const int n = g->models(V, g->lo); O[1] = g->cut; return list(n, V); } // (O[1]: how far they reach)
-EX(grStands) int grStands(G* g) { Vec<Draw> V; return list(g->stands(V), V); }
-EX(grLump) int grLump(G* g) { const int k = g->lump(one); O[0] = (double)(uptr)&one; return k; }
-EX(grPlace) int grPlace(G* g) { const int n = g->place(); O[0] = (double)(uptr)g->out.p; return n; }
-EX(grLumpIs) void grLumpIs(G* g, int k) { const Lump& L = g->lumpNo(k); O[0] = L.far ? L.nBig : L.n; O[1] = L.vis; }
-EX(grGone) int grGone(G* g) { const int n = g->gone.n; O[0] = (double)(uptr)g->gone.p; g->gone.n = 0; return n; }
 EX(grHit) int grHit(G* g, double x, double y, double z, int k) { return g->hit(x, y, z, k, O); }
 EX(grTrunks) int grTrunks(G* g, double x, double z, double r) { areset(); Vec<double> V; g->trunks(x, z, r, V); O[0] = (double)(uptr)V.p; return V.n / 8; }
 // O: of the cells within D of (x, z) those not drawn yet, within Rd those not drawn dense; the cells with plants, their plants, the chunks drawn, what's in them
@@ -253,13 +247,12 @@ EX(grCellN) void grCellN(G* g, int k) { const Cell& c = g->C[k]; O[0] = (double)
 
 typedef Lawn N;
 EX(lwNew) N* lwNew(const i32* size, const i32* subs) { N* l = fresh<N>(); memcpy(l->size, size, 12); memcpy(l->subs, subs, 12); l->ai = 1 << 30; return l; }
-EX(lwFree) void lwFree(N* l) { for (auto& p : l->pg) hfree(p.p); hfree(l->out.p); hfree(l); }
-EX(lwClear) void lwClear(N* l) { for (Plot& c : l->P) if (c.on) l->drop(c); }
+EX(lwFree) void lwFree(N* l) { for (auto& p : l->pg) hfree(p.p); hfree(l->out.p); l->unsent(); hfree(l->sends.p); hfree(l); }
+EX(lwClear) void lwClear(N* l) { for (Plot& c : l->P) if (c.on) l->drop(c); l->unsent(); }
 EX(lwLook) int lwLook(N* l, double x, double z, double R) { const int n = l->look(x, z, R); O[0] = (double)(uptr)l->out.p; O[1] = l->dirty; return n; }
 EX(lwCell) void lwCell(N* l, int k) { const Plot& c = l->P[k]; O[0] = c.ci; O[1] = c.cj; O[2] = c.no; }
 EX(lwSent) void lwSent(N* l, int k, int job) { l->P[k].job = job; }
 EX(lwBack) void lwBack(N* l, int k, int job, int no) { Plot& c = l->P[k]; if (c.on && c.job == job) { c.job = 0; c.no = no; } }
 EX(lwBackAll) void lwBackAll(N* l) { for (Plot& c : l->P) c.job = 0; }
-EX(lwPut) int lwPut(N* l, int k, int job, const i32* n, const float* b) { Plot& c = l->P[k]; if (!c.on || c.have || c.job != job) return -1; const int m = l->put(c, n, b); O[0] = (double)(uptr)l->out.p; return m; } // (O[0]: what to send)
-EX(lwBlocks) void lwBlocks(N* l, int k) { l->blocks(k, one); if (k == 2) l->dirty = 0; O[0] = (double)(uptr)&one; }
+EX(lwPut) int lwPut(N* l, int k, int job, const i32* n, const float* rec, const float* b) { Plot& c = l->P[k]; if (!c.on || c.have || c.job != job) return 0; l->put(c, n, rec, b); return 1; }
 }

@@ -1,0 +1,128 @@
+// The pen: what the C++ makes, changes and drops in the renderer, written as its own records (gfx/INTERFACE.md, gfx/core/skygfx.h) on one
+// tape a frame, which the page hands on as it is (src/gfx/pen.js) and a phone gives straight to sg_frame. A layer is a struct that is a Kit:
+// everything it makes goes through its Kit, which has it all on a list, so dropping a layer, hiding it between flights and making it again
+// for a new renderer are written once, here. What a layer does itself: make what it needs, change it, drop what it is done with.
+//   ids        one space a type, shared with the page while it has layers of its own: taken from it in blocks (idBlock), then used again here
+//   materials  by number (kern/mats.h mat::x, their parameters par::x::y); Kit.mat[] has their ids, told by the page once it has the files
+//   data       a mesh's, a texture's or a set's numbers aren't copied where the renderer shares this memory (PEN.far): the record says where
+//              they lie, and they must stay there till the frame's records have been read: the arena, reset by begin()
+//   shown      only what changes is sent. A drawable starts hidden
+#pragma once
+#include "record.h"
+#include "mats.h"
+#include "world.h"
+namespace game {
+#ifdef __wasm__
+IMPORT(ids) u32 idBlock(int kind, int n);
+#else
+static u32 idBlock(int kind, int n) { static u32 at[16]; u32 a = at[kind] + 1; at[kind] += n; return a; }
+#endif
+enum Kind { MESH, TEX, MI, DRAW, SET, TARGET, VIEW, KINDS };
+enum Rec : u32 { R_MESH = 0x0101, R_MESH_DATA, R_MESH_DROP, R_TEX = 0x0110, R_TEX_DATA, R_TEX_DROP, R_TEX_MIPS, R_MI = 0x0130, R_PARAM, R_MI_TEX, R_MI_STATE, R_MI_DROP, R_DRAW = 0x0140, R_DRAW_DROP, R_DRAW_MI,
+  R_SET = 0x0150, R_SET_DATA, R_SET_COUNT, R_SET_DROP, R_SET_BOX, R_SET_BLOCKS, R_TARGET = 0x0170, R_TARGET_DROP, R_VIEW = 0x0180, R_VIEW_DROP, R_VIEW_RENDER, R_CAMERA = 0x0201, R_CLEAR, R_VIEW_LAYERS, R_XFORM = 0x0210, R_VISIBLE = 0x0212, R_RANGE, R_ORDER, R_GLOBALS = 0x0220, R_FAR = 0x80000000u };
+static const u32 DROP_OF[KINDS] = {R_MESH_DROP, R_TEX_DROP, R_MI_DROP, R_DRAW_DROP, R_SET_DROP, R_TARGET_DROP, R_VIEW_DROP};
+static const int MOST = 32767; // (instances a set: the renderer's limit)
+// vertex attributes: which slot, which buffer, what numbers (kind << 2 | how many - 1), 0 or NORM, bytes between
+enum { POSITION = 0, TANGENTS, COLOR, UV0, UV1, CUSTOM0 = 8 }; enum { F32 = 0, F16 = 4, I8 = 8, U8 = 12, I16 = 16, U16 = 20 }; enum { NORM = 1 };
+struct Attr { u8 slot, buf, type, flags; u32 off, stride; };
+struct Buf { const void* p; u32 bytes; }; // (a buffer of a mesh)
+struct Box { float c[3], h[3]; }; // (centre, half size)
+static inline Box boxOf(const float* lo_hi) { Box b; for (int k = 0; k < 3; k++) { b.c[k] = (lo_hi[k] + lo_hi[k + 3]) / 2; b.h[k] = (lo_hi[k + 3] - lo_hi[k]) / 2; } return b; }
+// samplers: how a texture is read (the bits as skygfx.h has them; aniso: its log2)
+enum { NEAREST = 0, LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; static constexpr u32 aniso(int log2) { return (u32)log2 << 10; }
+enum { RGBA8 = 1, SRGBA8 = 2, RGBA32F = 4, DEPTH24 = 9 }; enum { ON_TARGET = 1 };
+enum { CULL = 1, CAST = 2, HIDDEN = 8 };
+static const float UNIT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+struct Pen {
+  Tape t; Row<u32> spare[KINDS]; u32 at[KINDS], end[KINDS]; i32 far, age; Row<u8> up; // (age: a new renderer each; up: a drawable's number -> shown)
+  u32 id(int k) { if (spare[k].n) return spare[k].p[--spare[k].n]; if (at[k] == end[k]) { at[k] = idBlock(k, 64); end[k] = at[k] + 64; } return at[k]++; }
+  // another renderer: its ids are new, and none of what was made is there any more
+  void fresh(int shared) { far = shared; age++; up.n = 0; for (int k = 0; k < KINDS; k++) spare[k].n = at[k] = end[k] = 0; }
+  // a record that ends in data: its own words, then the data, or where it lies
+  u32* with(u32 op, int words, const void* d, u32 bytes) {
+    const int n = (int)((bytes + 3) / 4); if (far && bytes >= 256) { u32* p = t.rec(op | R_FAR, words + 2); p[words] = (u32)(uptr)d; p[words + 1] = (u32)n * 4; return p; } // (in a browser, where an address is a word)
+    u32* p = t.rec(op, words + n); if (n) p[words + n - 1] = 0; memcpy(p + words, d, bytes); return p;
+  }
+};
+static Pen PEN;
+
+struct Kit {
+  Row<u32> has[KINDS]; u32 mat[mat::COUNT]; i32 order, bits, casts, parked, age; Row<u32> vis; double n[9]; // (casts: the flight has shadows; n: for the page's count of what a layer sends: Count)
+  enum Count { N_DRAWS, N_MESHES, N_TEXTURES, N_SETS, N_MIS, B_MESH, B_TEX, B_SET, N_MOST };
+  bool live() const { return age == PEN.age; }
+  // ---- a frame's records: begun, what is shown written last
+  void begin() { PEN.t.clear(); areset(); if (!live()) { for (auto& r : has) r.n = 0; vis.n = 0; age = PEN.age; } }
+  void end() { if (vis.n) { u32* p = PEN.t.rec(R_VISIBLE, 1 + vis.n); p[0] = (u32)vis.n; memcpy(p + 1, vis.p, vis.n * 4); vis.n = 0; } }
+  u32 own(int k) { const u32 i = PEN.id(k); has[k].push(i); return i; }
+  void drop(int k, u32 i) { if (!i) return; Row<u32>& r = has[k]; for (int q = r.n - 1; q >= 0; q--) if (r.p[q] == i) { r.p[q] = r.p[--r.n]; gone(k, i); return; } }
+  void gone(int k, u32 i) { if (k == DRAW) { for (int q = vis.n - 1; q >= 0; q--) if ((vis.p[q] & 0x7fffffff) == i) vis.p[q] = vis.p[--vis.n]; if ((int)i < PEN.up.n) PEN.up.p[i] = 0; } PEN.t.rec(DROP_OF[k], 1)[0] = i; PEN.spare[k].push(i); }
+  // all of it, users first (a mesh or a texture something still uses isn't dropped)
+  void dropAll() { static const u8 IN[KINDS] = {VIEW, SET, DRAW, MI, TARGET, TEX, MESH}; if (live()) for (const int k : IN) while (has[k].n) gone(k, has[k].p[--has[k].n]); vis.n = 0; for (auto& r : has) r.n = 0; }
+  void free() { for (auto& r : has) hfree(r.p); hfree(vis.p); }
+  // between two flights: hidden, and as it was after
+  void park(bool on) { parked = on; const Row<u32>& d = has[DRAW]; for (int k = 0; k < d.n; k++) if (up(d.p[k])) vis.push(d.p[k] | (on ? 0 : 0x80000000u)); }
+  static bool up(u32 d) { return (int)d < PEN.up.n && PEN.up.p[d]; }
+  void show(u32 d, bool on) { if (up(d) == on) return; while (PEN.up.n <= (int)d) PEN.up.push(0); PEN.up.p[d] = on; if (!parked) vis.push(d | (on ? 0x80000000u : 0)); }
+
+  // ---- meshes. ix: 16-bit lists
+  u32 mesh(int verts, const Attr* A, int na, const Buf* B, int nb, const u16* ix, int nix, const Box& box) {
+    const u32 id = own(MESH); u32* p = PEN.t.rec(R_MESH, 10 + na * 3); p[0] = id; p[1] = (u32)verts; p[2] = (u32)nix; p[3] = 1 | 4 << 8 | (u32)nb << 16 | (u32)na << 24; memcpy(p + 4, &box, 24); memcpy(p + 10, A, na * 12);
+    auto put = [&](u32 buf, const void* d, u32 bytes) { u32* q = PEN.with(R_MESH_DATA, 4, d, bytes); q[0] = id; q[1] = buf; q[2] = 0; q[3] = bytes; n[B_MESH] += bytes; }; // (its length: a whole word more isn't part of it)
+    for (int k = 0; k < nb; k++) put((u32)k, B[k].p, B[k].bytes); put(0xff, ix, (u32)nix * 2); n[N_MESHES]++; return id;
+  }
+  // ---- textures
+  u32 texture(int w, int h, int format, int levels = 1, int usage = 0) { const u32 id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = id; p[1] = (u32)w; p[2] = (u32)h; p[3] = 1; p[4] = (u32)format | (u32)levels << 16 | (u32)usage << 24; n[N_TEXTURES]++; return id; }
+  void texels(u32 tex, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
+  // ---- material instances
+  u32 mi(int m) { return miOf(mat[m]); }
+  u32 miOf(u32 material) { const u32 id = own(MI); u32* p = PEN.t.rec(R_MI, 2); p[0] = id; p[1] = material; n[N_MIS]++; return id; }
+  static void tex(u32 mi, int pid, u32 texture, u32 sampler) { u32* p = PEN.t.rec(R_MI_TEX, 4); p[0] = mi; p[1] = (u32)pid; p[2] = texture; p[3] = sampler; }
+  static void put(u32 mi, int pid, float a) { PEN.t.param(mi, pid, 1, &a, 1); }
+  static void put(u32 mi, int pid, float a, float b) { const float v[2] = {a, b}; PEN.t.param(mi, pid, 2, v, 2); }
+  static void put(u32 mi, int pid, float a, float b, float c, float d) { const float v[4] = {a, b, c, d}; PEN.t.param(mi, pid, 4, v, 4); }
+  static void put4(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 4, v, 4); }
+  // ---- drawables: hidden till shown. order, bits: the layer's own unless given
+  struct How { int order = -1, bits = 0; bool cast = false; u32 from = 0, count = 0xffffffff; const float* at = UNIT; };
+  u32 draw(u32 mesh, u32 mi, const How& w) {
+    const u32 id = own(DRAW); u32* p = PEN.t.rec(R_DRAW, 23); p[0] = id; p[1] = mesh; p[2] = mi; p[3] = 1; p[4] = w.from; p[5] = w.count;
+    p[6] = (u32)(w.bits ? w.bits : bits) | (u32)(w.order < 0 ? order : w.order) << 8 | (u32)(CULL | HIDDEN | (w.cast && casts ? CAST : 0)) << 16; memcpy(p + 7, w.at, 64); n[N_DRAWS]++; return id;
+  }
+  u32 draw(u32 mesh, u32 mi) { return draw(mesh, mi, How()); }
+  static void wear(u32 draw, u32 mi) { u32* p = PEN.t.rec(R_DRAW_MI, 2); p[0] = draw; p[1] = mi; }
+  static void range(u32 draw, u32 from, u32 count) { PEN.t.range(draw, (int)from, (int)count); }
+  static void place(u32 draw, const float* m) { PEN.t.xform(draw, m); }
+  // ---- sets of instances: `texels` x 4 numbers a record, read by the material through its parameter pid
+  u32 set(u32 draw, int cap, int texels, int pid, int count, const Box& b) { const u32 id = own(SET); u32* p = PEN.t.rec(R_SET, 13); p[0] = id; p[1] = draw; p[2] = (u32)cap; p[3] = (u32)texels; p[4] = 0; p[5] = (u32)pid; p[6] = (u32)count; memcpy(p + 7, &b, 24); n[N_SETS]++; if (cap > n[N_MOST]) n[N_MOST] = cap; return id; }
+  void records(u32 set, int first, int count, int texels, const float* d) { if (!count) return; const u32 bytes = (u32)(count * texels) * 16; u32* p = PEN.with(R_SET_DATA, 3, d, bytes); p[0] = set; p[1] = (u32)first; p[2] = (u32)count; n[B_SET] += bytes; }
+  // runs of a set's records with a box each (8 words: first, count, low corner, high corner): what is in view of them drawn. Before its records: the renderer keeps them from here on
+  static void blocks(u32 set, const void* b, int nb) { u32* p = PEN.with(R_SET_BLOCKS, 4, b, (u32)nb * 32); p[0] = set; p[1] = (u32)nb; p[2] = p[3] = 0; }
+  static void count(u32 set, int k) { u32* p = PEN.t.rec(R_SET_COUNT, 2); p[0] = set; p[1] = (u32)k; }
+  static void bounds(u32 set, const Box& b) { u32* p = PEN.t.rec(R_SET_BOX, 7); p[0] = set; memcpy(p + 1, &b, 24); }
+  // ---- pictures drawn by the renderer itself: a target, a view of it with a camera
+  u32 target(u32 colour, u32 depth = 0) { const u32 id = own(TARGET); u32* p = PEN.t.rec(R_TARGET, 6); p[0] = id; p[1] = colour; p[2] = depth; p[3] = 1; p[4] = p[5] = 0; return id; }
+  u32 view(u32 target, int see, bool mips) { const u32 id = own(VIEW); u32* p = PEN.t.rec(R_VIEW, 4); p[0] = id; p[1] = 1; p[2] = target; p[3] = mips ? 2 : 0; p = PEN.t.rec(R_VIEW_LAYERS, 2); p[0] = id; p[1] = (u32)see; p = PEN.t.rec(R_CLEAR, 6); p[0] = id; p[1] = 1; p[2] = p[3] = p[4] = p[5] = 0; return id; }
+  static void camera(u32 view, const double* at, const double* proj, double near, double far) { u32* p = PEN.t.rec(R_CAMERA, 70); p[0] = view; p[1] = 0; memcpy(p + 2, at, 128); memcpy(p + 34, proj, 128); const double nf[2] = {near, far}; memcpy(p + 66, nf, 16); }
+  static void global(u32 view, int slot, float a, float b, float c, float d) { u32* p = PEN.t.rec(R_GLOBALS | view << 16, 6); const float v[4] = {a, b, c, d}; p[0] = 1; p[1] = (u32)slot; memcpy(p + 2, v, 16); } // (a view's own)
+  static void once(u32 view) { u32* p = PEN.t.rec(R_VIEW_RENDER, 2); p[0] = view; p[1] = 0; }
+};
+// a drawable with its set of instances, which grows when it's short
+struct Many {
+  u32 mi, d, set; i32 cap, n;
+  void need(Kit& K, int k, int texels, int pid, double spare = 1.3) {
+    if (k <= cap) return; K.drop(SET, set); int c = (int)__builtin_ceil(k * spare); cap = c < 64 ? 64 : c > MOST ? MOST : c; set = K.set(d, cap, texels, pid, 0, {{0, 0, 0}, {1, 1, 1}}); n = 0;
+  }
+  void fill(Kit& K, const float* rec, int k, const void* blocks, int nb, const Box& b, int texels, int pid) { need(K, k, texels, pid); if (nb) K.blocks(set, blocks, nb); K.records(set, 0, k, texels, rec); count(K, k); K.bounds(set, b); }
+  void count(Kit& K, int k) { if (k != n) { K.count(set, k); n = k; } }
+  void drop(Kit& K) { K.drop(SET, set); K.drop(DRAW, d); K.drop(MI, mi); *this = {}; }
+};
+// ---- what the page calls for any layer (src/gfx/pen.js). O: where the frame's records are, their words, how many; then the layer's counts
+EX(penFresh) void penFresh(int shared) { PEN.fresh(shared); }
+EX(penIs) void penIs(Kit* K, int order, int bits, int casts) { K->order = order; K->bits = bits; K->casts = casts; }
+EX(penMat) void penMat(Kit* K, int m, u32 id) { K->mat[m] = id; }
+EX(penBegin) void penBegin(Kit* K) { K->begin(); }
+EX(penPark) void penPark(Kit* K, int on) { K->begin(); K->park(on); K->end(); }
+EX(penDrop) void penDrop(Kit* K) { K->begin(); K->dropAll(); }
+static double told[16];
+EX(penTape) double* penTape(Kit* K) { told[0] = (double)(uptr)PEN.t.w; told[1] = PEN.t.n; told[2] = PEN.t.count; memcpy(told + 3, K->n, sizeof K->n); told[12] = K->has[DRAW].n; told[13] = K->has[MESH].n; memset(K->n, 0, sizeof K->n); return told; }
+}

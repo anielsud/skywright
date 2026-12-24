@@ -68,6 +68,9 @@ export async function runCase(c) {
       for (const d of rows) { if (!d.id) continue; const g = G.get(d.id), a = d.kind === 'furn' ? d.base : d.at + Math.min(d.a, d.cnt), m = d.kind === 'furn' ? d.cap : Math.min(d.n, d.cnt - Math.min(d.a, d.cnt)), v = on[d.kind] && d.vis && m > 0 && (relief || !d.rel); if (g.on !== v || (d.tw && G.get(d.tw).on !== v) || (v && (g.a !== a || g.n !== m)) || (d.occ && !!g.occ !== d.vis)) { bad++; ex ||= `frame ${f}: ${d.kind} ${JSON.stringify(g)}, should be ${v} ${a} ${m} ${d.vis}`; } }
       if (f % 50 === 0) { const t = T.tally(); for (const k of KINDS) if (t.pre[k] !== rows.filter((d) => d.kind === k && G.get(d.id)?.on).length) { bad++; ex ||= `frame ${f}: ${k} counted ${t.pre[k]}`; } }
     }
+    { /* (the module's memory growing, as any call may make it, ends every view of it: a list must be its own copy) */
+      for (let k = 0; k < 6; k++) put(rows[k]); T.flush(on, relief); const L = ['show', 'ranges', 'casts', 'occs'].map((k) => T.list(k)).filter((l) => l.length), was = L.map(String); T.E.memory.grow(1);
+      ok('a list outlasts the memory growing', L.length > 0 && L.every((l, k) => String(l) === was[k]), `${L.length} lists`); }
     ok('what is sent, only what changed, leaves the render core as it should be; a still frame sends nothing', !bad && quiet > 300 && sent > 3000, `${bad} wrong, ${(sent / 3000).toFixed(1)} a frame${ex && ': ' + ex}`);
   }
   T.free(); return out;
