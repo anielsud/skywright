@@ -1,11 +1,10 @@
 // Cumulus clouds as lit, depth-sorted sprites. Each puff carries a normal/thickness sprite so it shades
 // like a lumpy ball, a precomputed "how much cloud is between me and the sun" factor so cloud bodies
 // self-shadow (dark bases, bright sunny tops), a flat cut at the condensation level, and forward
-// scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching.
-import * as THREE from 'three';
+// scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching. Here: the
+// sprites; the clouds are kept, laid out, lit and drawn in C++ (kern/clouds.h, skies.h Cumulus).
 import { makeNoise, mulberry32 } from './noise.js';
 import { puffsK } from './paintK.js';
-import { noWorld } from './worldK.js';
 
 // 2x2 atlas of puff sprites. RG: normal xy, B: thickness, A: density.
 let atlas = null;
@@ -41,44 +40,7 @@ export function puffPixels() {
   }
   return data;
 }
-function puffAtlas() {
+export function puffAtlas() {
   if (atlas) return atlas;
   return (atlas = { data: puffPixels(), width: PUFF * 2, height: PUFF * 2 });
-}
-
-
-// The cumulus: kept, laid out, lit, wrapped round the camera and drawn in C++ (kern/skies.h CloudField; gfx/layers/clouds.js), in the session's module. list: the clouds as
-// the thermals under them read them ({ x, z, r, base }: World.layoutClouds).
-export class CloudField {
-  constructor(capacity = 2400) {
-    const E = (this.E = noWorld().E); this.p = E.cloudsNew(capacity) >>> 0; this.capacity = capacity; this.visible = true; this.atlas = puffAtlas(); this.list = []; this.users = 1;
-    /* (litColor, shadeColor: read by the smoke particles so they match the clouds) */
-    this.uniforms = {
-      sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) }, ambTop: { value: new THREE.Color(0.4, 0.5, 0.65) }, ambBottom: { value: new THREE.Color(0.2, 0.22, 0.25) }, opacity: { value: 1 },
-      litColor: { value: new THREE.Color(1, 1, 1) }, shadeColor: { value: new THREE.Color(0.6, 0.65, 0.72) },
-    };
-  }
-  get count() { return this.p ? this.E.cloudsCount(this.p) : 0; }
-  // weather: {clouds, storm, cover}; detail: 0.4..1 (fewer, bigger puffs on slow devices)
-  layout(seed, W, base, detail) { if (!this.p) return; const n = this.E.cloudsLay(this.p, seed, W.clouds, W.storm ? 1 : 0, W.cover ? 1 : 0, base, detail); this.list = Array.from({ length: n }, () => ({ x: 0, z: 0, r: 0, base: 0 })); this.tell(); }
-  tell() { const n = this.list.length, A = new Float64Array(this.E.memory.buffer, this.E.cloudsAt(this.p) >>> 0, n * 8); this.list.forEach((c, i) => { c.x = A[i * 8]; c.z = A[i * 8 + 2]; c.r = A[i * 8 + 3]; c.base = A[i * 8 + 5]; }); }
-  light(d) { if (this.p) this.E.cloudsLight(this.p, d.x, d.y, d.z); }
-  // clouds live in a 26 km square that wraps around the camera
-  wrap(at) { if (!this.p) return; this.E.cloudsWrap(this.p, at.x, at.z); this.tell(); }
-  inCloud(p) { return this.p ? this.E.cloudsIn(this.p, p.x, p.y, p.z) : 0; }
-  // kept while the World (one user) or a layer drawing it needs it
-  hold() { this.users++; }
-  let() { if (--this.users || !this.p) return; this.E.cloudsFree(this.p); this.p = 0; }
-}
-
-// Overcast deck: a noise-textured layer. From below it is a lumpy grey ceiling, from above a sunlit sea of cloud.
-// upper: 1 for the higher of the two. A 60 km square at height y, kept under the camera; order: 1 under the clouds, 3 over them.
-export class CloudDeck {
-  constructor(y, upper) {
-    this.visible = true; this.order = 1; this.x = 0; this.y = y; this.z = 0;
-    this.u = {
-      off: { value: new THREE.Vector2() }, below: { value: new THREE.Color(0.5, 0.52, 0.55) }, lit: { value: new THREE.Color(1, 1, 1) },
-      amb: { value: new THREE.Color(0.4, 0.45, 0.55) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, opacity: { value: 1 }, upper: { value: upper },
-    };
-  }
 }

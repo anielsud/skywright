@@ -100,11 +100,13 @@ export function happenings(K, n) {
   if (!n) return []; const E = K.E, D = doubles(K, E.events() >>> 0, n * EVN), O = new Int32Array(E.memory.buffer, E.offs() >>> 0, 4096), out = [];
   for (let k = 0; k < n; k++) { const o = k * EVN, kind = EV[D[o]], a = Array.from(D.subarray(o + 2, o + EVN)); out.push({ kind, part: D[o + 1], a, off: kind === 'detach' ? Array.from(O.subarray(a[1], a[1] + a[2])) : null, hull: kind === 'detach' ? doubles(K, (E.bits() >>> 0) + a[35] * 24, a[36] * 3).slice() : null }); } return out;
 }
+// a World's wind put in for one call: its base, its gust, its thermals (weatherK.js)
+function windTo(K, w) { const th = w?.thermals, n = th?.length || 0, p = buffer(K, 'wind', 48 + n * 8), d = doubles(K, p, 6 + n); if (w?.windBase) { v3(d, 0, w.windBase); v3(d, 3, w.gust); if (n) d.set(th, 6); } return [p, n / 5]; }
+export function windIn(w, at) { const K = WorldK.of(w), [p, n] = windTo(K, w); K.E.windOf(at.x, at.y, at.z, p, n); return K.o; }
 // the env's World (main.js env.world), or a stand-in's own answers for what it has of its own
 export function into(env, wind) {
-  const w = env.world, K = w ? WorldK.of(w) : noWorld(), own = (k) => !w || Object.hasOwn(w, k), th = wind && w?.thermals || [], p = buffer(K, 'wind', 48 + th.length * 40), d = doubles(K, p, 6 + th.length * 5);
-  if (wind && w?.windBase) { v3(d, 0, w.windBase); v3(d, 3, w.gust); th.forEach((t, k) => { const o = 6 + k * 5; d[o] = t.x; d[o + 1] = t.z; d[o + 2] = t.r; d[o + 3] = t.top; d[o + 4] = t.strength; }); }
-  K.E.envSet(p, th.length, own('groundAt') ? 1 : 0, own('windAt') ? 1 : 0, env.surfRay ? 1 : 0); ASK.env = env; return K;
+  const w = env.world, K = w ? WorldK.of(w) : noWorld(), own = (k) => !w || Object.hasOwn(w, k), [p, nTh] = windTo(K, wind ? w : null);
+  K.E.envSet(p, nTh, own('groundAt') ? 1 : 0, own('windAt') ? 1 : 0, env.surfRay ? 1 : 0); ASK.env = env; return K;
 }
 // (one can come inside another that's asking of its own env: a body falling on a vehicle asks for its boxes)
 const run = (ac, env, wind, call) => { const was = ASK.env, K = env ? into(env, wind) : noWorld(), p = enter(ac, K); let r; try { r = call(K, p, p - 32); } finally { ASK.env = was; ASK.walls = null; leave(ac, K, p); } return [K, r]; };
