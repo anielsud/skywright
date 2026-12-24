@@ -47,7 +47,7 @@ struct Thermal { double x, z, r, top, strength; }; // (flight.h Env.th reads the
 struct Shower { i32 on, many, steps; double dt; V3 move, tail; };
 struct Weather {
   WeatherNums s; double ecef[9]; CloudField* F; Row<Thermal> th; Row<i32> thOf; Shower rain, snow; game::Rnd rnd; V3 wrapped, lit, skySun; double skyHaze; i32 wraps, cloudLit, sky;
-  enum { BOLT = 1, RELIT = 2, HIGH = 4 }; // (what a frame tells the page: thunder, light() was done again, the planet's pictures are wanted)
+  enum { BOLT = 1, RELIT = 2 }; // (what a frame tells the page: thunder, light() was done again)
   static constexpr double HIGH_AT = 5000; // (m: below this nothing of the view from space runs)
 
   // ---- the hour. A body on the sun's daily path: up from 6 to 18 h, 62 degrees at the most, 30 below at night; a real place's bearings are the equinox's: due east at 6, south at noon
@@ -140,7 +140,7 @@ struct Weather {
     // lightning: the sky's light up at once and down in a quarter of a second (by the clock, however many frames that is), then the light as it was
     if (s.storm) { s.nextBolt -= dt; if (s.nextBolt < 0) { s.nextBolt = 4 + rnd() * 10; s.flash = 1; s.boltIn = 0.5 + rnd() * 4; s.boltPower = rnd(); told |= BOLT; } }
     if (s.flash > 0) { s.flash -= dt * 4; s.hemiI += hi(0, s.flash) * 180 * dt; } else if (s.flash > -1) { s.flash = -2; light(); told |= RELIT; }
-    if (at.y >= HIGH_AT) told |= HIGH; climb(dt); return told;
+    climb(dt); return told;
   }
   void falls(double dt, V3 wind, V3 at, V3 vel) {
     const bool below = at.y < s.cloudBase + 200; s.rainOn = rain.on = s.rain > 0 && below; s.snowOn = snow.on = s.snow > 0 && below; rain.many = (int)fl(5000 * lo(1, s.rain * 0.7)); snow.many = 5000;

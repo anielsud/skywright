@@ -56,15 +56,16 @@ export function oldWorld(W, seeds = { rain: 1, snow: 2 }) {
   };
   // the streams and falls: built where they stand in the World, in a group of their own
   const place = Object.assign(Object.create(W), { group }), look = placeLook(W.loc.id), streams = W.streams ? new Streams(place, W.real.osm.streams, look.streams) : null, falls = W.falls ? new Waterfalls(place, look.falls) : null;
-  own({ group, waterMat: { userData: { U }, uniforms: U }, water, shoreWater: shore, layout: lay || null, towns, sky, deck: deckOf(B.deck), deck2: deckOf(B.deck2), space: { sheet }, atmo, clouds: B.clouds, rain, snow, streams, falls, applied: 0, applyLighting() { O.applied++; B.applyLighting(); } });
+  own({ group, waterMat: { userData: { U }, uniforms: U }, water, shoreWater: shore, layout: lay || null, towns, sky, deck: deckOf(B.deck), deck2: deckOf(B.deck2), space: { sheet }, atmo, clouds: B.clouds, rain, snow, streams, falls, applied: 0, applyLighting() { O.applied++; B.applyLighting(); if (B.space.active) B.space.update(O.eye, 0); /* (up high the light was the ground's again till the next step) */ } });
   // the pieces that came and went (they arrive between frames too)
   O.streamed = () => {
+    if (rain.visible) rain.color.copy(B.fogColor).multiplyScalar(1.15); // (it was a frame behind when the sky's colours had just been read back)
     if (lay) { lay.group.visible = L.group.visible; lay.cliffGroup.visible = L.cliffGroup.visible; let ch = false; for (const [k, m] of wet) if (L.wet.get(k) !== m.of) { m.removeFromParent(); wet.delete(k); ch = true; } for (const [k, of] of L.wet) if (!wet.has(k)) { const m = new THREE.Mesh(wetGeo(of), wetMat); m.of = of; m.name = 'layout water'; (of.cliff ? lay.cliffGroup : lay.group).add(m); wet.set(k, m); ch = true; } if (ch) lay.waterVer++; }
     if (towns) { townsGroup.visible = W.towns.group.visible; const k = W.towns.lakes || null; if (k !== lakesOf) { lakesOf = k; towns.lakes?.removeFromParent(); towns.lakes = undefined; if (k) { const p = k.pond, U2 = p ? { ...U, deepCol: { value: p.deep }, shallowCol: { value: p.shallow }, sandCol: { value: p.sand }, foamAmt: { value: p.foam } } : U; townsGroup.add((towns.lakes = new THREE.Mesh(wetGeo(k), p ? waterMaterial(U2, { shore: true, vdepth: true }) : wetMat))); } } }
   };
   // after the World's own update: dt s, the camera and how fast it goes
   O.follow = (dt, camera, camVel) => {
-    B.update(dt, camera, camVel, []);
+    O.eye = camera; B.update(dt, camera, camVel, []);
     const w = W.water, snap = (v, g) => Math.round(v / g) * g, cp = camera.position; water.position.set(snap(cp.x, 2000), W.waterLevel, snap(cp.z, 2000)); water.scale.set(B.water.scale, 1, 1); water.scale.y = water.scale.x; water.visible = w.visible; water.updateMatrixWorld(); shore.visible = W.shoreWater?.visible ?? true; group.visible = W.group.visible;
     O.streamed();
     fall(dt, camera, camVel); falls?.update(W); streams?.update(W, camera, W.renderer.domElement.height); if (streams) streams.group.visible = W.streams.group.visible; if (falls) falls.group.visible = W.falls.group.visible;

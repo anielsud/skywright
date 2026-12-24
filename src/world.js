@@ -24,7 +24,7 @@ import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
 import { tileK, shoreK, paintDone } from './paintK.js';
 import { windIn } from './flightK.js';
-import { WeatherK, BOLT, RELIT, HIGH } from './weatherK.js';
+import { WeatherK, BOLT, RELIT } from './weatherK.js';
 import { globeOf, earthIn } from './globe.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
 export const HIGH_UP = 9000, HIGH_DOWN = 8000;
@@ -1025,9 +1025,10 @@ export class World {
     if (this.layout && this.detailAt) { const DS = this.detailS, x0 = this.detailAt[0] * DS, z0 = this.detailAt[1] * DS, e = this.detailD * DS; this.layout.coverRect(this.detail, x0, z0, x0 + e, z0 + e); }
     this.highHide(camera);
     // the wind, the clouds, the haze, the drops, the lightning, the view from high up
+    if (this.space.active) this.wx.set({ earth: earthIn() }); // (its pictures are asked for once you're high enough to see it round)
     const told = this.wx.frame(dt, this.t, cp, camVel);
     if (told & BOLT) events.push({ type: 'thunder', delay: this.wx.heap[AT.bolt ??= this.wx.at('boltIn', 1)], power: this.wx.heap[AT.power ??= this.wx.at('boltPower', 1)] });
-    if (told & RELIT) this.relit(); if (told & HIGH) this.wx.set({ earth: earthIn() });
+    if (told & RELIT) this.relit();
     this.renderer.setClearColor(this.scene.fog.color);
     // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);

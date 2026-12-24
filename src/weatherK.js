@@ -6,7 +6,7 @@ import { noWorld } from './worldK.js';
 
 let NAMES = null; // (name -> [where, how many])
 const names = (E) => { const b = new Uint8Array(E.memory.buffer), a = E.wxNames() >>> 0; let e = a, k = 0; while (b[e]) e++; return new Map(new TextDecoder().decode(b.slice(a, e)).trim().split(' ').map((x) => { const [n, w] = x.split(':'), r = [n, [k, +w]]; k += +w; return r; })); };
-export const BOLT = 1, RELIT = 2, HIGH = 4; // (kern/weather.h: what a frame tells)
+export const BOLT = 1, RELIT = 2; // (kern/weather.h: what a frame tells)
 const seed = () => (Math.random() * 2 ** 32) >>> 0;
 
 export class WeatherK {

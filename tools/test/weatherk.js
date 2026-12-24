@@ -28,7 +28,7 @@ async function beside({ place, tier }) {
   for (let i = 0; i < 6; i++) { const h = [r(0, 1.5), r(0, 1.5), r(0, 1.5)], z = [r(0, 1), r(0, 1), r(0, 1)]; wx.set({ horizon: h, zenith: z }); O.atmo.horizon.setRGB(...h); O.atmo.zenith.setRGB(...z); W.applyLighting(); O.applyLighting(); W.setTime(r(0, 24)); lit('read back'); }
   // frames. A frame of the weather's as World.update asks for it
   const told = [], was = [];
-  const frame = (dt) => { clock.t += dt; const k = wx.frame(dt, clock.t, cam.position, vel); if (k & BOLT) told.push([read1('boltIn'), read1('boltPower')]); if (k & RELIT) W.relit(); if (k & 4) wx.set({ earth: !!EARTH.day }); const ev = []; O.update(dt, cam, vel, ev); for (const e of ev) was.push([e.delay, e.power]); frames++; };
+  const frame = (dt) => { clock.t += dt; const k = wx.frame(dt, clock.t, cam.position, vel); if (k & BOLT) told.push([read1('boltIn'), read1('boltPower')]); if (k & RELIT) W.relit(); const ev = []; O.update(dt, cam, vel, ev); for (const e of ev) was.push([e.delay, e.power]); frames++; };
   const read1 = (k) => wx.heap[wx.at(k, 1)];
   const fly = (what, k, dt, step) => { for (let i = 0; i < k; i++) { step?.(i); frame(dt()); same(`${what}, frame ${i}`); } }, dts = () => (R() < 0.1 ? r(0.05, 0.1) : 1 / 60), base = W.loc.cloudBase;
   for (const w of Object.keys(WEATHER)) {
@@ -36,7 +36,7 @@ async function beside({ place, tier }) {
     const c = O.clouds.list[0]; fly(w + ', up through the clouds', 60, dts, (i) => cam.position.set(c?.x || 0, base * 0.7 + i * 25, c?.z || 0));
   }
   W.setWeather('storm'); cam.position.set(300, base * 0.3, 200); fly('storm, for a minute', 700, () => 0.09); W.setTime(2); fly('and at night', 60, dts);
-  for (const [w, h] of [['clear', 12], ['cloudy', 18.5], ['overcast', 9], ['storm', 22]]) { W.setWeather(w); W.setTime(h); EARTH.day = null; wx.set({ earth: 0 }); fly(`${w}, up to space`, 90, () => 1 / 20, (i) => { if (i === 30) { EARTH.day = {}; wx.set({ earth: 1 }); } /* (it is told of the Earth's pictures after a frame: a frame later than it was) */ cam.position.set(i * 900, 3500 + i * i * 14, -i * 400); if (i === 60) W.setTime(h + 0.6); }); fly(`${w}, and down`, 40, () => 1 / 20, (i) => (cam.position.y = 90000 - i * 2500)); cam.position.y = 900; fly(`${w}, back`, 3, () => 1 / 60); }
+  for (const [w, h] of [['clear', 12], ['cloudy', 18.5], ['overcast', 9], ['storm', 22]]) { W.setWeather(w); W.setTime(h); EARTH.day = null; wx.set({ earth: 0 }); fly(`${w}, up to space`, 90, () => 1 / 20, (i) => { if (i === 30) { EARTH.day = {}; wx.set({ earth: 1 }); } cam.position.set(i * 900, 3500 + i * i * 14, -i * 400); if (i === 60) W.setTime(h + 0.6); }); fly(`${w}, and down`, 40, () => 1 / 20, (i) => (cam.position.y = 90000 - i * 2500)); cam.position.y = 900; fly(`${w}, back`, 3, () => 1 / 60); }
   ok('every number as it was', !bad, bad || `${n} times ${NAMES.length} of them, ${worst.toExponential(1)} apart at most (${by})`);
   ok('the thunder too', told.length > 5 && told.length === was.length && told.every((e, i) => off(e, was[i]) < 1e-9), `${told.length} bolts, not ${was.length}`); ok('it rained and snowed', saw.has('rain rain') && saw.has('snow snow') && saw.has('storm rain'), [...saw].join('; '));
   // the clouds and what hangs under them, the wind, the sun
