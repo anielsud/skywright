@@ -5,13 +5,27 @@
 //   on foot   the same walks at the same buildings, trees, kerbs, water and a parked buggy: in the same place every step
 //   knocked   a body knocked over on flat ground, by a wall and on a buggy: its joints a quarter of a second in and where it stands up
 import * as THREE from 'three';
-export const nodeSuite = { files: ['kern/people.h', 'kern/game.cpp', 'src/peopleK.js', 'src/worldK.js', 'src/crowd.js', 'src/walker.js', 'src/ragdoll.js', 'tools/test/ref/crowd.js', 'tools/test/ref/walker.js', 'tools/test/ref/ragdoll.js', 'tools/test/peoplek.js'], headless: true };
+import { Pen } from '../../src/gfx/pen.js';
+import { ThrongK } from '../../src/peopleK.js';
+import { TapeCore } from './tapecore.js';
+export const nodeSuite = { files: ['kern/people.h', 'kern/throng.h', 'kern/pen.h', 'tools/test/tapecore.js', 'kern/game.cpp', 'src/peopleK.js', 'src/worldK.js', 'src/crowd.js', 'src/walker.js', 'src/ragdoll.js', 'tools/test/ref/crowd.js', 'tools/test/ref/walker.js', 'tools/test/ref/ragdoll.js', 'tools/test/peoplek.js'], headless: true };
 export const cases = () => [{ id: 'crowd low', kind: 'crowd', tier: 'low', world: 'nyc', cost: 5 }, { id: 'crowd ultra', kind: 'crowd', tier: 'ultra', world: 'nyc', cost: 8 }, { id: 'nyc on foot', kind: 'foot', world: 'nyc', cost: 5 }, { id: 'islands on foot', kind: 'foot', world: 'islands', cost: 4 }, { id: 'knocked', kind: 'doll', cost: 3 }];
 
 const rowsOf = (P) => { const out = []; for (let i = 0; i < P.length; i += 16) out.push(Array.from(P.subarray(i, i + 16))); return out; };
 const order = (a, b) => { for (let k = 0; k < a.length; k++) if (Math.abs(a[k] - b[k]) > 1e-3) return a[k] - b[k]; return 0; };
 // the most two lists of rows differ in any number (Infinity: not as many)
 function apart(A, B) { if (A.length !== B.length) return Infinity; A.sort(order); B.sort(order); let d = 0; for (let i = 0; i < A.length; i++) for (let k = 0; k < A[i].length; k++) d = Math.max(d, Math.abs(A[i][k] - B[i][k])); return d; }
+// the crowd as the renderer ends up with it (kern/throng.h): every run a drawable of its own figure, its rows as they are, in a box they're all within; a run written again sent again, the rest not; hidden; put away
+function drawn(C, rows, add) {
+  const T = new TapeCore(), c = T.ctx({ order: 8, bits: 1 }, true), K = new ThrongK(C.k, C.figures.meta, C.figures.file), pen = new Pen(c, K.E, K.p, true), go = (on = true) => { const n = T.records; K.frame(on); pen.send(); return T.records - n; }; pen.mats(TapeCore.mats(['crowd_low'])); go();
+  const L = C.figures.meta.levels, got = [[], []], bad = []; for (const d of T.shown()) { const M = T.mesh.get(d.mesh), k = L.findIndex((l) => l.verts === M.verts), S = d.set; if (k < 0 || M.nix !== L[k].tris * 3 || d.count < M.nix) bad.push(`a figure of ${M.verts} points`); const R = rowsOf(S.rec.subarray(0, S.count * 16)); got[Math.max(0, k)].push(...R); for (const r of R) for (const s of [0, 1]) for (const h of [0, r[10]]) for (const w of [-0.3, 0.3]) { /* (their feet and the top of their head, an arm's reach each way) */ const p = [r[0] + r[4] * r[3] * s + w, r[1] + r[6] * s + h, r[2] + r[5] * r[3] * s + w]; if (p.some((x, a) => Math.abs(x - S.box.center[a]) > S.box.half[a] + 1e-3)) bad.push('someone outside their box'); }
+    const v = T.tex.get(Object.values(T.mi.get(d.mi).tex)[0]); if (v.w !== L[k].verts * 2 || v.h !== C.figures.meta.frames.count || v.format !== 3 || v.data.byteLength !== v.w * v.h * 8) bad.push('its poses'); }
+  add('drawn: everyone, as the figure they should be', !bad.length && [0, 1].every((k) => got[k].length === rows[k].length && apart(got[k], [...rows[k]]) === 0), bad.slice(0, 3).join('; ') || `${got[0].length} near and ${got[1].length} far in ${T.shown().length} runs`);
+  const quiet = go(), runs = T.shown().length; const who = C.around(C.ts[0], C.ts[1], 100)[0]; C.k.hide(who); C.k.gather(C.at); const again = go(); C.k.show(who); C.k.gather(C.at); go(); add('drawn: nothing sent till someone changes, then their chunk\'s', quiet === 0 && again > 0 && again <= 8, `${quiet} records, then ${again} of ${runs} runs`);
+  go(false); const hid = T.shown().length; go(); add('drawn: hidden and back', hid === 0 && T.shown().length === runs, `${hid}, then ${T.shown().length} of ${runs}`);
+  { const at = C.at; C.k.gather({ x: at.x + 1e5, y: at.y, z: at.z }); go(); const none = T.shown().length; C.k.gather(at); go(); add('drawn: nobody once they are all far behind, and back', none === 0 && T.shown().length === runs, `${none}, then ${T.shown().length} of ${runs}`); }
+  pen.drop(); K.free(); const no = [...T.bad, ...T.left().map((x) => x + ' left')]; add('drawn: nothing the renderer would refuse, nothing left behind', !no.length, no.slice(0, 4).join('; '));
+}
 export async function runCase(c, { presets }) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   if (c.kind === 'crowd') {
@@ -25,6 +39,7 @@ export async function runCase(c, { presets }) {
     for (let k = 0; k < R.length / 9; k++) if (R[k * 9 + 1]) near[k & 1].push(...rowsOf(b.k.rows(R[k * 9], R[k * 9 + 1])));
     add('as many people and pieces of furniture', b.stats.people === a.stats.people && b.stats.furn === a.stats.furn && a.stats.people > 200, `${a.stats.people} people, ${a.stats.furn} pieces, now ${b.stats.people} and ${b.stats.furn}; ${tJ.toFixed(1)} ms, now ${tC.toFixed(1)}`);
     for (const [k, w] of [[0, 'near'], [1, 'far']]) { n = old[k].length; d = apart(old[k], near[k]); add(`the same ${w} figures drawn`, n > 5 && d < 2e-3, `${n}, now ${near[k].length}; most apart ${d.toExponential(1)}`); }
+    drawn(b, near, add);
     if (c.tier === 'ultra') { const F = b.k.furniture; [0, 1, 2].forEach((k) => { const m = a.furnKinds[k], A = Array.from({ length: m.count }, (_, i) => { const e = m.instanceMatrix.array.subarray(i * 16, i * 16 + 16); return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; }), B = rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1])).map((r) => r.slice(0, 12)), e = apart(A, B); add(`the same ${['benches', 'hydrants', 'bins'][k]}`, A.length > 0 && e < 2e-3, `${A.length}, now ${B.length}; most apart ${e.toExponential(1)}`); }); }
     b.t = a.U.uCrT.value = 123.4; const p = a.around(x, z, 60).map((o) => [o.x, o.y, o.z, o.yaw, o.sp, o.h, o.ph]), q = b.around(x, z, 60).map((o) => [o.x, o.y, o.z, o.yaw, o.sp, o.h, o.ph]), e = apart(p, q); add('the people about a point are where they were', p.length > 3 && e < 1e-3, `${p.length}, now ${q.length}; most apart ${e.toExponential(1)}`); for (const o of [...W.group.children]) if (!held.includes(o)) W.group.remove(o); /* (the World is shared: another suite looks at all it holds) */ return out;
   }
@@ -41,13 +56,13 @@ export async function runCase(c, { presets }) {
     const p = refSpot(ac, env, no), q = exitSpot(ac, env, no); add('out of the buggy at the same spot', p && q && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 1e-9 && Math.abs(p.heading - q.heading) < 1e-9, `${JSON.stringify(p)}, now ${JSON.stringify(q)}`);
     let far = 0; for (let k = 0; k < 40; k++) { const f = new THREE.Vector3(s.x + Math.sin(k) * k * 0.2, ac.x.y - 0.5, s.z + Math.cos(k) * k * 0.2); far = Math.max(far, Math.abs(refReach(ac, f) - reach(ac, f))); } add('as far from it', far < 1e-9, far.toExponential(1)); return out;
   }
-  const { Ragdoll } = await import('../../src/ragdoll.js'), { Ragdoll: RefDoll } = await import('./ref/ragdoll.js'), { BONES } = await import('../../src/crew.js'), wall = { x: 6, z: 0, ux: 0.8, uz: 0.6, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
+  const { Ragdoll } = await import('../../src/ragdoll.js'), { Ragdoll: RefDoll } = await import('./ref/ragdoll.js'), { BONES } = await import('./ref/people.js'), wall = { x: 6, z: 0, ux: 0.8, uz: 0.6, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
   for (const how of ['open ground', 'a wall', 'a buggy']) {
     const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'runway' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), ...(how === 'a wall' ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) }, ac = how === 'a buggy' ? buggy() : null; ac?.spawn(env, new THREE.Vector3(2.5, 0, 0), 0.4);
-    const [a, b] = [[Ref, (w, h) => new RefDoll(w.figure, w.rig, BONES, h, { env, ac })], [Walker, (w, h) => new Ragdoll(w.figure, w.rig, h, { env, ac })]].map(([W, mk]) => { const w = new W({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); new THREE.Group().add(w.root); return { w, d: mk(w, { v: new THREE.Vector3(9, 0, 1), y: 0.6, hop: 2 }) }; });
-    let early = 0, bones = 0, tJ = 0, tC = 0, n = 0, on = [true, true]; const bonesOf = (w) => w.figure.children.filter((q) => q.isBone);
+    const [a, b] = [[Ref, (w, h) => new RefDoll(w.figure, w.rig, BONES, h, { env, ac })], [Walker, (w, h) => new Ragdoll(w.rig, h, { env, ac })]].map(([W, mk]) => { const w = new W({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); new THREE.Group().add(w.root); return { w, d: mk(w, { v: new THREE.Vector3(9, 0, 1), y: 0.6, hop: 2 }) }; });
+    let early = 0, bones = 0, tJ = 0, tC = 0, n = 0, on = [true, true]; 
     for (let f = 0; f < 900 && (on[0] || on[1]); f++) { const t0 = performance.now(); if (on[0]) on[0] = a.d.update(1 / 60); const t1 = performance.now(); if (on[1]) on[1] = b.d.update(1 / 60); if (f < 60) { tJ += t1 - t0; tC += performance.now() - t1; n++; }
-      if (f < 15) { const P = b.d.K.at(); a.d.x.forEach((v, i) => { early = Math.max(early, Math.hypot(v.x - P[i * 3], v.y - P[i * 3 + 1], v.z - P[i * 3 + 2])); }); const A = bonesOf(a.w), B = bonesOf(b.w); A.forEach((q, i) => { bones = Math.max(bones, q.position.distanceTo(B[i].position), 1 - Math.abs(q.quaternion.dot(B[i].quaternion))); }); } }
+      if (f < 15) { const P = b.d.K.at(); a.d.x.forEach((v, i) => { early = Math.max(early, Math.hypot(v.x - P[i * 3], v.y - P[i * 3 + 1], v.z - P[i * 3 + 2])); }); const B = b.w.rig.bones; a.w.figure.children.filter((q) => q.isBone).forEach((q, i) => { const p = q.position, u = q.quaternion, o = 54 + i * 4; bones = Math.max(bones, Math.hypot(p.x - B[i * 3], p.y - B[i * 3 + 1], p.z - B[i * 3 + 2]), 1 - Math.abs(u.x * B[o] + u.y * B[o + 1] + u.z * B[o + 2] + u.w * B[o + 3])); }); } }
     add(`by ${how}: tumbles as it did`, early < 1e-5 && bones < 1e-5, `joints ${early.toExponential(1)} m apart at most in the first quarter second, bones ${bones.toExponential(1)}; ${(tJ / n).toFixed(3)} ms a frame, now ${(tC / n).toFixed(3)}`);
     const d = a.w.root.position.distanceTo(b.w.root.position); add(`by ${how}: gets up, near where it did`, !on[0] && !on[1] && d < 0.6 && Math.abs(b.w.root.position.y) < 1e-6, `${d.toFixed(2)} m apart`); /* (a tumble makes much of a last bit) */
   }

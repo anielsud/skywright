@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/ragdoll.js', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
+export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/ragdoll.js', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
 export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }, { id: 'ragdoll', kind: 'ragdoll', cost: 4 }, { id: 'nyc knocked over', kind: 'knock', world: 'nyc', cost: 8 }]; }
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -51,7 +51,7 @@ export async function runCase(c) {
     for (const [sp, withWall] of [[4, false], [8, false], [15, false], [10, true]]) {
       const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), ...(withWall ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) };
       const scene = new THREE.Group(), w = new Walker({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); scene.add(w.root);
-      const rd = new Ragdoll(w.figure, w.rig, { v: new THREE.Vector3(sp, 0, 0), y: 0.6 }, { env });
+      const rd = new Ragdoll(w.rig, { v: new THREE.Vector3(sp, 0, 0), y: 0.6 }, { env });
       let t = 0, under = 0, nan = 0, inWall = 0, flyStretch = { share: 0, m: 0 };
       while (rd.update(1 / 60) && t < 15) {
         t += 1 / 60;

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { tubeOf } from '../../../src/tubeFast.js';
 import { mergeGeometries } from '../../../src/shapes.js';
 import { mergeVertices } from '../../../src/mergeVerts.js';
-import { body, bodyReady, frame, handModel, segmentOf } from '../../../src/body.js';
+import { body, bodyReady, frame, handModel, segmentOf } from './body.js';
 const LIP_BONES = /^oris/, clearMaterial = () => {}, tintMaterial = () => {}, goldFilmMaterial = () => {};
 // Helmet models (assets/people/helmets.*, made by tools/people/helmets.py from three Sketchfab models): unit width, facing
 // -Z, centred on their eye point; parts by role (shell, accent, visor, liner, rubber, metal, baked colours). Without them

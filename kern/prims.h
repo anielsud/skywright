@@ -1,6 +1,6 @@
 // Shapes made of triangles: three's own (sphere, cylinder, torus, lathe, box, tube) and what crew and parts are built from. Each is
 // written straight into the material it's for (Pen), so nothing is made to be merged later. The same points, normals and
-// triangles as three's (tools/test/figurek.js), but a cap's middle is one point.
+// triangles as three's (tools/test/folkk.js), but a cap's middle is one point.
 #pragma once
 #include "mem.h"
 #include "fmath.h"

@@ -340,7 +340,7 @@ export class Hangar {
     else this.designGroup.position.y = B.box.isEmpty() ? 2 : -B.box.min.y + 0.02;
     this.designGroup.updateMatrixWorld(true);
     const vbox = this.bounds(); this.env.setPlaneFootprint(vbox); this.fitOrbit(vbox);
-    this.placeMarkers(); this.crewLater = !quick; // (its people's lighter figures on the next frame)
+    this.placeMarkers();
     this.at = null; this.objMats = this.design.parts.map((p) => partMatrix(p)); this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.craft.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.updateSelection(); this.needsRender = true;
     this.onChange();
@@ -472,7 +472,6 @@ export class Hangar {
     if (this.env.clampCamera(this.camera, this.controls.target)) this.needsRender = true; // walls, office block
     if (this.updateNear()) this.needsRender = true;
     if (this.spent?.length) this.spent = this.spent.filter((o) => (o.n++ < 2 ? (this.needsRender = true) : (o.B.end(), false))); // (the one before: drawn without since)
-    if (this.crewLater) { this.crewLater = false; this.built.aboard?.crewDetail({ pose: false }); this.needsRender = true; }
     if (this.job) this.stepSliced(); // (the full rebuild after an edit, a slice a frame: it redraws when swapped in)
     if (this.env.animating) { this.env.update(dt); this.needsRender = true; } // Ultra: dust in the sunbeams
     if (this.placing && this.ghost?.visible) { ghostMat.opacity = 0.35 + Math.sin(performance.now() / 200) * 0.15; this.needsRender = true; }

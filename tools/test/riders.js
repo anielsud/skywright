@@ -3,37 +3,39 @@
 //   - the arms hold together: each hand bone sits at the end of its forearm (a hand that can't reach its grip lets go;
 //     it never stretches the skin between forearm and hand);
 //   - nothing flies off: every bone stays within 1.5 m of the hips (rig metres);
-//   - the cost: the posing work per frame (poses, and arm placements tried by the IK: crew.js armEvals), with the
+//   - the cost: the posing work per frame (poses, and arm placements tried by the IK: crew.js evals), with the
 //     milliseconds as information only (a timing verdict depends on the machine).
 // A hard stop: the rider braces (hips back, arms straight) without letting go or going into the bike, and sits back
 // up once stopped. Full gas: they lean forward over the bars, the same way.
 // Then the bikes lose their forks (the fork part breaks off and flies away, as in a crash): the riders must let go and
 // stay in one piece. Physics + rig only, no rendering.
+import { folk } from '../../src/crew.js';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 
 const flat = (h = 0) => ({ groundAt: () => ({ h, n: new THREE.Vector3(0, 1, 0), type: 'runway' }), maxGround: () => h, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: h });
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const ARMS = [[3, 4, 16], [5, 6, 17]]; // (crew.js B: uArmR, fArmR, handR / uArmL, fArmL, handL)
+const ARMS = [[3, 4, 16], [5, 6, 17]]; // (kern/draw.h B_: uArmR, fArmR, handR / uArmL, fArmL, handL)
 
-const crews = (ac) => ac.built.crew.map((c) => c.rig);
+const crews = (ac) => ac.built.crew.map((c) => c.who);
+// its bones now: places, turns
+const bonesOf = (r) => { const b = r.bones; return { p: Array.from({ length: 18 }, (_, i) => V(b[i * 3], b[i * 3 + 1], b[i * 3 + 2])), q: Array.from({ length: 18 }, (_, i) => new THREE.Quaternion(b[54 + i * 4], b[55 + i * 4], b[56 + i * 4], b[57 + i * 4])) }; };
 
 // how far each hand bone is from the end of its forearm, and the furthest any bone is from the hips (rig metres)
 export function skeletonCheck(r) {
-  const rig = r.rig, p = rig.p, q = rig.q, D = rig.D; let gap = 0, far = 0;
-  for (const [, f, h] of ARMS) { const end = V(0, D.fore, 0).applyQuaternion(q[f]).add(p[f]); gap = Math.max(gap, end.distanceTo(p[h])); }
+  const { p, q } = bonesOf(r); let gap = 0, far = 0;
+  for (const [, f, h] of ARMS) { const end = V(0, r.fore, 0).applyQuaternion(q[f]).add(p[f]); gap = Math.max(gap, end.distanceTo(p[h])); }
   for (let i = 0; i < 11; i++) far = Math.max(far, p[i].distanceTo(p[0]));
   for (const i of [16, 17]) far = Math.max(far, p[i].distanceTo(p[0]));
   return { gap, far, finite: p.every((v) => Number.isFinite(v.x + v.y + v.z)) && q.every((v) => Number.isFinite(v.x + v.y + v.z + v.w)) };
 }
 
 // times every crew update of this vehicle (ms per frame, summed over its people: information) and counts its work
-// (work per frame: poses + arm placements tried, crew.js armEvals, summed over its people: what a verdict reads)
+// (work per frame: poses + arm placements tried, crew.js evals, summed over its people: what a verdict reads)
 function timed(ac) {
   const t = { ms: 0, work: 0, frames: 0, per: [] };
   for (const r of crews(ac)) {
-    const u = r.update.bind(r), step = r.rig.step.bind(r.rig); let poses = 0; r.rig.step = (c, dt) => { const m = step(c, dt); if (m & 2) poses++; return m; };
-    r.update = (c, dt) => { const t0 = performance.now(), e0 = r.rig.armEvals, p0 = poses, m = u(c, dt); t.ms += performance.now() - t0; t.work += r.rig.armEvals - e0 + poses - p0; return m; };
+    const step = r.step.bind(r); r.step = (c, dt, coarse) => { const e0 = r.evals, t0 = performance.now(), m = step(c, dt, coarse); t.ms += performance.now() - t0; t.work += r.evals - e0 + r.posed; return m; };
   }
   return t;
 }
@@ -44,7 +46,7 @@ export function run(design, { T = 6, mode = 'pilot', breakFork = false, script =
   if (spawn.speed) ac.v.set(0, spawn.vy || 0, -spawn.speed);
   if (spawn.alt) { ac.x.y = spawn.alt; ac.syncVisual(); }
   const people = crews(ac); if (!people.length) return null;
-  const stand = !!people[0].rig.v.hy; // (a standing rider: an attack stance, fitted when the vehicle is built)
+  const stand = people[0].ctl === 'bars' && !!people[0].posture[15]; // (a standing rider: an attack stance, fitted when the vehicle is built)
   const tm = timed(ac), dt = 1 / 60, out = { name: design.name, people: people.length, stand, gap: 0, far: 0, finite: true, letGo: 0, held: null, knee: [], hits: 0, msBefore: [], msAfter: [], workBefore: [], workAfter: [], broke: null, events: [] };
   let deb = null;
   for (let f = 0; f * dt < T; f++) {
@@ -60,10 +62,10 @@ export function run(design, { T = 6, mode = 'pilot', breakFork = false, script =
     for (const e of ac.events.splice(0)) if (['msg', 'wreck'].includes(e.type)) out.events.push([+t.toFixed(2), e.type, e.text || '']);
     if (f > 2) { (deb ? out.msAfter : out.msBefore).push(tm.ms); (deb ? out.workAfter : out.workBefore).push(tm.work); }
     for (const r of people) { const s = skeletonCheck(r); if (f > 0) { out.gap = Math.max(out.gap, s.gap); out.far = Math.max(out.far, s.far); out.finite &&= s.finite; } }
-    for (const r of people) { const q = r.rig.q, up = V(0, 1, 0), kn = Math.min(...[[7, 8], [9, 10]].map(([a, b]) => 180 - Math.acos(Math.max(-1, Math.min(1, up.clone().applyQuaternion(q[a]).dot(up.clone().applyQuaternion(q[b]))))) * 57.3)); out.knee.push(+kn.toFixed(1)); (out.hipZ ||= []).push(+r.rig.p[0].z.toFixed(4));
-      if (r.rig.opts.ride) { const h = r.rig.hits(); const hh = Math.max(h.legs, h.torso, h.head); if (out.hitsRest == null) out.hitsRest = hh; if (hh > out.hits) out.hitsBy = Object.fromEntries(Object.entries(h).map(([a, b]) => [a, +(b * 100).toFixed(1)])); out.hits = Math.max(out.hits, hh); } }
-    for (const r of people) for (const t of r.rig.held) if (t < 1) out.letGo++; // (hand-frames off their grips)
-    out.held = people.every((r) => r.rig.held.every((t) => t >= 1)); // (at the end)
+    for (const r of people) { const { p, q } = bonesOf(r), up = V(0, 1, 0), kn = Math.min(...[[7, 8], [9, 10]].map(([a, b]) => 180 - Math.acos(Math.max(-1, Math.min(1, up.clone().applyQuaternion(q[a]).dot(up.clone().applyQuaternion(q[b]))))) * 57.3)); out.knee.push(+kn.toFixed(1)); (out.hipZ ||= []).push(+p[0].z.toFixed(4));
+      if (r.ctl === 'bars') { const { held, ...h } = r.hits(); const hh = Math.max(h.legs, h.torso, h.head); if (out.hitsRest == null) out.hitsRest = hh; if (hh > out.hits) out.hitsBy = Object.fromEntries(Object.entries(h).map(([a, b]) => [a, +(b * 100).toFixed(1)])); out.hits = Math.max(out.hits, hh); } }
+    for (const r of people) for (const t of r.hits().held) if (t < 1) out.letGo++; // (hand-frames off their grips)
+    out.held = people.every((r) => r.hits().held.every((t) => t >= 1)); // (at the end)
     if (ac.dead) break;
   }
   const stat = (a) => a.length ? { mean: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(3), p95: +[...a].sort((x, y) => x - y)[Math.floor(a.length * 0.95)].toFixed(3) } : null;
@@ -149,7 +151,7 @@ export const CHECKS = {
   // driver after a restart), the part itself still is, and a fresh build's people match the first ones
   dented(d) {
     const ac = new Aircraft(d, REALISM.pilot); ac.spawn(flat(), V(0, 0, 0), 0, {}); const people = crews(ac); if (!people.length) return null;
-    const snap = (rs) => rs.flatMap((r) => { const a = []; r.root.traverse((o) => { if (o.isMesh) a.push(o.geometry.attributes.position.array.slice()); }); return a; });
+    const snap = (rs) => rs.map((r) => { const F = folk(), L = r.lent(F, new THREE.Matrix4().elements); return new Float32Array(F.memory.buffer, L.at[0], L.n * 3).slice(); });
     const before = snap(people), bad = []; let dented = 0;
     for (const p of ac.parts) {
       const rs = ac.built.crew.filter((c) => c.part === p.i); if (!rs.length) continue; const { shop: S, V: it } = ac.built, own = () => { const { n, p: at, node } = S.soup(it), out = []; for (let i = 0; i < n * 9; i++) if (ac.built.parts[node[(i / 9) | 0]] === p.i) out.push(at[i]); return out; }, was = own();
@@ -177,7 +179,7 @@ export function plan(presets) {
 // and for a bike every bike check too (building a vehicle's crew is most of the cost, and a repeat build of the same
 // design is much cheaper, so a bike's checks share one worker). Each row carries the posing cost (msBefore / msAfter:
 // ms per frame, on Node's clock) as information.
-export const nodeSuite = { files: ['src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/bikeParts.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
+export const nodeSuite = { files: ['src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'src/bikeParts.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
 export function cases({ presets }) { return presets.map((d) => ({ id: d.name, name: d.name, bike: isBike(d), key: 'crew:' + d.name, cost: 2 })); } // (key: gvision builds the same crews)
 export function runCase(c, { presets }) {
   const d = presets.find((x) => x.name === c.name);

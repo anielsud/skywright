@@ -1,14 +1,13 @@
 // What a crew figure is made of, in one go: the posed body coloured by what covers it, its clothes grown from it, what it wears
-// over them (harness, life jacket, tie, pressure suit), its shoes, face and headgear, and the controls it holds. The page's side
-// is src/figureK.js dress(); which outfit is which: src/crew.js. Everything is measured on this body, so it fits whoever wears it.
+// over them (harness, life jacket, tie, pressure suit), its shoes, face and headgear, and the controls it holds. Which
+// outfit is which: outfit.h; the page's side is src/crew.js. Everything is measured on this body, so it fits whoever wears it.
 // Rig space: the seat point at the origin, forward -Z, up +Y, metres; every piece is made on its bone at rest and put there.
-// Needs figure.cpp's body (B0, below: pos, nrm, weights, triangles) and its shell().
 #pragma once
-#include "prims.h"
+#include "folk/blend.h"
+#include "folk/body.h"
 namespace fig {
 enum { FABRIC, SKIN, PAINT, GLASS, RUBBER, METAL, HAIR, TINT, GOLD, NMAT, AUTO = -1, GLOSS = -2 };
 enum { B_HIPS, B_SPINE, B_HEAD, B_UARMR, B_FARMR, B_UARML, B_FARML, B_THIGHR, B_SHINR, B_THIGHL, B_SHINL, B_CTLA, B_CTLB, B_PEDR, B_PEDL, B_CTLC };
-enum { S_HIPS = 0, S_SPINE = 2, S_HEAD = 4, S_UARM = 6, S_FARM = 8, S_HAND = 10, S_THIGH = 12, S_SHIN = 14 }; // (a point's part of the body; + 1: the left one)
 enum { H_NONE, H_JET, H_ROAD, H_MX, H_SPACE, H_HEADSET, H_BARE, H_CAP, H_LEATHER };
 enum { C_NONE, C_STICK, C_CYCLIC, C_YOKE, C_WHEEL };
 // what the page says of it: X a number, A several. Colours are 0xrrggbb, -1: none; a number that isn't given is NaN
@@ -38,7 +37,6 @@ static const Spec* Z; static Mat MT[NMAT];
 static const u8 *SG, *EY; static const float *AL, *RS, *LIP; static Fr BN[18]; static V3 HC, HR, HS; // (each point's part, eye, how far along it, where it is on the body standing (unscaled), its lips' share; the bones; the head's middle, half-sizes, a helmet's)
 static Vec<V3> hp; // (the head's skin, on the head bone)
 struct Eye { V3 c; double r; }; static Eye eyes[2]; static int nEyes;
-static const double KS = 1.07; // (the source mesh's scale: body.js)
 static inline int kind(int i) { return SG[i] & ~1; }
 static inline V3 bp(int i) { return at3(D.pos + i * 3); }
 static inline V3 bn(int i) { return at3(D.nrm + i * 3); }

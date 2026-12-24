@@ -52,14 +52,14 @@ export function exitFrom(ac, env, world) {
 
 // ---- a body knocked over (ragdoll.js): it stays in the module it fell in
 const NB = 18, _m = new THREE.Matrix4();
-const poseIn = (E, rig) => { const a = new Float64Array(NB * 7); for (let i = 0; i < NB; i++) { const p = rig.p[i], q = rig.q[i]; a[i * 3] = p.x; a[i * 3 + 1] = p.y; a[i * 3 + 2] = p.z; const o = NB * 3 + i * 4; a[o] = q.x; a[o + 1] = q.y; a[o + 2] = q.z; a[o + 3] = q.w; } return put(E, a); };
+const poseIn = (E, who) => put(E, who.bones.slice()); // (crew.js Crew)
 export class DollK {
-  constructor(fig, rig, hit, env) {
-    this.fig = fig; this.rig = rig; const K = env?.world ? WorldK.of(env.world) : noWorld(); this.E = K.E; /* (no areset: the traffic may be asking, its own numbers in there) */
+  constructor(who, hit, env) {
+    this.who = who; const K = env?.world ? WorldK.of(env.world) : noWorld(); this.E = K.E; /* (no areset: the traffic may be asking, its own numbers in there) */
     this.p = this.E.dlNew(this.joints(this.E.aalloc(17 * 24) >>> 0), hit.v.x, hit.v.y, hit.v.z, hit.y ?? NaN, hit.hop ?? 2.5) >>> 0; this.read();
   }
   // the figure's joints as it is posed now, in the world
-  joints(to) { const { E, fig, rig } = this; fig.updateWorldMatrix(true, true); const p = poseIn(E, rig); E.dlJoints(p, p + NB * 24, put(E, Float64Array.from(fig.matrixWorld.elements)), rig.D.thigh, rig.D.shin, to); return to; }
+  joints(to) { const { E, who } = this; who.root.updateWorldMatrix(true, false); const p = poseIn(E, who); E.dlJoints(p, p + NB * 24, put(E, Float64Array.from(who.root.matrixWorld.elements)), ...who.legs, to); return to; }
   read() { const d = this.at(), a = (this.pelvis ||= new THREE.Vector3()); a.set(d[0], d[1], d[2]); this.state = ['fly', 'lie', 'rise', 'done'][this.E.dlState(this.p)]; }
   at() { return doubles(this.E, this.E.dlPose(this.p, -1) >>> 0, 51); }
   // a frame -> 1: its bones moved; 2: it gets up now; 3: it stands
@@ -69,10 +69,9 @@ export class DollK {
   rise(turn, env) { return asking(env, (E) => { E.dlRise(this.p, turn); this.read(); return Array.from(answer(E).subarray(0, 4)); }); }
   // the figure's pose now, kept: 1 crouched, 2 standing
   pose(k) { this.E.areset(); this.joints(this.E.dlPose(this.p, k) >>> 0); }
-  // the bones from the joints, into the rig
+  // the bones from the joints, into the figure
   bones() {
-    const { E, fig, rig } = this; E.areset(); fig.updateWorldMatrix(true, true); const M = put(E, Float64Array.from(_m.copy(fig.matrixWorld).invert().elements)), p = poseIn(E, rig); E.dlBones(this.p, M, p, p + NB * 24); const a = doubles(E, p, NB * 7);
-    for (let i = 0; i < NB; i++) { rig.p[i].set(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]); const o = NB * 3 + i * 4; rig.q[i].set(a[o], a[o + 1], a[o + 2], a[o + 3]); }
+    const { E, who } = this; E.areset(); who.root.updateWorldMatrix(true, false); const M = put(E, Float64Array.from(_m.copy(who.root.matrixWorld).invert().elements)), p = poseIn(E, who); E.dlBones(this.p, M, p, p + NB * 24); who.bones.set(doubles(E, p, NB * 7).slice()); who.moved();
   }
   stretch() { this.E.dlStretch(this.p); const r = answer(this.E); return { share: r[0], m: r[1] }; }
   free() { if (this.p) this.E.hfree(this.p); this.p = 0; }
@@ -107,4 +106,13 @@ export class CrowdK {
   hits(t, ac, w) { const E = this.E; E.areset(); return this.met(ac ? E.crHits(this.p, t, bodyIn(E, ac), ac.radius, 0, 0, 0) : E.crHits(this.p, t, 0, 0, w.x.x, w.x.y, w.x.z)); }
   hide(o) { o.stamp = this.E.crHide(this.p, o.plot, o.i); }
   show(o, up = null) { this.E.areset(); this.E.crShow(this.p, o.plot, o.stamp, o.i, o.h, up ? put(this.E, Float64Array.from(up)) : 0); }
+}
+// ---- the crowd on the screen (kern/throng.h; gfx/layers/people.js). file: assets/people/crowd.bin, meta: its .json
+export class ThrongK {
+  constructor(crowd, meta, file) {
+    const E = (this.E = crowd.E), at = E.halloc(file.byteLength + 8) >>> 0; new Uint8Array(E.memory.buffer, at, file.byteLength).set(new Uint8Array(file)); E.areset(); const f = meta.frames;
+    this.of = crowd; this.p = E.thNew(crowd.p, put(E, Int32Array.from([...meta.levels.flatMap((L) => [L.verts, L.tris, L.index, L.mat, L.vat]), f.count])), at, put(E, Float64Array.of(meta.stride, f.walk[1] - f.walk[0], f.stand, f.sit))) >>> 0;
+  }
+  frame(on) { return this.E.thFrame(this.p, on ? 1 : 0); } // (-> runs drawn)
+  free() { if (this.p) this.E.thFree(this.p); this.p = 0; }
 }

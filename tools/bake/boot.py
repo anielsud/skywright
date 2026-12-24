@@ -82,7 +82,7 @@ def main():
         proc.kill(); proc.wait(); srv.shutdown(); shutil.rmtree(profile, ignore_errors=True)
     kb = lambda n: os.path.getsize(os.path.join(OUT, f'{n}.json')) // 1024
     print(f"baked {len(r['parts']['pics'])} part pictures ({kb('parts')} KB, key {r['parts']['key']}), "
-          f"{len(r['postures']['list'])} + {len(r['postures']['rides'])} rider postures ({kb('postures')} KB, solver {r['postures']['solver']}) in {time.time() - t0:.0f} s")
+          f"{len(r['postures']['list'])} postures ({kb('postures')} KB, solver {r['postures']['solver']}) in {time.time() - t0:.0f} s")
     if bad:  # (the game works out itself what is missing: fail the step, so it's seen)
         print(f'\nBAKE CHECK FAILED: {len(bad)} problem(s)', file=sys.stderr)
         for b in bad[:20]:

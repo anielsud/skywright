@@ -16,20 +16,20 @@ IMPORT(ids) u32 idBlock(int kind, int n);
 #else
 static u32 idBlock(int kind, int n) { static u32 at[16]; u32 a = at[kind] + 1; at[kind] += n; return a; }
 #endif
-enum Kind { MESH, TEX, MI, DRAW, SET, TARGET, VIEW, KINDS };
+enum Kind { MESH, TEX, MI, DRAW, SET, TARGET, VIEW, SKIN, KINDS };
 enum Rec : u32 { R_MESH = 0x0101, R_MESH_DATA, R_MESH_DROP, R_TEX = 0x0110, R_TEX_DATA, R_TEX_DROP, R_TEX_MIPS, R_MI = 0x0130, R_PARAM, R_MI_TEX, R_MI_STATE, R_MI_DROP, R_DRAW = 0x0140, R_DRAW_DROP, R_DRAW_MI,
-  R_SET = 0x0150, R_SET_DATA, R_SET_COUNT, R_SET_DROP, R_SET_BOX, R_SET_BLOCKS, R_TARGET = 0x0170, R_TARGET_DROP, R_VIEW = 0x0180, R_VIEW_DROP, R_VIEW_RENDER, R_CAMERA = 0x0201, R_CLEAR, R_VIEW_LAYERS, R_XFORM = 0x0210, R_VISIBLE = 0x0212, R_RANGE, R_ORDER, R_BOX = 0x0216, R_PARTS = 0x021C, R_GLOBALS = 0x0220, R_FAR = 0x80000000u };
-static const u32 DROP_OF[KINDS] = {R_MESH_DROP, R_TEX_DROP, R_MI_DROP, R_DRAW_DROP, R_SET_DROP, R_TARGET_DROP, R_VIEW_DROP};
+  R_SET = 0x0150, R_SET_DATA, R_SET_COUNT, R_SET_DROP, R_SET_BOX, R_SET_BLOCKS, R_SKIN = 0x0160, R_SKIN_BONES, R_SKIN_DROP, R_SKIN_ON, R_TARGET = 0x0170, R_TARGET_DROP, R_VIEW = 0x0180, R_VIEW_DROP, R_VIEW_RENDER, R_CAMERA = 0x0201, R_CLEAR, R_VIEW_LAYERS, R_XFORM = 0x0210, R_VISIBLE = 0x0212, R_RANGE, R_ORDER, R_BOX = 0x0216, R_PARTS = 0x021C, R_GLOBALS = 0x0220, R_FAR = 0x80000000u };
+static const u32 DROP_OF[KINDS] = {R_MESH_DROP, R_TEX_DROP, R_MI_DROP, R_DRAW_DROP, R_SET_DROP, R_TARGET_DROP, R_VIEW_DROP, R_SKIN_DROP};
 static const int MOST = 32767; // (instances a set: the renderer's limit)
 // vertex attributes: which slot, which buffer, what numbers (kind << 2 | how many - 1), 0 or NORM, bytes between
-enum { POSITION = 0, TANGENTS, COLOR, UV0, UV1, CUSTOM0 = 8 }; enum { F32 = 0, F16 = 4, I8 = 8, U8 = 12, I16 = 16, U16 = 20 }; enum { NORM = 1 };
+enum { POSITION = 0, TANGENTS, COLOR, UV0, UV1, BONE_IX, BONE_W, CUSTOM0 = 8 }; enum { F32 = 0, F16 = 4, I8 = 8, U8 = 12, I16 = 16, U16 = 20 }; enum { NORM = 1 };
 struct Attr { u8 slot, buf, type, flags; u32 off, stride; };
 struct Buf { const void* p; u32 bytes; }; // (a buffer of a mesh)
 struct Box { float c[3], h[3]; }; // (centre, half size)
 static inline Box boxOf(const float* lo_hi) { Box b; for (int k = 0; k < 3; k++) { b.c[k] = (lo_hi[k] + lo_hi[k + 3]) / 2; b.h[k] = (lo_hi[k + 3] - lo_hi[k]) / 2; } return b; }
 // samplers: how a texture is read (the bits as skygfx.h has them; aniso: its log2)
 enum { NEAREST = 0, LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; static constexpr u32 aniso(int log2) { return (u32)log2 << 10; }
-enum { RGBA8 = 1, SRGBA8 = 2, RGBA32F = 4, DEPTH24 = 9 }; enum { ON_TARGET = 1 };
+enum { RGBA8 = 1, SRGBA8 = 2, RGBA16F = 3, RGBA32F = 4, DEPTH24 = 9 }; enum { ON_TARGET = 1 };
 enum { CULL = 1, CAST = 2, HIDDEN = 8 };
 enum { WITHIN = 4, BEYOND = 8 }; // (a drawable's pieces drawn only this near, or only further off)
 struct Stretch { u32 from, count; float b[6]; }; // (a run of a mesh's indices and its box: low corner, high corner)
@@ -59,7 +59,7 @@ struct Kit {
   void drop(int k, u32 i) { if (!i) return; Row<u32>& r = has[k]; for (int q = r.n - 1; q >= 0; q--) if (r.p[q] == i) { r.p[q] = r.p[--r.n]; gone(k, i); return; } }
   void gone(int k, u32 i) { if (k == DRAW) { for (int q = vis.n - 1; q >= 0; q--) if ((vis.p[q] & 0x7fffffff) == i) vis.p[q] = vis.p[--vis.n]; if ((int)i < PEN.up.n) PEN.up.p[i] = 0; } PEN.t.rec(DROP_OF[k], 1)[0] = i; PEN.spare[k].push(i); }
   // all of it, users first (a mesh or a texture something still uses isn't dropped)
-  void dropAll() { static const u8 IN[KINDS] = {VIEW, SET, DRAW, MI, TARGET, TEX, MESH}; if (live()) for (const int k : IN) while (has[k].n) gone(k, has[k].p[--has[k].n]); vis.n = 0; for (auto& r : has) r.n = 0; }
+  void dropAll() { static const u8 IN[KINDS] = {VIEW, SET, DRAW, SKIN, MI, TARGET, TEX, MESH}; if (live()) for (const int k : IN) while (has[k].n) gone(k, has[k].p[--has[k].n]); vis.n = 0; for (auto& r : has) r.n = 0; }
   void free() { for (auto& r : has) hfree(r.p); hfree(vis.p); }
   // between two flights: hidden, and as it was after
   void park(bool on) { parked = on; const Row<u32>& d = has[DRAW]; for (int k = 0; k < d.n; k++) if (up(d.p[k])) vis.push(d.p[k] | (on ? 0 : 0x80000000u)); }
@@ -112,6 +112,10 @@ struct Kit {
   static void within(u32 draw, const float* b, float far = 0) { u32* p = PEN.t.rec(R_BOX, far > 0 ? 9 : 8); p[0] = draw; p[1] = far > 0 ? 5 : 1; memcpy(p + 2, b, 24); if (far > 0) memcpy(p + 8, &far, 4); }
   // the pieces of it, in the order of its indices: only those in view are drawn; two runs up to gap triangles apart, as one. level: WITHIN or BEYOND near m of a piece, or 0
   static void parts(u32 draw, const Stretch* P, int k, int gap, int level = 0, float near = 0) { u32* p = PEN.t.rec(R_PARTS, 4 + k * 8); p[0] = draw; p[1] = (u32)k; memcpy(p + 2, &near, 4); p[3] = 1u | (u32)level | (u32)gap << 8; memcpy(p + 4, P, (u32)k * 32); }
+  // ---- bones: `m` 16 numbers each, from the mesh as it was made to where it is in the drawable's own space; whatever is drawn with a skin is put on it (its mesh has BONE_IX, BONE_W)
+  u32 skin(int bones) { const u32 id = own(SKIN); u32* p = PEN.t.rec(R_SKIN, 2); p[0] = id; p[1] = (u32)bones; return id; }
+  static void bones(u32 skin, const float* m, int n) { u32* p = PEN.with(R_SKIN_BONES, 3, m, (u32)n * 64); p[0] = skin; p[1] = 0; p[2] = (u32)n; }
+  static void puts(u32 draw, u32 skin) { u32* p = PEN.t.rec(R_SKIN_ON, 2); p[0] = draw; p[1] = skin; }
   // ---- sets of instances: `texels` x 4 numbers a record, read by the material through its parameter pid
   u32 set(u32 draw, int cap, int texels, int pid, int count, const Box& b) { const u32 id = own(SET); u32* p = PEN.t.rec(R_SET, 13); p[0] = id; p[1] = draw; p[2] = (u32)cap; p[3] = (u32)texels; p[4] = 0; p[5] = (u32)pid; p[6] = (u32)count; memcpy(p + 7, &b, 24); n[N_SETS]++; if (cap > n[N_MOST]) n[N_MOST] = cap; return id; }
   void records(u32 set, int first, int count, int texels, const float* d) { if (!count) return; const u32 bytes = (u32)(count * texels) * 16; u32* p = PEN.with(R_SET_DATA, 3, d, bytes); p[0] = set; p[1] = (u32)first; p[2] = (u32)count; n[B_SET] += bytes; }

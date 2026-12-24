@@ -3,11 +3,10 @@
 // three's order, rounded to float where it stores: tools/test/threefast.js); anything else (interleaved, normalized,
 // integer or morphed attributes, a NaN) goes to three's own.
 import * as THREE from 'three';
-import { skinBoxK } from './figureK.js';
 
 const G = THREE.BufferGeometry.prototype, A = THREE.BufferAttribute.prototype;
 const plain = (a) => a && a.array instanceof Float32Array && a.itemSize === 3 && !a.normalized && !a.isInterleavedBufferAttribute && !a.isGLBufferAttribute;
-export const ORIG = { clone: G.clone, skinBox: THREE.SkinnedMesh.prototype.computeBoundingBox, normals: G.computeVertexNormals, box: G.computeBoundingBox, sphere: G.computeBoundingSphere, matrix: A.applyMatrix4, normalMatrix: A.applyNormalMatrix };
+export const ORIG = { clone: G.clone, normals: G.computeVertexNormals, box: G.computeBoundingBox, sphere: G.computeBoundingSphere, matrix: A.applyMatrix4, normalMatrix: A.applyNormalMatrix };
 
 G.computeVertexNormals = function () {
   const P = this.attributes.position, ix = this.index?.array; let N = this.attributes.normal;
@@ -59,25 +58,6 @@ A.applyNormalMatrix = function (m) {
 
 // a shape's copy (a Box, a Tube..: three makes the default one first, a whole tube, then copies over it)
 G.clone = function () { const g = new THREE.BufferGeometry().copy(this); if (this.type !== g.type) { g.type = this.type; if (this.parameters) g.parameters = { ...this.parameters }; } return g; };
-// a posed figure's box: each bone's matrix worked out once, not once a vertex a bone
-THREE.SkinnedMesh.prototype.computeBoundingBox = function () {
-  const A = this.geometry.attributes, P = A.position, si = A.skinIndex, sw = A.skinWeight;
-  if (!plain(P) || this.geometry.morphAttributes.position || !si || si.normalized || si.isInterleavedBufferAttribute || !(sw?.array instanceof Float32Array) || sw.normalized) return ORIG.skinBox.call(this);
-  const S = this.skeleton, nb = S.bones.length, M = new Float64Array(nb * 16), t = new THREE.Matrix4(), p = P.array, I = si.array, W = sw.array, b = this.bindMatrix.elements, v = this.bindMatrixInverse.elements;
-  for (let k = 0; k < nb; k++) M.set(t.multiplyMatrices(S.bones[k].matrixWorld, S.boneInverses[k]).elements, k * 16);
-  const K = skinBoxK(p, I, W, P.count, M, b, v); if (K) { (this.boundingBox ??= new THREE.Box3()).min.fromArray(K); this.boundingBox.max.fromArray(K, 3); return; }
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-  for (let i = 0; i < P.count; i++) {
-    const px = p[i * 3], py = p[i * 3 + 1], pz = p[i * 3 + 2]; let w = 1 / (b[3] * px + b[7] * py + b[11] * pz + b[15]);
-    const x = (b[0] * px + b[4] * py + b[8] * pz + b[12]) * w, y = (b[1] * px + b[5] * py + b[9] * pz + b[13]) * w, z = (b[2] * px + b[6] * py + b[10] * pz + b[14]) * w; let X = 0, Y = 0, Z = 0;
-    for (let k = i * 4; k < i * 4 + 4; k++) { const s = W[k]; if (s === 0) continue; const o = I[k] * 16; w = 1 / (M[o + 3] * x + M[o + 7] * y + M[o + 11] * z + M[o + 15]);
-      X += (M[o] * x + M[o + 4] * y + M[o + 8] * z + M[o + 12]) * w * s; Y += (M[o + 1] * x + M[o + 5] * y + M[o + 9] * z + M[o + 13]) * w * s; Z += (M[o + 2] * x + M[o + 6] * y + M[o + 10] * z + M[o + 14]) * w * s; }
-    w = 1 / (v[3] * X + v[7] * Y + v[11] * Z + v[15]); const qx = (v[0] * X + v[4] * Y + v[8] * Z + v[12]) * w, qy = (v[1] * X + v[5] * Y + v[9] * Z + v[13]) * w, qz = (v[2] * X + v[6] * Y + v[10] * Z + v[14]) * w;
-    if (qx !== qx || qy !== qy || qz !== qz) return ORIG.skinBox.call(this);
-    if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy; if (qz < z0) z0 = qz; if (qz > z1) z1 = qz;
-  }
-  (this.boundingBox ??= new THREE.Box3()).min.set(x0, y0, z0); this.boundingBox.max.set(x1, y1, z1);
-};
 
 // an attribute's numbers as floats, k a vertex, n vertices: getComponent's of each (a plain float one's own array, not a copy; none: zeros)
 const UNIT = new Map([[Uint32Array, 4294967295], [Uint16Array, 65535], [Uint8Array, 255], [Uint8ClampedArray, 255], [Int32Array, 2147483647], [Int16Array, 32767], [Int8Array, 127]]);

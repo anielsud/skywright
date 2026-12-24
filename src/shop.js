@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { works, put } from './worksK.js';
 import { REST } from './liveDisplays.js';
 import { PARTS } from './parts.js';
-import { buildCrew, OUTFITS } from './crew.js';
+import { Crew, folk } from './crew.js';
 import { CATS, ENGINES, Paints } from './paints.js';
 import { fighterGlassLine } from './partDetail.js';
 import { TC } from './supersonicParts.js';
@@ -13,7 +13,7 @@ import { linear } from './vehicleK.js';
 import { DIRS, K as RAYS, cabinE } from './cabinK.js';
 import { Glass } from './liveGlass.js';
 import { finish } from './lentK.js';
-import { LIT, texLight } from './cabinLight.js';
+import { texLight } from './cabinLight.js';
 
 const SIGNALS = Object.keys(REST), numbersOf = (S) => Float64Array.from(SIGNALS, (k) => +S[k] || 0);
 
@@ -49,30 +49,23 @@ export class Shop {
   part(V, id, detail, colour, { pos = [0, 0, 0], quat = [0, 0, 0, 1], scale = [1, 1, 1] } = {}, parent = -1, mirror = false) { const E = this.E, w = this.ready(id, detail, colour); E.areset(); const k = E.vehiclePart(V, w, detail, colour, put(E, Float64Array.of(...pos, ...quat, ...scale)), parent, mirror ? 1 : 0); if (k < 0) throw new Error(`no model of part ${id}`); return k; }
   // a design's parts, each where it goes, and all that joins them; quick: a slider is being dragged, full: its small pieces too
   build(parts, { livery = '', detail = 2, quick = false, full = true, steps = STEPS.length } = {}) { const V = this.vehicle(livery), E = this.E; for (const p of parts) if (!this.F.has(p.id)) this.E.vehicleGap(V); else this.part(V, p.id, detail, p.color, p, p.parent ?? -1, p.mirror); const step = (f) => { E.areset(); E[f](V, quick ? 1 : 0, full ? 1 : 0); this.paints.take(); }; for (const f of STEPS.slice(0, steps)) step(f); return V; }
-  // who sits in it (kern/build/seats.h's rows, in its order), as buildCrew is asked for them; their seats slid to where they sit -> [{ part, seat, node, kind, ctl, role, root }]
+  // who sits in it, dressed for it and at its controls (crew.js), a row of kern/build/seats.h each, in their order; their seats slid to where they sit -> [{ part, seat, node, kind, ctl, role, who, grips }]
   crew(V) {
     const E = this.E, W = this.F.words, out = [], n = E.sitters(V); for (let q = 0; q < n; q++) {
-      const from = E.sitterAt(V, q) >>> 0, D = new Float64Array(E.memory.buffer, from); let at = 0; const x = () => D[at++], or = () => { const v = D[at++]; return v === v ? v : null; }, w = () => W[D[at++]] || null, v3 = () => { const v = new THREE.Vector3(D[at], D[at + 1], D[at + 2]); at += 3; return v.x === v.x ? v : null; }, many = (k, f) => Array.from({ length: k }, f), two = () => { const a = or(), b = or(); return a === null ? null : [a, b]; };
-      const part = x(), k = x(), kind = w(), ctl = w(), rider = w(), role = w(), harness = x(), color = x(), node = x(), np = x(), pegs = np ? many(np, v3) : null, groundY = or() ?? undefined;
-      const seat = x() ? { panTop: x(), backZ: x(), tilt: x(), backTop: x(), floor: or(), feet: w() } : null, helm = {}; for (const key of ['col', 'stickBase', 'collBase', 'thrBase', 'colBase']) { const v = v3(); if (v) helm[key] = v; } for (const key of ['tilt', 'stickLen', 'collLen', 'pedZ', 'pedY', 'thrLen', 'colLen', 'qr', 'toeBrakes']) { const v = or(); if (v !== null) helm[key] = v; } const grips = w(); if (grips) helm.grips = grips;
-      const adjust = {}; for (const key of ['pedZ', 'seatZ', 'seatY']) { const v = two(); if (v) adjust[key] = v; } if (Object.keys(adjust).length) helm.adjust = adjust; const no = x(); if (no) { const m = x(), p = many(3, x), s = x(); seat.obstacles = { p, s, q: null, n: no - 1, nums: many(m, or) }; }
-      let ride = null; if (x()) { const secs = () => many(x(), () => ({ z: x(), hw: x(), top: x(), bot: x(), n: x(), cx: x() })); ride = { saddle: secs(), around: many(x(), secs), knees: w(), lean: x(), grips: x() ? many(2, () => many(3, x)) : null }; const hz0 = or(), hip = or(), knee = or(), stance = w(); if (hz0 !== null) ride.hz0 = hz0; if (hip !== null) ride.legs = { hip, knee }; if (stance) ride.stance = stance; }
-      const bars = ctl === 'bars', outfit = bars ? rider || 'mx' : role === 'crew' && kind === 'heli' ? 'medic' : kind; let colors = bars ? { suit: color, helmet2: color } : kind === 'driver' ? { helmet: color === 0x15161a ? 0xe8601c : 0xf2b705, helmet2: 0x15161a } : null; if (harness && !bars && OUTFITS[outfit].harness === undefined) colors = { ...colors, harness: true }; // (in the bike's colours; a seat with its own harness: whoever sits in it wears it)
-      const root = buildCrew(outfit, ctl, { seed: part * 3 + k, colors, pegs, groundY, seat, helm: Object.keys(helm).length ? helm : null, ride }), v = root.userData.crewRig.rig.v; E.areset(); E.sitterSlid(V, q, v.seatZ || 0, v.seatY || 0); E.areset(); const gp = E.sitterGrips(V, q) >>> 0, g = new Float64Array(E.memory.buffer, gp, 9), holds = Array.from({ length: g[0] }, (_, i) => ({ node: g[1 + i * 4], p: new THREE.Vector3(g[2 + i * 4], g[3 + i * 4], g[4 + i * 4]) })); out.push({ part, seat: k, node, kind, ctl, role, root, grips: holds }); }
+      const m = E.sitterLen(V, q), at = E.sitterAt(V, q) >>> 0, D = new Float64Array(E.memory.buffer, at, 9).slice(), who = Crew.seated(E, at, m, W); E.areset(); E.sitterSlid(V, q, ...who.slid); E.areset(); const gp = E.sitterGrips(V, q) >>> 0, g = new Float64Array(E.memory.buffer, gp, 9);
+      out.push({ part: D[0], seat: D[1], node: D[8], kind: W[D[2]], ctl: who.ctl, role: W[D[5]], who, grips: Array.from({ length: g[0] }, (_, i) => ({ node: g[1 + i * 4], p: new THREE.Vector3(g[2 + i * 4], g[3 + i * 4], g[4 + i * 4]) })) }); }
     return out;
   }
-  // its cabins lit (kern/build/cabinlit.h), its people (crew(V)'s) in them: the cabin's own module next to the works for the moment it takes, reading what lies there. -> the people's: [{ mesh, L, S, Lm }]
+  // its cabins lit (kern/build/cabinlit.h), its people (crew(V)'s) in them, theirs put on them: the cabin's own module next to the works for the moment it takes, reading what lies there
   light(V, crew = []) {
-    const E = this.E, m4 = new THREE.Matrix4(), v = new THREE.Vector3(), W = [], at3 = [], bones = new Map(), N = crew.length ? this.see(V, 0) : null, F = N && new Float64Array(N.b), one = (a, T) => { if (!(a.array instanceof T) || a.isInterleavedBufferAttribute) throw new Error('a figure\'s numbers of another kind'); return a; };
-    for (const c of crew) { c.root.updateMatrixWorld(true); const to = new THREE.Matrix4().fromArray(F, (c.node * N.z) / 8 + 10).multiply(c.root.matrixWorld.clone().invert()); c.root.traverse((m) => { if (!m.isSkinnedMesh || !LIT(m.material)) return;
-      const B = m.skeleton.bones.map((o) => { let k = bones.get(o); if (k === undefined) { bones.set(o, (k = bones.size)); at3.push(...o.getWorldPosition(v).applyMatrix4(to).toArray()); } return k; }); W.push({ mesh: m, M: m4.multiplyMatrices(to, m.matrixWorld).toArray(), B, part: c.part }); }); }
-    E.areset(); const R = W.map(({ mesh: { geometry: g }, B }) => { const A = g.attributes; return [put(E, one(A.position, Float32Array)), put(E, one(A.normal, Float32Array)), g.index ? put(E, Uint32Array.from(g.index.array)) : 0, put(E, one(A.skinIndex, Uint16Array)), put(E, one(A.skinWeight, Float32Array)), put(E, Int32Array.from(B)), A.position.count, g.index?.count || 0, B.length]; });
-    const z = E.cabinSizes(3), w = E.aalloc(W.length * z + 8) >>> 0, pb = put(E, Float64Array.from(at3)), pd = put(E, DIRS); W.forEach((q, i) => { new Float64Array(E.memory.buffer, w + i * z, 16).set(q.M); new Int32Array(E.memory.buffer, w + i * z + 128, 10).set([...R[i], q.part]); });
-    const J = E.vehicleCabin(V, w, W.length, pb, bones.size, pd, RAYS) >>> 0, M = new Uint32Array(E.memory.buffer, J + 8, 1)[0], no = new Int32Array(E.memory.buffer, J + 28, 1)[0]; if (!no) return []; const C = cabinE(E); if (!C) return [];
+    const E = this.E, N = crew.length ? this.see(V, 0) : null, F = N && new Float64Array(N.b), at3 = []; E.areset(); if (crew.length) folk().areset();
+    const W = crew.map((c) => { const M = F.slice((c.node * N.z) / 8 + 10, (c.node * N.z) / 8 + 26), L = c.who.lent(E, M), b = at3.length / 3; at3.push(...L.bones); return { M, L, part: c.part, B: put(E, Int32Array.from({ length: L.nb }, (_, i) => b + i)) }; });
+    const z = E.cabinSizes(3), w = E.aalloc(W.length * z + 8) >>> 0, pb = put(E, Float64Array.from(at3)), pd = put(E, DIRS); W.forEach(({ M, L, part, B }, i) => { new Float64Array(E.memory.buffer, w + i * z, 16).set(M); new Int32Array(E.memory.buffer, w + i * z + 128, 10).set([...L.at, B, L.n, L.ni, L.nb, part]); });
+    const J = E.vehicleCabin(V, w, W.length, pb, at3.length / 3, pd, RAYS) >>> 0, M = new Uint32Array(E.memory.buffer, J + 8, 1)[0], no = new Int32Array(E.memory.buffer, J + 28, 1)[0]; if (!no) return; const C = cabinE(E); if (!C) return;
     const tell = (k) => { const x = this.paints.pics[k], t = texLight(x); (this.dim ||= new Set())[x && !x.image ? 'add' : 'delete'](k); E.pictureLight(k, t ? put(E, t.L) : 0, t?.w || 0, t?.h || 0, t?.wrapS || 0, (t?.wrapT || 0) + (t?.flip ? 4 : 0), put(E, Float64Array.from(t?.m || [1, 0, 0, 1, 0, 0]))); }; /* (dim: pictures still on their way when asked about: told again once they are in) */
     for (const k of [...(this.dim || [])]) if (this.paints.pics[k]?.image) tell(k); C.plan(J); for (;;) { const q = E.vehicleGlow(V, J) >>> 0, n = new Int32Array(E.memory.buffer, q, 1)[0], L = new Int32Array(E.memory.buffer, q + 4, n).slice(); if (!n) break; for (const k of L) tell(k);}
-    C.bake(J); E.vehicleLit(V, J); const zm = E.cabinSizes(0), first = E.cabinSizes(4), at = E.cabinSizes(1), an = E.cabinSizes(2), buf = E.memory.buffer, out = [];
-    W.forEach(({ mesh }, i) => { const p = M + (first + i) * zm, [l, s, lm] = new Uint32Array(buf, p + at, 3), n = new Int32Array(buf, p + an, 1)[0]; if (l) out.push({ mesh, L: new Uint16Array(buf, l, n * 4).slice(), S: new Int8Array(buf, s, n * 4).slice(), Lm: lm ? new Uint16Array(buf, lm, n * 2).slice() : null }); }); finish(C); return out;
+    C.bake(J); E.vehicleLit(V, J); const zm = E.cabinSizes(0), first = E.cabinSizes(4), at = E.cabinSizes(1);
+    crew.forEach((c, i) => { const [l, s] = new Uint32Array(E.memory.buffer, M + (first + i) * zm + at, 2); if (l) c.who.lit(E, l, s); }); finish(C);
   }
   // its glass screens, one a panel that has any (liveGlass.js)
   glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints.pics)).filter(Boolean); }
@@ -96,7 +89,7 @@ export class Shop {
   mend(V, part) { this.E.vehicleMend(V, part); }
   // a seat's view (kern/build/views.h). q: { eye, fwd, up, s, clear, box (its cockpit's, or null), all, extra: [{ p, how }], gone: parts not there from it } -> { eye, clear, los, shut, buried, linings: what opened() takes }
   view(V, q) {
-    const E = this.E, b6 = (b) => (b ? [...b.min.toArray(), ...b.max.toArray()] : [0, 0, 0, 0, 0, 0]), P = Float32Array.from(q.extra.flatMap((x) => x.p)), H = Uint8Array.from(q.extra.flatMap((x) => x.how)); E.areset();
+    const E = this.E, b6 = (b) => (b ? [...b.min.toArray(), ...b.max.toArray()] : [0, 0, 0, 0, 0, 0]), nX = q.extra.reduce((s, x) => s + x.how.length, 0), P = new Float32Array(nX * 9), H = new Uint8Array(nX); let at = 0; for (const x of q.extra) { if (x.p.length !== x.how.length * 9) throw new Error('view: triangles and what they are, out of step'); P.set(x.p, at * 9); H.set(x.how, at); at += x.how.length; } E.areset();
     const r = E.vehicleView(V, put(E, Float64Array.of(...q.eye.toArray(), ...q.fwd.toArray(), ...q.up.toArray(), q.s, q.clear, ...b6(q.box), ...b6(q.all))), put(E, Int32Array.of(0, q.box ? 1 : 0, H.length, q.gone.length)), put(E, P), put(E, H), put(E, Int32Array.from(q.gone))) >>> 0;
     const b = E.memory.buffer, d = new Float64Array(b, r, 4), [los, shut, buried, n, lin, ins, nIn] = new Int32Array(b, r + 32, 7), I = (p, k) => new Int32Array(b, p >>> 0, k).slice(), N = I(nIn, n); return { eye: new THREE.Vector3(d[0], d[1], d[2]), clear: d[3], los, shut: !!shut, buried: !!buried, linings: { n, lin: I(lin, n), nIn: N, ins: I(ins, N.reduce((s, k) => s + k, 0)) } };
   }

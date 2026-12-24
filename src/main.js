@@ -1,7 +1,5 @@
 import './threeFast.js'; // (three's per-vertex helpers, fast: before anything builds a geometry)
 import { predownload } from './predownload.js';
-import { crewLodAll } from './crewLod.js';
-import { mergeCrew } from './crewMerge.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
@@ -879,8 +877,7 @@ function buildFlight(cfg, layoutAt = null) {
   const ac = new Aircraft(design, realism);
   scene.add(ac.root);
   void ac.stations; // the cockpit views (stations.js, with a capsule's cabin): made while loading, so their shaders warm up with the rest and the camera button never waits
-  mergeCrew(ac.root, ac.built.aboard); // (each person's opaque slots one draw: crewMerge.js, #474)
-  ac.built.aboard.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; lighter as they get small on screen (the chase view), full up close (aboard.js); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
+  ac.built.aboard.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; whole in its cockpit views
   const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
   const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
   const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
@@ -1157,8 +1154,6 @@ function collectGpu(root) {
   root.traverse((o) => {
     if (o.geometry) geo.add(o.geometry);
     for (const g of o.userData?.lods || []) geo.add(g); // (roof furniture's far level: realCity.js furnLod)
-    for (const g of crewLodAll(o)) geo.add(g); // (a crew figure's every detail level: crewLod.js)
-    if (o.skeleton?.boneTexture) tex.add(o.skeleton.boneTexture); // the crew's bones (crew.js), uploaded as a texture
     for (const m of [].concat(o.material || [])) {
       if (!m) continue; mat.add(m);
       for (const v of Object.values(m)) addTex(v);
@@ -1427,8 +1422,6 @@ function outSpot(f, dt) {
 }
 let footHinted = false, repairHinted = false;
 const touchOn = () => document.body.classList.contains('touch-on');
-// the seated figure the walker is (the first crew aboard: the pilot or driver)
-function pilotOf(ac) { let p = null; ac.root.traverse((o) => { if (!p && o.userData.crewRig) p = o; }); return p; }
 // A quick fade to black and back: what happens under it (building the walker's figure, the first time) doesn't show
 function blink(f, fn) {
   let el = $('#blink'); if (!el) { el = document.createElement('div'); el.id = 'blink'; document.body.appendChild(el); }
@@ -1441,10 +1434,10 @@ function getOut(f) {
   if (!canGetOut(ac)) { hud.toast(ac.onGround ? 'Stop first to get out' : 'Land first to get out!'); return; }
   const spot = exitSpot(ac, f.env, f.world); if (!spot) { hud.toast(ac.isBoat ? 'Nowhere to step out here: get next to dry land!' : 'No room to get out here', 'bad'); return; }
   blink(f, () => {
-    const pilot = pilotOf(ac), R = pilot?.userData.crewRig?.rig;
-    if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? { ...R.o } : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
+    const pilot = ac.built?.crew[0] || null, R = pilot?.who; // (the walker is the first aboard: the pilot or driver)
+    if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? R.outfit : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
     const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
-    f.pilot = ac.built?.crew.find((c) => c.root === pilot) || null; if (f.pilot) f.pilot.hidden = true; /* (Built.place shows whoever isn't hidden) */
+    f.pilot = pilot; if (f.pilot) f.pilot.hidden = true; /* (Built.place shows whoever isn't hidden) */
     f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.walkInit = false; f.stepPh = w.phase;
     controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);

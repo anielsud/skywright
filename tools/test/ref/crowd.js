@@ -25,7 +25,7 @@ import { KIND } from '../../../src/layout/format.js';
 import { toLocal } from '../../../src/realworld.js';
 import { STEP } from '../../../src/stepClock.js';
 import { sub } from '../../../src/frameBudget.js';
-import { buildCrew, BONES } from '../../../src/crew.js';
+import { buildCrew, BONES } from './people.js';
 import { Walker, reach } from './walker.js';
 import { Ragdoll } from './ragdoll.js';
 

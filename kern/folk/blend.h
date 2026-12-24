@@ -1,11 +1,10 @@
-// optimise: -Os
-// A crew figure's body and clothes: the body mesh posed onto its rig (src/body.js poseBody's blend) and every garment grown from
-// it (cloth.h, which builds the whole figure): the relaxed surface clothes are made on, a region of it cut out along its fields' zero lines,
-// its open edges rolled into hems, pushed out, relaxed, its normals. As its
-// JavaScript was (tools/test/ref/figure.js; tools/test/figurek.js holds them together).
+// A person's body and what is made on it: the mesh posed onto the rig (Pose: its points blended between the parts of the body they belong to) and a garment grown from
+// it (shell: the relaxed surface clothes are made on, a region of it cut out along its fields' zero lines, its open edges rolled into hems, pushed out, relaxed, its
+// normals). body.h says what to pose, cloth.h what to grow. As its JavaScript was (tools/test/ref/figure.js; tools/test/folkk.js holds them together).
+#pragma once
 #include "simd.h"
-#include "mem.h"
 #include "prims.h"
+namespace fig {
 static inline double hyp4(const double* v) { return hyp(v, 4); }
 
 // ---- the blend
@@ -19,9 +18,7 @@ struct Blend { double b[8]; const double* ref;
   void apply(double& vx, double& vy, double& vz) { const double n = hyp4(b); for (int j = 0; j < 8; j++) b[j] /= n; const double x = b[0], y = b[1], z = b[2], w = b[3], dx = b[4], dy = b[5], dz = b[6], dw = b[7];
     const double X = 2 * (-dw * x + dx * w - dy * z + dz * y), Y = 2 * (-dw * y + dx * z + dy * w - dz * x), Z = 2 * (-dw * z - dx * y + dy * x + dz * w), tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
     const double qx = vx + w * tx + y * tz - z * ty, qy = vy + w * ty + z * tx - x * tz, qz = vz + w * tz + x * ty - y * tx; vx = qx + X; vy = qy + Y; vz = qz + Z; } };
-EX(room) void* room(int n) { return aalloc(n); }
-static_assert((sizeof(void*) == 8 || sizeof(Pose) == 80) && sizeof(Seg) == 344 && sizeof(Knee) == 56, "figureK.js writes these");
-EX(pose) void pose(const Pose* Sp) {
+static void pose(const Pose* Sp) {
   const Pose& S = *Sp; static const double ID[8] = { 0, 0, 0, 1, 0, 0, 0, 0 }; Blend B;
   for (int i = 0; i < S.n; i++) {
     const u8 *bi = S.bi + i * 4, *bw = S.bw + i * 4; double x = S.pos[i * 3] * S.scale, y = S.pos[i * 3 + 1] * S.scale, z = S.pos[i * 3 + 2] * S.scale; bool f = false; for (int k = 0; k < 4; k++) if (bw[k] && S.hasDq[bi[k]]) f = true;
@@ -43,9 +40,9 @@ EX(pose) void pose(const Pose* Sp) {
   }
 }
 
-// ---- the clothes: a body in the heap till the next one's
+// ---- the clothes
 static struct { int n, ni; float *pos, *nrm, *skW, *Q, *QN; u16* skI; u32* ix; bool cloth; } D;
-static inline void normals(const float* p, int nv, const u32* ix, int ni, float* o) { fig::facing(p, nv, ix, ni, o); }
+static inline void normals(const float* p, int nv, const u32* ix, int ni, float* o) { facing(p, nv, ix, ni, o); }
 // who's joined to whom, in the order the triangles name them (the sums' order)
 struct Near { i32 *at, *n; u32* v; };
 static Near near(const u32* ix, int ni, int nv) {
@@ -56,7 +53,8 @@ static Near near(const u32* ix, int ni, int nv) {
 static void ease(float* Q, float* T, const Near& N, int nv, const u8* held) { // (each point six tenths of the way to its neighbours' middle)
   memcpy(T, Q, nv * 12); for (int v = 0; v < nv; v++) { const int m = N.n[v]; if (!m || (held && held[v])) continue; double x = 0, y = 0, z = 0; const u32* l = N.v + N.at[v]; for (int k = 0; k < m; k++) { const float* t = T + l[k] * 3; x += t[0]; y += t[1]; z += t[2]; } Q[v * 3] = (float)(T[v * 3] * 0.4 + x / m * 0.6); Q[v * 3 + 1] = (float)(T[v * 3 + 1] * 0.4 + y / m * 0.6); Q[v * 3 + 2] = (float)(T[v * 3 + 2] * 0.4 + z / m * 0.6); }
 }
-EX(body) void* body(int n, int ni) { hfree(D.pos); D.n = n; D.ni = ni; D.cloth = false; u8* p = (u8*)halloc(n * 12 * 4 + n * 16 + ni * 4 + n * 8); D.pos = (float*)p; D.nrm = D.pos + n * 3; D.Q = D.nrm + n * 3; D.QN = D.Q + n * 3; D.skW = D.QN + n * 3; D.ix = (u32*)(D.skW + n * 4); D.skI = (u16*)(D.ix + ni); return p; }
+// room for a body of n points and ni corners, a figure at a time (the job's own: gone at the next one)
+static void bodyRoom(int n, int ni) { D = {}; D.n = n; D.ni = ni; if (!n) return; D.pos = anew<float>(n * 3); D.nrm = anew<float>(n * 3); D.Q = anew<float>(n * 3); D.QN = anew<float>(n * 3); D.skW = anew<float>(n * 4); D.ix = anew<u32>(ni); D.skI = anew<u16>(n * 4); }
 static void cloth() {
   if (D.cloth) return; D.cloth = true; const int n = D.n; const Near N = near(D.ix, D.ni, n); float *Q = D.Q, *T = anew<float>(n * 3); const float *P = D.pos, *M = D.nrm; memcpy(Q, P, n * 12);
   for (int it = 0; it < 8; it++) { ease(Q, T, N, n, 0); for (int v = 0; v < n * 3; v += 3) { double d = (Q[v] - (double)P[v]) * M[v] + (Q[v + 1] - (double)P[v + 1]) * M[v + 1] + (Q[v + 2] - (double)P[v + 2]) * M[v + 2]; d = clampd(d, 0, 0.006); for (int c = 0; c < 3; c++) Q[v + c] = (float)(P[v + c] + M[v + c] * d); } }
@@ -91,32 +89,4 @@ static Shell* shell(const float* F, int nf, int base, double off, double hem, in
     for (int v = 0; v < nv; v++) { if (rim[v]) continue; const double d0 = off * 0.6, *p = P + v * 3, *m = N + v * 3; float* q = Q + v * 3; const double d = (q[0] - p[0]) * m[0] + (q[1] - p[1]) * m[1] + (q[2] - p[2]) * m[2]; if (d < d0) for (int c = 0; c < 3; c++) q[c] = (float)(q[c] + m[c] * (d0 - d)); } }
   R.N = anew<float>(nv * 3); normals(Q, nv, ix.p, ni, R.N); R.ix = ix.p; R.open = op.p; R.nv = nv; R.ni = ni; R.no = op.n; return &R;
 }
-
-#include "cloth.h"
-EX(specNames) const char* specNames() { return fig::SPECNAMES; }
-EX(helmets) void helmets(fig::Helmets* h) { fig::HM = h; } // (kept in the heap)
-// the figure on the body in D: what it is, each point's part of the body, eye, how far along, where it is standing, its lips' share -> its materials
-struct Made { float *P, *N, *C, *W; u16* B; u32* ix; i32 nv, ni; };
-EX(figure) Made* figure(const fig::Spec* s, const u8* seg, const u8* eye, const float* al, const float* rs, const float* lip) {
-  static Made o[fig::NMAT]; fig::Z = s; fig::SG = seg; fig::EY = eye; fig::AL = al; fig::RS = rs; fig::LIP = lip; fig::figure(); for (int k = 0; k < fig::NMAT; k++) { fig::Mat& m = fig::MT[k]; o[k] = { m.P.p, m.N.p, m.C.p, m.W.p, m.B.p, m.ix.p, m.P.n / 3, m.ix.n }; } return o;
-}
-
-// ---- a posed figure's box (src/threeFast.js SkinnedMesh.computeBoundingBox): n points P, each on 4 bones (I: u16 or u8; W), M: the
-// bones' matrices, b and v: the mesh's bind matrix and its inverse; o: min, max. 0: a point that isn't a number
-typedef double d2 __attribute__((vector_size(16)));
-struct Aff { d2 a, b, c, t; double az, bz, cz, tz, w[4]; bool flat; };
-static Aff affOf(const double* m) { Aff A = { { m[0], m[1] }, { m[4], m[5] }, { m[8], m[9] }, { m[12], m[13] }, m[2], m[6], m[10], m[14], { m[3], m[7], m[11], m[15] }, false }; A.flat = m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1; return A; }
-static inline void through(const Aff& A, double x, double y, double z, d2& o, double& oz) { o = A.a * x + A.b * y + A.c * z + A.t; oz = A.az * x + A.bz * y + A.cz * z + A.tz; if (!A.flat) { const double w = 1 / (A.w[0] * x + A.w[1] * y + A.w[2] * z + A.w[3]); o = o * w; oz *= w; } }
-template <class T> static int skinBox(const float* P, const T* I, const float* W, int n, const Aff* M, const Aff& b, const Aff& v, double* o) {
-  d2 l = { INF, INF }, h = { -INF, -INF }; double lz = INF, hz = -INF, bad = 0;
-  for (int i = 0; i < n; i++, P += 3, I += 4, W += 4) {
-    d2 p, S = {}, q; double z, Sz = 0, qz; through(b, P[0], P[1], P[2], p, z);
-    for (int k = 0; k < 4; k++) { const double s = W[k]; if (s == 0) continue; through(M[I[k]], p[0], p[1], z, q, qz); S += q * s; Sz += qz * s; }
-    through(v, S[0], S[1], Sz, q, qz); bad += (q[0] - q[0]) + (q[1] - q[1]) + (qz - qz); l = __builtin_wasm_pmin_f64x2(l, q); h = __builtin_wasm_pmax_f64x2(h, q); if (qz < lz) lz = qz; if (qz > hz) hz = qz;
-  }
-  o[0] = l[0]; o[1] = l[1]; o[2] = lz; o[3] = h[0]; o[4] = h[1]; o[5] = hz; return bad == 0;
-}
-EX(skinbox) int skinbox(const float* P, const void* I, int iw, const float* W, int n, const double* M, int nb, const double* bv, double* o) {
-  Aff* A = anew<Aff>(nb); for (int k = 0; k < nb; k++) A[k] = affOf(M + k * 16); const Aff b = affOf(bv), v = affOf(bv + 16);
-  return iw == 2 ? skinBox(P, (const u16*)I, W, n, A, b, v, o) : skinBox(P, (const u8*)I, W, n, A, b, v, o);
 }

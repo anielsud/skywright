@@ -9,7 +9,6 @@
 #include "fmath.h"
 namespace game {
 #define F1(X, a) X(a)
-#define F3(X, a) X(a##x) X(a##y) X(a##z)
 #define HEAD(X) F3(X, x) F3(X, v) F3(X, q) X(qw) F3(X, w) F3(X, wW) F3(X, com) X(mass) X(initialMass) X(I0) X(I1) X(I2) X(I3) X(I4) X(I5) X(I6) X(I7) X(I8) X(hArea) X(authPitch) X(authRoll) X(authYaw) X(radius) \
   X(pitch) X(roll) X(yaw) X(throttle) X(rev) X(hand) X(cePitch) X(ceRoll) X(ceYaw) X(flapDefl) X(gearT) X(brake) X(trim) X(engineRunning) X(time) X(airTimeNow) \
   X(isHeli) X(isCar) X(isBike) X(isBoat) X(isRocket) X(rocketPure) X(hasRCS) X(motorCount) X(wheelbase) X(cornerG) X(rollG) \
@@ -26,8 +25,6 @@ namespace game {
 #define ENGINE(X) X(type) X(part) X(thrust) X(ab) F3(X, p) F3(X, d) X(spool) X(ram) X(electric) X(spinDir) X(idleRpm) X(maxRpm) X(vmax) F3(X, pa) F3(X, ta) F3(X, ra) X(hasRud) F3(X, fw) X(steerMax) X(swivel) X(rudderArea) X(spoolT) X(rpm) X(thrustNow) X(burn) X(burning) X(abOn) X(flamed) X(health) X(bite) X(steer)
 #define COLUMN(X) F3(X, b) F3(X, a) X(h) X(dA) X(hasN) F3(X, n) X(side) X(part) X(cp) X(lat) X(wl) X(wx) X(wz) X(wet) X(sub)
 #define WALL(X) X(x) X(z) X(ux) X(uz) X(hl) X(hw) X(y0) X(y1) X(id) X(parts) X(t)
-#define D_(n) double n;
-#define S_(n) #n " "
 struct Head { HEAD(D_) }; struct Part { PART(D_) }; struct Surf { SURF(D_) }; struct Wheel { WHEEL(D_) }; struct Eng { ENGINE(D_) }; struct Col { COLUMN(D_) }; struct Wall { WALL(D_) };
 static const char NAMES[] = HEAD(S_) "|" PART(S_) "|" SURF(S_) "|" WHEEL(S_) "|" ENGINE(S_) "|" COLUMN(S_) "|" WALL(S_);
 static const double E_PROP = 0, E_JET = 1, E_ROCKET = 2, E_DRIVE = 3, E_ROTOR = 4, E_TAIL = 5, E_MARINE = 6;
@@ -74,13 +71,9 @@ static V3 windAt(V3 p) {
 }
 
 // ---- numbers
-static const double GR = 9.81, PI = 3.141592653589793, RHO_W = 1000;
-struct Qt { double x, y, z, w; }; struct M3 { double m[9]; }; // (rows)
-static inline V3 rot(V3 v, Qt q) { const double tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x); return {v.x + q.w * tx + q.y * tz - q.z * ty, v.y + q.w * ty + q.z * tx - q.x * tz, v.z + q.w * tz + q.x * ty - q.y * tx}; }
-static inline Qt inv(Qt q) { return {-q.x, -q.y, -q.z, q.w}; }
-static inline Qt mul(Qt a, Qt b) { return {a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y, a.y * b.w + a.w * b.y + a.z * b.x - a.x * b.z, a.z * b.w + a.w * b.z + a.x * b.y - a.y * b.x, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z}; }
+static const double GR = 9.81, RHO_W = 1000;
+struct M3 { double m[9]; }; // (rows)
 static inline Qt unit(Qt q) { double l = sq(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w); if (l == 0) return {0, 0, 0, 1}; l = 1 / l; return {q.x * l, q.y * l, q.z * l, q.w * l}; }
-static inline Qt turnAbout(V3 a, double t) { const double s = fsin(t / 2); return {a.x * s, a.y * s, a.z * s, fcos(t / 2)}; }
 static inline V3 ap(const M3& M, V3 v) { const double* m = M.m; return {m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z}; }
 static M3 inverse(const M3& A) {
   const double *m = A.m, a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8], t0 = i * e - f * h, t1 = f * g - i * d, t2 = h * d - e * g, det = a * t0 + b * t1 + c * t2; if (det == 0) return {};
@@ -91,10 +84,6 @@ static M3 worldOf(const M3& A, Qt q) { // R A R^T
   for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { T[i * 3 + j] = R[i * 3] * A.m[j] + R[i * 3 + 1] * A.m[3 + j] + R[i * 3 + 2] * A.m[6 + j]; }
   for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) O.m[i * 3 + j] = T[i * 3] * R[j * 3] + T[i * 3 + 1] * R[j * 3 + 1] + T[i * 3 + 2] * R[j * 3 + 2]; return O;
 }
-static inline double sgn(double x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
-static inline double mix(double a, double b, double t) { return a + (b - a) * t; }
-static inline double cl1(double x) { return clampd(x, -1, 1); }
-static inline V3 get(const double* p) { return {p[0], p[1], p[2]}; }
 #define V(o, n) (*(V3*)&(o).n##x)
 
 // ---- the air

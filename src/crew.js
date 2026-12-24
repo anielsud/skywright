@@ -1,228 +1,134 @@
-// Crew: seated pilots and drivers with their hands on the controls, and the controls move.
-// One figure = two skinned meshes (matte + glossy) sharing one skeleton: two draw calls, whatever the pose. Every
-// piece of the figure and of its controls (stick, throttle, yoke, steering wheel, collective, pedals) is rigidly bound
-// to one bone, and the bones are posed every frame from the control inputs: the stick / yoke / wheel / pedals move,
-// two-bone IK keeps the hands on the grips and the feet on the pedals, and the head looks a little into the turn.
-//
-// Rig space: origin at the hip point on the seat, forward -Z, up +Y, metres for an adult (the cockpit gives a scale).
-// Cockpit builders only declare seats (obj.userData.seats); kern/build/seats.h dresses them for the vehicle
-// (fighter pilot, light-plane pilot with a headset, rescue crew, racing driver, airline crew, astronaut) through addCrew().
-// Visual only: nothing here is seen by physics.
+// People up close: the page's side of kern/folk.cpp, where everyone's body, clothes, posture and drawing are: a vehicle's crew (seated, shop.js), whoever is on foot (walker.js), a pedestrian knocked over
+// (crowd.js). Here: the files they are made from fetched and put in there once, the postures found kept on the device, and a Crew each to ask.
+// A posture is searched for once for a person in a seat at its controls: the deploy does it for every stock vehicle's (tools/bake/boot.py -> assets/boot/postures.json) and a device keeps what it found itself
+// (localStorage). Both count only while the search is the same one (SOLVER, a hash of its code and the people's files, stamped by the deploy).
+//  Rig space: origin at the hip point on the seat, forward -z, up +y, metres for an adult (the seat's node has the scale).
 import * as THREE from 'three';
-import { PARTS } from './parts.js';
-import { dress, helmetModels } from './figureK.js';
-import { bodyReady, poseBody } from './body.js';
-import { Rig } from './crewK.js';
-export { setRefit, solvedPostures } from './crewK.js';
-import { FOG } from './shaders.js';
-import { setLook } from './matLook.js';
-const LIP_BONES = /^oris/; // the mouth's ring muscle in the body mesh's skeleton: its skin is the lips
-// Helmet models (assets/people/helmets.*, made by tools/people/helmets.py from three Sketchfab models): unit width, facing
-// -Z, centred on their eye point; parts by role (shell, accent, visor, liner, rubber, metal, baked colours). Without them
-// those heads are bare.
-const helmetsLoad = (async () => {
-  try {
-    const base = new URL('../assets/people/', import.meta.url);
-    const [meta, bin] = await Promise.all([fetch(new URL('helmets.json', base)).then((r) => r.json()), fetch(new URL('helmets.bin', base)).then((r) => r.arrayBuffer())]);
-    const q = new Int16Array(bin, 0, meta.verts * 3), pos = Float32Array.from(q, (v) => (v / 32767) * meta.posScale), co = meta.verts * 6, col = new Uint8Array(bin, co, meta.verts * 3), io = co + meta.verts * 3 + ((4 - ((meta.verts * 9) % 4)) % 4); // (positions stored as 16-bit fractions of posScale)
-    return { meta: meta.helmets, pos, col, idx: new Uint16Array(bin, io, meta.indices) };
-  } catch (e) { console.warn('helmet models unavailable', e); return null; }
-})();
-const HELMETS = await helmetsLoad; // (downloaded alongside the people's mesh)
-await bodyReady; // (the people's mesh: loaded once, before any figure is built; without it a seat has only its controls)
-if (HELMETS) helmetModels(HELMETS);
+import { WASM } from '../vendor/kern/folk.js';
+import { KMOD, putIn } from './kernMod.js';
+import { guest } from './lentK.js';
+import { IDS } from './penIds.js';
+import { works } from './worksK.js';
+import { SOLVER } from './version.js';
 
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), NB = 18;
+const there = (f) => new URL('../assets/' + f, import.meta.url), got = (f, how) => fetch(there(f)).then((r) => (r.ok ? r[how]() : Promise.reject(new Error(`${f}: ${r.status}`))));
+const all = (what, L) => Promise.all(L.map(([f, how]) => got(f, how))).catch((e) => { console.warn(`${what} unavailable`, e); return null; });
+const [BODY, TARGETS, HELMETS, GAIT, FOUND] = await Promise.all([
+  all('the people\'s mesh: seats with their controls only', [['people/body.json', 'json'], ['people/body.bin', 'arrayBuffer']]), all('body targets: one body for everyone', [['people/targets.bin', 'arrayBuffer']]),
+  all('helmets', [['people/helmets.json', 'json'], ['people/helmets.bin', 'arrayBuffer']]), all('the walk', [['people/gait.json', 'json']]), SOLVER === 'dev' ? null : got('boot/postures.json', 'json').catch(() => null)]);
 
-// ---------- materials (shared by every figure) ----------
-// Each figure is a few skinned meshes sharing one skeleton, one per material slot: fabric (suits, jerseys: a soft sheen
-// and a knit grain), skin, paint (helmet shells: clearcoat), glass (visors, goggle lenses: mirror-like), rubber (gloves,
-// boots, soles), metal (buckles, controls) and hair. Colours come from vertex colours, so outfits share the materials.
-// Fine surface detail (cloth weave, skin pores, hair strands) is a procedural bump computed from the REST position of
-// each vertex (before skinning), so it stays put on the body as the limbs move instead of swimming through the cloth.
-let _mats = null;
-const CREW_KINDS = ['fabric', 'skin', 'rubber', 'hair', 'paint']; // (uCrewK: whose bump the crew's program draws, crew_low.mat)
-function crewPatch(m, kind) {
-  const K = { value: CREW_KINDS.indexOf(kind) };
-  setLook(m, 'crew2', [FOG, { uCrewK: K }]);
-  return m;
+// ---------- the walk and the run, one stride each as the body's directions (assets/people/gait.json, tools/people/mocap.mjs), and standing still: the walk's average stance, straight legs, the arms
+// hanging, the feet as flat as the walk has them: [the strides' lengths, standing, the frames]
+const KEYS = ['hips', 'hipAx', 'shAx', 'spine', 'head', 'thighR', 'shinR', 'footR', 'uArmR', 'fArmR', 'thighL', 'shinL', 'footL', 'uArmL', 'fArmL'];
+function gaitOf(g) {
+  const F = g ? ['walk', 'run'].map((c) => g.clips[c].frames.map((f) => Object.fromEntries(KEYS.map((k) => [k, V(...f[k])])))) : null, out = [];
+  const W = F?.[0], mean = (k, d) => (W ? W.reduce((a, f) => a.add(f[k]), V()).normalize() : d), flat = (k) => (W ? W.reduce((a, f) => (Math.abs(f[k].y) < Math.abs(a.y) ? f[k] : a), W[0][k]).clone().setX(0).normalize() : V(0, 0, -1));
+  const arm = (k, s, d) => { const a = mean(k, d); return a.set(s > 0 ? Math.max(0.06, a.x) : Math.min(-0.06, a.x), a.y, a.z * 0.3).normalize(); };
+  const rest = { hips: V(0, W ? W.reduce((a, f) => a + f.hips.y, 0) / W.length : 1, 0), hipAx: V(1, 0, 0), shAx: V(1, 0, 0), spine: mean('spine', V(0, 1, 0)).setX(0).normalize(), head: mean('head', V(0, 1, 0)).setX(0).normalize(),
+    thighR: V(0.02, -1, 0).normalize(), shinR: V(0.02, -1, 0.02).normalize(), footR: flat('footR'), uArmR: arm('uArmR', 1, V(0.1, -1, 0)), fArmR: mean('fArmR', V(0.05, -1, -0.1)),
+    thighL: V(-0.02, -1, 0).normalize(), shinL: V(-0.02, -1, 0.02).normalize(), footL: flat('footL'), uArmL: arm('uArmL', -1, V(-0.1, -1, 0)), fArmL: mean('fArmL', V(-0.05, -1, -0.1)) };
+  out.push(g ? g.clips.walk.stride : 1, g ? g.clips.run.stride : 1, ...KEYS.flatMap((k) => rest[k].toArray())); for (const f of F ? F.flat() : [rest, rest]) for (const k of KEYS) out.push(...f[k].toArray()); // (no gait: it glides, standing)
+  return Float64Array.from(out);
 }
-// (#474: the kinds with a crewPatch all one program, not three: sheen and clearcoat each on in all of them, where a
-// kind has none at a strength that adds nothing. A sheen colour of black adds no sheen at all; a clearcoat of 1e-4 a
-// ten-thousandth of a coat, as aircraft.js damage() scorches. A program switch is the dearest part of a draw)
-const NO_SHEEN = { sheen: 1e-4, sheenColor: new THREE.Color(0, 0, 0) }, NO_CC = { clearcoat: 1e-4, clearcoatRoughness: 1 };
-export function crewMaterials() {
-  if (_mats) return _mats;
-  const P = (o, kind) => { const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, ...o }); m.name = 'crew_' + kind; return kind ? crewPatch(m, kind) : m; };
-  _mats = {
-    fabric: P({ roughness: 0.86, metalness: 0, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.35, 0.35, 0.35), ...NO_CC }, 'fabric'),
-    skin: P({ roughness: 0.5, metalness: 0, specularIntensity: 0.45, sheen: 0.7, sheenRoughness: 0.35, sheenColor: new THREE.Color(0.62, 0.3, 0.22), clearcoat: 0.06, clearcoatRoughness: 0.45 }, 'skin'),
-    paint: P({ roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.25, ...NO_SHEEN }, 'paint'),
-    glass: (() => { const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.65, clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.85, iridescenceIOR: 1.6, iridescenceThicknessRange: [180, 520], envMapIntensity: 2.2 }); m.name = 'crew_glass'; return m; })(),
-    rubber: P({ roughness: 0.62, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.45, ...NO_SHEEN }, 'rubber'),
-    metal: (() => { const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 1, envMapIntensity: 1.3 }); m.name = 'crew_metal'; return m; })(),
-    hair: P({ roughness: 0.55, metalness: 0, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(0.5, 0.45, 0.4), ...NO_CC }, 'hair'),
-  };
-  _mats.matte = _mats.fabric; _mats.gloss = _mats.paint; // older names
-  return _mats;
+// ---------- the module, with all that in it (kern/folk/body.h Files, cloth.h Helmets: addresses and counts as they lie there)
+let E = null, IN = 0, WORDS = null; const NAMES = {};
+const put = (A) => putIn(E, A), text = (L) => put(new TextEncoder().encode(L.join('\n') + '\n\0'));
+function bodyIn([meta, bin], tb) {
+  const n = meta.verts, ni = meta.tris * 3, jn = meta.jointVerts, B = meta.bones, J = Object.keys(meta.joints), at = new Map(J.map((k, i) => [k, i])), no = new Map(B.map((b, i) => [b.name, i])), off = [0]; for (const k of J) off.push(off.at(-1) + meta.joints[k].length); let o = 0; const cut = (T, m) => { const p = put(new T(bin, o, m)); o += m * T.BYTES_PER_ELEMENT; return p; }, ints = (L) => put(Int32Array.from(L));
+  const pos = cut(Float32Array, n * 3), ix = cut(Uint16Array, ni), bi = cut(Uint8Array, n * 4), bw = cut(Uint8Array, n * 4), eye = cut(Uint8Array, n); o = (o + 3) & ~3; const T = tb ? meta.targets : [];
+  E.fkFiles(ints([n, ni, B.length, jn, T.length, pos, cut(Float32Array, jn * 3), ix, bi, bw, eye, tb ? put(new Int8Array(tb[0])) : 0, text(B.map((b) => b.name)), text(T.map((t) => t.name)), ints(B.map((b) => no.get(b.parent) ?? -1)), ints(B.map((b) => at.get(b.hj))), ints(B.map((b) => at.get(b.tj))), ints(off), ints(J.flatMap((k) => meta.joints[k])), put(Float64Array.from(T, (t) => t.scale))]));
 }
+const SLOTS = ['fabric', 'skin', 'paint', 'glass', 'rubber', 'metal', 'hair', 'tint', 'gold']; // (cloth.h's materials)
+function helmetsIn([meta, bin]) { // (positions stored as 16-bit fractions of posScale)
+  const nv = meta.verts, q = new Int16Array(bin, 0, nv * 3), io = (nv * 9 + 3) & ~3, role = { shell: 0, accent: 1, visor: 2 }, H = ['road', 'mx', 'space'].map((k) => meta.helmets[k]), at = [0], P = []; for (const h of H) { for (const p of h.parts) P.push(role[p.role] ?? 3, SLOTS.indexOf(p.slot), p.v0, p.nv, p.i0, p.ni); at.push(P.length / 6); }
+  const a = [Float32Array.from(q, (v) => (v / 32767) * meta.posScale), new Uint8Array(bin, nv * 6, nv * 3), new Uint16Array(bin, io, meta.indices), Int32Array.from(P)].map(put), R = H[2].ring, b = new ArrayBuffer(32 + 13 * 8); new Int32Array(b, 0, 8).set([...a, ...at]); new Float64Array(b, 32).set([...H[0].eye, ...H[1].eye, ...R.c, ...R.n, R.r]); E.fkHelmets(put(new Uint8Array(b)));
+}
+const names = (k) => { const a = E.fkNames(k) >>> 0, b = new Uint8Array(E.memory.buffer); let e = a; while (b[e]) e++; return new TextDecoder().decode(b.slice(a, e)).trim().split(' '); };
+export function folk() {
+  if (E) return E; const on = KMOD.on; KMOD.on = true; try { E = guest('folk', WASM, { ids: IDS.take }, works()); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
+  if (works.shaken) for (const k in E) if (typeof E[k] === 'function') { const f = E[k]; E[k] = (...a) => { const r = f(...a); E.memory.grow(0); return r; }; }
+  if (BODY) bodyIn(BODY, TARGETS); if (HELMETS) helmetsIn(HELMETS); const g = GAIT?.[0], p = put(gaitOf(g)); E.fkGait(p, g ? g.n : 1); E.hfree(p); IN = E.halloc(32 * 8) >>> 0; NAMES.word = names(0); NAMES.outfit = names(1); take(); return E;
+}
+const doubles = (p, n) => new Float64Array(E.memory.buffer, p >>> 0, n), lay = (A) => { const p = E.aalloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
+// numbers another module has: where they are, where they lie in this one's memory too (a browser), else copied (Node)
+const from = (O, T, p, n) => (O.memory.buffer === E.memory.buffer ? p : lay(new T(O.memory.buffer, p >>> 0, n).slice()));
 
-// The astronaut's bubble helmet: clear glass like a canopy's (faint where you look straight through, mirror-like at
-// grazing angles; premultiplied, so reflections add on top instead of fading with the low opacity). Added to the shared
-// materials as the 'clear' slot the first time a bubble is built.
-function clearMaterial() {
-  const mats = crewMaterials(); if (mats.clear) return mats.clear;
-  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.06, clearcoat: 1, clearcoatRoughness: 0.02,
-    envMapIntensity: 1.5, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  setLook(m, 'crew-clear', [FOG]);
-  m.name = 'crew_clear';
-  return (mats.clear = m);
+// ---------- postures found already: [two words of their key as hex, their numbers]
+const LS = 'skywright.postures'; let kept = 0, wide = 0;
+const rows = () => { const [n, , z, at] = doubles(folk().fkKept(), 4), out = []; wide = z / 8 - 2; for (let i = 0; i < n; i++) { const p = at + i * z, k = new BigUint64Array(E.memory.buffer, p, 2); out.push([k[0].toString(16) + '-' + k[1].toString(16), Array.from(new Float64Array(E.memory.buffer, p + 16, wide), (v) => (v === v ? v : null))]); } return out; };
+export const solvedPostures = () => ({ list: rows() }); // (for the bake)
+function take() {
+  if (SOLVER === 'dev') return; const z = doubles(E.fkKept(), 3)[2], give = (s) => { if (s?.solver !== SOLVER) return; for (const [k, v] of s.list || []) { if (v.length !== z / 8 - 2) continue; E.areset(); const b = new ArrayBuffer(z); new BigUint64Array(b, 0, 2).set(k.split('-').map((h) => BigInt('0x' + h))); new Float64Array(b, 16).set(v.map((x) => x ?? NaN)); E.fkKeep(lay(new Uint8Array(b))); } };
+  try { give(JSON.parse(localStorage.getItem(LS))); } catch { /* storage unavailable */ } give(FOUND);
 }
-// The gold film's colour: a layer that multiplies whatever is behind it (the face, the sky) by its colour, drawn before
-// the bubble's reflections. Not fogged (a multiply toward fog colour would darken it at range). The 'gold' slot.
-function goldFilmMaterial() {
-  const mats = crewMaterials(); if (mats.gold) return mats.gold;
-  return (mats.gold = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false,
-    blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, name: 'crew_gold' }));
-}
-// The astronaut's gold sun visor: the same premultiplied glass, but metallic gold (reflections come back gold); with
-// the 'gold' film under it the face shows through dimmed and warm. Front faces only, so from inside (the astronaut's
-// own view) it isn't drawn. The 'tint' slot.
-function tintMaterial() {
-  const mats = crewMaterials(); if (mats.tint) return mats.tint;
-  const m = clearMaterial().clone(); Object.assign(m, { roughness: 0.04, metalness: 0.95, opacity: 0.25, envMapIntensity: 2.2 });
-  setLook(m, 'crew-tint', [FOG]); m.name = 'crew_tint';
-  return (mats.tint = m);
-}
+function keep() { if (SOLVER === 'dev') return; const n = doubles(E.fkKept(), 2)[1]; if (n === kept) return; kept = n; try { localStorage.setItem(LS, JSON.stringify({ solver: SOLVER, list: rows().slice(-90) })); } catch { /* full or unavailable */ } }
+// While the hangar builds a vehicle again after an edit: whoever still fits their seat as well as before stays as they sit (folk/folk.h REFIT)
+export const setRefit = (on) => { folk().fkRefit(on ? 1 : 0); };
 
-// ---------- outfits ----------
-// colours: suit, suit2 (vest / trousers), trim (stripes, harness), glove, boot, skin, hair, helmet, helmet2, visor
-const SKIN = [0xe0ac8a, 0xb07a55, 0x7a4b32, 0xf0c8a8];
-const HAIR = [0x2b1d14, 0x4a3020, 0x111111, 0x8a6a3a];
-export const OUTFITS = {
-  jet: { head: 'helmet', mask: true, visor: 0x8a6a1e, helmet: 0xdfe2e4, helmet2: 0x4d5560, suit: 0x56603f, suit2: 0x3e4531, trim: 0x2a2c2e, glove: 0x3b2e25, boot: 0x1a1a1a, harness: true },
-  space: { head: 'bubble', visor: 0xb08a2a, helmet: 0xf2f2ee, helmet2: 0xc8102e, suit: 0xe9e9e4, suit2: 0xd4d4ce, trim: 0x8a9099, glove: 0xf0f0ea, boot: 0xe2e2dc, harness: false, ring: true, bulk: 0.024, gloveT: 0.004 }, // (bulk: the pressure suit's stand-off from the body; gloveT: the glove's thickness)
-  light: { head: 'headset', glasses: true, suit: 0x2f5d8a, suit2: 0xb9a57d, trim: 0x2a2c2e, glove: null, boot: 0x3b2a1e, cups: 0x26282b },
-  warbird: { head: 'leather', suit: 0x6b4a2e, suit2: 0x5a5f45, trim: 0xd8d2c2, glove: 0x4a3322, boot: 0x2a1d14, harness: true },
-  racer: { head: 'helmet', mask: false, visor: 0x1b2127, helmet: 0xf2b705, helmet2: 0x15161a, suit: 0xf2f2ee, suit2: 0xc8102e, trim: 0x15161a, glove: 0x15161a, boot: 0x15161a, harness: true },
-  heli: { head: 'helmet', mic: true, visor: 0x14191e, helmet: 0xf2f2ee, helmet2: 0xc8102e, suit: 0xd9531c, suit2: 0x3d3f44, trim: 0xd9dcdf, glove: 0x1d1e20, boot: 0x1a1a1a, stripes: true, harness: true },
-  medic: { head: 'helmet', mic: true, visor: 0x14191e, helmet: 0xf2f2ee, helmet2: 0x2e7d32, suit: 0x2e7d32, suit2: 0x2b2d31, trim: 0xd9dcdf, glove: 0x1d1e20, boot: 0x1a1a1a, stripes: true, harness: true },
-  driver: { head: 'fullface', visor: 0x101418, helmet: 0xe8601c, helmet2: 0x15161a, suit: 0xc8102e, suit2: 0x15161a, trim: 0xf2f2ee, glove: 0x15161a, boot: 0x15161a, harness: true, stripes: true },
-  // motorbike riders: a motocross kit (jersey, goggles under a peaked helmet, big boots) and road-racing leathers
-  mx: { head: 'fullface', peak: true, visor: 0xd9761c, helmet: 0xf2f2ee, helmet2: 0xe8601c, suit: 0xe8601c, suit2: 0x2b2d31, trim: 0xf2f2ee, glove: 0x15161a, boot: 0xf2f2ee, stripes: true, bigBoots: true },
-  sport: { head: 'fullface', visor: 0x1b2127, helmet: 0xf2f2ee, helmet2: 0x1d4e89, suit: 0x1d4e89, suit2: 0xf2f2ee, trim: 0xc8102e, glove: 0x15161a, boot: 0x15161a, stripes: true, hump: true },
-  // boats: a cap, sunglasses and an orange life jacket over a T-shirt and shorts-coloured trousers
-  boat: { head: 'cap', glasses: true, vest: 0xf26a1b, suit: 0x2f5d8a, suit2: 0x6f7f8f, trim: 0x15161a, glove: null, boot: 0x7a4a2c, cap: 0xf2f2ee, tee: true, shorts: true }, // T-shirt and shorts under the life jacket
-  airline: { head: 'headset', shirt: true, suit: 0xf2f2f0, suit2: 0x1b2433, trim: 0x15161a, glove: null, boot: 0x111111, cups: 0x26282b, epaulettes: 0xd4a82a },
-};
-
-// ---------- the rig ----------
-// Bones (flat, all children of the rig root; transforms in rig space)
-const B = { hips: 0, spine: 1, head: 2, uArmR: 3, fArmR: 4, uArmL: 5, fArmL: 6, thighR: 7, shinR: 8, thighL: 9, shinL: 10, ctlA: 11, ctlB: 12, pedR: 13, pedL: 14, ctlC: 15, handR: 16, handL: 17 };
-export const BONES = Object.freeze({ ...B }); // (the rig's bones, for tools/people/crowd.mjs)
-const NB = 18;
-// ---------- riders ('bars' seats): the vehicle's geometry round the rider (rig space; see rideGeometry) ----------
-// Bodywork is given as superLoft sections { z, hw, top, bot, n, cx? } (z ascending, linear between sections), the way
-// the vehicle lofts it. loftAt: the section at z (null outside the loft).
-function loftAt(secs, z) {
-  if (!secs?.length || z < secs[0].z || z > secs.at(-1).z) return null;
-  let i = 0; while (i < secs.length - 2 && z > secs[i + 1].z) i++;
-  const a = secs[i], b = secs[i + 1] || a, t = b.z > a.z ? (z - a.z) / (b.z - a.z) : 0, L = (k, d = 0) => (a[k] ?? d) + ((b[k] ?? d) - (a[k] ?? d)) * t;
-  return { hw: L('hw'), top: L('top'), bot: L('bot'), n: L('n', 3), cx: L('cx') };
-}
-// A gloved hand grips as a hand whose palm and fingers are thicker by the glove: its fingers wrap a bar that much thicker (body.js
-// curls them round rig.grips), so the glove's surface, not the skin under it, is what meets the bar.
-const gloved = (rig) => { const { R, L } = rig.grips, t = rig.o.gloveT || 0; return { R: { r: R.r + t }, L: { r: L.r + t } }; };
-
-// ---------- a figure's geometry ----------
-// Everything it's made of, on its rig at rest: the people's mesh posed (body.js), then the figure built on it in one go (kern/cloth.h). -> { material: geometry }
-const HEADS = { helmet: 1, bubble: 4, headset: 5, bare: 6, cap: 7, leather: 8 }, CTLS = { stick: 1, cyclic: 2, yoke: 3, wheel: 4 }; // (cloth.h H_, C_; a full-face helmet: 2, a motocross one: 3)
-const lips = new WeakMap(); // (a body: how much of each point the mouth's muscle carries)
-function lipsOf(S) { let A = lips.get(S); if (!A) { const is = S.bones.map((b) => LIP_BONES.test(b.name)); lips.set(S, (A = new Float32Array(S.n))); for (let i = 0; i < S.n * 4; i++) if (is[S.bi[i]]) A[i >> 2] += S.bw[i] / 255; } return A; }
-function figureGeometry(rig) {
-  const o = rig.o, D = rig.D, C = rig.C, S = rig.body, seat = rig.ctl !== 'bars' ? rig.opts.seat : null, sp = rig.spine, flat = (L) => L.flatMap((v) => v.toArray());
-  const n = { p: flat(rig.p), q: flat(rig.q), upper: D.upper, fore: D.fore, thigh: D.thigh, shin: D.shin, spine: D.spine, shoulderUp: D.shoulderUp, bent: !!sp, standing: !!rig.standing, floor: rig.floorY != null || rig.ctl === 'bars',
-    head: o.head === 'fullface' ? (o.peak ? 3 : 2) : HEADS[o.head] || 0, skin: SKIN[rig.seed % SKIN.length], hair: HAIR[(rig.seed * 7 + 1) % HAIR.length], mask: o.mask === true, bulk: o.bulk || 0, gloveT: o.gloveT || 0, ctl: CTLS[rig.ctl] || 0, f16: C?.grips === 'f16', nSpokes: 0 };
-  for (const k of ['suit', 'suit2', 'trim', 'glove', 'boot', 'helmet', 'helmet2', 'visor', 'cups', 'cap', 'vest', 'epaulettes']) n[k] = o[k] ?? null;
-  for (const k of ['harness', 'mic', 'glasses', 'stripes', 'tee', 'shorts', 'shirt', 'bigBoots', 'hump']) n[k] = !!o[k];
-  if (sp) Object.assign(n, { shR: sp.sh.R, shL: sp.sh.L, neck: sp.neck });
-  if (rig.seatY != null) n.seatY = rig.seatY; n.back = !!seat; if (seat) Object.assign(n, { panTop: seat.panTop, backZ: seat.backZ, tilt: seat.tilt, backTop: seat.backTop });
-  if (n.ctl) { for (const k of ['stickLen', 'thrLen', 'collLen', 'colLen', 'yokeR', 'wheelR']) if (C[k] != null) n[k] = C[k]; if (C.thrBase) n.thrBase = C.thrBase; n.qr = !!C.qr; if (n.ctl === 4) Object.assign(n, { nSpokes: C.spokes.length, spokes: C.spokes, colTilt: C.tilt, colOut: rig.v.colZ }); }
-  n.toeBrakes = !!C?.toeBrakes; let BP = null;
-  if (S) {
-    BP = poseBody({ p: rig.p, q: rig.q, B, DIM: D, grips: gloved(rig), spine: sp, body: S, footFlat: rig.floorY != null, feet: !!rig.standing }, { seat: rig.standing ? null : rig.ctl === 'bars' ? { y: rig.rideSeatY ?? -0.08, back: null, over: rig.opts.ride ? (x, z) => { const sc = loftAt(rig.opts.ride.saddle, z); return !!sc && Math.abs(x - (sc.cx || 0)) < sc.hw; } : null } : rig.seatY != null ? { y: rig.seatY - 0.012, back: null } : { y: -0.09, back: 0.125 } });
-    const J = (k) => S.bones[S.byName[k]].h.clone().multiplyScalar(1.07); Object.assign(n, { hc: BP.head.centre, hr: BP.head.radii, jHipR: J('upperleg01.R'), jHipL: J('upperleg01.L'), jNeck: J('neck01'), jArm: J('upperarm01.R'), jFootR: J('foot.R'), jFootL: J('foot.L') });
+// ---------- someone. root: a group that goes where their seat, or their feet, are
+const CTL = ['none', 'stick', 'cyclic', 'yoke', 'wheel', 'bars'], ASK = { eye: 0, g: 3, now: 6, floor: 9, top: 10, seatZ: 11, seatY: 12, kind: 13, ctl: 14, seed: 15, thigh: 16, shin: 17, tris: 18, verts: 19, evals: 20, fore: 21 }, N_ASK = 22;
+const gone = new FinalizationRegistry((p) => E.fkFree(p));
+export class Crew {
+  constructor(p) {
+    this.p = p >>> 0; this.root = new THREE.Group(); this.root.name = 'crew'; this.root.userData.crew = this; gone.register(this, this.p, this); const a = this.ask(); keep();
+    this.kind = NAMES.word[a[ASK.kind]]; this.ctl = CTL[a[ASK.ctl]]; this.seed = a[ASK.seed]; this.eye = V().fromArray(a, ASK.eye); /* (between the eyes, sat still, the head straight) */ this.floorY = a[ASK.floor] === a[ASK.floor] ? a[ASK.floor] : null; /* (the soles' height; null: on pedals or pegs) */ this.top = a[ASK.top]; this.slid = [a[ASK.seatZ], a[ASK.seatY]]; this.legs = [a[ASK.thigh], a[ASK.shin]]; this.fore = a[ASK.fore]; this.posed = false; /* (posed: whether its last step moved it) */
   }
-  const out = {}; for (const [k, m] of Object.entries(dress(n, BP, S && lipsOf(S)))) {
-    const g = (out[k] = new THREE.BufferGeometry()); g.setAttribute('position', new THREE.BufferAttribute(m.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.N, 3)); g.setAttribute('color', new THREE.BufferAttribute(m.C, 3)); g.setAttribute('skinIndex', new THREE.BufferAttribute(m.B, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(m.W, 4)); g.setIndex(new THREE.BufferAttribute(m.ix, 1));
+  // whoever sits in the seat whose row lies at p in the works (O: that module; kern/build/seats.h sitterAt), n numbers of it
+  static seated(O, p, n, words) { folk(); if (WORDS !== words) { WORDS = words; const at = new Map(NAMES.word.map((w, i) => [w, i])); E.areset(); E.fkWords(lay(Int32Array.from(words, (w) => at.get(w) ?? -1)), words.length); } E.areset(); return new Crew(E.fkSeat(from(O, Float64Array, p, n))); }
+  // or by what they wear and hold. over: { colours, headgear } other than their outfit's (outfit.h OUTFITSET), or another's (their .outfit)
+  static of(kind = 'light', ctl = 'none', { seed = 0, over = null, stand = false } = {}) {
+    folk(); E.areset(); const k = NAMES.word.indexOf(kind), o = over && Float64Array.from(NAMES.outfit, (w) => (over[w] === undefined ? NaN : over[w] === null ? -1 : w === 'head' && typeof over[w] === 'string' ? HEADS[over[w]] : +over[w])); return new Crew(E.fkNew(k, CTL.indexOf(ctl), seed, o ? lay(o) : 0, stand ? 1 : 0, 0));
   }
-  if (out.tint) { tintMaterial(); goldFilmMaterial(); }
-  return out;
-}
-
-// Where the figure looks from (rig space, rest pose, head straight): just behind the eyes on the head bone.
-function eyePoint(rig) {
-  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride, stand: rig.opts.stand, eye: true }); // (posed at rest)
-  return V(0, 0.155, -0.075).applyQuaternion(r.q[B.head]).add(r.p[B.head]);
-}
-
-const geoCache = new Map();
-// outfit: OUTFITS key or object; ctl: 'stick' | 'cyclic' | 'yoke' | 'wheel' | 'none'; seed picks skin/hair tones
-// A seat (or helm) measured again from a vehicle that changed elsewhere comes out a hair different: moving an engine 1 cm
-// in the hangar shifts a point of the cockpit tub's outline by 0.1 mm through the skin blend. Each is a new key for the
-// posture solve and the figure's geometry (both cached by it), so every hangar step re-solved the pilot from scratch
-// (~0.4 s of a ~0.7 s step). One within NEAR of a seat already seen (same shape, every number within NEAR: metres,
-// radians) is taken as that seat, so it hits both caches. Compared with the seats as first seen, so steps can't drift.
-const NEAR = 0.002, seen = new Map();
-function nearSeat(v) {
-  if (!v) return v;
-  const nums = [], sig = JSON.stringify(v, (k, x) => (typeof x === 'number' ? (nums.push(x), 0) : x)), list = seen.get(sig);
-  if (list) { const hit = list.find((e) => e.nums.every((x, i) => Math.abs(x - nums[i]) <= NEAR)); if (hit) return hit.v; }
-  else seen.set(sig, []);
-  const l = seen.get(sig); l.push({ nums, v }); if (l.length > 16) l.shift();
-  if (seen.size > 64) seen.delete(seen.keys().next().value);
-  return v;
-}
-// recolor (optional): (slot, geometry) -> geometry: the cached figure's geometry recoloured for this one (crowd.js: a
-// knocked-over person in their own clothes, from one figure built ahead)
-export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, pegs = null, groundY, seat = null, helm = null, ride = null, stand = false, recolor = null } = {}) {
-  seat = nearSeat(seat); helm = nearSeat(helm);
-  const outfit = { ...(OUTFITS[outfitKey] || OUTFITS.light), ...(colors || {}) };
-  const rig = new Rig(outfitKey, stand ? 'none' : ctl, outfit, seed, stand ? { stand: true } : { pegs, groundY, seat, helm, ride });
-  const key = outfitKey + '|' + ctl + '|' + (seed % 4) + '|' + JSON.stringify(colors || 0) + (pegs ? '|' + JSON.stringify(pegs.map((v) => v.toArray().map((x) => +x.toFixed(3)))) : '') + (seat ? '|' + JSON.stringify(seat) : '') + (helm ? '|' + JSON.stringify(helm) : '') + (ride ? '|' + JSON.stringify(ride) : '') + (stand ? '|stand' : '');
-  if (!geoCache.has(key)) geoCache.set(key, figureGeometry(rig));
-  const geos = recolor ? Object.fromEntries(Object.entries(geoCache.get(key)).map(([k, g]) => [k, g && recolor(k, g)])) : geoCache.get(key), mats = crewMaterials();
-  const root = new THREE.Group(); root.name = 'crew';
-  const bones = []; for (let i = 0; i < NB; i++) { const b = new THREE.Bone(); b.position.copy(rig.p[i]); b.quaternion.copy(rig.q[i]); root.add(b); bones.push(b); }
-  root.updateMatrixWorld(true);
-  const skel = new THREE.Skeleton(bones);
-  for (const [k, g] of Object.entries(geos)) {
-    if (!g) continue;
-    const m = new THREE.SkinnedMesh(g, mats[k] || mats.fabric); m.userData.near = true; m.userData.crew = true; m.userData.cosmetic = true; m.castShadow = k !== 'clear' && k !== 'tint' && k !== 'gold'; if (k === 'gold') m.renderOrder = 1; if (k === 'tint') m.renderOrder = 2; m.receiveShadow = true; // (clear glass casts no shadow)
-    m.frustumCulled = false; // (skinned bounds would otherwise need a refresh as the pose changes; a figure is 50k-200k triangles up close, a few thousand at a distance: crewLod.js)
-    root.add(m); m.bind(skel, new THREE.Matrix4());
+  get coats() { return E.fkCoats(this.p); } // (which of the renderer's materials: 1 cloth, skin and the rest, 2 glasses and visors, 4 a gold film, 8 a clear bubble)
+  get outfit() { const a = doubles(E.fkWorn(this.p), NAMES.outfit.length); return Object.fromEntries(NAMES.outfit.map((w, i) => [w, a[i]])); }
+  ask() { return doubles(E.fkAsk(this.p), N_ASK).slice(); }
+  // how far the g has swung the eyes (rig space, from where they rest): the torso's swing about the hips, not the head turning to look
+  gEye(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), ASK.g); }
+  // where the eyes are now: a rider bends over the tank and leans into turns
+  eyeNow(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), ASK.now); }
+  // first person: the head and torso, and all they wear, aren't there to see: the camera is in the head. Hands, legs and what they hold stay
+  firstPerson(on) { E.fkBlind(this.p, on ? 1 : 0); }
+  // a frame in the seat. c: { pitch, roll, yaw, throttle, steer } (stick back = +pitch, right = +roll and +yaw), gf: the specific force in the rig's frame, in g; a rider's lean, tuck, foot, bikeLean, shift
+  // (its weight: + back, - forward) and hands: where the fork has its grips now, [left, right], null: broken off; coarse: without the arms' search -> still moving
+  step(c, dt, coarse = false) {
+    const i = doubles(IN, 23), h = c.hands, g = c.gf; i[0] = c.pitch || 0; i[1] = c.roll || 0; i[2] = c.yaw || 0; i[3] = c.throttle ?? 0.4; i[4] = c.steer || 0; i[5] = c.lean || 0; i[6] = c.tuck || 0; i[7] = c.foot || 0; i[8] = c.bikeLean || 0; i[9] = c.shift || 0; i[10] = g ? 1 : 0; if (g) { i[11] = g.x; i[12] = g.y; i[13] = g.z; }
+    i[14] = h ? 1 : 0; if (h) for (let k = 0; k < 2; k++) { const a = h[k]; i[15 + k] = a ? 1 : 0; if (a) { i[17 + k * 3] = a.x; i[18 + k * 3] = a.y; i[19 + k * 3] = a.z; } } const r = E.fkStep(this.p, IN, dt || 0, coarse ? 1 : 0); this.posed = !!(r & 2); return !!(r & 1);
   }
-  root.userData.crewRig = {
-    rig, root,
-    eye: eyePoint(rig), // rig space: between the eyes, head straight (cockpit view, stations.js)
-    // where the eyes are now (rig space): a motorbike rider bends over the tank and leans into turns (stations.js)
-    // how far the g has swung the eyes (rig space, from the settled pose): the torso's swing about the hips only, not the
-    // head turning to look; a seated crew's cockpit view moves by this (stations.js)
-    gEye(out = V()) { const w = rig.swing; out.copy(this.eye).sub(w.at).applyQuaternion(w.q).add(w.at); return out.sub(this.eye); },
-    eyeNow(out = V()) { return out.set(0, 0.155, -0.075).applyQuaternion(rig.q[B.head]).add(rig.p[B.head]); },
-    // first person: the head and torso (with whatever they wear) shrink to nothing so the camera in the head sees out;
-    // hands, arms, legs and the controls stay
-    firstPerson(on) { const k = on ? 1e-4 : 1; for (const i of [B.head, B.spine]) bones[i].scale.setScalar(k); },
-    // on foot (stand): the sole's height in rig space standing still, and a step of the gait (Rig.standFrame's s)
-    floorY: rig.floorY,
-    stride: (sp) => rig.strideAt(sp), // (rig units: a whole stride's length at this speed)
-    // the bones straight from positions and rotations (rig space): ragdoll.js drives the figure this way
-    setBones(P, Q) { for (let i = 0; i < NB; i++) { bones[i].position.copy(P[i]); bones[i].quaternion.copy(Q[i]); } },
-    walk(g) { if (!rig.standing) return; rig.walk(g); for (let i = 0; i < NB; i++) { bones[i].position.copy(rig.p[i]); bones[i].quaternion.copy(rig.q[i]); } },
-    // a frame of it (crewK.js Rig.step says what c holds); returns true while still moving
-    update(c, dt) { const r = rig.step(c, dt); if (r & 2) for (let i = 0; i < NB; i++) { bones[i].position.copy(rig.p[i]); bones[i].quaternion.copy(rig.q[i]); } return !!(r & 1); },
-  };
-  return root;
+  // on foot, a moment of the gait: { phase (0..1 round one stride: the right foot planted at 0, the left at 0.5), speed (m/s), look (the head's turn), lean (into a turn), air (0..1: off the ground, legs tucked), sit (0..1: on a bench) }
+  walk(s) { E.fkWalk(this.p, s.phase || 0, s.speed || 0, s.air || 0, s.lean || 0, s.sit || 0, s.look || 0); }
+  stride(speed) { return E.fkStride(this.p, speed); } // (a whole stride's length at a speed, in the rig's units: the walker moves the phase on by distance / stride)
+  // its bones in rig space, where they lie: 18 places, then 18 turns; written by whoever drives it another way (ragdoll.js), then moved()
+  get bones() { return doubles(E.fkBones(this.p), NB * 7); }
+  moved() { E.fkMoved(this.p); }
+  get posture() { return doubles(E.fkPosture(this.p), 47); } // (rig.h Rig, from its posture on: tests)
+  // someone else's clothes, skin and hair on the marks it was made in (0xrrggbb: crowd.js)
+  wears(shirt, trousers, skin, hair) { E.fkWears(this.p, shirt, trousers, skin, hair); }
+  // its triangles at a level (0 all, 4 the fewest), by the matrix M: 9 numbers each
+  triangles(level, M) { E.areset(); const n = E.aalloc(8) >>> 0, p = E.fkTris(this.p, level, lay(Float64Array.from(M.elements)), n) >>> 0; return new Float32Array(E.memory.buffer, p, new Int32Array(E.memory.buffer, n, 1)[0] * 9).slice(); }
+  // what a ray in M's space meets of it first: { t, normal }, or null
+  ray(M, o, d) { E.areset(); const a = doubles(E.fkRay(this.p, lay(Float64Array.from(M.elements)), lay(Float64Array.of(o.x, o.y, o.z)), lay(Float64Array.of(d.x, d.y, d.z))), 4); return a[0] > 0 ? { t: a[0], normal: V(a[1], a[2], a[3]) } : null; }
+  // its body alone, no clothes on, as its bones are now: { pos, part (kern/folk/body.h S_), along, eye, index, head (its middle, on its bone) } (tools/people/crowd.mjs)
+  bare() { E.areset(); const p = E.fkBare(this.p) >>> 0, w = new Uint32Array(E.memory.buffer, p, 7).slice(), [n, ni] = w.slice(5), B = E.memory.buffer; return { pos: new Float32Array(B, w[0], n * 3).slice(), part: new Uint8Array(B, w[1], n).slice(), along: new Float32Array(B, w[2], n).slice(), eye: new Uint8Array(B, w[3], n).slice(), index: new Uint32Array(B, w[4], ni).slice(), head: V(...new Float64Array(B, p + 32, 3)) }; }
+  // for its cabin's light (shop.js light), by M (the vehicle from its rig), where O can read it: kern/build/cabinlit.h Worn's numbers, and its bones' places. There till this module's room is next given back
+  lent(O, M) {
+    const at = E.fkLent(this.p, lay(Float64Array.from(M))) >>> 0, w = new Uint32Array(E.memory.buffer, at, 9).slice(), [n, ni, nb] = w.slice(6), same = O.memory.buffer === E.memory.buffer;
+    const to = (T, p, m) => { if (same) return p; const A = new T(E.memory.buffer, p, m).slice(), q = O.aalloc(A.byteLength + 8) >>> 0; new T(O.memory.buffer, q, m).set(A); return q; };
+    return { at: [to(Float32Array, w[0], n * 3), to(Float32Array, w[1], n * 3), to(Uint32Array, w[2], ni), to(Uint16Array, w[3], n * 4), to(Float32Array, w[4], n * 4)], n, ni, nb, bones: new Float64Array(E.memory.buffer, w[5], nb * 3).slice() };
+  }
+  lit(O, L, S) { const n = this.ask()[ASK.verts]; E.areset(); E.fkLit(this.p, from(O, Uint16Array, L, n * 4), from(O, Int8Array, S, n * 4)); }
+  hits() { const a = doubles(E.fkHits(this.p), 6); return { legs: a[0], torso: a[1], arms: a[2], head: a[3], held: [a[4], a[5]] }; } // (how deep a rider is in the bodywork, how far onto its grip each hand is: tools/test/riders.js)
+  get evals() { return this.ask()[ASK.evals]; }
+  end() { if (!this.p) return; gone.unregister(this); E.fkFree(this.p); this.p = 0; this.root.removeFromParent(); }
 }
+const HEADS = { none: 0, helmet: 1, bubble: 4, headset: 5, bare: 6, cap: 7, leather: 8 }; // (cloth.h H_)
 
-
+// ---------- a layer of them on the screen (kern/folk/show.h, src/gfx/layers/people.js). list: [{ crew, on, all }], shown where their roots are
+export class Shown {
+  constructor() { this.E = folk(); this.p = E.fkShow() >>> 0; }
+  frame(list, eye, px, most, sun, baked) {
+    const n = list.length, D = doubles(n ? E.fkHere(this.p, n) : 0, n * 19); list.forEach(({ crew, on, all }, i) => { const o = i * 19; D[o] = crew.p; D[o + 1] = on ? 1 : 0; D[o + 2] = all ? 1 : 0; D.set(crew.root.matrixWorld.elements, o + 3); });
+    return doubles(E.fkFrame(this.p, n, eye.x, eye.y, eye.z, px, most, sun.x, sun.y, sun.z, baked), 3).slice();
+  }
+  free() { if (this.p) E.fkHide(this.p); this.p = 0; }
+}

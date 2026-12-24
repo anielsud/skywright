@@ -3,9 +3,9 @@
 // past a set's end, a record of the wrong length. ctx: what a layer's Pen (src/gfx/pen.js) needs of the page.
 import { PARAM_WORDS } from '../../src/gfx/gfx.js';
 import { MATS, paramsOf } from '../../src/gfx/matNames.js';
-const NAME = { 0x0101: 'mesh', 0x0110: 'tex', 0x0130: 'mi', 0x0140: 'draw', 0x0150: 'set', 0x0170: 'target', 0x0180: 'view' };
+const NAME = { 0x0101: 'mesh', 0x0110: 'tex', 0x0130: 'mi', 0x0140: 'draw', 0x0150: 'set', 0x0170: 'target', 0x0180: 'view', 0x0160: 'skin' };
 export class TapeCore {
-  constructor() { this.mesh = new Map(); this.tex = new Map(); this.mi = new Map(); this.draw = new Map(); this.set = new Map(); this.target = new Map(); this.view = new Map(); this.bad = []; this.given = new Set(); this.records = 0; this.words = 0; }
+  constructor() { this.mesh = new Map(); this.tex = new Map(); this.mi = new Map(); this.draw = new Map(); this.set = new Map(); this.target = new Map(); this.view = new Map(); this.skin = new Map(); this.bad = []; this.given = new Set(); this.records = 0; this.words = 0; }
   // something the page made: its id
   give(kind, id, o = {}) { this[kind].set(id, o); this.given.add(kind + id); return id; }
   ctx(def = { order: 5, bits: 1 }, casts = false) { return { def, casts, gfx: { sent: { drawables: 0, meshes: 0, textures: 0, sets: 0, mis: 0, meshBytes: 0, texBytes: 0, instBytes: 0 }, records: (mem, at, words, count) => this.apply(mem, at, words, count) } }; }
@@ -16,7 +16,7 @@ export class TapeCore {
   make(kind, id, o) { if (!id || this[kind].has(id)) this.no(`${kind} ${id} made twice`); this[kind].set(id, o); return o; }
   drop(kind, id) {
     if (!this.live(kind, id)) return; const used = (k, f) => { for (const [i, o] of this[k]) if (f(o)) this.no(`${kind} ${id} dropped while ${k} ${i} uses it`); }; if (this.given.has(kind + id)) this.no(`${kind} ${id} is the page's`);
-    if (kind === 'mesh') used('draw', (o) => o.mesh === id); if (kind === 'mi') used('draw', (o) => o.mi === id); if (kind === 'draw') used('set', (o) => o.draw === id); if (kind === 'tex') { used('mi', (o) => Object.values(o.tex).includes(id)); used('target', (o) => o.colour === id || o.depth === id); } if (kind === 'target') used('view', (o) => o.target === id);
+    if (kind === 'mesh') used('draw', (o) => o.mesh === id); if (kind === 'mi') used('draw', (o) => o.mi === id); if (kind === 'draw') used('set', (o) => o.draw === id); if (kind === 'tex') { used('mi', (o) => Object.values(o.tex).includes(id)); used('target', (o) => o.colour === id || o.depth === id); } if (kind === 'skin') used('draw', (o) => o.skin === id); if (kind === 'target') used('view', (o) => o.target === id);
     this[kind].delete(id);
   }
   // the texture an instance reads by a name, and how
@@ -43,6 +43,9 @@ export class TapeCore {
       else if (op === 0x0152) { const S = this.live('set', u[p]); if (S) { S.count = u[p + 1]; if (S.count > S.cap) this.no(`set ${u[p]}: ${S.count} of ${S.cap}`); } used = 2; }
       else if (op === 0x0154) { const S = this.live('set', u[p]); if (S) S.box = box(p + 1); used = 7; }
       else if (op === 0x0155) { const S = this.live('set', u[p]), nb = u[p + 1], d = data(4, nb * 32); if (S) { const w = new Uint32Array(d), g = new Float32Array(d); S.blocks = Array.from({ length: nb }, (_, b) => ({ first: w[b * 8], n: w[b * 8 + 1], box: [...g.subarray(b * 8 + 2, b * 8 + 8)] })); let end = 0; for (const b of S.blocks) { if (b.first < end || b.first + b.n > S.cap) this.no(`set ${u[p]}: a block at ${b.first}, ${b.n} long, after ${end}`); end = b.first + b.n; } } }
+      else if (op === 0x0160) { if (!(u[p + 1] >= 1 && u[p + 1] <= 256)) this.no(`a skin of ${u[p + 1]} bones`); this.make('skin', u[p], { n: u[p + 1], m: null, sent: 0 }); used = 2; }
+      else if (op === 0x0161) { const S = this.live('skin', u[p]), n = u[p + 2], d = new Float32Array(data(3, n * 64)); if (S) { if (u[p + 1] + n > S.n) this.no(`skin ${u[p]}: bones to ${u[p + 1] + n} of ${S.n}`); if (!d.every(Number.isFinite)) this.no(`skin ${u[p]}: a bone that isn't a number`); (S.m ||= new Float32Array(S.n * 16)).set(d, u[p + 1] * 16); S.sent++; } }
+      else if (op === 0x0163) { const D = this.live('draw', u[p]); this.live('skin', u[p + 1]); if (D) { D.skin = u[p + 1]; const M = this.mesh.get(D.mesh), has = (s) => M?.attrs.some((a) => a.slot === s); if (!has(5) || !has(6)) this.no(`draw ${u[p]}: a skin, and no bones in its mesh`); } used = 2; }
       else if (op === 0x0170) { this.live('tex', u[p + 1]); if (u[p + 2]) this.live('tex', u[p + 2]); this.make('target', u[p], { colour: u[p + 1], depth: u[p + 2] }); used = 6; }
       else if (op === 0x0180) { this.live('target', u[p + 2]); this.make('view', u[p], { target: u[p + 2], asked: 0 }); used = 4; }
       else if (op === 0x0182) { const V = this.live('view', u[p]); if (V) V.asked++; used = 2; }
@@ -54,7 +57,7 @@ export class TapeCore {
       else if (op === 0x0216) { const D = this.live('draw', u[p]), far = u[p + 1] & 4; if (D) D.within = { flags: u[p + 1], box: [...f.subarray(p + 2, p + 8)], far: far ? f[p + 8] : 0 }; used = far ? 9 : 8; }
       else if (op === 0x021c) { const D = this.live('draw', u[p]), k = u[p + 1], w = p + 4; used = 4 + k * 8; if (D) { D.parts = { near: f[p + 2], flags: u[p + 3] & 255, gap: u[p + 3] >>> 8, list: Array.from({ length: k }, (_, q) => ({ offset: u[w + q * 8], count: u[w + q * 8 + 1], box: [...f.subarray(w + q * 8 + 2, w + q * 8 + 8)] })) }; let end = D.from; for (const q of D.parts.list) { if (q.offset < end) this.no(`draw ${u[p]}: a piece at ${q.offset}, before ${end}`); end = q.offset + q.count; } if (D.count !== 0xffffffff && end > D.from + D.count) this.no(`draw ${u[p]}: its pieces end at ${end}`); } }
       else if (op === 0x0220) { this.live('view', flags); used = 1 + u[p] * 5; }
-      else if ([0x0103, 0x0112, 0x0134, 0x0141, 0x0153, 0x0171, 0x0181].includes(op)) { this.drop({ 0x0103: 'mesh', 0x0112: 'tex', 0x0134: 'mi', 0x0141: 'draw', 0x0153: 'set', 0x0171: 'target', 0x0181: 'view' }[op], u[p]); used = 1; }
+      else if ([0x0103, 0x0112, 0x0134, 0x0141, 0x0153, 0x0171, 0x0181, 0x0162].includes(op)) { this.drop({ 0x0103: 'mesh', 0x0112: 'tex', 0x0134: 'mi', 0x0141: 'draw', 0x0153: 'set', 0x0171: 'target', 0x0181: 'view', 0x0162: 'skin' }[op], u[p]); used = 1; }
       else this.no(`record ${op.toString(16)} isn't known here`);
       if (used !== size) this.no(`record ${op.toString(16)}: ${size} words, not ${used}`); k = p + size; n++;
     }

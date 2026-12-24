@@ -839,8 +839,8 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   post-processing"), so it does not apply to the Low view. Not implemented.
 - **Skinning** (`gfx/core/skin.inl`; proven by `gfx/test/skin.html`). A skin is one bone palette, a Filament
   `SkinningBuffer` of 1..256 bones, shared by every drawable of one skeleton. The game's crew are an 18-bone rig
-  per person (`crew.js`, `NB = 18`), merged into one opaque draw plus glass per person (`crewMerge.js`), 58k
-  triangles at full detail and 17k / 9k / 3.8k / 1.7k at their LODs (`crewLod.js`). `SKIN_BONES` writes a range
+  per person (`kern/folk/rig.h`), merged into one opaque draw plus glass per person (`kern/folk/show.h`), 58k
+  triangles at full detail and 17k / 9k / 3.8k / 1.7k at their LODs (`kern/folk/folk.h`). `SKIN_BONES` writes a range
   of the palette in the frame packet: f32 column-major **object-from-bind** transforms in the drawable's object
   space (three.js: `bindMatrixInverse · boneMatrixWorld · boneInverse`). `SKIN_ATTACH {drawable, skin}` skins a
   drawable (skin 0 unskins). It rebuilds the drawable's renderable, because Filament turns skinning on only when

@@ -10,7 +10,7 @@ import { lodRef } from './ref/paint.js';
 import { objects } from './objects.js';
 import { Built } from '../../src/built.js';
 
-export const nodeSuite = { files: ['src/simplifyK.js', 'src/simplified.js', 'src/meshSimplify.js', 'src/crewLod.js', 'kern/simplify.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/meshopt_simplifier.module.js', 'src/gfx/layers/vehicle.js', 'tools/test/ref/paint.js', 'tools/test/simplifyk.js'] };
+export const nodeSuite = { files: ['src/simplifyK.js', 'src/simplified.js', 'src/meshSimplify.js', 'kern/simplify.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/meshopt_simplifier.module.js', 'src/gfx/layers/vehicle.js', 'tools/test/ref/paint.js', 'tools/test/simplifyk.js'] };
 export function cases({ presets }) { return [{ id: 'odd shapes' }, ...presets.filter((d) => ['Kestrel', 'Dune Buggy', 'Jumbo', 'Dragonfly'].includes(d.name)).map((d) => ({ id: d.name, cost: 4 }))]; }
 const NONE = { get() {}, set() {} };
 const ASKS = [[3, [0.02, 0.02, 0.02], 0.004, []], [5, [0.05, 0.05, 0.05, 0.05, 0.05], 0.006, ['Permissive']], [6, [0.02, 0.02, 0.02, 0.1, 0.1, 0.1], 0.015, []]];

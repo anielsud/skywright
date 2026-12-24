@@ -3,5 +3,5 @@
 export const VERSION = '1.459.0';
 export const COMMIT = 'dev';
 export const BUILT = '';
-// a hash of the crew posture solver (kern/crew.h, src/crewK.js, src/crew.js, src/body.js, assets/people/): solved postures stay valid until it changes
+// a hash of the crew posture solver (kern/folk.cpp, kern/folk/, kern/vec.h, assets/people/): solved postures stay valid until it changes
 export const SOLVER = 'dev';

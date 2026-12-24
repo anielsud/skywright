@@ -1,6 +1,6 @@
 // The crew's rig as it was in JavaScript (src/crew.js), before kern/crew.h: the reference for tools/test/crewk.js
 import * as THREE from 'three';
-import { body, person, handModel, bodyDims, armRest, spinePose, headSize, limbRadii, segmentOf, frame } from '../../../src/body.js';
+import { body, person, handModel, bodyDims, armRest, spinePose, headSize, limbRadii, segmentOf, frame } from './body.js';
 // The torso's surface in its rig bones' local frames (as poseBody places it): { hips: [Vector3], spine: [Vector3] }.
 // The rig uses it to sit the body in a seat: the buttocks on the cushion, the back against the seat back.
 const torsoCache = new Map();

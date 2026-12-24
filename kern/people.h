@@ -296,20 +296,12 @@ struct Doll {
   // up where the pelvis lies, facing from it towards the head, as people get up. O: x, y, z, heading (turn: the figure's now, for a body lying head up)
   void rise(double turn) { const V3 p = x[PELVIS], d = x[HEAD_] - p; memcpy(pose[0], x, sizeof x); const double h = below(p.x, p.z, p.y + 1).h; O[0] = p.x; O[1] = h; O[2] = p.z; O[3] = d.x * d.x + d.z * d.z > 1e-4 ? jatan2(-d.x, -d.z) : turn; state = 2; t = 0; }
 };
-// the crew's rig (crew.js BONES), its bones' places and turns
-enum { B_HIPS, B_SPINE, B_HEAD, B_UARMR, B_FARMR, B_UARML, B_FARML, B_THIGHR, B_SHINR, B_THIGHL, B_SHINL, B_PEDR = 13, B_PEDL, B_HANDR = 16, B_HANDL, NBONE };
 static V3 by4(const double* M, V3 p) { return {M[0] * p.x + M[4] * p.y + M[8] * p.z + M[12], M[1] * p.x + M[5] * p.y + M[9] * p.z + M[13], M[2] * p.x + M[6] * p.y + M[10] * p.z + M[14]}; }
 static void jointsOf(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J) {
   auto Y = [&](int i, double l) { return rot({0, l, 0}, q[i]) + p[i]; }; const double toe = (0.16 * (thigh + shin)) / 0.9;
   J[PELVIS] = p[B_HIPS]; J[NECK] = p[B_HEAD]; J[HEAD_] = Y(B_HEAD, 0.24); J[SHR] = p[B_UARMR]; J[ELR] = p[B_FARMR]; J[WRR] = p[B_HANDR]; J[SHL] = p[B_UARML]; J[ELL] = p[B_FARML]; J[WRL] = p[B_HANDL];
   J[HIPR] = p[B_THIGHR]; J[KNR] = p[B_SHINR]; J[ANR] = p[B_PEDR]; J[TOER] = Y(B_PEDR, toe); J[HIPL] = p[B_THIGHL]; J[KNL] = p[B_SHINL]; J[ANL] = p[B_PEDL]; J[TOEL] = Y(B_PEDL, toe); for (int i = 0; i < NJ; i++) J[i] = by4(M, J[i]);
 }
-static Qt turnOf(V3 X, V3 Y, V3 Z) { // (a frame's rotation)
-  const double t = X.x + Y.y + Z.z; if (t > 0) { const double s = 0.5 / sq(t + 1); return {(Y.z - Z.y) * s, (Z.x - X.z) * s, (X.y - Y.x) * s, 0.25 / s}; }
-  if (X.x > Y.y && X.x > Z.z) { const double s = 2 * sq(1 + X.x - Y.y - Z.z); return {0.25 * s, (Y.x + X.y) / s, (Z.x + X.z) / s, (Y.z - Z.y) / s}; }
-  if (Y.y > Z.z) { const double s = 2 * sq(1 + Y.y - X.x - Z.z); return {(Y.x + X.y) / s, 0.25 * s, (Z.y + Y.z) / s, (Z.x - X.z) / s}; } const double s = 2 * sq(1 + Z.z - X.x - Y.y); return {(Z.x + X.z) / s, (Z.y + Y.z) / s, 0.25 * s, (X.y - Y.x) / s};
-}
-static Qt basis(V3 y, V3 x) { const V3 Y = unit(y); V3 X = x + Y * -dot(x, Y); if (dot(X, X) < 1e-8) X = V3{1, 0, 0} + Y * -Y.x; X = unit(X); return turnOf(X, Y, cross(X, Y)); }
 // the joints (M: the world into the rig's space) -> the bones
 static void bonesOf(const V3* W, const double* M, V3* p, Qt* q) {
   V3 P[NJ]; for (int i = 0; i < NJ; i++) P[i] = by4(M, W[i]); auto d = [&](int a, int b) { return P[a] - P[b]; }; const V3 across = d(HIPR, HIPL), shoulders = d(SHR, SHL), up = d(NECK, PELVIS), fwd = unit(cross(across, up));

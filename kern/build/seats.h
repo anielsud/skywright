@@ -1,5 +1,5 @@
-// Who sits in a vehicle, where, holding what: worked out from its seats and its parts, each sitter a row of numbers for whoever makes the people (src/shop.js sitters reads
-// it back, src/crew.js dresses them). Lengths are the sitter's own: a figure's scale and its seat's point taken out.
+// Who sits in a vehicle, where, holding what: worked out from its seats and its parts, each sitter a row of numbers for whoever makes the people (src/shop.js sitters hands
+// it on, kern/folk dresses them). Lengths are the sitter's own: a figure's scale and its seat's point taken out.
 #pragma once
 namespace build {
 static int crewKind(const Vehicle& V, int cockpit) {
@@ -8,7 +8,7 @@ static int crewKind(const Vehicle& V, int cockpit) {
   return hull ? W_BOAT : rotor ? W_HELI : drive ? W_DRIVER : rcs && rocket ? W_SPACE : jet || rocket ? W_JET : radial ? W_WARBIRD : V.livery == W_RACER ? W_RACER : W_LIGHT;
 }
 static double r4(double x) { return jround(x * 1e4) / 1e4; }
-// what's round a seat as the posture solver has it (kern/crew.h reads them; NaN: not said): how many
+// what's round a seat as the posture solver has it (kern/folk/rig.h reads them; NaN: not said): how many
 static int roundSeat(const Vehicle& V, int k, const Seat& s, Vec<double>& D) {
   const Prt& p = V.P.p[k]; const bool tub = p.tubs && s.bounded; const double NONE = __builtin_nan(""); int c = 0; const auto head = [&](int kind, const Shape6& q) { int m = 0; for (int i = 0; i < q.nparts; i++) { const int w = (int)q.parts[i]; m |= w == W_HEAD ? 1 : w == W_TORSO ? 2 : w == W_ARMS ? 4 : w == W_HANDS ? 8 : w == W_LEGS ? 16 : w == W_FEET ? 32 : 0; } D.push(kind); D.push(q.nparts > 0 ? m : 63); D.push(NONE); c++; }; const auto all = [&](const double* v, int n) { memcpy(D.add(n), v, n * 8); };
   for (int i = 0; i < s.nS; i++) { const Shape6& q = s.S[i]; if (tub && q.name == W_TUB) continue;
@@ -49,6 +49,7 @@ static void slid(Vehicle& V, int q, double dz, double dy) {
 EX(vehicleSeats) void vehicleSeats(build::Vehicle* V, int quick, int full) { if (full) build::seatedIn(*V); }
 EX(sitters) int sitters(const build::Vehicle* V) { return V->Q.n; }
 EX(sitterAt) const double* sitterAt(const build::Vehicle* V, int q) { return V->C.p + V->Q.p[q].from; }
+EX(sitterLen) int sitterLen(const build::Vehicle* V, int q) { return (q + 1 < V->Q.n ? V->Q.p[q + 1].from : V->C.n) - V->Q.p[q].from; }
 EX(sitterSlid) void sitterSlid(build::Vehicle* V, int q, double dz, double dy) { if (dz || dy) build::slid(*V, q, dz, dy); }
 // what sitter q holds on to, if it rides (the grips of the part that is its bars): how many, then each one's node, and where on that
 EX(sitterGrips) const double* sitterGrips(const build::Vehicle* V, int q) { using namespace build; double* o = azero<double>(1 + 2 * 4); const int b = V->Q.p[q].bars; if (b < 0) return o; const int top = partTop(*V, b); Told t = told(*V, top, T_GRIPS); if (!t) return o; const int n = t.i(); for (int c = 0; c < n && c < 2; c++) { t.there(); o[1 + c * 4] = nodeOf(*V, top, t.n()); const V3 p = t.v(); o[2 + c * 4] = p.x; o[3 + c * 4] = p.y; o[4 + c * 4] = p.z; } o[0] = n < 2 ? n : 2; return o; }
