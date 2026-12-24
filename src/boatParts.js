@@ -55,7 +55,7 @@ export const WJ = { intake: [0, -0.02, -0.75], nozzle: [0, 0.1, 0.34], pivotZ: 0
 
 // ---------- fittings ----------
 // Water cannon (a fire monitor): a pedestal, a swivel body and a nozzle aimed forward and up. The smoke button turns
-// the water on (main.js / boatFX.js shoot it from userData-free data: d.cannon).
+// the water on (main.js / effects.js shoot it from userData-free data: d.cannon).
 export const CANNON = { tip: [0, 0.88, -0.86], dir: [0, 0.42, -0.91] };
 
 // ---------- the parts ----------

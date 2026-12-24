@@ -1,3 +1,4 @@
+// src/boatFX.js as it was in JavaScript, for tools/test/fxdraw.js.
 // A boat's spray and wake (main.js makes one for a boat flight, before the shaders are compiled).
 // - spray: a sheet off each side of the bow where the bow wave meets the hull, a rooster tail off the motor when it is
 //   up on the plane, a burst off the outside of a hard turn, a splash when the hull slams down; the fire monitors'
@@ -5,7 +6,7 @@
 // - wake: one ribbon mesh lying on the water (a foam trail from the transom and the two arms of the V spreading out
 //   from it), rebuilt each frame from a ring of points dropped behind the boat. One draw call, one material.
 import * as THREE from 'three';
-import { clamp } from './noise.js';
+import { clamp } from '../../../../src/noise.js';
 
 const N = 160; // wake points kept
 const _v = new THREE.Vector3(), _xb = new THREE.Vector3(), _zb = new THREE.Vector3(), _p = new THREE.Vector3();

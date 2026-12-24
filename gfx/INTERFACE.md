@@ -688,7 +688,7 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   None wanted: no pass, view 1 as before; the targets are freed 120 drawn frames after the last use. Passes while on: 1
   (post_screen), + 2 for the occlusion (half resolution, 8 samples and a blur), + 2 for the shafts (quarter resolution).
   Drawables of draw order 56 and up (cockpit HUD, sun flare) move to post_screen's scene and are drawn after it. The
-  page's side: `src/gfx/layers/screen.js`, which effects at which tier in `QUALITY.screen`. Filament pads a view it
+  record: `kern/screen.h` (`src/gfx/layers/screen.js`), which effects at which tier in `QUALITY.screen`. Filament pads a view it
   post-processes to multiples of 16 pixels, so a material drawn in one must take its uv from gl_FragCoord, not from
   uv0. Stats (appended): `screenPasses` (last frame), `screenBytes` (targets held).
   Measured in New York at Ultra, 1920x1080 (M1 Pro, median of alternating on / off blocks, GPU): post_screen alone 1.1 ms

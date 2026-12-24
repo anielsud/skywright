@@ -7,81 +7,47 @@
 //     one, slid by the heading; riding under the flight path marker with the gear down), the flight path marker (a ring with wings where the velocity points)
 //   - fixed to the aircraft (a small canvas redrawn ~10 times a second while it is watched): airspeed and altitude
 //     boxes, Mach, g and the peak g, the gun cross, the heading caret, warnings
-// Seen from the cockpit it is drawn last, over everything (src/gfx/layers/hud.js): a saturated green added to the picture as a real HUD's light is, not dimmed
-// by the exposure, the tone curve or fog; thin strokes from single-channel textures (mipmapped, anisotropic) with a
-// faint dark halo round each stroke only, so it reads over white cloud and sand. Elsewhere (the chase camera, the
-// hangar, other players' jets) it is drawn in the scene like any glowing glass.
-// One draw call (the glass's quad), a few dozen ALU ops per fragment of it. The uniforms come from the mesh's own
-// world matrix in onBeforeRender; the numbers and the flight path marker only move on the player's own aircraft
-// (liveDisplays: seen from the cockpit).
+// Seen from the cockpit it is drawn last, over everything: a saturated green added to the picture as a real HUD's light is, not dimmed
+// by the exposure, the tone curve or fog; thin strokes from single-channel textures (mipmapped) with a
+// faint dark halo round each stroke only, so it reads over white cloud and sand. Elsewhere (the chase camera) it is drawn in the scene like any glowing glass.
+// Drawn by C++ (kern/hud.h, src/gfx/layers/hud.js), which works out which way it points and what follows from that: one draw call, the glass's quad. Here: the
+// glass, what the aircraft tells it, and its canvas of numbers, whose letters only the page can draw. Only the player's own is told anything (liveDisplays: seen from the cockpit).
 // Angles in degrees: az right of the nose, el up from it (in the cockpit part's frame, -Z forward, +Y up).
 import * as THREE from 'three';
-import { REST, liveStats, liveRenderer, uploadRegion } from './liveDisplays.js';
+import { REST, liveStats } from './liveDisplays.js';
 import { pictureImage } from './pictures.js';
 
 const AZ = 8, EL0 = 0, EL = 8; // the canvas' half-width and its centre's elevation and half-height
-const LADW = 16; // the ladder texture's half-width (degrees of azimuth)
-const GREEN = new THREE.Color().setRGB(0.24, 1.0, 0.35, THREE.SRGBColorSpace), GREEN_OUT = new THREE.Color(0.24, 1.0, 0.35); // (#3dff59: in the scene's linear light, and as is on the screen after the tone mapping)
-GREEN_OUT.setRGB(0.24, 1.0, 0.35, THREE.LinearSRGBColorSpace); // (stored raw: written straight to the display-referred picture)
-let _lad = null, _tape = null;
-// a canvas's red channel as a mipmapped single-channel texture (a quarter of the memory and upload of RGBA)
-function r8(c, wrap = false) {
-  const { width: w, height: h } = c, src = c.getContext('2d').getImageData(0, 0, w, h).data, d = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) { const row = (h - 1 - y) * w * 4, o = y * w; for (let x = 0; x < w; x++) d[o + x] = src[row + x * 4]; } // (rows flipped: v up)
-  const t = new THREE.DataTexture(d, w, h, THREE.RedFormat, THREE.UnsignedByteType);
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; if (wrap) t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; return t;
-}
-// the pitch ladder (its horizon line, a rung every 5 degrees: by elevation, -90 at the bottom .. 90 at the top, and azimuth, -LADW .. LADW) and the heading tape (0..360 degrees across): stored
-// pictures (tools/bake/pictures/hud.js), their red alone. Nothing till they're in (the hangar builds the vehicle again then)
-const ladderTex = () => (_lad ||= red('jet-ladder')) || NONE, tapeTex = () => (_tape ||= red('jet-tape', true)) || NONE;
-const NONE = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat, THREE.UnsignedByteType); NONE.needsUpdate = true;
-function red(name, wrap = false) {
-  const im = pictureImage(name); if (!im) return null; const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0); return r8(c, wrap);
+export const HUD_LADW = 16; // the ladder texture's half-width (degrees of azimuth)
+const PX = 512, HZ = 10; // (the canvas, and how often it is drawn again)
+// the pitch ladder (its horizon line, a rung every 5 degrees: by elevation, -90 at the bottom .. 90 at the top, and azimuth, -HUD_LADW .. HUD_LADW) and the heading tape (0..360 degrees across): stored
+// pictures (tools/bake/pictures/hud.js), their red alone, a byte each, bottom row first: { w, h, d }. Nothing till they're in
+const reds = new Map(); export const hudPicture = (name) => { let r = reds.get(name); if (!r && (r = red(name))) reds.set(name, r); return r || { w: 1, h: 1, d: new Uint8Array(1) }; };
+function red(name) {
+  const im = pictureImage(name); if (!im) return null; const { width: w, height: h } = im, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); const src = g.getImageData(0, 0, w, h).data, d = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) { const row = (h - 1 - y) * w * 4, o = y * w; for (let x = 0; x < w; x++) d[o + x] = src[row + x * 4]; } return { w, h, d };
 }
 
-// the HUD the player looks through from the cockpit: drawn last, over everything (the real mesh on a layer the camera skips)
-const OV = { mesh: null, t: 0 };
-const OV_LAYER = 31;
-// is this HUD seen from the cockpit? (src/gfx/layers/hud.js asks: the mesh's layer alone does not say)
-export const hudOverlayOn = (m) => OV.mesh === m && performance.now() - OV.t <= 300;
-export const HUD_GREEN_OUT = GREEN_OUT; // (the overlay's green, display-referred)
-export const HUD_AZ = AZ, HUD_EL0 = EL0, HUD_EL = EL, HUD_LADW = LADW;
-const _m3 = new THREE.Matrix3(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
-// the HUD on a quad (geo, in the part's own coordinates) for a LivePanel lp (its hook redraws the canvas)
+// the glass the player looks through from the cockpit, and when it was last told anything
+const WATCHED = { glass: null, t: 0 }; export const hudWatched = (g) => WATCHED.glass === g && performance.now() - WATCHED.t <= 300;
+// (see-through to stations.js' line of sight; drawn by its own layer alone)
+const CLEAR = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.3 });
+export class HudGlass extends THREE.Mesh {
+  // boxes: the occluders' middles, then half their sizes
+  constructor(geo, boxes) { super(geo, CLEAR); this.boxes = boxes; this.says = new Float64Array(4); /* [what the heading is off north by, where the velocity points: right of the nose, up from it (all degrees), 1: its wheels are down and can fold] */ this._numbers = null; }
+  // its canvas, as a texture, made the first time it is wanted (another player's never is)
+  get numbers() { if (this._numbers) return this._numbers; const c = document.createElement('canvas'); c.width = c.height = PX; const t = (this._numbers = new THREE.CanvasTexture(c)); t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; t.flipY = false; t.userData.rects = []; this.write = hudFields(c.getContext('2d'), t, PX); this.write(REST); return t; }
+}
+// the HUD on a quad (geo, in the part's own coordinates) for a LivePanel lp
 // occluders: up to three boxes [cx, cy, cz, hx, hy, hz] (part coordinates) that hide the glass's foot from the eye (the HUD's body, things beside it)
 export function collimatedHud(lp, parent, geo, opts = {}) {
-  const { intensity = 2.2, px = 512, hz = 10, occluders = [] } = opts;
-  const box = (i, o) => new THREE.Vector3(...(occluders[i] || [0, -100, 0, 0, 0, 0]).slice(o, o + 3));
-  const cv = document.createElement('canvas'); cv.width = cv.height = px; const ctx = cv.getContext('2d'), dyn = new THREE.CanvasTexture(cv);
-  dyn.anisotropy = 8; dyn.minFilter = THREE.LinearMipmapLinearFilter; dyn.flipY = false; // (its rows as the canvas has them: a field is uploaded on its own)
-  const U = { uLad: { value: ladderTex() }, uTape: { value: tapeTex() }, uDyn: { value: dyn }, uM: { value: new THREE.Matrix3() }, uN: { value: new THREE.Vector3(1, 0, 0) }, uPitch: { value: 0 }, uRoll: { value: 0 }, uHdgN: { value: 0 }, uTapeEl: { value: -4.6 }, uFpm: { value: new THREE.Vector2() }, uCol: { value: GREEN.clone() }, uI: { value: intensity }, uHalo: { value: 0.3 }, uEye: { value: new THREE.Vector3() }, uBoxC: { value: [0, 1, 2].map((i) => box(i, 0)) }, uBoxH: { value: [0, 1, 2].map((i) => box(i, 3)) } };
-  const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, fog: false, opacity: 0.3 }); // (opacity: unused by the shader; it marks the quad see-through, as glass, for stations.js' line of sight)
-  const mesh = new THREE.Mesh(geo, mat); mesh.userData.live = lp; mesh.userData.near = true; mesh.userData.keepShape = true; mesh.castShadow = false; mesh.renderOrder = 2;
-  let north = 0;
-  const _inv = new THREE.Matrix4();
-  mesh.onBeforeRender = (r, sc, cam) => { // the cockpit's orientation, from its world matrix: into its frame, and its heading; the eye in it
-    U.uEye.value.setFromMatrixPosition(cam.matrixWorld).applyMatrix4(_inv.copy(mesh.matrixWorld).invert());
-    const e = mesh.matrixWorld.elements; _m3.setFromMatrix4(mesh.matrixWorld);
-    for (let c = 0; c < 3; c++) { const L = Math.hypot(e[c * 4], e[c * 4 + 1], e[c * 4 + 2]) || 1; for (let r2 = 0; r2 < 3; r2++) _m3.elements[c * 3 + r2] /= L; }
-    U.uM.value.copy(_m3).transpose();
-    // the heading: from the horizontal square to the nose (forward x up), held where it was within ~3 degrees of the
-    // vertical (undefined there)
-    _v.set(-e[8], -e[9], -e[10]).normalize(); _n.set(-_v.z, 0, _v.x); const L = _n.length();
-    if (L > 0.05) U.uN.value.copy(_n.divideScalar(L));
-    const n = U.uN.value; U.uHdgN.value = Math.atan2(n.z, n.x) + north;
-    // pitch and bank of the nose (the bank, at the very top of a loop, flips with the pitch's other side: continuous)
-    _r.set(e[0], e[1], e[2]).normalize(); _u.set(e[4], e[5], e[6]).normalize(); U.uPitch.value = Math.asin(Math.max(-1, Math.min(1, _v.y))); U.uRoll.value = Math.atan2(-_r.y, _u.y); // (the heading: the horizontal square to that axis, the nose's way)
-  };
-  const draw = hudFields(ctx, dyn, px);
-  draw(REST);
-  let t = 1e9;
+  const B = [0, 1, 2].map((i) => opts.occluders?.[i] || [0, -100, 0, 0, 0, 0]), glass = new HudGlass(geo, Float32Array.from([...B.flatMap((b) => b.slice(0, 3)), ...B.flatMap((b) => b.slice(3, 6))]));
+  glass.userData.live = lp; glass.userData.near = true; glass.userData.keepShape = true; glass.castShadow = false; let t = 1e9;
   lp.hook((S, dt) => {
-    north = (S.north || 0) * Math.PI / 180; U.uFpm.value.set(Math.max(-6.5, Math.min(6.5, S.fpmAz)), Math.max(-8, Math.min(4.5, S.fpmEl)));
-    U.uTapeEl.value = S.gearDown && S.gearMove === 0 && S.hasRetract ? Math.max(-5.2, Math.min(-1.5, U.uFpm.value.y - 3.0)) : -4.6; // (gear down: under the flight path marker)
-    if ((t += dt) >= 1 / hz) { t = 0; draw(S); }
-    OV.mesh = mesh; OV.t = performance.now(); mesh.layers.set(OV_LAYER); // (seen from the cockpit: drawn after the tone mapping)
+    const q = glass.says; q[0] = S.north || 0; q[1] = S.fpmAz; q[2] = S.fpmEl; q[3] = S.gearDown && S.gearMove === 0 && S.hasRetract ? 1 : 0; WATCHED.glass = glass; WATCHED.t = performance.now();
+    if ((t += dt) >= 1 / HZ) { t = 0; if (glass.numbers) glass.write(S); }
   });
-  parent.add(mesh); lp.hud = { mesh, opts }; return mesh;
+  parent.add(glass); lp.hud = { mesh: glass, opts }; return glass;
 }
 // what is drawn fixed to the aircraft (white on black: the shader takes red as the symbology's brightness), 32 texels a
 // degree: strokes about a tenth of a degree, a real HUD's thin lines. In fields, each redrawn and uploaded (its own
@@ -97,10 +63,10 @@ const FIELDS = [ // [what, az, el (the rectangle's centre), width, height (degre
   ['gun', 0, 0.2, 1.4, 1.4, () => 1, (f) => { const { c, X, Y, k } = f, gx = X(0), gy = Y(0.2), L = k * 0.55; c.beginPath(); c.moveTo(gx - L, gy); c.lineTo(gx - L * 0.3, gy); c.moveTo(gx + L * 0.3, gy); c.lineTo(gx + L, gy); c.moveTo(gx, gy - L); c.lineTo(gx, gy - L * 0.3); c.moveTo(gx, gy + L * 0.3); c.lineTo(gx, gy + L); c.stroke(); }], // (the gun cross on the boresight)
   ['warn', 0, 3.7, 7.0, 2.8, (S) => `${S.stall}${S.ab}${(S.g || 1) > 7.5}`, (f, S) => { if (S.stall) f.T('STALL', 0, 3.0, 1.2); else if (S.ab) f.T('AB', 0, 3.0, 1.05); if ((S.g || 1) > 7.5) f.T('OVER G', 0, 4.4, 1.2); }],
 ];
-// (the fields uploaded together: the left column, the right, the middle)
+// (the fields sent together: the left column, the right, the middle)
 const GROUP = { kt: 0, g: 0, mach: 0, gmax: 0, alt: 1, vs: 1, gun: 2, warn: 2 };
-// the canvas and its texture (not flipped: a field's rows go up as they are); returns update(S): redraws and uploads the
-// fields that changed
+// the canvas and its texture (not flipped: a field's rows go up as they are); returns update(S): redraws the
+// fields that changed, and says where they are (the texture's userData.rects, read by vehicleShow.js Pictures)
 function hudFields(c, tex, W) {
   const X = (az) => ((az + AZ) / (2 * AZ)) * W, Y = (el) => (1 - (el - (EL0 - EL)) / (2 * EL)) * W, k = W / (2 * AZ); // (px per degree)
   const f = { c, X, Y, k,
@@ -110,14 +76,13 @@ function hudFields(c, tex, W) {
   const last = FIELDS.map(() => null);
   c.fillStyle = '#000'; c.fillRect(0, 0, W, W);
   return (S) => {
-    const R = liveRenderer(), direct = R && R.properties.get(tex).__webglTexture && tex.version > 0; let n = 0; const up = [];
+    const up = [];
     FIELDS.forEach(([name, , , , , key, draw], i) => {
       const kk = key(S); if (kk === last[i]) return; last[i] = kk;
       const [x0, y0, w, h] = rects[i]; c.save(); c.fillStyle = '#000'; c.fillRect(x0, y0, w, h); c.beginPath(); c.rect(x0, y0, w, h); c.clip();
       c.strokeStyle = c.fillStyle = '#fff'; c.lineWidth = Math.max(1.5, k * 0.11); c.lineJoin = 'miter'; draw(f, S); c.restore();
-      if (direct) { const g = up[GROUP[name]] ||= [W, W, 0, 0], [x0, y0, w, h] = rects[i]; g[0] = Math.min(g[0], x0); g[1] = Math.min(g[1], y0); g[2] = Math.max(g[2], x0 + w); g[3] = Math.max(g[3], y0 + h); } else n++;
+      const g = up[GROUP[name]] ||= [W, W, 0, 0]; g[0] = Math.min(g[0], x0); g[1] = Math.min(g[1], y0); g[2] = Math.max(g[2], x0 + w); g[3] = Math.max(g[3], y0 + h);
     });
-    const gs = up.filter(Boolean); gs.forEach(([x0, y0, x1, y1], i) => uploadRegion(R, c.canvas, tex, x0, y0, x1 - x0, y1 - y0, i === gs.length - 1)); // (the changed fields, gathered by where they are on the canvas: a few uploads, the mip levels rebuilt once)
-    if (n) { tex.needsUpdate = true; liveStats.bytes += W * W * 4; liveStats.uploads++; }
+    let any = false; for (const g of up) if (g) { any = true; tex.userData.rects.push([g[0], g[1], g[2] - g[0], g[3] - g[1]]); liveStats.bytes += (g[2] - g[0]) * (g[3] - g[1]) * 4; liveStats.uploads++; } if (!any) return; tex.needsUpdate = true; const R = tex.userData.rects; if (R.length > 9) R.splice(0, R.length, [0, 0, W, W]); // (none of them sent for a while: all of it)
   };
 }

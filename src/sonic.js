@@ -1,32 +1,17 @@
-// Supersonic and heat effects for one aircraft (ours or a remote player's):
-// vapour cone in the transonic band, sonic boom shock rings, shock diamonds in afterburner/rocket flames,
-// skin glowing red -> orange -> white-hot with speed (leading edges first), plasma sheath at very high Mach,
-// and screen-space heat shimmer segments for post.js. Visual only: nothing here causes damage.
+// Supersonic and heat effects for one aircraft (ours or a remote player's). In C++ (kern/sonic.h), part of the flight's effects and drawn with them: the
+// vapour cone in the transonic band, the sonic boom's rings, the plasma sheath at very high Mach, how hot the skin is, where hot air shimmers. Here: the shock diamonds in
+// afterburner and rocket flames (meshes hung on the vehicle, drawn with it), and the skin's glow, red -> orange -> white-hot with speed, leading edges first (its paints').
+// Visual only: nothing here causes damage.
 import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
 import { mergeGeometries } from './shapes.js';
 import { clamp } from './noise.js';
 import { lookKey, setLook } from './matLook.js';
 import { SOLO } from './solo.js';
+import { seen } from './flightK.js';
 
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const _white = new THREE.Color(1, 1, 1), _violet = new THREE.Color(2.0, 0.6, 2.4), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
-
-// Bell-shaped collar around the aircraft: local +Y runs from the front edge (0) to the back (1).
-let _cone;
-export function coneGeometry() {
-  if (_cone) return _cone;
-  const prof = [[0.5, 0], [0.74, 0.07], [0.9, 0.22], [0.98, 0.45], [1.02, 0.72], [1.05, 1]];
-  _cone = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 40);
-  return _cone;
-}
-// One of the effects, as the core draws it (gfx/layers/sonic.js): where it is, whether it shows, its few numbers.
-class Shell {
-  constructor(plasma) { this.visible = false; this.m = new THREE.Matrix4(); this.k = 0; this.t = 0; this.col = new THREE.Color(1, 1, 1); this.plasma = plasma ? 1 : 0; }
-}
-// Expanding ring left behind by the sonic boom.
-let _ring;
-export function ringGeometry() { return (_ring ||= new THREE.RingGeometry(0.55, 1, 72, 1)); }
+const OUTS = 17; // (kern/sonic.h Sonic::out)
 
 // Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle).
 function diamondGeometry({ radius: rc, height: h, z }) {
@@ -55,139 +40,40 @@ export function heatMaterial(mat, U) {
 export function heatOf(ac) { return { fwd: { value: new THREE.Vector3(0, 0, -1) }, axis: { value: new THREE.Vector3(0, 0, -1) }, nose: { value: new THREE.Vector3() }, len: { value: ac.radius * 2 }, c: { value: 15 }, amb: { value: 15 } }; }
 
 export class SonicFX {
-  constructor(ac) {
-    this.ac = ac; this.t = 0;
-    this.armed = false; this.best = Math.floor(ac.mach || 0); this.rings = []; this.onBoom = null; this.onMilestone = null;
+  // fx: the flight's effects, which it is part of (none: a vehicle on show, only its glow and its diamonds)
+  constructor(ac, fx = null) {
+    this.ac = ac; this.fx = fx; this.p = 0; this.onBoom = null; this.onMilestone = null;
     // body-frame extent (relative to the centre of mass)
-    const { min, max } = ac.extent(false, true), c = ac.com, none = !(min.z <= max.z), minZ = none ? -ac.radius : min.z - c.z, maxZ = none ? ac.radius : max.z - c.z, reach = (k) => (none ? 0.5 : Math.max(0.5, c[k] - min[k], max[k] - c[k])), span = reach('x'), hgt = reach('y');
-    this.minZ = minZ; this.maxZ = maxZ; this.len = Math.max(2, maxZ - minZ); this.span = span; this.hgt = hgt;
-    this.U = ac.heat; this.U.len.value = this.len;
-    // vapour cone + plasma sheath
-    this.vapour = new Shell(false); this.plasma = new Shell(true);
+    const { min, max } = ac.extent(false, true), c = ac.com, none = !(min.z <= max.z), minZ = none ? -ac.radius : min.z - c.z, maxZ = none ? ac.radius : max.z - c.z, reach = (k) => (none ? 0.5 : Math.max(0.5, c[k] - min[k], max[k] - c[k]));
+    this.U = ac.heat; const len = (this.U.len.value = Math.max(2, maxZ - minZ)); if (fx?.p) this.p = fx.E.sonicNew(fx.p, minZ, len, reach('x'), reach('y'), ac.mach || 0) >>> 0;
     // shock diamonds in every flame
     this.diamonds = [];
     for (const p of ac.parts) for (const f of ac.built?.of(p.i, SOLO.FLAME) || []) {
       const cone = f.cone(); if (!cone) continue; const d = new THREE.Mesh(diamondGeometry(cone), diamondMat()); d.visible = false; d.frustumCulled = false;
       ac.built.hang(f.up, d); this.diamonds.push({ p, d, f });
     }
-    this.vapourI = 0; this.plasmaI = 0;
   }
+  // what it came to: which way the air meets it, how hot it is, how strongly each effect shows (kern/sonic.h Sonic::out)
+  get out() { return new Float64Array(this.fx.E.memory.buffer, this.p, OUTS); }
+  get live() { return this.p && this.fx.p; }
 
-  // dt: game seconds. ctx: { effects, world }
-  update(dt, ctx) {
-    const ac = this.ac; this.t += dt;
-    const dead = ac.dead || !ac.root.visible;
-    const air = ac.airFx ?? 1; // near-vacuum: no shock waves, no condensation, no plasma
-    const M = dead ? 0 : (ac.mach || 0), C = ac.skinC ?? 15, V = ac.v.length();
-    // airflow direction (world); never zero so the shaders can't produce NaN
-    if (V > 1) this.U.fwd.value.copy(ac.v).divideScalar(V);
-    this.U.c.value = dead ? -300 : C; this.U.amb.value = Math.min(C, 15);
-    this.U.axis.value.set(0, 0, -1).applyQuaternion(ac.q);
-    this.U.nose.value.copy(ac.x).addScaledVector(this.U.axis.value, -this.minZ);
-    // --- sonic boom ---
-    if (dead) this.armed = false; // (re)appearing already supersonic (e.g. a remote player) is not a boom
-    else if (air < 0.05) { /* nothing to boom in (and no Mach milestones) */ }
-    else if (M < 0.95) this.armed = true;
-    else if (M >= 1 && this.armed) { this.armed = false; this.boom(ctx); }
-    const whole = Math.floor(M);
-    if (whole > this.best && air >= 0.05) { if (whole >= 2) this.onMilestone?.(whole); this.best = whole; }
-    // --- vapour cone: humid low air makes the thickest clouds ---
-    const W = ctx.world?.W, hum = clamp(0.4 + 0.6 * (1 - ac.x.y / 7000) + (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, 0.35, 1.2);
-    const band = smooth(0.86, 0.97, M) * (1 - smooth(1.04, 1.16, M));
-    this.vapourI += (band * hum * air - this.vapourI) * Math.min(1, dt * 8);
-    const fwd = _v.copy(this.U.fwd.value);
-    _q.setFromUnitVectors(_Y, _v2.copy(fwd).negate());
-    if (this.vapourI > 0.01 && !dead) {
-      const m = this.vapour, R = Math.max(this.span * 0.62, this.hgt * 1.6), L = this.len * 0.42;
-      m.visible = true; m.m.compose(_p.copy(ac.x).addScaledVector(fwd, Math.min(this.len * 0.15, -this.minZ * 0.5)), _q, _s.set(R, L, R));
-      m.k = this.vapourI * 0.95; m.t = this.t;
-      if (ctx.world?.clouds) m.col.copy(ctx.world.clouds.uniforms.litColor.value).lerp(_white, 0.6).multiplyScalar(1.15);
-      // streaming condensation off the wings
-      if (ctx.effects && Math.random() < this.vapourI * 1.5) {
-        const parts = ac.parts.filter((p) => p.alive && p.surfaces.length);
-        const p = parts[Math.floor(Math.random() * parts.length)], s = p?.surfaces[Math.floor(Math.random() * p.surfaces.length)];
-        if (s) ctx.effects.puff(ac.worldPoint(s.pos), _v2.copy(ac.v).multiplyScalar(0.93), { color: [1, 1, 1], s0: 1.2, s1: 3.5, life: 0.35, a: 0.45 * this.vapourI, drag: 0.5, grav: 0 });
-      }
-    } else this.vapour.visible = false;
-    // --- plasma sheath (very high Mach / white-hot) ---
-    const pl = dead ? 0 : Math.max(smooth(4.2, 6, M), smooth(950, 1500, C) * smooth(3, 4, M)) * air;
-    this.plasmaI += (pl - this.plasmaI) * Math.min(1, dt * 4);
-    if (this.plasmaI > 0.01) {
-      const m = this.plasma, R = Math.max(this.span * 0.45, this.hgt * 1.6), L = this.len * 0.9;
-      m.visible = true; m.m.compose(_p.copy(ac.x).addScaledVector(fwd, -this.minZ + 0.6), _q, _s.set(R, L, R));
-      m.t = this.t; m.k = this.plasmaI * (0.4 + 0.08 * Math.sin(this.t * 37));
-      m.col.setRGB(2.4, 0.9 + 0.3 * Math.sin(this.t * 3), 0.35).lerp(_violet, smooth(5.5, 9, M));
-    } else this.plasma.visible = false;
-    // --- shock diamonds ---
+  // dt: game seconds
+  update(dt, { world } = {}) {
+    if (!this.live) return; const { ac, fx, U } = this, W = world?.W, L = world?.clouds?.uniforms.litColor.value, dead = ac.dead || !ac.root.visible;
+    seen(ac, fx.K, (d, n) => fx.E.sonicStep(fx.p, this.p, d, n, dt, ac.root.visible ? 1 : 0, (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, L ? 1 : 0, L?.r || 0, L?.g || 0, L?.b || 0));
+    const o = this.out, boom = o[11], mile = o[12], M = dead ? 0 : ac.mach || 0; U.fwd.value.set(o[0], o[1], o[2]); U.axis.value.set(o[3], o[4], o[5]); U.nose.value.set(o[6], o[7], o[8]); U.c.value = o[9]; U.amb.value = o[10];
     for (const { p, d, f } of this.diamonds) {
-      const on = p.alive && !dead && f.seen ? f.clear : 0;
-      const k = on * (0.45 + 0.55 * smooth(0.6, 1.4, M)) * (0.85 + Math.random() * 0.3);
+      const on = p.alive && !dead && f.seen ? f.clear : 0, k = on * (0.45 + 0.55 * smooth(0.6, 1.4, M)) * (0.85 + Math.random() * 0.3);
       d.visible = k > 0.03; d.material.opacity = Math.min(1, k * 1.2);
     }
-    // --- boom rings ---
-    for (const r of this.rings) {
-      r.t += dt; const k = Math.max(0, r.t) / r.life; r.x.addScaledVector(r.vel, dt);
-      r.m.compose(r.x, r.q, _s.setScalar(r.r0 + r.grow * k ** 0.55));
-      r.a = r.t < 0 ? 0 : 0.6 * (1 - k) ** 1.5 * Math.min(1, r.t * 12);
-    }
-    this.rings = this.rings.filter((r) => r.t < r.life);
+    if (boom) this.onBoom?.(ac.x.clone(), ac.v.clone()); if (mile) this.onMilestone?.(mile);
   }
-
-  boom(ctx) {
-    const ac = this.ac, fwd = this.U.fwd.value;
-    _q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fwd);
-    for (const [delay, grow] of [[0, 140], [0.14, 110]]) { // bow and tail shock: the double "ba-boom"
-      // the shock is dragged along with the plane and slides back past the chase camera
-      // (m, a: where it is and how strongly it shows; t < 0: not yet)
-      const r0 = Math.max(this.span, 3) * 1.2, x = ac.x.clone().addScaledVector(ac.v, -delay), q = _q.clone();
-      this.rings.push({ m: new THREE.Matrix4().compose(x, q, _s.setScalar(r0)), a: 0, x, q, t: -delay, life: 1.6, r0, grow, vel: ac.v.clone().multiplyScalar(0.86) });
-    }
-    if (ctx.effects) { // a burst of condensation blown outwards in a ring
-      const a = new THREE.Vector3(), b = new THREE.Vector3();
-      a.copy(fwd).cross(Math.abs(fwd.y) < 0.9 ? _Y : new THREE.Vector3(1, 0, 0)).normalize(); b.copy(fwd).cross(a);
-      const R = Math.max(this.span, 3);
-      for (let i = 0; i < 28; i++) {
-        const th = (i / 28) * Math.PI * 2, dir = _v2.copy(a).multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th));
-        const p = ac.x.clone().addScaledVector(dir, R);
-        ctx.effects.puff(p, dir.clone().multiplyScalar(35 + Math.random() * 20).addScaledVector(ac.v, 0.6), { color: [1, 1, 1], s0: 3, s1: 11, life: 1.3, a: 0.5, drag: 1.4, grav: 0 });
-      }
-    }
-    this.onBoom?.(ac.x.clone(), ac.v.clone());
-  }
-
-  // Heat-haze segments in screen space for post.shimmer(): behind hot exhausts and around a hot nose.
-  shimmer(camera, out = []) {
-    const ac = this.ac; out.length = 0;
-    if (ac.dead || !ac.root.visible) return out;
-    const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), segs = [], cf = camera.getWorldDirection(_v2.set(0, 0, -1)).clone();
-    const add = (p0, p1, rWorld, s) => {
-      if (s < 0.02) return;
-      // both ends well in front of the camera, or the projection blows up across the whole screen
-      const d0 = _v.copy(p0).sub(camera.position).dot(cf), d1 = _v.copy(p1).sub(camera.position).dot(cf);
-      if (d0 < rWorld * 3 + 2 || d1 < rWorld * 3 + 2) return;
-      const a = p0.clone().project(camera), b = p1.clone().project(camera);
-      const r = (rWorld / (Math.min(d0, d1) * tanH)) * 0.5;
-      if (r < 0.003 || r > 0.25 || Math.hypot(a.x - b.x, a.y - b.y) > 1.2) return;
-      segs.push({ a: [a.x * 0.5 + 0.5, a.y * 0.5 + 0.5], b: [b.x * 0.5 + 0.5, b.y * 0.5 + 0.5], r, s: Math.min(1, s) });
-    };
-    for (const p of ac.parts) {
-      const e = p.engine; if (!p.alive || !e || (e.type !== 'jet' && e.type !== 'rocket')) continue;
-      const hot = e.type === 'rocket' ? (e.burning ? 1 : 0) : (e.spoolT || 0) * 0.55 + (e.abOn ? 0.45 : 0);
-      if (hot < 0.05) continue;
-      const rad = Math.max(0.3, Math.max(p.size.x, p.size.y) * 0.5);
-      const nozzle = ac.worldPoint(_v.copy(e.pos).addScaledVector(e.dir, -p.size.z * 0.5));
-      const tail = ac.worldPoint(_v.copy(e.pos).addScaledVector(e.dir, -p.size.z * 0.5 - rad * (5 + 6 * hot)));
-      add(nozzle, tail, rad * 1.4, hot);
-    }
-    const nose = smooth(60, 500, ac.skinC ?? 0);
-    if (nose > 0) { const f = this.U.fwd.value; const n0 = ac.x.clone().addScaledVector(f, -this.minZ); add(n0.clone().addScaledVector(f, -this.len * 0.1), n0.clone().addScaledVector(f, -this.len * 0.7), Math.max(this.span, 2) * 0.7, nose * 0.8); }
-    segs.sort((x, y) => y.s * y.r - x.s * x.r);
-    for (const s of segs.slice(0, 4)) out.push(s);
-    return out;
-  }
+  boom() { if (!this.live) return; const { ac, fx } = this; seen(ac, fx.K, (d, n) => fx.E.sonicBoom(fx.p, this.p, d, n)); this.onBoom?.(ac.x.clone(), ac.v.clone()); }
+  // how strongly the vapour and the plasma show (0: not at all), how many rings there are and how long the last of them has to go (tools)
+  look() { const o = this.live ? this.out : new Array(OUTS).fill(0); return { vapour: o[13], plasma: o[14], rings: o[15], left: o[16] }; }
 
   dispose() {
     for (const { d } of this.diamonds) { this.ac.built.unhang(d); d.geometry.dispose(); d.material.dispose(); }
-    this.rings = [];
+    if (this.live) this.fx.E.sonicEnd(this.fx.p, this.p); this.p = 0;
   }
 }

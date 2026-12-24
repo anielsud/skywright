@@ -47,8 +47,8 @@ export async function runCase(c) {
       add('it turns over its edge as before', f > 20 && m < 0.02, `${f} frames, worst ${m}`); add('a plane meets it where it is', tried && hit === tried, `${hit} of ${tried}`); let g = 0; while (D.tops && g++ < 1200) D.update(DT, fx, { x: 0, y: 0, z: 0 }, []); add('it lands and breaks up', !D.tops && D.info().chunks > 10, `after ${(g * DT).toFixed(1)} s, ${JSON.stringify(D.info())}`); }
   }
   D.reset(); const i = D.info(), left = Object.entries(i).filter(([k, v]) => (k === 'free' ? v !== 254 : v)); add('whole again after a reset', !left.length && L.every((e, k) => Math.abs(e[3] - h0[k]) < 1e-6), `${JSON.stringify(i)}`);
-  // the particles: a start is written as asked, the ring goes round, and only those not yet sent are sent
-  { const P = fx.smoke; P.look(true); const s0 = P.look(false).spawns; P.add(1, 2, 3, 4, 5, 6, 7, 8, 9, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6); const k = P.look(false), r = P.starts(k.at).subarray(k.from * 20, k.from * 20 + 20); add('a particle\'s start as asked', k.to === k.from + 1 && k.spawns === s0 + 1 && [1, 2, 3, k.t, 4, 5, 6, 7].every((v, j) => Math.abs(r[j] - v) < 1e-3) && Math.abs(r[10] - 0.5) < 1e-6 && Math.abs(r[17] - 9) < 1e-6 && P.look(true).to > P.look(false).to, JSON.stringify(k));
-    fx.explosion(V(0, 5, 0), 1); add('an explosion', fx.fire.look(false).to > 0, `${fx.fire.look(false).spawns} of fire`); fx.dispose(); D.fx = null; }
+  // the particles: a start is written as asked (what is sent of them: fxdraw.js)
+  { const P = fx.smoke, s0 = P.look().spawns; P.add(1, 2, 3, 4, 5, 6, 7, 8, 9, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6); const k = P.look(), r = new Float32Array(fx.E.memory.buffer, k.at + ((k.head + 2999) % 3000) * 80, 20); add('a particle\'s start as asked', k.spawns === s0 + 1 && [1, 2, 3, k.t, 4, 5, 6, 7].every((v, j) => Math.abs(r[j] - v) < 1e-3) && Math.abs(r[10] - 0.5) < 1e-6 && Math.abs(r[17] - 9) < 1e-6, JSON.stringify(k));
+    const n0 = fx.fire.look().spawns; fx.explosion(V(0, 5, 0), 1); add('an explosion', fx.fire.look().spawns > n0, `${fx.fire.look().spawns} of fire`); fx.dispose(); D.fx = null; }
   return out;
 }

@@ -1,67 +1,27 @@
-// The vehicle's shadow at Low and Medium (#642), which have no shadow map (on the tablet the cheapest one cost 25-40 ms a
-// frame): one small patch draped on the ground where the sun puts the vehicle's shadow, darkened by the vehicle's own
-// outline seen from above, blurred. Material: gfx/materials/soft_shadow.mat.
-//   the outline   drawn once into a small texture from the vehicle's triangles (kern/build/solid.h vehicleOutline), again when parts come off
-//   the patch     N x N cells of the outline's plane, placed by the vehicle's attitude and slid along the light to the
-//                 ground each frame, so it turns and narrows with a bank and lies on slopes, decks and water. A corner of
-//                 it past an edge (a bridge's, a cliff's) is not drawn: its height is another ground's
-// Only near the ground (FADE), and weaker under cloud and at night, where it falls straight down. It lies on the ground only:
-// nothing falls on roofs or walls, and nothing but the player's vehicle casts one.
-import * as THREE from 'three';
+// The vehicle's painted shadow at Low and Medium, which have no shadow map, drawn by C++ (kern/softShadow.h): a patch on the ground, darkened by the vehicle's outline from above.
+// Here: the outline's picture, drawn by the works once and again when parts come off (kern/build/solid.h vehicleOutline), and once a frame where the vehicle and the light are.
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { SAMPLER } from '../gfx.js';
-
-/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up") */
+import { Pen } from '../pen.js';
+import { keep, letGo } from '../../lentK.js';
+import { WorldK } from '../../worldK.js';
+import { matsOf } from '../../thingsK.js';
+/* (the warm-up, src/gfx/LAYERS.md) */
 export const OUTPUTS = { 'F.ac.softShadow': [{ output: 'soft_shadow', tiers: ['low', 'medium'] }] };
+const SIDE = 96, SEEN = 32, BOX = 28; // (kern/softShadow.h ShadowSeen)
 
-const N = 8, TEX = 96, FADE = [120, 300]; /* (m above the ground: full to, gone at) */
-export const SOFT_SHADOW = { sun: 0.5, dull: 0.22, lift: 0.06, minY: 0.3 }; /* (the darkness in sun, and under cloud or at night; m over the ground; the lowest light the shadow is stretched by) */
-
-const c = new THREE.Vector3(), L = new THREE.Vector3(), q = new THREE.Vector3();
+// the outline of what is left of the vehicle: its picture to the renderer, where it lies in the vehicle's space to the C++
+function outline(ctx, ac) { const B = ac.built, O = B ? B.shop.outline(B.V, (k) => ac.parts.some((p) => p.i === k && !p.alive), SIDE) : null; if (O) ctx.gfx.textureData(ctx.tex, O.data, { width: SIDE, height: SIDE }); return O ? [O.cx, O.cz, O.hx, O.hz] : [0, 0, 0, 0]; }
 registerLayer({
   id: 'F.ac.softShadow', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
-    const F = ctx.flight; if (!F?.ac?.root || F.world.q.shadows) return; /* (High, Ultra: the real one) */
-    const g = ctx.gfx, mat = await ctx.material('soft_shadow'), n = N + 1;
-    const tex = ctx.texture({ width: TEX, height: TEX, format: 'rgba8' }), uv = new Float32Array(n * n * 2), ix = new Uint16Array(N * N * 6), pos = new Float32Array(n * n * 3), k = new Float32Array(n * n * 3);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) uv.set([i / N, j / N], (j * n + i) * 2);
-    for (let j = 0, t = 0; j < N; j++) for (let i = 0; i < N; i++, t += 6) { const a = j * n + i; ix.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], t); }
-    const mesh = ctx.mesh({ vertexCount: n * n, indexCount: ix.length, indices: ix, aabb: { center: [0, 0, 0], half: [1e5, 1e4, 1e5] },
-      attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }], buffers: [pos, k, uv] });
-    const mi = ctx.instance(mat);
-    g.setTexture(mi, 'map', tex, SAMPLER.make({ min: 'linear', mag: 'linear' }));
-    g.setState(mi, { depthWrite: false, depthTest: true, polygonOffset: [-2, -4] });
-    const d = ctx.drawable({ mesh, mi, culling: false, hidden: true });
-    g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); /* (first of the see-through things: it is on the ground) */
-    ctx.soft = { tex, mesh, mi, d, pos, k, vis: false, O: null, ac: null, parts: -1 };
+    const F = ctx.flight; if (!F?.ac?.root || F.world.q.shadows) return; /* (High, Ultra: the real one) */ const M = await matsOf(ctx, ['soft_shadow']), E = (ctx.E = WorldK.of(F.world).E); keep(E); ctx.tex = ctx.texture({ width: SIDE, height: SIDE, format: 'rgba8' }); ctx.ac = null; ctx.acs = 0;
+    ctx.p = E.shadeNew(ctx.tex) >>> 0; new Pen(ctx, E, ctx.p).mats(M);
   },
   update(ctx) {
-    const S = ctx.soft; if (!S) return;
-    const g = ctx.gfx, F = ctx.flight, W = F.world, ac = F.ac, root = ac?.root;
-    let on = ctx.on && !!root && root.visible && !!root.parent, k = 0, h = 0;
-    if (on) {
-      c.copy(ac.x); h = c.y - Math.max(W.groundAt(c.x, c.z, c.y).h, -1e3);
-      k = 1 - THREE.MathUtils.smoothstep(h, FADE[0], FADE[1]); on = k > 0.01 && h > -5;
-    }
-    if (on) {
-      let parts = 0; for (const p of ac.parts) if (p.alive) parts++;
-      if (S.ac !== ac || S.parts !== parts) { S.ac = ac; S.parts = parts; S.O = ac.built ? ac.built.shop.outline(ac.built.V, (k) => ac.parts.some((p) => p.i === k && !p.alive), TEX) : null; if (S.O) g.textureData(S.tex, S.O.data, { width: TEX, height: TEX }); }
-      on = !!S.O;
-    }
-    if (on) {
-      const O = S.O, sun = W.sun, e = (0.2126 * sun.color.r + 0.7152 * sun.color.g + 0.0722 * sun.color.b) * sun.intensity * Math.max(0, W.lightDir.y), lit = THREE.MathUtils.smoothstep(e, 0.05, 0.8), n = N + 1;
-      L.copy(W.lightDir); L.y = Math.max(L.y, SOFT_SHADOW.minY); L.x *= lit; L.z *= lit; L.multiplyScalar(1 / L.y); /* (straight down as the sun goes) */
-      root.updateMatrixWorld(); const tol = 1.5 + 0.6 * Math.max(O.hx, O.hz); let base = null;
-      for (let t = -1; t < n * n; t++) { /* (-1: its middle, whose ground is the one it lies on) */
-        const i = t < 0 ? N / 2 : t % n, j = t < 0 ? N / 2 : Math.floor(t / n);
-        q.set(O.cx + (i / N * 2 - 1) * O.hx, 0, O.cz + (j / N * 2 - 1) * O.hz).applyMatrix4(root.matrixWorld);
-        const drop = Math.max(0, q.y - (base ?? c.y - h)), x = q.x - L.x * drop, z = q.z - L.z * drop, y = W.groundAt(x, z, c.y).h;
-        if (t < 0) { base = y; continue; }
-        const o = t * 3; S.pos[o] = x; S.pos[o + 1] = y + SOFT_SHADOW.lift; S.pos[o + 2] = z; S.k[o] = Math.abs(y - base) < tol ? 1 : 0;
-      }
-      g.meshData(S.mesh, 0, S.pos); g.meshData(S.mesh, 1, S.k);
-      g.setParam(S.mi, 'k', 'float', k * (SOFT_SHADOW.dull + (SOFT_SHADOW.sun - SOFT_SHADOW.dull) * lit));
-    }
-    if (on !== S.vis) { g.visibility([S.d], on); S.vis = on; }
+    const { E, p } = ctx; if (!p || !ctx.flight.world.kern) return; const F = ctx.flight, W = F.world, ac = F.ac, root = ac?.root, on = ctx.on && !!root && root.visible && !!root.parent;
+    const V = new Float64Array(E.memory.buffer, E.shadeSeen(p) >>> 0, SEEN); V[0] = on ? 1 : 0;
+    if (on) { if (ctx.ac !== ac) { ctx.ac = ac; ctx.acs++; } let left = 0; for (const q of ac.parts) if (q.alive) left++; root.updateMatrixWorld(); const x = ac.x, l = W.lightDir, c = W.sun.color; V[1] = x.x; V[2] = x.y; V[3] = x.z; V.set(root.matrixWorld.elements, 4); V[20] = l.x; V[21] = l.y; V[22] = l.z; V[23] = c.r; V[24] = c.g; V[25] = c.b; V[26] = W.sun.intensity; V[27] = ctx.acs * 1000 + left; }
+    E.penBegin(p); if (E.shadeFrame(p)) { const O = outline(ctx, ac); new Float64Array(E.memory.buffer, E.shadeSeen(p) >>> 0, SEEN).set(O, BOX); E.shadeFrame(p); } /* (near the ground, and its outline another) */ ctx.pen.send();
   },
+  dispose(ctx) { if (ctx.p) { ctx.E.shadeFree(ctx.p); letGo(ctx.E); } },
 });

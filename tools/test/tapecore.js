@@ -69,6 +69,7 @@ export class TapeCore {
       else if (op === 0x021b) { used = 1 + u[p]; this.dead ||= new Set(); if (flags & 1) this.dead.clear(); for (let q = 1; q <= u[p]; q++) if (u[p + q] >>> 31) this.dead.add(u[p + q] & 0x7fffffff); else this.dead.delete(u[p + q] & 0x7fffffff); }
       else if (op === 0x0220) { if (flags) this.live('view', flags); used = 1 + u[p] * 5; for (let q = p + 1; q < p + used; q += 5) (this.slots ||= new Map()).set(u[q], [...f.subarray(q + 1, q + 5)]); } /* (the frame-wide numbers: slots) */
       else if ([0x0103, 0x0112, 0x0134, 0x0141, 0x0153, 0x0171, 0x0181, 0x0162].includes(op)) { this.drop({ 0x0103: 'mesh', 0x0112: 'tex', 0x0134: 'mi', 0x0141: 'draw', 0x0153: 'set', 0x0171: 'target', 0x0181: 'view', 0x0162: 'skin' }[op], u[p]); used = 1; }
+      else if (op === 0x0252) { used = 43; this.screen = { flags: u[p], mats: [...u.subarray(p + 1, p + 6)].map((m) => this.named?.get(m) ?? m), n: [...f.subarray(p + 6, p + 43)] }; } /* (the effects on the whole picture) */
       else this.no(`record ${op.toString(16)} isn't known here`);
       if (used !== size) this.no(`record ${op.toString(16)}: ${size} words, not ${used}`); k = p + size; n++;
     }

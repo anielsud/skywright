@@ -47,6 +47,10 @@ namespace thinning {
 #include "waters.h"
 #include "tracks.h"
 #include "flash.h"
+#include "effects.h"
+#include "hud.h"
+#include "screen.h"
+#include "softShadow.h"
 #include "shed.h"
 #include "nightlamps.h"
 namespace game {

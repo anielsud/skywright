@@ -262,7 +262,7 @@ class Job:
             # (#642 P9: the effects: an explosion, a splash, a sonic boom, then the vehicle flown into the ground
             # (a break-up); about 2 s of frames, then no core error, every effect layer made and drawing)
             fx = await cdp.js(f"""(async () => {{ const S = {S}, F = S.F, ac = F.ac, raf = () => new Promise((r) => requestAnimationFrame(r));
-                const p = ac.x.clone(); p.z -= 60; F.effects.explosion(p, 1); F.effects.splash(p, 20); F.sonic.boom({{ effects: F.effects, world: F.world }});
+                const p = ac.x.clone(); p.z -= 60; F.effects.explosion(p, 1); F.effects.splash(p, 20); F.sonic.boom();
                 /* (#642 looks rest: a building's debris in New mode, the destruct layer's records (a typed-array fault there once
                    killed the renderer unnoticed): wall chunks of a windowed cell and a plain one, glass shards, round p) */
                 const X = F.world.destruct, Cm = await import('/src/facades.js');
@@ -273,10 +273,10 @@ class Job:
                 const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.now; /* (a loaded machine draws few frames in 1.5 s) */
                 const lying = () => [...new Set((F.debris || []).map((d) => d.built))].reduce((n, B) => {{ const T = B?.off.size && veh()?.built === B && veh().uploads ? B.craft.table() : null; return n + (T ? B.rows.filter((k, r) => B.off.has(k) && (T[r * 16 + 15] || T[(r + B.rows.length) * 16 + 15])).length : 0); }}, 0); /* (their pieces with a place in the table the layer sent) */
                 for (let i = 0; i < 300 && F.debris?.length && !lying(); i++) await raf();
-                const c = S.gfx.core, L = c.loop.layers, rep = L.report(), fxm = await import('/src/gfx/layers/fx.js'), st = fxm.fxStats(L);
+                const c = S.gfx.core, L = c.loop.layers, rep = L.report(), sm = F.effects.smoke.look(), fi = F.effects.fire.look();
                 const dm = await import('/src/gfx/layers/destruct.js'), ds = dm.destructStats(L);
-                return {{ chunks: (ds?.chunks || []).reduce((n, q) => n + q.n, 0), shards: ds?.pools?.[1]?.n ?? 0, errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx.smoke', 'fx.fire', 'world.destruct.group', 'F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'F.nav'].map((k) => [k, rep[k] || null])),
-                  smoke: st['fx.smoke']?.records ?? 0, fire: st['fx.fire']?.records ?? 0, alive: !!st['fx.smoke']?.alive, rings: F.sonic.rings.length, debris: F.debris?.length ?? 0, pieces: lying(), dead: !!ac.dead }}; }})()""", timeout=60)
+                return {{ chunks: (ds?.chunks || []).reduce((n, q) => n + q.n, 0), shards: ds?.pools?.[1]?.n ?? 0, errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx', 'world.destruct.group', 'F.nav'].map((k) => [k, rep[k] || null])),
+                  smoke: sm.spawns, fire: fi.spawns, alive: sm.t < sm.end, rings: F.sonic.look().rings, debris: F.debris?.length ?? 0, pieces: lying(), dead: !!ac.dead }}; }})()""", timeout=60)
             missing = [k for k, v in fx['rep'].items() if not v or v['failed'] or not v['ready']]
             if fx['errors'] or missing or not fx['smoke'] or not fx['fire'] or not fx['alive']:
                 raise AssertionError(f"effects: core errors {fx['errors'][:5]}, layers missing or failed {missing}, records smoke {fx['smoke']} fire {fx['fire']} alive {fx['alive']}")

@@ -379,7 +379,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic; the wind
   tunnel (`tunnel-set`, `tunnel.model`: its smoke traced by `kern/flow.h`, ribbons widened and animated in the vertex stage)
   and `pictures` (an offscreen view and readback for the Vehicles window and the part palette: one renderer per session).
-- [`effects.md`](layers/notes/effects.md): `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.*`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` (P9): the
+- [`effects.md`](layers/notes/effects.md): `fx`, `world.destruct.group`, `F.nav`, `F.hud`, (P9): the
   inventory of Classic's transient effects, particles from one spawn record moved in the vertex stage, debris records from the
   simulation, break-up pieces drawn from the batch's own mesh, warm draws of programs used only in a crash, straight alpha
   over 1 clamped before premultiplying.
@@ -391,7 +391,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - `net.peers` ([`layers/peers.js`](layers/peers.js), #642 readiness): the other players' vehicles, the player's vehicle
   drawing on a child context per peer; `F.mission.group` (the Ring Race's rings, `sites.js`); `net.crew` and `net.sonic`
-  (`people.js`, `sonic.js`: the peers' crew and supersonic effects). Their notes: [`STATUS.md`](STATUS.md) "Default-readiness".
+  (`people.js`, `fx.js`: the peers' crew and supersonic effects). Their notes: [`STATUS.md`](STATUS.md) "Default-readiness".
 
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 

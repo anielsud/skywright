@@ -112,6 +112,9 @@ const run = (ac, env, wind, call) => { const was = ASK.env, K = env ? into(env, 
 // a vehicle's block lent to what else moves it (the traffic it shoves: trafficK.js contacts), in the module K: f(its block, its counts, a number of its own)
 let ids = 0; export const lent = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32, (ac.kid ||= ++ids)); } finally { leave(ac, K, p); } };
 
+// its block, only to read what it is doing (its effects: effects.js, sonic.js), in the module K: f(its block, its counts)
+export const seen = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32); } finally { leave(ac, K, p, true); } };
+
 export const step = (ac, dt, env, walls) => {
   ac._f[H.oWave] = env.waveAmp ?? 0.08; const nW = walls?.length || 0;
   const [K, n] = run(ac, env, true, (K, p, c) => {
