@@ -8,7 +8,7 @@ import { Shop } from './shop.js';
 import { FILE_ } from './partModels.js';
 import { Craft } from './craftV.js';
 import { F } from './paints.js';
-import { Lent } from './worksK.js';
+import { Lent, dropWorks, holdWorks } from './worksK.js';
 import { CABIN } from './cabinLight.js';
 import { LIVERIES, compile } from './liveries.js';
 import { copyLook, setLook } from './matLook.js';
@@ -38,7 +38,7 @@ const LOT = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], 
 const coneOf = ({ radius, height }) => ({ radius, height });
 const ACROSS = 256; // (the layer's rows to a line of the table: PER_ROW)
 export { SOLO };
-const gone = new FinalizationRegistry(({ S, V }) => S.end(V)), _m = new THREE.Matrix4();
+const gone = new FinalizationRegistry(({ S, V }) => { S.end(V); dropWorks(S.E); }), _m = new THREE.Matrix4();
 const flagsOf = (E, k) => { const p = E.paintAt(k) >>> 0; return new Int32Array(E.memory.buffer, p + 192, 32)[24]; }; /* (what was done to a paint) */
 const rowsOf = ({ n, z, b }) => { const I = new Int32Array(b); return { n, w: z / 4, I, row: (k) => I.subarray((k * z) / 4, ((k + 1) * z) / 4) }; }, list = (S, V, what) => rowsOf(S.see(V, what));
 
@@ -60,7 +60,7 @@ export class Built {
   // the same, a stage at a time (the hangar's: a frame each); one given up on is ended like any other
   static *slowly(design, how) { const b = new Built(design, { slowly: true }); try { yield* b.making(how); b.whole = true; return b; } finally { if (!b.whole) b.end(); } }
   *making({ detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null, lump = 0, draw = true } = {}) {
-    const design = this.design, S = (this.shop = shop()), V = (this.V = S.build(design.parts, { livery: LIVERIES[design.livery] ? design.livery : '', detail, quick, full })); gone.register(this, { S, V }, this); this.heat = heat;
+    const design = this.design, S = (this.shop = shop()), V = (this.V = S.build(design.parts, { livery: LIVERIES[design.livery] ? design.livery : '', detail, quick, full })); holdWorks(S.E); gone.register(this, { S, V }, this); this.heat = heat;
     const root = (this.root = new THREE.Group()); root.name = 'F.ac.root'; root.userData.built = this; this.panels = S.glass(V); yield;
     if (crew && full) { this.crew = S.crew(V); yield; } if (lit) { S.light(V, this.crew); yield; }
     for (const c of this.crew) { c.root = c.who.root; c.root.matrixAutoUpdate = false; root.add(c.root); }
@@ -170,6 +170,6 @@ export class Built {
   stood() { this.root.updateWorldMatrix(true, false); const E = this.shop.E; E.areset(); const p = E.vehicleStand(this.V, this.shop.put(Float64Array.from(this.root.matrixWorld.elements))) >>> 0; if (!p) return null; const [x, y, z, Rf, yRest, y0, y1, reach] = new Float64Array(E.memory.buffer, p, 8); return { c: new THREE.Vector3(x, y, z), Rf, yRest, y0, y1, reach }; }
   // done with
   end() {
-    if (!this.V) return; gone.unregister(this); this.craft?.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.who.end(); this.shop.end(this.V); this.V = 0; this.root?.clear();
+    if (!this.V) return; gone.unregister(this); this.craft?.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.who.end(); this.shop.end(this.V); dropWorks(this.shop.E); this.V = 0; this.root?.clear();
   }
 }
