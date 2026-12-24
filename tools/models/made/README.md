@@ -18,3 +18,18 @@ To go back to the builder's part, delete the file and bake.
 Pictures, bones, animation and compressed files are not read; the bake says so.
 
 **Size.** Units are metres, +Y is up and -Z is forward (in Blender: Z up, +Y forward). Keep to about as many triangles as the part had.
+
+# Plants made in a 3D tool
+
+Trees, bushes, logs and stones work the same way (`tools/models/plants.mjs`).
+
+1. `node --import ./tools/test/node/setup.mjs tools/models/export.mjs plants` lists them. `... export.mjs nyc_oak_1 near` writes `nyc_oak_1.near.glb` here.
+2. Change it in Blender and export it to the same name, with "Attributes" on under Data > Mesh (that keeps the wind).
+3. Bake as above, then run `node tools/test/node/run.mjs partmodels`. Commit the .glb and `assets/models/plants.bin.gz`.
+
+- **near** is the tree by the camera at Medium, High and Ultra. **far** is the plain one: all of them at Low, those farther off above that. The picture that stands in for a distant tree is taken of **far**, so make both, or a tree changes as you fly up to it.
+- The game's idea of its height and crown (what you crash into) comes from **far**.
+- **Leaves and bark** come from one picture, `assets/flora/foliage_2048.webp`: the uv map says which part of it a face shows. To see it in Blender, use that picture on the material; it is not read from the file. Stones use the place's own rock photo.
+- **Vertex colour** darkens or tints (the inside of a crown is darker). None: plain. Blender keeps nothing brighter than white, so flowers brighter than that come back a little duller.
+- **Wind**: an attribute named `_WIND`, 0 still to 1 swaying most. None: more the higher up.
+- Where it stands: metres, +Y up, the foot of the trunk at 0, 0, 0. At most 65,535 corners. There are tens of thousands of trees in view: keep to about as many triangles as it had.

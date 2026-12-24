@@ -147,19 +147,8 @@ function models(S, ctx, on, D, V1) {
    round the camera had pulled Filament's LiSPSM warp to the first metres and the trees' shadows beside them went faint and soft;
    those tiers' shadow maps start the warp at 20 m, quality.js SHADOWS nearHint) */
 export const COVER = { on: true, ctx: null, recv: { medium: false, high: true, ultra: true } }; const COVER_WIND = 0.4;
-function coverMesh(S, ctx, geo) {
-  let m = S.gmesh.get(geo); if (m) return m;
-  const A = geo.attributes, n = A.position.count, P = A.position.array, col = new Float32Array(n * 3).fill(1), wind = new Float32Array(n);
-  for (let v = 0; v < n; v++) wind[v] = COVER_WIND * Math.max(0, P[v * 3 + 1]);
-  const idx = geo.index ? geo.index.array : Uint16Array.from({ length: n }, (_, i) => i), bb = geo.boundingBox || (geo.computeBoundingBox(), geo.boundingBox);
-  m = ctx.mesh({ vertexCount: n, indexCount: idx.length, indexType: 'u16',
-    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, stride: 8 }, { slot: 'custom0', type: 'f32x3', buffer: 2, stride: 12 }, { slot: 'custom1', type: 'f32x3', buffer: 3, stride: 12 }, { slot: 'custom2', type: 'f32x1', buffer: 4, stride: 4 }],
-    buffers: [new Float32Array(P), new Float32Array(A.uv.array), new Float32Array(A.normal.array), col, wind], indices: Uint16Array.from(idx),
-    aabb: { center: [(bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2], half: [(bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2] } });
-  S.gmesh.set(geo, m); return m;
-}
 function cover(S, ctx, on, D, V1) {
-  const g = ctx.gfx, C = S.fl.cover, W = [FOG.uTime.value, 1, C.R, C.R * 0.28], T = (S.cover ||= { sets: C.geos.map((geo) => ({ mesh: coverMesh(S, ctx, geo), subs: [], n: 0, tri: geo.index.count / 3 })), n: 0, tris: 0 });
+  const g = ctx.gfx, C = S.fl.cover, W = [FOG.uTime.value, 1, C.R, C.R * 0.28], T = (S.cover ||= { sets: C.forms.map((form) => ({ mesh: vegMesh(S, ctx, form), subs: [], n: 0, tri: form.tris })), n: 0, tris: 0 });
   const one = new Float32Array(8); new Uint32Array(one.buffer)[1] = 1; /* (a block of one record: sent first, it has the core keep the set's records) */
   for (const q of C.sends) { const st = T.sets[q.kind], w = C.lawn.size[q.kind], per = C.subs[q.kind], k = Math.floor(q.page / per); if (k >= 12) continue;
     while (st.subs.length <= k) { const mi = mkMi(S, ctx, COVER.recv[S.world.qName] ? S.mats.veg_low : S.mats.cover, 'leaf'), u = { mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0, nb: 0 }; fit(ctx, u, per * w, VT, 1); g.instanceBlocksRaw(u.inst, one, 1); g.instanceCount(u.inst, per * w); st.subs.push(u); }
@@ -204,18 +193,8 @@ function tshadow(S, ctx) {
   if (!S.tshV || v.some((x, i) => x !== S.tshV[i])) { S.tshV = v; for (const mi of S.mis) ctx.gfx.setParam(mi, 'tsh', 'float4', v); }
 }
 
-// ---- a variant's model as a core mesh: position, uv, normal (custom0), color (custom1), wind (custom2), separate buffers
-function vegMesh(S, ctx, geo) {
-  let m = S.gmesh.get(geo); if (m) return m;
-  const A = geo.attributes, n = A.position.count, f = (a) => (a.array instanceof Float32Array ? a.array : new Float32Array(a.array));
-  const idx = geo.index ? geo.index.array : Uint32Array.from({ length: n }, (_, i) => i), u32 = n > 65535 || idx instanceof Uint32Array;
-  const bb = geo.boundingBox || (geo.computeBoundingBox(), geo.boundingBox);
-  m = ctx.mesh({ vertexCount: n, indexCount: idx.length, indexType: u32 ? 'u32' : 'u16',
-    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, stride: 8 }, { slot: 'custom0', type: 'f32x3', buffer: 2, stride: 12 }, { slot: 'custom1', type: 'f32x3', buffer: 3, stride: 12 }, { slot: 'custom2', type: 'f32x1', buffer: 4, stride: 4 }],
-    buffers: [f(A.position), f(A.uv), f(A.normal), f(A.color), f(A.wind)], indices: u32 ? Uint32Array.from(idx) : Uint16Array.from(idx),
-    aabb: { center: [(bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2], half: [(bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2] } });
-  S.gmesh.set(geo, m); return m;
-}
+// ---- a plant's form as a core mesh (plantModels.js: as it was stored; position, uv, normal: custom0, colour: custom1, wind: custom2)
+function vegMesh(S, ctx, form) { let m = S.gmesh.get(form); if (!m) S.gmesh.set(form, (m = ctx.mesh(form.mesh()))); return m; }
 // ---- the impostors within MID_D: a drawable a square and form, each shown while its band of distances reaches the square
 function stands(S, ctx, on, eye, D, V1) {
   const g = ctx.gfx, fl = S.fl, L = fl.grove.stands();

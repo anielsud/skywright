@@ -1,4 +1,4 @@
-// Writes assets/models/hangar.bin.gz, the hangar building (hangar.mjs), places.bin.gz, the airport (airport.mjs), the marinas (marina.mjs) and the stunt and water parks (parks/), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
+// Writes assets/models/hangar.bin.gz, the hangar building (hangar.mjs), places.bin.gz, the airport (airport.mjs), the marinas (marina.mjs) and the stunt and water parks (parks/), plants.bin.gz, what grows there (plants.mjs), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
 // is not what the builders make.
 //   node --import ./tools/test/node/setup.mjs tools/models/bake.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -66,9 +66,21 @@ export async function bakePlaces() {
   }
   return F.done();
 }
+// each place's plants and the grass (plants.mjs), a piece a form of each place's: what one quality draws is a piece or two
+export async function bakePlants() {
+  const { PLACES, cover, pack: corners, plantsOf } = await import('./plants.mjs'), H = { plants: {}, cover: {} }, F = filling(H), { put } = F;
+  const kept = (g) => { const { n, idx, box, ball, ...a } = corners(g), r = (x) => Math.round(x * 1e4) / 1e4; return { n, tris: idx.length / 3, idx: put(idx), ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, put(v)])), ...(a.uv instanceof Float32Array ? { wide: 1 } : {}), box: box.map(r), ball: ball.map(r) }; };
+  F.start(); for (const [k, g] of Object.entries(cover())) H.cover[k] = kept(g);
+  for (const id of PLACES) {
+    const L = plantsOf(id); H.plants[id] = L.map((P) => ({ ...P, forms: {} }));
+    for (const form of ['plain', 'lean', '1', '2', '3']) { F.start(); L.forEach((P, i) => { if (P.forms[form]) H.plants[id][i].forms[form] = kept(P.forms[form]); }); }
+  }
+  return F.done();
+}
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const write = (name, { raw, cuts, H }, say) => { const f = fileURLToPath(new URL(`../../assets/models/${name}.bin.gz`, import.meta.url)), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z); console.log(`${say(H)}: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'})`); };
   write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
   write('hangar', await bakeHangar(), (H) => `the hangar and the wind tunnel, ${H.geos.length} shapes`);
   write('places', await bakePlaces(), (H) => `the airport, the marinas, the helipads, the street furniture, ${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
+  write('plants', await bakePlants(), (H) => `the plants, ${Object.entries(H.plants).map(([k, L]) => `${k} ${L.length}`).join(', ')}`);
 }

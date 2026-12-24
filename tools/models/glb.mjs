@@ -27,9 +27,10 @@ export function writeGlb(nodes, paints) {
 }
 
 // => { nodes: [{ name, parent, matrix, mesh: { geometry, materials: [name] } }], paints }, a parent always before its children
-export function readGlb(b) {
+// (pictures: a file with some is read, without them)
+export function readGlb(b, { pictures = false } = {}) {
   if (b.toString('latin1', 0, 4) !== 'glTF' || b.readUInt32LE(4) !== 2) throw new Error('not a .glb file (binary glTF 2.0)'); const n = b.readUInt32LE(12), J = JSON.parse(b.toString('utf8', 20, 20 + n)), base = 28 + n;
-  const no = (J.extensionsRequired || []).filter((x) => x !== 'KHR_materials_unlit'); if (no.length) throw new Error(`the file needs ${no.join(', ')}: export it without compression`); if (J.images?.length || J.textures?.length) throw new Error('the file has pictures in it: only plain colours, or the game\'s own materials by name, are read'); if (J.skins?.length || J.animations?.length) throw new Error('the file has bones or animation in it');
+  const no = (J.extensionsRequired || []).filter((x) => x !== 'KHR_materials_unlit'); if (no.length) throw new Error(`the file needs ${no.join(', ')}: export it without compression`); if (!pictures && (J.images?.length || J.textures?.length)) throw new Error('the file has pictures in it: only plain colours, or the game\'s own materials by name, are read'); if (J.skins?.length || J.animations?.length) throw new Error('the file has bones or animation in it');
   const arrays = new Map(), array = (k) => {
     if (arrays.has(k)) return arrays.get(k); const A = J.accessors[k], T = KINDS[A.componentType], size = TYPES[A.type], V = J.bufferViews[A.bufferView]; if (A.sparse || !V) throw new Error('a sparse array'); const step = V.byteStride || size * T.BYTES_PER_ELEMENT, at = base + (V.byteOffset || 0) + (A.byteOffset || 0), out = new T(A.count * size), v = new DataView(b.buffer, b.byteOffset), get = { Int8Array: 'getInt8', Uint8Array: 'getUint8', Int16Array: 'getInt16', Uint16Array: 'getUint16', Uint32Array: 'getUint32', Float32Array: 'getFloat32' }[T.name];
     for (let i = 0; i < A.count; i++) for (let c = 0; c < size; c++) out[i * size + c] = v[get](at + i * step + c * T.BYTES_PER_ELEMENT, true); const top = { Uint8Array: 255, Uint16Array: 65535, Int8Array: 127, Int16Array: 32767 }[T.name], r = A.normalized ? Float32Array.from(out, (x) => Math.max(-1, x / top)) : out; r.size = size; arrays.set(k, r); return r;
