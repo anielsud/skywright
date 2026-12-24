@@ -146,6 +146,33 @@ Order, each one shipped by itself:
    shape as a three.js attribute whose array is looked up each time, since a view of the memory is dead once that has grown
    (the Node tests end every view after every call, so holding on to one fails every time).
 
+## Joining the game to the renderer (branch `native/join-core`)
+
+Where it stands: `kern/` works out what is drawn, and for trees, the ground, the city, the air and the airfield it also writes the
+frame's finished records (`kern/record.h`). But it can only write records about things that exist. Making and dropping a mesh, a
+material instance, a drawable or a set of instances is still done in `src/gfx/layers/*.js`, so each layer asks its C++ for a list, keeps
+its own table of ids, and calls `gfx.js` for each entry. That bookkeeping is most of the 0.8 MB of layers, and of the `*K.js` bridges.
+
+What changes: one pen, `kern/pen.h`, that can write every record `gfx.js` can, on the game's side.
+
+- **Ids.** One space a type, shared with the page while it still has layers: the pen takes them from `gfx.js` in blocks (`reserveIds`) and
+  reuses its own. When the last JavaScript layer has gone, the pen has them all.
+- **Materials by number.** The page fetches the material files and tells the pen, once, each material's id and its parameters' ids. A
+  parameter is named in C++ by an enum made from the materials' own files, so a wrong name fails to compile.
+- **Meshes stay where they were made.** A mesh record carries the address (`SG_FAR`), as trees do now.
+- **Pictures** are the page's: it uploads a stored picture and tells the pen its texture id under the picture's number.
+- **A layer is a struct in C++** with `make`, `frame` and `drop`. What it made is on its own list, so dropping it, or making it again after
+  a lost graphics context, is the same for every layer and written once.
+- **The page's part of a frame** is one call: the camera in, one run of records out, appended to the packet.
+- **On a phone** the same run goes to `sg_frame` directly, with no page at all.
+
+Two `game` modules live at once (the session's and a World's). Each has its own pen; what one made only that one drops.
+
+Order: the pen and one layer all the way through (trees: its C++ is nearest done); then the layers whose C++ already decides (ground, city,
+far city, airfield, air, water); then the vehicle and people; then the small ones (signs, lights, bridges, parks); the hangar and wind
+tunnel last. A layer moves whole, its JavaScript deleted in the same change, checked by pictures before and after and by the records it
+writes. The page's loading and worker queues stay as they are: place setup is the last job of all, once New York's baked map has a format.
+
 ## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then what a vehicle's build works out on the device (its crew, the light in its cabin, its parts joined), then stored parts, then the rest.
