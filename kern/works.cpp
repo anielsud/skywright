@@ -40,6 +40,8 @@ EX(plait) void plait(const u8* s, int n, int b, int corners, u8* o) {
   else for (int k = 0; k < b; k++) for (int i = 0; i < n; i++) o[i * b + k] = s[k * n + i];
   if (corners && b == 2) { u16* x = (u16*)o; for (int i = 3; i < n; i++) x[i] += x[i - 3]; } else if (corners && b == 4) { u32* x = (u32*)o; for (int i = 3; i < n; i++) x[i] += x[i - 3]; }
 }
+#include "build/model.h"
+#include "build/tree.h"
 // how much this module's heap has been given in all: past a size, what's made next is made in another (worksK.js)
 EX(given) u32 given() {
 #ifdef LENT_MEMORY

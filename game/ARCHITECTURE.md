@@ -126,18 +126,18 @@ Order, each one shipped by itself:
    flames, discs, clipped legs) and says what is seen. The hangar's control
    check moves its vehicle with the same tree, over a stand-in for the numbers. The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
-   The tree a vehicle is built as (`kern/tree.cpp`, `src/treeK.js`). Most steps of a build still walk three.js objects: unpack, join the
-   parts, cabin light, batch; then `CraftK` copies the result into `kern/craft.h`. The works are to hold one tree:
-   - a node: what it's on, its place, whether it's seen, and which kind of thing it is (the tags that are `userData` today)
-   - a mesh: its node, its shape (attributes and corners in the works' memory), its paint as a number
-   The steps move over from the last to the first, so that there's one crossing at any time and it only moves upstream. Done: merge (a
-   finished vehicle's meshes that move as one and are painted alike, in one call from the finished tree) and dents, with what mends
-   them. The cabin's light is worked out there already; which meshes and what they glow like it's told by the page, till the tree and
-   materials are there. Next, the tree itself stays there between steps: (1) stored parts unpack into it, the page holding a number for
-   each piece; (2) joining and fitting add their pieces to it directly; (3) merge, the cabin's light, scorch and breaking off read it. Batching joins its shapes in compiled code already; what's left of it is which paints can share
-   a draw, which moves once materials are records there, and `craft.h` is then made from the same nodes. What the page still builds
-   as objects (crew, live panels, a design with a cockpit made in code) is taken in at the crossing. Then the three.js objects go,
-   but for the hangar's picking, which asks the tree.
+   The vehicle build, whole (branch `native/vehicle-whole`; nothing of it is wired into the game until all of it is there, then the
+   JavaScript goes in the same change; no copies kept in step in between). `kern/build/`:
+   - `model.h` the stored parts as one table (`tools/models/table.mjs`): nodes, shapes, paints, and what each part says of itself (its
+     controls, seats, feet, wheels: numbers and node numbers, a fixed layout a tag). A shape is unpacked once and never written to: whatever
+     changes one makes another, so every vehicle shares what it hasn't changed
+   - `tree.h` a vehicle: its nodes in order, a node's place, tags, shape and paint, all plain numbers in lists
+   - then what is there already, on that tree and not on lists handed over: join, fit, cut out of the cabins, crew, panels, livery, cabin
+     light, merge, thin, batch, paint, and `craft.h` flies the same nodes
+   - a paint is a record: what kind, its numbers, its pictures by number. The page draws the pictures and nothing else
+   The page's side is one call, a design (numbers) in and a vehicle's number out, and questions asked of that number: what's under
+   this ray, a part's box, show, dent, scorch, break off, mend, a seat's view. The hangar, a flight, parked and moored ones, the
+   menu's pictures and other players' all ask the same.
    A vehicle being built has one module and one memory (`kern/works.cpp`, `src/worksK.js`): its parts' shapes are unpacked into
    it, and joining, fitting, cutting, thinning and painting read each shape where the step before left it. JavaScript holds a
    shape as a three.js attribute whose array is looked up each time, since a view of the memory is dead once that has grown

@@ -35,7 +35,7 @@ export async function openModels(z) {
   const u = new Uint8Array(z), P = Pieces.of(u), B = P ? P.out : await gunzip(u); P?.need(0, HEAD); if (tag(B) !== 'SKPM') throw new Error('not a file of part models');
   const base = HEAD + new DataView(B.buffer, B.byteOffset).getUint32(4, true); P?.need(0, base); const H = JSON.parse(new TextDecoder().decode(B.subarray(HEAD, base)));
   // (lie: the same array in the vehicle works, as an attribute of `size` numbers a point: src/worksK.js)
-  return { H, lie(E, k, size) {
+  return { H, base, size: B.length, bytes(at, n) { const o = n === B.length ? 0 : base + at; P?.need(o, o + n); return B.subarray(o, o + n); }, lie(E, k, size) {
     const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const a = room(E, T, n, size), s = put(E, B.subarray(o, o + n * b)); E.plait(s, n, b, kind === 1 || kind === 2 ? 1 : 0, a.at.p); return a;
   }, array(k) {
     const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const out = new T(n);
@@ -58,6 +58,7 @@ export async function loadModels(name, waits = [300, 1500]) {
 let FILE = null;
 try { FILE = await loadModels('parts'); }
 catch (e) { console.error('part models unavailable', e); }
+export const FILE_ = () => FILE; // (the file itself: shop.js reads it as a table)
 export const hasModel = (id) => !!FILE?.H.parts[id];
 export const modelIds = () => Object.keys(FILE?.H.parts || {});
 
