@@ -13,6 +13,10 @@
 // are the light coming out of them. The strobe and beacon timing matches theirs (same clock, same rates).
 import * as THREE from 'three';
 import { smoothstep } from './noise.js';
+import { noWorld } from './worldK.js';
+import { KeptK } from './keptK.js';
+import { lent } from './flightK.js';
+import { putIn } from './kernMod.js';
 
 // mode: 0 steady (directional: brightest along dir, dimmer behind), 1 strobe (double flash), 2 beacon (red pulse),
 // 3 landing / head light (a beam along dir: dazzling head-on, a soft dot from the side)
@@ -164,17 +168,29 @@ export function heliLamps({ side, top, belly, tail, nose }) {
 // ---------------- the lamps on one vehicle ----------------
 // NavLights(root, lights, opts): lights from lightLayout (or hand-made). opts.phase: offsets this vehicle's flash
 // timing (traffic shouldn't all blink in step); opts.spot: the landing lights light
-// the ground too (the player's vehicle, after dark).
+// the ground too (the player's vehicle, after dark). Which of them are lit, and how strongly: kern/nightlamps.h Nav
+// (S; the landing light and its beams are drawn from there, gfx/layers/lights.js).
+const SPOT = 14, RAY = 21, HEAD = 2, RAYS = 8, NUMS = HEAD + SPOT + RAYS * RAY, V3 = (S, o) => ({ get x() { return S.view(NUMS)[o]; }, get y() { return S.view(NUMS)[o + 1]; }, get z() { return S.view(NUMS)[o + 2]; } }); // (Nav: land, shines, the light on the ground (Lamp), its beams (Ray))
+const nums = (S, names) => { const out = {}; for (const [k, i] of Object.entries(names)) Object.defineProperty(out, k, { enumerable: true, get: () => S.view(NUMS)[i], set: (v) => { S.view(NUMS)[i] = +v; } }); return out; };
 export class NavLights {
-  constructor(root, lights, { phase = 0, spot = false, spotPower = 12000, beams = true } = {}) {
-    this.root = root; this.lights = lights; this.land = 0;
+  constructor(root, lights, { phase = 0, spot = false, spotPower = 12000, car = false, partAt = (i) => i } = {}) {
+    this.root = root; this.lights = lights;
     const n = lights.length, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lamp = new Float32Array(n * 4), dir = new Float32Array(n * 3);
-    this.on = new Float32Array(n);
     lights.forEach((l, i) => {
       l.pos.toArray(pos, i * 3); l.dir.toArray(dir, i * 3); col.set(l.color, i * 3);
       lamp.set([l.mode, l.size, l.power, (l.phase || 0) + phase], i * 4);
-      this.on[i] = l.mode === L.LAND ? 0 : 1;
     });
+    // beams in front of the landing lights: each in the vehicle's frame, its colour
+    const land = lights.map((l, i) => i).filter((i) => lights[i].mode === L.LAND), rays = land.flatMap((i) => { const l = lights[i], Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2; return [0, ...l.color, 0, ...new THREE.Matrix4().compose(l.pos, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir), new THREE.Vector3(R, R, Lb)).elements]; });
+    // the light they throw on the ground: one spot between them, from its place towards what it looks at (both in the vehicle's frame)
+    let S = null; if (spot) {
+      const c = land.reduce((a, i) => a.add(lights[i].pos), new THREE.Vector3()).divideScalar(Math.max(1, land.length)), d = land.length ? lights[land[0]].dir.clone() : new THREE.Vector3(0, -0.1, -1), color = new THREE.Color(0xfff0d8);
+      if (lights.box) c.z = Math.min(c.z, lights.box.min.z - 0.5); // out in front of the nose: it must not light up its own plane
+      S = [0, ...c.toArray(), ...c.clone().addScaledVector(d.setY(d.y - 0.03).normalize(), 50).toArray(), 1600, 1.6, 0.3, 0.6, color.r, color.g, color.b];
+    }
+    if (n > 24 || land.length > RAYS) throw new Error('more lamps than kern/nightlamps.h Nav has room for');
+    const K = noWorld(), E = K.E, put = (A) => putIn(E, A, E.aalloc); this.S = new KeptK(K, E.nvSize()); E.areset();
+    E.nvNew(this.S.p, put(Int32Array.from(lights.flatMap((l) => [l.mode, l.part >= 0 ? partAt(l.part) : -1]))), n, put(Int32Array.from(land)), put(Float64Array.from(rays)), land.length, S ? put(Float64Array.from(S)) : 0, spotPower, car ? 1 : 0); this.on = this.lit();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('lamp', new THREE.BufferAttribute(lamp, 4)); g.setAttribute('dir', new THREE.BufferAttribute(dir, 3));
@@ -183,44 +199,20 @@ export class NavLights {
     this.points = new THREE.Points(g, lampMaterial());
     this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.onBeforeRender = tick;
     root.add(this.points);
-    // beams in front of the landing lights
-    this.beams = [];
-    if (beams) for (const l of lights) if (l.mode === L.LAND) {
-      const Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2; /* m: in the vehicle's frame; k: how bright (gfx/layers/lights.js) */
-      this.beams.push({ light: l, visible: false, k: 0, col: new THREE.Color(...l.color), m: new THREE.Matrix4().compose(l.pos, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir), new THREE.Vector3(R, R, Lb)) });
-    }
-    // the light they throw on the ground: one spot between them, from pos towards at (both in the vehicle's frame)
-    this.spot = null;
-    if (spot) {
-      const ls = lights.filter((l) => l.mode === L.LAND);
-      const c = ls.reduce((a, l) => a.add(l.pos), new THREE.Vector3()).divideScalar(Math.max(1, ls.length));
-      const d = ls[0]?.dir.clone() ?? new THREE.Vector3(0, -0.1, -1);
-      if (lights.box) c.z = Math.min(c.z, lights.box.min.z - 0.5); // out in front of the nose: it must not light up its own plane
-      this.spot = { pos: c, at: c.clone().addScaledVector(d.setY(d.y - 0.03).normalize(), 50), color: new THREE.Color(0xfff0d8), intensity: 0, angle: 0.3, penumbra: 0.6, decay: 1.6, distance: 1600 };
-      this.spotPower = spotPower;
-    }
+    // (their numbers there, for the tools and tests that look at them or set them)
+    this.beams = land.map((_, k) => { const o = HEAD + SPOT + k * RAY, b = nums(this.S, { k: o + 4, visible: o }); Object.defineProperty(b, 'm', { get: () => new THREE.Matrix4().fromArray(this.S.view(NUMS), o + 5) }); Object.defineProperty(b, 'col', { get: () => new THREE.Color().fromArray(this.S.view(NUMS), o + 1) }); return b; });
+    this.spot = spot ? Object.assign(nums(this.S, { intensity: HEAD, distance: HEAD + 7, decay: HEAD + 8, angle: HEAD + 9, penumbra: HEAD + 10 }), { pos: V3(this.S, HEAD + 1), at: V3(this.S, HEAD + 4) }) : null;
+    if (spot) Object.defineProperty(this.spot, 'color', { get: () => { const o = HEAD + 11, N = this.S.view(NUMS); return { r: N[o], g: N[o + 1], b: N[o + 2], setRGB: (r, g_, b) => this.S.view(NUMS).set([r, g_, b], o) }; } });
   }
-  // land: 0..1 landing lights; alive(i): is part i still attached?; dead: all off; night: 0..1 (for the spot and beams)
-  update(dt, { land = this.land, alive = null, dead = false, night = NAV_U.night.value } = {}) {
-    this.land += (land - this.land) * Math.min(1, dt * 4);
-    let dirty = false;
-    this.lights.forEach((l, i) => {
-      const v = dead || (alive && l.part >= 0 && !alive(l.part)) ? 0 : l.mode === L.LAND ? this.land : 1;
-      if (Math.abs(this.on[i] - v) > 0.004 || (v !== this.on[i] && (v === 0 || v === 1))) { this.on[i] = v; dirty = true; }
-    });
-    if (dirty) this.points.geometry.attributes.on.needsUpdate = true;
-    for (const b of this.beams) {
-      const i = this.lights.indexOf(b.light), haze = THREE.MathUtils.clamp(NAV_U.fogK.value / 2.7e-5, 1, 4); // murk shows the beam
-      const k = this.on[i] * night * (0.05 + 0.03 * haze);
-      b.k = k; b.visible = k > 0.002;
-    }
-    if (this.spot) {
-      const lit = this.lights.some((l, i) => l.mode === L.LAND && this.on[i] > 0) ? this.land : 0;
-      this.spot.intensity = this.spotPower * lit * night;
-    }
-  }
+  get land() { return this.S.view(NUMS)[0]; } set land(v) { this.S.view(NUMS)[0] = v; }
+  get shines() { return this.S.view(NUMS)[1] !== 0; } // (a beam, or the light on the ground)
+  lit() { const { E, p } = this.S; return new Float32Array(E.memory.buffer, E.nvOn(p) >>> 0, this.lights.length).slice(); }
+  // which lamps are on has changed: told the points
+  told(is) { if (!is) return; this.on.set(this.lit()); this.points.geometry.attributes.on.needsUpdate = true; }
+  // land: 0..1 landing lights; dead: all off; night: 0..1 (for the spot and beams)
+  update(dt, { land = NaN, dead = false, night = NAV_U.night.value } = {}) { const { E, p } = this.S; this.told(E.nvFrame(p, dt, land, dead ? 1 : 0, night, NAV_U.fogK.value)); }
   dispose() {
-    this.root.remove(this.points); this.points.geometry.dispose();
+    this.root.remove(this.points); this.points.geometry.dispose(); this.S.end();
   }
 }
 
@@ -229,20 +221,14 @@ export class NavLights {
 export function aircraftLights(ac, { spot = false, phase = 0 } = {}) {
   const parts = ac.parts;
   const kind = ac.isHeli ? 'heli' : ac.isBike ? 'bike' : ac.isCar && !parts.some((p) => p.d.cat === 'wing') ? 'car' : 'plane';
-  const lights = ac.built ? lightLayout(ac.built, parts, kind) : [];
+  const lights = ac.built ? lightLayout(ac.built, parts, kind) : [], car = kind === 'car' || kind === 'bike';
   // (low lamps light the ground close by: a car's headlights and a helicopter's searchlight are much weaker than an airliner's)
-  const nl = new NavLights(ac.root, lights, { phase, spot, spotPower: kind === 'car' || kind === 'bike' ? 900 : kind === 'heli' ? 1500 : 12000 });
-  nl.ac = ac; nl.kind = kind; nl.aglT = 0; nl.agl = 0; nl.byI = new Map(ac.parts.map((p) => [p.i, p]));
+  const nl = new NavLights(ac.root, lights, { phase, spot, car, partAt: (i) => parts.findIndex((p) => p.i === i), spotPower: car ? 900 : kind === 'heli' ? 1500 : 12000 });
+  nl.ac = ac; nl.kind = kind;
   return nl;
 }
 // Per frame for an Aircraft: landing lights on with the gear down (retractable gear) or low (below ~300 m), headlights
-// on a car after dark; everything off on a wreck. env: anything with groundAt(x, z).
+// on a car after dark; everything off on a wreck. env: its World (env.world)
 export function updateAircraftLights(nl, dt, env) {
-  if (!nl?.ac) return;
-  const ac = nl.ac;
-  nl.aglT -= dt;
-  if (nl.aglT <= 0 && env?.groundAt) { nl.aglT = 0.3; nl.agl = ac.x.y - (env.groundAt(ac.x.x, ac.x.z)?.h ?? 0); }
-  const low = nl.agl < 300, night = NAV_U.night.value;
-  const land = nl.kind === 'car' || nl.kind === 'bike' ? (night > 0.3 ? 1 : 0) : (ac.hasRetract && ac.gearDown) || low ? 1 : 0;
-  nl.update(dt, { land, dead: ac.dead, alive: (i) => nl.byI.get(i)?.alive !== false, night });
+  if (!nl?.ac || !env?.world) return; const S = nl.S.in(env.world); nl.told(lent(nl.ac, S.K, (d, n) => S.E.nvFly(S.p, d, n, dt, NAV_U.night.value, NAV_U.fogK.value)));
 }

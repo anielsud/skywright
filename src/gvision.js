@@ -11,36 +11,19 @@
 //
 // Drawn as two page layers over the 3D view (under the HUD): a big radial ring whose clear middle shrinks by its
 // transform, and a flat haze for the middle. Only opacity and transform change per frame (the compositor's job, no
-// repaint), and nothing depends on post-processing, so it costs nothing on Low.
-import * as THREE from 'three';
+// repaint), and nothing depends on post-processing, so it costs nothing on Low. How it builds and clears, and how each
+// layer looks for it: kern/cockpit.h Sight.
+import { noWorld } from './worldK.js';
+import { KeptK } from './keptK.js';
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-
-// onset: where the haze starts; full: where it would reach its worst if held (g along the head-to-feet axis)
-export const G_TOLERANCE = {
-  normal: { onset: 3.5, full: 7.0 },
-  gsuit: { onset: 5.0, full: 9.5 }, // (jet and space crews: a g-suit squeezes the legs and belly)
-  neg: { onset: -1.5, full: -3.5 }, // (no suit helps with negative g)
-};
-const RISE = 2.2, FALL = 0.8; // time constants (s): seconds to build, about a second to clear
-const MAX_RISE = 0.45; // per second: even a huge g takes over two seconds to haze the whole view
 const TINT = { grey: [18, 18, 20], red: [120, 4, 0] };
-const LOOK = { grey: { edge: 0.8, haze: 0.5 }, red: { edge: 0.7, haze: 0.42 } }; // most opaque (edges stack both: ~0.9 / 0.83)
-
 // The level a g heads for (0-1), for a seat with g-suit or not; positive for grey, negative for red
-export function gTarget(g, gsuit) {
-  const T = gsuit ? G_TOLERANCE.gsuit : G_TOLERANCE.normal, N = G_TOLERANCE.neg;
-  if (g > T.onset) return clamp((g - T.onset) / (T.full - T.onset), 0, 1);
-  if (g < N.onset) return -clamp((g - N.onset) / (N.full - N.onset), 0, 1);
-  return 0;
-}
+export const gTarget = (g, gsuit) => noWorld().E.gvTarget(g, gsuit ? 1 : 0);
 
-const _up = new THREE.Vector3();
 const RING = 256; // (css px: a small soft gradient, scaled up by its transform; upscaling a soft gradient costs nothing)
 export class GVision {
   constructor(parent) {
-    this.grey = 0; this.red = 0; this.g = 1; this.shown = false;
+    this.S = null; this.shown = false; /* (its numbers: made when it's first looked through: the page makes this before there's a memory to share) */
     this.el = document.createElement('div'); this.el.className = 'gvision';
     this.layers = {};
     for (const k of ['grey', 'red']) {
@@ -58,36 +41,26 @@ export class GVision {
     this.draw(false);
   }
   resize() { this.k = (4 * Math.hypot(innerWidth, innerHeight)) / RING; for (const k in this.layers) this.layers[k].s = -1; }
+  get N() { return (this.S ||= new KeptK(noWorld(), noWorld().E.gvSize())).view(9); } // (Sight: grey, red, the g now, then how each looks)
+  get grey() { return this.S ? this.N[0] : 0; } set grey(v) { if (v || this.S) this.N[0] = v; }
+  get red() { return this.S ? this.N[1] : 0; } set red(v) { if (v || this.S) this.N[1] = v; }
+  get g() { return this.S ? this.N[2] : 1; }
   // From the vehicle: the specific force aboard.js measures for its crew (world frame, in g) along the seat's up;
   // st: the seat looked from (stations.js), show: in the cockpit view
   update(dt, ac, st, show) {
-    const f = ac._crewG?.f;
-    let g = 1;
-    if (f && st?.up) g = f.dot(_up.copy(st.up).applyQuaternion(ac.q).normalize());
-    else if (f) g = f.dot(_up.set(0, 1, 0).applyQuaternion(ac.q));
-    this.step(ac.dead ? 0 : dt, ac.dead ? 1 : g, st ? st.kind === 'jet' || st.kind === 'space' : false, show && !ac.dead);
+    const f = ac._crewG?.f, u = st?.up, q = ac.q; let g = 1; if (f && !ac.dead) g = noWorld().E.gvAlong(f.x, f.y, f.z, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, q.x, q.y, q.z, q.w);
+    this.step(ac.dead ? 0 : dt, g, st ? st.kind === 'jet' || st.kind === 'space' : false, show && !ac.dead);
   }
   // gUp: the g along the pilot's head-to-feet axis; gsuit: their tolerance
-  step(dt, gUp, gsuit, show) {
-    this.g = gUp;
-    if (dt > 0) {
-      const t = gTarget(gUp, gsuit), tg = Math.max(0, t), tr = Math.max(0, -t);
-      const go = (v, to) => (to > v ? v + Math.min((to - v) * (1 - Math.exp(-dt / RISE)), MAX_RISE * dt) : v + (to - v) * (1 - Math.exp(-dt / FALL)));
-      this.grey = go(this.grey, tg); this.red = go(this.red, tr);
-      if (this.grey < 1e-3 && !tg) this.grey = 0;
-      if (this.red < 1e-3 && !tr) this.red = 0;
-    }
-    this.draw(show);
-  }
+  step(dt, gUp, gsuit, show) { this.N; this.S.E.gvStep(this.S.p, dt, gUp, gsuit ? 1 : 0, show ? 1 : 0); this.draw(show); }
   draw(show) {
-    this.shown = show;
-    for (const k of ['grey', 'red']) {
-      const L = show ? this[k] : 0, Y = this.layers[k], lk = LOOK[k];
-      const a = +(lk.edge * smooth(0, 0.35, L)).toFixed(3), s = +(1 - 0.7 * smooth(0.12, 0.85, L)).toFixed(3), h = +(lk.haze * smooth(0.55, 1, L)).toFixed(3);
+    this.shown = !!show; const N = show ? this.N : null;
+    ['grey', 'red'].forEach((k, i) => {
+      const Y = this.layers[k], a = N ? N[3 + i * 3] : 0, s = N ? N[4 + i * 3] : 1, h = N ? N[5 + i * 3] : 0;
       if (a !== Y.a) { Y.ring.style.opacity = a; Y.ring.style.visibility = a > 0 ? 'visible' : 'hidden'; Y.a = a; }
       if (s !== Y.s) { Y.ring.style.transform = `scale(${(s * this.k).toFixed(3)})`; Y.s = s; }
       if (h !== Y.h) { Y.haze.style.opacity = h; Y.haze.style.visibility = h > 0 ? 'visible' : 'hidden'; Y.h = h; }
-    }
+    });
   }
-  dispose() { removeEventListener('resize', this.onResize); this.el.remove(); }
+  dispose() { removeEventListener('resize', this.onResize); this.el.remove(); this.S?.end(); this.S = null; }
 }

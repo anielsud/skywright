@@ -155,7 +155,7 @@ export class Built {
   unhang(mesh) { this.hung = (this.hung || []).filter((h) => h.mesh !== mesh); mesh.parent?.remove(mesh); }
   // parts gone for good (their debris cleared away)
   lost(parts) { if (this.V) { for (const k of parts) if (this.off.delete(k)) { this.craft.put(this.tops[k], null); this.craft.set(this.tops[k], { on: false }); } this.craft.again(); this.place(); } }
-  // its panels, watched: S as liveDisplays.js signals() has them
+  // its panels, watched: S: liveDisplays.js Signals
   live(S, dt) {
     this.shop.live(this.V, S, dt); for (const p of this.panels) p.update(S, dt); for (const q of this.solos) q.hook?.(S, dt);
   }
