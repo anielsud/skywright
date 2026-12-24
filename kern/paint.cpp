@@ -1,6 +1,7 @@
 // What a World paints and pours when it's made (src/paintK.js): its noise pictures (the clouds' puffs, the sky's noise, the
 // ground's fine noise), the tileable wave maps, the shore's water and the lakes. Pixel for pixel, triangle for triangle what the
-// JavaScript in clouds.js, sky.js, world.js, waves.js and realBuildings.js makes (tools/test/paintkern.js).
+// JavaScript in clouds.js, sky.js, world.js, waves.js and realBuildings.js makes (tools/test/paintkern.js). And the airfield's
+// painted pictures (airpaint.h), which only this makes (tools/test/airpaint.js).
 #include "earfull.h"
 #include "noise.h"
 
@@ -56,6 +57,8 @@ EX(sky) void sky(int s, const float* gr, const double* pt, int C, u8* out) {
     out[0] = ti(cl255(128 + fbm(0, 4) * 300)); out[1] = ti(cl255(128 + fbm(2, 3) * 300)); out[2] = ti(cl255((1 - sqr(best)) * 255)); out[3] = 255;
   }
 }
+
+#include "airpaint.h"
 
 // ---- pictures made of plane waves with whole wave numbers (waves.js): the sum is one inverse Fourier transform of the few numbers
 // that say which waves, two sums (the slopes along x and along y) as one's two parts

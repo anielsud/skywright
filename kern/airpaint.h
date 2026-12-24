@@ -1,0 +1,132 @@
+// The airfield's pictures (src/airfieldPaint.js; part of paint.cpp): a runway strip with its markings and numbers, the two
+// taxiway pictures, the apron with its stand markings and names, and the apron floodlights' pools. Painted as a 2D canvas
+// would paint them (x right, y down, edges by how much of a texel they cover), stored bottom row first (a data texture's
+// v = 0). Lettering is stamped from the stored glyph sheet (assets/pictures/glyphs.webp: none given, none drawn).
+#pragma once
+
+struct Rgb { double r, g, b; };
+static constexpr Rgb rgb(u32 h) { return {(double)((h >> 16) & 255), (double)((h >> 8) & 255), (double)(h & 255)}; }
+struct Pic {
+  u8* o; int w, h;
+  u8* at(int x, int y) const { return o + ((u32)(h - 1 - y) * w + x) * 4; }
+  void put(int x, int y, const Rgb& c, double a) const { if (a <= 0) return; u8* p = at(x, y); if (a > 1) a = 1; p[0] = (u8)(p[0] + (c.r - p[0]) * a + 0.5); p[1] = (u8)(p[1] + (c.g - p[1]) * a + 0.5); p[2] = (u8)(p[2] + (c.b - p[2]) * a + 0.5); }
+};
+// the texels a span [a, b] touches, within n
+struct Span { int a, b; };
+static Span span(double a, double b, int n) { return {(int)flo(hi(0, a)), (int)lo(n, flo(b) + 1)}; }
+static double over(double a, double b, int i) { return hi(0, lo(b, i + 1) - hi(a, i)); } // (how much of texel i lies in [a, b])
+// every texel one colour up to amp / 2 lighter or darker: a 512 x 512 tile of it laid side by side, four texels a random number
+static void grit(const Pic& P, u32 seed, u32 hex, double amp) {
+  const int G = 512; u32 *px = mk<u32>(T, G * G), C[256]; const Rgb c = rgb(hex);
+  for (int i = 0; i < 256; i++) { const double k = ((i + 0.5) / 256 - 0.5) * amp; C[i] = 0xff000000u | (u32)ti(cl255(c.b + k + 0.5)) << 16 | (u32)ti(cl255(c.g + k + 0.5)) << 8 | (u32)ti(cl255(c.r + k + 0.5)); }
+  u32 n = (seed * 0x9E3779B9u) | 1; for (int i = 0; i < G * G; i += 4) { n ^= n << 13; n ^= n >> 17; n ^= n << 5; px[i] = C[n & 255]; px[i + 1] = C[(n >> 8) & 255]; px[i + 2] = C[(n >> 16) & 255]; px[i + 3] = C[n >> 24]; }
+  for (int y = 0; y < P.h; y++) for (int x = 0; x < P.w; x += G) cp_(P.at(x, y), px + (y % G) * G, (P.w - x < G ? P.w - x : G) * 4);
+}
+// (the wholly covered columns of a row blended four bytes a texel in whole numbers: most of a painting is its big patches)
+static void rect(const Pic& P, double x, double y, double w, double h, const Rgb& c, double a = 1) {
+  const Span X = span(x, x + w, P.w), Y = span(y, y + h, P.h); if (X.b <= X.a) return;
+  int in = (int)__builtin_ceil(hi(0, x)), end = (int)flo(lo(P.w, x + w)); if (end < in) end = in = X.b;
+  const u32 cr = (u32)c.r, cg = (u32)c.g, cb = (u32)c.b;
+  for (int j = Y.a; j < Y.b; j++) { const double k = over(y, y + h, j) * a; if (k <= 0) continue;
+    for (int i = X.a; i < in && i < X.b; i++) P.put(i, j, c, over(x, x + w, i) * k);
+    const u32 A = (u32)(k * 65536 + 0.5), B = 65536 - A, r = cr * A + 32768, g = cg * A + 32768, b = cb * A + 32768; u8* p = P.at(0, j);
+    for (int i = in; i < end; i++) { u8* q = p + i * 4; q[0] = (q[0] * B + r) >> 16; q[1] = (q[1] * B + g) >> 16; q[2] = (q[2] * B + b) >> 16; }
+    for (int i = end > X.a ? end : X.a; i < X.b; i++) P.put(i, j, c, over(x, x + w, i) * k);
+  }
+}
+// a rectangle's outline, lw wide
+static void frame(const Pic& P, double x, double y, double w, double h, double lw, const Rgb& c) {
+  const double e = lw / 2; const Span X = span(x - e, x + w + e, P.w), Y = span(y - e, y + h + e, P.h);
+  for (int j = Y.a; j < Y.b; j++) { const double out = over(y - e, y + h + e, j), in = over(y + e, y + h - e, j); for (int i = X.a; i < X.b; i++) P.put(i, j, c, over(x - e, x + w + e, i) * out - over(x + e, x + w - e, i) * in); }
+}
+static void oval(const Pic& P, double cx, double cy, double rx, double ry, const Rgb& c, double a) {
+  const Span X = span(cx - rx, cx + rx, P.w), Y = span(cy - ry, cy + ry, P.h);
+  for (int j = Y.a; j < Y.b; j++) for (int i = X.a; i < X.b; i++) { int n = 0; for (int v = 0; v < 4; v++) for (int u = 0; u < 4; u++) { const double dx = (i + (u + 0.5) / 4 - cx) / rx, dy = (j + (v + 0.5) / 4 - cy) / ry; n += dx * dx + dy * dy <= 1; } P.put(i, j, c, a * n / 16); }
+}
+// a stroke with round ends: its segments' cover gathered (the most of any, so that joints aren't painted twice), then painted once
+struct Pen {
+  const Pic& P; u8* m; int x0, y0, x1, y1;
+  Pen(const Pic& p) : P(p), m(mk0<u8>(T, p.w * p.h)) { clear(); }
+  void clear() { x0 = P.w; y0 = P.h; x1 = y1 = 0; }
+  void seg(double ax, double ay, double bx, double by, double lw) {
+    const double r = lw / 2, dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const Span X = span(lo(ax, bx) - r - 1, hi(ax, bx) + r + 1, P.w), Y = span(lo(ay, by) - r - 1, hi(ay, by) + r + 1, P.h);
+    if (X.a < x0) x0 = X.a; if (X.b > x1) x1 = X.b; if (Y.a < y0) y0 = Y.a; if (Y.b > y1) y1 = Y.b;
+    for (int j = Y.a; j < Y.b; j++) for (int i = X.a; i < X.b; i++) { const double px = i + 0.5 - ax, py = j + 0.5 - ay, t = L > 0 ? hi(0, lo(1, (px * dx + py * dy) / L)) : 0, ex = px - dx * t, ey = py - dy * t, q = ex * ex + ey * ey, far = r + 0.5; if (q >= far * far) continue;
+      const u8 v = (u8)(lo(1, far - sqr(q)) * 255 + 0.5); u8& o = m[j * P.w + i]; if (v > o) o = v; }
+  }
+  void paint(const Rgb& c) { for (int j = y0; j < y1; j++) for (int i = x0; i < x1; i++) { u8& v = m[j * P.w + i]; if (v) { P.put(i, j, c, v / 255.0); v = 0; } } clear(); }
+};
+// text from the glyph sheet. t: [cell w, h, the origin's x, y in a cell, cells a row, the sheet's font px]; a label: [glyphs, (cell, pen
+// from the label's middle in sheet px) x 3]. Text (lx, ly), in picture px of a font `size` px high, lands at (tx + a lx + c ly, ty + b lx + d ly)
+static void label(const Pic& P, const u8* sheet, const double* t, const double* L, double size, double tx, double ty, double a, double b, double c, double d, const Rgb& col) {
+  if (!sheet) return;
+  const int cw = (int)t[0], ch = (int)t[1], cols = (int)t[4], sw = cw * cols; const double ox = t[2], oy = t[3], k = size / t[5], det = a * d - b * c; const int n = (int)hi(2, lo(6, flo(1 / k) + 1));
+  for (int g = 0; g < (int)L[0]; g++) {
+    const int cell = (int)L[1 + g * 2]; const double left = (L[2 + g * 2] - ox) * k, right = left + cw * k, top = -oy * k, bot = top + ch * k; const u8* s = sheet + (cell / cols) * ch * sw + (cell % cols) * cw;
+    double x0 = INF, y0 = INF, x1 = -INF, y1 = -INF; for (int e = 0; e < 4; e++) { const double lx = e & 1 ? right : left, ly = e & 2 ? bot : top, x = tx + a * lx + c * ly, y = ty + b * lx + d * ly; x0 = lo(x0, x); x1 = hi(x1, x); y0 = lo(y0, y); y1 = hi(y1, y); }
+    const Span X = span(x0, x1, P.w), Y = span(y0, y1, P.h);
+    for (int j = Y.a; j < Y.b; j++) for (int i = X.a; i < X.b; i++) { double sum = 0;
+      for (int v = 0; v < n; v++) for (int u = 0; u < n; u++) { const double dx = i + (u + 0.5) / n - tx, dy = j + (v + 0.5) / n - ty, gx = ((d * dx - c * dy) / det - left) / k, gy = ((a * dy - b * dx) / det - top) / k; if (gx < 0 || gy < 0 || gx >= cw || gy >= ch) continue;
+        const double fx = hi(0, gx - 0.5), fy = hi(0, gy - 0.5); const int xi = (int)fx, yi = (int)fy, xj = xi + 1 < cw ? xi + 1 : xi, yj = yi + 1 < ch ? yi + 1 : yi; const double wx = fx - xi, wy = fy - yi;
+        sum += (s[yi * sw + xi] * (1 - wx) + s[yi * sw + xj] * wx) * (1 - wy) + (s[yj * sw + xi] * (1 - wx) + s[yj * sw + xj] * wx) * wy; }
+      if (sum > 0) P.put(i, j, col, sum / (n * n * 255)); }
+  }
+}
+
+static const Rgb WHITE = rgb(0xe9e9e4), YELLOW = rgb(0xe2b52a);
+// a runway len x wid metres on a w x h picture; t: the glyph sheet's numbers, then the two ends' labels
+EX(strip) void strip(int w, int h, double len, double wid, u32 seed, const u8* sheet, const double* t, u8* o) {
+  const Pic P{o, w, h}; grit(P, seed, 0x4a4b4e, 22); Rnd r{seed};
+  for (int i = 0; i < 60; i++) { const Rgb c = r() < 0.5 ? rgb(0x1e1e20) : rgb(0x5a5a5c); const double x = r() * w, y = r() * h, pw = 40 + r() * 160, ph = 60 + r() * 300; rect(P, x, y, pw, ph, c, 0.12); } // patches
+  const double ppm = h / len, wpm = w / wid;
+  rect(P, wpm, 0, wpm * 0.9, h, WHITE); rect(P, w - wpm * 1.9, 0, wpm * 0.9, h, WHITE); // edges
+  for (int z = 120; z < len - 120; z += 50) rect(P, w / 2 - wpm * 0.45, z * ppm, wpm * 0.9, 30 * ppm, WHITE); // centreline
+  for (int e = 0; e < 2; e++) { const double base = e ? h : 0, dir = e ? -1 : 1;
+    auto bar = [&](double x, double bw, double off, double bl) { rect(P, x, base + dir * off * ppm - (e ? bl * ppm : 0), bw, bl * ppm, WHITE); };
+    for (int k = 0; k < 8; k++) { const double x = wpm * (3 + k * 2.4); bar(x, wpm * 1.6, 6, 30); bar(w - x - wpm * 1.6, wpm * 1.6, 6, 30); } // threshold
+    for (int off = 300; off <= 600; off += 150) for (int s = -1; s <= 1; s += 2) bar(w / 2 + s * wpm * 6 - wpm * 1.5, wpm * 3, off, 22); // touchdown zone
+    for (int s = -1; s <= 1; s += 2) bar(w / 2 + s * wpm * 9 - wpm * 2.5, wpm * 5, 380, 45); // aiming points
+    for (int k = 0; k < 40; k++) { const double x = w / 2 + (r() - 0.5) * wpm * 12, y = base + dir * (250 + r() * 450) * ppm, sl = 40 * ppm * r(); rect(P, x, y, 3, sl, rgb(0x0f0f0f), 0.25); } // skid marks
+  }
+  const double size = jround(12 * ppm);
+  label(P, sheet, t, t + 6, size, w / 2, h - 60 * ppm, 1, 0, 0, 1.6, WHITE);
+  label(P, sheet, t, t + 13, size, w / 2, 60 * ppm, -1, 0, 0, -1.6, WHITE); // (the far end's, turned about)
+}
+// the taxiway (128 x 256) or a connector with its hold-short bars (128 x 512)
+EX(taxiway) void taxiway(int conn, u32 seed, u8* o) {
+  const Pic P{o, 128, conn ? 512 : 256}; grit(P, seed, 0x4c4d50, 18);
+  if (!conn) { rect(P, 62, 0, 5, 256, YELLOW); rect(P, 4, 0, 3, 256, YELLOW); rect(P, 121, 0, 3, 256, YELLOW); return; } // centreline + edges (36 m wide)
+  const double y = (40 - 20) * 512 / 60.0; rect(P, 62, 0, 5, 512, YELLOW); rect(P, 0, y, 128, 4, YELLOW); rect(P, 0, y + 8, 128, 4, YELLOW);
+  for (int x = 0; x < 128; x += 16) { rect(P, x, y + 18, 9, 4, YELLOW); rect(P, x, y + 26, 9, 4, YELLOW); }
+}
+// the apron, 1024 x 2048 over x 98..330, z -200..200 (world metres); st: each stand's x, z; t: the glyph sheet's numbers, then each stand's label
+EX(apron) void apron(u32 seed, const double* st, int ns, const u8* sheet, const double* t, u8* o) {
+  const int W = 1024, H = 2048; const Pic P{o, W, H}; const double S = W / 232.0; auto X = [&](double x) { return (x - 98) * W / 232; }; auto Z = [&](double z) { return (z + 200) * H / 400; };
+  grit(P, seed, 0x4e4d4b, 14); Rnd r{seed};
+  for (double x = 98; x < 330; x += 7.5) for (double z = -200; z < 200; z += 7.5) { const double v = r(); if (v < 0.3) rect(P, X(x), Z(z), 7.5 * S, 7.5 * S, v < 0.15 ? rgb(0x3c3a36) : rgb(0xc8c6be), 0.10); } // concrete slabs, some a shade off
+  const Rgb joint = rgb(0x282828); for (double x = 98; x < 330; x += 7.5) rect(P, X(x), 0, 1, H, joint, 0.35); for (double z = -200; z < 200; z += 7.5) rect(P, 0, Z(z), W, 1, joint, 0.35);
+  for (int k = 0; k < 40; k++) { const double x = X(140 + r() * 120), z = Z(-180 + r() * 360), rx = 4 + r() * 10, rz = 3 + r() * 8; oval(P, x, z, rx, rz, rgb(0x1e1c19), 0.12); } // oil stains
+  Pen pen(P);
+  auto line = [&](double x0, double z0, double x1, double z1, double w, const Rgb& c) { pen.seg(X(x0), Z(z0), X(x1), Z(z1), w * S); pen.paint(c); };
+  line(128, -198, 128, 198, 0.35, YELLOW); // the apron's taxi lane
+  for (int k = 0; k < ns; k++) { const double x = st[k * 2], z = st[k * 2 + 1];
+    double px = X(128), py = Z(z - 32); for (int i = 1; i <= 32; i++) { const double u = i / 32.0, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u, qx = a * X(128) + b * X(128) + c * X(150), qy = a * Z(z - 32) + b * Z(z) + c * Z(z); pen.seg(px, py, qx, qy, 0.35 * S); px = qx; py = qy; } // lead-in
+    pen.seg(px, py, X(x + 14), Z(z), 0.35 * S); pen.paint(YELLOW);
+    line(x + 14, z - 5, x + 14, z + 5, 0.6, YELLOW); // stop bar
+    frame(P, X(x - 14), Z(z - 14), 32 * S, 28 * S, 0.25 * S, rgb(0xd23a2a)); // stand clearance box
+    label(P, sheet, t, t + 6 + k * 7, jround(5 * S), X(x + 20), Z(z), 0, 1, -1, 0, YELLOW);
+  }
+  // service road (white dashes, 3 S px long and apart) along the buildings
+  for (int x = 250; x <= 258; x += 8) { const double a = Z(-198), b = Z(198); for (double y = a; y < b; y += 6 * S) pen.seg(X(x), y, X(x), lo(b, y + 3 * S), 0.25 * S); pen.paint(rgb(0xe8e8e2)); }
+  // hatched no-parking zones in front of the hangars
+  for (int z0 = -142; z0 <= -62; z0 += 80) { frame(P, X(262), Z(z0), 8 * S, 44 * S, 0.3 * S, YELLOW); for (int z = z0; z < z0 + 44; z += 3) line(262, z, 270, z + 3, 0.3, YELLOW); }
+}
+// the floodlights' pools on the apron (emissive: 256 x 512, the apron's mapping): an ellipse thrown out from each mast m (x, z)
+EX(floodlit) void floodlit(const double* m, int n, u8* o) {
+  const int W = 256, H = 512; const Pic P{o, W, H}; const double S = W / 232.0, R = 48 * S; float* sum = mk0<float>(T, W * H * 3);
+  for (int k = 0; k < n; k++) { const double x = m[k * 2], z = m[k * 2 + 1], cx = (x + (x < 200 ? 34 : -30) - 98) * W / 232, cy = (z + (z < -150 ? 20 : z > 150 ? -20 : 0) + 200) * H / 400;
+    const Span X = span(cx - R * 1.25, cx + R * 1.25, W), Y = span(cy - R, cy + R, H);
+    for (int j = Y.a; j < Y.b; j++) for (int i = X.a; i < X.b; i++) { const double dx = (i + 0.5 - cx) / 1.25, dy = j + 0.5 - cy, d = sqr(dx * dx + dy * dy) / R; if (d >= 1) continue;
+      const double u = d < 0.45 ? d / 0.45 : (d - 0.45) / 0.55, a = d < 0.45 ? 0.17 + (0.07 - 0.17) * u : 0.07 * (1 - u), g = d < 0.45 ? 226 - 6 * u : 220, b = d < 0.45 ? 180 - 10 * u : 170; float* s = sum + (j * W + i) * 3; s[0] += 255 * a; s[1] += g * a; s[2] += b * a; } }
+  for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) { const float* s = sum + (j * W + i) * 3; u8* p = P.at(i, j); for (int c = 0; c < 3; c++) p[c] = ti(cl255(s[c] + 0.5)); p[3] = 255; }
+}
