@@ -8,7 +8,7 @@ above" (the inventory) and "Medium content". Low makes none of it: no record, no
 ## The relief (`world.towns.city`)
 
 - **Two parts.** Classic's Medium street shows framed windows, sills and lintels, ledges and mouldings mostly through its
-  full facade program (the normal atlas: `src/buildings.js` paintAtlas paints them with a height and Sobels it) and its
+  full facade program (the normal atlas: `tools/bake/walls/paint.js` paints them with a height and Sobels it) and its
   bigger atlas cells (192 / 256 / 384 texels above Low); and, as geometry, relief.js's cornices and parapets (Medium up),
   storefronts, sign boards, awnings, belt courses and lobby canopies (High up), brackets, sills and bulkheads (Ultra).
 - **The atlas part** ([`leanAtlas.js`](../leanAtlas.js)): a tier's layers are its cells' content texels (`leanSize`: Low

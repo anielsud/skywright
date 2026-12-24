@@ -18,7 +18,7 @@ static void schemed(Vehicle& V) {
     if (!s->roundels) for (int i = p.first; i < V.N.n; i++) { Nod& a = V.N.p[i]; if (a.part == k && mesh(a) && a.paint >= 0 && AK.p[a.paint].shop == 1 && AK.p[a.paint].name == W_ROUNDEL) a.how &= ~SEEN; } // (a scheme with its own markings)
     bool plain = true; if (f) for (int c = 0; c < 5; c++) if (f->set[c] == f->set[c]) plain = false; if (!mask && plain) continue; memset(to, 0xff, had * 4);
     for (int i = p.first; i < V.N.n; i++) { Nod& a = V.N.p[i]; if (a.part != k || !mesh(a) || a.paint < 0 || a.paint >= had || a.how & LOOSE || !panelled(coat(a.paint))) continue; i32& t = to[a.paint];
-      if (t < 0) { t = paintFrom(a.paint); Coat& c = C.p[t]; if (f) { double* set[5] = {&c.rough, &c.metal, &c.cc, &c.ccRough, &c.env}; for (int q = 0; q < 5; q++) if (f->set[q] == f->set[q]) *set[q] = f->set[q]; } c.did |= DID_LIVERY; c.livery = s->word; c.mask = mask; t = paintSettled(); } a.paint = t; } }
+      if (t < 0) { t = paintFrom(a.paint); Coat& c = C.p[t]; if (f) { double* set[5] = {&c.rough, &c.metal, &c.cc, &c.ccRough, &c.env}; for (int q = 0; q < 5; q++) if (f->set[q] == f->set[q]) *set[q] = f->set[q]; } c.did |= DID_LIVERY; c.livery = s->word; c.mask = mask; t = paintSettled(t); } a.paint = t; } }
 }
 // how far off its small pieces go: 40 m and 1.2 times half its box's diagonal. They cast no shadow, and aren't there at all on a vehicle only seen from outside (full: not one)
 static void nearby(Vehicle& V, bool full) {

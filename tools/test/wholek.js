@@ -2,7 +2,7 @@
 //   as told    what it's drawn from, standing and at two moments of a flight, is what vehicles.json has: each paint's triangles, where they are and what each corner
 //              carries (its normal, colours, cabin light), as sums; and who is aboard. A change that's meant: node tools/test/vehicles.mjs writes it again
 //   hurt       every part dented, half of them scorched, one broken off where it lay: each drawn from its own lists, and all of it mended as good as new
-//   ordered    in new colours, and in others that the session met the other way round: its lists are in the same order (a paint's number says when it was first met)
+//   ordered    in new colours, and in others that the session met the other way round: its lists are in the same order (a paint's number is a name; in these tests they are handed out scrambled: kern/build/paint.h paintNew)
 //   met        rays through it (clicks, crashes) meet what the plain way finds first, and it's as big as its triangles are
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';

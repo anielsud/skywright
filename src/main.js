@@ -8,7 +8,7 @@ import { PARTS, CATEGORIES, PAINTS } from './parts.js';
 import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, launchesVertical, POWER_RANGE, BURN_RANGE } from './design.js';
 import { Hangar, thumbnailDrawer } from './hangar.js';
 import { HangarPerf } from './hangarPerf.js';
-import { preloadTownTextures, prewarmAtlas } from './buildings.js';
+import { prewarmAtlas, wallPx } from './buildings.js';
 import { preloadFoliage } from './flora.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier, RUNWAYS, RWY } from './world.js';
@@ -797,8 +797,7 @@ function startFlight(cfgOverride) {
   // (and the start's chunks' baked fine points with the mesh code's text: in hand when the World is built, so the worker
   // meshes them while the page builds it, layout/runtime.js prefetchMeshes, #409; a road start's spot is known only from the place's data)
   const pts = loc?.real && !road && !keptHere ? prefetchMeshes(`assets/real/${loc.id}/layout/`, rwyAt) : null;
-  const ready = Promise.all([place, cars, pts, loc?.real ? loadCliff(loc.id) : null]); // (and the place's cliff detail, layout/cliff.js: in hand when the World's layout is made)
-  if (!warmAtlasDone) { warmAtlasDone = true; setTimeout(() => prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256), 0); } // (the building atlas the World needs, painted while the data comes, #371)
+  const ready = Promise.all([place, cars, pts, loc?.real ? loadCliff(loc.id) : null, prewarmAtlas(wallPx(qualityTier()))]); // (and the place's cliff detail, layout/cliff.js: in hand when the World's layout is made)
   // (the World build and the setup after it hold the page: the bar glides across them on the compositor, painted first;
   // the glide and the bar's label can't change till the block ends)
   ready.then(() => { const t = performance.now(); loadBar.glide('world', 'setup', BUILDING[cfg.location] ?? 'Building the world…'); loadBar.armed().then(() => {
@@ -832,14 +831,13 @@ function prewarmWorld() {
   setTimeout(step, 1000);
 }
 // one step of that warming, a few ms at most but for the atlas (true: more to do)
-let warmParked = null, warmJob = null, warmCars = false, warmAtlasDone = false;
+let warmParked = null, warmJob = null, warmCars = false;
 function warmStep() {
   if (prewarmMarina()) return true;
   if (warmJob) { if (warmJob.next().done) warmJob = null; return true; } // (a parked plane, a piece at a time: parkedStaticGen, kept for the session)
   warmParked ??= PARKED.map((i) => presets[i]);
   const d = warmParked.shift(); if (d) { warmJob = parkedStaticGen(d); return true; }
   if (!warmCars) { warmCars = true; trafficModels(baseTier(qualityTier())); return true; } // (the street cars' models, unpacked once a session: ~0.25 s of a start's load at 4x CPU)
-  if (!warmAtlasDone) { warmAtlasDone = true; prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256); } // (the cell size World's buildings use; one block, ~0.2-0.4 s: once a session)
   return false;
 }
 // A restart keeps the World (and its scene) when what it is built from hasn't changed (World.key): endFlight(true)
@@ -2094,7 +2092,7 @@ async function boot() {
   await bootStep('paint', 'Getting the paint ready…', 1, 1500); await gfxCore.settle(); gfxCore.loading(false); /* (#642 D1: the hangar's outputs warm-drawn under the splash) */
   bootBar.times[bootBar.step] = Math.round(performance.now() - bootBar.t); LS.set('bootTimes', bootBar.times);
   $('#splash').classList.add('hide');
-  preloadTownTextures(); preloadFoliage(); // flight textures (5.8 MB on a first visit): once the hangar's own are in, not competing with them
+  prewarmAtlas(wallPx(qualityTier())); preloadFoliage(); // flight textures (5.8 MB on a first visit): once the hangar's own are in, not competing with them
   setTimeout(() => $('#splash').remove(), 900);
   setTimeout(drawPartThumbs, 1200); // after the splash has faded
   setTimeout(prewarmWorld, 2500);
@@ -2160,7 +2158,7 @@ async function hangarReady() {
 // ?viewer (src/viewer.js): no hangar, menus or update checks; the place's World starts loading as soon as the code is in
 async function bootViewer() {
   $('#hangar-ui').style.display = 'none';
-  preloadTownTextures(); preloadFoliage();
+  prewarmAtlas(wallPx(qualityTier())); preloadFoliage();
   exposeSky();
   await Promise.race([lent, gfxCore.ready]); /* (as in boot: the memory the game's module lives in) */
   const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)

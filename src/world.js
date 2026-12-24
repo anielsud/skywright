@@ -15,7 +15,7 @@ import { CloudField, CloudDeck } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
-import { Builder, buildingMaterial, C, lightsDark } from './buildings.js';
+import { Builder, buildingMaterial, C, lightsDark, wallPx } from './buildings.js';
 import { FarLOD, standInInto } from './farLod.js';
 import { batchParked } from './parkedBatch.js';
 import { TerrainTiles } from './tiles.js';
@@ -1155,7 +1155,7 @@ export class World {
     const y = this.loc.rwyH, A = new Builder();
     // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs), and its far stand-in (AIRPORT_FAR), which what is built after it adds to
     const TA = airportModel(), AF = farToo(A); A.setFrame(0, y, 0, 0); AF.setFrame(0, y, 0, 0); A.append(TA.near); AF.append(TA.far);
-    const mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[this.qName] ?? 256, interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns
+    const mat = buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns
     this.windowMats = [mat]; if (this.apronMat) this.windowMats.push(this.apronMat);
     this.beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), M.light(0x40ff80).clone()); this.beacon.position.fromArray(TA.beacon); this.beacon.position.y += y; this.group.add(this.beacon);
     { const B = new Builder(); B.append(TA.radar.shape); this.radar = new THREE.Mesh(B.toGeometry(), mat); this.radar.position.fromArray(TA.radar.at); this.radar.position.y += y; this.radar.castShadow = true; this.radar.name = 'airport radar'; this.group.add(this.radar); }

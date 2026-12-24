@@ -11,7 +11,7 @@
 // the roofs. Collisions: an oriented box per building.
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
-import { dmgAttr, buildingAtlas, packAtlas } from './buildings.js';
+import { dmgAttr, buildingAtlas, packAtlas, wallPx } from './buildings.js';
 import { LAYOUT, CoreCity, cityMatrix, posBox, boxToWorld } from './cityDraw.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
@@ -304,7 +304,7 @@ export class CityScenery extends CityBuilder {
     W.awnD2 = this.relD?.[1] ? (this.relD[1] + 60) ** 2 : 0; // (relStats: what's made now; awnD2: the facade program's painted awnings only past the 3D ones' reach, buildings.js updateBuildingLights)
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
     this.levelD = LEVEL_D[W.qName] ?? LEVEL_D.medium;
-    const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
+    const mo = { cellPx: wallPx(W.qName), interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
     // New mode (#642 P2): no three materials or meshes; the records the render core draws (cityDraw.js, drawn by
     // src/gfx/layers/buildings.js) and the facade atlas as data (its packed Low form, buildings.js packAtlas)
     this.core = new CoreCity({ levelD: this.levelD, furnD: this.furnD, groupR: H.tile * GROUP * 0.7, furnFar: FURN_FAR, lowR: this.lowR, tileR: H.tile * 0.7, relD: this.relD, casts: this.relSh });

@@ -109,6 +109,7 @@ Order, each one shipped by itself:
    differs. The airfield's moving things, `kern/airfield.h`. Both write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
    and only what moves is looked at in a frame. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
+   The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.
    The runways and their lights stay in JavaScript: a frame of
    them is a few compares (`layers/shown.js`). The city's signs are laid out whole by `kern/signs.h` (shops, street blades, Times
    Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground: `kern/land.h` has every piece of streets, outer land, terrain and road
@@ -160,6 +161,15 @@ Ground is first because everything else stands on it. Each step ships on its own
 One heap a module (`kern/mem.h`). What stays between calls is in it, with its free blocks listed by size, so that finding
 room doesn't get slower as a place fills up (a city is some 40,000 boxes and thousands of pieces); one job's working arrays
 are in an arena, given back all at once.
+
+## Numbers are names
+
+Things kept once and shared (paints, pictures, shapes, looks, facades) are found by number in a table. The number is a name: it may be
+compared for "the same one", and nothing else. It says when the session first met the thing, so the same design or tile gets
+other numbers on another day. Where an order is needed (what is drawn first, which run comes before which), it comes from the
+thing being built: its nodes, parts or rows, in the order they stand there.
+Two bugs came from reading an order into a number: facades, and a vehicle's paints (#794). The Node tests hand out the paints' numbers in a
+scrambled order (`kern/build/paint.h paintNew`, `works.shaken`), so code that does it fails there every time. A new shared table gets the same.
 
 ## Checks
 

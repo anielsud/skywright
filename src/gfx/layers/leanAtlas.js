@@ -25,7 +25,7 @@ export const LEAN_N = 112, LEAN_CELLS = 64, LEAN_LAYERS = LEAN_CELLS + LEAN_VAR.
    averaged into it). levels: the mips down to 1 texel a layer */
 export const LEAN_MAX = 224;
 export const leanSize = (w) => { const CP = w / 8, PD = Math.round(CP / 16), n = CP === 128 ? LEAN_N : Math.min(LEAN_MAX, CP - 2 * PD); return { n, levels: Math.floor(Math.log2(n)) + 1 }; };
-/* (and above Low the relief Classic's full program lights through its normal atlas (src/buildings.js paintAtlas: the frames, sills,
+/* (and above Low the relief Classic's full program lights through its normal atlas (tools/bake/walls/paint.js: the frames, sills,
    lintels, mouldings painted with a height, Sobel'd into normals) baked into the texels as a fixed light from above and a little
    left: a flat texel x 1 exactly, a face turned up lighter, one turned down darker, so the window frames, sills and reveals read as
    relief with no program change (one read). LEAN_RELIEF: its strength, chosen by looking at the street views against Classic's) */
