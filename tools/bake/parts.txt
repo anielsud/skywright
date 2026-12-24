@@ -1,0 +1,91 @@
+# What the placed parts of New York look like and what they are to whoever runs into them (tools/bake/parts.cpp writes it into the game's
+# library). A name may end in *: every part that starts so; a later line adds to an earlier one.
+#   kind  name  colour  roughness  metalness  lit (how much it shines at night: lamps' glass; 1 as strong as its colour)
+#   part  name  words:
+#     solid        run into, stood on: boxes made from its far shape
+#     floor        with solid: stood on, and no wall to who drives or walks
+#     breaks       knocked down by what hits it hard enough, with whatever hangs on it
+#     hangs        goes with the post it hangs on
+#     tree AGE     y, m or o: drawn as one of the game's own trees; the part itself only draws what its library says comes with it (its pit)
+#     lamp X Y Z   where its light is at night, m in the part's own frame
+#     signal       its lamps show its group's state (the tag of its place)
+#     thin F       how far off it is drawn, times F
+kind steel    #44625b .62 .25 0
+kind tie      #57483b .95 0   0
+kind rail     #8d8a86 .45 .6  0
+kind conc     #aaa497 .9  0   0
+kind plat     #a5a29a .9  0   0
+kind tact     #d9b23a .8  0   0
+kind tact3    #b9a36a .8  0   0
+kind screen   #cfc9b8 .7  0   0
+kind glass    #5d7f7a .3  0   .25
+kind roof     #6b6f70 .8  0   0
+kind ballast  #77726a .98 0   0
+kind stop     #b3261c .6  0   0
+kind dark     #15171a .95 0   0
+kind pole     #5d6468 .5  .4  0
+kind lampglass #fff6d8 .4 0   6
+kind lamp     #fff1cf .4  0   6
+kind signal   #c79a22 .55 0   0
+kind red      #c0261c .5  0   0
+kind amber    #e8a21a .5  0   0
+kind green    #1f9d57 .5  0   0
+kind glassdark #23272a .4 0   0
+kind sign     #12613f .5  0   0
+kind white    #f2f2ee .6  0   0
+kind hydrant  #30343a .5  .2  0
+kind cap      #b9bcc0 .4  .5  0
+kind wood     #7a5b3c .85 0   0
+kind soil     #5c4a38 1   0   0
+kind stone    #a9a499 .9  0   0
+kind side     #b9b5aa .9  0   0
+kind pier     #aba79c .92 0   0
+# (whichever of a signal's lamps is lit, seen from far: tools/bake/parts.cpp puts one on its far shape)
+kind state    #1c1c1c .5  0   0
+kind leaf     #5f8546 .95 0   0
+kind bark     #5b4c3e .95 0   0
+part block_* solid
+part column solid
+part foot_* solid
+part girder* solid
+part stringers_* solid
+part track solid floor
+part panel* solid floor
+part bed solid floor
+part walk_mid solid floor
+part walk_side solid
+part span_side solid
+part platform solid
+part platform_edge solid
+part windscreen solid
+part canopy_* solid
+part hall_wall solid
+part stair solid
+part pier* solid
+part arch* solid
+part haunch solid
+part parapet* solid
+part station_* solid
+part bumper solid
+part barrier* solid
+part portal_* solid
+part gallery_* solid
+part lamp_* breaks
+part lamp_cobra lamp 2.62 8.4 0
+part lamp_straight lamp 2.5 8.3 0
+part lamp_davit lamp 2.05 8.3 0
+part signal_post breaks
+part signal_mast breaks
+part signal_arm hangs
+part signal_head hangs signal thin 1.6
+part walk_head hangs signal
+part sign_stop breaks
+part sign_give breaks
+part sign_post breaks
+part sign_street hangs
+part hydrant breaks
+part bench breaks
+part tree_young_* tree y
+part tree_mid_* tree m
+part tree_old_* tree o
+part tree_pit thin .8

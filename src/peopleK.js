@@ -18,7 +18,7 @@ const bodyIn = (E, ac) => { if (!ac) return 0; const { block } = partBoxes(ac), 
 // what is solid within r of (x, z): the walls' boxes (a building's, a tunnel's) and, on foot, the trees' trunks
 const SOLID = 9, _w = [], _t = [], _k = [];
 function solids(E, env, world, x, z, r, { tunnels = true, trees = true } = {}) {
-  const W = env.walls ? env.walls(x, z, r, _w) : [], T = tunnels && env.tunnelWalls ? env.tunnelWalls(x, z, r, _t) : [], K = trees && world?.flora?.trunks ? world.flora.trunks(x, z, r, _k) : [], all = (ASK.walls = [...W, ...T]);
+  const W = env.walls ? env.walls(x, z, r, _w) : [], T = tunnels && env.tunnelWalls ? env.tunnelWalls(x, z, r, _t) : [], K = trees && world?.flora?.trunks ? world.flora.trunks(x, z, r, _k) : [], all = (ASK.walls = [...W, ...T]); if (trees) world?.squares?.posts(x, z, r, K);
   const S = new Float64Array(all.length * SOLID); all.forEach((B, k) => S.set([B.x, B.z, B.ux, B.uz, B.hl, B.hw, B.y0, B.y1, B.e && env.wallPass ? 1 : 0], k * SOLID)); return [put(E, S), all.length, put(E, Float64Array.from(K.flat())), K.length];
 }
 // f with env's ground and walls in reach of the module

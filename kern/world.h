@@ -199,7 +199,7 @@ static At squareAt(const squares::Face& f, double x, double z) {
 // World.groundAt. y: the height of what asks (a deck is the ground for anything not well below it)
 static At groundAt(double x, double z, double y) {
   At o = {0, UP, T_RUNWAY, 0, 0}; if (padAt(x, z, y, o)) return o; o.type = T_RUNWAY; Roads* R = G.rs;
-  if (squares::Face f; MAP.on && squares::at(x, z, y, f)) return squareAt(f, x, z);
+  if (MAP.on) { squares::Face f; const bool any = squares::at(x, z, y, f); if (placed::Hit p; placed::ground(x, z, y, p) && (!any || p.t > f.y)) { o.h = p.t; o.n = {p.n[0], p.n[1], p.n[2]}; return o; } if (any) return squareAt(f, x, z); } /* (a placed part's top: parts.h) */
   if (deckAt(x, z, y)) { o.h = R->y; o.n = unit({-R->gx, 1, -R->gz}); return o; }
   double h; Chunk* C = chunkOf(x, z);
   if (C && physAt(*C, x, z, h)) {
@@ -220,14 +220,14 @@ static At groundAt(double x, double z, double y) {
 }
 // the highest anything stands at (x, z), and a margin round the airport's buildings: contacts are skipped well above it
 static double maxGround(double x, double z) {
-  double m = hi(gridAt(x, z), W.water); if (MAP.on) m = hi(m, squares::top(x, z)); if (deckAt(x, z, INF)) m = hi(m, G.rs->y); if (padNear(x, z)) m = hi(m, W.pad.deckY);
+  double m = hi(gridAt(x, z), W.water); if (MAP.on) m = hi(m, hi(squares::top(x, z), placed::top(x, z))); if (deckAt(x, z, INF)) m = hi(m, G.rs->y); if (padNear(x, z)) m = hi(m, W.pad.deckY);
   for (int k = 0; k < W.nsh; k++) { const Shape& S = *W.sh[k]; if (!S.n) continue; double i = fl((x - S.lo[0]) / S.cell), j = fl((z - S.lo[2]) / S.cell); if (i >= 0 && j >= 0 && i < S.nx && j < S.nz) m = hi(m, S.top[(int)j * S.nx + (int)i]); }
   return m + (x > 150 && x < 420 && ab(z) < 260 ? 25 : 0);
 }
 static bool surfRay(V3 o, V3 d, double L, Hit& h) { bool any = false; for (int k = 0; k < W.nsh; k++) if (shapeRay(*W.sh[k], o, d, any ? h.t : L, h)) any = true; return any; }
-// a wall or an underside of the new ground's between a and b (a vehicle's middle and a point of its hull): how far b is behind it
+// a wall or an underside of the new ground's, or a solid part on it, between a and b (a vehicle's middle and a point of its hull): how far b is behind it
 static bool squareHit(V3 a, V3 b, Hit& h) {
-  if (!MAP.on) return false; const V3 e = b - a; const double L = len(e); if (L < 1e-6) return false; const V3 d = e * (1 / L); squares::Hit s; if (!squares::ray(&a.x, &d.x, L, true, s)) return false;
+  if (!MAP.on) return false; const V3 e = b - a; const double L = len(e); if (L < 1e-6) return false; const V3 d = e * (1 / L); squares::Hit s; const bool any = squares::ray(&a.x, &d.x, L, true, s); if (placed::Hit p; placed::ray(&a.x, &d.x, any ? s.t : L, p)) { h.n = {p.n[0], p.n[1], p.n[2]}; h.t = -dot(b - (a + d * p.t), h.n); h.type = T_RUNWAY; return h.t > 0; } if (!any) return false;
   h.n = {s.n[0], s.n[1], s.n[2]}; h.t = -dot(b - (a + d * s.t), h.n); h.type = squares::KINDS[s.kind].on; return h.t > 0;
 }
 static bool surfPoint(V3 p, Hit& h) { for (int k = 0; k < W.nsh; k++) if (shapePoint(*W.sh[k], p, h)) return true; return false; }

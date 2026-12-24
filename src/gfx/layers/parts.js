@@ -1,0 +1,30 @@
+// New York's placed parts (src/squares.js, kern/parts.h): elevated railways, piers, railings, lamps, signals, signs, hydrants, benches, tree pits, drawn by
+// C++ (kern/partsDraw.h: all of them in one draw, those that throw a shadow in one more; gfx/materials/parts_low.mat: how they look), and the lamps' glow at
+// night, as the old roads' lamps have it. Here: the camera, the clock the signals go by and the tier's reach, told each frame.
+import { registerLayer, ORDER, BITS } from '../layers.js';
+import { kitFor, samplerOf } from './groundKit.js';
+import { noWorld } from '../../worldK.js';
+import { clockOf } from '../../trafficK.js';
+import { ROAD_U } from '../../roadSurface.js';
+import { Pen } from '../pen.js';
+import { PTS } from '../quality.js';
+import { canvasOf, pixelRatio } from '../canvasSize.js';
+export const OUTPUTS = { 'world.parts': [{ output: 'parts_low', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'], needs: ['lamps'] }] };
+export const ID = 'world.parts';
+// how much farther than Low a tier sees each part, how far off a part still throws a shadow (m), how far lamps are seen lit (m)
+const SEE = { low: [1, 0, 1500], medium: [1.3, 160, 2000], high: [1.7, 260, 2600], ultra: [2.3, 400, 3200] };
+
+registerLayer({
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
+  async create(ctx) {
+    const W = ctx.flight?.world; if (!W?.squares?.index.p?.length) return; ctx.kit = kitFor(ctx).acquire(); const names = ['parts_low', 'lamp_pts_low'], ids = await Promise.all(names.map((n) => ctx.material(n)));
+    const E = (ctx.E = noWorld().E), p = (ctx.p = E.pdNew() >>> 0); ctx.pen = new Pen(ctx, E, p); ctx.pen.mats(Object.fromEntries(names.map((n, i) => [n, ids[i]]))); ctx.see = SEE[W.qName] || SEE.medium;
+    W.squares.drawn = (what, m = null) => { const q = m ? E.halloc(128) >>> 0 : 0; if (q) new Float64Array(E.memory.buffer, q, 16).set(m); const v = E.pdCount(p, what, q); if (q) E.hfree(q); return v; }; /* (tools and tests: kern/partsDraw.h pdCount) */
+  },
+  update(ctx, { camera }) {
+    if (!ctx.p) return; const { E, p, kit } = ctx, W = ctx.flight.world, at = E.pdFeed(p) >>> 0, [see, shade, glow] = ctx.see, c = camera.position, g = W.roadGroup?.userData.lampMat, t = g?.map, id = t ? kit.tex(t) || 0 : 0, map = id ? [id, samplerOf(t, 0)] : [0, 0];
+    new Float64Array(E.memory.buffer, at, 8).set([c.x, c.y, c.z, clockOf(W), ROAD_U.rLamp.value, see, ctx.casts ? shade : 0, glow]);
+    new Float32Array(E.memory.buffer, at + 64, 12).set([(g?.size ?? 3) * PTS.k, 1, g?.opacity ?? 0, 1, (canvasOf()?.height || 2) / 2, pixelRatio(), 0, 0, ...(g ? [g.color.r, g.color.g, g.color.b] : [0, 0, 0]), 0]); new Uint32Array(E.memory.buffer, at + 112, 3).set([...map, ctx.on ? 1 : 0]); E.pdFrame(p); ctx.pen.send();
+  },
+  dispose(ctx) { if (ctx.p) ctx.E.pdFree(ctx.p); ctx.p = 0; ctx.kit?.release(); },
+});

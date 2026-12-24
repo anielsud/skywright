@@ -258,7 +258,7 @@ export class World {
   // the inputs a World is built from: a restart with the same key keeps this World (main.js) and only reset()s it
   static key(o) { return JSON.stringify([o.location, o.quality, o.time, o.weather, o.moon ?? null]); }
   // A tree (or any collision entry) hit hard enough to flatten: kept so reset() can stand it up again
-  flatten(t) { if (!this.flat.has(t)) this.flat.set(t, t[3]); t[3] = 0; }
+  flatten(t) { if (t.part) { this.squares?.strike(t); t[3] = 0; return; } if (!this.flat.has(t)) this.flat.set(t, t[3]); t[3] = 0; }
   // Back to how it was built, for the next flight in the same World (main.js restartFlight): the buildings whole, the
   // trees standing, the stunt sites, water park and launch pad idle, no space view, the clocks, gusts, lightning and
   // cloud drift from the start. What only depends on where the camera is (streamed tiles, flora cells, the minimap,
@@ -266,7 +266,7 @@ export class World {
   reset() {
     this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
     for (const [t, h] of this.flat) t[3] = h;
-    this.flat.clear(); this.flora.felled?.clear();
+    this.flat.clear(); this.flora.felled?.clear(); this.squares?.stand();
     if (this.space.active) this.space.leave();
     this.t = 0; this.gust.set(0, 0, 0); this.gustT.set(0, 0, 0); this.cloudAnchor = null;
     this.deck.u.off.value.copy(this.fresh.deck); this.deck2.u.off.value.copy(this.fresh.deck2);
@@ -1121,7 +1121,7 @@ export class World {
 
   // ---------------- vegetation ----------------
   nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
-  treeHit(p, trees = true) { return (trees && this.flora.hit(p)) || this.towns.hit(p) || (this.destruct.tops ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
+  treeHit(p, trees = true) { return (trees && (this.flora.hit(p) || this.squares?.hit(p))) || this.towns.hit(p) || (this.destruct.tops ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
   // Buildings within r of (x, z), as solid boxes for a car's or bike's wall contacts (aircraft.js wallContacts): every
   // building the towns, a real place or New York has, and the landmarks, each once, with its full footprint (destruct.box:
   // the oriented box, not the disc the part-centre test above uses) and its current height (lower once knocked down).
@@ -1150,7 +1150,7 @@ export class World {
     };
     for (const e of (T.city || T).grid?.walls(x, z, r) || []) add(e);
     for (const e of T.landmarks?.boxes || []) add(e);
-    this.layout?.wallBoxes(x, z, r, out); /* (the baked layout's retaining walls, layout/walls.js) */
+    this.squares?.walls(x, z, r, out); this.layout?.wallBoxes(x, z, r, out); /* (the baked layout's retaining walls, layout/walls.js) */
     return out;
   }
   // ---------------- clouds ----------------

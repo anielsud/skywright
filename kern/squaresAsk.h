@@ -1,12 +1,13 @@
-// What the page and the workers call of squares.h and ways.h (src/squares.js, src/squareWork.js): once a module, after it.
+// What the page and the workers call of squares.h, ways.h and parts.h (src/squares.js, src/squareWork.js): once a module, after it.
 #pragma once
 #include "ways.h"
+#include "parts.h"
 // a packed square opened: its block (the arena's, till the next job); 0: squareErr says why
 EX(squareOpen) squares::Head* squareOpen(const u8* b, u32 n, int a, int c, int far, int lowSea) { return squares::open(b, n, a, c, far, lowSea); }
 EX(squareErr) int squareErr() { return squares::err | squares::errAt << 8; }
 EX(squareIndex) void squareIndex(int a0, int c0, int na, int nc, const u8* is) { squares::index(a0, c0, na, nc, is); }
 EX(squarePut) int squarePut(squares::Head* h) { return squares::put(h); }
-EX(squareOut) void squareOut(int a, int c, int far) { squares::out(a, c, far); }
+EX(squareOut) void squareOut(int a, int c, int far) { if (far == 3) placed::out(a, c); else squares::out(a, c, far); }
 EX(squareForget) void squareForget() { squares::forget(); }
 EX(squareCovers) int squareCovers(double x0, double z0, double x1, double z1) { return squares::covered(x0, z0, x1, z1); }
 EX(squareTouches) int squareTouches(double x0, double z0, double x1, double z1) { return squares::touches(x0, z0, x1, z1); }
@@ -36,3 +37,18 @@ EX(wayAt) ways::Head* wayAt(int a, int c) { return ways::at(a, c); }
 EX(waysSeen) int waysSeen() { return MAP.wayed; }
 // (what has been taken out given back: once whoever was on it has left)
 EX(squareBury) void squareBury() { squares::bury(); }
+// ---- the placed parts (parts.h). The library: its bytes (halloc's, kept) and the index's lists of names, a line each and a 0 at the end (the arena's). 0: partErr says why
+EX(partLibrary) int partLibrary(placed::Lib* L, u32 n, const char* names, const char* off) { return placed::library(L, n, names, off); }
+EX(partOpen) placed::Head* partOpen(const u8* b, u32 n, int a, int c, int names) { return placed::open(b, n, a, c, names); }
+EX(partErr) int partErr() { return placed::err; }
+EX(partPut) int partPut(placed::Head* h) { return placed::put(h); }
+// is (x, y, z) in a solid one, or within r of one that breaks? -> 0 none, 1 one that breaks, 2 a solid one. o: its square's a and c, its number there, where it stands (x, y, z), how high it is, how deep it is in
+EX(partHit) int partHit(double x, double y, double z, double r, double* o) { const double p[3] = {x, y, z}; placed::Hit h; if (!placed::inside(p, r, h)) return 0; const placed::Part& q = placed::partOf(*h.p); const placed::Pose P = placed::poseOf(*h.h, *h.p); o[0] = h.h->a; o[1] = h.h->c; o[2] = (double)(h.p - h.h->pl()); o[3] = P.x; o[4] = P.y; o[5] = P.z; o[6] = q.hi[1] * .001 * P.sy; o[7] = h.t; return q.flags & placed::SOLID ? 2 : 1; }
+EX(partDown) int partDown(int a, int c, int i) { placed::Head* h = placed::at(a, c); if (!h || i < 0 || i >= h->n || h->pl()[i].down) return 0; placed::down(*h, h->pl()[i]); return 1; }
+EX(partStand) void partStand() { placed::stand(); }
+EX(partWalls) int partWalls(double x, double z, double r, double* o, int most) { return placed::walls(x, z, r, o, most); }
+EX(partPosts) int partPosts(double x, double z, double r, double* o, int most) { return placed::posts(x, z, r, o, most); }
+EX(partTrees) int partTrees(double x0, double z0, double x1, double z1, double* o, int most) { return placed::trees(x0, z0, x1, z1, o, most); }
+// the highest to stand on at (x, z) not over y (NaN: none); from x y z along x y z (unit), so long -> how far, which way it faces (4 numbers)
+EX(partGround) double partGround(double x, double z, double y, double* n) { placed::Hit h; if (!placed::ground(x, z, y, h, 0)) return NONE_H; for (int k = 0; k < 3; k++) n[k] = h.n[k]; return h.t; }
+EX(partRay) int partRay(const double* R, double* o) { placed::Hit h; if (!placed::ray(R, R + 3, R[6], h)) return 0; o[0] = h.t; for (int k = 0; k < 3; k++) o[k + 1] = h.n[k]; return 1; }
