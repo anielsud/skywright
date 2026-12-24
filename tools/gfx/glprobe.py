@@ -50,10 +50,9 @@ HOLD = r"""(async (pose) => {
   const a = RW.toLocal(meta, 40.7549, -73.9840), b = RW.toLocal(meta, 40.7654, -73.9764), dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
   const x = a[0] + dx * pose.f, z = a[1] + dz * pose.f, y = F.world.heightAt(x, z) + pose.h, yaw = Math.atan2(-dx / L, -dz / L);
   const q = new S.THREE.Quaternion().setFromEuler(new S.THREE.Euler(0, yaw, 0, 'YXZ'));
-  if (!ac.__step0) ac.__step0 = ac.step;
-  const s0 = ac.__step0; ac.damage = () => {};
-  ac.step = function (dt, env) { s0.call(this, dt, env); ac.x.set(x, y, z); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); ac.onGround = false; ac.syncVisual?.(); };
-  ac.step(0, F.env); F.paused = false; return [Math.round(x), Math.round(y), Math.round(z)]; })"""
+  
+  F.steer = () => { ac.x.set(x, y, z); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); ac.onGround = false; ac.syncVisual?.(); };
+  F.steer(); F.paused = false; return [Math.round(x), Math.round(y), Math.round(z)]; })"""
 
 MEASURE = r"""(async () => {
   const S = window.__sky, P = window.__glp, isNew = S.gfx.renderer === 'new', C = S.gfx.core, g = isNew ? C.loop.gfx : null;

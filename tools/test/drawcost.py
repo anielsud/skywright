@@ -20,9 +20,9 @@ from launch import launch  # noqa: E402
 INSTALL = r"""(async () => {
   const S = __S, F = S.F, ac = F.ac, C = S.gfx.core, L = C.layers, loop = C.loop, g = loop.gfx, P = g.packet;
   const GC = await import(new URL('src/gfxCompare.js', location.href).href), DG = await import(new URL('src/gfxDiag.js', location.href).href);
-  F.paused = false; ac.damage = () => {}; S.pacer && (S.pacer.mode = 'off');
+  F.paused = false; S.pacer && (S.pacer.mode = 'off');
   const route = GC.makeRoute(F.world), fly = (window.__dc = { mode: 'hold', holdT: DG.A_T, t0: 0, phase: null, route });
-  const step0 = ac.step; ac.step = function (dt, env) { step0.call(this, dt, env); GC.pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT, fly.mode !== 'run'); };
+  F.steer = () => { GC.pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT, fly.mode !== 'run'); };
   const acc = (fly.acc = {});
   const rec = (k) => (acc[fly.phase] ||= { layers: {}, frames: [] }, acc[fly.phase]);
   for (const [id, Lv] of L.live) { const d = Lv.def;

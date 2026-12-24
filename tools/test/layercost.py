@@ -22,12 +22,12 @@ from launch import launch  # noqa: E402
 ROUTE = {'x': -5899.9, 'z': 8052.9, 'dx': -0.0748, 'dz': -0.9972, 'h': 150, 'v': 55}
 INSTALL = """(async (R, moveS, stillS) => {
   const F = __S.F, ac = F.ac, C = __S.gfx.core, L = C.layers, g = C.loop.gfx, P = g.packet, W = F.world, raf = () => new Promise((r) => requestAnimationFrame(r));
-  F.paused = false; ac.damage = () => {};
+  F.paused = false;
   const n = Math.hypot(R.dx, R.dz), dx = R.dx / n, dz = R.dz / n, yaw = Math.atan2(-dx, -dz), E = new __S.THREE.Euler();
   const st = { t0: null, still: false, at: 0 };
   const pose = () => { const t = st.t0 == null ? 0 : Math.min(moveS, F.t - st.t0), x = R.x + dx * R.v * t, z = R.z + dz * R.v * t, y = (W.heightAt?.(x, z) ?? 12) + R.h;
     E.set(0, yaw, 0, 'YXZ'); ac.x.set(x, y, z); ac.q.setFromEuler(E); if (st.still || st.t0 == null) ac.v.set(0, 0, 0); else ac.v.set(dx * R.v, 0, dz * R.v); ac.w?.set?.(0, 0, 0); ac.onGround = false; ac.syncVisual?.(); };
-  const step0 = ac.step; ac.step = function (dt, env) { step0.call(this, dt, env); pose(); }; pose();
+  F.steer = pose; pose();
   // per layer: update ms and bytes, per phase
   const acc = { move: {}, still: {} }, frames = { move: [], still: [] };
   let phase = null;
@@ -40,7 +40,7 @@ INSTALL = """(async (R, moveS, stillS) => {
     phase = null; return (C.stats?.skipped ?? 0) - s0; };
   st.t0 = F.t; const skMove = await run('move', moveS);
   st.still = true; st.t0 = F.t - moveS; const skStill = await run('still', stillS);
-  L.frame = lf; ac.step = step0;
+  L.frame = lf; F.steer = null;
   const q = (a, p) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
   const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null), r3 = (x) => (x == null ? null : Math.round(x * 1000) / 1000);
   const out = {};

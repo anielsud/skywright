@@ -34,7 +34,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const unavailableIn = (e) => /(\S+)\s*$/.exec(e?.message || '')?.[1]; // "Could not connect to peer <id>"
 
 export class Net {
-  // ctx: { ui, hud, audio, LS, getDesign(), getCfg() }
+  // ctx: { ui, hud, audio, LS, getDesign(), getCfg(), addDebris(flight, piece) }
   constructor(ctx) {
     this.ctx = ctx;
     this.name = cleanName(ctx.LS.get('mpName', 'Pilot'));
@@ -290,11 +290,10 @@ export class Net {
     const f = this.F, ac = pl.remote.ac, { effects } = f, { audio, hud } = this.ctx;
     for (const e of ac.events) {
       if (e.type === 'debris') {
-        f.debris.push(e.debris); f.scene.add(e.debris.group);
+        this.ctx.addDebris(f, e.debris);
         audio.play('crack', 1, e.pos);
         effects.sparks(e.pos, ac.v, 25);
         effects.puff(e.pos, { x: 0, y: 1, z: 0 }, { color: [0.3, 0.3, 0.3], s0: 2, s1: 10, life: 3 });
-        if (f.debris.length > 40) { f.debris.shift().drop(); }
       } else if (e.type === 'wreck') {
         effects.explosion(e.pos, Math.min(2, 0.6 + e.speed / 50)); audio.play('explosion', 1, e.pos);
         hud.toast(`${pl.name} crashed!`, 'bad');

@@ -34,9 +34,9 @@ SETUP = r"""(async () => {
   const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('src/gfxCompare.js', location.href).href);
   const Lm = await import(new URL('src/gfx/layers.js', location.href).href); await import(new URL('src/gfx/layers/index.js', location.href).href);
   const ids = Lm.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id);
-  const route = M.makeRoute(F.world), ac = F.ac, step0 = ac.step; ac.damage = () => {};
+  const route = M.makeRoute(F.world), ac = F.ac;
   const st = (window.__bgPose = { t: 20, run: null, route });
-  ac.step = function (dt, env) { step0.call(this, dt, env); if (st.run != null) M.pose(ac, route, Math.min(route.T, F.t - st.run), false); else M.pose(ac, route, st.t, true); }; M.pose(ac, route, st.t, true);
+  F.steer = () => { if (st.run != null) M.pose(ac, route, Math.min(route.T, F.t - st.run), false); else M.pose(ac, route, st.t, true); }; M.pose(ac, route, st.t, true);
   if (!isNew) { const specs = await (await fetch(new URL('tools/test/parity_layers/specs.json', location.href).href, { cache: 'no-store' })).json(); window.__bgR = await M.restrictClassic(F, ids, specs); }
   if (S.pacer) S.pacer.mode = 'off';
   if (isNew) S.gfx.core.loop.gfx.framePolicy('always');

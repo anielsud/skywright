@@ -44,7 +44,7 @@ export const HEADLESS = { on: false };
 // a part of it: its numbers (flightK.js Part), and what the design says it is. i: which of the design's parts
 class Part extends FK.Part {
   constructor(ac, k, i, at) {
-    super(ac._f, k); const p = ac.design.parts[i], d = PARTS[p.id], f = ac._f; this.i = i; this.p = p; this.d = d; this.name = d.name; this.debris = null;
+    super(ac._b, k); const p = ac.design.parts[i], d = PARTS[p.id], f = ac._b; this.i = i; this.p = p; this.d = d; this.name = d.name; this.debris = null;
     this.surfaces = partInfo(p.id).surfaces.map((s) => Object.assign(new FK.Surf(f, at.s++, s), { part: this })); this.engine = d.engine ? new FK.Engine(f, at.e++, d.engine) : null;
     this.gear = d.gear ? { ...d.gear, wheels: Array.from({ length: d.gear.float ? 3 : 1 }, () => new FK.Wheel(f, at.w++)) } : null;
     if (d.smoke) this.smoke = { pos: new THREE.Vector3(0, 0, this.info.box.max.z).applyMatrix4(this.m), color: new THREE.Color(p.color) };
@@ -58,8 +58,6 @@ export class Aircraft {
     FK.fly(Aircraft); this.design = design; this._R = realism; const rows = FK.make(this, design, realism); // (its numbers, airspeed, onGround, mass, ...: flightK.js)
     this.events = []; this.smokeOn = false; this.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0 }; // rev/hand: a car's brake-then-reverse pedal and handbrake
     this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.w = new THREE.Vector3(); this.wW = new THREE.Vector3(); this.viewQ = null; // (viewQ: the camera's turn in the world, main.js)
-    // set just before a hit, a scrape or a bird damages a part, so a part that breaks off says why (the 'debris' event carries it)
-    this.cause = null;
     const at = { s: 0, e: 0, w: 0 }; this.parts = Array.from(rows, (i, k) => new Part(this, k, i, at)); this.stats = new FK.Stats(this); this.hasSmoke = this.parts.some((p) => p.smoke);
     this.bike = this.isBike ? new FK.Bike(this) : null; this.boat = this.isBoat ? new FK.Boat(this) : null;
     // all that is seen of it: its meshes, its people, the light in its cabins, all that moves on it (built.js)
@@ -97,11 +95,14 @@ export class Aircraft {
 
   step(dtFrame, env) {
     if (this.dead) return;
-    if (this.isCar) { // buildings nearby; down in a tunnel, under them, the tunnel's walls instead (#228)
+    this.wallsNear(dtFrame, env); this.happened(FK.step(this, dtFrame, env, this.walls)); this.seen(dtFrame);
+  }
+  // a car's: the buildings it could meet in the next dtFrame; down in a tunnel, under them, the tunnel's walls instead (#228)
+  wallsNear(dtFrame, env) {
+    if (this.isCar && !this.dead) {
       const R = this.radius + this.v.length() * dtFrame + 2, under = this.x.y < env.maxGround(this.x.x, this.x.z) - 3;
       this.walls = under ? (env.tunnelWalls ? env.tunnelWalls(this.x.x, this.x.z, R, this.walls || []) : null) : env.walls ? env.walls(this.x.x, this.x.z, R, this.walls || []) : null;
     }
-    this.happened(FK.step(this, dtFrame, env, this.walls)); this.seen(dtFrame);
   }
 
   // Steering angle (rad, + = left) of the reference front wheel; steerAngle(w) gives one wheel its own angle.
@@ -148,7 +149,7 @@ export class Aircraft {
     }
   }
 
-  // p: a part; amount: against its hp (past it, it breaks off with all it carries). this.cause: why, if set
+  // p: a part; amount: against its hp (past it, it breaks off with all it carries)
   damage(p, amount) { if (p.alive) this.happened(FK.damage(this, this.parts.indexOf(p), amount)); }
   scorch(p) {
     this.built?.scorch(p.i);
@@ -180,7 +181,7 @@ export class Aircraft {
     this.root.quaternion.copy(Q); this.root.position.copy(com).negate().applyQuaternion(Q).add(X); this.root.updateMatrixWorld(true); // (the vehicle where it was: its parts keep their places in the world)
     const deb = new Debris(this.built, L.map((k) => this.parts[k].i), c, v, at(30), a[33], hull, a[37], { burning: a[34], name: names[0] });
     for (const k of L) this.parts[k].debris = deb;
-    const how = FK.CAUSE[a[19]], cause = !how ? this.cause && { ...this.cause } : how === 'overload' ? { why: how, g: a[20] } : how === 'scrape' ? { why: how, impact: a[20] } : { why: how, impact: a[20], [how === 'hit' ? 'thr' : 'limit']: a[21], surf: SURF[a[22]], stunt: !!a[23] };
+    const how = FK.CAUSE[a[19]], cause = !how ? null : how === 'wall' ? { why: how, impact: a[20], thr: a[21] } : how === 'building' || how === 'tree' ? { why: how, impact: a[20] } : how === 'bird' ? { why: how } : how === 'overload' ? { why: how, g: a[20] } : how === 'scrape' ? { why: how, impact: a[20] } : { why: how, impact: a[20], [how === 'hit' ? 'thr' : 'limit']: a[21], surf: SURF[a[22]], stunt: !!a[23] };
     this.emit('debris', { debris: deb, why, names, ids: L.map((k) => this.parts[k].p.id), pos: c.clone(), speed: v.length(), cause });
     if (why !== 'wreck') { this.emit('msg', { text: `${names[0]} ${why === 'gear' ? 'snapped off' : 'broke off'}!`, bad: true }); this.onBreak?.(this.parts[L[0]].i); } // (onBreak: the other players told, net.js)
   }

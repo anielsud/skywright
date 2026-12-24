@@ -270,9 +270,7 @@ export class World {
     this.deck.u.off.value.copy(this.fresh.deck); this.deck2.u.off.value.copy(this.fresh.deck2);
     this.sky.u.cirrusOff.value.copy(this.fresh.cirrus);
     this.nextBolt = 5; this.flash = 0; // (the first update re-lights it, as in a fresh World)
-    const S = this.stunts;
-    if (S) { S.park.st = { air: 0, upside: false }; S.park.la = null; for (const b of S.park.boosts || []) b.glow = 0; if (S.evel) { S.evel.st = { phase: 'idle', chute: null, open: 0 }; if (S.evel.chute) S.evel.chute.visible = false; for (const b of S.evel.boosts || []) b.glow = 0; } }
-    if (this.waterParks) for (const s of this.waterParks.sites) { s.st = new WeakMap(); for (const b of s.boosts || []) b.glow = 0; }
+    this.stunts?.K.reset(); this.waterParks?.K.reset();
     if (this.helipads) this.helipads.sway = 0;
     this.pad?.setStand(null); // (the next flight fits its own)
   }

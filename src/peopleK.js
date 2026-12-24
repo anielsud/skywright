@@ -36,6 +36,8 @@ export function stepFoot(w, dt, input, env, world) {
     x.set(r[0], r[1], r[2]); v.set(r[3], r[4], r[5]); w.heading = r[6]; w.onGround = r[7] !== 0; w.air = r[8]; w.blocked = r[9]; w.shoved = r[10]; w.ground = { h: r[11], n: new THREE.Vector3(r[12], r[13], r[14]), type: SURF[r[15]] };
   });
 }
+// the camera behind whoever is on foot (cameras.h walk; rig: Eye): nothing between it and them, a wall within r or the vehicle
+export function walked(rig, w, env, world, ac, r) { asking(env, (E) => { const [S, n] = solids(E, env, world, w.x.x, w.x.z, r, { tunnels: false, trees: false }); E.rigWalk(rig, w.x.x, w.x.y, w.x.z, w.heading, w.speed, S, n, bodyIn(E, ac)); }); }
 // how far feet at f are from the vehicle (its nearest part, at body height)
 export function reachOf(ac, f) { const E = noWorld().E; E.areset(); return E.wkReach(bodyIn(E, ac), f.x, f.y, f.z); }
 // where to get out of the vehicle: { x, y, z, heading } (feet on the ground), or null if there's nowhere clear

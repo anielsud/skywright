@@ -85,7 +85,7 @@ export function whole(S) {
   for (const k of ['chunks', 'mounds', 'shards', 'scorch', 'cav']) if (d[k] && !S.F.ac.dead) bad.push(`${k} pool in use: ${d[k]}`);
   if (d.free !== 254) bad.push(`free damage slots ${d.free}`);
   if (d.later) bad.push(`pending dominoes ${d.later}`);
-  const st = W.stunts; if (st?.evel && st.evel.st.phase !== 'idle') bad.push('evel jump not idle');
+  const st = W.stunts; if (st?.evel && st.evel.phase !== 'idle') bad.push('evel jump not idle');
   if (W.space.active) bad.push('space view active');
   return bad;
 }

@@ -28,6 +28,9 @@
 #include "airfield.h"
 #include "bench.h"
 #include "made.h"
+#include "parks.h"
+#include "play.h"
+#include "cameras.h"
 // what bakes a vehicle's paint and thins its corners, for those drawn here (things.h): the works' own code, nothing of it for the page to call
 #pragma push_macro("EX")
 #undef EX
@@ -77,7 +80,6 @@ EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { f
 EX(events) Ev* events() { return EV; }
 EX(offs) i32* offs() { return OFF; }
 EX(bits) V3* bits() { return BITS; }
-static Vehicle fresh(double* d, const i32* n) { nEv = nOff = nBits = 0; CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
 // a design's block (made.h): its six counts, how long it is, then the block, then which part of the design each of its is. mode: 0 Arcade, 1 Pilot, 2 Simulator
 // what each part is, given once (after benchFacts); points: all their hulls' points
 EX(madeGists) int madeGists(const double* g, int n, const double* p, int np) { double* a = (double*)halloc(n * sizeof(made::Gist)), *b = (double*)halloc(np * 24 + 8); memcpy(a, g, n * sizeof(made::Gist)); memcpy(b, p, np * 24); made::GISTS = (const made::Gist*)a; made::POINTS = (const V3*)b; return sizeof(made::Gist) / 8; }
@@ -141,7 +143,7 @@ EX(trDraw) void trDraw(Street* S, const double* planes) { S->draw(planes); }
 EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
 EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w) { if (d) { Vehicle A = vehicleAt(d, n); S->contacts(&A, id, w); } else S->contacts(0, 0, w); }
 // birds within r of a point: struck (their places left in to)
-EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { int n = 0; const V3 p = {x, y, z}; for (int k = 0; k < S->nF; k++) { Flock& f = S->F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = S->B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; put(to + n++ * 3, b.p); } } } return n; }
+EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { return S->strike({x, y, z}, r, to); }
 
 // ---- people (people.h). A crowd: L its looks (Looks), hot spots x, z, r, v each (n[0]) then the footways' (n[1]), clothes' colours (n[2..5]); n[6], n[7]: the
 // kinds of ground walked on, a pavement's and a footway's (bits)

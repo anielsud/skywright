@@ -31,11 +31,11 @@ SETUP = r"""(async () => {
   const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('src/gfxCompare.js', location.href).href);
   const Lm = await import(new URL('src/gfx/layers.js', location.href).href); await import(new URL('src/gfx/layers/index.js', location.href).href);
   const ids = Lm.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id);
-  const route = M.makeRoute(F.world), ac = F.ac, step0 = ac.step; ac.damage = () => {};
+  const route = M.makeRoute(F.world), ac = F.ac;
   const st = (window.__fcPose = { t: 20 });
   /* (st.at: a pose off the route, --at: the vehicle held there, level, heading h degrees from north (-z), at speed; the chase camera follows) */
   const T3 = S.THREE, up = new T3.Vector3(0, 1, 0), hold = () => { const [x, y, z, h] = st.at, r = h * Math.PI / 180; ac.x.set(x, y, z); ac.q.setFromAxisAngle(up, -r); ac.v?.set(Math.sin(r) * 55, 0, -Math.cos(r) * 55); ac.w?.set?.(0, 0, 0); };
-  ac.step = function (dt, env) { step0.call(this, dt, env); if (st.at) hold(); else M.pose(ac, route, st.t, true); }; M.pose(ac, route, st.t, true);
+  F.steer = () => { if (st.at) hold(); else M.pose(ac, route, st.t, true); }; M.pose(ac, route, st.t, true);
   if (!isNew) { const specs = await (await fetch(new URL('tools/test/parity_layers/specs.json', location.href).href, { cache: 'no-store' })).json(); window.__fcR = await M.restrictClassic(F, ids, specs); }
   if (S.pacer) S.pacer.mode = 'off';
   if (isNew) S.gfx.core.loop.gfx.framePolicy('always');
