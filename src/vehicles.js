@@ -16,7 +16,7 @@ import { decodeLanes, lanesHeader } from './laneBake.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
 import { gunzipped } from './gunzip.js';
-import { StreetK } from './trafficK.js';
+import { StreetK, clockOf } from './trafficK.js';
 import { DRIVEN } from './squares.js';
 import { lent } from './flightK.js';
 
@@ -83,7 +83,7 @@ export class Vehicles {
     this.graph = new RoadLanes(world.net, r);
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
     this.lanesReady = lay ? bakedLanes(world).then((B) => { const ok = !!B && !this.disposed && this.graph.useBaked(B); if (ok) this.K.again(); return ok; }) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
-    this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(); // (a city's crossroads: traffic lights)
+    this.signals = new Signals(this.graph, { city, layout: lay, fresh: !!world.squares }); this.signals.build(); // (a city's crossroads: traffic lights)
     const movers = [], on = []; // (every car that drives: its type and paint; its lane, where along it, its speed and the speed it likes)
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
     const taken = new Map(); // (lane -> where cars are put down on it: not on top of each other)
@@ -157,7 +157,7 @@ export class Vehicles {
   place(c, L, s) { return this.K.place(c, L, s); }
   loosen(c) { return this.K.loosen(c); }
   update(dt, camPos) {
-    this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t);
+    this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t, clockOf(W));
   }
   // A frame of the traffic meeting you (main.js, after update; #625): your vehicle (ac) shoving cars aside, as if each weighed a
   // tenth of it; cars knocking the walker over or (slow) holding him back; and every near car told how far ahead of it something
