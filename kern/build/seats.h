@@ -8,7 +8,7 @@ static int crewKind(const Vehicle& V, int cockpit) {
   return hull ? W_BOAT : rotor ? W_HELI : drive ? W_DRIVER : rcs && rocket ? W_SPACE : jet || rocket ? W_JET : radial ? W_WARBIRD : V.livery == W_RACER ? W_RACER : W_LIGHT;
 }
 static double r4(double x) { return jround(x * 1e4) / 1e4; }
-// what's round a seat as the posture solver has it (src/crewK.js obstaclesIn's numbers): how many
+// what's round a seat as the posture solver has it (kern/crew.h reads them; NaN: not said): how many
 static int roundSeat(const Vehicle& V, int k, const Seat& s, Vec<double>& D) {
   const Prt& p = V.P.p[k]; const bool tub = p.tubs && s.bounded; const double NONE = __builtin_nan(""); int c = 0; const auto head = [&](int kind, const Shape6& q) { int m = 0; for (int i = 0; i < q.nparts; i++) { const int w = (int)q.parts[i]; m |= w == W_HEAD ? 1 : w == W_TORSO ? 2 : w == W_ARMS ? 4 : w == W_HANDS ? 8 : w == W_LEGS ? 16 : w == W_FEET ? 32 : 0; } D.push(kind); D.push(q.nparts > 0 ? m : 63); D.push(NONE); c++; }; const auto all = [&](const double* v, int n) { memcpy(D.add(n), v, n * 8); };
   for (int i = 0; i < s.nS; i++) { const Shape6& q = s.S[i]; if (tub && q.name == W_TUB) continue;

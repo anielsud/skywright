@@ -1,4 +1,4 @@
-// (in joins.h's wake) What a seat says is round it, and the space of a cockpit or a cabin out of that (src/interior.js, src/obstacles.js say what the shapes are).
+// (in joins.h's wake) What a seat says is round it, and the space of a cockpit or a cabin out of that (tools/models/parts/common.mjs says what the shapes are).
 #pragma once
 namespace build {
 struct Shape6 { const double *box, *size, *rot, *plane, *at, *capsule; double r, top, ey, wBelow; int name, below, rows, nparts; const double *row, *parts; }; // (one obstacle; capsule: two points or 0; row: rows of 6 [z, w, h, middle, power, w below], NaN where not said; parts: words)

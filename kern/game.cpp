@@ -43,7 +43,6 @@ EX(top) double top(double x, double z) { return maxGround(x, z); }
 EX(ray) int ray(double ox, double oy, double oz, double dx, double dy, double dz, double L) { Hit h; if (!surfRay({ox, oy, oz}, {dx, dy, dz}, L, h)) return 0; say(h); return 1; }
 EX(point) int point(double x, double y, double z) { Hit h; if (!surfPoint({x, y, z}, h)) return 0; say(h); return 1; }
 EX(under) void under(double x, double y, double z, double dx, double dy, double dz, double reach) { say(groundUnder({x, y, z}, {dx, dy, dz}, reach)); }
-EX(atPoint) void atPoint(double x, double y, double z) { say(groundAtPoint({x, y, z})); }
 
 // ---- vehicles (flight.h). names: their tables' fields; a vehicle: its block d and n[] (vehicleAt)
 EX(names) const char* names() { return NAMES; }
@@ -228,7 +227,6 @@ EX(soNear) int soNear(Solids* S, double x, double z, double r, int walls) { retu
 EX(soFind) int soFind(Solids* S, double x, double z, int dk) { return S->find(x, z, dk); }
 EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); return c ? c->k.n : 0; }
 EX(soOut) i32* soOut(Solids* S) { return S->out.p; }
-EX(soOdd) int soOdd(Solids* S, int k) { return S->s.p[k].odd; }
 EX(soTape) int soTape(Solids* S, int k) { return S->s.p[k].tape; }
 EX(soPlace) int soPlace(Solids* S, int k) { return S->s.p[k].at; }
 EX(soDk) int soDk(Solids* S, int k) { return S->s.p[k].dk; }

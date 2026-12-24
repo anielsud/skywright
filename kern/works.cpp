@@ -1,6 +1,6 @@
 // The vehicle works (src/worksK.js): all that makes a vehicle of its parts, in one memory, so that a shape is put there once and each step has it from
-// the one before where it lies. skin.cpp: the parts' skins joined; fit.cpp: what joins them up and stands on them; cut.cpp: other parts kept out of its
-// cabins; vehicle.cpp: its pieces gathered and painted for the renderer; tree.cpp: the tree they hang on; simplify.cpp: thinned for further off. A guest in the renderer's memory (src/lentK.js): what's to
+// the one before where it lies. join.h: the parts' skins joined; fit.cpp: what joins them up and stands on them; cut.cpp: other parts kept out of its
+// cabins; vehicle.cpp: its pieces gathered and painted for the renderer; build/tree.h: the tree they hang on; simplify.cpp: thinned for further off. A guest in the renderer's memory (src/lentK.js): what's to
 // be drawn is read where it lies too. The cabin's light (cabin.cpp) isn't here: tens of megabytes for a moment, in a memory of its own.
 // optimise: -O2
 #define SHARED_HEAP
@@ -8,7 +8,7 @@
 #include "simd.h"
 #include "mem.h"
 #include "fit.h"
-#include "skin.cpp"
+#include "join.h"
 #include "fit.cpp"
 namespace cutting {
 #include "cut.cpp"

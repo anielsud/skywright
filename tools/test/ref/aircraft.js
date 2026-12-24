@@ -1,30 +1,13 @@
 // Runtime aircraft: rigid-body flight model built from parts, ground contact, damage & break-up.
 import * as THREE from 'three';
-import { simplifyGeometry } from '../../../src/meshSimplify.js';
-import { batchAircraft, unbatchAircraft } from '../../../src/acBatch.js';
-import { syncBatch, updateDetail } from './craft.js';
 import { PARTS, partInfo } from '../../../src/parts.js';
 import { partMatrix, partScale, partMass, partHp, subtree, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from '../../../src/design.js';
 import { M } from '../../../src/materials.js';
 import { clamp, lerp } from '../../../src/noise.js';
-import { keepHeatPatch } from '../../../src/sonic.js';
-import { assemble, mergeStatic } from '../../../src/planeDetail.js';
 import { groundUnder, groundAtPoint } from './collide.js';
 import { detectBike, bikeSteer, bikeAssist } from './bike.js';
-import { buildStations, showStation } from '../../../src/stations.js';
 import { detectBoat, boatFrame, boatForces, boatRecover, settleBoat, boatVisuals } from './boat.js';
 import { driveMode } from '../../../src/drive.js';
-import { bakeCabinLight, keepCabinPatch } from '../../../src/cabinLight.js';
-
-// The plane's own parts simplified to within LEAN_ERR m (meshoptimizer, meshSimplify.js) once they're assembled (spats,
-// fillets, the skin blend) and merged: their detail builds are curves finer than a pixel from the chase camera (a Kestrel
-// 79k -> 63k triangles drawn). Not the cockpits (seen from inside, half a metre off), rotors or a car's parts. Only the
-// index changes: dents (deform) and the cabin light's bake work on the same vertices. #458
-const LEAN_CATS = new Set(['engine', 'gear', 'extra', 'fuselage', 'wing', 'tail']), LEAN_ERR = 0.003;
-function leanPart(obj) {
-  obj.updateMatrixWorld(true); // (assembled and merged: its spats, doors and fittings with it, planeDetail.js)
-  obj.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || o.userData.crew) return; const g = simplifyGeometry(o.geometry, LEAN_ERR / (o.matrixWorld.getMaxScaleOnAxis() || 1)); if (g !== o.geometry) o.geometry = g; });
-}
 
 // spaceRCS: every plane can turn in space (no RCS part needed). rocketHigh: rockets push up to 1 + rocketHigh times harder
 // in the thin air above ~10 km (a generous shove towards space). Nothing changes lower down.
@@ -161,10 +144,7 @@ export class Debris {
 }
 
 // ---------------- Aircraft ----------------
-// Tests of physics only (tools/test/node, suites with nodeSuite.headless): skip the purely visual detail, i.e. the
-// assembly pass (fillets, pylons, doors, the crew and the cabin light) and its per-frame update (crew posing, gear
-// doors, slats). Nothing the simulation reads comes from either. Never on in the game.
-export const HEADLESS = { on: false };
+// (its physics: the assembly, the cabin and the views it once built for show are gone)
 // would pushing the vehicle (corners C) out of building box B by o along (nx, nz) put its leading corners inside
 // another of the same building's boxes (an irregular building, e.parts)? Then that's no way out, but into the building
 function intoSib(walls, B, C, nx, nz, o) {
@@ -261,7 +241,6 @@ export class Aircraft {
       }
       this.parts.push(part);
     });
-    if (!HEADLESS.on) { const objs = []; for (const p of this.parts) objs[p.i] = p.obj; assemble(design, objs, this.root); try { this.cabin = bakeCabinLight(objs, this.root); } catch (e) { console.warn('cabinLight', e); } mergeStatic(objs, this.root); for (const p of this.parts) if (LEAN_CATS.has(p.d.cat)) leanPart(p.obj); } // fillets, pylons, doors, skin furniture (visual only); light into the cockpits and cabins only through their glass (cabinLight.js: baked on the same meshes as the hangar's copy, so its saved bake applies, no second bake); then one mesh per material per part (the cabin light's values merge with them)
     this.hasEngine = this.parts.some((p) => p.engine);
     this.hasRetract = this.parts.some((p) => p.gear?.retract);
     this.hasSmoke = this.parts.some((p) => p.smoke);
@@ -1079,7 +1058,7 @@ export class Aircraft {
     p.dmg += amount;
     if (!p.scorched && p.dmg > p.hp * 0.55) {
       p.scorched = true;
-      p.obj.traverse((o) => { if (o.isMesh && !o.material.transparent && o.material.color) { const old = o.material; o.userData.unscorched = old; o.material = old.clone(); keepCabinPatch(old, o.material); keepHeatPatch(old, o.material); o.material.color.multiplyScalar(0.45); if (o.material.roughness !== undefined) o.material.roughness = 0.8; if (o.material.clearcoat) o.material.clearcoat = 1e-4; } }); // (not 0: that's another shader, compiled mid-crash)
+      p.obj.traverse((o) => { if (o.isMesh && !o.material.transparent && o.material.color) { const old = o.material; o.userData.unscorched = old; o.material = old.clone(); o.material.color.multiplyScalar(0.45); if (o.material.roughness !== undefined) o.material.roughness = 0.8; if (o.material.clearcoat) o.material.clearcoat = 1e-4; } }); // (not 0: that's another shader, compiled mid-crash)
       if (p.engine) this.emit('msg', { text: `${p.name} damaged!`, bad: true });
     }
     if (p.dmg >= p.hp) this.breakPart(p.i, 'impact');
@@ -1180,7 +1159,6 @@ export class Aircraft {
     // world transforms are kept by Debris constructor
     this.root.updateMatrixWorld(true);
     const deb = new Debris(objs, c, v, wW, mass, hull, { burning: why === 'wreck' && burning ? burning : burning * 0.5, smoking: 1, name: names[0] });
-    syncBatch(this.batch, true); // its meshes left the plane: they draw themselves again (now, even if the plane is gone)
     this.emit('debris', { debris: deb, why, names, ids: idxs.map((k) => this.parts[k].p.id), pos: c.clone(), speed: v.length(), cause: this.cause ? { ...this.cause } : null });
     if (why !== 'wreck') this.emit('msg', { text: `${names[0]} ${why === 'gear' ? 'snapped off' : 'broke off'}!`, bad: true });
     if (this.alive().length === 0) { this.dead = true; return; }
@@ -1257,22 +1235,12 @@ export class Aircraft {
       }
     }
     if (this.landingLight) this.landingLight.intensity = env.night ? 4000 : 0;
-    if (!HEADLESS.on) updateDetail(this, dt); // gear doors, slats, spoilers
     if (this.isBoat) boatVisuals(this);
     if (this.normalsDirty) {
       this.normalsDirty = false;
       this.root.traverse((o) => { if (o.isMesh && o.userData.dirtyNormals) { o.geometry.computeVertexNormals(); o.userData.dirtyNormals = false; } });
     }
-    // draw-call batching (acBatch.js): built on the first visual frame (after SonicFX's heat copies), then kept in sync
-    if (this.batchOff !== true) {
-      try {
-        if (!this.batch) { this.batch = batchAircraft(this); } // (interior: fewer draws, its shadows only from the cockpit; interiorDraws.js)
-        else syncBatch(this.batch);
-      }
-      catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
-    }
   }
-
 
   // Retractable gear folds into the body: main legs swing inwards (towards the centreline), nose/centre legs
   // forwards, and everything above the attachment point is clipped so nothing pokes through the wing.
@@ -1293,10 +1261,6 @@ export class Aircraft {
     g.clip.setFromNormalAndCoplanarPoint(n, o);
     if (this.gearT > 0.999) g.clip.constant = 1e6; // fully down: no clipping
   }
-  // Cockpit views (stations.js): one per seat, built from the assembled meshes the first time they are asked for.
-  get stations() { return this._stations || (this._stations = buildStations(this)); }
-  // first person at station st (null = outside): that seat's figure loses its head and torso, the rest stays
-  setCockpitView(st) { if (this._stations || st) showStation(this.stations, st || null); }
   // things the camera / audio / HUD want
   get forward() { return new THREE.Vector3(0, 0, -1).applyQuaternion(this.q); }
   get up() { return new THREE.Vector3(0, 1, 0).applyQuaternion(this.q); }

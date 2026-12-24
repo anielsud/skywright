@@ -1,5 +1,4 @@
-// Every stock vehicle (Node suite, run by smoke.py too): built as a flight Aircraft with its cockpit views (headless:
-// the visual-only assembly is meshcheck's and cockpitcheck's), then 6 s at full power the way smoke.py's flights used to drive it (throttle for planes, the gas for cars, bikes
+// Every stock vehicle (Node suite, run by smoke.py too): built as a flight Aircraft with its cockpit views, then 6 s at full power the way smoke.py's flights used to drive it (throttle for planes, the gas for cars, bikes
 // and boats), on flat ground (or water for a boat). It must stay finite and in one piece, a bike upright and moving, and
 // its engines must have a voice the audio knows (cars, bikes and boats: their synthesized motor, motorSound.js). Every
 // cockpit view cycles the way the camera button steps through them, and the button then leaves the cockpit. One more
@@ -14,7 +13,7 @@ import { MOTOR, isMotor } from '../../src/motorSound.js';
 import { CameraRig } from '../../src/cameras.js';
 import { FRAME_MAX, stepParts } from '../../src/pacer.js';
 
-export const nodeSuite = { files: ['src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/carRig.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: true };
+export const nodeSuite = { files: ['src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: false };
 
 // the engine voices audio.js plays (Audio.update: the voice kinds it starts and silences), and main.js engSound
 const VOICES = new Set(['piston', 'radial', 'turboprop', 'electric', 'jet', 'fan', 'rocket', 'rotor', ...Object.keys(MOTOR)]);
@@ -57,7 +56,7 @@ export async function runCase(c, ctx) {
   for (let k = 0; k < ac.stations.length; k++) { const s = rig.curStation(ac); names.push(s?.name); rig.next(ac); }
   check('every cockpit view cycles, then out of the cockpit', rig.mode !== 'cockpit' && names.every(Boolean) && new Set(names).size === ac.stations.length,
     `views ${names.join(', ')}; camera now ${rig.mode}`);
-  return out;
+  ac.end(); return out;
 }
 
 // The chase camera at uneven frame times (#507): main.js steps the vehicle by at most FRAME_MAX of game time a

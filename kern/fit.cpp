@@ -2,7 +2,7 @@
 // The assembly of a vehicle once its skins are joined (kern/skin.cpp): makes a set of parts look like one built machine. Fillets where wings meet
 // bodies, pylons, nacelles, canopy skirts and sills, landing gear routed to the skin it meets with its wells and doors, aerials, ports, walkways, soot,
 // exhausts, fenders, seats' risers and rotors' masts, a car's axles and drivetrain, and the feet of everything that stands on something. All for
-// looks: the physics never sees it. What goes in and comes out is laid out in src/fitK.js; checked against the JavaScript it was (tools/test/fitk.js).
+// looks: the physics never sees it. kern/build/fitting.h hands it the parts and takes the pieces.
 #include "joints.h"
 #include "gear.h"
 #include "fittings.h"
@@ -21,7 +21,7 @@ EX(leg) const Out* leg(const double* g, int f, int colour) { using namespace fit
 EX(posts) const Out* posts(const double* st, int skid, int colour) { using namespace fit; start(); FULL = true; Strut S[2]; for (int i = 0; i < 2; i++) { S[i].a = {0, st[0], st[1 + i]}; S[i].b = {0, 0, st[1 + i]}; S[i].foot = true; } struts(0, st, skid, colour, S, 2, 0, 0, {0, 0, -1}, 0); return finish(0); }
 // P: the parts, M: their meshes, root: the vehicle's place; riv: rivets along the joined skins, [part, point, normal]; tw, th: the tandem canopy's
 // width and height along it; full: the small pieces too; quick: a slider is being dragged
-EX(assemble) const Out* assemble(const fit::Part* P, int n, const fit::In* M, int nm, const double* root, const double* riv, int nriv, const double* tw, const double* th, int nt, int full, int quick) {
+static const Out* assemble(const fit::Part* P, int n, const fit::In* M, int nm, const double* root, const double* riv, int nriv, const double* tw, const double* th, int nt, int full, int quick) {
   using namespace fit; using fit::Part; using fit::Seam; start(); PARTS = P; NP = n; FULL = full; QUICK = quick; TANDEM_W = tw; TANDEM_H = th; nTANDEM = nt; memcpy(&ROOT, root, sizeof(Fr)); ROOTI = undo(ROOT); FW = way(ROOT, {0, 0, -1}); RIGHT = way(ROOT, {1, 0, 0}); UP = way(ROOT, {0, 1, 0});
   INV = anew<Fr>(n + 1); for (int i = 0; i < n; i++) INV[i] = undo(P[i].W); for (int i = 0; i < nm; i++) addObj(M[i].W, M[i]); auto ok = [&](int i) { return i >= 0 && P[i].is(VALID); };
   for (int i = 0; i < n; i++) { Box b; if (ok(i)) for (int k = 0; k < nm; k++) if (OBJ[k].part == i && OBJ[k].nv) { grow(b, OBJ[k].wb.a); grow(b, OBJ[k].wb.b); } ROOM.push(b.a.x <= b.b.x ? wider(b, 0.05) : b); }

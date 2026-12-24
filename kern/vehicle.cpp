@@ -324,7 +324,7 @@ EX(strand) void* strand(const Piece* P, int np, const Strand* S, const Strand* a
 }
 // a palette's colours (maps of a few texels, read nearest, a triangle all on one: src/acBatch.js paletteOf) as the vertices' own: linear colour, roughness and metalness; none where a triangle spans two
 struct Dyed { float *col, *rm; };
-EX(palette) Dyed* palette(const Attr* uv, int nv, const void* ix, int w, int ni, const Texels* t, const double* lin, const double* m) {
+static Dyed* palette(const Attr* uv, int nv, const void* ix, int w, int ni, const Texels* t, const double* lin, const double* m) {
   i32* at[3];
   for (int k = 0; k < 3; k++) { const Texels& p = t[k]; at[k] = 0; if (!p.d) continue; i32* a = at[k] = anew<i32>(nv + 1);
     for (int i = 0; i < nv; i++) { const double u = rd(*uv, i, 0), v = rd(*uv, i, 1); if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return 0; int x = (int)(u * p.W), y = (int)(v * p.H); if (x >= p.W) x = p.W - 1; if (y >= p.H) y = p.H - 1; a[i] = ((p.flip ? p.H - 1 - y : y) * p.W + x) * 4; }
@@ -385,4 +385,3 @@ EX(weld) int weld(const Attr* a, int na, const void* ix, int w, int n, int nv, d
 template <class T> static void sigIn(const T* p, int n, int step, u32* h) {
   u32 a = h[0], b = h[1]; for (int i = 0; i < n; i += step) { const double v = p[i] * 1e4; const u32 x = v == v && ab(v) < 9e18 ? (u32)(i64)jround(v) : 0; a = (a ^ x) * 16777619u; b = ((b ^ x) * 2246822519u) ^ (b >> 13); } h[0] = a; h[1] = b;
 }
-EX(sig) void sig(const void* p, int ty, int n, int step, u32* h) { if (!ty) sigIn((const float*)p, n, step, h); else if (ty == 1) sigIn((const u16*)p, n, step, h); else sigIn((const u32*)p, n, step, h); }

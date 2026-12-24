@@ -96,6 +96,7 @@ function ikTwo(S, T, a, b, pole, outE, outP = null) {
 // A seat that declares obstacles also gets its own controls' levers as obstacles for the legs (stick, throttle, yoke
 // column), from where the controls put them.
 function prepObstacle(d) {
+  if (d.k) return d;
   const o = { name: d.name || '', parts: d.parts || null, margin: d.margin };
   if (d.plane) { o.k = 'plane'; o.n = V(...d.plane).normalize(); o.d = o.n.dot(V(...d.at)); }
   else if (d.box) { o.k = 'box'; o.c = V(...d.box); o.h = V(...d.size).multiplyScalar(0.5); const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(d.rot || [0, 0, 0]))); o.ax = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)].map((a) => a.applyQuaternion(q)); }

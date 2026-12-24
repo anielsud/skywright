@@ -77,7 +77,7 @@ static void leg(int part, const double* g, i32 gf, int colour, const Route& R, c
     else { const V3 q = lerp(sb, st, 0.75), u = unit(st - sb); { Pen G = pen(); faired(G, q - u * 0.04, q + u * 0.04, w * 1.3, c * 1.25, fwd); S(G, STEEL); } Pen G = pen(); bar(G, q, q + turn(R.T, {ro * 2.6, 0.1, ro * 0.6}), 0.035, 0.035, 6); SN(G, CHROME); }
     if (d.steer && r < 0.3 && len_ > 0.6) { Pen G = pen(); torus(G, r * 1.05, 0.02, 4, 16, PI * 0.6); G.put(aboutY(PI / 2)); G.put(aboutX(-PI * 0.2)); FN(G, DARK); }
   }
-  if (!W) wheel(part, r, ww, bogie || !d.steer); // (routed: it has its wheels, src/fitK.js turns them)
+  if (!W) wheel(part, r, ww, bogie || !d.steer); // (routed: it has its wheels, kern/build/fitting.h turns them)
 }
 // with nothing to stand under: legs to the part's origin (part pictures)
 static Route plain(const double* g, i32 gf) {

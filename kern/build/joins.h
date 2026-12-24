@@ -1,6 +1,8 @@
 // A vehicle's skins joined, from its tree (kern/join.h does the joining): bodies swell onto what they carry, canopies are seated, tubes faired end to end; and a
 // body's own nose put away where another part covers its front. Cosmetic, all of it: the physics never sees it.
 #pragma once
+// one seam: P its two parts, L their meshes (role 0: the first's, 1: the second's), their points and normals changed where they are. -> which it reached
+static const u8* seam(const fig::Part* P, const fig::Seam* S, fig::Mesh* L, int nm) { using namespace fig; Tube A, B; u8* hit = azero<u8>(nm + 1); if (!tubeOf(P[0], A) || !tubeOf(P[1], B)) return hit; Fair* F = (Fair*)aalloc(sizeof(Fair)); *F = Fair(*S, A, B); F->onto(0, L, nm, hit); F->onto(1, L, nm, hit); return hit; }
 namespace build {
 using fig::V3; using fig::at3; using fig::facing; typedef fig::Fr Frame;
 static Frame frameOf(const double* W) { return {{W[0], W[1], W[2]}, {W[4], W[5], W[6]}, {W[8], W[9], W[10]}, {W[12], W[13], W[14]}}; }
@@ -17,12 +19,9 @@ static bool bodyTold(const Vehicle& V, int i, BodyT& b) { Told t = told(V, i, T_
 struct TubeT { const double *prof, *rise, *secs; int np, nr, ns; double sx, sy, z0, z1; };
 static bool tubeTold(const Vehicle& V, int i, TubeT& b) { Told t = told(V, i, T_TUBE); if (!t || !t.there()) return false; b.np = flat(t, b.prof); b.sx = t.n(); b.sy = t.n(); b.rise = list(t, b.nr); b.z0 = t.n(); b.z1 = t.n(); b.secs = list(t, b.ns); return true; }
 static const double* riseIn(const double* r, int n) { double* o = azero<double>(fig::YN + 1); if (r) memcpy(o, r, lo(n, fig::YN + 1) * 8); return o; }
-// ---- nodes
-static bool shows(const Vehicle& V, int i) { return !off(V, i); }
 static bool mesh(const Nod& a) { return (a.kind == K_MESH || a.kind == K_PANEL) && a.shape >= 0; }
 static bool clear(const Nod& a) { return a.paint == HUD || coat(a.paint).is(P_CLEAR); }
 static bool adds(const Nod& a) { return a.paint != HUD && coat(a.paint).adds(); }
-static bool under(const Vehicle& V, int i, int top) { for (; i >= 0; i = V.N.p[i].up) if (i == top) return true; return false; }
 // f(node) for every node on `top`, itself first, that hasn't been taken off
 template <class Fn> static void each(const Vehicle& V, int top, Fn f) { if (top < 0) return; const int n = V.N.n; u8* on = azero<u8>(n + 1); if (off(V, top)) return; on[top] = 1; f(top); for (int i = top + 1; i < n; i++) { const Nod& a = V.N.p[i]; if (a.up >= 0 && on[a.up] && !(a.how & OFF)) { on[i] = 1; f(i); } } }
 static int partTop(const Vehicle& V, int k) { return V.P.p[k].first; }

@@ -71,7 +71,27 @@ export function tubeOfSections(z0, z1, sec) { const secs = new Float64Array(3 * 
 
 export const fighterGlassR = (z) => { if (z <= _fgc[0].x || z >= _fgc.at(-1).x) return 0; for (let i = 1; i < _fgc.length; i++) if (_fgc[i].x >= z) { const a = _fgc[i - 1], b = _fgc[i]; return Math.max(0, a.y + (b.y - a.y) * ((z - a.x) / (b.x - a.x || 1))); } return 0; };
 
-// Obstacles round a seat (crew.js prepObstacle: the posture keeps the body clear of them), from the geometry that is
+// A seat may declare what's round it (seat.obstacles, in part coordinates like the seat itself), and the posture solve
+// keeps the body clear of it (kern/crew.h):
+//   { plane: [nx, ny, nz], at: [x, y, z] }   the body stays on the side the normal points to (a floor, a wall)
+//   { box: [cx, cy, cz], size: [sx, sy, sz], rot?: [rx, ry, rz] }   a solid box (a panel, a console; rot: Euler XYZ)
+//   { capsule: [[ax, ay, az], [bx, by, bz]], r }   a solid rod (a column, a frame tube)
+//   { inside: [[z, w, h, yc, n?, wb?], ...], ex?, ey?, below?, wBelow?, top? }   a space the body stays inside (a
+//      canopy, a cab, a bubble), centred on x = 0: its cross-section at z (rows in z order, interpolated; no constraint
+//      outside their range) is |x / w|^ex + |(y - yc) / h|^ey <= 1 (an ellipse by default; a row's n sets both
+//      exponents; w = 0 closes it there). Below yc it goes on down as vertical walls (below: 'walls', the default, wb
+//      apart or wBelow x as wide) or mirrors ('mirror': an ellipsoid); above `top` it is open (a well's walls stop at
+//      the coaming).
+//   { well: [ring, ring, ...] }   a well the body stays inside (a cockpit tub): rings of [x, y, z] points round its wall,
+//      the top ring first, each with as many points (point k of each ring on one line down the wall). Inside it, at a
+//      height, its section is the polygon through each line's point there (a line's top point above it: the wall goes
+//      on straight up, as the canopy's skirt does); above every ring's top and below its bottom it is open.
+// Each may also name the body parts it concerns (parts: any of head, torso, arms, hands, legs, feet; all by default), a
+// margin (the clearance wanted, rig metres; 2 cm for the head, 1 cm otherwise) and a name (for clearance reports).
+// A seat that declares obstacles also gets its own controls' levers as obstacles for the legs (stick, throttle, yoke
+// column), from where the controls put them.
+//
+// They are made here from the geometry that is
 // built: a box placed by matrix m (a panel), the glare shield's hood (a part-cylinder of radius r squashed to k in depth,
 // an arc of +-arc about straight ahead, centred at (y, z), height hgt: the box round it), a canopy's sections sampled
 // from sec(z) -> [w, h, yc] over z0..z1.

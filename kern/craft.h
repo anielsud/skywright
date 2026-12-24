@@ -1,4 +1,4 @@
-// A vehicle as it's drawn: its tree of pieces, what moves each of them, and where that puts every one (src/craftK.js puts it in).
+// A vehicle as it's drawn: its tree of pieces, what moves each of them, and where that puts every one (src/craftV.js puts it in, from what kern/build/motion.h says).
 //  - a Node is a piece's place on what carries it; the list has a piece after what it's on, so one pass places them all, and only
 //    those that moved, or are on something that did, are worked out again
 //  - a Drive moves nodes from the vehicle's own block of numbers (kern/flight.h: the same doubles the physics steps), nothing between
@@ -102,7 +102,6 @@ EX(craftPins) void craftPins(Craft* C, const double* d, const i32* n) { for (int
 EX(craftLinks) void craftLinks(Craft* C, const double* d, const i32* n) { for (int i = 0; i < C->nL; i++, d += 3, n += 4) { memcpy(&C->L[i], n, 16); memcpy(&C->L[i].r, d, 24); } }
 // the rows: node, mirrored, its place in the table (-1: none), drawn from there at all; the table: `across` rows to a line, `texels` a line, floats of it in all
 EX(craftRows) float* craftRows(Craft* C, const i32* n, int across, int texels, int floats) { if (C->T) hfree(C->T); C->T = (float*)halloc(floats * 4 + 64); memset(C->T, 0, floats * 4); C->across = across; C->texels = texels; for (int i = 0; i < C->nR; i++) memcpy(&C->R[i], n + i * 4, 16); return C->T; }
-EX(craftOff) void craftOff(Craft* C, int row) { C->R[row].on = 0; }
 // a row drawn or not (its near ones only from near, still)
 EX(craftRow) void craftRow(Craft* C, int row, int on) { Row& r = C->R[row]; r.on = (r.on & 2) | (on ? 1 : 0); }
 // a node put where the page says (m: 16 numbers, a column at a time; 0: back to its own), on what it's on, or away: broken off, in the vehicle's own space
@@ -111,12 +110,8 @@ EX(craftPut) void craftPut(Craft* C, int node, const double* m, int away) { Nd& 
 EX(craftAgain) int craftAgain(Craft* C) { C->place(); C->axles(); C->links(); return C->rows(); }
 EX(craftNear) void craftNear(Craft* C, int near) { C->far = !near; }
 EX(craftOn) void craftOn(Craft* C, int node, int on) { Nd& a = C->N[node]; const int is = on ? a.is | ON : a.is & ~ON; if (is != a.is) { a.is = is; a.own = 1; } } // (a part off, or back on)
-// what the page alone turns: each node's seen and on (2 bits)
-EX(craftSeen) void craftSeen(Craft* C, const u8* s) { for (int i = 0; i < C->nN; i++) { Nd& a = C->N[i]; const int is = (a.is & ~3) | (s[i] == 4 ? a.is & 3 : s[i]); if ((is ^ a.is) & ON) a.own = 1; a.is = is; } } // (4: this one's its own)
 // a frame -> how many rows of the table changed. f, n: the vehicle's block and its counts; g: G_*; kids: the lists drives have
 EX(craftStep) int craftStep(Craft* C, const double* f, const i32* n, const double* g, const i32* kids) { C->drive(f, n, g, kids); C->place(); C->axles(); C->links(); return C->rows(); }
-// the table written now, not at the next frame: what's new in it
-EX(craftFill) int craftFill(Craft* C) { return C->rows(); }
 EX(craftAt) void* craftAt(Craft* C, int what, int i) { return what == 0 ? (void*)&C->N[i].p : what == 1 ? (void*)C->N[i].W.m : what == 2 ? (void*)&C->N[i].act : what == 3 ? (void*)C->D[i].k : what == 4 ? (void*)&C->N[i].is : (void*)C->T; }
-static_assert(sizeof(Nd) == 320 && __builtin_offsetof(Nd, up) == 104 && __builtin_offsetof(Nd, L) == 128, "craftK.js reads a node so");
+static_assert(sizeof(Nd) == 320 && __builtin_offsetof(Nd, up) == 104 && __builtin_offsetof(Nd, L) == 128, "craftV.js reads a node so");
 } }

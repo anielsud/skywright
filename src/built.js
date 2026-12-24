@@ -49,7 +49,7 @@ class Still {
   table() { this.changed = 0; return this.T; }
   put() {} row() {} again() {}
   near(on) { this.write(!on); } step() {} settle() {} end() {}
-  at(k, m) { const E = this.S.E; E.areset(); const n = E.aalloc(8) >>> 0, N = E.vehicleSee(this.V, 0, n) >>> 0, f = new Float64Array(E.memory.buffer, N + k * E.vehicleSizes(0) + 80, 16); m.fromArray(f); return true; }
+  at(k, m) { const E = this.S.E; E.areset(); const n = E.aalloc(8) >>> 0, N = E.vehicleSee(this.V, 0, n) >>> 0, at = N + k * E.vehicleSizes(0) + 80; m.fromArray(new Float64Array(E.memory.buffer, at, 16)); return true; }
 }
 
 export class Built {

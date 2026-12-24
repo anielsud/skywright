@@ -7,7 +7,19 @@ import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { OUTFITS } from '../../src/crew.js';
 import { Rig, PEOPLE } from '../../src/crewK.js';
 import { Rig as Ref, updater } from './ref/crew.js';
-export const nodeSuite = { files: ['kern/crew.h', 'kern/game.cpp', 'src/crewK.js', 'src/crew.js', 'src/body.js', 'src/obstacles.js', 'assets/people/*', 'tools/test/ref/crew.js', 'tools/test/crewk.js'], headless: false };
+// what's round a seat, out of the numbers a vehicle has it in (kern/build/seats.h), as the JavaScript was told it
+const PARTS = ['head', 'torso', 'arms', 'hands', 'legs', 'feet'];
+function worded(opts) {
+  const O = opts.seat?.obstacles; if (!O?.nums) return opts; let i = 0; const x = () => O.nums[i++], or = () => { const v = x(); return v === null || v !== v ? undefined : v; }, V = () => new THREE.Vector3(x(), x(), x()), many = (n, f) => Array.from({ length: n }, f);
+  const list = many(O.n, () => {
+    const kind = x(), bits = x(), d = { margin: or(), parts: bits === 63 ? null : PARTS.filter((_, k) => bits & (1 << k)) };
+    if (kind === 0) return { ...d, k: 'plane', n: V(), d: x() }; if (kind === 1) return { ...d, k: 'box', c: V(), h: V(), ax: many(3, V) }; if (kind === 2) return { ...d, k: 'cap', a: V(), b: V(), r: x() };
+    if (kind === 3) { const nr = x(), n = x(); i += 4; return { ...d, well: many(nr, () => many(n, () => many(3, x))) }; }
+    const n = x(), ex = x(), ey = x(), walls = x(), wBelow = x(), top = x(); return { ...d, inside: many(n, () => [x(), x(), x(), x(), or(), or()]), ex, ey, below: walls ? 'walls' : 'mirror', wBelow, top };
+  });
+  return { ...opts, seat: { ...opts.seat, obstacles: { ...O, list } } };
+}
+export const nodeSuite = { files: ['kern/crew.h', 'kern/game.cpp', 'src/crewK.js', 'src/crew.js', 'src/body.js', 'assets/people/*', 'tools/test/ref/crew.js', 'tools/test/crewk.js'], headless: false };
 export const cases = (ctx) => [...ctx.presets.map((d) => ({ id: d.name, cost: 3 })), { id: 'on foot', walk: true }];
 
 const far = (a, b) => { let d = 0, t = 0; for (let i = 0; i < 18; i++) { d = Math.max(d, a.p[i].distanceTo(b.p[i])); t = Math.max(t, 1 - Math.abs(a.q[i].dot(b.q[i]))); } return [d, Math.sqrt(8 * Math.max(0, t))]; }; // (metres, radians)
@@ -21,11 +33,11 @@ export async function runCase(c, { presets }) {
     }
     add('the same steps', d < 1e-6 && t < 1e-5, `most apart ${d.toExponential(1)} m, ${t.toExponential(1)} rad over ${n} frames; ${(tJ / n * 1e3).toFixed(0)} us a frame, now ${(tC / n * 1e3).toFixed(0)}`); return out;
   }
-  const ac = new Aircraft(JSON.parse(JSON.stringify(presets.find((p) => p.name === c.id))), REALISM.pilot), people = []; ac.root.traverse((o) => { if (o.userData.crewRig) people.push(o.userData.crewRig.rig); });
+  const ac = new Aircraft(JSON.parse(JSON.stringify(presets.find((p) => p.name === c.id))), REALISM.pilot), people = ac.built.crew.map((c) => c.rig.rig);
   if (!people.length) { add('nobody aboard', true, ''); return out; }
   let sat = 0, turn = 0, worse = -Infinity, other = 0, d = 0, t = 0, n = 0, tJ = 0, tC = 0, sJ = 0, sC = 0, at = '';
   for (const r of people) {
-    const { kind, ctl, o, seed, opts } = r, t0 = performance.now(), a = new Ref(kind, ctl, o, seed, opts), t1 = performance.now(), b = new Rig(kind + ' ', ctl, o, seed, opts); /* (its name changed: solved again) */ sJ += t1 - t0; sC += performance.now() - t1;
+    const { kind, ctl, o, seed, opts } = r, told = worded(opts), t0 = performance.now(), a = new Ref(kind, ctl, o, seed, told), t1 = performance.now(), b = new Rig(kind + ' ', ctl, o, seed, opts); /* (its name changed: solved again) */ sJ += t1 - t0; sC += performance.now() - t1;
     const [x, y] = far(a, b); if (x > 1e-3 && a.postureScore != null) { other++; worse = Math.max(worse, b.n[18] - a.postureScore); continue; } /* (it went down another way) */ sat = Math.max(sat, x); turn = Math.max(turn, y); if (a.postureScore != null) worse = Math.max(worse, b.n[18] - a.postureScore);
     const go = updater(a), S = Math.sin, bars = ctl === 'bars', g = opts.ride?.grips?.map((v) => new THREE.Vector3(...v));
     for (let f = 0; f < 200; f++) {

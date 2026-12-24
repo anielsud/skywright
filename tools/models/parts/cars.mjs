@@ -1,7 +1,7 @@
 // Cars and trucks, the heli cabin and the rocket stage. (index.mjs: how these become models.)
 import * as THREE from 'three';
 import { capsuleCouch, capsuleLayout, glassDisc, loop, profileR, revolveXY, winD } from '../../../src/capsule.js';
-import { Rig, cornerGeometry, cornerLinks } from '../../../src/carRig.js';
+import { Rig, cornerGeometry, cornerLinks } from './carRig.mjs';
 import { M } from '../../../src/materials.js';
 import { PARTS, revolve, riseOf, smoothProfile } from '../../../src/parts.js';
 import { gearLeg } from './gears.mjs';
@@ -134,7 +134,7 @@ function offroadCorner({ r, w, len, color, steer, lv, arm = 0.55, blocks = 18, l
 
 // Detail corner (every car wheel: off-road, monster and road): the tyre seated on its rim, and a knuckle that steers
 // with the wheel, carrying the hub, brake caliper, ball joints and steering arm. The suspension that joins it to the
-// chassis moves (carRig.js): wishbones pivot, the coil-over squeezes, so nothing parts company when the wheel rises.
+// chassis moves (carRig.mjs): wishbones pivot, the coil-over squeezes, so nothing parts company when the wheel rises.
 // The assembly pass (kern/fittings.h) swaps the wishbones for a solid axle where the vehicle has one and carries the
 // chassis mounts up to the real body. On its own (part pictures) the corner shows its links at rest.
 function cornerDetail({ r, w, len, color, steer, arm = 0.55, blocks = 18, lugs = false, tread = 'knobby' }) {

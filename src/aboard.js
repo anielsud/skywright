@@ -113,5 +113,5 @@ function riding(built, ac, q) {
   const b = ac.bike, out = { lean: 0, bikeLean: 0, tuck: 0, foot: 0, shift: 0, hands: null };
   if (b) { out.bikeLean = b.lean; out.lean = clamp(b.lean * 0.5, -0.45, 0.45); out.tuck = b.tuck; out.shift = b.shift || 0; out.foot = ac.onGround ? 1 - clamp((Math.abs(ac.groundSpeed) - 0.4) / 1.2, 0, 1) : 0; }
   if (!q.grips.length) return out; _inv.copy(q.root.matrix).invert();
-  out.hands = q.grips.map(({ node, p }) => (built.craft.at(node, _at) ? p.clone().applyMatrix4(_at).applyMatrix4(_inv) : null)); return out; // ([left, right]; null for a grip no longer on this vehicle, its fork broken off: that hand lets go)
+  out.hands = q.grips.map(({ node, p }) => (!built.off.has(built.parts[node]) && built.craft.at(node, _at) ? p.clone().applyMatrix4(_at).applyMatrix4(_inv) : null)); return out; // ([left, right]; null for a grip no longer on this vehicle, its fork broken off: that hand lets go)
 }

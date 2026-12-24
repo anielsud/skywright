@@ -1,6 +1,6 @@
 // The cabin light bake (src/cabinLight.js says what it is and why; src/cabinK.js puts a vehicle's meshes in and takes the answers
 // out): how much sky, display glow and lamp light reaches each vertex of a crewed part's inside and of its crew. The numbers are
-// those of the JavaScript it replaced (tools/test/ref/cabinLight.js, tools/test/cabink.js).
+// those of the JavaScript it replaced (tools/test/ref/cabinLight.js, tools/test/wholek.js).
 //   plan   each mesh's box, each crewed part's interior and the region round it; which meshes matter to it, and how
 //   bake   by crewed part: voxels, air, surface points, rays, then the values per vertex
 // The voxels: a byte each (how many marks, 255 at most) with a border one voxel wide that stops every walk, so a ray looks at
