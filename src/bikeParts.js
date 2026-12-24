@@ -59,34 +59,6 @@ def({ id: 'b_four', cat: 'bike', name: 'Sport Bike Engine', desc: 'Screaming fou
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// ---------- riders (crew.js 'bars' seats) ----------
-// After the crew is seated (planeDetail.assemble): every rider gets the grips of the fork nearest its seat, so its hands
-// stay on the bars as they turn. Without a fork (a kid's bike on car wheels) the hands rest on the tank.
-const toRoot = (o, p, root, out = V()) => { out.copy(p); for (let x = o; x && x !== root; x = x.parent) { x.updateMatrix(); out.applyMatrix4(x.matrix); } return out; };
-const chain = (o, root, out = new THREE.Matrix4()) => { out.identity(); const list = []; for (let x = o; x && x !== root; x = x.parent) list.push(x); for (let k = list.length - 1; k >= 0; k--) { list[k].updateMatrix(); out.multiply(list[k].matrix); } return out; };
-export function wireRiders(objs) {
-  const forks = objs.filter((o) => o?.userData.grips);
-  for (const o of objs) for (const r of o?.userData.crew || []) {
-    if (r.rig.ctl !== 'bars') continue;
-    const root = o.parent, at = toRoot(r.root, V(), root);
-    let best = null, bd = Infinity;
-    for (const f of forks) { const d = toRoot(f, V(), root).distanceTo(at); if (d < bd) { bd = d; best = f; } }
-    r.bars = { grips: best ? best.userData.grips : null, root };
-  }
-}
-const _m4 = new THREE.Matrix4(), _gp = V();
-const attached = (o, root) => { for (let x = o; x; x = x.parent) if (x === root) return true; return false; };
-// The rider's inputs from the bike: hands on the grips (rig space), the extra lean into a turn, the tuck at speed, a
-// foot down when stopped.
-export function riderInput(ac, r) {
-  const b = ac.bike, out = { lean: 0, bikeLean: 0, tuck: 0, foot: 0, shift: 0, hands: null };
-  if (b) { out.bikeLean = b.lean; out.lean = clamp(b.lean * 0.5, -0.45, 0.45); out.tuck = b.tuck; out.shift = b.shift || 0; out.foot = ac.onGround ? 1 - clamp((Math.abs(ac.groundSpeed) - 0.4) / 1.2, 0, 1) : 0; }
-  const g = r.bars?.grips; if (!g) return out;
-  _m4.copy(chain(r.root, r.bars.root)).invert();
-  // [left, right]; null for a grip no longer on this vehicle (its fork broke off and flew away): that hand lets go
-  out.hands = g.map((h) => attached(h.o, r.bars.root) ? toRoot(h.o, h.p, r.bars.root, V()).applyMatrix4(_m4) : null);
-  return out;
-}
 
 // ---------- hangar: a stand to show the bike on ----------
 // Dirt frames (and any other bike) sit on a motocross box stand under the frame, the wheels just off the floor; a frame

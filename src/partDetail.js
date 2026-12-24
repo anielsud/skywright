@@ -68,8 +68,6 @@ export function kitSlot(mat) {
   }
   return kitSlots.has(mat) ? kitSlots.get(mat) : -1;
 }
-// kit slot i's spot in the palette, as a shape's uv (gather.js)
-export const kitSpots = () => FITTINGS.flatMap((_, i) => [(i + 0.5) / FITTINGS.length, 0.5]);
 export const kitSpot = (i) => same([(i + 0.5) / FITTINGS.length, 0.5]);
 
 // a box or round rod from a to b
@@ -89,18 +87,9 @@ export function ringLoft(rings, capStart = false, capEnd = false) { return loft(
 // ---------- clipping an indexed geometry by a per-vertex value (< 0 is cut away) ----------
 export function clipGeometry(geo, val) { return clip(geo, val); }
 
-// ---------- closing open surfaces ----------
-// a numeric key for a position welded to 0.25 mm (parts are built within +-16 m of their origin; a string key beyond)
-export const posKey = (x, y, z) => { const a = Math.round(x * 4e3) + 65536, b = Math.round(y * 4e3) + 65536, c = Math.round(z * 4e3) + 65536; return a >= 0 && a < 131072 && b >= 0 && b < 131072 && c >= 0 && c < 131072 ? a + b * 131072 + c * 17179869184 : `${a},${b},${c}`; };
 // Give an open surface a wall thickness t: an inner copy offset along the (welded) normals, facing in, and a rim joining
 // the two along every hole. Ducts, nozzles, cowls and tyres then have real inside surfaces with proper normals.
 export function shell(geo, t, innerMat = null) { return thicken(geo, t, !!innerMat); }
-// split a shelled geometry's inner face off as its own geometry (for a different inside material)
-export function shellParts(geo, t) {
-  const g = shell(geo, t, true), idx = g.index.array, [o, i] = g.groups;
-  const a = g.clone(), b = g.clone(); a.setIndex(Array.from(idx.slice(o.start, o.start + o.count))); b.setIndex(Array.from(idx.slice(i.start, i.start + i.count)));
-  a.clearGroups(); b.clearGroups(); return [a, b];
-}
 
 // ---------- cockpits ----------
 // Glass shapes shared with the assembly pass (skinBlend.js), which seats the canopy into the body skin.
@@ -145,10 +134,6 @@ export function exhaustPipes(route, ex) {
   }
   b.to(g); return g;
 }
-// Detail build of the airliner nose: the same skin of revolution, with the flight-deck windows cut into it facing
-// forward (the plain part's windscreen patch faced sideways), framed panes, a dark flight deck behind them with the
-// glare shield and panel, and two crew seats (crew.js seats the captain and first officer with their yokes).
-export const AIRLINER_NOSE =[[-4.6, 0], [-4.4, 0.7], [-3.4, 1.4], [-1.8, 1.82], [0, 1.9]];
 // ---------- the airliner's flight deck (Boeing 737NG / MAX style, from photos of real ones) ----------
 // Everything painted or printed in the deck (panel greys, the displays, the mode control panel, the CDUs, the overhead's
 // switch panels, radios, circuit breakers, carpet, sheepskin) comes from one atlas: one material (colour + glowing
@@ -421,6 +406,4 @@ export const fdLinerMat = named('detail.fdLinerMat', () => deck(new THREE.MeshSt
 
 // ---------- small fittings: greenhouse nose, electric fan motor, landing and position lights, pylon ----------
 
-// the colour a position light shows at this lateral position (vehicle frame): the rule aircraft.js uses for the bulb
-export const navColour = (x) => (x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff);
 

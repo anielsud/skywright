@@ -8,12 +8,11 @@
 //   - mirrored pairs mirror (to 1 cm: skin triangles are not mirror images), a centreline gear is symmetric,
 //   - no gear part has broken (NaN) geometry, and building raised no warnings (the build checked has no near-only
 //     furniture, see check(): crew warnings are cockpitcheck's and riders').
-// A gear part with no gearRoute (a build from before gearRoute.js) is measured as the old code built it (legacyRoute).
 // Cases: one per build. The random builds are made up front, in order, from their seeded streams (each one's placement
 // reads the build so far, so they can't be made apart), and travel to the workers as design JSON.
 import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
-import { buildDesign } from '../../src/hangar.js';
+import { objects } from './objects.js';
 import { newPart, mirroredOf } from '../../src/design.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -36,23 +35,14 @@ function hits(meshes, from, dir, far) {
   return out.sort((x, y) => x.d - y.d);
 }
 
-// Builds from before gearRoute.js (to measure the old code with the same checks): the leg ran straight from the
-// wheel up to the part origin, float and skid posts straight up from the float / skid to the origin's height.
-function legacyRoute(o, gi) {
-  const W = o.matrixWorld, P = (x, y, z) => V(x, y, z).applyMatrix4(W);
-  if (gi.float) { const L = gi.flen, y = gi.skid ? -1 : -0.68, zs = gi.skid ? [-L * 0.25, L * 0.25] : [-L * 0.18, L * 0.18]; return { legs: zs.map((z) => ({ a: P(0, y, z), top: P(0, 0, z) })), braces: [] }; }
-  return { legs: [{ a: P(0, -gi.len + gi.r * 1.05, 0), top: P(0, 0, 0) }], braces: [] };
-}
-
 // ---------- one design ----------
 function check(d, label) {
   const warns = [], ow = console.warn; console.warn = (...a) => { warns.push(a.map(String).join(' ')); ow(...a); };
-  const root = new THREE.Group(); let det;
+  let det;
   // (built without the near-only furniture: crew, rivets, the cabin light bake. The check never looks at a near-only
   // mesh and the gear is routed before any of them is built, so every ray meets exactly what it meets with them: same
   // crossings, same distances, same meshes, for all 118 builds. 7x faster. SKY_GEAR_NEAR=1 builds them, to compare.)
-  try { det = buildDesign(d, root, { near: process.env.SKY_GEAR_NEAR === '1' }); } finally { console.warn = ow; }
-  root.updateMatrixWorld(true);
+  try { det = objects(d, { near: process.env.SKY_GEAR_NEAR === '1' }); } finally { console.warn = ow; } const { root } = det;
   const objs = det.parts, bad = [], movable = new Set(), gearSet = new Set(), meshes = [], owner = new Map();
   const shown = (m) => { for (let o = m; o && o !== root; o = o.parent) if (!o.visible) return false; return true; };
   objs.forEach((o, i) => {
@@ -80,7 +70,7 @@ function check(d, label) {
   const routed = [];
   objs.forEach((o, i) => {
     if (!o) return; const p = d.parts[i], def = PARTS[p.id]; if (!def.gear || def.cat === 'car' || def.cat === 'bike') return; // (car and bike wheels: meshcheck's floating-parts check)
-    const tag = `#${i} ${p.id}`, R = o.userData.gearRoute || legacyRoute(o, def.gear);
+    const tag = `#${i} ${p.id}`, R = det.routes.get(i);
     if (!R) { bad.push(`${tag}: not routed`); return; }
     routed.push({ i, p, R });
     R.legs.forEach((l, k) => { if (l.knee) free(l.a, l.knee, `${tag} leg ${k} (below knee)`); ends(l.knee || l.a, l.top, `${tag} leg ${k}`); });
@@ -136,15 +126,15 @@ function randomBuild(rand, k, { bodies = BODIES, wings = WINGS, pods = ['x_tank'
   const parts = [], add = (p) => (parts.push(p), parts.length - 1), partner = (j) => { const q = parts[j]; const k = q ? parts.findIndex((o) => o !== q && o.id === q.id && o.mirror !== q.mirror && Math.abs(o.pos[0] + q.pos[0]) < 1e-6 && Math.abs(o.pos[2] - q.pos[2]) < 1e-6) : -1; return k >= 0 ? k : j; };
   const pair = (p) => { const i = add(p); if (Math.abs(p.pos[0]) > 0.12 || p.id.startsWith('w_')) add({ ...mirroredOf(p), parent: p.id.startsWith('w_') ? p.parent : partner(p.parent) }); return i; };
   const fus = pick(bodies), f = add(newPart(fus, [0, 0, 0]));
-  const tmp = new THREE.Group(); buildDesign({ parts }, tmp); const fb = new THREE.Box3().setFromObject(tmp);
+  const tmp = objects({ parts }).root, fb = new THREE.Box3().setFromObject(tmp);
   const wid = pick(wings), wy = fb.min.y + (fb.max.y - fb.min.y) * (0.2 + rand() * 0.6), wz = fb.min.z + (fb.max.z - fb.min.z) * (0.35 + rand() * 0.25);
   const w = pair(newPart(wid, [0, +wy.toFixed(2), +wz.toFixed(2)], { parent: f }));
   if (rand() < 0.6) { // pods under the wing
-    const tb = new THREE.Group(); buildDesign({ parts }, tb); const bb = new THREE.Box3().setFromObject(tb);
+    const tb = objects({ parts }).root, bb = new THREE.Box3().setFromObject(tb);
     pair(newPart(pick(pods), [+(bb.max.x * (0.35 + rand() * 0.3)).toFixed(2), +(wy - 0.45).toFixed(2), +wz.toFixed(2)], { parent: w }));
   }
   // drop gear the way the hangar does: a ray from below at a target, 5 cm into the surface it hits, snapped to 5 cm
-  const root = new THREE.Group(); const det = buildDesign({ parts }, root); root.updateMatrixWorld(true);
+  const det = objects({ parts }), { root } = det;
   const box = new THREE.Box3().setFromObject(root), all = [], targets = { body: [], wing: [], tip: [], pod: [], flap: [] };
   det.parts.forEach((o, i) => o?.traverse((m) => { if (!m.isMesh || m.material.transparent || m.userData.isDisc) return; all.push(m); m.userData._pi = i; }));
   det.parts.forEach((o, i) => {
@@ -172,7 +162,7 @@ function randomBuild(rand, k, { bodies = BODIES, wings = WINGS, pods = ['x_tank'
 
 // ---------- Node tier: one case per build ----------
 // SKY_GEAR_RANDOM / SKY_GEAR_SEED / SKY_GEAR_SPEED: as gearcheck.py's --random / --seed / --speed.
-export const nodeSuite = { files: ['src/gear*.js', 'src/fitK.js', 'kern/gear.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/parts.js', 'src/partDetail.js', 'src/planeDetail.js', 'src/hangar.js', 'tools/test/gearcheck.js'], headless: false };
+export const nodeSuite = { files: ['src/gear*.js', 'kern/gear.h', 'kern/fit*.h', 'kern/build/*', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/shop.js', 'src/built.js', 'src/parts.js', 'src/partDetail.js', 'assets/models/*', 'tools/test/objects.js', 'tools/test/gearcheck.js'], headless: false };
 export function cases({ presets }) {
   const env = process.env, seed = +(env.SKY_GEAR_SEED ?? 1), nRandom = +(env.SKY_GEAR_RANDOM ?? 20), nSpeed = +(env.SKY_GEAR_SPEED ?? 6), out = [];
   for (const d of presets) out.push({ id: d.name, preset: d.name }, { id: d.name + ' resized', preset: d.name, v: 'resized' }, { id: d.name + ' mirrored', preset: d.name, v: 'mirrored' });

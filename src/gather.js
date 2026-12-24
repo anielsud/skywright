@@ -36,10 +36,3 @@ export function gather(L) {
   return { geometry: out, shapes, lent };
 }
 
-// a palette's colours as a shape's own, per vertex (acBatch.js paletteOf: its maps, its material): { color, pvRM }, or null where a triangle spans two of its texels
-export function dyed(A, ix, uv, m, P) {
-  const E = works(), nv = A.position.count; E.areset();
-  const u = put(E, Int32Array.from(attr(E, uv))), x = put(E, ix), t = texelsOf(E, P);
-  const o = E.palette(u, nv, x, ix ? ix.array.BYTES_PER_ELEMENT : 0, ix ? ix.count : nv, t, linear(E), nums(E, [m.color.r, m.color.g, m.color.b, m.roughness, m.metalness])) >>> 0; if (!o) return null;
-  const [c, r] = new Uint32Array(E.memory.buffer, o, 2); return { color: new Lying(E, Float32Array, c, nv * 3, 3), pvRM: new Lying(E, Float32Array, r, nv * 2, 2) };
-}

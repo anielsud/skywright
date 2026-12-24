@@ -3,22 +3,15 @@
 
   assets/boot/parts.json     the palette's part pictures ({ key: COMMIT, pics: { partId: data URL } })
   assets/boot/postures.json  every stock vehicle's crew postures, solved ({ solver: SOLVER, list: [[key, r]] })
-  assets/boot/views.json     every stock vehicle's cockpit views: which cabin linings cover the windows (src/stations.js)
-                             ({ stamp: VIEWS, list: [[soup fingerprint, lining places]] })
 
-Run by .github/workflows/deploy.yml after it stamps src/version.js (COMMIT, SOLVER, VIEWS): the game only uses the
-pictures for that same COMMIT, the postures for that same SOLVER and the views for that same VIEWS,
-so a stale or missing file just means the device works them out itself, as before. Locally (COMMIT 'dev') the game ignores these files; the outputs are
-not committed (.gitignore). Same requirements as tools/test/smoke.py (Chrome + websockets).
+Run by .github/workflows/deploy.yml after it stamps src/version.js (COMMIT, SOLVER): the game only uses the pictures for
+that same COMMIT and the postures for that same SOLVER, so a stale or missing file just means the device works them out
+itself, as before. Locally (COMMIT 'dev') the game ignores these files; the outputs are not committed (.gitignore). Same
+requirements as tools/test/smoke.py (Chrome + websockets).
 
-In CI the postures and views of the last deploy with the same SOLVER / VIEWS are restored into assets/boot first
-(deploy.yml, actions/cache): the game takes postures.json before building anything, the bake takes views.json, so only
-what changed is solved again, and only views worked out now are checked again.
-
-Then it checks its own output, read back from the files (tools/test/startbakes.js verifyBake): every stock vehicle's
-cockpit views taken from views.json alone must equal the views worked out with no cache (and no seat may be missing
-from it). If not, it removes that
-file and exits non-zero, failing the deploy step loudly.
+In CI the postures of the last deploy with the same SOLVER are restored into assets/boot first (deploy.yml,
+actions/cache): the game takes them before building anything, so only what changed is solved again. A picture that
+couldn't be drawn, or a crew left unsolved, fails the deploy step loudly.
 
   python3 tools/bake/boot.py
 """
@@ -29,7 +22,7 @@ from smoke import ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E40
 import websockets  # noqa: E402
 
 OUT = os.path.join(ROOT, 'assets', 'boot')
-JS = """(async (prevViews) => {
+JS = """(async () => {
   const S = window.__sky, { thumbnailDrawer } = await import('./src/hangar.js');
   const crew = await import('./src/crew.js'), V = await import('./src/version.js'), { PARTS } = await import('./src/parts.js');
   const T = { t: performance.now() }, lap = (k) => { const n = performance.now(); T[k] = Math.round(n - T.t); T.t = n; };
@@ -42,18 +35,13 @@ JS = """(async (prevViews) => {
   await S.gfx.core.settle(); const dr = thumbnailDrawer(96, S.gfx.core), pics = {}; // (drawn by the render core, each a frame or two later)
   for (const id in PARTS) try { pics[id] = await dr.draw(id); } catch (e) { console.warn('picture failed', id, e); }
   dr.dispose(); S.settings.quality = q0; S.applyQuality(); lap('pictures');
-  // (the crews' postures are solved by the flight builds below: the same 21 + 3 as building each preset for the hangar
-  // too, value for value, so that pass is gone)
-  const { Aircraft } = await import('./src/aircraft.js'), { cloneDesign } = await import('./src/design.js'), views = await import('./src/stations.js');
-  views.takeViews(prevViews); // (an earlier deploy's views, restored from the CI cache for this VIEWS: only new seats are worked out)
-  for (const d of S.presets) { // the flight's copy: its cockpit views (stations.js) look at the meshes really built
-    try { const ac = new Aircraft(cloneDesign(d)); void ac.stations; ac.root.traverse((o) => { o.geometry?.dispose(); o.skeleton?.dispose(); }); } catch (e) { console.warn('views failed', d.name, e); }
-  }
-  lap('flight builds (postures, views)');
+  // the crews' postures: solved by building each vehicle once
+  const { Built } = await import('./src/built.js'), people = {};
+  for (const d of S.presets) try { const b = new Built(d, { lit: false }); people[d.name] = b.crew.length; b.end(); } catch (e) { console.warn('build failed', d.name, e); people[d.name] = -1; }
+  lap('vehicles (postures)');
   delete T.t;
-  return { parts: { key: V.COMMIT, pics }, postures: { solver: V.SOLVER, ...crew.solvedPostures() },
-    ms: T, views: { stamp: V.VIEWS, ...views.solvedViews() } };
-})(PREV)"""
+  return { parts: { key: V.COMMIT, pics }, postures: { solver: V.SOLVER, ...crew.solvedPostures() }, people, ms: T };
+})()"""
 
 
 async def run(url, ws_url):
@@ -62,36 +50,22 @@ async def run(url, ws_url):
         await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
         await cdp.send('Page.navigate', url=url)
         await cdp.wait_for('window.__sky && window.__sky.presets.length', 120, 'window.__sky')
-        prev = load('views')  # (restored by deploy.yml from the CI cache, for this same VIEWS stamp; else none)
         await cdp.send('Emulation.setDeviceMetricsOverride', width=160, height=120, deviceScaleFactor=1, mobile=False)
-        r = await cdp.js(JS.replace('PREV', json.dumps(prev)), timeout=900)
+        r = await cdp.js(JS, timeout=900)
         await cdp.send('Emulation.clearDeviceMetricsOverride')
         write(r)
-        # only views worked out now need checking: the rest come from an earlier bake, checked when it was made
-        old = {json.dumps(k) for k, _ in (prev or {}).get('list', [])} if prev and prev.get('stamp') == r['views']['stamp'] else set()
-        new_views = [k for k, _ in r['views']['list'] if json.dumps(k) not in old]
-        print(f"views: {len(r['views']['list']) - len(new_views)} from the cache, {len(new_views)} worked out now; ms per stage {r['ms']}")
-        # check the bake as written: read back from its files, it must be what the game works out itself
-        # (tools/test/startbakes.js verifyBake)
-        back = {n: json.load(open(os.path.join(OUT, f'{n}.json'))) for n in ('views',)}
-        opts = {'views': bool(new_views)}
-        bad = await cdp.js(f"import('./tools/test/startbakes.js').then((m) => m.verifyBake({json.dumps(back)}, window.__sky.presets, {json.dumps(opts)}))", timeout=900)
+        print(f"ms per stage {r['ms']}")
         # (a part with no picture is drawn on the player's device: a bake of nothing would go unnoticed)
         pics = r['parts']['pics']; none = [k for k, v in pics.items() if not (isinstance(v, str) and v.startswith('data:image/') and len(v) > 300)]
         pbad = [f"part pictures: {len(none)} of {len(pics)} not drawn: {', '.join(none[:8])}"] if none or not pics else []
-        return r, bad + pbad
-
-
-def load(name):
-    try:
-        return json.load(open(os.path.join(OUT, f'{name}.json')))
-    except (OSError, ValueError):
-        return None
+        lost = [k for k, n in r['people'].items() if n < 0]
+        if lost or not r['postures']['list']: pbad.append(f"postures: {len(r['postures']['list'])} solved; not built: {', '.join(lost)}")
+        return r, pbad
 
 
 def write(r):
     os.makedirs(OUT, exist_ok=True)
-    for name in ('parts', 'postures', 'views'):
+    for name in ('parts', 'postures'):
         with open(os.path.join(OUT, f'{name}.json'), 'w') as f: json.dump(r[name], f, separators=(',', ':'))
 
 
@@ -108,15 +82,12 @@ def main():
         proc.kill(); proc.wait(); srv.shutdown(); shutil.rmtree(profile, ignore_errors=True)
     kb = lambda n: os.path.getsize(os.path.join(OUT, f'{n}.json')) // 1024
     print(f"baked {len(r['parts']['pics'])} part pictures ({kb('parts')} KB, key {r['parts']['key']}), "
-          f"{len(r['postures']['list'])} + {len(r['postures']['rides'])} rider postures ({kb('postures')} KB, solver {r['postures']['solver']}), "
-          f"{len(r['views']['list'])} cockpit views ({kb('views')} KB, stamp {r['views']['stamp']}) in {time.time() - t0:.0f} s")
-    if bad:  # a bake the game would get wrong: take the bad files away (the game then works it out itself) and fail the step
-        if os.path.exists(os.path.join(OUT, 'views.json')): os.remove(os.path.join(OUT, 'views.json'))
-        print(f'\nBAKE CHECK FAILED: {len(bad)} problem(s); views.json removed', file=sys.stderr)
+          f"{len(r['postures']['list'])} + {len(r['postures']['rides'])} rider postures ({kb('postures')} KB, solver {r['postures']['solver']}) in {time.time() - t0:.0f} s")
+    if bad:  # (the game works out itself what is missing: fail the step, so it's seen)
+        print(f'\nBAKE CHECK FAILED: {len(bad)} problem(s)', file=sys.stderr)
         for b in bad[:20]:
             print('  ' + b[:600], file=sys.stderr)
         sys.exit(1)
-    print(f"bake checked: every stock vehicle's cockpit views from views.json alone == worked out")
 
 
 if __name__ == '__main__':

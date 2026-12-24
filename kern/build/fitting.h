@@ -68,7 +68,7 @@ static void fitted(Vehicle& V, bool quick, bool full) {
   u8* riveted = azero<u8>(n + 1); const int nr = full ? V.R.n / 7 : 0; for (int i = 0; i < nr; i++) riveted[(int)V.R.p[i * 7]] = 1; Vec<i32> given, of, lists; Vec<fit::In> M; fit::Part* P = anew<fit::Part>(n + 1); for (int k = 0; k < n; k++) fitPart(V, k, quick, riveted, given, P[k]); fitMeshes(V, M, of, lists);
   const double root[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}; const Out& R = *assemble(P, n, M.p, M.n, root, V.R.p, nr, TANDW, TANDH, nTand, full, quick);
   const CutOut* C = (const CutOut*)R.cuts; for (int i = 0; i < R.nc; i++) { const CutOut& c = C[i]; const int s = shapeFrom(V, (const float*)c.P, (const float*)c.N, (const float*)c.more, (const u32*)c.ix, c.nv, c.ni, lists[c.mesh]); V.N.p[of[c.mesh]].shape = s; }
-  const double* L = (const double*)R.log; i32 *door = anew<i32>(n + 1), *pipes = anew<i32>(n + 1); memset(door, 0xff, n * 4); memset(pipes, 0xff, n * 4); Vec<i32> axles; const auto v3 = [](const double* a) { return V3{a[0], a[1], a[2]}; };
+  const double* L = (const double*)R.log; V.T.n = 0; for (int i = 0; i < R.nl; i++) V.T.add() = L[i]; i32 *door = anew<i32>(n + 1), *pipes = anew<i32>(n + 1); memset(door, 0xff, n * 4); memset(pipes, 0xff, n * 4); Vec<i32> axles; const auto v3 = [](const double* a) { return V3{a[0], a[1], a[2]}; };
   for (int at = 0; at < R.nl; at += (int)L[at + 1] + 2) { const double* a = L + at + 2; const int k = (int)a[0];
     switch ((int)L[at]) {
       case fit::T_ROUTE: { const int o = partTop(V, k); legMeshes(V, o, [&](int i) { V.N.p[i].how |= OFF; }); if (!told(V, o, T_STRUT_LEGS)) standUp(V, k); break; }

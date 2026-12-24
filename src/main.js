@@ -10,7 +10,6 @@ import { Hangar, thumbnailDrawer } from './hangar.js';
 import { HangarPerf } from './hangarPerf.js';
 import { preloadTownTextures, prewarmAtlas } from './buildings.js';
 import { preloadFoliage } from './flora.js';
-import { cabinBakesReady } from './cabinLight.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier, RUNWAYS, RWY } from './world.js';
 import { placesReady } from './placeModels.js';
@@ -101,7 +100,7 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const canvas = document.getElementById('c');
 // Settings > Smooth edges: the canvas's 4x MSAA (what Low draws into; the composer's MSAA is already off). Fixed when the
 // context is made, so a change applies after a restart. flight_ready/flight_perf carry msaa (#463: its cost on the tablet)
-try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 flag, gone) */ }
+try { localStorage.removeItem('skywright.aaOff'); localStorage.removeItem('skywright.views'); indexedDB.deleteDatabase('skywright-cabin'); } catch { /* (1.294's ?aa=0 flag, and what cabins' light and views were kept in until 1.452: gone) */ }
 const smoothEdges = () => settings.smoothEdges !== false;
 // (#642: a stand-in that draws nothing, the render core drawing on this canvas: gfx/mode.js)
 const renderer = makeRenderer(canvas, { antialias: smoothEdges(), powerPreference: 'high-performance' });
@@ -2083,7 +2082,6 @@ async function boot() {
   const dl = await downloadStep().catch((e) => { console.warn('predownload', e); return null; });
   dlState = !dl ? 'error' : dl.none ? 'none' : dl.failed ? 'failed:' + dl.failed : dl.total ? 'downloaded' : 'current'; // (flight_ready load_dl, #469)
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
-  await cabinBakesReady; // (this device's saved cabin lighting, so a vehicle built before isn't baked again)
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
@@ -2163,7 +2161,6 @@ async function hangarReady() {
 async function bootViewer() {
   $('#hangar-ui').style.display = 'none';
   preloadTownTextures(); preloadFoliage();
-  await cabinBakesReady;
   exposeSky();
   await Promise.race([lent, gfxCore.ready]); /* (as in boot: the memory the game's module lives in) */
   const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)

@@ -48,8 +48,3 @@ export function weldK(attrs, index, n, nv, mul, add) {
   const m = E.weld(a, attrs.length, x, index ? index.array.BYTES_PER_ELEMENT : 0, n, nv, mul, add, out), b = E.memory.buffer; return { remap: new Uint32Array(b, out, n).slice(), first: new Uint32Array(b, out + n * 4, m).slice() };
 }
 
-// cabinLight.js sigOf's sample of an attribute's array (one number in `step`) into its two running hashes: the two after it, or null
-export function sigK(a, step, h1, h2) {
-  const A = a.array, len = A.length, ty = A instanceof Float32Array ? 0 : A instanceof Uint16Array ? 1 : A instanceof Uint32Array ? 2 : -1, E = ty < 0 || len < 256 ? null : mod(); if (!E) return null; E.areset();
-  const p = put(E, a), h = put(E, Uint32Array.of(h1, h2)); E.sig(p, ty, len, step, h); return new Int32Array(E.memory.buffer, h, 2);
-}

@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 import { prepObstacle, obstacleClear } from './obstacles.js';
 import { dropOrphans } from './orphans.js';
-import { KIND, Lying, attr, lyingIndex, nums, put, worksIf } from './worksK.js';
+import { KIND, Lying, attr, lyingIndex, nums, put, worksIf } from '../../../src/worksK.js';
 
 const MARGIN = 0.006; // (part metres: geometry lying on the interior's boundary, like the skin cut along the glass, is left alone)
 export const WELL_SLACK = 0.007; // a tub's own walls hide what is behind them: the cut reaches this far past them (part metres; the tub is kept 1 cm inside the skin)

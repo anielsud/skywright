@@ -18,7 +18,7 @@ import { collimatedHud } from './liveHud.js';
 import { Aboard } from './aboard.js';
 import { SOLO } from './solo.js';
 
-const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { table: f.array(H.table), words: H.words, bytes: f.bytes, has: (id) => !!H.parts[id] }; });
+export const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { table: f.array(H.table), words: H.words, bytes: f.bytes, has: (id) => !!H.parts[id] }; });
 
 // ---------- a paint's record as a material ----------
 const KIND = [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial], MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap', 'normalMap'];
@@ -55,15 +55,16 @@ class Still {
 export class Built {
   // design: its parts and paint scheme. crew: its people too; lit: its cabins' light worked out; full: its small pieces too, quick: a slider is being dragged;
   // err: how far its outside may be moved to save triangles; heat: sonic.js's glow, laid over all its lit paints; ac: whose numbers it flies by (none: it stands still)
+  // draw: false: its tree only (tools/test/objects.js)
   constructor(design, how = {}) { this.design = design; this.V = 0; this.mats = new Map(); this.held = []; this.solos = []; this.crew = []; this.panels = []; this.hurt = new Map(); this.sore = new Set(); this.off = new Map(); if (!how.slowly) for (const _ of this.making(how)); }
   // the same, a stage at a time (the hangar's: a frame each); one given up on is ended like any other
   static *slowly(design, how) { const b = new Built(design, { slowly: true }); try { yield* b.making(how); b.whole = true; return b; } finally { if (!b.whole) b.end(); } }
-  *making({ detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null, lump = 0 } = {}) {
+  *making({ detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null, lump = 0, draw = true } = {}) {
     const design = this.design, S = (this.shop = shop()), V = (this.V = S.build(design.parts, { livery: LIVERIES[design.livery] ? design.livery : '', detail, quick, full })); gone.register(this, { S, V }, this); this.heat = heat;
     const root = (this.root = new THREE.Group()); root.name = 'F.ac.root'; root.userData.built = this; this.panels = S.glass(V); yield;
     if (crew && full) { this.crew = S.crew(V); yield; } if (lit) { for (const { mesh, L, S: Q, Lm } of S.light(V, this.crew)) applyCabin(mesh, L, Q, Lm); yield; }
     for (const c of this.crew) { c.rig = c.root.userData.crewRig; Object.assign(c.rig, { role: c.role, kind: c.kind, ctl: c.ctl, part: c.part, seat: c.seat }); c.root.matrixAutoUpdate = false; root.add(c.root); }
-    S.draw(V, { err, fittings, lump }); if (lump) return; /* (scenery.js) */ this.gather(); { const b = S.box(V); this.box = b; this.radius = b.isEmpty() ? 2 : b.getSize(new THREE.Vector3()).length() / 2; } yield;
+    if (!draw) return; S.draw(V, { err, fittings, lump }); if (lump) return; /* (scenery.js) */ this.gather(); { const b = S.box(V); this.box = b; this.radius = b.isEmpty() ? 2 : b.getSize(new THREE.Vector3()).length() / 2; } yield;
     this.aboard = full ? new Aboard(this, this.radius) : null; if (this.aboard) root.add(this.aboard); this.fly(ac);
   }
   // what moves it: a vehicle's numbers, or nothing
