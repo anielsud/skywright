@@ -42,6 +42,9 @@ export class Shop {
     const def = LIVERIES[id]; if (!def || this.schemes.has(id)) return; this.schemes.add(id); if (!this.word.has(id)) this.word.set(id, 1e6 + this.schemes.size); const w = this.word.get(id); const E = this.E, D = [], on = (L) => { if (!L || L === 'all') { D.push(-1); return; } const P = L.flatMap((k) => (typeof k === 'number' ? [0, k] : k === 'body' ? [3, 0] : CATS.includes(k) ? [2, CATS.indexOf(k)] : [1, this.word.get(k) ?? -1])); D.push(P.length / 2, ...P); };
     const layers = def.layers.slice(0, 24), rules = def.finish || []; for (const l of layers) on(l.on); for (const f of rules) { on(f.on); const q = FINISH[f.kind] || {}; D.push(...['roughness', 'metalness', 'clearcoat', 'clearcoatRoughness', 'envMapIntensity'].map((k) => q[k] ?? NaN)); } E.areset(); E.schemeGiven(w, layers.length, rules.length, def.roundels === false ? 0 : 1, put(E, Float64Array.from(D)));
   }
+  put(A) { return put(this.E, A); }
+  parts(V) { return this.E.vehicleCount(V, 0); }
+  nodes(V) { return this.E.vehicleCount(V, 1); }
   vehicle(livery = '') { if (livery) this.scheme(livery); return this.E.vehicleNew(this.word.get(livery) ?? -1) >>> 0; }
   part(V, id, detail, colour, { pos = [0, 0, 0], quat = [0, 0, 0, 1], scale = [1, 1, 1] } = {}, parent = -1, mirror = false) { const E = this.E, w = this.ready(id, detail, colour); E.areset(); const k = E.vehiclePart(V, w, detail, colour, put(E, Float64Array.of(...pos, ...quat, ...scale)), parent, mirror ? 1 : 0); if (k < 0) throw new Error(`no model of part ${id}`); return k; }
   // a design's parts, each where it goes, and all that joins them; quick: a slider is being dragged, full: its small pieces too

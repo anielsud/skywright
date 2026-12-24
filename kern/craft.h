@@ -16,7 +16,7 @@ struct Nd { V3 p, e; Qt q; V3 s; i32 up, how, is, act, ch, own; M34 L, W; }; // 
 struct Drv { i32 kind, node, at, part, n[8]; double k[24]; };
 struct Pin { i32 how, node, a, b; V3 p; double t; }; // (how: 0 a point on a node, 1 on what the node's on, only shifted as it is, 2 between pins a and b)
 struct Lnk { i32 a, b, node, coil; double r, len, L0; };
-struct Row { i32 node, flip, slot, on; };
+struct Row { i32 node, flip, slot, on; }; // (on: 1 drawn, 2 only from near)
 static M34 linear(Qt q, V3 p, V3 s) {
   const double x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z, xx = q.x * x2, xy = q.x * y2, xz = q.x * z2, yy = q.y * y2, yz = q.y * z2, zz = q.z * z2, wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
   return {{(1 - (yy + zz)) * s.x, (xy - wz) * s.y, (xz + wy) * s.z, p.x, (xy + wz) * s.x, (1 - (xx + zz)) * s.y, (yz - wx) * s.z, p.y, (xz - wy) * s.x, (yz + wx) * s.y, (1 - (xx + yy)) * s.z, p.z}};
@@ -27,7 +27,7 @@ static inline V3 on(const M34& a, V3 v) { const double* m = a.m; return {m[0] * 
 static inline double ease(double t) { t = clampd(t, 0, 1); return t * t * (3 - 2 * t); }
 struct Craft {
   i32 nN, nD, nP, nL, nR, texels, across, pad; Nd* N; Drv* D; Pin* P; Lnk* L; Row* R; float* T; // (T: the table, `across` rows' matrices to a line of it)
-  double clear; // (how clear a prop's disc is: the last one asked for, craftAt)
+  i32 far, pad2; double clear; // (far: from far off; how clear a prop's disc is: the last one asked for, craftAt)
   bool live(int part) const { return part < 0 || (N[part].is & ON); }
   void put(int i, V3 p) { Nd& a = N[i]; if (a.p.x != p.x || a.p.y != p.y || a.p.z != p.z) { a.p = p; a.own = 1; } }
   void euler(int i, int axis, double v) { Nd& a = N[i]; double& x = axis == 0 ? a.e.x : axis == 1 ? a.e.y : a.e.z; if (x != v) { x = v; a.own = 1; } }
@@ -89,7 +89,7 @@ struct Craft {
     const Qt q = fromTo({0, 1, 0}, b * (1 / d)); const V3 s = l.coil ? V3{1, d / l.L0, 1} : V3{l.r, l.len > 0 ? lo(l.len, d * 1.02) : d, l.r}; const M34 m = linear(q, a, s); if (differ(&m, &n.W, 24)) { n.L = n.W = m; n.ch = 1; } } }
   float* at(int slot) const { return T + ((slot % across) * 4 + (slot / across) * texels) * 4; }
   int rows() { int c = 0; if (!T) return 0; for (int i = 0; i < nR; i++) {
-    Row& r = R[i]; const Nd& n = N[r.node]; const int v = n.act && r.on; if (r.slot < 0 || (!n.ch && r.flip >> 1 == v + 1)) continue; float m[16] = {}; if (v) { columns(n.W, m); if (r.flip & 1) for (int k = 0; k < 3; k++) m[k] = -m[k]; }
+    Row& r = R[i]; const Nd& n = N[r.node]; const int v = n.act && (r.on & 1) && !(far && r.on & 2); if (r.slot < 0 || (!n.ch && r.flip >> 1 == v + 1)) continue; float m[16] = {}; if (v) { columns(n.W, m); if (r.flip & 1) for (int k = 0; k < 3; k++) m[k] = -m[k]; }
     r.flip = (r.flip & 1) | (v + 1) << 1; float* t = at(r.slot); if (differ(t, m, 16)) { memcpy(t, m, 64); c++; } } return c; }
 };
 // N: per node 13 numbers (place, angles, quaternion, size) and 4 (what it's on, how it's turned, whether it's seen and on)
@@ -103,6 +103,8 @@ EX(craftLinks) void craftLinks(Craft* C, const double* d, const i32* n) { for (i
 // the rows: node, mirrored, its place in the table (-1: none), drawn from there at all; the table: `across` rows to a line, `texels` a line, floats of it in all
 EX(craftRows) float* craftRows(Craft* C, const i32* n, int across, int texels, int floats) { if (C->T) hfree(C->T); C->T = (float*)halloc(floats * 4 + 64); memset(C->T, 0, floats * 4); C->across = across; C->texels = texels; for (int i = 0; i < C->nR; i++) memcpy(&C->R[i], n + i * 4, 16); return C->T; }
 EX(craftOff) void craftOff(Craft* C, int row) { C->R[row].on = 0; }
+EX(craftNear) void craftNear(Craft* C, int near) { C->far = !near; }
+EX(craftOn) void craftOn(Craft* C, int node, int on) { Nd& a = C->N[node]; const int is = on ? a.is | ON : a.is & ~ON; if (is != a.is) { a.is = is; a.own = 1; } } // (a part off, or back on)
 // what the page alone turns: each node's seen and on (2 bits)
 EX(craftSeen) void craftSeen(Craft* C, const u8* s) { for (int i = 0; i < C->nN; i++) { Nd& a = C->N[i]; const int is = (a.is & ~3) | (s[i] == 4 ? a.is & 3 : s[i]); if ((is ^ a.is) & ON) a.own = 1; a.is = is; } } // (4: this one's its own)
 // a frame -> how many rows of the table changed. f, n: the vehicle's block and its counts; g: G_*; kids: the lists drives have

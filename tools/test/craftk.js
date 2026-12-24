@@ -14,7 +14,7 @@ const flat = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'gr
 const every = (ac) => { const L = [], crew = new Set(ac.parts.flatMap((p) => (p.obj.userData.crew || []).map((r) => r.root))), see = (o) => { if (crew.has(o)) return; L.push(o); o.children.forEach(see); }; ac.root.children.forEach(see); return L; };
 const off = (a, b) => { let m = 0; for (let k = 0; k < 16; k++) { const d = Math.abs(a[k] - b[k]); if (!(d <= m)) m = d; } return m; };
 // a frame of the script: what the physics would have left in the vehicle's numbers
-function pose(ac, f, dt) {
+export function pose(ac, f, dt) {
   const t = f * dt, s = Math.sin; ac.time = t; ac.x.set(20 * t, 30 + s(t), -5 * t); ac.q.setFromEuler(new THREE.Euler(0.2 * s(t), t * 0.3, 0.4 * s(t * 1.3))); ac.v.set(3 * t, 0, -40); ac.airspeed = f < 150 ? 60 : 900; ac.flaps = f < 60 ? 0 : 2; ac.gearDown = f < 40 || f > 170; ac.onGround = f < 30 || f > 200;
   Object.assign(ac.ctl, { pitch: s(t), roll: s(t * 2), yaw: s(t * 3), throttle: f > 200 ? 0 : 0.7 }); ac.crewSteer = s(t * 2); ac.groundSpeed = 12;
   let i = 0; for (const p of ac.parts) { for (const q of p.surfaces) q.delta = 0.3 * s(t * 2 + i++); if (p.engine) { p.engine.rpm = f < 90 ? 900 : 1300; p.engine.spoolT = f < 90 ? 0.4 : 0.8; p.engine.swing = 0.3 * s(t + i++); } for (const w of p.gear?.wheels || []) { w.comp = Math.max(0, w.len * 0.3 * s(t * 5 + i++)); w.spin = t * 9 + i; } }

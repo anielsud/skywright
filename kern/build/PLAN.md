@@ -13,7 +13,10 @@ Decisions
 - Live panels: the needles' mesh and the screens' quads are made and moved in C++; the page draws the canvases (liveScreens.js) and the signals.
 
 Order: [x] stored parts [x] live panels [x] paints [x] defs [x] noses, joins, seats, seams (skinBlend.js) [x] fit (fitK.js, carRig.js) [x] nav lights
-[x] cut out of cabins (interior.js) [x] crew + riders (crew.js, crewLod.js, bikeParts.js wireRiders) [ ] near/far [ ] livery (liveries.js)
-[ ] cabin light (cabinLight.js) [ ] merge [ ] thin [ ] batch (acBatch.js, materialMerge.js) [ ] craft.h on the same nodes
+[x] cut out of cabins (interior.js) [x] crew + riders (crew.js, crewLod.js, bikeParts.js wireRiders) [x] near/far [x] livery (liveries.js)
+[x] cabin light (cabinLight.js) [x] merge [x] thin [x] batch (acBatch.js, materialMerge.js) [x] craft.h on the same nodes
 [ ] info/hull (parts.js partInfo) [ ] stations [ ] hangar picking, preview, thumbs [ ] traffic, parked, moored [ ] wind tunnel [ ] dents, scorch, break-off, mend [ ] peers
 [x] nine code-built parts stored [ ] missing cockpit looks back [ ] switch over, delete the JavaScript, pictures, full run, one PR
+
+Still to do at the switch: a vehicle's own paints and pictures (flames, nav lights, screens) are never given back at vehicleEnd; a part broken off is its part's node
+put on a place of its own in the same table (Craft.set / WHOLE), not other meshes.

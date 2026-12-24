@@ -1,0 +1,43 @@
+// A vehicle built in compiled code (shop.js), moving: what the works say moves on it (kern/build/motion.h) given to the flight's module (kern/craft.h), then a call
+// a frame that drives, places and shows it all from the vehicle's own block of numbers, straight into the renderer's table of places. The page asks after a node of
+// its tree by that node's number (who sits there, a lamp, a flame).
+import { block, field, nth } from './flightK.js';
+
+const ROW = 40, MAT = 16, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)
+const spent = new FinalizationRegistry(({ E, C, m }) => { E.craftEnd(C); E.hfree(m); });
+// a row a part of the design: where its numbers are in the flight's block (motion.h Flown), and each strip's deflection's place
+function flown(ac, n) {
+  const F = new Float64Array(n * 9), S = []; for (let k = 0; k < n; k++) F.set([0, -1, 0, -1, -1, -1, 0, 0, -1], k * 9);
+  for (const p of ac.parts) { const w = p.gear?.wheels[0], a = p.surfaces.find((s) => s.role === 'aileron'); F.set([p.alive === false ? 0 : 1, p.engine ? p.engine._o : -1, p.engine?.angle || 0, w ? w._o : -1, w ? nth(ac, w) : -1, a ? field(a, 'surf', 'defl') : -1, S.length, p.surfaces.length, -1], p.i * 9); for (const s of p.surfaces) S.push(field(s, 'surf', 'defl')); }
+  for (const m of ac.boat?.motors || []) F[m.part.i * 9 + 8] = m.e._o; return [F, S.length ? Float64Array.from(S) : new Float64Array(1)];
+}
+export class Craft {
+  // shop, V: the vehicle, drawn (Shop.draw); ac: whose numbers it flies by; atOnce: its controls go straight to where they're put (a stand-in's)
+  constructor(shop, V, ac, { atOnce = !ac.counts, across = 16 } = {}) {
+    this.shop = shop; this.V = V; this.ac = ac; const W = shop.E, [F, S] = flown(ac, shop.parts(V)), nn = shop.nodes(V); W.areset(); const pf = shop.put(F), ps = shop.put(S), q = W.vehicleMotion(V, pf, ps, atOnce ? 1 : 0) >>> 0, b = W.memory.buffer, [nN, nD, nP, nL, nR, nK, nDiscs] = new Int32Array(b, q, 8), [d, n, K, D, PK, P, LK, L, R, kids, map, discs] = new Uint32Array(b, q + 32, 12);
+    this.nN = nN; this.nR = nR; this.map = new Int32Array(b, map, nn).slice(); this.across = across; this.discs = Array.from({ length: nDiscs }, (_, i) => [...new Int32Array(b, discs + i * 8, 2)]);
+    block(ac, (E) => {
+      this.E = E; const lent = [], to = (p, bytes) => { if (E.memory.buffer === W.memory.buffer) return p; const o = E.halloc(bytes + 8) >>> 0; new Uint8Array(E.memory.buffer, o, bytes).set(new Uint8Array(W.memory.buffer, p, bytes)); lent.push(o); return o; }; // (one memory: read where it lies)
+      const C = (this.C = E.craftNew(nN, nD, nP, nL, nR) >>> 0); E.craftNodes(C, to(d, nN * 104), to(n, nN * 16)); E.craftDrives(C, to(K, nD * 192), to(D, nD * 48)); E.craftPins(C, to(PK, nP * 32), to(P, nP * 16)); E.craftLinks(C, to(LK, nL * 24), to(L, nL * 16));
+      this.floats = across * 16 * Math.ceil(Math.max(1, nR) / across); this.T = E.craftRows(C, to(R, nR * 16), across, across * 4, this.floats) >>> 0; this.m = E.halloc(64 + nK * 4) >>> 0; this.kids = this.m + 48; if (nK) { const k = to(kids, nK * 4); new Uint8Array(E.memory.buffer, this.kids, nK * 4).set(new Uint8Array(E.memory.buffer, k, nK * 4).slice()); } for (const o of lent) E.hfree(o);
+      this.N = E.craftAt(C, 0, 0) >>> 0; this.k = this.discs.map(([i]) => E.craftAt(C, 3, i) >>> 0); spent.register(this, { E, C, m: this.m }, this);
+    }); this.changed = 1;
+  }
+  // its memory, as it is now (the module's can grow at any call)
+  get f() { const b = this.E.memory.buffer; if (this.buf !== b) { this.buf = b; this.D = new Float64Array(b); this.I = new Int32Array(b); } return this.D; }
+  // a frame on
+  step(dt) {
+    const ac = this.ac; block(ac, (E, p, c) => { const f = this.f, g = this.m >> 3; f[g] = dt; f[g + 1] = ac.gearT; f[g + 2] = ac.flaps; f[g + 3] = ac.mach || 0; f[g + 4] = ac.onGround && (ac.ctl.throttle || 0) < 0.1 && (ac.v?.length?.() || 0) > 6 ? 1 : 0; f[g + 5] = ac.crewSteer || 0; this.changed += E.craftStep(this.C, p, c, this.m, this.kids); });
+  }
+  // how clear prop i's disc is, and whose it is
+  disc(i) { return [this.discs[i][1], this.f[(this.k[i] >> 3) + 1]]; }
+  // the renderer's table, a row a row of the vehicle's (`across` to a line), as it is now
+  table() { this.changed = 0; return new Float32Array(this.E.memory.buffer, this.T, this.floats); }
+  // node i of the tree: its place in the vehicle into m (a Matrix4); false: out of sight, or it isn't kept
+  at(i, m) { const k = this.map[i]; if (!(k >= 0)) return false; const f = this.f, a = (this.N >> 3) + k * ROW + MAT; m.set(f[a], f[a + 1], f[a + 2], f[a + 3], f[a + 4], f[a + 5], f[a + 6], f[a + 7], f[a + 8], f[a + 9], f[a + 10], f[a + 11], 0, 0, 0, 1); return this.I[(a - MAT + 13) * 2 + 3] !== 0; }
+  // node i of the tree there or not (a part broken off, or back), shown or not
+  set(i, { on, seen } = {}) { const k = this.map[i]; if (!(k >= 0)) return; void this.f; const at = ((this.N >> 3) + k * ROW + 13) * 2 + 2; if (on !== undefined) this.E.craftOn(this.C, k, on ? 1 : 0); if (seen !== undefined) this.I[at] = seen ? this.I[at] | SEEN : this.I[at] & ~SEEN; }
+  // its small pieces drawn too, or not (from afar)
+  near(on) { this.E.craftNear(this.C, on ? 1 : 0); }
+  end() { spent.unregister(this); this.E.craftEnd(this.C); this.E.hfree(this.m); this.C = 0; }
+}

@@ -26,6 +26,7 @@ import { bakeCabinLight, keepCabinPatch } from './cabinLight.js';
 // index changes: dents (deform) and the cabin light's bake work on the same vertices. #458
 const LEAN_CATS = new Set(['engine', 'gear', 'extra', 'fuselage', 'wing', 'tail']), LEAN_ERR = 0.003;
 function leanPart(obj) {
+  if (globalThis.__noLean) return; // (tests)
   obj.updateMatrixWorld(true); // (assembled and merged: its spats, doors and fittings with it, planeDetail.js)
   obj.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || o.userData.crew) return; const g = simplifyGeometry(o.geometry, LEAN_ERR / (o.matrixWorld.getMaxScaleOnAxis() || 1)); if (g !== o.geometry) o.geometry = g; });
 }
