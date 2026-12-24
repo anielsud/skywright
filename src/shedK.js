@@ -20,7 +20,7 @@ const edges = (o, g, n) => (o.isLineSegments ? indexOf(g) : Uint16Array.from({ l
 export class RoomK {
   // M: its materials ({ name: id }, loaded)
   constructor(ctx, M, tunnel = false) {
-    const E = (this.E = noWorld().E); this.ctx = ctx; this.kit = ctx.kit; this.tunnel = tunnel; this.of = []; this.late = {}; this.over = new Map(); this.n = 0; this.buf = null;
+    const E = (this.E = noWorld().E); this.ctx = ctx; this.kit = ctx.kit; this.tunnel = tunnel; this.of = []; this.late = {}; this.over = new Map(); this.n = 0; this.F = new Float32Array(64 * ROW); this.U = new Uint32Array(this.F.buffer); this.D = new Float64Array(FRAME);
     E.areset(); this.p = E.shedNew(tunnel ? 1 : 0, put(E, Float64Array.from([HW, HD, EAVE, RIDGE, ...L.fill, L.fillNight, L.floorGain, L.keyAsSun]))) >>> 0; this.t = E.halloc(FRAME * 8) >>> 0; this.pen = new Pen(ctx, E, this.p); this.pen.mats(M);
   }
   // f: hands over what it has at the start
@@ -49,10 +49,12 @@ export class RoomK {
     const { look } = this, t = look ? look(q, F, a + 17) : m.map || null; if (t) { if (t.matrixAutoUpdate) t.updateMatrix(); const e = t.matrix.elements; F[a + 24] = e[0]; F[a + 25] = e[4]; F[a + 26] = e[6]; F[a + 27] = e[7]; } else { F[a + 24] = F[a + 25] = 1; F[a + 26] = F[a + 27] = 0; }
     const id = t ? this.kit.tex(t) || 0 : 0; U[a + 29] = id || (t && !this.tunnel ? SOON : 0); U[a + 30] = id ? samplerOf(t, this.kit.aniso) : 0; // (not here yet: the hangar's isn't drawn till it is, the tunnel's is plain)
   }
+  // (kept here and put there in one go, just before it's asked: a picture asked for meanwhile may grow the memory, and any view of it is then dead)
   rows() {
-    const { E, of } = this, p = E.shedRows(this.p) >>> 0, b = E.memory.buffer; if (b !== this.buf || p !== this.rowsAt || this.F.length !== of.length * ROW) { this.buf = b; this.rowsAt = p; this.F = new Float32Array(b, p, of.length * ROW); this.U = new Uint32Array(b, p, of.length * ROW); this.D = new Float64Array(b, this.t, FRAME); }
+    const { of } = this, n = of.length * ROW; if (this.F.length < n) { const F = new Float32Array(n * 2); F.set(this.F); this.F = F; this.U = new Uint32Array(F.buffer); }
     for (let i = 0; i < of.length; i++) if (of[i]) this.row(this.F, this.U, i * ROW, of[i]);
   }
+  there() { const { E } = this, p = E.shedRows(this.p) >>> 0, b = E.memory.buffer, n = this.of.length * ROW; new Uint32Array(b, p, n).set(this.U.subarray(0, n)); new Float64Array(b, this.t, FRAME).set(this.D); }
   // key, sun: lamps (the hangar's over the vehicle and its sun; the tunnel's fill and its sun), dome: its hemisphere light
   lamps({ key, sun, dome }, on, fog, mid) {
     const D = this.D; let k = 0; const v = (q) => { D[k++] = q.x; D[k++] = q.y; D[k++] = q.z; }, c = (q) => { D[k++] = q.r; D[k++] = q.g; D[k++] = q.b; }, beam = (l) => { v(l.position); v(l.target.position); c(l.color); D[k++] = l.visible ? l.intensity : 0; D[k++] = l.angle || 0; D[k++] = l.penumbra || 0; };
@@ -67,7 +69,7 @@ export class RoomK {
   // the sun's shafts (k 0) or its dust (1), when made again
   sun(k, o, own) { const g = o.geometry, P = g.attributes.position; this.rays ||= []; if (this.rays[k] === g || !shown(o)) return; this.rays[k] = g; this.E.shedSun(this.p, k, P?.count || 0, put(this.E, P?.array), put(this.E, g.attributes[own]?.array)); }
   // f: puts in what else the frame has, once the room for it is there
-  frame(roots, f) { const { E } = this; this.n++; E.penBegin(this.p); this.overlay(roots); f?.first?.(); this.rows(); f.numbers(this); const asks = E.shedFrame(this.p, this.t); this.pen.send(); return asks; }
+  frame(roots, f) { const { E } = this; this.n++; E.penBegin(this.p); this.overlay(roots); f?.first?.(); this.rows(); f.numbers(this); this.there(); const asks = E.shedFrame(this.p, this.t); this.pen.send(); return asks; }
   // a material it would draw with, loaded when first wanted, and drawn with once it has been warm-drawn (after a quality change inside the hangar it waits its turn). again: asks for another frame
   want(name, again) {
     const { ctx, late } = this, q = (late[name] ||= {}); if (q.id) { if (!ctx.gfx.warmInfo?.()?.queued) this.pen.mats({ [name]: q.id }); again(); return; }
