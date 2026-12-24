@@ -95,7 +95,7 @@ struct Street {
     const int e = (a + 1) % L.n; const double seg = (a + 1 < L.n ? L.L[a + 1] : tot) - L.L[a], t = seg > 0 ? (s - L.L[a]) / seg : 0;
     o.x = L.x[a] + (L.x[e] - L.x[a]) * t; o.z = L.z[a] + (L.z[e] - L.z[a]) * t; d = unit(V3{L.x[e] - L.x[a], L.y[e] - L.y[a], L.z[e] - L.z[a]});
     if (L.apron) { o.y = todayAt(o.x, o.z) + 0.25; return; } o.y = L.y[a] + (L.y[e] - L.y[a]) * t + 0.02;
-    if (rough || !surf || L.rail || L.fix[a] || L.fix[e]) return; Chunk* K = chunkOf(o.x, o.z); double y; if (K && physAt(*K, o.x, o.z, y)) o.y = y + 0.02;
+    if (rough || !surf || L.rail || L.fix[a] || L.fix[e]) return; double y; int k; if (laidAt(o.x, o.z, y, k)) o.y = y + 0.02;
   }
 
   // ---- who is in each junction: on a turn, over the stop line or too near it to stop, or not yet clear of the far side

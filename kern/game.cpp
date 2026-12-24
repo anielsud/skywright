@@ -201,7 +201,7 @@ EX(stNew) Stream* stNew(const double* d, int n, const u8* is) {
   for (int k = 0; k < n * n; k++) s->p[k].is = is[k]; s->sx = s->sz = s->dx = s->dz = 1e18; s->wx = s->wz = -(1 << 30); s->dirty = 1; return s;
 }
 EX(stFree) void stFree(Stream* s) { s->free(); hfree(s); }
-EX(stLook) int stLook(Stream* s, double x, double z, double t) { s->look(x, z, t); return s->window(); } // (1: the window moved)
+EX(stLook) int stLook(Stream* s, double x, double z, double t) { s->look(x, z, t); const bool f = s->squared() && s->fineWindow(); return s->window() || f; } // (1: the window moved)
 EX(stStart) void stStart(Stream* s, double x, double z) { s->x = x; s->z = z; s->vx = s->vz = s->vt = 0; s->sx = s->sz = 1e18; s->dirty = 1; s->window(); } // (a flight's start: no speed, everything looked at again)
 EX(stScan) int stScan(Stream* s, int drops) { return s->scan(drops); }
 EX(stOut) i32* stOut(Stream* s) { return s->out.p; }
@@ -223,8 +223,10 @@ EX(stAsked) int stAsked(Stream* s, int k) { return s->p[k].asked; }
 EX(stLate) void stLate(Stream* s, double t) { s->late(t, O); }
 EX(stMark) void stMark(Stream* s, int k, int on) { s->mark(k, on); }
 EX(stMask) u8* stMask(Stream* s) { return s->mask; }
-EX(stBits) u32* stBits(Stream* s) { return s->bits; }
-EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? s->wx : q == 1 ? s->wz : s->ver; }
+EX(stBits) u32* stBits(Stream* s) { if (!s->squared()) return s->bits; s->fineWindow(); return s->fine; } // (stCells of them a side, stCell m each)
+EX(stCells) int stCells(Stream* s) { return s->squared() ? FINE_N : WIN_N; }
+EX(stCell) double stCell(Stream* s) { return s->squared() ? FINE_M : s->S; }
+EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? (s->squared() ? s->fx : s->wx) : q == 1 ? (s->squared() ? s->fz : s->wz) : s->ver; }
 EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }

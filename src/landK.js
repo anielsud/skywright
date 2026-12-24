@@ -16,7 +16,7 @@ export const FINE_SET = 0, BLOCK_SET = 1;
 const rungs = (o, ...s) => s.map((x) => o + x);
 export const LADDER = { core: rungs('terrain_low_layout_lean', '_nc', '', '_m', '_s', '_f'), detail: rungs('terrain_low_detail_lean', '', '_m', '_s', '_f'), turned: rungs('terrain_low_rot_lean', '', '_m', '_s', '_f'), plain: rungs('terrain_low_lean', '_nc', '', '_m', '_s', '_f'), paved: rungs('terrain_low_rot_pave', '', '_m', '_s') };
 const GROUND = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];
-const NO_WINDOW = [0, 0, 1, 0], WHITE = 0xffffffff, FREE_AT = 56, BANDS = 24, SKIN = 36;
+const NO_WINDOW = [0, 0, 1, 0], WHITE = 0xffffffff, WORDS = 256, FREE_AT = 48 + WORDS / 2, BANDS = 24, SKIN = 36;
 
 // a uniform's value v as n numbers at F[o]
 function put(F, o, v, n) {
@@ -78,7 +78,7 @@ export class LandK {
     for (const p of this.pics) { const t = p.get(); if (p.white && !t) { id[k++] = WHITE; id[k++] = 0; continue; } if (t === undefined) MISSING.add(p.k); /* (never comes: what wears it stays undrawn for good) */ id[k++] = kit.tex(t) || 0; id[k++] = t ? samplerOf(t, kit.aniso) : 0; }
     const at = E.laBank(this.p) >>> 0, F = new Float32Array(E.memory.buffer, at, this.at * 4), rows = (o, A) => { for (let i = 0; i < BANDS; i++) put(F, o + i * 4, A?.[i], 4); }; new Uint32Array(E.memory.buffer, at + this.at * 16, id.length).set(id);
     rows(0, TUBES.tubeA.value); rows(BANDS * 4, TUBES.tubeB.value); for (const r of this.rows) rows(r.at, r.get());
-    const B = kit.w?.layout?.U?.layBits?.value; for (let w = 0, o = BANDS * 8; w < 16; w++) { const x = B ? B[w] >>> 0 : 0; F[o++] = x & 0xffff; F[o++] = x >>> 16; } /* (the streets' window: its words as halves, layout_cut.glsl) */
+    const B = kit.w?.layout?.U?.layBits?.value; for (let w = 0, o = BANDS * 8; w < WORDS; w++) { const x = B && w < B.length ? B[w] >>> 0 : 0; F[o++] = x & 0xffff; F[o++] = x >>> 16; } /* (the streets' window: its words as halves, layout_cut.glsl) */
     for (const q of this.fours) { let o = q.at; for (const p of q.P) { put(F, o, p.get(), p.n); o += p.n; } }
   }
   // ---- records: begun, arrays put where they're read from (once: an arena that lasts till the next begin), sent

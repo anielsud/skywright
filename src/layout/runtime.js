@@ -106,7 +106,7 @@ const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); /* (an active chunk's 
    16 a GPU gives a fragment shader, so it didn't link and drew nothing. WIN 22: +-11 chunks (5.5 km at 500 m) from the
    camera's chunk, more than a drawn chunk's reach (dropped past DROP_D, 4 km, checked about every 100 m: scan); a
    chunk drawn outside the window is today's there too until it's dropped. */
-const WIN = 22, WIN_U = 16; /* (WIN * WIN bits in WIN_U uints) */
+const WIN_U = 242; /* (the words of the window of covered ground, all it can have: kern/stream.h FINE_U) */
 
 export class Layout {
   // index: the place's layout/index.json ({ size, chunks: [{ ix, iz, file }], ground: [[iz, ix0, ix1]] (chunks only
@@ -123,7 +123,7 @@ export class Layout {
     // which chunks are wanted, the order they're made in, the levels drawn, the fades and the ground covered (streamK.js:
     // kern/stream.h); byNum: a chunk by its number there. The shaders' copy of what is covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
-    this.U = { layBits: { value: new Uint32Array(WIN_U) }, layWin: { value: new THREE.Vector4(0, 0, S, 0) } }; /* (layWin: the window's corner (m), a chunk's size, WIN; 0 wide until the first chunk's drawn) */
+    this.U = { layBits: { value: new Uint32Array(WIN_U) }, layWin: { value: new THREE.Vector4(0, 0, S, 0) } }; /* (layWin: the window's corner (m), its cells' size and how many a side; 0 wide until the first chunk's drawn) */
     this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.wet = new Map(); this.waterVer = 0; this.rblocks = new Map(); this.rdirty = new Set(); this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
     this.wallsOn = !(typeof location !== 'undefined' && /[?&]laywalls=0\b/.test(location.search || '')); /* (false: no retaining walls drawn or felt (?laywalls=0, to compare shots)) */
     this.place = !(typeof location !== 'undefined' && /[?&]layplace=0\b/.test(location.search || '')); // (false: what stands on the roads placed as before this (?layplace=0, to compare shots))
@@ -559,7 +559,7 @@ export class Layout {
     g.setDrawRange(0, q); g.index.needsUpdate = true;
   }
   /* the shaders' window of drawn chunks (WIN) about the camera, as it is now */
-  winSync() { const S = this.size, [i, j] = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * S, j * S, S, WIN); }
+  winSync() { const { i, j, n, s } = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * s, j * s, s, n); }
   /* whether every chunk over x0..x1, z0..z1 is drawn */
   drawnOver(x0, z0, x1, z1) { return this.sk.covered(x0, z0, x1, z1); }
   /* cover for a mesh that moves (World's patch and close-up detail about the camera: their square x0..x1, z0..z1 now) */

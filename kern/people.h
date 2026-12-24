@@ -63,8 +63,8 @@ struct Crowd {
     if (k == cB) { const int m = cB ? cB * 2 : 64; Plot* b = (Plot*)halloc(m * sizeof(Plot)); Tile* t = (Tile*)halloc(m * 2 * sizeof(Tile)); memset(b, 0, m * sizeof(Plot)); memset(t, 0, m * 2 * sizeof(Tile)); if (cB) { memcpy(b, B, cB * sizeof(Plot)); memcpy(t, T, cB * 2 * sizeof(Tile)); } hfree(B); hfree(T); B = b; T = t; cB = m; }
     if (k == nB) nB++; Plot& C = B[k]; C.on = 1; C.x0 = x0; C.z0 = z0; C.size = size; return k;
   }
-  static int kindAt(double x, double z) { Chunk* c = chunkOf(x, z); double h; return c && physAt(*c, x, z, h) ? c->tk[c->lq] : -1; }
-  static double heightAt(double x, double z) { Chunk* c = chunkOf(x, z); double h; return c && physAt(*c, x, z, h) ? h : __builtin_nan(""); }
+  static int kindAt(double x, double z) { double h; int k; return laidAt(x, z, h, k) ? k : -1; }
+  static double heightAt(double x, double z) { double h; int k; return laidAt(x, z, h, k) ? h : __builtin_nan(""); }
   static bool in(u32 set, int k) { return k >= 0 && k < 32 && (set >> k & 1); }
   double densAt(double x, double z, bool foot) const { // (people a metre of pavement)
     double d = 0.03; const Spot* S = foot ? ped : hot; for (int k = 0, n = foot ? nPed : nHot; k < n; k++) { const double t = 1 - hyp2(x - S[k].x, z - S[k].z) / S[k].r; if (t > 0) d += S[k].v * t * t * (3 - 2 * t); }

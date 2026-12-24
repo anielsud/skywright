@@ -51,14 +51,14 @@ static __attribute__((noinline)) double offCore(double x, double z) {
 }
 static double heightAt(double x, double z) {
 #ifdef IN_GAME
-  Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(G, x, z);
+  double q; int kind; if (squares::MAP.on && squares::land(x, z, q, kind)) return q; Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(G, x, z);
 #else
   double h = sampleGrid(G, x, z);
 #endif
   return h == h ? h : offCore(x, z);
 }
 // the baked layout's surface there (layout/format.js KIND); -1: none
-static int surfAt(double x, double z) { Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
+static int surfAt(double x, double z) { if (squares::here(x, z)) { double q; int k; return squares::land(x, z, q, k) ? k : -1; } Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
 static inline bool paved(int k) { return k >= 2 && k != 255; }
 static inline bool roadway(int k) { return k == 2 || k == 3 || k == 8 || k == 9 || k == 10; } // (tarmac, a kerb, an alley, a portal's lip, ballast: not the pavement, where a street tree's pit is)
 static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)

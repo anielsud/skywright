@@ -15,7 +15,7 @@ namespace squares {
 enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, NKIND };
 enum { FLAT = 1, SOFT = 2, LINE = 4 }; // (part of the sheet that lies on the land; bare land, coloured from the air photograph; only ever a strip)
 enum { ON_HARD = 0, ON_SAND = 1, ON_ROCK = 2, ON_GRASS = 3, ON_WATER = 5 }; // (world.h T_*)
-struct Kind { u8 flags, on, old; float rgb[3], rough, grain; }; // (old: the same thing's number in the old baked ground, src/layout/format.js KIND; grain: how much of the tarmac's texture it shows)
+struct Kind { u8 flags, on, old; float rgb[3], rough, grain; }; // (old: the same thing's number in the old baked ground, src/layout/format.js KIND: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows)
 static const Kind KINDS[NKIND] = {
   /* ground  */ {FLAT | SOFT, ON_GRASS, 0, {.120f, .135f, .070f}, .95f, 1},
   /* road    */ {FLAT, ON_HARD, 2, {.062f, .064f, .068f}, .93f, 1},
@@ -31,7 +31,7 @@ static const Kind KINDS[NKIND] = {
   /* lamp    */ {0, ON_HARD, 3, {1.00f, .860f, .620f}, .60f, 0},
   /* white   */ {LINE, ON_HARD, 2, {.640f, .640f, .620f}, .75f, .5f},
   /* yellow  */ {LINE, ON_HARD, 2, {.560f, .340f, .040f}, .75f, .5f},
-  /* water   */ {FLAT, ON_WATER, 0, {.018f, .040f, .046f}, .12f, 0},
+  /* water   */ {FLAT, ON_WATER, 9, {.018f, .040f, .046f}, .12f, 0},
   /* sand    */ {FLAT, ON_SAND, 5, {.430f, .355f, .235f}, .95f, .6f},
   /* gravel  */ {FLAT, ON_SAND, 7, {.250f, .230f, .200f}, .95f, 1},
   /* pavers  */ {FLAT, ON_HARD, 6, {.255f, .175f, .140f}, .88f, .8f},
@@ -41,7 +41,7 @@ static const double SIDE_M = 400; static const int SIDE_CM = 40000, SEA_CM = 45;
 enum { P_SOFT, P_HARD, P_BUILT, P_SEA, NPART }; // (a square's triangles, in this order)
 enum Err { OK, SHORT, BAD_POINTS, BAD_TRIANGLES, BAD_KIND, BAD_LINES };
 struct Head {
-  u32 mark, bytes, stand; i32 a, c, far, nv, nt, wide, y0, lo, hi, part[NPART + 1], nc, nlist, snv, sni, swide; // (stand: the bytes a mind that draws nothing needs; heights in cm)
+  u32 mark, bytes, stand; i32 a, c, far, nv, nt, wide, y0, lo, hi, part[NPART + 1], nc, nlist, snv, sni, swide, wet; // (stand: the bytes a mind that draws nothing needs; heights in cm; wet: which of its 4 x 4 cells of 100 m have some of the sea in them, a bit each)
   u32 pos, ix, start, list, tops, nrm, spos, six; // (where each lies, from the block's start)
 };
 static const u32 MARK = 0x31515357;
@@ -120,6 +120,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
   Strips S; if (!far && !lay(g[1], gn[1], g[2], gn[2], M[0], y0, S)) { err = BAD_LINES; return 0; }
   // the block
   Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nv = nv; h.nt = nt; h.wide = nv > 65535; h.y0 = y0; memcpy(h.part, part, sizeof part); h.nc = nc; h.nlist = total; h.snv = S.v.n; h.sni = S.i.n; h.swide = S.v.n > 65535; h.lo = 1 << 30; h.hi = -(1 << 30); for (u32 k = 0; k < nv; k++) { const i32 y = pv.p[k].y + y0; if (y < h.lo) h.lo = y; if (y > h.hi) h.hi = y; } if (!nv) h.lo = h.hi = 0;
+  for (int t = part[P_SEA]; t < part[P_SEA + 1]; t++) { int i0 = 3, i1 = 0, j0 = 3, j1 = 0; for (int k = 0; k < 3; k++) { const V& p = pv.p[id[t * 3 + k]]; const int i = p.x / 10000 < 3 ? p.x / 10000 : 3, j = p.z / 10000 < 3 ? p.z / 10000 : 3; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; } for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) h.wet |= 1 << (j * 4 + i); }
   u32 at = (sizeof(Head) + 15) & ~15u; auto room = [&](u32 z) { const u32 p = at; at = (at + z + 15) & ~15u; return p; }; const u32 iw = h.wide ? 4 : 2, sw = h.swide ? 4 : 2;
   h.pos = room(nv * 8); h.ix = room(nt * 3 * iw); h.start = room((nc * nc + 1) * 4); h.list = room(total * 4); h.tops = room(nc * nc * 2); h.stand = at; h.nrm = room(nv * 4); h.spos = room(S.v.n * sizeof(SV)); h.six = room(S.i.n * sw); h.bytes = at;
   u8* out = anew<u8>(at); memcpy(out, &h, sizeof h); memcpy(out + h.pos, pv.p, nv * 8); memcpy(out + h.start, st, (nc * nc + 1) * 4); memcpy(out + h.list, li, total * 4); memcpy(out + h.tops, top, nc * nc * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
@@ -129,15 +130,20 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
 }
 
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
-struct Slot { Head *n, *f; u8 is; }; // (near, far; is: 1 the index has it)
-struct Map { i32 a0, c0, na, nc, on; Slot* s; };
+struct Slot { Head *n, *f; u8 is, shown, asked, lost; }; // (near, far; is: 1 the index has it; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near on their way, or broken)
+struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in)
 static Map MAP;
 static inline Slot* slot(double a, double c) { const double i = a - MAP.a0, j = c - MAP.c0; return i >= 0 && j >= 0 && i < MAP.na && j < MAP.nc ? MAP.s + (int)j * MAP.na + (int)i : 0; }
 static inline Slot* slotAt(double x, double z) { return MAP.on ? slot(fl(x / SIDE_M), fl(z / SIDE_M)) : 0; }
-static void forget() { for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); } hfree(MAP.s); MAP = {}; }
-static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); MAP = {a0, c0, na, nc, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16)}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += MAP.s[k].is = is[k] != 0; }
-static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) hfree(p); p = h; return true; }
-static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { Head*& p = far ? s->f : s->n; hfree(p); p = 0; } }
+static void forget() { for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); } hfree(MAP.s); const i32 v = MAP.ver; MAP = {}; MAP.ver = v + 1; }
+static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16)}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += MAP.s[k].is = is[k] != 0; }
+static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) hfree(p); p = h; MAP.seen++; return true; }
+static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { Head*& p = far ? s->f : s->n; if (p) MAP.seen++; hfree(p); p = 0; } }
+// drawn: the old ground there is not
+static inline bool shown(double x, double z) { const Slot* s = slotAt(x, z); return s && s->shown; }
+// drawn, and none of the sea in the 100 m about here
+static inline bool dry(double x, double z) { const Slot* s = slotAt(x, z); if (!s || !s->shown) return false; const Head* h = s->shown == 2 && s->n ? s->n : s->f ? s->f : s->n; return h && !(h->wet >> ((int)((z - h->c * SIDE_M) / 100) * 4 + (int)((x - h->a * SIDE_M) / 100)) & 1); }
+static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }
 // is all of a rectangle new squares'?
@@ -162,10 +168,12 @@ template <class F> static void faces(const Head* h, double x, double z, F f) {
     f(Face{h, li[e], (A.y * (1 - l1 - l2) + B.y * l2 + C.y * l1 + h->y0) / 100, l1, l2, d > 0, A.k});
   }
 }
-// what something at height y stands on: the highest face up not over y + step; with none, the lowest over it. False: nothing here
+// what something at height y stands on: the highest face up not over y + step, unless the underside of what it is on is over y too (then y is under
+// that deck, not sunk into it); with none, the lowest over it. False: nothing here
 static bool at(double x, double z, double y, Face& o, double step = 2) {
-  const Head* h = in(x, z); if (!h) return false; bool any = false, under = false;
-  faces(h, x, z, [&](const Face& f) { if (!f.up || f.kind == LAMP) return; const bool u = f.y <= y + step; if (!any || (u ? !under || f.y > o.y : !under && f.y < o.y)) { o = f; any = true; under = u; } }); return any;
+  const Head* h = in(x, z); if (!h) return false; bool any = false, under = false; double lid = INF;
+  if (y < h->hi / 100.0) faces(h, x, z, [&](const Face& f) { if (!f.up && f.y > y && f.y < lid && f.kind != LAMP) lid = f.y; });
+  faces(h, x, z, [&](const Face& f) { if (!f.up || f.kind == LAMP) return; const bool u = f.y <= y + step && f.y <= lid; if (!any || (u ? !under || f.y > o.y : !under && f.y < o.y)) { o = f; any = true; under = u; } }); return any;
 }
 // the land's own surface, whatever is built over or under it; where it is cut open, the highest thing there
 static bool sheet(double x, double z, Face& o) {
@@ -191,14 +199,14 @@ template <class F> static void facesIn(const double* a, const double* b, F f) {
 }
 struct Hit { double t, n[3]; int kind; };
 static inline void metres(const Head& h, const V& v, double* o) { o[0] = v.x / 100.0 + h.a * SIDE_M; o[1] = (v.y + h.y0) / 100.0; o[2] = v.z / 100.0 + h.c * SIDE_M; }
-// the nearest face the segment o + d t (d unit, t in [0, L]) meets from its front. built: structures and kerbs only, not the sheet
+// the nearest face the segment o + d t (d unit, t in [0, L]) meets from its front. built: walls and undersides only, nothing that is stood on
 static bool ray(const double* o, const double* d, double L, bool built, Hit& r) {
   double a[3], b[3]; for (int k = 0; k < 3; k++) { const double e = o[k] + d[k] * L; a[k] = lo(o[k], e); b[k] = hi(o[k], e); } double best = L; bool any = false;
   facesIn(a, b, [&](const Head& h, u32 t) {
     const V& v = *corner(h, t, 0); if (v.k == LAMP || (built && (KINDS[v.k].flags & FLAT))) return; double A[3], B[3], C[3]; metres(h, v, A); metres(h, *corner(h, t, 1), B); metres(h, *corner(h, t, 2), C);
     const double e1[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, e2[3] = {C[0] - A[0], C[1] - A[1], C[2] - A[2]}, p[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]}, det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2]; if (det < 1e-12) return; // (from behind, or along it)
     const double w[3] = {o[0] - A[0], o[1] - A[1], o[2] - A[2]}, u = (w[0] * p[0] + w[1] * p[1] + w[2] * p[2]) / det; if (u < -1e-9 || u > 1 + 1e-9) return; const double q[3] = {w[1] * e1[2] - w[2] * e1[1], w[2] * e1[0] - w[0] * e1[2], w[0] * e1[1] - w[1] * e1[0]}, g = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (g < -1e-9 || u + g > 1 + 1e-9) return;
-    const double s = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det; if (s >= 0 && s <= best) { best = s; any = true; r.t = s; r.kind = v.k; flatN(h, t, r.n); } }); return any;
+    const double s = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det; if (s >= 0 && s <= best) { if (built) { double m[3]; flatN(h, t, m); if (m[1] > .6 || v.k == KERB) return; } best = s; any = true; r.t = s; r.kind = v.k; flatN(h, t, r.n); } }); return any;
 }
 // a point just behind a structure's face (at most `deep` m): how far to push it out, and which way
 static bool inside(const double* p, double deep, Hit& r) {
@@ -207,24 +215,10 @@ static bool inside(const double* p, double deep, Hit& r) {
     const V& v = *corner(h, t, 0); if (v.k == LAMP || (KINDS[v.k].flags & FLAT)) return; double A[3], B[3], C[3], n[3]; metres(h, v, A); metres(h, *corner(h, t, 1), B); metres(h, *corner(h, t, 2), C); flatN(h, t, n);
     const double w[3] = {p[0] - A[0], p[1] - A[1], p[2] - A[2]}, s = w[0] * n[0] + w[1] * n[1] + w[2] * n[2]; if (s < -best || s > deep) return; auto side = [&](const double* P, const double* Q) { const double e[3] = {Q[0] - P[0], Q[1] - P[1], Q[2] - P[2]}, m[3] = {p[0] - P[0], p[1] - P[1], p[2] - P[2]}; return (e[1] * m[2] - e[2] * m[1]) * n[0] + (e[2] * m[0] - e[0] * m[2]) * n[1] + (e[0] * m[1] - e[1] * m[0]) * n[2] >= -1e-9; };
     if (!side(A, B) || !side(B, C) || !side(C, A)) return; if (s >= 0) { if (s < clear) clear = s; return; } best = -s; any = true; r.t = -s; r.kind = v.k; for (int k = 0; k < 3; k++) r.n[k] = n[k]; });
-  return any && best <= clear; // (nearer to the front of another face than behind this one: outside)
+  return any && best < clear - 1e-6; // (nearer to the front of another face than behind this one: outside. A sheet with both its sides drawn has no inside)
 }
+// the land here for what is placed on it (trees, people, lamps, a shadow): its height and the old name of its kind (Kind::old). Under water: its bed
+static const double DEEP = 3;
+static inline bool wet(const Face& f) { return f.kind == WATER || (i32)f.t >= f.h->part[P_SEA]; }
+static bool land(double x, double z, double& h, int& kind) { Face f; if (!sheet(x, z, f)) return false; const bool w = wet(f); h = w ? f.y - DEEP : f.y; kind = w ? KINDS[WATER].old : KINDS[f.kind].old; return true; }
 }
-// ---- called by the page and the workers (src/squares.js)
-// a packed square opened: its block (the arena's, till the next job); 0: squareErr says why
-EX(squareOpen) squares::Head* squareOpen(const u8* b, u32 n, int a, int c, int far, int lowSea) { return squares::open(b, n, a, c, far, lowSea); }
-EX(squareErr) int squareErr() { return squares::err | squares::errAt << 8; }
-EX(squareIndex) void squareIndex(int a0, int c0, int na, int nc, const u8* is) { squares::index(a0, c0, na, nc, is); }
-EX(squarePut) int squarePut(squares::Head* h) { return squares::put(h); }
-EX(squareOut) void squareOut(int a, int c, int far) { squares::out(a, c, far); }
-EX(squareForget) void squareForget() { squares::forget(); }
-EX(squareCovers) int squareCovers(double x0, double z0, double x1, double z1) { return squares::covered(x0, z0, x1, z1); }
-EX(squareTouches) int squareTouches(double x0, double z0, double x1, double z1) { return squares::touches(x0, z0, x1, z1); }
-// P: x, y, z a point -> o: height, kind, normal x y z, roof, highest thing near; kind -1: no square there. y NaN: the land's own surface
-EX(squareAsk) void squareAsk(const double* P, int n, double* o) {
-  for (int k = 0; k < n; k++, P += 3, o += 7) { squares::Face f; const bool any = P[1] == P[1] ? squares::at(P[0], P[2], P[1], f) : squares::sheet(P[0], P[2], f); o[1] = -1; if (!any) continue; o[0] = f.y; o[1] = f.kind; squares::flatN(*f.h, f.t, o + 2); o[5] = squares::roof(P[0], P[2], hi(f.y, P[1] == P[1] ? P[1] : f.y) + .5); o[6] = squares::top(P[0], P[2]); }
-}
-// R: from x y z, along x y z (unit), length -> o: how far, normal, kind (-1: nothing)
-EX(squareRay) int squareRay(const double* R, int built, double* o) { squares::Hit h; if (!squares::ray(R, R + 3, R[6], built, h)) return 0; o[0] = h.t; o[1] = h.n[0]; o[2] = h.n[1]; o[3] = h.n[2]; o[4] = h.kind; return 1; }
-EX(squareInside) int squareInside(const double* p, double deep, double* o) { squares::Hit h; if (!squares::inside(p, deep, h)) return 0; o[0] = h.t; o[1] = h.n[0]; o[2] = h.n[1]; o[3] = h.n[2]; o[4] = h.kind; return 1; }
-EX(squareTunnel) int squareTunnel(double x, double z, double y) { return squares::tunnel(x, z, y); }

@@ -62,7 +62,7 @@ struct Set { i32 first, *of, nof, k, geo, step; u8 used, kind, ready, hide, old,
 enum { SET_FINE = 0, SET_BLOCK = 1, SET_OTHER = 2 };
 struct Geo { i32 set, from, count, on; float b[6]; }; // (a mesh the page rewrites as the camera moves: what the page says of it each frame)
 struct Table { u32 tex; i32 band; };
-enum { TUBES_AT = 0, BITS_AT = 48, FREE_AT = 56, BANDS = 24 }; // (the bank's first: the tunnels' two rows of 24, the streets' window of bits as halves of words)
+enum { TUBES_AT = 0, BITS_AT = 48, BIT_TEX = 128, FREE_AT = BITS_AT + BIT_TEX, BANDS = 24 }; // (the bank's first: the tunnels' two rows of 24, the streets' window of bits as halves of words)
 enum : u32 { WHITE = 0xffffffff };
 static inline Box padded(const float* b) { Box o; if (!(b[3] >= b[0])) return {{0, -1e4f, 0}, {1, 1, 1}}; o = boxOf(b); for (float& h : o.h) h += 1; return o; }
 static inline void nil(float* b) { for (int k = 0; k < 3; k++) { b[k] = (float)INF; b[k + 3] = (float)-INF; } }
@@ -82,12 +82,12 @@ struct Land : Kit {
   void fill(u32 tex, const float* a, int na, const float* b, int nb, int w, int h) { float* d = anew<float>((na + nb) * 4); memcpy(d, a, na * 16); if (nb) memcpy(d + na * 4, b, nb * 16); texels(tex, w, h, d, (u32)(na + nb) * 16); }
   void table(const Table& t) { fill(t.tex, now + TUBES_AT * 4, 48, now + t.band * 4, BANDS, 24, 3); }
   u32 tables(int band) { for (int i = 0; i < tabs.n; i++) if (tabs.p[i].band == band) return tabs.p[i].tex; const Table t = {texture(24, 3, RGBA32F), band}; table(t); tabs.push(t); return t.tex; }
-  u32 window() { if (!bits8) { bits8 = texture(8, 1, RGBA32F); fill(bits8, now + BITS_AT * 4, 8, 0, 0, 8, 1); } return bits8; }
+  u32 window() { if (!bits8) { bits8 = texture(BIT_TEX, 1, RGBA32F); fill(bits8, now + BITS_AT * 4, BIT_TEX, 0, 0, BIT_TEX, 1); } return bits8; }
   u32 dot(u32& t, int format, const void* d, u32 bytes) { if (!t) { t = texture(1, 1, format); texels(t, 1, 1, d, bytes); } return t; }
   void written() { // (the bank changed: the tables of what did)
     auto moved = [&](int at, int n) { return differ(now + at * 4, was + at * 4, n * 4); }; const bool tubes = moved(TUBES_AT, 48);
     for (int i = 0; i < tabs.n; i++) if (tubes || moved(tabs.p[i].band, BANDS)) table(tabs.p[i]);
-    if (bits8 && moved(BITS_AT, 8)) fill(bits8, now + BITS_AT * 4, 8, 0, 0, 8, 1);
+    if (bits8 && moved(BITS_AT, BIT_TEX)) fill(bits8, now + BITS_AT * 4, BIT_TEX, 0, 0, BIT_TEX, 1);
   }
 
   // ---- coats

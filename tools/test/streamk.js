@@ -23,7 +23,7 @@ export async function runCase(c) {
     for (let i = jobs.length - 1; i >= 0; i--) { const { o, l, at } = jobs[i]; if (at > f) continue; jobs.splice(i, 1); busy--; if (A.chunks.get(o.k) !== o) continue; A.have(o, l); E.stHave(p, num(o.k), lv[l]); }
     const u = A.due(), w = B.due(true, t).map(name); same('drawn', u.join(' '), w.join(' '), u.length); const most = 1 + Math.floor(R() * 4); if (u.length > most) { A.dirty = true; E.stLater(p); }
     for (const e of u.slice(0, most)) { const [k, l] = e.split(':'); A.show(A.chunks.get(k), l); E.stShow(p, num(k), lv[l], 1); E.stMark(p, num(k), 1); }
-    if (f % 15 === 0) { const o = A.late(t), b = B.late(t); same('waiting and late', o.waiting + ' ' + o.late, b.waiting + ' ' + b.late); const W = new Uint32Array(16), at = B.window(W); same('covered window', A.window(), [...at, ...W].join());
+    if (f % 15 === 0) { const o = A.late(t), b = B.late(t); same('waiting and late', o.waiting + ' ' + o.late, b.waiting + ' ' + b.late); const W = new Uint32Array(16), at = B.window(W); same('covered window', A.window(), [at.i, at.j, ...W].join());
       for (let i = 0; i < 6; i++) { const x0 = x + (R() - 0.5) * 6000, z0 = z + (R() - 0.5) * 6000, s = R() * 1500; same('covered', A.covered(x0, z0, x0 + s, z0 + s), B.covered(x0, z0, x0 + s, z0 + s)); } }
   }
   B.free(); return ['fetched', 'dropped', 'made next', 'drawn', 'fades', 'covered window', 'covered', 'waiting and late'].map((k) => ({ name: `${c.id}: ${k}: the same every frame`, ok: !bad[k] && (n[k] > 0 || (k === 'dropped' && c.v < 90)), why: bad[k] ? `${bad[k].length} differ; ${bad[k][0]}` : `${n[k] || 0} compared` }));

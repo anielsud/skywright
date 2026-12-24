@@ -64,6 +64,8 @@ static At envUnder(V3 top, V3 down, double reach) {
   if (lim > 0 && surfRay(top + down * -LIFT, down, lim, s) && -dot(down, s.n) > 0.35) { g.d = s.t - LIFT; g.n = s.n; g.type = s.type; g.built = 1; } return g;
 }
 static At envPoint(V3 p) { At g = envGround(p.x, p.z, p.y); Hit s; if (!EN.shapes || !W.nsh || (p.y <= g.h && g.type != T_WATER) || !surfPoint(p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0}; }
+// a point of a hull whose middle is at x: the ground, a structure, or a wall of the new ground's it has gone through
+static At envHull(V3 x, V3 p) { At g = envPoint(p); Hit s; if (EN.ground || g.built || !squareHit(x, p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0}; }
 // World.windAt: stronger aloft, lift on the windward side of a ridge, thermals (x, z, radius, top, strength)
 static V3 windAt(V3 p) {
   if (EN.wind) { m_ask(2, p.x, p.y, p.z); return {O[0], O[1], O[2]}; }
@@ -328,7 +330,7 @@ struct Flight {
     struct Pt { double impact, thr, slide; V3 pt, n; i32 surf, built; i32 ord, sord; }; Pt* HT = (Pt*)__builtin_alloca(A.np * sizeof(Pt)); for (int i = 0; i < A.np; i++) { HT[i].ord = HT[i].sord = -1; HT[i].slide = 0; } int nHit = 0, nSl = 0; bool inWater = false;
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (p.alive) for (int k = p.h0; k < p.h1; k++) {
-        const V3 pt = at(A.H[k]); if (pt.y > x.y + 50) continue; const At g = envPoint(pt); if (pt.y > g.h) continue; const bool water = g.type == T_WATER, slick = g.type == T_SLICK; if (water && h.isBoat) continue; const Touch t = contact(pt, g, water ? 0 : 0.12, water ? 0.12 : slick ? 0.04 : g.type == T_RUNWAY ? 0.4 : 0.55); if (!t.hit) continue;
+        const V3 pt = at(A.H[k]); if (pt.y > x.y + 50) continue; const At g = envHull(x, pt); if (pt.y > g.h) continue; const bool water = g.type == T_WATER, slick = g.type == T_SLICK; if (water && h.isBoat) continue; const Touch t = contact(pt, g, water ? 0 : 0.12, water ? 0.12 : slick ? 0.04 : g.type == T_RUNWAY ? 0.4 : 0.55); if (!t.hit) continue;
         if (g.built) { if (t.pen > sPen) { sPen = t.pen; push = g.n; } } else maxPen = hi(maxPen, t.pen); const double im = -t.vn, thr = (water ? 9 : 4.5) * h.crashMult; Pt& o = HT[i];
         if (im > thr * 0.6 && (o.ord < 0 || o.impact < im)) { if (o.ord < 0) o.ord = nHit++; o.impact = im; o.thr = thr; o.pt = pt; o.n = g.n; o.surf = g.type; o.built = g.built; }
         if (t.vt > 4 && !water && !slick) { if (o.sord < 0) o.sord = nSl++; o.slide = hi(o.slide, t.vt); if (rnd() < 0.08) { Ev& e = ev(V_SCRAPE); put(e.a, pt); e.a[3] = t.vt; e.a[4] = g.type; } }
@@ -440,7 +442,7 @@ static int pieceStep(Piece& P, const V3* H, int n, double dt, double* hits, int 
   v.y -= GR * dt; v = v * (1 - 0.02 * dt); wW = wW * (1 - 0.3 * dt); x = x + v * dt; const Qt d = mul({wW.x * dt * 0.5, wW.y * dt * 0.5, wW.z * dt * 0.5, 0}, q); q = unit(Qt{q.x + d.x, q.y + d.y, q.z + d.z, q.w + d.w});
   if (x.y - P.radius < envTop(x.x, x.z) + 1) {
     Flight F(A); const double iv = 1 / (P.mass * P.radius * P.radius * 0.25); F.IW = {{iv, 0, 0, 0, iv, 0, 0, 0, iv}}; double pen = 0; bool touch = false;
-    for (int i = 0; i < n; i++) { const V3 p = rot(H[i], q) + x; const At g = envPoint(p); const Flight::Touch t = F.contact(p, g, 0.25, g.type == T_WATER ? 0.1 : 0.6); if (!t.hit) continue; touch = true; pen = hi(pen, t.pen); if (t.vn < -6 && k < room) { double* o = hits + k++ * 5; put(o, p); o[3] = -t.vn; o[4] = g.type; } }
+    for (int i = 0; i < n; i++) { const V3 p = rot(H[i], q) + x; const At g = envHull(x, p); const Flight::Touch t = F.contact(p, g, 0.25, g.type == T_WATER ? 0.1 : 0.6); if (!t.hit) continue; touch = true; pen = hi(pen, t.pen); if (t.vn < -6 && k < room) { double* o = hits + k++ * 5; put(o, p); o[3] = -t.vn; o[4] = g.type; } }
     if (pen > 0) x.y += pen * 0.6; if (touch && envGround(x.x, x.z, INF).type == T_WATER) { v = v * (1 - 1.5 * dt); wW = wW * (1 - 2 * dt); x.y -= 0.15 * dt; } P.sleep = touch && dot(v, v) < 0.15 && dot(wW, wW) < 0.1 ? P.sleep + dt : 0;
   }
   P.x = x.x; P.y = x.y; P.z = x.z; P.vx = v.x; P.vy = v.y; P.vz = v.z; P.wx = wW.x; P.wy = wW.y; P.wz = wW.z; P.qx = q.x; P.qy = q.y; P.qz = q.z; P.qw = q.w; return k;
