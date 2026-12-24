@@ -126,17 +126,17 @@ Order, each one shipped by itself:
    flames, discs, clipped legs) and says what is seen. The hangar's control
    check moves its vehicle with the same tree, over a stand-in for the numbers. The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
-   Next, the tree a vehicle is built as (`kern/tree.h`, not there yet). Today every step of a build walks three.js objects: unpack, join
-   the parts, cabin light, merge, simplify, batch; then `CraftK` copies the result into `kern/craft.h`. Instead the works hold one tree:
-   - a node: what it's on, its place, turn and size, whether it's seen, and which kind of thing it is (the tags that are `userData` today:
-     near, disc, live, crew, a drive's piece)
-   - a mesh: its node, its shape (attributes and corners in the works' memory), its material as a number. Materials stay the page's: C++ is
-     told which can share a draw, not what they look like
-   The steps move over from the last to the first, so that there's one crossing at any time and it only moves upstream: (1) merge, simplify
-   and batch, in one call from the finished tree, `craft.h` made from the same nodes; (2) dents, scorch and parts breaking off, which act on
-   the same meshes; (3) the cabin's light; (4) joining and fitting add their pieces to it directly; (5) stored parts unpack into it. What
-   the page still builds as objects (crew, live panels, a design with a cockpit made in code) is taken in at the crossing. Then the
-   three.js objects go, but for the hangar's picking, which asks the tree.
+   The tree a vehicle is built as (`kern/tree.cpp`, `src/treeK.js`). Most steps of a build still walk three.js objects: unpack, join the
+   parts, cabin light, batch; then `CraftK` copies the result into `kern/craft.h`. The works are to hold one tree:
+   - a node: what it's on, its place, whether it's seen, and which kind of thing it is (the tags that are `userData` today)
+   - a mesh: its node, its shape (attributes and corners in the works' memory), its paint as a number
+   The steps move over from the last to the first, so that there's one crossing at any time and it only moves upstream. Done: merge (a
+   finished vehicle's meshes that move as one and are painted alike, in one call from the finished tree). Then (1) dents, scorch and
+   parts breaking off, which act on the same meshes; (2) the cabin's light; (3) joining and fitting add their pieces to it directly;
+   (4) stored parts unpack into it. Batching joins its shapes in compiled code already; what's left of it is which paints can share
+   a draw, which moves once materials are records there, and `craft.h` is then made from the same nodes. What the page still builds
+   as objects (crew, live panels, a design with a cockpit made in code) is taken in at the crossing. Then the three.js objects go,
+   but for the hangar's picking, which asks the tree.
    A vehicle being built has one module and one memory (`kern/works.cpp`, `src/worksK.js`): its parts' shapes are unpacked into
    it, and joining, fitting, cutting, thinning and painting read each shape where the step before left it. JavaScript holds a
    shape as a three.js attribute whose array is looked up each time, since a view of the memory is dead once that has grown
