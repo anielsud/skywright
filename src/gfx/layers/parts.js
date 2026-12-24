@@ -19,6 +19,7 @@ registerLayer({
   async create(ctx) {
     const W = ctx.flight?.world; if (!W?.squares?.index.p?.length) return; ctx.kit = kitFor(ctx).acquire(); const names = ['parts_low', 'lamp_pts_low'], ids = await Promise.all(names.map((n) => ctx.material(n)));
     const E = (ctx.E = noWorld().E), p = (ctx.p = E.pdNew() >>> 0); ctx.pen = new Pen(ctx, E, p); ctx.pen.mats(Object.fromEntries(names.map((n, i) => [n, ids[i]]))); ctx.see = SEE[W.qName] || SEE.medium;
+    W.squares.drawn = (what, m = null) => { const q = m ? E.halloc(128) >>> 0 : 0; if (q) new Float64Array(E.memory.buffer, q, 16).set(m); const v = E.pdCount(p, what, q); if (q) E.hfree(q); return v; }; /* (tools and tests: kern/partsDraw.h pdCount) */
   },
   update(ctx, { camera }) {
     if (!ctx.p) return; const { E, p, kit } = ctx, W = ctx.flight.world, at = E.pdFeed(p) >>> 0, [see, shade, glow] = ctx.see, c = camera.position, g = W.roadGroup?.userData.lampMat, t = g?.map, id = t ? kit.tex(t) || 0 : 0, map = id ? [id, samplerOf(t, 0)] : [0, 0];

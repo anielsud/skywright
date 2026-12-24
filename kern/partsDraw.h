@@ -1,5 +1,5 @@
 // New York's placed parts drawn (parts.h; the page's side: src/gfx/layers/parts.js): whatever they are, however many, near or far, one draw, and one more
-// for those that throw a shadow, and one for the lamps' glow at night. No part has a mesh: a mesh of 6 quads is drawn once for each cluster of each place,
+// for those that throw a shadow, and one for the lamps' glow at night. No part has a mesh: a mesh of 3 quads is drawn once for each cluster of each place,
 // its corners read from the library's own texture (parts_low.mat).
 //   squares  each is a tree of cells: 400 m, 200, 100, 50. A cell is drawn whole where it is far for its size, else its four are looked at; what is drawn of
 //            it goes by one distance, that to its nearest point, in bands (parts.h BAND): only when that changes are its records written again
@@ -20,7 +20,7 @@ struct PartsDraw : Kit {
   u32 glowMi, glowD, glowM; i32 glowVer, glowN; double gx, gz;
 
   void start() {
-    const placed::Lib& L = *placed::store().lib; libVer = placed::store().ver; const int Q = placed::QUADS * 4, w = 64 * Q, h = ((int)L.clusters + 63) / 64; float* t = (float*)halloc((u32)(w * h) * 16); memset(t, 0, (u32)(w * h) * 16);
+    const placed::Lib& L = *placed::store().lib; libVer = placed::store().ver; const int Q = placed::QUADS * 4, w = 128 * Q, h = ((int)L.clusters + 127) / 128; float* t = (float*)halloc((u32)(w * h) * 16); memset(t, 0, (u32)(w * h) * 16);
     for (u32 k = 0; k < L.clusters * Q; k++) { const placed::Vtx& v = L.vtx()[k]; float* o = t + k * 4; o[0] = v.x * .001f; o[1] = v.y * .001f; o[2] = v.z * .001f; auto q = [](i8 c) { return (int)jround(c * 31 / 127.0) + 31; }; o[3] = (float)(q(v.n[0]) + 63 * (q(v.n[1]) + 63 * q(v.n[2])) + 262144 * v.kind); }
     lib = texture(w, h, RGBA32F); hfree(held); held = t; texels(lib, w, h, t, (u32)(w * h) * 16); /* (kept till the next: the renderer reads it where it lies) */
     float* c = anew<float>(L.kinds * 8); static const char* LIT[5] = {"red", "amber", "green", "glassdark", "state"}; for (u32 k = 0; k < L.kinds; k++) { const placed::Kind& q = L.kind()[k]; float *a = c + k * 4, *b = a + L.kinds * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.lit; b[1] = q.metal; b[2] = b[3] = 0; for (int i = 0; i < 5; i++) { int e = 0; while (LIT[i][e] && LIT[i][e] == q.name[e]) e++; if (LIT[i][e] == q.name[e]) b[2] = (float)(i + 1); } }

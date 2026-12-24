@@ -1760,19 +1760,19 @@
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {
-   "bytes": 16692,
+   "bytes": 16693,
    "defines": {
     "SG_SHADOW": 0
    },
-   "hash": "1b140fdad580c617bf34b6009e44a81fb10b48ba98335217741587db158e8968",
+   "hash": "1b9ac04203c4f786d4234832ad6e3c92aee784c348da2ed54e2fb7fbb7d33d0e",
    "source": "gfx/materials/parts_low.mat"
   },
   "parts_low_sh": {
-   "bytes": 29303,
+   "bytes": 29304,
    "defines": {
     "SG_SHADOW": 1
    },
-   "hash": "2e3311e8498d69b63d4f3d0c9869fd24f06fac3b3f64ab02c63e369ccc17195f",
+   "hash": "dbb94036ccf43c742d312931eb19dee353cc5d411f472528e3bf02ec1b510e95",
    "source": "gfx/materials/parts_low.mat"
   },
   "path_low_fade": {

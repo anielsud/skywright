@@ -1,16 +1,16 @@
 // parts_low.mat: New York's placed parts (kern/partsDraw.h, src/gfx/layers/parts.js): elevated railways, piers, railings, lamps, signals, hydrants ...: every
-// kind of them, near and far, in one draw. No part has a mesh of its own: a mesh of 6 quads is drawn as often as it takes, and each time takes the corners of
+// kind of them, near and far, in one draw. No part has a mesh of its own: a mesh of 3 quads is drawn as often as it takes, and each time takes the corners of
 // one cluster of one part from the `lib` texture and stands them where its record says.
 //
 // Outputs: parts_low, with its shadow twin (_sh).
 //
 // VERTEX ATTRIBUTES
-//   position -> POSITION   FLOAT3: x which of the 24 corners this is
+//   position -> POSITION   FLOAT3: x which of the 12 corners this is
 // RECORD (2 texels)
 //   0   x, y, z in the world (m), the cluster + 4096 * a signal's phase (its group's turn in the cycle, 0 to 2047 of it, + 2048: three groups, not two)
 //   1   whole numbers of two parts, the first below 65536: the turn and a shade of its own (0 to 255); the stretch across (1/1000) and the rise's low byte;
 //       the stretch up and the rise's high byte; the stretch along and 1: a signal whose state is known
-// lib: RGBA32F, 24 texels a cluster, 64 clusters a row: x, y, z (m), the normal and the kind in one: (nx + 31) + 63 * ((ny + 31) + 63 * (nz + 31)) + 262144 * kind
+// lib: RGBA32F, 12 texels a cluster, 128 clusters a row: x, y, z (m), the normal and the kind in one: (nx + 31) + 63 * ((ny + 31) + 63 * (nz + 31)) + 262144 * kind
 // kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much it shines at night, g the metalness,
 //   b what lamp of a signal it is: 1 red, 2 amber, 3 green, 4 the walkers' face, 5 whichever is lit (what a signal is from far)
 //
@@ -54,7 +54,7 @@ vertex {
         highp vec4 A = sgInstanceTexel(0), B = sgInstanceTexel(1);
         highp int who = int(A.w + 0.5), cl = who & 4095, corner = int(getPosition().x + 0.5);
         highp ivec4 W = ivec4(B + 0.5), hi_ = W >> 16; W = W & 65535;
-        highp vec4 v = texelFetch(materialParams_lib, ivec2((cl & 63) * 24 + corner, cl >> 6), 0);
+        highp vec4 v = texelFetch(materialParams_lib, ivec2((cl & 127) * 12 + corner, cl >> 7), 0);
         highp int w = int(v.w + 0.5), kind = w >> 18, nn = w & 262143;
         vec4 look = texelFetch(materialParams_kinds, ivec2(kind, 0), 0), way = texelFetch(materialParams_kinds, ivec2(kind, 1), 0);
         /* a signal: which of its lamps is lit (1 red, 2 amber, 3 green, 0: not known) */

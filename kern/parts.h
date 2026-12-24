@@ -15,19 +15,19 @@
 #include "fmath.h"
 namespace placed {
 enum { SOLID = 1, BREAKS = 2, HANGS = 4, LAMP = 8, SIGNAL = 16, TREE = 32, FLOOR = 64 }; // (FLOOR: stood on, and no wall to who drives or walks)
-static const int QUADS = 6, CELLS = 64; static const double CELL_M = 50, UNIT_M = 1 / 160.0;
+static const int QUADS = 3, CELLS = 64; static const double CELL_M = 50, UNIT_M = 1 / 160.0;
 struct Kind { char name[16]; float rgb[3], rough, metal, lit; };
-struct Part { char name[24]; i16 lo[3], hi[3]; float face[3], thin, lamp[3]; u16 at[3], n[3], box, boxes; u8 flags, age, more, run; i32 with; }; // (tools/bake/parts.cpp Out)
+struct Part { char name[24]; i16 lo[3], hi[3]; float face[3], thin, near, mid, lamp[3]; u16 at[3], n[3], box, boxes; u8 flags, age, more, run; i32 with; }; // (tools/bake/parts.cpp Out)
 struct Vtx { i16 x, y, z, kind; i8 n[4]; };
 struct Lib { u32 mark, kinds, parts, clusters, boxes, quads, kindZ, partZ;
   const Kind* kind() const { return (const Kind*)(this + 1); } const Part* part() const { return (const Part*)(kind() + kinds); } const Vtx* vtx() const { return (const Vtx*)(part() + parts); } const i16* box() const { return (const i16*)(vtx() + clusters * QUADS * 4); }
   u32 bytes() const { return (u32)sizeof(Lib) + kinds * (u32)sizeof(Kind) + parts * (u32)sizeof(Part) + clusters * QUADS * 4 * (u32)sizeof(Vtx) + ((boxes * 12 + 3) & ~3u); } };
 struct Place { u16 q[8]; u16 part; u8 run, down; u32 tag; u8 from, to, near, mid; }; // (q: x, y, z in 1/160 m from the square's corner and base; turn; stretch across, up, along in 1/1000; rise. run: 0 alone, 1 one of a run, 2 a whole run in one. tag: a signal's head and square, + 1. from, to: the bands it is drawn in, near before band `near`, far before `mid`)
-struct Head { u32 mark, bytes; i32 a, c; float base; i32 n; u32 uid; i32 lit, at[CELLS + 1]; float lo[CELLS], hi[CELLS]; i32* grid; i32 stir; u32 pad; Place* pl() const { return (Place*)(this + 1); } }; // (uid: another each time; lit: it has signals; grid: made when first asked; stir: another number each time some of it fall)
+struct Head { u32 mark, bytes; i32 a, c; float base; i32 n; u32 uid; i32 lit, at[CELLS + 1]; float lo[CELLS], hi[CELLS]; i32* grid; i32 stir; u32 pad; Place* pl() const { return (Place*)(this + 1); } }; // (uid: another each time; lit: it has signals; grid: where what is run into is; stir: another number each time some of it fall)
 static const u32 LIB = 0x3142494c, PACK = 0x31545250, MARK = 0x31545241;
 enum Err { OK, SHORT, BAD_MARK, BAD_SQUARE, BAD_PART, BAD_COUNT, BAD_LIB, NERR }; static int err;
 static const int NB = 21; static double BAND[NB + 1]; static void bands() { if (BAND[NB] > 0) return; double b = 24; BAND[0] = 0; for (int k = 1; k <= NB; k++) { BAND[k] = b; b *= 1.3; } }
-static const double SEEN = 300, NEAR_K = .16, MID_K = .42; // (m off what has 1 m2 to see is last drawn, at Low; how much of that it is near for, and far)
+static const double SEEN = 300; // (m off what has 1 m2 to see is last drawn, at Low)
 
 struct Store { Lib* lib; i32* num; i32 n, ver; }; // (num: a file's number for a part -> the library's; -1: not drawn (off), and not there to anything else)
 static inline Store& store() { return *(Store*)MAP.lib; }
@@ -57,6 +57,18 @@ static inline u32 hashOf(const Head& h, const Place& p) { u32 v = ((u32)h.a * 73
 static inline const Part& partOf(const Place& p) { return store().lib->part()[p.part]; }
 static inline bool gone(const Place& p) { return p.part == 0xffff; }
 
+// ---- what is run into. The places over each 10 m of a square: starts, then numbers. Made as it is put in, by the module that holds it: another one that reads it (squares.h AT) has a heap of its own
+static const int GRID = 40;
+struct Foot { double x0, z0, x1, z1; };
+static Foot footOf(const Pose& P, const Part& q) { Foot f = {INF, INF, -INF, -INF}; for (int k = 0; k < 4; k++) { const double p[3] = {(k & 1 ? q.hi[0] : q.lo[0]) * .001, 0, (k & 2 ? q.hi[2] : q.lo[2]) * .001}; double o[3]; P.out(p, o); f.x0 = lo(f.x0, o[0]); f.x1 = hi(f.x1, o[0]); f.z0 = lo(f.z0, o[2]); f.z1 = hi(f.z1, o[2]); } return f; }
+static const double OVER = 35; // (m a part reaches past its place, at most: into the next square)
+static void grid(Head& h) {
+  const double X = h.a * squares::SIDE_M, Z = h.c * squares::SIDE_M; const int N = GRID + 8; /* (four cells more on each side: what reaches over the edge) */ i32* n = 0; i32 all = 0; for (int pass = 0; pass < 2; pass++) {
+    if (!pass) { n = (i32*)halloc((N * N + 1) * 4); memset(n, 0, (N * N + 1) * 4); } else { i32 s = 0; for (int k = 0; k <= N * N; k++) { const i32 c = n[k]; n[k] = s; s += c; } all = s; h.grid = (i32*)halloc((N * N + 1 + all) * 4); memcpy(h.grid, n, (N * N + 1) * 4); }
+    for (int i = 0; i < h.n; i++) { const Place& p = h.pl()[i]; if (gone(p) || p.run == 2 || !(partOf(p).flags & (SOLID | BREAKS))) continue; const Foot f = footOf(poseOf(h, p), partOf(p)); auto cl = [&](double v) { return (int)clampd(fl(v / 10) + 4, 0, N - 1); };
+      for (int c = cl(f.z0 - Z); c <= cl(f.z1 - Z); c++) for (int a = cl(f.x0 - X); a <= cl(f.x1 - X); a++) if (pass) h.grid[N * N + 1 + n[c * N + a]++] = i; else n[c * N + a]++; } }
+  hfree(n);
+}
 // ---- held
 static void drop(Head*& h) { if (!h) return; hfree(h->grid); hfree(h); h = 0; MAP.parted++; }
 static bool put(Head* h) {
@@ -64,18 +76,20 @@ static bool put(Head* h) {
   for (int cell = 0; cell < CELLS; cell++) for (int i = h->at[cell]; i < h->at[cell + 1]; i++) {
     Place& p = h->pl()[i]; const i32 num = p.part < S.n ? S.num[p.part] : -1; if (num < 0) { p.part = 0xffff; p.from = p.to = 0; continue; } const Part& q0 = S.lib->part()[num]; p.part = (u16)(num + (q0.more ? hashOf(*h, p) % (q0.more + 1u) : 0)); const Part& own = partOf(p); const Part& d = own.with >= 0 ? S.lib->part()[own.with] : own; h->lit |= (own.flags & SIGNAL) != 0;
     const double sx = p.q[4] * .001, sy = p.q[5] * .001, sz = p.q[6] * .001; auto far = [&](double along) { return SEEN * d.thin * __builtin_sqrt((d.face[0] * sy * along + d.face[1] * sx * along + d.face[2] * sx * sy) / 2); }; auto band = [](double m) { int k = 0; while (k < NB && BAND[k] < m) k++; return (u8)k; };
-    /* (one of a run changes to the run where it would be drawn farthest: as itself, whatever its length, so that both ends of the change are the same) */ const double one = far(p.run == 2 ? 1 : lo(sz, 1.5)); p.near = band(one * NEAR_K); p.mid = band(one * MID_K); p.from = p.run == 2 ? p.mid : 0; p.to = p.run == 1 ? p.mid : band(p.run == 2 ? far(sz) : far(sz)); if (p.to < p.from) p.to = p.from;
+    /* (one of a run gives way to the run where it would be drawn farthest: the same distance for both) */ p.near = band(d.near); p.mid = band(d.mid); p.from = p.run == 2 ? p.mid : 0; p.to = p.run == 1 ? p.mid : band(far(sz)); if (p.to < p.from) p.to = p.from;
     const Pose P = poseOf(*h, p); const double r = ab(P.r) * hi(ab((double)own.lo[2]), ab((double)own.hi[2])) * .001; h->lo[cell] = (float)lo(h->lo[cell], P.y + own.lo[1] * .001 * sy - r); h->hi[cell] = (float)hi(h->hi[cell], P.y + own.hi[1] * .001 * sy + r);
   }
-  return true;
+  grid(*h); return true;
 }
 static void out(int a, int c) { if (squares::Slot* s = squares::slot(a, c)) { Head* h = (Head*)s->p; drop(h); s->p = 0; } }
 static inline Head* at(int a, int c) { const squares::Slot* s = squares::slot(a, c); return s ? (Head*)s->p : 0; }
 static inline Head* over(double x, double z) { const squares::Slot* s = squares::slotAt(x, z); return s ? (Head*)s->p : 0; }
+// is what stands there told by parts? (whether they are in yet or not)
+static inline bool here(int a, int c) { const squares::Slot* s = squares::slot(a, c); return s && s->is & 4 && !(s->lost & 8) && has(); }
 static void forget() { if (squares::AT || !MAP.lib) return; for (int k = 0; k < MAP.na * MAP.nc; k++) { Head* h = (Head*)MAP.s[k].p; drop(h); MAP.s[k].p = 0; } Store& S = store(); hfree(S.lib); hfree(S.num); hfree(MAP.lib); MAP.lib = 0; }
 // the library (its bytes, the heap's: kept), and the index's names (one a line); off: those not to be drawn, a line each, which may end in *. False: err says why
 static bool library(Lib* L, u32 n, const char* names, const char* off) {
-  err = OK; static_assert(sizeof(Lib) == 32 && sizeof(Kind) == 40 && sizeof(Part) == 88 && sizeof(Vtx) == 12 && sizeof(Place) == 28, "tools/bake/parts.cpp writes these"); if (n < sizeof(Lib) || L->mark != LIB || L->quads != QUADS || L->kindZ != sizeof(Kind) || L->partZ != sizeof(Part) || L->kinds > 256 || L->parts > 4096 || L->clusters > 4096 || L->bytes() != n) { err = BAD_LIB; return false; }
+  err = OK; static_assert(sizeof(Lib) == 32 && sizeof(Kind) == 40 && sizeof(Part) == 96 && sizeof(Vtx) == 12 && sizeof(Place) == 28, "tools/bake/parts.cpp writes these"); if (n < sizeof(Lib) || L->mark != LIB || L->quads != QUADS || L->kindZ != sizeof(Kind) || L->partZ != sizeof(Part) || L->kinds > 256 || L->parts > 4096 || L->clusters > 4096 || L->bytes() != n) { err = BAD_LIB; return false; }
   for (u32 k = 0; k < L->clusters * QUADS * 4; k++) if (L->vtx()[k].kind < 0 || (u32)L->vtx()[k].kind >= L->kinds) { err = BAD_LIB; return false; } for (u32 k = 0; k < L->parts; k++) { const Part& p = L->part()[k]; bool ok = p.box + p.boxes <= L->boxes && k + p.more < L->parts && p.with < (i32)L->parts; for (int l = 0; l < 3; l++) ok = ok && p.at[l] + p.n[l] <= (int)L->clusters; if (!ok) { err = BAD_LIB; return false; } }
   auto line = [](const char*& s, const char*& a) { a = s; while (*s && *s != '\n') s++; const int k = (int)(s - a); if (*s) s++; return k; }; auto like = [](const char* a, int na, const char* b, int nb) { const bool any = nb && b[nb - 1] == '*'; if (any ? na < nb - 1 : na != nb) return false; for (int k = 0; k < nb - any; k++) if (a[k] != b[k]) return false; return true; };
   int m = 0; for (const char *s = names, *a; *s; m++) line(s, a); i32* num = (i32*)halloc(m * 4 + 4); m = 0; for (const char *s = names, *a; *s; m++) {
@@ -84,22 +98,10 @@ static bool library(Lib* L, u32 n, const char* names, const char* off) {
   if (!MAP.lib) { MAP.lib = halloc(sizeof(Store)); memset(MAP.lib, 0, sizeof(Store)); } Store& S = store(); hfree(S.lib); hfree(S.num); S.lib = L; S.num = num; S.n = m; S.ver++; bands(); return true;
 }
 
-// ---- what is run into. The places over each 10 m of a square, made when first asked: starts, then numbers
-static const int GRID = 40;
-struct Foot { double x0, z0, x1, z1; };
-static Foot footOf(const Pose& P, const Part& q) { Foot f = {INF, INF, -INF, -INF}; for (int k = 0; k < 4; k++) { const double p[3] = {(k & 1 ? q.hi[0] : q.lo[0]) * .001, 0, (k & 2 ? q.hi[2] : q.lo[2]) * .001}; double o[3]; P.out(p, o); f.x0 = lo(f.x0, o[0]); f.x1 = hi(f.x1, o[0]); f.z0 = lo(f.z0, o[2]); f.z1 = hi(f.z1, o[2]); } return f; }
-static const double OVER = 35; // (m a part reaches past its place, at most: into the next square)
-static void index(Head& h) {
-  const double X = h.a * squares::SIDE_M, Z = h.c * squares::SIDE_M; const int N = GRID + 8; /* (four cells more on each side: what reaches over the edge) */ i32* n = 0; i32 all = 0; for (int pass = 0; pass < 2; pass++) {
-    if (!pass) { n = (i32*)halloc((N * N + 1) * 4); memset(n, 0, (N * N + 1) * 4); } else { i32 s = 0; for (int k = 0; k <= N * N; k++) { const i32 c = n[k]; n[k] = s; s += c; } all = s; h.grid = (i32*)halloc((N * N + 1 + all) * 4); memcpy(h.grid, n, (N * N + 1) * 4); }
-    for (int i = 0; i < h.n; i++) { const Place& p = h.pl()[i]; if (gone(p) || p.run == 2 || !(partOf(p).flags & (SOLID | BREAKS))) continue; const Foot f = footOf(poseOf(h, p), partOf(p)); auto cl = [&](double v) { return (int)clampd(fl(v / 10) + 4, 0, N - 1); };
-      for (int c = cl(f.z0 - Z); c <= cl(f.z1 - Z); c++) for (int a = cl(f.x0 - X); a <= cl(f.x1 - X); a++) if (pass) h.grid[N * N + 1 + n[c * N + a]++] = i; else n[c * N + a]++; } }
-  hfree(n);
-}
 // every solid or breaking part whose own box is over (x0 .. x1, z0 .. z1): f(head, place, part, pose); one over more than one 10 m is told once a cell
 template <class F> static void near(double x0, double z0, double x1, double z1, F f) {
   if (!has()) return; const int N = GRID + 8; for (double c = fl((z0 - OVER) / squares::SIDE_M); c * squares::SIDE_M < z1 + OVER; c++) for (double a = fl((x0 - OVER) / squares::SIDE_M); a * squares::SIDE_M < x1 + OVER; a++) {
-    Head* h = at((int)a, (int)c); if (!h || !h->n) continue; if (!h->grid) index(*h); const double X = a * squares::SIDE_M, Z = c * squares::SIDE_M; const int i0 = (int)hi(0, fl((x0 - X) / 10) + 4), i1 = (int)lo(N - 1, fl((x1 - X) / 10) + 4), j0 = (int)hi(0, fl((z0 - Z) / 10) + 4), j1 = (int)lo(N - 1, fl((z1 - Z) / 10) + 4);
+    Head* h = at((int)a, (int)c); if (!h || !h->grid) continue; const double X = a * squares::SIDE_M, Z = c * squares::SIDE_M; const int i0 = (int)hi(0, fl((x0 - X) / 10) + 4), i1 = (int)lo(N - 1, fl((x1 - X) / 10) + 4), j0 = (int)hi(0, fl((z0 - Z) / 10) + 4), j1 = (int)lo(N - 1, fl((z1 - Z) / 10) + 4);
     for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) for (i32 k = h->grid[j * N + i]; k < h->grid[j * N + i + 1]; k++) { Place& p = h->pl()[h->grid[N * N + 1 + k]]; if (!p.down) f(*h, p, partOf(p), poseOf(*h, p)); } }
 }
 struct Hit { double t, n[3]; Head* h; Place* p; };
