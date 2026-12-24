@@ -295,7 +295,7 @@ The game holds no shader text and no renderer state. It says what to draw in two
 - **`onBeforeRender` hooks and `LOD.update`.** Nothing runs them. A layer calls that work (nav lights, plane FX, bridge detail,
   `farLod`, `DetailLOD`) from its `update`.
 - **The sky.** Ported (P5a, `world.sky`, [notes](layers/notes/sky.md)): the fog, clear and envLite colours are the
-  real ones. Up high (space.js, from 5 km) the planet below the horizon is not drawn yet (the sky above it is).
+  real ones. Up high (space.js, from 5 km) the planet is in the dome.
 - **Globals** (sun, fog, sky light, exposure, envLite) are global slots, written once per frame by
   [`layers/frameGlobals.js`](layers/frameGlobals.js) (`frame.globals`, a layer with no drawables). A material reads them
   with `SG_GLOBALS` (`gfx/materials/CONVENTIONS.md` "Global slots"); do not pass frame-wide values per instance.

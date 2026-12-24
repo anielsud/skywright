@@ -41,6 +41,7 @@ namespace thinning {
 #pragma pop_macro("EX")
 #include "build/coats.h"
 #include "things.h"
+#include "waters.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -365,16 +366,13 @@ EX(hzSpanN) int hzSpanN(City* c) { return c->far->span.n; }
 EX(hzMake) void hzMake(City* c) { c->farMake(); }
 // ---- the air of a frame, and what reads it (air.h). anames: its numbers in and out, "name:how many"; airOut 0: the numbers made, 1: the white balance, 2: the records
 EX(anames) const char* anames() { return ANAMES; }
-EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); return a; }
+EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); static const double SKYS[29] = {0.55, 0.67, 0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.35, 0.7, 0.75, 0.69, 0.7, -0.15, -0.14, -0.135, 0.09, 0.085, 0.082, 0, 0, 0, 0.125, 0}; memcpy(a->in.ringA, SKYS, sizeof SKYS); return a; } // (the sky's curves till its table has been read: skies.h SkyTable)
 EX(airIn) double* airIn(Air* a) { return (double*)&a->in; }
 EX(airWb) double* airWb(Air* a) { return a->wb; }
 EX(airStep) int airStep(Air* a) { a->step(); return a->up; } // (0: the sky from the ground, 1: from high up, 2: and the land melting into the planet)
 EX(airBegin) void airBegin(Air* a) { a->t.clear(); }
 EX(airSlots) void airSlots(Air* a, int fresh) { if (fresh) a->told = 0; a->globals(); }
 EX(airTape) const u32* airTape(Air* a) { O[0] = a->t.n; O[1] = a->t.count; return a->t.w; }
-EX(lookNew) Look* lookNew(int mi, const Ent* e, int n, int own) { return newLook((u32)mi, e, n, own); }
-EX(lookOwn) float* lookOwn(Look* l) { return l->own; }
-EX(lookSend) void lookSend(Air* a, Look* l) { l->send(a->t, (const float*)&a->o); }
 
 // ---- the airport and what goes about round it, drawn (things.h). what: which; d: its thing's place, the area's middle and distance, the beacon's two colours; which: a rig's number, the rabbit's rows; across: how many a row
 EX(thingsNew) Things* thingsNew(int what, int which, int across, const double* d) {

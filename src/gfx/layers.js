@@ -106,7 +106,7 @@ export function warmFacts(globals) {
   if (W) {
     const lk = W.lightsK ?? 0, wx = W.W || {}, storm = (wx.dark || 0) > 0 || (wx.storm || 0) > 0; /* (lightning lights a stormy World again: both sides of every switch) */
     add('city', W.loc?.city); add('rock', W.detailU?.rockK?.value?.w > 0); add('reef', W.loc?.waterReef);
-    add('shore', W.shoreWater?.children?.some((o) => o.isMesh)); add('falls', W.falls?.falls?.length > 0); add('streams', W.streams);
+    add('shore', W.shoreWater); add('falls', W.falls?.falls?.length > 0); add('streams', W.streams);
     add('rockveg', (W.flora?.groups || []).some((g) => g?.rock)); add('crowd', W.crowd?.on);
     add('lamps', lk > 0.29 || storm); add('unlit', lk < 0.31 || storm); /* (street lamps: ROAD_U.rLamp = smoothstep(0.3, 0.55, lightsK), world.js applyLighting) */
     add('lights', W.night || (wx.dark || 0) > 0.5 || storm); /* (the night lights: W.lightsMat, the cars' lamps) */

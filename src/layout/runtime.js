@@ -30,7 +30,7 @@ import { STEP } from '../stepClock.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
-import { terrainMaterial, waterMaterial, FOG } from '../shaders.js';
+import { terrainMaterial, FOG } from '../shaders.js';
 import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
 import { lookKey, setLook } from '../matLook.js';
@@ -124,7 +124,7 @@ export class Layout {
     // kern/stream.h); byNum: a chunk by its number there. The shaders' copy of what is covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
     this.U = { layBits: { value: new Uint32Array(WIN_U) }, layWin: { value: new THREE.Vector4(0, 0, S, 0) } }; /* (layWin: the window's corner (m), a chunk's size, WIN; 0 wide until the first chunk's drawn) */
-    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.waterVer = 0; this.rblocks = new Map(); this.rdirty = new Set(); this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
+    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.wet = new Map(); this.waterVer = 0; this.rblocks = new Map(); this.rdirty = new Set(); this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
     this.wallsOn = !(typeof location !== 'undefined' && /[?&]laywalls=0\b/.test(location.search || '')); /* (false: no retaining walls drawn or felt (?laywalls=0, to compare shots)) */
     this.place = !(typeof location !== 'undefined' && /[?&]layplace=0\b/.test(location.search || '')); // (false: what stands on the roads placed as before this (?layplace=0, to compare shots))
   }
@@ -143,14 +143,6 @@ export class Layout {
     for (const m of mats) {
       if (!m || m.userData.layoutClip) continue; m.userData.layoutClip = true;
       setLook(m, lookKey(m) + '|layout3', [U], {}, m.look);
-    }
-  }
-  // today's water materials (World.buildWater: ShaderMaterials, their world position vW): not drawn inside an active chunk
-  clipWater(...mats) {
-    const U = this.U;
-    for (const m of mats) {
-      if (!m || m.userData.layoutClip) continue; m.userData.layoutClip = true;
-      setLook(m, lookKey(m) + '|layoutWater2', [U], {}, m.look);
     }
   }
   // maps: the terrain's (World.terrainMaps) for the ground's material
@@ -175,22 +167,11 @@ export class Layout {
     const stone = REGION[loc.id] === 'ch', wt = loader.load('tex/roads/sidewalk_d.jpg'); wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.colorSpace = THREE.SRGBColorSpace; if (stone) wt.repeat.set(2, 2);
     this.mats.wall = new THREE.MeshStandardMaterial({ map: wt, color: stone ? 0xf2ece2 : 0xffffff, roughness: 0.92 }); /* (the texture is the colour: a tint under it as well left the wall's albedo about 0.1, near black in shade) */
     this.matList = [this.mats.ground, this.mats.alley, this.mats.gravel, this.mats.pavers, this.mats.ballast];
-    // the water: today's plane and shore mesh (World.buildWater) don't draw inside an active chunk, whose own water is its
-    // surface's part under the water level (water()), so the shore is the layout's ground's, not today's carved grid's
-    this.waterReady();
     // every material an empty stand-in (as roads.js's), so its shaders compile in the flight's warm-up, before any chunk
     // is drawn: the shadow ones too of those that cast one (a deck's, show; a retaining wall's, walls), drawn in the
     // warm-up's first frame (main.js warmShaders)
     /* (New mode, #642 P3: no stand-ins; the core draws the layout, src/gfx/layers/layout.js) */
     this.ensurePool();
-  }
-  // the water (once the World's is built: World.buildWater runs after buildTerrain, which starts the layout; until #358 it was
-  // never hooked up, so today's plane drew through every chunk where the layout's ground lay under the water level, a dry
-  // cutting filled to it, and the layout's own water (water()) was never drawn): today's plane and shore mesh not drawn
-  // inside an active chunk, the layout's water material, and its warm-up stand-in
-  waterReady() {
-    const w = this.w; if (!this.mats || this.mats.water || !w.waterMat) return;
-    this.clipWater(w.waterMat, ...(w.shoreWater?.children || []).map((o) => o.material)); this.mats.water = waterMaterial({ U: w.waterMat.userData.U, shore: true, vdepth: true, lite: w.waterMat.userData.lite });
   }
   // the meshing workers (once: early, or start)
   ensurePool() {
@@ -346,7 +327,7 @@ export class Layout {
   /* a block's coarse surfaces, in one mesh: a group (a draw) per material for all of them, not per chunk (made again when one
      comes, goes or turns fine: update) */
   blockMesh(B) {
-    if (B.water) { this.group.remove(B.water); B.water.geometry.dispose(); B.water = null; this.waterVer++; }
+    if (this.wet.delete('block ' + B.k)) this.waterVer++;
     for (const c of B.cs) this.dropWater(c);
     const ss = [...B.cs].map((c) => c.d.coarse.surf); if (!ss.length) { for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } this.blocks.delete(B.k); this.sink?.block(B); return; }
     this.blockWater(B);
@@ -359,16 +340,10 @@ export class Layout {
       const m = new THREE.Mesh(catParts(W), this.mats.wall); m.castShadow = m.receiveShadow = true; m.name = 'layout block ' + B.k + ' walls'; this.group.add(m); B.ms.push(m); for (const c of ws) c.walls.visible = false; }
     else for (const c of ws) c.walls.visible = true;
   }
-  /* a block's coarse water, in one mesh too (one draw, not one per chunk: the chunks' arrays laid end to end, each one's indices past the ones before) */
-  blockWater(B) {
-    const ws = [...B.cs].map((c) => c.d.coarse.water).filter(Boolean); if (!ws.length || !this.mats.water) return;
-    let n = 0; for (const w of ws) n += w.dep.length;
-    const P = new Float32Array(n * 3), D = new Float32Array(n); let o = 0; for (const w of ws) { P.set(w.pos, o * 3); D.set(w.dep, o); o += w.dep.length; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aDepth', new THREE.BufferAttribute(D, 1)); g.setIndex(new THREE.BufferAttribute(catIndex(ws.map((w) => [w.idx, w.dep.length])), 1)); sphereOver(g, ws.map((w) => w.pos));
-    const wm = new THREE.Mesh(g, this.mats.water); wm.name = 'layout water block ' + B.k; this.group.add(wm); B.water = wm; this.waterVer++;
-  }
-  /* a chunk's own (fine) water let go; waterVer: the water's draw side (src/gfx/layers/water.js) takes up what came and went in the same frame */
-  dropWater(c) { if (!c.mesh?.children.length) return; for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear(); this.waterVer++; }
+  /* the water of what is drawn (the ground's part under the water level; the sea is left out of a drawn chunk): a fine chunk's own by its key, a block's coarse chunks' together. waterVer:
+     something came or went (gfx/layers/water.js takes it up in the same frame) */
+  blockWater(B) { const parts = [...B.cs].map((c) => c.d.coarse.water).filter(Boolean); if (parts.length) { this.wet.set('block ' + B.k, { parts, cliff: false }); this.waterVer++; } }
+  dropWater(c) { if (this.wet.delete(c.k)) this.waterVer++; }
   show(c, level) {
     const d = c.d?.[level]; if (!d) return;
     /* (New mode in flight, #642 readiness 2: held by the core's draw side until what it draws there is drawable, the block
@@ -378,7 +353,6 @@ export class Layout {
        view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine;
        a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
     if (!this.sk.drawn(c.n)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c); else this.markDrawn(c, level); }
-    if (!c.mesh) c.mesh = new Place('layout ' + c.L.ix + ',' + c.L.iz); const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
     if (level !== 'coarse') this.dropWater(c); /* (turning coarse, its fine water stays till its block's has it: blockMesh. The sea is cut out under the chunk all the while) */
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
     // (draw.js drawBuffers, in the worker: the main thread only wraps its arrays)
@@ -388,7 +362,7 @@ export class Layout {
     else { if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk);
       if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */
     }
-    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = new THREE.Mesh(wg, this.mats.water); wm.name = 'layout water'; c.mesh.add(wm); this.waterVer++; }
+    if (d.water && level !== 'coarse') { this.wet.set(c.k, { parts: [d.water], cliff: !!c.cliff }); this.waterVer++; } /* (a coarse chunk's goes into its block's: blockWater) */
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
     this.sk.E.stShow(this.sk.p, c.n, level === 'fine' ? FINE : COARSE, this.fades && !this.eager() && !STEP.on ? 1 : 0);
@@ -499,7 +473,7 @@ export class Layout {
     const was = this.sk.drawn(c.n); if (this.byNum[c.n] === c) { this.sk.E.stDrop(this.sk.p, c.n); this.byNum[c.n] = null; }
     this.done = this.done.filter((r) => r.id !== c.k);
     if (c.railArr) { this.railsDirty(c); this.nearRails(c, true); }
-    this.dropWater(c); c.mesh?.removeFromParent();
+    this.dropWater(c);
     { const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK); if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk); }
     if (c.walls) { c.walls.geometry.dispose(); this.group.remove(c.walls); }
     this.sink?.drop(c);
@@ -648,7 +622,7 @@ export class Layout {
         if (d < bd || (d === bd && best && o < bo)) { bd = d; bo = o; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
     return best;
   }
-  dispose() { this.gone = true; this.byNum.fill(null); this.sk.free(); /* (what still comes in finds nothing of it) */ if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : []), ...(c.railNear || [])]) o.geometry.dispose(); for (const B of this.blocks.values()) { B.water?.geometry.dispose(); for (const m of B.ms || []) m.geometry.dispose(); } for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
+  dispose() { this.gone = true; this.byNum.fill(null); this.sk.free(); /* (what still comes in finds nothing of it) */ if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.walls ? [c.walls] : []), ...(c.railNear || [])]) o.geometry.dispose(); for (const B of this.blocks.values()) for (const m of B.ms || []) m.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the

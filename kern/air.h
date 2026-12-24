@@ -8,7 +8,7 @@
 #include "record.h"
 #include "fmath.h"
 namespace game {
-// (in: ring*: the sky's colour near the horizon by direction, sky.js fitRing; sp*: the haze over the ground from high up, fitGround;
+// (in: ring*: the sky's colour near the horizon by direction, skies.h SkyTable.rows; sp*: the haze over the ground from high up, down;
 // lean, look, shade, hdr, tone*: quality.js; after `eye`: what changes with the camera or the clock)
 #define AIR_IN(X) X(fogCol, 3) X(fogNear, 1) X(fogFar, 1) X(fogOn, 1) X(lite, 1) X(liteOn, 1) X(skyMix, 1) X(ext, 3) X(fogEnd, 1) X(glow, 3) X(fogSunDir, 3) X(falloff, 1) X(base, 1) X(dens, 1) X(high, 1) \
   X(ringA, 3) X(ringB, 3) X(ringK, 3) X(ringP, 3) X(ringZ, 3) X(spA, 3) X(spB, 3) X(spK, 3) X(spP, 3) X(spTau, 1) X(spAlt, 1) \

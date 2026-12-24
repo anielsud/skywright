@@ -3,15 +3,11 @@
 // the face walked up to its lip and down to its foot (the place's own heights, so the fall meets the wall the game draws),
 // and pushed out from the wall until the whole ribbon clears it (a free fall leaves the lip and curves out).
 // Two draws for all of them, whatever the number: the ribbons (one instanced strip, turned round its own vertical axis
-// to face the camera, so it never goes edge-on) and the mist (camera-facing puffs). The water is all arithmetic: streaks
-// of value noise scrolling down at the fall's speed, thinning into spray lower down; no textures, no branches on a
-// switch, the fog as every material has it (MeshBasicMaterial's chunks). Both programs compiled at load with the World.
-import * as THREE from 'three';
+// to face the camera, so it never goes edge-on) and the mist (camera-facing puffs), by kern/waters.h Falls with gfx/materials/fall_low.mat: the water is all
+// arithmetic, streaks of value noise scrolling down at the fall's speed, thinning into spray lower down; no textures.
 import { Place } from './place.js';
-import { FOG } from './shaders.js';
 import { toLocal } from './realworld.js';
 import { placeLook } from './placeLook.js';
-import { setLook } from './matLook.js';
 
 const SEG = 24; // (rows of a ribbon: 25 x 2 vertices, 48 triangles a fall)
 
@@ -64,32 +60,12 @@ export class Waterfalls {
       this.falls.push({ name: f.name, top: s.top, foot: s.foot, dir: s.dir, w: W, drop });
     }
     this.group = new Place('waterfalls'); w.group.add(this.group);
-    const n = Math.max(1, this.falls.length);
-    const g = new THREE.BufferGeometry(); g.setIndex(I); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aWf', new THREE.Float32BufferAttribute(A, 4));
-    this.light = new THREE.Color(1, 1, 1);
-    const ribbon = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true });
-    setLook(ribbon, 'waterfall1', [{ uTime: FOG.uTime }]);
-    ribbon.forceSinglePass = true; // (both faces in one draw: the water has no back to sort)
-    g.computeBoundingSphere(); this.ribbon = new THREE.Mesh(g, ribbon); this.ribbon.renderOrder = 2; this.group.add(this.ribbon);
+    this.pos = new Float32Array(P); this.along = new Float32Array(A); this.index = Uint32Array.from(I); // (along: which edge, 0 the lip to 1 the foot, a number of its own, the drop)
     // mist: 3 puffs a fall round its foot, camera-facing quads
-    const q = new THREE.InstancedBufferGeometry(); q.setIndex([0, 1, 2, 0, 2, 3]); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
-    const M = new Float32Array(n * 3 * 4);
+    const M = (this.puffs = new Float32Array(this.falls.length * 12));
     this.falls.forEach((f, i) => { const R = Math.min(90, 18 + f.drop * 0.12); for (let k = 0; k < 3; k++) { const a = i * 2.1 + k * 2.09, o = R * 0.35; M.set([f.foot[0] + Math.cos(a) * o + f.dir[0] * R * 0.2, f.foot[1] + R * (0.35 + 0.2 * k), f.foot[2] + Math.sin(a) * o + f.dir[1] * R * 0.2, R * (1 - 0.15 * k) + k * 0.001], (i * 3 + k) * 4); } });
-    q.setAttribute('aPuff', new THREE.InstancedBufferAttribute(M, 4)); q.instanceCount = this.falls.length * 3;
-    const mist = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: true });
-    setLook(mist, 'waterfallMist1', [{ uTime: FOG.uTime }]);
-    this.mist = new THREE.Mesh(q, mist); this.mist.frustumCulled = false; this.mist.renderOrder = 3; this.group.add(this.mist);
-    this.ribbon.visible = this.mist.visible = this.falls.length > 0;
   }
-  // the water's brightness from the light it's in (unlit materials): w's sun and sky
-  update(w) {
-    const s = w.sun, hm = w.hemi; if (!s || !hm) return;
-    const L = 0.2126, G = 0.7152, Bl = 0.0722;
-    const sky = (hm.color.r * L + hm.color.g * G + hm.color.b * Bl) * hm.intensity, sun = (s.color.r * L + s.color.g * G + s.color.b * Bl) * s.intensity * Math.max(w.sunDir?.y ?? 1, 0);
-    const k = Math.min(1, Math.max(0.05, (sky * 1.5 + sun) / 4.5));
-    for (const m of [this.ribbon.material, this.mist.material]) m.color.setRGB(0.88 * k, 0.92 * k, 0.96 * k);
-  }
-  dispose() { this.ribbon.geometry.dispose(); this.mist.geometry.dispose(); this.ribbon.material.dispose(); this.mist.material.dispose(); this.group.removeFromParent(); }
+  dispose() { this.group.removeFromParent(); }
 }
 
 // the World's waterfalls for its place, or null

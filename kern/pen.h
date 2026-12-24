@@ -29,7 +29,7 @@ struct Box { float c[3], h[3]; }; // (centre, half size)
 static inline Box boxOf(const float* lo_hi) { Box b; for (int k = 0; k < 3; k++) { b.c[k] = (lo_hi[k] + lo_hi[k + 3]) / 2; b.h[k] = (lo_hi[k + 3] - lo_hi[k]) / 2; } return b; }
 // samplers: how a texture is read (the bits as skygfx.h has them; aniso: its log2)
 enum { NEAREST = 0, LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; static constexpr u32 aniso(int log2) { return (u32)log2 << 10; }
-enum { RGBA8 = 1, SRGBA8 = 2, RGBA16F = 3, RGBA32F = 4, DEPTH24 = 9 }; enum { ON_TARGET = 1 };
+enum { RGBA8 = 1, SRGBA8 = 2, RGBA16F = 3, RGBA32F = 4, R8 = 5, DEPTH24 = 9, R16F = 10 }; enum { ON_TARGET = 1 };
 enum { CULL = 1, CAST = 2, HIDDEN = 8 };
 enum { IN_VIEW = 1, NEAR_FIRST = 2, WITHIN_FAR = 4 }; // (a drawable's box: Kit::box)
 enum { P_CULL = 1, P_FAR = 2, WITHIN = 4, BEYOND = 8, P_LEVELS = 16 }; // (its pieces: Kit::parts. WITHIN, BEYOND: drawn only this near, or only further off)

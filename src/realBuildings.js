@@ -14,7 +14,6 @@ import { roadIndex, WORK, workSince } from './setback.js';
 import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
 import { FACADE_CUT } from './cityBuild.js';
-import { waterMaterial } from './shaders.js';
 import { freeOnUpload } from './gpuFree.js';
 import { waveNormals } from './waves.js';
 import { RoadJobs, geoOf } from './roadJobs.js';
@@ -157,7 +156,7 @@ export class RealScenery {
   // ---------------- lakes above the World's water level: flat water at their own level ----------------
   // (the valley lakes at the World's level are its water.) Drawn with the World's water (#600: Central Park's Lake, Pond,
   // Turtle Pond and Harlem Meer were a flat MeshStandardMaterial, a mirror of a blank environment: opaque blue beside
-  // the rivers' ripples and sky): the baked layout's water material (waterMaterial vdepth + shore: the depth under each
+  // the rivers' ripples and sky): the baked layout's water's program (water_low_vdepth: the depth under each
   // vertex given, no depth map, so any level works), the same program as the harbour's (no new one) with the sun, sky,
   // fog and time uniforms shared; Low its lite form (#480/#548) as the rivers. A city's ponds get their own colours
   // (silty olive water over a mud bed, no surf: separate uniform values, same program). Interior points every LAKE_STEP
@@ -165,16 +164,9 @@ export class RealScenery {
   buildLakes(list) {
     const W = this.w, L = lakesK(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS) || lakesJS(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS), n = L.P.length / 2;
     if (!L.index.length) return;
-    const pos = new Float32Array(n * 3), dep = new Float32Array(n), g = new THREE.BufferGeometry();
+    const pos = new Float32Array(n * 3), dep = new Float32Array(n);
     list.forEach(([lvl], l) => { for (let k = L.at[l]; k < L.at[l + 1]; k++) { const x = L.P[k * 2], z = L.P[k * 2 + 1]; pos[k * 3] = x; pos[k * 3 + 1] = lvl + 0.05; pos[k * 3 + 2] = z; dep[k] = Math.max(0, lvl - W.heightAt(x, z)) * LAKE_MURK; } });
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(n > 65535 ? L.index : Uint16Array.from(L.index), 1));
-    const wm = W.waterMat;
-    if (!wm) { g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1f4a52, roughness: 0.06, metalness: 0.1, envMapIntensity: 1 })); m.receiveShadow = true; this.group.add(m); return; } // (no World water: as before)
-    g.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1)); g.computeBoundingSphere();
-    const U = wm.userData.U, pal = W.loc.city ? POND : null;
-    const U2 = pal ? { ...U, deepCol: { value: new THREE.Color(pal.deep) }, shallowCol: { value: new THREE.Color(pal.shallow) }, sandCol: { value: new THREE.Color(pal.sand) }, foamAmt: { value: pal.foam } } : U;
-    const mat = !pal && W.layout?.mats?.water ? W.layout.mats.water : waterMaterial({ U: U2, shore: true, vdepth: true, lite: wm.userData.lite });
-    const m = new THREE.Mesh(g, mat); m.name = 'lakes'; this.lakes = m; this.group.add(m);
+    this.lakes = { parts: [{ pos, dep, idx: L.index }], pond: W.loc.city ? { deep: new THREE.Color(POND.deep), shallow: new THREE.Color(POND.shallow), sand: new THREE.Color(POND.sand), foam: POND.foam } : null }; // (gfx/layers/water.js)
   }
 
   // ---------------- rivers above the World's water level (the Colorado): a ribbon on the baked downhill surface ----------------

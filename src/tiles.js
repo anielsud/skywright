@@ -148,7 +148,7 @@ export class TerrainTiles {
   // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
   depthNote(i, j) { const T = this.size; (this.depthDirty ||= []).push([i * T - 1, j * T - 1, (i + 1) * T + 1, (j + 1) * T + 1]); } // (a tile's square, a metre round it)
   *updateWaterDepth(cam) {
-    const W = this.w, U = W.waterMat?.userData.U; if (!U) return;
+    const W = this.w, U = W.waterU; if (!U) return;
     const R = 512, span = this.size * 8.6, tx = span / R, // ~92 m texels: about the core's own water-depth spacing, so shorelines match across the edge
       // (the origin on whole texels, ~2 km steps. Made again whenever a tile is built or dropped: the texels still in the
       // map and outside the tiles that changed since are kept, only the rest sampled: a tile's ~3.6k, not all 262k, #469)

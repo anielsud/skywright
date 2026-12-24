@@ -23,7 +23,7 @@ export class FarField {
     this.mask = new THREE.DataTexture(this.maskData, this.M, this.M, THREE.RedFormat, THREE.UnsignedByteType);
     this.mask.magFilter = this.mask.minFilter = THREE.NearestFilter; this.mask.needsUpdate = true;
     // shared with the water, which skips cells that are dry land all over
-    const wU = world.waterMat.userData.U;
+    const wU = world.waterU;
     this.U = { farMask: wU.farMask, farMaskOrigin: wU.farMaskOrigin, farMaskSize: wU.farMaskSize, farCell: wU.farCell };
     this.U.farMask.value = this.mask; this.U.farMaskSize.value = this.M; this.U.farCell.value = this.T;
     this.sec = null;

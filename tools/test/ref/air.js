@@ -1,12 +1,16 @@
 // The JavaScript kern/air.h was ported from: shaders.js setLiteFog (World.update), layers/skyTone.js, frameGlobals.js, liteFog.js
 // and sky.js's values of a frame. As they were, but that the haze's sums are kept here (HZ), not in shaders.js FOG.
 import * as THREE from 'three';
-import { FOG, FOG_RING, LITE_SPACE, LEAN_U } from '../../../src/shaders.js';
+import { FOG, LEAN_U } from '../../../src/shaders.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK } from '../../../src/gfx/quality.js';
 import { MOON_U } from '../../../src/moon.js';
 import { PLANET } from '../../../src/sky.js';
 import { SLOT } from '../../../src/gfx/layers/frameGlobals.js';
 
+// the sky's colour near the horizon by direction and the haze over the ground from high up, as sky.js fitted them (sky/atmosphere.js): shaders.js FOG_RING, LITE_SPACE as they were
+export const FOG_RING = { a: new THREE.Color(0.55, 0.67, 0.82), b: new THREE.Color(0, 0, 0), k: new THREE.Color(0, 0, 0), p: new THREE.Color(0, 0, 0), z: new THREE.Color(0.2, 0.35, 0.7) };
+export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125, alt: 0 };
+export const seaClock = () => FOG.uTime.value;
 const V = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
 export const HZ = { fogLA: V(), fogLB: V(), fogLC: V(), fogLP: V(), fogLZ: V(), fogLExt: V(1, 1, 1), fogLGlow: V(), fogLSunH: { value: new THREE.Vector2(1, 0) }, fogLE0: { value: 1 }, fogLF: { value: new THREE.Vector2(0, 0.818) }, fogLH: { value: new THREE.Vector4(1 / 900, 0, 0.00008, 0.3) } };
 export function setLiteFog(fogColor, camY) {
