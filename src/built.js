@@ -37,13 +37,14 @@ const LOT = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], 
 const SOLO = { FLAME: 1, CORE: 2, BULB: 3, DISC: 4, LIVE: 5, HUD: 6 }, ACROSS = 256; // (drawn.h SOLO_*; the layer's rows to a line of the table: PER_ROW)
 export { SOLO };
 const gone = new FinalizationRegistry(({ S, V }) => S.end(V)), _m = new THREE.Matrix4();
-const list = (S, V, what) => { const { n, z, b } = S.see(V, what), I = new Int32Array(b); return { n, w: z / 4, I, row: (k) => I.subarray((k * z) / 4, ((k + 1) * z) / 4) }; };
+const rowsOf = ({ n, z, b }) => { const I = new Int32Array(b); return { n, w: z / 4, I, row: (k) => I.subarray((k * z) / 4, ((k + 1) * z) / 4) }; }, list = (S, V, what) => rowsOf(S.see(V, what));
 
 // the table of one that stands still (Craft's own is the same to whoever draws it)
 class Still {
   constructor(S, V, n) { this.S = S; this.V = V; this.across = Math.max(1, Math.min(ACROSS, n)); this.floats = this.across * 16 * Math.ceil(Math.max(1, n) / this.across); this.write(); }
   write(far = false) { const E = this.S.E; E.areset(); const p = E.vehicleStill(this.V, this.across, this.floats, far ? 1 : 0) >>> 0; this.T = new Float32Array(E.memory.buffer, p, this.floats).slice(); this.changed = 1; }
   table() { this.changed = 0; return this.T; }
+  put() {} row() {} again() {}
   near(on) { this.write(!on); } step() {} settle() {} end() {}
   at(k, m) { const E = this.S.E; E.areset(); const n = E.aalloc(8) >>> 0, N = E.vehicleSee(this.V, 0, n) >>> 0, f = new Float64Array(E.memory.buffer, N + k * E.vehicleSizes(0) + 80, 16); m.fromArray(f); return true; }
 }
@@ -53,30 +54,53 @@ export class Built {
   // err: how far its outside may be moved to save triangles; heat: sonic.js's glow, laid over all its lit paints; ac: whose numbers it flies by (none: it stands still)
   constructor(design, { detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null } = {}) {
     const S = (this.shop = shop()), V = (this.V = S.build(design.parts, { livery: LIVERIES[design.livery] ? design.livery : '', detail, quick, full })); gone.register(this, { S, V }, this); this.design = design; this.heat = heat; this.mats = new Map(); this.held = [];
-    const root = (this.root = new THREE.Group()); root.name = 'F.ac.root'; root.userData.built = this;
+    this.hurt = new Map(); this.sore = new Set(); this.off = new Map(); const root = (this.root = new THREE.Group()); root.name = 'F.ac.root'; root.userData.built = this;
     this.panels = S.glass(V); this.crew = crew && full ? S.crew(V) : []; if (lit) for (const { mesh, L, S: Q, Lm } of S.light(V, this.crew)) applyCabin(mesh, L, Q, Lm);
     for (const c of this.crew) { c.rig = c.root.userData.crewRig; Object.assign(c.rig, { role: c.role, kind: c.kind, ctl: c.ctl, part: c.part, seat: c.seat }); c.root.matrixAutoUpdate = false; root.add(c.root); }
     S.draw(V, { err, fittings }); this.gather(); { const b = S.box(V); this.box = b; this.radius = b.isEmpty() ? 2 : b.getSize(new THREE.Vector3()).length() / 2; } this.aboard = full ? new Aboard(this, this.radius) : null; if (this.aboard) root.add(this.aboard); this.fly(ac);
   }
   // what moves it: a vehicle's numbers, or nothing
   fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.batch.rows)) }) : new Still(this.shop, this.V, this.batch.rows); this.place(); }
-  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), key = k; m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
+  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = new Int32Array(E.memory.buffer, (E.paintAt(k) >>> 0) + 192, 32)[24] & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
   geometry(a, at, nv, ni, w, ix, names) { // (a: where each list is)
     const E = this.shop.E, g = new THREE.BufferGeometry(); names.forEach(([n, z, t], k) => { const p = a[at + k] >>> 0; if (p) g.setAttribute(n, new Lent(E, TYPES[t], p, nv * z, z, t > 0, this)); });
     if (ix) g.setIndex(new Lent(E, w === 2 ? Uint16Array : Uint32Array, ix >>> 0, ni, 1, false, this)); return g;
   }
   // what it's drawn from, as the layer and the page have it
   gather() {
-    const S = this.shop, V = this.V, G = list(S, V, 3), W = list(S, V, 4), R = list(S, V, 5), O = list(S, V, 6), N = S.see(V, 0), NI = new Int32Array(N.b), ND = new Float64Array(N.b), H = list(S, V, 1), at = new Float64Array(W.n * 16);
-    for (let r = 0; r < W.n; r++) { const [node, flip] = W.row(r), o = (node * N.z) / 8 + 10; for (let k = 0; k < 16; k++) at[r * 16 + k] = flip && k < 3 ? -ND[o + k] : ND[o + k]; }
-    const batches = Array.from({ length: G.n }, (_, g) => { const L = G.row(g), [paint, , fold, first, n, nv, ni, w] = L, runs = Array.from({ length: n }, (_, k) => { const [row, vs, vc, is, ic] = R.row(first + k); return { id: row, part: row, vs, vc, is, ic }; });
-      return { material: this.material(paint), geometry: this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), ranges: () => runs, at, mask: 1, fold: fold ? { part: fold - 1, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6) } : null }; });
-    this.batch = { batches, entries: [], rows: W.n }; this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
+    const S = this.shop, V = this.V, G = list(S, V, 3), W = list(S, V, 4), R = list(S, V, 5), O = list(S, V, 6), N = S.see(V, 0), NI = new Int32Array(N.b), ND = new Float64Array(N.b), H = list(S, V, 1), at = new Float64Array(W.n * 32);
+    for (let r = 0; r < W.n; r++) { const [node, flip] = W.row(r), o = (node * N.z) / 8 + 10; for (let k = 0; k < 16; k++) at[r * 16 + k] = at[(r + W.n) * 16 + k] = flip && k < 3 ? -ND[o + k] : ND[o + k]; }
+    this.rows = Array.from({ length: W.n }, (_, r) => NI[(W.row(r)[0] * N.z) / 4 + 53]); /* (whose each is) */
+    this.at = at; const batches = this.lots(G, R);
+    this.batch = { batches, entries: [], rows: W.n * 2 }; this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
     this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = { node, what, part, live, seen: true, near: (NI[b + 6] & 8) !== 0, stored: s[13] };
       if (what === SOLO.HUD) { const E = S.E; E.areset(); const B = new Float64Array(E.memory.buffer, E.hudBoxes(V, node) >>> 0, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.hook = null; q.mesh = collimatedHud({ hook: (f) => { q.hook = f; } }, this.root, g, { occluders: boxes }); }
       else { const m = this.material(paint); q.mesh = new THREE.Mesh(g, m); if (NI[b + 7]) q.mesh.renderOrder = NI[b + 7]; if (what === SOLO.DISC) { q.mesh.material = m.clone(); copyLook(q.mesh.material, m); q.mesh.userData.isDisc = true; this.held.push(q.mesh.material); } this.root.add(q.mesh); }
       q.mesh.matrixAutoUpdate = false; q.mesh.frustumCulled = false; return q; });
   }
+  // lots G and their runs R as batches; up: how much further down the table their rows are
+  lots(G, R, up = 0) {
+    return Array.from({ length: G.n }, (_, g) => { const L = G.row(g), [paint, , fold, first, n, nv, ni, w] = L, runs = Array.from({ length: n }, (_, k) => { const [row, vs, vc, is, ic] = R.row(first + k); return { id: row + up, part: row + up, vs, vc, is, ic }; });
+      return { material: this.material(paint), geometry: this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), ranges: () => runs, at: this.at, mask: 1, fold: fold ? { part: fold - 1, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6) } : null }; });
+  }
+  // ---------- hurt ----------
+  // (a part knocked about or burnt is drawn from lists of its own: its rows of the table go out and the same again, further down, come on)
+  // a knock at a point, which way, in the vehicle's own space -> whether it reached anything of the part's
+  dent(part, at, way, amount) { if (!this.shop.dent(this.V, part, at, way, amount)) return false; this.sore.add(part); return true; }
+  scorch(part) { this.shop.scorch(this.V, part); this.sore.add(part); }
+  // the knocked ones' lists made again, `most` of them (a frame's: a crash knocks many at once, over and over)
+  again(most = 2) {
+    for (const k of this.sore) { if (most-- <= 0) break; this.sore.delete(k); const { G, R } = this.shop.hurt(this.V, k), n = this.rows.length, was = this.hurt.get(k); this.hurt.set(k, this.lots(rowsOf(G), rowsOf(R), n)); if (!was) this.rows.forEach((p, r) => { if (p === k) { this.craft.row(r, false); this.craft.row(r + n, true); } }); this.craft.again(); }
+  }
+  // a part as good as new, and back where it was
+  mend(part) {
+    const n = this.rows.length; this.sore.delete(part); this.shop.mend(this.V, part); if (this.hurt.delete(part)) this.rows.forEach((p, r) => { if (p === part) { this.craft.row(r, true); this.craft.row(r + n, false); } });
+    if (this.off.delete(part)) this.craft.put(this.tops[part], null);
+  }
+  // parts broken off, lying in group g (Debris: a child of the scene): where each is on it, kept
+  apart(parts, g) { const G = _m.copy(g.matrixWorld).invert().multiply(this.root.matrixWorld).clone(); for (const k of parts) { const m = new THREE.Matrix4(); this.craft.at(this.tops[k], m); this.off.set(k, { g, m: m.premultiply(G) }); } this.lie(); }
+  // where they lie now, once the vehicle and they have moved
+  lie() { if (!this.off.size) return; this.root.updateMatrixWorld(true); const B = this.root.matrixWorld.clone().invert(), M = new THREE.Matrix4(); for (const [k, { g, m }] of this.off) { g.updateMatrixWorld(true); this.craft.put(this.tops[k], M.multiplyMatrices(B, g.matrixWorld).multiply(m), true); } this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
   // its loose pieces and its people put where the tree has them now
   place() {
     const C = this.craft; for (const q of this.solos) { const on = C.at(q.node, q.mesh.matrix); q.mesh.visible = on && q.seen; if (q.scale) q.mesh.matrix.scale(q.scale); q.mesh.matrixWorldNeedsUpdate = true; } for (const c of this.crew) { c.root.visible = C.at(c.node, c.root.matrix) && !c.hidden; c.root.matrixWorldNeedsUpdate = true; }
@@ -84,7 +108,7 @@ export class Built {
   // a frame on, its numbers moved (Aircraft.updateVisuals, the hangar's control check): what turns, turned; folding legs cut off at the skin
   step(dt) {
     const C = this.craft; C.step(dt); if (C.discs) C.discs.forEach((_, i) => { const [part, clear] = C.disc(i); for (const q of this.solos) if (q.what === SOLO.DISC && q.part === part) q.mesh.material.opacity = clear; }); this.place(); this.root.updateMatrixWorld(true);
-    for (const b of this.batch.batches) if (b.fold) { const down = !C.ac || C.ac.gearT > 0.999; C.at(this.tops[b.fold.part], _m); _m.premultiply(this.root.matrixWorld); b.fold.plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0).transformDirection(_m), new THREE.Vector3(0, -0.03, 0).applyMatrix4(_m)); if (down) b.fold.plane.constant = 1e6; } // (fully down: no cut)
+    for (const b of [...this.batch.batches, ...[...this.hurt.values()].flat()]) if (b.fold) { const down = !C.ac || C.ac.gearT > 0.999; if (this.off.has(b.fold.part)) { b.fold.plane.constant = 1e6; continue; } C.at(this.tops[b.fold.part], _m); _m.premultiply(this.root.matrixWorld); b.fold.plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0).transformDirection(_m), new THREE.Vector3(0, -0.03, 0).applyMatrix4(_m)); if (down) b.fold.plane.constant = 1e6; } // (fully down: no cut)
   }
   // what a ray in the world meets of it first, its people too: { point, normal (the world's), part }
   meets(ray) {

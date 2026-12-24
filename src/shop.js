@@ -85,5 +85,10 @@ export class Shop {
   box(V, part = -1) { const E = this.E; E.areset(); const p = E.vehicleBox(V, part) >>> 0, b = new Float64Array(E.memory.buffer, p, 6); return new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])); }
   soup(V, c = null, R = -1) { const E = this.E; E.areset(); const q = E.vehicleSoup(V, put(E, Float64Array.of(...(c || [0, 0, 0]))), R) >>> 0, [n, p, how, node] = new Uint32Array(E.memory.buffer, q, 4), b = E.memory.buffer; return { n, p: new Float32Array(b, p, n * 9), how: new Uint8Array(b, how, n), node: new Int32Array(b, node, n) }; }
   ray(V, o, d) { const E = this.E; E.areset(); const q = E.vehicleRay(V, put(E, Float64Array.of(...o)), put(E, Float64Array.of(...d))) >>> 0, f = new Float64Array(E.memory.buffer, q, 8), [node, part] = new Int32Array(E.memory.buffer, q + 8, 2); return node < 0 ? null : { t: f[0], node, part, point: new THREE.Vector3(f[2], f[3], f[4]), normal: new THREE.Vector3(f[5], f[6], f[7]) }; }
+  // a knock on a part, at (a Vector3) and which way in the vehicle's space -> whether it reached anything; its paint burnt; what it's drawn from since (a list as see() has it: lots, runs); as new again
+  dent(V, part, at, way, amount) { const E = this.E; E.areset(); return E.vehicleDent(V, part, put(E, Float64Array.of(at.x, at.y, at.z, way.x, way.y, way.z)), amount, (Math.random() * 4294967296) >>> 0) > 0; }
+  scorch(V, part) { this.E.vehicleScorch(V, part); }
+  hurt(V, part, fittings = true) { const E = this.E; E.areset(); const q = E.vehicleHurt(V, part, fittings ? 1 : 0) >>> 0, b = E.memory.buffer, [G, R, n, runs] = new Uint32Array(b, q, 4), of = (p, k, z) => ({ n: k, z, b: b.slice(p, p + k * z) }); return { G: of(G, n, E.vehicleSizes(3)), R: of(R, runs, E.vehicleSizes(5)) }; }
+  mend(V, part) { this.E.vehicleMend(V, part); }
   end(V) { this.E.vehicleEnd(V); }
 }

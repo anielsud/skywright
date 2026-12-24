@@ -9,7 +9,7 @@
 #include "record.h"
 namespace game { namespace craft { // (its own names)
 enum { TURN_Q, TURN_E, WHOLE, TURN_Z }; // (how a node is turned: a quaternion, three angles x then y then z, its matrix given, or the angles z then y then x)
-enum { SEEN = 1, ON = 2 }; // (its own; on: still on the vehicle)
+enum { SEEN = 1, ON = 2, AWAY = 8, HELD = 8 }; // (its own; on: still on the vehicle; away: broken off it, lying where it's put. held, of how it's turned: put there by the page, whatever moves it)
 enum { D_SURF, D_PROP, D_FAN, D_STRUT, D_WHEEL, D_FIXED, D_SPIKE, D_SLAT, D_SPOIL, D_DOOR, D_WELL, D_MOTOR, D_FORK, D_ARM, D_AXLE };
 enum { G_DT, G_GEAR, G_FLAPS, G_MACH, G_GROUND, G_STICK }; // (a frame's own: gearT, spoilers up on the ground, the stick a fork with no wheel follows)
 struct Nd { V3 p, e; Qt q; V3 s; i32 up, how, is, act, ch, own; M34 L, W; }; // (act: it and all it's on are seen and on; ch: placed anew this frame; own: its place changed)
@@ -28,7 +28,7 @@ static inline double ease(double t) { t = clampd(t, 0, 1); return t * t * (3 - 2
 struct Craft {
   i32 nN, nD, nP, nL, nR, texels, across, pad; Nd* N; Drv* D; Pin* P; Lnk* L; Row* R; float* T; // (T: the table, `across` rows' matrices to a line of it)
   i32 far, pad2; double clear; // (far: from far off; how clear a prop's disc is: the last one asked for, craftAt)
-  bool live(int part) const { return part < 0 || (N[part].is & ON); }
+  bool live(int part) const { return part < 0 || (N[part].is & (ON | AWAY)) == ON; }
   void put(int i, V3 p) { Nd& a = N[i]; if (a.p.x != p.x || a.p.y != p.y || a.p.z != p.z) { a.p = p; a.own = 1; } }
   void euler(int i, int axis, double v) { Nd& a = N[i]; double& x = axis == 0 ? a.e.x : axis == 1 ? a.e.y : a.e.z; if (x != v) { x = v; a.own = 1; } }
   void quat(int i, Qt q) { Nd& a = N[i]; if (a.q.x != q.x || a.q.y != q.y || a.q.z != q.z || a.q.w != q.w) { a.q = q; a.own = 1; } }
@@ -70,11 +70,11 @@ struct Craft {
   }
   void place() {
     for (int i = 0; i < nN; i++) {
-      Nd& a = N[i]; const Nd* u = a.up >= 0 ? N + a.up : 0; a.act = (a.is & 3) == 3 && (!u || u->act); if (a.own && a.how != WHOLE) a.L = linear(a.how == TURN_Q ? a.q : turned(a.e, a.how == TURN_E ? 1 : -1), a.p, a.s);
+      Nd& a = N[i]; const Nd* u = a.up >= 0 ? N + a.up : 0; const bool away = a.is & AWAY; if (away) u = 0; a.act = (a.is & 3) == 3 && (!u || u->act); if (a.own && !(a.how & HELD) && a.how != WHOLE) a.L = linear(a.how == TURN_Q ? a.q : turned(a.e, a.how == TURN_E ? 1 : -1), a.p, a.s);
       const bool c = a.own || (u && u->ch); if (c) { a.W = u ? times(u->W, a.L) : a.L; } a.ch = c; a.own = 0;
     }
   }
-  bool here(int i) const { for (; i >= 0; i = N[i].up) if (!(N[i].is & ON)) return false; return true; }
+  bool here(int i) const { for (; i >= 0; i = N[i].up) if ((N[i].is & (ON | AWAY)) != ON) return false; return true; }
   bool pin(int i, V3& o) const { // (in the vehicle's own frame; false: what it's on has come off)
     const Pin& q = P[i]; if (q.how == 2) { V3 a, b; if (!pin(q.a, a) || !pin(q.b, b)) return false; o = a + (b - a) * q.t; return true; }
     if (!here(q.node)) return false; const Nd& n = N[q.node]; if (q.how == 1) { o = q.p + n.p; if (n.up >= 0) o = on(N[n.up].W, o); } else o = on(n.W, q.p); return true;
@@ -103,6 +103,12 @@ EX(craftLinks) void craftLinks(Craft* C, const double* d, const i32* n) { for (i
 // the rows: node, mirrored, its place in the table (-1: none), drawn from there at all; the table: `across` rows to a line, `texels` a line, floats of it in all
 EX(craftRows) float* craftRows(Craft* C, const i32* n, int across, int texels, int floats) { if (C->T) hfree(C->T); C->T = (float*)halloc(floats * 4 + 64); memset(C->T, 0, floats * 4); C->across = across; C->texels = texels; for (int i = 0; i < C->nR; i++) memcpy(&C->R[i], n + i * 4, 16); return C->T; }
 EX(craftOff) void craftOff(Craft* C, int row) { C->R[row].on = 0; }
+// a row drawn or not (its near ones only from near, still)
+EX(craftRow) void craftRow(Craft* C, int row, int on) { Row& r = C->R[row]; r.on = (r.on & 2) | (on ? 1 : 0); }
+// a node put where the page says (m: 16 numbers, a column at a time; 0: back to its own), on what it's on, or away: broken off, in the vehicle's own space
+EX(craftPut) void craftPut(Craft* C, int node, const double* m, int away) { Nd& a = C->N[node]; if (m) { for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) a.L.m[r * 4 + c] = m[c * 4 + r]; a.how |= HELD; } else a.how &= ~HELD; a.is = away ? a.is | AWAY : a.is & ~AWAY; a.own = 1; }
+// placed again and its table written, nothing moved on
+EX(craftAgain) int craftAgain(Craft* C) { C->place(); C->axles(); C->links(); return C->rows(); }
 EX(craftNear) void craftNear(Craft* C, int near) { C->far = !near; }
 EX(craftOn) void craftOn(Craft* C, int node, int on) { Nd& a = C->N[node]; const int is = on ? a.is | ON : a.is & ~ON; if (is != a.is) { a.is = is; a.own = 1; } } // (a part off, or back on)
 // what the page alone turns: each node's seen and on (2 bits)

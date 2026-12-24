@@ -43,7 +43,7 @@ static Motion* motion(const Vehicle& V, const Flown* F_, const double* strips, b
   m->nK = kids.n; m->kids = kids.p; for (int i = 0; i < kids.n; i++) kids[i] = map[kids[i]]; m->nDiscs = discs.n / 2; m->discs = discs.p; m->nMoves = moved.n; m->moves = moved.p; for (int i = 0; i < moved.n; i++) moved[i] = map[moved[i]];
   m->nP = V.K.n; m->P = azero<i32>(V.K.n * 4 + 4); m->PK = azero<double>(V.K.n * 4 + 4); for (int i = 0; i < V.K.n; i++) { const PinR& q = V.K.p[i]; i32* o = m->P + i * 4; o[0] = q.how; o[1] = q.how == 2 ? 0 : to(q.node); if (o[1] < 0) o[1] = gone; o[2] = q.a; o[3] = q.b; memcpy(m->PK + i * 4, q.p, 24); m->PK[i * 4 + 3] = q.t; }
   m->nL = V.J.n; m->L = azero<i32>(V.J.n * 4 + 4); m->LK = azero<double>(V.J.n * 3 + 3); for (int i = 0; i < V.J.n; i++) { const LinkR& l = V.J.p[i]; i32* o = m->L + i * 4; o[0] = l.a; o[1] = l.b; o[2] = map[l.node]; o[3] = l.coil; double* k = m->LK + i * 3; k[0] = l.r; k[1] = l.len; k[2] = l.coil ? l.L0 : 1; }
-  m->nR = V.W.n; m->R = azero<i32>(V.W.n * 4 + 4); for (int i = 0; i < V.W.n; i++) { const Row& r = V.W.p[i]; i32* o = m->R + i * 4; o[0] = map[r.node]; o[1] = r.flip; o[2] = i; o[3] = r.near ? 3 : 1; } return m;
+  m->nR = V.W.n * 2; m->R = azero<i32>(V.W.n * 8 + 4); for (int i = 0; i < V.W.n * 2; i++) { const Row& r = V.W.p[i % V.W.n]; i32* o = m->R + i * 4; o[0] = map[r.node]; o[1] = r.flip; o[2] = i; o[3] = (r.near ? 2 : 0) | (i < V.W.n); } return m; // (every row again, for a part once it's hurt: drawn.h vehicleHurt)
 }
 }
 // F: a row a part (motion.h Flown), strips: where each strip's deflection is; atOnce: the controls go where they're put, not eased there (a stand-in's)

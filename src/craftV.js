@@ -19,7 +19,7 @@ export class Craft {
     block(ac, (E) => {
       this.E = E; const lent = [], to = (p, bytes) => { if (E.memory.buffer === W.memory.buffer) return p; const o = E.halloc(bytes + 8) >>> 0; new Uint8Array(E.memory.buffer, o, bytes).set(new Uint8Array(W.memory.buffer, p, bytes)); lent.push(o); return o; }; // (one memory: read where it lies)
       const C = (this.C = E.craftNew(nN, nD, nP, nL, nR) >>> 0); E.craftNodes(C, to(d, nN * 104), to(n, nN * 16)); E.craftDrives(C, to(K, nD * 192), to(D, nD * 48)); E.craftPins(C, to(PK, nP * 32), to(P, nP * 16)); E.craftLinks(C, to(LK, nL * 24), to(L, nL * 16));
-      this.floats = across * 16 * Math.ceil(Math.max(1, nR) / across); this.T = E.craftRows(C, to(R, nR * 16), across, across * 4, this.floats) >>> 0; this.m = E.halloc(64 + nK * 4) >>> 0; this.kids = this.m + 48; if (nK) { const k = to(kids, nK * 4); new Uint8Array(E.memory.buffer, this.kids, nK * 4).set(new Uint8Array(E.memory.buffer, k, nK * 4).slice()); } for (const o of lent) E.hfree(o);
+      this.floats = across * 16 * Math.ceil(Math.max(1, nR) / across); this.T = E.craftRows(C, to(R, nR * 16), across, across * 4, this.floats) >>> 0; this.m = E.halloc(192 + nK * 4) >>> 0; this.m2 = this.m + 48; this.kids = this.m + 176; if (nK) { const k = to(kids, nK * 4); new Uint8Array(E.memory.buffer, this.kids, nK * 4).set(new Uint8Array(E.memory.buffer, k, nK * 4).slice()); } for (const o of lent) E.hfree(o);
       this.N = E.craftAt(C, 0, 0) >>> 0; this.k = this.discs.map(([i]) => E.craftAt(C, 3, i) >>> 0); spent.register(this, { E, C, m: this.m }, this);
     }); this.changed = 1;
   }
@@ -37,6 +37,12 @@ export class Craft {
   at(i, m) { const k = this.map[i]; if (!(k >= 0)) return false; const f = this.f, a = (this.N >> 3) + k * ROW + MAT; m.set(f[a], f[a + 1], f[a + 2], f[a + 3], f[a + 4], f[a + 5], f[a + 6], f[a + 7], f[a + 8], f[a + 9], f[a + 10], f[a + 11], 0, 0, 0, 1); return this.I[(a - MAT + 13) * 2 + 3] !== 0; }
   // node i of the tree there or not (a part broken off, or back), shown or not
   set(i, { on, seen } = {}) { const k = this.map[i]; if (!(k >= 0)) return; void this.f; const at = ((this.N >> 3) + k * ROW + 13) * 2 + 2; if (on !== undefined) this.E.craftOn(this.C, k, on ? 1 : 0); if (seen !== undefined) this.I[at] = seen ? this.I[at] | SEEN : this.I[at] & ~SEEN; }
+  // node i put at m (a Matrix4), on what it's on; away: broken off, at m in the vehicle's own space; m null: back where it was
+  put(i, m, away = false) { const k = this.map[i]; if (!(k >= 0)) return; const E = this.E; void this.f; if (m) this.D.set(m.elements, this.m2 >> 3); E.craftPut(this.C, k, m ? this.m2 : 0, away ? 1 : 0); }
+  // row r of the table drawn or not
+  row(r, on) { this.E.craftRow(this.C, r, on ? 1 : 0); }
+  // all of it placed again as it is now, nothing moved on
+  again() { this.changed += this.E.craftAgain(this.C); }
   // its small pieces drawn too, or not (from afar)
   near(on) { this.E.craftNear(this.C, on ? 1 : 0); }
   settle() {} // (gfx/layers/vehicle.js)

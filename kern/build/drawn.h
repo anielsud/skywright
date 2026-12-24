@@ -16,7 +16,9 @@ static bool litBy(const Coat& c) { return c.type != BASIC && !c.is(P_CLEAR); } /
 static bool pictured(const Coat& c) { for (int i = 0; i < MAPS; i++) if (c.map[i]) return true; return false; }
 // what of a paint all in its lot share
 static Coat shared(Coat c, i32 per) { c.base = 0; if (per && per != PER_MASK) for (int i = 0; i < 3; i++) c.c[i] = 1; if (per == PER_METAL || per == PER_RELIEF) c.rough = c.metal = 1; if (per == PER_RELIEF) c.relief = 0; if (per == PER_MASK) c.mask = 0; return c; }
-static void undrawn(Vehicle& V) { for (int i = 0; i < V.G.n; i++) { Lot& g = V.G.p[i]; for (int k = 0; k < A_LISTS; k++) if (g.a[k]) hfree(g.a[k]); if (g.ix) hfree(g.ix); } V.G.n = V.W.n = V.E.n = V.O.n = 0; }
+static void lotsGone(List<Lot>& G) { for (int i = 0; i < G.n; i++) { Lot& g = G.p[i]; for (int k = 0; k < A_LISTS; k++) if (g.a[k]) hfree(g.a[k]); if (g.ix) hfree(g.ix); } G.n = 0; }
+static void undrawn(Vehicle& V) { lotsGone(V.G); V.W.n = V.E.n = V.O.n = 0; }
+static void hurtEnd(Vehicle& V) { for (int i = 0; i < V.H.n; i++) { Hurt& h = V.H.p[i]; lotsGone(h.G); h.G.end(); h.E.end(); h.was.end(); } V.H.end(); }
 static const double* LINEAR = 0; // (an sRGB byte's light, as the renderer decodes it)
 struct Item { i32 node, row, lot, paint, two, nv; painting::Dyed* dye; };
 // what moves on its own (kern/craft.h's drives and links) and what the page draws by itself
@@ -67,15 +69,16 @@ static void lotMade(Vehicle& V, Lot& g, Item* const* L, int n, bool lit, double 
   g.nv = kept; g.ni = out; g.w = kept > 65535 ? 4 : 2; g.ix = halloc(out * g.w + 16); for (int i = 0; i < out; i++) { const u32 v = to[X[i]] - 1; if (g.w == 4) ((u32*)g.ix)[i] = v; else ((u16*)g.ix)[i] = (u16)v; } g.first = first; g.n = V.E.n - first;
 }
 // err: how far its outside may be moved to save triangles, 0 not at all; fittings: small ones as plain colours, for fewer lots
-static void drawn(Vehicle& V, double err, bool fittings) {
-  undrawn(V); const int n = V.N.n; i32 *own = anew<i32>(n + 1), *fold = azero<i32>(n + 1); u8 *moves = azero<u8>(n + 1), *solo = azero<u8>(n + 1), *gone = azero<u8>(n + 1); marked(V, moves, solo); bool lit = false;
+// only: one part of it, again (its rows as they are), into the lists there; -1: all
+static void drawn(Vehicle& V, double err, bool fittings, int only = -1, bool burnt = false) {
+  if (only < 0) undrawn(V); const int n = V.N.n; i32 *own = anew<i32>(n + 1), *fold = azero<i32>(n + 1); u8 *moves = azero<u8>(n + 1), *solo = azero<u8>(n + 1), *gone = azero<u8>(n + 1); marked(V, moves, solo); bool lit = false;
   for (int k = 0; k < V.P.n; k++) if (partTop(V, k) >= 0 && defOf(V.P.p[k].word)->retract) { const int s = nodeTold(V, partTop(V, k), T_STRUT); if (s >= 0) fold[s] = k + 1; } // (a leg that folds into the body: cut off at the skin as it goes, a plane of its own)
   for (int i = 0; i < n; i++) { const Nod& a = V.N.p[i]; gone[i] = (a.how & (OFF | LOOSE)) || !(a.how & SEEN) || (a.up >= 0 && gone[a.up]); own[i] = moves[i] || a.up < 0 ? i : own[a.up]; if (a.up >= 0 && !fold[i]) fold[i] = fold[a.up]; if (!gone[i] && mesh(a) && V.S.p[a.shape].a[S_LIGHT]) lit = true; }
-  Vec<Item> I; i32* rowOf = anew<i32>(n * 2 + 2); memset(rowOf, 0xff, (n * 2 + 2) * 4); Vec<Coat> K; i32* flat = anew<i32>(C.n + 1); memset(flat, 0xff, C.n * 4); const int nc = C.n + FITS.n; i32* lotOf = anew<i32>(nc * 2 + 2); memset(lotOf, 0xff, (nc * 2 + 2) * 4);
-  for (int i = 0; i < n; i++) { const Nod& a = V.N.p[i]; if (!mesh(a) || (a.how & (OFF | LOOSE))) continue;
+  Vec<Item> I; i32* rowOf = anew<i32>(n * 2 + 2); memset(rowOf, 0xff, (n * 2 + 2) * 4); if (only >= 0) for (int r = 0; r < V.W.n; r++) rowOf[V.W.p[r].node * 2 + (V.W.p[r].near != 0)] = r; const int n0 = C.n; i32* soot = azero<i32>(n0 + FITS.n + 1); Vec<Coat> K; i32* flat = anew<i32>(C.n + 1); memset(flat, 0xff, C.n * 4); const int nc = C.n * (burnt ? 3 : 1) + FITS.n + n * 2; i32* lotOf = anew<i32>(nc * 2 + 2); memset(lotOf, 0xff, (nc * 2 + 2) * 4);
+  for (int i = 0; i < n; i++) { const Nod& a = V.N.p[i]; if (!mesh(a) || (a.how & (OFF | LOOSE)) || (only >= 0 && (a.part != only || solo[i]))) continue;
     if (solo[i]) { bool off = false; for (int x = i; x >= 0 && !off; x = V.N.p[x].up) off = V.N.p[x].how & (OFF | LOOSE); if (!off) { Solo& s = V.O.add(); s.node = i; s.what = solo[i]; s.part = a.part; s.live = -1; for (int l = 0; l < V.L.n; l++) for (int c = 0; c < 3; c++) if (V.L.p[l].node[c] == i) s.live = l; } continue; }
-    const Shp& s = V.S.p[a.shape]; if (gone[i] || !(s.ix ? s.ni : s.nv)) continue; int paint = a.paint; if (fittings && coat(paint).is(P_FITTING)) { if (flat[paint] < 0) { const Fitting& f = *fittingOf(paint); Coat o = plain(); memcpy(o.c, f.v, 24); o.rough = f.v[3]; o.metal = f.v[4]; o.base = paint; const int k = paintFrom(paint); C.p[k] = o; flat[paint] = paintSettled(); } paint = flat[paint]; } const Coat c = coat(paint); Item q; q.node = i; q.paint = paint; q.nv = s.nv; q.dye = palettish(c) ? dyed(c, s) : 0; q.two = c.side == BOTH && !c.is(P_CLEAR) && !c.is(P_ONEPASS) && !c.map[M_NORMAL] && !c.map[M_BUMP] && c.type != BASIC;
-    const int near = (a.yes & Y_NEAR) != 0; i32& r = rowOf[own[i] * 2 + near]; if (r < 0) { r = V.W.n; Row& w = V.W.add(); w.node = own[i]; w.near = near; w.flip = turnedOver(V.N.p[own[i]].W) < 0; w.part = V.N.p[own[i]].part; } q.row = r;
+    const Shp& s = V.S.p[a.shape]; if (gone[i] || !(s.ix ? s.ni : s.nv)) continue; int paint = a.paint; if (fittings && coat(paint).is(P_FITTING)) { if (flat[paint] < 0) { const Fitting& f = *fittingOf(paint); Coat o = plain(); memcpy(o.c, f.v, 24); o.rough = f.v[3]; o.metal = f.v[4]; o.base = paint; const int k = paintFrom(paint); C.p[k] = o; flat[paint] = paintSettled(); } paint = flat[paint]; } if (burnt && !coat(paint).is(P_CLEAR)) { const int was = paint; if (was >= n0 || !soot[was]) { Coat o = coat(was); for (double& v : o.c) v *= 0.45; if (o.type != BASIC) o.rough = 0.8; if (o.cc > 0) o.cc = 1e-4; const int k = paintFrom(was); C.p[k] = o; const int q = paintSettled(); if (was < n0) soot[was] = q + 1; paint = q; } else paint = soot[was] - 1; } const Coat c = coat(paint); Item q; q.node = i; q.paint = paint; q.nv = s.nv; q.dye = palettish(c) ? dyed(c, s) : 0; q.two = c.side == BOTH && !c.is(P_CLEAR) && !c.is(P_ONEPASS) && !c.map[M_NORMAL] && !c.map[M_BUMP] && c.type != BASIC;
+    const int near = (a.yes & Y_NEAR) != 0; i32& r = rowOf[own[i] * 2 + near]; if (r < 0) { if (only >= 0) continue; r = V.W.n; Row& w = V.W.add(); w.node = own[i]; w.near = near; w.flip = turnedOver(V.N.p[own[i]].W) < 0; w.part = V.N.p[own[i]].part; } q.row = r;
     i32& known = lotOf[paint * 2 + (q.dye != 0)]; if (known >= 0 && !fold[i]) { q.lot = known; I.push(q); continue; }
     Coat k = c; if (q.dye) k.map[M_MAP] = k.map[M_ROUGH] = k.map[M_METAL] = 0, k.f &= ~P_PALETTE; if (q.two) k.side = FRONT; if (lit && litBy(c)) k.did |= DID_CABIN; const i32 per = perOf(k); k = shared(k, per); int l = 0; for (; l < V.G.n; l++) if (V.G.p[l].per == per && V.G.p[l].fold == fold[i] && sameCoat(K[l], k)) break;
     if (l == V.G.n) { Lot& g = V.G.add(); g.per = per; g.fold = fold[i]; g.paint = -1; K.push(k); } if (!fold[i]) known = l; q.lot = l; I.push(q); }
@@ -88,4 +91,22 @@ static void drawn(Vehicle& V, double err, bool fittings) {
 }
 EX(linearGiven) void linearGiven(const double* d) { build::LINEAR = (const double*)build::kept(d, 256 * 8); }
 EX(vehicleDrawn) void vehicleDrawn(build::Vehicle* V, double err, int fittings) { build::drawn(*V, err, fittings); }
+namespace build {
+static Hurt& hurtOf(Vehicle& V, int part) { for (int i = 0; i < V.H.n; i++) if (V.H.p[i].part == part) return V.H.p[i]; Hurt& h = V.H.add(); memset(&h, 0, sizeof h); h.part = part; return h; }
+}
+// a knock on a part: w: where, which way (the vehicle's own space); its shapes that it reaches are its own from then on (never what's drawn by itself, nor its people). -> how many of them
+EX(vehicleDent) int vehicleDent(build::Vehicle* V, int part, const double* w, double amount, u32 seed) {
+  using namespace build; const int n = V->N.n; u8 *moves = azero<u8>(n + 1), *solo = azero<u8>(n + 1); marked(*V, moves, solo); int c = 0;
+  for (int i = 0; i < n; i++) { Nod& a = V->N.p[i]; if (a.part != part || solo[i] || !mesh(a) || (a.how & (OFF | LOOSE)) || a.shape < 0) continue; const Shp s = V->S.p[a.shape]; if (!s.a[S_POS] || !painting::dent((float*)s.a[S_POS], s.nv, a.W, w, amount, 0.4, 1, 1)) continue; Hurt& h = hurtOf(*V, part);
+    bool own = false; for (int k = 0; k < h.was.n; k += 2) own |= h.was.p[k] == i; if (!own) { h.was.add() = i; h.was.add() = a.shape; Shp o = s; o.own = 0; for (int e = 0; e < 2; e++) if (const int k = e ? S_NOR : S_POS; s.a[k]) { void* q = halloc(s.nv * 12 + 16); memcpy(q, s.a[k], s.nv * 12); o.a[k] = q; o.own |= 1 << k; } a.shape = V->S.n; V->S.add() = o; }
+    Shp& d = V->S.p[a.shape]; painting::dent((float*)d.a[S_POS], d.nv, a.W, w, amount, 0.4, seed + i * 7919, 0); d.ver++; c++; } return c; }
+// a part's paint burnt
+EX(vehicleScorch) void vehicleScorch(build::Vehicle* V, int part) { build::hurtOf(*V, part).scorched = 1; }
+// what a hurt part is drawn from now -> its lists: G, how many, E (0: nothing)
+struct HurtLists { build::Lot* G; build::Run* E; i32 n, runs; };
+EX(vehicleHurt) const HurtLists* vehicleHurt(build::Vehicle* V, int part, int fittings) {
+  using namespace build; HurtLists* o = azero<HurtLists>(1); Hurt& h = hurtOf(*V, part); lotsGone(h.G); h.E.n = 0; for (int k = 0; k < h.was.n; k += 2) { const Shp& s = V->S.p[V->N.p[h.was.p[k]].shape]; if (s.a[S_NOR]) painting::facing((const float*)s.a[S_POS], s.nv, s.ix, s.w, s.ix ? s.ni : s.nv, (float*)s.a[S_NOR]); }
+  const auto G = V->G; const auto E = V->E; V->G = h.G; V->E = h.E; drawn(*V, 0, fittings, part, h.scorched); h.G = V->G; h.E = V->E; V->G = G; V->E = E; o->G = h.G.p; o->E = h.E.p; o->n = h.G.n; o->runs = h.E.n; return o; }
+// a part as good as new
+EX(vehicleMend) void vehicleMend(build::Vehicle* V, int part) { using namespace build; for (int i = 0; i < V->H.n; i++) { Hurt& h = V->H.p[i]; if (h.part != part) continue; for (int k = 0; k < h.was.n; k += 2) { Nod& a = V->N.p[h.was.p[k]]; Shp& s = V->S.p[a.shape]; for (int e = 0; e < 2; e++) if (const int c = e ? S_NOR : S_POS; s.own >> c & 1) hfree((void*)s.a[c]); memset(&s, 0, sizeof s); a.shape = h.was.p[k + 1]; } lotsGone(h.G); h.G.end(); h.E.end(); h.was.end(); V->H.p[i] = V->H.p[V->H.n - 1]; V->H.n--; return; } }
 EX(vehicleUndrawn) void vehicleUndrawn(build::Vehicle* V) { build::undrawn(*V); }
