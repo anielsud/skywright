@@ -231,8 +231,4 @@ static At groundUnder(V3 top, V3 down, double reach) {
   At g = groundAt(top.x, top.z, top.y); g.d = (top.y - g.h) / hi(0.35, -dot(down, g.n)); if (!W.nsh) return g; double lim = lo(g.d, reach) + LIFT; Hit s;
   if (lim > 0 && surfRay(top + down * -LIFT, down, lim, s) && -dot(down, s.n) > 0.35) { g.d = s.t - LIFT; g.n = s.n; g.type = s.type; g.built = 1; } return g;
 }
-// the ground for a hull's point: where it is inside a structure, a stand-in whose h - p.y is how far out along n. Under water too
-static At groundAtPoint(V3 p) {
-  At g = groundAt(p.x, p.z, p.y); Hit s; if (!W.nsh || (p.y <= g.h && g.type != T_WATER) || !surfPoint(p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0};
-}
 }

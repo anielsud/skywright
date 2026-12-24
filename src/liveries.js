@@ -1,6 +1,6 @@
 // Liveries: paint schemes drawn over a vehicle's panelled skin (stripes, flames, sharkmouths, checkerboards, racing
 // numbers, airline titles...). A design names one with design.livery = 'id'; applyLivery() (called at the end of
-// planeDetail.assemble) swaps each painted-skin material for a livery variant of it.
+// kern/build/paint.h) swaps each painted-skin material for a livery variant of it.
 //
 // Every layer lives in VEHICLE space (metres, forward -Z, up +Y, right +X), so it paints straight across part
 // boundaries, fillets and junction skins, whatever geometry the parts end up with. Each skin vertex gets its rest
@@ -40,7 +40,7 @@ const PROJ = { side: 0, top: 1, front: 2, around: 3 };
 // ---------- compiling a livery: layer table (float texture) + art atlas ----------
 const lin = (hex) => new THREE.Color(hex); // working (linear) colour from an sRGB hex
 let blankArt = null;
-function compile(id) {
+export function compile(id) {
   const def = LIVERIES[id];
   if (def._c) return def._c;
   const layers = def.layers.slice(0, MAXL), n = layers.length, buf = new Float32Array(6 * 4 * Math.max(1, n));
@@ -92,13 +92,13 @@ function matches(on, p, i) {
   return on.some((k) => k === i || k === p.id || k === d.cat || (k === 'body' && (d.cat === 'fuselage' || d.cat === 'cockpit' || BODYISH.has(p.id))));
 }
 const isSkin = (m) => m && m.isMeshPhysicalMaterial && m.look?.share === 'skin'; // (as it was made: nothing laid over it)
-const FINISH = {
+export const FINISH = {
   gloss: {}, satin: { roughness: 0.5, clearcoat: 0.45 }, matte: { roughness: 0.7, clearcoat: 0.08, clearcoatRoughness: 0.5 },
   metal: { metalness: 0.95, roughness: 0.3, clearcoat: 0.3 }, chrome: { metalness: 1, roughness: 0.12, clearcoat: 0.6 },
   deep: { roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.25, envMapIntensity: 0.5 }, // soft, dark: reflections don't grey out a black paint job
 };
 function liveryMaterial(L, base, mask, finish) {
-  const key = base.uuid + '|' + mask + '|' + finish;
+  const key = base.id + '|' + mask + '|' + finish;
   if (L.mats.has(key)) return L.mats.get(key);
   const m = base.clone();
   Object.assign(m, FINISH[finish] || {});
@@ -109,7 +109,7 @@ function liveryMaterial(L, base, mask, finish) {
 }
 
 const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4();
-// objs[i]: the built object of design part i, all under root (see planeDetail.assemble).
+// objs[i]: the built object of design part i, all under root (see built.js).
 export function applyLivery(design, objs, root) {
   const def = liveryOf(design); if (!def) return;
   const L = compile(design.livery);

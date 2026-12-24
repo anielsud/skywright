@@ -6,7 +6,7 @@
 // Never a blackout: at its worst the haze covers the whole view but it can still be seen through, and the controls
 // keep working, in every mode.
 //
-// The g is what the seat pushes the pilot with along their own head-to-feet axis (planeDetail.js's specific force,
+// The g is what the seat pushes the pilot with along their own head-to-feet axis (aboard.js's specific force,
 // the same one the crew figures sway against). Jet and rocket crews wear g-suits and tolerate more.
 //
 // Drawn as two page layers over the 3D view (under the HUD): a big radial ring whose clear middle shrinks by its
@@ -58,7 +58,7 @@ export class GVision {
     this.draw(false);
   }
   resize() { this.k = (4 * Math.hypot(innerWidth, innerHeight)) / RING; for (const k in this.layers) this.layers[k].s = -1; }
-  // From the vehicle: the specific force planeDetail.js measures for its crew (world frame, in g) along the seat's up;
+  // From the vehicle: the specific force aboard.js measures for its crew (world frame, in g) along the seat's up;
   // st: the seat looked from (stations.js), show: in the cockpit view
   update(dt, ac, st, show) {
     const f = ac._crewG?.f;

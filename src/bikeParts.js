@@ -9,6 +9,7 @@
 // bolted them under, so a bike built from any parts holds together. The rider is crew.js's ('bars' seats).
 import * as THREE from 'three';
 import { PARTS, def } from './parts.js';
+import { measuresOf } from './partModels.js';
 import { M } from './materials.js';
 import { V, bar, Bag } from './partDetail.js';
 import { anod, rubber } from './partMaterials.js';
@@ -58,48 +59,20 @@ def({ id: 'b_four', cat: 'bike', name: 'Sport Bike Engine', desc: 'Screaming fou
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// ---------- riders (crew.js 'bars' seats) ----------
-// After the crew is seated (planeDetail.assemble): every rider gets the grips of the fork nearest its seat, so its hands
-// stay on the bars as they turn. Without a fork (a kid's bike on car wheels) the hands rest on the tank.
-const toRoot = (o, p, root, out = V()) => { out.copy(p); for (let x = o; x && x !== root; x = x.parent) { x.updateMatrix(); out.applyMatrix4(x.matrix); } return out; };
-const chain = (o, root, out = new THREE.Matrix4()) => { out.identity(); const list = []; for (let x = o; x && x !== root; x = x.parent) list.push(x); for (let k = list.length - 1; k >= 0; k--) { list[k].updateMatrix(); out.multiply(list[k].matrix); } return out; };
-export function wireRiders(objs) {
-  const forks = objs.filter((o) => o?.userData.grips);
-  for (const o of objs) for (const r of o?.userData.crew || []) {
-    if (r.rig.ctl !== 'bars') continue;
-    const root = o.parent, at = toRoot(r.root, V(), root);
-    let best = null, bd = Infinity;
-    for (const f of forks) { const d = toRoot(f, V(), root).distanceTo(at); if (d < bd) { bd = d; best = f; } }
-    r.bars = { grips: best ? best.userData.grips : null, root };
-  }
-}
-const _m4 = new THREE.Matrix4(), _gp = V();
-const attached = (o, root) => { for (let x = o; x; x = x.parent) if (x === root) return true; return false; };
-// The rider's inputs from the bike: hands on the grips (rig space), the extra lean into a turn, the tuck at speed, a
-// foot down when stopped.
-export function riderInput(ac, r) {
-  const b = ac.bike, out = { lean: 0, bikeLean: 0, tuck: 0, foot: 0, shift: 0, hands: null };
-  if (b) { out.bikeLean = b.lean; out.lean = clamp(b.lean * 0.5, -0.45, 0.45); out.tuck = b.tuck; out.shift = b.shift || 0; out.foot = ac.onGround ? 1 - clamp((Math.abs(ac.groundSpeed) - 0.4) / 1.2, 0, 1) : 0; }
-  const g = r.bars?.grips; if (!g) return out;
-  _m4.copy(chain(r.root, r.bars.root)).invert();
-  // [left, right]; null for a grip no longer on this vehicle (its fork broke off and flew away): that hand lets go
-  out.hands = g.map((h) => attached(h.o, r.bars.root) ? toRoot(h.o, h.p, r.bars.root, V()).applyMatrix4(_m4) : null);
-  return out;
-}
 
 // ---------- hangar: a stand to show the bike on ----------
 // Dirt frames (and any other bike) sit on a motocross box stand under the frame, the wheels just off the floor; a frame
 // that asks for paddock stands (sport) gets one under each axle's ends. Sized from the built bike. Returns
 // { stand (world space: add it to the scene), y (for root.position.y) } like hangar.uprightStage.
-export function bikeStand(design, root) {
+export function bikeStand(design, root, built) {
   root.updateMatrixWorld(true);
   const wheels = [];
   design.parts.forEach((p, i) => {
     const d = PARTS[p.id]; if (!d?.gear || d.gear.float) return;
-    const o = root.children.find((c) => c.userData.partIndex === i); if (!o) return;
-    const s = Math.cbrt(Math.abs(o.matrixWorld.determinant())), top = V().setFromMatrixPosition(o.matrixWorld);
-    const hub = top.clone().add(V(0, -d.gear.len * s, 0)), half = o.userData.axleHalf ? o.userData.axleHalf * s : new THREE.Box3().setFromObject(o).getSize(V()).x / 2;
-    wheels.push({ hub, r: d.gear.r * s, half, o });
+    const W = new THREE.Matrix4(); built.craft.at(built.tops[i], W); W.premultiply(root.matrixWorld);
+    const s = Math.cbrt(Math.abs(W.determinant())), top = V().setFromMatrixPosition(W), across = measuresOf(p.id).axleHalf;
+    const hub = top.clone().add(V(0, -d.gear.len * s, 0)), half = across ? across * s : built.shop.box(built.V, i).getSize(V()).x / 2;
+    wheels.push({ hub, r: d.gear.r * s, half, i });
   });
   if (wheels.length < 2) return null;
   const lift = 0.04, low = Math.min(...wheels.map((w) => w.hub.y - w.r)), y = -low + lift;
@@ -121,12 +94,8 @@ export function bikeStand(design, root) {
       b.add(bar(V(0, 0.5, zb + back * 0.45), V(0, 0.52, zb + back * 0.5), 0.045, 0.045, true, 10), rub);
     }
   } else { // box stand under the lowest point of the bike between its wheels
-    const pts = [], v = V(), z0 = wheels[0].hub.z + wheels[0].r * 0.6, z1 = wheels.at(-1).hub.z - wheels.at(-1).r * 0.6;
-    root.traverse((m) => {
-      if (!m.isMesh || !m.visible || m.userData.crew || m.isSkinnedMesh || wheels.some((w) => { for (let x = m; x; x = x.parent) if (x === w.o) return true; return false; })) return;
-      const a = m.geometry.attributes.position, step = Math.max(1, Math.floor(a.count / 400));
-      for (let i = 0; i < a.count; i += step) { v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld); if (Math.abs(v.x) < 0.12 && v.z > z0 && v.z < z1) pts.push(v.clone()); }
-    });
+    const pts = [], z0 = wheels[0].hub.z + wheels[0].r * 0.6, z1 = wheels.at(-1).hub.z - wheels.at(-1).r * 0.6, { n, p: P, part } = built.shape();
+    for (let t = 0; t < n; t++) { if (wheels.some((w) => w.i === part[t])) continue; for (let q = t * 9; q < t * 9 + 9; q += 3) if (Math.abs(P[q]) < 0.12 && P[q + 2] > z0 && P[q + 2] < z1) pts.push(V(P[q], P[q + 1], P[q + 2])); }
     if (!pts.length) return { stand: st, y };
     const lowP = pts.reduce((a, c) => (c.y < a.y ? c : a)), H = lowP.y + y, zc = lowP.z, w = 0.3, d = 0.26;
     b.add(box(w + 0.04, 0.022, d + 0.04, 0, 0.011, zc), dark); // base

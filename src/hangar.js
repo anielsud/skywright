@@ -4,22 +4,23 @@ import { Stage } from './place.js';
 import { OrbitControls } from '../vendor/addons/OrbitControls.js';
 import { PARTS, CATEGORIES, PAINTS, partInfo } from './parts.js';
 import { isRocketDesign, analyze, partMatrix, partScale, sizeAxes, mirroredOf, newPart, subtree, removeParts, cloneDesign, SYM_MODES, symAxis, symMakers, offAxis, sameSpot } from './design.js';
-import { assembleGen, ControlPreview } from './planeDetail.js';
+import { Built, SOLO } from './built.js';
+import { ControlPreview } from './controlCheck.js';
 import { HangarEnv, HW, HD, EAVE } from './hangarEnv.js';
 import { M } from './materials.js';
 import { Bag, bar } from './partDetail.js';
 import { bikeStand } from './bikeParts.js';
 import { boatTrailer } from './boatTrailer.js';
-import { bakeCabinLight } from './cabinLight.js';
 import { setRefit } from './crew.js';
-import { crewLodAll, crewLodForget } from './crewLod.js';
-import { batchAircraft, unbatchAircraft } from './acBatch.js';
 
 // the hour the flight settings will fly at: the hangar's daylight follows it
 const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skywright.flight'))?.time; return Number.isFinite(t) ? t : 10; } catch { return 10; } };
 
-const SLICE_MS = 6; // the sliced rebuild's work a frame (it runs whole steps: a step longer than this is one frame's)
+const SLICE_MS = 6; // the spread rebuild's work a frame (it runs whole stages: a longer one is one frame's)
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.45, depthWrite: false });
+
+// a box's twelve edges, a metre a side: moved and stretched to where it's wanted
+function boxLines(color) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 24 }, (_, i) => ((i / 3 | 0) >> (i % 3)) & 1 ? 0.5 : -0.5), 3)); g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7]); return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, toneMapped: false })); }
 
 export class Hangar {
   constructor(renderer, ui, audio) {
@@ -37,9 +38,9 @@ export class Hangar {
     this.undoStack = []; this.redoStack = [];
     this.sel = -1; this.placing = null; this.ghost = null;
     this.buildEnv();
-    this.designGroup = new THREE.Group(); this.scene.add(this.designGroup);
+    this.designGroup = new THREE.Group(); this.scene.add(this.designGroup); this.built = null; // (where the vehicle stands, and it: built.js)
     this.markers = this.buildMarkers();
-    this.selBox = new THREE.BoxHelper(undefined, 0xffd400); this.selBox.visible = false; this.scene.add(this.selBox);
+    this.selBox = boxLines(0xffd400); this.selBox.visible = false; this.scene.add(this.selBox);
     this.raycaster = new THREE.Raycaster();
     this.bindPointer();
     this.onChange = () => {}; this.onRebuilt = () => {};
@@ -77,7 +78,7 @@ export class Hangar {
     } else {
       cv.style.transition = 'none'; cv.style.opacity = ''; // the flight shares the canvas
       this.away = true;
-      this.unbatch(); // (nor the vehicle's batches: activate(true) rebuilds them)
+      this.cancelSliced(); clearTimeout(this.fullT);
     }
   }
 
@@ -231,14 +232,14 @@ export class Hangar {
     const id = this.placing;
     if (!hit) return newPart(id, [0, 0, 0]);
     const p = this.designGroup.worldToLocal(hit.point.clone());
-    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).transformDirection(this.designGroup.matrixWorld.clone().invert()); // in design space (an upright rocket stands turned)
+    const n = hit.normal.clone().transformDirection(this.designGroup.matrixWorld.clone().invert()); // in design space (an upright rocket stands turned)
     return placePart(id, p, n);
   }
   place(hit) {
     const id = this.placing; if (!id) return;
     this.pushUndo();
     const part = this.placement(hit);
-    const parentIdx = hit ? this.partIndexOf(hit.object) : -1;
+    const parentIdx = hit ? hit.part : -1;
     part.parent = this.design.parts.length ? Math.max(0, parentIdx) : -1;
     this.design.parts.push(part);
     const i = this.design.parts.length - 1;
@@ -289,121 +290,77 @@ export class Hangar {
     this.sel = i;
     this.rebuild();
   }
-  partIndexOf(obj) { let o = obj; while (o && o.userData.partIndex === undefined) o = o.parent; return o ? o.userData.partIndex : -1; }
 
   // ---------- rendering the design ----------
   // Every step of a slider drag or a held Move / Turn / Size button (drag: the press too, main.js sets holding until the
   // release) and back-to-back rebuilds get a coarse skin blend, no small fittings and no crew (no posture solve); the
-  // full build follows a moment after the last one. (Back-to-back is timed from the
-  // last rebuild's end: timed from its start, a full rebuild slower than 140 ms made every held step another full one.)
+  // full build follows a moment after the last one. (Back-to-back is timed from the last rebuild's end.) A tap (one
+  // step) leaves the light in its cabins to that later build: a run of taps works it out once.
   rebuild({ full = false, drag = false, tap = false } = {}) {
     const now = performance.now(), quick = !full && (drag || now - (this.lastRebuild || -1e9) < 140);
-    this.cancelSliced(); clearTimeout(this.fullT); clearTimeout(this.cabinT); this.unbatch(); if (quick) this.fullLater();
-    this.clearDesign();
+    this.cancelSliced(); clearTimeout(this.fullT); if (quick) this.fullLater(); else if (tap) this.fullLater(300);
     setRefit(full || drag || tap); // (a crew's posture kept where it still fits: crew.js solvePosture; not when a design is loaded)
-    let objs; const t0 = performance.now(); try { objs = buildDesign(this.design, this.designGroup, { quick, near: !quick, cabin: !tap }).parts; } finally { setRefit(false); } this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;
-    this.afterBuild(objs, { quick, tap, ms: () => performance.now() - now, kind: quick ? 'quick' : 'full' });
+    let B; try { B = new Built(this.design, { quick, full: !quick, crew: !quick, lit: !quick && !tap }); } finally { setRefit(false); } this.rebuildMs = performance.now() - now; this.rebuildQuick = quick;
+    this.swap(B, { quick, ms: () => performance.now() - now, kind: quick ? 'quick' : 'full' });
   }
   // the full rebuild a moment after the last held step or quick rebuild (not while a button is still held: its repeat
   // starts 400 ms after the press): spread over frames (rebuildSliced)
-  fullLater() {
+  fullLater(ms = 200) {
     clearTimeout(this.fullT);
-    const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.needsRender = true; this.rebuildSliced(); };
-    this.fullT = setTimeout(later, 200);
+    const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } if (!this.controls.enabled) return; /* (a flight started) */ this.lastRebuild = -1e9; this.needsRender = true; this.rebuildSliced(); };
+    this.fullT = setTimeout(later, ms);
   }
-  // the vehicle's meshes gone (and their GPU memory), the group back at the origin, unturned: built there, like the
-  // flight's copy (aircraft.js), the same meshes to the last bit, so the flight reuses this copy's cabin light bake
-  clearDesign() {
-    this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); for (const g of crewLodAll(o)) if (g !== o.geometry) g.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js; a crew figure's other detail levels, crewLod)
-    this.designGroup.clear(); this.designGroup.position.set(0, 0, 0); this.designGroup.rotation.set(0, 0, 0); this.designGroup.updateMatrixWorld(true);
-  }
-  // The full rebuild after a held edit (#530: it took 0.9-1.7 s at 4x CPU in one frame on every release), spread over
-  // frames: the same build (buildDesignGen: the same steps in the same order, on a copy of the design) into a group of
-  // its own off screen, a few ms of it a frame (update -> stepSliced), while the vehicle as it was stays on screen; then
-  // swapped in (finishSliced). The result is the synchronous rebuild's to the last bit (tools/test/jobs/hangar.js). Any
-  // other edit or rebuild meanwhile drops it (cancelSliced) and starts again.
+  // The full rebuild after an edit, a stage or so a frame (update -> stepSliced), while the vehicle as it was stays on screen;
+  // then swapped in. Any other edit or rebuild meanwhile drops it (cancelSliced) and starts again.
   rebuildSliced() {
-    this.cancelSliced();
-    const design = cloneDesign(this.design), g = new THREE.Group();
-    this.job = { design, key: JSON.stringify(this.design), g, gen: buildDesignGen(design, g, { quick: false, near: true, cabin: true }), t0: performance.now(), work: 0, max: 0, steps: 0, frames: 0 };
+    this.cancelSliced(); const design = cloneDesign(this.design);
+    this.job = { key: JSON.stringify(this.design), gen: Built.slowly(design, {}), t0: performance.now(), work: 0, max: 0, steps: 0, frames: 0 };
   }
-  cancelSliced() {
-    const J = this.job; if (!J) return; this.job = null;
-    try { J.gen.return(); } catch { /* (a step left half done: its meshes go below) */ }
-    J.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); for (const g of crewLodAll(o)) if (g !== o.geometry) g.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); });
-  }
+  cancelSliced() { const J = this.job; if (!J) return; this.job = null; J.gen.return(); J.out?.end(); }
   stepSliced(budget = SLICE_MS) {
     const J = this.job; if (!J) return;
     if (JSON.stringify(this.design) !== J.key) { this.rebuildSliced(); return; } // (changed meanwhile: start again)
-    if (J.out) { this.finishSliced(J.out); return; }
-    const t = performance.now(); let out = null; J.frames++;
-    setRefit(true);
+    if (J.out) { const t = performance.now(); this.job = null; this.rebuildMs = J.work; this.rebuildQuick = false; this.swap(J.out, { quick: false, kind: 'sliced', ms: () => J.work + performance.now() - t, last: () => performance.now() - t, J }); return; }
+    const t = performance.now(); J.frames++; setRefit(true);
     try {
-      do { const s = performance.now(), r = J.gen.next(), d = performance.now() - s; J.work += d; J.max = Math.max(J.max, d); J.steps++; if (r.done) { out = r.value; break; } } while (performance.now() - t < budget);
-    } catch (e) { console.warn('hangar sliced rebuild', e); this.cancelSliced(); this.rebuild({ full: true }); return; } finally { setRefit(false); }
-    if (out) J.out = out; // (swapped in on the next frame: a frame of its own)
+      do { const s = performance.now(), r = J.gen.next(), d = performance.now() - s; J.work += d; J.max = Math.max(J.max, d); J.steps++; if (r.done) { J.out = r.value; break; } } while (performance.now() - t < budget); // (swapped in on the next frame: a frame of its own)
+    } catch (e) { console.warn('hangar sliced rebuild', e); this.job = null; this.rebuild({ full: true }); } finally { setRefit(false); }
   }
-  finishSliced(out) {
-    const J = this.job; this.job = null; const t = performance.now();
-    // the old batches' own materials are disposed only after the new ones have drawn: disposed first, the programs they
-    // share with the new ones were let go and compiled again (8 programs, ~330 ms at 4x in the swap frame)
-    clearTimeout(this.cabinT); if (this.batch) { this.oldBatch = this.batch; this.batch = null; } this.clearDesign();
-    this.designGroup.userData.detail = J.g.userData.detail; for (const c of [...J.g.children]) this.designGroup.add(c);
-    this.rebuildMs = J.work; this.rebuildQuick = false;
-    this.afterBuild(out.parts, { quick: false, tap: false, kind: 'sliced', ms: () => J.work + performance.now() - t, last: () => performance.now() - t, J, crewLater: true });
-  }
-  afterBuild(objs, { quick, tap, ms, kind, last = null, J = null, crewLater = false }) {
+  // built vehicle B in the old one's place, which goes once B has been drawn (update)
+  swap(B, { quick, ms, kind, last = null, J = null }) {
+    (this.spent ||= []).push(...(this.built ? [{ B: this.built, n: 0 }] : [])); this.designGroup.clear(); this.designGroup.position.set(0, 0, 0); this.designGroup.rotation.set(0, 0, 0); this.designGroup.updateMatrixWorld(true); this.built = B; this.designGroup.add(B.root);
+    for (const q of B.solos) if (q.what === SOLO.DISC) q.seen = false; // (nothing turns here)
     // rest on the floor: lowest point at y=0 (gear touching); a vertical launcher stands on its tail on a launch stand
-    this.stats = analyze(this.design);
+    this.stats = analyze(this.design); this.preview.attach(this.design, B, this.stats.com);
     if (this.stand) { this.scene.remove(this.stand); this.stand.traverse((o) => o.geometry?.dispose()); this.stand = null; }
-    const up = uprightStage(this.design, this.designGroup, this.stats);
+    const up = uprightStage(this.design, this.designGroup, this.stats, { built: B });
     if (up) { this.designGroup.position.y = up.y; this.stand = up.stand; this.scene.add(this.stand); }
-    else {
-      const box = new THREE.Box3().setFromObject(this.designGroup);
-      this.designGroup.position.y = box.isEmpty() ? 2 : -box.min.y + 0.02;
-    }
+    else this.designGroup.position.y = B.box.isEmpty() ? 2 : -B.box.min.y + 0.02;
     this.designGroup.updateMatrixWorld(true);
-    const vbox = new THREE.Box3().setFromObject(this.designGroup); if (this.stand) vbox.expandByObject(this.stand);
-    this.env.setPlaneFootprint(vbox);
-    this.fitOrbit(vbox);
-    this.preview.attach(this.design, objs, this.stats.com);
-    this.placeMarkers();
-    if (!quick) { this.batchNow(objs); if (crewLater) this.crewLodLater = true; else this.crewLod(true); } // (held steps draw the meshes as built: batching one costs more than it saves; crewLater: the crew's levels on the next frame, the sliced rebuild's swap is a frame's work already)
-    this.objs = objs; this.objMats = this.design.parts.map((p) => partMatrix(p)); // (moveParts: what each part was built at)
-    this.updateSelection();
+    const vbox = this.bounds(); this.env.setPlaneFootprint(vbox); this.fitOrbit(vbox);
+    this.placeMarkers(); this.crewLater = !quick; // (its people's lighter figures on the next frame)
+    this.at = null; this.objMats = this.design.parts.map((p) => partMatrix(p)); this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.craft.at(k, m); return m; }); // (moveParts: what each part was built at)
+    this.updateSelection(); this.needsRender = true;
     this.onChange();
-    this.lastRebuild = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: this.lastRebuild - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; sliced: its longest piece, the swap included)
-    // a tap (one Move / Turn / Size step) leaves the cabin light bake (0.1-0.3 s) until the taps stop: a run of taps
-    // bakes once. It only lights the inside of cockpits and cabins; the flight bakes its own if it starts first.
-    if (tap && !quick) this.cabinT = setTimeout(() => {
-      if (!this.controls.enabled) return; // (a flight started)
-      const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
-      this.unbatch(); this.crewLod(false, true); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); } this.crewLod(true); // (the bake writes the full figures' attributes: their levels made again over them)
-      g.position.y = y; g.updateMatrixWorld(true); this.batchNow(objs); // (the bake writes the meshes' cabin light: batched again from them)
-      this.needsRender = true;
-    }, 300);
+    this.lastRebuild = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: this.lastRebuild - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; spread over frames: its longest piece, the swap included)
   }
+  bounds() { const b = this.built.bounds(); if (this.stand) b.expandByObject(this.stand); return b; }
   // A held Move / Turn / Size step or a slider drag (#530): when the edit only moved, turned or sized parts (was: the
-  // design's shapeKeys before it), the parts' meshes as last built are moved there (their batches follow),
-  // and the full rebuild waits for the release, as after quick rebuilds. A quick rebuild was ~250-300 ms a step at 4x
-  // CPU (~3 fps while held) with ~1.5 MB of geometry uploaded; this is under a millisecond and uploads nothing. While
+  // design's shapeKeys before it), the parts as last built are moved there,
+  // and the full rebuild waits for the release, as after quick rebuilds: well under a millisecond, nothing uploaded. While
   // held, what the assembly fits round a moved part (fillets, skin blends, gear legs, interiors cut) stays as it was
   // built; the balance markers and the control check follow (analyze() is cheap). false: do a rebuild instead (the
-  // edit changed something else, or the meshes are not there to move).
+  // edit changed something else).
   moveParts(was) {
-    const parts = this.design.parts, objs = this.objs, M = this.objMats, g = this.designGroup;
-    if (!objs || !M || M.length !== parts.length || objs.length > parts.length) return false;
+    const parts = this.design.parts, B = this.built, M = this.objMats;
+    if (!B || !M || M.length !== parts.length) return false;
     const now = shapeKeys(this.design); for (let i = 0; i < parts.length; i++) if (now[i] !== was[i]) return false;
-    const t0 = performance.now(), m = new THREE.Matrix4(), d = new THREE.Matrix4(); let n = 0;
-    for (let i = 0; i < parts.length; i++) {
-      partMatrix(parts[i], m); if (m.equals(M[i])) continue;
-      const o = objs[i]; if (!o || o.parent !== g) return false;
-      d.copy(M[i]).invert().premultiply(m); o.matrix.premultiply(d); o.matrix.decompose(o.position, o.quaternion, o.scale); M[i].copy(m); n++;
-    }
-    this.cancelSliced(); clearTimeout(this.cabinT); this.fullLater();
+    const t0 = performance.now(), m = new THREE.Matrix4(); let n = 0; (this.at ||= []).length = parts.length;
+    for (let i = 0; i < parts.length; i++) { partMatrix(parts[i], m); if (B.tops[i] < 0 || m.equals(this.at[i] || M[i])) continue; (this.at[i] ||= new THREE.Matrix4()).copy(m); B.craft.put(B.tops[i], this.moved(i).multiply(this.tops[i])); n++; }
+    this.cancelSliced(); this.fullLater();
     if (n) {
-      g.updateMatrixWorld(true);
-      this.stats = analyze(this.design); this.preview.attach(this.design, objs, this.stats.com); this.preview.batched(this.batch); this.placeMarkers();
+      B.craft.again(); B.place(); B.root.updateMatrixWorld(true);
+      this.stats = analyze(this.design); this.preview.aim(this.design, this.stats.com); this.placeMarkers();
       // the sun's shadow (and at Low the floor's sun bake) follow a held part 4 times a second, not every frame (a
       // whole shadow pass a frame); the release redraws it (fullLater)
     }
@@ -411,6 +368,8 @@ export class Hangar {
     this.onRebuilt(performance.now() - t0, 'move');
     return true;
   }
+  // how far part i has been moved since it was built
+  moved(i) { const a = this.at?.[i]; return a ? this.objMats[i].clone().invert().premultiply(a) : new THREE.Matrix4(); }
   // the balance markers: centre of mass, centre of lift, thrust
   placeMarkers() {
     const show = this.showBalance && this.design.parts.length > 0;
@@ -424,32 +383,10 @@ export class Hangar {
       this.thrustArrow.setLength(1.5 + Math.min(6, this.stats.tw * 4), 0.6, 0.35);
     }
   }
-  // The vehicle's meshes drawn as a few batches (acBatch.js, as in flight): a Kestrel is ~170 draw calls built, ~30
-  // batched, and on a tablet the per-draw cost is most of the hangar's frame (#469). The meshes stay where they are
-  // (picking, the selection box, the control check move them as before; update() copies their poses in).
-  batchNow(objs) {
-    if (this.batchOff) return; // (once batching failed: the meshes draw themselves from then on)
-    try { this.batch = batchAircraft({ root: this.designGroup, parts: objs.filter(Boolean).map((obj) => ({ obj })) }); this.preview.batched(this.batch); }
-    catch (e) { console.warn('acBatch (hangar)', e); this.unbatch(); this.batchOff = true; }
-    this.needsRender = true;
-  }
-  // The crew drawn lighter as they get small on screen, as our own crew is in flight (planeDetail DetailLOD, crewLod.js:
-  // under a pixel of difference, 1.5 at Low; #530: the Hornet's pilot is 90k of the hangar's ~300k triangles, ~17k at
-  // the usual distance). A rebuild of the same figures reuses their levels (crewLod's cache). off: the full figures back
-  // (forget: and their levels dropped, to be made again).
-  crewLod(on, forget = false) {
-    const lods = []; this.designGroup.traverse((o) => { if (o.isLOD && o.crewDetail) lods.push(o); });
-    for (const lod of lods) {
-      for (const f of lod.figs || []) for (const x of f.meshes) { x.m.geometry = x.geos[0]; if (x.m.userData.noTris) { x.m.userData.noTris = false; x.m.visible = lod.on; } if (forget) crewLodForget(x.m); }
-      lod.figs = null; if (on) { try { lod.crewDetail({ pose: false }); } catch (e) { console.warn('crewLod (hangar)', e); } }
-    }
-    this.needsRender = true;
-  }
-  unbatch() { if (!this.batch) return; unbatchAircraft(this.batch); this.batch = null; this.preview.batched(null); this.needsRender = true; }
   updateSelection() {
     this.needsRender = true;
-    const o = this.designGroup.children.find((c) => c.userData.partIndex === this.sel);
-    if (o) { this.selBox.setFromObject(o); this.selBox.visible = true; } else this.selBox.visible = false;
+    const B = this.built, b = this.sel >= 0 && B ? B.shop.box(B.V, this.sel) : null;
+    if (b && !b.isEmpty()) { b.applyMatrix4(this.moved(this.sel).premultiply(this.designGroup.matrixWorld)); b.getCenter(this.selBox.position); b.getSize(this.selBox.scale); this.selBox.visible = true; this.selBox.updateMatrixWorld(true); } else this.selBox.visible = false;
   }
   // The orbit fits the vehicle's bounding sphere: the camera can't be zoomed in through big planes (it stops a little
   // way inside the sphere, about where the skin is), can't be zoomed out past where the whole vehicle is a small thing
@@ -473,7 +410,7 @@ export class Hangar {
     return false;
   }
   frame() {
-    const box = new THREE.Box3().setFromObject(this.designGroup); if (this.stand) box.expandByObject(this.stand);
+    const box = this.built ? this.bounds() : new THREE.Box3();
     if (box.isEmpty()) { this.controls.target.set(0, 1.5, 0); return; }
     this.fitOrbit(box);
     this.controls.target.copy(this.sphere.center);
@@ -513,17 +450,15 @@ export class Hangar {
       if (moved > 8 || dt > 600) return;
       const hit = this.pick(ndc(e));
       if (this.placing) { if (hit) this.place(hit); else this.ui.hint('Tap on your vehicle to attach the part'); return; }
-      this.sel = hit ? this.partIndexOf(hit.object) : -1;
+      this.sel = hit ? hit.part : -1;
       this.updateSelection(); this.onChange();
       if (this.sel >= 0) this.audio.play('select');
     });
   }
+  // what's under the pointer: { point, normal (the world's), part }, or null
   pick(v) {
     this.raycaster.setFromCamera(v, this.camera);
-    const E = this.batch?.entries || []; for (const e of E) e.o.layers.mask = e.mask; // (batched meshes are on no layer: the raycaster skips those)
-    let hits; try { hits = this.raycaster.intersectObject(this.designGroup, true).filter((h) => h.object.visible && !h.object.userData.isDisc && h.face); }
-    finally { for (const e of E) e.o.layers.mask = 0; }
-    return hits[0] || null;
+    return this.built?.meets(this.raycaster.ray) || null;
   }
   // Returns true when the view changed and needs drawing (the hangar only renders on demand).
   update(dt) {
@@ -534,11 +469,10 @@ export class Hangar {
     const moving = this.preview.update(dt); if (moving) this.needsRender = true; // (the control check moves surfaces and crew)
     if (this.env.clampCamera(this.camera, this.controls.target)) this.needsRender = true; // walls, office block
     if (this.updateNear()) this.needsRender = true;
-    if (this.oldBatch && !this.job) { unbatchAircraft(this.oldBatch); this.oldBatch = null; } // (finishSliced: drawn once since)
-    else if (this.crewLodLater) { this.crewLodLater = false; this.crewLod(true); }
+    if (this.spent?.length) this.spent = this.spent.filter((o) => (o.n++ < 2 ? (this.needsRender = true) : (o.B.end(), false))); // (the one before: drawn without since)
+    if (this.crewLater) { this.crewLater = false; this.built.aboard?.crewDetail({ pose: false }); this.needsRender = true; }
     if (this.job) this.stepSliced(); // (the full rebuild after an edit, a slice a frame: it redraws when swapped in)
     if (this.env.animating) { this.env.update(dt); this.needsRender = true; } // Ultra: dust in the sunbeams
-    if (moving && this.selBox.visible) this.updateSelection(); // (follows a moving part; a still one needs no redraw: it kept the hangar drawing every frame while anything was selected)
     if (this.placing && this.ghost?.visible) { ghostMat.opacity = 0.35 + Math.sin(performance.now() / 200) * 0.15; this.needsRender = true; }
     const r = this.needsRender; this.needsRender = false;
     return r;
@@ -584,39 +518,13 @@ export function placePart(id, p, n) {
   return newPart(id, pos.toArray(), { mirror, rot: rot || undefined });
 }
 
-// Build a design's parts under `root` and join them up (planeDetail.js): what the hangar shows, also used for the
-// vehicle pictures in the Vehicles menu (thumbs.js). The caller disposes the geometries when done.
-export function buildDesign(...a) { const g = buildDesignGen(...a); for (;;) { const r = g.next(); if (r.done) return r.value; } }
-// (the same, a generator: it yields after each part built and between the assembly's steps (planeDetail assembleGen),
-// so the hangar's full rebuild after an edit can be spread over frames: Hangar.rebuildSliced)
-export function* buildDesignGen(design, root, { quick = false, near = true, cabin = true } = {}) {
-  const m = new THREE.Matrix4(), objs = [];
-  for (let i = 0; i < design.parts.length; i++) {
-    const p = design.parts[i], d = PARTS[p.id]; if (!d) continue;
-    const o = d.build(p.color, { detail: 2 }); partMatrix(p, m); m.decompose(o.position, o.quaternion, o.scale); objs[i] = o;
-    o.userData.partIndex = i;
-    o.traverse((c) => { if (c.isMesh) { c.castShadow = !c.material.transparent && !c.userData.noShadow; c.receiveShadow = true; } if (c.userData.isDisc) c.visible = false; });
-    root.add(o);
-    yield;
-  }
-  const out = yield* assembleGen(design, objs, root, { quick, near });
-  yield;
-  if (!quick && near && cabin) try { out.cabin = bakeCabinLight(objs, root); } catch (e) { console.warn('cabinLight', e); } // light into cockpits and cabins only through their glass (cabinLight.js; not while a slider is dragged)
-  return out;
-}
-
 const ringOut = (Rf) => Rf * 1.12 + 0.15, towerAt = (Rf) => { const tw = 0.6 + Rf * 0.25, off = (ringOut(Rf) + tw * 0.5 + 0.6) * Math.SQRT1_2; return { tw, tx: off, tz: -off }; };
-// What the launch stand is sized by, measured from the built vehicle standing nose up: its middle (c), the footprint of its lower
+// What the launch stand is sized by, measured from the vehicle standing nose up: its middle (c), the footprint of its lower
 // third (Rf), its lowest and highest points (y0, y1), where it rests (yRest) and how far the swing arm reaches from the tower to its skin
-export function standFit(root) {
-  const pts = [], v = new THREE.Vector3();
-  root.traverse((o) => {
-    if (!o.isMesh || !o.visible || o.userData.isDisc || o.material?.blending === THREE.AdditiveBlending) return;
-    const a = o.geometry.attributes.position, step = Math.max(1, Math.floor(a.count / 1500));
-    for (let i = 0; i < a.count; i += step) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); pts.push({ x: v.x, y: v.y, z: v.z }); }
-  });
+export function standFit(built) {
+  const { n, p } = built.shape(), pts = []; for (let i = 0; i < n * 9; i += 3) pts.push({ x: p[i], y: p[i + 1], z: p[i + 2] });
   if (!pts.length) return null;
-  const box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3()), Hv = box.max.y - box.min.y;
+  const box = new THREE.Box3(); for (const q of pts) box.expandByPoint(q); const c = box.getCenter(new THREE.Vector3()), Hv = box.max.y - box.min.y;
   const rad = (p) => Math.hypot(p.x - c.x, p.z - c.z);
   let Rf = 0.3; for (const p of pts) if (p.y < box.min.y + Hv * 0.3) Rf = Math.max(Rf, rad(p)); // footprint of the lower third
   const rIn = Rf * 0.55; let yRest = Infinity;
@@ -629,17 +537,17 @@ export function standFit(root) {
 // A vertical launcher (a rocket with no main wing: analyze().vertical) is shown standing on its tail, the way it
 // launches, on a launch stand sized from the vehicle itself: a deck ring it rests on by its lowest points outside the
 // ring's hole (fins, a skirt), with nozzles and anything narrower hanging down into the hole over a flame deflector;
-// splayed, braced legs; and a lattice service tower with a swing arm beside it. root: the built vehicle (its own
-// group). Returns null for anything else, else { stand, y, info }: the stand (world space: add it to the scene) and the
+// splayed, braced legs; and a lattice service tower with a swing arm beside it. root: the group it stands in, turned as it
+// needs; opts.built: the vehicle there. Returns null for anything else, else { stand, y, info }: the stand (world space: add it to the scene) and the
 // height to set root.position.y to. The flight's launch pad (launchpad.js) stands the same stand on its pad: opts.floor
 // drops the flame deflector's foot into its flame trench, stand.userData.arm is the swing arm (a group pivoting at the
 // tower, so it can swing away at ignition) and info gives the shapes it collides with (deck ring, tower).
-// opts.fit: the vehicle's measurements when they're known (standFit: the pad's stock Rocket, launchpad.js), root then not looked at.
-export function uprightStage(design, root, stats = analyze(design), { floor = 0, fit = null } = {}) {
+// opts.fit: the vehicle's measurements when they're known (standFit: the pad's stock Rocket, launchpad.js), built then not looked at.
+export function uprightStage(design, root, stats = analyze(design), { floor = 0, fit = null, built = null } = {}) {
   root.rotation.set(0, 0, 0); root.position.set(0, 0, 0);
-  if (!stats.vertical || !design.parts.length) { root.updateMatrixWorld(true); return stats.bike ? bikeStand(design, root) : stats.boat ? boatTrailer(design) : null; } // a motorbike stands on a stand, a boat sits on its trailer
+  if (!stats.vertical || !design.parts.length) { root.updateMatrixWorld(true); return stats.bike ? bikeStand(design, root, built) : stats.boat ? boatTrailer(design) : null; } // a motorbike stands on a stand, a boat sits on its trailer
   root.rotation.x = Math.PI / 2; root.updateMatrixWorld(true); // nose up
-  const S = fit || standFit(root); if (!S) return null;
+  const S = fit || standFit(built); if (!S) return null;
   const { c, Rf, yRest, y0, y1, reach } = S, rIn = Rf * 0.55;
   const hang = yRest - y0, t = 0.1 + 0.03 * Rf, H = Math.max(0.7, hang + 0.35) + t, rOut = ringOut(Rf);
   const stand = new THREE.Group(), b = new Bag(), deck = M.paint(0x5d6168, 'metal'), red = M.paint(0xb8321f, 'gloss'), soot = M.paint(0x2a2622, 'matte'), steel = M.steel();

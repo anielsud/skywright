@@ -1,13 +1,16 @@
 // The cabin light bake (src/cabinLight.js says what it is and why; src/cabinK.js puts a vehicle's meshes in and takes the answers
 // out): how much sky, display glow and lamp light reaches each vertex of a crewed part's inside and of its crew. The numbers are
-// those of the JavaScript it replaced (tools/test/ref/cabinLight.js, tools/test/cabink.js).
+// those of the JavaScript it replaced (tools/test/ref/cabinLight.js, tools/test/wholek.js).
 //   plan   each mesh's box, each crewed part's interior and the region round it; which meshes matter to it, and how
 //   bake   by crewed part: voxels, air, surface points, rays, then the values per vertex
 // The voxels: a byte each (how many marks, 255 at most) with a border one voxel wide that stops every walk, so a ray looks at
 // one byte a step and nothing else. The air: a bit a voxel, in rows along x, so a flood takes a run at a time.
 // optimise: -O2
 // calls: kept
+#define SHARED_HEAP
+#define LENT_MEMORY
 #include "interior.h"
+#include "cabinJob.h"
 // A build runs this once, and a browser swaps its quick first build of a function for the optimised one only between calls: so
 // each long loop goes through many short calls of what is in it (runs: `step` at a time)
 #define HOT __attribute__((noinline))
@@ -25,21 +28,7 @@ static const double DEEP = 0.25;
 static const double OPEN_K = 0.6;    // an open cockpit (no interior: a speedboat's, a pontoon's) is darkened this much of what the bake finds
 static const double LAMP_FILL = 0.7; // the lamps' light bounced round the deck: this much of their mean
 
-// ---- what the page puts in (cabinK.js writes these: numbers first, then addresses, then whole numbers)
-enum { SOLID = 1, CLEAR = 2, LITM = 4, CREW = 8, NEARM = 16, BACK = 32, DOUBLE = 64 }; // a mesh: opaque, see-through, takes light, a crew's, only shown up close, the sides its material shows
-enum { GLOWS = 1, LIT_IN = 2, WORN = 4 }; // plan's answer: its glow is wanted; its normals; its normals and skin
-struct Mesh {
-  double M[16], inv[16], box[6], nm[9], glow, tm[6]; // to the vehicle's space and back; its own box (out); its normals' matrix; its radiance, its picture's placing
-  const float *pos, *nrm, *uv; const u32* ix; const u16* si; const float* sw; const i32* bones; const float* lum; u16* L; i8* S; u16* Lm; // (L, S, Lm: the answers, 0 none)
-  i32 n, ni, pad, flags, nb, who, tw, th, ws, wt, need; // (who: the crewed part whose crew it is; tw, th, ws, wt: the picture's size and how it wraps)
-};
-struct Lamp { double p[3], d[3], c0, c1, k, r2, aimed, pad; };
-struct Owner {
-  double P[16], bx[8], seat[6], near, h, avg; // part to vehicle; its interior's box (Interior's margin and slack after it); the space round its seats; how far its air reaches
-  const double *rec, *seeds; const Lamp* lamps;
-  i32 nrec, nseeds, nlamps, deep, seated, samples, probes, state, leak, pad; // (state: 0 nothing baked, 1 an interior, 2 only seats)
-};
-struct Job { double lampMax; Mesh* m; Owner* o; const float* dirs; const double* bones; i32 nm, no, nd, nbones; };
+using namespace lit;
 
 struct V3 { double x, y, z; };
 struct Box { double a[3] = {INF, INF, INF}, b[3] = {-INF, -INF, -INF};

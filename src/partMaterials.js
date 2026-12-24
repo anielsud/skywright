@@ -48,5 +48,5 @@ export const liner = named('capsule.liner', () => new THREE.MeshStandardMaterial
 // canopy glass turned the windscreen milky white)
 export const flightDeckGlass = named('detail.flightDeckGlass', () => { const c = PM.canopy(0x1c2a36), m = c.clone(); Object.assign(m, { opacity: 0.45, envMapIntensity: 0.55, color: new THREE.Color(0x0f171e) });
   copyLook(m, c); return m; });
-// a plain paint of a part made in a 3D tool (tools/models/made.mjs)
-export const madePaint = named('made.paint', (color, metalness, roughness, opacity, both) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...(opacity < 1 ? { transparent: true, opacity, depthWrite: false } : {}), side: both ? THREE.DoubleSide : THREE.FrontSide }));
+// a plain paint of a part made in a 3D tool (asked for by its name: tools/models/made.mjs)
+named('made.paint', (color, metalness, roughness, opacity, both) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...(opacity < 1 ? { transparent: true, opacity, depthWrite: false } : {}), side: both ? THREE.DoubleSide : THREE.FrontSide }));

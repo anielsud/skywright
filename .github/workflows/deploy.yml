@@ -29,16 +29,9 @@ jobs:
           sed -i "s/^export const COMMIT = .*/export const COMMIT = '${SHA}';/" src/version.js
           sed -i "s/^export const BUILT = .*/export const BUILT = '${BUILT}';/" src/version.js
           # the crew posture solver's version: solved postures (baked below, and kept by each device) stay valid until it changes
-          SOLVER="$(cat src/crewK.js src/crew.js src/body.js src/obstacles.js kern/crew.h assets/people/* | sha1sum | cut -c1-10)"
+          SOLVER="$(cat src/crewK.js src/crew.js src/body.js kern/crew.h assets/people/* | sha1sum | cut -c1-10)"
           sed -i "s/^export const SOLVER = .*/export const SOLVER = '${SOLVER}';/" src/version.js
-          # the cabin lighting bake's version: bakes each device keeps (src/cabinLight.js) stay valid until it changes
-          # (vendor/kern/cabin.js: the compiled bake, which also carries the hash of kern/cabin.cpp and every header it uses; the kern suite checks it's today's)
-          LIGHT="$(cat src/cabinLight.js src/cabinK.js src/interior.js kern/cabin.cpp kern/interior.h vendor/kern/cabin.js | sha1sum | cut -c1-10)"
-          sed -i "s/^export const LIGHT = .*/export const LIGHT = '${LIGHT}';/" src/version.js
-          # the cockpit views' version: which cabin linings cover the windows (baked below, and kept by each device) stays valid until it changes
-          VIEWS="$(cat src/stations.js | sha1sum | cut -c1-10)"
-          sed -i "s/^export const VIEWS = .*/export const VIEWS = '${VIEWS}';/" src/version.js
-          echo "SOLVER=${SOLVER}" >> "$GITHUB_ENV"; echo "VIEWS=${VIEWS}" >> "$GITHUB_ENV" # (the bake's caches below)
+          echo "SOLVER=${SOLVER}" >> "$GITHUB_ENV" # (the bake's cache below)
           # a fresh offline-cache name per deploy, so installed apps always pick up the new build
           sed -i "s/^const CACHE = .*/const CACHE = 'skywright-${SHA}';/" sw.js
           cat src/version.js
@@ -46,21 +39,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # Start-up data (part pictures, stock crews' postures, stunt park sites, which cockpit linings cover the windows) worked out here instead of on every player's device.
+      # Start-up data (part pictures, stock crews' postures, stunt park sites) worked out here instead of on every player's device.
       # Optional: without it the game works them out itself, as before.
-      # The last deploy's solved postures and cockpit views for the same SOLVER / VIEWS (both are keyed by what they're
-      # worked out from, so they stay right): the bake then only solves what changed, about two thirds of its time.
+      # The last deploy's solved postures for the same SOLVER (keyed by what they're worked out from, so they stay right):
+      # the bake then only solves what changed.
       # Each deploy saves its own (run_id) and the next restores the newest.
       - uses: actions/cache@v4
         with:
           path: assets/boot/postures.json
           key: boot-postures-${{ env.SOLVER }}-${{ github.run_id }}
           restore-keys: boot-postures-${{ env.SOLVER }}-
-      - uses: actions/cache@v4
-        with:
-          path: assets/boot/views.json
-          key: boot-views-${{ env.VIEWS }}-${{ github.run_id }}
-          restore-keys: boot-views-${{ env.VIEWS }}-
       - name: Bake start-up data
         continue-on-error: true
         timeout-minutes: 10

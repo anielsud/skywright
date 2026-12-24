@@ -558,7 +558,7 @@ export class Layout {
   }
   /* today's ground and road meshes (clip's materials: the core's terrain, the outer tiles, the road tiles' ribbons) lying
      wholly inside drawn chunks: every pixel of them would be discarded (clip), so they're not drawn at all (out of every
-     camera's layers, as acBatch.js hides what it batches), nor their draw calls paid; back when a chunk under them goes.
+     camera's layers), nor their draw calls paid; back when a chunk under them goes.
      Again whenever the mask changes, or a mesh is added (touch: a road tile or an outer tile built) */
   cover() {
     this.coverVer = this.maskVer; const w = this.w;

@@ -1,6 +1,6 @@
 // What the assembly of a vehicle works on (kern/fit.cpp): the parts placed, their meshes to cast rays at, and the pieces it makes, joined as they
 // are made: one run of triangles for each part, group and material. A piece is made in the world, where the parts really are (so it is the right size
-// after resizing and mirroring), then taken into the frame of the part it rides on. src/fitK.js puts the parts in and the pieces on.
+// after resizing and mirroring), then taken into the frame of the part it rides on. kern/build/fitting.h puts the parts in and the pieces on.
 #pragma once
 #include "join.h"
 #include "interior.h"
@@ -55,12 +55,12 @@ static __attribute__((noinline)) Hit cast(const Set& S, V3 from, V3 dir, double 
 // a surface near p along the normal n either way (within reach), its normal the way n faces
 static Hit snap(const Set& S, V3 p, V3 n, double reach) { Hit h = cast(S, p + n * reach, n * -1, 2 * reach, true); if (h && dot(h.n, n) < 0) h.n = h.n * -1; return h; }
 
-// ---- pieces. Materials: src/fitK.js MATS, the same order; from GIVEN on, what a part gave with its feet
+// ---- pieces. Materials: kern/build/fitting.h says which paint each is, in the same order; from GIVEN on, what a part gave with its feet
 enum { SKIN, CARPAINT, GLOSS, MATTE, STEEL, DARK, ALU, CHROME, RUBBER, BLACK, TIP, BRUSHED, ANODISED, TUBSKIN, DUCT, BAY, WEAR, WALKWAY, SOOT, EXHAUST, WINDSCREEN, FORMATION, LAMP, TYRE, INTAKE, HOUSING, GIVEN = 64 };
 enum { G_PART, G_LEG, G_FIXED, G_WHEELS, G_WHEEL, G_DOOR, G_DOOR2, G_WELL, G_PIPE, G_AXLE = 16 }; // (what moves it: the part; its leg, its hub's frame, its wheels', one wheel's own; a gear door; its exhaust pipes; an axle, from G_AXLE on, part -1)
 enum : i32 { P_NEAR = 1, P_SHADE = 2, P_JOINT = 4 }; // (seen near only; casts a shadow; a joint of the assembly's)
 struct Run { i32 part, group, mat, colour, f; Mat m; Vec<float> uv, uv1; };
-static Vec<Run*> RUNS; static Mat NOW; static Vec<float> NUV, NUV1; static Vec<double> LOG; // (LOG: what moves and where: src/fitK.js reads it)
+static Vec<Run*> RUNS; static Mat NOW; static Vec<float> NUV, NUV1; static Vec<double> LOG; // (LOG: what moves and where: kern/build/fitting.h reads it)
 static Pen pen() { NOW.P.n = NOW.N.n = NOW.ix.n = NOW.C.n = NUV.n = NUV1.n = 0; return Pen(NOW); }
 static void say(double x) { LOG.push(x); } static void say(V3 v) { say(v.x); say(v.y); say(v.z); }
 struct Told { int at; Told(int kind) { say(kind); at = LOG.n; say(0); } ~Told() { LOG[at] = LOG.n - at - 1; } };

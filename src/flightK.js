@@ -118,11 +118,11 @@ export const damage = (ac, part, amount) => { const [K, n] = run(ac, null, false
 export const breakOff = (ac, part, why) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))); return events(K, n); };
 export const balance = (ac, first) => { run(ac, null, false, (K, p, c) => K.E.balance(p, c, first ? 1 : 0)); };
 export const settle = (ac, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; return !!run(ac, env, false, (K, p, c) => K.E.settle(p, c))[1]; };
-// a stand-in's block, its hinged surfaces and nothing else (the hangar's control check: planeDetail.js)
+// a stand-in's block, its hinged surfaces and nothing else (the hangar's control check: controlCheck.js)
 export const stub = (ac) => { const S = ac.parts.flatMap((p) => p.surfaces), f = new Float64Array(S.length * SIZE.surf + 1); S.forEach((s, i) => { f.set(s._f.subarray(s._o, s._o + SIZE.surf), i * SIZE.surf); s._f = f; s._o = i * SIZE.surf; }); ac._f = f; return ac; };
 export const nth = (ac, w) => (w._o - SIZE.head - ac.counts[0] * SIZE.part - ac.counts[1] * SIZE.surf) / SIZE.wheel, field = (o, t, k) => o._o + AT[t][k]; // (which of the vehicle's wheels w is; where in its block an object's number is)
 export const steerAngle = (ac, w) => { const K = noWorld(), p = enter(ac, K); return K.E.steerAngle(p, p - 32, w ? nth(ac, w) : -1); };
-export const block = (ac, f) => { const K = noWorld(); let p; if (ac.counts) p = enter(ac, K); else { p = buffer(K, 'stub', ac._f.byteLength + 8); doubles(K, p, ac._f.length).set(ac._f); } f(K.E, p, p - 32); }; // (its block to read, how it's drawn: craftK.js)
+export const block = (ac, f) => { const K = noWorld(); let p; if (ac.counts) p = enter(ac, K); else { p = buffer(K, 'stub', ac._f.byteLength + 8); doubles(K, p, ac._f.length).set(ac._f); } f(K.E, p, p - 32); }; // (its block to read, how it's drawn: craftV.js)
 export const inertia = (ac) => { const f = ac._f, i = H.I0; return new THREE.Matrix3().set(...f.subarray(i, i + 9)); };
 export const diag = (ac) => Object.fromEntries(['nanResets', 'spinClamps', 'deepPens', 'maxPen', 'recovers', 'gearCollapses'].map((k) => [k, ac._f[H[k]]]));
 export const lastAccel = (ac) => new THREE.Vector3(ac._f[H.accx], ac._f[H.accy], ac._f[H.accz]); // (m/s², the forces' but not the ground's, last small step)

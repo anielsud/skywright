@@ -25,7 +25,7 @@ function bowGeo(w, h, z, rad, y0 = -0.06) {
 }
 
 // Detail build of the glazed cockpits. Replaces the plain part's boxes: everything inside fits under the glass.
-// The glass carries a skirt below its base (hidden): skinBlend clips it to the body skin and shows it when seated.
+// The glass carries a skirt below its base (hidden): kern/build/joins.h clips it to the body skin and shows it when seated.
 function cockpitBuild(id, color, lv = 2) {
   const g = new THREE.Group(), b = new Bag(), nb = new Bag(), paint = PM.skin(color), black = M.black(), seatM = PM.seat();
   if (id === 'ck_bubble') {
@@ -51,7 +51,7 @@ function cockpitBuild(id, color, lv = 2) {
 
 // Detail build of the open cockpit: windscreen, coaming rim, a padded seat; the pilot (or driver) comes from crew.js.
 // The windscreen is a little curved, raked screen in a metal frame standing on the front of the coaming (its base at the
-// group origin): skinBlend moves it onto the seam when the cockpit is seated in a body, and leaves it untrimmed.
+// group origin): kern/build/joins.h moves it onto the seam when the cockpit is seated in a body, and leaves it untrimmed.
 function openCockpitBuild(color) {
   const g = new THREE.Group(), b = new Bag();
   const screen = new THREE.Group(), sb = new Bag(), Rw = 0.34, A = 0.75, H = 0.24, rake = 0.55;
@@ -63,7 +63,7 @@ function openCockpitBuild(color) {
   for (const i of [0, 12]) { const p = arc(0)[i], q = arc(H)[i]; sb.add(bar(p, q, 0.022, 0.022, true, 6), M.chrome()); } // side posts
   const foot = arc(0); sb.add(pipe(foot, 0.014, 6, 40), M.darkMetal()); // base strip on the coaming
   sb.to(screen); screen.position.set(0, 0.03, -0.52); g.add(screen); g.userData.screen = screen;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.06, 10, 32), leatherMat(color)); rim.rotation.x = Math.PI / 2; rim.scale.set(1, 1.4, 1); g.add(rim); g.userData.rim = rim; // padded coaming (skinBlend swaps it for one along the seam)
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.06, 10, 32), leatherMat(color)); rim.rotation.x = Math.PI / 2; rim.scale.set(1, 1.4, 1); g.add(rim); g.userData.rim = rim; // padded coaming (kern/build/joins.h swaps it for one along the seam)
   const st = seatGeo(0.4, 0.5, 0.36, 0.3); st.translate(0, -0.36, 0.32); b.add(st, PM.seat());
   const hrest = new THREE.CapsuleGeometry(0.06, 0.12, 4, 10); hrest.rotateZ(Math.PI / 2); hrest.scale(1, 1, 0.6); hrest.translate(0, 0.17, 0.48); b.add(hrest, PM.seat());
   // dash under the coaming's front: the instruments, and where a steering column goes in (on a car body it hangs from
@@ -448,12 +448,12 @@ function airlinerNoseBuild(color, skinMat) {
   const lamp = (p, d, cone, k, r) => ({ p: [p[0], p[1] + DY, p[2] + DZ], d: d && V(...d).normalize().toArray(), cone, k, r });
   g.userData.cabinLamps = [lamp([0, 1.78, -1.62], [0, -1, 0], [-0.2, 0.3], 0.6, 0.6), lamp([0, 0.8, -3.15], [0, 0.8, 0.6], [0.4, 0.8], 0.25, 0.15), lamp([0, 1.2, -2.7], [0, -1, -0.2], [0.6, 0.9], 0.12),
     ...[-1, 1].flatMap((sx) => [lamp([sx * 0.45, 0.62, -3.1], [0, -0.87, -0.49], [0.3, 0.75], 0.2), lamp([sx * 0.98, 1.1, -2.62], [-sx * 0.43, -0.55, -0.13], [0.75, 0.92], 0.08)])];
-  g.userData.tube = tubeOfSections(-4.6, 0, (z) => { const T = nT(z), B = nB(z); return [(T + B) / 2, nW(z), (T - B) / 2]; }); // its section, for skinBlend's seam with the tube behind
+  g.userData.tube = tubeOfSections(-4.6, 0, (z) => { const T = nT(z), B = nB(z); return [(T + B) / 2, nW(z), (T - B) / 2]; }); // its section, for the seam's seam with the tube behind
   return g;
 }
 
 MODELS.ck_bubble = (c, lv) => {
-    if (lv) return cockpitBuild('ck_bubble', c, lv); // detail: the whole cockpit inside the glass (bubbleCockpit.js; skinBlend seats it)
+    if (lv) return cockpitBuild('ck_bubble', c, lv); // detail: the whole cockpit inside the glass (bubbleCockpit.js; kern/build/joins.h seats it)
     const g = new THREE.Group();
     const glass = new THREE.Mesh(new THREE.SphereGeometry(0.5, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), PM.canopy()); glass.scale.set(0.9, 0.85, 2.0); g.add(glass);
     const frame = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 40), PM.skin(c)); frame.rotation.x = Math.PI / 2; frame.scale.set(0.9, 2.0, 1); g.add(frame);
@@ -493,7 +493,7 @@ MODELS.ck_open = (c, lv) => {
     if (lv) return openCockpitBuild(c); // detail: seat for a crew.js pilot
     const g = new THREE.Group();
     const ws = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16, 1, true, -0.9, 1.8), PM.canopy()); ws.position.set(0, 0.12, -0.2); ws.rotation.y = Math.PI; g.add(ws);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 24), PM.skin(c)); rim.rotation.x = Math.PI / 2; rim.scale.set(1, 1.4, 1); g.add(rim); g.userData.rim = rim; // skinBlend swaps it for a coaming along the seam
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 24), PM.skin(c)); rim.rotation.x = Math.PI / 2; rim.scale.set(1, 1.4, 1); g.add(rim); g.userData.rim = rim; // kern/build/joins.h swaps it for a coaming along the seam
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.4, 12), PM.skin(0x5a4632)); body.position.set(0, 0.05, 0.15); g.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), M.paint(0x6b4226, 'matte')); head.position.set(0, 0.36, 0.12); g.add(head);
     const goggles = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 6, 16), M.chrome()); goggles.position.set(0, 0.38, 0.03); g.add(goggles);

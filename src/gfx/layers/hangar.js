@@ -3,7 +3,7 @@
 // src/gfx/layers/notes/hangar.md (the inventory: what each drawable thing is drawn with, and what is left).
 //
 //   build side   unchanged and shared: hangarEnv.js (the merged batches per material, the floor's canvases, the props'
-//                InstancedMeshes, the lights and the hour), hangar.js (the design group and its acBatch.js batches, the
+//                InstancedMeshes, the lights and the hour), hangar.js (the design group and its built.js batches, the
 //                stand, the markers, the selection box, the placing ghost), picking (three's raycaster on those meshes)
 //   Classic      unchanged
 //   New          these layers, from main.js's Hangar (ctx.hangar), drawn on demand as Classic draws it (main.js hangarFrame):
@@ -178,10 +178,11 @@ export function floorHour(E) {
 // 5 x 5 texels (a smaller, softer map than the sun's), x keyShadow; floorLight takes it from the key's pool (B). Stock
 // Filament's shadow multiplier, what the flight's shadows use, receives only a directional light's map, so the key's
 // shadow is this CPU fill, made when the vehicle or the hour changes (never a frame's work).
+const IDENTITY = new THREE.Matrix4().elements;
 function castShadow(H, F, k) { /* (k: 0 the sun's, 1 the key's) */
   const F_ = F.light; F_.begin(k);
-  for (const r of [H.designGroup, H.stand]) { if (!r) continue; r.updateMatrixWorld(true);
-    r.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes.position && shown(o) && !o.material?.userData?.noShadow) { const P = o.geometry.attributes.position; F_.cast(k, floatsOf(P, 3, P.count), o.geometry.index?.array, o.matrixWorld.elements); } }); }
+  if (H.built) { const { n, p } = H.built.shape(); if (n) F_.cast(k, p, undefined, IDENTITY); for (const q of H.built.aboard?.shapes() || []) F_.cast(k, q.p, q.index, IDENTITY); }
+  H.stand?.updateMatrixWorld(true); H.stand?.traverse((o) => { if (o.isMesh && o.geometry?.attributes.position && shown(o)) { const P = o.geometry.attributes.position; F_.cast(k, floatsOf(P, 3, P.count), o.geometry.index?.array, o.matrixWorld.elements); } });
   F_.end(k, k ? 2 : 1, k ? HANGAR_LOOK.keyShadow : HANGAR_LOOK.vehShadow);
 }
 // the floor's composite: its paint (base colour + decal) x its light, at the decal's size (an sRGB canvas: the core
@@ -190,7 +191,7 @@ const vehIds = new WeakMap(); let vehN = 0;
 const vehId = (o) => { if (!o) return 0; let k = vehIds.get(o); if (!k) vehIds.set(o, (k = ++vehN)); return k; };
 function floorComposite(F, E, H) {
   const dec = E.floorU.tDecal.value?.image, ao = E.floorMat.aoMap?.image, lm = E.floorMat.lightMap?.image; if (!dec || !ao || !lm) return false;
-  const hour = [E.hour, E.floorMat.lightMap.version, E.sun.visible, E.sun.intensity, JSON.stringify(HANGAR_LOOK), E.tier === 'low' ? 'low' : 'key'].join(), veh = H?.holding && F.veh ? F.veh : [vehId(H?.objs), vehId(H?.stand), H?.design?.parts.length].join(), key = [hour, E.floorMat.aoMap.version, E.floorU.tDecal.value.uuid, veh].join();
+  const hour = [E.hour, E.floorMat.lightMap.version, E.sun.visible, E.sun.intensity, JSON.stringify(HANGAR_LOOK), E.tier === 'low' ? 'low' : 'key'].join(), veh = H?.holding && F.veh ? F.veh : [vehId(H?.built), vehId(H?.stand), H?.design?.parts.length].join(), key = [hour, E.floorMat.aoMap.version, E.floorU.tDecal.value.uuid, veh].join();
   if (F.key === key) return false;
   const t0 = performance.now();
   F.key = key;
@@ -305,7 +306,7 @@ registerLayer({
     }
     /* (the materials' values and maps change only with the hour, a texture set arriving, the tier, a footprint: looked at
        again only then; the visibility sent when it changes) */
-    const H = ctx.hangar, fm = E.floorMat, sig = [E.hour, E.loading, E.tier, E.texSet, fm.aoMap?.version, fm.lightMap?.version, E.floorU.tDecal.value?.uuid, ctx.props?.length, ctx.on, H.holding ? 'held' : vehId(H.objs) + ',' + vehId(H.stand)].join(); /* (the vehicle: its sun shadow on the floor, not while a part is held) */
+    const H = ctx.hangar, fm = E.floorMat, sig = [E.hour, E.loading, E.tier, E.texSet, fm.aoMap?.version, fm.lightMap?.version, E.floorU.tDecal.value?.uuid, ctx.props?.length, ctx.on, H.holding ? 'held' : vehId(H.built) + ',' + vehId(H.stand)].join(); /* (the vehicle: its sun shadow on the floor, not while a part is held) */
     const ds = [], vis = [], all = sig !== ctx.sig || ctx.items.some((it) => !it.bound); ctx.sig = sig;
     for (const it of ctx.items) { if (all) { envMaps(ctx, it); envParams(ctx, it); } const v = ctx.on && shown(it.o); if (v !== it.vis) { it.vis = v; ds.push(it.d); vis.push(v); } }
     for (const p of ctx.props || []) { if (all) stdParams(ctx.kit, p.I.mi, p.o.material, ctx.white); const v = ctx.on && shown(p.o); if (v !== p.vis) { p.vis = v; ds.push(p.I.d); vis.push(v); } }
@@ -327,11 +328,11 @@ function keyFalloff(H) {
 }
 registerLayer({
   id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,
-  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = { root: ctx.hangar.designGroup, batch: null }; },
+  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = { root: ctx.hangar.designGroup, built: null }; },
   update(ctx, { camera }) {
     const t0 = performance.now(), V = ctx.veh, H = ctx.hangar;
-    ctx.ac.root = H.designGroup; ctx.ac.batch = H.batch || null; ctx.ac.craft = H.batch ? H.preview.craft : null;
-    const opt = (ctx.opt ||= { on: true, sig: null }); opt.sig = H.objs || null; /* (what the hangar built last: its meshes looked for again when it changes) */
+    ctx.ac.built = H.built;
+    const opt = (ctx.opt ||= { on: true, sig: null }); opt.sig = H.built; /* (its loose meshes looked for again when it changes) */
     opt.light = keyFalloff(H); /* (read when the records are made: a rebuild) */
     drawVehicle(ctx, ctx.ac, camera, opt);
     V.ms += performance.now() - t0; V.frames++;
@@ -342,9 +343,9 @@ registerLayer({
   async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = null; },
   update(ctx, { camera }) {
     const st = ctx.hangar.stand || null;
-    if (ctx.ac?.root !== st) ctx.ac = st ? { root: st, batch: null } : null; /* (a new stand: a new vehicle to the vehicle layer's code, so the old one's records go) */
+    if (ctx.ac?.root !== st) ctx.ac = st ? { root: st, built: null } : null; /* (a new stand: a new vehicle to the vehicle layer's code, so the old one's records go) */
     if (ctx.ac) drawVehicle(ctx, ctx.ac, camera, (ctx.opt ||= { on: true, sig: null }));
-    else if (ctx.veh.built) drawVehicle(ctx, { root: null, batch: null }, camera, { on: true });
+    else if (ctx.veh.built) drawVehicle(ctx, null, camera, { on: true });
   },
 });
 

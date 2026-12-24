@@ -16,7 +16,7 @@ const flat = (h = 0) => ({ groundAt: () => ({ h, n: new THREE.Vector3(0, 1, 0), 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ARMS = [[3, 4, 16], [5, 6, 17]]; // (crew.js B: uArmR, fArmR, handR / uArmL, fArmL, handL)
 
-function crews(ac) { const out = []; for (const p of ac.parts) for (const r of p.obj.userData.crew || []) out.push(r); return out; }
+const crews = (ac) => ac.built.crew.map((c) => c.rig);
 
 // how far each hand bone is from the end of its forearm, and the furthest any bone is from the hips (rig metres)
 export function skeletonCheck(r) {
@@ -52,7 +52,7 @@ export function run(design, { T = 6, mode = 'pilot', breakFork = false, script =
     const c = script ? script(t, ac) : { throttle: 0.6, pitch: Math.sin(t * 2.1) * 0.8, roll: Math.sin(t * 1.3), yaw: Math.sin(t * 0.7) * 0.6, rev: 0, hand: 0 };
     ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0, ...c });
     if (breakFork && !deb && t >= 1.5) {
-      const fork = ac.parts.find((p) => p.alive && (() => { let g = false; p.obj.traverse((o) => { if (o.userData.grips) g = true; }); return g; })());
+      const fork = ac.parts.find((p) => p.alive && p.p.id.startsWith('b_fork'));
       if (fork) { ac.breakPart(fork.i, 'impact'); for (const e of ac.events) if (e.type === 'debris') deb = e.debris; out.broke = fork.p.id; }
     }
     if (deb) { deb.v.set(4, 6, -25); deb.step(dt, env); deb.group.position.copy(deb.x); deb.group.quaternion.copy(deb.q); deb.group.updateMatrixWorld(true); } // (flying away fast)
@@ -152,10 +152,9 @@ export const CHECKS = {
     const snap = (rs) => rs.flatMap((r) => { const a = []; r.root.traverse((o) => { if (o.isMesh) a.push(o.geometry.attributes.position.array.slice()); }); return a; });
     const before = snap(people), bad = []; let dented = 0;
     for (const p of ac.parts) {
-      const rs = p.obj.userData.crew || []; if (!rs.length) continue;
-      const own = []; p.obj.traverse((o) => { if (o.isMesh && !o.userData.crew && !o.userData.isDisc) { let c = o; while (c && c !== p.obj && !c.userData.crewRig) c = c.parent; if (!c?.userData.crewRig) own.push([o, o.geometry.attributes.position.array.slice()]); } });
+      const rs = ac.built.crew.filter((c) => c.part === p.i); if (!rs.length) continue; const { shop: S, V: it } = ac.built, own = () => { const { n, p: at, node } = S.soup(it), out = []; for (let i = 0; i < n * 9; i++) if (ac.built.parts[node[(i / 9) | 0]] === p.i) out.push(at[i]); return out; }, was = own();
       for (const r of rs) { const at = V().setFromMatrixPosition(r.root.matrixWorld); for (const n of [V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)]) ac.deform(p, at, n, 0.5); }
-      for (const [o, a] of own) { const b = o.geometry.attributes.position.array; if (b.length !== a.length || b.some((x, i) => x !== a[i])) { dented++; break; } }
+      const now = own(); if (now.length !== was.length || now.some((x, i) => x !== was[i])) dented++;
     }
     const moved = (a, b) => { let m = 0; a.forEach((x, k) => x.forEach((v, i) => { m = Math.max(m, Math.abs(v - b[k][i])); })); return m; };
     const m = moved(before, snap(people)); if (m > 0) bad.push(`a person dented by ${(m * 100).toFixed(1)} cm`);
@@ -178,7 +177,7 @@ export function plan(presets) {
 // and for a bike every bike check too (building a vehicle's crew is most of the cost, and a repeat build of the same
 // design is much cheaper, so a bike's checks share one worker). Each row carries the posing cost (msBefore / msAfter:
 // ms per frame, on Node's clock) as information.
-export const nodeSuite = { files: ['src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/bikeParts.js', 'src/planeDetail.js', 'src/fitK.js', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
+export const nodeSuite = { files: ['src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/bikeParts.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/bike.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
 export function cases({ presets }) { return presets.map((d) => ({ id: d.name, name: d.name, bike: isBike(d), key: 'crew:' + d.name, cost: 2 })); } // (key: gvision builds the same crews)
 export function runCase(c, { presets }) {
   const d = presets.find((x) => x.name === c.name);

@@ -21,7 +21,7 @@
 //    work included), edit_up_mb (GPU uploads in those intervals: rebuilt geometry), edit_vs5p (intervals of 5+ vsyncs,
 //    >= 55 ms); view_frames / view_ms_p50 / view_ms_p95: the other drawn frames (an orbit, a zoom). up_mb (diag) is the
 //    whole window's.
-//  - parts, batched (the vehicle drawn as batches, acBatch.js), batch_draws / batch_meshes; trigger (what opened it).
+//  - parts, batched (the vehicle drawn as batches, built.js), batch_draws / batch_meshes; trigger (what opened it).
 //  - lo_pct: drawn frames drawn on the smaller canvas while the view moved (main.js hangarFrame, Low, #530); canvas_w/h
 //    are the full size.
 // (diag.js's timeline fields, vs_1..vs_5p and hitches, count every rAF interval of the window, idle ones too: with

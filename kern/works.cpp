@@ -1,6 +1,6 @@
 // The vehicle works (src/worksK.js): all that makes a vehicle of its parts, in one memory, so that a shape is put there once and each step has it from
-// the one before where it lies. skin.cpp: the parts' skins joined; fit.cpp: what joins them up and stands on them; cut.cpp: other parts kept out of its
-// cabins; vehicle.cpp: its pieces gathered and painted for the renderer; tree.cpp: the tree they hang on; simplify.cpp: thinned for further off. A guest in the renderer's memory (src/lentK.js): what's to
+// the one before where it lies. join.h: the parts' skins joined; fit.cpp: what joins them up and stands on them; cut.cpp: other parts kept out of its
+// cabins; vehicle.cpp: its pieces gathered and painted for the renderer; build/tree.h: the tree they hang on; simplify.cpp: thinned for further off. A guest in the renderer's memory (src/lentK.js): what's to
 // be drawn is read where it lies too. The cabin's light (cabin.cpp) isn't here: tens of megabytes for a moment, in a memory of its own.
 // optimise: -O2
 #define SHARED_HEAP
@@ -8,7 +8,7 @@
 #include "simd.h"
 #include "mem.h"
 #include "fit.h"
-#include "skin.cpp"
+#include "join.h"
 #include "fit.cpp"
 namespace cutting {
 #include "cut.cpp"
@@ -40,6 +40,8 @@ EX(plait) void plait(const u8* s, int n, int b, int corners, u8* o) {
   else for (int k = 0; k < b; k++) for (int i = 0; i < n; i++) o[i * b + k] = s[k * n + i];
   if (corners && b == 2) { u16* x = (u16*)o; for (int i = 3; i < n; i++) x[i] += x[i - 3]; } else if (corners && b == 4) { u32* x = (u32*)o; for (int i = 3; i < n; i++) x[i] += x[i - 3]; }
 }
+#include "build/model.h"
+#include "build/tree.h"
 // how much this module's heap has been given in all: past a size, what's made next is made in another (worksK.js)
 EX(given) u32 given() {
 #ifdef LENT_MEMORY

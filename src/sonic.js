@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
 import { mergeGeometries } from './shapes.js';
 import { clamp } from './noise.js';
-import { copyLook, lookKey, setLook } from './matLook.js';
+import { lookKey, setLook } from './matLook.js';
+import { SOLO } from './solo.js';
 
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const _white = new THREE.Color(1, 1, 1), _violet = new THREE.Color(2.0, 0.6, 2.4), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
@@ -28,8 +29,8 @@ let _ring;
 export function ringGeometry() { return (_ring ||= new THREE.RingGeometry(0.55, 1, 72, 1)); }
 
 // Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle).
-function diamondGeometry(flame) {
-  const p = flame.geometry.parameters, rc = p.radius, h = p.height, z0 = flame.position.z - h / 2;
+function diamondGeometry({ radius: rc, height: h, z }) {
+  const z0 = z - h / 2;
   const parts = [];
   for (let k = 0; k < 5; k++) {
     const s = rc * (0.78 - 0.1 * k), g = new THREE.SphereGeometry(1, 12, 6);
@@ -50,10 +51,8 @@ export function heatMaterial(mat, U) {
   setLook(m, 'skyheat2|' + lookKey(mat), [{ uHeatFwd: U.fwd, uHeatAxis: U.axis, uHeatNose: U.nose, uHeatLen: U.len, uHeatC: U.c, uHeatAmb: U.amb }], { heat: true }, mat.look);
   return m;
 }
-export function keepHeatPatch(from, to) { // aircraft.damage() clones materials when scorching
-  if (!from.userData?.heat) return;
-  copyLook(to, from); 
-}
+// How hot a vehicle's skin is, as its paints read it (built.js lays the glow over them all): one set of numbers for the whole of it
+export function heatOf(ac) { return { fwd: { value: new THREE.Vector3(0, 0, -1) }, axis: { value: new THREE.Vector3(0, 0, -1) }, nose: { value: new THREE.Vector3() }, len: { value: ac.radius * 2 }, c: { value: 15 }, amb: { value: 15 } }; }
 
 export class SonicFX {
   constructor(ac) {
@@ -64,24 +63,14 @@ export class SonicFX {
     for (const p of ac.parts) for (const h of p.hull) { const r = _v.copy(h).sub(ac.com); minZ = Math.min(minZ, r.z); maxZ = Math.max(maxZ, r.z); span = Math.max(span, Math.abs(r.x)); hgt = Math.max(hgt, Math.abs(r.y)); }
     if (minZ > maxZ) { minZ = -ac.radius; maxZ = ac.radius; }
     this.minZ = minZ; this.maxZ = maxZ; this.len = Math.max(2, maxZ - minZ); this.span = span; this.hgt = hgt;
-    // heat glow uniforms (shared by the whole plane)
-    this.U = { fwd: { value: new THREE.Vector3(0, 0, -1) }, axis: { value: new THREE.Vector3(0, 0, -1) }, nose: { value: new THREE.Vector3() }, len: { value: this.len }, c: { value: 15 }, amb: { value: 15 } };
-    const done = new Map(); // one heat copy per material for the whole plane (not per part: then parts can share draw calls, acBatch.js)
-    for (const p of ac.parts) {
-      p.obj.traverse((o) => {
-        if (!o.isMesh || !o.material?.isMeshStandardMaterial || o.material.transparent) return;
-        if (!done.has(o.material)) done.set(o.material, heatMaterial(o.material, this.U));
-        o.material = done.get(o.material);
-      });
-    }
+    this.U = ac.heat; this.U.len.value = this.len;
     // vapour cone + plasma sheath
     this.vapour = new Shell(false); this.plasma = new Shell(true);
     // shock diamonds in every flame
     this.diamonds = [];
-    for (const p of ac.parts) {
-      const e = p.engine; if (!e?.flame?.geometry?.parameters?.height) continue;
-      const d = new THREE.Mesh(diamondGeometry(e.flame), diamondMat()); d.visible = false; d.frustumCulled = false;
-      e.flame.parent.add(d); this.diamonds.push({ p, d });
+    for (const p of ac.parts) for (const f of ac.built?.of(p.i, SOLO.FLAME) || []) {
+      const cone = f.cone(); if (!cone) continue; const d = new THREE.Mesh(diamondGeometry(cone), diamondMat()); d.visible = false; d.frustumCulled = false;
+      ac.built.hang(f.up, d); this.diamonds.push({ p, d, f });
     }
     this.vapourI = 0; this.plasmaI = 0;
   }
@@ -132,8 +121,8 @@ export class SonicFX {
       m.col.setRGB(2.4, 0.9 + 0.3 * Math.sin(this.t * 3), 0.35).lerp(_violet, smooth(5.5, 9, M));
     } else this.plasma.visible = false;
     // --- shock diamonds ---
-    for (const { p, d } of this.diamonds) {
-      const f = p.engine.flame, on = p.alive && !dead && f.visible ? f.material.opacity : 0;
+    for (const { p, d, f } of this.diamonds) {
+      const on = p.alive && !dead && f.seen ? f.mesh.material.opacity : 0;
       const k = on * (0.45 + 0.55 * smooth(0.6, 1.4, M)) * (0.85 + Math.random() * 0.3);
       d.visible = k > 0.03; d.material.opacity = Math.min(1, k * 1.2);
     }
@@ -200,7 +189,7 @@ export class SonicFX {
   }
 
   dispose() {
-    for (const { d } of this.diamonds) { d.parent?.remove(d); d.geometry.dispose(); d.material.dispose(); }
+    for (const { d } of this.diamonds) { this.ac.built.unhang(d); d.geometry.dispose(); d.material.dispose(); }
     this.rings = [];
   }
 }

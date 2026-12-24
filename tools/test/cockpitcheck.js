@@ -19,35 +19,19 @@ import { randomBuilds, fittingBuilds, bikeBuilds } from './meshcheck.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-// ---------- the meshes as seen from a seat: triangles in body (root) space, tagged by mesh ----------
-function triangles(root, skip) {
-  root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert(), out = [], v = V(), m = new THREE.Matrix4();
-  const add = (o, mw) => {
-    const g = o.geometry, P = g?.attributes?.position; if (!P) return;
-    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
-    const glass = !!(mat?.transparent && (mat.opacity ?? 1) < 0.75), lining = mat?.side === THREE.BackSide;
-    m.multiplyMatrices(inv, mw);
-    const T = new Float32Array(P.count * 3), flip = !o.isSkinnedMesh && m.determinant() < 0; // (a mirrored mesh's triangles wind the other way)
-    for (let i = 0; i < P.count; i++) { if (o.isSkinnedMesh) o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).applyMatrix4(inv); else v.fromBufferAttribute(P, i).applyMatrix4(m); T[i * 3] = v.x; T[i * 3 + 1] = v.y; T[i * 3 + 2] = v.z; }
-    const idx = g.index, n = idx ? idx.count : P.count;
-    for (let k = 0; k + 2 < n; k += 3) {
-      const a = (idx ? idx.getX(k) : k) * 3, b = (idx ? idx.getX(k + 1) : k + 1) * 3, c = (idx ? idx.getX(k + 2) : k + 2) * 3;
-      out.push({ a: V(T[a], T[a + 1], T[a + 2]), b: V(T[b], T[b + 1], T[b + 2]), c: V(T[c], T[c + 1], T[c + 2]), glass, lining, mesh: o, flip });
-    }
-  };
-  const walk = (o) => {
-    if (!o.visible || o === skip || o.userData.isDisc) return;
-    if (o.isMesh) {
-      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
-      if (mat && mat.blending !== THREE.AdditiveBlending) {
-        if (o.isSkinnedMesh) o.skeleton?.update();
-        if (o.isInstancedMesh) { const im = new THREE.Matrix4(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, im); add(o, new THREE.Matrix4().multiplyMatrices(o.matrixWorld, im)); } } else add(o, o.matrixWorld);
-      }
-    }
-    for (const c of o.children) walk(c);
-  };
-  walk(root);
+// ---------- what is seen from a seat: triangles in body (root) space, the vehicle's own (shop.js soup) and its people's ----------
+const GLASS = 1, BACK = 4, BOTH = 8, FLIPPED = 16; // (kern/build/solid.h)
+function triangles(ac, st) { // (a capsule's seat looks out from its cabin, in place of its body: capsule.js)
+  const skip = st.crew, cab = st.cabin, gone = new Set(cab ? [cab.part, ...cab.inside].map((q) => q.i) : []);
+  const B = ac.built, inv = ac.root.matrixWorld.clone().invert(), out = [], v = V(), { n, p, how, node } = B.shop.soup(B.V), at = (i) => V(p[i], p[i + 1], p[i + 2]);
+  for (let t = 0; t < n; t++) { if (gone.has(B.parts[node[t]])) continue; const h = how[t]; out.push({ a: at(t * 9), b: at(t * 9 + 3), c: at(t * 9 + 6), glass: !!(h & GLASS), lining: !!(h & BACK), one: !(h & (BACK | BOTH)), flip: !!(h & FLIPPED), who: ac.design.parts[B.parts[node[t]]]?.id || 'a link' }); }
+  for (const c of B.crew) if (c.root !== skip && c.root.visible && !gone.has(c.part)) c.root.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.visible) return; o.skeleton.update(); const P = o.geometry.attributes.position, ix = o.geometry.index, T = Array.from({ length: P.count }, (_, i) => o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).applyMatrix4(inv).clone()); for (let k = 0; k + 2 < ix.count; k += 3) out.push({ a: T[ix.getX(k)], b: T[ix.getX(k + 1)], c: T[ix.getX(k + 2)], skin: true, flip: false, who: 'someone' });
+  });
+  if (cab) cab.root.traverse((o) => { // (its cabin's walls, windows and panel)
+    if (!o.isMesh || o.material.blending === THREE.AdditiveBlending) return; const P = o.geometry.attributes.position, ix = o.geometry.index, M = o.material, n = ix ? ix.count : P.count, w = inv.clone().multiply(o.matrixWorld), g = (k) => v.fromBufferAttribute(P, ix ? ix.getX(k) : k).applyMatrix4(w).clone();
+    for (let k = 0; k + 2 < n; k += 3) out.push({ a: g(k), b: g(k + 1), c: g(k + 2), glass: M.transparent && M.opacity < 0.75, lining: M.side === THREE.BackSide, one: M.side === THREE.FrontSide, flip: w.determinant() < 0, who: 'the cabin' });
+  });
   return out;
 }
 const near = (tris, e, R) => tris.filter((t) => Math.min(t.a.x, t.b.x, t.c.x) < e.x + R && Math.max(t.a.x, t.b.x, t.c.x) > e.x - R && Math.min(t.a.y, t.b.y, t.c.y) < e.y + R && Math.max(t.a.y, t.b.y, t.c.y) > e.y - R && Math.min(t.a.z, t.b.z, t.c.z) < e.z + R && Math.max(t.a.z, t.b.z, t.c.z) > e.z - R);
@@ -74,18 +58,18 @@ function clearance(tris, e) { let d = Infinity; const tr = new THREE.Triangle(),
 
 // inside solid geometry: nearly every way (10 of 14 directions) the first surface met is the back of a one-sided
 // (front-side) surface, which isn't drawn, so the view would see through the vehicle. Glass, figures and back-side
-// linings (rooms seen from inside) are fine. Returns the material of the most-met back surface, or null.
+// linings (rooms seen from inside) are fine. Returns the part of the most-met back surface, or null.
 const DIRS = [[1, 0.013, 0.007], [-1, 0.011, -0.009], [0.012, 1, 0.008], [-0.01, -1, 0.013], [0.009, 0.012, 1], [-0.011, 0.007, -1], [0.58, 0.57, 0.59], [-0.57, 0.58, 0.58], [0.59, -0.57, 0.57], [-0.58, -0.58, 0.57], [0.57, 0.58, -0.59], [-0.58, 0.57, -0.58], [0.58, -0.59, -0.57], [-0.57, -0.58, -0.59]].map((d) => V(...d).normalize()); // the six axes and eight diagonals
 function shutIn(tris, e) {
-  const solid = tris.filter((t) => !t.glass && !t.mesh.isSkinnedMesh), n = V(), by = new Map(); let backs = 0;
+  const solid = tris.filter((t) => !t.glass && !t.skin), n = V(), by = new Map(); let backs = 0;
   for (const d of DIRS) {
     const hs = hits(solid, e, d); if (!hs.length) continue;
-    const isBack = (t) => (Array.isArray(t.mesh.material) ? t.mesh.material[0] : t.mesh.material)?.side === THREE.FrontSide && (n.subVectors(t.b, t.a).cross(V().subVectors(t.c, t.a)).dot(d) > 0) !== t.flip;
+    const isBack = (t) => t.one && (n.subVectors(t.b, t.a).cross(V().subVectors(t.c, t.a)).dot(d) > 0) !== t.flip;
     const first = hs.filter((h) => h.t < hs[0].t + 1e-3); // (coincident surfaces: a drawn one among them is what you see)
-    if (first.every((h) => isBack(h.tri))) { backs++; by.set(first[0].tri.mesh, (by.get(first[0].tri.mesh) || 0) + 1); }
+    if (first.every((h) => isBack(h.tri))) { backs++; by.set(first[0].tri.who, (by.get(first[0].tri.who) || 0) + 1); }
   }
   if (backs < 10) return null;
-  const m = [...by].sort((a, b) => b[1] - a[1])[0][0]; return m.material?.name || m.material?.type || 'mesh';
+  return [...by].sort((a, b) => b[1] - a[1])[0][0];
 }
 // rays ahead (and 4 and 8 degrees off) that meet glass first, or nothing solid within 1.2 m (scaled)
 function sight(tris, e, st, s) {
@@ -132,21 +116,19 @@ const mirrored = (d) => { const r = JSON.parse(JSON.stringify(d)); r.name = d.na
 // ---------- one vehicle ----------
 function check(design) {
   const ac = new Aircraft(design, REALISM.pilot || Object.values(REALISM)[0]);
-  const root = ac.root; root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert();
-  // (main before stations.js: the one old eye point)
-  const list = 'stations' in ac ? ac.stations : [{ name: 'eye', eye: ac.eyePoint(), fwd: V(0, 0, -1), up: V(0, 1, 0), s: 1, part: ac.parts.find((p) => p.alive && p.eye) || null }];
+  ac.root.updateMatrixWorld(true); const inv = ac.root.matrixWorld.clone().invert();
+  const list = ac.stations;
   const res = [];
   for (const st of list) {
-    if (ac.setCockpitView && 'stations' in ac) ac.setCockpitView(st);
+    ac.setCockpitView(st);
     const r = { name: st.name, part: st.part?.p.id || '-', at: [st.eye.x, st.eye.y, st.eye.z].map((v) => +v.toFixed(2)), issues: [] };
     if (![st.eye.x, st.eye.y, st.eye.z].every(Number.isFinite)) { r.issues.push('eye not finite'); res.push(r); continue; }
-    const s = st.s || 1, all = triangles(root, st.crew || null), tris = near(all, st.eye, 3 * Math.max(1, s));
+    const s = st.s || 1, all = triangles(ac, st), tris = near(all, st.eye, 3 * Math.max(1, s));
     // 1. inside the cockpit: the seat's part (with its figure). Only a cockpit buried in a body may put the eye above
     // it, and then this check confirms that there really was no seat in it that sees out: every point from the
     // figure's eyes up to the top of the cockpit is enclosed by a solid mesh or blind ahead.
     if (st.part) {
-      const box = new THREE.Box3().setFromObject(st.part.obj).applyMatrix4(inv).expandByScalar(0.05);
+      const box = ac.built.shop.box(ac.built.V, st.part.i); for (const c of ac.built.crew) if (c.part === st.part.i) box.union(new THREE.Box3().setFromObject(c.root).applyMatrix4(inv)); box.expandByScalar(0.05);
       if (!box.containsPoint(st.eye)) {
         let room = null; const inner = box.clone().expandByScalar(-0.08);
         if (st.eye0) for (let h = 0; h < 1.5 * s; h += 0.04 * s) {
@@ -167,7 +149,7 @@ function check(design) {
     r.los = clear; if (clear < 3) r.issues.push(`forward view blocked (${clear}/5 rays clear)`);
     res.push(r);
   }
-  if ('stations' in ac) ac.setCockpitView(null);
+  ac.end();
   return res;
 }
 
@@ -202,7 +184,7 @@ export function run({ presets, random = 20, seed = 7 } = {}) {
 // with meshcheck, riders and gvision, and a random, fitting or bike build its design with meshcheck's case of the same
 // name ('design:<name>'), so the crew postures that worker solved for the first are kept for the second.
 // SKY_COCKPIT_RANDOM / SKY_COCKPIT_SEED: cockpitcheck.py's --random / --seed.
-export const nodeSuite = { files: ['src/stations.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/partDetail.js', 'src/parts.js', 'src/cockpit*.js', 'src/interior.js', 'src/aircraft.js', 'src/planeDetail.js', 'src/cabinLight.js', 'src/cabinK.js', 'vendor/kern/cabin.js', 'tools/test/cockpitcheck.js', 'tools/test/meshcheck.js'], headless: false };
+export const nodeSuite = { files: ['src/stations.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/partDetail.js', 'src/parts.js', 'src/shop.js', 'src/built.js', 'src/aircraft.js', 'src/cabinLight.js', 'src/cabKit.js', 'kern/build/*', 'kern/works.cpp', 'vendor/kern/works.js', 'src/design.js', 'assets/models/*', 'tools/test/cockpitcheck.js', 'tools/test/meshcheck.js', 'tools/test/objects.js'], headless: false };
 const opts = () => ({ random: +(process.env.SKY_COCKPIT_RANDOM ?? 20), seed: +(process.env.SKY_COCKPIT_SEED ?? 7) });
 let list = null;
 const designList = (presets) => (list ??= designs(presets, opts().random, opts().seed));

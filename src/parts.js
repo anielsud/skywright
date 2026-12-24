@@ -3,8 +3,7 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM, SKIN_TILE } from './planeMaterials.js';
 import { indexAttr } from './shapes.js';
-import { modelOf } from './partModels.js';
-import { gearLegDetailed, strutLegs } from './gearK.js';
+import { measuresOf, modelOf } from './partModels.js';
 
 // ---------- geometry helpers ----------
 // Body of revolution around Z. profile: [[z, r], ...] nose (most negative z) first.
@@ -41,7 +40,7 @@ export function smoothProfile(pts, n = 28) {
 }
 
 // How far a body's middle line rises or droops along it (userData.body, .tube: rise): 257 heights evenly from its first z to its last, for whoever
-// follows its skin (planeDetail.js, skinBlend.js); at(b, z): the height there.
+// follows its skin (kern/build/fitting.h, joins.h); at(b, z): the height there.
 export function riseOf(prof, f) { const z = prof.map((q) => q[0]), a = Math.min(...z), b = Math.max(...z); return Float64Array.from({ length: 257 }, (_, i) => f(a + (b - a) * (i / 256))); }
 export function riseAt(b, z) { const r = b.rise; if (!r) return 0; const z0 = b.prof[0][0], t = Math.min(256, Math.max(0, ((z - z0) / (b.prof.at(-1)[0] - z0)) * 256)), i = Math.min(255, Math.floor(t)); return r[i] + (r[i + 1] - r[i]) * (t - i); }
 
@@ -93,68 +92,6 @@ export function loft(sections, c0, c1, thick, camber, n = 10, capStart = true, c
   return g;
 }
 
-// ---------- part builders ----------
-
-function wheel(r, w) {
-  const g = new THREE.Group();
-  const tire = new THREE.Mesh(new THREE.TorusGeometry(r * 0.72, r * 0.3, 12, 24), PM.tyre());
-  tire.scale.z = w / (r * 0.6); tire.rotation.y = Math.PI / 2; g.add(tire);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.48, r * 0.48, w * 0.8, 16), M.aluminum());
-  hub.rotation.z = Math.PI / 2; g.add(hub);
-  return g;
-}
-
-export function gearLeg({ len, r, w = null, color = 0xdddddd, fairing = false, bogie = false, steer = false, tail = false, lv = 0 }) {
-  if (lv) return gearLegDetailed({ len, r, w, color, fairing, bogie, steer, tail });
-  const g = new THREE.Group();
-  const strut = new THREE.Group();
-  const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.05 + r * 0.08, 0.05 + r * 0.08, len, 10), M.steel());
-  sm.position.y = -len / 2; strut.add(sm);
-  const oleo = new THREE.Mesh(new THREE.CylinderGeometry(0.07 + r * 0.1, 0.07 + r * 0.1, len * 0.45, 10), PM.skin(color));
-  oleo.position.y = -len * 0.25; strut.add(oleo);
-  const wheels = new THREE.Group(); wheels.position.y = -len; strut.add(wheels);
-  const ww = w || r * 0.6;
-  if (bogie) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, r * 3.2), M.steel()); wheels.add(beam);
-    for (const dz of [-1, 1]) for (const dx of [-1, 1]) { const wh = wheel(r, ww); wh.position.set(dx * ww * 0.75, 0, dz * r * 1.2); wheels.add(wh); }
-  } else {
-    const wh = wheel(r, ww); wheels.add(wh);
-    if (fairing) {
-      const sp = new THREE.Mesh(revolve(smoothProfile([[-r * 1.3, 0], [-r, r * 0.45], [0, r * 0.62], [r * 1.5, 0.02]], 16), { segs: 20, sx: 0.55, sy: 1.0 }), PM.skin(color));
-      wheels.add(sp);
-    } else {
-      const fork = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.06, 0.06, 0.06), M.steel()); fork.position.y = r * 0.2; wheels.add(fork);
-    }
-  }
-  g.add(strut);
-  g.userData.strut = strut; g.userData.wheels = wheels; g.userData.steer = steer;
-  return g;
-}
-
-function float_({ len, r, color, lv = 0 }) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(revolve(smoothProfile([[-len / 2, 0.02], [-len / 2 + 0.6, r * 0.8], [0, r], [len / 2 - 0.5, r * 0.7], [len / 2, 0.05]], 30), { segs: 20, sy: 0.8, cap: true, yOff: (z) => (z < -len / 2 + 0.8 ? (z + len / 2 - 0.8) * -0.2 : 0) }), PM.skin(color));
-  body.position.y = -1.0; g.add(body);
-  if (lv) return strutLegs(g, { stations: [-len * 0.18, len * 0.18], y: -1.0 + r * 0.78, w: 0.05, c: 0.13, kind: 'float' }, color); // N-struts (fitK.js finds the skin they go to)
-  for (const dz of [-len * 0.18, len * 0.18]) {
-    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.0, 8), M.steel()); st.position.set(0, -0.5, dz); g.add(st);
-  }
-  return g;
-}
-
-function skid({ len, h, color, lv = 0 }) {
-  const g = new THREE.Group();
-  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, len, 10), M.paint(color)); tube.rotation.x = Math.PI / 2; tube.position.y = -h; g.add(tube);
-  if (lv) { // detail: the toe curls up from the end of the skid tube (the plain part's quarter-torus floated beside it)
-    const toe = new THREE.TorusGeometry(0.22, 0.06, 8, 12, Math.PI / 2); toe.rotateZ(-Math.PI / 2); toe.rotateY(Math.PI / 2); toe.translate(0, -h + 0.22, -len / 2);
-    g.add(new THREE.Mesh(toe, M.paint(color)));
-    return strutLegs(g, { stations: [-len * 0.25, len * 0.25], y: -h + 0.03, w: 0.07, c: 0.12, kind: 'skid' }, color); // cross tubes (fitK.js finds the skin they go to)
-  }
-  const tipF = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 8, 12, Math.PI / 2), M.paint(color)); tipF.rotation.y = Math.PI / 2; tipF.position.set(0, -h + 0.22, -len / 2); g.add(tipF);
-  for (const dz of [-len * 0.25, len * 0.25]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, h, 8), M.steel()); st.position.set(0, -h / 2, dz); g.add(st); }
-  return g;
-}
-
 // ---------- the library ----------
 const C = { white: 0xf2f2ee, red: 0xc8102e, yellow: 0xf2b705, blue: 0x1d4e89, gray: 0x8a9099, darkgray: 0x4a4f57, orange: 0xe8601c, green: 0x2e6b3f, navy: 0x1b2a41 };
 
@@ -167,7 +104,7 @@ export function ensureUv1(obj) {
 }
 // build(color, { detail }): detail 0 (default) is the plain part every physics query uses (partInfo); 1-2 add the
 // visual-only detail of partDetail.js. Builders read it as lv.
-// A part without a build of its own is a model (partModels.js; what made it: tools/models/parts/).
+// Every part here is a model (partModels.js; what made it: tools/models/parts/).
 export function def(p) { const b = p.build; p.build = b ? (c, o) => ensureUv1(b(c, o?.detail || 0)) : (c, o) => ensureUv1(modelOf(p.id, c, o?.detail || 0)); /* (a model has them, but for its live panels' meshes) */ PARTS[p.id] = p; }
 
 // --- Fuselages ---
@@ -237,19 +174,18 @@ def({ id: 'r_tail', cat: 'rotor', name: 'Tail Rotor', desc: 'Small side rotor fo
   engine: { type: 'tailrotor', thrust: 0, idleRpm: 1000, maxRpm: 2000 } });
 
 // --- Landing gear (origin = strut top; wheel ray down) ---
-const gearDef = (id, name, desc, mass, hp, opts, gearInfo) => def({ id, cat: 'gear', name, desc, mass, hp, color: 0xdddddd, attach: 'gear', gear: gearInfo,
-  build: (c, lv) => gearLeg({ ...opts, color: c, lv }) });
-gearDef('g_nose', 'Nose Wheel', 'Steerable nose wheel. Rudder steers on the ground.', 25, 260, { len: 0.95, r: 0.22, steer: true, fairing: false }, { len: 0.95, r: 0.22, steer: true, brake: false, limit: 4.5, k: 2.2 });
-gearDef('g_main', 'Main Gear Leg', 'Spring-steel leg with a faired wheel. Use one each side.', 35, 380, { len: 1.05, r: 0.28, fairing: true }, { len: 1.05, r: 0.28, steer: false, brake: true, limit: 5.0, k: 3 });
-gearDef('g_tail', 'Tail Wheel', 'Little steerable tail wheel for taildraggers.', 10, 160, { len: 0.38, r: 0.12, steer: true, tail: true }, { len: 0.38, r: 0.12, steer: true, brake: false, limit: 4.0, k: 1.2 });
-gearDef('g_bush', 'Bush Tires', 'Giant soft tires. Land anywhere.', 60, 500, { len: 1.2, r: 0.45, w: 0.4 }, { len: 1.2, r: 0.45, steer: false, brake: true, limit: 7.5, k: 3 });
-gearDef('g_retract', 'Retractable Gear', 'Folds away with G. Less drag, more speed.', 120, 900, { len: 1.5, r: 0.36 }, { len: 1.5, r: 0.36, steer: false, brake: true, retract: true, limit: 4.5, k: 6 });
-gearDef('g_retract_nose', 'Retractable Nose Gear', 'Steerable nose gear that folds away.', 80, 700, { len: 1.6, r: 0.3, steer: true }, { len: 1.6, r: 0.3, steer: true, brake: false, retract: true, limit: 4.5, k: 4 });
-gearDef('g_bogie', 'Heavy Bogie', 'Four-wheel airliner bogie. Handles huge weights.', 900, 9000, { len: 2.8, r: 0.6, bogie: true }, { len: 2.8, r: 0.6, steer: false, brake: true, retract: true, limit: 4.0, k: 40, wheels: 4 });
+const gearDef = (id, name, desc, mass, hp, gearInfo) => def({ id, cat: 'gear', name, desc, mass, hp, color: 0xdddddd, attach: 'gear', gear: gearInfo });
+gearDef('g_nose', 'Nose Wheel', 'Steerable nose wheel. Rudder steers on the ground.', 25, 260, { len: 0.95, r: 0.22, steer: true, brake: false, limit: 4.5, k: 2.2 });
+gearDef('g_main', 'Main Gear Leg', 'Spring-steel leg with a faired wheel. Use one each side.', 35, 380, { len: 1.05, r: 0.28, steer: false, brake: true, limit: 5.0, k: 3 });
+gearDef('g_tail', 'Tail Wheel', 'Little steerable tail wheel for taildraggers.', 10, 160, { len: 0.38, r: 0.12, steer: true, brake: false, limit: 4.0, k: 1.2 });
+gearDef('g_bush', 'Bush Tires', 'Giant soft tires. Land anywhere.', 60, 500, { len: 1.2, r: 0.45, steer: false, brake: true, limit: 7.5, k: 3 });
+gearDef('g_retract', 'Retractable Gear', 'Folds away with G. Less drag, more speed.', 120, 900, { len: 1.5, r: 0.36, steer: false, brake: true, retract: true, limit: 4.5, k: 6 });
+gearDef('g_retract_nose', 'Retractable Nose Gear', 'Steerable nose gear that folds away.', 80, 700, { len: 1.6, r: 0.3, steer: true, brake: false, retract: true, limit: 4.5, k: 4 });
+gearDef('g_bogie', 'Heavy Bogie', 'Four-wheel airliner bogie. Handles huge weights.', 900, 9000, { len: 2.8, r: 0.6, steer: false, brake: true, retract: true, limit: 4.0, k: 40, wheels: 4 });
 def({ id: 'g_float', cat: 'gear', name: 'Float', desc: 'Pontoon float. Land on water! (Skids on ground.)', mass: 90, hp: 700, color: C.white, attach: 'gear',
-  gear: { float: true, len: 1.0, r: 0.35, flen: 5.2, limit: 6, k: 3 }, build: (c, lv) => float_({ len: 5.2, r: 0.4, color: c, lv }) });
+  gear: { float: true, len: 1.0, r: 0.35, flen: 5.2, limit: 6, k: 3 } });
 def({ id: 'g_skid', cat: 'gear', name: 'Helicopter Skid', desc: 'Landing skid for helicopters. Use one each side.', mass: 30, hp: 600, color: 0x4a4f57, attach: 'gear',
-  gear: { float: true, skid: true, flen: 3.0, clen: 0.95, cr: 0.11, limit: 6, k: 3 }, build: (c, lv) => skid({ len: 3.0, h: 1.0, color: c, lv }) });
+  gear: { float: true, skid: true, flen: 3.0, clen: 0.95, cr: 0.11, limit: 6, k: 3 } });
 
 // --- Car parts: a Car Engine drives every wheel marked drive. Throttle = go, stick left/right = steer, pull back = reverse.
 def({ id: 'c_motor', cat: 'car', name: 'Car Engine', desc: 'V8 with a blower. Drives the car wheels. Throttle to go, pull the stick back to reverse.', mass: 220, hp: 900, color: C.red,
@@ -288,46 +224,10 @@ export const CATEGORIES = [
 
 export const PAINTS = [0xf2f2ee, 0xc8102e, 0xf2b705, 0x1d4e89, 0x8a9099, 0x4a4f57, 0xe8601c, 0x2e6b3f, 0x1b2a41, 0x7b2d8b, 0x111111, 0x6fb7e9, 0xd9c7a3, 0xff6fa8];
 
-// --- per-part derived info (bbox, hull sample points) ---
+// --- what the physics knows of a part: measured when it's baked (tools/models/measure.mjs) ---
+// { box, size, center, centroid (of its volume), hull (points round it), surfaces }, in its own space
 const infoCache = new Map();
 export function partInfo(id) {
-  if (infoCache.has(id)) return infoCache.get(id);
-  const p = PARTS[id];
-  const obj = p.build(p.color);
-  obj.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(obj);
-  // hull points: support points of all vertices along 26 directions
-  const dirs = [];
-  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) dirs.push(new THREE.Vector3(x, y, z).normalize());
-  const best = dirs.map(() => ({ d: -Infinity, v: new THREE.Vector3() })), nd = dirs.length, D = new Float64Array(nd * 3), top = new Float64Array(nd).fill(-Infinity), seen = []; dirs.forEach((d, k) => d.toArray(D, k * 3));
-  obj.traverse((m) => {
-    if (!m.isMesh || m.userData.isDisc || m.userData.cosmetic || m.material?.blending === THREE.AdditiveBlending) return;
-    const pos = m.geometry.attributes.position, n = pos.count, e = m.matrixWorld.elements, W = new Float64Array(n * 3), plain = !pos.isInterleavedBufferAttribute && !pos.normalized && pos.itemSize === 3, A = pos.array;
-    for (let i = 0; i < n; i++) {
-      const x = plain ? A[i * 3] : pos.getX(i), y = plain ? A[i * 3 + 1] : pos.getY(i), z = plain ? A[i * 3 + 2] : pos.getZ(i), w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
-      const X = (W[i * 3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w), Y = (W[i * 3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w), Z = (W[i * 3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w);
-      for (let k = 0; k < nd; k++) { const d = X * D[k * 3] + Y * D[k * 3 + 1] + Z * D[k * 3 + 2]; if (d > top[k]) { top[k] = d; best[k].v.set(X, Y, Z); } }
-    }
-    if (!m.material?.transparent) seen.push([m.geometry, W]); // (in part space already: the volume below)
-  });
-  const hull = [];
-  for (const b of best) if (!hull.some((h) => h.distanceTo(b.v) < 0.05)) hull.push(b.v.clone());
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  // volume centroid (signed tetrahedra) for a better mass centre; fall back to bbox centre
-  let vol = 0; const cen = new THREE.Vector3();
-  for (const [g, W] of seen) {
-    const idx = g.index, n = idx ? idx.count : W.length / 3;
-    for (let i = 0; i < n; i += 3) {
-      const i0 = (idx ? idx.getX(i) : i) * 3, i1 = (idx ? idx.getX(i + 1) : i + 1) * 3, i2 = (idx ? idx.getX(i + 2) : i + 2) * 3;
-      const ax = W[i0], ay = W[i0 + 1], az = W[i0 + 2], bx = W[i1], by = W[i1 + 1], bz = W[i1 + 2], cx = W[i2], cy = W[i2 + 1], cz = W[i2 + 2];
-      const v = (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
-      vol += v; cen.x += v * (ax + bx + cx) / 4; cen.y += v * (ay + by + cy) / 4; cen.z += v * (az + bz + cz) / 4;
-    }
-  }
-  let centroid = center.clone();
-  if (Math.abs(vol) > 1e-4) { const cc = cen.divideScalar(vol); if (box.clone().expandByScalar(0.01).containsPoint(cc)) centroid = cc; }
-  const info = { box, size, center, centroid, hull, surfaces: obj.userData.surfaces || [] };
-  infoCache.set(id, info);
-  return info;
+  let info = infoCache.get(id); if (info) return info; const d = measuresOf(id), v = (a) => new THREE.Vector3(...a), box = new THREE.Box3(v(d.box[0]), v(d.box[1]));
+  info = { box, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()), centroid: v(d.centroid), hull: d.hull.map(v), surfaces: d.surfaces }; infoCache.set(id, info); return info;
 }

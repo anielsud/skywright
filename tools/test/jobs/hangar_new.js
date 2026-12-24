@@ -18,7 +18,7 @@ async function settle(timeout = 60) {
   for (;;) {
     const L = S().gfx.core.layers?.report() || {};
     const ready = LAYERS.every((id) => L[id]?.ready || L[id]?.failed);
-    if (ready && !h.env.loading && !h.job && !h.oldBatch && !h.crewLodLater && h.env.props) break;
+    if (ready && !h.env.loading && !h.job && h.env.props) break;
     if (performance.now() - t0 > timeout * 1000) throw new Error('the hangar did not settle in New mode: ' + JSON.stringify(L));
     h.needsRender = true; await frames(1);
   }
@@ -151,7 +151,7 @@ async function tunnel(fails) {
     for (const id of TUNNEL) if (!L[id]) fails.push(`tunnel layer ${id} not made`); else if (L[id].failed) fails.push(`tunnel layer ${id}: ${L[id].failed}`);
     if (!F?.ribbon) fails.push('the tunnel drew no smoke');
     if (!F?.cones.every((k) => k.vis)) fails.push('the shock cones are not drawn above Mach 1');
-    if (!(c.stats?.draws > 150)) fails.push(`the core drew ${c.stats?.draws} draws in the tunnel`);
+    if (!(c.stats?.draws > 50)) fails.push(`the core drew ${c.stats?.draws} draws in the tunnel`); /* (75 with the vehicle in batches) */
     if (c.errors.length) fails.push('core errors in the tunnel: ' + c.errors.slice(0, 3).map((e) => e.message).join('; '));
     return `${c.stats?.draws} draws, ${L['tunnel.model']?.drawables} for the vehicle`;
   } finally {

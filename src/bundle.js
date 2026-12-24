@@ -1,5 +1,5 @@
 // What a vehicle is drawn from: pieces that share a material, their shapes in one set of arrays, so the renderer makes one
-// drawable of them (acBatch.js: a vehicle's, each piece placed on its own; parkedBatch.js: the parked planes').
+// drawable of them (built.js: a vehicle's, each piece placed on its own; scenery.js: the parked planes').
 //  shapes  where each shape lies in the arrays: its first vertex and how many (vs, vc), its first index and how many (is, ic)
 //  of      each piece's shape
 //  at      each piece's matrix, 16 numbers

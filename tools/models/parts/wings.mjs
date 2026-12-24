@@ -66,7 +66,7 @@ function makeWing(o, color) {
 }
 
 // Detail build of a wing: dark hinge coves, static wicks on the trailing edges and, on big wings (o.slats), leading-edge
-// slats, upper-surface spoilers and flap-track fairings. Slats/spoilers are listed in userData for planeDetail to animate.
+// slats, upper-surface spoilers and flap-track fairings. Slats/spoilers are listed in userData for kern/build/motion.h to animate.
 function wingDetail(g, o, sec, hinge, gapC, paint, controls) {
   const th = o.thick ?? 0.12, cam = o.camber ?? 0.02, { up } = airfoil(40, th, cam);
   const upAt = (x) => { for (let i = 1; i < up.length; i++) if (up[i][0] >= x) { const a = up[i - 1], b = up[i]; return a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0] || 1)); } return up.at(-1)[1]; };

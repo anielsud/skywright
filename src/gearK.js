@@ -1,5 +1,5 @@
 // kern/fit.cpp started, its numbers in and its pieces out; and what's made there of a part by itself: a landing leg, a float's or a skid's posts, straight up
-// to the part's origin. On a vehicle the assembly makes them again, on their way to the skin they really meet (fitK.js)
+// to the part's origin. On a vehicle the assembly makes them again, on their way to the skin they really meet (kern/fit.h)
 import * as THREE from 'three';
 import { works, put, nums, lying, lyingIndex, room, shape, unweave } from './worksK.js';
 import { M } from './materials.js';
@@ -17,8 +17,8 @@ const NEAR = 1, SHADE = 2, JOINT = 4;
 const linkPaint = named('corner.linkPaint', () => new THREE.MeshPhysicalMaterial({ color: 0x26272b, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
 const housing = named('corner.housing', () => new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.6, roughness: 0.42 }));
 // materials by number: kern/fit.h's, in its order; from GIVEN on, what a part gave with its feet
-export const MATS = [(c) => PM.skin(c), (c) => PM.carPaint(c), (c) => M.paint(c, 'gloss'), (c) => M.paint(c, 'matte'), M.steel, M.darkMetal, M.aluminum, M.chrome, M.rubber, M.black, M.propTip, () => PM.metal('brushed'), () => PM.metal('anodised'),
-  PM.seat, (c) => PM.duct(c), PM.bay, PM.wear, PM.walkway, PM.soot, PM.exhaust, PM.windscreen, PM.formation, PM.light, PM.tyre, M.intake, () => housing(), () => linkPaint()], GIVEN = 64, LAMP = 22;
+export const MATS = [(c) => PM.skin(c), (c) => PM.carPaint(c), (c) => M.paint(c, 'gloss'), (c) => M.paint(c, 'matte'), ...['steel', 'darkMetal', 'aluminum', 'chrome', 'rubber', 'black', 'propTip'].map((k) => () => M[k]()), () => PM.metal('brushed'), () => PM.metal('anodised'),
+  () => PM.seat(), (c) => PM.duct(c), ...['bay', 'wear', 'walkway', 'soot', 'exhaust', 'windscreen', 'formation', 'light', 'tyre'].map((k) => () => PM[k]()), () => M.intake(), () => housing(), () => linkPaint()], GIVEN = 64, LAMP = 22;
 
 // ---- pieces out
 // (what the works made, as geometries that lie there; the two sets of texture places a run may lack: noughts)
@@ -43,8 +43,8 @@ function postsK(s, color) { const E = mod(); E.areset(); return read(E, E.posts(
 // axle, piston and spat: they follow the wheel without spinning, kern/craft.h), .steer, .gearLeg { opts, into: the leg's own group, wheelsFixed, wheels }
 export function gearLegDetailed(o) {
   const g = new THREE.Group(), strut = new THREE.Group(), wheels = new THREE.Group(), fixed = new THREE.Group(), leg = new THREE.Group(); wheels.position.y = fixed.position.y = -o.len;
-  strut.add(leg); if (!o.bogie) strut.add(fixed); strut.add(wheels); g.add(strut); const u = g.userData; u.strut = strut; u.wheels = wheels; u.steer = !!o.steer; if (!o.bogie) u.wheelsFixed = fixed; u.gearLeg = { opts: o, into: [leg, fixed, wheels] };
-  const G = legK(o); G.slice(0, 3).forEach((L, i) => { if (L.length) u.gearLeg.into[i].add(...L); });
+  strut.add(leg); if (!o.bogie) strut.add(fixed); strut.add(wheels); g.add(strut); const u = g.userData; u.strut = strut; u.wheels = wheels; u.steer = !!o.steer; if (!o.bogie) u.wheelsFixed = fixed; const { color, lv, ...opts } = o; u.gearLeg = { opts, into: [leg, o.bogie ? null : fixed, wheels] };
+  const G = legK(o); G.slice(0, 3).forEach((L, i) => { if (L.length) u.gearLeg.into[i]?.add(...L); });
   for (let i = 0; i < (o.bogie ? 4 : 1); i++) { const w = new THREE.Group(); w.add(...(i ? G[3].map((m) => { const c = m.clone(); c.geometry = m.geometry.clone(); return c; }) : G[3])); if (o.bogie) w.position.set((i & 1 ? 1 : -1) * (o.w || o.r * 0.6) * 0.75, 0, (i & 2 ? 1 : -1) * o.r * 1.2); wheels.add(w); }
   return g;
 }

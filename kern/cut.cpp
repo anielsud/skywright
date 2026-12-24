@@ -3,8 +3,6 @@
 // depth, the meshes settled from their corners, the rest split and cut along the boundary, its opened pieces lined.
 #include "interior.h"
 
-EX(depths) void depths(const Interior* I, const double* p, int n, double* out) { for (int i = 0; i < n; i++) out[i] = depthAt(*I, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); }
-EX(section) void section(int n) { sectionRoom(n); }
 
 // ---- the cut
 static const double HMIN = 0.04, HSTEP = 0.004, SAFE = 1.6, K0 = 1.2;
@@ -45,7 +43,7 @@ static int tri(int a, int b, int c, double lab, double lbc, double lca, int lvl)
   return 1;
 }
 // the mesh's corners (P, n) through M into the part's space, its triangles (idx or in order). 0: none of it can be inside
-EX(probe) int probe(const Interior* I, const float* P, int n, const double* M, const void* ix, int ib, int nt) { // (ix: ib bytes a corner)
+static int probe(const Interior* I, const float* P, int n, const double* M, const void* ix, int ib, int nt) { // (ix: ib bytes a corner)
   C.I = I; C.pos = {}; C.dep = {}; C.out = {}; C.edge = {}; C.at = {}; C.mids = {}; C.count = n; C.nt = nt; const double* b = I->bx;
   const i32* idx = (const i32*)ix; if (!ix || ib == 2) { i32* q = anew<i32>(nt * 3); for (int i = 0; i < nt * 3; i++) q[i] = ix ? ((const u16*)ix)[i] : i; idx = q; } C.idx = idx;
   double* p = C.pos.add(n * 3); for (int i = 0; i < n; i++) { double x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], w = 1 / (M[3] * x + M[7] * y + M[11] * z + M[15]); p[i * 3] = (M[0] * x + M[4] * y + M[8] * z + M[12]) * w; p[i * 3 + 1] = (M[1] * x + M[5] * y + M[9] * z + M[13]) * w; p[i * 3 + 2] = (M[2] * x + M[6] * y + M[10] * z + M[14]) * w; }
@@ -59,10 +57,10 @@ EX(probe) int probe(const Interior* I, const float* P, int n, const double* M, c
 // an attribute of the mesh being cut: where, its kind, s numbers a corner
 template <class T> static void fromRaw(double* o, const void* p, int n) { const T* q = (const T*)p; for (int i = 0; i < n; i++) o[i] = q[i]; }
 template <class T> static T* toRaw(const Attr& A) { const int s = A.s; T* o = (T*)halloc(C.m * s * sizeof(T)); for (int i = 0; i < C.count; i++) if (C.map[i] >= 0) for (int j = 0; j < s; j++) o[C.map[i] * s + j] = (T)A.d[i * s + j]; return o; }
-EX(attr) void attr(const void* p, int type, int s, int nrm) { Attr A; A.s = s; A.nrm = nrm; A.type = type; const int n = C.count * s; double* d = A.d.add(n); type == 0 ? fromRaw<float>(d, p, n) : type == 1 ? fromRaw<u8>(d, p, n) : type == 2 ? fromRaw<signed char>(d, p, n) : type == 3 ? fromRaw<u16>(d, p, n) : fromRaw<short>(d, p, n); C.at.push(A); }
+static void attr(const void* p, int type, int s, int nrm) { Attr A; A.s = s; A.nrm = nrm; A.type = type; const int n = C.count * s; double* d = A.d.add(n); type == 0 ? fromRaw<float>(d, p, n) : type == 1 ? fromRaw<u8>(d, p, n) : type == 2 ? fromRaw<signed char>(d, p, n) : type == 3 ? fromRaw<u16>(d, p, n) : fromRaw<short>(d, p, n); C.at.push(A); }
 static i32 *up; static int find(int a) { while (up[a] != a) a = up[a] = up[up[a]]; return a; }
 // cuts it: the triangles taken out (0: untouched). Then kept(): its corners; tris(), ntris(): its index; taken(k): attribute k as it was given, to stay
-EX(cut) int cut() {
+static int cut() {
   const i32* ix = C.idx; int removed = 0;
   for (int t = 0; t < C.nt; t++) { int a = ix[t * 3], b = ix[t * 3 + 1], c = ix[t * 3 + 2]; if (!C.near[t]) put3(a, b, c); else removed += tri(a, b, c, len(a, b), len(b, c), len(c, a), 0); }
   if (!removed) return 0;
@@ -77,7 +75,7 @@ EX(cut) int cut() {
   C.map = anew<i32>(C.count); memset(C.map, 0xff, C.count * 4); C.m = 0; for (int k = 0; k < C.out.n; k++) { int a = C.out[k]; if (C.map[a] < 0) C.map[a] = C.m++; C.out[k] = C.map[a]; }
   return removed;
 }
-EX(kept) int kept() { return C.m; }
-EX(ntris) int ntris() { return C.out.n; }
-EX(tris) i32* tris() { return C.out.p; }
-EX(taken) void* taken(int k) { const Attr& A = C.at[k]; return A.type == 0 ? (void*)toRaw<float>(A) : A.type == 1 ? (void*)toRaw<u8>(A) : A.type == 2 ? (void*)toRaw<signed char>(A) : A.type == 3 ? (void*)toRaw<u16>(A) : (void*)toRaw<short>(A); }
+static int kept() { return C.m; }
+static int ntris() { return C.out.n; }
+static i32* tris() { return C.out.p; }
+static void* taken(int k) { const Attr& A = C.at[k]; return A.type == 0 ? (void*)toRaw<float>(A) : A.type == 1 ? (void*)toRaw<u8>(A) : A.type == 2 ? (void*)toRaw<signed char>(A) : A.type == 3 ? (void*)toRaw<u16>(A) : (void*)toRaw<short>(A); }

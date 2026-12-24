@@ -68,33 +68,33 @@ export async function run(T) {
 export async function heldMove(T) {
   const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
-  await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
+  const placed = () => { const B = h.built, m = new THREE.Matrix4(); B.craft.at(B.tops[i], m); return m; }, inWorld = () => new THREE.Vector3().setFromMatrixPosition(placed().premultiply(h.built.root.matrixWorld));
+  await T.until(() => h.built?.tops[i] >= 0, { what: 'the vehicle built', timeout: 60 });
   // the vehicle's lean meshes are baked about 6 ms a frame after its build (vehicle.js leanQ): on a slow machine that is
   // still going on here, and would count as sent while held
   const built = () => T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.built;
   await T.until(() => built() && !built().leanQ?.length, { what: "the vehicle's lean meshes baked", timeout: 120 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
-  const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
+  const p0 = [...parts[i].pos], B0 = h.built, w0 = inWorld();
   const U = vehicleSent(T.S); let R = null;
   try {
     h.sel = i; h.holding = true;
     for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
     U.stop();
-    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.r;
+    const held = [...kinds], w1 = inWorld(), up = U.r;
     T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
     T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
     T.check('nothing of the vehicle sent again while held', up.frames > 0 && up.mesh === 0 && up.tex < 32768 * up.frames, `${up.mesh} bytes of its meshes, ${up.tex} of its table of part places, over ${up.frames} frames`);
-    const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
+    const mHeld = placed(); // (in the vehicle's frame: the rebuild sets it on the floor again)
     h.holding = false; R = vehicleSent(T.S);
     await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
-    const o1 = h.objs[i]; o1.updateMatrix();
-    const d = o1.matrix.elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
-    T.check('the rebuild puts the wing where the held steps showed it', o1 !== o0 && d < 1e-4, `max matrix difference ${d.toExponential(2)}`);
+    const d = placed().elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
+    T.check('the rebuild puts the wing where the held steps showed it', h.built !== B0 && d < 1e-4, `max matrix difference ${d.toExponential(2)}`);
     const frames = info?.frames ?? 0;
     T.check('the rebuild after the release is spread over frames', kinds.filter((k) => k === 'sliced').length === 1 && !kinds.includes('full') && frames > 2, `${kinds.join(',')}, ${frames} frames`);
     // the sliced build is the synchronous one to the last bit: every mesh's geometry, place and material, and the solver's numbers
-    await T.frames(2); R.stop(); T.check('the rebuild does make meshes (the count above works)', R.r.mesh > 1e5, `${(R.r.mesh / 1048576).toFixed(1)} MB`); const A = buildHash(h.designGroup), sA = JSON.stringify(h.stats);
-    h.lastRebuild = -1e9; h.rebuild({ full: true }); await T.frames(2); const B = buildHash(h.designGroup), sB = JSON.stringify(h.stats);
+    await T.frames(2); R.stop(); T.check('the rebuild does make meshes (the count above works)', R.r.mesh > 1e5, `${(R.r.mesh / 1048576).toFixed(1)} MB`); const A = buildHash(h.built), sA = JSON.stringify(h.stats);
+    h.lastRebuild = -1e9; h.rebuild({ full: true }); await T.frames(2); const B = buildHash(h.built), sB = JSON.stringify(h.stats);
     T.check('the sliced rebuild matches a full rebuild byte for byte', A.hash === B.hash && A.meshes === B.meshes, `sliced ${A.hash} (${A.meshes} meshes, ${A.mb} MB) vs full ${B.hash} (${B.meshes}, ${B.mb} MB)`);
     T.check("the solver's results match", sA === sB, '');
     return `${held.length} moves, then ${kinds.slice(held.length).join(',')} (sliced over ${frames} frames, longest piece ${info?.slice_max?.toFixed(0)} ms)`;
@@ -109,18 +109,15 @@ function vehicleSent(S) {
   return { stop() { if (!end) { const [m, t] = now(); end = { mesh: m - m0, tex: t - t0, frames: c.stats.frame - f0 }; } }, get r() { return end; } };
 }
 
-// a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material
-// type and colour, in order (not batches; not bones or groups, which the crew and the control check pose every frame)
-function buildHash(root) {
-  let h = 0x811c9dc5 >>> 0, meshes = 0, bytes = 0; const mix = (x) => { h = Math.imul(h ^ x, 16777619) >>> 0; };
-  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer), num = (v) => { f32[0] = v; mix(u32[0]); }, str = (t) => { for (let k = 0; k < t.length; k++) mix(t.charCodeAt(k)); };
-  root.traverse((o) => {
-    str(o.type + '|' + (o.name || ''));
-    if (o.isMesh) { o.updateMatrix(); for (const e of o.matrix.elements) num(e); mix(o.visible ? 1 : 0); }
-    if (o.geometry) { meshes++; const g = o.geometry; for (const k of Object.keys(g.attributes).sort()) { str(k); const a = g.attributes[k].array; bytes += a.byteLength; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i + 3 < u.length; i += 4) mix(u[i] | (u[i + 1] << 8) | (u[i + 2] << 16) | (u[i + 3] << 24)); }
-      if (g.index) for (const x of g.index.array) mix(x); }
-    for (const m of [].concat(o.material || [])) { str(m.type); if (m.color) { num(m.color.r); num(m.color.g); num(m.color.b); } }
-  });
+// a hash of what a build made: every list it's drawn from (its corners, its paint, its runs), where each piece is at rest, the pieces that draw by
+// themselves and its people's shapes (not what the hangar moves every frame: the controls being checked, people's bones, the live panels' needles)
+function buildHash(B) {
+  let h = 0x811c9dc5 >>> 0, meshes = 0, bytes = 0; const mix = (x) => { h = Math.imul(h ^ x, 16777619) >>> 0; }, str = (t) => { for (let k = 0; k < t.length; k++) mix(t.charCodeAt(k)); };
+  const all = (a) => { bytes += a.byteLength; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i + 3 < u.length; i += 4) mix(u[i] | (u[i + 1] << 8) | (u[i + 2] << 16) | (u[i + 3] << 24)); };
+  const mesh = (g, m, live = false) => { meshes++; for (const k of Object.keys(g.attributes).sort()) { str(k); if (!live || k !== 'position') all(g.attributes[k].array); } if (g.index) all(g.index.array); str(m.type + '|' + m.name); if (m.color) all(Float32Array.of(m.color.r, m.color.g, m.color.b)); };
+  for (const b of B.batch.batches) { mesh(b.geometry, b.material); for (const r of b.ranges()) all(Int32Array.of(r.part, r.vs, r.vc, r.is, r.ic)); } all(B.at);
+  for (const q of B.solos) { mesh(q.mesh.geometry, q.mesh.material, q.what === 5 /* (solo.js LIVE) */); mix(q.node); mix(q.part); }
+  for (const c of B.crew) c.root.traverse((o) => { if (o.isMesh) mesh(o.geometry, o.material); });
   return { hash: h.toString(16), meshes, mb: +(bytes / 1048576).toFixed(1) };
 }
 

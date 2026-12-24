@@ -3,18 +3,18 @@
 //   1. open shells: a connected, non-flat piece of an opaque one-sided mesh with a boundary loop big enough to look
 //      into (a duct, nozzle, tyre or cowl with no inside surface, or a missing end cap). Flat sheets (dials, decals,
 //      mouths) and DoubleSide/transparent/additive materials are fine; a mesh may opt out with userData.openOk = 'why'.
-//   2. exhausts through glass: every car-engine exhaust path (userData.exhaustPaths, world space) against every glass
+//   2. exhausts through glass: every car-engine exhaust path (objects.js pipes, world space) against every glass
 //      mesh of the same vehicle.
 //   3. floating parts (floatingParts below): on every stock vehicle, the random builds re-placed the way the hangar
 //      places parts, and the random car builds.
 // Everything is visual only; it never touches physics.
 import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
-import { poseBikeWheel } from '../models/bikePose.mjs';
 import { newPart, mirroredOf } from '../../src/design.js';
 import { partInfo, riseAt } from '../../src/parts.js';
-import { buildDesign, placePart } from '../../src/hangar.js';
-import { interiorOf } from '../../src/interior.js';
+import { placePart } from '../../src/hangar.js';
+import { objects } from './objects.js';
+import { interiorOf } from './ref/interior.js';
 import { chunked, srcOf, floatingParts } from './meshfast.js';
 export { floatingParts };
 
@@ -61,7 +61,7 @@ export function randomBuilds(n = 20, seed = 7, { placed = false } = {}) {
 // The hangar puts a tapped part where the tap's ray meets the vehicle (Hangar.placement -> placePart, used here as is):
 // the part it hit becomes its parent, and with symmetry on a mirrored copy goes on the partner.
 function builtMeshes(parts) {
-  const root = new THREE.Group(), det = buildDesign({ parts }, root, { quick: true, near: false }); root.updateMatrixWorld(true); const all = [];
+  const det = objects({ parts }, { quick: true, near: false }), { root } = det, all = [];
   det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && m.visible && !m.userData.isDisc && !m.isInstancedMesh) { m.userData._pi = i; all.push(m); } })); // (glass too: Hangar.pick hits it)
   return { root, all, box: new THREE.Box3().setFromObject(root) };
 }
@@ -139,7 +139,7 @@ export function carBuilds(n = 12, seed = 53) {
     const parts = [], add = (p) => (parts.push(p), parts.length - 1);
     const body = CAR_BODIES[k % CAR_BODIES.length], f = add(newPart(body, [0, 0, 0]));
     if (R() < 0.35) { const d = 0.8 + R() * 0.5, l = 0.8 + R() * 0.5; parts[f].scale = [d, d, l]; }
-    const built = () => { const root = new THREE.Group(), det = buildDesign({ parts }, root, { quick: true, near: false }); root.updateMatrixWorld(true); const all = []; det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && !m.material.transparent && !m.userData.isDisc && !m.isInstancedMesh) { m.userData._pi = i; all.push(m); } })); return { root, all, box: new THREE.Box3().setFromObject(root) }; };
+    const built = () => { const det = objects({ parts }, { quick: true, near: false }), { root } = det, all = []; det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && !m.material.transparent && !m.userData.isDisc && !m.isInstancedMesh) { m.userData._pi = i; all.push(m); } })); return { root, all, box: new THREE.Box3().setFromObject(root) }; };
     const drop = (id, x, z, fromBelow, o = {}) => { // (a miss on a narrow tail or nose: the kid taps further in)
       const { root, all, box } = built(), rc = new THREE.Raycaster(); let h = null;
       for (const k of [1, 0.75, 0.5, 0.3, 0]) for (const kz of [1, 0.8, 0.6]) {
@@ -179,7 +179,7 @@ export function bikeBuilds(n = 10, seed = 71, { forks = ['b_fork_dirt', 'b_fork_
     const parts = [], add = (p) => (parts.push(p), parts.length - 1);
     const body = bodies[k % bodies.length], f = add(newPart(body, [0, 0, 0]));
     if (R() < 0.3) { const d = 0.85 + R() * 0.3, l = 0.85 + R() * 0.35; parts[f].scale = [d, d, l]; }
-    const built = () => { const root = new THREE.Group(), det = buildDesign({ parts }, root, { quick: true, near: false }); root.updateMatrixWorld(true); const all = []; det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && !m.material.transparent && !m.userData.isDisc && !m.isInstancedMesh) { m.userData._pi = i; all.push(m); } })); return { root, all, box: new THREE.Box3().setFromObject(root) }; };
+    const built = () => { const det = objects({ parts }, { quick: true, near: false }), { root } = det, all = []; det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && !m.material.transparent && !m.userData.isDisc && !m.isInstancedMesh) { m.userData._pi = i; all.push(m); } })); return { root, all, box: new THREE.Box3().setFromObject(root) }; };
     const drop = (id, z, fromBelow, o = {}) => {
       const { root, all, box } = built(), rc = new THREE.Raycaster(); let h = null;
       for (const kz of [1, 0.85, 0.7, 0.5]) { if (h) break; rc.set(new THREE.Vector3(0, fromBelow ? box.min.y - 2 : box.max.y + 2, z * kz), new THREE.Vector3(0, fromBelow ? 1 : -1, 0)); h = rc.intersectObjects(all, false)[0]; }
@@ -218,7 +218,7 @@ export function speedBuilds(n = 10, seed = 71) {
     const parts = [], add = (p) => (parts.push(p), parts.length - 1);
     const body = SPEED_BODIES[k % SPEED_BODIES.length], f = add(newPart(body, [0, 0, 0]));
     if (R() < 0.3) { const d = 0.8 + R() * 0.4, l = 0.7 + R() * 0.5; parts[f].scale = [d, d, l]; }
-    const built = () => { const root = new THREE.Group(), det = buildDesign({ parts }, root, { quick: true, near: false }); root.updateMatrixWorld(true); const all = []; det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && !m.material.transparent && !m.userData.isDisc && !m.isInstancedMesh && m.material.blending !== THREE.AdditiveBlending) { m.userData._pi = i; all.push(m); } })); return { root, all, box: new THREE.Box3().setFromObject(root) }; };
+    const built = () => { const det = objects({ parts }, { quick: true, near: false }), { root } = det, all = []; det.parts.forEach((o, i) => o?.traverse((m) => { if (m.isMesh && !m.material.transparent && !m.userData.isDisc && !m.isInstancedMesh && m.material.blending !== THREE.AdditiveBlending) { m.userData._pi = i; all.push(m); } })); return { root, all, box: new THREE.Box3().setFromObject(root) }; };
     // drop a part onto the build along dir (from far away), the way the hangar seats it; only onto parts in `onto` (indices) if given
     const drop = (id, x, z, dir, o = {}) => {
       const { root, all, box } = built(), rc = new THREE.Raycaster(), from = dir === 'down' ? box.max.y + 3 : box.min.y - 3, ray = new THREE.Vector3(0, dir === 'down' ? -1 : 1, 0);
@@ -268,15 +268,6 @@ export function speedBuilds(n = 10, seed = 71) {
 // anything under userData.floatOk = 'why' (a deliberate gap, with its reason).
 // The check itself is floatingParts in meshfast.js: every triangle of the vehicle in one grid, each vertex tested
 // against the triangles in its own cell, then the full triangle test for the few pieces still not joined.
-// pose every car corner and bike wheel: wheels pushed up by `comp` of their travel, steered wheels turned `steer` rad;
-// rigs, forks and swingarms follow
-export function poseCar(det, comp, steer) {
-  for (const o of det.parts) {
-    const u = o?.userData;
-    if (u?.bike) { poseBikeWheel(u, { comp: comp * -u.wheels.position.y, steer: u.bikeWheel === 'front' ? steer : 0, spin: comp }); continue; } // bike forks and swingarms (bikeParts.js)
-    if (!u?.corner) continue; u.wheels.position.y = -u.corner.len * (1 - comp); u.wheels.rotation.y = u.steer ? steer : 0; u.wheelsFixed.position.copy(u.wheels.position); u.wheelsFixed.rotation.y = u.wheels.rotation.y; }
-  det.rig?.update();
-}
 export const isCarDesign = (d) => d.parts.some((p) => PARTS[p.id]?.cat === 'car' || PARTS[p.id]?.cat === 'bike' || p.id === 'fus_buggy' || p.id === 'fus_truck');
 
 // ---------- position lights ----------
@@ -395,9 +386,9 @@ export function openShells(mesh, seal = null) {
 }
 
 // ---------- exhausts through glass ----------
-function exhaustHits(root) {
-  const glass = [], paths = [], hits = [];
-  root.traverse((m) => { if (m.isMesh && m.material?.transparent && m.material.blending !== THREE.AdditiveBlending && !m.userData.isDisc) glass.push(m); if (m.userData.exhaustPaths) paths.push(...m.userData.exhaustPaths); });
+function exhaustHits(root, paths) {
+  const glass = [], hits = [];
+  root.traverse((m) => { if (m.isMesh && m.material?.transparent && m.material.blending !== THREE.AdditiveBlending && !m.userData.isDisc) glass.push(m); });
   const rc = new THREE.Raycaster();
   for (const path of paths) for (let i = 0; i < path.length - 1; i++) {
     const a = new THREE.Vector3(...path[i]), b = new THREE.Vector3(...path[i + 1]), d = b.clone().sub(a), L = d.length(); if (L < 1e-4) continue;
@@ -454,7 +445,7 @@ export function tubeJoins(design, det) {
       if (!B || j === i) return;
       for (const e of A.ends) {
         // tube to tube along each other (end to end, or plugged into B's end, up to 50 deg apart): this end against B's
-        // end, or inside B with B's end round it (a boom poking out through the side of a body is skinBlend's neck)
+        // end, or inside B with B's end round it (a boom poking out through the side of a body is the seam's neck)
         const like = (g) => Math.min(e.r, g.r) >= 0.3 * Math.max(e.r, g.r); // (a pointed tip against a wide end is not a joint)
         const near = B.ends.some((g) => like(g) && g.c.distanceTo(e.c) < 0.3 * Math.max(e.r, g.r));
         const plugged = B.f(e.c) <= 0.05 * B.rMax && B.rAtW(e.c) >= e.r && B.ends.some((g) => { const d = g.c.clone().sub(e.c), al = d.dot(e.inward); return like(g) && al > -0.05 && d.addScaledVector(e.inward, -al).length() <= Math.max(0.6 * e.r, 0.3 * g.r) + 0.02; });
@@ -485,7 +476,7 @@ export function tubeSeams(design, det, root, { cols = 32, rows = 72, trace = nul
   // (big meshes split into small proxies so the raycaster skips most triangles by bounding sphere, and only the
   // proxies near each joint are tested; the hits are the same as against the whole meshes)
   const prox = joins.length ? chunked(all).map((o) => { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); return { o, box: o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld) }; }) : null;
-  // a crewed part's interior (interior.js): a hit inside it is the cabin seen through an opening (an open door, a rolled
+  // a crewed part's interior (kern/build/cabins.h): a hit inside it is the cabin seen through an opening (an open door, a rolled
   // bubble's doorway along the seam), not skin
   const inner = new Map(), insideOf = (pi, p) => { if (!inner.has(pi)) { let I = null; try { I = det.parts[pi] && interiorOf(det.parts[pi]); } catch (e) { /* none */ } inner.set(pi, I && { I, inv: det.parts[pi].matrixWorld.clone().invert() }); } const q = inner.get(pi); return !!q && q.I.f(p.clone().applyMatrix4(q.inv)) > 0.005; };
   for (const J of joins) {
@@ -587,23 +578,20 @@ export function designs({ presets = [], random = 20, placed = 20, fittings = 12,
 }
 // every check on one design
 export function checkDesign(d, float) {
-  const root = new THREE.Group(); let res;
+  let res, det = null, root = null;
   try {
-    // (no cabin light bake: it only gives meshes new vertex attributes and a material variant with the same side,
-    // blending and transparency over the same positions and index, none of which any check here reads)
-    const was = globalThis.__noCabinLight; globalThis.__noCabinLight = true;
-    let det; try { det = buildDesign(d, root, { quick: false, near: true }); } finally { globalThis.__noCabinLight = was; }
-    root.updateMatrixWorld(true);
+    // (its tree alone: no crew, no cabin light, which no check here reads)
+    det = objects(d, { keep: float }); root = det.root;
     const open = [], seal = sealer(root);
     det.parts.forEach((o, i) => { if (!o || SKIP_CATS.has(PARTS[d.parts[i].id]?.cat)) return; o.traverse((m) => { if (skipMesh(m)) return; for (const s of openShells(m, seal)) open.push({ part: d.parts[i].id, mat: m.material.name || m.material.type, ...s }); }); });
-    res = { name: d.name, open, exhaust: exhaustHits(root), nav: navLightIssues(d, det, root), seams: tubeSeams(d, det, root) };
+    res = { name: d.name, open, exhaust: exhaustHits(root, [...det.pipes.values()].flat()), nav: navLightIssues(d, det, root), seams: tubeSeams(d, det, root) };
     if (float) { // no floating parts: at rest, and with the wheels pushed up and steered (the rig must follow)
       const rest = floatingParts(root, det, d), moves = det.parts.some((o) => o?.userData.corner); // (nothing moves without car corners)
-      poseCar(det, 0.6, 0.45); const moved = moves ? floatingParts(root, det, d) : rest; poseCar(det, 0, 0);
+      let moved = rest; if (moves) { det.wheels(0.6, 1); moved = floatingParts(root, det, d); }
       res.floating = rest.floating; res.floatingMoved = moved.floating; res.pieces = rest.pieces;
     }
   } catch (e) { res = { name: d.name, error: String(e && e.stack || e) }; }
-  root.traverse((m) => m.geometry?.dispose?.());
+  det?.end();
   return res;
 }
 export async function run({ floatOnly = false, ...o } = {}) {
@@ -630,7 +618,7 @@ export function describe(r) {
 // ---------- Node tier (tools/test/node/run.mjs meshcheck) ----------
 // One case per design. A case carries the whole design (plain data), so --only matches part ids as well as names
 // ("--only ck_bubble": every build with a bubble cockpit).
-export const nodeSuite = { files: ['src/parts.js', 'src/partDetail.js', 'src/*Parts.js', 'src/skinBlend.js', 'src/planeDetail.js', 'src/fitK.js', 'src/gearK.js', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/hangar.js', 'src/interior.js', 'src/cabKit.js', 'src/bubbleCockpit.js', 'src/design.js', 'tools/test/meshcheck.js', 'tools/test/meshfast.js'] };
+export const nodeSuite = { files: ['src/parts.js', 'src/partDetail.js', 'src/*Parts.js', 'src/shop.js', 'src/built.js', 'kern/build/*', 'kern/fit*.h', 'kern/gear.h', 'kern/joints.h', 'kern/join.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/hangar.js', 'src/cabKit.js', 'src/bubbleCockpit.js', 'src/design.js', 'assets/models/*', 'tools/test/meshcheck.js', 'tools/test/objects.js', 'tools/test/meshfast.js'] };
 // Keys (run.mjs): a stock vehicle shares 'crew:<name>' with cockpitcheck, riders and gvision; a random, fitting or
 // bike build shares 'design:<name>' with cockpitcheck's case of the same name (the same design), and a placed build
 // with the random build it was placed from (the same parts, so the same seats): one worker solves their crew postures

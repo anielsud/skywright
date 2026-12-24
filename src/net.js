@@ -294,7 +294,7 @@ export class Net {
         audio.play('crack', 1, e.pos);
         effects.sparks(e.pos, ac.v, 25);
         effects.puff(e.pos, { x: 0, y: 1, z: 0 }, { color: [0.3, 0.3, 0.3], s0: 2, s1: 10, life: 3 });
-        if (f.debris.length > 40) { const old = f.debris.shift(); f.scene.remove(old.group); }
+        if (f.debris.length > 40) { f.debris.shift().drop(); }
       } else if (e.type === 'wreck') {
         effects.explosion(e.pos, Math.min(2, 0.6 + e.speed / 50)); audio.play('explosion', 1, e.pos);
         hud.toast(`${pl.name} crashed!`, 'bad');

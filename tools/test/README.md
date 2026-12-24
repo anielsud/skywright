@@ -296,7 +296,7 @@ assembly pass), and fails on:
   above; some resized, resized as a whole or mirrored) and on 10 random bike builds (`bikeBuilds`: a bike frame, pod or
   buggy body, a fork wheel and a swingarm wheel of either kind dropped from below on the centreline, an engine dropped
   from above or below; some resized). Checked at rest and again with every wheel pushed 60 % up its travel and the
-  steered wheels turned, so the moving suspension (carRig.js) has to follow, and the bike forks steer and slide and the
+  steered wheels turned, so the moving suspension (`kern/build/rig.h`) has to follow, and the bike forks steer and slide and the
   swingarms swing. Crew (posed at runtime), prop discs, glows and registration decals are left out; a piece may opt out
   with `userData.floatOk = 'why'` (a deliberate gap). Each floating piece is reported with how far it is from the
   vehicle. `--placed N`, `--cars N`, `--bikes N` for more.
@@ -626,22 +626,15 @@ python3 tools/test/cockpitcheck.py --random 60 --seed 9  # more random builds
 Run it when you change cockpit, seat or crew builders, or the camera's cockpit view. Smoke also visits every cockpit
 view of every preset through the camera button's path.
 
-## Start-up bakes check
+## The vehicle works
 
-The Node suite `startbakes` checks that the **cockpit views** the deploy bakes into `assets/boot` (`tools/bake/boot.py`) and the game keeps on the device
-(`src/stations.js`: which cabin linings cover the windows) are exactly what it would work out itself, for a sample of the stock vehicles (every one with
-linings, and three without; `SKY_BAKES_VIEWS=all` for every one, or their names): worked out with no cache, from the visit's cache, and from a bake
-round-tripped through JSON (as `views.json` and localStorage are): the same linings and the same settled eyes for every seat, and the cache really used
-for every seat that has linings.
+A vehicle is put together from its stored parts in compiled code (`kern/build`, `src/built.js`). Three things hold it:
 
-The deploy's bake checks every stock vehicle itself: it reads its `views.json` back and, through `startbakes.js` `verifyBake`, requires every stock
-vehicle's views from the bake alone to equal the views worked out with no cache; otherwise it removes the file and fails the deploy step.
-
-```sh
-node tools/test/node/run.mjs startbakes
-```
-
-Run it when you change `stations.js` or what it reads, or `tools/bake/boot.py`.
+- `wholek` builds every stock vehicle and a few odd ones (`oddbuilds.js`) and holds each to what it was when somebody last looked: its fingerprint
+  in `vehicles.json` (pieces, triangles, corners, paints, sizes, people). It knocks each about, breaks it and mends it, and asks what rays meet. After a change
+  that's meant to alter vehicles, look at them, then `node --import ./tools/test/node/setup.mjs tools/test/vehicles.mjs` writes the file again.
+- `meshcheck`, `gearcheck` and `cockpitcheck` look for what's wrong with the shape itself, on the works' own pieces as three.js objects (`objects.js`).
+- `vehiclek` and `simplifyk` hold the paint bake and the thinning to their JavaScript twins (`ref/paint.js`, meshoptimizer).
 
 ## Car handling test
 

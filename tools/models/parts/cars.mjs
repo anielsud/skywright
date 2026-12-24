@@ -1,9 +1,10 @@
 // Cars and trucks, the heli cabin and the rocket stage. (index.mjs: how these become models.)
 import * as THREE from 'three';
 import { capsuleCouch, capsuleLayout, glassDisc, loop, profileR, revolveXY, winD } from '../../../src/capsule.js';
-import { Rig, cornerGeometry, cornerLinks } from '../../../src/carRig.js';
+import { Rig, cornerGeometry, cornerLinks } from './carRig.mjs';
 import { M } from '../../../src/materials.js';
-import { PARTS, gearLeg, revolve, riseOf, smoothProfile } from '../../../src/parts.js';
+import { PARTS, revolve, riseOf, smoothProfile } from '../../../src/parts.js';
+import { gearLeg } from './gears.mjs';
 import { Bag, V, bar, clipGeometry, pipe, ringLoft, seatGeo, shell, tube } from '../../../src/partDetail.js';
 import { PM } from '../../../src/planeMaterials.js';
 import { CORNERS, heliCrewBay } from '../../../src/vehicleParts.js';
@@ -133,7 +134,7 @@ function offroadCorner({ r, w, len, color, steer, lv, arm = 0.55, blocks = 18, l
 
 // Detail corner (every car wheel: off-road, monster and road): the tyre seated on its rim, and a knuckle that steers
 // with the wheel, carrying the hub, brake caliper, ball joints and steering arm. The suspension that joins it to the
-// chassis moves (carRig.js): wishbones pivot, the coil-over squeezes, so nothing parts company when the wheel rises.
+// chassis moves (carRig.mjs): wishbones pivot, the coil-over squeezes, so nothing parts company when the wheel rises.
 // The assembly pass (kern/fittings.h) swaps the wishbones for a solid axle where the vehicle has one and carries the
 // chassis mounts up to the real body. On its own (part pictures) the corner shows its links at rest.
 function cornerDetail({ r, w, len, color, steer, arm = 0.55, blocks = 18, lugs = false, tread = 'knobby' }) {
@@ -212,7 +213,7 @@ function buggyTub(c, lv) {
   return g;
 }
 
-// Helicopter cabin: a body of revolution (so planeDetail can dress it like any fuselage) with a raised tail joint.
+// Helicopter cabin: a body of revolution (so kern/build/fitting.h can dress it like any fuselage) with a raised tail joint.
 const HELI_PROF = [[-1.05, 0.0], [-1.05, 0.62], [-0.85, 0.82], [-0.2, 0.9], [0.6, 0.86], [1.3, 0.62], [1.9, 0.36], [2.3, 0.22]];
 
 const heliYOff = (z) => (z > 0.5 ? (z - 0.5) * 0.2 : 0);
@@ -270,13 +271,13 @@ function heliCabinDetail(g, prof, c) {
   const cb = new Bag(), col = new THREE.TorusGeometry(rt * 0.84, 0.022, 6, 32); col.scale(sx, sy, 1); col.translate(0, yt, zt + 0.24); cb.add(col, M.darkMetal());
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, bolt = new THREE.SphereGeometry(0.012, 6, 4); bolt.translate(Math.cos(a) * rt * 0.86 * sx, yt + Math.sin(a) * rt * 0.86 * sy, zt + 0.24); cb.add(bolt, M.steel()); }
   const n0 = g.children.length; cb.to(g); for (const m of g.children.slice(n0)) { m.userData.trim = 'boom collar: a bolted flange standing proud of the skin, not part of it'; m.userData.keepShape = true; }
-  const whole = [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]]; g.userData.tube = { prof: whole, sx, sy, rise: riseOf(whole, (z) => heliYOff(Math.min(z, zt))) }; // the cabin with its boom fairing (skinBlend fairs a boom into it)
+  const whole = [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]]; g.userData.tube = { prof: whole, sx, sy, rise: riseOf(whole, (z) => heliYOff(Math.min(z, zt))) }; // the cabin with its boom fairing (kern/build/joins.h fairs a boom into it)
 }
 
 // a foot spec for kern/fittings.h: the tube end `a` (coming from `q`), radius, material
 export const footOf = (a, q, r, mat, o = {}) => ({ p: a.toArray(), d: a.clone().sub(q).normalize().toArray(), r, kind: 'rod', mat, on: 'body', ...o });
 
-// Rocket stage: a tall cylinder with an ogive nose (a body of revolution, so planeDetail dresses it like a fuselage).
+// Rocket stage: a tall cylinder with an ogive nose (a body of revolution, so kern/build/fitting.h dresses it like a fuselage).
 const ROCKET_PROF = [...smoothProfile([[-7.2, 0], [-6.8, 0.32], [-6.0, 0.66], [-5.0, 0.86], [-4.4, 0.9]], 20), [3.0, 0.9], [3.9, 0.9], [4.0, 0.84]];
 
 MODELS.fus_buggy = (c, lv) => buggyTub(c, lv);

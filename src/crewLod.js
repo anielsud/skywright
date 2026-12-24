@@ -1,4 +1,4 @@
-// The crew's distance detail (planeDetail's DetailLOD picks the level by size on screen). Kept apart from crew.js:
+// The crew's distance detail (aboard.js picks the level by size on screen). Kept apart from crew.js:
 // that file's hash (with body.js) versions the solved postures (deploy.yml SOLVER), and none of this changes a pose.
 import * as THREE from 'three';
 import { MeshoptSimplifier } from '../vendor/addons/meshopt_simplifier.module.js';
@@ -67,9 +67,6 @@ export function crewLodGeos(mesh) {
   }
   return L;
 }
-// Forget a mesh's levels (made before its full figure's attributes were replaced: the hangar's cabin light bake): the
-// next crewLodGeos makes them again over its current attributes (from the cache above: no simplification)
-export function crewLodForget(mesh) { const g = mesh.userData.crewGeo0; if (g) lodCache.delete(g); }
 // A mesh's levels made elsewhere (crewMerge.js: a merged figure's are its pieces' levels side by side, each piece
 // simplified alone as before, not the merged mesh simplified as one: where pieces meet (a glove at a cuff) their
 // coincident vertices would lock each other)

@@ -13,7 +13,7 @@
 //   vehicle_low_add_l0   additive parts, no livery (the engines' flames, flame cores, glow discs, shock diamonds; #642 P9);
 //                        VEH_ADD (#642 High looks): a basic material (liv.w 1) unlit, its own colour, as three draws it
 //   vehicle_low_a        opaque, NO part table: one drawable per part (the batching measurement's option a)
-//   vehicle_low_clip     opaque, NO part table, with a clip plane (VEH_CLIP: clipP, a discard): only the gear struts
+//   vehicle_low_clip     opaque, the part table, with a clip plane (VEH_CLIP: clipP, a discard): only the gear struts
 //                        aircraft.js animateRetract clips (three's clippingPlanes), so every other part keeps early
 //                        depth rejection (#642 P6b)
 //

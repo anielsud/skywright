@@ -1197,7 +1197,7 @@ export class World {
       if (o.userData.far) standInInto(B, o.userData.far, o.position.x, o.position.y, o.position.z, s[2]);
       return o;
     });
-    this.parked = batchParked(placed); // (as few draw calls as their materials allow: parkedBatch.js)
+    this.parked = batchParked(placed); // (as few draw calls as their materials allow: scenery.js)
     const g = lod && B.n ? B.toGeometry() : null;
     if (g) { // (past PARKED_FAR the parked planes too are their far stand-ins, as the pattern plane's from PATTERN_FAR: ~30 draws as 1, #474)
       const c = new THREE.Vector3(); for (const o of placed) c.add(o.position); c.divideScalar(placed.length);

@@ -1,6 +1,6 @@
 // The parts kept as models (assets/models/parts.bin.gz): every shape, how they hang together, and what each is painted with, by
 // name; tools/models/ makes the file (bake.mjs) and says how to add a part or change one. The game only reads it: a part
-// asked for is a new tree with arrays of its own (planeDetail.js and skinBlend.js cut and join them), its colour put in where
+// asked for is a new tree with arrays of its own (partDetail.js has what cuts and joins them), its colour put in where
 // the model says "the part's colour". Opened a part at a time, when one is first asked for (gunzip.js Pieces).
 //
 // The file: 'SKPM', uint32 header length, the header (JSON, padded to 4 bytes), then the arrays. Header:
@@ -8,11 +8,13 @@
 //     { t: 1 a mesh, 2 an Object3D, 3 a live panel's mesh (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
 //       s: scale, x: its matrix is already worked out, f: [castShadow, receiveShadow, visible] where not three's own, o: renderOrder, g: geometry, m: material (or a list), u: userData }
 //     a live panel's (liveDisplays.js LivePanel): { l: [which of the tree's panels, its 0 needles, 1 screens or 2 head-up display (g: its quad, u: its options)], L: the panel (record(), m: its base material), on the first of its meshes }
-//   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (fitK.js, sonic.js read them) }
+//   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (kern/fit.h, sonic.js read them) }
 //   mats: [factory (M: materials.js, PM: planeMaterials.js, N: named.js), name, what it is asked with ('$c': the part's colour, { m }: another of these)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
 //   arrays: [byte offset, numbers, kind (KIND)], their bytes sorted by place in the number (all the first bytes, then all the second: it packs better); an index
 //     as the step from the corner three before it.
 //   userData: plain, but for { $: what, v }: see tell().
+//   table, words: all but the arrays again, as the compiled code reads it (shop.js; tools/models/table.mjs): which array, and the names in it by number
+//   measures: { id: its box, the middle of its volume, points round it, its lifting surfaces }: parts.js partInfo
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
@@ -35,7 +37,7 @@ export async function openModels(z) {
   const u = new Uint8Array(z), P = Pieces.of(u), B = P ? P.out : await gunzip(u); P?.need(0, HEAD); if (tag(B) !== 'SKPM') throw new Error('not a file of part models');
   const base = HEAD + new DataView(B.buffer, B.byteOffset).getUint32(4, true); P?.need(0, base); const H = JSON.parse(new TextDecoder().decode(B.subarray(HEAD, base)));
   // (lie: the same array in the vehicle works, as an attribute of `size` numbers a point: src/worksK.js)
-  return { H, lie(E, k, size) {
+  return { H, base, size: B.length, bytes(at, n) { const o = n === B.length ? 0 : base + at; P?.need(o, o + n); return B.subarray(o, o + n); }, lie(E, k, size) {
     const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const a = room(E, T, n, size), s = put(E, B.subarray(o, o + n * b)); E.plait(s, n, b, kind === 1 || kind === 2 ? 1 : 0, a.at.p); return a;
   }, array(k) {
     const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const out = new T(n);
@@ -58,7 +60,9 @@ export async function loadModels(name, waits = [300, 1500]) {
 let FILE = null;
 try { FILE = await loadModels('parts'); }
 catch (e) { console.error('part models unavailable', e); }
+export const FILE_ = () => FILE; // (the file itself: shop.js reads it as a table)
 export const hasModel = (id) => !!FILE?.H.parts[id];
+export const measuresOf = (id) => { const d = FILE?.H.measures[id]; if (!d) throw new Error(`part ${id} was never measured (tools/models/bake.mjs)`); return d; }; // (parts.js partInfo)
 export const modelIds = () => Object.keys(FILE?.H.parts || {});
 
 // geometry k; E: made in the vehicle works (else in arrays of its own)

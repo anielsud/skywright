@@ -2,7 +2,7 @@
 // lips / compressor faces / nozzle petals, cockpit fittings. (Landing gear: gearK.js.)
 // Only built when a part is built with { detail } (flight, hangar, traffic). partInfo() builds parts without it, so
 // nothing here can change hull points, mass centres or any other physics input.
-// Small pieces are tagged near (userData.near): planeDetail's LOD hides them beyond a few dozen metres.
+// Small pieces are tagged near (userData.near): their batch (kern/build/drawn.h) hides them beyond a few dozen metres.
 import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { M } from './materials.js';
@@ -16,7 +16,7 @@ import { setLook } from './matLook.js';
 import { same } from './gather.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-export const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
+export const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when lit meshes are joined)
 
 // Same attribute set + an index on every geometry so a Bag can merge them.
 export function norm(g) {
@@ -49,13 +49,13 @@ export class Bag {
 // A 16-texel palette: colour in the map, roughness (G) and metalness (B) in a second texture sampled at the same uv.
 // Meshes using one of the stock fitting materials are re-coloured through uv into the kit material when a plane is
 // merged, so a whole rigid piece's fittings cost one draw call. (Textured ones, like tyres, keep their own material.)
-const KIT = [['steel', 0x8b9097, 1, 0.25], ['darkMetal', 0x2b2d31, 0.7, 0.45], ['aluminum', 0xc9ccd1, 0.9, 0.32], ['chrome', 0xffffff, 1, 0.08],
+export const FITTINGS = [['steel', 0x8b9097, 1, 0.25], ['darkMetal', 0x2b2d31, 0.7, 0.45], ['aluminum', 0xc9ccd1, 0.9, 0.32], ['chrome', 0xffffff, 1, 0.08],
   ['rubber', 0x1a1a1a, 0, 0.9], ['black', 0x111215, 0.3, 0.6], ['prop', 0x222326, 0.4, 0.5], ['propTip', 0xf2c300, 0.2, 0.5], ['pilot', 0xeaeaea, 0.1, 0.5],
   ['visor', 0x332200, 0.9, 0.1], ['PMexhaust', 0x0d0c0b, 0, 1], ['PMseat', 0x24262a, 0, 0.85], ['brushed', 0xb9bdc3, 0.9, 0.38], ['polished', 0xd8dbe0, 1, 0.12], ['hot', 0x5a4a3e, 0.85, 0.42], ['titanium', 0x7d828a, 0.9, 0.45], ['anodised', 0x9c8c4e, 0.75, 0.35]];
 let kitMat = null, kitSlots = null;
 export function kitMaterial() {
   if (kitMat) return kitMat;
-  const mk = (f) => { const c = document.createElement('canvas'); c.width = KIT.length; c.height = 1; const g = c.getContext('2d'); KIT.forEach((k, i) => { g.fillStyle = f(k); g.fillRect(i, 0, 1, 1); }); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
+  const mk = (f) => { const c = document.createElement('canvas'); c.width = FITTINGS.length; c.height = 1; const g = c.getContext('2d'); FITTINGS.forEach((k, i) => { g.fillStyle = f(k); g.fillRect(i, 0, 1, 1); }); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
   const col = mk((k) => '#' + k[1].toString(16).padStart(6, '0')); col.colorSpace = THREE.SRGBColorSpace;
   const rm = mk((k) => `rgb(0,${Math.round(k[3] * 255)},${Math.round(k[2] * 255)})`);
   kitMat = new THREE.MeshStandardMaterial({ map: col, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1 });
@@ -64,13 +64,11 @@ export function kitMaterial() {
 export function kitSlot(mat) {
   if (!kitSlots) {
     kitSlots = new Map();
-    KIT.forEach(([k], i) => { const m = k.startsWith('PM') ? PM[k[2].toLowerCase() + k.slice(3)]() : M[k] ? M[k]() : PM.metal(k); kitSlots.set(m, i); });
+    FITTINGS.forEach(([k], i) => { const m = k.startsWith('PM') ? PM[k[2].toLowerCase() + k.slice(3)]() : M[k] ? M[k]() : PM.metal(k); kitSlots.set(m, i); });
   }
   return kitSlots.has(mat) ? kitSlots.get(mat) : -1;
 }
-// kit slot i's spot in the palette, as a shape's uv (gather.js)
-export const kitSpots = () => KIT.flatMap((_, i) => [(i + 0.5) / KIT.length, 0.5]);
-export const kitSpot = (i) => same([(i + 0.5) / KIT.length, 0.5]);
+export const kitSpot = (i) => same([(i + 0.5) / FITTINGS.length, 0.5]);
 
 // a box or round rod from a to b
 export function bar(a, b, w, h = w, round = false, segs = 8) {
@@ -89,21 +87,12 @@ export function ringLoft(rings, capStart = false, capEnd = false) { return loft(
 // ---------- clipping an indexed geometry by a per-vertex value (< 0 is cut away) ----------
 export function clipGeometry(geo, val) { return clip(geo, val); }
 
-// ---------- closing open surfaces ----------
-// a numeric key for a position welded to 0.25 mm (parts are built within +-16 m of their origin; a string key beyond)
-export const posKey = (x, y, z) => { const a = Math.round(x * 4e3) + 65536, b = Math.round(y * 4e3) + 65536, c = Math.round(z * 4e3) + 65536; return a >= 0 && a < 131072 && b >= 0 && b < 131072 && c >= 0 && c < 131072 ? a + b * 131072 + c * 17179869184 : `${a},${b},${c}`; };
 // Give an open surface a wall thickness t: an inner copy offset along the (welded) normals, facing in, and a rim joining
 // the two along every hole. Ducts, nozzles, cowls and tyres then have real inside surfaces with proper normals.
 export function shell(geo, t, innerMat = null) { return thicken(geo, t, !!innerMat); }
-// split a shelled geometry's inner face off as its own geometry (for a different inside material)
-export function shellParts(geo, t) {
-  const g = shell(geo, t, true), idx = g.index.array, [o, i] = g.groups;
-  const a = g.clone(), b = g.clone(); a.setIndex(Array.from(idx.slice(o.start, o.start + o.count))); b.setIndex(Array.from(idx.slice(i.start, i.start + i.count)));
-  a.clearGroups(); b.clearGroups(); return [a, b];
-}
 
 // ---------- cockpits ----------
-// Glass shapes shared with the assembly pass (skinBlend.js), which seats the canopy into the body skin.
+// Glass shapes shared with the assembly pass (kern/build/joins.h), which seats the canopy into the body skin.
 export const FIGHTER_GLASS = [[-1.6, 0.02], [-0.8, 0.42], [0.3, 0.5], [1.4, 0.3], [2.0, 0.04]];
 export const _fgc = new THREE.SplineCurve(FIGHTER_GLASS.map(([z, r]) => new THREE.Vector2(z, r))).getPoints(48);
 export const fighterGlassLine = () => _fgc.map((p) => [p.x, p.y]);
@@ -120,7 +109,7 @@ export function seatGeo(width, backH, panL, tilt) {
   const pan = new THREE.CapsuleGeometry(width * 0.42, width * 0.2, 4, 10); pan.rotateZ(Math.PI / 2); pan.scale(1, 0.3, 1.5 * panL / width); pan.translate(0, 0.02, -panL * 0.45);
   return mergeGeometries([norm(g), norm(pan)]);
 }
-// The open cockpit's well on a body that isn't reshaped round it (planeDetail.openWell): the opening inside the coaming
+// The open cockpit's well on a body that isn't reshaped round it (kern/build/tub.h): the opening inside the coaming
 // (half-width a, half-length b), the footwell's half-width and length ahead of the opening, and the floor's height.
 export const OPEN_WELL = { a: 0.37, b: 0.53, fw: 0.24, foot: 0.45, floor: -0.58 };
 
@@ -145,10 +134,6 @@ export function exhaustPipes(route, ex) {
   }
   b.to(g); return g;
 }
-// Detail build of the airliner nose: the same skin of revolution, with the flight-deck windows cut into it facing
-// forward (the plain part's windscreen patch faced sideways), framed panes, a dark flight deck behind them with the
-// glare shield and panel, and two crew seats (crew.js seats the captain and first officer with their yokes).
-export const AIRLINER_NOSE =[[-4.6, 0], [-4.4, 0.7], [-3.4, 1.4], [-1.8, 1.82], [0, 1.9]];
 // ---------- the airliner's flight deck (Boeing 737NG / MAX style, from photos of real ones) ----------
 // Everything painted or printed in the deck (panel greys, the displays, the mode control panel, the CDUs, the overhead's
 // switch panels, radios, circuit breakers, carpet, sheepskin) comes from one atlas: one material (colour + glowing
@@ -421,6 +406,4 @@ export const fdLinerMat = named('detail.fdLinerMat', () => deck(new THREE.MeshSt
 
 // ---------- small fittings: greenhouse nose, electric fan motor, landing and position lights, pylon ----------
 
-// the colour a position light shows at this lateral position (vehicle frame): the rule aircraft.js uses for the bulb
-export const navColour = (x) => (x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff);
 

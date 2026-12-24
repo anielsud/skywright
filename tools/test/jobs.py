@@ -251,6 +251,7 @@ class Job:
             hn = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.inHangar())", timeout=t * 2)  # (#642 H1: the builder's loop on the core)
             self.results.append(('core: the hangar builds and draws', hn['ok'], 0))
             self.line(hn['ok'], 'core: the hangar builds and draws', 0, detail=hn['detail'] if hn['ok'] else '; '.join(hn['fails'])[:400])
+            if not hn['ok']: print('      ' + '; '.join(hn['fails'])[:600], flush=True)
             await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
             await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s')
             r = await cdp.js(f"(() => {{ const c = {S}.gfx.core; return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), frames: c.loop.frames, draws: c.stats?.draws, layers: c.layers.report(), misses: [...{S}.gfx.misses.keys()] }}; }})()")
@@ -269,12 +270,13 @@ class Job:
                 for (let i = 0; i < 12; i++) X.bit(true, p.x + i, p.y + 3, p.z, 0.4, 0, 0.6, 0.7, 0.8);
                 const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
                 const t0 = F.t; while (F.t - t0 < 1.5) await raf();
-                const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.built; /* (the pieces are looked for every 8 drawn frames: a loaded machine draws few in 1.5 s) */
-                for (let i = 0; i < 300 && F.debris?.length && !veh()?.debris?.size; i++) await raf();
-                const c = S.gfx.core, L = c.loop.layers, rep = L.report(), fxm = await import('/src/gfx/layers/fx.js'), st = fxm.fxStats(L), V = L.live.get('F.ac.root')?.ctx.veh?.built;
+                const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.built; /* (a loaded machine draws few frames in 1.5 s) */
+                const lying = () => [...new Set((F.debris || []).map((d) => d.built))].reduce((n, B) => {{ const T = B?.off.size && veh()?.built === B ? veh().table : null; return n + (T ? B.rows.filter((k, r) => B.off.has(k) && (T[r * 16 + 15] || T[(r + B.rows.length) * 16 + 15])).length : 0); }}, 0); /* (their pieces with a place in the table the layer sent) */
+                for (let i = 0; i < 300 && F.debris?.length && !lying(); i++) await raf();
+                const c = S.gfx.core, L = c.loop.layers, rep = L.report(), fxm = await import('/src/gfx/layers/fx.js'), st = fxm.fxStats(L);
                 const dm = await import('/src/gfx/layers/destruct.js'), ds = dm.destructStats(L);
                 return {{ chunks: (ds?.chunks || []).reduce((n, q) => n + q.n, 0), shards: ds?.pools?.[1]?.n ?? 0, errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx.smoke', 'fx.fire', 'world.destruct.group', 'F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'F.nav'].map((k) => [k, rep[k] || null])),
-                  smoke: st['fx.smoke']?.records ?? 0, fire: st['fx.fire']?.records ?? 0, alive: !!st['fx.smoke']?.alive, rings: F.sonic.rings.length, debris: F.debris?.length ?? 0, pieces: V?.debris?.size ?? 0, dead: !!ac.dead }}; }})()""", timeout=60)
+                  smoke: st['fx.smoke']?.records ?? 0, fire: st['fx.fire']?.records ?? 0, alive: !!st['fx.smoke']?.alive, rings: F.sonic.rings.length, debris: F.debris?.length ?? 0, pieces: lying(), dead: !!ac.dead }}; }})()""", timeout=60)
             missing = [k for k, v in fx['rep'].items() if not v or v['failed'] or not v['ready']]
             if fx['errors'] or missing or not fx['smoke'] or not fx['fire'] or not fx['alive']:
                 raise AssertionError(f"effects: core errors {fx['errors'][:5]}, layers missing or failed {missing}, records smoke {fx['smoke']} fire {fx['fire']} alive {fx['alive']}")

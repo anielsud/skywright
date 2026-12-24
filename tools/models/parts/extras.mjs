@@ -39,7 +39,7 @@ function pylonBuild(color) {
   return g;
 }
 
-MODELS.x_nosecone = (c, lv) => { const g = new THREE.Group(), prof = smoothProfile([[-1.6, 0], [-1.2, 0.18], [-0.5, 0.38], [0, 0.45]], lv ? 40 : 16); g.add(new THREE.Mesh(revolve(prof.concat([[0.001, 0]]), { segs: lv ? 48 : 28 }), PM.skin(c))); g.userData.tube = { prof }; return g; }; // (tube: skinBlend fairs it into a body it is bolted to; detail: rings close enough for that)
+MODELS.x_nosecone = (c, lv) => { const g = new THREE.Group(), prof = smoothProfile([[-1.6, 0], [-1.2, 0.18], [-0.5, 0.38], [0, 0.45]], lv ? 40 : 16); g.add(new THREE.Mesh(revolve(prof.concat([[0.001, 0]]), { segs: lv ? 48 : 28 }), PM.skin(c))); g.userData.tube = { prof }; return g; }; // (tube: kern/build/joins.h fairs it into a body it is bolted to; detail: rings close enough for that)
 MODELS.x_tailcone = (c, lv) => { // (detail: the same lines cut into short rings, so the end it is bolted on by can be faired)
     const g = new THREE.Group(), base = [[0, 0], [0.001, 0.5], [1.0, 0.38], [2.2, 0.12], [2.4, 0]], prof = lv ? base.flatMap((q, k) => (k < 2 ? [q] : Array.from({ length: 8 }, (_, j) => { const a = base[k - 1], f = (j + 1) / 8; return [a[0] + (q[0] - a[0]) * f, a[1] + (q[1] - a[1]) * f]; }))) : base;
     g.add(new THREE.Mesh(revolve(prof, { segs: lv ? 48 : 28 }), PM.skin(c))); g.userData.tube = { prof }; return g; };

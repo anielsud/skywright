@@ -32,7 +32,7 @@ HELPERS = r"""
 window.__hs = {
   frames(n) { return new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); },
   ready() { const c = __sky.gfx.core; if (__sky.gfx.renderer !== 'new') return true; const L = c.layers?.report() || {}; return !!c.loop && Object.keys(L).length > 0 && Object.values(L).every((l) => l.ready || l.failed); },
-  async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || !this.ready() || h.crewLodLater || h.oldBatch); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
+  async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || !this.ready()); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
   look(pos, target) { const h = __sky.hangar; h.camera.position.set(...pos); h.controls.target.set(...target); h.controls.update(); h.updateNear(true); h.needsRender = true; },
   async load(name) { const h = __sky.hangar, d = name ? __sky.presets.find((p) => p.name === name) : { name: 'My Vehicle', parts: [] }; h.load(d); h.cancelPlacing(); h.sel = -1; h.updateSelection(); await this.settle(); return h.design.parts.length; },
   wing() { const ps = __sky.hangar.design.parts; return ps.findIndex((p) => /^w_/.test(p.id)); },
@@ -74,7 +74,7 @@ async def connect(cdp_port):
 
 async def boot(cdp, url, renderer, tier):
     await cdp.send('Page.navigate', url=url)
-    await cdp.wait_for(f'{S} && {S}.hangar', 90, 'boot')
+    await cdp.wait_for(f'{S} && {S}.hangar', 40, 'boot')
     await cdp.js(f"(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}'); s.renderer = {json.dumps(renderer)}; s.quality = {json.dumps(tier)}; localStorage.setItem(k, JSON.stringify(s)); localStorage.setItem('skywright.flight', JSON.stringify({{ time: 10 }})); return 1; }})()")
     await cdp.send('Page.navigate', url=url)
     await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", 120, 'boot')
@@ -253,7 +253,8 @@ async def main():
     try:
         for r in a.renderers.split(','):
             t0 = time.time()
-            await boot(cdp, url, r, a.quality)
+            try: await boot(cdp, url, r, a.quality)
+            except BaseException: print('page errors:', *[str(e)[:600] for e in errs[:6]], sep='\n  '); raise
             res[r] = {'boot_s': round(time.time() - t0, 1)}
             for s in scenes:
                 res[r][s] = await scene(cdp, s, os.path.join(a.out, f'{s}_{r}.png'))

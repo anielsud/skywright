@@ -2,33 +2,22 @@
 // ground contact, buildings, damage and break-up: planes, helicopters, rockets, cars, bikes, boats) is compiled code,
 // kern/flight.h, stepped through flightK.js: once a frame, and the events it hands back are played out here (happened()).
 import * as THREE from 'three';
-import { simplifyGeometry } from './meshSimplify.js';
-import { batchAircraft, unbatchAircraft } from './acBatch.js';
-import { CraftK } from './craftK.js';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from './design.js';
-import { M } from './materials.js';
 import { clamp, lerp } from './noise.js';
-import { keepHeatPatch } from './sonic.js';
-import { assemble, updateCrew, mergeStatic } from './planeDetail.js';
-import { dent, undent, refaced } from './treeK.js';
+import { Built, SOLO } from './built.js';
+import { pose } from './aboard.js';
+import { heatOf } from './sonic.js';
 import * as FK from './flightK.js';
 import { SURF } from './worldK.js';
 import { detectBike } from './bike.js';
 import { buildStations, showStation } from './stations.js';
 import { detectBoat } from './boat.js';
 import { driveMode } from './drive.js';
-import { bakeCabinLight, keepCabinPatch } from './cabinLight.js';
 
-// The plane's own parts simplified to within LEAN_ERR m (meshoptimizer, meshSimplify.js) once they're assembled (spats,
-// fillets, the skin blend) and merged: their detail builds are curves finer than a pixel from the chase camera (a Kestrel
-// 79k -> 63k triangles drawn). Not the cockpits (seen from inside, half a metre off), rotors or a car's parts. Only the
-// index changes: dents (deform) and the cabin light's bake work on the same vertices. #458
-const LEAN_CATS = new Set(['engine', 'gear', 'extra', 'fuselage', 'wing', 'tail']), LEAN_ERR = 0.003;
-function leanPart(obj) {
-  obj.updateMatrixWorld(true); // (assembled and merged: its spats, doors and fittings with it, planeDetail.js)
-  obj.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || o.userData.crew) return; const g = simplifyGeometry(o.geometry, LEAN_ERR / (o.matrixWorld.getMaxScaleOnAxis() || 1)); if (g !== o.geometry) o.geometry = g; });
-}
+// Its outside simplified to within LEAN_ERR m (the detail builds are curves finer than a pixel from the chase camera: a Kestrel 79k -> 63k triangles drawn), but not its cockpits (seen from
+// inside, half a metre off), rotors or a car's parts (kern/build/drawn.h). #458
+const LEAN_ERR = 0.003;
 
 // spaceRCS: every plane can turn in space (no RCS part needed). rocketHigh: rockets push up to 1 + rocketHigh times harder
 // in the thin air above ~10 km (a generous shove towards space). Nothing changes lower down.
@@ -64,16 +53,14 @@ export function airTemp(h) {
 export const speedOfSound = (h) => 20.05 * Math.sqrt(airTemp(h));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // ---------------- Debris ----------------
+// What came off a vehicle, all in one piece: its physics, and a place in the world (group) its parts lie on; they're still drawn as the vehicle's own (built.js).
 export class Debris {
-  constructor(objs, x, v, wW, mass, hullWorld, opts = {}) {
-    this.group = new THREE.Group(); this.group.position.copy(x);
-    this.group.name = 'F.ac.root'; /* (the owner name of the New layer that draws the pieces, src/gfx/layers/vehicle.js: the renderer tools match by it) */
-    for (const o of objs) { o.updateMatrixWorld(true); const m = o.matrixWorld.clone(); this.group.add(o); m.premultiply(new THREE.Matrix4().makeTranslation(-x.x, -x.y, -x.z)); m.decompose(o.position, o.quaternion, o.scale); }
+  constructor(built, parts, x, v, wW, mass, hullWorld, opts = {}) {
+    this.built = built; this.parts = new Set(parts); this.group = new THREE.Group(); this.group.position.copy(x); this.group.updateMatrixWorld(true); built?.apart(parts, this.group);
     this.x = x.clone(); this.v = v.clone(); this.wW = wW.clone(); this.q = new THREE.Quaternion();
     this.mass = Math.max(5, mass);
     this.hull = hullWorld.map((p) => p.clone().sub(x));
     let rr = 0.5; for (const p of this.hull) rr = Math.max(rr, p.length()); this.radius = rr;
-   
     this.sleep = 0; this.burning = opts.burning || 0; this.smoking = opts.smoking || 0; this.age = 0; this.name = opts.name || '';
   }
   step(dt, env) {
@@ -82,17 +69,16 @@ export class Debris {
     FK.pieceStep(this, dt, env, env.onDebrisHit && ((p, speed, type) => env.onDebrisHit(this, p, speed, { type })));
     this.group.position.copy(this.x); this.group.quaternion.copy(this.q);
   }
+  // gone from the world, its parts with it
+  drop() { this.group.parent?.remove(this.group); this.built?.lost(this.parts); this.parts.clear(); }
 }
 
 // ---------------- Aircraft ----------------
-// Tests of physics only (tools/test/node, suites with nodeSuite.headless): skip the purely visual detail, i.e. the
-// assembly pass (fillets, pylons, doors, the crew and the cabin light) and its per-frame update (crew posing, gear
-// doors, slats). Nothing the simulation reads comes from either. Never on in the game.
+// Tests of physics only (tools/test/node, suites with nodeSuite.headless): skip all that is only seen (built.js). Nothing the simulation reads comes from either. Never on in the game.
 export const HEADLESS = { on: false };
 export class Aircraft {
   constructor(design, realism = REALISM.pilot) {
     FK.fly(Aircraft); this._f = FK.head(); this._o = 0; /* (its numbers, airspeed, onGround, mass, ...: flightK.js) */ this.design = design; this.R = realism;
-    this.root = new THREE.Group();
     this.parts = [];
     this.events = [];
     this.flaps = 0; this.trim = 0; this.gearDown = true; this.gearT = 1; this.smokeOn = false; this.brake = 0;
@@ -109,43 +95,35 @@ export class Aircraft {
     design.parts.forEach((p, i) => {
       const d = PARTS[p.id]; if (!d) return;
       const info = partInfo(p.id);
-      const obj = d.build(p.color, { detail: 2 });
-      partMatrix(p, m); m.decompose(obj.position, obj.quaternion, obj.scale);
-      obj.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent && !o.userData.noShadow; o.receiveShadow = !o.material.transparent; } }); // (noShadow: a part's own say, e.g. the landing light's reflector inside its can)
-      this.root.add(obj);
+      partMatrix(p, m);
       // m may carry scale (resized bodies): keep a pure rotation and the scaled bbox size for inertia/drag
-      const rot = new THREE.Matrix4().makeRotationFromQuaternion(obj.quaternion), size = info.size.clone().multiply(new THREE.Vector3(...partScale(p)));
-      const part = new FK.Part({ i, p, d, obj, m: m.clone(), rot, size, alive: true, hp: partHp(p), dmg: 0, mass: partMass(p), info, scorched: false,
+      const turn = new THREE.Quaternion(); m.decompose(new THREE.Vector3(), turn, new THREE.Vector3()); const rot = new THREE.Matrix4().makeRotationFromQuaternion(turn), size = info.size.clone().multiply(new THREE.Vector3(...partScale(p)));
+      const part = new FK.Part({ i, p, d, m: m.clone(), rot, size, alive: true, hp: partHp(p), dmg: 0, mass: partMass(p), info, scorched: false,
         center: info.centroid.clone().applyMatrix4(m), surfaces: [], engine: null, gear: null, hull: [], dragA: null, name: d.name });
-      const ctrlObjs = obj.userData.controls || (obj.children[0]?.userData?.controls) || [];
       for (const s0 of info.surfaces) {
         const s = scaleSurface(s0, partScale(p));
         const sv = new FK.Surf({ pos: new THREE.Vector3(...s.pos).applyMatrix4(m), n: new THREE.Vector3(...s.n).transformDirection(m), f: new THREE.Vector3(...s.f).transformDirection(m),
           s: new THREE.Vector3(...s.s).transformDirection(m), area: s.area, ar: s.ar, role: s.role, chord: s.chord, cl0: (d.wing?.camber || 0) * 9,
-          ctrlObj: null, part });
+          part });
         sv.isDelta = (d.wing?.ar || 9) < 2.6;
         part.surfaces.push(sv);
       }
-      ctrlObjs.forEach((c) => { if (part.surfaces[c.strip]) part.surfaces[c.strip].ctrlObj = c.obj; });
       if (d.engine) {
         const e = d.engine, ts = thrustScale(p) * partPower(p);
         part.engine = new FK.Engine({ ...e, thrust: e.thrust * ts, ab: e.ab ? e.ab * ts : 0, pos: info.center.clone().applyMatrix4(m), dir: new THREE.Vector3(0, e.type === 'rotor' ? 1 : 0, e.type === 'rotor' ? 0 : -1).transformDirection(m), spool: 0, rpm: 0, thrustNow: 0,
-          burn: partBurn(p), burning: false, prop: obj.userData.prop, fan: obj.userData.fan, flame: obj.userData.flame, flameCore: obj.userData.flameCore, spinDir: p.mirror ? -1 : 1, angle: 0, smokeT: 0 });
+          burn: partBurn(p), burning: false, spinDir: p.mirror ? -1 : 1, angle: 0, smokeT: 0 });
       }
       if (d.gear) {
         const gi = d.gear, ls = linScale(p); // ls: resized gear (wheel/strut sizes are in metres, the mesh is in part-local units)
         const wheels = [];
         if (gi.float) for (const dz of [-gi.flen * 0.32, gi.flen * 0.32, 0]) wheels.push(new FK.Wheel({ top: new THREE.Vector3(0, 0, dz).applyMatrix4(m), dir: new THREE.Vector3(0, -1, 0).transformDirection(m), len: (gi.clen ?? 1.0) * ls, r: (gi.cr ?? 0.3) * ls, ls, steer: false, brake: false, float: true }));
         else wheels.push(new FK.Wheel({ top: new THREE.Vector3(0, 0, 0).applyMatrix4(m), dir: new THREE.Vector3(0, -1, 0).transformDirection(m), len: gi.len * ls, r: gi.r * ls, ls, steer: gi.steer, brake: gi.brake, drive: !!gi.drive, ...(gi.grip ? { grip: gi.grip } : {}) }));
-        part.gear = { ...gi, wheels, strut: obj.userData.strut, wheelObj: obj.userData.wheels };
+        part.gear = { ...gi, wheels };
       }
       if (d.smoke) part.smoke = { pos: new THREE.Vector3(0, 0, info.box.max.z).applyMatrix4(m), color: new THREE.Color(p.color) };
       if (d.light) {
-        part.light = { type: d.light, pos: info.center.clone().applyMatrix4(m), bulb: obj.userData.bulb };
-        if (d.light === 'nav' && part.light.bulb) {
-          const x = part.light.pos.x; part.light.color = x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff;
-          part.light.bulb.material.color.setHex(part.light.color).multiplyScalar(6);
-        }
+        part.light = { type: d.light, pos: info.center.clone().applyMatrix4(m) };
+        if (d.light === 'nav') { const x = part.light.pos.x; part.light.color = x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff; }
       }
       if (d.eye) part.eye = new THREE.Vector3(...d.eye).applyMatrix4(m);
       // hull points (excluding gear: wheels handle that)
@@ -165,7 +143,6 @@ export class Aircraft {
       }
       this.parts.push(part);
     });
-    if (!HEADLESS.on) { const objs = []; for (const p of this.parts) objs[p.i] = p.obj; assemble(design, objs, this.root); try { this.cabin = bakeCabinLight(objs, this.root); } catch (e) { console.warn('cabinLight', e); } mergeStatic(objs, this.root); for (const p of this.parts) if (LEAN_CATS.has(p.d.cat)) leanPart(p.obj); } // fillets, pylons, doors, skin furniture (visual only); light into the cockpits and cabins only through their glass (cabinLight.js: baked on the same meshes as the hangar's copy, so its saved bake applies, no second bake); then one mesh per material per part (the cabin light's values merge with them)
     this.hasEngine = this.parts.some((p) => p.engine);
     this.hasRetract = this.parts.some((p) => p.gear?.retract);
     this.hasSmoke = this.parts.some((p) => p.smoke);
@@ -188,6 +165,9 @@ export class Aircraft {
     this.D = this.isCar && !this.isBike ? driveMode(realism) : null; // a car's driving mode (drive.js): Easy, Racer or Pro
     let r = 1; for (const p of this.parts) for (const h of p.hull) r = Math.max(r, h.distanceTo(this.com)); for (const p of this.parts) if (p.gear) r = Math.max(r, p.gear.wheels[0].top.distanceTo(this.com) + p.gear.wheels[0].len + 0.5);
     this.radius = r; FK.join(this); // (with its bike's or boat's numbers, and the wheels' steering)
+    // all that is seen of it: its meshes, its people, the light in its cabins, all that moves on it (built.js)
+    this.heat = heatOf(this); this.built = HEADLESS.on ? null : new Built(design, { ac: this, heat: this.heat, err: LEAN_ERR }); this.root = this.built?.root || new THREE.Group();
+    if (this.built) for (const p of this.parts) if (p.light?.type === 'nav') for (const q of this.built.of(p.i, SOLO.BULB)) q.mesh.material.color.setHex(p.light.color).multiplyScalar(6);
   }
 
   alive() { return this.parts.filter((p) => p.alive); }
@@ -299,7 +279,7 @@ export class Aircraft {
         case 'flameout': msg('Flameout! The air is too thin for jet engines', true); break;
         case 'strain': msg(`${p.name} is straining! Ease off!`, true); this.emit('strain', { part: p.i }); break;
         case 'overg': msg(`Over-G! ${p.name} snapped!`, true); break;
-        case 'deform': this.root.updateMatrixWorld(true); this.deform(p, at(a).applyMatrix4(this.root.matrixWorld), at(a, 3).transformDirection(this.root.matrixWorld), a[6]); break;
+        case 'deform': this.deform(p, at(a), at(a, 3), a[6]); break;
         case 'scorch': this.scorch(p); break;
         case 'detach': this.detach(off, FK.WHY[a[0]], a); break;
         case 'wreck': this.emit('wreck', { pos: at(a), speed: a[3] }); this.onBreak?.(0); break;
@@ -314,27 +294,22 @@ export class Aircraft {
   // p: a part; amount: against its hp (past it, it breaks off with all it carries). this.cause: why, if set
   damage(p, amount) { if (p.alive) this.happened(FK.damage(this, this.parts.indexOf(p), amount)); }
   scorch(p) {
-    p.obj.traverse((o) => { if (o.isMesh && !o.material.transparent && o.material.color) { const old = o.material; o.userData.unscorched = old; o.material = old.clone(); keepCabinPatch(old, o.material); keepHeatPatch(old, o.material); o.material.color.multiplyScalar(0.45); if (o.material.roughness !== undefined) o.material.roughness = 0.8; if (o.material.clearcoat) o.material.clearcoat = 1e-4; } }); // (not 0: that's another shader, compiled mid-crash)
+    this.built?.scorch(p.i);
     if (p.engine) this.emit('msg', { text: `${p.name} damaged!`, bad: true });
   }
 
-  // Fixed as new (on foot, main.js repair): every broken-off part back where it was (the same objects, taken back from
-  // their debris wherever it lies), the dents knocked out, the scorch cleaned off, the damage gone. Not once it's a wreck
+  // Fixed as new (on foot, main.js repair): every broken-off part back where it was (taken back from
+  // the debris it's in, wherever that lies), the dents knocked out, the scorch cleaned off, the damage gone. Not once it's a wreck
   // (dead: the flight's over). Returns how many parts came back.
   repair() {
     if (this.dead) return 0;
     let back = 0;
     for (const p of this.parts) {
       if (!p.alive) {
-        const o = p.obj; o.parent?.remove(o); p.m.decompose(o.position, o.quaternion, o.scale); this.root.add(o); p.alive = true; back++;
+        p.alive = true; back++; p.debris?.parts.delete(p.i); p.debris = null;
         if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; }
       }
-      p.dmg = 0;
-      p.obj.traverse((o) => {
-        const u = o.userData.unscorched; if (u) { o.material.dispose(); o.material = u; delete o.userData.unscorched; }
-        if (o.isMesh) { undent(o); this.knocked?.delete(o); }
-      });
-      p.scorched = false;
+      p.dmg = 0; p.scorched = false; this.built?.mend(p.i);
     }
     this.wrecked = false; this.dented = false; this.wallBox = null; this.root.updateMatrixWorld(true);
     this.updateMass(); this.hasEngine = this.parts.some((p) => p.alive && p.engine); this.hasRCS = this.parts.some((p) => p.alive && (p.d.rcs || p.engine?.type === 'rocket'));
@@ -343,31 +318,20 @@ export class Aircraft {
   // anything to fix: a part off, damaged or dented
   get damaged() { return !this.dead && (this.parts.some((p) => !p.alive || p.dmg > 0 || p.scorched) || !!this.dented); }
 
-  deform(p, worldPt, dirWorld, amount) {
-    if (amount < 0.01) return;
-    // the people aboard (and the controls they hold) never dent: a skinned body can't take a dent in its rest pose, and
-    // their geometry is shared by every build of that figure (crew.js geoCache), so the dent would stay on the next
-    // flight's driver after a restart
-    const crew = new Set((p.obj.userData.crew || []).map((r) => r.root));
-    const walk = (o, f) => { if (crew.has(o)) return; f(o); for (const c of o.children) walk(c, f); };
-    walk(p.obj, (o) => {
-      if (!o.isMesh || o.userData.isDisc || o.isSkinnedMesh) return;
-      o.updateMatrixWorld(true); if (dent(o, worldPt, dirWorld, amount)) (this.knocked ||= new Set()).add(o);
-    });
-    this.dented = true;
-  }
+  // a knock on part p at a point of it, that way (both in the vehicle's own space); never on its people or what they hold
+  deform(p, at, way, amount) { if (amount < 0.01) return; this.built?.dent(p.i, at, way, amount); this.dented = true; }
 
   // i: the part's place in the design; it goes with every part it carries (the core: everything comes apart)
   breakPart(i, why) { const k = this.parts.findIndex((p) => p.i === i); if (k >= 0 && this.parts[k].alive) this.happened(FK.breakOff(this, k, why)); }
 
-  // parts L (indices in this.parts) came off, the vehicle as it was then in a (kern/flight.h detach): their meshes go to a
-  // piece of debris
+  // parts L (indices in this.parts) came off, the vehicle as it was then in a (kern/flight.h detach): they lie on a
+  // piece of debris from now on
   detach(L, why, a) {
-    const objs = [], hull = [], X = new THREE.Vector3(a[3], a[4], a[5]), Q = new THREE.Quaternion(a[6], a[7], a[8], a[9]), V = new THREE.Vector3(a[10], a[11], a[12]), W = new THREE.Vector3(a[13], a[14], a[15]), com = new THREE.Vector3(a[16], a[17], a[18]);
+    const hull = [], X = new THREE.Vector3(a[3], a[4], a[5]), Q = new THREE.Quaternion(a[6], a[7], a[8], a[9]), V = new THREE.Vector3(a[10], a[11], a[12]), W = new THREE.Vector3(a[13], a[14], a[15]), com = new THREE.Vector3(a[16], a[17], a[18]);
     const world = (b) => b.clone().sub(com).applyQuaternion(Q).add(X); let mass = 0; const c = new THREE.Vector3(); let burning = 0; const names = [];
     for (const k of L) {
       const p = this.parts[k]; this.stats.partsLost++;
-      objs.push(p.obj); mass += p.mass; c.addScaledVector(world(p.center), p.mass); names.push(p.name);
+      mass += p.mass; c.addScaledVector(world(p.center), p.mass); names.push(p.name);
       for (const h of p.hull) hull.push(world(h));
       if (p.gear) for (const w of p.gear.wheels) hull.push(world(w.top.clone().add(new THREE.Vector3(0, -(w.len + w.r), 0))), world(w.top));
       if (p.engine && (p.engine.spoolT > 0.2 || why === 'wreck')) burning = Math.max(burning, p.engine.type === 'jet' || p.engine.type === 'rocket' ? 1 : 0.6);
@@ -376,9 +340,9 @@ export class Aircraft {
     if (!hull.length) hull.push(c.clone());
     const v = W.clone().cross(c.clone().sub(X)).add(V).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3));
     const wW = W.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4));
-    this.root.quaternion.copy(Q); this.root.position.copy(com).negate().applyQuaternion(Q).add(X); this.root.updateMatrixWorld(true); // (the vehicle where it was: Debris keeps its meshes' world places)
-    const deb = new Debris(objs, c, v, wW, mass, hull, { burning: why === 'wreck' && burning ? burning : burning * 0.5, smoking: 1, name: names[0] });
-    this.craft?.check(true); // its meshes left the plane: they draw themselves again (now, even if the plane is gone)
+    this.root.quaternion.copy(Q); this.root.position.copy(com).negate().applyQuaternion(Q).add(X); this.root.updateMatrixWorld(true); // (the vehicle where it was: its parts keep their places in the world)
+    const deb = new Debris(this.built, L.map((k) => this.parts[k].i), c, v, wW, mass, hull, { burning: why === 'wreck' && burning ? burning : burning * 0.5, smoking: 1, name: names[0] });
+    for (const k of L) this.parts[k].debris = deb;
     const how = FK.CAUSE[a[19]], cause = !how ? this.cause && { ...this.cause } : how === 'overload' ? { why: how, g: a[20] } : how === 'scrape' ? { why: how, impact: a[20] } : { why: how, impact: a[20], [how === 'hit' ? 'thr' : 'limit']: a[21], surf: SURF[a[22]], stunt: !!a[23] };
     this.emit('debris', { debris: deb, why, names, ids: L.map((k) => this.parts[k].p.id), pos: c.clone(), speed: v.length(), cause });
     if (why !== 'wreck') { this.emit('msg', { text: `${names[0]} ${why === 'gear' ? 'snapped off' : 'broke off'}!`, bad: true }); this.onBreak?.(this.parts[L[0]].i); } // (onBreak: the other players told, net.js)
@@ -409,48 +373,27 @@ export class Aircraft {
     // gear retraction
     const tgt = this.gearDown ? 1 : 0;
     this.gearT += clamp(tgt - this.gearT, -dt / 3, dt / 3);
+    const B = this.built; if (!B) return;
     for (const p of this.parts) {
       if (!p.alive) continue; const e = p.engine;
-      if (e?.flame) {
-        const on = e.type === 'rocket' ? (e.burning ? 1 : 0) : e.abOn ? 1 : 0;
+      if (e) for (const q of B.of(p.i, SOLO.FLAME)) {
+        const on = e.type === 'rocket' ? (e.burning ? 1 : 0) : e.abOn ? 1 : 0, core = B.of(p.i, SOLO.CORE)[0], m = q.mesh.material;
         const flick = 0.85 + Math.random() * 0.3;
-        e.flame.material.opacity = lerp(e.flame.material.opacity, on * 0.75 * flick, Math.min(1, dt * 10));
-        e.flameCore.material.opacity = lerp(e.flameCore.material.opacity, on * 0.9 * flick, Math.min(1, dt * 10));
-        e.flame.scale.set(1, 0.8 + on * 0.3 * flick, 1);
-        e.flame.visible = e.flame.material.opacity > 0.02; e.flameCore.visible = e.flame.visible;
+        m.opacity = lerp(m.opacity, on * 0.75 * flick, Math.min(1, dt * 10));
+        (q.scale ||= new THREE.Vector3()).set(1, 0.8 + on * 0.3 * flick, 1); q.seen = m.opacity > 0.02;
+        if (core) { core.mesh.material.opacity = lerp(core.mesh.material.opacity, on * 0.9 * flick, Math.min(1, dt * 10)); core.seen = q.seen; }
       }
-      if (p.light?.bulb && p.light.type === 'nav') {
-        const strobe = p.light.color === 0xffffff;
-        const on = strobe ? (this.time % 1.2) < 0.08 : true;
-        p.light.bulb.visible = on;
-      }
+      if (p.light?.type === 'nav') for (const q of B.of(p.i, SOLO.BULB)) q.seen = p.light.color !== 0xffffff || (this.time % 1.2) < 0.08; // (a white one: a strobe)
     }
-    if (this.knocked) { for (const o of this.knocked) refaced(o); this.knocked = null; } // (once a frame, however many knocks)
-    if (!this.craft) this.toDraw(); // (on the first visual frame: after SonicFX's heat copies)
-    this.craft.step(dt); if (!HEADLESS.on) updateCrew(this, dt); this.craft.placed();
+    B.step(dt); pose(B, this, dt);
   }
-  // made ready to draw: its meshes in batches (acBatch.js),
-  // and its tree of pieces, all that moves on it, in compiled code (craftK.js)
-  toDraw() {
-    for (const p of this.parts) if (p.alive) { if (p.gear?.retract && p.gear.strut) this.foldable(p); if (p.engine?.prop) { const d = p.engine.prop.userData.disc; d.material = p.engine.discMat = d.material.clone(); } }
-    if (this.batchOff !== true) {
-      try { this.batch = batchAircraft(this); } catch (err) { console.warn('acBatch', err); unbatchAircraft(this.batch); this.batch = null; this.batchOff = true; }
-    }
-    this.craft = new CraftK(this);
-  }
+  // done with: its numbers in the works given back
+  end() { this.built?.end(); }
 
-  // Retractable gear folds into the body: main legs swing inwards (towards the centreline), nose/centre legs
-  // forwards, and everything above the attachment point is clipped so nothing pokes through the wing.
-  foldable(p) {
-    const g = p.gear; g.clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
-    g.strut.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.clippingPlanes = [g.clip]; o.material.clipShadows = true; } });
-    const xw = p.p.pos[0], centre = Math.abs(xw) < 0.35 || p.d.gear.steer;
-    g.fold = centre ? { axis: 'x', sign: p.d.gear.steer ? 1 : -1 } : { axis: 'z', sign: -Math.sign(xw) * (p.p.mirror ? -1 : 1) };
-  }
   // Cockpit views (stations.js): one per seat, built from the assembled meshes the first time they are asked for.
   get stations() { return this._stations || (this._stations = buildStations(this)); }
   // first person at station st (null = outside): that seat's figure loses its head and torso, the rest stays
-  setCockpitView(st) { if (this._stations || st) showStation(this.stations, st || null); }
+  setCockpitView(st) { if (this._stations || st) showStation(this.stations, st || null, this.built); }
   // things the camera / audio / HUD want
   get forward() { return new THREE.Vector3(0, 0, -1).applyQuaternion(this.q); }
   get up() { return new THREE.Vector3(0, 1, 0).applyQuaternion(this.q); }

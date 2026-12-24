@@ -10,13 +10,13 @@
 //   - side consoles along both walls at hip height: the throttle quadrant (the crew's throttle stands in it), the fuel
 //     selector and the trim wheel on the left, a padded armrest on the right;
 //   - tuck-and-roll leather side panels under an aluminium canopy rail, a ribbed rubber floor mat (these follow the
-//     tub the canopy gets on whatever body it is seated on: skinBlend.js calls fitTub);
+//     tub the canopy gets on whatever body it is seated on: kern/build/joins.h calls fitTub);
 //   - the composite seat with leather cushions, a pleated back, a headrest and the harness (shoulder straps through
 //     slots in the back, lap belt anchors), on its rails.
 // Proportions: the cockpit is built round the crew's seat point (the pilot is a 0.8 scale figure); the panel's
 // gauges are sized like real 3 1/8" and 2 1/4" instruments on that scale.
 // Cost: about 7.5k triangles at full detail (lv 2) in 4 materials (the atlas, leather, matte black and the kit
-// fittings, which planeDetail merges into the one kit material); traffic (lv 1) skips the small fittings.
+// fittings, which are joined into the one kit material); traffic (lv 1) skips the small fittings.
 // Its materials and pictures stay in src/bubbleCockpit.js: the game paints them. (index.mjs: how these become models.)
 import * as THREE from 'three';
 import { A, ANN, ANN_LIT, BB, C, CELLS, CON, DIAL, GAUGES, GEAR, KEY, KNOBS, PX0, PX1, RADIO, SCREEN, SMALL, T0, TH, TOGGLES, TW, atlas, carpet, cellRect, coaming, dk, grid, interior, leather, pS, pY } from '../../../src/bubbleCockpit.js';
@@ -221,7 +221,7 @@ export function bubbleInterior(g, b, nb, lv = 2) {
     { name: 'glare shield', box: [0, 0.03, -0.75], size: [0.78, 0.2, 0.5] },
     { name: 'left console', box: [-0.375, -0.455, 0.08], size: [0.19, 0.14, 0.76] }, { name: 'right console', box: [0.375, -0.44, 0.08], size: [0.19, 0.17, 0.76] },
     { name: 'floor', plane: [0, 1, 0], at: [0, -0.668, 0], parts: ['feet', 'legs'] }];
-  g.userData.tubFit = { hi }; // (fitTub, below: skinBlend.js)
+  g.userData.tubFit = { hi }; // (fitTub, below: kern/build/joins.h)
 }
 
 // mirrored geometry keeps its faces outward

@@ -17,7 +17,8 @@ import { Place } from './place.js';
 import { ALS, LOC_Z } from './airportKit.js';
 import { Builder, C } from './buildings.js';
 import { launchPieces } from './placeModels.js';
-import { buildDesign, uprightStage } from './hangar.js';
+import { uprightStage } from './hangar.js';
+import { Built } from './built.js';
 import { analyze } from './design.js';
 import { inFence } from './airportGround.js';
 
@@ -134,9 +135,9 @@ export class LaunchPad {
     if (this.stand) { this.group.remove(this.stand, this.slab); this.stand.traverse((o) => o.geometry?.dispose()); this.slab.geometry.dispose(); this.stand = this.slab = this.info = this.tower = null; }
     const st = design && analyze(design);
     if (!st?.vertical) return null;
-    const v = new THREE.Group(); if (!fit) buildDesign(design, v, { near: false });
+    const v = new THREE.Group(), built = fit ? null : new Built(design, { full: false, crew: false, lit: false }); if (built) v.add(built.root);
     const floor = this.floorY - this.top; // the deflector's foot, down in the flame trench
-    const up = uprightStage(design, v, st, { floor, fit }); v.traverse((o) => o.geometry?.dispose());
+    const up = uprightStage(design, v, st, { floor, fit, built }); built?.end();
     if (!up) return null;
     const I = up.info;
     // the trench: wide enough for the deflector, narrow enough that the stand's legs stand on the slab either side

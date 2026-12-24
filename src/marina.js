@@ -22,7 +22,8 @@ import { CollisionMesh } from './collide.js';
 import { mulberry32 } from './noise.js';
 import { makePresets, analyze } from './design.js';
 import { STOCK_BOATS, stockKey } from './stockBoats.js';
-import { mergeByMaterialGen, buildStaticGen, runGen, sliced } from './traffic.js';
+import { mergeByMaterialGen, runGen, sliced } from './traffic.js';
+import { sceneryGen } from './scenery.js';
 import { marinaModel } from './placeModels.js';
 import { marinaPatch, onPatch, pinnedMarina } from './sites.js';
 import { freeOnUpload } from './gpuFree.js';
@@ -142,9 +143,7 @@ function* stockBoatsGen() { const out = []; for (const d of makePresets()) { if 
 const stockBoats = () => (_boats ??= runGen(stockBoatsGen())); // (a hull first: analysing every preset was ~0.25 s, #371)
 // (detail 0: moored scenery; a Speedboat's hull at detail 1 was ~0.25 s at 4x throttle, one frame)
 function* boatStaticGen(d) {
-  const b = yield* buildStaticGen(d, 0), lift = b.children[0].position.y - d.parts[0].pos[1]; yield;
-  const wl = boatInfo(d).waterline ?? 0; yield; // (buildStatic stood it on its lowest point)
-  const s = { g: yield* mergeByMaterialGen(b), y: wl + lift }; _boatStatics.set(d.name, s); return s;
+  const { group: g } = yield* sceneryGen(d, { detail: 0 }), s = { g, y: boatInfo(d).waterline ?? 0 }; _boatStatics.set(d.name, s); return s;
 }
 function boatStatic(d) { return _boatStatics.get(d.name) ?? runGen(boatStaticGen(d)); }
 // Hangar idle time (main.js), and after the start (World.later): the first flight's share of this, a step per call (a

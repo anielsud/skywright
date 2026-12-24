@@ -41,6 +41,14 @@ Lying.prototype.constructor = THREE.BufferAttribute; // (three's way to make ano
 export function lying(E, T, p, n, z = 1, norm = false) { return new Lying(E, T, E.stay(p, n * T.BYTES_PER_ELEMENT) >>> 0, n, z, norm); }
 // an index of n corners (whole numbers of 32 bits at p) into nv points: 16 bits each where they fit
 export const lyingIndex = (E, p, n, nv) => (nv > 65535 ? lying(E, Uint32Array, p, n) : new Lying(E, Uint16Array, E.narrow(p, n) >>> 0, n, 1));
+// numbers that are something else's in there (a vehicle's: of holds it, and it them): never given back from here
+export class Lent extends THREE.BufferAttribute {
+  constructor(E, T, p, n, z, norm = false, of = null) { super(new T(E.memory.buffer, p, n), z, norm); this.on = { E, T, p, n }; this.of = of; }
+  get array() { const a = this.on; if (a && this.v.buffer !== a.E.memory.buffer) this.v = new a.T(a.E.memory.buffer, a.p, a.n); return this.v; }
+  set array(A) { this.v = A; }
+  clone() { return new THREE.BufferAttribute(this.array.slice(), this.itemSize, this.normalized); }
+}
+Lent.prototype.constructor = THREE.BufferAttribute;
 // room for n numbers, to be filled at once
 export const room = (E, T, n, z = 1, norm = false) => new Lying(E, T, E.halloc(n * T.BYTES_PER_ELEMENT) >>> 0, n, z, norm);
 

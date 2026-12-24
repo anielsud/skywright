@@ -2,6 +2,11 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.453.0', items: [
+    "When you bump or dent your plane, it keeps its colors and stripes.",
+    "The Rocket's cockpit now has padded walls and round windows to look out of.",
+    "The little plane flying circles over the airport now wears its paint.",
+  ] },
   { v: '1.452.0', items: [
     "From way up high, you no longer see dark patches of trees on the ground, and the game is a smaller download.",
   ] },

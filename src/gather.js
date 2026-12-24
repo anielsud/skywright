@@ -1,6 +1,6 @@
 // Shapes gathered into one: each placed, mirrored, doubled or thinned out as it's joined, in one pass from where it lies (kern/vehicle.cpp gather;
 // what it makes stays in the works: worksK.js). A vehicle's pieces that share a material (bundle.js), a parked
-// model's (traffic.js). Those that move together: treeK.js, a whole vehicle's in one call.
+// model's (traffic.js). Those that move together: kern/build/drawn.h, a whole vehicle's in one call.
 //
 // A shape here is { A, ix, two, turn, mirror, thin, m, nm }:
 //   A       its attributes by name: each a BufferAttribute, or one value for every vertex of it (same)
@@ -36,10 +36,3 @@ export function gather(L) {
   return { geometry: out, shapes, lent };
 }
 
-// a palette's colours as a shape's own, per vertex (acBatch.js paletteOf: its maps, its material): { color, pvRM }, or null where a triangle spans two of its texels
-export function dyed(A, ix, uv, m, P) {
-  const E = works(), nv = A.position.count; E.areset();
-  const u = put(E, Int32Array.from(attr(E, uv))), x = put(E, ix), t = texelsOf(E, P);
-  const o = E.palette(u, nv, x, ix ? ix.array.BYTES_PER_ELEMENT : 0, ix ? ix.count : nv, t, linear(E), nums(E, [m.color.r, m.color.g, m.color.b, m.roughness, m.metalness])) >>> 0; if (!o) return null;
-  const [c, r] = new Uint32Array(E.memory.buffer, o, 2); return { color: new Lying(E, Float32Array, c, nv * 3, 3), pvRM: new Lying(E, Float32Array, r, nv * 2, 2) };
-}

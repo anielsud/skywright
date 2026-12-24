@@ -1,6 +1,6 @@
 // The bubble canopy's cockpit: its materials and its panel's picture, by name for the model (partModels.js; what is built
 // with them: tools/models/parts/bubble.mjs), and what waits for the body it is seated on: fitTub(), its consoles and side
-// panels fitted to the tub (skinBlend.js).
+// panels fitted to the tub (kern/build/joins.h).
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { RELIEF_K } from './materialMerge.js';
@@ -242,7 +242,7 @@ export function grid(P, toward) {
 
 export const CON = { x0: 0.28, top: -0.385, z0: -0.3, z1: 0.46 }; // the side consoles
 // ---------- the walls the canopy's tub ended up with ----------
-// rings: skinBlend's tub rings (top first) in the cockpit's frame. x(s, y, z): the wall's distance from the centre line
+// rings: the seam's tub rings (top first) in the cockpit's frame. x(s, y, z): the wall's distance from the centre line
 // on side s at that height (the wall goes straight up above the top ring); top(s, z): the top ring's height there.
 function tubWalls(rings) {
   const side = (s) => rings.map((r) => r.filter((p) => p.x * s > 0.02).map((p) => [p.z, Math.abs(p.x), p.y]).sort((a, b) => a[0] - b[0]));
@@ -275,7 +275,7 @@ function tubWalls(rings) {
 }
 
 // ---------- the cockpit ----------
-// Once the canopy is seated (skinBlend: the tub's rings, in the cockpit's frame): the consoles pressed onto the walls, the
+// Once the canopy is seated (kern/build/joins.h: the tub's rings, in the cockpit's frame): the consoles pressed onto the walls, the
 // leather side panels under an aluminium canopy rail, the ribbed floor mat. Returns [geometry, material] to add.
 export function fitTub(g, rings) {
   const { hi } = g.userData.tubFit, LT = leather();

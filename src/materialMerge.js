@@ -22,10 +22,10 @@ export const WRAPS = new WeakMap();
 // part's layer bits }. Liveries of one design differ only in that mask, which can go per vertex (#474)
 export const LIVERY = new WeakMap();
 // sharedMaterial's results: material -> { src, mode }. Two of them made from equal materials draw alike (their
-// per-vertex fields already in their geometries), so they can share a draw again (acBatch.js, #474)
+// per-vertex fields already in their geometries), so they can share a draw again (built.js, #474)
 export const SHARED = new WeakMap();
 // liveDisplays.js liveMaterial: a copy of a material whose only change is that vertex colours tint it (colour and glow)
-// -> the material it copies. Its base's meshes, given white vertex colours, draw alike with it (acBatch.js, #474)
+// -> the material it copies. Its base's meshes, given white vertex colours, draw alike with it (built.js, #474)
 export const TINTED = new WeakMap();
 
 const fnId = new WeakMap(); let fnN = 0;
@@ -41,7 +41,7 @@ export function hookKey(m) {
   if (RELIEF_K.has(m)) return 'relief';
   return L.share ? 'safe:' + L.share : 'look' + idOf(L) + ':' + L.key;
 }
-const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.uuid : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
+const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.id : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
 // everything about a material but its name and the fields in skip (those that move into the vertices): equal keys, equal pixels
 export function matKey(m, skip) {
   const sh = SHARED.get(m); if (sh) skip = new Set([...skip, ...PER_VERTEX[sh.mode]]); // (what its vertices hold: not its own)
@@ -64,7 +64,7 @@ export function modeOf(m) {
   if (!segs.slice(0, -1).every(safe)) return 'none';
   if (last === 'relief') return 'relief';
   if (!safe(last) || !m.color || m.vertexColors) return 'none';
-  const real = (t) => t && !t.userData?.neutral; // (acBatch.js unifyMaps' neutral 1x1 textures: they read 1, as no map)
+  const real = (t) => t && !t.userData?.neutral; // (kern/build/paint.h neutral 1x1 textures: they read 1, as no map)
   return m.isMeshStandardMaterial && !real(m.roughnessMap) && !real(m.metalnessMap) ? 'pbr' : 'color'; // (pbr: roughness and metalness per vertex too, where no map reads them)
   return 'none';
 }

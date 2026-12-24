@@ -13,7 +13,7 @@
 // Everything one panel declares is ONE mesh (one draw call) on a clone of the panel's own atlas material (flat
 // coloured pieces sample a white texel of it and are tinted by vertex colour; textured ones, like a heading card, sample
 // the atlas where the face is painted), plus one more for its canvas screens if it has any. The mesh is near-only
-// detail (the LOD hides it at a distance) and planeDetail.mergeStatic leaves it alone (userData.live).
+// detail (the LOD hides it at a distance) and the joining (kern/build/drawn.h) leaves it alone (userData.live).
 //
 // Per frame (main.js, after the HUD): updateLive(player's vehicle, ctx). Only the player's own vehicle is ever updated
 // and only while the camera is in the cockpit; elsewhere (other players, traffic, the hangar, the chase camera) the
@@ -50,7 +50,7 @@ export function signals(ac, ctx, S, dt) {
   if (S._h != null && dt > 0) S.turn += (THREE.MathUtils.radToDeg(wrapPi(hdg - S._h)) / dt - S.turn) * Math.min(1, dt * 3); // (deg/s)
   S._h = hdg; S.hdg = hdg;
   S.pitch = Math.asin(clamp(_f.y, -1, 1)); S.roll = Math.atan2(-_r.y, _u.y); // (+ nose up, + right wing down)
-  { const sf = ac._crewG?.f; S.slip = sf ? clamp(-sf.dot(_r) / Math.max(0.3, sf.dot(_u)), -0.5, 0.5) : 0; } // the ball: where the apparent gravity puts it (planeDetail.specificForce)
+  { const sf = ac._crewG?.f; S.slip = sf ? clamp(-sf.dot(_r) / Math.max(0.3, sf.dot(_u)), -0.5, 0.5) : 0; } // the ball: where the apparent gravity puts it (aboard.js specificForce)
   // engines: a piston's or turboprop's rpm, a rotor's engine (shown as a piston heli's ~2700 at 100 %), a jet's % rpm;
   // cars, bikes and boats: the revs the engine sound hears (motorSound.motorRpm: through the gearbox, the clutch...)
   let rpm = 0, rpmK = 0, run = 0, ab = 0, motorE = null;
@@ -388,11 +388,10 @@ export function uploadRegion(R, src, tex, x, y, w, h, mips = true) {
 export function updateLive(ac, ctx) {
   if (!ctx.cockpit || !ac || ac.dead || !ac.root) return;
   const t0 = performance.now();
-  if (!ac._livePanels) { const P = []; ac.root.traverse((o) => { const lp = o.userData.live; if (lp instanceof LivePanel && !P.includes(lp)) P.push(lp); }); ac._livePanels = P; }
-  const P = ac._livePanels; if (!P.length) return;
+  if (!ac.built?.hasLive) return;
   const dt = Math.min(0.1, Math.max(0, ctx.dt || 0)), S = ac._liveS ||= { ...REST };
   liveStats.rate = ctx.rate ?? 1; // (main.js: lower when the frame budget is tight)
   signals(ac, ctx, S, dt);
-  for (const lp of P) lp.update(S, dt);
-  liveStats.panels = P.length; liveStats.frames++; liveStats.ms += (performance.now() - t0 - liveStats.ms) * 0.05;
+  ac.built.live(S, dt);
+  liveStats.panels = 1; liveStats.frames++; liveStats.ms += (performance.now() - t0 - liveStats.ms) * 0.05;
 }

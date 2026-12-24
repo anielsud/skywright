@@ -64,7 +64,7 @@ way, and which approach each subsystem takes.
 | Traffic | cars as objects on lanes | Keep the rules. Arrays by lane, sorted, so each car looks only at the one ahead |
 | People, birds | per-object, skinned | Keep the look. Arrays; far ones stepped less often |
 | Vehicle parts, cockpits, crew, hangar, stunt kits | code runs at load | **Change: store them as models.** The builders become a tool that runs before release. Colour stays a material setting. Done: 85 of the 94 vehicle parts (`tools/models/`, `src/partModels.js`). A live instrument panel is stored as data too (`src/liveDisplays.js`). A part can be swapped for one made in Blender (`tools/models/made/README.md`). The hangar building too (`tools/models/hangar.mjs`), and the stunt parks, the canyon jump and the water parks (`tools/models/parks/`): their shapes, the triangles you can drive on and what steers you round them; a stunt park's ground pad is coloured from the real ground, so the game makes it. The airport's buildings and ground equipment, and the launch complex's masts, tanks and blockhouse (`tools/models/airport.mjs`); what follows the ground there (fence, landside road, pipes, spillway) is still made by the game. The marinas' docks (`tools/models/marina.mjs`): one harbour, one river landing; the ramps down from the land are the game's. The nine legs and floats whose struts are routed round the design are made with the joints (`kern/gear.h`) |
-| Joining parts (skin blend, fillets, wells) | depends on the player's design | Port: it has to run on the device. Done: the skins, canopies, tubs and seams (`kern/join.h`, a vehicle in one call). The fillets, pylons, landing legs, gear wells, seats, masts, car suspension and small fittings, also in one call (`kern/fit.cpp`, `src/fitK.js`); the JavaScript is its test's reference (`tools/test/ref/fit/`, suite `fitk`) |
+| Joining parts (skin blend, fillets, wells) | depends on the player's design | Done: the whole build, from a design's list of parts to what's drawn, in one memory (`kern/build`, `src/shop.js`): the stored parts, their paint, the skins joined, the fittings, seats, suspension, cabins and their light, the thinning, what moves it, and what a crash does to it. The page gets lists to draw from and three.js objects only for its people, the head-up display and what draws by itself (`src/built.js`). Held to what it was by `tools/test/wholek.js` |
 | Streaming (tiles, layout, trees, city) | several streamers, each with its own queue | Change: one queue, nearest first, one budget |
 | Draw layers | read the scene graph | Change: write records from the arrays |
 | Sky, clouds, weather, effects | particles as objects | Port with arrays, one particle system (done for the effects: `kern/fx.h`; what an explosion or a splash is made of is there too) |
@@ -126,18 +126,18 @@ Order, each one shipped by itself:
    flames, discs, clipped legs) and says what is seen. The hangar's control
    check moves its vehicle with the same tree, over a stand-in for the numbers. The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
-   The tree a vehicle is built as (`kern/tree.cpp`, `src/treeK.js`). Most steps of a build still walk three.js objects: unpack, join the
-   parts, cabin light, batch; then `CraftK` copies the result into `kern/craft.h`. The works are to hold one tree:
-   - a node: what it's on, its place, whether it's seen, and which kind of thing it is (the tags that are `userData` today)
-   - a mesh: its node, its shape (attributes and corners in the works' memory), its paint as a number
-   The steps move over from the last to the first, so that there's one crossing at any time and it only moves upstream. Done: merge (a
-   finished vehicle's meshes that move as one and are painted alike, in one call from the finished tree) and dents, with what mends
-   them. The cabin's light is worked out there already; which meshes and what they glow like it's told by the page, till the tree and
-   materials are there. Next, the tree itself stays there between steps: (1) stored parts unpack into it, the page holding a number for
-   each piece; (2) joining and fitting add their pieces to it directly; (3) merge, the cabin's light, scorch and breaking off read it. Batching joins its shapes in compiled code already; what's left of it is which paints can share
-   a draw, which moves once materials are records there, and `craft.h` is then made from the same nodes. What the page still builds
-   as objects (crew, live panels, a design with a cockpit made in code) is taken in at the crossing. Then the three.js objects go,
-   but for the hangar's picking, which asks the tree.
+   The vehicle build, whole (branch `native/vehicle-whole`; nothing of it is wired into the game until all of it is there, then the
+   JavaScript goes in the same change; no copies kept in step in between). `kern/build/`:
+   - `model.h` the stored parts as one table (`tools/models/table.mjs`): nodes, shapes, paints, and what each part says of itself (its
+     controls, seats, feet, wheels: numbers and node numbers, a fixed layout a tag). A shape is unpacked once and never written to: whatever
+     changes one makes another, so every vehicle shares what it hasn't changed
+   - `tree.h` a vehicle: its nodes in order, a node's place, tags, shape and paint, all plain numbers in lists
+   - then what is there already, on that tree and not on lists handed over: join, fit, cut out of the cabins, crew, panels, livery, cabin
+     light, merge, thin, batch, paint, and `craft.h` flies the same nodes
+   - a paint is a record: what kind, its numbers, its pictures by number. The page draws the pictures and nothing else
+   The page's side is one call, a design (numbers) in and a vehicle's number out, and questions asked of that number: what's under
+   this ray, a part's box, show, dent, scorch, break off, mend, a seat's view. The hangar, a flight, parked and moored ones, the
+   menu's pictures and other players' all ask the same.
    A vehicle being built has one module and one memory (`kern/works.cpp`, `src/worksK.js`): its parts' shapes are unpacked into
    it, and joining, fitting, cutting, thinning and painting read each shape where the step before left it. JavaScript holds a
    shape as a three.js attribute whose array is looked up each time, since a view of the memory is dead once that has grown

@@ -188,18 +188,21 @@ export async function runCase(c, { presets }) {
   }
 
   if (c.kind === 'repair') {
-    const { Aircraft, REALISM } = await import('../../src/aircraft.js');
+    const { Aircraft, HEADLESS, REALISM } = await import('../../src/aircraft.js'), was = HEADLESS.on; HEADLESS.on = false; // (what's seen of it is the subject)
     const pos = new THREE.Vector3(W.runway.x, 0, W.runway.len / 2 - 120), bad = [];
-    // as built: each part's place on the vehicle, each mesh's material and vertices
-    const snap = (ac) => ac.parts.map((p) => { const meshes = []; p.obj.traverse((o) => { if (o.isMesh) meshes.push({ o, mat: o.material, pos: o.geometry.attributes.position.array.slice() }); }); return { p, at: [p.obj.position.clone(), p.obj.quaternion.clone(), p.obj.scale.clone()], meshes }; });
+    // as built: where every triangle is and which paint it wears (what's drawn from it: kern/build/draw.h), each part's place
+    const drawn = (ac) => { const B = ac.built, { n, p, how, node } = B.shop.soup(B.V), at = p.slice(0, n * 9), who = node.slice(0, n), was = how.slice(0, n), N = B.nodes(); return { at, how: was, who, paint: Array.from(who, (k) => N.paint(k)) }; };
+    const snap = (ac) => ({ parts: ac.parts.map((p) => ({ p, m: p.m.clone() })), ...drawn(ac), hurt: ac.built.hurt.size });
     const differs = (ac, S0, mass0) => {
       const why = [];
-      for (const { p, at, meshes } of S0) {
-        if (!p.alive || p.obj.parent !== ac.root) { why.push(`${p.name} not on`); continue; }
-        if (p.obj.position.distanceTo(at[0]) > 1e-6 || Math.abs(p.obj.quaternion.dot(at[1])) < 1 - 1e-9 || p.obj.scale.distanceTo(at[2]) > 1e-6) why.push(`${p.name} out of place`);
+      for (const { p, m } of S0.parts) {
+        if (!p.alive || ac.built.off.has(p.i)) { why.push(`${p.name} not on`); continue; }
+        if (p.m.elements.some((v, i) => Math.abs(v - m.elements[i]) > 1e-9)) why.push(`${p.name} out of place`);
         if (p.dmg || p.scorched) why.push(`${p.name} still damaged`);
-        for (const m of meshes) { if (m.o.material !== m.mat) { why.push(`${p.name} scorched`); break; } const a = m.o.geometry.attributes.position.array; if (a.length !== m.pos.length || a.some((v, i) => Math.abs(v - m.pos[i]) > 1e-6)) { why.push(`${p.name} dented`); break; } }
       }
+      ac.built.step(0); const now = drawn(ac), whose = (i) => ac.parts[ac.built.parts[S0.who[i]]]?.name ?? 'a link'; if (ac.built.hurt.size !== S0.hurt) why.push('parts still drawn as hurt');
+      if (now.who.length !== S0.who.length) why.push(`${now.who.length} triangles of ${S0.who.length}`);
+      else { const k = now.at.findIndex((v, i) => Math.abs(v - S0.at[i]) > 1e-5), q = now.paint.findIndex((v, i) => v !== S0.paint[i]); if (k >= 0) why.push(`${whose((k / 9) | 0)} dented or out of place`); if (q >= 0) why.push(`${whose(q)} scorched`); }
       if (Math.abs(ac.mass - mass0) > mass0 * 1e-6) why.push(`mass ${ac.mass.toFixed(1)} of ${mass0.toFixed(1)}`);
       if (ac.damaged) why.push('still says damaged');
       return why;
@@ -226,7 +229,7 @@ export async function runCase(c, { presets }) {
       const x0 = ac.x.clone(); for (let i = 0; i < 180; i++) { ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 }); ac.step(DT, env); }
       add('repair: a Dune Buggy crashed nose first is damaged, and repaired is as built', hurt && !ac.dead && !why.length, `${hurt ? 'damaged' : 'not damaged'}, ${off} parts off, ${back} back; ${why.join(', ') || 'as built'}`);
       add('repair: and drives off again', ac.x.distanceTo(x0) > 8, `${ac.x.distanceTo(x0).toFixed(1)} m in 3 s at full gas`); }
-    return out;
+    HEADLESS.on = was; return out;
   }
   if (c.kind === 'vehicles') {
     const { Aircraft, REALISM } = await import('../../src/aircraft.js');
