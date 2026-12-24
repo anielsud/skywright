@@ -1,5 +1,5 @@
 // A vehicle's tree of pieces while it's built (src/treeK.js puts it in): its nodes, each after what it's on, and the meshes on them, their shapes
-// read where they lie. So far one job reads it: merge, a mesh per material for all that moves as one.
+// read where they lie: merge, a mesh per material for all that moves as one. And what a knock does to a mesh: a dent.
 // in: works.cpp
 enum { RIGID = 1, STOP = 2, SEEN = 4 }; // (moves on its own, with all on it that doesn't; left as it is, with all on it that isn't rigid itself; shown)
 enum { T_POINT, T_NORMAL, T_UV, T_UV1, T_LIT, T_SUN, T_LAMP, T_KINDS }; // (a mesh's attributes, src/treeK.js NAMES)
@@ -38,4 +38,23 @@ EX(merge) const MergeOut* merge(const Twig* T, int n, const double* W, Leaf* L, 
       if (!like && k != T_UV && k != T_UV1) continue; Attr& o = m.a[k]; o.w = like ? like->w : 2; o.type = plain || k <= T_NORMAL || !like ? 0 : like->type; o.norm = o.type ? like->norm : 0; if (k == T_POINT) points = S;
       o.p = strand(P, q.count, S, points, m.nv, o.w, k == T_POINT ? 1 : k == T_NORMAL ? 2 : k == T_SUN ? 3 : 0, o.type, o.norm); } }
   return out;
+}
+
+// a dent: a mesh's points (P, its place W) within reach of `at` pushed along `way` (both in the world), the nearer the further, a little roughly (rough: 0.4; 0: smooth). dry: only whether it
+// has any there. -> how many
+EX(dent) int dent(float* P, int nv, const double* W, const double* w, double amount, double rough, u32 seed, int dry) {
+  double B[16]; undone(W, B); const double *a = w, *u = w + 3, reach = 0.6 + amount * 3; int n = 0;
+  const auto in = [&](const double* v, int r) { return B[r] * v[0] + B[4 + r] * v[1] + B[8 + r] * v[2]; }; const double x = in(a, 0) + B[12], y = in(a, 1) + B[13], z = in(a, 2) + B[14];
+  double X = in(u, 0), Y = in(u, 1), Z = in(u, 2); { const double l = sq(X * X + Y * Y + Z * Z), k = 1 / (l ? l : 1); X *= k; Y *= k; Z *= k; }
+  const auto some = [&](double f) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed / 4294967296.0 - 0.5) * f * rough; }; if (!seed) seed = 1;
+  for (int i = 0; i < nv; i++) { float* p = P + i * 3; const double dx = p[0] - x, dy = p[1] - y, dz = p[2] - z, d = sq(dx * dx + dy * dy + dz * dz); if (d > reach) continue; if (dry) return 1; const double t = 1 - d / reach, f = t * t * amount;
+    p[0] = (float)(p[0] + X * f + some(f)); p[1] = (float)(p[1] + Y * f + some(f)); p[2] = (float)(p[2] + Z * f + some(f)); n++; }
+  return n;
+}
+// which way its faces look now, at each point (three's computeVertexNormals)
+EX(facing) void facing(const float* P, int nv, const void* ix, int w, int ni, float* N) {
+  memset(N, 0, nv * 12); const auto v = [&](int k) { return 3 * (!ix ? k : w == 2 ? ((const u16*)ix)[k] : (int)((const u32*)ix)[k]); };
+  for (int k = 0; k + 2 < ni; k += 3) { const int q[3] = {v(k), v(k + 1), v(k + 2)}; const float *a = P + q[0], *b = P + q[1], *c = P + q[2]; const double x = (double)c[0] - b[0], y = (double)c[1] - b[1], z = (double)c[2] - b[2], X = (double)a[0] - b[0], Y = (double)a[1] - b[1], Z = (double)a[2] - b[2], n[3] = {y * Z - z * Y, z * X - x * Z, x * Y - y * X};
+    for (int c = 0; c < 3; c++) { float* o = N + q[c]; for (int r = 0; r < 3; r++) o[r] = (float)(o[r] + n[r]); } }
+  for (int i = 0; i < nv; i++, N += 3) { const double l = sq((double)N[0] * N[0] + (double)N[1] * N[1] + (double)N[2] * N[2]), k = 1 / (l ? l : 1); for (int r = 0; r < 3; r++) N[r] = (float)(N[r] * k); }
 }

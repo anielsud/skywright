@@ -11,6 +11,7 @@ import { M } from './materials.js';
 import { clamp, lerp } from './noise.js';
 import { keepHeatPatch } from './sonic.js';
 import { assemble, updateCrew, mergeStatic } from './planeDetail.js';
+import { dent, undent, refaced } from './treeK.js';
 import * as FK from './flightK.js';
 import { SURF } from './worldK.js';
 import { detectBike } from './bike.js';
@@ -331,7 +332,7 @@ export class Aircraft {
       p.dmg = 0;
       p.obj.traverse((o) => {
         const u = o.userData.unscorched; if (u) { o.material.dispose(); o.material = u; delete o.userData.unscorched; }
-        if (o.isMesh) { for (const A of [o.geometry.attributes.position, o.geometry.attributes.normal]) if (A?.undented) { A.array.set(A.undented); A.needsUpdate = true; delete A.undented; } o.userData.dirtyNormals = false; }
+        if (o.isMesh) { undent(o); this.knocked?.delete(o); }
       });
       p.scorched = false;
     }
@@ -344,8 +345,6 @@ export class Aircraft {
 
   deform(p, worldPt, dirWorld, amount) {
     if (amount < 0.01) return;
-    const inv = new THREE.Matrix4(), lp = new THREE.Vector3(), ld = new THREE.Vector3(), v = new THREE.Vector3();
-    const radius = 0.6 + amount * 3;
     // the people aboard (and the controls they hold) never dent: a skinned body can't take a dent in its rest pose, and
     // their geometry is shared by every build of that figure (crew.js geoCache), so the dent would stay on the next
     // flight's driver after a restart
@@ -353,25 +352,9 @@ export class Aircraft {
     const walk = (o, f) => { if (crew.has(o)) return; f(o); for (const c of o.children) walk(c, f); };
     walk(p.obj, (o) => {
       if (!o.isMesh || o.userData.isDisc || o.isSkinnedMesh) return;
-      o.updateMatrixWorld(true);
-      inv.copy(o.matrixWorld).invert();
-      lp.copy(worldPt).applyMatrix4(inv);
-      ld.copy(dirWorld).transformDirection(inv);
-      const pos = o.geometry.attributes.position;
-      for (const A of [pos, o.geometry.attributes.normal]) if (A && !A.undented) A.undented = A.array.slice(); // (as built, for repair: kept on the attribute itself, which meshes and geometries may share: a prop's blades)
-      let changed = false;
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i);
-        const d = v.distanceTo(lp);
-        if (d > radius) continue;
-        const f = (1 - d / radius) ** 2 * amount;
-        v.addScaledVector(ld, f);
-        v.x += (Math.random() - 0.5) * f * 0.4; v.y += (Math.random() - 0.5) * f * 0.4; v.z += (Math.random() - 0.5) * f * 0.4;
-        pos.setXYZ(i, v.x, v.y, v.z); changed = true;
-      }
-      if (changed) { pos.needsUpdate = true; o.userData.dirtyNormals = true; }
+      o.updateMatrixWorld(true); if (dent(o, worldPt, dirWorld, amount)) (this.knocked ||= new Set()).add(o);
     });
-    this.normalsDirty = true; this.dented = true;
+    this.dented = true;
   }
 
   // i: the part's place in the design; it goes with every part it carries (the core: everything comes apart)
@@ -442,10 +425,7 @@ export class Aircraft {
         p.light.bulb.visible = on;
       }
     }
-    if (this.normalsDirty) {
-      this.normalsDirty = false;
-      this.root.traverse((o) => { if (o.isMesh && o.userData.dirtyNormals) { o.geometry.computeVertexNormals(); o.userData.dirtyNormals = false; } });
-    }
+    if (this.knocked) { for (const o of this.knocked) refaced(o); this.knocked = null; } // (once a frame, however many knocks)
     if (!this.craft) this.toDraw(); // (on the first visual frame: after SonicFX's heat copies)
     this.craft.step(dt); if (!HEADLESS.on) updateCrew(this, dt); this.craft.placed();
   }
