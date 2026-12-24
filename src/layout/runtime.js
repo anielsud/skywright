@@ -562,11 +562,8 @@ export class Layout {
   winSync() { const S = this.size, [i, j] = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * S, j * S, S, WIN); }
   /* whether every chunk over x0..x1, z0..z1 is drawn */
   drawnOver(x0, z0, x1, z1) { return this.sk.covered(x0, z0, x1, z1); }
-  /* cover for a mesh that moves (World's patch and close-up detail about the camera: their square x0..x1, z0..z1 now) */
-  coverRect(o, x0, z0, x1, z1) {
-    if (!o || !this.mats) return; const u = o.userData, c = this.drawnOver(x0, z0, x1, z1); if (u.layBox === undefined) { u.layBox = false; u.layMask = o.layers.mask; }
-    if (c !== u.layBox) { if (c) { u.layMask = o.layers.mask; o.layers.mask = 0; } else o.layers.mask = u.layMask; u.layBox = c; }
-  }
+  /* cover for a square that moves (World.near's patch and detail, closeUpK.js: x0..x1, z0..z1 now) */
+  coverRect(o, x0, z0, x1, z1) { if (this.mats) o.covered = this.drawnOver(x0, z0, x1, z1); }
   touch() { this.coverVer = -1; this.coverList = null; } /* (a mesh of today's added: cover again) */
   // whether the first view is in (World.loaded: the loading screen waits for it)
   viewReady() { return this.progress() >= 1; }

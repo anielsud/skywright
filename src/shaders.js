@@ -4,7 +4,7 @@ import { setLook } from './matLook.js';
 
 // ---------- terrain material ----------
 // patch=true: the near-camera patch and the streamed outer tiles, which skip the ground-detail area (skipRect, set on
-// the patch's own material only); patch='detail': the ground-detail mesh itself (World.updateDetail), lit by its own
+// the patch's own material only); patch='detail': the ground-detail mesh itself (kern/closeup.h), lit by its own
 // normals (the baked normal map is the grid's: it has no embankments); otherwise the coarse core mesh, which skips
 // the patch area (its own skipRect). Core, patch and tiles share one program: the same code, a uniform apart (#501).
 // the tunnels' tubes near the camera (World.update fills these): the ground doesn't draw inside them, so where the

@@ -4,6 +4,7 @@
 #define LENT_MEMORY
 #include "ground.cpp"
 #include "world.h"
+#include "closeup.h"
 #include "woods.h"
 #include "flight.h"
 #include "traffic.h"
@@ -52,6 +53,7 @@ namespace thinning {
 #include "screen.h"
 #include "softShadow.h"
 #include "shed.h"
+#include "tunnel.h"
 #include "nightlamps.h"
 #include "heard.h"
 #include "missions.h"
@@ -104,9 +106,6 @@ EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(
 EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return nEv; }
 EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
 EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
-EX(aeroAt) double* aeroAt(double* d, const i32* n, double x, double y, double z, double alt, double* probe) {
-  Vehicle A = fresh(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
-}
 // the air at a height: its density, or the speed of sound
 // World.windAt for the page: d and nTh as envSet's. Whether the ground hides the sun (d) from a point: out to 11 km, nowhere past the core (half: its half side)
 EX(windOf) void windOf(double x, double y, double z, double* d, int nTh) { const Env was = EN; EN = {}; for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; const V3 w = windAt({x, y, z}); EN = was; O[0] = w.x; O[1] = w.y; O[2] = w.z; }

@@ -150,13 +150,10 @@ export const inertia = (ac) => { const f = ac._f, i = H.I0; return new THREE.Mat
 export const diag = (ac) => Object.fromEntries(['nanResets', 'spinClamps', 'deepPens', 'maxPen', 'recovers', 'gearCollapses'].map((k) => [k, ac._f[H[k]]]));
 export const lastAccel = (ac) => new THREE.Vector3(ac._f[H.accx], ac._f[H.accy], ac._f[H.accz]); // (m/s², the forces' but not the ground's, last small step)
 export const standing = (ac) => { const f = ac._f; return f[H.hasStunt] ? new THREE.Vector3(f[H.stuntx], f[H.stunty], f[H.stuntz]) : null; };
-// the air's forces at a state the caller sets up (the wind tunnel), added to F and M; probe: an entry a lifting strip
-export function aeroAt(ac, v, alt, flaps, F, M, probe) {
-  const was = ac.flaps; ac.flaps = flaps; const K = noWorld(); enter(ac, K); const p = copied(ac, K), nS = ac.counts[1], f = ac._f; leave(ac, K, p, true); ac.flaps = was; /* (a copy: only its strips' loads are for keeping) */ const d0 = doubles(K, p, SIZE.head); d0[H.cePitch] = d0[H.pitch]; d0[H.ceRoll] = d0[H.roll]; d0[H.ceYaw] = d0[H.yaw];
-  let b = 0; if (probe) { b = buffer(K, 'probe', nS * 80 + 8); doubles(K, b, nS * 10).fill(0); }
-  const o = doubles(K, K.E.aeroAt(p, p - 32, v.x, v.y, v.z, alt, b) >>> 0, 8), s0 = SIZE.head + ac.counts[0] * SIZE.part; f.set(doubles(K, p + s0 * 8, nS * SIZE.surf), s0); F.x += o[0]; F.y += o[1]; F.z += o[2]; M.x += o[3]; M.y += o[4]; M.z += o[5];
-  if (probe) { const d = doubles(K, b, nS * 10); let k = 0; for (const q of ac.parts) for (const s of q.surfaces) { const i = k++ * 10; if (q.alive) probe.push({ s, a: d[i], aEff: d[i + 1], stalled: d[i + 2] !== 0, L: d[i + 3], cl: d[i + 4], cd: d[i + 5], Vs: d[i + 6], F: new THREE.Vector3(d[i + 7], d[i + 8], d[i + 9]) }); } }
-  return { maxAlpha: o[6], totalLift: o[7] };
+// a copy of it for the wind tunnel to work on (tunnelK.js), its flaps so: f(E, its block, its counts). Only what its strips carry is kept
+export function inTunnel(ac, flaps, f) {
+  const was = ac.flaps; ac.flaps = flaps; const K = noWorld(), nS = ac.counts[1], s0 = SIZE.head + ac.counts[0] * SIZE.part; enter(ac, K); const p = copied(ac, K); leave(ac, K, p, true); ac.flaps = was;
+  f(K.E, p, p - 32); ac._f.set(doubles(K, p + s0 * 8, nS * SIZE.surf), s0);
 }
 // a broken-off piece, one step; hit(p, speed, surface): its hard knocks
 export function pieceStep(P, dt, env, hit) {
