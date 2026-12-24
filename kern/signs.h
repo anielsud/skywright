@@ -1,12 +1,14 @@
 // A city's signs, Medium up (src/signs.js: what they are, and the picture they're all cut from): shops' lettered boards and blades,
 // billboards on roofs and walls, ads painted on brick, Times Square's screens (a group per relief cell, from its buildings'
 // descriptors and the boards the relief left room for); street names, one-way arrows, stop signs and the expressways' gantries (a
-// group per 250 m cell near the camera, from the place's survey). A group is one mesh made when src/gfx/layers/signs.js asks,
+// group per 250 m cell near the camera, from the place's survey; on the new roads a group per square, from what the square says of its junctions
+// and stop signs, ways.h, and none of the survey's there). A group is one mesh made when src/gfx/layers/signs.js asks,
 // in the vertices the render core draws, sent from where it lies and kept nowhere: three runs of triangles, one a material.
 #pragma once
 #include "solids.h"
 #include "people.h"
 #include "town.h"
+#include "ways.h"
 #include "fmath.h"
 #ifdef __wasm__
 IMPORT(within) int p_within(int k, double x, double z);
@@ -28,8 +30,11 @@ struct Signs {
   struct Vtx { float p[3]; i8 n[4]; float uv[2]; u8 c[4]; };
   struct Out { Vtx* v; void* ix; i32 nv, ni, at[4]; float box[3][6]; double x, z; };
   struct Frame { double L; V3 along, out; }; // (a wall seen from outside: its unit along, its normal out)
+  // a square of the new roads whose signs are made (lv 2) or wanted (1); id: a new one each time it is taken in, so that what was drawn of another is known to be gone (0: free)
+  struct Laid { i32 a, c, id, lv; u32 uid; }; static constexpr int NLAID = 48, LAID0 = 1 << 24;
   Tier T; double tx, tz, at[2]; i32 placed, near; const Rect* face; const double* adv; const i32 *post, *stop, *gant, *nameAt, *text; i32 nPost, nStop, nGant; void* own;
   Row<Cell> cells; i32* list; Row<i32> want; Row<Ask> asks; i32 st[10], asked, wants; // (want: the street cells to make, nearest first, from wants on; asked: the number the next asked for has; st: how many of each made: ST_*)
+  Laid laid[NLAID]; i32 wayed, taken; // (the new roads' squares; how the ways and the ground were when last looked at)
   enum { ST_SHOP, ST_NEON, ST_BLADE, ST_BB, ST_WALL, ST_PAINT, ST_TS, ST_POST, ST_STOP, ST_GANTRY };
 
   // ---- being made: three runs of rectangles about (ox, oz)
@@ -122,8 +127,8 @@ struct Signs {
 
   // ---- the streets' (whole numbers as tools/realworld/signs.py has them)
   // a post stands past the kerb along its corner's bisector (as the signals' poles do), or 9 m out where there's no baked street
-  static V3 postAt(double x, double z, double bx, double bz) {
-    double d = 9; if (Crowd::kindAt(x, z) >= 0) { bool was = false; for (double s = 0; s < 40; s += 0.25) { const int k = Crowd::kindAt(x + bx * s, z + bz * s); if (k < 0) break; const bool road = /* (tarmac or kerb: layout/format.js KIND) */ k == 2 || k == 3; if (road) was = true; else if (was) { d = s + 0.9; break; } } }
+  static V3 postAt(double x, double z, double bx, double bz, bool* found = 0) { // (found: is there a corner that way?)
+    double d = 9; if (Crowd::kindAt(x, z) >= 0) { bool was = false; for (double s = 0; s < 40; s += 0.25) { const int k = Crowd::kindAt(x + bx * s, z + bz * s); if (k < 0) break; const bool road = /* (tarmac or kerb: layout/format.js KIND) */ k == 2 || k == 3; if (road) was = true; else if (was) { d = s + 0.9; if (found) *found = true; break; } } }
     x += bx * d; z += bz * d; return {x, gridAt(x, z), z};
   }
   double wide(int name, double gh) const { double w = 0; for (int k = nameAt[name]; k < nameAt[name + 1]; k++) w += adv[text[k]]; return w / 64 * gh; }
@@ -151,8 +156,12 @@ struct Signs {
     octagon({x + ux * 0.05, y + 2.45, z + uz * 0.05}, {ux, 0, uz}, 0.38, face[F_STOP]); octagon({x + ux * 0.03, y + 2.45, z + uz * 0.03}, {-ux, 0, -uz}, 0.38, face[F_GREY]); st[ST_STOP]++;
   }
   // over an expressway: two posts beyond its edges, a truss across, a green panel facing the traffic (exit, route, destination; letters about 0.45 m)
+  // over the new roads its feet stand past their edges, up to 8 m farther out than the survey's road was wide; where that's road too, there's none (-1)
+  static double clearOf(double x, double z, double cx, double cz, double half) {
+    if (!squares::here(x, z)) return half; for (double h = half; h <= half + 8; h += 0.5) { bool ok = true; for (int s = -1; s <= 1; s += 2) for (double e = -0.5; e <= 0.5; e += 0.5) { const double X = x + cx * (h + e) * s, Z = z + cz * (h + e) * s; const int k = Crowd::kindAt(X, Z); ok &= k != 2 && k != 3 && ab(gridAt(X, Z) - gridAt(x, z)) < 3; } if (ok) return h; } return -1;
+  }
   void gantry(const i32* v) {
-    Run& q = R[STREET]; const double x = v[0] / 10.0, z = v[1] / 10.0, a = v[2] / 1000.0, w = v[3] / 10.0, X = fcos(a), Z = fsin(a), y = groundAt(x, z, gridAt(x, z) + 40).h, half = w / 2 + 1.6, yT = y + 6.4;
+    Run& q = R[STREET]; const double x = v[0] / 10.0, z = v[1] / 10.0, a = v[2] / 1000.0, w = v[3] / 10.0, X = fcos(a), Z = fsin(a), y = groundAt(x, z, gridAt(x, z) + 40).h, half = clearOf(x, z, -Z, X, w / 2 + 1.6), yT = y + 6.4; if (half < 0) return;
     for (int s = -1; s <= 1; s += 2) box(q, x - Z * half * s, z + X * half * s, X, Z, 0.18, 0.18, y, yT + 0.9, face[F_STEEL]); box(q, x, z, -Z, X, half, 0.12, yT, yT + 0.12, face[F_STEEL]); box(q, x, z, -Z, X, half, 0.12, yT + 0.78, yT + 0.9, face[F_STEEL]);
     int L[2], n = 0; for (int k = 5; k < 7; k++) if (!blank(nameAt, v[k])) L[n++] = v[k]; if (!n) return; double lw = 0; const double gh = 0.85; for (int k = 0; k < n; k++) lw = hi(lw, wide(L[k], gh));
     const double W = lo(w + 2.8, lw + 0.8), H = n + 0.3, yb = yT + 0.8 - H; const V3 nn = {-X, 0, -Z}, r = {-Z, 0, X}, o = {x + nn.x * 0.2, 0, z + nn.z * 0.2}, o2 = {o.x + nn.x * 0.005, 0, o.z + nn.z * 0.005};
@@ -174,39 +183,93 @@ struct Signs {
   Out* cell(double x, double z, const double* D, int nD, const double* B, int nB, const Solids* s) { begin(x, z); S = s; for (int a = 0; a < nD; a += RD_H + 3 * (int)D[a + RD_n] + 7 * (int)D[a + RD_tanks]) roof(D + a); for (int k = 0; k < nB; k++) shop(B + k * 9); return done(); }
   // a street cell's
   Out* street(int c, int lv) {
-    Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) stopAt(stop + list[k] * 5); } for (int k = C.at[2]; k < C.at[3]; k++) gantry(gant + list[k] * 7); return done();
+    Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) if (old(post + list[k] * 10)) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) if (old(stop + list[k] * 5)) stopAt(stop + list[k] * 5); } for (int k = C.at[2]; k < C.at[3]; k++) gantry(gant + list[k] * 7); return done();
+  }
+  static bool old(const i32* v) { return !squares::here(v[0] / 10.0, v[1] / 10.0); } // (the survey's crossroads are the old streets')
+
+  // ---- the new roads' (a square's: ways.h)
+  // a name as the blades print it, its letters' numbers onto o: types and directions short, ordinals as numbers, 22 letters at most (tools/realworld/signs.py short()), accents off
+  static int glyph(u32 c) {
+    static const char L[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-&/',()#"; /* (src/signs.js GLYPHS) */ if (c >= 0x2010 && c <= 0x2015) c = '-'; else if (c == 0x2018 || c == 0x2019) c = '\''; else if (c >= 0xc0 && c < 0x180) { static const char F[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"; c = c < 0x100 ? F[c - 0xc0] : ' '; }
+    for (int k = 0; L[k]; k++) if ((u32)L[k] == c) return k; return 0;
+  }
+  static void brief(const u8* t, int n, Vec<i32>& o) {
+    static const char* const AB[][2] = {{"Street", "St"}, {"Avenue", "Av"}, {"Boulevard", "Blvd"}, {"Place", "Pl"}, {"Road", "Rd"}, {"Drive", "Dr"}, {"Parkway", "Pkwy"}, {"Lane", "Ln"}, {"Court", "Ct"}, {"Terrace", "Ter"}, {"Square", "Sq"}, {"Highway", "Hwy"}, {"Expressway", "Expwy"}, {"Turnpike", "Tpke"}, {"Plaza", "Plz"}, {"West", "W"}, {"East", "E"}, {"North", "N"}, {"South", "S"}, {"Saint", "St"}};
+    for (int k = 0; k < n; k++) if (t[k] == ';') n = k; const int from = o.n; if (ways::same(t, n, "Avenue of the Americas")) { t = (const u8*)"6 Av"; n = 4; } auto digit = [](u8 c) { return c >= '0' && c <= '9'; };
+    for (int a = 0; a < n;) {
+      int b = a; while (b < n && t[b] != ' ') b++; const u8* w = t + a; int m = b - a; const bool first = !a, last = b >= n; if (first != last) for (int k = first ? 15 : 0; k < (first ? 19 : 20); k++) if (ways::same(w, m, AB[k][0])) { w = (const u8*)AB[k][1]; for (m = 1; m < 6 && w[m];) m++; break; }
+      if (m > 2 && digit(w[m - 3]) && ((w[m - 2] == 's' && w[m - 1] == 't') || (w[m - 2] == 'n' && w[m - 1] == 'd') || (w[m - 2] == 'r' && w[m - 1] == 'd') || (w[m - 2] == 't' && w[m - 1] == 'h'))) m -= 2;
+      if (!first) o.push(0); for (int k = 0; k < m;) { u32 c = w[k++]; if (c >= 0xc0) { int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1; c &= 0x3f >> more; while (more-- && k < m) c = c << 6 | (w[k++] & 63); } o.push(glyph(c)); } a = b + 1;
+    }
+    if (o.n > from + 22) o.n = from + 22; while (o.n > from && !o.p[o.n - 1]) o.n--;
+  }
+  // GIVE WAY, point down (the picture has none: red from the stop sign's rim, white within)
+  void giveWay(V3 c, V3 n) {
+    const Rect& S8 = face[F_STOP]; const double ru = S8.u0 + (S8.u1 - S8.u0) * 0.5, rv = S8.v0 + (S8.v1 - S8.v0) * 0.12; const Rect red = {ru, rv, ru, rv}; const V3 r = {n.z, 0, -n.x};
+    auto tri = [&](double w, double d, const Rect& U, V3 f, V3 e) { Run& q = R[STREET]; const V3 o = c + f * d; const u32 k = vert(q, at3(o, e, 0, -w * 1.1547), f, U.u0, U.v0); vert(q, at3(o, e, w, w * 0.57735), f, U.u0, U.v0); vert(q, at3(o, e, -w, w * 0.57735), f, U.u0, U.v0); u32* i = q.ix.add(3); i[0] = k; i[1] = k + 1; i[2] = k + 2; };
+    tri(0.46, 0.05, red, n, r); tri(0.29, 0.055, face[F_WHITE], n, r); tri(0.46, -0.03, face[F_GREY], no(n), no(r));
+  }
+  // a junction's: a post on a corner between two streets, and another over the way from it. An arm nothing comes in by, or nothing leaves by, is one way
+  void crossing(const ways::Head& h, const ways::Joint& j) {
+    struct A { double yaw; int k; } a[16]; const int n = j.nleg < 16 ? j.nleg : 16; if (n < 3) return; for (int k = 0; k < n; k++) a[k] = {h.am(j.leg + k).yaw, j.leg + k}; msort(a, n, [](const A& p, const A& q) { return p.yaw < q.yaw; });
+    const i32* at = h.of<i32>(h.nameAt); const int first = (int)fl(hash(jround(j.x), jround(j.z)) * n); double had = -1; int put = 0;
+    for (int i = 0; i < n && put < 2; i++) {
+      const int e = (first + i) % n; const A &p = a[e], &q = a[(e + 1) % n]; double gap = q.yaw - p.yaw; if (gap <= 0) gap += 360; const ways::Arm &P = h.am(p.k), &Q = h.am(q.k); if (gap < 35 || gap > 150 || P.name == Q.name || (blank(at, P.name) && blank(at, Q.name))) continue;
+      double mid = p.yaw + gap / 2; if (mid >= 360) mid -= 360; if (put) { double d = ab(mid - had); if (d > 180) d = 360 - d; if (d < 120) continue; }
+      bool found = false; const double m = mid * PI / 180; const V3 o = postAt(j.x, j.z, fsin(m), -fcos(m), &found); if (!found || ab(o.y - j.y) > 3) continue; had = mid; put++; // (no corner that way, or the road's up on a bridge)
+      box(R[STREET], o.x, o.z, 1, 0, 0.045, 0.045, o.y, o.y + 3.75, face[F_STEEL]); double y = o.y + 3.62, w = o.y + 2.98; for (int f = 0; f < 2; f++) { const A* s = f ? &q : &p; blade(o, y, (s->yaw - 90) * PI / 180, h.am(s->k).name); y -= 0.32; }
+      for (int f = 0; f < 2; f++) { const A* s = f ? &q : &p; const ways::Arm& r = h.am(s->k); if (!r.in != !r.out) { oneway(o, w, (s->yaw - 90) * PI / 180, r.in ? -1 : 1); w -= 0.27; } } st[ST_POST]++;
+    }
+  }
+  Out* square(Laid& l) {
+    l.lv = 2; begin((l.a + 0.5) * squares::SIDE_M, (l.c + 0.5) * squares::SIDE_M); const ways::Head* h = ways::at(l.a, l.c); if (!h) return done(); const i32 *wasAt = nameAt, *wasText = text; // (the letters are the square's own while it is made)
+    Vec<i32> at, tx_; const i32* from = h->of<i32>(h->nameAt); const u8* t = h->of<u8>(h->text); for (int k = 0; k < h->nname; k++) { at.push(tx_.n); brief(t + from[k], from[k + 1] - from[k], tx_); } at.push(tx_.n); nameAt = at.p; text = tx_.p;
+    for (int k = 0; k < h->nj; k++) crossing(*h, h->jt(k));
+    for (int k = 0; k < h->ns; k++) { const ways::Sign& s = h->of<ways::Sign>(h->sign)[k]; const double a = s.yaw * PI / 180; const V3 n = {fsin(a), 0, -fcos(a)}, p = {s.x, s.y, s.z}; box(R[STREET], p.x, p.z, 1, 0, 0.035, 0.035, p.y, p.y + 2.4, face[F_STEEL]); const V3 c = {p.x, p.y + 2.45, p.z}; st[ST_STOP]++;
+      if (s.kind == 3) giveWay(c, n); else { octagon(c + n * 0.05, n, 0.38, face[F_STOP]); octagon(c + n * -0.04, no(n), 0.38, face[F_GREY]); } }
+    nameAt = wasAt; text = wasText; return done();
   }
   // the survey by cell
   void file() {
     const int n = nPost + nStop + nGant; struct E { i64 k; i32 q, i; }; E* e = anew<E>(n + 1); int m = 0; auto in = [&](const i32* v, int c, int z, int q) { for (int i = 0; i < c; i++) e[m++] = {((i64)fl(v[i * z] / 10.0 / CELL) << 32) + (i64)fl(v[i * z + 1] / 10.0 / CELL), q, i}; };
     in(post, nPost, 10, 0); in(stop, nStop, 5, 1); in(gant, nGant, 7, 2); msort(e, n, [](const E& a, const E& b) { return a.k < b.k || (a.k == b.k && a.q < b.q); }); list = (i32*)halloc(n * 4 + 4);
     for (int i = 0; i < n;) { Cell C = {}; const i64 k = e[i].k; C.j = (i32)k; C.i = (i32)((k - C.j) >> 32); for (int q = 0; q < 3; q++) { C.at[q] = i; while (i < n && e[i].k == k && e[i].q == q) { list[i] = e[i].i; i++; } } C.at[3] = i; cells.push(C); }
-    want.c = cells.n * 2; want.p = (i32*)halloc(want.c * 4 + 4); // (room for them all: it is filled in the World's module, whose heap is another)
+    room(cells.n); // (room for them all: it is filled in the World's module, whose heap is another)
   }
+  static double away(int a, int c, double x, double z) { const double X = a * squares::SIDE_M, Z = c * squares::SIDE_M; return hyp2(hi(hi(X - x, 0), x - X - squares::SIDE_M), hi(hi(Z - z, 0), z - Z - squares::SIDE_M)); }
+  // is the ground in there and all round, which a corner is looked for on? (a square whose file is broken isn't waited for)
+  static bool grounded(int a, int c) { for (int k = 0; k < 9; k++) { const squares::Slot* s = squares::slot(a + k % 3 - 1, c + k / 3 - 1); if (s && s->is && !s->n && !s->f && !(s->lost & 3)) return false; } return true; }
+  void room(int n) { hfree(want.p); want = {}; want.c = (n + NLAID) * 2; want.p = (i32*)halloc(want.c * 4 + 4); }
   // the camera's at (x, z): which cells go (their level then 0) and which are wanted (want: cell, level each, nearest first), looked at each 40 m
   void step(double x, double z) {
-    if (placed && !(hyp2(x - at[0], z - at[1]) > 40)) return; placed = 1; at[0] = x; at[1] = z; want.n = wants = 0; struct N { double d; i32 c, lv; }; Vec<N> L;
+    if (placed && wayed == MAP.wayed + MAP.seen && !(hyp2(x - at[0], z - at[1]) > 40)) return; placed = 1; wayed = MAP.wayed + MAP.seen; at[0] = x; at[1] = z; want.n = wants = 0; struct N { double d; i32 c, lv; }; Vec<N> L;
     for (int c = 0; c < cells.n; c++) { Cell& C = cells.p[c]; const double X = C.i * CELL, Z = C.j * CELL, d = hyp2(hi(hi(X - x, 0), x - X - CELL), hi(hi(Z - z, 0), z - Z - CELL)); const int lv = d < T.post ? 2 : d < T.gantry && C.at[3] > C.at[2] ? 1 : 0;
       if (C.lv && C.lv != lv) C.lv = 0; if (lv && !C.lv) L.push({d, c, lv}); }
+    for (Laid& l : laid) if (l.id) { const ways::Head* h = ways::at(l.a, l.c); if (!h || h->uid != l.uid || !(away(l.a, l.c, x, z) < T.post + 40)) l.id = 0; else if (l.lv < 2) L.push({away(l.a, l.c, x, z), -l.id, 2}); }
+    if (MAP.on) for (double c = fl((z - T.post) / squares::SIDE_M); c * squares::SIDE_M < z + T.post; c++) for (double a = fl((x - T.post) / squares::SIDE_M); a * squares::SIDE_M < x + T.post; a++) {
+      const ways::Head* h = ways::at((int)a, (int)c); const double d = away((int)a, (int)c, x, z); if (!h || d >= T.post || !grounded((int)a, (int)c)) continue; Laid* to = 0; bool had = false; for (Laid& l : laid) if (!l.id) { if (!to) to = &l; } else if (l.a == (int)a && l.c == (int)c) had = true; if (had || !to) continue;
+      *to = {(int)a, (int)c, ++taken, 1, h->uid}; L.push({d, -to->id, 2}); }
     msort(L.p, L.n, [](const N& a, const N& b) { return a.d < b.d; }); for (int k = 0; k < L.n; k++) { want.push(L.p[k].c); want.push(L.p[k].lv); }
   }
-  // ---- what is asked for and what isn't any more. id: a relief cell's number, or -1 less a street cell's
-  bool wanted(int id) const { if (id < 0) return cells.p[-1 - id].lv != 0; for (int k = 0; k < asks.n; k++) if (asks.p[k].id == id) return true; return false; }
+  // ---- what is asked for and what isn't any more. id: a relief cell's number, -1 less a street cell's, or -LAID0 less a square's
+  bool wanted(int id) const { if (id < -LAID0) { for (const Laid& l : laid) if (l.id == -LAID0 - id) return true; return false; } if (id < 0) return cells.p[-1 - id].lv != 0; for (int k = 0; k < asks.n; k++) if (asks.p[k].id == id) return true; return false; }
   bool pressing() const { for (int k = 0; k < asks.n; k++) if (!asks.p[k].made) return true; return false; } // (a relief cell's: made in the frame it's asked for)
   const Out* next(int& id) {
     for (int k = 0; k < asks.n; k++) { Ask& a = asks.p[k]; if (a.made) continue; a.made = 1; id = a.id; return cell(a.x, a.z, a.D, a.nD, a.D + a.nD, a.nB, a.S); }
-    if (wants >= want.n) return 0; const int c = want.p[wants], lv = want.p[wants + 1]; wants += 2; id = -1 - c; return street(c, lv);
+    if (wants >= want.n) return 0; const int c = want.p[wants], lv = want.p[wants + 1]; wants += 2; if (c < 0) { for (Laid& l : laid) if (l.id == -c) { id = -LAID0 + c; return square(l); } return next(id); } id = -1 - c; return street(c, lv);
   }
-  void again() { placed = 0; for (int k = 0; k < asks.n; k++) asks.p[k].made = 0; for (int c = 0; c < cells.n; c++) cells.p[c].lv = 0; } // (none of it is drawn: another renderer)
+  void again() { placed = 0; for (int k = 0; k < asks.n; k++) asks.p[k].made = 0; for (int c = 0; c < cells.n; c++) cells.p[c].lv = 0; for (Laid& l : laid) l.id = 0; } // (none of it is drawn: another renderer)
 };
 // t: the tier (Signs::Tier), Times Square; faces: F_* rectangles, then the letters'; adv: how wide each letter is
-EX(snNew) Signs* snNew(const double* t, const double* faces, const double* adv) { Signs* S = (Signs*)halloc(sizeof(Signs)); memset(S, 0, sizeof *S); memcpy(&S->T, t, sizeof(Signs::Tier)); S->tx = t[7]; S->tz = t[8]; S->face = (const Signs::Rect*)faces; S->adv = adv; return S; }
+EX(snNew) Signs* snNew(const double* t, const double* faces, const double* adv) { Signs* S = (Signs*)halloc(sizeof(Signs)); memset(S, 0, sizeof *S); memcpy(&S->T, t, sizeof(Signs::Tier)); S->tx = t[7]; S->tz = t[8]; S->face = (const Signs::Rect*)faces; S->adv = adv; S->room(0); return S; }
 // the place's survey (n: posts, stops, gantries); nameAt: where each name starts in text, its letters' numbers; own: the block it's all in
 EX(snSurvey) void snSurvey(Signs* S, const i32* n, const i32* post, const i32* stop, const i32* gant, const i32* nameAt, const i32* text, void* own) { S->nPost = n[0]; S->nStop = n[1]; S->nGant = n[2]; S->post = post; S->stop = stop; S->gant = gant; S->nameAt = nameAt; S->text = text; S->own = own; areset(); S->file(); S->placed = 0; }
 // D: nD numbers of its buildings', then nB boards of 9: the signs' from here -> its number
 EX(snAsk) int snAsk(Signs* S, double x, double z, double* D, int nD, int nB, const Solids* s) { S->asks.push({x, z, D, nD, nB, S->asked, 0, s}); return S->asked++; }
 EX(snDrop) void snDrop(Signs* S, int id) { for (int k = 0; k < S->asks.n; k++) if (S->asks.p[k].id == id) { hfree(S->asks.p[k].D); for (; k + 1 < S->asks.n; k++) S->asks.p[k] = S->asks.p[k + 1]; S->asks.n--; } }
 EX(snAgain) void snAgain(Signs* S) { S->again(); }
+// tests: a street's name (n bytes) as a blade has it: its letters' numbers, how many
+EX(snBrief) i32* snBrief(const u8* t, int n) { Vec<i32> o; Signs::brief(t, n, o); O[0] = o.n; return o.p; }
 EX(snMade) i32* snMade(Signs* S) { return S->st; }
 // tests: the camera's at (x, z); the next group to be made: its number (O[0]), its vertices
 EX(snStep) void snStep(Signs* S, double x, double z) { areset(); S->step(x, z); }

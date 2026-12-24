@@ -24,10 +24,10 @@ __attribute__((weak)) double p_street(int, double, double, double, double) { ret
 #endif
 PAGE_ASK(double, street, (int what, double a, double b, double c, double d), (what, a, b, c, d))
 
-#define CAR(X) X(s) X(v) X(want) X(brake) X(roll) X(px) X(py) X(pz) X(hx) X(hz) X(at) X(stopFor) X(stopAt) X(path) X(next) X(nx1) X(nx2) X(from) X(jw) X(tow) X(cart0) X(type) X(r) X(g) X(b) \
+#define CAR(X) X(s) X(v) X(want) X(brake) X(roll) X(px) X(py) X(pz) X(hx) X(hz) X(at) X(stopFor) X(stopAt) X(path) X(next) X(nx1) X(nx2) X(from) X(fr1) X(jw) X(tow) X(cart0) X(type) X(r) X(g) X(b) \
   X(loose) X(vx) X(vz) X(yaw) X(w) X(t) X(still) X(home) X(seg) X(segP) X(gx) X(gy) X(gz) X(fx) X(fy) X(fz) X(lod) X(thin) X(halt)
 #define MODEL(X) X(L) X(W) X(tall) X(on) X(only) X(lod0) X(lod1) X(lod2) X(nw) X(h0) X(h1) X(h2) X(h3) X(h4) X(h5) X(t0) X(t1) X(t2) X(t3) X(t4) X(t5) X(w0)
-struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 none; nx1, nx2: those after it, on the new roads: driving.h; thin: 0 to 1, how much smaller it is drawn; halt: how long since it stopped at a sign; at: the frame px.. are of; g, f: where it is drawn, and the way it faces)
+struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 none; nx1, nx2: those after it, fr1: the one before from, on the new roads: driving.h; thin: 0 to 1, how much smaller it is drawn; halt: how long since it stopped at a sign; at: the frame px.. are of; g, f: where it is drawn, and the way it faces)
 struct Model { MODEL(D_) double more[39]; }; // (only: the smallest kind of new road it drives on, ways.h l_class; lod0..: its shapes' numbers; h, t: its two head and tail lamps; w0..: x, y, z, radius, shape a wheel, up to 8)
 static const char TNAMES[] = CAR(S_) "|" MODEL(S_);
 

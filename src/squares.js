@@ -105,6 +105,8 @@ export class Squares {
   progress() { return this.E.squareReady(FIRST); }
   ready() { if (!this.was && this.progress() >= 1) { this.was = true; this.stats.readyMs ??= performance.now() - this.stats.t0; } return !!this.was; }
   readyIn(x0, z0, x1, z1) { return !!this.E.squareInAll(x0, z0, x1, z1); }
+  // where a car can start on the new roads near (x, z): { x, y, z, fx, fz, d }, or null: none in there (kern/ways.h start)
+  startNear(x, z) { const E = this.E; E.areset(); const p = E.aalloc(48) >>> 0; if (!E.wayStart(x, z, p)) return null; const [X, y, Z, fx, fz, d] = new Float64Array(E.memory.buffer, p, 6); return { x: X, y, z: Z, fx, fz, d }; }
   get version() { return new Int32Array(this.E.memory.buffer, this.E.squareMap() >>> 0, 7)[5]; }
   // every square wanted from here in (tools and tests; the game streams them in update)
   async prime(x, y, z) { for (this.was = false; ;) { this.update(x, y, z); this.was = false; if (!this.busy && !this.done.length) break; await new Promise((r) => setTimeout(r, 5)); } this.was = undefined; this.update(x, y, z); return this.held.size; }

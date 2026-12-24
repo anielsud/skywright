@@ -56,7 +56,7 @@ double WAY beside(const Lane& L, int li, double front, int ci, double& u) {
 }
 void WAY leave(int k) {
   Road& r = road[k]; for (int i = 0; i < r.n; i++) { Lane& L = r.L[i]; while (L.nq) retire(L.q[L.nq - 1]); if (L.on) unuse(r.first + i); } auto in = [&](double v) { return v >= r.first && v < r.first + r.room; };
-  for (int c = pool0; c < pool0 + nPool; c++) { Car& q = C[c]; if (in(q.next)) q.next = -2; if (q.next == -2 || in(q.nx1)) q.nx1 = -2; if (q.nx1 == -2 || in(q.nx2)) q.nx2 = -2; if (in(q.from)) q.from = -1; if (in(q.home)) q.home = -1; q.segP = -1; }
+  for (int c = pool0; c < pool0 + nPool; c++) { Car& q = C[c]; if (in(q.next)) q.next = -2; if (q.next == -2 || in(q.nx1)) q.nx1 = -2; if (q.nx1 == -2 || in(q.nx2)) q.nx2 = -2; if (in(q.fr1)) q.fr1 = -1; if (in(q.from)) q.from = -1; if (in(q.home)) q.home = -1; q.segP = -1; }
   int n = 0; for (int i = 0; i < nNear; i++) if (!in(nearL[i])) nearL[n++] = nearL[i]; nNear = n; for (int i = 0; i < r.room; i++) lanes[r.first + i] = 0; hfree(r.mem); r = {};
 }
 // a car off the roads, to be used again
@@ -137,12 +137,14 @@ void WAY stepWay(int li, double DT) {
 void WAY onto(int ci) {
   Car& c = C[ci]; const int li = (int)c.path; Lane& L = *lanes[li]; const int n = way(c, 0); if (n < 0 || lanes[n]->nq >= lanes[n]->cq) { c.s = L.total - .01; c.v = 0; return; }
   if (Lane& N = *lanes[n]; N.nq && C[N.q[0]].s - half(C[N.q[0]]) < half(c) && C[N.q[0]].from != li) { c.s = L.total - .01; c.v = lo(c.v * .5, C[N.q[0]].v); return; } /* (one that came the other way is still there) */
-  const double over = c.s - L.total; quit(li, ci); L.lastOut = ci; L.outRoll = c.roll - over; Lane& N = *lanes[n]; if (!N.nq || !(N.last == N.last)) { N.last = T; N.kin = 0; } if (L.near) nearBy(n); c.s = lo(over, N.total * .99) - c.v * hi(0, T - N.last - N.kin); /* (what the others there have still to be moved on) */ c.from = li; c.next = c.nx1; c.nx1 = c.nx2; c.nx2 = -2; if (!L.transient) c.jw = c.halt = 0; onLine(n, ci);
+  const double over = c.s - L.total; quit(li, ci); L.lastOut = ci; L.outRoll = c.roll - over; Lane& N = *lanes[n]; if (!N.nq || !(N.last == N.last)) { N.last = T; N.kin = 0; } if (L.near) nearBy(n); c.s = lo(over, N.total * .99) - c.v * hi(0, T - N.last - N.kin); /* (what the others there have still to be moved on) */ c.fr1 = c.from; c.from = li; c.next = c.nx1; c.nx1 = c.nx2; c.nx2 = -2; if (!L.transient) c.jw = c.halt = 0; onLine(n, ci);
 }
 void WAY onLine(int li, int ci) { Lane& L = *lanes[li]; int k = L.nq++; for (; k > 0 && C[L.q[k - 1]].s > C[ci].s; k--) L.q[k] = L.q[k - 1]; L.q[k] = ci; C[ci].path = li; use(li); }
 // where a car on a line is: its middle between its axles, the way it points along them
 void WAY poseOn(int li, Car& c, V3& p, V3& d) {
-  const double a = mod(c).L * .3; V3 f, b, u; auto at = [&](double s, V3& o) { const Lane& L = *lanes[li]; if (s < 0 && c.from >= 0 && lanes[(int)c.from]) { const Lane& P = *lanes[(int)c.from]; point((int)c.from, hi(0, P.total + s), o, u, 0, true); } else if (s > L.total && c.next >= 0) point((int)c.next, lo(lanes[(int)c.next]->total, s - L.total), o, u, 0, true); else point(li, clampd(s, 0, L.total), o, u, 0, true); };
+  const double a = mod(c).L * .3; V3 f, b, u; auto at = [&](double s, V3& o) { /* (over as many lines' ends as it reaches: a line can be shorter than a bus) */
+    int k = li; auto is = [&](double v) { return v >= 0 && lanes[(int)v]; }; const double past[3] = {c.next, c.nx1, c.nx2}, back[2] = {c.from, c.fr1};
+    for (int i = 0; i < 3 && s > lanes[k]->total && is(past[i]); i++) { s -= lanes[k]->total; k = (int)past[i]; } for (int i = 0; i < 2 && s < 0 && is(back[i]); i++) { k = (int)back[i]; s += lanes[k]->total; } point(k, clampd(s, 0, lanes[k]->total), o, u, 0, true); };
   at(c.s + a, f); at(c.s - a, b); p = (f + b) * .5; d = f - b; const double l = len(d); if (l > .2) d = d * (1 / l); else { point(li, c.s, p, d, &c, true); }
 }
 
@@ -174,7 +176,7 @@ double WAY weight(int cls) { static const double W[16] = {1.5, 1.4, 1.35, 1.2, 1
 
 // ---- put into another module (the World's was made again): lines told by square and number in it, and back
 void WAY pack(bool in) {
-  for (int k = pool0; k < pool0 + nPool; k++) { Car& c = C[k]; double* f[6] = {&c.path, &c.next, &c.nx1, &c.nx2, &c.from, &c.home}; for (int i = 0; i < 6; i++) { double& v = *f[i]; if (v < 0) continue;
+  for (int k = pool0; k < pool0 + nPool; k++) { Car& c = C[k]; double* f[7] = {&c.path, &c.next, &c.nx1, &c.nx2, &c.from, &c.home, &c.fr1}; for (int i = 0; i < 7; i++) { double& v = *f[i]; if (v < 0) continue;
       if (!in) { const Lane* L = v >= WAY0 && v < WAY0 + nw ? lanes[(int)v] : 0; if (!L) { v = i && i < 4 ? -2 : -1; continue; } const Road& r = road[L->road]; v = ((r.a + 2048.0) * 4096 + r.c + 2048) * 65536 + (v - r.first); }
       else { const double q = fl(v / 65536), a = fl(q / 4096) - 2048, c1 = q - fl(q / 4096) * 4096 - 2048; int at = -1; for (int j = 0; j < nRoad; j++) if (road[j].H && road[j].a == a && road[j].c == c1) at = road[j].first + (int)(v - q * 65536); v = at >= 0 ? at : i && i < 4 ? -2 : -1; } }
     if (in) { c.segP = -1; if (c.loose) continue; const i32 p = (i32)c.path; c.path = -1; if (p >= 0 && lanes[p]->nq < lanes[p]->cq) onLine(p, k); } }

@@ -160,6 +160,15 @@ static int light(const Joint& j, int g, double T, double* left = 0) {
 // People go over an arm once in `every` seconds, together: at signals as its own traffic is held (WAIT s after), elsewhere at a time of the crossing's own. How long ago they last
 // might (0 to every)
 static const double WAIT = 1.2;
+// the nearest place to start from: on a lane that says it has a straight, level stretch of 60 m (F_OPEN), at that stretch's far end -> o: x, y, z, along x, z, how far off
+static bool start(double x, double z, double* o) {
+  const double RUN = 60; double best = 700; for (int q = 0; q < MAP.na * MAP.nc; q++) { const Head* h = (const Head*)MAP.s[q].w; if (!h || hyp2(h->x - x, h->z - z) > best + 283) continue;
+    for (int i = 0; i < h->nl; i++) { const Line& L = h->ln(i); if (!(L.flags & F_OPEN) || L.cls % 10 < 3) continue; const P3* p = h->of<P3>(h->pt) + L.at;
+      for (int a = 0; a + 1 < L.n; a++) { const double ux = p[a + 1].x - p[a].x, uz = p[a + 1].z - p[a].z, ul = hyp2(ux, uz); if (!(ul > 0)) continue; int b = a + 1; for (; b + 1 < L.n; b++) { const double vx = p[b + 1].x - p[a].x, vz = p[b + 1].z - p[a].z, l = hyp2(vx, vz); if (ab(ux * vz - uz * vx) / ul > 40 || ux * vx + uz * vz < .999 * ul * l) break; }
+        const double s = p[b].s - p[a].s; if (s < RUN || ab(p[b].y - p[a].y) > s * 6) continue; const double t = lo(s - 8, RUN + 10) / s, X = h->px(p[a]) + (p[b].x - p[a].x) * t / 100, Z = h->pz(p[a]) + (p[b].z - p[a].z) * t / 100, d = hyp2(X - x, Z - z), l = hyp2(p[b].x - p[a].x, p[b].z - p[a].z); if (d >= best) continue;
+        best = d; o[0] = X; o[1] = h->py(p[a]) + (p[b].y - p[a].y) * t / 100; o[2] = Z; o[3] = (p[b].x - p[a].x) / l; o[4] = (p[b].z - p[a].z) / l; o[5] = d; } } }
+  return best < 700;
+}
 static double every(const Joint& j) { return j.kind == J_SIGNALS ? TURN_S * j.groups : 69; }
 static double since(const Head& h, int walk, double T) {
   const Walk& w = h.wk(walk); const Joint* j = w.joint >= 0 ? &h.jt(w.joint) : 0; const double e = j ? every(*j) : 69; double t; if (j && j->kind == J_SIGNALS && w.leg < j->nleg) t = T + j->off - TURN_S * h.am(j->leg + w.leg).group - GO - AMBER - WAIT; else t = T + ((u32)(h.a * 73856093) ^ (u32)(h.c * 19349663) ^ (u32)(walk * 83492791)) % 6900 / 100.0;

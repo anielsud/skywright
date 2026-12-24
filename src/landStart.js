@@ -46,5 +46,14 @@ export function roadStart(w) {
   if (!best) return null;
   const f = new THREE.Vector3(best.fx, 0, best.fz).normalize(), right = new THREE.Vector3(-f.z, 0, f.x), lane = Math.min(3, best.width / 4);
   const pos = new THREE.Vector3(best.x, 0, best.z).addScaledVector(right, lane);
+  if (w.squares?.here(pos.x, pos.z)) return onLanes(w, pos, f, best.d);
   return { id: 'road', pos, heading: Math.atan2(-f.x, -f.z), lane, at: (slot) => pos.clone().addScaledVector(f, -12 * slot), dist: Math.round(best.d) };
+}
+
+// on the new roads (src/squares.js) the old street's middle is no lane: the nearest lane with a straight, level stretch, as soon as the lanes there are in; till then (the loading
+// screen's up) the old place, which the hand-over asks again (main.js reseat: look())
+function onLanes(w, old, f0, dist) {
+  const S = { id: 'road', pos: old.clone(), heading: Math.atan2(-f0.x, -f0.z), lane: 0, dist: Math.round(dist), found: false }, f = f0.clone();
+  S.look = () => { if (S.found || !w.squares || w.squares.gone) return false; const p = w.squares.startNear(old.x, old.z); if (!p) return false; S.found = true; S.pos.set(p.x, 0, p.z); f.set(p.fx, 0, p.fz); S.heading = Math.atan2(-p.fx, -p.fz); return true; };
+  S.at = (slot) => S.pos.clone().addScaledVector(f, -12 * slot); S.look(); return S;
 }

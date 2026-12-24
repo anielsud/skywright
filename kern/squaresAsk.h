@@ -29,6 +29,8 @@ EX(wayOpen) ways::Head* wayOpen(const u8* b, u32 n, int a, int c) { return ways:
 EX(wayErr) int wayErr() { return ways::err; }
 EX(wayErrAt) const char* wayErrAt() { return ways::errAt ? ways::errAt : ""; }
 EX(wayPut) int wayPut(ways::Head* h) { return ways::put(h); }
+// where a car may start on the new roads, nearest to (x, z): ways.h start
+EX(wayStart) int wayStart(double x, double z, double* o) { return ways::start(x, z, o); }
 EX(wayAt) ways::Head* wayAt(int a, int c) { return ways::at(a, c); }
 // (another number each time some come in or go)
 EX(waysSeen) int waysSeen() { return MAP.wayed; }
