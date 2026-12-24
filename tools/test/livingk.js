@@ -58,7 +58,7 @@ class Ears {
 }
 
 export async function runCase(c, { presets }) {
-  const K = new Check(), out = []; let W = null; if (c.world) { const { worldAt } = await import('./node/world.mjs'); W = (await worldAt(c.world)).world; W.reset(); }
+  const K = new Check(), out = []; let W = null; if (c.world) { const { worldAt, nodeWorld } = await import('./node/world.mjs'), lazy = globalThis.SKY_LAYOUT_LAZY; if (c.what !== 'sounds') W = (await worldAt(c.world)).world; else { globalThis.SKY_LAYOUT_LAZY = false; try { W = (await nodeWorld(c.world, 'low')).world; } finally { if (lazy === undefined) delete globalThis.SKY_LAYOUT_LAZY; else globalThis.SKY_LAYOUT_LAZY = lazy; } } W.reset(); } // (the sounds go all over the place: its roads' chunks, each meshed here as it's asked for, would take minutes)
   const need = await ({ sounds, motors, callouts, race, landing, pad, sight, lamps, dials })[c.what](K, W, presets, c); const missing = Object.entries(need).filter(([k, n]) => !((K.seen[k] || 0) >= n)).map(([k, n]) => `${k} ${K.seen[k] || 0} of ${n}`);
   out.push({ name: `${c.id}: as the JavaScript had it`, ok: !K.bad.length && K.n > 1000, why: K.bad.join('; ') || ` (${K.n} numbers)` });
   out.push({ name: `${c.id}: the script comes by what it is for`, ok: !missing.length, why: missing.length ? `not enough: ${missing.join(', ')}; ${JSON.stringify(K.seen)}` : ` (${JSON.stringify(K.seen)})` });

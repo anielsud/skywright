@@ -14,7 +14,8 @@ const off = (a, b) => { let w = 0; for (let i = 0; i < b.length; i++) { const d 
 async function beside({ place, tier }) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${place} ${tier}: ${name}`, ok: !!good, why: String(why).slice(0, 500) });
   const { weather, asWas, FOG, PLANET } = await import('./ref/sky/weather.js'), { EARTH } = await import('../../src/globe.js'), { WEATHER } = await import('../../src/world.js'), { ROAD_U } = await import('../../src/roadSurface.js');
-  const W = (await nodeWorld(place, tier)).world, R = mulberry32(77), r = (a, b) => a + R() * (b - a), wx = W.wx, day0 = EARTH.day, cam = new THREE.PerspectiveCamera(), vel = new THREE.Vector3(); W.setMoonAge(12); W.fogEnd = 90000;
+  const lazy = globalThis.SKY_LAYOUT_LAZY; let W; globalThis.SKY_LAYOUT_LAZY = false; /* (its roads' chunks, each meshed here as it's asked for, aren't the weather's) */ try { W = (await nodeWorld(place, tier)).world; } finally { if (lazy === undefined) delete globalThis.SKY_LAYOUT_LAZY; else globalThis.SKY_LAYOUT_LAZY = lazy; }
+  const R = mulberry32(77), r = (a, b) => a + R() * (b - a), wx = W.wx, day0 = EARTH.day, cam = new THREE.PerspectiveCamera(), vel = new THREE.Vector3(); W.setMoonAge(12); W.fogEnd = 90000;
   W.bakeShadows = () => {}; /* (the hills' shadows: not the weather's, and slow) */ const O = weather(W, 1234), NAMES = Object.keys(asWas(O)); let worst = 0, by = '', bad = '', n = 0, frames = 0; const saw = new Set(), clock = { t: W.t };
   const read = (k) => { const q = wx.heap, i = wx.at(k, asWas.w[k]); return q.subarray(i, i + asWas.w[k]); }; asWas.w = Object.fromEntries(Object.entries(asWas(O)).map(([k, v]) => [k, v.length]));
   const same = (what) => { n++; const was = asWas(O); for (const k in was) { asWas.w[k] ??= was[k].length; const w = off(read(k), was[k]); if (w > worst) { worst = w; by = k; } if (!(w < 1e-7) && !bad) bad = `${what}: ${k} ${[...read(k)]}, not ${was[k]}`; }
