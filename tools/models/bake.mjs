@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, digest, listen } from './encode.mjs';
 import { tableOf } from './table.mjs';
-import { measured } from './measure.mjs';
+import { capsuleOf, measured } from './measure.mjs';
 listen(); /* (before any part is built: it hears what each material is called) */
 const { MODELS } = await import('./parts/index.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
 
@@ -28,7 +28,7 @@ export function bake() {
   const H = { parts: {}, measures: {}, trees: [], geos: [], mats: [] }, F = filling(H), { put } = F, geoAt = new Map(), matAt = new Map(), treeAt = new Map();
   const once = (map, list, key, v) => { if (!map.has(key)) { map.set(key, list.length); list.push(v); } return map.get(key); };
   for (const [id, build] of Object.entries(MODELS)) {
-    F.start(); H.measures[id] = measured(build(PROBE[0], 0));
+    F.start(); H.measures[id] = { ...measured(build(PROBE[0], 0)), ...capsuleOf(build(PROBE[0], 2)) };
     H.parts[id] = [0, 1, 2].map((detail) => {
       let D; try {
         const [A, B] = PROBE.map((c) => describe(build(c, detail), c, put)), seen = new Map(), nth = (key) => { const n = seen.get(key) || 0; seen.set(key, n + 1); return `${key}#${n}`; }; /* (two alike in one part stay two: each may be changed) */

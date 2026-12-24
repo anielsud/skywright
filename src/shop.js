@@ -90,5 +90,12 @@ export class Shop {
   scorch(V, part) { this.E.vehicleScorch(V, part); }
   hurt(V, part, fittings = true) { const E = this.E; E.areset(); const q = E.vehicleHurt(V, part, fittings ? 1 : 0) >>> 0, b = E.memory.buffer, [G, R, n, runs] = new Uint32Array(b, q, 4), of = (p, k, z) => ({ n: k, z, b: b.slice(p, p + k * z) }); return { G: of(G, n, E.vehicleSizes(3)), R: of(R, runs, E.vehicleSizes(5)) }; }
   mend(V, part) { this.E.vehicleMend(V, part); }
+  // a seat's view (kern/build/views.h). q: { eye, fwd, up, s, clear, box (its cockpit's, or null), all, extra: [{ p, how }], gone: parts not there from it } -> { eye, clear, los, shut, buried, linings: what opened() takes }
+  view(V, q) {
+    const E = this.E, b6 = (b) => (b ? [...b.min.toArray(), ...b.max.toArray()] : [0, 0, 0, 0, 0, 0]), P = Float32Array.from(q.extra.flatMap((x) => x.p)), H = Uint8Array.from(q.extra.flatMap((x) => x.how)); E.areset();
+    const r = E.vehicleView(V, put(E, Float64Array.of(...q.eye.toArray(), ...q.fwd.toArray(), ...q.up.toArray(), q.s, q.clear, ...b6(q.box), ...b6(q.all))), put(E, Int32Array.of(0, q.box ? 1 : 0, H.length, q.gone.length)), put(E, P), put(E, H), put(E, Int32Array.from(q.gone))) >>> 0;
+    const b = E.memory.buffer, d = new Float64Array(b, r, 4), [los, shut, buried, n, lin, ins, nIn] = new Int32Array(b, r + 32, 7), I = (p, k) => new Int32Array(b, p >>> 0, k).slice(), N = I(nIn, n); return { eye: new THREE.Vector3(d[0], d[1], d[2]), clear: d[3], los, shut: !!shut, buried: !!buried, linings: { n, lin: I(lin, n), nIn: N, ins: I(ins, N.reduce((s, k) => s + k, 0)) } };
+  }
+  opened(V, L, on) { const E = this.E; E.areset(); E.vehicleOpened(V, put(E, L.lin), put(E, L.nIn), put(E, L.ins), L.n, on ? 1 : 0); }
   end(V) { this.E.vehicleEnd(V); }
 }

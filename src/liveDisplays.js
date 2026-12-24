@@ -388,11 +388,10 @@ export function uploadRegion(R, src, tex, x, y, w, h, mips = true) {
 export function updateLive(ac, ctx) {
   if (!ctx.cockpit || !ac || ac.dead || !ac.root) return;
   const t0 = performance.now();
-  if (!ac._livePanels) { const P = []; ac.root.traverse((o) => { const lp = o.userData.live; if (lp instanceof LivePanel && !P.includes(lp)) P.push(lp); }); ac._livePanels = P; }
-  const P = ac._livePanels; if (!P.length) return;
+  if (!ac.built?.hasLive) return;
   const dt = Math.min(0.1, Math.max(0, ctx.dt || 0)), S = ac._liveS ||= { ...REST };
   liveStats.rate = ctx.rate ?? 1; // (main.js: lower when the frame budget is tight)
   signals(ac, ctx, S, dt);
-  for (const lp of P) lp.update(S, dt);
-  liveStats.panels = P.length; liveStats.frames++; liveStats.ms += (performance.now() - t0 - liveStats.ms) * 0.05;
+  ac.built.live(S, dt);
+  liveStats.panels = 1; liveStats.frames++; liveStats.ms += (performance.now() - t0 - liveStats.ms) * 0.05;
 }

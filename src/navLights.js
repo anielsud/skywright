@@ -52,18 +52,6 @@ export function beamGeometry() { // unit cone along +z: apex at the origin, 1 lo
 }
 
 // ---------------- where the lamps go ----------------
-const _m = new THREE.Matrix4(), _p = new THREE.Vector3();
-// Sampled vertex positions (root space) of the meshes under obj: skips glass, prop discs and the lamps themselves.
-function points(obj, inv, out, tag) {
-  obj.updateMatrixWorld(true);
-  obj.traverse((o) => {
-    if (!o.isMesh || !o.visible || o.userData.isDisc || o.userData.planeLight || o.material?.transparent) return;
-    const a = o.geometry?.attributes?.position; if (!a) return;
-    _m.multiplyMatrices(inv, o.matrixWorld);
-    const step = Math.max(1, Math.floor(a.count / 3000));
-    for (let i = 0; i < a.count; i += step) { _p.fromBufferAttribute(a, i).applyMatrix4(_m); out.push(_p.x, _p.y, _p.z, tag); }
-  });
-}
 // pts: flat [x, y, z, tag, ...]. Returns the stats of the points passing filter f.
 function scan(pts, f) {
   const r = { n: 0, min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9], sum: [0, 0, 0], at: { min: [], max: [] } };
@@ -82,17 +70,16 @@ function scan(pts, f) {
 
 // Lamps for a vehicle built from parts. parts: [{ obj, d (the PARTS def), i (part index) }], all under root.
 // kind: 'plane' | 'heli' | 'car' | 'bike' (default: guessed from the parts). Returns [{ mode, pos, dir, color, size, power, part }].
-export function lightLayout(root, parts, kind) {
-  root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const wing = [], body = [], all = [], eng = [];
+export function lightLayout(built, parts, kind) {
+  const wing = [], body = [], all = [], eng = [], to = new Map(); // (each kind's points: flat [x, y, z, part])
   for (const p of parts) {
-    const c = p.d?.cat;
-    if (c === 'wing') points(p.obj, inv, wing, p.i);
-    if (c === 'fuselage' || c === 'cockpit') points(p.obj, inv, body, p.i);
-    if (c === 'wing' || c === 'tail' || c === 'fuselage' || c === 'cockpit' || (c === 'extra' && !p.d.light) || (c === 'bike' && !p.d.gear && !p.d.engine)) points(p.obj, inv, all, p.i); // (bike frames: a bike's lamps)
-    else if (c === 'engine') points(p.obj, inv, eng, p.i);
+    const c = p.d?.cat, L = []; if (c === 'wing') L.push(wing); if (c === 'fuselage' || c === 'cockpit') L.push(body);
+    if (c === 'wing' || c === 'tail' || c === 'fuselage' || c === 'cockpit' || (c === 'extra' && !p.d.light) || (c === 'bike' && !p.d.gear && !p.d.engine)) L.push(all); // (bike frames: a bike's lamps)
+    else if (c === 'engine') L.push(eng);
+    if (L.length) to.set(p.i, L);
   }
+  const S = built.shop.soup(built.V), step = Math.max(1, Math.floor(S.n / 40000)); // (its triangles' corners, but no glass)
+  for (let t = 0; t < S.n; t += step) { if (S.how[t] & 2) continue; const k = built.parts[S.node[t]], L = to.get(k); if (L) for (let e = t * 9; e < t * 9 + 9; e += 3) for (const a of L) a.push(S.p[e], S.p[e + 1], S.p[e + 2], k); }
   if (!all.length) return [];
   kind = kind || (parts.some((p) => p.d?.engine?.type === 'rotor') ? 'heli' : parts.some((p) => p.d?.engine?.type === 'drive') && !wing.length ? 'car' : 'plane');
   const A = scan(all, () => true), out = [];
@@ -240,9 +227,9 @@ export class NavLights {
 // ---------------- hooks ----------------
 // The lamps for an Aircraft (the player's, or another player's). spot: give it a real landing light (night flights).
 export function aircraftLights(ac, { spot = false, phase = 0 } = {}) {
-  const parts = ac.parts.map((p) => ({ obj: p.obj, d: p.d, i: p.i }));
+  const parts = ac.parts;
   const kind = ac.isHeli ? 'heli' : ac.isBike ? 'bike' : ac.isCar && !parts.some((p) => p.d.cat === 'wing') ? 'car' : 'plane';
-  const lights = lightLayout(ac.root, parts, kind);
+  const lights = ac.built ? lightLayout(ac.built, parts, kind) : [];
   // (low lamps light the ground close by: a car's headlights and a helicopter's searchlight are much weaker than an airliner's)
   const nl = new NavLights(ac.root, lights, { phase, spot, spotPower: kind === 'car' || kind === 'bike' ? 900 : kind === 'heli' ? 1500 : 12000 });
   nl.ac = ac; nl.kind = kind; nl.aglT = 0; nl.agl = 0; nl.byI = new Map(ac.parts.map((p) => [p.i, p]));

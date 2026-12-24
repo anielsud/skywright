@@ -35,3 +35,5 @@ export function measured(obj) {
   if (Math.abs(vol) > 1e-4) { const cc = cen.divideScalar(vol); if (box.clone().expandByScalar(0.01).containsPoint(cc)) centroid = cc; }
   return { box: [box.min.toArray(), box.max.toArray()], centroid: centroid.toArray(), hull: hull.map((h) => h.toArray()), surfaces: obj.userData.surfaces || [] };
 }
+// a round body its crew ride inside (src/capsule.js), if it's one: its profile and its first seat (its model at full detail)
+export function capsuleOf({ userData: u }) { return u.capsuleSeat && u.body?.prof && (u.body.sx ?? 1) === 1 && (u.body.sy ?? 1) === 1 ? { capsule: { prof: u.body.prof, seat: u.capsuleSeat } } : null; }

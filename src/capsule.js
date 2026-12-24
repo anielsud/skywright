@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { V, pipe, Bag, seatGeo, clipGeometry } from './partDetail.js';
 import { named } from './named.js';
+import { measuresOf } from './partModels.js';
 
 // radius of a profile ([[z, r], ...], nose first) at z
 export function profileR(prof, z) {
@@ -102,27 +103,26 @@ const glassIn = named('capsule.glassIn', () => new THREE.MeshPhysicalMaterial({ 
 // a first-person interior in its place. ac: the Aircraft. Returns null when there is no round crewed body.
 export class CapsuleView {
   static for(ac) { // (made by stations.js for the capsule's seat: a build may have canopies as well)
-    const p = ac.parts.find((q) => { const u = q.obj?.userData; return u?.body?.prof && (u.body.sx ?? 1) === 1 && (u.body.sy ?? 1) === 1 && u.capsuleSeat; });
+    const p = ac.parts.find((q) => measuresOf(q.p.id).capsule);
     return p ? new CapsuleView(ac, p) : null;
   }
   constructor(ac, part) {
     this.ac = ac; this.part = part;
-    const u = part.obj.userData, prof = u.body.prof, L = (this.L = capsuleLayout(prof, u.capsuleSeat));
+    const { prof, seat } = measuresOf(part.p.id).capsule, L = (this.L = capsuleLayout(prof, seat));
     this.root = buildInterior(prof, L); this.root.visible = false;
     part.m.decompose(this.root.position, this.root.quaternion, this.root.scale);
     ac.root.add(this.root);
     ac.capsuleEye = L.eye.clone().applyMatrix4(part.m); // the cockpit camera sits here (cameras.js)
     // parts tucked away inside the cabin (the stock Rocket's RCS block) would float in the middle of it: hidden too
     const inv = part.m.clone().invert(), c = new THREE.Vector3();
-    this.inside = ac.parts.filter((q) => { if (q === part || !q.obj) return false; c.copy(q.center).applyMatrix4(inv); return c.z > L.zNose && c.z < L.zAft && Math.hypot(c.x, c.y) < profileR(prof, c.z) - 0.05; });
+    this.inside = ac.parts.filter((q) => { if (q === part) return false; c.copy(q.center).applyMatrix4(inv); return c.z > L.zNose && c.z < L.zAft && Math.hypot(c.x, c.y) < profileR(prof, c.z) - 0.05; });
     this.on = false;
   }
   set(on) {
     const alive = this.part.alive;
     if (!alive) { this.ac.capsuleEye = null; on = false; }
     if (on === this.on) return; this.on = on;
-    this.root.visible = on; this.part.obj.visible = !on;
-    for (const q of this.inside) if (q.obj) q.obj.visible = !on;
+    this.root.visible = on; for (const q of [this.part, ...this.inside]) this.ac.built.show(q.i, !on);
   }
 }
 

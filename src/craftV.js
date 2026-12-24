@@ -3,7 +3,7 @@
 // its tree by that node's number (who sits there, a lamp, a flame).
 import { block, field, nth } from './flightK.js';
 
-const ROW = 40, MAT = 16, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)
+const ROW = 40, MAT = 28, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)
 const spent = new FinalizationRegistry(({ E, C, m }) => { E.craftEnd(C); E.hfree(m); });
 // a row a part of the design: where its numbers are in the flight's block (motion.h Flown), and each strip's deflection's place
 function flown(ac, n) {

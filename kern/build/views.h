@@ -1,0 +1,66 @@
+// A seat's view: where its eye settles, clear of all that was really built round it, and what is in the way of its windows. What's not the vehicle's own (the other people
+// aboard, a capsule's cabin) the page gives as triangles.
+//  - a dark lining that covers the glass from inside is found (it's there so that a cabin looks solid from outside); from that seat the skin is drawn from inside instead
+//  - the eye is pushed clear of what's near it, then raised, like a seat adjusted up, until it's out of anything solid and sees forward over the panel
+#pragma once
+namespace build {
+enum : u8 { S_BODY = 64 }; // (somebody aboard: in the way, but nothing to be shut in by)
+struct Tri { V3 a, b, c; float l[3], h[3]; u8 kind, glass, flip; i32 node; }; // (kind: 0 not looked at, 1 seen from both sides, 2 from its front)
+struct Views {
+  Tri* T; int n;
+  static double met(const Tri& t, V3 o, V3 d) { const V3 e = t.b - t.a, f = t.c - t.a, p = cross(d, f); const double det = dot(e, p); if (ab(det) < 1e-12) return -1; const double k = 1 / det; const V3 s = o - t.a; const double u = dot(s, p) * k; if (u < 0 || u > 1) return -1; const V3 q = cross(s, e); const double w = dot(d, q) * k; return w < 0 || u + w > 1 ? -1 : dot(f, q) * k; }
+  static bool off(const Tri& t, V3 e, double r) { return e.x < t.l[0] - r || e.x > t.h[0] + r || e.y < t.l[1] - r || e.y > t.h[1] + r || e.z < t.l[2] - r || e.z > t.h[2] + r; }
+  // whether a ray could meet it nearer than r (its box)
+  static bool past(const Tri& t, V3 o, V3 v, double r) { const double O[3] = {o.x, o.y, o.z}, I[3] = {v.x, v.y, v.z}; double t0 = 0, t1 = r; for (int c = 0; c < 3; c++) { double a = (t.l[c] - O[c]) * I[c], b = (t.h[c] - O[c]) * I[c]; if (a > b) { const double x = a; a = b; b = x; } t0 = hi(t0, a - 1e-6); t1 = lo(t1, b + 1e-6); } return t0 > t1; }
+  static V3 over(V3 d) { const auto f = [](double x) { return 1 / (ab(x) < 1e-12 ? (x < 0 ? -1e-12 : 1e-12) : x); }; return {f(d.x), f(d.y), f(d.z)}; }
+  static V3 nearestOn(const Tri& t, V3 p) {
+    const V3 u = t.b - t.a, v = t.c - t.a, w = p - t.a; const double d1 = dot(u, w), d2 = dot(v, w); if (d1 <= 0 && d2 <= 0) return t.a; const V3 q = p - t.b; const double d3 = dot(u, q), d4 = dot(v, q); if (d3 >= 0 && d4 <= d3) return t.b;
+    const double vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) return t.a + u * (d1 / (d1 - d3)); const V3 r = p - t.c; const double d5 = dot(u, r), d6 = dot(v, r); if (d6 >= 0 && d5 <= d6) return t.c;
+    const double vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) return t.a + v * (d2 / (d2 - d6)); const double va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return t.b + (t.c - t.b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    const double k = 1 / (va + vb + vc); return t.a + u * (vb * k) + v * (vc * k);
+  }
+  double closest(V3 e) const { double best = 1e30; for (int i = 0; i < n; i++) { if (off(T[i], e, best)) continue; const double d = len(nearestOn(T[i], e) - e); if (d < best) best = d; } return best; } // (a flat triangle's is no number: never the closest)
+  // ahead: the middle and four ways a few degrees off it. Clear: the first thing met is glass with no skin right behind it, or nothing solid within `reach`
+  int ahead(V3 e, V3 fwd, V3 up, double reach) const { const V3 right = unit(cross(fwd, up)); static const double R[5][2] = {{0, 0}, {0, -0.07}, {0.14, 0}, {-0.14, 0}, {0, 0.07}}; int clear = 0; for (auto& r : R) { const V3 d = unit(turn(right, r[1], turn(up, r[0], fwd))), v = over(d); double g = 1e30, s = 1e30;
+      for (int i = 0; i < n; i++) { double& b = T[i].glass ? g : s; if (past(T[i], e, v, b)) continue; const double t = met(T[i], e, d); if (t > 1e-5 && t < b) b = t; } if (g < s ? s - g > 0.1 * reach / 1.2 || g > reach : s > reach) clear++; } return clear; }
+  // inside something solid: nearly every way (10 of 14) what's met first is the back of a surface that's drawn from its front only, so nothing would be drawn there at all
+  bool shut(V3 e) const { static const double D[14][3] = {{1, 0.013, 0.007}, {-1, 0.011, -0.009}, {0.012, 1, 0.008}, {-0.01, -1, 0.013}, {0.009, 0.012, 1}, {-0.011, 0.007, -1}, {0.58, 0.57, 0.59}, {-0.57, 0.58, 0.58}, {0.59, -0.57, 0.57}, {-0.58, -0.58, 0.57}, {0.57, 0.58, -0.59}, {-0.58, 0.57, -0.58}, {0.58, -0.59, -0.57}, {-0.57, -0.58, -0.59}}; int backs = 0;
+    for (int q = 0; q < 14; q++) { const V3 d = unit(V3{D[q][0], D[q][1], D[q][2]}), v = over(d); double best = 1e30; bool back = false;
+      for (int i = 0; i < n; i++) { const Tri& t = T[i]; if (!t.kind || past(t, e, v, best + 1e-3)) continue; const double k = met(t, e, d); if (k <= 1e-5 || k > best + 1e-3) continue; const bool b = t.kind == 2 && (dot(cross(t.b - t.a, t.c - t.a), d) > 0) != (t.flip != 0); if (k < best - 1e-3) { best = k; back = b; } else { best = lo(best, k); back = back && b; } }
+      if (back) backs++; if (backs >= 10) return true; if (backs + 13 - q < 10) return false; } return false; }
+  V3 clearOf(V3 e, double c) const { for (int it = 0; it < 16; it++) { V3 push = {0, 0, 0}; int m = 0; for (int i = 0; i < n; i++) { const Tri& t = T[i]; if (off(t, e, c)) continue; const V3 q = nearestOn(t, e); const double d = len(e - q); if (!(d < c)) continue; V3 away; if (d > 1e-5) away = (e - q) * (1 / d); else { const V3 N = unit(cross(t.c - t.b, t.a - t.b)); away = dot(e - t.a, N) >= 0 ? N : N * -1; } push = push + away * (c - d); m++; }
+      if (!m) break; const double l = len(push); if (l > c) push = push * (c / l); e = e + push * 0.7; } return e; }
+  static V3 turn(V3 a, double t, V3 v) { const double c = fcos(t), s = fsin(t); return v * c + cross(a, v) * s + a * (dot(a, v) * (1 - c)); }
+};
+struct ViewAsk { double eye[3], fwd[3], up[3], s, clear, box[6], all[6]; i32 part, boxed, hide, nExtra; const float* extra; const u8* how; const i32* hidden; i32 nHidden; }; // (box: round its cockpit; all: round the vehicle; hidden: parts not there while it's looked from)
+struct ViewGot { double eye[3], clear; i32 los, shut, buried, nLin; const i32* lin; const i32* in; const i32* nIn; }; // (lin: linings over its glass; for each nIn of `in`, the skins round the seat to be seen from inside instead)
+static ViewGot* viewOf(const Vehicle& V, const ViewAsk& Q) {
+  ViewGot* o = azero<ViewGot>(1); const V3 eye = {Q.eye[0], Q.eye[1], Q.eye[2]}, fwd = {Q.fwd[0], Q.fwd[1], Q.fwd[2]}, up = {Q.up[0], Q.up[1], Q.up[2]}; const double s = Q.s, R = 4 * hi(1, s); const Soup& S = *soup(V, Q.eye, R);
+  Views G; G.T = anew<Tri>(S.n + Q.nExtra + 1); G.n = 0; u8* lines = azero<u8>(V.N.n + 1); const auto add = [&](const float* p, u8 how, i32 node) { Tri& t = G.T[G.n]; t.a = {p[0], p[1], p[2]}; t.b = {p[3], p[4], p[5]}; t.c = {p[6], p[7], p[8]}; for (int c = 0; c < 3; c++) { t.l[c] = lo(p[c], lo(p[3 + c], p[6 + c])); t.h[c] = hi(p[c], hi(p[3 + c], p[6 + c])); if (t.h[c] < Q.eye[c] - R || t.l[c] > Q.eye[c] + R) return; }
+    t.glass = (how & S_GLASS) != 0; t.flip = (how & S_FLIPPED) != 0; t.kind = how & S_GLASS || how & S_BODY ? 0 : how & (S_BACK | S_BOTH) ? 1 : 2; t.node = node; if (node >= 0 && !t.glass && how & S_BACK) lines[node] = 1; G.n++; };
+  for (int i = 0; i < S.n; i++) { bool no = false; for (int k = 0; k < Q.nHidden; k++) no |= V.N.p[S.node[i]].part == Q.hidden[k]; if (!no) add(S.p + i * 9, S.how[i], S.node[i]); } for (int i = 0; i < Q.nExtra; i++) add(Q.extra + i * 9, Q.how[i], -1);
+  // the linings over its glass: through each pane, its middle and its corners a little in, something within a hand's width of the glass
+  Vec<i32> lin; u8* over = azero<u8>(V.N.n + 1); { Vec<i32> L; for (int i = 0; i < G.n; i++) if (G.T[i].node >= 0 && lines[G.T[i].node]) L.push(i);
+    if (L.n) for (int i = 0; i < G.n; i++) { const Tri& g = G.T[i]; if (!g.glass) continue; const V3 c = (g.a + g.b + g.c) * (1.0 / 3), P[4] = {c, c + (g.a - c) * 0.85, c + (g.b - c) * 0.85, c + (g.c - c) * 0.85}; float l[3], h[3]; for (int k = 0; k < 3; k++) { l[k] = g.l[k] - (float)(0.3 * s); h[k] = g.h[k] + (float)(0.3 * s); }
+      for (int j = 0; j < L.n; j++) { const Tri& t = G.T[L[j]]; if (over[t.node] || t.l[0] > h[0] || t.h[0] < l[0] || t.l[1] > h[1] || t.h[1] < l[1] || t.l[2] > h[2] || t.h[2] < l[2]) continue; for (const V3& p : P) { const double d = len(p - eye); if (d < 1e-3) continue; const double k = Views::met(t, eye, (p - eye) * (1 / d)); if (k >= d - 0.3 * s && k <= d + 0.3 * s) { over[t.node] = 1; lin.push(t.node); break; } } } } }
+  Vec<i32> in, nIn; u8* lined = azero<u8>(V.N.n + 1); for (int k = 0; k < lin.n; k++) { const int part = V.N.p[lin[k]].part, m0 = in.n; solids(V, [&](int i, const Shp& sh, u8 h) { if (V.N.p[i].part != part || i == lin[k] || h & (S_CLEAR | S_BACK | S_BOTH)) return; V3 l, g; ends(V.N.p[i], sh, l, g); if (eye.x < l.x || eye.x > g.x || eye.y < l.y || eye.y > g.y || eye.z < l.z || eye.z > g.z) return; in.push(i); lined[i] = 1; }); nIn.push(in.n - m0); } // (a shell round the seat)
+  if (lin.n) { int m = 0; for (int i = 0; i < G.n; i++) { const Tri& t = G.T[i]; if (t.node >= 0 && over[t.node]) continue; G.T[m] = t; if (t.node >= 0 && lined[t.node] && t.kind == 2) G.T[m].kind = 1; m++; } G.n = m; }
+  o->nLin = lin.n; o->lin = lin.p; o->in = in.p; o->nIn = nIn.p;
+  // where the eye settles
+  const double c = Q.clear, reach = 1.2 * s; const auto within = [&](V3 e) { return !Q.boxed || (e.x >= Q.box[0] && e.x <= Q.box[3] && e.y >= Q.box[1] && e.y <= Q.box[4] && e.z >= Q.box[2] && e.z <= Q.box[5]); };
+  const auto highest = [&](const double* b, double least) { double t = least; for (int k = 0; k < 8; k++) t = hi(t, dot(V3{b[k & 1 ? 3 : 0], b[k & 2 ? 4 : 1], b[k & 4 ? 5 : 2]} - eye, up)); return t; };
+  struct Seat { V3 e; double h, clear; int los; bool shut, any; } best = {}; const auto score = [&](const Seat& q) { return (q.shut ? 0 : 100) + (q.los < 3 ? q.los : 3) * 10 + lo(q.clear, c) / c; };
+  const double top = lo(Q.boxed ? hi(0.16 * s, highest(Q.box, -1e30) - c) : 0.16 * s, 1.2 * s);
+  { double h = 0; for (int k = 0; h <= top + 1e-6 && k < 30; h += 0.03 * s, k++) { const V3 e = G.clearOf(eye + up * h, c); if (!within(e)) continue; const Seat q = {e, h, G.closest(e), G.ahead(e, fwd, up, reach), G.shut(e), true}; if (!best.any || score(q) > score(best)) best = q; if (!q.shut && q.los >= 3 && q.clear >= c * 0.9) break; } } // (the lowest good seat: a window post may hide a ray or two)
+  // a canopy sunk into a body leaves only a thin band of glass over the sill: up into that, closer to the glass than usual; of the seats there that see out, the roomiest
+  if (Q.boxed && best.any && (best.shut || best.los < 3)) { const double c2 = lo(c, hi(0.04, 0.5 * c)), top2 = lo(hi(0, highest(Q.box, -1e30) - c2), 1.2 * s), step = hi(0.01 * s, top2 / 60); Seat snug = {}; for (double h = 0; h <= top2 + 1e-6; h += step) { const V3 e = G.clearOf(eye + up * h, c2); if (!within(e)) continue; const int los = G.ahead(e, fwd, up, reach); if (los < 3) continue; const double d = G.closest(e); if (d < c2 * 0.9 || (snug.any && d <= snug.clear) || G.shut(e)) continue; snug = {e, h, d, los, false, true}; } if (snug.any) best = snug; }
+  // one so deep in it that no seat inside sees out: the head comes up out of it, as far as the vehicle's top
+  if (best.any && (best.shut || best.los < 3)) { const double roof = hi(top + 0.3 * s, highest(Q.all, -1e30) + c), step = hi(0.03 * s, (roof - top) / 40); for (double h = top + step; h <= roof + 1e-6; h += step) { const V3 e = G.clearOf(eye + up * h, c); if (G.shut(e)) continue; const int los = G.ahead(e, fwd, up, reach); const double d = G.closest(e); if (los >= 3 && d >= c * 0.6) { best = {e, h, d, los, false, true}; o->buried = 1; break; } } }
+  const V3 e = best.any ? best.e : eye; o->eye[0] = e.x; o->eye[1] = e.y; o->eye[2] = e.z; o->los = best.any ? best.los : -1; o->shut = best.any && best.shut; o->clear = G.closest(e); return o;
+}
+}
+EX(vehicleView) const build::ViewGot* vehicleView(const build::Vehicle* V, const double* d, const i32* n, const float* extra, const u8* how, const i32* hidden) { using namespace build; ViewAsk Q; memset(&Q, 0, sizeof Q); memcpy(Q.eye, d, 23 * 8); Q.part = n[0]; Q.boxed = n[1]; Q.nExtra = n[2]; Q.nHidden = n[3]; Q.extra = extra; Q.how = how; Q.hidden = hidden; return viewOf(*V, Q); }
+// a seat's linings out of sight and the skins round it seen from inside, in the linings' paint, or all as it was: V as vehicleView had it (lin: node; its nIn of `in`). The part is drawn again after (vehicleHurt)
+EX(vehicleOpened) void vehicleOpened(build::Vehicle* V, const i32* lin, const i32* nIn, const i32* in, int n, int on) {
+  using namespace build; for (int k = 0; k < n; k++) { Nod& L = V->N.p[lin[k]]; L.how = on ? L.how & ~SEEN : L.how | SEEN; const int paint = L.paint; for (int e = 0; e < nIn[k]; e++) { const int i = *in++; int at = -1; for (int q = V->N.n - 1; q > i && at < 0; q--) if (V->N.p[q].up == i && V->N.p[q].paint == paint && V->N.p[q].shape == V->N.p[i].shape) at = q;
+      if (at < 0) { if (!on) continue; Nod c = V->N.p[i]; memset(c.p, 0, 24); memset(c.q, 0, 32); c.q[3] = 1; c.s[0] = c.s[1] = c.s[2] = 1; c.up = i; c.paint = paint; c.nsays = 0; c.order = 0; at = V->N.n; V->N.add() = c; } Nod& a = V->N.p[at]; a.shape = V->N.p[i].shape; a.how = on ? a.how | SEEN : a.how & ~SEEN; } } }

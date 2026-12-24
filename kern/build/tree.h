@@ -60,6 +60,7 @@ EX(vehiclePart) int vehiclePart(Vehicle* V, int word, int detail, int colour, co
 #include "build/drawn.h"
 #include "build/motion.h"
 #include "build/solid.h"
+#include "build/views.h"
 EX(vehicleCount) int vehicleCount(const Vehicle* V, int what) { return what ? V->N.n : V->P.n; }
 EX(vehicleSee) const void* vehicleSee(Vehicle* V, int what, i32* n) { switch (what) { case 0: *n = V->N.n; return V->N.p; case 1: *n = V->S.n; return V->S.p; case 3: *n = V->G.n; return V->G.p; case 4: *n = V->W.n; return V->W.p; case 5: *n = V->E.n; return V->E.p; case 6: *n = V->O.n; return V->O.p; default: *n = V->P.n; return V->P.p; } }
 EX(vehicleSizes) int vehicleSizes(int what) { return what == 0 ? sizeof(Nod) : what == 1 ? sizeof(Shp) : what == 3 ? sizeof(Lot) : what == 4 ? sizeof(Row) : what == 5 ? sizeof(Run) : what == 6 ? sizeof(Solo) : sizeof(Prt); }
