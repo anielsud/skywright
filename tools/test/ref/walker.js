@@ -15,7 +15,7 @@
 // vehicle's own level and out of any building or tree. None: no getting out there. Getting in (reach): within
 // WALK.reach of the vehicle's parts.
 import * as THREE from 'three';
-import { buildCrew, BONES } from '../../../src/crew.js';
+import { buildCrew, BONES } from './people.js';
 import { Ragdoll } from './ragdoll.js';
 import { groundUnder } from '../../../src/collide.js';
 

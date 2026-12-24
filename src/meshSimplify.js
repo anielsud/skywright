@@ -1,5 +1,5 @@
 // A mesh's geometry simplified until its surface would move by up to `err` metres (meshoptimizer's edge collapse,
-// normals weighed in so creases keep their shape), the same way crewLod.js thins a crew figure (#458). Its vertices
+// normals weighed in so creases keep their shape), the same way kern/folk thins a crew figure (#458). Its vertices
 // are kept (welded first when it has no index: mergeVertices joins only vertices alike in every attribute, so uv
 // and normal seams stay seams); only the index is new, every attribute is the source's.
 import * as THREE from 'three';

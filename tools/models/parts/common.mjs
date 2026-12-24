@@ -72,7 +72,7 @@ export function tubeOfSections(z0, z1, sec) { const secs = new Float64Array(3 * 
 export const fighterGlassR = (z) => { if (z <= _fgc[0].x || z >= _fgc.at(-1).x) return 0; for (let i = 1; i < _fgc.length; i++) if (_fgc[i].x >= z) { const a = _fgc[i - 1], b = _fgc[i]; return Math.max(0, a.y + (b.y - a.y) * ((z - a.x) / (b.x - a.x || 1))); } return 0; };
 
 // A seat may declare what's round it (seat.obstacles, in part coordinates like the seat itself), and the posture solve
-// keeps the body clear of it (kern/crew.h):
+// keeps the body clear of it (kern/folk/rig.h):
 //   { plane: [nx, ny, nz], at: [x, y, z] }   the body stays on the side the normal points to (a floor, a wall)
 //   { box: [cx, cy, cz], size: [sx, sy, sz], rot?: [rx, ry, rz] }   a solid box (a panel, a console; rot: Euler XYZ)
 //   { capsule: [[ax, ay, az], [bx, by, bz]], r }   a solid rod (a column, a frame tube)

@@ -5,7 +5,6 @@ import { ORIG, floatsOf } from '../../src/threeFast.js';
 import { Bundle } from '../../src/bundle.js';
 import { shapeOf } from '../../src/gather.js';
 import { objects } from './objects.js';
-import { Aircraft, REALISM } from '../../src/aircraft.js';
 export const nodeSuite = { files: ['src/threeFast.js', 'src/bundle.js', 'vendor/three.module.min.js', 'tools/test/threefast.js'] };
 export function cases({ presets }) { return [{ id: 'odd shapes' }, ...['Kestrel'].filter((n) => presets.some((p) => p.name === n)).map((id) => ({ id, cost: 2 }))]; }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (v !== v && b[i] !== b[i]));
@@ -14,7 +13,7 @@ export function runCase(c, { presets }) {
   if (c.id === 'odd shapes') {
     const g = (p, ix) => { const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); if (ix) G.setIndex(ix); return G; };
     L.push(g([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 1, 0, 1, 2]), g([]), g([1, 1, 1, 1, 1, 1, 1, 1, 1]), g([0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 9, 9], [0, 1, 2]), new THREE.TorusKnotGeometry(3, 1, 60, 9), new THREE.SphereGeometry(2).toNonIndexed());
-  } else { const d = presets.find((q) => q.name === c.id), { root } = objects(d), ac = new Aircraft(structuredClone(d), REALISM.pilot); for (const q of ac.built.crew) root.add(q.root); root.updateMatrixWorld(true); let posed = 0; root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) L.push(o.geometry); if (!o.isSkinnedMesh) return; posed++; o.boundingBox = null; o.computeBoundingBox(); const b = o.boundingBox.clone(); ORIG.skinBox.call(o); if (!o.boundingBox.equals(b)) bad.push('a posed figure\'s box'); }); if (!posed) bad.push('no figure'); }
+  } else { const d = presets.find((q) => q.name === c.id), { root } = objects(d); root.updateMatrixWorld(true); root.traverse((o) => { if (o.isMesh) L.push(o.geometry); }); }
   if (c.id === 'odd shapes') { /* (every kind of attribute, read a number at a time and all at once) */
     for (const T of [Float32Array, Uint8Array, Uint8ClampedArray, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array]) for (const nm of [false, true]) for (const il of [false, true]) for (const k of [2, 3, 4]) {
       if (nm && T === Uint8ClampedArray) continue; /* (three has no such) */

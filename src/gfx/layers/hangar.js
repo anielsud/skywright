@@ -181,7 +181,7 @@ export function floorHour(E) {
 const IDENTITY = new THREE.Matrix4().elements;
 function castShadow(H, F, k) { /* (k: 0 the sun's, 1 the key's) */
   const F_ = F.light; F_.begin(k);
-  if (H.built) { const { n, p } = H.built.shape(); if (n) F_.cast(k, p, undefined, IDENTITY); for (const q of H.built.aboard?.shapes() || []) F_.cast(k, q.p, q.index, IDENTITY); }
+  if (H.built) { const { n, p } = H.built.shape(); if (n) F_.cast(k, p, undefined, IDENTITY); for (const q of H.built.aboard?.shapes() || []) F_.cast(k, q.p, undefined, IDENTITY); }
   H.stand?.updateMatrixWorld(true); H.stand?.traverse((o) => { if (o.isMesh && o.geometry?.attributes.position && shown(o)) { const P = o.geometry.attributes.position; F_.cast(k, floatsOf(P, 3, P.count), o.geometry.index?.array, o.matrixWorld.elements); } });
   F_.end(k, k ? 2 : 1, k ? HANGAR_LOOK.keyShadow : HANGAR_LOOK.vehShadow);
 }

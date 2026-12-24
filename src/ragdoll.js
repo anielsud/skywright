@@ -11,23 +11,23 @@
 //
 // Getting up: once the points have been still for a moment it lies there, then the figure is stood up where its pelvis
 // is, facing along the line from its pelvis to its head (people stand up that way), blending from how it lay to standing.
-// Everything is in world space except the bones, which are in the figure's own (rig) space: figure.matrixWorld between.
+// Everything is in world space except the bones, which are in the figure's own (rig) space: its root's matrixWorld between.
 import { DollK } from './peopleK.js';
 
 export class Ragdoll {
-  // fig: a crew figure on foot (buildCrew stand); R: its crewRig. hit: { v (the vehicle's velocity at the hit, world),
+  // who: someone on foot (crew.js Crew.of stand). hit: { v (the vehicle's velocity at the hit, world),
   // y (the height of the hit, world), hop (m/s up) }; ac: the vehicle (kept out of it), env / world as the walker's
-  constructor(fig, R, hit, { ac = null, env, world = null } = {}) { this.fig = fig; this.R = R; this.ac = ac; this.env = env; this.world = world; this.K = new DollK(fig, R.rig, hit, env); }
+  constructor(who, hit, { ac = null, env, world = null } = {}) { this.who = who; this.ac = ac; this.env = env; this.world = world; this.K = new DollK(who, hit, env); }
   // one frame: physics while it tumbles, then lying, then getting up. Returns false once it's standing again.
   update(dt) {
     if (this.state === 'done') return false; const q = this.K.step(dt, this.env, this.world, this.ac);
     if (q === 2) this.beginRise(); else if (q) this.draw(); return q !== 3;
   }
-  draw() { this.K.bones(); this.R.setBones(this.R.rig.p, this.R.rig.q); }
+  draw() { this.K.bones(); }
   // stand up where the pelvis lies; blend from lying to crouched (the sitting pose with no seat) to standing
   beginRise() {
-    const root = this.fig.parent, [x, y, z, heading] = this.K.rise(root.rotation.y, this.env); root.position.set(x, y, z); root.rotation.set(0, heading, 0);
-    this.R.walk({ phase: 0, speed: 0, sit: 1 }); this.K.pose(1); this.R.walk({ phase: 0, speed: 0 }); this.K.pose(2);
+    const root = this.who.root.parent, [x, y, z, heading] = this.K.rise(root.rotation.y, this.env); root.position.set(x, y, z); root.rotation.set(0, heading, 0);
+    this.who.walk({ phase: 0, speed: 0, sit: 1 }); this.K.pose(1); this.who.walk({ phase: 0, speed: 0 }); this.K.pose(2);
   }
   get state() { return this.K.state; }
   get pelvis() { return this.K.pelvis; }

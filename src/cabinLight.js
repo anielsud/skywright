@@ -29,8 +29,6 @@
 // The bake itself is compiled code (kern/cabin.cpp, asked by kern/build/cabinlit.h), all of a vehicle in one go. Here: what a
 // display's picture gives off, and the materials.
 import * as THREE from 'three';
-import { WRAPS } from './materialMerge.js';
-import { copyLook, lookKey, setLook } from './matLook.js';
 
 // ---------- the shader side ----------
 export const CABIN = {
@@ -42,24 +40,6 @@ export const CABIN = {
 };
 // called by the flight each frame (and by the hangar): the light's direction, whether shadow maps are on, how dark it is
 export function cabinSun(dir, shadows, night = 0) { CABIN.uCabinSunDir.value.copy(dir); CABIN.uCabinSunBake.value = shadows ? 0 : 1; CABIN.uCabinNight.value = night; }
-
-// (a double-sided skin's two faces are lit apart: its outside by the sky, its inside by what gets in)
-
-export const LIT = (m) => m && !Array.isArray(m) && (m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) && !m.transparent && !(m.transmission > 0);
-const VARIANTS = new WeakMap(), LAMP_VARIANTS = new WeakMap();
-// the cabin-lit variant of a material (one per material, shared by every vehicle; its own hook and key kept); lamp: the
-// one that also takes a deck's night lamps (cabinLamp)
-export function cabinMaterial(base, lamp = false) {
-  if (base.userData?.cabinLit) return base;
-  const V = lamp ? LAMP_VARIANTS : VARIANTS;
-  let v = V.get(base); if (v) return v;
-  try { v = base.clone(); } catch { return null; }
-  setLook(v, (lamp ? 'cabin2|' : 'cabin1|') + lookKey(base), [CABIN], lamp ? { cabin: true, lamp: true } : { cabin: true }, base.look);
-  WRAPS.set(v, { inner: base, tag: lamp ? 'cabin-lamp' : 'cabin' }); // (materialMerge.js: its hook adds only the global cabin uniforms)
-  v.userData.cabinLit = true; // (a flag, not the base itself: userData is copied through JSON when a material is cloned)
-  V.set(base, v);
-  return v;
-}
 
 // ---------- emissive radiance of a material (and its emissive map, sampled where it is hit) ----------
 const texData = new WeakMap();
@@ -80,17 +60,3 @@ export function texLight(t) {
   } catch { s = null; }
   texData.set(t, s); return s;
 }
-// Put a bake's values on a mesh: a new geometry on the same attributes plus the bake's (crew geometry is shared between
-// figures, part geometry may be too), and its material's cabin variant.
-export function applyCabin(m, L, S, Lm, mat = cabinMaterial(m.material, !!Lm)) {
-  if (!mat) return;
-  const o = m.geometry, g = new THREE.BufferGeometry();
-  for (const k in o.attributes) g.setAttribute(k, o.attributes[k]);
-  g.setIndex(o.index); for (const gr of o.groups) g.addGroup(gr.start, gr.count, gr.materialIndex); g.morphAttributes = o.morphAttributes; g.morphTargetsRelative = o.morphTargetsRelative; g.drawRange = { ...o.drawRange };
-  g.boundingBox = o.boundingBox?.clone() ?? null; g.boundingSphere = o.boundingSphere?.clone() ?? null; g.userData = o.userData;
-  g.setAttribute('cabinLight', new THREE.BufferAttribute(L, 4, true));
-  g.setAttribute('cabinSun', new THREE.BufferAttribute(S, 4, true));
-  if (Lm) g.setAttribute('cabinLamp', new THREE.BufferAttribute(Lm, 2, true));
-  m.geometry = g; m.material = mat; m.userData.cabinLit = true;
-}
-

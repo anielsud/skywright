@@ -1,9 +1,9 @@
 // The people in the seats (and on foot): one figure's posture, worked out from the vehicle's seat, controls and what is round
-// them, then its bones each frame as it flies, rides or walks. The page's side is src/crewK.js; what the figure looks like is
-// src/crew.js's. Rig space: the seat point at the origin, forward -Z, up +Y, metres at the figure's own scale.
-//   Person   a body as measured from the people's mesh (body.js), and its torso's skin, bent as the spine is
+// them, then its bones each frame as it flies, rides or walks. The page's side is src/crew.js; what the figure looks like is
+// body.h, cloth.h and outfit.h. Rig space: the seat point at the origin, forward -Z, up +Y, metres at the figure's own scale.
+//   Person   a body as measured from the people's mesh (body.h), and its torso's skin, bent as the spine is
 //   Set      what a seat asks: its controls, its surfaces, the clothes' thickness, a ride's grips and pegs
-//   Obs      what is round the seat (crew.js prepObstacle): the body, held as spheres, keeps clear of it
+//   Obs      what is round the seat (kern/build/seats.h roundSeat): the body, held as spheres, keeps clear of it
 //   Rig      the figure: configure (a posture v), pose (the bones), cost (how good that is to sit in), solve
 // A posture is found by coordinate descent from several starts. Each try sits the body in the seat and finds the most
 // comfortable way for each arm to hold its grip: how far the hand rolls round the bar and the elbow swings (Arm::score).
@@ -430,6 +430,6 @@ static Rig* rigOf(Person* P, const double* set, const double* o, int nO, int len
       case O_WELL: { memcpy(&b.w, at, 48); const int m = (int)b.w.nr, n = (int)b.w.np; b.w.ring = at + 6; double* bx = more; more += n * 2; for (int k = 0; k < n; k++) { const double x = at[6 + k * 3] - b.w.cx, z = at[8 + k * 3] - b.w.cz, d = hyp2(x, z); bx[k] = d ? x / d : 0; bx[n + k] = d ? z / d : 1; } b.w.bx = bx; b.w.bz = bx + n; at += 6 + m * n * 3; break; }
       default: memcpy(&b.t, at, 48); b.t.row = at + 6; at += 6 + (int)b.t.n * 6; } }
   auto loft = [&] { Loft f = {(Sect*)(L + 1), (int)L[0]}; L += 1 + f.n * 6; return f; }; const double* end = L + lenL; if (lenL) { R->saddle = loft(); while (L < end && R->nAround < 8) R->around[R->nAround++] = loft(); }
-  const double none = __builtin_nan(""); R->gripA[0] = R->gripA[1] = R->floorY = R->legRest[0] = R->legRest[1] = none; R->rideSeatY = -0.08; R->held[0] = R->held[1] = 1; R->st.thr = 0.4; R->st.dt = 1 / 60.0; for (Qt& q : R->q) q = NOTURN; R->swing = NOTURN; R->col = V3{R->s.colx, R->s.coly, R->s.colz}; return R;
+  const double none = __builtin_nan(""); R->gripA[0] = R->gripA[1] = R->floorY = R->seatY = R->legRest[0] = R->legRest[1] = none; R->rideSeatY = -0.08; R->held[0] = R->held[1] = 1; R->st.thr = 0.4; R->st.dt = 1 / 60.0; for (Qt& q : R->q) q = NOTURN; R->swing = NOTURN; R->col = V3{R->s.colx, R->s.coly, R->s.colz}; return R;
 }
 } }

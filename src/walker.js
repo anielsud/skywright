@@ -1,5 +1,5 @@
 // On foot (#620): the pilot out of the vehicle, walking and running about the place, and the rules for getting out of a
-// vehicle and back in. One person: the crew's own figure (crew.js buildCrew with stand: the same body, outfit and
+// vehicle and back in. One person: the crew's own figure (crew.js Crew.of with stand: the same body, outfit and
 // colours as in the seat), posed by the rig's gait (Rig.standFrame) from how far the feet have gone.
 //
 // Physics: a vertical capsule (WALK.radius) whose feet are at x. Each step the walk speed is eased towards what the
@@ -14,7 +14,7 @@
 // vehicle's own level and out of any building or tree. None: no getting out there. Getting in (reach): within
 // WALK.reach of the vehicle's parts.
 import * as THREE from 'three';
-import { buildCrew } from './crew.js';
+import { Crew } from './crew.js';
 import { Ragdoll } from './ragdoll.js';
 import { stepFoot, exitFrom, reachOf, groundBelow } from './peopleK.js';
 export { groundBelow };
@@ -32,18 +32,17 @@ export const reach = reachOf;
 export const exitSpot = exitFrom;
 
 export class Walker {
-  // outfit / colors / seed: the crew's (crew.js OUTFITS); figure: false for physics only (tests)
-  // tall: the figure's height (m; the walker's own: WALK.tall); recolor: as buildCrew's
-  constructor({ outfit = 'light', colors = null, seed = 0, figure = true, tall = WALK.tall, recolor = null } = {}) {
+  // outfit / colors / seed: the crew's (kern/folk/outfit.h); figure: false for physics only (tests)
+  // tall: the figure's height (m; the walker's own: WALK.tall)
+  constructor({ outfit = 'light', colors = null, seed = 0, figure = true, tall = WALK.tall } = {}) {
     this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.heading = 0; // feet; velocity; facing (0 = -z, as Aircraft.spawn)
     this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; this.ground = null;
     this.vehicle = null; // the parked vehicle (an Aircraft) it bumps into, if any
     this.blocked = 0; this.shoved = 0; this.down = null; // (down: the Ragdoll while knocked over by a car) // (how many steps a wall, rise or water held it back: tests)
     this.root = new THREE.Group(); this.root.name = 'walker';
     if (figure) {
-      const F = this.figure = buildCrew(outfit, 'none', { seed, colors, stand: true, recolor }); this.rig = F.userData.crewRig; this.root.add(F);
-      let top = -Infinity; for (const m of F.children) if (m.isSkinnedMesh) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); top = Math.max(top, m.geometry.boundingBox.max.y); } // (rest pose: standing)
-      this.scale = tall / (top - this.rig.floorY); F.scale.setScalar(this.scale); F.position.y = -this.rig.floorY * this.scale;
+      const R = this.rig = Crew.of(outfit, 'none', { seed, over: colors, stand: true }), F = this.figure = R.root; this.root.add(F);
+      this.scale = tall / (R.top - R.floorY); F.scale.setScalar(this.scale); F.position.y = -R.floorY * this.scale;
     }
   }
   // feet on the ground at (x, z), facing heading (from about y, for decks and tunnels: the ground under it)
@@ -60,7 +59,7 @@ export class Walker {
   knock(hit, env, world) {
     if (this.down || !this.figure) return false;
     this.figure.updateWorldMatrix(true, true);
-    this.down = new Ragdoll(this.figure, this.rig, hit, { ac: this.vehicle, env, world });
+    this.down = new Ragdoll(this.rig, hit, { ac: this.vehicle, env, world });
     this.v.set(0, 0, 0); this.speed = 0; return true;
   }
   stepDown(dt) {
@@ -79,5 +78,5 @@ export class Walker {
     this.root.position.copy(this.x); this.root.rotation.set(0, this.heading, 0);
     this.rig?.walk({ phase: this.phase, stride: stride / this.scale, speed: sp, air: this.air }); // (stride in the rig's units)
   }
-  dispose() { this.down?.dispose(); this.down = null; this.root.removeFromParent(); this.figure = null; this.rig = null; this.vehicle = null; } // (the figure's geometry and materials are crew.js's shared caches)
+  dispose() { this.down?.dispose(); this.down = null; this.root.removeFromParent(); this.rig?.end(); this.figure = null; this.rig = null; this.vehicle = null; }
 }

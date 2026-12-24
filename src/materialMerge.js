@@ -6,8 +6,8 @@
 // and metalness per vertex. A hook is known to be stateless when:
 //   - it is three's shared prototype hook (shaders.js: the height-fog uniforms), or
 //   - its look has a share (the skin's, the canopy's, the decals': no state but the material itself), or
-//   - it wraps another material's (sonic.js heat copies, cabinLight.js cabin variants, registered in WRAPS) with state
-//     shared by everything it is merged with (one plane's heat uniforms, the global cabin uniforms), and what it wraps is
+//   - it wraps another material's (sonic.js heat copies, registered in WRAPS) with state
+//     shared by everything it is merged with (one plane's heat uniforms), and what it wraps is
 //     stateless too.
 // Anything else (a livery skin's hook holds its design's livery tables) is only ever shared by the very same material.
 import * as THREE from 'three';
@@ -20,7 +20,7 @@ export const RELIEF_K = new WeakMap();
 // KINDS), 9: a flight deck's atlas (how strong and how coarse from its roughness map's red and blue), 10: its lining, 11: a jet's panel
 export const FINISH = { DECK: 9, LINER: 10, JET: 11 };
 export function finish(m, K) { RELIEF_K.set(m, K); return setLook(m, 'finish', [], { finish: true }); }
-// a material whose hook wraps another's: material -> { inner, tag } (sonic.js heatMaterial, cabinLight.js cabinMaterial)
+// a material whose hook wraps another's: material -> { inner, tag } (sonic.js heatMaterial)
 export const WRAPS = new WeakMap();
 // liveries.js liveryMaterial: material -> { L: its design's compiled livery (shared by all its parts), base, mask: the
 // part's layer bits }. Liveries of one design differ only in that mask, which can go per vertex (#474)

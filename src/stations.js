@@ -12,7 +12,6 @@
 // tools/test/cockpitcheck.py checks every view of every stock vehicle and of random builds.
 import * as THREE from 'three';
 import { CapsuleView } from './capsule.js';
-import { crewLodGeos } from './crewLod.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // ---------- what's round a seat that isn't the vehicle's own ----------
@@ -21,12 +20,13 @@ const GLASS = 1, CLEAR = 2, BACK = 4, BOTH = 8, BODY = 64;
 function trianglesOf(root, inv) {
   const p = [], how = [], v = V(), m = new THREE.Matrix4();
   root.traverse((o) => {
-    if (!o.isMesh || o.material.blending === THREE.AdditiveBlending) return; const g = o.isSkinnedMesh ? crewLodGeos(o)[1] || o.geometry : o.geometry, P = g.attributes.position, ix = g.index, n = ix ? ix.count : P.count, at = new Map(), M = o.material; if (o.isSkinnedMesh) o.skeleton.update(); m.multiplyMatrices(inv, o.matrixWorld);
-    const h = o.isSkinnedMesh ? BODY : (M.transparent ? CLEAR | ((M.opacity ?? 1) < 0.75 ? GLASS : 0) : 0) | (M.side === THREE.BackSide ? BACK : M.side === THREE.DoubleSide ? BOTH : 0);
-    for (let k = 0; k < n; k++) { const i = ix ? ix.getX(k) : k; let q = at.get(i); if (!q) { (o.isSkinnedMesh ? o.getVertexPosition(i, v) : v.fromBufferAttribute(P, i)).applyMatrix4(m); at.set(i, (q = [v.x, v.y, v.z])); } p.push(q[0], q[1], q[2]); if (k % 3 === 2) how.push(h); }
+    if (!o.isMesh || o.material.blending === THREE.AdditiveBlending) return; const g = o.geometry, P = g.attributes.position, ix = g.index, n = ix ? ix.count : P.count, at = new Map(), M = o.material; m.multiplyMatrices(inv, o.matrixWorld);
+    const h = (M.transparent ? CLEAR | ((M.opacity ?? 1) < 0.75 ? GLASS : 0) : 0) | (M.side === THREE.BackSide ? BACK : M.side === THREE.DoubleSide ? BOTH : 0);
+    for (let k = 0; k < n; k++) { const i = ix ? ix.getX(k) : k; let q = at.get(i); if (!q) { v.fromBufferAttribute(P, i).applyMatrix4(m); at.set(i, (q = [v.x, v.y, v.z])); } p.push(q[0], q[1], q[2]); if (k % 3 === 2) how.push(h); }
   });
   return { p, how };
 }
+const someone = (c, inv) => { const p = c.who.triangles(1, new THREE.Matrix4().multiplyMatrices(inv, c.root.matrixWorld)); return { p, how: new Uint8Array(p.length / 9).fill(BODY) }; }; // (one of its people)
 const boxOf = (q) => { const b = new THREE.Box3(), v = V(); for (let i = 0; i < q.p.length; i += 3) b.expandByPoint(v.fromArray(q.p, i)); return b; };
 
 // The station's frame (body space): eye, forward and up from a figure / part matrix (mirrors and scale taken out).
@@ -77,12 +77,12 @@ export function buildStations(ac) {
   const B = ac.built, list = []; if (!B) return list; const root = ac.root; root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert(), one = new THREE.Matrix4();
   for (const p of ac.parts) {
-    const crews = B.crew.filter((c) => c.part === p.i && c.rig.eye);
+    const crews = B.crew.filter((c) => c.part === p.i);
     for (const c of crews) {
-      const r = c.rig, live = c.root.matrix.clone(), f = frameOf(live, r.eye, one, r.ctl === 'bars' ? -0.36 : 0); // (a rider looks down the road over the bars)
+      const live = c.root.matrix.clone(), bike = c.ctl === 'bars', f = frameOf(live, c.who.eye, one, bike ? -0.36 : 0); // (a rider looks down the road over the bars)
       // the eye follows the figure's head: a motorbike rider moves on the bike (bends over the tank, tucks, leans into
       // turns); a seated pilot or driver only sways a little with the g (stationEye keeps that close to the seat's eye)
-      list.push({ part: p, crew: c.root, rig: r, role: r.role || 'pilot', kind: r.kind || 'light', bike: r.ctl === 'bars', live, ...f });
+      list.push({ part: p, crew: c.root, rig: c.who, role: c.role || 'pilot', kind: c.kind || 'light', bike, live, ...f });
     }
     if (!crews.length && p.d.cat === 'cockpit' && p.d.eye) { // a cockpit without a seat (a glazed nose): its part's eye, looking ahead and down
       const f = frameOf(p.m, V(...p.d.eye), one, -0.26);
@@ -97,7 +97,7 @@ export function buildStations(ac) {
       list.push({ part: null, crew: null, role: 'pilot', kind: 'light', noSeat: true, eye: e, fwd: V(0, 0, -1), up: V(0, 1, 0), q: new THREE.Quaternion(), s: 1 });
     }
   }
-  const people = new Map(B.crew.map((c) => { const q = trianglesOf(c.root, inv); q.box = boxOf(q); q.part = c.part; return [c.root, q]; })), vbox = B.box.clone(); for (const q of people.values()) vbox.union(q.box);
+  const people = new Map(B.crew.map((c) => { const q = someone(c, inv); q.box = boxOf(q); q.part = c.part; return [c.root, q]; })), vbox = B.box.clone(); for (const q of people.values()) vbox.union(q.box);
   // a crew riding inside a round body (the Rocket's capsule) looks out from capsule.js's cabin: padded walls, its
   // windows, a panel; the body is swapped for it while you sit there. Its seat looks up the body, out of the nose windows.
   const cab = CapsuleView.for(ac);

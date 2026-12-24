@@ -25,7 +25,7 @@ import { KIND } from './layout/format.js';
 import { toLocal } from './realworld.js';
 import { STEP } from './stepClock.js';
 import { sub } from './frameBudget.js';
-import { buildCrew } from './crew.js';
+import { Crew } from './crew.js';
 import { Walker } from './walker.js';
 import { Ragdoll } from './ragdoll.js';
 import { WorldK } from './worldK.js';
@@ -72,54 +72,23 @@ const SKIN = [0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520];
 const HAIR = [0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a, 0x1b1b1b];
 
 // ---------- the figures: the crew's own human body, simplified, its poses baked (tools/people/crowd.mjs) ----------
-// assets/people/crowd.json + .bin: per level of detail (near, far) the body's vertices' clothing (aMat: 0 skin, 1 shirt,
-// 2 trousers, 3 shoes, 4 hair), its triangles, and per pose (the motion-capture walk's frames, standing, sitting) each
-// vertex's position and normal (half floats; model frame: 1 tall, feet on y = 0, facing +z). The poses go to the GPU as a
-// texture (a row a pose, two texels a vertex: position, normal) that the vertex shader reads by gl_VertexID.
+// assets/people/crowd.json + .bin: per level of detail (near, far) the body's vertices' clothing (0 skin, 1 shirt, 2 trousers,
+// 3 shoes, 4 hair), its triangles, and per pose (the motion-capture walk's frames, standing, sitting) each vertex's position and
+// normal (half floats; model frame: 1 tall, feet on y = 0, facing +z): kern/throng.h, whose shader reads a pose by the vertex's number.
 const PEOPLE = await (async () => {
   try {
-    const base = new URL('../assets/people/', import.meta.url);
-    const [meta, bin] = await Promise.all([fetch(new URL('crowd.json', base)).then((r) => r.json()), fetch(new URL('crowd.bin', base)).then((r) => r.arrayBuffer())]);
-    const n = meta.frames.count;
-    return { meta, levels: meta.levels.map((L) => {
-      const g = new THREE.BufferGeometry(), vat = new Uint16Array(bin, L.vat, n * L.verts * 8), st = meta.frames.stand, P = new Float32Array(L.verts * 3), N = new Float32Array(L.verts * 3);
-      for (let j = 0; j < L.verts; j++) for (let k = 0; k < 3; k++) { P[j * 3 + k] = THREE.DataUtils.fromHalfFloat(vat[(st * L.verts + j) * 8 + k]); N[j * 3 + k] = THREE.DataUtils.fromHalfFloat(vat[(st * L.verts + j) * 8 + 4 + k]); }
-      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); // (standing: what the bounds see; the shader reads the pose)
-      g.setAttribute('aMat', new THREE.BufferAttribute(Float32Array.from(new Uint8Array(bin, L.mat, L.verts)), 1));
-      g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, L.index, L.tris * 3), 1));
-      const tex = new THREE.DataTexture(vat, L.verts * 2, n, THREE.RGBAFormat, THREE.HalfFloatType); tex.needsUpdate = true; // (nearest, no mipmaps: read texel by texel)
-      return { geo: g, tex, verts: L.verts };
-    }) };
+    const base = new URL('../assets/people/', import.meta.url), [meta, file] = await Promise.all([fetch(new URL('crowd.json', base)).then((r) => r.json()), fetch(new URL('crowd.bin', base)).then((r) => r.arrayBuffer())]); return { meta, file };
   } catch (e) { console.warn('people unavailable: no crowd', e); return null; }
 })();
 
 // ---------- knocked over (#625): a person hit swaps out of the instanced crowd into a figure of their own ----------
-// One figure is built ahead (while the place loads) in marker colours; a knocked person gets a copy recoloured to
-// their own clothes, skin and hair (building one at the moment of the hit would stall the frame). It tumbles
+// One figure is made ahead (while the place loads) in marker colours; a knocked person is the same one in their own
+// clothes, skin and hair (making one at the moment of the hit would stall the frame). It tumbles
 // (ragdoll.js), lies a moment, gets up, and goes back into the crowd where it stood up, walking on.
 const MARK = { head: 'bare', glasses: false, suit: 0xff0000, suit2: 0x00ff00, boot: 0x0000ff, trim: 0x2a2c2e };
 const MAX_FALLERS = 6; // (down at once, at most: about half a millisecond a frame each on the tablet)
-let warmed = false;
-function warmFallers() { if (warmed) return; warmed = true; buildCrew('light', 'none', { stand: true, seed: 0, colors: MARK }); }
-// (slot, geometry) -> that geometry in this person's colours (sRGB 0xRRGGBB: shirt, trousers, skin, hair): the marker
-// colours replaced, the skin and hair shaded from the built figure's own tones
-function recolorFor(shirt, pants, skin, hair) {
-  const cS = new THREE.Color(shirt), cP = new THREE.Color(pants), cK = new THREE.Color(skin), cH = new THREE.Color(hair), cB = new THREE.Color(0x1d1d1f);
-  return (k, g) => {
-    const C = g.attributes.color; if (!C) return g;
-    const out = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g.attributes)) if (n !== 'color') out.setAttribute(n, a); out.setIndex(g.index); for (const gr of g.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
-    const A = C.array, O = new Float32Array(A.length), base = g.userData.tone ??= toneOf(A), to = k === 'skin' ? cK : k === 'hair' ? cH : null;
-    for (let i = 0; i < A.length; i += 3) {
-      const r = A[i], gg = A[i + 1], b = A[i + 2]; let c = null;
-      if (to) { O[i] = Math.min(1, r * to.r / base[0]); O[i + 1] = Math.min(1, gg * to.g / base[1]); O[i + 2] = Math.min(1, b * to.b / base[2]); continue; }
-      if (r > 0.9 && gg < 0.1 && b < 0.1) c = cS; else if (gg > 0.9 && r < 0.1 && b < 0.1) c = cP; else if (b > 0.9 && r < 0.1 && gg < 0.1) c = cB;
-      if (c) { O[i] = c.r; O[i + 1] = c.g; O[i + 2] = c.b; } else { O[i] = r; O[i + 1] = gg; O[i + 2] = b; }
-    }
-    out.setAttribute('color', new THREE.BufferAttribute(O, 3)); out.boundingSphere = g.boundingSphere; return out;
-  };
-}
-// the most common colour of a slot (its base tone: lips and shading aside)
-function toneOf(A) { const n = new Map(); let best = null, bn = 0; for (let i = 0; i < A.length; i += 3) { const k = `${A[i].toFixed(2)},${A[i + 1].toFixed(2)},${A[i + 2].toFixed(2)}`, c = (n.get(k) || 0) + 1; n.set(k, c); if (c > bn) { bn = c; best = [Math.max(1e-3, A[i]), Math.max(1e-3, A[i + 1]), Math.max(1e-3, A[i + 2])]; } } return best || [1, 1, 1]; }
+let marked = null; // (held for the session: whoever goes down is made of the same figure, kern/folk/folk.h Look)
+function warmFallers() { marked ||= Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }); }
 
 export class Crowd {
   constructor(world) {
@@ -133,7 +102,7 @@ export class Crowd {
     this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
-    this.figures = PEOPLE.levels; this.frames = { ...PEOPLE.meta.frames, stride: PEOPLE.meta.stride }; // (near and far: geometry and poses)
+    this.figures = PEOPLE; this.frames = { ...PEOPLE.meta.frames, stride: PEOPLE.meta.stride }; // (near and far)
     const fm = this.L.furn ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }) : null; this.furnKinds = fm ? furnitureModels().map((geometry) => ({ geometry, material: fm })) : [];
     if (typeof document !== 'undefined') warmFallers(); // (the knocked-over people's figure, built while the place loads)
     this.slots = new Map(); this.k = null; this.at = null; this.lastT = -1; // (slots: a layout chunk's key -> { c, its number in there })
@@ -170,10 +139,10 @@ export class Crowd {
   // figure takes over (false if too many are down already)
   knock(o, hit, ac, env) {
     if (this.fallers.length >= MAX_FALLERS) return false;
-    const w = new Walker({ outfit: 'light', colors: MARK, seed: 0, tall: o.h, recolor: recolorFor(...o.wears) });
+    const w = new Walker({ outfit: 'light', colors: MARK, seed: 0, tall: o.h }); w.rig.wears(...o.wears);
     w.root.position.set(o.x, o.y, o.z); w.root.rotation.set(0, o.yaw + Math.PI, 0); w.rig.walk({ phase: o.ph, speed: o.sp });
     this.w.group.addMoving(w.root); this.k.hide(o); // (out of the crowd while down)
-    this.fallers.push({ o, w, rd: new Ragdoll(w.figure, w.rig, hit, { ac, env, world: this.w }) }); return true;
+    this.fallers.push({ o, w, rd: new Ragdoll(w.rig, hit, { ac, env, world: this.w }) }); return true;
   }
   // a frame of the people's reactions (main.js): a vehicle (ac) hitting them, the walker running into them, and the
   // knocked-over ones tumbling and getting up. Returns how many were hit this frame.

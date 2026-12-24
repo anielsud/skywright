@@ -9,7 +9,7 @@ import { FILE_ } from './partModels.js';
 import { Craft } from './craftV.js';
 import { F } from './paints.js';
 import { Lent } from './worksK.js';
-import { CABIN, applyCabin } from './cabinLight.js';
+import { CABIN } from './cabinLight.js';
 import { LIVERIES, compile } from './liveries.js';
 import { copyLook, setLook } from './matLook.js';
 import { heatMaterial } from './sonic.js';
@@ -62,10 +62,10 @@ export class Built {
   *making({ detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null, lump = 0, draw = true } = {}) {
     const design = this.design, S = (this.shop = shop()), V = (this.V = S.build(design.parts, { livery: LIVERIES[design.livery] ? design.livery : '', detail, quick, full })); gone.register(this, { S, V }, this); this.heat = heat;
     const root = (this.root = new THREE.Group()); root.name = 'F.ac.root'; root.userData.built = this; this.panels = S.glass(V); yield;
-    if (crew && full) { this.crew = S.crew(V); yield; } if (lit) { for (const { mesh, L, S: Q, Lm } of S.light(V, this.crew)) applyCabin(mesh, L, Q, Lm); yield; }
-    for (const c of this.crew) { c.rig = c.root.userData.crewRig; Object.assign(c.rig, { role: c.role, kind: c.kind, ctl: c.ctl, part: c.part, seat: c.seat }); c.root.matrixAutoUpdate = false; root.add(c.root); }
+    if (crew && full) { this.crew = S.crew(V); yield; } if (lit) { S.light(V, this.crew); yield; }
+    for (const c of this.crew) { c.root = c.who.root; c.root.matrixAutoUpdate = false; root.add(c.root); }
     if (!draw) return; S.draw(V, { err, fittings, lump }); if (lump) return; /* (scenery.js) */ this.gather(); { const b = S.box(V); this.box = b; this.radius = b.isEmpty() ? 2 : b.getSize(new THREE.Vector3()).length() / 2; } yield;
-    this.aboard = full ? new Aboard(this, this.radius) : null; if (this.aboard) root.add(this.aboard); this.fly(ac);
+    this.aboard = full ? new Aboard(this, this.radius) : null; this.fly(ac);
   }
   // what moves it: a vehicle's numbers, or nothing
   fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.rows.length * 2)) }) : new Still(this.shop, this.V, this.rows.length * 2); this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
@@ -148,7 +148,7 @@ export class Built {
   // what a ray in the world meets of it first, its people too: { point, normal (the world's), part }
   meets(ray) {
     const W = this.root.matrixWorld, r = ray.clone().applyMatrix4(_m.copy(W).invert()), h = this.shop.ray(this.V, r.origin.toArray(), r.direction.toArray()); let out = h && { point: h.point.applyMatrix4(W), normal: h.normal.transformDirection(W), part: h.part, d: 0 }; if (out) out.d = out.point.distanceTo(ray.origin);
-    const c = new THREE.Raycaster(ray.origin, ray.direction); for (const q of this.crew) { if (!q.root.visible) continue; const x = c.intersectObject(q.root, true).find((i) => i.face); if (x && (!out || x.distance < out.d)) out = { point: x.point, normal: x.face.normal.clone().transformDirection(x.object.matrixWorld), part: q.part, d: x.distance }; } return out;
+    for (const q of this.crew) { if (!q.root.visible) continue; const x = q.who.ray(q.root.matrixWorld, ray.origin, ray.direction); if (x && (!out || x.t < out.d)) out = { point: ray.at(x.t, new THREE.Vector3()), normal: x.normal, part: q.part, d: x.t }; } return out;
   }
   // a mesh of the page's own hung on a node of it, there for as long as that is (`visible` its owner's business)
   hang(node, mesh) { mesh.matrixAutoUpdate = false; (this.hung ||= []).push({ node, mesh }); this.root.add(mesh); }
@@ -163,11 +163,11 @@ export class Built {
   // the loose pieces of a kind a part has
   of(part, what) { return this.solos.filter((q) => q.part === part && q.what === what); }
   // the space it takes up, its people with it, in the world
-  bounds(out = new THREE.Box3()) { this.root.updateWorldMatrix(true, true); if (!this.box.isEmpty()) out.union(this.box.clone().applyMatrix4(this.root.matrixWorld)); const v = new THREE.Vector3(); for (const c of this.crew) if (c.root.visible) c.root.traverse((o) => { if (o.isBone) { v.setFromMatrixPosition(o.matrixWorld); out.expandByPoint(v.addScalar(0.12)); out.expandByPoint(v.addScalar(-0.24)); } }); return out; }
+  bounds(out = new THREE.Box3()) { this.root.updateWorldMatrix(true, true); if (!this.box.isEmpty()) out.union(this.box.clone().applyMatrix4(this.root.matrixWorld)); const v = new THREE.Vector3(); for (const c of this.crew) if (c.root.visible) { const b = c.who.bones; for (let i = 0; i < 54; i += 3) { v.fromArray(b, i).applyMatrix4(c.root.matrixWorld); out.expandByPoint(v.addScalar(0.12)); out.expandByPoint(v.addScalar(-0.24)); } } return out; }
   // its triangles, where they are in the world: { n, p: 9 numbers each, how (shop.js soup) }
   shape() { this.root.updateWorldMatrix(true, false); const { n, p, how, node } = this.shop.soup(this.V), e = this.root.matrixWorld.elements, q = new Float32Array(n * 9); for (let i = 0; i < n * 9; i += 3) { const x = p[i], y = p[i + 1], z = p[i + 2]; q[i] = e[0] * x + e[4] * y + e[8] * z + e[12]; q[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; q[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } return { n, p: q, how: how.slice(), part: Int32Array.from(node, (k) => this.parts[k]) }; }
   // done with
   end() {
-    if (!this.V) return; gone.unregister(this); this.craft?.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.root.traverse((o) => o.skeleton?.dispose()); this.shop.end(this.V); this.V = 0; this.root?.clear();
+    if (!this.V) return; gone.unregister(this); this.craft?.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.who.end(); this.shop.end(this.V); this.V = 0; this.root?.clear();
   }
 }

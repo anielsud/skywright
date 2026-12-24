@@ -17,7 +17,7 @@ import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
 import { stepping } from '../../src/stepClock.js';
 
-export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'src/crewK.js', 'kern/crew.h', 'src/body.js', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
 const PLACES = ['nyc', 'canyon', 'islands'];
 export function cases() {
   return [
@@ -54,29 +54,29 @@ export async function runCase(c, { presets }) {
   const { Walker, WALK, exitSpot, reach, groundBelow } = await import('../../src/walker.js'), { bodyOverlap } = await import('./ref/walker.js');
 
   if (c.kind === 'gait') {
-    const { OUTFITS, buildCrew } = await import('../../src/crew.js'), bad = [];
+    const { Crew } = await import('../../src/crew.js'), { OUTFITS } = await import('./ref/people.js'), bad = [];
     for (const o of Object.keys(OUTFITS)) {
-      let fig; try { fig = buildCrew(o, 'none', { stand: true, seed: 1 }); } catch (e) { bad.push(`${o}: ${e.message}`); continue; }
-      const R = fig.userData.crewRig, bones = fig.children.filter((b) => b.isBone), meshes = fig.children.filter((m) => m.isSkinnedMesh);
-      if (!meshes.length) bad.push(`${o}: no mesh`);
+      let R; try { R = Crew.of(o, 'none', { stand: true, seed: 1 }); } catch (e) { bad.push(`${o}: ${e.message}`); continue; }
+      if (!R.triangles(0, R.root.matrixWorld).length) bad.push(`${o}: no mesh`);
       for (const [sp, stride] of [[0, 0], [0.8, 1.2], [1.6, 1.6], [3, 2.2], [4.8, 2.9]]) for (let k = 0; k < 16; k++) {
         R.walk({ phase: k / 16, stride, speed: sp });
-        if (bones.some((b) => !Number.isFinite(b.position.x + b.position.y + b.position.z + b.quaternion.w))) { bad.push(`${o} ${sp} m/s phase ${k}/16: not finite`); continue; }
+        if (R.bones.some((x) => !Number.isFinite(x))) { bad.push(`${o} ${sp} m/s phase ${k}/16: not finite`); continue; }
       }
     }
     add('every outfit\'s standing figure builds and poses', !bad.length, bad.slice(0, 4).join('; ') || `${Object.keys(OUTFITS).length} outfits x 80 poses`);
     // the gait itself, through a walker on flat ground: the planted foot on the floor, the other off it while it swings
     const up = new THREE.Vector3(0, 1, 0), env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }) };
+    const boneAt = (r, b, y) => { const B = r.bones, q = 54 + b * 4; return r.root.localToWorld(new THREE.Vector3(0, y, 0).applyQuaternion(new THREE.Quaternion(B[q], B[q + 1], B[q + 2], B[q + 3])).add(new THREE.Vector3(B[b * 3], B[b * 3 + 1], B[b * 3 + 2]))); }; // (a point y along a bone, in the world)
     const w = new Walker({ seed: 2 }).place(env, 0, 0, 0), fig = w.figure;
-    const shins = fig.children.filter((b) => b.isBone); let low = 0, high = 0, n = 0, hipLo = Infinity, runN = 0, runDown = 0;
-    const D = w.rig.rig.D, k = w.scale; // (the rig's own proportions and units; the walker scales the figure to a person's height)
+    let low = 0, high = 0, n = 0, hipLo = Infinity, runN = 0, runDown = 0;
+    const [thigh, shin] = w.rig.legs, k = w.scale, ankle = -w.rig.floorY - (thigh + shin) * 0.995; // (the rig's own proportions and units; the walker scales the figure to a person's height)
     for (let i = 0; i < 360; i++) {
       w.step(DT, { mx: 0, mz: -1, run: i > 180 }, env, null); fig.updateMatrixWorld(true);
       if (w.speed < 1) continue;
-      const ys = [8, 10].map((b) => shins[b].localToWorld(new THREE.Vector3(0, D.shin, 0)).y - D.ankleH * k);
+      const ys = [8, 10].map((b) => boneAt(w.rig, b, shin).y - ankle * k);
       if (w.speed <= WALK.walk + 0.05) { low = Math.max(low, Math.abs(Math.min(...ys))); n++; } else if (w.speed > 4) { runN++; if (Math.min(...ys) < 0.04) runDown++; } // (running: both feet are off the ground between strides)
       high = Math.max(high, Math.max(...ys));
-      hipLo = Math.min(hipLo, shins[0].getWorldPosition(new THREE.Vector3()).y);
+      hipLo = Math.min(hipLo, boneAt(w.rig, 0, 0).y);
     }
     add('walking: the lower foot stays on the ground', n > 100 && low < 0.04, `lowest sole within ${low.toFixed(3)} m of the ground over ${n} frames`);
     add('running: a foot is down for a good part of each stride', runN > 100 && runDown / runN > 0.3 && runDown / runN < 0.95, `${runDown} of ${runN} frames`);
@@ -85,11 +85,11 @@ export async function runCase(c, { presets }) {
     // planted feet stay put: the ball of each foot, while it's on the ground (within 2 cm), moves no more than a few cm
     // (the phase runs at the gait's own stride, so the body passes over a planted foot without it skating)
     for (const run of [false, true]) {
-      const w2 = new Walker({ seed: 2 }).place(env, 0, 0, 0), bb = w2.figure.children.filter((x) => x.isBone), FL = 0.16 * (w2.rig.rig.D.thigh + w2.rig.rig.D.shin) / 0.9;
+      const w2 = new Walker({ seed: 2 }).place(env, 0, 0, 0), FL = 0.16 * (thigh + shin) / 0.9;
       for (let i = 0; i < 120; i++) w2.step(DT, { mx: 0, mz: -1, run }, env, null);
       let worst = 0, m = 0; const down = {};
       for (let i = 0; i < 240; i++) { w2.step(DT, { mx: 0, mz: -1, run }, env, null); w2.figure.updateMatrixWorld(true);
-        for (const j of [13, 14]) { const ball = bb[j].localToWorld(new THREE.Vector3(0, FL, 0)); if (ball.y < 0.02) { if (!down[j]) down[j] = ball.clone(); else { worst = Math.max(worst, Math.hypot(ball.x - down[j].x, ball.z - down[j].z)); m++; } } else down[j] = null; } }
+        for (const j of [13, 14]) { const ball = boneAt(w2.rig, j, FL); if (ball.y < 0.02) { if (!down[j]) down[j] = ball.clone(); else { worst = Math.max(worst, Math.hypot(ball.x - down[j].x, ball.z - down[j].z)); m++; } } else down[j] = null; } }
       add(`${run ? 'running' : 'walking'}: planted feet don't skate`, m > 40 && worst < 0.06, `worst ${worst.toFixed(3)} m over ${m} planted samples`);
     }
     add('it moves at the walking and running speeds', Math.abs(w.speed - WALK.run) < 0.05, `${w.speed.toFixed(2)} m/s at the end (run ${WALK.run})`);

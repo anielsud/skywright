@@ -5,23 +5,15 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layers are 
 pedestrians). Materials: `gfx/materials/crew_low.mat` (outputs `crew_low`, `crew_low_glass`) and `crowd_low.mat`.
 Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_layers/people.py).
 
-- **No edit to the build side.** crew.js, crewMerge.js, crewLod.js, walker.js and crowd.js are unchanged
-  (crew.js and body.js key the solved postures, `deploy.yml` SOLVER; crowd.js is no bake key but nothing needed changing).
-  The layer reads their three objects: each figure `SkinnedMesh` (geometry, skeleton, material), the vehicle's DetailLOD,
-  crowd.js's cells and uniforms.
-- **A figure mesh is one core mesh with every level.** The vertices once (crewLod.js's levels share them), every
-  level's indices after one another; the level three would draw (`mesh.geometry`, which DetailLOD swaps) becomes a
-  `DRAW_RANGE`. Swapping a level uploads nothing.
-- **Work three's renderer did while drawing:** `DetailLOD.update(camera)` (an `isLOD`'s autoUpdate: the crew's levels,
-  the vehicle's near items, and the camera `crewPose` reads) and `Skeleton.update` (the bone matrices) run in the crew
-  layer's update. Bones go as object-from-bind (`bindMatrixInverse · bone.matrixWorld · boneInverse · bindMatrix`),
-  only when they changed (posed when seen: most frames send none), never when one is not finite (the core refuses it).
-  One skin per skeleton: the walker's seven slot meshes share one.
-- **The flat values.** crewMerge.js carries each slot's material numbers per vertex as three flat vec4 (`crewA`,
-  `crewS`, `crewC`). Every triangle belongs to one slot, so the layer replaces them with a slot index, equal at the three
-  corners, in CUSTOM0.w, passed as one smooth float (rounded in the pixel stage), and the numbers in a per-mesh table
-  (`kinds`, 3 RGBA32F texels a slot): 3 `texelFetch` a pixel of a texture of a few texels. A per-slot mesh (the walker,
-  glass) has one row, from its material (crewMerge.js's `fields`, read the same way).
+- **All of it is C++ now.** Single figures (rig, body, clothes, looks, levels, skins, drawing) are the module `folk`
+  (`kern/folk.cpp`, `kern/folk/*`), the crowd's drawing is `kern/throng.h` in the game's module; both draw through the pen
+  (`kern/pen.h`, [LAYERS.md](../../LAYERS.md)). `src/crew.js` is the page's handle on one person, `people.js` says which
+  people each layer shows. What follows about materials still holds; the parity notes are how the first port was checked.
+- **A figure is one core mesh with every level**: the vertices once, every level's indices after one another; a level is a
+  draw range, so swapping one uploads nothing.
+- **Bones** go as object-from-bind, only when they changed.
+- **The flat values.** Every triangle belongs to one slot: its number is in CUSTOM0.w (equal at the three corners, one smooth
+  float, rounded in the pixel stage), its material's numbers in a table (3 RGBA32F texels a slot): 3 `texelFetch` a pixel.
 - **Budget:** 4 of 5 variables (fog in two `.rgb`s; normal + cabin sky visibility; colour + cabin glow; the baked sun
   fit and the slot index in the fog `.w`s), the rest position (crew.js's bump field) in uv0 / uv1, the view-space maths
   (the bump's derivatives, the geometric roughness's per-component maximum) from Filament's world position.

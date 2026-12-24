@@ -10,17 +10,9 @@
 //  - a structure: outside its box at once, then its own grid of 4 m cells
 #pragma once
 #include "ground.h"
+#include "vec.h"
 namespace game { /* (its own names: the ground's module holds the road builder's too) */
 enum { T_RUNWAY, T_SAND, T_ROCK, T_GRASS, T_SLICK, T_WATER, T_SNOW }; // (the first five: collide.js SURFACES)
-struct V3 { double x, y, z; };
-static inline V3 v3(double x, double y, double z) { return {x, y, z}; }
-static inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-static inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-static inline V3 operator*(V3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
-static inline double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-static inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-static inline double len(V3 a) { return sq(dot(a, a)); }
-static inline V3 unit(V3 a) { double l = len(a); return a * (1 / (l == 0 ? 1 : l)); }
 static const V3 UP = {0, 1, 0};
 
 // Calls out to the page. It can call back in for work of its own (a chunk put in lays the lanes over it again), which starts the arena
