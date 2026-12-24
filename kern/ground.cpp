@@ -3,6 +3,7 @@
 // in: build.cpp (the stream workers') and game.cpp (the page's)
 #include "mem.h"
 #include "ground.h"
+#include "squares.h"
 #include "weld.h"
 #include "earcut.h"
 #include "roads.h"

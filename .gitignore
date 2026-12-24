@@ -10,3 +10,5 @@ reports/
 assets/manifest.json
 assets/packs/
 tools/test/parity_layers/specs.json
+# the new ground (tools/bake/squares_index.mjs): sample squares are linked in, never committed
+assets/real/nyc/squares
