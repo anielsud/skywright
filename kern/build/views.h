@@ -10,8 +10,8 @@ struct Views {
   Tri* T; int n;
   static double met(const Tri& t, V3 o, V3 d) { const V3 e = t.b - t.a, f = t.c - t.a, p = cross(d, f); const double det = dot(e, p); if (ab(det) < 1e-12) return -1; const double k = 1 / det; const V3 s = o - t.a; const double u = dot(s, p) * k; if (u < 0 || u > 1) return -1; const V3 q = cross(s, e); const double w = dot(d, q) * k; return w < 0 || u + w > 1 ? -1 : dot(f, q) * k; }
   static bool off(const Tri& t, V3 e, double r) { return e.x < t.l[0] - r || e.x > t.h[0] + r || e.y < t.l[1] - r || e.y > t.h[1] + r || e.z < t.l[2] - r || e.z > t.h[2] + r; }
-  // whether a ray could meet it nearer than r (its box)
-  static bool past(const Tri& t, V3 o, V3 v, double r) { const double O[3] = {o.x, o.y, o.z}, I[3] = {v.x, v.y, v.z}; double t0 = 0, t1 = r; for (int c = 0; c < 3; c++) { double a = (t.l[c] - O[c]) * I[c], b = (t.h[c] - O[c]) * I[c]; if (a > b) { const double x = a; a = b; b = x; } t0 = hi(t0, a - 1e-6); t1 = lo(t1, b + 1e-6); } return t0 > t1; }
+  // whether a ray can't meet it nearer than r: it misses its box, a micrometre roomier (a ray straight down the middle of a vehicle runs along the edges of its two halves)
+  static bool past(const Tri& t, V3 o, V3 v, double r) { const double O[3] = {o.x, o.y, o.z}, I[3] = {v.x, v.y, v.z}; double t0 = 0, t1 = r; for (int c = 0; c < 3; c++) { double a = (t.l[c] - 1e-6 - O[c]) * I[c], b = (t.h[c] + 1e-6 - O[c]) * I[c]; if (a > b) { const double x = a; a = b; b = x; } t0 = hi(t0, a); t1 = lo(t1, b); } return t0 > t1; }
   static V3 over(V3 d) { const auto f = [](double x) { return 1 / (ab(x) < 1e-12 ? (x < 0 ? -1e-12 : 1e-12) : x); }; return {f(d.x), f(d.y), f(d.z)}; }
   static V3 nearestOn(const Tri& t, V3 p) {
     const V3 u = t.b - t.a, v = t.c - t.a, w = p - t.a; const double d1 = dot(u, w), d2 = dot(v, w); if (d1 <= 0 && d2 <= 0) return t.a; const V3 q = p - t.b; const double d3 = dot(u, q), d4 = dot(v, q); if (d3 >= 0 && d4 <= d3) return t.b;
