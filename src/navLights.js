@@ -78,8 +78,8 @@ export function lightLayout(built, parts, kind) {
     else if (c === 'engine') L.push(eng);
     if (L.length) to.set(p.i, L);
   }
-  const S = built.shop.soup(built.V), step = Math.max(1, Math.floor(S.n / 40000)); // (its triangles' corners, but no glass)
-  for (let t = 0; t < S.n; t += step) { if (S.how[t] & 2) continue; const k = built.parts[S.node[t]], L = to.get(k); if (L) for (let e = t * 9; e < t * 9 + 9; e += 3) for (const a of L) a.push(S.p[e], S.p[e + 1], S.p[e + 2], k); }
+  const Q = built.shop.soup(built.V), step = Math.max(1, Math.floor(Q.n / 40000)); // (its triangles' corners, but no glass)
+  for (let t = 0; t < Q.n; t += step) { if (Q.how[t] & 2) continue; const k = built.parts[Q.node[t]], L = to.get(k); if (L) for (let e = t * 9; e < t * 9 + 9; e += 3) for (const a of L) a.push(Q.p[e], Q.p[e + 1], Q.p[e + 2], k); }
   if (!all.length) return [];
   kind = kind || (parts.some((p) => p.d?.engine?.type === 'rotor') ? 'heli' : parts.some((p) => p.d?.engine?.type === 'drive') && !wing.length ? 'car' : 'plane');
   const A = scan(all, () => true), out = [];

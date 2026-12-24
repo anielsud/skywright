@@ -78,7 +78,8 @@ export class Shop {
   // its needles, a frame on: S as liveDisplays.js signals() has them
   live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, put(E, numbersOf(S)), dt); }
   // what it's drawn from (kern/build/drawn.h), made: err: how far its outside may move to save triangles; fittings: small ones as plain colours
-  draw(V, { err = 0, fittings = true } = {}) { const E = this.E; E.areset(); E.vehicleDrawn(V, err, fittings ? 1 : 0); }
+  // lump: one that's scenery, all of it in one place (2: what spins on a prop apart)
+  draw(V, { err = 0, fittings = true, lump = 0 } = {}) { const E = this.E; E.areset(); E.vehicleDrawn(V, err, fittings ? 1 : 0, lump); }
   // (what's in it, for tests: a copy of its records)
   see(V, what) { const E = this.E; E.areset(); const q = E.aalloc(8) >>> 0, p = E.vehicleSee(V, what, q) >>> 0, n = new Int32Array(E.memory.buffer, q, 1)[0], z = E.vehicleSizes(what); return { n, z, b: E.memory.buffer.slice(p, p + n * z) }; }
   // it as something solid, in its own space (kern/build/solid.h): the box round it or round one part; its triangles, or those within R of c: { n, p: 9 numbers each, how: S_GLASS..., node }; what a ray meets first

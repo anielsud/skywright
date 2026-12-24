@@ -7,7 +7,8 @@
 // Pictures are drawn one per frame from a queue; the studio only exists while there
 // is something to draw.
 import * as THREE from 'three';
-import { buildDesign, uprightStage, unpremultiply } from './hangar.js';
+import { uprightStage, unpremultiply } from './hangar.js';
+import { Built, SOLO } from './built.js';
 
 const STYLE = 4; // bump when the look of the pictures changes: every picture is redrawn (3: land vehicles, 4: nothing floating)
 export const SAVED_SIZE = [320, 240], STOCK_SIZE = [400, 300];
@@ -37,16 +38,12 @@ function toneMapped(hex, ex) { // (an sRGB colour as OutputPass shows it: decode
 class Studio {
   constructor(core) { this.core = core; this.cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 1000); }
   // frame the box from a 3/4 front view (the nose points down -z), filling about 85% of the picture
-  frame(root, box) {
+  frame({ n, p: P }, box) {
     const cam = this.cam, c = box.getCenter(V()), dir = V().set(-0.8, 0.42, -0.95).normalize();
     // fit the real outline, not the box (whose corners stick out well past a plane seen at an angle): a few
-    // thousand of the visible vertices
+    // thousand of its corners
     const corners = [];
-    root.traverseVisible((o) => {
-      const pos = o.isMesh && o.geometry.attributes.position; if (!pos) return;
-      const step = Math.max(1, Math.floor(pos.count / 400));
-      for (let i = 0; i < pos.count; i += step) corners.push(V().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
-    });
+    for (let i = 0, step = 3 * Math.max(1, Math.floor((n * 3) / 12000)); i < n * 9; i += step) corners.push(V().set(P[i], P[i + 1], P[i + 2]));
     if (!corners.length) for (let i = 0; i < 8; i++) corners.push(V().set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
     let dist = Math.max(1, box.getSize(V()).length() * 1.8);
     const right = V(), up = V(), p = V(), tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
@@ -65,21 +62,21 @@ class Studio {
   async draw(design, [w, h], quality) {
     const W = w * SS, H = h * SS, cam = this.cam, ex = this.core.renderer?.toneMappingExposure ?? 1;
     cam.aspect = w / h;
-    const all = new THREE.Group(), root = new THREE.Group(); all.add(root); let px = null, shadow = null; const tm = (lastTiming = { t0: performance.now() });
+    const all = new THREE.Group(), root = new THREE.Group(); all.add(root); let built = null, px = null, shadow = null; const tm = (lastTiming = { t0: performance.now() });
     try {
-      buildDesign(design, root, { near: false });
-      const up = uprightStage(design, root);
+      built = new Built(design, { full: false, crew: false }); root.add(built.root); for (const q of built.solos) if (q.what === SOLO.DISC) q.seen = false; built.place();
+      const up = uprightStage(design, root, undefined, { built });
       if (up) { all.add(up.stand); root.position.y = up.y; }
       root.updateMatrixWorld(true);
-      let box = new THREE.Box3().setFromObject(root);
+      let box = built.bounds();
       if (box.isEmpty()) box = new THREE.Box3(V().set(-1, 0, -1), V().set(1, 1, 1));
       if (!up) { root.position.y = -box.min.y; root.updateMatrixWorld(true); box.translate(V().set(0, -box.min.y, 0)); }
       all.updateMatrixWorld(true);
-      this.frame(root, box); cam.updateMatrixWorld(); tm.built = performance.now();
+      const shape = built.shape(); this.frame(shape, box); cam.updateMatrixWorld(); tm.built = performance.now();
       const kd = V().set(-0.45, 1, -0.3).normalize(), kc = new THREE.Color(0xfff4e6).multiplyScalar(2.4);
-      px = await this.core.picture({ root: all, camera: cam, width: W, height: H, samples: 4, sun: { dir: [kd.x, kd.y, kd.z], color: [kc.r, kc.g, kc.b] }, ambient: CORE_LOOK.ambient, exposure: ex });
-      tm.core = performance.now(); shadow = contactShadow(all, cam, kd, W, H); tm.shadow = performance.now();
-    } finally { all.traverse((o) => o.geometry?.dispose()); }
+      px = await this.core.picture({ root: all, built, camera: cam, width: W, height: H, samples: 4, sun: { dir: [kd.x, kd.y, kd.z], color: [kc.r, kc.g, kc.b] }, ambient: CORE_LOOK.ambient, exposure: ex });
+      tm.core = performance.now(); shadow = contactShadow(shape, up?.stand, cam, kd, W, H); tm.shadow = performance.now();
+    } finally { all.traverse((o) => o.geometry?.dispose()); if (built) setTimeout(() => built.end(), 0); } // (once the core has let its picture go)
     if (!px) return null;
     const big = document.createElement('canvas'); big.width = W; big.height = H;
     const g = big.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, H);
@@ -96,25 +93,20 @@ class Studio {
 // projected along kd, then into the picture, filled into a mask at a quarter of its size (by hand: a canvas path of tens
 // of thousands of triangles cost ~0.8 s), drawn scaled up and blurred in the shadow's colour
 const SHADOW_Q = 4;
-function contactShadow(root, cam, kd, W, H) {
-  const w = Math.ceil(W / SHADOW_Q), h = Math.ceil(H / SHADOW_Q), mask = new Uint8Array(w * h), p = V();
-  let tris = 0; root.traverseVisible((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-  const stride = Math.max(1, Math.ceil(tris / 40000)), sx = w / 2, sy = h / 2, X = [0, 0, 0], Y = [0, 0, 0];
-  const at = (P, i, m, k) => { p.fromBufferAttribute(P, i).applyMatrix4(m); const t = p.y / kd.y; p.x -= kd.x * t; p.z -= kd.z * t; p.y = 0; p.project(cam); X[k] = (p.x + 1) * sx; Y[k] = (1 - p.y) * sy; };
-  root.traverseVisible((o) => {
-    if (!o.isMesh || o.material?.transparent) return;
-    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, m = o.matrixWorld;
-    for (let k = 0; k + 2 < n; k += 3 * stride) {
-      at(P, I ? I.getX(k) : k, m, 0); at(P, I ? I.getX(k + 1) : k + 1, m, 1); at(P, I ? I.getX(k + 2) : k + 2, m, 2);
-      const x0 = Math.max(0, Math.floor(Math.min(X[0], X[1], X[2]))), x1 = Math.min(w - 1, Math.ceil(Math.max(X[0], X[1], X[2]))), y0 = Math.max(0, Math.floor(Math.min(Y[0], Y[1], Y[2]))), y1 = Math.min(h - 1, Math.ceil(Math.max(Y[0], Y[1], Y[2])));
-      const A = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (!(Math.abs(A) > 1e-9)) continue;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const px = x + 0.5, py = y + 0.5;
-        const e0 = ((X[1] - X[0]) * (py - Y[0]) - (Y[1] - Y[0]) * (px - X[0])) * A, e1 = ((X[2] - X[1]) * (py - Y[1]) - (Y[2] - Y[1]) * (px - X[1])) * A, e2 = ((X[0] - X[2]) * (py - Y[2]) - (Y[0] - Y[2]) * (px - X[2])) * A;
-        if (e0 >= 0 && e1 >= 0 && e2 >= 0) mask[y * w + x] = 255;
-      }
+function contactShadow(shape, stand, cam, kd, W, H) {
+  const w = Math.ceil(W / SHADOW_Q), h = Math.ceil(H / SHADOW_Q), mask = new Uint8Array(w * h), p = V(), sx = w / 2, sy = h / 2, X = [0, 0, 0], Y = [0, 0, 0];
+  const at = (k) => { const t = p.y / kd.y; p.x -= kd.x * t; p.z -= kd.z * t; p.y = 0; p.project(cam); X[k] = (p.x + 1) * sx; Y[k] = (1 - p.y) * sy; };
+  const fill = () => {
+    const x0 = Math.max(0, Math.floor(Math.min(X[0], X[1], X[2]))), x1 = Math.min(w - 1, Math.ceil(Math.max(X[0], X[1], X[2]))), y0 = Math.max(0, Math.floor(Math.min(Y[0], Y[1], Y[2]))), y1 = Math.min(h - 1, Math.ceil(Math.max(Y[0], Y[1], Y[2])));
+    const A = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (!(Math.abs(A) > 1e-9)) return;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const px = x + 0.5, py = y + 0.5;
+      const e0 = ((X[1] - X[0]) * (py - Y[0]) - (Y[1] - Y[0]) * (px - X[0])) * A, e1 = ((X[2] - X[1]) * (py - Y[1]) - (Y[2] - Y[1]) * (px - X[1])) * A, e2 = ((X[0] - X[2]) * (py - Y[2]) - (Y[0] - Y[2]) * (px - X[2])) * A;
+      if (e0 >= 0 && e1 >= 0 && e2 >= 0) mask[y * w + x] = 255;
     }
-  });
+  };
+  const { n, p: P, how } = shape, stride = Math.max(1, Math.ceil(n / 40000)); for (let t = 0; t < n; t += stride) { if (how[t] & 2) continue; /* (seen through) */ for (let k = 0; k < 3; k++) { const q = t * 9 + k * 3; p.set(P[q], P[q + 1], P[q + 2]); at(k); } fill(); }
+  stand?.traverseVisible((o) => { if (!o.isMesh || o.material?.transparent) return; const A = o.geometry.attributes.position, I = o.geometry.index, m = I ? I.count : A.count; for (let t = 0; t + 2 < m; t += 3) { for (let k = 0; k < 3; k++) { p.fromBufferAttribute(A, I ? I.getX(t + k) : t + k).applyMatrix4(o.matrixWorld); at(k); } fill(); } });
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), img = g.createImageData(w, h);
   for (let i = 0; i < mask.length; i++) { img.data[i * 4] = 0x1c; img.data[i * 4 + 1] = 0x26; img.data[i * 4 + 2] = 0x30; img.data[i * 4 + 3] = mask[i]; }
   g.putImageData(img, 0, 0); return c;

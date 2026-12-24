@@ -15,7 +15,7 @@ export class FarLOD extends THREE.Object3D {
 // (a wing's planform, a fuselage's side profile) cut down to at most 8 corners and extruded through that axis's
 // extent, in the colour of the part's biggest piece. objs: the parts' objects (under root); parts under minSize metres
 // across are left out. Returns faces [[p0, p1, p2(, p3)], col] in root's frame, counter-clockwise seen from outside.
-// (standInGen: a generator, yielding between parts every ~4 ms: a parked plane's at once was a ~90 ms frame at 4x throttle)
+// (prism: one part's, from its points P in its own space, m: where that is; standInGen: a generator, yielding between parts every ~4 ms: a parked plane's at once was a ~90 ms frame at 4x throttle)
 export function standIn(objs, root, minSize = 0.8) { const g = standInGen(objs, root, minSize); for (;;) { const r = g.next(); if (r.done) return r.value; } }
 export function* standInGen(objs, root, minSize = 0.8) {
   root.updateMatrixWorld(true);
@@ -42,10 +42,14 @@ export function* standInGen(objs, root, minSize = 0.8) {
       sum[3] += ar;
     });
     if (!P.length || !(sum[3] > 0)) continue;
-    const col = _col.setRGB(sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]).getHex();
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    prism(P, _col.setRGB(sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]).getHex(), m.multiplyMatrices(inv, o.matrixWorld), minSize, faces);
+  }
+  return faces;
+}
+export function prism(P, col, m, minSize, faces) {
+    const v = new THREE.Vector3(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let k = 0; k < P.length; k += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], P[k + a]); hi[a] = Math.max(hi[a], P[k + a]); }
-    const ext = [0, 1, 2].map((a) => hi[a] - lo[a]); if (Math.max(...ext) < minSize) continue;
+    const ext = [0, 1, 2].map((a) => hi[a] - lo[a]); if (Math.max(...ext) < minSize) return;
     const a = ext.indexOf(Math.min(...ext)), u = (a + 1) % 3, w = (a + 2) % 3; // (u, w, a) right-handed
     let H = outlineK(P, u, w) || hull2(P, u, w); /* (compiled; below, its JavaScript) */
     while (H.length > 8) { // drop the corner that changes the outline least
@@ -53,15 +57,14 @@ export function* standInGen(objs, root, minSize = 0.8) {
       for (let i = 0; i < H.length; i++) { const p = H[(i + H.length - 1) % H.length], q = H[i], r = H[(i + 1) % H.length], ar = Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])); if (ar < ba) { ba = ar; bi = i; } }
       H.splice(bi, 1);
     }
-    if (H.length < 3) continue;
-    m.multiplyMatrices(inv, o.matrixWorld); const flip = m.determinant() < 0;
+    if (H.length < 3) return; const flip = m.determinant() < 0;
     const pt = (h, y) => { const q = [0, 0, 0]; q[u] = h[0]; q[w] = h[1]; q[a] = y; return v.set(q[0], q[1], q[2]).applyMatrix4(m).toArray(); };
     const top = H.map((h) => pt(h, hi[a])), bot = H.map((h) => pt(h, lo[a])), add = (f) => faces.push([flip ? f.reverse() : f, col]);
     for (let i = 1; i + 1 < H.length; i++) { add([top[0], top[i], top[i + 1]]); add([bot[0], bot[i + 1], bot[i]]); }
     if (ext[a] > 0.05) for (let i = 0; i < H.length; i++) { const j = (i + 1) % H.length; add([bot[i], bot[j], top[j], top[i]]); }
-  }
-  return faces;
 }
+// what a material adds to a part's colour, a unit of its surface: its own times its texture's average, glossier ones nearer the sky's
+export function tone(mat) { const t = mapAvg(mat.map), gl = (mat.clearcoat ?? 0) > 0 || mat.roughness < 0.45 ? GLOSS : 0; return RGB.map((k, i) => (1 - gl) * mat.color[k] * (t?.[k] ?? 1) + gl * SKY[i]); }
 const RGB = ['r', 'g', 'b'], SKY = [0.58, 0.66, 0.76], GLOSS = 0.35;
 const _col = new THREE.Color(), _tri = new THREE.Triangle(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 export function area(g) {

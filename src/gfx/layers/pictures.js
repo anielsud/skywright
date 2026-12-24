@@ -8,7 +8,7 @@
 //                global slots (0-3: per view); a READBACK in the same frame; the pixels arrive two core frames later and
 //                the meshes go. The frame-wide slots (the hemisphere, envLite) are the scene's (the hangar's), as drawn
 //                that frame: the picture's ambient (slot 2) makes up the studio's brighter fill.
-// requestPicture({ root, camera, width, height, samples, sun: { dir, color }, ambient, exposure }) -> Promise<{ width,
+// requestPicture({ root, built (a vehicle's, in root: built.js), camera, width, height, samples, sun: { dir, color }, ambient, exposure }) -> Promise<{ width,
 // height, data (RGBA8, top row first, premultiplied by alpha over a clear of 0) } | null>. main.js draws the hangar's frame
 // while one is pending (busy()).
 import { registerLayer, BITS } from '../layers.js';
@@ -41,7 +41,7 @@ registerLayer({
   update(ctx) {
     const g = ctx.gfx;
     let J = ctx.job;
-    if (J?.pixels !== undefined && !J.dropped) { drawVehicle(ctx, { root: null, batch: null }, null, { on: true }); J.dropped = true; } /* (its meshes go: the next picture's are made) */
+    if (J?.pixels !== undefined && !J.dropped) { drawVehicle(ctx, null, null, { on: true }); J.dropped = true; } /* (its meshes go: the next picture's are made) */
     if (J?.dropped) {
       ctx.job = null; queue.shift(); const ms = performance.now() - J.t0; pictureStats.made++; pictureStats.ms.push(ms); pictureStats.frames.push(ctx.n - J.n0);
       J.resolve(J.pixels); J = null;
@@ -54,7 +54,7 @@ registerLayer({
     try {
       const T = targetFor(ctx, J.width, J.height, J.samples ?? 4), cam = J.camera, s = J.sun || {}, a = J.ambient ?? 0;
       J.root.updateMatrixWorld(true); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
-      drawVehicle(ctx, { root: J.root, batch: null }, cam, { on: true, sig: J.root });
+      drawVehicle(ctx, { root: J.root, built: J.built }, cam, { on: true, sig: J.root, now: true });
       g.camera(cam.matrixWorld.elements, cam.projectionMatrix.elements, cam.near, cam.far, T.view);
       g.clear([0, 0, 0, 0], T.view);
       g.globals({ 0: [...(s.dir || [0, 1, 0]), J.exposure ?? 1], 1: [...(s.color || [0, 0, 0]), 0], 2: [a, a, a, 0] }, T.view);

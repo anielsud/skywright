@@ -5,6 +5,7 @@
 // state through Aircraft.aeroAt (the very function a flight substep calls), so whatever the tunnel says is what the
 // plane will do. Free pivot integrates pitch and yaw about the CoM with those aero moments only (the sting holds it in
 // place and keeps it from rolling). The smoke is tunnelFlow.js; the building tunnelScene.js.
+import { SOLO } from './solo.js';
 import * as THREE from 'three';
 import { Stage } from './place.js';
 import { OrbitControls } from '../vendor/addons/OrbitControls.js';
@@ -99,11 +100,7 @@ export class WindTunnel {
     this.design = design; this.stats = analyze(design);
     const ac = (this.ac = new Aircraft(design, REALISM[this.st.air]));
     ac.trim = 0; ac.gearDown = true; ac.gearT = 1;
-    for (const p of ac.parts) {
-      const e = p.engine; if (!e) continue;
-      if (e.prop?.userData.disc) e.prop.userData.disc.visible = false;
-      if (e.flame) { e.flame.visible = false; e.flameCore.visible = false; }
-    }
+    for (const q of ac.built?.solos || []) if (q.what <= SOLO.DISC && q.what !== SOLO.BULB) q.seen = false; // (no flames, nothing spinning)
     // a comfortable cruise for planes, a fast drive for cars
     const st = this.st, S = this.stats;
     st.V = S.car && S.wingArea < 0.5 ? 30 : Number.isFinite(S.stall) && S.stall > 0 ? clamp(S.stall * 1.6, 15, 260) : 60;
@@ -562,7 +559,7 @@ export class WindTunnel {
     const res = this.o.collectGpu(this.scene), keep = this.o.keepGpu?.() || { geo: new Set(), tex: new Set() };
     for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
     this.flow.dispose(); this.arrowGeo.shaft.dispose(); this.arrowGeo.head.dispose();
-    this.scene.clear(); this.scene = null;
+    this.scene.clear(); this.scene = null; this.ac?.end();
   }
 }
 

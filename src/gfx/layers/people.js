@@ -1,7 +1,7 @@
 // The people in New mode (#642 P7): the crew in and on the player's vehicle, the walker on foot, the pedestrian crowd
 // and the pedestrians knocked over, drawn by the render core at Low. Notes: src/gfx/layers/notes/people.md.
 //   build side   unchanged and shared: crew.js (the rig, outfits, poses), crewMerge.js (one skinned mesh per person),
-//                crewLod.js + planeDetail.js DetailLOD (the levels and when each shows), walker.js, crowd.js (the
+//                crewLod.js + aboard.js (the levels and when each shows), walker.js, crowd.js (the
 //                people's records per 50 m cell, the near / far split, the baked pose texture). Their three objects stay:
 //                the game logic, the cabin light bake, picking and the tests read them.
 //   Classic      unchanged: three draws those objects
@@ -193,7 +193,7 @@ function figureLayer(id, rootOf, { lod = null, views = ['flight'], bits = BITS.w
 }
 
 // the crew in and on the player's vehicle (crewMerge.js's figures, and anything left per slot)
-figureLayer(CREW, (F) => F?.ac?.root || null, { lod: (F, camera) => { const L = F?.ac?.root?.userData.detail?.lod; if (L && camera) L.update(camera); } });
+figureLayer(CREW, (F) => F?.ac?.root || null, { lod: (F, camera) => { const L = F?.ac?.built?.aboard; if (L && camera) L.update(camera); } });
 // the crew of the vehicle on the hangar floor (#642 H1: the same figures under the hangar's design group; their detail
 // levels as three switched them while drawing: the LOD objects' update(camera), hangar.js crewLod)
 export const HANGAR_CREW = 'hangar.crew';
@@ -239,7 +239,7 @@ registerLayer({
     for (const [r, e] of ctx.sets) if (!now.has(r)) { e.fs.drop(); ctx.sets.delete(r); }
     let figures = 0;
     for (const r of now) {
-      const L = r.userData.detail?.lod; if (L && camera) L.update(camera);
+      const L = r.userData.built?.aboard; if (L && camera) L.update(camera);
       let e = ctx.sets.get(r);
       if (e && (e.n++ % 15 === 0) && (e.fs.stale(r) || e.count !== figureMeshes(r, inCrewOf(r)).out.length)) { e.fs.drop(); ctx.sets.delete(r); e = null; }
       if (!e) { const fs = new Figures(ctx), M = figureMeshes(r, inCrewOf(r)); for (const m of M.out) fs.add(m, matOf(ctx, m)); e = { fs, count: M.out.length, n: 1 }; ctx.sets.set(r, e); }

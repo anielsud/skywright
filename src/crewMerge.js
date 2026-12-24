@@ -31,7 +31,7 @@ function mergedMaterial(base) {
   made.set(base, m); return m;
 }
 const sig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');
-// Every figure under root: its mergeable slots into one skinned mesh. lod: the vehicle's DetailLOD (planeDetail.js),
+// Every figure under root: its mergeable slots into one skinned mesh. lod: who is aboard the vehicle (aboard.js),
 // whose near items get the merged mesh in the pieces' place. Before crewDetail (its levels are made of the merged mesh).
 // Returns the draws saved.
 export function mergeCrew(root, lod) {

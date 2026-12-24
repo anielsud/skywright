@@ -72,7 +72,7 @@ export class RemotePlane {
     this.player = player; this.scene = scene;
     this.ac = new Aircraft(player.design, REALISM[player.realism] || REALISM.pilot);
     this.ac.ctl.throttle = 0;
-    this.ac.root.userData.detail?.lod?.crewDetail(); // (their people get lighter with distance: planeDetail DetailLOD)
+    this.ac.built?.aboard.crewDetail(); // (their people get lighter with distance: aboard.js)
     this.ac.root.name = 'net.peers'; /* (#642: the owner name New's layer of the peers goes by, layers/peers.js) */
     scene.add(this.ac.root);
     this.ac.root.visible = false; // until the first snapshot
@@ -86,9 +86,9 @@ export class RemotePlane {
     labelRoot.appendChild(this.label);
     for (const i of player.broken) this.breakSilently(i);
   }
-  dispose() { this.scene.remove(this.ac.root); this.sonic.dispose(); this.label.remove(); }
+  dispose() { this.scene.remove(this.ac.root); this.sonic.dispose(); this.label.remove(); this.ac.end(); }
   // replay damage for someone who broke parts before we arrived: no effects
-  breakSilently(i) { this.ac.breakPart(i, 'impact'); for (const e of this.ac.events) if (e.type === 'debris') e.debris.group.clear(); this.ac.events.length = 0; }
+  breakSilently(i) { this.ac.breakPart(i, 'impact'); for (const e of this.ac.events) if (e.type === 'debris') e.debris.drop(); this.ac.events.length = 0; }
 
   update(dt, env) {
     const ac = this.ac, s = this.player.buf.sample(this.st);

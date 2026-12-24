@@ -31,13 +31,12 @@ export const OUTPUTS = {
 registerFacts((G, add) => { const F = G.flight; if (F) add('online', !!(F.net?.active || F.net?.migrating)); });
 
 export const ID = 'net.peers';
-const NO_DEBRIS = [];
 
 // a peer's own drawing state: the layer's materials and neutral textures shared, everything a build makes its own
 function peerCtx(ctx, r) {
   const sub = Object.create(ctx), V = ctx.veh;
   sub.veh = { mats: V.mats, white: V.white, zero: V.zero, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0, live: { ms: 0, updates: 0, meshUploads: 0, bytes: 0, texMs: 0, texUpdates: 0, texUploads: 0, texBytes: 0 } };
-  sub.flight = Object.create(ctx.flight); sub.flight.nav = r.nav; sub.flight.debris = NO_DEBRIS;
+  sub.flight = Object.create(ctx.flight); sub.flight.nav = r.nav;
   return sub;
 }
 

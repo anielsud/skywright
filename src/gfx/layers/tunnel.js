@@ -181,7 +181,7 @@ registerLayer({
   async create(ctx) { if (!ctx.tunnel?.ac) throw new Error('no tunnel'); await vehSetup(ctx, true, false); ctx.opt = { on: true, sig: ctx.tunnel.ac }; },
   update(ctx, { camera }) {
     const t0 = performance.now(), V = ctx.veh, ac = ctx.tunnel.ac;
-    if (ctx.acRef?.root !== ac.root || ctx.acRef.batch !== (ac.batch || null)) ctx.acRef = { root: ac.root, batch: ac.batch || null };
+    if (ctx.acRef?.built !== ac.built) ctx.acRef = { root: ac.root, built: ac.built };
     drawVehicle(ctx, ctx.acRef, camera, ctx.opt); /* (unbatched: every mesh by itself, as the hangar's while it is unbatched) */
     V.ms += performance.now() - t0; V.frames++;
   },

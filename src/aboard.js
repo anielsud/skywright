@@ -56,6 +56,8 @@ export class Aboard extends THREE.Object3D {
     for (const m of this.items) if (m.isSkinnedMesh && m.userData.crew && m.parent) { if (!by.has(m.parent)) by.set(m.parent, []); by.get(m.parent).push({ m, geos: crewLodGeos(m) }); }
     this.figs = [...by].map(([root, meshes]) => ({ root, meshes, level: 0 }));
   }
+  // its people as they sit, roughly (their lightest level): [{ p, index }] in the world, for a shadow on the floor
+  *shapes() { const v = V(); for (const m of this.items) { if (!m.visible || !m.userData.crew) continue; const g = [...crewLodGeos(m)].reverse().find((x) => x.index?.count) || m.geometry, was = m.geometry, n = g.attributes.position.count, p = new Float32Array(n * 3); m.geometry = g; m.updateWorldMatrix(true, false); try { for (let i = 0; i < n; i++) m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).toArray(p, i * 3); } finally { m.geometry = was; } yield { p, index: g.index?.array }; } }
   update(camera) {
     if (camera.isPerspectiveCamera) this.cam = camera;
     const d = this._p.setFromMatrixPosition(this.matrixWorld).distanceTo(camera.position) * (camera.zoom ? 1 / camera.zoom : 1) * (camera.fov ? camera.fov / 50 : 1);

@@ -37,3 +37,5 @@ export function measured(obj) {
 }
 // a round body its crew ride inside (src/capsule.js), if it's one: its profile and its first seat (its model at full detail)
 export function capsuleOf({ userData: u }) { return u.capsuleSeat && u.body?.prof && (u.body.sx ?? 1) === 1 && (u.body.sy ?? 1) === 1 ? { capsule: { prof: u.body.prof, seat: u.capsuleSeat } } : null; }
+// half the width across a wheel's axle ends, where a stand takes it (src/bikeParts.js)
+export const axleOf = ({ userData: u }) => (u.axleHalf ? { axleHalf: u.axleHalf } : null);

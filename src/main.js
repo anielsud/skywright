@@ -34,7 +34,7 @@ import { Controls } from './controls.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { Walker, exitSpot, reach, WALK } from './walker.js';
-import { setCrewView } from './planeDetail.js';
+import { setCrewView } from './aboard.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
 import { FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
@@ -166,7 +166,7 @@ const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p),
   const c = renderer.domElement;
   return { quality: settings.quality, quality_tier: qualityTier(), res_setting: String(settings.resolution), res_scale: +perf.scale.toFixed(2), perf_level: perf.level, canvas_w: Math.round(c.width * pixelRatio() / renderer.getPixelRatio()), canvas_h: Math.round(c.height * pixelRatio() / renderer.getPixelRatio()), // (full size: hangarFrame)
     dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), touch: isTouch, gpu: (gpuFam ??= gpuFamily(gpuGL())), cpu_cores: navigator.hardwareConcurrency || null,
-    parts: hangar.design.parts.length, batched: !!hangar.batch, batch_draws: hangar.batch?.draws ?? null, batch_meshes: hangar.batch?.meshes ?? null, ...batteryInfo() };
+    parts: hangar.design.parts.length, batched: true, batch_draws: hangar.built?.batch.batches.length ?? null, batch_meshes: hangar.built?.rows.length ?? null, ...batteryInfo() };
 } });
 hangar.onRebuilt = (ms, kind, info) => hperf.rebuild(ms, kind, info); hperf.editing = () => !!hangar.holding;
 for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (state === 'hangar') hperf.poke(e.type); }, { capture: true, passive: true });
@@ -881,9 +881,8 @@ function buildFlight(cfg, layoutAt = null) {
   const ac = new Aircraft(design, realism);
   scene.add(ac.root);
   void ac.stations; // the cockpit views (stations.js, with a capsule's cabin): made while loading, so their shaders warm up with the rest and the camera button never waits
-  ac.onePass = qualityTier() === 'low'; // (acBatch.js: the canopy's glass one pass, not two)
-  mergeCrew(ac.root, ac.root.userData.detail?.lod); // (each person's opaque slots one draw: crewMerge.js, #474)
-  ac.root.userData.detail?.lod?.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; lighter as they get small on screen (the chase view), full up close (planeDetail DetailLOD); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
+  mergeCrew(ac.root, ac.built.aboard); // (each person's opaque slots one draw: crewMerge.js, #474)
+  ac.built.aboard.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; lighter as they get small on screen (the chase view), full up close (aboard.js); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
   const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
   const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
   const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
@@ -1202,6 +1201,7 @@ function endFlight(restarting = false) {
     } catch (e) { console.error('keeping the world', e); keepWorld = false; kept = null; f.world.dispose(); }
   }
   for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
+  f.ac.end(); /* (its numbers in the works) */
   audio.silence();
   flightUI.style.display = 'none'; $('#hangar-ui').style.display = '';
   controls.enabled = false; controls.showTouch(false);
@@ -1372,7 +1372,7 @@ function handleEvents(f, dt) {
         effects.sparks(e.pos, ac.v, 25);
         effects.puff(e.pos, { x: 0, y: 1, z: 0 }, { color: [0.3, 0.3, 0.3], s0: 2, s1: 10, life: 3 });
         if (e.speed > 12 && f.t - f.lastSlowmo > 8) { f.slowmo = 2.2; f.lastSlowmo = f.t; }
-        if (f.debris.length > 40) { const old = f.debris.shift(); f.scene.remove(old.group); }
+        if (f.debris.length > 40) { f.debris.shift().drop(); }
         break;
       }
       case 'wreck': {
@@ -1486,7 +1486,7 @@ function stepRepair(f, dt) {
   if (f.repairT > 0) return;
   f.repairT = 0;
   const back = ac.repair();
-  f.debris = f.debris.filter((d) => { if (d.group.children.length) return true; f.scene.remove(d.group); return false; }); // (debris whose every part went back on)
+  f.debris = f.debris.filter((d) => { if (d.parts.size) return true; d.drop(); return false; }); // (debris whose every part went back on)
   ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
   analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
 }
@@ -1605,6 +1605,7 @@ function stepFlight(dtReal) {
     if (d.burning > 0 && d.age < 40) burnPts.push([d.x, d.burning]);
     else if (d.smoking > 0 && d.age < 6 && Math.random() < 0.3) effects.engineSmoke(d.x, d.v, 0.25);
   }
+  for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
   for (const [p, b] of burnPts) effects.burn(p, b);
   // engine smoke for damaged engines, airshow smoke, exhaust
   if (!ac.dead) for (const p of ac.parts) {
@@ -1895,7 +1896,7 @@ function hangarFrame(dt) {
     hangarRes(want && hangarDrewLast && qualityTier() === 'low' && big); /* (a picture's frames are not the hangar moving) */
     post.tick(dt); post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 });
     post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.rays.uv, 0); // Ultra: contact shadows under the plane
-    setCrewView(renderer.domElement.height, qualityTier()); // (the crew's detail by size on screen: hangar.crewLod)
+    setCrewView(renderer.domElement.height, qualityTier()); // (the crew's detail by size on screen: aboard.js)
     const rd0 = performance.now();
     gfxCore.frame(hangar.camera, { scene: hangar.scene, background: hangar.scene.background, fog: hangar.scene.fog, view: 'hangar', hangar, tier: qualityTier(), look: post }); // (#642: the render core)
     fstat.rd = performance.now() - rd0; fstat.lo = hangarLo; diag.afterRender(); hangarDrew = true;
@@ -1923,7 +1924,7 @@ function frameBody(dt) {
       const golden = Math.max(0, 1 - Math.abs(w.sunElev - 0.08) / 0.3);
       post.look({ bloom: w.night ? 0.65 : 0.5, threshold: w.night ? 2.5 : 4.0, warmth: golden * 1.5 - w.W.dark * 0.5, saturation: (0.97 + golden * 0.12 - w.W.dark * 0.25) * (1 - 0.7 * (gvis.shown ? smoothstep(0, 0.7, gvis.grey) : 0)), contrast: 1.12, vignette: 0.3 }); // near-neutral colour, a little more contrast: photographic rather than candy
       fitNearPlane(F);
-      setCrewView(renderer.domElement.height, qualityTier()); // (the crews' detail by size on screen: planeDetail DetailLOD)
+      setCrewView(renderer.domElement.height, qualityTier()); // (the crews' detail by size on screen: aboard.js)
       const warm = F.warm; if (warm) warm.n++;
       diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F, look: post }); /* (look: the grade's numbers, which the core's post-processing takes above Low: src/gfx/quality.js POST) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
       if (warm?.n === 1) mark(warm.rec, 'frame');
