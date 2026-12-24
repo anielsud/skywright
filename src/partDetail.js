@@ -69,6 +69,7 @@ export function kitSlot(mat) {
   return kitSlots.has(mat) ? kitSlots.get(mat) : -1;
 }
 // kit slot i's spot in the palette, as a shape's uv (gather.js)
+export const kitSpots = () => KIT.flatMap((_, i) => [(i + 0.5) / KIT.length, 0.5]);
 export const kitSpot = (i) => same([(i + 0.5) / KIT.length, 0.5]);
 
 // a box or round rod from a to b
