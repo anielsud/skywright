@@ -74,7 +74,7 @@ async def connect(cdp_port):
 
 async def boot(cdp, url, renderer, tier):
     await cdp.send('Page.navigate', url=url)
-    await cdp.wait_for(f'{S} && {S}.hangar', 90, 'boot')
+    await cdp.wait_for(f'{S} && {S}.hangar', 40, 'boot')
     await cdp.js(f"(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}'); s.renderer = {json.dumps(renderer)}; s.quality = {json.dumps(tier)}; localStorage.setItem(k, JSON.stringify(s)); localStorage.setItem('skywright.flight', JSON.stringify({{ time: 10 }})); return 1; }})()")
     await cdp.send('Page.navigate', url=url)
     await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", 120, 'boot')
@@ -253,7 +253,8 @@ async def main():
     try:
         for r in a.renderers.split(','):
             t0 = time.time()
-            await boot(cdp, url, r, a.quality)
+            try: await boot(cdp, url, r, a.quality)
+            except BaseException: print('page errors:', *[str(e)[:600] for e in errs[:6]], sep='\n  '); raise
             res[r] = {'boot_s': round(time.time() - t0, 1)}
             for s in scenes:
                 res[r][s] = await scene(cdp, s, os.path.join(a.out, f'{s}_{r}.png'))

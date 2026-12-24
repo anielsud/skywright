@@ -19,6 +19,9 @@ const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skyw
 const SLICE_MS = 6; // the spread rebuild's work a frame (it runs whole stages: a longer one is one frame's)
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.45, depthWrite: false });
 
+// a box's twelve edges, a metre a side: moved and stretched to where it's wanted
+function boxLines(color) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 24 }, (_, i) => ((i / 3 | 0) >> (i % 3)) & 1 ? 0.5 : -0.5), 3)); g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7]); return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, toneMapped: false })); }
+
 export class Hangar {
   constructor(renderer, ui, audio) {
     this.renderer = renderer; this.ui = ui; this.audio = audio;
@@ -37,7 +40,7 @@ export class Hangar {
     this.buildEnv();
     this.designGroup = new THREE.Group(); this.scene.add(this.designGroup); this.built = null; // (where the vehicle stands, and it: built.js)
     this.markers = this.buildMarkers();
-    this.selBox = new THREE.Box3Helper(new THREE.Box3(), 0xffd400); this.selBox.visible = false; this.scene.add(this.selBox);
+    this.selBox = boxLines(0xffd400); this.selBox.visible = false; this.scene.add(this.selBox);
     this.raycaster = new THREE.Raycaster();
     this.bindPointer();
     this.onChange = () => {}; this.onRebuilt = () => {};
@@ -383,7 +386,7 @@ export class Hangar {
   updateSelection() {
     this.needsRender = true;
     const B = this.built, b = this.sel >= 0 && B ? B.shop.box(B.V, this.sel) : null;
-    if (b && !b.isEmpty()) { this.selBox.box.copy(b).applyMatrix4(this.moved(this.sel).premultiply(this.designGroup.matrixWorld)); this.selBox.visible = true; this.selBox.updateMatrixWorld(true); } else this.selBox.visible = false;
+    if (b && !b.isEmpty()) { b.applyMatrix4(this.moved(this.sel).premultiply(this.designGroup.matrixWorld)); b.getCenter(this.selBox.position); b.getSize(this.selBox.scale); this.selBox.visible = true; this.selBox.updateMatrixWorld(true); } else this.selBox.visible = false;
   }
   // The orbit fits the vehicle's bounding sphere: the camera can't be zoomed in through big planes (it stops a little
   // way inside the sphere, about where the skin is), can't be zoomed out past where the whole vehicle is a small thing

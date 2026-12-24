@@ -693,8 +693,6 @@ function texWatch(ctx, I) {
 // part table's identity row, as its batches would; else option a's program, as before)
 function solo(ctx, b, o, livMax) {
   const g = o.geometry, n = g.attributes.position.count, V = S0(ctx);
-  const clip = o.material.clippingPlanes?.length ? o.material.clippingPlanes[0] : null; /* (aircraft.js animateRetract: one plane, world space) */
-  if (o.material.clippingPlanes?.length > 1) warnOnce('clip2', 'more than one clipping plane: only the first is drawn');
   o.updateMatrixWorld?.();
   const R = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
   const id1 = b.soloTable ??= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), { width: REC, height: 1 }); return t; })();
@@ -702,18 +700,18 @@ function solo(ctx, b, o, livMax) {
   /* (#642 vehicle lean adopt: the hangar's way (the hangar, the tunnel, the pictures) draws a mesh the lean family can draw
      with it, its paint baked; today's program only for its fallback triangles. Not in flight: an evicted, swapped or
      broken-off part keeps today's) */
-  const k0 = !clip && V.mats.lean_px ? leanKind(o.material) : null, kind = k0 && ((b.hangar && livMax !== undefined) || k0 === 'lean_unlit') ? k0 : null; /* (#642 vehicles rest: an unlit disc in flight too) */
+  const k0 = V.mats.lean_px ? leanKind(o.material) : null, kind = k0 && ((b.hangar && livMax !== undefined) || k0 === 'lean_unlit') ? k0 : null; /* (#642 vehicles rest: an unlit disc in flight too) */
   const L = kind ? leanBuild(ctx, b.own, o.material, kind, g, R, null, { key: b.light, mats: [o.matrixWorld.elements], skinM: [o.matrixWorld.elements] }) : null;
   if (L) for (const x of L.Is) ctx.gfx.setTexture(x.mi, 'parts', id1, near);
   const fall = L && L.fallFull.length > 0, X = L ? o.matrixWorld.elements : null;
   for (const p of L ? L.ds : []) ctx.gfx.xformList([p.d], F32(X));
-  if (L && !fall) return { o, I: null, mesh: null, d: null, lean: L, geo: g, mat: o.material, vis: true, clip: null, n, vers: attrVers(g), light: b.light };
-  const I = makeInstance(ctx, o.material, b.own, clip ? 'clip' : livMax !== undefined ? 'b' : 'a', livMax);
+  if (L && !fall) return { o, I: null, mesh: null, d: null, lean: L, geo: g, mat: o.material, vis: true, n, vers: attrVers(g), light: b.light };
+  const I = makeInstance(ctx, o.material, b.own, livMax !== undefined ? 'b' : 'a', livMax);
   const mesh = meshOf(ctx, layout(g, R, { partK: I.partK, liv: I.f.livery, key: b.light, mats: [o.matrixWorld.elements], only: fall ? [L.fallFull] : null })); /* (every vertex, used or not: liveSolo writes them again) */
   ctx.gfx.setTexture(I.mi, 'parts', id1, near);
   const d = ctx.drawable({ mesh, mi: I.mi, culling: false, transform: o.matrixWorld.elements });
   if (I.blend) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-  return { o, I, mesh, d, lean: L, geo: g, mat: o.material, vis: true, clip, n, vers: attrVers(g), light: b.light };
+  return { o, I, mesh, d, lean: L, geo: g, mat: o.material, vis: true, n, vers: attrVers(g), light: b.light };
 }
 
 // one vehicle's records for this frame: ac { root, built } (the flight's F.ac, the hangar's vehicle, a peer's; built null: only root's loose meshes, a stand or a part);
@@ -775,7 +773,6 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
     if (v !== sv.vis) { sv.vis = v; const dl = soloDs(sv); g.visibility(dl, dl.map((d) => v && !(sv.lean && sv.lean.ds.some((p) => p.d === d && !p.n)))); }
     if (sv.I) frameParams(ctx, sv.I);
     if (sv.lean) leanFrame(ctx, sv.lean, o.material);
-    if (sv.clip) { const P = sv.clip; put(ctx, sv.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); }
     if (sv.I && !sv.lean) liveSolo(ctx, sv); if (sv.I) texWatch(ctx, sv.I); if (sv.lean) for (const x of sv.lean.Is) texWatch(ctx, x);
   }
   // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
