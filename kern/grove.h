@@ -249,6 +249,8 @@ typedef Lawn N;
 EX(lwNew) N* lwNew(const i32* size, const i32* subs) { N* l = fresh<N>(); memcpy(l->size, size, 12); memcpy(l->subs, subs, 12); l->ai = 1 << 30; return l; }
 EX(lwFree) void lwFree(N* l) { for (auto& p : l->pg) hfree(p.p); hfree(l->out.p); l->unsent(); hfree(l->sends.p); hfree(l); }
 EX(lwClear) void lwClear(N* l) { for (Plot& c : l->P) if (c.on) l->drop(c); l->unsent(); }
+// new ground is in over a box: what grew there is let go, to be made again
+EX(lwRedo) void lwRedo(N* l, double x0, double z0, double x1, double z1) { for (Plot& c : l->P) if (c.on && c.ci * 16 < x1 + 1 && c.ci * 16 + 16 > x0 - 1 && c.cj * 16 < z1 + 1 && c.cj * 16 + 16 > z0 - 1) l->drop(c); }
 EX(lwLook) int lwLook(N* l, double x, double z, double R) { const int n = l->look(x, z, R); O[0] = (double)(uptr)l->out.p; O[1] = l->dirty; return n; }
 EX(lwCell) void lwCell(N* l, int k) { const Plot& c = l->P[k]; O[0] = c.ci; O[1] = c.cj; O[2] = c.no; }
 EX(lwSent) void lwSent(N* l, int k, int job) { l->P[k].job = job; }

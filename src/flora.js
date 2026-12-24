@@ -172,7 +172,7 @@ export class Flora {
     this.cover = new GroundCover(this);
     // a baked layout chunk's surface arrived (#294): its cells' trees generated again on it (on its heights,
     // off its paving), the old ones drawn until then
-    W.layout?.onActive((b) => { if (!this.over) this.grove.redo(b.x0, b.z0, b.x1, b.z1); });
+    W.layout?.onActive((b) => { if (this.over) return; this.grove.redo(b.x0, b.z0, b.x1, b.z1); if (W.squares?.here(b.x0 + 1, b.z0 + 1)) this.cover?.lawn?.redo(b.x0, b.z0, b.x1, b.z1); }); /* (the grass: on the new roads' ground, whose streets aren't where the old net has them) */
     this.buildMs = performance.now() - t0;
   }
   // how far the models reach now (m)
@@ -340,6 +340,7 @@ export class Flora {
 // ---------------------------------------------------------------- ground cover
 // Photo grass tufts (tinted with the ground's own colour) in clumps, meadow flowers, ferns under the trees,
 // desert scrub, in 16 m cells around the camera.
+const VERGE = new THREE.Color(0.07, 0.1, 0.034), green = new THREE.Color(); // (the grass the new roads' ground is painted with: gfx/materials/squares_low.mat land)
 const PAGE = [128, 32, 32], AHEAD = 48; // (records a page of the renderer's buffers: tufts, flowers, ferns: kern/grove.h Lawn; new cells a step under the stepper)
 class GroundCover {
   constructor(flora) {
@@ -368,7 +369,7 @@ class GroundCover {
   // what only the page has: the ground's colour at the corners (World.baseColor: the imagery, the streamed tiles', the airport's infield), the forest at the middle
   genIn(ci, cj) {
     const W = this.f.w, CS = 16, x0 = ci * CS, z0 = cj * CS, cc = [], c = new THREE.Color();
-    for (let k = 0; k < 4; k++) { const x = x0 + (k & 1) * CS, z = z0 + (k >> 1) * CS, h = W.sampleGrid(x, z), s = 1 - 6 / Math.hypot(W.sampleGrid(x + 6, z) - h, 6, W.sampleGrid(x, z + 6) - h); W.baseColor(x, z, h, s, c); cc.push(c.r, c.g, c.b); }
+    for (let k = 0; k < 4; k++) { const x = x0 + (k & 1) * CS, z = z0 + (k >> 1) * CS, h = W.sampleGrid(x, z), s = 1 - 6 / Math.hypot(W.sampleGrid(x + 6, z) - h, 6, W.sampleGrid(x, z + 6) - h); W.baseColor(x, z, h, s, c); if (W.squares?.here(x, z)) { const l = 0.75 + 0.9 * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b); c.lerp(green.copy(VERGE).multiplyScalar(l), 0.85); } cc.push(c.r, c.g, c.b); }
     return { cc, F: this.f.forestAt(x0 + CS / 2, z0 + CS / 2) };
   }
   update(cam) {
