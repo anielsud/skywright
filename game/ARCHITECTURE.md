@@ -112,10 +112,10 @@ Order, each one shipped by itself:
    The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.
    The runways and their lights stay in JavaScript: a frame of
    them is a few compares (`layers/shown.js`). The city's signs are laid out whole by `kern/signs.h` (shops, street blades, Times
-   Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground: `kern/land.h` has every piece of streets, outer land, terrain and road
-   ribbon in sets, picks which program each needs where it is, and shows, holds and swaps them in one pass. What the
-   materials' numbers are read from is watched (`groundKit.js Watch`), so nothing is worked out again until one of them
-   changes: about one frame in 700 over New York. The far city: `kern/horizon.h` chooses what draws what and makes its
+   Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground is drawn whole by C++: `kern/land.h` has every piece of streets, outer land, terrain and road
+   ribbon in sets, picks which program each needs where it is, and shows, holds and swaps them in one pass; `kern/streets.h` makes
+   the streets' meshes, `kern/farland.h` draws the far field. What the materials' numbers are read from is copied into its memory
+   once a frame (`src/landK.js feed`) and compared, so nothing is worked out again until one of them changes: about one frame in 700 over New York. The far city: `kern/horizon.h` chooses what draws what and makes its
    meshes whole, in the renderer's own layout. The near city: its meshes come from the worker ready to hand on, and
    `kern/town.h` chooses what each group, cell and roof draws, which low tiles are wanted, and which buildings get their
    relief and in what order. Every drawable of the city is a row there: what it shows and what the renderer was last told, so
@@ -178,7 +178,7 @@ writes. The page's loading and worker queues stay as they are: place setup is th
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then what a vehicle's build works out on the device (its crew, the light in its cabin, its parts joined), then stored parts, then the rest.
 Stored parts come late because they save code, not time: over the 22 stock vehicles the parts' own builders are about 3.5% of a build.
 Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), buildings knocked about and every particle effect (`kern/wreck.h`, `kern/fx.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
-is `kern/crew.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, `kern/cloth.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the villages' houses (`kern/village.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
+is `kern/crew.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, `kern/cloth.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`, `kern/streets.h`, `kern/farland.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the villages' houses (`kern/village.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
 grids (`kern/field.cpp`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming).
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.

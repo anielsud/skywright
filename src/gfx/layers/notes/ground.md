@@ -2,12 +2,22 @@
 
 From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The ground layers ([`terrain.js`](../terrain.js):
 `world.terrain`, `world.patch`, `world.detail`; [`tiles.js`](../tiles.js): `world.tiles.group`;
-[`farfield.js`](../farfield.js): `farfield`), their shared [`groundKit.js`](../groundKit.js) and the global slots
-([`frameGlobals.js`](../frameGlobals.js)). Patterns that worked:
+[`farfield.js`](../farfield.js): `farfield`), their shared [`groundKit.js`](../groundKit.js) (textures) and the global slots
+([`frameGlobals.js`](../frameGlobals.js)).
+
+**Who does what.** These layers, the roads' ribbons (`roads.js`) and the layout's streets (`layout.js`) are drawn by C++ in a
+pen's records (`LAYERS.md`): `kern/land.h` (every piece of ground: its program, parameters, textures, whether it is shown),
+`kern/streets.h` (the layout's chunks and blocks made into meshes), `kern/farland.h` (the far field and which of its sectors
+are in view). `src/landK.js` is the page's side: a *skin* names where a kind of ground's numbers and pictures come from (the
+three materials' uniforms); once a frame `feed()` reads each of them once into the C++'s bank and one call draws the frame.
+Nothing in the bank changed: no piece is looked at again. The layer files fetch materials, hand arrays over once as they
+come and take them back. Tests: `tools/test/landk.js` (against the JavaScript it was ported from, `tools/test/ref/land.js`).
+
+Patterns that worked:
 
 - **Uniform values from the same objects Classic reads.** A three material's `userData.U`, `shaders.js` `FOG` / `TUBES` /
   `LEAN_U`, `Layout.U`: the draw side reads them each frame and sends a parameter only when its value changed
-  (`kit.set`). Both modes then see the same values with no copy to keep in step. `gfx/test/materials/bind.js` has the
+  (`LandK.feed`, `kern/land.h dress`). Both modes then see the same values with no copy to keep in step. `gfx/test/materials/bind.js` has the
   uniform-to-parameter names per family.
 - **Build-side state the game mutates in place** (World's core chunks, patch and detail: `updatePatch` rewrites their
   arrays; the layout's `trimCore` rewrites a chunk's index and draw range; `cover` sets `layers.mask = 0`): keep the
@@ -23,7 +33,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The ground laye
   `towns.js` / `buildings.js`: the meshes and maps kept, only drawables and instances made per flight; held through
   WeakRefs so a World is never kept by it). Before readiness 3 every restart dropped the tiles and drew none until each
   was built again (0 of 40 at New York, the space view's pale patch). The far field rebuilds at each flight's start.
-- **`onBeforeRender` work** is called from `update` (the far field's `cull(camera, part)` -> `DRAW_RANGE`); the layout's
+- **`onBeforeRender` work** is called from `update` (the far field's sectors in view, `kern/farland.h see` -> `DRAW_RANGE`); the layout's
   `cover` of a mesh that is no longer a three object is the same test (`Layout.drawnOver`) when `maskVer` moves.
 - **Textures from three objects**: `kit.tex(t)` uploads a `DataTexture`'s array or an `ImageBitmap` (web upload) once,
   and again when `t.version` moves; three's filters, wrap and anisotropy become sampler bits (`samplerOf`). Low caps
@@ -53,9 +63,9 @@ Traps:
   programs"). Each family (`terrain_low_layout` for the core terrain, patch and tiles; `terrain_low_detail`;
   `terrain_low_rot` and `terrain_low` in the layout) has a ladder of lean outputs, cheapest first, each with the
   features it keeps: `_nc` none, `_lean` the city paving, `_m` + the far-imagery edge and the tunnel mouths, `_s` + the
-  terrain shadow (normal and lighting per pixel), `_f` + the rock bands (every feature). `groundKit.js terrainNeed`
+  terrain shadow (normal and lighting per pixel), `_f` + the rock bands (every feature). `kern/land.h need`
   takes each feature's own fragment condition over the drawable's box (tubeBox / tubeY with tubeN, rockK.w, shadowOn,
-  satHi's inner rect, coverR) and `groundPick` the first output that has them all, every frame (the tubes follow the
+  satHi's inner rect, coverR) and `outOf` the first output that has them all, when any of those numbers moves (the tubes follow the
   camera, a low sun turns the terrain shadow on): a change is a `DRAWABLE_SET_MI` (terrain, layout: one instance per
   output; tiles: a new instance per tile). The layout_lean outputs require no custom attribute (the tiles' and core
   chunks' meshes have only positions: no 0x319 on their swaps). Every lean output is warm-drawn at create (a degenerate
