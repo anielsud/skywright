@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.454.0', items: [
+    "On High and Ultra, cockpits look more real: you can see the metal, leather and cloth, and the big planes' cockpit lamps glow at night.",
+  ] },
   { v: '1.453.0', items: [
     "When you bump or dent your plane, it keeps its colors and stripes.",
     "The Rocket's cockpit now has padded walls and round windows to look out of.",
