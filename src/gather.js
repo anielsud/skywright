@@ -12,6 +12,7 @@
 //   m, nm   its place and its normals' (elements of a Matrix4 and a Matrix3), or as it lies
 import * as THREE from 'three';
 import { works, put, attr, nums, Lying, KIND } from './worksK.js';
+import { linear, texelsOf } from './vehicleK.js';
 
 // one value for every vertex (c: as it reads, so 0 to 1 where the attribute is a normalized one); like: an attribute it's to be stored as
 export const same = (c, like) => ({ c, itemSize: like?.itemSize ?? c.length, array: like ? { constructor: like.array.constructor } : FLOATS, normalized: like?.normalized ?? false });
@@ -36,10 +37,9 @@ export function gather(L) {
 }
 
 // a palette's colours as a shape's own, per vertex (acBatch.js paletteOf: its maps, its material): { color, pvRM }, or null where a triangle spans two of its texels
-let LIN = null;
 export function dyed(A, ix, uv, m, P) {
-  const E = works(), nv = A.position.count; E.areset(); LIN ||= Float64Array.from({ length: 256 }, (_, b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); // (an sRGB texel as the GPU decodes it)
-  const u = put(E, Int32Array.from(attr(E, uv))), x = put(E, ix), t = put(E, Int32Array.from([P.map, P.roughnessMap, P.metalnessMap].flatMap((p) => (p ? [put(E, p.d), p.W, p.H, p.t.flipY ? 1 : 0, p.t.colorSpace === THREE.SRGBColorSpace ? 1 : 0] : [0, 0, 0, 0, 0]))));
-  const o = E.palette(u, nv, x, ix ? ix.array.BYTES_PER_ELEMENT : 0, ix ? ix.count : nv, t, put(E, LIN), nums(E, [m.color.r, m.color.g, m.color.b, m.roughness, m.metalness])) >>> 0; if (!o) return null;
+  const E = works(), nv = A.position.count; E.areset();
+  const u = put(E, Int32Array.from(attr(E, uv))), x = put(E, ix), t = texelsOf(E, P);
+  const o = E.palette(u, nv, x, ix ? ix.array.BYTES_PER_ELEMENT : 0, ix ? ix.count : nv, t, linear(E), nums(E, [m.color.r, m.color.g, m.color.b, m.roughness, m.metalness])) >>> 0; if (!o) return null;
   const [c, r] = new Uint32Array(E.memory.buffer, o, 2); return { color: new Lying(E, Float32Array, c, nv * 3, 3), pvRM: new Lying(E, Float32Array, r, nv * 2, 2) };
 }

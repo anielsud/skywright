@@ -28,9 +28,9 @@ import { drawnTexels } from '../../materialMerge.js';
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { simplifyMesh, simplifyParts } from '../../simplified.js';
+import { simplifyParts } from '../../simplified.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
-import { LEAN, bakeSteps as leanBakeSteps, layersOf, LEAN_ATTRS } from './vehicleLean.js';
+import { LEAN, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../vehicleK.js';
 import { lookOf, lookU } from '../../matLook.js';
 import { shown } from '../../place.js';
@@ -93,7 +93,7 @@ export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': o
    in the hangar, nor option a, nor an evicted or broken-off part (drawn by itself) */
 export const VEH_LOD = { on: true, err: 0.006, px: 0.5, nw: 0.05, uw: 0.05, seams: true };
 const REC = 4, PER_ROW = 256;
-const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+export const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const FLIPV = [1, 0, 0, 0, -1, 0, 0, 1, 1]; // (u, 1 - v), column-major mat3
 const _f32 = new Float32Array(16), F32 = (e) => { _f32.set(e); return _f32; }, _rp = new THREE.Vector3();
 const inCrew = (o, root) => { for (; o && o !== root; o = o.parent) if (o.name === 'crew') return true; return false; };
@@ -121,23 +121,20 @@ function samplerOf(t) {
     wrapS: wrap(t.wrapS), wrapT: wrap(t.wrapT), anisotropy: Math.min(2, t.anisotropy || 1) });
 }
 // a three texture's transform as the material reads it (mat3, column-major), v flipped where three flips the image
-function texMatrix(t) {
+export function texMatrix(t) {
   if (t.matrixAutoUpdate) t.updateMatrix();
   const m = new THREE.Matrix3().fromArray(t.matrix.elements);
   if (t.flipY && !isData(t)) m.premultiply(new THREE.Matrix3().fromArray(FLIPV));
   return Array.from(m.elements);
 }
 
-// a three geometry range -> the material's vertex layout (attributes: vehicle_low.mat's header). parts: per vertex
-// part row (or a constant). opts.light (the hangar's, #642 H1): a scale on the vertex colour from the vertex's world
-// position (opts.mats[k]: range k's world-from-geometry matrix, 16 floats). Returns { buffers, attributes, n }
-/* (the hangar's light on every vertex: opts.light at its place in the world; null without one) */
-function lightOf(g, ranges, opts) {
-  if (!opts.light) return null; const P = g.attributes.position, L = new Float64Array(ranges.reduce((s, r) => s + r.vc, 0)); let o = 0;
-  ranges.forEach((r, k) => { const m = opts.mats[k]; for (let i = r.vs; i < r.vs + r.vc; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); L[o++] = opts.light(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]); } });
-  return L;
-}
-const _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1), _n = new THREE.Vector3();
+// ranges of a three geometry in the material's vertex layout (attributes: vehicle_low.mat's header), in compiled code (vehicleK.js layoutK, and what
+// comes back): opts: partK, liv, livM (a livery batch without livPos: range k's batch matrix), key and mats (the hangar's light: gfx/layers/hangar.js,
+// and range k's world-from-geometry matrix), lod (lodIndicesOf's list), only and compact (the fallback triangles' lists alone)
+export const layout = (g, ranges, opts) => ({ ...layoutK({ g, ranges, ...opts }), attributes: LAY_ATTRS });
+// what the bake or the layout made, as a mesh: at once (it lies in the works' room till they're next asked for anything), copied nowhere
+export const meshOf = (ctx, L, more) => ctx.mesh({ vertexCount: L.n, indexCount: L.indices.length, indexType: L.indices instanceof Uint32Array ? 'u32' : 'u16', attributes: L.attributes, buffers: L.buffers, indices: L.indices, ...more });
+export const cornersOf = (g, ranges) => ranges.reduce((s, r) => s + (g.index ? r.ic : r.vc), 0);
 const LAY_ATTRS = [
   { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
   { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
@@ -145,78 +142,17 @@ const LAY_ATTRS = [
   { slot: 'uv1', type: 'f32x2', buffer: 3, offset: 0, stride: 8 },
   ...[0, 1, 2, 3, 4].map((k) => ({ slot: 'custom' + k, type: 'f32x4', buffer: 4, offset: 16 * k, stride: 80 })),
 ];
-export function layout(g, ranges, opts) {
-  const K = layoutK(g, ranges, { partK: opts.partK, liv: opts.liv, livM: opts.livM, light: lightOf(g, ranges, opts) }); if (K) return { ...K, attributes: LAY_ATTRS }; /* (compiled: vehicleK.js; below, its JavaScript) */
-  const A = g.attributes, n = ranges.reduce((s, r) => s + r.vc, 0);
-  const pos = new Float32Array(n * 3), tan = new Int16Array(n * 4), uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), cu = new Float32Array(n * 20);
-  const get = (a, i, k, d) => (a ? (k < a.itemSize ? a.getComponent(i, k) : d) : d);
-  let o = 0, ri = 0;
-  for (const r of ranges) {
-    const lm = opts.light ? opts.mats[ri] : null, vm = opts.liv && !A.livPos && opts.livM ? opts.livM[ri] : null; ri++;
-    for (let j = 0; j < r.vc; j++, o++) {
-      const i = r.vs + j;
-      pos[o * 3] = A.position.getX(i); pos[o * 3 + 1] = A.position.getY(i); pos[o * 3 + 2] = A.position.getZ(i);
-      if (A.normal) _n.fromBufferAttribute(A.normal, i).normalize(); else _n.set(0, 0, 1);
-      if (_n.z < -0.99999) _q.set(1, 0, 0, 0); else _q.setFromUnitVectors(_z, _n); // (the shortest arc from +Z: CONVENTIONS.md)
-      if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
-      tan[o * 4] = Math.round(_q.x * 32767); tan[o * 4 + 1] = Math.round(_q.y * 32767); tan[o * 4 + 2] = Math.round(_q.z * 32767); tan[o * 4 + 3] = Math.round(_q.w * 32767);
-      if (A.uv) { uv0[o * 2] = A.uv.getX(i); uv0[o * 2 + 1] = A.uv.getY(i); }
-      const u1 = A.uv1 || A.uv; if (u1) { uv1[o * 2] = u1.getX(i); uv1[o * 2 + 1] = u1.getY(i); }
-      const c = o * 20;
-      cu[c] = get(A.color, i, 0, 1); cu[c + 1] = get(A.color, i, 1, 1); cu[c + 2] = get(A.color, i, 2, 1); cu[c + 3] = r.part;
-      if (lm) { const x = pos[o * 3], y = pos[o * 3 + 1], z = pos[o * 3 + 2], k = opts.light(lm[0] * x + lm[4] * y + lm[8] * z + lm[12], lm[1] * x + lm[5] * y + lm[9] * z + lm[13], lm[2] * x + lm[6] * y + lm[10] * z + lm[14]); cu[c] *= k; cu[c + 1] *= k; cu[c + 2] *= k; }
-      cu[c + 4] = A.pvRM ? A.pvRM.getX(i) : -1; cu[c + 5] = A.pvRM ? A.pvRM.getY(i) : 0;
-      cu[c + 6] = A.livMaskA ? A.livMaskA.getX(i) : A.relK ? A.relK.getX(i) : opts.partK; cu[c + 7] = 0;
-      cu[c + 8] = get(A.cabinLight, i, 0, 1); cu[c + 9] = get(A.cabinLight, i, 1, 0); cu[c + 10] = get(A.cabinLight, i, 2, 1); cu[c + 11] = get(A.cabinLight, i, 3, 0);
-      cu[c + 12] = get(A.cabinSun, i, 0, 1); cu[c + 13] = get(A.cabinSun, i, 1, 0); cu[c + 14] = get(A.cabinSun, i, 2, 0); cu[c + 15] = get(A.cabinSun, i, 3, 0);
-      /* (a livery's frame is its livPos; a geometry without one: its position through opts.livM, the range's batch matrix
-         (build below), else GL's default (0, 0, 0), as Classic reads; the relief's frame is the position) */
-      const F = opts.liv ? A.livPos : A.position; if (F) { cu[c + 16] = F.getX(i); cu[c + 17] = F.getY(i); cu[c + 18] = F.getZ(i); }
-      else if (vm) { const x = pos[o * 3], y = pos[o * 3 + 1], z = pos[o * 3 + 2]; cu[c + 16] = vm[0] * x + vm[4] * y + vm[8] * z + vm[12]; cu[c + 17] = vm[1] * x + vm[5] * y + vm[9] * z + vm[13]; cu[c + 18] = vm[2] * x + vm[6] * y + vm[10] * z + vm[14]; }
-      cu[c + 19] = 0;
-    }
-  }
-  return { buffers: [pos, tan, uv0, uv1, cu], attributes: LAY_ATTRS, n };
-}
-export function indicesOf(g, ranges, n) {
-  const ix = g.index, total = ranges.reduce((s, r) => s + (ix ? r.ic : r.vc), 0), I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
-  let o = 0, base = 0;
-  for (const r of ranges) {
-    if (ix) { let lo = Infinity; for (let k = 0; k < r.ic; k++) lo = Math.min(lo, ix.getX(r.is + k)); const off = lo >= r.vs ? r.vs : 0; for (let k = 0; k < r.ic; k++) I[o++] = ix.getX(r.is + k) - off + base; }
-    else for (let k = 0; k < r.vc; k++) I[o++] = base + k;
-    base += r.vc;
-  }
-  return I;
-}
-
 // the chase view's index for a batch (VEH_LOD): each part's triangles simplified to within err m in the vehicle's frame
-// (err over the part's scale in its own), numbered as indicesOf numbers them (each range's vertices after the last's)
-export function lodIndicesOf(g, ranges, n, scales, err) {
-  const ix = g.index, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, out = []; let base = 0, total = 0;
-  const raw = [[P, 3], [N, 3], [U, 2]].every(([a, w]) => !a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === w)); /* (plain floats: read from the arrays) */
-  const wt = [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], flags = VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute'];
-  const K = raw && ix && ranges.some((r) => r.ic >= 48) ? simplifyParts(P, [{ a: N, n: 3 }, { a: U, n: 2 }], wt, flags) : null, KI = K?.list(ix);
-  for (let k = 0; k < ranges.length; k++) {
-    const r = ranges[k];
-    if (!ix || r.ic < 48) { const m = ix ? r.ic : r.vc, L = new Uint32Array(m); /* (small or unindexed: as it is) */
-      if (ix) { let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0; for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off + base; }
-      else for (let j = 0; j < r.vc; j++) L[j] = base + j;
-      out.push(L); total += m; base += r.vc; continue; }
-    { const S = K?.part(KI, r.is, r.ic, r.vs, r.vc, err / (scales[k] || 1)); if (S?.length) { const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base; out.push(O); total += O.length; base += r.vc; continue; } } /* (compiled: simplifyK.js; below, its JavaScript) */
-    let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0;
-    const L = new Uint32Array(r.ic); for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off;
-    const pos = new Float32Array(r.vc * 3), at = new Float32Array(r.vc * 5);
-    if (raw) { pos.set(P.array.subarray(r.vs * 3, (r.vs + r.vc) * 3)); const n = N?.array, u = U?.array; for (let v = 0, s3 = r.vs * 3, s2 = r.vs * 2, q = 0; v < r.vc; v++, s3 += 3, s2 += 2, q += 5) { if (n) { at[q] = n[s3]; at[q + 1] = n[s3 + 1]; at[q + 2] = n[s3 + 2]; } if (u) { at[q + 3] = u[s2]; at[q + 4] = u[s2 + 1]; } } }
-    else for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
-      if (N) { at[v * 5] = N.getX(s0); at[v * 5 + 1] = N.getY(s0); at[v * 5 + 2] = N.getZ(s0); } if (U) { at[v * 5 + 3] = U.getX(s0); at[v * 5 + 4] = U.getY(s0); } }
-    let S = simplifyMesh(L, pos, at, 5, wt, err / (scales[k] || 1), flags);
-    if (!S.length) S = L; /* (a part simplified away: kept whole, never a hole) */
-    const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base;
-    out.push(O); total += O.length; base += r.vc;
-  }
-  const I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total); let o = 0; for (const L of out) { I.set(L, o); o += L.length; }
-  I.counts = out.map((L) => L.length / 3); /* (each range's triangles: the lean bake's runs) */
-  return I;
+// (err over the part's scale in its own), numbered as the bake and the layout number them (each range's vertices after the last's); counts: each
+// range's triangles; null where there's no index, so nothing to simplify
+export function lodIndicesOf(g, ranges, scales, err) {
+  const ix = g.index, A = g.attributes, out = []; if (!ix) return null; let base = 0, total = 0;
+  const plain = (a, w) => { if (!a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === w)) return a; const F = new Float32Array(a.count * w); for (let i = 0; i < a.count; i++) for (let c = 0; c < w; c++) F[i * w + c] = a.getComponent(i, c); return F; };
+  const wt = [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], K = simplifyParts(plain(A.position, 3), [{ a: plain(A.normal, 3), n: 3 }, { a: plain(A.uv, 2), n: 2 }], wt, VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']), I = K.list(ix);
+  ranges.forEach((r, k) => { let S = r.ic < 48 ? null : K.part(I, r.is, r.ic, r.vs, r.vc, err / (scales[k] || 1)); /* (small: as it is; one simplified away: kept whole, never a hole) */
+    if (!S?.length) { S = Uint32Array.from({ length: r.ic }, (_, j) => ix.getX(r.is + j)); if (S.reduce((a, v) => Math.min(a, v), Infinity) >= r.vs) S.forEach((v, j) => { S[j] = v - r.vs; }); }
+    out.push([S, base]); total += S.length; base += r.vc; });
+  const L = new Uint32Array(total); let o = 0; for (const [S, b] of out) for (let j = 0; j < S.length; j++) L[o++] = S[j] + b; L.counts = out.map(([S]) => S.length / 3); return L;
 }
 // is the chase view's level wanted for a vehicle at root position p (VEH_LOD): err under px pixels from the camera
 function lodWanted(camera, p, was) {
@@ -378,7 +314,7 @@ export const LEAN_OUT = { lean_px: 'vehicle_lean_px', lean_cc: 'vehicle_lean_cc'
   lean_e1: 'vehicle_lean_e1', lean_e2: 'vehicle_lean_e2', lean_e3: 'vehicle_lean_e3', lean_glass: 'vehicle_lean_glass', lean_rmap: 'vehicle_lean_rmap', lean_decal: 'vehicle_lean_decal', lean_heat: 'vehicle_lean_heat', lean_unlit: 'vehicle_lean_unlit',
   lean_skin_r: 'vehicle_lean_skin_r', lean_skin_w: 'vehicle_lean_skin_w', lean_grime_w: 'vehicle_lean_grime_w', lean_e1_w: 'vehicle_lean_e1_w', lean_e2_w: 'vehicle_lean_e2_w', lean_e3_w: 'vehicle_lean_e3_w' };
 const white3 = (c) => !c || (c.r === 1 && c.g === 1 && c.b === 1);
-const real0 = (t) => (t && !t.userData?.neutral ? t : null);
+export const real0 = (t) => (t && !t.userData?.neutral ? t : null);
 /* (#642 vehicles rest: a sheen whose colour is black adds nothing in three (sheenColor x sheen: the bikes' satin car
    paint, planeMaterials.js carPaint), so it is no sheen here; a map's one read: the skin's panel map, a tyre's roughness
    and bump map (no skin hook: skinK 0), brushed metal's roughness map alone (lean_rmap), a decal's map or alpha map) */
@@ -387,7 +323,7 @@ const black3 = (c) => !c || (c.r === 0 && c.g === 0 && c.b === 0);
    planes keep (traffic.js parkedStatic): its map, roughness and metalness maps a few texels read nearest; baked here per
    vertex, each vertex its texel's colour, roughness (G) and metalness (B), as acBatch.js paletteFields) */
 const PAL = new WeakMap();
-function paletteOf(m) {
+export function paletteOf(m) {
   if (PAL.has(m)) return PAL.get(m);
   let P = null;
   const ks = ['map', 'roughnessMap', 'metalnessMap'].filter((k) => real0(m[k]));
@@ -404,20 +340,6 @@ function paletteOf(m) {
   }
   PAL.set(m, P); return P;
 }
-/* what a palette multiplies each vertex's colour (3) and roughness and metalness (2) by: its texel there, as three samples it
-   (v up, flipY rows from the top) */
-function palFactors(pal, A, ranges) {
-  const n = ranges.reduce((s, r) => s + r.vc, 0), C = new Float64Array(n * 3).fill(1), R = new Float64Array(n * 2).fill(1), q = pal[Object.keys(pal)[0]].t.channel === 1 ? A.uv1 || A.uv : A.uv;
-  const U = new Float64Array(n * 2); if (q) { const w = q.itemSize, F = q.array instanceof Float32Array && !q.isInterleavedBufferAttribute && !q.normalized ? q.array : null; let o = 0; for (const r of ranges) for (let i = r.vs; i < r.vs + r.vc; i++) { U[o++] = F ? F[i * w] : q.getX(i); U[o++] = F ? F[i * w + 1] : q.getY(i); } }
-  /* (each texel's numbers worked out once: 64 at most) */
-  const lay = (p, out, nc, f) => { const { W, H, d } = p, T = new Float64Array(W * H * nc), flip = p.t.flipY; for (let k = 0; k < W * H; k++) f(T, k * nc, d, k * 4);
-    for (let i = 0; i < n; i++) { const x = Math.min(W - 1, Math.max(0, Math.floor(U[i * 2] * W))), y = Math.min(H - 1, Math.max(0, Math.floor(U[i * 2 + 1] * H))), k = ((flip ? H - 1 - y : y) * W + x) * nc; out(i, T, k); } };
-  if (pal.map) { const lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; lay(pal.map, (i, T, k) => { C[i * 3] = T[k]; C[i * 3 + 1] = T[k + 1]; C[i * 3 + 2] = T[k + 2]; }, 3, (T, o, d, k) => { for (let c = 0; c < 3; c++) T[o + c] = lin ? sLin(d[k + c]) : d[k + c] / 255; }); }
-  if (pal.roughnessMap) lay(pal.roughnessMap, (i, T, k) => { R[i * 2] = T[k]; }, 1, (T, o, d, k) => { T[o] = d[k + 1] / 255; });
-  if (pal.metalnessMap) lay(pal.metalnessMap, (i, T, k) => { R[i * 2 + 1] = T[k]; }, 1, (T, o, d, k) => { T[o] = d[k + 2] / 255; });
-  return { C, R };
-}
-const sLin = (b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
 export const leanMap = (m, kind) => (kind === 'lean_skin_r' ? real0(m.bumpMap) : null) || real0(m.aoMap) || real0(m.roughnessMap) || real0(m.bumpMap) || real0(m.map) || real0(m.alphaMap) || null;
 export function leanKind(m) {
   if (!LEAN.on || !m) return null;
@@ -450,42 +372,6 @@ export function leanOutputsOf(m, heat = true) {
   const k = leanKind(m); if (!k) return [];
   const f = harvest(m).f, w = k.endsWith('_w') ? '_w' : '';
   return [LEAN_OUT[k], ...(f.livery ? [1, 2, 3].map((e) => LEAN_OUT['lean_e' + e + w]) : []), ...(heat && f.heat ? [LEAN_OUT.lean_heat] : [])];
-}
-/* the bake's source vertices for a geometry's ranges (numbered as layout numbers them: each range's after the last's).
-   opts: mats (the hangar's light: range k's world-from-geometry matrix), light, livM (a livery batch without livPos:
-   range k's batch matrix), skinM (range k's world-from-geometry matrix: the skin's uv1 scaled by the part's size) */
-function leanSource(m, g, ranges, opts) {
-  const A = g.attributes, { U, f } = harvest(m), n = ranges.reduce((s, r) => s + r.vc, 0);
-  const src = { n, P: new Array(n * 3), N: new Array(n * 3), T: new Array(n * 2), L: new Array(n * 3).fill(0), C: new Array(n * 3), R: new Array(n * 2), part: new Array(n), mask: new Array(n) };
-  const pal0 = paletteOf(m), pal = pal0 && palFactors(pal0, A, ranges), t = pal ? null : leanMap(m, opts.kind), aoT = t ? texMatrix(t) : IDENT, ch1 = t?.channel === 1, u1 = A.uv1 || A.uv, mask0 = U.livMask?.value ?? 0;
-  const r0 = m.roughness ?? 1, m0 = m.metalness ?? 0;
-  const wm = opts.win ? real0(m.map) : opts.kind === 'lean_skin_r' ? real0(m.roughnessMap) : null, wT = wm ? texMatrix(wm) : null, T2 = wm ? (src.T2 = new Array(n * 2)) : null; /* (the windows' uv: the map's channel and transform, unscaled) */
-  /* (the cabin light, cabinLight.js: a corner whose light (1, 0, 1, 0) or sun (1, 0, 0, 0, while the sun bake is on) is not
-     the default is inside the cabin; its triangles stay on today's program) */
-  const cab = f.cabin && (A.cabinLight || A.cabinSun) ? (src.cab = new Array(n).fill(0)) : null, sun = !!U.uCabinSunBake?.value;
-  let o = 0, ri = 0;
-  for (const r of ranges) {
-    const lm = opts.light ? opts.mats[ri] : null, vm = f.livery && !A.livPos && opts.livM ? opts.livM[ri] : null, sm = opts.skinM?.[ri];
-    const su = f.skinUv && sm ? Math.hypot(sm[8], sm[9], sm[10]) : 1, sv = f.skinUv && sm ? Math.hypot(sm[0], sm[1], sm[2]) : 1; ri++;
-    for (let j = 0; j < r.vc; j++, o++) {
-      const i = r.vs + j, x = A.position.getX(i), y = A.position.getY(i), z = A.position.getZ(i);
-      src.P[o * 3] = x; src.P[o * 3 + 1] = y; src.P[o * 3 + 2] = z;
-      if (A.normal) _n.fromBufferAttribute(A.normal, i).normalize(); else _n.set(0, 0, 1);
-      src.N[o * 3] = _n.x; src.N[o * 3 + 1] = _n.y; src.N[o * 3 + 2] = _n.z;
-      let u = 0, v = 0; if (ch1) { if (u1) { u = u1.getX(i) * su; v = u1.getY(i) * sv; } } else if (A.uv) { u = A.uv.getX(i); v = A.uv.getY(i); }
-      src.T[o * 2] = aoT[0] * u + aoT[3] * v + aoT[6]; src.T[o * 2 + 1] = aoT[1] * u + aoT[4] * v + aoT[7];
-      if (T2) { let a = 0, b = 0; const q = wm.channel === 1 ? u1 : A.uv; if (q) { a = q.getX(i); b = q.getY(i); } T2[o * 2] = wT[0] * a + wT[3] * b + wT[6]; T2[o * 2 + 1] = wT[1] * a + wT[4] * b + wT[7]; }
-      let k = 1; if (lm) k = opts.light(lm[0] * x + lm[4] * y + lm[8] * z + lm[12], lm[1] * x + lm[5] * y + lm[9] * z + lm[13], lm[2] * x + lm[6] * y + lm[10] * z + lm[14]);
-      const C = A.color; src.C[o * 3] = (C ? C.getX(i) : 1) * k; src.C[o * 3 + 1] = (C && C.itemSize > 1 ? C.getY(i) : 1) * k; src.C[o * 3 + 2] = (C && C.itemSize > 2 ? C.getZ(i) : 1) * k;
-      const pv = A.pvRM && A.pvRM.getX(i) >= 0; src.R[o * 2] = pv ? A.pvRM.getX(i) : r0; src.R[o * 2 + 1] = pv ? A.pvRM.getY(i) : m0;
-      if (pal) { for (let c = 0; c < 3; c++) src.C[o * 3 + c] *= pal.C[o * 3 + c]; src.R[o * 2] *= pal.R[o * 2]; src.R[o * 2 + 1] *= pal.R[o * 2 + 1]; }
-      src.part[o] = r.part; src.mask[o] = A.livMaskA ? Math.round(A.livMaskA.getX(i)) : mask0;
-      if (cab) { const cl = A.cabinLight, cs = A.cabinSun; cab[o] = (cl && (cl.getX(i) !== 1 || cl.getY(i) !== 0 || cl.getZ(i) !== 1 || cl.getW(i) !== 0)) || (sun && cs && (cs.getX(i) !== 1 || cs.getY(i) !== 0 || cs.getZ(i) !== 0 || cs.getW(i) !== 0)) ? 1 : 0; }
-      if (f.livery) { if (A.livPos) { src.L[o * 3] = A.livPos.getX(i); src.L[o * 3 + 1] = A.livPos.getY(i); src.L[o * 3 + 2] = A.livPos.getZ(i); }
-        else if (vm) { src.L[o * 3] = vm[0] * x + vm[4] * y + vm[8] * z + vm[12]; src.L[o * 3 + 1] = vm[1] * x + vm[5] * y + vm[9] * z + vm[13]; src.L[o * 3 + 2] = vm[2] * x + vm[6] * y + vm[10] * z + vm[14]; } }
-    }
-  }
-  return src;
 }
 /* a lean material instance (kind: LEAN_OUT's key) for a three material: its skin's panel map, its livery's tables, the
    emissive colour and the clearcoat roughness / bump / AO; the state as makeInstance's */
@@ -525,38 +411,27 @@ const snapOf = (m, kind) => [m.color?.r, m.color?.g, m.color?.b, kind === 'lean_
 /* (the same, looked at every frame: nothing made) */
 const asBaked = (s, m, kind) => { const c = m.color, e = m.emissive; return s[0] === c?.r && s[1] === c?.g && s[2] === c?.b && s[3] === (kind === 'lean_unlit' ? 0 : m.opacity) && s[4] === m.roughness && s[5] === m.metalness && s[6] === m.clearcoat && s[7] === m.clearcoatRoughness
   && s[8] === e?.r && s[9] === e?.g && s[10] === e?.b && s[11] === m.emissiveIntensity && s[12] === harvest(m).U.uGrime?.value; };
-/* the paint bake of one batch: in compiled code at once (vehicleK.js), else its JavaScript in steps (leanSource, vehicleLean.js
-   bakeSteps: the same vertices and triangles, tools/test/vehiclek.js) */
-export function* leanBakeOf(m, g, ranges, full, lod, opts) {
+/* one batch's (or one mesh's) paint baked (vehicleK.js leanBakeK, and what comes back). lod: the chase view's list, or null; opts: kind, key and
+   mats, livM (as layout's), skinM (range k's world-from-geometry matrix: the skin's uv1 scaled by the part's size), runs, sub, many */
+export function paintOf(m, g, ranges, lod, opts) {
   const { U, f } = harvest(m), kind = opts.kind, win = kind.endsWith('_w'), c = m.color || new THREE.Color(1, 1, 1), glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit';
-  const mat = { diffuse: [c.r, c.g, c.b], cc: m.isMeshPhysicalMaterial ? m.clearcoat || 0 : 0, w: glass ? m.opacity ?? 1 : U.uGrime?.value ?? 0, many: opts.many, sub: opts.sub }, nLay = f.livery ? U.livN?.value ?? 0 : 0;
-  const A = g.attributes, pal = paletteOf(m), t = pal ? null : leanMap(m, kind), wm = win ? real0(m.map) : kind === 'lean_skin_r' ? real0(m.roughnessMap) : null, P = pal ? palFactors(pal, A, ranges) : null;
+  const A = g.attributes, pal = paletteOf(m), t = pal ? null : leanMap(m, kind), wm = win ? real0(m.map) : kind === 'lean_skin_r' ? real0(m.roughnessMap) : null;
   const su = f.skinUv && opts.skinM ? Float64Array.from(ranges.flatMap((r, k) => { const s = opts.skinM[k]; return s ? [Math.hypot(s[8], s[9], s[10]), Math.hypot(s[0], s[1], s[2])] : [1, 1]; })) : null;
-  const K = leanBakeK({ g, ranges, full, lod, rt: opts.rt, ...mat, sub: opts.sub ?? LEAN.sub, many: opts.many ?? LEAN.many, subMin: LEAN.subMin, rough: m.roughness ?? 1, metal: m.metalness ?? 0, T: t ? texMatrix(t) : IDENT, ch1: t?.channel === 1, T2: wm ? texMatrix(wm) : null, winCh1: wm?.channel === 1,
-    su, livery: f.livery, livM: f.livery && !A.livPos ? opts.livM : null, light: lightOf(g, ranges, opts), cm: P?.C, rm: P?.R, lay: f.livery ? U.livData.value.image.data : null, nLay, mask0: U.livMask?.value ?? 0, cab: f.cabin && !!(A.cabinLight || A.cabinSun), sun: !!U.uCabinSunBake?.value });
-  if (K) return { ...K, attributes: LEAN_ATTRS(!!wm) };
-  return yield* leanBakeSteps(leanSource(m, g, ranges, { ...opts, win }), mat, f.livery ? { layers: layersOf(U.livData.value.image.data, nLay) } : null, full, lod, opts.rt);
+  return { ...leanBakeK({ g, ranges, lod, runs: opts.runs, diffuse: [c.r, c.g, c.b], cc: m.isMeshPhysicalMaterial ? m.clearcoat || 0 : 0, w: glass ? m.opacity ?? 1 : U.uGrime?.value ?? 0, sub: opts.sub ?? LEAN.sub, many: opts.many ?? LEAN.many, subMin: LEAN.subMin,
+    rough: m.roughness ?? 1, metal: m.metalness ?? 0, T: t ? texMatrix(t) : IDENT, ch1: t?.channel === 1, T2: wm ? texMatrix(wm) : null, winCh1: wm?.channel === 1, su, livery: f.livery, livM: f.livery && !A.livPos ? opts.livM : null, key: opts.key, mats: opts.mats,
+    pal, palCh1: pal?.[Object.keys(pal)[0]].t.channel === 1, lay: f.livery ? U.livData.value.image.data : null, nLay: f.livery ? U.livN?.value ?? 0 : 0, mask0: U.livMask?.value ?? 0, cab: f.cabin && !!(A.cabinLight || A.cabinSun), sun: !!U.uCabinSunBake?.value }), attributes: LEAN_ATTRS(!!wm) };
 }
-/* one batch's (or one mesh's) lean drawing: the paint baked (vehicleLean.js), ONE mesh, a drawable per program range
-   (plain, _e1, _e2, _e3; each draws its full or its chase-view range), and the fallback triangles in today's numbering
-   (source indices: drawn from today's mesh with today's instance by the caller). full / lod: today's index lists
-   (indicesOf / lodIndicesOf) */
+/* its lean drawing: the paint baked, ONE mesh, a drawable per program range (plain, _e1, _e2, _e3; each draws its full or its chase-view range), and
+   the fallback triangles as source vertices (drawn in today's layout with today's instance by the caller) */
 export const leanStats = { builds: 0, ms: 0, last: null };
-function leanBuild(ctx, own, m, kind, g, ranges, full, lod, opts) { const s = leanBuildSteps(ctx, own, m, kind, g, ranges, full, lod, opts); let r; while (!(r = s.next()).done); return r.value; }
-/* (in steps: the hangar's leanStep runs it a few ms a frame; t: the bake's own time, not the frames between its steps) */
-function* leanBuildSteps(ctx, own, m, kind, g, ranges, full, lod, opts) {
-  let t0 = performance.now(), took = 0; const { U, f } = harvest(m), V = S0(ctx);
-  const glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit', steps = leanBakeOf(m, g, ranges, full, lod, { ...opts, kind });
-  let r; while (!(r = steps.next()).done) { took += performance.now() - t0; yield; t0 = performance.now(); }
-  const B = r.value;
-  const lists = [...B.full.slice(0, 4), ...(B.lod ? B.lod.slice(0, 4) : [])], total = lists.reduce((s, l) => s + l.length, 0);
-  const I = B.n > 65535 ? new Uint32Array(Math.max(3, total)) : new Uint16Array(Math.max(3, total)); let off = 0; const at = [];
-  for (const l of lists) { at.push([off, l.length]); I.set(l, off); off += l.length; }
-  /* (runs, with opts.rt: per list (the full slots 0-3, then the chase view's) each range's triangle count; the fallback's
+function leanBuild(ctx, own, m, kind, g, ranges, lod, opts) {
+  const t0 = performance.now(), { U, f } = harvest(m), V = S0(ctx), glass = kind === 'lean_glass' || kind === 'lean_decal' || kind === 'lean_unlit';
+  const B = paintOf(m, g, ranges, lod, { ...opts, kind }), at = [...B.full.at, ...(B.lod ? B.lod.at : [])], total = at.reduce((s, a) => s + a[1], 0);
+  /* (runs, with opts.runs: per list (the full slots 0-3, then the chase view's) each range's triangle count; the fallback's
      (slot 4) too: a break-up piece's ranges, a parked plane's cull pieces) */
-  const out = { kind, mesh: null, ds: [], Is: [], at, fallFull: B.full[4], fallLod: B.lod ? B.lod[4] : null, runs: opts.rt ? { full: B.full.runs, lod: B.lod?.runs || null } : null, stats: B.stats, snap: snapOf(m, kind), heat: f.heat ? U.uHeatC : null, heatD: null, n: B.n, bytes: B.buffers.reduce((s, b) => s + b.byteLength, 0) + I.byteLength };
+  const out = { kind, mesh: null, ds: [], Is: [], at, fallFull: B.full.fall, fallLod: B.lod ? B.lod.fall : null, runs: opts.runs ? { full: B.full.runs, lod: B.lod?.runs || null } : null, stats: B.stats, snap: snapOf(m, kind), heat: f.heat ? U.uHeatC : null, heatD: null, n: B.n, bytes: B.bytes };
   if (total) {
-    out.mesh = ctx.mesh({ vertexCount: B.n, indexCount: I.length, indexType: I instanceof Uint32Array ? 'u32' : 'u16', attributes: B.attributes, buffers: B.buffers, indices: I, ...(opts.aabb ? { aabb: opts.aabb } : {}) });
+    out.mesh = meshOf(ctx, B, opts.aabb && { aabb: opts.aabb });
     for (let k = 0; k < 4; k++) {
       const fa = at[k], la = B.lod ? at[4 + k] : null; if (!fa[1] && !(la && la[1])) continue;
       const key = k === 0 ? kind : 'lean_e' + k + (kind.endsWith('_w') ? '_w' : '');
@@ -575,7 +450,7 @@ function* leanBuildSteps(ctx, own, m, kind, g, ranges, full, lod, opts) {
       out.heatD = { d, I: Ih, full: [0, nF], lod: nL ? [at[4][0], nL] : null, n: nF };
     }
   }
-  const ms = took + performance.now() - t0; leanStats.builds++; leanStats.ms += ms; V.leanMs = (V.leanMs || 0) + ms;
+  const ms = performance.now() - t0; leanStats.builds++; leanStats.ms += ms; V.leanMs = (V.leanMs || 0) + ms;
   leanStats.last = { ...B.stats, ms };
   return out;
 }
@@ -590,22 +465,17 @@ function* leanBuildSteps(ctx, own, m, kind, g, ranges, full, lod, opts) {
 export function leanOther(ctx, own, m, g, ranges, opts = {}) {
   const V = S0(ctx); if (!V.mats.lean_px) return null;
   const kind = leanKind(m); if (!kind) return null;
-  const nV = ranges.reduce((s, r) => s + r.vc, 0), full = indicesOf(g, ranges, nV);
-  let lod = null; if (opts.lodErr) { const l = lodIndicesOf(g, ranges, nV, opts.scales || ranges.map(() => 1), opts.lodErr); if (l.length < full.length * 0.9) lod = l; }
-  const rt = { full: ranges.map((r) => (g.index ? r.ic : r.vc) / 3), lod: lod?.counts || null };
-  const L = leanBuild(ctx, own, m, kind, g, ranges, full, lod, { rt, dr: opts.dr, aabb: opts.aabb, skinM: opts.skinM, livM: opts.livM, many: 0, sub: 0 }); /* (no subdivision: seen from metres off at the least, a parked plane's merged skins grew ten-fold under it; their many-layer triangles stay fallback) */
+  const nI = cornersOf(g, ranges); let lod = opts.lodErr ? lodIndicesOf(g, ranges, opts.scales || ranges.map(() => 1), opts.lodErr) : null; if (lod && lod.length >= nI * 0.9) lod = null;
+  const L = leanBuild(ctx, own, m, kind, g, ranges, lod, { runs: true, dr: opts.dr, aabb: opts.aabb, skinM: opts.skinM, livM: opts.livM, many: 0, sub: 0 }); /* (no subdivision: seen from metres off at the least, a parked plane's merged skins grew ten-fold under it; their many-layer triangles stay fallback) */
   const ps = L.ds.slice(), Is = L.Is.slice(); let fall = null, bytes = L.bytes;
   if (L.fallFull.length) {
-    const I = makeInstance(ctx, m, own, opts.mode || 'b'), lists0 = [L.fallFull, ...(L.fallLod?.length ? [L.fallLod] : [])];
-    const { lay, lists } = compactTo(layout(g, ranges, { partK: I.partK, liv: I.f.livery }), lists0), nF = lists[0].length, nL = lists[1]?.length || 0;
-    const ix = new (lay.n > 65535 ? Uint32Array : Uint16Array)(nF + nL); ix.set(lists[0], 0); if (nL) ix.set(lists[1], nF);
-    const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix, ...(opts.aabb ? { aabb: opts.aabb } : {}) });
+    const I = makeInstance(ctx, m, own, opts.mode || 'b'), lay = layout(g, ranges, { partK: I.partK, liv: I.f.livery, only: [L.fallFull, L.fallLod], compact: true }), [[, nF], [, nL]] = lay.at, mesh = meshOf(ctx, lay, opts.aabb && { aabb: opts.aabb });
     const d = ctx.drawable({ mesh, mi: I.mi, culling: false, ...(opts.dr || {}), offset: 0, count: nF });
     if (I.blend) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
     fall = { I, mesh }; ps.push({ d, I, full: [0, nF], lod: nL ? [nF, nL] : null, n: nF, k: 4 }); Is.push(I);
-    bytes += lay.buffers.reduce((s, b) => s + b.byteLength, 0) + ix.byteLength;
+    bytes += lay.bytes;
   }
-  return { L, kind, ps, Is, fall, bytes, lod: !!lod, tris: full.length / 3, lodTris: (lod ? lod.length : full.length) / 3 };
+  return { L, kind, ps, Is, fall, bytes, lod: !!lod, tris: nI / 3, lodTris: (lod ? lod.length : nI) / 3 };
 }
 /* a leanOther record's levels by piece: each range a piece (boxes[k]: its world box), the full lists drawn within near m
    of it and the chase-view ones beyond (SG_PARTS_WITHIN / BEYOND: a second drawable per slot); without a second level,
@@ -634,20 +504,16 @@ export function setLod(ctx, R, want) {
 /* the drawables of a leanOther record and whether each may show (a slot with no triangles never does) */
 export const leanShown = (R, v) => R.ps.map((p) => v && p.n > 0);
 
-/* the hangar's deferred bakes (build's leanQ): about 6 ms of bake a frame, in steps of 2048 triangles (bakeSteps); a
-   batch's fallback triangles get a mesh of their own in today's layout (its mesh is made without them) */
+/* the hangar's deferred bakes (build's leanQ): about 6 ms of them a frame, a batch at a time; a batch's fallback triangles get a mesh of
+   their own in today's layout (its mesh is made without them) */
 function leanStep(ctx, b) {
   const t0 = performance.now(), g = ctx.gfx, near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
   for (let first = true; b.leanQ.length && (first || performance.now() - t0 < 6); first = false) {
-    const q = b.leanQ[0], it = q.item, geo = it.batch.geometry;
-    q.steps ||= leanBuildSteps(ctx, b.own, q.m, q.kind, geo, q.ranges, q.full, q.lod, q.opts);
-    const r = q.steps.next(); if (!r.done) continue;
-    b.leanQ.shift(); const L = r.value;
+    const q = b.leanQ.shift(), it = q.item, geo = it.batch.geometry, L = leanBuild(ctx, b.own, q.m, q.kind, geo, q.ranges, null, q.opts);
     for (const x of L.Is) g.setTexture(x.mi, 'parts', b.tableId, near);
     if (L.fallFull.length) {
-      const lay = layout(geo, q.ranges, { partK: it.I.partK, liv: it.I.f.livery, light: b.light, mats: q.opts.mats, livM: q.opts.livM }), ix = new (lay.n > 65535 ? Uint32Array : Uint16Array)(L.fallFull);
-      it.fallMesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
-      it.fallD = { d: ctx.drawable({ mesh: it.fallMesh, mi: it.I.mi, culling: false, offset: 0, count: ix.length }), full: [0, ix.length], lod: null, n: ix.length };
+      const n = L.fallFull.length, lay = layout(geo, q.ranges, { partK: it.I.partK, liv: it.I.f.livery, key: b.light, mats: q.opts.mats, livM: q.opts.livM, only: [L.fallFull], compact: true });
+      it.fallMesh = meshOf(ctx, lay); it.fallD = { d: ctx.drawable({ mesh: it.fallMesh, mi: it.I.mi, culling: false, offset: 0, count: n }), full: [0, n], lod: null, n };
       if (it.I.blend) g.drawOrder(it.fallD.d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
     }
     it.lean = L;
@@ -658,15 +524,6 @@ function leanStep(ctx, b) {
 }
 /* every drawable a solo record draws with (today's, the lean ranges, the fallback) */
 const soloDs = (sv) => [sv.d, ...(sv.lean ? sv.lean.ds.map((p) => p.d) : []), sv.fallD?.d, ...(sv.pds || [])].filter((d) => d != null);
-
-/* a layout cut down to the vertices some index lists use (the fallback triangles' mesh: #642 vehicles rest), the lists
-   numbered again */
-export function compactTo(lay, lists) {
-  const n = lay.n, map = new Int32Array(n).fill(-1); let m = 0;
-  for (const l of lists) for (let k = 0; k < l.length; k++) if (map[l[k]] < 0) map[l[k]] = m++;
-  const buffers = lay.buffers.map((b) => { const w = b.length / n, o = new b.constructor(m * w); for (let i = 0; i < n; i++) { const j = map[i]; if (j >= 0) for (let c = 0; c < w; c++) o[j * w + c] = b[i * w + c]; } return o; });
-  return { lay: { ...lay, buffers, n: m }, lists: lists.map((l) => Uint32Array.from(l, (v) => map[v])) };
-}
 
 // ---------------- build / drop one vehicle's batches ----------------
 const NO_BATCH = { batches: [], entries: [] }; // (the hangar while its vehicle is unbatched: every mesh drawn by itself)
@@ -694,20 +551,19 @@ function build(ctx, ac, hangar = null) {
        (liveries.js applyLivery): here each part's vertices through its batch matrix, its pose relative to the root, as the
        batch is made, which is what applyLivery wrote before the merge dropped it) */
     const livM = mf.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(at.subarray(r.id * 16, r.id * 16 + 16))) : null;
-    const nV = ranges.reduce((s, r) => s + r.vc, 0), full = indicesOf(batch.geometry, ranges, nV);
+    const nV = ranges.reduce((s, r) => s + r.vc, 0), nI = cornersOf(batch.geometry, ranges);
     /* (VEH_LOD: the chase view's index after the full one, the flight's 'b' batches only) */
     let lod = null;
     if (!hangar && mode !== 'a') { const t0 = performance.now(), sc = ranges.map((r) => placed(r).getMaxScaleOnAxis());
-      const l = lodIndicesOf(batch.geometry, ranges, nV, sc, VEH_LOD.err); out.lodMs = (out.lodMs || 0) + performance.now() - t0;
-      if (l.length < full.length * 0.9) lod = l; }
+      const l = lodIndicesOf(batch.geometry, ranges, sc, VEH_LOD.err); out.lodMs = (out.lodMs || 0) + performance.now() - t0;
+      if (l && l.length < nI * 0.9) lod = l; }
     const skinM = kind ? ranges.map((r) => _wm.multiplyMatrices(rootW, placed(r)).elements.slice()) : null;
     /* (the hangar: the bake waits for the frames after this build (leanStep), so an edit shows at once on today's programs
        and the lean drawing takes over a batch a frame: a paint at 4x CPU throttle showed after 1.46 s with the bake in
        the build, 0.64 s without it, #703's bar 0.9 s) */
-    const rt = { full: ranges.map((r) => (batch.geometry.index ? r.ic : r.vc) / 3), lod: lod?.counts || null };
-    out.wholeOldBytes = (out.wholeOldBytes || 0) + nV * 116 + (full.length + (lod ? lod.length : 0)) * (nV > 65535 ? 4 : 2); /* (today's whole mesh, what #712 kept in flight: memory, vehicleStats) */
-    const defer = !!hangar && !!kind, args = { m, kind, ranges, full, lod, opts: { light: out.light, mats, livM, skinM } };
-    const L = kind && !defer ? leanBuild(ctx, own, m, kind, batch.geometry, ranges, full, lod, { ...args.opts, rt, heat: !hangar }) : null;
+    out.wholeOldBytes = (out.wholeOldBytes || 0) + nV * 116 + (nI + (lod ? lod.length : 0)) * (nV > 65535 ? 4 : 2); /* (today's whole mesh, what #712 kept in flight: memory, vehicleStats) */
+    const defer = !!hangar && !!kind, args = { m, kind, ranges, opts: { key: out.light, mats, livM, skinM } };
+    const L = kind && !defer ? leanBuild(ctx, own, m, kind, batch.geometry, ranges, lod, { ...args.opts, runs: true, heat: !hangar }) : null;
     /* (#642 vehicles rest: with the lean drawing, today's mesh only for its fallback triangles, and only their vertices:
        the heat glow is the lean family's own pass and a break-up piece draws the lean ranges (piece); before, the flight
        kept today's whole mesh too, +1.4-6.3 MB a vehicle. LEAN.on off rebuilds on today's programs) */
@@ -716,19 +572,16 @@ function build(ctx, ac, hangar = null) {
     const lodN = lod ? lod.length : 0;
     if (needOld) {
       I = makeInstance(ctx, m, own, mode, livMax);
-      let lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, light: out.light, mats, livM }), lists = L ? [L.fallFull, ...(L.fallLod ? [L.fallLod] : [])] : [full, ...(lod ? [lod] : [])];
-      if (L) ({ lay, lists } = compactTo(lay, lists));
-      const ix = new (lay.n > 65535 ? Uint32Array : Uint16Array)(lists.reduce((s, l) => s + l.length, 0)); { let o = 0; for (const l of lists) { ix.set(l, o); o += l.length; } }
-      mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix }); nOld = lay.n;
-      out.oldBytes = (out.oldBytes || 0) + lay.buffers.reduce((s, b) => s + b.byteLength, 0) + ix.byteLength;
+      const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, key: out.light, mats, livM, lod, ...(L && { only: [L.fallFull, L.fallLod], compact: true }) });
+      mesh = meshOf(ctx, lay); nOld = lay.n; out.oldBytes = (out.oldBytes || 0) + lay.bytes;
     }
-    const item = { batch, base: row, ranges, I, mesh, ds: [], order: m.transparent ? ORDER.transparent : ORDER.world, at: new Map(), fullN: full.length, lodN, lod: false, lean: L, fallD: null };
+    const item = { batch, base: row, ranges, I, mesh, ds: [], order: m.transparent ? ORDER.transparent : ORDER.world, at: new Map(), fullN: nI, lodN, lod: false, lean: L, fallD: null };
     { let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.at.set(r.id, { off, n }); off += n; } } /* (each part's index range in the batch's mesh: a break-up piece draws it again, debris below) */
     if (L?.runs) item.runIx = new Map(ranges.map((r, j) => [r.id, j])); /* (a part's range: its runs in the lean lists, piece) */
     if (needOld && (!L || defer)) {
       if (mode === 'a' && !I.blend) { /* (one drawable per part: its own index range and pose) */
         let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: off, count: n })); off += n; }
-      } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: 0, count: full.length }));
+      } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: 0, count: nI }));
       for (const d of item.ds) if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
     }
     if (fall) { /* (the fallback triangles: today's program, today's mesh of only them) */
@@ -737,7 +590,7 @@ function build(ctx, ac, hangar = null) {
       if (I.blend) g.drawOrder(item.fallD.d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
     }
     if (defer) (out.leanQ ||= []).push({ item, ...args });
-    out.items.push(item); out.verts += nOld + (L?.n || 0); out.tris += full.length / 3; out.lodTris = (out.lodTris || 0) + (lodN || full.length) / 3;
+    out.items.push(item); out.verts += nOld + (L?.n || 0); out.tris += nI / 3; out.lodTris = (out.lodTris || 0) + (lodN || nI) / 3;
     if (L) { const S = (out.lean ||= { batches: 0, verts: 0, tris: 0, srcTris: 0, edgeArea: 0, plainArea: 0, fallbackTris: 0, bytes: 0, ms: 0 }); S.batches++; S.verts += L.n; S.tris += L.stats.tris; S.srcTris += L.stats.srcTris; S.edgeArea += L.stats.edgeArea; S.plainArea += L.stats.plainArea; S.fallbackTris += L.stats.fallbackTris; S.trimTris = (S.trimTris || 0) + L.stats.trimTris; S.bytes += L.bytes; }
     row += ranges.length;
   }
@@ -810,8 +663,8 @@ function liveSolo(ctx, sv) {
   if (only && A.position.array instanceof Float32Array && A.position.itemSize === 3 && !A.position.isInterleavedBufferAttribute) {
     ctx.gfx.meshData(sv.mesh, 0, A.position.array); V.live.bytes += A.position.array.byteLength;
   } else {
-    const lay = layout(g, [{ part: 0, vs: 0, vc: sv.n, is: 0, ic: g.index ? g.index.count : sv.n }], { partK: sv.I.partK, liv: sv.I.f.livery, light: sv.light || null, mats: [sv.o.matrixWorld.elements] });
-    lay.buffers.forEach((buf, i) => { ctx.gfx.meshData(sv.mesh, i, buf); V.live.bytes += buf.byteLength; });
+    const lay = layout(g, [{ part: 0, vs: 0, vc: sv.n, is: 0, ic: g.index ? g.index.count : sv.n }], { partK: sv.I.partK, liv: sv.I.f.livery, key: sv.light || null, mats: [sv.o.matrixWorld.elements] });
+    V.live.bytes += lay.bytes; ctx.gfx.meshBuffers(sv.mesh, lay.buffers);
   }
   sv.vers = vers; sv.posVer = pv; V.live.meshUploads++; V.live.ms += performance.now() - t0; V.live.updates++;
 }
@@ -893,22 +746,20 @@ function solo(ctx, b, o, livMax) {
   const clip = o.material.clippingPlanes?.length ? o.material.clippingPlanes[0] : null; /* (aircraft.js animateRetract: one plane, world space) */
   if (o.material.clippingPlanes?.length > 1) warnOnce('clip2', 'more than one clipping plane: only the first is drawn');
   o.updateMatrixWorld?.();
-  const R = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], ix = indicesOf(g, R, n);
+  const R = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
   const id1 = b.soloTable ??= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), { width: REC, height: 1 }); return t; })();
   const near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
   /* (#642 vehicle lean adopt: the hangar's way (the hangar, the tunnel, the pictures) draws a mesh the lean family can draw
      with it, its paint baked; today's program only for its fallback triangles. Not in flight: an evicted, swapped or
      broken-off part keeps today's) */
   const k0 = !clip && V.mats.lean_px ? leanKind(o.material) : null, kind = k0 && ((b.hangar && livMax !== undefined) || k0 === 'lean_unlit') ? k0 : null; /* (#642 vehicles rest: an unlit disc in flight too) */
-  const L = kind ? leanBuild(ctx, b.own, o.material, kind, g, R, ix, null, { light: b.light, mats: [o.matrixWorld.elements], skinM: [o.matrixWorld.elements] }) : null;
+  const L = kind ? leanBuild(ctx, b.own, o.material, kind, g, R, null, { key: b.light, mats: [o.matrixWorld.elements], skinM: [o.matrixWorld.elements] }) : null;
   if (L) for (const x of L.Is) ctx.gfx.setTexture(x.mi, 'parts', id1, near);
   const fall = L && L.fallFull.length > 0, X = L ? o.matrixWorld.elements : null;
   for (const p of L ? L.ds : []) ctx.gfx.xformList([p.d], F32(X));
   if (L && !fall) return { o, I: null, mesh: null, d: null, lean: L, geo: g, mat: o.material, vis: true, clip: null, n, vers: attrVers(g), light: b.light };
   const I = makeInstance(ctx, o.material, b.own, clip ? 'clip' : livMax !== undefined ? 'b' : 'a', livMax);
-  const lay = layout(g, R, { partK: I.partK, liv: I.f.livery, light: b.light, mats: [o.matrixWorld.elements] });
-  const ixo = fall ? new (n > 65535 ? Uint32Array : Uint16Array)(L.fallFull) : ix;
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: ixo.length, indexType: ixo instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ixo });
+  const mesh = meshOf(ctx, layout(g, R, { partK: I.partK, liv: I.f.livery, key: b.light, mats: [o.matrixWorld.elements], only: fall ? [L.fallFull] : null })); /* (every vertex, used or not: liveSolo writes them again) */
   ctx.gfx.setTexture(I.mi, 'parts', id1, near);
   const d = ctx.drawable({ mesh, mi: I.mi, culling: false, transform: o.matrixWorld.elements });
   if (I.blend) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });

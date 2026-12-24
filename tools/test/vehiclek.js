@@ -2,7 +2,8 @@
 // the paint bake and today's layout of each of its meshes, every bit; and its pieces joined, every way gather.js joins them, as said the plain way (ref/gather.js).
 import * as THREE from 'three';
 import { KMOD } from '../../src/kernMod.js';
-import { leanBakeOf, leanKind, layout, indicesOf, lodIndicesOf } from '../../src/gfx/layers/vehicle.js';
+import { paintOf, leanKind, layout, lodIndicesOf } from '../../src/gfx/layers/vehicle.js';
+import { compactRef, indicesRef, keyOf, layoutRef, paintRef } from './ref/paint.js';
 import { gather, same } from '../../src/gather.js';
 import { gatherDiff } from './ref/gather.js';
 import { buildDesign, standFit } from '../../src/hangar.js';
@@ -12,11 +13,12 @@ import { hull2, standIn, area } from '../../src/farLod.js';
 import { outlineK } from '../../src/vehicleK.js';
 import { sigOf } from '../../src/cabinLight.js';
 
-export const nodeSuite = { files: ['src/vehicleK.js', 'src/kernMod.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/gather.js', 'src/bundle.js', 'src/materialMerge.js', 'tools/test/ref/gather.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
+export const nodeSuite = { files: ['src/vehicleK.js', 'src/kernMod.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'tools/test/ref/paint.js', 'src/gather.js', 'src/bundle.js', 'src/materialMerge.js', 'tools/test/ref/gather.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
 const KINDS = ['Kestrel', 'Centipede', 'Dune Buggy', 'Sport Bike', 'Jumbo', 'Speedboat', 'Dragonfly', 'SR-71 Blackbird']; // (every kind of vehicle, every lean kind of paint; all 22 presets passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })).concat({ id: 'the stock rocket', cost: 1 }); }
 const diff = (A, B) => { if (A.length !== B.length) return `${A.length} / ${B.length} long`; let n = 0, f = -1; for (let k = 0; k < A.length; k++) if (A[k] !== B[k] && !(A[k] !== A[k] && B[k] !== B[k])) { n++; if (f < 0) f = k; } return n ? `${n} of ${A.length} differ, first at ${f}: ${A[f]} / ${B[f]}` : ''; };
-const run = (g) => { let r; while (!(r = g.next()).done); return r.value; };
+const kept = (r) => ({ ...r, buffers: r.buffers.map((b) => b.slice()), indices: r.indices.slice() }); // (what's made is only lent)
+const KEY = [3, 9, 4, -0.3, -0.85, -0.43, 0.6, 0.8, 900, 0.09, 0.35, 1.2]; // (a lamp above to one side, as gfx/layers/hangar.js keyFalloff says one)
 const js = (f) => { KMOD.on = false; try { return f(); } finally { KMOD.on = true; } };
 
 // the launch pad's stand is sized by the stock Rocket's kept measurements (launchpad.js STOCK_FIT): they're the built one's
@@ -32,12 +34,13 @@ export async function runCase(c, { presets }) {
     if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.geometry.attributes.position?.count) return; const g = o.geometry, m = o.material, nv = g.attributes.position.count, half = g.index ? 0 : Math.floor(nv / 6) * 3;
     if (g.attributes.normal) { if (!mats.has(m)) mats.set(m, []); const M = o.matrixWorld; mats.get(m).push({ g, m: [...M.elements], nm: [...new THREE.Matrix3().getNormalMatrix(M).elements], turn: M.determinant() < 0 }); }
     const R = half ? [{ part: 3, vs: 0, vc: half, is: 0, ic: half }, { part: 9, vs: half, vc: nv - half, is: 0, ic: nv - half }] : [{ part: 5, vs: 0, vc: nv, is: 0, ic: g.index ? g.index.count : nv }], W = R.map(() => [...o.matrixWorld.elements]);
-    const light = (x, y, z) => 0.6 + 0.4 * Math.sin(x + 2 * y + 3 * z), lo = { partK: 1, liv: true, livM: W, light, mats: W };
-    { const A = layout(g, R, lo), B = js(() => layout(g, R, lo)); A.buffers.forEach((b, i) => { const d = diff(B.buffers[i], b); if (d) lay.push(`${m.name || m.type} buffer ${i}: ${d}`); }); }
-    const kind = leanKind(m); if (!kind) return; kinds.add(kind); const full = indicesOf(g, R, nv), lod = lodIndicesOf(g, R, nv, R.map(() => 1), 0.006), opts = { kind, light: n % 2 ? light : null, mats: W, livM: W, skinM: W, rt: { full: R.map((r) => r.ic / 3), lod: lod.counts } };
-    const t0 = performance.now(), A = run(leanBakeOf(m, g, R, full, lod, opts)), t1 = performance.now(), B = js(() => run(leanBakeOf(m, g, R, full, lod, opts))); tk += t1 - t0; tj += performance.now() - t1; n++; tris += A.stats.tris; sub += A.stats.subTris; fall += A.stats.fallbackTris; if (A.stats.edgeArea > 0) edge++;
+    const full = indicesRef(g, R, nv), lo = { partK: 1, liv: true, livM: W, key: n % 2 ? KEY : null, mats: W }, slow = { ...lo, key: lo.key && keyOf(KEY) };
+    { const B = layoutRef(g, R, slow), only = [full.slice(0, Math.floor(full.length / 6) * 3), full.slice(-3)], C = compactRef(B, only), A = kept(layout(g, R, lo)), Ac = kept(layout(g, R, { ...lo, only, compact: true }));
+      for (const [k, X, Y, ix] of [['', A, B, full], ['compact ', Ac, C.lay, [...C.lists[0], ...C.lists[1]]]]) { X.buffers.forEach((b, i) => { const d = diff(Y.buffers[i], b); if (d) lay.push(`${m.name || m.type} ${k}buffer ${i}: ${d}`); }); const d = diff(ix, X.indices); if (d) lay.push(`${m.name || m.type} ${k}corners: ${d}`); } }
+    const kind = leanKind(m); if (!kind) return; kinds.add(kind); const lod = lodIndicesOf(g, R, R.map(() => 1), 0.006), opts = { ...lo, kind, skinM: W, runs: true }, rt = { full: R.map((r) => (g.index ? r.ic : r.vc) / 3), lod: lod?.counts };
+    const t0 = performance.now(), A = kept(paintOf(m, g, R, lod, opts)), t1 = performance.now(), B = paintRef(m, g, R, full, lod, { ...opts, key: slow.key, rt }); tk += t1 - t0; tj += performance.now() - t1; n++; tris += A.stats.tris; sub += A.stats.subTris; fall += A.stats.fallbackTris; if (A.stats.edgeArea > 0) edge++;
     const at = (k, a, b) => { const d = diff(a, b); if (d) bad.push(`${m.name || kind} ${k}: ${d}`); };
-    A.buffers.forEach((b, i) => at('buffer ' + i, B.buffers[i], b)); for (let k = 0; k < 5; k++) { at('list ' + k, B.full[k], A.full[k]); at('lod ' + k, B.lod[k], A.lod[k]); at('runs ' + k, B.full.runs[k], A.full.runs[k]); at('lod runs ' + k, B.lod.runs[k], A.lod.runs[k]); }
+    A.buffers.forEach((b, i) => at('buffer ' + i, B.buffers[i], b)); for (const w of lod ? ['full', 'lod'] : ['full']) for (let k = 0; k < 5; k++) { at(`${w} list ${k}`, B[w][k], k < 4 ? A.indices.subarray(A[w].at[k][0], A[w].at[k][0] + A[w].at[k][1]) : A[w].fall); at(`${w} runs ${k}`, B[w].runs[k], A[w].runs[k]); }
     for (const k in A.stats) if (Math.abs(A.stats[k] - (k === 'verts' ? B.n : B.stats[k])) > 1e-9 * Math.max(1, Math.abs(A.stats[k]))) bad.push(`${kind} ${k}: ${B.stats[k]} / ${A.stats[k]}`);
   });
   /* far stand-ins: the outline of each mesh along each axis, and the whole one's faces */

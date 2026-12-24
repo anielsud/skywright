@@ -296,6 +296,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       data = P.sure(data);
       P.begin(OP.MESH_DATA, 0, 16 + data.byteLength + 4).u32(mesh).u32(buffer === 'index' ? 0xff : buffer).u32(byteOffset).u32(data.byteLength).bytes(data).end();
     },
+    /* all of a mesh's buffers written again, one after another */
+    meshBuffers(mesh, buffers) { P.later(buffers).forEach((b, i) => api.meshData(mesh, i, b())); },
     destroyMesh(id) { P.begin(OP.MESH_DESTROY).u32(id).end(); ids.mesh.release(id); },
     /* ---- textures ---- */
     /* C2: format: a TEXFMT name; layers > 1 or array: true makes a 2D array; target: render-target attachment;

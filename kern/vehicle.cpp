@@ -1,9 +1,8 @@
 // in: works.cpp
-// A vehicle's geometry in compiled code: the lean paint bake (what src/gfx/layers/vehicleLean.js explains and does in
-// JavaScript, its twin): the source vertices gathered from the geometry's attributes, every triangle's livery classified, the
-// edge triangles split, the lean vertices and index lists written; today's layout (vehicle.js layout) and the pieces of
-// a parked model joined (traffic.js mergeByMaterialGen). One job a call, everything in the arena (mem.h). Doubles in
-// the JavaScript's order: the same bits (tools/test/vehiclek.js).
+// A vehicle's geometry on its way to the renderer (src/vehicleK.js, src/gather.js). The lean paint bake (what src/gfx/layers/vehicleLean.js
+// explains): the source vertices gathered from the geometry's attributes, every triangle's livery classified, the edge triangles split, the lean
+// vertices and index lists written. Today's layout (vehicle.js layout). Its pieces joined, before either. One job a call, everything in the
+// arena (mem.h), read there by what draws it. Doubles in the order the JavaScript had them: the same bits (tools/test/vehiclek.js).
 #include "simd.h"
 #include "mem.h"
 
@@ -30,25 +29,45 @@ static void column(const Attr& A, u32 i0, int n, int c, double* o, int step) {
     default: return colOf<i16>(A, i0, n, c, o, step, [=](i16 v) { return N ? hi(v / 32767.0, -1) : v; });
   }
 }
-struct Range { i32 part, vs, vc; }; // (+ its triangles: Job.cf, cl)
+struct Range { i32 part, vs, vc, is, ic; }; // (is, ic: its corners, where there's an index)
+struct Texels { const u8* d; i32 W, H, flip, srgb; }; // (a map of a few texels, read nearest; d 0: none)
 enum { POS, NOR, UV, UV1, COL, RM, MASK, LIV, CABL, CABS, NA };
 struct Layer { double t0[4], t1[4], A[4], B[4], lo[4], hi[4]; i32 type, fl, proj, pad; };
 struct Job {
   double dif[3], cc, w, r0, m0, subMin, T[9], T2[9];
   Attr a[NA];
-  const Range* rg; const double *su, *liv, *light, *cm, *rm; const float* lay; // (su: 2 a range, the skin's uv1 scale; liv: 16 a range, its livery frame, or 0; light: a vertex's, or 0; cm, rm: the palette's colour (3) and roughness, metalness (2) factors a vertex, or 0)
-  const u32 *full, *lod; const i32 *cf, *cl;
-  i32 nr, ch1, win, winCh1, livery, mask0, cab, sun, nLay, nf, nl, runs, sub, many;
+  const Range* rg; const double *su, *liv, *mats, *key, *lin; const Texels* tx; const float* lay; const void* ix; const u32* lod; const i32* cl; const u32* only; // (su: 2 a range, the skin's uv1 scale; liv: 16 a range, its livery frame, or 0; key: the hangar's light, 12 numbers (src/gfx/layers/hangar.js), or 0, and mats: 16 a range, its place there; tx: a palette's colour, roughness and metalness maps, or 0, lin: an sRGB byte's linear value; ix: the geometry's index; lod: the chase view's list, and cl its triangles a range; only: the lists to be laid out in place of all)
+  i32 nr, ch1, win, winCh1, livery, mask0, cab, sun, nLay, iw, nl, runs, sub, many, txCh1, n0, n1, compact;
+  // found by ready(): a vertex's light, its palette factors (colour 3; roughness, metalness), the ranges' corners one after another, numbered as their vertices are, and their triangles
+  const double *light, *cm, *rm; const u32* full; i32* cf; i32 nf;
 };
 struct V { double P[3], N[3], T[2], T2[2], L[3], C[3], R[2]; i32 part, mask, pid, cab; };
 struct Cls { double c[3]; i32 r[3]; u8 nr, plain, fall, many; };
-struct Out { i32 n; float *pos; i16* tan; float *uv, *uv2, *cu; i32* L[10]; i32 nL[10]; i32* runF; i32* runL; i32 srcTris, tris, fall, trim, n0, pad; double plainArea, edgeArea, trimArea; };
+struct Out { i32 n; float *pos; i16* tan; float *uv, *uv2, *cu; i32* L[10]; i32 nL[10]; i32* runF; i32* runL; i32 srcTris, tris, fall, trim, n0, pad; double plainArea, edgeArea, trimArea; void* ix; i32 nix, at[10]; }; // (ix: lists 0 to 3 and 5 to 8 one after another, at: where each starts)
 
 static const double EPS = 1e-6;
 static void tf(const double* M, double x, double y, double z, double* o) { o[0] = M[0] * x + M[4] * y + M[8] * z + M[12]; o[1] = M[1] * x + M[5] * y + M[9] * z + M[13]; o[2] = M[2] * x + M[6] * y + M[10] * z + M[14]; }
 // three's Vector3.normalize
 static void norm3(double* n) { double l = sq(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); double k = 1 / (l ? l : 1); n[0] *= k; n[1] *= k; n[2] *= k; }
 
+static void ready(Job& J) {
+  int n = 0, m = 0; const Attr* A = J.a; for (int k = 0; k < J.nr; k++) { n += J.rg[k].vc; m += J.ix ? J.rg[k].ic : J.rg[k].vc; }
+  u32* f = anew<u32>(m + 1); J.full = f; J.nf = m; J.cf = anew<i32>(J.nr + 1); u32 base = 0;
+  for (int k = 0; k < J.nr; k++) { const Range& r = J.rg[k]; const int c = J.ix ? r.ic : r.vc; J.cf[k] = c / 3; u32 least = ~0u;
+    if (J.ix) { for (int i = 0; i < c; i++) { f[i] = J.iw == 2 ? ((const u16*)J.ix)[r.is + i] : ((const u32*)J.ix)[r.is + i]; if (f[i] < least) least = f[i]; } const u32 off = base - (least >= (u32)r.vs ? r.vs : 0); for (int i = 0; i < c; i++) f[i] += off; } else for (int i = 0; i < c; i++) f[i] = base + i;
+    f += c; base += r.vc; }
+  if (J.key) { double* L = anew<double>(n + 1); J.light = L; const double* K = J.key; for (int k = 0; k < J.nr; k++) for (int j = 0; j < J.rg[k].vc; j++) { double w[3]; const u32 i = J.rg[k].vs + j; tf(J.mats + k * 16, rd(A[POS], i, 0), rd(A[POS], i, 1), rd(A[POS], i, 2), w);
+      const double x = K[0] - w[0], y = K[1] - w[1], z = K[2] - w[2], d = hi(x * x + y * y + z * z, 0.01), id = 1 / sq(d), t = lo(1, hi(0, (-(x * K[3] + y * K[4] + z * K[5]) * id - K[6]) / hi(1e-6, K[7] - K[6]))); *L++ = lo(1.5, (K[8] * t * t * (3 - 2 * t) / d * K[9] + K[10]) / K[11]); } }
+  if (J.tx) { double *C = anew<double>(n * 3 + 1), *R = anew<double>(n * 2 + 1); J.cm = C; J.rm = R; const Attr& Q = J.txCh1 && A[UV1].p ? A[UV1] : A[UV];
+    for (int k = 0; k < J.nr; k++) for (int j = 0; j < J.rg[k].vc; j++, C += 3, R += 2) { C[0] = C[1] = C[2] = R[0] = R[1] = 1; const u32 i = J.rg[k].vs + j; const double u = Q.p ? rd(Q, i, 0) : 0, v = Q.p ? rd(Q, i, 1) : 0;
+      for (int q = 0; q < 3; q++) { const Texels& t = J.tx[q]; if (!t.d) continue; const int x = (int)lo(t.W - 1, hi(0, fl(u * t.W))), y = (int)lo(t.H - 1, hi(0, fl(v * t.H))); const u8* d = t.d + ((t.flip ? t.H - 1 - y : y) * t.W + x) * 4;
+        if (!q) for (int c = 0; c < 3; c++) C[c] = t.srgb ? J.lin[d[c]] : d[c] / 255.0; else R[q - 1] = d[q] / 255.0; } } }
+}
+// index lists one after another, as wide as nv points need, 3 numbers at the least
+static void* joined(const u32* const* L, const i32* n, int k, int nv, i32* at, i32& total) {
+  total = 0; for (int i = 0; i < k; i++) { at[i] = total; total += n[i]; } const int m = total < 3 ? 3 : total; void* o = azero<u32>(nv > 65535 ? m : (m + 1) / 2 + 1);
+  for (int i = 0; i < k; i++) if (nv > 65535) memcpy((u32*)o + at[i], L[i], n[i] * 4); else for (int j = 0; j < n[i]; j++) ((u16*)o)[at[i] + j] = (u16)L[i][j]; total = m; return o;
+}
 static void source(const Job& J, Vec<V>& S) {
   int n = 0; for (int k = 0; k < J.nr; k++) n += J.rg[k].vc; S.need(n + n / 4 + 16);
   const Attr *A = J.a, &U1 = A[UV1].p ? A[UV1] : A[UV];
@@ -210,9 +229,8 @@ static inline void tan2(const double* n, i16* o) {
 }
 
 EX(paintJob) Job* paintJob() { areset(); return azero<Job>(1); } // (first: the arrays after it go in the arena, then bake)
-EX(paintSizes) int paintSizes(int k) { return k == 0 ? __builtin_offsetof(Job, a) : k == 1 ? __builtin_offsetof(Job, rg) : k == 2 ? sizeof(Job) : k == 3 ? sizeof(Attr) : __builtin_offsetof(Out, srcTris); }
-EX(paint) Out* paint(const Job* Jp) {
-  const Job& J = *Jp; Vec<V> S; source(J, S); int n0 = S.n; Out* O = azero<Out>(1); Layer* Ls = 0;
+EX(paint) Out* paint(Job* Jp) {
+  ready(*Jp); const Job& J = *Jp; Vec<V> S; source(J, S); int n0 = S.n; Out* O = azero<Out>(1); Layer* Ls = 0;
   if (J.lay) { Ls = anew<Layer>(J.nLay); for (int i = 0; i < J.nLay; i++) { const float* f = J.lay + i * 24; double* d = Ls[i].t0; for (int k = 0; k < 24; k++) d[k] = f[k]; Ls[i].type = (i32)jround(Ls[i].t0[0]); Ls[i].fl = (i32)jround(Ls[i].t0[1]); Ls[i].proj = (i32)jround(Ls[i].t0[2]); } }
   const u32* t = J.full; int nt = J.nf / 3; O->srcTris = nt; Cls* cls = anew<Cls>(nt); for (int i = 0; i < nt; i++) cls[i] = classify(J, Ls, S.p, t[i * 3], t[i * 3 + 1], t[i * 3 + 2]);
   i32* rg = J.runs ? rangesOf(J.cf, J.nr, nt) : 0; bool go = false;
@@ -226,23 +244,29 @@ EX(paint) Out* paint(const Job* Jp) {
     } }
   O->tris = nt; O->n0 = n0; Writer W(J, S.p, S.n); emit(J, W, S.p, t, nt, cls, rg, true, n0, O, 0);
   if (J.lod) { int m = J.nl / 3; Cls* c = anew<Cls>(m); for (int i = 0; i < m; i++) c[i] = classify(J, Ls, S.p, J.lod[i * 3], J.lod[i * 3 + 1], J.lod[i * 3 + 2]); emit(J, W, S.p, J.lod, m, c, J.runs && J.cl ? rangesOf(J.cl, J.nr, m) : 0, false, n0, O, 5); }
+  { const u32* L[8]; i32 n[8], at[8]; for (int k = 0; k < 8; k++) { const int q = k < 4 ? k : k + 1; L[k] = (const u32*)O->L[q]; n[k] = O->nL[q]; } O->ix = joined(L, n, 8, W.n, at, O->nix); for (int k = 0; k < 8; k++) O->at[k < 4 ? k : k + 1] = at[k]; }
   O->n = W.n; O->pos = W.pos.p; O->uv = W.uv.p; O->uv2 = J.win ? W.uv2.p : 0; O->cu = W.cu.p; O->tan = anew<i16>(W.n * 4);
   int i = 0; for (; i + 1 < W.n; i += 2) tan2(W.N.p + i * 3, O->tan + i * 4); if (i < W.n) { double n[6]; i16 o[8]; memcpy(n, W.N.p + i * 3, 24); memcpy(n + 3, n, 24); tan2(n, o); memcpy(O->tan + i * 4, o, 8); }
   return O;
 }
 
 // ---- today's layout (vehicle.js layout): a vertex's position, tangent, uvs and five vec4s. partK: the material's; vm: a livery's frames
-struct LOut { i32 n; float* pos; i16* tan; float *uv0, *uv1, *cu; };
-EX(lay) LOut* lay(const Job* Jp, double partK, int liv) {
-  const Job& J = *Jp; const Attr* A = J.a; int n = 0; for (int k = 0; k < J.nr; k++) n += J.rg[k].vc;
-  LOut* O = anew<LOut>(1); O->n = n; O->pos = anew<float>(n * 3); O->tan = anew<i16>(n * 4); O->uv0 = azero<float>(n * 2); O->uv1 = azero<float>(n * 2); O->cu = azero<float>(n * 20); const Attr& U1 = A[UV1].p ? A[UV1] : A[UV]; int o = 0;
+// (compact: only the vertices its lists use, in the order they do)
+struct LOut { i32 n; float* pos; i16* tan; float *uv0, *uv1, *cu; void* ix; i32 nix, at[2]; };
+EX(lay) LOut* lay(Job* Jp, double partK, int liv) {
+  ready(*Jp); const Job& J = *Jp; const Attr* A = J.a; int n = 0; for (int k = 0; k < J.nr; k++) n += J.rg[k].vc;
+  i32 *own = anew<i32>(n + 1), *from = anew<i32>(n + 1), *was = anew<i32>(n + 1); for (int o = 0; o < n; o++) was[o] = o; for (int k = 0, o = 0; k < J.nr; k++) for (int j = 0; j < J.rg[k].vc; j++, o++) { own[o] = k; from[o] = J.rg[k].vs + j; }
+  const u32* L[2] = { J.only ? J.only : J.full, J.only ? J.only + J.n0 : J.lod }; i32 nL[2] = { J.only ? J.n0 : J.nf, J.only ? J.n1 : J.nl };
+  if (J.compact) { i32 *to = anew<i32>(n + 1), *o2 = anew<i32>(n + 1), *f2 = anew<i32>(n + 1), *w2 = anew<i32>(n + 1); memset(to, 0xff, n * 4); int m = 0;
+    for (int q = 0; q < 2; q++) { u32* l = anew<u32>(nL[q] + 1); for (int i = 0; i < nL[q]; i++) { const u32 v = L[q][i]; if (to[v] < 0) { to[v] = m; w2[m] = v; o2[m] = own[v]; f2[m++] = from[v]; } l[i] = to[v]; } L[q] = l; } own = o2; from = f2; was = w2; n = m; }
+  LOut* O = anew<LOut>(1); O->n = n; O->ix = joined(L, nL, 2, n, O->at, O->nix); O->pos = anew<float>(n * 3); O->tan = anew<i16>(n * 4); O->uv0 = azero<float>(n * 2); O->uv1 = azero<float>(n * 2); O->cu = azero<float>(n * 20); const Attr& U1 = A[UV1].p ? A[UV1] : A[UV];
   auto g = [&](int a, u32 i, int k, double d) { return A[a].p && k < A[a].w ? rd(A[a], i, k) : d; };
-  for (int ri = 0; ri < J.nr; ri++) for (int j = 0; j < J.rg[ri].vc; j++, o++) {
-    u32 i = J.rg[ri].vs + j; double P[3], N[3] = { 0, 0, 1 }; for (int c = 0; c < 3; c++) { P[c] = rd(A[POS], i, c); O->pos[o * 3 + c] = (float)P[c]; } if (A[NOR].p) { for (int c = 0; c < 3; c++) N[c] = rd(A[NOR], i, c); norm3(N); }
+  for (int o = 0; o < n; o++) {
+    const int ri = own[o]; const u32 i = from[o]; double P[3], N[3] = { 0, 0, 1 }; for (int c = 0; c < 3; c++) { P[c] = rd(A[POS], i, c); O->pos[o * 3 + c] = (float)P[c]; } if (A[NOR].p) { for (int c = 0; c < 3; c++) N[c] = rd(A[NOR], i, c); norm3(N); }
     double x = 1, y = 0, w = 0; if (!(N[2] < -0.99999)) { x = -N[1]; y = N[0]; w = N[2] + 1; double l = 1 / sq(x * x + y * y + 0 + w * w); x *= l; y *= l; w *= l; }
     i16* t = O->tan + o * 4; t[0] = q16(x); t[1] = q16(y); t[2] = 0; t[3] = q16(w);
     for (int c = 0; c < 2; c++) { if (A[UV].p) O->uv0[o * 2 + c] = (float)rd(A[UV], i, c); if (U1.p) O->uv1[o * 2 + c] = (float)rd(U1, i, c); }
-    float* q = O->cu + o * 20; double k = J.light ? J.light[o] : 1; for (int c = 0; c < 3; c++) { q[c] = (float)g(COL, i, c, 1); if (J.light) q[c] = (float)(q[c] * k); } q[3] = J.rg[ri].part;
+    float* q = O->cu + o * 20; double k = J.light ? J.light[was[o]] : 1; for (int c = 0; c < 3; c++) { q[c] = (float)g(COL, i, c, 1); if (J.light) q[c] = (float)(q[c] * k); } q[3] = J.rg[ri].part;
     q[4] = A[RM].p ? (float)rd(A[RM], i, 0) : -1; q[5] = A[RM].p ? (float)rd(A[RM], i, 1) : 0; q[6] = (float)(A[MASK].p ? rd(A[MASK], i, 0) : partK);
     q[8] = (float)g(CABL, i, 0, 1); q[9] = (float)g(CABL, i, 1, 0); q[10] = (float)g(CABL, i, 2, 1); q[11] = (float)g(CABL, i, 3, 0); q[12] = (float)g(CABS, i, 0, 1); for (int c = 1; c < 4; c++) q[12 + c] = (float)g(CABS, i, c, 0);
     if (!liv) for (int c = 0; c < 3; c++) q[16 + c] = O->pos[o * 3 + c]; else if (A[LIV].p) for (int c = 0; c < 3; c++) q[16 + c] = (float)rd(A[LIV], i, c); else if (J.liv) { double l[3]; tf(J.liv + ri * 16, O->pos[o * 3], O->pos[o * 3 + 1], O->pos[o * 3 + 2], l); for (int c = 0; c < 3; c++) q[16 + c] = (float)l[c]; }
@@ -299,7 +323,6 @@ EX(strand) void* strand(const Piece* P, int np, const Strand* S, const Strand* a
     case 3: return strandOf<u16>(P, np, S, at, nv, z, kind, type, norm ? 65535 : 1); default: return strandOf<i16>(P, np, S, at, nv, z, kind, type, norm ? 32767 : 1); }
 }
 // a palette's colours (maps of a few texels, read nearest, a triangle all on one: src/acBatch.js paletteOf) as the vertices' own: linear colour, roughness and metalness; none where a triangle spans two
-struct Texels { const u8* d; i32 W, H, flip, srgb; }; // (colour, roughness, metalness; d 0: no such map)
 struct Dyed { float *col, *rm; };
 EX(palette) Dyed* palette(const Attr* uv, int nv, const void* ix, int w, int ni, const Texels* t, const double* lin, const double* m) {
   i32* at[3];

@@ -31,7 +31,7 @@ import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
 import { quats, facHalves } from './buildings.js';
-import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehIndices, frameParams, leanOther, levelPieces, leanShown } from './vehicle.js';
+import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther, levelPieces, leanShown } from './vehicle.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
 import { CULL2 } from './pieces.js';
@@ -113,8 +113,7 @@ export function bldFrame(ctx) {
 // air: 45k of the parked planes' 67k triangles outside the frustum, vertcount.py)
 export const PARKED_PIECES = { on: CULL2.on };
 /* #642 vehicles rest: the parked planes on the lean family (vehicle.js leanOther: the paint baked once, they are never
-   repainted), each plane a piece with two levels by the core's distance from its box where its mesh allows a simplified
-   one (traffic.js's merged parked meshes are unindexed: none today): the full mesh within near m, each
+   repainted), each plane a piece with two levels by the core's distance from its box where its mesh simplifies: the full mesh within near m, each
    part simplified to within err m beyond (err / near: 5e-4, under half a 1,021-pixel-high frame's pixel at 60 degrees,
    as the chase view's level); past PARKED_FAR (800 m from the apron's middle, as Classic) the stand-ins, as before.
    on: false, today's programs (a diagnostics switch) */
@@ -130,17 +129,16 @@ function parkedBuild(ctx, objs) {
       const R = PARKED_LV.on ? leanOther(ctx, own, o.material, G, ranges, { lodErr: PARKED_LV.err, scales: rs.map((m) => m.getMaxScaleOnAxis()), skinM: rs.map((m) => m.elements.slice()), aabb, mode: 'b' }) : null;
       if (R) { if (PARKED_PIECES.on) levelPieces(ctx, R, boxes, PARKED_LV.near); items.push({ o, R, tris: R.tris, lodTris: R.lodTris, bytes: R.bytes, sent: null, kind: 'parked', lean: R.kind }); continue; } }
     const I = makeInstance(ctx, o.material, own, 'b');
-    const lay = vehLayout(G, ranges, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(G, ranges, lay.n);
+    const lay = vehLayout(G, ranges, { partK: I.partK, liv: I.f.livery }), nI = lay.indices.length;
     const c = bb.getCenter(new THREE.Vector3()), h = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-    const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix,
-      aabb: { center: [c.x, c.y, c.z], half: [h.x + 0.05, h.y + 0.05, h.z + 0.05] } });
+    const mesh = vehMesh(ctx, lay, { aabb: { center: [c.x, c.y, c.z], half: [h.x + 0.05, h.y + 0.05, h.z + 0.05] } });
     const d = ctx.drawable({ mesh, mi: I.mi, order: I.blend ? ORDER.transparent : ORDER.world });
     if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    else if (PARKED_PIECES.on && boxes.length > 1) { /* (each instance's range in indicesOf's order: its index count, or its vertex count unindexed) */
+    else if (PARKED_PIECES.on && boxes.length > 1) { /* (each instance's corners, in their order: its index count, or its vertex count unindexed) */
       let off = 0; const parts = ranges.map((r, k) => { const n = G.index ? r.ic : r.vc, p = { offset: off, count: n, box: boxes[k] }; off += n; return p; });
       g.drawParts(d, parts, 0, { cull: true });
     }
-    items.push({ o, I, mesh, d, tris: ix.length / 3, verts: lay.n, sent: null, kind: 'parked' });
+    items.push({ o, I, mesh, d, tris: nI / 3, verts: lay.n, sent: null, kind: 'parked' });
   }
   const n = rows.length, h = Math.max(1, Math.ceil(n / PER_ROW)), w = Math.max(1, Math.min(n, PER_ROW)) * REC, T = new Float32Array(w * h * 4);
   rows.forEach((m, p) => T.set(m.elements, ((p % PER_ROW) * REC + Math.floor(p / PER_ROW) * w) * 4));
@@ -209,10 +207,9 @@ export function vehItem(ctx, o) {
   /* (#642 vehicles rest: on the lean family where it can be: one identity row for its part table, the transform its matrixWorld) */
   const R = leanOther(ctx, (ctx.own2 ||= new Set()), o.material, g, r, { dr: { transform: o.matrixWorld.elements }, aabb: boxOf(g), skinM: [o.matrixWorld.elements], mode: 'a' });
   if (R) { for (const x of R.L.Is) ctx.gfx.setTexture(x.mi, 'parts', identityRow(ctx), NEAREST()); if (R.fall) frameParams(ctx, R.fall.I); return { o, R, I: R.fall?.I || null, d: R.ps[0].d, ds: R.ps.map((p) => p.d), tris: R.tris, sent: null, m: o.matrixWorld.elements.slice() }; }
-  const I = makeInstance(ctx, o.material, (ctx.own2 ||= new Set()), 'a'), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(g, r, n);
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix, aabb: boxOf(g) });
+  const I = makeInstance(ctx, o.material, (ctx.own2 ||= new Set()), 'a'), aabb = boxOf(g), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), tris = lay.indices.length / 3, mesh = vehMesh(ctx, lay, { aabb });
   o.updateMatrixWorld(); frameParams(ctx, I);
-  return { o, d: ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements }), I, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
+  return { o, d: ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements }), I, tris, sent: null, m: o.matrixWorld.elements.slice() };
 }
 function identityRow(ctx) { return (ctx.idRow ||= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, IDENT, { width: REC, height: 1 }); return t; })()); }
 // per frame: the materials' values, what shows (each sent when it changes) and what moves of it: step (the module's: the radar, the sock, the beacon)
