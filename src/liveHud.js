@@ -42,7 +42,7 @@ export class HudGlass extends THREE.Mesh {
 // occluders: up to three boxes [cx, cy, cz, hx, hy, hz] (part coordinates) that hide the glass's foot from the eye (the HUD's body, things beside it)
 export function collimatedHud(lp, parent, geo, opts = {}) {
   const B = [0, 1, 2].map((i) => opts.occluders?.[i] || [0, -100, 0, 0, 0, 0]), glass = new HudGlass(geo, Float32Array.from([...B.flatMap((b) => b.slice(0, 3)), ...B.flatMap((b) => b.slice(3, 6))]));
-  glass.userData.live = lp; glass.userData.near = true; glass.userData.keepShape = true; glass.castShadow = false; let t = 1e9;
+  glass.userData.live = lp; glass.userData.near = true; glass.userData.keepShape = true; glass.castShadow = false; glass.renderOrder = 2; let t = 1e9;
   lp.hook((S, dt) => {
     const q = glass.says; q[0] = S.north || 0; q[1] = S.fpmAz; q[2] = S.fpmEl; q[3] = S.gearDown && S.gearMove === 0 && S.hasRetract ? 1 : 0; WATCHED.glass = glass; WATCHED.t = performance.now();
     if ((t += dt) >= 1 / HZ) { t = 0; if (glass.numbers) glass.write(S); }
