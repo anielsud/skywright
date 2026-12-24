@@ -86,6 +86,9 @@ function sync(ctx, t, r) {
   for (const [m, st] of r.sets) if (!live.has(m)) { K.E.laGone(K.p, st); r.sets.delete(m); }
 }
 
+// what's drawn, for tools
+export function ribbonStats(layers) { const c = layers?.live?.get(ID)?.ctx; return c?.R && c.pen ? { tiles: c.R.tiles.size, meshes: c.pen.meshes, draws: c.pen.drawables } : null; }
+
 // airport.road: the airport's landside road (airportGround.js 'landside road': the network's tarmac, tarmacMaterial
 // without lean: its noise is the lean program's constant here), one ribbon with the same outputs, not clipped by the layout
 registerLayer({
