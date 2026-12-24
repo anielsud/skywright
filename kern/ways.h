@@ -13,19 +13,19 @@ namespace ways {
 static const double GO = 18, AMBER = 3, ALL_RED = 2, TURN_S = GO + AMBER + ALL_RED, CLOCK = 4140; // (s; CLOCK: the clock starts again after so many: whole cycles of two groups and of three)
 enum { G_L, G_LP, G_N, G_T, G_TP, G_M, G_J, G_G, G_W, G_WP, G_P, G_H, G_S, NG }; // (what a count is of: lanes, their points, what they run on into, turns, their points, what they meet, junctions, arms, walks, their points, posts, heads, signs)
 #define WAYS_IN(X) X(l_n, u16, G_L) X(l_width, u8, G_L) X(l_speed, u8, G_L) X(l_class, u8, G_L) X(l_flags, u16, G_L) X(l_ctl, u8, G_L) X(l_group, u8, G_L) X(l_name, u16, G_L) X(l_twin, i16, G_L) \
-  X(l_to_sq, u8, G_L) X(l_to, i16, G_L) X(l_to_leg, u8, G_L) X(l_from_sq, u8, G_L) X(l_from, i16, G_L) X(l_from_leg, u8, G_L) X(l_nnext, u8, G_L) X(n_sq, u8, G_N) X(n_lane, u16, G_N) X(l_x, i16, G_LP) X(l_z, i16, G_LP) X(l_y, i16, G_LP) \
+  X(l_to_sq, u8, G_L) X(l_to, i16, G_L) X(l_to_leg, u8, G_L) X(l_from_sq, u8, G_L) X(l_from, i16, G_L) X(l_from_leg, u8, G_L) X(l_nnext, u8, G_L) X(l_merge_dm, u16, G_L) X(l_split_dm, u16, G_L) X(n_sq, u8, G_N) X(n_lane, u16, G_N) X(l_x, i16, G_LP) X(l_z, i16, G_LP) X(l_y, i16, G_LP) \
   X(t_n, u16, G_T) X(t_joint, u16, G_T) X(t_from_sq, u8, G_T) X(t_from, u16, G_T) X(t_to_sq, u8, G_T) X(t_to, u16, G_T) X(t_kind, u8, G_T) X(t_speed, u8, G_T) X(t_nmeet, u16, G_T) X(m_turn, u16, G_M) X(t_x, i16, G_TP) X(t_z, i16, G_TP) X(t_y, i16, G_TP) \
   X(j_x, i16, G_J) X(j_z, i16, G_J) X(j_y, i16, G_J) X(j_kind, u8, G_J) X(j_groups, u8, G_J) X(j_offset, u16, G_J) X(j_turn0, u16, G_J) X(j_nturns, u16, G_J) X(j_nlegs, u16, G_J) \
   X(g_yaw, i16, G_G) X(g_name, u16, G_G) X(g_class, u8, G_G) X(g_in, u8, G_G) X(g_out, u8, G_G) X(g_group, u8, G_G) X(g_ctl, u8, G_G) X(g_cross, i16, G_G) \
   X(w_n, u16, G_W) X(w_width, u8, G_W) X(w_kind, u8, G_W) X(w_joint, i16, G_W) X(w_leg, u8, G_W) X(w_x, i16, G_WP) X(w_z, i16, G_WP) X(w_y, i16, G_WP) \
   X(p_x, i16, G_P) X(p_z, i16, G_P) X(p_y, i16, G_P) X(p_joint, u16, G_P) X(p_nheads, u8, G_P) X(h_yaw, i16, G_H) X(h_group, u8, G_H) X(h_leg, u8, G_H) X(s_x, i16, G_S) X(s_z, i16, G_S) X(s_y, i16, G_S) X(s_yaw, i16, G_S) X(s_kind, u8, G_S)
-enum { STREET_END = 1, MAP_END = 2 };                                  // (why a lane leads to nothing)
-enum { F_BRIDGE = 1, F_TUNNEL = 2, F_ONEWAY = 4, F_OPEN = 8, F_BAR = 16 }; // (l_flags)
+enum { STREET_END = 1, MAP_END = 2, SIGNS_END = 3 };                   // (why a lane leads to nothing, or starts from it)
+enum { F_BRIDGE = 1, F_TUNNEL = 2, F_ONEWAY = 4, F_OPEN = 8, F_BAR = 16, F_DEAD = 1 << 11, F_GIVES = 1 << 12, F_NARROW = 1 << 13 }; // (l_flags; bits 5-7 why it starts from nothing, 8-10 why it leads to nothing. DEAD: leads only to a dead end; GIVES: to those of the lane it runs together with; NARROW: one car wide for both ways. Bits not named here mean nothing to this game)
 enum { C_ON, C_SIGNAL, C_STOP, C_GIVE };                              // (l_ctl)
 enum { J_FREE, J_SIGNALS, J_ALL, J_SIDE, J_CIRCLE };                  // (j_kind)
 struct P3 { i16 x, z, y; u16 v; float s; };                           // (cm from the square's middle and over its base; v: how fast here, cm/s; s: how far along, m)
 // a lane, or a turn (its joint, and its arms: legs). to, from: the junction a lane ends at and comes out of, or the lane a turn leads onto and comes from
-struct Line { i32 at; u16 n, flags; float len, speed; i16 to, from, joint, twin, sib; u16 name; u8 toSq, fromSq, toLeg, fromLeg, cls, ctl, group, kind; i32 next; u16 nnext, hold; }; // (next, nnext: a lane's rows of Next, or a turn's of meets; sib: another lane here that runs into the same one, round in a ring; hold: cm before a turn's end where a car waits for people on the crossing there; kind: a turn's, format's t_kind)
+struct Line { i32 at; u16 n, flags; float len, speed; i16 to, from, joint, twin, sib; u16 name; u8 toSq, fromSq, toLeg, fromLeg, cls, ctl, group, kind; i32 next; u16 nnext, hold, merge, split; }; // (merge, split: 0.1 m before its end, after its start, that two cars side by side on it and on the lane it runs together with, parts from, would touch; next, nnext: a lane's rows of Next, or a turn's of meets; sib: another lane here that runs into the same one, round in a ring; hold: cm before a turn's end where a car waits for people on the crossing there; kind: a turn's, format's t_kind)
 struct Next { u16 line; u8 sq, pad; };
 struct Joint { float x, z, y, off; u8 kind, groups; u16 turn, nturn, leg, nleg, pad; };
 struct Arm { float yaw; u16 name; i16 cross; u8 cls, in, out, group, ctl, pad[3]; };
@@ -123,7 +123,7 @@ static Head* open(const u8* b, u32 n, int a, int c) {
   Head* H = (Head*)azero<u8>(end); *H = h; Line* L = H->of<Line>(h.line); P3* P = H->of<P3>(h.pt); int at_ = 0, p0 = 0; i32 nx = 0;
   Next* N = H->of<Next>(h.next); for (int k = 0; k < h.nn; k++) N[k] = {R.n_lane[k], R.n_sq[k], 0};
   for (int k = 0; k < nl; k++) {
-    Line& q = L[k]; q.at = at_; q.n = R.l_n[k]; q.flags = R.l_flags[k]; q.speed = R.l_speed[k] * .2f; q.to = R.l_to[k]; q.from = R.l_from[k]; q.joint = -1; q.twin = R.l_twin[k]; q.sib = -1; q.name = R.l_name[k]; q.toSq = R.l_to_sq[k]; q.fromSq = R.l_from_sq[k]; q.toLeg = R.l_to_leg[k]; q.fromLeg = R.l_from_leg[k]; q.cls = R.l_class[k]; q.ctl = R.l_ctl[k]; q.group = R.l_group[k]; q.next = nx; q.nnext = R.l_nnext[k]; nx += q.nnext;
+    Line& q = L[k]; q.at = at_; q.n = R.l_n[k]; q.flags = R.l_flags[k]; q.speed = R.l_speed[k] * .2f; q.to = R.l_to[k]; q.from = R.l_from[k]; q.joint = -1; q.twin = R.l_twin[k]; q.sib = -1; q.name = R.l_name[k]; q.toSq = R.l_to_sq[k]; q.fromSq = R.l_from_sq[k]; q.toLeg = R.l_to_leg[k]; q.fromLeg = R.l_from_leg[k]; q.cls = R.l_class[k]; q.ctl = R.l_ctl[k]; q.group = R.l_group[k]; q.next = nx; q.nnext = R.l_nnext[k]; q.merge = R.l_merge_dm[k]; q.split = R.l_split_dm[k]; nx += q.nnext;
     if (!(q.speed > 0)) return (fail(BAD_POINTS, "l_speed"), nullptr); if (!points(R.l_x + p0, R.l_z + p0, R.l_y + p0, q.n, P + at_, q.speed, true)) return (fail(BAD_POINTS, "l_x"), nullptr); at_ += q.n; p0 += q.n; q.len = P[at_ - 1].s;
   }
   // (lanes that run into the same one)
