@@ -11,7 +11,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, Held } from './traffic.js';
-import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehIndices, frameParams, leanOther, setLod, leanShown, lodOk } from './vehicle.js';
+import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther, setLod, leanShown, lodOk } from './vehicle.js';
 import { HELI as SHUTTLE, PLANE, NEAR, FAR } from '../../moversK.js';
 import { bldInstance, bldMesh, bldParams, bldFrame } from './airportArea.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
@@ -62,15 +62,14 @@ function meshItem(ctx, o) {
     it.mi = mi; it.d = I.d; it.tris = ix.length / 3; it.std = true;
   } else {
     const n = g.attributes.position.count, r = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
-    const R = TRAFFIC_LV.on ? leanOther(ctx, (ctx.own2 ||= new Set()), m, g, r, { lodErr: TRAFFIC_LV.err, dr: { transform: o.matrixWorld.elements }, aabb: boxOf(g), skinM: [o.matrixWorld.elements], mode: 'a' }) : null;
+    const R = TRAFFIC_LV.on ? leanOther(ctx, (ctx.own2 ||= new Set()), m, g, r, { lodErr: g.userData.joined ? 0 : TRAFFIC_LV.err, /* (joined, traffic.js: the Kestrel's wing came out with specks of what's inside it) */ dr: { transform: o.matrixWorld.elements }, aabb: boxOf(g), skinM: [o.matrixWorld.elements], mode: 'a' }) : null;
     if (R) { for (const x of R.L.Is) ctx.gfx.setTexture(x.mi, 'parts', identityTable(ctx), NEAREST()); if (R.fall) frameParams(ctx, R.fall.I);
       g.boundingSphere || g.computeBoundingSphere(); it.R = R; it.d = R.ps[0].d; it.ds = R.ps.map((p) => p.d); it.tris = R.tris; it.c = g.boundingSphere.center.clone(); return it; }
-    const I = makeInstance(ctx, m, (ctx.own2 ||= new Set()), 'a'), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(g, r, n);
-    const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix, aabb: boxOf(g) });
+    const I = makeInstance(ctx, m, (ctx.own2 ||= new Set()), 'a'), aabb = boxOf(g), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), tris = lay.indices.length / 3, mesh = vehMesh(ctx, lay, { aabb });
     if (I.blend) ctx.gfx.setTexture(I.mi, 'parts', identityTable(ctx), NEAREST()); /* (vehicle_low_blend reads a part table: one identity row) */
     it.d = ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements, ...(I.blend ? { order: ORDER.transparent } : {}) });
     if (I.blend) ctx.gfx.drawOrder(it.d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    frameParams(ctx, I); it.I = I; it.tris = ix.length / 3;
+    frameParams(ctx, I); it.I = I; it.tris = tris;
   }
   return it;
 }
@@ -157,10 +156,9 @@ function boatsOf(ctx, B, T) {
   const g = ctx.gfx, n = B.parts.length, w = n * REC, table = ctx.texture({ width: w, height: 1, format: 'rgba32f' }), base = { table, w, sent: null, fresh: true }, skinM = B.parts.map((_, k) => Array.from(T.subarray(k * 16, k * 16 + 16)));
   const R = TRAFFIC_LV.on ? leanOther(ctx, (ctx.own2 ||= new Set()), B.material, B.geometry, B.parts, { lodErr: TRAFFIC_LV.err, skinM, mode: 'b' }) : null;
   if (R) { for (const x of R.Is) g.setTexture(x.mi, 'parts', table, NEAREST()); if (R.fall) frameParams(ctx, R.fall.I); return { ...base, R, I: R.fall?.I || null, d: R.ps[0].d, ds: R.ps.map((p) => p.d), tris: R.tris }; }
-  const I = makeInstance(ctx, B.material, (ctx.own2 ||= new Set()), 'b'), lay = vehLayout(B.geometry, B.parts, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(B.geometry, B.parts, lay.n);
-  const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
+  const I = makeInstance(ctx, B.material, (ctx.own2 ||= new Set()), 'b'), lay = vehLayout(B.geometry, B.parts, { partK: I.partK, liv: I.f.livery }), tris = lay.indices.length / 3, mesh = vehMesh(ctx, lay);
   const d = ctx.drawable({ mesh, mi: I.mi, culling: false }); /* (they are spread over the sea) */
-  g.setTexture(I.mi, 'parts', table, NEAREST()); frameParams(ctx, I); return { ...base, I, d, ds: [d], tris: ix.length / 3 };
+  g.setTexture(I.mi, 'parts', table, NEAREST()); frameParams(ctx, I); return { ...base, I, d, ds: [d], tris };
 }
 registerLayer({
   id: BOATS, views: ['flight'], order: ORDER.world, bits: BITS.world,

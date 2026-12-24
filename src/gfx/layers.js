@@ -247,6 +247,7 @@ export class Layers {
       raw: g, drawn, sent: n, parked: false,
       createMesh(d) { n.meshes++; if (d.buffers) for (const b of d.buffers) if (b) n.meshBytes += b.byteLength; if (d.indices) n.meshBytes += d.indices.byteLength; return g.createMesh(d); },
       meshData(mesh, buffer, data, off) { n.meshBytes += data.byteLength; n.meshWrites += data.byteLength; return g.meshData(mesh, buffer, data, off); },
+      meshBuffers(mesh, L) { for (const b of L) { n.meshBytes += b.byteLength; n.meshWrites += b.byteLength; } return g.meshBuffers(mesh, L); },
       createTexture(d) { n.textures++; return g.createTexture(d); },
       textureData(t, data, o) { n.texBytes += data.byteLength; return g.textureData(t, data, o); },
       uploadImage(t, src, o = {}) { n.texBytes += 4 * (o.width ?? src.width) * (o.height ?? src.height); return g.uploadImage(t, src, o); },

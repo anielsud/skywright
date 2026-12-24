@@ -12,6 +12,7 @@
 // Anything else (a livery skin's hook holds its design's livery tables) is only ever shared by the very same material.
 import * as THREE from 'three';
 import { copyLook, lookKey, setLook } from './matLook.js';
+import { same } from './gather.js';
 
 // bubbleCockpit.js relief(): each relief material's kind (its uRelK)
 export const RELIEF_K = new WeakMap();
@@ -73,7 +74,7 @@ export function drawnTexels(t) {
   const im = t.image, k = _texels.get(im); if (k?.v === t.version) return k.d; if (typeof document === 'undefined') return null;
   try { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, im.width, im.height).data; _texels.set(im, { v: t.version, d }); return d; } catch (e) { return null; }
 }
-export const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name; }).join(',') + (g.index ? '|i' : '|-');
+export const attrSig = (A) => Object.keys(A).sort().map((k) => k + A[k].itemSize + A[k].array.constructor.name + (A[k].normalized ? 'n' : '')).join(','); // (A: its attributes: shapes with the same can be one)
 
 // One material for a group that differs only in its per-vertex fields: the first one's copy with those moved into the
 // vertices (color: vertexColors; relief: its kind, roughness and metalness, read from attributes by its shader).
@@ -90,16 +91,11 @@ export function sharedMaterial(src, mode) {
   }
   SHARED.set(m, { src, mode }); return m;
 }
-// a geometry's attributes as they are (shared, not copied), plus its material's per-vertex fields
-export function withFields(g, mat, mode) {
-  if (mode === 'none') return g;
-  const out = new THREE.BufferGeometry(), n = g.attributes.position.count;
-  for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, a);
-  if (g.index) out.setIndex(g.index);
-  const fill = (size, vals) => { const a = new Float32Array(n * size); if (n) a.set(vals); for (let k = size; k < a.length; k *= 2) a.copyWithin(k, 0, k); return new THREE.BufferAttribute(a, size); };
-  if (mode === 'livery') { out.setAttribute('livMaskA', fill(1, [LIVERY.get(innermost(mat)).mask])); return out; }
-  out.setAttribute('color', fill(3, [mat.color.r, mat.color.g, mat.color.b])); // (linear, as three reads vertex colours)
-  if (mode === 'relief' || mode === 'pbr') out.setAttribute('pvRM', fill(2, [mat.roughness, mat.metalness]));
-  if (mode === 'relief') out.setAttribute('relK', fill(1, [RELIEF_K.get(innermost(mat))]));
-  return out;
+// a material's per-vertex fields, as a shape's attributes (gather.js): each the same all over it
+export function fieldsOf(mat, mode) {
+  if (mode === 'none') return {}; if (mode === 'livery') return { livMaskA: same([LIVERY.get(innermost(mat)).mask]) };
+  const F = { color: same([mat.color.r, mat.color.g, mat.color.b]) }; // (linear, as three reads vertex colours)
+  if (mode === 'relief' || mode === 'pbr') F.pvRM = same([mat.roughness, mat.metalness]);
+  if (mode === 'relief') F.relK = same([RELIEF_K.get(innermost(mat))]);
+  return F;
 }

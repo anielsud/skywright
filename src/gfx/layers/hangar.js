@@ -321,11 +321,9 @@ registerLayer({
 // engines a third). Baked into the vertex colour when the vehicle's records are made: no cost in its programs
 function keyFalloff(H) {
   const L = HANGAR_LOOK; if (!(L.keyFall > 0)) return null;
-  const key = H.env.key, kp = key.position, kd = key.target.position.clone().sub(kp).normalize(), outer = Math.cos(key.angle), inner = Math.cos(key.angle * (1 - key.penumbra)), R = L.keyRest;
-  const at = (x, y, z) => { const lx = kp.x - x, ly = kp.y - y, lz = kp.z - z, d2 = Math.max(lx * lx + ly * ly + lz * lz, 0.01), id = 1 / Math.sqrt(d2);
-    const t = Math.min(1, Math.max(0, (-(lx * kd.x + ly * kd.y + lz * kd.z) * id - outer) / Math.max(1e-6, inner - outer))); return (key.intensity * t * t * (3 - 2 * t)) / d2; };
-  const c = H.sphere.center, k0 = at(c.x, c.y, c.z) * L.keyAsSun + R;
-  return (x, y, z) => Math.min(1.5, (at(x, y, z) * L.keyAsSun + R) / k0);
+  const key = H.env.key, kp = key.position, kd = key.target.position.clone().sub(kp).normalize(), outer = Math.cos(key.angle), inner = Math.cos(key.angle * (1 - key.penumbra)), c = H.sphere.center, R = L.keyRest;
+  const lx = kp.x - c.x, ly = kp.y - c.y, lz = kp.z - c.z, d2 = Math.max(lx * lx + ly * ly + lz * lz, 0.01), t = Math.min(1, Math.max(0, (-(lx * kd.x + ly * kd.y + lz * kd.z) / Math.sqrt(d2) - outer) / Math.max(1e-6, inner - outer)));
+  return [...kp.toArray(), ...kd.toArray(), outer, inner, key.intensity, L.keyAsSun, R, ((key.intensity * t * t * (3 - 2 * t)) / d2) * L.keyAsSun + R]; /* (kern/vehicle.cpp ready: at each vertex, over what it is at the vehicle's middle, 1.5 at the most) */
 }
 registerLayer({
   id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,

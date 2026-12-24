@@ -8,11 +8,12 @@
 // replaced or its vertices dented; carried off as debris) is evicted: its layers come back and it's drawn by itself
 // again, so correctness never depends on knowing every runtime change.
 import * as THREE from 'three';
-import { drawnTexels, matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
+import { drawnTexels, matKey, modeOf, PER_VERTEX, sharedMaterial, fieldsOf, attrSig, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
 import { cabinMaterial } from './cabinLight.js';
 import { heatMaterial } from './sonic.js';
 import { copyLook, lookKey } from './matLook.js';
 import { Bundle } from './bundle.js';
+import { dyed, same } from './gather.js';
 
 // single: double-sided opaque materials drawn front-sided in two copies (singleSided below; off: a same-frame A/B)
 export const BATCH = { single: true };
@@ -22,18 +23,9 @@ export const BATCH = { single: true };
 
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
 // A mirrored mesh (a symmetric part's left-hand copy: its matrix has a negative determinant) is drawn by three with its
-// front faces flipped per object; a batch can't do that per instance, so it gets a mirrored copy of its geometry (x
+// front faces flipped per object; a batch can't do that per instance, so it gets a mirrored copy of its shape (x
 // negated, winding reversed) and its instance matrix is undone by the same mirror, which makes it positive again.
-// cabinSun (cabinLight.js) holds a direction in the mesh's own frame: its x flips with the frame.
-function mirrored(g, cache) {
-  let c = cache.get(g); if (c) return c;
-  c = g.clone(); c.applyMatrix4(FLIP);
-  const swap = (a, i, j) => { for (let q = 0; q < a.itemSize; q++) { const t = a.array[i * a.itemSize + q]; a.array[i * a.itemSize + q] = a.array[j * a.itemSize + q]; a.array[j * a.itemSize + q] = t; } };
-  if (c.index) { const ix = c.index; for (let i = 0; i + 2 < ix.count; i += 3) swap(ix, i + 1, i + 2); }
-  else for (const a of Object.values(c.attributes)) for (let i = 0; i + 2 < a.count; i += 3) swap(a, i + 1, i + 2);
-  const cs = c.attributes.cabinSun; if (cs) for (let i = 0; i < cs.count; i++) cs.array[i * 4 + 1] = -cs.array[i * 4 + 1];
-  cache.set(g, c); return c;
-}
+// cabinSun (cabinLight.js) holds a direction in the mesh's own frame: its x flips with the frame (gather.js).
 // Fewer shader programs (#474). A program switch is what a draw costs most (~60 µs at 4x CPU throttle, against ~7-20 µs
 // for a draw that keeps its program), and a plane brought ~30 programs a frame. Materials alike but for which maps they
 // have (one with a colour map, one with roughness and bump maps, one with none) are each a program of their own: here
@@ -86,45 +78,21 @@ function cabinLitCopy(m, made) {
 // what a batch's geometry reads where its source has no such attribute: what the shader would read without it
 // (only these: any other attribute a shader reads, e.g. the nav lights' own, keeps geometries with and without it apart)
 const DEFAULTS = { cabinLight: [1, 0, 1, 0], cabinSun: [1, 0, 0, 0] };
-const _filled = new WeakMap();
 // (force: the mesh's material got its cabin light here, so any cabin attributes its geometry has (a cockpit part's
 // baked ones, where only some materials took them) are replaced too)
-function filled(g, want, force = false) {
-  const miss = [...want.keys()].filter((k) => DEFAULTS[k] && (!g.attributes[k] || force)); if (!miss.length) return g;
-  const key = miss.join(',') + (force ? '!' : ''); let c = _filled.get(g)?.get(key); if (c) return c;
-  c = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) if (!miss.includes(k)) c.setAttribute(k, a); if (g.index) c.setIndex(g.index);
-  const n = g.attributes.position.count;
-  for (const k of miss) {
-    const p = want.get(k) || g.attributes[k] || { array: new Float32Array(0), itemSize: 4, normalized: false }, arr = new p.array.constructor(n * p.itemSize), d = DEFAULTS[k];
-    const top = p.normalized && !(arr instanceof Float32Array) ? ({ Uint8Array: 255, Int8Array: 127, Uint16Array: 65535, Int16Array: 32767 }[arr.constructor.name] || 1) : 1;
-    for (let q = 0; q < p.itemSize && n; q++) arr[q] = d[q] * top; for (let w = p.itemSize; w < arr.length; w *= 2) arr.copyWithin(w, 0, w);
-    c.setAttribute(k, new THREE.BufferAttribute(arr, p.itemSize, p.normalized));
-  }
-  if (!_filled.has(g)) _filled.set(g, new Map()); _filled.get(g).set(key, c);
-  return c;
+function filled(A, want, force = false) {
+  const miss = [...want.keys()].filter((k) => DEFAULTS[k] && (!A[k] || force)); if (!miss.length) return A; const o = { ...A };
+  for (const k of miss) o[k] = same(DEFAULTS[k], want.get(k) || A[k]); return o;
 }
 // Fewer programs (#474): a double-sided opaque material (thin shells: fairings, wheel spats' insides) is a program of its
 // own. Drawn instead as its geometry twice, the second copy facing the other way (winding reversed, normals negated: what
 // three's DoubleSide does per fragment), with a front-sided copy of the material, it shares the batch of its front-sided
 // twin. Only where nothing else reads the face's side (no normal or bump map: their tangent frames).
-const _single = new WeakMap(), _doubled = new WeakMap();
+const _single = new WeakMap();
 const canSingle = (m) => m && m.side === THREE.DoubleSide && !m.transparent && !m.normalMap && !m.bumpMap && !m.clearcoatNormalMap && !m.forceSinglePass && m.isMeshStandardMaterial;
 const _onePass = new WeakMap();
 function onePass(m) { let c = _onePass.get(m); if (!c) { c = withHooks(m); c.forceSinglePass = true; _onePass.set(m, c); } return c; }
 function singleSided(m) { let c = _single.get(m); if (!c) { c = withHooks(m); c.side = THREE.FrontSide; _single.set(m, c); } return c; }
-function doubled(g) {
-  let c = _doubled.get(g); if (c) return c;
-  const n = g.attributes.position.count, ix = g.index.array, I = new (n * 2 > 65535 ? Uint32Array : ix.constructor === Uint32Array ? Uint32Array : Uint16Array)(ix.length * 2);
-  I.set(ix); for (let i = 0; i + 2 < ix.length; i += 3) { I[ix.length + i] = ix[i] + n; I[ix.length + i + 1] = ix[i + 2] + n; I[ix.length + i + 2] = ix[i + 1] + n; }
-  c = new THREE.BufferGeometry();
-  for (const [k, a] of Object.entries(g.attributes)) {
-    const arr = new a.array.constructor(a.array.length * 2); arr.set(a.array); arr.set(a.array, a.array.length);
-    if (k === 'normal') for (let i = a.array.length; i < arr.length; i++) arr[i] = -arr[i];
-    c.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize, a.normalized));
-  }
-  c.setIndex(new THREE.BufferAttribute(I, 1)); _doubled.set(g, c); return c;
-}
-const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');
 
 // Fewer draws (#474): one per-vertex material for everything plain. Three kinds of opaque material end up as the same
 // SHARED 'pbr' material (materialMerge.js: colour, roughness and metalness per vertex) and so share one draw:
@@ -165,28 +133,9 @@ function paletteOf(m) {
   return modeOf(strip) === 'pbr' ? { P, strip } : null;
 }
 // a geometry's per-vertex colour (linear) and roughness/metalness from the palette, or null if a triangle spans texels
-function paletteFields(g, m, pal) {
-  const ch = m[PAL_MAPS.find((q) => m[q])].channel, uv = g.attributes[ch ? 'uv' + ch : 'uv']; if (!uv) return null;
-  const n = g.attributes.position.count, ix = g.index, at = {};
-  for (const [k, p] of Object.entries(pal.P)) { // texel index per vertex (as three samples: v up, flipY rows from the top)
-    const a = new Int32Array(n);
-    for (let i = 0; i < n; i++) { const u = uv.getX(i), v = uv.getY(i); if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null; const x = Math.min(p.W - 1, Math.floor(u * p.W)), y0 = Math.min(p.H - 1, Math.floor(v * p.H)); a[i] = (p.t.flipY ? p.H - 1 - y0 : y0) * p.W + x; }
-    const tn = ix ? ix.count : n; for (let t = 0; t + 2 < tn; t += 3) { const i0 = ix ? ix.getX(t) : t, i1 = ix ? ix.getX(t + 1) : t + 1, i2 = ix ? ix.getX(t + 2) : t + 2; if (a[i0] !== a[i1] || a[i0] !== a[i2]) return null; }
-    at[k] = a;
-  }
-  const col = new Float32Array(n * 3), rm = new Float32Array(n * 2), c = new THREE.Color(), s = (b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; // (sRGB texel to linear, as the GPU decodes it)
-  for (let i = 0; i < n; i++) {
-    c.copy(m.color); const P = pal.P;
-    if (at.map) { const d = P.map.d, o = at.map[i] * 4, lin = P.map.t.colorSpace === THREE.SRGBColorSpace; c.r *= lin ? s(d[o]) : d[o] / 255; c.g *= lin ? s(d[o + 1]) : d[o + 1] / 255; c.b *= lin ? s(d[o + 2]) : d[o + 2] / 255; }
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-    rm[i * 2] = m.roughness * (at.roughnessMap ? P.roughnessMap.d[at.roughnessMap[i] * 4 + 1] / 255 : 1); // (three: roughness from G, metalness from B)
-    rm[i * 2 + 1] = m.metalness * (at.metalnessMap ? P.metalnessMap.d[at.metalnessMap[i] * 4 + 2] / 255 : 1);
-  }
-  const out = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, a); if (g.index) out.setIndex(g.index);
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3)); out.setAttribute('pvRM', new THREE.BufferAttribute(rm, 2));
-  return out;
-}
+function paletteFields(g, m, pal) { const ch = m[PAL_MAPS.find((q) => m[q])].channel, uv = g.attributes[ch ? 'uv' + ch : 'uv']; return uv ? dyed(g.attributes, g.index, uv, m, pal.P) : null; }
 
+const WHITE = same([1, 1, 1]), nth = new WeakMap(); let count = 0; const idOf = (o) => { let i = nth.get(o); if (!i) nth.set(o, (i = ++count)); return i; };
 // Built lazily (first visual frame), after anything that swaps the plane's materials at setup (SonicFX's heat copies).
 export function batchAircraft(ac) {
   const root = ac.root, skip = new Set();
@@ -196,7 +145,7 @@ export function batchAircraft(ac) {
     if (u.prop?.userData?.disc) skip.add(u.prop.userData.disc);
   }
   root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
-  const buckets = new Map(), mir = new Map(), take = [];
+  const buckets = new Map(), take = [];
   root.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || skip.has(o)) return;
     const mat = o.material, g = o.geometry;
@@ -205,15 +154,15 @@ export function batchAircraft(ac) {
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return; // (per-object uniform hooks)
     const flip = _m.multiplyMatrices(_inv, o.matrixWorld).determinant() < 0;
     if (flip && g.attributes.tangent) return; // (its handedness would need flipping too: leave it be)
-    const two = BATCH.single && canSingle(mat) && g.index && !g.attributes.tangent && g.attributes.normal && !g.attributes.normal.normalized; // (drawn as two front-sided copies: singleSided)
-    take.push({ o, g: two ? doubled(g) : g, flip, two });
+    const two = BATCH.single && canSingle(mat) && !g.attributes.tangent && g.attributes.normal && !g.attributes.normal.normalized; // (drawn as two front-sided copies: singleSided)
+    take.push({ o, g, flip, two });
   });
   const made = [], C = new Map(), src = new Set(take.map((x) => x.o.material));
   if ([...src].some((m) => hookKey(m).includes('cabin>'))) // (only where the plane has plain cabin-lit parts to share with)
     for (const m of src) C.set(m, cabinLitCopy(m, made) || m);
   const cab = (m) => C.get(m) || m;
   // (per-vertex plain materials, palettes first: a palette whose meshes all pass; per call, not cached: unbatching disposes them)
-  const pal = new Map(), pvG = new Map(), pvM = new Map();
+  const pal = new Map(), pvM = new Map();
   if (PV.on) {
     for (const x of take) { const m = cab(x.o.material); if (!pal.has(m)) pal.set(m, PV.pal ? paletteOf(m) : null); const p = pal.get(m); if (!p) continue; const f = paletteFields(x.g, m, p); if (!f) pal.set(m, null); else (p.geo ||= new Map()).set(x.g, f); }
     for (const [m, p] of pal) if (!p) pal.delete(m); else made.push(p.strip);
@@ -235,17 +184,17 @@ export function batchAircraft(ac) {
   const pvOf = (m) => !PV.on ? null : pal.has(m) || PV.plain && plainNoMaps(m) ? 'pbr' : PV.relief && !m.transparent && !SHARED.has(m) && modeOf(m) === 'relief' ? 'relief' : null;
   const U = unifiedMaps(new Set([...src].map(cab).filter((m) => !pvOf(m) && !join.has(m)))); // (the material each batch draws with: unifiedMaps)
   const pre = new Map(), keys = new Map();
-  for (let { o, g, flip, two } of take) {
+  for (const { o, g, flip, two } of take) {
     const base = cab(o.material), pl = pal.get(base);
     const L = join.get(base);
     let mat = pl ? pl.strip : L ? U.get(L) || L : U.get(base) || base;
-    if (pl) g = pl.geo.get(g); // (doubled already where two)
-    if (L) { let w = pvG.get(g.uuid + '|white'); if (!w) { w = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) w.setAttribute(k, a); if (g.index) w.setIndex(g.index); w.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); pvG.set(g.uuid + '|white', w); } g = w; }
+    let A = pl ? { ...g.attributes, ...pl.geo.get(g) } : g.attributes;
+    if (L) A = { ...A, color: WHITE };
     if (two) { mat = singleSided(mat); made.push(mat); } // (owned: disposed with the batch)
     const pv = pl ? 'pbr' : pvOf(mat);
     if (pv) { // (its fields into its vertices: SHARED, so it batches with every other plain one alike)
       const src0 = mat; let pm = pvM.get(src0); if (!pm) { pm = sharedMaterial(src0, pv); pvM.set(src0, pm); made.push(pm); } mat = pm;
-      if (!pl) { const k = g.uuid + '|' + src0.uuid; let f = pvG.get(k); if (!f) pvG.set(k, (f = withFields(g, src0, pv))); g = f; }
+      if (!pl) A = { ...A, ...fieldsOf(src0, pv) };
     }
     if (ac.onePass && mat.transparent && mat.side === THREE.DoubleSide && !mat.forceSinglePass) { mat = onePass(mat); made.push(mat); }
     // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, a relief kind or
@@ -254,12 +203,12 @@ export function batchAircraft(ac) {
     const mode = mk.mode, key = mk.key + '|' + o.layers.mask;
     let p = pre.get(key); if (!p) pre.set(key, (p = { mat, mode, list: [], want: new Map() }));
     const forced = cab(o.material) !== o.material; if (forced) for (const k of Object.keys(DEFAULTS)) if (!p.want.has(k)) p.want.set(k, null);
-    p.list.push({ o, g, flip, mat, forced }); for (const [k, a] of Object.entries(g.attributes)) if (!p.want.get(k)) p.want.set(k, a);
+    p.list.push({ o, g, A, flip, two, mat, forced }); for (const [k, a] of Object.entries(A)) if (!p.want.get(k)) p.want.set(k, a);
   }
   // (a geometry short of the cabin attributes its batch-mates have gets them neutral, which leaves its look as it was)
   for (const [key, p] of pre) for (const x of p.list) {
-    x.g = filled(x.g, p.want, x.forced);
-    const k2 = key + '|' + attrSig(x.g), o = x.o;
+    x.A = filled(x.A, p.want, x.forced);
+    const k2 = key + '|' + attrSig(x.A), o = x.o;
     let b = buckets.get(k2); if (!b) buckets.set(k2, (b = { mat: p.mat, mode: p.mode, list: [], mask: o.layers.mask }));
     b.list.push(x);
   }
@@ -271,15 +220,12 @@ export function batchAircraft(ac) {
     // there (a livery's other layer mask, another colour) drew this bucket's meshes with its own: a Dragonfly's fin lost
     // its stripe)
     const mat = per === 'none' ? b.list[0].mat : sharedMaterial(b.mat, per); if (mat !== b.mat && per !== 'none') B.owned.push(mat);
-    // (each source geometry with its material's per-vertex fields, mirrored if its mesh is: the geometry the batch gets)
-    const geos = new Map(), fields = new Map();
-    for (const x of b.list) {
-      const k = x.g.uuid + '|' + (per === 'none' ? '' : x.mat.uuid) + (x.flip ? '|f' : ''); x.k = k; if (geos.has(k)) continue;
-      const fk = x.g.uuid + '|' + (per === 'none' ? '' : x.mat.uuid); let fg = fields.get(fk); if (!fg) fields.set(fk, (fg = withFields(x.g, x.mat, per)));
-      const g = x.flip ? mirrored(fg, mir) : fg; geos.set(k, g);
-    }
-    const ids = new Map(); for (const k of geos.keys()) ids.set(k, ids.size);
-    const batch = new Bundle(mat, [...geos.values()], b.list.map((x) => ids.get(x.k)), b.mask); let id = 0;
+    // (each source geometry with its material's per-vertex fields, doubled or mirrored if its mesh is: a shape of the batch's)
+    const shapes = [], ids = new Map(), of = b.list.map((x) => {
+      const A = { ...x.A, ...fieldsOf(x.mat, per) }, k = `${x.two}${x.flip}${idOf(x.g)}|` + Object.keys(A).sort().map((n) => (A[n].c ? A[n].c.join() : idOf(A[n]))).join('|'); let i = ids.get(k);
+      if (i === undefined) { ids.set(k, (i = shapes.length)); shapes.push({ A, ix: x.g.index, two: x.two, turn: x.flip, mirror: x.flip }); } return i;
+    });
+    const batch = new Bundle(mat, shapes, of, b.mask); let id = 0;
     for (const { o, flip } of b.list) {
       B.entries.push({ o, batch, id: id++, flip, mat: o.material, geo: o.geometry, ver: o.geometry.attributes.position.version, mask: o.layers.mask });
       o.layers.mask = 0; // (it isn't drawn by itself: the batch does)

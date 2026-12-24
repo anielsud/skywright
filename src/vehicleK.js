@@ -1,49 +1,36 @@
-// A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (gfx/layers/vehicleLean.js, its
-// JavaScript twin), today's vertex layout (gfx/layers/vehicle.js layout) and a parked model's pieces joined (traffic.js).
-// three's BufferAttributes in (read where they lie), new typed arrays out; each returns null where there's no compiled code.
-import { worksIf as mod, put, attr } from './worksK.js';
+// A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (what gfx/layers/vehicleLean.js explains) and today's vertex
+// layout (gfx/layers/vehicle.js). three's BufferAttributes in, read where they lie; what's made is read where it lies too: views of the works' room,
+// good until it's next asked for anything, so they're sent at once (vehicle.js meshOf) and copied nowhere.
+import { works, worksIf as mod, put, nums, attr } from './worksK.js';
 
 const NAMES = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun'];
-const u32 = (l) => (l instanceof Uint32Array ? l : Uint32Array.from(l));
-// the record both read (vehicle.cpp Job); J: { g, ranges, light, livM, ...the bake's }
+// an sRGB texel's byte as the GPU decodes it; a palette's maps (acBatch.js, vehicle.js paletteOf) as the compiled code reads them (vehicle.cpp Texels)
+let LIN = null; export const linear = (E) => put(E, (LIN ||= Float64Array.from({ length: 256 }, (_, b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); })));
+export const texelsOf = (E, P) => put(E, Int32Array.from([P.map, P.roughnessMap, P.metalnessMap].flatMap((p) => (p ? [put(E, p.d), p.W, p.H, p.t.flipY ? 1 : 0, p.t.colorSpace === 'srgb' ? 1 : 0] : [0, 0, 0, 0, 0]))));
+// the record both read (vehicle.cpp Job); J: { g, ranges: { part, vs, vc, is, ic } each, ...the rest by name there }; lod: vehicle.js lodIndicesOf's list; only: [list, list]; mats, livM: a matrix a range; pal: a palette's maps
 function job(E, J) {
-  const p = E.paintJob() >>> 0, A = NAMES.map((k) => attr(E, J.g.attributes[k])), nr = J.ranges.length, one = new Float64Array(nr * 2).fill(1);
-  const rg = put(E, Int32Array.from(J.ranges.flatMap((r) => [r.part, r.vs, r.vc]))), su = put(E, J.su || one), liv = J.livM ? put(E, Float64Array.from(J.livM.flatMap((m) => [...m]))) : 0;
-  const light = put(E, J.light), cm = put(E, J.cm), rm = put(E, J.rm), lay = put(E, J.lay), full = J.full ? put(E, u32(J.full)) : 0, lod = J.lod ? put(E, u32(J.lod)) : 0, cf = J.rt ? put(E, Int32Array.from(J.rt.full)) : 0, cl = J.rt?.lod ? put(E, Int32Array.from(J.rt.lod)) : 0;
-  const D = new Float64Array(E.memory.buffer, p, 26), I = new Int32Array(E.memory.buffer, p, 117);
-  if (J.full) { D.set(J.diffuse); D.set([J.cc, J.w, J.rough, J.metal, J.subMin], 3); D.set(J.T, 8); if (J.T2) D.set(J.T2, 17); }
-  A.forEach((a, i) => I.set(a, 52 + i * 4));
-  I.set([rg, su, liv, light, cm, rm, lay, full, lod, cf, cl, nr, J.ch1 ? 1 : 0, J.T2 ? 1 : 0, J.winCh1 ? 1 : 0, J.livery ? 1 : 0, J.mask0 || 0, J.cab ? 1 : 0, J.sun ? 1 : 0, J.nLay || 0, J.full?.length || 0, J.lod?.length || 0, J.rt ? 1 : 0, J.sub || 0, J.many || 0], 92);
+  const p = E.paintJob() >>> 0, { g } = J, ix = g.index, A = NAMES.flatMap((k) => attr(E, g.attributes[k])), nr = J.ranges.length, mats = (L) => (L ? nums(E, L.flatMap((m) => [...m])) : 0), only = J.only && [J.only[0], J.only[1] || []];
+  const ptr = [put(E, Int32Array.from(J.ranges.flatMap((r) => [r.part, r.vs, r.vc, r.is, r.ic]))), put(E, J.su || new Float64Array(nr * 2).fill(1)), mats(J.livM), J.key ? mats(J.mats) : 0, nums(E, J.key), J.pal ? linear(E) : 0, J.pal ? texelsOf(E, J.pal) : 0, put(E, J.lay), put(E, ix), put(E, J.lod), J.lod ? put(E, Int32Array.from(J.lod.counts)) : 0, only ? put(E, Uint32Array.from([...only[0], ...only[1], 0])) : 0];
+  const on = (x) => (x ? 1 : 0), D = new Float64Array(E.memory.buffer, p, 26), I = new Int32Array(E.memory.buffer, p, 122);
+  if (J.diffuse) { D.set(J.diffuse); D.set([J.cc, J.w, J.rough, J.metal, J.subMin], 3); D.set(J.T, 8); if (J.T2) D.set(J.T2, 17); }
+  I.set(A, 52); I.set(ptr, 92);
+  I.set([nr, on(J.ch1), on(J.T2), on(J.winCh1), on(J.livery), J.mask0 || 0, on(J.cab), on(J.sun), J.nLay || 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, J.lod?.length || 0, on(J.runs), J.sub || 0, J.many || 0, on(J.palCh1), only?.[0].length || 0, only?.[1].length || 0, on(J.compact)], 104);
   return p;
 }
-// vehicle.js leanSource and vehicleLean.js bakeSteps in one: { buffers, n, full, lod, stats } (the attributes: LEAN_ATTRS there).
-// J: { g, ranges, full, lod, rt } and what the material says (vehicle.js leanBakeOf)
+const viewed = (E, L) => L.map(([T, p, n]) => new T(E.memory.buffer, p >>> 0, n)), indexed = (n, p, k) => [n > 65535 ? Uint32Array : Uint16Array, p, k], bytes = (o) => { o.bytes = o.buffers.reduce((s, b) => s + b.byteLength, 0) + o.indices.byteLength; return o; };
+// the paint bake: { buffers, indices (vehicleLean.js LEAN_ATTRS: every list the programs draw), n, bytes, full, lod: each { at: [first, how many] a program's list (0 plain, 1 to 3 the
+// edge programs), fall: the fallback triangles' own list, source vertices (vehicle.js layout's only), runs: with J.runs, the triangles a range in each of the five }, stats }
 export function leanBakeK(J) {
-  const E = mod(); if (!E) return null;
-  const p = E.paint(job(E, J)) >>> 0, b = E.memory.buffer, O = new Int32Array(b, p, 34), S = new Float64Array(b, p + 136, 3), n = O[0], nr = J.ranges.length, copy = (T, q, k) => new T(b, q >>> 0, k).slice();
-  const lists = (at, run) => { const R = [0, 1, 2, 3, 4].map((k) => copy(Uint32Array, O[6 + at + k], O[16 + at + k])); if (run) { const c = copy(Int32Array, run, nr * 5); R.runs = R.map((_, k) => c.subarray(k * nr, (k + 1) * nr)); } return R; };
-  const buffers = [copy(Float32Array, O[1], n * 3), copy(Int16Array, O[2], n * 4), copy(Float32Array, O[3], n * 2), copy(Float32Array, O[5], n * 12)]; if (J.T2) buffers.push(copy(Float32Array, O[4], n * 2));
-  return { buffers, n, full: lists(0, O[26]), lod: J.lod ? lists(5, O[27]) : null, stats: { srcTris: O[28], tris: O[29], fallbackTris: O[30], trimTris: O[31], n0: O[32], verts: n, subTris: O[29] - O[28], plainArea: S[0], edgeArea: S[1], trimArea: S[2] } };
+  const E = works(), p = E.paint(job(E, J)) >>> 0, b = E.memory.buffer, O = new Int32Array(b, p, 52), S = new Float64Array(b, p + 136, 3), n = O[0], nr = J.ranges.length;
+  const lists = (at, run) => ({ at: [0, 1, 2, 3].map((k) => [O[42 + at + k], O[16 + at + k]]), fall: new Uint32Array(b, O[10 + at] >>> 0, O[20 + at]).slice(), runs: run ? [0, 1, 2, 3, 4].map((k) => new Int32Array(b, (run >>> 0) + k * nr * 4, nr).slice()) : null });
+  const [indices, ...buffers] = viewed(E, [indexed(n, O[40], O[41]), [Float32Array, O[1], n * 3], [Int16Array, O[2], n * 4], [Float32Array, O[3], n * 2], [Float32Array, O[5], n * 12], ...(J.T2 ? [[Float32Array, O[4], n * 2]] : [])]);
+  return bytes({ buffers, indices, n, full: lists(0, O[26]), lod: J.lod ? lists(5, O[27]) : null, stats: { srcTris: O[28], tris: O[29], fallbackTris: O[30], trimTris: O[31], n0: O[32], verts: n, subTris: O[29] - O[28], plainArea: S[0], edgeArea: S[1], trimArea: S[2] } });
 }
-// vehicle.js layout's buffers, or null
-export function layoutK(g, ranges, { partK, liv, livM, light }) {
-  const E = mod(); if (!E) return null;
-  const p = E.lay(job(E, { g, ranges, livM, light }), partK ?? NaN, liv ? 1 : 0) >>> 0, b = E.memory.buffer, O = new Int32Array(b, p, 6), n = O[0], c = (T, q, k) => new T(b, q >>> 0, k).slice();
-  return { buffers: [c(Float32Array, O[1], n * 3), c(Int16Array, O[2], n * 4), c(Float32Array, O[3], n * 2), c(Float32Array, O[4], n * 2), c(Float32Array, O[5], n * 20)], n };
-}
-// pieces joined, unindexed: each { g (with a normal), m: its Matrix4's elements, nm: its normal matrix's, flip }: { position,
-// normal, uv, uv1 (when every piece has it), livPos (the same) }, or null
-export function joinK(pieces) {
-  const E = mod(); if (!E) return null; E.areset();
-  const n = pieces.map((q) => (q.g.index || q.g.attributes.position).count), N = n.reduce((s, k) => s + k, 0), has = (k) => pieces.every((q) => q.g.attributes[k]), u1 = has('uv1'), lv = has('livPos'), al = (w) => E.aalloc(N * w * 4) >>> 0;
-  const out = [al(3), al(3), al(2), u1 ? al(2) : 0, lv ? al(3) : 0], a = E.aalloc(160) >>> 0, m = E.aalloc(200) >>> 0, ex = [u1, lv]; let at = 0;
-  pieces.forEach((q, i) => {
-    const A = q.g.attributes, R = [A.position, A.normal, A.uv, ex[0] ? A.uv1 : null, null, null, null, ex[1] ? A.livPos : null, null, null].map((x) => attr(E, x)), ix = q.g.index, x = put(E, ix), b = E.memory.buffer;
-    new Int32Array(b, a, 40).set(R.flat()); new Float64Array(b, m, 16).set(q.m); new Float64Array(b, m + 128, 9).set(q.nm);
-    E.piece(a, x, ix ? ix.array.BYTES_PER_ELEMENT : 0, n[i], m, m + 128, q.flip ? 1 : 0, at, ...out); at += n[i];
-  });
-  const f = (p, w) => new Float32Array(E.memory.buffer, p, N * w).slice();
-  return { position: f(out[0], 3), normal: f(out[1], 3), uv: f(out[2], 2), ...(u1 ? { uv1: f(out[3], 2) } : {}), ...(lv ? { livPos: f(out[4], 3) } : {}) };
+// today's layout: { buffers, indices, n, bytes, at: [first, how many] of the full list and the chase view's }. J: also partK, liv; only: these lists in place of the ranges' own; compact: only the vertices they use
+export function layoutK(J) {
+  const E = works(), p = E.lay(job(E, J), J.partK ?? NaN, J.liv ? 1 : 0) >>> 0, O = new Int32Array(E.memory.buffer, p, 10), n = O[0], all = J.ranges.reduce((s, r) => s + (J.g.index ? r.ic : r.vc), 0), nL = J.only ? [J.only[0].length, J.only[1]?.length || 0] : [all, J.lod?.length || 0];
+  const [indices, ...buffers] = viewed(E, [indexed(n, O[6], O[7]), [Float32Array, O[1], n * 3], [Int16Array, O[2], n * 4], [Float32Array, O[3], n * 2], [Float32Array, O[4], n * 2], [Float32Array, O[5], n * 20]]);
+  return bytes({ buffers, indices, n, at: nL.map((k, i) => [O[8 + i], k]) });
 }
 
 // a geometry's area (farLod.js area): attributes P, its points, and ix, its corners (or none), n of them; or null

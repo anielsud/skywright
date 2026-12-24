@@ -146,7 +146,7 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   stripe and lost the wing's panel lines; 6 mm with 0.05 shows nothing past the strobes' noise. The diagnostics' 'A / B
   vehicle full detail' rows time it on the tablet.
 - **The lean family in the game** (#642 vehicle lean adopt; `vehicle.js` leanKind / leanBuild / leanStep, the bake
-  [`vehicleLean.js`](../vehicleLean.js), programs `gfx/materials/vehicle_lean.mat`, CONVENTIONS.md "A cheap vehicle
+  `kern/vehicle.cpp` paint, explained in [`vehicleLean.js`](../vehicleLean.js), programs `gfx/materials/vehicle_lean.mat`, CONVENTIONS.md "A cheap vehicle
   program"). Per batch (and per mesh drawn by itself in the hangar's way), `leanKind` picks:
   - `vehicle_lean_grime` for a panelled skin (its one panel map as AO, roughness and bump; `_skin` if its grime is 0),
     `vehicle_lean_cc` / `_px` for a plain part with / without clearcoat, `vehicle_lean_glass` for a canopy;
@@ -177,9 +177,7 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
     (`leanPiece`: the bake's runs per range), its fallback triangles from their mesh. `LEAN.on = false` (the diagnostics'
     'A / B vehicle today's programs') still rebuilds the vehicle on today's programs alone (a rebuild: cheap to keep).
   - **Other layers' vehicles** (#642 vehicles rest, `leanOther`): the parked planes (airportArea.js parkedBuild: each
-    plane a cull piece, with a second distance level by the core where its meshes allow one (`PARKED_LV`: each part
-    simplified to within 5 cm, drawn past 100 m; the stock parked planes' merged meshes are unindexed, so none is made
-    today); past 800 m the stand-ins as before; no subdivision of their edge triangles (a merged skin grew ten-fold under
+    plane a cull piece, drawn full (`PARKED_LV` err 0: simplified, a wheel cover's dark lining came through its paint, even at 1 cm); past 800 m the stand-ins as before; no subdivision of their edge triangles (a merged skin grew ten-fold under
     it), their many-layer triangles fallback), the windsock's pole and the
     sites' vehicle meshes (the marina's moored boats, the rocket: vehItem), the traffic's boats (one level chosen per
     frame by the nearest boat), the pattern plane, the helicopter and the balloons (each mesh its level by its distance:

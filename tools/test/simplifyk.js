@@ -3,14 +3,14 @@
 // (the parked planes and the player's parts, the chase view's lists, a crew figure's levels), and shapes made to be awkward.
 import * as THREE from 'three';
 import { MeshoptSimplifier as MS } from '../../vendor/addons/meshopt_simplifier.module.js';
-import { KMOD } from '../../src/kernMod.js';
 import { simplifier, contentHash } from '../../src/simplifyK.js';
 import { mergeVertices } from '../../src/mergeVerts.js';
 import { lodIndicesOf } from '../../src/gfx/layers/vehicle.js';
+import { lodRef } from './ref/paint.js';
 import { buildDesign } from '../../src/hangar.js';
 import { batchAircraft } from '../../src/acBatch.js';
 
-export const nodeSuite = { files: ['src/simplifyK.js', 'src/simplified.js', 'src/meshSimplify.js', 'src/crewLod.js', 'kern/simplify.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/meshopt_simplifier.module.js', 'src/gfx/layers/vehicle.js', 'tools/test/simplifyk.js'] };
+export const nodeSuite = { files: ['src/simplifyK.js', 'src/simplified.js', 'src/meshSimplify.js', 'src/crewLod.js', 'kern/simplify.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/meshopt_simplifier.module.js', 'src/gfx/layers/vehicle.js', 'tools/test/ref/paint.js', 'tools/test/simplifyk.js'] };
 export function cases({ presets }) { return [{ id: 'odd shapes' }, ...presets.filter((d) => ['Kestrel', 'Dune Buggy', 'Jumbo', 'Dragonfly'].includes(d.name)).map((d) => ({ id: d.name, cost: 4 }))]; }
 const NONE = { get() {}, set() {} };
 const ASKS = [[3, [0.02, 0.02, 0.02], 0.004, []], [5, [0.05, 0.05, 0.05, 0.05, 0.05], 0.006, ['Permissive']], [6, [0.02, 0.02, 0.02, 0.1, 0.1, 0.1], 0.015, []]];
@@ -20,7 +20,7 @@ export async function runCase(c, { presets }) {
     let q = 7; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647, soup = (k, v) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: v * 3 }, () => Math.round(rnd() * 9) / 100 - 0.04), 3)); g.setIndex(Array.from({ length: k * 3 }, () => Math.floor(rnd() * v))); g.computeVertexNormals(); return g; };
     for (const [k, v] of [[1, 3], [40, 12], [300, 90], [2000, 700], [2000, 60]]) L.push(soup(k, v)); L.push(new THREE.PlaneGeometry(1, 1, 40, 40), new THREE.SphereGeometry(0.3, 60, 40), new THREE.TorusKnotGeometry(0.4, 0.1, 200, 16), new THREE.CylinderGeometry(0.2, 0.2, 1, 90, 8), new THREE.BoxGeometry(1, 1, 1, 9, 9, 9));
   } else { const root = new THREE.Group(); buildDesign(structuredClone(presets.find((d) => d.name === c.id)), root); root.traverse((o) => { const g = o.geometry; if (!o.isMesh || !g.attributes.position?.count || !g.attributes.normal || !(g.attributes.position.array instanceof Float32Array) || g.attributes.position.isInterleavedBufferAttribute) return; L.push(g.index ? g : mergeVertices(g));
-    if (g.index?.count >= 48) { const nv = g.attributes.position.count, R = [{ part: 0, vs: 0, vc: nv, is: 0, ic: g.index.count }], A = lodIndicesOf(g, R, nv, [1.5], 0.006); KMOD.on = false; const B = lodIndicesOf(g, R, nv, [1.5], 0.006); KMOD.on = true; lists++; if (A.length !== B.length || A.some((v, i) => v !== B[i])) bad.push(`a chase view's list (${g.index.count / 3} triangles)`); } });
+    if (g.index?.count >= 48) { const nv = g.attributes.position.count, R = [{ part: 0, vs: 0, vc: nv, is: 0, ic: g.index.count }], A = lodIndicesOf(g, R, [1.5], 0.006), B = lodRef(g, R, nv, [1.5], 0.006); lists++; if (A.length !== B.length || A.some((v, i) => v !== B[i])) bad.push(`a chase view's list (${g.index.count / 3} triangles)`); } });
     /* (as it is drawn: a cockpit's pieces are one part there, with over a hundred vertices in one place) */
     for (const b of batchAircraft({ root, parts: root.children.map((obj) => ({ obj })) }).batches) { const G = b.geometry, A = G.attributes; if (!G.index || !A.normal) continue; for (const q of b.shapes) { if (!(q.ic > 0)) continue; const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) if (A[k]) g.setAttribute(k, new THREE.BufferAttribute(A[k].array.slice(q.vs * A[k].itemSize, (q.vs + q.vc) * A[k].itemSize), A[k].itemSize)); g.setIndex(Array.from(G.index.array.subarray(q.is, q.is + q.ic), (v) => v - q.vs)); L.push(g); } } }
   for (const g of L) for (const [w, wt, err, fl] of ASKS) {
