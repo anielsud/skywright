@@ -18,7 +18,9 @@ struct Prt { i32 word, first, n, colour, parent, mirror, seated, seatless, tubs,
 struct Moves { double x, vx, p, vp, r, vr; i32 set, done; }; // (one piece of a panel: how far it has got)
 struct Live { i32 panel, from, node[3]; Moves* m; }; // (a live panel aboard, of the part whose nodes begin at `from`: its needles', screens' and head-up display's nodes, -1 none)
 struct PinR { double p[3], t; i32 how, node, a, b; }; struct LinkR { i32 a, b, node, coil; double r, len, L0, R, l0; }; struct AxleR { i32 node, a, b, pad; double up[3]; }; struct SitR { i32 node, part, seat, bars, from, pad; }; /* (seats.h; bars: whose grips a rider holds) */ struct DoorR { i32 part, node[2], well; double axis[2][3], sign[2]; }; // (rig.h)
-struct Vehicle { List<double> R; /* (rivets: [part, point, normal]) */ List<Nod> N; List<Shp> S; List<Prt> P; List<Live> L; List<PinR> K; List<LinkR> J; List<AxleR> X; List<DoorR> D; List<SitR> Q; List<double> C; i32 rod, square, livery, pad; };
+enum { A_POINT, A_NORMAL, A_UV, A_UV1, A_COLOUR, A_METAL, A_RELIEF, A_MASK, A_LIGHT, A_SUN, A_LAMP, A_LISTS }; /* (drawn.h: a lot's lists; floats, but how a cabin's light gets there: u16, i8, u16) */
+struct Lot { i32 paint, per, fold, first, n, nv, ni, w; void *a[A_LISTS], *ix; }; struct Row { i32 node, flip, near, part; }; struct Run { i32 row, vs, vc, is, ic, paint, part; }; struct Solo { i32 node, what, part, live; };
+struct Vehicle { List<Lot> G; List<Row> W; List<Run> E; List<Solo> O; double radius; List<double> R; /* (rivets: [part, point, normal]) */ List<Nod> N; List<Shp> S; List<Prt> P; List<Live> L; List<PinR> K; List<LinkR> J; List<AxleR> X; List<DoorR> D; List<SitR> Q; List<double> C; i32 rod, square, livery, pad; };
 static void turnedBy(const double* p, const double* q, const double* s, double* o) { // (three's Matrix4.compose)
   const double x = q[0], y = q[1], z = q[2], w = q[3], x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
   o[0] = (1 - (yy + zz)) * s[0]; o[1] = (xy + wz) * s[0]; o[2] = (xz - wy) * s[0]; o[3] = 0; o[4] = (xy - wz) * s[1]; o[5] = (1 - (xx + zz)) * s[1]; o[6] = (yz + wx) * s[1]; o[7] = 0; o[8] = (xz + wy) * s[2]; o[9] = (yz - wx) * s[2]; o[10] = (1 - (xx + yy)) * s[2]; o[11] = 0; o[12] = p[0]; o[13] = p[1]; o[14] = p[2]; o[15] = 1;
@@ -29,12 +31,13 @@ static bool off(const Vehicle& V, int i) { for (; i >= 0; i = V.N.p[i].up) if (V
 // a new shape of the vehicle's own: nv points, ni corners, room for the lists asked (a bit each) and 16-bit corners -> which
 static int shapeNew(Vehicle& V, int nv, int ni, int lists) { Shp& s = V.S.add(); s.nv = nv; s.ni = ni; s.w = 2; s.stored = -1; s.own = lists | 1 << S_LISTS; for (int k = 0; k < S_LISTS; k++) if (lists >> k & 1) s.a[k] = halloc(nv * S_WIDE[k] * 4 + 16); s.ix = halloc(ni * 2 + 16); return V.S.n - 1; }
 }
+namespace build { static void undrawn(Vehicle& V); }
 using namespace build;
 #include "build/live.h"
 #include "build/paint.h"
 namespace build { enum { HUD = -2 }; } // (a head-up display's glass is painted with what the page draws)
 EX(vehicleNew) Vehicle* vehicleNew(int livery) { Vehicle* V = (Vehicle*)halloc(sizeof(Vehicle)); memset(V, 0, sizeof(Vehicle)); V->livery = livery; return V; }
-EX(vehicleEnd) void vehicleEnd(Vehicle* V) { for (int i = 0; i < V->S.n; i++) { Shp& s = V->S.p[i]; if (!s.own) continue; for (int k = 0; k < S_LISTS; k++) if (s.a[k] && s.own >> k & 1) hfree((void*)s.a[k]); if (s.ix && s.own >> S_LISTS & 1) hfree((void*)s.ix); } for (int i = 0; i < V->P.n; i++) if (V->P.p[i].tub) hfree(V->P.p[i].tub); V->R.end(); V->N.end(); V->S.end(); V->P.end(); for (int i = 0; i < V->L.n; i++) if (V->L.p[i].m) hfree(V->L.p[i].m); V->L.end(); V->K.end(); V->J.end(); V->X.end(); V->D.end(); V->Q.end(); V->C.end(); hfree(V); }
+EX(vehicleEnd) void vehicleEnd(Vehicle* V) { for (int i = 0; i < V->S.n; i++) { Shp& s = V->S.p[i]; if (!s.own) continue; for (int k = 0; k < S_LISTS; k++) if (s.a[k] && s.own >> k & 1) hfree((void*)s.a[k]); if (s.ix && s.own >> S_LISTS & 1) hfree((void*)s.ix); } for (int i = 0; i < V->P.n; i++) if (V->P.p[i].tub) hfree(V->P.p[i].tub); V->R.end(); V->N.end(); V->S.end(); V->P.end(); for (int i = 0; i < V->L.n; i++) if (V->L.p[i].m) hfree(V->L.p[i].m); V->L.end(); V->K.end(); V->J.end(); V->X.end(); V->D.end(); V->Q.end(); V->C.end(); undrawn(*V); V->G.end(); V->W.end(); V->E.end(); V->O.end(); hfree(V); }
 // part `word` put on at `at`, its place in the vehicle [where, how it's turned (a quaternion), its size three ways], mirrored or not, in a colour: its nodes, its shapes shared; -> its number, -1: no such part, or its shapes aren't here yet (modelWants)
 // a place in the design with no part this knows
 EX(vehicleGap) void vehicleGap(Vehicle* V) { Prt& p = V->P.add(); p.first = p.parent = p.word = -1; }
@@ -51,5 +54,7 @@ EX(vehiclePart) int vehiclePart(Vehicle* V, int word, int detail, int colour, co
 #include "build/fitting.h"
 #include "build/cabins.h"
 #include "build/seats.h"
-EX(vehicleSee) const void* vehicleSee(Vehicle* V, int what, i32* n) { switch (what) { case 0: *n = V->N.n; return V->N.p; case 1: *n = V->S.n; return V->S.p; default: *n = V->P.n; return V->P.p; } }
-EX(vehicleSizes) int vehicleSizes(int what) { return what == 0 ? sizeof(Nod) : what == 1 ? sizeof(Shp) : sizeof(Prt); }
+#include "build/looks.h"
+#include "build/drawn.h"
+EX(vehicleSee) const void* vehicleSee(Vehicle* V, int what, i32* n) { switch (what) { case 0: *n = V->N.n; return V->N.p; case 1: *n = V->S.n; return V->S.p; case 3: *n = V->G.n; return V->G.p; case 4: *n = V->W.n; return V->W.p; case 5: *n = V->E.n; return V->E.p; case 6: *n = V->O.n; return V->O.p; default: *n = V->P.n; return V->P.p; } }
+EX(vehicleSizes) int vehicleSizes(int what) { return what == 0 ? sizeof(Nod) : what == 1 ? sizeof(Shp) : what == 3 ? sizeof(Lot) : what == 4 ? sizeof(Row) : what == 5 ? sizeof(Run) : what == 6 ? sizeof(Solo) : sizeof(Prt); }

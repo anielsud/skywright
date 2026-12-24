@@ -92,7 +92,7 @@ function matches(on, p, i) {
   return on.some((k) => k === i || k === p.id || k === d.cat || (k === 'body' && (d.cat === 'fuselage' || d.cat === 'cockpit' || BODYISH.has(p.id))));
 }
 const isSkin = (m) => m && m.isMeshPhysicalMaterial && m.look?.share === 'skin'; // (as it was made: nothing laid over it)
-const FINISH = {
+export const FINISH = {
   gloss: {}, satin: { roughness: 0.5, clearcoat: 0.45 }, matte: { roughness: 0.7, clearcoat: 0.08, clearcoatRoughness: 0.5 },
   metal: { metalness: 0.95, roughness: 0.3, clearcoat: 0.3 }, chrome: { metalness: 1, roughness: 0.12, clearcoat: 0.6 },
   deep: { roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.25, envMapIntensity: 0.5 }, // soft, dark: reflections don't grey out a black paint job

@@ -9,6 +9,7 @@ import { leatherMat } from './partMaterials.js';
 import { MATS } from './gearK.js';
 import { RELIEF_K, drawnTexels } from './materialMerge.js';
 import { lookKey } from './matLook.js';
+import { FITTINGS, kitSlot } from './partDetail.js';
 
 export const SHOPS = [M, PM, NAMED];
 export const CATS = ['fuselage', 'cockpit', 'wing', 'tail', 'engine', 'rotor', 'gear', 'car', 'bike', 'boat', 'extra'];
@@ -16,7 +17,7 @@ export const CATS = ['fuselage', 'cockpit', 'wing', 'tail', 'engine', 'rotor', '
 export const KIT = [...['skin', 'carPaint', 'gloss', 'matte', 'steel', 'darkMetal', 'aluminum', 'chrome', 'rubber', 'black', 'propTip', 'brushed', 'anodised', 'seat', 'duct', 'bay', 'wear', 'walkway', 'soot', 'exhaust', 'windscreen', 'formation', 'light', 'tyre', 'intake', 'housing', 'linkPaint'].map((n, i) => [n, MATS[i]]),
   ['leather', leatherMat], ['bubbleLeather', () => NAMED['bubble.leather']()], ['bubbleCarpet', () => NAMED['bubble.carpet']()]];
 // words the build knows by itself: always the first ones, in this order
-export const WORDS = ['', 'fus_light', 'fus_sport', 'fus_fighter', 'fus_airliner', 'fus_cargo', 'fus_pod', 'fus_boom', 'ck_bubble', 'ck_fighter', 'ck_open', 'ck_glassnose', 'ck_tandem', 'r_main', 'r_main4', 'e_piston', 'e_radial', 'e_turboprop', 'e_electric', 'e_jet_small', 'e_jet_ab', 'e_turbofan', 'e_rocket', 'e_ramjet', 'x_tank', 'x_smoke', 'x_rcs', 'x_nosecone', 'x_tailcone', 'self', 'body', 'sq', 'seat', 'CylinderGeometry', 'tub', 'mirror', 'skid', 'steel', 'ck_airliner', 'jet', 'space', 'light', 'warbird', 'racer', 'heli', 'driver', 'boat', 'airline', 'stick', 'cyclic', 'yoke', 'wheel', 'bars', 'none', 'crew', 'pilot', 'pedals', 'floor', 'near', 'head', 'torso', 'arms', 'hands', 'legs', 'feet'];
+export const WORDS = ['', 'fus_light', 'fus_sport', 'fus_fighter', 'fus_airliner', 'fus_cargo', 'fus_pod', 'fus_boom', 'ck_bubble', 'ck_fighter', 'ck_open', 'ck_glassnose', 'ck_tandem', 'r_main', 'r_main4', 'e_piston', 'e_radial', 'e_turboprop', 'e_electric', 'e_jet_small', 'e_jet_ab', 'e_turbofan', 'e_rocket', 'e_ramjet', 'x_tank', 'x_smoke', 'x_rcs', 'x_nosecone', 'x_tailcone', 'self', 'body', 'sq', 'seat', 'CylinderGeometry', 'tub', 'mirror', 'skid', 'steel', 'ck_airliner', 'jet', 'space', 'light', 'warbird', 'racer', 'heli', 'driver', 'boat', 'airline', 'stick', 'cyclic', 'yoke', 'wheel', 'bars', 'none', 'crew', 'pilot', 'pedals', 'floor', 'near', 'head', 'torso', 'arms', 'hands', 'legs', 'feet', 'roundel'];
 export const ENGINES = ['', 'prop', 'jet', 'rocket', 'rotor', 'tailrotor', 'drive'];
 
 const TYPE = { MeshBasicMaterial: 0, MeshStandardMaterial: 1, MeshPhysicalMaterial: 2 }, MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap', 'normalMap'];
@@ -26,7 +27,7 @@ const PLAIN = ['uuid', 'id', 'name', 'version', 'type', 'userData', 'look', '_li
   'side', 'transparent', 'depthWrite', 'depthTest', 'vertexColors', 'flatShading', 'fog', 'forceSinglePass', '_fsp', 'polygonOffset', 'toneMapped', 'blending', 'blendSrc', 'blendDst', ...MAPS];
 const NEW = {};
 export class Paints {
-  constructor(E, words) { this.E = E; this.words = words; this.mats = []; this.pics = [null]; this.picOf = new Map(); this.kinds = new Map(); }
+  constructor(E, words) { this.E = E; this.words = words; this.mats = []; this.pics = [null]; this.picOf = new Map(); this.kinds = new Map(); this.number('safe:skin'); this.number(lookKey(new THREE.MeshStandardMaterial())); /* (paint.h LOOK_SKIN, KIND_PLAIN) */ }
   number(what) { let k = this.kinds.get(what); if (k === undefined) this.kinds.set(what, (k = this.kinds.size + 1)); return k; }
   picture(t) { if (!t) return 0; let k = this.picOf.get(t); if (k === undefined) { this.picOf.set(t, (k = this.E.pictureNew(t.channel || 0) >>> 0)); this.pics[k] = t; } return k; }
   // a few texels read as they are, where every triangle reads one (acBatch.js paletteOf)
@@ -50,6 +51,6 @@ export class Paints {
       const L = new Int32Array(E.memory.buffer, at, n * 5).slice(), made = Array.from({ length: n }, (_, k) => { const [paint, shop, name, from, args] = L.subarray(k * 5), a = new Float64Array(E.memory.buffer, args >>> 0, from * 2), A = [];
         for (let i = 0; i < from; i++) { const kind = a[i * 2], v = a[i * 2 + 1]; A.push(kind === 1 ? v : kind === 2 ? this.words[v] : kind === 4 ? this.mats[v] : kind === 5 ? !!v : kind === 6 ? JSON.parse(this.words[v]) : undefined); }
         const m = shop === 3 ? KIT[name][1](...A) : SHOPS[shop][this.words[name]](...A); this.mats[paint] = m; return [paint, m]; });
-      for (const [paint, m] of made) { const [d, i] = this.record(m); E.areset(); E.paintGiven(paint, put(E, d), put(E, i)); } }
+      for (const [paint, m] of made) { const [d, i] = this.record(m); E.areset(); E.paintGiven(paint, put(E, d), put(E, i)); const f = kitSlot(m); if (f >= 0) { const [, c, metal, rough] = FITTINGS[f], q = new THREE.Color(c); E.areset(); E.paintFitting(paint, put(E, Float64Array.of(q.r, q.g, q.b, rough, metal))); } } }
   }
 }

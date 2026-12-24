@@ -49,13 +49,13 @@ export class Bag {
 // A 16-texel palette: colour in the map, roughness (G) and metalness (B) in a second texture sampled at the same uv.
 // Meshes using one of the stock fitting materials are re-coloured through uv into the kit material when a plane is
 // merged, so a whole rigid piece's fittings cost one draw call. (Textured ones, like tyres, keep their own material.)
-const KIT = [['steel', 0x8b9097, 1, 0.25], ['darkMetal', 0x2b2d31, 0.7, 0.45], ['aluminum', 0xc9ccd1, 0.9, 0.32], ['chrome', 0xffffff, 1, 0.08],
+export const FITTINGS = [['steel', 0x8b9097, 1, 0.25], ['darkMetal', 0x2b2d31, 0.7, 0.45], ['aluminum', 0xc9ccd1, 0.9, 0.32], ['chrome', 0xffffff, 1, 0.08],
   ['rubber', 0x1a1a1a, 0, 0.9], ['black', 0x111215, 0.3, 0.6], ['prop', 0x222326, 0.4, 0.5], ['propTip', 0xf2c300, 0.2, 0.5], ['pilot', 0xeaeaea, 0.1, 0.5],
   ['visor', 0x332200, 0.9, 0.1], ['PMexhaust', 0x0d0c0b, 0, 1], ['PMseat', 0x24262a, 0, 0.85], ['brushed', 0xb9bdc3, 0.9, 0.38], ['polished', 0xd8dbe0, 1, 0.12], ['hot', 0x5a4a3e, 0.85, 0.42], ['titanium', 0x7d828a, 0.9, 0.45], ['anodised', 0x9c8c4e, 0.75, 0.35]];
 let kitMat = null, kitSlots = null;
 export function kitMaterial() {
   if (kitMat) return kitMat;
-  const mk = (f) => { const c = document.createElement('canvas'); c.width = KIT.length; c.height = 1; const g = c.getContext('2d'); KIT.forEach((k, i) => { g.fillStyle = f(k); g.fillRect(i, 0, 1, 1); }); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
+  const mk = (f) => { const c = document.createElement('canvas'); c.width = FITTINGS.length; c.height = 1; const g = c.getContext('2d'); FITTINGS.forEach((k, i) => { g.fillStyle = f(k); g.fillRect(i, 0, 1, 1); }); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
   const col = mk((k) => '#' + k[1].toString(16).padStart(6, '0')); col.colorSpace = THREE.SRGBColorSpace;
   const rm = mk((k) => `rgb(0,${Math.round(k[3] * 255)},${Math.round(k[2] * 255)})`);
   kitMat = new THREE.MeshStandardMaterial({ map: col, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1 });
@@ -64,13 +64,13 @@ export function kitMaterial() {
 export function kitSlot(mat) {
   if (!kitSlots) {
     kitSlots = new Map();
-    KIT.forEach(([k], i) => { const m = k.startsWith('PM') ? PM[k[2].toLowerCase() + k.slice(3)]() : M[k] ? M[k]() : PM.metal(k); kitSlots.set(m, i); });
+    FITTINGS.forEach(([k], i) => { const m = k.startsWith('PM') ? PM[k[2].toLowerCase() + k.slice(3)]() : M[k] ? M[k]() : PM.metal(k); kitSlots.set(m, i); });
   }
   return kitSlots.has(mat) ? kitSlots.get(mat) : -1;
 }
 // kit slot i's spot in the palette, as a shape's uv (gather.js)
-export const kitSpots = () => KIT.flatMap((_, i) => [(i + 0.5) / KIT.length, 0.5]);
-export const kitSpot = (i) => same([(i + 0.5) / KIT.length, 0.5]);
+export const kitSpots = () => FITTINGS.flatMap((_, i) => [(i + 0.5) / FITTINGS.length, 0.5]);
+export const kitSpot = (i) => same([(i + 0.5) / FITTINGS.length, 0.5]);
 
 // a box or round rod from a to b
 export function bar(a, b, w, h = w, round = false, segs = 8) {
