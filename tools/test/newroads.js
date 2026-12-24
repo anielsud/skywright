@@ -5,15 +5,16 @@
 //   gone and back                  a square taken out from under its cars, and put in again; a car knocked off its lane; the World's module made again
 //   people                         they cross on a crossing and only while its arm is red, at the height the ground has; the shader's sum is the compiled one's
 //   lamps, signs                   what is drawn is the state the cars obey, where the posts are; names, one-way arrows and stop signs at the new corners, none on the road
+//   grass                          none on the new roads and walks, though no old road is near
 //   Queens                         real squares: over borders, ramps and bridges
 // Every check that nothing went wrong is made to find something wrong once (`would tell`).
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { crossroads, town, read } from './fixtures/ways.js';
 
-export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/squareWork.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
+export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'kern/woods.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/squareWork.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
 const HERE = (p) => fileURLToPath(new URL(p, import.meta.url)), DIR = HERE('../../assets/real/nyc/squares/');
-export function cases() { return [{ id: 'signals' }, { id: 'all stop' }, { id: 'side stop' }, { id: "the map's edge" }, { id: 'gone and back' }, { id: 'people' }, { id: 'lamps' }, { id: 'signs' }, ...(existsSync(DIR + 't/-8_13.gz') ? [{ id: 'Queens', cost: 6 }] : [])]; }
+export function cases() { return [{ id: 'signals' }, { id: 'all stop' }, { id: 'side stop' }, { id: "the map's edge" }, { id: 'gone and back' }, { id: 'people' }, { id: 'lamps' }, { id: 'signs' }, { id: 'grass' }, ...(existsSync(DIR + 't/-8_13.gz') ? [{ id: 'Queens', cost: 6 }] : [])]; }
 const mod = (a, b) => ((a % b) + b) % b;
 // green 2, amber 1, red 0: the format's own words (TRAFFIC_FORMAT.md)
 const light = (v, j, g, T) => { const p = mod(T + v.j_offset[j] / 100 - 23 * g, v.j_groups[j] * 23); return p < 18 ? 2 : p < 21 ? 1 : 0; };
@@ -33,6 +34,13 @@ export async function runCase(c) {
   const beam = (q) => [-0.8, -0.4, 0, 0.4, 0.8].map((k) => [q.x + Math.sin(q.yaw) * q.half * k, q.z - Math.cos(q.yaw) * q.half * k]), hit = (p, q) => Math.abs(p.y - q.y) < 2 && Math.hypot(p.x - q.x, p.z - q.z) < p.half + q.half + 2 && beam(p).some((a) => beam(q).some((b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.3));
   const watch = () => { const w = { jump: 0, touch: 0, most: 0, seen: 0, v: 0, ends: 0, told: '' }; w.see = (now, was) => { w.most = Math.max(w.most, now.size); const L = [...now.values()]; for (const d of L) { w.seen++; w.v += d.v; const p = was.get(d.i); if (p && p.thin < 0.9) { const m = Math.hypot(d.x - p.x, d.y - p.y, d.z - p.z); if (m > 0.1 * Math.max(d.v, p.v) + 0.6) { w.jump++; w.told ||= `${m.toFixed(1)} m ${JSON.stringify(p)} ${JSON.stringify(d)}`; } } } for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) if (hit(L[i], L[j])) { w.touch++; w.hit ||= `${JSON.stringify(L[i])} ${JSON.stringify(L[j])}`; } }; return w; };
 
+  if (c.id === 'grass') { /* none on what is paved, though no old road is near; and it grows beside it */
+    const { WoodsK, TUFT } = await import('../../src/woodsK.js'), { level } = await import('./squares.js'), ROAD = 1, WALK = 2, Y = 12, all = [[ROAD, 190, 210, 0, 400], [0, 0, 190, 0, 400], [WALK, 210, 214, 0, 400], [0, 214, 400, 0, 400]], G = { E, chunksOver() {} };
+    const W = new WoodsK({ biome: 0, sharp: false, base: 1, cand: 1, seed: 7, wl: 0, snow: 1e9, off: 0, mul: 1, up: 0, grass: { per: 2.5, desert: false, straw: [0.1, 0.12, 0.02], snowline: 1e9 }, keep: [], towns: [], roads: { C: 32, i0: 0, j0: 0, nI: 0, nJ: 0, start: new Int32Array(1), d: new Float32Array(0) }, kinds: [], cover: null });
+    index(0, 0, 1, 1); ok('put in', E.squarePut(putIn(E, openSquare(level(all, Y), 0, 0, 0, false)))); let on = 0, near = 0, n = 0, high = 0;
+    for (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++) { const o = W.tufts(G, i, j, Array(12).fill(0.2), 0.6); for (const k of ['g', 'e', 'f']) for (let q = 0; q < o[k].length; q += TUFT) { const x = o[k][q]; n++; if (x > 189.5 && x < 214.5) on++; else if (x > 186 && x < 218) near++; if (Math.abs(o[k][q + 1] - Y) > 0.1) high++; } }
+    ok('grass grows, on the ground', n > 10000 && !high, `${n} tufts, ${high} off it`); ok('none on the road or the walk, nor leaning over them', !on, `${on} on them`); ok('some right beside them', near > 100, near); return out;
+  }
   const from = (x, z) => { E.areset(); const p = E.aalloc(48) >>> 0; return E.wayStart(x, z, p) ? [...new Float64Array(E.memory.buffer, p, 6)] : null; }; /* (where a car may start: src/squares.js startNear) */
   if (['signals', 'all stop', 'side stop'].includes(c.id)) {
     const kind = { signals: 1, 'all stop': 2, 'side stop': 3 }[c.id], T0 = crossroads({ kind, far: 190 }), z = town(T0).get('0_0').z; index(0, 0, 1, 1); ok('put in', put(0, 0, z)); const q = file.get('0 0'), v = q.v, nl = q.lanes.length, K = street(24), w = watch(), arms = new Set(), slow = new Map(); let passed = 0, red = 0, off = 0, ran = 0, free = 0, round = 0;

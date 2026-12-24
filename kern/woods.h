@@ -180,6 +180,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
 // ---- 16 m of grass: tufts, flowers (or scrub, in a desert) and ferns, each as the renderer's record (place, height, its turn's cos and sin by its width, colour), and a box a kind. cc: the ground's colour at its
 // corners; F: the forest at its middle
 struct Tufts { Vec<float> r; float box[6]; } static B[3];
+static const double SPREAD = 0.6; // (m: how far a tuft leans out over what is beside it)
 static void grass(int ci, int cj, const double* cc, double F) {
   const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = S.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *S.noise; const bool dry = S.desert, road = P.ni && P.start[P.ni * P.nj]; for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
   for (int i = 0, n = (int)jround(CS * CS * S.per * (dry ? 0.5 : 1)); i < n; i++) {
@@ -188,6 +189,7 @@ static void grass(int ci, int cj, const double* cc, double F) {
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > S.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
     if (road && nearRoad(x, z, 4)) continue;
+    if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (S.straw[q] - a) * sa; }
     const bool fern = !dry && F > 0.45 && u2 < 0.12 + 0.25 * F, extra = !fern && (dry ? u2 < 0.3 : F < 0.5 && u2 < 0.05 + 0.12 * smooth(0.35, 0.7, N.n2(x / 40, z / 40 + 9)));
