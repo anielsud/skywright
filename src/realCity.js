@@ -299,7 +299,7 @@ export class CityScenery extends CityBuilder {
     this.D = D; this.group = group;
     this.lowR = LOW_R[W.qName] ?? 1600;
     this.furnD = FURN_D[W.qName] ?? FURN_D.medium;
-    this.signs = null; this.relD = RELIEF_D[W.qName] ?? null; if (this.relD) this.signs = new Signs(W, D.meta, group, W.qName); // (signs.js: shop signs, billboards, street signs; Medium up)
+    this.signs = null; this.relD = RELIEF_D[W.qName] ?? null; if (this.relD) this.signs = new Signs(W, D.meta, W.qName, this.grid); // (signs.js: shop signs, billboards, street signs; Medium up)
     this.relLv = RELIEF_LV[W.qName] ?? 0; this.relAt = []; this.relStats = { made: 0, tris: 0, verts: 0, lv: [0, 0, 0], ms: 0, meshMax: 0, fe: 0 }; this.relLive = new Set(); this.relSh = W_SHADOW(W);
     W.awnD2 = this.relD?.[1] ? (this.relD[1] + 60) ** 2 : 0; // (relStats: what's made now; awnD2: the facade program's painted awnings only past the 3D ones' reach, buildings.js updateBuildingLights)
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
@@ -590,6 +590,7 @@ export class CityScenery extends CityBuilder {
     return L.lanes.length === 1 && kind !== 'far' && this.farTurn && !this.farBusy && this.farQ?.[0]?.key < 1e6; // (only far jobs drawn now go between: farStep)
   }
   hit(p) { return this.grid.hit(p, inParts); }
+  within(k, x, z) { const e = this.grid.entry(k); return !e.parts || inParts(e.parts, x, z); } // (kern/signs.h: is (x, z) in building k itself, where it's no plain box)
 
   // ---------------- low buildings: streamed by tile ----------------
   buildLowStep(t) {
@@ -994,10 +995,10 @@ export class CityScenery extends CityBuilder {
   /* New mode (#642 Medium content): a cell's relief as a core record (cityDraw.js) the buildings layer draws as a low tile's
      cell: the writer's arrays as they are (the city's vertex layout), the facade outputs by its codes (src/gfx/layers/buildings.js),
      the core's frustum test and near-first priority on its box. Its fire escapes and tank stands (High up) as a roof furniture
-     record. Its shops' lettered boards and the billboards are signs.js's three meshes, drawn by src/gfx/layers/signs.js */
+     record. Its shops' lettered boards and the billboards: signs.js */
   relPutCore(c, D, o) { // (D: its buildings' descriptors as sent; o: kern/city.cpp relief's; in place of what the cell had)
-    this.relDrop(c); c.feN = 0; const sg = [], rd = reliefList(D); if (o.signs) for (let i = 0; i < o.signs.length; i += 9) { const q = o.signs; sg.push([[q[i], q[i + 1]], [q[i + 2], q[i + 3]], q[i + 4], q[i + 5], q[i + 6], q[i + 7], q[i + 8]]); }
-    if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, sg, rd, o.re[3] > o.re[1] ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: three meshes drawn by src/gfx/layers/signs.js) */
+    this.relDrop(c); c.feN = 0; const rd = reliefList(D);
+    if (this.signs?.on) { c.sg = this.signs.cell(c.x, c.z, D, o.re[3] > o.re[1] ? o.signs : null); this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: made and drawn by src/gfx/layers/signs.js) */
     if (o.fe) { const f = furnCore({ kind: 'box', dmgW: null, ...o.fe }, this.core, this.furn, c.x, c.z, true); f.userData.kind = 'box'; f.userData.relief = true; f.visible = true; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
     if (o.n && o.re[3]) {
       const n = o.n, mx = cityMatrix(c.x, c.z, 1 / PQ), b = o.box, geo = this.core.geo(n, o.a, o.idx, mx, b, 'city', o.cut), m = this.core.draw(geo, 'low', 0, o.re[3], boxToWorld(b, mx), { np: o.np, rel: true });
@@ -1011,7 +1012,7 @@ export class CityScenery extends CityBuilder {
   // a cell's relief meshes dropped
   relDrop(c) {
     this.core.tw.relRows(c.ri, null, null); this.relLive.delete(c);
-    if (c.sg) { this.signs.dropCell(c.sg); c.sg = null; }
+    if (c.sg) { this.signs.drop(c.sg); c.sg = null; }
     if (c.fe) { this.core.undraw(c.fe); c.fe = null; this.relStats.fe -= c.feN; }
     if (!c.rm) return;
     this.core.drop(c.rm.geo, [c.rm]); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rn; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
@@ -1044,7 +1045,7 @@ export class CityScenery extends CityBuilder {
     const end = performance.now() + (work ? grant('city', fixed + 4) : fixed), left = () => Math.max(0.5, end - performance.now());
     this.look(cam);
     if (this.relD) this.relStream(STEP.on ? Infinity : Math.min(2, left())); // (the buildings' relief near the camera)
-    if (this.signs?.on) this.signs.update(cam, STEP.on ? Infinity : Math.min(1, left())); // (street signs and gantries near the camera; the signs' night light)
+    if (this.signs?.on) this.signs.update(cam); // (street signs and gantries near the camera; the signs' night light)
     if (this.far) this.far.update(cam, STEP.on ? Infinity : Math.min(1.5, left())); // (the far city: what each tile draws, its meshes made nearest first)
     if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(STEP.on ? 4 : left()); // (the tall groups left till after the start: first, the skyline)
     // low tiles: those wanted (look), one tile at a time (a few ms a frame)
@@ -1076,7 +1077,7 @@ export class CityScenery extends CityBuilder {
   lateLow(x, z, D) { const T = this.city.hdr.tile; let n = 0; for (const t of this.tiles.values()) { if (!t.nLow || t.low) continue; const [cx, cz] = this.tileCentre(t.i, t.j); if (Math.hypot(cx - x, cz - z) - T * 0.7 < D) n++; } return n; }
   // everything near the camera built (the loading screen waits for this on the first frames)
   get ready() { return !this.lowArr?.length && (!this.queue.length || this.queue.every((t) => !!t.low)); }
-  free() { this.grid.free(); this.far?.free(); this.core.free(); }
+  free() { this.signs?.free?.(); this.grid.free(); this.far?.free(); this.core.free(); }
   info() {
     let lowTris = 0, lowTiles = 0, lowMeshes = 0; for (const t of this.tiles.values()) if (t.meshes?.length) { lowTris += t.tris; lowTiles++; lowMeshes += t.meshes.length; }
     let occT = 0, occL = 0; for (const t of this.tiles.values()) { occT += t.occ?.length ?? 0; occL += t.occL?.length ?? 0; }

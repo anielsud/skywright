@@ -7,8 +7,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 | Layer | Classic objects | Output |
 |---|---|---|
 | [`world.roadGroup.structures`](../roadStructures.js) | part of `world.roadGroup` (src/roads.js buildRoadMeshes, per road tile): bridges (`concrete`: decks, parapets, girders and railings by tier, pier caps, 8-sided piers, abutments), tubes (`tubeMat`: walls, vault, walkways, mouth plates, portals' headwalls outside the baked layout), the tubes' light strips (`tubeLight`), the street lamps' posts (`poleMat`, an InstancedMesh a tile) and their glow (`lampMat`, additive points) | `struct_low` (concrete, tube), `struct_low_unlit` (strips), `struct_low_inst` (posts, 1-texel records), `lamp_pts_low` (glow) |
-| [`world.towns.bridges`](../landmarkBridges.js) | part of `world.towns.group` (src/realLandmarks.js at Low): `bridgeLow:<name>` (New York's 8 landmark bridges: towers, main cables as rods, truss sides; MeshW, the town building material, lean) and `bridgeHangers` (every bridge's suspenders, one LineSegments) | `building_low_ddn` (airportArea.js bldMesh / bldInstance), `struct_low_line`; above Low `bridgeCables` through `struct_low_cable` (widened per vertex to 0.7 px from the axis, blended by coverage) |
-| [`world.towns.bridgeLights`](../landmarkBridges.js) | Ultra: `bridgeLights` (bridgeDetail.js: one THREE.Points with the runway lights' material, added once the World has it) | `lamp_pts_low` (airport.js `pointsItem`) |
+| [`world.towns.bridges`](../landmarkBridges.js) | the landmark bridges and the Statue of Liberty's pedestal, stored models (src/bridges.js; baked by tools/bake/bridges.mjs, which stands them on the network's decks): a mesh a bridge with its detail levels as draw ranges, Low's suspenders as lines, the others' cables | `building_low_ddn`, `struct_low_line`, `struct_low_cable` |
+| [`world.towns.bridgeLights`](../landmarkBridges.js) | Ultra: the bridges' night lights, from the same file, with the runway lights' material once the World has it | `lamp_pts_low` (airport.js `pointsItem`) |
 | [`world.layout.structures`](../layoutStructures.js) | objects of `world.layout.group` (src/layout/runtime.js): `layout walls <chunk>`, `layout block <k> walls` (retaining walls), `layout rails <chunk> near` (rails and sleepers), `layout rails <block> ballast` / `deck` / `tube` | `struct_low_tex`, `struct_low_vcol`, `struct_low_det`, `struct_low` |
 
 ## Inventory (NYC Low unless stated; Classic's objects, what streams, what Classic does per frame)
@@ -30,15 +30,14 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
   layout's chunks are meshed (`mapped`: wholly-baked roads never are), a few thousand triangles at the start; on islands
   (no baked roads) they are most of the place's roads. Ported since in their own layer (`world.roadGroup.ribbons`,
   [world-rest.md](world-rest.md): the `street_low` lean family and `path_low_vl`).
-- **world.towns.group's landmark bridges**: built once with the city (Landmarks): 8 meshes, 10.7k triangles, 546
-  suspender lines. Two of them (the Brooklyn and Queensboro bridges) carry another three material than the landmarks'
-  own (the same atlas): one material instance per three material.
+- **The landmark bridges**: one file for Medium, High and Ultra (Medium's mesh is the start of High's, High's of Ultra's; a tier
+  opens and sends only its part), one for Low, each array sent as it lies in the file. Their texture coordinates are half floats: sent
+  as such (read as whole numbers, the stone was one flat colour).
 - **world.layout.group's structures**: per chunk walls (shown while their block has no merged walls), per fine chunk
   rails and sleepers, per block ballast, rail decks with their piers, rail tubes; made and removed with the chunks
   (runtime.js). NYC start: 15 + 2 wall meshes (37k triangles), rails 1 near (0.7k), 2 decks (10k), 1 tube;
   Lauterbrunnen: 27 + 5 walls (24k), 6 near rails (138k), 5 decks (8.8k), 7 tubes (1.8k).
-- **Not in any of these** and still unported: the landmark bridges' Medium-and-up detail (bridgeDetail.js: New is Low
-  first), the rail line (`net.rail`: no place has one today). The Statue of Liberty and the road ribbons: ported since
+- **Not in any of these** and still unported: the rail line (`net.rail`: no place has one today). The Statue of Liberty and the road ribbons: ported since
   ([world-rest.md](world-rest.md)).
 
 ## How they are drawn

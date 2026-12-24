@@ -20,7 +20,7 @@ static void lotsGone(List<Lot>& G) { for (int i = 0; i < G.n; i++) { Lot& g = G.
 static void undrawn(Vehicle& V) { lotsGone(V.G); V.W.n = V.E.n = V.O.n = 0; }
 static void hurtEnd(Vehicle& V) { for (int i = 0; i < V.H.n; i++) { Hurt& h = V.H.p[i]; lotsGone(h.G); h.G.end(); h.E.end(); h.was.end(); } V.H.end(); }
 static const double* LINEAR = 0; // (an sRGB byte's light, as the renderer decodes it)
-struct Item { i32 node, row, lot, paint, two, nv; painting::Dyed* dye; };
+struct Item { i32 node, row, lot, paint, two, nv, rank; painting::Dyed* dye; };
 // what moves on its own (kern/craft.h's drives and links) and what the page draws by itself
 static void marked(const Vehicle& V, u8* moves, u8* solo) {
   static const i32 M[] = {T_SPINNER, T_FAN, T_STRUT, T_SPIKE, T_WHEELS_FIXED, T_WHEELS}; const int n = V.N.n; const auto kids = [&](int k) { for (int i = k + 1; i < n; i++) if (V.N.p[i].up == k) moves[i] = 1; };
@@ -83,8 +83,9 @@ static void drawn(Vehicle& V, double err, bool fittings, int only = -1, bool bur
     Coat k = c; if (q.dye) k.map[M_MAP] = k.map[M_ROUGH] = k.map[M_METAL] = 0, k.f &= ~P_PALETTE; if (q.two) k.side = FRONT; if (lit && litBy(c)) k.did |= DID_CABIN; const i32 per = perOf(k); k = shared(k, per); int l = 0; for (; l < V.G.n; l++) if (V.G.p[l].per == per && V.G.p[l].fold == fold[i] && sameCoat(K[l], k)) break;
     if (l == V.G.n) { Lot& g = V.G.add(); g.per = per; g.fold = fold[i]; g.paint = -1; K.push(k); } if (!fold[i]) known = l; q.lot = l; I.push(q); }
   // each lot's own, a row's together and a paint's in that
-  const int ng = V.G.n; i32* c = azero<i32>(ng + 1); for (int i = 0; i < I.n; i++) c[I[i].lot]++; Item** L = anew<Item*>(I.n + 1);
-  for (int g = 0; g < ng; g++) { int m = 0; bool one = true, some = false; for (int i = 0; i < I.n; i++) if (I[i].lot == g) { L[m++] = &I[i]; if (I[i].paint != L[0]->paint) one = false; if (I[i].dye) some = true; } msort(L, m, [](const Item* a, const Item* b) { return a->row != b->row ? a->row < b->row : a->paint < b->paint; });
+  // (paints in the order this vehicle first uses them, not by number: a number says when the session met the paint)
+  const int ng = V.G.n; int np = 0; for (int i = 0; i < I.n; i++) if (I[i].paint >= np) np = I[i].paint + 1; i32* seen = anew<i32>(np + 1); memset(seen, 0xff, np * 4); i32* c = azero<i32>(ng + 1); for (int i = 0; i < I.n; i++) c[I[i].lot]++; Item** L = anew<Item*>(I.n + 1);
+  for (int g = 0; g < ng; g++) { int m = 0; bool one = true, some = false; for (int i = 0; i < I.n; i++) if (I[i].lot == g) { L[m++] = &I[i]; if (I[i].paint != L[0]->paint) one = false; if (I[i].dye) some = true; } for (int i = 0; i < m; i++) if (seen[L[i]->paint] < 0) seen[L[i]->paint] = i; for (int i = 0; i < m; i++) L[i]->rank = seen[L[i]->paint]; for (int i = 0; i < m; i++) seen[L[i]->paint] = -1; msort(L, m, [](const Item* a, const Item* b) { return a->row != b->row ? a->row < b->row : a->rank < b->rank; });
     Coat k = K[g]; Lot& o = V.G.p[g]; const i32 did[5] = {0, DID_COLOUR, DID_COLOUR | DID_PBR, DID_COLOUR | DID_PBR | DID_RELIEF, DID_MASK}; if (one && !some) { const Coat& a = coat(L[0]->paint); memcpy(k.c, a.c, 24); k.rough = a.rough; k.metal = a.metal; k.relief = a.relief; k.mask = a.mask; o.per = PER_NOTHING; } else { k.did |= did[o.per]; if (o.per && o.per != PER_MASK) k.f |= P_TINTED; }
     k.base = coat(L[0]->paint).base; const int p = paintFrom(L[0]->paint); C.p[p] = k; C.p[p].told = 1; o.paint = paintSettled(); lotMade(V, o, L, m, lit && litBy(k), err); for (int i = 0; i < m; i++) if (L[i]->dye) { hfree(L[i]->dye->col); hfree(L[i]->dye->rm); } }
 }

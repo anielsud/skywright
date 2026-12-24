@@ -2,10 +2,12 @@
 //   as told    what it's drawn from, standing and at two moments of a flight, is what vehicles.json has: each paint's triangles, where they are and what each corner
 //              carries (its normal, colours, cabin light), as sums; and who is aboard. A change that's meant: node tools/test/vehicles.mjs writes it again
 //   hurt       every part dented, half of them scorched, one broken off where it lay: each drawn from its own lists, and all of it mended as good as new
+//   ordered    in new colours, and in others that the session met the other way round: its lists are in the same order (a paint's number says when it was first met)
 //   met        rays through it (clicks, crashes) meet what the plain way finds first, and it's as big as its triangles are
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
+import { Built } from '../../src/built.js';
 import { ODD } from './oddbuilds.js';
 export const nodeSuite = { files: ['kern/build/*', 'kern/craft.h', 'kern/works.cpp', 'vendor/kern/works.js', 'vendor/kern/game.js', 'src/shop.js', 'src/built.js', 'src/craftV.js', 'src/aircraft.js', 'src/paints.js', 'src/design.js', 'assets/models/*', 'tools/test/oddbuilds.js', 'tools/test/vehicles.json', 'tools/test/wholek.js'] };
 export const vehicles = (presets) => [...presets, ...ODD];
@@ -79,4 +81,9 @@ function met(c, d) {
     return { name: `${c.id}: rays meet it where it is`, ok: hits > 0 && !bad.length, why: bad.slice(0, 4).join('; ') || `${hits} of 24 meet it, ${n} triangles` };
   });
 }
-export function runCase(c, { presets }) { const d = vehicles(presets)[c.k]; return [asTold(c, d), hurt(c, d), met(c, d)]; }
+function ordered(c, d) {
+  const n = d.parts.length, dress = (base, back) => ({ ...d, parts: d.parts.map((p, i) => ({ ...p, color: base + (back ? n - 1 - i : i) * 0x010100 + c.k })) }), lists = (q) => { const B = new Built(q, {}), L = B.batch.batches.map((b) => b.geometry.attributes.position.array.slice()); B.end(); return L; };
+  const A = lists(dress(0x112233, false)); lists(dress(0x112277, true)); const B = lists(dress(0x112277, false)), off = A.findIndex((a, k) => a.length !== B[k]?.length || a.some((v, i) => v !== B[k][i]));
+  return { name: `${c.id}: in the same order whenever its paints were first met`, ok: off < 0 && A.length === B.length, why: off < 0 ? `${A.length} lists` : `list ${off} of ${A.length}` };
+}
+export function runCase(c, { presets }) { const d = vehicles(presets)[c.k]; return [asTold(c, d), hurt(c, d), met(c, d), ordered(c, d)]; }

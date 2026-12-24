@@ -28,8 +28,10 @@ above" (the inventory) and "Medium content". Low makes none of it: no record, no
 
 ## The signs (`world.towns.signs`, [`signs.js`](../signs.js))
 
-- signs.js (the build side, both modes) keeps making three meshes per relief cell and per 250 m street cell; the layer
-  draws each with `inst_std_low` (map + emissive map + three's standard light: the airport signs' output, already warmed
+- kern/signs.h lays out every sign (what hangs where, which face, its corners) and writes one interleaved mesh per group:
+  a relief cell or a 250 m street cell, with a run of triangles for each of its three materials. src/signs.js paints the
+  atlas and loads the survey; the layer sends a group's mesh as it is made (street cells within 1 ms a frame) and draws
+  each run with `inst_std_low` (map + emissive map + three's standard light: the airport signs' output, already warmed
   for the airport, and its `_sh` twin above Low), one instance each. Made and dropped on signs.js's `ver`; the night glow
   sent only when a material's emissive intensity moved.
 - **Lessons.** A layer that destroys material instances it made through the kit (`groundKit.js`) must `kit.forget(mi)`: the

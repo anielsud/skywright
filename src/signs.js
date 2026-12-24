@@ -9,12 +9,11 @@
 //    exits (the real route numbers and destinations).
 // One atlas texture (drawn on a canvas at load: every face, the street lettering's glyphs, a few flat colours for posts
 // and frames), mipmapped; one material program (MeshStandardMaterial with map + emissiveMap, the airport signs' own:
-// airportKit.js), three materials of it (lit by night: shops and billboards; Times Square: bright by day too; street
-// signs: just catching the street light). A mesh per relief cell (its shops, billboards) and per 250 m cell near the
-// camera (street signs, gantries). No brands: every name and picture here is invented.
+// airportKit.js), three materials of it. The signs themselves are made in kern/signs.h, a group per relief cell (its shops,
+// billboards) and per 250 m cell near the camera (street signs, gantries). No brands: every name and picture here is invented.
 import * as THREE from 'three';
-import { KIND } from './layout/format.js';
 import { gunzipped } from './gunzip.js';
+import { WorldK } from './worldK.js';
 
 const AW = 2048, AH = 3072; // (#600: 2048 tall until the billboards' 28 more designs; 3072 x 2048 RGBA, mipmapped: 32 MB)
 const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -281,313 +280,69 @@ function photo(g, kind, x, y, w, h, bg) {
 }
 function star(g, x, y, r) { g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, d = k % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); } g.closePath(); g.fill(); }
 // a region's uv rectangle [u0, v0 (bottom), u1, v1 (top)], inset half a texel (a patch: its middle)
-// a Times Square screen's picture by its shape (#600): tall ones its own screens or a poster, wide ones a 2:1 board's, the
-// widest a bulletin's (u: 0..1, which)
-const tsFace = (a, u) => a < 1 ? (u < 0.5 ? R_TS(Math.floor(u * 2 * N_TS)) : R_PO(Math.floor((u - 0.5) * 2 * (N_PO - N_PAINT)))) : a < 2.6 ? R_BB(Math.floor(u * N_BB)) : R_BU(Math.floor(u * N_BU));
-const uvOf = ([x, y, w, h], inset = 0.5) => [(x + inset) / AW, 1 - (y + h - inset) / AH, (x + w - inset) / AW, 1 - (y + inset) / AH];
-const uvPatch = (k) => { const [x, y, w, h] = PATCH[k]; const u = (x + w / 2) / AW, v = 1 - (y + h / 2) / AH; return [u, v, u, v]; };
-
-// ---------------- geometry: quads (two triangles), positions about a cell's origin ----------------
-class Quads {
-  // (typed arrays grown as needed: a Times Square cell is thousands of rectangles, plain arrays and spreads cost ms)
-  constructor(ox, oz) { this.ox = ox; this.oz = oz; this.n3 = 0; this.cap = 0; this.grow(256); }
-  grow(nv) { if (nv <= this.cap) return; const cap = Math.max(nv, this.cap * 2), f = (A, k) => { const b = new Float32Array(cap * k); if (A) b.set(A.subarray(0, this.n3 / 3 * k)); return b; }; this.p = f(this.p, 3); this.n = f(this.n, 3); this.uv = f(this.uv, 2); this.cap = cap; }
-  get count() { return this.n3 / 3; }
-  // a rectangle: at o, right r (unit, horizontal), up u (unit), normal nn; from (t0, y0) to (t1, y1); uv rect U (u0 v0 u1 v1)
-  rect(o, r, u, nn, t0, y0, t1, y1, U) {
-    const ox = o[0] - this.ox, oy = o[1], oz = o[2] - this.oz;
-    const ax = ox + r[0] * t0 + u[0] * y0, ay = oy + r[1] * t0 + u[1] * y0, az = oz + r[2] * t0 + u[2] * y0, bx = ox + r[0] * t1 + u[0] * y0, by = oy + r[1] * t1 + u[1] * y0, bz = oz + r[2] * t1 + u[2] * y0;
-    const cx = ox + r[0] * t1 + u[0] * y1, cy = oy + r[1] * t1 + u[1] * y1, cz = oz + r[2] * t1 + u[2] * y1, dx = ox + r[0] * t0 + u[0] * y1, dy = oy + r[1] * t0 + u[1] * y1, dz = oz + r[2] * t0 + u[2] * y1;
-    this.tri(ax, ay, az, bx, by, bz, cx, cy, cz, nn, U[0], U[1], U[2], U[1], U[2], U[3]); this.tri(ax, ay, az, cx, cy, cz, dx, dy, dz, nn, U[0], U[1], U[2], U[3], U[0], U[3]);
-  }
-  tri(ax, ay, az, bx, by, bz, cx, cy, cz, nn, ua, va, ub, vb, uc, vc) {
-    const i = this.n3; this.grow(i / 3 + 3); const P = this.p, N = this.n, T = this.uv, j = (i / 3) * 2;
-    P[i] = ax; P[i + 1] = ay; P[i + 2] = az; P[i + 3] = bx; P[i + 4] = by; P[i + 5] = bz; P[i + 6] = cx; P[i + 7] = cy; P[i + 8] = cz;
-    for (let k = 0; k < 9; k += 3) { N[i + k] = nn[0]; N[i + k + 1] = nn[1]; N[i + k + 2] = nn[2]; }
-    T[j] = ua; T[j + 1] = va; T[j + 2] = ub; T[j + 3] = vb; T[j + 4] = uc; T[j + 5] = vc; this.n3 = i + 9;
-  }
-  // an upright box (centre x, z; half sizes along its axis a (unit x, z) and across; y0..y1), flat colour U, sides and top
-  box(x, z, ax, az, ha, hc, y0, y1, U) {
-    const cx = -az, cz = ax;
-    for (const [nx, nz, ex, ez, h, w] of [[ax, az, cx, cz, ha, hc], [-ax, -az, -cx, -cz, ha, hc], [cx, cz, -ax, -az, hc, ha], [-cx, -cz, ax, az, hc, ha]]) this.rect([x + nx * h, 0, z + nz * h], [ex, 0, ez], [0, 1, 0], [nx, 0, nz], -w, y0, w, y1, U);
-    this.rect([x, y1, z], [ax, 0, az], [cx, 0, cz], [0, 1, 0], -ha, -hc, ha, hc, U);
-  }
-  mesh(mat) {
-    const n = this.n3; if (!n) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.p.slice(0, n), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.n.slice(0, n), 3)); g.setAttribute('uv', new THREE.BufferAttribute(this.uv.slice(0, (n / 3) * 2), 2));
-    g.computeBoundingSphere(); this.p = this.n = this.uv = null;
-    const m = new THREE.Mesh(g, mat); m.position.set(this.ox, 0, this.oz); m.matrixAutoUpdate = false; m.updateMatrix(); m.receiveShadow = true; m.name = 'signs';
-    return m;
-  }
-}
-const UP = [0, 1, 0];
-// a wall's frame (p -> r: the wall seen from outside, as relief.js writes it): its unit along, its normal out
-const wallFrame = (p, r) => { const L = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1, ux = (r[0] - p[0]) / L, uz = (r[1] - p[1]) / L; return { L, along: [ux, 0, uz], out: [-uz, 0, ux] }; };
+// where each face is in the picture, in kern/signs.h's order (F_*): u0, v0, u1, v1, in from its edges by some of a pixel; a flat colour is its middle's
+const uvOf = ([x, y, w, h], inset) => [(x + inset) / AW, 1 - (y + h - inset) / AH, (x + w - inset) / AW, 1 - (y + inset) / AH], uvMid = ([x, y, w, h]) => uvOf([x + w / 2, y + h / 2, 0, 0], 0);
+const run = (n, R) => Array.from({ length: n }, (_, i) => uvOf(R(i), 1.5));
+const faces = (adv) => Float64Array.from([...run(N_SHOP, R_SHOP), ...run(N_NEON, R_NEON), ...run(N_BLADE, R_BLADE), ...run(N_BB, R_BB), ...run(N_BU, R_BU), ...run(N_PO, R_PO), ...run(N_TS, R_TS), ...['green', 'steel', 'dark', 'white', 'grey'].map((k) => uvMid(PATCH[k])),
+  uvOf(R_STOP, 1), ...R_ONEWAY.map((r) => uvOf(r, 1)), ...adv.map((a, i) => { const [x, y] = R_GLYPH(i); return [(x + 1) / AW, 1 - (y + 63) / AH, (x + 1 + a) / AW, 1 - (y + 1) / AH]; })].flat());
 
 // tier: storefront faces with the relief's level 2; billboards (share of low buildings by a street), Times Square's
 // screens (how high up its walls, every wall or one) with level 1; street signs and gantries within these of the camera
-const TIER = {
+export const TIER = {
   medium: { bb: 0.04, wall: 0.03, paint: 0.02, ts: 22, tsAll: false, tsGlow: 1.0, post: 260, gantry: 1100 },
   high: { bb: 0.07, wall: 0.05, paint: 0.035, ts: 55, tsAll: true, tsGlow: 1.8, post: 360, gantry: 1600 },
   ultra: { bb: 0.1, wall: 0.07, paint: 0.05, ts: 70, tsAll: true, tsGlow: 2.2, post: 460, gantry: 2000 },
 };
-const TIMES_SQ = [40.7580, -73.9855], TS_R = 130; // (Times Square: the bowtie between 42nd and 47th Streets, Broadway and 7th Avenue)
-const CELL = 250; // (m: the street signs' cells)
+const TIMES_SQ = [40.7580, -73.9855]; // (Times Square: the bowtie between 42nd and 47th Streets, Broadway and 7th Avenue)
 
+// A group of signs is asked for here (todo) and made by src/gfx/layers/signs.js as it's sent (make): a relief cell's (its buildings' descriptors, its
+// shops' boards) or a street cell's (its number, its level). Nothing of it is kept on the page
 export class Signs {
-  // city: the CityScenery (its world, group, toLocal meta); q: the tier's name
-  constructor(world, meta, group, q) {
-    this.T = TIER[q]; this.w = world; this.group = group; this.on = !!this.T && typeof document !== 'undefined';
-    if (!this.on) return;
-    const ta = performance.now(), { canvas, G } = drawAtlas(); this.G = G; this.atlasMs = performance.now() - ta;
+  // meta: the place's (toLocal); q: the tier's name; solids: the city's (solidsK.js), what a board mustn't hang inside
+  constructor(world, meta, q, solids) {
+    const T = TIER[q]; this.w = world; this.solids = solids; this.on = !!T && typeof document !== 'undefined'; if (!this.on) return;
+    const ta = performance.now(), { canvas, G } = drawAtlas(); this.atlasMs = performance.now() - ta;
     const tex = (this.tex = new THREE.CanvasTexture(canvas)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; // (mipmapped: the lettering blurs into its board's colour far off, no shimmer)
-    // (the airport signs' features, map + emissiveMap: their program, airportKit.js)
-    const mk = () => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
-    this.mat = mk(); this.tsMat = mk(); this.stMat = mk(); this.mat.name = 'signs'; this.tsMat.name = 'signs.ts'; this.stMat.name = 'signs.street';
-    const [tx, tz] = meta ? toLocal(meta, TIMES_SQ[0], TIMES_SQ[1]) : [NaN, NaN]; this.ts = [tx, tz];
-    this.stats = { shop: 0, neon: 0, blade: 0, bb: 0, wall: 0, paint: 0, ts: 0, post: 0, stop: 0, gantry: 0, cells: 0, tris: 0 };
-    this.cells = new Map(); this.at = null; this.Q = []; this.ver = 0; /* (ver: a mesh made or dropped, for New mode's draw side, src/gfx/layers/signs.js) */
+    // (the runs' materials, kern/signs.h's order: lit at night; the street's and the painted ads, just catching the street light; Times Square's, bright by day too)
+    const mk = (name) => { const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 }); m.name = name; return m; }; this.mats = [mk('signs'), mk('signs.street'), mk('signs.ts')]; this.open(meta, T, G);
     if (meta && world.loc?.id && typeof fetch !== 'undefined') this.load(world.loc.id);
   }
+  // the module's part (T: a tier, G: the lettering's { adv, idx })
+  open(meta, T, G) {
+    this.G = G; this.tsGlow = T.tsGlow; const { solids } = this, at = meta ? toLocal(meta, TIMES_SQ[0], TIMES_SQ[1]) : [1e9, 1e9], f = faces(G.adv), n = f.length, E = (this.E = solids.E), p = E.halloc((n + G.adv.length) * 8) >>> 0; new Float64Array(E.memory.buffer, p, n + G.adv.length).set([...f, ...G.adv]);
+    this.p = E.snNew(this.in(E, Float64Array.of(T.bb, T.wall, T.paint, T.ts, T.tsAll ? 1 : 0, T.post, T.gantry, ...at)), p, p + n * 8) >>> 0;
+    this.todo = []; this.gone = []; this.streets = new Map(); this.want = []; return this; // (todo, gone: for the layer; streets: the groups by street cell)
+  }
+  in(E, A) { E.areset(); const p = E.aalloc(A.byteLength + 8) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }
   async load(id) {
-    try {
-      const r = await fetch(`assets/real/${id}/signs.json.gz`); if (!r.ok) return;
-      const D = JSON.parse(new TextDecoder().decode(await gunzipped(r))); this.D = D;
-      // (by cell: posts, stops, gantries' offsets)
-      const by = (this.by = new Map()), put = (k, x, z, i) => { const key = Math.floor(x / 10 / CELL) + ',' + Math.floor(z / 10 / CELL); let c = by.get(key); if (!c) by.set(key, (c = { p: [], s: [], g: [] })); c[k].push(i); };
-      for (let i = 0; i < D.posts.length; i += 10) put('p', D.posts[i], D.posts[i + 1], i);
-      for (let i = 0; i < D.stops.length; i += 5) put('s', D.stops[i], D.stops[i + 1], i);
-      for (let i = 0; i < D.gantries.length; i += 7) put('g', D.gantries[i], D.gantries[i + 1], i);
-      this.at = null;
-    } catch (e) { console.warn('[signs]', e); }
+    try { const r = await fetch(`assets/real/${id}/signs.json.gz`); if (r.ok) this.survey(JSON.parse(new TextDecoder().decode(await gunzipped(r)))); } catch (e) { console.warn('[signs]', e); }
   }
-  // ---- a relief cell's signs (realCity.js relStep): its shops' boards (the relief's sink, sb: [p, r, a, b, y0, y1, s]
-  // each), billboards and Times Square's screens (from the buildings' descriptors, rd), at relief level L
-  cellMeshes(x, z, sb, rd, L) {
-    if (!this.on) return null;
-    const A = new Quads(x, z), B = new Quads(x, z), C = new Quads(x, z), T = this.T;
-    for (const b of rd) if (L >= 1) this.roof(A, B, C, b, T);
-    const n1 = A.count;
-    if (L >= 2) for (const s of sb) this.shop(A, s);
-    const out = { m: A.mesh(this.mat), ts: B.mesh(this.tsMat), pw: C.mesh(this.stMat), n1 }; // (pw: ads painted on walls, lit only as the street signs are)
-    for (const m of [out.m, out.ts, out.pw]) if (m) { this.group.add(m); this.stats.tris += m.geometry.attributes.position.count / 3; }
-    this.ver++; return out;
+  // the place's survey in, in one block of whole numbers: its posts, stops and gantries, its names by their letters
+  survey(D) {
+    if (!this.p) return; const { E } = this, at = [0], text = []; for (const t of D.names) { for (const c of t || '') text.push(this.G.idx.get(c) ?? 0); at.push(text.length); }
+    const L = [[D.posts.length / 10, D.stops.length / 5, D.gantries.length / 7], D.posts, D.stops, D.gantries, at, text], p = E.halloc(L.reduce((s, a) => s + a.length * 4, 8)) >>> 0; let q = p; const ps = L.map((a) => { new Int32Array(E.memory.buffer, q, a.length).set(a); const o = q; q += a.length * 4; return o; });
+    E.snSurvey(this.p, ...ps, p);
   }
-  dropCell(o) { if (!o) return; this.ver++; for (const m of [o.m, o.ts, o.pw]) if (m) { this.group.remove(m); this.stats.tris -= m.geometry.attributes.position.count / 3; m.geometry.dispose(); } }
-  // a shop's board's face: lettered (or neon), and over some shops a blade standing out from the wall
-  shop(Q, [p, r, a, b, y0, y1, s]) {
-    const F = wallFrame(p, r), w = b - a, h = y1 - y0; if (w < 1 || h < 0.3) return;
-    const o = [p[0] + F.out[0] * 0.305, 0, p[1] + F.out[2] * 0.305], neon = s * 97 % 1 < 0.2;
-    const fh = h * 0.86, fw = Math.min(w - 0.12, fh * (neon ? 4.6 : 4.2)), t0 = a + (w - fw) / 2;
-    const U = uvOf(neon ? R_NEON(Math.floor(s * 7919) % N_NEON) : R_SHOP(Math.floor(s * 104729) % N_SHOP), 1.5);
-    Q.rect(o, F.along, UP, F.out, t0, y0 + (h - fh) / 2, t0 + fw, y0 + (h + fh) / 2, U);
-    this.stats[neon ? 'neon' : 'shop']++;
-    if (s * 31 % 1 < 0.22 && w > 2.5) { // a blade: out from the wall at the shop's edge, over the board
-      const t = a + 0.35, bx = p[0] + F.along[0] * t, bz = p[1] + F.along[2] * t, bw = 0.62, bh = 2.4, yb = y1 + 0.5, o0 = 0.35;
-      const c = [bx + F.out[0] * o0, 0, bz + F.out[2] * o0], Ub = uvOf(R_BLADE(Math.floor(s * 6151) % N_BLADE), 1.5), Uk = uvPatch('dark');
-      Q.rect(c, F.out, UP, [-F.along[0], 0, -F.along[2]], 0, yb, bw, yb + bh, Ub); // (its two faces: each read from its side)
-      Q.rect([c[0] + F.out[0] * bw, 0, c[2] + F.out[2] * bw], [-F.out[0], 0, -F.out[2]], UP, F.along, 0, yb, bw, yb + bh, Ub);
-      Q.box(bx + F.out[0] * 0.17, bz + F.out[2] * 0.17, F.out[0], F.out[2], 0.18, 0.03, yb + bh - 0.12, yb + bh - 0.04, Uk); // (its bracket)
-      this.stats.blade++;
-    }
+  // a relief cell's signs asked for (D: its buildings' descriptors, boards: the relief's, 9 numbers each, or none); let go of
+  cell(x, z, D, boards) { const g = { x, z, D, boards }; this.todo.push(g); return g; }
+  drop(g) { const i = this.todo.indexOf(g); if (i >= 0) this.todo.splice(i, 1); else this.gone.push(g); }
+  // a group made, read where it lies, good until the module's next asked for anything: { x, z, vertices, indices, runs: [first, how many, box] a material }, or null
+  make(g) { // (in the World's module, whose ground they stand on; what lasts is the session's, E: one heap has it all)
+    const { E } = WorldK.of(this.w); let p; if (g.street !== undefined) p = E.snStreet(this.p, g.street, g.lv); else { const n = g.D.length, B = g.boards || [], A = new Float64Array(n + B.length); A.set(g.D); A.set(B, n); const a = this.in(E, A); p = E.snCell(this.p, g.x, g.z, a, n, a + n * 8, B.length / 9, this.solids.p); g.D = g.boards = null; }
+    const b = E.memory.buffer, O = new Int32Array(b, p >>> 0, 8), box = new Float32Array(b, (p >>> 0) + 32, 18), nv = O[2]; if (!nv) return null;
+    const [x, z] = new Float64Array(b, (p >>> 0) + 104, 2);
+    return { x, z, nv, vertices: new Uint8Array(b, O[0] >>> 0, nv * 28), indices: new (nv > 65535 ? Uint32Array : Uint16Array)(b, O[1] >>> 0, O[3]), runs: [0, 1, 2].map((k) => [O[4 + k], O[5 + k] - O[4 + k], box.subarray(k * 6, k * 6 + 6)]) };
   }
-  // a building's roof sign (a billboard on a low building by a street) or Times Square's screens on its walls
-  roof(A, B, C, b, T) {
-    const { P, street } = b; if (!street || P.length < 3) return;
-    const n = P.length; let cx = 0, cz = 0; for (const q of P) { cx += q[0]; cz += q[1]; } cx /= n; cz /= n;
-    const inTS = Math.hypot(cx - this.ts[0], cz - this.ts[1]) < TS_R;
-    if (inTS) {
-      for (let k = 0; k < n; k++) {
-        if (!street[k]) continue;
-        const p = P[(k + 1) % n], r = P[k], F = wallFrame(p, r); if (F.L < 6) continue;
-        const top = Math.min(b.eave - 1, b.yFloor + T.ts), y0 = b.yFloor + 5; if (top < y0 + 4) continue;
-        if (!T.tsAll && hash(b.o, k) < 0.5) continue;
-        // (rows of screens of their own heights, some wide, some gaps where the building shows: as the square's are)
-        const o = [p[0] + F.out[0] * 0.5, 0, p[1] + F.out[2] * 0.5], Uk = uvPatch('dark');
-        for (let y = y0, row = 0; y + 3 < top; row++) {
-          const ph = 4 + 7 * hash(b.o * 7 + k, row), y1 = Math.min(y + ph, top); let t = 0.4;
-          while (t < F.L - 1.5) {
-            const h = hash(b.o * 13 + k * 5 + row, Math.round(t * 10)), cw = Math.min(F.L - 0.4 - t, 3 + 11 * h * h);
-            if (h > 0.18 || !row) { B.rect(o, F.along, UP, F.out, t, y, t + cw, y1, uvOf(tsFace(cw / (y1 - y), hash(h * 1e4, 3)), 1.5)); B.rect([o[0] - F.out[0] * 0.02, 0, o[2] - F.out[2] * 0.02], F.along, UP, F.out, t - 0.15, y - 0.15, t + cw + 0.15, y1 + 0.15, Uk); this.stats.ts++; } // (its dark frame round it)
-            t += cw + 0.3;
-          }
-          y = y1 + 0.5 + (hash(b.o, row + 50) < 0.3 ? 3 : 0);
-        }
-      }
-      return;
-    }
-    // (#600) a board on the roof (a low building by a street), on a street wall's upper floors, or painted on a side wall
-    const H = b.wTop - b.yFloor; if (H < 7) return;
-    if (H <= 32 && hash(b.o, 811) < T.bb) { this.rooftop(A, b, P, street); return; }
-    if (H >= 10 && H <= 90 && hash(b.o, 821) < T.wall) this.wallBoard(A, b, P, street);
-    if (H >= 10 && H <= 50 && hash(b.o, 831) < T.paint) this.painted(C, b, P, street);
+  // the street signs and gantries near the camera (asked for nearest first, as the frame's share allows: next), and the signs' glow by the hour
+  update(cam) {
+    if (!this.on) return; const k = this.w.lightsK ?? (this.w.night ? 1 : 0), lit = Math.min(1, k / 0.12); [1.1 * lit, 0.3 * lit, 0.5 + this.tsGlow * lit].forEach((v, i) => { this.mats[i].emissiveIntensity = v; });
+    const { E, p } = this; if (!cam || !E.snStep(p, cam.x, cam.z)) return; const list = (q) => { const n = E.snCount(p, q); return n ? [...new Int32Array(E.memory.buffer, E.snOut(p, q) >>> 0, n)] : []; };
+    for (const c of list(0)) { this.gone.push(this.streets.get(c)); this.streets.delete(c); } this.want = list(1);
   }
-  // is the air in front of a wall clear (ds m out, at heights ys, at t0, the middle and t1 along)? A wall the city calls a
-  // street's can still have a neighbour built against it, and a side wall shows only above the lower roofs next door:
-  // a board there would be drawn inside the next building (the city's collision boxes, realCity.js hit)
-  clear(p, F, t0, t1, ys, ds) {
-    const city = this.w.towns?.city; if (!city?.hit) return true;
-    const q = this.q3 || (this.q3 = { x: 0, y: 0, z: 0 });
-    for (const d of ds) for (const t of [t0, (t0 + t1) / 2, t1]) for (const y of ys) { q.x = p[0] + F.along[0] * t + F.out[0] * d; q.z = p[1] + F.along[2] * t + F.out[2] * d; q.y = y; if (city.hit(q)) return false; }
-    return true;
-  }
-  // the longest wall (of a street's, or of the others: side), k its index, or -1
-  longest(P, street, side, min) { let best = -1, bl = min; for (let k = 0; k < P.length; k++) { if (!street[k] === !side) continue; const q = P[k], s = P[(k + 1) % P.length], L = Math.hypot(s[0] - q[0], s[1] - q[1]); if (L > bl) { bl = L; best = k; } } return best; }
-  // lamps along a board's top or foot (gooseneck arms out from it, white heads: lit at night with the board, the
-  // material's emissive), at height y, out from o (the board's face) along the frame F, n of them over [t0, t0 + W]
-  lamps(Q, o, F, t0, W, y, n, down) {
-    const Us = uvPatch('steel'), Uw = uvPatch('white');
-    for (let k = 0; k < n; k++) { const t = t0 + W * (k + 0.5) / n, x = o[0] + F.along[0] * t, z = o[2] + F.along[2] * t;
-      Q.box(x + F.out[0] * 0.5, z + F.out[2] * 0.5, F.out[0], F.out[2], 0.5, 0.03, y - 0.03, y + 0.03, Us);
-      Q.box(x + F.out[0] * 1.0, z + F.out[2] * 1.0, F.along[0], F.along[2], 0.22, 0.12, down ? y - 0.12 : y, down ? y : y + 0.12, Uw); }
-  }
-  rooftop(A, b, P, street) {
-    const n = P.length, best = this.longest(P, street, false, 9); if (best < 0) return;
-    const p = P[(best + 1) % n], r = P[best], F = wallFrame(p, r), bl = F.L, f = hash(b.o, 815), bu = f < 0.4; // (formats: a long bulletin, a 2:1 board in two sizes)
-    const W = Math.min(bu ? 15 : f < 0.7 ? 9 : 14, bl - 2), Hb = bu ? W / 3.55 : W * 0.5, t0 = (F.L - W) / 2, yb = b.wTop + 1.6, back = -1.6;
-    const o = [p[0] + F.out[0] * back, 0, p[1] + F.out[2] * back], U = uvOf(bu ? R_BU(Math.floor(hash(b.o, 813) * N_BU)) : R_BB(Math.floor(hash(b.o, 813) * N_BB)), 1.5), Uk = uvPatch('dark'), Us = uvPatch('steel');
-    A.rect(o, F.along, UP, F.out, t0, yb, t0 + W, yb + Hb, U);
-    const ob = [o[0] - F.out[0] * 0.25, 0, o[2] - F.out[2] * 0.25]; A.rect(ob, [-F.along[0], 0, -F.along[2]], UP, [-F.out[0], 0, -F.out[2]], -(t0 + W), yb, -t0, yb + Hb, Uk); // (its back)
-    for (let k = 0; k <= 2; k++) { const t = t0 + 0.4 + (W - 0.8) * k / 2, x = ob[0] + F.along[0] * t, z = ob[2] + F.along[2] * t; A.box(x, z, F.along[0], F.along[2], 0.12, 0.12, b.wTop - 0.2, yb + Hb * 0.85, Us); }
-    A.box(ob[0] + F.along[0] * (t0 + W / 2) + F.out[0] * 0.5, ob[2] + F.along[2] * (t0 + W / 2) + F.out[2] * 0.5, F.along[0], F.along[2], W / 2, 0.45, yb - 0.12, yb - 0.04, Us); // (its catwalk)
-    this.lamps(A, o, F, t0, W, yb - 0.1, Math.max(2, Math.round(W / 4)), false); // (lamps on the catwalk, lighting it from below)
-    this.stats.bb++;
-  }
-  // a board hung on a street wall's upper floors: a poster (3:4) or a 2:1 board, a dark frame round it, standing off the
-  // wall on brackets, two lamps over it
-  wallBoard(A, b, P, street) {
-    const n = P.length, k = this.longest(P, street, false, 7); if (k < 0) return;
-    const p = P[(k + 1) % n], r = P[k], F = wallFrame(p, r), po = hash(b.o, 823) < 0.6;
-    let W = po ? Math.min(5, Math.max(3, F.L * 0.3)) : Math.min(9, Math.max(5, F.L * 0.5)), Hb = po ? W * 4 / 3 : W / 2;
-    const top = Math.min(b.eave ?? b.wTop, b.wTop) - 1.5, y0 = Math.max(b.yFloor + 5, top - Hb); if (top - y0 < 2.5 || W > F.L - 1) return;
-    Hb = top - y0; if (po) W = Math.min(W, Hb * 0.75); else W = Math.min(W, Hb * 2);
-    const t0 = 0.6 + hash(b.o, 825) * (F.L - W - 1.2), off = 0.35, o = [p[0] + F.out[0] * off, 0, p[1] + F.out[2] * off];
-    if (!this.clear(p, F, t0, t0 + W, [y0 + 0.5, y0 + Hb - 0.5], [1.5, 8, 16])) return; // (facing a street, not a light well)
-    const U = uvOf(po ? R_PO(Math.floor(hash(b.o, 827) * (N_PO - N_PAINT))) : R_BB(Math.floor(hash(b.o, 827) * N_BB)), 1.5), Uk = uvPatch('dark'), Us = uvPatch('steel');
-    A.rect(o, F.along, UP, F.out, t0, y0, t0 + W, y0 + Hb, U);
-    const of = [o[0] - F.out[0] * 0.03, 0, o[2] - F.out[2] * 0.03]; A.rect(of, F.along, UP, F.out, t0 - 0.18, y0 - 0.18, t0 + W + 0.18, y0 + Hb + 0.18, Uk); // (its frame)
-    for (const t of [t0 + 0.3, t0 + W - 0.3]) for (const y of [y0 + 0.3, y0 + Hb - 0.3]) { const x = p[0] + F.along[0] * t + F.out[0] * off / 2, z = p[1] + F.along[2] * t + F.out[2] * off / 2; A.box(x, z, F.out[0], F.out[2], off / 2, 0.05, y - 0.05, y + 0.05, Us); } // (brackets)
-    this.lamps(A, o, F, t0, W, y0 + Hb + 0.25, 2, true);
-    this.stats.wall++;
-  }
-  // an old ad painted on the brick of a side wall, high up where it shows over the lower roofs next door
-  painted(C, b, P, street) {
-    const n = P.length, k = this.longest(P, street, true, 7); if (k < 0) return;
-    const p = P[(k + 1) % n], r = P[k], F = wallFrame(p, r), top = b.wTop - 1.2;
-    let W = Math.min(F.L - 2, 9), Hb = W * 4 / 3; if (top - Hb < b.yFloor + 3) { Hb = top - b.yFloor - 3; W = Hb * 0.75; } if (W < 3) return;
-    const t0 = (F.L - W) / 2, o = [p[0] + F.out[0] * 0.08, 0, p[1] + F.out[2] * 0.08];
-    if (!this.clear(p, F, t0, t0 + W, [top - Hb * 0.6, top - 0.5], [1.5, 8])) return; // (its upper part at least clear of the roofs next door)
-    C.rect(o, F.along, UP, F.out, t0, top - Hb, t0 + W, top, uvOf(R_PO(N_PO - N_PAINT + Math.floor(hash(b.o, 833) * N_PAINT)), 1.5));
-    this.stats.paint++;
-  }
-  // ---- street signs and gantries near the camera: a mesh per 250 m cell, made when it comes within reach (posts, or
-  // gantries' longer reach), one a frame; dropped past it
-  update(cam, budget) {
-    if (!this.on) return;
-    const k = this.w.lightsK ?? (this.w.night ? 1 : 0), lit = Math.min(1, k / 0.12);
-    this.mat.emissiveIntensity = 1.1 * lit; this.stMat.emissiveIntensity = 0.3 * lit; this.tsMat.emissiveIntensity = 0.5 + this.T.tsGlow * lit;
-    if (!this.by || !cam) return;
-    if (!this.at || Math.hypot(cam.x - this.at.x, cam.z - this.at.z) > 40) {
-      this.at = { x: cam.x, z: cam.z }; const R = this.T.gantry, r = Math.ceil(R / CELL), gx = Math.floor(cam.x / CELL), gz = Math.floor(cam.z / CELL), want = new Map();
-      for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) {
-        const key = i + ',' + j, c = this.by.get(key); if (!c) continue;
-        const d = Math.hypot(Math.max(i * CELL - cam.x, 0, cam.x - (i + 1) * CELL), Math.max(j * CELL - cam.z, 0, cam.z - (j + 1) * CELL)), lv = d < this.T.post ? 2 : d < R && c.g.length ? 1 : 0;
-        if (lv) want.set(key, [d, lv]);
-      }
-      for (const [key, e] of this.cells) if ((want.get(key)?.[1] || 0) !== e.lv) { this.dropStreet(e); this.cells.delete(key); }
-      this.Q = [...want].filter(([key]) => !this.cells.has(key)).sort((a, b) => a[1][0] - b[1][0]).map(([key, [, lv]]) => [key, lv]);
-    }
-    const t0 = performance.now();
-    while (this.Q.length) { const [key, lv] = this.Q.shift(); this.cells.set(key, this.street(key, lv)); if (performance.now() - t0 > budget) break; }
-  }
-  dropStreet(e) { this.ver++; if (e.m) { this.group.remove(e.m); this.stats.tris -= e.m.geometry.attributes.position.count / 3; e.m.geometry.dispose(); } this.stats.cells--; }
-  groundY(x, z) { const L = this.w.layout, y = L?.placeY?.(x, z); return y === y && y !== undefined ? y : this.w.sampleGrid(x, z); }
-  // the post's place: out from the junction's middle along the corner's bisector, past the kerb (the baked layout's
-  // tarmac and kerb, as signals.js places its poles), or 9 m out
-  postAt(x, z, bx, bz) {
-    const L = this.w.layout; let d = 9;
-    if (L?.on && L.kindAt(x, z) >= 0) { let was = false; for (let s = 0; s < 40; s += 0.25) { const k = L.kindAt(x + bx * s, z + bz * s); if (k < 0) break; const road = k === KIND.tarmac || k === KIND.kerb; if (road) was = true; else if (was) { d = s + 0.9; break; } } } // (as signals.js's poles)
-    return [x + bx * d, z + bz * d];
-  }
-  street(key, lv) {
-    const c = this.by.get(key), D = this.D, [i, j] = key.split(',').map(Number), Q = new Quads(i * CELL, j * CELL), Us = uvPatch('steel'), Ug = uvPatch('grey');
-    if (lv >= 2) {
-      for (const o of c.p) {
-        const v = D.posts; const [x, z] = this.postAt(v[o] / 10, v[o + 1] / 10, v[o + 2] / 100, v[o + 3] / 100), y = this.groundY(x, z);
-        Q.box(x, z, 1, 0, 0.045, 0.045, y, y + 3.75, Us);
-        this.blade(Q, x, y + 3.62, z, v[o + 4] / 1000, D.names[v[o + 5]]); this.blade(Q, x, y + 3.3, z, v[o + 7] / 1000, D.names[v[o + 8]]);
-        if (v[o + 6]) this.oneway(Q, x, y + 2.75, z, v[o + 4] / 1000, v[o + 6]); else if (v[o + 9]) this.oneway(Q, x, y + 2.75, z, v[o + 7] / 1000, v[o + 9]);
-        this.stats.post++;
-      }
-      for (const o of c.s) {
-        const v = D.stops, ux = v[o + 2] / 100, uz = v[o + 3] / 100, hw = v[o + 4] / 10, rx = uz, rz = -ux; // (the side street's way out; the approaching driver's right)
-        const x = v[o] / 10 + ux * 9 + rx * (hw + 1.4), z = v[o + 1] / 10 + uz * 9 + rz * (hw + 1.4), y = this.groundY(x, z);
-        Q.box(x, z, 1, 0, 0.035, 0.035, y, y + 2.4, Us);
-        this.octagon(Q, x + ux * 0.05, y + 2.45, z + uz * 0.05, ux, uz, 0.38, uvOf(R_STOP, 1), false); this.octagon(Q, x + ux * 0.03, y + 2.45, z + uz * 0.03, -ux, -uz, 0.38, Ug, true);
-        this.stats.stop++;
-      }
-    }
-    for (const o of c.g) this.gantry(Q, o);
-    const m = Q.mesh(this.stMat); if (m) { this.group.add(m); this.stats.tris += m.geometry.attributes.position.count / 3; }
-    this.stats.cells++; this.ver++;
-    return { m, lv };
-  }
-  // a run of the street lettering (text, glyph height gh m) on a face: from t0 along r, at y0 (its bottom), as
-  // rect()'s; returns its width
-  textW(t, gh) { let w = 0; for (const ch of t) w += this.G.adv[this.G.idx.get(ch) ?? 0]; return (w / 64) * gh; }
-  text(Q, o, r, nn, t, t0, y0, gh) {
-    let s = t0;
-    for (const ch of t) {
-      const gi = this.G.idx.get(ch) ?? 0, [x, y] = R_GLYPH(gi), a = this.G.adv[gi], w = (a / 64) * gh;
-      Q.rect(o, r, UP, nn, s, y0, s + w, y0 + gh, [(x + 1) / AW, 1 - (y + 63) / AH, (x + 1 + a) / AW, 1 - (y + 1) / AH]); s += w;
-    }
-  }
-  // a street's name blade at the top of a post (x, y its middle, z), along heading a (rad, in x z); both faces
-  blade(Q, x, y, z, a, name) {
-    if (!name) return;
-    const gh = 0.24, L = this.textW(name, gh) + 0.3, h = 0.28, ax = Math.cos(a), az = Math.sin(a), Ugr = uvPatch('green');
-    const cx = x + ax * (L / 2 + 0.05), cz = z + az * (L / 2 + 0.05); // (out from the post along its street)
-    for (const sd of [1, -1]) {
-      const nx = -az * sd, nz = ax * sd, rx = nz, rz = -nx, o = [cx + nx * 0.012, 0, cz + nz * 0.012]; // (the face's normal; the reader's right)
-      Q.rect(o, [rx, 0, rz], UP, [nx, 0, nz], -L / 2, y - h / 2, L / 2, y + h / 2, Ugr);
-      this.text(Q, [o[0] + nx * 0.004, 0, o[2] + nz * 0.004], [rx, 0, rz], [nx, 0, nz], name, -L / 2 + 0.15, y - gh / 2 - 0.01, gh);
-    }
-  }
-  // a ONE WAY sign under the blades: along heading a, the arrow the way the traffic goes (f: +1 along a, -1 against)
-  oneway(Q, x, y, z, a, f) {
-    const ax = Math.cos(a) * f, az = Math.sin(a) * f, L = 0.9, h = 0.24, cx = x + Math.cos(a) * 0.5, cz = z + Math.sin(a) * 0.5;
-    for (const sd of [1, -1]) {
-      const nx = -Math.sin(a) * sd, nz = Math.cos(a) * sd, rx = nz, rz = -nx, right = rx * ax + rz * az > 0;
-      Q.rect([cx + nx * 0.012, 0, cz + nz * 0.012], [rx, 0, rz], UP, [nx, 0, nz], -L / 2, y - h / 2, L / 2, y + h / 2, uvOf(R_ONEWAY[right ? 0 : 1], 1));
-    }
-  }
-  // an octagonal plate facing (nx, nz), radius r, centre (x, y, z): uv over U's square (a flat colour: one texel)
-  octagon(Q, x, y, z, nx, nz, r, U) {
-    const rx = nz, rz = -nx, cu = (U[0] + U[2]) / 2, cv = (U[1] + U[3]) / 2, hu = (U[2] - U[0]) / 2, hv = (U[3] - U[1]) / 2, ox = Q.ox, oz = Q.oz;
-    const pt = (k) => { const a = (k + 0.5) * Math.PI / 4, c = Math.cos(a), s = Math.sin(a); return [[x + rx * c * r - ox, y + s * r, z + rz * c * r - oz], [cu + c * hu, cv + s * hv]]; };
-    const C = [[x - ox, y, z - oz], [cu, cv]];
-    for (let k = 0; k < 8; k++) { const A = pt(k), B = pt(k + 1); Q.tri(...C[0], ...A[0], ...B[0], [nx, 0, nz], ...C[1], ...A[1], ...B[1]); }
-  }
-  // an overhead gantry: two posts beyond the carriageway's edges, a truss across, a green panel facing the traffic
-  // (its exit number, route and destination in the street lettering)
-  gantry(Q, o) {
-    const v = this.D.gantries, N = this.D.names, x = v[o] / 10, z = v[o + 1] / 10, a = v[o + 2] / 1000, w = v[o + 3] / 10;
-    const tx = Math.cos(a), tz = Math.sin(a), rx = -tz, rz = tx, y = this.w.groundAt?.(x, z, this.w.sampleGrid(x, z) + 40)?.h ?? this.groundY(x, z), Us = uvPatch('steel'), Ugr = uvPatch('green'), Ug = uvPatch('grey');
-    const half = w / 2 + 1.6, yT = y + 6.4;
-    for (const s of [-1, 1]) Q.box(x + rx * half * s, z + rz * half * s, tx, tz, 0.18, 0.18, y, yT + 0.9, Us);
-    Q.box(x, z, rx, rz, half, 0.12, yT, yT + 0.12, Us); Q.box(x, z, rx, rz, half, 0.12, yT + 0.78, yT + 0.9, Us);
-    const lines = [v[o + 5] >= 0 ? N[v[o + 5]] : null, v[o + 6] >= 0 ? N[v[o + 6]] : null].filter(Boolean), ex = v[o + 4] >= 0 ? N[v[o + 4]] : null; if (!lines.length) return;
-    const gh = 0.85, lw = Math.max(...lines.map((t) => this.textW(t, gh))), W = Math.min(w + 2 * 1.4, lw + 0.8), H = lines.length * 1.0 + 0.3; // (letters about 0.45 m: legible from a few hundred metres)
-    const nx = -tx, nz = -tz, fo = [x + nx * 0.2, 0, z + nz * 0.2]; // (facing the traffic: its normal against the way it goes; the reader's right)
-    const right = [nz, 0, -nx], yb = yT - 0.2 - H + 1.0;
-    Q.rect(fo, right, UP, [nx, 0, nz], -W / 2, yb, W / 2, yb + H, Ugr);
-    Q.rect([x + nx * 0.17, 0, z + nz * 0.17], [-right[0], 0, -right[2]], UP, [-nx, 0, -nz], -W / 2, yb, W / 2, yb + H, Ug); // (its back)
-    const fo2 = [fo[0] + nx * 0.005, 0, fo[2] + nz * 0.005];
-    lines.forEach((t, k) => this.text(Q, fo2, right, [nx, 0, nz], t, -this.textW(t, gh) / 2, yb + H - 0.15 - (k + 1) * 1.0 + 0.05, gh));
-    if (ex) { const ew = this.textW(ex, 0.42) + 0.4; Q.rect(fo, right, UP, [nx, 0, nz], W / 2 - ew, yb + H, W / 2, yb + H + 0.6, Ugr); this.text(Q, fo2, right, [nx, 0, nz], ex, W / 2 - ew + 0.2, yb + H + 0.08, 0.42); }
-    this.stats.gantry++;
-  }
+  next() { if (this.todo.length) return this.todo.shift(); if (!this.want.length) return null; const [street, lv] = this.want.splice(0, 2), g = { street, lv }; this.streets.set(street, g); return g; }
+  // how many of each have been made (kern/signs.h ST_*)
+  get stats() { const { E } = this, n = new Int32Array(E.memory.buffer, E.snOut(this.p, 2) >>> 0, 10); return Object.fromEntries(['shop', 'neon', 'blade', 'bb', 'wall', 'paint', 'ts', 'post', 'stop', 'gantry'].map((k, i) => [k, n[i]])); }
+  free() { if (this.p) { this.E.snFree(this.p); this.p = 0; } this.on = false; }
 }
 // (realworld.js toLocal, without its module: three.js only)
 function toLocal(meta, lat, lon) {

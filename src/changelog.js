@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.455.0', items: [
+    "The Brooklyn Bridge's tall towers now show their stone blocks, and the Statue of Liberty stands on paving stones.",
+  ] },
   { v: '1.454.0', items: [
     "On High and Ultra, cockpits look more real: you can see the metal, leather and cloth, and the big planes' cockpit lamps glow at night.",
   ] },
