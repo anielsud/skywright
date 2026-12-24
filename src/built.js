@@ -30,8 +30,9 @@ function made(P, k, scheme) {
   if (lit) { m.emissive.setRGB(d[3], d[4], d[5]); m.emissiveIntensity = d[6]; m.roughness = d[7]; m.metalness = d[8]; m.envMapIntensity = d[17]; m.bumpScale = d[18]; m.flatShading = on(F.FLAT); } if (i[0] === 2) { m.clearcoat = d[9]; m.clearcoatRoughness = d[10]; m.sheen = d[11]; m.sheenColor.setRGB(d[12], d[13], d[14]); m.sheenRoughness = d[15]; }
   MAPS.forEach((n, q) => { const t = P.paints.pics[i[6 + q]]; if (t && n in m) m[n] = t; }); if (base?.userData.grime !== undefined) m.userData.grime = d[23];
   if (i[14] && base) copyLook(m, base); /* (what it was before anything was laid over it) */
+  if (m.look?.finish) setLook(m, 'fin', [], { finK: i[17] }, m.look);
   if (did & DID.LIVERY) { const L = compile(scheme); setLook(m, 'livery', [{ livData: { value: L.data }, livArt: { value: L.art }, livMask: { value: i[29] }, livN: { value: L.n } }], { livery: true }, m.look); }
-  if (did & (DID.PBR | DID.RELIEF)) setLook(m, 'own', [], { pv: true }, m.look); if (did & DID.TINT && lit) setLook(m, 'tint', [], { tint: true }, m.look); if (did & DID.CABIN) setLook(m, 'cabin', [CABIN], { cabin: true }, m.look); return m;
+  if (did & (DID.PBR | DID.RELIEF)) setLook(m, 'own', [], { pv: true }, m.look); if (did & DID.TINT && lit) setLook(m, 'tint', [], { tint: true }, m.look); if (did & DID.CABIN) setLook(m, 'cabin', [CABIN], { cabin: true, lamp: (did & DID.LAMP) !== 0 }, m.look); return m;
 }
 const SHAPE = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2]]; // (tree.h S_*)
 const LOT = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['pvRM', 2, 0], ['livMaskA', 1, 0], ['livMaskA', 1, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2], ['cabinLamp', 2, 1]], TYPES = [Float32Array, Uint16Array, Int8Array]; // (A_*; a relief's kind goes where a scheme's layers do: the renderer reads one or the other)

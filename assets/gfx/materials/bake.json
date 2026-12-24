@@ -4988,185 +4988,213 @@
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_low": {
-   "bytes": 41129,
+   "bytes": 41142,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 24,
     "VEH_PARTS": 1
    },
-   "hash": "fb85d8368684792f0c5838ce9974107fd6093176d9237ff467f84405910791c9",
+   "hash": "a6f5f4a9d7dd42cb4f526678bb460babfaef86dfb6537fb5c38e105f0b8b3703",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_a": {
-   "bytes": 40670,
+   "bytes": 40683,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 24,
     "VEH_PARTS": 0
    },
-   "hash": "7650715f848da2f081bda096d88d79e2a214c30884be716bf90cda18604ed301",
+   "hash": "aac6ba1e5679f8e0cdcbe5d28cde2e6cb172faade59a42e113bf9c50eccf734b",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_add_l0": {
-   "bytes": 33702,
+   "bytes": 33715,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 1,
     "VEH_BLEND": 1,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 0,
     "VEH_PARTS": 1
    },
-   "hash": "ead1099d3ce0734c536a446d6a639f0856e522ae3b576beacdb6eca8a202cc19",
+   "hash": "3b65a57beb999aae4e1e2666a894390b187bc079d1888bcafa35a8264ff841b9",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_add_l0_hdr": {
-   "bytes": 34076,
+   "bytes": 34089,
    "defines": {
     "SG_HDR": 1,
     "VEH_ADD": 1,
     "VEH_BLEND": 1,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 0,
     "VEH_PARTS": 1
    },
-   "hash": "36da0f7ad77cb4d5eb142305230ecb66249ecebeccb13f0a060c143cc2720380",
+   "hash": "e3a9462510059977e9ef403b45aff183960082a592528637d95c0223d47150e0",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_blend": {
-   "bytes": 42059,
+   "bytes": 42072,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 1,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 24,
     "VEH_PARTS": 1
    },
-   "hash": "0bec7e9c620c2628c7c8c641c38aa9056925430702605fde97f4d40bc7276a69",
+   "hash": "d0ec4eaa7c5cae698c70a3e842f1c5a5cff31bb1cab00ef754ad4656f5469816",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_blend_l0": {
-   "bytes": 33570,
+   "bytes": 33583,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 1,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 0,
     "VEH_PARTS": 1
    },
-   "hash": "aa583ee9d9b3cc5cb0271d77aab924fa2fbfecf79034b9d1d66040ef78ba857a",
+   "hash": "b7847106df73ea3b35570619d10dc25879799d4d5ce6ed41015bea8e17aea710",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_clip": {
-   "bytes": 81775,
+   "bytes": 81788,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 1,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 24,
     "VEH_PARTS": 1
    },
-   "hash": "f402f8add7449ecb71315415ba14e6f9a7bd1c2f6e617fb4feb2d77b36eee802",
+   "hash": "ffa211ecc45d9380763b5f7f998cb65a45cc046e0e7808f06fff8a1fac098173",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_clip_l0": {
-   "bytes": 55109,
+   "bytes": 55122,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 1,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 0,
     "VEH_PARTS": 1
    },
-   "hash": "1dc261a5fd1892bdd49eef928125353166b3f14c3e8622e81e2a7acd5bdb2a21",
+   "hash": "78b03d02912310b98852f8e0e3364257bf9a91b165550f6bd48fb087e157b351",
+   "source": "gfx/materials/vehicle_low.mat"
+  },
+  "vehicle_low_fin": {
+   "bytes": 38485,
+   "defines": {
+    "SG_HDR": 0,
+    "VEH_ADD": 0,
+    "VEH_BLEND": 0,
+    "VEH_CLIP": 0,
+    "VEH_DOUBLE": 1,
+    "VEH_FIN": 1,
+    "VEH_LIVN": 0,
+    "VEH_PARTS": 1
+   },
+   "hash": "6ab7e539767d46167c8cd2c673ed28612f7b874073516b62382e57e0d6ea09ff",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_l0": {
-   "bytes": 32643,
+   "bytes": 32656,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 0,
     "VEH_PARTS": 1
    },
-   "hash": "02cb2f0d91f91d09db06c83b791c0fcbe38cfd9ba92f663bfb1e95266c7dd6cc",
+   "hash": "cceda324efbf1a7c6738f713a94c9a0e6bfdd83a36c227d584698a178925df54",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_l1": {
-   "bytes": 37013,
+   "bytes": 37026,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 1,
     "VEH_PARTS": 1
    },
-   "hash": "7a566ff74db3ee8993648850d18d96f9114937ab754262264497c867f223cbb9",
+   "hash": "0bbf365098c044e989fbec9d643fcbfbe5a8d06080c6455e6d2aa36683a7be6d",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_l2": {
-   "bytes": 37228,
+   "bytes": 37241,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 2,
     "VEH_PARTS": 1
    },
-   "hash": "4efc49bc6db16d1908da0acc9d7bfc71acdb33afcda3615f9152f6287507f751",
+   "hash": "99ebd61febcc01512482fd3d49cc80ab2ac249bfe5de7e6381fb1792d5de0192",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_l4": {
-   "bytes": 37580,
+   "bytes": 37593,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 4,
     "VEH_PARTS": 1
    },
-   "hash": "550575e0879e7961729e97511c194368f9e7863f9990afa7e9c7b6442743b6f3",
+   "hash": "4e049d1c888f8efe1096040ac84a3cf28506579db495bd139d41c848dfcef327",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_l8": {
-   "bytes": 38284,
+   "bytes": 38297,
    "defines": {
     "SG_HDR": 0,
     "VEH_ADD": 0,
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
+    "VEH_FIN": 0,
     "VEH_LIVN": 8,
     "VEH_PARTS": 1
    },
-   "hash": "0eab8acf4b3a697d1527330c8c0cac85219287e76abb11783881b6a0dff5cc8f",
+   "hash": "fe615563ec79ed5e3105c52124dd46cf43c52331cb0b554247960dab7d64b4ce",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "water_low": {

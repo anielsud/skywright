@@ -41,7 +41,7 @@ export class Paints {
     const L = m.look, c = m.color, e = m.emissive, s = m.sheenColor, n = (v, d = 0) => v ?? d, maps = MAPS.map((k) => this.picture(m[k])), on = (b, f) => (b ? f : 0);
     const d = Float64Array.of(c.r, c.g, c.b, n(e?.r), n(e?.g), n(e?.b), n(m.emissiveIntensity, 1), n(m.roughness, 1), n(m.metalness), n(m.clearcoat), n(m.clearcoatRoughness), n(m.sheen), n(s?.r), n(s?.g), n(s?.b), n(m.sheenRoughness, 1), m.opacity, n(m.envMapIntensity, 1), n(m.bumpScale, 1), m.alphaTest, m.polygonOffsetFactor, m.polygonOffsetUnits, n(m.aoMapIntensity, 1), m.userData.grime ?? 0.32);
     const f = on(m.transparent, F.CLEAR) | on(m.depthWrite, F.WRITES) | on(m.depthTest, F.TESTS) | on(m.vertexColors, F.TINTED) | on(m.flatShading, F.FLAT) | on(m.fog, F.FOG) | on(m.forceSinglePass, F.ONEPASS) | on(m.polygonOffset, F.OFFSET) | on(m.toneMapped, F.TONED) | on(m.isMeshStandardMaterial && this.palette(m), F.PALETTE);
-    const rel = RELIEF_K.get(m), look = !L ? 0 : rel !== undefined ? this.number('relief') : L.share ? this.number('safe:' + L.share) : this.number(L);
+    const rel = RELIEF_K.get(m), look = !L ? 0 : rel !== undefined ? this.number(L.finish ? 'finish' : 'relief') : L.share ? this.number('safe:' + L.share) : this.number(L);
     const i = Int32Array.of(TYPE[m.type], m.side, f, m.blending, m.blendSrc, m.blendDst, ...maps, look, this.number(lookKey(m)), Object.keys(m.userData).length ? this.number(JSON.stringify(m.userData)) : 0, rel ?? -1, !L ? 0 : rel !== undefined ? 2 : L.share ? 1 : 3);
     return [d, i];
   }

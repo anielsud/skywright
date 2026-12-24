@@ -2,9 +2,8 @@
 // canvas atlas and one material, by name for the models (partModels.js). What is built with them: tools/models/parts/jet.mjs.
 import { grainK } from './pixelK.js';
 import * as THREE from 'three';
-import { FOG } from './shaders.js';
 import { named } from './named.js';
-import { setLook } from './matLook.js';
+import { FINISH, finish } from './materialMerge.js';
 
 // cockpit paint (matt, a little sheen)
 // Cockpit paint (consoles, panel bodies, seat frames, cushions) is a solid swatch of the atlas: the furniture shares the
@@ -209,8 +208,7 @@ function drawAtlas() {
 // stitches on fabric (uv1.y = 1), a coarse matt texture on the coaming (0.5); faded out where it would alias.
 export const panelMat = named('jet.panelMat', () => {
   const t = drawAtlas(), m = new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 1, roughnessMap: t.roughnessMap, metalness: 0.1 });
-  setLook(m, 'jetSurf1', [FOG]);
-  return m;
+  return finish(m, FINISH.JET);
 });
 // (the HUD's symbology: liveHud.js)
 
