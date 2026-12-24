@@ -83,7 +83,7 @@ function bodyIn(S) {
 // ---- what is asked of it, as the module takes it
 const PARTS = { head: 1, torso: 2, arms: 4, hands: 8, legs: 16, feet: 32 }, CTLS = ['none', 'stick', 'cyclic', 'yoke', 'wheel', 'bars'], ADJ = ['pedZ', 'pedY', 'seatZ', 'seatY']; // (ADJ: what a vehicle may declare adjustable)
 function obstaclesIn(list) {
-  const out = []; for (const d of list) {
+  if (list.nums) return Float64Array.from(list.nums, (v) => v ?? NaN); /* (a vehicle's own, kern/build/seats.h: these numbers already) */ const out = []; for (const d of list.list) {
     const o = prepObstacle(d), a = (v) => [v.x, v.y, v.z]; out.push(['plane', 'box', 'cap', 'well', 'tube'].indexOf(o.k), o.parts ? o.parts.reduce((s, k) => s | PARTS[k], 0) : 63, o.margin ?? NaN);
     if (o.k === 'plane') out.push(...a(o.n), o.d); else if (o.k === 'box') out.push(...a(o.c), ...a(o.h), ...o.ax.flatMap(a)); else if (o.k === 'cap') out.push(...a(o.a), ...a(o.b), o.r);
     else if (o.k === 'well') out.push(o.rings.length, o.rings[0].length, o.y0, o.y1, o.cx, o.cz, ...o.rings.flat(2)); else out.push(o.rows.length, o.ex, o.ey, o.below === 'walls' ? 1 : 0, o.wBelow, o.top, ...o.rows.flatMap((r) => [r[0], r[1], r[2], r[3], r[4] ?? NaN, r[5] ?? NaN]));
@@ -120,8 +120,8 @@ export class Rig {
   constructor(kind, ctl, outfit, seed, opts = {}) {
     mod(); this.kind = kind; this.ctl = ctl; this.o = outfit; this.seed = seed; this.opts = opts; this.pegs = opts.pegs || [V(-0.24, -0.62, 0), V(0.24, -0.62, 0)]; this.groundY = opts.groundY ?? -1.1; this.standing = !!opts.stand;
     this.C = { ...(CTL[ctl] || CTL.none), ...(opts.helm || {}) }; this.body = body() ? person(PEOPLE[seed % PEOPLE.length]) : null; const who = bodyIn(this.body), r = opts.ride, st = opts.seat; this.D = who.D; // (proportions: the body mesh's own, so its limbs aren't stretched)
-    const X = st?.obstacles?.list?.length ? obstaclesIn(st.obstacles.list) : new Float64Array(0), L = Float64Array.from(r ? [r.saddle, ...r.around].flatMap(loft) : []);
-    this.at = lent([setOf(this, opts.eye), X, L], (a, b, c) => E.crewNew(who.p, a, b, X.length ? st.obstacles.list.length : 0, X.length, c, L.length) >>> 0); gone.register(this, this.at); this.vAt = E.crewV(this.at) >>> 0;
+    const O = st?.obstacles, nO = O?.nums ? O.n : O?.list?.length || 0, X = nO ? obstaclesIn(O) : new Float64Array(0), L = Float64Array.from(r ? [r.saddle, ...r.around].flatMap(loft) : []);
+    this.at = lent([setOf(this, opts.eye), X, L], (a, b, c) => E.crewNew(who.p, a, b, nO, X.length, c, L.length) >>> 0); gone.register(this, this.at); this.vAt = E.crewV(this.at) >>> 0;
     this.p = Array.from({ length: NB }, () => V()); this.q = Array.from({ length: NB }, () => new THREE.Quaternion());
     if (opts.stand) E.crewStand(this.at); else if (ctl === 'bars' && r) this.ride(r); else if (this.body && st) this.sit(st); else E.crewSit(this.at, 1); this.read();
   }

@@ -3,7 +3,7 @@
 #include "build/tags.h"
 namespace build {
 struct Def { // (all doubles, so that it's one list of numbers; NaN: not said. The same order in src/shop.js DEF)
-  double id, cat, fin, dragged, rampZ0, rampZ1, rampDoor, eye[3], allMoving, mudFlaps, solidAxle, smoke, light, engine;
+  double id, cat, fin, dragged, rampZ0, rampZ1, rampDoor, eye[3], allMoving, mudFlaps, solidAxle, smoke, light, engine, boatHull;
   double wing, span, root, tip, sweep, dihedral, thick, camber, hinge, ar, ellipse, flaps, slats, strips;
   double gear, len, r, retract, wheels, floats, skid, steer, flen, clen, cr, drive;
   int kind() const { return (int)cat; } int word() const { return (int)id; }

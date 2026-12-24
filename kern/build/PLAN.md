@@ -12,8 +12,8 @@ Decisions
 - Part definitions (parts.js PARTS: category, wing, engine, gear...) go in once as numbers (defs.h).
 - Live panels: the needles' mesh and the screens' quads are made and moved in C++; the page draws the canvases (liveScreens.js) and the signals.
 
-Order: [x] stored parts [x] live panels [ ] paints [ ] defs [ ] noses, joins, seats, seams (skinBlend.js) [ ] fit (fitK.js, carRig.js) [ ] nav lights
-[ ] cut out of cabins (interior.js) [ ] crew + riders (crew.js, crewLod.js, bikeParts.js wireRiders) [ ] near/far [ ] livery (liveries.js)
+Order: [x] stored parts [x] live panels [x] paints [x] defs [x] noses, joins, seats, seams (skinBlend.js) [x] fit (fitK.js, carRig.js) [x] nav lights
+[x] cut out of cabins (interior.js) [x] crew + riders (crew.js, crewLod.js, bikeParts.js wireRiders) [ ] near/far [ ] livery (liveries.js)
 [ ] cabin light (cabinLight.js) [ ] merge [ ] thin [ ] batch (acBatch.js, materialMerge.js) [ ] craft.h on the same nodes
 [ ] info/hull (parts.js partInfo) [ ] stations [ ] hangar picking, preview, thumbs [ ] traffic, parked, moored [ ] wind tunnel [ ] dents, scorch, break-off, mend [ ] peers
-[ ] nine code-built parts stored [ ] missing cockpit looks back [ ] switch over, delete the JavaScript, pictures, full run, one PR
+[x] nine code-built parts stored [ ] missing cockpit looks back [ ] switch over, delete the JavaScript, pictures, full run, one PR
