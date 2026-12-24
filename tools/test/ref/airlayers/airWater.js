@@ -12,11 +12,11 @@ import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from './defs.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, Held } from '../../../../src/gfx/layers/threeKit.js';
-import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther, leanShown } from '../../../../src/gfx/layers/vehicle.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, Held } from './threeKit.js';
+import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther, leanShown } from './vehicle.js';
 import { setLod, lodOk, rigDrawn, boatsDrawn, birdsDrawn } from './was.js';
 import { HELI as SHUTTLE, PLANE, NEAR, FAR } from '../../../../src/moversK.js';
-import { bldInstance, bldMesh, bldParams, bldFrame } from '../../../../src/gfx/layers/threeKit.js';
+import { bldInstance, bldMesh, bldParams, bldFrame } from './threeKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 

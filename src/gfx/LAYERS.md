@@ -386,7 +386,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - [`medium-content.md`](layers/notes/medium-content.md): the content above Low (#642 Medium content): the buildings' relief
   (the tier's atlas cells, the normal atlas's light and the rooms baked into the lean layers; relief.js's geometry as core
-  records), `world.towns.signs` (signs.js's meshes through inst_std_low), `world.flora.cover` (the ground cover through
+  records), `world.towns.signs` (kern/signs.h's meshes through inst_std_low), `world.flora.cover` (the ground cover through
   veg_low), material instances destroyed by a layer forgotten by the kit.
 
 - `net.peers` ([`layers/peers.js`](layers/peers.js), #642 readiness): the other players' vehicles, the player's vehicle

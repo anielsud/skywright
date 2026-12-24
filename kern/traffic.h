@@ -234,7 +234,6 @@ struct Street {
     for (int k = 0; k < nOut; k++) shut(out[k]);
   }
   static void shut(Out& o) { if (o.dirty || o.n != o.was) o.ver++; }
-  static void say(const Out& o, double* d) { d[0] = (double)(uptr)o.R; d[1] = o.n; d[2] = o.dirty || o.n != o.was; for (int k = 0; k < 6; k++) d[3 + k] = o.b[k]; } // (for a page that sends them itself: wreck.h)
 
   // ---- knocked cars: off their lane with the speed they had, sliding and spinning to a stop on their tyres
   void loosen(int ci) {

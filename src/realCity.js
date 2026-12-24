@@ -983,7 +983,7 @@ export class CityScenery extends CityBuilder {
   // a cell's relief meshes dropped
   relDrop(c) {
     this.core.relRows(c.ri, null, null); this.relLive.delete(c);
-    if (c.sg) { this.signs.drop(c.sg); c.sg = null; }
+    if (c.sg != null) { this.signs.drop(c.sg); c.sg = null; }
     if (c.fe) { this.core.undraw(c.fe); c.fe = null; this.relStats.fe -= c.feN; }
     if (!c.rm) return;
     this.core.drop(c.rm.geo); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rn; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
@@ -1011,7 +1011,7 @@ export class CityScenery extends CityBuilder {
     const end = performance.now() + (work ? grant('city', fixed + 4) : fixed), left = () => Math.max(0.5, end - performance.now());
     this.look(cam);
     if (this.relD) this.relStream(STEP.on ? Infinity : Math.min(2, left())); // (the buildings' relief near the camera)
-    if (this.signs?.on) this.signs.update(cam); // (street signs and gantries near the camera; the signs' night light)
+    if (this.signs?.on) this.signs.update(); // (the signs' night light)
     if (this.far) this.far.update(cam, STEP.on ? Infinity : Math.min(1.5, left())); // (the far city: what each tile draws, its meshes made nearest first)
     if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(STEP.on ? 4 : left()); // (the tall groups left till after the start: first, the skyline)
     // low tiles: those wanted (look), one tile at a time (a few ms a frame)

@@ -110,11 +110,12 @@ Order, each one shipped by itself:
    The airfield's moving things, `kern/airfield.h`. The hangar's room and the wind tunnel's, `kern/shed.h` (its smoke: `kern/flow.h`), the railways
    and the river, `kern/tracks.h`, an explosion's flash, `kern/flash.h`. They write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
-   and only what moves is looked at in a frame. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
+   and only what moves is looked at in a frame. What stands and goes about in the world (the airport, the signs, the bridges, the roads' and layout's structures, the street's furniture, a wrecked building's debris, the parks and landmarks) is
+   drawn by `kern/things.h`: a layer file hands each mesh over once and says what it is; a vehicle's landing lights are `kern/nightlamps.h`. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
    The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.
    The runways and their lights stay in JavaScript: a frame of
    them is a few compares (`layers/shown.js`). The city's signs are laid out whole by `kern/signs.h` (shops, street blades, Times
-   Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground is drawn whole by C++: `kern/land.h` has every piece of streets, outer land, terrain and road
+   Square's screens), and sent from there (`kern/things.h signs`); the page only loads their picture (`src/signs.js`). The ground is drawn whole by C++: `kern/land.h` has every piece of streets, outer land, terrain and road
    ribbon in sets, picks which program each needs where it is, and shows, holds and swaps them in one pass; `kern/streets.h` makes
    the streets' meshes, `kern/farland.h` draws the far field. What the materials' numbers are read from is copied into its memory
    once a frame (`src/landK.js feed`) and compared, so nothing is worked out again until one of them changes: about one frame in 700 over New York. The far city: `kern/horizon.h` chooses what draws what and makes its

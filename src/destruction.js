@@ -26,7 +26,7 @@ import * as THREE from 'three';
 import { Place } from './place.js';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells, wallPx } from './buildings.js';
 import { WorldK, ASK } from './worldK.js';
-import { putIn, tableOf } from './kernMod.js';
+import { putIn } from './kernMod.js';
 
 const TIER = {
   low: { chunks: 110, shards: 50, dust: 0.3, fires: 3, mounds: 24 },
@@ -59,7 +59,7 @@ export class Destruction {
   // its side in the World's module, made when something is first hit; the module made again (never in a flight): all whole again
   here() {
     const K = WorldK.of(this.w), E = K.E; if (K !== this.K) {
-      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null;
+      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null;
     }
     const f = this.fx?.p && this.fx.E === E ? this.fx.p : 0; if (f !== this.fxOn) E.wrFx(this.p, (this.fxOn = f)); ASK.wreck = this; return E;
   }
@@ -189,46 +189,12 @@ export class Destruction {
     const L = [], E = this.here(), f = (a, n) => Array.from(new Float64Array(E.memory.buffer, a, n)); E.areset(); const q = E.aalloc(64) >>> 0; for (let k = 0; k < this.tops; k++) { E.wrPiece(this.p, k, q); const o = this.o, b = f(o[2], o[3] * 8);
       L.push({ id: o[0], B: this.byId[o[1]], boxes: Array.from({ length: o[3] }, (_, i) => { const [x, y, z, cu, cv, hl, hh, hw] = b.slice(i * 8, i * 8 + 8); return { x, y, z, cu, cv, hl, hh, hw }; }), met: Array.from(new Int32Array(E.memory.buffer, o[4], o[5]), (i) => this.byId[i]), m: new Float32Array(E.memory.buffer, q, 16).slice() }); } return L;
   }
-  // to draw (src/gfx/layers/destruct.js): records by kind, 9 numbers each (where, how many, changed, box); a facade cell's look, 8 numbers each, once they are known
-  draw(looks) { const E = this.here(); if (looks && this.looksIn !== looks) { this.looksIn = looks; E.wrLooks(this.p, putIn(E, looks), looks.length / 8); } return (this._i = tableOf(this._i, E, E.wrDraw(this.p), 54)); }
-  records(I, k) { return new Float32Array(this.K.E.memory.buffer, I[k * 9], I[k * 9 + 1] * 16); }
-  hollows() { const E = this.here(), changed = E.wrHollows(this.p) !== 0, o = this.o; return { changed, n: o[1], R: new Float32Array(E.memory.buffer, o[0], o[1] * 20) }; }
+  // a facade cell's look, 8 numbers each, once they are known (src/gfx/layers/destruct.js cellLooks)
+  looks(L) { const E = this.here(); if (L && this.looksIn !== L) { this.looksIn = L; E.wrLooks(this.p, putIn(E, L), L.length / 8); } }
   // tests: a building's state; one cut down to y; its top knocked off at p along dir; a piece of debris
   state(B) { const y = this.here().wrTop(this.p, B.id), o = this.o; return { y0: o[0], hp: o[1], cut: o[2], slot: o[3], down: !!o[4], falling: !!o[5], holes: o[6], y1: o[7], top: y }; }
   cut(B, y, jag = 0) { this.here().wrCut(this.p, B.id, y, jag); this.told(); }
   behead(B, p, dir, over = true) { this.here().wrBehead(this.p, B.id, p.x, p.y, p.z, dir.x, dir.z, over ? 1 : 0); this.told(); }
   bit(glass, x, y, z, s, cell, r, g, b) { this.here().wrBit(this.p, glass ? 1 : 0, x, y, z, s, cell, r, g, b); }
   info() { if (!this.p) return { buildings: 0, slots: 0, chunks: 0, anims: 0, proxies: 0, fires: 0, mounds: 0, shards: 0, scorch: 0, cav: 0, free: DMG_SLOTS - 2, later: 0 }; this.here().wrCount(this.p); const o = this.o; return { buildings: o[0], slots: o[1], chunks: o[2], anims: o[3], proxies: o[4], fires: o[5], mounds: o[6], shards: o[7], scorch: o[8], cav: o[9], free: o[10], later: o[11] }; }
-}
-
-// the toppling top: its boxes ({ x, y, z, cu, cv, hl, hh, hw }, kern/wreck.h Slab3), each with the building's facade on its sides,
-// roof on top, a broken base
-export function pieceGeo(boxes, L) {
-  const pos = [], nor = [], uv = [], col = [], atl = [], idx = [];
-  for (const b of boxes) proxyBox(b, L, pos, nor, uv, col, atl, idx);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col.map((x) => x | 0)), 3, true));
-  g.setAttribute('atl', new THREE.BufferAttribute(new Uint8Array(atl), 4, false)); g.setAttribute('dmg', new THREE.BufferAttribute(new Uint8Array(pos.length / 3), 1));
-  g.setIndex(idx); g.computeBoundingSphere();
-  return g;
-}
-// one box W x H x D, turned (cu, cv) and placed (x, y, z) in the piece
-function proxyBox(b, L, pos, nor, uv, col, atl, idx) {
-  const Wd = 2 * b.hl, H = 2 * b.hh, D = 2 * b.hw, hw = b.hl, hh = b.hh, hd = b.hw, bay = L.glass ? 6 : 3, fl = L.glass ? 4 : 3;
-  const at = (p) => [b.x + p[0] * b.cu - p[2] * b.cv, b.y + p[1], b.z + p[0] * b.cv + p[2] * b.cu], dn = (n) => [n[0] * b.cu - n[2] * b.cv, n[1], n[0] * b.cv + n[2] * b.cu];
-  const wc = L.wall.map((x) => x * 255), rcc = L.roof.map((x) => x * 255);
-  const face = (P, n, u1, v1, cell, cc) => {
-    const o = pos.length / 3;
-    const N = dn(n); for (let k = 0; k < 4; k++) { pos.push(...at(P[k])); nor.push(...N); col.push(...cc); atl.push(cell, 77, 200, 0); }
-    uv.push(0, 0, u1, 0, u1, v1, 0, v1);
-    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-  };
-  const nb = (L2) => Math.max(1, Math.round(L2 / bay)), v1 = H / fl;
-  face([[-hw, -hh, hd], [hw, -hh, hd], [hw, hh, hd], [-hw, hh, hd]], [0, 0, 1], nb(Wd), v1, L.cell, wc);
-  face([[hw, -hh, -hd], [-hw, -hh, -hd], [-hw, hh, -hd], [hw, hh, -hd]], [0, 0, -1], nb(Wd), v1, L.cell, wc);
-  face([[hw, -hh, hd], [hw, -hh, -hd], [hw, hh, -hd], [hw, hh, hd]], [1, 0, 0], nb(D), v1, L.cell, wc);
-  face([[-hw, -hh, -hd], [-hw, -hh, hd], [-hw, hh, hd], [-hw, hh, -hd]], [-1, 0, 0], nb(D), v1, L.cell, wc);
-  face([[-hw, hh, hd], [hw, hh, hd], [hw, hh, -hd], [-hw, hh, -hd]], [0, 1, 0], Wd / 3, D / 3, L.glass ? C.SEAM : C.ASPHALT, rcc);
-  face([[-hw, -hh, -hd], [hw, -hh, -hd], [hw, -hh, hd], [-hw, -hh, hd]], [0, -1, 0], Wd / 3, D / 3, C.CONCRETE, [70, 64, 58]);
 }

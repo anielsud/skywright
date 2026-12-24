@@ -1,7 +1,7 @@
 // What the layers here asked of the compiled code and of vehicle.js, as they asked it: tables of what is drawn, read from where the module has it now (kern/traffic.h Out).
 import * as THREE from 'three';
 import { ORDER } from '../../../../src/gfx/layers.js';
-import { VEH_LOD } from '../../../../src/gfx/layers/vehicle.js';
+import { VEH_LOD } from './vehicle.js';
 import { ALS } from '../../../../src/airportKit.js';
 import { FieldRef } from '../airfield.js';
 

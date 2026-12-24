@@ -11,7 +11,6 @@ a layer has now: `is(what, how)` makes it again when it is another one, `frame` 
 - **The page's own meshes** (a stand, a shock diamond hung on a part) are given to it as `loose` ones: `showLoose`, by the paint record paints.js makes of any material.
 - **Another scheme's pictures, or something hung on it**, make it `stale`: made again the next frame.
 - **Checked** by the suite `showk` (tools/test/showk.js): every vehicle's tape, against the lists, paints and rules it was built from, in flight, hurt, and in the hangar.
-- `vehicle.js` still draws from three's materials, by the same rules, for the layers not yet moved (airportArea.js, airWater.js, sites.js). It goes with them.
 
 The rest are the reasons for those rules, measured as they were chosen (names of functions are those of the JavaScript of the time; Classic: three's own drawing, gone).
 
@@ -183,8 +182,8 @@ The rest are the reasons for those rules, measured as they were chosen (names of
     (`leanPiece`: the bake's runs per range), its fallback triangles from their mesh. `LEAN.on = false` (the diagnostics'
     'A / B vehicle today's programs') still rebuilds the vehicle on today's programs alone (a rebuild: cheap to keep).
   - **Other layers' vehicles** (#642 vehicles rest): the parked planes, the windsock's pole, the traffic's boats, the pattern plane and the
-    helicopter are painted by the same C++ as the player's (`kern/build/coats.h`; `kern/things.h`, [`airport-area.md`](airport-area.md)). The sites' vehicle meshes
-    (the marina's moored boats, the rocket) still go by `leanOther` (`threeKit.js` vehItem). Their paint is baked once; they
+    helicopter are painted by the same C++ as the player's (`kern/build/coats.h`; `kern/things.h`, [`airport-area.md`](airport-area.md)). So are the sites'
+    (the marina's moored boats, the rocket). Their paint is baked once; they
     never repaint. A parked plane is a cull piece, drawn full (simplified, a wheel cover's dark lining came through its paint, even at 1 cm);
     past 800 m the stand-ins. The boats and the two in the air are thinned with distance.
   - The chase view's level (#707) is classified on its own: each simplified triangle is plain or edge by its own corners,

@@ -94,8 +94,7 @@ export class Landmarks {
     if (d !== null && p.y < d - 0.4 && p.y > d - 3) return Object.assign([p.x, d - 3, p.z, 3, 1], { solid: true });
     return null;
   }
-  update(dt, cam) {
-    if (cam) this.bridges?.update(cam);
+  update() {
     const k = this.w.lightsK ?? (this.w.night ? 1 : 0), night = Math.min(1, Math.max(0, (k - 0.3) / 0.35)); // (floodlights on in the last of the dusk, with the towers' crowns: buildings.js)
     if (this.flame) this.flame.emissiveIntensity = 0.15 + 2.85 * night;
     if (this.flood) this.flood.emissiveIntensity = 0.9 * night;

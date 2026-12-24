@@ -22,6 +22,6 @@ export function burst(make, keep = 4 << 20, after = 2000) {
 // typed arrays into a module's heap (halloc) or its job arena (aalloc); views of its memory, made after the last call that can grow it
 export const putIn = (E, A, alloc = E.halloc) => { const p = alloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 // a small table of a module's (doubles), copied into A (made when it isn't there): what goes through it may make the memory grow, which drops every
-// view of it. The records it tells of are large and stay where they are: a view of those is made as each is sent (gfx/layers/threeKit.js Held)
+// view of it. The records it tells of are large and stay where they are: a view of those is made as each is sent
 export const tableOf = (A, E, at, n) => { if (A?.length !== n) A = new Float64Array(n); A.set(new Float64Array(E.memory.buffer, at >>> 0, n)); return A; };
 export const outOf = (E, T, p, n) => new T(E.memory.buffer, p >>> 0, n).slice();

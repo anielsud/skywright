@@ -45,6 +45,7 @@ namespace thinning {
 #include "tracks.h"
 #include "flash.h"
 #include "shed.h"
+#include "nightlamps.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -391,9 +392,25 @@ EX(thingsForm) void thingsForm(Things* t, int item, int form) { t->items.p[item]
 EX(thingsMesh) int thingsMesh(Things* t, int skin, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const void* ix, const float* box, const float* at, double r) {
   Lists s = {n[0], pos, nor, uv, col, ix, n[1], n[2], *(const Box*)box}; return r < 0 ? t->single(skin, s, at, n[3]) : t->many(skin, t->plainMesh(s), 0, 0xffffffffu, r);
 }
+// a structure's mesh (Things::built). n: vertices, corners, bytes a corner, what more it has, triangles or lines
+EX(thingsBuilt) int thingsBuilt(Things* t, int skin, const i32* n, const float* pos, const float* nor, const void* more, const void* ix, const float* at, const Ways* w) { return t->built(skin, {n[0], pos, nor, 0, 0, ix, n[1], n[2], {}}, more, n[3], n[4], at, *w); }
+// a shape many things share: positions and normals; then the places it stands at
+EX(thingsShape) u32 thingsShape(Things* t, const i32* n, const float* pos, const float* nor, const void* ix, const float* box) { static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{pos, (u32)n[0] * 12}, {nor, (u32)n[0] * 12}}; return t->mesh(n[0], A, 2, B, 2, ix, n[1], *(const Box*)box, n[2]); }
+EX(thingsPosts) int thingsPosts(Things* t, int skin, u32 shape, int n, const float* P, double block, const double* far) { return t->posts(skin, shape, n, P, block, far); }
+EX(thingsSpan) int thingsSpan(Things* t, int skin, int n, const u32* B, const float* own, const float* at, const float* round, const Span* s) { const void* L[5]; for (int k = 0; k < 5; k++) L[k] = (const void*)(uptr)B[k]; return t->span(skin, n, L, own, at, round, *s); }
+EX(thingsReach) void thingsReach(Things* t, int n, const double* d) { t->nReach = n; memcpy(t->reach, d, n * 16); }
+// runs of one mesh, a shape each: k of them (from, count)
+EX(thingsRuns) void thingsRuns(Things* t, const i32* skin, int k, const i32* run, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const void* ix, const float* box) { const u32 m = t->plainMesh({n[0], pos, nor, uv, col, ix, n[1], n[2], *(const Box*)box}); for (int i = 0; i < k; i++) t->many(skin[i], m, (u32)run[i * 2], (u32)run[i * 2 + 1], 0); }
+// the burnt hollows' ball
+EX(thingsHollow) int thingsHollow(Things* t, int skin, u32 shape) { const u32 i = t->wearing(skin); Kit::How h; h.cast = true; h.cull = false; const u32 d = t->draw(shape, i, h); const int k = t->add(MANY, shape, d, UNIT); Many& q = t->items.p[k].many; q.mi = i; q.d = d; return k; }
+EX(thingsRank) void thingsRank(Things* t, int item, int k) { t->rank(t->items.p[item].d, build::THROUGH, k); }
+EX(thingsBand) void thingsBand(Things* t, int item, const float* box, double near, double far) { t->band(item, box, near, far); }
+EX(thingsDrop) void thingsDrop(Things* t, int item) { t->drop(item); }
+EX(thingsPut) void thingsPut(Things* t, int n, const i32* item, const float* M) { for (int k = 0; k < n; k++) memcpy(t->items.p[item[k]].home, M + k * 16, 64); }
+EX(thingsCount) int thingsCount(Things* t, int item) { const Item& q = t->items.p[item]; return Kit::up(q.d) ? q.many.n : 0; }
 EX(thingsShapes) void thingsShapes(Things* t, int skin, int k, const i32* n, const float* pos, const float* nor, const float* uv, const u32* ix) { t->shapes(skin, k, n, pos, nor, uv, ix); }
 EX(thingsBuilding) int thingsBuilding(Things* t, int skin, const i32* n, const float* pos, const i8* nor, const float* uv, const u8* col, const u8* atl, const u8* dmg, const void* ix, const float* box, const float* at) { return t->building(skin, {n[0], pos, 0, uv, 0, ix, n[1], n[2], *(const Box*)box}, nor, col, atl, dmg, at); }
-EX(thingsPoints) int thingsPoints(Things* t, int skin, int n, const float* pos, const float* col, const void* ix, int ni, const float* at) { return t->points(skin, n, pos, col, ix, ni, at); }
+EX(thingsPoints) int thingsPoints(Things* t, int skin, int n, const float* pos, const float* col, const void* ix, int ni, const float* at, const float* round) { return t->points(skin, n, pos, col, ix, ni, at, round); }
 // a vehicle's paint (src/paints.js record), what is laid over it: did, its scheme's mask or its relief, its scheme's number; a scheme: its layers' numbers there and here, its art's picture
 EX(thingsCoat) int thingsCoat(Things* t, const double* d, const i32* w, int did, int mask, int relief, int scheme) { build::Coat c; memset(&c, 0, sizeof c); memcpy(&c, d, 24 * 8); memcpy(&c.type, w, 20 * 4); c.did = did; c.mask = mask; if (relief >= 0) c.relief = relief; c.livery = scheme; t->coats.push(c); return t->coats.n - 1; }
 EX(thingsScheme) int thingsScheme(Things* t, u32 data, int art, int flip, int n, const float* lay) { build::Livery S = {}; S.data = data; S.pic = art; S.flip = flip; S.n = n; S.lay = (float*)halloc(n * 96 + 16); memcpy(S.lay, lay, n * 96); t->schemes.push(S); return t->schemes.n - 1; }

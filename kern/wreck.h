@@ -41,9 +41,9 @@ struct Note { double kind, x, y, z, power, size, id, fuel; }; // (kind: 0 a blow
 enum { R_WALL, R_SIDE, R_PANE, R_HEAP, R_SHARD, R_MARK, RECS };
 
 struct Wreck {
-  i32 nHouse, uid, slate, concrete, gravel, cobble, nFire, nLater, nNote, nTop, nCell, ringH, ringM, ringC, dChanged, hChanged, changed, nHollow, maxFire, nFree; double dust, time; Fx* fx;
+  i32 nHouse, uid, slate, concrete, gravel, cobble, seam, asphalt, hver, nFire, nLater, nNote, nTop, nCell, ringH, ringM, ringC, dChanged, hChanged, changed, nHollow, maxFire, nFree; double dust, time; Fx* fx;
   Row<House*> H; Row<i32> falling; Bits chunk, shard; Heap heap[HEAPS]; i32 capH; Mark mark[MARKS]; Hollow hollow[MARKS]; Blaze fire[FIRES]; Later later[LATER]; Top top[TOPS]; Note note[NOTES];
-  float D[SLOTS * DROW]; i32 owner[SLOTS]; u8 spare[SLOTS]; float* look; Out out[RECS]; double info[RECS * 9]; float hrec[MARKS * 20];
+  float D[SLOTS * DROW]; i32 owner[SLOTS]; u8 spare[SLOTS]; float* look; Out out[RECS]; float hrec[MARKS * 20];
 
   static double ground(double x, double z) { return todayAt(x, z); }
   static double sea() { return W.water == W.water ? W.water : -1e9; }
@@ -290,20 +290,22 @@ struct Wreck {
   static void place(Out& o, V3 p, Qt q, V3 s, V3 c) { const V3 X = rot({s.x, 0, 0}, q), Y = rot({0, s.y, 0}, q), Z = rot({0, 0, s.z}, q); const float m[12] = {(float)X.x, (float)Y.x, (float)Z.x, (float)p.x, (float)X.y, (float)Y.y, (float)Z.y, (float)p.y, (float)X.z, (float)Y.z, (float)Z.z, (float)p.z}; Street::put(o, m, (float)c.x, (float)c.y, (float)c.z); }
   static V3 by(V3 a, const float* k, double s) { return {a.x * k[0] * s, a.y * k[1] * s, a.z * k[2] * s}; }
   void draw() {
-    if (!changed) { for (int k = 0; k < RECS; k++) info[k * 9 + 2] = 0; return; } changed = 0; for (Out& o : out) Street::open(o);
+    if (!changed) return; changed = 0; for (Out& o : out) Street::open(o);
     // (look, 8 numbers a facade cell: its wall's colour, how much of a wall face and of a window face is glass, its colour from afar. A chunk of a cell with a window: its walls matt, its window face glossy)
     static const float NONE[8] = {0.75f, 0.75f, 0.75f, 0, 0, 0.75f, 0.75f, 0.75f}; static const V3 GLASS = {0.017, 0.028, 0.054};
     for (int k = 0; k < chunk.used; k++) { const Shed& b = chunk.p[k]; if (!b.st) continue; const float* L = b.cell < nCell ? look + b.cell * 8 : NONE; const double j = 0.86 + 0.24 * b.shade / 255; const V3 wall = by(b.c, L, j), face = mix3(wall, GLASS * j, L[3]); if (L[4] < 0.25f) { place(out[R_WALL], b.p, b.q, b.s, face); continue; } place(out[R_SIDE], b.p, b.q, b.s, face); place(out[R_PANE], b.p, b.q, b.s, mix3(wall, GLASS * j, L[4])); }
     for (int k = 0; k < shard.used; k++) { const Shed& b = shard.p[k]; if (b.st) place(out[R_SHARD], b.p, b.q, b.s, b.c); }
     for (const Heap& m : heap) if (m.on) { const float* L = m.cell < nCell ? look + m.cell * 8 : NONE; const double w = 0.7 + 0.3 * m.e; place(out[R_HEAP], {m.x, m.y, m.z}, turnAbout({0, 1, 0}, m.yaw), {m.sx * w, m.h * m.e, m.sz * w}, by(m.c, L + 5, 1)); }
     for (const Mark& m : mark) if (m.r > 0) place(out[R_MARK], {m.x, m.y, m.z}, turnAbout({0, 1, 0}, m.yaw), {m.r * 2, 1, m.r * 2}, {1, 1, 1});
-    for (int k = 0; k < RECS; k++) Street::say(out[k], info + k * 9);
+    for (Out& o : out) Street::shut(o);
   }
-  int hollows() { if (!hChanged) return 0; hChanged = 0; nHollow = 0; for (const Hollow& h : hollow) { if (h.of < 0) continue; const double r = h.r, v[20] = {r, 0, 0, h.x, 0, r, 0, h.y, 0, 0, r, h.z, h.b.x, h.b.z, h.b.ux, h.b.uz, h.b.hl, h.b.hw, h.y0, h.y1}; for (int k = 0; k < 20; k++) hrec[nHollow * 20 + k] = (float)v[k]; nHollow++; } return 1; }
+  int hollows() { if (!hChanged) return hver; hChanged = 0; hver++; nHollow = 0; for (const Hollow& h : hollow) { if (h.of < 0) continue; const double r = h.r, v[20] = {r, 0, 0, h.x, 0, r, 0, h.y, 0, 0, r, h.z, h.b.x, h.b.z, h.b.ux, h.b.uz, h.b.hl, h.b.hw, h.y0, h.y1}; for (int k = 0; k < 20; k++) hrec[nHollow * 20 + k] = (float)v[k]; nHollow++; } return hver; }
+  // where a falling top is: 16 numbers, columns
+  static void stands(const Top& P, float* m) { const V3 a[4] = {rot({1, 0, 0}, P.q), rot({0, 1, 0}, P.q), rot({0, 0, 1}, P.q), P.at}; for (int c = 0; c < 4; c++) { m[c * 4] = (float)a[c].x; m[c * 4 + 1] = (float)a[c].y; m[c * 4 + 2] = (float)a[c].z; m[c * 4 + 3] = c == 3; } }
 };
-// n: chunks, shards, mounds, fires; the facade cells of slate, concrete, gravel, cobbles
+// n: chunks, shards, mounds, fires; the facade cells of slate, concrete, gravel, cobbles, seamed metal, asphalt
 EX(wrNew) Wreck* wrNew(const i32* n, double dust) {
-  Wreck* K = (Wreck*)halloc(sizeof(Wreck)); memset(K, 0, sizeof *K); K->chunk.cap = n[0]; K->chunk.p = (Shed*)halloc(n[0] * sizeof(Shed)); K->shard.cap = n[1]; K->shard.p = (Shed*)halloc(n[1] * sizeof(Shed)); K->capH = n[2] < HEAPS ? n[2] : HEAPS; K->maxFire = n[3]; K->slate = n[4]; K->concrete = n[5]; K->gravel = n[6]; K->cobble = n[7]; K->dust = dust;
+  Wreck* K = (Wreck*)halloc(sizeof(Wreck)); memset(K, 0, sizeof *K); K->chunk.cap = n[0]; K->chunk.p = (Shed*)halloc(n[0] * sizeof(Shed)); K->shard.cap = n[1]; K->shard.p = (Shed*)halloc(n[1] * sizeof(Shed)); K->capH = n[2] < HEAPS ? n[2] : HEAPS; K->maxFire = n[3]; K->slate = n[4]; K->concrete = n[5]; K->gravel = n[6]; K->cobble = n[7]; K->seam = n[8]; K->asphalt = n[9]; K->dust = dust;
   K->out[R_WALL].r = K->out[R_SIDE].r = K->out[R_PANE].r = K->out[R_SHARD].r = 8; K->out[R_HEAP].r = K->out[R_MARK].r = 90; K->clear(); return K;
 }
 EX(wrEnd) void wrEnd(Wreck* K) { K->clear(); hfree(K->H.p); hfree(K->falling.p); hfree(K->chunk.p); hfree(K->shard.p); hfree(K->look); for (Out& o : K->out) hfree(o.R); hfree(K); }
@@ -334,8 +336,8 @@ EX(wrStep) void wrStep(Wreck* K, double dt, double x, double z) { K->frame(dt, x
 EX(wrSay) void wrSay(Wreck* K) { O[0] = (double)(uptr)K->note; O[1] = K->nNote; O[2] = (double)(uptr)K->D; O[3] = K->dChanged; O[4] = K->nTop; K->nNote = 0; K->dChanged = 0; }
 EX(wrCount) void wrCount(Wreck* K) { int s = 0, h = 0, c = 0, g = 0, m = 0, q = 0; for (int k = 0; k < K->H.n; k++) s += K->H.p[k]->slot != 0; for (Heap& e : K->heap) h += e.on; for (int k = 0; k < K->chunk.used; k++) c += K->chunk.p[k].st != 0; for (int k = 0; k < K->shard.used; k++) g += K->shard.p[k].st != 0; for (Mark& e : K->mark) m += e.r > 0; for (Hollow& e : K->hollow) q += e.of >= 0;
   O[0] = K->H.n; O[1] = s; O[2] = c; O[3] = K->falling.n; O[4] = K->nTop; O[5] = K->nFire; O[6] = h; O[7] = g; O[8] = m; O[9] = q; O[10] = K->nFree; O[11] = K->nLater; }
-EX(wrDraw) double* wrDraw(Wreck* K) { K->draw(); return K->info; }
+EX(wrDraw) Out* wrDraw(Wreck* K) { K->draw(); return K->out; } // (tests: what things.h draws of it)
 EX(wrHollows) int wrHollows(Wreck* K) { const int c = K->hollows(); O[0] = (double)(uptr)K->hrec; O[1] = K->nHollow; return c; }
 // a falling top: O: its name (each its own), its building, its boxes (where, how many), those it has met (where, how many), then where it is (m: 16 numbers, columns)
-EX(wrPiece) void wrPiece(Wreck* K, int k, float* m) { const Top& P = K->top[k]; O[0] = P.uid; O[1] = P.id; O[2] = (double)(uptr)P.b; O[3] = P.nb; O[4] = (double)(uptr)P.hit.p; O[5] = P.hit.n; if (!m) return; const V3 a[4] = {rot({1, 0, 0}, P.q), rot({0, 1, 0}, P.q), rot({0, 0, 1}, P.q), P.at}; for (int c = 0; c < 4; c++) { m[c * 4] = (float)a[c].x; m[c * 4 + 1] = (float)a[c].y; m[c * 4 + 2] = (float)a[c].z; m[c * 4 + 3] = c == 3; } }
+EX(wrPiece) void wrPiece(Wreck* K, int k, float* m) { const Top& P = K->top[k]; O[0] = P.uid; O[1] = P.id; O[2] = (double)(uptr)P.b; O[3] = P.nb; O[4] = (double)(uptr)P.hit.p; O[5] = P.hit.n; if (m) Wreck::stands(P, m); }
 }

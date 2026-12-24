@@ -28,7 +28,7 @@ import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from '../airlayers/defs.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from '../../../../src/gfx/layers/threeKit.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from '../airlayers/threeKit.js';
 import { BUILDER, PICTURE, Shown, looseIn, vehicleMats } from '../../../../src/gfx/layers/vehicleShow.js';
 import { SLOT } from '../../../../src/gfx/layers/frameGlobals.js';
 import { core } from '../../../../src/gfx/mode.js';

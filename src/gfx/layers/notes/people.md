@@ -63,7 +63,7 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   down (the same `Figures` as the walker), made when they go down, dropped when they are back. Classic names each such
   group `walker` (its .name) in the owner list.
 - **Street furniture** (`world.crowd.furn`, [`furniture.js`](../furniture.js), High and Ultra): benches, hydrants and bins,
-  one instanced `inst_std_low` drawable a kind (above Low its `_sh` twin), its records written by the same gather.
+  one instanced `inst_std_low` drawable a kind (above Low its `_sh` twin), its records written by the same gather and sent by `kern/things.h`.
 - **Not ported:** the cabin's night lamps on crew (`CABIN_LAMP`), Medium and above.
 - **Who reads the crew's three objects, and New mode:** they all still exist, built and posed exactly as in Classic, so
   every reader works unchanged: the cabin light bake (`cabinLight.js`, bones' world positions and the crew attributes

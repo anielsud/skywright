@@ -1,4 +1,5 @@
 // What the compiled code would have drawn, read from where it has it (kern/traffic.h Out; kern/movers.h): the cars, their lamps, the birds, the lights, the boats, the rigs. For the old layers here, and the tools.
+import { WorldK } from '../../../../src/worldK.js';
 // ---- the compiled code's records: where, how many, whether they changed since this was last asked, their box: 9 numbers of each
 const OUT = 88, seen = new Map();
 export function outs(E, p, n) {
@@ -20,4 +21,18 @@ export function rigAll(M, k, camera) { const E = M.E, p = camera.position, far =
 export function rigDrawn(M, k, camera, A) {
   const { far, M: all } = rigAll(M, k, camera), of = [...new Set(A.L.map((l) => l.o))], R = new Float32Array(A.L.length * 16); if (of.length !== M.n[k]) throw new Error(`a rig of ${M.n[k]} pieces, not ${of.length}`);
   A.L.forEach((l, i) => R.set(all.subarray(of.indexOf(l.o) * 16, of.indexOf(l.o) * 16 + 16), i * 16)); return { far, M: R };
+}
+// ---- a building knocked about (kern/wreck.h; src/destruction.js X): its records by kind, its burnt hollows
+export function debrisDrawn(X) { const E = X.here(); return outs(E, E.wrDraw(X.p) >>> 0, 6); }
+export const debrisOf = (X, I, k) => recordsOf(X.K.E, I, k);
+export function hollowsDrawn(X, A) { const E = X.here(), v = E.wrHollows(X.p), o = X.o, changed = A.hver !== v; A.hver = v; return { changed, n: o[1], R: new Float32Array(E.memory.buffer, o[0], o[1] * 20) }; }
+// ---- a city's signs asked for and made one at a time (src/signs.js B; kern/signs.h, in W's module): { drop: groups gone, next(): one more, or null }, about where the camera is
+export class SignsAsked {
+  constructor(B) { this.B = B; this.live = new Map(); }
+  at(x, z) { const { B, live } = this, E = B.E; E.snStep(B.p, x, z); const L = [...live.keys()].filter((id) => !E.snWanted(B.p, id)); for (const id of L) live.delete(id); return L; }
+  get streets() { return [...this.live.keys()].filter((id) => id < 0); }
+  next() {
+    const { B } = this, { E } = WorldK.of(B.w), p = E.snNext(B.p) >>> 0; if (!p) return null; const b = E.memory.buffer, id = new Float64Array(b, E.answer() >>> 0, 1)[0], O = new Int32Array(b, p, 8), box = new Float32Array(b, p + 32, 18), nv = O[2]; this.live.set(id, nv); if (!nv) return { id, nv }; const [x, z] = new Float64Array(b, p + 104, 2);
+    return { id, x, z, nv, vertices: new Uint8Array(b, O[0] >>> 0, nv * 28), indices: new (nv > 65535 ? Uint32Array : Uint16Array)(b, O[1] >>> 0, O[3]), runs: [0, 1, 2].map((k) => [O[4 + k], O[5 + k] - O[4 + k], box.subarray(k * 6, k * 6 + 6)]) };
+  }
 }

@@ -9,7 +9,7 @@ import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { Built } from '../../src/built.js';
 import { uprightStage } from '../../src/hangar.js';
 import { BUILDER, FLIGHT, PICTURE, Shown, looseIn } from '../../src/gfx/layers/vehicleShow.js';
-import { setup, makeInstance, leanOther, leanKind, frameParams } from '../../src/gfx/layers/vehicle.js';
+import { setup, makeInstance, leanOther, leanKind, frameParams } from './ref/airlayers/vehicle.js';
 import { MATS, paramsOf } from '../../src/gfx/matNames.js';
 import { CABIN } from '../../src/cabinLight.js';
 import { IDS } from '../../src/penIds.js';

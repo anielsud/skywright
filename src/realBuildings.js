@@ -200,7 +200,7 @@ export class RealScenery {
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
     if (this.river) this.river.material.normalMap.offset.y = -(t || 0) * 0.06; // flowing downstream
-    if (this.city) { this.city.update(dt, cam); this.landmarks.update(dt, cam); return; }
+    if (this.city) { this.city.update(dt, cam); this.landmarks.update(); return; }
     if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
     if (cam) this.villages(cam);
   }

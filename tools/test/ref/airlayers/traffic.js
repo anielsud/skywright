@@ -19,7 +19,7 @@ import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from './defs.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { shown } from '../../../../src/place.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held, lampParams } from '../../../../src/gfx/layers/threeKit.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held, lampParams } from './threeKit.js';
 import { carsDrawn, birdsDrawn, signalsDrawn, lampsLit } from './was.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */

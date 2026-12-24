@@ -1,86 +1,52 @@
 // New York's landmark bridges (#642 P3, road structures) and the Statue of Liberty's pedestal, beside the road network's decks and
-// piers (roadStructures.js): models (src/bridges.js), each array sent as it lies in the file. Notes: src/gfx/layers/notes/road-structures.md.
+// piers (roadStructures.js): models (src/bridges.js), each array sent as it lies in the file, drawn by C++ (kern/things.h, src/thingsK.js). Notes: src/gfx/layers/notes/road-structures.md.
 //
 //   world.towns.bridges  a mesh a bridge, in the city's vertex layout but for finer normals -> building_low_ddn (one material
 //                        instance, the atlas through the flight's kit); Medium up its detail levels by distance as draw ranges
-//                        (Bridges.update). Low: every bridge's suspenders, 1-px lines -> struct_low_line. Medium up: the main cables,
+//                        (Things::levels). Low: every bridge's suspenders, 1-px lines -> struct_low_line. Medium up: the main cables,
 //                        suspenders and stays, rods with a colour and a radius per vertex -> struct_low_cable: each widened in the
 //                        vertex stage to at least 0.7 px from its axis, blended with the alpha of what it really covers, front
 //                        faces only, no depth write
 //   world.towns.bridgeLights  Ultra's necklace, lamp and tower lights, points with the runway lights' material, made once the
-//                        World has it -> lamp_pts_low, as the airfield's (airport.js pointsItem), shown while the material is lit
-// Built once at the flight's start. Per frame, compares only: the building material's numbers (night, the atlas: bldParams)
-// against those last sent, whether they show (shown.js), and each bridge's level. The core culls each by its box (DRAW_BOX).
+//                        World has it -> lamp_pts_low, as the airfield's, shown while the material is lit
+// Built once at the flight's start. The core culls each by its box.
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { bldInstance, bldParams, bldFrame, pointsItem, pointsSync } from './threeKit.js';
-import { Shown } from './shown.js';
+import { noWorld } from '../../worldK.js';
+import { ThingsK, matsOf, CABLE, LINE, SPANS, FIXED } from '../../thingsK.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'world.towns.bridges': ['building_low_ddn', 'struct_low_line', { output: 'struct_low_cable', maps: ['nyc'], tiers: ['medium', 'high', 'ultra'] }],
   'world.towns.bridgeLights': [{ output: 'lamp_pts_low', maps: ['nyc'], tiers: ['ultra'] }],
 };
-
 export const ID = 'world.towns.bridges', LIGHTS_ID = 'world.towns.bridgeLights';
-const HANGER = new THREE.Color(0x3a3c40).toArray(); // the suspenders' colour
-const IDENT = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-const VERTEX = [['position', 'i16x4', 8], ['tangents', 'i16x4', 8, true], ['uv0', 'f16x2', 4], ['custom0', 'u8x4', 4, true], ['custom1', 'u8x4', 4], ['custom2', 'u8x4', 4]].map(([slot, type, stride, normalized], buffer) => ({ slot, type, buffer, offset: 0, stride, ...(normalized ? { normalized } : {}) })); // (custom2: the city's damage, none here)
-const wide = (b, by) => b.map((v, i) => v + (i < 3 ? -by : by)), aabb = (b) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] });
-const indexed = (ix) => ({ indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix });
+const HANGER = { color: new THREE.Color(0x3a3c40), opacity: 0.7 }, ROD = { color: new THREE.Color(0, 0, 0), opacity: 0 }; // (the suspenders'; the cables have theirs in their corners)
+const list = (pos, nor, ix) => ({ attributes: { position: new THREE.BufferAttribute(pos, 3), ...(nor ? { normal: new THREE.BufferAttribute(nor, 3) } : {}) }, index: ix ? new THREE.BufferAttribute(ix, 1) : null });
 
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
-    const T = ctx.flight?.world?.towns, LM = T?.landmarks; if (!LM || !T.group) throw new Error('no landmarks');
-    ctx.kit = kitFor(ctx).acquire(); const B = ctx.B = { T, items: [], vis: new Shown(), tris: 0, lines: 0 }, F = LM.bridges; if (!F) return;
-    const g = ctx.gfx, lines = F.lines(), cables = F.cables();
-    const [mB, mL, mC] = await Promise.all([ctx.material('building_low_ddn'), lines ? ctx.material('struct_low_line') : null, cables.length ? ctx.material('struct_low_cable') : null]);
-    B.bld = bldInstance(ctx, LM.mat, mB);
-    for (const it of F.items) {
-      const M = F.mesh(it), mesh = ctx.mesh({ vertexCount: M.vertices, ...indexed(M.indices), attributes: VERTEX, buffers: [...M.buffers, new Uint8Array(M.vertices * 4)], aabb: aabb(M.local) }), d = ctx.drawable({ mesh, mi: B.bld.mi, transform: M.transform });
-      g.drawBox(d, wide(M.box, 1), { cull: true }); B.items.push({ d, sent: null, b: it, count: -1 }); B.tris += M.indices.length / 3;
-    }
-    /* what is seen through: its own instance, in the World's own frame */
-    const thin = (m, mesh, box, albedo, emis) => {
-      const mi = ctx.instance(m); ctx.kit.set(mi, [['albedo', albedo], ['emis', emis]]); const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, transform: IDENT });
-      g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); g.drawBox(d, box, { cull: true }); B.items.push({ d, sent: null, b: null }); return mi;
-    };
-    for (const c of cables) {
-      const mesh = ctx.mesh({ vertexCount: c.vertices, ...indexed(c.indices), buffers: [c.pos, c.nor, c.col], aabb: aabb(c.box),
-        attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }, { slot: 'custom1', type: 'f32x4', buffer: 2, offset: 0, stride: 16 }] });
-      const mi = thin(mC, mesh, wide(c.box, 9), [1, 1, 1, 0], [0, 0, 0, 1]); /* (the box with room for the widening far off) */
-      g.setState(mi, { cull: 'back', doubleSided: false, depthWrite: false, depthTest: true, polygonOffset: [0, 0] }); B.tris += c.indices.length / 3;
-    }
-    if (lines) {
-      const n = lines.pos.length / 3, ix = (n > 65535 ? Uint32Array : Uint16Array).from({ length: n }, (_, i) => i);
-      const mesh = ctx.mesh({ vertexCount: n, ...indexed(ix), primitive: 'lines', buffers: [lines.pos, new Float32Array(n * 3)], aabb: aabb(lines.box),
-        attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }] });
-      thin(mL, mesh, wide(lines.box, 1), [1, 1, 1, 0.7], [...HANGER, 1]); B.lines = n / 2;
-    }
+    const G = ctx.flight?.world?.towns, LM = G?.landmarks, F = LM?.bridges; if (!LM || !G.group) throw new Error('no landmarks'); if (!F) return; ctx.kit = kitFor(ctx).acquire();
+    const lines = F.lines(), cables = F.cables(), M = await matsOf(ctx, ['building_low_ddn', ...(lines ? ['struct_low_line'] : []), ...(cables.length ? ['struct_low_cable'] : [])]), thin = { order: ORDER.transparent, rank: 0, pad: 0 };
+    ctx.group = G.group; const T = (ctx.T = new ThingsK(ctx, noWorld().E, SPANS, M)); T.reach(F.reach);
+    T.make(() => { for (const it of F.items) T.span(F.mesh(it), LM.mat); for (const c of cables) T.built(list(c.pos, c.nor, c.indices), CABLE, ROD, { ...thin, more: c.col, how: 2, round: 9 }); if (lines) T.built(list(lines.pos), LINE, HANGER, { ...thin, lines: true, round: 1 }); }); /* (the cables' box with room for the widening far off) */
   },
-  update(ctx) {
-    const B = ctx.B, g = ctx.gfx; if (!B.bld) return;
-    bldParams(ctx, B.bld); bldFrame(ctx);
-    const on = B.T.group.visible !== false, V = B.vis.begin(ctx); for (const it of B.items) V.is(it, on); V.end(g);
-    for (const it of B.items) if (it.b && it.count !== it.b.count) g.drawRange(it.d, 0, (it.count = it.b.count));
-  },
-  dispose(ctx) { ctx.kit?.release(); },
+  update(ctx, { camera }) { ctx.T?.frame(ctx.on && ctx.group.visible !== false, camera); },
+  dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
 
 registerLayer({
   id: LIGHTS_ID, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
-    const T = ctx.flight?.world?.towns, at = T?.landmarks?.bridges?.lights(); if (!at) return; /* (below Ultra, a map with no traced bridge: nothing) */
-    ctx.kit = kitFor(ctx).acquire(); ctx.at = at; ctx.group = T.group; ctx.mat = await ctx.material('lamp_pts_low'); ctx.it = null; ctx.vis = new Shown();
+    const G = ctx.flight?.world?.towns, at = G?.landmarks?.bridges?.lights(); if (!at) return; /* (below Ultra, a map with no traced bridge: nothing) */
+    ctx.kit = kitFor(ctx).acquire(); ctx.at = at; ctx.group = G.group; ctx.M = await matsOf(ctx, OUTPUTS[LIGHTS_ID]);
   },
-  update(ctx) {
-    if (!ctx.mat) return;
-    if (!ctx.it) { const material = ctx.flight.world.rwyLightsMat; if (!material) return; ctx.it = pointsItem(ctx, ctx.mat, { material, visible: true, matrixWorld: { elements: IDENT } }, true, ctx.at); }
-    ctx.vis.begin(ctx).is(ctx.it, pointsSync(ctx, ctx.it) && ctx.group.visible !== false); ctx.vis.end(ctx.gfx);
+  update(ctx, { camera }) {
+    if (!ctx.M) return; const m = ctx.flight?.world?.rwyLightsMat;
+    if (!ctx.T) { if (!m) return; ctx.T = new ThingsK(ctx, noWorld().E, FIXED, ctx.M); ctx.T.make((T) => { T.points({ material: m }, () => m.visible && (m.opacity ?? 1) > 0, { dim: true, ...ctx.at }); }); ctx.at = null; }
+    ctx.T.frame(ctx.on && ctx.group.visible !== false, camera);
   },
-  dispose(ctx) { ctx.kit?.release(); },
+  dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
-
-export function landmarkStats(layers) { const B = layers?.live?.get(ID)?.ctx.B; return B ? { drawables: B.items.length, tris: B.tris, lines: B.lines } : null; }

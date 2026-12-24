@@ -31,8 +31,8 @@ export async function runCase({ place, low }) {
   say('what is solid', H.boxes.length === G.boxes.length && H.boxes.every((b, i) => near(b, G.boxes[i], 0.005)), `${G.boxes.length} boxes`);
   // each tier's levels: what a bridge draws far off, near and at it, and that every corner it asks for is there
   for (const [q, want] of low ? [['low', [0, 0, 0, 0]]] : [['medium', [0, 0, 0, 0]], ['high', [LEVELS.all, LEVELS.near, LEVELS.high, LEVELS.high]], ['ultra', [LEVELS.all, LEVELS.near, LEVELS.close, LEVELS.closest]]]) {
-    const B = await openBridges(z, q), it = B.items[0], m = it.m, p = m.p0 || [m.c[0], 0, m.c[1]], got = (q === 'ultra' ? [9000, 5000, 2000, 100] : [9000, 3000, 1000, 100]).map((d) => { B.update({ x: p[0], y: p[1] + d, z: p[2] }); return it.count; }), M = B.mesh(it);
-    say(`${q}: a bridge's levels`, got.join() === want.map((l) => m.n[l] * 6).join() && Math.max(...got) <= M.indices.length && M.indices[M.indices.length - 1] === M.vertices - 1 && M.buffers[0].length === M.vertices * 4, got.map((x) => x / 3).join());
+    const B = await openBridges(z, q), it = B.items[0], m = it.m, M = B.mesh(it), got = (q === 'ultra' ? [9000, 5000, 2000, 100] : [9000, 3000, 1000, 100]).map((d) => { let k = 0; for (const [far, l] of B.reach) if (d - (M.halfW || 0) < far) k = l; return M.counts[k]; }); /* (as kern/things.h levels: tools/test/structk.js) */
+    say(`${q}: a bridge's levels`, got.join() === want.map((l) => m.n[l] * 6).join() && Math.max(...got) <= M.vertices / 4 * 6 && M.buffers[0].length === M.vertices * 4, got.map((x) => x / 3).join());
   }
   return out;
 }

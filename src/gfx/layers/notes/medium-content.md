@@ -29,11 +29,10 @@ above" (the inventory) and "Medium content". Low makes none of it: no record, no
 ## The signs (`world.towns.signs`, [`signs.js`](../signs.js))
 
 - kern/signs.h lays out every sign (what hangs where, which face, its corners) and writes one interleaved mesh per group:
-  a relief cell or a 250 m street cell, with a run of triangles for each of its three materials. src/signs.js paints the
-  atlas and loads the survey; the layer sends a group's mesh as it is made (street cells within 1 ms a frame) and draws
-  each run with `inst_std_low` (map + emissive map + three's standard light: the airport signs' output, already warmed
-  for the airport, and its `_sh` twin above Low), one instance each. Made and dropped on signs.js's `ver`; the night glow
-  sent only when a material's emissive intensity moved.
+  a relief cell or a 250 m street cell, with a run of triangles for each of its three materials. src/signs.js loads the survey and asks for a
+  relief cell's (`cell`, `drop`); which street cells there are to be is worked out in C++, and `kern/things.h signs` makes and draws what is asked for:
+  relief cells at once, street cells up to 8,000 vertices a frame. Each run is one drawable of `inst_std_low` (map + emissive map + three's standard light: the
+  airport signs' output, and its `_sh` twin above Low).
 - **Lessons.** A layer that destroys material instances it made through the kit (`groundKit.js`) must `kit.forget(mi)`: the
   ids are handed out again and the kit's record of what it sent made the next instance under the same id get no values
   (every sign drew black). The 2048 x 3072 atlas canvas is uploaded as bytes in bands of 256 rows (a packet record each),
