@@ -22,9 +22,17 @@ static void grit(const Pic& P, u32 seed, u32 hex, double amp) {
   u32 n = (seed * 0x9E3779B9u) | 1; for (int i = 0; i < G * G; i += 4) { n ^= n << 13; n ^= n >> 17; n ^= n << 5; px[i] = C[n & 255]; px[i + 1] = C[(n >> 8) & 255]; px[i + 2] = C[(n >> 16) & 255]; px[i + 3] = C[n >> 24]; }
   for (int y = 0; y < P.h; y++) for (int x = 0; x < P.w; x += G) cp_(P.at(x, y), px + (y % G) * G, (P.w - x < G ? P.w - x : G) * 4);
 }
+// (the wholly covered columns of a row blended four bytes a texel in whole numbers: most of a painting is its big patches)
 static void rect(const Pic& P, double x, double y, double w, double h, const Rgb& c, double a = 1) {
-  const Span X = span(x, x + w, P.w), Y = span(y, y + h, P.h);
-  for (int j = Y.a; j < Y.b; j++) { const double k = over(y, y + h, j) * a; for (int i = X.a; i < X.b; i++) P.put(i, j, c, over(x, x + w, i) * k); }
+  const Span X = span(x, x + w, P.w), Y = span(y, y + h, P.h); if (X.b <= X.a) return;
+  int in = (int)__builtin_ceil(hi(0, x)), end = (int)flo(lo(P.w, x + w)); if (end < in) end = in = X.b;
+  const u32 cr = (u32)c.r, cg = (u32)c.g, cb = (u32)c.b;
+  for (int j = Y.a; j < Y.b; j++) { const double k = over(y, y + h, j) * a; if (k <= 0) continue;
+    for (int i = X.a; i < in && i < X.b; i++) P.put(i, j, c, over(x, x + w, i) * k);
+    const u32 A = (u32)(k * 65536 + 0.5), B = 65536 - A, r = cr * A + 32768, g = cg * A + 32768, b = cb * A + 32768; u8* p = P.at(0, j);
+    for (int i = in; i < end; i++) { u8* q = p + i * 4; q[0] = (q[0] * B + r) >> 16; q[1] = (q[1] * B + g) >> 16; q[2] = (q[2] * B + b) >> 16; }
+    for (int i = end > X.a ? end : X.a; i < X.b; i++) P.put(i, j, c, over(x, x + w, i) * k);
+  }
 }
 // a rectangle's outline, lw wide
 static void frame(const Pic& P, double x, double y, double w, double h, double lw, const Rgb& c) {
