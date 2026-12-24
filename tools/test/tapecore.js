@@ -1,0 +1,60 @@
+// A renderer made of maps, for the Node suites of what the C++ draws (kern/pen.h): it takes a layer's records as the real one does (gfx/core), keeps
+// what they make, and says what the real one would refuse: an id made twice or used when it's gone, something dropped while it's in use, numbers
+// past a set's end, a record of the wrong length. ctx: what a layer's Pen (src/gfx/pen.js) needs of the page.
+import { PARAM_WORDS } from '../../src/gfx/gfx.js';
+import { MATS, paramsOf } from '../../src/gfx/matNames.js';
+const NAME = { 0x0101: 'mesh', 0x0110: 'tex', 0x0130: 'mi', 0x0140: 'draw', 0x0150: 'set', 0x0170: 'target', 0x0180: 'view' };
+export class TapeCore {
+  constructor() { this.mesh = new Map(); this.tex = new Map(); this.mi = new Map(); this.draw = new Map(); this.set = new Map(); this.target = new Map(); this.view = new Map(); this.bad = []; this.given = new Set(); this.records = 0; this.words = 0; }
+  // something the page made: its id
+  give(kind, id, o = {}) { this[kind].set(id, o); this.given.add(kind + id); return id; }
+  ctx(def = { order: 5, bits: 1 }, casts = false) { return { def, casts, gfx: { sent: { drawables: 0, meshes: 0, textures: 0, sets: 0, mis: 0, meshBytes: 0, texBytes: 0, instBytes: 0 }, records: (mem, at, words, count) => this.apply(mem, at, words, count) } }; }
+  // ids for a layer's materials by name, and back
+  static mats(names) { return Object.fromEntries(names.map((n) => [n, MATS.indexOf(n) + 1000])); }
+  no(why) { if (this.bad.length < 20) this.bad.push(why); }
+  live(kind, id) { const o = this[kind].get(id); if (!o) this.no(`${kind} ${id} isn't there`); return o; }
+  make(kind, id, o) { if (!id || this[kind].has(id)) this.no(`${kind} ${id} made twice`); this[kind].set(id, o); return o; }
+  drop(kind, id) {
+    if (!this.live(kind, id)) return; const used = (k, f) => { for (const [i, o] of this[k]) if (f(o)) this.no(`${kind} ${id} dropped while ${k} ${i} uses it`); }; if (this.given.has(kind + id)) this.no(`${kind} ${id} is the page's`);
+    if (kind === 'mesh') used('draw', (o) => o.mesh === id); if (kind === 'mi') used('draw', (o) => o.mi === id); if (kind === 'draw') used('set', (o) => o.draw === id); if (kind === 'tex') { used('mi', (o) => Object.values(o.tex).includes(id)); used('target', (o) => o.colour === id || o.depth === id); } if (kind === 'target') used('view', (o) => o.target === id);
+    this[kind].delete(id);
+  }
+  par(mi, name) { const m = this.mi.get(mi), p = paramsOf(m.name).find(([n]) => n === name); return m.par[p[1]]; }
+  apply(mem, at, words, count) {
+    const u = new Uint32Array(mem, at, words), f = new Float32Array(mem, at, words); let k = 0, n = 0; this.records += count; this.words += words;
+    while (k < words) {
+      const op = u[k] & 0xffff, far = u[k] >>> 31, flags = (u[k] >>> 16) & 0x7fff, size = u[k + 1] / 4, p = k + 2, box = (q) => ({ center: [...f.subarray(q, q + 3)], half: [...f.subarray(q + 3, q + 6)] }); let used = size;
+      const data = (head, bytes) => { const a = far ? u[p + size - 2] : at + (p + head) * 4, have = far ? u[p + size - 1] : (size - head) * 4; if (have !== ((bytes + 3) & ~3)) this.no(`record ${op.toString(16)}: ${have} bytes, not ${bytes}`); used = far ? head + 2 : head + ((bytes + 3) >> 2); return mem.slice(a, a + bytes); };
+      if (op === 0x0101) { const na = u[p + 3] >>> 24, nb = (u[p + 3] >>> 16) & 255, M = this.make('mesh', u[p], { verts: u[p + 1], nix: u[p + 2], bufs: Array(nb).fill(null), ix: null, box: box(p + 4), attrs: [] }); used = 10 + na * 3; for (let a = 0; a < na; a++) { const w = u[p + 10 + a * 3]; M.attrs.push({ slot: w & 255, buf: (w >>> 8) & 255, type: (w >>> 16) & 255, stride: u[p + 12 + a * 3] }); } }
+      else if (op === 0x0102) { const M = this.live('mesh', u[p]), d = data(4, u[p + 3]); if (M) { if (u[p + 1] === 0xff) { if (d.byteLength !== M.nix * 2) this.no(`mesh ${u[p]}: ${d.byteLength} bytes of indices, not ${M.nix * 2}`); M.ix = new Uint16Array(d); } else { const A = M.attrs.find((a) => a.buf === u[p + 1]); if (!A || d.byteLength !== M.verts * A.stride) this.no(`mesh ${u[p]} buffer ${u[p + 1]}: ${d.byteLength} bytes`); M.bufs[u[p + 1]] = d; } } }
+      else if (op === 0x0110) { this.make('tex', u[p], { w: u[p + 1], h: u[p + 2], format: u[p + 4] & 255, levels: (u[p + 4] >>> 16) & 255, usage: u[p + 4] >>> 24 }); used = 5; }
+      else if (op === 0x0111) { const T = this.live('tex', u[p]), d = data(9, u[p + 8]); if (T) T.data = d; }
+      else if (op === 0x0130) { this.make('mi', u[p], { name: MATS[u[p + 1] - 1000] || `material ${u[p + 1]}`, tex: {}, par: {} }); if (!MATS[u[p + 1] - 1000]) this.no(`material ${u[p + 1]} isn't there`); used = 2; }
+      else if (op === 0x0131 || op === 0x0132) { const M = this.live('mi', u[p]), pid = u[p + 1] & 0xffff; if (M && !paramsOf(M.name).some(([, q]) => q === pid)) this.no(`${M.name} has no parameter ${pid}`); if (op === 0x0132) { this.live('tex', u[p + 2]); if (M) M.tex[pid] = u[p + 2]; used = 4; } else { const w = PARAM_WORDS[(u[p + 1] >>> 16) & 255] * u[p + 2]; if (M) M.par[pid] = [...f.subarray(p + 3, p + 3 + w)]; used = 3 + w; } }
+      else if (op === 0x0140) { this.live('mesh', u[p + 1]); this.live('mi', u[p + 2]); this.make('draw', u[p], { mesh: u[p + 1], mi: u[p + 2], from: u[p + 4], count: u[p + 5], bits: u[p + 6] & 255, order: (u[p + 6] >>> 8) & 255, shown: !((u[p + 6] >>> 16) & 8), cast: !!((u[p + 6] >>> 16) & 2), m: [...f.subarray(p + 7, p + 23)] }); used = 23; }
+      else if (op === 0x0142) { const D = this.live('draw', u[p]); this.live('mi', u[p + 1]); if (D) D.mi = u[p + 1]; used = 2; }
+      else if (op === 0x0150) { const D = this.live('draw', u[p + 1]), cap = u[p + 2]; if (!(cap >= 1 && cap <= 32767)) this.no(`a set of ${cap}`); for (const s of this.set.values()) if (s.draw === u[p + 1]) this.no(`draw ${u[p + 1]} has a set`); if (D) for (const [i, o] of this.draw) if (o.mi === D.mi && i !== u[p + 1]) this.no(`the material instance of draw ${u[p + 1]} is draw ${i}'s too`); const M = D && this.mi.get(D.mi); if (M && !paramsOf(M.name).some(([n, q]) => q === u[p + 5] && /inst/i.test(n))) this.no(`${M.name}: its set by parameter ${u[p + 5]}`);
+        this.make('set', u[p], { draw: u[p + 1], cap, texels: u[p + 3], count: u[p + 6], box: box(p + 7), rec: new Float32Array(cap * u[p + 3] * 4), has: 0, blocks: null, kept: false }); used = 13; }
+      else if (op === 0x0151) { const S = this.live('set', u[p]); if (S) { const w = S.texels * 4, d = new Float32Array(data(3, u[p + 2] * w * 4)); if (u[p + 1] + u[p + 2] > S.cap) this.no(`set ${u[p]}: records to ${u[p + 1] + u[p + 2]} of ${S.cap}`); else S.rec.set(d, u[p + 1] * w); S.has = u[p + 1] + u[p + 2]; } }
+      else if (op === 0x0152) { const S = this.live('set', u[p]); if (S) { S.count = u[p + 1]; if (S.count > S.cap) this.no(`set ${u[p]}: ${S.count} of ${S.cap}`); } used = 2; }
+      else if (op === 0x0154) { const S = this.live('set', u[p]); if (S) S.box = box(p + 1); used = 7; }
+      else if (op === 0x0155) { const S = this.live('set', u[p]), nb = u[p + 1], d = data(4, nb * 32); if (S) { const w = new Uint32Array(d), g = new Float32Array(d); S.blocks = Array.from({ length: nb }, (_, b) => ({ first: w[b * 8], n: w[b * 8 + 1], box: [...g.subarray(b * 8 + 2, b * 8 + 8)] })); let end = 0; for (const b of S.blocks) { if (b.first < end || b.first + b.n > S.cap) this.no(`set ${u[p]}: a block at ${b.first}, ${b.n} long, after ${end}`); end = b.first + b.n; } } }
+      else if (op === 0x0170) { this.live('tex', u[p + 1]); if (u[p + 2]) this.live('tex', u[p + 2]); this.make('target', u[p], { colour: u[p + 1], depth: u[p + 2] }); used = 6; }
+      else if (op === 0x0180) { this.live('target', u[p + 2]); this.make('view', u[p], { target: u[p + 2], asked: 0 }); used = 4; }
+      else if (op === 0x0182) { const V = this.live('view', u[p]); if (V) V.asked++; used = 2; }
+      else if (op === 0x0201) { this.live('view', u[p]); used = 70; } else if (op === 0x0202) { this.live('view', u[p]); used = 6; } else if (op === 0x0203) { this.live('view', u[p]); used = 2; }
+      else if (op === 0x0210) { used = 1 + u[p] * 17; for (let q = 0; q < u[p]; q++) { const D = this.live('draw', u[p + 1 + q * 17]); if (D) D.m = [...f.subarray(p + 2 + q * 17, p + 18 + q * 17)]; } }
+      else if (op === 0x0212) { used = 1 + u[p]; for (let q = 1; q <= u[p]; q++) { const D = this.live('draw', u[p + q] & 0x7fffffff); if (D) D.shown = u[p + q] >>> 31 === 1; } }
+      else if (op === 0x0213) { const D = this.live('draw', u[p]); if (D) { D.from = u[p + 1]; D.count = u[p + 2]; } used = 3; }
+      else if (op === 0x0220) { this.live('view', flags); used = 1 + u[p] * 5; }
+      else if ([0x0103, 0x0112, 0x0134, 0x0141, 0x0153, 0x0171, 0x0181].includes(op)) { this.drop({ 0x0103: 'mesh', 0x0112: 'tex', 0x0134: 'mi', 0x0141: 'draw', 0x0153: 'set', 0x0171: 'target', 0x0181: 'view' }[op], u[p]); used = 1; }
+      else this.no(`record ${op.toString(16)} isn't known here`);
+      if (used !== size) this.no(`record ${op.toString(16)}: ${size} words, not ${used}`); k = p + size; n++;
+    }
+    if (n !== count) this.no(`${n} records, not ${count}`);
+  }
+  // what is still there that the page didn't make (none once a layer is dropped)
+  left() { const L = []; for (const kind of Object.values(NAME)) for (const id of this[kind].keys()) if (!this.given.has(kind + id)) L.push(kind + ' ' + id); return L; }
+  // the shown drawables with their sets
+  shown() { const by = new Map(); for (const s of this.set.values()) by.set(s.draw, s); return [...this.draw].filter(([, d]) => d.shown).map(([id, d]) => ({ id, ...d, name: this.mi.get(d.mi)?.name, set: by.get(id) || null })); }
+}

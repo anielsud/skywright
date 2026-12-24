@@ -24,6 +24,7 @@
    and a baked output no layer declares (dead: bake time, download and memory for nothing), are listed. */
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { numbersText } from './numbers.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 export const LAYER_DIR = 'src/gfx/layers/', OUT_FILE = 'assets/gfx/materials/warm.json';
@@ -100,11 +101,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (undeclared.length) console.log(`layer modules with no OUTPUTS (the compatibility path): ${undeclared.join(', ')}`);
   console.log(`baked outputs no layer declares (dead): ${dead.length ? dead.join(' ') : 'none'}`);
   if (candidates.length) console.log(`bench candidates (materials.json "candidate", not drawn by the game): ${candidates.length}`);
+  const files = { [OUT_FILE]: text, ...numbersText() };
   if (process.argv.includes('--check')) {
-    let now = ''; try { now = readFileSync(REPO + OUT_FILE, 'utf8'); } catch { /* none */ }
-    if (now !== text) { console.error(`${OUT_FILE} is stale: run node gfx/build/warm_manifest.mjs`); process.exit(1); }
+    for (const [f, t] of Object.entries(files)) { let now = ''; try { now = readFileSync(REPO + f, 'utf8'); } catch { /* none */ }
+      if (now !== t) { console.error(`${f} is stale: run node gfx/build/warm_manifest.mjs`); process.exit(1); } }
     process.exit(problems.length ? 1 : 0);
   }
   if (problems.length) process.exit(1);
-  writeFileSync(REPO + OUT_FILE, text); console.log('wrote ' + OUT_FILE);
+  for (const [f, t] of Object.entries(files)) { writeFileSync(REPO + f, t); console.log('wrote ' + f); }
 }

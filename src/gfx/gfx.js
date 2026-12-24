@@ -4,6 +4,7 @@
    material's parameter-name -> param-id map). Browser-safe: no process.env, no bundler. */
 
 import { lend } from '../lentK.js';
+import { idsFrom } from '../penIds.js';
 
 const MAGIC = 0x31504753, VERSION = 1;
 /* the context's UNPACK_ROW_LENGTH, noted as it's set: asking the context waits for the GPU process to catch up (Chrome doesn't
@@ -263,14 +264,13 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       return call(() => (n ? fn(P.o, n) : fn(0, 0)));
     } finally { P.reset(); P.trim(); if (!dead) drain(); }
   };
+  const bind = (material, name, id) => { params.get(material).set(name, id); const nb = new TextEncoder().encode(name); P.begin(OP.MATERIAL_PARAM).u32(material).u32(id).u32(nb.length).bytes(nb).end(); };
   const paramId = (material, name) => {
     let m = params.get(material); if (!m) params.set(material, (m = new Map()));
     let id = m.get(name);
     if (id === undefined) {
-      id = m.size; if (id >= 256) throw new Error('gfx: more than 256 parameters on one material');
-      m.set(name, id);
-      const nb = new TextEncoder().encode(name);
-      P.begin(OP.MATERIAL_PARAM).u32(material).u32(id).u32(nb.length).bytes(nb).end();
+      id = m.size ? Math.max(...m.values()) + 1 : 0; if (id >= 256) throw new Error('gfx: more than 256 parameters on one material');
+      bind(material, name, id);
     }
     return id;
   };
@@ -386,9 +386,11 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     reserveIds(type, count) { if (!ids[type]) throw new Error(`gfx: id type ${type}`); return ids[type].reserve(count); },
     destroyTexture(id) { P.begin(OP.TEXTURE_DESTROY).u32(id).end(); ids.texture.release(id); },
     /* ---- materials ---- */
-    createMaterial(filamat) {
+    /* names: its parameters' numbers ([name, number] each: matNames.js paramsOf), given as it's made; any other gets the next as it's first used */
+    createMaterial(filamat, names = []) {
       const id = ids.material.alloc(), b = filamat instanceof Uint8Array ? filamat : new Uint8Array(filamat);
       P.begin(OP.MATERIAL_CREATE, (4 - (b.byteLength & 3)) & 3, 4 + b.byteLength + 4).u32(id).bytes(b).end();
+      params.set(id, new Map()); for (const [n, k] of names) bind(id, n, k);
       return id;
     },
     /* pre-warm (C2h): compile the material's programs ahead of its first draw; answered by a 'compiled' event.
@@ -695,5 +697,5 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
   };
   drain(); /* C2: SG_EV_CAPS from sg_create */
-  return api;
+  idsFrom(api); return api;
 }

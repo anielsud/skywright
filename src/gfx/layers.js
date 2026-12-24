@@ -49,6 +49,7 @@
 // Ids: the core wants caller-chosen dense ids, one space per type; gfx.js allocates them (a free list per type) and
 // every layer allocates through it, so ids stay dense across layers. A contiguous block per type (tile blobs,
 // INTERFACE.md section 9) is not in gfx.js yet.
+import { paramsOf } from './matNames.js';
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
 import { coreSent, coreSentTex } from '../gpuFree.js';
@@ -218,7 +219,7 @@ export class Layers {
     const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this, gx = this.gxOf(def);
     const ctx = {
       gfx: gx, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
-      get on() { return layers.isShown(def.id); },
+      get on() { return layers.isShown(def.id); }, get casts() { return !!layers.sh; }, pen: null, /* (pen: its C++'s, pen.js) */
       material: (name, dir = this.materialDir, { twin = true } = {}) => { layers.declared(def.id, name, dir); return this.material((twin && dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin(); twin: false, the output itself (#642 Medium content: the ground cover, which receives no shadow: its entry's twin: false warms that)) */
       instances: (d) => { const id = gx.createInstances(d); own.instances.push(id); return id; },
       mesh: (d) => { const id = gx.createMesh(d); own.mesh.push(id); return id; },
@@ -287,7 +288,7 @@ export class Layers {
     const x = L.ctx.gfx, w = this.want, ids = [];
     for (const id of x.drawn) if (w[id]) ids.push(id);
     if (ids.length) x.raw.visibility(ids, false);
-    x.parked = true;
+    L.ctx.pen?.park(true); x.parked = true;
   }
   resume(L, globals) {
     const ctx = L.ctx, x = ctx.gfx, w = this.want, ids = [];
@@ -295,6 +296,7 @@ export class Layers {
     x.parked = false;
     for (const id of x.drawn) if (w[id]) ids.push(id);
     if (ids.length) x.raw.visibility(ids, true);
+    ctx.pen?.park(false);
     this.live.set(L.def.id, L);
     if (L.def.resume) { const P = this.gfx.packet; if (P) P.tag = L.def.id + ':resume'; try { L.def.resume(ctx); } catch (e) { this.fail(L, e); } finally { if (P) P.tag = ''; } }
   }
@@ -476,7 +478,7 @@ export class Layers {
       const get = (n) => fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); })
         .catch((e) => (n < RETRY.fetch && netError(e) ? new Promise((res) => setTimeout(res, Math.min(15000, 500 * 2 ** n))).then(() => get(n + 1)) : Promise.reject(e)));
       const bytes = get(0), prev = this.matChain || Promise.resolve(); bytes.catch(() => {}); /* (its failure is m.id's, below) */
-      m = { users: 0, idNow: 0, id: prev.then(() => bytes, () => bytes).then((b) => (m.idNow = this.gfx.createMaterial(b))) };
+      m = { users: 0, idNow: 0, id: prev.then(() => bytes, () => bytes).then((b) => (m.idNow = this.gfx.createMaterial(b, paramsOf(name)))) };
       this.matChain = m.id.catch(() => {});
       m.id.catch(() => { if (this.mats.get(url) === m) this.mats.delete(url); });
       this.mats.set(url, m);
@@ -487,7 +489,7 @@ export class Layers {
 
   release(L) {
     const g = L.ctx.gfx, o = L.ctx.own; /* (the layer's view: its drawables' records go with them) */
-    try { L.def.dispose?.(L.ctx); } catch (e) { this.fail(L, e); }
+    try { L.ctx.pen?.drop(); L.def.dispose?.(L.ctx); } catch (e) { this.fail(L, e); }
     for (const id of o.instances.splice(0)) g.destroyInstances(id); /* (users first, INTERFACE.md section 3: a drawable with instances is refused) */
     for (const id of o.drawable.splice(0)) g.destroyDrawable(id);
     for (const id of o.mi.splice(0)) g.destroyInstance(id);
@@ -506,6 +508,6 @@ export class Layers {
 
   // what each live layer has (tools, LAYERS.md's checks)
   report() {
-    return Object.fromEntries([...this.live].map(([id, L]) => [id, { ready: L.ready, failed: L.failed, shown: this.isShown(id), drawables: L.ctx.drawables.length, meshes: L.ctx.own.mesh.length, life: L.def.life === 'world' ? 'world' : 'flight' }]));
+    return Object.fromEntries([...this.live].map(([id, L]) => [id, { ready: L.ready, failed: L.failed, shown: this.isShown(id), drawables: L.ctx.drawables.length + (L.ctx.pen?.drawables || 0), meshes: L.ctx.own.mesh.length + (L.ctx.pen?.meshes || 0), life: L.def.life === 'world' ? 'world' : 'flight' }]));
   }
 }
