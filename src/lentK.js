@@ -17,7 +17,10 @@ const own = () => {
 const left = typeof FinalizationRegistry === 'undefined' ? null : new FinalizationRegistry(({ h, P }) => { if (h === host) for (const p of P) h.free(p); }), GIVEN = new WeakMap(); // (E -> what it was given)
 // a guest that's finished with, its memory given back at once (else it is once nothing holds it). What still calls it after gets 0: a layer or a
 // part of the World let go of later frees what is gone already
-export function finish(E) { const g = GIVEN.get(E); if (!g) return; GIVEN.delete(E); left?.unregister(g); for (const k in E) if (typeof E[k] === 'function') E[k] = () => (globalThis.__late?.(k), 0); if (g.h === host || g.h.own) for (const p of g.P) g.h.free(p); }
+const KEPT = new Map(); // (E -> how many still need it, though it may be finished with: what C++ draws, till its layer is gone (lastingK.js); done: it is)
+export const keep = (E) => { const k = KEPT.get(E); if (k) k.n++; else KEPT.set(E, { n: 1, done: false }); };
+export const letGo = (E) => { const k = KEPT.get(E); if (!k || --k.n) return; KEPT.delete(E); if (k.done) finish(E); };
+export function finish(E) { const g = GIVEN.get(E), k = KEPT.get(E); if (!g) return; if (k) { k.done = true; return; } GIVEN.delete(E); left?.unregister(g); for (const k in E) if (typeof E[k] === 'function') E[k] = () => (globalThis.__late?.(k), 0); if (g.h === host || g.h.own) for (const p of g.P) g.h.free(p); }
 const NEED = new WeakMap(); // a module's fixed data: its bytes, how many functions its table holds (its first section, dylink.0)
 function needs(M) {
   let r = NEED.get(M); if (r) return r; const b = new Uint8Array(WebAssembly.Module.customSections(M, 'dylink.0')[0]); let i = 0; const leb = () => { let v = 0, s = 0, c; do { c = b[i++]; v |= (c & 127) << s; s += 7; } while (c & 128); return v >>> 0; };

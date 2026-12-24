@@ -303,7 +303,7 @@ async function roofsNyc(c) {
   }
   for (const g of CS.tallGroups) {
     for (const f of g.furn) {
-      if (f.userData.kind !== 'tank') continue;
+      if (f.of !== 'tank') continue;
       const F = viewOf(f), P = F.attributes.position.array, V = F.attributes.fv.array, N = F.attributes.normal.array, J = F.index.array;
       for (let k = 0; k + 2 < J.length; k += 3) {
         const a = J[k]; if (V[a * 4] !== C.WTANK) continue;

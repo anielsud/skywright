@@ -6,7 +6,7 @@ Layers: [`airportArea.js`](../airportArea.js) (`world.airportLOD`, `world.radar`
 `traffic.boats`, `traffic.pattern`, `traffic.heli`). Parity needs:
 [`tools/test/parity_layers/airport_area.py`](../../../../tools/test/parity_layers/airport_area.py),
 [`air_water.py`](../../../../tools/test/parity_layers/air_water.py). No existing `src/` file outside `src/gfx/layers/` is
-edited; `vehicle.js` and `buildings.js` (layers) only export helpers they already had.
+edited; `vehicle.js` and `quats.js`, `wallPics.js` (layers) only export helpers they already had.
 
 ## Which pattern where
 

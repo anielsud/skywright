@@ -1,8 +1,8 @@
-// The near city, on the page's side (src/realCity.js): what is drawn of it from where the camera is, which low tiles are wanted, and
-// which buildings' relief. And the rows of all the city draws, the far city's too (kern/horizon.h, src/farCity.js): each what its
-// drawable shows and what the render core was last told, so that a frame sends what changed and nothing else (flush).
+// The near city: what is drawn of it from where the camera is, which low tiles are wanted, and which buildings' relief. And the rows of
+// all the city draws, the far city's too (kern/horizon.h): each what its drawable shows and what the renderer was last told, so that a
+// frame sends what changed and nothing else (kern/cityDraw.h tell).
 //   groups  2 x 2 tiles' tall buildings. Far off one drawable, fewer of them (the tallest) the farther; near, its cells (500 m), each
-//           from its own list or, past farD, its far one; two far cells or more: one drawable of them all (fa), made by the page again
+//           from its own list or, past farD, its far one; two far cells or more: one drawable of them all (fa), its pieces sent again
 //           when which they are changed
 //   relief  a cell's cornices, shopfronts and signs (kern/cityRelief.h), made near the camera by the city's builder: what it needs is
 //           kept here (a descriptor a building). Level 1 for a whole cell, 2 and 3 by its 125 m squares
@@ -19,16 +19,16 @@ struct TwRow {
   i32 g, base, cap, a, n, b, bn, at, cnt, more, many, sa, sn; // (g: furniture's group; base, cap: its part of its mesh's list; a, n: what is chosen of it; b, bn: furniture's far part; at, cnt: what its drawable is over, more: its other one's (tw); many: how many of it)
   u32 id, tw; double box[6];
 };
-struct TwGroup { double x, z; i32 lv[3], row, fa, c0, nc, from; u8 one; };
+struct TwGroup { double x, z; i32 lv[3], row, fa, c0, nc, from, cb, cn, hz; u8 one; }; // (cb, cn: its far cells' lists in its mesh; hz: its number in the far city, -1 none)
 struct TwCell { i32 near, far; u8 isFar, inSet; };
 struct TwTile { double x, z; u8 in; };
 struct TwSq { double box[6]; u8 want, sent, made; };
 struct TwRel { u8 used, busy, sent, made; i32 job, nb, len, ns, rm, fe; double x, z, d, box[6]; double* D; i16* sq; TwSq* S; }; // (job: the one under way; sq: each building's square, -1 none; rm, fe: its rows)
 struct TwDue { double d; i32 k; };
 struct Town {
-  double levelD[3], furnD, groupR, furnFar, lowR, tileR, relD[3], farD, x, y, z, px, pz; i32 nRel, casts, farSet, look, planned, jobs, key, head; // (nRel: relief's levels; casts: it casts shadows on this tier)
+  double levelD[3], furnD, groupR, furnFar, lowR, tileR, relD[3], farD, x, y, z, px, pz; i32 nRel, casts, farSet, look, planned, jobs, head; // (nRel: relief's levels; casts: it casts shadows on this tier)
   Row<TwRow> R; Row<i32> spare, dirty, spareRel; Row<TwGroup> G; Row<TwCell> C; Row<TwTile> T; Row<TwRel> L; Row<TwDue> want, q;
-  Row<u32> show, occs, castL; Row<i32> ranges, lit, sets, froms, drops, wants, outs, job; double* W; u8* lvs;
+  Row<i32> sets, froms, drops, wants, outs, job; double* W; u8* lvs;
 
   // ---- the rows
   int row(int kind, int base, int cap) { int i; if (spare.n) i = spare.p[--spare.n]; else { i = R.n; R.push(TwRow()); } TwRow& r = R.p[i]; memset(&r, 0, sizeof r); r.used = 1; r.kind = (u8)kind; r.g = -1; r.base = base; r.cap = r.n = cap; r.many = 1; return i; }
@@ -41,20 +41,6 @@ struct Town {
   // its drawable is in the render core, hidden, over cnt indices from at; tw: its other one (more indices), 0 none
   void in(int i, u32 id, u32 tw, int at, int cnt, int more, int many) { TwRow& r = R.p[i]; r.id = id; r.tw = tw; r.at = at; r.cnt = cnt; r.more = more; r.many = many; r.sv = 0; r.fresh = 1; r.sc = r.so = 2; r.sa = at; r.sn = cnt; mark(i); }
   static void part(const TwRow& r, int& s, int& n) { if (r.kind == TK_FURN) { s = r.lv ? r.b : r.base; n = r.lv ? r.bn : r.cap; } else { const int o = r.a < r.cnt ? r.a : r.cnt; s = r.at + o; n = r.n < r.cnt - o ? r.n : r.cnt - o; } }
-  void tell(int i, u32 mask, int relief) {
-    TwRow& r = R.p[i]; r.dirty = 0; if (!r.used) { spare.push(i); return; } if (!r.id) return;
-    int s, n; part(r, s, n); const int v = (mask >> r.kind & 1) && r.vis && n > 0 && (relief || !r.rel);
-    if (r.rel && casts && r.cast != r.sc) { r.sc = r.cast; castL.push(r.id | (r.cast ? 0x80000000u : 0)); if (r.tw) castL.push(r.tw | (r.cast ? 0x80000000u : 0)); }
-    if (r.occ && r.vis != r.so) { r.so = r.vis; occs.push(r.id | (r.vis ? 0x80000000u : 0)); } // (what hides others counts while it's chosen, shown or not)
-    if (v && (s != r.sa || n != r.sn)) { r.sa = s; r.sn = n; ranges.push((i32)r.id); ranges.push(s); ranges.push(n); }
-    if (v != r.sv) { r.sv = (u8)v; if (v && (r.fresh || r.kind == TK_FURN)) { r.fresh = 0; lit.push(i); } show.push(r.id | (v ? 0x80000000u : 0)); if (r.tw) show.push(r.tw | (v ? 0x80000000u : 0)); }
-  }
-  // what changed since the last (mask: the kinds shown at all)
-  void flush(u32 mask, int relief) {
-    show.n = occs.n = castL.n = ranges.n = lit.n = 0; const int k = (int)(mask << 1) | (relief ? 1 : 0); const bool all = k != key; key = k;
-    if (all) for (int i = 0; i < R.n; i++) if (R.p[i].used) mark(i);
-    for (int i = 0; i < dirty.n; i++) tell(dirty.p[i], mask, relief); dirty.n = 0;
-  }
   // how many of each kind are shown, and their triangles
   void count(double* o) const { for (int k = 0; k < TK_N * 2; k++) o[k] = 0; for (int i = 0; i < R.n; i++) { const TwRow& r = R.p[i]; if (!r.used || !r.id || r.sv != 1) continue; o[r.kind]++; o[TK_N + r.kind] += (r.sn + r.more) / 3.0 * r.many; } }
 
@@ -139,7 +125,7 @@ struct Town {
   void relRows(int i, int rm, int fe) { TwRel& c = L.p[i]; c.rm = rm; c.fe = fe; cast(rm, casts && c.d < REL_CAST); cast(fe, casts && c.d < REL_CAST); }
 
   void end() {
-    for (int i = 0; i < L.n; i++) relOut(i); void* P[] = {R.p, spare.p, dirty.p, spareRel.p, G.p, C.p, T.p, L.p, want.p, q.p, show.p, occs.p, castL.p, ranges.p, lit.p, sets.p, froms.p, drops.p, wants.p, outs.p, job.p}; for (void* p : P) hfree(p);
+    for (int i = 0; i < L.n; i++) relOut(i); void* P[] = {R.p, spare.p, dirty.p, spareRel.p, G.p, C.p, T.p, L.p, want.p, q.p, sets.p, froms.p, drops.p, wants.p, outs.p, job.p}; for (void* p : P) hfree(p);
   }
 };
 }

@@ -1,7 +1,8 @@
-// The lean facade atlas baked from the packed one (src/gfx/layers/leanAtlas.js says what and why, and is its JavaScript twin): a layer
-// in two passes, `base` (its texels at level 0) and `rest` (the dark edges and the mips), the rooms behind the windows
-// painted between them by the page where a tier has them. The same bytes (tools/test/atlask.js).
+// The lean facade atlas baked from the packed one (src/gfx/layers/leanAtlas.js says what and why): a layer in
+// three passes, `base` (its texels at level 0), `rooms` (behind its windows, where a tier has them) and `rest` (the dark edges and
+// the mips). The same bytes as the JavaScript it was (tools/test/atlask.js).
 #include "mem.h"
+#include "fmath.h"
 
 struct Atlas { // (doubles first; fieldwise from atlasK.js)
   double rs, bandV, reliefK, reliefUp, reliefLeft, winT; const double* s2l; const u8 *l2s, *src, *cutA, *nrm; const float* codes; u8* arr; float* lc; u8** mip; const i32* size; const double* far; const i32* f0;
@@ -48,6 +49,40 @@ EX(base) int base(Atlas* Sp, int L, int kind, int c, int cut) {
   if (!kind) { float* l = S.lc + c * 4; l[0] = (float)cz; l[1] = (float)cw; l[2] = (float)(tw / NN); l[3] = (float)(wm / NN); l += S.cells * 4; for (int j = 0; j < 3; j++) l[j] = (float)(mean[j] / NN); l[3] = 0; }
   else if (kind == 3) S.lc[(S.cells + c) * 4 + 3] = L;
   return any;
+}
+// ---- the rooms behind the windows
+static double hsh(double a, double b) { i32 h = (i32)(i64)(a * 374761393 + b * 668265263); h = (h ^ (i32)((u32)h >> 13)) * 1274126177; return ((u32)h ^ ((u32)h >> 16)) / 4294967296.0; }
+static const double PAL[6][3] = {{0.86, 0.82, 0.74}, {0.92, 0.9, 0.86}, {0.72, 0.78, 0.8}, {0.8, 0.84, 0.72}, {0.88, 0.76, 0.7}, {0.6, 0.64, 0.7}}, FABRIC[5][3] = {{0.9, 0.88, 0.8}, {0.62, 0.18, 0.16}, {0.2, 0.3, 0.5}, {0.85, 0.75, 0.5}, {0.35, 0.45, 0.3}};
+static const double DAY = 0.8, DAY_SHOP = 1, CURTAIN = 0.5; // (a room's light by day against the wall's, a curtain's against the room's: chosen by looking at Classic's street views)
+// a room's colour (linear) at (u, v) in 0..1 of its window, v up; h: its hash
+static void room(double u, double v, double h, bool shop, double* out) {
+  const double bx0 = shop ? 0.12 : 0.2, bx1 = 1 - bx0, by0 = shop ? 0.16 : 0.22, by1 = shop ? 0.86 : 0.8, H = h * 1e6; const double* wall = PAL[(int)(hsh(H, 1) * 6)]; double a[3], ao, d; // (its albedo, the corners' shade, its depth: 0 at the glass, 1 at the back wall)
+  auto is = [&](double x, double y, double z) { a[0] = x; a[1] = y; a[2] = z; }; auto of = [&](const double* c, double k) { is(c[0] * k, c[1] * k, c[2] * k); }; auto shut = [](double x, double r) { return 0.55 + 0.45 * lo(1, x / r); };
+  if (u > bx0 && u < bx1 && v > by0 && v < by1) { // the back wall: a sofa low, a picture
+    const double fx = (u - bx0) / (bx1 - bx0), fy = (v - by0) / (by1 - by0); is(wall[0], wall[1], wall[2]); d = 1;
+    if (!shop && fy < 0.3 + 0.12 * hsh(H, 3) && __builtin_fabs(fx - 0.3 - 0.4 * hsh(H, 4)) < 0.25) of(FABRIC[(int)(hsh(H, 5) * 5)], 0.7);
+    if (fy > 0.45 && fy < 0.7 && __builtin_fabs(fx - 0.6 + 0.2 * hsh(H, 6)) < (shop ? 0.16 : 0.08)) { if (shop) is(0.7, 0.12, 0.1); else is(0.38, 0.42, 0.48); }
+    ao = shut(lo(lo(fy, 1 - fy), lo(fx, 1 - fx)), 0.12);
+  } else if (v <= by0 && __builtin_fabs(u - 0.5) * by0 < v * (0.5 - bx0) + (by0 - v) * 0.5) { d = v / by0; if (shop || hsh(H, 7) >= 0.5) is(0.5, 0.48, 0.45); else is(0.42, 0.3, 0.2); ao = shut(1 - d, 0.25); } // the floor
+  else if (v >= by1 && __builtin_fabs(u - 0.5) * (1 - by1) < (1 - v) * (0.5 - bx0) + (v - by1) * 0.5) { d = (1 - v) / (1 - by1); is(0.93, 0.93, 0.93); ao = shut(1 - d, 0.25); } // the ceiling
+  else { d = u < 0.5 ? u / bx0 : (1 - u) / bx0; of(wall, 0.85); ao = shut(lo(v, 1 - v), 0.2); } // a side wall
+  const double k = (shop ? DAY_SHOP : DAY) * ao * jexp(-lo(1, d) * 1.2); for (int j = 0; j < 3; j++) out[j] = a[j] * k; if (shop) return;
+  const double sel = hsh(H, 8); const double* f = FABRIC[(int)(hsh(H, 9) * 5)]; // curtains (either side) or a blind (from the top) on some panes, lit by the light from the glass
+  if (sel < 0.45) { const double k1 = 0.12 + 0.3 * hsh(H, 10), k2 = 0.12 + 0.3 * hsh(H, 11); if (u < k1 || u > 1 - k2) for (int j = 0; j < 3; j++) out[j] = f[j] * DAY * CURTAIN * (0.8 + 0.2 * fsin(u * 60)); }
+  else if (sel < 0.65 && v > 1 - (0.2 + 0.7 * hsh(H, 12))) { static const double B[3] = {0.86, 0.84, 0.8}; const double g = 0.85 + 0.15 * ((int)(v * 18) % 2); for (int j = 0; j < 3; j++) out[j] = B[j] * DAY * CURTAIN * g; }
+}
+// into layer L of code c: its window texels in patches (4-neighbours), those within b texels of each other one window (its panes, across their mullions)
+EX(rooms) void rooms(Atlas* Sp, int L, int c, int shop) {
+  const Atlas& S = *Sp; const int N = S.n, NN = N * N, b = (int)__builtin_ceil(4.0 * N / 112); struct Patch { i32 x0, y0, x1, y1, in; }; i32 *lab = anew<i32>(NN), *st = anew<i32>(NN); Vec<Patch> P; for (int p = 0; p < NN; p++) lab[p] = -1;
+  for (int p0 = 0; p0 < NN; p0++) {
+    if (!(S.M[p0] > 0.01f) || lab[p0] >= 0) continue; const int l = P.n; Patch B = {N, N, -1, -1, l}; int n = 0; st[n++] = p0; lab[p0] = l;
+    while (n) { const int q = st[--n], x = q % N, y = q / N; if (x < B.x0) B.x0 = x; if (y < B.y0) B.y0 = y; if (x > B.x1) B.x1 = x; if (y > B.y1) B.y1 = y; auto go = [&](int r) { if (S.M[r] > 0.01f && lab[r] < 0) { lab[r] = l; st[n++] = r; } }; if (x + 1 < N) go(q + 1); if (x) go(q - 1); if (y + 1 < N) go(q + N); if (y) go(q - N); }
+    P.push(B);
+  }
+  auto find = [&](int i) { while (P[i].in != i) i = P[i].in = P[P[i].in].in; return i; };
+  for (int i = 0; i < P.n; i++) for (int j = i + 1; j < P.n; j++) { const Patch &A = P[i], &Q = P[j]; if (A.x0 - b <= Q.x1 && Q.x0 - b <= A.x1 && A.y0 - b <= Q.y1 && Q.y0 - b <= A.y1) { const int to = find(j); P[find(i)].in = to; } }
+  Patch* W = anew<Patch>(P.n); for (int i = 0; i < P.n; i++) W[i] = P[i]; for (int i = 0; i < P.n; i++) { Patch& w = W[find(i)]; const Patch& A = P[i]; if (A.x0 < w.x0) w.x0 = A.x0; if (A.y0 < w.y0) w.y0 = A.y0; if (A.x1 > w.x1) w.x1 = A.x1; if (A.y1 > w.y1) w.y1 = A.y1; }
+  for (int p = 0; p < NN; p++) if (lab[p] >= 0) { const int r = find(lab[p]); const Patch& B = W[r]; double out[3]; room((p % N - B.x0 + 0.5) / (B.x1 - B.x0 + 1), (p / N - B.y0 + 0.5) / (B.y1 - B.y0 + 1), hsh(c * 131 + r, B.x0 * 7 + B.y0), shop, out); u8* o = S.arr + (L * NN + p) * 4; for (int j = 0; j < 3; j++) { S.bl[p * 3 + j] = (float)out[j]; o[j] = enc(S, out[j]); } }
 }
 // the texels of cls (s x s) within r steps of a 0 (4-neighbours, repeat wrap), into S.out
 static int rim(const Atlas& S, const u8* cls, int s, int r) {
