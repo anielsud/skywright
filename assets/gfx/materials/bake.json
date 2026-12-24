@@ -1759,6 +1759,22 @@
    "hash": "f74bb7d28065df7ccaacf712c9bbb809fa0a07fb40ff407d48b2879939492e9b",
    "source": "gfx/materials/octimp_low.mat"
   },
+  "parts_low": {
+   "bytes": 16692,
+   "defines": {
+    "SG_SHADOW": 0
+   },
+   "hash": "1b140fdad580c617bf34b6009e44a81fb10b48ba98335217741587db158e8968",
+   "source": "gfx/materials/parts_low.mat"
+  },
+  "parts_low_sh": {
+   "bytes": 29303,
+   "defines": {
+    "SG_SHADOW": 1
+   },
+   "hash": "2e3311e8498d69b63d4f3d0c9869fd24f06fac3b3f64ab02c63e369ccc17195f",
+   "source": "gfx/materials/parts_low.mat"
+  },
   "path_low_fade": {
    "bytes": 19543,
    "defines": {

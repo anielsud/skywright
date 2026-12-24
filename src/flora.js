@@ -37,6 +37,7 @@ import { floraWorker } from './floraWork.js';
 import { isShared, shareable, canShare } from './ground.js';
 import { FarCanopy, loadCanopy } from './farCanopy.js';
 import { loadStreetTrees, cellTrees } from './streetTrees.js';
+import { SIDE } from './squares.js';
 
 const V3 = THREE.Vector3;
 const CANOPY_R = 2700; // (m) Low: the far canopy (farCanopy.js) takes over from the trees here, just past the dense ring (2.5 km): past it a cell has only 40 of 450 trees and the forest read as bare ground (#513)
@@ -106,12 +107,17 @@ export const floraHeld = () => lastFlora != null;
 // flora's cells in the stream pool (fw): cells a job, jobs at once; ?floraworker=0: all on the page
 const FW_BATCH = 16, FW_JOBS = 2, GW_BATCH = 32, FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
 
-// Flora's fixed trees per cell (addTrees'), with a city's street trees (streetTrees.js) decoded into it the first time
-// a cell asks
+// Flora's fixed trees per cell (addTrees'), with a city's street trees decoded into it the first time a cell asks: the survey's (streetTrees.js), and, where
+// the new ground has its own (Q: squares.js, kern/parts.h, in pits its streets were laid out with), those instead
 class Extra extends Map {
-  constructor() { super(); this.far = new Map(); } // (far: how many of a cell's street trees are in the far layer too)
-  get(k) { let a = super.get(k); if (a === undefined && this.S) { a = cellTrees(this.S, k, this.vars) || null; super.set(k, a); if (a) this.far.set(k, Math.ceil(a.length / 4 * STREET_FAR)); } return a || undefined; }
+  constructor() { super(); this.far = new Map(); this.Q = null; } // (far: how many of a cell's street trees are in the far layer too)
+  get(k) { let a = super.get(k); if (a === undefined && (this.S || this.Q) && this.vars) { a = this.S && cellTrees(this.S, k, this.vars); if (this.Q) a = this.planted(k, a || []); a = a?.length ? a : null; super.set(k, a); if (a) this.far.set(k, Math.ceil(a.length / 4 * STREET_FAR)); } return a || undefined; }
   clear() { super.clear(); this.far.clear(); }
+  planted(k, was) {
+    const { Q, vars } = this, a = [], [i, j] = k.split(',').map(Number), T = Q.trees(i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL); for (let n = 0; n < was.length; n += 4) if (!Q.parted(was[n], was[n + 1])) a.push(was[n], was[n + 1], was[n + 2], was[n + 3]);
+    const mine = []; for (let n = 0; n < T.length; n += 5) { const h = T[n + 4], of = vars[String.fromCharCode(T[n + 3])], L = Array.isArray(vars) ? vars : of?.length ? of : vars.m, V = L[h % L.length]; mine.push([h * 7919 % 65521, T[n], T[n + 1], T[n + 2] / V.model.H, V.idx]); }
+    /* (in no order of place: a cell's first ones are what is seen of it from far) */ for (const t of mine.sort((p, q) => p[0] - q[0])) a.push(t[1], t[2], t[3], t[4]); return a;
+  }
 }
 export class Flora {
   constructor(world) {
@@ -151,8 +157,9 @@ export class Flora {
     if (typeof process === 'undefined' && W.real && loc.id && this.kinds.broadleaf) loadStreetTrees(loc.id).then((S) => {
       if (!S || this.over) return;
       this.street = S; this.extra.vars = sv.m.length ? sv : this.kinds.broadleaf.vars; this.extra.S = S; this.extra.clear();
-      this.grove.street(S.at.keys()); this.grove.redo(-Infinity, -Infinity, Infinity, Infinity); this.wantAt = null;
+      this.grove.street(new Set([...S.at.keys(), ...this.parted()])); this.grove.redo(-Infinity, -Infinity, Infinity, Infinity); this.wantAt = null;
     });
+    if (W.squares?.index.p?.length) { this.extra.Q = W.squares; this.extra.vars = sv.m.length ? sv : this.kinds.broadleaf.vars; W.squares.planted.push((...b) => this.plant(...b)); }
     // the impostor atlas's size: every variant from oct x oct directions, cells of impCell px, impGX x impGY variants
     // (gfx/layers/flora.js pictures them, and sets captured and rockCaptured)
     const NV = this.vars.length, N = (this.oct = this.T.oct), maxT = Math.min(W.renderer.capabilities.maxTextureSize, 8192);
@@ -184,6 +191,9 @@ export class Flora {
   // (sharp: a city's mask is traced tree by tree from the photo, parktrees.py: each tree reads it where it stands, not
   // from the cell's 23 m grid, so a line of trees along a path stays on the path's edge and a lawn stays open)
   setForestMask(fn, bare = null) { this.mask = fn || null; this.bare = bare; this.sharp = !!(fn && this.w.loc.city); this.woods = null; this.reset(); } // bare(x, z): nothing grows there (a city's pavements)
+  // the cells the new ground's squares with trees of their own reach into; and those of one that came in made again (squares.js planted)
+  parted() { const p = this.w.squares?.index.p || [], K = new Set(); for (let n = 0; n < p.length; n += 2) for (let i = Math.floor(p[n] * SIDE / CELL); i * CELL < (p[n] + 1) * SIDE; i++) for (let j = Math.floor(p[n + 1] * SIDE / CELL); j * CELL < (p[n + 1] + 1) * SIDE; j++) K.add(i + ',' + j); return K; }
+  plant(x0, z0, x1, z1) { if (this.over || !this.extra.vars) return; for (let i = Math.floor(x0 / CELL); i * CELL < x1; i++) for (let j = Math.floor(z0 / CELL); j * CELL < z1; j++) { const k = this.key(i, j); this.extra.delete(k); this.extra.far.delete(k); } this.grove.redo(x0, z0, x1, z1); this.wantAt = null; }
   // extra trees from outside (e.g. OpenStreamMap): [{ x, z, kind?, scale? }]
   addTrees(list) {
     for (const t of list) {

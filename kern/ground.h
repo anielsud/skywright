@@ -5,6 +5,7 @@
 #pragma once
 #include "mem.h"
 #include "squares.h"
+#include "parts.h"
 
 // ---- the road surface
 static const double R_FILL = 0.6, R_CUT = 0.9, R_VERGE = 1.5, R_BLEND = 3, R_MINOR_RANK = 1e7, R_MINOR_EDGE = 1.5, R_CITY_TOP = 0.18, R_PAVE_RAMP = 2, R_CITY_BAND = 12, R_SLAB = 4.5 - 1.5, R_SLAB_FALL = 0.23, R_STREET = 3.5 - 1.5;
