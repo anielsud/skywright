@@ -41,7 +41,7 @@ export function hookKey(m) {
   if (RELIEF_K.has(m)) return 'relief';
   return L.share ? 'safe:' + L.share : 'look' + idOf(L) + ':' + L.key;
 }
-const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.uuid : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
+const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.id : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
 // everything about a material but its name and the fields in skip (those that move into the vertices): equal keys, equal pixels
 export function matKey(m, skip) {
   const sh = SHARED.get(m); if (sh) skip = new Set([...skip, ...PER_VERTEX[sh.mode]]); // (what its vertices hold: not its own)

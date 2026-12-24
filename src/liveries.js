@@ -98,7 +98,7 @@ export const FINISH = {
   deep: { roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.25, envMapIntensity: 0.5 }, // soft, dark: reflections don't grey out a black paint job
 };
 function liveryMaterial(L, base, mask, finish) {
-  const key = base.uuid + '|' + mask + '|' + finish;
+  const key = base.id + '|' + mask + '|' + finish;
   if (L.mats.has(key)) return L.mats.get(key);
   const m = base.clone();
   Object.assign(m, FINISH[finish] || {});

@@ -24,7 +24,7 @@ export function batchParked(placed) {
   const objects = [], owned = [];
   for (const { mode, items } of buckets.values()) {
     const mats = new Set(items.map((x) => x.mat)), per = mats.size > 1 ? mode : 'none', mat = mats.size > 1 ? sharedMaterial(items[0].mat, mode) : items[0].mat; if (mat !== items[0].mat) owned.push(mat);
-    const ids = new Map(), geos = [], of = items.map((x) => { const k = x.g.uuid + '|' + x.mat.uuid; let i = ids.get(k); if (i === undefined) { ids.set(k, (i = geos.length)); geos.push({ A: { ...x.g.attributes, ...fieldsOf(x.mat, per) }, ix: x.g.index }); } return i; });
+    const ids = new Map(), geos = [], of = items.map((x) => { const k = x.g.id + '|' + x.mat.id; let i = ids.get(k); if (i === undefined) { ids.set(k, (i = geos.length)); geos.push({ A: { ...x.g.attributes, ...fieldsOf(x.mat, per) }, ix: x.g.index }); } return i; });
     const B = new Bundle(mat, geos, of); items.forEach((x, i) => x.m.toArray(B.at, i * 16)); if (B.own) B.geometry.userData.freeOnUpload = true; /* (its arrays let go once the renderer has them: gpuFree.js coreSent) */ objects.push(B);
   }
   return { objects, dispose: () => owned.forEach((x) => x.dispose()) };

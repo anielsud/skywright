@@ -34,7 +34,7 @@ export function* mergeByMaterialGen(root, skip = () => false, err = 0) {
     m.multiplyMatrices(inv, o.matrixWorld);
     let g = err ? simplifyGeometry(o.geometry, err / m.getMaxScaleOnAxis()) : o.geometry; // (its own units: err in the root's metres)
     if (!g.attributes.normal) { g = g.index ? g.toNonIndexed() : g.clone(); g.computeVertexNormals(); }
-    const slot = kitSlot(o.material), mat = slot < 0 ? o.material : kitMaterial(), key = mat.uuid; if (!buckets.has(key)) buckets.set(key, { mat, pieces: [] }); // (all small fittings share one material, so they merge into one mesh)
+    const slot = kitSlot(o.material), mat = slot < 0 ? o.material : kitMaterial(), key = mat.id; if (!buckets.has(key)) buckets.set(key, { mat, pieces: [] }); // (all small fittings share one material, so they merge into one mesh)
     buckets.get(key).pieces.push({ A: slot < 0 ? g.attributes : { ...g.attributes, uv: kitSpot(slot) }, ix: g.index, thin: true, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), turn: m.determinant() < 0 }); // (flip: mirrored, its outward winding put back)
   }
   const out = new THREE.Group();

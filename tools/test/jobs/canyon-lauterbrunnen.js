@@ -235,7 +235,7 @@ async function onFoot(T) {
   T.advance(1 / 30); // (a frame or two on foot: the button follows in the frame)
   const w = F.walker, g = groundBelow(F.env, w.x.x, w.x.z, w.x.y);
   T.check('out: the walker stands on the ground beside the vehicle', Math.abs(w.x.y - g.h) < 0.05 && reach(ac, w.x) < WALK.reach && bodyOverlap(ac, w.x) === 0, `${(w.x.y - g.h).toFixed(3)} m off the ground, ${reach(ac, w.x).toFixed(2)} m from the vehicle`);
-  T.check('out: the seat is empty, the walker shows, walking controls', F.pilot && !F.pilot.visible && w.root.visible && S.controls.vehicle === 'walk' && btn().textContent === 'GET IN', `pilot ${F.pilot?.visible}, controls ${S.controls.vehicle}, button ${btn().textContent}`);
+  T.check('out: the seat is empty, the walker shows, walking controls', F.pilot && !F.pilot.root.visible && w.root.visible && S.controls.vehicle === 'walk' && btn().textContent === 'GET IN', `pilot ${F.pilot?.root.visible}, controls ${S.controls.vehicle}, button ${btn().textContent}`);
   const p0 = w.x.clone(); let inside = 0, air = 0;
   S.rig.walkYaw = w.heading + Math.PI; S.rig.look.yaw = 0; // (facing away from the vehicle: walk off)
   S.controls.keys.add('w');
@@ -262,7 +262,7 @@ async function onFoot(T) {
   T.check('repair: fixed, the wheel back on, its debris gone, the button hidden', !ac.damaged && wheel.alive && !ac.built.off.size && F.debris.length === nDeb && !fix(), `damaged ${ac.damaged}, wheel ${wheel.alive ? 'on' : 'off'}, debris ${F.debris.length - nDeb}, button ${fix() ? 'shown' : 'hidden'}`);
   S.onAction('exit'); await T.until(() => !F.onFoot && !F.blink, { what: 'getting in', timeout: 10 });
   T.advance(1 / 30);
-  T.check('in: the pilot is back in the seat, the walker gone, the car\'s controls', F.pilot.visible && !w.root.visible && S.controls.vehicle === 'car', `pilot ${F.pilot.visible}, controls ${S.controls.vehicle}`);
+  T.check('in: the pilot is back in the seat, the walker gone, the car\'s controls', F.pilot.root.visible && !w.root.visible && S.controls.vehicle === 'car', `pilot ${F.pilot.root.visible}, controls ${S.controls.vehicle}`);
   S.controls.pedal.gas = 1; try { T.advance(2); } finally { S.controls.pedal.gas = 0; }
   T.check('in: it drives off', ac.v.length() > 2, `${ac.v.length().toFixed(1)} m/s after 2 s of gas`);
   T.advance(3); // (rolling to a stop before the next step)
