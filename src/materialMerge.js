@@ -16,6 +16,10 @@ import { same } from './gather.js';
 
 // bubbleCockpit.js relief(): each relief material's kind (its uRelK)
 export const RELIEF_K = new WeakMap();
+// a surface finish (vehicle_low.mat VEH_FIN; drawn on High and Ultra, a plain paint below): its kind goes where a relief's does. 0-8: a cab's (cabKit.js
+// KINDS), 9: a flight deck's atlas (how strong and how coarse from its roughness map's red and blue), 10: its lining, 11: a jet's panel
+export const FINISH = { DECK: 9, LINER: 10, JET: 11 };
+export function finish(m, K) { RELIEF_K.set(m, K); return setLook(m, 'finish', [], { finish: true }); }
 // a material whose hook wraps another's: material -> { inner, tag } (sonic.js heatMaterial, cabinLight.js cabinMaterial)
 export const WRAPS = new WeakMap();
 // liveries.js liveryMaterial: material -> { L: its design's compiled livery (shared by all its parts), base, mask: the

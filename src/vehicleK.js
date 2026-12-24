@@ -3,7 +3,7 @@
 // good until it's next asked for anything, so they're sent at once (vehicle.js meshOf) and copied nowhere.
 import { works, worksIf as mod, put, nums, attr } from './worksK.js';
 
-const NAMES = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun'];
+const NAMES = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun', 'cabinLamp'], AT = 52 + NAMES.length * 4; /* (AT: where Job's pointers start, after its attributes) */
 // an sRGB texel's byte as the GPU decodes it; a palette's maps (built.js, vehicle.js paletteOf) as the compiled code reads them (vehicle.cpp Texels)
 let LIN = null; export const linear = (E) => put(E, (LIN ||= Float64Array.from({ length: 256 }, (_, b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); })));
 export const texelsOf = (E, P) => put(E, Int32Array.from([P.map, P.roughnessMap, P.metalnessMap].flatMap((p) => (p ? [put(E, p.d), p.W, p.H, p.t.flipY ? 1 : 0, p.t.colorSpace === 'srgb' ? 1 : 0] : [0, 0, 0, 0, 0]))));
@@ -11,10 +11,10 @@ export const texelsOf = (E, P) => put(E, Int32Array.from([P.map, P.roughnessMap,
 function job(E, J) {
   const p = E.paintJob() >>> 0, { g } = J, ix = g.index, A = NAMES.flatMap((k) => attr(E, g.attributes[k])), nr = J.ranges.length, mats = (L) => (L ? nums(E, L.flatMap((m) => [...m])) : 0), only = J.only && [J.only[0], J.only[1] || []];
   const ptr = [put(E, Int32Array.from(J.ranges.flatMap((r) => [r.part, r.vs, r.vc, r.is, r.ic]))), put(E, J.su || new Float64Array(nr * 2).fill(1)), mats(J.livM), J.key ? mats(J.mats) : 0, nums(E, J.key), J.pal ? linear(E) : 0, J.pal ? texelsOf(E, J.pal) : 0, put(E, J.lay), put(E, ix), put(E, J.lod), J.lod ? put(E, Int32Array.from(J.lod.counts)) : 0, only ? put(E, Uint32Array.from([...only[0], ...only[1], 0])) : 0];
-  const on = (x) => (x ? 1 : 0), D = new Float64Array(E.memory.buffer, p, 26), I = new Int32Array(E.memory.buffer, p, 122);
+  const on = (x) => (x ? 1 : 0), D = new Float64Array(E.memory.buffer, p, 26), I = new Int32Array(E.memory.buffer, p, AT + 30);
   if (J.diffuse) { D.set(J.diffuse); D.set([J.cc, J.w, J.rough, J.metal, J.subMin], 3); D.set(J.T, 8); if (J.T2) D.set(J.T2, 17); }
-  I.set(A, 52); I.set(ptr, 92);
-  I.set([nr, on(J.ch1), on(J.T2), on(J.winCh1), on(J.livery), J.mask0 || 0, on(J.cab), on(J.sun), J.nLay || 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, J.lod?.length || 0, on(J.runs), J.sub || 0, J.many || 0, on(J.palCh1), only?.[0].length || 0, only?.[1].length || 0, on(J.compact)], 104);
+  I.set(A, 52); I.set(ptr, AT);
+  I.set([nr, on(J.ch1), on(J.T2), on(J.winCh1), on(J.livery), J.mask0 || 0, on(J.cab), on(J.sun), J.nLay || 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, J.lod?.length || 0, on(J.runs), J.sub || 0, J.many || 0, on(J.palCh1), only?.[0].length || 0, only?.[1].length || 0, on(J.compact)], AT + ptr.length);
   return p;
 }
 const viewed = (E, L) => L.map(([T, p, n]) => new T(E.memory.buffer, p >>> 0, n)), indexed = (n, p, k) => [n > 65535 ? Uint32Array : Uint16Array, p, k], bytes = (o) => { o.bytes = o.buffers.reduce((s, b) => s + b.byteLength, 0) + o.indices.byteLength; return o; };

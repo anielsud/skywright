@@ -11,6 +11,7 @@
 //                        three's NormalBlending (premultiplied here: Filament's transparent mode)
 //   vehicle_low_add      (none: the nav lights are NormalBlending in Classic too; kept out)
 //   vehicle_low_add_l0   additive parts, no livery (the engines' flames, flame cores, glow discs, shock diamonds; #642 P9);
+//                        VEH_FIN: a cabin's surfaces (finishOf) and its lamps at night (nav.z how far up), on High and Ultra
 //                        VEH_ADD (#642 High looks): a basic material (liv.w 1) unlit, its own colour, as three draws it
 //   vehicle_low_a        opaque, NO part table: one drawable per part (the batching measurement's option a)
 //   vehicle_low_clip     opaque, the part table, with a clip plane (VEH_CLIP: clipP, a discard): only the gear struts
@@ -37,8 +38,7 @@
 //   nav lights' vSide, vMode (navLights.js)  -> vCol.x, vCol.y (they have no vertex colours)
 // So 5 of 5 variables, uv0 + uv1, world position and normal built in; no per-pixel cost beyond the map transforms.
 // Not ported (Medium and above only, or not on the player's vehicle at Low): shadows (no shadow maps at Low), the
-// reflection environment (envMap: Low has envLite), the cabin's night lamps (cabinLight.js CABIN_LAMP: 2 more values,
-// 'cabin2' programs), transmission, iridescence, normal maps (none on vehicle parts at Low).
+// reflection environment (envMap: Low has envLite), transmission, iridescence, normal maps (none on vehicle parts at Low).
 //
 // VERTEX ATTRIBUTES (the layer's build of each batch: src/gfx/layers/vehicle.js)
 //   position -> POSITION (FLOAT3)      normal -> TANGENTS (SHORT4 normalised quaternion)
@@ -169,7 +169,14 @@ vertex {
         vec3 fogT, fogI;
         fogVertex(wpU, camU, viewZ, fogT, fogI);
         material.vFogA = vec4(fogT, fogI.r);
+#if VEH_FIN
+        /* its kind, and a part of one: the deck's lamps on the side that's seen (c1.w: the front's and the back's in one) */
+        float lampF = floor(c1.w / 2048.0), lampB = c1.w - lampF * 2048.0;
+        float side = dot(getWorldFromModelNormalMatrix() * n, getWorldCameraPosition() - (getWorldFromModelMatrix() * vec4(pr, 1.0)).xyz);
+        material.vFogB = vec4(fogI.gb, c1.z + 0.96 * (side >= 0.0 ? lampF : lampB) / 2047.0 + 0.02, cabSun);
+#else
         material.vFogB = vec4(fogI.gb, c1.z, cabSun);
+#endif
         material.vPos = vec4(getCustom4().xyz, c1.x);
         material.vCab = getCustom2();
         material.vCol = vec4(col, metal);
@@ -225,6 +232,30 @@ fragment {
                    mix(mix(gH(i + vec3(0,0,1)), gH(i + vec3(1,0,1)), f.x), mix(gH(i + vec3(0,1,1)), gH(i + vec3(1,1,1)), f.x), f.y), f.z); }
     vec3 rBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
         vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }
+#if VEH_FIN
+    /* a cabin's surfaces (materialMerge.js finish): what kind kd's grain does at p: out h, the height that bumps it, by k; c, r: what its colour and
+       its roughness are multiplied by; ra: added to the roughness; ao: the light it gets of what's all round. cl: its roughness map's texel; a: uv1 (a jet's
+       panel: how shut in, and what it's made of); fw: how much of p a pixel spans */
+    void finishOf(float kd, vec3 p, vec4 cl, vec2 a, float fw, out float h, out float k, out float c, out float r, out float ra, out float ao) {
+        h = 0.0; k = 0.0; c = 1.0; r = 1.0; ra = 0.0; ao = 1.0;
+        if (kd < 0.5) { h = (gN(p * 900.0) - 0.5) * 0.25 + (gN(p * 150.0) - 0.5) * 0.2; k = 0.00035; c = 1.0 + (gN(p * 55.0) - 0.5) * 0.1 + (gN(p * 7.0) - 0.5) * 0.12; ra = (gN(p * 35.0) - 0.5) * 0.22; } /* powder coat */
+        else if (kd < 1.5) { float s = gN(p * vec3(3.0, 420.0, 420.0)); h = (s - 0.5) * 0.3 + (gN(p * 60.0) - 0.5) * 0.1; k = 0.00022; c = 1.0 + (s - 0.5) * 0.16 + (gN(p * 6.0) - 0.5) * 0.12; ra = (s - 0.5) * 0.3 + (gN(p * 9.0) - 0.5) * 0.15; } /* brushed */
+        else if (kd < 2.5) { h = sin(p.x * 2600.0 + p.z * 900.0) * sin(p.y * 2600.0 - p.z * 1700.0) * 0.25 * (1.0 - clamp(fw * 900.0, 0.0, 1.0)) + (gN(p * 45.0) - 0.5) * 0.5; k = 0.0006; c = 1.0 + (gN(p * 30.0) - 0.5) * 0.14 + (gN(p * 5.0) - 0.5) * 0.1; ra = (gN(p * 25.0) - 0.5) * 0.1; } /* fabric */
+        else if (kd < 3.5) { h = (gN(p * 380.0) - 0.5) * 0.8 + (gN(p * 45.0) - 0.5) * 0.5; k = 0.0007; c = 1.0 + (gN(p * 22.0) - 0.5) * 0.16; ra = (gN(p * 40.0) - 0.5) * 0.08; } /* foam */
+        else if (kd < 4.5) { h = (gN(p * 650.0) - 0.5) * 0.55 + (gN(p * 110.0) - 0.5) * 0.3; k = 0.0004; c = 1.0 + (gN(p * 14.0) - 0.5) * 0.12 + (gN(p * 70.0) - 0.5) * 0.05; ra = (gN(p * 30.0) - 0.5) * 0.18; } /* leather */
+        else if (kd < 5.5) { h = (gN(p * 320.0) - 0.5) * 0.7 + (gN(p * 25.0) - 0.5) * 0.4; k = 0.0006; c = 1.0 + (gN(p * 18.0) - 0.5) * 0.14; ra = (gN(p * 20.0) - 0.5) * 0.1; } /* rubber */
+        else if (kd < 6.5) { h = (gN(p * 800.0) - 0.5) * 0.2 + (gN(p * 120.0) - 0.5) * 0.12; k = 0.0003; c = 1.0 + (gN(p * 50.0) - 0.5) * 0.035 + (gN(p * 5.0) - 0.5) * 0.05; ra = (gN(p * 30.0) - 0.5) * 0.12; } /* gelcoat */
+        else if (kd < 7.5) { h = (gN(p * 400.0) - 0.5) * 0.05; k = 0.0002; c = 1.0 + (gN(p * 9.0) - 0.5) * 0.12; ra = (gN(p * 14.0) - 0.5) * 0.12; } /* carbon */
+        else if (kd < 8.5) { float sc = smoothstep(0.55, 0.8, gN(p * vec3(2.2, 1.0, 3.5)) * 0.7 + gN(p * 18.0) * 0.3); h = (gN(p * 700.0) - 0.5) * 0.25; k = 0.0003;
+            c = 1.0 + sc * 0.28 - smoothstep(0.6, 0.85, gN(p * 4.0 + 7.0)) * 0.18 + (gN(p * 60.0) - 0.5) * 0.1; ra = sc * 0.2 + (gN(p * 30.0) - 0.5) * 0.15; } /* a floor: scuffed where feet go */
+        else if (kd < 10.5) { float gs = kd < 9.5 ? cl.r : 0.4, co = kd < 9.5 ? cl.b : 0.08, f = mix(900.0, 75.0, co), mid = gN(p * 14.0 + 1.3); /* a flight deck */
+            h = mix((gN(p * f) - 0.5) + (gN(p * f * 2.3 + 3.7) - 0.5) * 0.5, 0.0, clamp(fw * f * 0.7, 0.0, 1.0)); k = gs * mix(0.00035, 0.0016, co);
+            c = 1.0 + (gN(p * 2.2) - 0.5) * 0.14 + (mid - 0.5) * 0.08 + h * 0.22 * gs; r = 1.0 + (mid - 0.5) * 0.45 + h * 0.35 * gs; }
+        else { float fab = step(0.75, a.y), coam = step(0.25, a.y) * (1.0 - fab), g = gN(p * 260.0), f = gN(p * 1500.0), w = clamp(fw * 500.0, 0.0, 1.0), seam = abs(fract(p.y / 0.065) - 0.5) * 0.065, in_ = min(a.x, 0.9); vec3 q = p * 1100.0; /* a jet's panel: paint, quilted cloth, the matt coaming */
+            c = (0.92 + 0.12 * g + 0.06 * (f - 0.5) * (1.0 - w)) * (1.0 - in_ * 0.62) * (1.0 - fab * 0.3 * (1.0 - smoothstep(0.0, 0.004, seam))); ra = (g - 0.5) * 0.14 + (f - 0.5) * 0.08; ao = 1.0 - in_ * 0.5; k = 0.0005;
+            h = (f - 0.5) * 0.25 + fab * (sin(q.x + q.z) * sin(q.y) * 0.45 - (1.0 - smoothstep(0.0, 0.005, seam)) * 2.0 + step(0.5, fract((p.x + p.z) * 140.0)) * (1.0 - smoothstep(0.006, 0.009, seam)) * smoothstep(0.004, 0.006, seam) * 0.8) + coam * (gN(p * 700.0) - 0.5) * 1.4; h *= 1.0 - w; }
+    }
+#endif
     vec2 tuv(mat3 T, float c, vec2 a, vec2 b) { return (T * vec3(c > 0.5 ? b : a, 1.0)).xy; }
 
     /* ---- liveries.js: one layer of the livery (its loop over livN layers, written out below) ---- */
@@ -387,6 +418,10 @@ fragment {
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.54, 0.45), dust); grime = max(grime, dust);
         }
         float relK = variable_vFogB.z; vec3 relP = variable_vPos.xyz;
+#if VEH_FIN
+        float finH = 0.0, finK = 0.0, finC = 1.0, finR = 1.0, finA = 0.0, finO = 1.0;
+        if (fC.z > 0.5) { finishOf(floor(relK), relP, fA.w > 0.5 ? texture(materialParams_roughnessMap, tuv(materialParams.roughT, ch.w, u0, u1)) : vec4(0.0), u1, length(fwidth(relP)), finH, finK, finC, finR, finA, finO); diffuseColor.rgb *= finC; }
+#else
         if (fC.z > 0.5) { /* bubbleCockpit.js relief: colour */
             if (relK < 0.5) { float s = fract(relP.y * 26.0), fw = clamp(fwidth(relP.y) * 120.0, 0.0, 1.0);
                 float dash = step(0.45, fract((relP.x + relP.z) * 260.0)), row = (smoothstep(0.07, 0.085, s) - smoothstep(0.1, 0.115, s)) + (smoothstep(0.885, 0.9, s) - smoothstep(0.915, 0.93, s));
@@ -396,15 +431,20 @@ fragment {
             else if (relK < 2.5) { diffuseColor.rgb *= 0.8 + 0.35 * gN(relP * 22.0); }
             else if (relK < 3.5) { diffuseColor.rgb *= (0.82 + 0.3 * gN(relP * 30.0)) * mix(1.0, 0.62, smoothstep(0.12, 0.3, abs(relP.x))) * mix(0.7, 1.0, smoothstep(-0.68, -0.45, relP.y)); }
         }
+#endif
         float roughnessFactor = variable_vPos.w >= 0.0 ? variable_vPos.w : materialParams.pbr.x;
         float metalnessFactor = variable_vPos.w >= 0.0 ? variable_vCol.w : materialParams.pbr.y;
         if (fA.w > 0.5) roughnessFactor *= texture(materialParams_roughnessMap, tuv(materialParams.roughT, ch.w, u0, u1)).g;
         if (fB.z > 0.5) metalnessFactor *= texture(materialParams_metalnessMap, tuv(materialParams.metalT, ch2.z, u0, u1)).b;
         roughnessFactor = mix(roughnessFactor, 0.82, grime);
+#if VEH_FIN
+        roughnessFactor = clamp(roughnessFactor * finR + finA, 0.04, 1.0);
+#else
         if (fC.z > 0.5) {
             if (relK < 0.5) { roughnessFactor = clamp(roughnessFactor * (0.7 + 0.6 * gN(relP * 18.0)), 0.25, 1.0); }
             else if (relK < 1.5) { roughnessFactor = clamp(roughnessFactor * (0.75 + 0.5 * gN(relP * 15.0)), 0.3, 1.0); }
         }
+#endif
         vec3 nonPerturbedNormal = normal;
         if (fA.z > 0.5) { /* three's bump map (perturbNormalArb), in world space */
             vec2 bu = tuv(materialParams.bumpT, ch.z, u0, u1), dSTdx = dFdx(bu), dSTdy = dFdy(bu);
@@ -417,6 +457,9 @@ fragment {
             vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
             normal = normalize(abs(fDet) * normal - vGrad);
         }
+#if VEH_FIN
+        if (fC.z > 0.5) normal = rBump(normal, wp, finH, finK);
+#else
         if (fC.z > 0.5) { /* relief: bump */
             if (relK < 0.5) { float g = (gN(relP * 360.0) - 0.5) * 0.5 + (gN(relP * 1000.0) - 0.5) * 0.2; float s = fract(relP.y * 26.0); float fw = clamp(fwidth(relP.y) * 120.0, 0.0, 1.0); float h = g + mix(sqrt(sin(3.14159 * s)) * 1.4, 0.9, fw); normal = rBump(normal, wp, h, 0.0013); }
             else if (relK < 1.5) { float h = (gN(relP * 900.0) - 0.5) * 0.6 + (gN(relP * 2600.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0002); }
@@ -428,6 +471,7 @@ fragment {
             else if (relK < 5.5) { float h = (gN(relP * 320.0) - 0.5) * 0.6 + (gN(relP * 900.0) - 0.5) * 0.25; normal = rBump(normal, wp, h, 0.00035); }
             else if (relK < 6.5) { float h = (gN(relP * 700.0) - 0.5) * 0.8 + (gN(relP * 90.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0007); }
         }
+#endif
         float heatHot = 0.0;
         if (fC.w > 0.5 && materialParams.heatB.w > 150.0) { /* sonic.js heat glow */
             float stag = smoothstep(-0.15, 0.8, dot(normal, materialParams.heatA.xyz));
@@ -494,6 +538,14 @@ fragment {
             float ca = gl_FrontFacing ? vCabin.x : vCabin.z, cg = (gl_FrontFacing ? vCabin.y : vCabin.w) * 4.0;
             indirectDiffuse *= ca; indirectSpecular *= ca; ccIndirect *= ca;
             indirectDiffuse += diffuseColor.rgb * cg * vec3(0.85, 0.95, 1.0);
+#if VEH_FIN
+            indirectDiffuse *= finO; indirectSpecular *= finO;
+            float nightK = materialParams.nav.z;
+            if (nightK > 0.0) { /* the deck's own lamps, warm, and its panels' legends lit from inside: the dim glows, not the screens */
+                indirectDiffuse += diffuseColor.rgb * vec3(1.0, 0.68, 0.38) * (clamp((fract(relK) - 0.02) / 0.96, 0.0, 1.0) * 32.0 * nightK);
+                float em = max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b));
+                totalEmissiveRadiance *= 1.0 + nightK * 4.0 * (1.0 - smoothstep(0.1, 0.35, em)); }
+#endif
             if (materialParams.cabin.w > 0.5) { float s = smoothstep(0.15, 0.6, variable_vFogB.w); directDiffuse *= s; directSpecular *= s; }
         }
         vec3 outgoingLight = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular + totalEmissiveRadiance;

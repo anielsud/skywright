@@ -7,12 +7,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
-import { FOG } from './shaders.js';
 import { tubeOf } from './tubeFast.js';
 import { clip, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { named } from './named.js';
-import { setLook } from './matLook.js';
+import { FINISH, finish } from './materialMerge.js';
 import { same } from './gather.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -396,13 +395,12 @@ function fdAtlasTextures() {
   const emi = tex(ce, true); emi.repeat.set(2, 1); // (the emissive map covers the left half only)
   return { map: tex(ca, true), emi, rm: tex(small, false) };
 }
-// (the deck's surface grain, a value noise over the position, isn't drawn by the render core: it has no trait for it)
-const deck = (m, fixed) => setLook(m, 'fd-' + (fixed ? fixed.join('-') : 'atlas'), [FOG]);
-export const fdMat = named('detail.fdMat', () => { const t = fdAtlasTextures(); return deck(new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emi, emissive: 0xffffff, emissiveIntensity: 0.95, roughnessMap: t.rm, roughness: 1, metalness: 0 })); });
+// (the deck's surface grain: a value noise over the position, so no surface reads as a flat colour)
+export const fdMat = named('detail.fdMat', () => { const t = fdAtlasTextures(); return finish(new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emi, emissive: 0xffffff, emissiveIntensity: 0.95, roughnessMap: t.rm, roughness: 1, metalness: 0 }), FINISH.DECK); });
 // glass over the displays: a black, glossy layer added on top (only its reflection shows)
 export const fdGlassMat = named('detail.fdGlassMat', () => new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.06, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 1.8 }));
 // the lining inside the skin (seen from inside: back faces), a mid grey (the photos' deck reads dark round its bright windows), with the same grain
-export const fdLinerMat = named('detail.fdLinerMat', () => deck(new THREE.MeshStandardMaterial({ color: 0x6d757c, roughness: 0.86, side: THREE.BackSide }), [0.4, 0.08]));
+export const fdLinerMat = named('detail.fdLinerMat', () => finish(new THREE.MeshStandardMaterial({ color: 0x6d757c, roughness: 0.86, side: THREE.BackSide }), FINISH.LINER));
 
 // ---------- small fittings: greenhouse nose, electric fan motor, landing and position lights, pylon ----------
 

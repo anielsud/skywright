@@ -148,7 +148,7 @@ export const surfaceKind = kind;
 export function cabFinish(meshes, box, { ao = 1, fallback = 'powder', kinds = null } = {}) {
   for (const m of meshes) {
     const base = m.material; if (!m.isMesh || m.userData.live || !base || Array.isArray(base) || !base.isMeshStandardMaterial || base.transparent || base === atlasMat()) continue;
-    const kd = kinds?.get(base) || base.userData.cabKind || (base.metalness > 0.8 && base.roughness < 0.2 ? null : fallback); if (kd) m.material = finished(base, kd, box, ao);
+    const kd = kinds?.get(base) || base.userData.cabKind || (base.metalness > 0.8 && base.roughness < 0.2 ? null : fallback); if (kd && !base.look) m.material = finished(base, kd, box, ao); /* (one with a look has a surface of its own) */
   }
 }
 

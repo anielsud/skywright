@@ -31,7 +31,7 @@ static void column(const Attr& A, u32 i0, int n, int c, double* o, int step) {
 }
 struct Range { i32 part, vs, vc, is, ic; }; // (is, ic: its corners, where there's an index)
 struct Texels { const u8* d; i32 W, H, flip, srgb; }; // (a map of a few texels, read nearest; d 0: none)
-enum { POS, NOR, UV, UV1, COL, RM, MASK, LIV, CABL, CABS, NA };
+enum { POS, NOR, UV, UV1, COL, RM, MASK, LIV, CABL, CABS, LAMP, NA };
 struct Layer { double t0[4], t1[4], A[4], B[4], lo[4], hi[4]; i32 type, fl, proj, pad; };
 struct Job {
   double dif[3], cc, w, r0, m0, subMin, T[9], T2[9];
@@ -268,6 +268,7 @@ EX(lay) LOut* lay(Job* Jp, double partK, int liv) {
     for (int c = 0; c < 2; c++) { if (A[UV].p) O->uv0[o * 2 + c] = (float)rd(A[UV], i, c); if (U1.p) O->uv1[o * 2 + c] = (float)rd(U1, i, c); }
     float* q = O->cu + o * 20; double k = J.light ? J.light[was[o]] : 1; for (int c = 0; c < 3; c++) { q[c] = (float)g(COL, i, c, 1); if (J.light) q[c] = (float)(q[c] * k); } q[3] = J.rg[ri].part;
     q[4] = A[RM].p ? (float)rd(A[RM], i, 0) : -1; q[5] = A[RM].p ? (float)rd(A[RM], i, 1) : 0; q[6] = (float)(A[MASK].p ? rd(A[MASK], i, 0) : partK);
+    if (A[LAMP].p) q[7] = (float)(fl(g(LAMP, i, 0, 0) * 2047 + 0.5) * 2048 + fl(g(LAMP, i, 1, 0) * 2047 + 0.5)); // (a deck's lamps, its front's and its back's in one)
     q[8] = (float)g(CABL, i, 0, 1); q[9] = (float)g(CABL, i, 1, 0); q[10] = (float)g(CABL, i, 2, 1); q[11] = (float)g(CABL, i, 3, 0); q[12] = (float)g(CABS, i, 0, 1); for (int c = 1; c < 4; c++) q[12 + c] = (float)g(CABS, i, c, 0);
     if (!liv) for (int c = 0; c < 3; c++) q[16 + c] = O->pos[o * 3 + c]; else if (A[LIV].p) for (int c = 0; c < 3; c++) q[16 + c] = (float)rd(A[LIV], i, c); else if (J.liv) { double l[3]; tf(J.liv + ri * 16, O->pos[o * 3], O->pos[o * 3 + 1], O->pos[o * 3 + 2], l); for (int c = 0; c < 3; c++) q[16 + c] = (float)l[c]; }
   }

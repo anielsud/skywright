@@ -27,7 +27,7 @@ import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.ac.root': [{ output: 'vehicle_low', needs: ['veh:vehicle_low'] }, { output: 'vehicle_low_blend', needs: ['veh:vehicle_low_blend'] }, { output: 'vehicle_low_a', needs: ['veh:vehicle_low_a'] }, { output: 'vehicle_low_clip', needs: ['veh:vehicle_low_clip'] }, { output: 'vehicle_lamp_low', needs: ['veh:vehicle_lamp_low'] }, { output: 'vehicle_low_l0', needs: ['veh:vehicle_low_l0'] }, { output: 'vehicle_low_l8', needs: ['veh:vehicle_low_l8'] }, { output: 'vehicle_low_blend_l0', needs: ['veh:vehicle_low_blend_l0'] }, { output: 'vehicle_low_clip_l0', needs: ['veh:vehicle_low_clip_l0'] }, { output: 'vehicle_low_add_l0', needs: ['veh:vehicle_low_add_l0'] },
+  'F.ac.root': [{ output: 'vehicle_low', needs: ['veh:vehicle_low'] }, { output: 'vehicle_low_blend', needs: ['veh:vehicle_low_blend'] }, { output: 'vehicle_low_a', needs: ['veh:vehicle_low_a'] }, { output: 'vehicle_low_clip', needs: ['veh:vehicle_low_clip'] }, { output: 'vehicle_lamp_low', needs: ['veh:vehicle_lamp_low'] }, { output: 'vehicle_low_l0', needs: ['veh:vehicle_low_l0'] }, { output: 'vehicle_low_fin', needs: ['veh:vehicle_low_fin'], tiers: ['high', 'ultra'] }, { output: 'vehicle_low_l8', needs: ['veh:vehicle_low_l8'] }, { output: 'vehicle_low_blend_l0', needs: ['veh:vehicle_low_blend_l0'] }, { output: 'vehicle_low_clip_l0', needs: ['veh:vehicle_low_clip_l0'] }, { output: 'vehicle_low_add_l0', needs: ['veh:vehicle_low_add_l0'] },
   /* (#642 vehicle lean adopt: the lean family, LEAN_OUT below) */
   { output: 'vehicle_lean_px', needs: ['veh:vehicle_lean_px'] }, { output: 'vehicle_lean_cc', needs: ['veh:vehicle_lean_cc'] }, { output: 'vehicle_lean_skin', needs: ['veh:vehicle_lean_skin'] }, { output: 'vehicle_lean_grime', needs: ['veh:vehicle_lean_grime'] },
   { output: 'vehicle_lean_e1', needs: ['veh:vehicle_lean_e1'] }, { output: 'vehicle_lean_e2', needs: ['veh:vehicle_lean_e2'] }, { output: 'vehicle_lean_e3', needs: ['veh:vehicle_lean_e3'] }, { output: 'vehicle_lean_glass', needs: ['veh:vehicle_lean_glass'] },
@@ -55,7 +55,8 @@ registerFacts((G, add) => {
   add('streaks', F.streaks); add('boatfx', F.boatFx); add('beams', F.nav?.beams?.length > 0); add('spot', F.nav?.spot);
   const B = ac.built?.batch; if (!B?.batches) return;
   const out = new Set(['vehicle_low_a', 'vehicle_lamp_low']), lm = liveryMax(B.batches.map((b) => b.material));
-  for (const b of B.batches) { out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm)]); for (const k of leanOutputsOf(b.material)) out.add(k); }
+  const fine = FINE_TIERS.includes(G.tier ?? F.world?.qName);
+  for (const b of B.batches) { out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm)]); out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm, fine)]); for (const k of leanOutputsOf(b.material)) out.add(k); }
   ac.root.traverse((o) => {
     if (!o.isMesh && !o.isPoints && !o.isLine) return;
     for (const m of [].concat(o.material || [])) {
@@ -96,7 +97,7 @@ const LOOKS = new WeakMap();
 export function harvest(m) {
   const k = LOOKS.get(m); if (k && k.look === m.look && k.version === m.version) return k.out;
   const L = lookOf(m), U = lookU(m); if (L.skin) U.uGrime = { value: m.userData.grime ?? 0.32 };
-  const f = { heat: !!L.heat, cabin: !!L.cabin, lamp: !!L.lamp, grime: !!L.skin, skinUv: !!L.skin, livery: !!L.livery, relief: !!L.relief, boatK: L.boatK ?? -1, nav: !!L.nav, pv: !!L.pv, tint: !!L.tint, canopy: !!L.canopy, decal: !!L.decal };
+  const f = { heat: !!L.heat, cabin: !!L.cabin, lamp: !!L.lamp, grime: !!L.skin, skinUv: !!L.skin, livery: !!L.livery, relief: !!L.relief, boatK: L.boatK ?? -1, nav: !!L.nav, pv: !!L.pv, tint: !!L.tint, finish: !!L.finish, finK: L.finK ?? 0, canopy: !!L.canopy, decal: !!L.decal };
   const out = { U, f }; LOOKS.set(m, { look: m.look, version: m.version, out }); return out;
 }
 
@@ -163,7 +164,7 @@ export function lodOk(camera, p, err, was, dist) {
 // ---------------- the layer's state ----------------
 function S0(ctx) { return ctx.veh; }
 
-export async function setup(ctx, lean = false, heat = true) {
+export async function setup(ctx, lean = false, heat = true, fine = false) {
   const g = ctx.gfx;
   const V = (ctx.veh = { mats: {}, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0, live: { ms: 0, updates: 0, meshUploads: 0, bytes: 0, texMs: 0, texUpdates: 0, texUploads: 0, texBytes: 0 } });
   await MS.ready;
@@ -178,6 +179,7 @@ export async function setup(ctx, lean = false, heat = true) {
      -> vehicle_low_l8 (7,703, 64), more -> vehicle_low (24 layers, liveries.js MAXL)) */
   V.mats.l0 = await ctx.material('vehicle_low_l0'); V.mats.l8 = await ctx.material('vehicle_low_l8');
   V.mats.blendL0 = await ctx.material('vehicle_low_blend_l0'); V.mats.clipL0 = await ctx.material('vehicle_low_clip_l0');
+  V.fine = fine; if (fine) V.mats.fin = await ctx.material('vehicle_low_fin');
   V.mats.addL0 = await ctx.material('vehicle_low_add_l0'); /* (#642 P9: three's AdditiveBlending, the engines' flames and shock diamonds) */
   /* (#642 vehicle lean adopt: the lean family, for the player's vehicle in flight and the hangar's way of drawing one: the
      hangar, the tunnel, the pictures; #642 vehicles rest: the parked and traffic aircraft and the boats, airportArea.js and
@@ -223,19 +225,21 @@ export function liveryMax(materials) { let n = 0; for (const m of materials) { c
 // livery's 3,569 instructions and 56 reads that it never took). (It was one program per vehicle while Filament's
 // tie-break by material decided the Dragonfly's coplanar body and lining: the lining's polygon offset decides it now.)
 // which of setup's materials a three material is drawn with (V.mats' key), by mode and livMax as makeInstance
-export function pickMat(m, mode, livMax) {
-  const { U, f } = harvest(m), blend = !!m.transparent || f.nav, livN = f.livery ? liveryN(U) : 0;
+export function pickMat(m, mode, livMax, fine = false) {
+  const { U, f } = harvest(m); if (fine && isFine(m) && mode !== 'a' && mode !== 'clip') return 'fin'; const blend = !!m.transparent || f.nav, livN = f.livery ? liveryN(U) : 0;
   const opaque = !livN && mode !== 'a' ? 'l0' : livMax === undefined ? 'opaque' : !livMax ? 'l0' : livMax <= 8 ? 'l8' : 'opaque';
   const add = blend && m.blending === THREE.AdditiveBlending && !livN;
   return add ? 'addL0' : blend ? (livN ? 'blend' : 'blendL0') : mode === 'clip' ? (livN ? 'clip' : 'clipL0') : mode === 'a' ? 'a' : livN > (livMax ?? 24) ? 'opaque' : opaque;
 }
-export const MAT_OUTPUT = { opaque: 'vehicle_low', blend: 'vehicle_low_blend', a: 'vehicle_low_a', clip: 'vehicle_low_clip', lamp: 'vehicle_lamp_low', l0: 'vehicle_low_l0', l8: 'vehicle_low_l8',
+/* (a cabin's surfaces with their finish, and a deck's lamps at night: a program of their own, vehicle_low.mat VEH_FIN, in flight on High and Ultra (setup's fine); elsewhere a plain paint) */
+export const FINE_TIERS = ['high', 'ultra'], isFine = (m) => { const { f } = harvest(m); return (f.finish || f.lamp) && !f.livery && !f.relief && !m.transparent; };
+export const MAT_OUTPUT = { fin: 'vehicle_low_fin', opaque: 'vehicle_low', blend: 'vehicle_low_blend', a: 'vehicle_low_a', clip: 'vehicle_low_clip', lamp: 'vehicle_lamp_low', l0: 'vehicle_low_l0', l8: 'vehicle_low_l8',
   blendL0: 'vehicle_low_blend_l0', clipL0: 'vehicle_low_clip_l0', addL0: 'vehicle_low_add_l0' };
-export function makeInstance(ctx, m, own, mode, livMax) {
+export function makeInstance(ctx, m, own, mode, livMax, fine = false) {
   const V = S0(ctx), g = ctx.gfx, { U, f } = harvest(m);
   const blend = !!m.transparent || f.nav;
   const livN = f.livery ? liveryN(U) : 0;
-  const mi = ctx.instance(V.mats[pickMat(m, mode, livMax)]);
+  const mi = ctx.instance(V.mats[pickMat(m, mode, livMax, fine)]);
   const canv = [];
   const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
   const real = (t) => (t && !t.userData?.neutral ? t : null);
@@ -272,7 +276,7 @@ export function makeInstance(ctx, m, own, mode, livMax) {
      one session and red in another. Here the lining is pushed back a little and always loses: the livery shows) */
   const lining = side === THREE.BackSide && !m.transparent;
   g.setState(mi, { cull: dbl ? 'none' : side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: m.depthWrite !== false, depthTest: m.depthTest !== false, ...(lining ? { polygonOffset: [1, 4] } : {}) });
-  return { mi, m, U, f, blend, partK: U.livMask?.value ?? U.uRelK?.value ?? (f.boatK >= 0 ? f.boatK : 0), sent: new Map(), canv: canv.length ? canv : null };
+  return { mi, m, U, f, blend, fine: fine && isFine(m), partK: f.finish ? f.finK : U.livMask?.value ?? U.uRelK?.value ?? (f.boatK >= 0 ? f.boatK : 0), sent: new Map(), canv: canv.length ? canv : null };
 }
 
 // per frame: the patches' live uniforms, each sent only when its value changed (the frame-wide fog, sun, sky light,
@@ -284,12 +288,13 @@ function put(ctx, I, name, type, v) {
 export function frameParams(ctx, I) {
   const U = I.U, f = I.f, m = I.m, c = m.color;
   if (c) put(ctx, I, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]); /* (animated: a rotor disc's opacity) */
-  put(ctx, I, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief ? 1 : 0, f.heat ? 1 : 0]);
+  put(ctx, I, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief || (I.fine && f.finish) ? 1 : 0, f.heat ? 1 : 0]);
   if (f.heat && (U.uHeatC.value > 150 || !I.cool)) { I.cool = U.uHeatC.value <= 150; /* (cool: nothing glows at or below it, vehicle_low.mat: its numbers sent once, not every frame) */
     const fw = U.uHeatFwd.value, ax = U.uHeatAxis.value, no = U.uHeatNose.value;
     put(ctx, I, 'heatA', 'float4', [fw.x, fw.y, fw.z, U.uHeatLen.value]); put(ctx, I, 'heatB', 'float4', [ax.x, ax.y, ax.z, U.uHeatC.value]); put(ctx, I, 'heatC', 'float4', [no.x, no.y, no.z, U.uHeatAmb.value]);
   }
   if (f.cabin) { const d = U.uCabinSunDir.value; put(ctx, I, 'cabin', 'float4', [d.x, d.y, d.z, U.uCabinSunBake.value]); }
+  if (I.fine) put(ctx, I, 'nav', 'float4', [0, 0, f.lamp ? U.uCabinNight.value : 0, 0]); /* (how far the deck's lamps are up) */
   if (f.nav) put(ctx, I, 'nav', 'float4', [U.navTime.value, U.navNight.value, 0, 0]);
 }
 
@@ -337,7 +342,7 @@ export function leanKind(m) {
   if (m.isMeshBasicMaterial) { const { f } = harvest(m); return m.transparent && !real0(m.map) && !real0(m.alphaMap) && m.blending === THREE.NormalBlending && !f.nav && !f.livery && !m.vertexColors ? 'lean_unlit' : null; }
   if (!m.isMeshStandardMaterial) return null;
   const { U, f } = harvest(m);
-  if (f.relief || f.nav || f.boatK >= 0) return null; /* (the cabin light: per triangle, leanSource's cab; the cabin's night lamps (CABIN_LAMP) are not drawn by today's program either) */
+  if (f.relief || f.nav || f.boatK >= 0) return null; /* (the cabin light: per triangle, leanSource's cab; a finish or a deck's night lamps: a plain paint here, vehicle_low_fin on High and Ultra, isFine) */
   if (real0(m.emissiveMap) || (real0(m.metalnessMap) && !paletteOf(m)) || m.normalMap || m.lightMap || m.envMap || m.displacementMap) return null;
   if (m.isMeshPhysicalMaterial && (((m.sheen || 0) > 0 && !black3(m.sheenColor)) || (m.specularIntensity ?? 1) !== 1 || (m.ior ?? 1.5) !== 1.5 || !white3(m.specularColor) || (m.transmission || 0) > 0 || (m.iridescence || 0) > 0 || (m.anisotropy || 0) > 0)) return null;
   if (f.tint || m.blending === THREE.AdditiveBlending || m.alphaTest > 0) return null;
@@ -557,7 +562,7 @@ function itemOf(ctx, out, batch, hangar = false, damaged = false, later = true) 
     /* (#642 vehicle lean adopt: a batch the lean family can draw gets its paint baked (leanBuild) and draws with it; today's
        mesh and instance are made too in flight (the heat glow past Mach 1, the switch back: LEAN.on)
        and wherever fallback triangles need them; in the hangar's way only then) */
-    const m = batch.material, mf = harvest(m).f, fold = batch.fold, kind = !fold && mode !== 'a' && V.mats.lean_px ? leanKind(m) : null; /* (fold: a leg that folds away, cut off at the skin) */
+    const m = batch.material, mf = harvest(m).f, fold = batch.fold, fine = V.fine && !hangar && !fold && mode !== 'a' && isFine(m), kind = !fine && !fold && mode !== 'a' && V.mats.lean_px ? leanKind(m) : null; /* (fold: a leg that folds away, cut off at the skin) */
     const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, placed(r)).elements.slice()) : null;
     /* (a scheme is laid over where each vertex is on the vehicle at rest: here through its piece's place as the batch is made, unless its shape says it) */
     const livM = mf.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(at.subarray(r.id * 16, r.id * 16 + 16))) : null;
@@ -581,7 +586,7 @@ function itemOf(ctx, out, batch, hangar = false, damaged = false, later = true) 
     let I = null, mesh = null, nOld = 0;
     const lodN = lod ? lod.length : 0;
     if (needOld) {
-      I = makeInstance(ctx, m, own, fold ? 'clip' : mode, livMax);
+      I = makeInstance(ctx, m, own, fold ? 'clip' : mode, livMax, fine);
       const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, key: out.light, mats, livM, lod, ...(L && { only: [L.fallFull, L.fallLod], compact: true }) });
       mesh = meshOf(ctx, lay); nOld = lay.n; out.oldBytes = (out.oldBytes || 0) + lay.bytes;
     }
@@ -788,7 +793,7 @@ function hangarLivMax(b, root, sig) {
 
 registerLayer({
   id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.flight) throw new Error('no flight'); await setup(ctx, true); },
+  async create(ctx) { if (!ctx.flight) throw new Error('no flight'); await setup(ctx, true, true, FINE_TIERS.includes(ctx.flight.world?.qName)); },
   update(ctx, { camera }) { const t0 = performance.now(), V = S0(ctx); drawVehicle(ctx, ctx.flight?.ac, camera); V.ms += performance.now() - t0; V.frames++; },
   dispose(ctx) { const V = S0(ctx); if (V?.built) { /* (everything it made went through ctx: destroyed for it, users first) */ V.built = null; } },
 });

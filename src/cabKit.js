@@ -11,7 +11,7 @@ import { mergeGeometries } from './shapes.js';
 import { mergeVertices } from './mergeVerts.js';
 import { V, ringLoft, pipe } from './partDetail.js';
 import { named } from './named.js';
-import { lookKey, setLook } from './matLook.js';
+import { finish } from './materialMerge.js';
 
 const cache = new Map();
 const cached = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
@@ -257,18 +257,12 @@ export function cushion(w, h, d, r = 0.04, bulge = 0.015, pleats = 0, seg = [12,
 // Real cab surfaces are never flat colour: powder coat and moulded plastic have a fine orange-peel and a mottle,
 // brushed aluminium streaks, fabric a weave, foam pores, leather a grain, floors scuffs where feet go. Each kit
 // material carries its kind (userData.cabKind); cabFinish() gives every interior mesh of a cab a variant of its
-// material that adds, from the object-space position (no uvs needed, nothing to load): colour and roughness noise, a
-// bump from the same field, and occlusion from the cab's inner box (corners and the floor's edges darker, the way
-// light dies into a recess; a surface lying on a face of the box isn't darkened by that face). Cost: a few noise
-// lookups per pixel, no textures, no extra draw calls (one variant per material per cab).
+// material that adds, from the position (no uvs needed, nothing to load): colour and roughness noise and a bump from the
+// same field. The kind goes per vertex, so a cab's surfaces share their draws (matLook.js finish; High and Ultra).
 export function kind(k, m) { m.userData.cabKind = k; return m; }
 const KINDS = ['powder', 'brushed', 'fabric', 'foam', 'leather', 'rubber', 'gel', 'carbon', 'floor'];
-export const finished = named('cab.finish', (base, kd, box, ao) => {
-  const v = base.clone();
-  const uni = { uCab0: { value: new THREE.Vector3(...box[0]) }, uCab1: { value: new THREE.Vector3(...box[1]) }, uCabAO: { value: ao }, uCabKind: { value: KINDS.indexOf(kd) } };
-  setLook(v, 'cab2-' + lookKey(base), [uni], {}, base.look);
-  return v;
-});
+// (box: the cab's inside, which shaded its corners before the cabin's own light was worked out; still asked with, by the stored parts)
+export const finished = named('cab.finish', (base, kd) => { const v = base.clone(); v.userData = {}; return finish(v, KINDS.indexOf(kd)); });
 
 // ---------- screens, glass, screws, placards ----------
 export const screenGlass = named('cab.screenGlass', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0c0e, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4, depthWrite: false }));

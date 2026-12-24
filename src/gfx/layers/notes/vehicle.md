@@ -125,7 +125,8 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   sits at a different place in New (0.65% of pixels over 8 / 255; Classic against Classic: 0.005%). It is an edge
   between near-coplanar faces, not shading; depth resolution of those faces (Filament's reversed depth) is the likely
   cause, not confirmed.
-- **Not ported:** the cabin's night lamps (`CABIN_LAMP`) (the landing-light beams and the HUD: #642 P9, notes/effects.md), transmission /
+- **Cabin finishes and night lamps:** `vehicle_low_fin` (VEH_FIN), the player's own vehicle in flight on High and Ultra: `isFine` lots, the kind per vertex as a relief's (`materialMerge.js FINISH`), a deck's lamps front and back packed in CUSTOM1.w. Medium, Low and the hangar draw them as plain paint. Left out on purpose: the per-cab box occlusion (the baked cabin light has it).
+- **Not ported:** transmission /
   iridescence / normal maps (none on vehicle parts at Low), Medium and above (shadows, the reflection environment:
   Filament's own, #642 decision 1).
 - **The chase view's level** (#642 vertex cost, `vehicle.js VEH_LOD`). From the chase camera (~20 m, pose A) the Kestrel's
