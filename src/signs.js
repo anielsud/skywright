@@ -84,7 +84,7 @@ export class Signs {
     const { E } = WorldK.of(this.w); let p; if (g.street !== undefined) p = E.snStreet(this.p, g.street, g.lv); else { const n = g.D.length, B = g.boards || [], A = new Float64Array(n + B.length); A.set(g.D); A.set(B, n); const a = this.in(E, A); p = E.snCell(this.p, g.x, g.z, a, n, a + n * 8, B.length / 9, this.solids.p); g.D = g.boards = null; }
     const b = E.memory.buffer, O = new Int32Array(b, p >>> 0, 8), box = new Float32Array(b, (p >>> 0) + 32, 18), nv = O[2]; if (!nv) return null;
     const [x, z] = new Float64Array(b, (p >>> 0) + 104, 2);
-    return { x, z, nv, vertices: new Uint8Array(b, O[0] >>> 0, nv * 28), indices: new (nv > 65535 ? Uint32Array : Uint16Array)(b, O[1] >>> 0, O[3]), runs: [0, 1, 2].map((k) => [O[4 + k], O[5 + k] - O[4 + k], box.subarray(k * 6, k * 6 + 6)]) };
+    return { x, z, nv, vertices: new Uint8Array(b, O[0] >>> 0, nv * 28), indices: new (nv > 65535 ? Uint32Array : Uint16Array)(b, O[1] >>> 0, O[3]), runs: [0, 1, 2].map((k) => [O[4 + k], O[5 + k] - O[4 + k], [...box.subarray(k * 6, k * 6 + 6)]]) }; /* (the boxes copied out: they're read once more is made, when the memory may have grown) */
   }
   // the street signs and gantries near the camera (asked for nearest first, as the frame's share allows: next), and the signs' glow by the hour
   update(cam) {
