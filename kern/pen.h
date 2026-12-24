@@ -93,8 +93,8 @@ struct Kit {
   static void put4(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 4, v, 4); }
   static void put9(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 14, v, 9); }
   static void put3(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 3, v, 3); }
-  // which side of it isn't drawn (0 neither, 1 its back, 2 its front), whether it writes depth and is tested by it; pushed back (or forward) by a slope and a number of steps
-  static void state(u32 mi, int cull, bool writes, bool tests, float slope = 0, float steps = 0) { u32* p = PEN.t.rec(R_MI_STATE, 7); const bool off = slope || steps; p[0] = mi; p[1] = 1 | 2 | 4 | 128 | (off ? 16 : 0); p[2] = (u32)cull | (u32)writes << 8 | (u32)tests << 16; p[3] = (u32)(cull == 0) << 16; const float f[3] = {slope, steps, 0}; memcpy(p + 4, f, 12); }
+  // which side of it isn't drawn (0 neither, 1 its back, 2 its front), whether it writes depth and is tested by it; pushed back (or forward) by a slope and a number of steps; least: how clear a texel may be and still be drawn (0: the material's own)
+  static void state(u32 mi, int cull, bool writes, bool tests, float slope = 0, float steps = 0, float least = 0) { u32* p = PEN.t.rec(R_MI_STATE, 7); const bool off = slope || steps; p[0] = mi; p[1] = 1 | 2 | 4 | 128 | (off ? 16 : 0) | (least > 0 ? 256 : 0); p[2] = (u32)cull | (u32)writes << 8 | (u32)tests << 16; p[3] = (u32)(cull == 0) << 16; const float f[3] = {slope, steps, least}; memcpy(p + 4, f, 12); }
   // only this of it changed: both its sides drawn; nearer or further by a slope's and a step's worth of depth (GL's signs)
   static u32* only(u32 mi, u32 mask) { u32* p = PEN.t.rec(R_MI_STATE, 7); memset(p, 0, 28); p[0] = mi; p[1] = mask; return p; }
   static void bothSides(u32 mi) { only(mi, 1); }
@@ -140,8 +140,8 @@ struct Kit {
 // a drawable with its set of instances, which grows when it's short
 struct Many {
   u32 mi, d, set; i32 cap, n;
-  void need(Kit& K, int k, int texels, int pid, double spare = 1.3) {
-    if (k <= cap) return; K.drop(SET, set); int c = (int)__builtin_ceil(k * spare); cap = c < 64 ? 64 : c > MOST ? MOST : c; set = K.set(d, cap, texels, pid, 0, {{0, 0, 0}, {1, 1, 1}}); n = 0;
+  void need(Kit& K, int k, int texels, int pid, double spare = 1.3, int least = 64) {
+    if (k <= cap) return; K.drop(SET, set); int c = (int)__builtin_ceil(k * spare); cap = c < least ? least : c > MOST ? MOST : c; set = K.set(d, cap, texels, pid, 0, {{0, 0, 0}, {1, 1, 1}}); n = 0;
   }
   void fill(Kit& K, const float* rec, int k, const void* blocks, int nb, const Box& b, int texels, int pid) { need(K, k, texels, pid); if (nb) K.blocks(set, blocks, nb); K.records(set, 0, k, texels, rec); count(K, k); K.bounds(set, b); }
   void count(Kit& K, int k) { if (k != n) { K.count(set, k); n = k; } }

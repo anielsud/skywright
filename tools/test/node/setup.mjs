@@ -66,7 +66,8 @@ function decodePNG(buf) {
 const ctx2d = (cv) => new Proxy({ canvas: cv }, {
   get(t, k) {
     if (k in t) return t[k];
-    if (k === 'drawImage') return (img, x = 0, y = 0, dw, dh) => { if (img?.px && !x && y <= 0 && Number.isInteger(y) && (dw ?? img.width) === img.width && (dh ?? img.height) === img.height && cv.width === img.width && cv.height <= img.height) t.px = y || cv.height < img.height ? img.px.slice(-y * cv.width * 4, (cv.height - y) * cv.width * 4) : img.px; }; /* (or rows of it: a canvas of fewer, y up) */
+    if (k === 'scale') return (x, y) => { t.turned = y < 0; }; /* (what a canvas copied, and whether upside down: thingsk.js) */
+    if (k === 'drawImage') return (img, x = 0, y = 0, dw, dh) => { if (!cv.copy) cv.copy = { of: img, turned: !!t.turned }; if (img?.px && !x && y <= 0 && Number.isInteger(y) && (dw ?? img.width) === img.width && (dh ?? img.height) === img.height && cv.width === img.width && cv.height <= img.height) t.px = y || cv.height < img.height ? img.px.slice(-y * cv.width * 4, (cv.height - y) * cv.width * 4) : img.px; }; /* (or rows of it: a canvas of fewer, y up) */
     if (k === 'getImageData') return (x, y, w, h) => (t.px && !x && !y && w === cv.width && h <= cv.height && t.px.length >= w * h * 4 ? new ImageData(t.px.length === w * h * 4 ? t.px : t.px.slice(0, w * h * 4), w, h) : new ImageData(Math.max(1, w | 0), Math.max(1, h | 0)));
     if (k === 'createImageData') return (w, h) => (typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(Math.max(1, w | 0), Math.max(1, h | 0)));
     if (k === 'measureText') return (s) => ({ width: String(s).length * 6, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 });
@@ -79,7 +80,7 @@ const ctx2d = (cv) => new Proxy({ canvas: cv }, {
 const canvas = (w = 1, h = 1) => { const cv = { width: w, height: h, style: {}, addEventListener() {}, removeEventListener() {}, toDataURL: () => 'data:,', getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }), getContext: (kind) => (kind === '2d' ? ctx2d(cv) : null) }; return cv; };
 globalThis.window = globalThis; globalThis.self = globalThis;
 globalThis.ImageData = ImageData;
-globalThis.OffscreenCanvas = class { constructor(w, h) { Object.assign(this, canvas(w, h)); } };
+globalThis.OffscreenCanvas = class { constructor(w, h) { Object.assign(this, canvas(w, h), { getContext: (kind) => (kind === '2d' ? ctx2d(this) : null) }); } };
 globalThis.document = {
   createElement: (t) => (t === 'canvas' ? canvas() : any()), createElementNS: () => any(), getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
   addEventListener() {}, removeEventListener() {}, body: any(), head: any(), documentElement: any(), fonts: { ready: Promise.resolve(), load: async () => [] }, visibilityState: 'visible', hidden: false,

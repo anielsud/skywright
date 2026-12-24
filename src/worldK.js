@@ -21,7 +21,7 @@ export class WorldK extends GroundK {
     if (k.pad !== w.pad?.info) k.padIn(w.pad); if (k.nShape !== (w.surfs?.length || 0)) k.shapesIn(w.surfs); return k;
   }
   constructor(w, E) {
-    super(w.ground || NONE, E); this.w = w; this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0;
+    super(w.ground || NONE, E); this.w = w; this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
     const loc = w.loc, C = w.real?.cover, R = w.runways || [], p = (A) => putIn(E, A);
     E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, R[0]?.len || 0, R[0]?.width || 0, ...R.map((r) => r.x), C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(R.length, loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0);
     if (this.rs) E.decksSet();
@@ -42,7 +42,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
-  end() { const E = this.E; this.gone(); finish(E); }
+  end() { const E = this.E; for (const f of [...this.ends]) f(); this.gone(); finish(E); }
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)

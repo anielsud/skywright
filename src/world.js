@@ -1341,7 +1341,7 @@ export class World {
     }
     if (this.flash > 0) { this.flash -= dt * 4; this.hemi.intensity += Math.max(0, this.flash) * 3; }
     else if (this.flash > -1) { this.flash = -2; this.applyLighting(); }
-    // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by src/gfx/layers/airport.js, airportArea.js)
+    // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)
     this.space.update(camera, dt);
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
     this.helipads?.update(dt, this);

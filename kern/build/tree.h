@@ -1,13 +1,8 @@
 // A vehicle being built, or built: its nodes in one list, each after what it's on, all plain numbers. A step adds nodes at the end, takes them off (OFF: it and all
 // on it) or gives one another shape; it never writes into a shape, so what a vehicle hasn't changed it shares with every other.
 #pragma once
+#include "build/list.h"
 namespace build {
-template <class T> struct List { // (stays between calls: on the heap)
-  T* p; i32 n, c;
-  T& add() { if (n == c) { const int k = c ? c * 2 : 32; T* q = (T*)halloc(k * sizeof(T)); if (n) memcpy(q, p, n * sizeof(T)); if (p) hfree(p); p = q; c = k; } memset(&p[n], 0, sizeof(T)); return p[n++]; }
-  T* more(int k) { T* q = 0; for (int i = 0; i < k; i++) q = &add(); return q ? q - (k - 1) : 0; }
-  void end() { if (p) hfree(p); p = 0; n = c = 0; }
-};
 enum { OFF = 1, SEEN = 2, SHADOWS = 4, SHADED = 8, JOINT = 16, OPENED = 32, LOOSE = 64 }; // (SHADOWS: one falls from it, unless it's see-through; JOINT: put on by the assembly; OPENED: a skin cut for a canopy; LOOSE: hangs on nothing)
 // a shape: float lists by kind (none: not there), corners; own: made for this vehicle, given back with it
 enum { S_POS, S_NOR, S_UV, S_UV1, S_COL, S_LIGHT, S_SUN, S_LAMP, S_LISTS };

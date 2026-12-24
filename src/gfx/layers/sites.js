@@ -23,8 +23,7 @@
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { whiteOf, lampParams, stdParams } from './traffic.js';
-import { bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './airportArea.js';
+import { whiteOf, lampParams, stdParams, bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './threeKit.js';
 import { setup as vehSetup, frameParams, leanShown } from './vehicle.js';
 import { floatsOf } from '../../threeFast.js';
 import { lookKey } from '../../matLook.js';

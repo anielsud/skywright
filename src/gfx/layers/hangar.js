@@ -26,7 +26,7 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './threeKit.js';
 import { BUILDER, PICTURE, Shown, looseIn, vehicleMats } from './vehicleShow.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';

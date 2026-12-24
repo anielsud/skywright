@@ -36,7 +36,7 @@ struct Lane {
   i32 group, from, to, then, lastOut; u8 loop, transient, apron, rail, jEnd, jStart, on, near; Move *mv, *moves; i32 *q, nq, cq, prev, next; // (q: its cars; on: in the list of lanes in use, prev, next)
 };
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
-struct Out { float* R; i32 n, cap, was, dirty; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour)
+struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b; };
 struct Claim { i32 car; Move* m; i32 more; };
 struct Bump { void* p; Bump* more; };
@@ -66,7 +66,7 @@ struct Street {
   i32 *nearL, nNear, cNear, *far, nFar, *near_, nNr, *loose, nLoose, *moves, nMv, *close;
   u32 *hKey, *hEp; i32* hAt; u32 hm, ep; Claim* cla; i32 ncl, ccl; bool claimed; // (who is in each junction this step)
   Parked* P; i32 nP, *sel, *sLod, nSel, capSel, pDirty, pAny; double pax, pay, paz;
-  Out* out; i32 nOut; float *lp, *lc; i32 nLamp; double* info;
+  Out* out; i32 nOut; float *lp, *lc; i32 nLamp;
   V3 box[8]; double boxId, boxN;
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
 
@@ -231,9 +231,10 @@ struct Street {
       const float lit = night ? 1 : 0, tl = hi(lit * 0.5, c.brake != 0 && !c.loose ? 1 : 0); if ((lit > 0 || tl > 0) && t + 1 && (int)(&c - C) < nMove && !c.loose) for (int j = 0; j < 4; j++) { const double* a = (j < 2 ? &m.h0 : &m.t0) + (j & 1) * 3; const V3 q = p + X * a[0] + Y * a[1] + Z * a[2]; float *P = lp + nLamp * 3, *K = lc + nLamp * 3; P[0] = q.x; P[1] = q.y; P[2] = q.z; const float on = j < 2 ? lit : tl; K[0] = on; K[1] = (j < 2 ? 0.95f : 0.08f) * on; K[2] = (j < 2 ? 0.8f : 0.04f) * on; nLamp++; }
     }
     for (int k = 0; k < nSel; k++) { const Parked& c = P[sel[k]]; const Model& m = M[(int)c.type]; const V3 p = {c.x, c.y, c.z}; if (sees(pl, p, out[(int)(&m.lod0)[sLod[k]]].r + 1)) body(m, sLod[k], {c.c, 0, -c.s}, UP, {c.s, 0, c.c}, p, 0, (float)c.r, (float)c.g, (float)c.b); }
-    for (int k = 0; k < nOut; k++) say(out[k], info + k * 9);
+    for (int k = 0; k < nOut; k++) shut(out[k]);
   }
-  static void say(Out& o, double* d) { d[0] = (double)(uptr)o.R; d[1] = o.n; d[2] = o.dirty || o.n != o.was; for (int k = 0; k < 6; k++) d[3 + k] = o.b[k]; }
+  static void shut(Out& o) { if (o.dirty || o.n != o.was) o.ver++; }
+  static void say(const Out& o, double* d) { d[0] = (double)(uptr)o.R; d[1] = o.n; d[2] = o.dirty || o.n != o.was; for (int k = 0; k < 6; k++) d[3 + k] = o.b[k]; } // (for a page that sends them itself: wreck.h)
 
   // ---- knocked cars: off their lane with the speed they had, sliding and spinning to a stop on their tyres
   void loosen(int ci) {
@@ -307,7 +308,7 @@ struct Street {
         const V3 X = rot({1, 0, 0}, q) * sx, Y = rot({0, 1, 0}, q) * (fsin(b.phase) * sy), Z = rot({0, 0, 1}, q) * sz; const float R[12] = {(float)X.x, (float)Y.x, (float)Z.x, (float)b.p.x, (float)X.y, (float)Y.y, (float)Z.y, (float)b.p.y, (float)X.z, (float)Y.z, (float)Z.z, (float)b.p.z}; put(birds, R, 1, 1, 1);
       }
     }
-    say(birds, info + nOut * 9);
+    shut(birds);
   }
 };
 }

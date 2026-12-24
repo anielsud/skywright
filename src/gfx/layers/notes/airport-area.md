@@ -6,7 +6,12 @@ Layers: [`airportArea.js`](../airportArea.js) (`world.airportLOD`, `world.radar`
 `traffic.boats`, `traffic.pattern`, `traffic.heli`). Parity needs:
 [`tools/test/parity_layers/airport_area.py`](../../../../tools/test/parity_layers/airport_area.py),
 [`air_water.py`](../../../../tools/test/parity_layers/air_water.py). No existing `src/` file outside `src/gfx/layers/` is
-edited; `vehicle.js` and `quats.js`, `wallPics.js` (layers) only export helpers they already had.
+edited.
+
+**All of it is decided and drawn in C++** ([`kern/things.h`](../../../../kern/things.h), a struct `Things` a layer; the page's side is
+[`src/thingsK.js`](../../../thingsK.js), and each layer file only says what it is made of). The page hands over the meshes once, each with the
+material it wears, and then a frame's camera, light and clock; a material is read once a frame however many things wear it (a `skin`), and
+what differs from the last frame's goes to each that does. The suite `thingsk` compares it with the JavaScript it was (`tools/test/ref/airlayers/`).
 
 ## Which pattern where
 
@@ -15,26 +20,22 @@ edited; `vehicle.js` and `quats.js`, `wallPics.js` (layers) only export helpers 
   material. So the shell is ONE drawable, its far form ('airport far', AIRPORT_FAR 2500 m) another, as in Classic. The
   ground equipment needs nothing of its own.
 - **Which form is drawn** (the terminal area's near and far, the parked planes' stand-ins within the near one) is worked out in
-  the game's module (`kern/airfield.h`, `src/airfieldK.js`) from the camera, and every drawable's visibility sent when it changes. The
-  pattern plane's and the helicopter's: `kern/movers.h`.
-- **The parked planes** (parkedBatch.js: one Bundle (bundle.js) per shared material, plain meshes for the rest; static) use
-  vehicle.js's harvest of the plane materials (liveries, relief, grime, decals, canopy glass) and `vehicle_low`, the
-  player-vehicle pattern: per three object ONE core mesh holding each instance's vertices tagged with its row, ONE
-  drawable, and ONE part table for all of them (a world matrix per instance), written once. Each mesh's box is the box
-  of its instances, so the core culls it. 26 drawables for six planes at NYC (Classic: 26 objects, the batches multi-draw).
-- **Small things** (radar, beacon, windsock and its pole, sign mesh, name board, fence): one drawable each. The radar's
-  and the sock's matrices and the beacon's colour come from the module as finished records, only when they change (and, past
-  6 km, where their turning is under a pixel, not at all); the material's values through the kit (the signs' and board's night glow).
-- **Birds and sails** (InstancedMesh): one instanced drawable each (`Inst` from traffic.js), the records each frame
-  the instance matrix moved. **Boats, the pattern plane and the helicopter** are moved in C++
-  (`kern/movers.h`, `src/moversK.js`). The boats: vehicle_low with a part table, a matrix a boat, written by the module and sent when one
-  moved. The other two are a `Rig` each: the layer hands over its pieces once (where each sits, what it spins with, in which form it's
-  drawn) and gets every piece's matrix a frame and whether the far form is on. Anything else made of moving pieces can use it.
+  `kern/airfield.h` from the camera; an item has the forms it is in (`Item.form`). The pattern plane's and the helicopter's: `kern/movers.h`.
+- **The parked planes** (parkedBatch.js: one Bundle (bundle.js) per shared material; static): a batch's paint is baked onto the lean
+  programs by the compiled code (`kern/build/coats.h`, as the player's vehicle), what they can't draw left to `vehicle_low`. Each plane has a
+  row of ONE table of places, written once, and is a piece culled by its own box; a see-through batch is drawn whole, in its place among
+  the rest (pieces are only for what isn't sorted).
+- **Small things** (radar, beacon, windsock and its pole, sign mesh, name board, fence): one drawable each. The radar and the sock are
+  turned and the beacon coloured in the module, sent only when they change (past 6 km, where turning is under a pixel, not at all).
+- **Birds and sails**: a shape drawn many times (`Things::many`), its records an `Out` of the module's (`kern/traffic.h`), sent when its number
+  has moved on. **The boats, the pattern plane and the helicopter** are moved in `kern/movers.h`. The boats are one drawing with a table of
+  places, a row a boat, sent when one moved; thinned past a distance by the nearest. The other two are a `Rig` each, an item a piece, in
+  the module's order. Anything else made of moving pieces can use it.
 - **Programs**, chosen by the material: the town building material -> `building_low_ddn`; plain MeshStandard /
   MeshBasic (only the shared fog hook) -> `inst_std_low` (`_mask`, `_blend`); anything else (MeshPhysical, bump or
-  roughness maps, shader hooks) -> vehicle.js's harvest (`vehicle_low_a`, `vehicle_low_blend`, `vehicle_low`).
+  roughness maps, shader hooks) -> a vehicle's paint (`ThingsK.paint`: the lean programs, `vehicle_low*` for the rest).
 - **Lamps** (navLights.js, the pattern plane's and the helicopter's): as vehicle.js draws the player's (one points
-  mesh, `vehicle_lamp_low`, the Points' draw-time `onBeforeRender` tick called from `update`).
+  mesh, `vehicle_lamp_low`, the Points' draw-time `onBeforeRender` tick called from `ThingsK.frame`).
 
 ## Materials
 
@@ -48,10 +49,11 @@ edited; `vehicle.js` and `quats.js`, `wallPics.js` (layers) only export helpers 
 
 ## Traps
 
-- **Visibility after `Layers.show`.** `show(id)` sets every drawable of a layer at once. A layer that tracks what it
-  sent and sends only changes then shows both near and far forms (the first parked-plane comparison showed the
-  planes' stand-in prisms over them). So whatever tracks what it sent says all of it again when
-  the layer itself is hidden or shown (`shown.js`; the module's `again`).
+- **One table's `placed`.** What says the boats have moved is a count, not a flag cleared by who reads it first: two readers and the second's
+  table stood still.
+- **The World's module goes before its layers do** (`World.dispose`): what is drawn from it is let go first (`WorldK.ends`), and made again if
+  the module is (`thingsK.js inFlight`).
+- **A vehicle's paints are told of before anything is made** (`ThingsK.paint` before `make`): reading a palette takes the room things are put in.
 - **Classic names.** `World.airfield.signs` is named `world.airfield.signs` by gpuBench.js ownerLabels (not by its
   `.name`); the name board, the windsock's pole and the fence are unnamed or spaced: the parity prep names them.
 ## Not ported (Classic unchanged; New mode draws nothing for these yet)

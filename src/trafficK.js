@@ -3,7 +3,6 @@
 // a lane goes in when a car first drives it (laneGraph.js makes them, and says where a road's end leads).
 import * as THREE from 'three';
 import { WorldK, noWorld, ASK } from './worldK.js';
-import { tableOf } from './kernMod.js';
 
 const AT = {}, SIZE = {}; // (AT.car[field], AT.model[field]: its place in a row; the module's own list)
 function init() {
@@ -28,7 +27,7 @@ export class StreetK {
   make(W) {
     const { o } = this, E = (this.E = (this.W = W).E); this._b = this._ab = null; this.types = o.types; this.typeOf = new Map(o.types.map((t, i) => [t, i])); this.nShapes = o.shapes + 1; /* (+ the contact shadow) */
     E.areset(); const n = Int32Array.of(o.movers.length + o.carts, o.movers.length, o.types.length, this.nShapes, o.parked.length, o.cap, o.birds, o.flocks, o.city ? 1 : 0, o.graph?.n ? 1 : 0), d = Float64Array.of(o.back, o.drawDist, o.lod[0], o.lod[1]);
-    this.S = E.trNew(this.put(n), this.put(d)) >>> 0; this.at = Array.from({ length: 8 }, (_, q) => E.trAt(this.S, q) >>> 0); this.n = n; const C = this.cars;
+    this.S = E.trNew(this.put(n), this.put(d)) >>> 0; this.at = Array.from({ length: 5 }, (_, q) => E.trAt(this.S, q) >>> 0); this.n = n; const C = this.cars;
     this.list ||= [...o.movers, ...Array.from({ length: o.carts }, () => ({ type: 'cart', color: 0xffffff }))].map((c, i) => {
       const r = new Car(this, i, c.type, c.color), k = AT.car, at = r.o; COL.set(c.color); C[at + k.type] = this.typeOf.get(c.type); C[at + k.r] = COL.r; C[at + k.g] = COL.g; C[at + k.b] = COL.b; C[at + k.path] = C[at + k.from] = C[at + k.home] = C[at + k.segP] = -1; C[at + k.next] = -2; C[at + k.hz] = -1; C[at + k.stopFor] = Infinity; C[at + k.stopAt] = -9; return r; });
     const P = this.f64(2, o.parked.length * 9); o.parked.forEach((c, i) => { COL.set(c.color); P.set([c.p.x, c.p.y, c.p.z, Math.sin(c.yaw), Math.cos(c.yaw), this.typeOf.get(c.type), COL.r, COL.g, COL.b], i * 9); });
@@ -95,11 +94,6 @@ export class StreetK {
     this.meet = meet; const w = meet.walker; let p = 0; this.E.areset(); if (w) { const at = w.down ? w.down.pelvis : w.x; p = this.put(Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1)); }
     try { this.call(() => vehicle(this.W, (d, n, id) => this.E.trMeet(this.S, d, n, id, p))); } finally { this.meet = null; } const r = this.answer; return [r[0], r[1] !== 0];
   }
-  // ---- the records to draw: pl, the camera's planes (24 numbers; null: everything). -> per shape at info[k * 9]: where, how many, changed, box
-  draw(pl) { this.E.areset(); this.E.trDraw(this.S, pl ? this.put(pl) : 0); return this.info; }
-  get info() { return (this._i = tableOf(this._i, this.E, this.at[5], (this.nShapes + 1) * 9)); }
-  records(k, I = this.info) { return new Float32Array(this.E.memory.buffer, I[k * 9], I[k * 9 + 1] * 16); }
-  get lamps() { const n = this.E.trAt(this.S, 8), f = (q) => new Float32Array(this.E.memory.buffer, this.at[q], n * 3); return { n, get p() { return f(6); }, get c() { return f(7); } }; }
   // ---- birds
   flock(k, f, birds) { const n = birds.length, i0 = (this.nb ||= 0); this.f64(4, this.n[7] * 8).set([f.x, f.y, f.z, f.heading, f.t, f.gull ? 1 : 0, i0, i0 + n], k * 8); const B = this.f64(3, this.n[6] * 8); birds.forEach((b, i) => B.set([b.x, b.y, b.z, 0, 0, 0, b.phase, 1], (i0 + i) * 8)); this.nb += n; }
   fly(dt, cam) { this.E.trBirds(this.S, dt, cam ? 1 : 0, cam?.x || 0, cam?.y || 0, cam?.z || 0); }

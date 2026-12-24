@@ -48,6 +48,7 @@
 // Not here, and why: placecheck's canyon marina fallback (Node startchoice + the wiring check at the canyon job);
 // placecheck's "no shaders mid-flight" (every step's stall check); padcheck's/helipadcheck's spawn-everything and --ref
 // pose comparisons (the wiring check: the rule over every preset, the real starts against it).
+import { carsDrawn, recordsOf } from '../ref/airlayers/drawn.js';
 import { heliRun, heliChecks } from '../helipadcheck.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { tour, tourChecks } from '../smoke.js';
@@ -208,7 +209,7 @@ function knockedCar(T) {
   const o = V.loosen(c); o.vx += -c.hz * 8; o.vz += c.hx * 8; o.w = 2;
   T.advance(0.5);
   const fine = [c.px, c.py, c.pz].every(Number.isFinite);
-  const I = V.K.draw(null); let drawn = false; for (let k = 0; k < V.blob.shape && fine; k++) { const R = V.K.records(k, I); for (let i = 0; i < R.length; i += 16) if (Math.hypot(R[i + 3] - c.px, R[i + 11] - c.pz) < 0.05) drawn = true; }
+  const I = carsDrawn(V.K); let drawn = false; for (let k = 0; k < V.blob.shape && fine; k++) { const R = recordsOf(V.K.E, I, k); for (let i = 0; i < R.length; i += 16) if (Math.hypot(R[i + 3] - c.px, R[i + 11] - c.pz) < 0.05) drawn = true; }
   T.check('the knocked car slides, drawn (a record of its shape) where it is', !!c.loose && drawn && fine, `loose ${!!c.loose}, drawn ${drawn}, at ${fine ? `${c.px.toFixed(0)}, ${c.pz.toFixed(0)}` : 'not finite'}`);
   if (c.loose) c.loose.t = 1e3; T.advance(0.2); // (a long time loose: back into the traffic wherever it can go)
   T.check('and back into the traffic', !c.loose && V.carsOn(c.path).includes(c), c.loose ? 'still loose' : 'on a lane');

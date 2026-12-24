@@ -27,6 +27,19 @@
 #include "air.h"
 #include "airfield.h"
 #include "bench.h"
+// what bakes a vehicle's paint and thins its corners, for those drawn here (things.h): the works' own code, nothing of it for the page to call
+#pragma push_macro("EX")
+#undef EX
+#define EX(name) static
+namespace painting {
+#include "vehicle.cpp"
+}
+namespace thinning {
+#include "simplify.cpp"
+}
+#pragma pop_macro("EX")
+#include "build/coats.h"
+#include "things.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -78,12 +91,12 @@ EX(wb) Wb* wb() { return WB; }
 EX(trNew) Street* trNew(const i32* n, const double* d) {
   Street* S = (Street*)halloc(sizeof(Street)); memset(S, 0, sizeof *S); S->nc = n[0]; S->nMove = n[1]; S->nm = n[2]; S->nOut = n[3]; S->nP = n[4]; S->capSel = n[5] < n[4] ? n[5] : n[4]; S->nB = n[6]; S->nF = n[7]; S->city = n[8]; S->graph = n[9]; S->cityR = d[0]; S->drawDist = d[1]; S->d1 = d[2]; S->d2 = d[3];
   S->first = S->tail = -1; S->pDirty = 1; S->boxId = -1; const int c = S->nc + 1; S->C = S->keep<Car>(c); S->M = S->keep<Model>(S->nm); S->P = S->keep<Parked>(S->nP + 1); S->sel = S->keep<i32>(S->capSel + 1); S->sLod = S->keep<i32>(S->capSel + 1); S->B = S->keep<Bird>(S->nB + 1); S->F = S->keep<Flock>(S->nF + 1);
-  S->far = S->keep<i32>(c * 2); S->near_ = S->keep<i32>(c * 2); S->loose = S->keep<i32>(c); S->moves = S->keep<i32>(c * 2); S->close = S->keep<i32>(c * 2); S->lp = S->keep<float>(c * 12); S->lc = S->keep<float>(c * 12); S->out = S->keep<Out>(S->nOut); S->info = S->keep<double>((S->nOut + 1) * 9);
+  S->far = S->keep<i32>(c * 2); S->near_ = S->keep<i32>(c * 2); S->loose = S->keep<i32>(c); S->moves = S->keep<i32>(c * 2); S->close = S->keep<i32>(c * 2); S->lp = S->keep<float>(c * 12); S->lc = S->keep<float>(c * 12); S->out = S->keep<Out>(S->nOut);
   S->ccl = c * 3; S->cla = S->keep<Claim>(S->ccl); S->hm = 64; while (S->hm < (u32)c * 6) S->hm *= 2; S->hKey = S->keep<u32>(S->hm); S->hEp = S->keep<u32>(S->hm); S->hAt = S->keep<i32>(S->hm); return S;
 }
 EX(trEnd) void trEnd(Street* S) { for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S); }
-// where its tables are: cars, models, parked, birds, flocks, records (9 numbers a shape: where, how many, changed, box), lamps' places and colours
-EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; case 1: return (uptr)S->M; case 2: return (uptr)S->P; case 3: return (uptr)S->B; case 4: return (uptr)S->F; case 5: return (uptr)S->info; case 6: return (uptr)S->lp; case 7: return (uptr)S->lc; case 8: return S->nLamp; case 9: return S->nLoose; case 10: return S->frame; case 11: return S->nFar + S->nNr; case 12: return S->nSel; } return 0; }
+// where its tables are: cars, models, parked, birds, flocks, records (Out: a shape each; 13: the birds'), lamps' places and colours
+EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; case 1: return (uptr)S->M; case 2: return (uptr)S->P; case 3: return (uptr)S->B; case 4: return (uptr)S->F; case 5: return (uptr)S->out; case 13: return (uptr)&S->birds; case 6: return (uptr)S->lp; case 7: return (uptr)S->lc; case 8: return S->nLamp; case 9: return S->nLoose; case 10: return S->frame; case 11: return S->nFar + S->nNr; case 12: return S->nSel; } return 0; }
 EX(trShape) void trShape(Street* S, int k, double r) { S->out[k].r = r; }
 // a lane: p its points' x, y, z, the length to each and whether its height is final, 5 each; d: total, speed, circle x, z, r, the light's offset; n: points,
 // flags (1 loop, 2 a turn, 4 the apron's, 8 a railway, 16, 32 a junction at its end, its start), the light's group (-1 none), nodes from, to, the lane after a turn
@@ -349,23 +362,31 @@ EX(lookNew) Look* lookNew(int mi, const Ent* e, int n, int own) { return newLook
 EX(lookOwn) float* lookOwn(Look* l) { return l->own; }
 EX(lookSend) void lookSend(Air* a, Look* l) { l->send(a->t, (const float*)&a->o); }
 
-// ---- the airfield's moving things (airfield.h). d: the radar, the sock, the PAPI's threshold; the beacon's two colours; how far off they still turn; the area's form: its middle and distance
-EX(fieldNew) Field* fieldNew(const double* d, int rows, int across) {
-  Field* f = (Field*)halloc(sizeof(Field)); memset(f, 0, sizeof *f); memcpy(&f->radar, d, 72); for (int i = 0; i < 8; i++) f->blink[i >> 2][i & 3] = (float)d[9 + i]; f->still = d[17]; memcpy(&f->area.at, d + 18, 32); f->area.on = 1;
-  static const double TH[4] = {2.5, 2.83, 3.17, 3.5}; for (int i = 0; i < 4; i++) f->tans[i] = Field::tanOf(TH[i]);
-  f->rows = rows; f->across = across; f->forms = f->state = f->row = f->lit = f->runs = -1; f->turned = f->wind[0] = __builtin_nan(""); return f;
+// ---- the airport and what goes about round it, drawn (things.h). what: which; d: its thing's place, the area's middle and distance, the beacon's two colours; which: a rig's number, the rabbit's rows; across: how many a row
+EX(thingsNew) Things* thingsNew(int what, int which, int across, const double* d) {
+  Things* t = (Things*)halloc(sizeof(Things)); memset((void*)t, 0, sizeof(Things)); t->what = what; t->which = which; t->rows = which; t->across = across; t->runs = what == BOATS_ ? 0 : -1; if (!d) return t;
+  memcpy(&t->F.at, d, 24); if (d[6]) { memcpy(&t->F.area.at, d + 3, 32); t->F.area.on = 1; } for (int k = 0; k < 6; k++) t->blink[k / 3][k % 3] = (float)d[7 + k]; t->F.papi(); return t;
 }
-EX(fieldFree) void fieldFree(Field* f) { f->end(); hfree(f); }
-EX(fieldPark) void fieldPark(Field* f, double x, double y, double z, double dist) { f->park.at = {x, y, z}; f->park.dist = dist; f->park.on = 1; }
-EX(fieldAdd) void fieldAdd(Field* f, int id, int form) { f->id.push(id); f->form.push(form); }
-EX(fieldAgain) void fieldAgain(Field* f, int k) { if (k == 0) f->turned = __builtin_nan(""); else if (k == 1) f->wind[0] = __builtin_nan(""); else if (k == 2) f->state = -1; else if (k == 3) f->row = -1; else if (k == 4) f->lit = f->runs = -1; else { f->id.n = f->form.n = f->shown = 0; f->forms = -1; } }
-EX(fieldForms) int fieldForms(Field* f, double x, double y, double z, double k, int on, int again) { f->drawn({x, y, z}, k, on, again); return f->show.n; }
-EX(fieldRadar) int fieldRadar(Field* f, int id, double time, double x, double y, double z, double k) { f->turn((u32)id, time, {x, y, z}, k); return f->t.count; }
-EX(fieldSock) int fieldSock(Field* f, int id, double wx, double wy, double wz, double x, double y, double z, double k) { f->blow((u32)id, {wx, wy, wz}, {x, y, z}, k); return f->t.count; }
-EX(fieldBeacon) int fieldBeacon(Field* f, int mi, int pid, double time) { f->flash((u32)mi, pid, time); return f->t.count; }
-EX(fieldPapi) int fieldPapi(Field* f, int id, double x, double y, double z) { f->glide((u32)id, {x, y, z}); return f->t.count; }
-EX(fieldRabbit) int fieldRabbit(Field* f, int id, double time, int on, int again) { f->run((u32)id, time, on, again); return f->t.count + f->show.n; }
-EX(fieldTape) const u32* fieldTape(Field* f) { O[0] = f->t.n; O[1] = f->t.count; O[2] = f->show.n; O[3] = f->forms; return f->t.w; }
-EX(fieldShow) const u32* fieldShow(Field* f) { return f->show.p; }
+EX(thingsFree) void thingsFree(Things* t) { t->end_(); }
+EX(thingsPark) void thingsPark(Things* t, double x, double y, double z, double dist) { t->F.park = {{x, y, z}, dist, 1, t->F.park.far}; }
+EX(thingsSkin) int thingsSkin(Things* t, int kind) { t->skins.push(kind); return t->skins.n - 1; }
+EX(thingsBank) float* thingsBank(Things* t) { return t->bank(); }
+EX(thingsForm) void thingsForm(Things* t, int item, int form) { t->items.p[item].form = form; }
+// a mesh in one place (r < 0), or a shape drawn many times that reaches r from its place. n: vertices, corners, bytes a corner, whether its missing colours are black
+EX(thingsMesh) int thingsMesh(Things* t, int skin, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const void* ix, const float* box, const float* at, double r) {
+  Lists s = {n[0], pos, nor, uv, col, ix, n[1], n[2], *(const Box*)box}; return r < 0 ? t->single(skin, s, at, n[3]) : t->many(skin, t->plainMesh(s), 0, 0xffffffffu, r);
+}
+EX(thingsShapes) void thingsShapes(Things* t, int skin, int k, const i32* n, const float* pos, const float* nor, const float* uv, const u32* ix) { t->shapes(skin, k, n, pos, nor, uv, ix); }
+EX(thingsBuilding) int thingsBuilding(Things* t, int skin, const i32* n, const float* pos, const i8* nor, const float* uv, const u8* col, const u8* atl, const u8* dmg, const void* ix, const float* box, const float* at) { return t->building(skin, {n[0], pos, 0, uv, 0, ix, n[1], n[2], *(const Box*)box}, nor, col, atl, dmg, at); }
+EX(thingsPoints) int thingsPoints(Things* t, int skin, int n, const float* pos, const float* col, const void* ix, int ni, const float* at) { return t->points(skin, n, pos, col, ix, ni, at); }
+// a vehicle's paint (src/paints.js record), what is laid over it: did, its scheme's mask or its relief, its scheme's number; a scheme: its layers' numbers there and here, its art's picture
+EX(thingsCoat) int thingsCoat(Things* t, const double* d, const i32* w, int did, int mask, int relief, int scheme) { build::Coat c; memset(&c, 0, sizeof c); memcpy(&c, d, 24 * 8); memcpy(&c.type, w, 20 * 4); c.did = did; c.mask = mask; if (relief >= 0) c.relief = relief; c.livery = scheme; t->coats.push(c); return t->coats.n - 1; }
+EX(thingsScheme) int thingsScheme(Things* t, u32 data, int art, int flip, int n, const float* lay) { build::Livery S = {}; S.data = data; S.pic = art; S.flip = flip; S.n = n; S.lay = (float*)halloc(n * 96 + 16); memcpy(S.lay, lay, n * 96); t->schemes.push(S); return t->schemes.n - 1; }
+EX(thingsPicture) void thingsPicture(Things* t, int k, u32 id, u32 how, int flip, int plain, const double* m) { t->picture(k, id, how, flip, plain, m); }
+EX(thingsRows) void thingsRows(Things* t, int n, const float* M) { t->rowsOf(n, M); }
+// n: its corners' bytes, its ranges, whether it's posed as a whole; A: its lists (vehicle.cpp Attr); boxes: a range's own each, or 0; round: a box round it all, or 0; err: thinned that much for further off
+EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const void* A, const void* ix, const void* R, const double* M, const float* boxes, const float* round, double err, const float* at) { return t->vehicle(coat, (const painting::Attr*)A, ix, n[0], (const painting::Range*)R, n[1], M, boxes, (const Box*)round, err, n[2], at); }
+EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float* col, const float* lam) { t->strung(n, pos, col, lam); }
+EX(thingsFrame) void thingsFrame(Things* t, const Now* f) { t->frame(*f); }
 
 }

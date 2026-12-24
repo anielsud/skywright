@@ -4,7 +4,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Layers: [`traff
 `traffic.signals`) and [`airport.js`](../airport.js) (`airport.ground`, `airport.lights`, `world.papi`, `world.rabbit`).
 Materials: `gfx/materials/inst_std_low.mat` (outputs `inst_std_low`, `_mask`, `_blend`) and `lamp_pts_low.mat`. Parity
 needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_layers/traffic.py),
-[`airport.py`](../../../../tools/test/parity_layers/airport.py). No existing `src/` file is edited.
+[`airport.py`](../../../../tools/test/parity_layers/airport.py). Drawn in C++ since, with the rest of the airport and the traffic
+(`kern/things.h`, [`airport-area.md`](airport-area.md)): what follows is why each is drawn as it is.
 
 ## Which pattern where
 
@@ -13,18 +14,16 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
   wheels on and off, parked cars dealt by distance). A per-vertex part index (the player-vehicle pattern) would need the
   mesh rewritten whenever a slot changes geometry, so it does not fit. Instead: ONE core mesh holds the batch's own
   vertex and index buffers (every level of detail of every model, uploaded once), and each geometry is a drawable over
-  its index range with an instance table (3 matrix rows + paint colour, 64 bytes a car). Each frame the layer walks the
-  batch's instance list (`_instanceInfo`, `_matricesTexture`, `_colorsTexture`: what vehicles.js wrote), groups the
-  visible instances by geometry and sends each geometry's records, count and box. A geometry with no instance has
-  count 0: no draw. Draws = the geometries in use (25-32 in Midtown at Low, against Classic's 1 multi-draw). A table
-  grows by doubling (destroyed and made again: `Inst`).
+  its index range with an instance table (3 matrix rows + paint colour, 64 bytes a car). Each frame the module (`kern/traffic.h`) deals the
+  cars in view to their geometries, and a geometry's records, count and box are sent if they changed. One with none is hidden. Draws =
+  the geometries in use (25-32 in Midtown at Low, against Classic's 1 multi-draw).
 - **Culling boxes** follow the traffic's own grain: the box of a geometry's instances this frame. vehicles.js picks the
   level of detail by distance (35 / 150 m at Low), so the near levels' boxes are a few blocks round the camera and the
   far level's the draw distance (1,200 m at Low, cars within 600 m in a city). No per-instance culling (Classic's batch
   culls per instance: Filament does not).
 - **Blobs**: one instanced drawable (the InstancedMesh's matrices), blended, polygon offset (-2, -2) from the three
-  material, blend order 0 (renderOrder -1: first of the blended draws). **Lights**: one points mesh; vehicles.js packs
-  the lit slots first, so each frame only `drawRange.count` positions and colours are sent, and the draw range set.
+  material, blend order 0 (renderOrder -1: first of the blended draws). **Lights**: one points mesh; the module packs
+  the lit ones first, and sends only those, when they changed.
 - **Signals**: the core's instancing, one drawable each for poles, arms, heads and lamps. Which crossroads are near and the records
   are the module's (`kern/movers.h` Lights): all dealt again when the camera has moved 60 m, between only a changed head's three lamps.
 - **The airfield's paint**: one drawable per decal plane (runway strips, shoulders, taxiway, connectors, apron, the
