@@ -44,7 +44,8 @@ export class LandingChallenge {
   constructor(world, side = 1, rwyX = 0, rwyName = '36R') {
     this.world = world; this.rwyName = rwyName; const K = WorldK.of(world); this.S = new KeptK(K, K.E.apSize()); K.E.apNew(this.S.p, side, rwyX); this.aim = new THREE.Vector3(0, world.loc.rwyH, this.N[6]);
   }
-  get N() { return this.S.view(9); } // (Approach: done, score, vs, x, z, on the runway, where to aim, crashed, over now)
+  get N() { return this.S.view(11); } // (Approach: done, score, vs, x, z, on the runway, where to aim, crashed, over now, which end it comes from, the runway's x)
+  get side() { return this.N[9]; } get rwyX() { return this.N[10]; }
   get done() { return this.N[0] !== 0; } get score() { return this.done ? this.N[1] : null; }
   update(dt, ac, events) {
     if (this.done) return; const S = this.S.in(this.world), hit = ac.events.find((e) => e.type === 'landing')?.vs ?? NaN; lent(ac, S.K, (d) => S.E.apFrame(S.p, d, hit));

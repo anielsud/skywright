@@ -991,7 +991,6 @@ function buildFlight(cfg, layoutAt = null) {
   // (the first frame makes the layers and sends them the world, holding the page: the bar glides across it, painted first: one frame later)
   const warm = (F.warm = { t: performance.now(), n: 0, pending: true, rec });
   mark(rec, 'compiled'); loadBar.glide('frame', 'effects', 'Drawing the first picture…'); loadBar.armed().then(() => { warm.pending = false; warm.t = performance.now(); });
-  world.updateEnv(); // (the reflection environment, which the first world update would otherwise add)
   onResize();
   // what to do first, for this kind of vehicle and this start (start ids: World.landStart's park / road / evel, the marina, ...)
   const msg = startMessage(F.kind, start, { loc: world.loc.name, rwy: rwy.name, site: site?.name, touch: touchUI,
