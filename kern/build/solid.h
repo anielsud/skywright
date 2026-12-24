@@ -24,6 +24,17 @@ static Soup* soup(const Vehicle& V, const double* c, double R) {
 }
 }
 EX(vehicleSoup) const build::Soup* vehicleSoup(const build::Vehicle* V, const double* c, double R) { return build::soup(*V, c, R); }
+// what a launch stand is sized by, stood as M puts it (nose up): [its middle, three numbers; the footprint of its lower third; where it rests: its lowest point outside the ring's hole; its lowest and highest;
+// how far a swing arm reaches to its skin, 62 % of the way up, from its tower (`wide` across, at T0, -T0: src/hangar.js towerAt)]
+struct Stood { double c[3], Rf, rest, y0, y1, reach; };
+EX(vehicleStand) const Stood* vehicleStand(const build::Vehicle* V, const double* M) {
+  using namespace build; const double none[3] = {0, 0, 0}; const Soup* S = soup(*V, none, -1); const int n = S->n * 3; if (!n) return 0; V3* P = anew<V3>(n); V3 l = {1e30, 1e30, 1e30}, h = {-1e30, -1e30, -1e30};
+  for (int i = 0; i < n; i++) { const float* p = S->p + i * 3; const double x = p[0], y = p[1], z = p[2]; const V3 v = {M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]}; P[i] = v; l = {lo(l.x, v.x), lo(l.y, v.y), lo(l.z, v.z)}; h = {hi(h.x, v.x), hi(h.y, v.y), hi(h.z, v.z)}; }
+  Stood& o = *anew<Stood>(1); const double cx = (l.x + h.x) * 0.5, cz = (l.z + h.z) * 0.5; o.c[0] = cx; o.c[1] = (l.y + h.y) * 0.5; o.c[2] = cz; o.y0 = l.y; o.y1 = h.y; o.Rf = 0.3; o.rest = 1e30; const auto out = [&](const V3& p) { return hyp2(p.x - cx, p.z - cz); };
+  for (int i = 0; i < n; i++) if (P[i].y < l.y + (h.y - l.y) * 0.3) o.Rf = hi(o.Rf, out(P[i])); for (int i = 0; i < n; i++) if (P[i].y < o.rest && out(P[i]) > o.Rf * 0.55) o.rest = P[i].y;
+  const double wide = 0.6 + o.Rf * 0.25, T0 = (o.Rf * 1.12 + 0.15 + wide * 0.5 + 0.6) * 0.7071067811865476, R = 0.7071067811865476, y = (h.y - o.rest) * 0.62 + o.rest; o.reach = hyp2(T0, T0);
+  for (int i = 0; i < n; i++) if (ab(P[i].y - y) < 0.3) { const double x = P[i].x - cx - T0, z = P[i].z - cz + T0, a = (z - x) * R; if (a > 0 && hyp2(x + R * a, z - R * a) < wide * 0.5) o.reach = lo(o.reach, a - 0.04); } return &o;
+}
 // the box round it, or round one part of it (part < 0: all): lowest, highest; nothing there: the lowest above the highest
 EX(vehicleBox) const double* vehicleBox(const build::Vehicle* V, int part) { using namespace build; double* o = anew<double>(6); for (int c = 0; c < 3; c++) { o[c] = 1e30; o[3 + c] = -1e30; } solids(*V, [&](int i, const Shp& s, u8) { if (part >= 0 && V->N.p[i].part != part) return; V3 l, g; ends(V->N.p[i], s, l, g); const double a[3] = {l.x, l.y, l.z}, b[3] = {g.x, g.y, g.z}; for (int c = 0; c < 3; c++) { o[c] = lo(o[c], a[c]); o[3 + c] = hi(o[3 + c], b[c]); } }); return o; }
 // the first thing a ray from o along d meets, as it's seen (a side that isn't drawn is passed through); node -1: nothing

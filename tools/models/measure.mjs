@@ -39,3 +39,17 @@ export function measured(obj) {
 export function capsuleOf({ userData: u }) { return u.capsuleSeat && u.body?.prof && (u.body.sx ?? 1) === 1 && (u.body.sy ?? 1) === 1 ? { capsule: { prof: u.body.prof, seat: u.capsuleSeat } } : null; }
 // half the width across a wheel's axle ends, where a stand takes it (src/bikeParts.js)
 export const axleOf = ({ userData: u }) => (u.axleHalf ? { axleHalf: u.axleHalf } : null);
+// a boat's hull as columns of solid hull, for floating it by its real shape (src/boat.js): straight down through its hull meshes at each place of a grid (an even number across: none right on a V hull's keel line).
+// [x, z, bottom, top, the grid's step in x and z, how its bottom faces (nothing: solid above a gap)]
+const NX = 8, NZ = 15;
+export function columnsOf(obj) {
+  obj.updateMatrixWorld(true); const meshes = [], box = new THREE.Box3(), out = []; obj.traverse((m) => { if (m.isMesh && m.userData.hull) { const c = m.clone(); c.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); c.matrixWorld.copy(m.matrixWorld); meshes.push(c); box.expandByObject(m); } }); if (!meshes.length) return null;
+  const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), size = box.getSize(new THREE.Vector3()), dx = size.x / NX, dz = size.z / NZ;
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    const x = box.min.x + (i + 0.5) * dx, z = box.min.z + (j + 0.5) * dz, ys = []; rc.set(new THREE.Vector3(x, box.max.y + 1, z), down); rc.far = size.y + 2; const hits = rc.intersectObjects(meshes, false).sort((a, b) => b.point.y - a.point.y); let low = null;
+    for (const h of hits) { if (!ys.length || ys.at(-1) - h.point.y > 2e-3) ys.push(h.point.y); low = h; } if (ys.length < 2) continue;
+    const iv = []; if (ys.length % 2) iv.push([ys.at(-1), ys[0]]); else for (let k = 0; k < ys.length; k += 2) iv.push([ys[k + 1], ys[k]]); const n = low.face.normal.clone().transformDirection(low.object.matrixWorld); if (n.y > 0) n.negate();
+    iv.sort((a, b) => a[0] - b[0]).forEach(([y0, y1], k) => { if (y1 - y0 > 0.01) out.push([x, z, y0, y1, dx, dz, ...(k ? [] : n.toArray())]); });
+  }
+  return { columns: out };
+}

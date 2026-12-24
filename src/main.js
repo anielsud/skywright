@@ -3,7 +3,7 @@ import { predownload } from './predownload.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
-import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, launchesVertical, POWER_RANGE, BURN_RANGE } from './design.js';
+import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
 import { Hangar, thumbnailDrawer } from './hangar.js';
 import { HangarPerf } from './hangarPerf.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
@@ -157,7 +157,7 @@ const ui = {
 // (?viewer, the developer viewer, tools/viewer/README.md: straight into a place, so no hangar built, drawn or shown: a
 // stand-in holding only what a flight asks of it (bootViewer))
 const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
-const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new Stage(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
+const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new Stage(), camera: new THREE.PerspectiveCamera(), canUndo: false, canRedo: false, onChange() {},
   load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
 // hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
@@ -318,8 +318,8 @@ function renderInspector() {
   else if (sel) {
     const def = PARTS[sel.id];
     sp.hidden = false;
-    const grp = hangar.symGroup(hangar.sel), mirrored = grp.length === 1 && hangar.partner(hangar.sel) === grp[0].j;
-    sp.innerHTML = `<h3>${def.name}${grp.length ? ` <span class="pill">×${grp.length + 1} ${mirrored ? 'mirrored' : 'round'}</span>` : ''}</h3>
+    const { sym, copies } = hangar.symSet(hangar.sel), mirrored = sym === 2;
+    sp.innerHTML = `<h3>${def.name}${copies.length ? ` <span class="pill">×${copies.length + 1} ${mirrored ? 'mirrored' : 'round'}</span>` : ''}</h3>
       <p class="desc">${def.desc}</p>
       <label class="lbl grp">Move</label>
       ${padHTML('move', PAD_MOVE, '<span class="pad-plane" aria-hidden="true">✈</span>')}
@@ -376,7 +376,7 @@ function renderInspector() {
 hangar.onChange = () => { renderInspector(); };
 
 $('#plane-name').addEventListener('input', (e) => { hangar.design.name = e.target.value; LS.set('current', hangar.design); });
-const undo = () => { if (hangar.undoStack.length) audio.play('undo'); hangar.undo(); }, redo = () => { if (hangar.redoStack.length) audio.play('redo'); hangar.redo(); };
+const undo = () => { if (hangar.canUndo) audio.play('undo'); hangar.undo(); }, redo = () => { if (hangar.canRedo) audio.play('redo'); hangar.redo(); };
 $('#btn-undo').addEventListener('click', undo);
 $('#btn-redo').addEventListener('click', redo);
 for (const b of document.querySelectorAll('#sym-seg [data-sym]')) b.addEventListener('click', () => { audio.play('select'); hangar.applySymmetry(+b.dataset.sym); renderInspector(); });
@@ -1747,7 +1747,7 @@ function waterProximity(f, world, p) {
 // Rockets start standing on the launch pad's stand (launchpad.js), placed the way the hangar shows them on it, then
 // lowered onto the deck by the physics hull (the stand was fitted to the drawn mesh).
 let _stockRocket;
-function stockRocket() { return (_stockRocket ??= presets.find((d) => launchesVertical(d) && analyze(d).vertical)); }
+function stockRocket() { return (_stockRocket ??= presets.find((d) => analyze(d).vertical)); }
 function padSpawn(ac, pad, env) {
   const P = pad.spawnPose();
   ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); // (gear state etc.; the pose is set below)

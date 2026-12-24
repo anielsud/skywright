@@ -3,7 +3,8 @@
 // kern/flight.h, stepped through flightK.js: once a frame, and the events it hands back are played out here (happened()).
 import * as THREE from 'three';
 import { PARTS, partInfo } from './parts.js';
-import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from './design.js';
+import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn } from './design.js';
+import { kindOf } from './bench.js';
 import { clamp, lerp } from './noise.js';
 import { Built, SOLO } from './built.js';
 import { pose } from './aboard.js';
@@ -147,12 +148,12 @@ export class Aircraft {
     this.hasRetract = this.parts.some((p) => p.gear?.retract);
     this.hasSmoke = this.parts.some((p) => p.smoke);
     this.hasAB = this.parts.some((p) => p.engine?.ab);
-    this.isHeli = this.parts.some((p) => p.engine?.type === 'rotor');
-    this.isCar = this.parts.some((p) => p.engine?.type === 'drive') || onRoadWheels(design); // (car/bike wheels and no wings: a land vehicle whatever drives it, design.js)
+    const kind = kindOf(design); this.isHeli = this.parts.some((p) => p.engine?.type === 'rotor');
+    this.isCar = this.parts.some((p) => p.engine?.type === 'drive') || kind.road; // (car/bike wheels and no wings: a land vehicle whatever drives it, kern/bench.h)
     this.motorCount = this.parts.filter((p) => p.engine?.type === 'drive').length;
     // Rockets (any build with a rocket body) steer like rockets: see rocketControls(). A mixed build (rocket body + main
     // wings) blends between the rocket and plane schemes by rocketK (1 = rocket); a pure rocket is always 1.
-    this.isRocket = isRocketDesign(design) && !this.isHeli && !this.isCar;
+    this.isRocket = kind.rocket && !this.isHeli && !this.isCar;
     this.rocketPure = this.isRocket && !this.parts.some((p) => p.d.cat === 'wing');
     this.rocketK = this.rocketPure ? 1 : 0; this.viewQ = null; // viewQ: the camera's world rotation (main.js)
     this.hasRCS = this.parts.some((p) => p.d.rcs || p.engine?.type === 'rocket'); // little gas jets (or the rockets' own) turn you in space

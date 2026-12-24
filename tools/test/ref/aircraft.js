@@ -1,7 +1,8 @@
 // Runtime aircraft: rigid-body flight model built from parts, ground contact, damage & break-up.
 import * as THREE from 'three';
 import { PARTS, partInfo } from '../../../src/parts.js';
-import { partMatrix, partScale, partMass, partHp, subtree, scaleSurface, thrustScale, linScale, partPower, partBurn, isRocketDesign, onRoadWheels } from '../../../src/design.js';
+import { partMatrix, partScale, partMass, partHp, scaleSurface, thrustScale, linScale, partPower, partBurn } from '../../../src/design.js';
+import { subtree, isRocketDesign, onRoadWheels } from './bench.js';
 import { M } from '../../../src/materials.js';
 import { clamp, lerp } from '../../../src/noise.js';
 import { groundUnder, groundAtPoint } from './collide.js';

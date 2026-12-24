@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
 import { newPart, mirroredOf } from '../../src/design.js';
 import { partInfo, riseAt } from '../../src/parts.js';
-import { placePart } from '../../src/hangar.js';
+import { placePart } from '../../src/bench.js';
 import { objects } from './objects.js';
 import { interiorOf } from './ref/interior.js';
 import { chunked, srcOf, floatingParts } from './meshfast.js';
@@ -58,7 +58,7 @@ export function randomBuilds(n = 20, seed = 7, { placed = false } = {}) {
 }
 
 // ---------- placing parts the way the hangar does ----------
-// The hangar puts a tapped part where the tap's ray meets the vehicle (Hangar.placement -> placePart, used here as is):
+// The hangar puts a tapped part where the tap's ray meets the vehicle (kern/bench.h laid, used here as is):
 // the part it hit becomes its parent, and with symmetry on a mirrored copy goes on the partner.
 function builtMeshes(parts) {
   const det = objects({ parts }, { quick: true, near: false }), { root } = det, all = [];
