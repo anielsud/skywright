@@ -11,7 +11,7 @@ static const double NIL = __builtin_nan("");
 struct Part { i32 id, mirror, colour, parent; V3 at; Qt q; V3 size; double power, burn; }; // (power, burn: NaN: as it comes. The same in src/bench.js)
 enum { ON_WING = 1, ON_FIN, ON_GEAR }; // (how it's fitted to a surface)
 enum { ENG_NONE = -1, ENG_PROP, ENG_JET, ENG_ROCKET, ENG_DRIVE, ENG_ROTOR, ENG_TAIL, ENG_MARINE }; // (src/flightK.js ENGINES)
-enum { CAT_WING = 1, CAT_ROAD, CAT_BODY }; enum { R_FLAP = 1, R_FIXED };
+enum { CAT_WING = 1, CAT_ROAD, CAT_BODY }; enum { R_FLAP = 1, R_FIXED, R_CTRL };
 // what a part is, all doubles, in src/bench.js FACT's order. box: all of it; solid: without flames and propellers; its lifting surfaces and hull columns: where in the lists, how many
 struct Fact {
   double cat, fits, round, colour, mass, hp, engine, thrust, ab, burn, prop[3], wing, flaps, gear, drive, steer, floats, skid, smoke, boat, rocket, box[6], mid[3], solid[6], surf, surfs, col, cols, across;
@@ -69,7 +69,8 @@ struct Look { // (all doubles, in src/bench.js LOOK's order; then what's to be s
 // how much a part weighs for its size: a body by its volume, a wing by its area, an engine or wheels by its size squared, so that thrust and weight keep step
 static double cbrt(double v) { return v == 1 ? 1 : __builtin_copysign(jexp(flog(ab(v)) / 3), v); }
 static double bulk(V3 s) { const double c = cbrt(s.x * s.y * s.z); return c * c; } // (thrust grows so too)
-static double weight(const Fact& f, V3 s) { return f.mass * (f.wing ? (f.fin() ? s.y : s.x) * s.z : f.eng() >= 0 || f.gear ? bulk(s) : s.x * s.y * s.z); }
+static double grown(const Fact& f, V3 s) { return f.wing ? (f.fin() ? s.y : s.x) * s.z : f.eng() >= 0 || f.gear ? bulk(s) : s.x * s.y * s.z; }
+static double weight(const Fact& f, V3 s) { return f.mass * grown(f, s); }
 static double powerOf(const Part& p) { return p.power == p.power ? p.power : 1; }
 // a surface once its part's sized: its normal still square to the stretched skin
 static Face sized(const Face& a, V3 k) {
@@ -112,7 +113,7 @@ static Look* look(const Part* P, int n, bool upright) {
       L.wingArea += s.area * flat; L.finArea += s.area * ab(nn.x); L.col = L.col + at * (s.area * flat * eff); spread += s.area * flat * eff; latLift += (at.x - L.com.x) * s.area * flat; L.ctrl = L.ctrl + V3{ab(t.x), ab(t.y), ab(t.z)} * s.area; } }
   double off = 0; if (lift > 0) { rotor = rotor * (1 / lift); off = hyp2(rotor.x - L.com.x, rotor.z - L.com.z); }
   const double G_ = 9.81, mg = L.mass * G_; L.hover = L.mass > 0 ? lift / mg : 0; L.heli = L.rotors > 0; L.car = (L.motors > 0 || onRoad(P, n)) && !L.heli; L.grip = L.mass > 0 ? power / mg : 0;
-  // (two wheels in line down the middle: it rides like a motorbike, src/bike.js)
+  // (two wheels in line down the middle: it rides like a motorbike, kern/made.h)
   L.bike = L.car && L.wheels == 2 && !(ab(W[0].x) > 0.2 || ab(W[1].x) > 0.2 || ab(W[0].x - W[1].x) > 0.15 || ab(W[0].z - W[1].z) < 0.6); const bool leads = W[0].z < W[1].z ? W[0].steer : W[1].steer;
   Afloat F = {0, false}; if (boat && !L.heli) { const Vec<Hull> H = hulls(P, n); if (H.n) { L.boat = 1; F = afloat(H, L.mass); L.waterline = F.level; } }
   L.col = spread > 0 ? L.col * (1 / spread) : L.com; L.margin = (L.col.z - L.com.z) / (L.wingArea > 0 ? sq(L.wingArea / 7) : 1); L.stall = L.wingArea > 0 ? sq((2 * L.mass * G_) / (1.225 * L.wingArea * 1.4)) : __builtin_inf(); L.tw = L.mass > 0 ? L.thrust / mg : 0;

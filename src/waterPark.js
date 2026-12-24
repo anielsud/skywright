@@ -100,7 +100,7 @@ export class WaterPark extends Site {
     if (!grounded && dry) { // in the air
       st.air += dt; st.maxY = Math.max(st.maxY, lp.y);
       if (st.ramp) {
-        if (ac.isBoat && ac.R.assist > 0) this.airHold(ac, dt);
+        if (ac.isBoat && ac.assist > 0) this.airHold(ac, dt);
         if (st.ramp.name === 'mega' && !st.peak && vl.y <= 0 && st.air > 0.3) { st.peak = true; msgs.push({ center: 'MEGA JUMP!', slowmo: 1.3 }); }
       }
     } else if (!dry) { // back in the water
@@ -140,6 +140,6 @@ export class WaterPark extends Site {
     const vh = Math.hypot(ac.v.x, ac.v.z); if (vh < 4 || ac.up.y < 0) return;
     const pitch = clamp(Math.atan2(ac.v.y, vh) * 0.4, -0.3, 0.3) + 0.06, f = V((ac.v.x / vh) * Math.cos(pitch), Math.sin(pitch), (ac.v.z / vh) * Math.cos(pitch));
     const up = Y.clone().addScaledVector(f, -f.y).normalize(), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f.clone().cross(up), up, f.clone().negate()));
-    ac.q.slerp(q, Math.min(1, 3 * ac.R.assist * dt)).normalize(); ac.w.multiplyScalar(Math.max(0, 1 - 6 * dt));
+    ac.q.slerp(q, Math.min(1, 3 * ac.assist * dt)).normalize(); ac.w.multiplyScalar(Math.max(0, 1 - 6 * dt));
   }
 }

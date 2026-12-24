@@ -59,9 +59,7 @@ export class SonicFX {
     this.ac = ac; this.t = 0;
     this.armed = false; this.best = Math.floor(ac.mach || 0); this.rings = []; this.onBoom = null; this.onMilestone = null;
     // body-frame extent (relative to the centre of mass)
-    let minZ = 1e9, maxZ = -1e9, span = 0.5, hgt = 0.5;
-    for (const p of ac.parts) for (const h of p.hull) { const r = _v.copy(h).sub(ac.com); minZ = Math.min(minZ, r.z); maxZ = Math.max(maxZ, r.z); span = Math.max(span, Math.abs(r.x)); hgt = Math.max(hgt, Math.abs(r.y)); }
-    if (minZ > maxZ) { minZ = -ac.radius; maxZ = ac.radius; }
+    const { min, max } = ac.extent(false, true), c = ac.com, none = !(min.z <= max.z), minZ = none ? -ac.radius : min.z - c.z, maxZ = none ? ac.radius : max.z - c.z, reach = (k) => (none ? 0.5 : Math.max(0.5, c[k] - min[k], max[k] - c[k])), span = reach('x'), hgt = reach('y');
     this.minZ = minZ; this.maxZ = maxZ; this.len = Math.max(2, maxZ - minZ); this.span = span; this.hgt = hgt;
     this.U = ac.heat; this.U.len.value = this.len;
     // vapour cone + plasma sheath

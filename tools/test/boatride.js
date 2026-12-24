@@ -187,7 +187,7 @@ export function marina(F, presets, all = []) {
 //    Canyon's river landing at High too), built in Node (node/world.mjs: the browser's ground, water and docks, with
 //    no rendering), each running marina() on it. boatride.py --browser runs them in Chrome instead, to compare.
 export const MARINAS = [['islands', 'low'], ['nyc', 'low'], ['lauterbrunnen', 'low'], ['canyon', 'low'], ['canyon', 'high']];
-export const nodeSuite = { files: ['src/boat.js', 'src/boatParts.js', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/marina.js', 'src/world.js', 'src/realworld.js', 'tools/test/boatride.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/boat.js', 'src/boatParts.js', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/marina.js', 'src/world.js', 'src/realworld.js', 'tools/test/boatride.js', 'tools/test/node/world.mjs'], headless: true };
 const isBoat = (d) => !!analyze(d).boat;
 const strip = ({ ac, ...r }) => r;
 export function cases({ presets }) {

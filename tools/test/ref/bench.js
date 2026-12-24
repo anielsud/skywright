@@ -1,9 +1,10 @@
 // The design and its editing as they were in JavaScript (src/design.js, src/hangar.js before kern/bench.h): what tools/test/bench.js holds the compiled ones to.
 import * as THREE from 'three';
 import { PARTS, partInfo } from '../../../src/parts.js';
-import { bikeLayout } from '../../../src/bike.js';
+import { bikeLayout } from './bike.js';
+import { partMass, scaleSurface } from './scale.js';
 import { boatLayout } from './boat.js';
-import { partMatrix, partScale, partMass, partPower, thrustScale, scaleSurface, mirroredOf, newPart, cloneDesign, sizeAxes } from '../../../src/design.js';
+import { partMatrix, partScale, partPower, thrustScale, mirroredOf, newPart, cloneDesign, sizeAxes } from '../../../src/design.js';
 const ROUND_EXTRAS = new Set(['x_nosecone', 'x_tailcone', 'x_tank']);
 // ---------- symmetry ----------
 // A part can have symmetric copies: Mirror (2) reflects it across the centreline (x = 0, the copy carries the mirror

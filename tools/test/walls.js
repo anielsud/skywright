@@ -178,7 +178,7 @@ export const STANDINS = {
   // wall they share passes from one box to the other (the seam)
   lshape: { x: 1200, z: 0, yaw: 0.3, hl: 12, hw: 4, y0: 0, h: 15, parts: [[0, 0, 12, 4], [-8, 8, 4, 8]], seam: [-12, 4, -1, 0] },
 };
-export const nodeSuite = { files: ['src/aircraft.js', 'src/world.js', 'src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/destruction.js', 'src/bike*.js', 'src/drive.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/aircraft.js', 'src/world.js', 'src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/destruction.js', 'src/bike*.js', 'src/drive.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
 export function cases() {
   return [
     ...PLACES.map((loc) => ({ id: `${loc} buildings`, kind: 'place', loc, world: loc })),

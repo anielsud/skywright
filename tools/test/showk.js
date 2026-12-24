@@ -66,7 +66,7 @@ export async function runCase(c, { presets }) {
   try {
     CABIN.uCabinSunDir.value.set(0.2, 0.9, 0.3); CABIN.uCabinSunBake.value = 1; CABIN.uCabinNight.value = 0.4;
     { // ---- flying
-      const ac = new Aircraft(structuredClone(d), REALISM.pilot), B = ac.built, fine = c.k % 2 === 1; ac.spawn(flat, new THREE.Vector3(3, 40, 9), 0.4); const { C, c: ctx } = layer(), S = new Shown(ctx, M, { room: FLIGHT, fine }), step = (far) => { ac.updateVisuals(1 / 30, flat); near(B, far); S.is(B, () => ({ built: B })); S.frame(true, cam); };
+      const ac = new Aircraft(structuredClone(d), REALISM.pilot), B = ac.built, fine = c.k % 2 === 1; ac.spawn(flat, new THREE.Vector3(3, 40, 9), 0.4); const { C, c: ctx } = layer(), S = new Shown(ctx, M, { room: FLIGHT, fine }), step = (far) => { ac.seen(1 / 30); near(B, far); S.is(B, () => ({ built: B })); S.frame(true, cam); };
       const same = (what, tol = 1e-4) => { const T = tableOf(B), a = drawn(C, inv(B)); if (typeof a === 'string') return ok(what, a); const w = listed(B, T).add(loose(B)); ok(what, apart(a, w, tol), `${a.n} triangles, ${a.s[0].toFixed(1)} m², ${Math.round((100 * a.lean) / Math.max(1e-9, a.s[0]))}% lean`); all = a; };
       step(3); same('all of it is drawn'); const full = all?.n;
       { const W = await wanted(B, { fine, room: FLIGHT }), solos = B.solos.length, L = new Set([...worn(C, S.pics.of)]), miss = lessBy(W, L), more = solos ? [] : lessBy(L, W); ok('each paint has its program, its numbers and its pictures', miss.length ? `${miss.length} of ${W.size}: ${nearest(miss[0], L)}` : more.length ? `${more.length} not asked for: ${nearest(more[0], W)}` : '', `${W.size} paints`); }

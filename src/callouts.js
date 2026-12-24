@@ -18,12 +18,7 @@ export class Callouts {
   constructor(audio, ac, kind = acKind(ac)) {
     this.audio = audio; this.ac = ac; this.allow = ALLOW[kind] || new Set(); this.kind = kind; this.t = 0; this.busyUntil = 0; this.busyPrio = 0; this.cool = {};
     // lowest point of the plane (wheel bottoms / hull) relative to the centre of mass, body frame
-    let low = 0;
-    for (const p of ac.parts) {
-      if (p.gear) for (const w of p.gear.wheels) low = Math.min(low, w.top.y - w.len - w.r - ac.com.y);
-      for (const h of p.hull) low = Math.min(low, h.y - ac.com.y);
-    }
-    this.low = low;
+    this.low = Math.min(0, ac.extent(true, true).min.y - ac.com.y);
     const st = analyze(ac.design).stall;
     this.vr = Number.isFinite(st) ? Math.max(18, st * 1.15) : Infinity; // rotate speed
     this.armed = false; this.nextCount = 0; this.rolled = false; this.liftT = null; this.wasGround = ac.onGround;

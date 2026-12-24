@@ -27,6 +27,7 @@
 #include "air.h"
 #include "airfield.h"
 #include "bench.h"
+#include "made.h"
 // what bakes a vehicle's paint and thins its corners, for those drawn here (things.h): the works' own code, nothing of it for the page to call
 #pragma push_macro("EX")
 #undef EX
@@ -67,20 +68,33 @@ EX(under) void under(double x, double y, double z, double dx, double dy, double 
 EX(names) const char* names() { return NAMES; }
 // the world a vehicle is in: d: the wind's base and gust, then thermals; ground, wind: 1 the page answers; shapes: its structures count
 EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; EN.ground = ground; EN.wind = wind; EN.shapes = shapes; }
-// what happened in the last call: nEv events (28 numbers each), and the parts of each piece that came off
+// what happened in the last call: nEv events (40 numbers each), and the parts of each piece that came off
 EX(events) Ev* events() { return EV; }
 EX(offs) i32* offs() { return OFF; }
-static void fresh() { nEv = nOff = 0; CAUSE = {}; }
-EX(balance) void balance(double* d, const i32* n, int first) { Vehicle A = vehicleAt(d, n); Flight(A).balance(first); }
-EX(step) int step(double* d, const i32* n, double dt, Wall* B, int nWall) { fresh(); Vehicle A = vehicleAt(d, n); A.B = B; A.nWall = nWall; Flight(A).step(dt); return nEv; }
-EX(substep) int substep(double* d, const i32* n, double dt) { fresh(); Vehicle A = vehicleAt(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
-EX(damage) int damage(double* d, const i32* n, int part, double amount) { fresh(); Vehicle A = vehicleAt(d, n); Flight(A).damage(part, amount); return nEv; }
-EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { fresh(); Vehicle A = vehicleAt(d, n); Flight(A).breakPart(part, why); return nEv; }
-EX(settle) int settle(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return Flight(A).settle(); }
+EX(bits) V3* bits() { return BITS; }
+static Vehicle fresh(double* d, const i32* n) { nEv = nOff = nBits = 0; CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
+// a design's block (made.h): its six counts, how long it is, then the block, then which part of the design each of its is. mode: 0 Arcade, 1 Pilot, 2 Simulator
+// what each part is, given once (after benchFacts); points: all their hulls' points
+EX(madeGists) int madeGists(const double* g, int n, const double* p, int np) { double* a = (double*)halloc(n * sizeof(made::Gist)), *b = (double*)halloc(np * 24 + 8); memcpy(a, g, n * sizeof(made::Gist)); memcpy(b, p, np * 24); made::GISTS = (const made::Gist*)a; made::POINTS = (const V3*)b; return sizeof(made::Gist) / 8; }
+EX(made) made::Made* madeOf(const bench::Part* p, int n, int mode) { return made::made(p, n, mode); }
+EX(real) void real(double* d, const i32* n, int mode) { made::real(vehicleAt(d, n).h, mode); }
+EX(spawn) void spawn(double* d, const i32* n, double x, double z, double heading, double pitch, int air, double y, double speed) { Vehicle A = vehicleAt(d, n); made::spawn(A, x, z, heading, pitch, air, y, speed); }
+EX(rest) void rest(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); made::rest(A); }
+EX(mend) int mend(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return made::mend(A); }
+EX(mimic) void mimic(double* d, const i32* n, double dt, int rocket, double spawn) { Vehicle A = fresh(d, n); Flight F(A); F.mimic(dt, rocket); F.age(dt, spawn); }
+// the box of each part (none: infinite), six numbers; tyres: its wheels too
+EX(partBoxes) V3* partBoxes(double* d, const i32* n, int tyres) { /* (no areset: a body falling on it may be asking, its own numbers in there) */ Vehicle A = vehicleAt(d, n); V3* o = anew<V3>(A.np * 2 + 1); for (int k = 0; k < A.np; k++) made::boxOf(A, k, tyres, o[k * 2], o[k * 2 + 1]); return o; }
+// a frame flown, and aged by it
+EX(step) int step(double* d, const i32* n, double dt, Wall* B, int nWall, double spawn) { Vehicle A = fresh(d, n); A.B = B; A.nWall = nWall; Flight F(A); F.step(dt); A.h.sTime += dt; if (!A.h.dead) F.age(dt, spawn); return nEv; }
+EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
+EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return nEv; }
+EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
 EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
 EX(aeroAt) double* aeroAt(double* d, const i32* n, double x, double y, double z, double alt, double* probe) {
-  Vehicle A = vehicleAt(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
+  Vehicle A = fresh(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
 }
+// the air at a height: its density, or the speed of sound
+EX(airAt) double airAt(double h, int sound) { return sound ? speedOfSound(h) : airDensity(h); }
 EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 
 // ---- the street traffic and the birds (traffic.h). tnames: a car's and a model's fields

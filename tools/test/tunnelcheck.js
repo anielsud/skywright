@@ -48,8 +48,8 @@ function flightAero(design, s) {
   for (const p of ac.parts) {
     const e = p.engine; if (!e || !p.alive || !e.thrustNow || e.type === 'drive') continue;
     const f = e.dir.clone().multiplyScalar(e.thrustNow); thr.add(f);
-    Tthr.addScaledVector(e.pos.clone().sub(com).cross(f), ac.R.thrustTorque);
-    if (e.type === 'prop') Tthr.addScaledVector(e.dir, -e.thrustNow * 0.035 * e.spinDir * ac.R.propTorque);
+    Tthr.addScaledVector(e.pos.clone().sub(com).cross(f), ac.thrustTorque);
+    if (e.type === 'prop') Tthr.addScaledVector(e.dir, -e.thrustNow * 0.035 * e.spinDir * ac.propTorque);
   }
   const F = Fw.applyQuaternion(q.clone().invert()).sub(thr);
   const T = ac.w.clone().divideScalar(dt).applyMatrix3(I).sub(Tthr); // dw = I⁻¹ T (w was 0, so no gyroscopic term)
@@ -64,7 +64,7 @@ export function forceMatch(t) {
     const Ft = t.F.clone(), Tt = t.T.clone();
     const f = flightAero(t.design, s);
     if (f.rotor) { out.push({ state: s, skipped: 'helicopter rotor forces' }); continue; }
-    if (f.bike) { out.push({ state: s, skipped: 'bike balance assist (bike.js) adds its own torques in flight' }); continue; }
+    if (f.bike) { out.push({ state: s, skipped: 'the rider’s balance (kern/flight.h) adds its own torques in flight' }); continue; }
     const scaleF = Math.max(1, Ft.length()), scaleT = Math.max(1, Tt.length());
     out.push({ state: s, tunnel: Ft.toArray().map((x) => +x.toFixed(3)), flight: f.F.toArray().map((x) => +x.toFixed(3)),
       errF: f.F.distanceTo(Ft) / scaleF, errT: f.T.distanceTo(Tt) / scaleT });

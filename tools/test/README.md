@@ -425,7 +425,7 @@ node tools/test/node/run.mjs waterpark --only nyc
 python3 tools/test/waterpark.py --shots DIR --shots-only
 ```
 
-Run it when you change `src/waterPark.js`, boat physics (`src/boat.js`), hull contacts in `src/aircraft.js`,
+Run it when you change `src/waterPark.js`, boat physics (`kern/flight.h`), hull contacts in `src/aircraft.js`,
 `src/collide.js`, or the real-world water data a site is found from.
 
 ## Bike ride test
@@ -453,7 +453,7 @@ python3 tools/test/bikeride.py                  # serves the repo itself, ~30 s
 python3 tools/test/bikeride.py --json out.json  # full report, with samples
 ```
 
-Run it when you change `src/bike.js`, the bike parts (`src/bikeParts.js`) or ground contact in `src/aircraft.js`.
+Run it when you change `kern/made.h` or the bike physics in `kern/flight.h`, the bike parts (`src/bikeParts.js`) or ground contact in `src/aircraft.js`.
 
 ## Crew rig test
 
@@ -471,10 +471,10 @@ to full throw, no rendering) and checks each person's skeleton every frame:
   1 cm further into the bike than when sitting still.
 - **hard stop** (every bike): from 18 m/s, a hard brake to a stop. The rider braces with their hips back (6 cm or more
   standing, 2.5 sitting) without letting go or going more than 1 cm further into the bike, and is back in place once
-  stopped. (The same brace moves the rider's weight in bike.js, so the bike can stop a little harder before the back
+  stopped. (The same brace moves the rider's weight in kern/flight.h, so the bike can stop a little harder before the back
   wheel goes light.)
 - **full gas** (every bike, Sim): full gas from a roll. The rider leans forward over the bars (hips forward 3 cm or more
-  standing, 1 sitting) under the same rules, and is back in place once stopped. (In bike.js the lean keeps the front
+  standing, 1 sitting) under the same rules, and is back in place once stopped. (In kern/flight.h the lean keeps the front
   down, so less of the engine goes into lifting it.)
 - **wheelie** (every bike, Arcade): full gas lifts the front and the rider sits back (2 cm or more standing, 1 sitting),
   keeping hold and staying out of the bike.
@@ -560,7 +560,7 @@ python3 tools/test/boatride.py --json out.json       # full report
 python3 tools/test/boatride.py --browser             # the marinas in headless Chrome (3 browsers, ~20 s)
 ```
 
-Run it when you change `src/boat.js`, the boat parts (`src/boatParts.js`), `src/marina.js` or water contact in
+Run it when you change `src/boat.js`, the boat physics in `kern/flight.h`, the boat parts (`src/boatParts.js`), `src/marina.js` or water contact in
 `src/aircraft.js`.
 
 ## Wind tunnel check
@@ -639,7 +639,7 @@ A vehicle is put together from its stored parts in compiled code (`kern/build`, 
 ## Car handling test
 
 `drivecheck.py` drives every stock car (not the bikes) on flat ground through the game's own physics (60 Hz, no
-rendering) in each driving mode: Easy, Racer and Pro (the Arcade / Pilot / Sim slots, `src/drive.js`). It fails unless:
+rendering) in each driving mode: Easy, Racer and Pro (the Arcade / Pilot / Sim slots, `kern/made.h` DRIVE). It fails unless:
 
 - **turning circles** at 5, 10, 15, 20, 25 and 30 m/s with the stick hard over: a radius under 6 m at walking pace; at
   least 0.95 g of cornering in Easy and Racer (0.6 g in Pro) above it; the turn builds to 90 % within 0.45 s (Pro 0.9 s);
@@ -662,7 +662,7 @@ node tools/test/node/run.mjs drivecheck --json out.json  # every number
 python3 tools/test/drivecheck.py                         # the same checks in headless Chrome, with the table (~25 s)
 ```
 
-Run it when you change car physics (`steerAngle`, the tyres in `contacts`, `carAssist` in `aircraft.js`) or `drive.js`.
+Run it when you change car physics (`steerAngle`, the tyres in `contacts`, `carAssist` in `kern/flight.h`) or `kern/made.h`.
 
 ## Rocket handling check
 

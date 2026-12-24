@@ -2,7 +2,7 @@
 // wheels on a monoshock, two engines. They register into PARTS like parts.js's own (same fields, same
 // build(color, { detail }) contract), so the hangar, physics and save codes treat them like any other part. Physics:
 // the wheels are ordinary car wheels (one ray each, straight down from the part's origin); two of them in line on the
-// centreline make the vehicle a bike (bike.js). Visual: the wheel parts carry their own moving rig (kern/craft.h moves
+// centreline make the vehicle a bike (kern/made.h). Visual: the wheel parts carry their own moving rig (kern/craft.h moves
 // it): the fork turns about its raked steering head and its lower legs slide up the
 // outer tubes as the wheel rises; the swingarm swings about its pivot and the shock squeezes. Their mounts (steering
 // stem, swingarm pivot, shock top, engine and exhaust hangers) are feet that kern/fittings.h carries to whatever the kid

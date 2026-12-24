@@ -5,8 +5,8 @@
 // moves and turns, its wheels, engines, damage and what came off.
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
-import { Aircraft as Ref } from './ref/aircraft.js';
-export const nodeSuite = { files: ['kern/flight.h', 'kern/fmath.h', 'kern/game.cpp', 'src/flightK.js', 'src/aircraft.js', 'src/bike.js', 'src/boat.js', 'src/drive.js', 'tools/test/ref/aircraft.js', 'tools/test/ref/bike.js', 'tools/test/ref/boat.js'], headless: true };
+import { Aircraft as Ref, REALISM as REAL } from './ref/aircraft.js';
+export const nodeSuite = { files: ['kern/flight.h', 'kern/fmath.h', 'kern/game.cpp', 'src/flightK.js', 'src/aircraft.js', 'kern/made.h', 'tools/test/ref/aircraft.js', 'tools/test/ref/bike.js', 'tools/test/ref/boat.js'], headless: true };
 export const cases = ({ presets }) => presets.map((p) => ({ id: p.name, key: p.name, cost: 2 }));
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), hills = (x, z) => (z < -400 ? 6 * Math.sin((z + 400) / 40) * Math.sin(x / 55) : 0);
@@ -28,7 +28,7 @@ export async function runCase(c, { presets }) {
     const bad = [], worst = {}, seen = { off: 0, ground: 0, air: 0, wet: 0, walls: 0 };
     for (const how of ['run', 'air', 'fall']) {
       Math.random = () => 0.5; try {
-        const D = () => JSON.parse(JSON.stringify(design)), a = new Ref(D(), REALISM[mode]), b = new Aircraft(D(), REALISM[mode]), E = env(a.isBoat && !a.isCar ? 'water' : 'land'), F = env(a.isBoat && !a.isCar ? 'water' : 'land'), cam = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0.4, 0));
+        const D = () => JSON.parse(JSON.stringify(design)), a = new Ref(D(), REAL[mode]), b = new Aircraft(D(), REALISM[mode]), E = env(a.isBoat && !a.isCar ? 'water' : 'land'), F = env(a.isBoat && !a.isCar ? 'water' : 'land'), cam = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0.4, 0));
         for (const [q, e] of [[a, E], [b, F]]) { q.viewQ = cam; q.engineRunning = true; if (how === 'run') q.spawn(e, V(0, 0, 0), 0); else if (how === 'air') q.spawn(e, V(0, 0, 0), 0.3, { air: true, alt: a.isHeli ? 60 : 900, speed: a.isCar || a.isBoat ? 20 : a.isHeli ? 10 : 90 }); else { q.spawn(e, V(0, 0, 0), 0, { air: true, alt: 14 + a.radius, speed: 25, pitch: -0.5 }); q.v.y = -16; q.w.set(0.3, 0.2, 0.5); } }
         const say = (t, k, p, q, tol) => { const d = Math.abs((p ?? 0) - (q ?? 0)); if (!(d <= tol)) { if (!(worst[k] > d)) worst[k] = d; if (bad.length < 6) bad.push(`${how} ${t.toFixed(2)} s: ${k} ${p}, now ${q}`); } };
         for (let f = 0, dt = 1 / 60; f < (how === 'fall' ? 200 : 360) && !a.dead; f++) {
@@ -42,6 +42,7 @@ export async function runCase(c, { presets }) {
           for (const k of SAME) if (typeof a[k] === 'number') say(t, k, a[k], b[k], 1e-4 * (1 + Math.abs(a[k]))); for (const k of FLAGS) say(t, k, a[k] ? 1 : 0, b[k] ? 1 : 0, 0);
           a.parts.forEach((p, i) => { const q = b.parts[i]; say(t, `${p.name} damage`, p.dmg, q.dmg, 1e-3 * (1 + p.dmg)); p.surfaces.forEach((s, j) => say(t, `${p.name} surface`, s.delta, q.surfaces[j].delta, 1e-4)); p.gear?.wheels.forEach((w, j) => { const u = q.gear.wheels[j]; say(t, `${p.name} comp`, w.comp, u.comp, 1e-4); say(t, `${p.name} contact`, +w.contact, +u.contact, 0); say(t, `${p.name} slip`, w.slip, u.slip, 1e-3 * sp); if (w.steer && p.alive) say(t, `${p.name} steers`, a.steerAngle(w), b.steerAngle(u), 1e-5); }); if (p.engine) for (const k of ['spoolT', 'rpm', 'thrustNow', 'burn']) say(t, `${p.name} ${k}`, p.engine[k], q.engine[k], 1e-3 * (1 + Math.abs(p.engine[k] || 0))); });
           if (a.bike) for (const k of ['lean', 'leanT', 'steer', 'pitch', 'tuck', 'wheelie', 'shift']) say(t, `bike ${k}`, a.bike[k], b.bike[k], 1e-4); if (a.boat) for (const k of ['wet', 'fn', 'steer', 'trim']) say(t, `boat ${k}`, a.boat[k], b.boat[k], 1e-4);
+          if (!a.dead) { for (const k of ['maxSpeed', 'maxAlt', 'maxG', 'time', 'airTime', 'landings', 'bestLanding', 'partsLost', 'distance', 'maxMach']) say(t, `flown ${k}`, a.stats[k], b.stats[k], 2e-3 * (1 + Math.abs(a.stats[k] ?? 0))); say(t, 'skin', a.skinC, b.skinC, 1e-2); }
           { const kinds = (q) => q.events.filter((e) => !['spray', 'skid', 'dust', 'scrape'].includes(e.type)).map((e) => (e.type === 'msg' ? e.text : e.type)).join('|'); /* (those come at random) */ if (kinds(a) !== kinds(b)) { say(t, 'events', 0, 1, 0); if (bad.length < 7) bad.push(`${kinds(a)} -> ${kinds(b)}`); } }
           if (bad.length > 5) break;
         }

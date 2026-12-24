@@ -240,7 +240,7 @@ export class StuntPark extends Site {
     ac.v.add(this.Wd(V(dvx * k, 0, dvz * k)));
   }
   // A bike off a kicker or the mesa: held level and pointed a touch above its flight path (back wheel first), so it
-  // doesn't flip over the bars when the front leaves the lip before the back (bike.js levels it too, more gently)
+  // doesn't flip over the bars when the front leaves the lip before the back (kern/flight.h levels it too, more gently)
   bikeAir(ac, dt) {
     const vh = Math.hypot(ac.v.x, ac.v.z); if (vh < 4 || ac.up.y < 0) return;
     const pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(ac.v.y, vh) * 0.5)) + 0.05, f = V(ac.v.x / vh * Math.cos(pitch), Math.sin(pitch), ac.v.z / vh * Math.cos(pitch));
@@ -277,7 +277,7 @@ export class StuntPark extends Site {
     const psi = Math.atan2(z, x), s = clamp((psi < 0 ? -Math.PI / 2 - psi : 1.5 * Math.PI - psi) * RT, 0, B.L), lip = B.env(s) * B.rimY;
     // Arcade and Pilot: no faster than the banking here can carry you round (the wall is lowered towards the exit, and
     // what's left of it can't hold a motorbike flat out): eased off like a rider braking for the bend
-    if (ac.R.assist > 0 && ac.onGround && d > -TW) {
+    if (ac.assist > 0 && ac.onGround && d > -TW) {
       const e = B.env(s), vmax = Math.sqrt((RT + 5) * 9.81 * (e * 1.73 + 1)), v = ac.v.length(); // (banked at 60 degrees, half way up: plus the tyres' grip)
       if (v > vmax) ac.v.multiplyScalar(Math.max(vmax, v - 14 * dt) / v);
     }
@@ -317,7 +317,7 @@ export class StuntPark extends Site {
   // like a rider braking for the bend). Where the track forks to the canyon jump, holding the steering towards the jump
   // (right) takes the link lane instead.
   bankGuide(ac, dt) {
-    if (!(ac.R.assist > 0)) return;
+    if (!(ac.assist > 0)) return;
     const B = this.bankInfo, lp = this.Lp(ac.x), k0 = this.bankAt(lp.x, lp.z), { d, s, r } = k0;
     const fwd = this.Ld(V(0, 0, -1).applyQuaternion(ac.q));
     if (this.link) { // the fork: a held steer towards the jump (from the end of the straight on) picks the link lane
@@ -339,16 +339,16 @@ export class StuntPark extends Site {
     const late = smoothstep(B.L - 50, B.L - 30, s), dT = clamp((v - 14) / 4, -2, 3) * (1 - late), end = 1 - smoothstep(B.L - 3, B.L, s);
     t.addScaledVector(k0.rad, -clamp((d - dT) * 0.12, -0.3, 0.3));
     t.addScaledVector(n, -t.dot(n)).normalize();
-    // (a bike also gets the bend's own turn rate here: bike.js keeps its yaw rate to its steering, and nobody steers)
+    // (a bike also gets the bend's own turn rate here: kern/flight.h keeps its yaw rate to its steering, and nobody steers)
     const ff = ac.isBike ? (v / r) * end * dt : 0;
-    const err = Math.asin(clamp(fwd.clone().cross(t).dot(n), -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(nW, err * Math.min(1, 4 * dt * ac.R.assist / 0.45) + ff);
+    const err = Math.asin(clamp(fwd.clone().cross(t).dot(n), -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(nW, err * Math.min(1, 4 * dt * ac.assist / 0.45) + ff);
     ac.q.premultiply(turn).normalize(); ac.v.applyQuaternion(turn);
     // held on the bank as it rises under you (no taking off from it like a kicker)
     const vn = ac.v.dot(nW); if (vn > 0) ac.v.addScaledVector(nW, -vn * Math.min(1, 10 * dt));
     // the velocity too: turned to run along the car (no sliding wide off the bank)
     const fw = V(0, 0, -1).applyQuaternion(ac.q), vf = ac.v.dot(fw), side = ac.v.clone().addScaledVector(fw, -vf).addScaledVector(nW, -ac.v.dot(nW));
     ac.v.addScaledVector(side, -Math.min(1, 6 * dt));
-    // and turning at the rate the bend needs (cars: bike.js keeps its own yaw rate)
+    // and turning at the rate the bend needs (cars: a bike keeps its own yaw rate, kern/flight.h)
     if (!ac.isBike) {
       const qi = ac.q.clone().invert(), wn = ac.w.clone().applyQuaternion(ac.q).dot(nW), want = (vf / r) * end; ac.w.add(nW.clone().multiplyScalar((want - wn) * Math.min(1, 6 * dt)).applyQuaternion(qi));
       // and kept flat on the bank (no rolling over sideways, tall trucks!)
@@ -360,7 +360,7 @@ export class StuntPark extends Site {
   // Arcade and Pilot: on the bowl's wall the car is turned to run round it (the bowl is a 180-degree turn you'd have
   // to steer hard into at full speed; kids hit it flat out). How high you ride is still your speed.
   bowlGuide(ac, dt) {
-    if (!(ac.R.assist > 0) || !ac.stuntUp || ac.stuntUp.y > 0.97) return;
+    if (!(ac.assist > 0) || !ac.stuntUp || ac.stuntUp.y > 0.97) return;
     const lp = this.Lp(ac.x), x = lp.x + this.XS, z = lp.z, r = Math.hypot(x, z);
     if (x > 0 || r < RT || r > RT + 16) return;
     const nW = ac.stuntUp, n = this.Ld(nW), t = V(z / r, 0, -x / r), psi = Math.atan2(z, x); // (round from psi = -pi/2 via pi to pi/2)
@@ -371,7 +371,7 @@ export class StuntPark extends Site {
     t.addScaledVector(n, -t.dot(n)).normalize();
     const fwd = this.Ld(V(0, 0, -1).applyQuaternion(ac.q));
     if (fwd.dot(t) < 0.3) return; // (not going round it)
-    const err = Math.asin(clamp(fwd.clone().cross(t).dot(n), -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(nW, err * Math.min(1, 4 * dt * ac.R.assist / 0.45));
+    const err = Math.asin(clamp(fwd.clone().cross(t).dot(n), -1, 1)), turn = new THREE.Quaternion().setFromAxisAngle(nW, err * Math.min(1, 4 * dt * ac.assist / 0.45));
     ac.q.premultiply(turn).normalize(); ac.v.applyQuaternion(turn);
     // turning at the rate the bend needs (and not at all as you leave it: no slide off sideways at the exit)
     // (the bend goes on to the end of the bowl: easing off the turn early sends a fast car straight up the lowered wall

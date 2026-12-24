@@ -118,7 +118,7 @@ export function plan(presets, others = [], { kids: withKids = true } = {}) {
 }
 
 // Node tier (tools/test/node/run.mjs): one case per stock bike, one for the kid's builds, one for everything else
-export const nodeSuite = { files: ['src/bike.js', 'src/bikeParts.js', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/drive.js', 'tools/test/bikeride.js'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/bikeParts.js', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/drive.js', 'tools/test/bikeride.js'], headless: true };
 const isBike = (d) => analyze(d).bike;
 export function cases({ presets }) { return [...presets.filter(isBike).map((d) => ({ id: d.name })), { id: 'kid builds', kids: true }, { id: 'not bikes', others: true }]; }
 export function runCase(c, { presets }) {

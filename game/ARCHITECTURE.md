@@ -129,7 +129,9 @@ Order, each one shipped by itself:
    and writes the renderer's table of parts, all in one call a frame. The page still places what draws itself (crew, lamps,
    flames, discs, clipped legs) and says what is seen. The hangar's control
    check moves its vehicle with the same tree, over a stand-in for the numbers. The design itself is `kern/bench.h`: the
-   parts list, its mirrored copies, every edit and its undo, the analysis and the control check. The wind tunnel still turns its few hinges and
+   parts list, its mirrored copies, every edit and its undo, the analysis and the control check. A vehicle's numbers are
+   made of its design by `kern/made.h` (mass, strips, wheels, engines, hull; whether it is a plane, car, bike, boat or rocket; how real it is)
+   and moved on by `kern/flight.h`; `src/flightK.js` shows the page one block of them, `src/aircraft.js` plays out what happened. The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
    The vehicle build, whole (branch `native/vehicle-whole`; nothing of it is wired into the game until all of it is there, then the
    JavaScript goes in the same change; no copies kept in step in between). `kern/build/`:

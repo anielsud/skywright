@@ -350,7 +350,7 @@ export function judge(r, loc) {
 // New York's site needs the imagery (tree canopy), which Node can't read: the browser tier checks it (stunts.py), and
 // drives the loop run there. In Node, New York's park stands where the search puts it without the canopy rule.
 export const LOCS = ['canyon', 'nyc', 'lauterbrunnen', 'islands'], CARS = ['Dune Buggy', 'Chomper', 'Dirt Bike', 'Sport Bike'], MODES = ['pilot', 'arcade'];
-export const nodeSuite = { files: ['src/stunt*.js', 'src/evelJump.js', 'src/aircraft.js', 'src/bike*.js', 'src/drive.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/stunt*.js', 'src/evelJump.js', 'src/aircraft.js', 'src/bike*.js', 'src/drive.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
 export function cases() {
   return [
     ...[[CARS[0], CARS[2]], [CARS[1], CARS[3]]].map((cars) => ({ id: `canyon ${cars.join(', ')}`, kind: 'canyon', loc: 'canyon', world: 'canyon', cars })), // (a car and a bike each: about the same work)

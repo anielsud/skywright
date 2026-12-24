@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Aircraft, REALISM } from './aircraft.js';
 import { aircraftLights, updateAircraftLights } from './navLights.js';
-import { clamp } from './noise.js';
+
 import { SonicFX } from './sonic.js';
 
 export const PLAYER_COLORS = ['#ff5fa2', '#4fd1ff', '#7dff6a', '#ff8a3d', '#b48cff', '#ffffff'];
@@ -98,25 +98,7 @@ export class RemotePlane {
     Object.assign(ac.ctl, { throttle: s.throttle, pitch: s.pitch, roll: s.roll, yaw: s.yaw });
     ac.flaps = s.flaps; ac.gearDown = !!(s.flags & FLAG.gear); ac.smokeOn = !!(s.flags & FLAG.smoke);
     if (this.first) { ac.gearT = ac.gearDown ? 1 : 0; this.first = false; }
-    ac.time += dt;
-    // control surfaces: same mixing the physics uses (Aircraft.substep), without the aerodynamics
-    const flapDefl = [0, 0.18, 0.35, 0.6][ac.flaps] || 0;
-    for (const p of ac.parts) {
-      if (!p.alive) continue;
-      for (const sf of p.surfaces) {
-        const dCtl = clamp(s.pitch * sf.mix.pitch + s.roll * sf.mix.roll + s.yaw * sf.mix.yaw, -1, 1) * 0.38;
-        sf.delta = dCtl + (sf.role === 'flap' && p.d.wing?.flaps ? flapDefl : 0);
-      }
-      const e = p.engine; if (!e) continue;
-      const target = e.type === 'rocket' ? (s.flags & FLAG.rocket ? 1 : 0) : s.throttle;
-      const spool = e.type === 'jet' ? e.spool || 3 : e.type === 'rocket' ? 0.15 : e.sound === 'electric' ? 0.1 : e.spool || 0.5;
-      e.spoolT = (e.spoolT || 0) + (target - (e.spoolT || 0)) * Math.min(1, dt / (spool * 0.5));
-      e.burning = e.type === 'rocket' && !!(s.flags & FLAG.rocket);
-      e.abOn = e.type === 'jet' && !!e.ab && s.throttle > 0.95 && e.spoolT > 0.9;
-      e.rpm = e.type === 'prop' ? (s.throttle <= 0.001 && e.spoolT < 0.01 ? 0 : lerp(e.idleRpm, e.maxRpm, e.spoolT)) : e.spoolT;
-    }
-    ac.syncVisual();
-    ac.updateVisuals(dt, env);
+    ac.time += dt; ac.mimic(dt, env, !!(s.flags & FLAG.rocket)); // (its surfaces and engines as its controls have them)
     updateAircraftLights(this.nav, dt, env);
   }
 

@@ -891,7 +891,7 @@ function buildFlight(cfg, layoutAt = null) {
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
-    waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (boat.js)
+    waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
     // buildings as solid boxes for cars and bikes (aircraft.js wallContacts); a hole knocked in one lets you through
     walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => world.tunnelWalls(x, z, r, out), wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
     onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
@@ -1345,7 +1345,7 @@ function handleEvents(f, dt) {
         if (!f.lastImpact || f.t - f.lastImpact > 0.15) { audio.play('impact', p, e.pos); f.lastImpact = f.t; }
         rig.shake(p * 0.7);
         let part = null, bd = Infinity; for (const q of ac.parts) { if (!q.alive) continue; const d = ac.worldPoint(q.center, _v).distanceTo(e.pos); if (d < bd) { bd = d; part = q; } }
-        const thr = 4.5 * ac.R.crashMult;
+        const thr = 4.5 * ac.crashMult;
         if (part && e.speed > thr * 0.6) {
           const give = e.e.dk ? world.destruct.impact(e.e, e.pos, ac, part) : 1;
           ac.deform(part, e.pos, e.n, Math.min(0.5, (e.speed - thr * 0.4) * 0.025));
@@ -1525,7 +1525,7 @@ function stepVehicle(f, c, dt, real) {
         const give = t.dk ? world.destruct.impact(t, wp, ac, p) : 1; // a building that gives way takes some of the blow (never more than a wall would)
         if (t.solid) effects.dust(wp, { x: 0, z: 0 }, 'rock', 6); else effects.leaves(wp);
         audio.play('impact', 0.5, wp.clone()); rig.shake(0.5);
-        bbox.log('hit', `${t.solid ? 'building' : 'tree'} at ${ac.v.length().toFixed(1)} m/s`); ac.cause = { why: t.solid ? 'building' : 'tree', impact: ac.v.length() }; ac.damage(p, ac.v.length() * 8 / ac.R.crashMult * give, wp); ac.cause = null;
+        bbox.log('hit', `${t.solid ? 'building' : 'tree'} at ${ac.v.length().toFixed(1)} m/s`); ac.cause = { why: t.solid ? 'building' : 'tree', impact: ac.v.length() }; ac.damage(p, ac.v.length() * 8 / ac.crashMult * give, wp); ac.cause = null;
         ac.v.multiplyScalar(give < 1 ? 0.95 : 0.92);
         if (!t.solid) world.flatten(t); // flatten the tree so we don't hit it forever (walls stay; a restart stands it up again)
       }
@@ -1753,13 +1753,7 @@ function padSpawn(ac, pad, env) {
   ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); // (gear state etc.; the pose is set below)
   ac.q.copy(P.q); ac.v.set(0, 0, 0); ac.w.set(0, 0, 0); ac.wW.set(0, 0, 0);
   ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin);
-  let lift = -Infinity; const hp = new THREE.Vector3();
-  for (const p of ac.parts) {
-    for (const h of p.hull) { ac.worldPoint(h, hp); lift = Math.max(lift, env.groundAt(hp.x, hp.z, hp.y).h - hp.y); }
-    if (p.gear) for (const w of p.gear.wheels) { ac.worldPoint(w.top.clone().addScaledVector(w.dir, w.len + w.r), hp); lift = Math.max(lift, env.groundAt(hp.x, hp.z, hp.y).h - hp.y); }
-  }
-  if (Number.isFinite(lift)) ac.x.y += lift - 0.001; // resting on it (in contact), not dropped onto it
-  ac.syncVisual();
+  ac.rest(env); // resting on it (in contact), not dropped onto it
 }
 // Hold-down clamps: the vehicle stays exactly where it stands (no jitter, no toppling over on a narrow deck) until its
 // engines push up harder than its weight and the swing arm is out of the way, then lets go.

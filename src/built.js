@@ -138,7 +138,7 @@ export class Built {
   place() {
     const C = this.craft; for (const q of this.solos) { const on = C.at(q.node, q.matrix); q.visible = on && q.seen; if (q.scale) q.matrix.scale(q.scale); if (q.mesh) { q.mesh.visible = q.visible; q.mesh.matrixWorldNeedsUpdate = true; } } for (const c of this.crew) { c.root.visible = C.at(c.node, c.root.matrix) && !c.hidden; c.root.matrixWorldNeedsUpdate = true; } if (this.hung) for (const { node, mesh } of this.hung) { if (!C.at(node, mesh.matrix)) mesh.matrix.makeScale(0, 0, 0); mesh.matrixWorldNeedsUpdate = true; }
   }
-  // a frame on, its numbers moved (Aircraft.updateVisuals, the hangar's control check): what turns, turned; folding legs cut off at the skin
+  // a frame on, its numbers moved (Aircraft.seen, the hangar's control check): what turns, turned; folding legs cut off at the skin
   step(dt) {
     if (!this.V) return; const C = this.craft; if (this.sore.size) this.again(); C.step(dt); if (C.discs) C.discs.forEach((_, i) => { const [part, clear] = C.disc(i); for (const q of this.solos) if (q.what === SOLO.DISC && q.part === part) q.clear = clear; }); this.place(); this.root.updateMatrixWorld(true);
     for (const { part, plane } of this.legs) { if (!C.ac || C.ac.gearT > 0.999 || this.off.has(part)) { plane.constant = 1e6; continue; } /* (fully down, or lying somewhere: no cut) */ C.at(this.tops[part], _m); _m.premultiply(this.root.matrixWorld); plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0).transformDirection(_m), new THREE.Vector3(0, -0.03, 0).applyMatrix4(_m)); }

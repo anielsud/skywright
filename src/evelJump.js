@@ -152,7 +152,7 @@ export class EvelJump extends Site {
     return lo;
   }
   airGuide(ac, dt, lp, vl) {
-    const P = this.P, st = this.st, k0 = st.k ?? 1, vt = st.vt ?? P.v, lim = (ac.R.assist > 0 ? 7 : 4.5) * dt;
+    const P = this.P, st = this.st, k0 = st.k ?? 1, vt = st.vt ?? P.v, lim = (ac.assist > 0 ? 7 : 4.5) * dt;
     const ys = (x) => (x < this.landEnd ? this.landY(x) : P.yB), far = lp.x > P.gap + 3, h = far ? lp.y - ys(lp.x) : Infinity;
     if (k0 > 0.8 && (vt === P.v ? lp.x < P.xT - 2 : h > 22)) {
       const vx = vt * Math.cos(THETA), vy = this.flySlope(vt, lp.x) * vx + 1.5 * (this.flyY(vt, lp.x) + 0.9 - lp.y);

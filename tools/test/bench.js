@@ -9,7 +9,7 @@ import * as old from './ref/bench.js';
 export const nodeSuite = { files: ['kern/bench.h', 'src/bench.js', 'src/design.js', 'src/hangar.js', 'src/controlCheck.js', 'src/boat.js', 'src/*arts.js', 'assets/models/parts.bin.gz', 'tools/models/measure.mjs', 'tools/test/ref/bench.js', 'tools/test/ref/boat.js'], headless: true };
 export function cases(ctx) { return [...ctx.presets.map((d) => ({ id: d.name })), ...[1, 2, 3, 4].map((seed) => ({ id: `thrown together ${seed}`, seed, cost: 4 })), { id: 'every sentence', all: true, cost: 6 }, { id: 'odd designs', odd: true }]; }
 
-const rng = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export const rng = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const IDS = Object.keys(PARTS), near = (a, b, e = 1e-9) => a === b || (Number.isNaN(a) && Number.isNaN(b)) || Math.abs(a - b) <= e * Math.max(1, Math.abs(a), Math.abs(b));
 function apart(a, b, at = '') { // (where two things part, or '')
   if (typeof a === 'number' && typeof b === 'number') return near(a, b) ? '' : `${at} ${a} / ${b}`; if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b ? '' : `${at} ${a} / ${b}`;
@@ -17,7 +17,7 @@ function apart(a, b, at = '') { // (where two things part, or '')
 }
 const plain = (P) => P.map((p) => ({ id: p.id, pos: p.pos, quat: p.quat, mirror: !!p.mirror, color: p.color, parent: p.parent, scale: p.scale || [1, 1, 1], power: p.power, burn: p.burn }));
 // a heap of parts, each on another
-function heap(R, n, from = IDS) {
+export function heap(R, n, from = IDS) {
   const P = [], r = (a) => (R() - 0.5) * 2 * a; for (let k = 0; k < n; k++) { const q = new THREE.Quaternion(); if (R() < 0.4) q.setFromEuler(new THREE.Euler(r(0.4), r(0.6), r(3))); const p = { id: from[Math.floor(R() * from.length)], pos: [R() < 0.3 ? 0 : r(3), r(1.5), r(6)], quat: q.toArray(), mirror: R() < 0.4, color: Math.floor(R() * 0xffffff), parent: k ? Math.floor(R() * k) : -1 };
     if (R() < 0.3) p.scale = [0.5 + R() * 2, 0.5 + R() * 2, 0.5 + R() * 2]; if (R() < 0.2) p.power = 0.25 + R() * 2.7; if (R() < 0.1) p.burn = 5 + R() * 100; P.push(p); } return { name: 'heap', parts: P, ...(R() < 0.05 ? { vertical: true } : {}) };
 }

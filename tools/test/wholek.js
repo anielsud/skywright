@@ -48,7 +48,7 @@ const flown = (d, see) => { const ac = inFlight(d), rnd = Math.random; Math.rand
 export function tell(d) {
   return flown(d, (ac) => {
     const B = ac.built, C = B.craft, at = (r) => { const T = C.table(), o = (Math.floor(r / C.across) * C.across + (r % C.across)) * 16; return T[o + 15] ? [...T.subarray(o, o + 16)] : null; }, names = {}, said = { aboard: B.crew.map((c) => `${c.kind} ${c.ctl} ${c.role || ''} ${c.grips.length}`.trim()), loose: B.solos.map((q) => q.what).sort().join('') };
-    for (let f = 0; f < 100; f++) { pose(ac, f, 1 / 30); ac.updateVisuals(f % 17 === 16 ? 0.2 : 1 / 30, flat); if (f !== 0 && f !== 45 && f !== 99) continue; const L = said[f] = {}; for (const [k, S] of lotsIn(B.shop, B.V, at)) if (S.n) { names[short(k)] = k; L[short(k)] = few(S); } } return { said, names };
+    for (let f = 0; f < 100; f++) { const dt = f % 17 === 16 ? 0.2 : 1 / 30; pose(ac, f, 1 / 30); ac.gearT += Math.max(-dt / 3, Math.min(dt / 3, (ac.gearDown ? 1 : 0) - ac.gearT)); /* (the legs' travel: kern/flight.h age) */ ac.seen(dt); if (f !== 0 && f !== 45 && f !== 99) continue; const L = said[f] = {}; for (const [k, S] of lotsIn(B.shop, B.V, at)) if (S.n) { names[short(k)] = k; L[short(k)] = few(S); } } return { said, names };
   });
 }
 function asTold(c, d) {

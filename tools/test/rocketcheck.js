@@ -72,7 +72,7 @@ export function plan(presets) {
 }
 
 // Node tier: one case per flight (each ~0.2 s)
-export const nodeSuite = { files: ['src/aircraft.js', 'src/parts.js', 'src/design.js', 'tools/test/rocketcheck.js'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/aircraft.js', 'src/parts.js', 'src/design.js', 'tools/test/rocketcheck.js'], headless: true };
 export function cases() { return [...['arcade', 'pilot'].flatMap((realism) => HOLDS.map(([name]) => ({ id: `${realism}: ${name}`, realism, name }))), { id: 'sim: three fins', fins: true }]; }
 export function runCase(c, { presets }) {
   const r = c.fins ? threeFins(presets) : hold(presets, c.realism, c.name);
