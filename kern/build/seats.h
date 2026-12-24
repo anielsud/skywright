@@ -50,3 +50,5 @@ EX(vehicleSeats) void vehicleSeats(build::Vehicle* V, int quick, int full) { if 
 EX(sitters) int sitters(const build::Vehicle* V) { return V->Q.n; }
 EX(sitterAt) const double* sitterAt(const build::Vehicle* V, int q) { return V->C.p + V->Q.p[q].from; }
 EX(sitterSlid) void sitterSlid(build::Vehicle* V, int q, double dz, double dy) { if (dz || dy) build::slid(*V, q, dz, dy); }
+// what sitter q holds on to, if it rides (the grips of the part that is its bars): how many, then each one's node, and where on that
+EX(sitterGrips) const double* sitterGrips(const build::Vehicle* V, int q) { using namespace build; double* o = azero<double>(1 + 2 * 4); const int b = V->Q.p[q].bars; if (b < 0) return o; const int top = partTop(*V, b); Told t = told(*V, top, T_GRIPS); if (!t) return o; const int n = t.i(); for (int c = 0; c < n && c < 2; c++) { t.there(); o[1 + c * 4] = nodeOf(*V, top, t.n()); const V3 p = t.v(); o[2 + c * 4] = p.x; o[3 + c * 4] = p.y; o[4 + c * 4] = p.z; } o[0] = n < 2 ? n : 2; return o; }

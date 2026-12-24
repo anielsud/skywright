@@ -48,3 +48,7 @@ static Motion* motion(const Vehicle& V, const Flown* F_, const double* strips, b
 }
 // F: a row a part (motion.h Flown), strips: where each strip's deflection is; atOnce: the controls go where they're put, not eased there (a stand-in's)
 EX(vehicleMotion) build::Motion* vehicleMotion(const build::Vehicle* V, const build::Flown* F, const double* strips, int atOnce) { return build::motion(*V, F, strips, atOnce); }
+// one that stands still (parked, a picture of it): its rows of the renderer's table, as kern/craft.h has them, `across` to a line, floats of it in all; far: without its small pieces
+EX(vehicleStill) const float* vehicleStill(const build::Vehicle* V, int across, int floats, int far) {
+  float* T = azero<float>(floats); for (int i = 0; i < V->W.n; i++) { const build::Row& r = V->W.p[i]; if (far && r.near) continue; const double* M = V->N.p[r.node].W; float* t = T + (i / across * across + i % across) * 16; for (int k = 0; k < 16; k++) t[k] = (float)(r.flip && k < 3 ? -M[k] : M[k]); } return T;
+}

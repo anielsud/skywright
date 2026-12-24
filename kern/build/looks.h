@@ -40,3 +40,5 @@ EX(liveGlass) const double* liveGlass(const build::Vehicle* V, int k) {
   for (int i = 0; i < w.screens; i++) { const Screen& s = F.V[w.screen + i]; if (s.same >= 0) continue; const double v[6] = {(double)s.draw, (double)s.key, (double)s.px, (double)s.py, (double)down[i], numsOf(s).hz}; memcpy(q, v, 48); q += 6; n++; } o[0] = coat(V->N.p[l.node[1]].paint).map[M_GLOW]; o[1] = c.w; o[2] = c.h; o[3] = n; return o;
 }
 EX(livePanels) int livePanels(const build::Vehicle* V) { return V->L.n; }
+// what hides the foot of a head-up display's glass (node i) from the eye (src/liveHud.js): how many boxes, then each one's middle and half its size
+EX(hudBoxes) const double* hudBoxes(const build::Vehicle* V, int i) { using namespace build; double* o = azero<double>(1 + 3 * 6); Told t = told(*V, i, T_OCCLUDERS); if (!t) return o; const int n = t.i(); for (int k = 0; k < n; k++) { const int m = t.i(); for (int c = 0; c < m; c++) { const double v = t.n(); if (k < 3 && c < 6) o[1 + k * 6 + c] = v; } } o[0] = n < 3 ? n : 3; return o; }

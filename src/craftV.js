@@ -39,5 +39,6 @@ export class Craft {
   set(i, { on, seen } = {}) { const k = this.map[i]; if (!(k >= 0)) return; void this.f; const at = ((this.N >> 3) + k * ROW + 13) * 2 + 2; if (on !== undefined) this.E.craftOn(this.C, k, on ? 1 : 0); if (seen !== undefined) this.I[at] = seen ? this.I[at] | SEEN : this.I[at] & ~SEEN; }
   // its small pieces drawn too, or not (from afar)
   near(on) { this.E.craftNear(this.C, on ? 1 : 0); }
+  settle() {} // (gfx/layers/vehicle.js)
   end() { spent.unregister(this); this.E.craftEnd(this.C); this.E.hfree(this.m); this.C = 0; }
 }

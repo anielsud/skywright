@@ -1,0 +1,105 @@
+// A vehicle, built in compiled code (shop.js) and ready to draw: its numbers stay in the works, and this is what the page holds of it.
+//  - root: a group that goes where the vehicle is. In it: what's drawn by itself (flames, prop discs, nav bulbs, a live panel's needles, screens and head-up
+//    display), each a mesh over the works' own numbers, and its people (crew.js)
+//  - batch: all the rest as the renderer's vehicle layer takes it (gfx/layers/vehicle.js): a list of vertices a paint, each stretch of it posed by a row of one
+//    table of places, which craft (craftV.js) writes as it flies, or which is written once for one that stands still
+//  - a paint is a record in the works (kern/build/paint.h); the material the layer reads is made from it here, once
+import * as THREE from 'three';
+import { Shop } from './shop.js';
+import { FILE_ } from './partModels.js';
+import { Craft } from './craftV.js';
+import { F } from './paints.js';
+import { Lent } from './worksK.js';
+import { CABIN, applyCabin } from './cabinLight.js';
+import { LIVERIES, compile } from './liveries.js';
+import { copyLook, setLook } from './matLook.js';
+import { heatMaterial } from './sonic.js';
+import { collimatedHud } from './liveHud.js';
+import { Aboard } from './aboard.js';
+
+const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { table: f.array(H.table), words: H.words, bytes: f.bytes, has: (id) => !!H.parts[id] }; });
+
+// ---------- a paint's record as a material ----------
+const KIND = [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial], MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap', 'normalMap'];
+const DID = { TINT: 1, CABIN: 2, LAMP: 4, LIVERY: 16, COLOUR: 32, PBR: 64, RELIEF: 128 };
+function made(P, k, scheme) {
+  const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, d = new Float64Array(b, p, 24).slice(), i = new Int32Array(b, p + 192, 32).slice(), did = i[24], base = P.paints.mats[i[25]] || null; if (i[25] === k && base) return base; // (as the page made it)
+  const m = new KIND[i[0]](), f = i[2], on = (q) => (f & q) !== 0, lit = i[0] > 0; m.name = base?.name || ''; m.color.setRGB(d[0], d[1], d[2]); m.opacity = d[16]; m.alphaTest = d[19]; m.side = i[1]; m.blending = i[3]; m.blendSrc = i[4]; m.blendDst = i[5];
+  m.transparent = on(F.CLEAR); m.depthWrite = on(F.WRITES); m.depthTest = on(F.TESTS); m.vertexColors = on(F.TINTED); m.fog = on(F.FOG); m.forceSinglePass = on(F.ONEPASS); m.toneMapped = on(F.TONED); m.polygonOffset = on(F.OFFSET); m.polygonOffsetFactor = d[20]; m.polygonOffsetUnits = d[21]; m.aoMapIntensity = d[22];
+  if (lit) { m.emissive.setRGB(d[3], d[4], d[5]); m.emissiveIntensity = d[6]; m.roughness = d[7]; m.metalness = d[8]; m.envMapIntensity = d[17]; m.bumpScale = d[18]; m.flatShading = on(F.FLAT); } if (i[0] === 2) { m.clearcoat = d[9]; m.clearcoatRoughness = d[10]; m.sheen = d[11]; m.sheenColor.setRGB(d[12], d[13], d[14]); m.sheenRoughness = d[15]; }
+  MAPS.forEach((n, q) => { const t = P.paints.pics[i[6 + q]]; if (t && n in m) m[n] = t; }); if (base?.userData.grime !== undefined) m.userData.grime = d[23];
+  if (i[14] && base) copyLook(m, base); /* (what it was before anything was laid over it) */
+  if (did & DID.LIVERY) { const L = compile(scheme); setLook(m, 'livery', [{ livData: { value: L.data }, livArt: { value: L.art }, livMask: { value: i[29] }, livN: { value: L.n } }], { livery: true }, m.look); }
+  if (did & (DID.PBR | DID.RELIEF)) setLook(m, 'own', [], { pv: true }, m.look); if (did & DID.TINT && lit) setLook(m, 'tint', [], { tint: true }, m.look); if (did & DID.CABIN) setLook(m, 'cabin', [CABIN], { cabin: true }, m.look); return m;
+}
+const SHAPE = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2]]; // (tree.h S_*)
+const LOT = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['pvRM', 2, 0], ['livMaskA', 1, 0], ['livMaskA', 1, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2], ['cabinLamp', 2, 1]], TYPES = [Float32Array, Uint16Array, Int8Array]; // (A_*; a relief's kind goes where a scheme's layers do: the renderer reads one or the other)
+const SOLO = { FLAME: 1, CORE: 2, BULB: 3, DISC: 4, LIVE: 5, HUD: 6 }, ACROSS = 256; // (drawn.h SOLO_*; the layer's rows to a line of the table: PER_ROW)
+export { SOLO };
+const gone = new FinalizationRegistry(({ S, V }) => S.end(V)), _m = new THREE.Matrix4();
+const list = (S, V, what) => { const { n, z, b } = S.see(V, what), I = new Int32Array(b); return { n, w: z / 4, I, row: (k) => I.subarray((k * z) / 4, ((k + 1) * z) / 4) }; };
+
+// the table of one that stands still (Craft's own is the same to whoever draws it)
+class Still {
+  constructor(S, V, n) { this.S = S; this.V = V; this.across = Math.max(1, Math.min(ACROSS, n)); this.floats = this.across * 16 * Math.ceil(Math.max(1, n) / this.across); this.write(); }
+  write(far = false) { const E = this.S.E; E.areset(); const p = E.vehicleStill(this.V, this.across, this.floats, far ? 1 : 0) >>> 0; this.T = new Float32Array(E.memory.buffer, p, this.floats).slice(); this.changed = 1; }
+  table() { this.changed = 0; return this.T; }
+  near(on) { this.write(!on); } step() {} settle() {} end() {}
+  at(k, m) { const E = this.S.E; E.areset(); const n = E.aalloc(8) >>> 0, N = E.vehicleSee(this.V, 0, n) >>> 0, f = new Float64Array(E.memory.buffer, N + k * E.vehicleSizes(0) + 80, 16); m.fromArray(f); return true; }
+}
+
+export class Built {
+  // design: its parts and paint scheme. crew: its people too; lit: its cabins' light worked out; full: its small pieces too, quick: a slider is being dragged;
+  // err: how far its outside may be moved to save triangles; heat: sonic.js's glow, laid over all its lit paints; ac: whose numbers it flies by (none: it stands still)
+  constructor(design, { detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null } = {}) {
+    const S = (this.shop = shop()), V = (this.V = S.build(design.parts, { livery: LIVERIES[design.livery] ? design.livery : '', detail, quick, full })); gone.register(this, { S, V }, this); this.design = design; this.heat = heat; this.mats = new Map(); this.held = [];
+    const root = (this.root = new THREE.Group()); root.name = 'F.ac.root'; root.userData.built = this;
+    this.panels = S.glass(V); this.crew = crew && full ? S.crew(V) : []; if (lit) for (const { mesh, L, S: Q, Lm } of S.light(V, this.crew)) applyCabin(mesh, L, Q, Lm);
+    for (const c of this.crew) { c.rig = c.root.userData.crewRig; Object.assign(c.rig, { role: c.role, kind: c.kind, ctl: c.ctl, part: c.part, seat: c.seat }); c.root.matrixAutoUpdate = false; root.add(c.root); }
+    S.draw(V, { err, fittings }); this.gather(); { const b = S.box(V); this.box = b; this.radius = b.isEmpty() ? 2 : b.getSize(new THREE.Vector3()).length() / 2; } this.aboard = full ? new Aboard(this, this.radius) : null; if (this.aboard) root.add(this.aboard); this.fly(ac);
+  }
+  // what moves it: a vehicle's numbers, or nothing
+  fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.batch.rows)) }) : new Still(this.shop, this.V, this.batch.rows); this.place(); }
+  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), key = k; m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
+  geometry(a, at, nv, ni, w, ix, names) { // (a: where each list is)
+    const E = this.shop.E, g = new THREE.BufferGeometry(); names.forEach(([n, z, t], k) => { const p = a[at + k] >>> 0; if (p) g.setAttribute(n, new Lent(E, TYPES[t], p, nv * z, z, t > 0, this)); });
+    if (ix) g.setIndex(new Lent(E, w === 2 ? Uint16Array : Uint32Array, ix >>> 0, ni, 1, false, this)); return g;
+  }
+  // what it's drawn from, as the layer and the page have it
+  gather() {
+    const S = this.shop, V = this.V, G = list(S, V, 3), W = list(S, V, 4), R = list(S, V, 5), O = list(S, V, 6), N = S.see(V, 0), NI = new Int32Array(N.b), ND = new Float64Array(N.b), H = list(S, V, 1), at = new Float64Array(W.n * 16);
+    for (let r = 0; r < W.n; r++) { const [node, flip] = W.row(r), o = (node * N.z) / 8 + 10; for (let k = 0; k < 16; k++) at[r * 16 + k] = flip && k < 3 ? -ND[o + k] : ND[o + k]; }
+    const batches = Array.from({ length: G.n }, (_, g) => { const L = G.row(g), [paint, , fold, first, n, nv, ni, w] = L, runs = Array.from({ length: n }, (_, k) => { const [row, vs, vc, is, ic] = R.row(first + k); return { id: row, part: row, vs, vc, is, ic }; });
+      return { material: this.material(paint), geometry: this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), ranges: () => runs, at, mask: 1, fold: fold ? { part: fold - 1, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6) } : null }; });
+    this.batch = { batches, entries: [], rows: W.n }; this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
+    this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = { node, what, part, live, seen: true, near: (NI[b + 6] & 8) !== 0, stored: s[13] };
+      if (what === SOLO.HUD) { const E = S.E; E.areset(); const B = new Float64Array(E.memory.buffer, E.hudBoxes(V, node) >>> 0, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.hook = null; q.mesh = collimatedHud({ hook: (f) => { q.hook = f; } }, this.root, g, { occluders: boxes }); }
+      else { const m = this.material(paint); q.mesh = new THREE.Mesh(g, m); if (NI[b + 7]) q.mesh.renderOrder = NI[b + 7]; if (what === SOLO.DISC) { q.mesh.material = m.clone(); copyLook(q.mesh.material, m); q.mesh.userData.isDisc = true; this.held.push(q.mesh.material); } this.root.add(q.mesh); }
+      q.mesh.matrixAutoUpdate = false; q.mesh.frustumCulled = false; return q; });
+  }
+  // its loose pieces and its people put where the tree has them now
+  place() {
+    const C = this.craft; for (const q of this.solos) { const on = C.at(q.node, q.mesh.matrix); q.mesh.visible = on && q.seen; if (q.scale) q.mesh.matrix.scale(q.scale); q.mesh.matrixWorldNeedsUpdate = true; } for (const c of this.crew) { c.root.visible = C.at(c.node, c.root.matrix) && !c.hidden; c.root.matrixWorldNeedsUpdate = true; }
+  }
+  // a frame on, its numbers moved (Aircraft.updateVisuals, the hangar's control check): what turns, turned; folding legs cut off at the skin
+  step(dt) {
+    const C = this.craft; C.step(dt); if (C.discs) C.discs.forEach((_, i) => { const [part, clear] = C.disc(i); for (const q of this.solos) if (q.what === SOLO.DISC && q.part === part) q.mesh.material.opacity = clear; }); this.place(); this.root.updateMatrixWorld(true);
+    for (const b of this.batch.batches) if (b.fold) { const down = !C.ac || C.ac.gearT > 0.999; C.at(this.tops[b.fold.part], _m); _m.premultiply(this.root.matrixWorld); b.fold.plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0).transformDirection(_m), new THREE.Vector3(0, -0.03, 0).applyMatrix4(_m)); if (down) b.fold.plane.constant = 1e6; } // (fully down: no cut)
+  }
+  // what a ray in the world meets of it first, its people too: { point, normal (the world's), part }
+  meets(ray) {
+    const W = this.root.matrixWorld, r = ray.clone().applyMatrix4(_m.copy(W).invert()), h = this.shop.ray(this.V, r.origin.toArray(), r.direction.toArray()); let out = h && { point: h.point.applyMatrix4(W), normal: h.normal.transformDirection(W), part: h.part, d: 0 }; if (out) out.d = out.point.distanceTo(ray.origin);
+    const c = new THREE.Raycaster(ray.origin, ray.direction); for (const q of this.crew) { if (!q.root.visible) continue; const x = c.intersectObject(q.root, true).find((i) => i.face); if (x && (!out || x.distance < out.d)) out = { point: x.point, normal: x.face.normal.clone().transformDirection(x.object.matrixWorld), part: q.part, d: x.distance }; } return out;
+  }
+  // its panels, watched: S as liveDisplays.js signals() has them
+  live(S, dt) {
+    this.shop.live(this.V, S, dt); for (const p of this.panels) p.update(S, dt); for (const q of this.solos) { if (q.what === SOLO.LIVE) { const g = q.mesh.geometry; if (!q.mesh.material.emissiveMap?.isCanvasTexture) g.attributes.position.version++; } q.hook?.(S, dt); }
+  }
+  get hasLive() { return this.panels.length > 0 || this.solos.some((q) => q.what >= SOLO.LIVE && q.what <= SOLO.HUD); }
+  // the loose pieces of a kind a part has
+  of(part, what) { return this.solos.filter((q) => q.part === part && q.what === what); }
+  // done with
+  end() {
+    if (!this.V) return; gone.unregister(this); this.craft.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.root.traverse((o) => o.skeleton?.dispose()); this.shop.end(this.V); this.V = 0; this.root.clear();
+  }
+}

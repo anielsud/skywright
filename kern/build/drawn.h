@@ -26,7 +26,7 @@ static void marked(const Vehicle& V, u8* moves, u8* solo) {
     if (Told t = told(V, i, T_RIGID)) for (int c = t.i(); c > 0; c--) { const int k = nodeOf(V, i, t.n()); if (k >= 0) moves[k] = 1; }
     int k = nodeTold(V, i, T_FLAME); if (k >= 0) solo[k] = SOLO_FLAME; k = nodeTold(V, i, T_FLAME_CORE); if (k >= 0) solo[k] = SOLO_CORE; k = nodeTold(V, i, T_BULB); if (k >= 0) solo[k] = SOLO_BULB; k = nodeTold(V, i, T_DISC); if (k >= 0) solo[k] = SOLO_DISC; }
   for (int k = 0; k < V.P.n; k++) if (partTop(V, k) >= 0) hinged(V, partTop(V, k), [&](int i, int) { if (i >= 0) moves[i] = 1; });
-  for (int i = 0; i < V.D.n; i++) { const DoorR& d = V.D.p[i]; moves[d.node[0]] = moves[d.node[1]] = 1; if (d.well >= 0) moves[d.well] = 1; } for (int i = 0; i < V.L.n; i++) for (int c = 0; c < 3; c++) if (V.L.p[i].node[c] >= 0) solo[V.L.p[i].node[c]] = SOLO_LIVE;
+  for (int i = 0; i < V.D.n; i++) { const DoorR& d = V.D.p[i]; moves[d.node[0]] = moves[d.node[1]] = 1; if (d.well >= 0) moves[d.well] = 1; } for (int i = 0; i < V.L.n; i++) for (int c = 0; c < 3; c++) if (V.L.p[i].node[c] >= 0) solo[V.L.p[i].node[c]] = c == 2 ? SOLO_HUD : SOLO_LIVE;
   for (int i = 0; i < n; i++) { const Nod& a = V.N.p[i]; if (a.yes & Y_IS_DISC) solo[i] = SOLO_DISC; if (a.up >= 0 && !solo[i]) solo[i] = solo[a.up]; }
 }
 // a few texels' paint as its vertices' own colours; 0: a triangle of it is on two

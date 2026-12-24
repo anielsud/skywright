@@ -532,17 +532,16 @@ function build(ctx, ac, hangar = null) {
   const own = new Set(), out = { ac, B, mode, items: [], solo: new Map(), own, meshes: [], mis: [], drawables: [], rows: 0, verts: 0, tris: 0, light: hangar?.light || null };
   const rootW = (ac.root.updateMatrixWorld(), ac.root.matrixWorld), rootM = out.light ? rootW : null, _bm = new THREE.Matrix4(), _wm = new THREE.Matrix4();
   out.lean0 = LEAN.on; out.hangar = !!hangar; const tl = performance.now();
-  let row = 0;
   const livMax = mode === 'a' ? undefined : liveryMax(B.batches.map((b) => b.material));
   /* (instances made in three's opaque order, its material id (painterSortStable): Filament draws a program's instances in
      the order they were made, and of two coincident surfaces the one drawn last wins in both renderers. The cabin
      linings' tie is settled for good in makeInstance (a polygon offset); this keeps any other tie the way three breaks it) */
   for (const batch of [...B.batches].sort((a, b) => a.material.id - b.material.id)) {
-    const ranges = batch.ranges(row), at = batch.at, placed = (r) => _bm.fromArray(at, r.id * 16);
+    const ranges = batch.ranges(), at = batch.at, placed = (r) => _bm.fromArray(at, r.id * 16);
     /* (#642 vehicle lean adopt: a batch the lean family can draw gets its paint baked (leanBuild) and draws with it; today's
        mesh and instance are made too in flight (the heat glow past Mach 1, the break-up pieces, the switch back: LEAN.on)
        and wherever fallback triangles need them; in the hangar's way only then) */
-    const m = batch.material, mf = harvest(m).f, kind = mode !== 'a' && V.mats.lean_px ? leanKind(m) : null;
+    const m = batch.material, mf = harvest(m).f, fold = batch.fold, kind = !fold && mode !== 'a' && V.mats.lean_px ? leanKind(m) : null; /* (fold: a leg that folds away, cut off at the skin) */
     const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, placed(r)).elements.slice()) : null;
     /* (a livery batch without livPos: the flight's draw-call merge (planeDetail.js mergeStatic -> partDetail.js norm, which
        keeps only its KEEP attributes) drops it from every liveried skin, so every layer read (0, 0, 0) and painted nothing in
@@ -571,11 +570,11 @@ function build(ctx, ac, hangar = null) {
     let I = null, mesh = null, nOld = 0;
     const lodN = lod ? lod.length : 0;
     if (needOld) {
-      I = makeInstance(ctx, m, own, mode, livMax);
+      I = makeInstance(ctx, m, own, fold ? 'clip' : mode, livMax);
       const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, key: out.light, mats, livM, lod, ...(L && { only: [L.fallFull, L.fallLod], compact: true }) });
       mesh = meshOf(ctx, lay); nOld = lay.n; out.oldBytes = (out.oldBytes || 0) + lay.bytes;
     }
-    const item = { batch, base: row, ranges, I, mesh, ds: [], order: m.transparent ? ORDER.transparent : ORDER.world, at: new Map(), fullN: nI, lodN, lod: false, lean: L, fallD: null };
+    const item = { batch, base: 0, ranges, I, mesh, ds: [], order: m.transparent ? ORDER.transparent : ORDER.world, at: new Map(), fullN: nI, lodN, lod: false, lean: L, fallD: null };
     { let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.at.set(r.id, { off, n }); off += n; } } /* (each part's index range in the batch's mesh: a break-up piece draws it again, debris below) */
     if (L?.runs) item.runIx = new Map(ranges.map((r, j) => [r.id, j])); /* (a part's range: its runs in the lean lists, piece) */
     if (needOld && (!L || defer)) {
@@ -592,10 +591,8 @@ function build(ctx, ac, hangar = null) {
     if (defer) (out.leanQ ||= []).push({ item, ...args });
     out.items.push(item); out.verts += nOld + (L?.n || 0); out.tris += nI / 3; out.lodTris = (out.lodTris || 0) + (lodN || nI) / 3;
     if (L) { const S = (out.lean ||= { batches: 0, verts: 0, tris: 0, srcTris: 0, edgeArea: 0, plainArea: 0, fallbackTris: 0, bytes: 0, ms: 0 }); S.batches++; S.verts += L.n; S.tris += L.stats.tris; S.srcTris += L.stats.srcTris; S.edgeArea += L.stats.edgeArea; S.plainArea += L.stats.plainArea; S.fallbackTris += L.stats.fallbackTris; S.trimTris = (S.trimTris || 0) + L.stats.trimTris; S.bytes += L.bytes; }
-    row += ranges.length;
   }
-  out.rows = row; out.livMax = livMax; out.entryOf = new Map(B.entries.map((e) => [e.o, e])); out.itemOf = new Map(out.items.map((it) => [it.batch, it]));
-  V.screens = new Map(); ac.root.traverse((o) => { const lp = o.userData.live; if (lp?.screenTex && lp.screens?.length) { V.screens.set(lp.screenTex, lp); watchScreens(lp); } });
+  const row = B.rows || 0; out.rows = row; out.livMax = livMax; out.entryOf = new Map(B.entries.map((e) => [e.o, e])); out.itemOf = new Map(out.items.map((it) => [it.batch, it]));
   out.evictable = new Set(B.entries.map((e) => e.o)); /* (what the batches drew: one of these back on its own is an eviction) */
   // the part table: one for the vehicle (rows of PER_ROW records of REC texels)
   const h = Math.max(1, Math.ceil(row / PER_ROW)), w = Math.min(row, PER_ROW) * REC || REC;
@@ -652,10 +649,6 @@ const attrVers = (g) => Object.values(g.attributes).map((a) => a.version).join()
 // gfx.uploadImage, the rectangle each redrawn screen covers (recorded by watching the panel's drawScreen: liveDisplays.js
 // is not edited), then the mip levels made again once
 const _scr = globalThis.document?.createElement('canvas'), _scrG = _scr?.getContext('2d');
-function watchScreens(lp) {
-  if (!lp || lp.__vehRects) return; lp.__vehRects = [];
-  const draw = lp.drawScreen; lp.drawScreen = function (s, S) { lp.__vehRects.push([0, s.y, s.px[0], s.px[1]]); return draw.call(this, s, S); };
-}
 function liveSolo(ctx, sv) {
   const V = S0(ctx), g = sv.geo, A = g.attributes;
   const vers = attrVers(g); if (vers === sv.vers || A.position.count !== sv.n) return;
@@ -676,8 +669,8 @@ function texWatch(ctx, I) {
   for (const c of I.canv) {
     const t = c.t; if (t.version === c.ver) continue;
     const e = V.tex.get(t), id = e?.id; c.ver = t.version; if (id == null) continue;
-    const t0 = performance.now(), lp = V.screens?.get(t), W = t.image.width, H = t.image.height;
-    const rects = lp?.__vehRects?.length ? lp.__vehRects.splice(0) : [[0, 0, W, H]];
+    const t0 = performance.now(), R = t.userData.rects, W = t.image.width, H = t.image.height;
+    const rects = R?.length ? R.splice(0) : [[0, 0, W, H]];
     for (const [x, y, w, h] of rects) {
       if (x === 0 && y === 0 && w === W && h === H) ctx.gfx.uploadImage(id, t.image);
       else { if (_scr.width !== w || _scr.height !== h) { _scr.width = w; _scr.height = h; } else _scrG.clearRect(0, 0, w, h); /* (a scratch canvas of just the rectangle, as liveDisplays.js uploadRegion: a canvas source with unpack-skip came out wrong in some browsers) */
@@ -779,10 +772,10 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   const root = ac.root, on = ctx.on && shown(root) && (!hangar || hangar.on !== false), camMask = camera?.layers?.mask ?? 1;
   if (b.leanQ?.length) leanStep(ctx, b);
   // the part table: written in compiled code (craftK.js: the flight's, the hangar's), sent when it changed. Nothing batched (a picture, the tunnel): no rows
-  const C = ac.craft; if (C && b.craft !== C) { b.craft = C; b.fresh = true; } if (b.fresh && C) C.slots((e) => { const it = b.itemOf.get(e.batch); return it ? it.base + e.id : -1; }, PER_ROW, b.tw, b.tw * b.th * 4);
+  const C = ac.craft; if (C && b.craft !== C) { b.craft = C; b.fresh = true; } 
   const send = C ? C.changed : b.fresh; b.fresh = false; if (C) b.table = C.table(); if (send) { g.textureData(b.tableId, b.table, { width: b.tw, height: b.th }); V.uploads++; V.bytes += b.table.byteLength; }
   // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
-  root.updateWorldMatrix(true, false); if (C && !hangar) C.walk(); else root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
+  root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
   const ds = b.dl ||= [], vis = b.vl ||= []; ds.length = vis.length = 0; let k = 0;
   const RM = F32(rm.elements), look = !!hangar || (V.frames & 7) === 0; /* (RM: once, as the record has it: a copy from a plain array for each drawable was half of this function) */
   for (const it of b.items) {
@@ -799,7 +792,7 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
     if (L) for (const p of L.ds) { b.m16.set(RM, k * 16); ds.push(p.d); vis.push(bv && leanOn && p.n > 0); k++; }
     if (L?.heatD) { b.m16.set(RM, k * 16); ds.push(L.heatD.d); vis.push(bv && hot && L.heatD.n > 0); k++; if (hot) heatParams(ctx, L.heatD.I); }
     if (it.fallD) { b.m16.set(RM, k * 16); ds.push(it.fallD.d); vis.push(bv && leanOn && it.fallD.n > 0); k++; }
-    if (it.I) { frameParams(ctx, it.I); texWatch(ctx, it.I); }
+    if (it.I) { frameParams(ctx, it.I); texWatch(ctx, it.I); if (it.batch.fold) { const P = it.batch.fold.plane; put(ctx, it.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); } }
     if (L) { for (const x of L.Is) texWatch(ctx, x); leanFrame(ctx, L, it.batch.material); }
   }
   g.xformList(ds, b.m16.subarray(0, k * 16));

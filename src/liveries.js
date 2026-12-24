@@ -40,7 +40,7 @@ const PROJ = { side: 0, top: 1, front: 2, around: 3 };
 // ---------- compiling a livery: layer table (float texture) + art atlas ----------
 const lin = (hex) => new THREE.Color(hex); // working (linear) colour from an sRGB hex
 let blankArt = null;
-function compile(id) {
+export function compile(id) {
   const def = LIVERIES[id];
   if (def._c) return def._c;
   const layers = def.layers.slice(0, MAXL), n = layers.length, buf = new Float32Array(6 * 4 * Math.max(1, n));
