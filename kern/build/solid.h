@@ -35,3 +35,18 @@ EX(vehicleRay) const build::Met* vehicleRay(const build::Vehicle* V, const doubl
       const V3 T = V3{o[0], o[1], o[2]} - p[0]; const double u = dot(T, P) / det; if (u < 0 || u > 1) continue; const V3 Q = cross(T, A); const double w = dot(D, Q) / det; if (w < 0 || u + w > 1) continue; const double t = dot(B, Q) / det; if (t <= 1e-6 || t >= m->t) continue;
       V3 N = unit(cross(A, B)); if (h & S_FLIPPED) N = N * -1; m->t = t; m->node = i; m->part = V->N.p[i].part; m->n[0] = N.x; m->n[1] = N.y; m->n[2] = N.z; for (int c = 0; c < 3; c++) m->at[c] = o[c] + d[c] * t; } }); return m;
 }
+
+// it from above in its own space, for the soft shadow on the ground (src/gfx/layers/softShadow.js): n x n texels (rgba, the outline blurred in the last), box: its middle
+// and half its sides along x and z, with room for the blur. gone: a number a part, not 0 where that has broken off. 0: nothing there
+EX(vehicleOutline) const u8* vehicleOutline(const build::Vehicle* V, const i32* gone, int n, double* box) {
+  using namespace build; const double none[3] = {0, 0, 0}; const Soup* S = soup(*V, none, -1); double b[4] = {1e30, -1e30, 1e30, -1e30}; u8* in = azero<u8>(S->n + 1); bool any = false;
+  for (int t = 0; t < S->n; t++) { const int k = V->N.p[S->node[t]].part; if ((S->how[t] & S_CLEAR) || (k >= 0 && gone[k])) continue; in[t] = 1; any = true; const float* p = S->p + t * 9; for (int e = 0; e < 9; e += 3) { b[0] = lo(b[0], p[e]); b[1] = hi(b[1], p[e]); b[2] = lo(b[2], p[e + 2]); b[3] = hi(b[3], p[e + 2]); } }
+  if (!any || b[1] <= b[0]) return 0; const double cx = (b[0] + b[1]) / 2, cz = (b[2] + b[3]) / 2, hx = (b[1] - b[0]) * 0.58 + 0.2, hz = (b[3] - b[2]) * 0.58 + 0.2; box[0] = cx; box[1] = cz; box[2] = hx; box[3] = hz; float* a = azero<float>(n * n);
+  const auto at = [&](int i, int j) { if (i >= 0 && j >= 0 && i < n && j < n) a[j * n + i] = 1; };
+  for (int t = 0; t < S->n; t++) { if (!in[t]) continue; const float* p = S->p + t * 9; double X[3], Z[3]; for (int e = 0; e < 3; e++) { X[e] = ((p[e * 3] - cx) / hx * 0.5 + 0.5) * n - 0.5; Z[e] = ((p[e * 3 + 2] - cz) / hz * 0.5 + 0.5) * n - 0.5; }
+    at((int)fl((X[0] + X[1] + X[2]) / 3 + 0.5), (int)fl((Z[0] + Z[1] + Z[2]) / 3 + 0.5)); // (thinner than a texel: its middle)
+    const double D = (X[1] - X[0]) * (Z[2] - Z[0]) - (X[2] - X[0]) * (Z[1] - Z[0]); if (ab(D) < 1e-6) continue; const int x0 = (int)-fl(-lo(X[0], lo(X[1], X[2]))), x1 = (int)fl(hi(X[0], hi(X[1], X[2]))), y0 = (int)-fl(-lo(Z[0], lo(Z[1], Z[2]))), y1 = (int)fl(hi(Z[0], hi(Z[1], Z[2])));
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) { const double u = ((x - X[0]) * (Z[2] - Z[0]) - (X[2] - X[0]) * (y - Z[0])) / D, v = ((X[1] - X[0]) * (y - Z[0]) - (x - X[0]) * (Z[1] - Z[0])) / D; if (u >= 0 && v >= 0 && u + v <= 1) at(x, y); } }
+  for (int pass = 0; pass < 4; pass++) { float* c = azero<float>(n * n); const int s = pass & 1 ? n : 1; for (int j = 1; j < n - 1; j++) for (int i = 1; i < n - 1; i++) { const int o = j * n + i; c[o] = (a[o - s] + a[o] + a[o + s]) / 3; } a = c; } // (a 3-texel box along each axis, twice)
+  u8* out = azero<u8>(n * n * 4); for (int i = 0; i < n * n; i++) out[i * 4 + 3] = (u8)(a[i] * 255 + 0.5f); return out;
+}
