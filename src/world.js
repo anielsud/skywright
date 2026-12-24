@@ -175,10 +175,6 @@ export class World {
     this.loc = LOCATIONS[opts.location] || LOCATIONS.alpine;
     this.gate = airportGate(this.loc); // where the landside road leaves the airport (rawHeight levels the ground along it)
     this.q = QUALITY[opts.quality] || QUALITY.medium; this.qName = opts.quality || 'medium'; this.qBase = baseTier(this.qName);
-    // (#642 Medium: New mode's owned materials are the lean programs at every tier, so its World takes Low's shading inputs
-    // (the lite fog, envLite's sky stand-in, the lean sky fill, lite water and clouds) at every tier and the tier's content
-    // numbers as Classic. Classic: Low only, as before)
-    this.leanLook = this.qName === 'low' || !!renderer?.isNullRenderer;
     this.noise = makeNoise(this.loc.seed);
     // the one height function everything uses (core bake, streamed tiles, physics fallback): the place's real heights
     const base = (x, z) => this.loc.height(this.noise, x, z);

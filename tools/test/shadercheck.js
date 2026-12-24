@@ -50,14 +50,14 @@ export async function sceneDrawn({ n = 1 } = {}) {
   const F = S.F, c0 = counters(), undo = [];
   /* (what this flight can never show stays hidden, by the facts its own warm-up went by (layers.js warmFacts): the overcast
      decks in clear weather, the cloud sea from space for a vehicle that can't climb: not warmed, and rightly) */
-  const can = warmFacts(S.gfx.core.layers.globals), W = F.world, never = new Set([...(can.get('cover') ? [] : [W.deck, W.deck2]), ...(can.get('air') ? [] : [W.space?.sheet])]);
+  const can = warmFacts(S.gfx.core.layers.globals), W = F.world;
   F.scene.traverse((o) => {
-    if (never.has(o)) return;
     if (!o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
     if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => (o.frustumCulled = true)); }
   });
   /* (what is no object of the scene: the air's things, the vehicle's effects, the landing lights' beams) */
-  for (const o of [W.sky, W.clouds, W.deck, W.deck2, W.rain, W.snow, W.space?.sheet, ...(F.nav?.beams || [])]) if (o && !never.has(o) && !o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
+  for (const o of F.nav?.beams || []) if (!o.visible) { o.visible = true; undo.push(() => (o.visible = false)); }
+  { const wx = W.wx, all = { domeOn: 1, rainOn: 1, snowOn: 1, ...(can.get('cover') ? { deckOp: 1 } : {}), ...(can.get('air') ? { sheetK: 1 } : {}) }, was = Object.fromEntries(Object.keys(all).map((k) => [k, wx.heap[wx.at(k, 1)]])); wx.set(all); undo.push(() => wx.set(was)); }
   /* (the vapour cone and the plasma: through Mach 1 and on to 7, but for what the flight is told of it) */
   if (can.get('air') && F.sonic?.live) { const X = F.sonic, ac = F.ac, was = [X.onBoom, X.onMilestone, ac.mach]; X.onBoom = X.onMilestone = null; for (const [m, k] of [[1, 30], [7, 6]]) for (let i = 0; i < k; i++) { ac.mach = m; X.update(1 / 60, { world: W }); } [X.onBoom, X.onMilestone, ac.mach] = was; }
   try { await frames(n, { what: 'the whole scene drawn' }); } finally { for (const u of undo.reverse()) u(); }

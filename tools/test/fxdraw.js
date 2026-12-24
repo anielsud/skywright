@@ -37,7 +37,7 @@ export async function runCase(c, ctx) {
 }
 
 // a World as far as the particles' light goes
-const sky = () => { const U = { litColor: { value: new THREE.Color(1, 0.9, 0.8) }, shadeColor: { value: new THREE.Color(0.4, 0.5, 0.6) } }; return { clouds: { uniforms: U }, U }; };
+const sky = () => { const U = { litColor: { value: new THREE.Color(1, 0.9, 0.8) }, shadeColor: { value: new THREE.Color(0.4, 0.5, 0.6) } }; return { clouds: { uniforms: U }, smoke: { lit: U.litColor.value, shade: U.shadeColor.value }, U }; };
 // the particles as the old layer read them (src/effects.js Pool): X's own, with what the page kept of them
 function poolsWas(X, U) {
   const own = (P, additive, tex, lit, shade) => { let sent = 0; const cap = P.look().spawns + (additive ? 1500 : 3000), starts = (at) => new Float32Array(X.E.memory.buffer, at, cap * 20);
