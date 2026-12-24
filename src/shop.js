@@ -16,7 +16,7 @@ const DEF = (id, d, word) => { const n = (v) => (v === undefined || v === null ?
 // F: { table: its bytes, words: every name in it, bytes(at, n): that many of the file's own (partModels.js) }
 const SHOPS = new WeakMap();
 // what makes a vehicle of its parts, in order
-export const STEPS = ['vehicleJoin', 'vehicleFit'];
+export const STEPS = ['vehicleJoin', 'vehicleFit', 'vehicleClear'];
 export class Shop {
   // the works' own (one a memory: its parts, paints and pictures are kept there)
   static of(F) { const E = works(); let S = SHOPS.get(E); if (!S) SHOPS.set(E, (S = new Shop(F()))); return S; }

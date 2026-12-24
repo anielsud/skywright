@@ -49,5 +49,6 @@ EX(vehiclePart) int vehiclePart(Vehicle* V, int word, int detail, int colour, co
 #include "build/defs.h"
 #include "build/joins.h"
 #include "build/fitting.h"
+#include "build/cabins.h"
 EX(vehicleSee) const void* vehicleSee(Vehicle* V, int what, i32* n) { switch (what) { case 0: *n = V->N.n; return V->N.p; case 1: *n = V->S.n; return V->S.p; default: *n = V->P.n; return V->P.p; } }
 EX(vehicleSizes) int vehicleSizes(int what) { return what == 0 ? sizeof(Nod) : what == 1 ? sizeof(Shp) : sizeof(Prt); }
