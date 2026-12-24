@@ -1,7 +1,7 @@
 // What things are painted with: a paint is a number, its record what it is. One asked for by name is described by the page (src/paints.js) before the step that
 // reads it; one made from another here (tinted, lit by a cabin's windows, heated, scorched, its colour moved into its vertices) is that one's record, changed.
 #pragma once
-#include "tags.h"
+#include "build/tags.h"
 namespace build {
 enum : i32 { P_CLEAR = 1, P_WRITES = 2, P_TESTS = 4, P_TINTED = 8, P_FLAT = 16, P_FOG = 32, P_ONEPASS = 64, P_OFFSET = 128, P_TONED = 256, P_PALETTE = 512 };
 enum : i32 { BASIC, STANDARD, PHYSICAL }; enum : i32 { FRONT, BACK, BOTH }; enum : i32 { PLAINLOOK, SHAREDLOOK, RELIEF, OWNLOOK }; // (whose look it is: none; one all alike share; a relief of some kind; one thing's alone)
@@ -23,7 +23,7 @@ static int paintAsk(int shop, int name, int n, const double* args) {
   for (int i = 0; i < AK.n; i++) if (AK.p[i].shop >= 0 && sameAsk(AK.p[i], shop, name, n, args)) return i;
   Asked& a = AK.add(); a.shop = shop; a.name = name; a.nargs = n; a.args = (double*)halloc(n * 16 + 8); memcpy(a.args, args, n * 16); C.add(); C.p[C.n - 1].base = C.n - 1; return C.n - 1;
 }
-static int paintKit(int name, int colour = -1) { const double a[2] = {1, (double)colour}; return paintAsk(3, name, colour < 0 ? 0 : 1, a); }
+static int paintKit(int name, int colour = -1) { if (name > KIT_MATTE && name != KIT_DUCT) colour = -1; const double a[2] = {1, (double)colour}; return paintAsk(3, name, colour < 0 ? 0 : 1, a); }
 // stored paint k, on a part of this colour
 static int paintStored(int k, int colour) {
   const Paint& p = F.C[k]; double* a = anew<double>(p.nargs * 2 + 1); for (int i = 0; i < p.nargs; i++) { const Arg& z = F.Z[p.arg + i]; a[i * 2] = z.kind; a[i * 2 + 1] = z.v; if (z.kind == 3) { a[i * 2] = 1; a[i * 2 + 1] = colour; } if (z.kind == 4) a[i * 2 + 1] = paintStored((int)z.v, colour); }

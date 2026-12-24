@@ -1,7 +1,7 @@
 // A cockpit's live panel (liveDisplays.js: what one is, and who draws its screens' pictures): its needles, cards, lamps and attitude balls as one mesh, moved
 // here; its screens as one more, quads over the canvas the page draws them on, side by side down it.
 #pragma once
-#include "../fmath.h"
+#include "fmath.h"
 namespace build {
 static const double TAU = 6.283185307179586;
 static const PieceN& numsOf(const Piece& p) { return *(const PieceN*)(F.Q + p.at); }

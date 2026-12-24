@@ -30,6 +30,7 @@ static int partTop(const Vehicle& V, int k) { return V.P.p[k].first; }
 static int meshOn(Vehicle& V, int up, int shape, int paint, int how, int yes = 0) { const int part = V.N.p[up].part; Nod& a = V.N.add(); a.q[3] = a.s[0] = a.s[1] = a.s[2] = 1; a.up = up; a.part = part; a.kind = K_MESH; a.shape = shape; a.paint = paint; a.how = how | SEEN; a.yes = yes; a.from = V.P.p[part].first; memcpy(a.W, V.N.p[up].W, 128); return V.N.n - 1; }
 static int groupOn(Vehicle& V, int up) { const int k = meshOn(V, up, -1, -1, 0); V.N.p[k].kind = K_GROUP; return k; }
 // ---- shapes
+enum { WITH_UV = 1 << S_UV, WITH_UVS = 1 << S_UV | 1 << S_UV1 };
 static fig::Box boxOf(const Shp& s) { fig::Box b; const float* P = (const float*)s.a[S_POS]; for (int i = 0; i < s.nv; i++) grow(b, V3{P[i * 3], P[i * 3 + 1], P[i * 3 + 2]}); return b; }
 static fig::Box boxIn(const fig::Box& b, const Frame& W) { fig::Box o; if (b.a.x > b.b.x) return o; for (int k = 0; k < 8; k++) grow(o, go(W, V3{k & 1 ? b.b.x : b.a.x, k & 2 ? b.b.y : b.a.y, k & 4 ? b.b.z : b.a.z})); return o; }
 static void both(fig::Box& a, const fig::Box& b) { if (b.a.x <= b.b.x) { grow(a, b.a); grow(a, b.b); } }
@@ -46,10 +47,11 @@ static int shapeFrom(Vehicle& V, const float* P, const float* N, const float* mo
   for (int k = 0; k < S_LISTS; k++) { const int z = S_WIDE[k]; if (lists >> k & 1) { float* o = (float*)halloc(nv * z * 4 + 16); for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * z + c] = more[i * size + at + c]; at += z; s.a[k] = o; s.own |= 1 << k; } else if (want >> k & 1) { void* o = halloc(nv * z * 4 + 16); memset(o, 0, nv * z * 4); s.a[k] = o; s.own |= 1 << k; } }
   corners(s, ix, ni); return V.S.n - 1;
 }
+// ...or its texture places as two lists of their own, noughts where there are none
+static int shapeOf(Vehicle& V, const float* P, const float* N, const float* uv, const float* uv1, const u32* ix, int nv, int ni) { Shp& s = V.S.add(); s.nv = nv; s.stored = -1; s.a[S_POS] = kept(P, nv * 12); s.a[S_NOR] = kept(N, nv * 12); const float* none = uv && uv1 ? 0 : azero<float>(nv * 2 + 1); s.a[S_UV] = kept(uv ? uv : none, nv * 8); s.a[S_UV1] = kept(uv1 ? uv1 : none, nv * 8); s.own = 1 << S_POS | 1 << S_NOR | WITH_UVS; corners(s, ix, ni); return V.S.n - 1; }
 // a shape's other lists side by side, `size` numbers a point: which (a bit each)
 static int listsOf(const Shp& s) { int f = 0; for (int k = S_UV; k < S_LISTS; k++) if (s.a[k]) f |= 1 << k; return f; }
 static const float* woven(const Shp& s, int lists, int& size) { size = 0; for (int k = 0; k < S_LISTS; k++) if (lists >> k & 1) size += S_WIDE[k]; float* o = anew<float>(s.nv * size + 1); int at = 0; for (int k = 0; k < S_LISTS; k++) if (lists >> k & 1) { const int z = S_WIDE[k]; const float* a = (const float*)s.a[k]; for (int i = 0; i < s.nv; i++) for (int c = 0; c < z; c++) o[i * size + at + c] = a[i * z + c]; at += z; } return o; }
-enum { WITH_UV = 1 << S_UV, WITH_UVS = 1 << S_UV | 1 << S_UV1 };
 // a piece worked out in the world (or, W: in a frame of its own), as a joint of part k: what joins it to others, not the part itself
 static int jointOn(Vehicle& V, int up, const float* P, const float* N, const float* more, const u32* ix, int nv, int ni, int lists, int paint, int how, bool local = false) {
   float *p = anew<float>(nv * 3 + 1), *n = anew<float>(nv * 3 + 1); u32* x = anew<u32>(ni + 1); memcpy(x, ix, ni * 4); memcpy(p, P, nv * 12); memcpy(n, N, nv * 12);
@@ -60,7 +62,7 @@ static int jointOn(Vehicle& V, int up, const float* P, const float* N, const flo
 // ---- the noses
 static void noses(Vehicle& V) {
   for (int k = 0; k < V.P.n; k++) { const int o = partTop(V, k); if (o < 0) continue; Told t = told(V, o, T_NOSE_CAP); if (!t || !t.there()) continue; const int cap = nodeOf(V, o, t.n()); const V3 f = go(frameOf(V.N.p[o].W), t.v()); bool hit = false;
-    for (int j = 0; j < V.P.n && !hit; j++) { if (j == k || partTop(V, j) < 0) continue; const Def& d = *defOf(V.P.p[j].word); if (d.gear || d.cat == C_ROTOR) continue; each(V, partTop(V, j), [&](int i) { const Nod& a = V.N.p[i]; if (!hit && mesh(a) && !(a.yes & Y_IS_DISC)) hit = in(boxIn(boxOf(V.S.p[a.shape]), frameOf(a.W)), f); }); }
+    for (int j = 0; j < V.P.n && !hit; j++) { if (j == k || partTop(V, j) < 0) continue; const Def& d = *defOf(V.P.p[j].word); if (d.gear || d.kind() == C_ROTOR) continue; each(V, partTop(V, j), [&](int i) { const Nod& a = V.N.p[i]; if (!hit && mesh(a) && !(a.yes & Y_IS_DISC)) hit = in(boxIn(boxOf(V.S.p[a.shape]), frameOf(a.W)), f); }); }
     if (hit) { V.N.p[cap].how |= OFF; V.P.p[k].seatless = 1; } }
 }
 
@@ -78,7 +80,7 @@ static void joinPart(const Vehicle& V, int k, fig::Part& q) {
 }
 static fig::Mesh joinMesh(const Vehicle& V, int i, int role, int part, int lists, bool ix) { const Nod& a = V.N.p[i]; const Shp& s = V.S.p[a.shape]; fig::Mesh m; memset(&m, 0, sizeof m); m.W = frameOf(a.W); m.part = part; m.role = role; m.nv = s.nv; m.P = (const float*)s.a[S_POS]; m.N = (const float*)s.a[S_NOR]; if (ix) { m.ix = corners32(s); m.ni = s.ix ? s.ni : s.nv; } if (lists) { int z; m.more = woven(s, lists, z); m.size = z; } m.decal = !!(a.yes & Y_DECAL); return m; }
 static bool glassy(const Nod& a) { return mesh(a) && !(a.yes & (Y_NEAR | Y_IS_DISC | Y_SCREEN_GLASS)) && clear(a) && !adds(a); }
-#include "tub.h"
+#include "build/tub.h"
 // a canopy that came back seated, or not: its sill, its windscreen on it, its tub
 static void seated(Vehicle& V, const fig::Fitted& f, int body) {
   const int k = f.part, o = partTop(V, k); const Prt& p = V.P.p[k]; const bool open = p.word == W_CK_OPEN; const fig::Geo& s = f.sill;

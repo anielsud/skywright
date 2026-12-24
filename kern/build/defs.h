@@ -1,15 +1,16 @@
 // What each part is (parts.js PARTS, as numbers: src/shop.js defsOf puts them here once), and what the build knows of a few by name.
 #pragma once
-#include "tags.h"
+#include "build/tags.h"
 namespace build {
 struct Def { // (all doubles, so that it's one list of numbers; NaN: not said. The same order in src/shop.js DEF)
   double id, cat, fin, dragged, rampZ0, rampZ1, rampDoor, eye[3], allMoving, mudFlaps, solidAxle, smoke, light, engine;
   double wing, span, root, tip, sweep, dihedral, thick, camber, hinge, ar, ellipse, flaps, slats, strips;
   double gear, len, r, retract, wheels, floats, skid, steer, flen, clen, cr, drive;
+  int kind() const { return (int)cat; } int word() const { return (int)id; }
 };
 static List<Def> DEFS;
 static const Def* defOf(int word) { for (int i = 0; i < DEFS.n; i++) if ((int)DEFS.p[i].id == word) return DEFS.p + i; return 0; }
-static bool bodyish(const Def& d) { return d.cat == C_FUSELAGE || d.cat == C_COCKPIT || d.id == W_X_NOSECONE || d.id == W_X_TAILCONE; }
+static bool bodyish(const Def& d) { return d.kind() == C_FUSELAGE || d.kind() == C_COCKPIT || d.word() == W_X_NOSECONE || d.word() == W_X_TAILCONE; }
 // engines and stores: radius, front and back, what's left of it where its nacelle starts, where its exhaust comes out and how long its soot is; and its rear radius as a share of its front one, just inside the real cowl
 struct Pod { int id; double r, z0, z1, aft, ex[3], soot, taper; };
 static const Pod PODS[] = {

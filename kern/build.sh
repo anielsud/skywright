@@ -12,7 +12,7 @@ srcs() { for h in $(sed -n 's/^#include "\(.*\)".*/\1/p' "kern/$1"); do case " $
 one() {
   local N="$1" SEEN O W
   SEEN=""; O=$(sed -n 's/^\/\/ optimise: \(-O[a-z0-9]*\)$/\1/p' "kern/$N.cpp"); W=$(sed -n 's/^\/\/ calls: kept.*/--no-wasm-opt/p' "kern/$N.cpp"); srcs "$N.cpp"
-  local F="-std=c++20 ${O:--O3} -msimd128 -mbulk-memory -nostdlib -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wno-unused-function"
+  local F="-std=c++20 -Ikern ${O:--O3} -msimd128 -mbulk-memory -nostdlib -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wno-unused-function"
   if grep -q '^#define LENT_MEMORY' "kern/$N.cpp"; then # (a guest in the renderer's memory, kern/common.h: put wherever there's room, src/lentK.js)
     "$B/clang++" --target=wasm32 $F -fPIC -fvisibility=hidden -c "kern/$N.cpp" -o "$T/$N.o"
     "$B/wasm-ld" --experimental-pic -shared --no-entry --strip-debug --allow-undefined "$T/$N.o" -o "$T/$N.0.wasm"
