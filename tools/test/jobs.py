@@ -325,7 +325,10 @@ class Job:
             # (#642: a flight at High: shadows and post-processing on, their switches off and on; and one at Medium, made for the
             # tablet: neither there. The ledger below covers both)
             for fn, what in (('high', "core: a High flight with the sun's shadows"), ('medium', 'core: a Medium flight, no shadow map, no post-processing')):
+                # (on CI's software GPU a High frame takes seconds, over a hundred of them near the step's limit: a quarter of the pixels, nothing here is about the picture)
+                if self.a.ci: await cdp.send('Emulation.setDeviceMetricsOverride', width=640, height=360, deviceScaleFactor=1, mobile=False)
                 md = await cdp.js(f"import('/tools/test/jobs/hangar_new.js').then((m) => m.{fn}())", timeout=t * 3)
+                if self.a.ci: await cdp.send('Emulation.clearDeviceMetricsOverride')
                 self.results.append((what, md['ok'], 0))
                 self.line(md['ok'], what, 0, detail=md['detail'] if md['ok'] else '; '.join(md['fails'])[:400])
             # (#642 D1, the warm-up: the core's first-draw ledger over the hangar, the flight, its effects, the hangar again and the tunnel:
@@ -339,6 +342,10 @@ class Job:
                 print(f"      un-warmed first draws {wr['unwarmed']}: {', '.join(wr['list'])}; undeclared: {', '.join(wr['refused']) or 'none'}; layers with no OUTPUTS: {', '.join(wr['compat']) or 'none'}", flush=True)
         except Exception as e:  # noqa: BLE001
             err = str(e) or type(e).__name__
+            try:
+                err += '; [stage, frames, s] ' + str(await cdp.js('JSON.stringify([...(window.__stages || []), ["in all", ' + S + '.gfx.core.loop.frames, 0]])', timeout=60))
+            except Exception:  # noqa: BLE001 (the page itself is stuck)
+                err += '; the page answers nothing'
         await asyncio.sleep(0.2)
         p = probs.take()
         ok = err is None and not p

@@ -202,12 +202,15 @@ const ATLAS_COL_TOL = 0.12, ATLAS_WIN_TOL = 0.15; /* (the fixed bake's worst: 0.
 // #642 Medium 2: post-processing on at Medium (quality.js POST: Layers.setPost off and on, the core's POST_CONFIG); the
 // vehicle, facade and tree receivers' twins loaded (the player's vehicle drawn by a vehicle_lean *_sh twin); both
 // switches toggled together too; the ledger check after the job covers every state.
+// where a flight's time went, stage by stage: [what, frames, seconds], in window.__stages (jobs.py prints it when a step runs out of time)
+const stages = () => { const L = (window.__stages = []), loop = S().gfx.core.loop; let n = loop.frames, t = performance.now(); return (what) => { L.push([what, loop.frames - n, Math.round((performance.now() - t) / 100) / 10]); n = loop.frames; t = performance.now(); return L; }; };
 export async function high(loc = 'islands') {
-  const fails = [], s = S(), was = s.settings.quality, out = {};
+  const fails = [], s = S(), was = s.settings.quality, out = {}, stage = stages();
   try {
     s.settings.quality = 'high'; s.applyQuality?.();
     Object.assign(s.flightCfg, { location: loc, online: false, mode: 'free', start: 'runway' }); s.hangar.load(s.presets[0]); s.startFlight();
-    for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1);
+    for (let k = 0; k < 6000 && !(s.F && !s.F.warm); k++) await frames(1); stage('loading');
+    for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1); stage('3 s flown');
     if (!(s.F && s.F.t > 3)) { fails.push('the High flight did not fly 3 s'); return { ok: false, fails, detail: '' }; }
     const c = s.gfx.core, L = c.layers, rep = L.report(), st0 = c.stats;
     for (const [k, v] of Object.entries(rep)) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
@@ -241,16 +244,16 @@ export async function high(loc = 'islands') {
     /* (#642 Medium content: the ground cover drawn (world.flora.group's cover: src/flora.js GroundCover's tufts through veg_low),
        then the content switches off and on: the cover (flora.js COVER), the buildings' relief (buildings.js RELIEF), the signs'
        layer; the ledger check after the job covers every state) */
-    const FL = await import('/src/gfx/layers/flora.js'), BL = await import('/src/gfx/layers/buildings.js'), cov = () => L.live.get('world.flora.group')?.ctx?.flora?.cover;
+    stage('switches'); const FL = await import('/src/gfx/layers/flora.js'), BL = await import('/src/gfx/layers/buildings.js'), cov = () => L.live.get('world.flora.group')?.ctx?.flora?.cover;
     for (let k = 0; k < 600 && !(cov()?.n > 0); k++) await frames(1);
-    out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at High');
+    stage('cover'); out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at High');
     FL.COVER.on = false; BL.RELIEF.on = false; L.show('world.towns.signs', false); await frames(6);
     FL.COVER.on = true; BL.RELIEF.on = true; L.show('world.towns.signs', true); await frames(6);
     /* (#642 keep meshes: a Fly again at High: the World's layers kept (none made again), the shadow map on and casting,
        the ground cover still drawn) */
-    { const made0 = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0), old = s.F; s.restartFlight();
+    { const made0 = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0), old = s.F; stage('its switch'); s.restartFlight();
       for (let k = 0; k < 6000 && !(s.F && s.F !== old && s.F.t > 1 && !s.F.warm); k++) await frames(1);
-      if (!s.F || s.F === old) fails.push('the Fly again at High did not start');
+      stage('again'); if (!s.F || s.F === old) fails.push('the Fly again at High did not start');
       else {
         await frames(6); const st = c.stats, made = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0) - made0;
         if (made) fails.push(`the Fly again at High made ${made} of the World's layers again`);
@@ -263,7 +266,7 @@ export async function high(loc = 'islands') {
     s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
     s.settings.quality = was; s.applyQuality?.();
   }
-  return { ok: !fails.length, fails, detail: `High ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on; after a Fly again ${JSON.stringify(out.again)}` };
+  return { ok: !fails.length, fails, detail: `High ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on; after a Fly again ${JSON.stringify(out.again)}; [stage, frames, s] ${JSON.stringify(stage('back'))}` };
 }
 
 // #642 tiers: Medium is made for the tablet: a flight there has no shadow map and no post-processing, none of their twins or
