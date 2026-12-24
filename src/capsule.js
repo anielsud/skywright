@@ -132,7 +132,7 @@ function buildInterior(prof, L) {
   const pts = []; for (let z = L.zNose; z <= L.zAft + 1e-6; z += 0.04) pts.push([z, profileR(prof, z) - 0.05]);
   let wall = revolveXY(pts, 72);
   const P = wall.attributes.position, d = new Float32Array(P.count), v = new THREE.Vector3();
-  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); d[i] = Math.min(...L.wins.map((w) => winD(w, v.x, v.y, v.z, Math.hypot(v.x, v.y)))); }
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); d[i] = Math.min(...L.wins.map((w) => winD(w, Math.atan2(v.y, v.x), v.z, Math.hypot(v.x, v.y)))); }
   wall = clipGeometry(wall, d) || wall;
   const wm = new THREE.Mesh(wall, padMat()); wm.castShadow = true; wm.receiveShadow = true; g.add(wm); // (casts: the sun only gets in through the windows)
   // end caps: aft bulkhead (faces the crew) and the little dome cap at the nose end
