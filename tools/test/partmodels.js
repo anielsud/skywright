@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
-export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntKit.js', 'src/stuntPark.js', 'src/evelJump.js', 'src/waterPark.js', 'src/collide.js', 'tools/models/made/*.glb', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'a failed download', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+export const nodeSuite = { files: ['src/partModels.js', 'src/*arts.js', 'src/partDetail.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntKit.js', 'src/stuntPark.js', 'src/evelJump.js', 'src/waterPark.js', 'src/collide.js', 'tools/models/made/*.glb', 'src/plantModels.js', 'src/floraBiome.js', 'src/world.js', 'src/realworld.js', 'tools/test/partmodels.js'], headless: true };
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'a failed download', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the plants', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -33,6 +33,26 @@ async function parksCase() {
     for (const k of Object.keys(A)) w ||= apart(ArrayBuffer.isView(A[k]) ? A[k] : JSON.parse(JSON.stringify(A[k])), B[k], k); for (const k in mesh) w ||= apart(all(mesh[k]), all(M[k]), k);
     out.push({ name: `${id}: the model is what tools/models/parks makes`, ok: !w, why: w || `${Object.keys(mesh).length} meshes, ${B.coll.length / 20} triangles to drive on` });
   }
+  return out;
+}
+// each place's trees, bushes, logs and stones, and the grass: corner by corner as the renderer gets them (a step apart is the same: a half may round either way on another machine); the
+// game finds a plant for every variant it asks for; and one out to a .glb and in again
+async function plantsCase() {
+  const { PLACES, cover, pack, plantGlb, plantsOf, readPlant } = await import('../models/plants.mjs'), { coverForms, plantModel, plantsReady } = await import('../../src/plantModels.js'), { biome } = await import('../../src/floraBiome.js'), { LOCATIONS } = await import('../../src/world.js'); await plantsReady();
+  const SIZE = { pos: 3, uv: 2, nor: 4, col: 4, wind: 4 }, out = [];
+  const far = (g, form) => {
+    const a = pack(g), m = form.mesh(), b = { idx: m.indices, pos: m.buffers[0], uv: m.buffers[1], nor: m.buffers[2], col: m.buffers[3], wind: m.buffers[4] }; if (a.idx.length !== b.idx.length) return `${a.idx.length / 3} triangles / ${b.idx.length / 3}`;
+    for (const [k, z] of Object.entries(SIZE)) { if (a[k].constructor !== b[k].constructor) return `${k}: ${a[k].constructor.name} / ${b[k].constructor.name}`; const step = a[k] instanceof Float32Array ? 1.01 / 2048 : 1; for (let i = 0; i < a.idx.length; i++) for (let c = 0; c < z; c++) { const x = a[k][a.idx[i] * z + c], y = b[k][b.idx[i] * z + c]; if (!(Math.abs(x - y) <= step)) return `corner ${i}, ${k}: ${x} / ${y}`; } }
+    return a.ball.map((x, i) => (Math.abs(x - form.ball[i]) < 2e-3 ? '' : `its size: ${a.ball} / ${form.ball}`)).find(Boolean) || '';
+  };
+  for (const id of PLACES) {
+    const loc = LOCATIONS[id], L = plantsOf(id), bid = loc.city ? 'city' : loc.flora ? loc.flora.biome : id; let w = '', n = 0, asked = 0;
+    for (const P of L) for (const q of [0, 1, 2, 3]) { const M = plantModel(id, P.at, P.v, q), near = P.forms[q] || P.forms.plain; w ||= far(near, M.near) || far((q && P.forms.lean) || P.forms.plain, M.far) || apart([P.H, P.R, P.sway, P.rock, P.small, P.hit, P.age, P.name], [M.H, M.R, M.sway, M.rock, M.small, M.hit, M.age, M.name]); if (w && !w.startsWith(id)) w = `${P.name}, quality ${q}: ${w}`; n++; }
+    let gone = ''; for (const q of [0, 1, 2, 3]) for (const gr of biome({ ...loc, id: bid, q })) for (let v = 0; v < gr.variants; v++) { asked++; try { if (plantModel(id, gr.at, v, q).sp !== gr.sp) gone ||= `${gr.sp}: ${plantModel(id, gr.at, v, q).name}`; } catch (e) { gone ||= e.message; } }
+    out.push({ name: `${id}'s plants: the models are what tools/models/plants.mjs makes`, ok: !w, why: w || `${L.length} plants, ${n} compared` }, { name: `${id}: a model for every plant the game asks for`, ok: !gone && asked, why: gone || `${asked}` });
+  }
+  const C = cover(), g = [...coverForms(false), ...coverForms(true)], w = ['grass', 'flower', 'fern', 'grass', 'scrub', 'fern'].map((k, i) => far(C[k], g[i])).find(Boolean); out.push({ name: 'the grass: the models are what tools/models/plants.mjs makes', ok: !w, why: w || '' });
+  const P = plantsOf('nyc', 'nyc_oak_1')[0], A = pack(P.forms[3]), B = pack(readPlant(plantGlb(P, 'near'))), v = Object.keys(A).map((k) => (ArrayBuffer.isView(A[k]) ? (Buffer.compare(Buffer.from(A[k].buffer), Buffer.from(B[k].buffer)) ? k : '') : '')).find(Boolean); out.push({ name: 'a plant in a 3D tool: comes back as it went', ok: !v, why: v || P.name });
   return out;
 }
 // the airport and the launch complex: each corner of each shape, the signs, the lamps, what is solid
@@ -86,7 +106,7 @@ async function failedCase() {
 export async function runCase(c) {
   if (c.id === 'a failed download') return failedCase();
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
-  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase(); if (c.id === 'the helipads') return helipadCase();
+  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the plants') return plantsCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase(); if (c.id === 'the helipads') return helipadCase();
   const bad = []; let n = 0;
   for (const color of COLORS) for (const detail of [0, 1, 2]) {
     const A = describe(PARTS[c.id].build(color, { detail }), color, (v) => v), B = describe(MODELS[c.id](color, detail), color, (v) => v), w = apart(turned(A.nodes), turned(B.nodes), 'node') || apart(A.geos, B.geos, 'shape'); n += A.nodes.length;

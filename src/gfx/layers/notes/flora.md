@@ -26,6 +26,9 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   `console.error` naming the drawable and is listed in `gfx.instanceLimit`), and `Layers.instanceReport()` gives each
   layer's largest set (capacity) and count on one drawable since the page loaded (`parity_all.py` records it per map in
   `sweep.json`, `per_map.<map>.instances`).
+- **The plants' models are stored** (`assets/models/plants.bin.gz`, `src/plantModels.js`, made by `tools/models/plants.mjs`): a corner is 32 bytes
+  (uv `u16x2`, normal `i8x4`, colour `f16x4`, wind `u8x4`; a stone's uv `f32x2`, it repeats) where it was 48, and goes to the core as it lies in the
+  file. Comparing pictures of them: freeze `FOG.uTime` and wait for the far cells, or sway and streaming look like a change.
 - **The impostor capture: two views, one material.** `impcap_low` writes the albedo or the normal by the per-view global
   slot 3 (`getMaterialGlobal3().x`: 0 / 1), two views of the same drawables into an sRGB and an RGBA8 target with one
   depth texture, mipmaps regenerated after each view. The next frame Low's support table (`impsup_low`, Classic's loops,
