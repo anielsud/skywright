@@ -39,7 +39,7 @@ export class Squares {
   // a World's (none: what the session's module holds of the last World's let go)
   static of(w, D) { if (D?.index.n.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
   constructor(w, { index, dir, read = fetched }) {
-    this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.lost = []; this.minds = []; this.subs = []; this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0 };
+    this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.lost = []; this.minds = []; this.subs = []; this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0, t0: performance.now(), readyMs: null };
     const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1;
     this.E = noWorld().E; this.indexTo(this.E); this.reach = REACH[w.qName] || REACH.medium; this.E.squareReach(...this.reach);
@@ -94,7 +94,7 @@ export class Squares {
   }
   // how much of the first view is in or lost, 0 to 1; whether all that will be over a box is
   progress() { return this.E.squareReady(FIRST); }
-  ready() { return (this.was ||= this.progress() >= 1); }
+  ready() { if (!this.was && this.progress() >= 1) { this.was = true; this.stats.readyMs ??= performance.now() - this.stats.t0; } return !!this.was; }
   readyIn(x0, z0, x1, z1) { return !!this.E.squareInAll(x0, z0, x1, z1); }
   get version() { return new Int32Array(this.E.memory.buffer, this.E.squareMap() >>> 0, 7)[5]; }
   // every square wanted from here in (tools and tests; the game streams them in update)

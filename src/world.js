@@ -392,6 +392,7 @@ export class World {
   }
   layGrid() {
     let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; const ks = [...this.layout.index.keys()].map((k) => k.split(',').map(Number));
+    const Q = this.squares, L = this.layout.size, W = 400; if (Q) for (let j = Math.ceil(Q.c0 * W / L); (j + 1) * L <= (Q.c0 + Q.nc) * W; j++) for (let i = Math.ceil(Q.a0 * W / L); (i + 1) * L <= (Q.a0 + Q.na) * W; i++) if (Q.covers(i * L, j * L, (i + 1) * L, (j + 1) * L)) ks.push([i, j]); /* (all new ground: nothing of today's roads there either) */
     for (const [i, j] of ks) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
     const G = (this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }); for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1;
     return G;
