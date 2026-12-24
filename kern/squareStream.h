@@ -3,13 +3,15 @@
 //   near    within R.near of the camera (to the square's nearest point, so nothing nearer than that is ever drawn far), asked for from R.load
 //   far     everything else out to R.far. A square is drawn from the first make of it in; one is swapped for the other in the same frame, and
 //           their edges are the same corners, so neighbours meet whichever each is
+//   ways    what drives and walks there (ways.h), where the index says there is any: within R.ways, kept to KEEP past it. Taken out (look), it is given
+//           back only once whoever was on it has been told (squareBury)
 //   the paint and the kerbs, which only a near one has, are drawn over the road until they have faded out: before R.near (sheets.h)
 #pragma once
 #include "squares.h"
 namespace squares {
 // (m; ahead: s. The farthest corner of a square kept must be inside the window of covered ground the old ground is cut with: stream.h FINE_N)
-struct Reach { double near, load, drop, far, gone, ahead; };
-static Reach R = {700, 950, 1250, 3300, 3600, 4};
+struct Reach { double near, load, drop, far, gone, ways, ahead; };
+static Reach R = {700, 950, 1250, 3300, 3600, 1300, 4}; static const double KEEP = 350;
 struct Eye { double x, y, z, vx, vz, px, pz, t, lx, ly, lz; i32 seen; bool on; };
 static Eye EYE;
 // (up: how much of the height over it counts: all of it for what is only worth it close, a third for the ground seen from the air)
@@ -23,39 +25,41 @@ static bool look(double x, double y, double z, double t) {
   if (!e.on || dt > 2) { e.t = t; e.px = x; e.pz = z; } else if (dt > .05) { const double a = (x - e.px) / dt, b = (z - e.pz) / dt, k = lo(1, dt / .5); if (hyp2(a, b) > 3000) e.vx = e.vz = 0; else { e.vx += (a - e.vx) * k; e.vz += (b - e.vz) * k; } e.t = t; e.px = x; e.pz = z; }
   if (!MAP.on || (e.on && e.seen == MAP.seen && hyp3(x - e.lx, y - e.ly, z - e.lz) < 10)) return false; e.on = true; e.lx = x; e.ly = y; e.lz = z; const i32 v = MAP.ver, w = MAP.seen;
   for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) {
-    Slot& s = MAP.s[j * MAP.na + i]; if (!s.n && !s.f) continue; const int a = MAP.a0 + i, c = MAP.c0 + j; const double d = away(a, c, x, y, z, topOf(s)), q = track(a, c, s);
+    Slot& s = MAP.s[j * MAP.na + i]; if (!s.n && !s.f && !s.w) continue; const int a = MAP.a0 + i, c = MAP.c0 + j; if (s.w && track(a, c, s, .33) > R.ways + KEEP) out(a, c, 2); if (!s.n && !s.f) continue; const double d = away(a, c, x, y, z, topOf(s)), q = track(a, c, s);
     if (s.n && q > R.drop) out(a, c, 0); if (s.f && track(a, c, s, .33) > R.gone) out(a, c, 1);
     show(s, s.n && (!s.f || d < (s.shown == 2 ? R.near + 60 : R.near)) ? 2 : s.f ? 1 : 0);
   }
-  e.seen = MAP.seen; return MAP.ver != v || MAP.seen != w;
+  e.seen = MAP.seen; return MAP.ver != v || MAP.seen != w || MAP.bye;
 }
+static inline u8 bitOf(int what) { return what == 2 ? 4 : what ? 1 : 2; } // (0 near, 1 far, 2 its ways)
 // what to fetch next, the ground under the camera first, then far squares outwards, then near ones: marked asked for. False: nothing
 static bool next(int* o) {
   if (!EYE.on) return false; Slot* b = 0; double bp = INF; for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) {
-    Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const int no = s.asked | s.lost; if ((s.n || no & 2) && (s.f || no & 1)) continue; const int a = MAP.a0 + i, c = MAP.c0 + j; const double d = track(a, c, s);
+    Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const int no = s.asked | s.lost; const bool ws = s.is & 2 && !s.w && !(no & 4); if ((s.n || no & 2) && (s.f || no & 1) && !ws) continue; const int a = MAP.a0 + i, c = MAP.c0 + j; const double d = track(a, c, s);
     if (!s.n && !(no & 2) && d < R.load) { const double p = d < 150 ? d : 800 + d; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 0; } }
     if (const double g = track(a, c, s, .33); !s.f && !(no & 1) && g < R.far) { const double p = 150 + g; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 1; } }
+    if (const double g = track(a, c, s, .33); ws && g < R.ways) { const double p = 160 + g; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 2; } }
   }
-  if (b) b->asked |= o[2] ? 1 : 2; return b != 0;
+  if (b) b->asked |= bitOf(o[2]); return b != 0;
 }
 // one asked for has come (it is put in after this), or never will (lost: its file is missing or broken)
-static void came(int a, int c, int far, bool lost) { if (Slot* s = slot(a, c)) { const u8 m = far ? 1 : 2; s->asked &= ~m; if (lost) { s->lost |= m; MAP.seen++; } } }
+static void came(int a, int c, int far, bool lost) { if (Slot* s = slot(a, c)) { const u8 m = bitOf(far); s->asked &= ~m; if (lost) { s->lost |= m; MAP.seen++; } } }
 // the first view: how much of what is wanted within r of the camera is in or lost, 0 to 1
 static double ready(double r) {
-  if (!MAP.on) return 1; if (!EYE.on) return 0; int n = 0, k = 0; for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) { const Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const double d = away(MAP.a0 + i, MAP.c0 + j, EYE.x, EYE.y, EYE.z, topOf(s)), g = away(MAP.a0 + i, MAP.c0 + j, EYE.x, EYE.y, EYE.z, topOf(s), .33); if (d < R.near) { n++; k += s.n || s.lost & 2; } if (g < r && g < R.far) { n++; k += s.f || s.n || s.lost & 1; } }
+  if (!MAP.on) return 1; if (!EYE.on) return 0; int n = 0, k = 0; for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) { const Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const double d = away(MAP.a0 + i, MAP.c0 + j, EYE.x, EYE.y, EYE.z, topOf(s)), g = away(MAP.a0 + i, MAP.c0 + j, EYE.x, EYE.y, EYE.z, topOf(s), .33); if (d < R.near) { n++; k += s.n || s.lost & 2; } if (g < r && g < R.far) { n++; k += s.f || s.n || s.lost & 1; } if (s.is & 2 && g < r && g < R.ways) { n++; k += s.w || s.lost & 4; } }
   return n ? (double)k / n : 1;
 }
 // everything over a box that is going to be in is in (or lost)
 static bool inAll(double x0, double z0, double x1, double z1) {
-  if (!MAP.on) return true; for (double c = fl(z0 / SIDE_M); c * SIDE_M <= z1; c++) for (double a = fl(x0 / SIDE_M); a * SIDE_M <= x1; a++) { const Slot* s = slot(a, c); if (!s || !s->is || s->n || s->f || s->lost == 3) continue; if (s->asked || !EYE.on || away((int)a, (int)c, EYE.x, EYE.y, EYE.z, 20, .33) < R.far) return false; } return true;
+  if (!MAP.on) return true; for (double c = fl(z0 / SIDE_M); c * SIDE_M <= z1; c++) for (double a = fl(x0 / SIDE_M); a * SIDE_M <= x1; a++) { const Slot* s = slot(a, c); if (!s || !s->is || s->n || s->f || (s->lost & 3) == 3) continue; if (s->asked || !EYE.on || away((int)a, (int)c, EYE.x, EYE.y, EYE.z, 20, .33) < R.far) return false; } return true;
 }
 }
-EX(squareReach) void squareReach(double near, double load, double drop, double far, double gone) { squares::R = {near, load, drop, far, gone, 4}; squares::EYE = {}; }
+EX(squareReach) void squareReach(double near, double load, double drop, double far, double gone, double ways) { squares::R = {near, load, drop, far, gone, ways, 4}; squares::EYE = {}; }
 EX(squareLook) int squareLook(double x, double y, double z, double t) { return squares::look(x, y, z, t); }
-// -> its a, c, far at answer(), as whole numbers; 0: nothing to fetch
+// -> its a, c and what (0 near, 1 far, 2 its ways) at answer(), as whole numbers; 0: nothing to fetch
 EX(squareNext) int squareNext() { return squares::next((int*)game::answer()); }
 EX(squareCame) void squareCame(int a, int c, int far, int lost) { squares::came(a, c, far, lost); }
 EX(squareReady) double squareReady(double r) { return squares::ready(r); }
 EX(squareInAll) int squareInAll(double x0, double z0, double x1, double z1) { return squares::inAll(x0, z0, x1, z1); }
-// one slot's state: 1 near in, 2 far in, 4 drawn far, 8 drawn near, 16 near lost, 32 far lost (tools and tests)
-EX(squareState) int squareState(int a, int c) { const squares::Slot* s = squares::slot(a, c); return !s || !s->is ? -1 : (s->n ? 1 : 0) | (s->f ? 2 : 0) | (s->shown == 1 ? 4 : s->shown == 2 ? 8 : 0) | (s->lost & 2 ? 16 : 0) | (s->lost & 1 ? 32 : 0); }
+// one slot's state: 1 near in, 2 far in, 4 drawn far, 8 drawn near, 16 near lost, 32 far lost, 64 its ways in, 128 lost (tools and tests)
+EX(squareState) int squareState(int a, int c) { const squares::Slot* s = squares::slot(a, c); return !s || !s->is ? -1 : (s->n ? 1 : 0) | (s->f ? 2 : 0) | (s->shown == 1 ? 4 : s->shown == 2 ? 8 : 0) | (s->lost & 2 ? 16 : 0) | (s->lost & 1 ? 32 : 0) | (s->w ? 64 : 0) | (s->lost & 4 ? 128 : 0); }

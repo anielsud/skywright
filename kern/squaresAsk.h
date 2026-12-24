@@ -1,6 +1,6 @@
-// What the page and the workers call of squares.h (src/squares.js, src/squareWork.js): once a module, after it.
+// What the page and the workers call of squares.h and ways.h (src/squares.js, src/squareWork.js): once a module, after it.
 #pragma once
-#include "squares.h"
+#include "ways.h"
 // a packed square opened: its block (the arena's, till the next job); 0: squareErr says why
 EX(squareOpen) squares::Head* squareOpen(const u8* b, u32 n, int a, int c, int far, int lowSea) { return squares::open(b, n, a, c, far, lowSea); }
 EX(squareErr) int squareErr() { return squares::err | squares::errAt << 8; }
@@ -24,3 +24,11 @@ EX(squareKind) int squareKind(double x, double z) { double h; int k; return squa
 EX(squareMap) squares::Map* squareMap() { return &MAP; }
 // another module's squares read as this one's own (it is in the same memory); 0: its own again
 EX(squareShare) void squareShare(squares::Map* m) { squares::forget(); squares::AT = m; }
+// a square's ways opened (ways.h): their block (the arena's); 0: wayErr says why, wayErrAt in which array
+EX(wayOpen) ways::Head* wayOpen(const u8* b, u32 n, int a, int c) { return ways::open(b, n, a, c); }
+EX(wayErr) int wayErr() { return ways::err; }
+EX(wayErrAt) const char* wayErrAt() { return ways::errAt ? ways::errAt : ""; }
+EX(wayPut) int wayPut(ways::Head* h) { return ways::put(h); }
+EX(wayAt) ways::Head* wayAt(int a, int c) { return ways::at(a, c); }
+// (what has been taken out given back: once whoever was on it has left)
+EX(squareBury) void squareBury() { squares::bury(); }

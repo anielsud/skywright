@@ -69,8 +69,8 @@ export async function runCase(c) {
     return out;
   }
   if (c.id === 'index') {
-    const { checkIndex, loadSquares } = await import('../../src/squares.js'), good = { v: 1, id: 'x', water: false, dir: 'squares/', n: [0, 0, 1, 0], f: [1, 0, 0, 0] }, no = (name, ix) => { let e = null; try { checkIndex(ix); } catch (x) { e = x; } ok(name + ' is refused', e, 'let through'); };
-    ok('a good one passes', checkIndex(good) === good); no('another format', { ...good, v: 2 }); no('half a square', { ...good, n: [0, 0, 1] }); no('a word for a number', { ...good, n: [0, 0, 1, 'a'] }); no('a near square with no far one', { ...good, f: [0, 0] }); no('no list', { ...good, f: null }); no('nothing', null);
+    const { checkIndex, loadSquares } = await import('../../src/squares.js'), good = { v: 2, id: 'x', water: false, dir: 'squares/', n: [0, 0, 1, 0], f: [1, 0, 0, 0], t: [1, 0] }, no = (name, ix) => { let e = null; try { checkIndex(ix); } catch (x) { e = x; } ok(name + ' is refused', e, 'let through'); };
+    ok('a good one passes', checkIndex(good) === good); no('another format', { ...good, v: 1 }); no('half a square', { ...good, n: [0, 0, 1] }); no('a word for a number', { ...good, n: [0, 0, 1, 'a'] }); no('a near square with no far one', { ...good, f: [0, 0] }); no('no list', { ...good, f: null }); no('ways where there is no ground', { ...good, t: [2, 0] }); no('no word of ways', { ...good, t: undefined }); no('nothing', null);
     const was = globalThis.fetch, loc = { real: true, id: 'nyc' }, tried = async (f) => { globalThis.fetch = f; try { return await loadSquares(loc); } catch (e) { return e; } finally { globalThis.fetch = was; } }; const G = globalThis.SKY_LAYOUT; globalThis.SKY_LAYOUT = true;
     try {
       ok('one that is missing fails the place', await tried(async () => ({ ok: false, status: 404 })) instanceof Error); ok('one that is no JSON fails the place', await tried(async () => ({ ok: true, json: async () => JSON.parse('<html>') })) instanceof Error);
@@ -84,7 +84,7 @@ export async function runCase(c) {
     const E = noWorld().E, high = (a, q) => 10 + a * 0.5 + q, tried = {}, asked = [], said = [], flat = (a, q, k = G) => { const A = sheet(-300), h = high(a, q); A.quad(k, ...up(0, 400, 0, 400, () => h)); return pack([mesh(A), new Uint8Array(0), new Uint8Array(0), new Uint8Array(0)]); };
     const read = async (url) => { const [, lv, a, q] = /\/([nf])\/(-?\d+)_(-?\d+)\.gz\?v=t$/.exec(url), k = `${lv} ${a} ${q}`; asked.push(k); tried[k] = (tried[k] || 0) + 1; if (k === 'n 1 0' || k === 'n -1 1' || k === 'f -1 1') { const e = new Error('404'); e.gone = true; throw e; } if (k === 'n 0 1' && tried[k] === 1) throw new Error('the line dropped'); if (k === 'f 2 0') return flat(+a, +q).slice(0, 60).buffer; if (k === 'f 3 0') return flat(+a, +q, 23).buffer; return flat(+a, +q).buffer; };
     const err = console.error; console.error = (...m) => said.push(m.join(' '));
-    const w = { qName: 'low', ground: null }, Q = new Squares(w, { index: { v: 1, id: 't', water: true, n: L, f: L.slice() }, dir: 'x/', read }); w.squares = Q; const st = (a, q) => E.squareState(a, q), bump = [];
+    const w = { qName: 'low', ground: null }, Q = new Squares(w, { index: { v: 2, id: 't', water: true, n: L, f: L.slice(), t: [] }, dir: 'x/', read }); w.squares = Q; const st = (a, q) => E.squareState(a, q), bump = [];
     try {
       Q.subs.push((b) => bump.push(b.k)); Q.update(200, 20, 200); ok('not ready before anything came', !Q.ready() && Q.progress() < 1, Q.progress()); await Q.prime(200, 20, 200); await new Promise((r) => setTimeout(r, 1600)); await Q.prime(200, 20, 200); ok('ready once all is in or lost', Q.ready());
       ok('near ones about the camera drawn near', [[0, 0], [-1, 0], [0, -1], [0, 1]].every(([a, q]) => st(a, q) & 8), [st(0, 0), st(-1, 0), st(0, -1), st(0, 1)]); ok('one that failed once is tried again', tried['n 0 1'] === 2 && !Q.lost.some((l) => l.a === 0), tried['n 0 1']);

@@ -130,17 +130,20 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
 }
 
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
-struct Slot { Head *n, *f; u8 is, shown, asked, lost; }; // (near, far; is: 1 the index has it; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near on their way, or broken)
-struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in)
+struct Slot { Head *n, *f; void* w; u8 is, shown, asked, lost; }; // (near, far, and what drives and walks there: ways.h; is: 1 the index has it, 2 and its ways; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways on their way, or broken)
+struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; i32 wayed; void* bye; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in; wayed: of the ways that are; bye: ways taken out, not yet given back: a list through their first bytes)
 // (one the module keeps itself; a World's module, in the same memory as the session's, reads that one's: share)
 static Map OWN; static Map* AT;
 #define MAP (*(squares::AT ? squares::AT : &squares::OWN))
 static inline Slot* slot(double a, double c) { const double i = a - MAP.a0, j = c - MAP.c0; return i >= 0 && j >= 0 && i < MAP.na && j < MAP.nc ? MAP.s + (int)j * MAP.na + (int)i : 0; }
 static inline Slot* slotAt(double x, double z) { return MAP.on ? slot(fl(x / SIDE_M), fl(z / SIDE_M)) : 0; }
-static void forget() { if (AT) { AT = 0; return; } for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); } hfree(MAP.s); const i32 v = MAP.ver; MAP = {}; MAP.ver = v + 1; }
-static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16)}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += MAP.s[k].is = is[k] != 0; }
+// (a square's ways taken out: nobody may start on them again; given back by bury, once whoever was on them has been told)
+static void unway(Slot& s) { if (!s.w) return; *(void**)s.w = MAP.bye; MAP.bye = s.w; s.w = 0; MAP.wayed++; }
+static void bury() { for (void* p = MAP.bye; p;) { void* q = *(void**)p; hfree(p); p = q; } MAP.bye = 0; }
+static void forget() { if (AT) { AT = 0; return; } for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); hfree(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; }
+static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 3 : 0) != 0; }
 static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) hfree(p); p = h; h->uid = (u32)++MAP.seen; return true; }
-static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { Head*& p = far ? s->f : s->n; if (p) MAP.seen++; hfree(p); p = 0; } }
+static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; hfree(p); p = 0; } }
 // drawn: the old ground there is not
 static inline bool shown(double x, double z) { const Slot* s = slotAt(x, z); return s && s->shown; }
 static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }
