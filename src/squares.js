@@ -1,0 +1,103 @@
+// The new ground in a World: the squares (400 m, near and far) of the measured ground, roads, walls and decks, by an index that says which there are.
+// Where there is one, nothing of the old terrain, layout or road ribbons is fetched, drawn or stood on (layout/runtime.js, roads.js); round
+// them, and at the places without an index, the old goes on.
+//   index     assets/real/<id>/squares.json { v, id, water, dir, n, f } (tools/bake/squares_index.mjs)
+//   what is wanted, drawn, let go    compiled code (kern/squareStream.h), in the session's module, which holds every square that is in and
+//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: files fetched, posted to a stream worker to be opened (squareWork.js),
+//             put in, and passed on to whatever else asks for heights: the World's module (it reads the session's, being in the same memory) and
+//             each worker that has been given the World's ground (pool.js)
+//   a file the index names that is missing or broken is an error, said once and kept in lost; its square stays bare ground, never old roads
+import { noWorld } from './worldK.js';
+import { putIn } from './kernMod.js';
+import { Lanes, streamPool } from './pool.js';
+import { squareWorker } from './squareWork.js';
+import { STEP } from './stepClock.js';
+import { layoutWanted } from './layout/format.js';
+
+export const SIDE = 400, FORMAT = 1;
+// how far a square is near, fetched near, kept near, drawn at all and kept at all (m; kern/squareStream.h Reach), by tier
+const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] };
+const TRIES = 3, WAIT = 1500, AT_ONCE = 6, A_FRAME = 2, FIRST = 2000; // (times a fetch is tried, ms between; files on their way at once; put in a frame in flight; m of the first view)
+const fetched = async (url) => { const r = await fetch(url); if (!r.ok) { const e = new Error(`${r.status}`); e.gone = r.status === 404 || r.status === 410; throw e; } return r.arrayBuffer(); };
+
+// the index checked: what is wrong with it is an error of the place's loading
+export function checkIndex(ix, at = 'squares.json') {
+  const bad = (why) => { throw new Error(`${at}: ${why}`); }; if (!ix || typeof ix !== 'object') bad('not an index'); if (ix.v !== FORMAT) bad(`format ${ix.v}, this game reads ${FORMAT}`);
+  for (const k of ['n', 'f']) if (!Array.isArray(ix[k]) || ix[k].length % 2 || !ix[k].every(Number.isInteger)) bad(`${k} is not a list of squares`);
+  const S = (L) => { const s = new Set(); for (let i = 0; i < L.length; i += 2) s.add(L[i] + ',' + L[i + 1]); return s; }, n = S(ix.n), f = S(ix.f); if (n.size !== f.size || [...n].some((k) => !f.has(k))) bad('near and far squares are not the same ones'); return ix;
+}
+
+// a place's index, fetched with it (main.js, before the World is built): { index, dir }; null: a place with none. One that should be there and
+// isn't fails the place's loading. (Not in realworld.js: that file is in the network bake's key, netBake.js NET_CODE)
+export const PLACES = new Set(['nyc']);
+export async function loadSquares(loc) {
+  if (!loc?.real || !PLACES.has(loc.id) || !layoutWanted()) return null; const dir = `assets/real/${loc.id}/`, at = dir + 'squares.json', r = await fetch(at); if (!r.ok) throw new Error(`${at}: ${r.status}`);
+  let ix; try { ix = await r.json(); } catch (e) { throw new Error(`${at}: ${e.message}`); } checkIndex(ix, at); return { index: ix, dir: dir + (ix.dir || 'squares/') };
+}
+
+export class Squares {
+  // a World's (none: what the session's module holds of the last World's let go)
+  static of(w, D) { if (D?.index.n.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
+  constructor(w, { index, dir, read = fetched }) {
+    this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.lost = []; this.minds = []; this.subs = []; this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0 };
+    const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
+    Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1;
+    this.E = noWorld().E; this.indexTo(this.E); this.reach = REACH[w.qName] || REACH.medium; this.E.squareReach(...this.reach);
+  }
+  indexTo(E) { const p = putIn(E, this.is); E.squareIndex(this.a0, this.c0, this.na, this.nc, p); E.hfree(p); }
+  // is there a square here? is all of a box squares? does it touch one?
+  at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] === 1; }
+  here(x, z) { return this.at(Math.floor(x / SIDE), Math.floor(z / SIDE)); }
+  covers(x0, z0, x1, z1) { for (let c = Math.floor(z0 / SIDE); c * SIDE < z1; c++) for (let a = Math.floor(x0 / SIDE); a * SIDE < x1; a++) if (!this.at(a, c)) return false; return true; }
+  touches(x0, z0, x1, z1) { for (let c = Math.floor(z0 / SIDE); c * SIDE < z1; c++) for (let a = Math.floor(x0 / SIDE); a * SIDE < x1; a++) if (this.at(a, c)) return true; return false; }
+  // the land there: its height (NaN: none in) and the old layout's name for its kind (-1)
+  height(x, z) { return this.E.squareLand(x, z); }
+  kind(x, z) { return this.E.squareKind(x, z); }
+  // triangles over squares taken out of a mesh of the old roads that reaches into them (made nothing of, where they lie: what counts into the index stays right). True: some are left
+  cut(P, I) {
+    let left = false; for (let k = 0; k + 2 < I.length; k += 3) { const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3; if (this.here((P[a] + P[b] + P[c]) / 3, (P[a + 2] + P[b + 2] + P[c + 2]) / 3)) I[k + 1] = I[k + 2] = I[k]; else left = true; } return left;
+  }
+
+  // ---- whoever else asks for heights
+  // a World's own module: the session's squares themselves, or, in a memory of its own (Node), copies
+  into(E) { if (E.memory === this.E.memory) { E.squareShare(this.E.squareMap() >>> 0); return; } this.minds = [E]; this.indexTo(E); for (const b of this.blocks()) this.give(E, b); }
+  give(E, b) { const p = putIn(E, b) >>> 0; if (!E.squarePut(p)) { E.hfree(p); throw new Error('a square no index has'); } }
+  // what a mind that draws nothing needs of each square that is in (copies)
+  *blocks() { for (const h of this.held.values()) yield this.standOf(h); }
+  standOf(h) { return new Uint8Array(this.E.memory.buffer, h.p, h.stand).slice(); }
+  // for a worker given the World's ground (pool.js groundMessage)
+  message() { const { a0, c0, na, nc, is } = this; return { index: { a0, c0, na, nc, is }, blocks: [...this.blocks()] }; }
+  tell(m, tr) { const g = this.w.ground, P = streamPool(); if (P && g) for (const W of P.ws) if (W.groundOf === g) { const c = m.b ? { ...m, b: m.b.slice() } : m; W.w.postMessage(c, c.b ? [c.b.buffer] : []); } }
+
+  // ---- streaming
+  // the camera (or where it will be, before there is one)
+  update(x, y, z) {
+    if (this.gone) return; const E = this.E, t = performance.now(); const loading = !this.ready();
+    for (let n = 0; this.done.length && (loading || STEP.on || n < A_FRAME); n++) this.put(this.done.shift());
+    if (E.squareLook(x, y, z, t)) this.dropped(); this.pump(); this.L?.drain();
+  }
+  // of those held, which the module has let go of
+  dropped() { for (const [k, h] of this.held) if (!(this.E.squareState(h.a, h.c) & (h.far ? 2 : 1))) { this.held.delete(k); for (const E of this.minds) E.squareOut(h.a, h.c, h.far); this.tell({ k: 'ground', type: 'unsquare', a: h.a, c: h.c, far: h.far }); } }
+  lanes() { const inline = STEP.on || typeof Worker === 'undefined'; if (this.L && this.L.inline !== inline) { this.L.stop(); this.L = null; } return (this.L ||= new Lanes('square', inline, squareWorker, (d) => this.back(d))); }
+  pump() { while (!this.gone && this.busy < AT_ONCE && this.E.squareNext()) { const [a, c, far] = new Int32Array(this.E.memory.buffer, this.E.answer() >>> 0, 3); this.busy++; this.fetch(a, c, far, 1); } }
+  path(a, c, far) { return `${this.dir}${far ? 'f' : 'n'}/${a}_${c}.gz?v=${this.index.id}`; }
+  fetch(a, c, far, n) {
+    this.read(this.path(a, c, far)).then((z) => { if (this.gone) return; const L = this.lanes().lanes.reduce((p, q) => (!q.W || this.L.pool.load(q.W) < this.L.pool.load(p.W) ? q : p)); L.postMessage({ type: 'square', a, c, far, sea: !this.index.water, z }, [z]); if (L.iw) L.iw.drain(); },
+      (e) => { if (this.gone) return; if (e?.gone || n >= TRIES) this.fail(a, c, far, `cannot be fetched (${e?.message || e})`); else setTimeout(() => { if (!this.gone) this.fetch(a, c, far, n + 1); }, WAIT * n); });
+  }
+  back(d) { if (this.gone) return; if (d.dead) { console.error(`[squares] a stream worker failed: ${d.why}`); this.busy = 0; return; } if (d.err) this.fail(d.a, d.c, d.far, d.err); else { this.busy--; this.done.push(d); this.pump(); } }
+  fail(a, c, far, why) { this.busy--; const file = this.path(a, c, far); this.lost.push({ a, c, far, why }); this.E.squareCame(a, c, far, 1); console.error(`[squares] ${file}: ${why}`); this.pump(); }
+  put(d) {
+    const t = performance.now(), E = this.E, { a, c, far, b } = d, p = putIn(E, b) >>> 0, first = (E.squareState(a, c) & 3) === 0; E.squareCame(a, c, far, 0); if (!E.squarePut(p)) { E.hfree(p); return; }
+    const h = { a, c, far, p, stand: new Uint32Array(E.memory.buffer, p, 3)[2], bytes: b.length }; this.held.set(`${far} ${a} ${c}`, h); const s = b.subarray(0, h.stand); for (const M of this.minds) this.give(M, s); this.tell({ k: 'ground', type: 'square', b: s });
+    this.stats.opened++; this.stats.bytes += b.length; if (first || !far) { const box = { x0: a * SIDE, z0: c * SIDE, x1: (a + 1) * SIDE, z1: (c + 1) * SIDE, k: `s${a},${c}` }; for (const f of this.subs) f(box); } this.stats.putMs += performance.now() - t;
+  }
+  // how much of the first view is in or lost, 0 to 1; whether all that will be over a box is
+  progress() { return this.E.squareReady(FIRST); }
+  ready() { return (this.was ||= this.progress() >= 1); }
+  readyIn(x0, z0, x1, z1) { return !!this.E.squareInAll(x0, z0, x1, z1); }
+  get version() { return new Int32Array(this.E.memory.buffer, this.E.squareMap() >>> 0, 7)[5]; }
+  // every square wanted from here in (tools and tests; the game streams them in update)
+  async prime(x, y, z) { for (this.was = false; ;) { this.update(x, y, z); this.was = false; if (!this.busy && !this.done.length) break; await new Promise((r) => setTimeout(r, 5)); } this.was = undefined; this.update(x, y, z); return this.held.size; }
+  dispose() { if (this.gone) return; this.gone = true; this.L?.stop(); if (this.w.squares === this) this.E.squareForget(); this.held.clear(); this.done = []; this.minds = []; this.subs = []; this.w = null; }
+}

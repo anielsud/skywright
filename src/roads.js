@@ -203,7 +203,7 @@ export function buildRoadMeshes(w, net) {
     let at = 0; // (metres along the road)
     rd.pts.forEach((p, i) => { if (i) at += Math.hypot(p.x - rd.pts[i - 1].x, p.z - rd.pts[i - 1].z); if (i % every || jn.some((j) => Math.abs(j.s - at) < j.r + 1.5)) return; const a = rd.pts[Math.max(0, i - 1)], b = rd.pts[Math.min(rd.pts.length - 1, i + 1)], d = new THREE.Vector3().subVectors(b, a).setY(0).normalize(); const s = (i / every) % 2 ? 1 : -1; const off = rd.bridge?.[i] ? rd.width / 2 + 0.6 : rd.width / 2 + 1.5; let x = p.x - d.z * off * s, z = p.z + d.x * off * s;
       const L = !rd.bridge?.[i] && w.layout?.on ? w.layout.edgeAt(x, z, off + 4) : null; if (L && Math.abs(L.d - (L.hw + 1.5)) > 0.5) { x = L.px + L.nx * (L.hw + 1.5); z = L.pz + L.nz * (L.hw + 1.5); } // (a baked layout chunk, #294: 1.5 m past its kerb)
-      const gy = rd.bridge?.[i] ? p.y + 1 : w.sampleGrid(x, z); lamps.push(x + d.z * 1.2 * s, gy + 7, z - d.x * 1.2 * s); poles.push(x, gy, z, Math.atan2(d.z * s, -d.x * s)); });
+      if (w.squares?.here(x, z)) return; const gy = rd.bridge?.[i] ? p.y + 1 : w.sampleGrid(x, z); lamps.push(x + d.z * 1.2 * s, gy + 7, z - d.x * 1.2 * s); poles.push(x, gy, z, Math.atan2(d.z * s, -d.x * s)); });
   };
   const lampMeshes = (lamps, poles, t) => {
     if (!poles.length) return;
@@ -238,6 +238,9 @@ export function buildRoadMeshes(w, net) {
   // camera; road tiles are drawn out to ROAD_D). A road, junction box or plaza wholly in baked chunks and within LAY_D of the
   // camera isn't meshed when its tile is built (New York's start: 5.5 s of road meshes all hidden, #371), only its bridge,
   // tube and lamps; the tile meshes those it left once the camera is far enough that the layout no longer covers them)
+  /* where the new ground's squares are (squares.js) nothing of these roads is made: a road, junction or plaza all over squares is left out of its tile,
+     one that reaches into them loses its triangles there (putIn), a lamp there isn't put up */
+  const SQ = w.squares, overAll = (k) => { const rd = net.roads[k], C = rd._c, a = C ? C.start[rd._k] : 0, n = C ? C.start[rd._k + 1] - a : rd.pts.length; for (let i = 0; i < n; i++) if (!SQ.here(C ? C.x[a + i] : rd.pts[i].x, C ? C.z[a + i] : rd.pts[i].z)) return false; return true; };
   const LAY = w.layout, LAY_D = 2000, LS = LAY?.size;
   const roadBox = (rd) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, px = 0, pz = 0; const hw = rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5), C = rd._c, a = C ? C.start[rd._k] : 0, n = C ? C.start[rd._k + 1] - a : rd.pts.length;
     for (let i = 0; i < n; i++) { const x = C ? C.x[a + i] : rd.pts[i].x, z = C ? C.z[a + i] : rd.pts[i].z; if (!w.layoutBox(x, z, x, z)) return null; if (i) { const mx = (x + px) / 2, mz = (z + pz) / 2; if (!w.layoutBox(mx, mz, mx, mz)) return null; } if (x < x0) x0 = x; if (z < z0) z0 = z; if (x > x1) x1 = x; if (z > z1) z1 = z; px = x; pz = z; }
@@ -266,9 +269,10 @@ export function buildRoadMeshes(w, net) {
     return () => tileArrays(net, N, { ks, lean: isLean, structs: st, near: st.length ? N.ids.subarray(N.near[t.i], N.near[t.i + 1]) : [], js, as, boxes: net.junctions, style: (rd) => roadStyle(region, rd, city), o: O }); };
   const SMAT = { bridge: concrete, tube: tubeMat, light: tubeLight };
   // a job's meshes into the scene, a few a step (kerbs: the pavements' last indices, drawn near only: update)
-  const putIn = (t, g, material) => { if (!material) return; const m = new THREE.Mesh(freeOnUpload(geoOf(g)), material); m.receiveShadow = true; group.add(m); t.meshes.push(m); if (g.split) (t.walks ??= []).push({ m, split: g.split }); return m; };
+  const putIn = (t, g, material) => { if (!material) return; if (SQ && SQ.touches(t.x - TILE, t.z - TILE, t.x + TILE, t.z + TILE)) { const P = g.attrs[0][1], left = SQ.cut(P, g.index); if (g.far) SQ.cut(P, g.far.index); if (!left) return; } const m = new THREE.Mesh(freeOnUpload(geoOf(g)), material); m.receiveShadow = true; group.add(m); t.meshes.push(m); if (g.split) (t.walks ??= []).push({ m, split: g.split }); return m; };
   // building a tile (a generator: update resumes it within its budget)
   const tileGen = function* (t, cam) {
+    if (SQ && !t.cut) { t.cut = true; let q0 = performance.now(); const rs = []; for (const k of t.roads) { if (!overAll(k)) rs.push(k); if (performance.now() - q0 > 2) { yield; q0 = performance.now(); } } t.roads = rs; for (const k of ['juncs', 'plazas']) if (t[k]) t[k] = t[k].filter((B) => !SQ.covers(...B.bb)); }
     if (LAY && t.lay === undefined) { const rb = []; let q0 = performance.now(); for (const k of t.roads) { rb.push(roadBox(net.roads[k])); if (performance.now() - q0 > 2) { yield; q0 = performance.now(); } } /* (New York's 2.5 km tiles: ~120 ms at 4x throttle at once) */ const jb = [], pb = []; for (const [L, src] of [[jb, t.juncs || []], [pb, t.plazas || []]]) for (const B of src) { L.push(boxIn(...B.bb) ? B.bb : null); if (performance.now() - q0 > 2) { yield; q0 = performance.now(); } } t.lay = { roads: rb, juncs: jb, plazas: pb }; }
     const skip = [], keep = (kind, arr) => arr.filter((x, q) => { const b = t.lay?.[kind][q]; if (!covered(b, cam)) return true; skip.push([kind, x, b]); return false; });
     const ks = keep('roads', t.roads), js = keep('juncs', t.juncs || []), as = keep('plazas', t.plazas || []);
@@ -277,7 +281,7 @@ export function buildRoadMeshes(w, net) {
     const make = tileJob(t, ks, js, as, true), r = make ? yield* drain(jobs.run('tile', make)) : null; if (make && !r) return; // (the place gone)
     const lamps = [], poles = []; let t0 = performance.now(); for (const k of t.roads) { if (!net.roads[k].tunnel) lampsFor(k, lamps, poles); if (performance.now() - t0 > 2) { yield; t0 = performance.now(); } }
     lampMeshes(lamps, poles, t);
-    for (const g of r?.structs || []) { const m = putIn(t, g, SMAT[g.key]); if (g.key === 'bridge') m.castShadow = true; if (g.key === 'light') m.receiveShadow = false; }
+    for (const g of r?.structs || []) { const m = putIn(t, g, SMAT[g.key]); if (!m) continue; if (g.key === 'bridge') m.castShadow = true; if (g.key === 'light') m.receiveShadow = false; }
     for (const g of r?.geos || []) putIn(t, g, MAT[g.key]);
     t.built = true; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
   };

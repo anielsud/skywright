@@ -50,6 +50,7 @@ const AHEAD = 4, BUDGET = 6, REMERGE = 400, MERGE_WAIT = 1000;
 // a chunk further than DROP_D from the camera is dropped (its meshes, physics and bytes; fetched and meshed again on the
 // way back, within LOAD_D: the gap between the two keeps one at the edge from coming and going)
 const DROP_D = 4000;
+const SQ_REACH = 4400; // (m round the camera within which the new ground's squares come and go: squares.js REACH, and a square)
 // (#409) the start's baked fine points and the mesh code's text, fetched with the place (main.js startFlight, beside
 // realworld.js loadReal's chunk files): the World's early() then gives the start's chunks to the worker with their points at
 // once, so they're meshed while the World is built and set up. Before, each chunk's points were fetched from early(), and the
@@ -114,7 +115,8 @@ export class Layout {
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new Place('layout'); /* (everything in it at the world's origin) */
     this.gen = ++GEN; // (this layout's jobs: a result from an earlier one's, still in a shared worker, is dropped)
-    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ this.layKey = layKey(index); this.lanesBaked = !!index.lanes; /* (the baked lanes' key for this layout: laneBake.js, vehicles.js bakedLanes) */ const cs = indexChunks(index);
+    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ this.layKey = layKey(index); this.lanesBaked = !!index.lanes; /* (the baked lanes' key for this layout: laneBake.js, vehicles.js bakedLanes) */
+    const Q = (this.sq = w.squares || null), S0 = index.size, cs = indexChunks(index).filter((c) => !Q?.touches(c.ix * S0, c.iz * S0, (c.ix + 1) * S0, (c.iz + 1) * S0)); /* (the new ground's squares: a chunk that touches one is not fetched; what of it no square covers is today's ground) */ if (Q) this.sqVer = Q.version;
     // (#565) the cliff detail (cliff.js): its level for this World's tier, and the chunks the place's cliffs reach past the
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core)
     this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? cliffFor(w.loc.id) : null; if (!this.cl) this.clv = 0;
@@ -132,7 +134,7 @@ export class Layout {
   // and roads within it (lamps, signals, trees, lanes) re-placed on the layout's
   // (returns the way to stop: what lives only for a flight (the street traffic, vehicles.js) stops at its end, or a kept
   // World's layout held every restart's)
-  onActive(fn) { this.subs.push(fn); return () => { const i = this.subs.indexOf(fn); if (i >= 0) this.subs.splice(i, 1); }; }
+  onActive(fn) { this.subs.push(fn); this.sq?.subs.push(fn); return () => { const S = this.sq?.subs, k = S ? S.indexOf(fn) : -1; if (k >= 0) S.splice(k, 1); const i = this.subs.indexOf(fn); if (i >= 0) this.subs.splice(i, 1); }; }
   // fn(c, on) each time a chunk's physics goes on (got: its fine mesh) or off (unload): the road worker's ground (ground.js
   // Ground.addChunk / dropChunk, #404), told in the order it happens; physData(c): what a Ground needs of it
   onChunk(fn) { (this.chunkSubs ||= []).push(fn); }
@@ -496,6 +498,7 @@ export class Layout {
     const t0 = performance.now(), x = cam.position.x, z = cam.position.z; this.cam.x = x; this.cam.z = z;
     if (!this.stats) this.begin(x, z);
     if (this.mats) this.fadeOn(t0); let tS = performance.now(); sub('lay.fade', tS - t0); // (#521: the chunks fading in or out a step on)
+    if (this.sq) { this.sq.update(x, cam.position.y, z); const v = this.sq.version; if (v !== this.sqVer) { this.sqVer = v; this.coverRects.push([x - SQ_REACH, z - SQ_REACH, x + SQ_REACH, z + SQ_REACH]); this.coverVer = -1; } } sub('lay.squares', performance.now() - tS); tS = performance.now();
     if (this.sk.look(x, z, t0)) this.winSync(); // (the camera's track: its speed smoothed over about half a second)
     this.scan(); { const t = performance.now(); sub('lay.scan', t - tS); tS = t; } // (stages timed for a long frame's record, diag.js)
     // (the drawings due, the nearest first: a level wanted that's in, or a chunk's first; then the arrived meshes (their
@@ -569,7 +572,9 @@ export class Layout {
   }
   touch() { this.coverVer = -1; this.coverList = null; } /* (a mesh of today's added: cover again) */
   // whether the first view is in (World.loaded: the loading screen waits for it)
-  viewReady() { return this.progress() >= 1; }
+  viewReady() { return this.progress() >= 1 && (!this.sq || this.sq.ready()); }
+  // how much of the first view is in, 0 to 1
+  firstView() { const p = this.progress(); return this.sq ? (p + this.sq.progress()) / 2 : p; }
   // load and mesh (fine) every chunk within r of (x, z) now (tools and tests; the game streams them in update): how many
   async prime(x, z, r) {
     this.cam.x = x; this.cam.z = z; const S = this.size, n = Math.ceil(r / S), ks = [];
@@ -583,9 +588,9 @@ export class Layout {
   at(x, z) { return this.chunkAt(Math.floor(x / this.size), Math.floor(z / this.size)); }
   chunkAt(i, j) { return this.lazy ? this.active.get(i + ',' + j) : this.act.get(akey(i, j)); } /* (lazy: Node's, tools/test/node/world.mjs, meshing on a miss) */
   // the height to place things at (x, z) on (lamps, signals, lanes, building bases): the surface's, NaN outside the active chunks
-  placeY(x, z) { return this.place && this.on ? this.heightAt(x, z) : NaN; }
+  placeY(x, z) { return this.place && (this.on || this.sq) ? this.heightAt(x, z) : NaN; }
   // the physics height at (x, z) (NaN outside the active chunks)
-  heightAt(x, z, out, memo) { const c = this.at(x, z); return c ? physAt(c.L, c.m.fine, c.phys, x, z, out, memo || c.phys) : NaN; } /* (memo: an object of the caller's own holding the triangle it found last, physAt) */
+  heightAt(x, z, out, memo) { if (this.sq?.here(x, z)) return this.sq.height(x, z); const c = this.at(x, z); return c ? physAt(c.L, c.m.fine, c.phys, x, z, out, memo || c.phys) : NaN; } /* (memo: an object of the caller's own holding the triangle it found last, physAt) */
   // flight_perf's lateness (#475): of the baked chunks whose middles are within D m of (x, z), how many have nothing drawn
   // yet (bare: today's ground shows there) and how many aren't drawn fine
   lateNow(x, z, D) {
@@ -597,13 +602,14 @@ export class Layout {
   // whether every chunk over the square x0..x1, z0..z1 that will be in (baked, in reach of the camera) is in: what's
   // built over it then stands on the layout's surface, not today's ground (realCity.js: a low tile waits for it)
   readyIn(x0, z0, x1, z1) {
+    if (this.sq && !this.sq.readyIn(x0, z0, x1, z1)) return false;
     const S = this.size; if (!this.place) return true;
     for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) { const k = i + ',' + j; if (!this.index.has(k) || this.active.has(k)) continue;
       if (this.chunks.has(k) || Math.hypot((i + 0.5) * S - this.cam.x, (j + 0.5) * S - this.cam.z) <= LOAD_D) return false; }
     return true;
   }
   // the surface kind (format.js KIND) at (x, z), -1 outside the active chunks
-  kindAt(x, z) { if (!this.place) return -1; const c = this.at(x, z); if (!c) return -1; const h = physAt(c.L, c.m.fine, c.phys, x, z, this.o2); return h === h ? c.m.fine.tk[this.o2[0]] : -1; }
+  kindAt(x, z) { if (!this.place) return -1; if (this.sq?.here(x, z)) return this.sq.kind(x, z); const c = this.at(x, z); if (!c) return -1; const h = physAt(c.L, c.m.fine, c.phys, x, z, this.o2); return h === h ? c.m.fine.tk[this.o2[0]] : -1; }
   // whether (x, z) is on the layout's paving (tarmac, kerb, pavement, verge, pavers, gravel, an alley): nothing grows there
   pavedAt(x, z) { const k = this.kindAt(x, z); return k >= KIND.tarmac && k !== KIND.out; }
   // the street nearest (x, z) in an active chunk (not the ways off the network), within reach of its centre line:

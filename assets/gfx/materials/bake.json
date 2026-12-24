@@ -2250,6 +2250,66 @@
    "hash": "64bff00bad53e9dc16d2eac730a9891c6c0b014b2b6d8dc260b14947df038c24",
    "source": "gfx/materials/sonic_low.mat"
   },
+  "squares_low": {
+   "bytes": 15969,
+   "defines": {
+    "SG_SHADOW": 0,
+    "SQ_PAVE": 0,
+    "SQ_STRIP": 0
+   },
+   "hash": "620a8040d805646ba79eef9745f97b4c01c605270c9437b89d5750042080792e",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_low_sh": {
+   "bytes": 27343,
+   "defines": {
+    "SG_SHADOW": 1,
+    "SQ_PAVE": 0,
+    "SQ_STRIP": 0
+   },
+   "hash": "a8af42ca2dadecf458b69b06eef702fc2f1e925800f8241705fdf01ea6ddefbb",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_pave": {
+   "bytes": 16609,
+   "defines": {
+    "SG_SHADOW": 0,
+    "SQ_PAVE": 1,
+    "SQ_STRIP": 0
+   },
+   "hash": "a16be01628c12b356219c763e123f8c9e61c647216bd523b6ff02f292b93d8cf",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_pave_sh": {
+   "bytes": 28078,
+   "defines": {
+    "SG_SHADOW": 1,
+    "SQ_PAVE": 1,
+    "SQ_STRIP": 0
+   },
+   "hash": "5ed39e2ba6da1d0021053d18f49a7968ef6c0a6199fcb5e559eb5c70f55d4647",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_strip": {
+   "bytes": 15953,
+   "defines": {
+    "SG_SHADOW": 0,
+    "SQ_PAVE": 0,
+    "SQ_STRIP": 1
+   },
+   "hash": "ec59f3486ae0a33473bdb3f19c0c4274313219c4089f555fe0194df281731e61",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_strip_sh": {
+   "bytes": 27197,
+   "defines": {
+    "SG_SHADOW": 1,
+    "SQ_PAVE": 0,
+    "SQ_STRIP": 1
+   },
+   "hash": "5fa06fc8214dd09cbf7debd7a53fce03304b42acf70db1414df95808e6423bae",
+   "source": "gfx/materials/squares_low.mat"
+  },
   "stream_low": {
    "bytes": 11303,
    "defines": {},

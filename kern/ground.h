@@ -148,7 +148,7 @@ static double sampleToday(const Ground& G, double x, double z) {
 }
 static Chunk* gLast; static double gI = 1e300, gJ = 1e300;
 static double sampleGrid(const Ground& G, double x, double z) {
-  if (squares::MAP.on) { double h; int k; if (squares::land(x, z, h, k)) return h; if (squares::here(x, z)) return sampleToday(G, x, z); }
+  if (MAP.on) { double h; int k; if (squares::land(x, z, h, k)) return h; if (squares::here(x, z)) return sampleToday(G, x, z); }
   if (G.nch) { double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i != gI || j != gJ) { gI = i; gJ = j; gLast = 0; for (int q = 0; q < G.nch; q++) if (G.cix[q] == i && G.ciz[q] == j) { gLast = G.ch[q]; break; } }
     double h; if (gLast && physAt(*gLast, x, z, h)) return h; }
   return sampleToday(G, x, z);

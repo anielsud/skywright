@@ -48,6 +48,7 @@ import { Blackbox } from './blackbox.js';
 import { designSummary, trackHangar } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { groundMapLoc, loadGroundMap } from './groundMap.js';
+import { loadSquares } from './squares.js';
 import { roadHint } from './landStart.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
@@ -790,7 +791,7 @@ function startFlight(cfgOverride) {
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
   groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design)]).then(([D, m]) => { if (D && m && !D.mapBmp) D.mapBmp = m; return D; });
+  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
   place.then(() => { rec.ld.place = performance.now(); }, () => {});
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
@@ -894,7 +895,7 @@ function buildFlight(cfg, layoutAt = null) {
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
     // buildings as solid boxes for cars and bikes (aircraft.js wallContacts); a hole knocked in one lets you through
-    walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => world.tunnelWalls(x, z, r, out), wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
+    walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => world.tunnelWalls(x, z, r, out), under: (x, y, z) => world.under(x, y, z), wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
     onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
   };
   // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place
@@ -1697,7 +1698,7 @@ function frameBody(dt) {
       if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame)
       if (warm?.n === 1) { warm.t = performance.now(); mark(warm.rec, 'effects'); }
       // ...the loading screen held until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
-      else if (warm) { const lp = F.world.layout?.progress() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
+      else if (warm) { const lp = F.world.layout?.firstView() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.firstView() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
         const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : gfxCore.warming ? 'paint' : null), ok = !wait; loadBar.text(wait === 'paint' ? `${SETTLING.paint} ${gfxCore.warmLine}` : SETTLING[wait] ?? SETTLING.world); /* (paint: the core's warm-up, #642 D1: every output the flight's layers declare drawn once) */ if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } const late = performance.now() - warm.t; if (ok || (late > (!under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000) && (!gfxCore.warming || late > 60000))) { /* (#642 D1: a give-up on the rest still waits for the core's warm-up, up to 60 s) */ F.warm = null; gfxCore.loading(false); if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
     }
   }

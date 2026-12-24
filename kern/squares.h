@@ -15,20 +15,20 @@ namespace squares {
 enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, NKIND };
 enum { FLAT = 1, SOFT = 2, LINE = 4 }; // (part of the sheet that lies on the land; bare land, coloured from the air photograph; only ever a strip)
 enum { ON_HARD = 0, ON_SAND = 1, ON_ROCK = 2, ON_GRASS = 3, ON_WATER = 5 }; // (world.h T_*)
-struct Kind { u8 flags, on, old; float rgb[3], rough, grain; }; // (old: the same thing's number in the old baked ground, src/layout/format.js KIND: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows)
+struct Kind { u8 flags, on, old; float rgb[3], rough, grain, glow = 0; u8 under = ROAD; }; // (old: the same thing's number in the old baked ground, src/layout/format.js KIND: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows; glow: lit from within, by none of the day's light; under: what a strip of it lies on, and fades to)
 static const Kind KINDS[NKIND] = {
   /* ground  */ {FLAT | SOFT, ON_GRASS, 0, {.120f, .135f, .070f}, .95f, 1},
-  /* road    */ {FLAT, ON_HARD, 2, {.062f, .064f, .068f}, .93f, 1},
+  /* road    */ {FLAT, ON_HARD, 2, {.091f, .082f, .070f}, .93f, 1},
   /* walk    */ {FLAT, ON_HARD, 4, {.270f, .262f, .245f}, .88f, .6f},
-  /* kerb    */ {0, ON_HARD, 3, {.330f, .325f, .310f}, .85f, .4f},
+  /* kerb    */ {0, ON_HARD, 3, {.330f, .325f, .310f}, .85f, .4f, 0, WALK},
   /* side    */ {0, ON_HARD, 3, {.300f, .292f, .275f}, .88f, .5f},
   /* stone   */ {0, ON_HARD, 3, {.235f, .215f, .185f}, .92f, .8f},
-  /* deck    */ {0, ON_HARD, 2, {.075f, .077f, .080f}, .93f, 1},
+  /* deck    */ {0, ON_HARD, 2, {.091f, .082f, .070f}, .93f, 1},
   /* under   */ {0, ON_HARD, 3, {.200f, .200f, .195f}, .90f, .4f},
   /* pier    */ {0, ON_HARD, 3, {.265f, .260f, .245f}, .90f, .5f},
-  /* tube    */ {0, ON_HARD, 3, {.420f, .415f, .390f}, .70f, .2f},
-  /* floor   */ {0, ON_HARD, 2, {.066f, .068f, .071f}, .93f, 1},
-  /* lamp    */ {0, ON_HARD, 3, {1.00f, .860f, .620f}, .60f, 0},
+  /* tube    */ {0, ON_HARD, 3, {.420f, .415f, .390f}, .70f, .2f, .35f},
+  /* floor   */ {0, ON_HARD, 2, {.091f, .082f, .070f}, .93f, 1, .35f},
+  /* lamp    */ {0, ON_HARD, 3, {1.00f, .860f, .620f}, .60f, 0, 3},
   /* white   */ {LINE, ON_HARD, 2, {.640f, .640f, .620f}, .75f, .5f},
   /* yellow  */ {LINE, ON_HARD, 2, {.560f, .340f, .040f}, .75f, .5f},
   /* water   */ {FLAT, ON_WATER, 9, {.018f, .040f, .046f}, .12f, 0},
@@ -37,16 +37,17 @@ static const Kind KINDS[NKIND] = {
   /* pavers  */ {FLAT, ON_HARD, 6, {.255f, .175f, .140f}, .88f, .8f},
   /* ballast */ {FLAT, ON_SAND, 10, {.165f, .150f, .135f}, .97f, 1},
 };
-static const double SIDE_M = 400; static const int SIDE_CM = 40000, SEA_CM = 45; // (SEA_CM: water this low is the sea's own surface, not drawn again)
-enum { P_SOFT, P_HARD, P_BUILT, P_SEA, NPART }; // (a square's triangles, in this order)
+static const double SIDE_M = 400; static const int SIDE_CM = 40000, SEA_CM = 45; // (SEA_CM: ground this low is the sea, in a bake with no water of its own)
+enum { P_SOFT, P_HARD, P_BUILT, P_SEA, NPART }; // (a square's triangles, in this order; the last its water, drawn with the sea: waters.h)
 enum Err { OK, SHORT, BAD_POINTS, BAD_TRIANGLES, BAD_KIND, BAD_LINES };
 struct Head {
-  u32 mark, bytes, stand; i32 a, c, far, nv, nt, wide, y0, lo, hi, part[NPART + 1], nc, nlist, snv, sni, swide, wet; // (stand: the bytes a mind that draws nothing needs; heights in cm; wet: which of its 4 x 4 cells of 100 m have some of the sea in them, a bit each)
+  u32 mark, bytes, stand; i32 a, c, far, nv, nt, wide, y0, lo, hi, part[NPART + 1], nc, nlist, snv, sni, swide; // (stand: the bytes a mind that draws nothing needs; heights in cm)
   u32 pos, ix, start, list, tops, nrm, spos, six; // (where each lies, from the block's start)
+  u32 uid; // (given as it is put in: no two the same, though one may lie where another did)
 };
 static const u32 MARK = 0x31515357;
 struct V { u16 x, y, z, k; };
-struct SV { float x, y, z; i8 n[4]; };
+struct SV { float x, y, z; i8 n[4]; }; // (n: x and z which way this edge of the strip faces, * 50 (a corner's further), y half its width in cm, its kind)
 
 // ---- a packed square opened. o: the block (the arena's); 0: err says why
 struct Raw { V* v; u32* i; u32 nv, ni; i32 yb; };
@@ -66,9 +67,9 @@ static void strip(Strips& S, const double* P, int n, double wl, double wr, doubl
     const double x = P[j * 3], z = P[j * 3 + 2]; double ax = 0, az = 0, bx = 0, bz = 0;
     if (j) { ax = x - P[j * 3 - 3]; az = z - P[j * 3 - 1]; const double l = hyp2(ax, az); if (l > 0) { ax /= l; az /= l; } } if (j < n - 1) { bx = P[j * 3 + 3] - x; bz = P[j * 3 + 5] - z; const double l = hyp2(bx, bz); if (l > 0) { bx /= l; bz /= l; } }
     if (!j) { ax = bx; az = bz; } if (j == n - 1) { bx = ax; bz = az; }
-    double mx = -(az + bz), mz = ax + bx; const double q = hyp2(mx, mz); if (q > 0) { mx /= q; mz /= q; } const double c = hi(.4, mx * -az + mz * ax), y = P[j * 3 + 1] + lift; const i8 k = (i8)kind;
-    S.v.push({(float)(x + mx * wl / c), (float)y, (float)(z + mz * wl / c), {0, 127, 0, k}}); S.v.push({(float)(x - mx * wr / c), (float)y, (float)(z - mz * wr / c), {0, 127, 0, k}});
-    if (j) { const u32 e = at + j * 2, t[6] = {e - 2, e - 1, e, e - 1, e + 1, e}; for (u32 w : t) S.i.push(w); }
+    double mx = -(az + bz), mz = ax + bx; const double q = hyp2(mx, mz); if (q > 0) { mx /= q; mz /= q; } const double c = hi(.4, mx * -az + mz * ax), y = P[j * 3 + 1] + lift; const i8 k = (i8)kind, ox = (i8)jround(mx * 50 / c), oz = (i8)jround(mz * 50 / c), hw = (i8)clampd(jround((wl + wr) / 2), 1, 127);
+    S.v.push({(float)(x + mx * wl / c), (float)y, (float)(z + mz * wl / c), {ox, hw, oz, k}}); S.v.push({(float)(x - mx * wr / c), (float)y, (float)(z - mz * wr / c), {(i8)-ox, hw, (i8)-oz, k}});
+    if (j) { const u32 e = at + j * 2, t[6] = {e - 2, e, e - 1, e - 1, e, e + 1}; for (u32 w : t) S.i.push(w); }
   }
 }
 static bool lay(const u8* kb, u32 kn, const u8* lb, u32 ln, const Raw& A, i32 y0, Strips& S) {
@@ -90,7 +91,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
   V* v = anew<V>(rv + 1); u32* ix = anew<u32>(nt * 3 + 3); { u32 at = 0, t = 0; for (const Raw& r : M) { for (u32 k = 0; k < r.nv; k++) { v[at + k] = r.v[k]; v[at + k].y = (u16)(r.v[k].y + (r.yb - y0)); } for (u32 k = 0; k < r.ni; k++) ix[t++] = r.i[k] + at; at += r.nv; } }
   // the triangles in the order they are drawn
   u8* pt = anew<u8>(nt + 1); i32 part[NPART + 1] = {}; auto sea = [&](const V& p) { return p.y + y0 <= SEA_CM; };
-  for (u32 t = 0; t < nt; t++) { const V &A = v[ix[t * 3]], &B = v[ix[t * 3 + 1]], &C = v[ix[t * 3 + 2]]; const int k = A.k; const bool low = (k == WATER || (k == GROUND && lowSea)) && sea(A) && sea(B) && sea(C); pt[t] = low ? P_SEA : k == GROUND ? P_SOFT : (KINDS[k].flags & FLAT) || k == KERB ? P_HARD : P_BUILT; part[pt[t] + 1]++; }
+  for (u32 t = 0; t < nt; t++) { const V &A = v[ix[t * 3]], &B = v[ix[t * 3 + 1]], &C = v[ix[t * 3 + 2]]; const int k = A.k; const bool water = k == WATER || (k == GROUND && lowSea && sea(A) && sea(B) && sea(C)); pt[t] = water ? P_SEA : k == GROUND ? P_SOFT : (KINDS[k].flags & FLAT) || k == KERB ? P_HARD : P_BUILT; part[pt[t] + 1]++; }
   for (int k = 0; k < NPART; k++) part[k + 1] += part[k]; u32* id = anew<u32>(nt * 3 + 3); { i32 at[NPART]; memcpy(at, part, sizeof at); for (u32 t = 0; t < nt; t++) { u32* d = id + 3 * at[pt[t]]++; for (int k = 0; k < 3; k++) d[k] = ix[t * 3 + k]; } }
   // normals: one a corner on the sheet, one a corner and a side at a structure's edges
   float* fn = anew<float>(nt * 3 + 3); u32* cs = azero<u32>(rv + 2); for (u32 t = 0; t < nt; t++) { const V &A = v[id[t * 3]], &B = v[id[t * 3 + 1]], &C = v[id[t * 3 + 2]]; const float ex = (float)B.x - A.x, ey = (float)B.y - A.y, ez = (float)B.z - A.z, fx = (float)C.x - A.x, fy = (float)C.y - A.y, fz = (float)C.z - A.z; fn[t * 3] = ey * fz - ez * fy; fn[t * 3 + 1] = ez * fx - ex * fz; fn[t * 3 + 2] = ex * fy - ey * fx; for (int k = 0; k < 3; k++) cs[id[t * 3 + k] + 1]++; }
@@ -120,7 +121,6 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
   Strips S; if (!far && !lay(g[1], gn[1], g[2], gn[2], M[0], y0, S)) { err = BAD_LINES; return 0; }
   // the block
   Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nv = nv; h.nt = nt; h.wide = nv > 65535; h.y0 = y0; memcpy(h.part, part, sizeof part); h.nc = nc; h.nlist = total; h.snv = S.v.n; h.sni = S.i.n; h.swide = S.v.n > 65535; h.lo = 1 << 30; h.hi = -(1 << 30); for (u32 k = 0; k < nv; k++) { const i32 y = pv.p[k].y + y0; if (y < h.lo) h.lo = y; if (y > h.hi) h.hi = y; } if (!nv) h.lo = h.hi = 0;
-  for (int t = part[P_SEA]; t < part[P_SEA + 1]; t++) { int i0 = 3, i1 = 0, j0 = 3, j1 = 0; for (int k = 0; k < 3; k++) { const V& p = pv.p[id[t * 3 + k]]; const int i = p.x / 10000 < 3 ? p.x / 10000 : 3, j = p.z / 10000 < 3 ? p.z / 10000 : 3; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; } for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) h.wet |= 1 << (j * 4 + i); }
   u32 at = (sizeof(Head) + 15) & ~15u; auto room = [&](u32 z) { const u32 p = at; at = (at + z + 15) & ~15u; return p; }; const u32 iw = h.wide ? 4 : 2, sw = h.swide ? 4 : 2;
   h.pos = room(nv * 8); h.ix = room(nt * 3 * iw); h.start = room((nc * nc + 1) * 4); h.list = room(total * 4); h.tops = room(nc * nc * 2); h.stand = at; h.nrm = room(nv * 4); h.spos = room(S.v.n * sizeof(SV)); h.six = room(S.i.n * sw); h.bytes = at;
   u8* out = anew<u8>(at); memcpy(out, &h, sizeof h); memcpy(out + h.pos, pv.p, nv * 8); memcpy(out + h.start, st, (nc * nc + 1) * 4); memcpy(out + h.list, li, total * 4); memcpy(out + h.tops, top, nc * nc * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
@@ -132,17 +132,17 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
 struct Slot { Head *n, *f; u8 is, shown, asked, lost; }; // (near, far; is: 1 the index has it; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near on their way, or broken)
 struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in)
-static Map MAP;
+// (one the module keeps itself; a World's module, in the same memory as the session's, reads that one's: share)
+static Map OWN; static Map* AT;
+#define MAP (*(squares::AT ? squares::AT : &squares::OWN))
 static inline Slot* slot(double a, double c) { const double i = a - MAP.a0, j = c - MAP.c0; return i >= 0 && j >= 0 && i < MAP.na && j < MAP.nc ? MAP.s + (int)j * MAP.na + (int)i : 0; }
 static inline Slot* slotAt(double x, double z) { return MAP.on ? slot(fl(x / SIDE_M), fl(z / SIDE_M)) : 0; }
-static void forget() { for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); } hfree(MAP.s); const i32 v = MAP.ver; MAP = {}; MAP.ver = v + 1; }
+static void forget() { if (AT) { AT = 0; return; } for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); } hfree(MAP.s); const i32 v = MAP.ver; MAP = {}; MAP.ver = v + 1; }
 static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16)}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += MAP.s[k].is = is[k] != 0; }
-static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) hfree(p); p = h; MAP.seen++; return true; }
+static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) hfree(p); p = h; h->uid = (u32)++MAP.seen; return true; }
 static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { Head*& p = far ? s->f : s->n; if (p) MAP.seen++; hfree(p); p = 0; } }
 // drawn: the old ground there is not
 static inline bool shown(double x, double z) { const Slot* s = slotAt(x, z); return s && s->shown; }
-// drawn, and none of the sea in the 100 m about here
-static inline bool dry(double x, double z) { const Slot* s = slotAt(x, z); if (!s || !s->shown) return false; const Head* h = s->shown == 2 && s->n ? s->n : s->f ? s->f : s->n; return h && !(h->wet >> ((int)((z - h->c * SIDE_M) / 100) * 4 + (int)((x - h->a * SIDE_M) / 100)) & 1); }
 static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }

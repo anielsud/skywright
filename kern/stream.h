@@ -13,7 +13,7 @@ struct AskFor { i32 k; u8 lv; double t; }; // (in the order asked: the first of 
 struct Due { double d; i32 k, lv; };
 static const int WIN_N = 22, WIN_U = 16, FSTEPS = 12, FINE_N = 88, FINE_U = FINE_N * FINE_N / 32; static const double FINE_M = 100; static const double FADE_S = 2;
 struct Stream {
-  double S; i32 i0, j0, n; Reach r; Patch* p; u8* mask; u32 bits[WIN_U]; i32 wx, wz, ver, dirty, left; u32 fine[FINE_U], sea[FINE_U]; i32 fx, fz, fv, fs; // (ver: the mask's changes; dirty: something to look at though the camera is still; left: pieces held)
+  double S; i32 i0, j0, n; Reach r; Patch* p; u8* mask; u32 bits[WIN_U]; i32 wx, wz, ver, dirty, left; u32 fine[FINE_U]; i32 fx, fz, fv, fs; // (ver: the mask's changes; dirty: something to look at though the camera is still; left: pieces held)
   double x, z, vx, vz, vt, px, pz, sx, sz, sex, sez, dx, dz, ft; Row<i32> out, fading; Row<AskFor> q;
   int at(int i, int j) const { i -= i0; j -= j0; return i >= 0 && j >= 0 && i < n && j < n ? j * n + i : -1; }
   double cx(int k) const { return (i0 + k % n + 0.5) * S; }
@@ -64,12 +64,12 @@ struct Stream {
   // the ground covered by drawn pieces: a byte a piece, and a window of bits round the camera for the shaders
   void bit(int k, bool on) { const int i = i0 + k % n - wx, j = j0 + k / n - wz; if (i < 0 || j < 0 || i >= WIN_N || j >= WIN_N) return; const int b = j * WIN_N + i; if (on) bits[b >> 5] |= 1u << (b & 31); else bits[b >> 5] &= ~(1u << (b & 31)); }
   // where there is new ground (squares.h: 400 m squares beside pieces of 500), a window of cells of 100 m: fine, the old ground covered by a piece or a square
-  // drawn; sea, the sea hidden there too (a square leaves it be where its own ground is the sea). True: changed
-  bool squared() const { return squares::MAP.on > 0; }
+  // drawn, its water with it. True: changed
+  bool squared() const { return MAP.on > 0; }
   bool pieceAt(double X, double Z) const { const int i = (int)fl(X / S) - i0, j = (int)fl(Z / S) - j0; return i >= 0 && j >= 0 && i < n && j < n && mask[j * n + i]; }
   bool fineWindow() {
-    const int q = (int)jround(S / FINE_M), a = (int)jround(x / S) * q - FINE_N / 2, b = (int)jround(z / S) * q - FINE_N / 2; if (fs != squares::MAP.ver) { fs = squares::MAP.ver; ver++; } if (a == fx && b == fz && fv == ver) return false; fx = a; fz = b; fv = ver;
-    memset(fine, 0, sizeof fine); memset(sea, 0, sizeof sea); for (int j = 0; j < FINE_N; j++) for (int i = 0; i < FINE_N; i++) { const double X = (fx + i + .5) * FINE_M, Z = (fz + j + .5) * FINE_M; const int k = j * FINE_N + i; const u32 m = 1u << (k & 31); const bool p_ = pieceAt(X, Z); if (p_ || squares::shown(X, Z)) fine[k >> 5] |= m; if (p_ || squares::dry(X, Z)) sea[k >> 5] |= m; } return true;
+    const int q = (int)jround(S / FINE_M), a = (int)jround(x / S) * q - FINE_N / 2, b = (int)jround(z / S) * q - FINE_N / 2; if (fs != MAP.ver) { fs = MAP.ver; ver++; } if (a == fx && b == fz && fv == ver) return false; fx = a; fz = b; fv = ver;
+    memset(fine, 0, sizeof fine); for (int j = 0; j < FINE_N; j++) for (int i = 0; i < FINE_N; i++) { const double X = (fx + i + .5) * FINE_M, Z = (fz + j + .5) * FINE_M; const int k = j * FINE_N + i; if (pieceAt(X, Z) || squares::shown(X, Z)) fine[k >> 5] |= 1u << (k & 31); } return true;
   }
   bool window() { const int a = (int)fl(x / S) - WIN_N / 2, b = (int)fl(z / S) - WIN_N / 2; if (a == wx && b == wz) return false; wx = a; wz = b; memset(bits, 0, sizeof bits); for (int k = 0; k < n * n; k++) if (mask[k]) bit(k, true); return true; }
   void mark(int k, bool on) { if (p[k].drawn == on) return; window(); p[k].drawn = on; mask[k] = on ? 255 : 0; bit(k, on); ver++; }

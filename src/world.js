@@ -24,6 +24,7 @@ import { MapTiles } from './maptiles.js';
 import { terrainDetailUniforms } from './terrainTex.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
+import { Squares } from './squares.js';
 import { tileK, shoreK, paintDone } from './paintK.js';
 import { SpaceView } from './space.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
@@ -192,15 +193,16 @@ export class World {
     this.real = this.loc.real ? realData(this.loc) : null;
     if (this.loc.real && !this.real) throw new Error('location data not loaded');
     this.startAt = opts.layoutAt || null; this.startHeli = !!opts.heli; // (where the flight starts, about: what's built at load first, the rest after (realCity.js buildTall))
+    this.squares = Squares.of(this, this.real?.squares); // (the new ground's squares, squares.js: where there is one, none of the old layout, ground or roads)
     this.layout = this.real?.layout?.index?.chunks?.length ? new Layout(this, this.real.layout.index, this.real.layout.dir) : null; // the baked road layout (#294): its chunks stream in about the camera
     if (this.loc.city) this.infieldTint = new THREE.Color().setRGB(0.36, 0.43, 0.24, THREE.LinearSRGBColorSpace); /* (sRGB numbers kept as they are, as infieldTint's: mown grass. airportGround.js infieldTint averages the ground round the field, which in a city is roofs and streets) */
-    if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
+    if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp, this.squares, this.real.hi); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
     this.landUniforms(); // no bake on real places: rivers/lakes off (and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
     this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
     this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0; this.night = false;
     this.windBase = new THREE.Vector3(); this.gust = new THREE.Vector3(); this.gustT = new THREE.Vector3();
@@ -581,6 +583,7 @@ export class World {
   // Roads: inside a road's footprint the ground is the road's own profile (the grid is too coarse to hold an 8 m
   // road exactly), and just beside it the embankment/cutting down to the grid (roads.js draws both the same way).
   sampleGrid(x, z) {
+    if (this.squares?.here(x, z)) { const y = this.squares.height(x, z); if (y === y) return y; }
     if (this.layout?.on) { const y = this.layout.heightAt(x, z); if (y === y) return y; } // (a baked layout chunk: its surface)
     return this.sampleToday(x, z);
   }
@@ -658,7 +661,7 @@ export class World {
     let i0 = Math.round(cp.x / DS) - D / 2, j0 = Math.round(cp.z / DS) - D / 2;
     if (this.detail.visible && this.detailAt && Math.abs(i0 - this.detailAt[0]) < D / 6 && Math.abs(j0 - this.detailAt[1]) < D / 6) return;
     // inside the patch (it moves in bigger steps): wait for it to catch up
-    const pr = this.terrainMat.userData.U.skipRect.value, x0 = i0 * DS, z0 = j0 * DS;
+    const pr = this.terrainMat.userData.U.skipRect.value, x0 = i0 * DS, z0 = j0 * DS; if (this.squares?.covers(x0, z0, x0 + ext, z0 + ext)) return hide(); /* (all of it new ground) */
     if (x0 < pr.x || z0 < pr.y || x0 + ext > pr.z || z0 + ext > pr.w) return hide();
     this.detailAt = [i0, j0];
     const n = D + 1, P = this.detail.geometry.attributes.position.array, N = this.detail.geometry.attributes.normal.array;
@@ -1126,8 +1129,10 @@ export class World {
   // cross, a courtyard) is a few boxes that hug its walls (e.parts, setback.js footBoxes): one each, all with the same
   // entry e (its damage, destruction.js, is the building's; a car is never pushed out of one into another, aircraft.js).
   // the tunnels' walls near (x, z), as wallBoxes gives buildings (what's down in a tunnel collides with these instead)
+  // down in a tunnel: under the ground and what is built on it (the new ground knows its tunnels; a road up on piers is none)
+  under(x, y, z) { return this.squares?.here(x, z) ? !!this.squares.E.squareTunnel(x, z, y) : y < this.maxGround(x, z) - 3; }
   tunnelWalls(x, z, r, out = []) {
-    out.length = 0; const R = r + 12;
+    out.length = 0; if (this.squares?.here(x, z)) return out; /* (its walls are its faces: kern/world.h squareHit) */ const R = r + 12;
     for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) for (const b of this.tunnelCells?.get(i + ',' + j) || []) if ((b.x - x) ** 2 + (b.z - z) ** 2 < (R + b.hl) ** 2) out.push(b);
     return out;
   }
@@ -1252,6 +1257,7 @@ export class World {
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
     this.marina?.update(cp);
     // the tunnels' tubes near the camera, for the ground to leave out (TUBES, shaders.js): re-picked every 25 m
+    if (this.squares && this.tubeSegs && !this.tubeCut) { this.tubeCut = true; this.tubeSegs = this.tubeSegs.filter((t) => !this.squares.here((t[0] + t[3]) / 2, (t[2] + t[5]) / 2)); }
     if (this.tubeSegs && (!this.tubeAt || Math.hypot(cp.x - this.tubeAt.x, cp.z - this.tubeAt.z) > 25)) {
       this.tubeAt = { x: cp.x, z: cp.z };
       const near = this.tubeSegs.map((t) => [Math.hypot((t[0] + t[3]) / 2 - cp.x, (t[2] + t[5]) / 2 - cp.z), t]).filter((e) => e[0] < 250).sort((p, q) => p[0] - q[0]).slice(0, 24);
@@ -1327,7 +1333,7 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.waterU?.fineTex.value.dispose(); this.clouds?.let(); this.thermals = [];

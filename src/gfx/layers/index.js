@@ -38,6 +38,7 @@ import './space.js'; // (#642 world rest: world.space.sheet, the sea of cloud fr
 import './sites.js'; // (#642 world rest: stuntPark, waterPark, evelJump, world.pad.group, world.marina.group, world.helipads.group, world.towns.landmarks)
 import './signs.js'; // (#642 Medium content: world.towns.signs, the city's shop signs, billboards and street signs above Low)
 import './roads.js'; // (#642 world rest: world.roadGroup.ribbons, the road tiles' tarmac, shoulders, pavements, kerbs and paths)
+import './squares.js'; // (the new ground's squares: world.squares, New York's measured ground, roads, walls and decks)
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)
 import './towns.js'; // (#642 towns: world.towns.chunks, world.towns.rails, world.towns.river: the towns' buildings outside a city, the railways, the canyon's river)
 import './tiles.js'; // (#642 P1: world.tiles.group, the streamed terrain tiles)

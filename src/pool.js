@@ -100,7 +100,7 @@ class Pool {
 const tileData = (t) => ({ i: t.i, j: t.j, x0: t.x0, z0: t.z0, st: t.st, segs: t.segs, n: t.n, H: t.H });
 export function groundMessage(world) {
   const LY = world.layout, TL = world.tiles;
-  return { k: 'ground', type: 'ground', data: world.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [], T: TL?.size || 0, tiles: TL ? [...TL.tiles.values()].map(tileData) : [] };
+  return { k: 'ground', type: 'ground', data: world.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [], T: TL?.size || 0, tiles: TL ? [...TL.tiles.values()].map(tileData) : [], squares: world.squares?.message() || null };
 }
 
 let P; // (undefined: not made yet; null: no Worker here (Node))

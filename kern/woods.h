@@ -51,7 +51,7 @@ static __attribute__((noinline)) double offCore(double x, double z) {
 }
 static double heightAt(double x, double z) {
 #ifdef IN_GAME
-  double q; int kind; if (squares::MAP.on && squares::land(x, z, q, kind)) return q; Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(G, x, z);
+  double q; int kind; if (MAP.on && squares::land(x, z, q, kind)) return q; Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(G, x, z);
 #else
   double h = sampleGrid(G, x, z);
 #endif

@@ -45,7 +45,7 @@ struct Wreck {
   Row<House*> H; Row<i32> falling; Bits chunk, shard; Heap heap[HEAPS]; i32 capH; Mark mark[MARKS]; Hollow hollow[MARKS]; Blaze fire[FIRES]; Later later[LATER]; Top top[TOPS]; Note note[NOTES];
   float D[SLOTS * DROW]; i32 owner[SLOTS]; u8 spare[SLOTS]; float* look; Out out[RECS]; float hrec[MARKS * 20];
 
-  static double ground(double x, double z) { double h; int k; return squares::MAP.on && squares::land(x, z, h, k) ? h : todayAt(x, z); }
+  static double ground(double x, double z) { double h; int k; return MAP.on && squares::land(x, z, h, k) ? h : todayAt(x, z); }
   static double sea() { return W.water == W.water ? W.water : -1e9; }
   static double root3(double x) { x = lo(x, 4096); if (x <= 0) return 0; double r = 16; for (int k = 0; k < 40; k++) { const double q = r - (r - x / (r * r)) / 3; if (q >= r) break; r = q; } return r; } // (up to 16: no hole is bigger)
   static V3 unitOr(V3 v, V3 e) { const double l = len(v); return l > 1e-9 ? v * (1 / l) : e; }

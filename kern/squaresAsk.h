@@ -21,3 +21,6 @@ EX(squareTunnel) int squareTunnel(double x, double z, double y) { return squares
 // the land's height (NaN: no square in here), and the old name of its kind (-1)
 EX(squareLand) double squareLand(double x, double z) { double h; int k; return squares::land(x, z, h, k) ? h : NONE_H; }
 EX(squareKind) int squareKind(double x, double z) { double h; int k; return squares::land(x, z, h, k) ? k : -1; }
+EX(squareMap) squares::Map* squareMap() { return &MAP; }
+// another module's squares read as this one's own (it is in the same memory); 0: its own again
+EX(squareShare) void squareShare(squares::Map* m) { squares::forget(); squares::AT = m; }

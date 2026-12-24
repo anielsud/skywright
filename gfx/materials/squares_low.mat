@@ -1,0 +1,152 @@
+// squares_low.mat: the new ground's squares (kern/sheets.h, src/gfx/layers/squares.js): ground, roads, pavements, walls, decks, tunnels and what is
+// painted on them, all of a square in one draw. What a kind of surface looks like is not here: it is a column of the `kinds` texture, filled from
+// kern/squares.h KINDS (a new kind needs a line there and nothing here).
+//
+// Outputs: squares_low (the mesh; Low, Medium, High), squares_pave (SQ_PAVE: Ultra's lots, as terrain_low_rot_pave has them), squares_strip
+// (SQ_STRIP: the kerbs and the painted lines, strips laid on the road, near only). Each with its shadow twin (_sh).
+//
+// VERTEX ATTRIBUTES
+//   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th unused): the drawable's matrix makes metres. Strips: FLOAT3, cm
+//   custom0  -> CUSTOM0    BYTE4, not normalised. The mesh: the normal * 127, the kind. Strips: x, z which way this edge faces * 50 (longer at a
+//                          corner's mitre), y half the strip's width in cm, the kind
+// kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much of the tarmac's grain shows, g 1: bare land, coloured
+//   from the air photograph, b lit from within (a tunnel's inside: 0.35, its lamps: 3), a what a strip fades to with distance (the kind under it)
+//
+// All light is per vertex (light_vertex.glsl, as road_low_vl has it). Reads per pixel: the grain, the photograph and, for the land, the city's
+// cover (squares_low) or the paving's array too (squares_pave); a strip only the grain.
+// variables: vFogA (fog T, lit from within), vFogB (fog I, grain's u), vLa (light times colour, grain), vLs (light added, how much photograph),
+//   vCol (colour, grain's v)
+//
+// PARAMETERS  far float4: the hard surfaces fade to the photograph from x m on, over 1 / y m; the strips to what is under them from z m on, over 1 / w
+//   lamp float: the street lamps' light (0 by day)
+
+material {
+    name : squares_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0 ],
+    variables : [
+        { name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vLa, precision : high }, { name : vLs, precision : high }, { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : far, precision : high },
+        { type : float, name : lamp, precision : high },
+        { type : float3, name : coverR, precision : high },
+        { type : sampler2d, name : kinds, format : float, precision : high },
+        { type : sampler2d, name : tDet, format : float, precision : high },
+        { type : sampler2d, name : coverTex, format : float, precision : high },
+        ${SQ_PARAMS}
+        ${GROUND_PARAMS},
+        ${SG_GLOBALS_PARAM}
+    ],
+    ${SH_HDR}
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+#include "include/light_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 c0 = getCustom0();
+        int kind = int(c0.w + 0.5);
+        vec4 look = texelFetch(materialParams_kinds, ivec2(kind, 0), 0), way = texelFetch(materialParams_kinds, ivec2(kind, 1), 0);
+        highp float dist = length(getWorldCameraPosition() - material.worldPosition.xyz);
+#if SQ_STRIP
+        /* (never thinner than most of a pixel: a line thinner than that is widened to it, and as much fainter) */
+        highp float px = dist * 1.4 / (abs(getClipFromViewMatrix()[1][1]) * getResolution().y), hw = c0.y * 0.01, wide = max(hw, 0.5 * px);
+        material.worldPosition.xz += c0.xz * 0.02 * (wide - hw);
+        vec3 under = texelFetch(materialParams_kinds, ivec2(int(way.a + 0.5), 0), 0).rgb;
+        look.rgb = mix(under, look.rgb, (hw / wide) * (1.0 - clamp((dist - materialParams.far.z) * materialParams.far.w, 0.0, 1.0)));
+        highp vec3 n = vec3(0.0, 1.0, 0.0);
+        float photo = 0.0;
+#else
+        highp vec3 n = normalize(c0.xyz);
+        float photo = max(way.g, clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y));
+#endif
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI, la, ls;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls);
+        /* (in a tunnel none of the day's light: its own) */
+        float in_ = step(0.01, way.b); la *= 1.0 - in_; ls *= 1.0 - in_;
+        /* (the lamps' pools, evened out: what street_low paints one by one) */
+        float glow = way.b + (1.0 - in_) * (1.0 - way.g) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
+        vec3 a = abs(n);
+        highp vec2 uv = a.y > 0.6 ? wpU.xz : vec2(a.x > a.z ? wpU.z : wpU.x, wpU.y);
+        material.vFogA = vec4(fogT, glow);
+        material.vFogB = vec4(fogI, uv.x);
+        material.vLa = vec4(la, way.r);
+        material.vLs = vec4(ls, photo);
+        material.vCol = vec4(look.rgb, uv.y);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#define GROUND_NO_RB 1
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
+#include "include/ground_real.glsl"
+
+#if !SQ_STRIP
+    float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
+    /* the open land of a city: paved where the land cover says so and the photograph isn't green (terrain_low.mat cityPaved, cityPave) */
+    float bareAt(highp vec2 p) {
+        highp vec2 u = (p - materialParams.coverR.xy) * materialParams.coverR.z;
+        float bare = 1.0 - smoothstep(0.0012, 0.0028, texture(materialParams_coverTex, u).r);
+        return u.x <= 0.0 || u.y <= 0.0 || u.x >= 1.0 || u.y >= 1.0 ? 0.0 : bare;
+    }
+#if SQ_PAVE
+    /* (terrain_low.mat lotGround, laid square to the map) */
+    vec3 land(highp vec2 p, vec3 raw, vec3 c, float dist) {
+        highp vec2 cell = floor(p * vec2(0.03125, 0.04166667));
+        float h = tvh(mod(cell, 61.0)), h2 = fract(h * 57.31);
+        vec4 P = texture(materialParams_paveA, vec3(p * 0.08333333, floor(4.0 * h * h)));
+        P.a = 0.5 * (P.a + texture(materialParams_paveA, vec3(p.yx * 0.0231, 3.0)).a);
+        float bare = bareAt(p);
+        float veg = smoothstep(0.36, 0.4, raw.g / max(raw.r + raw.g + raw.b, 0.03)), l = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+        vec3 pave = P.rgb * materialParams.satWB.rgb * ((0.9 + 0.2 * h2) * (0.82 + 0.36 * smoothstep(0.02, 0.4, l)));
+        vec3 park = mix(vec3(0.105, 0.085, 0.058), vec3(0.062, 0.092, 0.03), smoothstep(0.28, 0.5, P.a)) * materialParams.satWB.rgb;
+        c = mix(c, park, 0.75 * (1.0 - bare)); c *= 0.4 + 1.2 * P.a;
+        return mix(c, pave, bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist)));
+    }
+#else
+    vec3 land(highp vec2 p, vec3 raw, vec3 c, float dist) {
+        float gc = raw.g / max(raw.r + raw.g + raw.b, 0.03), veg = smoothstep(0.36, 0.39, gc);
+        vec3 pave = vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(p / 3.0)));
+        return mix(c, pave, bareAt(p) * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist)));
+    }
+#endif
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float det = 0.55 + 0.9 * dot(texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w) / 3.0).rgb, vec3(0.333));
+        vec3 diffuse = variable_vCol.rgb * mix(1.0, det, variable_vLa.w);
+#if !SQ_STRIP
+        highp vec3 wp = getUserWorldPosition();
+        vec3 raw = texture(materialParams_satHi, clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0)).rgb;
+        vec3 c = land(wp.xz, raw, realGround(raw, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), length(getWorldCameraPosition() - getWorldPosition()));
+        diffuse = mix(diffuse, c, variable_vLs.w);
+#endif
+        vec3 em = diffuse * vec3(1.0, 0.86, 0.66) * variable_vFogA.w, lit = diffuse * variable_vLa.rgb + variable_vLs.rgb + em;
+#if SG_SHADOW
+        SG_FINISH_E(lit, em, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
+    }
+}

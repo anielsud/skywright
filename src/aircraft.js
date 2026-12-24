@@ -100,7 +100,7 @@ export class Aircraft {
   // a car's: the buildings it could meet in the next dtFrame; down in a tunnel, under them, the tunnel's walls instead (#228)
   wallsNear(dtFrame, env) {
     if (this.isCar && !this.dead) {
-      const R = this.radius + this.v.length() * dtFrame + 2, under = this.x.y < env.maxGround(this.x.x, this.x.z) - 3;
+      const R = this.radius + this.v.length() * dtFrame + 2, under = env.under ? env.under(this.x.x, this.x.y, this.x.z) : this.x.y < env.maxGround(this.x.x, this.x.z) - 3;
       this.walls = under ? (env.tunnelWalls ? env.tunnelWalls(this.x.x, this.x.z, R, this.walls || []) : null) : env.walls ? env.walls(this.x.x, this.x.z, R, this.walls || []) : null;
     }
   }

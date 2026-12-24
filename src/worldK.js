@@ -70,6 +70,6 @@ function start(at) {
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }
 }
-function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at))); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
+function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at))); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } w.squares?.into(k.E); return k; }
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
 export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) });

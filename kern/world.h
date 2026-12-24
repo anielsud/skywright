@@ -138,7 +138,7 @@ static Chunk* chunkOf(double x, double z) { // (none where the new ground is: sq
 static double todayAt(double x, double z) { double h = sampleToday(G, x, z); return h == h ? h : m_outside(x, z); }
 // the baked surface here, the new ground's or a layout chunk's: its height, its kind (layout/format.js KIND). False: neither
 static bool laidAt(double x, double z, double& h, int& kind) { if (squares::here(x, z)) return squares::land(x, z, h, kind); Chunk* C = chunkOf(x, z); if (!C || !physAt(*C, x, z, h)) return false; kind = C->tk ? C->tk[C->lq] : -1; return true; }
-static double gridAt(double x, double z) { double q; int k; if (squares::MAP.on && squares::land(x, z, q, k)) return q; Chunk* C = chunkOf(x, z); double h; return C && physAt(*C, x, z, h) ? h : todayAt(x, z); }
+static double gridAt(double x, double z) { double q; int k; if (MAP.on && squares::land(x, z, q, k)) return q; Chunk* C = chunkOf(x, z); double h; return C && physAt(*C, x, z, h) ? h : todayAt(x, z); }
 // a deck (a bridge, where they cross the highest not over y + 2) or a tunnel's floor (for what is down in it): RoadSurface.q's decks
 static bool deckAt(double x, double z, double y) {
   if (squares::in(x, z)) return false; // (the new ground has its own)
@@ -199,7 +199,7 @@ static At squareAt(const squares::Face& f, double x, double z) {
 // World.groundAt. y: the height of what asks (a deck is the ground for anything not well below it)
 static At groundAt(double x, double z, double y) {
   At o = {0, UP, T_RUNWAY, 0, 0}; if (padAt(x, z, y, o)) return o; o.type = T_RUNWAY; Roads* R = G.rs;
-  if (squares::Face f; squares::MAP.on && squares::at(x, z, y, f)) return squareAt(f, x, z);
+  if (squares::Face f; MAP.on && squares::at(x, z, y, f)) return squareAt(f, x, z);
   if (deckAt(x, z, y)) { o.h = R->y; o.n = unit({-R->gx, 1, -R->gz}); return o; }
   double h; Chunk* C = chunkOf(x, z);
   if (C && physAt(*C, x, z, h)) {
@@ -220,14 +220,14 @@ static At groundAt(double x, double z, double y) {
 }
 // the highest anything stands at (x, z), and a margin round the airport's buildings: contacts are skipped well above it
 static double maxGround(double x, double z) {
-  double m = hi(gridAt(x, z), W.water); if (squares::MAP.on) m = hi(m, squares::top(x, z)); if (deckAt(x, z, INF)) m = hi(m, G.rs->y); if (padNear(x, z)) m = hi(m, W.pad.deckY);
+  double m = hi(gridAt(x, z), W.water); if (MAP.on) m = hi(m, squares::top(x, z)); if (deckAt(x, z, INF)) m = hi(m, G.rs->y); if (padNear(x, z)) m = hi(m, W.pad.deckY);
   for (int k = 0; k < W.nsh; k++) { const Shape& S = *W.sh[k]; if (!S.n) continue; double i = fl((x - S.lo[0]) / S.cell), j = fl((z - S.lo[2]) / S.cell); if (i >= 0 && j >= 0 && i < S.nx && j < S.nz) m = hi(m, S.top[(int)j * S.nx + (int)i]); }
   return m + (x > 150 && x < 420 && ab(z) < 260 ? 25 : 0);
 }
 static bool surfRay(V3 o, V3 d, double L, Hit& h) { bool any = false; for (int k = 0; k < W.nsh; k++) if (shapeRay(*W.sh[k], o, d, any ? h.t : L, h)) any = true; return any; }
 // a wall or an underside of the new ground's between a and b (a vehicle's middle and a point of its hull): how far b is behind it
 static bool squareHit(V3 a, V3 b, Hit& h) {
-  if (!squares::MAP.on) return false; const V3 e = b - a; const double L = len(e); if (L < 1e-6) return false; const V3 d = e * (1 / L); squares::Hit s; if (!squares::ray(&a.x, &d.x, L, true, s)) return false;
+  if (!MAP.on) return false; const V3 e = b - a; const double L = len(e); if (L < 1e-6) return false; const V3 d = e * (1 / L); squares::Hit s; if (!squares::ray(&a.x, &d.x, L, true, s)) return false;
   h.n = {s.n[0], s.n[1], s.n[2]}; h.t = -dot(b - (a + d * s.t), h.n); h.type = squares::KINDS[s.kind].on; return h.t > 0;
 }
 static bool surfPoint(V3 p, Hit& h) { for (int k = 0; k < W.nsh; k++) if (shapePoint(*W.sh[k], p, h)) return true; return false; }
