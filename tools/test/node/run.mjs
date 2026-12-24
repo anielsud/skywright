@@ -29,7 +29,7 @@ export const SUITES = ['autoquality', 'kern', 'gunzipkern', 'paintkern', 'pixelk
 const BUILD_MS = { nyc: 13000, lauterbrunnen: 4000, islands: 2500, canyon: 2000 }; for (const k of Object.keys(BUILD_MS)) BUILD_MS[k + ' composed'] = BUILD_MS[k]; // (world.mjs worldAt: composed)
 const modUrl = (name) => pathToFileURL(`${REPO}tools/test/${name}.js`).href;
 
-async function context() { (await import(pathToFileURL(REPO + 'src/worksK.js').href)).works.shaken = true; /* (code that holds on to a view of the vehicle works' memory fails) */ const { makePresets } = await import(pathToFileURL(REPO + 'src/design.js').href); return { presets: makePresets() }; }
+async function context() { (await import(pathToFileURL(REPO + 'src/worksK.js').href)).works.shaken = true; /* (code that holds on to a view of the vehicle works' memory fails) */ const { makePresets } = await import(pathToFileURL(REPO + 'src/design.js').href); await (await import(pathToFileURL(REPO + 'src/pictures.js').href)).picturesReady(); /* (as the game waits for them: a cabin's light reads its panels) */ return { presets: makePresets() }; }
 
 if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   await import(pathToFileURL(here + 'setup.mjs').href);
