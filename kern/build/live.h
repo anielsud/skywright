@@ -40,7 +40,7 @@ static void needles(const Panel& w, Moves* m, float* P, const double* S, double 
 static const double* REST = 0; // (every signal at rest: an engine off, standing still, level, heading north)
 static int needleShape(Vehicle& V, const Panel& w, Moves* m) {
   int nv = 0, ni = 0; for (int k = 0; k < w.items; k++) { nv += F.A[F.I[w.item + k].pos].n / 3; ni += F.A[F.I[w.item + k].ix].n; }
-  const int s = shapeNew(V, nv, ni, 1 << S_POS | 1 << S_NOR | 1 << S_COL | 1 << S_UV); Shp& o = V.S.p[s]; u16* X = (u16*)o.ix;
+  const int s = shapeNew(V, nv, ni, 1 << S_POS | 1 << S_NOR | 1 << S_COL | 1 << S_UV | 1 << S_UV1); memset((void*)V.S.p[s].a[S_UV1], 0, nv * 8); Shp& o = V.S.p[s]; u16* X = (u16*)o.ix;
   for (int k = 0, v = 0; k < w.items; k++) { const Piece& it = F.I[w.item + k]; const PieceN& n = numsOf(it); const int c = F.A[it.pos].n / 3, nx = F.A[it.ix].n; double z[3] = {n.M[8], n.M[9], n.M[10]}, l = sq(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]); if (!l) l = 1;
     for (int i = v; i < v + c; i++) for (int q = 0; q < 3; q++) ((float*)o.a[S_NOR])[i * 3 + q] = z[q] * (1 / l); memcpy((float*)o.a[S_COL] + v * 3, F.open[it.col], c * 12); memcpy((float*)o.a[S_UV] + v * 2, F.open[it.uv], c * 8);
     const u16* x = (const u16*)F.open[it.ix]; for (int i = 0; i < nx; i++) *X++ = x[i] + v; v += c; }
@@ -50,7 +50,7 @@ static int needleShape(Vehicle& V, const Panel& w, Moves* m) {
 struct Canvas { int w, h; }; static Canvas canvasOf(const Panel& w, i32* down = 0) { Canvas c = {0, 0}; for (int k = 0; k < w.screens; k++) { const Screen& s = F.V[w.screen + k]; if (s.same >= 0) continue; if (down) down[k] = c.h; c.w = c.w > s.px ? c.w : s.px; c.h += s.py; } if (down) for (int k = 0; k < w.screens; k++) if (F.V[w.screen + k].same >= 0) down[k] = down[F.V[w.screen + k].same]; return c; }
 static int screenShape(Vehicle& V, const Panel& w) {
   int nv = 0, ni = 0; for (int k = 0; k < w.screens; k++) { const bool r = F.V[w.screen + k].round; nv += r ? 30 : 4; ni += r ? 84 : 6; }
-  const int out = shapeNew(V, nv, ni, 1 << S_POS | 1 << S_NOR | 1 << S_UV); Shp& o = V.S.p[out]; u16* X = (u16*)o.ix; i32* down = anew<i32>(w.screens); const Canvas cv = canvasOf(w, down);
+  const int out = shapeNew(V, nv, ni, 1 << S_POS | 1 << S_NOR | 1 << S_UV | 1 << S_UV1); memset((void*)V.S.p[out].a[S_UV1], 0, nv * 8); Shp& o = V.S.p[out]; u16* X = (u16*)o.ix; i32* down = anew<i32>(w.screens); const Canvas cv = canvasOf(w, down);
   for (int k = 0, v = 0; k < w.screens; k++) { const Screen& s = F.V[w.screen + k]; const ScreenN& n = numsOf(s); const Screen& r = s.same >= 0 ? F.V[w.screen + s.same] : s; const int c = s.round ? 30 : 4; double N[9]; painting::normals(n.M, N);
     for (int i = 0; i < c; i++) { double x, y, a = 0, b = 0; if (s.round) { const double R = n.w / 2, t = double(i - 1) / 28 * TAU; x = i ? R * fcos(t) : 0; y = i ? R * fsin(t) : 0; a = i ? (float)((x / R + 1) / 2) : 0.5; b = i ? (float)((y / R + 1) / 2) : 0.5; } else { a = i & 1; b = i < 2; x = i & 1 ? n.w / 2 : -n.w / 2; y = i < 2 ? n.h / 2 : -n.h / 2; }
       const double p[3] = {(float)x, (float)y, (float)n.z}; double q[3], l = 0; float* P = (float*)o.a[S_POS] + (v + i) * 3; for (int g = 0; g < 3; g++) { P[g] = n.M[g] * p[0] + n.M[4 + g] * p[1] + n.M[8 + g] * p[2] + n.M[12 + g]; q[g] = N[6 + g]; l += q[g] * q[g]; } l = sq(l); if (!l) l = 1; for (int g = 0; g < 3; g++) ((float*)o.a[S_NOR])[(v + i) * 3 + g] = q[g] * (1 / l);

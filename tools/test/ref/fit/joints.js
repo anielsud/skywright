@@ -703,7 +703,7 @@ function fender(u, color) {
 
 
 export function fitRef(parts, objs, root, { seated, rivets, near, quick }) {
-  root.updateMatrixWorld(true); objs.forEach((o) => o && withLegs(o));
+  root.updateMatrixWorld(true); objs.forEach((o, i) => o && withLegs(o, parts[i].color));
   const design = { parts }, out = { doors: [], parts: objs, rootW: root.matrixWorld.clone() }, valid = (i) => i >= 0 && objs[i] && PARTS[parts[i]?.id], tSkin = 0;
   const nearBags = new Map(), nearBag = (obj) => { if (!near) return { add() {} }; if (!nearBags.has(obj)) nearBags.set(obj, new Bag()); return nearBags.get(obj); };
   if (near) { const skins = objs.flatMap((o, j) => (valid(j) && isBody(parts[j].id) ? solidMeshes(o) : [])), by = new Map(); rivets.forEach(([i, ...r]) => (by.get(i) || by.set(i, []).get(i)).push(r));

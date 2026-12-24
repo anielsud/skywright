@@ -5,9 +5,9 @@ import { PM } from '../../../../src/planeMaterials.js';
 import { V, bar, tube, ringLoft, Bag } from '../../../../src/partDetail.js';
 import { keeper } from '../../../../src/kept.js';
 import { built } from './built.js';
-export function withLegs(g) {
+export function withLegs(g, color) {
   const u = g.userData; if (u.strutLegs) strutLegs(g, u.strutLegs.kind === 'float' ? u.strutLegs : { ...u.strutLegs, paint: u.strutGroup.children[0].material }, u.strutGroup);
-  if (!u.gearLeg) return; const { opts: o, into: [leg, fixed, wheels] } = u.gearLeg; u.gearLeg = { ...u.gearLeg, anchors: (side) => gearAnchors(o, side), dims: gearDims(o) }; u.reroute = (route) => buildGearLeg(o, route, leg, fixed, wheels);
+  if (!u.gearLeg) return; const o = { ...u.gearLeg.opts, color }, [leg, fixed_, wheels] = u.gearLeg.into, fixed = fixed_ || new THREE.Group(); /* (a bogie has no fixed group) */ u.gearLeg = { ...u.gearLeg, opts: o, anchors: (side) => gearAnchors(o, side), dims: gearDims(o) }; u.reroute = (route) => buildGearLeg(o, route, leg, fixed, wheels);
 }
 
 // ---------- landing gear ----------

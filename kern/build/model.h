@@ -1,6 +1,7 @@
 // The stored parts, as the vehicle build reads them: one table of fixed records (tools/models/table.mjs makes it) over the file's packed arrays. Nothing here is ever
 // written to: a part in a vehicle is its nodes copied, its shapes the same ones. A shape is unpacked the first time it's wanted, and kept.
 #pragma once
+static bool differs(const void* a, const void* b, int n) { for (int i = 0; i < n; i++) if (((const u8*)a)[i] != ((const u8*)b)[i]) return true; return false; }
 namespace model {
 enum { K_GROUP, K_MESH, K_OBJECT, K_PANEL }; // (a node's kind)
 enum { CASTS = 1, TAKES = 2, SHOWN = 4, EULER = 8 }; // (its shadow falls, shadows fall on it; EULER: it was put on by three angles)

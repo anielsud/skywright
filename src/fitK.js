@@ -48,7 +48,7 @@ function partOf(E, p, i, o, ids, feetMats, seated, riveted, quick) {
 function meshesOf(E, p, i, o, L, same) {
   const d = PARTS[p.id], u = o.userData, skip = new Set(), moves = new Set(), wheels = new Set(), old = new Set(), pipe = new Set(), all = (s, q) => q?.traverse((m) => s.add(m));
   for (const k of ['prop', 'fan', 'flame', 'flameCore']) all(skip, u[k]); for (const v of [u, o.children[0]?.userData || {}]) for (const c of [...(v.controls || []), ...(v.slats || []), ...(v.spoilers || [])]) all(moves, c.obj);
-  all(wheels, u.wheels); all(pipe, o.children.find((c) => c.userData.route)); if (u.gearLeg) for (const g of u.gearLeg.into) for (const c of g.children) if (!c.isGroup) old.add(c); all(old, u.strutLegs && u.strutGroup);
+  all(wheels, u.wheels); all(pipe, o.children.find((c) => c.userData.route)); if (u.gearLeg) for (const g of u.gearLeg.into) if (g) for (const c of g.children) if (!c.isGroup) old.add(c); all(old, u.strutLegs && u.strutGroup);
   const body = isBody(p.id), stands = !d.gear && d.cat !== 'rotor';
   const walk = (m, shown) => {
     shown &&= m.visible; const A = m.geometry?.attributes;
@@ -83,7 +83,7 @@ export function fitK(parts, objs, root, { seated, rivets, near, quick }) {
     const a = at + 2, o = objs[log[a]], u = o?.userData;
     switch (log[at]) {
       case ROUTE: { const [, nl, nb, nf] = log.subarray(a, a + 4); let q = a + 4; const legs = Array.from({ length: nl }, () => { const l = { a: v3(q), knee: log[q + 3] ? v3(q + 4) : null, top: v3(q + 7), n: log[q + 10] ? v3(q + 11) : null }; q += 14; return l; }), pair = () => { const s = { a: v3(q), b: v3(q + 3) }; q += 6; return s; }, two = (n) => Array.from({ length: n }, pair);
-        u.gearRoute = { legs, braces: two(nb), ...(u.strutLegs ? { free: two(nf) } : {}) }; /* (tools/test/gearcheck.js) */ if (u.strutLegs) clear(u.strutGroup.children.slice()); else { for (const g of u.gearLeg.into) clear(g.children.filter((c) => !c.isGroup)); standUp(parts[log[a]], u.gearLeg); } break; }
+        u.gearRoute = { legs, braces: two(nb), ...(u.strutLegs ? { free: two(nf) } : {}) }; /* (tools/test/gearcheck.js) */ if (u.strutLegs) clear(u.strutGroup.children.slice()); else { for (const g of u.gearLeg.into) if (g) clear(g.children.filter((c) => !c.isGroup)); standUp(parts[log[a]], u.gearLeg); } break; }
       case DOORS: { const D = { gobj: o, doors: [], well: null }; for (const q of [a + 1, a + 8]) { const piv = new THREE.Object3D(); piv.position.copy(v3(q)); o.add(piv); D.doors.push({ piv, axis: v3(q + 3), sign: log[q + 6] }); } doors.set(o, D); break; }
       case PIPES: { const old = o.children.find((c) => c.userData.route), way = EXHAUST_ROUTES[log[a + 1]]; old?.removeFromParent(); if (way) { const g = new THREE.Group(); g.userData.route = way.name; o.add(g); pipes.set(o, g); } u.exhaustPaths = way ? [1, -1].map((s) => way.pts.map(([x, y, z]) => new THREE.Vector3(s * x, y, z).applyMatrix4(o.matrixWorld).toArray())) : []; /* (tools/test/meshcheck.js) */ break; }
       case AXLE: { const obj = new THREE.Object3D(), hub = (i) => ({ o: objs[i].userData.wheelsFixed, p: new THREE.Vector3(), noRot: true }); root.add(obj); axles[log[a]] = obj; rig.axle({ obj, a: hub(log[a + 2]), b: hub(log[a + 3]), up: new THREE.Vector3(0, 1, 0).applyQuaternion(objs[log[a + 1]].quaternion) }); break; }
