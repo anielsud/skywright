@@ -1,14 +1,14 @@
-// Design model: a list of parts with transforms + parent links. Presets and analysis.
+// A design as the page has it: a name, a paint scheme and a list of parts, each with its place, its turn, its size and what it hangs on; the stock ones, and the codes they're
+// shared by. What one amounts to, and all that's done to it in the hangar: compiled code (kern/bench.h, src/bench.js).
 import * as THREE from 'three';
-import { PARTS, partInfo } from './parts.js';
+import { PARTS } from './parts.js';
 import './vehicleParts.js';
 import { DIRT_AT, SPORT_AT } from './bikeParts.js';
-import { bikeLayout } from './bike.js';
 import './supersonicParts.js';
 import { BOAT_AT } from './boatParts.js';
-import { boatLayout } from './boat.js';
 import './stockLiveries.js';
 import { LIVERIES } from './liveries.js';
+import { ROUND_EXTRAS, look } from './bench.js';
 
 export const partScale = (p) => p.scale || [1, 1, 1];
 export function partMatrix(p, out = new THREE.Matrix4()) {
@@ -18,7 +18,6 @@ export function partMatrix(p, out = new THREE.Matrix4()) {
 
 // ---------- resizing ----------
 // Long round extras resize like bodies; wings/tails by span and chord; everything else by one uniform Size.
-const ROUND_EXTRAS = new Set(['x_nosecone', 'x_tailcone', 'x_tank']);
 const isFin = (id) => PARTS[id].attach === 'fin'; // fins are built span-up (+Y), thickness along X
 // The sliders a part offers: [key, label, min, max]
 export function sizeSliders(id) {
@@ -68,197 +67,13 @@ export function mirroredOf(p) {
   return m;
 }
 
-// ---------- symmetry ----------
-// A part can have symmetric copies: Mirror (2) reflects it across the centreline (x = 0, the copy carries the mirror
-// flag); 3 and 4 copy it round the vehicle's long axis (radial symmetry: rocket fins, boosters and engines, an X tail).
-// The copies are ordinary parts (physics, analyze() and save codes see each one on its own), and they are linked only
-// by where they sit, as mirrored pairs always were, so old designs and share codes need nothing new.
-export const SYM_MODES = [0, 2, 3, 4]; // off, mirror, 3-way, 4-way
-// The long axis radial copies turn about: parallel to z through the centreline (x = 0) at the height of the root body's
-// centre (a rocket's or fuselage's middle).
-export function symAxis(design) {
-  const r = design.parts[0]; if (!r || !PARTS[r.id]) return [0, 0];
-  return [0, partInfo(r.id).center.clone().applyMatrix4(partMatrix(r)).y];
-}
-const _zAxis = new THREE.Vector3(0, 0, 1);
-// p turned by ang (radians) about the long axis
-export function rotatedOf(p, ang, axis = [0, 0]) {
-  const c = Math.cos(ang), s = Math.sin(ang), dx = p.pos[0] - axis[0], dy = p.pos[1] - axis[1];
-  const q = new THREE.Quaternion().setFromAxisAngle(_zAxis, ang).multiply(new THREE.Quaternion(...p.quat));
-  const m = { ...p, pos: [+(axis[0] + dx * c - dy * s).toFixed(4), +(axis[1] + dx * s + dy * c).toFixed(4), p.pos[2]], quat: [q.x, q.y, q.z, q.w] };
-  if (p.scale) m.scale = [...p.scale];
-  return m;
-}
-// The other n - 1 copies of p for symmetry n (each a function of the edited original, so edits can be passed on)
-export function symMakers(n, axis) {
-  if (n === 2) return [(p) => mirroredOf(p)];
-  if (n < 2) return [];
-  return Array.from({ length: n - 1 }, (_, k) => (p) => rotatedOf(p, ((k + 1) * 2 * Math.PI) / n, axis));
-}
-// distance of a part from the long axis (an on-axis part gets no radial copies; an on-centreline one no mirror twin)
-export const offAxis = (p, n, axis) => (n === 2 ? Math.abs(p.pos[0]) : Math.hypot(p.pos[0] - axis[0], p.pos[1] - axis[1]));
-// round parts (bodies, round extras, engines but car motors and rotors) look the same turned about their own long axis
-const roundPart = (id) => { const d = PARTS[id]; return d.cat === 'fuselage' || ROUND_EXTRAS.has(id) || (!!d.engine && !['drive', 'rotor', 'tailrotor'].includes(d.engine.type)); };
-const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
-// does part b sit exactly where a's copy c is? (same part, same place, turned the same way, same size; a round part
-// may be spun differently about its own axis, as the stock Rocket's boosters are)
-export function sameSpot(c, b) {
-  if (!b || b.id !== c.id || !!b.mirror !== !!c.mirror) return false;
-  if (Math.hypot(b.pos[0] - c.pos[0], b.pos[1] - c.pos[1], b.pos[2] - c.pos[2]) > 0.02) return false;
-  const sb = b.scale || [1, 1, 1], sc = c.scale || [1, 1, 1];
-  if (!sb.every((v, k) => Math.abs(v - sc[k]) < 0.01)) return false;
-  _qa.set(...c.quat); _qb.set(...b.quat);
-  if (Math.abs(_qa.dot(_qb)) > 0.9995) return true;
-  if (!roundPart(c.id) || Math.abs(sb[0] - sb[1]) > 0.01) return false;
-  const d = _qa.invert().multiply(_qb); // b relative to c, in c's frame: a pure spin about local z?
-  return Math.hypot(d.x, d.y) < 0.012;
-}
-
 export function newPart(id, pos, opts = {}) {
   const q = opts.rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...opts.rot.map(THREE.MathUtils.degToRad))) : new THREE.Quaternion();
   return { id, pos: [...pos], quat: [q.x, q.y, q.z, q.w], mirror: !!opts.mirror, color: opts.color ?? PARTS[id].color, parent: opts.parent ?? -1 };
 }
 
-// Subtree (indices) rooted at i
-export function subtree(parts, i) {
-  const out = [i];
-  for (let k = 0; k < out.length; k++) parts.forEach((p, j) => { if (p.parent === out[k] && !out.includes(j)) out.push(j); });
-  return out;
-}
-
-export function removeParts(design, idxs) {
-  const keep = design.parts.map((_, i) => !idxs.includes(i));
-  const remap = []; let n = 0;
-  design.parts.forEach((_, i) => { remap[i] = keep[i] ? n++ : -1; });
-  design.parts = design.parts.filter((_, i) => keep[i]).map((p) => ({ ...p, parent: p.parent >= 0 ? remap[p.parent] : -1 }));
-  // orphaned parts (parent removed) get attached to root
-  design.parts.forEach((p, i) => { if (i > 0 && p.parent < 0) p.parent = 0; });
-  if (design.parts[0]) design.parts[0].parent = -1;
-}
-
-// ---------- analysis ----------
-const RHO = 1.225, G = 9.81;
-// Rocket bodies make the whole build a rocket: it steers like one (stick = nose left/right/up/down on screen, the rudder
-// rolls) and, without main wings, launches standing up.
-const ROCKET_BODIES = new Set(['fus_rocket']);
-export const isRocketDesign = (design) => design.parts.some((p) => ROCKET_BODIES.has(p.id));
-// Car or bike wheels and no wings: it is a land vehicle (aircraft.js isCar, analyze().car) whatever else it carries,
-// even with no Car/Bike Engine: no engine at all (it rolls downhill), jets or rockets (they push it along the ground),
-// a boat hull (an amphibian: boat.js floats it on water). Not a rocket body (it launches standing up) or a helicopter.
-export const onRoadWheels = (design) => { const ds = design.parts.map((p) => PARTS[p.id]).filter(Boolean);
-  return ds.some((d) => d.gear && !d.gear.float && (d.cat === 'car' || d.cat === 'bike')) && !ds.some((d) => d.cat === 'wing' || d.engine?.type === 'rotor') && !isRocketDesign(design); };
-export const launchesVertical = (design) => !!design.vertical || (isRocketDesign(design) && !design.parts.some((p) => PARTS[p.id]?.cat === 'wing'));
-
-export function analyze(design) {
-  const m = new THREE.Matrix4(), com = new THREE.Vector3();
-  let drivePower = 0, motors = 0, driveWheels = 0, wheels = 0; const wheelAt = [];
-  let rotorLift = 0, rotors = 0, tailRotors = 0, twist = 0, rotorOff = 0; const rotorAt = new THREE.Vector3();
-  let mass = 0, thrust = 0, wingArea = 0, finArea = 0, engines = 0, props = 0, jets = 0, rockets = 0, gear = 0, floats = 0, smoke = 0, marine = 0;
-  const lift = new THREE.Vector3(); let liftW = 0; let latLift = 0, latThrust = 0;
-  const ctrl = { pitch: 0, roll: 0, yaw: 0 };
-  const items = [];
-  for (const p of design.parts) {
-    const d = PARTS[p.id]; if (!d) continue;
-    const info = partInfo(p.id); partMatrix(p, m);
-    const c = info.centroid.clone().applyMatrix4(m);
-    const pm = partMass(p); mass += pm; com.addScaledVector(c, pm);
-    items.push({ p, d, info, m: m.clone(), c });
-  }
-  if (mass > 0) com.divideScalar(mass);
-  const n = new THREE.Vector3(), pos = new THREE.Vector3();
-  for (const { p, d, info, m: mm } of items) {
-    if (d.gear && !d.gear.float) { wheels++; if (d.gear.drive) driveWheels++; wheelAt.push({ x: mm.elements[12], z: mm.elements[14], d: d.gear }); }
-    if (d.engine?.type === 'drive') { motors++; engines++; drivePower += d.engine.thrust * thrustScale(p) * partPower(p); }
-    else if (d.engine?.type === 'tailrotor') tailRotors++;
-    else if (d.engine?.type === 'rotor') {
-      engines++; rotors++;
-      const t = d.engine.thrust * thrustScale(p) * partPower(p), at = info.center.clone().applyMatrix4(mm);
-      rotorLift += t; rotorAt.addScaledVector(at, t); twist += (p.mirror ? -1 : 1) * t;
-    } else if (d.engine?.type === 'marine') { engines++; marine++; } // boat motors (boat.js)
-    else if (d.engine) {
-      engines++; if (d.engine.type === 'jet') jets++; else if (d.engine.type === 'rocket') rockets++; else props++;
-      const t = (d.engine.ab || d.engine.thrust) * thrustScale(p) * partPower(p); thrust += t;
-      latThrust += (info.center.clone().applyMatrix4(mm).x - com.x) * t;
-    }
-    if (d.gear) { gear++; if (d.gear.float && !d.gear.skid) floats++; } // skids float but are not a seaplane
-    if (d.smoke) smoke++;
-    for (const s0 of info.surfaces) {
-      const s = scaleSurface(s0, partScale(p));
-      n.set(...s.n).transformDirection(mm); pos.set(...s.pos).applyMatrix4(mm);
-      const horiz = Math.abs(n.y);
-      wingArea += s.area * horiz; finArea += s.area * Math.abs(n.x);
-      const eff = (s.ar < 4 ? 0.7 : 1) * (pos.z > com.z + 2 ? 0.55 : 1); // tail sits in downwash
-      lift.addScaledVector(pos, s.area * horiz * eff); liftW += s.area * horiz * eff;
-      latLift += (pos.x - com.x) * s.area * horiz;
-      const r = pos.clone().sub(com), t = r.clone().cross(n);
-      ctrl.pitch += Math.abs(t.x) * s.area; ctrl.roll += Math.abs(t.z) * s.area; ctrl.yaw += Math.abs(t.y) * s.area;
-    }
-  }
-  if (rotorLift > 0) { rotorAt.divideScalar(rotorLift); rotorOff = Math.hypot(rotorAt.x - com.x, rotorAt.z - com.z); }
-  const hover = mass > 0 ? rotorLift / (mass * G) : 0, heli = rotors > 0, car = (motors > 0 || onRoadWheels(design)) && !heli;
-  const grip = mass > 0 ? drivePower / (mass * G) : 0;
-  const bike = car && bikeLayout(wheelAt); // two in-line wheels on the centreline: it rides like a motorbike (bike.js)
-  const boat = !heli && design.parts.some((p) => PARTS[p.id]?.boatHull) ? boatLayout(design, mass, partMatrix) : null; // a boat hull: it floats (boat.js)
-  const col = liftW > 0 ? lift.divideScalar(liftW) : com.clone();
-  const mac = wingArea > 0 ? Math.sqrt(wingArea / 7) : 1;
-  const margin = (col.z - com.z) / mac; // + = stable (lift centre behind CoM)
-  const stall = wingArea > 0 ? Math.sqrt((2 * mass * G) / (RHO * wingArea * 1.4)) : Infinity;
-  const tw = mass > 0 ? thrust / (mass * G) : 0;
-  const rocket = isRocketDesign(design) && !heli && !car, vertical = !!design.vertical || (rocket && launchesVertical(design));
-  const warnings = [];
-  if (!design.parts.length) warnings.push(['info', 'Start by adding a body from the parts list.']);
-  else {
-    if (heli) {
-      if (hover < 1.05) warnings.push(['bad', 'The rotor can’t lift this much. Use a bigger rotor, more Power, or a lighter build.']);
-      else if (hover < 1.3) warnings.push(['warn', 'Only just enough rotor lift: it will be slow to climb.']);
-      if (Math.abs(twist) > rotorLift * 0.2 && !tailRotors) warnings.push(['bad', 'No tail rotor: it will spin round and round! Put one at the end of the tail.']);
-      if (rotorAt.y < com.y) warnings.push(['warn', 'The rotor is below the middle of the helicopter. Mount it on top.']);
-      if (rotorOff > 0.4) warnings.push(['warn', 'The rotor isn’t over the middle, so it will tip. Move it over the yellow dot.']);
-      if (!gear) warnings.push(['info', 'No skids: it will sit on its belly. Add Helicopter Skids from Gear.']);
-      if (hover >= 1.05 && rotorAt.y >= com.y && rotorOff <= 0.4 && (tailRotors || Math.abs(twist) <= rotorLift * 0.2)) warnings.push(['good', 'Ready to hover! Throttle to the middle to hold height.']);
-    }
-    else if (bike) {
-      if (!motors && thrust > 0) warnings.push(['info', 'Its ' + (rockets && !jets && !props ? 'rockets' : jets && !rockets && !props ? 'jets' : 'engines') + ' push it along and the wheels just roll. Add an engine from the Bike tab to drive the wheels.']);
-      else if (!motors && !marine) warnings.push(['warn', 'No engine: it can only roll downhill. Add an engine from the Bike tab.']);
-      else if (motors && !driveWheels) warnings.push(['bad', 'The engine needs a wheel to push on. Use a Swingarm Wheel at the back.']);
-      if (!bike.front.d.steer) warnings.push(['warn', 'The front wheel doesn’t steer. Use a Fork Wheel at the front.']);
-      if (motors && grip < 0.25 && driveWheels) warnings.push(['warn', 'Heavy for its engine: it will be slow. Add Power or a bigger engine.']);
-      if (motors && driveWheels && bike.front.d.steer) warnings.push(['good', 'Ready to ride! Gas to go, brake to stop, steer to lean into the turns. Full gas for a wheelie!']);
-    }
-    else if (car) {
-      if (!motors && thrust > 0) warnings.push(['info', 'Its ' + (rockets && !jets && !props ? 'rockets' : jets && !rockets && !props ? 'jets' : 'engines') + ' push it along and the wheels just roll. Add a Car Engine from the Car tab to drive the wheels.']);
-      else if (!motors && !marine) warnings.push(['warn', 'No engine: it can only roll downhill. Add a Car Engine from the Car tab.']);
-      else if (motors && !driveWheels) warnings.push(['bad', 'The Car Engine needs Car Wheels to push on. Add some from the Car tab.']);
-      else if (wheels < 3) warnings.push(['warn', 'Fewer than 3 wheels: it will tip over. Use 4.']);
-      if (driveWheels && !design.parts.some((q) => PARTS[q.id]?.gear?.steer)) warnings.push(['warn', 'Nothing steers. Use Steering Wheels at the front.']);
-      if (motors && grip < 0.25 && driveWheels) warnings.push(['warn', 'Heavy for its engine: it will be slow. Add Power or another engine.']);
-      if (motors && driveWheels && wheels >= 3) warnings.push(['good', 'Ready to drive! Gas to go, brake to stop (keep holding it to reverse), stick to steer.']);
-    }
-    else if (!engines && !boat) warnings.push(['info', 'No engines: it’s a glider. It will start in the air.']);
-    // a boat hull floats it, whatever else it is: a car or bike with one is an amphibian (drives on land, floats on water)
-    if (boat && !heli) {
-      const amphib = car, paddle = amphib && motors > 0;
-      if (boat.sinks) warnings.push(['bad', 'Too heavy for its hull: it will sink! Use a bigger hull or fewer heavy parts.']);
-      if (!marine && !paddle) warnings.push(['bad', 'No motor. Add an Outboard Motor, a Prop & Rudder or a Water Jet from the Boat tab.']);
-      for (const m of boat.motors) if (!m.wet) warnings.push(['warn', `The ${PARTS[m.id].name}'s propeller is out of the water. Put it at the back, down low.`]);
-      if (amphib && !boat.sinks) warnings.push(['good', paddle && !marine ? 'Amphibious! It floats: in the water its wheels paddle it along slowly. Add an Outboard Motor to go faster.' : 'Amphibious! It drives on land and floats on the water.']);
-      else if (marine && !boat.sinks && boat.motors.some((m) => m.wet)) warnings.push(['good', 'Ready to go boating! Gas to go, brake to slow down (keep holding it to reverse), stick to steer.']);
-    }
-    if (rocket && !vertical) warnings.push(['info', 'Rocket plane: it steers like a rocket when the nose is up or the rockets are burning, and like a plane when the wings carry it.']);
-    const plane = !heli && !(car && wingArea < 0.5) && !vertical && !boat; // rockets launch standing up
-    if (vertical && engines) warnings.push(tw > 1.1 ? ['good', 'Rocket ready! It launches standing up: full throttle, keep the nose pointing at the sky.'] : ['bad', 'Not enough thrust to lift off. Add rockets or more Power.']);
-    if (plane && wingArea < 0.5) warnings.push(['bad', 'No wings. Only Arcade mode will get this off the ground.']);
-    if (plane && wingArea > 0.5 && margin < -0.02) warnings.push(['bad', 'Tail-heavy: the centre of mass is behind the lift. Expect flips in Sim mode. Move wings back or add weight up front.']);
-    else if (plane && margin > 0.6) warnings.push(['warn', 'Very nose-heavy. It will be hard to lift the nose. Move wings forward.']);
-    if (plane && finArea < 0.4 && wingArea > 0.5) warnings.push(['warn', 'No vertical fin: it will yaw around in Pilot and Sim modes.']);
-    if (plane && tw > 0 && tw < 0.18) warnings.push(['warn', 'Underpowered. Add engines or lose weight.']);
-    if (plane && tw > 1.2) warnings.push(['good', 'Thrust-to-weight over 1: it can climb straight up!']);
-    if (plane && !gear) warnings.push(['info', 'No landing gear: it will belly-slide on take-off. Starting in the air is easier.']);
-    if (plane && (Math.abs(latLift) > wingArea * 0.4 || Math.abs(latThrust) > thrust * 0.3)) warnings.push(['warn', 'Lopsided! It will roll or yaw in Sim mode (Arcade forgives this).']);
-    if (plane && stall < 40 && tw > 0.2 && margin >= -0.02 && margin <= 0.6 && finArea >= 0.4) warnings.push(['good', 'Looks flyable. Have fun!']);
-  }
-  return { ...(bike ? { bike: true } : {}), ...(boat ? { boat: true, marine, waterline: boat.level } : {}), car, rocket, vertical, grip, motors, driveWheels, wheels, heli, hover, rotors, tailRotors, mass, com, col, margin, stall, thrust, tw, wingArea, finArea, engines, props, jets, rockets, gear, floats, smoke, ctrl, warnings };
-}
+// what a design amounts to: its weight and balance, what kind of vehicle it is, what's wrong with it (bench.js LOOK: the names of it all)
+export function analyze(design) { return look(design); }
 
 // ---------- presets ----------
 // Every stock vehicle wears a livery (stockLiveries.js): design.livery names its key.
