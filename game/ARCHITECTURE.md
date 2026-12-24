@@ -131,9 +131,10 @@ Order, each one shipped by itself:
    - a node: what it's on, its place, whether it's seen, and which kind of thing it is (the tags that are `userData` today)
    - a mesh: its node, its shape (attributes and corners in the works' memory), its paint as a number
    The steps move over from the last to the first, so that there's one crossing at any time and it only moves upstream. Done: merge (a
-   finished vehicle's meshes that move as one and are painted alike, in one call from the finished tree). Then (1) dents, scorch and
-   parts breaking off, which act on the same meshes; (2) the cabin's light; (3) joining and fitting add their pieces to it directly;
-   (4) stored parts unpack into it. Batching joins its shapes in compiled code already; what's left of it is which paints can share
+   finished vehicle's meshes that move as one and are painted alike, in one call from the finished tree) and dents, with what mends
+   them. The cabin's light is worked out there already; which meshes and what they glow like it's told by the page, till the tree and
+   materials are there. Next, the tree itself stays there between steps: (1) stored parts unpack into it, the page holding a number for
+   each piece; (2) joining and fitting add their pieces to it directly; (3) merge, the cabin's light, scorch and breaking off read it. Batching joins its shapes in compiled code already; what's left of it is which paints can share
    a draw, which moves once materials are records there, and `craft.h` is then made from the same nodes. What the page still builds
    as objects (crew, live panels, a design with a cockpit made in code) is taken in at the crossing. Then the three.js objects go,
    but for the hangar's picking, which asks the tree.
