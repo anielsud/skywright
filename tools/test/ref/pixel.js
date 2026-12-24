@@ -1,4 +1,4 @@
-// The JavaScript kern/pixel.cpp was made from (src/gfx/layers/hangar.js, src/skinTexture.js), for tools/test/pixelk.js.
+// The JavaScript kern/pixel.cpp was made from (src/gfx/layers/hangar.js, tools/bake/pictures/skin.js), for tools/test/pixelk.js.
 import * as THREE from 'three';
 import { HW, HD, EAVE, RIDGE } from '../../../src/hangarEnv.js';
 import { HANGAR_LOOK } from '../../../src/gfx/layers/hangar.js';

@@ -29,7 +29,7 @@ function precipLayer(id, key, output, prim, tie) {
       g.setParam(mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
       g.setState(mi, { depthWrite: !o.map });
       const S = (ctx.precip = { world, o, mesh, mi, vis: null, wasOn: true, ver: -1, uploads: 0, haze: new Hazed(g, mi) });
-      if (o.map) { /* (the snow's glow sprite: the game's canvas, mipmapped as three does) */
+      if (o.map?.image) { /* (the snow's glow sprite: the game's canvas, mipmapped as three does) */
         const c = o.map.image, tex = ctx.texture({ width: c.width, height: c.height, format: 'rgba8', levels: Math.floor(Math.log2(c.width)) + 1, webUpload: true });
         g.uploadImage(tex, c); g.generateMipmaps(tex); g.setTexture(mi, 'map', tex, SAMPLER.make({ min: 'linearMipLinear' }));
       } else { const t = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(t, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 }); g.setTexture(mi, 'map', t); }
