@@ -3,6 +3,7 @@
 //   painted    each paint on the program it should be, with the numbers, the pictures and the depth it should have (as gfx/layers/vehicle.js gives one of three's materials)
 //   built      the builder's: all there at once, all there after; and then on the programs a picture has at once
 //   kept       nothing the renderer would refuse, nothing left behind
+import { PLANE_FX } from '../../src/planeMaterials.js';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { Built } from '../../src/built.js';
@@ -69,6 +70,7 @@ export async function runCase(c, { presets }) {
       const same = (what, tol = 1e-4) => { const T = tableOf(B), a = drawn(C, inv(B)); if (typeof a === 'string') return ok(what, a); const w = listed(B, T).add(loose(B)); ok(what, apart(a, w, tol), `${a.n} triangles, ${a.s[0].toFixed(1)} m², ${Math.round((100 * a.lean) / Math.max(1e-9, a.s[0]))}% lean`); all = a; };
       step(3); same('all of it is drawn'); const full = all?.n;
       { const W = await wanted(B, { fine, room: FLIGHT }), solos = B.solos.length, L = new Set([...worn(C, S.pics.of)]), miss = lessBy(W, L), more = solos ? [] : lessBy(L, W); ok('each paint has its program, its numbers and its pictures', miss.length ? `${miss.length} of ${W.size}: ${nearest(miss[0], L)}` : more.length ? `${more.length} not asked for: ${nearest(more[0], W)}` : '', `${W.size} paints`); }
+      step(3); { const lit = [...C.mi.values()].filter((m) => { const p = paramsOf(m.name).find(([n]) => n === 'fD'); return p && m.par[p[1]]?.[0] === 1; }), now = Math.fround(PLANE_FX.navTime.value), late = lit.filter((m) => Math.fround(m.par[paramsOf(m.name).find(([n]) => n === 'nav')[1]]?.[0]) !== now); if (lit.length) ok('its lamps flash by the clock', late.length ? `${late.length} of ${lit.length} do not` : '', `${lit.length}`); }
       ac.gearT = 0.5; ac.gearDown = false; ac.flaps = 2; for (const p of ac.parts) if (p.engine) p.engine.rpm = 900; for (let k = 0; k < 20; k++) step(3); same('flying, its legs half way');
       { const bad = []; for (const [part, x, y, z, w] of B.folds()) { if (![...C.mi.values()].some((m) => { const p = paramsOf(m.name).find(([n]) => n === 'clipP'), v = p && m.par[p[1]]; return v && [x, y, z, w].every((q, i) => Math.abs(q - v[i]) < 1e-3 * Math.max(1, Math.abs(q))); })) bad.push(part); } if (B.legs.length) ok('its legs are cut off at the skin', bad.length ? `not part ${bad}` : B.folds().every((f) => f[4] > 1e5) ? 'none is' : '', `${B.legs.length} legs`); }
       for (const g of [ac.root]) g.updateMatrixWorld(true); step(400); { const a = drawn(C, inv(B)), w = listed(B, tableOf(B)).add(loose(B)); ok('from the chase view, fewer triangles, as near as makes no odds', a.n > full * 0.999 && full > 2000 ? `${a.n} of ${full} triangles` : apart(a, w, 0.05), `${a.n} of ${full}`);
