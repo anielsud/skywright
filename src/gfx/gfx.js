@@ -104,7 +104,7 @@ export class Packet {
   there(at, n) { this.dv.setUint16(this.rec + 2, this.dv.getUint16(this.rec + 2, true) | FAR, true); this.far = true; return this.u32(at).u32(n); }
   /* a big one from outside: into a block the core takes over and frees (its one copy); counted as the packet's, for its limit */
   given(b, n) {
-    if (n < 4096 || !this.o || this.rec < 0 || !FAR_OPS.has(this.dv.getUint16(this.rec, true))) return false; const p = (n + 3) & ~3, q = this.host.malloc(p); if (!q) return false;
+    if (n < 4096 || !this.o || this.rec < 0 || !FAR_OPS.has(this.dv.getUint16(this.rec, true))) return false; const p = (n + 3) & ~3, own = b.buffer === this.host.buffer, at = b.byteOffset, q = this.host.malloc(p); if (!q) return false; if (own) b = new Uint8Array(this.host.buffer, at, n); /* (the core's memory may have grown for it) */
     this.ensure(8); new Uint8Array(this.host.buffer, q + n, p - n).fill(0); new Uint8Array(this.host.buffer, q, n).set(b); this.there(q, p | 1); this.far = false; this.held += p; return true;
   }
   isThere(view, n) { return n >= 1024 && this.o !== 0 && this.rec >= 0 && view.buffer === this.host.buffer && FAR_OPS.has(this.dv.getUint16(this.rec, true)); }
@@ -129,7 +129,7 @@ export class Packet {
   f32s(a, n = a.length) { this.ensure(4 * n); for (let i = 0; i < n; i++) this.dv.setFloat32(this.at + 4 * i, a[i], true); this.at += 4 * n; return this; }
   f64s(a, n = a.length) { this.ensure(8 * n); for (let i = 0; i < n; i++) this.dv.setFloat64(this.at + 8 * i, a[i], true); this.at += 8 * n; return this; }
   /* raw bytes (any typed array / ArrayBuffer view), padded to 4; little-endian hosts only, as is the wasm heap */
-  bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; if (this.isThere(b, n) && !(n & 3)) return this.there(b.byteOffset, n); if (this.given(b, n)) return this; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
+  bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; if (this.isThere(b, n) && !(b.byteOffset & 3)) return this.there(b.byteOffset, p); /* (up to a whole word: what lies after it isn't used) */ if (this.given(b, n)) return this; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
   /* f32 matrices straight from a Float32Array (fast path for transforms) */
   f32block(fa, offset, count) { if (this.isThere(fa, 4 * count)) return this.there(fa.byteOffset + 4 * offset, 4 * count); if (fa instanceof Float32Array && this.given(new Uint8Array(fa.buffer, fa.byteOffset + 4 * offset, 4 * count), 4 * count)) return this; this.ensure(4 * count); new Float32Array(this.buf, this.o + this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
   /* finished records as a compiled module wrote them (kern/record.h Tape): `words` words of its memory at `at`, `count` records */
