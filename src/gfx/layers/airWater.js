@@ -62,7 +62,7 @@ function meshItem(ctx, o) {
     it.mi = mi; it.d = I.d; it.tris = ix.length / 3; it.std = true;
   } else {
     const n = g.attributes.position.count, r = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
-    const R = TRAFFIC_LV.on ? leanOther(ctx, (ctx.own2 ||= new Set()), m, g, r, { lodErr: TRAFFIC_LV.err, dr: { transform: o.matrixWorld.elements }, aabb: boxOf(g), skinM: [o.matrixWorld.elements], mode: 'a' }) : null;
+    const R = TRAFFIC_LV.on ? leanOther(ctx, (ctx.own2 ||= new Set()), m, g, r, { lodErr: g.userData.joined ? 0 : TRAFFIC_LV.err, /* (joined, traffic.js: the Kestrel's wing came out with specks of what's inside it) */ dr: { transform: o.matrixWorld.elements }, aabb: boxOf(g), skinM: [o.matrixWorld.elements], mode: 'a' }) : null;
     if (R) { for (const x of R.L.Is) ctx.gfx.setTexture(x.mi, 'parts', identityTable(ctx), NEAREST()); if (R.fall) frameParams(ctx, R.fall.I);
       g.boundingSphere || g.computeBoundingSphere(); it.R = R; it.d = R.ps[0].d; it.ds = R.ps.map((p) => p.d); it.tris = R.tris; it.c = g.boundingSphere.center.clone(); return it; }
     const I = makeInstance(ctx, m, (ctx.own2 ||= new Set()), 'a'), aabb = boxOf(g), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), tris = lay.indices.length / 3, mesh = vehMesh(ctx, lay, { aabb });

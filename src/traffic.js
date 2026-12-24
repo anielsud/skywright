@@ -42,7 +42,7 @@ export function* mergeByMaterialGen(root, skip = () => false, err = 0) {
   out.position.copy(root.position); out.quaternion.copy(root.quaternion); out.scale.copy(root.scale);
   for (const { mat, pieces } of buckets.values()) {
     const has = ['position', 'normal', 'uv', ...['uv1', 'livPos'].filter((k) => pieces.every((q) => q.A[k]))]; for (const q of pieces) q.A = Object.fromEntries(has.map((k) => [k, q.A[k] || same([0, 0])]));
-    const g = gather(pieces).geometry;
+    const g = gather(pieces).geometry; g.userData.joined = true; // (many shapes in one, in one another's way: never thinned out again, gfx/layers/airWater.js)
     const mesh = new THREE.Mesh(g, mat); out.add(mesh);
     yield;
   }

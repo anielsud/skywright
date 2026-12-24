@@ -113,11 +113,10 @@ export function bldFrame(ctx) {
 // air: 45k of the parked planes' 67k triangles outside the frustum, vertcount.py)
 export const PARKED_PIECES = { on: CULL2.on };
 /* #642 vehicles rest: the parked planes on the lean family (vehicle.js leanOther: the paint baked once, they are never
-   repainted), each plane a piece with two levels by the core's distance from its box where its mesh simplifies: the full mesh within near m, each
-   part simplified to within err m beyond (err / near: 5e-4, under half a 1,021-pixel-high frame's pixel at 60 degrees,
-   as the chase view's level); past PARKED_FAR (800 m from the apron's middle, as Classic) the stand-ins, as before.
+   repainted), each plane a piece, drawn full to PARKED_FAR (800 m from the apron's middle), the stand-ins past it. err: with one, a second
+   level beyond near m, each part simplified to within err m: 0, none, because a wheel cover's dark lining came through its paint even at 1 cm.
    on: false, today's programs (a diagnostics switch) */
-export const PARKED_LV = { on: true, err: 0.05, near: 100 };
+export const PARKED_LV = { on: true, err: 0, near: 100 };
 function parkedBuild(ctx, objs) {
   const g = ctx.gfx, own = new Set(), items = [], rows = [];
   const b = new THREE.Box3();
