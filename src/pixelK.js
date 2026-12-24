@@ -1,5 +1,5 @@
 // Pictures worked out texel by texel, in compiled code (kern/pixel.cpp): the hangar floor's light and its walls' relief
-// (gfx/layers/hangar.js), the aircraft skin's detail (skinTexture.js), noise at many points.
+// (gfx/layers/hangar.js), the aircraft skin's detail (tools/bake/pictures/skin.js), noise at many points.
 import { WASM } from '../vendor/kern/pixel.js';
 import { always, putIn, outOf } from './kernMod.js';
 

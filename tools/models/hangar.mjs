@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../../vendor/addons/BufferGeometryUtils.js';
 import { weld } from './weld.mjs';
-import { DOOR, EAVE, FIRE_L, FIRE_R, HD, HW, RIDGE, makeAtlas, rng, roofY } from '../../src/hangarEnv.js';
+import { DOOR, EAVE, FIRE_L, FIRE_R, HD, HW, RIDGE, rng, roofY } from '../../src/hangarEnv.js';
+import { makeAtlas } from '../bake/pictures/hangar.js';
 
 const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);

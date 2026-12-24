@@ -8,6 +8,7 @@ import { Built, SOLO } from './built.js';
 import { ControlPreview } from './controlCheck.js';
 import { HangarEnv, HW, HD, EAVE } from './hangarEnv.js';
 import { M } from './materials.js';
+import { picturesIn, picturesReady } from './pictures.js';
 import { Bag, bar } from './partDetail.js';
 import { bikeStand } from './bikeParts.js';
 import { boatTrailer } from './boatTrailer.js';
@@ -302,6 +303,7 @@ export class Hangar {
     setRefit(full || drag || tap); // (a crew's posture kept where it still fits: crew.js solvePosture; not when a design is loaded)
     let B; try { B = new Built(this.design, { quick, full: !quick, crew: !quick, lit: !quick && !tap }); } finally { setRefit(false); } this.rebuildMs = performance.now() - now; this.rebuildQuick = quick;
     this.swap(B, { quick, ms: () => performance.now() - now, kind: quick ? 'quick' : 'full' });
+    if (!picturesIn(this.design)) { const d = this.design; picturesReady(d).then(() => { if (this.design === d && picturesIn(d)) this.fullLater(0); }); } /* (a cockpit not shown before: its pictures arrive a moment after it, then it is built again with its panels' light) */
   }
   // the full rebuild a moment after the last held step or quick rebuild (not while a button is still held: its repeat
   // starts 400 ms after the press): spread over frames (rebuildSliced)
@@ -597,6 +599,7 @@ export function thumbnailDrawer(size, core) {
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
   return {
     async draw(id) {
+      await picturesReady({ parts: [{ id }] });
       const o = PARTS[id].build(PARTS[id].color, { detail: 2 }), box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
       cam.position.copy(c).add(new THREE.Vector3(0.9, 0.55, 0.8).normalize().multiplyScalar(s * 1.75)); cam.lookAt(c); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
       let px = null;

@@ -9,7 +9,7 @@ import { HW, HD, EAVE, RIDGE } from '../../src/hangarEnv.js';
 import { HANGAR_LOOK, floorHour } from '../../src/gfx/layers/hangar.js';
 import * as R from './ref/pixel.js';
 
-export const nodeSuite = { files: ['kern/pixel.cpp', 'kern/mem.h', 'kern/noise.h', 'kern/common.h', 'vendor/kern/pixel.js', 'src/pixelK.js', 'src/kernMod.js', 'src/noise.js', 'src/hangarEnv.js', 'src/gfx/layers/hangar.js', 'src/skinTexture.js', 'tools/test/ref/pixel.js', 'tools/test/pixelk.js'], headless: true };
+export const nodeSuite = { files: ['kern/pixel.cpp', 'kern/mem.h', 'kern/noise.h', 'kern/common.h', 'vendor/kern/pixel.js', 'src/pixelK.js', 'src/kernMod.js', 'src/noise.js', 'src/hangarEnv.js', 'src/gfx/layers/hangar.js', 'tools/bake/pictures/skin.js', 'tools/test/ref/pixel.js', 'tools/test/pixelk.js'], headless: true };
 export function cases() { return [{ id: 'pixels', cost: 3 }]; }
 
 const far = (A, B, C = 1) => { if (A.length !== B.length) return { m: Infinity, n: 0 }; let m = 0, n = 0; for (let i = 0; i < A.length; i += C) { const d = Math.abs(A[i] - B[i]); if (d) n++; if (d > m) m = d; } return { m, n }; };

@@ -151,7 +151,7 @@ export class Built {
   lost(parts) { if (this.V) { for (const k of parts) if (this.off.delete(k)) { this.craft.put(this.tops[k], null); this.craft.set(this.tops[k], { on: false }); } this.craft.again(); this.place(); } }
   // its panels, watched: S as liveDisplays.js signals() has them
   live(S, dt) {
-    this.shop.live(this.V, S, dt); for (const p of this.panels) p.update(S, dt); for (const q of this.solos) { if (q.what === SOLO.LIVE) { const g = q.mesh.geometry; if (!q.mesh.material.emissiveMap?.isCanvasTexture) g.attributes.position.version++; } q.hook?.(S, dt); }
+    this.shop.live(this.V, S, dt); for (const p of this.panels) p.update(S, dt); for (const q of this.solos) { if (q.what === SOLO.LIVE) { const g = q.mesh.geometry; if (!q.mesh.material.emissiveMap) g.attributes.position.version++; } q.hook?.(S, dt); }
   }
   get hasLive() { return this.panels.length > 0 || this.solos.some((q) => q.what >= SOLO.LIVE && q.what <= SOLO.HUD); }
   // the loose pieces of a kind a part has

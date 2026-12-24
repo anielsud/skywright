@@ -32,6 +32,7 @@ const QUAD = (() => { const pos = [], uv = [], ix = [], R = 0.5 / Math.cos(Math.
 
 // a canvas texture (the puff or the glow) in the core, mipmapped as three makes it
 function canvasTexture(ctx, t) {
+  if (!t.image) { const id = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(id, new Uint8Array(4), { width: 1, height: 1 }); return id; } /* (its download failed: nothing shows) */
   const im = t.image, srgb = t.colorSpace === 'srgb', levels = Math.floor(Math.log2(Math.max(im.width, im.height))) + 1;
   const id = ctx.texture({ width: im.width, height: im.height, format: srgb ? 'srgba8' : 'rgba8', levels, webUpload: true });
   ctx.gfx.uploadImage(id, im); ctx.gfx.generateMipmaps(id);

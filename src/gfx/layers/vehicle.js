@@ -194,7 +194,7 @@ export async function setup(ctx, lean = false, heat = true, fine = false) {
 function coreTexture(ctx, t, own) {
   const V = S0(ctx), g = ctx.gfx; let e = V.tex.get(t);
   if (e && e.version === t.version) { own.add(t); return e.id; }
-  const im = t.image; if (!im || !(im.width > 0)) return t.isDataTexture ? V.zero : V.white;
+  const im = t.image; if (!im || !(im.width > 0)) return t.isDataTexture || !im ? V.zero : V.white; /* (a picture on its way: dark till then, not a glaring white panel) */
   const srgb = t.colorSpace === THREE.SRGBColorSpace, data = im.data;
   const levels = mipped(t) ? Math.floor(Math.log2(Math.max(im.width, im.height))) + 1 : 1;
   let id;
@@ -235,13 +235,15 @@ export function pickMat(m, mode, livMax, fine = false) {
 export const FINE_TIERS = ['high', 'ultra'], isFine = (m) => { const { f } = harvest(m); return (f.finish || f.lamp) && !f.livery && !f.relief && !m.transparent; };
 export const MAT_OUTPUT = { fin: 'vehicle_low_fin', opaque: 'vehicle_low', blend: 'vehicle_low_blend', a: 'vehicle_low_a', clip: 'vehicle_low_clip', lamp: 'vehicle_lamp_low', l0: 'vehicle_low_l0', l8: 'vehicle_low_l8',
   blendL0: 'vehicle_low_blend_l0', clipL0: 'vehicle_low_clip_l0', addL0: 'vehicle_low_add_l0' };
+// a texture to look at again each frame: a canvas (it is redrawn), or a picture still on its way (pictures.js)
+function watched(canv, mi, name, t, own) { if (t.isCanvasTexture || t.image?.getContext || !t.image) canv.push({ t, ver: t.version, late: t.image ? null : { mi, name, own } }); }
 export function makeInstance(ctx, m, own, mode, livMax, fine = false) {
   const V = S0(ctx), g = ctx.gfx, { U, f } = harvest(m);
   const blend = !!m.transparent || f.nav;
   const livN = f.livery ? liveryN(U) : 0;
   const mi = ctx.instance(V.mats[pickMat(m, mode, livMax, fine)]);
   const canv = [];
-  const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
+  const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); watched(canv, mi, name, t, own); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
   const real = (t) => (t && !t.userData?.neutral ? t : null);
   for (const k of Object.keys(MAPS)) tex(k, m[k] || null);
   const chOf = (t) => (t && t.channel === 1 ? 1 : 0);
@@ -375,13 +377,13 @@ function leanInstance(ctx, m, own, kind) {
   const near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
   g.setTexture(mi, 'parts', V.zero, near);
   const wm = kind.endsWith('_w') ? real0(m.map) : kind === 'lean_skin_r' ? real0(m.roughnessMap) : null; /* (the _w outputs: the skin's window map in 'paint'; _skin_r its roughness map) */
-  if (wm) { g.setTexture(mi, 'paint', coreTexture(ctx, wm, own), samplerOf(wm)); if (wm.isCanvasTexture || wm.image?.getContext) canv.push({ t: wm, ver: wm.version }); } else g.setTexture(mi, 'paint', V.white, SAMPLER.make());
-  const t = paletteOf(m) ? null : leanMap(m, kind === 'lean_heat' ? leanKind(m) : kind); if (t) { g.setTexture(mi, 'skin', coreTexture(ctx, t, own), samplerOf(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else g.setTexture(mi, 'skin', V.white, SAMPLER.make());
+  if (wm) { g.setTexture(mi, 'paint', coreTexture(ctx, wm, own), samplerOf(wm)); watched(canv, mi, 'paint', wm, own); } else g.setTexture(mi, 'paint', V.white, SAMPLER.make());
+  const t = paletteOf(m) ? null : leanMap(m, kind === 'lean_heat' ? leanKind(m) : kind); if (t) { g.setTexture(mi, 'skin', coreTexture(ctx, t, own), samplerOf(t)); watched(canv, mi, 'skin', t, own); } else g.setTexture(mi, 'skin', V.white, SAMPLER.make());
   g.setParam(mi, 'skinK', 'float4', [f.grime ? 0.4 : 0, f.grime ? 0.55 : 0, real0(m.map) ? 1 : 0, real0(m.alphaMap) ? 1 : 0]); /* (planeMaterials.js skinCompile's tint and bare patches; a decal's map or alpha map) */
   if (f.livery) {
     g.setTexture(mi, 'livData', coreTexture(ctx, U.livData.value, own), near);
     const art = U.livArt?.value;
-    if (art) { g.setTexture(mi, 'livArt', coreTexture(ctx, art, own), samplerOf(art)); if (art.isCanvasTexture || art.image?.getContext) canv.push({ t: art, ver: art.version }); } else g.setTexture(mi, 'livArt', V.white, SAMPLER.make());
+    if (art) { g.setTexture(mi, 'livArt', coreTexture(ctx, art, own), samplerOf(art)); watched(canv, mi, 'livArt', art, own); } else g.setTexture(mi, 'livArt', V.white, SAMPLER.make());
     g.setParam(mi, 'liv', 'float4', [U.livN?.value ?? 0, art && art.flipY && !isData(art) ? 1 : 0, 0, 0]);
   } else { g.setTexture(mi, 'livData', V.zero, near); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, 0, 0]); }
   const e = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
@@ -665,6 +667,7 @@ function texWatch(ctx, I) {
   const V = S0(ctx);
   for (const c of I.canv) {
     const t = c.t; if (t.version === c.ver) continue;
+    if (c.late) { if (!t.image) continue; ctx.gfx.setTexture(c.late.mi, c.late.name, coreTexture(ctx, t, c.late.own), samplerOf(t)); c.late = null; c.ver = t.version; continue; }
     const e = V.tex.get(t), id = e?.id; c.ver = t.version; if (id == null) continue;
     const t0 = performance.now(), R = t.userData.rects, W = t.image.width, H = t.image.height;
     const rects = R?.length ? R.splice(0) : [[0, 0, W, H]];

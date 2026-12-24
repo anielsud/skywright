@@ -9,6 +9,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { stdParams, whiteOf, Inst } from './traffic.js';
 import { STEP } from '../../stepClock.js';
+import { pictureOnce } from '../../pictures.js';
 import { Shown } from './shown.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): the one output, above Low, on a map with a city */
 export const OUTPUTS = {
@@ -18,7 +19,6 @@ export const ID = 'world.towns.signs';
 const IDENT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 /* (kern/signs.h Vtx) */
 const LAYOUT = [['position', 'f32x3', 0], ['custom0', 'i8x4', 12, true], ['uv0', 'f32x2', 16], ['custom1', 'u8x4', 24, true]].map(([slot, type, offset, normalized = false]) => ({ slot, type, normalized, buffer: 0, offset, stride: 28 }));
-const BAND = 256; /* (rows of the atlas a texture record: 2 MB) */
 
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.city,
@@ -26,12 +26,10 @@ registerLayer({
     const S = ctx.flight?.world?.towns?.city?.signs; if (!S?.on) return; /* (Low, a map with no city: nothing) */
     ctx.signs = S; ctx.mat = await ctx.material('inst_std_low');
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
-    /* the atlas (signs.js drawAtlas: one 2048 x 3072 canvas) uploaded here as bytes, rows bottom up as three's flipY uploads
-       it, in bands of BAND rows (a packet record each), with its mips; every sign's map and emissive map is it (the kit
-       binds a three texture carrying a coreId as that core texture: groundKit.js bind) */
-    const cv = S.tex.image, W = cv.width, H = cv.height, px = cv.getContext('2d').getImageData(0, 0, W, H).data, levels = Math.floor(Math.log2(Math.max(W, H))) + 1;
-    const t = (ctx.tAtlas = ctx.texture({ width: W, height: H, format: 'srgba8', levels })), row = W * 4;
-    for (let y0 = 0; y0 < H; y0 += BAND) { const h = Math.min(BAND, H - y0), out = new Uint8Array(h * row); for (let y = 0; y < h; y++) out.set(px.subarray((H - 1 - (y0 + y)) * row, (H - (y0 + y)) * row), y * row); ctx.gfx.textureData(t, out, { y: y0, width: W, height: h }); }
+    /* the atlas (assets/pictures/signs.webp) from its file into the core, upside down as three's flipY uploads it, with its mips, and let go of; every sign's map and emissive map is
+       it (the kit binds a three texture carrying a coreId as that core texture: groundKit.js bind) */
+    const im = await pictureOnce('signs', { flip: true }), W = im.width, H = im.height, t = (ctx.tAtlas = ctx.texture({ width: W, height: H, format: 'srgba8', levels: Math.floor(Math.log2(Math.max(W, H))) + 1, webUpload: true }));
+    ctx.gfx.flush(); ctx.gfx.uploadImage(t, im); im.close?.();
     ctx.gfx.generateMipmaps(t); S.tex.coreId = t; ctx.atlasBytes = Math.round(W * H * 4 * 4 / 3);
     ctx.items = new Map(); ctx.glow = []; ctx.wasOn = null; ctx.vis = new Shown();
     ctx.stats = { made: 0, dropped: 0, live: 0, tris: 0, ms: 0, sends: 0 };

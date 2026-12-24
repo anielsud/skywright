@@ -1,17 +1,14 @@
-// The aircraft skin's detail texture (see planeMaterials.js), painted on canvases. Its own module, needing nothing but
-// noise.js, so a worker can paint it (skinWorker.js) while the main thread builds the vehicle; the page paints it
-// itself only where workers can't draw (no OffscreenCanvas).
-import { mulberry32 } from './noise.js';
-import { skinK } from './pixelK.js';
+// Painters of the game's stored pictures (tools/bake/pictures.py): the aircraft skin's detail, a tile of SKIN_TILE metres (src/planeMaterials.js).
+import { mulberry32 } from '../../../src/noise.js';
+import { SKIN_TILE } from '../../../src/planeMaterials.js';
+import { skinK } from '../../../src/pixelK.js';
 
-export const SKIN_TEX_SIZE = 1024;
-export const SKIN_TILE = 2.4; // metres covered by one tile of the panel texture
+const SKIN_TEX_SIZE = 1024;
 
 // One RGBA texture drives three maps: R = height (bump) and seam/rivet occlusion (aoMap), G = roughness factor.
 // Layout (1 tile = 2.4 m): two rows of skin panels 1.2 m tall, 0.6 m frame spacing, staggered like real skins,
 // rivet rows along every seam and along the middle stringer, plus a few screwed access panels and a filler cap.
-// mk(): a new SKIN_TEX_SIZE square canvas (a document one or an OffscreenCanvas). Returns the ImageData.
-export function paintSkinDetail(mk) {
+function paintSkinDetail(mk) {
   const S = SKIN_TEX_SIZE;
   const px = S / SKIN_TILE; // pixels per metre
   const hC = mk(), rC = mk();
@@ -65,3 +62,6 @@ export function paintSkinDetail(mk) {
   const img = h.createImageData(S, S); img.data.set(skinK(S, H, R, W));
   return img;
 }
+const mk = () => { const c = document.createElement('canvas'); c.width = c.height = SKIN_TEX_SIZE; return c; };
+export const from = { SKIN_TILE };
+export const paint = { skin: () => { const c = mk(); c.getContext('2d').putImageData(paintSkinDetail(mk), 0, 0); return c; } };
