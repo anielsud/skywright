@@ -1,0 +1,65 @@
+// The buildings fitted to New York's new streets (src/cityFits.js; made by the city's bake, put in place by tools/bake/fits.mjs): what is
+// different there about each building, and what is otherwise worked out from the streets at load. Only read here: a building with an entry
+// (its mask not 0) is cut, moved and set back by nothing in this module, nor is any street, layout or ground asked about it.
+//   A tile's part of the file: u32 bytes of each column (FC_*, in that order), then the columns; a column has something only for a building
+//   whose mask says so, in city.bin's order, the tile's tall ones first. An outline (cm): u16 corners, the first i32 x 2 from the tile's
+//   middle, the rest i16 x 2 from the one before; the way round the game keeps (area > 0). The bake's own file is the same but for the
+//   walls, whose number it leaves out: cityFitPack (city.cpp, for fits.mjs) puts it in front of them, so that nothing here needs a record.
+// In the middle of cityBuild.h: it needs its Tile, its records and simplify().
+#pragma once
+enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32, FB_FLOOR = 64, FB_WALLS = 128, FB_FAR = 256, FB_DENSE = 512, FB_ROOF = 1024, FB_BASE = 2048, FB_BOX = 4096 };
+enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FCN };
+static const double SLAB = 1.3, COLUMN = 0.65; // (a platform's thickness; half a column's side)
+// g, cap, floor: quarter metres; base: cm. The rest where it lies in the file
+struct Fit { u32 m; int g0, g1, cap, floor, base, nw; const u8 *cut, *over, *walls, *box; };
+template <class X> SI X rd_(const u8*& p) { X v; cp_(&v, p, sizeof v); p += sizeof v; return v; }
+struct FitCols { const u8 *p[FCN], *e[FCN]; bool bad;
+  // k bytes of column c, taken (0: it has not so many left)
+  const u8* take(int c, u32 k) { const u8* q = p[c]; if (bad || (u32)(e[c] - q) < k) { bad = true; return 0; } p[c] = q + k; return q; }
+  int outline(int c) { const u8* q = take(c, 2); if (!q) return 0; const int n = rd_<u16>(q); if (n) take(c, 8 + (n - 1) * 4); return n; }
+  void outlines(int c) { const u8* q = take(c, 1); for (int k = q ? *q : 0; k > 0 && !bad; k--) outline(c); } };
+// the next building's. own: the bake's file, the walls' number not in it: how many it says are its own (city.cpp)
+template <class N> static bool fitNext(FitCols& C, Fit& f, N own) {
+  const u8* q = C.take(FC_mask, 2); if (!q) return false; f = Fit(); f.m = rd_<u16>(q); const u32 m = f.m;
+  if (m & FB_G) if ((q = C.take(FC_g, 4))) { f.g0 = rd_<i16>(q); f.g1 = rd_<i16>(q); }
+  if (m & FB_CUT) { f.cut = C.p[FC_cut]; f.nw = C.outline(FC_cut); C.outlines(FC_cut); }
+  if (m & FB_OVER) { f.over = C.p[FC_over]; C.take(FC_over, 4); C.outlines(FC_over); C.outlines(FC_over); if ((q = C.take(FC_over, 1))) C.take(FC_over, *q * 12); }
+  if (m & FB_CAP) if ((q = C.take(FC_cap, 2))) f.cap = rd_<i16>(q);
+  if (m & FB_FLOOR) if ((q = C.take(FC_floor, 1))) f.floor = *q;
+  if (m & FB_BASE) if ((q = C.take(FC_base, 4))) f.base = rd_<int>(q);
+  if (m & FB_WALLS) { f.nw = own(f.nw); if (f.nw < 0) { f.nw = 0; if ((q = C.take(FC_walls, 2))) f.nw = rd_<u16>(q); } f.walls = C.take(FC_walls, (f.nw + 7) >> 3); }
+  if (m & FB_BOX) { f.box = C.p[FC_box]; if ((q = C.take(FC_box, 1))) C.take(FC_box, *q * 14); }
+  return !C.bad;
+}
+static bool fitBad = false; // (a file that isn't of this city: the job stops, cityWork.js)
+static bool fitOpen(const u8* q, u32 n, FitCols& C) { const u8 *p = q + FCN * 4, *end = q + n; C.bad = n < FCN * 4; if (C.bad) return false; for (int c = 0; c < FCN; c++) { const u32 k = rd_<u32>(q); if (k > (u32)(end - p)) { C.bad = true; return false; } C.p[c] = p; C.e[c] = p += k; } C.bad = p != end; return !C.bad; }
+// the buildings of tile t, in the file's order, for a job (one asks for a tile's once); 0: none there (today's way)
+static int fitJob = 0;
+static Fit* fitsOf(Tile& t) {
+  if (!t.fit) return 0; if (t.fitJob == fitJob) return t.fits; const int n = t.nTall + t.nLow; Fit* F = mk<Fit>(J, n + 1); FitCols C; bool ok = fitOpen(t.fit, t.fitN, C); for (int r = 0; r < n && ok; r++) ok = fitNext(C, F[r], [](int) { return -1; });
+  for (int c = 0; c < FCN; c++) ok = ok && C.p[c] == C.e[c]; if (!ok) { fitBad = true; return 0; } t.fitJob = fitJob; return t.fits = F;
+}
+// an outline as points; o: the tile's middle
+static Ring fitRing(Arena& A, const u8*& p, Pt o) {
+  const int n = rd_<u16>(p); Ring R = {mk<Pt>(A, n + 1), n}; const double ox = jround(o.x * 100), oz = jround(o.z * 100); int x = 0, z = 0;
+  for (int k = 0; k < n; k++) { if (k) { x += rd_<i16>(p); z += rd_<i16>(p); } else { x = rd_<int>(p); z = rd_<int>(p); } R.p[k] = {(ox + x) / 100, (oz + z) / 100}; } return R;
+}
+// what a building over a road stands on: its underside; the outlines on the ground below that, platforms past its own outline, columns and their feet
+struct Over { double y; Ring *low, *slab; int nLow, nSlab, nLeg; Pt* leg; double* foot; };
+static Over fitOver(Arena& A, const u8* p, Pt o) {
+  Over V = {}; V.y = rd_<int>(p) / 100.0; V.nLow = *p++; V.low = mk<Ring>(A, V.nLow + 1); for (int k = 0; k < V.nLow; k++) { V.low[k] = fitRing(A, p, o); if (area(V.low[k]) < 0) flip(V.low[k]); } V.nSlab = *p++; V.slab = mk<Ring>(A, V.nSlab + 1); for (int k = 0; k < V.nSlab; k++) { V.slab[k] = fitRing(A, p, o); if (area(V.slab[k]) < 0) flip(V.slab[k]); }
+  V.nLeg = *p++; V.leg = mk<Pt>(A, V.nLeg + 1); V.foot = mk<double>(A, V.nLeg + 1); const double ox = jround(o.x * 100), oz = jround(o.z * 100); for (int k = 0; k < V.nLeg; k++) { const int x = rd_<int>(p), z = rd_<int>(p); V.leg[k] = {(ox + x) / 100, (oz + z) / 100}; V.foot[k] = rd_<int>(p) / 100.0; } return V;
+}
+// (no maths library here: the series, on an eighth of the angle, |a| <= pi)
+static Pt turn(double a) { a /= 8; const double q = a * a; double c = 1 - q / 2 * (1 - q / 12 * (1 - q / 30 * (1 - q / 56 * (1 - q / 90)))), s = a * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72 * (1 - q / 110))))); for (int k = 0; k < 3; k++) { const double t = 2 * s * c; c = c * c - s * s; s = t; } return {c, s}; }
+// its collision boxes: how many, onto B (255 at most)
+static int fitBoxes(const u8* p, Pt o, Box* B) {
+  const int n = *p++; const double ox = jround(o.x * 100), oz = jround(o.z * 100); for (int k = 0; k < n; k++) { const int x = rd_<int>(p), z = rd_<int>(p); const Pt u = turn(rd_<i16>(p) / 10000.0); const int hl = rd_<u16>(p), hw = rd_<u16>(p); B[k] = {(ox + x) / 100, (oz + z) / 100, u.x, u.z, hl / 100.0, hw / 100.0, 0}; } return n;
+}
+// the wall of P (one after the other) the piece a-b lies along, and from where to where; -1: none, it faces the road under the building
+static int alongWall(Ring P, Pt a, Pt b, double* t0, double* t1) {
+  const double L = h2(b.x - a.x, b.z - a.z); if (L < 0.05) return -1;
+  for (int i = 0; i < P.n; i++) { const Pt c = P.p[i], d = P.p[i + 1 == P.n ? 0 : i + 1]; const double ex = d.x - c.x, ez = d.z - c.z, l = h2(ex, ez); if (l < 0.05) continue; auto t = [&](Pt p) { return ((p.x - c.x) * ex + (p.z - c.z) * ez) / (l * l); }; auto off = [&](Pt p) { return ab((p.x - c.x) * ez - (p.z - c.z) * ex) / l; };
+    const double u = t(a), v = t(b); if (v <= u || off(a) > 0.1 || off(b) > 0.1 || u < -0.1 / l || v > 1 + 0.1 / l) continue; *t0 = hi(0, u); *t1 = lo(1, v); return i; }
+  return -1;
+}

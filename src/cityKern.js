@@ -86,7 +86,8 @@ export class CityKern {
     this.tile = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])); this.names = H.tiles.map((t) => t[0] + ',' + t[1]); this.nf = 0; this.streetsOf = null;
     this.E.cityInit(this.keep(a), this.keep(Int32Array.from(H.tiles.flatMap((t) => t.slice(0, 5)))), H.tiles.length, this.keep(Int32Array.from(dens)), dens.length / 3, this.keep(Float64Array.from((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)]))), m.masts?.length || 0, this.keep(Float64Array.from((m.helipads || []).flatMap((s) => [s.x, s.z]))), m.helipads?.length || 0);
   }
-  records(list) { for (const r of list) this.E.cityRecords(this.tile.get(r.key), this.keep(r.data), r.data.length); }
+  // (fit: the tile's part of the buildings fitted to the new streets, cityFits.js; none: as today)
+  records(list) { for (const r of list) { const i = this.tile.get(r.key); this.E.cityRecords(i, this.keep(r.data), r.data.length); if (r.fit) this.E.cityFits(i, this.keep(r.fit), r.fit.length); } }
   programs(list) { if (!list.length) return; this.E.cityReset(); const D = new Float64Array(list.length * FN); list.forEach((o, i) => facRow(o, D, i * FN)); this.nf = this.E.cityPrograms(this.x(D), list.length); }
   // the building lines (setback.js segments, flat, 10 numbers each; null: none here)
   streets(segs, set) { if (!segs) { this.E.cityNoStreets(); return; } const p = this.E.cityStreets(segs.length / 10); this.put(p, segs); this.E.cityStreetsIn(p, segs.length / 10, set); }

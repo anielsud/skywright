@@ -28,9 +28,9 @@ export const FAR_ON = { on: true };
 // farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
 export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
 // a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
-export async function loadFarCity(id) {
+export async function loadFarCity(id, at = `assets/real/${id}/farcity.bin.gz`) { /* (at: the one of the buildings on the new streets, cityFits.js) */
   try {
-    const r = await fetch(`assets/real/${id}/farcity.bin.gz`); if (!r.ok) return null;
+    const r = await fetch(at); if (!r.ok) return null;
     return await decodeFarCity(await r.arrayBuffer());
   } catch (e) { console.warn('[farCity]', e); return null; }
 }
