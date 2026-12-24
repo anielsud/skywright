@@ -13,6 +13,8 @@
 //   arrays: [byte offset, numbers, kind (KIND)], their bytes sorted by place in the number (all the first bytes, then all the second: it packs better); an index
 //     as the step from the corner three before it.
 //   userData: plain, but for { $: what, v }: see tell().
+//   table, words: all but the arrays again, as the compiled code reads it (shop.js; tools/models/table.mjs): which array, and the names in it by number
+//   measures: { id: its box, the middle of its volume, points round it, its lifting surfaces }: parts.js partInfo
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
@@ -60,6 +62,7 @@ try { FILE = await loadModels('parts'); }
 catch (e) { console.error('part models unavailable', e); }
 export const FILE_ = () => FILE; // (the file itself: shop.js reads it as a table)
 export const hasModel = (id) => !!FILE?.H.parts[id];
+export const measuresOf = (id) => { const d = FILE?.H.measures[id]; if (!d) throw new Error(`part ${id} was never measured (tools/models/bake.mjs)`); return d; }; // (parts.js partInfo)
 export const modelIds = () => Object.keys(FILE?.H.parts || {});
 
 // geometry k; E: made in the vehicle works (else in arrays of its own)

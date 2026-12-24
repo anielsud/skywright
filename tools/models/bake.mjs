@@ -4,6 +4,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, digest, listen } from './encode.mjs';
+import { tableOf } from './table.mjs';
+import { measured } from './measure.mjs';
 listen(); /* (before any part is built: it hears what each material is called) */
 const { MODELS } = await import('./parts/index.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
 
@@ -17,16 +19,16 @@ function filling(H) {
     const u = new Uint8Array(d.buffer); for (let i = 0; i < n; i++) for (let k = 0; k < b; k++) out[k * n + i] = u[i * b + k];
     arrayAt.set(key, H.arrays.length); H.arrays.push([len, n, kind]); bytes.push(out); len += out.length; return H.arrays.length - 1;
   };
-  return { put, start: () => cuts.push(len), done() {
+  return { put, start: () => cuts.push(len), body: () => Buffer.concat(bytes), done() {
     let head = JSON.stringify(H); while ((Buffer.byteLength(head) + 8) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKPM'); top.writeUInt32LE(h.length, 4);
     return { raw: Buffer.concat([top, h, ...bytes]), cuts: [8, 8 + h.length, ...cuts.map((c) => c + 8 + h.length)], H };
   } };
 }
 export function bake() {
-  const H = { parts: {}, trees: [], geos: [], mats: [] }, F = filling(H), { put } = F, geoAt = new Map(), matAt = new Map(), treeAt = new Map();
+  const H = { parts: {}, measures: {}, trees: [], geos: [], mats: [] }, F = filling(H), { put } = F, geoAt = new Map(), matAt = new Map(), treeAt = new Map();
   const once = (map, list, key, v) => { if (!map.has(key)) { map.set(key, list.length); list.push(v); } return map.get(key); };
   for (const [id, build] of Object.entries(MODELS)) {
-    F.start();
+    F.start(); H.measures[id] = measured(build(PROBE[0], 0));
     H.parts[id] = [0, 1, 2].map((detail) => {
       let D; try {
         const [A, B] = PROBE.map((c) => describe(build(c, detail), c, put)), seen = new Map(), nth = (key) => { const n = seen.get(key) || 0; seen.set(key, n + 1); return `${key}#${n}`; }; /* (two alike in one part stay two: each may be changed) */
@@ -39,6 +41,7 @@ export function bake() {
       } catch (e) { e.message = `${id}, detail ${detail}: ${e.message}`; throw e; }
     });
   }
+  const { bytes, words } = tableOf(H, 0, F.body()); F.start(); H.table = put(bytes); H.words = words; // (all of it but the arrays, as the compiled code reads it: src/shop.js)
   return F.done();
 }
 // a three.js geometry kept: its number in H.geos
