@@ -7,7 +7,8 @@ import { KMOD, compiled } from './kernMod.js';
 
 const STACK = 65536; let host = null, came; export const lent = new Promise((r) => { came = r; }); // (lent: once there's a host)
 // h: { memory, malloc(n) -> address or 0, free(p) }; null: gone (a dead core)
-export const lend = (h) => { host = h; if (h) came(); };
+export const lend = (h) => { host = h; if (!h) return; came(); if (EARLY.length) console.error(`compiled modules begun before there was a memory to share: ${EARLY.join(', ')}`); };
+const EARLY = []; // (those given a memory of their own on a page with a core still to come: what one of them keeps is nowhere in the rest's)
 export const lentBuffer = () => host?.memory.buffer ?? null;
 // (one of its own: what a finished guest gives back goes to the next that asks for no more)
 const own = () => {
@@ -28,7 +29,7 @@ function needs(M) {
 }
 // beside: another guest's exports, to be in the memory that one is in
 export function guest(name, WASM, env, beside = null) {
-  const M = compiled(name, WASM); if (!KMOD.on || !M) return null; const h = GIVEN.get(beside)?.h || host || own(), P = [], { size, table } = needs(M), num = (v, mutable = false) => new WebAssembly.Global({ value: 'i32', mutable }, v);
+  const M = compiled(name, WASM); if (!KMOD.on || !M) return null; if (!host && !beside && !EARLY.includes(name)) EARLY.push(name); const h = GIVEN.get(beside)?.h || host || own(), P = [], { size, table } = needs(M), num = (v, mutable = false) => new WebAssembly.Global({ value: 'i32', mutable }, v);
   const more = (n) => { const p = h.malloc((n >>> 0) + 16) >>> 0; if (!p) return 0; P.push(p); const a = (p + 15) & ~15; new Uint8Array(h.memory.buffer, a, n >>> 0).fill(0); return a >>> 0; }, base = more(size + STACK + 32), stack = (base + size + 31) & ~15;
   const X = new WebAssembly.Instance(M, { env: { ...env, more, memory: h.memory, __indirect_function_table: new WebAssembly.Table({ element: 'anyfunc', initial: table }), __memory_base: num(base), __table_base: num(0), __stack_pointer: num(stack + STACK, true) } }).exports;
   X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;
