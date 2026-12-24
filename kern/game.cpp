@@ -7,6 +7,7 @@
 #include "woods.h"
 #include "flight.h"
 #include "traffic.h"
+#include "driving.h"
 #include "movers.h"
 #include "craft.h"
 #include "people.h"
@@ -116,20 +117,25 @@ EX(trNew) Street* trNew(const i32* n, const double* d) {
   S->far = S->keep<i32>(c * 2); S->near_ = S->keep<i32>(c * 2); S->loose = S->keep<i32>(c); S->moves = S->keep<i32>(c * 2); S->close = S->keep<i32>(c * 2); S->lp = S->keep<float>(c * 12); S->lc = S->keep<float>(c * 12); S->out = S->keep<Out>(S->nOut);
   S->ccl = c * 3; S->cla = S->keep<Claim>(S->ccl); S->hm = 64; while (S->hm < (u32)c * 6) S->hm *= 2; S->hKey = S->keep<u32>(S->hm); S->hEp = S->keep<u32>(S->hm); S->hAt = S->keep<i32>(S->hm); return S;
 }
-EX(trEnd) void trEnd(Street* S) { for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S); }
+// the new roads (driving.h): cars rows' numbers from first on, n of them, drive there: as far as reach from the camera, so many a metre of lane
+EX(trWays) void trWays(Street* S, int first, int n, double reach, double perM) { S->pool0 = first; S->nPool = n; S->reach = reach; S->perM = perM; S->road = S->keep<Road>(ROADS); S->idle = S->keep<i32>(n + 1); S->gone = S->keep<i32>(S->nc * 2 + 1); for (int k = n - 1; k >= 0; k--) S->idle[S->nIdle++] = first + k; S->die = 2463534242u; S->roadsAt = -1; S->metres = -1; }
+EX(trRoads) void trRoads(Street* S, int all) { S->ways(all != 0); }
+EX(trPack) void trPack(Street* S) { S->pack(false); }
+EX(trWhere) int trWhere(Street* S, double* o) { return S->where(o); }
+EX(trEnd) void trEnd(Street* S) { S->ways(true);  for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S); }
 // where its tables are: cars, models, parked, birds, flocks, records (Out: a shape each; 13: the birds'), lamps' places and colours
 EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; case 1: return (uptr)S->M; case 2: return (uptr)S->P; case 3: return (uptr)S->B; case 4: return (uptr)S->F; case 5: return (uptr)S->out; case 13: return (uptr)&S->birds; case 6: return (uptr)S->lp; case 7: return (uptr)S->lc; case 8: return S->nLamp; case 9: return S->nLoose; case 10: return S->frame; case 11: return S->nFar + S->nNr; case 12: return S->nSel; } return 0; }
 EX(trShape) void trShape(Street* S, int k, double r) { S->out[k].r = r; }
 // a lane: p its points' x, y, z, the length to each and whether its height is final, 5 each; d: total, speed, circle x, z, r, the light's offset; n: points,
 // flags (1 loop, 2 a turn, 4 the apron's, 8 a railway, 16, 32 a junction at its end, its start), the light's group (-1 none), nodes from, to, the lane after a turn
 EX(trLane) int trLane(Street* S, const double* p, const double* d, const i32* n) {
-  S->grow(S->lanes, S->cl, S->nl + 1); Lane& L = *(S->lanes[S->nl] = S->keep<Lane>(1)); const int m = L.n = n[0], f = n[1]; double* q = S->keep<double>(m * 4); L.x = q; L.y = q + m; L.z = q + m * 2; L.L = q + m * 3; L.fix = S->keep<u8>(m); for (int i = 0; i < m; i++) { L.x[i] = p[i * 5]; L.y[i] = p[i * 5 + 1]; L.z[i] = p[i * 5 + 2]; L.L[i] = p[i * 5 + 3]; L.fix[i] = p[i * 5 + 4] != 0; }
+  S->grow(S->lanes.a, S->cl, S->nl + 1); Lane& L = *(S->lanes[S->nl] = S->keep<Lane>(1)); const int m = L.n = n[0], f = n[1]; double* q = S->keep<double>(m * 4); L.x = q; L.y = q + m; L.z = q + m * 2; L.L = q + m * 3; L.fix = S->keep<u8>(m); for (int i = 0; i < m; i++) { L.x[i] = p[i * 5]; L.y[i] = p[i * 5 + 1]; L.z[i] = p[i * 5 + 2]; L.L[i] = p[i * 5 + 3]; L.fix[i] = p[i * 5 + 4] != 0; }
   L.total = d[0]; L.speed = d[1]; L.cx = d[2]; L.cz = d[3]; L.r = d[4]; L.off = d[5]; L.last = NONE_H; L.loop = f & 1; L.transient = f >> 1 & 1; L.apron = f >> 2 & 1; L.rail = f >> 3 & 1; L.jEnd = f >> 4 & 1; L.jStart = f >> 5 & 1; L.group = n[2]; L.from = n[3]; L.to = n[4]; L.then = n[5]; L.lastOut = -1; return S->nl++;
 }
 // its points again (n: more than it had, once the baked lanes are in)
 EX(trLaneY) void trLaneY(Street* S, int i, const double* p, int n, double total) { Lane& L = *S->lanes[i]; if (n > L.n) { double* q = S->keep<double>(n * 4); L.x = q; L.y = q + n; L.z = q + n * 2; L.L = q + n * 3; L.fix = S->keep<u8>(n); } L.n = n; L.total = total; for (int k = 0; k < n; k++) { L.x[k] = p[k * 5]; L.y[k] = p[k * 5 + 1]; L.z[k] = p[k * 5 + 2]; L.L[k] = p[k * 5 + 3]; L.fix[k] = p[k * 5 + 4] != 0; } }
 // the cars where their rows say (all of it put into another module: the World's was made again)
-EX(trAdopt) void trAdopt(Street* S, double T) { S->T = T; for (int k = 0; k < S->nMove; k++) { Car& c = S->C[k]; c.segP = -1; if (c.loose) S->loose[S->nLoose++] = k; else if (c.path >= 0) S->join((int)c.path, k); } }
+EX(trAdopt) void trAdopt(Street* S, double T) { S->T = T; for (int k = 0; k < S->nMove; k++) { Car& c = S->C[k]; c.segP = -1; if (c.loose) S->loose[S->nLoose++] = k; else if (c.path >= 0 && !S->pooled(k)) S->join((int)c.path, k); } if (S->nPool) { S->ways(false); S->pack(true); S->streamed = 2; } }
 EX(trMove) void trMove(Street* S, int a, int b, int t, const double* p, int n) { Move* m = S->keep<Move>(1); m->A = a; m->B = b; m->T = t; m->n = n; memcpy(m->p, p, n * 8); m->more = S->lanes[a]->moves; S->lanes[a]->moves = m; if (t >= 0) S->lanes[t]->mv = m; }
 EX(trJoin) void trJoin(Street* S, int lane, int car) { S->join(lane, car); }
 EX(trPlace) int trPlace(Street* S, int car, int lane, double s) { return S->place(car, lane, s); }
@@ -137,8 +143,8 @@ EX(trPoint) void trPoint(Street* S, int lane, double s, int rough, int surf) { V
 EX(trCars) int trCars(Street* S, int lane, i32* to) { Lane& L = *S->lanes[lane]; for (int k = 0; k < L.nq; k++) to[k] = L.q[k]; return L.nq; }
 EX(trNear) int trNear(Street* S, i32* to) { int n = 0; for (int k = 0; k < S->nNear; k++) { Lane& L = *S->lanes[S->nearL[k]]; for (int j = 0; j < L.nq; j++) to[n++] = L.q[j]; } return n; }
 EX(trParked) void trParked(Street* S) { S->pDirty = 1; }
-// f: 1 there is a camera (x, y, z), 2 the layout's surface is in, 4 night
-EX(trStep) int trStep(Street* S, double dt, int f, double x, double y, double z) { S->cam = f & 1; S->surf = f >> 1 & 1; S->night = f >> 2 & 1; S->camx = x; S->camy = y; S->camz = z; return S->update(dt); }
+// f: 1 there is a camera (x, y, z), 2 the layout's surface is in, 4 night, 8 nobody is looking yet; clock: ways.h's
+EX(trStep) int trStep(Street* S, double dt, int f, double x, double y, double z, double clock) { S->fresh = f >> 3 & 1; S->clock = clock; S->ways(false); S->cam = f & 1; S->surf = f >> 1 & 1; S->night = f >> 2 & 1; S->camx = x; S->camy = y; S->camz = z; return S->update(dt); }
 EX(trBirds) void trBirds(Street* S, double dt, int cam, double x, double y, double z) { S->cam = cam; S->camx = x; S->camy = y; S->camz = z; S->fly(dt); }
 EX(trDraw) void trDraw(Street* S, const double* planes) { S->draw(planes); }
 EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
