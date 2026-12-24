@@ -10,7 +10,7 @@ import { binsOf } from './occlusion.js';
 import { MeshK, quats8 } from './kern.js';
 import { quats } from './gfx/quats.js';
 
-// the cells whose colour carries alpha (cut out by alphaTest: buildings.js paintAtlas's FRAME, RAIL_WOOD, RAIL_IRON)
+// the cells whose colour carries alpha (cut out by alphaTest: tools/bake/walls/paint.js's FRAME, RAIL_WOOD, RAIL_IRON)
 const CUT_CELLS = new Set([C.FRAME, C.RAIL_WOOD, C.RAIL_IRON]);
 export function cutCells(atl, n) { for (let i = 0; i < n * 4; i += 4) if (CUT_CELLS.has(atl[i])) return true; return false; }
 // The writer's whole index list: the late indices (roof furniture) after the others (M.main: where they start, so a draw

@@ -1,11 +1,11 @@
-"""Bake the town material sheet (tex/towns/) from CC0 ambientCG 1K-JPG downloads.
+"""Bake the town material sheet (tools/bake/walls/) from CC0 ambientCG 1K-JPG downloads.
 
 usage: python3 tools/towns/bake_materials.py DOWNLOAD_DIR
 DOWNLOAD_DIR holds one folder per asset, each the unzipped ambientCG `<Id>_1K-JPG.zip`
 (get it from https://ambientcg.com/get?file=<Id>_1K-JPG.zip).
 
 Each material becomes one 512 px square tile that covers 3 m x 3 m (one facade bay) and tiles seamlessly.
-Output, in a 5 x 4 grid of tiles, in the order of MATS below (buildings.js MAT indices must match):
+Output, in a 5 x 4 grid of tiles, in the order of MATS below (tools/bake/walls/paint.js MAT indices must match; then tools/bake/walls.py):
   mat_color.jpg   sRGB albedo with the ambient occlusion multiplied in
   mat_normal.jpg  OpenGL tangent-space normals (4:4:4, no chroma subsampling)
   mat_rough.jpg   grayscale roughness
@@ -14,7 +14,7 @@ import os, sys
 from PIL import Image, ImageChops, ImageStat
 
 SRC = sys.argv[1]
-OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'tex', 'towns')
+OUT = os.path.join(os.path.dirname(__file__), '..', 'bake', 'walls')
 T, COLS, ROWS = 512, 5, 4
 # (asset id, repeats across the 3 m tile, repeats down, rotate 90 deg[, options]). Options:
 #   lum: mean luminance to normalise to. Tinted materials (roofs, thatch, lawn, cut stone) are brought to a mid or light

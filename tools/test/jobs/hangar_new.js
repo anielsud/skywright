@@ -161,7 +161,7 @@ async function tunnel(fails) {
 }
 
 // #642 Medium 3: every tier's lean facade codes against Classic's cells at that tier (ids and numbers, not pixels). Classic
-// paints its building atlas at a cell size per tier (src/buildings.js buildingAtlas: 128 at Low, 192 at Medium, 256 at High,
+// has its building atlas at a cell size per tier (src/buildings.js buildingAtlas: 128 at Low, 192 at Medium, 256 at High,
 // 384 at Ultra, as realCity.js / realBuildings.js / towns.js pick it); New's lean bake (src/gfx/layers/leanAtlas.js) reads
 // that same atlas into its 112 x 112 layers. Before #642 Medium 3 the bake read every tier's atlas as Low's 128-texel cells,
 // so above Low each code's layer held another cell's texels (a stone block drawn as a glass wall). Per code: its kind (uCP z,
@@ -171,12 +171,11 @@ async function tunnel(fails) {
 // and of a wrong cell. modPath: the bake to judge (tools: another checkout's).
 export const ATLAS_TIERS = { low: 128, medium: 192, high: 256, ultra: 384 };
 export async function atlasTiers(modPath = '/src/gfx/layers/leanAtlas.js', tiers = Object.keys(ATLAS_TIERS)) {
-  const [{ buildingAtlas, packAtlas, codeTable }, { NCELL }, LA, { canvasRows }] = await Promise.all(['/src/buildings.js', '/src/facades.js', modPath, '/src/gfx/layers/buildings.js'].map((m) => import(m)));
-  await import('/src/buildings.js').then((B) => B.prewarmAtlas(ATLAS_TIERS.low)); /* (the photos in: the atlases painted as the game's) */
+  const [{ buildingAtlas, packAtlas, codeTable }, { NCELL }, LA] = await Promise.all(['/src/buildings.js', '/src/facades.js', modPath].map((m) => import(m)));
   const s2l = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)), codes = codeTable(), fails = [], worst = {};
   for (const tier of tiers) {
-    const A = buildingAtlas(ATLAS_TIERS[tier]); if (!A.packTex) packAtlas(A);
-    const p = A.packTex.image, { arr, lc, n: N = LA.LEAN_N } = LA.leanAtlas(p.data, p.width, codes, NCELL, canvasRows(A.map.image), p.width / 8 === 128 ? null : canvasRows(A.nrm.image)), NN = N * N, av = A.avg.image.data, w = { col: 0, win: 0, kind: 0, colAt: -1, winAt: -1 };
+    const A = buildingAtlas(ATLAS_TIERS[tier]); if (!(await A.ready)) fails.push(`${tier}: its pictures did not load`); if (!A.packTex) packAtlas(A);
+    const p = A.packTex.image, { arr, lc, n: N = LA.LEAN_N } = LA.leanAtlas(p.data, p.width, codes, NCELL, A.map.image.data, p.width / 8 === 128 ? null : A.nrm.image.data), NN = N * N, av = A.avg.image.data, w = { col: 0, win: 0, kind: 0, colAt: -1, winAt: -1 };
     for (let c = 0; c < LA.LEAN_CELLS; c++) {
       const r = codes.subarray(c * 4, c * 4 + 4), h = r[2] > r[0] ? Math.max(0, Math.min(1, r[3] - r[1])) : 0, cz = codes[(NCELL + c) * 4 + 2], cw = codes[(NCELL + c) * 4 + 3];
       const row = (k) => av.subarray((k * NCELL + c) * 4, (k * NCELL + c) * 4 + 4), r0 = row(0), r2 = row(2);

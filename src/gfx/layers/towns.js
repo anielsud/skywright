@@ -27,11 +27,11 @@
 //                       again when the window's bits change: per triangle, no per-pixel test)
 // Every drawable on BITS.world | BITS.city (the buildings' stats class).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { buildingAtlas, packAtlas, FAC_UTEX, DMG, DMG_SLOTS, DMG_HOLES, codeTable } from '../../buildings.js';
+import { buildingAtlas, packAtlas, FAC_UTEX, DMG, DMG_SLOTS, DMG_HOLES, codeTable, wallPx } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { SAMPLER } from '../gfx.js';
-import { CITY, ATTRS, leanParams, instanceParams, setChanged, leanBake, leanTexture, wallTier, canvasRows, facHalves, NEAR_FIRST } from './buildings.js';
+import { CITY, ATTRS, leanParams, instanceParams, setChanged, leanBake, leanTexture, wallTier, facHalves, NEAR_FIRST } from './buildings.js';
 import { LEAN_CELLS } from './leanAtlas.js';
 import { CULL2 } from './pieces.js';
 import { TOWN_FAR } from '../../buildings.js';
@@ -50,7 +50,7 @@ registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS_T,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns; if (!T || T.city || !T.chunkList) return; /* (a city's place: no towns of their own, the city layer's) */
-    const g = ctx.gfx, cellPx = { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, A = buildingAtlas(cellPx); if (!A.packTex) packAtlas(A);
+    const g = ctx.gfx, cellPx = wallPx(W.qName), A = buildingAtlas(cellPx); if (!A.packTex) packAtlas(A);
     const lr = wallTier(W.qName), [mL, mK, mD] = await Promise.all(['facade_lean' + lr, 'facade_lean_cut' + lr, 'building_low_dd'].map((n) => ctx.material(n))); /* (#642 Medium content: above Low the _r outputs, buildings.js wallTier) */
     if (HELD.T !== T || HELD.gfx !== g) { if (HELD.chunks && HELD.gfx === g) for (const ch of HELD.chunks.values()) for (const s of ch.subs || []) g.destroyMesh(s.mesh); HELD.T = T; HELD.gfx = g; HELD.chunks = new Map(); }
     const S = (ctx.S = { W, T, A, chunks: HELD.chunks, live: [], ms: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, verts: 0, tris: 0, meshes: 0, vBytes: 0, iBytes: 0, shown: null, seen: new Map(), freed: 0 });
@@ -65,7 +65,7 @@ registerLayer({
     for (const m of [ctx.MI.l, ctx.MI.k]) { g.setTexture(m, 'atlasA', ctx.tLean, sLean); g.setTexture(m, 'atlas2', ctx.one8, near); g.setTexture(m, 'lcodes', ctx.tLc, near); g.setTexture(m, 'tFacU', ctx.tFac, near); }
     /* the damage program's (building_low_dd: the colour and data atlases, the damage table, as the city layer binds its cut twin) */
     const W0 = A.map.image.width, H0 = A.map.image.height, m = ctx.MI.d, an = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: W.qName === 'low' ? LOW_ANISO : 8 });
-    ctx.tCol = tex(W0, H0, 'srgba8', canvasRows(A.map.image), lvOf(W0, H0)); ctx.tDat = tex(W0, H0, 'rgba8', canvasRows(A.data.image), lvOf(W0, H0)); g.generateMipmaps(ctx.tCol); g.generateMipmaps(ctx.tDat);
+    ctx.tCol = tex(W0, H0, 'srgba8', A.map.image.data, lvOf(W0, H0)); ctx.tDat = tex(W0, H0, 'rgba8', A.data.image.data, lvOf(W0, H0)); g.generateMipmaps(ctx.tCol); g.generateMipmaps(ctx.tDat);
     S.colVer = A.map.version; S.datVer = A.data.version;
     ctx.tDmg = tex(1 + DMG_HOLES, DMG_SLOTS, 'rgba32f', DMG.data); S.dmgVer = DMG.tex.version;
     ctx.tAvg = tex(NCELL, A.avg.image.height, 'rgba8', A.avg.image.data); S.avgVer = A.avg.version; ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable());
@@ -78,8 +78,8 @@ registerLayer({
     const S = ctx.S; if (!S || !camera) return;
     const t0 = performance.now(), g = ctx.gfx, A = S.A, T = S.T;
     if (A.packTex.version !== S.leanVer) { leanBake(ctx, A); S.leanVer = A.packTex.version; }
-    if (A.map.version !== S.colVer) { g.textureData(ctx.tCol, canvasRows(A.map.image), { width: A.map.image.width, height: A.map.image.height }); g.generateMipmaps(ctx.tCol); S.colVer = A.map.version; }
-    if (A.data.version !== S.datVer) { g.textureData(ctx.tDat, canvasRows(A.data.image), { width: A.data.image.width, height: A.data.image.height }); g.generateMipmaps(ctx.tDat); S.datVer = A.data.version; }
+    if (A.map.version !== S.colVer) { g.textureData(ctx.tCol, A.map.image.data, { width: A.map.image.width, height: A.map.image.height }); g.generateMipmaps(ctx.tCol); S.colVer = A.map.version; }
+    if (A.data.version !== S.datVer) { g.textureData(ctx.tDat, A.data.image.data, { width: A.data.image.width, height: A.data.image.height }); g.generateMipmaps(ctx.tDat); S.datVer = A.data.version; }
     if (A.avg.version !== S.avgVer) { g.textureData(ctx.tAvg, A.avg.image.data, { width: NCELL, height: A.avg.image.height }); S.avgVer = A.avg.version; }
     if (DMG.tex.version !== S.dmgVer) { g.textureData(ctx.tDmg, DMG.data, { width: 1 + DMG_HOLES, height: DMG_SLOTS }); S.dmgVer = DMG.tex.version; }
     if (FAC_UTEX.version !== S.facVer) { g.textureData(ctx.tFac, facHalves(), { width: 2, height: NFAC }); S.facVer = FAC_UTEX.version; }

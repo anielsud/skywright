@@ -109,6 +109,7 @@ Order, each one shipped by itself:
    differs. The airfield's moving things, `kern/airfield.h`. Both write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
    and only what moves is looked at in a frame. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
+   The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.
    The runways and their lights stay in JavaScript: a frame of
    them is a few compares (`layers/shown.js`). The city's signs are laid out whole by `kern/signs.h` (shops, street blades, Times
    Square's screens), the page only paints their atlas and hands the finished meshes on (`src/signs.js`). The ground: `kern/land.h` has every piece of streets, outer land, terrain and road

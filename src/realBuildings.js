@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { Place } from './place.js';
 import { FB } from './frameBudget.js';
-import { buildingMaterial, updateBuildingLights, useSolid } from './buildings.js';
+import { buildingMaterial, updateBuildingLights, useSolid, wallPx } from './buildings.js';
 import { toLocal } from './realworld.js';
 import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
@@ -94,7 +94,7 @@ export class RealScenery {
       lodges: (W.loc.lodges || []).map(([lat, lon, r]) => [...toLocal(W.real.meta, lat, lon), r]) })), s0 = V.work, st = W.startAt; this.chunkList = V.built; this.footStats = V.footStats; this.refiner = V.refiner;
     // now: what stands near where the flight starts (World.startAt); the rest as the camera comes near it (update). Without a start (tests, bakes): all
     if (st) V.step(st[0], st[1], NOW_R); else V.all(); const s1 = V.work, js = workSince(w0); this.loadWork = { index: js.index + s1.index - s0.index, tests: js.tests + s1.tests - s0.tests, cells: js.cells + s1.cells - s0.cells, verts: js.verts + s1.verts - s0.verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
-    this.roadsMs = performance.now() - t0; this.mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
+    this.roadsMs = performance.now() - t0; this.mat = buildingMaterial({ cellPx: wallPx(W.qName), interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
     (W.windowMats ||= []).push(this.mat);
   }
   // the chunks within reach of the camera, nearest first, a frame's share of World.later at a time (looked for again once it has moved 100 m)

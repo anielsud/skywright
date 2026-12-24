@@ -24,7 +24,7 @@
 // top section) comes down and when it has settled; the toppled top hitting the ground is a 'building_hit' too.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells } from './buildings.js';
+import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells, wallPx } from './buildings.js';
 import { WorldK, ASK } from './worldK.js';
 import { putIn, tableOf } from './kernMod.js';
 
@@ -34,7 +34,6 @@ const TIER = {
   high: { chunks: 480, shards: 260, dust: 1, fires: 9, mounds: 64 },
   ultra: { chunks: 720, shards: 380, dust: 1.2, fires: 12, mounds: 64 },
 };
-const CELLPX = { low: 128, medium: 192, high: 256, ultra: 384 };
 const ROW = (1 + DMG_HOLES) * 4; // floats per damage slot
 const HIT = 0, NEAR = 1, THAT = 2, FLAG = 3, TOP = 4, LOWER = 5, KIND = { waterTower: 1, gasStation: 2, silo: 3 }; // (kern/wreck.h ASK_*, K_*)
 const PIECE = { solid: true, piece: true }, F64 = (a) => Float64Array.from(a), I32 = (a) => Int32Array.from(a), boxes = (P) => F64(P.flatMap((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]));
@@ -54,7 +53,7 @@ export class Destruction {
     this.h0 = new Map(); // collision entry -> its height before any damage (setH; reset puts it back)
     this.byId = []; this.rows = null; this.events = []; this.tops = 0; this.K = null; this.p = 0; this.fxOn = 0; this.vehicles = 0;
     this.fx = null; this.onImpact = null; // (main.js: the flight's effects; multiplayer relay of our own blows)
-    this.bmat = buildingMaterial({ cellPx: CELLPX[world.qName] ?? 256, interiors: false, lean: world.qName === 'low' }); // (a falling top's walls)
+    this.bmat = buildingMaterial({ cellPx: wallPx(world.qName), interiors: false, lean: world.qName === 'low' }); // (a falling top's walls)
     noDamage(); this.ready = true;
   }
   // its side in the World's module, made when something is first hit; the module made again (never in a flight): all whole again
