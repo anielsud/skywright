@@ -1,26 +1,19 @@
-// Shared by the ground layers' draw sides (#642 P1: terrain.js, tiles.js, ...): what they hand the core besides vertex
+// Shared by the layers whose textures and parameters the page still sends: what they hand the core besides vertex
 // arrays. One kit per World (kitFor; the scene's off a flight), shared by the layers of every flight on it (#642 keep
 // meshes: the World's layers outlive a flight, layers.js life 'world'; a kit per flight uploaded the World's maps again
 // at each restart, ~100 MB of satellite imagery at New York). It lives while a layer holds it.
 //   textures   the build side's maps (the bakes' RGBA arrays, the satellite imagery's bitmaps, the city's cover map) are
 //              three Texture objects that game code fills and marks (needsUpdate): their data, never three's GPU copy.
 //              tex(t) gives the core texture for one, uploaded once and again whenever its version moves (the terrain
-//              shadow re-traced, the imagery repainted), with three's sampler settings (sampler(t))
-//   tables     gTables (tubeA / tubeB from shaders.js TUBES, rockBand from the World's detail uniforms) and layBits (the
-//              layout's window of drawn chunks, Layout.U), the data textures the terrain and street materials read:
-//              written when their contents change, shared by every material instance
+//              shadow re-traced, the imagery repainted), with three's sampler settings (samplerOf(t)). The ground layers,
+//              drawn in C++ (kern/land.h), take theirs from here too (src/landK.js feed)
 //   params     set(mi, list): the material parameters from the game's uniform values, sent only when they change
 //              (per-frame records are absolute state; an unchanged value is not sent again)
-// The uniform values are read from the same objects Classic's programs take theirs from (a material's userData.U,
-// shaders.js TUBES, Layout.U), so both modes see the same values each frame. gfx/test/materials/bind.js is the same
-// mapping for S1's test page.
 import * as THREE from 'three';
 import { SAMPLER } from '../gfx.js';
-import { TUBES } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
-import { wbK } from '../../airK.js';
 
-const KITS = new WeakMap(), NONE = {};
+const KITS = new WeakMap();
 /* the samplers a layer asked a texture for that nobody has: a field gone from the build side (null: one still loading). Every
    drawable waiting for it is never drawn, without an error: the browser jobs fail on any (tools/test/jobs/harness.js coreChecks) */
 export const MISSING = new Set();
@@ -57,8 +50,6 @@ class Kit {
     this.sent = new Map(); /* mi -> Map(sampler / state name -> key of what was last sent) */
     this.vals = new Map(); /* mi -> Map(param -> the floats last sent: compared value by value, no string made) */
     this.uploads = { n: 0, bytes: 0 }; /* (mesh and texture uploads, for the flight's figures: tools read and reset it) */
-    this.gT = new Map(); /* (rock bands -> { id, d, up, at }: one table per source of rock bands; the street materials have none) */
-    this.lB = null; this.lBd = new Float32Array(8 * 4); this.lBkey = '';
   }
   acquire() { this.users++; return this; }
   /* a material instance destroyed by its layer: what was sent to it forgotten (its id is reused: the next instance under it gets every value; src/gfx/layers/signs.js) */
@@ -67,7 +58,7 @@ class Kit {
   // INTERFACE.md section 3; Layers.release destroys an instance after the layer's dispose, so the destroys wait a task)
   release() {
     if (--this.users > 0) return; this.dead = true;
-    const ids = [...this.texs.values()].map((r) => r.id).concat([...this.gT.values()].map((t) => t.id), [this.lB].filter(Boolean));
+    const ids = [...this.texs.values()].map((r) => r.id);
     this.texs.clear(); this.sent.clear(); this.vals.clear();
     Promise.resolve().then(() => { for (const id of ids) try { this.gfx.destroyTexture(id); } catch { /* (the core already gone) */ } });
   }
@@ -113,12 +104,6 @@ class Kit {
     this.gfx.setTexture(mi, name, id, samplerOf(t, this.aniso)); m.set(name, key); return true;
   }
   sentOf(mi) { let m = this.sent.get(mi); if (!m) this.sent.set(mi, (m = new Map())); return m; }
-  forget(mi) { this.sent.delete(mi); this.vals.delete(mi); }
-  /* (the data tables are the same for every instance in a frame: worked out once per task (the frame's layer updates
-     run in one), not once per tile and material instance with a string of all their values as before (#642 sweep: most
-     of the tiles' and the layout's update time)) */
-  fresh() { if (this.tick) return; this.tick = true; this.frame = (this.frame || 0) + 1; queueMicrotask(() => { this.tick = false; this.lBdone = false; }); }
-
   // ---- parameters ----
   // list: [[name, floats]] (1-4 floats: float .. float4); sent where they differ from what this instance has
   set(mi, list) {
@@ -129,40 +114,6 @@ class Kit {
       if (same) continue; g.setParam(mi, name, TYPE[v.length], v); m.set(name, v.slice());
     }
   }
-
-  // ---- data tables ----
-  // gTables (24 x 3 RGBA32F): row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (terrain_low.mat)
-  gTables(U) {
-    /* (one table per source of rock bands: the terrain's and the layout ground's share the place's; the street materials,
-       which read no rock bands, have none. One shared table written from both flipped between them several times a
-       frame, 1.2 KB each, the last writer's left for every instance: #642 sweep) */
-    const rb = U?.rockBand?.value ?? NONE; this.fresh();
-    let T = this.gT.get(rb); if (!T) this.gT.set(rb, (T = { id: this.gfx.createTexture({ width: 24, height: 3, format: 'rgba32f' }), d: new Float32Array(24 * 3 * 4), up: false, at: -1 }));
-    if (T.at === this.frame) return T.id; /* (this frame's) */
-    const d = T.d, rbv = rb === NONE ? null : rb; let ch = !T.up;
-    const put = (row, arr) => { for (let i = 0; i < 24; i++) { const v = arr?.[i], o = (row * 24 + i) * 4, x = v ? v.x : 0, y = v ? v.y : 0, z = v ? v.z : 0, w = v ? v.w : 0;
-      if (d[o] !== x || d[o + 1] !== y || d[o + 2] !== z || d[o + 3] !== w) { d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = w; ch = true; } } };
-    put(0, TUBES.tubeA.value); put(1, TUBES.tubeB.value); put(2, rbv);
-    if (ch) { this.gfx.textureData(T.id, d, { width: 24, height: 3 }); T.up = true; }
-    T.at = this.frame; return T.id;
-  }
-  // layBits (8 x 1 RGBA32F): the layout window's 16 words as 16-bit halves (layout_cut.glsl); no layout: all clear
-  layBits() {
-    if (!this.lB) { this.lB = this.gfx.createTexture({ width: 8, height: 1, format: 'rgba32f' }); this.lBup = false; this.lBdone = false; }
-    this.fresh(); if (this.lBdone) return this.lB; /* (this frame's) */
-    const B = this.w?.layout?.U?.layBits?.value, d = this.lBd; let ch = !this.lBup;
-    for (let w = 0; w < 16; w++) { const x = B ? B[w] >>> 0 : 0, lo = x & 0xffff, hi = x >>> 16; if (d[2 * w] !== lo || d[2 * w + 1] !== hi) { d[2 * w] = lo; d[2 * w + 1] = hi; ch = true; } }
-    if (ch) { this.gfx.textureData(this.lB, d, { width: 8, height: 1 }); this.lBup = true; }
-    this.lBdone = true; return this.lB;
-  }
-  // the tables bound to an instance that reads them
-  bindTables(mi, U) {
-    const m = this.sentOf(mi), g = this.gfx, near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
-    const gt = this.gTables(U), lb = this.layBits();
-    if (m.get('gTables') !== 't' + gt) { g.setTexture(mi, 'gTables', gt, near); m.set('gTables', 't' + gt); }
-    if (m.get('layBits') !== 't' + lb) { g.setTexture(mi, 'layBits', lb, near); m.set('layBits', 't' + lb); }
-  }
-  layWin() { const v = this.w?.layout?.U?.layWin?.value; return v ? [v.x, v.y, v.z, v.w] : [0, 0, 1, 0]; }
 }
 
 // rows reversed (three's flipY for a data texture)
@@ -172,74 +123,3 @@ function flipRows(data, w, h, fmt) {
   return out;
 }
 function flipped(img) { const c = new OffscreenCanvas(img.width, img.height), x = c.getContext('2d'); x.translate(0, img.height); x.scale(1, -1); x.drawImage(img, 0, 0); return c; }
-
-// ---- the lean ground programs (#642 ground adopt; gfx/materials/CONVENTIONS.md "Cheap ground programs") ----
-// A ground drawable is drawn with the cheapest output that has every feature its tile, piece or place needs, picked from
-// state the layers already have, again whenever it changes (Watch: the tubes follow the camera, the terrain shadow turns on
-// where a hill shades something, the night): the features (NEED bits) a terrain drawable needs, the
-// outputs of a family cheapest first with what each has (LADDER), the pick (groundPick). The street and road outputs
-// are picked by layout.js (fade step, lamps). Which features a box needs is worked out in kern/land.h.
-export const NEED = { T: 1, R: 2, S: 4, E: 8, C: 16 }; /* tunnel mouths, rock bands, terrain shadow, far-imagery edge, city paving */
-const NT = NEED.T, NE = NEED.E, NC = NEED.C, NS = NEED.S, ALL = 31;
-const LADDER = {
-  terrain_low: [['terrain_low_lean_nc', 0], ['terrain_low_lean', NC], ['terrain_low_lean_m', NC | NE | NT], ['terrain_low_lean_s', NC | NE | NT | NS], ['terrain_low_lean_f', ALL]],
-  terrain_low_rot: [['terrain_low_rot_lean', NC], ['terrain_low_rot_lean_m', NC | NE | NT], ['terrain_low_rot_lean_s', NC | NE | NT | NS], ['terrain_low_rot_lean_f', ALL]],
-  /* (#642 ultra ground: the layout ground in a city with its lots' paving, quality.js GROUNDS; no `_f`: a place with rock bands takes terrain_low_rot's) */
-  terrain_low_rot_pave: [['terrain_low_rot_pave', NC], ['terrain_low_rot_pave_m', NC | NE | NT], ['terrain_low_rot_pave_s', NC | NE | NT | NS]],
-  terrain_low_detail: [['terrain_low_detail_lean', NC], ['terrain_low_detail_lean_m', NC | NE | NT], ['terrain_low_detail_lean_s', NC | NE | NT | NS], ['terrain_low_detail_lean_f', ALL]],
-  terrain_low_layout: [['terrain_low_layout_lean_nc', 0], ['terrain_low_layout_lean', NC], ['terrain_low_layout_lean_m', NC | NE | NT], ['terrain_low_layout_lean_s', NC | NE | NT | NS], ['terrain_low_layout_lean_f', ALL]],
-};
-// every output a family's drawables can be drawn with (each layer's OUTPUTS lists them: warm-drawn at the loading screen)
-export const groundOutputs = (fam) => LADDER[fam].map(([o]) => o);
-export function groundPick(fam, need) { const L = LADDER[fam]; for (const [o, has] of L) if ((need & ~has) === 0) return o; return L[L.length - 1][0]; }
-// a three geometry's box [x0, y0, z0, x1, y1, z1]
-export function boxOfGeo(g) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox; return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; }
-
-// ---- the terrain material family (gfx/materials/terrain_low.mat) ----
-const GROUND_U = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];
-const v = (U, k, n) => vals(U[k]?.value, n);
-// the ground_real parameters (params/ground_real.params) from a material's uniforms
-const wb = (a) => (a[0] *= wbK[0], a[1] *= wbK[1], a[2] *= wbK[2], a); /* (#642 ultra ground: the white balance of the light as drawn, airK.js; 1 at Low) */
-export const groundParams = (U) => [...GROUND_U.map(([k, n]) => [k, k === 'satWB' ? wb(v(U, k, n)) : v(U, k, n)]), ['sat', [U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0]]];
-// every parameter and sampler of terrain_low for a three terrain material (shaders.js terrainMaterial: its userData.U;
-// its emissive), the shared TUBES and the layout window. Samplers: ok false if an image is not in yet (draw nothing).
-export function terrainParams(kit, mi, mat) {
-  const U = mat.userData.U;
-  kit.set(mi, [
-    ['emissive', vals(mat.emissive || new THREE.Color(0, 0, 0), 3)],
-    ['tTile', [...vals(U.tOrig.value, 2), U.tSpan.value, U.shadowOn.value]],
-    ['sTile', [...vals(U.sOrig.value, 2), U.sSpan.value, TUBES.tubeN.value]],
-    ['skipRect', vals(U.skipRect.value, 4)], ['tubeBox', vals(TUBES.tubeBox.value, 4)], ['tubeY', vals(TUBES.tubeY.value, 2)],
-    ['satFarR', v(U, 'satFarR', 4)], ['coverR', vals(U.coverR.value, 3)], ['layWin', kit.layWin()],
-    ...groundParams(U),
-  ]);
-  kit.bindTables(mi, U);
-  let ok = true;
-  for (const [s, k] of [['albedoTex', 'albedoTex'], ['normTex', 'normTex'], ['shadowTex', 'shadowTex'], ['satFar', 'satFar'], ['coverTex', 'coverTex'], ['satHi', 'satHi']]) ok = kit.bind(mi, s, U[k]?.value) && ok;
-  return ok;
-}
-
-// ---- what the ground's parameters are read from, watched (#642) ----
-// Every value the parameters above and the street layers' come from is one of these uniforms, or a colour or number of the
-// material: each once for a layer, however many tiles and chunks read it. dirty(): any of them other than when last asked, in
-// one pass over plain numbers; only then are the parameters worked out and compared again, and the programs picked again.
-const READ = [...GROUND_U.map(([k]) => k), 'satGain', 'satDeshade', 'satDetail', 'tOrig', 'tSpan', 'sOrig', 'sSpan', 'shadowOn', 'skipRect', 'satFarR', 'coverR', 'albedoTex', 'normTex', 'shadowTex', 'satFar', 'coverTex', 'satHi',
-  'rRegion', 'rWear', 'rLay', 'rLW', 'rYellow', 'rLit', 'rCity', 'rLamp', 'rDash', 'rTint', 'uGF', 'uYellow', 'pSize', 'pVary', 'pJoint', 'pTint', 'gTint', 'pD', 'gD', 'sD', 'rD', 'tDet'];
-export class Watch {
-  constructor(kit) { this.L = []; this.seen = new Set(); this.hold(TUBES.tubeN, TUBES.tubeBox, TUBES.tubeY, { value: wbK }, kit.w?.layout?.U?.layWin); }
-  hold(...H) { for (const h of H) if (h && !this.seen.has(h)) { this.seen.add(h); const r = { h, v: undefined, k: -1, a: 0, b: 0, c: 0, d: 0 }; moved(r); this.L.push(r); } return this; } /* (as it is now: whoever asks for it has sent it) */
-  // a material, by its uniforms U (own: and its colours and finish)
-  of(mat, U = mat?.userData?.U, own = true) {
-    if (!mat || this.seen.has(U || mat)) return this; this.seen.add(U || mat); if (U) for (const k of READ) this.hold(U[k]);
-    if (own) for (const k of ['emissive', 'color']) if (mat[k]) this.hold({ value: mat[k] }); if (own) for (const k of ['emissiveIntensity', 'roughness', 'metalness']) if (mat[k] !== undefined) this.hold({ get value() { return mat[k]; } }); return this;
-  }
-  dirty() { let ch = false; for (const r of this.L) if (moved(r)) ch = true; return ch; }
-}
-function moved(r) {
-  const v = r.h.value; let k = 0, a = 0, b = 0, c = 0, d = 0;
-  if (typeof v === 'number' || typeof v === 'boolean') a = +v;
-  else if (v) { if (v.isTexture) { k = v.version + 1; if (r.v !== v) { r.v = v; r.k = -1; } } else if (v.isColor) { a = v.r; b = v.g; c = v.b; } else if (v.x !== undefined) { a = v.x; b = v.y; c = v.z ?? 0; d = v.w ?? 0; } else { a = v[0]; b = v[1] ?? 0; c = v[2] ?? 0; d = v[3] ?? 0; } }
-  else k = -2;
-  if (k === r.k && a === r.a && b === r.b && c === r.c && d === r.d) return false;
-  r.k = k; r.a = a; r.b = b; r.c = c; r.d = d; return true;
-}

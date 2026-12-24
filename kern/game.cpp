@@ -11,7 +11,8 @@
 #include "craft.h"
 #include "people.h"
 #include "stream.h"
-#include "land.h"
+#include "streets.h"
+#include "farland.h"
 #include "horizon.h"
 #include "trees.h"
 #include "canopy.h"
@@ -190,32 +191,46 @@ EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? s->wx : q == 1 ? s->wz :
 EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
-// the ground's drawing (land.h). s: the streaming it draws, or none; lists: 0 what to show or hide, 1 first drawings in, 2 sets that go, 3 pieces that need another program
-EX(laNew) Land* laNew(Stream* s) { Land* l = (Land*)halloc(sizeof(Land)); memset(l, 0, sizeof *l); l->s = s; l->ver = -1; if (s) { l->nn = s->n * s->n; l->fine = (i32*)halloc(l->nn * 4); l->block = (i32*)halloc(l->nn * 4); memset(l->fine, 255, l->nn * 4); memset(l->block, 255, l->nn * 4); } return l; }
+// the ground's drawing (land.h, streets.h; src/landK.js). s: the streaming it draws, or none; n, np: how many numbers (fours) and textures its bank has; ani: log2 of the anisotropy
+}
+namespace land {
+EX(laNew) Land* laNew(Stream* s, int n, int np, int ani) { Land* l = (Land*)halloc(sizeof(Land)); memset((void*)l, 0, sizeof *l); l->open(s, n, np, ani); return l; }
 EX(laFree) void laFree(Land* l) { l->end(); hfree(l); }
-EX(laMouths) double* laMouths(Land* l) { return &l->m.n; } // (then its places: laPlaces)
-EX(laPlaces) double* laPlaces(Land* l) { return &l->pl[0].rock; }
-EX(laLook) int laLook(Land* l) { return l->look(); }
-EX(laSlot) int laSlot(Land* l) { l->ok.push(0); return l->ok.n - 1; }
-EX(laOk) void laOk(Land* l, int k, int on) { l->ok.p[k] = (u8)on; }
-EX(laSet) int laSet(Land* l, int kind, int k) { return l->set(kind, k); }
-EX(laBox) void laBox(Land* l, int st, double x0, double z0, double x1, double z1) { Set& q = l->g.p[st]; q.b[0] = x0; q.b[1] = z0; q.b[2] = x1; q.b[3] = z1; q.hide = 2; }
-EX(laAdd) int laAdd(Land* l, int st, int id, int ok, int place, const float* b) { return l->add(st, (u32)id, ok, place, b); }
-EX(laId) void laId(Land* l, int i, int id) { l->p.p[i].id = (u32)id; }
-EX(laOn) void laOn(Land* l, int i, int ok) { l->p.p[i].ok = (i16)ok; }
-EX(laNeed) int laNeed(Land* l, int i) { return l->p.p[i].need; }
-EX(laMove) int laMove(Land* l, int i, const float* b) { Bit& q = l->p.p[i]; memcpy(q.b, b, 24); const int n = l->need(q), c = n != q.need; q.need = (u8)n; return c; }
-EX(laChunks) void laChunks(Land* l, int st, const i32* k, int n) { l->chunks(st, k, n); }
-EX(laHide) void laHide(Land* l, int st, int on) { l->g.p[st].hide = (u8)on; }
-EX(laLeave) void laLeave(Land* l, int st, int on) { l->g.p[st].leave = (u8)on; }
-EX(laRetire) void laRetire(Land* l, int st) { l->retire(st); }
+EX(laBank) float* laBank(Land* l) { return l->now; }
+EX(laSkin) int laSkin(Land* l, const Skin* k) { l->skins.push(*k); return l->skins.n - 1; }
+EX(laStreet) void laStreet(Land* l, const i32* of) { memcpy(l->street, of, sizeof l->street); }
+EX(laPave) void laPave(Land* l, u32 tex) { l->paveTex = tex; } // (the lots' paving, where there is any)
+EX(laReach) void laReach(Land* l, double d, double walk, double kerb, double pad) { l->reach[0] = d; l->reach[1] = walk; l->reach[2] = kerb; l->reach[3] = pad; }
+// (what is handed over: in a pen's records, begun by the page, its arrays in the arena)
+EX(laGeo) int laGeo(Land* l, int skin, int n, const float* pos, const float* nrm, const void* ix, int nix, int wide, int cull) { return l->geo(skin, n, pos, nrm, ix, nix, wide, cull); }
+EX(laGeos) Geo* laGeos(Land* l) { return l->geos.p; }
+EX(laRewrite) void laRewrite(Land* l, int i, int buf, const void* d, u32 bytes) { l->rewrite(i, buf, d, bytes); }
+EX(laTile) int laTile(Land* l, int skin, int n, const float* pos, const void* ix, int nix, int wide, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, n, pos, ix, nix, wide, alb, nor, w, own, at); }
+EX(laRibbon) int laRibbon(Land* l, int skin, int n, const u32* a, const void* ix, int nix, int wide, const float* b, int split, int far, const float* at) { const float* A[5]; for (int k = 0; k < 5; k++) A[k] = (const float*)(uptr)a[k]; return l->ribbon(skin, n, A, ix, nix, wide, b, split, far, at); }
+EX(laFine) void laFine(Land* l, int k, int cliff, const i32* words) { fine(*l, k, cliff, words); }
+EX(laBlock) void laBlock(Land* l, int name, const i32* of, int n, const i32* words) { block(*l, name, of, n, words); }
+EX(laSkirts) void laSkirts(Land* l, int n, const float* pos, const float* nrm, u32* ix, const i32* count) { skirts(*l, n, pos, nrm, ix, count); }
 EX(laGone) void laGone(Land* l, int st) { l->free(st); }
-EX(laReady) int laReady(Land* l, int st) { return l->g.p[st].ready; }
+// (a chunk: drawn coarse now, its fine drawing kept till its block has it; fine again before that: whether it was still there; let go of)
+EX(laLeave) void laLeave(Land* l, int k) { if (l->fine[k] >= 0) l->g.p[l->fine[k]].leave = 1; }
+EX(laBack) int laBack(Land* l, int k) { if (l->fine[k] < 0) return 0; l->g.p[l->fine[k]].leave = 0; return 1; }
+EX(laDrop) void laDrop(Land* l, int k) { if (l->fine[k] >= 0) l->free(l->fine[k]); l->unhold(k); }
 EX(laHold) void laHold(Land* l, int k) { l->hold(k); }
-EX(laDrop) void laDrop(Land* l, int k) { l->drop(k); }
-EX(laStep) int laStep(Land* l, int on) { return l->step(on); }
-EX(laList) const void* laList(Land* l, int q) { return q == 0 ? (const void*)l->show.p : q == 1 ? l->marks.p : q == 2 ? l->gone.p : q == 3 ? l->again.p : l->held.p; }
-EX(laCount) int laCount(Land* l, int q) { return q == 0 ? l->show.n : q == 1 ? l->marks.n : q == 2 ? l->gone.n : q == 3 ? l->again.n : l->held.n; }
+EX(laHeld) const i32* laHeld(Land* l) { l->marks.n = 0; for (int i = 0; i < l->held.n; i++) l->marks.push(l->held.p[i]); l->held.n = 0; return l->marks.p; } // (all it held, let go: laMarks of them)
+EX(laMarks) const i32* laMarks(Land* l) { return l->marks.p; }
+EX(laMarksN) int laMarksN(Land* l) { return l->marks.n; }
+EX(laRest) void laRest(Land* l) { l->rest(); }
+EX(laWake) void laWake(Land* l) { l->wake(); }
+EX(laFrame) int laFrame(Land* l, int on, int paving) { return l->frame(on, paving); }
+EX(laCount) int laCount(Land* l, int kind) { int n = 0; for (int i = 0; i < l->g.n; i++) n += l->g.p[i].used && l->g.p[i].kind == kind && !l->g.p[i].old; return n; } // (tools: sets of a kind)
+EX(laNeed) int laNeed(Land* l, int skin, const float* b) { return l->need(skin, b); } // (tests)
+}
+namespace game {
+// the far terrain (farland.h; src/gfx/layers/farfield.js)
+EX(faNew) FarLand* faNew() { FarLand* f = (FarLand*)halloc(sizeof(FarLand)); memset((void*)f, 0, sizeof *f); return f; }
+EX(faFree) void faFree(FarLand* f) { f->free(); hfree(f); }
+EX(faMerge) void faMerge(FarLand* f, int n, const float* pos, const void* nrm, const void* col, const void* cell, const u32* ix, int nix, const FarLand::Sector* s, double cx, double cz, double R) { const u32 b = (u32)n * 4; const Buf B[4] = {{pos, b * 3}, {nrm, b}, {col, b}, {cell, b}}; f->merge(n, B, ix, nix, s, cx, cz, R); }
+EX(faFrame) void faFrame(FarLand* f, int on, const double* cam, u32 tex, u32 how, const float* o) { f->frame(on, cam, cam + 16, tex, how, o); }
 }
 namespace game {
 // what's solid (kern/solids.h, src/solidsK.js)

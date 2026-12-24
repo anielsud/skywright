@@ -115,7 +115,7 @@ class Extra extends Map {
 }
 export class Flora {
   constructor(world) {
-    if (lastFlora) lastFlora.dispose(); lastFlora = this; // one flight at a time: what the last one held is let go
+    lastFlora = this; this.over = false; // (its World's: gone with that, not when another is made, for the tests go back to an earlier one)
     const t0 = performance.now();
     this.w = world; this.group = new Place('flora'); world.group.add(this.group); // (the group: shown or not, for all of it)
     const W = world, loc = W.loc, r = mulberry32(loc.seed * 3 + 11);
@@ -124,7 +124,7 @@ export class Flora {
     // the page only (the Node worlds keep the trees' reach as it was)
     this.canopy = null;
     if (typeof process === 'undefined' && W.real && loc.id) {
-      loadCanopy(loc.id).then((d) => { if (d && lastFlora === this) this.canopy = new FarCanopy(W, d, W.qName === 'low' ? CANOPY_R : this.T.far); });
+      loadCanopy(loc.id).then((d) => { if (d && !this.over) this.canopy = new FarCanopy(W, d, W.qName === 'low' ? CANOPY_R : this.T.far); });
     }
     this.atlas = foliageAtlas(this.T.atlas); this.rockTex = W.detailU.rD.value;
     this.mask = null; this.extra = new Extra(); this.exFar = this.extra.far; this.extraN = 0;
@@ -149,7 +149,7 @@ export class Flora {
     // (the street species' variants by age: streetTrees.js picks one by the trunk's girth)
     const sv = { y: [], m: [], o: [] }; for (const gr of this.groups) if (gr.street) for (const V of gr.vars) sv[V.age === 'o' ? 'o' : V.age === 'y' ? 'y' : 'm'].push(V);
     if (typeof process === 'undefined' && W.real && loc.id && this.kinds.broadleaf) loadStreetTrees(loc.id).then((S) => {
-      if (!S || lastFlora !== this) return;
+      if (!S || this.over) return;
       this.street = S; this.extra.vars = sv.m.length ? sv : this.kinds.broadleaf.vars; this.extra.S = S; this.extra.clear();
       this.grove.street(S.at.keys()); this.grove.redo(-Infinity, -Infinity, Infinity, Infinity); this.wantAt = null;
     });
@@ -165,7 +165,7 @@ export class Flora {
     this.cover = new GroundCover(this);
     // a baked layout chunk's surface arrived (#294): its cells' trees generated again on it (on its heights,
     // off its paving), the old ones drawn until then
-    W.layout?.onActive((b) => { if (lastFlora === this) this.grove.redo(b.x0, b.z0, b.x1, b.z1); });
+    W.layout?.onActive((b) => { if (!this.over) this.grove.redo(b.x0, b.z0, b.x1, b.z1); });
     this.buildMs = performance.now() - t0;
   }
   // how far the models reach now (m)
@@ -323,7 +323,7 @@ export class Flora {
   }
   // its World gone (World.dispose): freed now, not when the next flight's Flora is made (lastFlora held it, and through it
   // the whole World, in the hangar)
-  gone() { if (lastFlora !== this) return; lastFlora = null; this.dispose(); }
+  gone() { if (this.over) return; this.over = true; if (lastFlora === this) lastFlora = null; this.dispose(); }
   dispose() { this.canopy?.dispose(); this.cover?.dispose(); this.grove?.free(); }
 }
 

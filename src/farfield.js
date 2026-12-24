@@ -11,8 +11,7 @@ import { cellGrids } from './fieldK.js';
 
 const SEA_DROP = 100; // drowned vertices sit at least this far under the sea, so coasts can't z-fight from far away
 const BATCH = 16; // cells built at a time (a frame's share of streaming takes as many of these as fit)
-const SECTORS = 64; // the merged cells are ordered by bearing from the field's centre, in this many sectors (see cull)
-const _fr = new THREE.Frustum(), _pv = new THREE.Matrix4();
+const SECTORS = 64; // the merged cells are ordered by bearing from the field's centre, in this many sectors (kern/farland.h draws the runs in view)
 
 export class FarField {
   constructor(world, tiles) {
@@ -27,11 +26,11 @@ export class FarField {
     const wU = world.waterMat.userData.U;
     this.U = { farMask: wU.farMask, farMaskOrigin: wU.farMaskOrigin, farMaskSize: wU.farMaskSize, farCell: wU.farCell };
     this.U.farMask.value = this.mask; this.U.farMaskSize.value = this.M; this.U.farCell.value = this.T;
-    this.sec = null; this.vis = new Uint8Array(SECTORS);
+    this.sec = null;
     this.center = null; this.job = null; this.maskDirty = true; this.dirty = 0;
     this.templates = new Map(); this.built = false; /* (the first build done: it's part of loading, all at once) */
-    // (no three mesh or material, #642: each build's arrays for its draw side, src/gfx/layers/farfield.js, which draws the
-    // same two index ranges from the same cull)
+    // (no three mesh or material, #642: each build's arrays for its draw side, src/gfx/layers/farfield.js, which draws
+    // the runs of its sectors in view)
     this.draw = null;
     this.applyRadius();
   }
@@ -43,23 +42,6 @@ export class FarField {
   applyRadius() { FOG.fogEnd.value = this.fadeEnd(); }
   fadeEnd() { return (this.R - 1) * this.T; } // everything is fully hazed by here, inside the far field's ragged rim
   viewDist() { return (this.R + 1.5) * this.T; } // camera far plane
-
-  // the index range(s) for this camera: the shortest run of sectors (cyclic) that holds every sector in its frustum;
-  // part 0 is that run (up to the last sector), part 1 the rest of it when it wraps past the last sector
-  cull(cam, part) {
-    const S = this.sec; if (!S) return [0, part ? 0 : Infinity];
-    _fr.setFromProjectionMatrix(_pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    const v = this.vis; let any = false;
-    for (let s = 0; s < SECTORS; s++) any = (v[s] = S.count[s] > 0 && _fr.intersectsBox(S.box[s]) ? 1 : 0) || any;
-    if (!any) return [0, 0];
-    // the longest cyclic gap of sectors not needed: draw everything else
-    let best = 0, bestEnd = 0, run = 0;
-    for (let q = 0; q < 2 * SECTORS; q++) { if (v[q % SECTORS]) run = 0; else if (++run > best && run <= SECTORS) { best = run; bestEnd = q % SECTORS; } }
-    const a = best ? (bestEnd + 1) % SECTORS : 0, b = best ? (bestEnd - best + SECTORS) % SECTORS : SECTORS - 1; // first, last sector drawn
-    const end = (s) => S.start[s] + S.count[s];
-    if (a <= b) return part ? [0, 0] : [S.start[a], end(b) - S.start[a]];
-    return part ? [0, end(b)] : [S.start[a], S.total - S.start[a]];
-  }
 
   segsFor(d) { return d <= 7.5 ? 8 : d <= 13 ? 4 : 2; }
 
@@ -94,7 +76,7 @@ export class FarField {
     // (a cell invalidate() dropped while this job was under way is built again here: a few small cells, no hitch)
     const list = want.map((c) => { const k = c.i + ',' + c.j + ',' + c.segs; let cell = this.cells.get(k); if (!cell) this.cells.set(k, (cell = this.buildCell(c, cellGrids(this.w, [c], this.T)[0]))); return cell; });
     const shown = new Map(); for (const c of list) shown.set(c.i + ',' + c.j, c);
-    // ordered by sector (bearing of the cell's centre from cx,cz), each sector's index range and bounding box kept (cull)
+    // ordered by sector (bearing of the cell's centre from cx,cz), each sector's index range and bounding box kept
     const secOf = (c) => Math.min(SECTORS - 1, Math.floor(((Math.atan2(c.j + 0.5 - cz, c.i + 0.5 - cx) / (2 * Math.PI)) + 1) % 1 * SECTORS));
     for (const c of list) c.sec = secOf(c);
     list.sort((p, q) => p.sec - q.sec);
