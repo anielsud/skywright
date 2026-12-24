@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { uprightStage, unpremultiply } from './hangar.js';
 import { Built, SOLO } from './built.js';
+import { picturesReady } from './pictures.js';
 
 const STYLE = 4; // bump when the look of the pictures changes: every picture is redrawn (3: land vehicles, 4: nothing floating)
 export const SAVED_SIZE = [320, 240], STOCK_SIZE = [400, 300];
@@ -60,6 +61,7 @@ class Studio {
     cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c); cam.near = dist / 50; cam.far = dist * 4; cam.updateProjectionMatrix();
   }
   async draw(design, [w, h], quality) {
+    await picturesReady(design);
     const W = w * SS, H = h * SS, cam = this.cam, ex = this.core.renderer?.toneMappingExposure ?? 1;
     cam.aspect = w / h;
     const all = new THREE.Group(), root = new THREE.Group(); all.add(root); let built = null, px = null, shadow = null; const tm = (lastTiming = { t0: performance.now() });

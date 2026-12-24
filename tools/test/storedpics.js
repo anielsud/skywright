@@ -2,7 +2,7 @@
 // them), each one the game knows there and without loss, and no other. `node ... tools/test/storedpics.js key`: the key written (the bake's last step).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { PICTURES, picture, picturesReady } from '../../src/pictures.js';
+import { PICTURES, picture, picturesOf, picturesReady } from '../../src/pictures.js';
 import { FILES, FROM } from '../bake/pictures/index.js';
 export const nodeSuite = { files: ['src/pictures.js', 'src/cabKit.js', 'src/jetCockpit.js', 'src/bubbleCockpit.js', 'src/partDetail.js', 'src/planeMaterials.js', 'tools/bake/pictures/*', 'tools/bake/pictures.py', 'assets/pictures/*', 'tools/test/storedpics.js'] };
 const at = (f) => new URL('../../' + f, import.meta.url), DIR = 'assets/pictures/';
@@ -10,11 +10,14 @@ const key = () => { const h = createHash('sha256'); for (const f of FILES) h.upd
 const lossless = (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' && b.indexOf('VP8L', 12, 'latin1') > 0;
 export const cases = () => [{ id: 'the stored pictures', cost: 1 }];
 export async function runCase() {
-  const fetch0 = globalThis.fetch; let down = true; globalThis.fetch = (u, o) => (down ? Promise.reject(new Error('no network')) : fetch0(u, o)); const warn = console.warn; console.warn = () => {}; /* (every download fails, a texture made, then the network back) */
-  let early, v0; try { early = picture('dial'); v0 = early.image ? -1 : early.version; await picturesReady(); down = false; await picturesReady(); } finally { globalThis.fetch = fetch0; console.warn = warn; }
+  const fetch0 = globalThis.fetch; let down = true; globalThis.fetch = (u, o) => (down && /pictures\//.test(String(u)) ? Promise.reject(new Error('no network')) : fetch0(u, o)); const warn = console.warn; console.warn = () => {}; /* (every download fails, a texture made, then the network back) */
+  const { placesReady } = await import('../../src/placeModels.js'); await placesReady(); const { Built } = await import('../../src/built.js'), { PARTS } = await import('../../src/parts.js'), jet = { name: 'jet', parts: [{ id: 'ck_fighter', pos: [0, 0, 0], rot: [0, 0, 0], color: PARTS.ck_fighter.color }] };
+  down = true; let early, v0, dim0, dim1; try { early = picture('dial'); v0 = early.image ? -1 : early.version; dim0 = new Built(jet, {}).shop.dim?.size; await picturesReady(); down = false; await picturesReady(); dim1 = new Built(jet, {}).shop.dim?.size; } finally { globalThis.fetch = fetch0; console.warn = warn; }
   const late = v0 === 0 && !!early.image && early.version > v0 && !!picture('dial').image;
   const was = existsSync(at(DIR + 'key.txt')) ? readFileSync(at(DIR + 'key.txt'), 'utf8').trim() : 'none', now = key(), there = readdirSync(at(DIR)).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5));
   const bad = [...PICTURES.filter((n) => !there.includes(n)).map((n) => `${n}: not there`), ...there.filter((n) => !PICTURES.includes(n)).map((n) => `${n}: the game never asks for it`), ...there.filter((n) => !lossless(readFileSync(at(`${DIR}${n}.webp`)))).map((n) => `${n}: not a lossless WebP`)];
-  return [{ name: 'the stored pictures: one whose download failed shows once it is in', ok: late, why: late ? 'in' : 'its texture never got its image' }, { name: 'the stored pictures: painted from what is there now', ok: was === now, why: was === now ? now : `${was}, not ${now}: python3 tools/bake/pictures.py` }, { name: 'the stored pictures: every one there, lossless, and no other', ok: !bad.length, why: bad.join('; ') || `${there.length}` }];
+  const short = []; let shown = 0; /* (each part by itself: the pictures its paints show, among those asked for with a vehicle that has it) */
+  for (const id of Object.keys(PARTS)) { const d = { name: id, parts: [{ id, pos: [0, 0, 0], rot: [0, 0, 0], color: PARTS[id].color }] }, L = picturesOf(d); for (const m of new Built(d, {}).mats.values()) for (const k in m) { const n = m[k]?.userData?.picture; if (n) { shown++; if (!L.includes(n)) short.push(`${id}: ${n}`); } } }
+  return [{ name: 'the stored pictures: loaded with every part that shows them', ok: shown > 50 && !short.length, why: short.length ? short.slice(0, 5).join('; ') : `${shown} shown` }, { name: 'the stored pictures: a cockpit lit before its panels were in is lit by them after', ok: dim0 > 0 && dim1 === 0, why: `${dim0} not in, then ${dim1}` }, { name: 'the stored pictures: one whose download failed shows once it is in', ok: late, why: late ? 'in' : 'its texture never got its image' }, { name: 'the stored pictures: painted from what is there now', ok: was === now, why: was === now ? now : `${was}, not ${now}: python3 tools/bake/pictures.py` }, { name: 'the stored pictures: every one there, lossless, and no other', ok: !bad.length, why: bad.join('; ') || `${there.length}` }];
 }
 if (process.argv[2] === 'key' && process.argv[1]?.endsWith('storedpics.js')) { writeFileSync(at(DIR + 'key.txt'), key() + '\n'); console.log('key', key()); }

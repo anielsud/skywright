@@ -1,5 +1,5 @@
 // The pictures that never change (instrument panels, labels, tyre treads, plane skin, soot...), painted once by tools/bake/pictures.py (the painters: tools/bake/pictures/)
-// and stored without loss, assets/pictures/<name>.webp. picture(name) is the texture. picturesReady() has them all in: awaited before the first vehicle is made
+// and stored without loss, assets/pictures/<name>.webp. picture(name) is the texture. picturesReady(design) has a vehicle's in: awaited before the first vehicle is made
 // (main.js boot) and before a flight; one asked for sooner, or whose download failed, shows once it is in (its version goes up).
 import * as THREE from 'three';
 
@@ -15,11 +15,16 @@ async function fetch1(name) {
     catch (e) { if (k >= 2) throw new Error(`picture ${name}: ${e?.message || e}`); await new Promise((f) => setTimeout(f, 300 + k * 1200)); }
   }
 }
-export const picturesReady = () => Promise.all(PICTURES.map((n) => load(n).catch((e) => console.warn(e.message)))); /* (never rejects: a picture short is a plain surface) */
+// the big cockpits' own (52 MB of the 68 unpacked): in memory only once a vehicle has that cockpit
+const OWN = { bubble: ['ck_bubble'], jet: ['ck_fighter', 'ck_tandem'], deck: ['ck_airliner'] }, ownOf = (n) => OWN[n.split('-')[0]];
+export const picturesOf = (design) => PICTURES.filter((n) => { const o = design && ownOf(n); return !o || design.parts.some((p) => o.includes(p.id)); });
+export const picturesIn = (design) => picturesOf(design).every((n) => got.has(n));
+// what a vehicle of `design` shows, in (no design: every one). Never rejects: a picture short is a plain surface
+export const picturesReady = (design) => Promise.all(picturesOf(design).map((n) => load(n).catch((e) => console.warn(e.message))));
 // a texture of picture `name`, new each time (what it is drawn with is its asker's), its image shared
 export function picture(name, { srgb = false, repeat = null, anisotropy = 1 } = {}) {
   if (!PICTURES.includes(name)) throw new Error(`no picture ${name} (tools/bake/pictures.py)`);
-  const t = new THREE.Texture(got.get(name) || null); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy;
+  const t = new THREE.Texture(got.get(name) || null); t.userData.picture = name; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
   if (t.image) t.needsUpdate = true; else { if (!waiting.has(name)) waiting.set(name, new Set()); waiting.get(name).add(t); load(name).catch((e) => console.warn(e.message)); }
   return t;

@@ -194,7 +194,7 @@ export async function setup(ctx, lean = false, heat = true, fine = false) {
 function coreTexture(ctx, t, own) {
   const V = S0(ctx), g = ctx.gfx; let e = V.tex.get(t);
   if (e && e.version === t.version) { own.add(t); return e.id; }
-  const im = t.image; if (!im || !(im.width > 0)) return t.isDataTexture ? V.zero : V.white;
+  const im = t.image; if (!im || !(im.width > 0)) return t.isDataTexture || !im ? V.zero : V.white; /* (a picture on its way: dark till then, not a glaring white panel) */
   const srgb = t.colorSpace === THREE.SRGBColorSpace, data = im.data;
   const levels = mipped(t) ? Math.floor(Math.log2(Math.max(im.width, im.height))) + 1 : 1;
   let id;
