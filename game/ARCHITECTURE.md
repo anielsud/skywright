@@ -161,6 +161,15 @@ One heap a module (`kern/mem.h`). What stays between calls is in it, with its fr
 room doesn't get slower as a place fills up (a city is some 40,000 boxes and thousands of pieces); one job's working arrays
 are in an arena, given back all at once.
 
+## Numbers are names
+
+Things kept once and shared (paints, pictures, shapes, looks, facades) are found by number in a table. The number is a name: it may be
+compared for "the same one", and nothing else. It says when the session first met the thing, so the same design or tile gets
+other numbers on another day. Where an order is needed (what is drawn first, which run comes before which), it comes from the
+thing being built: its nodes, parts or rows, in the order they stand there.
+Two bugs came from reading an order into a number: facades, and a vehicle's paints (#794). The Node tests hand out the paints' numbers in a
+scrambled order (`kern/build/paint.h paintNew`, `works.shaken`), so code that does it fails there every time. A new shared table gets the same.
+
 ## Checks
 
 A port gives the reference's answers: exactly where it is the same arithmetic, or within a stated tolerance where the

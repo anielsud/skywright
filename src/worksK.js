@@ -9,13 +9,15 @@ import { WASM } from '../vendor/kern/works.js';
 import { KMOD } from './kernMod.js';
 import { guest } from './lentK.js';
 
-const BIG = 24 << 20, SPARE = 4 << 20; let E0 = null, look = 0;
+const BIG = 24 << 20, SPARE = 4 << 20; let E0 = null, look = 0, starts = 0;
 function start() {
   const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, {}); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
   E.turn = 0; for (const k of ['areset', 'atrim', 'paintJob']) { const f = E[k]; E[k] = () => { E.turn++; return f(); }; }
+  if (works.shaken) E.paintsMixed((++starts * 0x9e3779b1) | 1);
   if (works.shaken) for (const k in E) if (typeof E[k] === 'function') { const f = E[k]; E[k] = (...a) => { const r = f(...a); E.memory.grow(0); return r; }; } return E; // (turn: whose job the room is in now: simplifyK.js keeps its own between calls)
 }
-// (works.shaken: every call, this one too, ends every view of its memory, as growing does, so that code that holds on to one fails each time and not once in a while: tools/test/node/setup.mjs)
+// (works.shaken: every call, this one too, ends every view of its memory, as growing does, so that code that holds on to one fails each time and not once in a while: tools/test/node/run.mjs;
+// and paints get their numbers in a scrambled order, another in each module started, so that code that reads an order into them does too: kern/build/paint.h paintNew)
 // the one at work; a new one once it holds a lot (what lies in the old keeps it: it goes with the last of that), or has gone quiet
 export function works() {
   if (E0 && E0.given() > BIG) E0 = null;
