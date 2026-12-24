@@ -1,5 +1,5 @@
 // A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (gfx/layers/vehicleLean.js, its
-// JavaScript twin), today's vertex layout (gfx/layers/vehicle.js layout) and a parked model's pieces joined (traffic.js).
+// JavaScript twin), and today's vertex layout (gfx/layers/vehicle.js layout).
 // three's BufferAttributes in (read where they lie), new typed arrays out; each returns null where there's no compiled code.
 import { worksIf as mod, put, attr } from './worksK.js';
 
@@ -31,21 +31,6 @@ export function layoutK(g, ranges, { partK, liv, livM, light }) {
   const p = E.lay(job(E, { g, ranges, livM, light }), partK ?? NaN, liv ? 1 : 0) >>> 0, b = E.memory.buffer, O = new Int32Array(b, p, 6), n = O[0], c = (T, q, k) => new T(b, q >>> 0, k).slice();
   return { buffers: [c(Float32Array, O[1], n * 3), c(Int16Array, O[2], n * 4), c(Float32Array, O[3], n * 2), c(Float32Array, O[4], n * 2), c(Float32Array, O[5], n * 20)], n };
 }
-// pieces joined, unindexed: each { g (with a normal), m: its Matrix4's elements, nm: its normal matrix's, flip }: { position,
-// normal, uv, uv1 (when every piece has it), livPos (the same) }, or null
-export function joinK(pieces) {
-  const E = mod(); if (!E) return null; E.areset();
-  const n = pieces.map((q) => (q.g.index || q.g.attributes.position).count), N = n.reduce((s, k) => s + k, 0), has = (k) => pieces.every((q) => q.g.attributes[k]), u1 = has('uv1'), lv = has('livPos'), al = (w) => E.aalloc(N * w * 4) >>> 0;
-  const out = [al(3), al(3), al(2), u1 ? al(2) : 0, lv ? al(3) : 0], a = E.aalloc(160) >>> 0, m = E.aalloc(200) >>> 0, ex = [u1, lv]; let at = 0;
-  pieces.forEach((q, i) => {
-    const A = q.g.attributes, R = [A.position, A.normal, A.uv, ex[0] ? A.uv1 : null, null, null, null, ex[1] ? A.livPos : null, null, null].map((x) => attr(E, x)), ix = q.g.index, x = put(E, ix), b = E.memory.buffer;
-    new Int32Array(b, a, 40).set(R.flat()); new Float64Array(b, m, 16).set(q.m); new Float64Array(b, m + 128, 9).set(q.nm);
-    E.piece(a, x, ix ? ix.array.BYTES_PER_ELEMENT : 0, n[i], m, m + 128, q.flip ? 1 : 0, at, ...out); at += n[i];
-  });
-  const f = (p, w) => new Float32Array(E.memory.buffer, p, N * w).slice();
-  return { position: f(out[0], 3), normal: f(out[1], 3), uv: f(out[2], 2), ...(u1 ? { uv1: f(out[3], 2) } : {}), ...(lv ? { livPos: f(out[4], 3) } : {}) };
-}
-
 // a geometry's area (farLod.js area): attributes P, its points, and ix, its corners (or none), n of them; or null
 export function areaK(P, ix, n) { const w = ix?.array.BYTES_PER_ELEMENT ?? 0, E = P.array instanceof Float32Array && n > 300 && w !== 1 ? mod() : null; if (!E) return null; E.areset(); return E.area(put(E, P), put(E, ix), w, Math.floor(n / 3)); }
 // farLod.js hull2: the convex hull of points (P: x, y, z in a row) seen along an axis, their numbers u and w: [[x, y], ...]

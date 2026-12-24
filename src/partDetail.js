@@ -13,9 +13,10 @@ import { clip, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { named } from './named.js';
 import { setLook } from './matLook.js';
+import { same } from './gather.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
+export const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
 
 // Same attribute set + an index on every geometry so a Bag can merge them.
 export function norm(g) {
@@ -67,8 +68,8 @@ export function kitSlot(mat) {
   }
   return kitSlots.has(mat) ? kitSlots.get(mat) : -1;
 }
-// geometry (already normalised) re-coloured for kit slot i
-export function kitUV(g, i) { const a = g.attributes.uv, u = (i + 0.5) / KIT.length; for (let k = 0; k < a.count; k++) a.setXY(k, u, 0.5); return g; }
+// kit slot i's spot in the palette, as a shape's uv (gather.js)
+export const kitSpot = (i) => same([(i + 0.5) / KIT.length, 0.5]);
 
 // a box or round rod from a to b
 export function bar(a, b, w, h = w, round = false, segs = 8) {

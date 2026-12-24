@@ -250,31 +250,66 @@ EX(lay) LOut* lay(const Job* Jp, double partK, int liv) {
   return O;
 }
 
-// ---- pieces joined (traffic.js mergeByMaterialGen): one piece's triangles, unindexed, into the joined arrays from vertex `at`:
-// positions through M (its determinant's sign: flip, the winding put back), normals through Nm (three's normal matrix).
-// a: position, normal, uv, uv1, livPos (POS, NOR, UV, UV1, LIV of a Job's); ix: its indices (w 2 or 4 bytes; 0: none), n corners
-// (floats and an affine matrix, as nearly every piece: straight through; anything else, the loop after it)
-template <class I> static void pieceF(const float* P, const float* N, const float* U, const float* U1, const float* L, const Attr* a, const I* ix, int n, const double* M, const double* Nm, int flip, float* p, float* o, float* uv, float* uv1, float* liv) {
-  const int wu = a[UV].w, w1 = a[UV1].w, wl = a[LIV].w; const d2 X = { M[0], M[1] }, Y = { M[4], M[5] }, Z = { M[8], M[9] }, T = { M[12], M[13] }, A = { Nm[0], Nm[1] }, B = { Nm[3], Nm[4] }, C = { Nm[6], Nm[7] }; const double Xz = M[2], Yz = M[6], Zz = M[10], Tz = M[14], Az = Nm[2], Bz = Nm[5], Cz = Nm[8];
-  for (int k = 0, m = 0; k < n; k++, p += 3, o += 3, uv += 2) {
-    const int s = flip && m ? k - m + 3 - m : k; if (++m == 3) m = 0; const u32 i = ix ? ix[s] : s; const float* q = P + i * 3; double x = q[0], y = q[1], z = q[2]; d2 v = X * x + Y * y + Z * z + T; p[0] = (float)v[0]; p[1] = (float)v[1]; p[2] = (float)(Xz * x + Yz * y + Zz * z + Tz);
-    q = N + i * 3; x = q[0]; y = q[1]; z = q[2]; v = A * x + B * y + C * z; z = Az * x + Bz * y + Cz * z; x = v[0]; y = v[1]; const double l = sq(x * x + y * y + z * z), h = 1 / (l ? l : 1); o[0] = (float)(x * h); o[1] = (float)(y * h); o[2] = (float)(z * h);
-    if (U) { q = U + i * wu; uv[0] = q[0]; uv[1] = q[1]; } else uv[0] = uv[1] = 0; if (uv1) { q = U1 + i * w1; uv1[0] = q[0]; uv1[1] = q[1]; uv1 += 2; } if (liv) { q = L + i * wl; liv[0] = q[0]; liv[1] = q[1]; liv[2] = q[2]; liv += 3; }
-  }
+// ---- pieces gathered (src/gather.js): shapes joined into one set of arrays, each placed, turned, mirrored, doubled or thinned out as it goes, an
+// attribute a pass, from where it lies to where it stays. What one lacks, or has the same all over (its colour), comes as four numbers.
+enum { TWO = 1, TURN = 2, MIRROR = 4, THIN = 8 }; // (two: once more, facing the other way; turn: the winding reversed; mirror: x negated; thin: only the vertices its corners use)
+struct Piece { const void* ix; i32 w, ni, nv, how; const double *M, *N; i32 vs, is, kept; u32 *pick, *to; }; // (M: its place, or none, N: its normals'; the rest is found here)
+struct Strand { Attr a; float c[4]; };
+struct Gathered { i32 nv, ni; void* ix; };
+template <class I, class O> static void corners(const Piece& q, const I* ix, O* o) {
+  const bool turn = q.how & TURN; const u32 at = q.vs; const auto v = [&](int k) { const u32 i = ix ? ix[k] : k; return (O)(at + (q.to ? q.to[i] : i)); }; o += q.is; int k = 0;
+  for (; k + 2 < q.ni; k += 3) { o[k] = v(k); o[k + 1] = v(k + (turn ? 2 : 1)); o[k + 2] = v(k + (turn ? 1 : 2)); } for (; k < q.ni; k++) o[k] = v(k);
+  if (q.how & TWO) { O* d = o + q.ni; for (k = 0; k + 2 < q.ni; k += 3) { d[k] = o[k] + q.kept; d[k + 1] = o[k + 2] + q.kept; d[k + 2] = o[k + 1] + q.kept; } for (; k < q.ni; k++) d[k] = o[k] + q.kept; }
 }
-EX(piece) void piece(const Attr* a, const void* ix, int w, int n, const double* M, const double* Nm, int flip, int at, float* pos, float* nor, float* uv, float* uv1, float* liv) {
-  const auto F = [&](int k) { return !a[k].type; };
-  if (F(POS) && a[POS].w == 3 && F(NOR) && a[NOR].w == 3 && F(UV) && (!uv1 || F(UV1)) && (!liv || F(LIV)) && M[3] == 0 && M[7] == 0 && M[11] == 0 && M[15] == 1) {
-    const auto go = [&](auto* I) { pieceF((const float*)a[POS].p, (const float*)a[NOR].p, (const float*)a[UV].p, (const float*)a[UV1].p, (const float*)a[LIV].p, a, I, n, M, Nm, flip, pos + at * 3, nor + at * 3, uv + at * 2, uv1 ? uv1 + at * 2 : 0, liv ? liv + at * 3 : 0); };
-    if (w == 2) go((const u16*)ix); else go((const u32*)ix); return;
-  }
-  for (int k = 0; k < n; k++) {
-    int s = flip && k % 3 ? k - k % 3 + 3 - k % 3 : k; u32 i = !ix ? s : w == 2 ? ((const u16*)ix)[s] : ((const u32*)ix)[s]; int o = at + k;
-    double x = rd(a[POS], i, 0), y = rd(a[POS], i, 1), z = rd(a[POS], i, 2), q = 1 / (M[3] * x + M[7] * y + M[11] * z + M[15]); float* p = pos + o * 3;
-    p[0] = (float)((M[0] * x + M[4] * y + M[8] * z + M[12]) * q); p[1] = (float)((M[1] * x + M[5] * y + M[9] * z + M[13]) * q); p[2] = (float)((M[2] * x + M[6] * y + M[10] * z + M[14]) * q);
-    x = rd(a[NOR], i, 0); y = rd(a[NOR], i, 1); z = rd(a[NOR], i, 2); double v[3] = { Nm[0] * x + Nm[3] * y + Nm[6] * z, Nm[1] * x + Nm[4] * y + Nm[7] * z, Nm[2] * x + Nm[5] * y + Nm[8] * z }; norm3(v); p = nor + o * 3; p[0] = (float)v[0]; p[1] = (float)v[1]; p[2] = (float)v[2];
-    for (int c = 0; c < 2; c++) { uv[o * 2 + c] = a[UV].p ? (float)rd(a[UV], i, c) : 0; if (uv1) uv1[o * 2 + c] = (float)rd(a[UV1], i, c); } if (liv) for (int c = 0; c < 3; c++) liv[o * 3 + c] = (float)rd(a[LIV], i, c);
-  }
+EX(gather) Gathered* gather(Piece* P, int np) {
+  Gathered* g = anew<Gathered>(1); g->nv = g->ni = 0;
+  for (int i = 0; i < np; i++) { Piece& q = P[i]; q.kept = q.nv; q.pick = q.to = 0; const int t = q.how & TWO ? 2 : 1;
+    if (q.how & THIN && q.ix) { q.to = azero<u32>(q.nv + 1); for (int k = 0; k < q.ni; k++) q.to[q.w == 2 ? ((const u16*)q.ix)[k] : ((const u32*)q.ix)[k]] = 1;
+      q.pick = anew<u32>(q.nv + 1); q.kept = 0; for (int v = 0; v < q.nv; v++) if (q.to[v]) { q.to[v] = q.kept; q.pick[q.kept++] = v; } }
+    q.vs = g->nv; q.is = g->ni; g->nv += q.kept * t; g->ni += q.ni * t; }
+  const bool big = g->nv > 65535; g->ix = halloc(g->ni * (big ? 4 : 2));
+  for (int i = 0; i < np; i++) { const Piece& q = P[i]; const auto go = [&](auto* o) { if (!q.ix || q.w == 2) corners(q, (const u16*)q.ix, o); else corners(q, (const u32*)q.ix, o); }; if (big) go((u32*)g->ix); else go((u16*)g->ix); }
+  return g;
+}
+// one placed: its points, or its normals (one with no length: straight out from its shape's middle)
+static void placed(const Piece& q, const Strand& s, const Strand* at, float* o) {
+  const double *M = at ? q.N : q.M; const int z = at ? 3 : 4; const d2 X = {M[0], M[1]}, Y = {M[z], M[z + 1]}, Z = {M[z * 2], M[z * 2 + 1]}, T = at ? d2{0, 0} : d2{M[12], M[13]}; const double Xz = M[2], Yz = M[z + 2], Zz = M[z * 2 + 2], Tz = at ? 0 : M[14];
+  const float* F = s.a.type || s.a.w != 3 ? 0 : (const float*)s.a.p; double mid[3]; bool got = false;
+  for (int k = 0; k < q.kept; k++, o += 3) { const u32 i = q.pick ? q.pick[k] : k; double x, y, w; if (F) { x = F[i * 3]; y = F[i * 3 + 1]; w = F[i * 3 + 2]; } else { x = rd(s.a, i, 0); y = rd(s.a, i, 1); w = rd(s.a, i, 2); }
+    if (at) { const double l = x * x + y * y + w * w; if (!(l > 1e-11 && l < __builtin_inf())) {
+        if (!got) { got = true; for (int c = 0; c < 3; c++) { double a = __builtin_inf(), b = -__builtin_inf(); for (int v = 0; v < q.nv; v++) { const double e = rd(at->a, v, c); a = lo(a, e); b = hi(b, e); } mid[c] = (a + b) / 2; } }
+        x = rd(at->a, i, 0) - mid[0]; y = rd(at->a, i, 1) - mid[1]; w = rd(at->a, i, 2) - mid[2]; if (x * x + y * y + w * w < 1e-12) { x = w = 0; y = 1; } } }
+    d2 v = X * x + Y * y + Z * w + T; double r = Xz * x + Yz * y + Zz * w + Tz; if (at) { const double l = sq(v[0] * v[0] + v[1] * v[1] + r * r), h = 1 / (l ? l : 1); v = v * h; r *= h; }
+    o[0] = (float)v[0]; o[1] = (float)v[1]; o[2] = (float)r; }
+}
+// an attribute of them all, z numbers of type T a vertex; kind: 1 points, 2 normals (at: the points), 3 the sun's way in a cabin (its second number, along x), else 0
+template <class T> static T* strandOf(const Piece* P, int np, const Strand* S, const Strand* at, int nv, int z, int kind, int type, double top) {
+  T* o = (T*)halloc(nv * z * sizeof(T));
+  for (int i = 0; i < np; i++) { const Piece& q = P[i]; const Attr& a = S[i].a; T* d = o + q.vs * z; const int n = q.kept * z;
+    if (!a.p) for (int k = 0; k < n; k++) d[k] = (T)(S[i].c[k % z] * top);
+    else if (q.M && (kind == 1 || kind == 2)) placed(q, S[i], kind == 2 ? at + i : 0, (float*)d);
+    else if (a.type == type && a.w == z) { const T* s = (const T*)a.p; if (!q.pick) memcpy(d, s, n * sizeof(T)); else for (int k = 0; k < q.kept; k++) for (int c = 0; c < z; c++) d[k * z + c] = s[q.pick[k] * z + c]; }
+    else for (int k = 0; k < q.kept; k++) for (int c = 0; c < z; c++) d[k * z + c] = c < a.w ? (T)rd(a, q.pick ? q.pick[k] : k, c) : 0;
+    if (q.how & MIRROR && kind) for (int k = kind == 3; k < n; k += z) d[k] = (T)-d[k];
+    if (q.how & TWO) { memcpy(d + n, d, n * sizeof(T)); if (kind == 2) for (int k = n; k < n * 2; k++) d[k] = (T)-d[k]; } }
+  return o;
+}
+EX(strand) void* strand(const Piece* P, int np, const Strand* S, const Strand* at, int nv, int z, int kind, int type, int norm) {
+  switch (type) { case 0: return strandOf<float>(P, np, S, at, nv, z, kind, type, 1); case 1: return strandOf<u8>(P, np, S, at, nv, z, kind, type, norm ? 255 : 1); case 2: return strandOf<i8>(P, np, S, at, nv, z, kind, type, norm ? 127 : 1);
+    case 3: return strandOf<u16>(P, np, S, at, nv, z, kind, type, norm ? 65535 : 1); default: return strandOf<i16>(P, np, S, at, nv, z, kind, type, norm ? 32767 : 1); }
+}
+// a palette's colours (maps of a few texels, read nearest, a triangle all on one: src/acBatch.js paletteOf) as the vertices' own: linear colour, roughness and metalness; none where a triangle spans two
+struct Texels { const u8* d; i32 W, H, flip, srgb; }; // (colour, roughness, metalness; d 0: no such map)
+struct Dyed { float *col, *rm; };
+EX(palette) Dyed* palette(const Attr* uv, int nv, const void* ix, int w, int ni, const Texels* t, const double* lin, const double* m) {
+  i32* at[3];
+  for (int k = 0; k < 3; k++) { const Texels& p = t[k]; at[k] = 0; if (!p.d) continue; i32* a = at[k] = anew<i32>(nv + 1);
+    for (int i = 0; i < nv; i++) { const double u = rd(*uv, i, 0), v = rd(*uv, i, 1); if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return 0; int x = (int)(u * p.W), y = (int)(v * p.H); if (x >= p.W) x = p.W - 1; if (y >= p.H) y = p.H - 1; a[i] = ((p.flip ? p.H - 1 - y : y) * p.W + x) * 4; }
+    const auto v = [&](int c) { return a[!ix ? c : w == 2 ? ((const u16*)ix)[c] : ((const u32*)ix)[c]]; }; for (int c = 0; c + 2 < ni; c += 3) { const i32 e = v(c); if (e != v(c + 1) || e != v(c + 2)) return 0; } }
+  Dyed* o = anew<Dyed>(1); o->col = (float*)halloc(nv * 12); o->rm = (float*)halloc(nv * 8);
+  for (int i = 0; i < nv; i++) { for (int c = 0; c < 3; c++) { const int b = at[0] ? t[0].d[at[0][i] + c] : 0; o->col[i * 3 + c] = (float)(m[c] * (!at[0] ? 1 : t[0].srgb ? lin[b] : b / 255.0)); }
+    o->rm[i * 2] = (float)(m[3] * (at[1] ? t[1].d[at[1][i] + 1] / 255.0 : 1)); o->rm[i * 2 + 1] = (float)(m[4] * (at[2] ? t[2].d[at[2][i] + 2] / 255.0 : 1)); } // (roughness from green, metalness from blue)
+  return o;
 }
 
 // ---- a far stand-in's outline (src/farLod.js hull2): the convex hull, counter-clockwise, of n points (x, y) in a row, by Andrew's

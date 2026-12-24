@@ -9,12 +9,13 @@ import { M } from './materials.js';
 import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
 import { MoversK, HELI, PLANE } from './moversK.js';
-import { assembleGen, kitify } from './planeDetail.js';
+import { assembleGen } from './planeDetail.js';
+import { kitMaterial, kitSlot, kitSpot } from './partDetail.js';
 import { NavLights, lightLayout, heliLamps } from './navLights.js';
 import { FarLOD, standIn, standInGen, standInMesh } from './farLod.js';
 import { FB } from './frameBudget.js';
 import { simplifyGeometry } from './meshSimplify.js';
-import { joinK } from './vehicleK.js';
+import { gather, same } from './gather.js';
 
 // Merge a static object tree into one mesh per material (huge draw-call saving for parked planes etc.).
 // (a generator: a piece's geometry a slice, ~4 ms, and a material's merge a step: mergeByMaterial runs it to its end)
@@ -34,29 +35,18 @@ export function* mergeByMaterialGen(root, skip = () => false, err = 0) {
     m.multiplyMatrices(inv, o.matrixWorld);
     let g = err ? simplifyGeometry(o.geometry, err / m.getMaxScaleOnAxis()) : o.geometry; // (its own units: err in the root's metres)
     if (!g.attributes.normal) { g = g.index ? g.toNonIndexed() : g.clone(); g.computeVertexNormals(); }
-    const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, pieces: [] });
-    buckets.get(key).pieces.push({ g, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), flip: m.determinant() < 0 }); // (flip: mirrored, its outward winding put back)
+    const slot = kitSlot(o.material), mat = slot < 0 ? o.material : kitMaterial(), key = mat.uuid; if (!buckets.has(key)) buckets.set(key, { mat, pieces: [] }); // (all small fittings share one material, so they merge into one mesh)
+    buckets.get(key).pieces.push({ A: slot < 0 ? g.attributes : { ...g.attributes, uv: kitSpot(slot) }, ix: g.index, thin: true, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), turn: m.determinant() < 0 }); // (flip: mirrored, its outward winding put back)
   }
   const out = new THREE.Group();
   out.position.copy(root.position); out.quaternion.copy(root.quaternion); out.scale.copy(root.scale);
   for (const { mat, pieces } of buckets.values()) {
-    const J = joinK(pieces) || joinPieces(pieces), g = new THREE.BufferGeometry(); for (const [k, w] of [['position', 3], ['normal', 3], ['uv', 2], ['uv1', 2], ['livPos', 3]]) if (J[k]) g.setAttribute(k, new THREE.BufferAttribute(J[k], w));
+    const has = ['position', 'normal', 'uv', ...['uv1', 'livPos'].filter((k) => pieces.every((q) => q.A[k]))]; for (const q of pieces) q.A = Object.fromEntries(has.map((k) => [k, q.A[k] || same([0, 0])]));
+    const g = gather(pieces).geometry;
     const mesh = new THREE.Mesh(g, mat); out.add(mesh);
     yield;
   }
   return out;
-}
-// vehicleK.js joinK in JavaScript: the pieces' triangles joined, unindexed, posed (uv1 and livPos only when every piece has them)
-export function joinPieces(pieces) {
-  const N = pieces.reduce((s, q) => s + (q.g.index || q.g.attributes.position).count, 0), v = new THREE.Vector3(), M = new THREE.Matrix4(), Nm = new THREE.Matrix3(), J = {}; let at = 0;
-  for (const [k, w] of [['position', 3], ['normal', 3], ['uv', 2], ['uv1', 2], ['livPos', 3]]) if (k === 'position' || k === 'normal' || k === 'uv' || pieces.every((q) => q.g.attributes[k])) J[k] = new Float32Array(N * w);
-  for (const q of pieces) { const A = q.g.attributes, ix = q.g.index, n = (ix || A.position).count; M.fromArray(q.m); Nm.fromArray(q.nm);
-    for (let k = 0; k < n; k++) { const s = q.flip && k % 3 ? k - (k % 3) + 3 - (k % 3) : k, i = ix ? ix.getX(s) : s, o = at + k;
-      v.fromBufferAttribute(A.position, i).applyMatrix4(M).toArray(J.position, o * 3); v.fromBufferAttribute(A.normal, i).applyNormalMatrix(Nm).toArray(J.normal, o * 3);
-      for (const c of ['uv', 'uv1']) if (J[c] && A[c]) { J[c][o * 2] = A[c].getX(i); J[c][o * 2 + 1] = A[c].getY(i); }
-      if (J.livPos) v.fromBufferAttribute(A.livPos, i).toArray(J.livPos, o * 3); }
-    at += n; }
-  return J;
 }
 export const runGen = (g) => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, skip));
@@ -73,7 +63,6 @@ export function* buildStaticGen(design, detail = 1) { // (detail: the parts' bui
   }
   yield;
   yield* assembleGen(design, objs, g, { near: false, quick: true }); // fillets, pylons, wells and doors, a coarse skin blend (merged later, so no extra draw calls)
-  kitify(g); // all small fittings share one material, so they merge into one mesh
   for (const o of objs) if (o) o.traverse((c) => { if (c.isMesh) { c.castShadow = !c.material.transparent; c.receiveShadow = true; } if (c.userData.isDisc || c.userData.planeLight) c.visible = false; }); // parked: lights off
   // rest on the ground: lowest point at y=0
   const box = new THREE.Box3().setFromObject(g);

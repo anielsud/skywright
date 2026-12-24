@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ORIG, floatsOf } from '../../src/threeFast.js';
 import { Bundle } from '../../src/bundle.js';
+import { shapeOf } from '../../src/gather.js';
 import { buildDesign } from '../../src/hangar.js';
 export const nodeSuite = { files: ['src/threeFast.js', 'src/bundle.js', 'vendor/three.module.min.js', 'tools/test/threefast.js'] };
 export function cases({ presets }) { return [{ id: 'odd shapes' }, ...['Kestrel'].filter((n) => presets.some((p) => p.name === n)).map((id) => ({ id, cost: 2 }))]; }
@@ -29,8 +30,8 @@ export function runCase(c, { presets }) {
   }
   for (const ix of [true, false]) { // a Bundle of them (src/bundle.js): the arrays and places three's own batch of them has, a box round every corner (three's: round those the triangles use)
     const T = L.filter((g) => g.attributes.position.count && !!g.index === ix && g.attributes.position.array instanceof Float32Array).map((g) => { const o = new THREE.BufferGeometry(); o.setAttribute('position', g.attributes.position); if (g.index) o.setIndex(g.index); return o; }); if (!T.length) continue;
-    const mine = new Bundle(null, T, T.map((_, i) => i)), its = new THREE.BatchedMesh(T.length, T.reduce((s, g) => s + g.attributes.position.count, 0), ix ? T.reduce((s, g) => s + g.index.count, 0) : undefined); for (const g of T) its.addGeometry(g);
-    const b = new THREE.Box3(); if (!same(mine.geometry.attributes.position.array, its.geometry.attributes.position.array) || (ix && !same(mine.geometry.index.array, its.geometry.index.array)) || its._geometryInfo.some((q, i) => { const s = mine.shapes[i]; return s.vs !== q.vertexStart || s.vc !== q.vertexCount || (ix && (s.is !== q.indexStart || s.ic !== q.indexCount || !mine.box(i, b).containsBox(its.getBoundingBoxAt(i, new THREE.Box3())))); })) bad.push('a bundle');
+    const mine = new Bundle(null, T.map(shapeOf), T.map((_, i) => i)), its = new THREE.BatchedMesh(T.length, T.reduce((s, g) => s + g.attributes.position.count, 0), ix ? T.reduce((s, g) => s + g.index.count, 0) : undefined); for (const g of T) its.addGeometry(g);
+    const b = new THREE.Box3(); if (!same(mine.geometry.attributes.position.array, its.geometry.attributes.position.array) || (ix && !same(Uint32Array.from(mine.geometry.index.array), Uint32Array.from(its.geometry.index.array))) || its._geometryInfo.some((q, i) => { const s = mine.shapes[i]; return s.vs !== q.vertexStart || s.vc !== q.vertexCount || (ix && (s.is !== q.indexStart || s.ic !== q.indexCount || !mine.box(i, b).containsBox(its.getBoundingBoxAt(i, new THREE.Box3())))); })) bad.push('a bundle');
   }
   return [{ name: `${c.id}: the fast vertex helpers are three's, every bit`, ok: L.length > 0 && !bad.length, why: bad.length ? `${bad.length} differ: ${[...new Set(bad)].join(', ')}` : `${L.length} geometries` }];
 }

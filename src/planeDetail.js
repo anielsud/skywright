@@ -5,10 +5,10 @@
 import * as THREE from 'three';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix, partScale, scaleSurface } from './design.js';
-import { V, norm, kitMaterial, kitSlot, kitUV, navColour } from './partDetail.js';
+import { V, KEEP, norm, kitMaterial, kitSlot, kitSpot, navColour } from './partDetail.js';
+import { gather, same } from './gather.js';
 import { clamp, lerp } from './noise.js';
 import { applyLivery } from './liveries.js';
-import { mergeGeometries } from './shapes.js';
 import { JOIN } from './skinBlend.js';
 import { POD, fitK } from './fitK.js';
 import { addCrew } from './crew.js';
@@ -175,6 +175,7 @@ export function assemble(...a) { const g = assembleGen(...a); for (;;) { const r
 // gets one mesh per material: everything that moves with it is merged into it. Pieces that blink, flicker or come and
 // go on their own (flames, bulbs, prop discs, wheel wells, propeller blades) stay separate. Near-only detail is merged
 // separately and stays under the LOD switch. Parts still break off as a whole.
+const ZERO = same([0, 0]), _n = new THREE.Matrix3();
 export function mergeStatic(objs, root) {
   const D = root.userData.detail, items = [];
   for (const obj of objs) {
@@ -195,11 +196,11 @@ export function mergeStatic(objs, root) {
         if (o.isMesh && o.visible && !o.isInstancedMesh) {
           const slot = kitSlot(o.material), mat = slot >= 0 ? kitMaterial() : o.material;
           const ga = o.geometry.attributes, key = mat.uuid + (o.userData.near ? 'n' : '') + (o.userData.planeLight ? 'l' : '') + (ga.cabinLight ? 'c' : '') + (ga.cabinLamp ? 'L' : ''); // (cabin-lit meshes only merge with each other: the same attributes)
-          if (!buckets.has(key)) buckets.set(key, { mat, geos: [], near: !!o.userData.near, light: !!o.userData.planeLight });
+          if (!buckets.has(key)) buckets.set(key, { mat, shapes: [], near: !!o.userData.near, light: !!o.userData.planeLight });
           m.multiplyMatrices(inv, o.matrixWorld);
-          const g = norm(o.geometry.clone()); g.applyMatrix4(m); if (slot >= 0) kitUV(g, slot);
-          if (m.determinant() < 0) { const idx = g.index; for (let i = 0; i < idx.count; i += 3) { const t = idx.getX(i + 1); idx.setX(i + 1, idx.getX(i + 2)); idx.setX(i + 2, t); } }
-          buckets.get(key).geos.push(g); victims.push(o);
+          let g = o.geometry; if (!ga.normal) { g = g.clone(); g.computeVertexNormals(); }
+          const A = { uv: ZERO, uv1: ZERO }; for (const k of KEEP) if (g.attributes[k]) A[k] = g.attributes[k]; if (slot >= 0) A.uv = kitSpot(slot);
+          buckets.get(key).shapes.push({ A, ix: g.index, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), turn: m.determinant() < 0 }); victims.push(o);
         }
         for (const c of o.children.slice()) walk(c);
       };
@@ -207,7 +208,7 @@ export function mergeStatic(objs, root) {
       if (!victims.length || (victims.length < 2 && kitSlot(victims[0].material) < 0)) continue;
       for (const v of victims) v.parent.remove(v);
       for (const b of buckets.values()) {
-        const mesh = new THREE.Mesh(b.geos.length > 1 ? mergeGeometries(b.geos) : b.geos[0], b.mat);
+        const mesh = new THREE.Mesh(gather(b.shapes).geometry, b.mat);
         mesh.userData.cosmetic = true;
         if (b.near) { mesh.userData.near = true; items.push(mesh); }
         if (b.light) mesh.userData.planeLight = true;
@@ -218,12 +219,6 @@ export function mergeStatic(objs, root) {
   if (D?.lod) { D.lod.items = D.lod.items.filter((m) => m.parent).concat(items); for (const m of D.lod.items) m.visible = D.lod.on; }
 }
 const PARTS_BOGIE = (u) => u.wheels.children.length > 1 && !u.wheelsFixed;
-
-// Parked planes: swap stock fitting materials for the kit material (before traffic.mergeByMaterial).
-export function kitify(root) {
-  root.traverse((o) => { if (!o.isMesh) return; const s = kitSlot(o.material); if (s < 0) return; o.geometry = kitUV(norm(o.geometry.clone()), s); o.material = kitMaterial(); });
-  return root;
-}
 
 // The specific force on the vehicle (acceleration minus gravity, world frame, in g): (0, 1, 0) at rest on the ground or
 // in level flight. From the change in velocity since the last frame, lightly smoothed (contact forces chatter at 60 Hz).
