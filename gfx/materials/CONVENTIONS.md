@@ -482,14 +482,14 @@ output on the bench, Mac):
 | | (`road_low_vl` on it) | FLOOR: no markings | 76 / 1 | 414 | no markings |
 
 Tablet: pending (`serve.py --bench ground`, about 6 minutes). Adoption, per candidate: the exact ones need the layer to
-pick the output from state it already has (`groundKit.js` / `terrain.js` per tile and place, `layout.js` per fade copy
+pick the output from state it already has (`kern/land.h` per tile, place and fade step
 and by day, as `buildings.js` swaps `_day`), every output warm-drawn at create; the `_nrb` ones need nothing but the
 define on the game's outputs (`street_low_walkfade`, `road_low_fade`, `road_low_marks`, `road_low_marks_vlp`,
 `path_low_fade`). The lean ones need no new attribute or parameter (the same lists; 5 variables at most), only the
 output swap, and a look at the in-game pictures at Gouraud's worst (long road triangles near the camera, low sun).
 
 Adopted (#642 ground adopt): New's ground layers draw the lean set, picked per drawable from state they have
-(`src/gfx/layers/groundKit.js` LADDER / groundPick; `layout.js` outOf; `src/gfx/layers/notes/ground.md`). The features
+(`kern/land.h` LADDERS / outOf; `src/landK.js` LADDER; `src/gfx/layers/notes/ground.md`). The features
 the bench's lean outputs dropped came back as lean variants, never the old program: per family `_nc` / `_lean` / `_m`
 (far-imagery edge, tunnel mouths) / `_s` (+ terrain shadow) / `_f` (+ rock bands: canyon, Lauterbrunnen, islands),
 the normal and lighting per pixel where shadow or rock bands need it, and always for `terrain_low_layout` (the tile

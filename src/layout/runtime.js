@@ -165,11 +165,9 @@ export class Layout {
     // (yellow centre lines where today's roads paint them, the US places (roadSurface.js LOOK); a desert's verges and dirt
     // tracks a warm brown, the islands' coral sand, not the Alps' grey gravel)
     this.mats = { skirt, ground, tarmac: roadMat('asphalt_d', 0x5a5a5c, true, yellow), alley: roadMat('asphalt_d', 0x5a5a5c), gravel: roadMat('gravel_d', loc.desert ? 0x9c8468 : GRAVEL[REGION[loc.id]] ?? 0xa09684), pavers: roadMat('sidewalk_d', 0xa89a88), walk: sidewalkMaterial({ lean: this.w.qName === 'low' }), track: pathMaterial(REGION[loc.id], { lean: this.w.qName === 'low' }) }; // (track: the gravel's, today's tracks' look, its ruts)
-    /* (#521: the same materials fading in or out, a set for each of FADE_N steps: fadeSet) */
-    const reg = REGION[loc.id], lean = this.w.qName === 'low', D = maps?.detailU;
-    this.fadeMake = D?.satHi ? (u) => ({ tarmac: groundFade(roadMat('asphalt_d', 0x5a5a5c, true, yellow), D, u), alley: groundFade(roadMat('asphalt_d', 0x5a5a5c), D, u), gravel: groundFade(roadMat('gravel_d', loc.desert ? 0x9c8468 : GRAVEL[reg] ?? 0xa09684), D, u), pavers: groundFade(roadMat('sidewalk_d', 0xa89a88), D, u), walk: groundFade(sidewalkMaterial({ lean }), D, u), track: groundFade(pathMaterial(reg, { lean }), D, u) }) : null;
-    this.fadeSets = [];
-    if (this.fadeMake) { const one = { value: 1 }; for (const k of ['tarmac', 'alley', 'gravel', 'pavers', 'walk', 'track']) groundFade(this.mats[k], D, one); } // (their own look: the same programs as the steps', none compiled in flight)
+    /* (#521: the chunks fade where there is imagery to fade from; a step's look is drawn from these same materials: kern/land.h) */
+    const D = maps?.detailU; this.fades = !!D?.satHi;
+    if (this.fades) for (const k of ['tarmac', 'alley', 'gravel', 'pavers', 'walk', 'track']) groundFade(this.mats[k], D);
     // (a railway's bed, its sleepers and rails (realBuildings.js's look), a rail bridge's deck and a rail tunnel's tube (roads.js's))
     Object.assign(this.mats, { ballast: roadMat('gravel_d', 0x4e463e), sleeper: new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.95 }), steel: new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4 }),
       railPair: railPair(), deck: new THREE.MeshStandardMaterial({ color: 0x9a968e, roughness: 0.9 }), tube: new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }) });
@@ -393,7 +391,7 @@ export class Layout {
     if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); sphereOver(wg, [d.water.pos]); const wm = new THREE.Mesh(wg, this.mats.water); wm.name = 'layout water'; c.mesh.add(wm); this.waterVer++; }
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
-    this.sk.E.stShow(this.sk.p, c.n, level === 'fine' ? FINE : COARSE, this.fadeMake && !this.eager() && !STEP.on ? 1 : 0); c.gfStep = this.sk.E.stStep(this.sk.p, c.n);
+    this.sk.E.stShow(this.sk.p, c.n, level === 'fine' ? FINE : COARSE, this.fades && !this.eager() && !STEP.on ? 1 : 0);
     this.sink?.chunk(c, level); /* (#642 P3: drawn by the core, src/gfx/layers/layout.js; a coarse one with its block) */
   }
   isDrawn(k) { const e = this.index.get(k); return !!e && this.sk.drawn(this.sk.num(e.ix, e.iz)); }
@@ -403,11 +401,9 @@ export class Layout {
     this.sk.E.stMark(this.sk.p, c.n, 1); this.nDrawn++; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); this.winSync();
     this.skirtsFor(c, c.m[level]);
   }
-  // (#521) the materials for a fading chunk's step s (0: the ground's look .. FADE_N: their own): one set a step, made once
-  fadeSet(s) { let F = this.fadeSets[s]; if (F) return F; F = this.fadeMake({ value: s / FADE_N }); F.list = [this.mats.ground, F.alley, F.gravel, F.pavers, this.mats.ballast]; return (this.fadeSets[s] = F); }
-  // each frame: the fading chunks a step on (kern/stream.h fadeOn; FADE_S s from one end to the other): the draw side
-  // (src/gfx/layers/layout.js) draws one with its step's materials (its own at FADE_N); one faded out is due its coarse level
-  fadeOn(now) { if (this.gone) return; for (const k of this.sk.fade(now)) { const c = this.byNum[k]; if (c) { c.gfStep = this.sk.E.stStep(this.sk.p, k); this.sink?.step(c); } } }
+  // each frame: the fading chunks a step on (kern/stream.h fadeOn; FADE_S s from one end to the other): drawn at that step
+  // (kern/land.h); one faded out is due its coarse level
+  fadeOn(now) { if (!this.gone) this.sk.fade(now); }
   // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (their mesh made in the worker,
   // gpuParts.js wallMesh; null: tools, nothing drawn) and felt by the cars (wallBoxes: as a building's)
   wallsFor(c, S, W) {
@@ -532,7 +528,7 @@ export class Layout {
     // physics), the nearest first: within the frame's BUDGET, and at least one of the two)
     /* (none when nothing changed: no mesh in since, the camera within 20 m of the last look, nothing held over for want of budget;
        a fine one turning coarse fades out first (#521): kern/stream.h due) */
-    const due = this.mats ? this.sk.due(!!this.fadeMake && !STEP.on, t0) : []; let did = 0; this.pump(); // (what it asked for)
+    const due = this.mats ? this.sk.due(this.fades && !STEP.on, t0) : []; let did = 0; this.pump(); // (what it asked for)
     const BG = due.length || this.done.length || this.blocksDirty.size || this.rdirty.size || this.skirtsDirty ? grant('layout', BUDGET) : BUDGET; // (the frame's streaming share, frameBudget.js: when there's something to draw or merge)
     for (const q of due) { if (did && performance.now() - t0 >= BG) { this.sk.E.stLater(this.sk.p); break; } const c = this.byNum[q >> 2]; if (c) this.show(c, LEVEL[q & 3]); did++; }
     { const t = performance.now(); sub('lay.show', t - tS); tS = t; }
@@ -669,12 +665,11 @@ export class Layout {
 // were bold out to the fine ring's edge and popped there, where the ground map has none)
 /* (#521) the fine level's paved materials (the streets, pavements, paving, gravel) turned to the ground's look (the
    imagery, with the ground map drawn in: shaders.js realGround, as the terrain's material shows it, the coarse level's)
-   by GF (1: their own look; 0: the ground's): a copy of each for each of FADE_N steps (Layout.fadeSet), drawn by a
-   fine chunk fading in or out (fadeStep), the same program as the materials' own (their cache key) with the imagery read
-   in the one branch, taken for a whole draw (a uniform). A real place's only (the imagery's uniforms: maps.detailU, D) */
-const FADE_N = 12;
-function groundFade(m, D, GF) {
-  setLook(m, lookKey(m) + '|groundFade', [() => Object.fromEntries(['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff', 'satWB', 'rockBand', 'rockK'].map((k) => [k, D[k]])), { uGF: GF }], {}, m.look);
+   by uGF (1: their own look; 0: the ground's), which a fading chunk is drawn with a step at a time (kern/land.h; 1 here),
+   the same program as the materials' own (their cache key) with the imagery read in the one branch, taken for a whole draw
+   (a uniform). A real place's only (the imagery's uniforms: maps.detailU, D) */
+function groundFade(m, D) {
+  setLook(m, lookKey(m) + '|groundFade', [() => Object.fromEntries(['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff', 'satWB', 'rockBand', 'rockK'].map((k) => [k, D[k]])), { uGF: { value: 1 } }], {}, m.look);
   return m;
 }
 /* (#474) a fine chunk's rails and sleepers in one mesh (nearRails): the sleeper's and the steel's materials' colour (vertex

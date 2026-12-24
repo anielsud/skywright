@@ -11,7 +11,8 @@ import { latticeHeights } from '../../src/layout/rules.js';
 import { cliffFor, cliffJob } from '../../src/layout/cliff.js';
 import { layoutJs } from '../../src/layout/layoutWork.js';
 import { layoutK, layoutKern } from '../../src/layout/layoutK.js';
-import { lay, SQ_BLOCK } from '../../src/layout/gpuParts.js';
+import { SQ_BLOCK } from '../../src/layout/gpuParts.js';
+import { lay } from './ref/land.js';
 import { pieces } from '../../src/gfx/layers/pieces.js';
 import { hiGrid } from './layoutcheck.js';
 
@@ -51,7 +52,7 @@ export async function runCase(c) {
   if (c.place === 'nyc') for (const level of ['coarse', 'fine']) { const e = list.find((q) => q.file && q.pm), j = jobOf(c.place, dir, ix, e, level, H), u8 = new Uint8Array(j.buf), at = 4 + new DataView(j.buf).getUint32(0, true), n = decodeLayout(j.buf).net.runs.length; let w = 0;
     for (let i = 0; i < n && w < 2; i++) if (!(u8[at + i * 8 + 1] & 112)) { u8[at + i * 8 + 2] = 230; w++; }
     const J = layoutJs(j), K = layoutK(j), D = K ? differ(J, K) : [['left to the JavaScript']]; out.push({ name: `${c.place}: ${level}, two roads 46 m wide: the compiled job's arrays are the JavaScript's`, ok: w > 0 && !D.length, why: D.length ? D.slice(0, 6).map((d) => d.join(' ')).join('; ') : `${w} roads widened of ${n}` }); }
-  // (four coarse chunks side by side laid together by their squares (gpuParts.js lay), as a block's are on the page: what cutting the whole's own triangles in squares gives)
+  // (four coarse chunks side by side laid together by their squares (ref/land.js lay, as kern/streets.h does it), as a block's are on the page: what cutting the whole's own triangles in squares gives)
   { const c0 = list.find((e) => e.file && ix.chunks.some((f) => f.ix === e.ix + 1 && f.iz === e.iz)), S = []; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const e = ix.chunks.find((f) => f.ix === c0.ix + a && f.iz === c0.iz + b && f.file); if (e) S.push(layoutJs(jobOf(c.place, dir, ix, e, 'coarse', H)).d.surf); }
     const pos = Float32Array.from(S.flatMap((s) => Array.from(s.pos))), base = []; let o = 0; for (const s of S) { base.push(o); o += s.pos.length / 3; } const L = S.map((s, k) => ({ idx: s.idx, base: base[k], g: 0, s })) /* (the first group: the ground) */, whole = Uint32Array.from(L.flatMap((e) => Array.from(e.idx.subarray(e.s.groups[e.g * 3], e.s.groups[e.g * 3] + e.s.groups[e.g * 3 + 1]), (v) => v + e.base))), got = new Uint32Array(whole.length);
     const r = lay(L.map((e) => ({ ...e, pc: e.s.pc[e.g] })), got, 0), want = pieces(whole, pos, [0, whole.length], SQ_BLOCK)[0], bad = got.findIndex((v, i) => v !== whole[i]), same = r.pc.length === want.length && r.pc.every((p, i) => p.offset === want[i].offset && p.count === want[i].count && p.box.every((v, k) => v === want[i].box[k]));

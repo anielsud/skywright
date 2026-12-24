@@ -11,9 +11,9 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   catches up with what was drawn before it existed (behind the loading screen).
 - **Uniforms set inside an `onBeforeCompile` hook** (roadMat's `tDet` and `uYellow`, groundFade's imagery and `uGF`): call
   the hook once on an empty shader object (`uniOf`) and read the live `{ value }` objects it adds.
-- **Fades by instance swap**: the fade steps' three materials come from runtime.js's own `fadeSet(s)`; one shared instance
-  per (kind, step), and `DRAWABLE_SET_MI` when a chunk's step (`c.gfStep`) moves. A per-mesh table (the road records)
-  means a per-mesh instance: its `uGF` is set instead.
+- **Fades by instance swap** (`kern/land.h pick`): one shared instance per (skin, output, step), its `uGF` step / 12, and
+  `DRAWABLE_SET_MI` when a chunk's step (kept by `kern/stream.h`) moves. A per-mesh table (the road records) means a per-mesh
+  instance: its `uGF` is set instead.
 - **The road records are made in the worker** (`src/layout/roadRecords.js`, from `layoutWork.js` when the job carries
   `rec`), after draw.js: no MESH_CODE file changes (`gfx/materials/CONVENTIONS.md` "Roads in the game").
 - **Two programs for the markings, picked per triangle on the build side** (#642 "Road markings, tablet bench"): on the
@@ -36,7 +36,7 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   file takes them off Classic's camera for this layer's own shots so the comparison is like with like. Tunnel portals
   inside the baked chunks are part of the railway arrays (draw.js railBuffers: the `tube` meshes).
 - **The lean programs (#642 ground adopt)**: the sink picks each drawable's output by kind, fade step and state
-  (`layout.js outOf`): ground / cliffs / skirts by `groundKit.js groundPick` over the mesh's box; pavements
+  (`kern/land.h outOf`): ground / cliffs / skirts by the ladder over the mesh's box; pavements
   `street_low_walk_lean` (day), `_lean_lamp` (rLamp > 0), `_lean_fade` (a fading chunk's steps); alleys, gravel, pavers
   `road_low_vl` / `road_low_vl_fade`; ballast `road_low_vl`; tracks `path_low_fade` (now without its dead rock bands);
   the carriageway `road_low_marks_vl` (form d's remainder) and `road_low_marks_vlp_vl` (the variables-only range), both
@@ -47,11 +47,11 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   (NYC street at dawn against the per-pixel programs: MAD 1.71, 7% of pixels over 8/255, the pavement 10-26/255 darker; 1.54 with the sheen in the sun's hue; 0.21 and none over 8/255 cut).
 
 - **Cull pieces (#642 cull2).** Each drawable's triangles are ordered by 125 m squares of the ground (a fine chunk; a
-  block's 250 m) in Z order at build (`layout/gpuParts.js`), each square a piece with its box: the core draws
+  block's 250 m) in Z order at build (a fine chunk's in `layout/gpuParts.js`, a block's in `kern/streets.h lay`), each square a piece with its box: the core draws
   the squares in view, neighbours joined (runs at most `GAP` = 400 triangles apart joined too). The layout went
   from 125 / 185 / 186 M vertex-stage instructions at poses A / B / C to 75 / 122 / 110, for +6 / +10 / +5 draws (64 m
   squares: another -9 M for +40 draws, the knee is 125 m). The carriageway's mesh declares uv0 and uv1 over its normals'
-  bytes (`TARMAC_UV`, no memory): road_low_marks* require them only as interpolants, and Filament formatted 'missing
+  bytes (`kern/streets.h part`, no memory): road_low_marks* require them only as interpolants, and Filament formatted 'missing
   required attributes' for every tarmac drawable made. The retaining walls, rails and portals (layoutStructures.js) likewise.
 - **The 6 m split near only** (#642 lod-far, `NEAR_D`). A fine chunk's pavements and carriageway hold two levels over
   shared vertices: the triangles as built (cut into 125 m squares: the far level) and the same squares' triangles cut to
@@ -65,5 +65,5 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
 - **What a frame costs (`kern/land.h`).** Every drawable is a piece in a set (a fine chunk, a block of coarse ones, the
   skirts). One pass over them says what to show and hide, which chunks' first drawing is in (only then is the ground
   before cut away) and which sets have been replaced and go. Parameters and programs are worked out again only when one
-  of the uniforms they are read from changes (`groundKit.js Watch`) or a texture is still on its way: about one frame in
+  of the numbers or textures they are read from (the bank `LandK.feed` fills, one compare) changes: about one frame in
   700 over New York. Before, all of it was, every frame: 0.175 ms of JavaScript for the streets on the Mac it was measured on.

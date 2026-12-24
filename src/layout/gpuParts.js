@@ -6,7 +6,7 @@
 //     surf: + box, pc: its cull pieces a group [[{ offset, count, sq, box }]] (pieces.js; sq: the square of the ground it's over)
 //     parts[*]: + box, vAt, cut (fine tarmac and pavement: the index holds two levels), pc: [near 0, near 1, far 0, far 1] pieces
 //     wall: the retaining walls' { pos, nrm, uv, idx } | null;  box: water's, wall's, each of the rails'
-import { pieces, morton } from '../gfx/layers/pieces.js';
+import { pieces } from '../gfx/layers/pieces.js';
 
 export const SPLIT_LEN = 6; // (m: a fine chunk's pavements and carriageway, lit per vertex, in edges of at most this near the camera)
 export const SQ_FINE = 125, SQ_BLOCK = 250; // (m: the squares of the ground a chunk's triangles are sent in: a fine one's, a coarse one's)
@@ -86,13 +86,4 @@ export function gpuParts(m, d, level) {
   d.wall = fine ? wallMesh(m.walls) : null; for (const o of [d.wall, d.water]) if (o) o.box = boxOf(o.pos);
   if (d.rails) { d.rails.box = {}; for (const k in d.rails.pos) d.rails.box[k] = boxOf(d.rails.pos[k]); }
   return d;
-}
-/* chunks' triangles laid together by their squares (Z order over all of them, as pieces.js orders a mesh's): list [{ idx, base (its vertices'
-   first in the whole), pc (its pieces) }], written into out from at; -> { end, pc: the pieces there } (a square is one chunk's: chunks are
-   whole numbers of squares) */
-export function lay(list, out, at) {
-  const Q = []; let mx = Infinity, mz = Infinity; for (const e of list) for (const p of e.pc) { Q.push([0, e, p]); if (p.sq[0] < mx) mx = p.sq[0]; if (p.sq[1] < mz) mz = p.sq[1]; }
-  for (const q of Q) q[0] = morton(q[2].sq[0] - mx, q[2].sq[1] - mz); Q.sort((a, b) => a[0] - b[0]); const pc = [];
-  for (const [, e, p] of Q) { const { idx, base } = e, end = p.offset + p.count; pc.push({ offset: at, count: p.count, box: p.box }); for (let i = p.offset; i < end; i++) out[at++] = idx[i] + base; }
-  return { end: at, pc };
 }

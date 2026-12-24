@@ -15,20 +15,16 @@
 // Every output lights per vertex (light_vertex.glsl) and keeps Classic's layout cut (layout.clip: inside a baked chunk the
 // layout draws the road): one texel fetch where the layout window is, none outside it. The patterns (markings, slabs,
 // pavers, gravel) stay per pixel, as Classic's lean programs have them.
-// Per frame the layer does only what the game's state changed: a tile built or its ribbons meshed again (restGen: what
-// the layout covered, meshed once the camera has left), the lamps on or off (an instance swap per drawable), the group
-// hidden (high up), the parameters (only those that moved: the layout window's bits). Draw distances are the core's
-// (DRAW_BOX far from each drawable's own box, as roadStructures.js): a tile's ribbons within D, its pavements within
-// WALK_D and kerbs within KERB_D.
+// Drawn by C++ (kern/land.h, src/landK.js): what a ribbon wears (the lamps on or off), its parameters, what is shown, how far
+// off (from its own box: a tile's ribbons within D, its pavements within WALK_D, their kerbs within KERB_D). Here: a tile
+// built, or its ribbons meshed again (restGen: what the layout covered, meshed once the camera has left), handed over and
+// taken back, and the group hidden (high up).
 // The embankment skirts off a city (`skirt`: the terrain patch's material, where the baked grid is too coarse; 21k
-// triangles at Lauterbrunnen) -> terrain_low_layout's lean outputs, picked per mesh by its box (groundKit.js groundPick).
+// triangles at Lauterbrunnen) -> terrain_low_layout's lean outputs, per mesh by its box as the patch's own.
 // Also here: airport.road (below), the airport's landside road. Not here: the rail line (no place has one today).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, groundParams, vals, terrainParams, groundOutputs, groundPick, Watch } from './groundKit.js';
-import { TUBES } from '../../shaders.js';
-import { LandK, OTHER_SET } from '../../landK.js';
-import { SAMPLER } from '../gfx.js';
-import { ROAD_U } from '../../roadSurface.js';
+import { kitFor } from './groundKit.js';
+import { LandK, KIND, LADDER } from '../../landK.js';
 import { floatsOf } from '../../threeFast.js';
 import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
@@ -39,152 +35,69 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.roadGroup.ribbons';
-const LAY = BITS.world | BITS.ground, NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
+const LAY = BITS.world | BITS.ground;
 const OUT = { tarmac: ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'], deck: ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'], walk: ['street_low_walk_lean_cut', 'street_low_walk_lean_lamp_cut'], shoulder: ['street_low_shoulder_vl'], path: ['path_low_vl'] };
 const KINDS = Object.keys(OUT);
-const reach = (S, d) => d + 0.21 * S.TILE; /* (roadStructures.js: from the tile's circle to its box's nearest point) */
+const materials = async (ctx, names) => Object.fromEntries(await Promise.all([...new Set(names)].map(async (n) => [n, await ctx.material(n)])));
 
-/* (a geometry's box: the worker's, or its positions') */
-const boxOfGeo = (geo, P) => { const B = geo.boundingBox; return B ? [B.min.x, B.min.y, B.min.z, B.max.x, B.max.y, B.max.z] : boxOfArr(P); };
-const boxOfArr = (P) => { let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-  for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-  return [x0, y0, z0, x1, y1, z1]; };
-const aabbOf = (b, pad = 1) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + pad, (b[4] - b[1]) / 2 + pad, (b[5] - b[2]) / 2 + pad] });
-const f32 = (a) => floatsOf(a);
-const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? (a instanceof Uint32Array ? a : Uint32Array.from(a)) : (a instanceof Uint16Array ? a : Uint16Array.from(a)); } return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i); };
-/* (the ribbons' vertex layout, street_low.mat / path_low.mat: position, normal -> custom0, uv -> uv0, rinfo -> custom1, rjunc -> custom2) */
-const SLOTS = [['position', 'position', 'f32x3', 3], ['normal', 'custom0', 'f32x3', 3], ['uv', 'uv0', 'f32x2', 2], ['rinfo', 'custom1', 'f32x3', 3], ['rjunc', 'custom2', 'f32x4', 4]];
-function ribbonMesh(g, geo) {
-  const A = SLOTS.map(([name, , , n]) => { const a = geo.attributes[name]; if (a) return f32(a); const z = new Float32Array(geo.attributes.position.count * n); if (name === 'normal') for (let i = 1; i < z.length; i += 3) z[i] = 1; /* (no normals: up, the airport's landside road) */ return z; });
-  const ix = idxOf(geo), b = boxOfGeo(geo, A[0]), bytes = A.reduce((s, a) => s + a.byteLength, ix.byteLength);
-  const id = g.createMesh({ vertexCount: A[0].length / 3, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: SLOTS.map(([, slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: A, indices: ix, aabb: aabbOf(b) });
-  return { id, box: b, tris: ix.length / 3, n: ix.length, bytes };
+// a kind's skin from its three material (roadSurface.js: userData.U). The shoulder's gravel is its surfTex, its tint its rTint. rough.x is the light's
+// roughness per vertex: the tarmac's per-pixel one is 0.96 off the wheel tracks, 0.84 on them
+function skinOf(K, kind, m, cut = true) {
+  const U = m.userData?.U || {}, o = { em: K.own(m, 'emissive', 3), cut, slope: m.polygonOffset ? m.polygonOffsetFactor : 0, step: m.polygonOffset ? m.polygonOffsetUnits : 0 };
+  if (kind === 'path') return K.path(KIND.path, U, o);
+  if (kind === 'shoulder') return K.street(KIND.shoulder, U, { ...o, tint: 'gTint', surf: 'gD', rough: [1, 0] });
+  if (kind === 'walk') return K.street(KIND.walkCut, U, { ...o, surf: 'sD', rough: [m.roughness ?? 0.85, 0] });
+  return K.street(KIND.tarmac, U, { ...o, surf: 'rD', rough: [0.93, 0] });
 }
-const u = (U, k, d) => U?.[k]?.value ?? d;
+/* (the ribbons' vertex layout, street_low.mat / path_low.mat, in kern/land.h ribbon's order) */
+const SLOTS = [['position', 3], ['normal', 3], ['uv', 2], ['rinfo', 3], ['rjunc', 4]];
+const idxOf = (g, n) => { const a = g.index?.array, T = n > 65535 || a instanceof Uint32Array ? Uint32Array : Uint16Array; return a ? (a instanceof T ? a : T.from(a)) : T.from({ length: n }, (_, i) => i); };
+const boxOf = (g) => { if (!g.boundingBox) g.computeBoundingBox(); const { min, max } = g.boundingBox; return Float32Array.of(min.x, min.y, min.z, max.x, max.y, max.z); };
+// a mesh handed over: its set's number. split: where its kerbs start; far: drawn only so far off; at: where it stands
+function ribbon(K, skin, geo, { skirt = false, split = 0, far = true, at = null } = {}) {
+  const n = geo.attributes.position.count, A = SLOTS.map(([k], i) => { const a = geo.attributes[k]; return a && !(skirt && i) ? K.tmp(floatsOf(a)) : 0; }), ix = idxOf(geo, n);
+  return K.E.laRibbon(K.p, skin, n, K.tmp(Uint32Array.from(A)), K.tmp(ix), ix.length, ix instanceof Uint32Array ? 1 : 0, K.tmp(boxOf(geo)), split, far ? 1 : 0, at ? K.tmp(Float32Array.from(at)) : 0);
+}
 
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
   async create(ctx) {
     const W = ctx.flight?.world, G = W?.roadGroup, S = G?.userData.structs, RB = G?.userData.ribbonMats; if (!S || !RB) throw new Error('no road group ribbon materials');
-    const g = ctx.gfx; ctx.kit = kitFor(ctx).acquire();
-    const kinds = KINDS.filter((k) => RB[k]), names = [...new Set(kinds.flatMap((k) => OUT[k]))];
-    const mats = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await ctx.material(n)])));
-    const white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
-    /* (per kind its instances, day then night where it has a lamp output; the same three material behind them) */
-    const M = {}; for (const k of kinds) M[k] = { mat: RB[k], mis: OUT[k].map((n) => { const mi = g.createInstance(mats[n]); if (RB[k].polygonOffset) g.setState(mi, { polygonOffset: [RB[k].polygonOffsetFactor, RB[k].polygonOffsetUnits] }); return mi; }) };
-    const byMat = new Map(); for (const k of kinds) if (!byMat.has(RB[k])) byMat.set(RB[k], k); /* (an alley's tarmac is the tarmac: one kind a material) */
-    ctx.R = { W, G, S, RB, M, byMat, white: { coreId: white }, tiles: new Map(), night: null, stats: { meshes: 0, draws: 0, tris: 0, bytes: 0 } };
-    /* (what is shown: kern/land.h; slot 0: all but the skirts, whose outputs each have their own) */
-    const K = (ctx.R.K = new LandK()); ctx.R.slot = K.slot(true); ctx.R.watch = new Watch(ctx.kit).hold(ROAD_U.rLamp); for (const k of kinds) ctx.R.watch.of(RB[k]); if (RB.skirt) ctx.R.watch.of(RB.skirt); K.look(TUBES, [RB.skirt?.userData.U]);
-    for (const k of kinds) for (const mi of M[k].mis) params(ctx, k, mi);
-    /* (the embankment skirts: the terrain patch's material (its uniforms), so its family's lean outputs, picked per mesh by
-       its box as the patch's own (groundKit.js groundPick); meshed only off a city) */
-    if (RB.skirt && !W.loc.city) { const outs = groundOutputs(SKIRT), sm = await Promise.all(outs.map((o) => ctx.material(o)));
-      ctx.R.SK = { mis: new Map(outs.map((o, i) => { const mi = g.createInstance(sm[i]); g.setState(mi, { polygonOffset: [RB.skirt.polygonOffsetFactor ?? -1, RB.skirt.polygonOffsetUnits ?? -1] }); terrainParams(ctx.kit, mi, RB.skirt); return [o, mi]; })), used: new Set(), at: new Map() }; }
+    ctx.kit = kitFor(ctx).acquire(); const kinds = KINDS.filter((k) => RB[k]), skirt = RB.skirt && !W.loc.city ? RB.skirt : null, M = await materials(ctx, [...kinds.flatMap((k) => OUT[k]), ...(skirt ? LADDER.core : [])]);
+    const K = (ctx.K = new LandK(ctx.kit)), skins = new Map(); for (const k of kinds) if (!skins.has(RB[k])) skins.set(RB[k], skinOf(K, k, RB[k])); /* (an alley's tarmac is the tarmac: one kind a material) */
+    if (skirt) skins.set(skirt, K.terrain(KIND.core, skirt.userData.U, skirt, { slope: skirt.polygonOffsetFactor ?? -1, step: skirt.polygonOffsetUnits ?? -1 }));
+    K.open(ctx, M); K.E.laReach(K.p, S.D, RB.WALK_D, RB.KERB_D, 0.21 * S.TILE); /* (from the tile's circle to its box's nearest point) */
+    ctx.R = { G, skirt, skins, tiles: new Map() }; /* tiles: a road tile -> { n, sets: its meshes -> their sets } */
   },
   update(ctx) {
-    const R = ctx.R, g = ctx.gfx;
-    for (const t of R.G.userData.tiles) {
-      if (!t.built) continue;
-      let r = R.tiles.get(t);
-      if (r && r.n === t.meshes.length) continue;
-      if (!r) R.tiles.set(t, (r = { n: -1, items: new Map() }));
-      sync(ctx, t, r);
-    }
-    const night = ROAD_U.rLamp.value > 0; ctx.kit.layBits(); /* (the shared cut table kept current: written in place, once a frame for every layer) */ for (const k in R.M) ctx.kit.gTables(R.M[k].mat.userData?.U); if (R.SK) ctx.kit.gTables(R.RB.skirt.userData.U);
-    if (R.watch.dirty()) { /* (what the parameters are read from changed: the layout's window, the lamps, the tunnels near) */
-      for (const k in R.M) { const m = R.M[k]; params(ctx, k, m.mis[night && m.mis.length > 1 ? 1 : 0]); }
-      if (R.SK) { for (const i of R.K.look(TUBES, [R.RB.skirt.userData.U])) { const it = R.SK.at.get(i), out = groundPick(SKIRT, R.K.need(i)); R.SK.used.add(out); g.setMaterial(it.ds[0], R.SK.mis.get(out)); } for (const o of R.SK.used) terrainParams(ctx.kit, R.SK.mis.get(o), R.RB.skirt); }
-    }
-    if (night !== R.night) { for (const r of R.tiles.values()) for (const it of r.items.values()) { const mis = R.M[it.kind]?.mis; if (mis?.length > 1) for (const d of it.ds) g.setMaterial(d, mis[night ? 1 : 0]); } R.night = night; }
-    R.K.step(ctx.on && R.G.visible !== false, g);
+    const { R, K } = ctx; K.feed(); K.begin();
+    for (const t of R.G.userData.tiles) { if (!t.built) continue; let r = R.tiles.get(t); if (r?.n === t.meshes.length) continue; if (!r) R.tiles.set(t, (r = { n: -1, sets: new Map() })); sync(ctx, t, r); }
+    K.frame(ctx.on && R.G.visible !== false);
   },
-  dispose(ctx) {
-    const R = ctx.R; if (!R) { ctx.kit?.release(); return; }
-    const g = ctx.gfx;
-    for (const r of R.tiles.values()) for (const it of r.items.values()) drop(ctx, it);
-    for (const k in R.M) for (const mi of R.M[k].mis) { ctx.kit.forget(mi); g.destroyInstance(mi); }
-    if (R.SK) for (const mi of R.SK.mis.values()) { ctx.kit.forget(mi); g.destroyInstance(mi); }
-    R.K.free(); ctx.kit.release();
-  },
+  dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
 });
-
-// a kind's parameters from its three material's uniforms (roadSurface.js: userData.U), sent where they changed
-function params(ctx, kind, mi) {
-  const R = ctx.R, kit = ctx.kit, g = ctx.gfx, mat = R.M[kind].mat, U = mat.userData?.U || {}, sm = kit.sentOf(mi);
-  const lb = kit.layBits(); if (sm.get('layBits') !== 't' + lb) { g.setTexture(mi, 'layBits', lb, NEAR); sm.set('layBits', 't' + lb); }
-  const gt = kit.gTables(U); if (sm.get('gTables') !== 't' + gt) { g.setTexture(mi, 'gTables', gt, NEAR); sm.set('gTables', 't' + gt); }
-  let ok = kit.bind(mi, 'satHi', R.white);
-  const em = vals(mat.emissive || { r: 0, g: 0, b: 0 }, 3), base = [['emissive', em], ['uGF', [1]], ['layWin', R.noCut ? [0, 0, 1, 0] : kit.layWin()], ...groundParams(U)];
-  if (kind === 'path') {
-    const ps = u(U, 'pSize', { x: 1, y: 1 });
-    kit.set(mi, [...base, ['pTint', vals(u(U, 'pTint', null), 3)], ['gTint', vals(u(U, 'gTint', null), 3)], ['pShape', [ps.x, ps.y, u(U, 'pVary', 0), u(U, 'pJoint', 0)]], ['rLamp', [u(U, 'rLamp', 0)]]]);
-    ok = kit.bind(mi, 'pD', u(U, 'pD', null)) && ok; return kit.bind(mi, 'gD', u(U, 'gD', null)) && ok;
-  }
-  /* (street_low: the tarmac's look per region, the pavement's lamps; the shoulder's gravel as surfTex and its tint as rTint.
-     rough.x is the light's roughness per vertex: the tarmac's per-pixel one is 0.96 off the wheel tracks, 0.84 on them) */
-  const rough = kind === 'shoulder' ? [1, 0] : kind === 'walk' ? [mat.roughness ?? 0.85, 0] : [0.93, 0];
-  kit.set(mi, [...base, ['rA', [u(U, 'rRegion', 0), u(U, 'rWear', 0), u(U, 'rLay', 0), u(U, 'rLW', 0)]], ['rB', [u(U, 'rYellow', 0), u(U, 'rLit', 0), u(U, 'rCity', 0), u(U, 'rLamp', 0)]],
-    ['rDash', vals(u(U, 'rDash', null), 4)], ['rTint', kind === 'shoulder' ? vals(u(U, 'gTint', null), 3) : u(U, 'rTint', null) ? vals(U.rTint.value, 3) : [1, 1, 1]], ['rough', rough]]);
-  return kit.bind(mi, 'surfTex', u(U, kind === 'shoulder' ? 'gD' : kind === 'walk' ? 'sD' : 'rD', null)) && ok;
-}
-
-// a tile's ribbon meshes against what the layer has for it: new meshes in, gone ones out
+// a tile's ribbon meshes against what is drawn of it: new ones in, gone ones out
 function sync(ctx, t, r) {
-  const R = ctx.R, g = ctx.gfx, S = R.S, live = new Set(), night = ROAD_U.rLamp.value > 0;
-  const walks = new Map((t.walks || []).map((k) => [k.m, k.split]));
+  const { R, K } = ctx, walks = new Map((t.walks || []).map((k) => [k.m, k.split])), live = new Set(); r.n = t.meshes.length;
   for (const m of t.meshes) {
-    if (R.SK && m.isMesh && m.material === R.RB.skirt && !m.userData?.standIn && m.geometry.attributes.position.count) { live.add(m); if (!r.items.has(m)) skirtIn(ctx, r, m); continue; }
-    const kind = m.isMesh && !m.isInstancedMesh ? R.byMat.get(m.material) : null; if (!kind) continue;
-    live.add(m); if (r.items.has(m)) continue;
-    const ms = ribbonMesh(g, m.geometry); ctx.letGo(m.geometry); /* (#642 keep meshes: kept for the World, its arrays let go: gpuFree.js coreSent) */
-    const mis = R.M[kind].mis, mi = mis[night && mis.length > 1 ? 1 : 0], split = walks.get(m), ds = [];
-    const mk = (offset, count, far) => { const d = g.createDrawable({ mesh: ms.id, mi, order: ORDER.ground + 1, layers: LAY, hidden: true, offset, count }); g.drawBox(d, ms.box, { cull: true, far: reach(S, far) }); ds.push(d); };
-    /* (a pavement mesh: its slabs [0, split) within WALK_D, its kerbs after them within KERB_D, roads.js update) */
-    if (split != null && split < ms.n) { mk(0, split, Math.min(S.D, R.RB.WALK_D)); mk(split, ms.n - split, Math.min(S.D, R.RB.KERB_D)); }
-    else mk(0, ms.n, kind === 'walk' ? Math.min(S.D, R.RB.WALK_D) : S.D);
-    const st = R.K.set(OTHER_SET); for (const d of ds) R.K.add(st, d, R.slot, -1);
-    r.items.set(m, { ds, st, mesh: ms.id, kind, tris: ms.tris, bytes: ms.bytes }); R.stats.meshes++; R.stats.draws += ds.length; R.stats.tris += ms.tris; R.stats.bytes += ms.bytes;
+    const skirt = m.material === R.skirt, skin = m.isMesh && !m.isInstancedMesh ? R.skins.get(m.material) : undefined; if (skin === undefined || (skirt && (m.userData?.standIn || !m.geometry.attributes.position.count))) continue;
+    live.add(m); if (r.sets.has(m)) continue; r.sets.set(m, ribbon(K, skin, m.geometry, { skirt, split: walks.get(m) ?? 0 })); ctx.letGo(m.geometry); /* (#642 keep meshes: kept for the World, its arrays let go: gpuFree.js coreSent) */
   }
-  for (const [m, it] of r.items) if (!live.has(m)) { drop(ctx, it); r.items.delete(m); }
-  r.n = t.meshes.length;
+  for (const [m, st] of r.sets) if (!live.has(m)) { K.E.laGone(K.p, st); r.sets.delete(m); }
 }
-// a skirt mesh: positions and its index (terrain_low_layout's slots: the normal from the baked map), the output its box needs
-const SKIRT = 'terrain_low_layout';
-function skirtIn(ctx, r, m) {
-  const R = ctx.R, g = ctx.gfx, geo = m.geometry, n = geo.attributes.position.count, P = f32(geo.attributes.position), ix = idxOf(geo), b = boxOfGeo(geo, P);
-  const id = g.createMesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [P], indices: ix, aabb: aabbOf(b) });
-  ctx.letGo(geo); const st = R.K.set(OTHER_SET), i = R.K.add(st, 0, R.slot, 0, b), out = groundPick(SKIRT, R.K.need(i)); R.SK.used.add(out);
-  const d = g.createDrawable({ mesh: id, mi: R.SK.mis.get(out), order: ORDER.ground + 1, layers: LAY, hidden: true }); g.drawBox(d, b, { cull: true, far: reach(R.S, R.S.D) });
-  const it = { ds: [d], st, bit: i, mesh: id, kind: 'skirt', tris: ix.length / 3, bytes: P.byteLength + ix.byteLength }; R.K.draws(i, d); R.SK.at.set(i, it); r.items.set(m, it); R.stats.meshes++; R.stats.draws++; R.stats.tris += ix.length / 3; R.stats.bytes += P.byteLength + ix.byteLength;
-}
-function drop(ctx, it) { const g = ctx.gfx, R = ctx.R; R.K.gone(it.st); if (it.bit !== undefined) R.SK.at.delete(it.bit); for (const d of it.ds) g.destroyDrawable(d); g.destroyMesh(it.mesh); R.stats.meshes--; R.stats.draws -= it.ds.length; R.stats.tris -= it.tris; R.stats.bytes -= it.bytes; }
 
-// what the layer draws (tools)
-export function ribbonStats(layers) { const R = layers?.live?.get(ID)?.ctx.R; return R ? { tiles: R.tiles.size, ...R.stats } : null; }
+// what's drawn, for tools
+export function ribbonStats(layers) { const c = layers?.live?.get(ID)?.ctx; return c?.R && c.pen ? { tiles: c.R.tiles.size, meshes: c.pen.meshes, draws: c.pen.drawables } : null; }
 
 // airport.road: the airport's landside road (airportGround.js 'landside road': the network's tarmac, tarmacMaterial
-// without lean: its noise is the lean program's constant here), drawn as one ribbon with the same outputs
+// without lean: its noise is the lean program's constant here), one ribbon with the same outputs, not clipped by the layout
 registerLayer({
   id: 'airport.road', views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
   async create(ctx) {
-    const W = ctx.flight?.world, o = W?.airportGround?.meshes.find((m) => m.name === 'landside road'); ctx.R = null; if (!o?.geometry) return;
-    const g = ctx.gfx; ctx.kit = kitFor(ctx).acquire();
-    const mats = await Promise.all(OUT.tarmac.map((n) => ctx.material(n))), m = o.material;
-    const white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
-    const mis = mats.map((mt) => { const mi = ctx.instance(mt); if (m.polygonOffset) g.setState(mi, { polygonOffset: [m.polygonOffsetFactor, m.polygonOffsetUnits] }); return mi; });
-    ctx.R = { o, M: { tarmac: { mat: m, mis } }, white: { coreId: white }, night: null, noCut: true }; /* (Classic's isn't clipped by the layout: layWin empty, no cell cut) */
-    for (const mi of mis) params(ctx, 'tarmac', mi);
-    o.updateMatrixWorld(); const ms = ribbonMesh(g, o.geometry);
-    ctx.R.d = ctx.drawable({ mesh: ms.id, mi: mis[0], order: ORDER.ground + 1, layers: LAY, transform: o.matrixWorld.elements });
-    g.drawBox(ctx.R.d, ms.box, { cull: true });
+    const o = ctx.flight?.world?.airportGround?.meshes.find((m) => m.name === 'landside road'); if (!o?.geometry) return;
+    ctx.kit = kitFor(ctx).acquire(); const M = await materials(ctx, OUT.tarmac), K = (ctx.K = new LandK(ctx.kit)), skin = skinOf(K, 'tarmac', o.material, false); K.open(ctx, M);
+    o.updateMatrixWorld(); K.begin(); ribbon(K, skin, o.geometry, { far: false, at: o.matrixWorld.elements }); K.send(); ctx.o = o;
   },
-  update(ctx) {
-    const R = ctx.R; if (!R) return;
-    const night = ROAD_U.rLamp.value > 0, mi = R.M.tarmac.mis[night ? 1 : 0];
-    if ((R.n = (R.n || 0) + 1) % 8 === 1 || ROAD_U.rLamp.value !== R.lamp) { R.lamp = ROAD_U.rLamp.value; params(ctx, 'tarmac', mi); } /* (every 8th frame, at once when the lamps change) */
-    if (night !== R.night) { ctx.gfx.setMaterial(R.d, mi); R.night = night; }
-    const on = ctx.on && shown(R.o); if (on !== R.vis) { ctx.gfx.visibility([R.d], on); R.vis = on; }
-  },
-  dispose(ctx) { ctx.kit?.release(); },
+  update(ctx) { if (!ctx.o) return; ctx.K.feed(); ctx.K.begin(); ctx.K.frame(ctx.on && shown(ctx.o)); },
+  dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
 });
