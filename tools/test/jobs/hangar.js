@@ -109,14 +109,14 @@ function vehicleSent(S) {
   return { stop() { if (!end) { const [m, t] = now(); end = { mesh: m - m0, tex: t - t0, frames: c.stats.frame - f0 }; } }, get r() { return end; } };
 }
 
-// a hash of what a build made: every list it's drawn from (its corners, its paint, its runs), the table of places, the pieces that draw by
-// themselves and its people's shapes (not their bones, which the control check poses every frame)
+// a hash of what a build made: every list it's drawn from (its corners, its paint, its runs), where each piece is at rest, the pieces that draw by
+// themselves and its people's shapes (not what the hangar moves every frame: the controls being checked, people's bones, the live panels' needles)
 function buildHash(B) {
   let h = 0x811c9dc5 >>> 0, meshes = 0, bytes = 0; const mix = (x) => { h = Math.imul(h ^ x, 16777619) >>> 0; }, str = (t) => { for (let k = 0; k < t.length; k++) mix(t.charCodeAt(k)); };
   const all = (a) => { bytes += a.byteLength; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i + 3 < u.length; i += 4) mix(u[i] | (u[i + 1] << 8) | (u[i + 2] << 16) | (u[i + 3] << 24)); };
-  const mesh = (g, m) => { meshes++; for (const k of Object.keys(g.attributes).sort()) { str(k); all(g.attributes[k].array); } if (g.index) all(g.index.array); str(m.type + '|' + m.name); if (m.color) all(Float32Array.of(m.color.r, m.color.g, m.color.b)); };
-  for (const b of B.batch.batches) { mesh(b.geometry, b.material); for (const r of b.ranges()) all(Int32Array.of(r.part, r.vs, r.vc, r.is, r.ic)); } all(B.craft.table());
-  for (const q of B.solos) { mesh(q.mesh.geometry, q.mesh.material); all(Float32Array.from(q.mesh.matrix.elements)); mix(q.mesh.visible ? 1 : 0); }
+  const mesh = (g, m, live = false) => { meshes++; for (const k of Object.keys(g.attributes).sort()) { str(k); if (!live || k !== 'position') all(g.attributes[k].array); } if (g.index) all(g.index.array); str(m.type + '|' + m.name); if (m.color) all(Float32Array.of(m.color.r, m.color.g, m.color.b)); };
+  for (const b of B.batch.batches) { mesh(b.geometry, b.material); for (const r of b.ranges()) all(Int32Array.of(r.part, r.vs, r.vc, r.is, r.ic)); } all(B.at);
+  for (const q of B.solos) { mesh(q.mesh.geometry, q.mesh.material, q.what === 5 /* (solo.js LIVE) */); mix(q.node); mix(q.part); }
   for (const c of B.crew) c.root.traverse((o) => { if (o.isMesh) mesh(o.geometry, o.material); });
   return { hash: h.toString(16), meshes, mb: +(bytes / 1048576).toFixed(1) };
 }

@@ -43,9 +43,9 @@ export const LEAN_OTHER = LEAN_OUTPUTS;
 
 /* #642 D1: the flight's vehicle facts for the warm-up (layers.js warmFacts): veh:<output> for every output this vehicle can
    be drawn with, read from its own materials by makeInstance's choice (pickMat): its batches (mode b, the vehicle's
-   livery bucket), every mesh under its root drawn by itself (mode a, or clip; hidden ones too: flames, discs, debris), the
-   copies a flight makes (a scorched or retracted part is a clone that keeps no livery hook: blended and clipped _l0, and
-   vehicle_low_a for any dented or broken part). No batch yet: no facts (every output warmed). Also its kind: air (wings,
+   livery bucket), every mesh under its root drawn by itself (mode a, or clip; hidden ones too: flames, discs), the
+   copies a flight makes (a retracted leg, cut off at the skin: clipped _l0; what draws by itself:
+   vehicle_low_a). No batch yet: no facts (every output warmed). Also its kind: air (wings,
    a rotor, jets or rockets: it can climb to space and dive past Mach 0.86), hud, streaks, boatfx, beams, spot */
 registerFacts((G, add) => {
   const F = G.flight, ac = F?.ac; if (!ac?.root) return;
@@ -53,7 +53,7 @@ registerFacts((G, add) => {
   add('air', ac.isHeli || ac.isRocket || eng('jet') || eng('rocket') || parts.some((p) => p.d?.cat === 'wing') || !(ac.isCar || ac.isBoat || ac.isBike));
   let hud = false; ac.root.traverse((o) => { if (o.isMesh && o.material?.isShaderMaterial && o.material.uniforms?.uLad) hud = true; }); add('hud', hud);
   add('streaks', F.streaks); add('boatfx', F.boatFx); add('beams', F.nav?.beams?.length > 0); add('spot', F.nav?.spot);
-  const B = ac.batch; if (!B?.batches) return;
+  const B = ac.built?.batch; if (!B?.batches) return;
   const out = new Set(['vehicle_low_a', 'vehicle_lamp_low']), lm = liveryMax(B.batches.map((b) => b.material));
   for (const b of B.batches) { out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm)]); for (const k of leanOutputsOf(b.material)) out.add(k); }
   ac.root.traverse((o) => {
@@ -555,7 +555,7 @@ function itemOf(ctx, out, batch, hangar = false, damaged = false, later = true) 
     const V = S0(ctx), g = ctx.gfx, { own, mode, livMax } = out, rootW = (out.built ? out.built.root : out.root).matrixWorld, rootM = out.light ? rootW : null, _bm = new THREE.Matrix4(), _wm = new THREE.Matrix4();
     const ranges = batch.ranges(), at = batch.at, placed = (r) => _bm.fromArray(at, r.id * 16);
     /* (#642 vehicle lean adopt: a batch the lean family can draw gets its paint baked (leanBuild) and draws with it; today's
-       mesh and instance are made too in flight (the heat glow past Mach 1, the break-up pieces, the switch back: LEAN.on)
+       mesh and instance are made too in flight (the heat glow past Mach 1, the switch back: LEAN.on)
        and wherever fallback triangles need them; in the hangar's way only then) */
     const m = batch.material, mf = harvest(m).f, fold = batch.fold, kind = !fold && mode !== 'a' && V.mats.lean_px ? leanKind(m) : null; /* (fold: a leg that folds away, cut off at the skin) */
     const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, placed(r)).elements.slice()) : null;

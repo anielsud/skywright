@@ -33,6 +33,8 @@ static inline Fr aboutY(double a) { const double c = fcos(a), s = fsin(a); retur
 static inline Fr aboutZ(double a) { const double c = fcos(a), s = fsin(a); return {{c, s, 0}, {-s, c, 0}, {0, 0, 1}, {0, 0, 0}}; }
 static inline Fr to(V3 t) { Fr M = HERE; M.t = t; return M; }
 static inline Fr moved(Fr M, V3 t) { M.t = M.t + t; return M; }
+// +Y along dir, -Z as near forward as that allows
+ONCE Fr along(V3 dir, V3 t) { const V3 y = unit(dir); V3 h = {0, 0, -1}; if (ab(dot(h, y)) > 0.97) h = ab(y.y) < 0.9 ? V3{0, 1, 0} : V3{1, 0, 0}; const V3 z = unit(h - y * dot(h, y)) * -1; return {unit(cross(y, z)), y, z, t}; }
 
 // ---- one material's triangles, and a piece being added to them (its corners counted from its own first point until it's done)
 struct Mat { Vec<float> P, N, C, W; Vec<u16> B; Vec<u32> ix; };
@@ -64,6 +66,12 @@ struct Pen {
   }
 };
 
+// ---- three's shapes
+ONCE void lathe(Pen& G, const double (*p)[2], int n, int seg) {
+  double N[32][2], px = 0, py = 0; for (int j = 0; j < n; j++) { if (j == n - 1) { N[j][0] = px; N[j][1] = py; continue; } double x = p[j + 1][1] - p[j][1], y = p[j][0] - p[j + 1][0]; const double cx = x, cy = y; if (j) { x += px; y += py; } double l = sq(x * x + y * y); if (l == 0) l = 1; N[j][0] = x / l; N[j][1] = y / l; px = cx; py = cy; }
+  for (int i = 0; i <= seg; i++) { const double a = i * (1.0 / seg) * PI * 2, s = fsin(a), c = fcos(a); for (int j = 0; j < n; j++) G.v({p[j][0] * s, p[j][1], p[j][0] * c}, {N[j][0] * s, N[j][1], N[j][0] * c}); }
+  for (int i = 0; i < seg; i++) for (int j = 0; j < n - 1; j++) { const int b = j + i * n; G.tri(b, b + n, b + 1); G.tri(b + n + 1, b + 1, b + n); }
+}
 ONCE void sphere(Pen& G, int w, int h, double p0 = 0, double pl = PI * 2, double t0 = 0, double tl = PI) {
   const double te = lo(t0 + tl, PI); double *s = anew<double>(w + 1), *c = anew<double>(w + 1); for (int x = 0; x <= w; x++) { const double a = p0 + (double)x / w * pl; s[x] = fsin(a); c[x] = fcos(a); }
   for (int y = 0; y <= h; y++) { const double a = t0 + (double)y / h * tl, st = fsin(a), ct = fcos(a); for (int x = 0; x <= w; x++) { const V3 p = {-c[x] * st, ct, s[x] * st}; G.v(p, unit(p)); } }
@@ -82,6 +90,11 @@ ONCE void cyl(Pen& G, double rt, double rb, double h, int seg) {
 ONCE void box(Pen& G, double sx, double sy, double sz, V3 c) {
   struct Side { int u, v, w; double a, b, d; }; const Side F[6] = {{2, 1, 0, -1, -1, 1}, {2, 1, 0, 1, -1, -1}, {0, 2, 1, 1, 1, 1}, {0, 2, 1, 1, -1, -1}, {0, 1, 2, 1, -1, 1}, {0, 1, 2, -1, -1, -1}}; const double S[3] = {sx, sy, sz};
   for (int k = 0; k < 6; k++) { const Side& f = F[k]; int at[4]; for (int i = 0; i < 4; i++) { double p[3], n[3] = {0, 0, 0}; p[f.u] = ((i & 1) - 0.5) * S[f.u] * f.a; p[f.v] = ((i >> 1) - 0.5) * S[f.v] * f.b; p[f.w] = S[f.w] / 2 * f.d; n[f.w] = f.d; at[i] = G.v(V3{p[0], p[1], p[2]} + c, {n[0], n[1], n[2]}); } G.tri(at[0], at[2], at[1]); G.tri(at[2], at[3], at[1]); }
+}
+// a capsule along +Y from 0 to L, r0 at the bottom, r1 at the top
+ONCE void capsule(Pen& G, double L, double r0, double r1, int seg = 16, int ring = 5) {
+  double p[16][2]; int n = 0; for (int i = 0; i <= ring; i++, n++) { const double a = -PI / 2 + (double)i / ring * PI / 2; p[n][0] = fcos(a) * r0; p[n][1] = fsin(a) * r0; } for (int i = 0; i <= ring; i++, n++) { const double a = (double)i / ring * PI / 2; p[n][0] = fcos(a) * r1 + 1e-4; p[n][1] = L + fsin(a) * r1; }
+  p[0][0] = p[n - 1][0] = 1e-4; lathe(G, p, n, seg);
 }
 // a smooth line through points (three's centripetal CatmullRomCurve3), and how far along it a place is (src/tubeFast.js)
 struct Path {
@@ -106,6 +119,19 @@ ONCE void tube(Pen& G, const V3* pts, int n, bool closed, int T, double r, int R
   for (int i = 0; i <= T; i++) { const V3 b = cross(D[i], N[i]); for (int j = 0; j <= R; j++) { const double a = (double)j / R * PI * 2; const V3 k = unit(N[i] * -fcos(a) + b * fsin(a)); G.v(P[i] + k * r, k); } }
   for (int t = 1; t <= T; t++) for (int e = 1; e <= R; e++) { const int a = (R + 1) * (t - 1) + e - 1, b = a + R + 1, c = b + 1, d = a + 1; G.tri(a, b, d); G.tri(b, c, d); }
 }
+// a round tube along a closed run of points (a rolled edge)
+ONCE void tubeLoop(Pen& G, const V3* p, int n, double r, int seg = 8) {
+  V3 k = {0, 0, 0}; for (int j = 0; j < n; j++) { const V3 t = unit(p[(j + 1) % n] - p[(j + n - 1) % n]); if (!j) k = ab(t.y) < 0.9 ? V3{0, 1, 0} : V3{1, 0, 0}; k = unit(k - t * dot(k, t)); const V3 b = cross(t, k); for (int q = 0; q < seg; q++) { const double a = (double)q / seg * PI * 2; G.v(p[j] + k * (fcos(a) * r) + b * (fsin(a) * r)); } }
+  for (int j = 0; j < n; j++) for (int q = 0; q < seg; q++) { const int a = j * seg + q, b = j * seg + (q + 1) % seg, c = ((j + 1) % n) * seg + q, d = ((j + 1) % n) * seg + (q + 1) % seg; G.tri(a, b, c); G.tri(b, d, c); }
+}
+// a grid nu x nv of points already in the piece, from its point b on; up: which way it faces
+ONCE void sheet(Pen& G, int b, int nu, int nv, bool up) { for (int j = 0; j < nv; j++) for (int i = 0; i < nu; i++) { const int a = b + j * (nu + 1) + i, c = a + nu + 1; if (up) { G.tri(a, a + 1, c + 1); G.tri(a, c + 1, c); } else { G.tri(a, c + 1, a + 1); G.tri(a, c, c + 1); } } }
 // The open edges of a piece's triangles (its edges with one triangle), as loops of its points
 struct Loops { Vec<i32> at, v; int n() const { return at.n - 1; } int size(int k) const { return at[k + 1] - at[k]; } };
+ONCE Loops openEdges(const u32* ix, int ni, int nv) {
+  IMap E = {}; E.init(ni); Vec<i32> uses; int* e = anew<int>(ni); auto to = [&](int i) { return (int)ix[i % 3 == 2 ? i - 2 : i + 1]; };
+  for (int i = 0; i < ni; i++) { i64 a = ix[i], b = to(i); if (a > b) { const i64 t = a; a = b; b = t; } const i64 k = a << 32 | b; int h = E.get(k); if (h < 0) { h = uses.n; E.set(k, h); uses.push(0); } uses[h]++; e[i] = h; }
+  i32* next = anew<i32>(nv); memset(next, 0xff, nv * 4); Vec<i32> from; for (int i = 0; i < ni; i++) if (uses[e[i]] == 1) { const int a = ix[i]; if (next[a] < 0) from.push(a); next[a] = to(i); }
+  Loops L; L.at.push(0); u8* seen = azero<u8>(nv); for (int k = 0; k < from.n; k++) { int v = from[k]; if (seen[v]) continue; const int n0 = L.v.n; while (v >= 0 && !seen[v]) { seen[v] = 1; L.v.push(v); v = next[v]; } if (L.v.n - n0 > 4) L.at.push(L.v.n); else L.v.n = n0; } return L;
+}
 }
