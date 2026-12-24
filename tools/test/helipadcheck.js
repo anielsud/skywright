@@ -47,7 +47,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
   const H0 = pad.W(0, 0, 0), off = (x = ac.x.x, z = ac.x.z) => Math.hypot(x - H0.x, z - H0.z);
   const dmg = () => ac.parts.reduce((a, p) => a + p.dmg, 0), alive = () => ac.parts.filter((p) => p.alive).length;
   const rotor = () => ac.parts.filter((p) => p.engine?.type === 'rotor').reduce((a, p) => Math.max(a, p.engine.spoolT || 0), 0);
-  const rotorAngle = () => ac.parts.filter((p) => p.engine?.type === 'rotor').map((p) => p.engine.angle);
+  const rotorAngle = () => { const C = ac.built.craft; return C.k.map((p) => C.f[p >> 3]); }; // (how far each rotor drawn has turned: kern/craft.h D_PROP)
   // the building and the pad's obstacles: any part inside one (what main.js tests each frame), or a building entry with a damage key
   const hp = new T.Vector3(); let hits = 0;
   const hitCheck = () => { for (const p of ac.parts) if (p.alive && W.treeHit(ac.worldPoint(p.center, hp))) hits++; };
@@ -73,7 +73,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
     const settleSink = r.spawn.y - ac.x.y;
     const x0 = ac.x.clone(), q0 = ac.q.clone(), t0 = F.t; let drift = 0, tilt = 0, vmax = 0;
     steps(F, () => { drift = Math.max(drift, ac.x.distanceTo(x0)); tilt = Math.max(tilt, ac.q.angleTo(q0)); vmax = Math.max(vmax, ac.v.length()); if (!ac.onGround) offG++; rot = Math.max(rot, rotor()); minSkids = Math.min(minSkids, gearLow(ac).skidsDown); hitCheck(); n++; return F.t - t0 >= hold; });
-    const g1 = gearLow(ac), turned = rotorAngle().reduce((a, x, i) => Math.max(a, Math.abs(x - a0[i])), 0);
+    const spun = (from) => rotorAngle().reduce((a, x, i) => Math.max(a, Math.abs(x - from[i])), 0), g1 = gearLow(ac), turned = spun(a0), a1 = rotorAngle();
     r.hold = { seconds: F.t - t0, settle: F.t - ts - (F.t - t0), settleSink, frames: n, drift, tilt, vmax, offGround: offG, rotor: rot, rotorTurned: turned, engines: F.eng.on, minSkidsDown: minSkids, skids: g1.skids, contact: g1.contact, points: g1.n, gearAboveDeck: g1.lo - pad.y, up: up(), events: [...new Set(ev.map((e) => e.type))], hits, dmg: dmg() };
     // 2. lift off to a hover 25 m up, hold it 4 s
     ev.length = 0; hits = 0;
@@ -83,7 +83,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
     S.controls.setThrottle(0.5);
     const th = F.t; let hyMin = Infinity, hyMax = -Infinity;
     steps(F, () => { hitCheck(); maxOff = Math.max(maxOff, off()); minUp = Math.min(minUp, up()); if (F.t - th > 1.5) { hyMin = Math.min(hyMin, ac.x.y); hyMax = Math.max(hyMax, ac.x.y); } return F.t - th > 5.5 || ac.dead; });
-    r.lift = { liftoffAfter: liftT, height: ac.x.y - pad.y, hoverBand: hyMax - hyMin, maxOff, minUp, events: [...new Set(ev.map((e) => e.type))], hits, dmg: dmg(), alive: alive(), parts: ac.parts.length, engines: F.eng.on, dead: !!ac.dead };
+    r.lift = { turned: spun(a1), liftoffAfter: liftT, height: ac.x.y - pad.y, hoverBand: hyMax - hyMin, maxOff, minUp, events: [...new Set(ev.map((e) => e.type))], hits, dmg: dmg(), alive: alive(), parts: ac.parts.length, engines: F.eng.on, dead: !!ac.dead };
     // 3. back down: sink at ~2 m/s, slow to ~0.8 m/s for the last few metres, then the collective down
     ev.length = 0; hits = 0;
     const t2 = F.t; let touch = null, vy = 0;
@@ -128,6 +128,7 @@ export function heliChecks(r) {
     ['spawns with the engines off', !s.engines, `engines ${s.engines}`],
     ['parked for 5 s', h.seconds >= 4.99, `${f(h.seconds, 2)} s`],
     ['parked: the rotor stays stopped', h.rotor < 0.02 && h.rotorTurned < 0.05 && !h.engines, `spool ${f(h.rotor, 4)}, turned ${f(h.rotorTurned, 4)} rad, engines ${h.engines}`],
+    ['flying: the rotor turns', l.turned > 10, `turned ${f(l.turned, 1)} rad`],
     ['parked: rests exactly as on a runway', Math.abs(h.up - rw.up) < 0.002 && Math.abs(h.settleSink - rw.sink) < 0.01, `up ${f(h.up, 4)}, settled ${f(h.settleSink * 100, 1)} cm in ${f(h.settle, 1)} s; ${rwLine}`],
     ['parked: does not move (no more than on a runway)', still(h.drift, h.tilt) && h.vmax < 0.08, `drift ${f(h.drift * 1000)} mm, tilt ${e(h.tilt)} rad, vmax ${f(h.vmax, 4)}; ${rwLine}`],
     ['parked: both skids stay on the deck', h.offGround === 0 && h.minSkidsDown === h.skids && Math.abs(h.gearAboveDeck) < 0.03, `off deck ${h.offGround}/${h.frames} steps, skids down >= ${h.minSkidsDown}/${h.skids}, lowest ${f(h.gearAboveDeck * 100, 1)} cm`],
