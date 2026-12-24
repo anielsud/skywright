@@ -30,5 +30,7 @@ EX(wayErr) int wayErr() { return ways::err; }
 EX(wayErrAt) const char* wayErrAt() { return ways::errAt ? ways::errAt : ""; }
 EX(wayPut) int wayPut(ways::Head* h) { return ways::put(h); }
 EX(wayAt) ways::Head* wayAt(int a, int c) { return ways::at(a, c); }
+// (another number each time some come in or go)
+EX(waysSeen) int waysSeen() { return MAP.wayed; }
 // (what has been taken out given back: once whoever was on it has left)
 EX(squareBury) void squareBury() { squares::bury(); }

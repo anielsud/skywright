@@ -30,6 +30,7 @@ import { Walker } from './walker.js';
 import { Ragdoll } from './ragdoll.js';
 import { WorldK } from './worldK.js';
 import { CrowdK } from './peopleK.js';
+import { clockOf } from './trafficK.js';
 
 // reach: m (3D) people are drawn to; near: m (to a 50 m cell) the detailed figure is drawn to; dens: x the people per
 // metre; walk: people walk (else they stand about); cross: people wait at the crossings; sit: people on the benches;
@@ -108,6 +109,7 @@ export class Crowd {
     this.slots = new Map(); this.k = null; this.at = null; this.lastT = -1; // (slots: a layout chunk's key -> { c, its number in there })
     world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
     for (const c of world.layout.active?.values?.() || []) this.come(c);
+    world.squares?.join((all) => this.k?.roads(all)); /* (the new roads' squares: their people are worked out from what lies in the module) */
   }
   come(c) { if (!this.slots.has(c.k)) this.slots.set(c.k, { c, n: this.k ? this.k.add(c.L) : -1 }); }
   go(k) { const s = this.slots.get(k); this.slots.delete(k); if (s && s.n >= 0) this.k?.drop(s.n); }
@@ -115,16 +117,16 @@ export class Crowd {
   K(W = WorldK.of(this.w)) {
     if (this.k?.of === W) return this.k; this.fallers.forEach((f) => f.w.dispose()); this.fallers.length = 0; const L = this.L, kinds = (...k) => k.reduce((b, n) => b | (1 << KIND[n]), 0);
     this.k = new CrowdK(W, { looks: [L.reach, L.near, L.dens, +L.walk, +L.cross, +L.sit, L.furn, L.furnR, this.frames.stride], hot: this.hot, ped: this.pedHot, cloth: [SHIRTS, PANTS, SKIN, HAIR], walkable: kinds('pave', 'pavers'), footway: kinds('pave', 'pavers', 'verge', 'gravel', 'alley', 'kerb', 'tarmac') });
-    for (const s of this.slots.values()) s.n = this.k.add(s.c.L); this.at = null; return this.k;
+    for (const s of this.slots.values()) s.n = this.k.add(s.c.L); this.at = null; if (this.w.squares) this.k.roads(); return this.k;
   }
   // the next chunk in reach begun, if none is being worked out; ms: how long to go on with it
   work(cp, ms) {
-    const K = this.K(), t0 = performance.now(); if (!K.busy) { const n = K.wanted(cp); if (n < 0) return false; let c; for (const s of this.slots.values()) if (s.n === n) c = s.c; K.feed(n, c.L, (c.ix * 73856093) ^ (c.iz * 19349663) ^ 0x5eed); }
+    const K = this.K(), t0 = performance.now(); if (!K.busy) { const n = K.wanted(cp); if (n === -1) return false; let c; if (n >= 0) for (const s of this.slots.values()) if (s.n === n) c = s.c; if (c) K.feed(n, c.L, (c.ix * 73856093) ^ (c.iz * 19349663) ^ 0x5eed); }
     while (!K.work()) if (performance.now() - t0 > ms) return true; this.stats.chunks++; return true;
   }
   update(cam) {
     if (!this.on) return;
-    const t0 = performance.now(), cp = cam.position, K = this.K(); this.t = this.w.t % 4096;
+    const t0 = performance.now(), cp = cam.position, K = this.K(); this.t = clockOf(this.w);
     if (this.work(cp, STEP.on ? Infinity : GEN_MS)) this.stats.genMax = Math.max(this.stats.genMax, performance.now() - t0);
     if (K.dirty || ((!this.at || this.at.distanceTo(cp) > 8) && (STEP.on || this.w.t - this.lastT > 0.2))) this.gather(cp);
     this.stats.ms = performance.now() - t0; sub('crowd', this.stats.ms); // (a long frame's share: diag.js)

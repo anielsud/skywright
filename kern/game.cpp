@@ -161,7 +161,9 @@ EX(crNew) Crowd* crNew(const double* L, const i32* n) {
 }
 EX(crAdd) int crAdd(Crowd* C, double x0, double z0, double size) { return C->add(x0, z0, size); }
 EX(crDrop) void crDrop(Crowd* C, int k) { C->drop(k); }
-EX(crWanted) int crWanted(Crowd* C, double x, double y, double z) { return C->wanted({x, y, z}); }
+// (-2: one of the new roads' squares, begun: its walks are in here; roads: which there are looked at again)
+EX(crWanted) int crWanted(Crowd* C, double x, double y, double z) { const int k = C->wanted({x, y, z}); if (k < 0 || !C->B[k].H) return k; C->beginOn(k); return -2; }
+EX(crRoads) void crRoads(Crowd* C, int all) { C->roads(all != 0); }
 // a chunk's streets to work its people out from: in d (its own block, freed when done), n[0] runs of 5 (half width, pavement, R_* bits, first point, points), n[1] points x, z, their heights,
 // n[2] junctions x, z, r, n[3] plazas' n[4] points x, z, and where each starts (n[3] + 1)
 EX(crFeed) void crFeed(Crowd* C, int plot, u32 seed, double* d, const i32* n) {
@@ -181,7 +183,7 @@ EX(crHits) Met* crHits(Crowd* C, double t, const Body* B, double r, double x, do
 // someone out of the crowd while they're down (-> their chunk's stamp), and back in it: as they were (up 0), or where they stood up (x, y, z, heading, the time)
 EX(crHide) int crHide(Crowd* C, int plot, int i) { Plot& B = C->B[plot]; B.P[i * 16 + 10] = 0; C->moved(B); return B.stamp; }
 EX(crShow) void crShow(Crowd* C, int plot, int stamp, int i, double h, const double* up) {
-  Plot& B = C->B[plot]; if (!B.done || B.stamp != stamp) return; float* P = B.P + i * 16; P[10] = (float)h; C->moved(B); if (!up) return; const double ux = -fsin(up[3]), uz = -fcos(up[3]), sp = P[7], len = hi(P[3], 0.001);
+  Plot& B = C->B[plot]; if (!B.done || B.stamp != stamp) return; float* P = B.P + i * 16; P[10] = (float)h; C->moved(B); if (!up) return; if (P[9] < 0) P[7] = P[9] = 0; /* (one who was crossing: stands where it got up) */ const double ux = -fsin(up[3]), uz = -fcos(up[3]), sp = P[7], len = hi(P[3], 0.001);
   P[0] = (float)up[0]; P[1] = (float)up[1]; P[2] = (float)up[2]; P[4] = (float)ux; P[5] = (float)uz; P[6] = 0; P[11] = (float)jatan2(ux, uz); if (sp > 0.001) P[8] = (float)-around1(up[4] * sp, 2 * len); // (walking on, from the start of its stretch)
 }
 // on foot: f: 1 running, 2 a jump; what is solid round them (S, T), the parked vehicle (0 none), the crowd (0 none) and its time
