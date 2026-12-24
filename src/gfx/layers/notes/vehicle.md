@@ -4,9 +4,8 @@ Layer [`vehicle.js`](../vehicle.js) (`F.ac.root`), materials `gfx/materials/vehi
 `vehicle_low_blend`, `vehicle_low_clip`, and `vehicle_low_a`, the measurement's option a) and `vehicle_lamp_low.mat`.
 Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/parity_layers/vehicle.py).
 
-- **The choke point is acBatch.js.** The part tree, its metadata, picking and physics stay three objects. The layer reads
-  each `Bundle` acBatch.js made (src/bundle.js: its arrays, its shapes, its pieces' matrices) and nothing else
-  of the tree, except meshes acBatch.js leaves out (below). No edit to any existing `src/` file.
+- **It draws what the works made.** `src/built.js` has a vehicle as batches (its pieces of one paint in one list, each with its place in a table) and a few
+  meshes that draw by themselves (`solos`: a disc, a flame, a live panel, a folding leg, the head-up display). All made in `kern/build`.
 - **Batching: one mesh per batch, a part table.** Every part's copy of its geometry carries its row (CUSTOM0.w); the
   vertex stage reads that row's matrix (4 texels, RGBA32F, one table for the whole vehicle) and the drawable's transform
   is the vehicle root's. Measured on this Mac (M1 Pro, Chrome, Kestrel: 100 parts in 18 batches, load average 40-60
@@ -59,7 +58,7 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
 - **Draw-time hooks.** three ran `material.onBeforeRender` (planeMaterials.js `tickFx`: the lights' clock and night)
   and the lamps' `onBeforeRender` (navLights.js `tick`) while drawing; the layer calls them in its update, with a stub
   renderer (canvas size, pixel ratio).
-- **Meshes acBatch.js leaves out are drawn one by one** (their own matrixWorld): clipped gear struts, rotor and propeller
+- **Built's solos are drawn one by one** (their own matrixWorld): clipped gear struts, rotor and propeller
   discs, live cockpit panels once they move, and every mesh a damage or swap evicts. Crew are out (their own port), as
   are three ShaderMaterials (the landing-light beams and the fighter's HUD glass: below) and debris (`Debris` takes
   broken parts out of the root: another owner).
@@ -70,7 +69,7 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   part sits inside the skin, so unclipped and clipped differ by a few hundred pixels at most; designs whose gear folds
   into a thin wing show more (not shot).
 - **Live cockpit panels** (liveDisplays.js): needles, cards and lamps rewrite the panel mesh's positions every frame in
-  the cockpit view; acBatch.js evicts the mesh on the first rewrite, and the layer re-sends its positions (buffer 0
+  the cockpit view; it's one of Built's solos, and the layer re-sends its positions (buffer 0
   only) when their version moves. The screens' canvas textures are uploaded again when their version moves, through
   `gfx.uploadImage` of the rectangle each redrawn screen covers: the layer wraps the panel's `drawScreen` (an instance
   property, New mode only) to record them, copies each rectangle into a scratch canvas as liveDisplays.js' `uploadRegion`
@@ -94,14 +93,9 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
 - **The lamps were never larger or whiter in New**: the first port's "larger and whiter in daylight" was the clock
   (Classic shot mid-strobe, New between flashes, and the beacon the other way round). Pinned, the Kestrel chase view
   matches at a flash-off moment (0.0016 / 255) and mid-flash (0.006 / 255).
-- **Merged livery parts with no `livPos` (#642 vehicle looks: fixed in New).** The flight's draw-call merge
-  (planeDetail.js `mergeStatic` -> partDetail.js `norm`, which keeps only its `KEEP` attributes) drops `livPos` from every
-  liveried skin, so in flight every livery layer on a merged skin read (0, 0, 0) and painted nothing: the Kestrel's swoosh,
-  wing tips and fin number, the Centipede's title, eye, belly band and checkers, the Dune Buggy's flames and number. Classic's
-  flight loses them the same way (P6b's "no stripe either way"); not changed here (Classic's picture). New's `build` now
-  makes `livPos` for such a batch from each part's batch matrix (its pose relative to the root as the batch is made, i.e.
-  what applyLivery wrote). Adding `livPos` to partDetail.js `KEEP` would fix Classic too (one word; it changes Classic's flight).
-- **Cabin linings and the skin's turned-in copy (fixed in New).** interior.js gives a skin cut open by a cabin its triangles
+- **A livery is laid over the vehicle at rest.** A batch's shapes don't say where they are on it (`livPos`), so the layer works it out from each piece's
+  place as the batch is made.
+- **Cabin linings and the skin's turned-in copy (fixed in New).** The works (`kern/build/cabins.h`) give a skin cut open by a cabin its triangles
   again turned in, coincident with the cabin's BackSide lining (vehicleParts.js heliIn, cabIn2, capsuleIn). Either can win
   the depth tie: three draws the lower material id first, and ids depend on what was loaded before, so Classic's Dragonfly
   body is red in one session and grey in another (its studio picture often grey). New drew the lining last: grey in the
@@ -155,7 +149,7 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
     `_skin_r` for a bump map and a roughness map of its own (world.js M.paint: the boats, the helicopter, struts);
     `_rmap` for brushed metal (a roughness map alone); `_decal` for a decal mesh (soot, walkway, wear: blended, its map
     or alpha map); a palette material (map, roughness and metalness maps of a few texels, read nearest: the parked
-    planes' kit strip) as `_px` / `_cc` with its texels baked per vertex. acBatch.js's neutral 1x1 maps count as none,
+    planes' kit strip) as `_px` / `_cc` with its texels baked per vertex. neutral 1x1 maps count as none,
     and a sheen whose colour is black (the bikes' satin car paint: three adds nothing for it) as no sheen;
   - a liveried skin's triangles split by the bake: plain ones (one paint colour, baked per vertex) on the skin's program,
     edge ones (a band's edge, a checker line, a flame or a decal crosses them) on `_e1` / `_e2` / `_e3` by how many of the

@@ -40,7 +40,7 @@ export function smoothProfile(pts, n = 28) {
 }
 
 // How far a body's middle line rises or droops along it (userData.body, .tube: rise): 257 heights evenly from its first z to its last, for whoever
-// follows its skin (planeDetail.js, skinBlend.js); at(b, z): the height there.
+// follows its skin (kern/build/fitting.h, joins.h); at(b, z): the height there.
 export function riseOf(prof, f) { const z = prof.map((q) => q[0]), a = Math.min(...z), b = Math.max(...z); return Float64Array.from({ length: 257 }, (_, i) => f(a + (b - a) * (i / 256))); }
 export function riseAt(b, z) { const r = b.rise; if (!r) return 0; const z0 = b.prof[0][0], t = Math.min(256, Math.max(0, ((z - z0) / (b.prof.at(-1)[0] - z0)) * 256)), i = Math.min(255, Math.floor(t)); return r[i] + (r[i + 1] - r[i]) * (t - i); }
 

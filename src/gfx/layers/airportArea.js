@@ -4,13 +4,13 @@
 //
 //   build side   unchanged and shared: world.js buildAirport (one Builder for every solid thing: hangars, terminal,
 //                tower, fuel farm, car park, mast poles, ground equipment round the stands (tools/models/airport.mjs), fence
-//                posts; a second Builder for its far form), addParked (parkedBatch.js: one Bundle per shared
+//                posts; a second Builder for its far form), addParked (scenery.js: one Bundle per shared
 //                material; the planes' far stand-ins in one Builder mesh), airportGround.js and airportKit.js (read
 //                only: NET_CODE)
 //   draw side    this module, reading only the arrays and fields those objects hold (no scene-graph mirror):
 //     world.airportLOD  World.airportLOD's subtree. The Builder meshes (the shell, 'airport far', 'parked mid',
 //                       'parked far': the town building material, lean, no glass) as building_low_ddn, one drawable
-//                       each, the build side's vertices laid out once. The parked planes (parkedBatch.js's meshes and
+//                       each, the build side's vertices laid out once. The parked planes (scenery.js's meshes and
 //                       Bundles, vehicle materials: liveries, relief, heat, cabin) with vehicle.js's material
 //                       harvest and vehicle_low: per material ONE mesh (each instance's vertices, tagged with its row)
 //                       and ONE drawable, posed by ONE part table (a matrix per instance, written once: they never
@@ -106,7 +106,7 @@ export function bldFrame(ctx) {
 }
 
 // ---------- world.airportLOD ----------
-// the parked planes (parkedBatch.js objects) as vehicle_low batches: per object ONE mesh of its instances' vertices
+// the parked planes (scenery.js objects) as vehicle_low batches: per object ONE mesh of its instances' vertices
 // (each instance a row of the part table), ONE drawable; the table one texture for all, written once. #642 cull2: an
 // opaque batch's planes are its cull pieces (each instance's index range and world box, DRAW_PARTS cull): the core draws
 // the planes in view, neighbours joined; before, a batch round the apron ran every plane's vertices (islands from the

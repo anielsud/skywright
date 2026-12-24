@@ -213,7 +213,7 @@ function buggyTub(c, lv) {
   return g;
 }
 
-// Helicopter cabin: a body of revolution (so planeDetail can dress it like any fuselage) with a raised tail joint.
+// Helicopter cabin: a body of revolution (so kern/build/fitting.h can dress it like any fuselage) with a raised tail joint.
 const HELI_PROF = [[-1.05, 0.0], [-1.05, 0.62], [-0.85, 0.82], [-0.2, 0.9], [0.6, 0.86], [1.3, 0.62], [1.9, 0.36], [2.3, 0.22]];
 
 const heliYOff = (z) => (z > 0.5 ? (z - 0.5) * 0.2 : 0);
@@ -271,13 +271,13 @@ function heliCabinDetail(g, prof, c) {
   const cb = new Bag(), col = new THREE.TorusGeometry(rt * 0.84, 0.022, 6, 32); col.scale(sx, sy, 1); col.translate(0, yt, zt + 0.24); cb.add(col, M.darkMetal());
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, bolt = new THREE.SphereGeometry(0.012, 6, 4); bolt.translate(Math.cos(a) * rt * 0.86 * sx, yt + Math.sin(a) * rt * 0.86 * sy, zt + 0.24); cb.add(bolt, M.steel()); }
   const n0 = g.children.length; cb.to(g); for (const m of g.children.slice(n0)) { m.userData.trim = 'boom collar: a bolted flange standing proud of the skin, not part of it'; m.userData.keepShape = true; }
-  const whole = [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]]; g.userData.tube = { prof: whole, sx, sy, rise: riseOf(whole, (z) => heliYOff(Math.min(z, zt))) }; // the cabin with its boom fairing (skinBlend fairs a boom into it)
+  const whole = [...prof, [zt + 0.12, rt * 0.94], [zt + 0.3, rt * 0.8]]; g.userData.tube = { prof: whole, sx, sy, rise: riseOf(whole, (z) => heliYOff(Math.min(z, zt))) }; // the cabin with its boom fairing (kern/build/joins.h fairs a boom into it)
 }
 
 // a foot spec for kern/fittings.h: the tube end `a` (coming from `q`), radius, material
 export const footOf = (a, q, r, mat, o = {}) => ({ p: a.toArray(), d: a.clone().sub(q).normalize().toArray(), r, kind: 'rod', mat, on: 'body', ...o });
 
-// Rocket stage: a tall cylinder with an ogive nose (a body of revolution, so planeDetail dresses it like a fuselage).
+// Rocket stage: a tall cylinder with an ogive nose (a body of revolution, so kern/build/fitting.h dresses it like a fuselage).
 const ROCKET_PROF = [...smoothProfile([[-7.2, 0], [-6.8, 0.32], [-6.0, 0.66], [-5.0, 0.86], [-4.4, 0.9]], 20), [3.0, 0.9], [3.9, 0.9], [4.0, 0.84]];
 
 MODELS.fus_buggy = (c, lv) => buggyTub(c, lv);

@@ -5,7 +5,7 @@
 // two-bone IK keeps the hands on the grips and the feet on the pedals, and the head looks a little into the turn.
 //
 // Rig space: origin at the hip point on the seat, forward -Z, up +Y, metres for an adult (the cockpit gives a scale).
-// Cockpit builders only declare seats (obj.userData.seats); planeDetail.assemble() dresses them for the vehicle
+// Cockpit builders only declare seats (obj.userData.seats); kern/build/seats.h dresses them for the vehicle
 // (fighter pilot, light-plane pilot with a headset, rescue crew, racing driver, airline crew, astronaut) through addCrew().
 // Visual only: nothing here is seen by physics.
 import * as THREE from 'three';

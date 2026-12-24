@@ -259,7 +259,7 @@ async function onFoot(T) {
   T.advance(0.1);
   T.check('repair: a wheel off (its debris on the ground), REPAIR shows facing the vehicle', !wheel.alive && F.debris.length === nDeb + 1 && fix(), `wheel ${wheel.alive ? 'on' : 'off'}, ${F.debris.length - nDeb} new debris, button ${fix() ? 'shown' : 'hidden'}`);
   S.onAction('repair'); T.advance(2);
-  T.check('repair: fixed, the wheel back on, its debris gone, the button hidden', !ac.damaged && wheel.alive && wheel.obj.parent === ac.root && F.debris.length === nDeb && !fix(), `damaged ${ac.damaged}, wheel ${wheel.alive ? 'on' : 'off'}, debris ${F.debris.length - nDeb}, button ${fix() ? 'shown' : 'hidden'}`);
+  T.check('repair: fixed, the wheel back on, its debris gone, the button hidden', !ac.damaged && wheel.alive && !ac.built.off.size && F.debris.length === nDeb && !fix(), `damaged ${ac.damaged}, wheel ${wheel.alive ? 'on' : 'off'}, debris ${F.debris.length - nDeb}, button ${fix() ? 'shown' : 'hidden'}`);
   S.onAction('exit'); await T.until(() => !F.onFoot && !F.blink, { what: 'getting in', timeout: 10 });
   T.advance(1 / 30);
   T.check('in: the pilot is back in the seat, the walker gone, the car\'s controls', F.pilot.visible && !w.root.visible && S.controls.vehicle === 'car', `pilot ${F.pilot.visible}, controls ${S.controls.vehicle}`);

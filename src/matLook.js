@@ -1,6 +1,6 @@
 // What a material is beyond three's own fields: its kind (key), the live values its look follows (U: { name: { value } },
 // shared objects, read every frame) and named traits (grime, canopy, livery ...). Set where the material is made, read by
-// the batcher (acBatch.js, materialMerge.js) and by the render core's layers, which pick a program and its numbers by it.
+// the batcher (built.js, materialMerge.js) and by the render core's layers, which pick a program and its numbers by it.
 // A material's clone() has no look of its own (three copies its own fields only): copyLook gives it one.
 //
 //   setLook(m, 'canopy', [FOG], { canopy: true })                 a look

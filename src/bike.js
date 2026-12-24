@@ -18,7 +18,7 @@
 //     back down gently.
 //   - in the air the rider levels the bike and keeps its nose near the flight path, so a jump lands on its wheels.
 //   - the rider (not a part) adds drag, less when tucked in; rolling backwards is only a shuffle.
-// Physics only: the visuals read ac.bike (lean, steer, tuck) through planeDetail.updateCrew.
+// Physics only: the visuals read ac.bike (lean, steer, tuck) through aboard.js pose.
 import { clamp } from './noise.js';
 
 

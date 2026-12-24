@@ -61,7 +61,7 @@ sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/
 | `env_props` | Poly Haven GLB, an InstancedMesh per prop mesh, simplified at Low | `inst_std_low` / `_blend`, instanced |
 | shafts, dust | High / Ultra only | not drawn (Medium+ falls back to Low) |
 | floor reflection | High / Ultra only (planar, mipmapped) | not drawn |
-| `hangar.designGroup` | acBatch.js batches; loose meshes while unbatched | `vehicle_low` buckets (vehicle.js `drawVehicle`) |
+| `hangar.designGroup` | built.js batches and solos | `vehicle_low` buckets (vehicle.js `drawVehicle`) |
 | crew | crew.js figures with detail levels | `crew_low` (`hangar.crew`; the LOD objects updated from the layer) |
 | `hangar.stand` | launch stand, bike stand, boat trailer: M.paint standard | `vehicle_low_l0`, each mesh |
 | `hangar.markers` (balance dots, ring, thrust arrow), `hangar.selBox`, `hangar.ghost` | MeshBasic / LineBasic, the dots and arrow with depth test off | `hangar_flat_low`; lines 1 px (three's are too) |

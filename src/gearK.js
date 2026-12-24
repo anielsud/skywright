@@ -1,5 +1,5 @@
 // kern/fit.cpp started, its numbers in and its pieces out; and what's made there of a part by itself: a landing leg, a float's or a skid's posts, straight up
-// to the part's origin. On a vehicle the assembly makes them again, on their way to the skin they really meet (fitK.js)
+// to the part's origin. On a vehicle the assembly makes them again, on their way to the skin they really meet (kern/fit.h)
 import * as THREE from 'three';
 import { works, put, nums, lying, lyingIndex, room, shape, unweave } from './worksK.js';
 import { M } from './materials.js';

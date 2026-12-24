@@ -130,7 +130,8 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | `src/aircraft.js` | Rigid-body flight model, ground contact, damage, deformation, break-up, debris |
 | `src/world.js` | Terrain, water, sky, lighting, weather, clouds, airport, trees, village |
 | `src/traffic.js` | Cars, birds, boats, the helicopter, the circuit plane |
-| `src/effects.js`, `src/billboard.js` | Particles and instanced billboards |
+| `src/built.js`, `src/shop.js`, `kern/build/` | A vehicle put together from its design in compiled code, and what the page has of it |
+| `src/effects.js` | Explosions, splashes, smoke |
 | `src/roads.js`, `src/vehicles.js`, `src/flora.js`, `src/towns.js` | Road/rail network, traffic, vegetation, towns and landmarks |
 | `src/layout/` | The baked road layout: roads, pavements and ground as one surface, streamed in per chunk |
 | `src/shaders.js`, `src/look.js` | Height fog and terrain/water/foliage shaders; the picture's look (grade, bloom, shock, shimmer) as the render core reads it |

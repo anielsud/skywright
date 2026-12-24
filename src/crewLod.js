@@ -1,4 +1,4 @@
-// The crew's distance detail (planeDetail's DetailLOD picks the level by size on screen). Kept apart from crew.js:
+// The crew's distance detail (aboard.js picks the level by size on screen). Kept apart from crew.js:
 // that file's hash (with body.js) versions the solved postures (deploy.yml SOLVER), and none of this changes a pose.
 import * as THREE from 'three';
 import { MeshoptSimplifier } from '../vendor/addons/meshopt_simplifier.module.js';

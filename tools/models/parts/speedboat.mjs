@@ -326,7 +326,7 @@ function wheelhouse(c, lv) {
   st.obstacles = [{ name: 'console', box: [0, (FL + CON.top) / 2, (CON.z0 + CON.z1) / 2], size: [W - 0.17, CON.top - FL, CON.z1 - CON.z0] },
     { name: 'overhead', box: [0, 1.995, -1.01], size: [1.8, 0.19, 0.3] }, { name: 'grab rail', capsule: [[0.68, 0.78, CON.z1 + 0.045], [1.05, 0.78, CON.z1 + 0.045]], r: 0.015 }, { name: 'grab rail', capsule: [[-1.0, 0.78, CON.z1 + 0.045], [0.12, 0.78, CON.z1 + 0.045]], r: 0.015 }, ...ARM];
   g.userData.seats = [st];
-  g.userData.interior = [{ box: [0, (0.12 + H1) / 2, 0], size: [W - 0.16, H1 - 0.12, D - 0.16] }]; // the cabin, inside its walls and glass, from 12 cm over its base (the deck it stands on is its floor): nothing else shows in it (interior.js)
+  g.userData.interior = [{ box: [0, (0.12 + H1) / 2, 0], size: [W - 0.16, H1 - 0.12, D - 0.16] }]; // the cabin, inside its walls and glass, from 12 cm over its base (the deck it stands on is its floor): nothing else shows in it (kern/build/cabins.h)
   return g;
 }
 

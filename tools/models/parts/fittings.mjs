@@ -15,7 +15,7 @@ export const MODELS = {};
 // forward along -z), glazed with real canopy glass and framed like a bomber's nose: meridian frames from the base ring to a
 // nose ring and two hoops across them, so the glass reads as panes (the plain part's rings floated in the air), and a
 // ball-mounted gun in the nose ring. Inside, behind the glass: a floor, the bomb aimer's cushion, a bombsight, an ammunition
-// box and the gun's breech; a bulkhead closes the back. A hidden skirt behind the base is shown and trimmed by skinBlend
+// box and the gun's breech; a bulkhead closes the back. A hidden skirt behind the base is shown and trimmed by kern/build/joins.h
 // when the nose is seated on a body.
 function glassNoseBuild(color) {
   const g = new THREE.Group(), b = new Bag(), nb = new Bag(), paint = PM.skin(color), R = 0.7, L = 0.98, dark = M.darkMetal(), tint = 0x2f4656;
@@ -75,7 +75,7 @@ function landLightBuild(color) {
 // Position light (x_navlight detail): a streamlined teardrop housing (half sunk into the skin it sits on) with a domed
 // lens over its front half. The lens is the part's bulb: aircraft.js colours it by side in flight (red left, green right,
 // white on the centreline) and blinks the white strobe; the assembly pass gives it the same colour in the hangar and
-// turns the head to face the airflow whatever the part's rotation (planeDetail.navLight). userData.navHead is the head.
+// turns the head to face the airflow whatever the part's rotation (kern/build/fitting.h). userData.navHead is the head.
 function navLightBuild(color) {
   const g = new THREE.Group(), head = new THREE.Group(), b = new Bag(), yc = 0.03;
   const house = revolve(smoothPts([[-0.13, 0], [-0.115, 0.032], [-0.07, 0.056], [0.0, 0.06], [0.08, 0.042], [0.15, 0.012], [0.165, 0]], 18), { segs: 24, sy: 0.85 });
@@ -100,7 +100,7 @@ MODELS.ck_glassnose = (c, lv) => {
     return g;
   };
 
-MODELS.x_navlight = (c, lv) => { if (lv) return navLightBuild(c); // detail: a teardrop housing with a coloured lens (planeDetail colours and aims it)
+MODELS.x_navlight = (c, lv) => { if (lv) return navLightBuild(c); // detail: a teardrop housing with a coloured lens (kern/build/fitting.h colours and aims it)
     const g = new THREE.Group(); const base = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.06, 10), PM.skin(c)); g.add(base);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), M.light(0xffffff).clone()); bulb.position.y = 0.05; g.add(bulb); g.userData.bulb = bulb; return g; };
 

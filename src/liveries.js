@@ -1,6 +1,6 @@
 // Liveries: paint schemes drawn over a vehicle's panelled skin (stripes, flames, sharkmouths, checkerboards, racing
 // numbers, airline titles...). A design names one with design.livery = 'id'; applyLivery() (called at the end of
-// planeDetail.assemble) swaps each painted-skin material for a livery variant of it.
+// kern/build/paint.h) swaps each painted-skin material for a livery variant of it.
 //
 // Every layer lives in VEHICLE space (metres, forward -Z, up +Y, right +X), so it paints straight across part
 // boundaries, fillets and junction skins, whatever geometry the parts end up with. Each skin vertex gets its rest
@@ -109,7 +109,7 @@ function liveryMaterial(L, base, mask, finish) {
 }
 
 const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4();
-// objs[i]: the built object of design part i, all under root (see planeDetail.assemble).
+// objs[i]: the built object of design part i, all under root (see built.js).
 export function applyLivery(design, objs, root) {
   const def = liveryOf(design); if (!def) return;
   const L = compile(design.livery);

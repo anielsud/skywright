@@ -5,7 +5,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layers are 
 pedestrians). Materials: `gfx/materials/crew_low.mat` (outputs `crew_low`, `crew_low_glass`) and `crowd_low.mat`.
 Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_layers/people.py).
 
-- **No edit to the build side.** crew.js, crewMerge.js, crewLod.js, planeDetail.js, walker.js and crowd.js are unchanged
+- **No edit to the build side.** crew.js, crewMerge.js, crewLod.js, walker.js and crowd.js are unchanged
   (crew.js and body.js key the solved postures, `deploy.yml` SOLVER; crowd.js is no bake key but nothing needed changing).
   The layer reads their three objects: each figure `SkinnedMesh` (geometry, skeleton, material), the vehicle's DetailLOD,
   crowd.js's cells and uniforms.

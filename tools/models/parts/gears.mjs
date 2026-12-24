@@ -45,7 +45,7 @@ function float_({ len, r, color, lv = 0 }) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(revolve(smoothProfile([[-len / 2, 0.02], [-len / 2 + 0.6, r * 0.8], [0, r], [len / 2 - 0.5, r * 0.7], [len / 2, 0.05]], 30), { segs: 20, sy: 0.8, cap: true, yOff: (z) => (z < -len / 2 + 0.8 ? (z + len / 2 - 0.8) * -0.2 : 0) }), PM.skin(color));
   body.position.y = -1.0; g.add(body);
-  if (lv) return strutLegs(g, { stations: [-len * 0.18, len * 0.18], y: -1.0 + r * 0.78, w: 0.05, c: 0.13, kind: 'float' }, color); // N-struts (fitK.js finds the skin they go to)
+  if (lv) return strutLegs(g, { stations: [-len * 0.18, len * 0.18], y: -1.0 + r * 0.78, w: 0.05, c: 0.13, kind: 'float' }, color); // N-struts (kern/fit.h finds the skin they go to)
   for (const dz of [-len * 0.18, len * 0.18]) {
     const st = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.0, 8), M.steel()); st.position.set(0, -0.5, dz); g.add(st);
   }
@@ -58,7 +58,7 @@ function skid({ len, h, color, lv = 0 }) {
   if (lv) { // detail: the toe curls up from the end of the skid tube (the plain part's quarter-torus floated beside it)
     const toe = new THREE.TorusGeometry(0.22, 0.06, 8, 12, Math.PI / 2); toe.rotateZ(-Math.PI / 2); toe.rotateY(Math.PI / 2); toe.translate(0, -h + 0.22, -len / 2);
     g.add(new THREE.Mesh(toe, M.paint(color)));
-    return strutLegs(g, { stations: [-len * 0.25, len * 0.25], y: -h + 0.03, w: 0.07, c: 0.12, kind: 'skid' }, color); // cross tubes (fitK.js finds the skin they go to)
+    return strutLegs(g, { stations: [-len * 0.25, len * 0.25], y: -h + 0.03, w: 0.07, c: 0.12, kind: 'skid' }, color); // cross tubes (kern/fit.h finds the skin they go to)
   }
   const tipF = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 8, 12, Math.PI / 2), M.paint(color)); tipF.rotation.y = Math.PI / 2; tipF.position.set(0, -h + 0.22, -len / 2); g.add(tipF);
   for (const dz of [-len * 0.25, len * 0.25]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, h, 8), M.steel()); st.position.set(0, -h / 2, dz); g.add(st); }

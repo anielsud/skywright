@@ -30,7 +30,7 @@ export class Paints {
   constructor(E, words) { this.E = E; this.words = words; this.mats = []; this.pics = [null]; this.picOf = new Map(); this.kinds = new Map(); this.number('safe:skin'); this.number(lookKey(new THREE.MeshStandardMaterial())); /* (paint.h LOOK_SKIN, KIND_PLAIN) */ }
   number(what) { let k = this.kinds.get(what); if (k === undefined) this.kinds.set(what, (k = this.kinds.size + 1)); return k; }
   picture(t) { if (!t) return 0; let k = this.picOf.get(t); if (k === undefined) { this.picOf.set(t, (k = this.E.pictureNew(t.channel || 0) >>> 0)); this.pics[k] = t; } return k; }
-  // a few texels read as they are, where every triangle reads one (acBatch.js paletteOf)
+  // a few texels read as they are, where every triangle reads one (kern/build/paint.h)
   palette(m) {
     const E = this.E; let any = false; for (const k of ['map', 'roughnessMap', 'metalnessMap']) { const t = m[k]; if (!t) continue; if (t.minFilter !== THREE.NearestFilter || t.magFilter !== THREE.NearestFilter || t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x || t.offset.y || t.rotation || !t.matrixAutoUpdate) return false; const im = t.image; if (!im || im.width * im.height > 64) return false;
       const d = im.data ? (im.data.length === im.width * im.height * 4 && (im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray) ? im.data : null) : drawnTexels(t); if (!d) return false; E.areset(); E.pictureSmall(this.picture(t), put(E, d), im.width, im.height, t.flipY ? 1 : 0, t.colorSpace === 'srgb' ? 1 : 0); any = true; } return any;

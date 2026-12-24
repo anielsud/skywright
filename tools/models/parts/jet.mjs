@@ -85,7 +85,7 @@ function tandemCanopy(c, lv) {
     }
     // the cockpit tub under the glass and the hatch (it sinks into the body it sits on): the seats and panel stand on its floor
     { const rings = [-0.06, -0.72].map((y) => { const r = []; for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2, z = -1.95 * Math.cos(a); r.push(V(Math.sin(a) * TC.w(z) * 0.9, y, z)); } return r; });
-      const tub = new THREE.Mesh(ringLoft(rings, true, true), PM.seat()); tub.userData.ownTub = true; g.add(tub); } // (planeDetail swaps it for one from the skin's opening when seated on a body)
+      const tub = new THREE.Mesh(ringLoft(rings, true, true), PM.seat()); tub.userData.ownTub = true; g.add(tub); } // (kern/build/fitting.h swaps it for one from the skin's opening when seated on a body)
     // the seats' risers (the tub floor at -0.72 and both seats on risers: the seats sat on a floor 10 cm under the cushion, no room for legs)
     for (const [y, z] of [[-0.48, -0.78], [-0.53, 1.02]]) { const h = y - 0.03 + 0.72, rs = new THREE.BoxGeometry(0.3, h, 0.28); rs.translate(0, -0.72 + h / 2, z); b.add(rs, M.darkMetal()); }
     // the rudder pedals' mounts on the floor (crew.js draws the pedals at the pilot's controls.pedZ / pedY)

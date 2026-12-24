@@ -3,7 +3,7 @@
 // src/gfx/layers/notes/hangar.md (the inventory: what each drawable thing is drawn with, and what is left).
 //
 //   build side   unchanged and shared: hangarEnv.js (the merged batches per material, the floor's canvases, the props'
-//                InstancedMeshes, the lights and the hour), hangar.js (the design group and its acBatch.js batches, the
+//                InstancedMeshes, the lights and the hour), hangar.js (the design group and its built.js batches, the
 //                stand, the markers, the selection box, the placing ghost), picking (three's raycaster on those meshes)
 //   Classic      unchanged
 //   New          these layers, from main.js's Hangar (ctx.hangar), drawn on demand as Classic draws it (main.js hangarFrame):

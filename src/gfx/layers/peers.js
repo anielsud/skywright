@@ -1,5 +1,5 @@
 // The other players' vehicles in multiplayer (#642 readiness), New mode. Classic draws each peer's vehicle as the
-// player's is drawn: src/remote.js RemotePlane makes it with the same Aircraft builder (its batches by acBatch.js, its
+// player's is drawn: src/remote.js RemotePlane makes it with the same Aircraft builder (its batches by built.js, its
 // running lights by navLights.js) and adds its root to the scene; net.js moves it from the peer's snapshots. Here each
 // peer gets the player's vehicle drawing (layers/vehicle.js drawVehicle, the lean family) on a context of its own: its
 // own build, part table, texture copies and lamps, the layer's loaded materials shared. Nothing in vehicle.js changes.

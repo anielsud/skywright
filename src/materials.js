@@ -9,10 +9,10 @@ let _grime;
 // Glass drawn in one pass at Low in flight (#501). three.js draws a transparent double-sided material twice (its back
 // faces, then its front faces), each pass a program of its own (FLIP_SIDED, then front). The vehicles' glass (canopies,
 // windows: userData.glassLow) is drawn in one pass instead while GLASS.onePass is on (main.js: a Low flight; off in the
-// hangar), as our own plane's canopy already was (acBatch.js onePass): one program (DOUBLE_SIDED, whose only extra is
+// hangar), as our own plane's canopy already was (kern/build/paint.h): one program (DOUBLE_SIDED, whose only extra is
 // the normal flipped on back faces) instead of two, and one draw instead of two. Where glass is seen through glass (the
 // far side of a canopy behind its near side) the two may blend in the other order: faint either way.
-// A getter, not a value, so every copy (acBatch.js, parkedBatch.js: clones keep userData) follows the switch.
+// A getter, not a value, so every copy (built.js, scenery.js: clones keep userData) follows the switch.
 export const GLASS = { onePass: false };
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { configurable: true,
   get() { return this.userData?.glassLow ? GLASS.onePass || !!this._fsp : !!this._fsp; }, set(v) { this._fsp = v; } });

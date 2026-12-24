@@ -66,7 +66,7 @@ export function chaikin(secs, passes = 2) {
 // the surface, so the caps face out. Keeps the attribute set (cap vertices copy the rim's uv/uv1).
 export function capHoles(geo) { return cap(geo); }
 
-// A nose's section along it, for skinBlend's seam with the tube behind: [the middle's height, half its width, half its height] at 1,025 places from z0 to z1.
+// A nose's section along it, for the seam's seam with the tube behind: [the middle's height, half its width, half its height] at 1,025 places from z0 to z1.
 export function tubeOfSections(z0, z1, sec) { const secs = new Float64Array(3 * 1025); for (let i = 0; i <= 1024; i++) secs.set(sec(z0 + (z1 - z0) * (i / 1024)), i * 3); return { z0, z1, secs }; }
 
 export const fighterGlassR = (z) => { if (z <= _fgc[0].x || z >= _fgc.at(-1).x) return 0; for (let i = 1; i < _fgc.length; i++) if (_fgc[i].x >= z) { const a = _fgc[i - 1], b = _fgc[i]; return Math.max(0, a.y + (b.y - a.y) * ((z - a.x) / (b.x - a.x || 1))); } return 0; };

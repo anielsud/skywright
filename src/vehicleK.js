@@ -4,7 +4,7 @@
 import { works, worksIf as mod, put, nums, attr } from './worksK.js';
 
 const NAMES = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun'];
-// an sRGB texel's byte as the GPU decodes it; a palette's maps (acBatch.js, vehicle.js paletteOf) as the compiled code reads them (vehicle.cpp Texels)
+// an sRGB texel's byte as the GPU decodes it; a palette's maps (built.js, vehicle.js paletteOf) as the compiled code reads them (vehicle.cpp Texels)
 let LIN = null; export const linear = (E) => put(E, (LIN ||= Float64Array.from({ length: 256 }, (_, b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); })));
 export const texelsOf = (E, P) => put(E, Int32Array.from([P.map, P.roughnessMap, P.metalnessMap].flatMap((p) => (p ? [put(E, p.d), p.W, p.H, p.t.flipY ? 1 : 0, p.t.colorSpace === 'srgb' ? 1 : 0] : [0, 0, 0, 0, 0]))));
 // the record both read (vehicle.cpp Job); J: { g, ranges: { part, vs, vc, is, ic } each, ...the rest by name there }; lod: vehicle.js lodIndicesOf's list; only: [list, list]; mats, livM: a matrix a range; pal: a palette's maps

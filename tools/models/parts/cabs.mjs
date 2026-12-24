@@ -41,7 +41,7 @@ function truckBody(c, lv) {
   const b = new Bag(), tp = tubePaint(0x1a1b1e), dark = M.darkMetal();
   // ladder frame, axles, push bar, roof light mounts
   if (!lv) for (const sx of [-0.55, 0.55]) { const r = new THREE.BoxGeometry(0.12, 0.18, 4.6); r.translate(sx, -0.12, 0); b.add(r, dark); }
-  // (detail: a tube chassis instead (truckCab); the axles come from the wheels actually fitted, see planeDetail.axles)
+  // (detail: a tube chassis instead (truckCab); the axles come from the wheels actually fitted, see kern/build/rig.h)
   if (!lv) for (const z of [-1.75, 1.75]) { const ax = new THREE.CylinderGeometry(0.09, 0.09, 2.3, 10); ax.rotateZ(Math.PI / 2); ax.translate(0, -0.55, z); b.add(ax, dark); const diff = new THREE.SphereGeometry(0.2, 12, 10); diff.translate(0, -0.55, z); b.add(diff, dark);
     for (const sx of [-0.55, 0.55]) b.add(bar(V(sx, -0.2, z), V(sx * 1.2, -0.55, z), 0.06, 0.06, true, 6), M.paint(0xf2b705, 'gloss')); }
   const tb = lv ? pipe : tube;
@@ -272,7 +272,7 @@ function truckInterior(g, S, S0) {
 // with their handles, slot plates in the floor where the pedals come up, a grey carpeted floor.
 function heliNose(c, lv) {
   const g = new THREE.Group(), R = 0.86;
-  g.userData.tube = tubeOfSections(-R * 1.45, 0, (z) => { const r = R * Math.sqrt(Math.max(0, 1 - (z / (R * 1.45)) ** 2)); return [0, r * 0.95, r * 1.08]; }); // the bubble's section up to the cabin bulkhead (skinBlend's seam)
+  g.userData.tube = tubeOfSections(-R * 1.45, 0, (z) => { const r = R * Math.sqrt(Math.max(0, 1 - (z / (R * 1.45)) ** 2)); return [0, r * 0.95, r * 1.08]; }); // the bubble's section up to the cabin bulkhead (the seam's seam)
   const glass = new THREE.SphereGeometry(R, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.62); // dome around +Y, opening downwards
   glass.rotateX(-Math.PI / 2); glass.scale(0.95, 1.08, 1.45); // now opens towards +Z (the cabin)
   g.add(new THREE.Mesh(glass, PM.canopy(0x1d2a33)));
@@ -336,13 +336,13 @@ function heliNose(c, lv) {
     lp.to(g); // (the live gauges, the compasses' cards)
     g.userData.seats = heliCrewBay(b, FL, -0.34, SZ);
     { const ms = CK.collect(g, () => { b.to(g); nb.to(g, true); }); for (const m of ms) { m.userData.keepShape = true; if (m.material === paint) m.userData.trim = 'door and chin-window frames: tubes standing proud of the glass, not the skin'; }
-      CK.cabFinish(ms, [[-0.8, FL, -1.2], [0.8, 0.9, 0.45]], { kinds: new Map([[CK.suede(0x55595f), 'floor']]) }); } // (grain, scuffs and occlusion) // (furniture, frames and fittings keep their shapes: skinBlend fairs only the skin into the cabin)
+      CK.cabFinish(ms, [[-0.8, FL, -1.2], [0.8, 0.9, 0.45]], { kinds: new Map([[CK.suede(0x55595f), 'floor']]) }); } // (grain, scuffs and occlusion) // (furniture, frames and fittings keep their shapes: kern/build/joins.h fairs only the skin into the cabin)
     // what the crew must keep clear of: inside the bubble (the glass's ellipsoid, to where it meets the cabin), the
     // panel with its hood, the pedestal, and (heliCrewBay) the collective's housing
     const hoodM = pm.clone().multiply(new THREE.Matrix4().makeTranslation(HOOD.c[0], HOOD.c[1], HOOD.c[2] + 0.04));
     for (const st of g.userData.seats) st.obstacles = [{ name: 'bubble', below: 'mirror', inside: insideRows(-R * 1.45, -R * 1.45 * Math.cos(Math.PI * 0.62), 48, (z) => { const k = Math.sqrt(Math.max(0, 1 - (z / (R * 1.45)) ** 2)); return [R * 0.95 * k, R * 1.08 * k, 0]; }) },
       boxObstacle('panel', pm, PAN.s), boxObstacle('hood', hoodM, HOOD.s), { name: 'pedestal', box: [0, (FL - 0.215) / 2, -0.81], size: [0.17, -0.215 - FL, 0.17] }, ...st.obstacles];
-    // the interior other parts are kept out of (interior.js): the bubble up to its rim at the cabin (z = 0). The glass
+    // the interior other parts are kept out of (kern/build/cabins.h): the bubble up to its rim at the cabin (z = 0). The glass
     // runs on 46 cm into the cabin (hidden in it), and its sections there are nearly the cabin's own: kept out to there,
     // the cabin's skin was cut away round the doorway, a hole 16 cm deep behind the door frame
     g.userData.interior = [{ below: 'mirror', inside: insideRows(-R * 1.45, 0, 40, (z) => { const k = Math.sqrt(Math.max(0, 1 - (z / (R * 1.45)) ** 2)); return [R * 0.95 * k, R * 1.08 * k, 0]; }) }];

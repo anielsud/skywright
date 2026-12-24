@@ -2,7 +2,7 @@
 // lips / compressor faces / nozzle petals, cockpit fittings. (Landing gear: gearK.js.)
 // Only built when a part is built with { detail } (flight, hangar, traffic). partInfo() builds parts without it, so
 // nothing here can change hull points, mass centres or any other physics input.
-// Small pieces are tagged near (userData.near): planeDetail's LOD hides them beyond a few dozen metres.
+// Small pieces are tagged near (userData.near): their batch (kern/build/drawn.h) hides them beyond a few dozen metres.
 import * as THREE from 'three';
 import { mergeGeometries } from './shapes.js';
 import { M } from './materials.js';
@@ -16,7 +16,7 @@ import { setLook } from './matLook.js';
 import { same } from './gather.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-export const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when mergeStatic joins lit meshes)
+export const KEEP = ['position', 'normal', 'uv', 'uv1', 'cabinLight', 'cabinSun', 'cabinLamp']; // (cabin: the cabin light's baked values, cabinLight.js, kept when lit meshes are joined)
 
 // Same attribute set + an index on every geometry so a Bag can merge them.
 export function norm(g) {
@@ -92,7 +92,7 @@ export function clipGeometry(geo, val) { return clip(geo, val); }
 export function shell(geo, t, innerMat = null) { return thicken(geo, t, !!innerMat); }
 
 // ---------- cockpits ----------
-// Glass shapes shared with the assembly pass (skinBlend.js), which seats the canopy into the body skin.
+// Glass shapes shared with the assembly pass (kern/build/joins.h), which seats the canopy into the body skin.
 export const FIGHTER_GLASS = [[-1.6, 0.02], [-0.8, 0.42], [0.3, 0.5], [1.4, 0.3], [2.0, 0.04]];
 export const _fgc = new THREE.SplineCurve(FIGHTER_GLASS.map(([z, r]) => new THREE.Vector2(z, r))).getPoints(48);
 export const fighterGlassLine = () => _fgc.map((p) => [p.x, p.y]);
@@ -109,7 +109,7 @@ export function seatGeo(width, backH, panL, tilt) {
   const pan = new THREE.CapsuleGeometry(width * 0.42, width * 0.2, 4, 10); pan.rotateZ(Math.PI / 2); pan.scale(1, 0.3, 1.5 * panL / width); pan.translate(0, 0.02, -panL * 0.45);
   return mergeGeometries([norm(g), norm(pan)]);
 }
-// The open cockpit's well on a body that isn't reshaped round it (planeDetail.openWell): the opening inside the coaming
+// The open cockpit's well on a body that isn't reshaped round it (kern/build/tub.h): the opening inside the coaming
 // (half-width a, half-length b), the footwell's half-width and length ahead of the opening, and the floor's height.
 export const OPEN_WELL = { a: 0.37, b: 0.53, fw: 0.24, foot: 0.45, floor: -0.58 };
 

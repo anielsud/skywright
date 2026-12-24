@@ -445,7 +445,7 @@ export function tubeJoins(design, det) {
       if (!B || j === i) return;
       for (const e of A.ends) {
         // tube to tube along each other (end to end, or plugged into B's end, up to 50 deg apart): this end against B's
-        // end, or inside B with B's end round it (a boom poking out through the side of a body is skinBlend's neck)
+        // end, or inside B with B's end round it (a boom poking out through the side of a body is the seam's neck)
         const like = (g) => Math.min(e.r, g.r) >= 0.3 * Math.max(e.r, g.r); // (a pointed tip against a wide end is not a joint)
         const near = B.ends.some((g) => like(g) && g.c.distanceTo(e.c) < 0.3 * Math.max(e.r, g.r));
         const plugged = B.f(e.c) <= 0.05 * B.rMax && B.rAtW(e.c) >= e.r && B.ends.some((g) => { const d = g.c.clone().sub(e.c), al = d.dot(e.inward); return like(g) && al > -0.05 && d.addScaledVector(e.inward, -al).length() <= Math.max(0.6 * e.r, 0.3 * g.r) + 0.02; });
@@ -476,7 +476,7 @@ export function tubeSeams(design, det, root, { cols = 32, rows = 72, trace = nul
   // (big meshes split into small proxies so the raycaster skips most triangles by bounding sphere, and only the
   // proxies near each joint are tested; the hits are the same as against the whole meshes)
   const prox = joins.length ? chunked(all).map((o) => { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); return { o, box: o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld) }; }) : null;
-  // a crewed part's interior (interior.js): a hit inside it is the cabin seen through an opening (an open door, a rolled
+  // a crewed part's interior (kern/build/cabins.h): a hit inside it is the cabin seen through an opening (an open door, a rolled
   // bubble's doorway along the seam), not skin
   const inner = new Map(), insideOf = (pi, p) => { if (!inner.has(pi)) { let I = null; try { I = det.parts[pi] && interiorOf(det.parts[pi]); } catch (e) { /* none */ } inner.set(pi, I && { I, inv: det.parts[pi].matrixWorld.clone().invert() }); } const q = inner.get(pi); return !!q && q.I.f(p.clone().applyMatrix4(q.inv)) > 0.005; };
   for (const J of joins) {

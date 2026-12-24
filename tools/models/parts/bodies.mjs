@@ -32,7 +32,7 @@ function fuselage(profile, { color, sy = 1, sx = 1, windows = 0, yOff, segs = 36
   const g = new THREE.Group();
   const prof = smoothProfile(profile, 40);
   const skin = new THREE.Mesh(revolve(prof, { sy, sx, yOff, segs, cap: true }), PM.skin(color, windows)); g.add(skin);
-  g.userData.body = { prof, sx, sy, rise: yOff ? riseOf(prof, yOff) : null, segs, skin }; // for planeDetail: antennas, ports and lights placed on the skin; skinBlend reshapes the skin
+  g.userData.body = { prof, sx, sy, rise: yOff ? riseOf(prof, yOff) : null, segs, skin }; // for kern/build/fitting.h: antennas, ports and lights placed on the skin; kern/build/joins.h reshapes the skin
   if (reg) for (const side of [1, -1]) { const m = cosmetic(new THREE.Mesh(bodyDecal(prof, { sx, sy, yOff, side, ...reg }), PM.reg(reg.text, color))); m.userData.decal = true; g.add(m); }
   return g;
 }
@@ -52,7 +52,7 @@ MODELS.fus_fighter = (c) => {
 MODELS.fus_airliner = (c) => fuselage([[-11, 1.9], [-6, 1.95], [0, 1.95], [6, 1.9], [9, 1.55], [11.5, 0.75], [12.6, 0.25]], { color: c, windows: 46, segs: 40, yOff: (z) => (z > 6 ? (z - 6) ** 2 * 0.025 : 0), reg: { text: 'N747SW', at: 0.865, lift: 0.12, size: 0.3 } });
 MODELS.fus_cargo = (c, lv) => lv // detail: a rounded, slightly drooped nose (the plain part ends in a flat disc), a smoothly upswept tail
     ? fuselage([[-7, 0], [-6.94, 0.8], [-6.72, 1.5], [-6.25, 2.0], [-5.4, 2.32], [-3.6, 2.45], [3, 2.45], [6, 2.0], [8.3, 1.08], [9.3, 0.52], [9.6, 0.0]], { color: c, sy: 1.0, segs: 48, reg: { text: 'N130SW', at: 0.42, lift: 0.3, size: 0.25 },
-      yOff: (z) => (z < -4.6 ? -(((-4.6 - z) / 2.4) ** 2) * 0.42 : z > 3.4 ? (z - 3.4) ** 1.25 * 0.205 : 0) }) // (the ramp seams are drawn by planeDetail)
+      yOff: (z) => (z < -4.6 ? -(((-4.6 - z) / 2.4) ** 2) * 0.42 : z > 3.4 ? (z - 3.4) ** 1.25 * 0.205 : 0) }) // (the ramp seams are drawn by kern/build/fitting.h)
     : fuselage([[-7, 2.3], [-3, 2.45], [3, 2.45], [6, 2.0], [9, 0.8], [9.6, 0.4]], { color: c, sy: 1.0, yOff: (z) => (z > 4 ? (z - 4) * 0.32 : 0), segs: 36, reg: { text: 'N130SW', at: 0.42, lift: 0.3, size: 0.25 } });
 
 MODELS.fus_pod = (c) => fuselage([[-1.6, 0], [-1.4, 0.35], [-0.6, 0.5], [0.6, 0.48], [1.5, 0.25], [1.8, 0.05]], { color: c, sy: 1.1, reg: { text: 'N10SW', at: 0.5, lift: 0.15, size: 0.4 } });

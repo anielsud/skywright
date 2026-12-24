@@ -1,23 +1,13 @@
-// The player's vehicle in New mode (#642 P6): its exterior and cockpit shell, drawn from the batches src/acBatch.js
-// already makes, with gfx/materials/vehicle_low.mat. Notes: src/gfx/layers/notes/vehicle.md.
-//
-//   build side   unchanged and shared: the part tree (aircraft.js, parts.js, partDetail.js, ...), three's geometry
-//                classes, and acBatch.js, which gathers the plain meshes into one Bundle (bundle.js) per shared material;
-//                kern/craft.h (craftK.js) keeps each part's pose (root-relative matrix) and whether it's seen
-//   New          this layer, at the acBatch.js choke point. Per batch: ONE mesh (the batch's vertices, each part's copy
-//                tagged with its row in a part table), ONE material instance, ONE drawable whose transform is the
-//                vehicle root's. The part table (RGBA32F, 4 texels a part: its matrix, zero for a
-//                hidden part) is one texture for the whole vehicle, rewritten when a pose changed. So a 100-part vehicle
-//                is about 10 draws and one small texture upload a frame (the measurement: notes/vehicle.md).
+// A vehicle: its outside and its cockpits, drawn from what the works made of its parts (src/built.js, kern/build), with
+// gfx/materials/vehicle_low.mat and the lean family. Notes: src/gfx/layers/notes/vehicle.md.
+//   Per batch (all its pieces of one paint): ONE mesh (its vertices, each piece's tagged with its row in the table of places), ONE material
+//   instance, ONE drawable whose transform is the vehicle root's. The table (RGBA32F, 4 texels a piece: its matrix, zero for one that's hidden) is
+//   one texture for the whole vehicle, so a 100-part vehicle is about 10 draws and one small upload a frame (the measurement: notes/vehicle.md).
 // How each kind of change reaches the core:
-//   pose every frame      craftK.js writes the part table; update() sends it in
-//                         one TEXTURE_DATA when any of it changed, plus the root's transform (XFORM_LIST)
-//   a part damaged        craftK.js evicts it (a zero row here) and the mesh draws itself again:
-//                         update() finds the evicted meshes (their layers back on) and gives each a drawable of its own
-//                         (its geometry, its material through the same harvest), posed by its matrixWorld every frame
-//   a part swapped        the same path (a new material or geometry is an eviction in acBatch.js)
-//   a livery repainted    applyLivery makes new materials, so the vehicle is rebuilt and batched again: a new batch set
-//   a vehicle rebuilt     F.ac or ac.batch is a new object: every core object of the old one is destroyed, then made again
+//   pose every frame      kern/craft.h writes the table (craftV.js); drawVehicle sends it when any of it changed, and the root's transform
+//   a part damaged        its rows in the table go out and it's drawn from lists of its own (built.js hurt: hurtItems)
+//   a part broken off     its rows go where it lies (built.js lie)
+//   an edit, a repaint    a new Built: every core object of the old one is destroyed, then made again
 // The lean family (#642 vehicle lean adopt: leanKind, leanBuild, the paint bake vehicleLean.js): a batch it can draw has a
 // second mesh, its paint baked per vertex, a drawable per program range; notes/vehicle.md "The lean family in the game"
 // Materials: a batch's three material is read once: its fields, its maps, and its look (matLook.js: the live values, shared
@@ -276,7 +266,7 @@ export function makeInstance(ctx, m, own, mode, livMax) {
   } else { g.setTexture(mi, 'livData', V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, pre, m.isMeshBasicMaterial ? 1 : 0]); } /* (w: a basic material, unlit: vehicle_low.mat VEH_ADD, #642 High looks) */
   g.setTexture(mi, 'parts', V.table?.id || V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
   const side = m.side, dbl = side === THREE.DoubleSide;
-  /* (a BackSide part is a cabin's lining, vehicleParts.js heliIn / cabIn2 / capsuleIn: where interior.js cut the skin open the
+  /* (a BackSide part is a cabin's lining, vehicleParts.js heliIn / cabIn2 / capsuleIn: where kern/build/cabins.h cut the skin open the
      skin holds its triangles again turned in, coincident with the lining, so either can win the depth tie. Classic's
      winner follows its materials' ids, which change with what was loaded before: the Dragonfly's body showed grey in
      one session and red in another. Here the lining is pushed back a little and always loses: the livery shows) */
@@ -319,9 +309,9 @@ export const real0 = (t) => (t && !t.userData?.neutral ? t : null);
    paint, planeMaterials.js carPaint), so it is no sheen here; a map's one read: the skin's panel map, a tyre's roughness
    and bump map (no skin hook: skinK 0), brushed metal's roughness map alone (lean_rmap), a decal's map or alpha map) */
 const black3 = (c) => !c || (c.r === 0 && c.g === 0 && c.b === 0);
-/* (#642 vehicles rest: a palette material, acBatch.js's kind that the player's batches already take apart but the parked
-   planes keep (traffic.js parkedStatic): its map, roughness and metalness maps a few texels read nearest; baked here per
-   vertex, each vertex its texel's colour, roughness (G) and metalness (B), as acBatch.js paletteFields) */
+/* (#642 vehicles rest: a palette material, one whose colours are texels of a small map, as scenery's
+   vehicles have: its map, roughness and metalness maps a few texels read nearest; baked here per
+   vertex, each vertex its texel's colour, roughness (G) and metalness (B), as kern/build/paint.h does for a player's) */
 const PAL = new WeakMap();
 export function paletteOf(m) {
   if (PAL.has(m)) return PAL.get(m);
@@ -353,7 +343,7 @@ export function leanKind(m) {
   if (f.tint || m.blending === THREE.AdditiveBlending || m.alphaTest > 0) return null;
   if (paletteOf(m)) return f.livery || f.grime ? null : m.isMeshPhysicalMaterial && m.clearcoat > 0 ? 'lean_cc' : 'lean_px'; /* (its maps baked per vertex) */
   const map = real0(m.map), alpha = real0(m.alphaMap);
-  const ao = real0(m.aoMap), rmap = real0(m.roughnessMap), bump = real0(m.bumpMap); /* (acBatch.js's neutral 1x1 maps change nothing) */
+  const ao = real0(m.aoMap), rmap = real0(m.roughnessMap), bump = real0(m.bumpMap); /* (a neutral 1x1 map changes nothing) */
   const win = !!map && !alpha && !m.transparent && f.grime && !!ao; /* (a skin's own map: the windows, the _w outputs) */
   if ((map || alpha) && !win) return m.transparent && !(map && alpha) && !ao && !rmap && !bump && !f.livery && !f.grime && !(m.isMeshPhysicalMaterial && m.clearcoat > 0) && m.blending === THREE.NormalBlending ? 'lean_decal' : null;
   const t = ao || rmap || bump, maps = !!t;
@@ -569,12 +559,7 @@ function itemOf(ctx, out, batch, hangar = false, damaged = false, later = true) 
        and wherever fallback triangles need them; in the hangar's way only then) */
     const m = batch.material, mf = harvest(m).f, fold = batch.fold, kind = !fold && mode !== 'a' && V.mats.lean_px ? leanKind(m) : null; /* (fold: a leg that folds away, cut off at the skin) */
     const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, placed(r)).elements.slice()) : null;
-    /* (a livery batch without livPos: the flight's draw-call merge (planeDetail.js mergeStatic -> partDetail.js norm, which
-       keeps only its KEEP attributes) drops it from every liveried skin, so every layer read (0, 0, 0) and painted nothing in
-       flight: the Kestrel's swoosh, tips and fin number, the Centipede's title, eye and checkers, the Dune Buggy's flames.
-       Classic's flight loses them the same way (not changed here). livPos is the part's rest position in vehicle space
-       (liveries.js applyLivery): here each part's vertices through its batch matrix, its pose relative to the root, as the
-       batch is made, which is what applyLivery wrote before the merge dropped it) */
+    /* (a scheme is laid over where each vertex is on the vehicle at rest: here through its piece's place as the batch is made, unless its shape says it) */
     const livM = mf.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(at.subarray(r.id * 16, r.id * 16 + 16))) : null;
     const nV = ranges.reduce((s, r) => s + r.vc, 0), nI = cornersOf(batch.geometry, ranges);
     /* (VEH_LOD: the chase view's index after the full one, the flight's 'b' batches only) */
@@ -650,7 +635,7 @@ function drop(ctx, b) {
 
 const attrVers = (g) => Object.values(g.attributes).map((a) => a.version).join() + '|' + (g.index?.version ?? '');
 // a live cockpit panel (liveDisplays.js): its needles, cards and lamps rewrite the mesh's positions every frame it is
-// seen (acBatch.js evicted it on the first rewrite: it draws by itself here), and its screens redraw rows of their canvas
+// seen (it's drawn by itself: built.js solos), and its screens redraw rows of their canvas
 // a few times a second. The positions go again when their version moved (one MESH_DATA of buffer 0: the item writer
 // rewrites positions only; any other attribute moving re-sends the whole layout); a screen's rows through
 // gfx.uploadImage, the rectangle each redrawn screen covers (recorded by watching the panel's drawScreen: liveDisplays.js

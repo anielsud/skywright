@@ -18,7 +18,7 @@ async function settle(timeout = 60) {
   for (;;) {
     const L = S().gfx.core.layers?.report() || {};
     const ready = LAYERS.every((id) => L[id]?.ready || L[id]?.failed);
-    if (ready && !h.env.loading && !h.job && !h.oldBatch && !h.crewLodLater && h.env.props) break;
+    if (ready && !h.env.loading && !h.job && h.env.props) break;
     if (performance.now() - t0 > timeout * 1000) throw new Error('the hangar did not settle in New mode: ' + JSON.stringify(L));
     h.needsRender = true; await frames(1);
   }

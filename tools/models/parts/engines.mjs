@@ -430,7 +430,7 @@ function carEngineDetail(color) {
     }
     const coll = new THREE.SphereGeometry(0.055, 12, 8); coll.translate(sx * 0.42, 0.08, 0.3); b.add(coll, hot); // collector
   }
-  // The exhaust from each collector: side pipes by default. The assembly pass (planeDetail.routeExhaust) checks them
+  // The exhaust from each collector: side pipes by default. The assembly pass (kern/fittings.h routeExhaust) checks them
   // against the vehicle they are fitted to and re-routes them (zoomies, dumps under the floor, stacks) if they would
   // run into the body or through glass.
   g.userData.exhaust = { from: [V(0.42, 0.08, 0.3), V(-0.42, 0.08, 0.3)], r: 0.05 };

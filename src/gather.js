@@ -1,6 +1,6 @@
 // Shapes gathered into one: each placed, mirrored, doubled or thinned out as it's joined, in one pass from where it lies (kern/vehicle.cpp gather;
 // what it makes stays in the works: worksK.js). A vehicle's pieces that share a material (bundle.js), a parked
-// model's (traffic.js). Those that move together: treeK.js, a whole vehicle's in one call.
+// model's (traffic.js). Those that move together: kern/build/drawn.h, a whole vehicle's in one call.
 //
 // A shape here is { A, ix, two, turn, mirror, thin, m, nm }:
 //   A       its attributes by name: each a BufferAttribute, or one value for every vertex of it (same)

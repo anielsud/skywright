@@ -7,7 +7,7 @@
 //   - a link is a unit piece (rod, square tube, coil spring) stretched from one anchor to the other, or a fixed length
 //     from the first anchor towards the second (a shock body);
 //   - an axle is an object placed between two hub anchors every frame (housing, diff, brackets ride on it).
-// Each link is a mesh of its own under the root, its unit piece stretched by its matrix, so the vehicle's batches (acBatch.js)
+// Each link is a mesh of its own under the root, its unit piece stretched by its matrix, so the vehicle's batches (built.js)
 // take it as they take every other moving piece; or static geometry where nothing moves (part pictures, parked models).
 // Nothing here is read by physics.
 import * as THREE from 'three';
