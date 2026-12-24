@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix, partScale, scaleSurface } from './design.js';
-import { V, KEEP, norm, kitMaterial, kitSlot, kitSpot, navColour } from './partDetail.js';
-import { gather, same } from './gather.js';
+import { V, norm, kitMaterial, kitSlot, kitSpots, navColour } from './partDetail.js';
+import { RIGID, SEEN, STOP, merged } from './treeK.js';
 import { clamp, lerp } from './noise.js';
 import { applyLivery } from './liveries.js';
 import { JOIN } from './skinBlend.js';
@@ -175,46 +175,35 @@ export function assemble(...a) { const g = assembleGen(...a); for (;;) { const r
 // gets one mesh per material: everything that moves with it is merged into it. Pieces that blink, flicker or come and
 // go on their own (flames, bulbs, prop discs, wheel wells, propeller blades) stay separate. Near-only detail is merged
 // separately and stays under the LOD switch. Parts still break off as a whole.
-const ZERO = same([0, 0]), _n = new THREE.Matrix3();
 export function mergeStatic(objs, root) {
-  const D = root.userData.detail, items = [];
+  const D = root.userData.detail, items = [], how = new Map(), mark = (o, b) => how.set(o, how.get(o) | b), paints = new Map(), kit = kitMaterial();
   for (const obj of objs) {
     if (!obj) continue;
-    const u = obj.userData, rigid = new Set([obj]), skip = new Set();
-    for (const c of u.controls || obj.children[0]?.userData?.controls || []) rigid.add(c.obj);
-    for (const s of [...(u.slats || []), ...(u.spoilers || [])]) rigid.add(s.obj);
-    for (const k of ['fan', 'strut', 'wheelsFixed', 'spike']) if (u[k]) rigid.add(u[k]);
-    for (const r of u.rigid || []) rigid.add(r); // a part's own moving pieces (bike forks, swingarms, shocks)
-    if (u.wheels) { if (PARTS_BOGIE(u)) rigid.add(u.wheels); else for (const c of u.wheels.children) rigid.add(c); }
-    for (const k of ['flame', 'flameCore', 'bulb', 'prop']) if (u[k]) skip.add(u[k]);
-    for (const dd of D?.doors || []) if (dd.gobj === obj) { skip.add(dd.well); for (const d of dd.doors) rigid.add(d.piv); }
+    const u = obj.userData, on = (o) => mark(o, RIGID), off = (o) => mark(o, STOP); on(obj);
+    for (const c of u.controls || obj.children[0]?.userData?.controls || []) on(c.obj);
+    for (const s of [...(u.slats || []), ...(u.spoilers || [])]) on(s.obj);
+    for (const k of ['fan', 'strut', 'wheelsFixed', 'spike']) if (u[k]) on(u[k]);
+    for (const r of u.rigid || []) on(r); // a part's own moving pieces (bike forks, swingarms, shocks)
+    if (u.wheels) { if (PARTS_BOGIE(u)) on(u.wheels); else for (const c of u.wheels.children) on(c); }
+    for (const k of ['flame', 'flameCore', 'bulb', 'prop']) if (u[k]) off(u[k]);
+    for (const dd of D?.doors || []) if (dd.gobj === obj) { off(dd.well); for (const d of dd.doors) on(d.piv); }
     obj.updateMatrixWorld(true);
-    for (const r of rigid) {
-      const inv = r.matrixWorld.clone().invert(), m = new THREE.Matrix4(), buckets = new Map(), victims = [];
-      const walk = (o) => {
-        if (skip.has(o) || (o !== r && rigid.has(o)) || o.userData.isDisc || o.userData.live || o.isSkinnedMesh) return; // crew: skinned, posed every frame; live instruments (liveDisplays.js): rewritten every frame
-        if (o.isMesh && o.visible && !o.isInstancedMesh) {
-          const slot = kitSlot(o.material), mat = slot >= 0 ? kitMaterial() : o.material;
-          const ga = o.geometry.attributes, key = mat.uuid + (o.userData.near ? 'n' : '') + (o.userData.planeLight ? 'l' : '') + (ga.cabinLight ? 'c' : '') + (ga.cabinLamp ? 'L' : ''); // (cabin-lit meshes only merge with each other: the same attributes)
-          if (!buckets.has(key)) buckets.set(key, { mat, shapes: [], near: !!o.userData.near, light: !!o.userData.planeLight });
-          m.multiplyMatrices(inv, o.matrixWorld);
-          let g = o.geometry; if (!ga.normal) { g = g.clone(); g.computeVertexNormals(); }
-          const A = { uv: ZERO, uv1: ZERO }; for (const k of KEEP) if (g.attributes[k]) A[k] = g.attributes[k]; if (slot >= 0) A.uv = kitSpot(slot);
-          buckets.get(key).shapes.push({ A, ix: g.index, m: m.elements.slice(), nm: _n.getNormalMatrix(m).elements.slice(), turn: m.determinant() < 0 }); victims.push(o);
-        }
-        for (const c of o.children.slice()) walk(c);
-      };
-      walk(r);
-      if (!victims.length || (victims.length < 2 && kitSlot(victims[0].material) < 0)) continue;
-      for (const v of victims) v.parent.remove(v);
-      for (const b of buckets.values()) {
-        const mesh = new THREE.Mesh(gather(b.shapes).geometry, b.mat);
-        mesh.userData.cosmetic = true;
-        if (b.near) { mesh.userData.near = true; items.push(mesh); }
-        if (b.light) mesh.userData.planeLight = true;
-        r.add(mesh);
-      }
-    }
+  }
+  // (crew: skinned, posed every frame; live instruments (liveDisplays.js): rewritten every frame)
+  const say = (o) => how.get(o) | (o.userData.isDisc || o.userData.live || o.isSkinnedMesh ? STOP : 0) | (o.isMesh && o.visible && !o.isInstancedMesh ? SEEN : 0);
+  const leaf = (o) => {
+    const slot = kitSlot(o.material), mat = slot >= 0 ? kit : o.material; let g = o.geometry; const ga = g.attributes, key = mat.uuid + (o.userData.near ? 'n' : '') + (o.userData.planeLight ? 'l' : '') + (ga.cabinLight ? 'c' : '') + (ga.cabinLamp ? 'L' : ''); // (cabin-lit meshes only merge with each other: the same attributes)
+    if (!ga.normal) { g = g.clone(); g.computeVertexNormals(); } let paint = paints.get(key); if (paint === undefined) paints.set(key, (paint = paints.size)); return { g, paint, kit: slot };
+  };
+  // (a moving piece that hangs on nothing yet, its part's userData alone holding it: a root of its own)
+  const under = (o) => { for (let q = o; q; q = q.parent) if (objs.includes(q)) return true; return false; }, loose = [...how.keys()].filter((o) => !under(o));
+  const { gone, made } = merged([...objs.filter(Boolean), ...loose.filter((o) => !loose.includes(o.parent))], say, leaf, kitSpots());
+  for (const v of gone) v.parent.remove(v);
+  for (const { on, of, geometry } of made) {
+    const mesh = new THREE.Mesh(geometry, kitSlot(of.material) >= 0 ? kit : of.material); mesh.userData.cosmetic = true;
+    if (of.userData.near) { mesh.userData.near = true; items.push(mesh); }
+    if (of.userData.planeLight) mesh.userData.planeLight = true;
+    on.add(mesh);
   }
   if (D?.lod) { D.lod.items = D.lod.items.filter((m) => m.parent).concat(items); for (const m of D.lod.items) m.visible = D.lod.on; }
 }
