@@ -7,6 +7,7 @@
 #define LENT_MEMORY
 #include "simd.h"
 #include "mem.h"
+#include "pen.h"
 #include "fit.h"
 #include "join.h"
 #include "fit.cpp"

@@ -1,8 +1,19 @@
-# The player's vehicle (P6, P6b): what the next ports should know
+# A vehicle's drawing: what to know
 
-Layer [`vehicle.js`](../vehicle.js) (`F.ac.root`), materials `gfx/materials/vehicle_low.mat` (outputs `vehicle_low`,
-`vehicle_low_blend`, `vehicle_low_clip`, and `vehicle_low_a`, the measurement's option a) and `vehicle_lamp_low.mat`.
-Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/parity_layers/vehicle.py).
+**It is drawn by the works themselves.** [`kern/build/show.h`](../../../../kern/build/show.h) (`struct Show`, one per vehicle on show) makes its
+materials, lists, table and drawables with the pen ([`kern/pen.h`](../../../../kern/pen.h)) from the vehicle it built, and says each frame what
+changed. The page's side, [`vehicleShow.js`](../vehicleShow.js), loads the materials, gives the pictures (`Pictures`: three's textures, one copy a
+layer) and the frame's numbers (`seen`: where it is, the eye, the sun in the cabin, the heat, its moving pieces, the lamps). `Shown` is the vehicle
+a layer has now: `is(what, how)` makes it again when it is another one, `frame` draws it. The same `Show` is used in flight, for the other players
+(`peers.js`), in the hangar, for its stand, in the tunnel and in the pictures; what differs is the room (`FLIGHT`: levels, heat; `BUILDER`; `PICTURE`).
+
+- **A frame**: `showFrame` answers done, MORE (another tape: its records are full) or ASKS (pictures it needs the numbers of: `showAsks`).
+- **The page's own meshes** (a stand, a shock diamond hung on a part) are given to it as `loose` ones: `showLoose`, by the paint record paints.js makes of any material.
+- **Another scheme's pictures, or something hung on it**, make it `stale`: made again the next frame.
+- **Checked** by the suite `showk` (tools/test/showk.js): every vehicle's tape, against the lists, paints and rules it was built from, in flight, hurt, and in the hangar.
+- `vehicle.js` still draws from three's materials, by the same rules, for the layers not yet moved (airportArea.js, airWater.js, sites.js). It goes with them.
+
+The rest are the reasons for those rules, measured as they were chosen (names of functions are those of the JavaScript of the time; Classic: three's own drawing, gone).
 
 - **It draws what the works made.** `src/built.js` has a vehicle as batches (its pieces of one paint in one list, each with its place in a table) and a few
   meshes that draw by themselves (`solos`: a disc, a flame, a live panel, a folding leg, the head-up display). All made in `kern/build`.

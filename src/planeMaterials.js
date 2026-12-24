@@ -29,7 +29,7 @@ export const windowTexture = (count) => cached('win' + count, () => picture(`win
 export const PLANE_FX = { navTime: { value: 0 }, navNight: { value: 0 } };
 // Night is read from the scene the light is drawn in: the world dims environmentIntensity after sunset (0.25 at night),
 // the hangar sits at 0.85, so no flight code has to drive it.
-function tickFx(renderer, scene) {
+export function tickFx(renderer, scene) {
   PLANE_FX.navTime.value = performance.now() / 1000;
   const e = scene?.environmentIntensity ?? 1;
   PLANE_FX.navNight.value = 1 - THREE.MathUtils.smoothstep(e, 0.32, 0.6);

@@ -6776,7 +6776,7 @@
    ]
   },
   "F.ac.root": {
-   "file": "src/gfx/layers/vehicle.js",
+   "file": "src/gfx/layers/vehicleShow.js",
    "outputs": [
     {
      "output": "vehicle_low",
@@ -6836,10 +6836,6 @@
      "output": "vehicle_low_fin",
      "needs": [
       "veh:vehicle_low_fin"
-     ],
-     "tiers": [
-      "high",
-      "ultra"
      ],
      "variants": [
       "plain"

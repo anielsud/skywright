@@ -219,7 +219,7 @@ export class Layers {
     const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this, gx = this.gxOf(def);
     const ctx = {
       gfx: gx, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
-      get on() { return layers.isShown(def.id); }, get casts() { return !!layers.sh; }, pen: null, /* (pen: its C++'s, pen.js) */
+      get on() { return layers.isShown(def.id); }, get casts() { return !!layers.sh; }, get caster() { return !!layers.sh && layers.casters.has(def.id); }, pen: null, /* (pen: its C++'s, pen.js) */
       material: (name, dir = this.materialDir, { twin = true } = {}) => { layers.declared(def.id, name, dir); return this.material((twin && dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin(); twin: false, the output itself (#642 Medium content: the ground cover, which receives no shadow: its entry's twin: false warms that)) */
       instances: (d) => { const id = gx.createInstances(d); own.instances.push(id); return id; },
       mesh: (d) => { const id = gx.createMesh(d); own.mesh.push(id); return id; },

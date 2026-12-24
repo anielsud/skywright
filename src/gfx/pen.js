@@ -7,10 +7,10 @@ import { matNo } from './matNames.js';
 
 const FRESH = new WeakMap(); // (a module -> the renderer its pen writes for)
 export class Pen {
-  constructor(ctx, E, p) {
+  constructor(ctx, E, p, casts = ctx.casts) { /* (casts: some of it throws a shadow) */
     this.ctx = ctx; this.E = E; this.p = p; this.drawables = this.meshes = 0; ctx.pen = this;
     if (FRESH.get(E) !== IDS.core) { FRESH.set(E, IDS.core); E.penFresh(E.memory.buffer === lentBuffer() ? 1 : 0); } /* (1: the renderer reads this module's memory where it lies) */
-    E.penIs(p, ctx.def.order, ctx.def.bits, ctx.casts ? 1 : 0);
+    E.penIs(p, ctx.def.order, ctx.def.bits, casts ? 1 : 0);
   }
   // materials by name: { name: id }
   mats(M) { for (const [name, id] of Object.entries(M)) this.E.penMat(this.p, matNo(name), id); }

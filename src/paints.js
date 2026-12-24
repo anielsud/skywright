@@ -29,7 +29,7 @@ const NEW = {};
 export class Paints {
   constructor(E, words) { this.E = E; this.words = words; this.mats = []; this.pics = [null]; this.picOf = new Map(); this.kinds = new Map(); this.number('safe:skin'); this.number(lookKey(new THREE.MeshStandardMaterial())); /* (paint.h LOOK_SKIN, KIND_PLAIN) */ }
   number(what) { let k = this.kinds.get(what); if (k === undefined) this.kinds.set(what, (k = this.kinds.size + 1)); return k; }
-  picture(t) { if (!t) return 0; let k = this.picOf.get(t); if (k === undefined) { this.picOf.set(t, (k = this.E.pictureNew(t.channel || 0) >>> 0)); this.pics[k] = t; } return k; }
+  picture(t) { if (!t) return 0; let k = this.picOf.get(t); if (k === undefined) { this.picOf.set(t, (k = this.E.pictureNew(t.channel || 0, t.userData.neutral ? 1 : 0) >>> 0)); this.pics[k] = t; } return k; }
   // a few texels read as they are, where every triangle reads one (kern/build/paint.h)
   palette(m) {
     const E = this.E; let any = false; for (const k of ['map', 'roughnessMap', 'metalnessMap']) { const t = m[k]; if (!t) continue; if (t.minFilter !== THREE.NearestFilter || t.magFilter !== THREE.NearestFilter || t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x || t.offset.y || t.rotation || !t.matrixAutoUpdate) return false; const im = t.image; if (!im || im.width * im.height > 64) return false;
@@ -42,7 +42,7 @@ export class Paints {
     const d = Float64Array.of(c.r, c.g, c.b, n(e?.r), n(e?.g), n(e?.b), n(m.emissiveIntensity, 1), n(m.roughness, 1), n(m.metalness), n(m.clearcoat), n(m.clearcoatRoughness), n(m.sheen), n(s?.r), n(s?.g), n(s?.b), n(m.sheenRoughness, 1), m.opacity, n(m.envMapIntensity, 1), n(m.bumpScale, 1), m.alphaTest, m.polygonOffsetFactor, m.polygonOffsetUnits, n(m.aoMapIntensity, 1), m.userData.grime ?? 0.32);
     const f = on(m.transparent, F.CLEAR) | on(m.depthWrite, F.WRITES) | on(m.depthTest, F.TESTS) | on(m.vertexColors, F.TINTED) | on(m.flatShading, F.FLAT) | on(m.fog, F.FOG) | on(m.forceSinglePass, F.ONEPASS) | on(m.polygonOffset, F.OFFSET) | on(m.toneMapped, F.TONED) | on(m.isMeshStandardMaterial && this.palette(m), F.PALETTE);
     const rel = RELIEF_K.get(m), look = !L ? 0 : rel !== undefined ? this.number(L.finish ? 'finish' : 'relief') : L.share ? this.number('safe:' + L.share) : this.number(L);
-    const i = Int32Array.of(TYPE[m.type], m.side, f, m.blending, m.blendSrc, m.blendDst, ...maps, look, this.number(lookKey(m)), Object.keys(m.userData).length ? this.number(JSON.stringify(m.userData)) : 0, rel ?? -1, !L ? 0 : rel !== undefined ? 2 : L.share ? 1 : 3);
+    const i = Int32Array.of(TYPE[m.type], m.side, f, m.blending, m.blendSrc, m.blendDst, ...maps, look, this.number(lookKey(m)), Object.keys(m.userData).length ? this.number(JSON.stringify(m.userData)) : 0, rel ?? -1, !L ? 0 : rel !== undefined ? 2 : L.share ? 1 : 3, L ? on(L.skin, 1) | on(L.canopy, 2) | on(L.decal, 4) | on(L.finish, 8) | on(L.relief, 16) | on(L.tint, 32) | on(L.nav, 64) | ((L.boatK ?? -1) + 1) << 8 : 0);
     return [d, i];
   }
   // every paint asked for and not described yet, described

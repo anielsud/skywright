@@ -122,7 +122,7 @@ export class SonicFX {
     } else this.plasma.visible = false;
     // --- shock diamonds ---
     for (const { p, d, f } of this.diamonds) {
-      const on = p.alive && !dead && f.seen ? f.mesh.material.opacity : 0;
+      const on = p.alive && !dead && f.seen ? f.clear : 0;
       const k = on * (0.45 + 0.55 * smooth(0.6, 1.4, M)) * (0.85 + Math.random() * 0.3);
       d.visible = k > 0.03; d.material.opacity = Math.min(1, k * 1.2);
     }

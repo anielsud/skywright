@@ -2,6 +2,7 @@
 // arena for one job's working arrays (reset at the next job: nothing freed one by one), growable arrays and a number-keyed
 // hash over it. No imports: the memory grows itself.
 #pragma once
+#define IMPORT(n) __attribute__((import_module("env"), import_name(#n))) extern "C" /* (a call out to the page) */
 #include "common.h"
 typedef int i32; typedef unsigned long long u64; typedef long long i64;
 #ifdef __wasm__
@@ -70,6 +71,7 @@ struct Slab { Slab* next; u32 n; };
 static Slab *aFirst = 0, *aCur = 0; static uptr aAt = 0, aEnd = 0;
 static void aOpen(Slab* s) { aCur = s; aAt = (uptr)s + 16; aEnd = (uptr)s + 16 + s->n; }
 static void areset() { if (aFirst) aOpen(aFirst); }
+static u32 __attribute__((unused)) aUsed() { u32 k = 0; for (Slab* s = aFirst; s && s != aCur; s = s->next) k += s->n; return aCur ? k + (u32)(aAt - (uptr)aCur) : k; } // (how much of it is in use)
 static __attribute__((noinline)) void* aallocSlow(u32 n) {
   while (aCur && aCur->next) { aOpen(aCur->next); if (aAt + n <= aEnd) { void* p = (void*)aAt; aAt += n; return p; } }
   u32 z = n > (1u << 20) ? n : 1u << 20; Slab* s = (Slab*)halloc(z + 16); s->next = 0; s->n = z; if (aCur) aCur->next = s; else aFirst = s; aOpen(s); void* p = (void*)aAt; aAt += n; return p;

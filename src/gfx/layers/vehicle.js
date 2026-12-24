@@ -1,77 +1,15 @@
-// A vehicle: its outside and its cockpits, drawn from what the works made of its parts (src/built.js, kern/build), with
-// gfx/materials/vehicle_low.mat and the lean family. Notes: src/gfx/layers/notes/vehicle.md.
-//   Per batch (all its pieces of one paint): ONE mesh (its vertices, each piece's tagged with its row in the table of places), ONE material
-//   instance, ONE drawable whose transform is the vehicle root's. The table (RGBA32F, 4 texels a piece: its matrix, zero for one that's hidden) is
-//   one texture for the whole vehicle, so a 100-part vehicle is about 10 draws and one small upload a frame (the measurement: notes/vehicle.md).
-// How each kind of change reaches the core:
-//   pose every frame      kern/craft.h writes the table (craftV.js); drawVehicle sends it when any of it changed, and the root's transform
-//   a part damaged        its rows in the table go out and it's drawn from lists of its own (built.js hurt: hurtItems)
-//   a part broken off     its rows go where it lies (built.js lie)
-//   an edit, a repaint    a new Built: every core object of the old one is destroyed, then made again
-// The lean family (#642 vehicle lean adopt: leanKind, leanBuild, the paint bake vehicleLean.js): a batch it can draw has a
-// second mesh, its paint baked per vertex, a drawable per program range; notes/vehicle.md "The lean family in the game"
-// Materials: a batch's three material is read once: its fields, its maps, and its look (matLook.js: the live values, shared
-// with the game, and the traits that decide the program and its feature flags), harvest() below.
-// Name: F.ac.root, the Classic owner.
-import { rendererStub } from '../canvasSize.js';
+// A vehicle's meshes drawn from three's materials, for the layers that still have theirs so (airportArea.js, airWater.js, sites.js: the parked planes, the air and water
+// traffic): their paint baked for the lean programs (leanOther), the rest on the whole one (makeInstance). A player's, and all that is built in the works, is drawn there
+// (kern/build/show.h, vehicleShow.js), by the same rules; this goes when those layers do. Notes: src/gfx/layers/notes/vehicle.md.
 import { drawnTexels } from '../../materialMerge.js';
 import * as THREE from 'three';
-import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
+import { ORDER } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { simplifyParts } from '../../simplified.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 import { LEAN, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../vehicleK.js';
 import { lookOf, lookU } from '../../matLook.js';
-import { shown } from '../../place.js';
-/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
-   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
-export const OUTPUTS = {
-  'F.ac.root': [{ output: 'vehicle_low', needs: ['veh:vehicle_low'] }, { output: 'vehicle_low_blend', needs: ['veh:vehicle_low_blend'] }, { output: 'vehicle_low_a', needs: ['veh:vehicle_low_a'] }, { output: 'vehicle_low_clip', needs: ['veh:vehicle_low_clip'] }, { output: 'vehicle_lamp_low', needs: ['veh:vehicle_lamp_low'] }, { output: 'vehicle_low_l0', needs: ['veh:vehicle_low_l0'] }, { output: 'vehicle_low_fin', needs: ['veh:vehicle_low_fin'], tiers: ['high', 'ultra'] }, { output: 'vehicle_low_l8', needs: ['veh:vehicle_low_l8'] }, { output: 'vehicle_low_blend_l0', needs: ['veh:vehicle_low_blend_l0'] }, { output: 'vehicle_low_clip_l0', needs: ['veh:vehicle_low_clip_l0'] }, { output: 'vehicle_low_add_l0', needs: ['veh:vehicle_low_add_l0'] },
-  /* (#642 vehicle lean adopt: the lean family, LEAN_OUT below) */
-  { output: 'vehicle_lean_px', needs: ['veh:vehicle_lean_px'] }, { output: 'vehicle_lean_cc', needs: ['veh:vehicle_lean_cc'] }, { output: 'vehicle_lean_skin', needs: ['veh:vehicle_lean_skin'] }, { output: 'vehicle_lean_grime', needs: ['veh:vehicle_lean_grime'] },
-  { output: 'vehicle_lean_e1', needs: ['veh:vehicle_lean_e1'] }, { output: 'vehicle_lean_e2', needs: ['veh:vehicle_lean_e2'] }, { output: 'vehicle_lean_e3', needs: ['veh:vehicle_lean_e3'] }, { output: 'vehicle_lean_glass', needs: ['veh:vehicle_lean_glass'] },
-  /* (#642 vehicles rest: brushed metal, decals, the heat glow's own pass) */
-  { output: 'vehicle_lean_rmap', needs: ['veh:vehicle_lean_rmap'] }, { output: 'vehicle_lean_decal', needs: ['veh:vehicle_lean_decal'] }, { output: 'vehicle_lean_heat', needs: ['veh:vehicle_lean_heat'] }, { output: 'vehicle_lean_unlit', needs: ['veh:vehicle_lean_unlit'] },
-  { output: 'vehicle_lean_skin_r', needs: ['veh:vehicle_lean_skin_r'] }, { output: 'vehicle_lean_skin_w', needs: ['veh:vehicle_lean_skin_w'] }, { output: 'vehicle_lean_grime_w', needs: ['veh:vehicle_lean_grime_w'] }, { output: 'vehicle_lean_e1_w', needs: ['veh:vehicle_lean_e1_w'] }, { output: 'vehicle_lean_e2_w', needs: ['veh:vehicle_lean_e2_w'] }, { output: 'vehicle_lean_e3_w', needs: ['veh:vehicle_lean_e3_w'] }],
-};
-/* the lean outputs, for the layers that draw a vehicle by the hangar's way (hangar.js, tunnel.js, pictures.js: warmed at their boot) */
-export const LEAN_OUTPUTS = ['vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit',
-  'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'];
-/* (the other layers' vehicles, #642 vehicles rest: parked and traffic aircraft, boats; never past Mach 1: no heat pass) */
-export const LEAN_OTHER = LEAN_OUTPUTS;
-
-/* #642 D1: the flight's vehicle facts for the warm-up (layers.js warmFacts): veh:<output> for every output this vehicle can
-   be drawn with, read from its own materials by makeInstance's choice (pickMat): its batches (mode b, the vehicle's
-   livery bucket), every mesh under its root drawn by itself (mode a, or clip; hidden ones too: flames, discs), the
-   copies a flight makes (a retracted leg, cut off at the skin: clipped _l0; what draws by itself:
-   vehicle_low_a). No batch yet: no facts (every output warmed). Also its kind: air (wings,
-   a rotor, jets or rockets: it can climb to space and dive past Mach 0.86), hud, streaks, boatfx, beams, spot */
-registerFacts((G, add) => {
-  const F = G.flight, ac = F?.ac; if (!ac?.root) return;
-  const parts = ac.parts || [], eng = (k) => parts.some((p) => p.d?.engine?.type === k);
-  add('air', ac.isHeli || ac.isRocket || eng('jet') || eng('rocket') || parts.some((p) => p.d?.cat === 'wing') || !(ac.isCar || ac.isBoat || ac.isBike));
-  let hud = false; ac.root.traverse((o) => { if (o.isMesh && o.material?.isShaderMaterial && o.material.uniforms?.uLad) hud = true; }); add('hud', hud);
-  add('streaks', F.streaks); add('boatfx', F.boatFx); add('beams', F.nav?.beams?.length > 0); add('spot', F.nav?.spot);
-  const B = ac.built?.batch; if (!B?.batches) return;
-  const out = new Set(['vehicle_low_a', 'vehicle_lamp_low']), lm = liveryMax(B.batches.map((b) => b.material));
-  const fine = FINE_TIERS.includes(G.tier ?? F.world?.qName);
-  for (const b of B.batches) { out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm)]); out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm, fine)]); for (const k of leanOutputsOf(b.material)) out.add(k); }
-  ac.root.traverse((o) => {
-    if (!o.isMesh && !o.isPoints && !o.isLine) return;
-    for (const m of [].concat(o.material || [])) {
-      if (!m) continue;
-      for (const k of [pickMat(m, 'a'), pickMat(m, 'b', lm), m.clippingPlanes?.length ? pickMat(m, 'clip') : null]) if (k) out.add(MAT_OUTPUT[k]);
-      if (leanKind(m) === 'lean_unlit') out.add(LEAN_OUT.lean_unlit); /* (a disc drawn by itself, #642 vehicles rest) */
-      if (m.transparent) out.add(m.blending === THREE.AdditiveBlending ? 'vehicle_low_add_l0' : 'vehicle_low_blend_l0');
-    }
-  });
-  if (ac.hasRetract) { out.add('vehicle_low_clip_l0'); out.add('vehicle_low_clip'); }
-  for (const k of [...Object.values(MAT_OUTPUT), ...LEAN_OUTPUTS, LEAN_OUT.lean_heat]) add('veh:' + k, out.has(k));
-});
-
-export const ID = 'F.ac.root';
-export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': one drawable per part (the measurement)
 /* (#642 vertex cost: the chase view's level. From the chase camera (~20 m) a Kestrel's 60.5k triangles were 26k of its 32k
    on screen under a pixel's area (tools/gfx/vertcount.py, pose A, 1920 x 934): each such triangle shades whole 2 x 2 pixel
    quads of a 3,000-7,700-instruction fragment program. Each batch's mesh carries a second index after its own, every part's
@@ -83,11 +21,8 @@ export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': o
    pixel from the camera (the drawing buffer's height and fov), back with 10% hysteresis. on: false (the renderer diagnostics' 'A / B vehicle full detail', a row until #642 vehicle lean adopt put 'vehicle today's programs' in its place): always the full mesh. Not
    in the hangar, nor option a, nor an evicted or broken-off part (drawn by itself) */
 export const VEH_LOD = { on: true, err: 0.006, px: 0.5, nw: 0.05, uw: 0.05, seams: true };
-const REC = 4, PER_ROW = 256;
 export const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const FLIPV = [1, 0, 0, 0, -1, 0, 0, 1, 1]; // (u, 1 - v), column-major mat3
-const _f32 = new Float32Array(16), F32 = (e) => { _f32.set(e); return _f32; }, _rp = new THREE.Vector3();
-const inCrew = (o, root) => { for (; o && o !== root; o = o.parent) if (o.name === 'crew') return true; return false; };
 const warned = new Set();
 const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); console.warn('vehicle layer: ' + msg); } };
 
@@ -145,14 +80,6 @@ export function lodIndicesOf(g, ranges, scales, err) {
     out.push([S, base]); total += S.length; base += r.vc; });
   const L = new Uint32Array(total); let o = 0; for (const [S, b] of out) for (let j = 0; j < S.length; j++) L[o++] = S[j] + b; L.counts = out.map(([S]) => S.length / 3); return L;
 }
-// is the chase view's level wanted for a vehicle at root position p (VEH_LOD): err under px pixels from the camera
-function lodWanted(camera, p, was) {
-  if (!VEH_LOD.on || !camera?.isPerspectiveCamera) return false;
-  const H = globalThis.document?.getElementById('c')?.height || 0; if (!H) return false;
-  const pix = 2 * Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1) / H, d = camera.position.distanceTo(p);
-  return VEH_LOD.err / Math.max(1e-3, d) < VEH_LOD.px * pix * (was ? 1.1 : 1 / 1.1);
-}
-
 /* (#642 vehicles rest) the same test for another layer's vehicle: a level err m off, at p (or dist m away) */
 export function lodOk(camera, p, err, was, dist) {
   if (!camera?.isPerspectiveCamera) return false;
@@ -396,18 +323,6 @@ function leanInstance(ctx, m, own, kind) {
   g.setState(mi, { cull: dbl ? 'none' : side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: kind !== 'lean_heat' && m.depthWrite !== false, depthTest: m.depthTest !== false, ...po });
   return { mi, m, U, f, kind, canv: canv.length ? canv : null, sent: new Map() };
 }
-/* a lean drawing's live values: an unlit part's opacity (the disc fading in), sent when it changed */
-function leanFrame(ctx, L, m) { if (L.kind === 'lean_unlit') for (const x of L.Is) put(ctx, x, 'coat', 'float4', [0, 0, 0, m.opacity ?? 1]); }
-/* the heat pass's values (frameParams' heat rows), sent when they changed */
-function heatParams(ctx, I) {
-  const U = I.U, fw = U.uHeatFwd.value, ax = U.uHeatAxis.value, no = U.uHeatNose.value;
-  put(ctx, I, 'heatA', 'float4', [fw.x, fw.y, fw.z, U.uHeatLen.value]); put(ctx, I, 'heatB', 'float4', [ax.x, ax.y, ax.z, U.uHeatC.value]); put(ctx, I, 'heatC', 'float4', [no.x, no.y, no.z, U.uHeatAmb.value]);
-}
-/* what the bake took from a material (drawVehicle: a change of any of them is a rebuild) */
-const snapOf = (m, kind) => [m.color?.r, m.color?.g, m.color?.b, kind === 'lean_unlit' ? 0 : m.opacity, /* (an unlit part's opacity is a parameter, not baked) */ m.roughness, m.metalness, m.clearcoat, m.clearcoatRoughness, m.emissive?.r, m.emissive?.g, m.emissive?.b, m.emissiveIntensity, harvest(m).U.uGrime?.value];
-/* (the same, looked at every frame: nothing made) */
-const asBaked = (s, m, kind) => { const c = m.color, e = m.emissive; return s[0] === c?.r && s[1] === c?.g && s[2] === c?.b && s[3] === (kind === 'lean_unlit' ? 0 : m.opacity) && s[4] === m.roughness && s[5] === m.metalness && s[6] === m.clearcoat && s[7] === m.clearcoatRoughness
-  && s[8] === e?.r && s[9] === e?.g && s[10] === e?.b && s[11] === m.emissiveIntensity && s[12] === harvest(m).U.uGrime?.value; };
 /* one batch's (or one mesh's) paint baked (vehicleK.js leanBakeK, and what comes back). lod: the chase view's list, or null; opts: kind, key and
    mats, livM (as layout's), skinM (range k's world-from-geometry matrix: the skin's uv1 scaled by the part's size), runs, sub, many */
 export function paintOf(m, g, ranges, lod, opts) {
@@ -426,7 +341,7 @@ function leanBuild(ctx, own, m, kind, g, ranges, lod, opts) {
   const B = paintOf(m, g, ranges, lod, { ...opts, kind }), at = [...B.full.at, ...(B.lod ? B.lod.at : [])], total = at.reduce((s, a) => s + a[1], 0);
   /* (runs, with opts.runs: per list (the full slots 0-3, then the chase view's) each range's triangle count; the fallback's
      (slot 4) too: a break-up piece's ranges, a parked plane's cull pieces) */
-  const out = { kind, mesh: null, ds: [], Is: [], at, fallFull: B.full.fall, fallLod: B.lod ? B.lod.fall : null, runs: opts.runs ? { full: B.full.runs, lod: B.lod?.runs || null } : null, stats: B.stats, snap: snapOf(m, kind), heat: f.heat ? U.uHeatC : null, heatD: null, n: B.n, bytes: B.bytes };
+  const out = { kind, mesh: null, ds: [], Is: [], at, fallFull: B.full.fall, fallLod: B.lod ? B.lod.fall : null, runs: opts.runs ? { full: B.full.runs, lod: B.lod?.runs || null } : null, stats: B.stats, heat: f.heat ? U.uHeatC : null, heatD: null, n: B.n, bytes: B.bytes };
   if (total) {
     out.mesh = meshOf(ctx, B, opts.aabb && { aabb: opts.aabb });
     for (let k = 0; k < 4; k++) {
@@ -436,15 +351,6 @@ function leanBuild(ctx, own, m, kind, g, ranges, lod, opts) {
       const d = ctx.drawable({ mesh: out.mesh, mi: Ik.mi, culling: false, ...(opts.dr || {}), offset: fa[0], count: fa[1] || 3 });
       if (glass) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
       out.ds.push({ d, I: Ik, full: fa, lod: la, n: fa[1], k });
-    }
-    /* (#642 vehicles rest: the heat glow's pass over every lean triangle of a batch with the heat patch, the player's in
-       flight only (opts.heat): its full or its chase-view lists, shown past Mach 1) */
-    const nF = at.slice(0, 4).reduce((s, a) => s + a[1], 0), nL = B.lod ? at.slice(4).reduce((s, a) => s + a[1], 0) : 0;
-    if (opts.heat && f.heat && nF && !glass) {
-      const Ih = leanInstance(ctx, m, own, 'lean_heat'); out.Is.push(Ih); heatParams(ctx, Ih);
-      const d = ctx.drawable({ mesh: out.mesh, mi: Ih.mi, culling: false, offset: 0, count: nF });
-      ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-      out.heatD = { d, I: Ih, full: [0, nF], lod: nL ? [at[4][0], nL] : null, n: nF };
     }
   }
   const ms = performance.now() - t0; leanStats.builds++; leanStats.ms += ms; V.leanMs = (V.leanMs || 0) + ms;
@@ -500,320 +406,3 @@ export function setLod(ctx, R, want) {
 }
 /* the drawables of a leanOther record and whether each may show (a slot with no triangles never does) */
 export const leanShown = (R, v) => R.ps.map((p) => v && p.n > 0);
-
-/* the hangar's deferred bakes (build's leanQ): about 6 ms of them a frame, a batch at a time; a batch's fallback triangles get a mesh of
-   their own in today's layout (its mesh is made without them) */
-function leanStep(ctx, b) {
-  const t0 = performance.now(), g = ctx.gfx, near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
-  for (let first = true; b.leanQ.length && (first || performance.now() - t0 < 6); first = false) {
-    const q = b.leanQ.shift(), it = q.item, geo = it.batch.geometry, L = leanBuild(ctx, b.own, q.m, q.kind, geo, q.ranges, null, q.opts);
-    for (const x of L.Is) g.setTexture(x.mi, 'parts', b.tableId, near);
-    if (L.fallFull.length) {
-      const n = L.fallFull.length, lay = layout(geo, q.ranges, { partK: it.I.partK, liv: it.I.f.livery, key: b.light, mats: q.opts.mats, livM: q.opts.livM, only: [L.fallFull], compact: true });
-      it.fallMesh = meshOf(ctx, lay); it.fallD = { d: ctx.drawable({ mesh: it.fallMesh, mi: it.I.mi, culling: false, offset: 0, count: n }), full: [0, n], lod: null, n };
-      if (it.I.blend) g.drawOrder(it.fallD.d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    }
-    it.lean = L;
-    const S = (b.lean ||= { batches: 0, verts: 0, tris: 0, srcTris: 0, edgeArea: 0, plainArea: 0, fallbackTris: 0, bytes: 0, ms: 0 }); S.batches++; S.verts += L.n; S.tris += L.stats.tris; S.srcTris += L.stats.srcTris; S.edgeArea += L.stats.edgeArea; S.plainArea += L.stats.plainArea; S.fallbackTris += L.stats.fallbackTris; S.trimTris = (S.trimTris || 0) + L.stats.trimTris; S.bytes += L.bytes;
-  }
-  b.lean && (b.lean.ms += performance.now() - t0);
-  b.m16 = null;
-}
-/* every drawable a solo record draws with (today's, the lean ranges, the fallback) */
-const soloDs = (sv) => [sv.d, ...(sv.lean ? sv.lean.ds.map((p) => p.d) : []), sv.fallD?.d].filter((d) => d != null);
-
-// ---------------- build / drop one vehicle's batches ----------------
-const NO_BATCH = { batches: [], rows: 0 }; // (a stand, a part's picture: every mesh drawn by itself)
-const NEAREST = { min: 'nearest', mag: 'nearest' }, m16For = (b) => new Float32Array(16 * [...b.items, ...[...b.hurt.values()].flatMap((h) => h.items)].reduce((s, it) => s + it.ds.length + (it.lean ? it.lean.ds.length + (it.lean.heatD ? 1 : 0) : 0) + (it.fallD ? 1 : 0), 0));
-function build(ctx, ac, hangar = null) {
-  const V = S0(ctx), g = ctx.gfx, B = ac.built?.batch || NO_BATCH, mode = VEH.mode;
-  const own = new Set(), out = { root: ac.root, built: ac.built || null, B, mode, items: [], hurt: new Map(), solo: new Map(), own, meshes: [], mis: [], drawables: [], rows: 0, verts: 0, tris: 0, light: hangar?.light || null };
-  ac.root.updateMatrixWorld(true); out.lean0 = LEAN.on; out.hangar = !!hangar; const tl = performance.now();
-  out.livMax = mode === 'a' ? undefined : liveryMax(B.batches.map((b) => b.material));
-  /* (instances made in three's opaque order, its material id (painterSortStable): Filament draws a program's instances in
-     the order they were made, and of two coincident surfaces the one drawn last wins in both renderers. The cabin
-     linings' tie is settled for good in makeInstance (a polygon offset); this keeps any other tie the way three breaks it) */
-  for (const batch of [...B.batches].sort((a, b) => a.material.id - b.material.id)) out.items.push(itemOf(ctx, out, batch, !!hangar, false, !hangar?.now));
-  const row = B.rows || 0; out.rows = row;
-  // the part table: one for the vehicle (rows of PER_ROW records of REC texels)
-  const h = Math.max(1, Math.ceil(row / PER_ROW)), w = Math.min(row, PER_ROW) * REC || REC;
-  out.tw = w; out.th = h; out.table = new Float32Array(w * h * 4); out.fresh = true;
-  out.tableId = ctx.texture({ width: w, height: h, format: 'rgba32f' });
-  for (const it of out.items) wire(ctx, out, it);
-  if (out.lean) out.lean.ms = performance.now() - tl;
-  // the lamps (navLights.js NavLights.points: one point sprite per lamp, in the root's frame)
-  const pts = ctx.flight?.nav?.root === ac.root ? ctx.flight.nav.points : null;
-  if (pts && pts.geometry.attributes.position.count) { /* (a vehicle with no lamps has an empty Points: no mesh) */
-    const A = pts.geometry.attributes, n = A.position.count, lam = new Float32Array(n * 8), col = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) lam[i * 8 + k] = A.lamp.getComponent(i, k); for (let k = 0; k < 3; k++) { lam[i * 8 + 4 + k] = A.dir.getComponent(i, k); col[i * 4 + k] = A.color.getComponent(i, k); } col[i * 4 + 3] = A.on.getX(i); }
-    const mesh = ctx.mesh({ vertexCount: n, indexCount: n, primitive: 'points', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, offset: 0, stride: 16 },
-      { slot: 'custom1', type: 'f32x4', buffer: 2, offset: 0, stride: 32 }, { slot: 'custom2', type: 'f32x4', buffer: 2, offset: 16, stride: 32 }],
-      buffers: [new Float32Array(A.position.array), col, lam], indices: Uint16Array.from({ length: n }, (_, i) => i) });
-    const mi = ctx.instance(V.mats.lamp);
-    const d = ctx.drawable({ mesh, mi, culling: false });
-    g.drawOrder(d, ORDER.transparent, { blendOrder: pts.renderOrder * 2, globalBlend: true }); /* (renderOrder 5: after the clouds' 2 x 2 + 1) */
-    out.lamps = { pts, mesh, mi, d, col, ver: A.on.version, sent: new Map() };
-  }
-  V.builds++;
-  return out;
-}
-// one batch's records: its mesh, instances and drawables, over the build's table. damaged: a part knocked about since, drawn from lists of its own (built.js hurt)
-function itemOf(ctx, out, batch, hangar = false, damaged = false, later = true) {
-    const V = S0(ctx), g = ctx.gfx, { own, mode, livMax } = out, rootW = (out.built ? out.built.root : out.root).matrixWorld, rootM = out.light ? rootW : null, _bm = new THREE.Matrix4(), _wm = new THREE.Matrix4();
-    const ranges = batch.ranges(), at = batch.at, placed = (r) => _bm.fromArray(at, r.id * 16);
-    /* (#642 vehicle lean adopt: a batch the lean family can draw gets its paint baked (leanBuild) and draws with it; today's
-       mesh and instance are made too in flight (the heat glow past Mach 1, the switch back: LEAN.on)
-       and wherever fallback triangles need them; in the hangar's way only then) */
-    const m = batch.material, mf = harvest(m).f, fold = batch.fold, fine = V.fine && !hangar && !fold && mode !== 'a' && isFine(m), kind = !fine && !fold && mode !== 'a' && V.mats.lean_px ? leanKind(m) : null; /* (fold: a leg that folds away, cut off at the skin) */
-    const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, placed(r)).elements.slice()) : null;
-    /* (a scheme is laid over where each vertex is on the vehicle at rest: here through its piece's place as the batch is made, unless its shape says it) */
-    const livM = mf.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(at.subarray(r.id * 16, r.id * 16 + 16))) : null;
-    const nV = ranges.reduce((s, r) => s + r.vc, 0), nI = cornersOf(batch.geometry, ranges);
-    /* (VEH_LOD: the chase view's index after the full one, the flight's 'b' batches only) */
-    let lod = null;
-    if (!hangar && !damaged && mode !== 'a') { const t0 = performance.now(), sc = ranges.map((r) => placed(r).getMaxScaleOnAxis());
-      const l = lodIndicesOf(batch.geometry, ranges, sc, VEH_LOD.err); out.lodMs = (out.lodMs || 0) + performance.now() - t0;
-      if (l && l.length < nI * 0.9) lod = l; }
-    const skinM = kind ? ranges.map((r) => _wm.multiplyMatrices(rootW, placed(r)).elements.slice()) : null;
-    /* (the hangar: the bake waits for the frames after this build (leanStep), so an edit shows at once on today's programs
-       and the lean drawing takes over a batch a frame: a paint at 4x CPU throttle showed after 1.46 s with the bake in
-       the build, 0.64 s without it, #703's bar 0.9 s) */
-    out.wholeOldBytes = (out.wholeOldBytes || 0) + nV * 116 + (nI + (lod ? lod.length : 0)) * (nV > 65535 ? 4 : 2); /* (today's whole mesh, what #712 kept in flight: memory, vehicleStats) */
-    const defer = !!hangar && later && !!kind, args = { m, kind, ranges, opts: { key: out.light, mats, livM, skinM } };
-    const L = kind && !defer ? leanBuild(ctx, own, m, kind, batch.geometry, ranges, lod, { ...args.opts, heat: !hangar }) : null;
-    /* (#642 vehicles rest: with the lean drawing, today's mesh only for its fallback triangles, and only their vertices:
-       the heat glow is the lean family's own pass and a break-up piece draws the lean ranges (piece); before, the flight
-       kept today's whole mesh too, +1.4-6.3 MB a vehicle. LEAN.on off rebuilds on today's programs) */
-    const fall = !!L && (L.fallFull.length > 0 || L.fallLod?.length > 0), needOld = !L || fall || defer;
-    let I = null, mesh = null, nOld = 0;
-    const lodN = lod ? lod.length : 0;
-    if (needOld) {
-      I = makeInstance(ctx, m, own, fold ? 'clip' : mode, livMax, fine);
-      const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, key: out.light, mats, livM, lod, ...(L && { only: [L.fallFull, L.fallLod], compact: true }) });
-      mesh = meshOf(ctx, lay); nOld = lay.n; out.oldBytes = (out.oldBytes || 0) + lay.bytes;
-    }
-    const item = { batch, base: 0, ranges, I, mesh, ds: [], order: m.transparent ? ORDER.transparent : ORDER.world, fullN: nI, lodN, lod: false, lean: L, fallD: null };
-    if (needOld && (!L || defer)) {
-      if (mode === 'a' && !I.blend) { /* (one drawable per part: its own index range and pose) */
-        let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: off, count: n })); off += n; }
-      } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: 0, count: nI }));
-      for (const d of item.ds) if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    }
-    if (fall) { /* (the fallback triangles: today's program, today's mesh of only them) */
-      const ff = [0, L.fallFull.length], fl = L.fallLod ? [ff[1], L.fallLod.length] : null;
-      item.fallD = { d: ctx.drawable({ mesh, mi: I.mi, culling: false, offset: ff[0], count: ff[1] || 3 }), full: ff, lod: fl, n: ff[1] };
-      if (I.blend) g.drawOrder(item.fallD.d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    }
-    if (defer) (out.leanQ ||= []).push({ item, ...args });
-    out.verts += nOld + (L?.n || 0); out.tris += nI / 3; out.lodTris = (out.lodTris || 0) + (lodN || nI) / 3;
-    if (L) { const S = (out.lean ||= { batches: 0, verts: 0, tris: 0, srcTris: 0, edgeArea: 0, plainArea: 0, fallbackTris: 0, bytes: 0, ms: 0 }); S.batches++; S.verts += L.n; S.tris += L.stats.tris; S.srcTris += L.stats.srcTris; S.edgeArea += L.stats.edgeArea; S.plainArea += L.stats.plainArea; S.fallbackTris += L.stats.fallbackTris; S.trimTris = (S.trimTris || 0) + L.stats.trimTris; S.bytes += L.bytes; }
-    if (out.tableId) wire(ctx, out, item); return item;
-}
-// (its instances read their places from the vehicle's table)
-function wire(ctx, b, it) { for (const x of [it.I, ...(it.lean ? it.lean.Is : [])]) if (x) ctx.gfx.setTexture(x.mi, 'parts', b.tableId, SAMPLER.make(NEAREST)); }
-// a damaged part's lists, made or gone
-function hurtItems(ctx, b, H) {
-  for (const [k, h] of b.hurt) if (!H || H.get(k) !== h.lots) { for (const it of h.items) dropItem(ctx, it); b.hurt.delete(k); b.m16 = null; }
-  if (H) for (const [k, lots] of H) if (!b.hurt.has(k)) { b.hurt.set(k, { lots, items: lots.map((l) => itemOf(ctx, b, l, false, true)) }); b.m16 = b.lod = b.seen = null; }
-}
-
-// an instance, a mesh and a lean drawing's instances and mesh (their drawables gone first)
-function dropOwn(ctx, I, mesh, L) {
-  const g = ctx.gfx, o = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
-  if (I) { g.destroyInstance(I.mi); rm(o.mi, I.mi); }
-  if (mesh != null) { g.destroyMesh(mesh); rm(o.mesh, mesh); }
-  if (L) { for (const x of L.Is) { g.destroyInstance(x.mi); rm(o.mi, x.mi); } if (L.mesh != null) { g.destroyMesh(L.mesh); rm(o.mesh, L.mesh); } }
-}
-function dropItem(ctx, it) {
-  const g = ctx.gfx, o = ctx.own.drawable; for (const d of [...it.ds, ...(it.lean ? it.lean.ds.map((p) => p.d) : []), ...(it.lean?.heatD ? [it.lean.heatD.d] : []), ...(it.fallD ? [it.fallD.d] : [])]) { g.destroyDrawable(d); const k = o.indexOf(d); if (k >= 0) o.splice(k, 1); }
-  dropOwn(ctx, it.I, it.mesh, it.lean); if (it.fallMesh != null) dropOwn(ctx, null, it.fallMesh, null);
-}
-// release a build's objects (users first; the layer's ctx lists are kept in step)
-function drop(ctx, b) {
-  const g = ctx.gfx, o = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
-  for (const s of b.solo.values()) { for (const d of soloDs(s)) { g.destroyDrawable(d); rm(o.drawable, d); } dropOwn(ctx, s.I, s.mesh, s.lean); }
-  for (const it of [...b.items, ...[...b.hurt.values()].flatMap((h) => h.items)]) dropItem(ctx, it);
-  if (b.lamps) { g.destroyDrawable(b.lamps.d); rm(o.drawable, b.lamps.d); g.destroyInstance(b.lamps.mi); rm(o.mi, b.lamps.mi); g.destroyMesh(b.lamps.mesh); rm(o.mesh, b.lamps.mesh); }
-  if (b.soloTable) { g.destroyTexture(b.soloTable); rm(o.texture, b.soloTable); }
-  g.destroyTexture(b.tableId); rm(o.texture, b.tableId);
-  const V = S0(ctx), still = new Set(); /* (textures no other live build holds) */
-  for (const t of b.own) if (!still.has(t)) { const e = V.tex.get(t); if (e) { g.destroyTexture(e.id); rm(o.texture, e.id); V.tex.delete(t); } }
-}
-
-const attrVers = (g) => Object.values(g.attributes).map((a) => a.version).join() + '|' + (g.index?.version ?? '');
-// a live cockpit panel (liveDisplays.js): its needles, cards and lamps rewrite the mesh's positions every frame it is
-// seen (it's drawn by itself: built.js solos), and its screens redraw rows of their canvas
-// a few times a second. The positions go again when their version moved (one MESH_DATA of buffer 0: the item writer
-// rewrites positions only; any other attribute moving re-sends the whole layout); a screen's rows through
-// gfx.uploadImage, the rectangle each redrawn screen covers (recorded by watching the panel's drawScreen: liveDisplays.js
-// is not edited), then the mip levels made again once
-const _scr = globalThis.document?.createElement('canvas'), _scrG = _scr?.getContext('2d');
-function liveSolo(ctx, sv) {
-  const V = S0(ctx), g = sv.geo, A = g.attributes;
-  const vers = attrVers(g); if (vers === sv.vers || A.position.count !== sv.n) return;
-  const t0 = performance.now(), pv = A.position.version, only = sv.posVer !== undefined && vers.replace(/^\d+/, '') === sv.vers.replace(/^\d+/, '') && Object.keys(A)[0] === 'position';
-  if (only && A.position.array instanceof Float32Array && A.position.itemSize === 3 && !A.position.isInterleavedBufferAttribute) {
-    ctx.gfx.meshData(sv.mesh, 0, A.position.array); V.live.bytes += A.position.array.byteLength;
-  } else {
-    const lay = layout(g, [{ part: 0, vs: 0, vc: sv.n, is: 0, ic: g.index ? g.index.count : sv.n }], { partK: sv.I.partK, liv: sv.I.f.livery, key: sv.light || null, mats: [sv.o.matrixWorld.elements] });
-    V.live.bytes += lay.bytes; ctx.gfx.meshBuffers(sv.mesh, lay.buffers);
-  }
-  sv.vers = vers; sv.posVer = pv; V.live.meshUploads++; V.live.ms += performance.now() - t0; V.live.updates++;
-}
-// a canvas texture an instance samples (a live panel's screens, batched or by itself): its redrawn rows again when its
-// version moved (the screens' panel: V.screens, found when the vehicle was built)
-function texWatch(ctx, I) {
-  if (!I.canv) return;
-  const V = S0(ctx);
-  for (const c of I.canv) {
-    const t = c.t; if (t.version === c.ver) continue;
-    if (c.late) { if (!t.image) continue; ctx.gfx.setTexture(c.late.mi, c.late.name, coreTexture(ctx, t, c.late.own), samplerOf(t)); c.late = null; c.ver = t.version; continue; }
-    const e = V.tex.get(t), id = e?.id; c.ver = t.version; if (id == null) continue;
-    const t0 = performance.now(), R = t.userData.rects, W = t.image.width, H = t.image.height;
-    const rects = R?.length ? R.splice(0) : [[0, 0, W, H]];
-    for (const [x, y, w, h] of rects) {
-      if (x === 0 && y === 0 && w === W && h === H) ctx.gfx.uploadImage(id, t.image);
-      else { if (_scr.width !== w || _scr.height !== h) { _scr.width = w; _scr.height = h; } else _scrG.clearRect(0, 0, w, h); /* (a scratch canvas of just the rectangle, as liveDisplays.js uploadRegion: a canvas source with unpack-skip came out wrong in some browsers) */
-        _scrG.drawImage(t.image, x, y, w, h, 0, 0, w, h); ctx.gfx.uploadImage(id, _scr, { x, y, width: w, height: h }); }
-      V.live.texBytes += w * h * 4; V.live.texUploads++;
-    }
-    if (mipped(t)) ctx.gfx.generateMipmaps(id);
-    e.version = t.version; V.live.texMs += performance.now() - t0; V.live.texUpdates++;
-  }
-}
-// a mesh of the root's own (a flame, a rotor disc, a stand, a part's picture), drawn by itself
-// (livMax: the hangar's, where every mesh of an unbatched vehicle draws by itself: the vehicle's livery bucket with the
-// part table's identity row, as its batches would; else option a's program, as before)
-function solo(ctx, b, o, livMax) {
-  const g = o.geometry, n = g.attributes.position.count, V = S0(ctx);
-  o.updateMatrixWorld?.();
-  const R = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
-  const id1 = b.soloTable ??= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), { width: REC, height: 1 }); return t; })();
-  const near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
-  /* (#642 vehicle lean adopt: the hangar's way (the hangar, the tunnel, the pictures) draws a mesh the lean family can draw
-     with it, its paint baked; today's program only for its fallback triangles. Not in flight: an evicted, swapped or
-     broken-off part keeps today's) */
-  const k0 = V.mats.lean_px ? leanKind(o.material) : null, kind = k0 && ((b.hangar && livMax !== undefined) || k0 === 'lean_unlit') ? k0 : null; /* (#642 vehicles rest: an unlit disc in flight too) */
-  const L = kind ? leanBuild(ctx, b.own, o.material, kind, g, R, null, { key: b.light, mats: [o.matrixWorld.elements], skinM: [o.matrixWorld.elements] }) : null;
-  if (L) for (const x of L.Is) ctx.gfx.setTexture(x.mi, 'parts', id1, near);
-  const fall = L && L.fallFull.length > 0, X = L ? o.matrixWorld.elements : null;
-  for (const p of L ? L.ds : []) ctx.gfx.xformList([p.d], F32(X));
-  if (L && !fall) return { o, I: null, mesh: null, d: null, lean: L, geo: g, mat: o.material, vis: true, n, vers: attrVers(g), light: b.light };
-  const I = makeInstance(ctx, o.material, b.own, livMax !== undefined ? 'b' : 'a', livMax);
-  const mesh = meshOf(ctx, layout(g, R, { partK: I.partK, liv: I.f.livery, key: b.light, mats: [o.matrixWorld.elements], only: fall ? [L.fallFull] : null })); /* (every vertex, used or not: liveSolo writes them again) */
-  ctx.gfx.setTexture(I.mi, 'parts', id1, near);
-  const d = ctx.drawable({ mesh, mi: I.mi, culling: false, transform: o.matrixWorld.elements });
-  if (I.blend) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-  return { o, I, mesh, d, lean: L, geo: g, mat: o.material, vis: true, n, vers: attrVers(g), light: b.light };
-}
-
-// one vehicle's records for this frame: ac { root, built } (the flight's F.ac, the hangar's vehicle, a peer's; built null: only root's loose meshes, a stand or a part);
-// hangar: the hangar's options ({ on, sig, light, now: its paints baked at once, not a few a frame }): root's loose meshes looked for at once when sig changes, and dropped when an edit takes one away
-export function drawVehicle(ctx, ac, camera, hangar = null) {
-  const V = S0(ctx), g = ctx.gfx, F = ctx.flight;
-  let b = V.built;
-  if (b && (b.root !== ac?.root || b.built !== (ac.built || null) || b.mode !== VEH.mode || b.lean0 !== LEAN.on || b.stale)) { drop(ctx, b); V.built = b = null; }
-  if (!b && ac?.root && (ac.built?.batch || hangar)) { b = V.built = build(ctx, ac, hangar); b.sig = b; /* (a new build looks for its loose meshes at once) */ }
-  if (!b) return;
-  const root = ac.root, on = ctx.on && shown(root) && (!hangar || hangar.on !== false), camMask = camera?.layers?.mask ?? 1;
-  if (b.leanQ?.length) leanStep(ctx, b);
-  const built = ac.built, H = built?.hurt; if (b.hurt.size || H?.size) hurtItems(ctx, b, H); b.m16 ||= m16For(b);
-  // the part table: written in compiled code (craftV.js), sent when it changed
-  const C = built?.craft; if (C && b.craft !== C) { b.craft = C; b.fresh = true; }
-  const send = b.fresh || C?.changed; b.fresh = false; if (C) b.table = C.table(); if (send) { g.textureData(b.tableId, b.table, { width: b.tw, height: b.th }); V.uploads++; V.bytes += b.table.byteLength; }
-  // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
-  root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); const rm = (built ? built.root : root).matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
-  const ds = b.dl ||= [], vis = b.vl ||= []; ds.length = vis.length = 0; let k = 0;
-  const RM = F32(rm.elements), look = !!hangar || (V.frames & 7) === 0; /* (RM: once, as the record has it: a copy from a plain array for each drawable was half of this function) */
-  for (const it of b.hurt.size ? [...b.items, ...[...b.hurt.values()].flatMap((h) => h.items)] : b.items) {
-    const bv = on && (it.batch.mask & camMask) !== 0;
-    /* (#642 vehicle lean adopt: the lean drawing, or today's; #642 vehicles rest: past Mach 1 the heat glow's own pass over it) */
-    const L = it.lean, leanOn = !!L, hot = !!L?.heatD && L.heat.value > 150;
-    if (L && look && !asBaked(L.snap, it.batch.material, L.kind)) b.stale = true; /* (a colour or finish the bake took changed: made again next frame) */
-    it.ds.forEach((d, j) => {
-      const own = it.ds.length > 1, r = it.ranges[j], row = it.base + r?.id, q = ((row % PER_ROW) * REC + Math.floor(row / PER_ROW) * b.tw) * 4; /* (a part drawn by itself: from its row) */
-      if (own) { P.fromArray(b.table, q); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
-      else b.m16.set(RM, k * 16);
-      ds.push(d); vis.push(bv && !leanOn && (!own || b.table[q + 15] !== 0)); k++;
-    });
-    if (L) for (const p of L.ds) { b.m16.set(RM, k * 16); ds.push(p.d); vis.push(bv && leanOn && p.n > 0); k++; }
-    if (L?.heatD) { b.m16.set(RM, k * 16); ds.push(L.heatD.d); vis.push(bv && hot && L.heatD.n > 0); k++; if (hot) heatParams(ctx, L.heatD.I); }
-    if (it.fallD) { b.m16.set(RM, k * 16); ds.push(it.fallD.d); vis.push(bv && leanOn && it.fallD.n > 0); k++; }
-    if (it.I) { frameParams(ctx, it.I); texWatch(ctx, it.I); if (it.batch.fold) { const P = it.batch.fold.plane; put(ctx, it.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); } }
-    if (L) { for (const x of L.Is) texWatch(ctx, x); leanFrame(ctx, L, it.batch.material); }
-  }
-  g.xformList(ds, b.m16.subarray(0, k * 16));
-  if (!b.seen || b.seen.length !== vis.length || b.seen.some((v, i) => v !== vis[i])) { g.visibility(ds, vis); b.seen = vis.slice(); }
-  /* (VEH_LOD: the chase view's index while its error is under a fraction of a pixel) */
-  if (!hangar) { const want = lodWanted(camera, _rp.setFromMatrixPosition(rm), b.lod);
-    if (want !== b.lod) { b.lod = want; for (const it of b.items) if (it.lodN && it.ds.length <= 1) { it.lod = want; if (it.ds.length) g.drawRange(it.ds[0], want ? it.fullN : 0, want ? it.lodN : it.fullN);
-      for (const p of [...(it.lean ? it.lean.ds : []), ...(it.lean?.heatD ? [it.lean.heatD] : []), ...(it.fallD ? [it.fallD] : [])]) { const r = want && p.lod ? p.lod : p.full; p.n = r[1]; if (r[1]) g.drawRange(p.d, r[0], r[1]); } } } }
-  // the root's loose meshes: each draws itself (its own pose and visibility)
-  if ((V.frames & 7) === 0 || (hangar && b.sig !== hangar.sig)) {
-    const lm = hangar ? hangarLivMax(b, root, hangar.sig) : undefined; if (hangar) b.sig = hangar.sig;
-    root.traverse((o) => {
-      /* (not the crew, a layer of their own, nor three ShaderMaterials: the landing-light beams, night only) */
-      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || b.solo.has(o) || o.layers.mask === 0) return;
-      if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || o.geometry.index?.count === 0 || inCrew(o, root)) return; /* (an empty index: the core refuses an empty mesh) */
-      b.solo.set(o, solo(ctx, b, o, lm));
-    });
-  }
-  for (const [o, s] of b.solo) {
-    if ((hangar || (V.frames & 7) === 0) && !under(o, root)) { dropSolo(ctx, b, o, s); continue; } /* (taken away since) */
-    if (o.material !== s.mat || o.geometry !== s.geo || (s.lean && (attrVers(s.geo) !== s.vers || !asBaked(s.lean.snap, o.material, s.lean.kind)))) { dropSolo(ctx, b, o, s); b.solo.set(o, solo(ctx, b, o, hangar ? b.lm : undefined)); } /* (a lean record: its geometry or a colour it baked changed) */
-    const sv = b.solo.get(o), v = on && shown(o) && (o.layers.mask & camMask) !== 0;
-    for (const d of soloDs(sv)) g.xformList([d], F32(o.matrixWorld.elements));
-    if (v !== sv.vis) { sv.vis = v; const dl = soloDs(sv); g.visibility(dl, dl.map((d) => v && !(sv.lean && sv.lean.ds.some((p) => p.d === d && !p.n)))); }
-    if (sv.I) frameParams(ctx, sv.I);
-    if (sv.lean) leanFrame(ctx, sv.lean, o.material);
-    if (sv.I && !sv.lean) liveSolo(ctx, sv); if (sv.I) texWatch(ctx, sv.I); if (sv.lean) for (const x of sv.lean.Is) texWatch(ctx, x);
-  }
-  // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
-  const rs = rendererStub(), sc = ctx.scene;
-  for (const it of b.items) { const m = it.batch.material; if (m.onBeforeRender !== THREE.Material.prototype.onBeforeRender) m.onBeforeRender(rs, sc, camera, it.batch.geometry, it.batch, null); }
-  if (b.lamps) {
-    const Lp = b.lamps, pts = Lp.pts, A = pts.geometry.attributes;
-    if (pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rs, sc, camera, pts.geometry, pts.material, null);
-    if (A.on.version !== Lp.ver) { for (let i = 0; i < A.on.count; i++) Lp.col[i * 4 + 3] = A.on.getX(i); g.meshData(Lp.mesh, 1, Lp.col); Lp.ver = A.on.version; }
-    const U = pts.material.uniforms;
-    put(ctx, Lp, 'lampU', 'float4', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); put(ctx, Lp, 'lampF', 'float4', [U.fogK.value, 0, 0, 0]);
-    g.xformList([Lp.d], F32(pts.matrixWorld.elements)); g.visibility([Lp.d], on && shown(pts) && (pts.layers.mask & camMask) !== 0);
-  }
-}
-const under = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
-function dropSolo(ctx, b, o, s) {
-  const g = ctx.gfx, own = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
-  for (const d of soloDs(s)) { g.destroyDrawable(d); rm(own.drawable, d); } dropOwn(ctx, s.I, s.mesh, s.lean); b.solo.delete(o);
-}
-// the hangar's livery bucket for meshes drawn by themselves: its batches' (one program per vehicle: liveryMax), else the
-// most layers of any loose mesh's livery
-function hangarLivMax(b, root, sig) {
-  if (b.lm !== undefined && b.lmSig === sig) return b.lm; b.lmSig = sig; /* (harvest runs each material's hook chain: once per set of meshes) */
-  if (b.items.length) return (b.lm = liveryMax(b.items.map((it) => it.batch.material)));
-  const ms = []; root.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && o.material?.isMeshStandardMaterial) ms.push(o.material); });
-  return (b.lm = liveryMax([...new Set(ms)]));
-}
-
-registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.flight) throw new Error('no flight'); await setup(ctx, true, true, FINE_TIERS.includes(ctx.flight.world?.qName)); },
-  update(ctx, { camera }) { const t0 = performance.now(), V = S0(ctx); drawVehicle(ctx, ctx.flight?.ac, camera); V.ms += performance.now() - t0; V.frames++; },
-  dispose(ctx) { const V = S0(ctx); if (V?.built) { /* (everything it made went through ctx: destroyed for it, users first) */ V.built = null; } },
-});
-
-/* the lean records among a build's meshes drawn by themselves (the hangar's way): their counts */
-function leanSoloStats(b) {
-  const S = { meshes: 0, lean: 0, verts: 0, tris: 0, srcTris: 0, edgeArea: 0, plainArea: 0, fallbackTris: 0, bytes: 0, kinds: {} };
-  for (const s of b.solo.values()) { S.meshes++; const L = s.lean; if (!L) continue; S.lean++; S.verts += L.n; S.tris += L.stats.tris; S.srcTris += L.stats.srcTris; S.edgeArea += L.stats.edgeArea; S.plainArea += L.stats.plainArea; S.fallbackTris += L.stats.fallbackTris; S.trimTris = (S.trimTris || 0) + L.stats.trimTris; S.bytes += L.bytes;
-    for (const p of L.ds) S.kinds[p.I.kind] = (S.kinds[p.I.kind] || 0) + 1; }
-  S.edgeShare = S.edgeArea / Math.max(1e-9, S.edgeArea + S.plainArea); return S;
-}
-// what the layer holds and costs (tools, the measurements in notes/vehicle.md)
-export const vehicleStats = (layers) => {
-  const L = layers?.live?.get(ID), V = L?.ctx.veh, b = V?.built; if (!V) return null;
-  return { mode: b?.mode, msPerFrame: V.frames ? V.ms / V.frames : 0, frames: V.frames, uploads: V.uploads, bytesPerFrame: V.frames ? V.bytes / V.frames : 0, builds: V.builds,
-    batches: b?.items.length, drawables: b ? b.items.reduce((s, it) => s + it.ds.length + (it.lean ? it.lean.ds.length : 0) + (it.fallD ? 1 : 0), 0) + [...b.solo.values()].reduce((s, sv) => s + soloDs(sv).length, 0) : 0, parts: b?.rows, verts: b?.verts, tris: b?.tris, solo: b?.solo.size,
-    oldBytes: b?.oldBytes || 0, wholeOldBytes: b?.wholeOldBytes || 0,
-    lean: b?.lean ? { ...b.lean, on: b.lean0, edgeShare: b.lean.edgeArea / Math.max(1e-9, b.lean.edgeArea + b.lean.plainArea) } : null, leanSolo: b ? leanSoloStats(b) : null, leanMs: V.leanMs || 0, leanBake: { ...leanStats },
-    live: { ...V.live }, programs: b?.items.map((it) => (it.lean ? it.lean.ds.map((p) => p.I.kind + ':' + p.n / 3).join(',') + (it.fallD ? ',fallback:' + it.fallD.n / 3 : '') : MAT_OUTPUT[pickMat(it.batch.material, b.mode, b.livMax)])), harvested: b?.items.map((it) => Object.entries(harvest(it.batch.material).f).filter(([, v]) => v).map(([k]) => k).join('+') + (it.batch.material.transparent ? ' (blend)' : '')) };
-};

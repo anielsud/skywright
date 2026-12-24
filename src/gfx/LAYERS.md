@@ -213,8 +213,8 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   declared output). `needs` names facts of the flight, known when its layers are made (`layers.js` `warmFacts`: time
   of day and weather are fixed per World, the vehicle is built): the world's (`city`, `rock` bands, `reef`, `shore`,
   `falls`, `streams`, `rockveg`, `crowd`, `lamps` / `unlit` (the street lamps), `lights` (the night lights), `navnight`, `cover`, `rain`, `snow`) and the ones a layer
-  module adds with `registerFacts((globals, add) => ...)`: vehicle.js `air`, `hud`, `streaks`, `boatfx`, `beams`,
-  `spot` and `veh:<output>` (what the vehicle's own materials are drawn with, by makeInstance's choice), people.js
+  module adds with `registerFacts((globals, add) => ...)`: vehicleShow.js `air`, `hud`, `streaks`, `boatfx`, `beams`,
+  `spot` and `veh:<output>` (what the vehicle's own materials are drawn with, by show.h's choice), people.js
   `crew:<output>` (the pilot's outfit). A fact nobody states holds, so a mistyped need warms rather than skips. Decide
   a need from the code that picks the output, never from what one session drew; the session in the PR that adds a
   need must show the ledger at 0 on every map it changes. The hangar and the tunnel show any design: no vehicle needs
@@ -346,9 +346,8 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`layout.md`](layers/notes/layout.md): `world.layout.group` (P3): a build side that streams and merges by itself (the
   sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker, two
   programs per mesh picked per triangle on the build side (a dormant texel branch costs on the Adreno 619).
-- [`vehicle.md`](layers/notes/vehicle.md): `F.ac.root` (P6, P6b): a batch per material with a part table, materials
-  read from three's own hook chain, draw-time hooks called from `update`, clipped parts, live cockpit panels and screens,
-  pinning a vehicle's clocks for a comparison.
+- [`vehicle.md`](layers/notes/vehicle.md): `F.ac.root` and every other vehicle built in the works: drawn by them (`kern/build/show.h`), and why its
+  programs, levels and livery rules are what they are.
 
 - [`traffic-airports.md`](layers/notes/traffic-airports.md): `traffic.cars`, `traffic.signals`, `airport.ground`,
   `airport.lights`, `world.papi`, `world.rabbit` (P8): a BatchedMesh as one instanced drawable per geometry, moving

@@ -20,7 +20,7 @@ struct Live { i32 panel, from, node[3]; Moves* m; }; // (a live panel aboard, of
 struct PinR { double p[3], t; i32 how, node, a, b; }; struct LinkR { i32 a, b, node, coil; double r, len, L0, R, l0; }; struct AxleR { i32 node, a, b, pad; double up[3]; }; struct SitR { i32 node, part, seat, bars, from, pad; }; /* (seats.h; bars: whose grips a rider holds) */ struct DoorR { i32 part, node[2], well; double axis[2][3], sign[2]; }; // (rig.h)
 enum { A_POINT, A_NORMAL, A_UV, A_UV1, A_COLOUR, A_METAL, A_RELIEF, A_MASK, A_LIGHT, A_SUN, A_LAMP, A_LISTS }; /* (drawn.h: a lot's lists; floats, but how a cabin's light gets there: u16, i8, u16) */
 struct Lot { i32 paint, per, fold, first, n, nv, ni, w; void *a[A_LISTS], *ix; }; struct Row { i32 node, flip, near, part; }; struct Run { i32 row, vs, vc, is, ic, paint, part; }; struct Solo { i32 node, what, part, live; };
-struct Hurt { i32 part, scorched; List<Lot> G; List<Run> E; List<i32> was; }; // (a part knocked about: what it's drawn from now, its own; was: its nodes and the shapes they had)
+struct Hurt { i32 part, scorched, ver, pad; List<Lot> G; List<Run> E; List<i32> was; }; // (a part knocked about: what it's drawn from now, its own; was: its nodes and the shapes they had)
 struct Vehicle { List<Hurt> H; List<Lot> G; List<Row> W; List<Run> E; List<Solo> O; double radius; List<double> R; /* (rivets: [part, point, normal]) */ List<Nod> N; List<Shp> S; List<Prt> P; List<Live> L; List<PinR> K; List<LinkR> J; List<AxleR> X; List<DoorR> D; List<SitR> Q; List<double> C, T; /* (T: what the fitting said it did, fit.h Told: which way each gear leg and exhaust went) */ i32 rod, square, livery, pad; };
 static void turnedBy(const double* p, const double* q, const double* s, double* o) { // (three's Matrix4.compose)
   const double x = q[0], y = q[1], z = q[2], w = q[3], x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
@@ -61,6 +61,7 @@ EX(vehiclePart) int vehiclePart(Vehicle* V, int word, int detail, int colour, co
 #include "build/motion.h"
 #include "build/solid.h"
 #include "build/views.h"
+#include "build/show.h"
 EX(vehicleCount) int vehicleCount(const Vehicle* V, int what) { return what ? V->N.n : V->P.n; }
 EX(vehicleSee) const void* vehicleSee(Vehicle* V, int what, i32* n) { switch (what) { case 0: *n = V->N.n; return V->N.p; case 1: *n = V->S.n; return V->S.p; case 3: *n = V->G.n; return V->G.p; case 4: *n = V->W.n; return V->W.p; case 5: *n = V->E.n; return V->E.p; case 6: *n = V->O.n; return V->O.p; case 7: *n = V->T.n; return V->T.p; default: *n = V->P.n; return V->P.p; } }
 EX(vehicleSizes) int vehicleSizes(int what) { return what == 0 ? sizeof(Nod) : what == 1 ? sizeof(Shp) : what == 3 ? sizeof(Lot) : what == 4 ? sizeof(Row) : what == 5 ? sizeof(Run) : what == 6 ? sizeof(Solo) : what == 7 ? sizeof(double) : sizeof(Prt); }

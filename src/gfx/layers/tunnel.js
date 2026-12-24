@@ -15,7 +15,7 @@
 //                     hangar_low_blend, the self-lit lamps, screens, LEDs, needles and sign hangar_low unlit, the arrows
 //                     hangar_flat_low over everything (their colours pre-compensated for its tone mapping: three draws
 //                     them toneMapped false). Posed by matrixWorld when it changes (the fan, the needles, the arrows)
-//     tunnel.model    the vehicle: the flight's vehicle layer (vehicle.js drawVehicle) on its meshes, each by itself (the
+//     tunnel.model    the vehicle: drawn as in flight (vehicleShow.js) on its meshes, each by itself (the
 //                     tunnel's Aircraft is not batched, in Classic either)
 //     tunnel-flow     the smoke: one ribbon mesh (tunnel_flow_low: widened, tumbled and coloured in the vertex stage, the
 //                     puffs per pixel), the lines a retrace rewrote sent as byte ranges of their buffers; the shock cones
@@ -26,7 +26,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { whiteOf, indexOf, boxOf } from './traffic.js';
-import { setup as vehSetup, drawVehicle } from './vehicle.js';
+import { PICTURE, Shown, vehicleMats } from './vehicleShow.js';
 import { envLayout } from './hangar.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
@@ -178,13 +178,9 @@ registerLayer({
 // ---------------- tunnel.model: the vehicle on the sting ----------------
 registerLayer({
   id: MODEL, views: ['tunnel'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.tunnel?.ac) throw new Error('no tunnel'); await vehSetup(ctx, true, false); ctx.opt = { on: true, sig: ctx.tunnel.ac }; },
-  update(ctx, { camera }) {
-    const t0 = performance.now(), V = ctx.veh, ac = ctx.tunnel.ac;
-    if (ctx.acRef?.built !== ac.built) ctx.acRef = { root: ac.root, built: ac.built };
-    drawVehicle(ctx, ctx.acRef, camera, ctx.opt); /* (unbatched: every mesh by itself, as the hangar's while it is unbatched) */
-    V.ms += performance.now() - t0; V.frames++;
-  },
+  async create(ctx) { if (!ctx.tunnel?.ac) throw new Error('no tunnel'); ctx.veh = new Shown(ctx, await vehicleMats(ctx), { room: PICTURE }); },
+  update(ctx, { camera }) { const B = ctx.tunnel.ac.built; ctx.veh.is(B?.V ? B : null, () => ({ built: B })); ctx.veh.frame(ctx.on, camera); },
+  dispose(ctx) { ctx.veh?.end(); },
 });
 
 // ---------------- tunnel-flow: the smoke and the shock cones ----------------
@@ -256,6 +252,6 @@ export function tunnelStats(layers) {
   return {
     set: set && { drawables: set.items?.length || 0, tris: (set.items || []).reduce((s, it) => s + it.tris, 0) },
     flow: fl && { ribbon: !!fl.ribbon, bytesPerFrame: fl.ribbon && fl.sent.frames ? fl.ribbon.bytes / fl.sent.frames : 0 },
-    vehicle: veh && { builds: veh.builds, solo: veh.built?.solo.size, msPerFrame: veh.frames ? veh.ms / veh.frames : 0 },
+    vehicle: veh?.stats,
   };
 }

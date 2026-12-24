@@ -8,11 +8,12 @@ import * as THREE from 'three';
 import { WASM } from '../vendor/kern/works.js';
 import { KMOD } from './kernMod.js';
 import { guest } from './lentK.js';
+import { IDS } from './penIds.js';
 
 const BIG = 24 << 20, SPARE = 4 << 20; let E0 = null, look = 0, starts = 0;
 function start() {
-  const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, {}); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
-  E.turn = 0; for (const k of ['areset', 'atrim', 'paintJob']) { const f = E[k]; E[k] = () => { E.turn++; return f(); }; }
+  const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, { ids: IDS.take }); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
+  E.turn = 0; for (const k of ['areset', 'atrim', 'paintJob', 'penBegin', 'penPark', 'penDrop']) { const f = E[k]; E[k] = (...a) => { E.turn++; return f(...a); }; }
   if (works.shaken) E.paintsMixed((++starts * 0x9e3779b1) | 1);
   if (works.shaken) for (const k in E) if (typeof E[k] === 'function') { const f = E[k]; E[k] = (...a) => { const r = f(...a); E.memory.grow(0); return r; }; } return E; // (turn: whose job the room is in now: simplifyK.js keeps its own between calls)
 }
