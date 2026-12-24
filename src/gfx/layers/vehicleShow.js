@@ -58,9 +58,11 @@ export class Pictures {
   again(t) {
     const e = this.of.get(t); if (!e || e.ver === t.version) return; e.ver = t.version; const g = this.ctx.gfx, im = t.image, W = im.width, H = im.height, d = im.data; if (d) { g.textureData(e.id, d instanceof Float32Array ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), { width: W, height: H }); return; }
     const R = t.userData.rects; for (const [x, y, w, h] of R?.length ? R.splice(0) : [[0, 0, W, H]]) { if (!x && !y && w === W && h === H) { g.uploadImage(e.id, im); continue; } if (scr.width !== w || scr.height !== h) { scr.width = w; scr.height = h; } else scrG.clearRect(0, 0, w, h); /* (a canvas of just that part: some browsers take part of one wrongly) */
-      scrG.drawImage(im, x, y, w, h, 0, 0, w, h); g.uploadImage(e.id, scr, { x, y, width: w, height: h }); } if (mipped(t)) g.generateMipmaps(e.id);
+      scrG.drawImage(im, x, y, w, h, 0, 0, w, h); g.uploadImage(e.id, scr, { x, y, width: w, height: h }); } if (mipped(t) && (W > 1 || H > 1)) g.generateMipmaps(e.id);
   }
   leave(t) { const e = this.of.get(t); if (e) e.uses--; }
+  // how picture t is worn (kern/build/coats.h picture): its texture (a dark one till it has come), how it's read, whether its rows are the other way up, whether it changes nothing, where it lies
+  worn(t) { const in_ = there(t); return [in_ ? this.take(t) : this.dark, in_ ? samplerOf(t) : NEAREST, t && flipped(t) ? 1 : 0, t?.userData.neutral ? 1 : 0, Float64Array.from(t ? layOf(t) : [1, 0, 0, 0, 1, 0, 0, 0, 1])]; }
   // those nothing wears now, gone
   sweep() { const own = this.ctx.own.texture; for (const [t, e] of this.of) if (e.uses <= 0) { this.of.delete(t); this.ctx.gfx.destroyTexture(e.id); const k = own.indexOf(e.id); if (k >= 0) own.splice(k, 1); } }
 }

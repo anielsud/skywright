@@ -15,8 +15,7 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held } from './traffic.js';
-import { bldInstance, bldMesh, bldParams, bldFrame } from './airportArea.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held, bldInstance, bldMesh, bldParams, bldFrame } from './threeKit.js';
 import { WINDOW_RECTS } from '../../buildings.js';
 import { pieceGeo } from '../../destruction.js';
 import { shown } from '../../place.js';

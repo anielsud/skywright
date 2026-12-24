@@ -19,7 +19,7 @@
 // tools/test/parity_layers/road_structures.py); the rail line (no place has one today).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { lampParams } from './traffic.js';
+import { lampParams } from './threeKit.js';
 import { pieces, CULL2 } from './pieces.js';
 import { STRUCT_PIECE } from '../../roadJobs.js';
 import { floatsOf } from '../../threeFast.js';

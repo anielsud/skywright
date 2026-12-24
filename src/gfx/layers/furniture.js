@@ -5,7 +5,7 @@
 // Per frame: a kind's records only after a gather wrote them again; else visibility.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held } from './traffic.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held } from './threeKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): the one output, where crowd.js makes furniture */
 export const OUTPUTS = {
   'world.crowd.furn': [{ output: 'inst_std_low', needs: ['crowd'], tiers: ['high', 'ultra'] }],

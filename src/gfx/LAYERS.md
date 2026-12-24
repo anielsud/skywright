@@ -352,11 +352,11 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - [`traffic-airports.md`](layers/notes/traffic-airports.md): `traffic.cars`, `traffic.signals`, `airport.ground`,
   `airport.lights`, `world.papi`, `world.rabbit` (P8): a BatchedMesh as one instanced drawable per geometry, moving
-  things pinned for a shot, unnamed Classic owners named by the parity prep, textures painted with `Math.random`.
+  things pinned for a shot, unnamed Classic owners named by the parity prep, textures painted with `Math.random`. Drawn by C++ (`kern/things.h`).
 - [`airport-area.md`](layers/notes/airport-area.md): `world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`,
   `world.airfield.signs`, `airport.nameBoard`, `airport.fence`, `traffic.birds`, `traffic.boats`,
-  `traffic.pattern`, `traffic.heli` (P8b): FarLOD switches made in `update`, static batches with a part table written
-  once, visibility after `Layers.show`.
+  `traffic.pattern`, `traffic.heli` (P8b), drawn by C++ (`kern/things.h`, `src/thingsK.js`): how a layer says what it is made of, paint baked
+  by the vehicles' code, what is drawn from a World's module let go before the module.
 
 - [`road-structures.md`](layers/notes/road-structures.md): `world.roadGroup.structures`, `world.towns.bridges`,
   `world.layout.structures` (P3, road structures): a streamed build side's pieces uploaded once, draw distances by the

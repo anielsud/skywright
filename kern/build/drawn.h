@@ -19,7 +19,6 @@ static Coat shared(Coat c, i32 per) { c.base = 0; if (per && per != PER_MASK) fo
 static void lotsGone(List<Lot>& G) { for (int i = 0; i < G.n; i++) { Lot& g = G.p[i]; for (int k = 0; k < A_LISTS; k++) if (g.a[k]) hfree(g.a[k]); if (g.ix) hfree(g.ix); } G.n = 0; }
 static void undrawn(Vehicle& V) { lotsGone(V.G); V.W.n = V.E.n = V.O.n = 0; }
 static void hurtEnd(Vehicle& V) { for (int i = 0; i < V.H.n; i++) { Hurt& h = V.H.p[i]; lotsGone(h.G); h.G.end(); h.E.end(); h.was.end(); } V.H.end(); }
-static const double* LINEAR = 0; // (an sRGB byte's light, as the renderer decodes it)
 struct Item { i32 node, row, lot, paint, two, nv, rank; painting::Dyed* dye; };
 // what moves on its own (kern/craft.h's drives and links) and what the page draws by itself
 static void marked(const Vehicle& V, u8* moves, u8* solo) {
@@ -90,7 +89,6 @@ static void drawn(Vehicle& V, double err, bool fittings, int only = -1, bool bur
     k.base = coat(L[0]->paint).base; const int p = paintFrom(L[0]->paint); C.p[p] = k; C.p[p].told = 1; o.paint = paintSettled(p); lotMade(V, o, L, m, lit && litBy(k), err); for (int i = 0; i < m; i++) if (L[i]->dye) { hfree(L[i]->dye->col); hfree(L[i]->dye->rm); } }
 }
 }
-EX(linearGiven) void linearGiven(const double* d) { build::LINEAR = (const double*)build::kept(d, 256 * 8); }
 EX(vehicleDrawn) void vehicleDrawn(build::Vehicle* V, double err, int fittings, int lump) { build::drawn(*V, err, fittings, -1, false, lump); }
 namespace build {
 static Hurt& hurtOf(Vehicle& V, int part) { for (int i = 0; i < V.H.n; i++) if (V.H.p[i].part == part) return V.H.p[i]; Hurt& h = V.H.add(); memset(&h, 0, sizeof h); h.part = part; return h; }

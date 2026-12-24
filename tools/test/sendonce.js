@@ -1,11 +1,11 @@
-// Node suite: what the draw side sends only when it changed is sent when it did: a standard material's parameters (layers/traffic.js stdParams), a lamp's and a building's, the sea's numbers (layers/water.js), and what a layer shows (shown.js): nothing sent twice, each thing
+// Node suite: what the draw side sends only when it changed is sent when it did: a standard material's parameters (layers/threeKit.js stdParams), a lamp's and a building's, the sea's numbers (layers/water.js), and what a layer shows (shown.js): nothing sent twice, each thing
 // read sent when it changes.
-export const nodeSuite = { files: ['src/gfx/layers/traffic.js', 'src/layout/runtime.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/water.js', 'src/gfx/layers/shown.js', 'src/airK.js', 'kern/record.h', 'tools/test/sendonce.js'], headless: true };
+export const nodeSuite = { files: ['src/layout/runtime.js', 'src/gfx/layers/threeKit.js', 'src/gfx/layers/water.js', 'src/gfx/layers/shown.js', 'src/airK.js', 'kern/record.h', 'tools/test/sendonce.js'], headless: true };
 export const cases = () => [{ id: 'materials', cost: 1 }, { id: 'water', cost: 1 }, { id: 'layers', cost: 1 }];
 export async function runCase(c) {
   const THREE = await import('three'), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
   if (c.id === 'materials') {
-    const { stdParams } = await import('../../src/gfx/layers/traffic.js'); let sends = 0; const gfx = { setState() { sends++; }, setTexture() { sends++; } }, sent = new Map(), was = new Map(); let ready = true;
+    const { stdParams } = await import('../../src/gfx/layers/threeKit.js'); let sends = 0; const gfx = { setState() { sends++; }, setTexture() { sends++; } }, sent = new Map(), was = new Map(); let ready = true;
     const kit = { gfx, sentOf: () => sent, bind(mi, name, t) { if (!ready) return false; const k = t.id + ':' + t.version; if (sent.get(name) !== k) { sent.set(name, k); sends++; } return true; }, set(mi, L) { for (const [k, v] of L) { const s = v.join(); if (was.get(k) !== s) { was.set(k, s); sends++; } } } };
     const tex = () => { const t = new THREE.Texture(); t.image = { width: 1, height: 1 }; return t; }, m = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex(), roughnessMap: tex(), emissiveMap: tex(), emissive: 0x111111 }), ask = (o) => { sends = 0; stdParams(kit, 1, m, 9, o); return sends; };
     ready = false; ask(); ready = true; ok('a picture still on its way is asked for again', ask() > 0); ok('nothing changed: nothing sent', ask() === 0);
@@ -28,7 +28,7 @@ export async function runCase(c) {
   }
   /* (each number read is changed in turn: sent, once; a frame after which nothing changed sends nothing) */
   if (c.id === 'layers') {
-    const { lampParams } = await import('../../src/gfx/layers/traffic.js'), { bldParams } = await import('../../src/gfx/layers/airportArea.js'), { BLD_U } = await import('../../src/buildings.js'), { Shown } = await import('../../src/gfx/layers/shown.js');
+    const { lampParams, bldParams } = await import('../../src/gfx/layers/threeKit.js'), { BLD_U } = await import('../../src/buildings.js'), { Shown } = await import('../../src/gfx/layers/shown.js');
     let sends = 0, ready = true; const sent = new Map(), was = new Map(), kit = { sentOf: () => sent, bind(mi, name, t) { if (!ready) return false; const k = t.id + ':' + t.version; if (was.get(name) !== k) { was.set(name, k); sends++; } return true; }, set(mi, L) { for (const [k, v] of L) { const q = v.join(); if (was.get(k) !== q) { was.set(k, q); sends++; } } } };
     const every = (what, each, ask) => { ask(); const idle = ask(), miss = []; for (const [k, f] of Object.entries(each)) { f(); const a = ask(), z = ask(); if (!a || z) miss.push(`${k} ${a} ${z}`); } ok(`${what}: nothing changed, nothing sent; each of ${Object.keys(each).length} changes sent, once`, !idle && !miss.length, `${idle} idle; ${miss.join(', ')}`); };
     const lamp = new THREE.PointsMaterial({ size: 4, color: 0x808080 }), extra = { dim: false }; every('lamps', { size: () => { lamp.size = 5; }, near: () => { lamp.sizeAttenuation = false; }, opacity: () => { lamp.opacity = 0.3; }, fog: () => { lamp.fog = false; }, colour: () => { lamp.color.g = 0.1; }, dim: () => { extra.dim = true; } }, () => { sends = 0; lampParams(kit, 1, lamp, extra); return sends; });

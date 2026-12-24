@@ -722,8 +722,8 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   `first … first+count-1` (a contiguous run: at most three sub-rectangle uploads). `INSTANCES_COUNT` sets the
   instances drawn (0 = no draw call; since #642 vertex cost the drawable is also out of the scene while it has none, as a hidden
   one, `INSTANCES_CREATE` with count 0 likewise) without recreating anything. A drawable with an instanced material
-  and no set at all is drawn once, from the blank record: give it its set at once, count 0 (`src/gfx/layers/traffic.js
-  Inst`: every car model never in view was drawn so, 143 draws and 205k degenerate triangles a frame at street level). `INSTANCES_DESTROY` returns the drawable to
+  and no set at all is drawn once, from the blank record: give it its set at once, count 0 (`src/gfx/layers/threeKit.js
+  Inst`, `kern/pen.h Many`: every car model never in view was drawn so, 143 draws and 205k degenerate triangles a frame at street level). `INSTANCES_DESTROY` returns the drawable to
   one copy with the mesh's bounds; `DRAWABLE_DESTROY` is refused while it has instances. The material instance a
   set leaves (destroyed, or moved by `DRAWABLE_SET_MI`) gets a core-owned blank texel in that sampler, never the
   destroyed table: Filament resolves every sampler of an instance it draws with, and a freed texture there is a

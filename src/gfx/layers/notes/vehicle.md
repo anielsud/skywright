@@ -182,12 +182,11 @@ The rest are the reasons for those rules, measured as they were chosen (names of
     glow added, shown only while `uHeatC > 150`), and a break-up piece draws its part's runs in the lean lists
     (`leanPiece`: the bake's runs per range), its fallback triangles from their mesh. `LEAN.on = false` (the diagnostics'
     'A / B vehicle today's programs') still rebuilds the vehicle on today's programs alone (a rebuild: cheap to keep).
-  - **Other layers' vehicles** (#642 vehicles rest, `leanOther`): the parked planes (airportArea.js parkedBuild: each
-    plane a cull piece, drawn full (`PARKED_LV` err 0: simplified, a wheel cover's dark lining came through its paint, even at 1 cm); past 800 m the stand-ins as before; no subdivision of their edge triangles (a merged skin grew ten-fold under
-    it), their many-layer triangles fallback), the windsock's pole and the
-    sites' vehicle meshes (the marina's moored boats, the rocket: vehItem), the traffic's boats (one level chosen per
-    frame by the nearest boat), the pattern plane, the helicopter and the balloons (each mesh its level by its distance:
-    `TRAFFIC_LV`). Their paint is baked once at build; they never repaint.
+  - **Other layers' vehicles** (#642 vehicles rest): the parked planes, the windsock's pole, the traffic's boats, the pattern plane and the
+    helicopter are painted by the same C++ as the player's (`kern/build/coats.h`; `kern/things.h`, [`airport-area.md`](airport-area.md)). The sites' vehicle meshes
+    (the marina's moored boats, the rocket) still go by `leanOther` (`threeKit.js` vehItem). Their paint is baked once; they
+    never repaint. A parked plane is a cull piece, drawn full (simplified, a wheel cover's dark lining came through its paint, even at 1 cm);
+    past 800 m the stand-ins. The boats and the two in the air are thinned with distance.
   - The chase view's level (#707) is classified on its own: each simplified triangle is plain or edge by its own corners,
     so a stripe crossing a merged triangle goes per pixel there too.
   - The hangar's batches bake after the build, a batch a frame (`leanStep`): an edit shows at once on today's programs and

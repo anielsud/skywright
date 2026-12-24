@@ -14,8 +14,7 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { bldInstance, bldParams, bldFrame } from './airportArea.js';
-import { pointsItem, pointsSync } from './airport.js';
+import { bldInstance, bldParams, bldFrame, pointsItem, pointsSync } from './threeKit.js';
 import { Shown } from './shown.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */

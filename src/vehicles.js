@@ -4,7 +4,7 @@
 // What moves them, and what they do to you and you to them, is compiled (kern/traffic.h, through trafficK.js): here is what
 // a place has of them, and their models. Each is drawn as its type's level of detail for its distance (lod0 near, with its
 // wheels apart, that spin; lod1 and lod2 farther, wheels merged in), many of a shape at once: the module writes where they
-// stand straight into what the renderer takes (gfx/layers/traffic.js). The models load in the background: until they
+// stand straight into what the renderer takes (kern/things.h). The models load in the background: until they
 // arrive the cars already drive (and sound), just unseen.
 import * as THREE from 'three';
 import { Place } from './place.js';

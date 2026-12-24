@@ -7,7 +7,7 @@
 // each drawable by its box (its instance bounds).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
-import { stdParams, whiteOf, Inst } from './traffic.js';
+import { stdParams, whiteOf, Inst } from './threeKit.js';
 import { STEP } from '../../stepClock.js';
 import { pictureOnce } from '../../pictures.js';
 import { Shown } from './shown.js';

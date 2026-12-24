@@ -29,13 +29,15 @@ struct Rig {
 struct Boat { double cx, cz, r, a, sp, x, y, z, yaw, roll, acc, mast; };
 struct Heli { V3 a, b; double t, land; };
 struct Movers {
-  i32 nB, nPuff, moved, pad; double water, near2; Boat B[BOATS]; Heli H; double lap, lapLen; double L[LAPS + 1][7]; Rig R[RIGS]; double puff[BOATS][4]; float T[BOATS][16]; Out sails; double info[9];
+  i32 nB, nPuff, moved, placed; double water; Boat B[BOATS]; Heli H; double lap, lapLen; double L[LAPS + 1][7]; Rig R[RIGS]; double puff[BOATS][4]; float T[BOATS][16]; Out sails;
 
-  // each boat's row of the parts table, and its sail
+  // each boat's row of the parts table, and its sail (placed: how often)
   void place() {
-    if (!moved) return; Street::open(sails); for (int i = 0; i < nB; i++) { const Boat& b = B[i]; const double c = fcos(b.yaw), s = fsin(b.yaw), k = fcos(b.roll), t = fsin(b.roll);
-      const M34 m = {{k * c, -t * c, s, b.x, t, k, 0, b.y, -k * s, t * s, c, b.z}}; columns(m, T[i]); if (b.mast != 0) { float f[12]; for (int j = 0; j < 12; j++) f[j] = (float)m.m[j]; Street::put(sails, f, 1, 1, 1); } }
+    if (!moved) return; moved = 0; placed++; Street::open(sails); for (int i = 0; i < nB; i++) { const Boat& b = B[i]; const double c = fcos(b.yaw), s = fsin(b.yaw), k = fcos(b.roll), t = fsin(b.roll);
+      const M34 m = {{k * c, -t * c, s, b.x, t, k, 0, b.y, -k * s, t * s, c, b.z}}; columns(m, T[i]); if (b.mast != 0) { float f[12]; for (int j = 0; j < 12; j++) f[j] = (float)m.m[j]; Street::put(sails, f, 1, 1, 1); } } Street::shut(sails);
   }
+  // how near the nearest is
+  double nearest(V3 p) const { double n = INF; for (int i = 0; i < nB; i++) { const V3 d = V3{B[i].x, B[i].y, B[i].z} - p; n = lo(n, dot(d, d)); } return sq(n); }
   void boats(double dt, double now, const V3* cam) {
     nPuff = 0; for (int i = 0; i < nB; i++) {
       Boat& b = B[i]; const bool far = cam && (b.x - cam->x) * (b.x - cam->x) + (b.z - cam->z) * (b.z - cam->z) > BOAT_FAR * BOAT_FAR; double t = dt; if (far) { b.acc += dt; if (b.acc < 0.25) continue; t = b.acc; } b.acc = 0; b.a += b.sp * t;
@@ -57,7 +59,7 @@ struct Movers {
   }
   static constexpr double TURN_ = 6.283185307179586;
 };
-EX(mvNew) Movers* mvNew(const Movers* was, double water) { Movers* M = (Movers*)halloc(sizeof(Movers)); if (was) memcpy(M, was, sizeof *M); else { memset(M, 0, sizeof *M); M->water = water; } M->sails = {}; M->sails.r = 0; M->moved = 1; return M; }
+EX(mvNew) Movers* mvNew(const Movers* was, double water) { Movers* M = (Movers*)halloc(sizeof(Movers)); if (was) memcpy(M, was, sizeof *M); else { memset(M, 0, sizeof *M); M->water = water; } M->sails = {}; M->sails.r = 0; M->moved = 1; M->placed++; return M; }
 EX(mvSize) int mvSize() { return sizeof(Movers); }
 EX(mvEnd) void mvEnd(Movers* M) { hfree(M->sails.R); hfree(M); }
 EX(mvBoat) void mvBoat(Movers* M, double x, double z, double r, double a, double sp, int mast) { if (M->nB == BOATS) return; M->B[M->nB++] = {x, z, r, a, sp, x, M->water, z, 0, 0, 0, (double)mast}; M->moved = 1; }
@@ -68,19 +70,17 @@ EX(mvLap) void mvLap(Movers* M, const double* at, double length) { memcpy(M->L, 
 EX(mvRig) void mvRig(Movers* M, int k, const double* d, const i32* n, int c, double dist) { Rig& R = M->R[k]; R.n = c < PIECES ? c : PIECES; R.dist = dist; for (int i = 0; i < R.n; i++) { Piece34& P = R.P[i]; memcpy(&P.A, d + i * 24, 96); memcpy(&P.B, d + i * 24 + 12, 96); P.axis = n[i * 3]; P.spin = n[i * 3 + 1]; P.when = n[i * 3 + 2]; } }
 // a frame: -> how many puffs of wake (mvAt 0: x, z and the way they go, 4 each)
 EX(mvStep) int mvStep(Movers* M, double dt, double now, int cam, double x, double y, double z) { const V3 c = {x, y, z}; M->boats(dt, now, cam ? &c : 0); M->heli(dt); M->plane(dt); return M->nPuff; }
-// a rig to draw, from the camera: -> 1 its far form
+// puffs, the boats, and for the tests what is drawn (things.h): the boats' rows, the sails (Out), the helicopter's and the plane's matrices; O: where the helicopter (0..2) and the plane (4..6) are, whether the helicopter's light is on (3)
+EX(mvPlace) void mvPlace(Movers* M) { M->place(); }
 EX(mvDraw) int mvDraw(Movers* M, int k, double x, double y, double z, double wide) { M->R[k].draw({x, y, z}, wide); return M->R[k].far; }
-// the boats to draw -> whether any moved since they were last; O[0]: how near the nearest is to the camera, squared
-EX(mvBoats) int mvBoats(Movers* M, double x, double y, double z) { M->place(); const int was = M->moved; M->moved = 0; if (was) Street::say(M->sails, M->info); double n = INF; for (int i = 0; i < M->nB; i++) { const V3 d = V3{M->B[i].x, M->B[i].y, M->B[i].z} - V3{x, y, z}; n = lo(n, dot(d, d)); } O[0] = n; return was; }
-// puffs, the boats' table, the sails (as traffic.h's shapes), the helicopter's and the plane's matrices, the boats; O: where the helicopter (0..2) and the plane (4..6) are, whether the helicopter's light is on (3)
-EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff; case 1: return (uptr)M->T; case 2: return (uptr)M->info; case 3: return (uptr)M->R[HELI].M; case 4: return (uptr)M->R[PLANE].M; case 5: return (uptr)M->B; } put(O, M->R[HELI].p); O[3] = M->H.land; put(O + 4, M->R[PLANE].p); return 0; }
+EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff; case 1: return (uptr)M->B; case 2: return (uptr)M->T; case 3: return (uptr)&M->sails; case 4: return (uptr)M->R[HELI].M; case 5: return (uptr)M->R[PLANE].M; } put(O, M->R[HELI].p); O[3] = M->H.land; put(O + 4, M->R[PLANE].p); return 0; }
 
 // ---- a city's traffic lights: a pole on a corner of each crossroads near the camera, over each way in an arm and a head of three lamps
 static const double GO = 18, AMBER = 3, ALL_RED = 2, CYCLE = 2 * (GO + AMBER + ALL_RED), LIGHTS_R = 450, REDEAL = 60;
 static const int LEGS = 8, POLES = 220;
 struct Cross { double x, z, off, px, py, pz; i32 placed, n; float yaw[LEGS]; u8 group[LEGS]; };
 struct Lights {
-  Cross* C; i32 n, nNear, dealt; double ax, az; i32 near[POLES]; u8 lit[POLES * LEGS]; Out o[4]; double info[36]; // (o: poles, arms, heads, lamps)
+  Cross* C; i32 n, nNear, dealt; double ax, az; i32 near[POLES]; u8 lit[POLES * LEGS]; Out o[4]; // (poles, arms, heads, lamps)
   void turned(Out& t, V3 p, double yaw) { const float c = (float)fcos(yaw), s = (float)fsin(yaw), m[12] = {c, 0, s, (float)p.x, 0, 1, 0, (float)p.y, -s, 0, c, (float)p.z}; Street::put(t, m, 1, 1, 1); }
   // the crossroads near the camera, nearest first -> how many of them, or -1: as they were
   int pick(double x, double z) {
@@ -96,7 +96,7 @@ struct Lights {
       for (int h = 0; h < c.n; h++) { const double y = c.yaw[h] + 3.141592653589793, s = fsin(y), q = fcos(y); turned(o[1], p, in); turned(o[2], p, y); for (int l = 0; l < 3; l++) turned(o[3], {p.x + s * 3, p.y + 4.75 - l * 0.33, p.z + q * 3}, y); } }
       dealt = any = 1; memset(lit, 255, sizeof lit); }
     int s = 0, ch = 0; for (int k = 0; k < nNear; k++) { const Cross& c = C[near[k]]; for (int h = 0; h < c.n; h++, s++) { const int v = stateOf(c, h, t); if (lit[s] != v) { lit[s] = (u8)v; light(o[3].R + s * 48, v); ch = 1; } } }
-    for (int k = 0; k < 4; k++) { if (any) Street::say(o[k], info + k * 9); if (any || (k == 3 && ch)) info[k * 9 + 2] = 1; } /* (till the page has sent them) */ return any || ch;
+    if (any) for (Out& q : o) Street::shut(q); else if (ch) o[3].ver++; return any || ch;
   }
 };
 EX(sgNew) Lights* sgNew(const double* d, int n) { Lights* L = (Lights*)halloc(sizeof(Lights)); memset(L, 0, sizeof *L); L->n = n; L->C = (Cross*)halloc(n * sizeof(Cross) + 16); memset(L->C, 0, n * sizeof(Cross)); for (int i = 0; i < n; i++) { L->C[i].x = d[i * 3]; L->C[i].z = d[i * 3 + 1]; L->C[i].off = d[i * 3 + 2]; } return L; }
@@ -108,5 +108,5 @@ EX(sgPole) void sgPole(Lights* L, int i, double x, double y, double z, const dou
 // the poles in a box are to be placed again
 EX(sgAgain) void sgAgain(Lights* L, double x0, double z0, double x1, double z1) { for (int i = 0; i < L->n; i++) { Cross& c = L->C[i]; if (c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1) { c.placed = 0; L->dealt = 0; } } }
 EX(sgDraw) int sgDraw(Lights* L, double t) { return L->draw(t); }
-EX(sgInfo) double* sgInfo(Lights* L) { return L->info; }
+EX(sgOut) Out* sgOut(Lights* L, int k) { return L->o + k; } // (the tests')
 }

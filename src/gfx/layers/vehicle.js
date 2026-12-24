@@ -80,14 +80,6 @@ export function lodIndicesOf(g, ranges, scales, err) {
     out.push([S, base]); total += S.length; base += r.vc; });
   const L = new Uint32Array(total); let o = 0; for (const [S, b] of out) for (let j = 0; j < S.length; j++) L[o++] = S[j] + b; L.counts = out.map(([S]) => S.length / 3); return L;
 }
-/* (#642 vehicles rest) the same test for another layer's vehicle: a level err m off, at p (or dist m away) */
-export function lodOk(camera, p, err, was, dist) {
-  if (!camera?.isPerspectiveCamera) return false;
-  const H = globalThis.document?.getElementById('c')?.height || 0; if (!H) return false;
-  const pix = 2 * Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1) / H, d = dist ?? camera.position.distanceTo(p);
-  return err / Math.max(1e-3, d) < VEH_LOD.px * pix * (was ? 1.1 : 1 / 1.1);
-}
-
 // ---------------- the layer's state ----------------
 function S0(ctx) { return ctx.veh; }
 
@@ -109,8 +101,8 @@ export async function setup(ctx, lean = false, heat = true, fine = false) {
   V.fine = fine; if (fine) V.mats.fin = await ctx.material('vehicle_low_fin');
   V.mats.addL0 = await ctx.material('vehicle_low_add_l0'); /* (#642 P9: three's AdditiveBlending, the engines' flames and shock diamonds) */
   /* (#642 vehicle lean adopt: the lean family, for the player's vehicle in flight and the hangar's way of drawing one: the
-     hangar, the tunnel, the pictures; #642 vehicles rest: the parked and traffic aircraft and the boats, airportArea.js and
-     airWater.js, through leanOther) */
+     hangar, the tunnel, the pictures; #642 vehicles rest: the sites' vehicles, threeKit.js
+     vehItem, through leanOther) */
   if (lean) for (const [k, o] of Object.entries(LEAN_OUT)) if (heat || k !== 'lean_heat') V.mats[k] = await ctx.material(o); /* (heat: the player's; the other layers' vehicles never pass Mach 1) */
   // neutral textures: white (a map that changes nothing), and a 1x1 float table
   V.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(V.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
@@ -345,12 +337,11 @@ function leanBuild(ctx, own, m, kind, g, ranges, lod, opts) {
   const ms = performance.now() - t0; V.leanMs = (V.leanMs || 0) + ms;
   return out;
 }
-/* #642 vehicles rest: another layer's vehicle mesh on the lean family (airportArea.js: the parked planes, the windsock's
-   pole; airWater.js: the boats, the pattern plane, the helicopter, the balloons). Ranges of geometry g drawn with three
+/* #642 vehicles rest: another layer's vehicle mesh on the lean family (the sites', threeKit.js vehItem; the airport's
+   and the traffic's are painted in C++: kern/things.h). Ranges of geometry g drawn with three
    material m, posed by the layer's part table (set on every instance in Is) or by a transform (opts.dr). The paint is
    baked once (they are never repainted); opts.lodErr: a second level, each range simplified to within lodErr m (scales:
-   each range's scale), drawn by levelPieces (the core's distance levels by piece) or setLod (the layer's choice per
-   frame). Returns null (today's programs) or { L, kind, ps: [{ d, I, full, lod, n }] (the lean slots' drawables, then the
+   each range's scale). Returns null (today's programs) or { L, kind, ps: [{ d, I, full, lod, n }] (the lean slots' drawables, then the
    fallback's), Is, fall: { I, mesh } | null, bytes }; the fallback triangles (more than 3 layers, a non-grey vertex colour
    under an edge, the cabin light) from a mesh of only them, today's program (mode: makeInstance's) */
 export function leanOther(ctx, own, m, g, ranges, opts = {}) {
@@ -367,30 +358,6 @@ export function leanOther(ctx, own, m, g, ranges, opts = {}) {
     bytes += lay.bytes;
   }
   return { L, kind, ps, Is, fall, bytes, lod: !!lod, tris: nI / 3, lodTris: (lod ? lod.length : nI) / 3 };
-}
-/* a leanOther record's levels by piece: each range a piece (boxes[k]: its world box), the full lists drawn within near m
-   of it and the chase-view ones beyond (SG_PARTS_WITHIN / BEYOND: a second drawable per slot); without a second level,
-   cull pieces only. The new drawables join R.ps (lod: true) */
-export function levelPieces(ctx, R, boxes, near) {
-  const g = ctx.gfx, L = R.L, runs = L.runs;
-  const partsOf = (base, counts) => { const out = []; let o = base; counts.forEach((c, k) => { if (c) out.push({ offset: o, count: c * 3, box: boxes[k] }); o += c * 3; }); return out; };
-  for (const p of R.ps.slice()) {
-    const fallP = p.k === 4, full = partsOf(p.full[0], fallP ? runs.full[4] : runs.full[p.k]);
-    if (!R.lod || !p.lod) { if (full.length) g.drawParts(p.d, full, 0, { cull: true }); continue; }
-    if (full.length) g.drawParts(p.d, full, near, { cull: true, level: 'within' });
-    if (!p.full[1]) p.n = 0;
-    if (!p.lod[1]) continue; /* (no chase-view triangles in this slot: none drawn beyond near; a drawable of 0 indices would draw the whole mesh) */
-    const lod = partsOf(p.lod[0], fallP ? runs.lod[4] : runs.lod[p.k]), mesh = fallP ? R.fall.mesh : L.mesh;
-    const d = ctx.drawable({ mesh, mi: p.I.mi, culling: false, offset: p.lod[0], count: p.lod[1] });
-    if (p.I.blend || p.I.kind === 'lean_glass' || p.I.kind === 'lean_decal' || p.I.kind === 'lean_unlit') g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    if (lod.length) g.drawParts(d, lod, near, { cull: true, level: 'beyond' });
-    R.ps.push({ d, I: p.I, full: p.lod, lod: null, n: p.lod[1], k: p.k, level: true });
-  }
-}
-/* a leanOther record's level chosen by its layer (a moving vehicle: the boats, the traffic): the chase-view lists or the full */
-export function setLod(ctx, R, want) {
-  if (!R.lod || R.want === want) return; R.want = want;
-  for (const p of R.ps) { const r = want && p.lod ? p.lod : p.full; p.n = r[1]; if (r[1]) ctx.gfx.drawRange(p.d, r[0], r[1]); }
 }
 /* the drawables of a leanOther record and whether each may show (a slot with no triangles never does) */
 export const leanShown = (R, v) => R.ps.map((p) => v && p.n > 0);

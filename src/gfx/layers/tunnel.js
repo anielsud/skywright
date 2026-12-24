@@ -25,7 +25,7 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
-import { whiteOf, indexOf, boxOf } from './traffic.js';
+import { whiteOf, indexOf, boxOf } from './threeKit.js';
 import { PICTURE, Shown, vehicleMats } from './vehicleShow.js';
 import { envLayout } from './hangar.js';
 import { SLOT } from './frameGlobals.js';
