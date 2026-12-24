@@ -4,17 +4,13 @@
 // wraps results (src/streamK.js); it is told what to do as a list of numbers, a piece's index first.
 #pragma once
 #include "world.h"
+#include "row.h"
 namespace game {
 enum { COARSE = 1, FINE = 2, BOTH = 3 }; // (a level is a bit: asked, have; shown is one of them, 0 not drawn)
 struct Patch { u8 is, held, asked, have, shown, drawn, wait, need; i8 fdir, fstep; double fade, since; }; // (is: baked; held: its file asked for or in; wait: its baked points on their way; since: first near, ms, 0 not)
 struct Reach { double fine, load, drop, ahead; }; // (m, m, m, s)
 struct AskFor { i32 k; u8 lv; double t; }; // (in the order asked: the first of two as near goes first)
 struct Due { double d; i32 k, lv; };
-template <class T> struct Row { // (a list kept between frames)
-  T* p = 0; i32 n = 0, c = 0;
-  void push(const T& v) { if (n == c) { const int m = c ? c * 2 : 8; T* q = (T*)halloc(m * sizeof(T)); if (n) memcpy(q, p, n * sizeof(T)); hfree(p); p = q; c = m; } p[n++] = v; }
-  void cut(int i) { memmove(p + i, p + i + 1, (--n - i) * sizeof(T)); }
-};
 static const int WIN_N = 22, WIN_U = 16, FSTEPS = 12; static const double FADE_S = 2;
 struct Stream {
   double S; i32 i0, j0, n; Reach r; Patch* p; u8* mask; u32 bits[WIN_U]; i32 wx, wz, ver, dirty, left; // (ver: the mask's changes; dirty: something to look at though the camera is still; left: pieces held)

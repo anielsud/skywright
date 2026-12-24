@@ -1,18 +1,15 @@
 // The other players' vehicles in multiplayer (#642 readiness), New mode. Classic draws each peer's vehicle as the
 // player's is drawn: src/remote.js RemotePlane makes it with the same Aircraft builder (its batches by built.js, its
 // running lights by navLights.js) and adds its root to the scene; net.js moves it from the peer's snapshots. Here each
-// peer gets the player's vehicle drawing (layers/vehicle.js drawVehicle, the lean family) on a context of its own: its
-// own build, part table, texture copies and lamps, the layer's loaded materials shared. Nothing in vehicle.js changes.
+// peer gets a drawing of its own as the player's has (layers/vehicleShow.js Shown), its running lights with it; the layer's
+// materials and pictures are shared.
 //
 //   build side   remote.js / net.js, unchanged (F.net: main.js, the players with a RemotePlane)
-//   Classic      unchanged: the remote roots in the scene
-//   New          this module: per peer, drawVehicle on a child context whose flight is the peer's (its nav lamps, no
-//                break-up pieces: those are pushed into F.debris and the player's vehicle layer draws them already)
 // Not here: the peers' crew (layers/people.js draws the player's only) and their supersonic effects (layers/sonic.js reads
 // F.sonic only); the name tags are the page's (DOM).
 // Name: net.peers (each remote root is named so: remote.js).
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
-import { setup, drawVehicle } from './vehicle.js';
+import { Pictures, Shown, hungOn, vehicleMats } from './vehicleShow.js';
 
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): a peer's design is not known when the flight's layers are made, so
    a flight in a room warms every vehicle output (the fact 'online': net.js has a role at the flight's start. A peer who joins
@@ -32,25 +29,17 @@ registerFacts((G, add) => { const F = G.flight; if (F) add('online', !!(F.net?.a
 
 export const ID = 'net.peers';
 
-// a peer's own drawing state: the layer's materials and neutral textures shared, everything a build makes its own
-function peerCtx(ctx, r) {
-  const sub = Object.create(ctx), V = ctx.veh;
-  sub.veh = { mats: V.mats, white: V.white, zero: V.zero, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0, live: { ms: 0, updates: 0, meshUploads: 0, bytes: 0, texMs: 0, texUpdates: 0, texUploads: 0, texBytes: 0 } };
-  sub.flight = Object.create(ctx.flight); sub.flight.nav = r.nav;
-  return sub;
-}
-
 registerLayer({
   id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.flight) throw new Error('no flight'); await setup(ctx, true); ctx.peers = new Map(); },
-  update(ctx, { camera }) {
-    const P = ctx.peers, net = ctx.flight?.net, seen = new Set();
-    for (const p of net?.players?.values() || []) {
-      const r = p.remote; if (!r?.ac) continue;
-      let e = P.get(r); if (!e) P.set(r, (e = { sub: peerCtx(ctx, r) }));
-      seen.add(r); drawVehicle(e.sub, r.ac, camera); e.sub.veh.frames++;
-    }
-    for (const [r, e] of P) if (!seen.has(r)) { drawVehicle(e.sub, null, camera); P.delete(r); } /* (gone, or made again on a respawn: its build dropped) */
+  async create(ctx) {
+    if (!ctx.flight) throw new Error('no flight'); const M = await vehicleMats(ctx, { heat: true }), P = (ctx.peers = new Map()), pens = (f) => { for (const S of P.values()) if (S.ctx.pen) f(S.ctx.pen); }, sum = (k) => { let n = 0; pens((p) => { n += p[k]; }); return n; };
+    ctx.make = () => new Shown(Object.create(ctx, { pen: { value: null, writable: true } }), M, { pics: (ctx.pics ||= new Pictures(ctx)) }); ctx.pen = { park: (on) => pens((p) => p.park(on)), drop: () => pens((p) => p.drop()), get drawables() { return sum('drawables'); }, get meshes() { return sum('meshes'); } }; /* (each has a pen of its own) */
   },
-  dispose(ctx) { ctx.peers?.clear(); /* (everything the builds made went through ctx: destroyed for it) */ },
+  update(ctx, { camera }) {
+    const P = ctx.peers, seen = new Set(); for (const p of ctx.flight?.net?.players?.values() || []) {
+      const r = p.remote, B = r?.ac?.built; if (!B?.V) continue; let S = P.get(r); if (!S) P.set(r, (S = ctx.make())); seen.add(r);
+      S.is(B, () => ({ built: B, loose: hungOn(B), lamps: r.nav?.root === r.ac.root ? r.nav.points : null })); S.frame(ctx.on, camera); }
+    for (const [r, S] of P) if (!seen.has(r)) { S.is(null); S.frame(false, null); P.delete(r); } /* (gone, or made again on a respawn) */
+  },
+  dispose(ctx) { for (const S of ctx.peers?.values() || []) S.end(); ctx.peers?.clear(); },
 });

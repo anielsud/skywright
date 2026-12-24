@@ -14,7 +14,7 @@
 //                         (hangar_low_floor: the tile and a composite of the floor's paint and light made here on the CPU),
 //                         the sky dome (hangar_sky_low), the hills (hangar_low_blend); the props (inst_std_low, one
 //                         instanced drawable per prop mesh)
-//     hangar.designGroup  the vehicle: the flight's vehicle layer (vehicle.js drawVehicle) on the hangar's batches; while
+//     hangar.designGroup  the vehicle (vehicleShow.js), the key light laid into its paint; while
 //                         the vehicle is unbatched (a quick rebuild, a held size step) every mesh by itself. A held Move /
 //                         Turn / Size step only moves parts: their rows of the part table, one upload (no geometry)
 //     hangar.stand        the launch stand, bike stand or boat trailer: vehicle_low, each mesh by itself
@@ -27,7 +27,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
-import { setup as vehSetup, drawVehicle } from './vehicle.js';
+import { BUILDER, PICTURE, Shown, looseIn, vehicleMats } from './vehicleShow.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
 import { REFLECTED } from './hangarFx.js';
@@ -328,25 +328,15 @@ function keyFalloff(H) {
 }
 registerLayer({
   id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,
-  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = { root: ctx.hangar.designGroup, built: null }; },
-  update(ctx, { camera }) {
-    const t0 = performance.now(), V = ctx.veh, H = ctx.hangar;
-    ctx.ac.built = H.built;
-    const opt = (ctx.opt ||= { on: true, sig: null }); opt.sig = H.built; /* (its loose meshes looked for again when it changes) */
-    opt.light = keyFalloff(H); /* (read when the records are made: a rebuild) */
-    drawVehicle(ctx, ctx.ac, camera, opt);
-    V.ms += performance.now() - t0; V.frames++;
-  },
+  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); ctx.veh = new Shown(ctx, await vehicleMats(ctx), { room: BUILDER }); },
+  update(ctx, { camera }) { const H = ctx.hangar, B = H.built; ctx.veh.is(B?.V ? B : null, () => ({ built: B, key: keyFalloff(H) })); ctx.veh.frame(ctx.on, camera); },
+  dispose(ctx) { ctx.veh?.end(); },
 });
 registerLayer({
   id: STAND, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,
-  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true, false); ctx.ac = null; },
-  update(ctx, { camera }) {
-    const st = ctx.hangar.stand || null;
-    if (ctx.ac?.root !== st) ctx.ac = st ? { root: st, built: null } : null; /* (a new stand: a new vehicle to the vehicle layer's code, so the old one's records go) */
-    if (ctx.ac) drawVehicle(ctx, ctx.ac, camera, (ctx.opt ||= { on: true, sig: null }));
-    else if (ctx.veh.built) drawVehicle(ctx, null, camera, { on: true });
-  },
+  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); ctx.veh = new Shown(ctx, await vehicleMats(ctx), { room: PICTURE }); },
+  update(ctx, { camera }) { const st = ctx.hangar.stand || null; ctx.veh.is(st, () => ({ root: st, loose: looseIn(st) })); ctx.veh.frame(ctx.on, camera); },
+  dispose(ctx) { ctx.veh?.end(); },
 });
 
 // ---------------- hangar.overlay: the balance markers, the thrust arrow, the selection box, the placing ghost ----------------
@@ -393,10 +383,10 @@ registerLayer({
 
 // what the hangar's layers hold and cost (tools: tools/gfx/hangar_shots.py, the hangar job)
 export function hangarStats(layers) {
-  const L = (id) => layers?.live?.get(id), env = L(ENV)?.ctx, veh = L(VEHICLE)?.ctx?.veh, b = veh?.built;
+  const L = (id) => layers?.live?.get(id), env = L(ENV)?.ctx, veh = L(VEHICLE)?.ctx?.veh;
   return {
     env: env && { drawables: (env.items?.length || 0) + (env.props?.length || 0), tris: (env.items || []).reduce((s, it) => s + it.tris, 0) + (env.props || []).reduce((s, p) => s + p.tris, 0), floorMs: env.floor?.ms, floorMakes: env.floor?.makes, shadowMs: env.floor?.shadowMs, msPerFrame: env.frames ? env.ms / env.frames : 0 },
-    vehicle: veh && { builds: veh.builds, uploads: veh.uploads, bytes: veh.bytes, frames: veh.frames, msPerFrame: veh.frames ? veh.ms / veh.frames : 0, batches: b?.items.length, solo: b?.solo.size, tris: b?.tris, parts: b?.rows },
+    vehicle: veh?.stats,
     overlay: L(OVERLAY)?.ctx?.items?.size ?? 0,
     report: layers?.report(),
   };

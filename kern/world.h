@@ -34,7 +34,6 @@ struct Aside {
 
 // the page's part, till the streaming is in here too: a layout chunk put in (1: it is now), the height past the grids, the natural ground
 #ifdef __wasm__
-#define IMPORT(n) __attribute__((import_module("env"), import_name(#n))) extern "C"
 IMPORT(chunk) int p_chunk(int i, int j);
 IMPORT(outside) double p_outside(double x, double z);
 IMPORT(raw) double p_raw(double x, double z);

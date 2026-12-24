@@ -2,7 +2,7 @@
 // (src/gfx/gfx.js records; their layouts: gfx/INTERFACE.md): a word of what it is and its flags, its payload's bytes, the payload.
 // Look: a material instance's parameters and the numbers it was last given: what differs is sent, nothing else.
 #pragma once
-#include "stream.h"
+#include "row.h"
 namespace game {
 enum { REC_PARAM = 0x0131, REC_XFORM = 0x0210, REC_RANGE = 0x0213, REC_GLOBALS = 0x0220 };
 static inline bool differ(const void* a, const void* b, int words) { const u32 *p = (const u32*)a, *q = (const u32*)b; for (int i = 0; i < words; i++) if (p[i] != q[i]) return true; return false; }

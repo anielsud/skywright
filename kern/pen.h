@@ -10,7 +10,6 @@
 #pragma once
 #include "record.h"
 #include "mats.h"
-#include "world.h"
 namespace game {
 #ifdef __wasm__
 IMPORT(ids) u32 idBlock(int kind, int n);
@@ -65,12 +64,14 @@ struct Kit {
   static bool up(u32 d) { return (int)d < PEN.up.n && PEN.up.p[d]; }
   void show(u32 d, bool on) { if (up(d) == on) return; while (PEN.up.n <= (int)d) PEN.up.push(0); PEN.up.p[d] = on; if (!parked) vis.push(d | (on ? 0x80000000u : 0)); }
 
-  // ---- meshes. ix: 16-bit lists
-  u32 mesh(int verts, const Attr* A, int na, const Buf* B, int nb, const u16* ix, int nix, const Box& box) {
-    const u32 id = own(MESH); u32* p = PEN.t.rec(R_MESH, 10 + na * 3); p[0] = id; p[1] = (u32)verts; p[2] = (u32)nix; p[3] = 1 | 4 << 8 | (u32)nb << 16 | (u32)na << 24; memcpy(p + 4, &box, 24); memcpy(p + 10, A, na * 12);
+  // ---- meshes. ix: 16-bit lists (w 4: 32-bit); prim: TRIANGLES, POINTS
+  u32 mesh(int verts, const Attr* A, int na, const Buf* B, int nb, const void* ix, int nix, const Box& box, int w = 2, int prim = 4) {
+    const u32 id = own(MESH); u32* p = PEN.t.rec(R_MESH, 10 + na * 3); p[0] = id; p[1] = (u32)verts; p[2] = (u32)nix; p[3] = (u32)w / 2 | (u32)prim << 8 | (u32)nb << 16 | (u32)na << 24; memcpy(p + 4, &box, 24); memcpy(p + 10, A, na * 12);
     auto put = [&](u32 buf, const void* d, u32 bytes) { u32* q = PEN.with(R_MESH_DATA, 4, d, bytes); q[0] = id; q[1] = buf; q[2] = 0; q[3] = bytes; n[B_MESH] += bytes; }; // (its length: a whole word more isn't part of it)
-    for (int k = 0; k < nb; k++) put((u32)k, B[k].p, B[k].bytes); put(0xff, ix, (u32)nix * 2); n[N_MESHES]++; return id;
+    for (int k = 0; k < nb; k++) put((u32)k, B[k].p, B[k].bytes); put(0xff, ix, (u32)(nix * w)); n[N_MESHES]++; return id;
   }
+  // (one of its buffers written again)
+  void again(u32 mesh, u32 buf, const void* d, u32 bytes) { u32* q = PEN.with(R_MESH_DATA, 4, d, bytes); q[0] = mesh; q[1] = buf; q[2] = 0; q[3] = bytes; n[B_MESH] += bytes; }
   // ---- textures
   u32 texture(int w, int h, int format, int levels = 1, int usage = 0) { const u32 id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = id; p[1] = (u32)w; p[2] = (u32)h; p[3] = 1; p[4] = (u32)format | (u32)levels << 16 | (u32)usage << 24; n[N_TEXTURES]++; return id; }
   void texels(u32 tex, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
@@ -82,13 +83,19 @@ struct Kit {
   static void put(u32 mi, int pid, float a, float b) { const float v[2] = {a, b}; PEN.t.param(mi, pid, 2, v, 2); }
   static void put(u32 mi, int pid, float a, float b, float c, float d) { const float v[4] = {a, b, c, d}; PEN.t.param(mi, pid, 4, v, 4); }
   static void put4(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 4, v, 4); }
+  static void put9(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 14, v, 9); }
+  static void put3(u32 mi, int pid, const float* v) { PEN.t.param(mi, pid, 3, v, 3); }
+  // which side of it isn't drawn (0 neither, 1 its back, 2 its front), whether it writes depth and is tested by it; pushed back (or forward) by a slope and a number of steps
+  static void state(u32 mi, int cull, bool writes, bool tests, float slope = 0, float steps = 0) { u32* p = PEN.t.rec(R_MI_STATE, 7); const bool off = slope || steps; p[0] = mi; p[1] = 1 | 2 | 4 | 128 | (off ? 16 : 0); p[2] = (u32)cull | (u32)writes << 8 | (u32)tests << 16; p[3] = (u32)(cull == 0) << 16; const float f[3] = {slope, steps, 0}; memcpy(p + 4, f, 12); }
   // ---- drawables: hidden till shown. order, bits: the layer's own unless given
-  struct How { int order = -1, bits = 0; bool cast = false; u32 from = 0, count = 0xffffffff; const float* at = UNIT; };
+  struct How { int order = -1, bits = 0; bool cast = false, cull = true; u32 from = 0, count = 0xffffffff; const float* at = UNIT; };
   u32 draw(u32 mesh, u32 mi, const How& w) {
     const u32 id = own(DRAW); u32* p = PEN.t.rec(R_DRAW, 23); p[0] = id; p[1] = mesh; p[2] = mi; p[3] = 1; p[4] = w.from; p[5] = w.count;
-    p[6] = (u32)(w.bits ? w.bits : bits) | (u32)(w.order < 0 ? order : w.order) << 8 | (u32)(CULL | HIDDEN | (w.cast && casts ? CAST : 0)) << 16; memcpy(p + 7, w.at, 64); n[N_DRAWS]++; return id;
+    p[6] = (u32)(w.bits ? w.bits : bits) | (u32)(w.order < 0 ? order : w.order) << 8 | (u32)((w.cull ? CULL : 0) | HIDDEN | (w.cast && casts ? CAST : 0)) << 16; memcpy(p + 7, w.at, 64); n[N_DRAWS]++; return id;
   }
   u32 draw(u32 mesh, u32 mi) { return draw(mesh, mi, How()); }
+  // a see-through one's place among them: `rank`, whatever is further off
+  static void rank(u32 draw, int order, int rank) { u32* p = PEN.t.rec(R_ORDER | 1 << 16, 2); p[0] = draw; p[1] = (u32)order | (u32)rank << 16; }
   static void wear(u32 draw, u32 mi) { u32* p = PEN.t.rec(R_DRAW_MI, 2); p[0] = draw; p[1] = mi; }
   static void range(u32 draw, u32 from, u32 count) { PEN.t.range(draw, (int)from, (int)count); }
   static void place(u32 draw, const float* m) { PEN.t.xform(draw, m); }

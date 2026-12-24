@@ -167,7 +167,7 @@ export class Aircraft {
     this.radius = r; FK.join(this); // (with its bike's or boat's numbers, and the wheels' steering)
     // all that is seen of it: its meshes, its people, the light in its cabins, all that moves on it (built.js)
     this.heat = heatOf(this); this.built = HEADLESS.on ? null : new Built(design, { ac: this, heat: this.heat, err: LEAN_ERR }); this.root = this.built?.root || new THREE.Group();
-    if (this.built) for (const p of this.parts) if (p.light?.type === 'nav') for (const q of this.built.of(p.i, SOLO.BULB)) q.mesh.material.color.setHex(p.light.color).multiplyScalar(6);
+    if (this.built) for (const p of this.parts) if (p.light?.type === 'nav') for (const q of this.built.of(p.i, SOLO.BULB)) q.colour = new THREE.Color(p.light.color).multiplyScalar(6).toArray();
   }
 
   alive() { return this.parts.filter((p) => p.alive); }
@@ -377,11 +377,11 @@ export class Aircraft {
     for (const p of this.parts) {
       if (!p.alive) continue; const e = p.engine;
       if (e) for (const q of B.of(p.i, SOLO.FLAME)) {
-        const on = e.type === 'rocket' ? (e.burning ? 1 : 0) : e.abOn ? 1 : 0, core = B.of(p.i, SOLO.CORE)[0], m = q.mesh.material;
+        const on = e.type === 'rocket' ? (e.burning ? 1 : 0) : e.abOn ? 1 : 0, core = B.of(p.i, SOLO.CORE)[0];
         const flick = 0.85 + Math.random() * 0.3;
-        m.opacity = lerp(m.opacity, on * 0.75 * flick, Math.min(1, dt * 10));
-        (q.scale ||= new THREE.Vector3()).set(1, 0.8 + on * 0.3 * flick, 1); q.seen = m.opacity > 0.02;
-        if (core) { core.mesh.material.opacity = lerp(core.mesh.material.opacity, on * 0.9 * flick, Math.min(1, dt * 10)); core.seen = q.seen; }
+        q.clear = lerp(q.clear, on * 0.75 * flick, Math.min(1, dt * 10));
+        (q.scale ||= new THREE.Vector3()).set(1, 0.8 + on * 0.3 * flick, 1); q.seen = q.clear > 0.02;
+        if (core) { core.clear = lerp(core.clear, on * 0.9 * flick, Math.min(1, dt * 10)); core.seen = q.seen; }
       }
       if (p.light?.type === 'nav') for (const q of B.of(p.i, SOLO.BULB)) q.seen = p.light.color !== 0xffffff || (this.time % 1.2) < 0.08; // (a white one: a strobe)
     }
