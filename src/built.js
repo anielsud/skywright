@@ -39,6 +39,7 @@ const coneOf = ({ radius, height }) => ({ radius, height });
 const ACROSS = 256; // (the layer's rows to a line of the table: PER_ROW)
 export { SOLO };
 const gone = new FinalizationRegistry(({ S, V }) => S.end(V)), _m = new THREE.Matrix4();
+const flagsOf = (E, k) => { const p = E.paintAt(k) >>> 0; return new Int32Array(E.memory.buffer, p + 192, 32)[24]; }; /* (what was done to a paint) */
 const rowsOf = ({ n, z, b }) => { const I = new Int32Array(b); return { n, w: z / 4, I, row: (k) => I.subarray((k * z) / 4, ((k + 1) * z) / 4) }; }, list = (S, V, what) => rowsOf(S.see(V, what));
 
 // the table of one that stands still (Craft's own is the same to whoever draws it)
@@ -67,7 +68,7 @@ export class Built {
   }
   // what moves it: a vehicle's numbers, or nothing
   fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.batch.rows)) }) : new Still(this.shop, this.V, this.batch.rows); this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
-  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = new Int32Array(E.memory.buffer, (E.paintAt(k) >>> 0) + 192, 32)[24] & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
+  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = flagsOf(E, k) & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
   geometry(a, at, nv, ni, w, ix, names) { // (a: where each list is)
     const E = this.shop.E, g = new THREE.BufferGeometry(); names.forEach(([n, z, t], k) => { const p = a[at + k] >>> 0; if (p) g.setAttribute(n, new Lent(E, TYPES[t], p, nv * z, z, t > 0, this)); });
     if (ix) g.setIndex(new Lent(E, w === 2 ? Uint16Array : Uint32Array, ix >>> 0, ni, 1, false, this)); return g;
@@ -81,7 +82,7 @@ export class Built {
     const mesh = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = !m.transparent; o.receiveShadow = true; return o; };
     const hubAt = (node) => { let h = of.get(node); if (!h) { of.set(node, (h = new THREE.Group())); h.userData.part = this.parts[node]; N.at(node).decompose(h.position, h.quaternion, h.scale); hubs.push(h); group.add(h); } return h; };
     for (let k = 0; k < G.n; k++) { // (a stretch of a list with its own place: a mesh)
-      const L = G.row(k), [paint, , , first, n, nv, ni, w] = L, whole = this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), m = this.material(paint), liveried = (new Int32Array(S.E.memory.buffer, (S.E.paintAt(paint) >>> 0) + 192, 32)[24] & DID.LIVERY) !== 0, rows = new Map(); for (let i = first; i < first + n; i++) { const r = R.row(i); if (!rows.has(r[0])) rows.set(r[0], []); rows.get(r[0]).push(r); }
+      const L = G.row(k), [paint, , , first, n, nv, ni, w] = L, whole = this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), m = this.material(paint), liveried = (flagsOf(S.E, paint) & DID.LIVERY) !== 0, rows = new Map(); for (let i = first; i < first + n; i++) { const r = R.row(i); if (!rows.has(r[0])) rows.set(r[0], []); rows.get(r[0]).push(r); }
       for (const [row, L] of rows) { const v0 = L[0][1], v1 = L.at(-1)[1] + L.at(-1)[2], i0 = L[0][3], i1 = L.at(-1)[3] + L.at(-1)[4], g = new THREE.BufferGeometry(); for (const [a, A] of Object.entries(whole.attributes)) g.setAttribute(a, new THREE.BufferAttribute(A.array.slice(v0 * A.itemSize, v1 * A.itemSize), A.itemSize, A.normalized));
         g.setIndex(new THREE.BufferAttribute(whole.index.array.slice(i0, i1).map((v) => v - v0), 1)); const node = W.row(row)[0]; if (liveried) g.setAttribute('livPos', node < 0 ? g.attributes.position : g.attributes.position.clone().applyMatrix4(N.at(node))); (node < 0 ? group : hubAt(node)).add(mesh(g, m)); }
     }
@@ -96,7 +97,7 @@ export class Built {
     this.at = at; const batches = this.lots(G, R);
     this.batch = { batches, entries: [], rows: W.n * 2 }; this.parts = Int32Array.from({ length: N.n }, (_, i) => NI[(i * N.z) / 4 + 53]); /* (whose each node is) */ this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
     this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = { node, what, part, live, seen: true, near: (NI[b + 6] & 8) !== 0, stored: s[14], up: NI[b], cone: () => { const g = FILE_().H.geos[s[14]]?.q; return g ? { ...coneOf(g), z: ND[(node * N.z) / 8 + 2] } : null; } };
-      if (what === SOLO.HUD) { const E = S.E; E.areset(); const B = new Float64Array(E.memory.buffer, E.hudBoxes(V, node) >>> 0, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.hook = null; q.mesh = collimatedHud({ hook: (f) => { q.hook = f; } }, this.root, g, { occluders: boxes }); }
+      if (what === SOLO.HUD) { const E = S.E; E.areset(); const at = E.hudBoxes(V, node) >>> 0, B = new Float64Array(E.memory.buffer, at, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.hook = null; q.mesh = collimatedHud({ hook: (f) => { q.hook = f; } }, this.root, g, { occluders: boxes }); }
       else { const m = this.material(paint); q.mesh = new THREE.Mesh(g, m); if (NI[b + 7]) q.mesh.renderOrder = NI[b + 7]; if (what <= SOLO.DISC) { q.mesh.material = m.clone(); copyLook(q.mesh.material, m); this.held.push(q.mesh.material); } if (what === SOLO.DISC) q.mesh.userData.isDisc = true; this.root.add(q.mesh); }
       q.mesh.matrixAutoUpdate = false; q.mesh.frustumCulled = false; return q; });
   }
