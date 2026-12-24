@@ -59,6 +59,10 @@ static double heightAt(double x, double z) {
 }
 // the baked layout's surface there (layout/format.js KIND); -1: none
 static int surfAt(double x, double z) { if (squares::here(x, z)) { double q; int k; return squares::land(x, z, q, k) ? k : -1; } Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
+// is there a bridge or a ramp over a tree standing here, its crown too, lower than one grows? (the new ground's: squares.h)
+static bool decked(double x, double z, double h) {
+  if (!MAP.on) return false; const double T = 20, R = 3.5, D[5][2] = {{0, 0}, {R, 0}, {-R, 0}, {0, R}, {0, -R}}; for (const double* d : D) { const double a = x + d[0], b = z + d[1]; if (squares::top(a, b) > h + 2.5 && squares::roof(a, b, h + 2) < h + T) return true; } return false;
+}
 static inline bool paved(int k) { return k >= 2 && k != 255; }
 static inline bool roadway(int k) { return k == 2 || k == 3 || k == 8 || k == 9 || k == 10; } // (tarmac, a kerb, an alley, a portal's lip, ballast: not the pavement, where a street tree's pit is)
 static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
@@ -131,8 +135,8 @@ static u32 hash2(int i, int j, u32 s) { return (u32)i * 73856093u ^ (u32)j * 193
 static double wrap(double a) { const double b = 6.283, bh = 6.28299999237060546875, q = __builtin_trunc(a / b), r = (a - bh * q) - (b - bh) * q; return ab(r) >= b ? 0 : r; } // (a % 6.283)
 struct Out { Vec<float> d; Vec<i32> id; int n, nBase, nRest; } static O;
 static inline void put(double x, double y, double z, double sc, int var, double yaw, int id) { float* p = O.d.add(6); p[0] = x; p[1] = y; p[2] = z; p[3] = sc; p[4] = var; p[5] = yaw; O.id.push(id); O.n++; }
-// its fixed trees (x, z, scale, variant each): anywhere but on a road's surface
-static void fixedOnes(const double* X, int a, int b, int id) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) put(p[0], heightAt(p[0], p[1]) - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1]), id); }
+// its fixed trees (x, z, scale, variant each): anywhere but on a road's surface or under a bridge
+static void fixedOnes(const double* X, int a, int b, int id) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) if (const double h = heightAt(p[0], p[1]); !decked(p[0], p[1], h)) put(p[0], h - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1]), id); }
 static void cell(int ci, int cj, bool dense, bool only, double dist, const double* X, int nX, int nFar) {
   const double x0 = ci * CELL, z0 = cj * CELL, wl = S.wl; const int nC = only ? 0 : dense ? S.cand : S.base, nK = S.nKind; const u32 seed = hash2(ci, cj, S.seed); const Noise& N = *S.noise;
   O = {}; fixedOnes(X, 0, nFar, -1); const int nFixed = O.n; int nBase = 0;
@@ -160,7 +164,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
       const double h = heightAt(x, z); if (h < wl + 0.7) continue;
       if (paved(surfAt(x, z))) continue;
       const double u2 = rndAt(seed, at + 3), u3 = rndAt(seed, at + 4), u4 = rndAt(seed, at + 5); double yaw = rndAt(seed, at + 6) * 3.141592653589793 * 2, t = u2 * tot; int k = 0; while (k < nK - 1 && (t -= dens[k]) > 0) k++;
-      const Kind& K = S.K[k]; const int v = (int)(u3 * K.nVar);
+      const Kind& K = S.K[k]; const int v = (int)(u3 * K.nVar); if (!(K.flags & G_ROCK) && decked(x, z, h)) continue;
       if (K.flags & G_ROCK) { // (a few smaller stones round the bigger ones)
         const double sc = 1.0 + u4 * u4 * 5; put(x, h - e.s * sc * 0.6, z, sc, K.var + v, yaw, i);
         for (int g = 0, n = (int)(u4 * 7) % 4; g < n; g++) { const double p = g * 0.37 + u, r = u2 + g * 0.29, a = yaw * 3 + g * 2.1, l = sc * (1.2 + (p - fl(p)) * 1.4), xx = x + fcos(a) * l, zz = z + fsin(a) * l, s2 = sc * (0.25 + (r - fl(r)) * 0.3); put(xx, heightAt(xx, zz) - e.s * s2 * 0.6, zz, s2, K.var + (v + g + 1) % K.nVar, yaw + g, i); }

@@ -47,8 +47,9 @@ export class Landmarks {
     });
   }
   // the deck height under (x, z) if it is at or below y + 4 (y: the aircraft's height), else null
+  // (none where the new ground is, squares.js: its bridges are in it, and the old roads' aren't there)
   deckAt(x, z, y = Infinity) {
-    const arr = this.decks.get(deckCell(Math.floor(x / 30), Math.floor(z / 30))); if (!arr) return null;
+    if (this.w.squares?.here(x, z)) return null; const arr = this.decks.get(deckCell(Math.floor(x / 30), Math.floor(z / 30))); if (!arr) return null;
     let best = null;
     for (const s of arr) {
       const dx = s[3] - s[0], dz = s[5] - s[2], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[2]) * dz) / L2));

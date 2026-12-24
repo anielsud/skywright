@@ -74,7 +74,7 @@ struct Street {
   V3 box[8]; double boxId, boxN;
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
   // the new roads (driving.h): their squares; the rows of cars that drive there, those not in use; how far they are, how many a metre; the clock (ways.h), the last drawing's planes
-  Road* road; i32 nRoad, roadsAt, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, metres, clock, rx, rz, eye[24]; bool eyed;
+  Road* road; i32 nRoad, roadsAt, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
   double dice(); bool unseen(V3 p, double r) const; int lineId(const Road& r, int sq, int i) const; void ways(bool all); void enter(int k, ways::Head* h); void leave(int k); void retire(int ci); int leadsOn(int li, int deep); int follow(int li); int way(Car& c, int k);
   double limit(const Lane& L, double s, Car* memo, int li) const; int seg(const Lane& L, double s, Car* memo, int li) const; bool yields(int ci, int t, double d, const ways::Joint& j); double gate(int ci, int li, int t, double D, double dt, bool on); void stepWay(int li, double DT); void onto(int ci); void onLine(int li, int ci); void poseOn(int li, Car& c, V3& p, V3& d); void forks(Road& r); double beside(const Lane& L, int li, double front, int ci, double& u);
   bool spawn(int li, double s); void stream(double dt, bool fresh); static double weight(int cls); void pack(bool in); int where(double* o); bool pooled(int ci) const { return ci >= pool0 && ci < pool0 + nPool; }
