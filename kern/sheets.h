@@ -22,8 +22,8 @@ struct Sheets : Kit {
     put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); put3(m, P::coverR, f.cover); tex(m, P::tDet, f.grain[0], f.grain[1]); tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (paved && !strip) tex(m, P::paveA, f.pave[0], f.pave[1]);
   }
   void start() {
-    using namespace squares; first = 1; paved = now.pave[0] != 0; kinds = texture(NKIND, 2, RGBA32F); float* t = anew<float>(NKIND * 8);
-    for (int k = 0; k < NKIND; k++) { const squares::Kind& q = squares::KINDS[k]; float *a = t + k * 4, *b = a + NKIND * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.grain; b[1] = q.flags & SOFT ? 1 : 0; b[2] = q.glow; b[3] = q.under; } texels(kinds, NKIND, 2, t, NKIND * 32);
+    using namespace squares; first = 1; paved = now.pave[0] != 0; kinds = texture(NLOOK, 2, RGBA32F); float* t = anew<float>(NLOOK * 8);
+    for (int k = 0; k < NLOOK; k++) { const squares::Kind& q = squares::KINDS[k == LOT ? GROUND : k]; float *a = t + k * 4, *b = a + NLOOK * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.grain; b[1] = k == LOT ? 2 : q.flags & SOFT ? 1 : q.flags & LAID ? 3 : 0; b[2] = q.glow; b[3] = q.under; } texels(kinds, NLOOK, 2, t, NLOOK * 32);
     for (int k = 0; k < NMI; k++) { mis[k] = mi(k == STRIP ? mat::squares_strip : paved ? mat::squares_pave : mat::squares_low); tex(mis[k], par::squares_low::kinds, kinds, NEAREST); } offset(mis[STRIP], -1, -4);
   }
   void clear(One& o, bool all = true) { drop(DRAW, o.ds); drop(DRAW, o.cast); drop(DRAW, o.d); drop(MESH, o.strips); drop(MESH, o.mesh); if (all) { drop(DRAW, o.db); drop(MESH, o.bank); o = {}; } else { const One w = o; o = {}; o.bank = w.bank; o.db = w.db; o.rimmed = w.rimmed; } }

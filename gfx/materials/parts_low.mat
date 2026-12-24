@@ -49,6 +49,7 @@ vertex {
 #include "include/sg_instances.glsl"
 #include "include/fog_vertex.glsl"
 #include "include/light_vertex.glsl"
+#include "include/under_light.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec4 A = sgInstanceTexel(0), B = sgInstanceTexel(1);
@@ -80,7 +81,7 @@ vertex {
         highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
         vec3 fogT, fogI, la, ls;
         fogVertex(wpU, camU, viewZ, fogT, fogI);
-        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls);
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls); la += underLight(n);
         vec3 col = look.rgb * (0.92 + 0.16 * float(hi_.x) / 255.0);
         la *= col * (1.0 - 0.6 * way.g); ls *= 1.0 + 3.0 * way.g;
         vec3 own = col * (shine + materialParams.now.y * (0.1 + 0.25 * smoothstep(-0.2, 0.6, n.y))) * vec3(1.0, 0.88, 0.7);
@@ -100,6 +101,7 @@ fragment {
 #include "include/output.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
+#include "include/under_keep.glsl"
 #endif
 
     void material(inout MaterialInputs material) {
@@ -107,7 +109,7 @@ fragment {
         vec3 em = vec3(variable_vFogA.w, variable_vFogB.w, variable_vLa.w), lit = variable_vLa.rgb + variable_vLs.rgb + em;
 #if SG_SHADOW
         highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
-        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * sgShadeKeepN(fn, G_LEANK.w * G_LEANSKY) + em, variable_vFogA.rgb, variable_vFogB.rgb)
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * underKeep(fn) + em, variable_vFogA.rgb, variable_vFogB.rgb)
 #else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
 #endif

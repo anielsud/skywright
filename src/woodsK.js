@@ -63,10 +63,15 @@ export class WoodsK {
     ['g', 'e', 'f'].forEach((k, q) => { const n = A[q * 3 + 2]; r[k] = n ? outOf(E, Float32Array, A[q * 3], n * TUFT) : new Float32Array(0); r.b.set(new Float32Array(E.memory.buffer, A[q * 3 + 1] >>> 0, 6), q * 6); }); return r;
   }
 }
-// a cell's trees less the candidates that can't stand where they are: bad(x, z)
+// a cell's trees among the new roads' decks and what stands there (els, piers): each as big as it has room for, or none (kern/squareStream.h partRoom). rh: a crown's
+// reach and a height a variant
+export function fit(E, o, rh) {
+  if (!o?.n) return o; const b = o.data.byteLength, p = E.halloc(b + rh.byteLength) >>> 0; new Float32Array(E.memory.buffer, p, o.data.length).set(o.data); new Float32Array(E.memory.buffer, p + b, rh.length).set(rh); const c = E.partRoom(p, o.n, p + b); if (c) o.data = new Float32Array(E.memory.buffer, p, o.data.length).slice(); E.hfree(p); o.cut = c; return o;
+}
+// a cell's trees less the candidates that can't stand where they are: bad(x, z), or no size left (fit)
 export function sift(o, bad, T, dense) {
-  if (!bad) return o; const { data: D, id, n } = o, keep = new Uint8Array(n); let last = -1, ok = true, k = 0, base = 0, fixed = 0;
-  for (let q = 0; q < n; q++) { const i = id[q]; if (i < 0) ok = true; else if (i !== last) ok = !bad(D[q * STRIDE], D[q * STRIDE + 2]); last = i; if (!ok) continue; keep[q] = 1; k++; if (i === -1) { fixed++; base++; } else if (i >= 0 && i < T.base) base++; }
+  if (!o || (!bad && !o.cut)) return o; const { data: D, id, n } = o, keep = new Uint8Array(n); let last = -1, ok = true, k = 0, base = 0, fixed = 0;
+  for (let q = 0; q < n; q++) { const i = id[q]; if (i < 0) ok = true; else if (i !== last) ok = !bad?.(D[q * STRIDE], D[q * STRIDE + 2]); last = i; if (!ok || (o.cut && !D[q * STRIDE + 3])) continue; keep[q] = 1; k++; if (i === -1) { fixed++; base++; } else if (i >= 0 && i < T.base) base++; }
   if (k === n) return o; const data = new Float32Array(k * STRIDE); for (let q = 0, w = 0; q < n; q++) if (keep[q]) data.set(D.subarray(q * STRIDE, q * STRIDE + STRIDE), w++ * STRIDE);
   return { data, id: null, n: k, nBase: dense ? Math.max(base, fixed) : k, nRest: o.nRest };
 }

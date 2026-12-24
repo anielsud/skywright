@@ -13,8 +13,8 @@
 namespace placed { static void forget(); } // (parts.h: the parts it holds let go of, with their library)
 namespace squares {
 // (these are the bake's numbers: a new one gets a line at the end, here, and nowhere else)
-enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, NKIND };
-enum { FLAT = 1, SOFT = 2, LINE = 4 }; // (part of the sheet that lies on the land; bare land, coloured from the air photograph; only ever a strip)
+enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, NKIND, LOT = NKIND, NLOOK }; // (LOT: not in the files, only a look: ground that a built block encloses, see lots)
+enum { FLAT = 1, SOFT = 2, LINE = 4, LAID = 8 }; // (part of the sheet that lies on the land; bare land, coloured from the air photograph; only ever a strip; paving stones, where a tier has them)
 enum { ON_HARD = 0, ON_SAND = 1, ON_ROCK = 2, ON_GRASS = 3, ON_WATER = 5 }; // (world.h T_*)
 struct Kind { u8 flags, on, old; float rgb[3], rough, grain, glow = 0; u8 under = ROAD; }; // (old: the same thing's number in the old baked ground, src/layout/format.js KIND: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows; glow: lit from within, by none of the day's light; under: what a strip of it lies on, and fades to)
 static const Kind KINDS[NKIND] = {
@@ -35,7 +35,7 @@ static const Kind KINDS[NKIND] = {
   /* water   */ {FLAT, ON_WATER, 9, {.018f, .040f, .046f}, .12f, 0},
   /* sand    */ {FLAT, ON_SAND, 5, {.430f, .355f, .235f}, .95f, .6f},
   /* gravel  */ {FLAT, ON_SAND, 7, {.250f, .230f, .200f}, .95f, 1},
-  /* pavers  */ {FLAT, ON_HARD, 6, {.255f, .175f, .140f}, .88f, .8f},
+  /* pavers  */ {FLAT | LAID, ON_HARD, 6, {.255f, .175f, .140f}, .88f, .8f},
   /* ballast */ {FLAT, ON_SAND, 10, {.165f, .150f, .135f}, .97f, 1},
 };
 static const double SIDE_M = 400; static const int SIDE_CM = 40000, SEA_CM = 45; // (SEA_CM: ground this low is the sea, in a bake with no water of its own)
@@ -83,6 +83,23 @@ static bool lay(const u8* kb, u32 kn, const u8* lb, u32 ln, const Raw& A, i32 y0
   }
   return true;
 }
+// Which ground is grass and which is a lot: the files say only `ground`. What is mostly enclosed by sidewalks is a block, and looks as its land cover has it (paved between
+// buildings, green in a park); what lies among roads alone is verge, median or open land: never paved. A bake that draws no sidewalks gives only its shape to go by: a
+// piece as wide as a block (WIDE m, twice its area by its edge along roads) is one, or one the square's own edge cuts off a block; a narrower one lies between roads. -> a flag a corner. (Gravel, sand and pavers are
+// kinds of their own, drawn as they are)
+static const double WIDE = 26;
+static u8* lots(const V* v, u32 rv, const u32* ix, u32 nt) {
+  u8* is = azero<u8>(rv + 1); i32* up = anew<i32>(rv + 1); for (u32 k = 0; k < rv; k++) up[k] = (i32)k; auto root = [&](i32 k) { while (up[k] != k) k = up[k] = up[up[k]]; return k; };
+  u32 cap = 16; while (cap < rv * 2 + 2) cap *= 2; u32* at = azero<u32>(cap); u8* by = azero<u8>(rv + 1); i32* spot = anew<i32>(rv + 1); // (by: what else is at a corner's place, 1 a walk, 2 a road or its kerb)
+  for (u32 k = 0; k < rv; k++) { const u32 key = (u32)v[k].x * 2654435761u ^ (u32)v[k].z * 2246822519u; u32 h = (key ^ key >> 15) & (cap - 1); for (; at[h]; h = (h + 1) & (cap - 1)) if (const V& o = v[at[h] - 1]; o.x == v[k].x && o.z == v[k].z) break; if (!at[h]) at[h] = k + 1; spot[k] = (i32)at[h] - 1; const int q = v[k].k; by[spot[k]] |= q == WALK || q == PAVERS ? 1 : q == ROAD || q == KERB || q == SIDE || q == STONE ? 2 : 0; }
+  for (u32 t = 0; t < nt; t++) if (const u32* i = ix + t * 3; v[i[0]].k == GROUND) for (int e = 1; e < 3; e++) { const i32 a = root((i32)i[0]), b = root((i32)i[e]); if (a != b) up[a] = b; }
+  u32 room_ = 16; while (room_ < nt * 6 + 2) room_ *= 2; u64* edge = azero<u64>(room_); auto slot = [&](u64 e) { u32 h = (u32)((e ^ e >> 29) * 0x9E3779B97F4A7C15ull >> 32) & (room_ - 1); while (edge[h] && edge[h] != e) h = (h + 1) & (room_ - 1); return h; }; auto way = [&](u32 a, u32 b) { return (u64)(spot[a] + 1) << 32 | (u32)(spot[b] + 1); }; // (every side of a piece's triangles, from-to: one whose other way round is there too lies inside it)
+  for (u32 t = 0; t < nt; t++) if (const u32* i = ix + t * 3; v[i[0]].k == GROUND) for (int e = 0; e < 3; e++) { const u64 w = way(i[e], i[(e + 1) % 3]); edge[slot(w)] = w; }
+  float *len = azero<float>(rv * 2 + 2), *cut = azero<float>(rv + 1); for (u32 t = 0; t < nt; t++) if (const u32* i = ix + t * 3; v[i[0]].k == GROUND) for (int e = 0; e < 3; e++) { const u32 a = i[e], b = i[(e + 1) % 3]; if (edge[slot(way(b, a))]) continue; const int both = by[spot[a]] & by[spot[b]]; if ((v[a].x == v[b].x && (v[a].x == 0 || v[a].x == 40000)) || (v[a].z == v[b].z && (v[a].z == 0 || v[a].z == 40000))) cut[root((i32)a)] += (float)hyp2((double)v[a].x - v[b].x, (double)v[a].z - v[b].z); if (both) len[root((i32)a) * 2 + (both & 1 ? 0 : 1)] += (float)hyp2((double)v[a].x - v[b].x, (double)v[a].z - v[b].z); }
+  float* area = azero<float>(rv + 1); double walks = 0, roads = 0; for (u32 t = 0; t < nt; t++) if (const u32* i = ix + t * 3; v[i[0]].k == GROUND) area[root((i32)i[0])] += (float)(ab(((double)v[i[1]].x - v[i[0]].x) * ((double)v[i[2]].z - v[i[0]].z) - ((double)v[i[1]].z - v[i[0]].z) * ((double)v[i[2]].x - v[i[0]].x)) / 2);
+  for (u32 k = 0; k < rv; k++) { walks += len[k * 2]; roads += len[k * 2 + 1]; } const bool drawn = walks > roads * .2;
+  for (u32 k = 0; k < rv; k++) if (v[k].k == GROUND) { const i32 r = root((i32)k); const float* l = len + r * 2; is[k] = drawn ? l[0] > l[1] * .7f && l[0] > 0 : cut[r] > .3f * (l[0] + l[1]) || area[r] * 2 > WIDE * 100 * (l[0] + l[1]); } return is;
+}
 static inline double upOf(const V& a, const V& b, const V& c) { return ((double)b.z - a.z) * ((double)c.x - a.x) - ((double)b.x - a.x) * ((double)c.z - a.z); }
 // lowSea: a bake with no water of its own (its rivers are ground a few cm over the sea): such ground is the sea
 static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
@@ -97,12 +114,12 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
   // normals: one a corner on the sheet, one a corner and a side at a structure's edges
   float* fn = anew<float>(nt * 3 + 3); u32* cs = azero<u32>(rv + 2); for (u32 t = 0; t < nt; t++) { const V &A = v[id[t * 3]], &B = v[id[t * 3 + 1]], &C = v[id[t * 3 + 2]]; const float ex = (float)B.x - A.x, ey = (float)B.y - A.y, ez = (float)B.z - A.z, fx = (float)C.x - A.x, fy = (float)C.y - A.y, fz = (float)C.z - A.z; fn[t * 3] = ey * fz - ez * fy; fn[t * 3 + 1] = ez * fx - ex * fz; fn[t * 3 + 2] = ex * fy - ey * fx; for (int k = 0; k < 3; k++) cs[id[t * 3 + k] + 1]++; }
   for (u32 k = 0; k < rv; k++) cs[k + 1] += cs[k]; u32* co = anew<u32>(nt * 3 + 3); { u32* at = anew<u32>(rv + 1); memcpy(at, cs, rv * 4 + 4); for (u32 q = 0; q < nt * 3; q++) co[at[id[q]]++] = q; }
-  Vec<V> pv; Vec<float> pn; pv.need(rv + rv / 2); pn.need((rv + rv / 2) * 3);
+  const u8* lot = lots(v, rv, ix, nt); Vec<u8> pl; pl.need(rv + rv / 2); Vec<V> pv; Vec<float> pn; pv.need(rv + rv / 2); pn.need((rv + rv / 2) * 3);
   for (u32 k = 0; k < rv; k++) {
     const bool flat = KINDS[v[k].k].flags & FLAT; const int first = pv.n; for (u32 e = cs[k]; e < cs[k + 1]; e++) {
       const float* f = fn + co[e] / 3 * 3; int at = -1; const float fl_ = f[0] * f[0] + f[1] * f[1] + f[2] * f[2];
       if (flat) at = pv.n > first ? first : -1; else for (int q = first; q < pv.n && at < 0; q++) { const float *p = &pn.p[q * 3], d = p[0] * f[0] + p[1] * f[1] + p[2] * f[2]; if (d > 0 && d * d > .67f * fl_ * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2])) at = q; }
-      if (at < 0) { at = pv.n; pv.push(v[k]); for (int q = 0; q < 3; q++) pn.push(0); } for (int q = 0; q < 3; q++) pn.p[at * 3 + q] += f[q]; id[co[e]] = (u32)at;
+      if (at < 0) { at = pv.n; pv.push(v[k]); pl.push(lot[k]); for (int q = 0; q < 3; q++) pn.push(0); } for (int q = 0; q < 3; q++) pn.p[at * 3 + q] += f[q]; id[co[e]] = (u32)at;
     }
   }
   const u32 nv = pv.n;
@@ -126,7 +143,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
   h.pos = room(nv * 8); h.ix = room(nt * 3 * iw); h.start = room((nc * nc + 1) * 4); h.list = room(total * 4); h.tops = room(nc * nc * 2); h.stand = at; h.nrm = room(nv * 4); h.spos = room(S.v.n * sizeof(SV)); h.six = room(S.i.n * sw); h.bytes = at;
   u8* out = anew<u8>(at); memcpy(out, &h, sizeof h); memcpy(out + h.pos, pv.p, nv * 8); memcpy(out + h.start, st, (nc * nc + 1) * 4); memcpy(out + h.list, li, total * 4); memcpy(out + h.tops, top, nc * nc * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
   auto put = [&](u32 p, const u32* I, u32 m, bool w) { if (w) memcpy(out + p, I, m * 4); else { u16* d = (u16*)(out + p); for (u32 k = 0; k < m; k++) d[k] = (u16)I[k]; } }; put(h.ix, id, nt * 3, h.wide); put(h.six, S.i.p, S.i.n, h.swide);
-  i8* N = (i8*)(out + h.nrm); for (u32 k = 0; k < nv; k++) { const float *f = &pn.p[k * 3], l = __builtin_sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), s = l > 0 ? 127 / l : 0; for (int q = 0; q < 3; q++) N[k * 4 + q] = (i8)(f[q] * s); if (!(l > 0)) N[k * 4 + 1] = 127; N[k * 4 + 3] = (i8)pv.p[k].k; }
+  i8* N = (i8*)(out + h.nrm); for (u32 k = 0; k < nv; k++) { const float *f = &pn.p[k * 3], l = __builtin_sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), s = l > 0 ? 127 / l : 0; for (int q = 0; q < 3; q++) N[k * 4 + q] = (i8)(f[q] * s); if (!(l > 0)) N[k * 4 + 1] = 127; N[k * 4 + 3] = (i8)(pl.p[k] ? LOT : pv.p[k].k); }
   return (Head*)out;
 }
 

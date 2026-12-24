@@ -26,7 +26,7 @@ import { Place } from './place.js';
 import { STEP, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { mulberry32 } from './noise.js';
-import { CELL, OPEN_C, WoodsK, woodsOf, sift, siftTufts } from './woodsK.js';
+import { CELL, OPEN_C, WoodsK, woodsOf, fit, sift, siftTufts } from './woodsK.js';
 import { GroveK, LawnK } from './groveK.js';
 import { WorldK } from './worldK.js';
 import { AT, REG, biome } from './floraBiome.js';
@@ -216,7 +216,7 @@ export class Flora {
   // c: what the grove asked for (groveK.js cellAt), made here
   genCell(c) { this.take(c.k, 0, this.grown().cell(WorldK.of(this.w), c, c.dense, this.extra.get(c.key), this.exFar.get(c.key), this.tileOf(c)), c.dense, c.only); }
   // a cell's trees as they were made, less those that can't stand there
-  take(k, job, o, dense, only) { return this.grove.put(k, job, sift(o, this.barred(16), this.T, dense), dense, only); }
+  take(k, job, o, dense, only) { const Q = this.w.squares; if (Q && o) fit(Q.E, o, (this.sizes ||= Float32Array.from(this.vars.flatMap((V) => (V.rock ? [0, 0] : [V.model.R, V.model.H]))))); return this.grove.put(k, job, sift(o, this.barred(16), this.T, dense), dense, only); }
   // ---- cells in the stream pool (floraWork.js: the page's own code, kern/woods.h). At a real place, cross-
   // origin isolated, in play (under the test stepper every cell on the page, as before); a cell well inside the core
   // (the worker's ground: past it, NaN). FW_BATCH cells a job, FW_JOBS jobs at once. ?floraworker=0: all on the page.

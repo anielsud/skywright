@@ -71,6 +71,11 @@ static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
     for (const float *p = P.d + P.start[j * P.ni + a] * 3, *e = P.d + P.start[j * P.ni + b + 1] * 3; p < e; p += 3) { const double u = p[0] - x, v = p[1] - z, r = d + p[2]; if (u * u + v * v < r * r) return true; } }
   return false;
 }
+// within d of a road's tarmac: of the new ground's own where that is, not the old net's points
+static bool byRoad(double x, double z, double d) {
+  if (!MAP.on || !squares::here(x, z)) return P.ni && P.start[P.ni * P.nj] && nearRoad(x, z, d);
+  static const double Q[13][2] = {{0, 0}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {.7071, .7071}, {-.7071, .7071}, {.7071, -.7071}, {-.7071, -.7071}, {.5, 0}, {0, .5}, {-.5, 0}, {0, -.5}}; for (const double* q : Q) if (roadway(surfAt(x + q[0] * d, z + q[1] * d))) return true; return false;
+}
 static double forestAt(double x, double z) { // (the mapped forests, realworld.js forest; past them, or at a place without, noise)
   if (S.cn) { const double i = fl((x - S.cx) / S.csize * S.cn), j = fl((z - S.cz) / S.csize * S.cn); if (i >= 0 && j >= 0 && i < S.cn && j < S.cn) { const int a = (int)i - P.a0, b = (int)j - P.b0, v = a >= 0 && b >= 0 && a < P.wi && b < P.wj ? P.cover[b * P.wi + a] : 0; return v <= 1 ? 0 : (v - 1) / 254.0; } }
   return smooth(-0.02, 0.18, S.noise->fbm(x / 260 + 7, z / 260, 3));
@@ -142,7 +147,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
   O = {}; fixedOnes(X, 0, nFar, -1); const int nFixed = O.n; int nBase = 0;
   if (nC) {
     double town[64 * 3]; int nT = 0; for (int t = 0; t < S.nTown && nT < 64; t++) { const double *w = S.town + t * 3, r = CELL / 2 + 360 * w[2] + 400; if (ab(w[0] - x0 - CELL / 2) < r && ab(w[1] - z0 - CELL / 2) < r) { town[nT * 3] = w[0]; town[nT * 3 + 1] = w[1]; town[nT * 3 + 2] = (360 * w[2]) * (360 * w[2]); nT++; } }
-    const bool road = P.ni && P.start[P.ni * P.nj]; bool airport = false; for (const double *p = S.keep, *e = p + S.nKeep * 4; p < e; p += 4) if (x0 + CELL > p[0] - 10 && x0 < p[1] + 10 && z0 + CELL > p[2] - 10 && z0 < p[3] + 10) airport = true;
+    bool airport = false; for (const double *p = S.keep, *e = p + S.nKeep * 4; p < e; p += 4) if (x0 + CELL > p[0] - 10 && x0 < p[1] + 10 && z0 + CELL > p[2] - 10 && z0 < p[3] + 10) airport = true;
     // the grid: height, forest, the clumps of trees and small clearings inside it (30-80 m)
     const int gn = dense || dist < FINE_R ? 12 : 4, M = gn + 1; const double st = CELL / gn; float gh[169], gF[169], gC[169];
     for (int j = 0; j < M; j++) for (int i = 0; i < M; i++) { const double x = x0 + i * st, z = z0 + j * st; const int k = j * M + i; gh[k] = heightAt(x, z); gF[k] = S.sharp ? 0 : forestAt(x, z); gC[k] = smooth(-0.45, 0.15, N.n2(x / 70 + 31, z / 70) + 0.5 * N.n2(x / 23, z / 23 + 17)); }
@@ -160,7 +165,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
       if (S.sharp && i >= OPEN_C) {
         const double wT = smooth(0.55, 0.85, e.F) * (trueShare(e.F) ? 1 : smooth(0.5, 0.9, e.C)), wE = smooth(0.25, 0.55, e.F); tot = 0; for (int k = 0; k < nK; k++) tot += dens[k] *= S.K[k].flags & G_UNDER ? wE : wT; }
       const double u = rndAt(seed, at + 2); if (u >= lo(1, tot)) continue;
-      if (road && nearRoad(x, z, 11)) continue;
+      if (byRoad(x, z, 11)) continue;
       const double h = heightAt(x, z); if (h < wl + 0.7) continue;
       if (paved(surfAt(x, z))) continue;
       const double u2 = rndAt(seed, at + 3), u3 = rndAt(seed, at + 4), u4 = rndAt(seed, at + 5); double yaw = rndAt(seed, at + 6) * 3.141592653589793 * 2, t = u2 * tot; int k = 0; while (k < nK - 1 && (t -= dens[k]) > 0) k++;
@@ -188,7 +193,7 @@ static void grass(int ci, int cj, const double* cc, double F) {
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > S.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
-    if (road && nearRoad(x, z, 4)) continue;
+    if (road && !(MAP.on && squares::here(x, z)) && nearRoad(x, z, 4)) continue;
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (S.straw[q] - a) * sa; }

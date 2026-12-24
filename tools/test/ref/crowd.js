@@ -67,8 +67,8 @@ const PED_HOT = [
 const PLAZA = 0.004; // people per m² of plaza, x the hot spot's share (Times Square's)
 
 // sRGB colours (packed 0xRRGGBB): what people wear
-const SHIRTS = [0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0xc9b79a, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x6f4a35, 0x9fb4c9, 0x2a2c30, 0xd4d0c4, 0xb4552d, 0x41657e];
-const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x8a7a5c, 0x2e3a5a, 0x4b3a2c, 0x5d6268, 0x13151a, 0x3a5070];
+const SHIRTS = [0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0x7f9a86, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x3f7f86, 0x9fb4c9, 0x2a2c30, 0xdfe3ea, 0x8a2f52, 0x41657e];
+const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x9a9484, 0x2e3a5a, 0x3a3f36, 0x5d6268, 0x13151a, 0x3a5070];
 const SKIN = [0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520];
 const HAIR = [0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a, 0x1b1b1b];
 
@@ -117,6 +117,8 @@ function bin() {
 }
 
 const pack = (hex) => hex; // (sRGB 0xRRGGBB, exact in a float)
+const alike = (a, b) => [16, 8, 0].reduce((s, k) => s + ((a >> k & 255) - (b >> k & 255)) ** 2, 0) < 3600;
+function dress(pick) { const shirt = pick(SHIRTS); let pants = pick(PANTS); for (let n = 0; n < PANTS.length && alike(shirt, pants); n++) pants = PANTS[(PANTS.indexOf(pants) + 1) % PANTS.length]; return [shirt, pants, pick(SKIN), pick(HAIR)]; }
 const GLSL_HEAD = `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec4 iD; attribute float aMat;
 uniform float uCrT; uniform vec3 uCrCam; uniform float uCrReach;
@@ -261,7 +263,7 @@ export class Crowd {
     const person = (ax, ay, az, len, dx, dz, rise, speed, at, sit, yaw) => {
       const q = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay);
       const h = R() < 0.06 ? 1.1 + R() * 0.3 : 1.55 + R() * 0.32; // (a few children)
-      q.p.push(ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw, pack(pick(SHIRTS)), pack(pick(PANTS)), pack(pick(SKIN)), pack(pick(HAIR))); q.n++;
+      q.p.push(ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw, ...dress(pick)); q.n++;
     };
     const furn = (kind, x, y, z, yaw) => { const q = cellOf(x, z, y); q.f[kind].push(x, y, z, yaw); };
     // a stretch of walkable line: stations [x, y, z, ok, why] -> straight pieces (turn < 20°, ≤ 90 m, heights linear within 0.12 m)

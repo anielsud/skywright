@@ -79,8 +79,11 @@ struct Crowd {
   int cellOf(double x, double z, double y) { const int i = (int)fl(x / CELL), j = (int)fl(z / CELL); int at = -1; g.cells.any(i, j, [&](int e) { at = e; return true; }); if (at >= 0) return at; g.cells.put(i, j); Cell& c = g.C.add(); memset(&c, 0, sizeof c); c.x = (i + 0.5) * CELL; c.z = (j + 0.5) * CELL; c.y = y; return g.C.n - 1; }
   void person(double ax, double ay, double az, double len, double dx, double dz, double rise, double speed, double at, double sit, double yaw) {
     const int c = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay); const bool child = g.R() < 0.06; const double r = g.R(), h = child ? 1.1 + r * 0.3 : 1.55 + r * 0.32; const double v[12] = {ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw};
-    for (double q : v) g.P.add() = (float)q; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][(int)(g.R() * nCloth[k])]; g.Pc.add() = c;
+    for (double q : v) g.P.add() = (float)q; dress(); g.Pc.add() = c;
   }
+  // shirt, trousers, skin, hair: the trousers another colour than the shirt (all one dark or plain colour, a figure without folds or seams looks undressed)
+  static bool alike(int a, int b) { int s = 0; for (int k = 0; k < 24; k += 8) { const int d = (a >> k & 255) - (b >> k & 255); s += d * d; } return s < 3600; }
+  void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
   void thing(int kind, double x, double y, double z, double yaw) { if (g.H) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return; y = h; } /* (by a new road: on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; }
 
   void begin(int plot, u32 seed) {

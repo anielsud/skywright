@@ -39,10 +39,10 @@ function library(P = PARTS, over = {}) {
     h.writeUInt16LE(i, 84); h.writeUInt16LE(1, 86); h[88] = flags; h[89] = o.age || 0; h[90] = o.more || 0; h.writeInt32LE(o.with ?? -1, 92); heads.push(h); const w = Buffer.alloc(12); b.forEach((v, k) => w.writeInt16LE(Math.round(v * 1000), k * 2)); bx.push(w); });
   const H = { mark: 0x3142494c, kinds: KINDS.length, parts: P.length, clusters: cl, boxes: P.length, quads: QUADS, kindZ: 40, partZ: 96, ...over }, body = Buffer.concat([...kinds, ...heads, ...vt, ...bx]); return new Uint8Array(Buffer.concat([Buffer.from(new Uint32Array(Object.values(H)).buffer), body, Buffer.alloc(-body.length & 3)]));
 }
-const NAMES = ['deck', 'bench', 'column', 'lamp', 'gone', 'arm', 'head', 'oak']; // (the files' numbers: not the library's order; gone: one that is off)
-const LIBRARY = () => library([...PARTS, ['gone', SOLID, [-9, 0, -9, 9, 9, 9], [1, 1, 1], 60, 200]]);
+export const NAMES = ['deck', 'bench', 'column', 'lamp', 'gone', 'arm', 'head', 'oak']; // (the files' numbers: not the library's order; gone: one that is off)
+export const LIBRARY = () => library([...PARTS, ['gone', SOLID, [-9, 0, -9, 9, 9, 9], [1, 1, 1], 60, 200]]);
 // places: { p: name, x, y, z (m, in the square), t: turn (rad), s: [across, up, along], r: rise, tag, run }
-function square(a, c, L, { base = 0, over = {}, zip = true, names = NAMES } = {}) {
+export function square(a, c, L, { base = 0, over = {}, zip = true, names = NAMES } = {}) {
   const key = (q) => names.indexOf(q.p) * 8 + (q.run || 0) * 2 + (q.tag !== undefined ? 1 : 0), S = L.slice().sort((p, q) => key(p) - key(q)), sets = []; for (const q of S) { const k = key(q), l = sets.at(-1); if (l?.k === k) l.n++; else sets.push({ k, n: 1, part: names.indexOf(q.p), run: q.run || 0, tagged: q.tag !== undefined ? 1 : 0 }); }
   const n = S.length, tags = S.filter((q) => q.tag !== undefined).map((q) => q.tag), H = { mark: 0x31545250, a, c, base, sets: sets.length, places: n, tags: tags.length, ...over }, b = Buffer.alloc(28 + sets.length * 8); b.writeUInt32LE(H.mark, 0); b.writeInt32LE(H.a, 4); b.writeInt32LE(H.c, 8); b.writeFloatLE(H.base, 12); b.writeUInt32LE(H.sets, 16); b.writeUInt32LE(H.places, 20); b.writeUInt32LE(H.tags, 24);
   sets.forEach((s, i) => { b.writeUInt16LE(s.part, 28 + i * 8); b[30 + i * 8] = s.run; b[31 + i * 8] = s.tagged; b.writeUInt32LE(s.n, 32 + i * 8); });
@@ -77,6 +77,9 @@ export async function runCase(c) {
     const k = hit(200.3, 3, 100, 0.6), at = (x) => hit(x, 3, 100, 0.3) !== null; ok('a lamp is found, not solid', k && k[3] === 200 && E.partHit(97, 4, 100, 0, E.halloc(64)) === 2, k); ok('down', E.partDown(k[0], k[1], k[2]) === 1 && !at(200) && at(203)); ok('not twice', E.partDown(k[0], k[1], k[2]) === 0); ok('no such one', E.partDown(0, 0, 9999) === 0 && E.partDown(7, 7, 0) === 0);
     E.partStand(); ok('stood up again', at(200) && at(203));
     const W = list('partWalls', 8, 100, 105, 9); ok('walls: columns, never decks', W.length === 4 && W.every((w) => w[4] === 0.5 && w[5] === 0.5 && Math.abs(w[0] - 100) === 3 && w[7] - w[6] === 8), W); const Q = list('partPosts', 5, 201, 100, 3); ok('posts: what breaks', Q.length === 2 && Q.every((q) => q[4] === 9 && q[3] > 0.05 && q[3] < 0.3), Q);
+    // trees beside the el (its deck over x 96 to 104, 8 m up) and in it: x, crown, height, and what is left of their size
+    const tree = (x, r, h, y = 0) => { const p = putIn(E, new Float32Array([x, y, 115, 1, 0, 0, r, h])); E.partRoom(p, 1, p + 24); const v = new Float32Array(E.memory.buffer, p, 8)[3]; E.hfree(p); return +v.toFixed(2); };
+    ok('a tree clear of the el, or under it, or over it: as it was', tree(90, 5, 15) === 1 && tree(100, 2, 7.5) === 1 && tree(100, 2, 15, 9) === 1, [tree(90, 5, 15), tree(100, 2, 7.5), tree(100, 2, 15, 9)]); ok('its crown in the tracks: smaller', tree(92, 6, 15) === 0.6, tree(92, 6, 15)); ok('up through them: none', tree(100, 5, 40) === 0, tree(100, 5, 40));
     const T = list('partTrees', 5, 0, 0, 400, 400); ok('trees: where, how tall, how old', T.length === 2 && T.some((t) => t[0] === 50 && t[1] === 60 && Math.abs(t[2] - 12) < 0.01 && t[3] === 111) && T.some((t) => Math.abs(t[2] - 7.5) < 0.01), T); ok('none beyond the box', list('partTrees', 5, 0, 0, 40, 400).length === 0);
     E.squareOut(0, 0, 3); ok('let go: nothing there', !ground(100, 105, 9) && !hit(97, 4, 100) && !!hit(500, 4, 100)); E.squareForget(); ok('forgotten', !hit(500, 4, 100));
   }

@@ -67,3 +67,8 @@ EX(squareReady) double squareReady(double r) { return squares::ready(r); }
 EX(squareInAll) int squareInAll(double x0, double z0, double x1, double z1) { return squares::inAll(x0, z0, x1, z1); }
 // one slot's state: 1 near in, 2 far in, 4 drawn far, 8 drawn near, 16 near lost, 32 far lost, 64 its ways in, 128 lost, 256 its parts in, 512 lost (tools and tests)
 EX(squareState) int squareState(int a, int c) { const squares::Slot* s = squares::slot(a, c); return !s || !s->is ? -1 : (s->n ? 1 : 0) | (s->f ? 2 : 0) | (s->shown == 1 ? 4 : s->shown == 2 ? 8 : 0) | (s->lost & 2 ? 16 : 0) | (s->lost & 1 ? 32 : 0) | (s->w ? 64 : 0) | (s->lost & 4 ? 128 : 0) | (s->p ? 256 : 0) | (s->lost & 8 ? 512 : 0); }
+// a cell's trees (kern/woods.h: x, y, z, scale, variant, yaw), each as big as it has room for (parts.h room), 0: none at all. rh: a variant's crown and height (height 0:
+// a stone, which stands anywhere) -> how many were changed
+EX(partRoom) int partRoom(float* d, int n, const float* rh) {
+  int c = 0; if (!MAP.on && !placed::has()) return 0; for (int k = 0; k < n; k++, d += 6) { const float *v = rh + (int)d[4] * 2; if (!(v[1] > 0)) continue; double s = 1; for (; s > .4 && !placed::room(d[0], d[1], d[2], v[0] * d[3] * s, v[1] * d[3] * s); ) s -= .2; if (s < 1) { d[3] = s > .4 ? (float)(d[3] * s) : 0; c++; } } return c;
+}

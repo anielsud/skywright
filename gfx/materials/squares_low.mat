@@ -9,12 +9,12 @@
 //   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th unused): the drawable's matrix makes metres. Strips: FLOAT3, cm
 //   custom0  -> CUSTOM0    BYTE4, not normalised. The mesh: the normal * 127, the kind. Strips: x, z which way this edge faces * 50 (longer at a
 //                          corner's mitre), y half the strip's width in cm, the kind
-// kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much of the tarmac's grain shows, g 1: bare land, coloured
-//   from the air photograph, b lit from within (a tunnel's inside: 0.35, its lamps: 3), a what a strip fades to with distance (the kind under it)
+// kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much of the tarmac's grain shows, g 1: open land,
+//   grass, shaded by the air photograph, 2: a block's ground, as the photograph and the land cover have it (squares.h lots), 3: paving stones, b lit from within (a tunnel's inside: 0.35, its lamps: 3), a what a strip fades to with distance (the kind under it)
 //
 // All light is per vertex (light_vertex.glsl, as road_low_vl has it). Reads per pixel: the grain, the photograph and, for the land, the city's
 // cover (squares_low) or the paving's array too (squares_pave); a strip only the grain.
-// variables: vFogA (fog T, lit from within), vFogB (fog I, grain's u), vLa (light times colour, grain), vLs (light added, how much photograph),
+// variables: vFogA (fog T, lit from within), vFogB (fog I, grain's u), vLa (light times colour, grain), vLs (light added, how much photograph + 2 x: 0 open land, 1 a block's, 2 paving stones, 3 a hard surface, far off the photograph's),
 //   vCol (colour, grain's v)
 //
 // PARAMETERS  far float4: the hard surfaces fade to the photograph from x m on, over 1 / y m; the strips to what is under them from z m on, over 1 / w
@@ -51,6 +51,7 @@ vertex {
 #define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
 #include "include/light_vertex.glsl"
+#include "include/under_light.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec4 c0 = getCustom0();
@@ -70,18 +71,23 @@ vertex {
         float photo = 0.0;
 #else
         highp vec3 n = normalize(c0.xyz);
-        float photo = max(way.g, clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y));
+#if SQ_PAVE
+        float photo = max(step(0.5, way.g), clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y)), as_ = way.g > 2.5 ? 2.0 : way.g == 1.0 ? 0.0 : way.g == 2.0 ? 1.0 : 3.0;
+#else
+        float photo = max(way.g == 1.0 || way.g == 2.0 ? 1.0 : 0.0, clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y)), as_ = way.g == 1.0 ? 0.0 : way.g == 2.0 ? 1.0 : 3.0;
+#endif
+        photo += 2.0 * as_;
 #endif
         highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
         highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
         highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
         vec3 fogT, fogI, la, ls;
         fogVertex(wpU, camU, viewZ, fogT, fogI);
-        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls);
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls); la += underLight(n);
         /* (in a tunnel none of the day's light: its own) */
         float in_ = step(0.01, way.b); la *= 1.0 - in_; ls *= 1.0 - in_;
         /* (the lamps' pools, evened out: what street_low paints one by one) */
-        float glow = way.b + (1.0 - in_) * (1.0 - way.g) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
+        float glow = way.b + (1.0 - in_) * (way.g == 1.0 || way.g == 2.0 ? 0.0 : 1.0) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
         vec3 a = abs(n);
         highp vec2 uv = a.y > 0.6 ? wpU.xz : vec2(a.x > a.z ? wpU.z : wpU.x, wpU.y);
         material.vFogA = vec4(fogT, glow);
@@ -101,6 +107,7 @@ fragment {
 #include "include/output.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
+#include "include/under_keep.glsl"
 #endif
 #include "include/ground_real.glsl"
 
@@ -114,20 +121,22 @@ fragment {
     }
 #if SQ_PAVE
     /* (terrain_low.mat lotGround, laid square to the map) */
-    vec3 land(highp vec2 p, vec3 raw, vec3 c, float dist) {
+    vec3 land(highp vec2 p, vec3 raw, vec3 c, float dist, float as_) {
         highp vec2 cell = floor(p * vec2(0.03125, 0.04166667));
         float h = tvh(mod(cell, 61.0)), h2 = fract(h * 57.31);
         vec4 P = texture(materialParams_paveA, vec3(p * 0.08333333, floor(4.0 * h * h)));
         P.a = 0.5 * (P.a + texture(materialParams_paveA, vec3(p.yx * 0.0231, 3.0)).a);
-        float bare = bareAt(p);
-        float veg = smoothstep(0.36, 0.4, raw.g / max(raw.r + raw.g + raw.b, 0.03)), l = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+        float bare = as_ < 0.5 ? 0.0 : as_ > 1.5 && as_ < 2.5 ? 1.0 : bareAt(p);
+        float veg = as_ > 1.5 && as_ < 2.5 ? 0.0 : smoothstep(0.36, 0.4, raw.g / max(raw.r + raw.g + raw.b, 0.03)), l = dot(raw, vec3(0.2126, 0.7152, 0.0722));
         vec3 pave = P.rgb * materialParams.satWB.rgb * ((0.9 + 0.2 * h2) * (0.82 + 0.36 * smoothstep(0.02, 0.4, l)));
         vec3 park = mix(vec3(0.105, 0.085, 0.058), vec3(0.062, 0.092, 0.03), smoothstep(0.28, 0.5, P.a)) * materialParams.satWB.rgb;
-        c = mix(c, park, 0.75 * (1.0 - bare)); c *= 0.4 + 1.2 * P.a;
+        c = mix(c, park, (as_ < 0.5 ? 0.9 : 0.75) * (1.0 - bare)); c *= 0.4 + 1.2 * P.a;
         return mix(c, pave, bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist)));
     }
 #else
-    vec3 land(highp vec2 p, vec3 raw, vec3 c, float dist) {
+    vec3 land(highp vec2 p, vec3 raw, vec3 c, float dist, float as_) {
+        if (as_ < 2.5) c = mix(c, vec3(0.07, 0.1, 0.034) * materialParams.satWB.rgb * (0.75 + 0.9 * dot(raw, vec3(0.2126, 0.7152, 0.0722)) + 0.12 * tvh(floor(p / 3.0))), 0.85);
+        if (as_ < 0.5) return c;
         float gc = raw.g / max(raw.r + raw.g + raw.b, 0.03), veg = smoothstep(0.36, 0.39, gc);
         vec3 pave = vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(p / 3.0)));
         return mix(c, pave, bareAt(p) * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist)));
@@ -142,14 +151,15 @@ fragment {
 #if !SQ_STRIP
         highp vec3 wp = getUserWorldPosition();
         vec3 raw = texture(materialParams_satHi, clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0)).rgb;
-        vec3 c = land(wp.xz, raw, realGround(raw, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), length(getWorldCameraPosition() - getWorldPosition()));
-        diffuse = mix(diffuse, c, variable_vLs.w);
+        float as_ = floor(variable_vLs.w * 0.5 + 0.001), photo = clamp(variable_vLs.w - 2.0 * as_, 0.0, 1.0); /* (whole photograph: 1, 3, 5, 7) */
+        vec3 c = land(wp.xz, raw, realGround(raw, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), length(getWorldCameraPosition() - getWorldPosition()), as_);
+        diffuse = mix(diffuse, c, photo);
 #endif
         vec3 em = diffuse * vec3(1.0, 0.86, 0.66) * variable_vFogA.w, lit = diffuse * variable_vLa.rgb + variable_vLs.rgb + em;
 #if SG_SHADOW
         /* (what a face keeps without the sun is its own: one turned from it loses nothing to a shadow) */
         highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
-        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * sgShadeKeepN(fn, G_LEANK.w * G_LEANSKY) + em, variable_vFogA.rgb, variable_vFogB.rgb)
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * underKeep(fn) + em, variable_vFogA.rgb, variable_vFogB.rgb)
 #else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
 #endif
