@@ -4,19 +4,20 @@
 import * as THREE from 'three';
 
 export const PICTURES = ['cab', 'cab-tread', 'cab-brushed', 'cab-carbon', 'jet-colour', 'jet-glow', 'jet-rough', 'bubble-colour', 'bubble-glow', 'bubble-rough', 'deck-colour', 'deck-glow', 'deck-rough',
-  'capsule-quilt', 'capsule-screen0', 'capsule-screen1', 'capsule-screen2', 'skin', 'windows-46', 'roundel', 'tyre', 'brushed', 'dial', 'soot', 'walkway', 'wear', 'grime', 'panels', 'puff', 'glow'];
+  'capsule-quilt', 'capsule-screen0', 'capsule-screen1', 'capsule-screen2', 'skin', 'windows-46', 'roundel', 'tyre', 'brushed', 'dial', 'soot', 'walkway', 'wear', 'grime', 'panels', 'puff', 'glow',
+  'jet-ladder', 'jet-tape', 'hangar-signs', 'hangar-hills', 'stunt-dirt', 'stunt-classic', 'stunt-graffiti', 'stunt-alpine', 'stunt-tropical', 'stunt-water-alpine', 'stunt-water-tropical', 'stunt-water-graffiti', 'signs'];
 const got = new Map(), coming = new Map(), waiting = new Map(); /* (waiting: name -> the textures made without their image) */
 const have = (name, b) => { got.set(name, b); for (const t of waiting.get(name) || []) { t.image = b; t.needsUpdate = true; } waiting.delete(name); return b; };
-const load = (name) => { let p = coming.get(name); if (!p) coming.set(name, (p = fetch1(name).catch((e) => { coming.delete(name); throw e; }))); return p; };
-async function fetch1(name) {
+const load = (name) => { let p = coming.get(name); if (!p) coming.set(name, (p = fetch1(name).then((b) => have(name, b)).catch((e) => { coming.delete(name); throw e; }))); return p; };
+async function fetch1(name, flip = false) {
   const url = new URL(`../assets/pictures/${name}.webp`, import.meta.url);
   for (let k = 0; ; k++) { /* (a download that fails: asked for again, past any cache) */
-    try { const r = await fetch(url, k ? { cache: 'reload' } : undefined); if (!r.ok) throw new Error(`${r.status}`); const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); return have(name, b); }
+    try { const r = await fetch(url, k ? { cache: 'reload' } : undefined); if (!r.ok) throw new Error(`${r.status}`); const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: flip ? 'flipY' : 'from-image' }); return b; }
     catch (e) { if (k >= 2) throw new Error(`picture ${name}: ${e?.message || e}`); await new Promise((f) => setTimeout(f, 300 + k * 1200)); }
   }
 }
-// the big cockpits' own (52 MB of the 68 unpacked): in memory only once a vehicle has that cockpit
-const OWN = { bubble: ['ck_bubble'], jet: ['ck_fighter', 'ck_tandem'], deck: ['ck_airliner'] }, ownOf = (n) => OWN[n.split('-')[0]];
+// the big cockpits' own: in memory only once a vehicle has that cockpit; and what only a place shows (stunt parks, city signs): once it asks
+const OWN = { bubble: ['ck_bubble'], jet: ['ck_fighter', 'ck_tandem'], deck: ['ck_airliner'], stunt: [], signs: [] }, ownOf = (n) => OWN[n.split('-')[0]];
 export const picturesOf = (design) => PICTURES.filter((n) => { const o = design && ownOf(n); return !o || design.parts.some((p) => o.includes(p.id)); });
 export const picturesIn = (design) => picturesOf(design).every((n) => got.has(n));
 // what a vehicle of `design` shows, in (no design: every one). Never rejects: a picture short is a plain surface
@@ -29,6 +30,12 @@ export function picture(name, { srgb = false, repeat = null, anisotropy = 1 } = 
   if (t.image) t.needsUpdate = true; else { if (!waiting.has(name)) waiting.set(name, new Set()); waiting.get(name).add(t); load(name).catch((e) => console.warn(e.message)); }
   return t;
 }
+// its image, or null while it isn't in
+export const pictureImage = (name) => { if (!PICTURES.includes(name)) throw new Error(`no picture ${name}`); const b = got.get(name); if (!b) load(name).catch((e) => console.warn(e.message)); return b || null; };
+// the image for one use, not kept (its asker's to close); flip: bottom row first
+export const pictureOnce = (name, { flip = false } = {}) => fetch1(name, flip);
+// are some on their way? (world.js waitingOn: a flight starts with them in)
+export const picturesComing = () => coming.size > got.size;
 // a row of plain colours ([r, g, b] of 0-255 each), read without blending: a palette
 export function swatches(L, srgb = false) {
   const t = new THREE.DataTexture(Uint8Array.from(L.flatMap((c) => [...c, 255])), L.length, 1, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;

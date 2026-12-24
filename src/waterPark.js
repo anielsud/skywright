@@ -20,7 +20,7 @@
 //   z = -38 (slalom):    five buoy gates to weave through, the waterfall
 import * as THREE from 'three';
 import { clamp } from './noise.js';
-import { Site, THEMES, V, Y, stuntMaterials } from './stuntKit.js';
+import { Site, THEMES, V, Y, stuntMaterials, waterSigns } from './stuntKit.js';
 import { WATER_SITES } from './sites.js';
 
 
@@ -48,7 +48,7 @@ export class WaterParks {
   }
   constructor(world, cfg, site, t0) {
     const base = THEMES[cfg.theme || 'tropical'], t1 = performance.now();
-    this.theme = { ...base, signs: { ...base.signs, name: 'WATER PARK', jump: 'MEGA JUMP', wall: 'SLALOM', words: { loop: 'HOOP', banked: 'BOOST', tabletop: 'KICKERS', whoops: 'SPLASH!' } } };
+    this.theme = { ...base, signs: waterSigns(base) };
     const all = stuntMaterials(this.theme); this.mats = { paint: all.paint, sign: all.sign, lamp: all.lamp };
     all.earth.map.dispose(); all.earth.dispose(); all.pool.dispose(); // (no dirt or light pools on the water)
     this.site = site;

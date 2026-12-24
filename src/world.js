@@ -5,6 +5,7 @@ import { freeTexOnUpload } from './gpuFree.js';
 import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
+import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
@@ -1421,6 +1422,7 @@ export class World {
   loaded() { return !this.waitingOn(); }
   // what loaded() still waits for, the first of them (null: nothing): flight_ready's settle_wait (main.js, #469)
   waitingOn() {
+    if (picturesComing()) return 'textures';
     for (const u of Object.values(this.detailU)) if (u?.value?.isTexture && !u.value.image) return 'textures';
     if (this.layout && !this.layout.viewReady()) return 'layout'; // (the baked layout's first view: fine round the start, drawn in reach, layout/runtime.js begin)
     if (!this.layout && this.roadCam && this.roadGroup?.userData.update && !this.roadGroup.userData.update(this.roadCam, 0, 2500)) return 'roads'; // (with the layout, it draws the roads round the start: today's tiles stream in after, #371; without it, those round the start built now, behind the loading screen)
