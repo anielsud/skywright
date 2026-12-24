@@ -25,7 +25,7 @@ struct Signs {
   static constexpr double CELL = 250;
   struct Tier { double bb, wall, paint, ts, tsAll, post, gantry; }; // (signs.js TIER)
   struct Rect { double u0, v0, u1, v1; };
-  struct Cell { i32 i, j, at[4], lv; }; // (at: its posts, stops, gantries in list; lv: 0 not made, 1 gantries only, 2 all)
+  struct Cell { i32 i, j, at[4], lv, late; }; // (at: its posts, stops, gantries in list; lv: 0 not made, 1 gantries only, 2 all; late: one of its gantries waits for the new roads' lanes)
   struct Ask { double x, z; double* D; i32 nD, nB, id, made; const Solids* S; }; // (a relief cell's signs asked for: its buildings' numbers, then its shops' boards; kept, to be made again for a new renderer)
   struct Vtx { float p[3]; i8 n[4]; float uv[2]; u8 c[4]; };
   struct Out { Vtx* v; void* ix; i32 nv, ni, at[4]; float box[3][6]; double x, z; };
@@ -156,18 +156,28 @@ struct Signs {
     octagon({x + ux * 0.05, y + 2.45, z + uz * 0.05}, {ux, 0, uz}, 0.38, face[F_STOP]); octagon({x + ux * 0.03, y + 2.45, z + uz * 0.03}, {-ux, 0, -uz}, 0.38, face[F_GREY]); st[ST_STOP]++;
   }
   // over an expressway: two posts beyond its edges, a truss across, a green panel facing the traffic (exit, route, destination; letters about 0.45 m)
-  // over the new roads its feet stand past their edges, up to 8 m farther out than the survey's road was wide; where that's road too, there's none (-1)
-  static double clearOf(double x, double z, double cx, double cz, double half) {
-    if (!squares::here(x, z)) return half; for (double h = half; h <= half + 8; h += 0.5) { bool ok = true; for (int s = -1; s <= 1; s += 2) for (double e = -0.5; e <= 0.5; e += 0.5) { const double X = x + cx * (h + e) * s, Z = z + cz * (h + e) * s; const int k = Crowd::kindAt(X, Z); ok &= k != 2 && k != 3 && ab(gridAt(X, Z) - gridAt(x, z)) < 3; } if (ok) return h; } return -1;
+  // over the new roads: the expressway lanes going the board's way that lie side by side nearest the place the survey has it -> their middle, height and width, and how far
+  // to either side of it a foot clears every lane (foot: a shoulder or a median will do; not within 8 m of the edge: 0). -1: that square's
+  // lanes aren't in yet; 0: none there
+  static int spanned(double& x, double& z, double& y, double& w, double X, double Z, double* foot) {
+    if (!ways::over(x, z)) return -1; struct L { double at, y; bool deck; }; L l[48], all[96]; int n = 0, m0 = 0; const int a0 = (int)fl((x - 30) / squares::SIDE_M), a1 = (int)fl((x + 30) / squares::SIDE_M), c0 = (int)fl((z - 30) / squares::SIDE_M), c1 = (int)fl((z + 30) / squares::SIDE_M);
+    for (int c = c0; c <= c1; c++) for (int a = a0; a <= a1; a++) if (const ways::Head* h = ways::at(a, c)) for (int i = 0; i < h->nl; i++) {
+      const ways::Line& e = h->ln(i); if (e.flags & 2) continue; const bool fast = e.cls < 2 || e.cls == 9 || e.cls == 10; const ways::P3* p = h->of<ways::P3>(h->pt) + e.at; double was = 0;
+      for (int k = 0; k < e.n; k++) { const double dx = h->px(p[k]) - x, dz = h->pz(p[k]) - z, on = dx * X + dz * Z; if (k && (was < 0) != (on < 0)) { const double ux = h->px(p[k]) - h->px(p[k - 1]), uz = h->pz(p[k]) - h->pz(p[k - 1]), t = on / (on - was), at = (dx - ux * t) * -Z + (dz - uz * t) * X; const L it = {at, h->py(p[k]) + (h->py(p[k - 1]) - h->py(p[k])) * t, (e.flags & 1) != 0}; if (ab(at) < 70 && m0 < 96) all[m0++] = it; if (fast && (ux * X + uz * Z) > .85 * hyp2(ux, uz) && ab(at) < w / 2 + 25 && n < 48) l[n++] = it; } was = on; }
+    }
+    msort(l, n, [](const L& p, const L& q) { return p.at < q.at; }); int b0 = 0, b1 = -1; double best = 12; for (int i = 0; i < n;) { int j = i; while (j + 1 < n && l[j + 1].at - l[j].at < 5.5 && ab(l[j + 1].y - l[j].y) < 1.2) j++; const double d = hi(0, hi(l[i].at, -l[j].at)); if (d < best || (d == best && j - i > b1 - b0)) { best = d; b0 = i; b1 = j; } i = j + 1; }
+    if (b1 < b0) return 0; const double m = (l[b0].at + l[b1].at) / 2; x -= Z * m; z += X * m; w = l[b1].at - l[b0].at + 3.6; y = l[(b0 + b1) / 2].y; const bool deck = l[(b0 + b1) / 2].deck;
+    for (int s = 0; s < 2; s++) { double h = w / 2 + 1; const double end = h + 8; for (; !deck && h <= end; h += .25) { bool ok = true; for (int i = 0; i < m0 && ok; i++) ok = ab(all[i].at - m - (s ? h : -h)) > 2.5 || ab(all[i].y - y) > 5; if (ok) break; } if (h > end) return 0; foot[s] = deck ? w / 2 + 1.6 : h; } return 1;
   }
-  void gantry(const i32* v) {
-    Run& q = R[STREET]; const double x = v[0] / 10.0, z = v[1] / 10.0, a = v[2] / 1000.0, w = v[3] / 10.0, X = fcos(a), Z = fsin(a), y = groundAt(x, z, gridAt(x, z) + 40).h, half = clearOf(x, z, -Z, X, w / 2 + 1.6), yT = y + 6.4; if (half < 0) return;
-    for (int s = -1; s <= 1; s += 2) box(q, x - Z * half * s, z + X * half * s, X, Z, 0.18, 0.18, y, yT + 0.9, face[F_STEEL]); box(q, x, z, -Z, X, half, 0.12, yT, yT + 0.12, face[F_STEEL]); box(q, x, z, -Z, X, half, 0.12, yT + 0.78, yT + 0.9, face[F_STEEL]);
-    int L[2], n = 0; for (int k = 5; k < 7; k++) if (!blank(nameAt, v[k])) L[n++] = v[k]; if (!n) return; double lw = 0; const double gh = 0.85; for (int k = 0; k < n; k++) lw = hi(lw, wide(L[k], gh));
+  bool gantry(const i32* v) { // (false: to be made again once the lanes there are in)
+    Run& q = R[STREET]; double x = v[0] / 10.0, z = v[1] / 10.0, a = v[2] / 1000.0, w = v[3] / 10.0, X = fcos(a), Z = fsin(a), y = 0, foot[2] = {w / 2 + 1.6, w / 2 + 1.6}; if (squares::here(x, z)) { const int k = spanned(x, z, y, w, X, Z, foot); if (k < 1) return !k; } else y = groundAt(x, z, gridAt(x, z) + 40).h;
+    const double half = (foot[0] + foot[1]) / 2, mid = (foot[1] - foot[0]) / 2, mx = x - Z * mid, mz = z + X * mid, yT = y + 6.4;
+    for (int s = -1; s <= 1; s += 2) box(q, mx - Z * half * s, mz + X * half * s, X, Z, 0.18, 0.18, y, yT + 0.9, face[F_STEEL]); box(q, mx, mz, -Z, X, half, 0.12, yT, yT + 0.12, face[F_STEEL]); box(q, mx, mz, -Z, X, half, 0.12, yT + 0.78, yT + 0.9, face[F_STEEL]);
+    int L[2], n = 0; for (int k = 5; k < 7; k++) if (!blank(nameAt, v[k])) L[n++] = v[k]; if (!n) return true; double lw = 0; const double gh = 0.85; for (int k = 0; k < n; k++) lw = hi(lw, wide(L[k], gh));
     const double W = lo(w + 2.8, lw + 0.8), H = n + 0.3, yb = yT + 0.8 - H; const V3 nn = {-X, 0, -Z}, r = {-Z, 0, X}, o = {x + nn.x * 0.2, 0, z + nn.z * 0.2}, o2 = {o.x + nn.x * 0.005, 0, o.z + nn.z * 0.005};
     rect(q, o, r, nn, -W / 2, yb, W / 2, yb + H, face[F_GREEN]); rect(q, {x + nn.x * 0.17, 0, z + nn.z * 0.17}, no(r), no(nn), -W / 2, yb, W / 2, yb + H, face[F_GREY]);
     for (int k = 0; k < n; k++) letter(o2, r, nn, L[k], -wide(L[k], gh) / 2, yb + H - 0.15 - (k + 1) + 0.05, gh);
-    if (!blank(nameAt, v[4])) { const double ew = wide(v[4], 0.42) + 0.4; rect(q, o, r, nn, W / 2 - ew, yb + H, W / 2, yb + H + 0.6, face[F_GREEN]); letter(o2, r, nn, v[4], W / 2 - ew + 0.2, yb + H + 0.08, 0.42); } st[ST_GANTRY]++;
+    if (!blank(nameAt, v[4])) { const double ew = wide(v[4], 0.42) + 0.4; rect(q, o, r, nn, W / 2 - ew, yb + H, W / 2, yb + H + 0.6, face[F_GREEN]); letter(o2, r, nn, v[4], W / 2 - ew + 0.2, yb + H + 0.08, 0.42); } st[ST_GANTRY]++; return true;
   }
 
   // ---- groups
@@ -183,7 +193,7 @@ struct Signs {
   Out* cell(double x, double z, const double* D, int nD, const double* B, int nB, const Solids* s) { begin(x, z); S = s; for (int a = 0; a < nD; a += RD_H + 3 * (int)D[a + RD_n] + 7 * (int)D[a + RD_tanks]) roof(D + a); for (int k = 0; k < nB; k++) shop(B + k * 9); return done(); }
   // a street cell's
   Out* street(int c, int lv) {
-    Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) if (old(post + list[k] * 10)) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) if (old(stop + list[k] * 5)) stopAt(stop + list[k] * 5); } for (int k = C.at[2]; k < C.at[3]; k++) gantry(gant + list[k] * 7); return done();
+    Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) if (old(post + list[k] * 10)) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) if (old(stop + list[k] * 5)) stopAt(stop + list[k] * 5); } C.late = 0; for (int k = C.at[2]; k < C.at[3]; k++) if (!gantry(gant + list[k] * 7)) C.late = 1; return done();
   }
   static bool old(const i32* v) { return !squares::here(v[0] / 10.0, v[1] / 10.0); } // (the survey's crossroads are the old streets')
 
@@ -239,12 +249,13 @@ struct Signs {
   static double away(int a, int c, double x, double z) { const double X = a * squares::SIDE_M, Z = c * squares::SIDE_M; return hyp2(hi(hi(X - x, 0), x - X - squares::SIDE_M), hi(hi(Z - z, 0), z - Z - squares::SIDE_M)); }
   // is the ground in there and all round, which a corner is looked for on? (a square whose file is broken isn't waited for)
   static bool grounded(int a, int c) { for (int k = 0; k < 9; k++) { const squares::Slot* s = squares::slot(a + k % 3 - 1, c + k / 3 - 1); if (s && s->is && !s->n && !s->f && !(s->lost & 3)) return false; } return true; }
+  bool lanesIn(const Cell& C) const { for (int k = C.at[2]; k < C.at[3]; k++) { const i32* v = gant + list[k] * 7; const double x = v[0] / 10.0, z = v[1] / 10.0; if (squares::here(x, z) && !ways::over(x, z)) return false; } return true; }
   void room(int n) { hfree(want.p); want = {}; want.c = (n + NLAID) * 2; want.p = (i32*)halloc(want.c * 4 + 4); }
   // the camera's at (x, z): which cells go (their level then 0) and which are wanted (want: cell, level each, nearest first), looked at each 40 m
   void step(double x, double z) {
     if (placed && wayed == MAP.wayed + MAP.seen && !(hyp2(x - at[0], z - at[1]) > 40)) return; placed = 1; wayed = MAP.wayed + MAP.seen; at[0] = x; at[1] = z; want.n = wants = 0; struct N { double d; i32 c, lv; }; Vec<N> L;
     for (int c = 0; c < cells.n; c++) { Cell& C = cells.p[c]; const double X = C.i * CELL, Z = C.j * CELL, d = hyp2(hi(hi(X - x, 0), x - X - CELL), hi(hi(Z - z, 0), z - Z - CELL)); const int lv = d < T.post ? 2 : d < T.gantry && C.at[3] > C.at[2] ? 1 : 0;
-      if (C.lv && C.lv != lv) C.lv = 0; if (lv && !C.lv) L.push({d, c, lv}); }
+      if (C.lv && (C.lv != lv || (C.late && lanesIn(C)))) C.lv = 0; if (lv && !C.lv) L.push({d, c, lv}); }
     for (Laid& l : laid) if (l.id) { const ways::Head* h = ways::at(l.a, l.c); if (!h || h->uid != l.uid || !(away(l.a, l.c, x, z) < T.post + 40)) l.id = 0; else if (l.lv < 2) L.push({away(l.a, l.c, x, z), -l.id, 2}); }
     if (MAP.on) for (double c = fl((z - T.post) / squares::SIDE_M); c * squares::SIDE_M < z + T.post; c++) for (double a = fl((x - T.post) / squares::SIDE_M); a * squares::SIDE_M < x + T.post; a++) {
       const ways::Head* h = ways::at((int)a, (int)c); const double d = away((int)a, (int)c, x, z); if (!h || d >= T.post || !grounded((int)a, (int)c)) continue; Laid* to = 0; bool had = false; for (Laid& l : laid) if (!l.id) { if (!to) to = &l; } else if (l.a == (int)a && l.c == (int)c) had = true; if (had || !to) continue;

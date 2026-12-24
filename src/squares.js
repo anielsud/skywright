@@ -26,6 +26,7 @@ export const SIDE = 400, FORMAT = 2;
 export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES = 300;
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; kern/squareStream.h Reach), by tier
 const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] }; for (const k in REACH) REACH[k].push(DRIVEN[k] + LANES);
+const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living street', 'service', 'motorway ramp', 'trunk ramp', 'primary ramp', 'secondary ramp', 'tertiary ramp', 'busway']; // (a lane's l_class)
 const TRIES = 3, WAIT = 1500, AT_ONCE = 6, A_FRAME = 2, FIRST = 2000; // (times a fetch is tried, ms between; files on their way at once; put in a frame in flight; m of the first view)
 const fetched = async (url) => { const r = await fetch(url); if (!r.ok) { const e = new Error(`${r.status}`); e.gone = r.status === 404 || r.status === 410; throw e; } return r.arrayBuffer(); };
 
@@ -124,6 +125,8 @@ export class Squares {
   readyIn(x0, z0, x1, z1) { return !!this.E.squareInAll(x0, z0, x1, z1); }
   // where a car can start on the new roads near (x, z): { x, y, z, fx, fz, d }, or null: none in there (kern/ways.h start)
   startNear(x, z) { const E = this.E; E.areset(); const p = E.aalloc(48) >>> 0; if (!E.wayStart(x, z, p)) return null; const [X, y, Z, fx, fz, d] = new Float64Array(E.memory.buffer, p, 6); return { x: X, y, z: Z, fx, fz, d }; }
+  // the lanes nearest (x, z), of each class the nearest: [{ kind, d }] (the viewer's readout: kern/ways.h near)
+  lanesNear(x, z, most = 4) { const E = this.E, N = 64; E.areset(); const p = E.aalloc(N * 24) >>> 0, n = E.wayNear(x, z, p, N), o = new Float64Array(E.memory.buffer, p, n * 3), out = new Map(); for (let i = 0; i < n * 3; i += 3) { const kind = (CLASSES[o[i + 1]] ?? 'other') + (o[i + 2] & 2 ? ' (tunnel)' : o[i + 2] & 1 ? ' (bridge)' : ''); if (!out.has(kind)) out.set(kind, { kind, d: +o[i].toFixed(1) }); } return [...out.values()].slice(0, most); }
   // ---- what stands on them (kern/parts.h). part: is there a square with parts here (its trees are then the only street trees)
   parted(x, z) { const i = Math.floor(x / SIDE) - this.a0, j = Math.floor(z / SIDE) - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && (this.is[j * this.na + i] & 4) !== 0; }
   ask(n, f) { const E = this.minds[0] || this.E, p = E.halloc(n * 8) >>> 0, k = f(E, p), o = new Float64Array(E.memory.buffer, p, n).slice(); E.hfree(p); return [k, o]; } /* (not in the arena: whoever asks may be in the middle of something there) */

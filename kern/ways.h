@@ -169,6 +169,13 @@ static bool start(double x, double z, double* o) {
         best = d; o[0] = X; o[1] = h->py(p[a]) + (p[b].y - p[a].y) * t / 100; o[2] = Z; o[3] = (p[b].x - p[a].x) / l; o[4] = (p[b].z - p[a].z) / l; o[5] = d; } } }
   return best < 700;
 }
+// the lanes nearest (x, z), nearest first, within 200 m -> o: how far, class, flags of each; how many
+static int near(double x, double z, double* o, int most) {
+  int n = 0; for (int q = 0; q < MAP.na * MAP.nc; q++) { const Head* h = (const Head*)MAP.s[q].w; if (!h || hyp2(h->x - x, h->z - z) > 483) continue;
+    for (int i = 0; i < h->nl; i++) { const Line& L = h->ln(i); const P3* p = h->of<P3>(h->pt) + L.at; double d = 200; for (int k = 0; k + 1 < L.n; k++) { const double ax = h->px(p[k]) - x, az = h->pz(p[k]) - z, ex = h->px(p[k + 1]) - x - ax, ez = h->pz(p[k + 1]) - z - az, l = ex * ex + ez * ez, t = l > 0 ? clampd(-(ax * ex + az * ez) / l, 0, 1) : 0; d = lo(d, hyp2(ax + ex * t, az + ez * t)); }
+      if (d >= 200 || (n == most && d >= o[(n - 1) * 3])) continue; int k = n < most ? n++ : n - 1; for (; k > 0 && o[(k - 1) * 3] > d; k--) for (int e = 0; e < 3; e++) o[k * 3 + e] = o[(k - 1) * 3 + e]; o[k * 3] = d; o[k * 3 + 1] = L.cls; o[k * 3 + 2] = L.flags; } }
+  return n;
+}
 static double every(const Joint& j) { return j.kind == J_SIGNALS ? TURN_S * j.groups : 69; }
 static double since(const Head& h, int walk, double T) {
   const Walk& w = h.wk(walk); const Joint* j = w.joint >= 0 ? &h.jt(w.joint) : 0; const double e = j ? every(*j) : 69; double t; if (j && j->kind == J_SIGNALS && w.leg < j->nleg) t = T + j->off - TURN_S * h.am(j->leg + w.leg).group - GO - AMBER - WAIT; else t = T + ((u32)(h.a * 73856093) ^ (u32)(h.c * 19349663) ^ (u32)(walk * 83492791)) % 6900 / 100.0;

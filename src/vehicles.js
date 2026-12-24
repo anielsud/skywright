@@ -82,7 +82,8 @@ export class Vehicles {
     // (the road graph, laneGraph.js: cars go from road to road at the junctions)
     this.graph = new RoadLanes(world.net, r);
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
-    this.lanesReady = lay ? bakedLanes(world).then((B) => { const ok = !!B && !this.disposed && this.graph.useBaked(B); if (ok) this.K.again(); return ok; }) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
+    this.oldLanes = () => { this.oldLanes = null; return (this.lanesReady = lay ? bakedLanes(world).then((B) => { const ok = !!B && !this.disposed && this.graph.useBaked(B); if (ok) this.K.again(); return ok; }) : Promise.resolve(false)); }; // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
+    if (world.squares) this.lanesReady = Promise.resolve(false); else this.oldLanes(); // (with new roads: not before an old one that is left comes near, update())
     this.signals = new Signals(this.graph, { city, layout: lay, fresh: !!world.squares }); this.signals.build(); // (a city's crossroads: traffic lights)
     const movers = [], on = []; // (every car that drives: its type and paint; its lane, where along it, its speed and the speed it likes)
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
@@ -157,6 +158,8 @@ export class Vehicles {
   place(c, L, s) { return this.K.place(c, L, s); }
   loosen(c) { return this.K.loosen(c); }
   update(dt, camPos) {
+    /* (an old road that is left, where there are new ones too: what is baked for it, once it is near: looked for every 400 m) */
+    if (this.oldLanes && camPos) { const k = Math.floor(camPos.x / 400) * 65536 + Math.floor(camPos.z / 400); if (k !== this.oldAt) { this.oldAt = k; if (this.graph.n && this.graph.left(camPos.x, camPos.z, 2000)) this.oldLanes(); } }
     this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t, clockOf(W));
   }
   // A frame of the traffic meeting you (main.js, after update; #625): your vehicle (ac) shoving cars aside, as if each weighed a

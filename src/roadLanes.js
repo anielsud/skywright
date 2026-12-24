@@ -79,6 +79,11 @@ export class RoadLanes extends LaneGraph {
     const { road, a, b, fwd, len } = this.col, { start, x: X, z: Z } = this.C, no = (this.no = new Uint8Array(this.n)), cum = new Float64Array(this.n), was = this.totalLen; let acc = 0;
     for (let i = 0; i < this.n; i++) { const p = start[road[i]] + a[i], q = start[road[i]] + b[i]; if (gone(X[p], Z[p]) || gone(X[q], Z[q])) no[i] = 1; else acc += len ? len[i] : this.cum[i] - (i ? this.cum[i - 1] : 0); cum[i] = acc; } this.cum = cum; this.totalLen = acc; return was > 0 ? acc / was : 0;
   }
+  /* is there one of those within r of (x, z), to a 400 m cell? */
+  left(x, z, r) {
+    const G = this.grid, no = this.no, at = (v) => Math.floor(v / 400), u1 = Math.min(G.W - 1, at(x + r) - G.x0), v1 = Math.min(G.H - 1, at(z + r) - G.z0);
+    for (let v = Math.max(0, at(z - r) - G.z0); v <= v1; v++) for (let u = Math.max(0, at(x - r) - G.x0); u <= u1; u++) for (let q = G.start[v * G.W + u]; q < G.start[v * G.W + u + 1]; q++) if (!no?.[G.at[q]]) return true; return false;
+  }
   next(L) { const N = super.next(L); return N && this.no?.[N.i] ? null : N; }
   pick() { const t = this.r() * this.totalLen, C = this.cum; let lo = 0, hi = C.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < t) lo = m + 1; else hi = m; } return this.lane(lo); }
   pickNear(x, z, r0, r1) {
