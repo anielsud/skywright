@@ -8,10 +8,10 @@ city's street trees with them, and the octahedral impostors; `canopy`: the far c
 `impcap_low.mat`, `impsup_low.mat`, `canopy_low.mat`; the frame-wide values are the global slots (`SG_GLOBALS 1`).
 Every quality. The ground cover: [medium-content.md](medium-content.md).
 
-- **What there is to draw is kept in C++** (`kern/grove.h`, `src/groveK.js`): the cells and their plants once each, and out of them the
-  renderer's own records (`veg_low`'s 12 numbers, `octimp_low`'s 8) and blocks. The layer asks each frame for what has changed
-  (`models`, `stands`, `lump`, `place`, `gone`) and sends it on as it is (`instanceBlocksRaw`, `instanceData`). `src/flora.js` has the
-  plants' models, how far each quality's trees go, and hands out the cells to make.
+- **Drawn by C++.** `kern/grove.h` keeps the cells and their plants, once each, and makes the records (`veg_low`'s 12 numbers, `octimp_low`'s 8) and
+  blocks; `kern/trees.h` makes the drawables, sets and pictures from them and writes the renderer's records (the pen: LAYERS.md "A layer
+  drawn by C++"); `kern/canopy.h` does the far canopy. The page (`flora.js`, `src/groveK.js`) sends the camera in and the records on.
+  `src/flora.js` has the plants' models, how far each quality's trees go, and hands out the cells to make.
 - **What else reads them.** `Flora.hit` / `trunks` (collision, the walker) and `lateNow` ask the same cells. `World.waitingOn`
   waits on `flora.captured` / `rockCaptured`: the layer sets them when its capture is done. `flora.group.visible` (World's
   high-altitude hiding, goto.py's `noTrees`) and `canopy.group.visible` are three groups (empty) and the layer follows them.
