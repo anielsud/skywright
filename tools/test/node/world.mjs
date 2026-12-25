@@ -27,7 +27,7 @@ Villages.raw = true; // (a village chunk's vertices as they were written, for wh
 
 const worlds = new Map();
 // a worker goes on to another place only when no case is left for the one it has (run.mjs pick): that one's World goes
-export const only = (id) => { for (const k of [...worlds.keys()]) if (k !== id) worlds.delete(k); };
+export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { worlds.delete(k); o.world.kern?.end(); } }; // (its module's memory back at once: it lies in the session's, src/worldK.js make, for the next one's)
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });
 
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }

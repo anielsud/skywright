@@ -8,7 +8,7 @@ const LM_CELL = 200, all = new WeakMap(), PIECE = { solid: true, piece: true }, 
 export class OldHits {
   static of(w) { let H = all.get(w); if (!H) all.set(w, (H = new OldHits(w))); return H; }
   constructor(w) { this.w = w; this.trees = new Map(); this.flat = new Map(); this.vehicles = 0; this.tubes = new Map(); this.trunkFlat = 0; }
-  reset() { for (const [t, h] of this.flat) t[3] = h; this.flat.clear(); this.trees.clear(); }
+  reset() { for (const [t, h] of this.flat) t[3] = h; this.flat.clear(); this.trees.clear(); this.again(); }
   flatten(t) { if (!this.flat.has(t)) this.flat.set(t, t[3]); t[3] = 0; }
   get grid() { const T = this.w.towns; return (T?.city || T)?.grid; }
   // ---- trees
