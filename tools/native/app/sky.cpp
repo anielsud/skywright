@@ -88,7 +88,8 @@ void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
 void gameFrame(const Frame& f) {
     for (int i = 0; i < f.nTouches; i++) {
         const Touch& q = f.touches[i]; if (q.what == 0 && S.finger < 0) { S.finger = q.id; S.fx = q.x; S.fy = q.y; }
-        else if (q.what == 1 && q.id == S.finger) { S.yaw += (q.x - S.fx) * 0.002; S.pitch = std::min(1.4, std::max(-0.6, S.pitch + (q.y - S.fy) * 0.002)); S.fx = q.x; S.fy = q.y; } else if (q.what == 3 || (q.what == 2 && q.id == S.finger)) S.finger = -1;
+        else if ((q.what == 1 || q.what == 2) && q.id == S.finger) { /* (it may lift further on than it was last seen) */ S.yaw += (q.x - S.fx) * 0.002; S.pitch = std::min(1.4, std::max(-0.6, S.pitch + (q.y - S.fy) * 0.002)); S.fx = q.x; S.fy = q.y; }
+        if (q.what == 3 || (q.what == 2 && q.id == S.finger)) S.finger = -1;
     }
     const double hour = f.in[0] > 0 && f.in[0] < 24 ? f.in[0] : 15; if (hour != S.hour) { S.hour = hour; game_wxHour(S.W, hour, 10); game_wxLight(S.W); }
     // the camera: along at 80 m/s, looking where the finger turned it. R: its right, up and back

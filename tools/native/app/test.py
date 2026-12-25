@@ -37,8 +37,13 @@ adb('shell', 'settings', 'put', 'global', 'angle_gl_driver_all_angle', '1'); adb
 adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); adb('install', '-r', a.apk); adb('logcat', '-c'); adb('logcat', '-G', '4M'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); wait(lambda: said('open'), 'the page'); time.sleep(2)
 s = drawing('started'); w, h = s['size']; print('numbers', said('open'), 'size', w, h); q = page(); ok(q['downs'] == 0 and abs(s['in'][2] - 3.14159) < 1e-4, "the page's numbers are in the C++"); ok(abs(page()['seen'][0] - state()['time']) < 3, "the C++'s are in the page")
 tap(w * .5, h * .75); t, q = state(), page(); ok(t['touches'][0] == 1 and t['touches'][2] == 1 and q['downs'] == 0 and abs(t['at'][0] - w * .5) < 2, 'a touch off the page is the C++\'s alone')
-im = shot('day'); day = patch(im); ok(t['game']['read'] == 2 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
-adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '300'); time.sleep(.5); u = state(); ok(u['game']['yaw'] - t['game']['yaw'] > 0.5, f"a finger turns the C++'s camera ({u['game']['yaw'] - t['game']['yaw']:.2f})"); t = u
+t0 = time.time(); early = []
+while sum(day := patch(im := shot('day'))) < 30 and time.time() - t0 < 30: early.append((round(time.time() - t0, 1), state()['drawn'])) # (a busy emulator shows the first frames seconds after they are drawn)
+if early: print('black at first, though drawn: (s, frames)', early)
+ok(t['game']['read'] == 2 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
+adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '300'); t0 = time.time()
+while (u := state())['game']['yaw'] - t['game']['yaw'] <= 0.5 and time.time() - t0 < 5: pass # (the touches may come late)
+ok(u['game']['yaw'] - t['game']['yaw'] > 0.5, f"a finger turns the C++'s camera ({u['game']['yaw'] - t['game']['yaw']:.2f})"); t = u
 k = w / q['w']; bx, by = 60 * k, 45 * k; ok(im.getpixel((int(26 * k), int(45 * k)))[1] > 150, 'the page is over the picture')
 tap(bx, by); t2, q = state(), page(); ok(q['menu'] and q['downs'] == 1 and t2['touches'] == t['touches'], "a touch on the page's button is the page's alone")
 tap(w * .5, h * .5); t2, q = state(), page(); ok(not q['menu'] and t2['touches'] == t['touches'], 'an open menu has the whole screen'); time.sleep(.5)
@@ -47,7 +52,7 @@ if q['menu']: tap(w * .5, h * .5)
 do('night'); time.sleep(1.5)
 night = patch(shot('night')); ok(state()['game']['hour'] == 22 and sum(night) < sum(day) / 3, f'an hour the page changed is in the picture {night}'); do('day')
 adb('shell', 'input', 'keyevent', 'BACK'); time.sleep(.5); ok(page()['back'] == 1, 'back goes to the page')
-do('cost'); C = wait(lambda: next((json.loads(l[5:]) for l in log() if l.startswith('said {"cost"')), None), 'the costs', 90); print('COST', json.dumps(C)); ok(C['cost']['wrong'] == 0, 'blocks of every size cross whole'); shot('cost'); do('close'); time.sleep(.5)
+do('cost'); C = wait(lambda: next((json.loads(l[5:]) for l in log() if l.startswith('said {"cost"')), None), 'the costs', 90); print('COST', json.dumps(C)); ok(C['cost']['wrong'] == 0, 'blocks of every size cross whole'); time.sleep(1); shot('cost'); do('close'); time.sleep(.5)
 pid = adb('shell', 'pidof', ID).strip(); s = state(); adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(5); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(1.5); t = drawing('home and back'); ok(t['windows'] == s['windows'] + 1 and t['away'] == s['away'] + 1, 'the window went and came'); ok(t['time'] - s['time'] < 6.5, f"the time away wasn't played ({t['time'] - s['time']:.1f} s)")
 for to, name in ((1, 'upright'), (0, 'across')): # the screen turned
     adb('shell', 'settings', 'put', 'system', 'user_rotation', str(to)); turn(to); time.sleep(1); t = drawing(name); im = shot(name); ok((t['size'][0] < t['size'][1]) == (to == 1) and t['size'] == list(im.size), f'turned: {t["size"]}'); x, y = t['size']; tap(x * .5, y * .75); u = state(); ok(u['touches'][0] == t['touches'][0] + 1 and abs(u['at'][1] - y * .75) < 2, 'turned: touches where they are'); tap(bx, by); ok(page()['menu'], "turned: the page's button"); tap(x * .5, y * .5)

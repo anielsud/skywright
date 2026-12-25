@@ -18,7 +18,14 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 - **Shaders are kept** between starts (`gfx/core/shader_store.h`): safe if the app is killed in mid-write, begun again when the core, the materials or the graphics driver change.
 - **The game's C++** is all built in, a module an object (`kern.sh`). `sky.cpp` drives the weather, air, sky and clouds with it: C++ -> records -> core, no page involved.
 
-### Numbers between the page and the C++
+### The border between the page and the game
+
+`kern/border.h` and `src/link.js` (how to add to it: its first lines), the same in the browser and here; here a block of bytes goes over as text, in one call a frame (`src/linkApp.js`, `Main.java` `cross`, `frame.cpp`). The call only
+copies, under a short lock: neither side waits for the other's work. The test plays the border's script (`tools/test/borderScript.js`) through it and kills the page in the middle.
+
+**What a crossing costs on a device:** open the app, touch COST, wait 5 seconds, photograph the table. Over about 1 ms for 750 numbers: cross every second frame while no finger is down.
+
+### The test page's own numbers between the page and the C++
 
 - **Shared memory exists, but is new**: `SharedArrayBuffer` in androidx.webkit 1.19 (still an alpha, December 2026). It needs a recent system web view and a cross-origin isolated page. `frame.cpp`, `Main.java`
   and `page/app.js` use it when it is there. **It has never run**: the emulator's web view (version 124) hasn't got it. On the tablet, `adb logcat -s SkyFrame` says `shared` or `copied`.
