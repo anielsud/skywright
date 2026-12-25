@@ -80,7 +80,7 @@ static bool noneAt(double x, double z, double bank) {
   return mapped::plazaAt(x, z) >= 0 || (S.parks && coverAt(x, z) == 0) || mapped::byRiver(x, z, bank);
 }
 // the airfield's paving, the streets' and a city's paved lots: what World.groundAt calls 'runway' (kern/world.h), for the grass
-static bool pavingAt(double x, double z) { const int k = surfAt(x, z); return k >= 2 ? k != 5 && k != 7 && k != 10 : mapped::airfield(x, z); }
+static bool pavingAt(double x, double z) { return surfAt(x, z) >= 2 || mapped::airfield(x, z); }
 
 // ---- which species grow where: the chance per candidate of each of a biome's, in src/floraBiome.js's order. h: altitude (a real
 // place's mapped onto the biome's), s slope, F forest 0..1, C canopy clumping, E forest edge, wl height above the water, open
