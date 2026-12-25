@@ -189,10 +189,15 @@ struct Land : Kit {
     for (int j = 0; j < c.m - 1; j++) for (int i = 0; i < c.n - 1; i++) if (!any || !s->covered(line(c.i0 + i), line(c.j0 + j), line(c.i0 + i + 1), line(c.j0 + j + 1))) o = two(o, j * c.n + i, c.n);
     const int n = (int)(o - I); c.left = n; q.hide = !n; if (n) { again(q.mesh[0], 0xff, I, (u32)n * 2); range(t.id, 0, (u32)n); }
   }
-  // ---- an outer tile: its maps of side w; box: over its positions; at: its square's corner and side
-  int tile(int skin, int n, const float* pos, const void* ix, int nix, bool wide, const void* alb, const void* nor, int w, const float* own, const double* at) {
-    const int st = set(SET_OTHER, 0); float b[6]; span(pos, n, b);
-    const Attr A = {POSITION, 0, F32 | 2, 0, 0, 12}; const Buf B = {pos, (u32)n * 12}; const u32 m = mesh(n, &A, 1, &B, 1, ix, nix, padded(b), wide ? 4 : 2); u32 t[2]; const void* d[2] = {alb, nor};
+  // ---- an outer tile: its heights, s points a side; its maps of side w; at: its square's corner and side
+  int tile(int skin, int s, const float* H, const void* alb, const void* nor, int w, const float* own, const double* at) {
+    const int st = set(SET_OTHER, 0), n = s * s + 4 * s, l = s - 1, nix = l * l * 6 + 4 * l * 12; const double step = at[2] / l; float *P = anew<float>(n * 3), *o = P, b[6]; auto edge = [&](int e, int k) { return e == 0 ? k : e == 1 ? l * s + k : e == 2 ? k * s : k * s + l; };
+    for (int j = 0; j < s; j++) for (int i = 0; i < s; i++, o += 3) { o[0] = (float)(at[0] + i * step); o[1] = H[j * s + i]; o[2] = (float)(at[1] + j * step); }
+    for (int e = 0; e < 4; e++) for (int k = 0; k < s; k++, o += 3) { const float* q = P + edge(e, k) * 3; o[0] = q[0]; o[1] = q[1] - 60; o[2] = q[2]; } // (a curtain down from each edge, against the cracks between tiles of different detail, and the core)
+    u32* I = anew<u32>(nix); u32* e3 = I; auto tri = [&](int a, int c, int d) { *e3++ = (u32)a; *e3++ = (u32)c; *e3++ = (u32)d; }; for (int j = 0; j < l; j++) for (int i = 0; i < l; i++) { const int a = j * s + i; tri(a, a + s, a + 1); tri(a + s, a + s + 1, a + 1); } // (split as ground.js sampleTile reads it)
+    for (int e = 0; e < 4; e++) for (int k = 0; k < l; k++) { const int t0 = edge(e, k), t1 = edge(e, k + 1), s0 = s * s + e * s + k, s1 = s0 + 1; tri(t0, s0, t1); tri(t1, s0, s1); tri(t0, t1, s0); tri(t1, s1, s0); }
+    const bool wide = n > 65535; if (!wide) { u16* t = (u16*)I; for (int k = 0; k < nix; k++) t[k] = (u16)I[k]; } span(P, n, b);
+    const Attr A = {POSITION, 0, F32 | 2, 0, 0, 12}; const Buf B = {P, (u32)n * 12}; const u32 m = mesh(n, &A, 1, &B, 1, I, nix, padded(b), wide ? 4 : 2); u32 t[2]; const void* d[2] = {alb, nor};
     for (int k = 0; k < 2; k++) { t[k] = texture(w, w, k ? RGBA8 : SRGBA8, levels(w)); texels(t[k], w, w, d[k], (u32)(w * w) * 4); mips(t[k]); }
     Set& q = g.p[st]; q.mesh[0] = m; memcpy(q.tex, t, 8); q.b[0] = at[0]; q.b[1] = at[1]; q.b[2] = at[0] + at[2]; q.b[3] = at[1] + at[2]; q.hide = 2;
     add(st, skin, m, b, How(), make(skin, outOf(skin, FSTEPS, need(skin, b)), FSTEPS, true, own, t)); return st;

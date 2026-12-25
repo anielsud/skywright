@@ -53,7 +53,7 @@ import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { ASK, WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
+import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals } from './waves.js';
@@ -408,8 +408,9 @@ export class World {
     const pad = this.bakePad(st), PW = W + 2 * pad, Hp = new Float32Array(PW * PW);
     for (let j = 0; j < W; j++) Hp.set(Hh.subarray(j * W, (j + 1) * W), (j + pad) * PW + pad);
     heightGrid(this, Hp, { x0: -half, z0: -half, sx: st, i0: -pad, j0: -pad, ni: PW, nj: PW, snap: true, keep: [pad, pad + W] });
-    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) };
-    const bake = this.bakeMaps(Hp, R, pad, -half, -half, st, maps, false); while (!bake.next().done);
+    // (the normals, and the shade from the ground's hollows in the albedo's alpha: its colour is the place's photo, over it. The radii are fixed in
+    // metres, 2 and 10 of the core's texels, so the streamed tiles, baked the same way (kern/outer.h), shade like the core)
+    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) }, cs = this.size / this.coreK / this.q.bake; bakeNormals(Hp, R, pad, st, Math.max(1, Math.round(2 * cs / st)), Math.max(1, Math.round(10 * cs / st)), maps.nor, maps.alb);
     this.albedoTex = this.dataTex(maps.alb, W, true);
     this.normalTex = this.dataTex(maps.nor, W);
     const SR = Math.floor(this.q.bake / 2) + 1; // terrain self-shadow map: re-traced when the sun moves, so it keeps the tier's base size
@@ -431,39 +432,6 @@ export class World {
   bakeRes() { return Math.round((this.qName === 'ultra' && this.bake ? Math.max(this.q.bake, 1536) : this.q.bake) * this.coreK / 8) * 8; }
   // Padding (texels) a bake needs around its grid: the wider AO blur radius, plus one for normals.
   bakePad(st) { return Math.max(1, Math.round(10 * (this.size / this.coreK / this.q.bake) / st)) + 1; }
-  // Albedo (+AO in alpha) and normal maps for an (R+1)^2 grid of texels at spacing st starting at (x0,z0). Hp holds the
-  // heights with pad extra texels on every side. Shared by the core bake and the streamed outer tiles, so both look the
-  // same. AO radii are fixed in metres (the core's 2 and 10 texels), so coarser tiles shade like the core. Generator:
-  // yields every few rows so tiles can be built a few ms per frame.
-  *bakeMaps(Hp, R, pad, x0, z0, st, out, colour = true) { // (colour: false, only the normals and AO: a real place's core, its photo over it)
-    const W = R + 1, PW = W + 2 * pad, cs = this.size / this.coreK / this.q.bake, r1 = Math.max(1, Math.round(2 * cs / st)), r2 = Math.max(1, Math.round(10 * cs / st));
-    const { alb, nor } = out, c = new THREE.Color(), n = new THREE.Vector3(), done = bakeNormals(Hp, R, pad, st, r1, r2, nor, alb); // (the normals and AO in compiled code: fieldK.js; below, their JavaScript, and the colours)
-    if (done && !colour) return;
-    /* (past the airport's levelled ground, which is painted: the photos' colours a whole grid at once) */
-    const far = (a, b) => Math.max(a - LEVEL_BOX, -LEVEL_BOX - b) > 0, C = done && (far(x0, x0 + R * st) || far(z0, z0 + R * st)) ? colourGrid(this, x0, z0, st, W, W) : null;
-    if (C) { for (let k = 0, q = 0; q < C.length; k += 4, q += 3) { alb[k] = Math.min(255, C[q] * 255); alb[k + 1] = Math.min(255, C[q + 1] * 255); alb[k + 2] = Math.min(255, C[q + 2] * 255); } return; }
-    const blur = (src, r) => { // separable box blur
-      const a = new Float32Array(PW * PW), b = new Float32Array(PW * PW), M = PW - 1;
-      for (let j = 0; j < PW; j++) { let acc = 0; for (let i = -r; i <= r; i++) acc += src[j * PW + Math.min(M, Math.max(0, i))]; for (let i = 0; i < PW; i++) { a[j * PW + i] = acc / (2 * r + 1); acc += src[j * PW + Math.min(M, i + r + 1)] - src[j * PW + Math.max(0, i - r)]; } }
-      for (let i = 0; i < PW; i++) { let acc = 0; for (let j = -r; j <= r; j++) acc += a[Math.min(M, Math.max(0, j)) * PW + i]; for (let j = 0; j < PW; j++) { b[j * PW + i] = acc / (2 * r + 1); acc += a[Math.min(M, j + r + 1) * PW + i] - a[Math.max(0, j - r) * PW + i]; } }
-      return b;
-    };
-    const b1 = done ? null : blur(Hp, r1), b2 = done ? null : blur(Hp, r2);
-    yield;
-    for (let j = 0; j <= R; j++) {
-      for (let i = 0; i <= R; i++) {
-        const k = j * W + i, p = (j + pad) * PW + i + pad, h = Hp[p], x = x0 + i * st, z = z0 + j * st;
-        n.set(Hp[p - 1] - Hp[p + 1], 2 * st, Hp[p - PW] - Hp[p + PW]).normalize();
-        if (!done) { nor[k * 4] = (n.x * 0.5 + 0.5) * 255; nor[k * 4 + 1] = (n.y * 0.5 + 0.5) * 255; nor[k * 4 + 2] = (n.z * 0.5 + 0.5) * 255; nor[k * 4 + 3] = 0; } // (3: farmland, where the shader drew field parcels: none at the real places)
-        const slope = 1 - n.y;
-        if (colour) this.baseColor(x, z, h, slope, c, n); else c.setRGB(0, 0, 0);
-        // ambient occlusion from local concavity
-        const ao = done ? 0 : clamp(1 - Math.max(0, b1[p] - h) * 0.04 - Math.max(0, b2[p] - h) * 0.006, 0.35, 1);
-        alb[k * 4] = Math.min(255, c.r * 255); alb[k * 4 + 1] = Math.min(255, c.g * 255); alb[k * 4 + 2] = Math.min(255, c.b * 255); if (!done) alb[k * 4 + 3] = ao * 255;
-      }
-      if (j % 8 === 7) yield;
-    }
-  }
   // The baked colours are written as-is and read back as sRGB: that darker, richer look is the game's ground palette.
   dataTex(data, w, srgb = false) {
     const t = new THREE.DataTexture(data, w, w, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;

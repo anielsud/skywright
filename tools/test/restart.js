@@ -107,7 +107,7 @@ const busyNow = (W) => {
   const L = W.layout, F = W.flora, T = W.tiles, G = W.real?.stream;
   return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) // (the baked layout's chunks)
     || !!F?.busy // (the trees)
-    || !!(T && (T.queue?.length || T.treesDirty || T.job)) // (the outer terrain tiles: queued, or one being built)
+    || !!T?.busy // (the outer terrain tiles: queued, or one being built)
     || !!W.roadGroup?.userData.busy?.() // (the road tiles, built in a worker: one landing late was a geometry more than the restart before, 721 721 722)
     || !!(G && (G.pending?.size || G.rects?.length)); // (streamed land: fetched, then the ground built from it rebuilt)
 };

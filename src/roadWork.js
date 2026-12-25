@@ -1,7 +1,7 @@
-// The roads' jobs (kern/roads.h): a road tile's meshes, the network's junctions, a square's railways, the outer sea's depths (tiles.js), each made whole by one
+// The roads' jobs (kern/roads.h): a road tile's meshes, the network's junctions, a square's railways, each made whole by one
 // compiled call. roadWorker() -> handle(message) -> [reply, transfer list] or null: the stream workers run it
 // (streamWorker.js), and the very same in place on the page (roadJobs.js: under the test stepper, or for a tile wanted now).
-//  in:  { type: 'net' | 'tile' | 'rail' | 'depth', id, A: its arrays (roadJobs.js; kern/roads.h says what each is) }
+//  in:  { type: 'net' | 'tile' | 'rail', id, A: its arrays (roadJobs.js; kern/roads.h says what each is) }
 //  out: { id, ...its answer } finished: positions, normals, the shaders' attributes, index, bounds, cull pieces
 //       or { id, ask: [x, z, what, ...] }: points this worker has no ground for (past the core; or none at all, the page not
 //       cross-origin isolated): the page answers { type: 'heights', id, h } and the job runs again with them. what: 0 the
@@ -14,7 +14,7 @@ import { GroundK } from './groundK.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
 
-const KIND = { net: 0, tile: 1, rail: 2, depth: 3 }, MATS = ['tarmac', 'shoulder', 'sidewalk', null, 'deck', 'paths', 'skirt'], NONE = new Float64Array(0), KP = 16;
+const KIND = { net: 0, tile: 1, rail: 2 }, MATS = ['tarmac', 'shoulder', 'sidewalk', null, 'deck', 'paths', 'skirt'], NONE = new Float64Array(0), KP = 16;
 
 // one run: 0 made (the answer in E's memory), else what it needs: { ask, chunks }
 function runIn(E, K, job) {
@@ -30,7 +30,7 @@ const cat = (a, b) => { const c = new Float64Array(a.length + b.length); c.set(a
 export function roadWorker() {
   const jobs = new Map(); let Gown = null;
   function run(job) {
-    const net = job.type === 'net', G = net || job.type === 'depth' ? null : Gown || WG.G, K = G ? GroundK.of(G) : null; if (K) K.begin();
+    const net = job.type === 'net', G = net ? null : Gown || WG.G, K = G ? GroundK.of(G) : null; if (K) K.begin();
     const E = K ? K.E : net ? buildOnce() : build(); /* (without a ground: every height asked for) */ if (!E) throw new Error('no WebAssembly here'); // (the network's numbers are 16 MB at New York, once: an instance of its own, let go after)
     for (;;) {
       const need = runIn(E, K, job); if (!need) break;
@@ -61,7 +61,6 @@ export function roadWorker() {
 function answer(E, job) {
   const mem = E.memory.buffer, R = new Int32Array(mem, E.roadOut() >>> 0, 256).slice(), tr = [], get = (T, s) => { const a = R[s * 2 + 1] ? outOf(E, T, R[s * 2], R[s * 2 + 1]) : new T(0); tr.push(a.buffer); return a; };
   if (job.type === 'net') return [{ id: job.id, start: get(Int32Array, 1), J: get(Float64Array, 2), near: get(Int32Array, 3), ids: get(Int32Array, 4) }, tr];
-  if (job.type === 'depth') return [{ id: job.id, map: get(Uint16Array, 1), left: get(Int32Array, 2) }, tr];
   const geo = (s) => { const n = R[s * 2 + 1] / 3; if (!n) return null; const b = outOf(E, Float64Array, R[(s + 6) * 2], 10); return { attrs: [['position', get(Float32Array, s), 3], ['normal', get(Float32Array, s + 1), 3]], index: get(n > 65535 ? Uint32Array : Uint16Array, s + 5), box: b }; };
   const mesh = (s, key) => { const g = geo(s); if (!g) return null; for (const [q, name, z] of [[2, 'uv', 2], [3, 'rinfo', 3], [4, 'rjunc', 4]]) if (R[(s + q) * 2 + 1]) g.attrs.push([name, get(Float32Array, s + q), z]); [g.order, g.split] = outOf(E, Int32Array, R[(s + 7) * 2], 2); g.key = key; return g; };
   const all = (job.type === 'rail' ? ['ballast', 'coarse', 'steel'] : MATS).map((k, q) => (k ? mesh(8 + q * 8, k) : null)).filter(Boolean).sort((a, b) => a.order - b.order); if (job.type === 'rail') return [{ id: job.id, geos: all }, tr];

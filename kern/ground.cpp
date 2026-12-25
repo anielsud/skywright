@@ -36,9 +36,9 @@ EX(heights) void heights(const double* P, int n, double* o, int mode) {
   else for (int k = 0; k < n; k++) o[k] = sampleCoarse(G, P[k * 2], P[k * 2 + 1]);
 }
 
-// a job of the roads (0 the network, 1 a tile, 2 a square's railways, 3 the outer sea's depths): its arrays, their lengths, whether this module has the
+// a job of the roads (0 the network, 1 a tile, 2 a square's railways): its arrays, their lengths, whether this module has the
 // ground. 0: made; 1: it needs heights or chunks (askAt) and is to be run again with them
-EX(roadJob) int roadJob(int kind, const iptr* p, const i32* n, int g) { AP = p; AL = n; memset(RO, 0, sizeof RO); gI = 1e300; askNew = {}; needCh = {}; if (kind == 0) netJob(); else if (kind == 1) tileJob(G, g); else if (kind == 2) railJob(G, g); else depthJob(); out(0, askNew.p, askNew.n); out(127, needCh.p, needCh.n); return askNew.n || needCh.n; }
+EX(roadJob) int roadJob(int kind, const iptr* p, const i32* n, int g) { AP = p; AL = n; memset(RO, 0, sizeof RO); gI = 1e300; askNew = {}; needCh = {}; if (kind == 0) netJob(); else if (kind == 1) tileJob(G, g); else railJob(G, g); out(0, askNew.p, askNew.n); out(127, needCh.p, needCh.n); return askNew.n || needCh.n; }
 EX(roadOut) iptr* roadOut() { return RO; }
 #ifndef IN_GAME
 #include "woods.h"

@@ -334,15 +334,3 @@ static void railJob(const Ground& G, bool g) {
               float* v = M.pos.add(6); v[0] = (float)(p[i].x - nx); v[1] = (float)y; v[2] = (float)(p[i].z - nz); v[3] = (float)(p[i].x + nx); v[4] = (float)y; v[5] = (float)(p[i].z + nz); if (m++) { const u32 k = o + (m - 2) * 2; u32* x = M.idx.add(6); x[0] = k; x[1] = k + 1; x[2] = k + 2; x[3] = k + 1; x[4] = k + 3; x[5] = k + 2; } if (i == i1) break; } }
         i0 = i1; } } }
   if (askNew.n || needCh.n) return; for (int q = 0; q < 3; q++) { Mat& M = MT[q]; if (!M.idx.n) continue; normalsFrom(M, 0, 0); M.order = q; M.split = 0; outMat(8 + q * 8, M); } }
-
-// ---- the outer sea's depths for the water shader (tiles.js updateWaterDepth): half floats, the texels of the last map kept where
-// nothing changed; 0 { side, origin x, z, texel, shift in x, z, the water's level, the tiles' size }, 1 the last map, 2 boxes changed since,
-// 3 tiles { x0, z0, step, segments, where its heights start } (the first the core, half its size at -x0), 4 heights. Answers: the
-// map, and which texels lie on neither the core nor a tile (the page's to work out)
-static u16 half16(double v) { v = hi(-65504, lo(65504, v)); const float f = (float)v; u32 b; __builtin_memcpy(&b, &f, 4); const int e = (int)((b >> 23) & 255) - 127; const u32 s = (b >> 16) & 0x8000, m = b & 0x7fffff; if (e < -27) return s; if (e < -14) return (u16)((0x400 >> (-e - 14)) | s) + (u16)(m >> (-e - 1)); if (e <= 15) return (u16)(((e + 15) << 10) | s) + (u16)(m >> 13); return s | 0x7c00; }
-static void depthJob() {
-  const double *C = arr<double>(0), *B = arr<double>(2), *D = arr<double>(3); const int R = (int)C[0], di = (int)C[4], dj = (int)C[5], nb = AL[2] / 4, nd = AL[3] / 5; const u16* W = arr<u16>(1); const float* H = arr<float>(4); const double tx = C[3], T = C[7]; u16* o = anew<u16>(R * R); Vec<i32> left; IMap at; at.init(nd + 8); for (int q = 1; q < nd; q++) at.set(pkey(jround(D[q * 5] / T), jround(D[q * 5 + 1] / T)), q);
-  i64 lk = 0; int lq = -2; for (int j = 0; j < R; j++) for (int i = 0; i < R; i++) { const double x = C[1] + (i + 0.5) * tx, z = C[2] + (j + 0.5) * tx; bool keep = AL[1] && i + di >= 0 && i + di < R && j + dj >= 0 && j + dj < R; for (int b = 0; b < nb && keep; b++) keep = !(x >= B[b * 4] && x < B[b * 4 + 2] && z >= B[b * 4 + 1] && z < B[b * 4 + 3]); if (keep) { o[j * R + i] = W[(j + dj) * R + i + di]; continue; }
-    const double hx = (x - D[0]) / D[2], hz = (z - D[1]) / D[2]; int q = 0; if (!(hx >= 0 && hz >= 0 && hx < D[3] && hz < D[3])) { const i64 k = pkey(fl(x / T), fl(z / T)); if (k != lk || lq == -2) { lk = k; lq = at.get(k); } q = lq; if (q < 0) { left.push(j * R + i); o[j * R + i] = 0; continue; } }
-    const double *d = D + q * 5, top = d[3] - 1e-6; o[j * R + i] = half16((q ? triAt(H + (int)d[4], (int)d[3] + 1, lo(top, hi(0, (x - d[0]) / d[2])), lo(top, hi(0, (z - d[1]) / d[2]))) : triAt(H + (int)d[4], (int)d[3] + 1, hx, hz)) - C[6]); }
-  out(1, o, R * R); out(2, left.p, left.n); }

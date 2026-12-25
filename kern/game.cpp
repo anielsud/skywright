@@ -253,7 +253,7 @@ EX(laGeo) int laGeo(Land* l, int skin, int n, const float* pos, const float* nrm
 EX(laGeos) Geo* laGeos(Land* l) { return l->geos.p; }
 EX(laRewrite) void laRewrite(Land* l, int i, int buf, const void* d, u32 bytes) { l->rewrite(i, buf, d, bytes); }
 EX(laCore) void laCore(Land* l, int skin, const float* H, int N, double half, double step, int K) { l->core(skin, H, N, half, step, K); }
-EX(laTile) int laTile(Land* l, int skin, int n, const float* pos, const void* ix, int nix, int wide, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, n, pos, ix, nix, wide, alb, nor, w, own, at); }
+EX(laTile) int laTile(Land* l, int skin, int s, const float* H, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, s, H, alb, nor, w, own, at); }
 EX(laRibbon) int laRibbon(Land* l, int skin, int n, const u32* a, const void* ix, int nix, int wide, const float* b, int split, int far, const float* at) { const float* A[5]; for (int k = 0; k < 5; k++) A[k] = (const float*)(uptr)a[k]; return l->ribbon(skin, n, A, ix, nix, wide, b, split, far, at); }
 EX(laFine) void laFine(Land* l, int k, int cliff, const i32* words) { fine(*l, k, cliff, words); }
 EX(laBlock) void laBlock(Land* l, int name, const i32* of, int n, const i32* words) { block(*l, name, of, n, words); }

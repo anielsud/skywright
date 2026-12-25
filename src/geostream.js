@@ -143,11 +143,12 @@ export class GeoStream {
     const t = this.tiles.get(k); if (t) { t.used = this.clock; m[0] = t; m[1] = k; }
     return t || null;
   }
-  noteMiss(kind, Z, tx, ty, x, z) {
-    const k = this.key(kind, Z, tx, ty), r = this.miss.get(k);
-    if (r) { if (x < r[0]) r[0] = x; if (z < r[1]) r[1] = z; if (x > r[2]) r[2] = x; if (z > r[3]) r[3] = z; return; }
+  noteMiss(kind, Z, tx, ty, x, z) { this.noteBox(this.key(kind, Z, tx, ty), x, z, x, z); }
+  noteBox(k, x0, z0, x1, z1) {
+    const r = this.miss.get(k);
+    if (r) { if (x0 < r[0]) r[0] = x0; if (z0 < r[1]) r[1] = z0; if (x1 > r[2]) r[2] = x1; if (z1 > r[3]) r[3] = z1; return; }
     if (this.miss.size > 3000) this.miss.delete(this.miss.keys().next().value);
-    this.miss.set(k, [x, z, x, z]);
+    this.miss.set(k, [x0, z0, x1, z1]);
   }
   // bilinear at global pixel (fx, fy) of level Z, crossing into neighbouring tiles at the edges; null when the tile is missing
   // (ch: channels, o: channel; pixel centres at +0.5, like the bake's bilinear)
@@ -239,7 +240,7 @@ export class GeoStream {
     this.arrive(q, r.data);
   }
   arrive(q, data) {
-    this.tiles.set(q.k, { d: data, Z: q.Z, kind: q.kind, used: this.clock });
+    this.tiles.set(q.k, { d: this.store?.put(q.k, data) || data, Z: q.Z, kind: q.kind, used: this.clock }); // (store: the compiled ground's own memory, fieldK.js: it reads them there)
     this.memo.e[1] = this.memo.i[1] = -1;
     this.failed.delete(q.k); this.tries.delete(q.k);
     const r = this.miss.get(q.k);
@@ -248,8 +249,9 @@ export class GeoStream {
     if (this.tiles.size > MEM_MAX) this.evict();
   }
   evict() {
+    if (this.store) for (const [k, t] of this.tiles) t.used = Math.max(t.used, this.store.used(k)); // (what the compiled ground read)
     const list = [...this.tiles].filter(([k]) => !this.want.has(k)).sort((a, b) => a[1].used - b[1].used);
-    for (let n = 0; n < list.length && this.tiles.size > MEM_MAX * 0.85; n++) this.tiles.delete(list[n][0]);
+    for (let n = 0; n < list.length && this.tiles.size > MEM_MAX * 0.85; n++) { this.tiles.delete(list[n][0]); this.store?.drop(list[n][0]); }
     this.memo.e[1] = this.memo.i[1] = -1;
   }
   // everything built from the stream: all the ground outside the inset (four slabs)
