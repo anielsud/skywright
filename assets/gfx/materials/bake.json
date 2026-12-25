@@ -5290,47 +5290,47 @@
    "source": "gfx/materials/vehicle_low.mat"
   },
   "water_low": {
-   "bytes": 20418,
+   "bytes": 23571,
    "defines": {
     "WATER_CLIP": 1,
     "WATER_REEF": 0,
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "28af0fb10db369d7fa3597b181053a742146d257ec0d5510ec8bc9a9a22d9807",
+   "hash": "a97ae7c15eeb9ec936820565d8325ce8b2760448f8356a1133222d4623498821",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_reef": {
-   "bytes": 21261,
+   "bytes": 24414,
    "defines": {
     "WATER_CLIP": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "5f83536cc6fa55aaa1e1ff6e8de82414f91260144aa34679b8e4fc1d3b6de695",
+   "hash": "7d5786a91df0d3ab2db63847f0672825ff903106b95169e9d3fcf582e739dfb2",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore": {
-   "bytes": 16959,
+   "bytes": 20112,
    "defines": {
     "WATER_CLIP": 1,
     "WATER_REEF": 0,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "d8a2b63b3ec4e4389cd9f3bcf2446eb3ebf808621fd1c4fd6dc8768ed413139e",
+   "hash": "6097c0474edc8a2af76bd8c02b175d47b7811aace9dd48a8254d105625a8ca84",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore_reef": {
-   "bytes": 17802,
+   "bytes": 20955,
    "defines": {
     "WATER_CLIP": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "e2b815c555f516a14e05f53c1bde62f2422c73299a89b584354870482120c5ee",
+   "hash": "1ebcb358f2becf859e253651a3d8c24c02a22cc49684aafe598985e1e00c96fc",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth": {
@@ -5341,7 +5341,7 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "6d3fed772739fc7c76b1b3f0a75ea67e40d804a8513c2ff8d82d4b484a1ebb46",
+   "hash": "72f04b9c992b6fc0e2fd86be72287584842167b335602895003cf42a5632d246",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth_reef": {
@@ -5352,7 +5352,7 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "22bf3405cbb5927ae60e7c22b2216ab58a12ec264cbfb126bf289b33e953aafc",
+   "hash": "3e5fff0989614b1a98b5b56185c1893ee13a62b6988ec016a7ec5138aa7716dd",
    "source": "gfx/materials/water_low.mat"
   }
  }

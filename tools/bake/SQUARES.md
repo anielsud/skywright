@@ -27,6 +27,7 @@ Traffic must be baked against **all** squares: a folder of some leaves the sidew
 6. Take the line `assets/real/nyc/squares` out of `.gitignore`; `S` must be a real folder, not a link (`tools/manifest.py` follows none).
 7. Trim the old layout, now that `squares.json` says where there are squares, and make again what is keyed to its index:
    `node tools/bake/layout_trim.mjs nyc` says what would go; with `--write` it does it (1,917 of 3,021 chunks, 42.7 MB). Then, each with `node --import ./tools/test/node/setup.mjs`: `tools/bake/setbacks.mjs nyc` (16 s), `lanes.mjs nyc` (38 s), `groundmap.mjs nyc` (55 s). Delete the old `assets/real/nyc/farcity.bin.gz`.
+   If the shore or the set of squares changed: `<venv python> P/plan/draw/sea_mask.py <WORK>/in assets/real/nyc/squares.json tools/bake/nyc_sea.png`, then `python3 tools/bake/sea_heights.py` (the coarse heights round the city, far.bin.gz, are sea where the squares or the photograph have sea: no false islands or shoals at the city's edge).
    Then `python3 tools/bake/edge_photo.py` (the aerial photographs take the squares' green where the city ends) and step 4 and 5 again, as roofs are coloured from the photographs; and `node --import ./tools/test/node/setup.mjs tools/bake/bridges.mjs nyc`, as the landmark bridges stand on the squares' ground.
 8. `node tools/test/node/run.mjs`. The suites `newroads`, `parts`, `ways` run their real-square cases only when `S` is there; `farcity`, `horizonk`, `gunzipkern` read the far city that `squares.json` names (`tools/test/farfile.js`).
 

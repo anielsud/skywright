@@ -101,13 +101,17 @@ fragment {
         return u.x + u.y <= 1.0 ? a + (d - a) * u.x + (b - a) * u.y : c + (b - c) * (1.0 - u.x) + (d - c) * (1.0 - u.y);
     }
 
+#if WATER_CLIP
+    bool laid(highp vec2 q) { q = floor(q); float n = materialParams.layWin.w; return q.x >= 0.0 && q.y >= 0.0 && q.x < n && q.y < n && texelFetch(materialParams_layCut, ivec2(q), 0).r > 0.5; }
+#endif
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec3 vW = variable_vW.xyz;
         highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
 #if WATER_CLIP
-        {   vec4 layWin = materialParams.layWin; vec2 lc = floor((vW.xz - layWin.xy) / layWin.z);
-            if (lc.x >= 0.0 && lc.y >= 0.0 && lc.x < layWin.w && lc.y < layWin.w && texelFetch(materialParams_layCut, ivec2(lc), 0).r > 0.5) discard; }
+        {   /* (cut a pixel inside its edge: the water that lies there instead covers only a part of the pixels its edge goes through, and what is behind them showed as a thin pale line) */
+            highp vec2 lc = (vW.xz - materialParams.layWin.xy) / materialParams.layWin.z, w = min(fwidth(lc), vec2(0.5));
+            if (laid(lc) && laid(lc + vec2(w.x, 0.0)) && laid(lc - vec2(w.x, 0.0)) && laid(lc + vec2(0.0, w.y)) && laid(lc - vec2(0.0, w.y))) discard; }
 #endif
         float th = -80.0;
         bool wet = true;
