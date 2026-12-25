@@ -10,8 +10,8 @@ const left = new FinalizationRegistry(({ E, p }) => { if (p) E.panesEnd(p); });
 const LOOKS_DOWN = new Set(['fighterMap', 'airlinerND', 'chartBoat', 'chartRoad', 'boatRadar', 'planeMap']), LOOKS_ROUND = new Set(['fighterRadar', 'fighterMap', 'airlinerND', 'boatRadar']); // (those that show the ground, and who's about)
 const MAP = { of: null, ver: -1, p: 0, n: 0 }; // (the one map there is: which, and where its copy lies)
 function mapIn(E, V) {
-  if (MAP.of === V.c && MAP.ver === V.ver) return MAP.p; const n = V.c.width; if (n !== MAP.n) { if (MAP.p) E.hfree(MAP.p); MAP.p = E.halloc(n * n * 4) >>> 0; MAP.n = n; }
-  const d = V.c.getContext('2d').getImageData(0, 0, n, n).data; new Uint8Array(E.memory.buffer, MAP.p, d.length).set(d); MAP.of = V.c; MAP.ver = V.ver; return MAP.p;
+  if (MAP.of === V.c && MAP.ver === V.ver) return MAP.p; const n = V.n; if (n !== MAP.n) { if (MAP.p) E.hfree(MAP.p); MAP.p = E.halloc(n * n * 4) >>> 0; MAP.n = n; }
+  new Uint8Array(E.memory.buffer, MAP.p, n * n * 4).set(V.px); MAP.of = V.c; MAP.ver = V.ver; return MAP.p;
 }
 const letters = new TextEncoder(), hue = new THREE.Color();
 // everyone about: the traffic's plane and helicopter, and the other players wherever they are and whatever they're in; rows of kern/screens.h Seen, and their names
@@ -38,7 +38,7 @@ export class Glass {
   // those due, a frame on
   update(S, dt) {
     const { E, own } = this; if (!own.p) return; E.areset(); const env = S.env, W = env?.world, V = this.down && W?.mapTiles?.view?.(S.x, S.z), map = V ? mapIn(E, V) : 0, who = this.round ? about(env) : { D: [], N: [] }, a = E.aalloc(56) >>> 0, deep = this.afloat && W ? W.waterLevel - W.heightAt(S.x, S.z) : NaN;
-    const dials = dialsIn(E, S), D = put(E, Float64Array.from(who.D)), N = put(E, Uint8Array.from(who.N)), out = E.aalloc(this.screens.length * 4 + 4) >>> 0, B = E.memory.buffer; new Int32Array(B, a, 3).set([map, V ? V.c.width : 0, who.D.length / 8]); new Float64Array(B, a + 16, 4).set([V ? V.x0 : 0, V ? V.z0 : 0, V ? V.span : 0, deep]); new Uint32Array(B, a + 48, 2).set([D, N]);
+    const dials = dialsIn(E, S), D = put(E, Float64Array.from(who.D)), N = put(E, Uint8Array.from(who.N)), out = E.aalloc(this.screens.length * 4 + 4) >>> 0, B = E.memory.buffer; new Int32Array(B, a, 3).set([map, V ? V.n : 0, who.D.length / 8]); new Float64Array(B, a + 16, 4).set([V ? V.x0 : 0, V ? V.z0 : 0, V ? V.span : 0, deep]); new Uint32Array(B, a + 48, 2).set([D, N]);
     const n = E.panesStep(own.p, dials, a, dt, liveStats.rate, out); if (!n) return; const { width } = this.tex.image; for (const k of new Int32Array(E.memory.buffer, out, n)) { const s = this.screens[k]; this.tex.userData.rects.push([0, s.y, width, s.py]); liveStats.bytes += width * s.py * 4; liveStats.uploads++; } this.tex.needsUpdate = true;
   }
   end() { left.unregister(this.own); if (this.own.p) this.E.panesEnd(this.own.p); this.own.p = 0; this.tex.dispose(); }

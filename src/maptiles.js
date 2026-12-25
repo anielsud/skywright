@@ -1,170 +1,44 @@
-// HUD minimap: small images of the ground on the terrain tiles' grid (T = world.size / 4, the core is tiles -2..1),
-// built around the plane as it flies, so the map keeps unrolling wherever you go. Each map pixel samples the same two
-// functions the landscape is made from (World.height / sampleGrid for the shape, World.baseColor for the colour: the
-// procedural land cover, or a real place's satellite imagery) at map resolution only: no terrain tile is ever built
-// for the map, but the two always match. Procedural places get a hillshade from the sun (the imagery has its own
-// shading), water below the water level takes the water shader's palette, and the core tiles get the runways (and at
-// procedural places the roads, rail and towns) drawn on top. One palette everywhere: the core no longer looks different
-// from the land around it.
-// Cost: a real place's tile is ~1 ms on a desktop; Alpine's ~11 ms (the eroded height function and the full land
-// cover rules). So tiles are built a row at a time inside a ~1 ms/frame budget, nearest first with a lookahead along
-// the velocity, coarse (32 px) first and then refined (64 px); flying the SR-71 straight needs about one new tile a
-// second (measured, desktop, 3 min at 1 km/s: ~0.4 ms/frame at Alpine, under 0.1 at real places). The HUD draws one canvas: the tiles around the plane composited at their places on the grid (redone only
-// when a tile lands or the plane moves into the next tile), so neighbouring tiles never show a seam.
+// The HUD's minimap: small pictures of the ground, built round the plane as it flies, so the map keeps unrolling wherever you go. Which tiles, in
+// what order, their pixels and the sheet they lie on side by side: kern/minimap.h, in the memory of the place's own compiled ground (fieldK.js),
+// so a pixel is made from the same heights and photos as the land. Here: the clock, the core's heights put in once, and a canvas of the sheet for
+// the HUD to draw (only what is new of it is put there; a cockpit's screens read the sheet itself: liveGlass.js).
 import * as THREE from 'three';
-import { STEP } from './stepClock.js';
+import { slice } from './stepClock.js';
+import { fieldOf } from './fieldK.js';
+import { putIn } from './kernMod.js';
+import { LEVEL_PARTS } from './airportGround.js';
 
-const PX = 64, COARSE = 32, BOOT = 16; // px a side: full (~86 m/px, the old core image's scale), first pass, load-time pass
-const RANGE = 12000; // m: the widest map range (hud.js): the composite always covers this square around the plane
-const AHEAD = 8, AHEAD_MAX = 15000; // s / m of lookahead along the velocity (the SR-71 crosses a tile every ~5.5 s)
-const MS = 1; // build budget per frame (ms)
-const STEP_ROWS = 8; // rows per step instead, under the test stepper (stepClock.js)
-const KEEP = 96; // tiles kept (least recently wanted dropped first): 64x64 canvases, ~16 kB each
-export const MAP_BG = '#1d3b4a'; // where no tile is built yet
+const MS = 1, STEPS = 1; // build budget per frame (ms); slices a step instead, under the test stepper (stepClock.js)
+const PX = [32, 64]; // (kern/minimap.h: pixels a side, coarse and in full)
+export const MAP_BG = '#1d3b4a'; // where no tile is built yet (kern/minimap.h)
 
 export class MapTiles {
-  constructor(w, runways, rwyLen) {
-    this.w = w; this.T = w.size / 4; this.runways = runways; this.rwyLen = rwyLen;
-    this.tiles = new Map(); this.list = []; this.job = null; this.frame = 0; this.rowMs = 0; this.pool = []; this.scratch = new Map();
-    this.c = new THREE.Color(); this.nrm = new THREE.Vector3();
-    this.stats = { ms: 0, frames: 0, max: 0, built: 0, bootMs: 0 }; // (the headless tests read these)
-    // the composite the HUD draws: n x n tiles, enough for the widest view wherever the plane is inside its tile
-    this.n = Math.ceil((2 * RANGE) / this.T) + 1;
-    this.mos = document.createElement('canvas'); this.mos.width = this.mos.height = this.n * PX;
-    this.mg = this.mos.getContext('2d', { willReadFrequently: true }); /* (a cockpit's screens read it: liveGlass.js) */ this.mosAt = null; this.mosDirty = true; this.ver = 0;
-    // water as the water shader draws it seen from straight above, by depth (0.5 m steps): shallow -> deep, the seabed
-    // showing through the shallows with red absorbed first (gfx/materials/water_low.mat); in linear light, stored as sRGB
-    const P = w.waterPal, deep = new THREE.Color(P.deep), sh = new THREE.Color(P.shallow), sand = new THREE.Color(P.sand), K = [0.38, 0.072, 0.05], sky = new THREE.Color().setRGB(0.6, 0.73, 0.84); // (sRGB-coded)
-    this.water = new Uint8Array(128 * 3);
-    for (let q = 0; q < 128; q++) {
-      const d = q * 0.5, dk = 1 - Math.exp(-d * 0.09), body = sh.clone().lerp(deep, dk), out = [];
-      ['r', 'g', 'b'].forEach((ch, m) => { const Tr = Math.exp(-K[m] * d * 2); out.push(sand[ch] * 0.9 * Tr + (sh[ch] * 0.55 * (1 - dk) + body[ch] * dk) * (1 - Tr)); });
-      this.c.setRGB(out[0], out[1], out[2]).convertLinearToSRGB().lerp(sky, 0.3); // (plus some of the sky it reflects, as the water you see does)
-      this.water.set([this.c.r * 255, this.c.g * 255, this.c.b * 255], q * 3);
-    }
+  constructor(w, runways, rwyLen) { this.w = w; this.runways = runways; this.rwyLen = rwyLen; this.p = 0; }
+  // (made at the first frame: it reads the World's finished heights)
+  make() {
+    const { w } = this, F = (this.F = fieldOf(w.real)), { E } = F, T = w.size / 4, pal = w.waterPal;
+    if (!w.infieldTint) w.baseColor(0, 0, 0, 0, new THREE.Color()); /* (airportGround.js works it out when it's first wanted) */
+    // the core's heights at the pixels' middles, with the airport, roads and towns flattened in
+    const core = PX.map((res) => { const n = res * 4, st = T / res, at = (k) => (Math.floor(k / res) - 2) * T + ((k % res) + 0.5) * st, P = new Float64Array(n * n * 2); for (let b = 0, o = 0; b < n; b++) for (let a = 0, z = at(b); a < n; a++) { P[o++] = at(a); P[o++] = z; } return putIn(E, Float32Array.from(w.ground.many(P, true))); });
+    const t = F.place(w), d = putIn(E, Float64Array.of(T, w.waterLevel, this.rwyLen, ...w.infieldTint.toArray(), ...this.runways.map((r) => r.x), ...LEVEL_PARTS.flat())), hex = putIn(E, Int32Array.of(...[pal.deep, pal.shallow, pal.sand].map((c) => new THREE.Color(c).getHex())));
+    this.p = E.mmNew(F.p, d, this.runways.length, LEVEL_PARTS.length, hex, ...core) >>> 0; for (const q of [hex, d, t]) E.hfree(q); F.views();
+    const span = this.f[2], side = this.i[6], c = document.createElement('canvas'), M = this; c.width = c.height = side; this.g = c.getContext('2d');
+    // (one of these, its numbers changed: c the sheet as a canvas, as the HUD last had it; px its pixels as they are now, n a side)
+    this.V = { c, x0: 0, z0: 0, span, ver: 0, n: side, get px() { return M.px.data; } };
   }
-  key(i, j) { return (i + 4096) * 8192 + (j + 4096); }
-  inCore(i, j) { return i >= -2 && i <= 1 && j >= -2 && j <= 1; }
+  // views of the module's memory, made again when it has grown
+  get f() { const b = this.F.E.memory.buffer; if (this.b !== b) { this.b = b; this.d = new Float64Array(b, this.p, 3); this.i = new Int32Array(b, this.p, 13); this.img = null; } return this.d; }
+  get px() { const f = this.f, n = this.i[6]; return (this.img ||= new ImageData(new Uint8ClampedArray(f.buffer, this.i[12] >>> 0, n * n * 4), n, n)); }
 
   // Once a frame (hud.drawMap), plane position and velocity: decide what's wanted, build some of it, return the
-  // composite to draw ({ c, x0, z0, span }: canvas and the world square it covers).
+  // sheet to draw ({ c, x0, z0, span }: canvas and the world square it covers).
   update(px, pz, vx, vz) {
-    const t0 = performance.now(), T = this.T; this.frame++;
-    if (!Number.isFinite(px) || !Number.isFinite(pz)) return this.view(0, 0);
-    // first frame, or a jump (respawn, teleport): the whole view square at once, coarse, so the map is never blank;
-    // part of loading (~30 ms at Alpine on a desktop, ~3 ms at a real place)
-    if (!this.at || Math.hypot(px - this.at[0], pz - this.at[1]) > RANGE) {
-      this.job = null; this.want(px, pz, vx, vz);
-      const res = this.w.real ? COARSE : BOOT, b0 = performance.now();
-      for (const t of this.list) if (t.view && !this.tiles.get(t.key)?.res) { const it = this.build(t.i, t.j, res); let r; while (!(r = it.next()).done); this.finish(t, res, r.value); }
-      this.stats.bootMs = performance.now() - b0;
-    } else if (Math.hypot(px - this.at[0], pz - this.at[1]) > T * 0.1) this.want(px, pz, vx, vz);
-    // work, a row at a time, while the next row (its cost so far, rowMs) still fits in the frame's budget; at least one
-    // row a frame, so a slow device still gets there
-    for (let rows = 0; ; rows++) {
-      const t = performance.now(); if (rows && (STEP.on ? rows >= STEP_ROWS : t - t0 + this.rowMs > MS)) break;
-      if (!this.job) { this.job = this.pick(); if (!this.job) break; }
-      const r = this.job.it.next(), dt = performance.now() - t; this.rowMs += (dt - this.rowMs) * 0.1;
-      if (r.done) { const J = this.job; this.job = null; this.finish(J.t, J.res, r.value); if (J.redo) this.tiles.get(J.t.key).stale = true; }
-    }
-    const v = this.view(px, pz), ms = performance.now() - t0, S = this.stats;
-    S.ms += ms; S.frames++; S.max = Math.max(S.max, ms);
-    return v;
+    if (!this.p) this.make(); const { E } = this.F; if (E.mmLook(this.p, px, pz, vx, vz)) { const more = slice(MS, STEPS); while (more() && E.mmSlice(this.p)); } this.F.views();
+    const V = this.view(px, pz), [x0, y0, x1, y1] = this.i.subarray(8, 12); if (x1 > x0) { this.g.putImageData(this.px, 0, 0, x0, y0, x1 - x0, y1 - y0); E.mmTaken(this.p); } return V;
   }
-  // The tiles wanted: the widest view's square around the plane, and around a point AHEAD seconds along its track;
-  // nearest first (to a point 2 s ahead, so the side it flies towards wins ties). Far tiles beyond KEEP are dropped.
-  want(px, pz, vx, vz) {
-    const T = this.T, sp = Math.hypot(vx, vz), ah = Math.min(AHEAD * sp, AHEAD_MAX), q = Math.min(2 * sp, 3000);
-    const ax = sp > 1 ? px + (vx / sp) * ah : px, az = sp > 1 ? pz + (vz / sp) * ah : pz, qx = sp > 1 ? px + (vx / sp) * q : px, qz = sp > 1 ? pz + (vz / sp) * q : pz;
-    const set = new Map(), add = (cx, cz, view) => {
-      for (let i = Math.floor((cx - RANGE) / T); i <= Math.floor((cx + RANGE) / T); i++) for (let j = Math.floor((cz - RANGE) / T); j <= Math.floor((cz + RANGE) / T); j++) {
-        const k = this.key(i, j), o = set.get(k); if (o) { o.view ||= view; continue; }
-        const dx = Math.max(i * T - qx, 0, qx - (i + 1) * T), dz = Math.max(j * T - qz, 0, qz - (j + 1) * T);
-        set.set(k, { i, j, key: k, view, d: Math.hypot(dx, dz) });
-      }
-    };
-    add(px, pz, true); if (ah > T * 0.25) add(ax, az, false);
-    this.list = [...set.values()].sort((a, b) => a.d - b.d);
-    this.at = [px, pz];
-    for (const t of this.list) { const have = this.tiles.get(t.key); if (have) have.used = this.frame; }
-    if (this.tiles.size > KEEP) {
-      const old = [...this.tiles.values()].filter((t) => !set.has(t.key)).sort((a, b) => a.used - b.used);
-      for (const t of old.slice(0, this.tiles.size - KEEP)) { this.tiles.delete(t.key); this.pool.push(t.c); }
-    }
-  }
-  // next job: an unbuilt tile (coarse) or one whose data changed, nearest first; then refine to full detail
-  pick() {
-    for (const t of this.list) { const have = this.tiles.get(t.key); if (!have?.res || have.stale) return this.start(t, have?.res === PX ? PX : COARSE); }
-    for (const t of this.list) { const have = this.tiles.get(t.key); if (have.res < PX) return this.start(t, PX); }
-    return null;
-  }
-  start(t, res) { const have = this.tiles.get(t.key); if (have) have.stale = false; return { t, res, it: this.build(t.i, t.j, res) }; }
-  // The ground in tile (i,j) at res x res: heights on a grid of pixel centres with a 1 px pad (slopes for the land
-  // cover and the hillshade), then a colour per pixel. Yields every row. Returns a canvas (shared per res).
-  *build(i, j, res) {
-    const W = this.w, T = this.T, x0 = i * T, z0 = j * T, st = T / res, n = res + 2, H = new Float32Array(n * n);
-    const core = this.inCore(i, j); // (the core: its baked grid, with the airport, roads and towns flattened in)
-    for (let b = 0; b < n; b++) {
-      const z = z0 + (b - 0.5) * st;
-      for (let a = 0; a < n; a++) H[b * n + a] = core ? W.sampleToday(x0 + (a - 0.5) * st, z) : W.height(x0 + (a - 0.5) * st, z);
-      yield;
-    }
-    let S = this.scratch.get(res);
-    if (!S) { const c = document.createElement('canvas'); c.width = c.height = res; const g = c.getContext('2d'); S = { c, g, img: g.createImageData(res, res) }; this.scratch.set(res, S); }
-    const d = S.img.data, c = this.c, nrm = this.nrm, wl = W.waterLevel, WL = this.water;
-    for (let y = 0; y < res; y++) {
-      const wz = z0 + (y + 0.5) * st;
-      for (let x = 0; x < res; x++) {
-        const p = (y + 1) * n + x + 1, h = H[p], k = (y * res + x) * 4, wx = x0 + (x + 0.5) * st;
-        d[k + 3] = 255;
-        if (h < wl) { const q = Math.min(127, ((wl - h) * 2) | 0) * 3; d[k] = WL[q]; d[k + 1] = WL[q + 1]; d[k + 2] = WL[q + 2]; continue; }
-        nrm.set(H[p - 1] - H[p + 1], 2 * st, H[p - n] - H[p + n]).normalize();
-        const slope = 1 - nrm.y;
-        W.baseColor(wx, wz, h, slope, c, nrm);
-        d[k] = c.r * 255; d[k + 1] = c.g * 255; d[k + 2] = c.b * 255; // (the imagery is already shaded)
-      }
-      yield;
-    }
-    S.g.putImageData(S.img, 0, 0);
-    return S.c;
-  }
-  // a built image into the tile's own canvas (scaled up when coarse), with the core's overlays on top
-  finish(t, res, src) {
-    let tile = this.tiles.get(t.key);
-    if (!tile) {
-      let c = this.pool.pop(); if (!c) { c = document.createElement('canvas'); c.width = c.height = PX; }
-      tile = { key: t.key, i: t.i, j: t.j, c, g: c.getContext('2d'), res: 0, stale: false, used: this.frame };
-      this.tiles.set(t.key, tile);
-    }
-    const g = tile.g; g.imageSmoothingEnabled = true; g.drawImage(src, 0, 0, PX, PX);
-    if (this.inCore(t.i, t.j)) this.overlay(g, t.i, t.j);
-    tile.res = res; this.mosDirty = true; this.stats.built++;
-  }
-  // Runways, and at procedural places the roads, rail and towns (real places: the imagery shows them), drawn in world
-  // metres through the tile's transform. Same widths in px as the old single core image (the same scale).
-  overlay(g, i, j) {
-    const W = this.w, T = this.T, k = PX / T, L = this.rwyLen;
-    g.save(); g.setTransform(k, 0, 0, k, -i * T * k, -j * T * k);
-    g.fillStyle = '#222'; for (const r of this.runways) g.fillRect(r.x - 1.5 / k, -L / 2, 3 / k, L);
-    g.restore();
-  }
-  // the composite around (px,pz): the n x n tiles from the one holding the view square's corner, background where a
-  // tile isn't built yet; redrawn only when that corner moves to another tile or a tile was built
-  view(px, pz) {
-    const T = this.T, n = this.n, oi = Math.floor((px - RANGE) / T), oj = Math.floor((pz - RANGE) / T);
-    if (this.mosDirty || !this.mosAt || this.mosAt[0] !== oi || this.mosAt[1] !== oj) {
-      const g = this.mg; this.mosDirty = false; this.mosAt = [oi, oj]; this.ver++;
-      g.fillStyle = MAP_BG; g.fillRect(0, 0, n * PX, n * PX);
-      for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const t = this.tiles.get(this.key(oi + a, oj + b)); if (t?.res) g.drawImage(t.c, a * PX, b * PX); }
-    }
-    return { c: this.mos, x0: oi * T, z0: oj * T, span: n * T, ver: this.ver };
-  }
-  // New data for the area x0..x1, z0..z1 (world m), e.g. streamed geodata: the tiles over it are rebuilt (each keeps
-  // showing its old image until the new one is done). One pixel of margin: the slopes reach into the neighbours.
-  invalidate(x0, z0, x1, z1) {
-    const T = this.T, m = (2 * T) / PX, i0 = Math.floor((Math.min(x0, x1) - m) / T), i1 = Math.floor((Math.max(x0, x1) + m) / T), j0 = Math.floor((Math.min(z0, z1) - m) / T), j1 = Math.floor((Math.max(z0, z1) + m) / T);
-    const over = (t) => t.i >= i0 && t.i <= i1 && t.j >= j0 && t.j <= j1; // (the few tiles there are looked at, not every place one could be)
-    for (const t of this.tiles.values()) if (over(t)) t.stale = true;
-    if (this.job && over(this.job.t)) this.job.redo = true;
-  }
+  // the sheet round a point
+  view(x, z) { if (!this.p) this.make(); const V = this.V; V.ver = this.F.E.mmView(this.p, x, z); const f = this.f; V.x0 = f[0]; V.z0 = f[1]; return V; }
+  // New data for the area x0..x1, z0..z1 (world m), e.g. streamed geodata: the tiles over it are rebuilt
+  invalidate(x0, z0, x1, z1) { if (this.p) this.F.E.mmBetter(this.p, x0, z0, x1, z1); }
+  dispose() { if (this.p) this.F.E.mmFree(this.p); this.p = 0; }
 }

@@ -139,3 +139,4 @@ EX(shadow) void shadow(const float* H, int R, double half, double hs, int SR, do
 }
 
 #include "outer.h"
+#include "minimap.h"
