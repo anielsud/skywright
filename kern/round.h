@@ -48,6 +48,7 @@ struct Whole {
   }
   V3 cam, vel; // (the camera's, this frame)
 };
+EX(rdChance) void rdChance(u32 s) { seed = s; } // (tests: chance from the same start)
 EX(rdNew) Whole* rdNew() { Whole* R = (Whole*)halloc(sizeof(Whole)); memset((void*)R, 0, sizeof *R); return R; }
 EX(rdEnd) void rdEnd(Whole* R) { hfree(R); }
 EX(rdWith) void rdWith(Whole* R, int what, void* p) { R->with[what] = p; }
