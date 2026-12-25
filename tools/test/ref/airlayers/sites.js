@@ -148,7 +148,7 @@ async function scan(ctx) {
     else { it = stdItem(ctx, o, mats[k]); if (k === 'blend') ctx.gfx.drawOrder(it.d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); }
     for (const d of it.ds || [it.d]) { /* (a lean vehicle mesh, #642 vehicles rest: a drawable per program, airportArea.js vehItem) */
       if (band) ctx.gfx.drawBox(d, band.box, { cull: true, near: band.near, far: band.far }); /* (a LOD's level: its band, by the core) */
-      else if (k !== 'pts' && k !== 'line') ctx.gfx.drawBox(d, boxW(o), { cull: true }); }
+      else if (k !== 'pts' && k !== 'line' && !S.live) ctx.gfx.drawBox(d, boxW(o), { cull: true }); }
     it.sent = null; S.items.push(it); S.tris += it.tris; if (it.pmi) S.pts.push(it); S.fresh = true;
     ctx.letGo(o.geometry); /* (#642 keep meshes: sent and kept for the World: a mesh the build side marked lets go of its arrays, gpuFree.js coreSent: the moored boats, the stunt park) */
   }
@@ -163,7 +163,7 @@ export const siteLayer = (id, rootOf, skip, live = false) => def({
   async create(ctx) {
     const W = ctx.flight?.world; ctx.S = null; if (!W) return;
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
-    ctx.S = { W, F: ctx.flight, rootOf, skip, items: [], pts: [], seen: new WeakSet(), mats: {}, smi: new Map(), bmi: new Map(), tris: 0, n: 0 };
+    ctx.S = { live, W, F: ctx.flight, rootOf, skip, items: [], pts: [], seen: new WeakSet(), mats: {}, smi: new Map(), bmi: new Map(), tris: 0, n: 0 };
     await scan(ctx);
   },
   resume(ctx) { if (ctx.S) { ctx.S.F = ctx.flight; ctx.S.fresh = true; } }, /* (#642 keep meshes: the next flight's scene looked in, at once) */
@@ -201,7 +201,7 @@ const named = (W, F, n) => [...W.group.children, ...(F?.scene?.children || [])].
 siteLayer('stuntPark', (W, F) => named(W, F, 'stuntPark'));
 siteLayer('waterPark', (W, F) => named(W, F, 'waterPark'));
 siteLayer('evelJump', (W, F) => named(W, F, 'evelJump'));
-siteLayer('evelJump-chute', (W, F) => named(W, F, 'evelJump-chute'));
+siteLayer('evelJump-chute', (W, F) => named(W, F, 'evelJump-chute'), undefined, true);
 siteLayer('world.pad.group', (W) => W.pad?.group);
 siteLayer('world.marina.group', (W) => W.marina?.group);
 siteLayer('world.helipads.group', (W) => W.helipads?.group, undefined, true); // (live: the socks turn in the wind)
