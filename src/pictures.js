@@ -32,6 +32,8 @@ export function picture(name, { srgb = false, repeat = null, anisotropy = 1 } = 
 }
 // its image, or null while it isn't in
 export const pictureImage = (name) => { if (!PICTURES.includes(name)) throw new Error(`no picture ${name}`); const b = got.get(name); if (!b) load(name).catch((e) => console.warn(e.message)); return b || null; };
+// its image, once it is in
+export const pictureIn = (name) => (got.has(name) ? Promise.resolve(got.get(name)) : load(name));
 // the image for one use, not kept (its asker's to close); flip: bottom row first
 export const pictureOnce = (name, { flip = false } = {}) => fetch1(name, flip);
 // are some on their way? (world.js waitingOn: a flight starts with them in)

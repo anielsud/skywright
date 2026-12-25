@@ -12,7 +12,7 @@
 import { registerLayer, ORDER, BITS } from './defs.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
 import { Hazed, cachedParams } from './liteFog.js';
-import { SKY_LUT } from '../../../../src/sky.js';
+import { SKY_LUT } from './pictures.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {

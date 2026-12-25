@@ -8,12 +8,8 @@ let E = null;
 const kit = () => (KMOD.on ? (E ||= instance('paint', WASM)) : null);
 export const paintDone = () => { E = null; };
 const F64 = (a) => putIn(E, Float64Array.from(a), E.room);
-// clouds.js puffAtlas's pixels (2 z x 2 z, rgba): blobs, four puffs' 7 [x, y, radius]
-export function puffsK(z, blobs) { if (!kit()) return null; E.reset(); const n = z * z * 16, b = F64(blobs), o = E.room(n); E.puffs(z, b, o); return outOf(E, Uint8Array, o, n); }
 // World.tileNoise's
 export function tileK(seed, s, octs, tint, base, amp) { if (!kit()) return null; E.reset(); const a = F64(octs.flat()), t = F64(tint), o = E.room(s * s * 4); E.tile(seed, s, a, octs.length, t, base, amp, o); return outOf(E, Uint8ClampedArray, o, s * s * 4); }
-// sky.js cloudNoiseTexture's: grads, its octaves' gradients; pts, C x C points
-export function skyK(s, grads, pts, C) { if (!kit()) return null; E.reset(); const G = new Float32Array(grads.reduce((n, g) => n + g.length, 0)); let k = 0; for (const g of grads) { G.set(g, k); k += g.length; } const g = putIn(E, G, E.room), p = F64(pts.flat()), o = E.room(s * s * 4); E.sky(s, g, p, C, o); return outOf(E, Uint8Array, o, s * s * 4); }
 // waves.js: waves [kx, ky, amplitude, phase] summed over an s x s tile
 function sums(s, waves, X, Y) {
   E.reset(); const w = new Float64Array(s * 2); for (let k = 0; k < s; k++) { w[k * 2] = Math.cos(2 * Math.PI * k / s); w[k * 2 + 1] = Math.sin(2 * Math.PI * k / s); }

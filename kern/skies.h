@@ -241,7 +241,8 @@ struct Flare : Aloft {
 };
 
 static SkyTable* tableNew(Weather* w) { static u32 many; SkyTable* t = (SkyTable*)halloc(sizeof(SkyTable)); memset((void*)t, 0, sizeof *t); t->w = w; t->no = many++ & 63; t->told = -1; t->order = 47; t->bits = 1; return t; }
-static void aloftFree(Aloft* a) { for (int k = 0; k < a->looks.n; k++) hfree(a->looks.p[k]); hfree(a->looks.p); a->free(); hfree(a); }
+EX(aloftSt) double* aloftSt(Aloft* a) { return a->st; } // (the water's, the streams': their layers are the page's yet: src/skyK.js)
+EX(aloftFree) void aloftFree(Aloft* a) { for (int k = 0; k < a->looks.n; k++) hfree(a->looks.p[k]); hfree(a->looks.p); a->free(); hfree(a); }
 
 // ---- the clouds' field, for the page (src/weatherK.js)
 EX(cloudsNew) CloudField* cloudsNew(int cap) { CloudField* f = (CloudField*)halloc(sizeof(CloudField)); memset((void*)f, 0, sizeof *f); f->cap = cap; f->p = (CloudField::Puff*)halloc(cap * sizeof(CloudField::Puff)); f->order = (i32*)halloc(cap * 4); return f; }

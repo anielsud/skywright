@@ -66,13 +66,13 @@ struct Stage : Kit {
       if (P.format == R8) { u8* o = anew<u8>(pw * ph); for (int y = 0; y < ph; y++) { const u8* s = px + (u32)(P.flip ? ph - 1 - y : y) * row; for (int x = 0; x < pw; x++) o[y * pw + x] = s[x * 4]; } texels(q.id, pw, ph, o, (u32)(pw * ph)); }
       else if (P.flip) { u8* t = anew<u8>((int)row); for (int y = 0; y < ph / 2; y++) { u8 *a = px + (u32)y * row, *b = px + (u32)(ph - 1 - y) * row; memcpy(t, a, row); memcpy(a, b, row); memcpy(b, t, row); } }
       if (levelsOf(pw, ph) > 1) mips(q.id); px = 0; return; }
-    const int m = f % mat::COUNT, at = outputs::PAR_AT[outputs::SOURCE[m]]; for (int i = 0; i < 64; i++) if (outputs::HAS[m] >> i & 1) { const char* s = outputs::PAR[at + i]; int z = 0; while (s[z]) z++; u32* p = PEN.t.rec(R_MAT_PARAM, 3 + (z + 3) / 4); p[0] = q.id; p[1] = (u32)i; p[2] = (u32)z; p[2 + (z + 3) / 4] = 0; memcpy(p + 3, s, (u32)z); }
+    const int m = f % mat::COUNT, at = outputs::PAR_AT[outputs::SOURCE[m]]; for (int i = 0; i < 64; i++) if (outputs::HAS[m] >> i & 1) { const char* s = outputs::PAR[at + i]; int z = 0; for (; s[z]; z++) __asm__ volatile(""); /* (else it becomes a call to strlen, which there is none of here) */ u32* p = PEN.t.rec(R_MAT_PARAM, 3 + (z + 3) / 4); p[0] = q.id; p[1] = (u32)i; p[2] = (u32)z; p[2 + (z + 3) / 4] = 0; memcpy(p + 3, s, (u32)z); }
     if (q.pinned) out.busy--; if (q.due) { warmed(q.id, q.due, q.pace); q.due = 0; }
   }
   // a texture for the host to put a picture straight into (then its smaller levels: mips)
   u32 place(int f, int w, int h) { if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; return q.id = texture(w, h, PICT[f - PICTURES].format, levelsOf(w, h), 2); }
   void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES) { q.state = LOST; q.id = clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
-  u32 clear(int format) { const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
+  u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
   void paint(int f) { Kept& q = k[f]; const int s = 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }

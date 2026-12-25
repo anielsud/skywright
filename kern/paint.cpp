@@ -15,23 +15,6 @@ static double powr(double x, double y) {
   const double p = (2 * s * t * 1.4426950408889634 + e) * y; if (p < -1000) return 0; const double n = jround(p), r = (p - n) * 0.6931471805599453; double q = 1; for (int k = 16; k >= 1; k--) q = 1 + q * r / k;
   b = (u64)((long long)n + 1023) << 52; double w; cp_(&w, &b, 8); return q * w;
 }
-// the clouds' puffs (clouds.js puffAtlas): 2 x 2 of z x z texels; bl: each one's 7 blobs [x, y, radius]
-EX(puffs) void puffs(int z, const double* bl, u8* out) {
-  const Noise* N = new (T.get(sizeof(Noise))) Noise(17); float* H = mk<float>(T, z * z); const int S = z * 2;
-  for (int v = 0; v < 4; v++, bl += 21) {
-    for (int y = 0; y < z; y++) for (int x = 0; x < z; x++) {
-      const double px = (x + 0.5) / z - 0.5, py = (y + 0.5) / z - 0.5, edge = hi(0, lo(1, (0.5 - h2(px, py)) * 12)); double h = 0; if (!edge) { H[y * z + x] = 0; continue; }
-      for (int b = 0; b < 21; b += 3) { const double dx = px - bl[b], dy = py - bl[b + 1], r = bl[b + 2], d = dx * dx + dy * dy; if (d < r * r) h = hi(h, sqr(r * r - d) / 0.36); }
-      const double ns = N->fbm(px * 5 + v * 13, py * 5, 3) * 0.6 + N->fbm(px * 13 + v * 7, py * 13, 3) * 0.3, rim = 1 - lo(1, h * 1.6);
-      H[y * z + x] = hi(0, h * 0.85 + ns * (0.18 + 0.4 * rim)) * edge;
-    }
-    auto g = [&](int x, int y) -> double { return H[(y < 0 ? 0 : y > z - 1 ? z - 1 : y) * z + (x < 0 ? 0 : x > z - 1 ? z - 1 : x)]; };
-    for (int y = 0; y < z; y++) for (int x = 0; x < z; x++) {
-      const double h = H[y * z + x]; double nx = (g(x - 4, y) - g(x + 4, y)) * 5, ny = (g(x, y - 4) - g(x, y + 4)) * 5; const double l = h3(nx, ny, 1), a = lo(1, hi(0, (h - 0.03) * 1.9)), e = a * a * (3 - 2 * a); nx /= l; ny /= l;
-      u8* o = out + (((v >> 1) * z + y) * S + (v & 1) * z + x) * 4; o[0] = ti((nx * 0.5 + 0.5) * 255); o[1] = ti((ny * 0.5 + 0.5) * 255); o[2] = ti(lo(1, h) * 255); o[3] = e > 0 ? ti(powr(e, 1.2) * 255) : 0;
-    }
-  }
-}
 SI u8 clampB(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (u8)__builtin_rint(v); } // (a Uint8ClampedArray's rounding)
 // World.tileNoise: s x s of value noise, no octaves of [cells across, amount], each texel tinted (rgb) and a little random
 EX(tile) void tile(u32 seed, int s, const double* oc, int no, const double* tint, double base, double amp, u8* out) {
@@ -42,22 +25,6 @@ EX(tile) void tile(u32 seed, int s, const double* oc, int no, const double* tint
     for (int y = 0; y < s; y++) { const float *A = L + C[y].a * P, *B = L + C[y].b * P; const double sv = C[y].f; double* o = V + y * s; for (int x = 0; x < s; x++) { const Col& c = C[x]; const double su = c.f; o[x] += ((A[c.a] * (1 - su) + A[c.b] * su) * (1 - sv) + (B[c.a] * (1 - su) + B[c.b] * su) * sv) * am; } } }
   for (int i = 0; i < s * s; i++, out += 4) { const double k = base + V[i] * amp + (r() - 0.5) * 24; out[0] = clampB(k * tint[0]); out[1] = clampB(k * tint[1]); out[2] = clampB(k * tint[2]); out[3] = 255; }
 }
-// sky.js cloudNoiseTexture: s x s; gr: the gradients of its five octaves (4, 8 .. 64 cells across) one after another, pt: C x C points
-EX(sky) void sky(int s, const float* gr, const double* pt, int C, u8* out) {
-  double* N[5]; struct Col { int a, b; double f, e; }; Col* L = mk<Col>(T, s);
-  for (int o = 0, P = 4; o < 5; gr += P * P * 2, o++, P *= 2) { double* n = N[o] = mk<double>(T, s * s);
-    for (int x = 0; x < s; x++) { const double X = (double)x / s * P, i = flo(X), f = X - i; L[x] = {(int)i % P, ((int)i + 1) % P, f, f * f * f * (f * (f * 6 - 15) + 10)}; }
-    for (int y = 0; y < s; y++) { const float *A = gr + L[y].a * P * 2, *B = gr + L[y].b * P * 2; const double yf = L[y].f, v = L[y].e;
-      for (int x = 0; x < s; x++) { const Col& c = L[x]; const double xf = c.f, u = c.e; const float *g0 = A + c.a * 2, *g1 = A + c.b * 2, *g2 = B + c.a * 2, *g3 = B + c.b * 2;
-        const double a = g0[0] * xf + g0[1] * yf, b = g1[0] * (xf - 1) + g1[1] * yf, d = g2[0] * xf + g2[1] * (yf - 1), e = g3[0] * (xf - 1) + g3[1] * (yf - 1); *n++ = a + (b - a) * u + (d - a) * v + (a - b - d + e) * u * v; } } }
-  for (int y = 0, k = 0; y < s; y++) for (int x = 0; x < s; x++, k++, out += 4) {
-    auto fbm = [&](int from, int n) { double t = 0, a = 1, m = 0; for (int o = from; o < from + n; o++) { t += a * N[o][k]; m += a; a *= 0.5; } return t / m; };
-    const double X = (double)x / s * C, Y = (double)y / s * C; const int xi = (int)X, yi = (int)Y; double best = 81;
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { const int cx = xi + i, cy = yi + j; const double *p = pt + (((cy + C) % C) * C + (cx + C) % C) * 2, dx = cx + p[0] - X, dy = cy + p[1] - Y; best = lo(best, dx * dx + dy * dy); }
-    out[0] = ti(cl255(128 + fbm(0, 4) * 300)); out[1] = ti(cl255(128 + fbm(2, 3) * 300)); out[2] = ti(cl255((1 - sqr(best)) * 255)); out[3] = 255;
-  }
-}
-
 #include "airpaint.h"
 
 // ---- pictures made of plane waves with whole wave numbers (waves.js): the sum is one inverse Fourier transform of the few numbers

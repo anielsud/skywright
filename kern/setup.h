@@ -14,7 +14,7 @@ static int takes(const Stage& S, int layer, int* f) {
   int n = 0; auto M = [&](int m) { f[n++] = S.twin(m); }; auto P = [&](int p) { f[n++] = PICTURES + p; }; auto told = [&](int k) { return S.fact[k] == 1; }; const int t = (int)S.in.tier, fx = (int)S.out.screen;
   switch (layer) {
     case lays::world_sky: M(mat::sky_lut); M(mat::sky_low); M(mat::sky_low_space); M(mat::sky_low_melt); P(pic::moon); P(pic::day); P(pic::lights); P(pic::noise); break;
-    case lays::world_clouds_mesh: M(mat::cloud_low); P(pic::puffs); break; case lays::world_deck: M(mat::deck_low); P(pic::noise); break; case lays::world_space_sheet: M(mat::cloudsea_low); P(pic::noise); break;
+    case lays::world_clouds_mesh: M(mat::cloud_low); P(pic::puffs); break; case lays::world_deck: M(mat::sky_lut); M(mat::deck_low); P(pic::noise); break; case lays::world_space_sheet: M(mat::sky_lut); M(mat::cloudsea_low); P(pic::noise); break;
     case lays::world_rain: M(mat::precip_low_rain); break; case lays::world_snow: M(mat::precip_low_snow); P(pic::glow); break; case lays::post_flare: if (!S.pp) return -1; M(mat::flare_low); break;
     case lays::fx: M(mat::fx_smoke_low); M(mat::fx_fire_low); if (told(fact::boatfx)) M(mat::trail_blend_low); if (told(fact::streaks)) M(mat::trail_add_low); M(mat::sonic_shell_low); M(mat::sonic_plasma_low); M(mat::sonic_ring_low); P(pic::puff); P(pic::glow); break; // (sonic: the player's, the other players')
     case lays::fx_flash: if (t == quality::LOW) return -1; M(mat::glow_quad_low); break;
@@ -23,8 +23,8 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break; default: return -1;
   } return n;
 }
-// the sky's table of a World's weather: one, for all that read it
-static SkyTable* tableOf(Stage* S, Air* A, Weather* w) { A->tables = &S->tables; SkyTable* t = 0; for (int k = 0; k < S->tables.n; k++) if (S->tables.p[k]->w == w) t = S->tables.p[k]; if (!t) S->tables.push(t = tableNew(w)); t->users++; return t; }
+// the sky's table of a World's weather: one, for all that read it (each holds its material)
+static SkyTable* tableOf(Stage* S, Air* A, Weather* w) { A->tables = &S->tables; SkyTable* t = 0; for (int k = 0; k < S->tables.n; k++) if (S->tables.p[k]->w == w) t = S->tables.p[k]; if (!t) S->tables.push(t = tableNew(w)); t->mat[mat::sky_lut] = S->k[mat::sky_lut].id; t->users++; return t; }
 static void tableLet(Stage* S, SkyTable* t) { if (--t->users) return; t->dropAll(); for (int k = 0; k < S->tables.n; k++) if (S->tables.p[k] == t) { S->tables.cut(k); break; } t->free(); hfree(t); }
 template <class T> static T* blank() { T* t = (T*)halloc(sizeof(T)); memset((void*)t, 0, sizeof(T)); return t; }
 
@@ -35,7 +35,7 @@ EX(holdLet) void holdLet(Stage* S, Hold* h) { S->begin(); S->letAll(h); }
 EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
   Kit* K = 0; Air* A = (Air*)(uptr)a[0]; const Plan& p = *planOf(h->layer);
   switch (h->layer) {
-    case lays::world_sky: { Dome* d = aloft<Dome>(A); d->S = S; (d->T = tableOf(S, A, (Weather*)(uptr)a[1]))->mat[mat::sky_lut] = S->k[mat::sky_lut].id; K = d; break; }
+    case lays::world_sky: { Dome* d = aloft<Dome>(A); d->S = S; d->T = tableOf(S, A, (Weather*)(uptr)a[1]); K = d; break; }
     case lays::world_clouds_mesh: { Cumulus* c = aloft<Cumulus>(A); c->F = (CloudField*)(uptr)a[1]; c->atlas = S->pic(pic::puffs); K = c; break; }
     case lays::world_deck: { Decks* d = aloft<Decks>(A); d->T = tableOf(S, A, (Weather*)(uptr)a[1]); d->noise = S->pic(pic::noise); d->how = S->read(pic::noise); K = d; break; }
     case lays::world_space_sheet: { CloudSea* c = aloft<CloudSea>(A); c->T = tableOf(S, A, (Weather*)(uptr)a[1]); c->noise = S->pic(pic::noise); c->how = S->read(pic::noise); K = c; break; }

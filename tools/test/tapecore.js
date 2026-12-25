@@ -5,7 +5,7 @@ import { PARAM_WORDS } from '../../src/gfx/gfx.js';
 import { MATS, paramsOf } from '../../src/gfx/matNames.js';
 const NAME = { 0x0101: 'mesh', 0x0110: 'tex', 0x0130: 'mi', 0x0140: 'draw', 0x0150: 'set', 0x0170: 'target', 0x0180: 'view', 0x0160: 'skin' };
 export class TapeCore {
-  constructor() { this.mesh = new Map(); this.tex = new Map(); this.mi = new Map(); this.draw = new Map(); this.set = new Map(); this.target = new Map(); this.view = new Map(); this.skin = new Map(); this.bad = []; this.given = new Set(); this.records = 0; this.words = 0; }
+  constructor() { this.mesh = new Map(); this.tex = new Map(); this.mi = new Map(); this.draw = new Map(); this.set = new Map(); this.target = new Map(); this.view = new Map(); this.skin = new Map(); this.materials = new Map(); /* (those C++ made: number -> how many bytes) */ this.warm = []; this.bad = []; this.given = new Set(); this.records = 0; this.words = 0; }
   // something the page made: its id
   give(kind, id, o = {}) { this[kind].set(id, o); this.given.add(kind + id); return id; }
   ctx(def = { order: 5, bits: 1 }, casts = false) { return { def, casts, gfx: { sent: { drawables: 0, meshes: 0, textures: 0, sets: 0, mis: 0, meshBytes: 0, texBytes: 0, instBytes: 0 }, records: (mem, at, words, count) => this.apply(mem, at, words, count) } }; }
@@ -41,8 +41,13 @@ export class TapeCore {
         }
       }
       else if (op === 0x0113) { const T = this.live('tex', u[p]); if (T) { if (!T.data || T.levels < 2) this.no(`texture ${u[p]}: no smaller levels to make`); T.mips = true; } used = 1; }
-      else if (op === 0x0120 || op === 0x0121) used = size; /* (a material: whoever makes it says which it is: named) */
-      else if (op === 0x0130) { this.make('mi', u[p], { name: this.matOf(u[p + 1]) || `material ${u[p + 1]}`, tex: {}, how: {}, par: {} }); if (!this.matOf(u[p + 1])) this.no(`material ${u[p + 1]} isn't there`); used = 2; }
+      else if (op === 0x0120) { if (this.materials.has(u[p])) this.no(`material ${u[p]} made twice`); this.materials.set(u[p], (size - 1) * 4 - (flags & 3)); used = size; } /* (whoever makes it says which it is: named) */
+      else if (op === 0x0121) used = size;
+      else if (op === 0x0123) { if (!this.materials.delete(u[p])) this.no(`material ${u[p]} isn't there`); for (const [i, o] of this.mi) if (o.of === u[p]) this.no(`material ${u[p]} dropped while mi ${i} uses it`); this.named?.delete(u[p]); used = 1; }
+      else if (op === 0x0124) { for (let q = 0; q < u[p]; q++) this.warm.push([u[p + 2 + q * 2], u[p + 3 + q * 2], u[p + 1]]); used = 2 + u[p] * 2; }
+      else if (op === 0x0172) { this.live('target', u[p + 1]); (this.asks ||= []).push({ id: u[p], target: u[p + 1], x: u[p + 2], y: u[p + 3], w: u[p + 4], h: u[p + 5] }); used = 6; }
+      else if (op === 0x0250 || op === 0x0251) { this[op & 1 ? 'post' : 'shade'] = [...u.subarray(p, p + 4), ...f.subarray(p + 4, p + 12)]; used = 12; } /* (the sun's shadows, the effects on the whole picture: as last said) */
+      else if (op === 0x0130) { this.make('mi', u[p], { of: u[p + 1], name: this.matOf(u[p + 1]) || `material ${u[p + 1]}`, tex: {}, how: {}, par: {} }); if (!this.matOf(u[p + 1])) this.no(`material ${u[p + 1]} isn't there`); used = 2; }
       else if (op === 0x0131 || op === 0x0132) { const M = this.live('mi', u[p]), pid = u[p + 1] & 0xffff; if (M && !paramsOf(M.name).some(([, q]) => q === pid)) this.no(`${M.name} has no parameter ${pid}`); if (op === 0x0132) { this.live('tex', u[p + 2]); if (M) { M.tex[pid] = u[p + 2]; M.how[pid] = u[p + 3]; } used = 4; } else { const w = PARAM_WORDS[(u[p + 1] >>> 16) & 255] * u[p + 2]; if (M) M.par[pid] = [...f.subarray(p + 3, p + 3 + w)]; used = 3 + w; } }
       else if (op === 0x0140) { this.live('mesh', u[p + 1]); this.live('mi', u[p + 2]); this.make('draw', u[p], { mesh: u[p + 1], mi: u[p + 2], from: u[p + 4], count: u[p + 5], bits: u[p + 6] & 255, order: (u[p + 6] >>> 8) & 255, shown: !((u[p + 6] >>> 16) & 8), cast: !!((u[p + 6] >>> 16) & 2), cull: !!((u[p + 6] >>> 16) & 1), m: [...f.subarray(p + 7, p + 23)] }); used = 23; }
       else if (op === 0x0133) { const M = this.live('mi', u[p]), mask = u[p + 1], o = u[p + 2]; if (M) { const S = (M.state ||= { back: null }); if (mask & 1) { S.cull = o & 255; S.both = (u[p + 3] >>> 16) & 255; } if (mask & 2) S.writes = (o >>> 8) & 255; if (mask & 4) S.tests = (o >>> 16) & 255; if (mask & 16) S.back = [f[p + 4], f[p + 5]]; if (mask & 256) S.least = f[p + 6]; if (mask & ~407) this.no(`a state of ${mask} isn't known here`); } used = 7; }
