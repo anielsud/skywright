@@ -32,17 +32,21 @@ How to move one:
 
 1. **Move the whole layer.** Its tables of ids, its keys for "has this changed", its lists: all in C++, and the JavaScript for them deleted in
    the same change, with the exports and the `*K.js` methods nobody calls any more. No list goes to the page to come back as calls.
-2. **The struct**: `struct Trees : Kit`. An `xxNew`, an `xxFrame` that calls `begin()`, does the frame and calls `end()`, an `xxFree`.
+2. **The struct**: `struct Trees : Kit`. An `xxNew`, a `frame` (`drawLine` calls it) that calls `begin()`, does the frame and calls `end()`, an `xxFree`.
    Everything goes through the Kit's own calls (`mesh`, `texture`, `mi`, `draw`, `set`, `show`, `drop`): what was made is on its lists, so hiding it
    between flights, dropping it all and starting again on a new renderer need no code of the layer's.
 3. **Materials**: `mat[mat::veg_low]`, parameters `par::veg_low::x` (`kern/mats.h`, written by `gfx/build/warm_manifest.mjs`: run it after a material changes).
-4. **The page's side**: `new Pen(ctx, E, p)` ([`pen.js`](pen.js)), `pen.mats({ name: id })`, then a frame is one call into C++ and `ctx.pen.send()`.
+4. **The page's side**: `new Pen(ctx, E, p)` ([`pen.js`](pen.js)), `pen.mats({ name: id })`, then `ctx.line = show().line(DRAWN.kind, E, p, pen, ctx.def)`
+   ([`showK.js`](../showK.js), [`kern/show.h`](../../kern/show.h)): its place in the list of what a frame draws, by the layers' order. Its `update` calls nothing: it writes
+   what changed of its numbers (`line.v`) and says it is up (`line.go(on)`). Then one call, `showFrame`, writes every line's records on one tape. A new kind is a name in
+   `DRAWN` and in `Drawn` (the same order) and a case in `drawLine`. `line.done` is what the page does after the frame with what came out of it (`line.out`); `line.end()` in `dispose`.
+   What isn't a frame's (a mesh made, a picture come, a block gone) goes between `penBegin` and `pen.send()` as it happens, ahead of that tape.
    `layers.js` does the rest: held, taken back, dropped.
 5. **What the layer reads** that already lives in the `game` module (the flight, the traffic, the ground, the light) is read there, not passed.
 
 Traps:
 
-- `begin()` resets the arena. Data given by address must lie still until the tape has gone, so nothing else in a frame may reset it, and
+- `begin()` resets the arena. Data given by address must lie still until the tape has gone: the list keeps what each line used (`Held`), and
   arguments the page put in the arena are copied before `begin()`.
 - A drawable starts hidden: `show(d, true)`. Send only what changes: keep the last value and compare.
 - The pen is dropped before the layer's `dispose`, and `dispose` frees the struct. If something other than the layer owns the struct, it must

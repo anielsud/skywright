@@ -92,7 +92,7 @@ export class LandK {
   send() { this.pen.send(); if (this.bytes > 4 << 20) this.E.atrim(); } // (a big one's room isn't kept)
   // a frame of it asked for, with everything else's (showK.js; line: the streets', chunksK.js)
   frame(on, paving = 0, line = this.line) {
-    this.feed(); const W = this.whites, V = line.v; V[0] = paving; V[1] = W.length; V[2] = this.wbs; const LY = this.kit.w?.layout; V[3] = LY?.sk?.p || 0; V[4] = LY?.ck?.ver ?? -1; V[5] = this.cut; /* (kern/show.h newer) */ if (W.length) { const F = new Float64Array(this.E.memory.buffer, this.wbs, W.length * 5); W.forEach((w, k) => { F[k * 5] = w.at * 4; put(F, k * 5 + 1, w.get(), 4); }); } line.go(on);
+    this.feed(); const W = this.whites, V = line.v; V[0] = paving; V[1] = W.length; V[2] = this.wbs; const LY = this.kit.w?.layout; V[3] = LY?.ck ? LY.sk.p : 0; V[4] = LY?.ck ? LY.ck.ver : 0; V[5] = this.cut; /* (kern/show.h newer) */ if (W.length) { const F = new Float64Array(this.E.memory.buffer, this.wbs, W.length * 5); W.forEach((w, k) => { F[k * 5] = w.at * 4; put(F, k * 5 + 1, w.get(), 4); }); } line.go(on);
   }
   count(kind) { return this.p ? this.E.laCount(this.p, kind) : 0; }
   free() { if (this.p) { this.line?.end(); this.E.laFree(this.p); this.E.hfree(this.wbs); } this.p = 0; }

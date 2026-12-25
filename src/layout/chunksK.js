@@ -12,9 +12,9 @@ const byte = (x) => Math.max(0, Math.min(255, Math.round(x * 255))), bytes = (m)
 
 export class ChunksK {
   // sk: the streaming whose chunks these are (streamK.js); lit: a place with cliff detail; moved(): the ground covered is another
-  constructor(w, sk, lit, moved) { this.w = w; this.sk = sk; this.E = sk.E; this.moved = moved; this.p = this.E.chNew(sk.p, lit ? 1 : 0) >>> 0; this.ver = sk.version; this.K = null; this.inFlight = () => false; }
+  constructor(w, sk, lit, moved) { this.w = w; this.sk = sk; this.E = sk.E; this.moved = moved; this.p = this.E.chNew(sk.p, lit ? 1 : 0) >>> 0; this.ver = sk.version; this.K = null; this.lin = 0; this.inFlight = () => false; }
   // the materials made: the sleepers' and the rails' colour and metalness go with each corner; cliffs: the ground of a chunk with cliff detail has its own
-  open({ sleeper, steel }, cliffs) { const E = this.E; E.areset(); E.chOpen(this.p, putIn(E, Uint8Array.from([...bytes(sleeper), ...bytes(steel)]), E.aalloc), cliffs ? 1 : 0); }
+  open({ sleeper, steel }, cliffs) { const E = this.E; E.areset(); E.chOpen(this.p, putIn(E, Uint8Array.from([...bytes(sleeper), ...bytes(steel)]), E.aalloc), cliffs ? 1 : 0); this.lin = E.chLining(this.p) >>> 0; }
   // what a call left done: its records on to the renderer, the skirts it wants, the shaders' copy of what is covered
   after(sent) {
     const E = this.E; if (sent) { this.K.pen.send(); E.chSent(); } this.wanted(E.chWants(this.p), this.sk.version);
@@ -44,7 +44,7 @@ export class ChunksK {
   leave(K) { if (!K || this.K !== K) return; this.K = null; this.line?.end(); this.line = null; this.inFlight = () => false; if (this.p) { this.E.chLeave(this.p); this.after(false); } }
   frame(on, paving) { const K = this.K; if (!K || !this.p) return; K.frame(on, paving, this.line); }
   get drawn() { return this.p ? this.E.chCount(this.p) : 0; }
-  get lining() { return this.p ? this.E.chLining(this.p) >>> 0 : 0; }
+  get lining() { return this.p ? this.lin : 0; } // (made by open)
   free() { if (this.p) this.E.chFree(this.p); this.p = 0; }
 }
 const kept = (B) => Math.min(B.byteLength, new Int32Array(B, new Int32Array(B, 0, 1)[0], 1)[0]);

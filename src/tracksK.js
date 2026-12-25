@@ -20,7 +20,7 @@ export class TracksK extends Lasting {
   // LY: the layout (layout/runtime.js), its window of chunks drawn; or nothing; drawn: asked for with the rest of the frame, or only what streams, now
   frame(x, z, on, LY, drawn) {
     const { E, t } = this, U = LY?.U, B = U ? U.layBits.value : null, w = U?.layWin.value, D = drawn ? this.line.v : new Float64Array(E.memory.buffer, t, 7); if (B) new Uint32Array(E.memory.buffer, this.bits, 16).set(B); D[0] = x; D[1] = z; D[2] = on ? 1 : 0; if (w) { D[3] = w.x; D[4] = w.y; D[5] = w.z; D[6] = w.w; }
-    if (drawn) { D[7] = this.bits; D[8] = B ? B.length : 0; D[9] = LY?.sk?.p || 0; D[10] = LY?.ck?.ver ?? -1; /* (kern/show.h newer) */ this.line.go(on); } else { E.penBegin(this.p); E.tracksFrame(this.p, t, this.bits, B ? B.length : 0, 0); this.pen.send(); }
+    if (drawn) { D[7] = this.bits; D[8] = B ? B.length : 0; D[9] = LY?.ck ? LY.sk.p : 0; D[10] = LY?.ck ? LY.ck.ver : 0; /* (kern/show.h newer) */ this.line.go(on); } else { E.penBegin(this.p); E.tracksFrame(this.p, t, this.bits, B ? B.length : 0, 0); this.pen.send(); }
   }
 }
 // o: its ribbon, a mesh of three's; tex, how: its ripples' picture (drawn upright: v is turned)
