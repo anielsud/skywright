@@ -215,9 +215,9 @@ function stoop(M, p, r, Lw, tc, yF, col, h, lv, RS) {
   M.color(sc);
   // the steps: risers facing out, treads on top (the lowest riser at D out from the wall)
   for (let i = 0; i < n; i++) {
-    const o = i === 0 ? land : land + i * tr, o1 = land + (i + 1) * tr, y = yF + rise * (1 - i / n), yb = yF + rise * (1 - (i + 1) / n);
-    if (i < n - 1) M.poly([at(t0, o1, yb), at(t1, o1, yb), at(t1, o1, y - rise / n), at(t0, o1, y - rise / n)], C.LIME); // (the riser below this tread)
-    M.poly([at(t0, i === 0 ? 0 : o, y), at(t0, o1, y), at(t1, o1, y), at(t1, i === 0 ? 0 : o, y)], C.LIME); // (the tread, the landing the first)
+    const o = i === 0 ? 0 : land + (i - 1) * tr, o1 = land + i * tr, y = yF + rise * (1 - i / n), yb = yF + rise * (1 - (i + 1) / n);
+    if (i < n - 1) M.poly([at(t0, o1, yb), at(t1, o1, yb), at(t1, o1, y), at(t0, o1, y)], C.LIME); // (the riser below this tread)
+    M.poly([at(t0, o, y), at(t0, o1, y), at(t1, o1, y), at(t1, o, y)], C.LIME); // (the tread, the landing the first)
   }
   const yb = yF + rise / n; M.poly([at(t0, D, yF), at(t1, D, yF), at(t1, D, yb), at(t0, D, yb)], C.LIME); // (the lowest riser)
   // the cheek walls: a sloping block each side (outer face, inner face over the steps, the sloped top, the front)
