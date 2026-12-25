@@ -97,7 +97,7 @@ export class Built {
     this.rows = Array.from({ length: W.n }, (_, r) => NI[(W.row(r)[0] * N.z) / 4 + 53]); /* (whose each is) */
     this.at = at; const legs = new Set(); for (let k = 0; k < G.n; k++) if (G.row(k)[2]) legs.add(G.row(k)[2] - 1); this.legs = [...legs].map((part) => ({ part, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6) })); /* (legs that fold away, cut off at the skin as they do) */ this.parts = Int32Array.from({ length: N.n }, (_, i) => NI[(i * N.z) / 4 + 53]); /* (whose each node is) */ this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
     this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = { node, what, part, live, paint, seen: true, near: (NI[b + 6] & 8) !== 0, stored: s[14], up: NI[b], cone: () => { const g = FILE_().H.geos[s[14]]?.q; return g ? { ...coneOf(g), z: ND[(node * N.z) / 8 + 2] } : null; } };
-      if (what === SOLO.HUD) { const E = S.E; E.areset(); const at = E.hudBoxes(V, node) >>> 0, B = new Float64Array(E.memory.buffer, at, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.hook = null; q.mesh = collimatedHud({ hook: (f) => { q.hook = f; } }, this.root, g, { occluders: boxes }); }
+      if (what === SOLO.HUD) { const E = S.E; E.areset(); const at = E.hudBoxes(V, node) >>> 0, B = new Float64Array(E.memory.buffer, at, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.mesh = collimatedHud({}, this.root, g, { occluders: boxes }); }
       else { const p = S.E.paintAt(paint) >>> 0, c = new Float64Array(S.E.memory.buffer, p, 17); q.matrix = new THREE.Matrix4(); q.visible = true; q.colour = [c[0], c[1], c[2]]; q.clear = c[16]; return q; }
       q.matrix = q.mesh.matrix; q.mesh.matrixAutoUpdate = false; q.mesh.frustumCulled = false; return q; });
   }
@@ -155,10 +155,7 @@ export class Built {
   unhang(mesh) { this.hung = (this.hung || []).filter((h) => h.mesh !== mesh); mesh.parent?.remove(mesh); }
   // parts gone for good (their debris cleared away)
   lost(parts) { if (this.V) { for (const k of parts) if (this.off.delete(k)) { this.craft.put(this.tops[k], null); this.craft.set(this.tops[k], { on: false }); } this.craft.again(); this.place(); } }
-  // its panels, watched: S: liveDisplays.js Signals
-  live(S, dt) {
-    this.shop.live(this.V, S, dt); for (const p of this.panels) p.update(S, dt); for (const q of this.solos) q.hook?.(S, dt);
-  }
+  // whether it has displays that follow it, seen from its cockpit (displays.js)
   get hasLive() { return this.panels.length > 0 || this.solos.some((q) => q.what >= SOLO.LIVE && q.what <= SOLO.HUD); }
   // the loose pieces of a kind a part has
   of(part, what) { return this.solos.filter((q) => q.part === part && q.what === what); }

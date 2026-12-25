@@ -243,6 +243,9 @@ EX(panesNew) Panes* panesNew(int w, int h, int n, const char* names, const doubl
   for (int k = 0; k < n; k++, d += 4) { Panes::Pane& q = P->p[k]; q.draw = Panes::drawOf(names); names += span(names) + 1; q.key = *names ? Panes::keyOf(names) : -1; if (q.draw < 0 || (*names && q.key < 0)) { hfree(P->px); hfree(P); return 0; } names += span(names) + 1; q.w = (i32)d[0]; q.h = (i32)d[1]; q.y = (i32)d[2]; q.hz = d[3]; } return P;
 }
 EX(panesPicture) const u8* panesPicture(const Panes* P) { return P->px; }
+// drawn as they are at rest, with nobody about and no map
+EX(panesRest) void panesRest(Panes* P, const Dials* S) { Around A = {}; A.deep = __builtin_nan(""); P->step(*S, A, 0, 1, anew<i32>(P->n + 1)); }
+// (tests: a frame of one panel's, or of a head-up display's numbers, alone: displays.h has the game's)
 EX(panesStep) int panesStep(Panes* P, const Dials* S, const Around* A, double dt, double rate, i32* out) { return P->step(*S, *A, dt, rate, out); }
 EX(panesEnd) void panesEnd(Panes* P) { hfree(P->px); hfree(P); }
 EX(figuresNew) Figures* figuresNew() { Figures* F = (Figures*)halloc(sizeof(Figures)); memset(F, 0, sizeof(Figures)); return F; }

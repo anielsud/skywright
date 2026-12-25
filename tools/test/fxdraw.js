@@ -11,7 +11,8 @@ import { BoatFX as BoatWas } from './ref/fxlayers/boatWas.js';
 import { Streaks as StreaksWas } from './ref/fxlayers/streaksWas.js';
 import { SonicFX } from '../../src/sonic.js';
 import { SonicFX as SonicWas } from './ref/fxlayers/sonicWas.js';
-import { collimatedHud } from '../../src/liveHud.js';
+import { collimatedHud, watched } from '../../src/liveHud.js';
+import { look } from './ref/shown.js';
 import { collimatedHud as hudWas, forgetPictures } from './ref/fxlayers/liveHudWas.js';
 import { REST } from '../../src/liveDisplays.js';
 import { pictureImage, picturesReady } from '../../src/pictures.js';
@@ -147,7 +148,7 @@ const CASES = {
     const t = R, X = new Effects(), clock = performance.now, make = document.createElement; let ms = 1000; await picturesReady({ parts: [{ id: 'ck_fighter' }] }); for (const n of ['jet-ladder', 'jet-tape']) { const im = pictureImage(n); im.width = 64; im.height = 32; im.px = Uint8ClampedArray.from({ length: im.width * im.height * 4 }, () => t() * 256); }
     forgetPictures(); performance.now = () => ms; document.createElement = (k) => { const c = make.call(document, k); if (k === 'canvas') { const get = c.getContext; let g = null; c.getContext = (w) => (g ||= get.call(c, w)); } return c; }; /* (one drawing a canvas) */
     try {
-      const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
+      const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); if (fn === collimatedHud) lp.fns.push((S, dt) => { look(q, S, dt); watched(q); }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
       let was = [side(hudWas, 0), side(hudWas, 1)], glass = [side(collimatedHud, 0), side(collimatedHud, 1)]; const solos = () => [{ what: SOLO.DISC }, ...glass.map(({ q }) => ({ what: SOLO.HUD, mesh: q }))], ac = { root, built: { solos: solos() } }, F = { ac, effects: X }, cam = new THREE.PerspectiveCamera(), e = new THREE.Euler(), S = { ...REST, hasRetract: 1 };
       const B = await both(['F.hud'], ['F.hud'], F, {}), had = new Map(); { const G = B.N.gfx, f = G.textureData; G.textureData = (id, d, r) => { if (r.width === 512 && r.height === 512 && d.length === 512 * 512) had.set(id, { d: d.slice(), n: 1, part: 0 }); else if (had.has(id)) { const h = had.get(id), { x = 0, y = 0 } = r; h.n++; h.part++; for (let k = 0; k < r.height; k++) h.d.set(d.subarray(k * r.width, (k + 1) * r.width), (y + k) * 512 + x); } return f.call(G, id, d, r); }; }
       const plain = (L) => L.map((d) => ({ ...d, tex: { ...d.tex, dyn: '' } })), sent_ = () => [...had.values()].reduce((s, h) => s + h.n, 0), as = (q) => new Uint8Array(q.numbers.E.memory.buffer, q.numbers.E.figuresPicture(q.numbers.p) >>> 0, 512 * 512); let bad = '', sent = '', idle = 0, over = 0, seen = 0, sends = 0, part = 0;

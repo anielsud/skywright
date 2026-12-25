@@ -2,7 +2,7 @@
 //   fly   your vehicle and all it runs into (play.h), then all else that moves: the launch pad's arm and steam, the air round something fast, the traffic, birds, boats and
 //         aircraft, what of the traffic it meets in its new places, a boat's wake, the smoke and fire, falling buildings
 //   see   its people, as the g and the controls move them, then the camera (a seat's eye is its sitter's), what the g does to the eyes, the air rushing past, the weather there, the vehicle's lamps, what there is
-//         to hear, whether the flight is over, and what the voice in the cockpit says
+//         to hear, whether the flight is over, what the voice in the cockpit says, and, looking out of it, its instruments and screens
 // The page says once what flies (rdWith), and each frame what it alone knows (In). What it has to show, play or write comes back as numbers (Out) and as the events of play.h.
 #pragma once
 #include "play.h"
@@ -12,9 +12,10 @@
 #include "missions.h"
 #include "cockpit.h"
 #include "aboard.h"
+#include "displays.h"
 namespace game {
 struct Whole {
-  enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, CREW, HOW_MANY };
+  enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, CREW, LIVE, HOW_MANY };
   void* with[HOW_MANY]; template <class T> T* its(int k) const { return (T*)with[k]; }
   // built: there are built things to stand on; surf: the roads lie on the baked layout; seen: the vehicle is drawn; damp: how much the wet and the cloud hide of its shock; lamps, fog: as its lamps have them; deck: the pad's height, NaN: not started there; boat: it has a wake
   struct In { double now, built, surf, dark, seen, damp, lamps, fog, deck, boat;
@@ -46,6 +47,7 @@ struct Whole {
     if (F.rush) F.rush->step(in.dt, cam, V(h, v), h.airFx, in.rush != 0 && !dead);
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; C->frame(h, in.dt); }
+    if (Displays* L = its<Displays>(LIVE); L && in.inside != 0 && !dead) L->frame(A, in.dt, B && B->felt ? &B->f : 0, P.heard.wheelV, its<Movers>(MOVERS));
     return nEv;
   }
   V3 cam, vel; // (the camera's, this frame)

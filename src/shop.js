@@ -15,7 +15,7 @@ import { Glass } from './liveGlass.js';
 import { finish } from './lentK.js';
 import { texLight } from './cabinLight.js';
 
-const SIGNALS = Object.keys(REST), numbersOf = (S) => Float64Array.from(SIGNALS, (k) => +S[k] || 0);
+const SIGNALS = Object.keys(REST);
 
 // what each part is, as kern/build/defs.h Def has it (NaN: not said)
 const DEF = (id, d, word) => { const n = (v) => (v === undefined || v === null ? NaN : +v), y = (v) => (v ? 1 : 0), w = d.wing, g = d.gear; return [word.get(id) ?? -1, CATS.indexOf(d.cat), y(d.attach === 'fin'), n(d.frontal), n(d.ramp?.z0), n(d.ramp?.z1), n(d.ramp?.door), ...(d.eye || [NaN, NaN, NaN]), y(d.allMoving), y(d.mudFlaps), y(d.axles === 'solid' || d.axle === 'solid'), y(d.smoke), d.light === 'nav' ? 1 : d.light ? 2 : 0, d.engine ? ENGINES.indexOf(d.engine.type) : 0, y(d.boatHull),
@@ -28,7 +28,7 @@ export const STEPS = ['vehicleJoin', 'vehicleFit', 'vehicleClear', 'vehicleSeats
 export class Shop {
   // the works' own (one a memory: its parts, paints and pictures are kept there)
   static of(F) { const E = works(); let S = SHOPS.get(E); if (!S) SHOPS.set(E, (S = new Shop(F()))); return S; }
-  constructor(F) { const E = (this.E = works()); this.F = F; this.word = new Map(F.words.map((w, i) => [w, i])); const p = E.halloc(F.table.length) >>> 0; new Uint8Array(E.memory.buffer, p, F.table.length).set(F.table); if (!E.modelOpen(p)) throw new Error('not a table of parts'); E.areset(); E.liveRest(put(E, numbersOf(REST)), SIGNALS.length, SIGNALS.indexOf('pitch'), SIGNALS.indexOf('roll'));
+  constructor(F) { const E = (this.E = works()); this.F = F; this.word = new Map(F.words.map((w, i) => [w, i])); const p = E.halloc(F.table.length) >>> 0; new Uint8Array(E.memory.buffer, p, F.table.length).set(F.table); if (!E.modelOpen(p)) throw new Error('not a table of parts'); E.areset(); E.liveRest(put(E, Float64Array.from(Object.values(REST))), SIGNALS.length, SIGNALS.indexOf('pitch'), SIGNALS.indexOf('roll'));
     const D = Object.entries(PARTS).flatMap(([id, d]) => { if (d.cat && !CATS.includes(d.cat)) throw new Error(`no kind ${d.cat}`); return DEF(id, d, this.word); }), n = Object.keys(PARTS).length, z = E.defsGiven(put(E, Float64Array.from(D)), n); if (z !== D.length / n * 8) throw new Error(`a part's definition is ${z} bytes, not ${D.length / n * 8}`);
     const G = fighterGlassLine().flat(); E.linesGiven(put(E, Float64Array.from(G)), G.length / 2); const along = (f) => put(E, Float64Array.from({ length: 602 }, (_, i) => { const z = TC.z0 + (TC.z1 - TC.z0) * ((i >> 1) / 300); return i & 1 ? f(z) : z; })); E.tandemGiven(along(TC.w), along(TC.h), 301); this.paints = new Paints(E, F.words); E.areset(); E.linearGiven(linear(E)); this.schemes = new Set(); }
   // a part's shapes there, fetched if they aren't
@@ -69,8 +69,8 @@ export class Shop {
   }
   // its glass screens, one a panel that has any (liveGlass.js)
   glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints.pics)).filter(Boolean); }
-  // its needles, a frame on: S: liveDisplays.js Signals, or numbers named as REST's
-  live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, S.lies?.(E) || put(E, numbersOf(S)), dt); }
+  // its needles, a frame on: S: what they follow, numbers in REST's order (liveDisplays.js)
+  live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, put(E, S), dt); }
   // what it's drawn from (kern/build/drawn.h), made: err: how far its outside may move to save triangles; fittings: small ones as plain colours
   // lump: one that's scenery, all of it in one place (2: what spins on a prop apart)
   draw(V, { err = 0, fittings = true, lump = 0 } = {}) { const E = this.E; E.areset(); E.vehicleDrawn(V, err, fittings ? 1 : 0, lump); }

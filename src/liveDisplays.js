@@ -15,20 +15,14 @@
 // the atlas where the face is painted), plus one more for its screens if it has any. The mesh is near-only
 // detail (the LOD hides it at a distance) and the joining (kern/build/drawn.h) leaves it alone (userData.live).
 //
-// Per frame (main.js, after the HUD): updateLive(player's vehicle, ctx). Only the player's own vehicle is ever updated
-// and only while the camera is in the cockpit; elsewhere (other players, traffic, the hangar, the chase camera) the
-// instruments stay where they were last left, or at rest as built. One update: the signals (Signals) once, then each
-// item's damped value (a critically damped spring, like a real instrument's needle), the item's vertices rewritten
-// (a few hundred floats per cockpit) and uploaded. No textures are redrawn except the screens', at their rate.
+// Here: what a panel is, as the tools that make the stored models declare one (tools/models/) and as a stored one is read back. In the game a panel is the
+// works' own (kern/build/live.h), and follows the vehicle you fly while the camera is in the cockpit (kern/displays.h, displays.js); elsewhere (other
+// players, traffic, the hangar, the chase camera) the instruments stay where they were last left, or at rest as built: a critically damped spring each,
+// like a real instrument's needle.
 //
 // Angles: `at` and the dial helpers speak the canvas's angles (radians, 0 at 3 o'clock, clockwise: how the faces were
 // painted); on the face (+Y up) that is a turn of -angle.
 import * as THREE from 'three';
-import { MOTORS } from './motorSound.js';
-import { noWorld } from './worldK.js';
-import { KeptK } from './keptK.js';
-import { feltIn } from './aboard.js';
-import { lent } from './flightK.js';
 import { putIn } from './kernMod.js';
 import { TINTED } from './materialMerge.js';
 import { lookKey, setLook } from './matLook.js';
@@ -42,28 +36,10 @@ export const REST = Object.freeze({
 });
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const wrapPi = (a) => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
-// The signals of a vehicle, in the units real instruments show: knots, feet, feet per minute, degrees per second, rpm... worked out
-// a frame at a time in the World's module (kern/cockpit.h Dials), where they stay: S.kt and the like read them there.
-const NAMES = []; let ALL = 0;
+// what the instruments read (kern/cockpit.h Dials), from S, numbers named as REST's (what's not there is as at rest): put in module E, in its job's room or at D
 const textOf = (E, p) => { const b = new Uint8Array(E.memory.buffer); p >>>= 0; let e = p; while (b[e]) e++; return new TextDecoder().decode(b.slice(p, e)); };
-export class Signals {
-  constructor(ac, K = noWorld()) {
-    const { E } = K, S = (this.S = new KeptK(K, E.cpSize())), rest = Object.values(REST); this.env = null; // (env: what the screens that draw the world look at: the map tiles, other aircraft)
-    if (!ALL) { textOf(E, E.cpNames()).trim().split(' ').forEach((k, i) => { NAMES.push(k); Object.defineProperty(Signals.prototype, k, { get() { return this.S.view(ALL)[i]; } }); }); ALL = NAMES.length; }
-    E.areset(); E.cpBegin(S.p, putIn(E, Float64Array.from(rest), E.aalloc), rest.length); this.kinds = Int8Array.from(ac.parts.filter((p) => p.engine), (p) => MOTORS.indexOf(p.engine.sound));
-  }
-  static get names() { return NAMES; }
-  // a frame on. ctx: updateLive's
-  step(ac, ctx, dt) {
-    this.env = ctx; const W = ctx.world, { E, K, p } = W ? this.S.in(W) : this.S, f = feltIn(ac); E.areset(); const kinds = putIn(E, this.kinds, E.aalloc);
-    lent(ac, K, (d, n) => E.cpFrame(p, d, n, kinds, dt, f ? f.x : 0, f ? f.y : 1, f ? f.z : 0, ctx.wheelV ?? NaN, W?.loc?.north || 0, (ctx.stallWarn !== false ? 1 : 0) | (ctx.metric ? 2 : 0) | (W ? 4 : 0) | (f ? 8 : 0))); return this;
-  }
-  // where they lie, for a module in the same memory; 0: it's in another
-  lies(E) { return E.memory.buffer === this.S.E.memory.buffer ? this.S.p : 0; }
-}
-
-// what the instruments read, for a module's own use: where a vehicle's Signals lie, or a copy of them (S: those, or numbers named as REST's; what's not there is as at rest)
-export function dialsIn(E, S) { const at = S.lies?.(E); if (at) return at; const D = E.aalloc(E.cpSize()) >>> 0, names = textOf(E, E.cpNames()).trim().split(' '); E.cpBegin(D, putIn(E, Float64Array.from(names, (k) => +(S[k] ?? AWAY[k] ?? 0)), E.aalloc), names.length); return D; }
+export const dialNames = (E) => textOf(E, E.cpNames()).trim().split(' ');
+export function dialsIn(E, S, D = E.aalloc(E.cpSize()) >>> 0) { const names = dialNames(E); E.cpBegin(D, putIn(E, Float64Array.from(names, (k) => +(S[k] ?? AWAY[k] ?? 0)), E.aalloc), names.length); return D; }
 const AWAY = { onGround: 1, agl: 1e4 };
 
 // ---------- the material ----------
@@ -157,7 +133,7 @@ export class LivePanel {
   // base: the atlas material the faces are drawn with (null: plain colours); white / lamp: uvs of a white texel (lamp:
   // one lit in the emissive map too); basic: unlit (for faces drawn with MeshBasicMaterial)
   constructor(base = null, { white = [0, 0], lamp = null, basic = false } = {}) {
-    this.base = base; this.white = white; this.lampUV = lamp || white; this.basic = basic; this.items = []; this.screens = []; this.hooks = [];
+    this.base = base; this.white = white; this.lampUV = lamp || white; this.basic = basic; this.items = []; this.screens = [];
   }
   // (a panel is plain data, no functions, so that a part kept as a model can hold one: record() and LivePanel.from())
   // anything that moves on a face: shape (in the face's frame, round the pivot); src: a signal's name, or a number (it
@@ -224,8 +200,6 @@ export class LivePanel {
     for (const { m, w, h, same, ...o } of d.screens) lp.screen(at(m), w, h, { ...o, same: lp.screens[same] || null, dark: d.dark });
     return lp;
   }
-  // anything else to do each frame while watched (fn(S, dt)): a HUD's uniforms and canvas (liveHud.js)
-  hook(fn) { this.hooks.push(fn); return this; }
 
   // build the mesh(es) and add them to the part's group
   to(parent) { if (this.items.length) this.buildItems(parent); if (this.screens.length) this.buildScreens(parent); return parent; }
@@ -298,12 +272,6 @@ const tex = new THREE.Texture(); tex.colorSpace = THREE.SRGBColorSpace; tex.anis
     }
     this.pos.needsUpdate = true;
   }
-  update(S, dt) {
-    const pa = this.mesh?.geometry.attributes.position; // (cabinLight gives the mesh a new geometry on the same attributes; a
-    if (pa && pa !== this.pos) { if (pa.count === this.pos.count) this.pos = pa; else this.items.length = 0; } // part cut away round another's interior is left as it is)
-    if (this.items.length) this.step(S, dt);
-    for (const h of this.hooks) h(S, dt);
-  }
 }
 // a critically damped spring (a needle settling on its value: no overshoot, ~1/w seconds)
 function springTo(it, target, dt) { const w = it.w, h = Math.min(dt, 0.1); it.vx += (w * w * (target - it.x) - 2 * w * it.vx) * h; return it.x + it.vx * h; }
@@ -314,19 +282,4 @@ function mergeAll(geos) { // (PlaneGeometries: same attributes)
   const idx = new Uint16Array(ni); let v = 0, i = 0;
   for (const g of geos) { for (const k in A) A[k].set(g.attributes[k].array, v * g.attributes[k].itemSize); for (let j = 0; j < g.index.count; j++) idx[i++] = g.index.getX(j) + v; v += g.attributes.position.count; }
   for (const k in A) out.setAttribute(k, new THREE.BufferAttribute(A[k], k === 'uv' ? 2 : 3)); out.setIndex(new THREE.BufferAttribute(idx, 1)); return out;
-}
-
-// ---------- per frame ----------
-// (bytes / uploads: what the screens have sent to the GPU, for the tests; rate: how fast the screens redraw, 1 = as declared)
-export const liveStats = { ms: 0, panels: 0, frames: 0, bytes: 0, uploads: 0, rate: 1 };
-// ac: the player's vehicle; ctx: { dt, cockpit (the camera is in the cockpit), world, wheelV (main.js drivenWheels),
-// stallWarn }. Nothing happens unless the camera is in the cockpit.
-export function updateLive(ac, ctx) {
-  if (!ctx.cockpit || !ac || ac.dead || !ac.root) return;
-  const t0 = performance.now();
-  if (!ac.built?.hasLive) return;
-  const dt = Math.min(0.1, Math.max(0, ctx.dt || 0)), S = ac._liveS ||= new Signals(ac);
-  liveStats.rate = ctx.rate ?? 1; // (main.js: lower when the frame budget is tight)
-  S.step(ac, ctx, dt); ac.built.live(S, dt);
-  liveStats.panels = 1; liveStats.frames++; liveStats.ms += (performance.now() - t0 - liveStats.ms) * 0.05;
 }

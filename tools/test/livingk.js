@@ -15,7 +15,9 @@ import { LandingChallenge, RingRace } from '../../src/missions.js';
 import { GVision, gTarget } from '../../src/gvision.js';
 import { NAV_U, NavLights, aircraftLights, heliLamps, updateAircraftLights } from '../../src/navLights.js';
 import { LaunchPad, STOCK_FIT } from '../../src/launchpad.js';
-import { REST, Signals } from '../../src/liveDisplays.js';
+import { REST, dialNames } from '../../src/liveDisplays.js';
+import { Signals } from './ref/shown.js';
+import { noWorld } from '../../src/worldK.js';
 import { analyze } from '../../src/design.js';
 import { WorldSound as WorldSoundRef } from './ref/living/worldsound.js';
 import * as motorRef from './ref/living/motorSound.js';
@@ -230,7 +232,7 @@ async function pad(K, W, presets) {
 
 // ---- the cockpit's instruments: every stock vehicle through its engines' run-up and stop, turns, loops, reversing, damage; what a needle can follow, and in that order
 async function dials(K, W, presets) {
-  const R = dice(21); K.same('what a needle can follow comes first', (new Signals({ parts: [] }), Object.keys(REST).join()), Signals.names.slice(0, Object.keys(REST).length).join());
+  const R = dice(21); K.same('what a needle can follow comes first', Object.keys(REST).join(), dialNames(noWorld().E).slice(0, Object.keys(REST).length).join());
   for (const [i, d] of presets.entries()) {
     const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), a = { ...REST }, S = new Signals(ac), e3 = new THREE.Euler(); ac._crewG = null; feels(ac);
     for (let f = 0; f < 700; f++) {
@@ -238,7 +240,7 @@ async function dials(K, W, presets) {
       ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: thr, rev: 0, hand: q % 8 === 7 ? 1 : 0 }); ac.reversing = q % 5 === 4; ac.engineRunning = !(q % 9 === 6); ac.onGround = q % 4 !== 2; ac.stalled = q % 6 === 3; ac.brake = q % 11 === 2 ? 1 : 0; ac.svcBrake = q % 11 === 5 ? 1 : 0; ac.gearT = Math.min(1, Math.max(0, Math.sin(t * 0.8) + 0.5)); ac.flaps = (q % 3) / 2; ac.g = 1 + Math.sin(t * 1.3) * 3; ac.mach = 0.3 + (q % 4) / 2; ac.rho = 1.225 - (q % 5) * 0.15;
       ac._crewG = q % 7 === 6 ? null : (ac._crewG || { v: V(), f: V() }); if (ac._crewG) ac._crewG.f.set(Math.sin(t * 2), 0.4 + Math.cos(t), Math.sin(t * 0.3)); ac.parts.forEach((p, k) => { if (!p.engine) return; const w = 0.5 + 0.5 * Math.sin(t * 0.9 + k); p.engine.spoolT = w; p.engine.rpm = w * 2400; p.engine.abOn = q % 5 === 3 && k % 2 === 0; p.alive = !(q === 9 && k % 2); p.dmg = q % 4 === 1 ? (p.hp || 0) * w * 0.8 : 0; });
       const ctx = { world: f % 300 > 280 ? undefined : W, wheelV: q % 3 === 1 ? 14 + Math.sin(t) * 8 : q % 3 === 2 ? 0 : undefined, stallWarn: q % 12 === 9 ? false : undefined, metric: q % 2 === 1 }; if (f === 333 && i === 1) { W.kern.H = {}; K.saw('its module made again'); }
-      signalsRef(ac, ctx, a, dt); S.step(ac, ctx, dt); for (const k in a) if (typeof a[k] === 'number' && k !== '_h') { if (!Signals.names.includes(k)) K.same(`${d.name} has ${k}`, k, undefined); K.num(`${d.name} ${k} at ${f}`, a[k], S[k], 1e-7); } K.same('what it looks at', a.env, S.env);
+      signalsRef(ac, ctx, a, dt); S.step(ac, ctx, dt); for (const k in a) if (typeof a[k] === 'number' && k !== '_h') { if (!dialNames(noWorld().E).includes(k)) K.same(`${d.name} has ${k}`, k, undefined); K.num(`${d.name} ${k} at ${f}`, a[k], S[k], 1e-7); } K.same('what it looks at', a.env, S.env);
       if (a.running) K.saw('running'); if (a.gearNo > 1) K.saw('in gear'); if (a.gearNo < 0) K.saw('in reverse'); if (a.ab) K.saw('reheat'); if (a.stall) K.saw('stall'); if (a.gearMove) K.saw('gear moving'); if (a.engDmg > 0.1) K.saw('damage'); if (a.slip) K.saw('slip'); if (a.agl > 9999) K.saw('no world'); if (a.n1 !== a.rpmK) K.saw('jet'); if (a.fpmAz) K.saw('path');
     }
   }

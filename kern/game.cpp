@@ -62,6 +62,7 @@ namespace thinning {
 #include "cockpit.h"
 #include "screens.h"
 #include "aboard.h"
+#include "displays.h"
 #include "round.h"
 #include "picture.h"
 namespace game {
