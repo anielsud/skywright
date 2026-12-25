@@ -373,7 +373,7 @@ EX(hzSpanN) int hzSpanN(City* c) { return c->far->span.n; }
 EX(hzMake) void hzMake(City* c) { c->farMake(); }
 // ---- the air of a frame, and what reads it (air.h). anames: its numbers in and out, "name:how many"; airOut 0: the numbers made, 1: the white balance, 2: the records
 EX(anames) const char* anames() { return ANAMES; }
-EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); static const double SKYS[29] = {0.55, 0.67, 0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.35, 0.7, 0.75, 0.69, 0.7, -0.15, -0.14, -0.135, 0.09, 0.085, 0.082, 0, 0, 0, 0.125, 0}; memcpy(a->in.ringA, SKYS, sizeof SKYS); return a; } // (the sky's curves till its table has been read: skies.h SkyTable)
+EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); a->wb[0] = a->wb[1] = a->wb[2] = 1; memset(&a->was, 0xff, sizeof a->was); static const double SKYS[29] = {0.55, 0.67, 0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.35, 0.7, 0.75, 0.69, 0.7, -0.15, -0.14, -0.135, 0.09, 0.085, 0.082, 0, 0, 0, 0.125, 0}; memcpy(a->in.ringA, SKYS, sizeof SKYS); return a; } // (the sky's curves till its table has been read: skies.h SkyTable)
 EX(airIn) double* airIn(Air* a) { return (double*)&a->in; }
 EX(airWb) double* airWb(Air* a) { return a->wb; }
 

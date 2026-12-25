@@ -2,11 +2,11 @@
 // (assets/real/<id>/canopy.bin.gz, tools/realworld/canopy.py) from a dozen cameras: the blocks shown cover the square past the hand-off radius once, each
 // at the level its distance says; every block meshes as its bytes say (its heights, the canopy's, no cell left out or over a cliff, faces up); one
 // not made yet keeps what it replaces; it sinks; nothing is left behind. A changed bake: python3 tools/realworld/canopy.py nyc lauterbrunnen islands canyon
+import { show } from '../../src/showK.js';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { decodeCanopy, FarCanopy } from '../../src/farCanopy.js';
-import { Pen } from '../../src/gfx/pen.js';
 import { TapeCore } from './tapecore.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
@@ -16,9 +16,9 @@ export function cases() { return PLACES.map((id) => ({ id: 'canopy ' + id, cost:
 
 export async function runCase(c) {
   const id = c.id.split(' ')[1], D = decodeCanopy(new Uint8Array(gunzipSync(readFileSync(REPO + `assets/real/${id}/canopy.bin.gz`)))), H = D.hdr, out = [], bad = {}, b = (k, w) => { if (w) bad[k] ||= w; }, B = H.block, V = B + 1, nv = V * V;
-  const world = { loc: { id }, real: { gain: 1 }, group: { add() {} } }, F = new FarCanopy(world, D, R0), C = new TapeCore(); F.hold(); const pen = new Pen(C.ctx(), F.E, F.p); pen.mats(TapeCore.mats(['canopy_low']));
+  const world = { loc: { id }, real: { gain: 1 }, group: { add() {} } }, F = new FarCanopy(world, D, R0), C = new TapeCore(), mats = () => TapeCore.mats(['canopy_low']).canopy_low; F.hold(C.ctx(), mats()); const { pen } = F.line;
   const blocks = new Map(H.blocks.map(([lv, bi, bj, off]) => { const s = B * H.res[lv]; return [`${lv},${bi},${bj}`, { lv, bi, bj, off, s, x0: H.x0 + bi * s, z0: H.z0 + bj * s }]; })), of = new Map(); for (const q of blocks.values()) of.set(`${Math.fround(q.x0)} ${Math.fround(q.z0)} ${Math.fround(q.s / 2)}`, q);
-  const frame = (x, z, on = true, sink = 0, most = 1e9) => { F.frame(x, z, on, sink, most); pen.send(); return C.shown().map((d) => { const q = of.get(`${d.m[12]} ${d.m[14]} ${C.mesh.get(d.mesh).box.center[0]}`); if (!q) b('cover', 'a mesh that is no block'); return { ...d, ...q }; }); };
+  const frame = (x, z, on = true, sink = 0, most = 1e9) => { F.frame(x, z, on, sink, most); show().frame(pen.ctx.gfx); return C.shown().map((d) => { const q = of.get(`${d.m[12]} ${d.m[14]} ${C.mesh.get(d.mesh).box.center[0]}`); if (!q) b('cover', 'a mesh that is no block'); return { ...d, ...q }; }); };
   const lap = (a, q) => a.x0 < q.x0 + q.s && q.x0 < a.x0 + a.s && a.z0 < q.z0 + q.s && q.z0 < a.z0 + a.s, seen = new Set(); let tris = 0, top = H.res.length - 1;
   const cams = [[0, 0], [H.x0 + H.size / 2, H.z0 + H.size / 2], [H.x0 + 1000, H.z0 + H.size - 1000]]; for (let k = 0; k < 9; k++) cams.push([H.x0 + H.size * ((k % 3) + 0.5) / 3, H.z0 + H.size * (Math.floor(k / 3) + 0.5) / 3]);
   for (const [cx, cz] of cams) {
@@ -41,7 +41,7 @@ export async function runCase(c) {
     }
   }
   // a mesh a frame: what the new ones replace stays till they are in
-  { const G = new FarCanopy(world, D, R0), C2 = new TapeCore(); G.hold(); const p2 = new Pen(C2.ctx(), G.E, G.p); p2.mats(TapeCore.mats(['canopy_low'])); const go = (x, z, n) => { G.frame(x, z, true, 0, n); p2.send(); return C2.shown().length; };
+  { const G = new FarCanopy(world, D, R0), C2 = new TapeCore(); G.hold(C2.ctx(), mats()); const p2 = G.line.pen; const go = (x, z, n) => { G.frame(x, z, true, 0, n); show().frame(p2.ctx.gfx); return C2.shown().length; };
     const [x, z] = cams[1], n = go(x, z, 1e9), few = go(x + 6000, z, 0), later = go(x + 6000, z, 1e9); b('late', !n || !few || few > n ? `${n}, then ${few}, then ${later}` : C2.bad[0]); p2.drop(); if (C2.left().length) b('late', 'something left'); G.let(); G.dispose(); }
   { const s = frame(...cams[1], true, 30); b('sink', s.some((d) => d.m[13] !== -30) ? 'not sunk' : frame(...cams[1], false, 60).length ? 'still shown' : ''); }
   pen.drop(); const L = C.left(); F.dispose(); const held = F.p; F.let(); b('left', C.bad[0] || (L.length ? `${L.length} left behind` : '') || (!held || F.p ? 'freed while a layer had it, or never' : ''));

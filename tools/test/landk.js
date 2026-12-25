@@ -2,6 +2,7 @@
 // layout.js, farfield.js; src/landK.js) against a renderer made of maps (tapecore.js) and the JavaScript it was ported from (ref/land.js): what each piece
 // needs, the program it wears and every parameter; the meshes, bit for bit, of real chunks; a flight over made-up ones: ground never taken away before
 // what replaces it is ready, and nothing left behind; that a frame nothing changed in sends nothing.
+import { show } from '../../src/showK.js';
 import * as THREE from 'three';
 import { TapeCore } from './tapecore.js';
 import * as REF from './ref/land.js';
@@ -31,7 +32,7 @@ class Page {
     destroyTexture: (id) => { for (const [i, m] of C.mi) if (Object.values(m.tex).includes(id)) C.no(`the page's texture ${id} let go while ${i} reads it`); C.tex.delete(id); C.given.delete('tex' + id); } }; this.gfx.raw = this.gfx; }
   async layer(id) {
     const def = layerDefs().find((d) => d.id === id), C = this.C, ctx = { def, casts: false, on: true, flight: { world: this.world, warm: false }, gfx: this.gfx, letGo() {}, material: async (n) => Object.values(TapeCore.mats([n]))[0], texture: (o) => this.gfx.createTexture(o) };
-    await def.create(ctx); return { ctx, C, frame: (o = {}) => { const n = C.records; def.update(ctx, o); return C.records - n; }, end: () => { ctx.pen?.drop(); def.dispose(ctx); } };
+    await def.create(ctx); return { ctx, C, frame: (o = {}) => { const n = C.records; def.update(ctx, o); show().frame(this.gfx, o); return C.records - n; }, end: () => { ctx.pen?.drop(); def.dispose(ctx); } };
   }
 }
 const pic = (r = true) => { const t = new THREE.DataTexture(new Uint8Array(16), 2, 2); if (r) t.needsUpdate = true; return t; };

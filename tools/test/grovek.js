@@ -2,6 +2,7 @@
 // loops over every cell say: which cells there are; the models, the nearer pictures and the chunks as a renderer ends up with them (tapecore.js: every
 // tree drawn once, in blocks whose boxes hold it, nothing the renderer would refuse, nothing left behind); what is hit; the ground moved under them;
 // cells that come back from a worker late; the grass. Made-up trees: no place needed.
+import { show } from '../../src/showK.js';
 import { GroveK, LawnK, TreesK, PIC } from '../../src/groveK.js';
 import { noWorld } from '../../src/worldK.js';
 import { Pen } from '../../src/gfx/pen.js';
@@ -33,8 +34,8 @@ const NAMES = ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'tre
 // a layer over G and L as gfx/layers/flora.js makes it: its renderer C, frame(eye, lo) a frame of it
 function layer(G, L, U, detail) {
   const C = new TapeCore(), mesh = (id) => C.give('mesh', id), K = new TreesK(G, L, LOOKS.map((l, k) => ({ x: 0, y: l.bY, z: 0, R: l.bR, sway: 0.1, stone: k === 3, cast: k < 2, far: mesh(1e6 + k * 2), near: mesh(1e6 + k * 2 + 1) })), [0, 1, 2].map((k) => mesh(2e6 + k)), { rich: U, detail, gx: 2, gy: 2, oct: 4, cell: 16, band: 20 });
-  const pen = new Pen(C.ctx(undefined, true), K.E, K.p), M = TapeCore.mats(NAMES); pen.mats(M); K.cover(M.veg_low); K.pic(PIC.blank, C.give('tex', 1e6)); let n = 0;
-  const frame = (eye, lo, R = 0) => { K.frame(eye, lo, 1, R, true, R > 0, n++, 2); pen.send(); };
+  const pen = new Pen(C.ctx(undefined, true), K.E, K.p), M = TapeCore.mats(NAMES); pen.mats(M); K.open(pen, pen.ctx.def, () => {}); K.cover(M.veg_low); K.pic(PIC.blank, C.give('tex', 1e6)); let n = 0;
+  const frame = (eye, lo, R = 0) => { K.frame(eye, lo, 1, R, true, R > 0, n++, 2); show().frame(pen.ctx.gfx); };
   return { C, K, pen, frame, photos() { for (const k of [PIC.leaf, PIC.stone, PIC.stoneN]) K.pic(k, C.give('tex', 1e6 + 1 + k)); }, end() { pen.drop(); K.free(); return C.left(); } };
 }
 // what is drawn, by kind: imp: a picture's [how near, over how far, from, to]

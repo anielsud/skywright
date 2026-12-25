@@ -196,7 +196,7 @@ export class ThingsK {
     if (pts) { const U = pts.material.uniforms; V[6] = U.time.value; V[7] = U.night.value; V[8] = U.vpH.value; V[9] = U.pr.value; V[10] = U.fogK.value; } line.go(on);
   }
   // pictures that were late and have come
-  come() { for (const [k, x] of this.late) if (x.image?.width > 0) { this.E.areset(); this.give(k); } }
+  come() { for (const [k, x] of this.late) if (x.image?.width > 0) this.make(() => this.give(k)); }
   // which of a rig's lamps are lit, where the frame reads them
   lamplit(a) { const E = this.E, F = floatsOf(a, 1); this.litAt ||= E.halloc(F.length * 4) >>> 0; new Float32Array(E.memory.buffer, this.litAt, F.length).set(F); this.lampVer = a.version; return this.litAt; }
   // done with: all of it out of the renderer
