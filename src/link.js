@@ -80,7 +80,7 @@ export function makeLink() {
   }
   // -> { version, how, state, names }: state (P) is enough to show the right screen from nothing
   async function open(way) {
-    F = way || await wayOver(); session = 1 + Math.floor(Math.random() * 0x7ffffffe); while (!take(F.cross(pack(OPEN)))) /* (its events come with the first frame: nothing says yet that they were read) */ await new Promise((r) => setTimeout(r, 5));
+    F = link.way = way || await wayOver(); /* (way: the browser's has the game's module, for what of the game is still JavaScript: controlsK.js) */ session = 1 + Math.floor(Math.random() * 0x7ffffffe); while (!take(F.cross(pack(OPEN)))) /* (its events come with the first frame: nothing says yet that they were read) */ await new Promise((r) => setTimeout(r, 5));
     return { version: VERSION, how: F.how, state: P, names: [...tells.keys(), ...hears.keys()] };
   }
   return link;
