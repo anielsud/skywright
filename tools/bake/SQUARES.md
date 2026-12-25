@@ -15,7 +15,7 @@ Squares, parts, traffic and buildings must all be made of the **same drawing**; 
 | parts | `clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o <tmp>/parts` | |
 | buildings | in P: `O/buildings/bin/buildings --city <game>/assets/real/nyc/city.bin.gz --plan O/traffic_work/plan.bin --squares O/design_city --els O/design_els_r3 --els O/design_rail_c --out <folder> --threads 3` (31 s) | `setbacks.bin.gz`, `report.json` |
 
-Traffic must be baked against **all** squares: a folder of some leaves the sidewalks out everywhere else (`traffic_x`: 7,809 walk lines on the test squares, 135,100 with all). The files in `O/traffic` (15:03) are too old for the game: no `l_merge_dm`, `l_split_dm`, which `kern/ways.h` insists on. One run takes about 2.5 GB of memory.
+Traffic must be baked against **all** squares: a folder of some leaves the sidewalks out everywhere else (`traffic_x`: 7,809 walk lines on the test squares, 135,100 with all). The files in `O/traffic` (15:03) are too old for the game: no `l_merge_dm`, `l_split_dm`, which `kern/ways.h` insists on. Bake the city **in one run, without ranges** (93 s, 3.8 GB of memory): baked in ranges, squares on either side of a cut disagree by a centimetre or more, or by a whole link, and the suite `ways` fails (32 links of 169,742 with three cuts).
 
 ## 2. Put in place, in this order
 
@@ -35,18 +35,18 @@ Nothing is needed in the deploy: `tools/manifest.py` packs whatever lies under `
 |---|---|---|
 | `n` near ground | 25.8 | 102 to 111 |
 | `f` far ground | 7.6 | 30 to 32 |
-| `t` traffic | 13.1 | 52 to 56 |
+| `t` traffic | 13.1 | 52 (4,859 squares, baked) |
 | `p` parts | 4.9 | 16.1 |
 | `parts.gz`, `buildings.gz`, `farcity.bin.gz` | 0.05, 2.0, 16.7 | the same |
-| **new** | 70 | **219 to 234** |
+| **new** | 70 | **219 to 230** |
 | old files that can go (below) | | 59 |
 
 | | today | after |
 |---|---|---|
-| download at launch (all places, `src/predownload.js` takes everything) | 297 | **457 to 472** |
-| whole site (each file is on it twice: by itself and in a pack) | 642 | **962 to 992** |
+| download at launch (all places, `src/predownload.js` takes everything) | 297 | **457 to 468** |
+| whole site (each file is on it twice: by itself and in a pack) | 642 | **962 to 984** |
 
-**Both aims are missed as things stand**: the download grows by about 55%, and the site ends within 1 to 4% of the 1 GB limit. The files hardly pack better: brotli, many squares together, saves 10% on `n`, 8% on `f`, 26% on `t`, 18% on `p` (about 32 MB in all). What would help, for the owner to choose:
+**Both aims are missed as things stand**: the download grows by about 55%, and the site ends within 2 to 4% of the 1 GB limit. The files hardly pack better: brotli, many squares together, saves 10% on `n`, 8% on `f`, 26% on `t`, 18% on `p` (about 32 MB in all). What would help, for the owner to choose:
 - leave the single files of `S` out of the site and serve only the packs: site -220 MB; a device whose pack fails then has no second way to it;
 - fetch New York's packs when New York is first chosen, not at launch;
 - fewer triangles in `n` (its limits are the 15 and 2 cm in the ground bake), the largest part.
