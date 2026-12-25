@@ -148,7 +148,7 @@ async function tunnel(fails) {
     for (let k = 0; k < 1200 && !s.tunnel?.ready; k++) await frames(1);
     const t = s.tunnel; if (!t?.ready) { fails.push('the tunnel did not open'); return 'not open'; }
     for (let k = 0; k < 600; k++) { const L = c.layers.report(); if (TUNNEL.every((id) => L[id]?.ready || L[id]?.failed)) break; await frames(1); }
-    t.controls.enableDamping = false; t.st.V = 100; await frames(6); const slow = c.stats?.draws;
+    t.st.V = 100; await frames(6); const slow = c.stats?.draws;
     t.st.V = 700; t.st.mode = 2; t.flow.setMode(2); await frames(6); /* (Mach 2: the cones; the pressure colours) */
     const L = c.layers.report();
     for (const id of TUNNEL) if (!L[id]) fails.push(`tunnel layer ${id} not made`); else if (L[id].failed) fails.push(`tunnel layer ${id}: ${L[id].failed}`);

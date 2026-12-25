@@ -84,7 +84,7 @@ function enter(ac, K) {
   return K.E.memory === b.E.memory ? b.p + 32 : copied(ac, K);
 }
 function copied(ac, K) {
-  const b = ac._b, f = b.f, p = buffer(K, 'ac', 32 + f.length * 8), all = K.flying !== b || K.flyingAt !== p; new Int32Array(K.E.memory.buffer, p, 6).set(b.n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.flying = b; K.flyingAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
+  const b = ac._b, p = buffer(K, 'ac', 32 + b.f.length * 8), f = b.f, all = K.flying !== b || K.flyingAt !== p; /* (the view taken after: making room can grow the memory, and drop one taken before) */ new Int32Array(K.E.memory.buffer, p, 6).set(b.n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.flying = b; K.flyingAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
 }
 // read: nothing was to be changed
 function leave(ac, K, p, read = false) {
