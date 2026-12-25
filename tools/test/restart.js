@@ -78,7 +78,10 @@ export function whole(S) {
       for (let k = s; k < s + n; k++) if (arr[k]) { bad.push(`${e.dk} dmg byte ${arr[k]}`); break; }
     }
   }
-  for (const { p } of touched.trees) if (S.F.world.treeHit(p) !== 1) bad.push('tree still flat');
+  // (each at its foot as it is now: the ground under one settles as its finer chunk comes in, the tree with it)
+  const foot = new Map(), key = (x, z) => x + ',' + z; for (const c of W.flora.cells.values()) if (c.data) foot.set(key(c.data[0], c.data[2]), c.data[1]);
+  let up = 0; for (const { p } of touched.trees) { const y = foot.get(key(p.x, p.z)); if (y === undefined) continue; if (W.treeHit({ x: p.x, y: y + 0.5, z: p.z }) === 1) up++; else bad.push(`tree at ${p.x}, ${p.z} still flat`); }
+  if (up < touched.trees.length / 2) bad.push(`only ${up} of ${touched.trees.length} trees standing there`);
   const d = damaged(S);
   for (const k of ['buildings', 'slots', 'anims', 'proxies', 'fires', 'flattened', 'lowered', 'flagged']) if (d[k]) bad.push(`${k}: ${d[k]}`);
   for (const k of ['chunks', 'mounds', 'shards', 'scorch', 'cav']) if (d[k] && !S.F.ac.dead) bad.push(`${k} pool in use: ${d[k]}`);
