@@ -21,7 +21,7 @@ const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.sv
 // (textures, sounds and the rest of assets/: the game's download at launch, src/predownload.js, not this list)
 // precache: the page's own files, for offline (bypassing the HTTP cache so a new deploy precaches fresh files)
 const precache = () => caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))));
-// An update precaches before it takes over (one consistent version: the page reloads into it, main.js autoCheckUpdate).
+// An update precaches before it takes over (one consistent version: the page reloads into it, page/updates.js autoCheckUpdate).
 // The very first install takes over at once and precaches after: the page reloads into it straight away, cross-origin
 // isolated (index.html), not after the whole game has downloaded a second time.
 self.addEventListener('install', (e) => { e.waitUntil((self.registration.active ? precache() : Promise.resolve()).then(() => self.skipWaiting())); });

@@ -2,21 +2,21 @@ import './threeFast.js'; // (three's per-vertex helpers, fast: before anything b
 import { predownload } from './predownload.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
-import { PARTS, CATEGORIES, PAINTS } from './parts.js';
-import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
+import { PARTS } from './parts.js';
+import { makePresets, cloneDesign, analyze } from './design.js';
 import { Hangar } from './hangar.js';
 import { thumbnailDrawer } from './partPictures.js';
 import { HangarPerf } from './hangarPerf.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { preloadFoliage } from './flora.js';
 import { Aircraft, REALISM } from './aircraft.js';
-import { World, LOCATIONS, WEATHER, baseTier, RUNWAYS, RWY } from './world.js';
+import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from './world.js';
 import { placesReady } from './placeModels.js';
 import { picturesReady } from './pictures.js';
 import { STOCK_FIT } from './launchpad.js';
 import { prefetchMeshes } from './layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
-import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
+import { streamPool, POOL } from './pool.js';
 import { Diag } from './diag.js';
 import { Pacer, PACE_MODES, FRAME_MAX } from './pacer.js';
 import { PlayK, soundOf, engineKinds } from './playK.js';
@@ -29,25 +29,24 @@ import { SonicFX } from './sonic.js';
 import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
 import { WorldSound } from './worldsound.js';
 import { Callouts } from './callouts.js';
-import { vehicleKind, isLand, words, modeChoice, startMessage } from './vehicleKind.js';
-import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './startChoice.js';
+import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
+import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { Controls } from './controls.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { setCrewView } from './aboard.js';
-import { MODES, RingRace, LandingChallenge } from './missions.js';
-import { clamp, smoothstep } from './noise.js';
-import { ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
+import { RingRace, LandingChallenge } from './missions.js';
+import { clamp } from './noise.js';
+import { ROCK_RELIEF } from './shaders.js';
 import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
-import { VERSION, COMMIT, BUILT } from './version.js';
-import { CHANGELOG, changesSince, newer } from './changelog.js';
+import { VERSION, COMMIT } from './version.js';
 import { Net } from './net.js';
 import { stepping, stepTick } from './stepClock.js';
 import { Analytics } from './analytics.js';
 import { Blackbox } from './blackbox.js';
-import { designSummary, trackHangar } from './buildStats.js';
+import { designSummary } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { groundMapLoc, loadGroundMap } from './groundMap.js';
 import { roadHint } from './landStart.js';
@@ -66,7 +65,14 @@ import { LoadBar, expected as startExpected } from './loadBar.js';
 import { RENDERER, failsNow, makeRenderer, core as gfxCore, FAIL_LIMIT } from './gfx/mode.js';
 import { lent } from './lentK.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
-import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
+import { initThumbs } from './thumbs.js';
+import { $, ui } from './page/ui.js';
+import { hangarPage } from './page/hangarPage.js';
+import { flightSetup, MOONS } from './page/flightSetup.js';
+import { updates } from './page/updates.js';
+import { settingsPage } from './page/settingsPage.js';
+import { endings } from './page/endings.js';
+import { touchAndScroll } from './page/scroll.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 
 // ---------- persistence ----------
@@ -94,7 +100,6 @@ let autoTier = isTouch ? 'medium' : 'high';
 const qualityTier = () => (settings.quality === 'auto' ? autoTier : settings.quality);
 const perf = new Governor(); // (the render resolution and effects following the frame rate: autoQuality.js)
 const flightCfg = Object.assign({ location: 'islands', moon: 'real', time: 10, weather: 'clear', realism: 'pilot', mode: 'free', start: 'runway', online: true }, LS.get('flight', {}));
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ---------- renderer ----------
 const canvas = document.getElementById('c');
@@ -136,21 +141,7 @@ const post = new Look(); // (the picture's look, as numbers the core's layers re
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
 const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts;
-const $ = (s) => document.querySelector(s);
 const presets = makePresets();
-
-// ---------- UI helpers ----------
-const ui = {
-  hint(t, ms = 2200) { const h = $('#hint'); h.textContent = t; h.classList.add('show'); clearTimeout(this._h); this._h = setTimeout(() => h.classList.remove('show'), ms); },
-  // onClose: run once when it closes, however (its close button, a tap outside, close())
-  modal(html, cls = '', onClose = null) {
-    const root = $('#modal-root'); root.innerHTML = `<div class="modal-bg"><div class="modal ${cls}">${html}</div></div>`; root.style.display = 'block';
-    const close = () => { root.innerHTML = ''; root.style.display = 'none'; const f = onClose; onClose = null; f?.(); };
-    root.querySelector('.modal-bg').addEventListener('pointerdown', (e) => { if (e.target.classList.contains('modal-bg') && !cls.includes('sticky')) close(); });
-    root.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
-    return { el: root.querySelector('.modal'), close };
-  },
-};
 
 // ---------- hangar ----------
 // (?viewer, the developer viewer, tools/viewer/README.md: straight into a place, so no hangar built, drawn or shown: a
@@ -178,568 +169,10 @@ const showThumbs = () => document.querySelectorAll('#part-list .part-card').forE
 const bakedThumbs = (COMMIT === 'dev' ? Promise.resolve(null) : fetch('assets/boot/parts.json').then((r) => (r.ok ? r.json() : null)).catch(() => null))
   .then((b) => { if (b?.key === COMMIT) { baked = b.pics; thumbs = { ...b.pics, ...thumbs }; showThumbs(); } });
 let baked = {};
-let activeCat = 'fuselage';
-
-function buildPalette() {
-  $('#cats').innerHTML = CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === activeCat ? 'on' : ''}"><span>${c.icon}</span>${c.name}</button>`).join('');
-  $('#cats').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { activeCat = b.dataset.cat; audio.play('click'); buildPalette(); }));
-  const list = Object.values(PARTS).filter((p) => p.cat === activeCat);
-  $('#part-list').innerHTML = list.map((p) => `<button class="part-card ${hangar.placing === p.id ? 'on' : ''}" data-id="${p.id}"><img ${thumbs[p.id] ? `src="${thumbs[p.id]}"` : ''} alt=""><div><b>${p.name}</b><small>${p.desc}</small><em>${p.mass.toLocaleString()} kg${p.engine ? ` · ${Math.round((p.engine.ab || p.engine.thrust) / 1000)} kN` : ''}</em></div></button>`).join('');
-  $('#part-list').querySelectorAll('.part-card').forEach((b) => b.addEventListener('click', () => {
-    audio.init();
-    if (hangar.placing === b.dataset.id) hangar.cancelPlacing(); else { hangar.startPlacing(b.dataset.id); if (hangar.design.parts.length > 1 || hangar.placing) ui.hint(isTouch ? 'Tap on your vehicle to attach' : 'Click on your vehicle to attach (Esc to cancel)'); }
-    buildPalette();
-  }));
-}
-
-function fmt(n, d = 0) { return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }) : '—'; }
-let sizeDrag = false; // a slider drag or button hold is in progress: don't rebuild the panel under the finger
-// Size sliders: an absolute slider for coarse changes and +/- buttons (tap = one fine step, hold = repeat).
-function ctlRows(p) {
-  const x = (v) => `${v.toFixed(2)}×`;
-  return [
-    ['Size', sizeSliders(p.id).map(([a, name, lo, hi]) => ({ k: 's' + a, name, v: sizeValue(p, a), lo, hi, step: 0.01, fine: 0.01, fmt: x }))],
-    ['Engine', engineRows(p)],
-  ].filter(([, rows]) => rows.length);
-}
-// Power: % of stock thrust, shown with the resulting kN. Rockets also get a burn time.
-function engineRows(p) {
-  const e = PARTS[p.id].engine; if (!e) return [];
-  const kN = (v) => `${Math.round(v * 100)}% · ${Math.round((e.ab || e.thrust) * thrustScale(p) * v / 1000)} kN`;
-  return [
-    { k: 'tpower', name: 'Power', v: partPower(p), lo: POWER_RANGE[0], hi: POWER_RANGE[1], step: 0.05, fine: 0.05, fmt: kN, stock: 1 },
-    ...(e.type === 'rocket' ? [{ k: 'tburn', name: 'Burn time', v: partBurn(p), lo: BURN_RANGE[0], hi: BURN_RANGE[1], step: 1, fine: 1, fmt: (v) => `${Math.round(v)} s`, stock: e.burn }] : []),
-  ];
-}
-function applyCtl(k, v, undo) {
-  if (k[0] === 't') { const p = hangar.design.parts[hangar.sel], e = PARTS[p.id].engine; hangar.setTune(k.slice(1), v, k === 'tburn' ? e.burn : 1, undo); }
-  else hangar.resizePart(k.slice(1), v, undo);
-}
-// Press-and-hold repeat for a button: tick(first, held, ticks) once on press, then every 60 ms after a short pause.
-// held = seconds since the repeat started and ticks = 60 ms periods since the last call, both from the clock,
-// so a hold moves at the same speed even when a busy tablet fires the timer late.
-function holdRepeat(b, tick, done) {
-  let timer = 0, t0 = 0, last = 0;
-  const stop = () => { if (!timer) return; clearTimeout(timer); clearInterval(timer); timer = 0; done(); };
-  b.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault(); b.setPointerCapture?.(ev.pointerId);
-    tick(true, 0, 1);
-    timer = setTimeout(() => {
-      t0 = last = performance.now();
-      timer = setInterval(() => { const now = performance.now(); tick(false, (now - t0) / 1000, Math.max(1, (now - last) / 60)); last = now; }, 60);
-    }, 400);
-  });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
-}
-// Move and Rotate pads: big arrow buttons laid out the way the part will go, so "Up" is up and "Left" is left.
-// Tap = 1 cm / 1°, hold = repeat and speed up (to 10 cm / 6° per step), so no slider is needed.
-const PAD_MOVE = [
-  ['m1', 1, '▲', 'Up', 'u'], ['m0', -1, '◀', 'Left', 'l'], ['m0', 1, '▶', 'Right', 'r'], ['m1', -1, '▼', 'Down', 'd'],
-  ['m2', -1, '⇑', 'Front', 'f'], ['m2', 1, '⇓', 'Back', 'b'],
-];
-const PAD_ROT = [
-  ['r2', 1, '⟲', 'Roll left', 'tl'], ['r0', 1, '⤴', 'Nose up', 'u'], ['r2', -1, '⟳', 'Roll right', 'tr'],
-  ['r1', 1, '↶', 'Turn left', 'l'], ['r1', -1, '↷', 'Turn right', 'r'], ['r0', -1, '⤵', 'Nose down', 'd'],
-];
-function padHTML(kind, btns, centre = '') {
-  return `<div class="pad pad-${kind}">${btns.map(([k, dir, icon, name, at]) =>
-    `<button class="at-${at}" data-nudge="${k},${dir}" aria-label="${name}"><i>${icon}</i><small>${name}</small></button>`).join('')}${centre}</div>`;
-}
-function padReadout() {
-  const [x, y, z, nose, turn, roll] = hangar.reading(), m = (v) => `${v >= 0 ? '+' : ''}${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)}`;
-  return { m: `Side ${m(x)} · Up ${m(y)} · Back ${m(z)} m`, r: `Nose ${Math.round(nose)}° · Turn ${Math.round(turn)}° · Roll ${Math.round(roll)}°` };
-}
-function wirePads(sp) {
-  let raf = 0, pending = null;
-  const show = () => { const r = padReadout(); sp.querySelector('[data-ro=m]').textContent = r.m; sp.querySelector('[data-ro=r]').textContent = r.r; };
-  const apply = (fn, first) => {
-    if (first) { fn(true); show(); return; }
-    pending = fn;
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; pending(false); show(); }); // at most one rebuild per frame
-  };
-  sp.querySelectorAll('[data-nudge]').forEach((b) => {
-    const [k, d] = b.dataset.nudge.split(','), dir = +d, axis = +k[1];
-    holdRepeat(b, (first, held, ticks) => {
-      if (first) { sizeDrag = true; hangar.holding = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
-      hangar.nudge(k[0] === 'm', axis, dir, first, held, ticks); apply((un) => hangar.nudged(un), first); // (how far a tick goes: kern/hangar.h)
-    }, () => { if (raf) { cancelAnimationFrame(raf); raf = 0; pending(false); } pending = null; sizeDrag = false; hangar.holding = false; renderInspector(); });
-  });
-  sp.querySelector('[data-reset]').addEventListener('click', () => { audio.play('rotate'); hangar.resetRotation(); });
-}
-function wireCtls(sp, sel) {
-  const rows = Object.fromEntries(ctlRows(sel).flatMap(([, r]) => r).map((c) => [c.k, c]));
-  let raf = 0, pending = null;
-  const show = (k, v) => { sp.querySelector(`[data-cv="${k}"]`).textContent = rows[k].fmt(v); };
-  const begin = () => { hangar.holding = true; };
-  const step = (k, v, first) => {
-    if (first) { applyCtl(k, v, true); return; }
-    pending = [k, v];
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyCtl(...pending, false); }); // at most one rebuild per frame
-  };
-  const end = (k, v) => { cancelAnimationFrame(raf); raf = 0; if (sizeDrag) { applyCtl(k, v, false); sizeDrag = false; renderInspector(); } hangar.holding = false; };
-  sp.querySelectorAll('[data-ctl]').forEach((r) => {
-    const k = r.dataset.ctl;
-    r.addEventListener('input', () => { audio.tick('slide', (r.value - r.min) / (r.max - r.min)); const first = !sizeDrag; if (first) begin(); sizeDrag = true; show(k, +r.value); step(k, +r.value, first); });
-    r.addEventListener('change', () => end(k, +r.value));
-  });
-  sp.querySelectorAll('[data-fine]').forEach((b) => {
-    const [k, dir] = b.dataset.fine.split(','), c = rows[k], slider = sp.querySelector(`[data-ctl="${k}"]`);
-    let timer = 0, v = c.v;
-    const tick = (first) => {
-      v = Math.min(c.hi, Math.max(c.lo, +(v + dir * c.fine).toFixed(3)));
-      slider.value = v; show(k, v); step(k, v, first); audio.tick('slide', (v - c.lo) / (c.hi - c.lo));
-    };
-    const stop = () => { if (!timer) return; clearTimeout(timer); clearInterval(timer); timer = 0; end(k, v); };
-    b.addEventListener('pointerdown', (ev) => {
-      ev.preventDefault(); b.setPointerCapture?.(ev.pointerId);
-      v = +slider.value; begin(); sizeDrag = true; tick(true);
-      timer = setTimeout(() => { timer = setInterval(() => tick(false), 60); }, 400); // hold to repeat
-    });
-    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
-  });
-}
-function renderInspector() {
-  const d = hangar.design, s = hangar.stats || analyze(d);
-  $('#plane-name').value = d.name || '';
-  const sel = hangar.sel >= 0 ? d.parts[hangar.sel] : null;
-  const sp = $('#sel-panel');
-  if (sel && sizeDrag) { /* keep the slider being dragged alive: don't rebuild the panel mid-drag */ }
-  else if (sel) {
-    const def = PARTS[sel.id];
-    sp.hidden = false;
-    const { sym, copies } = hangar.symSet(hangar.sel), mirrored = sym === 2;
-    sp.innerHTML = `<h3>${def.name}${copies.length ? ` <span class="pill">×${copies.length + 1} ${mirrored ? 'mirrored' : 'round'}</span>` : ''}</h3>
-      <p class="desc">${def.desc}</p>
-      <label class="lbl grp">Move</label>
-      ${padHTML('move', PAD_MOVE, '<span class="pad-plane" aria-hidden="true">✈</span>')}
-      <p class="pad-ro" data-ro="m">${padReadout().m}</p>
-      <label class="lbl grp">Line up</label>
-      <div class="align">
-        <span>On its part</span><button data-align="0,parent" aria-label="Centre side to side on its part"><i>⇹</i><small>Side</small></button><button data-align="1,parent" aria-label="Centre up and down on its part"><i>⇳</i><small>Up/down</small></button>
-        <span>On whole vehicle</span><button data-align="0,all" aria-label="Centre side to side on the whole vehicle"><i>⇹</i><small>Side</small></button><button data-align="1,all" aria-label="Centre up and down on the whole vehicle"><i>⇳</i><small>Up/down</small></button>
-      </div>
-      <label class="lbl grp">Turn</label>
-      ${padHTML('rot', PAD_ROT, '<button class="at-c" data-reset aria-label="Straighten"><i>⊙</i><small>Straight</small></button>')}
-      <p class="pad-ro" data-ro="r">${padReadout().r}</p>
-      ${ctlRows(sel).map(([group, rows]) => `<label class="lbl grp">${group}</label>` + rows.map((c) => `
-        <div class="ctl"><label class="lbl">${c.name} <b data-cv="${c.k}">${c.fmt(c.v)}</b></label>
-          <div class="ctl-row"><button data-fine="${c.k},-1" aria-label="${c.name} down">−</button>
-          <input type="range" data-ctl="${c.k}" min="${c.lo}" max="${c.hi}" step="${c.step}" value="${c.v}">
-          <button data-fine="${c.k},1" aria-label="${c.name} up">+</button></div></div>`).join('')).join('')}
-      <button class="wide" data-flip>⇄ Flip</button>
-      <label class="lbl">Paint</label>
-      <div class="swatches">${PAINTS.map((c) => `<button style="background:#${c.toString(16).padStart(6, '0')}" data-c="${c}" class="${c === sel.color ? 'on' : ''}"></button>`).join('')}</div>
-      <button class="danger wide" data-del>🗑 Remove part${hangar.sel === 0 ? ' (and everything)' : ''}</button>`;
-    sp.querySelector('[data-flip]').addEventListener('click', () => { hangar.flip(); audio.play('flip'); });
-    sp.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => hangar.paint(+b.dataset.c)));
-    sp.querySelector('[data-del]').addEventListener('click', () => hangar.deleteSel());
-    sp.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => { const [ax, to] = b.dataset.align.split(','); if (hangar.alignSel(+ax, to)) audio.play('move'); else ui.hint('Already lined up'); }));
-    wireCtls(sp, sel); wirePads(sp);
-  } else sp.hidden = true;
-  const marginPct = clamp(s.margin, -0.5, 1);
-  const balPos = clamp(50 + marginPct * 60, 4, 96);
-  $('#stats').innerHTML = `
-    <h3>${d.parts.length ? words(vehicleKind(s)).check : 'Empty hangar'}</h3>
-    <div class="stat-grid">
-      <div><label>Mass</label><b>${fmt(s.mass)} kg</b></div>
-      <div><label>Parts</label><b>${d.parts.length}</b></div>
-      ${s.car && !s.heli && s.wingArea < 0.5 ? `<div><label>Power/Weight</label><b>${fmt(s.grip, 2)}</b></div>
-      <div><label>Wheels</label><b>${s.wheels} (${s.driveWheels} driven)</b></div>` : s.heli ? `<div><label>Lift/Weight</label><b>${fmt(s.hover, 2)}</b></div>
-      <div><label>Rotors</label><b>${s.rotors} + ${s.tailRotors} tail</b></div>` : `<div><label>Thrust/Weight</label><b>${fmt(s.tw, 2)}</b></div>
-      <div><label>Engines</label><b>${s.engines}</b></div>
-      <div><label>Wing area</label><b>${fmt(s.wingArea, 1)} m²</b></div>
-      <div><label>Stall speed</label><b>${Number.isFinite(s.stall) ? fmt(s.stall * (settings.units === 'metric' ? 3.6 : 1.944)) + (settings.units === 'metric' ? ' km/h' : ' kt') : '—'}</b></div>`}
-    </div>
-    ${s.heli || (s.car && s.wingArea < 0.5) ? '' : `<label class="lbl">Balance <small>(<span style="color:#ffd400">●</span> mass &nbsp;<span style="color:#3ab0ff">●</span> lift)</small></label>
-    <div class="balance"><div class="zone"></div><div class="needle" style="left:${balPos}%"></div><span class="l">tail-heavy</span><span class="r">nose-heavy</span></div>`}
-    <ul class="warnings">${s.warnings.map(([k, t]) => `<li class="${k}">${t}</li>`).join('')}</ul>`;
-  if (!hangar.symAllowed(hangar.symMode)) hangar.symMode = 2; // 3 / 4 round the body are for rockets only
-  for (const b of document.querySelectorAll('#sym-seg [data-sym]')) { b.hidden = !hangar.symAllowed(+b.dataset.sym); const on = +b.dataset.sym === hangar.symMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
-  $('#btn-bal').classList.toggle('on', hangar.showBalance); $('#btn-bal').setAttribute('aria-pressed', hangar.showBalance); $('#btn-bal .bal-txt').textContent = hangar.showBalance ? 'Dots on' : 'Dots off';
-  $('#btn-fly').disabled = !d.parts.length; $('#btn-tunnel').disabled = !d.parts.length;
-  $('#btn-fly').textContent = `${words(vehicleKind(s)).go} ▶`; // FLY, DRIVE (cars and bikes) or SAIL (boats)
-  $('#placing-bar').hidden = !hangar.placing;
-  if (hangar.placing) $('#placing-bar span').textContent = `Placing: ${PARTS[hangar.placing].name}`;
-  LS.set('current', hangar.design);
-}
-hangar.onChange = () => { renderInspector(); };
-
-$('#plane-name').addEventListener('input', (e) => { hangar.design.name = e.target.value; LS.set('current', hangar.design); });
-const undo = () => { if (hangar.canUndo) audio.play('undo'); hangar.undo(); }, redo = () => { if (hangar.canRedo) audio.play('redo'); hangar.redo(); };
-$('#btn-undo').addEventListener('click', undo);
-$('#btn-redo').addEventListener('click', redo);
-for (const b of document.querySelectorAll('#sym-seg [data-sym]')) b.addEventListener('click', () => { audio.play('select'); hangar.applySymmetry(+b.dataset.sym); renderInspector(); });
-hangar.showBalance = LS.get('showBalance', true); // the balance dots: on unless the player switched them off (remembered)
-$('#btn-bal').addEventListener('click', () => { hangar.showBalance = !hangar.showBalance; LS.set('showBalance', hangar.showBalance); audio.play('click'); hangar.rebuild(); ui.hint(hangar.showBalance ? 'Balance dots on: yellow = weight, blue = lift' : 'Balance dots off'); });
-$('#btn-frame').addEventListener('click', () => hangar.frame());
-$('#placing-bar button').addEventListener('click', () => { hangar.cancelPlacing(); buildPalette(); });
-$('#btn-save').addEventListener('click', () => { audio.init(); saveCurrent(); });
-$('#btn-planes').addEventListener('click', () => { audio.init(); planesModal(); });
-$('#btn-settings').addEventListener('click', () => settingsModal());
-$('#btn-help').addEventListener('click', () => helpModal());
-$('#btn-fly').addEventListener('click', () => { audio.init(); flightModal(); });
-$('#btn-tunnel').addEventListener('click', () => openTunnel());
-$('#btn-toggle-left').addEventListener('click', () => document.body.classList.toggle('hide-left'));
-$('#btn-toggle-right').addEventListener('click', () => document.body.classList.toggle('hide-right'));
-window.addEventListener('keydown', (e) => {
-  if (state !== 'hangar' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  if (e.key === 'Escape') { hangar.cancelPlacing(); hangar.sel = -1; hangar.updateSelection(); buildPalette(); renderInspector(); }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && hangar.sel >= 0) hangar.deleteSel();
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.shiftKey ? redo() : undo(); e.preventDefault(); }
-});
-
-// For analytics: preset planes by name; anything built or changed by the player is just 'custom' (their names stay on the device)
-const planeLabel = (d) => presets.find((p) => p.name === d.name && p.parts.length === d.parts.length)?.name || 'custom';
-const buildStats = trackHangar(hangar, planeLabel); // what gets built and how (anonymous; see buildStats.js)
-const planeKind = (st) => (st.heli ? 'helicopter' : st.car && st.wingArea < 0.5 ? 'car' : st.floats ? 'seaplane' : 'plane');
-// Save the vehicle on the hangar floor into "My vehicles" under its name (same name = overwrite that save).
-function saveCurrent() {
-  if (!hangar.design.parts.length) { ui.hint('Build something first!'); return; }
-  const mine = LS.get('designs', []), name = (hangar.design.name || '').trim() || 'My Vehicle';
-  hangar.design.name = name; $('#plane-name').value = name;
-  const i = mine.findIndex((d) => d.name === name), c = cloneDesign(hangar.design);
-  if (i >= 0) mine[i] = c; else mine.push(c);
-  LS.set('designs', mine); audio.play('save');
-  const key = designKey(c); // its picture for the Vehicles menu, drawn on the next frame
-  if (!savedThumbs()[key]) renderThumb(c).then((url) => url && storeThumb(key, url, LS.get('designs', []).map(designKey)));
-  analytics.capture('plane_saved', { parts: c.parts.length, overwrite: i >= 0, saved_planes: mine.length, design: designSummary(hangar.design, analyze(hangar.design), buildStats.base) });
-  ui.hint(`Saved “${name}” — find it in Vehicles`);
-}
-function planesModal() {
-  const mine = LS.get('designs', []);
-  const card = (d, i, kind) => { const s = analyze(d); return `<div class="plane-card"><button class="pc-pic" data-pic="${kind}:${i}" data-load="${kind}:${i}" aria-label="Load"></button><b>${d.name}</b><small>${d.desc || `${d.parts.length} parts · ${fmt(s.mass)} kg`}</small><div class="row2"><button data-load="${kind}:${i}" class="primary">Load</button>${kind === 'mine' ? `<button data-delp="${i}" class="danger">Delete</button>` : ''}</div></div>`; };
-  const m = ui.modal(`
-    <h2>Vehicles</h2>
-    <div class="tabs"><button class="on" data-tab="presets">Hangar classics</button><button data-tab="mine">My vehicles (${mine.length})</button><button data-tab="share">Share / import</button></div>
-    <div data-pane="presets" class="plane-grid">${presets.map((d, i) => card(d, i, 'preset')).join('')}<div class="plane-card"><div class="pc-pic blank">＋</div><b>Blank sheet</b><small>Start from nothing.</small><div class="row2"><button data-new class="primary">New</button></div></div></div>
-    <div data-pane="mine" class="plane-grid" hidden>${mine.map((d, i) => card(d, i, 'mine')).join('') || '<p>No saved vehicles yet.</p>'}<div class="plane-card"><div class="pc-pic blank">💾</div><b>Save current</b><small>“${hangar.design.name}”</small><div class="row2"><button data-save class="primary">Save</button></div></div></div>
-    <div data-pane="share" hidden>
-      <p>Copy this code to share <b>${hangar.design.name}</b>:</p>
-      <textarea readonly rows="3" id="share-code">${encodeDesign(hangar.design)}</textarea>
-      <div class="row2"><button id="copy-code">Copy code</button></div>
-      <p>Paste a code to import a vehicle:</p>
-      <textarea rows="3" id="import-code" placeholder="paste code here"></textarea>
-      <div id="import-preview" class="import-preview" hidden></div>
-      <div class="row2"><button id="import-btn" class="primary">Import</button></div>
-    </div>
-    <div class="modal-foot"><button data-close>Close</button></div>`, 'wide');
-  const el = m.el;
-  el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { el.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); el.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab)); }));
-  el.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => { const [k, i] = b.dataset.load.split(':'); hangar.load(k === 'preset' ? presets[+i] : mine[+i]); buildStats.setBase(k === 'preset' ? presets[+i].name : 'saved'); audio.play('load'); m.close(); analytics.capture('plane_loaded', { source: k, plane: k === 'preset' ? presets[+i].name : 'custom' }); }));
-  el.querySelectorAll('[data-delp]').forEach((b) => b.addEventListener('click', () => { mine.splice(+b.dataset.delp, 1); LS.set('designs', mine); storeThumb(null, null, mine.map(designKey)); m.close(); planesModal(); }));
-  el.querySelector('[data-new]').addEventListener('click', () => { hangar.load({ name: 'My Vehicle', parts: [] }); analytics.capture('plane_loaded', { source: 'blank' }); activeCat = 'fuselage'; buildPalette(); m.close(); ui.hint('Pick a body to start'); });
-  el.querySelector('[data-save]').addEventListener('click', () => { saveCurrent(); m.close(); });
-  el.querySelector('#copy-code').addEventListener('click', () => { const t = el.querySelector('#share-code'); t.select(); navigator.clipboard?.writeText(t.value).then(() => ui.hint('Copied!'), () => document.execCommand('copy')); });
-  let previewT; // a look at a pasted vehicle before loading it
-  el.querySelector('#import-code').addEventListener('input', (e) => {
-    clearTimeout(previewT); previewT = setTimeout(() => {
-      const box = el.querySelector('#import-preview'); let d = null;
-      try { d = e.target.value.trim() ? decodeDesign(e.target.value) : null; } catch { /* not a code (yet) */ }
-      box.hidden = !d?.parts.length; if (box.hidden) return;
-      box.innerHTML = `<div class="pc-pic"></div><div><b>${esc(d.name)}</b><small>${d.parts.length} parts · ${fmt(analyze(d).mass)} kg</small></div>`;
-      const pic = box.firstChild; renderThumb(d, { alive: () => pic.isConnected }).then((url) => url && showPic(pic, url));
-    }, 250);
-  });
-  el.querySelector('#import-btn').addEventListener('click', () => { try { hangar.load(decodeDesign(el.querySelector('#import-code').value)); audio.play('load'); m.close(); ui.hint('Imported!'); buildStats.setBase('import'); analytics.capture('plane_loaded', { source: 'import' }); } catch (e) { ui.hint('That code didn’t work'); } });
-  // pictures: stock ones from assets/thumbs/ (drawn live if a vehicle changed since they were made), saved ones from
-  // localStorage (drawn now if missing). Placeholders shimmer until then; drawing stops when the menu closes.
-  const alive = () => el.isConnected, saved = savedThumbs(), keep = mine.map(designKey);
-  stockThumbs().then((ix) => presets.forEach((d, i) => {
-    const pic = el.querySelector(`[data-pic="preset:${i}"]`), key = designKey(d), slug = presetSlug(d.name);
-    if (ix?.[slug] === key) showPic(pic, `assets/thumbs/${slug}.webp`, () => livePreset(d, key, pic, alive));
-    else livePreset(d, key, pic, alive);
-  }));
-  mine.forEach((d, i) => {
-    const pic = el.querySelector(`[data-pic="mine:${i}"]`), key = keep[i];
-    if (saved[key]) showPic(pic, saved[key]);
-    else renderThumb(d, { alive }).then((url) => { if (!url) return; storeThumb(key, url, LS.get('designs', []).map(designKey)); showPic(pic, url); });
-  });
-}
-const livePictures = new Map(); // stock vehicles whose pre-made picture is out of date: drawn once a session
-function livePreset(d, key, pic, alive) {
-  if (livePictures.has(key)) { showPic(pic, livePictures.get(key)); return; }
-  renderThumb(d, { size: STOCK_SIZE, quality: 0.88, alive }).then((url) => { if (!url) return; livePictures.set(key, url); showPic(pic, url); });
-}
-function showPic(pic, url, onError) {
-  if (!pic?.isConnected) return;
-  const img = new Image(); img.alt = ''; img.decoding = 'async';
-  img.onload = () => pic.classList.add('ready');
-  img.onerror = () => { img.remove(); onError?.(); };
-  img.src = url; pic.replaceChildren(img);
-}
-
-function timeLabel(t) { const h = Math.floor(t), mm = Math.round((t - h) * 60); const lab = t < 5 || t > 20.5 ? 'Night' : t < 7.5 ? 'Dawn' : t < 11 ? 'Morning' : t < 15 ? 'Midday' : t < 18 ? 'Afternoon' : 'Sunset'; return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${lab}`; }
-// Moon phase choices for the flight: [id, label, moon age in days (null = today's real phase)]
-const MOONS = [['real', 'Tonight’s real moon', null], ['full', 'Full', 14.77], ['half', 'Half', 7.38], ['crescent', 'Crescent', 3.5], ['new', 'No moon', 0]];
-if (LOCATIONS[flightCfg.location]?.hidden || !LOCATIONS[flightCfg.location]) flightCfg.location = 'islands'; // hidden/removed places move to Bora Bora
-// the ground start's name in the flight setup: where this vehicle will really start (see buildFlight)
-function groundStartLabel(s, loc) { return s.vertical ? 'On the launch pad' : s.heli && LOCATIONS[loc]?.city?.helipads?.some((h) => h.start) ? 'On the rooftop helipad' : 'On the runway'; }
-function boatChips() {
-  const cur = BOAT_STARTS.includes(flightCfg.boatStart) ? flightCfg.boatStart : 'marina';
-  const chip = (id, label, extra = '') => `<button data-bs="${id}" class="${cur === id ? 'on' : ''}"${extra}>${label}</button>`;
-  return chip('marina', 'At the marina') + chip('waterpark', 'At the water park', ` data-wpark${LOCATIONS[flightCfg.location]?.waterPark ? '' : ' hidden'}`) + chip('water', 'Out on the water') + chip('runway', 'On the runway');
-}
-// cars' and bikes' start choices (data-ls: flightCfg.landStart): the stunt park (the default), a street, the runway, and
-// the canyon jump where there is one (shown for the picked location)
-function landChips(amphib = false) {
-  const cur = LAND_STARTS.includes(flightCfg.landStart) || flightCfg.landStart === 'runway' || (amphib && AFLOAT_STARTS.includes(flightCfg.landStart)) ? flightCfg.landStart : 'park';
-  const chip = (id, label, extra = '') => `<button data-ls="${id}" class="${cur === id ? 'on' : ''}"${extra}>${label}</button>`;
-  return chip('park', 'At the stunt park') + chip('road', 'On the road') + chip('runway', 'On the runway') + chip('evel', 'Daredevil canyon jump', ` data-evel${LOCATIONS[flightCfg.location]?.stunts?.evel ? '' : ' hidden'}`)
-    + (amphib ? chip('marina', 'At the marina') + chip('water', 'Out on the water') : '');
-}
-function flightModal() {
-  const s = analyze(hangar.design), kind = vehicleKind(s), W = words(kind);
-  const m = ui.modal(`
-    <h2>${W.ready}: ${hangar.design.name}</h2>
-    <label class="lbl">Location</label>
-    <div class="choice-row">${Object.values(LOCATIONS).filter((l) => !l.hidden).map((l) => `<button class="loc-card ${l.id}${flightCfg.location === l.id ? ' on' : ''}" data-loc="${l.id}"><span class="loc-online" data-online="${l.id}"></span><b>${l.name}</b><small>${l.desc}</small></button>`).join('')}</div>
-    <div class="mp-online">
-      <div class="mp-head"><b>${W.verb[0].toUpperCase() + W.verb.slice(1)} together</b><div class="chips"><button data-on="1" class="${flightCfg.online !== false ? 'on' : ''}">With others</button><button data-on="0" class="${flightCfg.online === false ? 'on' : ''}">Alone</button></div>
-        <label class="mp-name">Your name <input id="mp-name" maxlength="16" autocomplete="off" spellcheck="false" value="${esc(net.name)}"></label></div>
-      <div id="mp-list"></div>
-    </div>
-    <label class="lbl">Time of day <span id="tlab">${timeLabel(flightCfg.time)}</span></label>
-    <input type="range" min="0" max="24" step="0.25" value="${flightCfg.time}" id="time" class="time-slider">
-    <label class="lbl">Moon</label>
-    <div class="chips">${MOONS.map(([k, n]) => `<button data-moon="${k}" class="${(flightCfg.moon || 'real') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <label class="lbl">Weather</label>
-    <div class="chips">${Object.entries(WEATHER).map(([k, w]) => `<button data-w="${k}" class="${flightCfg.weather === k ? 'on' : ''}">${w.name}</button>`).join('')}</div>
-    <label class="lbl">${modeChoice(kind, REALISM.pilot).label}</label>
-    <div class="choice-row" id="mode-row">${Object.values(REALISM).map((r) => { const c = modeChoice(kind, r); return `<button class="opt-card${flightCfg.realism === r.id ? ' on' : ''}" data-r="${r.id}"><b>${c.name}</b><small>${c.desc}</small></button>`; }).join('')}</div>
-    <label class="lbl">Mode</label>
-    <div class="choice-row">${Object.entries(MODES).map(([k, mo]) => `<button class="opt-card${flightCfg.mode === k ? ' on' : ''}" data-m="${k}"><b>${k === 'free' && isLand(kind) ? 'Free Drive' : mo.name}</b><small>${mo.desc}</small></button>`).join('')}</div>
-    <label class="lbl">Start</label>
-    <div class="start-row"><div class="chips">${s.car && !s.heli ? landChips(!!s.boat) : s.boat ? boatChips() : `<button data-s="runway" class="${flightCfg.start === 'runway' ? 'on' : ''}">${groundStartLabel(s, flightCfg.location)}</button><button data-s="air" class="${flightCfg.start === 'air' ? 'on' : ''}">In the air</button>${s.floats ? `<button data-s="water" class="${flightCfg.start === 'water' ? 'on' : ''}">On the water</button>` : ''}`}</div>
-    <div class="start-go"><button data-close>Back</button><button class="primary big" id="go">${W.go} ▶</button></div></div>`, 'wide');
-  const el = m.el;
-  const pick = (attr, key) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { flightCfg[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); }));
-  el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const e = el.querySelector('[data-evel]'); if (e) e.hidden = !LOCATIONS[b.dataset.loc]?.stunts?.evel; const p = el.querySelector('[data-wpark]'); if (p) p.hidden = !LOCATIONS[b.dataset.loc]?.waterPark; })); // the canyon jump and the water park: only where there is one
-  pick('loc', 'location'); pick('w', 'weather'); pick('r', 'realism'); pick('m', 'mode'); pick('s', 'start'); pick('ls', 'landStart'); pick('bs', 'boatStart'); pick('moon', 'moon');
-  el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const r = el.querySelector('[data-s="runway"]'); if (r) r.textContent = groundStartLabel(s, flightCfg.location); })); // (a helicopter in New York: the rooftop helipad)
-  el.querySelector('#time').addEventListener('input', (e) => { flightCfg.time = +e.target.value; el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); });
-  // ----- online sessions: everyone at a location flies together unless they pick "Alone" -----
-  const list = el.querySelector('#mp-list');
-  const renderOnline = () => {
-    if (!list.isConnected) return;
-    const on = flightCfg.online !== false, loc = flightCfg.location;
-    el.querySelector('.mp-online').classList.toggle('off', !on);
-    for (const b of el.querySelectorAll('[data-online]')) {
-      const n = net.sessionsAt(b.dataset.online).reduce((a, r) => a + Math.max(0, r.count), 0);
-      b.textContent = on && n ? `👥 ${n} flying` : ''; b.hidden = !(on && n);
-    }
-    if (!on) { list.innerHTML = `<p class="mp-note">You’ll ${W.verb} on your own. Nobody else will see your vehicle.</p>`; return; }
-    const rows = net.sessionsAt(loc).filter((r) => r.count > 0);
-    const target = rows.find((r) => r.count < r.max);
-    const sess = rows.map((r) => `<div class="mp-row${r === target ? ' target' : ''}"><div><b>Session ${r.n}</b> · ${r.count} pilot${r.count === 1 ? '' : 's'}: ${r.names.slice(0, 4).map(esc).join(', ')}${r.names.length > 4 ? '…' : ''}
-        <small>${esc(WEATHER[r.cfg.weather]?.name || '')}${Number.isFinite(r.cfg.time) ? ` · ${timeLabel(r.cfg.time)}` : ''}</small></div>
-        <button data-join="${r.n}" ${r.count >= r.max ? 'disabled' : ''}>${r.count >= r.max ? 'Full' : 'Join'}</button></div>`).join('');
-    const status = net.scanning && !rows.length ? 'Looking for other pilots…'
-      : net.scanError ? `Couldn’t check who’s online. ${W.go} will try again, or ${W.verb} alone if there’s no internet.`
-      : target ? `${W.go} joins <b>Session ${target.n}</b> (it keeps its own time of day and weather).`
-      : `Nobody’s here at ${esc(LOCATIONS[loc].name)} yet. ${W.go} starts a session, and anyone who comes here joins you.`;
-    list.innerHTML = `${sess}<p class="mp-note">${status}</p>${rows.length ? `<button class="mp-new" data-newsess>+ Start a new session with my time and weather</button>` : ''}`;
-    list.querySelectorAll('[data-join]').forEach((b) => b.addEventListener('click', () => fly({ join: +b.dataset.join })));
-    list.querySelector('[data-newsess]')?.addEventListener('click', () => fly({ host: true }));
-  };
-  const scan = () => { if (flightCfg.online !== false && !net.scanning) net.scan(Object.keys(LOCATIONS), renderOnline); renderOnline(); };
-  el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', renderOnline));
-  el.querySelectorAll('[data-on]').forEach((b) => b.addEventListener('click', () => { flightCfg.online = b.dataset.on === '1'; el.querySelectorAll('[data-on]').forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); scan(); }));
-  el.querySelector('#mp-name').addEventListener('input', (e) => net.setName(e.target.value));
-  const rescan = setInterval(() => { if (!list.isConnected) { clearInterval(rescan); return; } scan(); }, 15000);
-  scan();
-  const fly = async (choice) => {
-    LS.set('flight', flightCfg); m.close(); clearInterval(rescan);
-    if (!choice) { startFlight(); return; }
-    const load = $('#loading'), txt = load.querySelector('p'); load.classList.add('show'); txt.textContent = 'Finding other pilots…';
-    let o = null, err = null;
-    try { o = await net.connect(flightCfg, choice); } catch (e) { console.warn(e); err = e; net.leave(); }
-    txt.textContent = 'Generating world…';
-    startFlight(o || {});
-    if (err) setTimeout(() => hud.toast(choice.auto ? `Couldn’t go online, so you’re ${W.ing} alone.` : `${err.message} ${W.ing[0].toUpperCase() + W.ing.slice(1)} alone.`, 'bad'), 1500);
-  };
-  el.querySelector('#go').addEventListener('click', () => fly(flightCfg.online !== false ? { auto: true } : null));
-}
-
-function buildInfo() {
-  const when = BUILT ? new Date(BUILT).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'local dev build';
-  return `Skywright ${VERSION} · build ${COMMIT} · ${when}`;
-}
-// ---------- updates ----------
-// The deployed src/version.js is the source of truth: poll it (a ~200-byte no-store fetch) and when its COMMIT differs
-// from the one we're running, wipe the offline cache and reload. Relying on the browser's service-worker update alone
-// was unreliable: it only checks on load / every 10 min / on refocus, and its all-or-nothing precache can fail on flaky wifi.
-let updatePending = false, lastInput = 0, settingsRestart = false; // (settingsRestart: Smooth edges or Background threads changed in flight: reload when it ends)
-// Smooth edges (the canvas's MSAA) and Background threads (the stream pool) are fixed for the session: a change reloads,
-// at once in the hangar, when the flight ends from the pause menu
-const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL;
-function restartForSettings(what) {
-  settingsRestart = restartWanted(); if (!settingsRestart) return;
-  if (state === 'hangar') { ui.hint(`Restarting to change ${what}…`); setTimeout(() => location.reload(), 800); } else ui.hint(`${what[0].toUpperCase() + what.slice(1)} changes when this flight ends`);
-}
-for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
-async function liveCommit() {
-  const txt = await (await fetch(`src/version.js?t=${Date.now()}`, { cache: 'no-store' })).text();
-  return (txt.match(/COMMIT = '([^']+)'/) || [])[1] || null;
-}
-async function reloadFresh() {
-  if (window.caches) for (const k of await caches.keys()) await caches.delete(k); // scripts then come from the network
-  location.reload();
-}
-// Called when the hangar is idle: no modal open and no touches for a few seconds, so nobody gets yanked mid-drag.
-function applyUpdateWhenIdle() {
-  if (state !== 'hangar') { updatePending = true; return; } // flights reload when they end
-  const busy = $('#modal-root').style.display === 'block' || performance.now() - lastInput < 4000 || hangar.placing || net.active; // don't drop a multiplayer room either
-  if (busy) { setTimeout(applyUpdateWhenIdle, 2000); return; }
-  if (isoOnly) { setTimeout(() => location.reload(), 300); return; } // (only for cross-origin isolation: the same version, the caches kept)
-  ui.hint('Updating to the latest version…'); setTimeout(reloadFresh, 800);
-}
-// Not cross-origin isolated, but the service worker now in control would make it so (an update's new sw.js took over
-// after this page had loaded, as on the tablet the first time: the update's reload came before it did): reloaded at
-// the same moments as an update, keeping the caches (index.html; #404)
-let isoOnly = false, isoAsked = false;
-async function isoCheck() {
-  if (globalThis.crossOriginIsolated || isoAsked || !navigator.serviceWorker?.controller) return;
-  const r = await fetch('sw.js?iso', { cache: 'no-store' }).catch(() => null); // (answered by the service worker: its headers say whether it isolates)
-  if (!r?.headers.get('cross-origin-embedder-policy') || globalThis.crossOriginIsolated || isoAsked) return;
-  isoAsked = true; if (!updatePending) isoOnly = true; applyUpdateWhenIdle();
-}
-let checking = false;
-async function autoCheckUpdate() {
-  isoCheck();
-  if (checking || COMMIT === 'dev' || document.hidden || !navigator.onLine) return;
-  checking = true;
-  try {
-    const live = await liveCommit();
-    if (!live || live === 'dev' || live === COMMIT) return;
-    // loop guard: if a reload didn't bring in this build (CDN still propagating), try it at most once a minute
-    const tried = JSON.parse(sessionStorage.getItem('skywright.updTried') || 'null');
-    if (tried && tried.live === live && Date.now() - tried.t < 60000) return;
-    sessionStorage.setItem('skywright.updTried', JSON.stringify({ live, t: Date.now() }));
-    isoOnly = false; applyUpdateWhenIdle();
-  } catch { /* offline or server hiccup: next poll */ } finally { checking = false; }
-}
-// Settings button: same check, with feedback, and it reloads even on a dev build.
-async function updateNow(status) {
-  status.textContent = 'Checking…';
-  try {
-    const live = await liveCommit();
-    if (live && live === COMMIT && COMMIT !== 'dev') { status.textContent = 'You have the latest version ✓'; return; }
-    status.textContent = live && live !== 'dev' ? `Updating to build ${live}…` : 'Reloading…';
-    setTimeout(reloadFresh, 400);
-  } catch (e) { status.textContent = 'Couldn’t reach the server. Are you online?'; }
-}
-// ---------- what's new ----------
-// After an update brings in a higher VERSION, list what changed since the version this player last saw.
-function whatsNewModal(entries, title = 'What’s new ✨') {
-  const MAX = 10, shown = entries.slice(0, MAX);
-  const m = ui.modal(`<h2>${title}</h2>
-    <div class="whats-new">${shown.map((e, i) => `<section${i ? '' : ' class="latest"'}>
-      <h4>Version ${e.v}</h4><ul>${e.items.map((t) => `<li>${t}</li>`).join('')}</ul></section>`).join('')}
-    ${entries.length > MAX ? `<p class="more">…and ${entries.length - MAX} more updates before that.</p>` : ''}</div>
-    <div class="modal-foot"><button data-close class="primary">Let’s fly!</button></div>`);
-  m.el.querySelector('[data-close]').addEventListener('click', () => audio.play('click'));
-}
-function maybeShowWhatsNew() {
-  // 1.11.0 is the last release before this popup existed, so a player with saved stuff but no record has seen at least that.
-  // A brand-new player starts at the current version with no popup.
-  const LEGACY_SEEN = '1.11.0';
-  let seen = LS.get('seenVersion', null) || (returningPlayer ? LEGACY_SEEN : VERSION);
-  // One-time repair: 1.13–1.17 showed pre-popup players only the newest release, so they never heard about
-  // helicopters (1.12). Rewind them once so they get the full list.
-  if (!LS.get('seenRepair1', false)) { if (newer(seen, LEGACY_SEEN) && !newer(seen, '1.17.0')) seen = LEGACY_SEEN; LS.set('seenRepair1', true); }
-  LS.set('seenVersion', VERSION);
-  if (!newer(VERSION, seen)) return;
-  const entries = changesSince(seen, VERSION);
-  if (!entries.length) return;
-  // let the splash fade first, and don't cover another modal or a flight
-  setTimeout(() => { if (state === 'hangar' && $('#modal-root').style.display !== 'block') whatsNewModal(entries); }, 1200);
-}
-function settingsModal(onClose = null) {
-  const m = ui.modal(`
-    <h2>Settings</h2>
-    <label class="lbl">Graphics</label><div class="chips">${['auto', 'low', 'medium', 'high', 'ultra'].map((q) => `<button data-q="${q}" class="${settings.quality === q ? 'on' : ''}">${q === 'auto' ? 'Auto (recommended)' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device, by how your last flights ran. Ultra adds far-reaching shadows, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
-    <label class="check"><input type="checkbox" id="fps" ${settings.showFps ? 'checked' : ''}> Show frame rate</label>
-    <label class="check"><input type="checkbox" id="aa" ${settings.smoothEdges !== false ? 'checked' : ''}> Smooth edges (turning it off can make a tablet faster; the game restarts to change it)</label>
-    <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
-    <label class="lbl">Resolution</label><div class="chips">${[['auto', 'Auto'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['full', 'Full']].map(([v, n]) => `<button data-res="${v}" class="${String(settings.resolution) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Auto makes the picture sharper or softer to keep the game smooth. The others stay put (Full: every pixel of this screen, ${Math.round(screen.width * (window.devicePixelRatio || 1))}×${Math.round(screen.height * (window.devicePixelRatio || 1))}).</p>
-    <label class="lbl">Rock relief</label><div class="chips">${[['auto', 'Auto'], ['0', 'Off'], ['1', 'Simple'], ['2', 'Full']].map(([v, n]) => `<button data-rr="${v}" class="${String(settings.rockRelief) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Ledges and cracks on the cliffs that catch the sun (the Grand Canyon, Lauterbrunnen). Simple is cheaper; Off is fastest. Auto: Simple at Low, Full above.</p>
-    <label class="lbl">Cliff detail</label><div class="chips">${[['auto', 'Auto'], ['0', 'Off'], ['1', 'Low'], ['2', 'Full']].map(([v, n]) => `<button data-cd="${v}" class="${String(settings.cliffDetail) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Real sheer walls and ledges from survey data, near the plane (the Grand Canyon). Low reaches less far and uses fewer triangles; Off is fastest. Auto: Low at Low, Full above. Changes on the next flight.</p>
-    <label class="lbl">Frame pacing</label><div class="chips">${[['auto', 'Auto'], ['off', 'Off'], ['steady', 'Steady 30']].map(([v, n]) => `<button data-pace="${v}" class="${(settings.pacing === 'smooth' ? 'off' : settings.pacing) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">When the graphics chip is the limit. Off: a new frame as often as possible, with at most 2 waiting for the chip. Steady 30: at most 30 frames a second, evenly spaced. Auto: Steady 30 on phones and tablets, Off elsewhere.</p>
-    <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Helpers that build the world around you while you fly. Fewer can make a tablet smoother; places fill in a little slower. The game restarts to change it.</p>
-    <label class="lbl">Units</label><div class="chips"><button data-u="imperial" class="${settings.units === 'imperial' ? 'on' : ''}">Knots &amp; feet</button><button data-u="metric" class="${settings.units === 'metric' ? 'on' : ''}">km/h &amp; metres</button></div>
-    <label class="lbl">Touch steering</label><div class="chips"><button data-cm="stick" class="${settings.controlMode === 'stick' ? 'on' : ''}">On-screen stick</button><button data-cm="tilt" class="${settings.controlMode === 'tilt' ? 'on' : ''}">Tilt the tablet</button></div>
-    <label class="lbl">On-screen controls</label><div class="chips">${['auto', 'on', 'off'].map((t) => `<button data-t="${t}" class="${settings.touch === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
-    <label class="check"><input type="checkbox" id="inv" ${settings.invert ? 'checked' : ''}> Invert pitch (push stick forward / up-arrow to climb)</label>
-    <label class="lbl">Sound</label>
-    <label class="check"><input type="checkbox" id="callouts" ${settings.callouts ? 'checked' : ''}> Voice callouts (altitude on landing, stall, pull up)</label>
-    <div class="mixer">${[['master', 'Volume'], ['engines', 'Engines'], ['world', 'Wind & world'], ['fx', 'Effects'], ['music', 'Music']].map(([k, n]) =>
-      `<label>${n}</label><input type="range" min="0" max="1" step="0.02" value="${settings.mix[k]}" data-mix="${k}"><b data-mixv="${k}">${Math.round(settings.mix[k] * 100)}</b>`).join('')}</div>
-    <label class="lbl">Privacy</label>
-    <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
-    <details class="dev"><summary class="lbl">Developer</summary>
-      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York at each quality in turn (the game restarts between them), times the view, and some features by themselves, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
-    </details>
-    <p class="version">${buildInfo()} · device ${analytics.id}</p>
-    <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
-    ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
-    <div class="modal-foot"><button data-close class="primary">Done</button></div>`, '', onClose);
-  const el = m.el;
-  const pick = (attr, key, after) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { settings[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); analytics.capture('setting_changed', { setting: key, value: settings[key] }); after?.(); }));
-  pick('q', 'quality', () => { perf.scale = 1; perf.level = 0; applyQuality(); });
-  el.querySelector('#upd').addEventListener('click', () => updateNow(el.querySelector('#upd-status')));
-  el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
-  el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
-  el.querySelector('#farcity').addEventListener('change', (e) => { settings.farCity = FAR_ON.on = CANOPY_ON.on = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'farCity', value: settings.farCity }); });
-  el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
-    applyQuality(); restartForSettings('smooth edges'); });
-  pick('th', 'threads', () => restartForSettings('background threads'));
-  el.querySelector('#gfxdiag')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi())).catch((e) => ui.hint('Renderer diagnostics: ' + e.message)); }); /* (#642 G1: src/gfxDiag.js, through gfxCompare.js's run) */
-  pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
-  pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
-  pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
-    const ms = new Set(); F?.scene.traverse((o) => { if (o.material) for (const x of [].concat(o.material)) if (x.userData?.rockRelief) ms.add(x); });
-    for (const x of ms) setRockRelief([x], reliefLevel('TERRAIN_LEAN' in x.defines)); });
-  pick('cd', 'cliffDetail', () => { CLIFF.level = settings.cliffDetail; }); // (a World's layout reads it when it's made: the next flight's, worldKey)
-  el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
-  pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
-  el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
-  el.querySelector('#callouts').addEventListener('change', (e) => { settings.callouts = audio.callouts = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'callouts', value: settings.callouts }); });
-  el.querySelectorAll('[data-mix]').forEach((r) => r.addEventListener('input', () => {
-    const k = r.dataset.mix; settings.mix[k] = +r.value; el.querySelector(`[data-mixv="${k}"]`).textContent = Math.round(r.value * 100);
-    audio.setMix(settings.mix); LS.set('settings', settings);
-  }));
-}
-function helpModal(onClose = null) {
-  ui.modal(`<h2>How to play</h2>
-  <div class="help">
-  <h4>Build</h4><p>Pick a part on the left, then tap your vehicle where it should attach. With <b>Mirror</b> on, side parts are added in pairs. Tap a part to move, rotate, paint or remove it. The yellow dot is the centre of mass, the blue dot is the centre of lift: for a stable plane keep the yellow dot slightly <b>in front of</b> the blue one. The <b>Dots</b> button at the bottom hides or shows them; <b>Reset view</b> puts the camera back.</p>
-${isLand(vehicleKind(analyze(hangar.design))) ? `<h4>Drive — keyboard</h4>
-  <table><tr><td>W / ↑</td><td>Gas</td></tr><tr><td>S / ↓</td><td>Brake (keep holding to reverse)</td></tr><tr><td>A D / ← →</td><td>Steer (a bike leans into the turn)</td></tr><tr><td>Space</td><td>Handbrake (in Racer: steer + handbrake to drift!)</td></tr><tr><td>C</td><td>Change camera</td></tr><tr><td>Esc / P</td><td>Pause</td></tr></table>
-  <h4>Drive — tablet</h4><p>The GAS and BRAKE pedals, and the stick steers. Or switch on <b>Tilt the tablet</b> in Settings and steer by tilting.</p>
-  <h4>Driving modes</h4><p><b>Easy</b>: sharp steering and sticky tyres, it can’t roll over. <b>Racer</b>: race tyres, traction control and ABS, and the handbrake drifts. <b>Pro</b>: no help at all, real tyre grip, and you can roll it! On a bike, Easy and Racer do the balancing and the wheelies for you.</p>` : ''}
-  <h4>Fly — keyboard</h4>
-  <table><tr><td>↑ ↓ / W S</td><td>Pitch (↓ pulls the nose up)</td></tr><tr><td>← → / A D</td><td>Roll</td></tr><tr><td>Q E</td><td>Rudder / steer on the ground</td></tr>
-  <tr><td>Shift / Ctrl, R / F, 1–0</td><td>Throttle</td></tr><tr><td>B</td><td>Brakes</td></tr><tr><td>G</td><td>Gear up/down</td></tr><tr><td>V</td><td>Flaps</td></tr><tr><td>Space</td><td>Airshow smoke</td></tr><tr><td>C</td><td>Change camera</td></tr><tr><td>H</td><td>Hide HUD (photo mode)</td></tr><tr><td>Esc / P</td><td>Pause</td></tr></table>
-  <p><b>Cars:</b> W / ↑ gas, S / ↓ brake (keep holding to reverse), A D steer, Space handbrake. On a tablet: the GAS and BRAKE pedals, and the stick steers.<br><b>Rockets:</b> the stick points the nose left, right, up or down on the screen; Q E (or the slider) roll.</p>
-  <h4>Fly — tablet</h4><p>Left thumb: throttle lever and rudder slider. Right thumb: the stick (pull down to climb). Or switch on <b>Tilt the tablet</b> in Settings. Drag the sky to look around; pinch to zoom.</p>
-  <h4>Gamepad</h4><p>Left stick flies, right stick X is rudder, triggers set throttle, A brakes, B gear, X flaps, Y camera, LB smoke.</p>
-  <h4>Tips</h4><p>Take off around the stall speed shown in the hangar. In Simulator mode, land gently (under ~3 m/s sink) or your gear will snap! Sailplanes can ride rising air under cumulus clouds and along sunny ridges.</p>
-  <h4>Credits</h4><p>Voice callouts use the open-source Piper voice "joe". Engines, wind, tyres, weather, nature and crash sounds are real recordings from <a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a>: <a href="assets/sfx/CREDITS.md" target="_blank" rel="noopener">sound credits</a>. Music: “Easy Lemon”, “Floating Cities” and “Heroic Age” by Kevin MacLeod (incompetech.com), licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Walking and running are motion capture from the <a href="http://mocap.cs.cmu.edu" target="_blank" rel="noopener">CMU Graphics Lab Motion Capture Database</a> (created with funding from NSF EIA-0196217).</p>
-  <p>Crew helmets: “space helmet” by J4747 and “Fox X Supreme Helmet” by Muhammad Seno Aji (Sketchfab, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); “Motorcycle helmet - racing helmet” by ramyouny (Sketchfab). Simplified and recoloured.</p>
-  <p>Jungfrau Region and Bora Bora: satellite imagery <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016, CC BY 4.0); elevation from Terrain Tiles on AWS; Bora Bora's lagoon depths are estimated from the imagery; map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).</p>
-  <p>Grand Canyon: aerial imagery from the USDA National Agriculture Imagery Program (NAIP) via the USGS <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">National Map</a> (public domain), and Sentinel-2 cloudless 2016 by EOX (CC BY 4.0) farther out; elevation from Terrain Tiles on AWS (USGS 3DEP); map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).</p>
-  <p>Earth from space: NASA Visible Earth (<a href="https://visibleearth.nasa.gov" target="_blank" rel="noopener">Blue Marble Next Generation and Earth at Night</a>, public domain).</p>
-  <p>New York City: aerial imagery from the USGS National Map (NAIP, public domain) and Sentinel-2 cloudless 2016 by EOX (CC BY 4.0); building footprints and heights from <a href="https://opendata.cityofnewyork.us/" target="_blank" rel="noopener">NYC Open Data</a> (NYC OTI Building Footprints); elevation from Terrain Tiles on AWS; map data and building parts © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). The Statue of Liberty: <a href="https://sketchfab.com/3d-models/statue-of-liberty-a66ff5ea231f42e8839d68116dbfec8c" target="_blank" rel="noopener">photogrammetry scan</a> by TT3D (CC BY 4.0), cropped, recoloured and simplified.</p>
-  <p>Road traffic and airport vehicles: <a href="https://sketchfab.com/3d-models/20f9af9b8a404d5cb022ac6fe87f21f5" target="_blank" rel="noopener">Generic passenger car pack</a> and <a href="https://sketchfab.com/3d-models/8ff2a13f30914932a70c7950cfa58465" target="_blank" rel="noopener">Generic civil service vehicles pack</a> by comrade1280, <a href="https://sketchfab.com/3d-models/443da3cd0f4547c980e52168bfbe7b76" target="_blank" rel="noopener">Fuel Truck</a> by abdullahjavedyo90 <a href="https://sketchfab.com/3d-models/7ae8444bb5044376a04ee7bb0664ff39" target="_blank" rel="noopener">Airport baggage cart</a> and <a href="https://sketchfab.com/3d-models/aircraft-tractor-lowpoly-model-2e9a078c365243c888f4c70f85be7b85" target="_blank" rel="noopener">Aircraft tractor</a> by propmaker1 (all CC BY 4.0), repainted and simplified.</p>
-  <p>Every real place carries on past its baked data with elevation tiles (Terrain Tiles on AWS) and <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016</a> imagery by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016, CC BY 4.0), streamed while flying.</p>
-  </div><div class="modal-foot"><button data-close class="primary">Got it</button></div>`, 'wide', onClose);
-}
+// the hangar screen (page/hangarPage.js); the functions further down it is given are wrapped, as they don't exist yet
+const page = hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs: () => thumbs, state: () => state,
+  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => openTunnel() });
+const { buildPalette, renderInspector, buildStats, planeLabel, planeKind } = page;
 
 // ---------- flight ----------
 let state = 'hangar';
@@ -755,6 +188,16 @@ const rig = new CameraRig(flightCam, canvas);
 const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg, addDebris: (f, d) => addDebris(f, d, false) });
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
+
+// the page's other screens (page/*.js)
+const { flightModal } = flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFlight });
+const upd = updates({ hangar, LS, settings, audio, net, MSAA, returningPlayer, state: () => state });
+const { restartWanted, reloadFresh, autoCheckUpdate, maybeShowWhatsNew } = upd;
+const { settingsModal, helpModal } = settingsPage({ hangar, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
+  buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
+  autoTier: () => autoTier, state: () => state, flight: () => F, compareApi: () => compareApi() });
+const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox, hud, controls, rig, flightCam, renderer, net,
+  qualityTier, state: () => state, flight: () => F, startFlight, endFlight, settingsModal, helpModal });
 
 
 function startFlight(cfgOverride) {
@@ -1157,8 +600,8 @@ function endFlight(restarting = false) {
   for (const id of flightTimers) clearTimeout(id); flightTimers.length = 0; /* (readiness 3: flightLater) */
   trackFlightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) autoNext(F); // (Auto: the next flight's quality)
   net.detach(); if (!restarting) net.leave();
-  if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
-  if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
+  if (upd.updatePending) { if (upd.isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
+  if (upd.settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
   const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
@@ -1229,81 +672,6 @@ function onAction(a) {
     case 'hud': hud.show(!hud.visible); controls.showTouch(hud.visible && document.body.classList.contains('touch-on')); break;
     case 'debug': F.debug = !F.debug; break;
   }
-}
-// ---- 🐞 Report a problem: a picture of the screen and exactly where you are, sent (with a note) to the game's
-// analytics as a 'bug_report' event. tools/analytics/reports.py fetches them, and puts the camera back where it was to
-// look again. (Nothing personal: the game's own picture and the place in the game.)
-function grabShot() {
-  const src = renderer.domElement, W = 960, H = Math.round((W * src.height) / Math.max(1, src.width)), c = document.createElement('canvas');
-  c.width = W; c.height = H; c.getContext('2d').drawImage(src, 0, 0, W, H);
-  return c.toDataURL('image/jpeg', 0.72);
-}
-function report(shot) {
-  const ac = F.ac, cam = flightCam, d = new THREE.Vector3(); cam.getWorldDirection(d);
-  const r2 = (v) => Math.round(v * 100) / 100, where = {
-    ...F.track, vehicle: F.track?.plane,
-    pos: [r2(ac.x.x), r2(ac.x.y), r2(ac.x.z)], quat: [ac.q.x, ac.q.y, ac.q.z, ac.q.w].map((v) => Math.round(v * 1e4) / 1e4),
-    cam: [r2(cam.position.x), r2(cam.position.y), r2(cam.position.z)], look: [d.x, d.y, d.z].map((v) => Math.round(v * 1e4) / 1e4), fov: cam.fov, cam_mode: rig.mode,
-    quality: settings.quality, tier: qualityTier(), time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, flight_s: Math.round(F.t || 0),
-  };
-  const done = (sent) => { m.close(); if (sent) hud.toast(analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
-  const m = ui.modal(`<h2>🐞 Report a problem</h2>
-    <img src="${shot}" alt="" style="width:100%;border-radius:8px;margin:4px 0 8px">
-    <p style="margin:0 0 6px;opacity:.75">${esc(where.location)} · ${where.pos.map((v) => Math.round(v)).join(', ')}</p>
-    <textarea id="bug-note" rows="3" style="width:100%;box-sizing:border-box" placeholder="What's wrong here? (optional)"></textarea>
-    <div class="modal-actions"><button id="bug-cancel">Cancel</button><button id="bug-send" class="primary">Send</button></div>`, '', () => { if (!F) return; F.reporting = false; F.paused = F.wasPaused; }); // (however it's closed: a tap outside too)
-  m.el.querySelector('#bug-cancel').onclick = () => done(false);
-  m.el.querySelector('#bug-send').onclick = () => { analytics.capture('bug_report', { ...where, note: m.el.querySelector('#bug-note').value.slice(0, 1000), ...bbox.dump(), screenshot: shot }); analytics.flush(); done(true); };
-  setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
-}
-function togglePause(force) {
-  if (!F) return;
-  F.paused = force ?? !F.paused;
-  if (F.paused) {
-    audio.silence();
-    const m = ui.modal(`<h2>Paused</h2>${net.pauseHTML()}
-      <div class="pause-stats">${statsHTML(F.ac)}</div>
-      <div class="col-buttons"><button class="primary big" data-a="resume">Resume</button><button data-a="restart">${net.active ? 'Respawn' : words(F.kind).restart}</button><button data-a="calib" ${settings.controlMode !== 'tilt' ? 'hidden' : ''}>Re-centre tilt</button><button data-a="settings">Settings</button><button data-a="help">Controls help</button><button data-a="hangar" class="danger">Back to hangar${net.active ? ' (leave game)' : ''}</button></div>`, 'sticky');
-    m.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
-      const a = b.dataset.a; m.close();
-      if (a === 'resume') F.paused = false;
-      if (a === 'restart') restartFlight();
-      if (a === 'hangar') endFlight();
-      if (a === 'calib') { controls.calibrate(); F.paused = false; }
-      // (closing Settings or Help flies on: they used to leave the flight paused with no menu up)
-      const back = () => { if (F && state === 'flight' && !$('#modal-root').children.length) F.paused = false; };
-      if (a === 'settings') { F.paused = true; settingsModal(back); }
-      if (a === 'help') { F.paused = true; helpModal(back); }
-    }));
-  } else { const r = $('#modal-root'); r.innerHTML = ''; r.style.display = 'none'; }
-}
-function restartFlight() { const c = F.cfg; endFlight(true); startFlight(c); }
-function statsHTML(ac, W = words(F?.kind)) {
-  const U = settings.units === 'metric' ? { s: 3.6, su: 'km/h', a: 1, au: 'm' } : ac.isCar || ac.isBoat ? { s: 2.237, su: 'mph', a: 3.28, au: 'ft' } : { s: 1.944, su: 'kt', a: 3.28, au: 'ft' };
-  const t = ac.stats;
-  return `<div class="stat-grid">
-    <div><label>${W.time}</label><b>${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</b></div>
-    <div><label>Top speed</label><b>${Math.round(t.maxSpeed * U.s)} ${U.su}</b></div>
-    <div><label>Highest</label><b>${Math.round(t.maxAlt * U.a).toLocaleString()} ${U.au}</b></div>
-    <div><label>Max G</label><b>${t.maxG.toFixed(1)}</b></div>
-    <div><label>${W.landings}</label><b>${t.landings}</b></div>
-    <div><label>Softest landing</label><b>${t.bestLanding === null ? '—' : t.bestLanding.toFixed(1) + ' m/s'}</b></div>
-    <div><label>Distance</label><b>${(t.distance / 1000).toFixed(1)} km</b></div>
-    <div><label>Parts lost</label><b>${t.partsLost}</b></div>${t.maxMach >= 0.8 ? `
-    <div><label>Top Mach</label><b>${t.maxMach.toFixed(2)}</b></div>` : ''}</div>`;
-}
-function showEnd(title, extra = '') {
-  bbox.log('end', title);
-  if (!F || F.shownEnd) return;
-  F.shownEnd = true; F.endTitle = title;
-  F.outcome = /Kaboom/.test(title) ? 'destroyed' : /Splash/.test(title) ? 'splashdown' : /Course/.test(title) ? 'race_done' : /Landing score/.test(title) ? 'landing_done' : 'crashed';
-  const m = ui.modal(`<h2>${title}</h2>${extra}<div class="pause-stats">${statsHTML(F.ac)}</div>
-    <div class="col-buttons"><button class="primary big" data-a="restart">${words(F.kind).again}</button><button data-a="watch">Keep watching</button><button data-a="hangar">Back to hangar (repair)${net.active ? ' · leaves the game' : ''}</button></div>`, 'sticky');
-  m.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
-    const a = b.dataset.a; m.close();
-    if (a === 'restart') restartFlight();
-    if (a === 'hangar') endFlight();
-  }));
 }
 
 // ---------- flight event handling ----------
@@ -1670,53 +1038,7 @@ function onResize() {
   hangar.resize(w, h); flightCam.aspect = w / h; flightCam.updateProjectionMatrix();
 }
 window.addEventListener('resize', onResize);
-// Long-presses on a tablet must never open the browser's context menu or start a text selection:
-// both cancel the touch and leave the controls stuck.
-// Only real text boxes keep the menu (for paste). Sliders are <input> too, but on Android a long-press on one
-// opened the browser's own menu, so they are covered like everything else.
-const TEXT_INPUT = 'textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=number]';
-const notText = (e) => !(e.target.closest && e.target.closest(TEXT_INPUT));
-for (const t of [window, document]) {
-  t.addEventListener('contextmenu', (e) => { if (notText(e)) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
-  t.addEventListener('selectstart', (e) => { if (notText(e)) e.preventDefault(); }, { capture: true });
-}
-window.oncontextmenu = (e) => !notText(e) || false;
-// Stop the long-press gesture itself on the 3D view and the flight controls (Chrome/Android shows its menu
-// from the touch, not only via the contextmenu event). Pointer events still arrive, so nothing else changes.
-const noTouchDefault = (el) => el.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-noTouchDefault(canvas); noTouchDefault(document.getElementById('touch-root'));
-// Scroll rails: a big grab handle beside each side panel, so a finger can scroll the panel without landing on
-// (and nudging) a control. Drag the thumb, or touch anywhere on the rail to jump there.
-function scrollRail(scroller, rail) {
-  const thumb = rail.firstElementChild;
-  const sync = () => {
-    const h = scroller.clientHeight, H = scroller.scrollHeight, track = rail.clientHeight;
-    const over = H > h + 2; rail.classList.toggle('idle', !over);
-    const th = over ? Math.max(56, track * h / H) : track;
-    thumb.style.height = th + 'px';
-    thumb.style.transform = `translateY(${over ? (track - th) * scroller.scrollTop / (H - h) : 0}px)`;
-  };
-  let grab = null;
-  const to = (y) => {
-    const r = rail.getBoundingClientRect(), th = thumb.offsetHeight, H = scroller.scrollHeight - scroller.clientHeight;
-    scroller.scrollTop = clamp((y - r.top - grab) / Math.max(1, r.height - th), 0, 1) * H;
-  };
-  rail.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); rail.setPointerCapture?.(e.pointerId);
-    const t = thumb.getBoundingClientRect();
-    grab = e.clientY >= t.top && e.clientY <= t.bottom ? e.clientY - t.top : t.height / 2; // off the thumb: centre it under the finger
-    rail.classList.add('drag'); to(e.clientY);
-  });
-  rail.addEventListener('pointermove', (e) => { if (grab !== null) to(e.clientY); });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) rail.addEventListener(t, () => { grab = null; rail.classList.remove('drag'); });
-  rail.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-  scroller.addEventListener('scroll', sync, { passive: true });
-  new ResizeObserver(sync).observe(scroller);
-  new MutationObserver(sync).observe(scroller, { childList: true, subtree: true });
-  sync();
-}
-scrollRail($('#insp-scroll'), $('.inspector .rail'));
-scrollRail($('#part-list'), $('.palette .rail'));
+touchAndScroll(canvas); // (no long-press menus; the side panels' scroll handles: page/scroll.js)
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'flight' && F && !F.paused) togglePause(true); });
 // Android app back button (native/android MainActivity calls this): close a dismissable dialog; in flight, open the
 // pause menu or resume from it; in the hangar, act like Escape. Never quits the app. Unused in the browser.
@@ -1743,7 +1065,7 @@ async function drawPartThumbs() {
     if (audio.samplesLoading) { setTimeout(step, 300); return; }
     const t0 = performance.now();
     do {
-      const i = Math.max(0, todo.findIndex((id) => PARTS[id].cat === activeCat)), id = todo.splice(i, 1)[0];
+      const i = Math.max(0, todo.findIndex((id) => PARTS[id].cat === page.activeCat)), id = todo.splice(i, 1)[0];
       const show = (u) => { thumbs[id] = u || ''; const img = document.querySelector(`#part-list .part-card[data-id="${id}"] img`); if (img && thumbs[id]) img.src = thumbs[id]; };
       let r = null; try { r = drawer.draw(id); } catch (e) { console.warn('part picture failed', id, e); r = ''; }
       if (r?.then) { r.then(show, (e) => { console.warn('part picture failed', id, e); show(''); }).then(() => (todo.length ? later(step, 50) : done())); return; } /* (the core's: one at a time) */
@@ -1856,7 +1178,6 @@ async function boot() {
   window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
   try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer diagnostics', e)); } catch { /* (no storage) */ }
 }
-const GFX_DIAG_MIN = 8; /* (src/gfxCompare.js DIAG_MINUTES) */
 const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The graphics can't run here (onDead above): said over everything, the splash and a loading screen too
 function graphicsStopped(webgl2) {
