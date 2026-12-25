@@ -22,7 +22,8 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 
 - **Shared memory exists, but is new**: `SharedArrayBuffer` in androidx.webkit 1.19 (still an alpha, December 2026). It needs a recent system web view and a cross-origin isolated page. `frame.cpp`, `Main.java`
   and `page/app.js` use it when it is there. **It has never run**: the emulator's web view (version 124) hasn't got it. On the tablet, `adb logcat -s SkyFrame` says `shared` or `copied`.
-- **Otherwise they are copied**, 64 numbers each way in one call a frame. COSTS
+- **Otherwise they are copied**, 64 numbers each way in one call a frame. On the busy emulator the middle value was 0.1 to 1 ms a call, and 0.3 to 1.5 ms for a message there and back, with some far slower. That says nothing sure about the tablet:
+  the test measures it there too (`--es do cost`).
 - Rule either way: the C++ never waits for the page. It takes what the page last left.
 
 ## What is left, in the order I'd do it
