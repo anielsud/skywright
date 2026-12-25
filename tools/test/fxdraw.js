@@ -12,7 +12,7 @@ import { Streaks as StreaksWas } from './ref/fxlayers/streaksWas.js';
 import { SonicFX } from '../../src/sonic.js';
 import { SonicFX as SonicWas } from './ref/fxlayers/sonicWas.js';
 import { collimatedHud } from '../../src/liveHud.js';
-import { collimatedHud as hudWas } from './ref/fxlayers/liveHudWas.js';
+import { collimatedHud as hudWas, forgetPictures } from './ref/fxlayers/liveHudWas.js';
 import { REST } from '../../src/liveDisplays.js';
 import { pictureImage, picturesReady } from '../../src/pictures.js';
 import { SOLO } from '../../src/solo.js';
@@ -145,7 +145,7 @@ const CASES = {
   // part hidden; the aircraft built again. What changed of its numbers (screenk.js: what they are) is sent, and the renderer has them as they are
   async hud({ ok, add }) {
     const t = R, X = new Effects(), clock = performance.now, make = document.createElement; let ms = 1000; await picturesReady({ parts: [{ id: 'ck_fighter' }] }); for (const n of ['jet-ladder', 'jet-tape']) { const im = pictureImage(n); im.width = 64; im.height = 32; im.px = Uint8ClampedArray.from({ length: im.width * im.height * 4 }, () => t() * 256); }
-    performance.now = () => ms; document.createElement = (k) => { const c = make.call(document, k); if (k === 'canvas') { const get = c.getContext; let g = null; c.getContext = (w) => (g ||= get.call(c, w)); } return c; }; /* (one drawing a canvas) */
+    forgetPictures(); performance.now = () => ms; document.createElement = (k) => { const c = make.call(document, k); if (k === 'canvas') { const get = c.getContext; let g = null; c.getContext = (w) => (g ||= get.call(c, w)); } return c; }; /* (one drawing a canvas) */
     try {
       const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
       let was = [side(hudWas, 0), side(hudWas, 1)], glass = [side(collimatedHud, 0), side(collimatedHud, 1)]; const solos = () => [{ what: SOLO.DISC }, ...glass.map(({ q }) => ({ what: SOLO.HUD, mesh: q }))], ac = { root, built: { solos: solos() } }, F = { ac, effects: X }, cam = new THREE.PerspectiveCamera(), e = new THREE.Euler(), S = { ...REST, hasRetract: 1 };
