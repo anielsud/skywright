@@ -918,7 +918,11 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
     if (!engine) { gNoCoreError = "Engine::create failed (no GL context current?)"; return SG_E_FILAMENT; }
     C = new Core();
     C->engine = engine;
-    C->swapChain = engine->createSwapChain(nativeWindow);
+#ifdef __EMSCRIPTEN__
+    C->swapChain = engine->createSwapChain(nativeWindow); /* (the canvas: its context's own antialiasing) */
+#else
+    C->swapChain = engine->createSwapChain(nativeWindow, (flags & 1) && SwapChain::isMSAASwapChainSupported(*engine, 4) ? SwapChain::CONFIG_MSAA_4_SAMPLES : 0);
+#endif
     C->renderer = engine->createRenderer();
     C->scene = engine->createScene();
     C->view = engine->createView();
