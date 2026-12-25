@@ -11,9 +11,10 @@ import { boxGeometry, reliefGeometry, ReliefBuild, facing } from './ref/farcity.
 import { readRec, LEVELS } from '../../src/cityBuild.js';
 import { farCityKey } from '../bake/farcityKey.mjs';
 import { FAR, FITS } from './farfile.js';
+import { farFits } from '../bake/farcityFits.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farfile.js', 'tools/test/farcity.js'], headless: true };
+export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farfile.js', 'tools/test/farcity.js'], headless: true };
 export function cases() { return [{ id: 'far city nyc', cost: 3 }]; }
 
 export async function runCase() {
@@ -23,10 +24,11 @@ export async function runCase() {
   // every tile's buildings by class: city.bin's own (low, tall by its top against LEVELS) against the far city's (a big
   // irregular footprint split into several boxes: at least as many, never fewer)
   const z = gunzipSync(cityZ), hl = z.readUInt32LE(4), C = JSON.parse(z.subarray(8, 8 + hl).toString()), ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), S = new Int16Array(ab), R = {};
+  const fits = farFits(FITS && FITS.slice(0, FITS.lastIndexOf('/')), C, U); /* (a building the new streets leave no room for is in neither) */
   const rows = new Map(H.tiles.map((t) => [t[0] + ',' + t[1], t])); let bad = [];
   for (const t of C.tiles) {
-    const f = rows.get(t[0] + ',' + t[1]), n = [t[4], 0, 0, 0, 0]; let o = t[2];
-    for (let r = 0; r < t[3]; r++) { readRec(U, S, o, C.q, 0, 0, R); o = R.next; n[R.top >= LEVELS[0] ? 4 : R.top >= LEVELS[1] ? 3 : R.top >= LEVELS[2] ? 2 : 1]++; }
+    const f = rows.get(t[0] + ',' + t[1]), n = [0, 0, 0, 0, 0]; let o = t[2];
+    for (let r = 0; r < t[3] + t[4]; r++) { readRec(U, S, o, C.q, 0, 0, R); o = R.next; const top = R.top; if (fits && !fits.next(R)) continue; n[r >= t[3] ? 0 : top >= LEVELS[0] ? 4 : top >= LEVELS[1] ? 3 : top >= LEVELS[2] ? 2 : 1]++; }
     if (!f || n.some((v, c) => f[3 + c] < v || (v === 0) !== (f[3 + c] === 0))) bad.push(`${t[0]},${t[1]}: city ${n} far ${f?.slice(3)}`);
   }
   out.push({ name: 'every building in the far city, in its tall group\'s height class', ok: !bad.length && H.city === C.tiles.reduce((s, t) => s + t[3] + t[4], 0), why: bad.length ? bad.slice(0, 5).join('; ') : `${H.tiles.length} tiles, ${H.city} buildings` });

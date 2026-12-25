@@ -5,7 +5,8 @@ set -e
 G=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; S=$3; O=$(cd "$T/.." && pwd); X=$(mktemp -d); trap 'rm -r "$X"' EXIT; N="node --import ./tools/test/node/setup.mjs"
 [ ! -e "$S" ] || { echo "$S is there already"; exit 2; }; mkdir -p "$S/n" "$S/f" "$S/t" "$S/p"; cd "$G"
 t(){ echo "== $(date +%T) $*"; }
-near(){ for f in "$W"/near/*.gz; do cp -c "$f" "$S/n/"; done; }; far(){ for f in "$W"/far/*.gz; do cp -c "$f" "$S/f/"; done; }; ways(){ for f in "$T"/*.bin.gz; do b=${f##*/}; cp -c "$f" "$S/t/${b%.bin.gz}.gz"; done; }
+near(){ for f in "$W"/near/*.gz; do cp -c "$f" "$S/n/"; done; }; far(){ for f in "$W"/far/*.gz; do cp -c "$f" "$S/f/"; done; }; ways(){ # (none where there is no ground)
+  for f in "$T"/*.bin.gz; do b=${f##*/}; b=${b%.bin.gz}.gz; [ ! -f "$W/near/$b" ] || cp -c "$f" "$S/t/$b"; done; }
 parts(){ clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o "$X/parts"; "$X/parts" squares "$S" "$O/design_els_r3" "$O/design_rail_c" "$W/props"; "$X/parts" library "$S/parts.gz" tools/bake/parts.txt "$O/design_els_r3" "$O/design_rail_c" "$W/props"; }
 near & a=$!; far & b=$!; ways & c=$!; parts & d=$!; for p in $a $b $c $d; do wait $p; done; t files
 node tools/bake/fits.mjs "$W/buildings/setbacks.bin.gz" "$S"; t buildings
