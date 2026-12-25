@@ -103,6 +103,7 @@ public class Main extends Activity {
         String d = i.getStringExtra("do");
         if (d.equals("state")) Log.i(TAG, "state " + i.getStringExtra("n") + " " + state());
         else if (d.equals("crash")) page.loadUrl("chrome://crash");
+        else if (d.equals("finish")) finish();
         else if (d.equals("fingers")) fingers();
         else if (d.equals("hide")) { view.setVisibility(View.GONE); root.postDelayed(() -> view.setVisibility(View.VISIBLE), 1500); }
         else say("{\"do\":\"" + d + "\"}");
