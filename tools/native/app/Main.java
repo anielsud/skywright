@@ -15,6 +15,9 @@ public class Main extends Activity {
     static native void share(ByteBuffer b);
     static native int size();
     static native void swap(double[] in, double[] out);
+    static native String cross(String block); // (the border, kern/border.h: a byte a character)
+    static native String echo(String block, int bytes);
+    static native void gone();
 
     static final String HOST = "appassets.androidplatform.net", ORIGIN = "https://" + HOST, TAG = "SkyFrame"; // (the page's address here; the real app's: the site's own)
     Root root; SurfaceView view; static Main has; WebView page; JavaScriptReplyProxy reply; static SharedArrayBuffer shared; // (static: as long as the process, as the C++ that reads it)
@@ -54,7 +57,7 @@ public class Main extends Activity {
         WebViewCompat.addWebMessageListener(w, "app", Set.of(ORIGIN), (v, m, from, main, back) -> { if (!main || v != page) return; reply = back; if (m.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER) back.postMessage(m.getArrayBuffer()); else said(m.getData()); });
         root.addView(w, new FrameLayout.LayoutParams(-1, -1)); w.loadUrl(ORIGIN + "/index.html");
     }
-    void closePage() { WebView w = page; page = null; reply = null; root.mine = new float[0]; root.drop(); if (w != null) { root.removeView(w); w.destroy(); } }
+    void closePage() { WebView w = page; if (w != null) gone(); page = null; reply = null; root.mine = new float[0]; root.drop(); if (w != null) { root.removeView(w); w.destroy(); } }
     void say(String s) { if (reply != null) reply.postMessage(s); }
     void said(String s) {
         if (s.equals("hello")) { // a page has started: its numbers
@@ -67,6 +70,8 @@ public class Main extends Activity {
     class Copied {
         @JavascriptInterface public String swap(double[] in) { synchronized (out) { Main.swap(in, out); StringBuilder b = new StringBuilder(400); for (double v : out) b.append(v == 0 ? "0" : Double.toString(v)).append(','); return b.toString(); } }
         @JavascriptInterface public void mine(double[] r) { float[] f = new float[r.length]; for (int i = 0; i < f.length; i++) f[i] = (float) r[i]; root.mine = f; } // (left, top, right, bottom each, in the window's pixels)
+        @JavascriptInterface public String cross(String block) { return Main.cross(block); } // (src/linkApp.js)
+        @JavascriptInterface public String echo(String block, int bytes) { return Main.echo(block, bytes); } // (what a crossing of that size costs)
         @JavascriptInterface public int nothing() { return 0; }
     }
 

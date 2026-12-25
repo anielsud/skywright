@@ -1,22 +1,45 @@
 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>frame</title>
 <style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:18px system-ui;color:#fff;user-select:none;touch-action:none}
 #b{position:absolute;left:20px;top:20px;padding:20px 30px;background:#0a5;border-radius:12px}#o{position:absolute;right:20px;top:20px;background:#0008;padding:10px;font-variant-numeric:tabular-nums}
-#m{position:absolute;inset:0;background:#000a;display:grid;place-items:center}#m[hidden]{display:none}</style>
-<div id="b" data-touch>Menu</div><div id="o">-</div><div id="m" data-touch hidden><div>the menu: touch to close</div></div>
+#m{position:absolute;inset:0;background:#000a;display:grid;place-items:center}#m[hidden],#p[hidden]{display:none}#c{position:absolute;left:20px;top:110px;padding:20px 30px;background:#05a;border-radius:12px}
+#p{position:absolute;inset:0;z-index:1;background:#000;padding:3vh 3vw;font:600 5.2vmin/1.3 system-ui}#p table{width:100%;border-spacing:0 .5vh}#p td{font-variant-numeric:tabular-nums}#p td+td{text-align:right}#p small{font-size:3.6vmin;font-weight:400}</style>
+<div id="b" data-touch>Menu</div><div id="c" data-touch>COST</div><div id="p" data-touch hidden></div><div id="o">-</div><div id="m" data-touch hidden><div>the menu: touch to close</div></div>
 <script type="module">
 import { open, swap, mine, watch, tell, heard } from './app.js';
+import { link } from './link.js';
+import { toText, toBytes } from './linkApp.js';
+import { play } from './borderScript.js';
 const $ = (id) => document.getElementById(id), n = { downs: 0, most: 0, ups: 0, stray: 0, frames: 0, back: 0 };
-const how = await open(); watch();
+const how = await open(), border = await link.open(); watch(); let playing = false, tape = null;
 addEventListener('touchstart', (e) => { n.downs++; n.most = Math.max(n.most, e.touches.length); if (!e.target.closest('[data-touch]')) n.stray++; });
 addEventListener('touchend', () => n.ups++); $('b').addEventListener('click', () => { $('m').hidden = false; }); $('m').addEventListener('click', () => { $('m').hidden = true; });
-let hour = 15, seen = null; const frame = () => { n.frames++; mine[0] = hour; mine[1] = n.frames; mine[2] = Math.PI; seen = swap(); $('o').textContent = `${how} ${seen[0].toFixed(2)} s  ${seen[1].toFixed(1)} h`; requestAnimationFrame(frame); }; frame();
+let hour = 15, seen = null; const frame = () => { n.frames++; mine[0] = hour; mine[1] = n.frames; mine[2] = Math.PI; seen = swap(); if (!playing) { const a = performance.now(); link.frame(); tape?.push(performance.now() - a); } $('o').textContent = `${how} ${seen[0].toFixed(2)} s  ${seen[1].toFixed(1)} h`; requestAnimationFrame(frame); }; frame();
 // what a crossing costs, each way there is (test.py prints it)
 async function cost() {
   const N = 300, r = {}, one = async (name, f) => { const t = []; for (let i = 0; i < N; i++) { const a = performance.now(); await f(i); t.push(performance.now() - a); } t.sort((a, b) => a - b); r[name] = [t[N >> 1], t[Math.floor(N * 0.95)]].map((x) => +x.toFixed(3)); };
   await one('call, nothing', () => copied.nothing()); await one('call, 64 numbers each way', () => { swap(); });
   const buf = new Float64Array(64).buffer; let got; const f = (m) => { if (m instanceof ArrayBuffer) got(); }; heard.add(f); if (window.ArrayBuffer) await Promise.race([one('message, 512 bytes there and back', () => new Promise((d) => { got = d; app.postMessage(buf); })), new Promise((d) => setTimeout(d, 8000))]); heard.delete(f);
-  tell({ cost: r, how, isolated: crossOriginIsolated, agent: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] });
+  Object.assign(r, await crossings()); tell({ cost: r, how, isolated: crossOriginIsolated, agent: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] });
 }
-heard.add((m) => { if (m.back) n.back++; if (m.do === 'page') tell({ page: { ...n, how, menu: !$('m').hidden, seen: Array.from(seen.slice(0, 3)), w: innerWidth, h: innerHeight } }); if (m.do === 'cost') cost(); if (m.do === 'night') hour = 22; if (m.do === 'day') hour = 15; });
+// the border's crossings (src/linkApp.js) by size, one of each a frame, as the game will do it: a table to be read from a photograph
+let busy = false;
+async function crossings() {
+  if (busy) return {}; busy = true; const N = 300, box = $('p'), turn = () => new Promise(requestAnimationFrame), T = {}, sizes = [['64 numbers each way', 64, 64], ['44 over, 350 back', 44, 350], ['44 over, 750 back', 44, 750], ['64 KB back (pictures)', 44, 16384]];
+  box.hidden = false; box.textContent = 'Measuring, 5 seconds ...'; const a = new Float32Array(16384).map((_, i) => Math.sin(i) * 1000); copied.echo(toText(new Uint8Array(a.buffer)), 0); let sum = 0, wrong = 0; tape = []; const t0 = performance.now();
+  for (let i = 0; i < N; i++) {
+    await turn(); const at = (name, f) => { const t = performance.now(); f(); (T[name] ||= []).push(performance.now() - t); }; at('a call, nothing in it', () => copied.nothing());
+    for (const [name, go, back] of sizes) { let v; at(name, () => { v = new Float32Array(toBytes(copied.echo(toText(new Uint8Array(a.buffer, 0, go * 4)), back * 4)).buffer); }); sum += v[0]; if (v.length !== back || v[go - 1] !== a[go - 1]) wrong++; }
+  }
+  const fps = (N * 1000) / (performance.now() - t0); T['the border itself, idle'] = tape; tape = null; const out = {}; for (const [name, t] of Object.entries(T)) { t.sort((x, y) => x - y); out[name] = [t[t.length >> 1], t.reduce((x, y) => x + y, 0) / t.length, t[Math.floor(t.length * 0.95)], t.at(-1)].map((x) => +x.toFixed(2)); }
+  box.innerHTML = `<table><tr><td>A crossing, ms<td>middle<td>average<td>1 in 20<td>worst</tr>${Object.entries(out).map(([name, v]) => `<tr><td>${name}${v.map((x) => `<td>${x.toFixed(2)}`).join('')}</tr>`).join('')}</table><small>${navigator.userAgent.match(/Android [^;)]*/)?.[0]}, web view ${navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1]}, page ${fps.toFixed(0)} frames a second, ${wrong ? wrong + ' WRONG' : 'all arrived whole'}. Touch: close</small>`; busy = false; return { ...out, wrong };
+}
+$('c').addEventListener('click', crossings); $('p').addEventListener('click', () => { if (!busy) $('p').hidden = true; });
+// the border's script; long: till this page is killed
+async function script(long) {
+  playing = true; const turn = () => new Promise(requestAnimationFrame); let first = 0;
+  const r = await play(link, { turn, n: long ? 1e6 : 300, seed: long ? 21 : 22, stop: long ? (i, seen) => { first ||= seen[0]; if (i % 10 === 9) tell({ long: [i, first || 0, seen.at(-1) || 0] }); return false; } : null });
+  playing = false; tell({ script: r.checks, first: r.said[0], how: border.how });
+}
+heard.add((m) => { if (m.do === 'long') script(true); if (m.do === 'script') script(false); if (m.do === 'close') $('p').hidden = true; if (m.back) n.back++; if (m.do === 'page') tell({ page: { ...n, how, menu: !$('m').hidden, seen: Array.from(seen.slice(0, 3)), w: innerWidth, h: innerHeight } }); if (m.do === 'cost') cost(); if (m.do === 'night') hour = 22; if (m.do === 'day') hour = 15; });
 tell({ open: how });
 </script>
