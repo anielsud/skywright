@@ -488,7 +488,9 @@ export const farMix = (h, A, n) => { for (let i = 0; i < n; i++) { h = Math.imul
 // it was the near one (its bays, windows and lit windows the same), a wall that spans several written anew as
 // building() writes one; its flat roof over the simplified footprint (the near one if nothing was dropped); a
 // passage's walls as they are (the passage itself left out: from far away it's under the building); the rest
-// (crowns, pitched roofs, spires, masts) the near triangles.
+// (crowns, pitched roofs, spires, masts) the near triangles. A street wall whose ground floor goes in steps (only of the buildings fitted
+// to the new streets, kern/cityBuild.h: pk.str 2 or 3) has no plain near one to leave: 3: the far quads the group's index has of it, their
+// ends after the ring's edges; 2: written anew. (The game's is kern/cityFar.h; this one is what the tests hold it to.)
 export function farBuilding(pk, I, r, tol, F, L, S) {
   const A = pk.prm, o = r * FAR_NP, cx = F.cx, cz = F.cz, fl = A[o + 2], cut = fl & 1, F2 = fl & 4, end = fl & 8;
   const front = A[o + 3], rear = A[o + 4], col = A[o + 5], bay = A[o + 6], cell = A[o + 7], flo = A[o + 8], yBase = A[o + 12], wTop = A[o + 13], yfV = A[o + 14], flV = A[o + 15], yFloor = A[o + 16];
@@ -501,13 +503,15 @@ export function farBuilding(pk, I, r, tol, F, L, S) {
     const rg = (A[o + 22] + h) * 3, np = pk.rings[rg], po = pk.rings[rg + 1], eo = pk.rings[rg + 2], E = pk.edges, Pt = pk.pts, inner = h > 0;
     const Q = []; for (let k = 0; k < np; k++) Q.push([cx + Pt[(po + k) * 2] / PQ, cz + Pt[(po + k) * 2 + 1] / PQ]);
     const fr = !inner && fl & 16 ? (k) => pk.str[po + k] : null;
-    const K = cut || tol < 0 ? null : farRing(Q, tol, fr ? (i) => fr((i + np - 1) % np) !== fr(i) : null), m = K ? K.length : np;
+    const K = cut || tol < 0 ? null : farRing(Q, tol, fr ? (i) => !fr((i + np - 1) % np) !== !fr(i) : null), m = K ? K.length : np;
     if (K) same = false;
     F.color(col); F.top = A[o + 18];
     for (let q = 0; q < m; q++) {
       const ka = K ? K[q] : q, kb = K ? K[(q + 1) % m] : (q + 1) % np, [pi, ri] = inner ? [ka, kb] : [kb, ka]; // (outer walls b -> a: outside on the front)
       const sc = sec(Pt[(po + pi) * 2], Pt[(po + pi) * 2 + 1], Pt[(po + ri) * 2], Pt[(po + ri) * 2 + 1]);
-      if (kb === (ka + 1) % np) { near(E[eo + ka], E[eo + ka + 1], sc); continue; } // (as it was)
+      const next = kb === (ka + 1) % np, step = fr ? fr(ka) : 0;
+      if (next && step === 3) { const x = eo + np + 1 + ka * 2; near(E[x], E[x + 1], sc); continue; }
+      if (next && !(step === 2 && !cut && tol >= 0)) { near(E[eo + ka], E[eo + ka + 1], sc); continue; } // (as it was)
       const p = Q[pi], rr = Q[ri], fw = !!fr && !!fr(ka), nb = Math.max(1, Math.round(Math.hypot(rr[0] - p[0], rr[1] - p[1]) / bay));
       if (F2) F.wall(p[0], p[1], rr[0], rr[1], yBase, wTop, yfV, fw ? front : rear, bay, flV, fw && !end ? -Math.floor(nb / 2) : 0);
       else F.wall(p[0], p[1], rr[0], rr[1], yBase, wTop, yFloor, cell, bay, flo, 0);

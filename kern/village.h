@@ -346,7 +346,7 @@ struct Village {
   Row<float> dy;
   int settle(double x0, double z0, double x1, double z1) {
     out.n = dy.n = 0; for (int k = 0; k < recs.n; k++) { Rec& R = recs.p[k]; if (R.flags & RF_WET || !R.n || R.x < x0 - 300 || R.x > x1 + 300 || R.z < z0 - 300 || R.z > z1 + 300) continue; const double* p = fps.p + R.fp; bool on = false; for (u32 i = 0; i < R.nfp && !on; i++) on = p[i * 2] >= x0 - 1 && p[i * 2] <= x1 + 1 && p[i * 2 + 1] >= z0 - 1 && p[i * 2 + 1] <= z1 + 1; if (!on) continue;
-      double g = INF; for (u32 i = 0; i < R.nfp; i++) { const double x = p[i * 2], z = p[i * 2 + 1]; LayChunk* C = chunkOf(x, z); double h; if (!C || !physAt(*C, x, z, h)) { g = INF; break; } g = lo(g, h); } const double d = g - 0.6 - R.base; if (!(ab(d) > 0.02 && ab(d) < 45)) continue; R.base += d; S->s.p[k].y += d; out.push(k); dy.push(d); }
+      double g = INF; for (u32 i = 0; i < R.nfp; i++) { const double x = p[i * 2], z = p[i * 2 + 1]; double h; int kind; if (!laidAt(x, z, h, kind)) { g = INF; break; } g = lo(g, h); } const double d = g - 0.6 - R.base; if (!(ab(d) > 0.02 && ab(d) < 45)) continue; R.base += d; S->s.p[k].y += d; out.push(k); dy.push(d); }
     return out.n;
   }
 };

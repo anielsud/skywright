@@ -2,6 +2,12 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.468.0', items: [
+    "New York has brand new roads! Every street, bridge, ramp and tunnel in the city has been built again, with smooth lanes and proper junctions.",
+    "Look out for the big green highway signs, and street names on the corners.",
+    "Trains have real tracks to run on now, up on their tall bridges and down on the ground.",
+    "Big bridges reach all the way across the water to New Jersey.",
+  ] },
   { v: '1.467.0', items: [
     "People in the city are solid now: some of them used to let cars drive right through.",
   ] },

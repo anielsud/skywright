@@ -4,7 +4,7 @@
 export const nodeSuite = { files: ['kern/stream.h', 'kern/game.cpp', 'src/streamK.js', 'tools/test/ref/layoutSched.js', 'tools/test/streamk.js'], headless: true };
 export const cases = () => [{ id: 'a car', v: 30, cost: 1 }, { id: 'a plane', v: 90, cost: 1 }, { id: 'a jet', v: 300, cost: 1 }, { id: 'the fastest', v: 980, cost: 1 }, { id: 'jumps and stops', v: 150, jump: true, cost: 1 }];
 export async function runCase(c) {
-  const { StreamK, COARSE, FINE, LEVEL } = await import('../../src/streamK.js'), { Sched } = await import('./ref/layoutSched.js'), { mulberry32 } = await import('../../src/noise.js');
+  (await import('../../src/worldK.js')).noWorld().E.squareForget(); /* (another suite's squares, in the same worker: they make the window finer) */ const { StreamK, COARSE, FINE, LEVEL } = await import('../../src/streamK.js'), { Sched } = await import('./ref/layoutSched.js'), { mulberry32 } = await import('../../src/noise.js');
   const R = mulberry32(c.v * 7 + 1), S = 500, P = []; for (let ix = -14; ix < 30; ix++) for (let iz = -20; iz < 16; iz++) if (R() < 0.93) P.push({ ix, iz }); // (holes: places with no chunk)
   const A = new Sched(S, P), B = new StreamK(S, P, { fine: 900, load: 2500, drop: 4000, ahead: 4 }), { E, p } = B, num = (k) => B.num(...k.split(',').map(Number)), lv = { fine: FINE, coarse: COARSE }, name = (q) => B.key(q >> 2) + ':' + LEVEL[q & 3];
   const bad = {}, n = {}, same = (what, a, b, k = 1) => { n[what] = (n[what] || 0) + k; if (a !== b) (bad[what] ||= []).push(`frame ${f}: ${String(a).slice(0, 90)}, now ${String(b).slice(0, 90)}`); };
@@ -23,7 +23,7 @@ export async function runCase(c) {
     for (let i = jobs.length - 1; i >= 0; i--) { const { o, l, at } = jobs[i]; if (at > f) continue; jobs.splice(i, 1); busy--; if (A.chunks.get(o.k) !== o) continue; A.have(o, l); E.stHave(p, num(o.k), lv[l]); }
     const u = A.due(), w = B.due(true, t).map(name); same('drawn', u.join(' '), w.join(' '), u.length); const most = 1 + Math.floor(R() * 4); if (u.length > most) { A.dirty = true; E.stLater(p); }
     for (const e of u.slice(0, most)) { const [k, l] = e.split(':'); A.show(A.chunks.get(k), l); E.stShow(p, num(k), lv[l], 1); E.stMark(p, num(k), 1); }
-    if (f % 15 === 0) { const o = A.late(t), b = B.late(t); same('waiting and late', o.waiting + ' ' + o.late, b.waiting + ' ' + b.late); const W = new Uint32Array(16), at = B.window(W); same('covered window', A.window(), [...at, ...W].join());
+    if (f % 15 === 0) { const o = A.late(t), b = B.late(t); same('waiting and late', o.waiting + ' ' + o.late, b.waiting + ' ' + b.late); const W = new Uint32Array(16), at = B.window(W); same('covered window', A.window(), [at.i, at.j, ...W].join());
       for (let i = 0; i < 6; i++) { const x0 = x + (R() - 0.5) * 6000, z0 = z + (R() - 0.5) * 6000, s = R() * 1500; same('covered', A.covered(x0, z0, x0 + s, z0 + s), B.covered(x0, z0, x0 + s, z0 + s)); } }
   }
   B.free(); return ['fetched', 'dropped', 'made next', 'drawn', 'fades', 'covered window', 'covered', 'waiting and late'].map((k) => ({ name: `${c.id}: ${k}: the same every frame`, ok: !bad[k] && (n[k] > 0 || (k === 'dropped' && c.v < 90)), why: bad[k] ? `${bad[k].length} differ; ${bad[k][0]}` : `${n[k] || 0} compared` }));

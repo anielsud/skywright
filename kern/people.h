@@ -10,6 +10,7 @@
 // is solid round a body is looked for once a frame, for all of it (kern/hits.h).
 #pragma once
 #include "flight.h"
+#include "ways.h"
 namespace game {
 struct Rnd { u32 a; double operator()() { a += 0x6d2b79f5u; u32 t = (a ^ (a >> 15)) * (1 | a); t = (t + (t ^ (t >> 7)) * (61 | t)) ^ t; return (double)(t ^ (t >> 14)) / 4294967296.0; } }; // (noise.js mulberry32)
 template <class T> struct List { // (stays between calls: on the heap)
@@ -39,7 +40,7 @@ static void pushOut(const Body& B, V3& p, double r) {
 // ---- the crowd
 struct Cell { double x, z, y; i32 p0, n, f0[3], fn[3], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
 struct Tile { double at, n, ver, box[6]; };
-struct Plot { i32 on, done, stamp, stale; double x0, z0, size; Cell* C; float *P, *F[3], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones')
+struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[3], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: a square of the new roads, whose walks its people are on: 0, a chunk of the old layout)
 struct Met { double plot, i, x, y, z, yaw, sp, h, ph, shirt, pants, skin, hair; };
 struct Run { double hw, pave; i32 flags, at, n; }; enum { R_PED = 1, R_DECK = 2, R_SKIP = 4, R_ROAD = 8 };
 struct Spot { double x, z, r, v; };
@@ -53,7 +54,7 @@ struct Crowd {
   Looks L; Spot *hot, *ped; i32 nHot, nPed; double *cloth[4]; i32 nCloth[4]; u32 walkable, footway; // (bits by layout/format.js KIND)
   Plot* B; i32 nB, cB, dirty; Tile* T; Tile furn[3]; float* FR[3]; i32 fCap[3], ver, near, far, people, things;
   // the chunk being worked out
-  struct { i32 plot, unit, nRun, nJ, nA; Rnd R; void* mem; Run* run; double *pt, *h, *J, *ring; i32* ringAt; Hash cells, js, segs; List<Cell> C; List<float> P, F[3]; List<i32> Pc, Fc[3]; List<double> seg; List<Stop> S; } g;
+  struct { i32 plot, unit, nRun, nJ, nA; ways::Head* H; Rnd R; void* mem; Run* run; double *pt, *h, *J, *ring; i32* ringAt; Hash cells, js, segs; List<Cell> C; List<float> P, F[3]; List<i32> Pc, Fc[3]; List<double> seg; List<Stop> S; } g;
 
   // a chunk's place in the tables, which grow as they fill
   int add(double x0, double z0, double size) {
@@ -61,8 +62,8 @@ struct Crowd {
     if (k == cB) { const int m = cB ? cB * 2 : 64; Plot* b = (Plot*)halloc(m * sizeof(Plot)); Tile* t = (Tile*)halloc(m * 2 * sizeof(Tile)); memset(b, 0, m * sizeof(Plot)); memset(t, 0, m * 2 * sizeof(Tile)); if (cB) { memcpy(b, B, cB * sizeof(Plot)); memcpy(t, T, cB * 2 * sizeof(Tile)); } hfree(B); hfree(T); B = b; T = t; cB = m; }
     if (k == nB) nB++; Plot& C = B[k]; C.on = 1; C.x0 = x0; C.z0 = z0; C.size = size; return k;
   }
-  static int kindAt(double x, double z) { Chunk* c = chunkOf(x, z); double h; return c && physAt(*c, x, z, h) ? c->tk[c->lq] : -1; }
-  static double heightAt(double x, double z) { Chunk* c = chunkOf(x, z); double h; return c && physAt(*c, x, z, h) ? h : __builtin_nan(""); }
+  static int kindAt(double x, double z) { double h; int k; return laidAt(x, z, h, k) ? k : -1; }
+  static double heightAt(double x, double z) { double h; int k; return laidAt(x, z, h, k) ? h : __builtin_nan(""); }
   static bool in(u32 set, int k) { return k >= 0 && k < 32 && (set >> k & 1); }
   double densAt(double x, double z, bool foot) const { // (people a metre of pavement)
     double d = 0.03; const Spot* S = foot ? ped : hot; for (int k = 0, n = foot ? nPed : nHot; k < n; k++) { const double t = 1 - hyp2(x - S[k].x, z - S[k].z) / S[k].r; if (t > 0) d += S[k].v * t * t * (3 - 2 * t); }
@@ -76,19 +77,22 @@ struct Crowd {
   int cellOf(double x, double z, double y) { const int i = (int)fl(x / CELL), j = (int)fl(z / CELL); int at = -1; g.cells.any(i, j, [&](int e) { at = e; return true; }); if (at >= 0) return at; g.cells.put(i, j); Cell& c = g.C.add(); memset(&c, 0, sizeof c); c.x = (i + 0.5) * CELL; c.z = (j + 0.5) * CELL; c.y = y; return g.C.n - 1; }
   void person(double ax, double ay, double az, double len, double dx, double dz, double rise, double speed, double at, double sit, double yaw) {
     const int c = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay); { Cell& q = g.C.p[c]; q.out = hi(q.out, hi(hi(ab(ax - q.x), ab(ax + dx * len - q.x)), hi(ab(az - q.z), ab(az + dz * len - q.z)))); } const bool child = g.R() < 0.06; const double r = g.R(), h = child ? 1.1 + r * 0.3 : 1.55 + r * 0.32; const double v[12] = {ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw};
-    for (double q : v) g.P.add() = (float)q; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][(int)(g.R() * nCloth[k])]; g.Pc.add() = c;
+    for (double q : v) g.P.add() = (float)q; dress(); g.Pc.add() = c;
   }
-  void thing(int kind, double x, double y, double z, double yaw) { const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; }
+  // shirt, trousers, skin, hair: the trousers another colour than the shirt (all one dark or plain colour, a figure without folds or seams looks undressed)
+  static bool alike(int a, int b) { int s = 0; for (int k = 0; k < 24; k += 8) { const int d = (a >> k & 255) - (b >> k & 255); s += d * d; } return s < 3600; }
+  void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
+  void thing(int kind, double x, double y, double z, double yaw) { if (g.H) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return; y = h; } /* (by a new road: on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; }
 
   void begin(int plot, u32 seed) {
-    g.plot = plot; g.unit = 0; g.R.a = seed; g.cells.clear(); g.js.clear(); g.segs.clear(); g.C.n = g.P.n = g.Pc.n = g.seg.n = 0; for (int k = 0; k < 3; k++) g.F[k].n = g.Fc[k].n = 0;
+    g.plot = plot; g.unit = 0; g.H = 0; g.R.a = seed; g.cells.clear(); g.js.clear(); g.segs.clear(); g.C.n = g.P.n = g.Pc.n = g.seg.n = 0; for (int k = 0; k < 3; k++) g.F[k].n = g.Fc[k].n = 0;
     for (int k = 0; k < g.nJ; k++) g.js.put((int)fl(g.J[k * 3] / 50), (int)fl(g.J[k * 3 + 1] / 50));
     // the carriageways (not decks or tubes): a footway or a plaza's point on one is in the road, a crossing: no one stands there
     for (int r = 0; r < g.nRun; r++) if (g.run[r].flags & R_ROAD) { const double* P = g.pt + g.run[r].at * 2; for (int i = 0; i + 1 < g.run[r].n; i++, P += 2) { g.segs.put((int)fl((P[0] + P[2]) / 100), (int)fl((P[1] + P[3]) / 100)); for (int k = 0; k < 4; k++) g.seg.add() = P[k]; g.seg.add() = g.run[r].hw; } }
   }
   // one more street's side, or plaza; true: that was the last, and its people are in
   bool work() {
-    const int u = g.unit++, n2 = g.nRun * 2; if (u < n2) { const Run& r = g.run[u >> 1]; if (!(r.flags & R_SKIP) && !((r.flags & R_PED) && (u & 1))) street(r, r.flags & R_PED ? 0 : u & 1 ? 1 : -1); return false; }
+    const int u = g.unit++, n2 = g.nRun * 2; if (g.H) { if (u < g.H->nw) { if (g.H->wk(u).kind == 2) over(u); else walkway(u); return false; } if (u < g.H->nw + OPEN) { open(u - g.H->nw); return false; } finish(); return true; } if (u < n2) { const Run& r = g.run[u >> 1]; if (!(r.flags & R_SKIP) && !((r.flags & R_PED) && (u & 1))) street(r, r.flags & R_PED ? 0 : u & 1 ? 1 : -1); return false; }
     if (u < n2 + g.nA) { plaza(u - n2); return false; } finish(); return true;
   }
   void street(const Run& r, int side) {
@@ -101,24 +105,29 @@ struct Crowd {
       if (s.ok && i && !deck) { const Stop& q = g.S.p[i - 1]; const double D = hyp2(x - q.x, z - q.z); for (double t = 2; t < D; t += 2) if (!okAt(q.x + (x - q.x) * t / D, q.z + (z - q.z) * t / D, foot)) { s.ok = 0; s.junction = 1; break; } } // (every 2 m between: not across a carriageway)
       g.S.add() = s;
     }
-    // straight pieces of it: turning under 20 degrees, up to 90 m, their heights on a line within 12 cm
+    pieces(r, side);
+  }
+  void pieces(const Run& r, int side) {
+    const bool foot = r.flags & R_PED; (void)foot; const int n = g.S.n; // straight pieces of it: turning under 20 degrees, up to 90 m, their heights on a line within 12 cm
     const Stop* S = g.S.p;
     for (int i = 0; i < n;) {
       if (!S[i].ok) { i++; continue; } int j = i;
       while (j + 1 < n && S[j + 1].ok) {
         const Stop &a = S[i], &b = S[j + 1]; const double D = hyp2(b.x - a.x, b.z - a.z), D1 = D == 0 ? 1 : D; if (D > 90) break;
         const double d0x = S[i + 1].x - a.x, d0z = S[i + 1].z - a.z, l = hyp2(d0x, d0z), cs = ((b.x - a.x) * d0x + (b.z - a.z) * d0z) / ((l == 0 ? 1 : l) * D1); if (j > i && cs < 0.94) break;
-        bool line = true; for (int k = i + 1; k <= j && line; k++) { const double t = hyp2(S[k].x - a.x, S[k].z - a.z) / D1; if (ab(a.y + (b.y - a.y) * t - S[k].y) > 0.12) line = false; } if (!line) break; j++;
+        bool line = true; for (int k = i + 1; k <= j && line; k++) { const double t = hyp2(S[k].x - a.x, S[k].z - a.z) / D1; if (ab(a.y + (b.y - a.y) * t - S[k].y) > (g.H ? 0.05 : 0.12)) line = false; } if (!line) break; j++;
       }
       if (j > i) piece(r, side, S[i], S[j], i && S[i - 1].junction, j + 1 < n && S[j + 1].junction); i = j == i ? i + 1 : j;
     }
   }
   void piece(const Run& r, int side, const Stop& a, const Stop& b, bool ja, bool jb) {
-    const Plot& C = B[g.plot]; const bool foot = r.flags & R_PED, deck = r.flags & R_DECK; Rnd& R = g.R; const double mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; if (mx < C.x0 || mx >= C.x0 + C.size || mz < C.z0 || mz >= C.z0 + C.size) return; // (in the chunk holding its middle)
+    const Plot& C = B[g.plot]; const bool foot = r.flags & R_PED, deck = r.flags & R_DECK; Rnd& R = g.R; const double mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; if (!g.H && (mx < C.x0 || mx >= C.x0 + C.size || mz < C.z0 || mz >= C.z0 + C.size || squares::here(mx, mz))) return; // (in the chunk holding its middle; not where the new roads are)
     const double len = hyp2(b.x - a.x, b.z - a.z); if (len < 3) return; const double sd = side ? side : 1, ux = (b.x - a.x) / len, uz = (b.z - a.z) / len, nx = -uz * sd, nz = ux * sd; // (n: away from the street's middle)
     const double width = foot ? hi(0.6, r.hw * 1.6) : r.pave * 0.55, rise = b.y - a.y, want = len * densAt(mx, mz, foot); const int cnt = (int)fl(want + R());
     for (int k = 0; k < cnt; k++) {
-      const double o = (R() - 0.5) * width; const bool walk = L.walk != 0 && R() < 0.85; const double sp = walk ? 1.05 + R() * 0.55 : 0, at = R() * (walk ? 2 * len : len), turn = R() < 0.5 ? 3.141592653589793 : 0, yaw = jatan2(ux, uz) + turn + (R() - 0.5) * 1.4; person(a.x + nx * o, a.y, a.z + nz * o, len, ux, uz, rise, sp, at, 0, yaw);
+      const double o = (R() - 0.5) * width; const bool walk = L.walk != 0 && R() < 0.85; const double sp = walk ? 1.05 + R() * 0.55 : 0, at = R() * (walk ? 2 * len : len), turn = R() < 0.5 ? 3.141592653589793 : 0, yaw = jatan2(ux, uz) + turn + (R() - 0.5) * 1.4; double y0 = a.y, up = rise, e = o;
+      if (g.H) { bool good = false; for (int t = 0; t < 2 && !good; t++, e *= .3) { double h[3]; good = true; for (int q = 0; q < 3 && good; q++) { const double f = q / 2.0 * len; const int kind = Crowd::foot(a.x + ux * f + nx * e, a.z + uz * f + nz * e, a.y + rise * q / 2, h[q]); good = kind >= 0 && walkedOn(kind) && ab(h[q] - a.y - rise * q / 2) < .3; } if (good) { y0 = h[0]; up = h[2] - h[0]; break; } } if (!good) continue; } // (on the walk's own surface, where this one goes; none of it the road's)
+      person(a.x + nx * e, y0, a.z + nz * e, len, ux, uz, up, sp, at, 0, yaw);
     }
     const Stop* E[2] = {&a, &b}; const bool J[2] = {ja, jb}; const double sg[2] = {-1, 1};
     // waiting at the crossings, facing the road across
@@ -136,11 +145,59 @@ struct Crowd {
       if (L.sit != 0 && R() < lo(0.7, 0.25 + densAt(x, z, true) * 3)) person(x + fsin(yaw) * 0.02, y, z + fcos(yaw) * 0.02, 0.01, ux, uz, 0, 0, 0, 1, yaw);
     }
   }
+  // ---- the new roads' (ways.h): a square's people, on its walks, over its crossings, and about on what else is paved
+  static const int OPEN = 40;
+  // the squares whose ways and near ground are in, those that went; all: none of them
+  void roads(bool all) {
+    for (int k = 0; k < nB; k++) if (B[k].on && B[k].H) { const int a = (int)fl(B[k].x0 / squares::SIDE_M + .5), c = (int)fl(B[k].z0 / squares::SIDE_M + .5); ways::Head* h = all ? 0 : ways::at(a, c); if (h != B[k].H || h->uid != B[k].uid) drop(k); }
+    if (!all) for (int q = 0; q < MAP.na * MAP.nc; q++) { ways::Head* h = (ways::Head*)MAP.s[q].w; if (!h) continue; bool had = false; for (int k = 0; k < nB && !had; k++) had = B[k].on && B[k].H == h; if (had) continue; const int k = add(h->a * squares::SIDE_M, h->c * squares::SIDE_M, squares::SIDE_M); B[k].H = h; B[k].uid = h->uid; }
+  }
+  void beginOn(int plot) { ways::Head* h = B[plot].H; g.nRun = g.nJ = g.nA = 0; g.mem = 0; begin(plot, (u32)(h->a * 73856093) ^ (u32)(h->c * 19349663) ^ 0x5eed); g.H = h;
+    for (int i = 0; i < h->nw; i++) { const ways::Walk& w = h->wk(i); const ways::P3* p = h->of<ways::P3>(h->pt) + w.at; for (int j = 0; j + 1 < w.n; j++) { const double v[5] = {h->px(p[j]), h->pz(p[j]), h->px(p[j + 1]), h->pz(p[j + 1]), w.kind == 2 ? 2.5 : hi(3, w.width * .6)}; g.segs.put((int)fl((v[0] + v[2]) / 100), (int)fl((v[1] + v[3]) / 100)); for (double x : v) g.seg.add() = x; } } }
+  static bool walkedOn(int k) { using namespace squares; return k == WALK || k == PAVERS || k == KERB || k == GROUND || k == GRAVEL || k == SAND || k == SIDE || k == STONE || k == DECK; }
+  // what one stands on there, near height y -> its kind (-1: nothing)
+  static int foot(double x, double z, double y, double& h) { squares::Face f; if (!squares::at(x, z, y + .3, f, .7) || ab(f.y - y) > 1.2) return -1; h = f.y; return f.kind; }
+  void walkway(int i) {
+    const ways::Head& h = *g.H; const ways::Walk& w = h.wk(i); const ways::P3* p = h.of<ways::P3>(h.pt) + w.at; g.S.n = 0; int left = 0, right = 0; const double out = w.width / 2 + .7;
+    for (int k = 0; k + 1 < w.n; k++) {
+      const double x0 = h.px(p[k]), z0 = h.pz(p[k]), y0 = h.py(p[k]), dx = h.px(p[k + 1]) - x0, dz = h.pz(p[k + 1]) - z0, dy = h.py(p[k + 1]) - y0, l = hyp2(dx, dz); if (l < .05) continue; const int m = (int)hi(1, __builtin_ceil(l / 5));
+      for (int q = k || g.S.n ? 1 : 0; q <= m; q++) { const double t = (double)q / m, x = x0 + dx * t, z = z0 + dz * t; Stop s = {x, y0 + dy * t, z, 1, 0}; double y; const int kind = foot(x, z, s.y, y); if (!walkedOn(kind)) s.ok = 0; else s.y = y; g.S.add() = s;
+        const double nx = -dz / l * out, nz = dx / l * out; double q2; left += foot(x + nx, z + nz, s.y, q2) == squares::ROAD; right += foot(x - nx, z - nz, s.y, q2) == squares::ROAD; }
+    }
+    if (g.S.n < 2) return; const Run r = {0, w.width, 0, 0, g.S.n}; pieces(r, left > right ? -1 : 1); // (piece's n: away from the road)
+  }
+  // Over a road (people.js crowd_low.mat, each): one of these waits, crosses as it may, waits, and comes back the next time. Its row: along the crossing at P[8] as a walker's, but
+  // back and forth over P[11] m, a cycle's walk, of which only the middle len are gone and the rest stood; P[9]: -(1 + how far out the kerbs are at both ends, dm, 7 bits each, how deep, cm, 6, and
+  // the road's crown, cm, 4)
+  void over(int i) {
+    const ways::Head& h = *g.H; const ways::Walk& w = h.wk(i); if (w.joint < 0 || w.leg == 255) return; const ways::Joint& j = h.jt(w.joint); const ways::Arm& a = h.am(j.leg + w.leg); if (j.kind != ways::J_SIGNALS && a.ctl != ways::C_STOP && a.cls < 4) return; // (nobody walks out into an avenue that nothing stops)
+    const ways::P3 *p = h.of<ways::P3>(h.pt) + w.at, *e = p + w.n - 1; const double OUT = .9; double x0 = h.px(*p), z0 = h.pz(*p), dx = h.px(*e) - x0, dz = h.pz(*e) - z0, l = hyp2(dx, dz); if (l < 3 || l > 45) return; dx /= l; dz /= l; x0 -= dx * OUT; z0 -= dz * OUT; l += 2 * OUT;
+    const double y0 = h.py(*p), y1 = h.py(*e), E = ways::every(j), may = (j.kind == ways::J_SIGNALS ? E - ways::GO - ways::AMBER - ways::WAIT : 30) - 1.5;
+    // the ground along it: a step down near each end, or none
+    Vec<double> H; const int n = (int)(l / .25); for (int k = 0; k <= n; k++) { const double s = l * k / n; double y; const int kind = foot(x0 + dx * s, z0 + dz * s, y0 + (y1 - y0) * s / l, y); if (kind < 0) return; H.push(y); }
+    double st[2] = {0, 0}, fall[2] = {0, 0}; const int near_ = (int)(3.5 / .25); for (int q = 0; q < 2; q++) for (int k = 0; k + 2 < H.n && k < near_; k++) { const double d = q ? H[H.n - 1 - k] - H[H.n - 3 - k] : H[k] - H[k + 2]; if (d > fall[q]) { fall[q] = d; st[q] = (k + 1) * .25; } } for (int q = 0; q < 2; q++) if (fall[q] < .07) fall[q] = st[q] = 0;
+    const double drop = lo(.63, hi(fall[0], fall[1])), a0 = H[0] + (st[0] > 0 ? 0 : drop), a1 = H[H.n - 1] + (st[1] > 0 ? 0 : drop), crown = clampd(H[H.n / 2] - ((a0 + a1) / 2 - drop), 0, .15); const double code = -(1 + jround(st[0] * 10) + 128 * jround(st[1] * 10) + 16384 * jround(drop * 100) + 1048576 * jround(crown * 100));
+    Rnd& R = g.R; const double cx = x0 + dx * l / 2, cz = z0 + dz * l / 2; const int m = (int)lo(24, fl(densAt(cx, cz, false) * 22 + R())); float& busy = h.of<float>(h.busy)[i]; const double off = ways::since(h, i, 0);
+    for (int k = 0; k < m; k++) {
+      double sp = 1.1 + R() * .5; if (l / sp > may) sp = l / may; if (sp > 2.2) return; const double late = R() * lo(4, may - l / sp), Lp = sp * E, o = (R() - .5) * 2.2, lead = (E - l / sp) / 2 - late, turn = R() < .5 ? 0 : E; // (lead: how long before it may go its turn begins)
+      const double at = around1((off + lead + turn) * sp, 2 * Lp); person(x0 - dz * o, a0, z0 + dx * o, l, dx, dz, a1 - a0, sp, at, code, Lp); busy = (float)hi(busy, late + l / sp);
+    }
+  }
+  // what is paved and no walk's: squares, park paths: people about, on short straight walks
+  void open(int row) {
+    const Plot& C = B[g.plot]; Rnd& R = g.R; const double D = C.size / OPEN; auto on = [&](double x, double z, double& y) { squares::Face f; if (!squares::sheet(x, z, f) || (f.kind != squares::WALK && f.kind != squares::PAVERS && f.kind != squares::GRAVEL)) return false; y = f.y; return !inRoad(x, z); };
+    for (int i = 0; i < OPEN; i++) {
+      const double x = C.x0 + (i + R()) * D, z = C.z0 + (row + R()) * D; double y, y1 = 0; if (!on(x, z, y)) continue; const double want = D * D * (0.004 + densAt(x, z, true) * 0.06) * L.dens;
+      for (int k = 0, m = (int)fl(want + R()); k < m; k++) { const double px = x + (R() - .5) * 3, pz = z + (R() - .5) * 3; if (!on(px, pz, y)) continue; const double a = R() * 6.28, ux = fsin(a), uz = fcos(a); double len = L.walk != 0 && R() < .6 ? 5 + R() * 20 : .01;
+        if (len > 1) { auto clear = [&](double q) { double y2; if (!on(px + ux * q, pz + uz * q, y1)) return false; for (double t = 2; t < q; t += 2) if (!on(px + ux * t, pz + uz * t, y2) || ab(y2 - y - (y1 - y) * t / q) > .08) return false; return true; }; while (len > 4 && !clear(len)) len *= .6; if (len <= 4) len = .01; }
+        person(px, y, pz, len, ux, uz, len > 1 ? y1 - y : 0, len > 1 ? 1 + R() * .5 : 0, R() * 2 * len, 0, R() * 6.28); }
+    }
+  }
   // a plaza (Times Square's, Herald Square's...): people milling about, short straight walks
   void plaza(int k0) {
     const Plot& C = B[g.plot]; const double* Q = g.ring + g.ringAt[k0] * 2; const int n = g.ringAt[k0 + 1] - g.ringAt[k0]; Rnd& R = g.R; double area = 0, bx0 = INF, bz0 = INF, bx1 = -INF, bz1 = -INF, cx = 0, cz = 0;
     for (int i = 0; i < n; i++) { const double xa = Q[i * 2], za = Q[i * 2 + 1], xb = Q[(i + 1) % n * 2], zb = Q[(i + 1) % n * 2 + 1]; area += xa * zb - xb * za; bx0 = lo(bx0, xa); bx1 = hi(bx1, xa); bz0 = lo(bz0, za); bz1 = hi(bz1, za); cx += xa; cz += za; }
-    area = ab(area) / 2; cx /= n; cz /= n; if (cx < C.x0 || cx >= C.x0 + C.size || cz < C.z0 || cz >= C.z0 + C.size) return;
+    area = ab(area) / 2; cx /= n; cz /= n; if (cx < C.x0 || cx >= C.x0 + C.size || cz < C.z0 || cz >= C.z0 + C.size || squares::here(cx, cz)) return;
     auto inside = [&](double x, double z) { bool s = false; for (int i = 0, j = n - 1; i < n; j = i++) { const double xi = Q[i * 2], zi = Q[i * 2 + 1], xj = Q[j * 2], zj = Q[j * 2 + 1]; if ((zi > z) != (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) s = !s; } return s; };
     const double want = area * (0.004 + densAt(cx, cz, true) * 0.06) * L.dens; const int cnt = (int)lo(4000, fl(want + R()));
     for (int k = 0, tries = 0; k < cnt && tries < cnt * 6; tries++) {
@@ -162,7 +219,7 @@ struct Crowd {
     C.P = rows(g.P, g.Pc, [](Cell& c) { return c.n; }, [](Cell& c) -> i32& { return c.p0; }); for (int k = 0; k < 3; k++) C.F[k] = rows(g.F[k], g.Fc[k], [k](Cell& c) { return c.fn[k]; }, [k](Cell& c) -> i32& { return c.f0[k]; });
     hfree(two); C.R = C.nP ? (float*)halloc(C.nP * 64) : 0; stop();
   }
-  void stop() { hfree(g.mem); g.mem = 0; g.plot = -1; }
+  void stop() { g.H = 0; hfree(g.mem); g.mem = 0; g.plot = -1; }
   void drop(int k) { Plot& C = B[k]; if (g.plot == k) stop(); people -= C.nP; for (int c = 0; c < C.nC; c++) for (int n : C.C[c].fn) things -= n; hfree(C.C); hfree(C.P); hfree(C.R); for (float* f : C.F) hfree(f); const int s = C.stamp; memset(&C, 0, sizeof C); C.stamp = s + 1; dirty = 1; for (int q = 0; q < 2; q++) T[k * 2 + q].n = 0; }
 
   // the people within r of (x, z) at time t: f(where they are, their row, its chunk)
@@ -172,12 +229,18 @@ struct Crowd {
       for (int c = 0; c < C.nC; c++) { const Cell& q = C.C[c]; const double most = r + q.out + 5; /* (5: those shoved aside) */ if (ab(q.x - x) > most || ab(q.z - z) > most) continue;
         for (int i = q.p0; i < q.p0 + q.n; i++) {
           float* P = C.P + i * 16; const double h = P[10]; if (!(h > 0)) continue; // (hidden: knocked over)
+          if (P[9] < 0) { double s, y, turn, go; crossing(P, t, s, y, turn, go); const double px = P[0] + P[4] * s, pz = P[2] + P[5] * s; if ((px - x) * (px - x) + (pz - z) * (pz - z) > r * r) continue; f(Met{(double)b, (double)i, px, y, pz, jatan2(P[4], P[5]) + turn, go > 0 ? P[7] : 0, h, go > 0 ? around1(go / (hi(h, 0.5) * L.stride), 1) : 0, P[12], P[13], P[14], P[15]}, P, C); continue; }
           const double len = hi(P[3], 0.001), sp = P[7]; const bool walk = sp > 0.001; const double dist = t * sp + P[8], u = around1(dist, 2 * len), s = len - ab(u - len), px = P[0] + P[4] * s, pz = P[2] + P[5] * s; if ((px - x) * (px - x) + (pz - z) * (pz - z) > r * r) continue;
           f(Met{(double)b, (double)i, px, P[1] + P[6] * s / len, pz, walk ? jatan2(P[4], P[5]) + (u >= len ? 3.141592653589793 : 0) : P[11], walk ? sp : 0, h, walk ? around1(dist / (hi(h, 0.5) * L.stride), 1) : 0, P[12], P[13], P[14], P[15]}, P, C); } } }
   }
+  // one who crosses a road (over's row), as crowd_low.mat has it: s how far over, y, turn (0 on its way there, pi back), go: how far it has walked this time (0: it stands)
+  static void crossing(const float* P, double t, double& s, double& y, double& turn, double& go) {
+    const double len = P[3], sp = P[7], Lp = P[11], u = around1(t * sp + P[8], 2 * Lp), tri = Lp - ab(u - Lp), pad = (Lp - len) / 2; s = clampd(tri - pad, 0, len); const bool back = u >= Lp; turn = 3.141592653589793 * (smooth(Lp - sp, Lp, u) - smooth(2 * Lp - sp, 2 * Lp, u)); go = s > 0 && s < len ? (back ? len - s : s) : 0;
+    double c = -P[9] - 1; const double crown = fl(c / 1048576); c -= crown * 1048576; const double drop = fl(c / 16384); c -= drop * 16384; const double d1 = fl(c / 128), d0 = c - d1 * 128, f = s / len; const double in = (d0 > 0 ? smooth(d0 / 10 - .12, d0 / 10 + .12, s) : 1) * (d1 > 0 ? smooth(d1 / 10 - .12, d1 / 10 + .12, len - s) : 1); y = P[1] + P[6] * f - in * (drop - crown * 4 * f * (1 - f)) / 100;
+  }
   void moved(Plot& C) { C.stale = 1; dirty = 1; }
   // the next chunk in reach to work out (-1: none)
-  int wanted(V3 c) const { const double gy = heightAt(c.x, c.z), up = gy == gy ? c.y - gy : 0; for (int k = 0; k < nB; k++) { const Plot& C = B[k]; if (!C.on || C.done) continue; const double hs = C.size / 2, dx = hi(ab(c.x - (C.x0 + hs)) - hs, 0), dz = hi(ab(c.z - (C.z0 + hs)) - hs, 0); if (sq(dx * dx + dz * dz + up * up) < L.reach + 60) return k; } return -1; }
+  int wanted(V3 c) const { const double gy = heightAt(c.x, c.z), up = gy == gy ? c.y - gy : 0; for (int k = 0; k < nB; k++) { const Plot& C = B[k]; if (!C.on || C.done || (C.H && !squares::slot(C.H->a, C.H->c)->n)) continue; const double hs = C.size / 2, dx = hi(ab(c.x - (C.x0 + hs)) - hs, 0), dz = hi(ab(c.z - (C.z0 + hs)) - hs, 0); if (sq(dx * dx + dz * dz + up * up) < L.reach + 60) return k; } return -1; }
   // who is drawn from here, and as which figure
   void gather(V3 p) {
     near = far = 0; bool things = false; int fn[3] = {0, 0, 0}; dirty = 0;

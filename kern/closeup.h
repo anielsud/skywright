@@ -8,6 +8,7 @@
 // The detail's points lie on one lattice over the whole place (multiples of DS) and a point's height depends only on where it is, and it moves a
 // sixth of its side at a time: a point's height is worked out once and kept while the square is over it.
 #pragma once
+#include "squares.h"
 #include "vec.h"
 
 namespace game {
@@ -76,6 +77,7 @@ struct CloseUp {
     const int i0 = (int)jround(x / DS) - D / 2, j0 = (int)jround(z / DS) - D / 2; if (still(1, D, i0, j0)) return;
     const double x0 = i0 * DS, z0 = j0 * DS, *s = skip[0];
     if (x0 < s[0] || z0 < s[1] || x0 + ext > s[2] || z0 + ext > s[3]) return hide(1); // (inside the patch, which moves in bigger steps: wait for it to catch up)
+    if (squares::covered(x0, z0, x0 + ext, z0 + ext)) return hide(1); // (all of it the new ground's squares)
     /* what else draws this ground, asked here: hide(1) where all of the square x0, z0 .. x0 + ext, z0 + ext is drawn by something finer */
     // each point's height: those the square was over already as they were; a place in raw is the lattice's own, the square laid over it again and again
     auto wrap = [&](int v) { v %= n; return v < 0 ? v + n : v; };

@@ -17,6 +17,9 @@ export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: '
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
 // every chunk of people worked out
+// New York's five boroughs stand on the squares now, whose people tools/test/newroads.js tests; the old streets' are in New Jersey:
+// a spot there as busy as Times Square ([x, z, m, people a metre of pavement]), given to a Crowd of the test's own
+export const OLD_STREETS = [-16367, 5340, 320, 0.26];
 function everyone(W, C, cam) { for (const c of W.layout.active?.values?.() || []) C.come(c); for (let i = 0; i < 400 && C.work(cam.position, Infinity); i++); C.update(cam); }
 const jointsOf = (rd) => { const d = rd.K.at(); return Array.from({ length: 17 }, (_, i) => new THREE.Vector3(d[i * 3], d[i * 3 + 1], d[i * 3 + 2])); };
 export async function runCase(c) {
@@ -67,11 +70,11 @@ export async function runCase(c) {
     await standing(); return out;
   }
   if (c.kind === 'knock') {
-    const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), C = W.crowd, { Aircraft, REALISM } = await import('../../src/aircraft.js'), { makePresets } = await import('../../src/design.js'), { Walker } = await import('../../src/walker.js');
+    const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'), C = new Crowd(world, OLD_STREETS), W = Object.create(world, { crowd: { value: C } }), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { makePresets } = await import('../../src/design.js'), { Walker } = await import('../../src/walker.js');
     W.reset(); const [x0, z0] = C.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x0, W.layout.heightAt(x0, z0) + 2, z0);
     everyone(W, C, cam);
     const total = () => C.around(x0, z0, 1e4).length, n0 = total();
-    // someone walking near Times Square, on open pavement (no building within 6 m of them or the car's run-up)
+    // someone walking near a busy corner of New Jersey, on open pavement (no building within 6 m of them or the car's run-up)
     const cands = C.around(x0, z0, 120).filter((o) => o.sp > 0), dt = 1 / 60;
     let target = null, ac = null;
     for (const o of cands) {
@@ -81,7 +84,7 @@ export async function runCase(c) {
       ac = new Aircraft(JSON.parse(JSON.stringify(makePresets().find((p) => p.name === 'Dune Buggy'))), REALISM.pilot);
       ac.spawn(env, start, Math.atan2(-ax, -az)); ac.v.set(ax, 0, az).multiplyScalar(12); target = o; break;
     }
-    add('knock: a pedestrian on open pavement and a car lined up at them', !!target, `${cands.length} walking near Times Square`);
+    add('knock: a pedestrian on open pavement and a car lined up at them', !!target, `${cands.length} walking near a busy corner of New Jersey`);
     if (!target) return out;
     const there = (o) => C.around(o.x, o.z, 60).some((q) => q.plot === o.plot && q.i === o.i); let knocked = false, upAgain = false, t = 0, maxF = 0;
     for (; t < 14; t += dt) {
@@ -97,7 +100,7 @@ export async function runCase(c) {
     // a walker running into someone knocks them over; walking into someone, never through them
     const w = new Walker({ figure: false }), others = C.around(x0, z0, 150).filter((o) => o.sp === 0 && !env.walls(o.x, o.z, 3, []).length);
     if (others.length >= 2) {
-      const a = others[0], b = others[1];
+      const a = others[0], b = others.find((o) => Math.hypot(o.x - a.x, o.z - a.z) > 15) ?? others[1]; // (well away: running at the one moves those beside them)
       w.place(env, a.x - 6, a.z, 0, a.y + 2); let ok = false, through = 0;
       for (let k = 0; k < 180 && !ok; k++) { w.step(dt, { mx: 1, mz: (a.z - w.x.z) * 0.5, run: true }, env, W); W.t += dt; C.t = W.t % 4096; C.people(dt, { walker: w, env }); if (!there(a)) ok = true; }
       add('walker: running into someone knocks them over', ok, `${C.fallers.length} down`);
@@ -110,11 +113,11 @@ export async function runCase(c) {
     return out;
   }
   if (c.kind === 'nyc') {
-    const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), C = W.crowd;
+    const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'), C = new Crowd(W, OLD_STREETS);
     add('the crowd is on at Low in New York', C?.on && C.level === 0, `on ${C?.on}, level ${C?.level}`);
     // every level builds, street furniture and all (Medium up: benches, hydrants, bins), on the same World as if it were
     // that quality (a level's own setup only reads the quality's name)
-    { const { Crowd } = await import('../../src/crowd.js'), errs = [];
+    { const errs = [];
       for (const q of ['medium', 'high', 'ultra']) { try { const c2 = new Crowd(Object.create(W, { qName: { value: q } })); if (!c2.on) errs.push(`${q}: off`); if (!c2.furnKinds.length !== (q === 'medium')) errs.push(`${q}: furniture`); c2.group?.removeFromParent(); } catch (e) { errs.push(`${q}: ${e.message}`); } }
       add('the crowd builds at every level, furniture and all', !errs.length, errs.join('; ') || 'medium, high, ultra'); }
     if (!C?.on) return out;
@@ -122,7 +125,7 @@ export async function runCase(c) {
     W.layout.heightAt(x, z); // (the layout's chunk there meshed: lazyLayout)
     everyone(W, C, cam);
     C.gather(cam.position);
-    add('people round Times Square at Low, walking, drawn', C.stats.people > 50 && C.stats.near + C.stats.far > 20, `${C.stats.people} people worked out, ${C.stats.near} near + ${C.stats.far} far drawn`);
+    add('people round a busy corner of New Jersey at Low, walking, drawn', C.stats.people > 50 && C.stats.near + C.stats.far > 20, `${C.stats.people} people worked out, ${C.stats.near} near + ${C.stats.far} far drawn`);
     const walking = C.around(x, z, 1e4).filter((o) => o.sp > 0).length;
     add('at Low they walk (not just stand)', walking > 10, `${walking} walking`);
     return out;

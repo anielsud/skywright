@@ -20,23 +20,27 @@ import { execFileSync } from 'node:child_process';
 import { readRec, aboveWater, hash, PAL, LEVELS, c565, pick, inside } from '../../src/cityBuild.js';
 import { FAR_CITY } from '../../src/farCity.js';
 import { farCityKey } from './farcityKey.mjs';
-
+/*fits:*/
+import { farFits } from './farcityFits.mjs'; /* (with the squares' folder after the place: of the buildings on the new streets, written there, packed; its marks: farcityFits.mjs) */
+import { pack, farCuts } from './pieces.mjs';
+/*:fits*/
 const id = process.argv[2] || 'nyc', dir = `assets/real/${id}/`;
 const { G, RES, HQ, FILL, C } = FAR_CITY;
 const z = gunzipSync(readFileSync(dir + 'city.bin.gz')), hl = z.readUInt32LE(4), H = JSON.parse(z.subarray(8, 8 + hl).toString());
 const ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), S = new Int16Array(ab);
 const meta = JSON.parse(readFileSync(dir + 'meta.json', 'utf8'));
-
-// the aerial image (hi.jpg) as raw RGB, through Python's PIL (no JPEG decoder in Node here)
+/*fits:*/const fits = farFits(process.argv[3], H, U);
+/*:fits*/
+// the aerial images as raw RGB, through Python's PIL (no JPEG decoder in Node here): the detailed square's (hi.jpg), and round it the
+// far one (far.jpg), for the buildings past the square's edge
 mkdirSync('.cache', { recursive: true });
-const raw = `.cache/farcity-${id}.rgb`;
-execFileSync('python3', ['-c', `from PIL import Image; im = Image.open('${dir}hi.jpg').convert('RGB'); open('${raw}', 'wb').write(im.tobytes()); print(im.size[0])`]);
-const img = readFileSync(raw), IW = Math.round(Math.sqrt(img.length / 3)), hi = meta.hi;
+const picture = (name, at) => { const raw = `.cache/farcity-${id}-${name}.rgb`; execFileSync('python3', ['-c', `from PIL import Image; im = Image.open('${dir}${name}.jpg').convert('RGB'); open('${raw}', 'wb').write(im.tobytes())`]); const img = readFileSync(raw); return { img, IW: Math.round(Math.sqrt(img.length / 3)), hi: at }; };
+const near = picture('hi', meta.hi), wide = picture('far', meta.far), over = (h, x, z) => x >= h.x0 && z >= h.z0 && x < h.x0 + h.size && z < h.z0 + h.size;
 const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const LIN = Float32Array.from({ length: 256 }, (_, i) => toLin(i / 255));
 // the roof: the image's mean colour over the rectangle (pixel centres inside it; the nearest pixel if none), linear
 function roofColour(cx, cz, ux, uz, hw, hl2) {
-  const px = (x) => ((x - hi.x0) / hi.size) * IW, r = Math.hypot(hw, hl2), s = IW / hi.size;
+  const { img, IW, hi } = over(near.hi, cx, cz) ? near : wide, px = (x) => ((x - hi.x0) / hi.size) * IW, r = Math.hypot(hw, hl2), s = IW / hi.size;
   const i0 = Math.max(0, Math.floor(px(cx - r))), i1 = Math.min(IW - 1, Math.ceil(px(cx + r))), j0 = Math.max(0, Math.floor(((cz - r - hi.z0) / hi.size) * IW)), j1 = Math.min(IW - 1, Math.ceil(((cz + r - hi.z0) / hi.size) * IW));
   let n = 0, R = 0, Gc = 0, B = 0;
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -75,7 +79,7 @@ const blds = []; const R = {}; let splits = 0; const SPLIT = 6;
 for (const t of H.tiles) {
   const [i, j, off, nT, nL] = t, cx = H.x0 + (i + 0.5) * H.tile, cz = H.z0 + (j + 0.5) * H.tile; let o = off;
   for (let r = 0; r < nT + nL; r++) {
-    readRec(U, S, o, H.q, cx, cz, R); o = R.next; aboveWater(R, meta.water); // (as the game builds it: no ground under the water)
+    readRec(U, S, o, H.q, cx, cz, R); o = R.next; /*fits:*/if (fits && !fits.next(R)) continue; /*:fits*/aboveWater(R, meta.water); // (as the game builds it: no ground under the water)
     const P = R.P, tall = r < nT;
     let A = 0, mx = 0, mz = 0;
     for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length], cr = a[0] * c[1] - c[0] * a[1]; A += cr; mx += (a[0] + c[0]) * cr; mz += (a[1] + c[1]) * cr; }
@@ -91,7 +95,7 @@ for (const t of H.tiles) {
     const bx = mx + best.cu * best.ux - best.cv * best.uz, bz = mz + best.cu * best.uz + best.cv * best.ux, fill = A / Math.max(best.ar, 1e-6);
     const top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : R.kind === 0 ? 8 : R.kind === 2 ? 3.5 : A > 400 ? 12 : 9.5, part = R.flags & 1;
     const g = (R.g0 + R.g1) / 2, base = part && R.mh > 0.5 ? R.mh : -3 - (R.g1 - R.g0) / 2; // (a raised part from its own bottom; else into the ground)
-    const one = { i, j, c: cls(R.top, tall), ux: best.ux, uz: best.uz, g, base, top: Math.max(top, base + 2.5), wall: to565(hex3(wallTint(R, top, tall, A))) };
+    const one = { i, j, c: cls(R.top, tall), ux: best.ux, uz: best.uz, g, base, top: /*fits:*/Math.min(fits ? R.cap : Infinity, /*:fits*/Math.max(top, base + 2.5)/*fits:*/)/*:fits*/, wall: to565(hex3(wallTint(/*fits:*/fits ? { ...R, P: R.was } : /*:fits*/R, top, tall, A))) };
     const push = (x, z, hw, hl2) => blds.push({ ...one, x, z, hw: Math.max(hw, 0.5), hl: Math.max(hl2, 0.5), roof: to565(roofColour(x, z, best.ux, best.uz, Math.max(hw, 0.5), Math.max(hl2, 0.5))) });
     // a big footprint that fills its rectangle badly (an L, a U, a courtyard block, a complex): the rectangles a grid
     // over it (in its rectangle's frame, ~SPLIT cells a side) merges into, each a box; else the one box (a small L or T
@@ -127,17 +131,19 @@ for (const t of H.tiles) {
   for (const b of L) W.push(Math.round((b.x - cx) * 8), Math.round((b.z - cz) * 8), Math.round(b.hw * 8), Math.round(b.hl * 8), Math.round(Math.atan2(b.uz, b.ux) * 10430), Math.round(b.g * 4), Math.round(b.base * 4), Math.round(b.top * 4), b.wall << 16 >> 16, b.roof << 16 >> 16);
 }
 // ---- the relief, per level
-const relief = [], GS = G * H.tile, NONE = -1e9;
+// (its grid: the tiles there are, from a group's corner: a tile may lie past the square, below 0 or past nx, nz)
+const relief = [], GS = G * H.tile, NONE = -1e9, span = (k) => { const a = Math.floor(H.tiles.reduce((m, t) => Math.min(m, t[k]), Infinity) / G), b = Math.floor(H.tiles.reduce((m, t) => Math.max(m, t[k]), -Infinity) / G); return [a, (b - a + 1) * G]; };
+const [GI, NI] = span(0), [GJ, NJ] = span(1), X0 = H.x0 + GI * GS, Z0 = H.z0 + GJ * GS;
 for (let lv = 0; lv < RES.length; lv++) {
-  const r = RES[lv], hq = HQ[lv], nx = Math.round((H.nx * H.tile) / r), nz = Math.round((H.nz * H.tile) / r), gn = Math.round(GS / r);
+  const r = RES[lv], hq = HQ[lv], nx = Math.round((NI * H.tile) / r), nz = Math.round((NJ * H.tile) / r), gn = Math.round(GS / r);
   const top = new Int32Array(nx * nz), base = new Int32Array(nx * nz).fill(1 << 30), who = new Int32Array(nx * nz).fill(-1);
   blds.forEach((b, bi) => {
     if (b.c >= C[lv]) return; /* (a level has the classes below its C: 0, 1 the low ones (the tall ones the skyline's, or boxes over it); 2 all below 150 m; 3 below 35 m; 4 below 70 m: farCity.js) */
     const yt = Math.round((b.g + b.top) / hq), yb = Math.floor((b.g - 3) / hq), R2 = Math.hypot(b.hw, b.hl);
-    const i0 = Math.max(0, Math.floor((b.x - R2 - H.x0) / r)), i1 = Math.min(nx - 1, Math.floor((b.x + R2 - H.x0) / r)), j0 = Math.max(0, Math.floor((b.z - R2 - H.z0) / r)), j1 = Math.min(nz - 1, Math.floor((b.z + R2 - H.z0) / r));
+    const i0 = Math.max(0, Math.floor((b.x - R2 - X0) / r)), i1 = Math.min(nx - 1, Math.floor((b.x + R2 - X0) / r)), j0 = Math.max(0, Math.floor((b.z - R2 - Z0) / r)), j1 = Math.min(nz - 1, Math.floor((b.z + R2 - Z0) / r));
     let hit = 0; const put = (k) => { if (who[k] < 0 || yt > top[k]) { top[k] = yt; who[k] = bi; } base[k] = Math.min(base[k], yb); hit++; };
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = H.x0 + (i + 0.5) * r - b.x, pz = H.z0 + (j + 0.5) * r - b.z, u = px * b.ux + pz * b.uz, v = -px * b.uz + pz * b.ux; if (Math.abs(u) <= b.hw && Math.abs(v) <= b.hl) put(j * nx + i); }
-    if (!hit) { const i = Math.floor((b.x - H.x0) / r), j = Math.floor((b.z - H.z0) / r); if (i >= 0 && j >= 0 && i < nx && j < nz) put(j * nx + i); } // (smaller than a cell: never dropped)
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = X0 + (i + 0.5) * r - b.x, pz = Z0 + (j + 0.5) * r - b.z, u = px * b.ux + pz * b.uz, v = -px * b.uz + pz * b.ux; if (Math.abs(u) <= b.hw && Math.abs(v) <= b.hl) put(j * nx + i); }
+    if (!hit) { const i = Math.floor((b.x - X0) / r), j = Math.floor((b.z - Z0) / r); if (i >= 0 && j >= 0 && i < nx && j < nz) put(j * nx + i); } // (smaller than a cell: never dropped)
   });
   const col = (k, roof) => { const b = blds[who[k]]; return roof ? b.roof : b.wall; };
   const un = (c) => [((c >> 11) & 31) / 31, ((c >> 5) & 63) / 63, (c & 31) / 31];
@@ -172,13 +178,13 @@ for (let lv = 0; lv < RES.length; lv++) {
         flush();
       }
     }
-    if (nTop || nWall) relief.push([lv, gi, gj, off, nTop, nWall]);
+    if (nTop || nWall) relief.push([lv, GI + gi, GJ + gj, off, nTop, nWall]);
   }
 }
-const hdr = { v: 1, key: farCityKey(readFileSync(dir + 'city.bin.gz')), tile: H.tile, x0: H.x0, z0: H.z0, nx: H.nx, nz: H.nz, n: blds.length, city: H.tiles.reduce((s, t) => s + t[3] + t[4], 0), tiles, relief };
+const hdr = { v: 1, key: farCityKey(readFileSync(dir + 'city.bin.gz')/*fits:*/, fits?.z/*:fits*/), tile: H.tile, x0: H.x0, z0: H.z0, nx: H.nx, nz: H.nz, n: blds.length, city: H.tiles.reduce((s, t) => s + t[3] + t[4], 0), tiles, relief };
 let hb = Buffer.from(JSON.stringify(hdr)); hb = Buffer.concat([hb, Buffer.alloc((4 - (hb.length % 4)) % 4, 32)]);
 const head = Buffer.alloc(8); head.write('SKF1', 0); head.writeUInt32LE(hb.length, 4);
 const out = gzipSync(Buffer.concat([head, hb, Buffer.from(Int16Array.from(W).buffer)]), { level: 9 });
-writeFileSync(dir + 'farcity.bin.gz', out);
+writeFileSync(/*fits:*/fits ? fits.at + 'farcity.bin.gz' : /*:fits*/dir + 'farcity.bin.gz', /*fits:*/fits ? pack(gunzipSync(out), farCuts(gunzipSync(out))) : /*:fits*/out);/*fits:*/ if (fits) console.log(fits.nums);/*:fits*/
 const lvN = RES.map((_, lv) => relief.filter((g) => g[0] === lv).reduce((s, g) => [s[0] + g[4], s[1] + g[5]], [0, 0]));
 console.log(`farcity.bin.gz ${id}: ${blds.length} boxes (${hdr.city} buildings, ${splits} more boxes for big irregular ones), relief ${RES.map((r, lv) => `${r} m: ${lvN[lv][0]} tops ${lvN[lv][1]} walls`).join(', ')}; ${(out.length / 1e6).toFixed(2)} MB (${(W.length * 2 / 1e6).toFixed(1)} MB raw)`);

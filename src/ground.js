@@ -70,8 +70,9 @@ export class Ground {
   dropChunk(ix, iz) { this.chunks.delete(akey(ix, iz)); }
   // the kind of ground (layout/format.js KIND) of the active chunk's triangle under (x, z), -1 off the layout: as
   // layout/runtime.js kindAt (flora: nothing grows on paving)
-  kindAt(x, z) { if (!this.chunks.size) return -1; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); if (!c || !c.m.tk) return -1; const o = (this.o2 ||= [0, 0, 0, 0]), h = physAt(c.L, c.m, c.ix, x, z, o); return h === h ? c.m.tk[o[0]] : -1; }
-  layoutAt(x, z) { if (!this.chunks.size) return NaN; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); return c ? physAt(c.L, c.m, c.ix, x, z) : NaN; }
+  kindAt(x, z) { if (this.sq) { const k = this.sq.squareKind(x, z); if (k >= 0) return k; } if (!this.chunks.size) return -1; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); if (!c || !c.m.tk) return -1; const o = (this.o2 ||= [0, 0, 0, 0]), h = physAt(c.L, c.m, c.ix, x, z, o); return h === h ? c.m.tk[o[0]] : -1; }
+  // (sq: the module that holds the new ground's squares, squares.js: theirs first)
+  layoutAt(x, z) { if (this.sq) { const y = this.sq.squareLand(x, z); if (y === y) return y; } if (!this.chunks.size) return NaN; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); return c ? physAt(c.L, c.m, c.ix, x, z) : NaN; }
 
   // many points at once (P: x, z pairs) -> their heights, sampleGrid's (today: sampleToday's), in compiled code (groundK.js)
   many(P, today = false) {

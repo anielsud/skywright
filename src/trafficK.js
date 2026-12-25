@@ -20,10 +20,12 @@ export class Car {
   get tow() { return this.K.cars[this.o + AT.car.tow]; }
 }
 const COL = new THREE.Color();
+// the one clock of the new roads' signals, cars and walkers (kern/ways.h CLOCK: whole cycles of each kind of signal)
+export const clockOf = (w) => (w?.t || 0) % 4140;
 
 export class StreetK {
   // o: { movers: [{ type, color }], carts, types: [name], shapes, parked: [{ p, yaw, type, color }], cap, birds, flocks, city, graph, back, drawDist, lod, rand }
-  constructor(world, o) { init(); this.world = world; this.o = o; this.graph = o.graph; this.lanes = []; this.models = new Map(); this.radii = []; this.t = 0; this.make(world ? WorldK.of(world) : noWorld()); }
+  constructor(world, o) { init(); this.world = world; /* o.pool: { first, n, reach, per, only: { type: the smallest kind of street it drives on }, lod: [how far off (m) they go to lod1, lod2, lod3, and lose their contact shadow] }: the cars of the new roads */ this.o = o; this.graph = o.graph; this.lanes = []; this.models = new Map(); this.radii = []; this.t = 0; this.make(world ? WorldK.of(world) : noWorld()); }
   make(W) {
     const { o } = this, E = (this.E = (this.W = W).E); this._b = this._ab = null; this.types = o.types; this.typeOf = new Map(o.types.map((t, i) => [t, i])); this.nShapes = o.shapes + 1; /* (+ the contact shadow) */
     E.areset(); const n = Int32Array.of(o.movers.length + o.carts, o.movers.length, o.types.length, this.nShapes, o.parked.length, o.cap, o.birds, o.flocks, o.city ? 1 : 0, o.graph?.n ? 1 : 0), d = Float64Array.of(o.back, o.drawDist, o.lod[0], o.lod[1]);
@@ -31,21 +33,22 @@ export class StreetK {
     this.list ||= [...o.movers, ...Array.from({ length: o.carts }, () => ({ type: 'cart', color: 0xffffff }))].map((c, i) => {
       const r = new Car(this, i, c.type, c.color), k = AT.car, at = r.o; COL.set(c.color); C[at + k.type] = this.typeOf.get(c.type); C[at + k.r] = COL.r; C[at + k.g] = COL.g; C[at + k.b] = COL.b; C[at + k.path] = C[at + k.from] = C[at + k.home] = C[at + k.segP] = -1; C[at + k.next] = -2; C[at + k.hz] = -1; C[at + k.stopFor] = Infinity; C[at + k.stopAt] = -9; return r; });
     const P = this.f64(2, o.parked.length * 9); o.parked.forEach((c, i) => { COL.set(c.color); P.set([c.p.x, c.p.y, c.p.z, Math.sin(c.yaw), Math.cos(c.yaw), this.typeOf.get(c.type), COL.r, COL.g, COL.b], i * 9); });
+    const Q = o.pool; if (Q?.n) { E.trWays(this.S, Q.first, Q.n, Q.reach, Q.per); if (Q.lod) E.trLods(this.S, ...Q.lod); for (let i = Q.first; i < Q.first + Q.n; i++) C[i * SIZE.car + AT.car.nx1] = C[i * SIZE.car + AT.car.nx2] = -2; this.off ??= this.world?.squares?.join((all) => this.S && this.E.trRoads(this.S, all ? 1 : 0)); }
     this.v = { o: new THREE.Vector3() };
   }
   // the World's module was made again (its grids or roads changed): all of this into the new one, the cars where they were
   moved(W) {
-    const { cars, lanes, n } = this, B = this.f64(3, n[6] * 8).slice(), F = this.f64(4, n[7] * 8).slice(), P = this.f64(2, n[4] * 9).slice(); this.make(W); this.cars.set(cars); this.f64(3, B.length).set(B); this.f64(4, F.length).set(F); this.f64(2, P.length).set(P);
+    if (this.o.pool?.n) this.E.trPack(this.S); const { cars, lanes, n } = this, B = this.f64(3, n[6] * 8).slice(), F = this.f64(4, n[7] * 8).slice(), P = this.f64(2, n[4] * 9).slice(); this.make(W); this.cars.set(cars); this.f64(3, B.length).set(B); this.f64(4, F.length).set(F); this.f64(2, P.length).set(P);
     this.lanes = []; for (const L of lanes) { L.k = undefined; this.lane(L); } for (const [t, a] of this.models) this.model(t, ...a); this.radii.forEach((r, k) => this.shape(k, r)); this.E.trAdopt(this.S, this.t);
   }
   put(A) { const p = this.E.aalloc(A.byteLength) >>> 0; new A.constructor(this.E.memory.buffer, p, A.length).set(A); return p; }
   f64(q, n) { return new Float64Array(this.E.memory.buffer, this.at[q], n); }
   // the cars' rows, as they are now (the view made again when the memory has grown, which drops the old one)
   get cars() { const b = this.E.memory.buffer; if (b !== this._b) { this._b = b; this._cars = new Float64Array(b, this.at[0], this.n[0] * SIZE.car); } return this._cars; }
-  // a type's measures and shapes (m: { L, W, head, tail, wheels }; g: { lod: [3], wheels: [] } its shapes' numbers, null: nothing to draw yet)
+  // a type's measures and shapes (m: { L, W, head, tail, wheels }; g: { lod: [3, or 4: the farthest only the new roads' cars use], wheels: [] } its shapes' numbers, null: nothing to draw yet)
   model(type, m, tall, g = null) {
-    this.models.set(type, [m, tall, g]);    const M = new Float64Array(this.E.memory.buffer, this.at[1] + this.typeOf.get(type) * SIZE.model * 8, SIZE.model), k = AT.model; M[k.L] = m.L; M[k.W] = m.W; M[k.tall] = tall; M[k.on] = g ? 1 : 0; M.set(m.head.slice(0, 2).flat(), k.h0); M.set(m.tail.slice(0, 2).flat(), k.t0);
-    if (g) { M.set(g.lod, k.lod0); const w = m.wheels.slice(0, 8); M[k.nw] = w.length; w.forEach((q, j) => M.set([q[0], q[1], q[2], q[3], g.wheels[j]], k.w0 + j * 5)); }
+    this.models.set(type, [m, tall, g]);    const M = new Float64Array(this.E.memory.buffer, this.at[1] + this.typeOf.get(type) * SIZE.model * 8, SIZE.model), k = AT.model; M[k.L] = m.L; M[k.W] = m.W; M[k.tall] = tall; M[k.on] = g ? 1 : 0; M[k.only] = this.o.pool?.only[type] ?? 15; M.set(m.head.slice(0, 2).flat(), k.h0); M.set(m.tail.slice(0, 2).flat(), k.t0);
+    if (g) { M.set(g.lod, k.lod0); M[k.lod3] = g.lod[3] ?? g.lod[2]; const w = m.wheels.slice(0, 8); M[k.nw] = w.length; w.forEach((q, j) => M.set([q[0], q[1], q[2], q[3], g.wheels[j]], k.w0 + j * 5)); }
   }
   shape(k, r) { this.radii[k] = r; this.E.trShape(this.S, k, r); }
   // ---- lanes: -> its number in there
@@ -82,7 +85,7 @@ export class StreetK {
     } return 0;
   }
   // -> whether the driving was decided this frame (SIM times a second), or the cars only rolled on
-  step(dt, cam, night) { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0)); }
+  step(dt, cam, night) { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0) | (this.world?.squares && !this.world.squares.ready() ? 8 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0, clockOf(this.world))); }
   tows(car, first, n) { const k = AT.car; this.cars[car.o + k.cart0] = first; this.cars[car.o + k.tow] = n; } // (the carts behind it: their rows from first on)
   parkedAgain() { this.E.trParked(this.S); }
   parkedAt(i, y) { this.f64(2, this.n[4] * 9)[i * 9 + 1] = y; this.E.trParked(this.S); }
@@ -99,7 +102,9 @@ export class StreetK {
   // how many of a flock are left, and where one of them is
   left(k, out) { const f = this.f64(4, this.n[7] * 8), B = this.f64(3, this.n[6] * 8); let n = 0; for (let i = f[k * 8 + 6]; i < f[k * 8 + 7]; i++) if (B[i * 8 + 7]) { if (!n++) out.set(B[i * 8], B[i * 8 + 1], B[i * 8 + 2]); } return n; }
   strike(p, r) { this.E.areset(); const to = this.E.aalloc(this.n[6] * 24 + 8) >>> 0, n = this.E.trStrike(this.S, p.x, p.y, p.z, r, to), d = new Float64Array(this.E.memory.buffer, to, n * 3); return Array.from({ length: n }, (_, i) => new THREE.Vector3(d[i * 3], d[i * 3 + 1], d[i * 3 + 2])); }
-  end() { if (!this.S) return; this.E.trEnd(this.S); this.S = 0; this.lanes = []; }
+  // the new roads' cars: [{ i, a, c, line, s, v, x, y, z, thin, yaw, half }] (tests)
+  driven() { this.E.areset(); const p = this.E.aalloc(((this.o.pool?.n || 0) + 1) * 96) >>> 0, n = this.E.trWhere(this.S, p), d = new Float64Array(this.E.memory.buffer, p, n * 12); return Array.from({ length: n }, (_, k) => { const [i, a, c, line, s, v, x, y, z, thin, yaw, half] = d.subarray(k * 12, k * 12 + 12); return { i, a, c, line, s, v, x, y, z, thin, yaw, half }; }); }
+  end() { if (!this.S) return; this.off?.(); this.E.trEnd(this.S); this.S = 0; this.lanes = []; }
 }
 // a path's middle and reach (laneGraph.js gives its lanes theirs)
 function circle(L) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const q of L.pts) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); } L.cx = (x0 + x1) / 2; L.cz = (z0 + z1) / 2; L.r = Math.hypot(x1 - x0, z1 - z0) / 2 + 10; }

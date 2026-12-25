@@ -19,10 +19,10 @@ static double litBy(const AirIn& a) { return lo(1, hi(0.05, (lumOf(a.hemiCol) * 
 // (chunks.h), each of a group that is shown or not. The light on it, the sky in it, the wind's ripples and where the plane is: the weather's (weather.h). st: the heights' grids, its own
 // colours, how much foam and whether there's a reef, a pond's own colours and foam
 struct Sea : Aloft {
-  enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { G_PLANE, G_SHORE, G_LAYOUT, G_CLIFFS, G_LAKES }; enum { FINE, NRM, OUTER, MASK, PICS };
+  enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { G_PLANE, G_SHORE, G_LAYOUT, G_CLIFFS, G_LAKES, G_SQUARES }; enum { FINE, NRM, OUTER, MASK, PICS };
   enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_DEEP = 11, S_WAT = 20, S_POND = 22 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, OWN = 41 };
   struct Piece { u32 id, mesh, d; i32 group, key; u32 stamp; }; // (key: one of the layout's, chunks.h waters, and which time; -1 the page's)
-  u32 pic[PICS], none, noneF, lay, mi[KINDS_], plane; Look* L[KINDS_]; Row<Piece> has_; i32 fresh, seen; u32 layVer, ids, cut[WIN_U]; float at[4];
+  u32 pic[PICS], none, noneF, lay, mi[KINDS_], plane; Look* L[KINDS_]; Row<Piece> has_; struct Wet { u32 uid, id; }* wets; const squares::Slot* of; i32 nwet, fresh, seen, side; u32 layVer, ids, cut[FINE_U]; float at[4];
   static u32 how(int k) { return k == NRM ? MIPS | REPEAT : k == OUTER ? LINEAR : NEAREST; }
   // the plane: 300 km, cells of 200 m out to 1.2 km, then each a third longer than the last: none longer than about a third of its distance from the camera
   // (which stays within 1 km of its middle), so the water's rise with the depth, worked out at the corners, holds between them
@@ -34,7 +34,7 @@ struct Sea : Aloft {
   }
   void make() {
     none = texture(1, 1, R8); texels(none, 1, 1, azero<u8>(4), 1); noneF = texture(1, 1, R16F); texels(noneF, 1, 1, azero<u8>(4), 2); lay = texture(WIN_N, WIN_N, R8); texels(lay, WIN_N, WIN_N, azero<u8>(WIN_N * WIN_N), WIN_N * WIN_N);
-    made = true; fresh = 0; seen = -1; plane = draw(grid(), wear(PLANE)); at[3] = __builtin_nanf("");
+    made = true; fresh = 0; seen = -1; side = WIN_N; plane = draw(grid(), wear(PLANE)); at[3] = __builtin_nanf("");
   }
   // an instance of a kind, made for the first piece that needs it
   u32 wear(int k) {
@@ -63,16 +63,28 @@ struct Sea : Aloft {
     }
   }
   void let(u32 id) { for (int i = 0; i < has_.n; i++) if (has_.p[i].id == id) { drop(DRAW, has_.p[i].d); drop(MESH, has_.p[i].mesh); has_.cut(i); return; } }
+  // the water of the new ground's squares that are drawn (squares.h P_SEA): a piece a square. Its bed isn't known: as deep as the open sea's (water_low.mat), but 5 m at the least, enough for no surf
+  void squares_() {
+    namespace Q_ = squares; const Q_::Map& Q = MAP; const int m = Q.na * Q.nc; if (of != Q.s || nwet != m) { for (int k = 0; k < nwet; k++) let(wets[k].id); hfree(wets); wets = (Wet*)halloc(m * sizeof(Wet) + 8); memset((void*)wets, 0, m * sizeof(Wet)); of = Q.s; nwet = m; }
+    for (int k = 0; k < m; k++) {
+      const Q_::Slot& s = Q.s[k]; const Q_::Head* h = s.shown == 2 ? s.n : s.shown == 1 ? s.f : 0; const u32 uid = h && h->part[Q_::P_SEA] < h->part[Q_::P_SEA + 1] ? h->uid : 0; if (wets[k].uid == uid) continue; if (wets[k].id) let(wets[k].id); wets[k] = {uid, 0}; if (!uid) continue;
+      const int t0 = h->part[Q_::P_SEA] * 3, ni = h->part[Q_::P_SEA + 1] * 3 - t0; const u8* b = (const u8*)h; const Q_::V* v = (const Q_::V*)(b + h->pos); u32 *to = anew<u32>(h->nv), *I = anew<u32>(ni); memset(to, 0xff, h->nv * 4); float *P = anew<float>(ni * 3), *D = anew<float>(ni); int nv = 0;
+      for (int q = 0; q < ni; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[i] == ~0u) { to[i] = nv; float* p = P + nv * 3; p[0] = (float)(h->a * Q_::SIDE_M + v[i].x * .01); p[1] = (float)((v[i].y + h->y0) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[i].z * .01); D[nv++] = 1005; } I[q] = to[i]; }
+      const int w = narrow(I, ni, nv); wets[k].id = piece(DEEP, G_SQUARES, P, D, nv, I, ni, w);
+    }
+  }
   // groups: which are shown, a bit each; C: the layout's chunks (null: none, or it has gone: what is drawn of it stays)
   void frame(int groups, const Chunks* C) {
     const Stream* K = C ? C->s : 0; if (C) layout(*C);
     if (fresh) { for (int k = 0; k < PICS; k++) if (fresh >> k & 1) for (const u32 i : mi) if (i) bind(i, k); fresh = 0; }
-    if (groups != seen) { seen = groups; show(plane, groups >> G_PLANE & 1); for (int i = 0; i < has_.n; i++) show(has_.p[i].d, groups >> has_.p[i].group & 1); }
-    if (K && differ(K->bits, cut, WIN_U)) { memcpy(cut, K->bits, sizeof cut); u8* b = anew<u8>(WIN_N * WIN_N); for (int k = 0; k < WIN_N * WIN_N; k++) b[k] = cut[k >> 5] >> (k & 31) & 1 ? 255 : 0; texels(lay, WIN_N, WIN_N, b, WIN_N * WIN_N); } // (the chunks the layout draws: the sea is left out of them)
+    squares_(); if (groups != seen) { seen = groups; show(plane, groups >> G_PLANE & 1); for (int i = 0; i < has_.n; i++) show(has_.p[i].d, groups >> has_.p[i].group & 1); }
+    const bool sq = K && K->squared(); const u32* bits = !K ? 0 : sq ? K->fine : K->bits; const int n = sq ? FINE_N : WIN_N, nu = sq ? FINE_U : WIN_U;
+    if (K && n != side) { const u32 was = lay; side = n; lay = texture(n, n, R8); for (const u32 i : mi) if (i) tex(i, par::water_low::layCut, lay, NEAREST); drop(TEX, was); memset(cut, 0xa5, sizeof cut); }
+    if (K && differ(bits, cut, nu)) { memcpy(cut, bits, nu * 4); u8* b = anew<u8>(n * n); for (int k = 0; k < n * n; k++) b[k] = cut[k >> 5] >> (k & 31) & 1 ? 255 : 0; texels(lay, n, n, b, n * n); } // (the chunks the layout draws: the sea is left out of them)
     if (groups) {
       const WeatherNums& s_ = A->w->s; { float q[4] = {(float)s_.seaX, (float)s_.water, (float)s_.seaZ, (float)s_.seaScale}; if (differ(q, at, 4)) { memcpy(at, q, 16); const float s = q[3], m[16] = {s, 0, 0, 0, 0, 0, -s, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(plane, m); } } // (it stands in x, y and lies down by this)
       float o[OWN] = {}; put(o, st, 4); put(o + O_OUTER, st + S_OUTER, 3); put(o + O_FAR, st + S_FAR, 4); put(o + O_COL, &s_.lightDir.x, 3); put(o + 19, &s_.seaSun.x, 3); put(o + 22, &s_.seaZen.x, 3); put(o + 25, &s_.seaHor.x, 3); put(o + O_DEEP, st + S_DEEP, 9); o[O_WAT] = (float)s_.seaAmb; o[O_WAT + 1] = (float)s_.seaRough; put(o + O_WAT + 2, st + S_WAT, 2);
-      o[O_WIN + 2] = 1; if (K) { const double S = K->S; o[O_WIN] = (float)(K->wx * S); o[O_WIN + 1] = (float)(K->wz * S); o[O_WIN + 2] = (float)S; o[O_WIN + 3] = WIN_N; }
+      o[O_WIN + 2] = 1; if (K) { const double S = sq ? FINE_M : K->S; o[O_WIN] = (float)((sq ? K->fx : K->wx) * S); o[O_WIN + 1] = (float)((sq ? K->fz : K->wz) * S); o[O_WIN + 2] = (float)S; o[O_WIN + 3] = (float)n; }
       for (int k = 0; k < KINDS_; k++) if (mi[k]) { memcpy(L[k]->own, o, sizeof o); if (k == POND) { put(L[k]->own + O_DEEP, st + S_POND, 9); put(L[k]->own + O_WAT + 2, st + S_POND + 9, 1); } send(L[k]); }
     }
   }
@@ -108,7 +120,7 @@ struct Falls : Aloft {
 
 // ---- what the page calls. Pieces of the sea: between seaBegin and seaFrame, their numbers in the arena (aalloc)
 EX(seaNew) Sea* seaNew(Air* A) { return aloft<Sea>(A); }
-EX(seaFree) void seaFree(Sea* s) { hfree(s->has_.p); s->has_.p = 0; }
+EX(seaFree) void seaFree(Sea* s) { hfree(s->has_.p); s->has_.p = 0; hfree(s->wets); s->wets = 0; s->nwet = 0; }
 EX(seaPic) void seaPic(Sea* s, int k, u32 tex) { s->pic[k] = tex; s->fresh |= 1 << k; }
 EX(seaBegin) void seaBegin(Sea* s) { s->begin(); if (!s->made) s->make(); }
 EX(seaPiece) u32 seaPiece(Sea* s, int kind, int group, const float* P, const float* deep, int nv, u32* I, int ni) { const int w = narrow(I, ni, nv); return s->piece(kind, group, P, deep, nv, I, ni, w); }

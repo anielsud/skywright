@@ -36,6 +36,11 @@ export async function gunzip(z) {
   const n = u.length, size = n < 18 ? 0 : new DataView(u.buffer, u.byteOffset + n - 4, 4).getUint32(0, true), out = size && size < n * 1040 && !table(u) ? new Uint8Array(size) : null;
   return out && into(u, out) ? out : new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
+// the same at once, for what can't wait; a broken file throws
+export function gunzipNow(z) {
+  const n = z.length, size = n < 18 || z[0] !== 31 || z[1] !== 139 ? 0 : new DataView(z.buffer, z.byteOffset + n - 4, 4).getUint32(0, true), out = size && size < n * 1040 ? new Uint8Array(size) : null;
+  if (!out || !into(z, out)) throw new Error('not a whole packed file'); return out;
+}
 // a fetched .gz's contents (an ArrayBuffer)
 export async function gunzipped(r) { if (!r.ok) throw new Error(`${r.url} ${r.status}`); return (await gunzip(await r.arrayBuffer())).buffer; }
 // a record file (a 4 letter tag, uint32 header length, JSON header, then 16-bit words): { hdr, n: its words, u, s: them unsigned

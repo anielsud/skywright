@@ -1,5 +1,5 @@
 // Retaining walls (#294, src/layout/walls.js), checked on the committed layout's chunks where they stand (Lauterbrunnen's
-// worst bank-cap step and a switchback on the valley wall; New York's expressway in a trench): every step the ground
+// worst bank-cap step and a switchback on the valley wall; New Jersey's highways in New York's city): every step the ground
 // takes at a bank's cap (or, in a city, at a road's edge) over STEP_MAX is inside a wall; no wall stands on a way's paved
 // surface (another carriageway: the wall is cut there); a wall's top is the higher surface's, up to its parapet over it.
 // Each check is also run on walls broken on purpose (none; one moved onto the road; one raised), which it must catch.
@@ -13,7 +13,7 @@ import { wallsOf, wallFree, stepAt, SEG_N, PARAPET, WALL_STEP, WALL_T, WALL_MIN_
 import { hiGrid } from './layoutcheck.js';
 
 export const nodeSuite = { files: ['src/layout/walls.js', 'src/layout/rules.js', 'src/layout/format.js', 'tools/test/wallcheck.js', 'assets/real/nyc/layout/index.json', 'assets/real/lauterbrunnen/layout/index.json'] };
-const CASES = { lauterbrunnen: ['-11,9', '-3,-5'], nyc: ['-15,-10'] }; /* (Lauterbrunnen: the worst cap step, (-5147, 4767), and the switchbacks beside it; New York: the expressway's trench, (-7015, -4515)) */
+const CASES = { lauterbrunnen: ['-11,9', '-3,-5'], nyc: ['-23,19', '-25,-9'] }; /* (Lauterbrunnen: the worst cap step, (-5147, 4767), and the switchbacks beside it; New York: two of New Jersey's highways, the old roads left in the city) */
 export function cases() { return Object.keys(CASES).map((place) => ({ id: `${place} retaining walls`, place, cost: 1 })); }
 const STEP_MAX = 0.35, PROBE = 0.1, TOP_TOL = 0.2;
 

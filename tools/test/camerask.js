@@ -9,7 +9,7 @@ import { rng } from './bench.js';
 
 export const nodeSuite = { files: ['kern/cameras.h', 'kern/game.cpp', 'src/cameras.js', 'src/peopleK.js', 'src/flightK.js', 'src/stations.js', 'tools/test/ref/cameras.js', 'tools/test/camerask.js'] };
 const KINDS = ['Kestrel', 'Rocket', 'Dirt Bike', 'Dune Buggy', 'Jumbo', 'Dragonfly', 'Speedboat'], WAYS = ['chase', 'cockpit', 'orbit', 'tower', 'flyby'], dom = { addEventListener() {} };
-export const cases = () => [...KINDS.map((id) => ({ id, world: 'islands', cost: 1 })), { id: 'on foot', foot: true, world: 'islands', cost: 1 }, { id: 'shaken', shake: true, world: 'islands', cost: 1 }];
+export const cases = () => [...KINDS.map((id) => ({ id, world: 'islands', cost: 1 })), { id: 'on foot', foot: true, world: 'islands', cost: 1 }, { id: 'shaken', shake: true, world: 'islands', cost: 1 }, { id: 'under a deck', deck: true, world: 'islands', cost: 1 }];
 const pair = (R) => [Old, CameraRig].map((C) => { const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 6e4); return new C(cam, dom); });
 const both = (rigs, f) => rigs.forEach(f);
 // how far one camera is from the other
@@ -23,6 +23,15 @@ export async function runCase(c, { presets }) {
   if (c.shake) { // (its jitter is chance's: how big, how it dies down, and that it does)
     const ac = new Aircraft(structuredClone(presets[0]), REALISM.pilot), [, b] = pair(); ac.spawn(env, new THREE.Vector3(0, 0, 0), 0, { air: true, alt: 900, speed: 60 }); b.set('orbit', ac); b.update(1 / 60, ac, world); const at = b.cam.position.clone(); b.shake(1.5); b.shake(1.5); let far = 0, late = 0;
     for (let i = 0; i < 240; i++) { b.update(1 / 60, ac, world); const d = b.cam.position.distanceTo(at); if (i < 5) far = Math.max(far, d); if (i > 200) late = Math.max(late, d); } add('shaken by at most two, then still', far > 0.03 && far < 0.27 && late < 1e-4 ? '' : `${far} m, then ${late} m`); ac.end(); return out;
+  }
+  if (c.deck) { // a car and, 6.5 m over its ground, a deck of the new roads' (kern/parts.h) 32 m wide and 60 long: driven in under it, along and out
+    const { WorldK } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js'), { openParts } = await import('../../src/squareWork.js'), { LIBRARY, NAMES, square } = await import('./parts.js'), E = WorldK.of(world).E;
+    const ac = new Aircraft(structuredClone(presets.find((p) => p.name === 'Dune Buggy')), REALISM.pilot), run = (deck, way) => {
+      const [, b] = pair(); ac.spawn(env, new THREE.Vector3(0, 0, 0), 0, {}); const y = ac.x.y, x0 = ac.x.x, z0 = ac.x.z, a = Math.floor(x0 / 400), q = Math.floor((z0 - 80) / 400);
+      if (deck) { const p = putIn(E, new Uint8Array(9).fill(7)); E.squareIndex(a - 1, q - 1, 3, 3, p); E.hfree(p); const T = (s) => putIn(E, new TextEncoder().encode(s + '\0')), B = LIBRARY(); E.partLibrary(putIn(E, B), B.length, T(NAMES.map((s) => s + '\n').join('')), T('gone\n')); E.partPut(putIn(E, openParts(square(a, q, [{ p: 'deck', x: x0 - a * 400, y: y + 6.5, z: z0 - 110 - q * 400, s: [4, 1, 6] }]), a, q, NAMES.length))); }
+      b.lastDrag = -1e9; b.look.pitch = 0.35; b.set(way, ac); const Y = [], P = []; let inside = 0, step = 0; for (let i = 0; i < 700; i++) { ac.x.set(x0, y, z0 - i * 0.25); ac.v.set(0, 0, -15); b.lastDrag = performance.now(); b.update(1 / 60, ac, world); const c = b.cam.position, over = c.z > z0 - 110 && c.z < z0 - 50; if (over && c.y > y + 6.5 && c.y < y + 7) inside++; const under = ac.x.z > z0 - 109 && ac.x.z < z0 - 51; if (under && over && c.y > y + 6.5) step++; Y.push(c.y - y); P.push(c.distanceTo(ac.x)); }
+      b.free(); E.squareForget(); return { inside, step, most: Math.max(...Y), end: Y.at(-1), near: Math.min(...P) }; };
+    for (const way of ['chase', 'orbit']) { const was = run(false, way), now = run(true, way); add(`${way}: would go through it, and does not`, was.step > 20 && !now.inside && !now.step && now.near > 2 && Math.abs(now.end - was.end) < 0.3 ? '' : JSON.stringify([was, now])); } ac.end(); return out;
   }
   if (c.foot) {
     const ac = new Aircraft(structuredClone(presets[0]), REALISM.pilot), T = [], W = world.wallBoxes(0, 0, 9e3, []); ac.spawn(env, new THREE.Vector3(0, 0, 0), 0.4); let bad = '', near = 0;

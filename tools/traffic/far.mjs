@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+/* The street traffic's farthest level of detail, for the new roads' cars (kern/driving.h: thousands of them, most a few pixels long): each of vehicles.glb's
+   bodies again in about 120 triangles instead of its lod2's 450, thinned until the full model's surface lies within 20 cm of it (19 of 20 points; the long ones as near as
+   they come), which is under half a pixel where it is drawn (src/vehicles.js NEW).
+     node --import ./tools/test/node/setup.mjs tools/traffic/far.mjs      writes assets/traffic/far.bin.gz; again whenever vehicles.glb is built (tools/traffic/build.mjs)
+   'SKV1', uint32 header length, JSON { of: vehicles.glb's hash, ids: [[id, vertices, corners], ...] } padded to 4 bytes, then a body after another:
+   int16 x y z (mm), int8 normals x y z 0, uint16 u v (1/65535), uint16 corners, padded to 4 bytes */
+import { readFileSync, writeFileSync } from 'node:fs'; import { gzipSync } from 'node:zlib'; import { createHash } from 'node:crypto'; import * as THREE from 'three';
+import { GLTFLoader } from '../../vendor/addons/GLTFLoader.js'; import { MeshoptDecoder } from '../../vendor/addons/meshopt_decoder.module.js'; import { MeshoptSimplifier as S } from '../../vendor/addons/meshopt_simplifier.module.js';
+import { floatsOf } from '../../src/threeFast.js';
+await S.ready; S.useExperimentalFeatures = true; const at = new URL('../../assets/traffic/', import.meta.url), b = readFileSync(new URL('vehicles.glb', at)), g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), ''), geo = new Map(); g.scene.updateMatrixWorld(true);
+g.scene.traverse((o) => { if (!o.isMesh) return; const [id, part] = o.name.split('_'), q = new THREE.BufferGeometry(), A = o.geometry.attributes, n = A.position.count; for (const [k, s] of [['position', 3], ['normal', 3], ['uv', 2]]) q.setAttribute(k, new THREE.BufferAttribute(floatsOf(A[k], s, n), s)); q.setIndex(new THREE.BufferAttribute(Uint32Array.from(o.geometry.index.array), 1)); q.applyMatrix4(o.matrixWorld); if (!geo.has(id)) geo.set(id, {}); geo.get(id)[part] = q; });
+// how far points of A's surface lie from B's: [on average, 19 of 20 within]
+const tris = (G) => { const P = G.attributes.position.array, I = G.index.array, out = [], v = (i) => new THREE.Vector3().fromArray(P, i * 3); for (let k = 0; k < I.length; k += 3) { const t = new THREE.Triangle(v(I[k]), v(I[k + 1]), v(I[k + 2])); if (t.getArea() > 1e-7) out.push(t); } return out; };
+function apart(A, B, n = 300) {
+  const run = []; let sum = 0, seed = 1; for (const t of A) run.push((sum += t.getArea())); const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647, q = new THREE.Vector3(), c = new THREE.Vector3(), D = [];
+  for (let k = 0; k < n; k++) { const x = r() * sum, t = A[run.findIndex((a) => a >= x)]; let u = r(), w = r(); if (u + w > 1) { u = 1 - u; w = 1 - w; } q.copy(t.a).multiplyScalar(1 - u - w).addScaledVector(t.b, u).addScaledVector(t.c, w); let d = Infinity; for (const s of B) { s.closestPointToPoint(q, c); const e = c.distanceToSquared(q); if (e < d) d = e; } D.push(Math.sqrt(d)); }
+  D.sort((x, y) => x - y); return [D.reduce((x, y) => x + y) / n, D[Math.floor(n * 0.95)]];
+}
+function thin(G, n, wuv) { const P = G.attributes.position.array, N = G.attributes.normal.array, U = G.attributes.uv.array, c = P.length / 3, A = new Float32Array(c * 5); for (let i = 0; i < c; i++) A.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], U[i * 2], U[i * 2 + 1]], i * 5); const [I] = S.simplifyWithAttributes(new Uint32Array(G.index.array), P, 3, A, 5, [0.1, 0.1, 0.1, wuv, wuv], null, n * 3, 10, ['Permissive', 'Prune', 'ErrorAbsolute']); const o = new THREE.BufferGeometry(); for (const k in G.attributes) o.setAttribute(k, G.attributes[k]); o.setIndex(new THREE.BufferAttribute(I, 1)); return o; }
+const ids = [], parts = []; let all = 0, was = 0; const pad = (u) => { const o = new Uint8Array((u.byteLength + 3) & ~3); o.set(new Uint8Array(u.buffer, u.byteOffset, u.byteLength)); return o; };
+for (const [id, G] of geo) {
+  const full = tris(G.lod0), base = apart(full, tris(G.lod2)), n2 = G.lod2.index.count / 3; let best = null;
+  for (const far of [Math.max(0.2, base[1] * 1.3), base[1] * 1.8, Infinity]) { if (best) break; for (const src of ['lod2', 'lod1']) for (const w of [0.1, 0.3, 1]) for (let n = 90; n <= 260; n += 10) { const q = thin(G[src], n, w), k = q.index.count / 3; if (!k || (best && (far < Infinity ? k >= best.k : apart(full, tris(q))[1] >= best.e[1]))) continue; const e = apart(full, tris(q)); if (e[1] <= far && (far === Infinity || e[0] <= Math.max(0.065, base[0] * 2))) best = { k, e, q }; } }
+  const I = best.q.index.array, use = new Map(), A = best.q.attributes, X = new Uint16Array(I.length); for (let i = 0; i < I.length; i++) { if (!use.has(I[i])) use.set(I[i], use.size); X[i] = use.get(I[i]); } const nv = use.size, P = new Int16Array(nv * 3), N = new Int8Array(nv * 4), U = new Uint16Array(nv * 2);
+  for (const [i, j] of use) { for (let k = 0; k < 3; k++) { P[j * 3 + k] = Math.round(A.position.array[i * 3 + k] * 1000); N[j * 4 + k] = Math.round(A.normal.array[i * 3 + k] * 127); } for (let k = 0; k < 2; k++) { const u = A.uv.array[i * 2 + k]; if (u < 0 || u > 1) throw new Error(`${id}: outside its picture`); U[j * 2 + k] = Math.round(u * 65535); } }
+  ids.push([id, nv, I.length]); parts.push(pad(P), pad(N), pad(U), pad(X)); all += best.k; was += n2; console.log(`${id.padEnd(10)} ${String(n2).padStart(4)} -> ${String(best.k).padStart(3)} triangles, ${(best.e[1] * 100).toFixed(0)} cm (lod2 ${(base[1] * 100).toFixed(0)})`);
+}
+const head = pad(new TextEncoder().encode(JSON.stringify({ of: createHash('sha256').update(b).digest('hex').slice(0, 12), ids }).padEnd(4)));
+for (let i = head.length - 1; !head[i]; i--) head[i] = 32; const out = Buffer.concat([Buffer.from('SKV1'), Buffer.from(Uint32Array.of(head.length).buffer), head, ...parts]), z = gzipSync(out, { level: 9 }); writeFileSync(new URL('far.bin.gz', at), z); console.log(`${was} -> ${all} triangles; ${z.length} bytes`);

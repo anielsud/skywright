@@ -74,7 +74,8 @@ export class CrowdK {
   constructor(K, o) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = E.crNew(put(E, Float64Array.from([o.looks, o.hot, o.ped, ...o.cloth].flat(2))), put(E, Int32Array.of(o.hot.length, o.ped.length, ...o.cloth.map((c) => c.length), o.walkable, o.footway))) >>> 0; this.fp = E.crFurn(this.p) >>> 0; }
   add(L) { return this.E.crAdd(this.p, L.x0, L.z0, L.size); }
   drop(k) { this.E.crDrop(this.p, k); }
-  wanted(c) { return this.E.crWanted(this.p, c.x, c.y, c.z); }
+  roads(all = false) { this.E.crRoads(this.p, all ? 1 : 0); this.seen = this.E.waysSeen(); }
+  wanted(c) { if (this.seen !== undefined && this.E.waysSeen() !== this.seen) this.roads(); return this.E.crWanted(this.p, c.x, c.y, c.z); }
   // a chunk's streets and plazas in: its people are worked out from them a street at a time (work)
   feed(k, L, seed) {
     const E = this.E, R = L.net.runs, J = L.net.junctions, A = L.areas.filter((a) => a.surf === 1 && a.ring.length >= 3), np = R.reduce((s, r) => s + r.pts.length / 2, 0), nq = A.reduce((s, a) => s + a.ring.length, 0), d = new Float64Array(R.length * 5 + np * 3 + J.length * 3 + nq * 2 + A.length + 1); let at = 0, o = R.length * 5;

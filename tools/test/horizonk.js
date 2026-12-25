@@ -4,8 +4,8 @@
 // mesh's vertices, colours and indices, and its range. And, a mesh a few frames on its way there: nothing taken away before what replaces it is in.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const NYC = fileURLToPath(new URL('../../assets/real/nyc/farcity.bin.gz', import.meta.url));
-export const nodeSuite = { files: ['kern/horizon.h', 'kern/cityDraw.h', 'kern/pen.h', 'kern/game.cpp', 'src/farCity.js', 'src/cityDraw.js', 'tools/test/ref/farcity.js', 'tools/test/tapecore.js', 'tools/test/horizonk.js', 'assets/real/nyc/farcity.bin.gz'], headless: true };
+import { FAR as NYC } from './farfile.js';
+export const nodeSuite = { files: ['kern/horizon.h', 'kern/cityDraw.h', 'kern/pen.h', 'kern/game.cpp', 'src/farCity.js', 'src/cityDraw.js', 'tools/test/ref/farcity.js', 'tools/test/tapecore.js', 'tools/test/horizonk.js', 'tools/test/farfile.js', 'assets/real/nyc/farcity.bin.gz'], headless: true };
 export const cases = () => [{ id: 'low', cost: 4 }, { id: 'ultra', cost: 4 }, { id: 'late', cost: 2 }];
 // the render core of the JavaScript: what it was asked to draw
 class OldCore { constructor() { this.draws = new Set(); } geoRef(n, a, index, m, box) { return { n, a, index, m, box }; } draw(geo, kind, s, n) { const d = { isCoreDraw: true, geo, visible: false, drawRange: { start: s, count: n }, setDrawRange(a, b) { d.drawRange = { start: a, count: b }; } }; this.draws.add(d); return d; } drop(geo, L) { for (const d of L) this.draws.delete(d); } }

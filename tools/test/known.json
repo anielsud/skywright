@@ -19,7 +19,6 @@
   "lauterbrunnen: they are graded with the network: joined, few steps": "#294 (step spots off the local grade: 0.56/km on the baked layout since #346, limit 0.4; passes with ?layout=0)"
  },
  "setbacks": {
-  "nyc: no building footprint on a road": "#638 (NYC's measured roads, step 6 accepted as is: 1 footprint 0.12 m into a main road at (-7504, 6593))",
   "nyc: no collision box on a road": "#638 (NYC's measured roads, step 6 accepted as is: 3 boxes 0.12 m into a main road at (-7504, 6600))"
  }
 }

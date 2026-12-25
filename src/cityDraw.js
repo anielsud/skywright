@@ -99,7 +99,9 @@ export class CityK extends Lasting {
   vis(i, v) { if (this.live && i >= 0) this.E.twVis(this.near, i, v ? 1 : 0); }
   // the tall groups: its own drawable's row and three levels, its cells' far lists' place in its mesh (cb, cn), then its cells (near row, far row); f: its number in the far city, -1 none
   group(x, z, lv, row, cb = 0, cn = 0) { return this.E.ctGroup(this.p, x, z, lv[0], lv[1], lv[2], row, cb, cn); }
-  cell(g, near, far) { this.E.twCell(this.near, g, near, far); }
+  // (key: the cell's, if its near list lacks ground floors that a low tile has: foot(), that tile's drawable, how many of its indices they are, plain and composed)
+  cell(g, near, far, key = -1) { this.E.twCell(this.near, g, near, far, key); }
+  foot(d, key, pb, cb) { this.E.twFoot(this.near, d.i, key, pb, cb); }
   levels(g, lv) { this.E.twLevels(this.near, g, lv[0], lv[1], lv[2]); }
   far(g, f) { this.E.hzOf(this.p, g, f); }
   // the low tiles

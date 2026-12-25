@@ -136,6 +136,8 @@ vertex {
     float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 #if LEAN_ENV
 #include "include/lean_env.glsl"
+#else
+#include "include/lean_fill.glsl"
 #endif
 
     void materialVertex(inout MaterialVertexInputs material) {
@@ -200,7 +202,7 @@ vertex {
         vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(n), G_LOOK.x);
 #endif
 #else
-        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, leanFillLow(n)) * RECIPROCAL_PI;
 #endif
         E *= shade;
 #if LEAN_DETAIL

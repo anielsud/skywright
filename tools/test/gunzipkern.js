@@ -8,9 +8,10 @@ import { decodeRoadnet, plazas } from '../../src/roadnet.js';
 import { WASM } from '../../vendor/kern/inflate.js';
 import { instance } from '../../src/kernMod.js';
 import { cityCuts, farCuts, pack, roadCuts } from '../bake/pieces.mjs';
+import { FAR } from './farfile.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), nyc = (f) => readFileSync(`${REPO}assets/real/nyc/${f}`);
-export const nodeSuite = { files: ['src/gunzip.js', 'src/kernMod.js', 'kern/inflate.cpp', 'vendor/kern/inflate.js', 'tools/bake/pieces.mjs', 'tools/test/gunzipkern.js', 'assets/real/nyc/city.bin.gz', 'assets/real/nyc/farcity.bin.gz'], headless: true };
+export const nodeSuite = { files: ['src/gunzip.js', 'src/kernMod.js', 'kern/inflate.cpp', 'vendor/kern/inflate.js', 'tools/bake/pieces.mjs', 'tools/test/gunzipkern.js', 'assets/real/nyc/city.bin.gz', 'tools/test/farfile.js', 'assets/real/nyc/farcity.bin.gz'], headless: true };
 export function cases() { return [{ id: 'gunzip', gz: true, cost: 1 }, { id: 'New York in pieces', cost: 3 }]; }
 
 const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.length), Buffer.from(b.buffer, b.byteOffset, b.length)) === 0;
@@ -39,7 +40,7 @@ export async function runCase(c) {
     ok('roads.bin.gz: in pieces, cut where the game reads', P && String(Array.from(P.at)) === String([0, ...roadCuts(raw), raw.length]), P ? `${P.n} pieces` : 'packed whole');
     ok('roads.bin.gz: its plazas, the ways not opened', P && JSON.stringify(plazas(B)) === JSON.stringify(plazas(A)) && P.in.join('') === '101', P?.in.join('')); B?.all(); ok('roads.bin.gz: every byte', P && same(P.out, raw)); }
   for (const [f, tag, cut] of [['city.bin.gz', 'SKC1', cityCuts], ['farcity.bin.gz', 'SKF1', farCuts]]) {
-    const z = nyc(f), raw = gunzipSync(z), hl = raw.readUInt32LE(4), all = new Uint16Array(raw.buffer.slice(raw.byteOffset + 8 + hl, raw.byteOffset + raw.length)), W = await openWords(z, tag), P = Pieces.of(z);
+    const z = f[0] === 'f' ? readFileSync(FAR) : nyc(f), raw = gunzipSync(z), hl = raw.readUInt32LE(4), all = new Uint16Array(raw.buffer.slice(raw.byteOffset + 8 + hl, raw.byteOffset + raw.length)), W = await openWords(z, tag), P = Pieces.of(z);
     ok(`${f}: in pieces, cut where the game reads`, P && String(Array.from(P.at)) === String([...new Set([0, ...cut(raw), raw.length])].sort((a, b) => a - b)), P ? `${P.n} pieces` : 'packed whole: run node --import ./tools/test/node/setup.mjs tools/bake/pieces.mjs nyc');
     const t = W.hdr.tiles[W.hdr.tiles.length >> 1], next = W.hdr.tiles.map((q) => q[2]).filter((o) => o > t[2]).sort((a, b) => a - b)[0] ?? W.n;
     W.need(t[2], next); ok(`${f}: a tile's words, and no others`, same(W.u.subarray(t[2], next), all.subarray(t[2], next)) && W.u.subarray(0, t[2]).every((v) => !v), `${next - t[2]} words`);

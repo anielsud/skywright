@@ -12,7 +12,7 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.water';
-const PIC = { fine: 0, nrm: 1, outer: 2, mask: 3 }, KIND = { shore: 1, deep: 2, pond: 3 }, GROUP = { plane: 0, shore: 1, layout: 2, cliffs: 3, lakes: 4 }; // (kern/waters.h Sea)
+const PIC = { fine: 0, nrm: 1, outer: 2, mask: 3 }, KIND = { shore: 1, deep: 2, pond: 3 }, GROUP = { plane: 0, shore: 1, layout: 2, cliffs: 3, lakes: 4, squares: 5 }; // (kern/waters.h Sea)
 
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.water, bits: BITS.world,
@@ -27,7 +27,7 @@ registerLayer({
   update(ctx, frame) {
     const S = ctx.water, { W, U, K } = S, E = K.E, L = W.layout; Aloft.air(ctx, frame);
     picture(ctx, S, 'outer', U.outerTex.value, 'r16f'); picture(ctx, S, 'mask', U.farMask.value, 'r8'); numbers(K.st, U, W.towns?.lakes?.pond, S.pics); E.seaBegin(K.p); pieces(S);
-    const b = (o, k) => (o && o.visible && !o.high ? 1 << k : 0), on = ctx.on && shown(W.group) ? b(W.water, GROUP.plane) | b(W.shoreWater, GROUP.shore) | b(L?.group, GROUP.layout) | b(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) : 0;
+    const b = (o, k) => (o && o.visible && !o.high ? 1 << k : 0), on = ctx.on && shown(W.group) ? b(W.water, GROUP.plane) | b(W.shoreWater, GROUP.shore) | b(L?.group, GROUP.layout) | b(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
     E.seaFrame(K.p, on, L?.ck?.p || 0); K.pen.send();
   },
   dispose(ctx) { const K = ctx.water?.K; if (K) { K.E.seaFree(K.p); K.free(); } },
