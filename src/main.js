@@ -1327,6 +1327,8 @@ function played(f, L) {
     case 'bump': bbox.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
     case 'pens': { const k = f.world.stunts?.where?.(ac)?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1; break; } // (which feature it was pushed out of, for flight_end)
     case 'height': passed(f, a[0]); break;
+    case 'fixed': repaired(f); break;
+    case 'knocked': bbox.log('foot', 'knocked over by a car'); break;
     case 'reentry': hud.toast('Re-entry! The air is squeezed so hard it glows', 'bad'); break;
   }
   for (const m of (f.world.stunts || f.world.waterParks)?.K.said(L, ac) || []) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); } // (boost pads, big air, loops, the water park's ramps)
@@ -1351,14 +1353,6 @@ function addDebris(f, d, mine = true) { f.debris.push(d); f.scene.add(d.group); 
 // ---------- on foot (#620): getting out of the vehicle, walking about, getting back in (walker.js) ----------
 // stopped (on the ground, or a boat), in one piece enough to have a seat
 function canGetOut(ac) { return !ac.dead && ac.v.length() < 1.5 && (ac.onGround || ac.isBoat); }
-// where to get out, while stopped: looked for four times a second (exitSpot walks out round the vehicle), so the GET
-// OUT button only shows when there's somewhere to step
-function outSpot(f, dt) {
-  if (!canGetOut(f.ac)) { f.spot = null; f.spotT = 0; return null; }
-  if ((f.spotT = (f.spotT || 0) - dt) <= 0) { f.spotT = 0.25; f.spot = exitSpot(f.ac, f.env, f.world); }
-  if (f.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
-  return f.spot;
-}
 let footHinted = false, repairHinted = false;
 const touchOn = () => document.body.classList.contains('touch-on');
 // A quick fade to black and back: what happens under it (building the walker's figure, the first time) doesn't show
@@ -1377,75 +1371,34 @@ function getOut(f) {
     if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? R.outfit : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
     const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
     f.pilot = pilot; if (pilot) ac.built.aboard.hide(pilot, true);
-    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot(); f.stepPh = w.phase;
+    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot();
     controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
     bbox.log('foot', 'out'); analytics.capture('on_foot', { ...f.track, act: 'out', kind: f.kind });
   });
 }
 function getIn(f) {
-  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || f.repairT > 0 || ac.dead) return;
+  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || w.fixing > 0 || ac.dead) return;
   if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
   blink(f, () => {
     f.onFoot = false; w.root.visible = false; if (f.pilot) ac.built.aboard.hide(f.pilot, false);
     controls.setVehicle(...f.ctlKind); document.body.classList.remove('onfoot');
     rig.set(f.camWas || 'chase', ac); rig.fresh();
-    bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });
+    bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(w.walked) });
   });
 }
 // Repair (on foot): walk up to the vehicle while it's damaged and face it; REPAIR (R) and a moment's work with sparks
 // and a ratchet puts it right (Aircraft.repair: the broken-off parts back on, dents and scorch gone)
-const REPAIR_S = 1.6;
-function canRepair(f) {
-  const ac = f.ac, w = f.walker; if (!f.onFoot || !w || w.down || f.blink || f.repairT > 0 || !ac.damaged) return false;
-  if (reach(ac, w.x) > WALK.reach) return false;
-  const dx = ac.x.x - w.x.x, dz = ac.x.z - w.x.z, d = Math.hypot(dx, dz);
-  return d < 0.5 || (-Math.sin(w.heading) * dx - Math.cos(w.heading) * dz) / d > 0.3; // (facing it: within ~70 degrees of its middle)
-}
+const canRepair = (f) => f.onFoot && !f.blink && !f.walker.down && !(f.walker.fixing > 0) && f.round.mends; // (kern/afoot.h offers, as the last frame left it)
 function startRepair(f) {
   if (!canRepair(f)) { if (f.onFoot && f.ac.damaged) hud.toast('Walk up to it and face it to repair'); else if (f.onFoot) hud.toast('Nothing to fix!'); return; }
-  f.repairT = REPAIR_S; f.repairTick = 0; audio.play('rotate');
-  bbox.log('foot', 'repair');
+  f.walker.fix(); audio.play('rotate'); bbox.log('foot', 'repair');
 }
-function stepRepair(f, dt) {
-  const w = f.walker, ac = f.ac;
-  if (ac.dead || !f.onFoot) { f.repairT = 0; return; }
-  f.repairT -= dt; f.repairTick -= dt;
-  const fx = -Math.sin(w.heading), fz = -Math.cos(w.heading);
-  if (f.repairTick <= 0) { f.repairTick = 0.28; f.effects.sparks(_v.set(w.x.x + fx * 0.7, w.x.y + 0.9, w.x.z + fz * 0.7), ac.v, 6); audio.play(Math.random() < 0.5 ? 'rotate' : 'move'); }
-  if (f.repairT > 0) return;
-  f.repairT = 0;
-  const back = ac.repair();
+function repaired(f) {
+  const ac = f.ac, back = ac.repair();
   for (let k = f.debris.length; k-- > 0;) if (!f.debris[k].parts.size) { f.debris[k].drop(); f.debris.splice(k, 1); f.play.drop(k); } // (debris whose every part went back on)
   ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
   analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
-}
-// a frame on foot: the stick turned from the camera's heading into the world, the walker stepped, footsteps
-function stepWalker(f, c, dt) {
-  if (f.repairT > 0) { c = {}; f.jump = false; } // (busy repairing: standing still)
-  const w = f.walker, yaw = rig.walkYawNow(), fx = -Math.sin(yaw), fz = -Math.cos(yaw); // (the camera looks along -z at heading 0)
-  const x0 = w.x.x, z0 = w.x.z, sx = c.walkX || 0, sy = c.walkY || 0; rig.walkSide = Math.hypot(sx, sy) > 0.05 ? Math.abs(sx) / Math.hypot(sx, sy) : 0;
-  w.step(dt, { mx: fx * (c.walkY || 0) - fz * (c.walkX || 0), mz: fz * (c.walkY || 0) + fx * (c.walkX || 0), run: !!c.run, jump: !!f.jump }, f.env, f.world);
-  f.jump = false; f.walked = (f.walked || 0) + Math.hypot(w.x.x - x0, w.x.z - z0);
-  // a footstep each time a foot is planted (the gait's phase passing 0 and 0.5), and on landing
-  const ph = w.phase, was = f.stepPh ?? ph; f.stepPh = ph;
-  const crossed = w.onGround && w.speed > 0.4 && ((was < 0.5 && ph >= 0.5) || ph < was);
-  if (crossed || (w.onGround && f.wasAir)) { const p = w.x.clone(); p.soft = /grass|sand|snow|dirt/.test(w.ground?.type || ''); audio.play('step', f.wasAir ? 1.4 : 0.5 + w.speed / 6, p); }
-  f.wasAir = !w.onGround && w.air > 0.3;
-}
-
-// on foot, a part of the frame: the walker and who they run into; and whoever the vehicle does
-function stepPeople(f, c, dt) {
-  const { ac, world } = f; if (f.onFoot) stepWalker(f, c, dt); if (f.repairT > 0) stepRepair(f, dt);
-  if (world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env })) { // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
-    audio.play('impact', f.onFoot ? 0.15 : 0.3, (f.onFoot ? f.walker.x : ac.x).clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99);
-  }
-}
-// the traffic cars met on foot (#625: you're knocked over by one: vehicles.js; in the vehicle: kern/play.h)
-function meetTraffic(f, dt) {
-  if (!f.onFoot) return; const T = f.traffic.vehicles.contacts(dt, { ac: f.ac, walker: f.walker, env: f.env });
-  if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), f.ac.x.clone()); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
-  if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
 }
 function stepFlight(dtReal) {
   const f = F; if (!f || f.paused) return;
@@ -1453,9 +1406,8 @@ function stepFlight(dtReal) {
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
   const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
-  ac.happened(L); const [dt, h, parts] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion; moved on in parts of h)
-  for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); meetTraffic(f, h); }
-  played(f, [...L, ...M]); // (M: from meeting the traffic)
+  ac.happened(L); const [dt] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion)
+  played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
   handleEvents(f);
   net.update(dtReal, f, flightCam, settings.units);
@@ -1480,7 +1432,7 @@ function stepFlight(dtReal) {
   // camera
   let focus = null;
   if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, ac.dead ? null : ac); focus = null; }
+  if (f.onFoot) focus = null;
   // the camera and all that goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over (kern/round.h see; dt: the game time the vehicle just moved, which the chase camera follows over)
   const H = f.round.see(dtReal, dt, { focus, foot: f.onFoot, over: f.shownEnd || f.mission?.done === true, rush: !f.onFoot && ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'),
     shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } }); // (rate: the cockpit's screens are drawn less often when frames are tight)
@@ -1488,7 +1440,8 @@ function stepFlight(dtReal) {
   else {
     ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
-  controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && !f.walker.down && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
+  controls.setExit(f.blink ? null : f.onFoot ? (f.round.near ? 'in' : null) : f.round.spot ? 'out' : null);
+  if (!f.onFoot && f.round.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
   { const can = canRepair(f); controls.setRepair(can); // (REPAIR: on foot, facing the damaged vehicle; the first time, a hint)
     if (can && !repairHinted) { repairHinted = true; ui.hint(touchOn() ? 'Your vehicle is damaged: tap REPAIR to fix it!' : 'Your vehicle is damaged: press R to fix it!', 4500); } }
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }

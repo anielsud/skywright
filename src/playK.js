@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { WorldK, ASK } from './worldK.js';
 import { frame, lent, happenings, handsOf } from './flightK.js';
 
-const F = (...a) => Float64Array.from(a.flat(2)), SOUNDS = ['splash', 'impact', 'chirp', 'crack', 'glass', 'bird', 'explosion']; // (S_*)
+const F = (...a) => Float64Array.from(a.flat(2)), SOUNDS = ['splash', 'impact', 'chirp', 'crack', 'glass', 'bird', 'explosion', 'rotate', 'move', 'step']; // (S_*)
 export const SURFS = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow'], GEARS = ['wheel', 'skid', 'float']; const OVER = ['', 'pieces', 'crashed', 'landing', 'under'];
 const BLADES = { e_turboprop: 4, e_radial: 3, e_electric: 6, r_main4: 4 }, IN = 16, EAR = 8, OUT = 13, HEARD = 19, VOICE = 16;
 // which engine voice a part uses: main rotors get the helicopter rotor voice (tail rotors are part of it)
@@ -64,4 +64,5 @@ export class PlayK {
   asked() { return this.started(engineKinds(this.ac)); }
   end() { if (this.p && this.W.w) this.W.E.plEnd(this.p); this.p = 0; }
 }
-export const soundOf = (a) => [SOUNDS[a[0]], a[1], new THREE.Vector3(a[2], a[3], a[4])];
+// a sound: which, how loud, where (none: anywhere), and a footstep's softness (kern/afoot.h)
+export const soundOf = (a) => { const at = a[2] === a[2] ? new THREE.Vector3(a[2], a[3], a[4]) : null; if (SOUNDS[a[0]] === 'step') at.soft = a[5] !== 0; return [SOUNDS[a[0]], a[1], at]; };

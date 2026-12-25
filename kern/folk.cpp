@@ -50,6 +50,8 @@ EX(fkPosture) double* fkPosture(Folk* f) { return f->rig->v; }
 EX(fkSit) void fkSit(game::Sitter* s, int n) {
   for (; n--; s++) { Folk* f = (Folk*)(uptr)s->folk; Rig& R = *f->rig; if (s->dt >= 0) { R.coarse = s->coarse != 0; const int r = R.step(s->in, s->dt); if (r & 2) f->poses++; s->did = r; } s->eyes = eyesOf(R); s->swing = swungBy(*f); }
 }
+// one of them out of a seat, moved by the flight's module (kern/afoot.h A_*): a moment of the walk (phase, speed, air, sit); a whole stride's length at a speed; its bones written there; someone else's clothes on
+EX(fkFigure) double fkFigure(int what, Folk* f, const double* d) { switch (what) { case 0: f->rig->walk(d[0], d[1], d[2], 0, d[3], 0); f->poses++; break; case 1: return f->rig->strideAt(d[0]); case 2: f->poses++; break; case 3: { const int c[4] = {(int)d[0], (int)d[1], (int)d[2], (int)d[3]}; wears(*f, c); } } return 0; }
 EX(fkWalk) void fkWalk(Folk* f, double phase, double speed, double air, double lean, double sit, double look) { f->rig->walk(phase, speed, air, lean, sit, look); f->poses++; }
 EX(fkStride) double fkStride(const Folk* f, double speed) { return f->rig->strideAt(speed); }
 EX(fkBlind) void fkBlind(Folk* f, int on) { if (f->headless != (bool)on) { f->headless = on; f->poses++; } }

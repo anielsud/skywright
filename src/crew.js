@@ -93,8 +93,9 @@ export class Crew {
   // on foot, a moment of the gait: { phase (0..1 round one stride: the right foot planted at 0, the left at 0.5), speed (m/s), look (the head's turn), lean (into a turn), air (0..1: off the ground, legs tucked), sit (0..1: on a bench) }
   walk(s) { E.fkWalk(this.p, s.phase || 0, s.speed || 0, s.air || 0, s.lean || 0, s.sit || 0, s.look || 0); }
   stride(speed) { return E.fkStride(this.p, speed); } // (a whole stride's length at a speed, in the rig's units: the walker moves the phase on by distance / stride)
-  // its bones in rig space, where they lie: 18 places, then 18 turns; written by whoever drives it another way (ragdoll.js), then moved()
+  // its bones in rig space, where they lie: 18 places, then 18 turns; written by whoever drives it another way (kern/afoot.h), then moved()
   get bones() { return doubles(E.fkBones(this.p), NB * 7); }
+  get bonesAt() { return E.fkBones(this.p) >>> 0; }
   moved() { E.fkMoved(this.p); }
   get posture() { return doubles(E.fkPosture(this.p), 47); } // (rig.h Rig, from its posture on: tests)
   // someone else's clothes, skin and hair on the marks it was made in (0xrrggbb: crowd.js)

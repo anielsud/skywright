@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 
-export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'src/ragdoll.js', 'tools/test/traffichits.js'], headless: true };
+export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
 export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }]; }
 
 const DT = 1 / 60;
