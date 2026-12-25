@@ -4,24 +4,15 @@
 //   plane | heli | rocket | car | bike | boat
 // A car with real wings (a flying car) is a plane here: it flies. A boat (st.boat / ac.isBoat: kern/made.h) sails.
 import { DRIVE } from './drive.js';
+import { noWorld } from './worldK.js';
 
-export function vehicleKind(st) { // st: analyze(design)
-  if (st.boat && !st.car) return 'boat'; // (a car or bike with a hull is an amphibian: a car or bike that floats)
-  if (st.bike) return 'bike';
-  if (st.heli) return 'heli';
-  if (st.car && st.wingArea < 0.5) return 'car';
-  if (st.rocket && st.vertical) return 'rocket';
-  return 'plane';
-}
+const KINDS = ['plane', 'heli', 'rocket', 'car', 'bike', 'boat']; // (kern/starts.h: PLANE ...; the rule is there)
+const kindOf = (boat, car, bike, heli, rocket, vertical, wingArea) => KINDS[noWorld().E.stKind(+!!boat, +!!car, +!!bike, +!!heli, +!!rocket, +!!vertical, wingArea)];
+export function vehicleKind(st) { return kindOf(st.boat, st.car, st.bike, st.heli, st.rocket, st.vertical, st.wingArea); } // st: analyze(design)
 // the same from a built Aircraft (callouts.js has one, not the design's analysis)
 export function acKind(ac, st) {
   if (st) return vehicleKind(st);
-  if (ac.isBoat && !ac.isCar) return 'boat';
-  if (ac.isBike) return 'bike';
-  if (ac.isHeli) return 'heli';
-  if (ac.isCar && !ac.parts.some((p) => p.d.cat === 'wing')) return 'car';
-  if (ac.isRocket && ac.rocketPure) return 'rocket';
-  return 'plane';
+  return kindOf(ac.isBoat, ac.isCar, ac.isBike, ac.isHeli, ac.isRocket, ac.rocketPure, ac.parts.some((p) => p.d.cat === 'wing') ? 1 : 0);
 }
 export const isLand = (k) => k === 'car' || k === 'bike';
 
