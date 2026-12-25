@@ -15,4 +15,3 @@ export const PLAYS = ['impact', 'crack', 'glass', 'explosion', 'step', 'chirp', 
   'click', 'clank', 'pop', 'place', 'remove', 'paint', 'select', 'rotate', 'move', 'flip', 'undo', 'redo', 'load', 'save'];
 export const MISSIONS = ['checkpoint', 'count', 'go', 'win', 'ok', 'fail', 'record'];
 export const SPACES = ['open', 'alpine', 'canyon', 'islands'];
-export const DUCK_CRASH = 6;

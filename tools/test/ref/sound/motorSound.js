@@ -13,8 +13,8 @@
 // What makes each of them sound so in numbers (its revs, gearbox, mix) is in kern/heard.h (Motor), which works the voice out a
 // frame at a time; audio.js owns the voice's spatial chain (v.out -> panner), makeMotor builds the source graph into v.out.
 // Here, what a voice is built of: its cylinders, its firing pulse's spectrum, how sharp its resonance is, and which extras it has
-import { noWorld } from './worldK.js';
-import { owned } from './keptK.js';
+import { noWorld } from '../../../../src/worldK.js';
+import { owned } from '../../../../src/keptK.js';
 
 export const MOTOR = {
   dirtbike: { cyl: 1, wave: 'thump', formQ: 3 },
@@ -61,7 +61,7 @@ export function makeMotor(A, v, kind) {
 
 // its nodes set for this frame, from the engine's state ({ rpm, spoolT, vmax, bite }) and the vehicle's ({ onGround, groundSpeed, wheelV, surface }); multi: how much louder for how many of them
 export function updateMotor(A, v, e, s, multi) {
-  const { E } = noWorld(), p = (v.p ||= owned(v, E, E.moNew(v.kind, (Math.random() * 4294967296) >>> 0) >>> 0));
+  const { E } = noWorld(), p = (v.p ||= owned(v, E, E.moNew(v.kind, globalThis.motorSeed(v.kind)) >>> 0));
   E.moSound(p, A.ctx.currentTime, e.rpm || 0, e.spoolT || 0, e.vmax || 0, e.bite ?? 1, s.groundSpeed || 0, s.wheelV ?? NaN, (s.onGround ? 1 : 0) | (s.surface === 'water' ? 2 : 0), v.rateMul ?? 1, multi);
   const [fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade, , , n, ...pops] = new Float64Array(E.memory.buffer, p, 22 + 32);
   // (the revs are smoothed already: the oscillators follow closely, so the limiter's bounce and a gear change are heard)

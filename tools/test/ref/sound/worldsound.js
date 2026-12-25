@@ -8,10 +8,10 @@
 // out of earshot has its source stopped, not just muted.
 import { SAMPLE_ENGINES, SAMPLE_LEVEL, RPM_RANGE } from './audio.js';
 import { isMotor } from './motorSound.js';
-import { WorldK } from './worldK.js';
-import { KeptK } from './keptK.js';
-import { lent } from './flightK.js';
-import { putIn } from './kernMod.js';
+import { WorldK } from '../../../../src/worldK.js';
+import { KeptK } from '../../../../src/keptK.js';
+import { lent } from '../../../../src/flightK.js';
+import { putIn } from '../../../../src/kernMod.js';
 
 const KINDS = ['piston', 'radial', 'turboprop', 'jet', 'fan', 'rocket', 'rotor']; // (kern/heard.h Heard::PISTON ...)
 const CLIPS = ['amb_airport', 'amb_town', 'amb_city', 'wind_high', 'wind_storm', 'amb_cowbells', 'rain_canopy', 'veh_road', 'amb_waterfall', 'amb_river', 'bird_flock', 'bird_gull', 'bird_crow', 'siren_1', 'siren_2', 'train_horn', ...KINDS.flatMap((k) => [SAMPLE_ENGINES[k].idle?.[0], SAMPLE_ENGINES[k].high?.[0]])];

@@ -14,12 +14,12 @@ const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
 export const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive && p.engine && engSound(p.engine)).map((p) => engSound(p.engine)))];
 export class PlayK {
   constructor({ world, ac, effects, traffic, running }) {
-    this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K; this.fx = effects; this.names = [...new Set(ac.parts.filter((p) => p.engine).map((p) => engSound(p.engine)).filter(Boolean))].slice(0, 12); this.pieces = [];
-    const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [p.engine ? this.names.indexOf(engSound(p.engine)) : -1, BLADES[p.p.id] || 2, s ? (p.d.cannon ? 2 : 1) : 0, /Canopy|Cockpit|Nose/.test(p.name) ? 1 : 0, p.d.wing && p.d.cat === 'wing' ? 1 : 0, p.gear?.skid ? 1 : 0, /wing|tail|gear|prop|extra/.test(p.d.cat || '') ? 1 : 0, ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0]), p.engine ? VOICES.indexOf(engSound(p.engine)) : -1]; }));
+    this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K; this.fx = effects; this.pieces = [];
+    const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [p.engine ? VOICES.indexOf(engSound(p.engine)) : -1, BLADES[p.p.id] || 2, s ? (p.d.cannon ? 2 : 1) : 0, /Canopy|Cockpit|Nose/.test(p.name) ? 1 : 0, p.d.wing && p.d.cat === 'wing' ? 1 : 0, p.gear?.skid ? 1 : 0, /wing|tail|gear|prop|extra/.test(p.d.cat || '') ? 1 : 0, ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0])]; }));
     E.areset(); const p = E.aalloc(facts.byteLength + 8) >>> 0; new Float64Array(E.memory.buffer, p, facts.length).set(facts); this.p = E.plNew(p, ac.parts.length, effects.p, running ? 1 : 0) >>> 0; this.at = [0, 1, 2, 3, 4].map((k) => E.plAt(this.p, k) >>> 0); this.look();
   }
   // its numbers in there, as the memory is now
-  look() { const b = this.W.E.memory.buffer; if (b === this.b) return this; this.b = b; const f = (k, n) => new Float64Array(b, this.at[k], n); this.in = f(0, IN); this.ear = f(1, EAR); this.out = f(2, OUT); this.hear = f(3, HEARD); this.voices = f(4, VOICE * 12); return this; }
+  look() { const b = this.W.E.memory.buffer; if (b === this.b) return this; this.b = b; const f = (k, n) => new Float64Array(b, this.at[k], n); this.in = f(0, IN); this.ear = f(1, EAR); this.out = f(2, OUT); this.hear = f(3, HEARD); this.voices = f(4, VOICE * VOICES.length); return this; }
   get t() { return this.look().out[3]; } set t(v) { this.look().out[3] = v; } get scale() { return this.look().out[4]; } get on() { return this.look().out[10] !== 0; } set on(v) { this.look().out[10] = v ? 1 : 0; } get hold() { return this.look().out[11]; } get held() { return this.look().out[12] !== 0; }
   get tOff() { const t = this.look().out[8]; return t === t ? t : null; } get turn() { return this.look().out[9]; }
   // held on the launch pad as it stands

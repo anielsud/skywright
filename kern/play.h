@@ -24,7 +24,7 @@ PAGE_ASK(double, play, (int what, double* d), (what, d))
 
 static Vehicle fresh(double* d, const i32* n) { nEv = nOff = nBits = 0; CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
 struct Play {
-  static constexpr double PART = 1 / 20.0; static constexpr int KINDS = 12;
+  static constexpr double PART = 1 / 20.0; static constexpr int KINDS = EV_KINDS;
   // from the page, a frame. foot: you're out of it; the stick and pedals; high: something to run into stands far above the ground; pad: on it, and its arm out of the way; warns: it has a stall warning; the camera: its place, how fast it moves
   struct In { double dt, foot, pitch, roll, yaw, throttle, gas, rev, hand, brake, smoke, high, arm, warns, spawn, led, sound; } in; // (sound: there's sound)
   struct Ear { V3 at, v; double inside, dt; } ear;
@@ -33,8 +33,8 @@ struct Play {
   // what there is to hear. scrape, slip, wheelV, buffet: as audio.js update takes them (NaN: none); fire: how bad and where; gear: 0 a wheel, 1 a skid, 2 a float; over: the flight is (1 in pieces, 2 crashed, 3 crash landing, 4 under water)
   struct Heard { double doppler, speed, slip, wheelV, scrape, buffet, rolling, gear, rattle, fire, fireAmt, firex, firey, firez, high, over, surf, agl, water; } heard; // (high: high enough for the cruising music; surf: what's under the vehicle, agl: how high the camera is; water: 0..1, how near it is to open water)
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
-  // what a part is, beside flight.h's: its engine's sound (-1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
-  struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b, kind; }; Row<Fact> fact; /* (kind: its engine's voice, engines.h; -1: none) */ i32 anyEngine;
+  // what a part is, beside flight.h's: its engine's voice (engines.h EV_*; -1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
+  struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
   struct Bit { Piece P; V3* hull; i32 n, pad; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 176 && __builtin_offsetof(Bit, age) == 160)); /* (src/playK.js lay reads them) */ Row<Bit> bits; static constexpr int MOST = 40;
   // ---- the flight's own
   double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; V3 cx; Qt cq; double spin[64];
@@ -46,7 +46,7 @@ struct Play {
 
   // ---- the engines' switch. On a ground start they are off: the first throttle-up starts them, and the throttle waits till they catch. Parked with it closed for a few seconds they shut down. An air start is never one: they're running already
   // How long the throttle waits for the slowest of the engines to catch (engines.h). With no sound there is nothing to wait for
-  double catches; void catching(const Vehicle& A) { catches = 0; for (int i = 0; i < A.np; i++) { const Part& P = A.P[i]; if (P.alive == 0 || P.eng < 0) continue; const int k = (int)fact.p[i].kind; if (k >= 0 && ENG_SEQ[k].has) catches = hi(catches, ENG_SEQ[k].catches + 0.6); } }
+  double catches; void catching(const Vehicle& A) { catches = 0; for (int i = 0; i < A.np; i++) { const Part& P = A.P[i]; if (P.alive == 0 || P.eng < 0) continue; const int k = (int)fact.p[i].sound; if (k >= 0 && ENG_SEQ[k].has) catches = hi(catches, ENG_SEQ[k].catches + 0.6); } }
   double engines(Head& h, double thr, double dt) {
     if (h.dead != 0 || h.hasEngine == 0) return thr;
     if (out.hold > 0) { out.hold -= dt; if (out.hold <= 0) out.on = 1; else thr = 0; }

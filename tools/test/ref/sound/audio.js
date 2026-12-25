@@ -1,3 +1,4 @@
+// The sound as it was before kern/sound.h (tools/test/soundk.js compares the two): its draws of chance are globalThis.dice(), so that both can be given the same.
 // Fully synthesized audio (no sample files).
 // 3D-positioned engines, location reverb, layered crashes, ambient beds and hangar music.
 // Mixer channels the player can set (0..1 each). Sliders are perceptual: see dbGain.
@@ -39,7 +40,7 @@ export const RPM_RANGE = { piston: [700, 2700], radial: [600, 2600], turboprop: 
 // Start / shutdown sequences (see engineStart). Times in seconds from the start: catch = the engine fires, blend = the running
 // voice fades in over [from, to]. Clips are recorded (tools/sfx: Cessna start/stop, J79 start cart); radials share the
 // Cessna start played slower plus a few extra coughs. stopFade = how long the running voice takes to wind out under the stop clip.
-const ENG_SEQ = {
+export const ENG_SEQ = {
   piston: { prop: true, clip: 'eng_start_piston', rate: 1, gain: 1.1, catch: 1.7, blend: [1.9, 3.4], stop: 'eng_stop_piston', stopGain: 0.4, stopFade: 0.6, stopDur: 5.8 },
   radial: { prop: true, clip: 'eng_start_piston', rate: 0.82, gain: 0.9, catch: 2.1, blend: [2.3, 4.3], coughs: [1.2, 1.55, 1.9], stop: 'eng_stop_piston', stopGain: 0.4, stopFade: 0.8, stopDur: 7 },
   turboprop: { clip: 'eng_spool', rate: 1.1, gain: 0.6, catch: 2.6, blend: [2.4, 4.2], stop: 'eng_stop_jet', stopGain: 0.5, stopFade: 2.5, stopDur: 8 },
@@ -315,7 +316,7 @@ export class Audio {
         this.set(v.pl.frequency, bp); this.set(v.plg.gain, 0.25 * thr); this.set(v.pf.frequency, 400 + thr * 900); this.set(v.pam.gain, 0.1 + thr * 0.3);
         this.set(v.out.gain, e.rpm > 50 ? (0.2 + thr * 0.28) * multi * (rad ? 0.84 : 0.85) : 0); // balanced by measurement: full throttle ≈ -24 dB weighted
         // throttle chop at speed -> exhaust pops
-        if ((v.lastThr ?? 0) - thr > 0.25 && e.rpm > 1500) for (let k = 0; k < 4; k++) this.burst('crackle', 'bandpass', 600, 1, 0.5, 0.15, this.engBus, k * 0.12 + Math.random() * 0.1);
+        if ((v.lastThr ?? 0) - thr > 0.25 && e.rpm > 1500) for (let k = 0; k < 4; k++) this.burst('crackle', 'bandpass', 600, 1, 0.5, 0.15, this.engBus, k * 0.12 + globalThis.dice() * 0.1);
         v.lastThr = thr;
       } else if (e.sound === 'turboprop' || e.sound === 'electric') {
         const el = e.sound === 'electric';
@@ -334,7 +335,7 @@ export class Audio {
         this.set(v.out.gain, (0.1 + thr * 0.45) * multi);
       } else if (e.sound === 'rocket') {
         const on = e.burning ? 1 : 0;
-        this.set(v.ng.gain, on * (0.8 + Math.random() * 0.5), 0.02);
+        this.set(v.ng.gain, on * (0.8 + globalThis.dice() * 0.5), 0.02);
         this.set(v.out.gain, on * 0.75 * multi, 0.05);
       }
     }
@@ -346,7 +347,7 @@ export class Audio {
     const recWind = this.bedGain('wind_ext', this.airBus, wAmt * (s.cockpit ? 0 : 1) * REC.windExt, 0.15, wRate) & this.bedGain('wind_cockpit', this.airBus, wAmt * (s.cockpit ? 1 : 0) * REC.windCk, 0.15, wRate);
     const wv = this.voice('wind'); this.set(wv.nf.frequency, 250 + Math.min(sp, 130) * 9); this.set(wv.out.gain, recWind ? 0 : wAmt * ck);
     const wh = this.voice('whistle'); this.set(wh.nf.frequency, 900 + sp * 14); this.set(wh.out.gain, Math.max(0, (sp - 60) / 200) ** 2 * 0.1 * ck);
-    const bf = this.voice('buffet'); this.set(bf.out.gain, Math.min(1.2, (s.buffet || 0) * 3) * (s.cockpit ? 1.5 : 0.7), 0.05); this.set(bf.lfo.frequency, 6 + Math.random() * 6);
+    const bf = this.voice('buffet'); this.set(bf.out.gain, Math.min(1.2, (s.buffet || 0) * 3) * (s.cockpit ? 1.5 : 0.7), 0.05); this.set(bf.lfo.frequency, 6 + globalThis.dice() * 6);
     // ground roll
     const rv = this.voice('roll');
     const rollAmt = s.onGround ? Math.min(1, s.groundSpeed / 30) : 0;
@@ -394,7 +395,7 @@ export class Audio {
     const lvl = (SAMPLE_LEVEL[kind] || 1) * (0.32 + 0.68 * n) * multi * (v.lvlMul ?? 1);
     this.set(v.out.gain, running ? lvl : 0, kind === 'rocket' ? 0.05 : 0.1);
     if (kind === 'piston' || kind === 'radial') { // throttle chop at speed -> exhaust pops
-      if ((v.lastThr ?? 0) - e.spoolT > 0.25 && e.rpm > 1500) for (let k = 0; k < 4; k++) this.burst('crackle', 'bandpass', 600, 1, 0.5, 0.15, this.engBus, k * 0.12 + Math.random() * 0.1);
+      if ((v.lastThr ?? 0) - e.spoolT > 0.25 && e.rpm > 1500) for (let k = 0; k < 4; k++) this.burst('crackle', 'bandpass', 600, 1, 0.5, 0.15, this.engBus, k * 0.12 + globalThis.dice() * 0.1);
       v.lastThr = e.spoolT;
     }
   }
@@ -422,7 +423,7 @@ export class Audio {
       const v = this.voice(kind), now = this.ctx.currentTime, g = v.seq.gain;
       g.cancelScheduledValues(now); g.setValueAtTime(0, now); g.setValueAtTime(0, now + d.blend[0]); g.linearRampToValueAtTime(1, now + d.blend[1]);
       if (!this.shot(d.clip, { gain: d.gain, rate: d.rate, dest: v.air })) this.synthStart(d, v.air);
-      if (d.coughs) for (const t of d.coughs) this.burst('crackle', 'bandpass', 380 + Math.random() * 200, 0.8, 0.9, 0.22, v.air, t + Math.random() * 0.08);
+      if (d.coughs) for (const t of d.coughs) this.burst('crackle', 'bandpass', 380 + globalThis.dice() * 200, 0.8, 0.9, 0.22, v.air, t + globalThis.dice() * 0.08);
       this.engSeq[kind] = { mode: 'start', t0: now };
       hold = Math.max(hold, d.catch + 0.6);
     }
@@ -439,7 +440,7 @@ export class Audio {
       g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + d.stopFade);
       if (!this.shot(d.stop, { gain: d.stopGain, rate: d.rate, dest: v.air }) && !d.prop) this.sweep('sine', 2200, 180, 0.05, 0.05, 0.5, 3.5, v.air);
       // props: a few last chuffs as it stops turning
-      if (d.prop) [0.35, 0.8, 1.4].forEach((t, i) => this.burst('brown', 'lowpass', 260, 1, 0.9 / (i + 1), 0.25, v.air, t * (1 / d.rate) + Math.random() * 0.06));
+      if (d.prop) [0.35, 0.8, 1.4].forEach((t, i) => this.burst('brown', 'lowpass', 260, 1, 0.9 / (i + 1), 0.25, v.air, t * (1 / d.rate) + globalThis.dice() * 0.06));
       this.engSeq[kind] = { mode: 'stop', t0: now };
     }
   }
@@ -507,9 +508,9 @@ export class Audio {
     // bumps: random knocks through the gear on rough ground, more often the faster you go
     const now = this.ctx.currentTime, dt = Math.min(0.1, now - (this.bumpT ?? now)); this.bumpT = now;
     const rough = on && !water ? GROUND.rough[surf] ?? 0.4 : 0;
-    if (rough && gs > 2 && Math.random() < rough * Math.min(1, gs / 15) * 3.5 * dt) {
-      const k = 1 + Math.floor(Math.random() * 3), p = Math.min(1, 0.35 + gs / 25) * (0.6 + Math.random() * 0.4);
-      this.shot(`bump_${k}`, { gain: GROUND.bump * p * (s.gear === 'wheel' ? 1 : 0.6), rate: (s.gear === 'wheel' ? 0.9 : 0.75) + Math.random() * 0.3, dest: this.rollBus });
+    if (rough && gs > 2 && globalThis.dice() < rough * Math.min(1, gs / 15) * 3.5 * dt) {
+      const k = 1 + Math.floor(globalThis.dice() * 3), p = Math.min(1, 0.35 + gs / 25) * (0.6 + globalThis.dice() * 0.4);
+      this.shot(`bump_${k}`, { gain: GROUND.bump * p * (s.gear === 'wheel' ? 1 : 0.6), rate: (s.gear === 'wheel' ? 0.9 : 0.75) + globalThis.dice() * 0.3, dest: this.rollBus });
     }
     return ok;
   }
@@ -523,12 +524,12 @@ export class Audio {
     if (f <= 0 || !v.air || e.sound === 'rocket' || !(e.spoolT > 0.03 || e.rpm > 50)) { v.mis = null; return; }
     const now = this.ctx.currentTime, dt = Math.min(0.1, now - (v.dmgT ?? now)); v.dmgT = now;
     if (v.mis && now < v.mis.end) { v.dmgG = v.mis.g; v.dmgR = v.mis.r; return; }
-    if (Math.random() >= (0.5 + 3.5 * f) * dt) return;
+    if (globalThis.dice() >= (0.5 + 3.5 * f) * dt) return;
     const prop = !['jet', 'fan', 'rotor'].includes(e.sound);
-    v.mis = { end: now + 0.06 + Math.random() * (0.1 + 0.25 * f), g: 1 - (0.3 + 0.5 * f) * (0.5 + 0.5 * Math.random()), r: 1 - (prop ? 0.03 + 0.07 * f : 0.04 * f) * Math.random() };
+    v.mis = { end: now + 0.06 + globalThis.dice() * (0.1 + 0.25 * f), g: 1 - (0.3 + 0.5 * f) * (0.5 + 0.5 * globalThis.dice()), r: 1 - (prop ? 0.03 + 0.07 * f : 0.04 * f) * globalThis.dice() };
     v.dmgG = v.mis.g; v.dmgR = v.mis.r;
-    if (Math.random() < 0.35 + 0.5 * f) {
-      if (prop) for (let k = 0, n = 1 + Math.floor(Math.random() * 3); k < n; k++) this.burst('white', 'bandpass', 500 + Math.random() * 600, 0.8, DMG.pop, 0.05, v.air, 0.03 + k * (0.05 + Math.random() * 0.07));
+    if (globalThis.dice() < 0.35 + 0.5 * f) {
+      if (prop) for (let k = 0, n = 1 + Math.floor(globalThis.dice() * 3); k < n; k++) this.burst('white', 'bandpass', 500 + globalThis.dice() * 600, 0.8, DMG.pop, 0.05, v.air, 0.03 + k * (0.05 + globalThis.dice() * 0.07));
       else this.burst('brown', 'lowpass', 400, 0.7, DMG.pop * 2.5, 0.25, v.air, 0.02);
     }
   }
@@ -537,8 +538,8 @@ export class Audio {
   strain(pos, cockpit) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime, d = cockpit ? this.fx : this.dest(pos), k = cockpit ? 1 : 0.7;
-    if (!this.shot('groan', { gain: DMG.strain * k, rate: 0.8 + Math.random() * 0.1, dest: d })) this.tone('sawtooth', 110, 70, 0.03, 1.2, 0, d);
-    this.shot(`creak_${1 + Math.floor(Math.random() * 3)}`, { gain: DMG.creak * 0.8 * k, rate: 0.9 + Math.random() * 0.2, dest: d, delay: 0.25 + Math.random() * 0.2 });
+    if (!this.shot('groan', { gain: DMG.strain * k, rate: 0.8 + globalThis.dice() * 0.1, dest: d })) this.tone('sawtooth', 110, 70, 0.03, 1.2, 0, d);
+    this.shot(`creak_${1 + Math.floor(globalThis.dice() * 3)}`, { gain: DMG.creak * 0.8 * k, rate: 0.9 + globalThis.dice() * 0.2, dest: d, delay: 0.25 + globalThis.dice() * 0.2 });
     this.creakT = now + 2.5; // the ordinary G creaks hold off for a moment
   }
   // ---------- building destruction: crumbling masonry, splintering wood, shattering windows, collapses and settling rubble ----------
@@ -560,13 +561,13 @@ export class Audio {
     if (!this.ctx) return;
     const now = this.ctx.currentTime; if (now < (this.bldHitT ?? 0)) return; this.bldHitT = now + 0.12;
     if (e.material === 'fuel') { this.play('explosion', 1, e.pos); return; }
-    const P = Math.min(1, Math.max(0, e.power ?? 0.5)), { node: d } = this.bldDest(e.pos), k = 0.45 + 0.55 * P, r = () => 0.9 + Math.random() * 0.2;
+    const P = Math.min(1, Math.max(0, e.power ?? 0.5)), { node: d } = this.bldDest(e.pos), k = 0.45 + 0.55 * P, r = () => 0.9 + globalThis.dice() * 0.2;
     let ok = true;
     if (e.material === 'wood') ok = this.shot('bld_wood', { gain: BLD.wood * k, rate: r() * (1.15 - 0.2 * P), dest: d });
     else if (e.material === 'metal') ok = this.shot('crash_metal', { gain: BLD.metal * k, rate: r() * 0.85, dest: d });
     else ok = this.shot('bld_crumble', { gain: BLD.crumble * k, rate: r() * (1.1 - 0.2 * P), dest: d });
     if (ok && P > 0.6 && e.material !== 'wood') this.shot('debris_big', { gain: SHOT.debris * P, rate: r(), dest: d, delay: 0.15 });
-    if (e.glass || e.material === 'glass') this.shot(`bld_glass_${1 + (Math.random() < 0.5)}`, { gain: BLD.glass * (e.material === 'glass' ? 1.3 : 1) * (0.6 + 0.4 * P), rate: r(), dest: d, delay: 0.03 });
+    if (e.glass || e.material === 'glass') this.shot(`bld_glass_${1 + (globalThis.dice() < 0.5)}`, { gain: BLD.glass * (e.material === 'glass' ? 1.3 : 1) * (0.6 + 0.4 * P), rate: r(), dest: d, delay: 0.03 });
     if (!ok) this.play(P > 0.5 ? 'explosion' : 'crack', 0.4 + P * 0.6, e.pos); // clips not loaded: the old stand-ins
   }
   // e: {pos, size, phase 'start'|'end'}: a building (or a toppling top) comes down, then settles
@@ -575,11 +576,11 @@ export class Audio {
     const now = this.ctx.currentTime;
     this.bldFalls = (this.bldFalls || []).filter((t) => t > now);
     const size = e.size || 10, big = size > 45, { node: d } = this.bldDest(e.pos, 14);
-    if (e.phase === 'end') { if (this.bldFalls.length < 3) this.shot('bld_settle', { gain: BLD.settle * Math.min(1.4, 0.5 + size / 50), rate: 0.9 + Math.random() * 0.2, dest: d }); return; }
+    if (e.phase === 'end') { if (this.bldFalls.length < 3) this.shot('bld_settle', { gain: BLD.settle * Math.min(1.4, 0.5 + size / 50), rate: 0.9 + globalThis.dice() * 0.2, dest: d }); return; }
     if (this.bldFalls.length >= 3) return;
-    const k = Math.min(1.5, 0.55 + size / 45), rate = big ? Math.max(0.7, 0.95 - size / 600) : 0.95 + Math.random() * 0.15;
+    const k = Math.min(1.5, 0.55 + size / 45), rate = big ? Math.max(0.7, 0.95 - size / 600) : 0.95 + globalThis.dice() * 0.15;
     if (!this.shot(big ? 'bld_collapse_big' : 'bld_collapse', { gain: (big ? BLD.big : BLD.collapse) * k, rate, dest: d })) { this.play('impact', Math.min(2, 0.6 + size / 40), e.pos); return; }
-    this.shot('bld_crumble', { gain: BLD.crumble * 0.6 * k, rate: 0.8 + Math.random() * 0.15, dest: d, delay: 0.6 + Math.random() * 0.6 });
+    this.shot('bld_crumble', { gain: BLD.crumble * 0.6 * k, rate: 0.8 + globalThis.dice() * 0.15, dest: d, delay: 0.6 + globalThis.dice() * 0.6 });
     this.bldFalls.push(now + (big ? 6 : 4.5));
   }
   // s.fire {amt, pos}: a burning engine; s.g: load factor; s.rattle: worst damage fraction of a part still attached; s.acPos
@@ -588,15 +589,15 @@ export class Audio {
     // fire: a recorded crackling loop, placed at the burning engine
     if (!this.firePan) { this.firePan = this.panner(); this.firePan.refDistance = 15; this.firePan.connect(this.fx); }
     if (s.fire?.pos) this.placeVoice({ pan: this.firePan }, s.fire.pos);
-    if (!this.bedGain('fire_loop', this.firePan, fire * DMG.fire * (ck ? 0.7 : 1), 0.4) && fire > 0 && Math.random() < 0.25) this.burst('crackle', 'highpass', 700, 0.7, 0.4 * fire, 0.4, this.firePan);
+    if (!this.bedGain('fire_loop', this.firePan, fire * DMG.fire * (ck ? 0.7 : 1), 0.4) && fire > 0 && globalThis.dice() < 0.25) this.burst('crackle', 'highpass', 700, 0.7, 0.4 * fire, 0.4, this.firePan);
     // high G: the airframe creaks and groans (recorded metal stress), with a cooldown so it never chatters
     const g = Math.abs(s.g || 0);
-    if (g > 4 && now > (this.creakT ?? 0) && Math.random() < 0.05 + 0.05 * (g - 4)) {
-      const big = g > 6.5 && Math.random() < 0.5, k = Math.min(1, (g - 4) / 4);
+    if (g > 4 && now > (this.creakT ?? 0) && globalThis.dice() < 0.05 + 0.05 * (g - 4)) {
+      const big = g > 6.5 && globalThis.dice() < 0.5, k = Math.min(1, (g - 4) / 4);
       const d = ck ? this.fx : this.dest(s.acPos); // inside you hear your own airframe; outside it comes from the plane
-      if (!this.shot(big ? 'groan' : `creak_${1 + Math.floor(Math.random() * 3)}`, { gain: DMG.creak * (0.5 + 0.5 * k) * (ck ? 1 : 0.6), rate: 0.85 + Math.random() * 0.3, dest: d }))
-        this.tone('sawtooth', 160 + Math.random() * 80, 120, 0.02, 0.8, 0, d);
-      this.creakT = now + 1.5 + Math.random() * 2.5;
+      if (!this.shot(big ? 'groan' : `creak_${1 + Math.floor(globalThis.dice() * 3)}`, { gain: DMG.creak * (0.5 + 0.5 * k) * (ck ? 1 : 0.6), rate: 0.85 + globalThis.dice() * 0.3, dest: d }))
+        this.tone('sawtooth', 160 + globalThis.dice() * 80, 120, 0.02, 0.8, 0, d);
+      this.creakT = now + 1.5 + globalThis.dice() * 2.5;
     }
     // damaged but still attached: rattles, and a flutter that speeds up with airspeed
     const r = Math.min(1, Math.max(0, ((s.rattle || 0) - 0.25) / 0.5)) * smooth(20, 90, s.airspeed || 0);
@@ -639,7 +640,7 @@ export class Audio {
     // the rolling rumble after it (fades out over its last second)
     const rb = this.buffers.sonic_rumble;
     if (rb) {
-      const r = this.ctx.createBufferSource(); r.buffer = rb; r.playbackRate.value = 0.9 + Math.random() * 0.15;
+      const r = this.ctx.createBufferSource(); r.buffer = rb; r.playbackRate.value = 0.9 + globalThis.dice() * 0.15;
       const rg = this.gain(0), L = rb.duration / r.playbackRate.value, v = BOOM.rumble * P * (cockpit ? BOOM.cockpit : 1);
       rg.gain.setValueAtTime(v, t0); rg.gain.setValueAtTime(v, t0 + L - 1.2); rg.gain.linearRampToValueAtTime(0, t0 + L);
       const rh = this.filt('highpass', cockpit ? 40 : 110, 0.7); r.connect(rh); rh.connect(rg); rg.connect(d); r.start(t0); r.onended = () => rg.disconnect();
@@ -710,21 +711,21 @@ export class Audio {
     this.set(this.crickets.gain, a.night && !recNight ? low * 0.025 : 0, 1);
     this.bedGain('amb_day', this.amb, a.day ? low * REC.day : 0, 1); // meadow: insects and distant birds near the ground
     // birdsong: occasional procedural chirps placed around the listener
-    if (a.day && low > 0.2 && Math.random() < 0.02 * low) this.bird(sea, lp);
+    if (a.day && low > 0.2 && globalThis.dice() < 0.02 * low) this.bird(sea, lp);
   }
   bird(gull, lp) {
     const t = this.ctx.currentTime;
     const pan = this.panner(); pan.refDistance = 20;
-    if (lp) { const ang = Math.random() * Math.PI * 2, d = 30 + Math.random() * 80; if (pan.positionX) { pan.positionX.value = lp.x + Math.cos(ang) * d; pan.positionY.value = lp.y + 10; pan.positionZ.value = lp.z + Math.sin(ang) * d; } }
+    if (lp) { const ang = globalThis.dice() * Math.PI * 2, d = 30 + globalThis.dice() * 80; if (pan.positionX) { pan.positionX.value = lp.x + Math.cos(ang) * d; pan.positionY.value = lp.y + 10; pan.positionZ.value = lp.z + Math.sin(ang) * d; } }
     pan.connect(this.amb);
-    const notes = gull ? 2 + Math.floor(Math.random() * 3) : 3 + Math.floor(Math.random() * 6);
-    const base = gull ? 900 + Math.random() * 300 : 2600 + Math.random() * 2400;
+    const notes = gull ? 2 + Math.floor(globalThis.dice() * 3) : 3 + Math.floor(globalThis.dice() * 6);
+    const base = gull ? 900 + globalThis.dice() * 300 : 2600 + globalThis.dice() * 2400;
     for (let i = 0; i < notes; i++) {
       const o = this.ctx.createOscillator(), g = this.gain(0); o.type = gull ? 'sawtooth' : 'sine';
       const f = gull ? this.filt('bandpass', 1400, 3) : null;
       o.connect(f || g); if (f) f.connect(g); g.connect(pan);
-      const s0 = t + i * (gull ? 0.38 : 0.09 + Math.random() * 0.05), dur = gull ? 0.32 : 0.05 + Math.random() * 0.05;
-      const f0 = base * (gull ? 1.2 : 1 + Math.random() * 0.3), f1 = base * (gull ? 0.7 : 1.2 + Math.random() * 0.5);
+      const s0 = t + i * (gull ? 0.38 : 0.09 + globalThis.dice() * 0.05), dur = gull ? 0.32 : 0.05 + globalThis.dice() * 0.05;
+      const f0 = base * (gull ? 1.2 : 1 + globalThis.dice() * 0.3), f1 = base * (gull ? 0.7 : 1.2 + globalThis.dice() * 0.5);
       o.frequency.setValueAtTime(f0, s0); o.frequency.exponentialRampToValueAtTime(f1, s0 + dur);
       g.gain.setValueAtTime(0.0001, s0); g.gain.linearRampToValueAtTime(gull ? 0.05 : 0.04, s0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, s0 + dur);
       o.start(s0); o.stop(s0 + dur + 0.05);
@@ -758,10 +759,10 @@ export class Audio {
     o.start(t); o.stop(t + dur + 0.05);
   }
   crunch(P, d, len = 0.35) { // metal: many short resonant grains
-    for (let i = 0; i < 10; i++) this.burst('white', 'bandpass', 300 + Math.random() * 3200, 6 + Math.random() * 20, 0.35 * P, 0.08 + Math.random() * 0.3, d, Math.random() * len);
+    for (let i = 0; i < 10; i++) this.burst('white', 'bandpass', 300 + globalThis.dice() * 3200, 6 + globalThis.dice() * 20, 0.35 * P, 0.08 + globalThis.dice() * 0.3, d, globalThis.dice() * len);
   }
   clatter(P, d, n = 12, len = 1.4) { // debris bouncing
-    for (let i = 0; i < n; i++) { const t = Math.random() ** 0.7 * len; this.burst('white', 'bandpass', 1500 + Math.random() * 4000, 8, 0.18 * P * (1 - t / len), 0.05, d, t); this.tone('triangle', 900 + Math.random() * 2500, 700, 0.04 * P, 0.12, t, d); }
+    for (let i = 0; i < n; i++) { const t = globalThis.dice() ** 0.7 * len; this.burst('white', 'bandpass', 1500 + globalThis.dice() * 4000, 8, 0.18 * P * (1 - t / len), 0.05, d, t); this.tone('triangle', 900 + globalThis.dice() * 2500, 700, 0.04 * P, 0.12, t, d); }
   }
   play(name, p = 1, pos = null) {
     if (!this.ctx) return;
@@ -772,33 +773,33 @@ export class Audio {
       // recorded where we have it (vary pitch so repeats don't sound identical); synthesis as the fallback
       case 'impact':
         this.tone('sine', 90, 35, 0.6 * P, 0.4, 0, d); // body thump
-        if (this.shot('crash_metal', { gain: SHOT.crash * P, rate: 0.8 + Math.random() * 0.4, dest: d })) { if (P > 0.6) this.shot('debris_small', { gain: SHOT.debris * P, rate: 0.9 + Math.random() * 0.25, dest: d, delay: 0.12 }); break; }
+        if (this.shot('crash_metal', { gain: SHOT.crash * P, rate: 0.8 + globalThis.dice() * 0.4, dest: d })) { if (P > 0.6) this.shot('debris_small', { gain: SHOT.debris * P, rate: 0.9 + globalThis.dice() * 0.25, dest: d, delay: 0.12 }); break; }
         this.burst('brown', 'lowpass', 400, 0.7, 0.9 * P, 0.4 + P * 0.3, d); this.crunch(P, d); if (P > 0.6) this.clatter(P, d, 8);
         break;
       case 'crack': this.burst('white', 'highpass', 2000, 0.7, (this.has('debris_small') ? 0.25 : 0.8) * P, 0.12, d);
-        if (this.shot('debris_small', { gain: SHOT.debris * P, rate: 1 + Math.random() * 0.3, dest: d })) break;
+        if (this.shot('debris_small', { gain: SHOT.debris * P, rate: 1 + globalThis.dice() * 0.3, dest: d })) break;
         this.crunch(P * 0.8, d, 0.15); this.tone('triangle', 900, 120, 0.2 * P, 0.4, 0, d); this.clatter(P, d, 10, 1.8); break;
-      case 'glass': if (this.shot('glass', { gain: SHOT.glass, rate: 0.9 + Math.random() * 0.25, dest: d })) break;
-        for (let i = 0; i < 18; i++) { this.burst('white', 'bandpass', 4000 + Math.random() * 6000, 12, 0.25, 0.05 + Math.random() * 0.25, d, Math.random() * 0.4); this.tone('sine', 3000 + Math.random() * 5000, 2500, 0.03, 0.3, Math.random() * 0.5, d); } break;
+      case 'glass': if (this.shot('glass', { gain: SHOT.glass, rate: 0.9 + globalThis.dice() * 0.25, dest: d })) break;
+        for (let i = 0; i < 18; i++) { this.burst('white', 'bandpass', 4000 + globalThis.dice() * 6000, 12, 0.25, 0.05 + globalThis.dice() * 0.25, d, globalThis.dice() * 0.4); this.tone('sine', 3000 + globalThis.dice() * 5000, 2500, 0.03, 0.3, globalThis.dice() * 0.5, d); } break;
       case 'explosion':
-        if (this.shot('explosion', { gain: SHOT.explosion, rate: 0.85 + Math.random() * 0.2, dest: d })) {
-          this.shot('boom', { gain: SHOT.boom, rate: 0.8 + Math.random() * 0.2, dest: d }); this.shot('debris_big', { gain: SHOT.debris, dest: d, delay: 0.35 }); break;
+        if (this.shot('explosion', { gain: SHOT.explosion, rate: 0.85 + globalThis.dice() * 0.2, dest: d })) {
+          this.shot('boom', { gain: SHOT.boom, rate: 0.8 + globalThis.dice() * 0.2, dest: d }); this.shot('debris_big', { gain: SHOT.debris, dest: d, delay: 0.35 }); break;
         }
         this.tone('sine', 70, 22, 1.6, 2.2, 0, d); this.burst('brown', 'lowpass', 260, 0.5, 2.0, 4.0, d, 0, 60); this.burst('white', 'lowpass', 2400, 0.5, 1.0, 1.4, d, 0, 300);
-        for (let i = 0; i < 10; i++) this.burst('crackle', 'highpass', 500, 0.7, 0.8, 0.5, d, 0.1 + Math.random() * 2);
+        for (let i = 0; i < 10; i++) this.burst('crackle', 'highpass', 500, 0.7, 0.8, 0.5, d, 0.1 + globalThis.dice() * 2);
         this.clatter(1.4, d, 20, 3.5);
         break;
       case 'step': { // a footstep on foot (walker.js): p is how hard (running ~1); soft ground (grass, sand, snow) duller and quieter
-        const soft = pos?.soft ? 0.55 : 1, k = 0.9 + Math.random() * 0.2;
+        const soft = pos?.soft ? 0.55 : 1, k = 0.9 + globalThis.dice() * 0.2;
         this.burst('brown', 'lowpass', (soft < 1 ? 260 : 420) * k, 0.8, 0.16 * P * soft, 0.07, d);
         this.burst('white', 'bandpass', (soft < 1 ? 900 : 2200) * k, 1.4, 0.035 * P * soft, 0.04, d, 0.005);
         break;
       }
       case 'chirp': this.burst('brown', 'lowpass', 180, 1, 0.6 * P, 0.25);
-        if (this.shot('tyre_chirp', { gain: SHOT.chirp * P, rate: 0.95 + Math.random() * 0.2 })) break;
+        if (this.shot('tyre_chirp', { gain: SHOT.chirp * P, rate: 0.95 + globalThis.dice() * 0.2 })) break;
         this.burst('white', 'bandpass', 2600, 4, 0.22 * P, 0.12, this.fx, 0, 1700); this.burst('white', 'bandpass', 2300, 4, 0.18 * P, 0.1, this.fx, 0.07, 1600); break;
-      case 'splash': if (this.shot('splash', { gain: SHOT.splash * P, rate: 0.85 + Math.random() * 0.3, dest: d })) break;
-        this.burst('white', 'lowpass', 3000, 0.5, 0.7 * P, 1.3, d, 0, 500); this.burst('brown', 'lowpass', 300, 1, 0.7 * P, 0.9, d); for (let i = 0; i < 8; i++) this.burst('white', 'bandpass', 1500 + Math.random() * 3000, 4, 0.15 * P, 0.1, d, 0.2 + Math.random() * 0.8); break;
+      case 'splash': if (this.shot('splash', { gain: SHOT.splash * P, rate: 0.85 + globalThis.dice() * 0.3, dest: d })) break;
+        this.burst('white', 'lowpass', 3000, 0.5, 0.7 * P, 1.3, d, 0, 500); this.burst('brown', 'lowpass', 300, 1, 0.7 * P, 0.9, d); for (let i = 0; i < 8; i++) this.burst('white', 'bandpass', 1500 + globalThis.dice() * 3000, 4, 0.15 * P, 0.1, d, 0.2 + globalThis.dice() * 0.8); break;
       case 'gear': { // lever click in the cockpit, motor whine, then a clunk into the locks
         const lv = this.lever('sw_gear', SHOT.lever, 0.18);
         const rec = this.shot('gear_motor', { gain: SHOT.gear, delay: lv }), lock = (rec ? 3.6 : 2.7) + lv;
@@ -808,13 +809,13 @@ export class Audio {
       }
       case 'flaps': { const lv = this.lever('sw_flaps', SHOT.lever * 1.27, 0.12); this.tone('sawtooth', 220, 260, 0.025, 1.2, lv); this.burst('white', 'bandpass', 1200, 4, 0.03, 1.2, this.fx, lv); this.tone('sine', 120, 80, 0.12, 0.12, 1.2 + lv); break; }
       case 'thunder': {
-        if (this.shot(`thunder_${1 + Math.floor(Math.random() * 3)}`, { gain: SHOT.thunder * (0.5 + P * 0.5), rate: 0.85 + Math.random() * 0.25 })) break;
+        if (this.shot(`thunder_${1 + Math.floor(globalThis.dice() * 3)}`, { gain: SHOT.thunder * (0.5 + P * 0.5), rate: 0.85 + globalThis.dice() * 0.25 })) break;
         this.burst('white', 'highpass', 1500, 0.5, 0.5 * P, 0.25); this.burst('white', 'lowpass', 3000, 0.5, 0.6 * P, 0.7, this.fx, 0.02, 400);
-        for (let i = 0; i < 4; i++) this.burst('brown', 'lowpass', 500, 0.5, (0.9 + Math.random() * 0.6) * (0.5 + P), 3 + Math.random() * 4, this.fx, i * (0.3 + Math.random() * 0.8), 60);
+        for (let i = 0; i < 4; i++) this.burst('brown', 'lowpass', 500, 0.5, (0.9 + globalThis.dice() * 0.6) * (0.5 + P), 3 + globalThis.dice() * 4, this.fx, i * (0.3 + globalThis.dice() * 0.8), 60);
         break;
       }
       case 'bird': // bird strike: a thwack, then the rest of the flock scattering
-        if (this.shot('bird_strike', { gain: SHOT.strike, rate: 0.9 + Math.random() * 0.2, dest: d })) { this.shot('bird_flock', { gain: SHOT.strike * 0.35, rate: 1.05, dest: d, delay: 0.05 }); break; }
+        if (this.shot('bird_strike', { gain: SHOT.strike, rate: 0.9 + globalThis.dice() * 0.2, dest: d })) { this.shot('bird_flock', { gain: SHOT.strike * 0.35, rate: 1.05, dest: d, delay: 0.05 }); break; }
         this.tone('sine', 2400, 3800, 0.08, 0.12, 0, d); this.tone('sine', 2800, 4200, 0.06, 0.1, 0.15, d); this.burst('white', 'bandpass', 600, 2, 0.6, 0.3, d); break;
       case 'click': this.tone('triangle', 1700, 1100, 0.07, 0.05); this.burst('white', 'highpass', 4000, 1, 0.05, 0.02); break;
       case 'clank': this.tone('triangle', 620 + Math.random() * 80, 600, 0.12, 0.6); this.tone('sine', 1500, 1450, 0.05, 0.7); this.tone('sine', 2310, 2300, 0.025, 0.5); this.burst('white', 'bandpass', 3000, 2, 0.12, 0.05); this.tone('sine', 90, 60, 0.25, 0.15); break;
@@ -878,7 +879,7 @@ export class Audio {
     g.setTargetAtTime(1, this.duckEnd, 0.35); // ~1 s back up
   }
   // a cockpit lever/switch click before a motor sound; returns the delay to give the motor (0 if the clip isn't loaded)
-  lever(name, gain, after) { return this.shot(name, { gain, rate: 0.95 + Math.random() * 0.1 }) ? after : 0; }
+  lever(name, gain, after) { return this.shot(name, { gain, rate: 0.95 + globalThis.dice() * 0.1 }) ? after : 0; }
 
   // ---------- mission sounds (rings, countdown, results) ----------
   // Recorded stings, each with a synth fallback, plus optional voice lines (audio.say: off with the callouts setting).
