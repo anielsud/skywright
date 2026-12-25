@@ -107,10 +107,6 @@ export class Aircraft {
 
   // Steering angle (rad, + = left) of the reference front wheel; steerAngle(w) gives one wheel its own angle.
   steerAngle(w = null) { return FK.steerAngle(this, w); }
-  // The air's forces on the airframe at a state the caller sets up (the wind tunnel): air velocity in the body frame, altitude
-  // (air density and speed of sound), flap notch (0-3), the controls and trim as they are; the very sums a step flies by.
-  // Added to F and Taero (body frame, about com); probe: an array that gets one entry per lifting strip.
-  aeroAt(vAirB, alt, flaps, F, Taero, probe = null) { return FK.aeroAt(this, vAirB, alt, flaps, F, Taero, probe); }
   substep(dt, env) { this.happened(FK.substep(this, dt, env)); } // (one small step alone: tests)
   // the box of each of its parts (hull, and tyres), the vehicle's own space: six numbers a part, its low corner and its high one
   boxes(tyres = true) { return FK.boxes(this, tyres); }

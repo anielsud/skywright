@@ -16,10 +16,11 @@ static double litBy(const AirIn& a) { return lo(1, hi(0.05, (lumOf(a.hemiCol) * 
 
 // ---- the sea. An instance for each program and set of colours: the plane's (it leaves the core's partly wet cells out), the shore's (the core's, cut along the water
 // line), the one whose corners know their depth (the layout's water, the lakes), and that again for a city's ponds. Pieces: what the page gave, each of a group that
-// is shown or not. st: the material's numbers in the order of OWN but the layout's window, a pond's own colours, then the plane's middle and how much of it there is
+// is shown or not. The light on it, the sky in it, the wind's ripples and where the plane is: the weather's (weather.h). st: the heights' grids, its own
+// colours, how much foam and whether there's a reef, a pond's own colours and foam
 struct Sea : Aloft {
   enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { G_PLANE, G_SHORE, G_LAYOUT, G_CLIFFS, G_LAKES, G_SQUARES }; enum { FINE, NRM, OUTER, MASK, PICS };
-  enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_COL = 11, S_WAT = 32, S_POND = 36, S_PLANE = 46 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, OWN = 41 };
+  enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_DEEP = 11, S_WAT = 20, S_POND = 22 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, OWN = 41 };
   struct Piece { u32 id, mesh, d; i32 group; };
   u32 pic[PICS], none, noneF, lay, mi[KINDS_], plane; Look* L[KINDS_]; Row<Piece> has_; struct Wet { u32 uid, id; }* wets; const squares::Slot* of; i32 nwet, fresh, seen, side; u32 ids, cut[FINE_U]; float at[4];
   static u32 how(int k) { return k == NRM ? MIPS | REPEAT : k == OUTER ? LINEAR : NEAREST; }
@@ -37,7 +38,7 @@ struct Sea : Aloft {
   }
   // an instance of a kind, made for the first piece that needs it
   u32 wear(int k) {
-    if (mi[k]) return mi[k]; const bool reef = st[S_WAT + 3] > 0; static const int M[KINDS_][2] = {{mat::water_low, mat::water_low_reef}, {mat::water_low_shore, mat::water_low_shore_reef}, {mat::water_low_vdepth, mat::water_low_vdepth_reef}, {mat::water_low_vdepth, mat::water_low_vdepth_reef}};
+    if (mi[k]) return mi[k]; const bool reef = st[S_WAT + 1] > 0; static const int M[KINDS_][2] = {{mat::water_low, mat::water_low_reef}, {mat::water_low_shore, mat::water_low_shore_reef}, {mat::water_low_vdepth, mat::water_low_vdepth_reef}, {mat::water_low_vdepth, mat::water_low_vdepth_reef}};
     const u32 i = mi[k] = Kit::mi(M[k][reef]); for (int q = 0; q < PICS; q++) bind(i, q); tex(i, par::water_low::layCut, lay, NEAREST); put(i, par::water_low::exposure, 1);
     static const Ent E[] = {{par::water_low::fineGrid, 4, 4, ~0}, {par::water_low::outer, 4, 4, ~O_OUTER}, {par::water_low::farM, 4, 4, ~O_FAR}, {par::water_low::layWin, 4, 4, ~O_WIN}, {par::water_low::sunDir, 3, 3, ~O_COL}, {par::water_low::sunCol, 3, 3, ~19}, {par::water_low::skyZen, 3, 3, ~22}, {par::water_low::skyHor, 3, 3, ~25}, {par::water_low::deepCol, 3, 3, ~O_DEEP}, {par::water_low::shallowCol, 3, 3, ~31}, {par::water_low::sandCol, 3, 3, ~34}, {par::water_low::wat, 4, 4, ~O_WAT}, {par::water_low::uTime, 1, 1, AIR(sea)}, HAZE_OF(water_low)};
     L[k] = look(i, ENTS(E), OWN); return i;
@@ -67,8 +68,8 @@ struct Sea : Aloft {
     if (K && n != side) { const u32 was = lay; side = n; lay = texture(n, n, R8); for (const u32 i : mi) if (i) tex(i, par::water_low::layCut, lay, NEAREST); drop(TEX, was); memset(cut, 0xa5, sizeof cut); }
     if (K && differ(bits, cut, nu)) { memcpy(cut, bits, nu * 4); u8* b = anew<u8>(n * n); for (int k = 0; k < n * n; k++) b[k] = cut[k >> 5] >> (k & 31) & 1 ? 255 : 0; texels(lay, n, n, b, n * n); } // (the chunks the layout draws: the sea is left out of them)
     if (groups) {
-      { float q[4]; put(q, st + S_PLANE, 4); if (differ(q, at, 4)) { memcpy(at, q, 16); const float s = q[3], m[16] = {s, 0, 0, 0, 0, 0, -s, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(plane, m); } } // (it stands in x, y and lies down by this)
-      float o[OWN] = {}; put(o, st, 4); put(o + O_OUTER, st + S_OUTER, 3); put(o + O_FAR, st + S_FAR, 4); put(o + O_COL, st + S_COL, 21); put(o + O_WAT, st + S_WAT, 4);
+      const WeatherNums& s_ = A->w->s; { float q[4] = {(float)s_.seaX, (float)s_.water, (float)s_.seaZ, (float)s_.seaScale}; if (differ(q, at, 4)) { memcpy(at, q, 16); const float s = q[3], m[16] = {s, 0, 0, 0, 0, 0, -s, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(plane, m); } } // (it stands in x, y and lies down by this)
+      float o[OWN] = {}; put(o, st, 4); put(o + O_OUTER, st + S_OUTER, 3); put(o + O_FAR, st + S_FAR, 4); put(o + O_COL, &s_.lightDir.x, 3); put(o + 19, &s_.seaSun.x, 3); put(o + 22, &s_.seaZen.x, 3); put(o + 25, &s_.seaHor.x, 3); put(o + O_DEEP, st + S_DEEP, 9); o[O_WAT] = (float)s_.seaAmb; o[O_WAT + 1] = (float)s_.seaRough; put(o + O_WAT + 2, st + S_WAT, 2);
       o[O_WIN + 2] = 1; if (K) { const double S = sq ? FINE_M : K->S; o[O_WIN] = (float)((sq ? K->fx : K->wx) * S); o[O_WIN + 1] = (float)((sq ? K->fz : K->wz) * S); o[O_WIN + 2] = (float)S; o[O_WIN + 3] = (float)n; }
       for (int k = 0; k < KINDS_; k++) if (mi[k]) { memcpy(L[k]->own, o, sizeof o); if (k == POND) { put(L[k]->own + O_DEEP, st + S_POND, 9); put(L[k]->own + O_WAT + 2, st + S_POND + 9, 1); } send(L[k]); }
     }

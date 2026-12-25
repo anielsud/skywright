@@ -1,3 +1,4 @@
+// src/gfx/layers/sonic.js as it was in JavaScript, for tools/test/fxdraw.js.
 // The supersonic effects (#642 P9): the vapour cone, the plasma sheath and the sonic boom's shock rings of src/sonic.js
 // (F.sonic). The hot-skin glow is the vehicle's (its heat flag, layers/vehicle.js) and the shock diamonds in the flames
 // are meshes in the vehicle's tree (drawn by it, additive). Notes: src/gfx/layers/notes/effects.md.
@@ -5,8 +6,9 @@
 // col; a boom's two rings: m, a). Here the cone and the sheath are one drawable each (sonic_shell_low, sonic_plasma_low),
 // the rings a small set over one mesh (sonic_ring_low); per frame, only while one shows, a transform and one parameter
 // block each. The three programs are in OUTPUTS: linked behind the loading screen (src/gfx/LAYERS.md), never at the boom.
-import { registerLayer, ORDER, BITS } from '../layers.js';
-import { coneGeometry, ringGeometry } from '../../sonic.js';
+import { ORDER, BITS } from '../../../../src/gfx/layers.js';
+import { def as registerLayer } from '../airlayers/defs.js';
+import { coneGeometry, ringGeometry } from './sonicWas.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {

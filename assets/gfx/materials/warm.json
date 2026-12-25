@@ -1399,7 +1399,7 @@
     }
    ]
   },
-  "fx.smoke": {
+  "fx": {
    "file": "src/gfx/layers/fx.js",
    "outputs": [
     {
@@ -1407,14 +1407,81 @@
      "variants": [
       "plain"
      ]
-    }
-   ]
-  },
-  "fx.fire": {
-   "file": "src/gfx/layers/fx.js",
-   "outputs": [
+    },
     {
      "output": "fx_fire_low",
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "trail_blend_low",
+     "needs": [
+      "boatfx"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "trail_add_low",
+     "needs": [
+      "streaks"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_shell_low",
+     "needs": [
+      "air"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_plasma_low",
+     "needs": [
+      "air"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_ring_low",
+     "needs": [
+      "air"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_shell_low",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_plasma_low",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_ring_low",
+     "needs": [
+      "online"
+     ],
      "variants": [
       "plain"
      ]
@@ -4856,80 +4923,6 @@
     }
    ]
   },
-  "F.sonic.vapour": {
-   "file": "src/gfx/layers/sonic.js",
-   "outputs": [
-    {
-     "output": "sonic_shell_low",
-     "needs": [
-      "air"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "F.sonic.plasma": {
-   "file": "src/gfx/layers/sonic.js",
-   "outputs": [
-    {
-     "output": "sonic_plasma_low",
-     "needs": [
-      "air"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "F.sonic.ringWarm": {
-   "file": "src/gfx/layers/sonic.js",
-   "outputs": [
-    {
-     "output": "sonic_ring_low",
-     "needs": [
-      "air"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "net.sonic": {
-   "file": "src/gfx/layers/sonic.js",
-   "outputs": [
-    {
-     "output": "sonic_shell_low",
-     "needs": [
-      "online"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "sonic_plasma_low",
-     "needs": [
-      "online"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "sonic_ring_low",
-     "needs": [
-      "online"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
   "world.space.sheet": {
    "file": "src/gfx/layers/space.js",
    "outputs": [
@@ -5291,34 +5284,6 @@
    "outputs": [
     {
      "output": "inst_std_low",
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "F.boatFx.mesh": {
-   "file": "src/gfx/layers/trails.js",
-   "outputs": [
-    {
-     "output": "trail_blend_low",
-     "needs": [
-      "boatfx"
-     ],
-     "variants": [
-      "plain"
-     ]
-    }
-   ]
-  },
-  "F.streaks.lines": {
-   "file": "src/gfx/layers/trails.js",
-   "outputs": [
-    {
-     "output": "trail_add_low",
-     "needs": [
-      "streaks"
-     ],
      "variants": [
       "plain"
      ]

@@ -288,6 +288,9 @@ export class Flora {
     if (this.canopy) { if (this.canopyOn !== this.canopy.on) { this.canopyOn = this.canopy.on; this.wantAt = null; } } // (the switch: the trees' reach again)
     if (this.tilesDirty) { this.tilesDirty = false; if (this.w.tiles) { this.tilesChanged(this.w.tiles.tiles); this.wantAt = null; } }
     if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150) { this.wantAt = cam.clone(); this.plan(cam); }
+    // (the grass found every worker taken last frame: it asks before the trees, so the two take turns. With one lane to share, the trees asking first
+    // every frame, no grass came till every tree was made: 10,000 cells, 16 a frame)
+    const first = this.cover.missed; if (first) this.cover.update(cam);
     // time-sliced generation
     const t0 = performance.now(), budget = budgetMs ?? (!this.started ? 40 : G.left() ? grant('flora', this.T.budget) : this.T.budget); this.started = true; // (the frame's share of streaming, frameBudget.js; the first frame's 40 ms: behind the loading screen)
     // a cell is only started if it should fit in what's left of the budget (one is always allowed): overrunning the
@@ -304,7 +307,7 @@ export class Flora {
     }
     if (batch.length && (batch.length >= FW_BATCH || !this.fwSend(batch))) for (const c of batch.reverse()) G.back(c.k);
     spent('flora');
-    this.cover.update(cam);
+    if (!first) this.cover.update(cam);
   }
   // flight_perf's lateness (main.js lateSample): of the cells within D m of (x, z), those with no trees drawn yet (late),
   // and those nearer than the dense radius not drawn dense yet (thin); the cells still to make
@@ -356,7 +359,7 @@ class GroundCover {
   grassInit() { const st = this.straw || (this.straw = this.desert ? [0.42, 0.33, 0.17] : [0.32, 0.36, 0.14]); return { per: this.P.per, desert: this.desert, straw: st, snowline: this.f.w.loc.snowline }; }
   gwFits(ci, cj) { const G = this.f.w.ground, lo = -G.half + 20, hi = -G.half + G.hR * G.hStep - 20; return ci * 16 > lo && cj * 16 > lo && (ci + 1) * 16 < hi && (cj + 1) * 16 < hi; }
   gwSend(list) {
-    const F = this.f, L = F.fwL.claim('grass', 1); if (!L) return;
+    const F = this.f, L = F.fwL.claim('grass', 1); if (!L) { this.missed = true; return; }
     F.fwPrep(L); const id = ++F.fwId; F.fwBusy.set(id, { L });
     L.postMessage({ type: 'tufts', id, cells: list.map(({ k, ci, cj }) => { this.lawn.sent(k, id); return { k, ci, cj, ...this.genIn(ci, cj) }; }) });
   }
@@ -373,7 +376,7 @@ class GroundCover {
     return { cc, F: this.f.forestAt(x0 + CS / 2, z0 + CS / 2) };
   }
   update(cam) {
-    if (!this.P || !this.drawn) return;
+    this.missed = false; if (!this.P || !this.drawn) return;
     const W = this.f.w; this.on = this.level < 2 && cam.y - Math.max(W.sampleGrid(cam.x, cam.z), W.waterLevel) < this.P.agl; if (!this.on) return;
     this.R = this.P.R * (this.level >= 1 ? 0.7 : 1);
     const L = this.lawn, more = slice(2.5, AHEAD), ask = [], FL = !STEP.on ? this.f.fwL : null; if (STEP.on) L.backAll(); // (under the test stepper every cell here: what's in a worker forgotten)

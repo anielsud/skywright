@@ -492,7 +492,7 @@ export class Layers {
     try { L.ctx.pen?.drop(); L.def.dispose?.(L.ctx); } catch (e) { this.fail(L, e); }
     for (const id of o.instances.splice(0)) g.destroyInstances(id); /* (users first, INTERFACE.md section 3: a drawable with instances is refused) */
     for (const id of o.drawable.splice(0)) g.destroyDrawable(id);
-    for (const id of o.mi.splice(0)) g.destroyInstance(id);
+    for (const id of o.mi.splice(0)) { L.ctx.kit?.forget?.(id); g.destroyInstance(id); } /* (its number goes to another: what the World's kit sent to this one isn't on that) */
     for (const id of o.texture.splice(0)) g.destroyTexture(id);
     for (const id of o.mesh.splice(0)) g.destroyMesh(id);
     for (const url of o.material.splice(0)) {

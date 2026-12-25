@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../../../vendor/addons/BufferGeometryUtils.js';
 import { mulberry32 } from '../../../src/noise.js';
-import { FOG } from '../../../src/shaders.js';
+const FOG = {}; // (the haze's values, which only three's programs read)
 import { KIND } from '../../../src/layout/format.js';
 import { toLocal } from '../../../src/realworld.js';
 import { STEP } from '../../../src/stepClock.js';

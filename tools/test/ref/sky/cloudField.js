@@ -3,7 +3,7 @@
 // self-shadow (dark bases, bright sunny tops), a flat cut at the condensation level, and forward
 // scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching.
 import * as THREE from 'three';
-import { FOG } from '../../../../src/shaders.js';
+import { FOG } from './weather.js';
 import { cloudNoiseTexture } from '../../../../src/sky.js';
 import { makeNoise, mulberry32 } from '../../../../src/noise.js';
 import { puffsK } from '../../../../src/paintK.js';

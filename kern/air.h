@@ -1,4 +1,4 @@
-// The air of a frame: its light, haze and sky as the materials take them (src/airK.js puts the World's numbers in; the frame-wide
+// The air of a frame: its light, haze and sky as the materials take them (the World's weather's numbers, weather.h give; the camera's and the tier's looks: src/airK.js; the frame-wide
 // slots: gfx/materials/CONVENTIONS.md). The numbers come in as one run (AIR_IN); what is made of them is one run of floats
 // (AIR_OUT) that every reader's parameters point into (record.h Look): the global slots, the dome, the water, the clouds, the
 // rain, the falls. How the work is kept to what matters: all but the camera's own part is made again only when a number that came
@@ -31,7 +31,9 @@ static double ramp(double a, double b, double x) { const double t = lo(1, hi(0, 
 static double lumOf(const double* v) { return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
 static void toned(double* v, double k) { if (k == 1) return; const double y = lumOf(v); for (int i = 0; i < 3; i++) v[i] = y + (v[i] - y) * k; }
 static V3 unit(const double* v) { const double l = sq(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return l > 0 ? V3{v[0] / l, v[1] / l, v[2] / l} : V3{0, 0, 0}; }
+struct Weather;
 struct Air {
+  Weather* w; // (the World's it is made from: weather.h)
   AirIn in, was; AirOut o; double wb[3], fall, foot; float sent[120]; u32 has, told; i32 up; Tape t; // (wb: airK.js wbK; fall, foot: the haze's falloff and base; has, told: the slots there are, and sent)
   static void put(float* o, const double* v, int n = 3) { for (int i = 0; i < n; i++) o[i] = (float)v[i]; }
   void slot(int k, double x, double y, double z, double w) { float* s = o.slots + k * 4; s[0] = (float)x; s[1] = (float)y; s[2] = (float)z; s[3] = (float)w; has |= 1u << k; }

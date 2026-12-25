@@ -7,7 +7,6 @@ import { wbK } from '../../airK.js';
 import { registerLayer, BITS, orderOf3 } from '../layers.js';
 import { Pen } from '../pen.js';
 import { TreesK, PIC } from '../../groveK.js';
-import { FOG } from '../../shaders.js';
 import { STEP } from '../../stepClock.js';
 import { LATE } from '../../drawOrder.js';
 import { shown } from '../../place.js';
@@ -50,7 +49,7 @@ registerLayer({
     for (const T of S.pics) { const im = T.tex ? null : T.src(); if (im && im.width && im.complete !== false) photo(ctx, T, im); }
     shade(S, ctx); if (!fl.captured && S.pics[0].tex) S.t0 ||= t0;
     const e = camera.matrixWorld.elements, C = fl.cover;
-    K.frame({ x: e[12], y: e[13], z: e[14] }, fl.lo, FOG.uTime.value, C.R || 0, ctx.on && shown(fl.group), C.on && COVER.on && COVER.ctx?.on !== false, g.stats().frame, BITS.city); ctx.pen.send();
+    K.frame({ x: e[12], y: e[13], z: e[14] }, fl.lo, ctx.flight.world.t, C.R || 0, ctx.on && shown(fl.group), C.on && COVER.on && COVER.ctx?.on !== false, g.stats().frame, BITS.city); ctx.pen.send();
     if (K.captured && !fl.captured) { fl.captureMs = t0 - S.t0; S.t0 = 0; } fl.captured = K.captured; fl.rockCaptured = K.stones; C.n = K.tufts;
     S.ms += performance.now() - t0; S.frames++;
   },

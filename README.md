@@ -139,7 +139,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | `src/sky.js`, `src/clouds.js` | Physically based sky (atmosphere LUT, aerial perspective, stars, cirrus) and lit cumulus / overcast cloud layers |
 | `src/audio.js` | Synthesized sound |
 | `src/controls.js`, `src/cameras.js`, `src/hud.js` | Input, cameras, HUD |
-| `src/missions.js` | Ring Race and Landing Challenge |
+| `src/missions.js` | Ring Race and Landing Challenge (worked out in `kern/missions.h`) |
 | `src/hangar.js` | The builder |
 | `src/main.js` | App flow, menus, flight loop |
 

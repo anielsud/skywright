@@ -1,7 +1,8 @@
+// src/streaks.js as it was in JavaScript, for tools/test/fxdraw.js.
 // Speed streaks (visual only): faint lines of air rushing past the camera in rocket mode, so speed and the direction of
 // travel read even when the view holds nothing but sky (a climbing rocket), and fade out as the air thins.
 import * as THREE from 'three';
-import { clamp } from './noise.js';
+import { clamp } from '../../../../src/noise.js';
 
 const N = 80, R = 45; // streaks, and the radius (m) of the space round the camera they live in
 const _d = new THREE.Vector3(), _r = new THREE.Vector3(), _s = new THREE.Vector3(), _t = new THREE.Vector3();

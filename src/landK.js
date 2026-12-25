@@ -83,6 +83,8 @@ export class LandK {
   }
   // ---- records: begun, arrays put where they're read from (once: an arena that lasts till the next begin), sent
   tmp(A) { this.bytes += A.byteLength; return putIn(this.E, A, this.E.aalloc); }
+  // where A lies, if that's in the memory the renderer reads (it is, in the browser); put there if not
+  lent(A) { return A.buffer === this.E.memory.buffer ? A.byteOffset : this.tmp(A); }
   // several, end to end, as numbers of type T
   cat(L, T) { let n = 0; for (const A of L) n += A.length; const p = this.E.aalloc(n * T.BYTES_PER_ELEMENT) >>> 0, V = new T(this.E.memory.buffer, p, n); let o = 0; for (const A of L) { V.set(A, o); o += A.length; } this.bytes += V.byteLength; return p; }
   begin() { this.E.penBegin(this.p); this.bytes = 0; }

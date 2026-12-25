@@ -7,22 +7,29 @@
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/works.js';
 import { KMOD } from './kernMod.js';
-import { guest } from './lentK.js';
+import { guest, finish } from './lentK.js';
 import { IDS } from './penIds.js';
 
 const BIG = 24 << 20, SPARE = 4 << 20; let E0 = null, look = 0, starts = 0;
 function start() {
-  const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, { ids: IDS.take }); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
+  const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, { ids: IDS.take }); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly'); HELD.set(E, 0);
   E.turn = 0; for (const k of ['areset', 'atrim', 'paintJob', 'penBegin', 'penPark', 'penDrop']) { const f = E[k]; E[k] = (...a) => { E.turn++; return f(...a); }; }
   if (works.shaken) E.paintsMixed((++starts * 0x9e3779b1) | 1);
   if (works.shaken) for (const k in E) if (typeof E[k] === 'function') { const f = E[k]; E[k] = (...a) => { const r = f(...a); E.memory.grow(0); return r; }; } return E; // (turn: whose job the room is in now: simplifyK.js keeps its own between calls)
 }
 // (works.shaken: every call, this one too, ends every view of its memory, as growing does, so that code that holds on to one fails each time and not once in a while: tools/test/node/run.mjs;
 // and paints get their numbers in a scrambled order, another in each module started, so that code that reads an order into them does too: kern/build/paint.h paintNew)
+// what lies in one, or is built in it, holds it; one no longer at work goes back to the host as the last of that does. (Not left to the browser: it
+// collects by how much JavaScript there is, and sees nothing of the 100 MB behind a module's few objects.) In a task of its own, for a job may
+// be in the middle of its work there
+const HELD = new WeakMap(), idle = (E) => E !== E0 && HELD.get(E) === 0, leave = (E) => { if (idle(E)) setTimeout(() => { if (idle(E)) finish(E); }, 500).unref?.(); }; // (a works and how many hold it; no other module is in here)
+export const holdWorks = (E) => { if (HELD.has(E)) HELD.set(E, HELD.get(E) + 1); };
+export const dropWorks = (E) => { if (HELD.has(E)) { HELD.set(E, HELD.get(E) - 1); leave(E); } };
+function retire() { const E = E0; E0 = null; leave(E); }
 // the one at work; a new one once it holds a lot (what lies in the old keeps it: it goes with the last of that), or has gone quiet
 export function works() {
-  if (E0 && E0.given() > BIG) E0 = null;
-  if (!look) { look = setTimeout(() => { look = 0; if (E0 && E0.given() > SPARE) E0 = null; }, 2000); look.unref?.(); }
+  if (E0 && E0.given() > BIG) retire();
+  if (!look) { look = setTimeout(() => { look = 0; if (E0 && E0.given() > SPARE) retire(); }, 2000); look.unref?.(); }
   E0 ||= start(); if (works.shaken) E0.memory.grow(0); return E0;
 }
 // (what has its JavaScript too: null when that's to run)
@@ -32,12 +39,12 @@ export const view = (A) => (A && !ArrayBuffer.isView(A) ? A.array : A);
 export const put = (E, A) => { A = view(A); if (A?.buffer.detached) throw new Error('works: a view from before its memory grew'); if (!A?.length) return 0; if (A.buffer === E.memory.buffer) return A.byteOffset; const p = E.aalloc(A.byteLength + 8) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 export const nums = (E, A) => put(E, A && Float64Array.from(A));
 
-const left = new FinalizationRegistry(({ E, p }) => E.hfree(p));
+const left = new FinalizationRegistry(({ E, p }) => { E.hfree(p); dropWorks(E); });
 export class Lying extends THREE.BufferAttribute {
-  constructor(E, T, p, n, z, norm = false) { super(new T(E.memory.buffer, p, n), z, norm); this.at = { E, T, p, n }; this.uses = 0; left.register(this, { E, p }, this.at); }
+  constructor(E, T, p, n, z, norm = false) { super(new T(E.memory.buffer, p, n), z, norm); this.at = { E, T, p, n }; this.uses = 0; holdWorks(E); left.register(this, { E, p }, this.at); }
   get array() { const a = this.at; if (this.gone) throw new Error('works: a shape used after it was let go'); if (a && this.v.buffer !== a.E.memory.buffer) this.v = new a.T(a.E.memory.buffer, a.p, a.n); return this.v; } // (its memory grew: the same numbers, a new view)
   set array(A) { if (this.at) this.free(); this.gone = false; this.v = A; }
-  free() { const a = this.at; if (!a) return; this.at = null; this.v = new a.T(0); this.count = 0; this.gone = true; left.unregister(a); a.E.hfree(a.p); }
+  free() { const a = this.at; if (!a) return; this.at = null; this.v = new a.T(0); this.count = 0; this.gone = true; left.unregister(a); a.E.hfree(a.p); dropWorks(a.E); }
   clone() { const a = this.at; return a ? lying(a.E, a.T, a.p, a.n, this.itemSize, this.normalized) : new THREE.BufferAttribute(this.array.slice(), this.itemSize, this.normalized); } // (its own, there too)
 }
 Lying.prototype.constructor = THREE.BufferAttribute; // (three's way to make another like it, new a.constructor(array, itemSize): a plain one)

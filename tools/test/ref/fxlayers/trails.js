@@ -1,8 +1,10 @@
+// src/gfx/layers/trails.js as it was in JavaScript, for tools/test/fxdraw.js.
 // A boat's wake and the rocket mode's speed streaks (#642 P9). Notes: src/gfx/layers/notes/effects.md.
 // boatFX.js and streaks.js rewrite their corners every frame they show (the wake from a ring of points dropped behind the
 // boat, the streaks round the camera) and say what to draw in their `trail`; here each is one drawable over a mesh of that
 // size (trail_blend_low, trail_add_low: 1 px lines), the used corners sent while it shows, the opacity when it changes.
-import { registerLayer, ORDER, BITS } from '../layers.js';
+import { ORDER, BITS } from '../../../../src/gfx/layers.js';
+import { def as registerLayer } from '../airlayers/defs.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {

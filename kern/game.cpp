@@ -4,6 +4,7 @@
 #define LENT_MEMORY
 #include "ground.cpp"
 #include "world.h"
+#include "closeup.h"
 #include "woods.h"
 #include "flight.h"
 #include "traffic.h"
@@ -48,10 +49,18 @@ namespace thinning {
 #include "waters.h"
 #include "tracks.h"
 #include "flash.h"
+#include "effects.h"
+#include "hud.h"
+#include "screen.h"
+#include "softShadow.h"
 #include "shed.h"
+#include "tunnel.h"
 #include "nightlamps.h"
 #include "sheets.h"
 #include "partsDraw.h"
+#include "heard.h"
+#include "missions.h"
+#include "cockpit.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -100,10 +109,10 @@ EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(
 EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return nEv; }
 EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
 EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
-EX(aeroAt) double* aeroAt(double* d, const i32* n, double x, double y, double z, double alt, double* probe) {
-  Vehicle A = fresh(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
-}
 // the air at a height: its density, or the speed of sound
+// World.windAt for the page: d and nTh as envSet's. Whether the ground hides the sun (d) from a point: out to 11 km, nowhere past the core (half: its half side)
+EX(windOf) void windOf(double x, double y, double z, double* d, int nTh) { const Env was = EN; EN = {}; for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; const V3 w = windAt({x, y, z}); EN = was; O[0] = w.x; O[1] = w.y; O[2] = w.z; }
+EX(sunOver) int sunOver(double x, double y, double z, double dx, double dy, double dz, double half) { for (int i = 1; i <= 36; i++) { const double t = i * i * 9, X = x + dx * t, Z = z + dz * t; if (ab(X) < half && ab(Z) < half && gridAt(X, Z) > y + dy * t) return 0; } return 1; }
 EX(airAt) double airAt(double h, int sound) { return sound ? speedOfSound(h) : airDensity(h); }
 EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 
@@ -389,7 +398,7 @@ EX(anames) const char* anames() { return ANAMES; }
 EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); static const double SKYS[29] = {0.55, 0.67, 0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.35, 0.7, 0.75, 0.69, 0.7, -0.15, -0.14, -0.135, 0.09, 0.085, 0.082, 0, 0, 0, 0.125, 0}; memcpy(a->in.ringA, SKYS, sizeof SKYS); return a; } // (the sky's curves till its table has been read: skies.h SkyTable)
 EX(airIn) double* airIn(Air* a) { return (double*)&a->in; }
 EX(airWb) double* airWb(Air* a) { return a->wb; }
-EX(airStep) int airStep(Air* a) { a->step(); return a->up; } // (0: the sky from the ground, 1: from high up, 2: and the land melting into the planet)
+EX(airStep) int airStep(Air* a, Weather* w) { a->w = w; if (w) w->give(*a); a->step(); return a->up; } // (0: the sky from the ground, 1: from high up, 2: and the land melting into the planet)
 EX(airBegin) void airBegin(Air* a) { a->t.clear(); }
 EX(airSlots) void airSlots(Air* a, int fresh) { if (fresh) a->told = 0; a->globals(); }
 EX(airTape) const u32* airTape(Air* a) { O[0] = a->t.n; O[1] = a->t.count; return a->t.w; }

@@ -1,13 +1,36 @@
-// The landing lights at night, as they are drawn (gfx/materials/landing_low.mat): the beams in the air in front of the lamps, and the pool of light the main one
+// A vehicle's running lights: which of them are lit and how strongly (Nav; src/navLights.js says where they are on it), and the landing lights at night, as they are drawn (Beams, gfx/materials/landing_low.mat): the beams in the air in front of the lamps, and the pool of light the main one
 // throws on the ground: ONE quad lying on it under the lamp's cone, placed each frame it is lit where the cone's lower edge meets what is drawn there (world.h groundAt),
 // over all the ground the cone lights. In the World's module, whose ground it lies on. The page's side: src/gfx/layers/lights.js.
 #pragma once
 #include "pen.h"
-#include "world.h"
+#include "flight.h"
 namespace game {
-// a frame, from the page: whether they show; the vehicle's matrix; the lamp: how strong (0: out), its place and what it looks at in the vehicle's frame, how far it reaches, how fast it fades, half its cone's angle, how much of its edge is soft, its colour
-struct Lamp { double on, root[16], power, at[3], to[3], reach, decay, angle, soft, col[3]; };
+// the light the landing lamps throw on the ground, one between them: how strong now (0: out), its place and what it looks at in the vehicle's frame, how far it reaches, how fast it fades, half its cone's angle, how much of its edge is soft, its colour
+struct Lamp { double power, at[3], to[3], reach, decay, angle, soft, col[3]; };
 struct Ray { double lit, col[3], k, m[16]; }; // (a beam: its colour and strength, its place in the vehicle's frame)
+struct Nav {
+  static constexpr int LAMPS = 24, RAYS = 8, LANDING = 3; struct Bulb { i32 kind, part; }; // (kind: 0 steady, 1 a strobe, 2 a beacon, LANDING; part: whose it is, -1 nobody's)
+  double land, shines; Lamp spot; Ray ray[RAYS]; float on[LAMPS]; Bulb bulb[LAMPS]; i32 n, nRay, spots, car, of[RAYS]; double full, agl, aglT; // (land: how far the landing lights are up; shines: a beam or the light on the ground shows; spots: it throws one, at full `full`; of: whose beam each is)
+  // want: 0..1 the landing lights (NaN: as they are); A: the vehicle (0: a hand-made one, all of it there); night 0..1; fog: how thick. -> whether a lamp's changed
+  bool frame(double dt, double want, bool dead, double night, double fog, const Vehicle* A) {
+    if (want == want) land += (want - land) * lo(1, dt * 4); bool other = false, lit = false;
+    for (int i = 0; i < n; i++) { const Bulb& b = bulb[i]; const double v = dead || (A && b.part >= 0 && A->P[b.part].alive == 0) ? 0 : b.kind == LANDING ? land : 1; if (ab(on[i] - v) > 0.004 || (v != on[i] && (v == 0 || v == 1))) { on[i] = (float)v; other = true; } lit |= b.kind == LANDING && on[i] > 0; }
+    shines = 0; const double haze = clampd(fog / 2.7e-5, 1, 4); for (int i = 0; i < nRay; i++) { Ray& r = ray[i]; r.k = on[of[i]] * night * (0.05 + 0.03 * haze); r.lit = r.k > 0.002; if (r.lit != 0) shines = 1; } // (murk shows the beam)
+    if (spots) { spot.power = full * (lit ? land : 0) * night; if (spot.power > 0) shines = 1; } return other;
+  }
+  // a vehicle that flies or drives: the landing lights with the gear down (one that folds) or low (below 300 m or so), a car's headlights after dark; all of it off on a wreck
+  bool fly(const Vehicle& A, double dt, double night, double fog) {
+    const Head& h = A.h; aglT -= dt; if (aglT <= 0) { aglT = 0.3; agl = h.xy - groundAt(h.xx, h.xz, INF).h; }
+    return frame(dt, car ? night > 0.3 : (h.hasRetract != 0 && h.gearDown != 0) || agl < 300, h.dead != 0, night, fog, &A);
+  }
+};
+EX(nvSize) int nvSize() { return sizeof(Nav); }
+// bulbs: kind, part, n of them; of: the bulb of each of its beams; rays: their colours and places (Ray); spot: the light on the ground (Lamp), 0 none
+EX(nvNew) void nvNew(Nav* N, const i32* bulbs, int n, const i32* of, const Ray* rays, int nr, const Lamp* spot, double full, int car) {
+  N->n = n < Nav::LAMPS ? n : Nav::LAMPS; N->nRay = nr < Nav::RAYS ? nr : Nav::RAYS; memcpy(N->bulb, bulbs, N->n * 8); memcpy(N->of, of, N->nRay * 4); memcpy(N->ray, rays, N->nRay * sizeof(Ray)); if (spot) { N->spot = *spot; N->spots = 1; } N->full = full; N->car = car; for (int i = 0; i < N->n; i++) N->on[i] = N->bulb[i].kind == Nav::LANDING ? 0 : 1; }
+EX(nvFrame) int nvFrame(Nav* N, double dt, double want, int dead, double night, double fog) { return N->frame(dt, want, dead, night, fog, 0); }
+EX(nvFly) int nvFly(Nav* N, double* d, const i32* n, double dt, double night, double fog) { return N->fly(vehicleAt(d, n), dt, night, fog); }
+EX(nvOn) const float* nvOn(const Nav* N) { return N->on; }
 
 struct Beams : Kit {
   struct Beam { u32 mi, d; float is[4], at[16]; } *b; i32 nb; Beam pool; float is[15];
@@ -31,9 +54,10 @@ struct Beams : Kit {
   }
   static V3 through(const double* m, const double* p) { return {m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]}; }
   void put(Beam& q, const float* at) { if (!differ(at, q.at, 16)) return; memcpy(q.at, at, 64); place(q.d, at); }
-  void frame(const Lamp& L, const Ray* R) {
-    const bool on = L.on != 0; const double* m = L.root;
-    for (int i = 0; i < nb; i++) { Beam& q = b[i]; const Ray& r = R[i]; const bool v = on && r.lit; show(q.d, v); if (!v) continue; const float g[4] = {(float)r.col[0], (float)r.col[1], (float)r.col[2], (float)r.k}; if (differ(g, q.is, 4)) { memcpy(q.is, g, 16); put4(q.mi, par::landing_low::beam, g); }
+  // root: the vehicle's matrix
+  void frame(const Nav& N, bool on, const double* m) {
+    const Lamp& L = N.spot; const Ray* R = N.ray;
+    for (int i = 0; i < nb; i++) { Beam& q = b[i]; const Ray& r = R[i]; const bool v = on && r.lit != 0; show(q.d, v); if (!v) continue; const float g[4] = {(float)r.col[0], (float)r.col[1], (float)r.col[2], (float)r.k}; if (differ(g, q.is, 4)) { memcpy(q.is, g, 16); put4(q.mi, par::landing_low::beam, g); }
       float at[16]; for (int c = 0; c < 4; c++) for (int e = 0; e < 4; e++) at[c * 4 + e] = (float)(m[e] * r.m[c * 4] + m[4 + e] * r.m[c * 4 + 1] + m[8 + e] * r.m[c * 4 + 2] + m[12 + e] * r.m[c * 4 + 3]); put(q, at); }
     float at[16]; bool lit = on && L.power > 0; if (lit) {
       const V3 p = through(m, L.at), d = unit(through(m, L.to) - p), low = unit(d * fcos(L.angle) + aside(d) * -fsin(L.angle)); const double reach = L.reach ? L.reach : 1600, sl = reaches(p, low, reach), s = sl >= 0 ? sl : reaches(p, d, reach); // (the cone's lower edge: the brightest, nearest ground; else its middle)
@@ -53,6 +77,6 @@ EX(beamsMake) void beamsMake(Beams* B, const i32* n, const float* pos, const flo
   Kit::offset(B->pool.mi, -2, -8); // (past the runway's markings, 0.05 m over the ground and pushed forward (-1, -4): at theirs, rounding would decide which is seen)
   memcpy(B->is, FIRST, 60); Beams::lampOf(B->pool.mi, FIRST, 0); B->end();
 }
-EX(beamsFrame) void beamsFrame(Beams* B, const Lamp* L, const Ray* R) { B->frame(*L, R); }
+EX(beamsFrame) void beamsFrame(Beams* B, const Nav* N, int on, const double* root) { B->frame(*N, on, root); }
 EX(beamsFree) void beamsFree(Beams* B) { B->free(); hfree(B->b); hfree(B); }
 }

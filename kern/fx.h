@@ -7,16 +7,18 @@ namespace game {
 static inline double jig(double a) { return (rnd() - 0.5) * 2 * a; } // (either side of 0, up to a)
 static const int FXN = 20; // (numbers a start: fx_low.mat's five texels)
 struct Puffs {
-  float* R; i32 cap, head, used, lo_, hi_, spawns; double t, end, wx, wz; // (lo_, hi_: those written since they were last sent; end: when the last dies)
-  void make(int n) { memset(this, 0, sizeof *this); cap = lo_ = n; R = (float*)halloc(n * FXN * 4); memset(R, 0, n * FXN * 4); }
+  float* R; i32 cap, head, used, spawns; double t, end, wx, wz; // (head: where the next goes; used: how many of the ring have been; spawns: how many begun in all; end: when the last dies)
+  void make(int n) { memset(this, 0, sizeof *this); cap = n; R = (float*)halloc(n * FXN * 4); memset(R, 0, n * FXN * 4); }
   void add(double x, double y, double z, double vx, double vy, double vz, double life, double s0, double s1, double r, double g, double b, double a, double drag = 0.5, double grav = 0) {
     const int i = head; const double v[FXN] = {x, y, z, t, vx, vy, vz, life, wx, wz, drag, grav, r, g, b, a, s0, s1, rnd() * 6.28, (rnd() - 0.5) * 1.2}; float* q = R + i * FXN; for (int k = 0; k < FXN; k++) q[k] = (float)v[k];
-    if (i < lo_) lo_ = i; if (i + 1 > hi_) hi_ = i + 1; if (i + 1 > used) used = i + 1; head = (i + 1) % cap; end = hi(end, t + life); spawns++;
+    if (i + 1 > used) used = i + 1; head = (i + 1) % cap; end = hi(end, t + life); spawns++;
   }
 };
 enum { FX_TRAIL, FX_ENGINE, FX_FLAME, FX_BURN, FX_SPARKS, FX_DUST, FX_SPRAY, FX_SPLASH, FX_TIRE, FX_FEATHERS, FX_LEAVES, FX_EXPLODE };
+struct Wake; struct Rush; struct Sonic; // (trails.h, sonic.h)
 struct Fx {
-  Puffs smoke, fire; struct { V3 p; double t, k; i32 on; } boom; // (boom: the light of the last explosion: where, how old, how strong (1: one of power 1): flash.h draws it on the ground)
+  Puffs smoke, fire; Wake* wake; Rush* rush; Row<Sonic*> sonics; /* (a boat's, a rocket's, or 0; one a vehicle that can go fast, the other players' too) */ struct { V3 p; double t, k; i32 on; } boom; // (boom: the light of the last explosion: where, how old, how strong (1: one of power 1): flash.h draws it on the ground)
+  const Puffs& pool(int k) const { return k ? fire : smoke; }
   static constexpr double FLASH = 1.2; // (s: how long it lasts)
   double glow() const { return boom.on ? hi(0, 1 - boom.t / FLASH) : 0; }
   static double j(double s) { return (rnd() - 0.5) * s; }
@@ -43,7 +45,7 @@ struct Fx {
   }
 };
 EX(fxNew) Fx* fxNew(int smoke, int fire) { Fx* F = (Fx*)halloc(sizeof(Fx)); memset(F, 0, sizeof *F); F->smoke.make(smoke); F->fire.make(fire); return F; }
-EX(fxEnd) void fxEnd(Fx* F) { hfree(F->smoke.R); hfree(F->fire.R); hfree(F); }
+EX(fxEnd) void fxEnd(Fx* F) { hfree(F->smoke.R); hfree(F->fire.R); hfree(F->wake); hfree(F->rush); for (int i = 0; i < F->sonics.n; i++) hfree(F->sonics.p[i]); hfree(F->sonics.p); hfree(F); }
 EX(fxAdd) void fxAdd(Fx* F, int fire, double x, double y, double z, double vx, double vy, double vz, double life, double s0, double s1, double r, double g, double b, double a, double drag, double grav) { (fire ? F->fire : F->smoke).add(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag, grav); }
 // one of the effects at p: v how it goes (a trail: its colour), a and k its numbers (size, power, speed, how many; dust: its kind)
 EX(fxDo) void fxDo(Fx* F, int what, double x, double y, double z, double vx, double vy, double vz, double a, int k) {
@@ -52,6 +54,7 @@ EX(fxDo) void fxDo(Fx* F, int what, double x, double y, double z, double vx, dou
     case FX_SPRAY: return F->spray(p, a); case FX_SPLASH: return F->splash(p, a); case FX_TIRE: return F->tire(p); case FX_FEATHERS: return F->feathers(p); case FX_LEAVES: return F->leaves(p); case FX_EXPLODE: return F->explode(p, a); }
 }
 EX(fxStep) void fxStep(Fx* F, double dt, double wx, double wz) { Puffs* P = &F->smoke; for (int k = 0; k < 2; k++, P = &F->fire) { P->t += dt; P->wx = wx; P->wz = wz; } auto& b = F->boom; if (b.on && (b.t += dt) > Fx::FLASH) b.on = 0; }
-// a pool: O: its ring, how many are in use, those to send (from, to), its clock, when its last dies, how many there have been; sent: they are now
-EX(fxAt) void fxAt(Fx* F, int fire, int sent) { Puffs& P = fire ? F->fire : F->smoke; O[0] = (double)(uptr)P.R; O[1] = P.used; O[2] = P.lo_; O[3] = P.hi_; O[4] = P.t; O[5] = P.end; O[6] = P.spawns; if (sent) { P.lo_ = P.cap; P.hi_ = 0; } }
+// a pool: O: its ring, how many of it are in use, where the next goes, its clock, when its last dies, how many there have been
+EX(fxAt) void fxAt(const Fx* F, int fire) { const Puffs& P = F->pool(fire); O[0] = (double)(uptr)P.R; O[1] = P.used; O[2] = P.head; O[3] = P.t; O[4] = P.end; O[5] = P.spawns; }
+EX(fxSeed) void fxSeed(u32 s) { seed = s; } // (tests: whose chances these are)
 }

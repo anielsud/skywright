@@ -9,7 +9,7 @@
 // in the sky's channel, ordered by renderOrder (x 2; the falls were made before the clouds, so they win the tie at 2).
 // Names: world.streams.group, world.falls.group (the Classic owners).
 import { registerLayer, ORDER, BITS } from './defs.js';
-import { FOG } from '../../../../src/shaders.js';
+import { FOG } from './weather.js';
 import { Hazed, cachedParams } from './liteFog.js';
 import { lookU } from '../../../../src/matLook.js';
 import { shown } from '../../../../src/place.js';

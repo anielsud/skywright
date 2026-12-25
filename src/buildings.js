@@ -6,7 +6,6 @@
 // blinds; lit at night with varied colour temperatures), sky reflections on the glass, normal + roughness maps,
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
-import { FOG, LEAN_U } from './shaders.js';
 import { packK } from './atlasK.js';
 import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
@@ -107,7 +106,7 @@ const LEAN_ANISO = 2; // (the full atlas: 8. Lean walls seen edge-on from the ai
 // it is outside (0 day .. 1 night: each flat, office and shop switches its lights on at its own darkness, so they
 // come on one by one through the dusk); uProf the place's habits (x a city: tower blocks of offices, the streets'
 // glow on the walls; y warm lamps only; z the share of homes lit by a television); uTime for the televisions.
-export const BLD_U = { uDay: { value: 1 }, uLit: { value: new THREE.Vector4() }, uDark: { value: 0 }, uProf: { value: new THREE.Vector4() }, uTime: { value: 0 }, uLeanSky: LEAN_U.uLeanSky, uLeanK: LEAN_U.uLeanK }; // (lean: shaders.js LEAN_U, #480)
+export const BLD_U = { uDay: { value: 1 }, uLit: { value: new THREE.Vector4() }, uDark: { value: 0 }, uProf: { value: new THREE.Vector4() }, uTime: { value: 0 } };
 
 // ---------------- lights at night ----------------
 // How many windows are lit, by hour (the share of flats with someone home and a lamp on, of office floors working or
@@ -145,7 +144,6 @@ export function updateBuildingLights(w, t = 0) {
   BLD_U.uLit.value.set(o.home, o.office, o.shop, o.flood);
   BLD_U.uDark.value = dark; BLD_U.uProf.value.set(P.city, P.warm, P.tv, w.awnD2 ?? 0); BLD_U.uTime.value = t % 1000; // (uProf.w: the painted awnings drawn only past this (squared m); nearer, realCity.js's relief has 3D ones)
   BLD_U.uDay.value = Math.max(0.05, Math.min(1, ((w.sunElev ?? 0.5) + 0.05) * 3)) * (1 - 0.5 * (w.W?.dark ?? 0));
-  if (w.hemi) BLD_U.uLeanSky.value.copy(w.hemi.color).multiplyScalar(w.hemi.intensity ?? 1); // (lean windows: the sky they show, BLD_LEAN)
   return dark;
 }
 
@@ -203,7 +201,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
   const U = { tData: { value: A.data }, tAvg: { value: A.avg }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
-  setLook(mat, () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean ? '2' : ''), [FOG, U, BLD_U, DMG.U]);
+  setLook(mat, () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean ? '2' : ''), [U, BLD_U, DMG.U]);
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
   if (lean) { mat._A = A; mat._pack = solid || ground; leanV2(mat); }
   else mat._A = A; /* (#642 Medium: New mode's layers find a town building material and its atlas by _A at every tier and draw it lean; Classic reads _A on lean materials only, leanV2) */

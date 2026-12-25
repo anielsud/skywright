@@ -5,8 +5,8 @@
 // materials and pictures are shared.
 //
 //   build side   remote.js / net.js, unchanged (F.net: main.js, the players with a RemotePlane)
-// Not here: the peers' crew (layers/people.js draws the player's only) and their supersonic effects (layers/sonic.js reads
-// F.sonic only); the name tags are the page's (DOM).
+// Not here: the peers' crew (layers/people.js draws the player's only) and their supersonic effects (layers/fx.js,
+// kern/sonic.h); the name tags are the page's (DOM).
 // Name: net.peers (each remote root is named so: remote.js).
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { Pictures, Shown, hungOn, vehicleMats } from './vehicleShow.js';

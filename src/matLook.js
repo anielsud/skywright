@@ -3,7 +3,7 @@
 // the batcher (built.js, materialMerge.js) and by the render core's layers, which pick a program and its numbers by it.
 // A material's clone() has no look of its own (three copies its own fields only): copyLook gives it one.
 //
-//   setLook(m, 'canopy', [FOG], { canopy: true })                 a look
+//   setLook(m, 'canopy', [], { canopy: true })                 a look
 //   setLook(m, 'heat|' + lookKey(base), [heatU], { heat: true }, base.look)   the same laid over another's
 //
 // key: a string, or a function giving one (a kind that follows a setting). U's entries: objects, or functions giving one.

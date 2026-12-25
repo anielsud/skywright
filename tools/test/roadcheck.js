@@ -150,38 +150,32 @@ async function minorCheck(w, c, ctx) {
 }
 
 
-// The near-camera ground detail (World.updateDetail) at a few road points: inside, its vertices are the physics ground
+// The near-camera ground detail (kern/closeup.h) at a few road points: inside, its vertices are the physics ground
 // (sampleGrid) exactly away from the roads, and never above it (under and beside a road it is let down: it is hidden
 // there, and must not rise through the road's ribbon); its edge is the patch's own surface (no seam); rebuilding it
 // stays cheap, counted as work, not timed (a timing verdict depends on the machine): per rebuild, its vertices and the
 // road index's work for them (RoadSurface.q calls, and the segments and junction boxes each one tests).
 export function detailCheck(w) {
   const roads = w.net.roads.filter((r) => r.kind !== 'rail' && r.pts.length > 10), lim = w.half - 1500, out = { n: 0, inner: 0, above: 0, edge: 0, times: [], shown: 0, work: [] };
-  const RS = w.roadSurf, q0 = RS?.q, tally = { q: 0, tests: 0 };
-  if (RS) RS.q = function (x, z, deck = false, y) { // (what q looks at, as q finds it: the segments in its cell, the junction boxes there)
-    tally.q++; const C = this.cell, ci = Math.floor((x + this.half) / C), cj = Math.floor((z + this.half) / C), nC = this.nC;
-    if (ci >= 0 && cj >= 0 && ci < nC && cj < nC) { const c = cj * nC + ci; tally.tests += this.start[c + 1] - this.start[c] + (deck ? 0 : this.jcell.get(c)?.length ?? 0); }
-    return q0.call(this, x, z, deck, y);
-  };
-  try { detailSpots(w, roads, lim, out, tally); } finally { if (RS) RS.q = q0; }
+  detailSpots(w, roads, lim, out);
   const T = out.times.sort((a, b) => a - b); out.ms = T.length ? T[T.length >> 1] : 0;
   out.worst = out.work.reduce((m, k) => (k.tests > (m?.tests ?? -1) ? k : m), null) ?? { verts: 0, q: 0, tests: 0 };
   return out;
 }
-function detailSpots(w, roads, lim, out, tally) {
+function detailSpots(w, roads, lim, out) {
+  const N = w.near, [D, DS] = w.detailGrid(), n = D + 1, RS = w.roadSurf, on = new Uint8Array(n * n);
+  // (what a point's road lookup reads: the segments in its cell, the junction boxes there)
+  const reads = (x, z) => { const C = RS.cell, ci = Math.floor((x + RS.half) / C), cj = Math.floor((z + RS.half) / C), c = cj * RS.nC + ci; return ci >= 0 && cj >= 0 && ci < RS.nC && cj < RS.nC ? RS.start[c + 1] - RS.start[c] + (RS.jcell.get(c)?.length ?? 0) : 0; };
   const picks = []; for (let k = 0; picks.length < 4 && k < roads.length * 4; k++) { const r = roads[(k * 7) % roads.length], p = r.pts[(k * 13) % r.pts.length]; if (Math.abs(p.x) < lim && Math.abs(p.z) < lim) picks.push(p); }
   for (const p of picks) {
     const cp = { x: p.x, y: w.sampleGrid(p.x, p.z) + 3, z: p.z };
-    w.detailAt = null; w.patchAt = null; w.updatePatch(cp);
-    if (!out.warm) { w.updateDetail(cp); w.detailAt = null; out.warm = true; } // (the first build compiles the code: not what a frame pays)
-    tally.q = tally.tests = 0;
-    const t0 = performance.now(); w.updateDetail(cp); out.times.push(performance.now() - t0);
-    if (!w.detail.visible) continue; out.shown++;
-    const D = w.detailD, n = D + 1, P = w.detail.geometry.attributes.position.array, R = w.hR, st = w.hStep;
-    out.work.push({ verts: n * n, q: tally.q, tests: tally.tests });
+    N.forget(); const t0 = performance.now(); N.update(cp); out.times.push(performance.now() - t0);
+    if (!N.detail.shown) continue; out.shown++;
+    const P = N.detail.array(0), R = w.hR, st = w.hStep; let tests = 0; for (let k = 0; k < n * n; k++) tests += RS ? reads(P[k * 3], P[k * 3 + 2]) : 0;
+    out.work.push({ verts: n * n, q: N.worked, tests }); N.raw(DS, Math.round(P[0] / DS), Math.round(P[2] / DS), n, on);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const o = (j * n + i) * 3, x = P[o], y = P[o + 1], z = P[o + 2], e = Math.min(i, j, D - i, D - j); out.n++;
-      if (e >= 4) { const d = y - w.sampleGrid(x, z); out.above = Math.max(out.above, d); let road = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) road |= w.detailOn[(j + b) * n + i + a]; if (!road) out.inner = Math.max(out.inner, Math.abs(d)); }
+      if (e >= 4) { const d = y - w.sampleGrid(x, z); out.above = Math.max(out.above, d); let road = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) road |= on[(j + b) * n + i + a]; if (!road) out.inner = Math.max(out.inner, Math.abs(d)); }
       if (e === 0) out.edge = Math.max(out.edge, Math.abs(y - w.triAt(w.Hh, R + 1, (x + w.half) / st, (z + w.half) / st)));
     }
   }
@@ -190,7 +184,7 @@ function detailSpots(w, roads, lim, out, tally) {
 // The ground never shows through the road (#228): over the road surfaces the game draws (roads.js buildRoadMeshes:
 // tarmac, gravel shoulders, a city's pavements; not bridge decks or tunnels), sampled every ~2 m, the ground each of
 // its meshes draws there may not be above them: the coarse core mesh (H, far away), the patch (the baked grid Hh,
-// round the camera) and the detail mesh (World.updateDetail, close up: built at `spots` road points, compared over
+// round the camera) and the detail mesh (kern/closeup.h, close up: built at `spots` road points, compared over
 // the road within it). Returns per layer { n samples, over: samples more than OVER above, worst, spots (40 m) }.
 // stride: every stride-th road triangle (New York draws ~9M).
 const OVER = 0.05, BLEED = 0.001; // (metres; the share of the road that may still be under: tunnel mouths, a bridge's abutment in a cutting)
@@ -220,11 +214,11 @@ export function bleedCheck(w, { spots = 6, stride = 1 } = {}) {
     each(v, (x, z, y) => { if (!onGround(x, z, y)) return; tally('patch', x, z, w.triAt(w.Hh, w.hR + 1, (x + half) / w.hStep, (z + half) / w.hStep) - y); tally('coarse', x, z, w.sampleCoarse(x, z) - y); });
   }
   // the detail mesh, built round a few road points (the most bent part of the busiest roads: junctions, switchbacks)
-  const roads = w.net.roads.filter((r) => r.kind !== 'rail' && r.pts.length > 10 && !r.tunnel && !r.minor), D = w.detailD, DS = w.detailS, n = D + 1, B = 4; // (the streets: the ways off the street network are sampled in their own check)
+  const roads = w.net.roads.filter((r) => r.kind !== 'rail' && r.pts.length > 10 && !r.tunnel && !r.minor), [D, DS] = w.detailGrid(), n = D + 1, B = 4; // (the streets: the ways off the street network are sampled in their own check)
   for (let s = 0; s < spots && roads.length; s++) {
     const r = roads[(s * 7919) % roads.length], p = r.pts[(s * 31) % r.pts.length]; if (Math.abs(p.x) > w.half - 1500 || Math.abs(p.z) > w.half - 1500) continue;
-    const cp = { x: p.x, y: w.sampleGrid(p.x, p.z) + 3, z: p.z }; w.detailAt = null; w.patchAt = null; w.updatePatch(cp); w.updateDetail(cp); if (!w.detail.visible) continue;
-    const P = w.detail.geometry.attributes.position.array, x0 = P[0], z0 = P[2];
+    const cp = { x: p.x, y: w.sampleGrid(p.x, p.z) + 3, z: p.z }; w.near.forget(); w.near.update(cp); if (!w.near.detail.shown) continue;
+    const P = w.near.detail.array(0), x0 = P[0], z0 = P[2];
     const det = (x, z) => { const fx = (x - x0) / DS, fz = (z - z0) / DS; if (fx < B || fz < B || fx >= D - B || fz >= D - B) return null; const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, vv = fz - j, h = (a, b) => P[((j + b) * n + i + a) * 3 + 1];
       return u + vv <= 1 ? h(0, 0) + (h(1, 0) - h(0, 0)) * u + (h(0, 1) - h(0, 0)) * vv : h(1, 1) + (h(0, 1) - h(1, 1)) * (1 - u) + (h(1, 0) - h(1, 1)) * (1 - vv); };
     for (const v of tris) { if (Math.abs(v[0] - p.x) > D * DS / 2 || Math.abs(v[2] - p.z) > D * DS / 2) continue; each(v, (x, z, y) => { const g = det(x, z); if (g != null && onGround(x, z, y)) tally('detail', x, z, g - y); }); }
@@ -286,7 +280,7 @@ export function cityGroundCheck(w, { x0 = -9000, x1 = -3000, z0 = 4000, z1 = 120
 // real junction's roadway and corners cover whatever its kerbs do. Sampled every 0.5 m, against what the road meshes draw there (tarmac, a city's pavements, the solid inner part
 // of a gravel shoulder; the shaders' cut-outs at the junctions emulated, rjunc): per junction
 //   hole:   a sample with no road surface drawn (the bare ground between two arms);
-//   bleed:  the ground drawn over the road surface (more than OVER): the near-camera detail mesh (World.updateDetail,
+//   bleed:  the ground drawn over the road surface (more than OVER): the near-camera detail mesh (kern/closeup.h,
 //           at the place's Low spacing and at Ultra's 2 m) or the patch (the baked grid);
 //   apart:  the tarmac drawn and the surface physics stands on (World.sampleGrid) more than 0.12 m apart (beyond the
 //           tarmac's lift over it).
@@ -384,29 +378,28 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
   }
   // the detail mesh, at Low's spacing and at Ultra's (2 m), as built round the middle of each square of junctions. Its
   // inner vertices (more than 4 cells from its edge) lie on a world-wide lattice (multiples of DS) and their heights
-  // depend only on where they are (World.detailVert, then detailLow over their neighbours), so they are read off that
+  // depend only on where they are (kern/closeup.h ground, then low over their neighbours), so they are read off that
   // lattice, each worked out once, instead of building the mesh per square (10,144 builds in New York). A few real
   // builds check that it is the same ground (match).
-  const { detailLow } = await import('../../src/world.js');
-  const lattice = (DS) => { // (I, J) -> the height updateDetail draws at (I * DS, J * DS) away from its edge
-    const BS = 64, raw = new Map(), low = new Map(), cover = w.detailCover(), lift = w.detailLift(DS), h9 = new Float32Array(9), o9 = new Uint8Array(9);
+  const { detailLow } = await import('./ref/closeup.js'), { CloseUpK } = await import('../../src/closeUpK.js');
+  const lattice = (DS) => { // (I, J) -> the height the detail draws at (I * DS, J * DS) away from its edge
+    const BS = 64, raw = new Map(), low = new Map(), lift = DS * (w.loc.city ? 0.05 : 0.15), h9 = new Float32Array(9), o9 = new Uint8Array(9);
     const blk = (M, I, J, mk) => { const k = key(Math.floor(I / BS), Math.floor(J / BS)); let b = M.get(k); if (!b) M.set(k, (b = mk())); return b; };
-    const fill = (I, J, s) => { const b = blk(raw, I, J, () => ({ h: new Float32Array(BS * BS), on: new Uint8Array(BS * BS).fill(2) })), k = (J - Math.floor(J / BS) * BS) * BS + I - Math.floor(I / BS) * BS;
-      if (b.on[k] === 2) { b.h[k] = w.detailVert(I * DS, J * DS, cover); b.on[k] = w.dvOn; } h9[s] = b.h[k]; o9[s] = b.on[k]; };
+    const fill = (I, J, s) => { const i0 = Math.floor(I / BS) * BS, j0 = Math.floor(J / BS) * BS, b = blk(raw, I, J, () => { const on = new Uint8Array(BS * BS); return { on, h: w.near.raw(DS, i0, j0, BS, on) }; }), k = (J - j0) * BS + I - i0; h9[s] = b.h[k]; o9[s] = b.on[k]; };
     return (I, J) => { const b = blk(low, I, J, () => new Float32Array(BS * BS).fill(NaN)), k = (J - Math.floor(J / BS) * BS) * BS + I - Math.floor(I / BS) * BS;
       if (Number.isNaN(b[k])) { for (let jb = -1; jb <= 1; jb++) for (let ia = -1; ia <= 1; ia++) fill(I + ia, J + jb, (jb + 1) * 3 + ia + 1); b[k] = detailLow(h9, o9, 4, 3, lift); }
       return b[k]; };
   };
-  const D0 = [w.detailD, w.detailS], grids = detail ? [D0, [256, 2]] : [], match = { squares: 0, verts: 0, bad: 0, worst: 0, at: null };
+  const D0 = w.detailGrid(), near0 = w.near, grids = detail ? [D0, [256, 2]] : [], match = { squares: 0, verts: 0, bad: 0, worst: 0, at: null };
   for (const [D, DS] of grids) {
     const lat = lattice(DS), B = 6, Q = D * DS - 16 * DS - 60, sq = new Map(), shown = []; // (squares well inside the mesh's inner part)
     for (const r of res) { const k = key(Math.floor(r.j.x / Q), Math.floor(r.j.z / Q)); let L = sq.get(k); if (!L) sq.set(k, (L = [])); L.push(r); }
     for (const L of sq.values()) {
       const cx = (Math.floor(L[0].j.x / Q) + 0.5) * Q, cz = (Math.floor(L[0].j.z / Q) + 0.5) * Q, cp = { x: cx, y: w.sampleGrid(cx, cz) + 3, z: cz };
-      // where updateDetail would put the mesh, and whether it would show it (in the core, inside the patch)
+      // where the detail would be put the mesh, and whether it would show it (in the core, inside the patch)
       const i0 = Math.round(cx / DS) - D / 2, j0 = Math.round(cz / DS) - D / 2, x0 = i0 * DS, z0 = j0 * DS, ext = D * DS, lim = w.half - ext / 2 - 10;
-      w.patchAt = null; w.updatePatch(cp); const pr = w.terrainMat.userData.U.skipRect.value;
-      if (!(Math.abs(cx) < lim && Math.abs(cz) < lim) || !w.patch?.visible || x0 < pr.x || z0 < pr.y || x0 + ext > pr.z || z0 + ext > pr.w) continue;
+      w.near.forget(); w.near.update(cp); const pr = w.terrainMat.userData.U.skipRect.value;
+      if (!(Math.abs(cx) < lim && Math.abs(cz) < lim) || !w.near.patch.shown || x0 < pr.x || z0 < pr.y || x0 + ext > pr.z || z0 + ext > pr.w) continue;
       shown.push(cp);
       const det = (x, z) => { const fx = (x - x0) / DS, fz = (z - z0) / DS; if (fx < B || fz < B || fx >= D - B || fz >= D - B) return null; const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, vv = fz - j, h = (a, b) => lat(i0 + i + a, j0 + j + b);
         return u + vv <= 1 ? h(0, 0) + (h(1, 0) - h(0, 0)) * u + (h(0, 1) - h(0, 0)) * vv : h(1, 1) + (h(0, 1) - h(1, 1)) * (1 - u) + (h(1, 0) - h(1, 1)) * (1 - vv); };
@@ -414,19 +407,19 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
     }
     // the check on that: the real mesh at 4 of those squares spread over the place, vertex by vertex where the lattice was read
     if (!shown.length) continue;
-    if (w.detailD !== D || w.detailS !== DS) { w.detailGrid = () => [D, DS]; w.group.remove(w.detail); w.buildDetail(); w.detailOn = null; } // (detailOn: sized for the grid)
+    if (D !== D0[0] || DS !== D0[1]) w.near = new CloseUpK(w, near0.size[0], [D, DS], ...near0.skips);
     for (let t = 0; t < Math.min(4, shown.length); t++) {
       const cp = shown[Math.floor(((t + 0.5) * shown.length) / Math.min(4, shown.length))], n = D + 1;
-      w.detailAt = null; w.patchAt = null; w.updatePatch(cp); w.updateDetail(cp); match.squares++;
-      if (!w.detail.visible) { match.bad++; match.at ??= `(${Math.round(cp.x)}, ${Math.round(cp.z)}) not shown`; continue; }
-      const P = w.detail.geometry.attributes.position.array, i0 = Math.round(P[0] / DS), j0 = Math.round(P[2] / DS);
+      w.near.forget(); w.near.update(cp); match.squares++;
+      if (!w.near.detail.shown) { match.bad++; match.at ??= `(${Math.round(cp.x)}, ${Math.round(cp.z)}) not shown`; continue; }
+      const P = w.near.detail.array(0), i0 = Math.round(P[0] / DS), j0 = Math.round(P[2] / DS);
       for (let j = B - 1; j <= D - B + 1; j++) for (let i = B - 1; i <= D - B + 1; i++) {
         const d = Math.abs(P[(j * n + i) * 3 + 1] - lat(i0 + i, j0 + j)); match.verts++;
         if (d > 0) { match.bad++; if (d > match.worst) { match.worst = d; match.at = `(${(i0 + i) * DS}, ${(j0 + j) * DS}) ${DS} m grid`; } }
       }
     }
   }
-  if (w.detailD !== D0[0]) { delete w.detailGrid; w.group.remove(w.detail); w.buildDetail(); w.detailOn = null; }
+  w.near = near0;
   const out = { n: res.length, samples: 0, hole: 0, bleed: 0, apart: 0, worst: 0, ex: { hole: [], bleed: [], apart: [] }, per: res, match };
   for (const r of res) { r.top = null; out.samples += r.n; for (const k of ['hole', 'bleed', 'apart']) if (r[k] > 0) { out[k]++; if (out.ex[k].length < 4) out.ex[k].push(`(${Math.round(r.j.x)}, ${Math.round(r.j.z)}) ${r[k]}`); } out.worst = Math.max(out.worst, r.worst); }
   return out;

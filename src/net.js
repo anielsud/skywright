@@ -237,7 +237,7 @@ export class Net {
   }
   spawnRemote(pl) {
     if (!pl.design.parts.length) return;
-    try { pl.remote = new RemotePlane(pl, this.F.scene, this.labels); } catch (e) { console.warn('remote plane failed', e); return; }
+    try { pl.remote = new RemotePlane(pl, this.F.scene, this.labels, this.F.effects); } catch (e) { console.warn('remote plane failed', e); return; }
     // someone else broke the sound barrier: the boom reaches us at the speed of sound
     pl.remote.sonic.onBoom = (pos) => {
       const d = this.lastCam ? this.lastCam.distanceTo(pos) : 0;
@@ -392,7 +392,7 @@ export class Net {
     for (const p of this.players.values()) {
       const r = p.remote; if (!r) continue;
       r.update(dt, f.env); r.effects(f.effects); r.updateLabel(camera, units);
-      r.sonic.update(dt, { effects: f.effects, world: f.world });
+      r.sonic.update(dt, { world: f.world });
     }
   }
   // remote planes for the minimap

@@ -2,7 +2,7 @@
 // depth is known. The layout's pieces come and go as its chunks stream and change level (layout/runtime.js wet, counted by waterVer): taken up in the
 // same frame (the sea is cut out under a chunk at once: a chunk's water a frame later was a hole in it till then). What is left here is the page's: the materials, the
 // textures the game makes and rewrites (the fine heights, the ripples' canvas, the streamed tiles' depths, the far field's dry cells), the
-// pieces' arrays, the World's numbers (World.waterU: applyLighting, tiles.js updateWaterDepth, farfield.js).
+// pieces' arrays, the numbers of the pictures (World.waterU: tiles.js updateWaterDepth, farfield.js) and the water's own colours. Its light is the weather's (kern/weather.h).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Aloft, lay } from '../../skyK.js';
 import { shown } from '../../place.js';
@@ -27,7 +27,7 @@ registerLayer({
   },
   update(ctx, frame) {
     const S = ctx.water, { W, U, K } = S, E = K.E, L = W.layout; Aloft.air(ctx, frame);
-    picture(ctx, S, 'outer', U.outerTex.value, 'r16f'); picture(ctx, S, 'mask', U.farMask.value, 'r8'); numbers(K.st, U, W.water, W.towns?.lakes?.pond, S.pics); E.seaBegin(K.p); pieces(S, L);
+    picture(ctx, S, 'outer', U.outerTex.value, 'r16f'); picture(ctx, S, 'mask', U.farMask.value, 'r8'); numbers(K.st, U, W.towns?.lakes?.pond, S.pics); E.seaBegin(K.p); pieces(S, L);
     const b = (o, k) => (o && o.visible && !o.high ? 1 << k : 0), on = ctx.on && shown(W.group) ? b(W.water, GROUP.plane) | b(W.shoreWater, GROUP.shore) | b(L?.group, GROUP.layout) | b(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
     E.seaFrame(K.p, on, L?.sk?.p || 0); K.pen.send();
   },
@@ -39,11 +39,11 @@ function picture(ctx, S, k, t, format) {
   g.textureData(tex, im.data, { width: im.width, height: im.height }); if (tex !== P?.tex) S.K.E.seaPic(S.K.p, PIC[k], tex); S.pics[k] = { of: t, ver: t.version, tex };
 }
 // the World's numbers, in Sea.st's order
-function numbers(s, U, plane, pond, pics) {
-  let k = 0; const c = (q) => { s[k++] = q.r; s[k++] = q.g; s[k++] = q.b; }, f = U.fineGrid.value, o = U.outerOrigin.value, m = U.farMaskOrigin.value, d = U.sunDir.value;
-  s[k++] = f.x; s[k++] = f.y; s[k++] = f.z; s[k++] = f.w; s[k++] = o.x; s[k++] = o.y; s[k++] = pics.outer ? U.outerSize.value : 0; s[k++] = m.x; s[k++] = m.y; s[k++] = pics.mask ? U.farMaskSize.value : 0; s[k++] = U.farCell.value; s[k++] = d.x; s[k++] = d.y; s[k++] = d.z;
-  c(U.sunCol.value); c(U.skyZen.value); c(U.skyHor.value); c(U.deepCol.value); c(U.shallowCol.value); c(U.sandCol.value); s[k++] = U.amb.value; s[k++] = U.rough.value; s[k++] = U.foamAmt.value; s[k++] = U.reef.value;
-  if (pond) { c(pond.deep); c(pond.shallow); c(pond.sand); s[k++] = pond.foam; } else k += 10; s[k++] = plane.x; s[k++] = plane.y; s[k++] = plane.z; s[k++] = plane.scale;
+function numbers(s, U, pond, pics) {
+  let k = 0; const c = (q) => { s[k++] = q.r; s[k++] = q.g; s[k++] = q.b; }, f = U.fineGrid.value, o = U.outerOrigin.value, m = U.farMaskOrigin.value;
+  s[k++] = f.x; s[k++] = f.y; s[k++] = f.z; s[k++] = f.w; s[k++] = o.x; s[k++] = o.y; s[k++] = pics.outer ? U.outerSize.value : 0; s[k++] = m.x; s[k++] = m.y; s[k++] = pics.mask ? U.farMaskSize.value : 0; s[k++] = U.farCell.value;
+  c(U.deepCol.value); c(U.shallowCol.value); c(U.sandCol.value); s[k++] = U.foamAmt.value; s[k++] = U.reef.value;
+  if (pond) { c(pond.deep); c(pond.shallow); c(pond.sand); s[k++] = pond.foam; }
 }
 // the pieces that came and went: the shore once; the layout's chunks' and blocks'; the lakes
 function pieces(S, L) {

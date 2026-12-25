@@ -30,7 +30,7 @@ import { STEP } from '../stepClock.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
-import { terrainMaterial, FOG } from '../shaders.js';
+import { terrainMaterial } from '../shaders.js';
 import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
 import { lookKey, setLook } from '../matLook.js';
@@ -565,11 +565,8 @@ export class Layout {
   winSync() { const { i, j, n, s } = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * s, j * s, s, n); }
   /* whether every chunk over x0..x1, z0..z1 is drawn */
   drawnOver(x0, z0, x1, z1) { return this.sk.covered(x0, z0, x1, z1); }
-  /* cover for a mesh that moves (World's patch and close-up detail about the camera: their square x0..x1, z0..z1 now) */
-  coverRect(o, x0, z0, x1, z1) {
-    if (!o || !this.mats) return; const u = o.userData, c = this.drawnOver(x0, z0, x1, z1); if (u.layBox === undefined) { u.layBox = false; u.layMask = o.layers.mask; }
-    if (c !== u.layBox) { if (c) { u.layMask = o.layers.mask; o.layers.mask = 0; } else o.layers.mask = u.layMask; u.layBox = c; }
-  }
+  /* cover for a square that moves (World.near's patch and detail, closeUpK.js: x0..x1, z0..z1 now) */
+  coverRect(o, x0, z0, x1, z1) { if (this.mats) o.covered = this.drawnOver(x0, z0, x1, z1); }
   touch() { this.coverVer = -1; this.coverList = null; } /* (a mesh of today's added: cover again) */
   // whether the first view is in (World.loaded: the loading screen waits for it)
   viewReady() { return this.progress() >= 1 && (!this.sq || this.sq.ready()); }
@@ -656,12 +653,12 @@ function groundFade(m, D) {
    colours), metalness and roughness (aMR) per vertex */
 function railPair() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
-  setLook(m, 'layoutRailPair', [FOG]);
+  setLook(m, 'layoutRailPair', []);
   return m;
 }
 function roadMat(texName, color, marks = false, yellow = 0) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0 }), T = tex(texName);
-  setLook(m, 'layoutRoad|' + marks, [FOG, { tDet: { value: T }, uYellow: { value: yellow } }]);
+  setLook(m, 'layoutRoad|' + marks, [{ tDet: { value: T }, uYellow: { value: yellow } }]);
   // (the texture and the yellow are uniforms: asphalt without marks, gravel, pavers and the pavements one program, not three)
   return m;
 }

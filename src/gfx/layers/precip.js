@@ -1,5 +1,5 @@
-// The rain (lines a pixel wide) and the snow (points with the glow picture), drawn by C++ (kern/skies.h Drops: the drops are kept and moved there). World.updatePrecip says
-// whether they show, how far they have moved since the last frame drawn, and their colour. Among what is see-through: first, the rain before the snow.
+// The rain (lines a pixel wide) and the snow (points with the glow picture), drawn by C++ (kern/skies.h Drops: the drops are kept and moved there). The World's weather says
+// whether they show, how far they have moved since the last frame drawn, and their colour (kern/weather.h falls). Among what is see-through: first, the rain before the snow.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Vector2 } from 'three';
 import { Aloft } from '../../skyK.js';
@@ -20,9 +20,7 @@ function drops(id, key, output) {
       ctx.precip = { W, o, K: new Aloft(ctx, (E, A) => E.dropsNew(A, key === 'snow' ? 1 : 0, glow, (Math.random() * 2 ** 32) >>> 0), { [output]: mat }) };
     },
     update(ctx, frame) {
-      const { W, o, K } = ctx.precip, s = K.st, c = o.color, m = o.move, t = o.tail; Aloft.air(ctx, frame);
-      s.set([o.visible ? 1 : 0, o.steps, m.x, m.y, m.z, t.x, t.y, t.z, c.r, c.g, c.b, o.opacity, o.count, o.dt, W.t, o.size || 0, W.renderer.getDrawingBufferSize(V2).y / 2]);
-      K.E.dropsFrame(K.p, ctx.on ? 1 : 0); K.pen.send(); o.steps = o.dt = 0; m.set(0, 0, 0);
+      const { W, o, K } = ctx.precip, s = K.st; Aloft.air(ctx, frame); s[0] = o.size || 0; s[1] = W.renderer.getDrawingBufferSize(V2).y / 2; K.E.dropsFrame(K.p, ctx.on ? 1 : 0); K.pen.send();
     },
     dispose(ctx) { ctx.precip?.K.free(); },
   });
