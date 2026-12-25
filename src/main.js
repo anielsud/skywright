@@ -1588,25 +1588,7 @@ function autoNext(f) {
   LS.set('autoQuality', { v: AUTO_V, tier: t }); analytics.capture('auto_quality', { from: autoTier, to: t, active_s: Math.round(A.active), bad_s: Math.round(A.bad), gpu_ms: g.length ? +g[g.length >> 1].toFixed(1) : null });
   autoTier = t; perf.scale = 1; perf.level = 0;
 }
-// Depth precision is set almost entirely by the near plane: at 0.2 m a 24-bit depth buffer resolves only ~250 m steps
-// 30 km out, so from high up the far sea, skirt and terrain tiles z-fight in horizontal bands. Push the near plane out
-// as far as the closest things allow (our own plane's bounding sphere, the ground below the camera); the cockpit view,
-// a close orbit and crashes keep the default.
-function fitNearPlane(f) {
-  const cam = flightCam, ac = f.ac, w = f.world, p = cam.position;
-  let room = 0;
-  if (!ac.dead && !ac.wrecked) {
-    const dAc = p.distanceTo(ac.x) - ac.radius * 1.3;
-    const dGnd = p.y - Math.max(w.heightAt(p.x, p.z), w.waterLevel) - 60; // trees, buildings, hills nearby
-    room = Math.min(dAc, dGnd);
-  }
-  let near = clamp(room * 0.5, 0.2, w.rain?.visible || w.snow?.visible ? 0.5 : 20); // rain/snow streaks right in front of the lens
-  if (rig.mode === 'cockpit' && !ac.dead && rig.near) near = rig.near; // from the seat's clearance (stations.js): the panel and canopy frame never clip
-  // the far plane reaches the edge of the far terrain (where the haze has swallowed everything); depth precision is
-  // set by the near plane, so the long far plane costs next to nothing
-  const view = w.tiles?.far.viewDist() ?? 0, far = Math.max(60000, view, p.y > 5000 ? Math.hypot(view, p.y) * 1.1 : 0); // up high: still reach the world's far edge
-  if (Math.abs(near - cam.near) > 0.02 || far !== cam.far) { cam.near = near; cam.far = far; cam.updateProjectionMatrix(); }
-}
+const _sun = new THREE.Vector2();
 // tests (tools/test, __sky.fixedDt): the game time each drawn frame steps, instead of the frame's own time, so what a
 // test's drawn frames do is the same on any machine (null in play: always)
 let testDt = null;
@@ -1660,20 +1642,11 @@ function frameBody(dt) {
     const tSt = performance.now(); subOut = 0; stepFlight(testDt ?? dt); const tPr = performance.now(); sub('f.step', tPr - tSt - subOut); /* (the step's own: World.update and traffic counted apart) */ // (testDt: tests only, __sky.fixedDt)
     if (F) {
       // sun flare + per-time-of-day grade
-      const w = F.world, sp = flightCam.position.clone().addScaledVector(w.sunDir, 1000).project(flightCam);
-      const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
-      // (whether the sun is hidden: a walk towards it over the ground and through the clouds, only while it's on screen
-      // (the flare is all it's for) and 10 times a second (smoothed below anyway), #469)
-      if (onScreen && !(F.sunAt > F.t - 0.1)) { F.sunAt = F.t; F.sunSeen = w.sunVisibility(flightCam); } else if (!onScreen) F.sunSeen = 0;
-      const vis = F.sunSeen ?? 0; F.sunVis = (F.sunVis ?? 0) + (vis - (F.sunVis ?? 0)) * Math.min(1, dt * 6);
-      post.tick(dt); post.flare(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), onScreen ? F.sunVis * (1 - w.W.dark) : 0, w.sun.color, flightCam.aspect);
-      // Ultra: sun shafts from the open sky around the sun (also when the sun itself is just behind a ridge or a cloud)
-      const fx = perf.level < 1; /* (the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds) */ post.haze = fx;
+      const fx = perf.level < 1, w = F.world, [u, v, flare, shafts, bloom, threshold, warmth, saturation, near, far] = F.round.picture(dt, fx); /* (kern/picture.h; fx: the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds) */ post.haze = fx; _sun.set(u, v);
+      post.tick(dt); post.flare(_sun, flare, w.sun.color, flightCam.aspect); post.shafts(_sun, shafts, w.sun.color); // (Ultra's shafts: from the open sky round the sun, also when it's just behind a ridge or a cloud)
       post.ambientOcclusion({ on: fx, radiusK: 0.04, rMin: 0.25, rMax: 8, maxDist: 1200, strength: 1.5 }); // (a small floor so close-ups get crisp contact shadows, not metre-wide smudges)
-      post.shafts(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), fx && sp.z < 1 && w.sunDir.y > -0.03 ? (1 - w.W.dark) * smoothstep(1.8, 1.0, Math.max(Math.abs(sp.x), Math.abs(sp.y))) : 0, w.sun.color);
-      const golden = Math.max(0, 1 - Math.abs(w.sunElev - 0.08) / 0.3);
-      post.look({ bloom: w.night ? 0.65 : 0.5, threshold: w.night ? 2.5 : 4.0, warmth: golden * 1.5 - w.W.dark * 0.5, saturation: (0.97 + golden * 0.12 - w.W.dark * 0.25) * (1 - 0.7 * (gvis.shown ? smoothstep(0, 0.7, gvis.grey) : 0)), contrast: 1.12, vignette: 0.3 }); // near-neutral colour, a little more contrast: photographic rather than candy
-      fitNearPlane(F);
+      post.look({ bloom, threshold, warmth, saturation, contrast: 1.12, vignette: 0.3 }); // (photographic rather than candy)
+      if (Math.abs(near - flightCam.near) > 0.02 || far !== flightCam.far) { flightCam.near = near; flightCam.far = far; flightCam.updateProjectionMatrix(); }
       setCrewView(renderer.domElement.height, qualityTier()); // (the crews' detail by size on screen: aboard.js)
       const warm = F.warm; if (warm) warm.n++;
       diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F, look: post }); /* (look: the grade's numbers, which the core's post-processing takes above Low: src/gfx/quality.js POST) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();

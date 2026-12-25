@@ -62,6 +62,7 @@ namespace thinning {
 #include "cockpit.h"
 #include "screens.h"
 #include "round.h"
+#include "picture.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -107,9 +108,8 @@ EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicl
 EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
 EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
 // the air at a height: its density, or the speed of sound
-// World.windAt for the page: d and nTh as envSet's. Whether the ground hides the sun (d) from a point: out to 11 km, nowhere past the core (half: its half side)
+// World.windAt for the page: d and nTh as envSet's.
 EX(windOf) void windOf(double x, double y, double z, double* d, int nTh) { const Env was = EN; EN = {}; for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; const V3 w = windAt({x, y, z}); EN = was; O[0] = w.x; O[1] = w.y; O[2] = w.z; }
-EX(sunOver) int sunOver(double x, double y, double z, double dx, double dy, double dz, double half) { for (int i = 1; i <= 36; i++) { const double t = i * i * 9, X = x + dx * t, Z = z + dz * t; if (ab(X) < half && ab(Z) < half && gridAt(X, Z) > y + dy * t) return 0; } return 1; }
 EX(airAt) double airAt(double h, int sound) { return sound ? speedOfSound(h) : airDensity(h); }
 EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 

@@ -28,5 +28,11 @@ export class RoundK {
     const n = play.call(() => lent(ac, wx, (d, c) => this.E.rdSee(this.p, d, c))), L = happenings(this, n); if (!foot) rig.after(dt, ac, focus);
     this.gvis.draw(inside && !!st && !ac.dead); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); world.told = O[12]; return L;
   }
-  end() { if (this.p) this.E.rdEnd(this.p); this.p = 0; }
+  // the picture's own numbers for a drawn frame, a paused one too (kern/picture.h) -> [the sun on the screen (u, v), its flare, its shafts, bloom, its threshold, warmth, saturation, near, far]
+  picture(dt, full) {
+    const f = this.f, { ac, world } = f, rig = this.rig, c = rig.cam, p = c.position, q = c.quaternion, m = c.projectionMatrix.elements; this.pc ||= this.E.pcNew() >>> 0; const E = WorldK.of(world).E, at = E.pcAt(this.pc, 0) >>> 0;
+    new Float64Array(E.memory.buffer, at, 21).set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, m[0], m[5], dt, f.t, +!!full, this.gvis.shown ? this.gvis.grey : 0, world.half, world.tiles?.far.viewDist() ?? 0, ac.x.x, ac.x.y, ac.x.z, ac.radius, +!(ac.dead || ac.wrecked), rig.mode === 'cockpit' && !ac.dead && rig.near ? rig.near : 0]);
+    E.pcTake(this.pc, world.wx.p); return new Float64Array(E.memory.buffer, E.pcAt(this.pc, 1) >>> 0, 10);
+  }
+  end() { if (this.p) this.E.rdEnd(this.p); if (this.pc) this.E.pcEnd(this.pc); this.p = this.pc = 0; }
 }

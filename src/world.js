@@ -778,12 +778,6 @@ export class World {
     this.tiles?.far.setPerfLevel(level); const k = level >= 2 ? 0.6 : 1; if ((this.cloudDetail ?? 1) === k) return;
     this.cloudDetail = k; this.layoutClouds(); this.wx.wrap();
   }
-  // How visible is the sun from the camera? (terrain, clouds and overcast block it)
-  sunVisibility(cam) {
-    const d = this.sunDir, p = cam.position; if (!d || d.y < -0.02) return 0; if (this.W.cover && p.y < this.loc.cloudBase + 500) return 0; /* (under the upper deck) */
-    const v = this.wx.sun(p); return v > 0 && WorldK.of(this).E.sunOver(p.x, p.y, p.z, d.x, d.y, d.z, this.half) ? v * smoothstep(-0.02, 0.08, d.y) : 0;
-  }
-
   // ---------------- wind ----------------
   // (kern/flight.h windAt: what flies in the World's own module asks there)
   windAt(p) { const o = windIn(this, p); return new THREE.Vector3(o[0], o[1], o[2]); }

@@ -14,7 +14,7 @@ import { Callouts } from '../../src/callouts.js';
 import { KeptK } from '../../src/keptK.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/round.h', 'kern/play.h', 'kern/cameras.h', 'kern/sonic.h', 'kern/movers.h', 'kern/traffic.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/heard.h', 'kern/weather.h', 'kern/wreck.h', 'src/roundK.js', 'src/playK.js', 'src/cameras.js', 'src/sonic.js', 'src/traffic.js', 'src/vehicles.js', 'src/trafficK.js', 'src/moversK.js', 'src/launchpad.js', 'src/callouts.js', 'src/navLights.js', 'src/destruction.js', 'tools/test/roundk.js'] };
+export const nodeSuite = { files: ['kern/round.h', 'kern/picture.h', 'kern/play.h', 'kern/cameras.h', 'kern/sonic.h', 'kern/movers.h', 'kern/traffic.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/heard.h', 'kern/weather.h', 'kern/wreck.h', 'src/roundK.js', 'src/playK.js', 'src/cameras.js', 'src/sonic.js', 'src/traffic.js', 'src/vehicles.js', 'src/trafficK.js', 'src/moversK.js', 'src/launchpad.js', 'src/callouts.js', 'src/navLights.js', 'src/destruction.js', 'tools/test/roundk.js'] };
 const on = (o) => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0, gas: 0, rev: 0, hand: 0, brake: 0, ...o }), wave = (i, a, b) => Math.sin(i / a) * b, DT = [1 / 60, 1 / 60, 0.022, 0.07, 0.1, 1 / 120], V = (...a) => new THREE.Vector3(...a);
 // need: what has to have come of it, and in how many frames (or it tested nothing)
 const RUNS = [
@@ -24,14 +24,15 @@ const RUNS = [
   { id: 'a car down the street', car: 'Dune Buggy', world: 'nyc', n: 500, c: (i) => on({ gas: 1, roll: wave(i, 50, 0.6) }), need: { moved: 200 } },
   { id: 'into the ground', car: 'Kestrel', world: 'islands', n: 420, from: (ac, env) => ac.spawn(env, V(900, 0, 600), 0.6, { air: true, alt: 260, speed: 200, pitch: -1.2 }), c: () => on({ throttle: 1 }), need: { shaken: 1, over: 1 } },
 ];
-export const cases = () => RUNS.map((r) => ({ id: r.id, world: r.world, cost: 5 }));
+export const cases = () => [...RUNS.map((r) => ({ id: r.id, world: r.world, cost: 5 })), { id: 'the picture', world: 'islands', cost: 2 }];
 const CALLS = ['pullup', 'stall', 'sinkrate', 'gear', 'bank', 'rotate', 'posrate', 'smooth', 'firm', 100, 50, 40, 30, 20, 10].map((n) => `vo_${n}`);
 
 export async function runCase(c, { presets }) {
+  if (c.id === 'the picture') return picture();
   const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt(c.world), r = RUNS.find((q) => q.id === c.id), design = presets.find((p) => p.name === r.car), real = [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night]; let clock = 0, pad = null;
   performance.now = () => clock; HEADLESS.on = false; NAV_U.night.value = r.night || 0; world.night = !!r.night;
   const fly = (whole) => {
-    clock = 1000; Math.random = mulberry32(5); WorldK.of(world).E.rdChance(77); noWorld().E.rdChance(78); world.reset(); world.t = 0; const ac = new Aircraft(structuredClone(design), REALISM.arcade); ac.heat ||= heatOf(ac);
+    clock = 1000; Math.random = mulberry32(5); WorldK.of(world).E.rdChance(77); noWorld().E.rdChance(78); world.setWeather('clear'); world.setTime(12); world.night = !!r.night; world.reset(); world.t = 0; world.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); /* (the same air whatever flew before) */ const ac = new Aircraft(structuredClone(design), REALISM.arcade); ac.heat ||= heatOf(ac);
     if (r.from) r.from(ac, env); else if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); } else if (r.pad) { const D = world.pad.S.in(world), dice = () => new Uint8Array(D.E.memory.buffer, D.p, D.n); if (whole) dice().set(pad); else pad = dice().slice(); /* (its steam's own dice) */ world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); } else ac.spawn(env, V(world.runway.x, 0, world.runway.len / 2 - 60), 0);
     const cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); cam.position.copy(ac.x).add(V(0, 6, 25)); const rig = new CameraRig(cam, { addEventListener() {} }); rig.fresh(); const said = [], audio = { ctx: {}, buffers: Object.fromEntries(CALLS.map((n) => [n, 1])), say: (n) => said.push(n) };
     const effects = new Effects({ flash: false, world }), traffic = new Traffic(new Stage(), world, presets), f = { ac, world, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Callouts(audio, ac), stallWarn: !!r.from };
@@ -67,4 +68,26 @@ export async function runCase(c, { presets }) {
   }
   saw.spawns = B.at(-1).pools[0] - B[0].pools[0]; const missing = Object.entries(r.need).filter(([k, m]) => saw[k] < m);
   return [{ name: `${c.id}: two calls, as its pieces`, ok: !bad, why: bad || `${r.n} frames, ${n} numbers` }, { name: `${c.id}: it did what it was to`, ok: !missing.length, why: `${missing.map(([k, m]) => `${k}: not ${m}; `).join('')}${JSON.stringify(saw)}` }];
+}
+
+// ---- how the picture's taken (kern/picture.h), against main.js's own sums as they were: the sun looked at, past and away from, by every hour and weather, low and high, by the vehicle, in its seat and once it's in pieces
+async function picture() {
+  const { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt('islands'), R = mulberry32(3), r = (a, b) => a + R() * (b - a), cam = new THREE.PerspectiveCamera(60, 1.6, 0.2, 60000), K = WorldK.of(w), clear = (p) => K.E.pcClear(w.wx.p, p.x, p.y, p.z, w.half), F = { t: 0, sunVis: 0 }, saw = { flare: 0, shafts: 0, off: 0, behind: 0, close: 0, far: 0, seat: 0, wet: 0, night: 0 };
+  const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), reach = 90000, far_ = w.tiles?.far, gvis = { shown: false, grey: 0 }, rig = { cam, mode: 'chase', near: 0 }, ac = { x: V(), radius: 6, dead: false, wrecked: false };
+  w.reset(); if (far_) far_.viewDist = () => reach; const f = { ac, world: w, t: 0 }, round = new RoundK(f, rig, gvis); let bad = '', n = 0;
+  try {
+    for (let i = 0; i < 6000; i++) {
+      if (i % 100 === 0) { w.setWeather(['clear', 'cloudy', 'storm', 'overcast', 'snow'][(i / 100) % 5]); w.setTime([12, 7, 17.6, 6.2, 9, 22][(i / 100) % 6]); }
+      const dt = r(0.005, 0.1), full = i % 7 !== 0; f.t += dt; F.t = f.t; if (i % 9 === 0) { cam.position.set(r(-9000, 9000), 0, r(-9000, 9000)); cam.position.y = Math.max(w.heightAt(cam.position.x, cam.position.z), w.waterLevel) + [3, 80, 400, 3000, 12000][(i / 9) % 5]; w.wx.frame(0.001, f.t, cam.position, null); }
+      const d = w.sunDir, k = i % 27 < 18 ? 0.5 : 4; cam.fov = r(25, 80); cam.updateProjectionMatrix(); cam.lookAt(cam.position.x + d.x + r(-k, k), cam.position.y + d.y + r(-k, k), cam.position.z + d.z + r(-k, k)); cam.updateMatrixWorld(true);
+      gvis.shown = i % 3 === 0; gvis.grey = R(); ac.x.copy(cam.position).add(V(r(-60, 60), r(-20, 20), r(-60, 60))); ac.dead = i % 40 === 39; ac.wrecked = i % 40 === 38; rig.mode = i % 5 === 4 ? 'cockpit' : 'chase'; rig.near = i % 10 === 4 ? r(0.02, 0.2) : 0;
+      const sp = cam.position.clone().addScaledVector(d, 1000).project(cam), onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4; if (onScreen && !(F.sunAt > F.t - 0.1)) { F.sunAt = F.t; F.sunSeen = clear(cam.position); } else if (!onScreen) F.sunSeen = 0; F.sunVis += ((F.sunSeen ?? 0) - F.sunVis) * Math.min(1, dt * 6);
+      const golden = Math.max(0, 1 - Math.abs(w.sunElev - 0.08) / 0.3), p = cam.position; let room = 0; if (!ac.dead && !ac.wrecked) room = Math.min(p.distanceTo(ac.x) - ac.radius * 1.3, p.y - Math.max(w.heightAt(p.x, p.z), w.waterLevel) - 60);
+      let near = clamp(room * 0.5, 0.2, w.rain?.visible || w.snow?.visible ? 0.5 : 20); if (rig.mode === 'cockpit' && !ac.dead && rig.near) { near = rig.near; saw.seat++; } const far = Math.max(60000, far_ ? reach : 0, p.y > 5000 ? Math.hypot(far_ ? reach : 0, p.y) * 1.1 : 0);
+      const A = [sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5, onScreen ? F.sunVis * (1 - w.W.dark) : 0, full && sp.z < 1 && d.y > -0.03 ? (1 - w.W.dark) * smoothstep(1.8, 1.0, Math.max(Math.abs(sp.x), Math.abs(sp.y))) : 0, w.night ? 0.65 : 0.5, w.night ? 2.5 : 4.0, golden * 1.5 - w.W.dark * 0.5, (0.97 + golden * 0.12 - w.W.dark * 0.25) * (1 - 0.7 * (gvis.shown ? smoothstep(0, 0.7, gvis.grey) : 0)), near, far], B = round.picture(dt, full);
+      A.forEach((v, j) => { n++; if (!(Math.abs(v - B[j]) <= 1e-4 * (1 + Math.abs(v)))) bad ||= `frame ${i}: ${['u', 'v', 'flare', 'shafts', 'bloom', 'threshold', 'warmth', 'saturation', 'near', 'far'][j]} ${B[j]}, not ${v}`; });
+      if (B[2] > 0.05) saw.flare++; if (B[3] > 0.05) saw.shafts++; if (!onScreen) saw.off++; if (sp.z >= 1) saw.behind++; if (B[8] < 0.3) saw.close++; if (B[8] > 5) saw.far++; if (w.rain.visible || w.snow.visible) saw.wet++; if (w.night) saw.night++;
+    }
+  } finally { if (far_) delete far_.viewDist; round.end(); w.setWeather('clear'); w.setTime(12); }
+  const few = Object.entries(saw).filter(([, k]) => k < 100); return [{ name: 'the picture: the sun, the grade and the near plane as they were', ok: !bad, why: bad || `${n} numbers` }, { name: 'the picture: every kind of it seen', ok: !few.length, why: JSON.stringify(saw) }];
 }
