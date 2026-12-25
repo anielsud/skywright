@@ -15,7 +15,7 @@ const own = () => {
   const memory = new WebAssembly.Memory({ initial: 1 }), size = new Map(), spare = []; let at = 16; /* (address 0: nowhere) */
   return { memory, own: true, free(p) { spare.push(p); }, malloc(n) { n = (n + 15) & ~15; let b = -1; spare.forEach((p, i) => { const z = size.get(p); if (z >= n && (b < 0 || z < size.get(spare[b]))) b = i; }); if (b >= 0) return spare.splice(b, 1)[0]; const p = at; at += n; const k = at - memory.buffer.byteLength; if (k > 0) memory.grow((k + 65535) >> 16); size.set(p, n); return p; } };
 };
-const left = typeof FinalizationRegistry === 'undefined' ? null : new FinalizationRegistry(({ h, P }) => { if (h === host) for (const p of P) h.free(p); }), GIVEN = new WeakMap(); // (E -> what it was given)
+const left = typeof FinalizationRegistry === 'undefined' ? null : new FinalizationRegistry(({ h, P }) => { if (h === host || h.own) for (const p of P) h.free(p); }), GIVEN = new WeakMap(); // (E -> what it was given)
 // a guest that's finished with, its memory given back at once (else it is once nothing holds it). What still calls it after gets 0: a layer or a
 // part of the World let go of later frees what is gone already
 const KEPT = new Map(); // (E -> how many still need it, though it may be finished with: what C++ draws, till its layer is gone (lastingK.js); done: it is)

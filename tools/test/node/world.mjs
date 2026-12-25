@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { FACADE_CUT } from '../../../src/cityBuild.js';
 import { fileURLToPath } from 'node:url';
+import { OldHits } from '../ref/hits.js';
 import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
@@ -98,7 +99,7 @@ export function envOf(world) {
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06,
-    walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => (world.tunnelWalls ? world.tunnelWalls(x, z, r, out) : ((out.length = 0), out)), // (stand-in worlds have none) wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
+    walls: (x, z, r, out) => OldHits.of(world).wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => OldHits.of(world).tunnelWalls(x, z, r, out), wallPass: (e, p) => OldHits.of(world).passes(e, p), /* (as the JavaScript found them, for the references and to look with: what is flown and walked asks kern/hits.h) */
     onDebrisHit: () => {},
   };
 }

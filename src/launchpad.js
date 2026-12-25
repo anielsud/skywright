@@ -9,7 +9,7 @@
 // Collision is deliberately simple (flat surfaces): ground(x, z, y) answers World.groundAt on the pad, with the stand's
 // deck ring as a floor at the deck's height for anything at or above it (so a rocket rests on the ring by its fins
 // while its nozzles hang in the hole; nothing of the stand reaches above the deck), the flame trench floor below the
-// hole, and the slab and its ramp. The tower, masts, tanks and buildings are solid obstacles through hit() (World.treeHit,
+// hole, and the slab and its ramp. The tower, masts, tanks and buildings are solid obstacles (kern/missions.h Launch.hit; kern/hits.h,
 // like town buildings); that, the arm's swing and the launch's steam are kern/missions.h Launch. Everything is merged: the slab, buildings and tanks are one draw call on the airport's building
 // material, the stand is a handful of meshes on cached paint materials, and the lamps join the world's night lights.
 import * as THREE from 'three';
@@ -209,10 +209,6 @@ export class LaunchPad {
   // the swing arm has swung far enough back for the vehicle to rise past it (the hold-down clamps wait for this)
   get armClear() { return !this.stand || this.armT > 0.8; }
   get armT() { return this.N[1]; }
-  // a solid obstacle (tower, mast, tank, building) at p, as World.treeHit returns them: [x, y0, z, height, radius]
-  hit(p) {
-    const { E, p: L } = this.S.in(this.world); if (!E.lpHit(L, p.x, p.y, p.z)) return null; const t = [...new Float64Array(E.memory.buffer, E.answer() >>> 0, 5)]; t.solid = true; return t;
-  }
   // lit: the engine start has begun (the swing arm swings back to the tower). go: 0..1 thrust; steam and smoke billow
   // out of the trench while the plume still reaches the pad (h: the vehicle's height above the deck).
   update(dt, go, h, effects, lit = go > 0) {

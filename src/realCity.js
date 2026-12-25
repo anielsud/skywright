@@ -204,7 +204,7 @@ function lazyBoxes(city, t, P, holes, q, fit, fallback, exact = false, tile = nu
     // invisible wall over the pavement and a courtyard's yard.)
     if (city.lines && tile && !(I = city.lines.get(tile))) { bare ||= footBoxes(un(fp), hp.map(un), q.ux, q.uz, true, null, false) || null; return LATER; }
     const t0 = performance.now(), w0 = { ...WORK }, B = parts(), FS = city.footStats, dt = performance.now() - t0, w = workSince(w0);
-    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.states.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I || city.roads, f)) : T; FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
+    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.states.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I || city.roads, f)) : T; t.of?.give(t); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
     if (dt > FS.lazy) { FS.lazy = dt; FS.lazyRedo = parts; } // (lazyRedo: the slowest one again, for tools/test/setbacks.js: info)
     if (w.cells + w.verts > (FS.lazyWork?.cells ?? 0) + (FS.lazyWork?.verts ?? 0)) FS.lazyWork = { ...w, walls: exact ? fp.length : fp.length / 2, boxes: B?.length ?? 0, big: exact }; // (the most work any one took: tools/test/setbacks.js)
     return B;
@@ -562,7 +562,6 @@ export class CityScenery extends CityBuilder {
     const L = this.cwL; if (!L || L.inline) return false;
     return L.lanes.length === 1 && kind !== 'far' && this.farTurn && !this.farBusy && this.farQ?.[0]?.key < 1e6; // (only far jobs drawn now go between: farStep)
   }
-  hit(p) { return this.grid.hit(p, inParts); }
   within(k, x, z) { const e = this.grid.entry(k); return !e.parts || inParts(e.parts, x, z); } // (kern/signs.h: is (x, z) in building k itself, where it's no plain box)
 
   // ---------------- low buildings: streamed by tile ----------------

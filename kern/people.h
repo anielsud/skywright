@@ -7,7 +7,7 @@
 // changed sides or someone was moved.
 // On foot: a capsule moved, pushed out of what's solid and put on the ground, in 1/60 s steps.
 // Knocked over: 17 points at the body's joints under Verlet integration, held at their distances, 120 steps a second. What
-// is solid round a body is asked of the page once a frame, for all of it.
+// is solid round a body is looked for once a frame, for all of it (kern/hits.h).
 #pragma once
 #include "flight.h"
 namespace game {
@@ -20,8 +20,6 @@ template <class T> struct List { // (stays between calls: on the heap)
 static inline double around1(double d, double m) { d -= m * __builtin_trunc(d / m); return d < 0 ? d + m : d; } // (d, wrapped to 0..m)
 
 // ---- what is solid: a wall's box (open: it may have a hole in it, asked of the page), a tree's trunk, the parked vehicle's parts
-struct Solid { double x, z, ux, uz, hl, hw, y0, y1, open; };
-struct Trunk { double x, y, z, r, h; };
 struct Body { V3 x; Qt q; double n; double b[1][6]; V3 in(V3 p) const { return rot(p - x, {-q.x, -q.y, -q.z, q.w}); } }; // (its boxes: low, then high corner, in its own frame)
 static const double STEP_UP = 0.45, STEP_DOWN = 0.5, SLOPE = 0.62, TALL = 1.75, WIDE = 0.3; // (walker.js WALK)
 static inline double bodyY(int i) { return 0.3 + i * 0.18; } // (heights up the body tried against the parts: none fits between two)
@@ -199,12 +197,14 @@ struct Crowd {
 
 // ---- on foot
 struct Foot { V3 x, v; double head, onGround, air, blocked, shoved, gh; V3 gn; double gt; };
-struct Round { const Solid* S; i32 nS; const Trunk* T; i32 nT; const Body* V; }; // (what is solid round someone)
+struct Round { const Upright* S; i32 nS; const Trunk* T; i32 nT; const Body* V; }; // (what is solid round someone)
+// the walls and tunnels within r, the trees' trunks, and vehicle V
+static Round roundAt(double x, double z, double r, const Body* V) { HITS.walls(x, z, r); const Row<Upright>& S = HITS.tunnels(x, z, r, false); const Row<Trunk>& T = HITS.stems(x, z, r); return {S.p, S.n, T.p, T.n, V}; }
 static bool outOfBox(const Round& R, int k, V3 f, double r, V3& out) { // (f: the feet)
-  const Solid& B = R.S[k]; if (B.y1 < f.y + STEP_UP || B.y0 > f.y + TALL + 2.5) return false; // (stepped onto, or high overhead: New York's boxes start at the footprint's base, up to a few metres over the street)
+  const Upright& B = R.S[k]; if (B.y1 < f.y + STEP_UP || B.y0 > f.y + TALL + 2.5) return false; // (stepped onto, or high overhead: New York's boxes start at the footprint's base, up to a few metres over the street)
   const double dx = f.x - B.x, dz = f.z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux; double nu = u - hi(-B.hl, lo(B.hl, u)), nv = v - hi(-B.hw, lo(B.hw, v)), push; const double d = hyp2(nu, nv); if (d > r) return false;
   if (d > 1e-6) { push = r - d; nu /= d; nv /= d; } else { const double pu = B.hl - ab(u), pv = B.hw - ab(v); if (pu < pv) { nu = u < 0 ? -1 : 1; nv = 0; push = pu + r; } else { nu = 0; nv = v < 0 ? -1 : 1; push = pv + r; } } // (inside: out the nearest face)
-  if (B.open != 0 && m_pass(k, f.x, f.y + 1, f.z)) return false; out = {(nu * B.ux - nv * B.uz) * push, 0, (nu * B.uz + nv * B.ux) * push}; return true;
+  if (B.open && HITS.open(B.id, {f.x, f.y + 1, f.z})) return false; out = {(nu * B.ux - nv * B.uz) * push, 0, (nu * B.uz + nv * B.ux) * push}; return true;
 }
 static bool outOfTrunk(const Trunk& t, V3 f, double r, V3& out) {
   if (f.y > t.y + t.h || f.y + TALL < t.y) return false; const double dx = f.x - t.x, dz = f.z - t.z, d = hyp2(dx, dz), R = r + t.r; if (d >= R) return false;
@@ -272,7 +272,7 @@ struct Doll {
   double substep(double h, const Round& R) {
     u64 by[NJ]; for (int i = 0; i < NJ; i++) { const V3 v = (x[i] - prev[i]) * 0.998; prev[i] = x[i]; x[i] = x[i] + v; x[i].y -= 9.81 * h * h; }
     // the ground under each joint and the walls near it, once a step: the passes below use them again
-    for (int i = 0; i < NJ; i++) { const At g = below(x[i].x, x[i].z, x[i].y + 0.5); floor[i] = (float)((g.type == T_WATER ? g.h - 0.3 : g.h) + JR[i]); by[i] = 0; for (int k = 0; k < R.nS && k < 64; k++) { const Solid& B = R.S[k]; const double dx = x[i].x - B.x, dz = x[i].z - B.z; if (ab(dx * B.ux + dz * B.uz) < B.hl + 1 && ab(-dx * B.uz + dz * B.ux) < B.hw + 1) by[i] |= 1ull << k; } }
+    for (int i = 0; i < NJ; i++) { const At g = below(x[i].x, x[i].z, x[i].y + 0.5); floor[i] = (float)((g.type == T_WATER ? g.h - 0.3 : g.h) + JR[i]); by[i] = 0; for (int k = 0; k < R.nS && k < 64; k++) { const Upright& B = R.S[k]; const double dx = x[i].x - B.x, dz = x[i].z - B.z; if (ab(dx * B.ux + dz * B.uz) < B.hl + 1 && ab(-dx * B.uz + dz * B.ux) < B.hw + 1) by[i] |= 1ull << k; } }
     for (int it = 0; it < 10; it++) {
       for (int k = 0; k < NL; k++) hold(LINK[k][0], LINK[k][1], link[k], 1); for (int k = 0; k < NBE; k++) if (gap(BEND[k][0], BEND[k][2]) < bend[k]) hold(BEND[k][0], BEND[k][2], bend[k], 1); for (int k = 0; k < NT; k++) hold(TONE[k][0], TONE[k][1], tone[k], 0.035);
       for (int i = 0; i < NJ; i++) solid(i, by[i], R);
@@ -281,10 +281,12 @@ struct Doll {
   }
   void solid(int i, u64 by, const Round& R) {
     V3 &p = x[i], &q = prev[i]; const double r = JR[i]; if (p.y < floor[i]) { p.y = floor[i]; q.y = hi(q.y, p.y - 0.002); q.x = p.x - (p.x - q.x) * 0.55; q.z = p.z - (p.z - q.z) * 0.55; } // (sliding along the ground loses most of its speed)
-    for (; by; by &= by - 1) { const int k = __builtin_ctzll(by); const Solid& B = R.S[k]; if (p.y < B.y0 - 2.5 || p.y > B.y1 + r) continue; const double dx = p.x - B.x, dz = p.z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux, eu = B.hl + r - ab(u), ev = B.hw + r - ab(v); if (eu <= 0 || ev <= 0 || (B.open != 0 && m_pass(k, p.x, p.y, p.z))) continue;
+    for (; by; by &= by - 1) { const int k = __builtin_ctzll(by); const Upright& B = R.S[k]; if (p.y < B.y0 - 2.5 || p.y > B.y1 + r) continue; const double dx = p.x - B.x, dz = p.z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux, eu = B.hl + r - ab(u), ev = B.hw + r - ab(v); if (eu <= 0 || ev <= 0 || (B.open && HITS.open(B.id, p))) continue;
       if (eu < ev) { const double s = u < 0 ? -1 : 1; p.x += B.ux * eu * s; p.z += B.uz * eu * s; } else { const double s = v < 0 ? -1 : 1; p.x += -B.uz * ev * s; p.z += B.ux * ev * s; } }
     if (R.V) pushOut(*R.V, p, r);
   }
+  // how far round its hips to look for walls for a frame of dt
+  double span(double dt) const { double r = 0, v = 0; for (int i = 0; i < NJ; i++) { r = hi(r, gap(PELVIS, i)); v = hi(v, len(x[i] - prev[i])); } return r + 1.2 + (v * 120 + 1) * lo(dt, 0.1); }
   // a frame. 1: its bones are to be drawn; 2: it gets up now (rise); 3: it stands
   int step(double dt, const Round& R) {
     t += dt;

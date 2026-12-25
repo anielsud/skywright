@@ -9,7 +9,7 @@
 //
 // Collision: the deck is triangles in a CollisionMesh (collide.js), one per pad: skids and hull points stand on it
 // through env.surfRay / env.surfPoint (World.surfRay), and World.maxGround knows its top. The stair house and the
-// windsock mast are solid obstacles through hit() (World.treeHit), like the launch pad's tower.
+// windsock mast are solid obstacles (kern/hits.h), like the launch pad's tower.
 //
 // Cheap to draw: every pad shares five merged meshes (deck, paint, net, lamps, the night light pool) on shared
 // materials. Lights are the world's night lights: glow points on World.lightsMat (floods, obstruction lights), lamp
@@ -72,14 +72,8 @@ class Pad {
   }
   W(u, y, w) { return V(this.cx + this.ux * u - this.uz * w, y, this.cz + this.uz * u + this.ux * w); }
   local(x, z) { const dx = x - this.cx, dz = z - this.cz; return [dx * this.ux + dz * this.uz, -dx * this.uz + dz * this.ux]; }
-  hit(p) {
-    const dx = p.x - this.cx, dz = p.z - this.cz; if (dx * dx + dz * dz > (this.hl + this.hw + 20) ** 2 || p.y < this.roofY - 2 || p.y > this.roofY + 12) return null;
-    const [u, w] = this.local(p.x, p.z);
-    for (const s of this.solids) if (u > s.u0 && u < s.u1 && w > s.w0 && w < s.w1 && p.y > s.y0 && p.y < s.y1) {
-      const c = this.W((s.u0 + s.u1) / 2, 0, (s.w0 + s.w1) / 2), t = [c.x, s.y0, c.z, s.y1 - s.y0, Math.hypot(s.u1 - s.u0, s.w1 - s.w0) / 2]; t.solid = true; return t;
-    }
-    return null;
-  }
+  // what is solid on it, for kern/hits.h: where it is looked at (middle, axis, how far round, how low and high) and its boxes in its own frame
+  solidsAt() { return { at: [this.cx, this.cz, this.ux, this.uz, this.hl + this.hw + 20, this.roofY - 2, this.roofY + 12], boxes: this.solids.map((s) => [s.u0, s.u1, s.w0, s.w1, s.y0, s.y1]) }; }
   // how far (x, z) is from the middle of the H, on the deck's level
   onDeck(x, z, m = 0) { const [u, w] = this.local(x, z); return Math.abs(u) < this.D + m && Math.abs(w) < this.D + m; }
 }
@@ -130,8 +124,7 @@ export class Helipads {
     this.stats = { pads: this.pads.length, tris: Object.values(this.meshes).reduce((a, m) => a + m.geometry.attributes.position.count / 3, 0), collTris: this.cms.reduce((a, c) => a + c.n, 0) };
     this.w.group.add(grp);
   }
-  // ---- collision (World.maxGround / surfRay / surfPoint / treeHit) ----
-  hit(p) { for (const pad of this.pads) { const t = pad.hit(p); if (t) return t; } return null; }
+  // ---- collision (World.maxGround / surfRay / surfPoint) ----
   // ---- per frame: lights after dark, the socks in the wind ----
   update(dt, world) {
     const night = world.night || (world.W?.dark ?? 0) > 0.55;

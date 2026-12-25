@@ -15,14 +15,8 @@ export function partBoxes(ac) {
   const block = new Float64Array(8 + list.length * 6); block[7] = list.length; list.forEach((q, k) => block.set([q.lo.x, q.lo.y, q.lo.z, q.hi.x, q.hi.y, q.hi.z], 8 + k * 6)); return (ac._boxes = { key, list, block });
 }
 const bodyIn = (E, ac) => { if (!ac) return 0; const { block } = partBoxes(ac), { x, q } = ac; block[0] = x.x; block[1] = x.y; block[2] = x.z; block[3] = q.x; block[4] = q.y; block[5] = q.z; block[6] = q.w; return put(E, block); };
-// what is solid within r of (x, z): the walls' boxes (a building's, a tunnel's) and, on foot, the trees' trunks
-const SOLID = 9, _w = [], _t = [], _k = [];
-function solids(E, env, world, x, z, r, { tunnels = true, trees = true } = {}) {
-  const W = env.walls ? env.walls(x, z, r, _w) : [], T = tunnels && env.tunnelWalls ? env.tunnelWalls(x, z, r, _t) : [], K = trees && world?.flora?.trunks ? world.flora.trunks(x, z, r, _k) : [], all = (ASK.walls = [...W, ...T]);
-  const S = new Float64Array(all.length * SOLID); all.forEach((B, k) => S.set([B.x, B.z, B.ux, B.uz, B.hl, B.hw, B.y0, B.y1, B.e && env.wallPass ? 1 : 0], k * SOLID)); return [put(E, S), all.length, put(E, Float64Array.from(K.flat())), K.length];
-}
-// f with env's ground and walls in reach of the module
-function asking(env, f) { const K = into(env, false), E = K.E; E.areset(); try { return f(E, K); } finally { ASK.env = ASK.walls = null; } }
+// f with env's ground in reach of the module
+function asking(env, f) { const K = into(env, false), E = K.E; E.areset(); try { return f(E, K); } finally { ASK.env = null; } }
 
 // The ground under feet at (x, z) from a little above y: { h, n, type } (water is type 'water' at its surface)
 export const groundBelow = (env, x, z, y) => asking(env, (E, K) => { E.wkBelow(x, z, y); const r = answer(E); return { h: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; });
@@ -31,20 +25,20 @@ const RUN = 1, JUMP = 2, FOOT = 16; // (Foot: x, v, heading, on the ground, air,
 // the walker's frame (walker.js Walker), in steps of 1/60 s
 export function stepFoot(w, dt, input, env, world) {
   asking(env, (E, K) => {
-    const { x, v } = w, C = world?.crowd?.on ? world.crowd.K(K) : null, F = put(E, Float64Array.of(x.x, x.y, x.z, v.x, v.y, v.z, w.heading, w.onGround ? 1 : 0, w.air, w.blocked, w.shoved, 0, 0, 0, 0, 0)), S = solids(E, env, world, x.x, x.z, 1.3 + 7 * dt), B = bodyIn(E, w.vehicle);
-    E.wkStep(F, dt, input?.mx || 0, input?.mz || 0, (input?.run ? RUN : 0) | (input?.jump ? JUMP : 0), ...S, B, C ? C.p : 0, C ? world.crowd.t : 0); const r = doubles(E, F, FOOT);
+    const { x, v } = w, C = world?.crowd?.on ? world.crowd.K(K) : null, F = put(E, Float64Array.of(x.x, x.y, x.z, v.x, v.y, v.z, w.heading, w.onGround ? 1 : 0, w.air, w.blocked, w.shoved, 0, 0, 0, 0, 0)), B = bodyIn(E, w.vehicle);
+    E.wkStep(F, dt, input?.mx || 0, input?.mz || 0, (input?.run ? RUN : 0) | (input?.jump ? JUMP : 0), B, C ? C.p : 0, C ? world.crowd.t : 0); const r = doubles(E, F, FOOT);
     x.set(r[0], r[1], r[2]); v.set(r[3], r[4], r[5]); w.heading = r[6]; w.onGround = r[7] !== 0; w.air = r[8]; w.blocked = r[9]; w.shoved = r[10]; w.ground = { h: r[11], n: new THREE.Vector3(r[12], r[13], r[14]), type: SURF[r[15]] };
   });
 }
 // the camera behind whoever is on foot (cameras.h walk; rig: Eye): nothing between it and them, a wall within r or the vehicle
-export function walked(rig, w, env, world, ac, r) { asking(env, (E) => { const [S, n] = solids(E, env, world, w.x.x, w.x.z, r, { tunnels: false, trees: false }); E.rigWalk(rig, w.x.x, w.x.y, w.x.z, w.heading, w.speed, S, n, bodyIn(E, ac)); }); }
+export function walked(rig, w, env, world, ac, r) { asking(env, (E) => E.rigWalk(rig, w.x.x, w.x.y, w.x.z, w.heading, w.speed, r, bodyIn(E, ac))); }
 // how far feet at f are from the vehicle (its nearest part, at body height)
 export function reachOf(ac, f) { const E = noWorld().E; E.areset(); return E.wkReach(bodyIn(E, ac), f.x, f.y, f.z); }
 // where to get out of the vehicle: { x, y, z, heading } (feet on the ground), or null if there's nowhere clear
 export function exitFrom(ac, env, world) {
   const { list } = partBoxes(ac); if (!list.length) return null; const from = ['cockpit', 'car', 'fuselage'].map((c) => list.find((b) => b.cat === c)).find(Boolean) || list[0];
   const s = ac.worldPoint(from.centre), span = Math.max(...list.map((b) => Math.max(b.lo.length(), b.hi.length())));
-  return asking(env, (E) => { const S = solids(E, env, world, s.x, s.z, span + 3.5); if (!E.wkExit(bodyIn(E, ac), s.x, s.y, s.z, ...S)) return null; const r = answer(E); return { x: r[0], y: r[1], z: r[2], heading: r[3] }; });
+  return asking(env, (E) => { if (!E.wkExit(bodyIn(E, ac), s.x, s.y, s.z, span + 3.5)) return null; const r = answer(E); return { x: r[0], y: r[1], z: r[2], heading: r[3] }; });
 }
 
 // ---- a body knocked over (ragdoll.js): it stays in the module it fell in
@@ -61,7 +55,7 @@ export class DollK {
   at() { return doubles(this.E, this.E.dlPose(this.p, -1) >>> 0, 51); }
   // a frame -> 1: its bones moved; 2: it gets up now; 3: it stands
   step(dt, env, world, ac) {
-    return asking(env, (E) => { if (E !== this.E) return 0; let S = [0, 0]; if (this.state === 'fly') { E.dlSpan(this.p, dt); const r = answer(E), x = r[0], z = r[1], R = r[2]; S = solids(E, env, world, x, z, R, { tunnels: false, trees: false }); } const q = E.dlStep(this.p, dt, S[0], S[1], bodyIn(E, ac && !ac.dead ? ac : null)); this.read(); return q; });
+    return asking(env, (E) => { if (E !== this.E) return 0; const q = E.dlStep(this.p, dt, bodyIn(E, ac && !ac.dead ? ac : null)); this.read(); return q; });
   }
   rise(turn, env) { return asking(env, (E) => { E.dlRise(this.p, turn); this.read(); return Array.from(answer(E).subarray(0, 4)); }); }
   // the figure's pose now, kept: 1 crouched, 2 standing
