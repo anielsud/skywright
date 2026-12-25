@@ -8,6 +8,7 @@ inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
 #include "shapes.h"
 namespace laid {
 #include "layout.cpp"
+#include "layoutPack.h"
 }
 namespace nyc {
 #include "city.cpp"

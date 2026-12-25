@@ -1,5 +1,6 @@
 // Finds where a place's marina could go (find.mjs): loc.marina in realworld.js says where to look.
 import * as THREE from 'three';
+import { WorldK } from '../../src/worldK.js';
 import { naturalGround } from '../../src/layout/rules.js';
 
 // ---------- finding a site ----------
@@ -11,7 +12,7 @@ export function findShore(world, cfg) {
   const nat = world.layout ? naturalGround(world) : null, wl = world.waterLevel, H = nat ? (x, z) => Math.max(world.heightAt(x, z), nat(x, z)) : (x, z) => world.heightAt(x, z), [hx, hz] = cfg.at, R = cfg.r ?? 2500, step = 40, half = world.half ?? 11000;
   const deck = (x, z) => world.roadSurf?.q(x, z, true); // a bridge deck over the water
   const P = new THREE.Vector3();
-  const building = (x, z, h) => !!world.towns?.hit?.(P.set(x, h + 2, z)) || !!world.towns?.hit?.(P.set(x, h + 6, z));
+  const building = (x, z, h) => WorldK.of(world).hits.built(P.set(x, h + 2, z)) || WorldK.of(world).hits.built(P.set(x, h + 6, z));
   const airport = (x, z) => x > -500 && x < 800 && Math.abs(z) < 1900;
   let best = null;
   for (let gx = -R; gx <= R; gx += step) for (let gz = -R; gz <= R; gz += step) {

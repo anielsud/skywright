@@ -1,5 +1,6 @@
 // Finds where a place's water park could go (find.mjs): deep enough open water for its course (src/waterPark.js COURSE).
 import * as THREE from 'three';
+import { WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { toLocal } from '../../src/realworld.js';
 import { naturalGround, groundGrid, groundNode } from '../../src/layout/rules.js';
@@ -35,7 +36,7 @@ export function findWaterSite(w, cfg) {
     const g = water(x, z); if (!g) return no('land');
     const d = g.h - g.floor; if (d < 1) return no('shallow');
     if (w.roadSurf?.q(x, z, true)) return no('bridge');
-    if (w.towns?.hit?.(P.set(x, g.h + 2, z)) || w.towns?.hit?.(P.set(x, g.h + 6, z))) return no('built'); // (overwater bungalows, piers)
+    if (WorldK.of(w).hits.built(P.set(x, g.h + 2, z)) || WorldK.of(w).hits.built(P.set(x, g.h + 6, z))) return no('built'); // (overwater bungalows, piers)
     if (M) { const [lx, lz] = M.L(x, z); if (Math.hypot(x - M.x, z - M.z) < 380 || (lz > -40 && lz < (M.site.channel ?? 300) + 120 && Math.abs(lx) < 90)) return no('marina'); }
     return d;
   };

@@ -11,8 +11,8 @@ export async function runCase(c) {
   const { SignsAsked } = await import('./ref/airlayers/drawn.js'), { worldAt } = await import('./node/world.mjs'), Old = await import('./ref/signs.js'), New = await import('../../src/signs.js'), { reliefList } = await import('../../src/cityKern.js');
   const { world: W } = await worldAt(c.world), city = W.towns.city, meta = city.D.meta, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url))));
   /* (here each module has a memory of its own, not the render core's as in the game: the buildings that stand round about are put in the World's, and both sides asked of those) */
-  const { WorldK } = await import('../../src/worldK.js'), { SolidsK } = await import('../../src/solidsK.js'), { toLocal } = await import('../../src/realworld.js'), was = city.grid, near = new SolidsK({ E: WorldK.of(W).E }), [tx, tz] = toLocal(meta, 40.758, -73.9855);
-  for (const [x, z] of [[tx, tz], [0, 0]]) for (const e of was.near(x, z, 1500)) { const q = Object.assign([...e], { solid: true, parts: e.parts }); near.add(q, '0,0'); near.name(q, !!q.parts); } city.grid = near;
+  const { WorldK } = await import('../../src/worldK.js'), { OldHits } = await import('./ref/hits.js'), { SolidsK } = await import('../../src/solidsK.js'), { toLocal } = await import('../../src/realworld.js'), was = city.grid, near = new SolidsK({ E: WorldK.of(W).E }), [tx, tz] = toLocal(meta, 40.758, -73.9855);
+  for (const [x, z] of [[tx, tz], [0, 0]]) for (const e of OldHits.of(W).near(x, z, 1500)) { const q = Object.assign([...e], { solid: true, parts: e.parts }); near.add(q, '0,0'); near.name(q, !!q.parts); } city.grid = near;
   try {
   const G = { adv: [...Old.GLYPH_LIST].map((_, i) => 14 + (i * 7) % 24), idx: new Map([...Old.GLYPH_LIST].map((t, i) => [t, i])) }, group = { add() {}, remove() {} };
   const B = Object.assign(Object.create(New.Signs.prototype), { w: W, solids: city.grid, E: city.grid.E, on: true, mats: [{}, {}, {}] }).open(meta, New.TIER[c.q], G); B.survey(SD); const Q = new SignsAsked(B);

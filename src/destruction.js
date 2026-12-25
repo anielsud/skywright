@@ -25,7 +25,8 @@
 import * as THREE from 'three';
 import { Place } from './place.js';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells, wallPx } from './buildings.js';
-import { WorldK, ASK } from './worldK.js';
+import { WorldK } from './worldK.js';
+import { BUILDING } from './hitsK.js';
 import { putIn } from './kernMod.js';
 
 const TIER = {
@@ -35,63 +36,54 @@ const TIER = {
   ultra: { chunks: 720, shards: 380, dust: 1.2, fires: 12, mounds: 64 },
 };
 const ROW = (1 + DMG_HOLES) * 4; // floats per damage slot
-const HIT = 0, NEAR = 1, THAT = 2, FLAG = 3, TOP = 4, LOWER = 5, KIND = { waterTower: 1, gasStation: 2, silo: 3 }; // (kern/wreck.h ASK_*, K_*)
-const PIECE = { solid: true, piece: true }, F64 = (a) => Float64Array.from(a), I32 = (a) => Int32Array.from(a), boxes = (P) => F64(P.flatMap((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]));
-const _p = new THREE.Vector3(), _c = new THREE.Color(), lin = (hex) => { _c.setHex(hex); return [_c.r, _c.g, _c.b]; };
+const KIND = { waterTower: 1, gasStation: 2, silo: 3 }; // (kern/wreck.h K_*)
+const I32 = (a) => Int32Array.from(a);
+const _c = new THREE.Color(), lin = (hex) => { _c.setHex(hex); return [_c.r, _c.g, _c.b]; };
 const MATERIAL = (cell) => ([C.WOOD, C.WOOD_WIN, C.WTANK, C.WOOD_DOOR, C.BOARDS, C.CLAP, C.CLAP_WIN, C.CLAP_DOOR, C.DARKWOOD, C.THATCH, C.LOG, C.LOG_WIN, C.TIMBER_WIN].includes(cell) ? 'wood'
   : [C.BRICK, C.BRICK_WIN].includes(cell) ? 'brick' : [C.STONE, C.STONE_WIN, C.LIME, C.LIME_WIN, C.BROWN_WIN, C.ADOBE, C.ADOBE_WIN, C.ADOBE_WIN2, C.ADOBE_DOOR, C.CHURCH_WIN, C.MASONRY_WIN].includes(cell) ? 'stone'
     : cell === C.GLASS ? 'glass' : [C.METAL, C.SEAM, C.HANGAR_DOOR].includes(cell) ? 'metal' : 'concrete');
 
 
-const high = (e, h) => { if (e.of) e.of.high(e, h); else e[3] = h; }; // (an entry's height: solidsK.js keeps a city's)
 const noDamage = () => { DMG.data.fill(0); for (let s = 0; s < DMG_SLOTS; s++) DMG.data[s * ROW] = 1e9; DMG.tex.needsUpdate = true; };
 export class Destruction {
   constructor(world) {
     this.w = world; this.T = TIER[world.qName] || TIER[world.qBase] || TIER.medium;
     this.group = new Place('destruction'); world.group.add(this.group); // (empty: whether it is to be drawn)
     this.states = new Map(); // building key (collision entry .dk) -> what's known of it here
-    this.h0 = new Map(); // collision entry -> its height before any damage (setH; reset puts it back)
-    this.byId = []; this.rows = null; this.events = []; this.tops = 0; this.K = null; this.p = 0; this.fxOn = 0; this.vehicles = 0;
+    this.byId = []; this.events = []; this.tops = 0; this.K = null; this.p = 0; this.fxOn = 0;
     this.fx = null; this.onImpact = null; // (main.js: the flight's effects; multiplayer relay of our own blows)
     this.bmat = buildingMaterial({ cellPx: wallPx(world.qName), interiors: false, lean: world.qName === 'low' }); // (a falling top's walls)
     noDamage(); this.ready = true;
   }
-  // its side in the World's module, made when something is first hit; the module made again (never in a flight): all whole again
+  // its side in the World's module, made with the first flight in it; the module made again (never in a flight): all whole again
   here() {
     const K = WorldK.of(this.w), E = K.E; if (K !== this.K) {
-      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null;
+      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null; K.hits.look();
     }
-    const f = this.fx?.p && this.fx.E === E ? this.fx.p : 0; if (f !== this.fxOn) E.wrFx(this.p, (this.fxOn = f)); ASK.wreck = this; return E;
+    const f = this.fx?.p && this.fx.E === E ? this.fx.p : 0; if (f !== this.fxOn) E.wrFx(this.p, (this.fxOn = f)); return E;
   }
   get o() { return new Float64Array(this.K.E.memory.buffer, this.O, 16); }
-  // what the module asks (kern/wreck.h)
-  asked(what, a, x, y, z) {
-    if (what === HIT) { const e = this.w.towns.hit(_p.set(x, y, z)); return e?.dk ? this.get(e).id : -1; }
-    if (what === NEAR) {
-      const L = (this.rows = [...this.near(x, z, a)]), E = this.K.E, n = L.length, q = E.halloc(n * 96 + 8) >>> 0, d = new Float64Array(E.memory.buffer, q, n * 12);
-      L.forEach((e, i) => { const b = this.box(e); d.set([e[0], e[1], e[2], e[3], b.x, b.z, b.ux, b.uz, b.hl, b.hw, (e.dk ? 1 : 0) + (e.solid && !e.fixed ? 2 : 0), e.dk ? this.states.get(e.dk)?.id ?? -1 : -1], i * 12); }); this.o[0] = q; return n;
-    }
-    if (what === THAT) return this.get(this.rows[a]).id;
-    if (what === LOWER) { const e = this.rows[a]; this.setH(e, Math.max(0, x - e[1])); return 0; }
-    const B = this.byId[a]; if (what === FLAG) this.setFlag(B, x); else if (what === TOP) for (const e of B.ents) this.setH(e, Math.max(0, x - e[1])); return 0;
+  // building k (its number in the grid) touched for the first time, to be number id: what it's made of, into d (kern/hits.h A_LOOK)
+  touched(k, id, d) {
+    const e = this.K.hits.grid.entry(k), L = this.look(e), B = { id, dk: e.dk, ents: [e], ob: this.box(e), parts: e.parts || null, flag: 0, look: L }; this.states.set(e.dk, (this.byId[id] = B)); this.w.towns?.city?.core?.hurt(e.dk); // (hurt: what stood behind it is drawn from now on)
+    new Float64Array(this.K.E.memory.buffer, d, 9).set([...L.wall, ...L.roof, L.cell, L.glass ? 1 : 0, KIND[e.type] || 0]);
   }
-  // what has changed in there: the damage table, how many tops are falling, what is to be heard
+  // what has happened in there since: the damage table, how many tops are falling, the vertices to mark, what is to be heard, what the other pilots are to hear of
   told() {
     this.K.E.wrSay(this.p); const o = this.o, M = this.K.E.memory.buffer, n = o[1]; this.tops = o[4]; if (o[3]) { DMG.data.set(new Float32Array(M, o[2], DMG_SLOTS * ROW)); DMG.tex.needsUpdate = true; }
+    const F = o[6] ? new Int32Array(M, o[5], o[6] * 2).slice() : [], S = o[8] ? new Float64Array(M, o[7], o[8] * 8).slice() : [];
     if (n) { const N = new Float64Array(M, o[0], n * 8); for (let k = 0; k < n * 8; k += 8) { const L = this.byId[N[k + 6]].look, pos = new THREE.Vector3(N[k + 1], N[k + 2], N[k + 3]), size = N[k + 5];
       this.events.push(N[k] ? { type: 'collapse', pos, size, phase: N[k] === 1 ? 'start' : 'end' } : { type: 'building_hit', pos, power: N[k + 4], glass: L.glass && !N[k + 7], material: N[k + 7] ? 'fuel' : MATERIAL(L.cell), size }); } }
+    for (let k = 0; k < F.length; k += 2) this.setFlag(this.byId[F[k]], F[k + 1]);
+    if (this.onImpact) for (let k = 0; k < S.length; k += 8) { const at = (i, q) => [0, 1, 2].map((j) => Math.round(S[k + i + j] * q) / q); this.onImpact({ p: at(0, 10), E: Math.round(S[k + 6]), d: at(3, 100), s: Math.round(S[k + 7]) }); }
   }
-  // A collision entry's height changes (knocked down, cut, a mast lowered with its tower): its first height is kept, so
-  // reset() can put it back
-  setH(e, h) { if (!this.h0.has(e)) this.h0.set(e, e[3]); high(e, h); }
   // Everything back as a fresh World had it (main.js keeps the World for a restart): every building whole again, its
   // collision heights and vertex flags restored, the damage slots free, and no debris, mounds, scorch marks, hollows,
   // fires, toppling tops or pending dominoes left
   reset() {
     for (const B of this.states.values()) if (B.flag) this.setFlag(B, 0);
-    for (const [e, h] of this.h0) high(e, h);
-    this.h0.clear(); this.states.clear(); this.byId = []; this.events = []; this.tops = 0; this.fx = null; this.onImpact = null; noDamage(); this.w.towns?.city?.core?.hurt(null);
-    if (this.p) { const E = this.K.E; E.wrClear(this.p); E.wrFx(this.p, (this.fxOn = 0)); }
+    this.states.clear(); this.byId = []; this.events = []; this.tops = 0; this.fx = null; this.onImpact = null; noDamage(); this.w.towns?.city?.core?.hurt(null);
+    if (this.p) { const E = this.K.E; E.wrClear(this.p); E.wrFx(this.p, (this.fxOn = 0)); } this.w.kern?.hits.reset(); /* (their heights: kern/hits.h) */
   }
 
   // ---------------- buildings: state, look, vertices ----------------
@@ -102,11 +94,9 @@ export class Destruction {
     if (e.length >= 9) return { x: e[0], z: e[2], ux: e[5], uz: e[6], hl: e[7], hw: e[8] };
     return { x: e[0], z: e[2], ux: 1, uz: 0, hl: e[4], hw: e[4] };
   }
+  // an entry's state (tests; a blow makes it in there)
   get(e) {
-    let B = this.states.get(e.dk); if (B) return B; const E = this.here(), ob = this.box(e), parts = e.parts || null, L = this.look(e); // (its own boxes: setback.js footBoxes)
-    B = { id: -1, dk: e.dk, ents: [e], ob, parts, flag: 0, look: L }; E.areset(); const put = (A) => putIn(E, A, E.aalloc);
-    B.id = E.wrAdd(this.p, put(F64([ob.x, ob.z, ob.ux, ob.uz, ob.hl, ob.hw, e[1], e[3], ...L.wall, ...L.roof])), put(I32([L.cell, L.glass ? 1 : 0, KIND[e.type] || 0, e.ob || e.length >= 9 ? 0 : 1, parts?.length || 0])), parts?.length ? put(boxes(parts)) : 0);
-    this.states.set(e.dk, (this.byId[B.id] = B)); this.w.towns?.city?.core?.hurt(e.dk); return B; // (hurt: what stood behind it is drawn from now on)
+    if (!this.states.has(e.dk)) this.here().wrHouse(this.p, e.k); return this.states.get(e.dk); // (-> touched)
   }
   // what it's made of: its walls' cell, their colour and its roof's (linear), glass (from its vertices when the arrays are still around)
   look(e) {
@@ -139,44 +129,20 @@ export class Destruction {
   }
   // New York's low tiles stream back in: put back what had happened to this building
   restore(e) {
-    const B = this.states.get(e.dk); if (!B) return; const E = this.here();
-    const i = B.ents.findIndex((x) => x.dk === e.dk); if (i >= 0) B.ents[i] = e; else B.ents.push(e);
-    if (e.parts) { B.parts = e.parts; E.areset(); E.wrParts(this.p, B.id, putIn(E, boxes(e.parts), E.aalloc), e.parts.length); }
-    if (B.flag) for (const [h, s, n] of e.rng || []) (h.dmgW || (h.dmgW = [])).push([s, n, B.flag]);
-    const y = E.wrTop(this.p, B.id); if (y === y) this.setH(e, Math.max(0, y - e[1]));
+    const B = this.states.get(e.dk); if (!B) return; const E = this.here(); this.told(); B.ents = [e]; if (e.parts) B.parts = e.parts;
+    if (B.flag) for (const [h, s, n] of e.rng || []) (h.dmgW || (h.dmgW = [])).push([s, n, B.flag]); E.wrBack(this.p, e.k);
   }
   shift(B, dy) { this.here().wrShift(this.p, B.id, dy); } // (the ground it stands on settled by dy)
-  // a point inside a building, but in one of its holes, or coming down (main.js: no hit there)
-  passes(e, p) { const B = e.dk && this.states.get(e.dk); return !!B && this.here().wrOpen(this.p, B.id, p.x, p.y, p.z) !== 0; }
-  // collision entries (every scenery keeps them in 50 m cells) within r of x, z
-  near(x, z, r) {
-    const out = new Set(), T = this.w.towns;
-    for (const g of [T.city ? null : T.grid, T.city?.grid]) {
-      if (!g) continue; if (g.near) { for (const e of g.near(x, z, r)) out.add(e); continue; }
-      for (let i = Math.floor((x - r) / 50); i <= Math.floor((x + r) / 50); i++) for (let j = Math.floor((z - r) / 50); j <= Math.floor((z + r) / 50); j++) for (const e of g.get(i + ',' + j) || []) out.add(e);
-    }
-    return out;
-  }
-
-  // ---------------- impacts ----------------
-  // One of the aircraft's parts is inside building entry e at wp: how much of the blow the plane still takes (1: all of
-  // it, like an unbreakable wall; less when the building gives way). Called every frame of contact; the building
-  // itself takes one blow per contact (one per 0.35 s).
-  impact(e, wp, ac, part) {
-    if (!e.dk || !this.ready) return 1; const B = this.get(e), E = this.here(), v = ac.v, x = ac.x; E.areset();
-    const d = putIn(E, F64([wp.x, wp.y, wp.z, v.x, v.y, v.z, x.x, x.y, x.z, ac.radius || 6, ac.mass, part?.mass || 50]), E.aalloc), give = E.wrImpact(this.p, B.id, d, /wing|tail|gear|prop|extra/.test(part?.d?.cat || '') ? 1 : 0, (ac.wreckId ||= ++this.vehicles)), o = this.o.slice(1, 6); this.told();
-    if (o[0]) { const at = (q, k) => Math.round(q * k) / k; this.onImpact?.({ p: [wp.x, wp.y, wp.z].map((q) => at(q, 10)), E: Math.round(o[0]), d: [o[1], o[2], o[3]].map((q) => at(q, 100)), s: Math.round(o[4]) }); }
-    return give;
-  }
+  // ---------------- impacts (your own vehicle's: kern/wreck.h strike) ----------------
   // a blow from another pilot (net.js): the same building, the same energy
   remote(m) {
     const ok = (x) => Number.isFinite(x) && Math.abs(x) < 1e6;
     if (!m || !Array.isArray(m.p) || !Array.isArray(m.d) || !m.p.every(ok) || !m.d.every(ok) || !(m.E > 0 && m.E < 1e11)) return;
-    const p = new THREE.Vector3(...m.p), e = this.w.towns.hit(p); if (e?.dk) this.damage(this.get(e), m.E, p, { x: m.d[0], y: m.d[1], z: m.d[2] });
+    const p = new THREE.Vector3(...m.p), E = this.here(), { hits } = this.K; if (hits.at(p, false) !== BUILDING) return; const id = E.wrHouse(this.p, this.K.o[1]); this.damage(this.byId[id], m.E, p, { x: m.d[0], y: m.d[1], z: m.d[2] });
   }
   // energy E (J) into building B at p, travelling along dir -> the give
   damage(B, E, p, dir) { const g = this.here().wrBlow(this.p, B.id, E, p.x, p.y, p.z, dir.x, dir.y, dir.z); this.told(); return g; }
-  pieceHit(p) { return this.tops && this.here().wrTopHit(this.p, p.x, p.y, p.z) ? PIECE : null; } // (a point in a falling top: what the plane hit, World.treeHit)
+  pieceHit(p) { return !!this.tops && this.here().wrTopHit(this.p, p.x, p.y, p.z) !== 0; } // (tests: a point in a falling top)
 
   // ---------------- per frame ----------------
   // dt: the flight's (slow-motion) step; cam: camera position; out: the flight's event list (sounds)

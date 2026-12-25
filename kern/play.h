@@ -3,15 +3,16 @@
 //           driven through the parks (parks.h), into trees, buildings and birds, into the traffic; then what all that did: smoke, sparks, sounds, a shaken camera, slow motion; the pieces that
 //           came off; a damaged engine's smoke and flames
 //   listen  once the camera has moved: what there is to hear of it all, how high it has got, and whether the flight is over
-// What only the page can do is asked of it (play) or told it as events after the vehicle's and the parks' own (Q_*): what it hears, sees written, and the parts it takes off.
+// What stands about is kern/hits.h's, what a blow does to a building kern/wreck.h's. What only the page can do is asked of it (play) or told it as events after the vehicle's and the parks' own (Q_*): what it hears, sees written, and the parts it takes off.
 #pragma once
 #include "parks.h"
 #include "traffic.h"
 #include "fx.h"
+#include "wreck.h"
 namespace game {
 enum { Q_SOUND = P_SLALOM + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS };
 enum { S_SPLASH, S_IMPACT, S_CHIRP, S_CRACK, S_GLASS, S_BIRD, S_BOOM }; // (the sounds: playK.js SOUNDS)
-enum { AT_WHAT, AT_GIVE, AT_START }; // what's asked. WHAT: d: how many points and whether trees too, then each, 0 left in its first number, or 1 for what gives way (it's down now), 2 a building, 3 one that can be knocked about; GIVE: which point (or, from -1 down, which of the walls and where), its part: how much of the blow is left for it; START: how long the engines take to catch
+enum { AT_START }; // what's asked: how long the engines take to catch
 enum { C_WALL = C_OVERLOAD + 1, C_BUILDING, C_TREE, C_BIRD }; // (why a part broke, after flight.h's own)
 #ifdef __wasm__
 IMPORT(play) double p_play(int what, double* d);
@@ -32,8 +33,8 @@ struct Play {
   // what there is to hear. scrape, slip, wheelV, buffet: as audio.js update takes them (NaN: none); fire: how bad and where; gear: 0 a wheel, 1 a skid, 2 a float; over: the flight is (1 in pieces, 2 crashed, 3 crash landing, 4 under water)
   struct Heard { double doppler, speed, slip, wheelV, scrape, buffet, rolling, gear, rattle, fire, fireAmt, firex, firey, firez, high, over, surf, agl, water; } heard; // (high: high enough for the cruising music; surf: what's under the vehicle, agl: how high the camera is; water: 0..1, how near it is to open water)
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
-  // what a part is, beside flight.h's: its engine's sound (-1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip
-  struct Fact { double sound, blades, smoke, glass, wing, skid, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
+  // what a part is, beside flight.h's: its engine's sound (-1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
+  struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
   struct Bit { Piece P; V3* hull; i32 n, pad; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 176 && __builtin_offsetof(Bit, age) == 160)); /* (src/playK.js lay reads them) */ Row<Bit> bits; static constexpr int MOST = 40;
   // ---- the flight's own
   double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; V3 cx; Qt cq; double spin[64];
@@ -71,15 +72,19 @@ struct Play {
   static void hurt(Vehicle& A, int i, double amount, int why, double impact, double thr) { CAUSE = {(double)why, impact, thr, 0, 0}; Flight(A).damage(i, amount); CAUSE = {}; }
   // trees (only near the ground: none stands 60 m tall), buildings (a car meets those as walls: flight.h), a toppling top
   void things(Vehicle& A) {
-    Head& h = A.h; if (h.dead != 0 || in.led != 0) return; const double up = h.xy - hi(gridAt(h.xx, h.xz), 0); if (up >= 30 && in.high == 0) return; if (dot(V(h, v), V(h, v)) <= 25) return; static double D[2 + 3 * 256]; const int n = A.np < 256 ? A.np : 256; int m = 0; static i32 who[256];
-    for (int i = 0; i < n; i++) if (A.P[i].alive != 0) { who[m] = i; put(D + 2 + m++ * 3, middle(A, i)); } D[0] = m; D[1] = up < 60 + h.radius; static V3 at[256]; for (int k = 0; k < m; k++) at[k] = get(D + 2 + k * 3); if (m_play(AT_WHAT, D) == 0) return;
-    static double hit[256]; for (int k = 0; k < m; k++) hit[k] = D[2 + k * 3];
+    Head& h = A.h; if (h.dead != 0 || in.led != 0) return; const double up = h.xy - hi(gridAt(h.xx, h.xz), 0); if (up >= 30 && in.high == 0) return; if (dot(V(h, v), V(h, v)) <= 25) return;
+    static V3 at[256]; static i32 who[256]; static Found hit[256]; const int n = A.np < 256 ? A.np : 256; int m = 0; double x0 = INF, x1 = -INF, z0 = INF, z1 = -INF;
+    for (int i = 0; i < n; i++) if (A.P[i].alive != 0) { const V3 p = middle(A, i); who[m] = i; at[m++] = p; x0 = lo(x0, p.x); x1 = hi(x1, p.x); z0 = lo(z0, p.z); z1 = hi(z1, p.z); }
+    if (!m) return; HITS.need(x0, z0, x1, z1); const bool trees = up < 60 + h.radius; bool any = false;
+    for (int k = 0; k < m; k++) { Found& f = hit[k]; if (HITS.at(at[k], trees, f) == H_BUILDING && HITS.open(f.k, at[k])) f.what = H_NONE; any |= f.what != H_NONE; } if (!any) return; // (all of them looked at before anything gives way)
     for (int k = 0; k < m; k++) {
-      const int c = (int)hit[k], i = who[k]; if (!c || A.P[i].alive == 0 || h.dead != 0 || (c > 1 && A.nWall)) continue; const double v = len(V(h, v)); if (v <= 5) continue; double give = 1;
-      if (c != 2) { double d[2] = {(double)k, (double)i}; give = m_play(AT_GIVE, d); if (give < 0) continue; } /* (a tree another part of it has just knocked down) */ if (c > 1) fx->dust(at[k], {0, 0, 0}, 3, 6); else fx->leaves(at[k]); // (a building that gives way takes some of the blow, never more than a wall would)
-      sound(S_IMPACT, 0.5, at[k]); shake(0.5); Ev& e = ev(Q_STRUCK, i); e.a[0] = c > 1; e.a[1] = v; hurt(A, i, v * 8 / h.crashMult * give, c > 1 ? C_BUILDING : C_TREE, v, 0); V(h, v) = V(h, v) * (give < 1 ? 0.95 : 0.92);
+      const Found& f = hit[k]; const int c = f.what, i = who[k]; if (!c || A.P[i].alive == 0 || h.dead != 0 || (c != H_TREE && A.nWall)) continue; const double v = len(V(h, v)); if (v <= 5) continue; double give = 1;
+      if (c == H_TREE) { if (!HITS.fell(f.tree)) continue; } /* (another part of it has just knocked it down; down, it isn't hit for ever: a restart stands it up again) */ else if (c == H_BUILDING) give = blow(A, f.k, at[k], i); if (c != H_TREE) fx->dust(at[k], {0, 0, 0}, 3, 6); else fx->leaves(at[k]); // (a building that gives way takes some of the blow, never more than a wall would)
+      sound(S_IMPACT, 0.5, at[k]); shake(0.5); Ev& e = ev(Q_STRUCK, i); e.a[0] = c != H_TREE; e.a[1] = v; hurt(A, i, v * 8 / h.crashMult * give, c != H_TREE ? C_BUILDING : C_TREE, v, 0); V(h, v) = V(h, v) * (give < 1 ? 0.95 : 0.92);
     }
   }
+  // part i of it into wall `id` (kern/hits.h Upright) at p: how much of the blow is left for it
+  double blow(const Vehicle& A, int id, V3 p, int i) { return id < H_MARK && HITS.wreck && HITS.town ? HITS.wreck->strike(id, p, A, i, fact.p[i].light != 0, (int)this->id) : 1; }
   void birds(Vehicle& A) {
     Head& h = A.h; if (h.dead != 0 || !street || in.led != 0) return; double* to = anew<double>(street->nB * 3 + 3); const int n = street->strike(V(h, x), h.radius * 0.7, to);
     for (int k = 0; k < n; k++) { const V3 p = get(to + k * 3); fx->feathers(p); sound(S_BIRD, 1, p); const int i = nearest(A, p); if (i < 0) continue; const Part& P = A.P[i]; const bool e = P.eng >= 0; ev(Q_BIRD, i).a[0] = e; hurt(A, i, P.hp * (e ? 0.35 : 0.08), C_BIRD, 0, 0); }
@@ -103,7 +108,7 @@ struct Play {
         }
         case V_WALL: { // a car or bike into a building: sparks, a dent, and the blow shared with the building
           const V3 w = get(e.a + 1), n = get(e.a + 5); const double sp = e.a[4], q = lo(2, sp / 18); fx->sparks(w, v, 6 + (int)jround(q * 6)); fx->dust(w, v, 3, 3); if (out.t - lastHit > 0.15) { sound(S_IMPACT, q, w); lastHit = out.t; } shake(q * 0.7);
-          const int i = nearest(A, w); const double thr = 4.5 * h.crashMult; if (i < 0 || sp <= thr * 0.6) break; double d[6] = {-1 - e.a[0], (double)i, w.x, w.y, w.z, 0}; const double give = m_play(AT_GIVE, d); Ev& b = ev(V_DEFORM, i); const Qt u = inv(Qt{h.qx, h.qy, h.qz, h.qw});
+          const int i = nearest(A, w); const double thr = 4.5 * h.crashMult; if (i < 0 || sp <= thr * 0.6) break; const double give = blow(A, (int)e.a[0], w, i); Ev& b = ev(V_DEFORM, i); const Qt u = inv(Qt{h.qx, h.qy, h.qz, h.qw});
           put(b.a, rot(w - V(h, x), u) + V(h, com)); put(b.a + 3, rot(n, u)); b.a[6] = lo(0.5, (sp - thr * 0.4) * 0.025); if (sp > thr) hurt(A, i, (sp - thr) * (sp - thr) * 22 * give / (A.P[i].core != 0 ? 3 : 1), C_WALL, sp, thr); break;
         }
         case V_DETACH: { // (its middle, how fast it goes: flight.h detach)
@@ -211,7 +216,7 @@ EX(plEnd) void plEnd(Play* P) { for (int k = 0; k < P->bits.n; k++) hfree(P->bit
 EX(plAt) uptr plAt(Play* P, int what) { return what == 0 ? (uptr)&P->in : what == 1 ? (uptr)&P->ear : what == 2 ? (uptr)&P->out : what == 3 ? (uptr)&P->heard : what == 4 ? (uptr)P->voice : (uptr)P->bits.p; }
 EX(plWith) void plWith(Play* P, Parks* stunts, Parks* water, Street* street) { P->stunts = stunts; P->water = water; P->street = street; }
 EX(plClamp) void plClamp(Play* P, double* d) { const Head& h = *(Head*)d; P->clamp = 1; P->cx = V(h, x); P->cq = {h.qx, h.qy, h.qz, h.qw}; }
-EX(plFly) int plFly(Play* P, double* d, const i32* n, Wall* B, int nWall, double id) { Vehicle A = fresh(d, n); A.B = B; A.nWall = nWall; P->id = id; P->anyEngine = A.ne > 0; P->fly(A); return nEv; }
+EX(plFly) int plFly(Play* P, double* d, const i32* n, double id) { Vehicle A = fresh(d, n); HITS.carWalls(A, P->in.dt, (int)id); P->id = id; P->anyEngine = A.ne > 0; P->fly(A); return nEv; }
 EX(plMeet) int plMeet(Play* P, double* d, const i32* n) { nEv = nOff = nBits = 0; Vehicle A = vehicleAt(d, n); P->out.shake = P->out.shock = 0; P->met(A); return nEv; }
 EX(plListen) int plListen(Play* P, double* d, const i32* n) { nEv = nOff = nBits = 0; Vehicle A = vehicleAt(d, n); P->out.shake = P->out.shock = 0; P->listen(A); return nEv; }
 EX(plSlow) int plSlow(Play* P, double s, double after) { const double was = P->slow; P->slowed(s, after); return P->slow != was; }

@@ -80,12 +80,12 @@ export async function rocket(location, { name = 'Rocket', hold = 5, burn = 10 } 
       tiltLow = Math.max(tiltLow, Math.acos(Math.min(1, nose())));
       for (const p of ac.parts) {
         if (!p.alive) continue;
-        if (P.hit(ac.worldPoint(p.center, hp))) hits++;
+        if (F.world.treeHit(ac.worldPoint(p.center, hp), false)) hits++;
         for (const h of p.hull) {
           ac.worldPoint(h, hp); if (hp.y > tw.top) continue;
           const [lx, lz] = P.toLocal(hp.x, hp.z), dx = Math.max(0, Math.abs(lx - tw.lx) - tw.hw), dz = Math.max(0, Math.abs(lz - tw.lz) - tw.hw);
           clear = Math.min(clear, Math.hypot(dx, dz));
-          if (P.hit(hp)) hits++;
+          if (F.world.treeHit(hp, false)) hits++;
         }
       }
     }

@@ -161,7 +161,7 @@ export class Flora {
     this.impGX = gx; this.impGY = gy; this.impCell = cs; this.impW = gx * N * cs; this.impH = gy * N * cs; this.captured = this.rockCaptured = false;
     this.grove = new GroveK(this.vars.map((V) => ({ R: V.model.R, H: V.model.H, bR: V.bR, bY: V.bC.y, hit: V.hit, small: V.small })), { reach: Math.max(this.T.far, STREET_R), lo: this.T.lo, near: this.T.near, models: this.T.models, tile: W.size / 4 }); // (tile: tiles.js TerrainTiles, made after this)
     this.band = Math.min(40, this.T.lo * 0.15); // (m: the models' change to the impostors is spread over)
-    this.wantAt = null; this.cellMs = 1; this.tileSet = new Set(); this.tilesDirty = true; this.felled = new Map();
+    this.wantAt = null; this.cellMs = 1; this.tileSet = new Set(); this.tilesDirty = true;
     this.cover = new GroundCover(this);
     // a baked layout chunk's surface arrived (#294): its cells' trees generated again on it (on its heights,
     // off its paving), the old ones drawn until then
@@ -195,7 +195,7 @@ export class Flora {
     this.wantAt = null;
   }
   clearTrees() { this.extra.clear(); this.extraN = 0; this.reset(); }
-  reset() { this.grove.clear(); this.felled.clear(); this.wantAt = null; }
+  reset() { this.grove.clear(); this.wantAt = null; }
 
   // ------------------------------------------------ placement
   key(i, j) { return i + ',' + j; }
@@ -309,20 +309,6 @@ export class Flora {
   stats() {
     const s = this.grove.stats();
     return { buildMs: Math.round(this.buildMs), captureMs: Math.round(this.captureMs || 0), variants: this.vars.length, cells: s.cells, trees: s.trees, models: this.grove.nModels, impostors: s.impostors, impChunks: s.chunks, grass: this.cover.n, impAtlas: `${this.impW}x${this.impH}`, oct: this.oct };
-  }
-  // the tree a point is in: [x, y, z, height, reach], the same one each time (whoever hit it flattens it: its height 0)
-  hit(p) {
-    const at = Math.floor(p.x / CELL) + ',' + Math.floor(p.z / CELL) + ':', o = [0, 0, 0, 0, 0];
-    for (let k = 0; (k = this.grove.hit(p.x, p.y, p.z, k, o)) >= 0; k++) { const t = this.felled.get(at + k); if (!t) { this.felled.set(at + k, o); return o; } if (p.y < t[1] + t[3]) return t; }
-    return null;
-  }
-  // Tree trunks within r of (x, z), for someone on foot (walker.js): [x, y, z, trunk radius, height] each, into out. Unlike
-  // hit() it marks nothing (hit() files every tree it touches as hit) and its radius is the trunk's, not the crown's.
-  // A tree flattened by a crash (its height cut, see hit) is no longer in the way.
-  trunks(x, z, r, out = []) {
-    out.length = 0; const T = this.grove.trunks(x, z, r);
-    for (let k = 0; k < T.length; k += 8) { const t = this.felled.size ? this.felled.get(`${T[k + 5]},${T[k + 6]}:${T[k + 7]}`) : null; if (!t || t[3] >= 1) out.push([T[k], T[k + 1], T[k + 2], T[k + 3], t ? t[3] : T[k + 4]]); }
-    return out;
   }
   // its World gone (World.dispose): freed now, not when the next flight's Flora is made (lastFlora held it, and through it
   // the whole World, in the hangar)

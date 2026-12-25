@@ -92,9 +92,8 @@ function leave(ac, K, p, read = false) {
   ac.x.set(f[H.xx], f[H.xy], f[H.xz]); ac.v.set(f[H.vx], f[H.vy], f[H.vz]); ac.w.set(f[H.wx], f[H.wy], f[H.wz]); ac.wW.set(f[H.wWx], f[H.wWy], f[H.wWz]); ac.q.set(f[H.qx], f[H.qy], f[H.qz], f[H.qw]);
   const c = ac.com; if (!c || c.x !== f[H.comx] || c.y !== f[H.comy] || c.z !== f[H.comz]) ac.com = new THREE.Vector3(f[H.comx], f[H.comy], f[H.comz]);
 }
-// its controls as a frame left them (kern/play.h hands); and, in the middle of one, where it is and how it moves (d: its block, in K)
+// its controls as a frame left them (kern/play.h hands)
 export const handsOf = (ac) => { const f = ac._f, c = ac.ctl; for (const k of ['pitch', 'roll', 'yaw', 'throttle', 'rev', 'hand']) c[k] = f[H[k]]; };
-export const nowAt = (K, d, ac) => { const f = doubles(K, d, SIZE.head); ac.x.set(f[H.xx], f[H.xy], f[H.xz]); ac.v.set(f[H.vx], f[H.vy], f[H.vz]); };
 // what happened: [{ kind, part, a: its numbers, off: the parts of a piece that came off, hull: its hull's points }]
 export function happenings(K, n) {
   if (!n) return []; const E = K.E, D = doubles(K, E.events() >>> 0, n * EVN), O = new Int32Array(E.memory.buffer, E.offs() >>> 0, 4096), out = [];
@@ -109,7 +108,7 @@ export function into(env, wind) {
   K.E.envSet(p, nTh, own('groundAt') ? 1 : 0, own('windAt') ? 1 : 0, env.surfRay ? 1 : 0); ASK.env = env; return K;
 }
 // (one can come inside another that's asking of its own env: a body falling on a vehicle asks for its boxes)
-const run = (ac, env, wind, call) => { const was = ASK.env, K = env ? into(env, wind) : noWorld(), p = enter(ac, K); let r; try { r = call(K, p, p - 32); } finally { ASK.env = was; ASK.walls = null; leave(ac, K, p); } return [K, r]; };
+const run = (ac, env, wind, call) => { const was = ASK.env, K = env ? into(env, wind) : noWorld(), p = enter(ac, K); let r; try { r = call(K, p, p - 32); } finally { ASK.env = was; leave(ac, K, p); } return [K, r]; };
 
 // a vehicle's block lent to what else moves it (the traffic it shoves: trafficK.js contacts), in the module K: f(its block, its counts, a number of its own)
 let ids = 0; export const lent = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32, (ac.kid ||= ++ids)); } finally { leave(ac, K, p); } };
@@ -117,20 +116,9 @@ let ids = 0; export const lent = (ac, K, f) => { const p = enter(ac, K); try { r
 // its block, only to read what it is doing (its effects: effects.js, sonic.js), in the module K: f(its block, its counts)
 export const seen = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32); } finally { leave(ac, K, p, true); } };
 
-export const step = (ac, dt, env, walls) => {
-  ac._f[H.oWave] = env.waveAmp ?? 0.08; const nW = walls?.length || 0;
-  const [K, n] = run(ac, env, true, (K, p, c) => {
-    const b = wallsIn(ac, K, walls); return K.E.step(p, c, dt, b, nW, env.groundHeightAtSpawn || 0);
-  });
-  return happenings(K, n);
-};
-// the buildings' walls near a car, into the module (ac.wallT: when it last met each)
-function wallsIn(ac, K, walls) {
-  const nW = walls?.length || 0, seen = (ac.wallT ||= new WeakMap()); ASK.walls = null; let b = 0;
-  if (nW) { const Z = SIZE.wall, ids = new Map(); b = buffer(K, 'walls', nW * Z * 8); const d = doubles(K, b, nW * Z); walls.forEach((B, k) => { let id = ids.get(B.e); if (id === undefined) ids.set(B.e, (id = ids.size)); d.set([B.x, B.z, B.ux, B.uz, B.hl, B.hw, B.y0, B.y1, id, B.e?.parts ? 1 : 0, (B.e && seen.get(B.e)) ?? -1], k * Z); }); ASK.walls = walls; } return b;
-}
-// a whole frame of the flight (playK.js): f(E, its block, its counts, its walls, how many, a number of its own) -> what happened
-export const frame = (ac, env, walls, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => { const b = wallsIn(ac, K, walls); return f(K.E, p, c, b, walls?.length || 0, (ac.kid ||= ++ids)); }); return happenings(K, n); };
+export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, (ac.kid ||= ++ids), env.groundHeightAtSpawn || 0)); return happenings(K, n); };
+// a whole frame of the flight (playK.js): f(E, its block, its counts, a number of its own) -> what happened
+export const frame = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => f(K.E, p, c, (ac.kid ||= ++ids))); return happenings(K, n); };
 export const substep = (ac, dt, env) => { const [K, n] = run(ac, env, true, (K, p, c) => K.E.substep(p, c, dt)); return happenings(K, n); };
 export const damage = (ac, part, amount) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)); return happenings(K, n); };
 export const breakOff = (ac, part, why) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))); return happenings(K, n); };

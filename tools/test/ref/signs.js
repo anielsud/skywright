@@ -14,6 +14,7 @@
 // signs: just catching the street light). A mesh per relief cell (its shops, billboards) and per 250 m cell near the
 // camera (street signs, gantries). No brands: every name and picture here is invented.
 import * as THREE from 'three';
+import { OldHits } from './hits.js';
 import { KIND } from '../../../src/layout/format.js';
 import { gunzipped } from '../../../src/gunzip.js';
 
@@ -429,9 +430,9 @@ export class Signs {
   // street's can still have a neighbour built against it, and a side wall shows only above the lower roofs next door:
   // a board there would be drawn inside the next building (the city's collision boxes, realCity.js hit)
   clear(p, F, t0, t1, ys, ds) {
-    const city = this.w.towns?.city; if (!city?.hit) return true;
+    const city = this.w.towns?.city; if (!city) return true; const old = OldHits.of(this.w);
     const q = this.q3 || (this.q3 = { x: 0, y: 0, z: 0 });
-    for (const d of ds) for (const t of [t0, (t0 + t1) / 2, t1]) for (const y of ys) { q.x = p[0] + F.along[0] * t + F.out[0] * d; q.z = p[1] + F.along[2] * t + F.out[2] * d; q.y = y; if (city.hit(q)) return false; }
+    for (const d of ds) for (const t of [t0, (t0 + t1) / 2, t1]) for (const y of ys) { q.x = p[0] + F.along[0] * t + F.out[0] * d; q.z = p[1] + F.along[2] * t + F.out[2] * d; q.y = y; if (old.gridHit(q)) return false; }
     return true;
   }
   // the longest wall (of a street's, or of the others: side), k its index, or -1

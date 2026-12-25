@@ -46,11 +46,11 @@ export async function runCase(c) {
     return out;
   }
   if (c.kind === 'ragdoll') {
-    const { Walker } = await import('../../src/walker.js'), { Ragdoll } = await import('../../src/ragdoll.js');
+    const { Walker } = await import('../../src/walker.js'), { Ragdoll } = await import('../../src/ragdoll.js'), { standing } = await import('./ref/hits.js');
     const up = new THREE.Vector3(0, 1, 0), wall = { x: 6, z: 0, ux: 1, uz: 0, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
     for (const [sp, withWall] of [[4, false], [8, false], [15, false], [10, true]]) {
       const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), ...(withWall ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) };
-      const scene = new THREE.Group(), w = new Walker({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); scene.add(w.root);
+      await standing(withWall ? [wall] : []); const scene = new THREE.Group(), w = new Walker({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); scene.add(w.root);
       const rd = new Ragdoll(w.rig, { v: new THREE.Vector3(sp, 0, 0), y: 0.6 }, { env });
       let t = 0, under = 0, nan = 0, inWall = 0, flyStretch = { share: 0, m: 0 };
       while (rd.update(1 / 60) && t < 15) {
@@ -64,7 +64,7 @@ export async function runCase(c) {
       add(`ragdoll ${label}: comes to rest and gets back up`, rd.standing && t < 12, `${rd.state} after ${t.toFixed(1)} s`);
       const ft = w.root.position.y; add(`ragdoll ${label}: stands on the ground`, Math.abs(ft) < 0.02, `feet at ${ft.toFixed(3)} m`);
     }
-    return out;
+    await standing(); return out;
   }
   if (c.kind === 'knock') {
     const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), C = W.crowd, { Aircraft, REALISM } = await import('../../src/aircraft.js'), { makePresets } = await import('../../src/design.js'), { Walker } = await import('../../src/walker.js');
@@ -93,6 +93,7 @@ export async function runCase(c) {
     add('knock: the car knocks them over', knocked, `${maxF} down at most; car at ${ac.v.length().toFixed(1)} m/s`);
     add('knock: they get back up into the crowd', upAgain && C.fallers.length === 0, `${upAgain ? 'up' : 'not up'} after ${t.toFixed(1)} s, ${C.fallers.length} still down`);
     add('knock: nobody lost from the crowd', total() === n0, `${total()} of ${n0}`);
+    { const all = C.around(x0, z0, 1e4), lost = all.filter((o) => !C.around(o.x, o.z, 0.5).some((q) => q.plot === o.plot && q.i === o.i)).length; add('everyone is found where they are (however long their walk)', all.length > 100 && !lost, `${lost} of ${all.length} not found`); }
     // a walker running into someone knocks them over; walking into someone, never through them
     const w = new Walker({ figure: false }), others = C.around(x0, z0, 150).filter((o) => o.sp === 0 && !env.walls(o.x, o.z, 3, []).length);
     if (others.length >= 2) {

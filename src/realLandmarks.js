@@ -15,8 +15,6 @@ export function scanAt(world, cfg) {
   const meta = world.real.meta, [x, z] = toLocal(meta, cfg.lat, cfg.lon), g = world.sampleGrid(x, z), th = THREE.MathUtils.degToRad(meta.north || 0), br = THREE.MathUtils.degToRad(cfg.facing), E = Math.sin(br), N = Math.cos(br);
   return { x, z, g, fx: E * Math.cos(th) - N * Math.sin(th), fz: -(E * Math.sin(th) + N * Math.cos(th)), y0: g + 46.9 };
 }
-const LM_CELL = 200, NO_BOXES = []; // (Landmarks.hit's grid)
-const deckCell = (i, j) => (i + 32768) * 65536 + (j + 32768); // (a 30 m cell's key in Landmarks.decks)
 export class Landmarks {
   constructor(world, D, group) {
     this.w = world; this.D = D; this.group = group;
@@ -30,7 +28,7 @@ export class Landmarks {
 
   // ---------------- bridge decks as ground ----------------
   buildDecks() {
-    this.decks = new Map(); /* (30 m cell -> the deck segments over it) */
+    this.deckSegs = []; /* (two ends and half its width, each; what flies into their undersides: kern/hits.h) */
     if (!this.w.net?.roads) return; /* (from the network's columns, netCols.js; the ground under every deck's points in one call) */
     const net = this.w.net, { R, start, any, pf, x: X, y: Y, z: Z } = colsOf(net), wl = this.w.waterLevel, at = [], hs = [], P = []; let last = -1; /* (at: a segment's first point; hs: its half width; last: the point P ends with) */
     for (let k = 0; k < R; k++) {
@@ -40,16 +38,13 @@ export class Landmarks {
     const G = this.w.ground, had = G.kern, H = G.many(P); if (!had) G.kern?.free(); /* (its copy of the grids let go: nothing else here asks for many) */
     hs.forEach((hw, q) => {
       const a = at[q * 2], b = a + 1, h = at[q * 2 + 1], ax = X[a], az = Z[a], bx = X[b], bz = Z[b]; if (Math.min(Y[a], Y[b]) - Math.max(H[h], H[h + 1], wl) < 2) return; /* at ground level: the ground does */
-      const seg = [ax, Y[a], az, bx, Y[b], bz, hw];
-      const k0 = Math.floor((Math.min(ax, bx) - hw) / 30), k1 = Math.floor((Math.max(ax, bx) + hw) / 30), j0 = Math.floor((Math.min(az, bz) - hw) / 30), j1 = Math.floor((Math.max(az, bz) + hw) / 30);
-      for (let x = k0; x <= k1; x++) for (let z = j0; z <= j1; z++) { const k = deckCell(x, z), arr = this.decks.get(k); if (arr) arr.push(seg); else this.decks.set(k, [seg]); }
+      this.deckSegs.push([ax, Y[a], az, bx, Y[b], bz, hw]);
     });
   }
-  // the deck height under (x, z) if it is at or below y + 4 (y: the aircraft's height), else null
+  // the deck height under (x, z) if it is at or below y + 4 (y: the aircraft's height), else null (tools/bake/bridges.mjs)
   deckAt(x, z, y = Infinity) {
-    const arr = this.decks.get(deckCell(Math.floor(x / 30), Math.floor(z / 30))); if (!arr) return null;
     let best = null;
-    for (const s of arr) {
+    for (const s of this.deckSegs) {
       const dx = s[3] - s[0], dz = s[5] - s[2], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[2]) * dz) / L2));
       const px = s[0] + dx * t - x, pz = s[2] + dz * t - z; if (px * px + pz * pz > s[6] * s[6]) continue;
       const h = s[1] + (s[4] - s[1]) * t;
@@ -80,19 +75,6 @@ export class Landmarks {
     if (fsrc) { const f = fsrc.clone(); f.material = this.flame; lod.add(f); } // (rides with the nearest level: it's small)
   }
 
-  hit(p) {
-    // (the boxes by LM_CELL m cell, made the first time: a part looks through the few round it, not every box, #469)
-    if (!this.boxGrid || this.boxGridN !== this.boxes.length) { const G = (this.boxGrid = new Map()); this.boxGridN = this.boxes.length; for (const t of this.boxes) { const r = t[4] + 2; for (let i = Math.floor((t[0] - r) / LM_CELL); i <= Math.floor((t[0] + r) / LM_CELL); i++) for (let j = Math.floor((t[2] - r) / LM_CELL); j <= Math.floor((t[2] + r) / LM_CELL); j++) { const k = i + ',' + j; let a = G.get(k); if (!a) G.set(k, (a = [])); a.push(t); } } }
-    for (const t of this.boxGrid.get(Math.floor(p.x / LM_CELL) + ',' + Math.floor(p.z / LM_CELL)) || NO_BOXES) {
-      if (p.y > t[1] + t[3] || p.y < t[1]) continue;
-      const dx = p.x - t[0], dz = p.z - t[2]; if (dx * dx + dz * dz > (t[4] + 2) ** 2) continue;
-      if (Math.abs(dx * t[5] + dz * t[6]) < t[7] && Math.abs(-dx * t[6] + dz * t[5]) < t[8]) { t.solid = true; return t; }
-    }
-    // the underside of a bridge deck
-    const d = this.deckAt(p.x, p.z, Infinity);
-    if (d !== null && p.y < d - 0.4 && p.y > d - 3) return Object.assign([p.x, d - 3, p.z, 3, 1], { solid: true });
-    return null;
-  }
   update() {
     const k = this.w.lightsK ?? (this.w.night ? 1 : 0), night = Math.min(1, Math.max(0, (k - 0.3) / 0.35)); // (floodlights on in the last of the dusk, with the towers' crowns: buildings.js)
     if (this.flame) this.flame.emissiveIntensity = 0.15 + 2.85 * night;

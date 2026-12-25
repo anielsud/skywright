@@ -87,15 +87,10 @@ export class LandK {
   lent(A) { return A.buffer === this.E.memory.buffer ? A.byteOffset : this.tmp(A); }
   // a road tile's ribbons (q: roadsK.js fresh, in the memory of `from`), each in its skin: skins as kern/roads.h's slots, -1 one not drawn
   roadTile(from, q, skins) { const at = across(this.E, from, q.at, q.bytes); if (at !== q.at) this.bytes += q.bytes; return this.E.laRoad(this.p, at, this.tmp(Int32Array.from(skins))); }
-  // several, end to end, as numbers of type T
-  cat(L, T) { let n = 0; for (const A of L) n += A.length; const p = this.E.aalloc(n * T.BYTES_PER_ELEMENT) >>> 0, V = new T(this.E.memory.buffer, p, n); let o = 0; for (const A of L) { V.set(A, o); o += A.length; } this.bytes += V.byteLength; return p; }
   begin() { this.E.penBegin(this.p); this.bytes = 0; }
   send() { this.pen.send(); if (this.bytes > 4 << 20) this.E.atrim(); } // (a big one's room isn't kept)
-  // a frame, after whatever was handed over since begin(): how many chunks' first drawing is in (marks())
-  frame(on, paving = 0) { const n = this.E.laFrame(this.p, on ? 1 : 0, paving); this.send(); return n; }
-  marks() { return Array.from(new Int32Array(this.E.memory.buffer, this.E.laMarks(this.p) >>> 0, this.E.laMarksN(this.p))); }
-  // what is held (chunks not told of yet), let go
-  held() { this.E.laHeld(this.p); return this.marks(); }
+  // a frame, after whatever was handed over since begin() (the streets': chunksK.js frame)
+  frame(on, paving = 0) { this.E.laFrame(this.p, on ? 1 : 0, paving); this.send(); }
   count(kind) { return this.p ? this.E.laCount(this.p, kind) : 0; }
   free() { if (this.p) this.E.laFree(this.p); this.p = 0; }
 }

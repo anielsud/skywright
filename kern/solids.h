@@ -1,11 +1,15 @@
 // What's solid in a place (game/ARCHITECTURE.md "Streaming and drawing"): each building's upright box, filed under every 50 m
 // square it covers. A city tile's boxes are read straight from the build's answer (kern/cityBuild.h opHead, tagged numbers,
 // kern/cityOut.h), a few numbers each kept here; the rest of an entry (its own boxes, its vertices, what it's made of) stays in
-// the answer, and is only read when something touches the building (src/solidsK.js).
+// the answer, and is only read when something touches the building (src/solidsK.js). An irregular building's own boxes, once the page has
+// worked them out, are kept here too, and go with its tile. A city's is in the session's module and read by a World's too (kern/hits.h):
+// only the module that made it may add to it, drop from it or free it.
 #pragma once
 #include "stream.h"
 namespace game {
-struct Stand { double x, y, z, h, ux, uz, hl, hw, r; i32 tape, at, dk, tile, seen, mate; u8 on, odd; }; // (y: its foot; r: round it; tape, at: its answer and place there, -1 made on the page; dk: its building, -1 none; odd: boxes of its own, asked of the page; mate: the next of its tile's)
+struct Block { double x, z, ux, uz, hl, hw; };
+static inline bool inBlock2(const Block& b, double x, double z) { const double dx = x - b.x, dz = z - b.z; return ab(dx * b.ux + dz * b.uz) < b.hl && ab(-dx * b.uz + dz * b.ux) < b.hw; }
+struct Stand { double x, y, z, h, ux, uz, hl, hw, r; i32 tape, at, dk, tile, seen, mate; u8 on, odd, fixed, known, low; i32 np; Block* part; double was; }; // (y: its foot; r: round it; tape, at: its answer and place there, -1 made on the page; dk: its building, -1 none; odd: boxes of its own, asked of the page; part: those, np of them (0: none after all), known: for good; fixed: never comes down with what it stands on; low: lower than it was built, was: how high that is; mate: the next of its tile's)
 struct Solids {
   struct Square { i32 i, j; Row<i32> k; };
   struct Of { i32 tile, first; };
@@ -18,26 +22,25 @@ struct Solids {
   }
   template <class F> void squares(const Stand& b, bool make, F f) { const int i1 = (int)fl((b.x + b.r) / 50), j1 = (int)fl((b.z + b.r) / 50); for (int i = (int)fl((b.x - b.r) / 50); i <= i1; i++) for (int j = (int)fl((b.z - b.r) / 50); j <= j1; j++) if (Square* c = square(i, j, make)) f(*c); }
   int add(const double* b, double y0, double y1, int tile, int dk, bool odd, int tape, int at) { // (b: x, z, ux, uz, hl, hw)
-    int k; if (spare.n) k = spare.p[--spare.n]; else { k = s.n; s.push({}); } s.p[k] = {b[0], y0, b[1], y1 - y0, b[2], b[3], b[4], b[5], hyp2(b[4], b[5]), tape, at, dk, tile, 0, -1, 1, (u8)odd}; count++;
+    int k; if (spare.n) k = spare.p[--spare.n]; else { k = s.n; s.push({}); } s.p[k] = {b[0], y0, b[1], y1 - y0, b[2], b[3], b[4], b[5], hyp2(b[4], b[5]), tape, at, dk, tile, 0, -1, 1, (u8)odd, 0, 0, 0, 0, 0, 0}; count++;
     if (tile) { int e = tiles.n - 1; while (e >= 0 && tiles.p[e].tile != tile) e--; if (e < 0) { tiles.push({tile, -1}); e = tiles.n - 1; } s.p[k].mate = tiles.p[e].first; tiles.p[e].first = k; }
     squares(s.p[k], true, [&](Square& c) { c.k.push(k); }); return k;
   }
   // a tile's gone (out: which they were); 0: none's, for good
   int drop(int tile) {
     out.n = 0; for (int e = 0; e < tiles.n; e++) if (tiles.p[e].tile == tile) { for (int k = tiles.p[e].first; k >= 0; k = s.p[k].mate) { s.p[k].on = 0; out.push(k); } tiles.cut(e); break; } count -= out.n;
-    for (int e = 0; e < out.n; e++) squares(s.p[out.p[e]], false, [&](Square& c) { int n = 0; for (int i = 0; i < c.k.n; i++) if (s.p[c.k.p[i]].on) c.k.p[n++] = c.k.p[i]; c.k.n = n; }); for (int e = 0; e < out.n; e++) spare.push(out.p[e]); return out.n;
+    for (int e = 0; e < out.n; e++) squares(s.p[out.p[e]], false, [&](Square& c) { int n = 0; for (int i = 0; i < c.k.n; i++) if (s.p[c.k.p[i]].on) c.k.p[n++] = c.k.p[i]; c.k.n = n; }); for (int e = 0; e < out.n; e++) { Stand& t = s.p[out.p[e]]; hfree(t.part); t.part = 0; t.np = 0; t.low = 0; spare.push(out.p[e]); } return out.n;
   }
   // the boxes (x, y, z) is in, one a call (first: from the start), in the order they came; -1: no more
   int hit(double x, double y, double z, bool first) {
     if (first) cur = 0; const Square* c = square((int)fl(x / 50), (int)fl(z / 50), false); if (!c) return -1;
     while (cur < c->k.n) { const int k = c->k.p[cur++]; const Stand& t = s.p[k]; if (y > t.y + t.h || y < t.y - deep) continue; const double dx = x - t.x, dz = z - t.z; if (ab(dx * t.ux + dz * t.uz) < t.hl && ab(-dx * t.uz + dz * t.ux) < t.hw) return k; } return -1;
   }
-  // those filed in the squares within r (out: each once); walls: only what stands, within r of the box
-  int near(double x, double z, double r, bool walls) {
-    out.n = 0; stamp++;
+  // those filed in the squares within r, each once, in the order they are filed: f(its number, itself)
+  template <class F> void around(double x, double z, double r, F f) {
+    stamp++;
     for (int i = (int)fl((x - r) / 50); i <= (int)fl((x + r) / 50); i++) for (int j = (int)fl((z - r) / 50); j <= (int)fl((z + r) / 50); j++) { const Square* c = square(i, j, false); if (!c) continue;
-      for (int e = 0; e < c->k.n; e++) { Stand& t = s.p[c->k.p[e]]; if (t.seen == stamp) continue; t.seen = stamp; if (walls && (!(t.h > 0.3) || (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) > (r + t.r) * (r + t.r))) continue; out.push(c->k.p[e]); } }
-    return out.n;
+      for (int e = 0; e < c->k.n; e++) { const int k = c->k.p[e]; Stand& t = s.p[k]; if (t.seen == stamp) continue; t.seen = stamp; f(k, t); } }
   }
   int find(double x, double z, int dk) { const Square* c = square((int)fl(x / 50), (int)fl(z / 50), false); if (c) for (int e = 0; e < c->k.n; e++) if (s.p[c->k.p[e]].dk == dk) return c->k.p[e]; return -1; }
   // an answer's boxes in (a: its numbers; tiles: the code of the tile each of its strings names; masks: what each of its key lists says there is): out: each one's number, in their order
@@ -48,9 +51,11 @@ struct Solids {
   int take(const double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain) { // (wide: how many keys a list has; plain: the first list that's a box's own)
     out.n = 0; const double* b = a; if (*b++ != ARR) return -1; int n = (int)*b++;
     while (n--) { const int at = b - a; if (b[0] != OBJ || b[2] != OBJN || b[10] != NUM || b[12] != NUM) return -1; const double *box = b + 4, y0 = b[11], y1 = b[13]; b += 14; int tile = 0; if (*b == STR) tile = tiles[(int)b[1]]; b = past(b, wide);
-      if (*b++ != OBJ) { b--; if (*b != OBJN) return -1; b++; } const int m = masks[(int)*b++ - plain]; int dk = -1; for (int f = 0; f < 12; f++) { if (!(m >> f & 1)) continue; if (f == 5 && *b == CID) dk = (int)b[1]; b = past(b, wide); } out.push(add(box, y0, y1, tile, dk, m & (1 | 256), tape, at)); }
+      if (*b++ != OBJ) { b--; if (*b != OBJN) return -1; b++; } const int m = masks[(int)*b++ - plain]; int dk = -1; for (int f = 0; f < 12; f++) { if (!(m >> f & 1)) continue; if (f == 5 && *b == CID) dk = (int)b[1]; b = past(b, wide); } out.push(add(box, y0, y1, tile, dk, m & (1 | 256), tape, at)); s.p[out.p[out.n - 1]].fixed = m >> 4 & 1; }
     return out.n;
   }
-  void free() { for (int k = 0; k < q.n; k++) hfree(q.p[k].k.p); hfree(s.p); hfree(q.p); hfree(tiles.p); hfree(head.p); hfree(next.p); hfree(spare.p); hfree(out.p); }
+  // a building's own boxes (known: for good; else better ones may come)
+  void parts(int k, const Block* b, int n, bool known) { Stand& t = s.p[k]; hfree(t.part); t.part = 0; t.np = n; t.known = known; if (n) { t.part = (Block*)halloc(n * sizeof(Block)); memcpy(t.part, b, n * sizeof(Block)); } }
+  void free() { for (int k = 0; k < s.n; k++) hfree(s.p[k].part); for (int k = 0; k < q.n; k++) hfree(q.p[k].k.p); hfree(s.p); hfree(q.p); hfree(tiles.p); hfree(head.p); hfree(next.p); hfree(spare.p); hfree(out.p); }
 };
 }

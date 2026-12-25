@@ -60,15 +60,16 @@ struct Eye {
   }
 
   // on foot at `at`, facing `way`, going at `speed`. It swings round behind them only as far as the stick is held to the side: walking on goes where the camera looks and nothing turns; following
-  // the way they face whatever the stick did, a U-turn's lagging heading dragged the camera back the old way, and the walk with it. The walls near (S), and the vehicle (B)
-  void walk(V3 at, double way, double speed, const Solid* S, int nS, const Body* B) {
+  // the way they face whatever the stick did, a U-turn's lagging heading dragged the camera back the old way, and the walk with it. The walls within r, and the vehicle (B)
+  void walk(V3 at, double way, double speed, double r, const Body* B) {
+    const Row<Upright>& W = HITS.walls(at.x, at.z, r);
     if (!(has & WALKING)) { out.heading = way; in.yaw = in.pitch = 0; in.dist = 1; } drift();
     if (speed > 0.3 && in.side > 0) { const double a = way - out.heading; out.heading += jatan2(fsin(a), fcos(a)) * (1 - fexp(-in.dt * 2.2 * in.side)); }
     const double yaw = out.heading + in.yaw, p = clampd(0.3 + in.pitch * 0.7, -0.25, 1.25), d = 4.2 * clampd(in.dist, 0.5, 3), M = 0.35, c = fcos(p); const V3 head = {at.x, at.y + 1.55, at.z}, want = head + V3{fsin(yaw) * c, fsin(p), fcos(yaw) * c} * d;
     if (!(has & WALKING)) { pos = want; has |= WALKING; } pos = pos + (want - pos) * (1 - fexp(-in.dt * 10));
     double t = 1; for (double s = 0.08; s <= 1.0001; s += 0.08) {
       const V3 P = head + (pos - head) * s; bool hit = B && reach(*B, {P.x, P.y - 1, P.z}) < 0.15;
-      for (int k = 0; k < nS && !hit; k++) { const Solid& b = S[k]; if (P.y < b.y0 - 2.5 || P.y > b.y1 + M) continue; const double dx = P.x - b.x, dz = P.z - b.z; hit = ab(dx * b.ux + dz * b.uz) < b.hl + M && ab(dz * b.ux - dx * b.uz) < b.hw + M && !(b.open != 0 && m_pass(k, P.x, P.y, P.z)); }
+      for (int k = 0; k < W.n && !hit; k++) { const Upright& b = W.p[k]; if (P.y < b.y0 - 2.5 || P.y > b.y1 + M) continue; const double dx = P.x - b.x, dz = P.z - b.z; hit = ab(dx * b.ux + dz * b.uz) < b.hl + M && ab(dz * b.ux - dx * b.uz) < b.hw + M && !(b.open && HITS.open(b.id, P)); }
       if (hit) { t = hi(0.12, s - 0.08); break; }
     }
     V3 e = head + (pos - head) * t; e.y = hi(e.y, ground(e.x, e.z) + 0.4); look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
@@ -87,5 +88,5 @@ EX(rigShake) void rigShake(Eye* r, double a) { r->out.shake = lo(2, r->out.shake
 EX(rigIn) double* rigIn(Eye* r) { return &r->in.dt; }
 EX(rigOut) double* rigOut(Eye* r) { return &r->out.at.x; }
 EX(rigLook) void rigLook(Eye* r, int mode, double* d, const i32* n) { const Vehicle A = vehicleAt(d, n); r->vehicle(mode, A); }
-EX(rigWalk) void rigWalk(Eye* r, double x, double y, double z, double way, double speed, const Solid* S, int nS, const Body* B) { r->walk({x, y, z}, way, speed, S, nS, B); }
+EX(rigWalk) void rigWalk(Eye* r, double x, double y, double z, double way, double speed, double reach, const Body* B) { r->walk({x, y, z}, way, speed, reach, B); }
 }

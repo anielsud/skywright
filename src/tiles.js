@@ -53,7 +53,6 @@ export class TerrainTiles {
   // geostream.js): the tiles there are made again, nearest first, each swapped in when ready like any other (no hitch), and
   // the far land's cells there.
   invalidate(x0, z0, x1, z1) { this.K?.better(x0, z0, x1, z1, now()); }
-  treeHit() { return null; } // Flora.hit covers the outer tiles too
   // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
   seaFloor() {
     const U = this.w.waterU; if (!U) return; if (!this.depthData) { this.depthData = new Uint16Array(SEA * SEA); this.depthTex = new THREE.DataTexture(this.depthData, SEA, SEA, THREE.RedFormat, THREE.HalfFloatType); this.depthTex.magFilter = this.depthTex.minFilter = THREE.LinearFilter; }

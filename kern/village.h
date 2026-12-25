@@ -352,6 +352,12 @@ struct Village {
 };
 }
 using vil::Village;
+// (kern/hits.h) whether a chunk that could reach into x0..x1, z0..z1 isn't built yet (REACH: how far from its square a building may stand); -1: none is anywhere. And a building's middle, its footprint's
+static const double REACH = 100;
+static int villageLacks(const Village* V, double x0, double z0, double x1, double z1) {
+  const int i0 = (int)fl((x0 - REACH) / V->chunk), i1 = (int)fl((x1 + REACH) / V->chunk), j0 = (int)fl((z0 - REACH) / V->chunk), j1 = (int)fl((z1 + REACH) / V->chunk); int q = -1; for (int k = 0; k < V->blocks.n; k++) { const vil::Block& b = V->blocks.p[k]; if (b.built) continue; if (b.i >= i0 && b.i <= i1 && b.j >= j0 && b.j <= j1) return 1; q = 0; } return q;
+}
+static V3 villageMid(const Village* V, int k) { return {V->recs.p[k].x, 0, V->recs.p[k].z}; }
 EX(vlNew) Village* vlNew(const i16* head, const u32* start, const i32* pts, int nB, const double* d, const i32* n, const double* seg, int nSeg, double set, const i32* pier, const double* wide, const double* ppts, Solids* S) {
   vil::tables(); Village* V = (Village*)halloc(sizeof(Village)); memset(V, 0, sizeof *V); V->head = head; V->start = start; V->pts = pts; V->nB = nB; V->chunk = d[0]; V->wl = d[1]; V->minA = d[2]; V->seed0 = d[3]; V->style = n[0]; V->low = n[1]; V->M.det = n[2]; V->M.whole = n[5]; V->nLodge = n[3] < 8 ? n[3] : 8; for (int k = 0; k < V->nLodge * 3; k++) V->lodge[k / 3][k % 3] = d[4 + k]; V->S = S; S->deep = 2; V->ppts = ppts;
   for (int k = 0; k < n[4]; k++) V->piers.push({wide[k], pier[k * 3], pier[k * 3 + 1], pier[k * 3 + 2]}); vil::RD.reset(); vil::indexSegs(vil::RD, V->roads, (double*)seg, nSeg, set); V->look(); return V;

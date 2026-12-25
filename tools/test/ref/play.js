@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { clamp } from '../../../src/noise.js';
 import { stepParts } from '../../../src/pacer.js';
+import { OldHits } from './hits.js';
 export function oldPlay({ audio, hud, rig, post, showEnd, flightCam, net = { active: false } }) {
 const _v = new THREE.Vector3(), bbox = { log() {} }, analytics = { capture() {} }, trackPartLost = () => {}, F = null;
 function handleEvents(f) {
@@ -32,7 +33,7 @@ function handleEvents(f) {
         let part = null, bd = Infinity; for (const q of ac.parts) { if (!q.alive) continue; const d = ac.worldPoint(q.center, _v).distanceTo(e.pos); if (d < bd) { bd = d; part = q; } }
         const thr = 4.5 * ac.crashMult;
         if (part && e.speed > thr * 0.6) {
-          const give = e.e.dk ? world.destruct.impact(e.e, e.pos, ac, part) : 1;
+          const old = OldHits.of(world), whose = old.whose(e.id), give = whose.dk ? old.impact(whose, e.pos, ac, part) : 1;
           ac.deform(part, e.pos, e.n, Math.min(0.5, (e.speed - thr * 0.4) * 0.025));
           if (e.speed > thr) { ac.cause = { why: 'wall', impact: e.speed, thr }; ac.damage(part, ((e.speed - thr) ** 2 * 22 * give) / (part.i === 0 ? 3 : 1), e.pos); ac.cause = null; }
         }
@@ -101,16 +102,16 @@ function stepVehicle(f, c, dt, real) {
     for (const p of ac.parts) {
       if (!p.alive) continue;
       const wp = ac.worldPoint(p.center, _v);
-      let t = world.treeHit(wp, trees);
-      if (t?.dk && world.destruct.passes(t, wp)) t = null; // through a hole knocked in a building
-      if (t?.solid && ac.walls) t = null; // cars and bikes meet buildings as solid walls (aircraft.js wallContacts, the 'wall' event)
+      const old = OldHits.of(world); let t = old.treeHit(wp, trees);
+      if (t?.dk && old.passes(t, wp)) t = null; // through a hole knocked in a building
+      if (t?.solid && ac.isCar) t = null; // cars and bikes meet buildings as solid walls (aircraft.js wallContacts, the 'wall' event)
       if (t && ac.v.length() > 5) {
-        const give = t.dk ? world.destruct.impact(t, wp, ac, p) : 1; // a building that gives way takes some of the blow (never more than a wall would)
+        const give = t.dk ? old.impact(t, wp, ac, p) : 1; // a building that gives way takes some of the blow (never more than a wall would)
         if (t.solid) effects.dust(wp, { x: 0, z: 0 }, 'rock', 6); else effects.leaves(wp);
         audio.play('impact', 0.5, wp.clone()); rig.shake(0.5);
         bbox.log('hit', `${t.solid ? 'building' : 'tree'} at ${ac.v.length().toFixed(1)} m/s`); ac.cause = { why: t.solid ? 'building' : 'tree', impact: ac.v.length() }; ac.damage(p, ac.v.length() * 8 / ac.crashMult * give, wp); ac.cause = null;
         ac.v.multiplyScalar(give < 1 ? 0.95 : 0.92);
-        if (!t.solid) world.flatten(t); // flatten the tree so we don't hit it forever (walls stay; a restart stands it up again)
+        if (!t.solid) old.flatten(t); // flatten the tree so we don't hit it forever (walls stay; a restart stands it up again)
       }
     }
   }

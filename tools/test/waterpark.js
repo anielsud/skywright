@@ -3,6 +3,7 @@
 // fixed 60 Hz, and reports what happened. Needs a flight at a location with a water park (window.__sky.F with
 // world.waterParks). Physics only: the flight is paused and stepped from here. Positions are in the park's own frame
 // (stuntKit.js Site: x along the course, z across it, y up from the water).
+import { WorldK } from '../../src/worldK.js';
 import { kidBoats } from './boatride.js';
 import { analyze } from '../../src/design.js';
 import { SonicFX } from '../../src/sonic.js'; // (a staged vehicle gets the heat-glow materials, like every vehicle the game shows: no extra shader variants)
@@ -109,7 +110,7 @@ export function siteCheck(S) {
     const p = P.W(new T.Vector3(x, 0, z)), g = w.groundAt(p.x, p.z), inner = x >= C.x0 && x <= C.x1 && z >= C.z0 && z <= C.z1; n++;
     if (g.type !== 'water') { dry++; continue; }
     const d = g.h - w.heightAt(p.x, p.z); if (inner) minD = Math.min(minD, d); if (inner && d < C.depth) shallow++; // (the margin round it: just water)
-    if (w.towns?.hit?.(pt.set(p.x, g.h + 2, p.z)) || w.towns?.hit?.(pt.set(p.x, g.h + 6, p.z))) built++;
+    if (WorldK.of(w).hits.built(pt.set(p.x, g.h + 2, p.z)) || WorldK.of(w).hits.built(pt.set(p.x, g.h + 6, p.z))) built++;
     if (w.roadSurf?.q(p.x, p.z, true)) bridge++;
     if (M) nearM = Math.min(nearM, Math.hypot(p.x - M.x, p.z - M.z));
   }

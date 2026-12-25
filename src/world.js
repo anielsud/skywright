@@ -53,7 +53,7 @@ import { netHeader, netKey } from './netBake.js';
 import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
-import { ASK, WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
+import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
@@ -232,20 +232,16 @@ export class World {
     this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
     this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
     paintDone(); // (its pictures are painted: their module's memory let go)
-    this.flat = new Map(); // trees and other collision entries a flight flattened (flatten), with their first heights
   }
   // the inputs a World is built from: a restart with the same key keeps this World (main.js) and only reset()s it
   static key(o) { return JSON.stringify([o.location, o.quality, o.time, o.weather, o.moon ?? null]); }
-  // A tree (or any collision entry) hit hard enough to flatten: kept so reset() can stand it up again
-  flatten(t) { if (!this.flat.has(t)) this.flat.set(t, t[3]); t[3] = 0; }
   // Back to how it was built, for the next flight in the same World (main.js restartFlight): the buildings whole, the
   // trees standing, the stunt sites, water park and launch pad idle, no space view, the clocks, gusts, lightning and
   // cloud drift from the start. What only depends on where the camera is (streamed tiles, flora cells, the minimap,
   // New York's low tiles, the detail patch) stays: it is a cache and follows the next flight's camera.
   reset() {
     this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
-    for (const [t, h] of this.flat) t[3] = h;
-    this.flat.clear(); this.flora.felled?.clear();
+    this.kern?.hits.reset(); // (the trees standing, the buildings as high as they were: kern/hits.h)
     this.t = 0; this.wx.reset(); // (the first update re-lights it, as in a fresh World)
     this.stunts?.K.reset(); this.waterParks?.K.reset();
     if (this.helipads) this.helipads.sway = 0;
@@ -399,12 +395,12 @@ export class World {
     this.roadSurf = roadSurface(this, this.net); this.net.grids = null; // from here on sampleGrid/groundAt stand on the roads and bridges
     this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
     this.plazaAt = this.net.areas?.length ? plazaIndex(this.net.areas) : null; // the plazas (pedestrian areas, squares): paved ground (groundAt)
-    // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (tunnelWalls)
-    this.tunnelCells = new Map();
+    // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (kern/hits.h tunnels): x, z, ux, uz, hl, hw, foot, top
+    this.tubeWalls = [];
     const TA = this.net.cols?.any; for (const rd of this.net.roads) if ((!TA || TA[rd._k] & 4) && rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
       const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5;
       (this.tubeSegs ??= []).push([a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6]);
-      for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd, box = { x: cx, z: cz, ux, uz, hl: L / 2 + 0.6, hw: 0.4, y0, y1, e: {} }, k = Math.floor(cx / 50) + ',' + Math.floor(cz / 50); let c = this.tunnelCells.get(k); if (!c) this.tunnelCells.set(k, (c = [])); c.push(box); } } }
+      for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd; this.tubeWalls.push([cx, cz, ux, uz, L / 2 + 0.6, 0.4, y0, y1]); } } }
     // heights padded beyond the core edge, so AO and normals at the border match the streamed tiles next to it
     const pad = this.bakePad(st), PW = W + 2 * pad, Hp = new Float32Array(PW * PW);
     for (let j = 0; j < W; j++) Hp.set(Hh.subarray(j * W, (j + 1) * W), (j + pad) * PW + pad);
@@ -777,36 +773,12 @@ export class World {
 
   // ---------------- vegetation ----------------
   nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
-  treeHit(p, trees = true) { return (trees && this.flora.hit(p)) || this.towns.hit(p) || (this.destruct.tops ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
-  // Buildings within r of (x, z), as solid boxes for a car's or bike's wall contacts (aircraft.js wallContacts): every
-  // building the towns, a real place or New York has, and the landmarks, each once, with its full footprint (destruct.box:
-  // the oriented box, not the disc the part-centre test above uses) and its current height (lower once knocked down).
-  // Towns and real places file a building under its centre's 50 m cell only, so the search reaches as far as the
-  // biggest building does; New York files every box under each cell it covers. An irregular building (an L, a U, a
-  // cross, a courtyard) is a few boxes that hug its walls (e.parts, setback.js footBoxes): one each, all with the same
-  // entry e (its damage, destruction.js, is the building's; a car is never pushed out of one into another, aircraft.js).
-  // the tunnels' walls near (x, z), as wallBoxes gives buildings (what's down in a tunnel collides with these instead)
-  tunnelWalls(x, z, r, out = []) {
-    out.length = 0; const R = r + 12;
-    for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) for (const b of this.tunnelCells?.get(i + ',' + j) || []) if ((b.x - x) ** 2 + (b.z - z) ** 2 < (R + b.hl) ** 2) out.push(b);
-    return out;
-  }
-  wallBoxes(x, z, r, out = []) {
-    out.length = 0;
-    const seen = this._wbSeen || (this._wbSeen = new Set()), D = this.destruct, T = this.towns;
-    seen.clear();
-    const add = (e) => {
-      if (seen.has(e) || !(e[3] > 0.3)) return; seen.add(e);
-      const b = D.box(e); if ((b.x - x) ** 2 + (b.z - z) ** 2 > (r + Math.hypot(b.hl, b.hw)) ** 2) return;
-      if (!e.parts) { out.push({ x: b.x, z: b.z, ux: b.ux, uz: b.uz, hl: b.hl, hw: b.hw, y0: e[1], y1: e[1] + e[3], e }); return; }
-      // an irregular building's own boxes (setback.js footBoxes), the same entry e on each
-      for (const q of e.parts) if ((q.x - x) ** 2 + (q.z - z) ** 2 <= (r + Math.hypot(q.hl, q.hw)) ** 2) out.push({ x: q.x, z: q.z, ux: q.ux, uz: q.uz, hl: q.hl, hw: q.hw, y0: e[1], y1: e[1] + e[3], e });
-    };
-    for (const e of (T.city || T).grid?.walls(x, z, r) || []) add(e);
-    for (const e of T.landmarks?.boxes || []) add(e);
-    this.layout?.wallBoxes(x, z, r, out); /* (the baked layout's retaining walls, layout/walls.js) */
-    return out;
-  }
+  // What is at a point (hitsK.js TREE, WALL, BUILDING; 0: nothing), and the walls within r of (x, z), for tools, tests and the launch pad's choice of a place:
+  // what flies, drives and walks asks kern/hits.h itself, in the World's module. A wall: an upright box, { x, z, ux, uz, hl, hw, y0, y1, e: whose }, an
+  // irregular building's (an L, a cross, a courtyard) a few that hug its walls, all with the same e; its height as it stands now (lower once knocked down)
+  treeHit(p, trees = true) { return WorldK.of(this).hits.at(p, trees); }
+  wallBoxes(x, z, r, out = []) { return WorldK.of(this).hits.walls(x, z, r, out); }
+  tunnelWalls(x, z, r, out = []) { return WorldK.of(this).hits.walls(x, z, r, out, 2); }
   // Auto quality (perf level 0..3): at level 2+ thin the clouds out. Rebuilds the cloud layout, but the governor only changes level every few seconds at most.
   setPerfLevel(level) {
     this.tiles?.far.setPerfLevel(level); const k = level >= 2 ? 0.6 : 1; if ((this.cloudDetail ?? 1) === k) return;
@@ -874,7 +846,6 @@ export class World {
     this.mapTiles?.invalidate(x0, z0, x1, z1);
   }
   dispose() {
-    if (ASK.wreck === this.destruct) ASK.wreck = null; // (or the page would hold the World by it)
     this.disposed = true; /* (New mode's layers free what they kept for a next flight on this World: src/gfx/layers/buildings.js, towns.js) */
     this.real?.detach();
     /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what

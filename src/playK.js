@@ -1,9 +1,9 @@
 // A flight's frame, the page's side of kern/play.h (in the World's module: worldK.js). fly(): the stick and pedals go in, your vehicle and all it runs into are moved on, and what happened comes
 // back; met(): the traffic it runs into in its new places; listen(): once the camera has moved, what there is to hear, and whether the flight is over.
-// What C++ asks of the page meanwhile: what stands at a point (the trees and buildings are still the page's: World.treeHit), what a blow does to it, and how long the engines take to start.
+// What C++ asks of the page meanwhile: how long the engines take to start (and what hitsK.js answers).
 import * as THREE from 'three';
 import { WorldK, ASK } from './worldK.js';
-import { frame, lent, happenings, handsOf, nowAt } from './flightK.js';
+import { frame, lent, happenings, handsOf } from './flightK.js';
 
 const F = (...a) => Float64Array.from(a.flat(2)), SOUNDS = ['splash', 'impact', 'chirp', 'crack', 'glass', 'bird', 'explosion']; // (S_*)
 export const SURFS = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow'], GEARS = ['wheel', 'skid', 'float']; const OVER = ['', 'pieces', 'crashed', 'landing', 'under'];
@@ -14,8 +14,8 @@ export const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive &&
 export class PlayK {
   // started: asks the engines' start of the audio -> how long till they catch
   constructor({ world, ac, effects, traffic, running, started = () => 0 }) {
-    this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K; this.started = started; this.fx = effects; this.names = [...new Set(ac.parts.filter((p) => p.engine).map((p) => engSound(p.engine)).filter(Boolean))].slice(0, 12); this.v = new THREE.Vector3(); this.hits = []; this.pieces = [];
-    const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [p.engine ? this.names.indexOf(engSound(p.engine)) : -1, BLADES[p.p.id] || 2, s ? (p.d.cannon ? 2 : 1) : 0, /Canopy|Cockpit|Nose/.test(p.name) ? 1 : 0, p.d.wing && p.d.cat === 'wing' ? 1 : 0, p.gear?.skid ? 1 : 0, ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0])]; }));
+    this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K; this.started = started; this.fx = effects; this.names = [...new Set(ac.parts.filter((p) => p.engine).map((p) => engSound(p.engine)).filter(Boolean))].slice(0, 12); this.pieces = [];
+    const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [p.engine ? this.names.indexOf(engSound(p.engine)) : -1, BLADES[p.p.id] || 2, s ? (p.d.cannon ? 2 : 1) : 0, /Canopy|Cockpit|Nose/.test(p.name) ? 1 : 0, p.d.wing && p.d.cat === 'wing' ? 1 : 0, p.gear?.skid ? 1 : 0, /wing|tail|gear|prop|extra/.test(p.d.cat || '') ? 1 : 0, ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0])]; }));
     E.areset(); const p = E.aalloc(facts.byteLength + 8) >>> 0; new Float64Array(E.memory.buffer, p, facts.length).set(facts); this.p = E.plNew(p, ac.parts.length, effects.p, running ? 1 : 0) >>> 0; this.at = [0, 1, 2, 3, 4].map((k) => E.plAt(this.p, k) >>> 0); this.look();
   }
   // its numbers in there, as the memory is now
@@ -31,8 +31,8 @@ export class PlayK {
   // dt on. c: the controls; o: { foot, high, arm, warns, led } (play.h In) -> what happened
   fly(dt, c, env, o) {
     const { ac, world } = this, E = this.W.E, P = (k) => k?.K.K().P || 0, a = P(world.stunts), b = P(world.waterParks); for (const e of ac.events) if (e.type === 'debris') this.piece(e.debris); /* (broken off since the last frame, not by it) */ E.plWith(this.p, a, b, this.traffic.S);
-    this.look().in.set([dt, +!!o.foot, c.pitch || 0, c.roll || 0, c.yaw || 0, c.throttle || 0, c.gas || 0, c.rev || 0, c.hand || 0, c.brake || 0, +!!ac.smokeOn, +!!o.high, +!!o.arm, +!!o.warns, env.groundHeightAtSpawn || 0, +!!o.led]); ac.wallsNear(dt, env);
-    const L = this.call(() => frame(ac, env, ac.walls, (E, d, n, B, nB, id) => { this.d = d; return E.plFly(this.p, d, n, B, nB, id); })); handsOf(ac); return L;
+    this.look().in.set([dt, +!!o.foot, c.pitch || 0, c.roll || 0, c.yaw || 0, c.throttle || 0, c.gas || 0, c.rev || 0, c.hand || 0, c.brake || 0, +!!ac.smokeOn, +!!o.high, +!!o.arm, +!!o.warns, env.groundHeightAtSpawn || 0, +!!o.led]); world.destruct?.here(); /* (what a blow does: ready for one, with the flight's effects) */
+    const L = this.call(() => frame(ac, env, (E, d, n, id) => E.plFly(this.p, d, n, id))); handsOf(ac); return L;
   }
   met() { return this.call(() => { const n = lent(this.ac, this.W, (d, c) => this.W.E.plMeet(this.p, d, c)); return happenings(this.W, n); }); }
   // cam: where it is, how fast it moves; inside: heard from the cockpit -> what happened; what there is to hear: this.sounds
@@ -52,18 +52,8 @@ export class PlayK {
     L.forEach((d, k) => { const o = k * z; d.x.set(f[o], f[o + 1], f[o + 2]); d.v.set(f[o + 3], f[o + 4], f[o + 5]); d.q.set(f[o + 6], f[o + 7], f[o + 8], f[o + 9]); d.wW.set(f[o + 10], f[o + 11], f[o + 12]); d.sleep = f[o + 15]; d.age = f[o + 20]; d.group.position.copy(d.x); d.group.quaternion.copy(d.q); });
   }
   drop(k) { this.W.E.plDrop(this.p, k); }
-  // ---- what it asks (play.h AT_*). d: its numbers, here
-  asked(what, d) {
-    if (what === 2) return this.started(engineKinds(this.ac)); const { world, ac, v } = this, E = this.W.E, D = new Float64Array(E.memory.buffer, d >>> 0, 6);
-    if (what === 0) {
-      const n = D[0], trees = D[1] !== 0, P = new Float64Array(E.memory.buffer, (d >>> 0) + 16, n * 3).slice(), S = new Float64Array(n); let any = 0; this.pts = P;
-      for (let k = 0; k < n; k++) { let t = world.treeHit(v.fromArray(P, k * 3), trees); if (t?.dk && world.destruct.passes(t, v)) t = null; /* (through a hole knocked in a building) */ this.hits[k] = t; if (t) { any = 1; S[k] = !t.solid ? 1 : t.dk ? 3 : 2; } }
-      if (any) { const o = new Float64Array(E.memory.buffer, (d >>> 0) + 16, n * 3); for (let k = 0; k < n; k++) o[k * 3] = S[k]; } return any;
-    }
-    const k = D[0], part = ac.parts[D[1]], wall = k < 0, t = wall ? ac.walls[-1 - k].e : this.hits[k], at = wall ? new THREE.Vector3(D[2], D[3], D[4]) : new THREE.Vector3().fromArray(this.pts, k * 3); if (!t) return wall ? 1 : -1;
-    if (!wall && !t.solid) { if (world.flat.has(t) && t[3] === 0) return -1; world.flatten(t); return 1; } /* (down, so that it isn't hit for ever; walls stay; a restart stands it up again) */
-    if (!t.dk) return 1; nowAt(this.W, this.d, ac); return world.destruct.impact(t, at, ac, part);
-  }
+  // what it asks (play.h AT_START): how long the engines take to catch
+  asked() { return this.started(engineKinds(this.ac)); }
   end() { if (this.p && this.W.w) this.W.E.plEnd(this.p); this.p = 0; }
 }
 export const soundOf = (a) => [SOUNDS[a[0]], a[1], new THREE.Vector3(a[2], a[3], a[4])];

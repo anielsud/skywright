@@ -190,11 +190,6 @@ export class RealScenery {
     this.river = m; this.group.add(m);
   }
 
-  hit(p) {
-    const lh = this.landmarks.hit(p); if (lh) return lh;
-    if (this.city) return this.city.hit(p);
-    return this.grid.hit(p);
-  }
   update(dt, t, fx, cam) {
     if (this.railGen?.next().done) this.railGen = null; // (the railways: a square's meshes as its worker has them)
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)

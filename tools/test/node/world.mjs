@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { FACADE_CUT } from '../../../src/cityBuild.js';
 import { fileURLToPath } from 'node:url';
+import { OldHits } from '../ref/hits.js';
 import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
@@ -26,7 +27,7 @@ Villages.raw = true; // (a village chunk's vertices as they were written, for wh
 
 const worlds = new Map();
 // a worker goes on to another place only when no case is left for the one it has (run.mjs pick): that one's World goes
-export const only = (id) => { for (const k of [...worlds.keys()]) if (k !== id) worlds.delete(k); };
+export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { worlds.delete(k); o.world.kern?.end(); } }; // (its module's memory back at once: it lies in the session's, src/worldK.js make, for the next one's)
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });
 
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }
@@ -80,7 +81,7 @@ export function lazyLayout(world) {
   const A = new Active(L.active); L.active = A; L.lazy = true; L.on = true;
   /* (and the retaining walls' boxes, wallBoxes: what asks for them stands on the ground first, World.groundAt, which meshes
   its chunk; asking at every building in a city (walls.js registered) doesn't mesh the city) */
-  for (const f of ['placeY', 'kindAt', 'pavedAt', 'edgeAt', 'wallBoxes']) { const o = L[f].bind(L); L[f] = (...a) => { A.off++; try { return o(...a); } finally { A.off--; } }; }
+  for (const f of ['placeY', 'kindAt', 'pavedAt', 'edgeAt']) { const o = L[f].bind(L); L[f] = (...a) => { A.off++; try { return o(...a); } finally { A.off--; } }; }
   /* (today's road tiles, built about the camera (roads.js group.userData.update) on whatever ground is in: inside a
   layout chunk they don't draw, so building one doesn't mesh the chunks under it either) */
   const G = world.roadGroup?.userData; if (G?.update) { const up = G.update; G.update = (...a) => { A.off++; try { return up(...a); } finally { A.off--; } }; }
@@ -98,7 +99,7 @@ export function envOf(world) {
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06,
-    walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => (world.tunnelWalls ? world.tunnelWalls(x, z, r, out) : ((out.length = 0), out)), // (stand-in worlds have none) wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
+    walls: (x, z, r, out) => OldHits.of(world).wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => OldHits.of(world).tunnelWalls(x, z, r, out), wallPass: (e, p) => OldHits.of(world).passes(e, p), /* (as the JavaScript found them, for the references and to look with: what is flown and walked asks kern/hits.h) */
     onDebrisHit: () => {},
   };
 }

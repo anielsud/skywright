@@ -49,16 +49,16 @@ struct Env { i32 ground, wind, shapes; double base[3], gust[3], *th; i32 nTh; };
 static double O[16];
 #ifdef __wasm__
 IMPORT(ask) void p_ask(int what, double x, double y, double z);
-IMPORT(pass) int p_pass(int wall, double x, double y, double z);
 #else
-extern "C" { void p_ask(int, double, double, double); int p_pass(int, double, double, double); }
+extern "C" void p_ask(int, double, double, double);
 __attribute__((weak)) void p_ask(int, double, double, double) {}
-__attribute__((weak)) int p_pass(int, double, double, double) { return 0; }
 #endif
 PAGE_ASK(void, ask, (int what, double x, double y, double z), (what, x, y, z))
-PAGE_ASK(int, pass, (int wall, double x, double y, double z), (wall, x, y, z))
 static At envGround(double x, double z, double y) { if (!EN.ground) return groundAt(x, z, y); m_ask(0, x, y, z); return {O[0], {O[1], O[2], O[3]}, (i32)O[4], 0, 0}; }
 static double envTop(double x, double z) { if (!EN.ground) return maxGround(x, z); m_ask(1, x, 0, z); return O[0]; }
+}
+#include "hits.h"
+namespace game {
 static At envUnder(V3 top, V3 down, double reach) {
   At g = envGround(top.x, top.z, top.y); g.d = (top.y - g.h) / hi(0.35, -dot(down, g.n)); if (!EN.shapes || !W.nsh) return g; const double lim = lo(g.d, reach) + LIFT; Hit s;
   if (lim > 0 && surfRay(top + down * -LIFT, down, lim, s) && -dot(down, s.n) > 0.35) { g.d = s.t - LIFT; g.n = s.n; g.type = s.type; g.built = 1; } return g;
@@ -360,9 +360,9 @@ struct Flight {
         if (B.parts) { for (int s = 1; s >= -1; s -= 2) { const double os = s > 0 ? bc + be - l : u - (bc - be); if (os < best && !intoSib(B, C, X * s, Z * s, os)) { best = os; nx = X * s; nz = Z * s; } } continue; }
         if (o < best) { best = o; const double s = cx * X + cz * Z > bc ? 1 : -1; nx = X * s; nz = Z * s; } }
       if (best == INF || best <= 0) continue; double dm = INF; for (int i = 0; i < 8; i++) dm = lo(dm, C[i].x * nx + C[i].z * nz); V3 r = {0, 0, 0}; int k = 0; for (int i = 0; i < 8; i++) if (C[i].x * nx + C[i].z * nz < dm + 0.15) { r = r + C[i]; k++; }
-      r = r * (1.0 / k); r.y = clampd(x.y, B.y0 + 0.1, B.y1 - 0.1); if (m_pass(b, r.x, r.y, r.z)) continue; const V3 n = {nx, 0, nz}; x = x + n * (lo(best, 1.5) + 0.002); r = r - x; const double vn = dot(velAt(r), n); if (vn >= 0) continue;
+      r = r * (1.0 / k); r.y = clampd(x.y, B.y0 + 0.1, B.y1 - 0.1); if (wallOpen(B.id, r)) continue; const V3 n = {nx, 0, nz}; x = x + n * (lo(best, 1.5) + 0.002); r = r - x; const double vn = dot(velAt(r), n); if (vn >= 0) continue;
       const double j = (-1.25 * vn) / eff(r, n); impulse(r, n * j); V3 vt = velAt(r); vt = vt + n * -dot(vt, n); const double l = len(vt); if (l > 1e-3) { vt = vt * (1 / l); impulse(r, vt * -lo(0.35 * j, l / eff(r, vt))); }
-      if (-vn > 1.5 && h.time - B.t > 0.3) { for (int i = 0; i < A.nWall; i++) if (A.B[i].id == B.id) A.B[i].t = h.time; Ev& e = ev(V_WALL); e.a[0] = b; put(e.a + 1, r + x); e.a[4] = -vn; put(e.a + 5, n); e.a[8] = h.time; }
+      if (-vn > 1.5 && h.time - B.t > 0.3) { for (int i = 0; i < A.nWall; i++) if (A.B[i].id == B.id) A.B[i].t = h.time; HITS.meet((int)B.id, h.time); Ev& e = ev(V_WALL); e.a[0] = B.id; put(e.a + 1, r + x); e.a[4] = -vn; put(e.a + 5, n); e.a[8] = h.time; }
     }
   }
 

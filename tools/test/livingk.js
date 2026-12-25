@@ -215,7 +215,7 @@ async function pad(K, W, presets) {
     const A = new LaunchPadRef(W), B = as(() => SEED, () => new LaunchPad(W)); for (const k of ['x', 'z', 'yaw', 'top', 'floorY']) K.num(k, A[k], B[k]); W.pad = B; const p = V();
     const feel = (w, n) => { for (let k = 0; k < n; k++) {
       const s = k % 3 ? null : A.solids[Math.floor(R() * A.solids.length)], T = !(k % 5) && A.tower, [lx, lz] = T ? [T.lx + (R() - 0.5) * 4 * T.hw, T.lz + (R() - 0.5) * 4 * T.hw] : s ? [s.lx + (R() - 0.5) * 3 * s.r, s.lz + (R() - 0.5) * 3 * s.r] : [(R() - 0.5) * 140, (R() - 0.5) * 140]; A.toWorld(lx, lz, p); p.y = A.top - 4 + R() * (T ? T.top - A.top + 6 : s ? s.y1 - A.top + 8 : 60);
-      const a = A.hit(p), b = B.hit(p); K.same(`${w}, ${lx.toFixed(2)} ${lz.toFixed(2)} hit`, !!a, !!b); if (a && b) { K.saw(T && a[4] === T.hw ? 'tower' : 'solid'); K.same(`${w} solid`, a.solid, b.solid); a.forEach((v, i) => K.num(`${w} hit ${i}`, v, b[i])); } } };
+      const a = A.hit(p), b = W.treeHit(p, false) === 2; K.same(`${w}, ${lx.toFixed(2)} ${lz.toFixed(2)} hit`, !!a, b); if (a && b) K.saw(T && a[4] === T.hw ? 'tower' : 'solid'); } };
     feel('bare', 3000); const tall = presets.filter((d) => analyze(d)?.vertical); K.same('no launch without a stand', A.armClear, B.armClear);
     for (const [i, [d, fit]] of [[tall[0], null], [tall.at(-1), STOCK_FIT], [tall[0], null]].entries()) {
       A.setStand(JSON.parse(JSON.stringify(d)), fit); B.setStand(JSON.parse(JSON.stringify(d)), fit); K.same(`a stand for ${d.name}`, !!A.stand, !!B.stand); if (!A.stand) continue; K.saw('stand'); feel(d.name, 3000); if (i === 1) W.kern.H = {};
