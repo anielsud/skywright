@@ -7,7 +7,7 @@ import { WRAPS } from '../../../../src/materialMerge.js';
 import { mergeGeometries } from '../../../../src/shapes.js';
 import { lookKey, setLook } from '../../../../src/matLook.js';
 import { SOLO } from '../../../../src/solo.js';
-import { seen } from '../../../../src/flightK.js';
+import { seen } from './flightK.js';
 import { noWorld } from '../../../../src/worldK.js';
 
 const OUTS = 18; // (kern/sonic.h Sonic::out)

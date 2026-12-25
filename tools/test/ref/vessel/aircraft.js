@@ -6,7 +6,7 @@ import { PARTS, partInfo } from '../../../../src/parts.js';
 import { partMatrix } from '../../../../src/design.js';
 import { Built, SOLO } from './built.js';
 import { heatOf } from './sonic.js';
-import * as FK from '../../../../src/flightK.js';
+import * as FK from './flightK.js';
 import { SURF, noWorld } from '../../../../src/worldK.js';
 import { buildStations, showStation } from '../../../../src/stations.js';
 

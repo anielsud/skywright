@@ -9,7 +9,7 @@ import { watched } from './liveHud.js';
 import { SOLO } from './solo.js';
 
 const STALLWARN = 1, METRIC = 2, ROUND = 1, DOWN = 2; // (cockpit.h Dials; displays.h Displays: what its screens show)
-const NEEDLES = Object.keys(REST).length, letters = new TextEncoder(), hue = new THREE.Color();
+const letters = new TextEncoder(), hue = new THREE.Color();
 const left = new FinalizationRegistry(({ E, p }) => { if (p) E.dsEnd(p); });
 const MAP = { of: null, ver: -1, p: 0, n: 0 }; // (the one map there is: which, and where its copy lies when the ground's module has a memory of its own)
 function mapIn(E, V) {
@@ -23,7 +23,7 @@ export class Displays {
     const B = ac.built, { E } = noWorld(), kinds = Int8Array.from(ac.parts.filter((p) => p.engine), (p) => MOTORS.indexOf(p.engine.sound)); E.areset(); this.E = E; this.world = world; this.glasses = B.panels; this.huds = B.solos.filter((q) => q.what === SOLO.HUD).map((q) => q.mesh);
     const own = (this.own = { E, p: E.dsNew(putIn(E, kinds, E.aalloc), kinds.length, world?.loc?.north || 0) >>> 0 }); this.p = own.p; left.register(this, own, own); dialsIn(E, REST, this.p); this.looks = 0;
     const add = (n) => { if (n < 0) throw new Error('displays: more of them than there is room for'); this.looks = n; }; for (const g of this.glasses) add(E.dsGlass(this.p, g.own.p)); for (const h of this.huds) add(E.dsHud(this.p, h.numbers.p));
-    this.live = (dials, dt) => B.shop.live(B.V, new Float64Array(E.memory.buffer, dials, NEEDLES), dt);
+    this.live = (dials, dt) => B.shop.live(B.V, dials, dt);
   }
   // before a frame seen from the cockpit, the vehicle at x, z. rate: how fast the screens are drawn (1: as they were made to); warns: it says when it stalls; metric; players: the others flying (net.js)
   before(x, z, { rate = 1, warns = true, metric = false, players = null } = {}) {

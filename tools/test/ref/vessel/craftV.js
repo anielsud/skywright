@@ -2,7 +2,7 @@
 // a frame that drives, places and shows it all from the vehicle's own block of numbers, straight into the renderer's table of places. The page asks after a node of
 // its tree by that node's number (who sits there, a lamp, a flame).
 import * as THREE from 'three';
-import { block, field, nth } from '../../../../src/flightK.js';
+import { block, field, nth } from './flightK.js';
 import { SOLO } from '../../../../src/solo.js';
 
 const ROW = 40, MAT = 28, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)

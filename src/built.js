@@ -84,7 +84,7 @@ export class Built {
     const S = this.shop, V = this.V, G = list(S, V, 3), W = list(S, V, 4), R = list(S, V, 5), O = list(S, V, 6), N = S.see(V, 0), NI = new Int32Array(N.b), ND = new Float64Array(N.b), H = list(S, V, 1), at = new Float64Array(W.n * 32);
     for (let r = 0; r < W.n; r++) { const [node, flip] = W.row(r), o = (node * N.z) / 8 + 10; for (let k = 0; k < 16; k++) at[r * 16 + k] = at[(r + W.n) * 16 + k] = flip && k < 3 ? -ND[o + k] : ND[o + k]; }
     this.rows = Array.from({ length: W.n }, (_, r) => NI[(W.row(r)[0] * N.z) / 4 + 53]); /* (whose each is) */
-    this.at = at; const legs = new Set(); for (let k = 0; k < G.n; k++) if (G.row(k)[2]) legs.add(G.row(k)[2] - 1); this.legs = [...legs]; /* (whose legs fold away, cut off at the skin as they do) */ this.parts = Int32Array.from({ length: N.n }, (_, i) => NI[(i * N.z) / 4 + 53]); /* (whose each node is) */ this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
+    this.rest = at; const legs = new Set(); for (let k = 0; k < G.n; k++) if (G.row(k)[2]) legs.add(G.row(k)[2] - 1); this.legs = [...legs]; /* (whose legs fold away, cut off at the skin as they do) */ this.parts = Int32Array.from({ length: N.n }, (_, i) => NI[(i * N.z) / 4 + 53]); /* (whose each node is) */ this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
     this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = new Loose(null, k, { node, what, part, live, paint, stored: s[14], up: NI[b], cone: () => { const g = FILE_().H.geos[s[14]]?.q; return g ? { ...coneOf(g), z: ND[(node * N.z) / 8 + 2] } : null; } });
       if (what === SOLO.HUD) { const E = S.E; E.areset(); const at = E.hudBoxes(V, node) >>> 0, B = new Float64Array(E.memory.buffer, at, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.mesh = collimatedHud({}, this.root, g, { occluders: boxes }); }
       else return q;
@@ -99,7 +99,7 @@ export class Built {
   // lots G and their runs R as batches; up: how much further down the table their rows are
   lots(G, R, up = 0) {
     return Array.from({ length: G.n }, (_, g) => { const L = G.row(g), [paint, , fold, first, n, nv, ni, w] = L, runs = Array.from({ length: n }, (_, k) => { const [row, vs, vc, is, ic] = R.row(first + k); return { id: row + up, part: row + up, vs, vc, is, ic }; });
-      return { material: this.material(paint), geometry: this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), ranges: () => runs, at: this.at, fold: fold ? { part: fold - 1 } : null }; });
+      return { material: this.material(paint), geometry: this.geometry(L, 8, nv, ni, w, L[8 + LOT.length], LOT), ranges: () => runs, at: this.rest, fold: fold ? { part: fold - 1 } : null }; });
   }
   // from a seat of part: its linings L (Shop.view) out of the way and its skin seen from inside, or as it was
   open(part, L, on) { this.shop.opened(this.V, L, on); const { E, p } = this.vessel; E.vsSore(p, part); E.vsLists(p, 9); }

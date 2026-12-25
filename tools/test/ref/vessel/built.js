@@ -9,7 +9,8 @@ import { FILE_ } from '../../../../src/partModels.js';
 import { Craft } from './craftV.js';
 import { put } from '../../../../src/worksK.js';
 // (what shop.js had of the knocks)
-const dent = (V, E, part, at, way, amount) => { E.areset(); return E.vehicleDent(V, part, put(E, Float64Array.of(at.x, at.y, at.z, way.x, way.y, way.z)), amount, (Math.random() * 4294967296) >>> 0) > 0; };
+let dice = 0; const seed = () => { dice ^= dice << 13; dice ^= dice >>> 17; dice ^= dice << 5; return (dice >>>= 0); }; // (chance: as the compiled one has it: vessel.h toss, begun as each vehicle is)
+const dent = (V, E, part, at, way, amount) => { E.areset(); return E.vehicleDent(V, part, put(E, Float64Array.of(at.x, at.y, at.z, way.x, way.y, way.z)), amount, seed()) > 0; };
 import { F } from '../../../../src/paints.js';
 import { Lent, dropWorks, holdWorks } from '../../../../src/worksK.js';
 import { CABIN } from '../../../../src/cabinLight.js';
@@ -17,7 +18,7 @@ import { LIVERIES, compile } from '../../../../src/liveries.js';
 import { copyLook, setLook } from '../../../../src/matLook.js';
 import { heatMaterial } from './sonic.js';
 import { collimatedHud } from '../../../../src/liveHud.js';
-import { Aboard } from '../../../../src/aboard.js';
+import { Aboard } from './aboard.js';
 import { SOLO } from '../../../../src/solo.js';
 
 export const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { table: f.array(H.table), words: H.words, bytes: f.bytes, has: (id) => !!H.parts[id] }; });
@@ -59,7 +60,7 @@ export class Built {
   // design: its parts and paint scheme. crew: its people too; lit: its cabins' light worked out; full: its small pieces too, quick: a slider is being dragged;
   // err: how far its outside may be moved to save triangles; heat: sonic.js's glow, laid over all its lit paints; ac: whose numbers it flies by (none: it stands still)
   // draw: false: its tree only (tools/test/objects.js)
-  constructor(design, how = {}) { this.design = design; this.V = 0; this.mats = new Map(); this.held = []; this.solos = []; this.crew = []; this.panels = []; this.hurt = new Map(); /* (part -> its lists) */ this.sore = new Set(); this.off = new Map(); if (!how.slowly) for (const _ of this.making(how)); }
+  constructor(design, how = {}) { dice = (Math.random() * 4294967296) >>> 0; this.design = design; this.V = 0; this.mats = new Map(); this.held = []; this.solos = []; this.crew = []; this.panels = []; this.hurt = new Map(); /* (part -> its lists) */ this.sore = new Set(); this.off = new Map(); if (!how.slowly) for (const _ of this.making(how)); }
   // the same, a stage at a time (the hangar's: a frame each); one given up on is ended like any other
   static *slowly(design, how) { const b = new Built(design, { slowly: true }); try { yield* b.making(how); b.whole = true; return b; } finally { if (!b.whole) b.end(); } }
   *making({ detail = 2, crew = true, lit = true, full = true, quick = false, err = 0, fittings = true, heat = null, ac = null, lump = 0, draw = true } = {}) {

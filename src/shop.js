@@ -70,7 +70,7 @@ export class Shop {
   // its glass screens, one a panel that has any (liveGlass.js)
   glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints.pics)).filter(Boolean); }
   // its needles, a frame on: S: what they follow, numbers in REST's order (liveDisplays.js)
-  live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, put(E, S), dt); }
+  live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, S > 0 ? S : put(E, S), dt); }
   // what it's drawn from (kern/build/drawn.h), made: err: how far its outside may move to save triangles; fittings: small ones as plain colours
   // lump: one that's scenery, all of it in one place (2: what spins on a prop apart)
   draw(V, { err = 0, fittings = true, lump = 0 } = {}) { const E = this.E; E.areset(); E.vehicleDrawn(V, err, fittings ? 1 : 0, lump); }

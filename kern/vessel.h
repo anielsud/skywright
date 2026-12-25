@@ -160,6 +160,9 @@ EX(vsLaid) void vsLaid(Vessel* S, int k, u32 piece, const double* p) { Vessel::O
 EX(vsLost) void vsLost(Vessel* S, u32 piece) { S->lost(piece); }
 EX(vsMend) void vsMend(Vessel* S, int part) { S->mend(part); }
 EX(vsRepair) int vsRepair(Vessel* S, double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return S->repair(A); }
+// what the page itself asked before all this was here (tests hold it to that: tools/test/ref/vessel): a piece of wreckage a step on; every part whole again
+EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
+EX(mend) int mend(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return made::mend(A); }
 // its small pieces too, or not (from afar): those of its loose ones when next they're placed
 EX(vsNear) void vsNear(Vessel* S, int on) { if (S->C) craft::craftNear(S->C, on); for (int i = 0; i < S->nOne; i++) if (S->one[i].near) S->one[i].seen = on; }
 }
