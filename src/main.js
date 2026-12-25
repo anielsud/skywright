@@ -22,7 +22,7 @@ import { PlayK, soundOf, engineKinds } from './playK.js';
 import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
-import { Effects } from './effects.js';
+import { Effects, BoatFX, Streaks } from './effects.js';
 import { SonicFX } from './sonic.js';
 import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
 import { WorldSound } from './worldsound.js';
@@ -36,7 +36,7 @@ import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { setCrewView } from './aboard.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
-import { FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
+import { ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
 import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
 import { VERSION, COMMIT, BUILT } from './version.js';
@@ -52,9 +52,7 @@ import { roadHint } from './landStart.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
 import { aircraftLights, updateAircraftLights } from './navLights.js';
-import { Streaks } from './streaks.js';
 import { WindTunnel } from './windTunnel.js';
-import { BoatFX } from './boatFX.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
@@ -133,7 +131,6 @@ const fixedRes = () => (settings.resolution === 'full' ? window.devicePixelRatio
 const pixelRatio = () => { const f = fixedRes(); if (f) return f; const t = qualityTier(), dpr = window.devicePixelRatio || 1; return Math.max(0.5, Math.min(dpr, t === 'low' ? 1 : 1.25) * perf.scale); };
 renderer.setPixelRatio(pixelRatio());
 const post = new Look(); // (the picture's look, as numbers the core's layers read: look.js)
-FOG.fogVtx.value = qualityTier() === 'low' ? 1 : 0; // (Low: the height fog per vertex, shaders.js, #480)
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
@@ -882,7 +879,7 @@ function buildFlight(cfg, layoutAt = null) {
   const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
   const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
   const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
-  const sonic = new SonicFX(ac);
+  const sonic = new SonicFX(ac, effects);
   const traffic = new Traffic(scene, world, presets);
   world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
   const st = analyze(design);
@@ -956,11 +953,11 @@ function buildFlight(cfg, layoutAt = null) {
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
   sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); audio.play('ring'); };
-  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, shim: [], traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
+  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
-  if (ac.isRocket) F.streaks = new Streaks(); // rockets: air rushing past (a climbing rocket sees only sky)
-  if (ac.isBoat) F.boatFx = new BoatFX(ac); // spray and wake (before the shaders compile)
+  if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
+  if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
   applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
   F.callouts = new Callouts(audio, ac, F.kind);
   F.worldSound = new WorldSound(audio, world, traffic);
@@ -994,7 +991,6 @@ function buildFlight(cfg, layoutAt = null) {
   // (the first frame makes the layers and sends them the world, holding the page: the bar glides across it, painted first: one frame later)
   const warm = (F.warm = { t: performance.now(), n: 0, pending: true, rec });
   mark(rec, 'compiled'); loadBar.glide('frame', 'effects', 'Drawing the first picture…'); loadBar.armed().then(() => { warm.pending = false; warm.t = performance.now(); });
-  world.updateEnv(); // (the reflection environment, which the first world update would otherwise add)
   onResize();
   // what to do first, for this kind of vehicle and this start (start ids: World.landStart's park / road / evel, the marina, ...)
   const msg = startMessage(F.kind, start, { loc: world.loc.name, rwy: rwy.name, site: site?.name, touch: touchUI,
@@ -1182,7 +1178,7 @@ function endFlight(restarting = false) {
   freeKept();
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
-  f.play.end(); f.effects.dispose(); f.sonic.dispose(); post.shimmer(null); f.traffic.dispose(); f.mission?.dispose?.();
+  f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
   f.worldSound?.dispose();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
@@ -1480,11 +1476,11 @@ function stepFlight(dtReal) {
     if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); }
   }
   f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
-  if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p, effects); // (a fireboat's monitors squirt water)
-  f.sonic.update(dt, { effects, world });
+  if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
+  f.sonic.update(dt, { world });
   { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
   if (f.onFoot) meetTraffic(f, h); else played(f, f.play.met());
-  f.boatFx?.update(dt, effects);
+  f.boatFx?.update(dt);
   const wind = world.windBase.clone().add(world.gust);
   effects.update(dt, wind);
   for (let k = 0; k < parts; k++) world.destruct.update(h, effects, flightCam.position, f.events); // falling buildings, debris, dust, fires
@@ -1504,8 +1500,6 @@ function stepFlight(dtReal) {
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
   updateAircraftLights(f.nav, dtReal, f.env);
-  effects.setLighting(world);
-  post.shimmer(f.sonic.shimmer(flightCam, f.shim), perf.level < 1 && qualityTier() !== 'low'); // heat haze is the first thing Auto quality sheds
   // what there is to hear, and whether the flight is over (kern/play.h listen)
   const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; f.play.over(f.shownEnd || f.mission?.done === true); played(f, f.play.listen(dtReal, flightCam.position, rig.vel, cockpit));
   const S = f.play.sounds, over = f.play.ended; if (over) showEnd(over === 'pieces' ? 'Kaboom! It’s in pieces.' : over === 'crashed' ? 'Crashed!' : over === 'landing' ? 'Crash landing!' : 'Splashdown! Glub glub.');
@@ -1571,10 +1565,9 @@ function applyQuality() {
   renderer.setPixelRatio(pixelRatio());
   if (F) F.world.detailU.tDetail.value = perf.level < 3 ? 1 : 0; // photo ground detail goes last, with shadows
   if (gfxCore.layers) { const on = settings.quality !== 'auto' || perf.level < 3; if (on !== shadowsOn) { shadowsOn = on; gfxCore.layers.setShadows(on); } } // (the sun's shadow map goes last: the dearest thing High has)
-  if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds, no cirrus when struggling
+  if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds when struggling
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
-  FOG.fogVtx.value = tier === 'low' ? 1 : 0;
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then
@@ -1683,7 +1676,7 @@ function frameBody(dt) {
       const vis = F.sunSeen ?? 0; F.sunVis = (F.sunVis ?? 0) + (vis - (F.sunVis ?? 0)) * Math.min(1, dt * 6);
       post.tick(dt); post.flare(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), onScreen ? F.sunVis * (1 - w.W.dark) : 0, w.sun.color, flightCam.aspect);
       // Ultra: sun shafts from the open sky around the sun (also when the sun itself is just behind a ridge or a cloud)
-      const fx = perf.level < 1; /* (the occlusion and the shafts: with the haze the first things Auto quality sheds) */
+      const fx = perf.level < 1; /* (the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds) */ post.haze = fx;
       post.ambientOcclusion({ on: fx, radiusK: 0.04, rMin: 0.25, rMax: 8, maxDist: 1200, strength: 1.5 }); // (a small floor so close-ups get crisp contact shadows, not metre-wide smudges)
       post.shafts(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), fx && sp.z < 1 && w.sunDir.y > -0.03 ? (1 - w.W.dark) * smoothstep(1.8, 1.0, Math.max(Math.abs(sp.x), Math.abs(sp.y))) : 0, w.sun.color);
       const golden = Math.max(0, 1 - Math.abs(w.sunElev - 0.08) / 0.3);

@@ -4,15 +4,13 @@
 // and place, the meshes bit for bit (the smoke's as near as its sums allow), the frame-wide numbers, the mirrored view. And nothing is refused, nothing sent while nothing changes,
 // nothing left behind; put by and taken back; a new renderer.
 import * as THREE from 'three';
-import { createHash } from 'node:crypto';
-import { pageCore } from './node/pagecore.mjs';
-import { paramsOf } from '../../src/gfx/matNames.js';
-import { layerDefs } from '../../src/gfx/layers.js';
+import { OWN, FLOATS, now, drawn, both, beside, near, views, unused, gone } from './node/besideFx.mjs';
 import { core } from '../../src/gfx/mode.js';
 import { Stage } from '../../src/place.js';
 import { HangarEnv } from '../../src/hangarEnv.js';
 import { FLOW_TIERS } from '../../src/tunnelFlow.js';
 import { WindTunnel } from '../../src/windTunnel.js';
+import { airDensity, HEADLESS } from '../../src/aircraft.js';
 import { Effects } from '../../src/effects.js';
 import { TracksK } from '../../src/tracksK.js';
 import { noWorld } from '../../src/worldK.js';
@@ -25,23 +23,8 @@ for (const f of ['hangar', 'hangarFx', 'tunnel', 'towns']) await import(`./ref/s
 export const nodeSuite = { files: ['kern/shed.h', 'kern/flow.h', 'kern/tracks.h', 'kern/flash.h', 'kern/fx.h', 'kern/things.h', 'kern/pen.h', 'kern/game.cpp', 'src/shedK.js', 'src/tracksK.js', 'src/thingsK.js', 'src/tunnelFlow.js', 'src/windTunnel.js', 'src/hangarFloor.js', 'src/hangarEnv.js', 'src/effects.js', 'src/gfx/pen.js', 'src/gfx/layers/hangar.js', 'src/gfx/layers/tunnel.js', 'src/gfx/layers/towns.js', 'src/gfx/layers/flash.js', 'tools/test/shedk.js', 'tools/test/ref/shedlayers/*.js', 'tools/test/ref/tunnelFlow.js'], headless: true };
 export const cases = () => [{ id: 'hangar', cost: 3 }, { id: 'tunnel low', what: 'tunnel', tier: 'low', plane: 0, cost: 2 }, { id: 'tunnel medium', what: 'tunnel', tier: 'medium', plane: 2, cost: 2 }, { id: 'tunnel ultra', what: 'tunnel', tier: 'ultra', plane: 4, cost: 4 }, { id: 'rails', cost: 1 }, { id: 'flash', world: 'islands', cost: 3 }];
 
-const now = (id) => layerDefs().find((d) => d.id === id), hash = (b) => createHash('md5').update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)).digest('hex').slice(0, 12);
 
-// ---- what a renderer shows, each thing drawn as itself: nothing in it of who made it, or in what order
-const imageNo = new Map(), idOf = (o) => { if (o.copy) return `${idOf(o.copy.of)}${o.copy.turned ? ' turned' : ' copied'}`; if (!imageNo.has(o)) imageNo.set(o, imageNo.size + 1); return imageNo.get(o); };
-const dug = new WeakMap(), digest = (o, f) => { const k = o.writes ?? 0, d = dug.get(o); if (d && d[0] === k) return d[1]; const v = f(o); dug.set(o, [k, v]); return v; };
-const SMOKE = 'tunnel_flow_low', FLOATS = (b) => (b instanceof Float32Array ? b : new Float32Array(b.buffer || b, b.byteOffset || 0, b.byteLength / 4));
-const meshSays = (M, smoke) => digest(M, () => `${M.verts} ${M.nix} ${M.prim} ${M.attrs.map((a) => `${a.slot}:${a.type}:${a.at}/${a.stride} ${smoke ? '' : hash(M.bufs[a.buf])}`).sort().join(' ')} ${hash(M.ix)}`);
-const picSays = (T) => (T.usage & 4 || T.usage === 2 ? `${T.w}x${T.h} f${T.format} l${T.levels} u${T.usage}` : digest(T, () => `${T.w}x${T.h} f${T.format} l${T.levels}${T.mips ? 'm' : ''} ${T.src ? 'c' + idOf(T.src) : T.data ? hash(T.data) : 'nothing in it'}`));
-// (a state never said is the material's own)
-function drawn(P) {
-  const C = P.C, out = []; for (const d of C.shown()) {
-    if (d.set && !d.set.count) continue; const M = C.mesh.get(d.mesh), I = C.mi.get(d.mi), N = new Map(paramsOf(I.name).map(([n, k]) => [k, n])), tex = {}, par = {}, S = I.state || {}, n = d.count === 0xffffffff ? M.nix - d.from : d.count; if (!n) continue;
-    for (const [k, t] of Object.entries(I.tex)) { const T = C.tex.get(t), m = N.get(+k); if (m !== 'inst') tex[m] = `${T ? picSays(T) : 'gone'} read ${I.how[k]}`; } for (const [k, v] of Object.entries(I.par)) par[N.get(+k)] = [...v];
-    out.push({ mat: I.name, M, mesh: meshSays(M, I.name === SMOKE), from: d.from, count: n, order: d.order, rank: d.rank ?? 0, bits: d.bits, cull: d.cull, box: d.within ? [...d.within.box] : d.cull ? [...M.box.center, ...M.box.half] : [], m: d.m || [], state: `cull ${S.cull ?? 1} both ${S.both ?? 0} writes ${S.writes ?? (/_blend$/.test(I.name) ? 0 : 1)} tests ${S.tests ?? 1} back ${S.back || '0,0'}`, tex, par, set: d.set && { n: d.set.count, rec: d.set.rec.subarray(0, d.set.count * d.set.texels * 4) } });
-  } return out;
-}
-const near = (a, b, tol) => a.length === b.length && !a.some((x, i) => !(Math.abs(x - b[i]) <= tol * Math.max(1, Math.abs(x)))), show = (v) => (v?.length > 12 ? `${v.length} numbers` : JSON.stringify(v && [...v].map((x) => +x.toPrecision(6))));
+const SMOKE = 'tunnel_flow_low';
 // the smoke: its lines as they are drawn, corner by corner (a: before; b: now). seeds: a line's own chance, of which only the whole part (whether it's a wingtip's) is alike
 // (skin: a wingtip's probe a quarter round its ring starts on the wing's own skin, and which side of it, once it has stalled, was never more than a rounding)
 let skin = null, onSkin = 0;
@@ -49,31 +32,8 @@ function smoke(a, b) {
   const nv = Math.max(...a.M.ix.subarray(0, a.count)) + 1; for (const [i, w] of [[0, 3], [1, 3], [2, 4]]) { const x = FLOATS(a.M.bufs[i]), y = FLOATS(b.M.bufs[i]); for (let k = 0; k < nv * w; k++) if (!(Math.abs(x[k] - y[k]) <= 2e-3 * Math.max(1, Math.abs(x[k])))) { const l = Math.floor(k / w / skin.per); if (skin.of(l)) { if (!i) onSkin++; k = (l + 1) * skin.per * w - 1; continue; } return `its line ${l}, list ${i}: ${x[k]}, now ${y[k]}`; } }
   const x = FLOATS(a.M.bufs[3]), y = FLOATS(b.M.bufs[3]); for (let k = 0; k < nv * 2; k++) if (Math.floor(x[k]) !== Math.floor(y[k])) return `its corner ${k}: ${x[k]}, now ${y[k]}`; return '';
 }
-function apart(a, b) {
-  if (a.mat !== b.mat) return `${a.mat}, now ${b.mat}`; for (const k of ['from', 'count', 'order', 'rank', 'bits', 'cull', 'state']) if (a[k] !== b[k]) return `${a.mat}: ${k} ${a[k]}, now ${b[k]}`; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; if (!near(a.m.length ? a.m : I, b.m.length ? b.m : I, 1e-6)) return `${a.mat}: stands at ${show(a.m.slice(12))}, now ${show(b.m.slice(12))}, or turned`;
-  for (const k of new Set([...Object.keys(a.tex), ...Object.keys(b.tex)])) if (a.tex[k] !== b.tex[k]) return `${a.mat}: picture ${k} ${a.tex[k]}, now ${b.tex[k]}`; for (const k of new Set([...Object.keys(a.par), ...Object.keys(b.par)])) if (!a.par[k] || !b.par[k] || !near(a.par[k], b.par[k], 2e-6)) return `${a.mat}: ${k} ${show(a.par[k])}, now ${show(b.par[k])}`;
-  if (!near(a.box, b.box, 1e-4)) return `${a.mat}: its box ${show(a.box)}, now ${show(b.box)}`; if (!a.set !== !b.set || (a.set && (a.set.n !== b.set.n || !near(a.set.rec, b.set.rec, 1e-6)))) return `${a.mat}: ${a.set?.n} of it, now ${b.set?.n}, or others`; return a.mat === SMOKE ? smoke(a, b) : '';
-}
-function beside(A, B) {
-  const left = B.slice(); for (const a of A) { let best = -1, why = 'nothing like it now'; for (let i = 0; i < left.length; i++) { const b = left[i]; if (a.mesh !== b.mesh) continue; const w = apart(a, b); if (!w) { best = i; why = ''; break; } if (best < 0) { best = i; why = w; } } if (why) return best < 0 ? `${a.mat} (${a.count}, ${show(a.m.slice(12))}): ${why}` : why; left.splice(best, 1); }
-  return left.length ? `${left.length} more now: ${left.map((b) => b.mat).slice(0, 4)}` : '';
-}
-const views = (C) => [...C.view.values()].map((V) => { const T = C.target.get(V.target); return { kind: V.kind, bits: V.bits, asked: V.asked, clear: V.clear, camera: V.camera, on: T && [T.colour, T.depth].map((t) => picSays(C.tex.get(t))).join(' ') }; });
-// the frame-wide numbers and the mirrored view
-function wide(O, N) {
-  for (const [k, v] of O.C.slots || []) { const w = N.C.slots?.get(k); if (!w ? v.some((x) => x) : !near(v, w, 2e-6)) return `slot ${k}: ${show(v)}, now ${show(w)}`; } for (const [k, v] of N.C.slots || []) if (!O.C.slots?.has(k) && v.some((x) => x)) return `slot ${k}: ${show(v)} now`;
-  const a = views(O.C), b = views(N.C); if (a.length !== b.length) return `${a.length} views, now ${b.length}`; for (let i = 0; i < a.length; i++) { for (const k of ['kind', 'bits', 'on']) if (a[i][k] !== b[i][k]) return `the mirrored view's ${k}: ${a[i][k]}, now ${b[i][k]}`; for (const k of ['clear', 'camera']) if (!near(a[i][k], b[i][k], 1e-9)) return `the mirrored view's ${k}: ${show(a[i][k])}, now ${show(b[i][k])}`; } return '';
-}
-
-// ---- both, over one thing
+OWN.set(SMOKE, smoke);
 const PAGE = { width: 960, height: 540 }; let R; const pick = (L) => L[Math.floor(R() * L.length)], turn = () => new Promise((r) => setTimeout(r));
-async function both(ids, was, F, o, oWas = o) {
-  const N = await pageCore(), O = await pageCore(); idsFrom(N.gfx); const L = [], W = []; for (const id of was) W.push(await O.layer(WAS.get(id), F, oWas)); for (const id of ids) L.push(await N.layer(now(id), F, o)); const nowF = (f) => L.reduce((s, l) => s + f(l), 0);
-  return { N, O, L, W, frame(cam) { for (const l of W) { l.def.stream?.(l.ctx, { camera: cam }); O.gfx.flush(); l.frame({ camera: cam }); } return nowF((l) => l.frame({ camera: cam })); }, again: (cam) => nowF((l) => l.frame({ camera: cam })), on(v) { for (const l of [...L, ...W]) l.ctx.on = v; }, park(v) { return nowF((l) => l.park(v)); }, apart: () => beside(drawn(O), drawn(N)) || wide(O, N), end() { for (const l of [...L, ...W]) l.end(); } };
-}
-// meshes nothing is drawn with
-const unused = (C) => { const used = new Set([...C.draw.values()].map((d) => d.mesh)); return [...C.mesh.keys()].filter((k) => !used.has(k)).length; };
-async function gone(P) { await turn(); P.gfx.flush(); return P.C.bad[0] || P.C.left().join(); }
 
 export async function runCase(c, ctx) {
   R = mulberry32(7); const get = document.getElementById, had = core.renderer; document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); core.renderer = { toneMappingExposure: 1 };
@@ -122,17 +82,19 @@ const CASES = {
   },
   // the tunnel itself (windTunnel.js), driven: speed, angles, flaps, the smoke's looks, a sweep, free on its sting, fewer lines and more
   async tunnel({ c, ok, add, presets }) {
-    const T = new WindTunnel({ renderer: { domElement: Object.assign(document.createElement('canvas'), { getRootNode: () => document }) }, tier: c.tier, render() {} }); await T.open(JSON.parse(JSON.stringify(presets[c.plane]))); const N = T.flow, F = new FlowWas(c.tier, { x0: -8, x1: 8, y0: 0, y1: 10, zRake: -11, zEnd: 17 }); F.setModel(T.ac, T.s, new THREE.Vector3(0, 5, 0));
+    const T = new WindTunnel({ renderer: { domElement: Object.assign(document.createElement('canvas'), { getRootNode: () => document }) }, tier: c.tier, render() {} }); { const was = HEADLESS.on; HEADLESS.on = false; try { await T.open(JSON.parse(JSON.stringify(presets[c.plane]))); } finally { HEADLESS.on = was; } } const N = T.flow, F = new FlowWas(c.tier, { x0: -8, x1: 8, y0: 0, y1: 10, zRake: -11, zEnd: 17 }); F.setModel(T.ac, T.s, new THREE.Vector3(0, 5, 0));
     /* (what the tunnel tells its smoke, told both: whole passes) */
-    const tell = (k, ...a) => { const r = Object.getPrototypeOf(N)[k].apply(N, a); F[k](...a); return r; }; N.setState = (...a) => tell('setState', ...a); N.update = (dt, V) => tell('update', dt, V, 1e9); N.setMode = (m) => tell('setMode', m); N.setActive = (k) => { tell('setActive', k); F.dirty = true; F.dirtyAt = -1; };
+    const tell = (k, ...a) => { const r = Object.getPrototypeOf(N)[k].apply(N, a); F[k](...a); return r; }; const loads = () => { const S = T.ac.parts.flatMap((p) => p.surfaces), d = T.K.strips(S.length); return S.map((s, k) => ({ s, a: d[k * 10], aEff: d[k * 10 + 1], stalled: d[k * 10 + 2] !== 0, L: d[k * 10 + 3] })); }; N.setState = (K) => { Object.getPrototypeOf(N).setState.call(N, K); F.setState(T.q, T.mach, loads(), airDensity(0), T.st.V, T.ac.stallSharp > 0); }; N.update = (dt, V) => tell('update', dt, V, 1e9); N.setMode = (m) => tell('setMode', m); N.setActive = (k) => { tell('setActive', k); F.dirty = true; F.dirtyAt = -1; };
     F.group.updateMatrixWorld(true); const [,, tips, P] = FLOW_TIERS[c.tier], rake = N.rakeSeeds.length; skin = { per: P * 2, of: (l) => l >= rake && [0.25, 0.75].includes(((l - rake) % tips) / tips) }; onSkin = 0; const was = Object.create(T, { flow: { value: F } }), cam = T.camera; const st = T.st, seen = new Map(); let B = await both([SET], SET_WAS, T, { tunnel: T }, { tunnel: was }), bad = '', idle = 0, frames = 0, cones = 0, still = 0;
     const see = (i, dt) => { T.frame(dt); T.scene.updateMatrixWorld(true); F.group.updateMatrixWorld(true); F.group.traverse((o) => { if (o.isMesh && o.position) o.updateMatrixWorld(true); }); B.frame(cam); const w = B.apart(); if (w) bad ||= `frame ${i}, ${st.V.toFixed(0)} m/s, ${st.aoa} deg: ${w}`; const n = B.again(cam); idle += n; for (const d of drawn(B.N)) { seen.set(d.mat, (seen.get(d.mat) || 0) + 1); if (d.mat === 'tunnel_cone_low') cones++; } frames++; };
     const DO = [() => { st.V = 20 + R() * 80; }, () => { st.aoa = -10 + R() * 45; }, () => { st.beta = -20 + R() * 40; }, () => { st.elev = R() * 2 - 1; st.ail = R() * 2 - 1; }, () => { st.flaps = pick([0, 0.5, 1]); }, () => { N.setMode(1); }, () => { st.V = 380 + R() * 500; }, () => { N.setActive(0.5); }, () => { core.renderer.toneMappingExposure = 0.7 + R() * 0.6; }, () => { N.setMode(2); }, () => { st.aoa += 3; }, () => { N.setActive(1); }, () => { T.setPivot(true); }, () => { st.V = 60; }, () => { T.setPivot(false); st.aoa = 25; }, () => { T.startSweep(); }, () => { T.arrows.lift.g.visible = false; }];
     for (let i = 0; i < (c.tier === 'ultra' ? 34 : 68); i++) { if (i % 2) DO[(i >> 1) % DO.length](); B.on(i % 23 !== 22); see(i, i % 7 === 6 ? 0 : 1 / 30); } B.on(true); T.sweep = null; T.setPivot(false); see(0, 0.03); see(0, 0.03);
     add('every frame, drawn as it was', bad || (onSkin > frames / 10 ? `${onSkin} lines on the skin another way` : ''), `${frames} frames, ${N.active} lines, ${onSkin} on the skin the other side of it, ${[...seen].map(([k, v]) => `${k} ${v}`).join(', ')}`); ok('all of it was seen', ['hangar_low', 'hangar_low_blend', 'hangar_flat_low', 'tunnel_flow_low', 'tunnel_cone_low'].every((k) => seen.has(k)), [...seen.keys()].join());
     B.N.gfx.flush(); const words = B.N.C.words; for (let i = 0; i < 5; i++) { N.update(0.03, 60); B.again(cam); } still = B.N.C.words - words; ok('nothing changed, nothing sent; the wind blowing on, its clock alone', idle === 0 && still > 0 && still < 5 * 20, `${idle} idle, ${still} words in 5 frames`);
-    { const P = Object.getPrototypeOf(N); st.aoa = 11; T.physics(0); P.setState.call(N, T.q.clone().multiply(new THREE.Quaternion(0.1, 0, 0, 0.995)), 0.2, T.probe, 1.2, 60); let n = 0, k = 0; while (N.dirty && n < 1000) { n++; P.update.call(N, 0.01, 60, 0); F.update(0.01, 60, 1e9); k += B.again(cam); } ok('no time to trace it all in one frame: a line a frame, till all are', n === N.active || n === N.active + 1, `${n} frames for ${N.active} lines, ${k} records`); }
-    const had = B.N.C.shown().length; B.park(true); const hid = B.N.C.shown().length; B.park(false); N.setState(T.q, T.mach, T.probe, 1.2, 61); N.update(0.01, 61); B.frame(cam); const w = B.apart(); ok('put by, nothing shows; taken back, as it was', !hid && !w && had > 8, `${hid} of ${had}; ${w}`);
+    { const P = Object.getPrototypeOf(N); st.aoa = 11; T.physics(0); P.setState.call(N, T.K); let n = 0, k = 0; while (N.dirty && n < 1000) { n++; P.update.call(N, 0.01, 60, 0); F.update(0.01, 60, 1e9); k += B.again(cam); } ok('no time to trace it all in one frame: a line a frame, till all are', n === N.active || n === N.active + 1, `${n} frames for ${N.active} lines, ${k} records`); }
+    { const C = T.ac.built?.craft, was = () => Float32Array.from(C.table()), rows = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 16) n += a.subarray(i, i + 16).some((v, j) => Math.abs(v - b[i + j]) > 1e-4); return n; }; /* (its controls swing over, and its propeller turns in the wind) */
+      if (!C) ok('its moving parts', false, 'no vehicle built'); else { st.V = 60; st.elev = st.ail = st.rud = 0; st.flaps = 0; for (const p of T.ac.parts) if (p.engine) p.engine.rpm = 0; for (let i = 0; i < 40; i++) T.frame(1 / 30); const a = was(); T.frame(1 / 30); const props = rows(a, was()), b = was(), still = T.ac.parts.some((p) => p.engine?.type === 'prop'); st.elev = 1; st.rud = -1; for (let i = 0; i < 20; i++) T.frame(1 / 30); const all = rows(b, was()); ok('its controls swing over, its propeller turns', all > props && (props > 0) === still, `${props} rows turning, ${all} with the controls over`); st.elev = st.rud = 0; } }
+    const had = B.N.C.shown().length; B.park(true); const hid = B.N.C.shown().length; B.park(false); N.setState(T.K); N.update(0.01, 61); B.frame(cam); const w = B.apart(); ok('put by, nothing shows; taken back, as it was', !hid && !w && had > 8, `${hid} of ${had}; ${w}`);
     B.end(); add('nothing refused, nothing left', await gone(B.N)); B = await both([SET], SET_WAS, T, { tunnel: T }, { tunnel: was }); B.frame(cam); add('a new renderer: drawn as it was', B.apart()); N.dispose(); B.frame(cam); B.end(); add('the smoke gone before its layer: nothing left', await gone(B.N));
   },
   // railways: squares coming as they are made, passed at every distance, cut by the layout's chunks; and the river

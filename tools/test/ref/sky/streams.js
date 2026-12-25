@@ -12,7 +12,7 @@
 // rivers first). gpu_bench owner: world.streams.
 import * as THREE from 'three';
 import { Place } from '../../../../src/place.js';
-import { FOG } from '../../../../src/shaders.js';
+import { FOG } from './weather.js';
 import { placeLook } from '../../../../src/placeLook.js';
 import { setLook } from '../../../../src/matLook.js';
 

@@ -13,7 +13,6 @@
 //     (3 m dash, 9 m gap: MUTCD's 10 ft / 30 ft); city avenues as one-way, several lanes.
 //   fr (French Polynesia): white lines, a dashed centre line (3 m / 10 m), pale coral-sand asphalt.
 import * as THREE from 'three';
-import { FOG } from './shaders.js';
 import { setLook } from './matLook.js';
 
 export const REGION = { alpine: 'ch', lauterbrunnen: 'ch', nyc: 'us', canyon: 'us', islands: 'fr' };
@@ -69,7 +68,7 @@ export function tarmacMaterial(region, { city = false, layout = false, lean = fa
     rLW: { value: L.lw }, rDash: { value: new THREE.Vector4(...L.dash) }, rYellow: { value: L.yellow ? 1 : 0 }, rRegion: { value: { ch: 0, us: 1, fr: 2 }[region] ?? 0 },
     rLit: { value: city ? 1 : region === 'ch' ? 0.35 : 0.12 }, rCity: { value: city ? 1 : 0 }, rLay: { value: layout ? 1 : 0 }, rLamp: ROAD_U.rLamp }; // (rLay: a baked layout's bridges and tunnels: the layout's own tarmac, runtime.js roadMat, so the road doesn't change at their ends, #358)
   mat.userData.U = U;
-  setLook(mat, 'tarmac4-' + region + (lean ? '-lean' : ''), [FOG, U]);
+  setLook(mat, 'tarmac4-' + region + (lean ? '-lean' : ''), [U]);
   leanDefs(mat, lean);
   return mat;
 }
@@ -81,7 +80,7 @@ export function shoulderMaterial(region, { lean = false } = {}) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   const U = { gD: { value: tex('gravel_d', true) }, gTint: { value: new THREE.Color(...L.gravel) } };
   mat.userData.U = U;
-  setLook(mat, 'shoulder2-' + region + (lean ? '-lean' : ''), [FOG, U]);
+  setLook(mat, 'shoulder2-' + region + (lean ? '-lean' : ''), [U]);
   leanDefs(mat, lean);
   return mat;
 }
@@ -93,7 +92,7 @@ export function sidewalkMaterial({ lean = false } = {}) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   const U = { sD: { value: tex('sidewalk_d', true) }, rLamp: ROAD_U.rLamp };
   mat.userData.U = U;
-  setLook(mat, 'sidewalk3' + (lean ? '-lean' : ''), [FOG, U]);
+  setLook(mat, 'sidewalk3' + (lean ? '-lean' : ''), [U]);
   leanDefs(mat, lean);
   return mat;
 }
@@ -117,7 +116,7 @@ export function pathMaterial(region, { lean = false } = {}) {
   const U = { pD: { value: tex('sidewalk_d', true) }, gD: { value: tex('gravel_d', true) }, pTint: { value: new THREE.Color(...P.tint) }, gTint: { value: new THREE.Color(...L.gravel) },
     pSize: { value: new THREE.Vector2(...P.size) }, pVary: { value: P.vary }, pJoint: { value: P.joint }, rLamp: ROAD_U.rLamp };
   mat.userData.U = U;
-  setLook(mat, 'path3-' + region + (lean ? '-lean' : ''), [FOG, U]);
+  setLook(mat, 'path3-' + region + (lean ? '-lean' : ''), [U]);
   leanDefs(mat, lean);
   return mat;
 }

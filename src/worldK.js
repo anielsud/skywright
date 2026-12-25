@@ -8,7 +8,6 @@ import { KMOD, putIn } from './kernMod.js';
 import { guest, finish } from './lentK.js';
 import { IDS } from './penIds.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
-import { PAD } from './launchpad.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -32,7 +31,7 @@ export class WorldK extends GroundK {
     const LY = w.layout; if (LY) { LY.kernOf = this; if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); }); } }
   }
   // the pad as it stands now (its stand is made for what flies)
-  padIn(P) { this.pad = P?.info; const s = P?.info, d = s ? new THREE.Vector3(0, PAD.RAMP, P.lo - 0.3 - P.top).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), P.yaw) : null; this.E.padSet(s ? this.in(F(P.x, P.z, P.cs, P.sn, s.rIn, s.rOut, P.deckY, P.top, P.floorY, P.lo, P.w, PAD.HALF, PAD.RAMP, PAD.RAMP_W, d.x, d.y, d.z)) : 0, s ? 1 : 0); }
+  padIn(P) { this.pad = P?.info; const s = P?.info, PAD = P?.dims, d = s ? new THREE.Vector3(0, PAD.RAMP, P.lo - 0.3 - P.top).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), P.yaw) : null; this.E.padSet(s ? this.in(F(P.x, P.z, P.cs, P.sn, s.rIn, s.rOut, P.deckY, P.top, P.floorY, P.lo, P.w, PAD.HALF, PAD.RAMP, PAD.RAMP_W, d.x, d.y, d.z)) : 0, s ? 1 : 0); }
   shapesIn(L = []) { for (; this.nShape < L.length; this.nShape++) { const m = L[this.nShape], q = putIn(this.E, m.raw); this.E.shapeAdd(q, m.n, m.cell); this.E.hfree(q); } }
   in(A) { this.E.areset(); return putIn(this.E, A, this.E.aalloc); }
   // a layout chunk wanted at once: in, if the layout has its surface

@@ -6,14 +6,9 @@
 // The slot table is gfx/materials/CONVENTIONS.md "Global slots"; the materials read them through
 // gfx/materials/include/globals.glsl (SG_GLOBALS 1). Not drawn: a layer only for its update.
 //
-// Made by the game's module (kern/air.h) from the World's state after World.update has set it this frame (src/airK.js puts it
-// in; main.js calls core.frame after the world's update); this layer hands its one record on.
-//   fog       the scene's fog (FogLite: colour, near, far) and shaders.js FOG: the height fog's sums (haze)
-//   lights    World.sun (DirectionalLight) and World.hemi (HemisphereLight) as three r170 hands them to its programs:
-//             colour x intensity, directions in world space; an invisible light contributes nothing (no AmbientLight in the game)
-//   exposure  the game's renderer.toneMappingExposure (main.js; the stand-in renderer keeps it in New mode)
-//   envLite   FOG.envLiteK / envLiteHz / envLiteZen / envLiteGnd (World.updateEnv)
-//   lean      shaders.js LEAN_U (uLeanSky, uLeanK)
+// Made by the game's module (kern/air.h) from the World's weather (kern/weather.h) once World.update has moved it on this frame (src/airK.js adds the camera and the
+// tier's looks; main.js calls core.frame after the world's update); this layer hands its one record on: the haze, the sun and the sky's light, the exposure, what
+// shiny surfaces reflect, the lean materials' sky.
 import { registerLayer } from '../layers.js';
 import { air } from '../../airK.js';
 

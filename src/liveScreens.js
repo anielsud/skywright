@@ -2,7 +2,7 @@
 // a second while the cockpit is watched, into its region of the panel's shared canvas): the fighter's MFDs (a radar
 // situation page with the aircraft about, a moving map with the engine), its master caution / AB and gear lights, the
 // SR-71's triple display, the airliner's primary flight display, navigation display and engine display (with the gear
-// and the flaps). S: liveDisplays.signals (S.env: main.js's world, traffic and net, for the map and the contacts).
+// and the flaps). S: liveDisplays.js Signals (S.env: main.js's world, traffic and net, for the map and the contacts).
 const D2R = Math.PI / 180;
 const T = (c, s, x, y, px, col, al = 'center', w = 'bold', font = 'monospace') => { c.font = `${w} ${px}px ${font}`; c.textAlign = al; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); };
 const worldHdg = (S) => S.hdg - (S.north || 0) * D2R; // (the heading in the world's frame: S.hdg is the compass's)

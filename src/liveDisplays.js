@@ -17,14 +17,18 @@
 //
 // Per frame (main.js, after the HUD): updateLive(player's vehicle, ctx). Only the player's own vehicle is ever updated
 // and only while the camera is in the cockpit; elsewhere (other players, traffic, the hangar, the chase camera) the
-// instruments stay where they were last left, or at rest as built. One update: the signals (signals()) once, then each
+// instruments stay where they were last left, or at rest as built. One update: the signals (Signals) once, then each
 // item's damped value (a critically damped spring, like a real instrument's needle), the item's vertices rewritten
 // (a few hundred floats per cockpit) and uploaded. No textures are redrawn except the canvas screens, at their rate.
 //
 // Angles: `at` and the dial helpers speak the canvas's angles (radians, 0 at 3 o'clock, clockwise: how the faces were
 // painted); on the face (+Y up) that is a turn of -angle.
 import * as THREE from 'three';
-import { MOTOR, isMotor, motorRpm } from './motorSound.js';
+import { MOTORS } from './motorSound.js';
+import { noWorld } from './worldK.js';
+import { KeptK } from './keptK.js';
+import { lent } from './flightK.js';
+import { putIn } from './kernMod.js';
 import { TINTED } from './materialMerge.js';
 import * as SCREENS from './liveScreens.js';
 import { lookKey, setLook } from './matLook.js';
@@ -36,65 +40,26 @@ export const REST = Object.freeze({
   rpm: 0, rpmK: 0, thr: 0, map: 29.9, g: 1, gMax: 1, gMin: 1, oilP: 0, oilT: 0.1, cht: 0.1, egt: 0.1, fuelL: 0.72, fuelR: 0.68, amp: 0.35,
   gearDown: 1, gearMove: 0, stall: 0, running: 0, off: 1, brake: 1, ab: 0, gearNo: 0, rev: 0, t: 0, metric: 0, mach: 0, fpmAz: 0, fpmEl: 0, north: 0, flaps: 0, n1: 0.2, egtJ: 0.05, fuelP: 0, hydP: 0.04, xmsnP: 0,
 });
-const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _q = new THREE.Quaternion();
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const wrapPi = (a) => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
-// The signals, in the units real instruments show: knots, feet, feet per minute, degrees per second, rpm...
-export function signals(ac, ctx, S, dt) {
-  const q = ac.q; _f.set(0, 0, -1).applyQuaternion(q); _u.set(0, 1, 0).applyQuaternion(q); _r.set(1, 0, 0).applyQuaternion(q);
-  S.t = (S.t || 0) + dt;
-  S.spd = ac.isCar || ac.isBoat ? ac.v.length() : ac.airspeed || 0; // (as the HUD: cars and boats over the ground)
-  S.kt = S.spd * 1.94384; S.mph = S.spd * 2.23694; S.kmh = S.spd * 3.6;
-  S.alt = ac.x.y * 3.28084; S.vs = ac.v.y * 196.85;
-  const hdg = Math.atan2(_f.x, -_f.z) + THREE.MathUtils.degToRad(ctx.world?.loc?.north || 0);
-  if (S._h != null && dt > 0) S.turn += (THREE.MathUtils.radToDeg(wrapPi(hdg - S._h)) / dt - S.turn) * Math.min(1, dt * 3); // (deg/s)
-  S._h = hdg; S.hdg = hdg;
-  S.pitch = Math.asin(clamp(_f.y, -1, 1)); S.roll = Math.atan2(-_r.y, _u.y); // (+ nose up, + right wing down)
-  { const sf = ac._crewG?.f; S.slip = sf ? clamp(-sf.dot(_r) / Math.max(0.3, sf.dot(_u)), -0.5, 0.5) : 0; } // the ball: where the apparent gravity puts it (aboard.js specificForce)
-  // engines: a piston's or turboprop's rpm, a rotor's engine (shown as a piston heli's ~2700 at 100 %), a jet's % rpm;
-  // cars, bikes and boats: the revs the engine sound hears (motorSound.motorRpm: through the gearbox, the clutch...)
-  let rpm = 0, rpmK = 0, run = 0, ab = 0, motorE = null;
-  for (const p of ac.parts) {
-    if (!p.alive || !p.engine) continue; const e = p.engine, sp = e.spoolT || 0;
-    if (e.abOn) ab = 1;
-    if (isMotor(e.sound) && (e.type === 'drive' || ac.isBoat || ac.isCar)) { motorE ||= e; continue; }
-    if (e.type === 'prop') { const r = e.rpm || 0; if (r > rpm) { rpm = r; rpmK = r / (e.maxRpm || 2700); } if (r > 100) run = 1; }
-    else if (e.type === 'rotor') { const r = (e.rpm || 0) / (e.maxRpm || 2000) * 2700 * Math.min(1, sp * 1.5); if (r > rpm) { rpm = r; rpmK = r / 2700; } if (sp > 0.05) run = 1; }
-    else if (e.type === 'jet') { const r = 60 + 40 * sp; if (r * 27 > rpm) { rpm = r * 27; rpmK = r / 100; } run = 1; }
+// The signals of a vehicle, in the units real instruments show: knots, feet, feet per minute, degrees per second, rpm... worked out
+// a frame at a time in the World's module (kern/cockpit.h Dials), where they stay: S.kt and the like read them there.
+const NAMES = []; let ALL = 0;
+const textOf = (E, p) => { const b = new Uint8Array(E.memory.buffer); p >>>= 0; let e = p; while (b[e]) e++; return new TextDecoder().decode(b.slice(p, e)); };
+export class Signals {
+  constructor(ac, K = noWorld()) {
+    const { E } = K, S = (this.S = new KeptK(K, E.cpSize())), rest = Object.values(REST); this.env = null; // (env: what the screens that draw the world look at: the map tiles, other aircraft)
+    if (!ALL) { textOf(E, E.cpNames()).trim().split(' ').forEach((k, i) => { NAMES.push(k); Object.defineProperty(Signals.prototype, k, { get() { return this.S.view(ALL)[i]; } }); }); ALL = NAMES.length; }
+    E.areset(); E.cpBegin(S.p, putIn(E, Float64Array.from(rest), E.aalloc), rest.length); this.kinds = Int8Array.from(ac.parts.filter((p) => p.engine), (p) => MOTORS.indexOf(p.engine.sound));
   }
-  if (motorE) {
-    const kind = motorE.sound, M = MOTOR[kind], st = (S._motor && S._motor.motor === M) ? S._motor : (S._motor = { motor: M, gear: 0, rpmS: M.rpm[0], clock: 0 });
-    st.clock += dt;
-    const on = ac.engineRunning !== false; // (main.js engineSwitch: off until the first press of the gas, off again parked a while)
-    const r = on ? motorRpm(st, motorE, { groundSpeed: ac.v.length(), wheelV: ctx.wheelV ?? null, onGround: ac.onGround }, Math.max(1e-3, dt)).rpm : 0;
-    rpm = r; rpmK = r / M.rpm[1]; run = on ? 1 : 0;
-    S.gearNo = !on ? 0 : ac.reversing ? -1 : M.gears ? st.gear + 1 : (S.spd > 0.5 ? 1 : 0);
-  } else S.gearNo = 0;
-  if (ac.engineRunning === false && !motorE) run = 0;
-  S.rpm = rpm; S.rpmK = rpmK; S.running = run; S.off = 1 - run; S.ab = ab;
-  S.thr = clamp(ac.ctl?.throttle || 0, 0, 1); S.rev = ac.reversing ? 1 : 0;
-  const amb = 29.92 * clamp((ac.rho ?? 1.225) / 1.225, 0, 1.2);
-  S.map = run ? Math.min(amb, (11 + 18 * S.thr) * amb / 29.92) : amb; // (manifold pressure: ambient when stopped, ~11 in at idle)
-  S.g = ac.g ?? 1; if (!ac.onGround || S.t > 1) { S.gMax = Math.max(S.gMax ?? 1, S.g); S.gMin = Math.min(S.gMin ?? 1, S.g); }
-  const warm = (k, target, tau) => { S[k] += (target - S[k]) * Math.min(1, dt / tau); };
-  S.oilP = run ? 0.32 + 0.4 * clamp(rpmK, 0, 1) : Math.max(0, S.oilP - dt * 0.5);
-  warm('oilT', run ? 0.5 + 0.12 * S.thr : 0.1, 60); warm('cht', run ? 0.38 + 0.35 * S.thr : 0.1, 25); warm('egt', run ? 0.35 + 0.4 * S.thr : 0.1, 4);
-  S.fuelP = run ? 0.46 + 0.04 * S.thr : 0; S.hydP = run ? 0.62 + 0.03 * rpmK : 0.04; S.xmsnP = 0.34 * Math.min(1, rpmK * 1.4) + (run ? 0.06 : 0); // (a helicopter's fuel, hydraulic and main gearbox oil pressures)
-  S.amp = run ? 0.58 + 0.06 * S.thr : 0.35;
-  S.gearDown = (ac.gearT ?? 1) > 0.98 ? 1 : 0; S.gearMove = (ac.gearT ?? 1) > 0.02 && (ac.gearT ?? 1) < 0.98 ? 1 : 0;
-  S.stall = ac.stalled && ctx.stallWarn !== false ? 1 : 0;
-  S.brake = ac.brake > 0.5 || ac.svcBrake > 0.5 || ac.ctl?.hand > 0.5 ? 1 : 0;
-  S.metric = ctx.metric ? 1 : 0; // (digital displays: km/h instead of mph)
-  S.hasRetract = ac.hasRetract ? 1 : 0; S.onGround = ac.onGround ? 1 : 0;
-  { const W = ctx.world; S.agl = W?.heightAt ? ac.x.y - Math.max(W.heightAt(ac.x.x, ac.x.z), W.waterLevel ?? -1e9) : 1e4; }
-  { let dm = 0; for (const p of ac.parts) if (p.alive && p.engine && p.hp) dm = Math.max(dm, (p.dmg || 0) / p.hp); S.engDmg = dm; } // (an engine's damage: the ENGINE and ENG FIRE cautions)
-  S.mach = ac.mach || 0; S.north = ctx.world?.loc?.north || 0; S.flaps = ac.flaps || 0; S.x = ac.x.x; S.y = ac.x.y; S.z = ac.x.z;
-  { const v = _r.copy(ac.v).applyQuaternion(_q.copy(ac.q).invert()), L = Math.hypot(v.x, v.z); // the flight path in the aircraft's frame (degrees off the nose)
-    const sp = ac.v.length(); S.fpmAz = sp > 3 ? THREE.MathUtils.radToDeg(Math.atan2(v.x, -v.z)) : 0; S.fpmEl = sp > 3 ? THREE.MathUtils.radToDeg(Math.atan2(v.y, L)) : 0; }
-  { let n = 0, k = 0; for (const p of ac.parts) if (p.alive && p.engine && (p.engine.type === 'jet' || p.engine.type === 'rocket')) { n += p.engine.spoolT || 0; k++; } // jets: N1 and EGT follow the spool
-    S.n1 = k ? (run ? 0.2 + 0.8 * n / k : Math.max(0, (S.n1 || 0) - dt * 0.1)) : S.rpmK; S.egtJ = k ? (run ? 0.3 + 0.55 * n / k + (ab ? 0.12 : 0) : 0.05) : S.egt; }
-  S.env = ctx; // (screens that draw the world: the map tiles, other aircraft)
-  return S;
+  static get names() { return NAMES; }
+  // a frame on. ctx: updateLive's
+  step(ac, ctx, dt) {
+    this.env = ctx; const W = ctx.world, { E, K, p } = W ? this.S.in(W) : this.S, f = ac._crewG?.f; E.areset(); const kinds = putIn(E, this.kinds, E.aalloc);
+    lent(ac, K, (d, n) => E.cpFrame(p, d, n, kinds, dt, f ? f.x : 0, f ? f.y : 1, f ? f.z : 0, ctx.wheelV ?? NaN, W?.loc?.north || 0, (ctx.stallWarn !== false ? 1 : 0) | (ctx.metric ? 2 : 0) | (W ? 4 : 0) | (f ? 8 : 0))); return this;
+  }
+  // where they lie, for a module in the same memory; 0: it's in another
+  lies(E) { return E.memory.buffer === this.S.E.memory.buffer ? this.S.p : 0; }
 }
 
 // ---------- the material ----------
@@ -389,9 +354,8 @@ export function updateLive(ac, ctx) {
   if (!ctx.cockpit || !ac || ac.dead || !ac.root) return;
   const t0 = performance.now();
   if (!ac.built?.hasLive) return;
-  const dt = Math.min(0.1, Math.max(0, ctx.dt || 0)), S = ac._liveS ||= { ...REST };
+  const dt = Math.min(0.1, Math.max(0, ctx.dt || 0)), S = ac._liveS ||= new Signals(ac);
   liveStats.rate = ctx.rate ?? 1; // (main.js: lower when the frame budget is tight)
-  signals(ac, ctx, S, dt);
-  ac.built.live(S, dt);
+  S.step(ac, ctx, dt); ac.built.live(S, dt);
   liveStats.panels = 1; liveStats.frames++; liveStats.ms += (performance.now() - t0 - liveStats.ms) * 0.05;
 }

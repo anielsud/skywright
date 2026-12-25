@@ -8,7 +8,7 @@ import { TapeCore } from './tapecore.js';
 import { CELL, STRIDE, TUFT } from '../../src/woodsK.js';
 const MOST = 32767;
 export const nodeSuite = { files: ['kern/grove.h', 'kern/trees.h', 'kern/pen.h', 'src/groveK.js', 'src/gfx/pen.js', 'tools/test/tapecore.js', 'src/flora.js', 'tools/test/grovek.js'], headless: true };
-export const cases = () => [{ id: 'low' }, { id: 'ultra' }, { id: 'late' }, { id: 'grass' }];
+export const cases = () => [{ id: 'low' }, { id: 'ultra' }, { id: 'late' }, { id: 'grass' }, { id: 'turns' }];
 const rnd = (s) => () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((s ^ (s >>> 13)) >>> 0) / 4294967296; };
 const LOOKS = [{ R: 4, H: 18, bR: 10, bY: 9, hit: true, small: false }, { R: 3, H: 12, bR: 7, bY: 6, hit: true, small: false }, { R: 1, H: 1.5, bR: 1.5, bY: 0.7, hit: false, small: true }, { R: 1.4, H: 0.9, bR: 1.6, bY: 0.4, hit: false, small: true }];
 const high = (x, z) => 40 * Math.sin(x / 900) * Math.cos(z / 700);
@@ -45,8 +45,22 @@ const shownBad = (C, x, y, z) => { for (const s of kinds(C).models) if (s.shown 
   for (const s of kinds(C).near) { const b = s.box, g = [x, y, z].map((v, q) => Math.abs(v - b.center[q])), least = Math.hypot(...g.map((v, q) => Math.max(0, v - b.half[q]))), most = Math.hypot(...g.map((v, q) => v + b.half[q])); if (least > s.imp[3] + 1 || most < s.imp[2] - 1) return `a square ${least.toFixed(0)} to ${most.toFixed(0)} m off shown for ${s.imp[2]} to ${s.imp[3]}`; }
   for (const d of C.draw.values()) { const n = C.mi.get(d.mi)?.name; if (n === 'tree_far' ? d.from !== 12 || d.count !== 3 : n === 'octimp_low_solid' && d.from) return `${n} draws ${d.count} from ${d.from}`; } return ''; };
 
+// one lane between the trees and the grass (a device with one or two workers), answered between frames: they take turns (src/flora.js update). The
+// trees asked first every frame, and the grass came when 10,000 cells were done
+async function turns(add) {
+  const { nodeWorld } = await import('./node/world.mjs'), { STEP } = await import('../../src/stepClock.js'), lazy = globalThis.SKY_LAYOUT_LAZY; globalThis.SKY_LAYOUT_LAZY = false;
+  const { world: W } = await nodeWorld('islands', 'high'); globalThis.SKY_LAYOUT_LAZY = lazy; const F = W.flora, was = STEP.on, got = [], jobs = []; let held = null;
+  const lane = { st: { init: true }, postMessage: (m) => jobs.push(m) }; F.fwId = 0; F.fwBusy = new Map(); F.fwDone = [];
+  F.fwL = { claim: (tag) => (held ? null : ((held = lane), got.push(tag), lane)), release: () => { held = null; }, stop() {} }; F.fw = () => F.fwL;
+  const cam = W.startPos ? W.startPos.clone() : new (await import('three')).Vector3(0, 0, 0); cam.y = W.sampleGrid(cam.x, cam.z) + 3; F.cover.drawn = true; F.grove.clear(); F.wantAt = null; F.cover.lawn.clear?.();
+  STEP.on = false; try { for (let k = 0; k < 12; k++) { F.update(cam, 1000); for (const m of jobs.splice(0)) F.fwReply({ id: m.id, tufts: m.type === 'tufts', outs: [] }, lane); } } finally { STEP.on = was; }
+  const n = (t) => got.filter((g) => g === t).length, left = F.grove.left(); W.dispose?.();
+  add('there are trees waiting all along', left > 1000 ? '' : `${left} cells left`, `${left} cells left`);
+  add('the trees and the grass take turns with one worker', n('grass') >= 4 && n('flora') >= 4 ? '' : `12 frames went to ${got.join(' ')}`, got.join(' '));
+}
 export async function runCase(c) {
   const out = [], add = (n, why, ok) => out.push({ name: `${c.id}: ${n}`, ok: !why, why: String(why || ok || '') });
+  if (c.id === 'turns') return turns(add).then(() => out);
   if (c.id === 'low' || c.id === 'ultra') {
     const U = c.id === 'ultra', T = U ? { reach: 9000, lo: 700, near: 220, models: 1200, tile: 5500 } : { reach: 5000, lo: 150, near: 0, tile: 5500 }, K = U ? 60 : 40, Rd = U ? 3000 : 2500, G = new GroveK(LOOKS, T), bad = {}, b = (k, w) => { if (w) bad[k] ||= w; };
     const segs = 20, tiles = []; for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) if (!(i >= -2 && i <= 1 && j >= -2 && j <= 1)) { const t = { i, j, x0: i * 5500, z0: j * 5500, st: 275, segs, n: segs + 1, H: new Float32Array((segs + 1) ** 2) }; for (let q = 0; q <= segs; q++) for (let p = 0; p <= segs; p++) t.H[q * (segs + 1) + p] = high(t.x0 + p * 275, t.z0 + q * 275); tiles.push(t); G.tile(t, true); }

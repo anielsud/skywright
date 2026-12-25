@@ -17,27 +17,24 @@ export function shockCone() {
 export class TunnelFlow {
   // tier: FLOW_TIERS key. box: the tunnel's test section in world space ({ x0, x1, y0, y1, zRake, zEnd }).
   constructor(tier, box) {
-    const E = (this.E = noWorld().E), T = FLOW_TIERS[tier] || FLOW_TIERS.medium; E.areset(); this.p = E.flowNew(...T, F64(E, [box.x0, box.x1, box.y0, box.y1, box.zRake, box.zEnd])) >>> 0; this.busyMs = 0; this.of = new Map();
+    const E = (this.E = noWorld().E), T = FLOW_TIERS[tier] || FLOW_TIERS.medium; E.areset(); this.p = E.flowNew(...T, F64(E, [box.x0, box.x1, box.y0, box.y1, box.zRake, box.zEnd])) >>> 0; this.busyMs = 0;
   }
   // The vehicle: an Aircraft (its strips, and every other part as a box), the model's scale s and where its middle hangs, C
   setModel(ac, s, C) {
-    const { E } = this, body = [], strip = [], hull = []; this.of.clear();
+    const { E } = this, body = [], strip = [], hull = [];
     for (const p of ac.parts) {
       if (p.alive && !p.d.wing && p.d.cat !== 'gear' && p.size) { p.rot.extractBasis(_x, _y, _z); body.push(..._c.copy(p.info.center).applyMatrix4(p.m).toArray(), ..._x.toArray(), ..._y.toArray(), ..._z.toArray(), p.size.x / 2, p.size.y / 2, p.size.z / 2); }
-      for (const o of p.surfaces) { this.of.set(o, { at: this.of.size * 5, part: p }); strip.push(...o.pos.toArray(), ...o.n.toArray(), ...o.f.toArray(), ...o.s.toArray(), o.area, o.chord, p.d.cat === 'wing' ? 1 : 0); } for (const h of p.hull) hull.push(h.x, h.y, h.z);
+      for (const o of p.surfaces) strip.push(...o.pos.toArray(), ...o.n.toArray(), ...o.f.toArray(), ...o.s.toArray(), o.area, o.chord, p.d.cat === 'wing' ? 1 : 0); for (const h of p.hull) hull.push(h.x, h.y, h.z);
     }
-    E.areset(); E.flowModel(this.p, F64(E, body), body.length / 15, F64(E, strip), strip.length / 15, F64(E, hull), hull.length / 3, F64(E, [...ac.com.toArray(), s, ...C.toArray()])); this.D = new Float64Array(7); this.S = new Float64Array(Math.max(5, strip.length / 3));
+    E.areset(); E.flowModel(this.p, F64(E, body), body.length / 15, F64(E, strip), strip.length / 15, F64(E, hull), hull.length / 3, F64(E, [...ac.com.toArray(), s, ...C.toArray()]));
     this.span = E.flowGet(this.p, 0, 0); this.rakeSeeds = Array.from({ length: E.flowGet(this.p, 3, 0) }, (_, i) => new THREE.Vector3(E.flowGet(this.p, 4, i), E.flowGet(this.p, 5, i), E.flowGet(this.p, 6, i)));
   }
   get active() { return this.p ? this.E.flowGet(this.p, 1, 0) : 0; } // (lines drawn)
   get dirty() { return !!this.p && this.E.flowGet(this.p, 2, 0) !== 0; } // (lines still to be traced again)
   // fewer lines when the frame rate struggles: this share of them
   setActive(share) { this.E.flowFewer(this.p, share); }
-  // The aerodynamic state to draw: q (body to world), mach, and the per-strip probe from Aircraft.aeroLoads. rho and V: the air. canStall: false in Arcade air (no lift loss).
-  setState(q, mach, probe, rho, V, canStall = true) {
-    const { E, D, S } = this; S.fill(0); for (const e of probe) { const o = this.of.get(e.s); if (!o?.part.alive) continue; const a = o.at; S[a] = 1; S[a + 1] = e.L; S[a + 2] = e.stalled ? 1 : 0; S[a + 3] = e.a; S[a + 4] = e.aEff; }
-    D[0] = q.x; D[1] = q.y; D[2] = q.z; D[3] = q.w; D[4] = mach; D[5] = rho * V * V; D[6] = canStall ? 1 : 0; E.areset(); E.flowState(this.p, put(E, D), put(E, S));
-  }
+  // what the air does to the vehicle now: the tunnel's sums (tunnelK.js), read where they lie
+  setState(K) { this.E.tunSmoke(K.p, this.p); }
   // Animate, and trace lines again while the state has changed (within budgetMs this frame). Returns ms spent tracing.
   update(dt, V, budgetMs = 4) {
     const { E, p } = this; if (!E.flowTick(p, dt, V)) return (this.busyMs = 0); const t0 = performance.now(); while (E.flowMore(p) && performance.now() - t0 <= budgetMs); return (this.busyMs = performance.now() - t0);

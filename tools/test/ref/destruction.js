@@ -1,7 +1,7 @@
 // Buildings knocked about as it was in JavaScript (src/destruction.js before kern/wreck.h): the reference of the suite wreckk.
 import * as THREE from 'three';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells } from '../../../src/buildings.js';
-import { FOG } from '../../../src/shaders.js';
+const FOG = {}; // (the haze's values, which only three's programs read)
 
 const K_BLD = 800; // J per m³ of building: the energy that brings it down
 const K_HOLE = 9000; // J per m³ punched out of it

@@ -9,7 +9,7 @@ import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { cachedParams } from './liteFog.js';
 import { SKY_TABLE } from './sky.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
-import { FOG } from '../../../../src/shaders.js';
+import { FOG } from './weather.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {

@@ -3,7 +3,6 @@
 // the skin shader rescales uv1 by the mesh's own scale so panel lines stay the same size when a part is resized.
 import * as THREE from 'three';
 import { picture, swatches } from './pictures.js';
-import { FOG } from './shaders.js';
 import { setLook } from './matLook.js';
 
 const cache = new Map();
@@ -43,7 +42,7 @@ export function lightGeometry(geo, mode) {
 function lightMat() {
   return cached('light', () => {
     const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, transparent: true }); // transparent: drawn after the skin and never a shadow caster
-    setLook(m, 'planeLight', [FOG, PLANE_FX], { nav: true });
+    setLook(m, 'planeLight', [PLANE_FX], { nav: true });
     m.onBeforeRender = tickFx;
     return m;
   });
@@ -65,7 +64,7 @@ function regTexture(text, dark) {
 const roundelTexture = () => cached('roundelTex', () => picture('roundel', { srgb: true, anisotropy: 4 }));
 const decalMat = (key, map) => cached(key, () => {
   const m = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.35, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  setLook(m, 'decal', [FOG], { decal: true, share: 'decal' }); 
+  setLook(m, 'decal', [], { decal: true, share: 'decal' }); 
   return m;
 });
 
@@ -84,7 +83,7 @@ export const PM = {
         bumpMap: t, bumpScale: 2.2, roughnessMap: t, aoMap: t, aoMapIntensity: 1,
       });
       if (windows) m.map = windowTexture(windows);
-      setLook(m, 'skin', [FOG], SKIN);
+      setLook(m, 'skin', [], SKIN);
       return m;
     });
   },
@@ -96,7 +95,7 @@ export const PM = {
         const tx = swatches([[255, 190, 0]]); tx.channel = 1; return tx;
       });
       const satin = finish === 'satin', m = new THREE.MeshPhysicalMaterial({ color, metalness: satin ? 0 : 0.1, roughness: satin ? 0.52 : 0.38, clearcoat: satin ? 0.2 : 1, clearcoatRoughness: satin ? 0.45 : 0.05, sheen: satin ? 0.3 : 0, sheenRoughness: 0.6, bumpMap: t, bumpScale: 0, roughnessMap: t, aoMap: t, aoMapIntensity: 1 });
-      setLook(m, 'skin', [FOG], SKIN); m.userData.grime = 0.75; // ground vehicles live in the dust
+      setLook(m, 'skin', [], SKIN); m.userData.grime = 0.75; // ground vehicles live in the dust
       return m;
     });
   },
@@ -105,7 +104,7 @@ export const PM = {
   canopy: (tint = 0x2c3c4a) => cached('canopy' + tint, () => {
     const m = new THREE.MeshPhysicalMaterial({ color: tint, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.02,
       envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, userData: { glassLow: true } }); // (one pass at Low in flight: materials.js GLASS)
-    setLook(m, 'canopy', [FOG], { canopy: true, share: 'canopy' });
+    setLook(m, 'canopy', [], { canopy: true, share: 'canopy' });
     return m;
   }),
   // Airliner windscreen / dark glazing: opaque, glossy, reflective.

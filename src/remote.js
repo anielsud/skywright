@@ -68,7 +68,7 @@ export class SnapBuffer {
 }
 
 export class RemotePlane {
-  constructor(player, scene, labelRoot) {
+  constructor(player, scene, labelRoot, fx = null) { /* (fx: the flight's effects) */
     this.player = player; this.scene = scene;
     this.ac = new Aircraft(player.design, REALISM[player.realism] || REALISM.pilot);
     this.ac.ctl.throttle = 0;
@@ -76,7 +76,7 @@ export class RemotePlane {
     this.ac.root.name = 'net.peers'; /* (#642: the owner name New's layer of the peers goes by, layers/peers.js) */
     scene.add(this.ac.root);
     this.ac.root.visible = false; // until the first snapshot
-    this.sonic = new SonicFX(this.ac); // vapour cone, glow and sonic booms for other players too
+    this.sonic = new SonicFX(this.ac, fx); // vapour cone, glow and sonic booms for other players too
     this.nav = aircraftLights(this.ac, { phase: Math.random() * 1.3 }); // running lights (out of step with ours)
     this.st = { x: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3() };
     this.first = true;

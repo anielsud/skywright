@@ -10,13 +10,11 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
-import { FOG, FogLite, LEAN_U, TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { Atmosphere, skyParams } from './sky.js';
-import { CloudField, CloudDeck } from './clouds.js';
+import { TUBES, terrainMaterial, waterValues } from './shaders.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
-import { Builder, buildingMaterial, C, lightsDark, wallPx } from './buildings.js';
+import { Builder, buildingMaterial, C, wallPx } from './buildings.js';
 import { FarLOD, standInInto } from './farLod.js';
 import { batchParked } from './parkedBatch.js';
 import { TerrainTiles } from './tiles.js';
@@ -25,14 +23,16 @@ import { terrainDetailUniforms } from './terrainTex.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
 import { tileK, shoreK, paintDone } from './paintK.js';
-import { SpaceView } from './space.js';
+import { windIn } from './flightK.js';
+import { WeatherK, BOLT, RELIT } from './weatherK.js';
+import { globeOf, earthIn } from './globe.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
 export const HIGH_UP = 9000, HIGH_DOWN = 8000;
 // ...and the far city and far treetops sink into the ground between these heights, then aren't drawn either (World.highHide)
 export const FAR_SINK = [9000, 14000];
 import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
-import { SLAB } from './roadgrade.js';
+import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
 import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS, LEVEL_BOX } from './airportGround.js';
@@ -43,7 +43,7 @@ import { StuntParks, planStunts, padsHeight } from './stuntPark.js';
 import { roadStart } from './landStart.js';
 import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
-import { MOON_U, moonAge, moonPhase, moonLagHours, loadMoonTexture } from './moon.js';
+import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
 import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
@@ -76,14 +76,15 @@ export const LOCATIONS = {
 // real places from baked geodata (src/realworld.js): loaded before the World is built
 Object.assign(LOCATIONS, REAL_LOCATIONS);
 
+const AT = {}; // (where in the weather's numbers)
 export const WEATHER = {
-  clear: { name: 'Clear', clouds: 0.25, cover: 0, fog: 0.000045, wind: 3, turb: 0.15, rain: 0, snow: 0, storm: 0, dark: 0, haze: 1, cirrus: 0.3 },
-  cloudy: { name: 'Cumulus', clouds: 0.85, cover: 0, fog: 0.00006, wind: 6, turb: 0.4, rain: 0, snow: 0, storm: 0, dark: 0.1, haze: 1.6, cirrus: 0.4 },
-  overcast: { name: 'Overcast', clouds: 0.25, cover: 1, fog: 0.0001, wind: 7, turb: 0.4, rain: 0, snow: 0, storm: 0, dark: 0.45, haze: 2, cirrus: 0.3 },
-  rain: { name: 'Rain', clouds: 0.3, cover: 1, fog: 0.00018, wind: 9, turb: 0.7, rain: 1, snow: 0, storm: 0, dark: 0.6, haze: 2.5, cirrus: 0 },
-  storm: { name: 'Thunderstorm', clouds: 0.5, cover: 1, fog: 0.00024, wind: 15, turb: 1.4, rain: 1.6, snow: 0, storm: 1, dark: 0.8, haze: 3, cirrus: 0 },
-  snow: { name: 'Snow', clouds: 0.2, cover: 1, fog: 0.0002, wind: 5, turb: 0.35, rain: 0, snow: 1, storm: 0, dark: 0.35, haze: 2, cirrus: 0 },
-  fog: { name: 'Fog', clouds: 0.1, cover: 0, fog: 0.0007, wind: 1, turb: 0.05, rain: 0, snow: 0, storm: 0, dark: 0.25, haze: 4, cirrus: 0.15 },
+  clear: { name: 'Clear', clouds: 0.25, cover: 0, fog: 0.000045, wind: 3, turb: 0.15, rain: 0, snow: 0, storm: 0, dark: 0, haze: 1 },
+  cloudy: { name: 'Cumulus', clouds: 0.85, cover: 0, fog: 0.00006, wind: 6, turb: 0.4, rain: 0, snow: 0, storm: 0, dark: 0.1, haze: 1.6 },
+  overcast: { name: 'Overcast', clouds: 0.25, cover: 1, fog: 0.0001, wind: 7, turb: 0.4, rain: 0, snow: 0, storm: 0, dark: 0.45, haze: 2 },
+  rain: { name: 'Rain', clouds: 0.3, cover: 1, fog: 0.00018, wind: 9, turb: 0.7, rain: 1, snow: 0, storm: 0, dark: 0.6, haze: 2.5 },
+  storm: { name: 'Thunderstorm', clouds: 0.5, cover: 1, fog: 0.00024, wind: 15, turb: 1.4, rain: 1.6, snow: 0, storm: 1, dark: 0.8, haze: 3 },
+  snow: { name: 'Snow', clouds: 0.2, cover: 1, fog: 0.0002, wind: 5, turb: 0.35, rain: 0, snow: 1, storm: 0, dark: 0.35, haze: 2 },
+  fog: { name: 'Fog', clouds: 0.1, cover: 0, fog: 0.0007, wind: 1, turb: 0.05, rain: 0, snow: 0, storm: 0, dark: 0.25, haze: 4 },
 };
 
 // the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
@@ -147,27 +148,17 @@ export function tilePixels(seed, s, octs, tint, base, amp) {
   }
   return d;
 }
-const DROPS = 5000, _fall = new THREE.Vector3(); // (the rain's, the snow's: kern/skies.h Drops has as many)
 const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
-  low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, cirrus: false, pixel: 1, post: false },
-  medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, cirrus: true, pixel: 1.25, post: false },
-  high: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true },
+  low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, pixel: 1, post: false },
+  medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, pixel: 1.25, post: false },
+  high: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, pixel: 2, post: true },
   // desktop GPUs: everything High has, plus cascaded shadows out to ~3.6 km (and AO, sun shafts, SMAA in post.js)
-  ultra: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true },
+  ultra: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, pixel: 2, post: true },
 };
 // Tables keyed by tier that predate Ultra: look Ultra up as High (World.qBase). Content that wants more on Ultra checks qName.
 export const baseTier = (q) => (q === 'ultra' ? 'high' : q);
 export { QUALITY };
-// the close-up ground's under-road filter (World.updateDetail) at vertex k of a grid n wide: h0 its vertices' heights
-// (World.detailVert), on whether a road covers them. Under a road: the lowest of it and its neighbours also under one;
-// beside one: no higher than the lowest of those plus `lift`; else its own.
-export function detailLow(h0, on, k, n, lift) {
-  let m = Infinity;
-  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = k + b * n + a; if (on[q] && h0[q] < m) m = h0[q]; }
-  return m === Infinity ? h0[k] : on[k] ? Math.min(h0[k], m) : Math.min(h0[k], m + lift);
-}
-
 let NOISE_MAP = null; /* (World.detailTexture's picture) */
 export class World {
   constructor(renderer, scene, opts) {
@@ -175,10 +166,6 @@ export class World {
     this.loc = LOCATIONS[opts.location] || LOCATIONS.alpine;
     this.gate = airportGate(this.loc); // where the landside road leaves the airport (rawHeight levels the ground along it)
     this.q = QUALITY[opts.quality] || QUALITY.medium; this.qName = opts.quality || 'medium'; this.qBase = baseTier(this.qName);
-    // (#642 Medium: New mode's owned materials are the lean programs at every tier, so its World takes Low's shading inputs
-    // (the lite fog, envLite's sky stand-in, the lean sky fill, lite water and clouds) at every tier and the tier's content
-    // numbers as Classic. Classic: Low only, as before)
-    this.leanLook = this.qName === 'low' || !!renderer?.isNullRenderer;
     this.noise = makeNoise(this.loc.seed);
     // the one height function everything uses (core bake, streamed tiles, physics fallback): the place's real heights
     const base = (x, z) => this.loc.height(this.noise, x, z);
@@ -202,13 +189,11 @@ export class World {
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
     this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
-    this.t = 0; this.night = false;
-    this.windBase = new THREE.Vector3(); this.gust = new THREE.Vector3(); this.gustT = new THREE.Vector3();
-    this.thermals = [];
+    this.t = 0;
+    this.openWeather();
     this.buildTerrain();
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
     this.buildWater();
-    this.buildSky();
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
@@ -242,16 +227,12 @@ export class World {
     // the water park (src/waterPark.js): ramps, a boost strip and a slalom for boats on open water, clear of the marina
     this.waterParks = this.loc.waterPark ? WaterParks.create(this, this.loc.waterPark) : null;
     if (this.waterParks) this.surfs.push(...this.waterParks.sites.map((s) => s.cm));
-    this.buildClouds();
-    this.buildPrecip();
     this.setWeather(this.weatherId);
     this.setTime(this.time);
     this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
     this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
-    this.space = new SpaceView(this); // up high: the planet below, a black sky, a sea of cloud (nothing below 5 km)
     paintDone(); // (its pictures are painted: their module's memory let go)
     this.flat = new Map(); // trees and other collision entries a flight flattened (flatten), with their first heights
-    this.fresh = { deck: this.deck.u.off.value.clone(), deck2: this.deck2.u.off.value.clone(), cirrus: this.sky.u.cirrusOff.value.clone() };
   }
   // the inputs a World is built from: a restart with the same key keeps this World (main.js) and only reset()s it
   static key(o) { return JSON.stringify([o.location, o.quality, o.time, o.weather, o.moon ?? null]); }
@@ -265,11 +246,7 @@ export class World {
     this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
     for (const [t, h] of this.flat) t[3] = h;
     this.flat.clear(); this.flora.felled?.clear();
-    if (this.space.active) this.space.leave();
-    this.t = 0; this.gust.set(0, 0, 0); this.gustT.set(0, 0, 0); this.cloudAnchor = null;
-    this.deck.u.off.value.copy(this.fresh.deck); this.deck2.u.off.value.copy(this.fresh.deck2);
-    this.sky.u.cirrusOff.value.copy(this.fresh.cirrus);
-    this.nextBolt = 5; this.flash = 0; // (the first update re-lights it, as in a fresh World)
+    this.t = 0; this.wx.reset(); // (the first update re-lights it, as in a fresh World)
     this.stunts?.K.reset(); this.waterParks?.K.reset();
     if (this.helipads) this.helipads.sway = 0;
     this.pad?.setStand(null); // (the next flight fits its own)
@@ -355,7 +332,7 @@ export class World {
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
     this.terrain = this.coreChunks(mat); this.group.add(this.terrain);
     this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
-    this.buildPatch(); this.buildDetail();
+    this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
   // The network the layout's roads are (#294, #358), baked (netBake.js, #371): loaded when its key is this data's and code's,
@@ -595,121 +572,9 @@ export class World {
   // triangle interpolation matching PlaneGeometry's split: (a,b,d) + (b,c,d)
   triAt(H, W, fx, fz) { return this.ground.triAt(H, W, fx, fz); }
   sampleCoarse(x, z) { return this.ground.sampleCoarse(x, z); }
-  // ---- near-camera detail patch: the coarse core mesh is ~50-120 m triangles; around the camera draw the baked
-  // grid itself (P x P cells). Its outer ring takes the coarse mesh heights so the seam is closed, and the coarse
-  // mesh discards its pixels inside the patch rectangle.
-  buildPatch() {
-    const P = this.qName === 'ultra' ? 256 : this.qBase === 'high' ? 192 : this.qName === 'low' ? 80 : 128;
-    this.patchP = P;
-    const n = P + 1, pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), idx = [];
-    for (let k = 0; k < n * n; k++) nor[k * 3 + 1] = 1;
-    for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) { const a = j * n + i, b = (j + 1) * n + i, c = b + 1, d = a + 1; idx.push(a, b, d, b, c, d); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(idx);
-    const mesh = new THREE.Mesh(g, this.patchMat); mesh.receiveShadow = true; mesh.visible = false;
-    this.patch = mesh; this.group.add(mesh); this.patchAt = null;
-  }
-  // ---- near-camera ground detail (#228): the baked grid's cells (21-57 m) can't hold an 8 m road's embankments and
-  // cuttings, the shape of a junction, a kerb's worth of slope; physics stands on them (sampleGrid: the road surface
-  // and its side slopes) but the patch draws the grid. Close to the camera this mesh draws sampleGrid itself on a
-  // DS-metre grid, so the ground seen is the ground driven on. Its outer cells blend to the patch's own heights (the
-  // seam closes; a skirt hangs from the edge for the cracks between), and the patch discards its pixels inside.
-  // Shown while the camera is low enough for it to matter.
-  // the detail mesh's size (cells) and spacing (metres). Beside a road the ground is level for DS * 1.45 m before a
-  // cutting rises (RoadSurface bench): a detail triangle that reaches into the road's footprint has no vertex up the cutting
+  // the close-up ground's size (cells) and spacing (metres), kern/closeup.h. Beside a road the ground is level for DS * 1.45 m before a cutting rises
+  // (RoadSurface bench): a detail triangle that reaches into the road's footprint has no vertex up the cutting
   detailGrid() { return this.qName === 'ultra' ? [256, 2] : this.qBase === 'high' ? [192, 2.5] : this.qName === 'low' ? [96, 4] : [128, 3]; }
-  buildDetail() {
-    const [D, DS] = this.detailGrid();
-    this.detailD = D; this.detailS = DS;
-    const n = D + 1, nv = n * n + 4 * D * 2, pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = [];
-    for (let j = 0; j < D; j++) for (let i = 0; i < D; i++) { const a = j * n + i, b = (j + 1) * n + i, c = b + 1, d = a + 1; idx.push(a, b, d, b, c, d); }
-    // skirt: the border vertices again, a metre down, in order round the square
-    const ring = []; for (let i = 0; i < D; i++) ring.push(i); for (let j = 0; j < D; j++) ring.push(j * n + D); for (let i = D; i > 0; i--) ring.push(D * n + i); for (let j = D; j > 0; j--) ring.push(j * n);
-    this.detailRing = ring;
-    for (let r = 0; r < ring.length; r++) { const a = ring[r], b = ring[(r + 1) % ring.length], a2 = n * n + r, b2 = n * n + ((r + 1) % ring.length); idx.push(a, a2, b, b, a2, b2); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(idx);
-    const mesh = new THREE.Mesh(g, this.detailMat); mesh.receiveShadow = true; mesh.visible = false; mesh.frustumCulled = false;
-    this.detail = mesh; this.group.add(mesh); this.detailAt = null; this.dvBase = 0; this.dvOn = 0; // (detailVert's)
-  }
-  // a close-up ground vertex at (x, z) before the under-road filter (detailLow): returns the ground physics stands on
-  // there (sampleGrid's: the baked grid, a city's open ground, a road's surface) and leaves in dvBase what the patch
-  // draws there (the baked grid alone: the mesh's edge blends to it) and in dvOn whether a road mesh covers it (1:
-  // within `cover` metres of a road's footprint, detailCover). It depends only on (x, z), and the mesh's vertices lie
-  // on a world-wide lattice (multiples of detailS), so its inner part can be had without building it (roadcheck.js
-  // junctionCheck). Called per vertex: no allocation.
-  detailVert(x, z, cover) {
-    const half = this.half, st = this.hStep, base = this.triAt(this.Hh, this.hR + 1, (x + half) / st, (z + half) / st), b2 = this.cityAt(x, z, base), S = this.roadSurf;
-    this.dvBase = base;
-    if (S && S.q(x, z)) { this.dvOn = S.e < cover ? 1 : 0; return S.over(b2); }
-    this.dvOn = 0; return b2;
-  }
-  // (cover: metres past the footprint the road meshes cover, a city street's pavements: their slabs, roadgrade.js SLAB, which come down to the ground where it falls away, #228)
-  detailCover() { return this.loc.city ? SLAB + 1.5 : 1; }
-  // how far a close-up ground vertex beside a road may rise over the lowest road vertex next to it (detailLow): a 15% grade over a cell; a
-  // city's 5% (beside a pavement the open ground is at the slabs' level, and a triangle rising 15% over a cell leant in over the slab's outer
-  // edge, #228)
-  detailLift(DS) { return DS * (this.loc.city ? 0.05 : 0.15); }
-  updateDetail(cp) {
-    if (!this.detail) return;
-    const D = this.detailD, DS = this.detailS, ext = D * DS, half = this.half, hide = () => { if (this.detail.visible) { this.detail.visible = false; this.patchMat.userData.U.skipRect.value.set(1e9, 1e9, -1e9, -1e9); } };
-    const lim = half - ext / 2 - 10, inCore = Math.abs(cp.x) < lim && Math.abs(cp.z) < lim;
-    if (!inCore || !this.patch?.visible || cp.y - this.sampleGrid(cp.x, cp.z) > ext * 0.75) return hide();
-    let i0 = Math.round(cp.x / DS) - D / 2, j0 = Math.round(cp.z / DS) - D / 2;
-    if (this.detail.visible && this.detailAt && Math.abs(i0 - this.detailAt[0]) < D / 6 && Math.abs(j0 - this.detailAt[1]) < D / 6) return;
-    // inside the patch (it moves in bigger steps): wait for it to catch up
-    const pr = this.terrainMat.userData.U.skipRect.value, x0 = i0 * DS, z0 = j0 * DS;
-    if (x0 < pr.x || z0 < pr.y || x0 + ext > pr.z || z0 + ext > pr.w) return hide();
-    this.detailAt = [i0, j0];
-    const n = D + 1, P = this.detail.geometry.attributes.position.array, N = this.detail.geometry.attributes.normal.array;
-    const B = 4; // B: blend cells at the edge
-    const hs = new Float32Array(n * n), on = this.detailOn ??= new Uint8Array(n * n), cover = this.detailCover();
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const e = Math.min(i, j, D - i, D - j), k = j * n + i;
-      const g = this.detailVert(x0 + i * DS, z0 + j * DS, cover), base = this.dvBase; on[k] = this.dvOn; // (sampleGrid; base: what the patch draws here; on: under a road)
-      hs[k] = e >= B ? g : e === 0 ? base : base + (g - base) * smoothstep(0, B, e);
-    }
-    // under the roads (hidden by their ribbons, which lie on this ground at their own vertices, 8 m apart): each vertex
-    // at the lowest of its neighbours also under a road, so a triangle bridging a narrow dip in the ground (where two
-    // roads' footprints overlap at different heights, RoadSurface.blend) can't rise through the ribbon between them
-    // Beside them, no higher than the lowest road next to it (plus a 15% grade over a cell): where a road runs just below
-    // another's embankment (a switchback: the next leg's fill slope coming down onto it) the ground steps up between
-    // them by metres, and a triangle across that step leant in over the lower road's edge.
-    const hs0 = hs.slice(), lift = this.detailLift(DS);
-    for (let j = B; j <= D - B; j++) for (let i = B; i <= D - B; i++) { const k = j * n + i; hs[k] = detailLow(hs0, on, k, n, lift); }
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i, o = k * 3;
-      P[o] = x0 + i * DS; P[o + 1] = hs[k]; P[o + 2] = z0 + j * DS;
-      const hx = hs[j * n + Math.min(D, i + 1)] - hs[j * n + Math.max(0, i - 1)], hz = hs[Math.min(D, j + 1) * n + i] - hs[Math.max(0, j - 1) * n + i];
-      const dx = DS * (Math.min(D, i + 1) - Math.max(0, i - 1)), dz = DS * (Math.min(D, j + 1) - Math.max(0, j - 1));
-      const nx = -hx / dx, nz = -hz / dz, l = Math.hypot(nx, 1, nz); N[o] = nx / l; N[o + 1] = 1 / l; N[o + 2] = nz / l;
-    }
-    const ring = this.detailRing;
-    for (let r = 0; r < ring.length; r++) { const a = ring[r] * 3, o = (n * n + r) * 3; P[o] = P[a]; P[o + 1] = P[a + 1] - 1; P[o + 2] = P[a + 2]; N[o] = N[a]; N[o + 1] = N[a + 1]; N[o + 2] = N[a + 2]; }
-    const g = this.detail.geometry; g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true;
-    this.detail.visible = true;
-    this.patchMat.userData.U.skipRect.value.set(x0 + B * DS * 0.5, z0 + B * DS * 0.5, x0 + ext - B * DS * 0.5, z0 + ext - B * DS * 0.5);
-  }
-  updatePatch(cp) {
-    if (!this.patch) return;
-    const st = this.hStep, R = this.hR, P = this.patchP, half = this.half;
-    // snap to the bake grid, keep inside the core
-    let i0 = Math.round((cp.x + half) / st) - P / 2, j0 = Math.round((cp.z + half) / st) - P / 2;
-    i0 = Math.max(0, Math.min(R - P, i0)); j0 = Math.max(0, Math.min(R - P, j0));
-    const far = Math.abs(cp.x) > half + P * st * 0.3 || Math.abs(cp.z) > half + P * st * 0.3;
-    if (far) { if (this.patch.visible) { this.patch.visible = false; this.terrainMat.userData.U.skipRect.value.set(1e9, 1e9, -1e9, -1e9); } return; }
-    if (this.patchAt && Math.abs(i0 - this.patchAt[0]) < P / 6 && Math.abs(j0 - this.patchAt[1]) < P / 6) return;
-    this.patchAt = [i0, j0];
-    const n = P + 1, pos = this.patch.geometry.attributes.position.array, H = this.Hh, W = R + 1;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const gi = i0 + i, gj = j0 + j, x = -half + gi * st, z = -half + gj * st, k = (j * n + i) * 3;
-      const edge = i === 0 || j === 0 || i === P || j === P;
-      pos[k] = x; pos[k + 2] = z; pos[k + 1] = edge ? this.sampleCoarse(x, z) : H[gj * W + gi];
-    }
-    const g = this.patch.geometry; g.attributes.position.needsUpdate = true; g.computeBoundingSphere();
-    this.patch.visible = true;
-    this.terrainMat.userData.U.skipRect.value.set(-half + i0 * st, -half + j0 * st, -half + (i0 + P) * st, -half + (j0 + P) * st);
-  }
   heightAt(x, z) { return this.sampleGrid(x, z); }
   maxGround(x, z) { return WorldK.of(this).E.top(x, z); } // (the highest anything stands there: bridge decks, the launch pad, ramps, rooftop helipads)
   // the nearest front-face hit on a built structure along o + d*t, t <= len (collide.js), or null; what a point is inside, or null
@@ -764,7 +629,7 @@ export class World {
     // from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift)
     const fine = { tex: this.heightTex(this.Hh, this.hR + 1), grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
     this.waterU = waterValues({ fine, normal: nt, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0) }); // waterReef: less made-up coral where the depths are real
-    this.water = { visible: true, x: 0, y: this.waterLevel, z: 0, scale: 1 }; // (the plane, 300 km, with the camera in steps, under the whole far terrain (tiles.js / farfield.js): kern/waters.h)
+    this.water = { visible: true }; // (the plane, 300 km, kept under the camera, under the whole far terrain (tiles.js / farfield.js): kern/weather.h, waters.h)
     this.shoreWater = this.buildShoreWater();
   }
 
@@ -796,50 +661,30 @@ export class World {
     }
   }
 
-  // ---------------- sky / light ----------------
-  buildSky() {
-    // physically based sky: atmosphere LUT shared by the dome, the reflection map and the aerial-perspective fog
-    this.atmo = new Atmosphere();
-    const lean = this.leanLook;
-    // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480; New mode at every tier: its programs' fog)
-    this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
-    // (Low: the sky's colour per vertex, sky_low.mat: a finer dome then, 3.75 degrees a step)
-    /* (drawn last of the opaque things, at the far plane: it costs only the pixels nothing else covers, #463; gfx/layers/sky.js) */
-    this.sky = { visible: true, u: skyParams({ fog: { uniforms: FOG, color: this.scene.fog.color } }) };
-    // the light on everything: the sun's (or the moon's) from lightDir, the sky's from above and the ground's from below
-    this.sun = { color: new THREE.Color(0xffffff), intensity: 3 };
-    this.hemi = { color: new THREE.Color(0xbcd6ff), groundColor: new THREE.Color(0x5a5040), intensity: 0.8 };
-    loadMoonTexture(); // the moon is drawn by the sky dome (src/moon.js)
-    // overcast deck: a lumpy ceiling from below, a sunlit cloud sea from above
-    const y = this.loc.cloudBase + 200; this.deck = new CloudDeck(y, 0); this.deck2 = new CloudDeck(y + 250, 1);
+  // ---------------- sky / light / weather ----------------
+  // All worked out in C++ (kern/weather.h), its numbers read there as they are (weatherK.js). The light on everything: the sun's (or the moon's) from lightDir, the sky's
+  // from above and the ground's from below
+  openWeather() {
+    const K = (this.wx = new WeatherK()), L = this.loc, look = placeLook(L.id), lt = look.light || {}, hz = look.haze || {}, g = look.grade || {}, n = (k, name, flag) => K.num(this, k, name, flag);
+    K.set({ sunLat: L.sunLat, north: L.north || 0, cloudBase: L.cloudBase, fogFloor: L.fogBase, water: this.waterLevel, coarse: this.q.res < 200, desert: !!L.desert, kSun: lt.sun, kSky: lt.sky, hazeH: hz.height, hazeFloor: hz.base, hazeBlue: hz.blue, sat: g.sat, gain: g.gain, tint: g.tint }); K.globe(globeOf(this));
+    for (const k of ['windBase', 'gust', 'gustT', 'sunDir', 'moonDir', 'lightDir']) this[k] = K.vec(k);
+    n('night', 'night', true); for (const k of ['sunElev', 'moonElev', 'lightsK', 'deckNight', 'nextBolt', 'flash', 'fogEnd']) n(k);
+    this.sun = K.num({ color: K.colour('sunCol') }, 'intensity', 'sunI'); this.hemi = K.num({ color: K.colour('hemiCol'), groundColor: K.colour('hemiGnd') }, 'intensity', 'hemiI');
+    this.smoke = { lit: K.colour('cLit'), shade: K.colour('cShade') }; /* (what smoke is lit with, so it matches the clouds) */
+    this.rain = K.num({}, 'visible', 'rainOn', true); this.snow = K.num({ size: 0.25, map: glowTexture() }, 'visible', 'snowOn', true); this.space = K.num({}, 'active', 'aloft', true);
+    this.scene.fog = K.num({ color: K.colour('fogNow') }, 'density', 'murk'); loadMoonTexture(); // (the moon is drawn by the sky's dome)
+    const U = this.detailU, four = (a, w) => K.three(K.num(new THREE.Vector4(), 'w', w), a); if (U.satWB) U.satWB.value = four('wb', 'wbSat'); if (U.rockSun) U.rockSun.value = four('rockSun', 'rockDay'); /* (what the ground's photo is balanced by; the walls in shade) */
   }
-
   setTime(t) {
-    this.time = ((t % 24) + 24) % 24;
-    const sun = this.skyPath(this.time);
-    this.sunDir = sun.dir; this.sunElev = sun.el;
-    // the moon: today's real phase, trailing the sun along the same path (src/moon.js)
-    this.moonAge ??= moonAge();
-    const moon = this.skyPath(this.time - moonLagHours(this.moonAge));
-    this.moonDir = moon.dir; this.moonElev = moon.el; this.moonPh = moonPhase(this.moonAge);
-    this.applyLighting();
+    this.time = ((t % 24) + 24) % 24; this.moonAge ??= moonAge(); /* (today's real phase: src/moon.js) */
+    this.wx.hour(this.time, this.moonAge); this.applyLighting();
   }
   setMoonAge(age) { this.moonAge = age; this.setTime(this.time); }
-  // Direction to a body on the sun's daily path at a given hour (and its elevation, rad)
-  skyPath(hour) {
-    const time = ((hour % 24) + 24) % 24;
-    const dayFrac = (time - 6) / 12; // 0 at 6:00, 1 at 18:00
-    const elev = Math.sin(dayFrac * Math.PI) * (dayFrac >= 0 && dayFrac <= 1 ? 62 : 25) * (dayFrac < 0 || dayFrac > 1 ? 1 : 1);
-    const el = THREE.MathUtils.degToRad(dayFrac >= 0 && dayFrac <= 1 ? elev : -Math.abs(Math.sin(dayFrac * Math.PI)) * 30);
-    const az = THREE.MathUtils.degToRad(90 + dayFrac * 180 - 25);
-    const dir = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).normalize();
-    if (this.loc.sunLat != null) { // a real place's sun path (equinox): due east at 6:00, true south at noon, due west at 18:00
-      const h = (time - 12) * Math.PI / 12, phi = THREE.MathUtils.degToRad(this.loc.sunLat), ce = Math.cos(el);
-      const b = Math.PI + Math.atan2(Math.sin(h), Math.sin(phi) * Math.cos(h)) - THREE.MathUtils.degToRad(this.loc.north || 0); // bearing in the game frame
-      dir.set(ce * Math.sin(b), Math.sin(el), -ce * Math.cos(b));
-    } else if (this.loc.north) dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this.loc.north)); // the world is turned: keep the sun in the true south
-    return { dir, el };
-  }
+  // rising air under the clouds (weatherK.js: x, z, radius, top, how strong)
+  get thermals() { return this.wx.thermals; }
+  // the kind of weather (WEATHER): how windy, how dark, how much cloud
+  get W() { return this.kind; }
+  set W(k) { this.kind = k; this.wx.set({ wind: k.wind, turb: k.turb, dark: k.dark, haze: k.haze ?? 1, cover: k.cover || 0, murk: k.fog, clouds: k.clouds || 0, rain: k.rain, snow: k.snow, storm: k.storm, clear: this.weatherId === 'clear', foggy: this.weatherId === 'fog' }); }
   setWeather(id) {
     this.weatherId = id; this.W = WEATHER[id] || WEATHER.clear;
     const a = this.rnd() * Math.PI * 2;
@@ -847,152 +692,21 @@ export class World {
     this.layoutClouds();
     this.applyLighting();
   }
-  applyLighting() {
-    if (!this.W || !this.sunDir) return;
-    const W = this.W, el = this.sunElev, dark = W.dark;
-    const day = smoothstep(-0.12, 0.25, el); // 0 night, 1 day
-    const golden = smoothstep(0.45, 0.02, el) * smoothstep(-0.15, 0.02, el);
-    this.night = day < 0.25;
-    this.lightsK = lightsDark(el, dark); // (buildings.js: the windows come on one by one through the dusk, all of them by nightfall)
-    this.deckNight = 1 - day; // (cabinLight: a flight deck's own lamps come up as the daylight goes)
-    this.scene.userData.nightK = clamp(1 - day + dark * 0.6, 0, 1); // running lights (navLights.js): full glow after dark or in murk
-    // the atmosphere decides the sky, the horizon haze and the colour of the sunlight
-    const atmoKey = `${this.sunDir.x.toFixed(4)},${this.sunDir.y.toFixed(4)},${this.sunDir.z.toFixed(4)},${W.haze ?? 1}`;
-    if (atmoKey !== this.atmoKey) { this.atmoKey = atmoKey; this.atmo.update(this.sunDir, W.haze ?? 1); } // (baked by the renderer and read back, src/skyK.js: only when it changes)
-    const trans = Atmosphere.sunTransmittance(this.sunDir, W.haze ?? 1);
-    const tm = Math.max(trans.r, trans.g, trans.b, 1e-4);
-    const sunCol = new THREE.Color(trans.r / tm, trans.g / tm, trans.b / tm).lerp(new THREE.Color(1, 0.97, 0.92).lerp(new THREE.Color(1, 0.62, 0.32), golden), 0.45);
-    this.sun.color.copy(sunCol);
-    const look = placeLook(this.loc.id), lt = look.light || {}; // (#566: a place's own sun / sky balance and haze, uniforms only)
-    this.sun.intensity = 3.2 * day * (1 - dark * 0.85) * (lt.sun ?? 1);
-    // the moon: how high, how full, and the light it gives (0 new or set, 1 a high full moon)
-    const mPh = this.moonPh, mUp = smoothstep(-0.02, 0.12, this.moonElev), moonK = mPh.bright * mUp * (1 - dark) * (1 - 0.75 * (W.cover || 0));
-    this.moonLight = moonK;
-    if (el < 0) { // night: moonlight (cool and dim, by phase), or just starlight
-      this.sun.color.set(0x9fb6e6); this.sun.intensity = (0.1 + 1.3 * moonK) * (1 - dark);
-    }
-    const lightDir = el >= 0 ? this.sunDir : mUp > 0 ? new THREE.Vector3(this.moonDir.x, Math.max(this.moonDir.y, 0.22), this.moonDir.z).normalize() : new THREE.Vector3(0.25, 1, 0.15).normalize();
-    this.lightDir = lightDir;
-    const grey = (k) => new THREE.Color(0x808890).multiplyScalar(k);
-    const skyC = new THREE.Color(0x9ec4ff).lerp(new THREE.Color(0xffb27a), golden * 0.5).lerp(new THREE.Color(0x0a1020), 1 - day).lerp(grey(0.3 + day * 0.7), dark * 0.85);
-    this.hemi.color.copy(skyC); this.hemi.groundColor.set(0x4a4436).multiplyScalar(0.3 + day * 0.7);
-    this.hemi.intensity = (0.25 + day * 0.9) * (1 + ((lt.sky ?? 1) - 1) * day) + (el < 0 ? 0.08 + 0.4 * moonK : 0);
-    this.groundWB(sunCol, day);
-    // fog / horizon: the sky's own horizon colour, greyed by cloud cover
-    const hz = this.atmo.horizon.clone(), zen = this.atmo.zenith.clone();
-    const hzMax = Math.max(hz.r, hz.g, hz.b);
-    if (hzMax > 0.95) hz.multiplyScalar(0.95 / hzMax); // the low sun's glow stays in the sky, not in the flat fog colour
-    const fogC = hz.clone().lerp(new THREE.Color(0x9aa1aa).multiplyScalar(0.25 + 0.75 * day), dark * 0.9);
-    if (this.loc.desert) fogC.lerp(new THREE.Color(0xe8c9a6).multiplyScalar(0.2 + 0.8 * day), 0.2 * day);
-    // a moonlit night: the faint blue of the moonlit sky (the dome adds the same), so far hills fade into it, not black
-    const moonSky = new THREE.Color(0.006, 0.011, 0.024).multiplyScalar(moonK * (1 - day) * 1.0);
-    fogC.add(moonSky.clone().multiplyScalar(1.3));
-    this.scene.fog.color.copy(fogC); this.fogBase = W.fog * (this.weatherId === 'clear' ? 1.0 : 1.5) * (this.q.res < 200 ? 1.3 : 1);
-    this.scene.fog.density = W.fog;
-    FOG.fogLin.value = this.fogBase;
-    FOG.fogBase.value = this.loc.fogBase ?? this.waterLevel;
-    FOG.fogFalloff.value = this.weatherId === 'fog' ? 1 / 220 : W.cover ? 1 / 1400 : 1 / 750;
-    const hz0 = look.haze; if (hz0 && this.weatherId !== 'fog') { FOG.fogLin.value *= hz0.k ?? 1; if (hz0.height) FOG.fogFalloff.value = 1 / hz0.height; if (hz0.base != null) FOG.fogBase.value = hz0.base; } // (placeLook haze)
-    FOG.fogSunDir.value.copy(this.sunDir);
-    FOG.fogSunColor.value.copy(sunCol).multiplyScalar((0.25 + golden * 0.9) * day * (1 - dark * 0.9));
-    // aerial perspective: how much the haze takes the sky's colour, and how much bluer it scatters
-    this.fogSkyMix = (1 - W.cover * 0.85) * (1 - smoothstep(0.2, 0.8, dark)) * (this.weatherId === 'fog' ? 0.4 : 1);
-    FOG.fogSkyMix.value = this.fogSkyMix;
-    const blue = (1 - dark) * day;
-    const hb = 1 + ((hz0?.blue ?? 1) - 1) * (this.weatherId === 'fog' ? 0 : 1); // (placeLook haze.blue: how much bluer the far haze scatters)
-    FOG.fogExt.value.set(1 - 0.28 * blue * hb, 1 - 0.06 * blue * hb, 1 + 0.32 * blue * hb);
-    if (this.waterU) {
-      const U = this.waterU;
-      U.sunDir.value.copy(lightDir); U.sunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3.2);
-      U.skyZen.value.copy(zen).multiplyScalar(1.3).lerp(skyC.clone().multiplyScalar(0.55 + 0.45 * day), 0.35 + dark * 0.6); U.skyHor.value.copy(fogC).lerp(new THREE.Color(1, 0.75, 0.5), golden * 0.3);
-      U.amb.value = 0.25 + 0.75 * day; U.rough.value = W.turb * 0.5;
-    }
-    this.shadowDark = dark; this.shadowUniforms();
-    this.fogColor = fogC.clone();
-    this.skyDarken = dark;
-    // sky dome: sun disc, stars, cirrus
-    const disc = Atmosphere.sunTransmittance(this.sunDir, W.haze ?? 1).multiplyScalar(60 * (1 - dark) * smoothstep(-0.03, 0.0, el));
-    const cirrus = this.q.cirrus === false || this.skyLite ? 0 : (W.cirrus ?? 0);
-    const sunLit = sunCol.clone().multiplyScalar(1.1 * smoothstep(-0.1, 0.05, el) * (1 - dark * 0.7) + 0.03);
-    const cirrusAmb = zen.clone().multiplyScalar(0.7).add(hz.clone().multiplyScalar(0.35));
-    {
-      const u = this.sky.u;
-      u.sunDir.value.copy(this.sunDir); u.sunDisc.value.copy(disc); u.cirrus.value = cirrus;
-      u.cirrusLit.value.copy(sunLit); u.cirrusAmb.value.copy(cirrusAmb);
-      u.stars.value = (1 - smoothstep(-0.25, 0.02, el)) * (1 - dark) * (1 - 0.45 * moonK); // a bright moon washes out the faint stars
-    }
-    // the moon's disc and glow (src/moon.js): lit from the sun's side by its phase, reddened low down like the sun
-    {
-      const md = this.moonDir, sd = this.sunDir, i = Math.PI - mPh.E; // phase angle
-      const perp = sd.clone().addScaledVector(md, -sd.dot(md)); if (perp.lengthSq() < 1e-6) perp.set(0, 1, 0).addScaledVector(md, -md.y);
-      MOON_U.moonDir.value.copy(md);
-      MOON_U.moonLit.value.copy(md).multiplyScalar(-Math.cos(i)).addScaledVector(perp.normalize(), Math.sin(i)).normalize();
-      const mt = Atmosphere.sunTransmittance(md, W.haze ?? 1), mtm = Math.max(mt.r, mt.g, mt.b, 1e-4);
-      const disc = (1 - dark * 0.95) * smoothstep(-0.03, 0.0, this.moonElev) * (0.6 + 1.6 * (1 - day)); // pale by day
-      MOON_U.moonCol.value.setRGB(mt.r / mtm, mt.g / mtm, mt.b / mtm).lerp(new THREE.Color(1, 0.97, 0.92), 0.5).multiplyScalar(disc * Math.min(1, mtm * 1.5));
-      MOON_U.moonGlow.value.copy(MOON_U.moonCol.value).multiplyScalar(0.05 * (1 - day) * mPh.frac * (0.6 + 0.4 * (W.haze ?? 1)));
-      MOON_U.moonSky.value.copy(moonSky);
-    }
-    this.sky.u.greyCol.value.copy(fogC); this.sky.u.grey.value = this.weatherId === 'fog' ? 0.6 : 0;
-    // overcast deck
-    const deckOp = W.cover;
-    for (const [d, k] of [[this.deck, 1], [this.deck2, 0.9]]) {
-      const u = d.u;
-      u.opacity.value = deckOp * k;
-      u.below.value.copy(fogC).lerp(new THREE.Color(0xb5bbc2).multiplyScalar(0.15 + day * 0.85), 0.5).multiplyScalar(0.72 * (1 - dark * 0.5));
-      u.lit.value.copy(sunLit); u.amb.value.copy(cirrusAmb).multiplyScalar(0.8); u.sunDir.value.copy(this.sunDir);
-      d.visible = deckOp > 0.01;
-    }
-    this.overcastColor = fogC.clone();
-    // cloud lighting
-    if (this.clouds) {
-      const cu = this.clouds.uniforms;
-      const moon = el < 0;
-      const lit = (moon ? new THREE.Color(0x8aa4d6).multiplyScalar((0.015 + 0.3 * moonK) * (1 - dark)) : sunCol.clone().multiplyScalar(1.15 * day * (1 - dark * 0.75)));
-      cu.sunDir.value.copy(lightDir); cu.sunCol.value.copy(lit);
-      const top = zen.clone().multiplyScalar(1.15).add(hz.clone().multiplyScalar(0.3)).lerp(grey(0.55 * (0.2 + 0.8 * day)), dark * 0.8);
-      top.add(moonSky.clone().multiplyScalar(8)); // under a bright moon the clouds glow grey against the deep blue, not black
-      cu.ambTop.value.copy(top);
-      cu.ambBottom.value.copy(this.hemi.groundColor).multiplyScalar(0.5).add(hz.clone().multiplyScalar(0.3)).lerp(grey(0.35 * (0.2 + 0.8 * day)), dark * 0.7).add(moonSky.clone().multiplyScalar(6));
-      cu.litColor.value.copy(lit).multiplyScalar(0.85).add(top); cu.shadeColor.value.copy(top).multiplyScalar(0.9);
-      if (!this.cloudLitDir || this.cloudLitDir.distanceTo(lightDir) > 0.001) { this.cloudLitDir = lightDir.clone(); this.clouds.light(lightDir); }
-    }
-    if (!this.lastBakeDir) { this.lastBakeDir = lightDir.clone(); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; /* (FB.later: the frame's share for World.later, frameBudget.js) */ L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
-    else if (this.lastBakeDir.distanceTo(lightDir) > 0.01) { this.lastBakeDir = lightDir.clone(); this.bakeShadows(); }
-    // night lights
-    if (this.lightsMat) this.lightsMat.opacity = this.night || dark > 0.55 ? 1 : 0;
-    if (this.rwyLightsMat) this.rwyLightsMat.opacity = this.rabbitMat.opacity = this.lightsMat.opacity;
+  layoutClouds() { this.wx.clouds(this.q.clouds >= 1 ? 3200 : 1800, this.loc.seed + this.weatherId.length * 13, this.q.clouds * (this.cloudDetail ?? 1)); }
+  // the light has changed (the hour, the weather, the sky's colours read back, a flash over)
+  applyLighting() { if (!this.W || this.moonAge == null) return; this.wx.light(); this.relit(); }
+  // what the page keeps that follows from it: how dark it is for the lamps, the hills' shadows
+  relit() {
+    const s = this.wx, f = (k) => s.heap[s.at(k, 1)], d = this.lightDir, on = f('lights'), lamps = f('lampsOn');
+    this.scene.userData.nightK = f('nightK'); this.scene.environmentIntensity = f('envK'); /* (the lamps and lit windows read the night from these: navLights.js, planeMaterials.js) */ this.shadowDark = this.W.dark; this.shadowUniforms();
+    if (!this.lastBakeDir) { this.lastBakeDir = new THREE.Vector3().copy(d); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; /* (FB.later: the frame's share for World.later, frameBudget.js) */ L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
+    else if (this.lastBakeDir.distanceTo(d) > 0.01) { this.lastBakeDir.copy(d); this.bakeShadows(); }
+    if (this.lightsMat) this.lightsMat.opacity = on;
+    if (this.rwyLightsMat) this.rwyLightsMat.opacity = this.rabbitMat.opacity = on;
+    if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lamps, this.W.dark > 0.6 ? 1 : 0); ROAD_U.rLamp.value = lamps;
     // (#474: a light switched off (opacity 0) isn't drawn at all: by day each of its Points was a draw of nothing)
     for (const m of [this.lightsMat, this.rwyLightsMat, this.rabbitMat, this.roadGroup?.userData.lampMat]) if (m) m.visible = m.opacity > 0;
-    const lampsOn = smoothstep(0.3, 0.55, this.lightsK); // (street lamps: on their photocells, in the last of the dusk)
-    if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lampsOn, dark > 0.6 ? 1 : 0);
-    ROAD_U.rLamp.value = lampsOn;
-    if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * smoothstep(0, 0.12, this.lightsK);
-    this.space?.onLighting();
-    this.envDirty = true;
-  }
-  // The aerial photos are white-balanced for daylight: a sunlit field in them is its true colour. The game lights them
-  // with its sun and a blue sky fill (the hemisphere light, and Low's sky stand-in uLeanK.w or the reflection environment),
-  // which on flat sunlit ground was as strong as the sun: blue 1.8x red, the Grand Canyon's red rock grey and
-  // Lauterbrunnen's meadows teal at Low (#565). satWB divides that light's colour back out of the photo (shaders.js
-  // realGround), so flat sunlit ground shows the photo's colour and slopes facing away still go cool. By day only.
-  groundWB(sunCol, day) {
-    const u = this.detailU?.satWB; if (!u) return;
-    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    const L = sunCol.clone().multiplyScalar(this.sun.intensity * Math.max(this.sunDir.y, 0));
-    const sky = this.hemi.color.clone().multiplyScalar(this.hemi.intensity);
-    if (this.leanLook) L.add(sky.clone().multiplyScalar(1 + LEAN_U.uLeanK.value.w)); // (Lambert: the hemisphere light plus the lean ground's sky ambient)
-    else L.add(sky).add(this.atmo.zenith.clone().multiplyScalar(0.6).add(this.atmo.horizon.clone().multiplyScalar(0.4)).multiplyScalar(3 * Math.PI * (0.25 + 0.75 * day))); // (the reflection environment's sky: x3 measured against the photo at Medium, #565)
-    const g = placeLook(this.loc.id).grade || {}, gain = 1 + ((g.gain ?? 1) - 1) * day;
-    const t = g.tint || [1, 1, 1], y = lum(L), f = (v, i) => gain * (1 + (t[i] - 1) * day) * clamp(1 + (y / Math.max(v, 1e-4) - 1) * day, 0.5, 2);
-    u.value.set(f(L.r, 0), f(L.g, 1), f(L.b, 2), 1 + ((g.sat ?? 1) - 1) * day);
-    this.detailU.rockSun?.value.set(this.sunDir.x, this.sunDir.y, this.sunDir.z, day); // (shaders.js rockBands: walls in shade)
-  }
-  // the light a shiny surface reflects: the sky's horizon, its zenith and the ground (shaders.js FOG.envLite*, the core's envLite slots)
-  updateEnv() {
-    if (!this.envDirty) return; this.envDirty = false;
-    /* (the scene's too: the lamps and lit windows read the night from it, navLights.js, planeMaterials.js) */
-    this.scene.environmentIntensity = FOG.envLiteK.value = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev); FOG.envLiteHz.value.copy(this.atmo.horizon); FOG.envLiteZen.value.copy(this.atmo.zenith); FOG.envLiteGnd.value.copy(this.hemi.groundColor).multiplyScalar(0.6);
+    if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * f('windows');
   }
 
   // ---------------- runway & airport ----------------
@@ -1147,104 +861,25 @@ export class World {
     this.layout?.wallBoxes(x, z, r, out); /* (the baked layout's retaining walls, layout/walls.js) */
     return out;
   }
-  // ---------------- clouds ----------------
-  buildClouds() {
-    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800);
-  }
-  layoutClouds() {
-    if (!this.clouds) return;
-    const W = this.W, r = mulberry32(this.loc.seed + this.weatherId.length * 13);
-    const base = this.loc.cloudBase * (W.cover ? 0.75 : 1);
-    this.clouds.layout(this.loc.seed + this.weatherId.length * 13, W, base, this.q.clouds * (this.cloudDetail ?? 1));
-    this.cloudList = this.clouds.list;
-    // thermals under the fair-weather cumulus
-    this.thermals = [];
-    if (!W.cover) for (const c of this.cloudList) if (r() < 0.7) this.thermals.push({ x: c.x, z: c.z, r: c.r * 0.66, top: c.base, strength: 2 + r() * 2.5, cloud: c });
-    this.cloudLitDir = null;
-    if (this.lightDir) { this.cloudLitDir = this.lightDir.clone(); this.clouds.light(this.lightDir); }
-  }
-  // Auto quality (perf level 0..3): at level 2+ thin the clouds out and drop the cirrus layer.
-  // Rebuilds the cloud layout, but the governor only changes level every few seconds at most.
+  // Auto quality (perf level 0..3): at level 2+ thin the clouds out. Rebuilds the cloud layout, but the governor only changes level every few seconds at most.
   setPerfLevel(level) {
-    this.tiles?.far.setPerfLevel(level);
-    const k = level >= 2 ? 0.6 : 1, lite = level >= 2;
-    if (lite !== !!this.skyLite) { this.skyLite = lite; this.applyLighting(); }
-    if ((this.cloudDetail ?? 1) === k) return;
-    this.cloudDetail = k; this.layoutClouds(); if (this.cloudAnchor) this.wrapClouds(this.cloudAnchor);
+    this.tiles?.far.setPerfLevel(level); const k = level >= 2 ? 0.6 : 1; if ((this.cloudDetail ?? 1) === k) return;
+    this.cloudDetail = k; this.layoutClouds(); this.wx.wrap();
   }
   // How visible is the sun from the camera? (terrain, clouds and overcast block it)
   sunVisibility(cam) {
-    const d = this.sunDir; if (!d || d.y < -0.02) return 0;
-    if (this.W.cover && cam.position.y < this.deck2.y + 50) return 0;
-    const p = cam.position.clone(); let vis = 1;
-    for (let i = 1; i <= 36; i++) {
-      const t = i * i * 9; p.copy(cam.position).addScaledVector(d, t);
-      if (Math.abs(p.x) < this.half && Math.abs(p.z) < this.half && this.sampleGrid(p.x, p.z) > p.y) return 0;
-      if (i % 3 === 0) vis = Math.min(vis, 1 - this.inCloud(p) * 3);
-      if (vis <= 0) return 0;
-    }
-    return vis * smoothstep(-0.02, 0.08, d.y);
-  }
-  // clouds live in a 26 km square that wraps around the camera, so the sky never runs out
-  wrapClouds(cp) {
-    this.clouds.wrap(cp);
-    for (const t of this.thermals || []) { t.x = t.cloud.x; t.z = t.cloud.z; }
-  }
-  inCloud(p) {
-    let best = this.clouds ? this.clouds.inCloud(p) : 0;
-    if (this.W.cover) { const dy = Math.abs(p.y - (this.deck.y + 120)); if (dy < 180) best = Math.max(best, 1 - dy / 180); }
-    return best;
-  }
-
-  // ---------------- precipitation ----------------
-  buildPrecip() {
-    /* (the drops are kept and moved in C++, kern/skies.h Drops. Here: whether they show, how far they have moved since the last frame drawn (steps World.updates, dt s in all: a
-       flake sways too), a line's far end from its near one, how many) */
-    const drops = (o) => ({ visible: false, steps: 0, dt: 0, move: new THREE.Vector3(), tail: new THREE.Vector3(), count: DROPS, ...o });
-    this.rain = drops({ color: new THREE.Color(0xaab4c0), opacity: 0.35 });
-    this.snow = drops({ color: new THREE.Color(0xffffff), opacity: 1, size: 0.25, map: glowTexture() });
-    this.flash = 0; this.nextBolt = 5;
-  }
-  updatePrecip(dt, cam, camVel) {
-    const W = this.W;
-    const below = cam.position.y < this.loc.cloudBase + 200;
-    this.rain.visible = W.rain > 0 && below; this.snow.visible = W.snow > 0 && below;
-    const wind = this.windBase, R = this.rain, S = this.snow;
-    if (R.visible) {
-      _fall.set(wind.x, -14, wind.z).sub(camVel); R.move.addScaledVector(_fall, dt); R.tail.copy(_fall).multiplyScalar(0.025 * 1.5); R.steps++; R.dt += dt;
-      R.count = Math.floor(DROPS * Math.min(1, W.rain * 0.7)); R.color.copy(this.fogColor).multiplyScalar(1.15);
-    }
-    if (S.visible) { S.move.addScaledVector(_fall.set(wind.x, -1.5, wind.z).sub(camVel), dt); S.steps++; S.dt += dt; }
+    const d = this.sunDir, p = cam.position; if (!d || d.y < -0.02) return 0; if (this.W.cover && p.y < this.loc.cloudBase + 500) return 0; /* (under the upper deck) */
+    const v = this.wx.sun(p); return v > 0 && WorldK.of(this).E.sunOver(p.x, p.y, p.z, d.x, d.y, d.z, this.half) ? v * smoothstep(-0.02, 0.08, d.y) : 0;
   }
 
   // ---------------- wind ----------------
-  windAt(p) {
-    const w = this.windBase.clone().add(this.gust);
-    // stronger aloft
-    const agl = p.y - this.loc.rwyH;
-    w.multiplyScalar(0.6 + Math.min(1, Math.max(0, agl) / 600) * 0.6);
-    // ridge lift
-    const h = this.sampleGrid(p.x, p.z), hx = this.sampleGrid(p.x + 40, p.z), hz = this.sampleGrid(p.x, p.z + 40);
-    const ag = p.y - h;
-    if (ag < 700 && ag > 0) w.y += ((hx - h) / 40 * -this.windBase.x + (hz - h) / 40 * -this.windBase.z) * -1 * (1 - ag / 700) * 1.2;
-    // thermals
-    for (const t of this.thermals) {
-      const d = Math.hypot(p.x - t.x, p.z - t.z);
-      if (d < t.r * 1.5 && p.y < t.top) w.y += t.strength * Math.max(0, 1 - (d / t.r) ** 2) - (d > t.r ? 0.6 : 0);
-    }
-    return w;
-  }
+  // (kern/flight.h windAt: what flies in the World's own module asks there)
+  windAt(p) { const o = windIn(this, p); return new THREE.Vector3(o[0], o[1], o[2]); }
 
   update(dt, camera, camVel, events) {
     this.t += dt; this.cam = camera; // (the city's build order follows where it looks: realCity.js tallRank)
     this.layout?.update(camera);
     this.crowd?.update(camera);
-    // gusts / turbulence
-    const W = this.W;
-    if (Math.random() < dt * 1.5) this.gustT.set((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2).multiplyScalar(W.turb * 4);
-    this.gust.lerp(this.gustT, Math.min(1, dt * 2));
-    // water anim
-    FOG.uTime.value = this.t;
     // endless world: stream terrain tiles (and the far terrain), keep the sea and clouds centred on the camera
     const cp = camera.position;
     this.real?.stream.update(cp);
@@ -1260,44 +895,18 @@ export class World {
       const B = [1e9, 1e9, -1e9, -1e9, 1e9, -1e9]; for (const [, t] of near) { const r = t[6] + 0.01; B[0] = Math.min(B[0], t[0] - r, t[3] - r); B[1] = Math.min(B[1], t[2] - r, t[5] - r); B[2] = Math.max(B[2], t[0] + r, t[3] + r); B[3] = Math.max(B[3], t[2] + r, t[5] + r); B[4] = Math.min(B[4], t[1] - 0.61, t[4] - 0.61); B[5] = Math.max(B[5], t[1] + 5.91, t[4] + 5.91); }
       TUBES.tubeBox.value.set(B[0], B[1], B[2], B[3]); TUBES.tubeY.value.set(B[4], B[5]); // (their box: the ground's pixels outside it skip the loop)
     } // (lazy road tiles: a few ms a frame, nearest first)
-    this.updatePatch(cp); this.updateDetail(cp);
-    if (this.layout && this.patchAt) { const st = this.hStep, x0 = -this.half + this.patchAt[0] * st, z0 = -this.half + this.patchAt[1] * st, e = this.patchP * st; this.layout.coverRect(this.patch, x0, z0, x0 + e, z0 + e); } /* (wholly in drawn layout chunks: not drawn) */
-    if (this.layout && this.detailAt) { const DS = this.detailS, x0 = this.detailAt[0] * DS, z0 = this.detailAt[1] * DS, e = this.detailD * DS; this.layout.coverRect(this.detail, x0, z0, x0 + e, z0 + e); }
-    const snap = (v, g) => Math.round(v / g) * g;
-    this.water.x = snap(cp.x, 2000); this.water.z = snap(cp.z, 2000);
-    if (!this.cloudAnchor || Math.hypot(cp.x - this.cloudAnchor.x, cp.z - this.cloudAnchor.z) > 3000) { this.cloudAnchor = cp.clone(); this.wrapClouds(cp); }
-    for (const d of [this.deck, this.deck2]) { d.x = camera.position.x - (camera.position.x % 4000); d.z = camera.position.z - (camera.position.z % 4000); }
-    // cloud layers drift with the wind
-    const drift = this.windBase;
-    for (const d of [this.deck, this.deck2]) d.u.off.value.addScaledVector(new THREE.Vector2(drift.x, drift.z), -dt / 9000);
-    this.sky.u.cirrusOff.value.addScaledVector(new THREE.Vector2(drift.x, drift.z), -dt * 0.000012);
-    this.sky.u.uTime.value = this.t;
-    // in-cloud whiteout
-    const ic = this.inCloud(camera.position);
-    FOG.fogLin.value = this.fogBase + ic * 0.03;
-    if (ic > 0) this.scene.fog.color.copy(this.fogColor).lerp(new THREE.Color(0xd8dde3).multiplyScalar(0.3 + 0.7 * smoothstep(-0.1, 0.25, this.sunElev)), ic);
-    else this.scene.fog.color.copy(this.fogColor);
-    // above deck: clear fog
-    const aboveDeck = W.cover && camera.position.y > this.deck2.y + 50;
-    if (aboveDeck) FOG.fogLin.value = 0.00003;
-    FOG.fogSkyMix.value = aboveDeck ? 1 : this.fogSkyMix * (1 - ic);
-    this.deck.order = this.deck2.order = aboveDeck ? 3 : 1; // over the low scud when seen from above
-    this.sky.visible = !W.cover || aboveDeck;
-    this.renderer.setClearColor(this.scene.fog.color);
+    const near = this.near; near.update(cp);
+    if (this.layout) { this.layout.coverRect(near.patch, ...near.patch.box); this.layout.coverRect(near.detail, ...near.detail.box); } /* (wholly in drawn layout chunks: not drawn) */
     this.highHide(camera);
-    this.updatePrecip(dt, camera, camVel);
-    // lightning
-    if (W.storm) {
-      this.nextBolt -= dt;
-      if (this.nextBolt < 0) { this.nextBolt = 4 + Math.random() * 10; this.flash = 1; events.push({ type: 'thunder', delay: 0.5 + Math.random() * 4, power: Math.random() }); }
-    }
-    if (this.flash > 0) { this.flash -= dt * 4; this.hemi.intensity += Math.max(0, this.flash) * 3; }
-    else if (this.flash > -1) { this.flash = -2; this.applyLighting(); }
+    // the wind, the clouds, the haze, the drops, the lightning, the view from high up
+    if (this.space.active) this.wx.set({ earth: earthIn() }); // (its pictures are asked for once you're high enough to see it round)
+    const told = this.wx.frame(dt, this.t, cp, camVel);
+    if (told & BOLT) events.push({ type: 'thunder', delay: this.wx.heap[AT.bolt ??= this.wx.at('boltIn', 1)], power: this.wx.heap[AT.power ??= this.wx.at('boltPower', 1)] });
+    if (told & RELIT) this.relit();
+    this.renderer.setClearColor(this.scene.fog.color);
     // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)
-    this.space.update(camera, dt);
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
     this.helipads?.update(dt, this);
-    this.updateEnv();
   }
 
   // false while textures the first frames need are still loading (the photo ground detail; the rock impostors are
@@ -1327,11 +936,11 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
-    this.waterU?.fineTex.value.dispose(); this.clouds?.let(); this.thermals = [];
+    this.waterU?.fineTex.value.dispose(); 
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
-    this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0;
+    this.scene.fog = null; this.wx.let();
   }
 }

@@ -19,11 +19,12 @@ Patterns that worked:
   `LEAN_U`, `Layout.U`: the draw side reads them each frame and sends a parameter only when its value changed
   (`LandK.feed`, `kern/land.h dress`). Both modes then see the same values with no copy to keep in step. `gfx/test/materials/bind.js` has the
   uniform-to-parameter names per family.
-- **Build-side state the game mutates in place** (World's core chunks, patch and detail: `updatePatch` rewrites their
-  arrays; the layout's `trimCore` rewrites a chunk's index and draw range; `cover` sets `layers.mask = 0`): keep the
-  World's own `BufferGeometry` as the data, upload an attribute again when its `version` moved (`needsUpdate`), mirror
-  `drawRange` with `DRAW_RANGE` and `visible` / `layers.mask` with `VISIBILITY`. These objects are World-owned and few;
-  never walk a scene graph for this.
+- **Build-side state the game changes in place** (World's core chunks: the layout's `trimCore` rewrites a chunk's index and draw range; `cover`
+  sets `layers.mask = 0`): keep the World's own `BufferGeometry` as the data, upload an attribute again when its `version` moved (`needsUpdate`),
+  mirror `drawRange` and `visible` / `layers.mask`. These objects are World-owned and few; never walk a scene graph for this.
+- **The ground round the camera** (`world.patch`, `world.detail`) is worked out in C++ (`kern/closeup.h`, `src/closeUpK.js`) and uploaded from where
+  it lies, when its square has moved and it is shown. Anything finer that draws all of a square's ground is asked for in one place: `CloseUp::detail`,
+  the line marked "what else draws this ground".
 - **Streamed things in New mode make no three objects** (`tiles.js`, `farfield.js` check `CLASSIC` from `mode.js`): the
   build side leaves its arrays on its record (`tile.draw`, `far.draw`), the draw side uploads them and sets the field to
   null, so nothing keeps a CPU copy for drawing. Subscribe to the build side's own notes (`TerrainTiles.onTile`) and

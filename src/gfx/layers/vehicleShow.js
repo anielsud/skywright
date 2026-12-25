@@ -10,7 +10,7 @@ import { SAMPLER } from '../gfx.js';
 import { Pen } from '../pen.js';
 import { MATS } from '../matNames.js';
 import { rendererStub } from '../canvasSize.js';
-import { put, attr } from '../../worksK.js';
+import { put, attr, dropWorks, holdWorks } from '../../worksK.js';
 import { shop } from '../../built.js';
 import { CABIN } from '../../cabinLight.js';
 import { LIVERIES, compile } from '../../liveries.js';
@@ -72,7 +72,7 @@ const wide = (a, w, T = Float32Array) => { if (!a) return null; if (a.array inst
 export class Show {
   // M: the layer's materials ({ name: id }, loaded); pics: its Pictures; built: a vehicle, or null: only `loose`, the page's own meshes; room: FLIGHT...; key: a spot light laid into its paint (12 numbers, layers/hangar.js); lamps: navLights.js's points; fine: its cabins have their finish
   constructor(ctx, M, pics, { built = null, loose = [], room = FLIGHT, key = null, lamps = null, fine = false, root = null }) {
-    this.ctx = ctx; this.pics = pics; this.built = built; const S = (this.shop = built ? built.shop : shop()), E = (this.E = S.E); this.V = built ? built.V : (this.bare = S.vehicle()); this.heat = built?.heat || null; this.wears = new Map(); this.late = new Map(); this.ms = 0; this.uploads = 0; this.rows = []; this.root = root; this.hung = new Set(); this.scheme = null;
+    this.ctx = ctx; this.pics = pics; this.built = built; const S = (this.shop = built ? built.shop : shop()), E = (this.E = S.E); this.V = built ? built.V : (this.bare = S.vehicle()); holdWorks(E); this.heat = built?.heat || null; this.wears = new Map(); this.late = new Map(); this.ms = 0; this.uploads = 0; this.rows = []; this.root = root; this.hung = new Set(); this.scheme = null;
     this.p = E.showNew(this.V, room, this.heat && room === FLIGHT ? 1 : 0, fine ? 1 : 0) >>> 0; this.z = [E.showSize(0), E.showSize(1)]; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(M); if (key) { E.areset(); E.showKey(this.p, put(E, Float64Array.from(key))); }
     this.rows = (built?.solos || []).map((q) => (q.what === SOLO.HUD ? null : q)); for (const o of loose) this.hang(o); this.lamps = null; if (lamps?.geometry.attributes.position.count) this.lit(lamps);
     const id = built?.design.livery; if (id && LIVERIES[id]) { const L = (this.scheme = compile(id)), art = there(L.art); E.areset(); E.showScheme(this.p, this.wear(L.data), art ? this.wear(L.art) : 0, art ? samplerOf(L.art) : 0, art && flipped(L.art) ? 1 : 0, L.n, put(E, L.data.image.data)); this.bareArt = !art; }
@@ -109,7 +109,7 @@ export class Show {
   }
   get counts() { const E = this.E; E.areset(); const p = E.showCounts(this.p) >>> 0, [tris, lean, whole, verts, things, left, rows] = new Int32Array(E.memory.buffer, p, 7); return { tris, lean, whole, verts, things, left, rows }; }
   // done with: all of it out of the renderer (keep: the layer's being let go, its pen is dropped for it)
-  end(keep = false) { if (!this.p) return; if (!keep) { this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; } for (const [t] of this.wears) this.pics.leave(t); this.wears.clear(); this.E.showFree(this.p); this.p = 0; if (this.bare) this.shop.end(this.bare); }
+  end(keep = false) { if (!this.p) return; if (!keep) { this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; } for (const [t] of this.wears) this.pics.leave(t); this.wears.clear(); this.E.showFree(this.p); this.p = 0; if (this.bare) this.shop.end(this.bare); dropWorks(this.E); }
 }
 
 // ---------------- the one a layer has now ----------------

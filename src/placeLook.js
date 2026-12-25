@@ -70,10 +70,10 @@ const LOOKS = {
     grade: { sat: 0.92, tint: [1.5, 1.05, 0.72] }, // (#566 look pass: the sunlit meadows yellow-green, as the photos; was 1.12 / 1 / 0.94, red came out 62 on the floor where the photos show ~150)
     // #566 look pass, against the valley's photos (deep blue-grey shade on the walls beside bright yellow-green sunlit
     // meadows; distant ridges blue-grey and paler, the snow crisp): light: the sun's and the sky fill's strength (by day);
-    // haze: { k: the haze's density x, height: its scale height m (the default 750 m left the ridges at 2-3 km clear),
+    // haze: { height: its scale height m (the default 750 m left the ridges at 2-3 km clear),
     // base: its reference altitude m, blue: how much bluer than the default it scatters }. Uniforms only, every tier.
     light: { sun: 1.1, sky: 0.8 },
-    haze: { k: 1.5, height: 1500, base: 600, blue: 1.4 },
+    haze: { height: 1500, base: 600, blue: 1.4 },
     // traced from photos of the walls (Wikimedia Commons: 'Stechelberg in Lauterbrunnen Valley ... Lauterbrunnen Wall',
     // 'DJI_0267-Lauterbrunnen Valley'): the Malm (Quinten) limestone cliffs pale grey-cream in sun (~210,210,200), blue-grey
     // in shade, with dark water streaks down them and rust stains, grassy and wooded ledges; above them the darker shales

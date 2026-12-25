@@ -69,8 +69,8 @@ export class Shop {
   }
   // its glass screens, one a panel that has any (liveGlass.js)
   glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints.pics)).filter(Boolean); }
-  // its needles, a frame on: S as liveDisplays.js signals() has them
-  live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, put(E, numbersOf(S)), dt); }
+  // its needles, a frame on: S: liveDisplays.js Signals, or numbers named as REST's
+  live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, S.lies?.(E) || put(E, numbersOf(S)), dt); }
   // what it's drawn from (kern/build/drawn.h), made: err: how far its outside may move to save triangles; fittings: small ones as plain colours
   // lump: one that's scenery, all of it in one place (2: what spins on a prop apart)
   draw(V, { err = 0, fittings = true, lump = 0 } = {}) { const E = this.E; E.areset(); E.vehicleDrawn(V, err, fittings ? 1 : 0, lump); }

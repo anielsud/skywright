@@ -2,7 +2,6 @@
 // Here, and not with whatever draws with them too, so that partModels.js has them all before it is asked for a part.
 import * as THREE from 'three';
 import { PM } from './planeMaterials.js';
-import { FOG } from './shaders.js';
 import { named } from './named.js';
 import { copyLook, setLook } from './matLook.js';
 
@@ -15,7 +14,7 @@ export const heliShellM = named('car.heliShell', () => kind('gel', new THREE.Mes
 export const gel = named('boat.gel', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.08 }));
 // Procedural surface relief from the object-space position (no UVs needed), drawn by vehicle_low.mat's kinds 4-6
 function relief(m, key, boatK) {
-  setLook(m, 'relief-' + key, [FOG], { relief: true, boatK });
+  setLook(m, 'relief-' + key, [], { relief: true, boatK });
   return m;
 }
 export const nonSkid = named('boat.nonSkid', (c) => relief(new THREE.MeshStandardMaterial({ color: c, metalness: 0, roughness: 0.82 }), 'deck', 4));

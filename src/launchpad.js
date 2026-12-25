@@ -10,7 +10,7 @@
 // deck ring as a floor at the deck's height for anything at or above it (so a rocket rests on the ring by its fins
 // while its nozzles hang in the hole; nothing of the stand reaches above the deck), the flame trench floor below the
 // hole, and the slab and its ramp. The tower, masts, tanks and buildings are solid obstacles through hit() (World.treeHit,
-// like town buildings). Everything is merged: the slab, buildings and tanks are one draw call on the airport's building
+// like town buildings); that, the arm's swing and the launch's steam are kern/missions.h Launch. Everything is merged: the slab, buildings and tanks are one draw call on the airport's building
 // material, the stand is a handful of meshes on cached paint materials, and the lamps join the world's night lights.
 import * as THREE from 'three';
 import { Place } from './place.js';
@@ -21,13 +21,17 @@ import { uprightStage } from './hangar.js';
 import { Built } from './built.js';
 import { analyze } from './design.js';
 import { inFence } from './airportGround.js';
+import { WorldK } from './worldK.js';
+import { KeptK } from './keptK.js';
+import { putIn } from './kernMod.js';
 
 export const HALF = 17; // the slab: 34 m square
 const RAISE = 1.2; // slab top above the ground
 const RAMP = 11, RAMP_W = 8; // access ramp on the -z side
 const SPILL = 14; // concrete spillway beyond the trench exit (+z side)
-export const PAD = { HALF, RAMP, RAMP_W }; // (the slab and ramp as something to stand on: worldK.js, kern/world.h padAt)
-const R_SITE = 56; // the whole complex fits in this radius
+const PAD = { HALF, RAMP, RAMP_W }; // (the slab and ramp as something to stand on: worldK.js, kern/world.h padAt)
+const R_SITE = 56; // the whole complex fits in this radius (kern/missions.h SITE)
+const PUFF = 15; // (numbers a puff of steam: Launch::Puff)
 const UP = new THREE.Vector3(0, 1, 0);
 // the stock Rocket's standFit (hangar.js), as measured from the built one: tools/test/vehiclek.js says what to write here when it changes
 export const STOCK_FIT = { c: { x: 2.220446049250313e-16, z: 8.881784197001252e-16 }, Rf: 3.1879999399185177, yRest: -5.029999984524137, y0: -5.029999984524137, y1: 7.199999809265137, reach: 4.079059915313288 };
@@ -81,7 +85,7 @@ export function findPadSite(world) {
 
 export class LaunchPad {
   constructor(world) {
-    this.world = world;
+    this.world = world; this.dims = PAD;
     const s = findPadSite(world);
     this.x = s.x; this.z = s.z;
     // the trench (local +z) points away from the airfield
@@ -90,9 +94,10 @@ export class LaunchPad {
     let lo = Infinity, hi = -Infinity;
     for (let i = -HALF; i <= HALF; i += HALF / 4) for (let j = -HALF; j <= HALF + SPILL; j += HALF / 4) { const p = this.toWorld(i, j), h = world.heightAt(p.x, p.z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
     this.lo = lo; this.g0 = hi; this.top = hi + RAISE; this.floorY = hi + 0.05;
-    this.solids = []; this.stand = null; this.info = null; this.armT = 0;
+    this.solids = []; this.stand = null; this.info = null;
     this.group = new Place('pad'); world.group.add(this.group);
     this.buildStatic();
+    const K = WorldK.of(world), E = K.E; this.S = new KeptK(K, E.lpSize()); E.areset(); E.lpNew(this.S.p, putIn(E, Float64Array.of(this.x, this.z, this.cs, this.sn, this.yaw, HALF, this.top, this.floorY, ...this.solids.flatMap((s) => [s.lx, s.lz, s.r, s.y0, s.y1])), E.aalloc), this.solids.length, (Math.random() * 4294967296) >>> 0);
   }
   toWorld(lx, lz, out = new THREE.Vector3()) { return out.set(this.x + lx * this.cs + lz * this.sn, 0, this.z - lx * this.sn + lz * this.cs); }
   toLocal(x, z) { const dx = x - this.x, dz = z - this.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
@@ -132,7 +137,7 @@ export class LaunchPad {
   // design: the vehicle about to fly if it is a vertical launcher, else the stock rocket (so the pad is never bare; fit: its
   // measurements, STOCK_FIT, so a whole rocket isn't built to be measured)
   setStand(design, fit = null) {
-    if (this.stand) { this.group.remove(this.stand, this.slab); this.stand.traverse((o) => o.geometry?.dispose()); this.slab.geometry.dispose(); this.stand = this.slab = this.info = this.tower = null; }
+    if (this.stand) { this.group.remove(this.stand, this.slab); this.stand.traverse((o) => o.geometry?.dispose()); this.slab.geometry.dispose(); this.stand = this.slab = this.info = this.tower = null; this.stands(); }
     const st = design && analyze(design);
     if (!st?.vertical) return null;
     const v = new THREE.Group(), built = fit ? null : new Built(design, { full: false, crew: false, lit: false }); if (built) v.add(built.root);
@@ -148,12 +153,14 @@ export class LaunchPad {
     const s = up.stand; s.rotation.y = this.yaw;
     const o = this.toWorld(0, 0), off = new THREE.Vector3(I.c.x, 0, I.c.y).applyAxisAngle(UP, this.yaw);
     s.position.set(o.x - off.x, this.top, o.z - off.z); s.updateMatrixWorld(true);
-    this.stand = s; this.arm = s.userData.arm; this.armT = 0; this.group.addMoving(s);
+    this.stand = s; this.arm = s.userData.arm; this.group.addMoving(s);
     // tower, in pad coordinates
-    this.tower = { lx: I.tower.x - I.c.x, lz: I.tower.z - I.c.y, hw: I.tower.w / 2 + 0.15, top: this.top + I.tower.top };
+    this.tower = { lx: I.tower.x - I.c.x, lz: I.tower.z - I.c.y, hw: I.tower.w / 2 + 0.15, top: this.top + I.tower.top }; this.stands();
     this.slab = this.buildSlab(); this.group.add(this.slab);
     return up;
   }
+  // told of the stand's tower, or that there's none (its arm across again)
+  stands() { const T = this.tower, { E, p } = this.S.in(this.world); E.lpStand(p, T ? 1 : 0, T?.lx || 0, T?.lz || 0, T?.hw || 0, T?.top || 0); }
   buildSlab() {
     const A = new Builder(), w = this.w, y0 = this.lo - 0.6 - this.top, F = this.floorY - this.top, conc = 0xc4c0b8, dark = 0x4a4642;
     const o = this.toWorld(0, 0); A.setFrame(o.x, this.top, o.z, this.yaw);
@@ -196,34 +203,20 @@ export class LaunchPad {
   // pad-local distance of a world point from the vehicle axis (the trench head)
   axisDist(x, z) { const [lx, lz] = this.toLocal(x, z); return Math.hypot(lx, lz); }
 
+  // ---------- in a flight ----------
+  // (its numbers there: how the arm's turned, how far its swing is, how many puffs of steam, then theirs)
+  get N() { return this.S.in(this.world).view(3 + 12 * PUFF); }
   // the swing arm has swung far enough back for the vehicle to rise past it (the hold-down clamps wait for this)
   get armClear() { return !this.stand || this.armT > 0.8; }
-
-  // ---------- collision ----------
+  get armT() { return this.N[1]; }
   // a solid obstacle (tower, mast, tank, building) at p, as World.treeHit returns them: [x, y0, z, height, radius]
   hit(p) {
-    const dx = p.x - this.x, dz = p.z - this.z; if (dx * dx + dz * dz > (R_SITE + 8) ** 2) return null;
-    const [lx, lz] = this.toLocal(p.x, p.z);
-    const T = this.tower;
-    if (T && Math.abs(lx - T.lx) < T.hw && Math.abs(lz - T.lz) < T.hw && p.y > this.top - 1 && p.y < T.top) return this.rec(T.lx, T.lz, this.top, T.top, T.hw);
-    for (const s of this.solids) if ((lx - s.lx) ** 2 + (lz - s.lz) ** 2 < s.r * s.r && p.y > s.y0 && p.y < s.y1) return this.rec(s.lx, s.lz, s.y0, s.y1, s.r);
-    return null;
+    const { E, p: L } = this.S.in(this.world); if (!E.lpHit(L, p.x, p.y, p.z)) return null; const t = [...new Float64Array(E.memory.buffer, E.answer() >>> 0, 5)]; t.solid = true; return t;
   }
-  rec(lx, lz, y0, y1, r) { const w = this.toWorld(lx, lz), t = [w.x, y0, w.z, y1 - y0, r]; t.solid = true; return t; }
-
-  // ---------- launch ----------
   // lit: the engine start has begun (the swing arm swings back to the tower). go: 0..1 thrust; steam and smoke billow
   // out of the trench while the plume still reaches the pad (h: the vehicle's height above the deck).
   update(dt, go, h, effects, lit = go > 0) {
-    if (!this.stand) return;
-    if (lit || this.armT > 0) { this.armT = Math.min(1, this.armT + dt / 1.6); const e = this.armT * this.armT * (3 - 2 * this.armT); this.arm.rotation.y = -1.75 * e; }
-    const k = go * Math.max(0, 1 - h / 70); if (k <= 0.02 || !effects) return;
-    const exit = this.toWorld(0, HALF), n = Math.round(k * 5 + Math.random()); exit.y = this.floorY + 1;
-    for (let i = 0; i < n; i++) { // out of the trench mouth, rolling along the spillway and up
-      const sp = 10 + 22 * k * Math.random(), a = this.yaw + (Math.random() - 0.5) * 1.1, g = 0.86 + Math.random() * 0.12;
-      effects.puff(exit, { x: Math.sin(a) * sp, y: 2 + Math.random() * 6, z: Math.cos(a) * sp }, { color: [g, g, g], s0: 4, s1: 20 + 18 * k, life: 5 + Math.random() * 4, a: 0.8, drag: 0.45, grav: -0.8 });
-    }
-    // and out across the deck around the stand (exhaust splashing off it)
-    for (let i = Math.round(k * 2 + Math.random() * 0.5); i > 0; i--) { const c = this.toWorld(0, 0), a = Math.random() * Math.PI * 2, sp = 8 + 12 * k; c.y = this.top + 1; effects.puff(c, { x: Math.cos(a) * sp, y: 1 + Math.random() * 3, z: Math.sin(a) * sp }, { color: [0.82, 0.81, 0.79], s0: 3, s1: 14, life: 4, a: 0.6, drag: 0.6, grav: -0.5 }); }
+    if (!this.stand) return; const { E, p } = this.S.in(this.world); E.lpFrame(p, dt, go, h, lit ? 1 : 0); const N = this.N; this.arm.rotation.y = N[0]; if (!N[2] || !effects) return;
+    const Q = N.slice(3, 3 + N[2] * PUFF); /* (the effects may make the memory grow) */ for (let i = 0; i < Q.length; i += PUFF) effects.puff({ x: Q[i], y: Q[i + 1], z: Q[i + 2] }, { x: Q[i + 3], y: Q[i + 4], z: Q[i + 5] }, { color: [Q[i + 6], Q[i + 7], Q[i + 8]], s0: Q[i + 9], s1: Q[i + 10], life: Q[i + 11], a: Q[i + 12], drag: Q[i + 13], grav: Q[i + 14] });
   }
 }
