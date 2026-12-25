@@ -209,6 +209,8 @@ export class LaunchPad {
   // the swing arm has swung far enough back for the vehicle to rise past it (the hold-down clamps wait for this)
   get armClear() { return !this.stand || this.armT > 0.8; }
   get armT() { return this.N[1]; }
+  // its arm drawn as the flight's frame turned it (kern/round.h)
+  swung() { if (this.stand) this.arm.rotation.y = this.N[0]; }
   // lit: the engine start has begun (the swing arm swings back to the tower). go: 0..1 thrust; steam and smoke billow
   // out of the trench while the plume still reaches the pad (h: the vehicle's height above the deck).
   update(dt, go, h, effects, lit = go > 0) {

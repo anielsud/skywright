@@ -82,7 +82,8 @@ export class StreetK {
     } return 0;
   }
   // -> whether the driving was decided this frame (SIM times a second), or the cars only rolled on
-  step(dt, cam, night) { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0)); }
+  ready() { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } } // (in the module the World has now)
+  step(dt, cam, night) { this.ready(); this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0)); }
   tows(car, first, n) { const k = AT.car; this.cars[car.o + k.cart0] = first; this.cars[car.o + k.tow] = n; } // (the carts behind it: their rows from first on)
   parkedAgain() { this.E.trParked(this.S); }
   parkedAt(i, y) { this.f64(2, this.n[4] * 9)[i * 9 + 1] = y; this.E.trParked(this.S); }

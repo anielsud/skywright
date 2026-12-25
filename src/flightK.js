@@ -119,6 +119,8 @@ export const seen = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p 
 export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, (ac.kid ||= ++ids), env.groundHeightAtSpawn || 0)); return happenings(K, n); };
 // a whole frame of the flight (playK.js): f(E, its block, its counts, a number of its own) -> what happened
 export const frame = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => f(K.E, p, c, (ac.kid ||= ++ids))); return happenings(K, n); };
+// a frame of the flight in one call (roundK.js), its World's own wind and ground: f(E, its block, its counts, a number of its own) -> what f does
+export const whole = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const was = ASK.env, K = WorldK.of(env.world), p = enter(ac, K); ASK.env = env; try { return f(K.E, p, p - 32, (ac.kid ||= ++ids)); } finally { ASK.env = was; leave(ac, K, p); } };
 export const substep = (ac, dt, env) => { const [K, n] = run(ac, env, true, (K, p, c) => K.E.substep(p, c, dt)); return happenings(K, n); };
 export const damage = (ac, part, amount) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)); return happenings(K, n); };
 export const breakOff = (ac, part, why) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))); return happenings(K, n); };

@@ -150,6 +150,8 @@ export class Vehicles {
   // car c put down on lane L at s; false: there's a car there
   place(c, L, s) { return this.K.place(c, L, s); }
   loosen(c) { return this.K.loosen(c); }
+  // after the flight's frame has driven them (kern/round.h); drove: whether they decided anything in it
+  drove(dt, camPos, did) { this.t += dt; this.K.t += dt; if (did) this.signals.update(camPos, this.t); }
   update(dt, camPos) {
     this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t);
   }

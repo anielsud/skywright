@@ -19,6 +19,7 @@ import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
 import { Pacer, PACE_MODES, FRAME_MAX } from './pacer.js';
 import { PlayK, soundOf, engineKinds } from './playK.js';
+import { RoundK } from './roundK.js';
 import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
@@ -51,7 +52,7 @@ import { groundMapLoc, loadGroundMap } from './groundMap.js';
 import { roadHint } from './landStart.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
-import { aircraftLights, updateAircraftLights } from './navLights.js';
+import { aircraftLights } from './navLights.js';
 import { WindTunnel } from './windTunnel.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
@@ -961,6 +962,7 @@ function buildFlight(cfg, layoutAt = null) {
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
   const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach', started: (kinds) => audio.engineStart(kinds) }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  F.round = new RoundK(F, rig, gvis);
   F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
   ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
   F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
@@ -1175,7 +1177,7 @@ function endFlight(restarting = false) {
   freeKept();
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
-  f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
+  f.round.end(); f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
   f.worldSound?.dispose();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
@@ -1451,10 +1453,10 @@ function stepFlight(dtReal) {
   const { ac, world, effects, traffic } = f;
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
-  const c = controls.update(dtReal), L = f.play.fly(dtReal, c, f.env, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
   ac.happened(L); const [dt, h, parts] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion; moved on in parts of h)
-  for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); if (k < parts) meetTraffic(f, h); } // (the last part's meeting: after the traffic has moved, below)
-  played(f, L); if (f.cfgStart === 'pad') world.pad.update(dtReal, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
+  for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); meetTraffic(f, h); }
+  played(f, [...L, ...M]); // (M: from meeting the traffic)
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
   handleEvents(f);
   net.update(dtReal, f, flightCam, settings.units);
@@ -1474,21 +1476,16 @@ function stepFlight(dtReal) {
   }
   f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
   if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
-  f.sonic.update(dt, { world });
-  { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
-  if (f.onFoot) meetTraffic(f, h); else played(f, f.play.met());
-  f.boatFx?.update(dt);
-  const wind = world.windBase.clone().add(world.gust);
-  effects.update(dt, wind);
-  for (let k = 0; k < parts; k++) world.destruct.update(h, effects, flightCam.position, f.events); // falling buildings, debris, dust, fires
+  { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
+  world.destruct.stepped(effects, f.events); // falling buildings, debris, dust, fires
   // camera
   let focus = null;
   if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, ac.dead ? null : ac); gvis.update(dt, ac, null, false); f.streaks?.update(dtReal, flightCam.position, ac, false); ac.setCockpitView(null); }
+  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, ac.dead ? null : ac); focus = null; }
+  // the camera and all that goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over (kern/round.h see; dt: the game time the vehicle just moved, which the chase camera follows over)
+  const H = f.round.see(dtReal, dt, { focus, foot: f.onFoot, over: f.shownEnd || f.mission?.done === true, rush: !f.onFoot && ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit') });
+  if (f.onFoot) ac.setCockpitView(null);
   else {
-    rig.update(dtReal, ac, world, focus, dt); // (dt: the game time the vehicle just moved, which the chase camera follows over)
-    gvis.update(dt, ac, ac.dead ? null : rig.curStation(ac), rig.mode === 'cockpit' && !focus); // (the body feels the g whatever the camera; it shows from the seat)
-    f.streaks?.update(dtReal, flightCam.position, ac, ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'));
     ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
   controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && !f.walker.down && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
@@ -1496,9 +1493,8 @@ function stepFlight(dtReal) {
     if (can && !repairHinted) { repairHinted = true; ui.hint(touchOn() ? 'Your vehicle is damaged: tap REPAIR to fix it!' : 'Your vehicle is damaged: press R to fix it!', 4500); } }
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
-  updateAircraftLights(f.nav, dtReal, f.env);
   // what there is to hear, and whether the flight is over (kern/play.h listen)
-  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; f.play.over(f.shownEnd || f.mission?.done === true); played(f, f.play.listen(dtReal, flightCam.position, rig.vel, cockpit));
+  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; played(f, H);
   const S = f.play.sounds, over = f.play.ended; if (over) showEnd(over === 'pieces' ? 'Kaboom! It’s in pieces.' : over === 'crashed' ? 'Crashed!' : over === 'landing' ? 'Crash landing!' : 'Splashdown! Glub glub.');
   const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(flightCam.quaternion), camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flightCam.quaternion);
   audio.update({ ...S, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, cockpit, rain: world.rain.visible ? world.W.rain : 0, listener: { pos: flightCam.position, fwd: camFwd, up: camUp },
@@ -1506,7 +1502,6 @@ function stepFlight(dtReal) {
     g: ac.dead ? 0 : ac.g, acPos: ac.x, airDensity: ac.rho ?? 1.225, // (kg/m³: wind and engines could fade in thin air)
     music: ac.dead || ac.wrecked ? null : f.mission && !f.mission.done ? 'mission' : f.play.high ? 'cruise' : null }); // (the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash)
   f.worldSound?.update(f, flightCam.position, dtReal, net.players?.values(), cockpit);
-  f.callouts?.update(world, dtReal);
   flightCam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit';
   hud.update(ac, world, f.mission, flightCam, net.markers());
   updateLive(ac, { dt: dtReal, cockpit, world, wheelV: S.wheelV, stallWarn: f.stallWarn, metric: settings.units === 'metric', traffic, net, rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1 }); // (rate: the screens redraw slower when frames are tight) // the cockpit's needles and lamps (liveDisplays.js: only ours, only seen from the cockpit)

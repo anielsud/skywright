@@ -76,22 +76,29 @@ export class CameraRig {
   fresh() { this.forget(LIVE); }
   onFoot() { this.forget(WALKING); Object.assign(this.look, { yaw: 0, pitch: 0, dist: 1 }); }
 
-  // the module's part, in the World's; f(E, its inputs) and then three's camera set from what it says
-  run(world, dt, f, own = {}) {
+  // the module's part, in the World's: what the page knows goes in,
+  put(world, dt, { gameDt = dt, focus = null, st = null, eye = null } = {}) {
     const K = world.ground ? WorldK.of(world) : noWorld(), E = K.E, cam = this.cam; if (this.K !== K) { this.free(); this.K = K; this.E = E; this.p = E.rigNew() >>> 0; }
     if (this.forgets) { E.rigForget(this.p, this.forgets); this.forgets = 0; } if (this.shaken) { E.rigShake(this.p, this.shaken); this.shaken = 0; }
-    const held = this.dragging ? 2 : performance.now() - (this.lastDrag || 0) <= 2500 ? 1 : 0, { gameDt = dt, focus = null, st = null, eye = null } = own, L = this.look, I = new Float64Array(E.memory.buffer, E.rigIn(this.p) >>> 0, IN);
+    const held = this.dragging ? 2 : performance.now() - (this.lastDrag || 0) <= 2500 ? 1 : 0, L = this.look, I = new Float64Array(E.memory.buffer, E.rigIn(this.p) >>> 0, IN);
     I.set([dt, gameDt, held, L.yaw, L.pitch, L.dist, focus ? 1 : 0, cam.fov, cam.aspect, this.walkSide || 0, eye?.x ?? 0, eye?.y ?? 0, eye?.z ?? 0, st?.q.x ?? 0, st?.q.y ?? 0, st?.q.z ?? 0, st?.q.w ?? 1, st ? st.near : 0.2, world.loc.rwyH, focus?.x ?? 0, focus?.y ?? 0, focus?.z ?? 0]);
-    f(E, K); const O = new Float64Array(E.memory.buffer, E.rigOut(this.p) >>> 0, OUT); cam.position.set(O[0], O[1], O[2]); cam.quaternion.set(O[3], O[4], O[5], O[6]); cam.fov = O[7]; cam.updateProjectionMatrix(); L.yaw = O[9]; L.pitch = O[10]; this.vel.set(O[11], O[12], O[13]); this.heading = O[15]; return O;
   }
-  // focus: a spot to look at instead of the vehicle (the biggest piece of a wreck); gameDt: the game time the vehicle was stepped this frame (main.js stepFlight)
-  update(dt, ac, world, focus, gameDt = dt) {
-    const inside = this.mode === 'cockpit' && !focus, st = inside ? this.curStation(ac) : null, eye = inside ? (st ? stationEye(st, _se) : ac.com) : null;
-    const O = this.run(world, dt, (E, K) => lent(ac, K, (d, n) => E.rigLook(this.p, WAYS.indexOf(this.mode), d, n)), { gameDt, focus, st, eye }); this.cam.userData.cockpit = inside; if (inside) this.near = O[8];
+  // and three's camera is set from what it says
+  take() {
+    const E = this.E, cam = this.cam, L = this.look, O = new Float64Array(E.memory.buffer, E.rigOut(this.p) >>> 0, OUT); cam.position.set(O[0], O[1], O[2]); cam.quaternion.set(O[3], O[4], O[5], O[6]); cam.fov = O[7]; cam.updateProjectionMatrix(); L.yaw = O[9]; L.pitch = O[10]; this.vel.set(O[11], O[12], O[13]); this.heading = O[15]; return O;
+  }
+  // round the flight's frame, which moves it (kern/round.h): before() -> which way it looks (rigLook); after(). focus: a spot to look at instead of the vehicle (the biggest piece of a wreck); gameDt: the game time the vehicle was stepped this frame
+  before(dt, ac, world, focus, gameDt = dt) {
+    const inside = this.mode === 'cockpit' && !focus, st = inside ? this.curStation(ac) : null, eye = inside ? (st ? stationEye(st, _se) : ac.com) : null; this.put(world, dt, { gameDt, focus, st, eye }); return WAYS.indexOf(this.mode);
+  }
+  after(dt, ac, focus) {
+    const inside = this.mode === 'cockpit' && !focus, st = inside ? this.curStation(ac) : null, O = this.take(); this.cam.userData.cockpit = inside; if (inside) this.near = O[8];
     if (st) { this.stDwell = (this.stDwell || 0) + dt; if (this.stDwell > 3) chosen.set(stationKey(ac), st.name); } // (the seat remembered for this vehicle once it has been used for a few seconds)
   }
+  // both, and the move between them (the tests, the tools)
+  update(dt, ac, world, focus, gameDt = dt) { const way = this.before(dt, ac, world, focus, gameDt), E = this.E; lent(ac, this.K, (d, n) => E.rigLook(this.p, way, d, n)); this.after(dt, ac, focus); }
   // on foot (walker.js); walkSide: 0..1, how far the stick is held to the side, main.js sets it each frame
-  updateWalk(dt, w, world, env, ac = null) { this.run(world, dt, () => walked(this.p, w, env, world, ac, 4.2 * clamp(this.look.dist, 0.5, 3) + 2)); this.cam.userData.cockpit = false; }
+  updateWalk(dt, w, world, env, ac = null) { this.put(world, dt); walked(this.p, w, env, world, ac, 4.2 * clamp(this.look.dist, 0.5, 3) + 2); this.take(); this.cam.userData.cockpit = false; }
   get walkYaw() { return this.heading; } set walkYaw(v) { this.heading = v; if (this.p) new Float64Array(this.E.memory.buffer, this.E.rigOut(this.p) >>> 0, OUT)[15] = v; } /* (set: turned to face another way, by the tests) */
   walkYawNow() { return this.heading + this.look.yaw; } // (the camera's heading, which turns the stick into the world)
   free() { if (this.p) this.E.rigEnd(this.p); this.p = 0; this.K = null; }

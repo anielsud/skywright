@@ -17,7 +17,7 @@ export class Callouts {
   }
   // which of them could be said now, a bit each
   get can() { const A = this.audio; return A.callouts === false || !A.ctx ? 0 : CALLS.reduce((m, n, k) => (A.buffers[n] ? m | (1 << k) : m), 0); }
-  said() { const N = this.S.view(9), L = Array.from(N.subarray(1, 1 + N[0])); for (const k of L) this.audio.say(CALLS[k]); }
+  said() { if (!this.S) return; const N = this.S.view(9), L = Array.from(N.subarray(1, 1 + N[0])); for (const k of L) this.audio.say(CALLS[k]); }
   landing(vs) { if (this.S && !this.ac.dead) { this.S.E.coLand(this.S.p, vs, this.can); this.said(); } }
   update(world, dt) { if (!this.S) return; const S = this.S.in(world), can = this.can; lent(this.ac, S.K, (d) => S.E.coFrame(S.p, d, dt, can)); this.said(); }
 }

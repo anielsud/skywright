@@ -45,6 +45,8 @@ export class GVision {
   get grey() { return this.S ? this.N[0] : 0; } set grey(v) { if (v || this.S) this.N[0] = v; }
   get red() { return this.S ? this.N[1] : 0; } set red(v) { if (v || this.S) this.N[1] = v; }
   get g() { return this.S ? this.N[2] : 1; }
+  // its numbers, in the World's module: the flight's frame moves them on (kern/round.h)
+  sight(world) { this.N; return this.S.in(world); }
   // From the vehicle: the specific force aboard.js measures for its crew (world frame, in g) along the seat's up;
   // st: the seat looked from (stations.js), show: in the cockpit view
   update(dt, ac, st, show) {

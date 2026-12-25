@@ -788,6 +788,8 @@ export class World {
   // (kern/flight.h windAt: what flies in the World's own module asks there)
   windAt(p) { const o = windIn(this, p); return new THREE.Vector3(o[0], o[1], o[2]); }
 
+  // the weather's asked for in the flight's one call (kern/round.h): what it needs of the page, put in; told: what it answered, for update
+  wxBefore() { if (this.space.active) this.wx.set({ earth: earthIn() }); return WorldK.of(this); }
   update(dt, camera, camVel, events) {
     this.t += dt; this.cam = camera; // (the city's build order follows where it looks: realCity.js tallRank)
     this.layout?.update(camera);
@@ -811,8 +813,7 @@ export class World {
     if (this.layout) { this.layout.coverRect(near.patch, ...near.patch.box); this.layout.coverRect(near.detail, ...near.detail.box); } /* (wholly in drawn layout chunks: not drawn) */
     this.highHide(camera);
     // the wind, the clouds, the haze, the drops, the lightning, the view from high up
-    if (this.space.active) this.wx.set({ earth: earthIn() }); // (its pictures are asked for once you're high enough to see it round)
-    const told = this.wx.frame(dt, this.t, cp, camVel);
+    let { told } = this; this.told = null; if (told == null) { this.wxBefore(); told = this.wx.frame(dt, this.t, cp, camVel); } // (the earth's pictures are asked for once you're high enough to see it round)
     if (told & BOLT) events.push({ type: 'thunder', delay: this.wx.heap[AT.bolt ??= this.wx.at('boltIn', 1)], power: this.wx.heap[AT.power ??= this.wx.at('boltPower', 1)] });
     if (told & RELIT) this.relit();
     this.renderer.setClearColor(this.scene.fog.color);

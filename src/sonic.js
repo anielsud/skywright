@@ -59,8 +59,12 @@ export class SonicFX {
 
   // dt: game seconds
   update(dt, { world } = {}) {
-    if (!this.live) return; const { ac, fx, U } = this, W = world?.W, L = world?.smoke?.lit, dead = ac.dead || !ac.root.visible;
-    seen(ac, fx.K, (d, n) => fx.E.sonicStep(fx.p, this.p, d, n, dt, ac.root.visible ? 1 : 0, (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, L ? 1 : 0, L?.r || 0, L?.g || 0, L?.b || 0));
+    if (!this.live) return; const { ac, fx } = this, W = world?.W, L = world?.smoke?.lit;
+    seen(ac, fx.K, (d, n) => fx.E.sonicStep(fx.p, this.p, d, n, dt, ac.root.visible ? 1 : 0, (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, L ? 1 : 0, L?.r || 0, L?.g || 0, L?.b || 0)); this.shown();
+  }
+  // what the step came to, on the page's side: the vehicle's glow, its flames' diamonds, a boom's sound (kern/round.h steps it in a flight)
+  shown() {
+    if (!this.live) return; const { ac } = this, U = this.U, dead = ac.dead || !ac.root.visible;
     const o = this.out, boom = o[11], mile = o[12], M = dead ? 0 : ac.mach || 0; U.fwd.value.set(o[0], o[1], o[2]); U.axis.value.set(o[3], o[4], o[5]); U.nose.value.set(o[6], o[7], o[8]); U.c.value = o[9]; U.amb.value = o[10];
     for (const { p, d, f } of this.diamonds) {
       const on = p.alive && !dead && f.seen ? f.clear : 0, k = on * (0.45 + 0.55 * smooth(0.6, 1.4, M)) * (0.85 + Math.random() * 0.3);
