@@ -56,7 +56,7 @@ export class RealScenery {
     this.group = new Place('towns'); world.group.add(this.group);
     
     this.view = VIEW[W.qName] ?? 8000; this.chunkM = CHUNK[W.qBase] ?? 2000;
-    world.flora?.setForestMask?.((x, z) => D.forest(x, z), W.loc.flora?.bare ? (x, z) => D.bare(x, z) : null); // mapped forests (OSM) instead of noise
+    world.flora?.setForestMask?.((x, z) => D.forest(x, z), !!W.loc.flora?.bare); // mapped forests (OSM) instead of noise
     const t0 = performance.now();
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);

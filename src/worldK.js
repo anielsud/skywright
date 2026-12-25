@@ -9,6 +9,7 @@ import { guest, finish } from './lentK.js';
 import { IDS } from './penIds.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 import { HitsK } from './hitsK.js';
+import { mappedIn, mappedOf } from './mapped.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -22,13 +23,9 @@ export class WorldK extends GroundK {
   }
   constructor(w, E) {
     super(w.ground || NONE, E); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
-    const loc = w.loc, C = w.real?.cover, R = w.runways || [], p = (A) => putIn(E, A);
-    E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, R[0]?.len || 0, R[0]?.width || 0, ...R.map((r) => r.x), C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(R.length, loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0);
+    const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
+    E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0); mappedIn(E, mappedOf(w)); this.mapped = true; /* (woodsK.js: not again) */
     if (this.rs) E.decksSet();
-    const H = w.real?.riverHash; if (H?.size) { const at = new Map(), S = [], K = [], L = []; for (const [k, c] of H) { const i = Math.round(k / 65536), j = k - i * 65536; /* (its key: i * 65536 + j, j either sign) */ for (let q = 0; q < c.length; q += 2) { const a = c[q], b = c[q + 1]; let s = at.get(a); if (s === undefined) { at.set(a, (s = S.length / 8)); S.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); } K.push(i, j); L.push(s); } } E.riversSet(p(F(...S)), p(I(...K)), p(I(...L)), L.length); }
-    const A = this.areas; if (A?.length) { const cells = new Map(), box = [], ring = [], st = [0], K = [], L = [];
-      A.forEach((a, q) => { box.push(...a.bb); for (const v of a.ring) ring.push(v); st.push(ring.length / 2); for (let j = Math.floor(a.bb[1] / 64); j <= Math.floor(a.bb[3] / 64); j++) for (let i = Math.floor(a.bb[0] / 64); i <= Math.floor(a.bb[2] / 64); i++) { const k = i + ',' + j; let c = cells.get(k); if (!c) cells.set(k, (c = [i, j, []])); c[2].push(q); } });
-      for (const [i, j, c] of cells.values()) for (const q of c) { K.push(i, j); L.push(q); } E.plazasSet(p(F(...box)), p(Float64Array.from(ring)), p(I(...st)), p(Int32Array.from(A, (a) => (a.surf === 2 ? 1 : 0))), p(Int32Array.from(K)), p(Int32Array.from(L)), L.length); }
     const LY = w.layout; if (LY) { LY.kernOf = this; if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
   }
   // the pad as it stands now (its stand is made for what flies)

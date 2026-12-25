@@ -105,7 +105,6 @@ export class StuntParks {
   // where a car starts: 'evel' at the canyon jump's run-up (where there is one), anything else at the park's arch
   startFor(start) { return (start === 'evel' && this.evel?.start) || this.park.start; }
   // (collision: each site's CollisionMesh is in World.surfs, which the flight model's wheel rays and hull points query)
-  bare(x, z) { for (const s of this.sites) if (s.bare(x, z)) return true; return false; }
   update(dt, world, cam) {
     const night = world.night || (world.W?.dark ?? 0) > 0.55;
     if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 7 : 0.4; this.mats.sign.emissiveIntensity = night ? 0.9 : 0.25; }
@@ -156,7 +155,7 @@ export class StuntPark extends Site {
     E.pkStunt(P, O, B, nb, put(nums(XS, L.pad[0], L.pad[1], (BANK * Math.PI) / 180, b.f0, w.rimA, w.rimY, J ? [J.x0, J.x1, J.x, J.y] : [0, 0, 0, 0], g.guide.map((f) => [f.p.toArray(), f.t.toArray(), f.b.toArray(), f.n.toArray()]))), put(ints(+!!this.link, +!!J, g.guide.length, g.lead, g.topI)));
   }
   inside(x, z, m = 0) { const [lx, lz] = this.local(x, z); return Math.abs(lx) < this.L.pad[0] + m && Math.abs(lz) < this.L.pad[1] + m; }
-  bare(x, z) { return this.inside(x, z, 12); } // no trees or grass tufts on the pad
+  bare() { const [a, b] = this.L.pad; return [this.rect(-a - 12, a + 12, -b - 12, b + 12)]; } // no trees or grass tufts on the pad (flora.js keepOff)
 
   // ---- the pad ----
   // a cleared lot (packed dirt, concrete, meadow or sand) with a ragged edge (a rounded rectangle, its rim

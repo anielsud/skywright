@@ -33,8 +33,8 @@ EX(rrFrame) void rrFrame(Race* R, const double* d, double dt, double now) { R->f
 
 struct Approach {
   double done, score, vs, x, z, on, aim, crashed, over; double end, rwy; // (vs: how hard it touched down, NaN: not yet; x, z: where, as if coming from +z; on: the runway; aim: where the blocks are; over: it ended in the last frame. end: which end it comes from, +1 or -1; rwy: the runway's x)
-  void begin(double e, double r) { *this = {}; end = e; rwy = r; vs = NONE_H; aim = W.rwyLen / 2 - 380; }
-  static bool runway(double x, double z) { return ab(x) < W.rwyW / 2 && ab(z) < W.rwyLen / 2; }
+  void begin(double e, double r) { *this = {}; end = e; rwy = r; vs = NONE_H; aim = mapped::M.rwyLen / 2 - 380; }
+  static bool runway(double x, double z) { return ab(x) < mapped::M.rwyW / 2 && ab(z) < mapped::M.rwyLen / 2; }
   // hit: this frame's touch-down's speed (NaN none)
   void frame(const Head& h, double hit) {
     over = 0; if (done != 0) return; if (hit == hit && vs != vs) { vs = hit; x = h.xx - rwy; z = h.xz * end; on = runway(x, z); }

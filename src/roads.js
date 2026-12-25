@@ -143,14 +143,6 @@ function offPieces(rd) { const P = rd.pts, n = P.length, out = [], off = (i) => 
   return out; } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
 
 
-// The plazas (net.areas) by PCELL-metre square: at(x, z) -> the plaza (x, z) is in, or null (World.groundAt: paved,
-// drivable ground)
-const PCELL = 64;
-export function plazaIndex(areas) {
-  const cells = new Map();
-  for (const A of areas) { const [x0, z0, x1, z1] = A.bb; for (let j = Math.floor(z0 / PCELL); j <= Math.floor(z1 / PCELL); j++) for (let i = Math.floor(x0 / PCELL); i <= Math.floor(x1 / PCELL); i++) { const k = i + ',' + j; let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push(A); } }
-  return (x, z) => { const L = cells.get(Math.floor(x / PCELL) + ',' + Math.floor(z / PCELL)); if (L) for (const A of L) { const b = A.bb; if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inPoly(A.ring, x, z)) return A; } return null; };
-}
 // Lane paths for traffic: closed roads -> two loops; open roads -> out on one lane, back on the other.
 export function lanePaths(net) {
   const paths = [];

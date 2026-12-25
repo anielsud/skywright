@@ -7,11 +7,11 @@
 //    height only for what grows
 //  - a biome's species densities are worked out together, their common terms once (GROWS); the plant's looks (models, colours)
 //    are src/floraBiome.js's, in the same order
-// What only the page knows (nothing grows on a plaza or a stunt site, or in a mapped river) it takes out itself afterwards, a
-// candidate at a time: each instance comes with its candidate's number.
+// Nothing grows on a plaza or a stunt site, at the marina, in a mapped river or (in a city) off its parks: noneAt, here too.
 #pragma once
 #include "ground.h"
 #include "noise.h"
+#include "mapped.h"
 #include "fmath.h"
 #ifdef IN_GAME
 #include "world.h"
@@ -22,8 +22,8 @@ enum { CITY, ALPINE, ISLANDS, RIM, DESERT };
 enum { G_DENSE = 1, G_ROCK = 2, G_ALIGN = 4, G_UNDER = 8 }; // (only in a dense cell; stones; turned along the forest's edge; a bush or sapling)
 struct Kind { i32 at, flags, var, nVar; }; // (at: its place in its biome's list; its variants: nVar from var)
 struct Set {
-  double wl, snow, hOff, hMul, hWl, roadC, cx, cz, csize, per, straw[3], gSnow; u32 seed; i32 biome, sharp, base, cand, nKind, nKeep, nTown, cn, desert;
-  Kind K[16]; const double *keep, *town; Noise* noise;
+  double wl, snow, hOff, hMul, hWl, roadC, cx, cz, csize, per, straw[3], gSnow; u32 seed; i32 biome, sharp, base, cand, nKind, nKeep, nTown, cn, desert, nNone, parks;
+  Kind K[16]; const double *keep, *town, *none; Noise* noise; // (none: rectangles where nothing grows: x, z, cos, sin, from, to along, from, to across; parks: nothing off the cover map's green)
 };
 static Set S; // (the place's: woodsSet)
 // the parts of the page's big tables (all the place's road points; its mapped forests) that a cell can reach, sent with it: road cells ni x nj from
@@ -67,11 +67,20 @@ static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
     for (const float *p = P.d + P.start[j * P.ni + a] * 3, *e = P.d + P.start[j * P.ni + b + 1] * 3; p < e; p += 3) { const double u = p[0] - x, v = p[1] - z, r = d + p[2]; if (u * u + v * v < r * r) return true; } }
   return false;
 }
-static double forestAt(double x, double z) { // (the mapped forests, realworld.js forest; past them, or at a place without, noise)
-  if (S.cn) { const double i = fl((x - S.cx) / S.csize * S.cn), j = fl((z - S.cz) / S.csize * S.cn); if (i >= 0 && j >= 0 && i < S.cn && j < S.cn) { const int a = (int)i - P.a0, b = (int)j - P.b0, v = a >= 0 && b >= 0 && a < P.wi && b < P.wj ? P.cover[b * P.wi + a] : 0; return v <= 1 ? 0 : (v - 1) / 254.0; } }
-  return smooth(-0.02, 0.18, S.noise->fbm(x / 260 + 7, z / 260, 3));
+// what covers a mapped place there: 0 bare (a city: paved), 1 no trees, 2.. forest; -1: past the map, or a place without
+static int coverAt(double x, double z) { if (!S.cn) return -1; const double i = fl((x - S.cx) / S.csize * S.cn), j = fl((z - S.cz) / S.csize * S.cn); if (!(i >= 0 && j >= 0 && i < S.cn && j < S.cn)) return -1;
+  const int a = (int)i - P.a0, b = (int)j - P.b0; return a >= 0 && b >= 0 && a < P.wi && b < P.wj ? P.cover[b * P.wi + a] : 0; }
+static double forestAt(double x, double z) { // (the mapped forests; past them, or at a place without, noise)
+  const int v = coverAt(x, z); return v < 0 ? smooth(-0.02, 0.18, S.noise->fbm(x / 260 + 7, z / 260, 3)) : v <= 1 ? 0 : (v - 1) / 254.0;
 }
 static bool keptClear(double x, double z, double m) { for (const double *p = S.keep, *e = p + S.nKeep * 4; p < e; p += 4) if (x > p[0] - m && x < p[1] + m && z > p[2] - m && z < p[3] + m) return true; return false; }
+// nothing at all grows here; bank: m either side of a mapped river
+static bool noneAt(double x, double z, double bank) {
+  for (const double *p = S.none, *e = p + S.nNone * 8; p < e; p += 8) { const double dx = x - p[0], dz = z - p[1], u = dx * p[2] - dz * p[3], v = dx * p[3] + dz * p[2]; if (u > p[4] && u < p[5] && v > p[6] && v < p[7]) return true; }
+  return mapped::plazaAt(x, z) >= 0 || (S.parks && coverAt(x, z) == 0) || mapped::byRiver(x, z, bank);
+}
+// the airfield's paving, the streets' and a city's paved lots: what World.groundAt calls 'runway' (kern/world.h), for the grass
+static bool pavingAt(double x, double z) { const int k = surfAt(x, z); return k >= 2 ? k != 5 && k != 7 && k != 10 : mapped::airfield(x, z); }
 
 // ---- which species grow where: the chance per candidate of each of a biome's, in src/floraBiome.js's order. h: altitude (a real
 // place's mapped onto the biome's), s slope, F forest 0..1, C canopy clumping, E forest edge, wl height above the water, open
@@ -129,13 +138,13 @@ static const i32 NGROW[5] = {10, 12, 8, 8, 7}; // (floraBiome.js checks its list
 static bool trueShare(double F) { const int v = (int)jround(F * 254) + 1; if (v == 254) return true; for (int k = 1; k < 16; k++) if ((int)fl(1.5 + k / 16.0 * 254) + 1 == v) return true; return false; }
 static u32 hash2(int i, int j, u32 s) { return (u32)i * 73856093u ^ (u32)j * 19349663u ^ s * 83492791u; }
 static double wrap(double a) { const double b = 6.283, bh = 6.28299999237060546875, q = __builtin_trunc(a / b), r = (a - bh * q) - (b - bh) * q; return ab(r) >= b ? 0 : r; } // (a % 6.283)
-struct Out { Vec<float> d; Vec<i32> id; int n, nBase, nRest; } static O;
-static inline void put(double x, double y, double z, double sc, int var, double yaw, int id) { float* p = O.d.add(6); p[0] = x; p[1] = y; p[2] = z; p[3] = sc; p[4] = var; p[5] = yaw; O.id.push(id); O.n++; }
+struct Out { Vec<float> d; int n, nBase, nRest; } static O;
+static inline void put(double x, double y, double z, double sc, int var, double yaw) { float* p = O.d.add(6); p[0] = x; p[1] = y; p[2] = z; p[3] = sc; p[4] = var; p[5] = yaw; O.n++; }
 // its fixed trees (x, z, scale, variant each): anywhere but on a road's surface
-static void fixedOnes(const double* X, int a, int b, int id) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) put(p[0], heightAt(p[0], p[1]) - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1]), id); }
+static void fixedOnes(const double* X, int a, int b) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) put(p[0], heightAt(p[0], p[1]) - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1])); }
 static void cell(int ci, int cj, bool dense, bool only, double dist, const double* X, int nX, int nFar) {
   const double x0 = ci * CELL, z0 = cj * CELL, wl = S.wl; const int nC = only ? 0 : dense ? S.cand : S.base, nK = S.nKind; const u32 seed = hash2(ci, cj, S.seed); const Noise& N = *S.noise;
-  O = {}; fixedOnes(X, 0, nFar, -1); const int nFixed = O.n; int nBase = 0;
+  O = {}; fixedOnes(X, 0, nFar); const int nFixed = O.n; int nBase = 0;
   if (nC) {
     double town[64 * 3]; int nT = 0; for (int t = 0; t < S.nTown && nT < 64; t++) { const double *w = S.town + t * 3, r = CELL / 2 + 360 * w[2] + 400; if (ab(w[0] - x0 - CELL / 2) < r && ab(w[1] - z0 - CELL / 2) < r) { town[nT * 3] = w[0]; town[nT * 3 + 1] = w[1]; town[nT * 3 + 2] = (360 * w[2]) * (360 * w[2]); nT++; } }
     const bool road = P.ni && P.start[P.ni * P.nj]; bool airport = false; for (const double *p = S.keep, *e = p + S.nKeep * 4; p < e; p += 4) if (x0 + CELL > p[0] - 10 && x0 < p[1] + 10 && z0 + CELL > p[2] - 10 && z0 < p[3] + 10) airport = true;
@@ -158,32 +167,32 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
       const double u = rndAt(seed, at + 2); if (u >= lo(1, tot)) continue;
       if (road && nearRoad(x, z, 11)) continue;
       const double h = heightAt(x, z); if (h < wl + 0.7) continue;
-      if (paved(surfAt(x, z))) continue;
+      if (paved(surfAt(x, z)) || noneAt((float)x, (float)z, 16)) continue; // (where it's drawn)
       const double u2 = rndAt(seed, at + 3), u3 = rndAt(seed, at + 4), u4 = rndAt(seed, at + 5); double yaw = rndAt(seed, at + 6) * 3.141592653589793 * 2, t = u2 * tot; int k = 0; while (k < nK - 1 && (t -= dens[k]) > 0) k++;
       const Kind& K = S.K[k]; const int v = (int)(u3 * K.nVar);
       if (K.flags & G_ROCK) { // (a few smaller stones round the bigger ones)
-        const double sc = 1.0 + u4 * u4 * 5; put(x, h - e.s * sc * 0.6, z, sc, K.var + v, yaw, i);
-        for (int g = 0, n = (int)(u4 * 7) % 4; g < n; g++) { const double p = g * 0.37 + u, r = u2 + g * 0.29, a = yaw * 3 + g * 2.1, l = sc * (1.2 + (p - fl(p)) * 1.4), xx = x + fcos(a) * l, zz = z + fsin(a) * l, s2 = sc * (0.25 + (r - fl(r)) * 0.3); put(xx, heightAt(xx, zz) - e.s * s2 * 0.6, zz, s2, K.var + (v + g + 1) % K.nVar, yaw + g, i); }
+        const double sc = 1.0 + u4 * u4 * 5; put(x, h - e.s * sc * 0.6, z, sc, K.var + v, yaw);
+        for (int g = 0, n = (int)(u4 * 7) % 4; g < n; g++) { const double p = g * 0.37 + u, r = u2 + g * 0.29, a = yaw * 3 + g * 2.1, l = sc * (1.2 + (p - fl(p)) * 1.4), xx = x + fcos(a) * l, zz = z + fsin(a) * l, s2 = sc * (0.25 + (r - fl(r)) * 0.3); put(xx, heightAt(xx, zz) - e.s * s2 * 0.6, zz, s2, K.var + (v + g + 1) % K.nVar, yaw + g); }
       } else {
         if (K.flags & G_ALIGN) { const double f = forestAt(x, z), a = forestAt(x + 7, z) - f, b = forestAt(x, z + 7) - f; if (a * a + b * b > 1e-6) yaw = jatan2(-a, -b); } // (a hedge: across the forest's gradient; its length is its x)
-        put(x, h - 0.2 - e.s * 1.5, z, (0.78 + u4 * 0.4) * (0.86 + 0.14 * e.F), K.var + v, yaw, i); // (a little smaller in the open and at the forest's edge)
+        put(x, h - 0.2 - e.s * 1.5, z, (0.78 + u4 * 0.4) * (0.86 + 0.14 * e.F), K.var + v, yaw); // (a little smaller in the open and at the forest's edge)
       }
     }
   }
-  if (nC <= S.base) nBase = O.n; O.nBase = nBase > nFixed ? nBase : nFixed; const int b = O.n; if (dense) fixedOnes(X, nFar, nX, -2); O.nRest = O.n - b; // (the near-only fixed trees, last)
+  if (nC <= S.base) nBase = O.n; O.nBase = nBase > nFixed ? nBase : nFixed; const int b = O.n; if (dense) fixedOnes(X, nFar, nX); O.nRest = O.n - b; // (the near-only fixed trees, last)
 }
 
 // ---- 16 m of grass: tufts, flowers (or scrub, in a desert) and ferns, each as the renderer's record (place, height, its turn's cos and sin by its width, colour), and a box a kind. cc: the ground's colour at its
-// corners; F: the forest at its middle
+// corners
 struct Tufts { Vec<float> r; float box[6]; } static B[3];
-static void grass(int ci, int cj, const double* cc, double F) {
-  const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = S.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *S.noise; const bool dry = S.desert, road = P.ni && P.start[P.ni * P.nj]; for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
+static void grass(int ci, int cj, const double* cc) {
+  const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = S.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *S.noise; const bool dry = S.desert, road = P.ni && P.start[P.ni * P.nj], field = ab(x0 - 140) < 800 && ab(z0) < 1500; const double F = forestAt(x0 + CS / 2, z0 + CS / 2); for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
   for (int i = 0, n = (int)jround(CS * CS * S.per * (dry ? 0.5 : 1)); i < n; i++) {
     const u32 at = i * 4; const double fx = rndAt(seed, at), fz = rndAt(seed, at + 1), u = rndAt(seed, at + 2), x = x0 + fx * CS, z = z0 + fz * CS, cl = N.n2(x / 7.3 + 3, z / 7.3) * 0.6 + N.n2(x / 2.1, z / 2.1) * 0.4; // (dense patches and thin bits)
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > S.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
-    if (road && nearRoad(x, z, 4)) continue;
+    if ((road && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (S.straw[q] - a) * sa; }
     const bool fern = !dry && F > 0.45 && u2 < 0.12 + 0.25 * F, extra = !fern && (dry ? u2 < 0.3 : F < 0.5 && u2 < 0.05 + 0.12 * smooth(0.35, 0.7, N.n2(x / 40, z / 40 + 9)));
@@ -195,19 +204,19 @@ static void grass(int ci, int cj, const double* cc, double F) {
 }
 
 // the place's. d: water, snowline, altitude's offset, factor, above water; road cells' size; the mapped forests' x0, z0, size; grass a m2, its straw, its
-// snowline; the rectangles kept clear (x0, x1, z0, z1), the towns (x, z, size). n: seed, biome, sharp, base, cand, kinds, rectangles, towns, forests' side, desert; the kinds
+// snowline; the rectangles kept clear (x0, x1, z0, z1), the towns (x, z, size), the rectangles where nothing grows (Set.none). n: seed, biome, sharp, base, cand, kinds, rectangles, towns, forests' side, desert, bare rectangles, parks only; the kinds
 EX(woodsSet) void woodsSet(const double* d, const i32* n) {
   hfree((void*)S.keep); hfree(S.noise); S = {}; double* v[] = {&S.wl, &S.snow, &S.hOff, &S.hMul, &S.hWl, &S.roadC, &S.cx, &S.cz, &S.csize, &S.per, S.straw, S.straw + 1, S.straw + 2, &S.gSnow}; for (double* p : v) *p = *d++;
-  i32* w[] = {(i32*)&S.seed, &S.biome, &S.sharp, &S.base, &S.cand, &S.nKind, &S.nKeep, &S.nTown, &S.cn, &S.desert}; for (i32* p : w) *p = *n++; memcpy(S.K, n, S.nKind * sizeof(Kind));
-  const int m = S.nKeep * 4 + S.nTown * 3; double* k = (double*)halloc(m * 8 + 8); memcpy(k, d, m * 8); S.keep = k; S.town = k + S.nKeep * 4; S.noise = (Noise*)halloc(sizeof(Noise)); *S.noise = Noise(S.seed);
+  i32* w[] = {(i32*)&S.seed, &S.biome, &S.sharp, &S.base, &S.cand, &S.nKind, &S.nKeep, &S.nTown, &S.cn, &S.desert, &S.nNone, &S.parks}; for (i32* p : w) *p = *n++; memcpy(S.K, n, S.nKind * sizeof(Kind));
+  const int m = S.nKeep * 4 + S.nTown * 3 + S.nNone * 8; double* k = (double*)halloc(m * 8 + 8); memcpy(k, d, m * 8); S.keep = k; S.town = k + S.nKeep * 4; S.none = S.town + S.nTown * 3; S.noise = (Noise*)halloc(sizeof(Noise)); *S.noise = Noise(S.seed);
 }
 EX(woodsKinds) int woodsKinds(int biome) { return NGROW[biome]; }
 static void begin(const i32* n, const i32* start, const float* rd, const u8* cover, const double* t, const float* H) { memcpy(&P, n, 32); P.start = start; P.d = rd; P.cover = cover; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; }
 // a cell's trees. n: its part of the tables (Part), i, j, 1 dense | 2 only its fixed ones, how many fixed ones, of them in the far layer too; X: those; t, H: the outer
 // tile it's on (x0, z0, step, points and squares a side), or none. The instances (x, y, z, scale, variant, yaw), -1: it needs ground that isn't here. at: where they
-// are, their candidates' numbers (-1 a fixed one, -2 a near-only one), how many are in the far layer, how many near-only
+// are, how many are in the far layer, how many near-only
 EX(woodsCell) int woodsCell(const i32* n, double dist, const double* X, const i32* start, const float* rd, const u8* cover, const double* t, const float* H, iptr* at) {
-  begin(n, start, rd, cover, t, H); n += 8; cell(n[0], n[1], n[2] & 1, n[2] & 2, dist, X, n[3], n[4]); at[0] = (iptr)O.d.p; at[1] = (iptr)O.id.p; at[2] = O.nBase; at[3] = O.nRest; return missing ? -1 : O.n; }
+  begin(n, start, rd, cover, t, H); n += 8; cell(n[0], n[1], n[2] & 1, n[2] & 2, dist, X, n[3], n[4]); at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; }
 // a grass cell: at: where each kind's records and box are, and how many. 0: it needs ground that isn't here
-EX(grassCell) int grassCell(const i32* n, const double* cc, double F, const i32* start, const float* rd, iptr* at) { begin(n, start, rd, 0, 0, 0); grass(n[8], n[9], cc, F); for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
+EX(grassCell) int grassCell(const i32* n, const double* cc, const i32* start, const float* rd, const u8* cover, iptr* at) { begin(n, start, rd, cover, 0, 0); grass(n[8], n[9], cc); for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
 }

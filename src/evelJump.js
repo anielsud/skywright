@@ -75,7 +75,7 @@ export class EvelJump extends Site {
     Object.assign(this.stats, { gap: Math.round(P.gap), jump: Math.round(P.jump), dip: Math.round(P.dip), speed: Math.round(P.v0) });
   }
   inside(x, z) { const [u, v] = this.local(x, z), P = this.P; return u > P.runStart - 10 && u < P.runEnd + 10 && Math.abs(v) < 40; }
-  bare(x, z) { const [u, v] = this.local(x, z), P = this.P; return (u > P.runStart - 12 && u < 2 && Math.abs(v) < 40) || (u > P.gap - 2 && u < P.runEnd + 12 && Math.abs(v) < 40); }
+  bare() { const P = this.P; return [this.rect(P.runStart - 12, 2, -40, 40), this.rect(P.gap - 2, P.runEnd + 12, -40, 40)]; } // (flora.js keepOff)
 
 
   // what drives a car over it (kern/parks.h Leap), its numbers in that struct's order

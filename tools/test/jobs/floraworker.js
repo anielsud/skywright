@@ -29,7 +29,7 @@ export async function floraWorkerCheck(T, n = 12) {
       r.outs.forEach((o, i) => {
         if (o.page) { back++; return; }
         const f = o, p = page[i];
-        const a = `${p.n} ${p.nBase} ${p.nRest} ${hashArrays([p.data, p.id])}`, b = `${f.n} ${f.nBase} ${f.nRest} ${hashArrays([f.data, f.id])}`;
+        const a = `${p.n} ${p.nBase} ${p.nRest} ${hashArrays([p.data])}`, b = `${f.n} ${f.nBase} ${f.nRest} ${hashArrays([f.data])}`;
         if (a === b) same++; else if (bad.length < 3) bad.push(`${cells[i].key}: page ${a} / worker ${b}`);
       });
       T.check(`${dense ? 'dense' : 'sparse'} cells: the worker's == the page's`, !bad.length && same + back === cells.length, bad.join('; '));
@@ -42,8 +42,8 @@ export async function floraWorkerCheck(T, n = 12) {
     else {
       const gs = []; const ci0 = Math.floor(ac.x / 16), cj0 = Math.floor(ac.z / 16);
       for (let i = -3; i < 3; i++) for (let j = -2; j < 2; j++) if (G.gwFits(ci0 + i, cj0 + j)) gs.push([ci0 + i, cj0 + j]);
-      const pg = gs.map(([ci, cj]) => { const o = G.genIn(ci, cj); return F.grown().tufts(WorldK.of(W), ci, cj, o.cc, o.F); }); w.postMessage(groundMessage(W)); // (the page's first, with the worker's ground, in one task)
-      const r = await send({ type: 'tufts', id: 2, cells: gs.map(([ci, cj]) => { const o = G.genIn(ci, cj); return { k: 0, ci, cj, cc: o.cc, F: o.F }; }) });
+      const pg = gs.map(([ci, cj]) => { const o = G.genIn(ci, cj); return F.grown().tufts(WorldK.of(W), ci, cj, o.cc); }); w.postMessage(groundMessage(W)); // (the page's first, with the worker's ground, in one task)
+      const r = await send({ type: 'tufts', id: 2, cells: gs.map(([ci, cj]) => { const o = G.genIn(ci, cj); return { k: 0, ci, cj, cc: o.cc }; }) });
       if (r.err) { T.check('the flora worker ran (grass)', false, r.err); return; }
       let same = 0, back = 0, tufts = 0; const bad = [];
       r.outs.forEach((o, q) => {
