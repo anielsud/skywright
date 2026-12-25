@@ -117,6 +117,8 @@ struct Hangar {
     if (due >= 0 && now >= due) { if (in.holding) due = now + 100; else { due = -1; if (in.on) { last = -1e9; r = DRAW | WHOLE; } } } // (not under a held button: its repeat starts 400 ms after the press; nor once a flight has)
     if (placing >= 0 && out.ghost) { out.clear = 0.35 + fsin(now / 200) * 0.15; r |= DRAW; } if (stir) { stir = 0; r |= DRAW; } say(); return r;
   }
+  // the camera put there, looking at that
+  void from(V3 at, V3 mid) { O.at = at; O.mid = mid; O.turn(); near(true); stir = 1; say(); }
   void open(bool on) { in.on = on; stir = 1; if (!on) { due = -1; held = 0; } }
 };
 static Span spanAt(const double* p) { return {get(p), get(p + 3)}; }
@@ -144,6 +146,7 @@ EX(hgBuilt) int hgBuilt(Hangar* H, const double* b, double y, int up) { return H
 EX(hgLast) void hgLast(Hangar* H, double now) { H->last = now; }
 EX(hgShifted) void hgShifted(Hangar* H, double now) { H->shifted(now); }
 EX(hgBox) void hgBox(Hangar* H, const double* b) { H->frame(spanAt(b)); }
+EX(hgFrom) void hgFrom(Hangar* H, const double* p) { H->from(get(p), get(p + 3)); }
 EX(hgShow) void hgShow(Hangar* H, const double* b) { H->show(spanAt(b)); }
 EX(hgStep) int hgStep(Hangar* H, double dt, double now) { return H->step(dt, now); }
 

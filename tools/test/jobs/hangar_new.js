@@ -33,6 +33,8 @@ function common(fails) {
   return L;
 }
 
+// a tap at a canvas's middle, as the browser sends one (made up here, it can't be captured)
+function tap(el) { const r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; el.setPointerCapture = () => {}; try { for (const k of ['pointermove', 'pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(k, o)); } finally { delete el.setPointerCapture; } }
 export async function inHangar() {
   const fails = [], s = S(), h = s.hangar, out = {};
   await settle(120);
@@ -45,12 +47,12 @@ export async function inHangar() {
   if (V.builds !== b0) fails.push(`a held Move step made the vehicle's records again (${V.builds - b0} builds)`);
   if (!(V.stats.uploads > up0)) fails.push('a held Move step sent no part table');
   out.held = { builds: V.builds - b0, tableUploads: V.stats.uploads - up0 };
-  h.holding = false; for (const t0 = performance.now(); !h.job && V.builds === b0; await frames(1)) if (performance.now() - t0 > 60000) { fails.push('the release started no rebuild in 60 s'); break; } await settle(); /* (the release's rebuild starts 200 ms after it, hangar.js fullLater: waited on, not slept for) */
+  h.holding = false; for (const t0 = performance.now(); !h.job && V.builds === b0; await frames(1)) if (performance.now() - t0 > 60000) { fails.push('the release started no rebuild in 60 s'); break; } await settle(); /* (the release's rebuild starts 200 ms after it, kern/hangar.h later: waited on, not slept for) */
   if (V.builds === b0) fails.push('the release\'s rebuild drew no new batches');
   // paint, place a part on the vehicle (a tap at the screen's centre), remove it
   const b1 = V.builds; h.sel = 0; h.paint(0x2e7d32); await settle();
   if (V.builds === b1) fails.push('a paint drew no new batches');
-  const n0 = h.design.parts.length; h.startPlacing('e_piston'); const hit = h.pick(new s.THREE.Vector2(0, 0)); if (hit) h.place(hit); else h.cancelPlacing(); await settle();
+  const n0 = h.design.parts.length; h.startPlacing('e_piston'); tap(h.renderer.domElement); const hit = !h.placing; if (!hit) { h.cancelPlacing(); fails.push('a tap at the middle of the screen met no vehicle'); } await settle();
   if (hit && h.design.parts.length <= n0) fails.push('placing a part did not add it'); /* (with its mirror copy, off the centreline) */
   if (hit) { h.deleteSel(); await settle(); }
   common(fails);

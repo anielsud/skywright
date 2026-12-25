@@ -33,7 +33,7 @@ window.__hs = {
   frames(n) { return new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); },
   ready() { const c = __sky.gfx.core; if (__sky.gfx.renderer !== 'new') return true; const L = c.layers?.report() || {}; return !!c.loop && Object.keys(L).length > 0 && Object.values(L).every((l) => l.ready || l.failed); },
   async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || !this.ready()); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
-  look(pos, target) { const h = __sky.hangar; h.camera.position.set(...pos); h.controls.target.set(...target); h.controls.update(); h.updateNear(true); h.needsRender = true; },
+  look(pos, target) { __sky.hangar.look(pos, target); },
   async load(name) { const h = __sky.hangar, d = name ? __sky.presets.find((p) => p.name === name) : { name: 'My Vehicle', parts: [] }; h.load(d); h.cancelPlacing(); h.sel = -1; h.updateSelection(); await this.settle(); return h.design.parts.length; },
   wing() { const ps = __sky.hangar.design.parts; return ps.findIndex((p) => /^w_/.test(p.id)); },
   async tunnel(name, V, aoa, mode, pos) {
@@ -148,8 +148,8 @@ MEASURE = r"""
   const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
   try {
     // an orbit: the camera moved every frame (each frame draws)
-    rec.length = 0; const t0 = h.controls.target.clone(), p0 = h.camera.position.clone();
-    for (let k = 0; k < 60; k++) { const a = k * 0.02, d = p0.clone().sub(t0); d.applyAxisAngle(new S.THREE.Vector3(0, 1, 0), 0.02); h.camera.position.copy(t0).add(d); h.needsRender = true; await hs.frames(1); }
+    rec.length = 0; const t0 = new S.THREE.Vector3(...h.K.all('mid')), p0 = h.camera.position.clone();
+    for (let k = 0; k < 60; k++) { const a = k * 0.02, d = p0.clone().sub(t0); d.applyAxisAngle(new S.THREE.Vector3(0, 1, 0), 0.02); h.look(d.add(t0).toArray(), t0.toArray()); await hs.frames(1); }
     out.orbit = { frames: rec.length, js: med(rec.map((r) => r.js)), rd: med(rec.map((r) => r.rd)), draws: med(rec.map((r) => r.calls)), tris: med(rec.map((r) => r.tris)) };
     // a held Move step a frame (hangar.js moveParts: the part's meshes moved, the batches follow, no rebuild)
     const i = hs.wing(); h.sel = i; h.updateSelection(); h.holding = true; const q0 = [...h.design.parts[i].pos], ed = []; rec.length = 0;

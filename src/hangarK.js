@@ -39,5 +39,6 @@ export class HangarK {
   shifted(now) { this.E.hgShifted(this.p, now); }
   box(b) { const E = this.E; E.hgBox(this.p, put(E, Float64Array.from(box6(b)))); }
   show(b) { const E = this.E; E.hgShow(this.p, put(E, Float64Array.from(box6(b)))); }
+  from(at, mid) { const E = this.E; E.hgFrom(this.p, put(E, Float64Array.from([...at, ...mid]))); }
   step(dt, now) { return this.E.hgStep(this.p, dt, now); }
 }

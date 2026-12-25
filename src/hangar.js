@@ -212,6 +212,8 @@ export class Hangar {
   }
   // the whole vehicle in view
   frame() { this.K.show(this.built ? this.bounds() : null); this.fitted(); }
+  // looked at from there (tools: tools/gfx/hangar_shots.py)
+  look(at, mid = this.K.all('mid')) { this.K.from(at, mid); this.placeCamera(); }
   fitted() { const K = this.K; K.to('core', this.sphere.center); this.sphere.radius = K.one('R'); this.placeCamera(); }
 
   // ---------- pointer ----------

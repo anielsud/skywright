@@ -6,7 +6,7 @@ import { Hangar } from '../../src/hangar.js';
 import { HangarEnv } from '../../src/hangarEnv.js';
 import { floorHour } from '../../src/hangarFloor.js';
 import { PARTS } from '../../src/parts.js';
-import { sizeSliders, sizeAxes } from '../../src/design.js';
+import { sizeSliders } from '../../src/design.js';
 import { mulberry32 } from '../../src/noise.js';
 import * as was from './ref/hangar.js';
 import { HangarEnv as EnvWas } from './ref/hangarEnv.js';
