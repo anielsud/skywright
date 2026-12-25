@@ -31,7 +31,9 @@
 //                               (tree canopy from the imagery); the Dune Buggy's kicker jump and loop run from its arch
 //   Dune Buggy: road            the rule's road start (land start 'road': predicted with this World's answers), the
 //                               flight's buggy put there as buildFlight puts it (teleport, no new start): in its lane,
-//                               facing along the road, nothing in a building
+//                               facing along the road (on the new roads: once they have streamed in there), nothing in a building
+//   a traffic car knocked       one of the old roads' at the stunt park, one of the new roads' at the road start: it slides, drawn, and goes
+//                               back into the traffic
 //   Dune Buggy: buildings       the crash: placecheck's wall runs (walls.js gameRun: the game loop's own runs, stepped)
 //                               into two building faces near the park, nothing of it inside (10 m/s at 35 deg, then
 //                               30 m/s straight on); streaming quiet before the 30 m/s one (one quiet round), the crash
@@ -130,16 +132,18 @@ export async function run(T) {
       T.checks(judge({ loop: [loop] }, LOC));
     });
 
+    await T.step('a traffic car of the old roads knocked off its lane, drawn sliding', () => knockedCar(T, false));
+
     await T.step('Dune Buggy: road start', () => roadCheck(T, 'Dune Buggy'));
 
-    await T.step('a traffic car knocked off its lane, drawn sliding', () => knockedCar(T));
+    await T.step('a traffic car of the new roads knocked off its lane, drawn sliding', () => knockedCar(T, true));
 
     await T.step('Dune Buggy: into two buildings (the crash)', () => walls(T, parkAt));
 
     await T.step('Dirt Bike: at the arch + road start', async () => {
       const how = await begin('Dirt Bike', { landStart: 'park' });
       archCheck(T, 'Dirt Bike');
-      roadCheck(T, 'Dirt Bike');
+      await roadCheck(T, 'Dirt Bike');
       return how;
     });
 
@@ -186,13 +190,20 @@ function archCheck(T, name) {
     st ? `${st.d.toFixed(1)} m from the arch, heading ${st.fx.toFixed(2)}, started at ${st.cfgStart}${st.bike ? ' (bike)' : ''}` : 'no stunt park start here');
 }
 // The road start without a new flight: the rule (with this World's answers) must send this vehicle to World.landStart
-// ('road') through buildFlight's 'park' spawn; the flight's vehicle is then put there as buildFlight puts it.
-function roadCheck(T, name) {
+// ('road') through buildFlight's 'park' spawn; the flight's vehicle is then put there as buildFlight puts it. On the new roads
+// (squares.js) that is a place on one of their own lanes, known once those are in, as the game asks again at the hand-over
+// (main.js reseat): they stream in round the vehicle first, in real time.
+async function roadCheck(T, name) {
   const F = T.F, ac = F.ac, p = predictStart(name, { landStart: 'road' }, F.world);
   T.check(`${name}: the start rule sends a road start to the road`, p.start === 'road' && p.spawn === 'park' && !!p.park, `start ${p.start}, spawn ${p.spawn}`);
   if (!p.park) return;
   T.S.controls.pedal.gas = 0; T.S.controls.keys.clear?.();
-  ac.spawn(F.env, p.park.at(0), p.park.heading); // (buildFlight: ac.spawn(env, park.at(slot), park.heading))
+  const put = () => ac.spawn(F.env, p.park.at(0), p.park.heading), Q = F.world.squares, { x, z } = p.park.pos; put(); // (buildFlight: ac.spawn(env, park.at(slot), park.heading))
+  if (Q?.here(x, z)) {
+    await T.until(() => { T.advance(1 / 60); return p.park.found || (p.park.look() && p.park.found) || Q.lost.length > 0; }, { what: 'the new roads round the road start to be in' });
+    T.check(`${name}: the road start is on a lane of the new roads`, p.park.found, Q.lost.length ? `squares lost: ${JSON.stringify(Q.lost.slice(0, 3))}` : '');
+    await T.until(() => { T.advance(1 / 60); return Q.readyIn(p.park.pos.x - 50, p.park.pos.z - 50, p.park.pos.x + 50, p.park.pos.z + 50); }, { what: 'the ground at the road start to be in' }); put();
+  }
   T.advance(1);
   const st = carAt(T, 'road');
   T.check(`${name} starts on the road, in its lane, facing along it`, st && st.d < 3 && st.fx > 0.95 && st.hit === 0,
@@ -201,17 +212,23 @@ function roadCheck(T, name) {
 
 // A traffic car knocked off its lane (#625, vehicles.js loosen: as a shove from the player's vehicle leaves it) is drawn
 // where it slides, with the real models in the batch, by the game loop's own frames (the Node suite traffichits has the
-// physics, but no batch to draw into)
-function knockedCar(T) {
+// physics, but no batch to draw into). At the stunt park, in New Jersey, one of the old
+// roads' cars; at the road start (fresh) one of the new roads' (kern/driving.h). One of those is not put
+// back on a lane but goes among the idle ones, to come in again elsewhere, and only once nobody sees it (kern/traffic.h rejoin)
+function knockedCar(T, fresh) {
   const F = T.F, V = F.traffic.vehicles, ac = F.ac; let c = null, best = Infinity;
-  const near = V.near; for (const o of near) { if (o.tow || o.loose) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
-  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${near.length} near cars`); if (!c) return;
-  const o = V.loosen(c); o.vx += -c.hz * 8; o.vz += c.hx * 8; o.w = 2;
+  const news = new Set(V.K.driven().map((d) => d.i)), near = V.near; for (const o of near) { if (o.tow || o.loose || news.has(o.i) !== fresh) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
+  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${near.length} near cars, none of the ${fresh ? 'new' : 'old'} roads`); if (!c) return;
+  const onNew = () => V.K.driven().some((d) => d.i === c.i), o = V.loosen(c); o.vx += -c.hz * 8; o.vz += c.hx * 8; o.w = 2;
   T.advance(0.5);
   const fine = [c.px, c.py, c.pz].every(Number.isFinite);
   const I = carsDrawn(V.K); let drawn = false; for (let k = 0; k < V.blob.shape && fine; k++) { const R = recordsOf(V.K.E, I, k); for (let i = 0; i < R.length; i += 16) if (Math.hypot(R[i + 3] - c.px, R[i + 11] - c.pz) < 0.05) drawn = true; }
   T.check('the knocked car slides, drawn (a record of its shape) where it is', !!c.loose && drawn && fine, `loose ${!!c.loose}, drawn ${drawn}, at ${fine ? `${c.px.toFixed(0)}, ${c.pz.toFixed(0)}` : 'not finite'}`);
-  if (c.loose) c.loose.t = 1e3; T.advance(0.2); // (a long time loose: back into the traffic wherever it can go)
+  if (fresh) {
+    const at = ac.x.clone(); T.teleport({ pos: [at.x + 6000, at.y + 300, at.z] }); if (c.loose) c.loose.t = 1e3; T.advance(0.2); // (a long time loose, and nobody near)
+    T.check('and, out of sight, out of the way: among the cars to come in again', !c.loose && !V.loose.includes(c) && !onNew(), c.loose ? 'still loose' : onNew() ? 'on a lane' : 'idle'); T.teleport({ pos: at }); return;
+  }
+  if (c.loose) c.loose.t = 1e3; T.stepUntil(() => !c.loose, { max: 5, soft: true, what: 'the car back on a lane' }); // (a long time loose: back into the traffic wherever it can go: one try a step, at a place by chance, and round the park there are few lanes, with cars on them)
   T.check('and back into the traffic', !c.loose && V.carsOn(c.path).includes(c), c.loose ? 'still loose' : 'on a lane');
 }
 
