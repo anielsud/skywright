@@ -65,7 +65,7 @@ export class NetK {
   }
   // signals.js Signals' nodes, of the lanes just made (null: not those), then the working memory given back
   signals() {
-    if (this.lanesN === undefined) return null; const n = this.E.signals(), r = { n, group: this.get(0, Int8Array, this.lanesN), key: this.get(1, Int32Array, n), p: this.get(2, Float64Array, n * 4), at: this.get(3, Int32Array, n + 1), g: this.get(4, Uint8Array, this.out(5)) }; this.done(); return r;
+    if (this.lanesN === undefined) return null; const n = this.E.signals(), r = { n, group: this.get(0, Int8Array, this.lanesN), key: this.get(1, Int32Array, n), p: this.get(2, Float64Array, n * 4), at: this.get(3, Int32Array, n + 1), g: this.get(4, Uint8Array, this.out(5)), c: this.get(6, Float64Array, n * 2) }; this.done(); return r;
   }
   // the working memory given back (to the module's own heap: a memory never shrinks)
   done() { this.lanesN = undefined; this.E.atrim(); this.views(); }
