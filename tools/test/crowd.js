@@ -93,6 +93,7 @@ export async function runCase(c) {
     add('knock: the car knocks them over', knocked, `${maxF} down at most; car at ${ac.v.length().toFixed(1)} m/s`);
     add('knock: they get back up into the crowd', upAgain && C.fallers.length === 0, `${upAgain ? 'up' : 'not up'} after ${t.toFixed(1)} s, ${C.fallers.length} still down`);
     add('knock: nobody lost from the crowd', total() === n0, `${total()} of ${n0}`);
+    { const all = C.around(x0, z0, 1e4), lost = all.filter((o) => !C.around(o.x, o.z, 0.5).some((q) => q.plot === o.plot && q.i === o.i)).length; add('everyone is found where they are (however long their walk)', all.length > 100 && !lost, `${lost} of ${all.length} not found`); }
     // a walker running into someone knocks them over; walking into someone, never through them
     const w = new Walker({ figure: false }), others = C.around(x0, z0, 150).filter((o) => o.sp === 0 && !env.walls(o.x, o.z, 3, []).length);
     if (others.length >= 2) {
