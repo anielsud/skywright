@@ -20,7 +20,7 @@ async function wayOver() {
 export function makeLink() {
   const b = new ArrayBuffer(BLOCK), I = new Int32Array(b), G = new Float32Array(b), D = new Float64Array(b), U = new Uint8Array(b);
   const P = { tick: 0, clock: 0, flight: 0, done: 0, lost: 0 }, set = {}, tells = new Map(), hears = new Map(), kinds = new Map(), fns = new Map(), asked = new Map(), sections = []; let F = null, session = 0, block = 0, read = 0, sent = 0, mine = new Float32Array(0), left = [], pieces = null;
-  const link = { P, set, faults: 0, event: null, open, frame, do: (what, ...a) => send(what, a, 0), ask, on(what, fn) { if (tells.size && !tells.has(what)) throw Error(`no such event: ${what}`); fns.has(what) ? fns.get(what).push(fn) : fns.set(what, [fn]); } }; // (event: { at, flight } of the one being told: at, by the game's clock)
+  const link = { P, set, faults: 0, event: null, open, frame, get lends() { return !!F?.borrow; }, borrow: (name) => F?.borrow?.(name) ?? null /* (where the page and the game are in one: a picture read where it lies) */, do: (what, ...a) => send(what, a, 0), ask, on(what, fn) { if (tells.size && !tells.has(what)) throw Error(`no such event: ${what}`); fns.has(what) ? fns.get(what).push(fn) : fns.set(what, [fn]); } }; // (event: { at, flight } of the one being told: at, by the game's clock)
 
   // what the game has, by name: each section's own numbers here, the events and the commands
   function named(text) {

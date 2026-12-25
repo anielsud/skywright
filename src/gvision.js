@@ -6,24 +6,16 @@
 // Never a blackout: at its worst the haze covers the whole view but it can still be seen through, and the controls
 // keep working, in every mode.
 //
-// The g is what the seat pushes the pilot with along their own head-to-feet axis (aboard.js's specific force,
-// the same one the crew figures sway against). Jet and rocket crews wear g-suits and tolerate more.
-//
 // Drawn as two page layers over the 3D view (under the HUD): a big radial ring whose clear middle shrinks by its
 // transform, and a flat haze for the middle. Only opacity and transform change per frame (the compositor's job, no
 // repaint), and nothing depends on post-processing, so it costs nothing on Low. How it builds and clears, and how each
-// layer looks for it: kern/cockpit.h Sight.
-import { noWorld } from './worldK.js';
-import { KeptK } from './keptK.js';
+// layer looks for it: kern/cockpit.h Sight (sightK.js). Here, the page's side: six numbers in, two layers each made so.
 
 const TINT = { grey: [18, 18, 20], red: [120, 4, 0] };
-// The level a g heads for (0-1), for a seat with g-suit or not; positive for grey, negative for red
-export const gTarget = (g, gsuit) => noWorld().E.gvTarget(g, gsuit ? 1 : 0);
-
+const th = (v) => Math.round(v * 1000) / 1000; // (thousandths, as they're made: a crossing keeps them to seven figures)
 const RING = 256; // (css px: a small soft gradient, scaled up by its transform; upscaling a soft gradient costs nothing)
 export class GVision {
   constructor(parent) {
-    this.S = null; this.shown = false; /* (its numbers: made when it's first looked through: the page makes this before there's a memory to share) */
     this.el = document.createElement('div'); this.el.className = 'gvision';
     this.layers = {};
     for (const k of ['grey', 'red']) {
@@ -38,31 +30,17 @@ export class GVision {
     }
     parent.prepend(this.el); // (under the HUD)
     this.resize(); this.onResize = () => this.resize(); addEventListener('resize', this.onResize);
-    this.draw(false);
+    this.draw(null);
   }
   resize() { this.k = (4 * Math.hypot(innerWidth, innerHeight)) / RING; for (const k in this.layers) this.layers[k].s = -1; }
-  get N() { return (this.S ||= new KeptK(noWorld(), noWorld().E.gvSize())).view(9); } // (Sight: grey, red, the g now, then how each looks)
-  get grey() { return this.S ? this.N[0] : 0; } set grey(v) { if (v || this.S) this.N[0] = v; }
-  get red() { return this.S ? this.N[1] : 0; } set red(v) { if (v || this.S) this.N[1] = v; }
-  get g() { return this.S ? this.N[2] : 1; }
-  // its numbers, in the World's module: the flight's frame moves them on (kern/round.h)
-  sight(world) { this.N; return this.S.in(world); }
-  // From the vehicle: the specific force aboard.js measures for its crew (world frame, in g) along the seat's up;
-  // st: the seat looked from (stations.js), show: in the cockpit view
-  update(dt, ac, st, show) {
-    const f = ac._crewG?.f, u = st?.up, q = ac.q; let g = 1; if (f && !ac.dead) g = noWorld().E.gvAlong(f.x, f.y, f.z, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, q.x, q.y, q.z, q.w);
-    this.step(ac.dead ? 0 : dt, g, st ? st.kind === 'jet' || st.kind === 'space' : false, show && !ac.dead);
-  }
-  // gUp: the g along the pilot's head-to-feet axis; gsuit: their tolerance
-  step(dt, gUp, gsuit, show) { this.N; this.S.E.gvStep(this.S.p, dt, gUp, gsuit ? 1 : 0, show ? 1 : 0); this.draw(show); }
-  draw(show) {
-    this.shown = !!show; const N = show ? this.N : null;
+  // look: edge, scale, haze of the grey, then of the red (GSight.look, as it comes in the readouts); null: neither
+  draw(look) {
     ['grey', 'red'].forEach((k, i) => {
-      const Y = this.layers[k], a = N ? N[3 + i * 3] : 0, s = N ? N[4 + i * 3] : 1, h = N ? N[5 + i * 3] : 0;
+      const Y = this.layers[k], a = look ? th(look[i * 3]) : 0, s = look ? th(look[1 + i * 3]) : 1, h = look ? th(look[2 + i * 3]) : 0;
       if (a !== Y.a) { Y.ring.style.opacity = a; Y.ring.style.visibility = a > 0 ? 'visible' : 'hidden'; Y.a = a; }
       if (s !== Y.s) { Y.ring.style.transform = `scale(${(s * this.k).toFixed(3)})`; Y.s = s; }
       if (h !== Y.h) { Y.haze.style.opacity = h; Y.haze.style.visibility = h > 0 ? 'visible' : 'hidden'; Y.h = h; }
     });
   }
-  dispose() { removeEventListener('resize', this.onResize); this.el.remove(); this.S?.end(); this.S = null; }
+  dispose() { removeEventListener('resize', this.onResize); this.el.remove(); }
 }

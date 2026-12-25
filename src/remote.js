@@ -83,6 +83,7 @@ export class RemotePlane {
     this.label = document.createElement('div'); this.label.className = 'mp-label';
     this.label.innerHTML = `<b style="color:${player.color}">●</b> <span></span><small></small>`;
     this.label.querySelector('span').textContent = player.name;
+    this.label.dataset.id = player.id; // (where it stands and how far: the readouts', drawn by hud.js tags)
     labelRoot.appendChild(this.label);
     for (const i of player.broken) this.breakSilently(i);
   }
@@ -106,18 +107,5 @@ export class RemotePlane {
   effects(effects) {
     const ac = this.ac; if (ac.dead || !ac.smokeOn || !ac.root.visible) return;
     for (const p of ac.parts) if (p.alive && p.smoke) effects.trail(ac.worldPoint(p.smoke.pos), p.smoke.color, 1);
-  }
-
-  // project the name tag above the plane
-  updateLabel(camera, units) {
-    const ac = this.ac, el = this.label;
-    if (ac.dead || !ac.root.visible) { el.style.display = 'none'; return; }
-    const p = ac.x.clone(); p.y += ac.radius * 0.8 + 2;
-    const d = p.distanceTo(camera.position);
-    p.project(camera);
-    if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1 || d > 15000) { el.style.display = 'none'; return; }
-    el.style.display = '';
-    el.style.transform = `translate(${((p.x + 1) / 2) * innerWidth}px, ${((1 - p.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
-    el.querySelector('small').textContent = units === 'metric' ? (d < 1000 ? ` ${Math.round(d)} m` : ` ${(d / 1000).toFixed(1)} km`) : ` ${(d / 1852).toFixed(1)} nm`;
   }
 }

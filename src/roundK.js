@@ -26,7 +26,7 @@ export class RoundK {
     this.with(EYE, rig.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const wx = world.wxBefore();
     const I = this.look().in, cam = rig.cam.position, v = rig.vel; I.set([mode, moved, dt, world.t + dt, cam.x, cam.y, cam.z, v.x, v.y, v.z, +!!g, g?.x ?? 0, g?.y ?? 1, g?.z ?? 0, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
     const n = play.call(() => lent(ac, wx, (d, c) => this.E.rdSee(this.p, d, c))), L = happenings(this, n); if (!foot) rig.after(dt, ac, focus);
-    this.gvis.draw(inside && !!st && !ac.dead); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); world.told = O[12]; return L;
+    this.gvis.shown = inside && !!st && !ac.dead; const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); world.told = O[12]; return L;
   }
   // the picture's own numbers for a drawn frame, a paused one too (kern/picture.h) -> [the sun on the screen (u, v), its flare, its shafts, bloom, its threshold, warmth, saturation, near, far]
   picture(dt, full) {

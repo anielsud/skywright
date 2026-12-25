@@ -12,7 +12,8 @@ import { WorldSound } from '../../src/worldsound.js';
 import { MOTOR, makeMotor, updateMotor } from '../../src/motorSound.js';
 import { Callouts } from '../../src/callouts.js';
 import { LandingChallenge, RingRace } from '../../src/missions.js';
-import { GVision, gTarget } from '../../src/gvision.js';
+import { GVision } from '../../src/gvision.js';
+import { GSight, gTarget } from '../../src/sightK.js';
 import { NAV_U, NavLights, aircraftLights, heliLamps, updateAircraftLights } from '../../src/navLights.js';
 import { LaunchPad, STOCK_FIT } from '../../src/launchpad.js';
 import { REST, Signals } from '../../src/liveDisplays.js';
@@ -25,7 +26,7 @@ import * as visionRef from './ref/living/gvision.js';
 import * as lampsRef from './ref/living/navLights.js';
 import { LaunchPad as LaunchPadRef } from './ref/living/launchpad.js';
 import { signals as signalsRef } from './ref/living/liveDisplays.js';
-export const nodeSuite = { files: ['kern/heard.h', 'kern/missions.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/movers.h', 'kern/traffic.h', 'kern/solids.h', 'kern/world.h', 'kern/game.cpp', 'src/keptK.js', 'src/worldsound.js', 'src/motorSound.js', 'src/callouts.js', 'src/missions.js', 'src/gvision.js', 'src/navLights.js', 'src/launchpad.js', 'src/liveDisplays.js', 'src/traffic.js', ...['worldsound', 'motorSound', 'callouts', 'missions', 'gvision', 'navLights', 'launchpad', 'liveDisplays'].map((f) => `tools/test/ref/living/${f}.js`), 'tools/test/livingk.js'], headless: true };
+export const nodeSuite = { files: ['kern/heard.h', 'kern/missions.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/movers.h', 'kern/traffic.h', 'kern/solids.h', 'kern/world.h', 'kern/game.cpp', 'src/keptK.js', 'src/worldsound.js', 'src/motorSound.js', 'src/callouts.js', 'src/missions.js', 'src/gvision.js', 'src/sightK.js', 'src/navLights.js', 'src/launchpad.js', 'src/liveDisplays.js', 'src/traffic.js', ...['worldsound', 'motorSound', 'callouts', 'missions', 'gvision', 'navLights', 'launchpad', 'liveDisplays'].map((f) => `tools/test/ref/living/${f}.js`), 'tools/test/livingk.js'], headless: true };
 const PLACES = ['nyc', 'lauterbrunnen', 'islands', 'canyon'];
 export const cases = () => [...PLACES.map((p) => ({ id: `sounds ${p}`, what: 'sounds', world: p, cost: p === 'nyc' ? 8 : 4 })), { id: 'motors', what: 'motors', cost: 1 }, { id: 'callouts', what: 'callouts', world: 'canyon', cost: 3 },
   ...PLACES.flatMap((p) => ['race', 'landing', 'pad'].map((what) => ({ id: `${what} ${p}`, what, world: p, cost: 1 }))), { id: 'sight', what: 'sight', cost: 1 }, { id: 'lamps', what: 'lamps', world: 'islands', cost: 2 }, { id: 'signals', what: 'dials', world: 'canyon', cost: 3 }];
@@ -171,9 +172,12 @@ async function landing(K, W, presets) {
   ac.wrecked = false; ac.stats.partsLost = 0; return { crashed: 10, 'on the runway': 40, 'off it': 10, 'in bits': 10, good: 5, 'never stopped': 5 };
 }
 
+// the haze as the game has it: what it makes of the g (sightK.js) drawn by the page's two layers (gvision.js)
+const through = (host) => { const s = new GSight(), v = new GVision(host), step = s.step.bind(s); s.step = (...a) => { step(...a); v.draw(s.look()); }; s.layers = v.layers; s.dispose = () => { v.dispose(); s.end(); }; return s; };
+
 // ---- what heavy g does to sight: pulls, pushes and spikes, with a suit and without, from every kind of seat, looked at and not
 async function sight(K, W, presets) {
-  const host = document.createElement('div'), [d] = some(presets, 'cessna'), ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), A = new visionRef.GVision(host), B = new GVision(host), R = dice(5);
+  const host = document.createElement('div'), [d] = some(presets, 'cessna'), ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), A = new visionRef.GVision(host), B = through(host), R = dice(5);
   for (let g = -6; g < 12; g += 0.07) for (const suit of [false, true]) K.num(`${g} g heads for`, visionRef.gTarget(g, suit), gTarget(g, suit), 1e-12);
   const same = (w) => { K.same(`${w} shown`, A.shown, B.shown); K.num(`${w} g`, A.g, B.g, 1e-9); for (const k of ['grey', 'red']) { K.num(`${w} ${k}`, A[k], B[k], 1e-9); if (A[k] > 0.3) K.saw(k); if (A[k] > 0.75) K.saw(`${k} out`); for (const q of 'ash') K.num(`${w} ${k} ${q}`, A.layers[k][q], B.layers[k][q], 1e-9); } }; same('made');
   for (let f = 0; f < 6000; f++) {

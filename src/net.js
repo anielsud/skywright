@@ -391,7 +391,7 @@ export class Net {
     this.lastCam = camera.position.clone();
     for (const p of this.players.values()) {
       const r = p.remote; if (!r) continue;
-      r.update(dt, f.env); r.effects(f.effects); r.updateLabel(camera, units);
+      r.update(dt, f.env); r.effects(f.effects);
       r.sonic.update(dt, { world: f.world });
     }
   }
