@@ -148,7 +148,6 @@ export function tilePixels(seed, s, octs, tint, base, amp) {
   }
   return d;
 }
-const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, pixel: 1, post: false },
   medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, pixel: 1.25, post: false },
@@ -330,7 +329,6 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.terrain = this.coreChunks(mat); this.group.add(this.terrain);
     this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
@@ -370,27 +368,6 @@ export class World {
     for (const [i, j] of ks) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
     const G = (this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }); for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1;
     return G;
-  }
-  // The core mesh cut into CORE_CHUNKS x CORE_CHUNKS meshes, each with its own bounds, so the renderer culls those off
-  // screen (as one mesh, 33 km across in New York, it was always drawn whole: its bounds always met the view). Each
-  // chunk is the very same vertices, normals and triangles as that stretch of the whole grid (the vertices along a
-  // chunk's edge are copied into both chunks, so they meet exactly), with the one material and its uniforms.
-  // (normals from the heights' central differences: the shader lights this mesh from the baked normal map)
-  coreChunks(mat) {
-    const N = this.N, W = N + 1, H = this.H, step = this.step, half = this.half, K = Math.min(CORE_CHUNKS[this.qName] ?? CORE_CHUNKS.other, N), cut = (k) => Math.round((k * N) / K), g = new Place('terrain core');
-    for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
-      const i0 = cut(ci), i1 = cut(ci + 1), j0 = cut(cj), j1 = cut(cj + 1), n = i1 - i0 + 1, m = j1 - j0 + 1, c = new THREE.BufferGeometry(), pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3), uv = new Float32Array(n * m * 2);
-      for (let j = j0, v = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, v++) {
-        const k = j * W + i, dx = H[i ? k - 1 : k] - H[i < N ? k + 1 : k], dz = H[j ? k - W : k] - H[j < N ? k + W : k], l = Math.sqrt(dx * dx + 4 * step * step + dz * dz);
-        pos[v * 3] = i * step - half; pos[v * 3 + 1] = H[k]; pos[v * 3 + 2] = j * step - half; nor[v * 3] = dx / l; nor[v * 3 + 1] = 2 * step / l; nor[v * 3 + 2] = dz / l; uv[v * 2] = i / N; uv[v * 2 + 1] = 1 - j / N;
-      }
-      c.setAttribute('position', new THREE.BufferAttribute(pos, 3)); c.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); c.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      const idx = new Uint16Array((n - 1) * (m - 1) * 6); let q = 0; // (PlaneGeometry's own triangles: a b d, b c d)
-      for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n, d = a + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = b; idx[q++] = b + 1; idx[q++] = d; }
-      c.setIndex(new THREE.BufferAttribute(idx, 1)); c.computeBoundingSphere(); c.computeBoundingBox();
-      const mesh = new THREE.Mesh(c, mat); mesh.receiveShadow = true; mesh.userData.core = { n, m }; g.add(mesh); // (core: its grid, for the layout to leave out the cells it draws over, Layout.trimCore)
-    }
-    return g;
   }
   // a city's land cover (cover.png: 0 paved, else parks, lawns and woods) for the terrain shader, which paves the open
   // ground near the camera (shaders.js cityPaved)

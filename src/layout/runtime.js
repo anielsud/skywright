@@ -526,37 +526,23 @@ export class Layout {
       st.coarseNear = Math.max(st.coarseNear, late); if (late) st.coarseNearFrames++; st.chunks = this.chunks.size; }
     spent('layout'); this.note(t0);
   }
-  /* today's ground and road meshes (clip's materials: the core's terrain, the outer tiles, the road tiles' ribbons) lying
+  /* today's road meshes (clip's materials: the road tiles' ribbons; the core's terrain and the outer tiles: kern/land.h) lying
      wholly inside drawn chunks: every pixel of them would be discarded (clip), so they're not drawn at all (out of every
      camera's layers), nor their draw calls paid; back when a chunk under them goes.
-     Again whenever the mask changes, or a mesh is added (touch: a road tile or an outer tile built) */
+     Again whenever the mask changes, or a mesh is added (touch: a road tile built) */
   cover() {
     this.coverVer = this.maskVer; const w = this.w;
     const box = (o) => { const u = o.userData; if (!u.layW) { const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); o.updateWorldMatrix(true, false); u.layW = g.boundingBox.clone().applyMatrix4(o.matrixWorld); } return u.layW; }; /* (these meshes don't move: their box once) */
     /* (#469: the meshes listed again only when one was added (touch); looked at again only if new, or over a chunk drawn
        or dropped since the last time (coverRects), not every one of them each time) */
-    if (!this.coverList) { const L = (this.coverList = []), visit = (o) => { if (o.isMesh && !Array.isArray(o.material) && o.material?.userData.layoutClip && o.geometry) L.push(o); for (const ch of o.children) visit(ch); }; for (const r of [w.terrain, w.roadGroup, w.tiles?.group]) if (r) visit(r); }
+    if (!this.coverList) { const L = (this.coverList = []), visit = (o) => { if (o.isMesh && !Array.isArray(o.material) && o.material?.userData.layoutClip && o.geometry) L.push(o); for (const ch of o.children) visit(ch); }; if (w.roadGroup) visit(w.roadGroup); }
     const D = this.coverRects; this.coverRects = [];
     for (const o of this.coverList) {
       const u = o.userData, b = box(o);
       if (u.layBox !== undefined && !D.some((r) => b.max.x > r[0] && b.min.x < r[2] && b.max.z > r[1] && b.min.z < r[3])) continue;
       const c = !b.isEmpty() && this.drawnOver(b.min.x, b.min.z, b.max.x, b.max.z); if (u.layBox === undefined) { u.layBox = false; u.layMask = o.layers.mask; }
       if (c !== u.layBox) { if (c) { u.layMask = o.layers.mask; o.layers.mask = 0; } else o.layers.mask = u.layMask; u.layBox = c; }
-      if (u.core && !c && !o.castShadow) this.trimCore(o);
     }
-  }
-  /* a core terrain chunk (World.coreChunks, 4 km across, so seldom wholly under drawn chunks): its grid cells wholly in drawn
-     chunks left out of its triangles (#480: their pixels were all shaded and then discarded by the mask, ~3 of 4 of the core's
-     over New York); a cell partly in one stays, the mask cutting it as before. Not when it casts a shadow (Medium+). */
-  trimCore(o) {
-    const g = o.geometry, C = o.userData.core, P = g.attributes.position.array, n = C.n, m = C.m, dst = g.index.array, src = (C.full ||= dst.slice());
-    let q = 0;
-    for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) {
-      const a = (j * n + i) * 3, b = ((j + 1) * n + i + 1) * 3;
-      if (this.drawnOver(Math.min(P[a], P[b]), Math.min(P[a + 2], P[b + 2]), Math.max(P[a], P[b]), Math.max(P[a + 2], P[b + 2]))) continue;
-      const k = (j * (n - 1) + i) * 6; for (let e = 0; e < 6; e++) dst[q++] = src[k + e];
-    }
-    g.setDrawRange(0, q); g.index.needsUpdate = true;
   }
   /* the shaders' window of drawn chunks (WIN) about the camera, as it is now */
   winSync() { const S = this.size, [i, j] = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * S, j * S, S, WIN); }

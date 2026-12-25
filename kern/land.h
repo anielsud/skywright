@@ -58,9 +58,10 @@ static const KindOf KIND[KINDS_N] = {
 struct Skin { i32 kind, both, paved, band, num[24], pic[6]; float slope, step; }; // (both: both its sides drawn; paved: a city's lots; band: where its rock bands are in the bank; num, pic: which of the bank's each parameter and texture is, -1 not sent; slope, step: nearer the camera by)
 struct Coat { u8 used, own, ok; i16 skin, out, step; u32 mi; Look* l; float tile[3]; u32 maps[2], rec; struct { u32 tex, how; } has[9]; }; // (own: one drawable set's. tile: its corner and side, maps: its own; rec: the markings' records; has: the textures bound)
 struct Bit { u32 id; i32 set, next, coat; i16 skin; u8 used, need; float b[6]; };
-struct Set { i32 first, *of, nof, k, geo, step; u8 used, kind, ready, hide, old, leave; u32 mesh[4], tex[2]; double b[4]; }; // (of: a block's chunks; k: its chunk, or its block's name)
+struct Set { i32 first, *of, nof, k, geo, step, core; u8 used, kind, ready, hide, old, leave; u32 mesh[4], tex[2]; double b[4]; }; // (of: a block's chunks; k: its chunk, or its block's name)
 enum { SET_FINE = 0, SET_BLOCK = 1, SET_OTHER = 2 };
 struct Geo { i32 set, from, count, on; float b[6]; }; // (a mesh the page rewrites as the camera moves: what the page says of it each frame)
+struct Core { i32 n, m, i0, j0, left; u32 key; }; // (a square of the core terrain: its corners a side, where its first stands in the grid, its triangles left and what covered it when they were last picked)
 struct Table { u32 tex; i32 band; };
 enum { TUBES_AT = 0, BITS_AT = 48, FREE_AT = 56, BANDS = 24 }; // (the bank's first: the tunnels' two rows of 24, the streets' window of bits as halves of words)
 enum : u32 { WHITE = 0xffffffff };
@@ -70,7 +71,7 @@ static inline void grow(float* b, const float* a) { for (int k = 0; k < 3; k++) 
 
 struct Land : Kit {
   Stream* s; float *now, *was; i32 nums, pics, paving, ani, first, ver, nn, skirt, *fine; u32 paveTex, white, zero, bits8; // (skirt: the streets' skirts' set; nums: vec4s in the bank, pics: {texture, sampler} after them; paving: the lots' paving is on; ani: log2 of the kit's anisotropy)
-  Row<Skin> skins; Row<Coat> coats; Row<Bit> p; Row<Set> g; Row<Geo> geos, geoWas; Row<Table> tabs; Row<i32> held, marks; i32* block; i32 street[10]; double reach[4]; // (street: the baked streets' skins, streets.h; reach: how far a ribbon is drawn, a pavement, a kerb, and a tile's own half diagonal on top)
+  Row<Skin> skins; Row<Coat> coats; Row<Bit> p; Row<Set> g; Row<Geo> geos, geoWas; Row<Table> tabs; Row<Core> cores; Row<i32> held, marks; double half, step; i32* block; i32 street[10]; double reach[4]; // (street: the baked streets' skins, streets.h; reach: how far a ribbon is drawn, a pavement, a kerb, and a tile's own half diagonal on top)
 
   void open(Stream* st, int n, int np, int log2) { s = st; nums = n; pics = np; ani = log2; ver = skirt = -1; first = 1; const int w = n * 4 + np * 2; now = (float*)halloc(w * 8); was = now + w; memset(now, 0, w * 8); if (s) { nn = s->n * s->n; fine = (i32*)halloc(nn * 8); block = fine + nn; memset(fine, 255, nn * 8); } }
   const float* num(const Skin& k, int i) const { return now + k.num[i] * 4; }
@@ -165,6 +166,30 @@ struct Land : Kit {
     Geo q = {st, 0, -1, 0, {}}; memcpy(q.b, b, 24); g.p[st].geo = geos.n; geos.push(q); geoWas.push(q); return g.p[st].geo;
   }
   void rewrite(int i, int buf, const void* d, u32 bytes) { if (!buf) span((const float*)d, (int)(bytes / 12), geos.p[i].b); again(g.p[geos.p[i].set].mesh[0], buf, d, bytes); }
+  // ---- the core terrain: heights H, N + 1 a side, step apart from -at, cut into K x K squares (each culled by itself; the points along an edge are in both,
+  // so they meet). Which way it faces is its material's own map. The streets' ground takes its place where that is drawn: a square wholly under it is
+  // hidden, of the others the cells under it are left out
+  void core(int skin, const float* H, int N, double at, double cell, int K) {
+    half = at; step = cell; auto cut = [&](int k) { return (int)jround((double)(k * N) / K); };
+    for (int cj = 0; cj < K; cj++) for (int ci = 0; ci < K; ci++) {
+      const int i0 = cut(ci), j0 = cut(cj), n = cut(ci + 1) - i0 + 1, m = cut(cj + 1) - j0 + 1; float* P = anew<float>(n * m * 3); float* o = P;
+      for (int j = 0; j < m; j++) for (int i = 0; i < n; i++, o += 3) { o[0] = line(i0 + i); o[1] = H[(j0 + j) * (N + 1) + i0 + i]; o[2] = line(j0 + j); }
+      u16* I = anew<u16>((n - 1) * (m - 1) * 6); u16* q = I; for (int j = 0; j < m - 1; j++) for (int i = 0; i < n - 1; i++) q = two(q, j * n + i, n);
+      float b[6]; span(P, n * m, b); const int st = set(SET_OTHER, 0); const Attr A = {POSITION, 0, F32 | 2, 0, 0, 12}; const Buf B = {P, (u32)(n * m) * 12};
+      const u32 id = g.p[st].mesh[0] = mesh(n * m, &A, 1, &B, 1, I, (int)(q - I), padded(b)); add(st, skin, id, b); const Core c = {n, m, i0, j0, 1, 0}; cores.push(c); g.p[st].core = cores.n;
+    }
+  }
+  float line(int i) const { return (float)(i * step - half); }
+  static u16* two(u16* q, int a, int n) { const u16 A = (u16)a, B = (u16)(a + n), D = (u16)(a + 1); q[0] = A; q[1] = B; q[2] = D; q[3] = B; q[4] = (u16)(B + 1); q[5] = D; return q + 6; }
+  // what of a core square is drawn, the covered ground having changed
+  void trim(Set& q) {
+    Core& c = cores.p[q.core - 1]; Bit& t = p.p[q.first]; q.hide = s->covered(t.b[0], t.b[2], t.b[3], t.b[5]); if (q.hide) return;
+    u32 key = 1; const int a = (int)fl(t.b[0] / s->S) - s->i0, b = (int)fl(t.b[3] / s->S) - s->i0, e = (int)fl(t.b[2] / s->S) - s->j0, f = (int)fl(t.b[5] / s->S) - s->j0; bool any = false;
+    for (int j = e > 0 ? e : 0; j <= f && j < s->n; j++) for (int i = a > 0 ? a : 0; i <= b && i < s->n; i++) { const u8 v = s->mask[j * s->n + i]; any |= v != 0; key = (key ^ v) * 16777619u; } if (!any) key = 0;
+    if (key == c.key) { q.hide = !c.left; return; } c.key = key; u16* I = anew<u16>((c.n - 1) * (c.m - 1) * 6); u16* o = I;
+    for (int j = 0; j < c.m - 1; j++) for (int i = 0; i < c.n - 1; i++) if (!any || !s->covered(line(c.i0 + i), line(c.j0 + j), line(c.i0 + i + 1), line(c.j0 + j + 1))) o = two(o, j * c.n + i, c.n);
+    const int n = (int)(o - I); c.left = n; q.hide = !n; if (n) { again(q.mesh[0], 0xff, I, (u32)n * 2); range(t.id, 0, (u32)n); }
+  }
   // ---- an outer tile: its maps of side w; box: over its positions; at: its square's corner and side
   int tile(int skin, int n, const float* pos, const void* ix, int nix, bool wide, const void* alb, const void* nor, int w, const float* own, const double* at) {
     const int st = set(SET_OTHER, 0); float b[6]; span(pos, n, b);
@@ -196,7 +221,7 @@ struct Land : Kit {
     for (int i = 0; i < g.n; i++) {
       Set& q = g.p[i]; if (!q.used) continue; bool again = all;
       if (q.kind == SET_FINE && s->p[q.k].shown == FINE && s->p[q.k].fstep != q.step) { q.step = s->p[q.k].fstep; again = true; }
-      if (q.kind == SET_OTHER && s && (cut || q.hide == 2)) q.hide = q.b[2] > q.b[0] && s->covered(q.b[0], q.b[1], q.b[2], q.b[3]);
+      if (q.core) { if (cut) trim(q); } else if (q.kind == SET_OTHER && s && (cut || q.hide == 2)) q.hide = q.b[2] > q.b[0] && s->covered(q.b[0], q.b[1], q.b[2], q.b[3]);
       if (q.geo >= 0) {
         const Geo& a = geos.p[q.geo]; Geo& o = geoWas.p[q.geo]; Bit& t = p.p[q.first]; q.hide = !a.on; if (differ(a.b, o.b, 6)) { memcpy(t.b, a.b, 24); again = true; }
         if (a.from != o.from || a.count != o.count) range(t.id, (u32)a.from, (u32)a.count); o = a;
@@ -213,6 +238,6 @@ struct Land : Kit {
     }
     for (int i = 0; i < gone.n; i++) free(gone.p[i]); hfree(gone.p); Kit::end(); return marks.n;
   }
-  void end() { for (int i = 0; i < g.n; i++) if (g.p[i].used) hfree(g.p[i].of); for (int i = 0; i < coats.n; i++) if (coats.p[i].used) hfree(coats.p[i].l); hfree(skins.p); hfree(coats.p); hfree(p.p); hfree(g.p); hfree(geos.p); hfree(geoWas.p); hfree(tabs.p); hfree(held.p); hfree(marks.p); hfree(now); hfree(fine); Kit::free(); }
+  void end() { for (int i = 0; i < g.n; i++) if (g.p[i].used) hfree(g.p[i].of); for (int i = 0; i < coats.n; i++) if (coats.p[i].used) hfree(coats.p[i].l); hfree(skins.p); hfree(coats.p); hfree(p.p); hfree(g.p); hfree(geos.p); hfree(geoWas.p); hfree(tabs.p); hfree(cores.p); hfree(held.p); hfree(marks.p); hfree(now); hfree(fine); Kit::free(); }
 };
 }
