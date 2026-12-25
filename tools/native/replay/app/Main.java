@@ -1,6 +1,6 @@
 package com.skywright.replay;
 
-import android.app.Activity; import android.graphics.Bitmap; import android.graphics.Color; import android.os.*; import android.view.*; import android.webkit.*; import android.widget.*;
+import android.app.Activity; import android.graphics.Bitmap; import android.graphics.Color; import android.opengl.*; import android.os.*; import android.view.*; import android.webkit.*; import android.widget.*;
 import java.io.*; import java.net.*; import java.nio.charset.StandardCharsets; import java.util.concurrent.CountDownLatch;
 
 /** Fetches the recordings from the Mac, has the system's web view play each (browser), then plays each itself twice (the second finds its shaders kept) and sends back the numbers (../README.md). */
@@ -27,11 +27,16 @@ public class Main extends Activity {
             tell("DONE. Thank you! You can delete this app now."); for (String t : T) new File(getCacheDir(), t.split(" ")[0]).delete();
         } catch (Throwable e) { tell("Failed: " + e); try { post("/failed", e.toString().getBytes()); } catch (IOException x) { } }
     }
+    /** Whether a window here can have 4 samples a pixel (as Filament asks, PlatformEGL.cpp); where not, the browser's turn goes without too */
+    static boolean smooth() {
+        EGLDisplay d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); int[] n = new int[2]; EGL14.eglInitialize(d, n, 0, n, 1); EGLConfig[] c = new EGLConfig[1];
+        return EGL14.eglChooseConfig(d, new int[] { EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 24, EGL14.EGL_SAMPLE_BUFFERS, 1, EGL14.EGL_SAMPLES, 4, EGL14.EGL_NONE }, 0, c, 0, 1, n, 0) && n[0] > 0;
+    }
     /** The browser's turn: the page (../play.html) in the system's web view, till its title says it has done */
     void browser() throws Exception {
         CountDownLatch done = new CountDownLatch(1), gone = new CountDownLatch(1); WebView[] v = new WebView[1];
         runOnUiThread(() -> { WebView w = v[0] = new WebView(this); w.getSettings().setJavaScriptEnabled(true); w.setWebViewClient(new WebViewClient()); w.setWebChromeClient(new WebChromeClient() { @Override public void onReceivedTitle(WebView x, String t) { if ("DONE".equals(t)) done.countDown(); } });
-            root.addView(w, 0, new FrameLayout.LayoutParams(-1, -1)); w.loadUrl(host + "/#go"); });
+            root.addView(w, 0, new FrameLayout.LayoutParams(-1, -1)); w.loadUrl(host + (smooth() ? "/#go" : "/#go-plain")); });
         done.await(); runOnUiThread(() -> { root.removeView(v[0]); v[0].destroy(); gone.countDown(); }); gone.await(); Thread.sleep(10000);
     }
     void fetch(String name) throws IOException {
@@ -47,5 +52,6 @@ public class Main extends Activity {
         ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 90, o); String q = "?by=app&name=" + name + "&go=" + go; post("/picture" + q, o.toByteArray()); post("/result" + q, r[0].getBytes(StandardCharsets.UTF_8));
         Thread c = new Thread(Main::close); c.start(); c.join(); CountDownLatch gone = new CountDownLatch(1); runOnUiThread(() -> { root.removeView(v[0]); gone.countDown(); }); gone.await();
     }
-    void post(String path, byte[] b) throws IOException { HttpURLConnection c = (HttpURLConnection) new URL(host + path).openConnection(); c.setDoOutput(true); c.setRequestMethod("POST"); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); } c.getResponseCode(); }
+    void post(String path, byte[] b) throws IOException { for (int k = 0; ; k++) try { send(path, b); return; } catch (IOException e) { if (k == 20) throw e; SystemClock.sleep(3000); } } // (a minute for the network to come back)
+    void send(String path, byte[] b) throws IOException { HttpURLConnection c = (HttpURLConnection) new URL(host + path).openConnection(); c.setDoOutput(true); c.setRequestMethod("POST"); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); } c.getResponseCode(); }
 }

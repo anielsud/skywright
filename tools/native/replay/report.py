@@ -7,4 +7,4 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], '*.json')), key=lambda f: (o
     r = json.load(open(f)); n = os.path.basename(f)[:-5].replace('.rec.gz', '')
     if 'failed' in r: print(f'{n:34}', 'FAILED', r['failed']); continue
     g, c, u = r['gap'], r['core'], [x for x in r['gpu'] if x > 0]
-    print(f"{n:34}{r['drawn'] / r['secs']:9.1f}{q(g, .5):9.1f}{q(g, .9):7.1f}{q(g, .99):7.1f}{q(c, .5):9.2f}{q(c, .9):7.2f}{q(u, .5):8.1f}{r.get('allThreadsMs', float('nan')):9.1f}{(r['createMs'] + r['loadMs'] + r['settleMs']) / 1000:7.1f}s{r['errors']:7d}  {r['error'][:80]}  draws {r['draws']} triangles {r['triangles']} skipped {r['ticks'] - r['drawn']}")
+    print(f"{n:34}{r['drawn'] / r['secs']:9.1f}{q(g, .5):9.1f}{q(g, .9):7.1f}{q(g, .99):7.1f}{q(c, .5):9.2f}{q(c, .9):7.2f}{q(u, .5):8.1f}{r.get('allThreadsMs', float('nan')):9.1f}{(r['createMs'] + r['loadMs'] + r['settleMs']) / 1000:7.1f}s{r['errors']:7d}  {r['error'][:80]}  draws {r['draws']} samples {r.get('samples')} triangles {r['triangles']} skipped {r['ticks'] - r['drawn']}")

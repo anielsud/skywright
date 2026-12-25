@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "skygfx.h"
+extern "C" uint32_t sg_native_samples(void);
 typedef std::vector<float> List;
 static double now(clockid_t c = CLOCK_MONOTONIC) { timespec t; clock_gettime(c, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
 struct Entry { uint32_t kind, bytes, count; const uint8_t* p; };
@@ -36,9 +37,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_skywright_replay_Main_play(JNIEnv*
     Entry e; double load = 0; uint32_t frames = 0;
     while (R.next(e) && e.kind != 3) { const double t = now(); if (e.count) sg_tape(e.p, e.bytes, e.count); if (e.kind == 2) { sg_frame(nullptr, 0); frames++; } load += now() - t; drain(); }
     Run r; std::vector<size_t> off; while (R.next(e)) { off.push_back(r.data.size()); r.data.insert(r.data.end(), e.p, e.p + e.bytes); r.all.push_back(e); } gzclose(R.f); for (size_t i = 0; i < off.size(); i++) r.all[i].p = r.data.data() + off[i];
-    const double t2 = now(); SgStats s{}; int still = 0; while (still < 30 && now() - t2 < 60000) { sg_frame(nullptr, 0); sg_stats(&s); still = s.compilesPending || s.gpuPending > 1 ? 0 : still + 1; drain(); usleep(4000); } const double settle = now() - t2;
+    const double t2 = now(); SgStats s{}; int still = 0; while (still < 30 && now() - t2 < 60000) { sg_frame(nullptr, 0); sg_stats(&s); still = s.compilesPending ? 0 : still + s.rendered; drain(); usleep(4000); } const double settle = now() - t2;
     const double g0 = now(), p0 = now(CLOCK_PROCESS_CPUTIME_ID); AChoreographer_postFrameCallback64(AChoreographer_getInstance(), Run::vsync, &r); while (!r.done) ALooper_pollOnce(-1, 0, 0, 0); const double secs = (now() - g0) / 1e3, all = now(CLOCK_PROCESS_CPUTIME_ID) - p0;
-    char head[700]; snprintf(head, sizeof head, "{\"createMs\":%.0f,\"loadMs\":%.0f,\"loadFrames\":%u,\"settleMs\":%.0f,\"secs\":%.2f,\"ticks\":%u,\"drawn\":%zu,\"allThreadsMs\":%.2f,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"escaped\":%u,\"error\":\"%s\"", made, load, frames, settle, secs, r.ticks, r.core.size(), all / std::max<size_t>(1, r.core.size()), r.s.draws, r.s.triangles, errors, r.s.escaped, firstError.c_str());
+    char head[700]; snprintf(head, sizeof head, "{\"samples\":%u,\"createMs\":%.0f,\"loadMs\":%.0f,\"loadFrames\":%u,\"settleMs\":%.0f,\"secs\":%.2f,\"ticks\":%u,\"drawn\":%zu,\"allThreadsMs\":%.2f,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"escaped\":%u,\"error\":\"%s\"", sg_native_samples(), made, load, frames, settle, secs, r.ticks, r.core.size(), all / std::max<size_t>(1, r.core.size()), r.s.draws, r.s.triangles, errors, r.s.escaped, firstError.c_str());
     std::string out = head + list("gap", r.gap) + list("core", r.core) + list("cpu", r.cpu) + list("gpu", r.gpu) + "}"; usleep(300000); ANativeWindow_release(win); return E->NewStringUTF(out.c_str());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_skywright_replay_Main_close(JNIEnv*, jclass) { sg_destroy(); }
