@@ -68,7 +68,7 @@ export class Built {
     this.aboard = full ? new Aboard(this, this.radius) : null; this.fly(ac);
   }
   // what moves it: a vehicle's numbers, or nothing
-  fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.rows.length * 2)) }) : new Still(this.shop, this.V, this.rows.length * 2); this.aboard?.by(this.craft); this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
+  fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.rows.length * 2)) }) : new Still(this.shop, this.V, this.rows.length * 2); this.aboard?.by(this.craft); this.craft.again(); if (ac?.counts) this.craft.glows(this.solos); this.place(); this.root.updateMatrixWorld(true); }
   material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = flagsOf(E, k) & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
   geometry(a, at, nv, ni, w, ix, names) { // (a: where each list is)
     const E = this.shop.E, g = new THREE.BufferGeometry(); names.forEach(([n, z, t], k) => { const p = a[at + k] >>> 0; if (p) g.setAttribute(n, new Lent(E, TYPES[t], p, nv * z, z, t > 0, this)); });
@@ -139,8 +139,8 @@ export class Built {
     const C = this.craft; for (const q of this.solos) { const on = C.at(q.node, q.matrix); q.visible = on && q.seen; if (q.scale) q.matrix.scale(q.scale); if (q.mesh) { q.mesh.visible = q.visible; q.mesh.matrixWorldNeedsUpdate = true; } } for (const c of this.crew) { c.root.visible = C.at(c.node, c.root.matrix) && !c.hidden; c.root.matrixWorldNeedsUpdate = true; } if (this.hung) for (const { node, mesh } of this.hung) { if (node < 0) continue; if (!C.at(node, mesh.matrix)) mesh.matrix.makeScale(0, 0, 0); mesh.matrixWorldNeedsUpdate = true; }
   }
   // a frame on, its numbers moved (Aircraft.seen, the hangar's control check): what turns, turned; folding legs cut off at the skin
-  step(dt) {
-    if (!this.V) return; const C = this.craft; if (this.sore.size) this.again(); C.step(dt); if (C.discs) C.discs.forEach((_, i) => { const [part, clear] = C.disc(i); for (const q of this.solos) if (q.what === SOLO.DISC && q.part === part) q.clear = clear; }); this.place(); this.root.updateMatrixWorld(true);
+  step(dt, glow) {
+    if (!this.V) return; const C = this.craft; if (this.sore.size) this.again(); C.step(dt, glow); if (C.discs) C.discs.forEach((_, i) => { const [part, clear] = C.disc(i); for (const q of this.solos) if (q.what === SOLO.DISC && q.part === part) q.clear = clear; }); this.place(); this.root.updateMatrixWorld(true);
     for (const { part, plane } of this.legs) { if (!C.ac || C.ac.gearT > 0.999 || this.off.has(part)) { plane.constant = 1e6; continue; } /* (fully down, or lying somewhere: no cut) */ C.at(this.tops[part], _m); _m.premultiply(this.root.matrixWorld); plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0).transformDirection(_m), new THREE.Vector3(0, -0.03, 0).applyMatrix4(_m)); }
   }
   // where its folding legs are cut off now: [part, a plane in the world] each

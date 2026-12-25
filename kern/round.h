@@ -3,7 +3,7 @@
 //         aircraft, what of the traffic it meets in its new places, a boat's wake, the smoke and fire, falling buildings
 //         and whoever is on foot: you, out of it, or those of the crowd knocked over
 //   see   its people, as the g and the controls move them, then the camera (a seat's eye is its sitter's), what the g does to the eyes, the air rushing past, the weather there, the vehicle's lamps, what there is
-//         to hear, whether the flight is over, what the voice in the cockpit says, and, looking out of it, its instruments and screens
+//         to hear, the ring race or the landing challenge, whether the flight is over, what the voice in the cockpit says, and, looking out of it, its instruments and screens
 // The page says once what flies (rdWith), and each frame what it alone knows (In). What it has to show, play or write comes back as numbers (Out) and as the events of play.h.
 #pragma once
 #include "play.h"
@@ -17,7 +17,7 @@
 #include "afoot.h"
 namespace game {
 struct Whole {
-  enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, CREW, LIVE, AFOOT, HOW_MANY };
+  enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, CREW, LIVE, AFOOT, RACE, APPROACH, HOW_MANY };
   void* with[HOW_MANY]; template <class T> T* its(int k) const { return (T*)with[k]; }
   // built: there are built things to stand on; surf: the roads lie on the baked layout; seen: the vehicle is drawn; damp: how much the wet and the cloud hide of its shock; lamps, fog: as its lamps have them; deck: the pad's height, NaN: not started there; boat: it has a wake
   struct In { double now, built, surf, dark, seen, damp, lamps, fog, deck, boat; V3 at; /* (where the camera is, as the last frame left it) */
@@ -37,23 +37,26 @@ struct Whole {
     Street& T = *its<Street>(STREET); T.cam = 1; T.surf = in.surf != 0; T.night = in.dark != 0; T.camx = eye.x; T.camy = eye.y; T.camz = eye.z; out.drove = T.update(dt); T.fly(dt);
     Movers& M = *its<Movers>(MOVERS); M.boats(dt, in.now, &eye); M.heli(dt); M.plane(dt); for (int k = 0; k < M.nPuff; k++) { const double* q = M.puff[k]; F.smoke.add(q[0], W.water + 0.3, q[1], q[2], 0.2, q[3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); } // (the boats' wakes)
     out.heli = M.R[HELI].p; out.land = M.H.land; out.plane = M.R[PLANE].p; Nav *a = its<Nav>(NAV_HELI), *b = its<Nav>(NAV_PLANE); out.lampsHeli = a ? a->frame(dt, out.land, 0, in.lamps, in.fog, 0) : 0; out.lampsPlane = b ? b->frame(dt, 1, 0, in.lamps, in.fog, 0) : 0;
-    out.met = nEv; P.met(A); if (F.wake && in.boat != 0) F.wake->step(F, A, dt); const V3 wind = X.s.windBase + X.s.gust; fxStep(&F, dt, wind.x, wind.z);
+    nDown = 0; out.met = nEv; P.met(A); if (F.wake && in.boat != 0) F.wake->step(F, A, dt); const V3 wind = X.s.windBase + X.s.gust; fxStep(&F, dt, wind.x, wind.z);
     if (Wreck* K = its<Wreck>(WRECK); K && K->H.n) for (int k = 0; k < P.out.parts; k++) K->frame(P.out.h, eye.x, eye.z); // (nothing touched yet: nothing to do)
     if (Afoot* K = its<Afoot>(AFOOT)) K->frame(P, A, id, P.in.foot != 0);
+    for (int i = 0; i < nEv && nDown < 4; i++) if (EV[i].kind == (double)V_LANDING) down[nDown++] = EV[i].a[0]; // (touch-downs: the landing challenge and the voice go by them)
     return nEv;
   }
   int see(double* d, const i32* n, double id) {
     Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Eye& E = *its<Eye>(EYE); Vehicle A = vehicleAt(d, n); const Head& h = A.h; const bool dead = h.dead != 0; nEv = nOff = nBits = 0; P.out.shake = P.out.shock = 0;
+    Race* R = its<Race>(RACE); if (R) R->frame(h, in.moved, in.now); Approach* L = its<Approach>(APPROACH); if (L) L->frame(h, nDown ? down[0] : NONE_H);
     Aboard* B = its<Aboard>(CREW); if (B && !dead) { B->pose(A, 0, in.moved); if (in.sits != 0) { const V3 e = B->eye(); E.in.seat[0] = e.x; E.in.seat[1] = e.y; E.in.seat[2] = e.z; } }
     Afoot* K = its<Afoot>(AFOOT); const bool foot = (int)in.mode == Eye::WALK; EN = {}; EN.shapes = in.built != 0; if (foot) K->look(E, A, id); else E.vehicle((int)in.mode, A); cam = E.out.at; vel = E.out.vel;
     if (Sight* S = its<Sight>(SIGHT)) { const double g = B && B->felt && !dead ? dot(B->f, unit(rot(in.up, {h.qx, h.qy, h.qz, h.qw}))) : 1; S->step(dead ? 0 : in.moved, g, in.suit != 0, in.shows != 0 && !dead); }
     if (F.rush) F.rush->step(in.dt, cam, V(h, v), h.airFx, in.rush != 0 && !dead);
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
-    plOver(&P, in.over != 0); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; C->frame(h, in.dt); }
+    plOver(&P, in.over != 0 || (R && R->done != 0) || (L && L->done != 0)); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; for (int i = 0; i < nDown && !dead; i++) C->landing(down[i]); C->frame(h, in.dt); } nDown = 0;
     if (Displays* L = its<Displays>(LIVE); L && in.inside != 0 && !dead) L->frame(A, in.dt, B && B->felt ? &B->f : 0, P.heard.wheelV, its<Movers>(MOVERS));
     if (K) K->offers(A, id, in.dt, foot); return nEv;
   }
   V3 cam, vel; // (the camera's, this frame)
+  double down[4]; int nDown; // (this frame's touch-downs, m/s)
 };
 EX(rdChance) void rdChance(u32 s) { seed = s; } // (tests: chance from the same start)
 EX(rdNew) Whole* rdNew() { Whole* R = (Whole*)halloc(sizeof(Whole)); memset((void*)R, 0, sizeof *R); return R; }

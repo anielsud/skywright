@@ -1,7 +1,9 @@
 // A vehicle built in compiled code (shop.js), moving: what the works say moves on it (kern/build/motion.h) given to the flight's module (kern/craft.h), then a call
 // a frame that drives, places and shows it all from the vehicle's own block of numbers, straight into the renderer's table of places. The page asks after a node of
 // its tree by that node's number (who sits there, a lamp, a flame).
+import * as THREE from 'three';
 import { block, field, nth } from './flightK.js';
+import { SOLO } from './solo.js';
 
 const ROW = 40, MAT = 28, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)
 const spent = new FinalizationRegistry(({ E, C, m }) => { E.craftEnd(C); E.hfree(m); });
@@ -25,9 +27,16 @@ export class Craft {
   }
   // its memory, as it is now (the module's can grow at any call)
   get f() { const b = this.E.memory.buffer; if (this.buf !== b) { this.buf = b; this.D = new Float64Array(b); this.I = new Int32Array(b); } return this.D; }
-  // a frame on
-  step(dt) {
+  // what is lit by the vehicle's state (kern/craft.h Glow), said once: its flames, their hot cores, its wingtip lamps. solos: Built's, each given what it is at each step
+  glows(solos) {
+    const G = [], of = []; for (const q of solos) { const k = this.ac.parts.findIndex((p) => p.i === q.part), p = this.ac.parts[k]; if (!p) continue; const how = q.what === SOLO.BULB ? (p.light?.type === 'nav' ? +(p.light.color === 0xffffff) : -1) : p.engine ? 0 : -1; if (how < 0 || q.what > SOLO.BULB) continue; G.push(q.what, k, how, 0); of.push(q); }
+    const E = this.E, m = E.halloc(G.length * 4 + 8) >>> 0; new Int32Array(E.memory.buffer, m, G.length).set(G); this.G = E.craftGlows(this.C, m, of.length) >>> 0; E.hfree(m); this.lit = of;
+  }
+  // a frame on. glow: its flames and lamps as its state has them (a flight's; not where the page sets them)
+  step(dt, glow = false) {
     const ac = this.ac; block(ac, (E, p, c) => { const f = this.f, g = this.m >> 3; f[g] = dt; f[g + 1] = ac.gearT; f[g + 2] = ac.flaps; f[g + 3] = ac.mach || 0; f[g + 4] = ac.onGround && (ac.ctl.throttle || 0) < 0.1 && (ac.v?.length?.() || 0) > 6 ? 1 : 0; f[g + 5] = ac.crewSteer || 0; this.changed += E.craftStep(this.C, p, c, this.m, this.kids); });
+    if (!glow || !this.lit?.length) return;
+    const f = this.f, o = this.G >> 3; this.lit.forEach((q, i) => { const a = o + i * 4; if (!f[a]) return; q.seen = f[a + 3] !== 0; if (q.what !== SOLO.BULB) q.clear = f[a + 1]; if (q.what === SOLO.FLAME) (q.scale ||= new THREE.Vector3()).set(1, f[a + 2], 1); });
   }
   // how clear prop i's disc is, and whose it is
   disc(i) { return [this.discs[i][1], this.f[(this.k[i] >> 3) + 1]]; }

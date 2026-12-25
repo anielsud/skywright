@@ -55,7 +55,7 @@ export async function runCase(c) {
   check('the points by cell', () => cells(NA), () => cells(NB));
   const lanes = (G) => ({ n: G.n, top: G.top, slots: G.slots, col: G.col, cum: G.cum, totalLen: G.totalLen, grid: G.grid, out: [G.out.start, G.out.at], into: [G.into.start, G.into.at], deg: Uint16Array.from({ length: G.slots }, (_, s) => G.deg.get(s < G.top ? s : G.top - s) || 0) });
   let GA, GB; check('the traffic\'s lanes', () => lanes((GA = new RoadLanes(NA))), () => lanes((GB = new RoadLanes(NB))));
-  const sig = (S) => ({ group: S.group, nodes: [...S.nodes.values()].map((n) => [n.key, n.x, n.y, n.z, n.off, n.heads]) }); check('the signals', () => sig(new Signals(GA, { city: true })), () => sig(new Signals(GB, { city: true })));
+  const sig = (S) => ({ group: S.group, nodes: [...S.nodes.values()].map((n) => { S.pole(n); return [n.key, n.x, n.y, n.z, n.off, n.heads, Math.round(n.px * 1e6), Math.round(n.pz * 1e6)]; }) }); check('the signals', () => sig(new Signals(GA, { city: true })), () => sig(new Signals(GB, { city: true })));
   const meta = JSON.parse(readFileSync(new URL('meta.json', dir))), wl = meta.water ?? w.loc.water;
   for (const f of ['hi', 'far']) { const n = meta[f].n, sp = meta[f].size / (n - 1), b = file(f + '.bin.gz'), u = new Uint16Array(b.buffer, b.byteOffset, n * n);
     const decode = () => { const H = new Float32Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } } return H; };

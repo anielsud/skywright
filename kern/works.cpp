@@ -43,6 +43,7 @@ EX(plait) void plait(const u8* s, int n, int b, int corners, u8* o) {
 }
 #include "build/model.h"
 #include "build/tree.h"
+#include "build/lamps.h"
 // how much this module's heap has been given in all: past a size, what's made next is made in another (worksK.js)
 EX(given) u32 given() {
 #ifdef LENT_MEMORY

@@ -68,6 +68,7 @@ namespace thinning {
 #include "aboard.h"
 #include "displays.h"
 #include "afoot.h"
+#include "pacer.h"
 #include "round.h"
 #include "picture.h"
 #include "hangar.h"

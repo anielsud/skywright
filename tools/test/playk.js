@@ -22,6 +22,7 @@ const RUNS = [
   { id: 'into a tower', car: 'Kestrel', world: 'nyc', n: 260, tower: true, air: true, c: () => on({ throttle: 1 }), must: ['building'] },
   { id: 'a car into walls', car: 'Dune Buggy', world: 'nyc', n: 900, walls: true, c: (i) => on(i % 220 < 150 ? { gas: 1, roll: wave(i, 60, 0.4) } : { rev: 1, roll: 0.5 }), must: ['wall'] },
   { id: 'a car driven about', car: 'Dune Buggy', world: 'islands', n: 1200, c: (i) => on({ gas: i < 30 || i % 300 > 240 ? 0 : 1, rev: i % 300 > 260 ? 1 : 0, roll: wave(i, 50, 0.9), hand: i % 200 > 185 ? 1 : 0 }), must: ['started'] },
+  { id: 'a car among trees standing in one another', car: 'Dune Buggy', world: 'islands', n: 200, grown: true, from: (ac, env) => ac.spawn(env, new THREE.Vector3(566, 0, 843), -1.667, { air: true, alt: 1.2, speed: 30 }), c: () => on({ gas: 1 }), must: ['tree'] }, // (a part that meets one already down meets the next: where wood() grows these two)
   { id: 'a bike on the stunt park', car: 'Dirt Bike', world: 'canyon', n: 1100, park: true, c: () => on({ gas: 1 }), must: ['BOOST'] },
   { id: 'a boat on the water park', car: 'Speedboat', world: 'islands', n: 1100, water: true, c: () => on({ gas: 1 }), must: ['MEGA'] },
   { id: 'a rocket off its pad', car: 'Rocket', world: 'islands', n: 900, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0, pitch: i > 700 ? 0.2 : 0 }), must: ['started', 'held', 'flew'] },
@@ -37,11 +38,11 @@ const HEARD = ['doppler', 'groundSpeed', 'slip', 'wheelV', 'buffet', 'rattle'], 
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), w = await worldAt(c.world), { world, env } = w, r = RUNS.find((q) => q.id === c.run), cam = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), userData: {} }, design = presets.find((p) => p.name === r.car);
   const place = (ac) => {
-    world.reset(); OldHits.of(world).reset(); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); if (r.from) r.from(ac, env);
+    world.reset(); world.flora?.reset(); if (r.grown) wood(world); OldHits.of(world).reset(); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); /* (no trees but those the run grows: none left from a case before) */ if (r.from) r.from(ac, env);
     else if (r.park) { const P = world.stunts.park; ac.spawn(env, P.start.pos, P.start.heading); } else if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); }
     else if (r.pad) { world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); world.pad.N[1] = 1; /* (its arm swung clear: armT) */ }
     else if (r.tower || r.walls) { const [B, x, z, y] = tower(world, r.walls ? 6 : 200, !!r.walls); ac.spawn(env, new THREE.Vector3(x, 0, z), Math.atan2(B.ux, B.uz), r.walls ? {} : { air: true, alt: y, speed: 110 }); }
-    else if (r.trees) { const t = (woods[r.id] ||= wood(world)); ac.spawn(env, new THREE.Vector3(t[0], 0, t[2] + 180), 0, { air: true, alt: 9, speed: 60 }); } else { const R = world.runway; ac.spawn(env, new THREE.Vector3(R.x, 0, R.len / 2 - 60), 0); }
+    else if (r.trees) { const t = (woods[r.id] ||= wood(world)); grow(world, t.at); OldHits.of(world).again(); ac.spawn(env, new THREE.Vector3(t[0], 0, t[2] + 180), 0, { air: true, alt: 9, speed: 60 }); } else { const R = world.runway; ac.spawn(env, new THREE.Vector3(R.x, 0, R.len / 2 - 60), 0); }
     if (r.lift) ac.v.set(0, 1700, 0);
   };
   const woods = {}, fly = (now) => {
@@ -83,8 +84,10 @@ function tower(w, far, low) {
   const p = new THREE.Vector3(), L = w.wallBoxes(0, 0, 900, []).filter((b) => b.y1 - b.y0 > 25 && b.e?.dk).sort((a, b) => a.x ** 2 + a.z ** 2 - b.x ** 2 - b.z ** 2 || a.x - b.x);
   for (const B of L) { const g = w.groundAt(B.x, B.z).h, up = low ? 1.5 : (B.y1 - g) * 0.5, on = (d) => w.treeHit(p.set(B.x + B.ux * d, g + up, B.z + B.uz * d), false); let first = null; for (let d = B.hl + far + 10; d > 0; d -= 1) if (on(d)) { first = d; break; } if (first !== null && first < B.hl + 2) return [B, B.x + B.ux * (B.hl + far), B.z + B.uz * (B.hl + far), up]; } throw new Error('no tower stands clear');
 }
+// the trees round a place, grown (the game's own)
+function grow(w, at) { stepping(() => { for (let k = 0; k < 60; k++) { w.flora.update(at, 100); if (!w.flora.grove.left(400)) break; } }); }
 // a wood for both: the game's own, grown there; [x, foot, z]: a tall tree of it on flat ground, with `run` metres of flat ground before it
 function wood(w, run = 180) {
   const R = rng(3), H = WorldK.of(w).hits; for (let i = 0; i < 4e5; i++) { const x = (R() - 0.5) * 6000, z = (R() - 0.5) * 6000, h = [0, 1, 2, 3, 4].map((k) => w.heightAt(x, z + k * 40)); if (Math.min(...h) < w.waterLevel + 3 || Math.max(...h) - Math.min(...h) > 5) continue;
-    const at = new THREE.Vector3(x, h[0], z); stepping(() => { for (let k = 0; k < 60; k++) { w.flora.update(at, 100); if (!w.flora.grove.left(400)) break; } }); OldHits.of(w).again(); const t = H.trunks(x, z, 60).find((q) => q[4] > 11); if (t) return t; } throw new Error('no wood on flat ground');
+    const at = new THREE.Vector3(x, h[0], z); grow(w, at); OldHits.of(w).again(); const t = H.trunks(x, z, 60).find((q) => q[4] > 11); if (t) return Object.assign(t, { at }); } throw new Error('no wood on flat ground');
 }

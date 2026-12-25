@@ -6,7 +6,7 @@ import { Displays } from './displays.js';
 import { seatsIn } from './peopleK.js';
 import { happenings, handsOf, lent, whole } from './flightK.js';
 
-const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16; // (round.h Round)
+const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Round)
 const FLY = 13, IN = 27, OUT = 13; // (how many numbers fly() needs of In; all of In; Out)
 export class RoundK {
   // f: the flight (main.js F); rig: its cameras; gvis: what the g does to the eyes
@@ -29,9 +29,9 @@ export class RoundK {
   // the rest of the frame. moved: the game's time it took; dt: its real time; focus: what the camera looks at instead of the vehicle; foot: you are out of it; over: the flight's over already; shows: { rate, metric, players }, as Displays.before takes them -> what happened
   see(dt, moved, { focus = null, foot = false, over = false, rush = false, shows = {} } = {}) {
     const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig, st = ac.dead || foot ? null : rig.curStation(ac), inside = rig.mode === 'cockpit' && !focus && !foot, B = this.crew, sits = inside && !!st && !!B, mode = rig.before(dt, ac, world, foot ? null : focus, moved, sits, foot), S = this.gvis.sight(world), u = st?.up; if (sits) B.from(st);
-    this.with(EYE, rig.p); this.with(CREW, B?.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const wx = world.wxBefore();
+    this.with(EYE, rig.p); this.with(CREW, B?.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const M = f.mission, m = M?.S.in(world).p; this.with(RACE, M?.race ? m : 0); this.with(APPROACH, M && !M.race ? m : 0); const wx = world.wxBefore();
     const D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null; this.with(LIVE, D?.p); D?.before(ac.x.x, ac.x.z, { ...shows, warns: f.stallWarn });
-    const I = this.look().in; I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
+    const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
     const n = play.call(() => lent(ac, wx, (d, c, id) => this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); rig.after(dt, ac, focus, foot);
     this.gvis.draw(inside && !!st && !ac.dead); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12]; return L;
   }
