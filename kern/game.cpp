@@ -342,10 +342,11 @@ EX(ctInfo) double* ctInfo(City* c, int q, int i) {
   if (q == 0) { memcpy(O, c->stat, sizeof c->stat); O[City::STATS] = c->made.n; O[City::STATS + 1] = c->up.n; } else if (q == 1) memcpy(O, c->mem, sizeof c->mem); else if (q == 2) { const Mass& m = c->M.p[i]; O[0] = m.in; O[1] = m.cut; O[2] = m.carved; } else { const Form& d = c->D.p[i]; O[0] = d.mass; O[1] = d.P.n; O[2] = d.P.w; O[3] = (double)(uptr)d.P.off; O[4] = d.placed; } return O;
 }
 EX(twVis) void twVis(Town* t, int i, int v) { t->vis(i, v); }
-EX(twGet) int twGet(Town* t, int i, int q) { const TwRow& r = t->R.p[i]; return q == 0 ? r.vis : q == 1 ? r.a : q == 2 ? r.n : q == 3 ? r.lv : q == 4 ? r.cast : r.sv == 1; }
+EX(twGet) int twGet(Town* t, int i, int q) { const TwRow& r = t->R.p[i]; return q == 0 ? r.vis : q == 1 ? r.a : q == 2 ? r.n : q == 3 ? r.lv : q == 4 ? r.cast : q == 6 ? r.foot : r.sv == 1; }
 EX(twFar) void twFar(Town* t, int i, int g, int b, int bn) { TwRow& r = t->R.p[i]; r.g = g; r.b = b; r.bn = bn; t->look = 1; } // (furniture's group, -1 none, and its far part)
 EX(twTally) double* twTally(Town* t) { t->count(O); return O; }
-EX(twCell) void twCell(Town* t, int g, int near, int far) { t->C.push({near, far, 0, 0}); t->G.p[g].nc++; } // (the newest group's)
+EX(twFoot) void twFoot(Town* t, int i, double key, int pb, int cb) { t->footOf(i, key, pb, cb); }
+EX(twCell) void twCell(Town* t, int g, int near, int far, double key) { TwCell c = {near, far, 0, 0, -1, key}; t->footFor(c); t->C.push(c); t->G.p[g].nc++; t->look = 1; } // (the newest group's)
 EX(twGroup) int twGroup(Town* t, int g, int q) { const TwGroup& G = t->G.p[g]; return q == 0 ? G.from : q == 1 ? G.fa : q == 2 ? G.one : t->C.p[G.c0 + q - 3].inSet; }
 EX(twLevels) void twLevels(Town* t, int g, int a, int b, int c) { i32* l = t->G.p[g].lv; l[0] = a; l[1] = b; l[2] = c; t->look = 1; }
 EX(twTile) int twTile(Town* t, double x, double z) { t->T.push({x, z, 0}); return t->T.n - 1; }

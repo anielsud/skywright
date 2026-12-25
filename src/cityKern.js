@@ -12,8 +12,8 @@ import { PAINT } from './relief.js';
 const BUFS = ['position', 'normal', 'uv', 'color', 'atl', 'dmg'], CUTN = ['walls', 'trivial', 'cut', 'ground', 'band', 'upper', 'top', 'topPx', 'corn', 'flood', 'mapped', 'bandMould', 'cornMould', 'cornMiss', 'farOwn', 'farFoot', 'farUp', 'farNoGround', 'farByte'];
 const OCC = ['x', 'y', 'z', 'ux', 'uz', 'hl', 'hw', 'hh', 'r', 'a', 'dk', 'ck', 'm', 's', 'b'], TC = ['ck', 'ci', 'base', 'n', 'np', 'box', 'occL', 'parts'];
 const KEYS = [[], ['b', 'y0', 'y1', 'tile', 'p'], ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw', 'fit'], ['cell', 'col', 'rcol', 'glass'], ['cx', 'cz', 'ux', 'uz'],
-  OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], BUFS, ['ck', 'cx', 'cz', 'n', 'ni', 'np', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
-  ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
+  OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], BUFS, ['ck', 'cx', 'cz', 'n', 'ni', 'np', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN', 'pb', 'cb', 'foot'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
+  ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map', 'foot'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
   TC, [...TC, 'fb', 'fn', 'fparts'], ['n', 'off', 'box'], ['n', 'off', 'box'], ['nL', 'b0', 'h', 'K', 'off', 'oE', 'F', 'runs', 'over'], ['nL', 'b0', 'h', 'J', 'lv', 'F', 'runs', 'over'], ['n', 'a'],
   ['n', 'np', 'a', 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
   ['st', 'rs', 'cells', 'cols', 'miss', 'passages', 'crowns', 'work']];

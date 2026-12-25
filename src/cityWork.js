@@ -5,7 +5,8 @@
 //  'foot'  a low tile: its building lines (a road index's segments, flat), whether the layout's surface is what buildings stand
 //          on, the marina's patch, the facade programs the page has made since. Out (as 'tall', 'build'): its cells' meshes
 //          finished (arrays, 16 or 32-bit indices, bounds in columns), the roof furniture's instances, the occluders, the collision
-//          boxes (as made, in order: the page makes them, CityScenery.lowArriveGen), what the stats counted, the facade programs it made.
+//          boxes (as made, in order: the page makes them, CityScenery.lowArriveGen), the ground floors in steps of its tall buildings
+//          (kern/city.cpp footsOf: the last thing in each cell's lists), what the stats counted, the facade programs it made.
 //  'tall'  a tall group (realCity.js tallMsg): its records tallest first and their baked setbacks' tapes, flat. Out: its meshes
 //          worked out (kern/cityTall.h), its far pack (its collision entries by their place in ops) and the rest as a low tile's.
 //          A tape it couldn't follow and no street lines sent (segs): page: the page builds it, with today's.

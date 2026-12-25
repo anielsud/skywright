@@ -415,7 +415,7 @@ export class CityScenery extends CityBuilder {
       for (const c of m.cells) {
         const o = K.draw(geo, 'cell', c.base, c.n, c.box, { np: c.np, parts: c.parts, bounds: c.occL }); // (drawn far: its far list (cityBuild.js FAR_WALLS: its walls as whole quads), one alone; two or more in one draw, kern/cityDraw.h setOf)
         const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m: o, x, z, fm: K.draw(geo, 'far', c.fb, c.fn, c.box, { far: true, parts: c.fparts, w: 2, like: o }), rm: null, box: c.box, base: c.base };
-        K.cell(g.tw, o.i, cell.fm.i); if (rdOf.has(c.ck)) this.relCell(cell, c.box, reliefFlat(rdOf.get(c.ck))); g.cells.push(cell); cellM.set(c.ck, o); g.far.cells[c.ci] = cell;
+        K.cell(g.tw, o.i, cell.fm.i, A.foot?.includes(c.ck) ? c.ck : -1); if (rdOf.has(c.ck)) this.relCell(cell, c.box, reliefFlat(rdOf.get(c.ck))); g.cells.push(cell); cellM.set(c.ck, o); g.far.cells[c.ci] = cell;
       }
       if (first) {
         this.furnMeshes(fw, g.furn, g.tw); // (its roof furniture's instances)
@@ -429,6 +429,7 @@ export class CityScenery extends CityBuilder {
     flagAll(M.geo, M.dmgW); M.dmgW = null;
     for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
     this.hides(occ);
+    if (A.foot?.length) for (const t of this.tiles.values()) if (t.feet) this.feetIn(t); // (low tiles that came before it)
     this.farNew = true;
   }
 
@@ -583,14 +584,18 @@ export class CityScenery extends CityBuilder {
       if (!M.n) continue;
       const { a, I, box: b } = M, box = boxAt(b, M.cx, M.cz), geo = this.core.geo(M.n, a, I, [1 / PQ, M.cx, M.cz], b, 'city', M.cut), m = this.core.draw(geo, 'low', 0, I.length, box, { np: M.np, bounds: M.occL });
       if (M.cutN) for (const k in M.cutN) CUT_STATS[k] = (CUT_STATS[k] || 0) + M.cutN[k]; /* (the wall cut's counts: tools) */
-      M.geo = geo; flagAll(geo, M.dmgW); m.visible = true; M.a = M.I = M.dmgW = null;
+      M.geo = geo; flagAll(geo, M.dmgW); m.visible = true; if (M.foot?.length) { this.core.foot(m, ck, M.pb, M.cb); for (let k = 0; k < M.foot.length; k += 6) (t.feet ??= []).push({ x: M.foot[k], z: M.foot[k + 1], dk: 'c' + M.foot[k + 2], r: [{ geo }, M.foot[k + 3], M.foot[k + 4]], e: -1 }); } M.a = M.I = M.dmgW = null;
       if (M.rd?.length) { const c = { x: M.cx, z: M.cz, rm: null }; (t.rel ??= []).push(c); this.relCell(c, box, M.rd); } /* (#642 Medium content: its buildings' relief, made near the camera: relStream) */
       t.tris += M.ni / 3; t.meshes.push(m); cellM.set(ck, m); M.rd = null;
     }
+    this.feetIn(t); // (its tall buildings' ground floors)
     t.occL = (occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
     t.occL.forEach((ob, k) => { ob.ti = t.i; ob.tj = t.j; ob.ord = (1 << 20) + k; }); this.hides(t.occL); /* (after the tile's tall ones in the order they are tested) */
     t.furn = []; this.furnMeshes(fw, t.furn, -1);
   }
+  // the ground floors of tile t's tall buildings (kern/city.cpp footsOf), with the rest of their building when it's damaged (destruction.js): each its run of
+  // vertices, once its building is in, and what had happened to it before the tile came
+  feetIn(t) { for (const f of t.feet || []) if (f.e < 0 && (f.e = this.grid.find(f.x, f.z, f.dk)) >= 0) { this.grid.more(f.e, f.r); const v = this.w?.destruct?.states.get(f.dk)?.flag; if (v) f.r[0].geo.flag(f.r[1], f.r[2], v); } }
   // ---- low tiles in the city worker (cityWorker.js: what it's sent and sends back)
   // the worker, made the first time a low tile wants it; null: none (no Worker, no building lines (the worker's
   // footprints read only those), the bake's run, ?cityworker=0, or it failed)
@@ -900,6 +905,7 @@ export class CityScenery extends CityBuilder {
     if (t.arr) this.lowArrNow(t); // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
     for (const m of t.meshes || []) this.core.drop(m.geo);
+    for (const f of t.feet || []) if (f.e >= 0) this.grid.less(f.e, f.r); t.feet = null;
     for (const c of t.rel || []) this.relForget(c); t.rel = null; // (one queued: left out, relStream)
     for (const f of t.furn || []) this.core.undraw(f);
     t.furn = null;
