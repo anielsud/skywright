@@ -12,6 +12,7 @@
 #include "ground.h"
 #include "noise.h"
 #include "mapped.h"
+#include "tile.h"
 #include "fmath.h"
 #ifdef IN_GAME
 #include "world.h"
@@ -33,10 +34,7 @@ struct Tile { double x0, z0, st; i32 n, segs; const float* H; } static T; // (th
 static bool missing; // (something was asked of ground this module hasn't got: the page makes the cell)
 
 // ---- what it reads
-static double tileAt(double x, double z) { // (ground.js sampleTile)
-  const double m = T.segs - 1e-6, fx = lo(m, hi(0, (x - T.x0) / T.st)), fz = lo(m, hi(0, (z - T.z0) / T.st)), a = fl(fx), b = fl(fz), u = fx - a, v = fz - b; const float* p = T.H + (int)b * T.n + (int)a;
-  const double A = p[0], B = p[T.n], C = p[T.n + 1], D = p[1]; return u + v <= 1 ? A + (D - A) * u + (B - A) * v : C + (B - C) * (1 - u) + (D - C) * (1 - v);
-}
+static double tileAt(double x, double z) { return tileHeight(T.H, T.x0, T.z0, T.st, T.segs, T.n, x, z); }
 #ifdef IN_GAME
 static inline Chunk* chunkAt(double x, double z) { return game::chunkOf(x, z); }
 static double past(double x, double z) { return game::m_outside(x, z); }

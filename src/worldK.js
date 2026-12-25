@@ -10,6 +10,7 @@ import { IDS } from './penIds.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 import { HitsK } from './hitsK.js';
 import { mappedIn, mappedOf } from './mapped.js';
+import { hereOf, hereGone } from './fieldK.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -39,7 +40,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
-  end() { const E = this.E; for (const f of [...this.ends]) f(); this.gone(); finish(E); }
+  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); if (w) hereGone(w); }
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
@@ -58,9 +59,9 @@ function start(at, beside = null) {
     if (what === 0) { const g = ASK.env.groundAt(x, z, y === Infinity ? undefined : y), o = answer(); o[0] = g.h; o[1] = g.n.x; o[2] = g.n.y; o[3] = g.n.z; o[4] = Math.max(0, SURF.indexOf(g.type)); }
     else if (what === 1) { const h = ASK.env.maxGround(x, z); answer()[0] = h; } else { const w = ASK.env.windAt(_p.set(x, y, z)), o = answer(); o[0] = w.x; o[1] = w.y; o[2] = w.z; }
   };
-  const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
+  const H = at.here?.E; /* (the place's module, called from the World's with nothing between) */ const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
+    const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: H ? H.hereOut : (h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: H ? H.hereRaw : (h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: H ? H.hereLand : (h, x, z) => at.w?.real?.height(x, z) ?? 0,
       edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
       ask, play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
@@ -69,6 +70,6 @@ function start(at, beside = null) {
   } finally { KMOD.on = on; }
 }
 // (a World's lies in the memory of the session's: the trees and a city's buildings are in that one, and read from this: kern/hits.h)
-function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at, noWorld().E))); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
+function make(w) { w.kern?.gone(); const at = { k: null, w, here: hereOf(w) }, E = start(at, noWorld().E); if (at.here) E.hereIs(at.here.p); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
 export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) });

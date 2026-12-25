@@ -28,20 +28,23 @@ struct Aside {
 // the page's part, till the streaming is in here too: a layout chunk put in (1: it is now), the height past the grids, the natural ground
 #ifdef __wasm__
 IMPORT(chunk) int p_chunk(int i, int j);
-IMPORT(outside) double p_outside(double x, double z);
-IMPORT(raw) double p_raw(double x, double z);
-IMPORT(land) double p_land(double x, double z); // (the survey's height, nothing levelled)
+IMPORT(outside) double p_outside(uptr here, double x, double z);
+IMPORT(raw) double p_raw(uptr here, double x, double z);
+IMPORT(land) double p_land(uptr here, double x, double z); // (the survey's height, nothing levelled)
 #else
-extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(double, double) __attribute__((weak)); double p_raw(double, double) __attribute__((weak)); double p_land(double, double) __attribute__((weak)); }
+extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(uptr, double, double) __attribute__((weak)); double p_raw(uptr, double, double) __attribute__((weak)); double p_land(uptr, double, double) __attribute__((weak)); }
 int p_chunk(int, int) { return 0; }
-double p_outside(double, double) { return 0; }
-double p_raw(double, double) { return 0; }
-double p_land(double, double) { return 0; }
+double p_outside(uptr, double, double) { return 0; }
+double p_raw(uptr, double, double) { return 0; }
+double p_land(uptr, double, double) { return 0; }
 #endif
 PAGE_ASK(int, chunk, (int i, int j), (i, j))
-PAGE_ASK(double, outside, (double x, double z), (x, z))
-PAGE_ASK(double, raw, (double x, double z), (x, z))
-PAGE_ASK(double, land, (double x, double z), (x, z))
+// (the place's own module answers these three, called straight from here: outer.h Here; a stand-in for a World's, its page)
+static uptr GROUND_AT;
+PAGE_ASK(double, outside, (double x, double z), (GROUND_AT, x, z))
+PAGE_ASK(double, raw, (double x, double z), (GROUND_AT, x, z))
+PAGE_ASK(double, land, (double x, double z), (GROUND_AT, x, z))
+EX(hereIs) void hereIs(uptr h) { GROUND_AT = h; }
 
 // ---- a built structure: triangles one-sided (the normal out of the solid), each solid `depth` metres behind its face, in cells of 4 m
 struct Tri { float a[3], e1[3], e2[3], n[3], depth, vn[9]; i32 type; u32 mark; };

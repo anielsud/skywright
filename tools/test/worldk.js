@@ -4,7 +4,9 @@
 // the side, points in and just off its faces). Every height, normal and kind of ground the same bits; where a point lies on the
 // edge two triangles share, the other triangle's normal is as right an answer (counted, and few).
 import * as THREE from 'three';
-export const nodeSuite = { files: ['kern/world.h', 'kern/game.cpp', 'kern/ground.h', 'kern/ground.cpp', 'src/worldK.js', 'src/groundK.js', 'src/world.js', 'src/collide.js', 'src/launchpad.js', 'src/layout/runtime.js', 'tools/test/ref/ground.js', 'tools/test/ref/collide.js', 'tools/test/worldk.js'] };
+import { OuterK } from '../../src/fieldK.js';
+import { sampleTile } from '../../src/ground.js';
+export const nodeSuite = { files: ['kern/world.h', 'kern/outer.h', 'kern/tile.h', 'src/fieldK.js', 'kern/game.cpp', 'kern/ground.h', 'kern/ground.cpp', 'src/worldK.js', 'src/groundK.js', 'src/world.js', 'src/collide.js', 'src/launchpad.js', 'src/layout/runtime.js', 'tools/test/ref/ground.js', 'tools/test/ref/collide.js', 'tools/test/worldk.js'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export function cases() { return PLACES.map((id) => ({ id, world: id, cost: id === 'nyc' ? 6 : 3 })); }
 
@@ -34,6 +36,14 @@ export async function runCase(c) {
     } finally { if (L) L.on = was; }
   };
   check("today's ground", P, false); if (few.length) check(`${few.length} chunks of the layout`, few.flat(), true);
+  { // past the core, where the outer tiles are built and where they aren't: the place's own module answers (kern/outer.h Here)
+    const T = w.size / 4, K = w.kern, { E: F, p: at } = K.link.here, O = new OuterK(w, 64, 0), tiles = new Map(), cx = half + T * 0.6, cz = T * 0.4; O.look(cx, cz); /* (tiles of its own: the World's are other suites' too) */
+    for (let k = 0; k < 40000 && tiles.size < 5; k++) { const s = O.slice(cx, cz); if (!s) break; if (s === 2) { const t = O.tile(); tiles.set(t.i + ',' + t.j, { ...t, x0: t.i * T, z0: t.j * T, st: T / t.segs, H: t.H.slice() }); } }
+    let on = 0; const bad = [], n = 4000; try { for (let k = 0; k < n; k++) { const x = half + rnd() * T * 3, z = (rnd() * 2 - 1) * T * 2, t = tiles.get(Math.floor(x / T) + ',' + Math.floor(z / T)); on += t ? 1 : 0;
+      [[t ? sampleTile(t, x, z) : w.height(x, z), F.hereOut(at, x, z)], [w.rawHeight(x, z), F.hereRaw(at, x, z)], [w.real.height(x, z), F.hereLand(at, x, z)]].forEach(([a, b], q) => { if (!(a === b)) bad.push(`${['as drawn', 'levelled', 'as surveyed'][q]} (${x}, ${z}): ${a}, now ${b}`); }); }
+    } finally { O.free(); F.hereTiles(at, w.tiles.K?.p || 0); }
+    if (!(on > 200 && on < n - 200)) bad.push(`${on} of ${n} points on ${tiles.size} built tiles`); say('heights past the core: drawn, levelled, surveyed', bad, n * 3, `, ${on} points on ${tiles.size} built tiles`);
+  }
   if (w.surfs.length) {
     const bad = [], o = new THREE.Vector3(), d = new THREE.Vector3(), v = (a) => a && [a.t ?? a.pen, ...a.n.toArray(), a.type].join(), n = { rays: 0, hits: 0, points: 0, inside: 0 }; let tops = 0;
     for (const m of w.surfs) for (let k = 0; k < Math.min(m.n, 1500); k++) {
