@@ -3,7 +3,6 @@
 // Flora.captured (the flight's start waits for the trees' pictures: World.waitingOn 'trees').
 // Draw order (TREE_ORDER): after the ground and the buildings, which reject their fragments by depth first (a shader with discard can't write early
 // depth itself), before the sky; the canopy's LATE + 0.05.
-import { wbK } from '../../airK.js';
 import { registerLayer, BITS, orderOf3 } from '../layers.js';
 import { Pen } from '../pen.js';
 import { TreesK, PIC } from '../../groveK.js';
@@ -42,17 +41,18 @@ registerLayer({
     /* the photos, each once it has loaded: the foliage atlas, the stones' maps (three's flipY: the materials flip v) */
     const img = (k, src, srgb) => ({ k, src, srgb, tex: 0 });
     ctx.flora = { world, fl, K, cover: cover && { get n() { return K.tufts; } }, t0: 0, shade: { tex: 0, src: null, ver: -1, v: null, w: 0, h: 0 }, ms: 0, frames: 0,
-      pics: [img(PIC.leaf, () => fl.atlas.tex.image, true), img(PIC.stone, () => fl.rockTex.image, true), img(PIC.stoneN, () => world.detailU.rN.value.image, false)] };
+      pics: [img(PIC.leaf, () => fl.atlas.tex.image, true), img(PIC.stone, () => fl.rockTex.image, true), img(PIC.stoneN, () => world.detailU.rN.value.image, false)] }; K.open(pen, ctx.def, () => this.told(ctx.flora));
   },
   update(ctx, { camera }) {
     const S = ctx.flora, { fl, K } = S, g = ctx.gfx, t0 = performance.now(); if (ctx.flight?.world?.flora !== fl) return; /* (a new Flora: the next flight's layer) */
     for (const T of S.pics) { const im = T.tex ? null : T.src(); if (im && im.width && im.complete !== false) photo(ctx, T, im); }
     shade(S, ctx); if (!fl.captured && S.pics[0].tex) S.t0 ||= t0;
     const e = camera.matrixWorld.elements, C = fl.cover;
-    K.frame({ x: e[12], y: e[13], z: e[14] }, fl.lo, ctx.flight.world.t, C.R || 0, ctx.on && shown(fl.group), C.on && COVER.on && COVER.ctx?.on !== false, g.stats().frame, BITS.city); ctx.pen.send();
-    if (K.captured && !fl.captured) { fl.captureMs = t0 - S.t0; S.t0 = 0; } fl.captured = K.captured; fl.rockCaptured = K.stones; C.n = K.tufts;
+    K.frame({ x: e[12], y: e[13], z: e[14] }, fl.lo, ctx.flight.world.t, C.R || 0, ctx.on && shown(fl.group), C.on && COVER.on && COVER.ctx?.on !== false, g.stats().frame, BITS.city);
     S.ms += performance.now() - t0; S.frames++;
   },
+  // a frame drawn: whether the pictures of the trees are taken, how much grass there is
+  told(S) { const { fl, K } = S; if (K.captured && !fl.captured) { fl.captureMs = performance.now() - S.t0; S.t0 = 0; } fl.captured = K.captured; fl.rockCaptured = K.stones; fl.cover.n = K.tufts; },
   dispose(ctx) { ctx.flora?.K.free(); },
 });
 // (the texture made now, by the flush: uploadImage's GL path needs it, else it takes the canvas bytes path, whose premultiplied round trip darkened the leaves' edges 7%)
@@ -72,12 +72,11 @@ registerLayer({ id: 'world.flora.cover', views: ['flight'], life: 'world', order
 // ---- the far canopy (in once its file is)
 registerLayer({
   id: CANOPY_ID, views: ['flight'], life: 'world', order: CANOPY_ORDER, bits: BITS.world,
-  async create(ctx) { const world = ctx.flight?.world; if (!world?.flora) throw new Error('no World flora'); ctx.canopy = { world, mat: await ctx.material('canopy_low'), of: null, key: '' }; },
+  async create(ctx) { const world = ctx.flight?.world; if (!world?.flora) throw new Error('no World flora'); ctx.canopy = { world, mat: await ctx.material('canopy_low'), of: null }; },
   update(ctx, { camera }) {
     const C = ctx.canopy, W = C.world, cp = W.flora?.canopy; if (!cp || cp.gone || (C.of && C.of !== cp)) return;
-    if (!C.of) { C.of = cp; cp.hold(); new Pen(ctx, cp.E, cp.p).mats({ canopy_low: C.mat }); }
-    const B = W.detailU?.satWB?.value, wb = B ? [B.x * wbK[0], B.y * wbK[1], B.z * wbK[2], B.w] : [1, 1, 1, 1], key = wb.join(); if (key !== C.key) { C.key = key; cp.tint(...wb); } /* (the ground's white balance: World.groundWB) */
-    const e = camera.matrixWorld.elements; cp.frame(e[12], e[14], ctx.on && cp.on && shown(cp.group) && !(W.high && W.farGone), cp.group.sink || 0, STEP.on ? 1e9 : 4); ctx.pen.send();
+    if (!C.of) { C.of = cp; cp.hold(ctx, C.mat); }
+    const e = camera.matrixWorld.elements; cp.frame(e[12], e[14], ctx.on && cp.on && shown(cp.group) && !(W.high && W.farGone), cp.group.sink || 0, STEP.on ? 1e9 : 4, W.detailU?.satWB?.value); /* (the ground's white balance: World.groundWB) */
   },
   dispose(ctx) { ctx.canopy?.of?.let(); },
 });

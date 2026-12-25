@@ -235,20 +235,14 @@ EX(tableRows) int tableRows(SkyTable* t, Air* A, const float* hz, double sa) { r
 EX(tableDown) void tableDown(Air* A, const float* row, double km, double sa) { SkyTable::down(A, row, km, sa); }
 EX(domeNew) Dome* domeNew(Air* A, SkyTable* T) { Dome* d = aloft<Dome>(A); d->T = T; return d; }
 EX(domePic) void domePic(Dome* d, int k, u32 tex, u32 how) { d->pic[k] = tex; d->how[k] = how; d->fresh |= 1 << k; }
-EX(domeFrame) void domeFrame(Dome* d, int on) { d->frame(on); }
 EX(cloudSeaNew) CloudSea* cloudSeaNew(Air* A, SkyTable* T, u32 noise, u32 how) { CloudSea* s = aloft<CloudSea>(A); s->T = T; s->noise = noise; s->how = how; return s; }
-EX(cloudSeaFrame) void cloudSeaFrame(CloudSea* s, int on) { s->frame(on); }
 EX(cloudsNew) CloudField* cloudsNew(int cap) { CloudField* f = (CloudField*)halloc(sizeof(CloudField)); memset((void*)f, 0, sizeof *f); f->cap = cap; f->p = (CloudField::Puff*)halloc(cap * sizeof(CloudField::Puff)); f->order = (i32*)halloc(cap * 4); return f; }
 EX(cloudsFree) void cloudsFree(CloudField* f) { hfree(f->p); hfree(f->order); hfree(f->c.p); hfree(f); }
 EX(cloudsAt) double* cloudsAt(CloudField* f) { return (double*)f->c.p; } // (8 numbers a cloud: x y z r, r upwards, base, top, its puffs)
 EX(cloudsCount) int cloudsCount(CloudField* f) { return f->n; }
 EX(cloudsIn) double cloudsIn(CloudField* f, double x, double y, double z) { return f->in(x, y, z); }
 EX(cumulusNew) Cumulus* cumulusNew(Air* A, CloudField* F, u32 atlas) { Cumulus* p = aloft<Cumulus>(A); p->F = F; p->atlas = atlas; return p; }
-EX(cumulusFrame) void cumulusFrame(Cumulus* p, int on) { p->frame(on); }
 EX(decksNew) Decks* decksNew(Air* A, SkyTable* T, u32 noise, u32 how) { Decks* d = aloft<Decks>(A); d->T = T; d->noise = noise; d->how = how; return d; }
-EX(decksFrame) void decksFrame(Decks* d, int on) { d->frame(on); }
 EX(dropsNew) Drops* dropsNew(Air* A, int snow, u32 glow, u32 seed) { Drops* d = aloft<Drops>(A); d->snow = snow; d->glow = glow; d->scatter(seed); return d; }
-EX(dropsFrame) void dropsFrame(Drops* d, int on) { d->frame(on); }
 EX(flareNew) Flare* flareNew(Air* A) { return aloft<Flare>(A); }
-EX(flareFrame) void flareFrame(Flare* f, int on) { f->frame(on); }
 }

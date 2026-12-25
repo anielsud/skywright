@@ -3,6 +3,7 @@
 // does to the air round a vehicle (src/sonic.js). Here: the two pictures, and the smoke's light. Notes: src/gfx/layers/notes/effects.md.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Pen } from '../pen.js';
+import { show, DRAWN } from '../../showK.js';
 import { keep, letGo } from '../../lentK.js';
 import { matsOf } from '../../thingsK.js';
 import { puffTexture, glowTexture } from '../../materials.js';
@@ -17,10 +18,10 @@ function pictureOf(ctx, { image: im, colorSpace }) {
 }
 registerLayer({
   id: 'fx', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
-  async create(ctx) { const F = ctx.flight, X = F?.effects; if (!X) throw new Error('no effects'); const not = { trail_blend_low: !F.boatFx, trail_add_low: !F.streaks }, M = await matsOf(ctx, [...new Set(OUTPUTS.fx.map((o) => o.output || o))].filter((n) => !not[n])), E = X.E; ctx.X = X; ctx.E = E; keep(E); /* (its World may go first) */ ctx.p = E.effectsNew(pictureOf(ctx, puffTexture()), pictureOf(ctx, glowTexture())) >>> 0; new Pen(ctx, E, ctx.p).mats(M); },
+  async create(ctx) { const F = ctx.flight, X = F?.effects; if (!X) throw new Error('no effects'); const not = { trail_blend_low: !F.boatFx, trail_add_low: !F.streaks }, M = await matsOf(ctx, [...new Set(OUTPUTS.fx.map((o) => o.output || o))].filter((n) => !not[n])), E = X.E; ctx.X = X; ctx.E = E; keep(E); /* (its World may go first) */ ctx.p = E.effectsNew(pictureOf(ctx, puffTexture()), pictureOf(ctx, glowTexture())) >>> 0; (ctx.pen = new Pen(ctx, E, ctx.p)).mats(M); ctx.line = show().line(DRAWN.effects, E, ctx.p, ctx.pen, ctx.def); },
   update(ctx) {
-    const { X, E, p } = ctx; if (!p || !X.p) return; /* (the flight is over) */ const { lit: l, shade: s } = ctx.flight.world.smoke;
-    E.penBegin(p); E.effectsFrame(p, X.p, ctx.on ? 1 : 0, l.r, l.g, l.b, s.r, s.g, s.b); ctx.pen.send();
+    const { X, p, line } = ctx; if (!p || !X.p) return; /* (the flight is over) */ const { lit: l, shade: s } = ctx.flight.world.smoke;
+    const V = line.v; V[0] = X.p; V[1] = l.r; V[2] = l.g; V[3] = l.b; V[4] = s.r; V[5] = s.g; V[6] = s.b; line.go(ctx.on);
   },
-  dispose(ctx) { if (ctx.p) { ctx.E.effectsFree(ctx.p); letGo(ctx.E); } },
+  dispose(ctx) { if (ctx.p) { ctx.line.end(); ctx.E.effectsFree(ctx.p); letGo(ctx.E); } },
 });

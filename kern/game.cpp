@@ -261,7 +261,6 @@ EX(laGone) void laGone(Land* l, int st) { l->free(st); }
 // (a chunk: drawn coarse now, its fine drawing kept till its block has it; fine again before that: whether it was still there; let go of)
 EX(laRest) void laRest(Land* l) { l->rest(); }
 EX(laWake) void laWake(Land* l) { l->wake(); }
-EX(laFrame) int laFrame(Land* l, int on, int paving) { return l->frame(on, paving); }
 EX(laCount) int laCount(Land* l, int kind) { int n = 0; for (int i = 0; i < l->g.n; i++) n += l->g.p[i].used && l->g.p[i].kind == kind && !l->g.p[i].old; return n; } // (tools: sets of a kind)
 EX(laNeed) int laNeed(Land* l, int skin, const float* b) { return l->need(skin, b); } // (tests)
 }
@@ -270,7 +269,6 @@ namespace game {
 EX(faNew) FarLand* faNew() { FarLand* f = (FarLand*)halloc(sizeof(FarLand)); memset((void*)f, 0, sizeof *f); return f; }
 EX(faFree) void faFree(FarLand* f) { f->free(); hfree(f); }
 EX(faMerge) void faMerge(FarLand* f, int n, const float* pos, const void* nrm, const void* col, const void* cell, const u32* ix, int nix, const FarLand::Sector* s, double cx, double cz, double R) { const u32 b = (u32)n * 4; const Buf B[4] = {{pos, b * 3}, {nrm, b}, {col, b}, {cell, b}}; f->merge(n, B, ix, nix, s, cx, cz, R); }
-EX(faFrame) void faFrame(FarLand* f, int on, const double* cam, u32 tex, u32 how, const float* o) { f->frame(on, cam, cam + 16, tex, how, o); }
 }
 namespace game {
 // what's solid (kern/solids.h, src/solidsK.js)
@@ -378,10 +376,6 @@ EX(anames) const char* anames() { return ANAMES; }
 EX(airNew) Air* airNew() { Air* a = (Air*)halloc(sizeof(Air)); memset(a, 0, sizeof *a); memset(&a->was, 0xff, sizeof a->was); static const double SKYS[29] = {0.55, 0.67, 0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.35, 0.7, 0.75, 0.69, 0.7, -0.15, -0.14, -0.135, 0.09, 0.085, 0.082, 0, 0, 0, 0.125, 0}; memcpy(a->in.ringA, SKYS, sizeof SKYS); return a; } // (the sky's curves till its table has been read: skies.h SkyTable)
 EX(airIn) double* airIn(Air* a) { return (double*)&a->in; }
 EX(airWb) double* airWb(Air* a) { return a->wb; }
-EX(airStep) int airStep(Air* a, Weather* w) { a->w = w; if (w) w->give(*a); a->step(); return a->up; } // (0: the sky from the ground, 1: from high up, 2: and the land melting into the planet)
-EX(airBegin) void airBegin(Air* a) { a->t.clear(); }
-EX(airSlots) void airSlots(Air* a, int fresh) { if (fresh) a->told = 0; a->globals(); }
-EX(airTape) const u32* airTape(Air* a) { O[0] = a->t.n; O[1] = a->t.count; return a->t.w; }
 
 // ---- the airport and what goes about round it, drawn (things.h). what: which; d: its thing's place, the area's middle and distance, the beacon's two colours; which: a rig's number, the rabbit's rows; across: how many a row
 EX(thingsNew) Things* thingsNew(int what, int which, int across, const double* d) {
@@ -441,6 +435,6 @@ EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
 // the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it
-EX(thingsFrame) void thingsFrame(Things* t, const Now* f) { t->frame(*f); }
 
 }
+#include "show.h"

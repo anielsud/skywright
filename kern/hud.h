@@ -39,6 +39,5 @@ EX(hudNew) Hud* hudNew(u32 lad, u32 tape) { Hud* h = (Hud*)halloc(sizeof(Hud)); 
 EX(hudGlass) void hudGlass(Hud* h, const float* P, int nv, const u16* ix, int nix, const float* boxes, u32 numbers) { h->add(P, nv, ix, nix, boxes, numbers); }
 EX(hudClear) void hudClear(Hud* h) { h->clear(); }
 EX(hudSeen) double* hudSeen(Hud* h) { return h->in.p; }
-EX(hudFrame) void hudFrame(Hud* h) { h->frame(); }
 EX(hudFree) void hudFree(Hud* h) { hfree(h->glass.p); hfree(h->in.p); h->free(); hfree(h); }
 }

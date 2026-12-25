@@ -182,6 +182,5 @@ EX(foCover) void foCover(Trees* t, u32 material) { t->coverMat = material; }
 EX(foPic) void foPic(Trees* t, int k, u32 tex) { t->pic[k] = tex; t->dressed[k] = 1; }
 EX(foShade) void foShade(Trees* t, double x, double z, double span, double on) { const float v[4] = {(float)x, (float)z, (float)span, (float)on}; memcpy(t->shade, v, 16); t->dressed[PICS] = 1; }
 // O: the atlas is in, with the stones; how far the models reach, how many, tufts drawn
-EX(foFrame) void foFrame(Trees* t, const double* e, int shown, int cover, int n, int bit) { t->frame(e, shown, cover, n, bit); O[0] = t->captured; O[1] = t->captured && t->stones; O[2] = t->g->cut; O[3] = t->nModels; O[4] = t->nGrass; }
 EX(foFree) void foFree(Trees* t) { t->end_(); }
 }

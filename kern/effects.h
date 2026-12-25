@@ -30,6 +30,5 @@ struct Effects : Kit {
   void frame(const Fx& F, bool on, const float* l) { if (!made) { motes.make(*this, F, pic); made = 1; } motes.frame(*this, F, on, l); if (F.wake) wake.frame(*this, *F.wake, on); if (F.rush) rush.frame(*this, *F.rush, on); sonic.frame(*this, F.sonics, on); end(); }
 };
 EX(effectsNew) Effects* effectsNew(u32 puff, u32 glow) { Effects* e = (Effects*)halloc(sizeof(Effects)); memset((void*)e, 0, sizeof(Effects)); e->pic[0] = puff; e->pic[1] = glow; return e; }
-EX(effectsFrame) void effectsFrame(Effects* e, const Fx* F, int on, float r, float g, float b, float sr, float sg, float sb) { const float l[6] = {r, g, b, sr, sg, sb}; e->frame(*F, on, l); }
 EX(effectsFree) void effectsFree(Effects* e) { e->sonic.free(); e->free(); hfree(e); }
 }

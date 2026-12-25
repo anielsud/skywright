@@ -27,7 +27,7 @@ registerLayer({
     const K = new LandK(ctx.kit, LY?.sk), skin = K.terrain(KIND.core, mat.userData.U, mat); K.open(ctx, Object.fromEntries(outs.map((o, i) => [o, ids[i]])));
     K.begin(); K.E.laCore(K.p, skin, K.lent(W.H), W.N, W.half, W.step, Math.min(SQUARES[W.qName] ?? SQUARES.other, W.N)); K.send(); ctx.K = K;
   },
-  update(ctx) { const K = ctx.K; if (!K) return; K.feed(); K.begin(); K.frame(ctx.on && ctx.world.group.visible); },
+  update(ctx) { const K = ctx.K; if (K) K.frame(ctx.on && ctx.world.group.visible); },
   dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
 });
 
@@ -40,12 +40,12 @@ function nearLayer(id, which, kind) {
       ctx.kit = kitFor(ctx).acquire(); const outs = LADDER[kind], ids = await Promise.all(outs.map((o) => ctx.material(o))), mat = which === 'detail' ? W.detailMat : W.patchMat;
       const K = (ctx.K = new LandK(ctx.kit)), skin = K.terrain(KIND[kind], mat.userData.U, mat); K.open(ctx, Object.fromEntries(outs.map((o, i) => [o, ids[i]])));
       near.open(); const q = (ctx.q = near[which]), P = q.array(0), N = q.array(1), I = q.array(2);
-      K.begin(); K.E.laGeo(K.p, skin, q.many(0), K.lent(P), N ? K.lent(N) : 0, K.lent(I), I.length, q.many(2), 0); K.send(); ctx.ver = q.ver; ctx.of = near.K;
+      K.begin(); K.E.laGeo(K.p, skin, q.many(0), K.lent(P), N ? K.lent(N) : 0, K.lent(I), I.length, q.many(2), 0); K.send(); ctx.geo = K.E.laGeos(K.p) >>> 0; ctx.ver = q.ver; ctx.of = near.K;
     },
     update(ctx) {
-      const { K, q, near, world } = ctx; if (!q) return; const E = K.E; near.open(); K.feed(); K.begin();
-      if (q.shown && !q.covered && (q.ver !== ctx.ver || near.K !== ctx.of)) { ctx.ver = q.ver; ctx.of = near.K; for (const b of [0, 1]) { const A = q.array(b); if (A) E.laRewrite(K.p, 0, b, K.lent(A), A.byteLength); } }
-      new Int32Array(E.memory.buffer, E.laGeos(K.p) >>> 0, 4).set([0, ALL, q.shown && !q.covered && world.group.visible ? 1 : 0], 1);
+      const { K, q, near, world } = ctx; if (!q) return; const E = K.E; near.open();
+      if (q.shown && !q.covered && (q.ver !== ctx.ver || near.K !== ctx.of)) { ctx.ver = q.ver; ctx.of = near.K; K.feed(); K.begin(); for (const b of [0, 1]) { const A = q.array(b); if (A) E.laRewrite(K.p, 0, b, K.lent(A), A.byteLength); } K.send(); }
+      new Int32Array(E.memory.buffer, ctx.geo, 4).set([0, ALL, q.shown && !q.covered && world.group.visible ? 1 : 0], 1);
       K.frame(ctx.on);
     },
     dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },

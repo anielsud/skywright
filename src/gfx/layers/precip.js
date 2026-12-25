@@ -17,10 +17,10 @@ function drops(id, key, output) {
     async create(ctx) {
       const W = ctx.flight?.world, g = ctx.gfx, o = W?.[key]; if (!o) throw new Error('no World ' + key);
       const mat = await ctx.material(output), im = o.map?.image; let glow = 0; if (im) { glow = ctx.texture({ width: im.width, height: im.height, format: 'rgba8', levels: Math.floor(Math.log2(im.width)) + 1, webUpload: true }); g.uploadImage(glow, im); g.generateMipmaps(glow); }
-      ctx.precip = { W, o, K: new Aloft(ctx, (E, A) => E.dropsNew(A, key === 'snow' ? 1 : 0, glow, (Math.random() * 2 ** 32) >>> 0), { [output]: mat }) };
+      ctx.precip = { W, o, K: new Aloft(ctx, 'drops', (E, A) => E.dropsNew(A, key === 'snow' ? 1 : 0, glow, (Math.random() * 2 ** 32) >>> 0), { [output]: mat }) };
     },
     update(ctx, frame) {
-      const { W, o, K } = ctx.precip, s = K.st; Aloft.air(ctx, frame); s[0] = o.size || 0; s[1] = W.renderer.getDrawingBufferSize(V2).y / 2; K.E.dropsFrame(K.p, ctx.on ? 1 : 0); K.pen.send();
+      const { W, o, K } = ctx.precip, s = K.st; s[0] = o.size || 0; s[1] = W.renderer.getDrawingBufferSize(V2).y / 2; K.frame(ctx, frame, ctx.on);
     },
     dispose(ctx) { ctx.precip?.K.free(); },
   });

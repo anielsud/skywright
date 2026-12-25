@@ -53,6 +53,7 @@ import { paramsOf } from './matNames.js';
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
 import { coreSent, coreSentTex } from '../gpuFree.js';
+import { show } from '../showK.js';
 import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE, PTS, LOOK, lookCfg, GROUND_LOOK, groundCfg } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
@@ -91,7 +92,7 @@ const DEFS = new Map();
 export function registerLayer(def) {
   if (!def?.id || typeof def.create !== 'function') throw new Error('registerLayer: needs an id and create()');
   if (DEFS.has(def.id)) throw new Error(`registerLayer: ${def.id} twice`);
-  DEFS.set(def.id, { views: ['flight'], order: ORDER.world, bits: BITS.world, on: true, ...def });
+  DEFS.set(def.id, { views: ['flight'], order: ORDER.world, bits: BITS.world, on: true, place: DEFS.size, ...def });
 }
 export const layerDefs = () => [...DEFS.values()];
 
@@ -181,6 +182,7 @@ export class Layers {
       this.cur = null;
     }
     if (P) P.tag = '';
+    if (draw) show().frame(this.gfx, frame, (id, e) => { const L = this.live.get(id); if (L) this.fail(L, e); else console.error(`render core layer ${id}: ${e?.message || e}`); }); /* (what the layers drawn in C++ have: src/showK.js) */
   }
 
   createAll(globals) {

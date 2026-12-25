@@ -1,5 +1,5 @@
-// A layer whose drawing is C++ (kern/pen.h): what is left of it on the page. It has the files fetched and tells the C++ the materials' numbers, then
-// a frame is one call and its records are handed on as they lie. p: the layer's struct in the module E (a Kit first). Layers (layers.js) hides it
+// A layer whose drawing is C++ (kern/pen.h): what is left of it on the page. It has the files fetched and tells the C++ the materials' numbers; what it makes and
+// drops is handed on as it lies (send); its frame is one line of the show's (src/showK.js). p: the layer's struct in the module E (a Kit first). Layers (layers.js) hides it
 // between flights, shows it again and drops all it made; the layer's own dispose frees the struct after that.
 import { IDS } from '../penIds.js';
 import { lentBuffer } from '../lentK.js';
@@ -16,9 +16,12 @@ export class Pen {
   mats(M) { for (const [name, id] of Object.entries(M)) this.E.penMat(this.p, matNo(name), id); }
   // the records written by the last call, to the renderer
   send() {
-    const E = this.E, a = E.penTape(this.p) >>> 0; if (!a) return; const T = new Float64Array(E.memory.buffer, a, 14).slice(), g = this.ctx.gfx, n = g.sent; this.drawables = T[12]; this.meshes = T[13];
-    if (n) { n.drawables += T[3]; n.meshes += T[4]; n.textures += T[5]; n.sets += T[6]; n.mis += T[7]; n.meshBytes += T[8]; n.texBytes += T[9]; n.instBytes += T[10]; } if (T[11]) g.onInstances?.(0, T[11], 0);
-    if (T[2]) g.records(E.memory.buffer, T[0], T[1], T[2]);
+    const E = this.E, a = E.penTape(this.p) >>> 0; if (!a) return; const T = new Float64Array(E.memory.buffer, a, 14).slice(); this.told(T, 3); if (T[2]) this.ctx.gfx.records(E.memory.buffer, T[0], T[1], T[2]);
+  }
+  // what was made in them (T from k on: kern/pen.h Kit's counts, then its drawables and meshes)
+  told(T, k) {
+    const g = this.ctx.gfx, n = g.sent; this.drawables = T[k + 9]; this.meshes = T[k + 10];
+    if (n) { n.drawables += T[k]; n.meshes += T[k + 1]; n.textures += T[k + 2]; n.sets += T[k + 3]; n.mis += T[k + 4]; n.meshBytes += T[k + 5]; n.texBytes += T[k + 6]; n.instBytes += T[k + 7]; } if (T[k + 8]) g.onInstances?.(0, T[k + 8], 0);
   }
   park(on) { this.E.penPark(this.p, on ? 1 : 0); this.send(); }
   drop() { this.E.penDrop(this.p); this.send(); }

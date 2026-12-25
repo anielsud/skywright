@@ -132,9 +132,9 @@ export class Packet {
   bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; if (this.isThere(b, n) && !(b.byteOffset & 3)) return this.there(b.byteOffset, p); /* (up to a whole word: what lies after it isn't used) */ if (this.given(b, n)) return this; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
   /* f32 matrices straight from a Float32Array (fast path for transforms) */
   f32block(fa, offset, count) { if (this.isThere(fa, 4 * count)) return this.there(fa.byteOffset + 4 * offset, 4 * count); if (fa instanceof Float32Array && this.given(new Uint8Array(fa.buffer, fa.byteOffset + 4 * offset, 4 * count), 4 * count)) return this; this.ensure(4 * count); new Float32Array(this.buf, this.o + this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
-  /* finished records as a compiled module wrote them (kern/record.h Tape): `words` words of its memory at `at`, `count` records */
-  whole(mem, at, words, count) {
-    const n = words * 4, there = this.o !== 0 && mem === this.host.buffer, d = new DataView(mem, at, n); for (let k = 0; k < n; k += 8 + d.getUint32(k + 4, true)) { const q = this.nrec++ % TRAIL; this.trailOp[q] = d.getUint16(k, true); this.trailTag[q] = this.tag; }
+  /* finished records as a compiled module wrote them (kern/record.h Tape): `words` words of its memory at `at`, `count` records; whose: of several layers, how many words in each one's end, and its name */
+  whole(mem, at, words, count, whose = null) {
+    const n = words * 4, there = this.o !== 0 && mem === this.host.buffer, d = new DataView(mem, at, n); for (let k = 0, w = 0; k < n; k += 8 + d.getUint32(k + 4, true)) { if (whose) while (k >= whose[w] * 4) w += 2; const q = this.nrec++ % TRAIL; this.trailOp[q] = d.getUint16(k, true); this.trailTag[q] = whose ? whose[w + 1] : this.tag; }
     if ((there && !this.empty) || this.at > this.limit) this.onFull?.(); if (there) { this.host.tape(at, n, count); return; } /* (applied where they lie) */
     this.ensure(n); this.u8.set(new Uint8Array(mem, at, n), this.at); this.at += n; this.records += count;
   }
@@ -432,7 +432,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
     /* a material's parameters by number, for a module that writes its own MI_PARAM records; and its finished records (never VISIBILITY: that goes by visibilityRaw, which a layer's counted view reads) */
     paramIds(mi, names) { const m = miMaterial.get(mi); return names.map((n) => paramId(m, n)); },
-    records(mem, at, words, count) { P.whole(mem, at, words, count); },
+    records(mem, at, words, count, whose) { P.whole(mem, at, words, count, whose); },
     setTexture(mi, name, texture, sampler = SAMPLER.make()) { const pid = paramId(miMaterial.get(mi), name); P.begin(OP.MI_TEXTURE).u32(mi).u32(pid).u32(texture).u32(sampler).end(); },
     destroyInstance(id) { P.begin(OP.MI_DESTROY).u32(id).end(); miMaterial.delete(id); ids.mi.release(id); },
     /* ---- drawables ---- */

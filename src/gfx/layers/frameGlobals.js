@@ -22,5 +22,5 @@ registerLayer({
   id: ID, views: ['flight'],
   async create(ctx) { ctx.fresh = true; }, /* (another view had the slots till now: all of them again) */
   // every frame: the slots that changed only (the core gives the material instances new values only when a slot 4-31 really did)
-  update(ctx, { camera, n }) { const A = air(); A.step(ctx.flight, ctx.scene || ctx.flight?.scene, camera, n); A.slots(ctx.gfx, ctx.fresh); ctx.fresh = false; },
+  update(ctx, { camera, n }) { const A = air(); A.step(ctx.flight, ctx.scene || ctx.flight?.scene, camera, n); A.slots(ctx.def, ctx.fresh); ctx.fresh = false; },
 });

@@ -9,15 +9,13 @@ import { across } from './kernMod.js';
 import { Paints } from './paints.js';
 import { floatsOf } from './threeFast.js';
 import { shown } from './place.js';
-import { CABIN } from './cabinLight.js';
-import { PLANE_FX } from './planeMaterials.js';
 import { BLD_U } from './buildings.js';
 import { samplerOf } from './gfx/layers/groundKit.js';
 import { lookOf, lookU } from './matLook.js';
-import { STEP } from './stepClock.js';
 import { bldTables, bldFrame, boxOf } from './gfx/layers/threeKit.js';
 import { Pictures } from './gfx/layers/vehicleShow.js';
 import { Pen } from './gfx/pen.js';
+import { show, DRAWN } from './showK.js';
 import { SAMPLER } from './gfx/gfx.js';
 import { canvasOf, pixelRatio, rendererStub } from './gfx/canvasSize.js';
 import { PTS } from './gfx/quality.js';
@@ -26,12 +24,11 @@ import { PTS } from './gfx/quality.js';
 export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, UNLIT = 8, TEX = 9, DET = 10, LINE = 11, CABLE = 12, POST = 13, GLOW = 14, HOLLOW = 15;
 export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15, LINED = 16;
 export const NEAR = 1, PARKED = 2, MID = 4, FAR = 8; // (the airport's forms: kern/airfield.h; a rig's: moversK.js)
-const WORDS = 48, STATE = 28, PICS = 36, FRAME = 42, NEAREST = 0;
+const WORDS = 48, STATE = 28, PICS = 36, NEAREST = 0, BANK = 34; // (BANK: a line's first word out: kern/show.h)
 const DID = { LIVERY: 16, CABIN: 2, LAMP: 4 }; // (kern/build/coat.h)
 const LISTS = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun', 'cabinLamp']; // (kern/vehicle.cpp)
-const told = new WeakSet(), _pv = new THREE.Matrix4(), _m = new THREE.Matrix4(), HERE = _m.identity().elements.slice();
+const told = new WeakSet(), _m = new THREE.Matrix4(), HERE = _m.identity().elements.slice();
 const f32 = (E, a) => put(E, Float32Array.from(a)), i32 = (E, ...a) => put(E, Int32Array.from(a)), box6 = (g) => { const b = boxOf(g); return [...b.center, ...b.half]; };
-const zoomOf = (c) => (c.isPerspectiveCamera ? c.fov / 60 / (c.zoom || 1) : 1);
 // the shapes' lists end to end, as numbers of type T (read after the room is taken: they may lie in the memory that grew)
 const each = (E, G, f, T) => { const n = G.reduce((s, g) => s + f(g).length, 0), p = E.aalloc(n * T.BYTES_PER_ELEMENT) >>> 0, V = new T(E.memory.buffer, p, n); let o = 0; for (const g of G) { const A = f(g); V.set(A, o); o += A.length; } return p; };
 
@@ -88,8 +85,8 @@ export class ThingsK {
   // what: which layer's; M: its materials ({ name: id }, loaded); which: a rig's number, the rabbit's rows, across: how many of its lamps a row; at: where its thing is, area: the terminal's two forms (farLod.js), blink: the
   // beacon's colours; world: the World's module it is in (worldK.js), or none: the session's
   constructor(ctx, E, what, M, { which = 0, across = 0, at = null, area = null, blink = null, world = null } = {}) {
-    this.ctx = ctx; this.E = E; this.kit = ctx.kit; this.skins = []; this.sees = []; this.glows = []; this.coats = new Map(); this.schemes = new Map(); this.late = new Map(); this.wears = new Set(); this.ms = this.frames = 0; const v3 = (v) => (v ? [v.x, v.y, v.z] : [0, 0, 0]);
-    E.areset(); this.p = E.thingsNew(what, which, across, put(E, Float64Array.from([...v3(at), ...v3(area?.centre), area?.dist || 0, ...(blink || [0, 0, 0, 0, 0, 0])]))) >>> 0; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(M);
+    this.ctx = ctx; this.E = E; this.kit = ctx.kit; this.skins = []; this.sees = []; this.glows = []; this.coats = new Map(); this.schemes = new Map(); this.late = new Map(); this.wears = new Set(); this.room = -1; const v3 = (v) => (v ? [v.x, v.y, v.z] : [0, 0, 0]);
+    E.areset(); this.p = E.thingsNew(what, which, across, put(E, Float64Array.from([...v3(at), ...v3(area?.centre), area?.dist || 0, ...(blink || [0, 0, 0, 0, 0, 0])]))) >>> 0; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(M); this.line = show().line(DRAWN.things, E, this.p, this.pen, ctx.def);
     this.ends = world?.ends || null; this.over = () => this.end(); this.ends?.add(this.over);
   }
 
@@ -102,7 +99,7 @@ export class ThingsK {
   feed(quick = false) {
     const { E, kit, skins, sees } = this, n = skins.length, T = this.ctx.bt, ids = (this.ids ||= new Uint32Array(64)); if (ids.length < n * 12) this.ids = new Uint32Array(n * 24);
     skins.forEach(({ kind, m }, k) => { if (quick && kind !== LAMP) return; const L = PICS_OF[kind]; for (let i = 0; i < L.length; i++) { const t = L[i](m), own = t?.coreId, id = own || (t ? kit.tex(t) || 0 : 0); this.ids[k * 12 + i * 2] = id; this.ids[k * 12 + i * 2 + 1] = own ? made(kit.aniso) : id ? samplerOf(t, kit.aniso) : 0; } if (kind === BLD) { const a = k * 12 + 6; this.ids[a] = T.fac; this.ids[a + 2] = T.codes; this.ids[a + 4] = T.dmg; this.ids[a + 1] = this.ids[a + 3] = this.ids[a + 5] = NEAREST; } });
-    const q = E.thingsBank(this.p) >>> 0, F = new Float32Array(E.memory.buffer, q, n * WORDS + sees.length), U = new Uint32Array(E.memory.buffer, q, n * WORDS); const see = (i) => { F[n * WORDS + i] = !sees[i] || sees[i]() ? 1 : 0; }; if (!quick) F.fill(0);
+    const want = n * WORDS + sees.length, { line } = this; if (want > this.room) { this.room = want; const b = E.thingsBank(this.p) >>> 0; line.f[BANK] = b; } /* (it stays where it is till there is more in it; a frame says so when it is moved) */ const q = line.f[BANK], F = new Float32Array(E.memory.buffer, q, want), U = new Uint32Array(E.memory.buffer, q, n * WORDS); const see = (i) => { F[n * WORDS + i] = !sees[i] || sees[i]() ? 1 : 0; }; if (!quick) F.fill(0);
     for (let k = 0; k < n; k++) { const s = skins[k]; if (quick && s.kind !== LAMP) continue; NUMBERS[s.kind](F, k * WORDS, s.m, s.o); for (let i = 0; i < 12; i++) U[k * WORDS + PICS + i] = this.ids[k * 12 + i]; } if (quick) this.glows.forEach(see); else for (let i = 0; i < sees.length; i++) see(i);
   }
   // vehicles' paints (before anything is made: reading a palette takes the room things are put in)
@@ -191,16 +188,17 @@ export class ThingsK {
   }
 
   // ---- a frame: on: whether the layer shows; of: what it is of there (trafficK.js StreetK.S, moversK.js); wind: x, y, z
-  // quick: nothing but the lamps' numbers can have changed
+  // quick: nothing but the lamps' numbers can have changed. What it asks for is drawn with everything else's (showK.js), by the camera that frame has
   frame(on, camera, { t = 0, wind = null, of = 0, quick = false, all = false } = {}) {
-    if (!this.p) return; const t0 = performance.now(), E = this.E, { pts } = this, C = CABIN, S = C.uCabinSunDir.value; on = on && !!camera; if (on && pts && pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rendererStub(), this.ctx.scene, camera, pts.geometry, pts.material, null);
-    if (this.ctx.bt) bldFrame(this.ctx); this.feed(quick); E.penBegin(this.p); if (this.paints) { for (const [k, x] of this.late) if (x.image?.width > 0) this.give(k); for (const k of this.wears) this.ctx.pics.again(this.paints.pics[k]); }
-    const lit = on && pts && pts.geometry.attributes.on.version !== this.lampVer ? put(E, floatsOf(pts.geometry.attributes.on, 1)) : 0, at = E.aalloc(FRAME * 8) >>> 0, D = new Float64Array(E.memory.buffer, at, FRAME); D.fill(0); D[0] = on ? 1 : 0; D[1] = t;
-    if (camera) { const e = camera.position, h = canvasOf()?.height || 0; D[2] = e.x; D[3] = e.y; D[4] = e.z; D[5] = zoomOf(camera); D[6] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; if (camera.isCamera) { D.set(_pv.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix).elements, 17); D[33] = 1; } }
-    if (wind) { D[7] = wind.x; D[8] = wind.y; D[9] = wind.z; } D[10] = S.x; D[11] = S.y; D[12] = S.z; D[13] = C.uCabinSunBake.value; D[14] = C.uCabinNight.value; D[15] = PLANE_FX.navTime.value; D[16] = PLANE_FX.navNight.value; D[34] = of; D[35] = lit; D[41] = STEP.on || all ? 1 : 0;
-    if (pts) { const U = pts.material.uniforms; D[36] = U.time.value; D[37] = U.night.value; D[38] = U.vpH.value; D[39] = U.pr.value; D[40] = U.fogK.value; if (lit) this.lampVer = pts.geometry.attributes.on.version; }
-    E.thingsFrame(this.p, at); this.pen.send(); this.ms += performance.now() - t0; this.frames++;
+    if (!this.p) return; const { pts, line } = this; on = on && !!camera; if (on && pts && pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rendererStub(), this.ctx.scene, camera, pts.geometry, pts.material, null);
+    if (this.ctx.bt) bldFrame(this.ctx); this.feed(quick); if (this.paints) { this.come(); for (const k of this.wears) this.ctx.pics.again(this.paints.pics[k]); }
+    const lit = on && pts && pts.geometry.attributes.on.version !== this.lampVer ? this.lamplit(pts.geometry.attributes.on) : 0, V = line.v; V[0] = t; V[1] = wind ? wind.x : 0; V[2] = wind ? wind.y : 0; V[3] = wind ? wind.z : 0; V[4] = of; V[5] = lit; V[11] = all ? 1 : 0;
+    if (pts) { const U = pts.material.uniforms; V[6] = U.time.value; V[7] = U.night.value; V[8] = U.vpH.value; V[9] = U.pr.value; V[10] = U.fogK.value; } line.go(on);
   }
+  // pictures that were late and have come
+  come() { for (const [k, x] of this.late) if (x.image?.width > 0) { this.E.areset(); this.give(k); } }
+  // which of a rig's lamps are lit, where the frame reads them
+  lamplit(a) { const E = this.E, F = floatsOf(a, 1); this.litAt ||= E.halloc(F.length * 4) >>> 0; new Float32Array(E.memory.buffer, this.litAt, F.length).set(F); this.lampVer = a.version; return this.litAt; }
   // done with: all of it out of the renderer
-  end() { if (!this.p) return; this.ends?.delete(this.over); this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.thingsFree(this.p); this.p = 0; const P = this.ctx.pics; if (P && this.paints) { for (const k of this.wears) P.leave(this.paints.pics[k]); for (const t of this.schemes.keys()) P.leave(t); } }
+  end() { if (!this.p) return; this.ends?.delete(this.over); this.line.end(); this.pen.drop(); if (this.litAt) this.E.hfree(this.litAt); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.thingsFree(this.p); this.p = 0; const P = this.ctx.pics; if (P && this.paints) { for (const k of this.wears) P.leave(this.paints.pics[k]); for (const t of this.schemes.keys()) P.leave(t); } }
 }

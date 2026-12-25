@@ -77,6 +77,5 @@ EX(beamsMake) void beamsMake(Beams* B, const i32* n, const float* pos, const flo
   Kit::offset(B->pool.mi, -2, -8); // (past the runway's markings, 0.05 m over the ground and pushed forward (-1, -4): at theirs, rounding would decide which is seen)
   memcpy(B->is, FIRST, 60); Beams::lampOf(B->pool.mi, FIRST, 0); B->end();
 }
-EX(beamsFrame) void beamsFrame(Beams* B, const Nav* N, int on, const double* root) { B->frame(*N, on, root); }
 EX(beamsFree) void beamsFree(Beams* B) { B->free(); hfree(B->b); hfree(B); }
 }

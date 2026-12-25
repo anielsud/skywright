@@ -61,8 +61,6 @@ EX(cnNew) Canopy* cnNew(const double* d, const i32* n, const i32* list, const u8
   c->nL = n[0]; c->B = n[1]; c->nb = n[2]; c->top = n[3] - 1; for (int k = 0; k < 32; k++) c->l5[k] = lin(k, 31); for (int k = 0; k < 64; k++) c->l6[k] = lin(k, 63); c->body = (u8*)halloc(bytes); memcpy(c->body, body, bytes); c->L = (Leaf*)halloc(c->nL * sizeof(Leaf)); memset(c->L, 0, c->nL * sizeof(Leaf));
   for (int k = 0; k < c->nL; k++) { Leaf& f = c->L[k]; f.lv = list[k * 4]; f.i = list[k * 4 + 1]; f.j = list[k * 4 + 2]; f.off = list[k * 4 + 3]; f.s = c->B * c->res[f.lv]; f.x = c->x0 + f.i * f.s; f.z = c->z0 + f.j * f.s; } return c;
 }
-EX(cnTint) void cnTint(Canopy* c, double x, double y, double z, double w) { const float v[4] = {(float)x, (float)y, (float)z, (float)w}; memcpy(c->wb, v, 16); c->dirty = 1; } // (the ground's white balance, World.groundWB)
-EX(cnFrame) void cnFrame(Canopy* c, double x, double z, int on, double low, int most) { c->frame(x, z, on, low, most); }
 EX(cnAgain) void cnAgain(Canopy* c) { c->anew_(); }
 EX(cnFree) void cnFree(Canopy* c) { hfree(c->body); hfree(c->L); hfree(c->want.p); c->free(); hfree(c); }
 }
