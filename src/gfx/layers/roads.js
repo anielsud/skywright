@@ -71,8 +71,8 @@ registerLayer({
     ctx.R = { G, skins: ['tarmac', 'shoulder', 'walk', '', 'deck', 'path', 'skirt'].map((k) => skins[k] ?? -1), tiles: new Set() };
   },
   update(ctx) {
-    const { R, K } = ctx, U = R.G.userData, L = U.fresh(RIBBONS); K.feed(); K.begin(); for (const q of L) { K.roadTile(U.E, q, R.skins); R.tiles.add(q.tile); }
-    K.frame(ctx.on && R.G.visible !== false); if (L.length) U.took(RIBBONS);
+    const { R, K } = ctx, U = R.G.userData, L = U.fresh(RIBBONS); if (L.length) { K.feed(); K.begin(); for (const q of L) { K.roadTile(U.E, q, R.skins); R.tiles.add(q.tile); } K.send(); U.took(RIBBONS); }
+    K.frame(ctx.on && R.G.visible !== false);
   },
   dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
 });
@@ -89,6 +89,6 @@ registerLayer({
     ctx.kit = kitFor(ctx).acquire(); const M = await materials(ctx, OUT.tarmac), K = (ctx.K = new LandK(ctx.kit)), skin = skinOf(K, 'tarmac', o.material, false); K.open(ctx, M);
     o.updateMatrixWorld(); K.begin(); ribbon(K, skin, o.geometry, o.matrixWorld.elements); K.send(); ctx.o = o;
   },
-  update(ctx) { if (!ctx.o) return; ctx.K.feed(); ctx.K.begin(); ctx.K.frame(ctx.on && shown(ctx.o)); },
+  update(ctx) { if (ctx.o) ctx.K.frame(ctx.on && shown(ctx.o)); },
   dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
 });

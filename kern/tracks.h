@@ -63,6 +63,5 @@ EX(tracksLeave) void tracksLeave(Tracks* t, int gone) { t->leave(gone); }
 EX(tracksFree) void tracksFree(Tracks* t) { t->end_(); hfree(t); }
 EX(riverNew) River* riverNew() { River* r = (River*)halloc(sizeof(River)); memset((void*)r, 0, sizeof(River)); return r; }
 EX(riverMake) void riverMake(River* r, const i32* n, const float* pos, const float* nor, const float* uv, const void* ix, const float* box, const float* at, const float* c, u32 pic, u32 how) { r->make(n, pos, nor, uv, ix, box, at, c, pic, how); }
-EX(riverFrame) void riverFrame(River* r, int on, const float* t) { r->frame(on, t); }
 EX(riverFree) void riverFree(River* r) { r->free(); hfree(r); }
 }

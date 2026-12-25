@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { beamGeometry } from '../../navLights.js';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Pen } from '../pen.js';
+import { show, DRAWN } from '../../showK.js';
 import { matsOf, inFlight } from '../../thingsK.js';
 import { put } from '../../worksK.js';
 import { shown } from '../../place.js';
@@ -24,14 +25,14 @@ export const ID = 'F.nav';
 class Beams {
   constructor(ctx, K, N) {
     const E = (this.E = K.E), G = [beamGeometry(), new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)], all = (k) => put(E, Float32Array.from(G.flatMap((g) => [...g.attributes[k].array]))); this.ctx = ctx; this.N = N; this.lit = false;
-    this.p = E.beamsNew(N.beams.length) >>> 0; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(ctx.M); E.penBegin(this.p); E.beamsMake(this.p, put(E, Int32Array.from(G.flatMap((g) => [g.attributes.position.count, g.index.count]))), all('position'), all('uv'), all('normal'), put(E, Uint16Array.from(G.flatMap((g) => [...g.index.array])))); this.pen.send();
+    this.p = E.beamsNew(N.beams.length) >>> 0; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(ctx.M); this.line = show().line(DRAWN.beams, E, this.p, this.pen, ctx.def); E.penBegin(this.p); E.beamsMake(this.p, put(E, Int32Array.from(G.flatMap((g) => [g.attributes.position.count, g.index.count]))), all('position'), all('uv'), all('normal'), put(E, Uint16Array.from(G.flatMap((g) => [...g.index.array])))); this.pen.send();
     this.ends = K.ends; this.over = () => this.end(); this.ends.add(this.over); /* (out of the renderer before the World's module goes) */
   }
   frame(on) {
-    const { E, N } = this; on = on && N.shines; if (!on && !this.lit) return; this.lit = on;
-    E.penBegin(this.p); E.beamsFrame(this.p, N.S.p, on ? 1 : 0, put(E, Float64Array.from(N.root.matrixWorld.elements))); this.pen.send();
+    const { N } = this; on = on && N.shines; if (!on && !this.lit) return; this.lit = on;
+    const V = this.line.v; V[0] = N.S.p; V.set(N.root.matrixWorld.elements, 1); this.line.go(on);
   }
-  end() { if (!this.p) return; this.ends.delete(this.over); this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.beamsFree(this.p); this.p = 0; }
+  end() { if (!this.p) return; this.ends.delete(this.over); this.line.end(); this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.beamsFree(this.p); this.p = 0; }
 }
 
 registerLayer({

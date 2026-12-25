@@ -42,7 +42,7 @@ registerLayer({
 function homes(ctx, camera, drawn) {
   const S = ctx.S; if (!S?.K.live || !camera) return; const t0 = performance.now(), { W, T, K } = S, e = camera.matrixWorld.elements; S.pics.sync();
   const on = ctx.on && T.group.visible !== false && W.group?.visible !== false && !W.high; /* (World.highHide: not drawn from high up) */
-  K.frame([e[12], e[14], on ? 1 : 0, NEAR_FIRST.on ? 1 : 0, T.view, TOWN_FAR.d, UPLOAD, ...hourOf(T.mat?.emissiveIntensity ?? 0)], drawn); ctx.pen.send(); S.ms += performance.now() - t0;
+  K.frame([e[12], e[14], on ? 1 : 0, NEAR_FIRST.on ? 1 : 0, T.view, TOWN_FAR.d, UPLOAD, ...hourOf(T.mat?.emissiveIntensity ?? 0)], drawn); S.ms += performance.now() - t0;
 }
 // ---------------- the railways and the river ----------------
 const on_ = (ctx, W) => ctx.on && W.towns.group.visible !== false && W.group?.visible !== false && !W.high;
@@ -55,7 +55,7 @@ registerLayer({
   update(ctx, { camera }) { rails(ctx, camera, true); },
   dispose(ctx) { ctx.K?.leave(!!ctx.flight?.world?.disposed); },
 });
-function rails(ctx, camera, drawn) { const K = ctx.K; if (!K?.live || !camera) return; const W = ctx.flight.world, e = camera.matrixWorld.elements; K.frame(e[12], e[14], on_(ctx, W), W.layout?.U, drawn); ctx.pen.send(); }
+function rails(ctx, camera, drawn) { const K = ctx.K; if (!K?.live || !camera) return; const W = ctx.flight.world, e = camera.matrixWorld.elements; K.frame(e[12], e[14], on_(ctx, W), W.layout, drawn); }
 registerLayer({
   id: RIVER, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {

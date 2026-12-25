@@ -1,0 +1,46 @@
+// Node suite: what a flight's frame draws, written in one call from the list in C++ (kern/show.h, src/showK.js). The same layers over one World on two pages: one frames each by itself, as the
+// other suites do, the other has all of them say what is theirs and one call write it. What is drawn is the same, whatever order they were made in; it goes to the renderer once, in the layers' order;
+// what throws isn't drawn and the rest is, from either module; what isn't up says nothing; nothing is left behind.
+import { layerDefs } from '../../src/gfx/layers.js';
+import { Vector4 } from 'three';
+import { TUBES } from '../../src/shaders.js';
+import { show, DRAWN } from '../../src/showK.js';
+import { Pen } from '../../src/gfx/pen.js';
+import { idsFrom } from '../../src/penIds.js';
+import { Effects } from '../../src/effects.js';
+import { mulberry32 } from '../../src/noise.js';
+import { pageCore } from './node/pagecore.mjs';
+import { drawn, beside, gone, cam, look, PAGE } from './node/beside.mjs';
+for (const f of ['airport', 'airportArea', 'terrain', 'farfield', 'water', 'fx', 'flash']) await import(`../../src/gfx/layers/${f}.js`);
+export const nodeSuite = { files: ['kern/show.h', 'kern/pen.h', 'kern/mem.h', 'kern/game.cpp', 'src/showK.js', 'src/gfx/pen.js', 'src/gfx/layers.js', 'src/gfx/gfx.js', 'src/worldK.js', 'src/thingsK.js', 'src/landK.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/onecall.js'], headless: true };
+export const cases = () => [{ id: 'one call', place: 'islands', world: 'islands', cost: 3 }];
+const IDS = ['world.terrain', 'airport.ground', 'airport.lights', 'world.papi', 'world.airportLOD', 'world.radar', 'world.beacon', 'world.sock', 'farfield', 'world.water', 'fx', 'fx.flash'];
+
+export async function runCase(c) {
+  const get = document.getElementById, real = performance.now, out = [], ok = (name, good, why = '') => out.push({ name, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why), R = mulberry32(3); let clock = 0;
+  document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); performance.now = () => clock;
+  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place); W.reset(); const X = new Effects({ flash: true, world: W }), F = { world: W, effects: X, warm: false }, X2 = new Effects({ flash: true, world: W }), G = W.terrainMat, U = G.userData.U, own = (value) => ({ value }), v4 = () => new Vector4(R(), R(), R(), R());
+  /* (a second terrain with rock bands of its own, its tables made again whenever the first's are: what the first wrote must lie still while the second is written) */ const F2 = { ...F, effects: X2, world: Object.create(W, { terrainMat: own(Object.create(G, { userData: own({ ...G.userData, U: { ...U, rockBand: own(Array.from({ length: 10 }, v4)) } }) })) }) }, tube = TUBES.tubeA.value[0].clone();
+  try {
+    const A = await pageCore(), B = await pageCore(), S = show(), had = S.lines.size; idsFrom({ reserveIds(k, m) { for (;;) { const a = A.gfx.reserveIds(k, m), b = B.gfx.reserveIds(k, m); if (a === b) return a; (a < b ? A : B).gfx.reserveIds(k, Math.abs(a - b)); } } }); /* (numbers neither has) */
+    /* (as in a browser: the renderer reads what a record points at where it lies, so none of it may be written over before the frame is sent) */
+    for (const E of new Set([S.E, X.E])) { const p = E.flashNew(); new Pen({ gfx: A.gfx, def: { order: 1, bits: 1 } }, E, p); E.flashFree(p); E.penFresh(1); } for (const P of [A, B]) P.gfx.records = (m, at, words, n) => { P.gfx.flush(); P.C.apply(m, at, words, n); };
+    const def = (id) => layerDefs().find((d) => d.id === id), LA = [], LB = []; for (const id of IDS) LA.push(await A.layer(def(id), F, {})); for (const id of [...IDS].reverse()) LB.push(await B.layer(def(id), F, {})); LB.reverse(); /* (made last to first) */ for (const [P, L] of [[A, LA], [B, LB]]) for (const id of ['world.terrain', 'fx']) L.push(await P.layer(def(id), F2, {}));
+    const C = W.airportLOD.centre, place = new Map(IDS.map((id) => [id, def(id).place])), was = B.gfx.records; let sends = 0, tapes = []; B.gfx.records = function (m, at, words, n, whose) { if (whose) { sends++; tapes.push(whose.filter((_, i) => i & 1)); } return was.call(this, m, at, words, n, whose); };
+    let bad = '', order = '', often = '', idle = 0, seen = 0, homes = 0; const wrote = new Set(), failed = [], fail = (id, e) => failed.push([id, e]);
+    const frame = (n, skip = null, also = null) => {
+      const o = { camera: cam, n }; clock += 33; for (const l of LA) if (l.def.id !== skip) l.frame(o); sends = 0; tapes = []; for (const l of LB) if (l.def.id !== skip) l.def.update(l.ctx, o); also?.go(true); homes = Math.max(homes, S.up.size + 1); S.frame(B.gfx, o, fail); B.gfx.flush();
+      const names = tapes.flat(), at = names.map((q) => place.get(q)); names.forEach((q) => wrote.add(q)); if (at.some((p, i) => i && p < at[i - 1])) order ||= `frame ${n}: ${names}`; const w = beside(drawn(A), drawn(B)); if (w) bad ||= `frame ${n}: ${w}`; seen = Math.max(seen, drawn(B).length); return names;
+    };
+    const fly = (n) => { TUBES.tubeA.value[0].x = n; const a = n / 9; look(C.x + Math.sin(a) * (80 + n * 20), C.y + 10 + n * 3, C.z + Math.cos(a) * (80 + n * 20), C.x, C.y, C.z); W.t += 0.033; W.gust.set(R() * 9, 0, R() * 9); if (n % 11 === 3) X.explosion(cam.position.clone().set(C.x, C.y + 5, C.z), 1.4); if (n % 13 === 5) X2.explosion(cam.position.clone().set(C.x + 40, C.y + 9, C.z), 2); for (const x of [X, X2]) x.update(0.033, { x: 1, z: 2 }); };
+    for (let n = 1; n <= 90; n++) { fly(n); for (const L of [LA, LB]) L.forEach((l, i) => { l.ctx.on = (n + i) % 17 !== 16; }); frame(n); if (sends > S.homes.size) often ||= `frame ${n}: ${sends}`; if (n % 10 === 0) idle += (() => { const r = B.C.records; for (const l of LB) l.def.update(l.ctx, { camera: cam, n }); S.frame(B.gfx, { camera: cam, n }, fail); B.gfx.flush(); return B.C.records - r; })(); }
+    add('drawn as each by itself', bad || failed[0]?.join(': '), `${seen} at most, ${wrote.size} layers of ${IDS.length} wrote`); add("in the layers' order, whatever order they were made in", order); add('sent once a module', often, `${homes} modules`); ok('from a World\'s module and the session\'s', homes > 1, homes); ok('nothing changed, nothing sent', !idle, idle); ok('most of them wrote something', wrote.size > 8, [...wrote]);
+    // one not up: not a word of it, the rest as ever
+    for (const L of [LA, LB]) for (const l of L) l.ctx.on = true; bad = ''; let word = 0; for (let n = 91; n < 100; n++) { fly(n); if (frame(n, 'world.radar').includes('world.radar')) word++; } fly(100); frame(100); add('one that is not up says nothing, and is right when it is again', word ? `${word} times` : bad);
+    // what throws, in either module, between the others: told once, not drawn, the others all there
+    for (const [what, E] of [['the session\'s', S.E], ["the World's", X.E]]) { const l = S.line(DRAWN.things, E, 0xfffffff0, null, { id: 'broken', place: place.get('world.airportLOD') + 0.5 }); bad = ''; failed.length = 0; for (let n = 101; n < 111; n++) { fly(n); frame(n, null, l); } add(`one that throws, in ${what} module: the rest drawn as ever`, bad, `${failed.length} times`); ok(`and its layer told, ${what}`, failed.length === 10 && failed.every(([id]) => id === 'broken'), failed.map((f) => f[0])); l.end(); }
+    bad = ''; failed.length = 0; fly(120); frame(120); add('and as ever once it is gone', bad || failed[0]?.join(': '));
+    for (const l of [...LA, ...LB]) l.end(); ok('out of the list with their layers', S.lines.size === had || S.lines.size === had + 1, `${S.lines.size}, ${had} before`); /* (the air's own: it stays) */ add('nothing refused, nothing left', (await gone(A)) || (await gone(B)));
+  } finally { idsFrom(null); TUBES.tubeA.value[0].copy(tube); X.dispose?.(); X2.dispose?.(); document.getElementById = get; performance.now = real; }
+  return out;
+}

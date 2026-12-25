@@ -22,11 +22,11 @@ registerLayer({
   async create(ctx) {
     const world = ctx.flight?.world; if (!world?.wx) throw new Error('no World sky');
     const names = ['sky_lut', 'sky_low', 'sky_low_space', 'sky_low_melt'], ids = await Promise.all(names.map((n) => ctx.material(n))), T = SkyTable.of(ctx);
-    const K = new Aloft(ctx, (E, A) => E.domeNew(A, T.p), Object.fromEntries(names.map((n, i) => [n, ids[i]]))); T.open(ctx, ids[0]);
+    const K = new Aloft(ctx, 'dome', (E, A) => E.domeNew(A, T.p), Object.fromEntries(names.map((n, i) => [n, ids[i]]))); T.open(ctx, ids[0]);
     ctx.sky = { world, T, K, kit: kitFor(ctx).acquire(), noise: cloudNoiseTexture(), has: [0, 0, 0, 0] };
   },
   update(ctx, frame) {
-    const S = ctx.sky, K = S.K; pictures(ctx, S); S.T.frame(); Aloft.air(ctx, frame); K.E.domeFrame(K.p, ctx.on ? 1 : 0); K.pen.send();
+    const S = ctx.sky, K = S.K; pictures(ctx, S); S.T.frame(); K.frame(ctx, frame, ctx.on);
   },
   dispose(ctx) { const S = ctx.sky; if (!S) return; S.K.free(); S.T.release(); S.kit.release(); },
 });

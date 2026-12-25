@@ -45,5 +45,5 @@ function frame(ctx, camera, drawn) {
   /* (World.highHide: from high up the towns aren't drawn, the far city sinks into the ground and then isn't drawn either (farGone)) */
   const towns = city.group?.visible !== false && W.towns?.group?.visible !== false && !W.high, far = FAR_ON.on && W.group?.visible !== false && !(W.high && W.farGone);
   K.frame([e[12], e[13], e[14], drawn && OCC.on ? W.heightAt(e[12], e[14]) : 0, (towns && ctx.on ? 1 : 0) | (towns && shown(SUBS.far) ? 2 : 0) | (towns && shown(SUBS.furn) ? 4 : 0) | (far && shown(SUBS.farcity) ? 8 : 0), (RELIEF.on ? 1 : 0) | (NEAR_FIRST.on ? 2 : 0), SPLIT, city.far?.group?.sink || 0, UPLOAD,
-    OCC.on ? 1 : 0, OCC.r, OCC.max, OCC.corners, OCC.h, ...hourOf(K.emissiveK)], drawn); ctx.pen.send(); S.ms += performance.now() - t0;
+    OCC.on ? 1 : 0, OCC.r, OCC.max, OCC.corners, OCC.h, ...hourOf(K.emissiveK)], drawn); S.ms += performance.now() - t0;
 }

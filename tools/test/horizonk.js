@@ -2,6 +2,7 @@
 // over New York's own file on two tiers: a flight across the city, over it and away, with the near city's low tiles and tall groups
 // coming and going as they do; at each place, once each has made all it wants, what the render core (tapecore.js) is left drawing: every
 // mesh's vertices, colours and indices, and its range. And, a mesh a few frames on its way there: nothing taken away before what replaces it is in.
+import { show } from '../../src/showK.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const NYC = fileURLToPath(new URL('../../assets/real/nyc/farcity.bin.gz', import.meta.url));
@@ -22,7 +23,7 @@ export async function runCase(c) {
     let ch = false; for (const t of H.tiles) { const T = tiles.get(t[0] + ',' + t[1]), d = Math.hypot(X0 + (t[0] + 0.5) * S - cam.x, Z0 + (t[1] + 0.5) * S - cam.z), w = T.low ? d < wide + 600 : d < wide && R() < 0.8; if (w !== !!T.low) { T.low = w || null; K.low(T, w); ch = true; } }
     for (const [key, [x, z]] of tall) if (!from.has(key) && R() < 0.7) { const row = k.draw(dot, 'group', 0, 3, [x, 0, z, x, 1, z]), g = { k: key, tw: k.group(x, z, [0, 0, 0], row.i) }; K.link(g); from.set(key, g); g.f = 5; }
     k.step(cam, 1000, false); for (const g of from.values()) { const f = k.E.twGroup(k.near, g.tw, 0); if (f !== g.f) { g.f = f; ch = true; } } if (ch) ver++; };
-  const frame = (budget = 1e12, sink = 0) => { k.frame([0, 0, 0, 0, 15, 3, 250, sink, budget, 0, 0, 0, 0, 0, ...new Array(11).fill(0.5)], true); pen.send(); }, far = () => [...C.draw.values()].filter((d) => C.mi.get(d.mi)?.name === 'far_city_low');
+  const frame = (budget = 1e12, sink = 0) => { k.frame([0, 0, 0, 0, 15, 3, 250, sink, budget, 0, 0, 0, 0, 0, ...new Array(11).fill(0.5)], true); show().frame(pen.ctx.gfx); }, far = () => [...C.draw.values()].filter((d) => C.mi.get(d.mi)?.name === 'far_city_low');
   if (c.id !== 'late') {
     const core = new OldCore(), F = new Ref.FarCity({ tiles, tallGroups: [], tallFrom: { get: (key) => { const f = from.get(key)?.f; return f === 5 ? undefined : f; } }, core }, { ...D, w: D.W }, c.id), sum = (o, n, P, A, B, w, I, wide, box) => { if (o.hash) return o.hash; let h = 2166136261; const add = (v) => { h = Math.imul(h ^ (v & 0xffff), 16777619); }; for (let v = 0; v < n; v++) for (let q = 0; q < 3; q++) { add(P[v * w + q]); add(A[v * w + q]); add(B[v * w + q]); } for (const i of I) add(i); return (o.hash = `${h >>> 0} ${n} ${I.length} ${wide} ${box}`); };
     const was = () => [...core.draws].filter((d) => d.visible).map((d) => { const g = d.geo; return `${Math.fround(g.m[12])} ${Math.fround(g.m[14])} ${d.drawRange.start} ${d.drawRange.count} ${sum(g, g.n, g.a.position, g.a.color, g.a.roof, 3, g.index, g.index.BYTES_PER_ELEMENT === 4, g.box)}`; }).sort();

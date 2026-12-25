@@ -2,6 +2,7 @@
 // C++ makes come to the same place. pageCore() -> { gfx, C: its TapeCore, sent(): the packet so far, taken in }. What was drawn on a canvas is known by the canvas (Node draws nothing).
 import { createGfx } from '../../../src/gfx/gfx.js';
 import { TapeCore } from '../tapecore.js';
+import { show } from '../../../src/showK.js';
 import { paramsOf } from '../../../src/gfx/matNames.js';
 
 export default async function module() { // (what vendor/gfx/skygfx.js gives: gfx.js coreModule)
@@ -18,7 +19,7 @@ export async function pageCore() {
     const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [] }, keep = (k, f) => (d) => { const id = f(d); own[k].push(id); return id; }, ctx = { gfx: Object.create(gfx, { createDrawable: { value: (d) => gfx.createDrawable({ ...d, cast: d.cast ?? caster }) } }), def, /* (layers.js: a caster's all cast) */ flight, own, on: true, casts: caster, caster, pen: null, letGo() {}, material, ...more,
       instances: keep('instances', gfx.createInstances), mesh: keep('mesh', gfx.createMesh), texture: keep('texture', gfx.createTexture), instance: keep('mi', gfx.createInstance), drawable: keep('drawable', (d) => gfx.createDrawable({ order: def.order, layers: def.bits, ...d, cast: caster })) };
     await def.create(ctx); gfx.flush(); const sent = (f) => { gfx.flush(); const n = C.records; f(); gfx.flush(); return C.records - n; };
-    return { ctx, def, frame: (o) => sent(() => def.update(ctx, o)), park: (on) => sent(() => { ctx.pen?.park(on); ctx.on = !on; }), end: () => sent(() => { ctx.pen?.drop(); def.dispose?.(ctx); for (const [k, f] of [['instances', 'destroyInstances'], ['drawable', 'destroyDrawable'], ['mi', 'destroyInstance'], ['texture', 'destroyTexture'], ['mesh', 'destroyMesh']]) for (const id of own[k].splice(0)) gfx[f](id); }) };
+    return { ctx, def, frame: (o) => sent(() => { def.update(ctx, o); show().frame(gfx, o); }), park: (on) => sent(() => { ctx.pen?.park(on); ctx.on = !on; }), end: () => sent(() => { ctx.pen?.drop(); def.dispose?.(ctx); for (const [k, f] of [['instances', 'destroyInstances'], ['drawable', 'destroyDrawable'], ['mi', 'destroyInstance'], ['texture', 'destroyTexture'], ['mesh', 'destroyMesh']]) for (const id of own[k].splice(0)) gfx[f](id); }) };
   };
   return { gfx, C, layer };
 }

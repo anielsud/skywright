@@ -23,7 +23,6 @@ struct Screen : Kit {
 };
 EX(screenNew) Screen* screenNew() { Screen* s = (Screen*)halloc(sizeof(Screen)); memset((void*)s, 0, sizeof(Screen)); s->sent.flags = 0xffffffff; return s; }
 EX(screenNow) double* screenNow(Screen* s) { return (double*)&s->now; }
-EX(screenFrame) void screenFrame(Screen* s, const Sonic* hot) { s->frame(hot); }
 EX(screenOff) void screenOff(Screen* s) { s->off(); }
 EX(screenFree) void screenFree(Screen* s) { s->free(); hfree(s); }
 }
