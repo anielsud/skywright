@@ -897,6 +897,9 @@ void countStats() {
 extern "C" {
 
 uint32_t sg_version(void) { return SG_VERSION; }
+#ifndef __EMSCRIPTEN__
+uint32_t sg_native_samples(void) { return C && SwapChain::isMSAASwapChainSupported(*C->engine, 4) ? 4 : 1; } /* (samples a pixel of the window, when asked to smooth edges) */
+#endif
 
 int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t flags) {
     (void)flags;
@@ -918,7 +921,11 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
     if (!engine) { gNoCoreError = "Engine::create failed (no GL context current?)"; return SG_E_FILAMENT; }
     C = new Core();
     C->engine = engine;
-    C->swapChain = engine->createSwapChain(nativeWindow);
+#ifdef __EMSCRIPTEN__
+    C->swapChain = engine->createSwapChain(nativeWindow); /* (the canvas: its context's own antialiasing) */
+#else
+    C->swapChain = engine->createSwapChain(nativeWindow, (flags & 1) && SwapChain::isMSAASwapChainSupported(*engine, 4) ? SwapChain::CONFIG_MSAA_4_SAMPLES : 0);
+#endif
     C->renderer = engine->createRenderer();
     C->scene = engine->createScene();
     C->view = engine->createView();
@@ -1022,6 +1029,9 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     c2AfterExecute(); /* C2: GL names freed after the commands that used them ran */
     auto t3 = std::chrono::steady_clock::now(); /* C2h */
     frameStatsEnd(t0, t1, t2, t3, C->stats.rendered != 0); /* C2h: fences, GPU time, split timings */
+#if UTILS_HAS_THREADING
+    C->engine->flush(); /* (this frame's fence on its way to the driver's thread now: nothing else sends it while frames are held back waiting for it) */
+#endif
     C->stats.cpuMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return r;
 }

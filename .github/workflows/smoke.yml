@@ -8,6 +8,7 @@ name: Tests
 #   step fails on console errors, failed requests and shader stalls. Screenshots are attached to the run.
 # - the Node tier (its job below): every logic, physics and geometry suite (known failures listed in
 #   tools/test/known.json don't fail it); and node-today: the cases of today's road code, with the layout off (#294).
+# - native: the game's C++ built for a phone's processor (kern/native/check.sh).
 # Informational: not a required check. Locally: python3 tools/test/run.py (or jobs.py <job>).
 on:
   pull_request:
@@ -58,6 +59,18 @@ jobs:
           node-version: '24'
       - name: Today's road internals, the layout off (roadcheck's cases marked today; removed with today's road code, #294)
         run: SKY_LAYOUT=0 node tools/test/node/run.mjs roadcheck --jobs 4 --only '"today":true'
+
+  native:
+    runs-on: ubuntu-24.04-arm # (a phone's kind of processor)
+    timeout-minutes: 10
+    name: native (the C++ on arm64)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Every kernel compiles; the ground made byte for byte as in the browser
+        run: bash kern/native/check.sh
 
   browser:
     runs-on: ubuntu-latest
