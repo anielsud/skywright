@@ -21,3 +21,5 @@ Neither runs any of the game: what differs is the browser.
 - Both smooth edges with 4 samples a pixel, or neither where a native window can't (the report's `samples`). `frames/s` and `gap` are what is seen; `core ms` is the calling thread's time in the core (native
   Filament makes its OpenGL calls on another thread; `cpu all` is every thread of the app); `start` leaves out fetching and unzipping.
 - Each sends its last picture back, to see that they drew the same.
+- The native app keeps its compiled shaders (`gfx/core/shader_store.h`): its first go begins without them, the second has them. `shadersMade` is how many were made from source, `shadersKept` how many came from the file.
+  `am start ... --ez native true` skips the browser's turn.

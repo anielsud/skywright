@@ -1,4 +1,61 @@
 /* What the core asks of its platform where there is no browser (skygfx.h, the hooks core_web.cpp answers on the web). Filament makes the
    context, on a thread of its own, so what a device can do is what every OpenGL ES 3.1 one the game runs on can. */
 #include "skygfx.h"
+#include "sg_platform.h"
+#include "sg_native.h"
+#include <atomic>
+#include <string>
 extern "C" void sg_platform_caps(SgPlatformCaps* out) { *out = SgPlatformCaps{ SG_CAP_FLOAT_LINEAR | SG_CAP_COLOR_FLOAT | SG_CAP_ANISOTROPY, 4, 4, 16.0f }; }
+
+#ifdef __ANDROID__
+/* ---- compiled programs kept between runs (shader_store.h) */
+#include "shader_store.h"
+#include <EGL/egl.h>
+#include <backend/Platform.h>
+#include <link.h>
+namespace {
+typedef unsigned GLu; typedef int GLi; typedef unsigned GLe;
+std::atomic<uint32_t> gLinked{ 0 }, gLoaded{ 0 }; std::atomic<int> gFormats{ -1 };
+ShaderStore gStore; std::string gPath, gMaterials; std::once_flag* gOpen = nullptr;
+template <class T> T gl(const char* name) { return (T)eglGetProcAddress(name); }
+
+/* this library's own build id: another build of the core, other shaders may come of the same material */
+int buildId(dl_phdr_info* i, size_t, void* out) {
+    const uintptr_t me = (uintptr_t)&buildId; bool mine = false;
+    for (int k = 0; k < i->dlpi_phnum; k++) { auto const& p = i->dlpi_phdr[k]; const uintptr_t a = i->dlpi_addr + p.p_vaddr; if (p.p_type == PT_LOAD && me >= a && me < a + p.p_memsz) mine = true; }
+    if (!mine) return 0;
+    for (int k = 0; k < i->dlpi_phnum; k++) { auto const& p = i->dlpi_phdr[k]; if (p.p_type != PT_NOTE) continue;
+        const uint8_t* a = (const uint8_t*)(i->dlpi_addr + p.p_vaddr), *e = a + p.p_memsz;
+        while (a + 12 <= e) { uint32_t n[3]; memcpy(n, a, 12); const uint8_t* name = a + 12, *d = name + ((n[0] + 3) & ~3u); if (n[2] == 3 && n[0] == 4 && !memcmp(name, "GNU", 4)) { ((std::string*)out)->assign((const char*)d, n[1]); return 1; } a = d + ((n[1] + 3) & ~3u); } }
+    return 1;
+}
+/* at the first program asked for: on a thread with the context, so the driver can be asked who it is */
+void openStore() {
+    std::string s; dl_iterate_phdr(buildId, &s); if (s.empty()) return; /* (a build with no id can't tell itself from the next: nothing kept) */
+    auto str = gl<const unsigned char* (*)(GLe)>("glGetString"); auto num = gl<void (*)(GLe, GLi*)>("glGetIntegerv");
+    for (GLe q : { 0x1F00u, 0x1F01u, 0x1F02u }) { const unsigned char* t = str(q); if (!t) return; s += '\n'; s += (const char*)t; } /* (vendor, renderer, version: Adreno's says which build of the driver) */
+    GLi n = 0; num(0x87FE /* GL_NUM_PROGRAM_BINARY_FORMATS */, &n); gFormats = n; if (n < 1) return;
+    s += '\n'; s += gMaterials; gStore.open(gPath.c_str(), ShaderStore::sumOf(s.data(), s.size()));
+}
+uint32_t linked() { return gLinked; }
+}
+/* Filament's calls to these two end here (this library's own come first when it is linked), to be counted, and go on to the driver's */
+extern "C" __attribute__((visibility("hidden"))) void glLinkProgram(GLu p) { static auto f = gl<void (*)(GLu)>("glLinkProgram"); gLinked++; f(p); }
+extern "C" __attribute__((visibility("hidden"))) void glProgramBinary(GLu p, GLe fmt, const void* d, GLi n) { static auto f = gl<void (*)(GLu, GLe, const void*, GLi)>("glProgramBinary"); gLoaded++; f(p, fmt, d, n); }
+
+extern "C" void sg_native_shaders(const char* path, const char* materials) { gPath = path ? path : ""; gMaterials = materials ? materials : ""; }
+extern "C" void sg_native_shader_counts(uint32_t out[7]) {
+    std::lock_guard<std::mutex> l(gStore.lock); const uint32_t v[7] = { gLinked, gLoaded, gStore.kept, gStore.missed, gStore.dropped, gStore.cut, uint32_t(gFormats < 0 ? 0 : int(gFormats)) }; memcpy(out, v, sizeof v);
+}
+/* core.cpp, as soon as there is an engine */
+extern "C" void sgNativeEngine(void* platform) {
+    gLinked = gLoaded = 0; gFormats = -1; sg_platform_program_counter(linked); gStore.close(); delete gOpen; gOpen = nullptr; if (gPath.empty()) return;
+    gOpen = new std::once_flag; ((filament::backend::Platform*)platform)->setBlobFunc(
+        [](const void* k, size_t nk, const void* v, size_t nv) { gStore.put(k, nk, v, nv); },
+        [](const void* k, size_t nk, void* v, size_t nv) -> size_t { std::call_once(*gOpen, openStore); return gStore.get(k, nk, v, nv); });
+}
+#else
+extern "C" void sg_native_shaders(const char*, const char*) {}
+extern "C" void sg_native_shader_counts(uint32_t out[7]) { for (int i = 0; i < 7; i++) out[i] = 0; }
+extern "C" void sgNativeEngine(void*) {}
+#endif
