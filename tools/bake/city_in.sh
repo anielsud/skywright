@@ -1,14 +1,14 @@
 #!/bin/sh
-# city_in.sh WORK TRAFFIC OUT : what plan/city.sh of the road pipeline baked, put together as the game reads it (tools/bake/SQUARES.md): OUT/n f t p, parts.gz, buildings.gz, farcity.bin.gz, index.json.
-# WORK: city.sh's work folder; TRAFFIC: its folder of traffic; OUT: a new folder. Nothing in the game is changed: point assets/real/nyc/squares at OUT and copy OUT/index.json to assets/real/nyc/squares.json.
+# city_in.sh WORK TRAFFIC OUT [SIGNS] : what plan/city.sh of the road pipeline baked, put together as the game reads it (tools/bake/SQUARES.md): OUT/n f t p, parts.gz, buildings.gz, farcity.bin.gz, index.json.
+# WORK: city.sh's work folder; TRAFFIC: its folder of traffic; OUT: a new folder. SIGNS: the road signs' folder (plan/signs; WORK/signs if not said, and where that is not there, none: the game then keeps its own). Nothing in the game is changed: point assets/real/nyc/squares at OUT and copy OUT/index.json to assets/real/nyc/squares.json.
 set -e
-G=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; S=$3; O=$(cd "$T/.." && pwd); X=$(mktemp -d); trap 'rm -r "$X"' EXIT; N="node --import ./tools/test/node/setup.mjs"
-[ ! -e "$S" ] || { echo "$S is there already"; exit 2; }; mkdir -p "$S/n" "$S/f" "$S/t" "$S/p"; cd "$G"
+G=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; S=$3; R=${4:-$W/signs}; O=$(cd "$T/.." && pwd); X=$(mktemp -d); trap 'rm -r "$X"' EXIT; N="node --import ./tools/test/node/setup.mjs"
+[ ! -e "$S" ] || { echo "$S is there already"; exit 2; }; if [ -e "$R/parts.bin.gz" ]; then set -- "$R"; elif [ $# -gt 3 ]; then echo "no signs in $R"; exit 2; else set --; echo "no signs"; fi; mkdir -p "$S/n" "$S/f" "$S/t" "$S/p"; cd "$G"
 t(){ echo "== $(date +%T) $*"; }
 near(){ for f in "$W"/near/*.gz; do cp -c "$f" "$S/n/"; done; }; far(){ for f in "$W"/far/*.gz; do cp -c "$f" "$S/f/"; done; }; ways(){ # (none where there is no ground)
   for f in "$T"/*.bin.gz; do b=${f##*/}; b=${b%.bin.gz}.gz; [ ! -f "$W/near/$b" ] || cp -c "$f" "$S/t/$b"; done; }
-parts(){ clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o "$X/parts"; "$X/parts" squares "$S" "$O/design_els_r3" "$O/design_rail_c" "$W/props"; "$X/parts" library "$S/parts.gz" tools/bake/parts.txt "$O/design_els_r3" "$O/design_rail_c" "$W/props"; }
-near & a=$!; far & b=$!; ways & c=$!; parts & d=$!; for p in $a $b $c $d; do wait $p; done; t files
+parts(){ set -- "$O/design_els_r3" "$O/design_rail_c" "$W/props" "$@"; clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o "$X/parts"; "$X/parts" squares "$S" "$@"; "$X/parts" library "$S/parts.gz" tools/bake/parts.txt "$@"; }
+near & a=$!; far & b=$!; ways & c=$!; parts "$@" & d=$!; for p in $a $b $c $d; do wait $p; done; t files
 node tools/bake/fits.mjs "$W/buildings/setbacks.bin.gz" "$S"; t buildings
 IX="node tools/bake/squares_index.mjs $S --out $S/index.json --water"; OFF='pier*,parapet*,barrier*,portal*,gallery*,tunnel_lamp,sign_*'
 $IX --off "$OFF"; t index; $N tools/bake/farcity.mjs nyc "$S"; t farcity; $IX --off "$OFF"; t done; du -sh "$S"/*

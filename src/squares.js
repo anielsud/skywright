@@ -1,13 +1,14 @@
 // The new ground in a World: the squares (400 m, near and far) of the measured ground, roads, walls and decks, by an index that says which there are.
 // Where there is one, nothing of the old terrain, layout or road ribbons is fetched, drawn or stood on (layout/runtime.js, roads.js); round
 // them, and at the places without an index, the old goes on.
-//   index     assets/real/<id>/squares.json { v, id, water, dir, n, f, t, p, lib, names, off } (tools/bake/squares_index.mjs)
+//   index     assets/real/<id>/squares.json { v, id, water, dir, n, f, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
 //   ways      what drives and walks on them (kern/ways.h: lanes, junctions, signals, walks), a third file of a square, where the index names one
 //             (t): fetched, opened, held and let go of the same way. Whoever is on them (join) is told before any is given back
 //   parts     what stands on them, one by one (kern/parts.h: elevated railways, piers, railings, lamps, signals, trees' places ...), a fourth file of a
 //             square, where the index names one (p), and one library of what each part looks like (parts.gz), fetched first, by an id of its own (lib):
 //             a better model is a new library. names: what the files number the parts by; off: those that are not there yet (a line may end in *: the
-//             ground under them still has them baked in, or something else draws them). Whoever plants the trees (planted) is told which came
+//             ground under them still has them baked in, or something else draws them). Whoever plants the trees (planted) is told which came. signs: how many
+//             squares have road signs among them (kern/boards.h): on every square then, the old survey's gantries and one-way arrows (kern/signs.h) are not made
 //   what is wanted, drawn, let go    compiled code (kern/squareStream.h), in the session's module, which holds every square that is in and
 //             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: files fetched (packs.js siteBytes: on the site they are in packs only), posted to a stream worker to be opened (squareWork.js),
 //             put in, and passed on to whatever else asks for heights: the World's module (it reads the session's, being in the same memory) and
@@ -54,6 +55,7 @@ export class Squares {
     this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.lost = []; this.minds = []; this.subs = []; this.users = new Set(); this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0, t0: performance.now(), readyMs: null };
     const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
+    if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     this.E = noWorld().E; this.indexTo(this.E); this.reach = REACH[w.qName] || REACH.medium; this.E.squareReach(...this.reach); this.planted = []; if (index.p?.length) this.library(1);
   }
   indexTo(E) { const p = putIn(E, this.is); E.squareIndex(this.a0, this.c0, this.na, this.nc, p); E.hfree(p); }

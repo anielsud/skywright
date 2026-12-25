@@ -6,19 +6,22 @@
 //   streamed           files missing and broken, a lost library, an index that can't be right: said, and the ground is there all the same
 //   drawn              through a renderer made of maps (tapecore.js): what is drawn where, near and far, by tier; lights as the cars have them (TRAFFIC_FORMAT.md);
 //                      a frame that changes nothing writes nothing; what goes leaves nothing behind
+//   signs              what is written on the new road signs (kern/boards.h): once each, where its panel is, by tier near the camera, gone with its square or its post and
+//                      back again; none from behind; a frame that changes nothing makes nothing; broken faces refused; a square without any as it was
 //   packed             the real ones, where they are linked in (assets/real/nyc/squares: not in git): every one opened, and a run as long as what it stands for
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { crossroads, town } from './fixtures/ways.js';
 import { TapeCore } from './tapecore.js';
+import { letters, CELLS, TW } from '../../src/signText.js';
 
-export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/squareWork.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
+export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/boards.h', 'src/signText.js', 'src/gfx/layers/parts.js', 'gfx/materials/sign_low.mat', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/squareWork.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
-export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'drawn' }, ...(existsSync(DIR + 'p') ? [{ id: 'packed', cost: 8 }] : [])]; }
+export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'drawn' }, { id: 'signs' }, ...(existsSync(DIR + 'p') ? [{ id: 'packed', cost: 8 }] : [])]; }
 
-const SOLID = 1, BREAKS = 2, HANGS = 4, LAMP = 8, SIGNAL = 16, TREE = 32, FLOOR = 64, QUADS = 3;
-const KINDS = ['steel', 'red', 'amber', 'green', 'state', 'glass'];
+const SOLID = 1, BREAKS = 2, HANGS = 4, LAMP = 8, SIGNAL = 16, TREE = 32, FLOOR = 64, FACE = 128, QUADS = 3;
+const KINDS = ['steel', 'red', 'amber', 'green', 'state', 'glass', 'sign_green', 'sign_white', 'sign_yellow', 'sign_black', 'sign_red', 'sign_blue'];
 // name, flags, box (m: x0 y0 z0 x1 y1 z1), clusters of its three shapes, near and mid (m), and what else
 const PARTS = [
   ['column', SOLID, [-0.5, 0, -0.5, 0.5, 8, 0.5], [3, 2, 1], 60, 200],
@@ -49,6 +52,13 @@ export function square(a, c, L, { base = 0, over = {}, zip = true, names = NAMES
   const rows = S.map((q) => [q.x * 160, (q.y || 0) * 160 - base * 160, q.z * 160, (q.t || 0) / (2 * Math.PI) * 65536, ...(q.s || [1, 1, 1]).map((v) => v * 1000), 32768 + (q.r || 0) * 4000].map((v) => Math.round(v) & 65535)), col = Buffer.alloc(n * 16), T = Buffer.alloc(tags.length * 4);
   for (let k = 0; k < 8; k++) { let was = 0; rows.forEach((r, i) => { const d = ((r[k] - was) << 16) >> 16, z = ((d << 1) ^ (d >> 15)) & 65535; was = r[k]; col[k * 2 * n + i] = z & 255; col[(k * 2 + 1) * n + i] = z >> 8; }); } tags.forEach((t, i) => { for (let k = 0; k < 4; k++) T[k * tags.length + i] = (t >>> (k * 8)) & 255; });
   const all = Buffer.concat([b, col, T]); return new Uint8Array(zip ? gzipSync(all) : all);
+}
+// the same with faces after its tags (F: { w, h (cm), colour, marks: [{ k, x, y, size, width, a, text }] }; a panel's tag: its face's number), as tools/bake/parts.cpp puts them
+export function signed(a, c, L, F, o = {}) {
+  const b = Buffer.from(square(a, c, L, { ...o, zip: false, over: { mark: 0x32545250, ...o.over } })), M = F.flatMap((f) => f.marks), T = M.map((m) => m.text || '').join(''), h = Buffer.alloc(12 + F.length * 12 + M.length * 16); h.writeUInt32LE(F.length, 0); h.writeUInt32LE(M.length, 4); h.writeUInt32LE(T.length, 8); let at = 0, tx = 0;
+  F.forEach((f, i) => { const p = 12 + i * 12; h.writeUInt16LE(f.w, p); h.writeUInt16LE(f.h, p + 2); h[p + 4] = f.colour; h.writeUInt16LE(f.marks.length, p + 6); h.writeUInt32LE(at, p + 8); at += f.marks.length; });
+  M.forEach((m, i) => { const p = 12 + F.length * 12 + i * 16; [m.x || 0, m.y || 0, m.size, m.width].forEach((v, k) => h.writeInt16LE(v, p + k * 2)); h.writeUInt16LE(tx, p + 8); h.writeInt16LE(m.a || 0, p + 10); h[p + 12] = m.k.charCodeAt(0); h[p + 13] = (m.text || '').length; tx += (m.text || '').length; });
+  const all = Buffer.concat([b, h, Buffer.from(T, 'latin1')]); return new Uint8Array(o.zip === false ? all : gzipSync(all));
 }
 // where a point of a part's own frame is, and a point of the world in it
 const outOf = (q, [x, y, z]) => { const [a, b, c] = q.s || [1, 1, 1], t = q.t || 0, X = x * a, Z = z * c; return [q.x + X * Math.cos(t) + Z * Math.sin(t), (q.y || 0) + y * b + z * (q.r || 0), q.z - X * Math.sin(t) + Z * Math.cos(t)]; };
@@ -119,6 +129,29 @@ export async function runCase(c) {
     const h = hit(110, 3, 100); E.partDown(h[0], h[1], h[2]); frame(110, 5, 110); ok('down: gone with its arm, the column stays', count('lamp', 0) + count('arm', 0) === 0 && count('column', 0) === 3, [count('lamp', 0), count('arm', 0), count('column', 0)]); frame(110, 5, 110, { night: 1 }); ok('and dark', E.pdCount(p, 5, 0) === 0, E.pdCount(p, 5, 0)); E.partStand(); frame(110, 5, 110, { night: 1 }); ok('stood up: there, and lit', count('lamp', 0) === 2 && count('arm', 0) === 1 && E.pdCount(p, 5, 0) === 1); const glow = C.shown().find((d) => d.name === 'lamp_pts_low'), v = new Float32Array(C.mesh.get(glow.mesh).bufs[0]); ok('its light where the lamp is', Math.hypot(v[0] - 112, v[1] - 8.5, v[2] - 100) < 0.01, [...v]);
     frame(1500, 5, 5000); ok('far away: nothing', drawn().length === 0); frame(110, 5, 110); ok('and back', count('column', 0, drawn().filter((r) => r.x < 400)) === 3); E.squareOut(0, 0, 3); E.squareOut(2, 0, 3); frame(110, 5, 110); ok('squares gone: nothing drawn', drawn().length === 0 && E.pdCount(p, 2, 0) === 0);
     put(0, 0, square(0, 0, L)); frame(110, 5, 110); lib(); put(0, 0, square(0, 0, L)); frame(110, 5, 110); ok('a new library in its place', count('column', 0) === 3 && !C.bad.length, C.bad.slice(0, 3)); pen.drop(); ok('dropped: nothing left', !C.left().length && !C.bad.length, [...C.left(), ...C.bad].slice(0, 5)); E.pdFree(p); E.squareForget();
+  }
+  if (c.id === 'signs') {
+    const { Pen } = await import('../../src/gfx/pen.js'), { SEE } = await import('../../src/gfx/layers/parts.js'), names = [...NAMES, 'panel', 'signpost'], B = library([...PARTS, ['gone', SOLID, [-9, 0, -9, 9, 9, 9], [1, 1, 1], 60, 200], ['panel', HANGS | FACE, [-0.5, -0.5, -0.02, 0.5, 0.5, 0.02], [1, 1, 1], 60, 200, { kind: 6 }], ['signpost', BREAKS, [-0.03, 0, -0.03, 0.03, 3, 0.03], [1, 1, 1], 60, 200]]);
+    /* a gantry's panel facing south (+z) with EXIT 4 and an arrow, a speed limit on a post of its own beside it, facing south too, and a do not enter that faces north */
+    const word = (text, y, size) => ({ k: 't', text, x: 0, y, size, width: text.length * size }), F = [{ w: 400, h: 200, colour: 0, marks: [word('EXIT 4', 40, 40), { k: 'a', x: 0, y: -40, size: 40, width: 30, a: 45 }] }, { w: 60, h: 75, colour: 1, marks: [word('25', 0, 30)] }, { w: 75, h: 75, colour: 1, marks: [{ k: 'n', x: 0, y: 0, size: 75, width: 75 }] }];
+    const L = [{ p: 'panel', x: 200, y: 7, z: 200, s: [4, 2, 1], tag: 0 }, { p: 'signpost', x: 210, z: 200 }, { p: 'panel', x: 210, y: 2.5, z: 200.08, s: [0.6, 0.75, 1], tag: 1 }, { p: 'panel', x: 190, y: 2.5, z: 200, t: Math.PI, s: [0.75, 0.75, 1], tag: 2 }], good = signed(0, 0, L, F, { names }), PIECES = 9 + 5 + 1; // (EXIT 4: five letters, the space none)
+    const no = (name, z) => { try { openParts(z, 0, 0, names.length); ok(name, false, 'opened'); } catch (e) { ok(name, !/unreachable|out of bounds/.test(e.message), e.message); } }; openParts(good, 0, 0, names.length); const whole = signed(0, 0, L, F, { names, zip: false }), gz = (b) => new Uint8Array(gzipSync(b)); let bad = 0; for (let n = 0; n < whole.length; n++) try { openParts(gz(whole.subarray(0, n)), 0, 0, names.length); bad++; } catch { /* as it should */ } ok('cut short anywhere: refused', !bad, bad);
+    no('a face without width', signed(0, 0, L, [{ ...F[0], w: 0 }, F[1], F[2]], { names })); no('a colour that is none', signed(0, 0, L, [{ ...F[0], colour: 7 }, F[1], F[2]], { names })); { const w = whole.slice(), at = whole.length - 'EXIT 425'.length - 64 - 36; new DataView(w.buffer).setUint32(at + 8, 99, true); no('marks past the last', gz(w)); const v = whole.slice(); v[at + 36 + 13] = 200; no('letters past the last', gz(v)); }
+    const run = (q) => { const [see, , , read] = SEE[q], C = new TapeCore(), p = E.pdNew() >>> 0, pen = new Pen(C.ctx(undefined, true), E, p); pen.mats(TapeCore.mats(['parts_low', 'lamp_pts_low', 'sign_low'])); { const l = letters(), a = putIn(E, l); E.pdLetters(p, a); E.hfree(a); } const text = C.give('tex', 1e6 + 1);
+      const frame = (x, y, z, { on = 1, pic = text } = {}) => { const at = E.pdFeed(p) >>> 0; new Float64Array(E.memory.buffer, at, 8).set([x, y, z, 0, 0, see, 0, 500]); new Uint32Array(E.memory.buffer, at + 112, 4).set([0, 0, on, pic]); new Float64Array(E.memory.buffer, at + 128, 1)[0] = read; E.pdFrame(p); pen.send(); return [E.pdCount(p, 8, 0), E.pdCount(p, 9, 0)]; };
+      const drawn = () => C.shown().filter((d) => d.name === 'sign_low'); return { C, p, pen, frame, drawn, read, made: () => E.pdCount(p, 10, 0) }; };
+    for (const q of Object.keys(SEE)) {
+      index(0, 0, 2, 1, 15); lib(B, names); put(1, 0, square(1, 0, [{ p: 'column', x: 100, z: 100 }], { names }), names.length); const G = run(q), { C, frame, drawn } = G; frame(200, 5, 240, { on: 0 }); const bare = E.pdCount(G.p, 0, 0); put(0, 0, good, names.length); let n = frame(200, 5, 240); 
+      ok(`${q}: both that face the camera, each once, in one draw`, n[0] === 2 && drawn().length === 1 && n[1] === PIECES + 9 + 2, [...n, drawn().length]);
+      const D = drawn()[0], M = C.mesh.get(D.mesh), f = new Float32Array(M.bufs[0]), at = D.at || D.matrix || null, P = []; for (let k = 0; k + 5 < f.length; k += 6) P.push([f[k], f[k + 1], f[k + 2]]); const X = P.map((v) => v[0]), wide = Math.max(...X) - Math.min(...X); ok(`${q}: as wide as the panels stand`, Math.abs(wide - (210.3 - 198)) < 0.02 && P.length === n[1] * 4, [wide, P.length, at]);
+      const ms = G.made(), words = C.words; frame(200, 5, 240); frame(203, 5, 243); ok(`${q}: made once, and a little way on not again`, G.made() === ms && ms === 1 && C.words - words < 80, [G.made(), C.words - words]); n = frame(200, 5, 160); ok(`${q}: from the other side only the one that faces there`, n[0] === 1 && n[1] === 1, n);
+      ok(`${q}: near enough, the big one`, frame(200, 5, 200 + G.read - 5)[0] >= 1, G.read); ok(`${q}: too far, its panel only`, frame(200, 5, 200 + G.read + 40)[0] === 0 && !drawn().length && E.pdCount(G.p, 0, 0) > 0, E.pdCount(G.p, 0, 0));
+      frame(200, 5, 240); const h = hit(210, 1, 200, 0.3); ok(`${q}: its post knocked down`, h && E.partDown(h[0], h[1], h[2]) === 1, h); n = frame(200, 5, 240); ok(`${q}: the panel and what it says went with it, the gantry stays`, n[0] === 1 && n[1] === PIECES, n); E.partStand(); ok(`${q}: stood up, there again`, frame(200, 5, 240)[0] === 2);
+      E.squareOut(0, 0, 3); n = frame(200, 5, 240); ok(`${q}: its square gone, nothing left of it`, n[0] === 0 && !drawn().length && E.pdCount(G.p, 0, 0) === bare, [...n, E.pdCount(G.p, 0, 0)]); put(0, 0, good, names.length); n = frame(200, 5, 240); ok(`${q}: and back, once`, n[0] === 2 && n[1] === PIECES + 11 && drawn().length === 1, n);
+      ok(`${q}: not shown, or its picture not in: none`, (frame(200, 5, 240, { on: 0 }), !drawn().length)); frame(200, 5, 240); ok(`${q}: nothing the renderer would refuse`, !C.bad.length && drawn().length === 1, C.bad.slice(0, 3)); G.pen.drop(); ok(`${q}: dropped, nothing left`, !C.left().length && !C.bad.length, [...C.left(), ...C.bad].slice(0, 4)); E.pdFree(G.p); E.squareForget();
+    }
+    index(0, 0, 1, 1); lib(B, names); put(0, 0, square(0, 0, L.map(({ tag, ...p }) => (void tag, p)), { names }), names.length); const G = run('low'); ok('a file from before the signs: its panels, no lettering, nothing asked of the renderer for it', G.frame(200, 5, 240)[0] === 0 && !G.drawn().length && E.pdCount(G.p, 0, 0) === 4 && !G.C.bad.length, [E.pdCount(G.p, 0, 0), G.C.bad.slice(0, 2)]); G.pen.drop(); E.pdFree(G.p); E.squareForget();
+    const R = letters(); ok('the kernel’s letters: every number there', R.length === Object.keys(CELLS).length * 4 + 72 * 5 + 3 && R.every((v) => v >= 0) && R.at(-3) === 64 && Math.abs(R[2] * TW - CELLS.frame[0] - CELLS.frame[2]) < 0.01, R.length);
   }
   if (c.id === 'packed') {
     const { gunzipSync } = await import('node:zlib'), F = readdirSync(DIR + 'p').filter((f) => f.endsWith('.gz')); const ixf = DIR + 'index.json', ix = JSON.parse(readFileSync(existsSync(ixf) ? ixf : DIR + '../squares.json', 'utf8')); if (!ix.names?.length) { ok('no index to read them by', true); return out; } const P = []; for (let i = 0; i < ix.p.length; i += 2) P.push([ix.p[i], ix.p[i + 1]]); const a0 = Math.min(...P.map((q) => q[0])), c0 = Math.min(...P.map((q) => q[1])), na = Math.max(...P.map((q) => q[0])) - a0 + 1, nc = Math.max(...P.map((q) => q[1])) - c0 + 1;
