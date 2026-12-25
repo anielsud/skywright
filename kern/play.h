@@ -78,8 +78,10 @@ struct Play {
     if (!m) return; HITS.need(x0, z0, x1, z1); const bool trees = up < 60 + h.radius; bool any = false;
     for (int k = 0; k < m; k++) { Found& f = hit[k]; if (HITS.at(at[k], trees, f) == H_BUILDING && HITS.open(f.k, at[k])) f.what = H_NONE; any |= f.what != H_NONE; } if (!any) return; // (all of them looked at before anything gives way)
     for (int k = 0; k < m; k++) {
-      const Found& f = hit[k]; const int c = f.what, i = who[k]; if (!c || A.P[i].alive == 0 || h.dead != 0 || (c != H_TREE && A.nWall)) continue; const double v = len(V(h, v)); if (v <= 5) continue; double give = 1;
-      if (c == H_TREE) { if (!HITS.fell(f.tree)) continue; } /* (another part of it has just knocked it down; down, it isn't hit for ever: a restart stands it up again) */ else if (c == H_BUILDING) give = blow(A, f.k, at[k], i); if (c != H_TREE) fx->dust(at[k], {0, 0, 0}, 3, 6); else fx->leaves(at[k]); // (a building that gives way takes some of the blow, never more than a wall would)
+      Found& f = hit[k]; const int i = who[k]; if (!f.what || A.P[i].alive == 0 || h.dead != 0) continue;
+      if (f.what == H_TREE && HITS.down(f.tree) && HITS.at(at[k], trees, f) == H_BUILDING && HITS.open(f.k, at[k])) f.what = H_NONE; /* (another part has just knocked that one down: what else is this one in? down, a tree isn't hit for ever: a restart stands it up again) */
+      const int c = f.what; if (!c || (c != H_TREE && A.nWall)) continue; const double v = len(V(h, v)); if (v <= 5) continue; double give = 1;
+      if (c == H_TREE) HITS.fell(f.tree); else if (c == H_BUILDING) give = blow(A, f.k, at[k], i); if (c != H_TREE) fx->dust(at[k], {0, 0, 0}, 3, 6); else fx->leaves(at[k]); // (a building that gives way takes some of the blow, never more than a wall would)
       sound(S_IMPACT, 0.5, at[k]); shake(0.5); Ev& e = ev(Q_STRUCK, i); e.a[0] = c != H_TREE; e.a[1] = v; hurt(A, i, v * 8 / h.crashMult * give, c != H_TREE ? C_BUILDING : C_TREE, v, 0); V(h, v) = V(h, v) * (give < 1 ? 0.95 : 0.92);
     }
   }

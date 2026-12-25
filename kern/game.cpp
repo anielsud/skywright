@@ -64,6 +64,7 @@ namespace thinning {
 #include "missions.h"
 #include "cockpit.h"
 #include "screens.h"
+#include "pacer.h"
 #include "round.h"
 #include "picture.h"
 #include "hangar.h"

@@ -178,12 +178,7 @@ export class Aircraft {
   // what shows of the frame just flown
   seen(dt) {
     if (this.dead) return; this.syncVisual(); const B = this.built; if (!B) return;
-    for (const p of this.parts) {
-      if (!p.alive) continue; const e = p.engine;
-      if (e) for (const q of B.of(p.i, SOLO.FLAME)) { q.clear = e.flame; (q.scale ||= new THREE.Vector3()).set(1, 0.8 + 0.3 * e.flare, 1); q.seen = q.clear > 0.02; for (const c of B.of(p.i, SOLO.CORE)) { c.clear = e.core; c.seen = q.seen; } }
-      if (p.light?.type === 'nav') for (const q of B.of(p.i, SOLO.BULB)) q.seen = p.light.color !== 0xffffff || (this.time % 1.2) < 0.08; // (a white one: a strobe)
-    }
-    B.step(dt); pose(B, this, dt);
+    B.step(dt, true); pose(B, this, dt); // (true: its flames and lamps lit as it flies, kern/craft.h Glow)
   }
   // done with: its numbers in the works given back
   end() { this.built?.end(); }

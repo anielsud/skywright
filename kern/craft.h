@@ -16,6 +16,9 @@ struct Nd { V3 p, e; Qt q; V3 s; i32 up, how, is, act, ch, own; M34 L, W; }; // 
 struct Drv { i32 kind, node, at, part, n[8]; double k[24]; };
 struct Pin { i32 how, node, a, b; V3 p; double t; }; // (how: 0 a point on a node, 1 on what the node's on, only shifted as it is, 2 between pins a and b)
 struct Lnk { i32 a, b, node, coil; double r, len, L0; };
+struct Glow { i32 what, part, how, pad; };
+// (what is lit by the vehicle's state: a solo of kind what (SOLO_FLAME, CORE, BULB) on the part it is k-th of, how: a white bulb. Out, 4 each: whether this frame said, how clear, a flame's length, shown)
+enum { GLOW_FLAME = 1, GLOW_CORE = 2, GLOW_BULB = 3 };
 struct Row { i32 node, flip, slot, on; }; // (on: 1 drawn, 2 only from near)
 static M34 linear(Qt q, V3 p, V3 s) {
   const double x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z, xx = q.x * x2, xy = q.x * y2, xz = q.x * z2, yy = q.y * y2, yz = q.y * z2, zz = q.z * z2, wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
@@ -33,6 +36,16 @@ struct Craft {
   void euler(int i, int axis, double v) { Nd& a = N[i]; double& x = axis == 0 ? a.e.x : axis == 1 ? a.e.y : a.e.z; if (x != v) { x = v; a.own = 1; } }
   void quat(int i, Qt q) { Nd& a = N[i]; if (a.q.x != q.x || a.q.y != q.y || a.q.z != q.z || a.q.w != q.w) { a.q = q; a.own = 1; } }
   void show(int i, bool v) { Nd& a = N[i]; a.is = v ? a.is | SEEN : a.is & ~SEEN; }
+  i32 nG; Glow* G; double* Go;
+  // an engine's flame and its hot core as it burns, and the wingtip lamps (a white one: a strobe); a part that has come off keeps what it had
+  void glows(const double* d, const i32* n) {
+    if (!nG) return; const Vehicle A = vehicleAt((double*)d, n); for (int i = 0; i < nG; i++) Go[i * 4] = 0;
+    for (int e = 0; e < A.ne; e++) { const Eng& E = A.En[e]; const int k = (int)E.part; if (!A.P[k].alive) continue; bool seen = false, lit = false;
+      for (int i = 0; i < nG; i++) if (G[i].part == k && G[i].what == GLOW_FLAME) { double* o = Go + i * 4; o[0] = 1; o[1] = E.flame; o[2] = 0.8 + 0.3 * E.flare; o[3] = seen = E.flame > 0.02; lit = true; }
+      if (lit) for (int i = 0; i < nG; i++) if (G[i].part == k && G[i].what == GLOW_CORE) { double* o = Go + i * 4; o[0] = 1; o[1] = E.core; o[3] = seen; } }
+    for (int i = 0; i < nG; i++) if (G[i].what == GLOW_BULB && A.P[G[i].part].alive) { double* o = Go + i * 4; o[0] = 1; o[3] = !G[i].how || rest(A.h.time, 1.2) < 0.08; }
+  }
+  static double rest(double x, double m) { double k = m; while (k * 2 <= x) k *= 2; for (; k >= m; k /= 2) if (x >= k) x -= k; return x; } // (x % m, exactly: each step is)
   double aim(int i, V3 from, V3 to) { put(i, from); const V3 d = to - from; const double l = len(d); if (l > 1e-6) quat(i, fromTo({0, 1, 0}, d * (1 / l))); return l; }
 
   void drive(const double* f, const i32* n, const double* g, const i32* kids) {
@@ -95,7 +108,9 @@ struct Craft {
 // N: per node 13 numbers (place, angles, quaternion, size) and 4 (what it's on, how it's turned, whether it's seen and on)
 EX(craftNew) Craft* craftNew(int nN, int nD, int nP, int nL, int nR) { const u32 z = sizeof(Craft) + 16 + nN * sizeof(Nd) + nD * sizeof(Drv) + nP * sizeof(Pin) + nL * sizeof(Lnk) + nR * sizeof(Row); Craft* C = (Craft*)halloc(z); memset(C, 0, z); C->nN = nN; C->nD = nD; C->nP = nP; C->nL = nL; C->nR = nR;
   C->N = (Nd*)(((uptr)(C + 1) + 15) & ~(uptr)15); C->D = (Drv*)(C->N + nN); C->P = (Pin*)(C->D + nD); C->L = (Lnk*)(C->P + nP); C->R = (Row*)(C->L + nL); return C; }
-EX(craftEnd) void craftEnd(Craft* C) { if (C->T) hfree(C->T); hfree(C); }
+EX(craftEnd) void craftEnd(Craft* C) { if (C->T) hfree(C->T); if (C->G) { hfree(C->G); hfree(C->Go); } hfree(C); }
+// what glows of it (n of them: what, whose, how) -> where what they are at is said, after each craftStep
+EX(craftGlows) const double* craftGlows(Craft* C, const i32* g, int n) { C->nG = n; if (!n) return 0; C->G = (Glow*)halloc(n * sizeof(Glow)); C->Go = (double*)halloc(n * 32); memcpy(C->G, g, n * sizeof(Glow)); memset(C->Go, 0, n * 32); return C->Go; }
 EX(craftNodes) void craftNodes(Craft* C, const double* d, const i32* n) { for (int i = 0; i < C->nN; i++, d += 13, n += 4) { Nd& a = C->N[i]; memcpy(&a.p, d, 104); a.up = n[0]; a.how = n[1]; a.is = n[2] | n[3] << 1; a.own = 1; a.L = linear(a.q, a.p, a.s); } }
 EX(craftDrives) void craftDrives(Craft* C, const double* k, const i32* n) { for (int i = 0; i < C->nD; i++, k += 24, n += 12) { memcpy(&C->D[i], n, 48); memcpy(C->D[i].k, k, 192); } }
 EX(craftPins) void craftPins(Craft* C, const double* d, const i32* n) { for (int i = 0; i < C->nP; i++, d += 4, n += 4) { memcpy(&C->P[i], n, 16); memcpy(&C->P[i].p, d, 32); } }

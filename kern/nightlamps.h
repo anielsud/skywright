@@ -4,6 +4,7 @@
 #pragma once
 #include "pen.h"
 #include "flight.h"
+#include "craft.h"
 namespace game {
 // the light the landing lamps throw on the ground, one between them: how strong now (0: out), its place and what it looks at in the vehicle's frame, how far it reaches, how fast it fades, half its cone's angle, how much of its edge is soft, its colour
 struct Lamp { double power, at[3], to[3], reach, decay, angle, soft, col[3]; };
@@ -25,9 +26,18 @@ struct Nav {
   }
 };
 EX(nvSize) int nvSize() { return sizeof(Nav); }
-// bulbs: kind, part, n of them; of: the bulb of each of its beams; rays: their colours and places (Ray); spot: the light on the ground (Lamp), 0 none
-EX(nvNew) void nvNew(Nav* N, const i32* bulbs, int n, const i32* of, const Ray* rays, int nr, const Lamp* spot, double full, int car) {
-  N->n = n < Nav::LAMPS ? n : Nav::LAMPS; N->nRay = nr < Nav::RAYS ? nr : Nav::RAYS; memcpy(N->bulb, bulbs, N->n * 8); memcpy(N->of, of, N->nRay * 4); memcpy(N->ray, rays, N->nRay * sizeof(Ray)); if (spot) { N->spot = *spot; N->spots = 1; } N->full = full; N->car = car; for (int i = 0; i < N->n; i++) N->on[i] = N->bulb[i].kind == Nav::LANDING ? 0 : 1; }
+// lamps: n of them, 12 numbers each: kind, part, place, way (made one long), size, colour. A beam in front of each landing light (brightest along its axis, as long as the lamp is big); spot: it throws
+// their light on the ground too, from between them towards where the first looks. nose: how far forward the model reaches (NaN: not known); r, g, b: the light's colour
+EX(nvNew) void nvNew(Nav* N, const double* l, int n, int spot, double nose, double r, double g, double b, double full, int car) {
+  N->n = n < Nav::LAMPS ? n : Nav::LAMPS; N->nRay = 0; V3 c = {0, 0, 0}, first = {0, -0.1, -1}; int nl = 0;
+  for (int i = 0; i < n; i++, l += 12) {
+    if (i < N->n) N->bulb[i] = {(i32)l[0], (i32)l[1]}; if ((int)l[0] != Nav::LANDING) continue; const V3 p = {l[2], l[3], l[4]}, d = {l[5], l[6], l[7]}; c = c + p; if (!nl++) first = d; if (N->nRay >= Nav::RAYS) continue;
+    const double len = 70 * sq(l[8]), w = len * 0.2; const M34 m = craft::linear(craft::fromTo({0, 0, 1}, d), p, {w, w, len}); Ray& q = N->ray[N->nRay]; N->of[N->nRay++] = i; q = {0, {l[9], l[10], l[11]}, 0, {}}; for (int k = 0; k < 4; k++) { for (int a = 0; a < 3; a++) q.m[k * 4 + a] = m.m[a * 4 + k]; q.m[k * 4 + 3] = k == 3; }
+  }
+  if (spot) {
+    c = c * (1.0 / (nl > 1 ? nl : 1)); if (nose == nose) c.z = lo(c.z, nose - 0.5); // (out in front of the nose: it must not light up its own plane)
+    first.y -= 0.03; const V3 at = c + unit(first) * 50; const double s[14] = {0, c.x, c.y, c.z, at.x, at.y, at.z, 1600, 1.6, 0.3, 0.6, r, g, b}; static_assert(sizeof(Lamp) == sizeof s); memcpy(&N->spot, s, sizeof s); N->spots = 1; }
+  N->full = full; N->car = car; for (int i = 0; i < N->n; i++) N->on[i] = N->bulb[i].kind == Nav::LANDING ? 0 : 1; }
 EX(nvFrame) int nvFrame(Nav* N, double dt, double want, int dead, double night, double fog) { return N->frame(dt, want, dead, night, fog, 0); }
 EX(nvFly) int nvFly(Nav* N, double* d, const i32* n, double dt, double night, double fog) { return N->fly(vehicleAt(d, n), dt, night, fog); }
 EX(nvOn) const float* nvOn(const Nav* N) { return N->on; }
