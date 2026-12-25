@@ -47,7 +47,7 @@ function seen(S, draw) {
 
 // ---- what the person does: a list of moments, each a function of the hangar it's done in and a chance of its own
 const IDS = Object.keys(PARTS).filter((id) => PARTS[id].cat !== 'fuselage' && PARTS[id].cat !== 'cockpit');
-function* person(S, seed, { edits = true, frames = 60 } = {}) {
+function* person(S, seed, { edits = true, frames = 260 } = {}) {
   const R = mulberry32(seed), r = (a, b) => a + R() * (b - a), n = (k) => Math.floor(R() * k), any = () => ({ x: W / 2 + r(-170, 170), y: HT / 2 + r(-110, 110) }), at = new THREE.Vector3(),
     mid = () => { const L = S.H.design.parts, a = n(4), b = n(1e6); if (!a || !L.length) return any(); S.H.designGroup.localToWorld(at.fromArray(L[b % L.length].pos)).project(S.H.camera); return { x: clampd((at.x + 1) / 2 * W + r(-8, 8), 0, W), y: clampd((1 - at.y) / 2 * HT + r(-8, 8), 0, HT) }; }, // (at a part, mostly)
     wait = function* (k) { for (let i = 0; i < k; i++) yield; }, { H, fire, key } = S;
@@ -70,7 +70,10 @@ function* person(S, seed, { edits = true, frames = 60 } = {}) {
     function* () { yield* choose(); const mv = R() < 0.6, axis = n(3), dir = R() < 0.5 ? 1 : -1; H.holding = true; S.nudge(mv, axis, dir, true, 0, 1); S.nudged(mv, axis, true); yield; for (let i = 0, k = n(25); i < k; i++) { S.nudge(mv, axis, dir, false, i * 0.06, 1 + (n(3) ? 0 : 0.7)); if (R() < 0.8) S.nudged(mv, axis, false); yield; } S.nudged(mv, axis, false); H.holding = false; yield* wait(n(3) ? 18 : 1); },
     function* () { yield* choose(); const p = H.design.parts[H.sel]; if (!p) return; const L = sizeSliders(p.id), [a, , lo, hi] = L[n(L.length)]; H.holding = true; for (let i = 0; i < 6; i++) { H.resizePart(a, r(lo, Math.min(hi, 2.5)), i === 0); yield; } H.holding = false; yield* wait(16); },
     function* () { yield* choose(); H.applySymmetry([0, 2, 3, 4][n(4)]); yield; }, function* () { H.undo(); yield; if (R() < 0.5) { H.redo(); yield; } }, function* () { yield* choose(); H.alignSel(n(2), R() < 0.5 ? 'parent' : 'all'); yield; }, function* () { yield* choose(); if (R() < 0.5) H.flip(); else H.paint(n(0xffffff)); yield* wait(n(30)); }, function* () { yield* choose(); if (H.sel > 0) H.deleteSel(); yield; }, function* () { H.resetRotation(); yield* wait(22); }];
-  yield* wait(20); const all = edits ? [works[0], works[0], ...works, ...looks, ...works] : [...looks, ...looks], order = all.map((f) => [R(), f]).sort((a, b) => a[0] - b[0]).map((q) => q[1]); for (const f of order) yield* f(); while (frames-- > 0) yield; if (edits) { H.clear(); yield; H.startPlacing('fus_light'); yield; yield* wait(4); }
+  yield* wait(20); const all = edits ? [works[0], works[0], ...works, ...looks, ...works] : [...looks, ...looks], order = all.map((f) => [R(), f]).sort((a, b) => a[0] - b[0]).map((q) => q[1]); for (const f of order) yield* f(); while (frames-- > 0) yield;
+  // come to rest, then each reason to draw by itself: what's being put on held still, a key, a build that's due, a mark, nothing
+  if (edits && H.design.parts.length) { H.startPlacing('e_piston'); yield* wait(3); for (let i = 0; i < 12 && !(H.ghost?.visible); i++) { fire('pointermove', mid()); yield; } yield* wait(8); H.cancelPlacing(); yield* wait(5); key('q', true); yield* wait(12); key('q', false); yield* wait(60); H.sel = 0; H.paint(0x336699); yield* wait(45); fire('pointerdown', any()); yield* wait(3); fire('pointerup', any()); yield* wait(10); }
+  if (edits) { H.clear(); yield; H.startPlacing('fus_light'); yield; yield* wait(4); }
 }
 function played(old, design, seed, how) {
   const real = [performance.now, Math.random]; clock = 5000; performance.now = () => clock; Math.random = mulberry32(3); was.TIMERS.L = []; const S = open(old, structuredClone(design)), out = [seen(S, true)], dt = mulberry32(8);
@@ -83,12 +86,12 @@ function apart(a, b) {
 }
 export async function runCase(c, { presets }) {
   if (c.id === 'the light') return light(); const name = c.id === 'the camera alone' ? 'Kestrel' : c.id, design = presets.find((p) => p.name === name), how = { edits: c.id !== 'the camera alone' }; if (!design) throw new Error(`no ${name}`);
-  const A = played(true, design, c.seed, how), B = played(false, design, c.seed, how), saw = { frames: A.length, drawn: 0, late: 0, chosen: 0, ghosts: 0, told: {} }; let why = A.length === B.length ? '' : `${B.length} frames, not ${A.length}`, lazy = '';
+  const A = played(true, design, c.seed, how), B = played(false, design, c.seed, how), saw = { frames: A.length, drawn: 0, still: 0, late: 0, chosen: 0, ghosts: 0, told: {} }; let why = A.length === B.length ? '' : `${B.length} frames, not ${A.length}`, lazy = '';
   for (let i = 0; i < Math.min(A.length, B.length) && !why; i++) {
-    const a = A[i], b = B[i], w = apart(a, b); if (w) why = `frame ${i}: ${w}`; if (a.draw) saw.drawn++; if (a.sel >= 0) saw.chosen++; if (a.ghost.length) saw.ghosts++; for (const t of a.told) saw.told[t.replace(/ (-?\d+|true|false)$/, '')] = (saw.told[t.replace(/ (-?\d+|true|false)$/, '')] || 0) + 1;
+    const a = A[i], b = B[i], w = apart(a, b); if (w) why = `frame ${i}: ${w}`; if (a.draw) saw.drawn++; else saw.still++; if (a.sel >= 0) saw.chosen++; if (a.ghost.length) saw.ghosts++; for (const t of a.told) saw.told[t.replace(/ (-?\d+|true|false)$/, '')] = (saw.told[t.replace(/ (-?\d+|true|false)$/, '')] || 0) + 1;
     if (a.draw && !b.draw) lazy ||= `frame ${i}: not drawn`; if (b.draw && !a.draw) { saw.late++; if (i && !a.cam.some((v, k) => v !== A[i - 1].cam[k]) && !a.lens.some((v, k) => v !== A[i - 1].lens[k])) lazy ||= `frame ${i}: drawn, and nothing had moved`; } // (a turn of the wheel used to be drawn only once something else was)
   }
-  const T = saw.told, want = how.edits ? [saw.chosen > 50, saw.ghosts > 5, T['built move'] > 3, T['built full'] > 3, T['built sliced'] > 1, T['sound place'] > 0, T['sound select'] > 0] : [saw.chosen > 5, T.kept > 5, saw.drawn > 100];
+  const T = saw.told, want = how.edits ? [saw.still > 40, saw.chosen > 50, saw.ghosts > 5, T['built move'] > 3, T['built full'] > 3, T['built sliced'] > 1, T['sound place'] > 0, T['sound select'] > 0] : [saw.chosen > 5, T.kept > 5, saw.drawn > 100];
   return [{ name: `${c.id}: the same after every frame`, ok: !why, why: why || JSON.stringify(saw) }, { name: `${c.id}: drawn when it's to be`, ok: !lazy, why: lazy || `${saw.late} drawn that weren't` }, { name: `${c.id}: enough was done`, ok: want.every(Boolean), why: want.every(Boolean) ? '' : `${want} ${JSON.stringify(saw)}` }];
 }
 
