@@ -31,9 +31,10 @@ static double ramp(double a, double b, double x) { const double t = lo(1, hi(0, 
 static double lumOf(const double* v) { return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
 static void toned(double* v, double k) { if (k == 1) return; const double y = lumOf(v); for (int i = 0; i < 3; i++) v[i] = y + (v[i] - y) * k; }
 static V3 unit(const double* v) { const double l = sq(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return l > 0 ? V3{v[0] / l, v[1] / l, v[2] / l} : V3{0, 0, 0}; }
-struct Weather;
+struct Weather; struct SkyTable;
 struct Air {
   Weather* w; // (the World's it is made from: weather.h)
+  const Row<SkyTable*>* tables; // (the sky's, a World each: skies.h)
   AirIn in, was; AirOut o; double wb[3], fall, foot; float sent[120]; u32 has, told; i32 up; Tape t; // (wb: airK.js wbK; fall, foot: the haze's falloff and base; has, told: the slots there are, and sent)
   static void put(float* o, const double* v, int n = 3) { for (int i = 0; i < n; i++) o[i] = (float)v[i]; }
   void slot(int k, double x, double y, double z, double w) { float* s = o.slots + k * 4; s[0] = (float)x; s[1] = (float)y; s[2] = (float)z; s[3] = (float)w; has |= 1u << k; }

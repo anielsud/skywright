@@ -1,12 +1,12 @@
 // The sky, the clouds, the rain and snow, and the sun's flare, drawn whole (kern/pen.h). What each draws: the sky's table (baked by the renderer
 // from the light) and the dome that reads it, from high up the planet in the dome, the land melting into it and the sea of cloud;
 // the cumulus puffs, laid out, lit, wrapped round the camera and sorted here; the overcast decks; the drops, moved here; the flare.
-// A layer's numbers are the frame's (kern/air.h, cells of AirOut) and its own; what the page still has to tell (src/skyK.js) goes in st, laid out as
-// its struct says. Each parameter is sent when it differs from what the instance has (record.h Look). tools/test/airdraw.js has the
+// A layer's numbers are the frame's (kern/air.h, cells of AirOut) and its own; what it is told each frame goes in st (show.h), laid out as
+// its struct says. How they are set up: setup.h. Each parameter is sent when it differs from what the instance has (record.h Look). tools/test/airdraw.js has the
 // JavaScript these were ported from beside them (tools/test/ref/sky/).
 #pragma once
 #include "weather.h"
-#include "pen.h"
+#include "stage.h"
 #include "people.h"
 namespace game {
 #define AIR(k) (i32)(__builtin_offsetof(AirOut, k) / 4)
@@ -36,7 +36,8 @@ static u32 screenful(Kit& K) {
 static const Attr AT3[1] = {{POSITION, 0, F32 | 2, 0, 0, 12}};
 
 // ---- the sky's table (192 x 320, sky_lut.mat): the sky by direction, seen from the ground and, up high, from the camera's height. Drawn by views of its
-// own when the light changes. It outlives none of what reads it: the dome, the decks and the sea of cloud hold it together (src/skyK.js table)
+// own when the light changes. One a World, held by what reads it (the dome, the decks, the sea of cloud: setup.h), and
+// brought up to date by whichever of them is drawn first
 static const int LUT_W = 192, LUT_H = 320;
 // a curve in c, the cosine of the angle from the sun: a + b c + k c^2 + p max(c, 0)^8, by least squares, of three colours
 struct Fit {
@@ -52,6 +53,7 @@ struct Fit {
   }
 };
 struct SkyTable : Kit {
+  Air* air; Weather* w; i32 users; u32 no, asked; double told; float hz[LUT_W * 4]; struct Row_ { double gen, km, turn; } ask[8]; // (asked: the bakes read back so far, ask: the last of them: of which light, from how high, where the sun was; told: the light the World has had the colours of; hz: a horizon come, its zenith not yet)
   u32 tex[2], view[2], mi[2]; i32 at, made, fitted; double gen, bakes, primed, ring[15]; // (at: which one the dome reads; gen, bakes: the light and the World's bakes it was last made for; ring: Air's ringA .. ringZ)
   void make() {
     static const int SEE[2] = {128, 64}; const u32 tri = screenful(*this); // (layers.js BITS.offscreen, offscreenHigh: two, so two bakes in a frame don't draw each other's)
@@ -68,6 +70,21 @@ struct SkyTable : Kit {
     if (a[0] != gen) { gen = a[0]; bake(0, a + 3, a[6], EXPOSURE, 0.6); did = 1; }
     km = up && a[1] != bakes ? a[2] : !up && gen != primed ? 20 : 0; if (km > 0) { bake(1, a + 3, a[6], EXPOSURE, km); if (km >= 4) did |= 2; }
     if (!up || a[1] != bakes) primed = gen; bakes = a[1]; at = up; return did;
+  }
+  // the frame's, for a reader K whose records these go among: made again if the light or the height has changed, and what the World wants to know of it asked back (an answer comes a frame or two later: came)
+  enum { READS = 0x40000000, HORIZON = 0, ZENITH, DOWN }; // (a question's number: past any of the page's, then which table, which of its bakes, which row)
+  static int rowOf(double el) { return (int)lo(191, 96 + jround(__builtin_sqrt(fsin(el)) * 96 - 0.5)); } // (the rows are 192, from straight down to straight up: gfx/materials/sky_lut.mat)
+  void due(Kit& K, Air* A) {
+    const WeatherNums& s = w->s; if (made && s.gen == gen && s.bakes == bakes) return; if (!live()) { for (auto& r : has) r.n = 0; vis.n = 0; age = PEN.age; made = 0; } air = A; if (s.gen != gen) give(A);
+    double km; const int did = frame(*w, km); end(); for (int k = 0; k < 9; k++) K.n[k] += n[k]; memset(n, 0, sizeof n); if (!did) return;
+    const u32 q = ++asked; ask[q & 7] = {s.gen, km, jatan2(s.sunDir.z, s.sunDir.x)}; if (did & 1) { row(q, HORIZON, 0, rowOf(0.035)); row(q, ZENITH, 0, rowOf(1.3)); } if (did & 2) row(q, DOWN, 1, 95 - (int)jround(__builtin_sqrt(0.4) * 96 - 0.5));
+  }
+  void row(u32 q, int what, int k, int y) { u32* p = PEN.t.rec(R_READ, 6); p[0] = READS | no << 24 | (q & 0x3fffff) << 2 | (u32)what; p[1] = has[TARGET].p[k]; p[2] = 0; p[3] = (u32)y; p[4] = LUT_W; p[5] = 1; }
+  // a row read back: d, 4 numbers a texel. -> whether the World's light is to be made again of it: only when it has settled on this bake (while it keeps changing, the World's next light takes these)
+  bool came(u32 id, const float* d) {
+    const int what = (int)(id & 3); const u32 q = id >> 2 & 0x3fffff; if ((asked - q & 0x3fffff) >= 8) return false; const Row_& a = ask[q & 7]; WeatherNums& s = w->s;
+    if (what == HORIZON) { memcpy(hz, d, sizeof hz); return false; } if (what == DOWN) { if (a.gen == s.gen) down(air, d, a.km, a.turn); return false; } if (a.gen <= told) return false; /* (an older one arriving late) */
+    told = a.gen; double o[6]; if (rows(air, hz, d, jatan2(s.sunDir.z, s.sunDir.x), o)) { s.horizon = {o[0], o[1], o[2]}; s.zenith = {o[3], o[4], o[5]}; } return a.gen == s.gen;
   }
   // Low's haze has no table (kern/air.h haze): the sky just above the horizon all round, squashed out of bloom's range, as a curve, and the zenith's mean. out: the two
   // rows' means, for the World's light. hz, zn: the rows, as read back
@@ -93,8 +110,8 @@ struct Reads { u32 is; bool now(const SkyTable* T, u32 none) { const u32 t = T->
 // ---- the dome: a ball round the camera at the far plane, coloured by the table at its corners; from high up the planet is in it (sky_low_space), and a sheet under
 // the camera melts the land into that (sky_low_melt). Not seen under an overcast, where the clear colour is the sky
 struct Dome : Aloft {
-  enum { MOON, DAY, LIGHTS, NOISE, PICS }; static const int ACROSS = 96, DOWN = 48;
-  SkyTable* T; Reads R; u32 mi[3], ball, sheet, grey, pic[PICS], how[PICS]; Look* L[3]; i32 worn, fresh; // (fresh: pictures given and not bound yet)
+  static const int ACROSS = 96, DOWN = 48;
+  SkyTable* T; Reads R; const Stage* S; u32 mi[3], ball, sheet, grey, has_; Look* L[3]; i32 worn; // (has_: the pictures bound so far)
   void make() {
     const int nv = (ACROSS + 1) * (DOWN + 1); float* P = anew<float>(nv * 3); u16* I = anew<u16>(ACROSS * DOWN * 6); int k = 0, m = 0;
     for (int j = 0; j <= DOWN; j++) for (int i = 0; i <= ACROSS; i++) { const double u = (double)i / ACROSS * PI * 2, v = (double)j / DOWN * PI, s = fsin(v); P[k++] = (float)(-1000 * fcos(u) * s); P[k++] = (float)(1000 * fcos(v)); P[k++] = (float)(1000 * fsin(u) * s); }
@@ -116,8 +133,8 @@ struct Dome : Aloft {
     How w; w.cull = false; ball = draw(mesh, mi[0], w); w.order = SEE_THROUGH; sheet = draw(flat, mi[2], w); rank(sheet, SEE_THROUGH, 1); made = true; // (over the land and the water, under the sea of cloud)
   }
   void frame(bool on) {
-    begin(); if (!made) make(); const int up = A->up;
-    if (fresh) { static const int P[PICS] = {par::sky_low::moonTex, par::sky_low::earthDay, par::sky_low::earthLights, par::sky_low::noiseTex}; for (int k = 0; k < PICS; k++) if (fresh >> k & 1) for (int q = k == MOON ? 0 : 1; q < 3; q++) tex(mi[q], P[k], pic[k], how[k]); fresh = 0; }
+    begin(); T->due(*this, A); if (!made) make(); const int up = A->up; static const int P[4] = {par::sky_low::moonTex, par::sky_low::earthDay, par::sky_low::earthLights, par::sky_low::noiseTex}; // (stage.h pic::moon ..; the moon's and the Earth's as they come)
+    for (int k = 0; k < 4; k++) if (!(has_ >> k & 1) && S->has(k)) { has_ |= 1u << k; for (int q = k == pic::moon ? 0 : 1; q < 3; q++) tex(mi[q], P[k], S->pic(k), S->read(k)); }
     if (R.now(T, grey)) for (const u32 i : mi) tex(i, par::sky_low::skyLUT, R.is, AROUND);
     if ((up > 0) != worn) { worn = up > 0; wear(ball, mi[worn]); }
     send(L[worn]); if (up > 1) send(L[2]); show(ball, on && A->w->s.domeOn); show(sheet, on && up > 1); end();
@@ -135,7 +152,7 @@ struct CloudSea : Aloft {
     L = look(mi, ENTS(E), 15); How w; w.cull = false; w.order = SEE_THROUGH; d = draw(mesh, mi, w); rank(d, SEE_THROUGH, 2); made = true; // (over the clouds and the decks as they fade out)
   }
   void frame(bool on) {
-    begin(); const WeatherNums& s = A->w->s; on = on && s.sheetK > 0.001; if (!made) make(); if (R.now(T, none)) tex(mi, par::cloudsea_low::skyLUT, R.is, AROUND);
+    begin(); T->due(*this, A); const WeatherNums& s = A->w->s; on = on && s.sheetK > 0.001; if (!made) make(); if (R.now(T, none)) tex(mi, par::cloudsea_low::skyLUT, R.is, AROUND);
     if (on) {
       float q[4]; put(q, &s.sheet.x, 3); put(q + 3, &s.sheetSize, 1); if (differ(q, at, 4)) { memcpy(at, q, 16); const float m[16] = {q[3], 0, 0, 0, 0, 1, 0, 0, 0, 0, q[3], 0, q[0], q[1], q[2], 1}; place(d, m); }
       float* o = L->own; const AirIn& a = A->in; put(o, a.high, 1); put(o + 1, a.fogEnd, 1); put(o + 2, a.cloudOff, 2); put(o + 4, a.cloudCov, 1); put(o + 5, &s.sheetK, 1); put(o + 6, a.skySun, 3); put(o + 9, a.sunLight, 3); put(o + 12, a.planetAmb, 3); send(L);
@@ -176,7 +193,7 @@ struct Decks : Aloft {
   // how far off its middle is, as the screen's depth has it
   double depth(const double* p) const { const double *V = A->in.V, *P = A->in.P; double v[4], z = 0, w = 0; for (int r = 0; r < 4; r++) v[r] = V[r] * p[0] + V[4 + r] * p[1] + V[8 + r] * p[2] + V[12 + r]; for (int c = 0; c < 4; c++) { z += P[c * 4 + 2] * v[c]; w += P[c * 4 + 3] * v[c]; } return z / w; }
   void frame(bool on) {
-    begin(); if (!made) make(); if (R.now(T, none)) for (const u32 i : mi) tex(i, par::deck_low::skyLUT, R.is, AROUND);
+    begin(); T->due(*this, A); if (!made) make(); if (R.now(T, none)) for (const u32 i : mi) tex(i, par::deck_low::skyLUT, R.is, AROUND);
     const AirIn& a = A->in; const WeatherNums& s = A->w->s; const double y = A->w->deckY(), at_[2][3] = {{s.deckX, y, s.deckZ}, {s.deckX, y + 250, s.deckZ}}; const int near = depth(at_[0]) <= depth(at_[1]) ? 0 : 1;
     for (int k = 0; k < 2; k++) { const double solid = s.deckOp * (k ? 0.9 : 1) * s.cloudK; const bool see = on && solid > 0.01; show(d[k], see); if (!see) continue;
       float q[3]; put(q, at_[k], 3); if (differ(q, at[k], 3)) { memcpy(at[k], q, 12); const float m[16] = {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(d[k], m); }
@@ -223,26 +240,13 @@ struct Flare : Aloft {
   void frame(bool on) { begin(); if (!made) make(); on = on && st[0] && st[3] > 0.001; if (on) { for (int k = 0; k < 8; k++) L->own[k] = (float)(jround(st[1 + k] * 1000) / 1000); send(L); } show(d, on); end(); }
 };
 
-// ---- what the page calls (src/skyK.js). Any of them: where its st is; freed, once the pen has dropped what it drew
-EX(aloftSt) double* aloftSt(Aloft* a) { return a->st; }
-EX(aloftFree) void aloftFree(Aloft* a) { for (int k = 0; k < a->looks.n; k++) hfree(a->looks.p[k]); hfree(a->looks.p); a->free(); hfree(a); }
-EX(tableNew) SkyTable* tableNew() { SkyTable* t = (SkyTable*)halloc(sizeof(SkyTable)); memset((void*)t, 0, sizeof *t); return t; }
-EX(tableFree) void tableFree(SkyTable* t) { t->free(); hfree(t); }
-EX(tableRoom) double* tableRoom() { areset(); return anew<double>(LUT_W * 4); } // (for the numbers of tableFrame, or two rows)
-EX(tableFrame) int tableFrame(SkyTable* t, Air* A, const Weather* w) { double km; t->begin(); if (w->s.gen != t->gen) t->give(A); const int did = t->frame(*w, km); t->end(); O[0] = km; return did; }
-EX(tableTarget) u32 tableTarget(SkyTable* t, int k) { return t->has[TARGET].p[k]; }
-EX(tableRows) int tableRows(SkyTable* t, Air* A, const float* hz, double sa) { return t->rows(A, hz, hz + LUT_W * 4, sa, O); }
-EX(tableDown) void tableDown(Air* A, const float* row, double km, double sa) { SkyTable::down(A, row, km, sa); }
-EX(domeNew) Dome* domeNew(Air* A, SkyTable* T) { Dome* d = aloft<Dome>(A); d->T = T; return d; }
-EX(domePic) void domePic(Dome* d, int k, u32 tex, u32 how) { d->pic[k] = tex; d->how[k] = how; d->fresh |= 1 << k; }
-EX(cloudSeaNew) CloudSea* cloudSeaNew(Air* A, SkyTable* T, u32 noise, u32 how) { CloudSea* s = aloft<CloudSea>(A); s->T = T; s->noise = noise; s->how = how; return s; }
+static SkyTable* tableNew(Weather* w) { static u32 many; SkyTable* t = (SkyTable*)halloc(sizeof(SkyTable)); memset((void*)t, 0, sizeof *t); t->w = w; t->no = many++ & 63; t->told = -1; t->order = 47; t->bits = 1; return t; }
+static void aloftFree(Aloft* a) { for (int k = 0; k < a->looks.n; k++) hfree(a->looks.p[k]); hfree(a->looks.p); a->free(); hfree(a); }
+
+// ---- the clouds' field, for the page (src/weatherK.js)
 EX(cloudsNew) CloudField* cloudsNew(int cap) { CloudField* f = (CloudField*)halloc(sizeof(CloudField)); memset((void*)f, 0, sizeof *f); f->cap = cap; f->p = (CloudField::Puff*)halloc(cap * sizeof(CloudField::Puff)); f->order = (i32*)halloc(cap * 4); return f; }
 EX(cloudsFree) void cloudsFree(CloudField* f) { hfree(f->p); hfree(f->order); hfree(f->c.p); hfree(f); }
 EX(cloudsAt) double* cloudsAt(CloudField* f) { return (double*)f->c.p; } // (8 numbers a cloud: x y z r, r upwards, base, top, its puffs)
 EX(cloudsCount) int cloudsCount(CloudField* f) { return f->n; }
 EX(cloudsIn) double cloudsIn(CloudField* f, double x, double y, double z) { return f->in(x, y, z); }
-EX(cumulusNew) Cumulus* cumulusNew(Air* A, CloudField* F, u32 atlas) { Cumulus* p = aloft<Cumulus>(A); p->F = F; p->atlas = atlas; return p; }
-EX(decksNew) Decks* decksNew(Air* A, SkyTable* T, u32 noise, u32 how) { Decks* d = aloft<Decks>(A); d->T = T; d->noise = noise; d->how = how; return d; }
-EX(dropsNew) Drops* dropsNew(Air* A, int snow, u32 glow, u32 seed) { Drops* d = aloft<Drops>(A); d->snow = snow; d->glow = glow; d->scatter(seed); return d; }
-EX(flareNew) Flare* flareNew(Air* A) { return aloft<Flare>(A); }
 }

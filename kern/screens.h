@@ -213,7 +213,8 @@ struct Panes {
 // The numbers on the head-up display (hud.h), fixed to the aircraft: white on black, a byte a pixel, 32 a degree. In fields, each drawn again only when what it says has changed
 struct Figures {
   enum { N = 8, PX = 512, GROUPS = 3 }; static constexpr double AZ = 8, K = 512 / (2 * AZ); // (AZ: how many degrees either side)
-  typedef const Dials& D; i32 drawn; i32 pad; double last[N]; u8 px[PX * PX];
+  typedef const Dials& D; i32 drawn, news[GROUPS][4]; double last[N]; u8 px[PX * PX]; // (news: what of a group has been drawn since hud.h told the renderer)
+  const u8* part(int x, int y, int w, int h) const { u8* b = anew<u8>(w * h); for (int r = 0; r < h; r++) memcpy(b + r * w, px + (y + r) * PX + x, (u32)w); return b; } // (its rows side by side)
   static double X(double az) { return (az + AZ) * K; } static double Y(double el) { return (AZ - el) * K; }
   struct Field { double az, el, w, h; int group; };
   static const Field* fields() { static const Field F[N] = {{-5.2, -0.6, 3.6, 2, 0}, {4.85, -0.6, 5, 2, 1}, {-5.6, 1.5, 3, 1.5, 0}, {-5.6, -2.6, 3, 1.4, 0}, {-5.6, -4, 3, 1.4, 0}, {5.4, -2.6, 3.6, 1.4, 1}, {0, 0.2, 1.4, 1.4, 2}, {0, 3.7, 7, 2.8, 2}}; return F; } // (speed, height, g, Mach, the most g, the climb, the gun's cross, warnings; sent together: the left, the right, the middle)
@@ -233,7 +234,7 @@ struct Figures {
     i32 R[GROUPS][4]; for (auto& r : R) { r[0] = r[1] = PX; r[2] = r[3] = 0; } Ink c(px, PX, PX, 1); const Ink::Hold o = c.o;
     for (int k = 0; k < N; k++) { const double v = says(k, S); if (drawn && v == last[k]) continue; last[k] = v; const Field& f = fields()[k]; c.o.x0 = (int)hi(0, X(f.az - f.w / 2)); c.o.y0 = (int)hi(0, Y(f.el + f.h / 2)); c.o.x1 = (int)lo(PX, -fl(-X(f.az + f.w / 2))); c.o.y1 = (int)lo(PX, -fl(-Y(f.el - f.h / 2)));
       c.wash(0); draw(c, k, S); i32* r = R[f.group]; r[0] = (i32)lo(r[0], c.o.x0); r[1] = (i32)lo(r[1], c.o.y0); r[2] = (i32)hi(r[2], c.o.x1); r[3] = (i32)hi(r[3], c.o.y1); c.o = o; }
-    drawn = 1; int m = 0; for (auto& r : R) if (r[2] > r[0]) { const i32 v[4] = {r[0], r[1], r[2] - r[0], r[3] - r[1]}; memcpy(out + 4 * m++, v, 16); } return m;
+    drawn = 1; int m = 0, g = 0; for (auto& r : R) { i32* q = news[g++]; if (r[2] <= r[0]) continue; if (!q[2]) { q[0] = r[0]; q[1] = r[1]; q[2] = r[2] - r[0]; q[3] = r[3] - r[1]; } else { const i32 x = (i32)lo(q[0], r[0]), y = (i32)lo(q[1], r[1]); q[2] = (i32)hi(q[0] + q[2], r[2]) - x; q[3] = (i32)hi(q[1] + q[3], r[3]) - y; q[0] = x; q[1] = y; } const i32 v[4] = {r[0], r[1], r[2] - r[0], r[3] - r[1]}; memcpy(out + 4 * m++, v, 16); } return m;
   }
 };
 
@@ -247,6 +248,5 @@ EX(panesStep) int panesStep(Panes* P, const Dials* S, const Around* A, double dt
 EX(panesEnd) void panesEnd(Panes* P) { hfree(P->px); hfree(P); }
 EX(figuresNew) Figures* figuresNew() { Figures* F = (Figures*)halloc(sizeof(Figures)); memset(F, 0, sizeof(Figures)); return F; }
 EX(figuresPicture) const u8* figuresPicture(const Figures* F) { return F->px; }
-EX(figuresPart) const u8* figuresPart(const Figures* F, int x, int y, int w, int h) { u8* b = anew<u8>(w * h); for (int r = 0; r < h; r++) memcpy(b + r * w, F->px + (y + r) * Figures::PX + x, (u32)w); return b; } // (a part of it, its rows side by side)
 EX(figuresStep) int figuresStep(Figures* F, const Dials* S, i32* out) { return F->step(*S, out); }
 }
