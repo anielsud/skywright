@@ -19,7 +19,7 @@ import { C as CELLS } from '../../src/buildings.js';
 
 export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'src/cityKern.js', 'src/cityWork.js', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
-export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }] : [])]; }
+export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }, { id: 'the tall ones far off', cost: 6 }] : [])]; }
 
 // ---- the plainest city: tile 0,0 of 1000 m from (0, 0), its middle (500, 500); a record: { P: corners in m from the middle, top, g0, g1, flags ... }
 const rect = (x, z, w, d) => [[x, z], [x, z + d], [x + w, z + d], [x + w, z]];
@@ -123,6 +123,18 @@ export async function runCase({ id }) {
       if (f && p.some((a, c) => a !== e[c])) bad ||= `${i}: ${p} not ${e}`;
     });
     put('read here and by the game: the same', !bad && n > 0 && walks > 0, bad || `${n} buildings, ${cut} cut or moved, ${out_} left out, ${walks} walls with the ground before them`);
+  }
+  if (id === 'the tall ones far off') { /* York Avenue's group of tiles, its walls in steps, in several meshes: every number in the lists the page draws (near, far, and the far copies' as src/realCity.js farFinish puts them) is a corner of the mesh it's for */
+    const raw = gunzipSync(readFileSync(REPO + 'assets/real/nyc/city.bin.gz')), [H, U] = head(raw), F = new CityFits(new Uint8Array(readFileSync(REAL + 'buildings.gz'))).of(H), NP = 24, gi = 5, gj = 10, cx = H.x0 + (gi + 0.5) * 2 * H.tile, cz = H.z0 + (gj + 0.5) * 2 * H.tile;
+    let ord = 0; const recs = [], data = []; H.tiles.forEach((t, i) => { const mine = t[0] >> 1 === gi && t[1] >> 1 === gj, W = U.slice(t[2], H.tiles[i + 1]?.[2] ?? U.length); if (mine) { data.push([t, W, F.tile(i, W)]); let o = 0; for (let r = 0; r < t[3]; r++) { recs.push([o + t[2], i, ord + r, -1, W[o + 2] / 4]); const nh = W[o] >> 12; let q = o + 10 + (W[o] & 4095) * 2; for (let h = 0; h < nh; h++) q += 1 + 2 * W[q]; o = q; } } ord += t[3]; }); recs.sort((a, b) => b[4] - a[4]);
+    for (const qn of ['low', 'medium', 'high', 'ultra']) {
+      const w = cityWorker(); w({ type: 'init', hdr: H, qn, water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true }); const [r] = w({ id: 1, type: 'tall', data: data.map(([t, W, fit]) => ({ key: t[0] + ',' + t[1], off: t[2], data: W.slice(), fit: fit.slice() })), fac: [], segs: null, set: 3, lyOn: true, patch: null, cx, cz, recs: Float64Array.from(recs.flat()), tapes: new Float64Array(0) }); if (!r.A) { put(`${qn}: built`, false, r.err || r.why); continue; }
+      const { A, pk } = r, all = A.map ? A.map.length : A.meshes[0].nN; let bad = '', far = 0, stepped = 0; for (const v of pk.str) stepped += v === 2;
+      A.meshes.forEach((m, h) => { for (const v of m.X) if (v >= m.nN) bad ||= `mesh ${h}: ${v} of ${m.nN}`; const mine = m.cis && new Set(m.cis), L = []; for (let q = 0; q < pk.n && pk.prm[q * NP] >= 35; q++) if (!mine || mine.has(pk.prm[q * NP + 1])) L.push(q); if (!L.length) return;
+        const cp = (o) => o.slice(), [f] = w({ type: 'far', id: 2, fac: [], groups: [{ gid: h + 1, data: { prm: cp(pk.prm), rings: cp(pk.rings), pts: cp(pk.pts), str: cp(pk.str), edges: cp(pk.edges), n: pk.n, I: cp(A.I) }, base: all, drop: true }], jobs: [{ gid: h + 1, ci: -1, recs: L, cx, cz, off: 0, size: m.room }] }), o = f.outs?.[0]; if (!o) { bad ||= f.err || 'no far copies'; return; }
+        if (o.F.n > m.room || o.nL > m.lvN) bad ||= `mesh ${h}: ${o.F.n} corners in room for ${m.room}, ${o.nL} of ${m.lvN}`; for (let q = 0; q < o.nL; q++) { far++; const v = o.J[q], to = v >= all ? v - all + m.nN : A.map ? A.map[v] : v; if (!(to >= 0 && to < m.n)) bad ||= `mesh ${h}, far ${q}: ${to} of ${m.n}`; } });
+      put(`${qn}: every corner is there`, !bad && far > 1000 && stepped > 100, bad || `${A.meshes.length} meshes, ${far} far, ${stepped} walls in steps`);
+    }
   }
   return out;
 }
