@@ -1,6 +1,6 @@
-// What a World paints and pours when it's made (src/paintK.js): its noise pictures (the clouds' puffs, the sky's noise, the
-// ground's fine noise), the tileable wave maps, the shore's water and the lakes. Pixel for pixel, triangle for triangle what the
-// JavaScript in clouds.js, sky.js, world.js, waves.js and realBuildings.js makes (tools/test/paintkern.js). And the airfield's
+// What a World paints and pours when it's made (src/paintK.js): the ground's fine
+// noise, the tileable wave maps, the shore's water and the lakes. Pixel for pixel, triangle for triangle what the
+// JavaScript in world.js, waves.js and realBuildings.js makes (tools/test/paintkern.js). And the airfield's
 // painted pictures (airpaint.h), which only this makes (tools/test/airpaint.js).
 #include "earfull.h"
 #include "noise.h"
@@ -8,13 +8,6 @@
 EX(room) void* room(u32 n) { return J.get(n + 8); }
 EX(reset) void reset() { J.reset(); T.reset(); K.reset(); }
 
-// x ** y for x in (0, 1], good to a few units in the last place (its result is cut to a byte)
-static double powr(double x, double y) {
-  u64 b; cp_(&b, &x, 8); int e = (int)(b >> 52) - 1023; b = (b & 0xfffffffffffffull) | 0x3ff0000000000000ull; double f; cp_(&f, &b, 8); if (f > 1.4142135623730951) { f *= 0.5; e++; }
-  const double s = (f - 1) / (f + 1), z = s * s; double t = 0; for (int k = 21; k >= 1; k -= 2) t = t * z + 1.0 / k;
-  const double p = (2 * s * t * 1.4426950408889634 + e) * y; if (p < -1000) return 0; const double n = jround(p), r = (p - n) * 0.6931471805599453; double q = 1; for (int k = 16; k >= 1; k--) q = 1 + q * r / k;
-  b = (u64)((long long)n + 1023) << 52; double w; cp_(&w, &b, 8); return q * w;
-}
 SI u8 clampB(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (u8)__builtin_rint(v); } // (a Uint8ClampedArray's rounding)
 // World.tileNoise: s x s of value noise, no octaves of [cells across, amount], each texel tinted (rgb) and a little random
 EX(tile) void tile(u32 seed, int s, const double* oc, int no, const double* tint, double base, double amp, u8* out) {

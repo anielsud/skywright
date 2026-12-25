@@ -37,7 +37,7 @@ export class TapeCore {
       else if (op === 0x0111) { /* (all of it, or a part) */
         const T = this.live('tex', u[p]), d = data(9, u[p + 8]), [x, y] = [u[p + 2], u[p + 3]], [w, h] = [u[p + 5], u[p + 6]]; if (T) {
           T.writes = (T.writes || 0) + 1; const z = { 1: 4, 2: 4, 4: 16, 5: 1 }[T.format], whole = !x && !y && w === T.w && h === T.h; if (u[p + 1] || x + w > T.w || y + h > T.h || (z ? d.byteLength !== w * h * z : !whole) || (!whole && !T.data)) this.no(`texture ${u[p]}: ${d.byteLength} bytes for ${w} x ${h} at ${x}, ${y} of ${T.w} x ${T.h}`);
-          else if (whole) T.data = d; else { const D = new Uint8Array(T.data.byteLength), S = new Uint8Array(d.buffer, d.byteOffset, d.byteLength); D.set(new Uint8Array(T.data.buffer, T.data.byteOffset, T.data.byteLength)); for (let k = 0; k < h; k++) D.set(S.subarray(k * w * z, (k + 1) * w * z), ((y + k) * T.w + x) * z); T.data = D; }
+          else if (whole) T.data = d; else { const D = new Uint8Array(T.data.byteLength), S = new Uint8Array(d); D.set(new Uint8Array(T.data)); for (let k = 0; k < h; k++) D.set(S.subarray(k * w * z, (k + 1) * w * z), ((y + k) * T.w + x) * z); T.data = D.buffer; }
         }
       }
       else if (op === 0x0113) { const T = this.live('tex', u[p]); if (T) { if (!T.data || T.levels < 2) this.no(`texture ${u[p]}: no smaller levels to make`); T.mips = true; } used = 1; }

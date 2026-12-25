@@ -11,7 +11,7 @@ static const Plan PLANS[] = {{lays::world_sky, D_DOME, 47}, {lays::world_clouds_
 static const Plan* planOf(int layer) { for (const Plan& p : PLANS) if (p.layer == layer) return &p; return 0; }
 // the files a layer takes: -> how many, -1: it isn't drawn at this quality
 static int takes(const Stage& S, int layer, int* f) {
-  int n = 0; auto M = [&](int m) { f[n++] = S.twin(m); }; auto P = [&](int p) { f[n++] = PICTURES + p; }; auto told = [&](int k) { return S.fact[k] == 1; }; const int t = (int)S.in.tier, fx = (int)S.out.screen;
+  int n = 0; auto M = [&](int m) { f[n++] = S.twin(m); }; auto P = [&](int p) { f[n++] = PICTURES + p; }; auto told = [&](int k) { return S.fact[k] != 0; }; const int t = (int)S.in.tier, fx = (int)S.out.screen;
   switch (layer) {
     case lays::world_sky: M(mat::sky_lut); M(mat::sky_low); M(mat::sky_low_space); M(mat::sky_low_melt); P(pic::moon); P(pic::day); P(pic::lights); P(pic::noise); break;
     case lays::world_clouds_mesh: M(mat::cloud_low); P(pic::puffs); break; case lays::world_deck: M(mat::sky_lut); M(mat::deck_low); P(pic::noise); break; case lays::world_space_sheet: M(mat::sky_lut); M(mat::cloudsea_low); P(pic::noise); break;

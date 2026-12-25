@@ -29,7 +29,7 @@ export const FILES = { material: materialFile, picture: (file) => pictureIn(file
 
 const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, GREY = new Set(['jet-ladder', 'jet-tape'].map((n) => `pictures/${n}.webp`)), DAY = 'earth/'; // (Stage's In, Out, Kept; one channel; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
-const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy'.split(' ').map((k, i) => [k, IN + i]));
+export const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy'.split(' ').map((k, i) => [k, IN + i]));
 let NAMES = null; // (outputs.h's names, by their numbers)
 function names(E) {
   if (NAMES) return NAMES; const all = (what) => { const L = []; for (let i = 0; ; i++) { const a = E.stageName(what, i) >>> 0; if (!a) break; const b = new Uint8Array(E.memory.buffer); let e = a; while (b[e]) e++; L.push(new TextDecoder().decode(b.slice(a, e))); } return L; }, no = (L) => new Map(L.map((n, i) => [n, i]));

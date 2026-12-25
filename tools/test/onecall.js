@@ -5,7 +5,7 @@ import { layerDefs } from '../../src/gfx/layers.js';
 import { Vector4 } from 'three';
 import { TUBES } from '../../src/shaders.js';
 import { show, DRAWN } from '../../src/showK.js';
-import { Pen } from '../../src/gfx/pen.js';
+import { begun } from '../../src/gfx/pen.js';
 import { idsFrom } from '../../src/penIds.js';
 import { Effects } from '../../src/effects.js';
 import { mulberry32 } from '../../src/noise.js';
@@ -24,7 +24,7 @@ export async function runCase(c) {
   try {
     const A = await pageCore(), B = await pageCore(), S = show(), had = S.lines.size; idsFrom({ reserveIds(k, m) { for (;;) { const a = A.gfx.reserveIds(k, m), b = B.gfx.reserveIds(k, m); if (a === b) return a; (a < b ? A : B).gfx.reserveIds(k, Math.abs(a - b)); } } }); /* (numbers neither has) */
     /* (as in a browser: the renderer reads what a record points at where it lies, so none of it may be written over before the frame is sent) */
-    for (const E of new Set([S.E, X.E])) { const p = E.flashNew(); new Pen({ gfx: A.gfx, def: { order: 1, bits: 1 } }, E, p); E.flashFree(p); E.penFresh(1); } for (const P of [A, B]) P.gfx.records = (m, at, words, n) => { P.gfx.flush(); P.C.apply(m, at, words, n); };
+    for (const E of new Set([S.E, X.E])) { begun(E); E.penFresh(1); } for (const P of [A, B]) P.gfx.records = (m, at, words, n) => { P.gfx.flush(); P.C.apply(m, at, words, n); };
     const def = (id) => layerDefs().find((d) => d.id === id), LA = [], LB = []; for (const id of IDS) LA.push(await A.layer(def(id), F, {})); for (const id of [...IDS].reverse()) LB.push(await B.layer(def(id), F, {})); LB.reverse(); /* (made last to first) */ for (const [P, L] of [[A, LA], [B, LB]]) for (const id of ['world.terrain', 'fx']) L.push(await P.layer(def(id), F2, {}));
     const C = W.airportLOD.centre, place = new Map(IDS.map((id) => [id, def(id).place])), was = B.gfx.records; let sends = 0, tapes = []; B.gfx.records = function (m, at, words, n, whose) { if (whose) { sends++; tapes.push(whose.filter((_, i) => i & 1)); } return was.call(this, m, at, words, n, whose); };
     let bad = '', order = '', often = '', idle = 0, seen = 0, homes = 0; const wrote = new Set(), failed = [], fail = (id, e) => failed.push([id, e]);

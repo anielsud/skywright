@@ -6,10 +6,12 @@ import { lentBuffer } from '../lentK.js';
 import { matNo } from './matNames.js';
 
 const FRESH = new WeakMap(); // (a module -> the renderer its pen writes for)
+// a module's first records for this renderer: its numbers start again (1: it reads the module's memory where it lies)
+export function begun(E) { if (FRESH.get(E) !== IDS.core) { FRESH.set(E, IDS.core); E.penFresh(E.memory.buffer === lentBuffer() ? 1 : 0); } }
 export class Pen {
   constructor(ctx, E, p, casts = ctx.casts) { /* (casts: some of it throws a shadow; null: it knows, and its place in the picture: kern/setup.h) */
     this.ctx = ctx; this.E = E; this.p = p; this.drawables = this.meshes = 0; ctx.pen = this;
-    if (FRESH.get(E) !== IDS.core) { FRESH.set(E, IDS.core); E.penFresh(E.memory.buffer === lentBuffer() ? 1 : 0); } /* (1: the renderer reads this module's memory where it lies) */
+    begun(E);
     if (casts !== null) E.penIs(p, ctx.def.order, ctx.def.bits, casts ? 1 : 0);
   }
   // materials by name: { name: id }
