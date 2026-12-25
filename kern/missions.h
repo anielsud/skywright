@@ -67,9 +67,7 @@ struct Launch {
   }
 };
 EX(lpSize) int lpSize() { return sizeof(Launch); }
-// d: x, z, cos, sin and the angle it's turned, half its side, its top, the trench's floor; then what's solid (Post), n of them
-EX(lpNew) void lpNew(Launch* L, const double* d, int n, u32 seed) { L->x = d[0]; L->z = d[1]; L->cs = d[2]; L->sn = d[3]; L->yaw = d[4]; L->half = d[5]; L->top = d[6]; L->floor = d[7]; L->nSolid = n < Launch::SOLIDS ? n : Launch::SOLIDS; memcpy(L->solid, d + 8, L->nSolid * sizeof(Launch::Post)); L->dice.s = seed ? seed : 1; }
-// its stand made for a vehicle: the tower's place on the pad, half its width, its top; on: there is one
+// (what stands there is filled in as it is built: sitesBuild.h sbPad) its stand: the tower's place on the pad, half its width, its top; on: there is one (sbSlab tells of one as it builds its slab)
 EX(lpStand) void lpStand(Launch* L, int on, double x, double z, double hw, double top) { L->stands = on; L->armT = L->turn = 0; L->tower[0] = x; L->tower[1] = z; L->tower[2] = hw; L->tower[3] = top; }
 EX(lpFrame) void lpFrame(Launch* L, double dt, double go, double h, int lit) { L->frame(dt, go, h, lit); }
 static bool padHit(const Launch* p, V3 at) { return p->hit(at); } // (kern/hits.h)

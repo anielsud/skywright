@@ -64,6 +64,14 @@ struct Stunt : Place {
     } else { air += dt; if (air > 3) upside = 0; mesa(A, dt); if (A.bike()) flying(A, dt); }
     track(A, dt);
   }
+  // Which feature a vehicle at p is at, for the numbers kept (o: the feature (0 none: outside; loop, loop_entry, mesa_jump, bowl, ramp, track), x, z in the park, how far round the loop)
+  void where(V3 p, double* o) const {
+    const V3 l = L(p); o[0] = o[1] = o[2] = o[3] = 0; if (!inside(l, 20)) return; o[1] = jround(l.x); o[2] = jround(l.z);
+    int b = -1; double bd = 64; for (int i = 0; i < nR; i++) { const V3 e = R[i].p - l; const double d = dot(e, e); if (d < bd) { bd = d; b = i; } }
+    if (b >= lead) { o[0] = 1; o[3] = (double)(b - lead) / (nR - 1 - lead); return; } if (b >= 0) { o[0] = 2; return; }
+    if (jump && l.x <= jx0 + 10 && l.x >= jx1 - 10 && ab(l.z + RT) < 14) { o[0] = 3; return; }
+    const double bx = l.x + XS, r = hyp2(bx, l.z); o[0] = bx < 0 && r > RT - 2 && r < RT + 18 ? 4 : l.y > 0.6 ? 5 : 6;
+  }
   // Over the mesa jump's gap: nudged (6 m/s²) to come down on the middle of the landing ramp, whatever came off the lip
   void mesa(Ride& A, double dt) {
     const V3 p = L(A.x), v = Ld(A.v); if (!jump || p.x > jx0 || p.x < jx1 || ab(p.z + RT) > 12 || v.x > -5) return; const double D = v.y * v.y + 2 * GR * (p.y - jy); if (D <= 0) return; const double t = (v.y + sq(D)) / GR; if (t < 0.12) return;
@@ -240,6 +248,7 @@ EX(pkStunt) void pkStunt(Parks* P, const double* O, const double* b, int nb, con
 EX(pkLeap) void pkLeap(Parks* P, const double* O, const double* b, int nb, const double* d) { Leap* l = P->leap = placed<Leap>(O, b, nb); memcpy(&l->runStart, d, 12 * 8); l->reset(); }
 EX(pkWater) void pkWater(Parks* P, const double* O, const double* d, const i32* n) { Water* w = P->water = placed<Water>(O, 0, 0); memcpy(&w->x0, d, 32); memcpy(&w->nr, n, 20); d += 4; w->R = rows<Water::Ramp>(d, w->nr); w->S = rows<Water::Strip>(d, w->ns); w->G_ = rows<Water::Gate>(d, w->ng); w->H = rows<Water::Hoop>(d, w->nh); w->F = rows<Water::Fall>(d, w->nf); }
 EX(pkEnd) void pkEnd(Parks* P) { if (P->stunt) { hfree(P->stunt->B); hfree(P->stunt->R); hfree(P->stunt); } if (P->leap) { hfree(P->leap->B); hfree(P->leap); } if (Water* w = P->water) { hfree(w->B); hfree(w->R); hfree(w->S); hfree(w->G_); hfree(w->H); hfree(w->F); hfree(w); } hfree(P); }
+EX(pkWhere) void pkWhere(const Parks* P, double x, double y, double z) { if (P->stunt) P->stunt->where({x, y, z}, O); else O[0] = 0; }
 EX(pkPhase) void pkPhase(Parks* P, int phase) { if (P->leap) P->leap->phase = phase; }
 EX(pkReset) void pkReset(Parks* P) { P->reset(); }
 EX(pkDrive) int pkDrive(Parks* P, double* d, const i32* n, double dt, int which, double id) { nEv = nOff = nBits = 0; P->drive(vehicleAt(d, n), dt, which, id); return nEv; }

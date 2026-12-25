@@ -17,9 +17,7 @@
 import { PARTS } from './parts.js';
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { Builder, C } from './buildings.js';
-import { CollisionMesh } from './collide.js';
-import { mulberry32 } from './noise.js';
+import { marinaBuild, placedMesh } from './sitesK.js'; // (what stands there and where its boats lie: kern/sitesBuild.h sbMarina)
 import { makePresets, analyze } from './design.js';
 import { STOCK_BOATS, stockKey } from './stockBoats.js';
 import { mergeByMaterialGen, runGen, sliced } from './traffic.js';
@@ -45,14 +43,14 @@ export class Marina {
     this.world = world; this.cfg = cfg; this.site = site; this.river = !!cfg.river;
     this.x = site.x; this.z = site.z; this.wl = site.wl;
     const s = site.s; this.yaw = Math.atan2(s.x, s.z); this.cs = Math.cos(this.yaw); this.sn = Math.sin(this.yaw); // local +z: out over the water
-    this.rnd = mulberry32((cfg.seed ?? 77) + Math.round(site.x) * 7 + Math.round(site.z) * 13);
     const M = marinaModel(this.river ? 'landing' : 'harbour'), { x, z, wl, cs, sn } = this, up = (o) => ({ ...o, y0: o.y0 + wl, y1: o.y1 + wl });
-    this.cm = new CollisionMesh(4); this.solids = M.solids.map(up); this.moored = []; this.slips = M.slips; this.startAt = M.startAt; this.tie = M.tie; this.foot = marinaPatch(site, this.river).F;
+    this.seed = (cfg.seed ?? 77) + Math.round(site.x) * 7 + Math.round(site.z) * 13; this.slips = M.slips; this.startAt = M.startAt; this.tie = M.tie; this.foot = marinaPatch(site, this.river).F;
     this.group = new Place('marina'); world.group.add(this.group);
-    const A = (this.A = new Builder()); A.setFrame(x, wl, z, this.yaw); A.append(M.shape); this.buildLand(M);
-    { const ramps = this.cm.raw, dock = CollisionMesh.placed(M.coll, { x, y: wl, z }, cs, sn); this.cm.raw = [...dock.raw, ...ramps]; this.cm.n += dock.n; this.cm.build(); }
+    const built = marinaBuild(world, this, M); this.moored = []; this.moorings = built.moorings; this.boats = built.boats;
+    this.solids = [...M.solids.map(up), built.house];
+    { const dock = placedMesh(M.coll, { x, y: wl, z }, cs, sn), raw = new Float64Array(dock.raw.length + built.ramps.length); raw.set(dock.raw); raw.set(built.ramps, dock.raw.length); dock.raw = raw; dock.n = raw.length / 20; this.cm = dock.build(); } // (the docks' own triangles, then the ramps)
     { const L = (world.early ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats, a boat a frame (prewarmMarina's steps), then placed, behind the loading screen: World.early (main.js runEarly), #469; was World.later, #371)
-    const m = new THREE.Mesh(this.A.toGeometry(), world.windowMats[0]); m.castShadow = m.receiveShadow = true; this.group.add(m); this.A = null;
+    const m = new THREE.Mesh(built.shell, world.windowMats[0]); m.castShadow = m.receiveShadow = true; this.group.add(m);
     {
       const L = M.lamps.p, P = []; for (let i = 0; i < L.length; i += 3) { const p = this.W(L[i], L[i + 2], wl + L[i + 1]); P.push(p.x, p.y, p.z); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(M.lamps.c, 3));
@@ -64,59 +62,28 @@ export class Marina {
   // local (x along the shore, z out over the water) <-> world
   W(lx, lz, y = 0) { return new THREE.Vector3(this.x + lx * this.cs + lz * this.sn, y, this.z - lx * this.sn + lz * this.cs); }
   L(x, z) { const dx = x - this.x, dz = z - this.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
-  ground(lx, lz) { const p = this.W(lx, lz); return this.world.heightAt(p.x, p.z); }
-  water(lx, lz) { if (!this.river) return this.wl; const p = this.W(lx, lz); return this.world.real?.waterAt(p.x, p.z, 30) ?? this.wl; }
   // the moored boats (full stock models, ~250k triangles together) only within MOORED_D of the camera: specks past it
   update(cam) { if (this.mooredMesh) this.mooredMesh.visible = Math.hypot(cam.x - this.x, cam.z - this.z) < (MOORED_D[this.world.qName] ?? 6000); }
   // what is solid at it, for kern/hits.h (as helipad.js gives a pad's)
   solidsAt() { return { at: [this.x, this.z, this.cs, -this.sn, 120, -1e9, 1e9], boxes: this.solids.map((s) => [s.lx - s.hx, s.lx + s.hx, s.lz - s.hz, s.lz + s.hz, s.y0, s.y1]) }; }
 
-  // ---------- what follows the ground ----------
-  // a sloping ramp from (z0, y0) up to (z1, y1), x0..x1 wide (drawn and drivable)
-  ramp(x0, x1, z0, y0, z1, y1, cell = C.CONCRETE, col = 0xb0aca4) {
-    const A = this.A; A.setFrame(this.x, 0, this.z, this.yaw);
-    A.plainQuad([x0, y0, z0], [x0, y1, z1], [x1, y1, z1], [x1, y0, z0], cell, col);
-    const yl = Math.min(y0, y1) - 1.2; A.plainQuad([x0, yl, z0], [x0, yl, z1], [x0, y1, z1], [x0, y0, z0], cell, 0x8a8680); A.plainQuad([x1, yl, z1], [x1, yl, z0], [x1, y0, z0], [x1, y1, z1], cell, 0x8a8680); // the sides
-    const a = this.W(x0, z0, y0), b = this.W(x1, z0, y0), c = this.W(x1, z1, y1), d = this.W(x0, z1, y1), n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
-    if (n.y < 0) { this.cm.tri(a, c, b, 0, 1.2); this.cm.tri(a, d, c, 0, 1.2); } else { this.cm.tri(a, b, c, 0, 1.2); this.cm.tri(a, c, d, 0, 1.2); }
-  }
-  // the ramps, the boathouse on the land beside the pier root (its floor over its highest corner's ground, clear of the water), the mooring buoys
-  buildLand(M) {
-    const A = this.A, { at: [hx, hz], w, d, shape, solid } = M.house, wl = this.wl; let base = Infinity;
-    for (const i of [-1, 1]) for (const j of [-1, 1]) base = Math.min(base, this.ground(hx + i * w / 2, hz + j * d / 2)); base = Math.max(base, this.water(hx, hz) + 0.4);
-    { const p = this.W(hx, hz); A.setFrame(p.x, base, p.z, this.yaw); A.append(shape); } this.solids.push({ ...solid, y0: solid.y0 + base, y1: solid.y1 + base });
-    this.moorings = [];
-    if (this.river) {
-      this.ramp(-1.2, 1.2, -6, this.ground(0, -6) + 0.05, M.dock.z, wl + M.dock.y); // gangway from the bank
-      this.ramp(36, 42, -14, this.ground(39, -14) + 0.05, 12, wl + M.rampFoot, C.CONCRETE, 0x9a968e); // boat ramp: concrete down the bank beside the dock
-      return;
-    }
-    this.ramp(-1.6, 1.6, -14, Math.max(this.ground(0, -14) + 0.03, wl + 0.3), M.pier.z, wl + M.pier.y); // up onto the pier
-    this.ramp(hx - 3, hx + 3, -5.5, base - 0.05, 9, wl - 1.4, C.CONCRETE, 0x9a968e); // the boathouse's slipway down into the water
-    const R = this.rnd; for (const sx of [-1, 1]) { const lx = sx * (30 + R() * 8), lz = M.pier.len * (0.45 + R() * 0.25); if (this.ground(lx, lz) >= wl - 2.5) continue;
-      const p = this.W(lx, lz); A.setFrame(p.x, wl, p.z, this.yaw); A.append(M.mooring); this.moorings.push({ lx, lz: lz - 4.5, yaw: R() * 0.6 - 0.3 }); }
-  }
-
   // ---------- moored boats (the stock boats, merged into one mesh per material) ----------
   buildBoats() { runGen(this.buildBoatsGen()); }
   // (a generator: the merge of every boat moored, a slice a step: World.later, sliced)
   *buildBoatsGen() {
-    const designs = stockBoats(), R = this.rnd, W = this.world;
+    const designs = stockBoats();
     if (!designs.length) return;
     const root = new THREE.Group();
     const big = designs.find((d) => d.name === 'Fireboat'), small = designs.filter((d) => d !== big);
-    const place = (d, lx, lz, yaw) => {
-      const s = boatStatic(d), o = s.g.clone(), p = this.W(lx, lz); o.position.set(p.x, this.water(lx, lz) - s.y, p.z); o.rotation.y = this.yaw + yaw; root.add(o);
-      this.moored.push({ name: d.name, x: p.x, z: p.z, yaw: this.yaw + yaw });
-    };
-    for (const s of this.slips || []) if (R() < 0.75) place(small[Math.floor(R() * small.length)], s.lx, s.lz, s.yaw + (R() - 0.5) * 0.08);
-    for (const m of this.moorings || []) place(small[Math.floor(R() * small.length)], m.lx, m.lz, m.yaw);
-    if (this.tie && big) place(big, this.tie.lx, this.tie.lz, this.tie.yaw);
+    for (const b of this.boats) { // (which lies where: kern/sitesBuild.h sbMarina)
+      const d = b.pick < 0 ? big : small[Math.floor(b.pick * small.length)]; if (!d) continue;
+      const s = boatStatic(d), o = s.g.clone(); o.position.set(b.x, b.y - s.y, b.z); o.rotation.y = b.yaw; root.add(o);
+      this.moored.push({ name: d.name, x: b.x, z: b.z, yaw: b.yaw });
+    }
     if (!root.children.length) return;
     const merged = yield* mergeByMaterialGen(root); merged.name = 'moored';
     merged.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; freeOnUpload(m.geometry); } }); /* (this flight's own merge, never read again: its arrays let go once drawn, gpuFree.js) */
     this.group.add(merged); this.mooredMesh = merged;
-    void W;
   }
 
   // where a boat starts: { pos, heading } (heading as Aircraft.spawn takes it: 0 = -z)
