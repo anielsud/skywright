@@ -3,12 +3,14 @@
 //   at a time and built by the city's own builder: each stands where the file says, at the heights it says, asking for no old street and no ground;
 //   one the file says nothing of is built as without it, to the byte. And what must not pass: another version, another city, a file cut
 //   short or too long, one of other squares, an index that has squares and no buildings
+//   on a slope, at every quality level: the ground floor in steps, the wall whole, each shop's sign at its own shop's level
 //   the file put beside the baked squares, where they are linked in (not in git): read here by another reader (no code shared with the game's)
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { CityFits, LOW, TALL, withFits } from '../../src/cityFits.js';
 import { cityWorker } from '../../src/cityWork.js';
+import { reliefList } from '../../src/cityKern.js';
 import { unpack } from '../../src/numPack.js';
 import { COLS, fitsFile, fnv } from '../bake/fits.mjs';
 import { farFits } from '../bake/farcityFits.mjs';
@@ -17,7 +19,7 @@ import { C as CELLS } from '../../src/buildings.js';
 
 export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'src/cityKern.js', 'src/cityWork.js', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
-export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }] : [])]; }
+export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }] : [])]; }
 
 // ---- the plainest city: tile 0,0 of 1000 m from (0, 0), its middle (500, 500); a record: { P: corners in m from the middle, top, g0, g1, flags ... }
 const rect = (x, z, w, d) => [[x, z], [x, z + d], [x + w, z + d], [x + w, z]];
@@ -29,11 +31,13 @@ function city(tiles) {
 // the bake's file; F: a building's each, null: nothing there. Points in m from the tile's middle
 const B = (n, f) => { const b = Buffer.alloc(n); f(b); return b; }, i16 = (...v) => B(v.length * 2, (b) => v.forEach((x, k) => b.writeInt16LE(x, k * 2))), i32 = (...v) => B(v.length * 4, (b) => v.forEach((x, k) => b.writeInt32LE(x, k * 4))), u8 = (...v) => Buffer.from(v), cm = (v) => Math.round(v * 100);
 const line = (P) => Buffer.concat([i16(P.length), ...P.map(([x, z], k) => (k ? i16(cm(x) - cm(P[k - 1][0]), cm(z) - cm(P[k - 1][1])) : i32(cm(x), cm(z))))]), lines = (L) => Buffer.concat([u8(L.length), ...L.map(line)]);
-const BIT = { g: 2, cut: 4, over: 8, cap: 32, floor: 64, base: 2048, walls: 128, box: 4096 }, WRITE = { g: (v) => i16(v[0] * 4, v[1] * 4), cut: (v) => Buffer.concat([line(v.P), lines(v.H || [])]), over: (v) => Buffer.concat([i32(cm(v.y)), lines(v.low), lines(v.slab), u8(v.leg.length), ...v.leg.map((q) => i32(...q.map(cm)))]), cap: (v) => i16(v * 4), floor: (v) => u8(v * 4), base: (v) => i32(cm(v)),
-  walls: (v) => { const b = Buffer.alloc((v.length + 7) >> 3); v.forEach((w, k) => { if (w) b[k >> 3] |= 1 << (k & 7); }); return b; }, box: (v) => Buffer.concat([u8(v.length), ...v.map(([x, z, a, hl, hw]) => Buffer.concat([i32(cm(x), cm(z)), i16(a * 10000, cm(hl), cm(hw))]))]) };
+const BIT = { g: 2, cut: 4, over: 8, cap: 32, floor: 64, base: 2048, walls: 128, box: 4096, walk: 8192 }, WRITE = { g: (v) => i16(v[0] * 4, v[1] * 4), cut: (v) => Buffer.concat([line(v.P), lines(v.H || [])]), over: (v) => Buffer.concat([i32(cm(v.y)), lines(v.low), lines(v.slab), u8(v.leg.length), ...v.leg.map((q) => i32(...q.map(cm)))]), cap: (v) => i16(v * 4), floor: (v) => u8(v * 4), base: (v) => i32(cm(v)),
+  walls: (v) => { const b = Buffer.alloc((v.length + 7) >> 3); v.forEach((w, k) => { if (w) b[k >> 3] |= 1 << (k & 7); }); return b; }, box: (v) => Buffer.concat([u8(v.length), ...v.map(([x, z, a, hl, hw]) => Buffer.concat([i32(cm(x), cm(z)), i16(a * 10000, cm(hl), cm(hw))]))]),
+  /* a street wall's ground: [t, m over the floor] from its first corner to its next; []: at the floor */
+  walk: (v) => Buffer.concat(v.map((L) => Buffer.concat([u8(L.length), ...L.map(([t, y], k) => { const b = Buffer.alloc(1); b.writeInt8(Math.round(y * 8)); return k && k < L.length - 1 ? Buffer.concat([u8(Math.round(t * 255)), b]) : b; })]))) };
 function bake(raw, F, o = {}) {
   const C = Object.fromEntries(COLS.map((c) => [c, []])); for (const f of F) { let m = f ? 1 | (f.bits || 0) : 0; for (const k in BIT) if (f?.[k] !== undefined) { m |= BIT[k]; C[k].push(WRITE[k](f[k])); } C.mask.push(i16(m)); }
-  const body = COLS.map((c) => Buffer.concat(C[c])), h = Buffer.from(JSON.stringify({ v: o.v ?? 3, city: o.city ?? fnv(raw), n: o.n ?? F.length, cols: Object.fromEntries(COLS.map((c, k) => [c, body[k].length])) })), out = Buffer.concat([i32(h.length), h, ...body]); return out;
+  const body = COLS.map((c) => Buffer.concat(C[c])), h = Buffer.from(JSON.stringify({ v: o.v ?? 4, city: o.city ?? fnv(raw), n: o.n ?? F.length, cols: Object.fromEntries(COLS.map((c, k) => [c, body[k].length])) })), out = Buffer.concat([i32(h.length), h, ...body]); return out;
 }
 const OUTER = rect(-100, -100, 40, 40), OWN = rect(100, 100, 20, 30), sq = [0, 0, 1, 0, 2, 0, 0, 1, 1, 1, 2, 1, 0, 2, 1, 2, 2, 2];
 const TALL_ = [{ P: OUTER, top: 60, g0: 10 }, { P: rect(-200, 0, 30, 30), top: 40, g0: 10 }], LOW_ = [{ P: OWN, top: 12, g0: 5 }, { P: rect(200, 200, 20, 20), top: 12, g0: 5 }, { P: rect(0, 200, 20, 20), top: 30, g0: 5 }];
@@ -42,12 +46,12 @@ const FITS = [{ cut: { P: CUT }, g: [1, 2], over: { y: 18.5, low: [rect(-95, -10
 const open = (F, raw = CITY, s = sq) => { const f = fitsFile(bake(raw, F), raw, s); return new CityFits(new Uint8Array(pack(f.body, f.cuts))); };
 const head = (raw) => { const n = raw.readUInt32LE(4); return [JSON.parse(raw.subarray(8, 8 + n)), new Uint16Array(new Uint8Array(raw.subarray(8 + n)).buffer)]; };
 // a tile built by the city's builder: 'tall' or 'low'; segs: old streets (null: none, and asking for them is an error)
-function build(fits, which, { segs = null, raw = CITY } = {}) {
-  const [H, W] = head(raw), w = cityWorker(), T = H.tiles[0], fit = fits?.tile(0, W) || null; w({ type: 'init', hdr: H, qn: 'high', water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true });
+function build(fits, which, { segs = null, raw = CITY, qn = 'high' } = {}) {
+  const [H, W] = head(raw), w = cityWorker(), T = H.tiles[0], fit = fits?.tile(0, W) || null; w({ type: 'init', hdr: H, qn, water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true });
   let o = T[2]; const off = []; for (let r = 0; r < T[3] + T[4]; r++) { off.push(o); o += 10 + W[o] * 2; }
   const m = { id: 1, data: [{ key: '0,0', off: 0, data: W, fit }], fac: [], segs, set: 3, lyOn: true, patch: null };
   let [r] = which === 'low' ? w({ ...m, type: 'foot', t: { i: 0, j: 0, lowOff: off[T[3]] } }) : w({ ...m, type: 'tall', cx: 500, cz: 500, recs: Float64Array.from(off.slice(0, T[3]).flatMap((a, k) => [a, 0, k, -1, 60])), tapes: new Float64Array(0) });
-  const asked = !!r.ask; if (r.ask) [r] = w({ type: 'build', id: 1, hy: new Float64Array(r.ly.length / 2).fill(7), hw: new Float64Array(r.wp.length / 2).fill(7) }); return { r, asked, ops: r.ops ? unpack(r.ops) : [] };
+  const asked = !!r.ask; if (r.ask) [r] = w({ type: 'build', id: 1, hy: new Float64Array(r.ly.length / 2).fill(7), hw: new Float64Array(r.wp.length / 2).fill(7) }); return { r, w, asked, ops: r.ops ? unpack(r.ops) : [] };
 }
 const near = (a, b, t = 0.02) => Math.abs(a - b) <= t, at = (b, x, z, hx, hz) => near(b.cx, 500 + x) && near(b.cz, 500 + z) && [[b.hl, b.hw], [b.hw, b.hl]].some(([p, q]) => near(p, hx) && near(q, hz));
 const fails = (f, re) => { try { f(); return 'nothing was wrong'; } catch (e) { return re.test(e.message) ? '' : `said: ${e.message}`; } };
@@ -76,30 +80,48 @@ export async function runCase({ id }) {
       const p = o.a?.position || o.pos, st = p.length / o.n; for (let k = 0; k < p.length; k += st) { const y = p[k + 1] / 16; if (y < 21.75) ys.add(y); } at[down] = { n: r.RS.rStoop || 0, ys: [...ys].sort((a, b) => a - b) };
     }
     const say = JSON.stringify(at), step = (d) => { const L = at[d].ys.filter((y) => y <= 21.7); return Math.max(...L.slice(1).map((y, k) => y - L[k])); };
-    put('its steps go down to the ground, none higher than a step', [0, 0.25, 0.5, 0.75].every((d) => at[d].n === 1 && Math.abs(at[d].ys[0] - (20 - d)) < 0.07 && step(d) < 0.32), say); put('none where the ground is too far down for them', [1, 3.5].every((d) => at[d].n === 0 && !at[d].ys.length), say);
+    put('its steps go down to the ground, none higher than a step', [0, 0.25, 0.5].every((d) => at[d].n === 1 && Math.abs(at[d].ys[0] - (20 - d)) < 0.07 && step(d) < 0.32), say); /* (a front whose ground is further off than that has stretches of its own, and its stoops stand on them: lower ground than that is behind the house) */ put('no deeper than the ground before a front with no stretches can be', [0.75, 1, 3.5].every((d) => at[d].n === 1 && Math.abs(at[d].ys[0] - 19.5) < 0.07), say);
+  }
+  if (id.startsWith('on a slope')) { const qn = id.split(': ')[1];
+    /* a row of buildings of every kind, each on one street wall 24 m long (its right side, from low z to high: the game goes round it the other way), the ground before it falling 5 m; the same with that ground level, and with no word of it */
+    const BL = [], base = 40, at_ = (t) => 1.5 - 5 * t; for (let k = 0; k < 48; k++) BL.push({ P: rect(-460 + (k % 12) * 76, -300 + (k / 12 | 0) * 90, 18, 24), top: [9, 13, 17, 26][k & 3], g0: base, kind: [1, 3, 4, 5, 6, 7][k % 6] });
+    const raw = city([{ i: 0, j: 0, tall: [], low: BL }]), F = (walk) => open(BL.map(() => ({ walls: [1, 0, 0, 0], ...(walk ? { walk: [walk] } : {}) })), raw, [0, 0, 1, 0, 2, 0, 0, 1, 1, 1, 2, 1, 0, 2, 1, 2, 2, 2]), go = (walk) => build(F(walk), 'low', { raw, qn });
+    const slope = go([[0, at_(0)], [0.4, at_(0.4)], [1, at_(1)]]), level = go([]), none = go(null); put('built', !slope.r.err && !level.r.err && !none.r.err, slope.r.err || level.r.err || none.r.err); if (slope.r.err || level.r.err || none.r.err) return out;
+    const buf = (o) => JSON.stringify(o.r.cells.map((c) => Array.from(c.a.position))); put('the ground at the floor: as with no word of it', buf(level) === buf(none));
+    /* the street walls' triangles, each building's: along the wall (m from its corner 0), height, whether of the ground floor's kind */
+    const walls = (o) => { const W = BL.map(() => []); for (const c of o.r.cells) { const P = c.a.position, n = P.length / c.n, I = c.I, A = c.a.atl; for (let q = 0; q < I.length; q += 3) { const v = [0, 1, 2].map((k) => { const i = I[q + k]; return [P[i * n] / 16 + c.cx - 500, P[i * n + 1] / 16, P[i * n + 2] / 16 + c.cz - 500, A[i * 4]]; });
+      for (const [b, B_] of BL.entries()) { const [x, z] = B_.P[0]; if (v.every((p) => Math.abs(p[0] - x - 18) < 0.04 && p[2] > z - 0.05 && p[2] < z + 24.05)) W[b].push(v.map((p) => [p[2] - z, p[1], p[3] >= 64])); } } } return W; };
+    const tri = (T) => Math.abs((T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (T[1][1] - T[0][1])) / 2, sum = (L) => L.reduce((a, T) => a + tri(T), 0), S = walls(slope), N = walls(level), side = (T, x, y) => T.map((a, k) => { const b = T[(k + 1) % 3]; return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]); }), over = (L, x, y) => L.filter((T) => { const s = side(T, x, y); return s.every((v) => v >= 0) || s.every((v) => v <= 0); }).length;
+    let bad = '', stepped = 0, seen = 0; S.forEach((L, b) => { if (!L.length) { bad ||= `${b}: no wall`; return; } if (Math.abs(sum(L) - sum(N[b])) > 0.6) bad ||= `${b}: ${sum(L).toFixed(2)} m2, on the level ${sum(N[b]).toFixed(2)}`; const top = Math.max(...L.flat().map((p) => p[1])); for (let x = 0.33; x < 24; x += 0.71) for (let y = base - 5.283; y < top - 0.1; y += 0.43) { seen++; const n = over(L, x, y), m = over(N[b], x, y); if (n !== m) bad ||= `${b}: ${n} pieces at ${x.toFixed(2)}, ${y.toFixed(2)}, on the level ${m}`; } if (new Set(L.flat().map((p) => p[1])).size > new Set(N[b].flat().map((p) => p[1])).size) stepped++; });
+    put('each wall whole: no gap, nothing twice', !bad && seen > 1000, bad || seen); put('most of them in steps', stepped > BL.length * 0.7, `${stepped} of ${BL.length}`);
+    /* shops: every sign over its own shop, and the shop's floor at the sidewalk at its door; awnings and piers no lower than that ground */
+    const rds = slope.r.cells.map((c) => c.rd).filter((d) => d?.length); if (rds.length) { const rd = Float64Array.from(rds.flatMap((d) => [...d])), lv = { medium: 1, high: 2, ultra: 3 }[qn], n = reliefList(rd).length, [o] = slope.w({ type: 'rel', id: 1, jobs: [{ x: 500, z: 500, rd, lvs: new Uint8Array(n).fill(lv), fe: lv > 1, signs: true, max: lv }] }); put('relief built', !o.err, o.err);
+      const G = o.outs?.[0]?.signs ?? [], off = []; let shops = 0; for (let q = 0; q < G.length; q += 9) { shops++; const [, z1, , z2, a, z, y0] = G.slice(q, q + 9), B_ = BL.find((R) => Math.abs(R.P[0][0] + 518 - G[q]) < 0.1 && G[q + 1] > R.P[0][1] + 499 && G[q + 1] < R.P[0][1] + 525), t = (m) => ((z1 + (Math.sign(z2 - z1) * m)) - 500 - B_.P[0][1]) / 24, g = [at_(t(a)), at_(t(z))].map((v) => v + base), fl = y0 - 3.2; if (fl < Math.min(...g) - 0.2 || fl > Math.max(...g) + 0.2) off.push([fl, ...g].map((v) => v.toFixed(2)).join(' ')); }
+      put('shop signs at their shops\' own levels', lv < 2 ? !shops : shops > 12 && !off.length, `${shops} shops; ${off.slice(0, 4).join('; ')}`); }
+    else put('no relief at Low', qn === 'low', '');
   }
   if (id === 'broken files') {
     const whole = bake(CITY, FITS), put_ = (raw, s = sq) => fitsFile(raw, CITY, s); const is = (name, f, re) => { const w = fails(f, re); put(name, !w, w); };
-    is('another version', () => put_(bake(CITY, FITS, { v: 2 })), /format 2, not 3/); is('another city', () => put_(bake(CITY, FITS, { city: '01234567' })), /made for city.bin 01234567/); is('cut short', () => put_(whole.subarray(0, whole.length - 3)), /bytes, not/); is('not one at all', () => put_(Buffer.from('nothing of the kind here')), /not a file/);
+    is('another version', () => put_(bake(CITY, FITS, { v: 2 })), /format 2, not 4/); is('another city', () => put_(bake(CITY, FITS, { city: '01234567' })), /made for city.bin 01234567/); is('cut short', () => put_(whole.subarray(0, whole.length - 3)), /bytes, not/); is('not one at all', () => put_(Buffer.from('nothing of the kind here')), /not a file/);
     is('a building too few', () => put_(bake(CITY, FITS.slice(0, 4))), /4 buildings/); is('a column that ends too soon', () => put_(bake(CITY, FITS.slice(0, 4), { n: 5 })), /ends inside tile 0/); is('one too many', () => put_(bake(CITY, [...FITS, FITS[0]], { n: 5 })), /bytes over/); is('a building on a square left out', () => put_(bake(CITY, [...FITS.slice(0, 4), null])), /1 buildings on the squares are not in it/);
     const f = put_(whole), z = (g) => { const b = Buffer.from(f.body); g(b); return new Uint8Array(pack(b, f.cuts)); }, F = new CityFits(z(() => {}));
-    is('the game: another version', () => new CityFits(z((b) => { b.write('"v":4', b.indexOf('"v":3')); })), /format 4, this game reads 3/); is('the game: another file', () => new CityFits(z((b) => { b.write('SKF1'); })), /not a file of buildings/); is('the game: squares it is not of', () => F.covers({ n: [...sq, 9, 9] }), /1 squares it is not of/); is('the game: another city', () => F.of({ tiles: [[0, 0, 0, 2, 2]] }), /made for a city of 5/);
+    is('the game: another version', () => new CityFits(z((b) => { b.write('"v":5', b.indexOf('"v":4')); })), /format 5, this game reads 4/); is('the game: another file', () => new CityFits(z((b) => { b.write('SKF1'); })), /not a file of buildings/); is('the game: squares it is not of', () => F.covers({ n: [...sq, 9, 9] }), /1 squares it is not of/); is('the game: another city', () => F.of({ tiles: [[0, 0, 0, 2, 2]] }), /made for a city of 5/);
     is('the game: a tile\'s records are others', () => { const W = head(CITY)[1].slice(); W[2]++; new CityFits(z(() => {})).tile(0, W); }, /another city.bin/); let why = ''; try { await withFits({ index: { n: [0, 0] }, dir: 'x/' }); } catch (e) { why = e.message; } put('the game: squares and no buildings named', /the index names none/.test(why), why);
     { const [H, W] = head(CITY), fit = F.tile(0, W); fit[fit.length - 1] ^= 1; new DataView(fit.buffer).setUint32(0, 8, true); const r = build({ tile: () => fit }, 'low'); put('the builder: a part that isn\'t its tile\'s', /aren't its own/.test(r.r.err || ''), r.r.err || 'built'); void H; }
   }
   if (id === 'the baked file') {
-    const raw = gunzipSync(readFileSync(REPO + 'assets/real/nyc/city.bin.gz')), [H, U] = head(raw), F = new CityFits(new Uint8Array(readFileSync(REAL + 'buildings.gz'))).of(H), S = new Int16Array(U.buffer), far = farFits(REAL, H, U); let n = 0, cut = 0, bad = '', out_ = 0;
+    const raw = gunzipSync(readFileSync(REPO + 'assets/real/nyc/city.bin.gz')), [H, U] = head(raw), F = new CityFits(new Uint8Array(readFileSync(REAL + 'buildings.gz'))).of(H), S = new Int16Array(U.buffer), far = farFits(REAL, H, U); let n = 0, cut = 0, bad = '', out_ = 0, walks = 0;
     H.tiles.forEach((t, i) => {
-      const f = F.tile(i, new Uint16Array(U.subarray(t[2], H.tiles[i + 1]?.[2] ?? U.length))), v = f && new DataView(f.buffer), p = [], e = []; if (f) { let a = 36; for (let c = 0; c < 9; c++) { p.push(a); a += v.getUint32(c * 4, true); e.push(a); } } const mx = H.x0 + (t[0] + 0.5) * H.tile, mz = H.z0 + (t[1] + 0.5) * H.tile; let o = t[2];
+      const f = F.tile(i, new Uint16Array(U.subarray(t[2], H.tiles[i + 1]?.[2] ?? U.length))), v = f && new DataView(f.buffer), p = [], e = []; if (f) { let a = 40; for (let c = 0; c < 10; c++) { p.push(a); a += v.getUint32(c * 4, true); e.push(a); } } const mx = H.x0 + (t[0] + 0.5) * H.tile, mz = H.z0 + (t[1] + 0.5) * H.tile; let o = t[2];
       const ring = (c) => { const k = v.getUint16(p[c], true), L = []; p[c] += 2; let x = 0, z = 0; for (let q = 0; q < k; q++) { if (q) { x += v.getInt16(p[c], true); z += v.getInt16(p[c] + 2, true); p[c] += 4; } else { x = v.getInt32(p[c], true); z = v.getInt32(p[c] + 4, true); p[c] += 8; } L.push([mx + x / 100, mz + z / 100]); } return L; }, rings = (c) => Array.from({ length: f[p[c]++] }, () => ring(c));
       for (let r = 0; r < t[3] + t[4]; r++) {
         const k = U[o] & 4095, nh = U[o] >> 12, P = []; let q = o + 10, x = 0, z = 0; for (let a = 0; a < k; a++) { x += S[q++]; z += S[q++]; P.push([mx + x / H.q, mz + z / H.q]); } for (let h = 0; h < nh; h++) q += 1 + 2 * U[q]; o = q; const R = { P, holes: [], g0: 0, g1: 0 }, kept = far.next(R); if (!f) { if (R.P !== P || !kept) bad ||= `${i}: changed, and nothing there`; continue; }
-        const m = v.getUint16(p[0], true); p[0] += 2; if (m) n++; let g = [0, 0], C = null, cap = Infinity; if (m & 2) { g = [v.getInt16(p[1], true) / 4, v.getInt16(p[1] + 2, true) / 4]; p[1] += 4; } if (m & 4) { C = ring(2); rings(2); cut++; } if (m & 8) { p[3] += 4; rings(3); rings(3); p[3] += 1 + 12 * f[p[3]]; } if (m & 32) { cap = v.getInt16(p[4], true) / 4; p[4] += 2; } if (m & 64) p[5]++; if (m & 2048) p[6] += 4; if (m & 128) { const w = v.getUint16(p[7], true); if (C && w !== C.length) bad ||= `${i}, ${r}: ${w} walls, ${C.length} corners`; p[7] += 2 + ((w + 7) >> 3); } if (m & 4096) p[8] += 1 + 14 * f[p[8]];
+        const m = v.getUint16(p[0], true); p[0] += 2; if (m) n++; let g = [0, 0], C = null, cap = Infinity; if (m & 2) { g = [v.getInt16(p[1], true) / 4, v.getInt16(p[1] + 2, true) / 4]; p[1] += 4; } if (m & 4) { C = ring(2); rings(2); cut++; } if (m & 8) { p[3] += 4; rings(3); rings(3); p[3] += 1 + 12 * f[p[3]]; } if (m & 32) { cap = v.getInt16(p[4], true) / 4; p[4] += 2; } if (m & 64) p[5]++; if (m & 2048) p[6] += 4; if (m & 128) { const w = v.getUint16(p[7], true); if (m & 8192) for (let k = 0; k < w; k++) if (f[p[7] + 2 + (k >> 3)] >> (k & 7) & 1) { const n = f[p[9]]; p[9] += n < 2 ? 1 + n : 2 * n - 1; walks++; } if (C && w !== C.length) bad ||= `${i}, ${r}: ${w} walls, ${C.length} corners`; p[7] += 2 + ((w + 7) >> 3); } if (m & 4096) p[8] += 1 + 14 * f[p[8]];
         if (kept === !!(m & 16) || R.cap !== cap || Math.abs(R.g0 - g[0]) + Math.abs(R.g1 - g[1]) > 1e-9 || (C ? R.P.length !== C.length || R.P.some((a, b) => Math.hypot(a[0] - C[b][0], a[1] - C[b][1]) > 1e-6) : R.P !== P)) bad ||= `${i}, ${r}`; if (!kept) out_++;
       }
       if (f && p.some((a, c) => a !== e[c])) bad ||= `${i}: ${p} not ${e}`;
     });
-    put('read here and by the game: the same', !bad && n > 0, bad || `${n} buildings, ${cut} cut or moved, ${out_} left out`);
+    put('read here and by the game: the same', !bad && n > 0 && walks > 0, bad || `${n} buildings, ${cut} cut or moved, ${out_} left out, ${walks} walls with the ground before them`);
   }
   return out;
 }

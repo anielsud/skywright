@@ -135,18 +135,18 @@ NI static F2T facades(const St& st, int kind, bool parapet, double hFl) {
 }
 
 // ---- a street wall's ground floor on a slope (cityFit.h FC_walk): each shop at the level of the sidewalk at its own door, in whole shop widths; a lobby
-// bay by bay, a row of houses two bays at a time; any other in stretches of a few bays, none of it under the ground, and its door's bay at the sidewalk.
+// bay by bay, a row of houses two bays at a time; any other in stretches of two bays or more, as many as the ground rises RISE in, none of it under the ground, and its door's bay at the sidewalk.
 // The floors above stay where they are: what is left between a stretch and the next floor line over it is plain wall, or low windows where it's nearly a storey
 struct Step { int b0, b1; double y, top, up; bool none; }; struct Steps { Step* s; int n; }; // (bays; its floor, its top with the string course, the floor line over it; none: no room for one under the roof)
-static const double SAME = 0.12, SOCLE = 1.0, MEZZ = 2.2; // (m: so little is no step; as much plain base may show; so much is a low storey)
+static const double SAME = 0.12, SOCLE = 0.5, RISE = 1.2, MEZZ = 2.2; // (m: so little is no step; as much plain base may show; the ground's rise along one stretch; so much is a low storey)
 static Steps stepsOf(const u8* q, const St& st, const F2T& F2, double g, double L, double yFloor, double eave, double yfV, double flV) {
   const int nb = ti(hi(1, jround(L / st.bay))), u0 = F2.endDoor ? 0 : -(nb / 2), door = -u0; const bool own = F2.shop || st.glass || st.row; Step* S = mk<Step>(T, nb + 3); int n = 0;
   auto at = [&](double b) { return g + walkAt(q, 1 - b / nb); }; auto most = [&](int a, int b) { return g + walkMost(q, 1 - (double)b / nb, 1 - (double)a / nb); };
   for (int a = 0, b; a < nb; a = b) { double y;
     if (F2.shop) { b = a + 1; while (b < nb && (u0 + b + 1) % 3) b++; double d = (a + b) / 2.0; for (int k = a; k < b; k++) if ((u0 + k) % 3 == 0) d = k + 0.5; y = at(d); }
     else if (own) { b = st.glass ? a + 1 : a + 2; if (b >= nb - (st.row ? 1 : 0)) b = nb; y = at((a + b) / 2.0); }
-    else { b = st.cell == C_CLAP_WIN || a + 6 > nb ? nb : a + 4; y = most(a, b); if (y <= yFloor + 0.2 && y >= yFloor - SOCLE) y = yFloor; }
-    if (Step* p = n ? S + n - 1 : 0; p && (own ? ab(p->y - y) <= SAME : ab(p->y - y) <= SOCLE)) { p->b1 = b; if (!own) p->y = hi(p->y, y); } else S[n++] = {a, b, y, 0, 0, false}; }
+    else { b = a + 1; y = most(a, b); double w = lo(at(a), at(b)); while (b < nb) { const double y1 = hi(y, most(b, b + 1)), w1 = lo(w, at(b + 1)); if (st.cell != C_CLAP_WIN && b > a + 1 && b + 1 < nb && y1 - w1 > RISE) break; b++; y = y1; w = w1; } if (y <= yFloor + 0.2 && y >= yFloor - SOCLE) y = yFloor; }
+    if (Step* p = n ? S + n - 1 : 0; p && ab(p->y - y) <= SAME) { p->b1 = b; if (!own) p->y = hi(p->y, y); } else S[n++] = {a, b, y, 0, 0, false}; }
   if (!own) for (int i = 0; i < n; i++) if (S[i].b0 <= door && S[i].b1 > door) { const double y = at(door + 0.5); const Step s = S[i]; if (ab(s.y - y) <= SAME) break; Step r[3]; int m = 0; if (s.b0 < door) { r[m] = s; r[m++].b1 = door; } r[m] = s; r[m].b0 = door; r[m].b1 = door + 1; r[m++].y = y; if (s.b1 > door + 1) { r[m] = s; r[m++].b0 = door + 1; } for (int k = n - 1; k > i; k--) S[k + m - 1] = S[k]; for (int k = 0; k < m; k++) S[i + k] = r[k]; n += m - 1; break; }
   bool same = true; for (int i = 0; i < n; i++) { Step& s = S[i]; const double h = F2.gH + F2.band, most_ = eave - h - 0.2; if (s.y > most_ + 0.8 || ab(s.y - g) > NOWALK) s.none = true; else s.y = lo(s.y, most_); s.y = flo(s.y * 16 + 0.5) / 16; s.top = s.y + h; s.up = yfV + cei(((s.none ? s.y : s.y + F2.gH) - 0.02 - yfV) / flV) * flV; if (s.none) s.top = s.up = lo(s.up, eave); same = same && !s.none && ab(s.y - yFloor) < 0.03; }
   return {S, same ? 0 : n};

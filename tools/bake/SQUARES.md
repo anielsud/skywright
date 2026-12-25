@@ -13,7 +13,7 @@ Squares, parts, traffic and buildings must all be made of the **same drawing**; 
 | ground | `P/plan/bake_build.sh <tmp>`; make two empty folders; `BAKE_THREADS=3 BAKE_PACK=<n> BAKE_FAR=<f> <tmp>/bake_ground O/design_city - 15 2` (four more numbers, `a0 a1 c0 c1`: only those squares) | `<n>/<a>_<c>.gz`, `<f>/<a>_<c>.gz` |
 | traffic | `P/plan/bake_traffic.sh design_city design_city_b <folder under O>` | `<a>_<c>.bin.gz`, `check.json`, `index.json` |
 | parts | `clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o <tmp>/parts` | |
-| buildings | in P: `O/buildings/bin/buildings --city <game>/assets/real/nyc/city.bin.gz --plan O/traffic_work/plan.bin --squares O/design_city --els O/design_els_r3 --els O/design_rail_c --out <folder> --threads 3` (31 s) | `setbacks.bin.gz`, `report.json` |
+| buildings | in P: `O/buildings/bin/buildings --city <game>/assets/real/nyc/city.bin.gz --plan O/traffic_work/plan.bin --squares O/design_city --els O/design_els_r3 --els O/design_rail_c --out <folder> --threads 3 --fronts` (`--fronts`: version 4, the ground before each street wall, which this game needs; about a minute) | `setbacks.bin.gz`, `report.json` |
 
 Traffic must be baked against **all** squares: a folder of some leaves the sidewalks out everywhere else (`traffic_x`: 7,809 walk lines on the test squares, 135,100 with all). The files in `O/traffic` (15:03) are too old for the game: no `l_merge_dm`, `l_split_dm`, which `kern/ways.h` insists on. Bake the city **in one run, without ranges** (93 s, 3.8 GB of memory): baked in ranges, squares on either side of a cut disagree by a centimetre or more, or by a whole link, and the suite `ways` fails (32 links of 169,742 with three cuts).
 
