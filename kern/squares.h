@@ -174,6 +174,13 @@ static bool covered(double x0, double z0, double x1, double z1) {
 static bool touches(double x0, double z0, double x1, double z1) {
   if (!MAP.on) return false; for (double c = hi(MAP.c0, fl(z0 / SIDE_M)); c * SIDE_M < z1 && c < MAP.c0 + MAP.nc; c++) for (double a = hi(MAP.a0, fl(x0 / SIDE_M)); a * SIDE_M < x1 && a < MAP.a0 + MAP.na; a++) { const Slot* s = slot(a, c); if (s && s->is) return true; } return false;
 }
+// which squares in a box are drawn, folded into h, a number that says so (stream.h print()): true if any is. Drawn near or far is the same: the old ground is gone under both
+static bool print(double x0, double z0, double x1, double z1, u32& h) {
+  if (!MAP.on) return false; bool any = false; for (double c = hi(MAP.c0, fl(z0 / SIDE_M)); c * SIDE_M < z1 && c < MAP.c0 + MAP.nc; c++) for (double a = hi(MAP.a0, fl(x0 / SIDE_M)); a * SIDE_M < x1 && a < MAP.a0 + MAP.na; a++) { const Slot* s = slot(a, c); const u32 on = s && s->shown; any |= on != 0; h = (h ^ on) * 16777619u; } return any;
+}
+// a mesh of the old roads that reaches into new squares loses its triangles there, by their middles (points of three numbers in P). They are made nothing of where
+// they lie, so what counts into the index stays right (squares.js cut). How many are left
+template <class T> static int cut(const float* P, T* I, int n) { int m = 0; for (int i = 0; i + 2 < n; i += 3) { const float *a = P + I[i] * 3, *b = P + I[i + 1] * 3, *c = P + I[i + 2] * 3; if (here(((double)a[0] + b[0] + c[0]) / 3, ((double)a[2] + b[2] + c[2]) / 3)) I[i + 1] = I[i + 2] = I[i]; else m++; } return m; }
 static inline const Head* in(double x, double z) { const Slot* s = slotAt(x, z); return !s ? 0 : s->n ? s->n : s->f; }
 
 // ---- asked. A face: its height here, which way it faces, its kind and number
