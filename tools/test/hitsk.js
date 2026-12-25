@@ -74,5 +74,6 @@ export async function runCase(c) {
       tile.buildLowStep(t, Infinity); group('...and back', { 3: 100, wall: 100 }, feel); const again = G.find(b.x, b.z, key), h = again >= 0 ? G.entry(again)[3] : NaN; add('...the ruin still one', cut < full - 1 && Math.abs(h - cut) <= 0.01, `${h} high, ${cut} before it went, ${full} whole`);
       D.reset(); add('...whole after a restart', G.entry(again)[3] === full, `${G.entry(again)[3]}, not ${full}`); tile.dropLow(t); }
   }
-  D.reset(); old.reset(); const wrong = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('all as high as they were after a restart', !wrong.length && H.lowered === 0, `${wrong.length} are not; ${H.lowered} lowered`); group('...and hit as they were', { 3: 100 }, ruins); ways('...with no holes', 0); return out;
+  D.reset(); old.reset(); const wrong = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('all as high as they were after a restart', !wrong.length && H.lowered === 0, `${wrong.length} are not; ${H.lowered} lowered`); group('...and hit as they were', { 3: 100 }, ruins); ways('...with no holes', 0);
+  const all = { nyc: ['landmarks', 'under the', 'a tunnel', 'the launch pad', 'the helipads', 'the marina', '...and back'], lauterbrunnen: ['what stands in them', 'a forest', 'a tunnel'], islands: ['what stands in them', 'a forest', 'the marina'] }[c.id].filter((k) => !out.some((o) => o.name.startsWith(`${c.id}: ${k}`))); add('nothing left out', !all.length, all.join() || 'all there'); return out;
 }
