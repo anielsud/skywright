@@ -34,14 +34,17 @@ static Tape SHOWN;
 static void join(Tape& t, const Tape& o) { if (!o.n) return; const int c = t.count; u32* p = t.rec(0, o.n - 2) - 2; memcpy(p, o.w, o.n * 4); t.count = c + o.count; } // (a line's records after those before it)
 
 static bool differ4(const double* a, double* was) { bool d = false; for (int k = 0; k < 4; k++) if (!(a[k] == was[k])) { d = true; was[k] = a[k]; } return d; }
+// the streets' window (stream.h) as this frame's chunks left it, if that is another than the page has told (its version): the ground that comes after them is cut, or whole again, in the same frame as they come and go
+static const Stream* newer(const double* v) { const Stream* s = (const Stream*)(uptr)v[0]; return s && (double)s->ver != v[1] ? s : 0; }
 static void drawLine(Shown& l, const Common& c) {
   const bool on = l.on != 0; const double* v = l.v; void* const p = l.p; const bool seen = on && c.cam;
   switch (l.kind) {
     case D_THINGS: { // v: its clock, the wind (3), what it is of, a rig's lamps (which are lit, or 0: as they were; 5 numbers), nothing left for later
       Now f; f.on = seen; f.t = v[0]; memcpy(f.eye, c.at, 24); f.wide = c.wide; f.pix = c.pix; memcpy(f.wind, v + 1, 24); memcpy(f.sun, c.sun, 32); f.dark = c.dark; memcpy(f.flash, c.flash, 16); memcpy(f.pv, c.pv, 128); f.cam = c.cam > 1; f.of = v[4]; f.lampOn = v[5]; memcpy(f.lampU, v + 6, 40); f.all = v[11] != 0 || c.all != 0;
       l.kit->begin(); ((Things*)p)->frame(f); l.out[0] = (double)(uptr)((Things*)p)->now; break; }
-    case D_LAND: case D_CHUNKS: { // v: the paving now, the photos' white balances as the World has them (how many, where: which four of the bank, then its numbers), told as the light is drawn; out: how many heights the skirts want (chunks.h)
-      land::Land* L = (land::Land*)l.kit; const double *b = (const double*)(uptr)v[2], *wb = ((const Air*)(uptr)c.air)->wb; for (int k = 0; k < (int)v[1]; k++, b += 5) { float* q = L->now + (int)b[0]; for (int e = 0; e < 3; e++) q[e] = (float)(b[1 + e] * wb[e]); q[3] = (float)b[4]; } L->begin(); if (l.kind == D_LAND) L->frame(on, (int)v[0]); else { Chunks* C = (Chunks*)p; C->frame(on, (int)v[0]); l.out[0] = C->pts.n / 2; } break; }
+    case D_LAND: case D_CHUNKS: { // v: the paving now, the photos' white balances as the World has them (how many, where: which four of the bank, then its numbers), told as the light is drawn; the streets' stream, its version as the page has it, which four of the bank their window is (-1 none); out: how many heights the skirts want (chunks.h), the stream's version
+      land::Land* L = (land::Land*)l.kit; const double *b = (const double*)(uptr)v[2], *wb = ((const Air*)(uptr)c.air)->wb; for (int k = 0; k < (int)v[1]; k++, b += 5) { float* q = L->now + (int)b[0]; for (int e = 0; e < 3; e++) q[e] = (float)(b[1 + e] * wb[e]); q[3] = (float)b[4]; } if (const Stream* s = l.kind == D_LAND ? newer(v + 3) : 0) { float* q = L->now + land::BITS_AT * 4; for (int w = 0; w < WIN_U; w++) { *q++ = (float)(s->bits[w] & 0xffff); *q++ = (float)(s->bits[w] >> 16); } if (v[5] >= 0) { q = L->now + (int)v[5]; q[0] = (float)(s->wx * s->S); q[1] = (float)(s->wz * s->S); q[2] = (float)s->S; q[3] = WIN_N; } }
+      L->begin(); if (l.kind == D_LAND) L->frame(on, (int)v[0]); else { Chunks* C = (Chunks*)p; C->frame(on, (int)v[0]); l.out[0] = C->pts.n / 2; l.out[1] = C->s->ver; } break; }
     case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); a->step(); l.out[0] = a->up; break; }
     case D_SLOTS: { Air* a = (Air*)p; a->t.clear(); if (v[0]) a->told = 0; a->globals(); PEN.t.clear(); join(PEN.t, a->t); break; }
     case D_DOME: ((Dome*)p)->frame(on); break;
@@ -65,7 +68,7 @@ static void drawLine(Shown& l, const Common& c) {
     case D_BEAMS: l.kit->begin(); ((Beams*)p)->frame(*(const Nav*)(uptr)v[0], on, v + 1); break; // v: the lamps, where they are carried (16)
     case D_CITY: ((City*)p)->frame(v, 1); break;
     case D_HOMES: ((Homes*)p)->frame(v, 1); break;
-    case D_TRACKS: l.kit->begin(); ((Tracks*)p)->frame(v, (const u32*)(uptr)v[7], (int)v[8], true); break;
+    case D_TRACKS: { double a[7]; memcpy(a, v, sizeof a); const u32* B = (const u32*)(uptr)v[7]; if (const Stream* s = newer(v + 9)) { B = s->bits; a[3] = s->wx * s->S; a[4] = s->wz * s->S; a[5] = s->S; a[6] = WIN_N; } l.kit->begin(); ((Tracks*)p)->frame(a, B, (int)v[8], true); break; } // v: the camera (2), on, the streets' window (4), its bits and how many words of them, their stream and its version
     case D_RIVER: { const float t[4] = {(float)v[0], (float)v[1], (float)v[2], (float)v[3]}; l.kit->begin(); ((River*)p)->frame(on, t); break; }
   }
 }

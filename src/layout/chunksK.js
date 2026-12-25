@@ -17,11 +17,11 @@ export class ChunksK {
   open({ sleeper, steel }, cliffs) { const E = this.E; E.areset(); E.chOpen(this.p, putIn(E, Uint8Array.from([...bytes(sleeper), ...bytes(steel)]), E.aalloc), cliffs ? 1 : 0); }
   // what a call left done: its records on to the renderer, the skirts it wants, the shaders' copy of what is covered
   after(sent) {
-    const E = this.E; if (sent) { this.K.pen.send(); E.chSent(); } this.wanted(E.chWants(this.p));
+    const E = this.E; if (sent) { this.K.pen.send(); E.chSent(); } this.wanted(E.chWants(this.p), this.sk.version);
   }
-  wanted(n) {
+  wanted(n, ver) {
     const E = this.E; if (n) { const T = WorldK.of(this.w).heights(new Float64Array(E.memory.buffer, E.chAt(this.p) >>> 0, n * 2).slice(), TODAY); E.areset(); E.chTold(this.p, putIn(E, T, E.aalloc)); }
-    if (this.sk.version !== this.ver) { this.ver = this.sk.version; this.moved(); }
+    if (ver !== this.ver) { this.ver = ver; this.moved(); }
   }
   // a chunk's block at a level (B: an ArrayBuffer, its walls and railways last: those aren't kept with it)
   put(k, lv, B, cliff) { const E = this.E, n = kept(B), p = E.halloc(n) >>> 0; new Uint8Array(E.memory.buffer, p, n).set(new Uint8Array(B, 0, n)); E.chPut(this.p, k, lv, p, cliff ? 1 : 0); }
@@ -40,7 +40,7 @@ export class ChunksK {
   hemsDue(now) { return !!this.E.chHemsDue(this.p, now); }
   hems(now) { this.after(this.E.chHems(this.p, now)); }
   // the drawing (K: landK.js), all that is drawn already with it at once; inFlight(): the flight is shown, its loading screen gone
-  meet(K, inFlight) { this.leave(this.K); if (!this.p) return; this.K = K; this.inFlight = inFlight; this.E.chMeet(this.p, K.p); this.line = show().line(DRAWN.chunks, this.E, this.p, K.pen, K.pen.ctx.def); this.line.done = (out) => this.wanted(out[0]); for (let i = 0; i >= 0;) { i = this.E.chCatch(this.p, i); this.after(true); } }
+  meet(K, inFlight) { this.leave(this.K); if (!this.p) return; this.K = K; this.inFlight = inFlight; this.E.chMeet(this.p, K.p); this.line = show().line(DRAWN.chunks, this.E, this.p, K.pen, K.pen.ctx.def); this.line.done = (out) => this.wanted(out[0], out[1]); for (let i = 0; i >= 0;) { i = this.E.chCatch(this.p, i); this.after(true); } }
   leave(K) { if (!K || this.K !== K) return; this.K = null; this.line?.end(); this.line = null; this.inFlight = () => false; if (this.p) { this.E.chLeave(this.p); this.after(false); } }
   frame(on, paving) { const K = this.K; if (!K || !this.p) return; K.frame(on, paving, this.line); }
   get drawn() { return this.p ? this.E.chCount(this.p) : 0; }

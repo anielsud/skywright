@@ -17,10 +17,10 @@ export class TracksK extends Lasting {
   left(over) { this.E.tracksLeave(this.p, over); }
   // g: a mesh as roadJobs.js hands it over: { key, attrs: [[name, numbers, a vertex]], index, box }
   take(g) { if (!this.live) return; const { E } = this, A = Object.fromEntries(g.attrs), I = g.index; E.areset(); E.tracksTake(this.p, KIND[g.key] || 0, put(E, Int32Array.of(A.position.length / 3, I.length, I.BYTES_PER_ELEMENT)), put(E, A.position), put(E, A.normal), put(E, I), put(E, Float64Array.from(g.box))); this.count++; }
-  // U: the layout's window (layout/runtime.js), or nothing; drawn: asked for with the rest of the frame, or only what streams, now
-  frame(x, z, on, U, drawn) {
-    const { E, t } = this, B = U ? U.layBits.value : null, w = U?.layWin.value, D = drawn ? this.line.v : new Float64Array(E.memory.buffer, t, 7); if (B) new Uint32Array(E.memory.buffer, this.bits, 16).set(B); D[0] = x; D[1] = z; D[2] = on ? 1 : 0; if (w) { D[3] = w.x; D[4] = w.y; D[5] = w.z; D[6] = w.w; }
-    if (drawn) { D[7] = this.bits; D[8] = B ? B.length : 0; this.line.go(on); } else { E.penBegin(this.p); E.tracksFrame(this.p, t, this.bits, B ? B.length : 0, 0); this.pen.send(); }
+  // LY: the layout (layout/runtime.js), its window of chunks drawn; or nothing; drawn: asked for with the rest of the frame, or only what streams, now
+  frame(x, z, on, LY, drawn) {
+    const { E, t } = this, U = LY?.U, B = U ? U.layBits.value : null, w = U?.layWin.value, D = drawn ? this.line.v : new Float64Array(E.memory.buffer, t, 7); if (B) new Uint32Array(E.memory.buffer, this.bits, 16).set(B); D[0] = x; D[1] = z; D[2] = on ? 1 : 0; if (w) { D[3] = w.x; D[4] = w.y; D[5] = w.z; D[6] = w.w; }
+    if (drawn) { D[7] = this.bits; D[8] = B ? B.length : 0; D[9] = LY?.sk?.p || 0; D[10] = LY?.ck?.ver ?? -1; /* (kern/show.h newer) */ this.line.go(on); } else { E.penBegin(this.p); E.tracksFrame(this.p, t, this.bits, B ? B.length : 0, 0); this.pen.send(); }
   }
 }
 // o: its ribbon, a mesh of three's; tex, how: its ripples' picture (drawn upright: v is turned)

@@ -55,7 +55,7 @@ registerLayer({
   update(ctx, { camera }) { rails(ctx, camera, true); },
   dispose(ctx) { ctx.K?.leave(!!ctx.flight?.world?.disposed); },
 });
-function rails(ctx, camera, drawn) { const K = ctx.K; if (!K?.live || !camera) return; const W = ctx.flight.world, e = camera.matrixWorld.elements; K.frame(e[12], e[14], on_(ctx, W), W.layout?.U, drawn); }
+function rails(ctx, camera, drawn) { const K = ctx.K; if (!K?.live || !camera) return; const W = ctx.flight.world, e = camera.matrixWorld.elements; K.frame(e[12], e[14], on_(ctx, W), W.layout, drawn); }
 registerLayer({
   id: RIVER, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {

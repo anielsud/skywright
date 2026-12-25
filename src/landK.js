@@ -31,13 +31,13 @@ const N1 = (k) => ({ n: 1, key: '=' + k, get: () => k });
 
 export class LandK {
   // kit: the textures (groundKit.js); sk: the streaming whose chunks these are (streamK.js), or none
-  constructor(kit, sk = null) { this.E = noWorld().E; this.kit = kit; this.sk = sk; this.p = this.wbs = 0; this.pen = null; this.at = FREE_AT; this.fours = []; this.rows = []; this.pics = []; this.skins = []; this.had = new Map(); this.ids = new Map(); this.bytes = 0; this.whites = []; this.line = null; air(); } // (air: its white balance is what the C++ divides by)
+  constructor(kit, sk = null) { this.E = noWorld().E; this.kit = kit; this.sk = sk; this.p = this.wbs = 0; this.pen = null; this.at = FREE_AT; this.fours = []; this.rows = []; this.pics = []; this.skins = []; this.had = new Map(); this.ids = new Map(); this.bytes = 0; this.whites = []; this.cut = -1; this.line = null; air(); } // (air: its white balance is what the C++ divides by)
   // ---- what a skin is made of. A part: how many numbers, where from, and its name (the same one is read once)
   id(o) { let i = this.ids.get(o); if (!i) this.ids.set(o, (i = this.ids.size + 1)); return i; }
   uni(U, k, n, d = null) { const h = U?.[k]; return { n, key: `${h ? this.id(h) : 'no' + k}/${n}/${d ?? ''}`, get: h ? () => h.value ?? d : () => d }; }
   own(o, k, n) { return { n, key: `${this.id(o)}.${k}/${n}`, get: () => o[k] }; }
   // four numbers of the bank, from up to four parts: its number
-  four(...P) { P = P.map((p) => (typeof p === 'number' ? N1(p) : p)); const key = P.map((p) => p.key).join(); let i = this.had.get(key); if (i === undefined) { this.had.set(key, (i = this.at++)); this.fours.push({ at: i * 4, P }); } return i; }
+  four(...P) { P = P.map((p) => (typeof p === 'number' ? N1(p) : p)); const key = P.map((p) => p.key).join(); let i = this.had.get(key); if (i === undefined) { this.had.set(key, (i = this.at++)); this.fours.push({ at: i * 4, P }); if (key === 'window') this.cut = i * 4; } return i; }
   // a place's rock bands: BANDS fours (none: zeros)
   bands(U) { const h = U?.rockBand, key = 'bands' + (h ? this.id(h.value ?? h) : ''); let i = this.had.get(key); if (i === undefined) { this.had.set(key, (i = this.at)); this.at += BANDS; this.rows.push({ at: i * 4, get: () => h?.value }); } return i; }
   pic(U, k, white = false) { const h = U?.[k], key = 'pic' + (h ? this.id(h) : k) + white; let i = this.had.get(key); if (i === undefined) { this.had.set(key, (i = this.pics.length)); this.pics.push({ k, white, get: h ? () => h.value : () => undefined }); } return i; }
@@ -92,7 +92,7 @@ export class LandK {
   send() { this.pen.send(); if (this.bytes > 4 << 20) this.E.atrim(); } // (a big one's room isn't kept)
   // a frame of it asked for, with everything else's (showK.js; line: the streets', chunksK.js)
   frame(on, paving = 0, line = this.line) {
-    this.feed(); const W = this.whites, V = line.v; V[0] = paving; V[1] = W.length; V[2] = this.wbs; if (W.length) { const F = new Float64Array(this.E.memory.buffer, this.wbs, W.length * 5); W.forEach((w, k) => { F[k * 5] = w.at * 4; put(F, k * 5 + 1, w.get(), 4); }); } line.go(on);
+    this.feed(); const W = this.whites, V = line.v; V[0] = paving; V[1] = W.length; V[2] = this.wbs; const LY = this.kit.w?.layout; V[3] = LY?.sk?.p || 0; V[4] = LY?.ck?.ver ?? -1; V[5] = this.cut; /* (kern/show.h newer) */ if (W.length) { const F = new Float64Array(this.E.memory.buffer, this.wbs, W.length * 5); W.forEach((w, k) => { F[k * 5] = w.at * 4; put(F, k * 5 + 1, w.get(), 4); }); } line.go(on);
   }
   count(kind) { return this.p ? this.E.laCount(this.p, kind) : 0; }
   free() { if (this.p) { this.line?.end(); this.E.laFree(this.p); this.E.hfree(this.wbs); } this.p = 0; }
