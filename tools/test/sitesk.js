@@ -52,6 +52,9 @@ function pad(K, W, presets, at) {
     for (const [d, fit] of [[stock, STOCK_FIT], [tall[0], null], [tall.at(-1), null]]) {
       const a = A.setStand(JSON.parse(JSON.stringify(d)), fit), b = B.setStand(JSON.parse(JSON.stringify(d)), fit); K.same(`${d.name}: a stand`, !!a, !!b); if (!a || !b) continue;
       K.same(`${d.name}: trench`, A.w, B.w); K.deep(`${d.name}: tower`, A.tower, B.tower); K.arr(`${d.name}: stand at`, A.stand.position.toArray(), B.stand.position.toArray()); K.geo(`${d.name}: slab`, A.slab.geometry, B.slab.geometry); K.saw('stand');
+      // what is stood on: the slab, its trench, the ramp and the stand's deck
+      { const spots = []; for (let i = -20; i <= 20; i += 1.7) for (let j = -30; j <= 24; j += 1.7) { const p = B.toWorld(i, j); for (const y of [A.top - 2, A.top + 30]) spots.push([p.x, p.z, y]); }
+        const stood = (q) => { W.pad = q; return spots.map(([x, z, y]) => { const g = W.groundAt(x, z, y); return `${g.h} ${g.type} ${g.n.toArray()}`; }); }, p0 = stood(A), p1 = stood(B); W.pad = null; p0.forEach((v, i) => K.same(`${d.name}: stood on at ${spots[i]}`, v, p1[i])); K.saw('stood', p0.length); }
       // what the Launch was told of it: the tower and the solids are felt
       for (let i = 0; i < 400; i++) { const s = i % 2 ? A.solids[i % A.solids.length] : null, T = A.tower, lx = s ? s.lx + ((i % 7) - 3) * 0.4 * s.r : T.lx + ((i % 7) - 3) * 0.29 * T.hw, lz = s ? s.lz + ((i % 5) - 2) * 0.4 * s.r : T.lz + ((i % 5) - 2) * 0.43 * T.hw, p = B.toWorld(lx, lz); p.y = A.top + (i % 11) * (T.top - A.top) / 9;
         const solid = (q) => Math.hypot(lx - q.lx, lz - q.lz) < q.r && p.y > q.y0 && p.y < q.y1, inside = A.solids.some(solid) || (Math.abs(lx - T.lx) < T.hw && Math.abs(lz - T.lz) < T.hw && p.y < T.top && p.y > A.top - 1);

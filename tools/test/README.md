@@ -335,6 +335,10 @@ holds still 5 s, then the clamps let go and it climbs clear of the service tower
 nothing but a rocket starts on the pad, for every stock vehicle and choice: the start rule in Node (startchoice) and
 its wiring in each job (`jobs/wiring.js`). The old `padcheck.py` is gone.
 
+The Node suite `sitesk` holds the small sites as C++ builds them (`kern/sitesBuild.h`: the launch complex, the
+helipads, the stunt park's pad, the marina, every park's collision triangles) against the JavaScript they were, number
+for number, at every place and quality tier.
+
 ## Start choice test
 
 `startsk`, `seatsk`, `designk`, `actsk` (Node tier) compare the compiled start rules (`kern/starts.h`), seats and eyes (`kern/seats.h`), stock

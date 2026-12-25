@@ -64,7 +64,7 @@ export class LaunchPad {
     const up = uprightStage(design, v, st, { floor, fit, built }); built?.end();
     if (!up) return null;
     const I = up.info;
-    this.info = I; this.vehicleY = up.y; // stand frame: root.position.y for the vehicle
+    this.vehicleY = up.y; // stand frame: root.position.y for the vehicle
     this.deckY = this.top + I.H;
     // the stand: its vehicle axis (I.c) over the trench's head, at the pad's heading
     const s = up.stand; s.rotation.y = this.yaw;
@@ -73,6 +73,7 @@ export class LaunchPad {
     this.stand = s; this.arm = s.userData.arm; this.group.addMoving(s);
     // the slab round its trench, and the tower, in pad coordinates (told to the Launch): kern/sitesBuild.h sbSlab
     const made = padSlab(this.world, this.S.in(this.world).p, I, this.lo, PAD); this.w = made.w; this.tower = made.tower;
+    this.info = I; // (once its trench is known: what stands on the pad is told of it with its info, worldK.js padIn)
     this.slab = new THREE.Mesh(made.slab, this.mat); this.slab.castShadow = this.slab.receiveShadow = true; this.group.add(this.slab);
     return up;
   }

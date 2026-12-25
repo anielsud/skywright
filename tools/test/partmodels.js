@@ -71,7 +71,7 @@ async function airportCase() {
 async function marinaCase() {
   const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../../src/placeModels.js'), { pinnedMarina } = await import('../../src/sites.js'); await P.placesReady(); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
   const odd = ['islands', 'lauterbrunnen', 'nyc'].map((id) => [id, pinnedMarina(id)]).filter(([, s]) => s.len !== M.harbour.pier.len || s.channel !== 450 || s.side !== -1).map(([id]) => id); out.push({ name: 'every pinned harbour has the room its docks take', ok: !odd.length, why: odd.join() });
-  const { worldAt } = await import('./node/world.mjs'), m = (await worldAt('canyon')).world.marina, far = Math.max(...RIVER.map(([x, y]) => Math.abs(m.water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
+  const { worldAt } = await import('./node/world.mjs'), W = (await worldAt('canyon')).world, m = W.marina, water = (x, z) => { const p = m.W(x, z); return W.real.waterAt(p.x, p.z, 30) ?? m.wl; }, far = Math.max(...RIVER.map(([x, y]) => Math.abs(water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
   return out;
 }
 // New York's helipads and street furniture; the roofs the pads were made for, against the ones the city has
