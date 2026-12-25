@@ -3,7 +3,10 @@
 #pragma once
 typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef signed char i8; typedef short i16;
 // Where a module runs (game/ARCHITECTURE.md). In a browser: its own memory, from the end of its data, grown as needed. Anywhere else (a phone, the
-// Mac in tests): a stretch of addresses set aside for it, real memory only where it's touched, zero like a browser's. uptr / iptr: an address as a number.
+// Mac in tests) every module is linked into one program (kern/native/build.sh) and asks the system for its memory a piece at a time, zero like a browser's.
+// There a thread is what a worker is in a browser: a job module's globals, its heap and arena among them, are each thread's own (kern/native/module.py makes
+// them so as it is built: nothing is written here, and none can be forgotten). So what a job made lies in the memory of the thread that ran it, till that
+// thread's next job: whoever wants it copies it out before, and never frees it (hfree) from another thread. uptr / iptr: an address as a number.
 // LENT_MEMORY (kern/game.cpp): in a browser, a guest in another module's memory, the renderer's: wherever it's put, its heap in pieces asked of its
 // host (src/lentK.js), so that what it makes is read where it lies.
 #ifdef __wasm__
@@ -15,12 +18,19 @@ EX(heap) uptr heap() { return ((uptr)&__heap_base + 15) & ~15u; }
 static bool memTo(uptr e) { const uptr have = (uptr)__builtin_wasm_memory_size(0) << 16; return e <= have || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
 #endif
 #else
-#undef LENT_MEMORY
+#ifndef LENT_MEMORY
+#define LENT_MEMORY
+#endif
 #include <sys/mman.h>
 #define EX(name) __attribute__((visibility("default"), used)) extern "C"
 typedef unsigned long long uptr; typedef long long iptr;
-static const uptr HEAP_ROOM = 1ull << 32;
-EX(heap) uptr heap() { static uptr at = 0; if (!at) { void* p = mmap(0, HEAP_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) __builtin_trap(); at = (uptr)p; } return at; }
+// the pieces this thread has of the system, last first. A thread that ends gives them back (memEnd), and has no more to do with the module
+struct SysPiece { SysPiece* next; uptr n; }; static SysPiece* memAll = 0;
+static uptr memMore(uptr n) { n += 16; void* p = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) return 0; SysPiece* q = (SysPiece*)p; q->next = memAll; q->n = n; memAll = q; return (uptr)p + 16; }
+EX(memEnd) void memEnd() { while (memAll) { SysPiece* q = memAll; memAll = q->next; munmap(q, q->n); } }
+// (a small module without a heap, kern/mesh.cpp and paint.cpp: one stretch of addresses, real memory only where it's touched)
+static const uptr HEAP_ROOM = 1ull << 30;
+EX(heap) uptr heap() { static uptr at = 0; if (!at && !(at = memMore(HEAP_ROOM))) __builtin_trap(); return at; }
 static bool memTo(uptr e) { return e <= heap() + HEAP_ROOM; }
 #endif
 static const double INF = __builtin_inf();
