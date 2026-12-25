@@ -126,7 +126,7 @@ EX(craftAgain) int craftAgain(Craft* C) { C->place(); C->axles(); C->links(); re
 EX(craftNear) void craftNear(Craft* C, int near) { C->far = !near; }
 EX(craftOn) void craftOn(Craft* C, int node, int on) { Nd& a = C->N[node]; const int is = on ? a.is | ON : a.is & ~ON; if (is != a.is) { a.is = is; a.own = 1; } } // (a part off, or back on)
 // a frame -> how many rows of the table changed. f, n: the vehicle's block and its counts; g: G_*; kids: the lists drives have
-EX(craftStep) int craftStep(Craft* C, const double* f, const i32* n, const double* g, const i32* kids) { C->drive(f, n, g, kids); C->place(); C->axles(); C->links(); return C->rows(); }
+EX(craftStep) int craftStep(Craft* C, const double* f, const i32* n, const double* g, const i32* kids) { C->drive(f, n, g, kids); C->glows(f, n); C->place(); C->axles(); C->links(); return C->rows(); }
 EX(craftAt) void* craftAt(Craft* C, int what, int i) { return what == 0 ? (void*)&C->N[i].p : what == 1 ? (void*)C->N[i].W.m : what == 2 ? (void*)&C->N[i].act : what == 3 ? (void*)C->D[i].k : what == 4 ? (void*)&C->N[i].is : (void*)C->T; }
 static_assert(sizeof(Nd) == 320 && __builtin_offsetof(Nd, up) == 104 && __builtin_offsetof(Nd, L) == 128, "craftV.js reads a node so");
 } }
