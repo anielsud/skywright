@@ -22,7 +22,7 @@ import { CityKern } from './cityKern.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
 
-const WHY = ['', 'it needs the street lines', "a tile's records weren't sent", "the facade programs' table is full"];
+const WHY = ['', 'it needs the street lines', "a tile's records weren't sent", "the facade programs' table is full", "a tile's fitted buildings aren't its own (cityFits.js)"];
 
 export function cityWorker() {
   let K = null, G = null, J = null, lines = null; // (the city, in the module; the ground, once sent; the job under way; the street lines it has)
@@ -35,6 +35,7 @@ export function cityWorker() {
     K.records(m.data); K.programs(m.fac); K.place(m.patch, m.lyOn);
     if (m.segs !== lines) { K.streets(m.segs, m.set); lines = m.segs; }
     const s = tall ? K.footTall(m) : K.footLow(m.t);
+    if (s === 1 && !tall && !m.segs) throw new Error('city worker: a tile fitted to the new streets asked for the old');
     if (s === 1) return [{ id: m.id, tall, page: true, why: `record ${K.E.cityMissed()} (a tape it can't follow)` }, []];
     if (s) throw new Error('city worker: ' + WHY[s]);
     const { ly, wp } = K.points(), GG = G || WG.G, hy = new Float64Array(ly.length / 2), hw = new Float64Array(wp.length / 2);

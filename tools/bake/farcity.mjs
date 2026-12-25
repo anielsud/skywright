@@ -20,13 +20,17 @@ import { execFileSync } from 'node:child_process';
 import { readRec, aboveWater, hash, PAL, LEVELS, c565, pick, inside } from '../../src/cityBuild.js';
 import { FAR_CITY } from '../../src/farCity.js';
 import { farCityKey } from './farcityKey.mjs';
-
+/*fits:*/
+import { farFits } from './farcityFits.mjs'; /* (with the squares' folder after the place: of the buildings on the new streets, written there, packed; its marks: farcityFits.mjs) */
+import { pack, farCuts } from './pieces.mjs';
+/*:fits*/
 const id = process.argv[2] || 'nyc', dir = `assets/real/${id}/`;
 const { G, RES, HQ, FILL, C } = FAR_CITY;
 const z = gunzipSync(readFileSync(dir + 'city.bin.gz')), hl = z.readUInt32LE(4), H = JSON.parse(z.subarray(8, 8 + hl).toString());
 const ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), S = new Int16Array(ab);
 const meta = JSON.parse(readFileSync(dir + 'meta.json', 'utf8'));
-
+/*fits:*/const fits = farFits(process.argv[3], H, U);
+/*:fits*/
 // the aerial image (hi.jpg) as raw RGB, through Python's PIL (no JPEG decoder in Node here)
 mkdirSync('.cache', { recursive: true });
 const raw = `.cache/farcity-${id}.rgb`;
@@ -75,7 +79,7 @@ const blds = []; const R = {}; let splits = 0; const SPLIT = 6;
 for (const t of H.tiles) {
   const [i, j, off, nT, nL] = t, cx = H.x0 + (i + 0.5) * H.tile, cz = H.z0 + (j + 0.5) * H.tile; let o = off;
   for (let r = 0; r < nT + nL; r++) {
-    readRec(U, S, o, H.q, cx, cz, R); o = R.next; aboveWater(R, meta.water); // (as the game builds it: no ground under the water)
+    readRec(U, S, o, H.q, cx, cz, R); o = R.next; /*fits:*/if (fits && !fits.next(R)) continue; /*:fits*/aboveWater(R, meta.water); // (as the game builds it: no ground under the water)
     const P = R.P, tall = r < nT;
     let A = 0, mx = 0, mz = 0;
     for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length], cr = a[0] * c[1] - c[0] * a[1]; A += cr; mx += (a[0] + c[0]) * cr; mz += (a[1] + c[1]) * cr; }
@@ -91,7 +95,7 @@ for (const t of H.tiles) {
     const bx = mx + best.cu * best.ux - best.cv * best.uz, bz = mz + best.cu * best.uz + best.cv * best.ux, fill = A / Math.max(best.ar, 1e-6);
     const top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : R.kind === 0 ? 8 : R.kind === 2 ? 3.5 : A > 400 ? 12 : 9.5, part = R.flags & 1;
     const g = (R.g0 + R.g1) / 2, base = part && R.mh > 0.5 ? R.mh : -3 - (R.g1 - R.g0) / 2; // (a raised part from its own bottom; else into the ground)
-    const one = { i, j, c: cls(R.top, tall), ux: best.ux, uz: best.uz, g, base, top: Math.max(top, base + 2.5), wall: to565(hex3(wallTint(R, top, tall, A))) };
+    const one = { i, j, c: cls(R.top, tall), ux: best.ux, uz: best.uz, g, base, top: /*fits:*/Math.min(fits ? R.cap : Infinity, /*:fits*/Math.max(top, base + 2.5)/*fits:*/)/*:fits*/, wall: to565(hex3(wallTint(/*fits:*/fits ? { ...R, P: R.was } : /*:fits*/R, top, tall, A))) };
     const push = (x, z, hw, hl2) => blds.push({ ...one, x, z, hw: Math.max(hw, 0.5), hl: Math.max(hl2, 0.5), roof: to565(roofColour(x, z, best.ux, best.uz, Math.max(hw, 0.5), Math.max(hl2, 0.5))) });
     // a big footprint that fills its rectangle badly (an L, a U, a courtyard block, a complex): the rectangles a grid
     // over it (in its rectangle's frame, ~SPLIT cells a side) merges into, each a box; else the one box (a small L or T
@@ -175,10 +179,10 @@ for (let lv = 0; lv < RES.length; lv++) {
     if (nTop || nWall) relief.push([lv, gi, gj, off, nTop, nWall]);
   }
 }
-const hdr = { v: 1, key: farCityKey(readFileSync(dir + 'city.bin.gz')), tile: H.tile, x0: H.x0, z0: H.z0, nx: H.nx, nz: H.nz, n: blds.length, city: H.tiles.reduce((s, t) => s + t[3] + t[4], 0), tiles, relief };
+const hdr = { v: 1, key: farCityKey(readFileSync(dir + 'city.bin.gz')/*fits:*/, fits?.z/*:fits*/), tile: H.tile, x0: H.x0, z0: H.z0, nx: H.nx, nz: H.nz, n: blds.length, city: H.tiles.reduce((s, t) => s + t[3] + t[4], 0), tiles, relief };
 let hb = Buffer.from(JSON.stringify(hdr)); hb = Buffer.concat([hb, Buffer.alloc((4 - (hb.length % 4)) % 4, 32)]);
 const head = Buffer.alloc(8); head.write('SKF1', 0); head.writeUInt32LE(hb.length, 4);
 const out = gzipSync(Buffer.concat([head, hb, Buffer.from(Int16Array.from(W).buffer)]), { level: 9 });
-writeFileSync(dir + 'farcity.bin.gz', out);
+writeFileSync(/*fits:*/fits ? fits.at + 'farcity.bin.gz' : /*:fits*/dir + 'farcity.bin.gz', /*fits:*/fits ? pack(gunzipSync(out), farCuts(gunzipSync(out))) : /*:fits*/out);/*fits:*/ if (fits) console.log(fits.nums);/*:fits*/
 const lvN = RES.map((_, lv) => relief.filter((g) => g[0] === lv).reduce((s, g) => [s[0] + g[4], s[1] + g[5]], [0, 0]));
 console.log(`farcity.bin.gz ${id}: ${blds.length} boxes (${hdr.city} buildings, ${splits} more boxes for big irregular ones), relief ${RES.map((r, lv) => `${r} m: ${lvN[lv][0]} tops ${lvN[lv][1]} walls`).join(', ')}; ${(out.length / 1e6).toFixed(2)} MB (${(W.length * 2 / 1e6).toFixed(1)} MB raw)`);

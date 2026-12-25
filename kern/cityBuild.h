@@ -7,7 +7,7 @@
 
 // ---- the city
 static const double SUP = 25, DENSE = 12, REACH = 24, FRONT = 40, LOW_A = 300; // (OCC.lowA)
-struct Tile { int i, j; u32 off, len; const u16* rec; int nTall, nLow; bool sup; };
+struct Tile { int i, j; u32 off, len; const u16* rec; int nTall, nLow; bool sup; const u8* fit; u32 fitN; int ord, fitJob; struct Fit* fits; };
 struct Mast { double x, z, top; bool done; }; struct Pad { double x, z; };
 static struct { double x0, z0, T, q, water, hx, hz, minA; int nt, relLv, units, hatch, i0, j0, ni, nj, d0, e0, dn, dm, nm, np; double tanks; bool cut, farW, stair; Tile* t; int* at; u16* dens; Mast* m; Pad* p; } CT;
 static struct { bool lyOn, on; double x, z, cs, sn, F[4]; } PT; // (the marina's patch, on; whether buildings stand on the layout's surface)
@@ -56,6 +56,8 @@ NI static Ring simplify(Arena& A, Ring P, double tol) {
   return Q;
 }
 
+#include "cityFit.h"
+
 // ---- a tall record's tape (the baked setbacks), as the page packs it (src/cityKern.js tapeFlat): how many answers of each kind it
 // has, then they, in this order; read as building() asks
 struct Tape { const double *g, *sb, *base, *dense, *roof, *walls, *box, *bp; int nr, nw, atr, atw; bool usedBase, usedBox, usedBp; };
@@ -65,15 +67,22 @@ static Tape* tapeOf(const double* d) {
 }
 
 // ---- a job
-struct Foot { Ring P, *H; int nh; Pt p0; bool ok, through, cut; Seg* pass; int np; };
-struct Item { Rec R; Foot F; Tape* tp; int tile; double top, ck; bool noTape; u32 ly, wp; };
+struct Foot { Ring P, *H; int nh; Pt p0; bool ok, through, cut; Seg* pass; int np; Over* ov; };
+struct Item { Rec R; Foot F; Tape* tp; const Fit* ft; int tile; double top, ck; bool noTape; u32 ly, wp; };
 struct Stats { double cut, dropped, through, n, irr, boxes, max, grounded, nested, kiosks, front, ground, parts, used, miss, left; }; static Stats ST;
 struct RoofCount { int cells[64]; }; static RoofCount RC;
 static Item* items; static u32 nItems; static bool jobTall; static Tile* jobTile; static Pt jobMid; static double *lyP, *wpP; static u32 nLy, nWp; static const double *lyH, *wpH;
 static Vec<double>*cols, *missV, *passV, *crownV, *padsV; static int nPads;
 static Ring rev(Ring P) { flip(P); return P; }
 
+// one fitted to the new streets (cityFit.h): its outline as the file has it
+NI static void footFit(Item& I) {
+  Rec& R = I.R; Foot& F = I.F; const Fit& f = *I.ft; F = Foot(); if (f.m & FB_GONE) { ST.dropped++; return; } Mark mk_(T); Ring P = simplify(J, R.P, jobTall ? 0.35 : 0.5); if (P.n < 3) return; if (area(P) < 0) flip(P); const Pt o = tileMid(CT.t[I.tile]);
+  F.ok = true; F.p0 = P.p[0]; const u8* c = f.cut; if (c) { ST.cut++; F.cut = true; P = fitRing(J, c, o); } const int nh = c ? *c++ : R.nh; F.H = nh ? mk<Ring>(J, nh) : 0; for (int h = 0; h < nh; h++) { Ring Q = c ? fitRing(J, c, o) : simplify(J, R.H[h], 0.5); if (area(Q) < 0) flip(Q); if (Q.n >= 3) F.H[F.nh++] = Q; }
+  F.P = P; if (P.n < 3 || (f.walls && f.nw != P.n)) fitBad = true; if (f.over) { ST.through++; F.through = true; F.ov = mk<Over>(J, 1); *F.ov = fitOver(J, f.over, o); }
+}
 NI static void footprint(Item& I) {
+  if (I.ft) { footFit(I); return; }
   Rec& R = I.R; Foot& F = I.F; F = Foot(); Mark mk_(T); Ring P = simplify(J, R.P, jobTall ? 0.35 : 0.5); if (P.n < 3) return; if (area(P) < 0) flip(P);
   F.H = R.nh ? mk<Ring>(J, R.nh) : 0; for (int h = 0; h < R.nh; h++) { Ring Q = simplify(J, R.H[h], 0.5); if (area(Q) < 0) flip(Q); if (Q.n >= 3) F.H[F.nh++] = Q; }
   bool cut = false, drop = false, thr = false; Ring S = P; const Tape* t = I.tp;
@@ -107,8 +116,9 @@ struct Crown { int kind; double h; int tiers, cap; }; // (kind 0 none, 1 screen,
 struct FurnW { Pt c; Furn box, tank; };
 struct Bld { W* M; FurnW* fw; Vec<double>* rd; Item* I; Foot* F; St st; int curRel; double lastBase; bool hasBase; };
 
+SI int plainOf(int u) { return u == C_LIME_WIN || u == C_BROWN_WIN ? C_LIME : u == C_BRICK_WIN ? C_BRICK : u == C_APT || u == C_WIN_TALL ? C_CONCRETE : u == C_GLASS ? C_METAL : u; }
 NI static F2T facades(const St& st, int kind, bool parapet, double hFl) {
-  F2T r = {false, 0, 0, 0, false, false, 0, NUL, false}; if (st.kiosk) return r; const int u = st.cell, plain = u == C_LIME_WIN || u == C_BROWN_WIN ? C_LIME : u == C_BRICK_WIN ? C_BRICK : u == C_APT || u == C_WIN_TALL ? C_CONCRETE : u == C_GLASS ? C_METAL : u;
+  F2T r = {false, 0, 0, 0, false, false, 0, NUL, false}; if (st.kiosk) return r; const int u = st.cell, plain = plainOf(u);
   const bool cor = parapet && !st.glass && (st.prewar || st.cornice || kind == 3), brick = u == C_BRICK_WIN; const double stone = 0xd8ccb4, bs = brick ? stone : NUL; if (kind == 2 || hFl < 4) return r;
   double o[FN], z[FN]; facPlain(o, u); facPlain(z, u); o[F_top] = z[F_top] = parapet ? plain : -1; bool end = false, given = false; // (given: a string course colour of its own, null too)
   auto base = [&](int ground, double gH) { o[F_ground] = ground; o[F_gH] = gH; }; auto bnd = [&](double b, int cell, double col) { o[F_band] = b; o[F_bandCell] = cell; o[F_bandCol] = col; given = true; };
@@ -201,16 +211,16 @@ static void partOut(const Box& b) { if (b.fit) { OP->head(OBJ, k_partFit); const
 // (a tall group's far pack as it's written: cityBuild.js farPack; t: each one's collision box by its place in the list)
 static struct { Vec<float>* prm; Vec<int>*rings, *edges, *t; Vec<i16>* pts; Vec<u8>* str; int n; } PK; static int curCell;
 NI static void building(Bld& B) {
-  Item& I = *B.I; Rec& R = I.R; Foot& F = I.F; W& M = *B.M; Tape* tp = I.tp; const bool tall = jobTall; B.curRel = -1; B.hasBase = false; if (tp) { ST.used++; if (tp->g) { R.g0 = (R.g0 * 4 + tp->g[0]) / 4; R.g1 = (R.g1 * 4 + tp->g[1]) / 4; } }
+  Item& I = *B.I; Rec& R = I.R; Foot& F = I.F; W& M = *B.M; Tape* tp = I.tp; const Fit* ft = I.ft; const bool tall = jobTall; B.curRel = -1; B.hasBase = false; if (ft) { R.g0 += ft->g0 / 4.0; R.g1 += ft->g1 / 4.0; } if (tp) { ST.used++; if (tp->g) { R.g0 = (R.g0 * 4 + tp->g[0]) / 4; R.g1 = (R.g1 * 4 + tp->g[1]) / 4; } }
   if (!F.ok) return; const Ring P = F.P; const double A = footArea(F); if (A < 6) return; Mark mk_(T); const bool part = R.flags & 1; const double o = R.o, hseed = hash(jround(F.p0.x * 4), jround(F.p0.z * 4)), hb = hash(o, 7), h3_ = hash(o, 13);
-  if (PT.lyOn && !tp) { double a = INF, b = -INF; for (int k = 0; k < P.n; k++) { const double y = lyH[I.ly + k]; if (!(y == y)) { a = INF; break; } a = lo(a, y); b = hi(b, y); } if (a < INF) { R.g0 = a; R.g1 = b; } }
+  if (PT.lyOn && !tp && !ft) { double a = INF, b = -INF; for (int k = 0; k < P.n; k++) { const double y = lyH[I.ly + k]; if (!(y == y)) { a = INF; break; } a = lo(a, y); b = hi(b, y); } if (a < INF) { R.g0 = a; R.g1 = b; } }
   if (CT.water == CT.water) { if (R.g0 < CT.water) R.g0 = CT.water; if (R.g1 < CT.water) R.g1 = CT.water; }
   const double gm = (R.g0 + R.g1) / 2; double mx = 0, mz = 0; for (int k = 0; k < P.n; k++) { mx += P.p[k].x; mz += P.p[k].z; } mx /= P.n; mz /= P.n;
-  double mh = R.mh; if (part) { double b; if (tp) { b = tp->base ? *tp->base : mh; tp->usedBase = true; } else b = baseOf(R, P, mh, R.top > 0 ? R.top : R.lv * 3.2 + 1); B.lastBase = b; B.hasBase = true; if (b != mh) { if (b < mh) ST.grounded++; else ST.nested++; mh = b; } }
-  bool dense; if (tp && tp->dense) dense = *tp->dense; else { if (tp) ST.miss++; dense = denseAt(mx, mz); }
+  double mh = R.mh; if (part) { double b; if (ft) b = ft->m & FB_BASE ? ft->base / 100.0 : mh; else if (tp) { b = tp->base ? *tp->base : mh; tp->usedBase = true; } else b = baseOf(R, P, mh, R.top > 0 ? R.top : R.lv * 3.2 + 1); B.lastBase = b; B.hasBase = true; if (b != mh) { if (b < mh) ST.grounded++; else ST.nested++; mh = b; } }
+  bool dense; if (ft) dense = ft->m & FB_DENSE; else if (tp && tp->dense) dense = *tp->dense; else { if (tp) ST.miss++; dense = denseAt(mx, mz); }
   const int kind = R.kind; const bool tagged = R.top > 0 || R.lv > 0, kiosk = !part && dense && A < 120 && kind != 0 && kind != 1 && kind != 3 && (!tagged || R.top < 7);
-  double top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : kiosk ? (A < 40 ? 3.2 : 4.5) : kind == 0 ? 8 : kind == 2 ? 3.5 : A > 400 ? 12 : 9.5; top = hi(top, mh + 2.5);
-  const bool raised = part && mh > 0.5; const double yTop = gm + top, yBase = raised ? gm + mh : R.g0 - 3, yFloor = raised ? gm + mh : R.g0, H = top - (part ? mh : 0);
+  double top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : kiosk ? (A < 40 ? 3.2 : 4.5) : kind == 0 ? 8 : kind == 2 ? 3.5 : A > 400 ? 12 : 9.5; top = hi(top, mh + 2.5); const bool capped = ft && ft->m & FB_CAP; if (capped) top = lo(top, ft->cap / 4.0); // (a bridge over it: nothing on its roof either)
+  const bool raised = part && mh > 0.5; const double yTop = gm + top, yBase = raised ? gm + mh : R.g0 - 3, lift = ft && !raised ? ft->floor / 4.0 : 0, yFloor = raised ? gm + mh : R.g0 + lift, H = top - (part ? mh : 0);
   // ---- style
   const int date = (R.flags >> 8) & 7; const bool gT = R.flags & 4, bT = R.flags & 8, sT = R.flags & 16, cT = R.flags & 32, mT = R.flags & 64; St& st = B.st; st = St(); st.rcell = -1; const int c5 = ((((R.col >> 11) & 31) * 255 / 31) << 16) | ((((R.col >> 5) & 63) * 255 / 63) << 8) | ((R.col & 31) * 255 / 31);
   auto set = [&](int cell, int col, double bay, double fl) { st.cell = cell; st.col = col; st.bay = bay; st.fl = fl; };
@@ -229,71 +239,83 @@ NI static void building(Bld& B) {
   else { if (hb < 0.62) set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.2); else if (hb < 0.82) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.4); else set(C_APT, pick(P_concrete, hseed), 3, 3.1); if (kind == 5 || (kind == 7 && h3_ < 0.45)) st.ground = true; st.cornice = true; }
   if ((R.flags & 128) && !st.glass) st.col = c5;
   // ---- roof shape
-  int roof = st.roof; double rise = 0; const int rc = R.roof; if (rc == 6) roof = RF_skillion; else if (rc == 1 || rc == 8 || rc == 7) roof = RF_gable; else if (rc == 2 || rc == 9) roof = RF_hip; else if (rc == 3 || rc == 10) roof = RF_pyramid; else if (rc == 4 || rc == 5) roof = RF_dome; else if (rc == 11) roof = RF_flat; if (st.kiosk) roof = RF_flat;
+  int roof = st.roof; double rise = 0; const int rc = R.roof; if (rc == 6) roof = RF_skillion; else if (rc == 1 || rc == 8 || rc == 7) roof = RF_gable; else if (rc == 2 || rc == 9) roof = RF_hip; else if (rc == 3 || rc == 10) roof = RF_pyramid; else if (rc == 4 || rc == 5) roof = RF_dome; else if (rc == 11) roof = RF_flat; if (st.kiosk || capped) roof = RF_flat;
   const Obb b0 = obbOf(P); // (the one box round it: its roof, its crown, its collisions)
-  auto moved = [&]() { if (!tp) return fitBox(roads(), boxB(b0)).fit != 0; if (tp->atr < tp->nr) return tp->roof[tp->atr++] != 0; ST.miss++; return fitBox(roads(), boxB(b0)).fit != 0; };
-  bool boxed = false; if (roof == RF_gable || roof == RF_hip || roof == RF_skillion) { boxed = true; if (!b0.ok || b0.hw > 14 || A / b0.ar < 0.7 || (!F.through && moved())) roof = RF_flat; }
+  auto moved = [&]() { if (ft) return (ft->m & FB_ROOF) != 0; if (!tp) return fitBox(roads(), boxB(b0)).fit != 0; if (tp->atr < tp->nr) return tp->roof[tp->atr++] != 0; ST.miss++; return fitBox(roads(), boxB(b0)).fit != 0; };
+  bool boxed = false; if (roof == RF_gable || roof == RF_hip || roof == RF_skillion) { boxed = true; if (!b0.ok || b0.hw > 14 || A / b0.ar < 0.7 || ((ft || !F.through) && moved())) roof = RF_flat; }
   const bool glassTop = st.glass && roof != RF_flat;
   if (roof != RF_flat) { const double rad = sqr(A / PI); rise = R.rh > 0 ? R.rh : roof == RF_pyramid ? lo(H * 0.6, rad * 1.6) : roof == RF_dome ? lo(H * 0.5, rad) : lo(b0.hw * (roof == RF_skillion ? 0.5 : 0.75), 5); if (!glassTop && boxed) rise = lo(rise, b0.hw * (roof == RF_skillion ? 1.2 : 1.6)); rise = lo(rise, H - 1); }
-  int pad = -1; if (tall && roof == RF_flat) for (int i = 0; i < CT.np && pad < 0; i++) if (inside(P, CT.p[i].x, CT.p[i].z)) pad = i;
-  Crown cr = {0, 0, 0, 0}; bool mast = false; if (tall && !part && roof == RF_flat && rc == 0 && top > 70 && pad < 0) { for (int i = 0; i < CT.nm && !mast; i++) mast = inside(P, CT.m[i].x, CT.m[i].z); const double hc = hash(o, 29);
+  int pad = -1; if (tall && roof == RF_flat && !capped) for (int i = 0; i < CT.np && pad < 0; i++) if (inside(P, CT.p[i].x, CT.p[i].z)) pad = i;
+  Crown cr = {0, 0, 0, 0}; bool mast = false; if (tall && !part && roof == RF_flat && rc == 0 && top > 70 && pad < 0 && !capped) { for (int i = 0; i < CT.nm && !mast; i++) mast = inside(P, CT.m[i].x, CT.m[i].z); const double hc = hash(o, 29);
     if (!mast && b0.ok && A / b0.ar > 0.78 && b0.hw > 9) { if (st.glass) { if (hc < 0.75) cr = {1, lo(10, 5 + top * 0.015), 0, 0}; } else if (st.prewar) cr = {2, hi(12, lo(45, top * 0.2)), top > 150 && b0.hw > 14 ? 2 : 1, hc < 0.4 ? 1 : hc < 0.65 ? 2 : 0}; } }
-  const double eave = yTop - rise - (cr.kind ? cr.h : 0); const u32 n0 = M.n, fb = B.fw->box.n, ft = B.fw->tank.n; bool wt = false;
+  const double eave = yTop - rise - (cr.kind ? cr.h : 0); const u32 n0 = M.n, fb = B.fw->box.n, fk = B.fw->tank.n; bool wt = false;
   if (pad >= 0) { nPads++; const double q[4] = {(double)pad, eave, gm, (double)P.n}; padsV->put(q, 4); if (b0.ok) padsV->put(&b0.cx, 7); else for (int i = 0; i < 7; i++) padsV->push(NUL); padsV->put((const double*)P.p, P.n * 2); }
   M.seed = ti(hseed * 255); M.yg = yFloor; M.color(st.col);
   // ---- walls
-  const double parapet = roof == RF_flat && !part && cr.kind != 1 && (tall || A > 120 || st.cornice) ? (st.glass ? 1.2 : st.cornice || st.prewar ? 1.0 : 0.9) : 0; F2T F2 = {}; if (!raised) F2 = facades(st, kind, parapet > 0, eave - yFloor); double yfV = yFloor, flV = st.fl;
+  const double parapet = roof == RF_flat && !part && !capped && cr.kind != 1 && (tall || A > 120 || st.cornice) ? (st.glass ? 1.2 : st.cornice || st.prewar ? 1.0 : 0.9) : 0; F2T F2 = {}; if (!raised) F2 = facades(st, kind, parapet > 0, eave - yFloor); double yfV = yFloor, flV = st.fl;
   if (F2.on) { const double up = eave - yFloor - F2.gH, nU = hi(1, jround(up / st.fl)); flV = up / nU; yfV = F2.gH > 0 ? yFloor + F2.gH - flV : yFloor; M.top = parapet ? nU + (F2.gH > 0 ? 1 : 0) : 0; }
-  auto walls = [&](double fall) -> u8* { if (tp && tp->atw < tp->nw) { tp->atw++; const int n = ti(*tp->walls); u8* q = mk0<u8>(T, n > P.n ? n : P.n); for (int k = 0; k < n; k++) q[k] = tp->walls[1 + k] != 0; tp->walls += 1 + n; return q; } if (tp) ST.miss++; return streetWalls(T, roads(), P, REACH, fall); };
+  auto walls = [&](double fall) -> u8* { if (ft) { u8* q = mk0<u8>(T, P.n); if (ft->walls && !(ft->m & FB_FAR && !fall)) for (int k = 0; k < P.n; k++) q[k] = ft->walls[k >> 3] >> (k & 7) & 1; return q; } if (tp && tp->atw < tp->nw) { tp->atw++; const int n = ti(*tp->walls); u8* q = mk0<u8>(T, n > P.n ? n : P.n); for (int k = 0; k < n; k++) q[k] = tp->walls[1 + k] != 0; tp->walls += 1 + n; return q; } if (tp) ST.miss++; return streetWalls(T, roads(), P, REACH, fall); };
   const u8* street = F2.on ? walls(F2.gH > 0 && !st.row && st.cell != C_CLAP_WIN ? FRONT : 0) : 0; const double wTop = eave + parapet;
   if (!raised && !st.kiosk && !st.row && st.cell != C_CLAP_WIN && kind != 2 && eave - yFloor >= 7) { const u8* fr = street ? street : walls(FRONT); bool any = false; for (int k = 0; k < P.n; k++) any |= fr[k]; if (any) { ST.front++; if (part) ST.parts++; if (F2.on && F2.gH > 0) ST.ground++; else if (missV->n < 20) { const double q[4] = {jround(mx), jround(mz), (double)st.cell, jround(eave - yFloor)}; missV->put(q, 4); } } }
-  const bool pass = F.np > 0; double gPass = 0; if (pass) { gPass = R.g1; for (int k = 0; k < P.n; k++) { const double y = wpH[I.wp + k]; if (y == y) gPass = hi(gPass, y); } } const double yPass = pass ? gPass + PCLEAR : 0; const bool cut = pass && yPass > yBase + 0.5 && yPass < eave - 2;
+  const bool pass = F.np > 0; double gPass = 0; if (pass) { gPass = R.g1; for (int k = 0; k < P.n; k++) { const double y = wpH[I.wp + k]; if (y == y) gPass = hi(gPass, y); } } const Over* ov = F.ov; const double yPass = ov ? ov->y : pass ? gPass + PCLEAR : 0; const bool cut = ov || (pass && yPass > yBase + 0.5 && yPass < eave - 2);
+  // (the street front stands higher than the lowest ground (lift): plain wall under the front's own floor, and elsewhere under the lowest whole one)
+  const int plinth = st.cell == C_CLAP_WIN ? C_CLAP : plainOf(st.cell); const double yRear = F2.on ? yfV + cei((R.g0 - 0.3 - yfV) / flV) * flV : yFloor + cei((R.g0 - 0.3 - yFloor) / st.fl) * st.fl; const bool split = lift > 0;
   auto inPass = [&](double x, double z) { for (int i = 0; i < F.np; i++) if (segD(F.pass[i], x, z) < F.pass[i][4]) return true; return false; };
+  auto face = [&](Pt p, Pt r, bool front, double y0, double y1, double t0, double t1) { const double u0 = F2.on && front && !F2.endDoor ? -flo(hi(1, jround(h2(r.x - p.x, r.z - p.z) / st.bay)) / 2) : 0; if (const double yP = front && F2.on && F2.gH > 0 ? yFloor : yRear; split && y0 < yP) { const double t = M.top; M.top = 0; M.wall(p.x, p.z, r.x, r.z, y0, lo(yP, y1), yP, plinth, 3, 3, 0, t0, t1); M.top = t; if (yP >= y1) return; y0 = yP; }
+    if (F2.on) M.wall(p.x, p.z, r.x, r.z, y0, y1, yfV, front ? F2.front : F2.rear, st.bay, flV, u0, t0, t1); else M.wall(p.x, p.z, r.x, r.z, y0, y1, yFloor, st.cell, st.bay, st.fl, 0, t0, t1); };
   Vec<int> wI(T, tall ? P.n + 64 : 1); auto ring = [&](Ring Q, bool inner) { const int n = Q.n;
-    for (int k = 0; k < n; k++) { if (tall) wI.push(M.L[0].n); const Pt &a = Q.p[k], &b = Q.p[k + 1 == n ? 0 : k + 1], p = inner ? a : b, r = inner ? b : a; const bool front = street && !inner && street[k]; const double u0 = F2.on && front && !F2.endDoor ? -flo(hi(1, jround(h2(r.x - p.x, r.z - p.z) / st.bay)) / 2) : 0;
-      auto wall = [&](double y0, double t0, double t1) { if (F2.on) M.wall(p.x, p.z, r.x, r.z, y0, wTop, yfV, front ? F2.front : F2.rear, st.bay, flV, u0, t0, t1); else M.wall(p.x, p.z, r.x, r.z, y0, wTop, yFloor, st.cell, st.bay, st.fl, 0, t0, t1); };
-      if (!cut) wall(yBase, 0, 1); else spans(p, r, inPass, [&](double t0, double t1, bool over) { wall(over ? yPass : yBase, t0, t1); }); } if (tall) wI.push(M.L[0].n); };
-  const double topW = M.top; ring(P, false); for (int h = 0; h < F.nh; h++) ring(F.H[h], true); M.top = 0; if (cut) { passage(M, P, F.pass, F.np, yBase, yPass); const double q[3] = {mx, mz, (double)F.np}; passV->put(q, 3); }
+    for (int k = 0; k < n; k++) { if (tall) wI.push(M.L[0].n); const Pt &a = Q.p[k], &b = Q.p[k + 1 == n ? 0 : k + 1], p = inner ? a : b, r = inner ? b : a; const bool front = street && !inner && street[k];
+      auto wall = [&](double y0, double t0, double t1) { face(p, r, front, y0, wTop, t0, t1); };
+      if (ov) wall(yPass, 0, 1); else if (!cut) wall(yBase, 0, 1); else spans(p, r, inPass, [&](double t0, double t1, bool over) { wall(over ? yPass : yBase, t0, t1); }); } if (tall) wI.push(M.L[0].n); };
+  const double topW = M.top; ring(P, false); for (int h = 0; h < F.nh; h++) ring(F.H[h], true); M.top = 0; if (cut && !ov) { passage(M, P, F.pass, F.np, yBase, yPass); const double q[3] = {mx, mz, (double)F.np}; passV->put(q, 3); }
   // ---- relief: what it needs kept (made near the camera only)
   const bool partTop = roof == RF_flat && part && eave - yFloor > 12;
   if (CT.relLv && !st.kiosk && ((roof == RF_flat && !part && parapet > 0) || partTop || (F2.on && !raised))) { B.curRel = B.rd->n; double* d = B.rd->more(DH + P.n * 3); fill_(d, 0, DH * 8);
-    d[D_o] = o; d[D_ck] = I.ck; d[D_n] = P.n; d[D_hasStreet] = street != 0; d[D_hasF2] = F2.on; d[D_yFloor] = yFloor; d[D_eave] = eave; d[D_wTop] = wTop; d[D_parapet] = roof == RF_flat && !part ? parapet : 0; d[D_part] = partTop; d[D_yfV] = yfV; d[D_flV] = flV; d[D_raised] = raised; d[D_cut] = cut; d[D_top] = top; d[D_kind] = kind; d[D_tall] = tall; d[D_seed] = M.seed; d[D_yg] = M.yg; d[D_cell] = st.cell; d[D_col] = st.col; d[D_bay] = st.bay; d[D_glass] = st.glass; d[D_row] = st.row; d[D_prewar] = st.prewar; d[D_cornice] = F2.cornice; d[D_shop] = F2.shop; d[D_gH] = F2.gH; d[D_band] = F2.band; d[D_bandCol] = F2.on ? F2.bandCol : NUL; d[D_endDoor] = F2.endDoor;
+    d[D_o] = o; d[D_ck] = I.ck; d[D_n] = P.n; d[D_hasStreet] = street != 0; d[D_hasF2] = F2.on; d[D_yFloor] = yFloor; d[D_eave] = eave; d[D_wTop] = wTop; d[D_parapet] = roof == RF_flat && !part ? parapet : 0; d[D_part] = partTop; d[D_yfV] = yfV; d[D_flV] = flV; d[D_raised] = raised; d[D_cut] = cut; d[D_top] = top; d[D_kind] = kind; d[D_tall] = tall; d[D_seed] = M.seed; d[D_yg] = yFloor - lift; d[D_cell] = st.cell; d[D_col] = st.col; d[D_bay] = st.bay; d[D_glass] = st.glass; d[D_row] = st.row; d[D_prewar] = st.prewar; d[D_cornice] = F2.cornice; d[D_shop] = F2.shop; d[D_gH] = F2.gH; d[D_band] = F2.band; d[D_bandCol] = F2.on ? F2.bandCol : NUL; d[D_endDoor] = F2.endDoor;
     cp_(d + DH, P.p, P.n * 16); for (int k = 0; k < P.n; k++) d[DH + 2 * P.n + k] = street ? street[k] : 0; }
   // ---- roof
   Look look = {0, 0, -1}; u32 iR0 = M.L[0].n, iR1 = iR0;
   if (roof == RF_flat) { look = roofLook(st, top, hash(o, 37), hash(o, 41)); M.color(look.col); iR0 = M.L[0].n; M.roof(P, F.H, F.nh, eave, look.cell); RSr[R_flat]++; RC.cells[look.cell]++; bool had = false; for (u32 i = 0; i < cols->n && !had; i++) had = (*cols)[i] == look.col; if (!had) cols->push(look.col); iR1 = M.L[0].n;
-    if (cr.kind) crown(B, P, cr, b0, eave, yTop, yfV, flV, F2, look); else if (!part && pad < 0 && A > 60 && b0.ok && A / b0.ar > 0.6 && b0.hw > 2.2) wt = roofTop(B, kind, P, b0, eave, A, top, look); }
+    if (cr.kind) crown(B, P, cr, b0, eave, yTop, yfV, flV, F2, look); else if (!part && pad < 0 && !capped && A > 60 && b0.ok && A / b0.ar > 0.6 && b0.hw > 2.2) wt = roofTop(B, kind, P, b0, eave, A, top, look); }
   else if (boxed) { if (glassTop) pitched(M, b0, eave, rise, roof, C_GLASS, st.col, C_GLASS, st.col); else { const bool own = st.rcell >= 0; pitched(M, b0, eave, rise, roof, own ? st.rcell : C_SLATE, own ? st.rcol : pick(P_roofs, h3_), st.cell == C_CLAP_WIN ? C_CLAP : st.cell, st.col); } }
   else { const double cx = mx, cz = mz; M.color(st.glass ? 0xb8c0c8 : st.col); const bool dome = roof == RF_dome; const int rows = dome ? 4 : 1, cell = st.glass ? C_METAL : C_LIME;
     for (int r = 0; r < rows; r++) { const double s0 = dome ? RT[24 + r] : 1, s1 = dome ? RT[25 + r] : 0, y0 = eave + rise * (dome ? RT[29 + r] : 0), y1 = eave + rise * (dome ? RT[30 + r] : 1);
       for (int k = 0; k < P.n; k++) { const Pt &a = P.p[k], &b = P.p[(k + 1) % P.n]; P3 q[4] = {{cx + (b.x - cx) * s0, y0, cz + (b.z - cz) * s0}, {cx + (a.x - cx) * s0, y0, cz + (a.z - cz) * s0}, {cx, y1, cz}, {}}; if (s1 < 0.01) M.poly(q, 3, cell); else { q[2] = {cx + (a.x - cx) * s1, y1, cz + (a.z - cz) * s1}; q[3] = {cx + (b.x - cx) * s1, y1, cz + (b.z - cz) * s1}; M.poly(q, 4, cell); } } } }
   // ---- antenna masts
-  for (int i = 0; i < CT.nm; i++) { Mast& m = CT.m[i]; if (m.done || !tall || !inside(P, m.x, m.z) || gm + m.top < yTop + 5) continue; m.done = true; M.color(0xd8dce0); const double ya = yTop - 1, yb = gm + m.top; const double *sn = RT + 34, *cs = RT + 43;
+  for (int i = 0; i < CT.nm; i++) { Mast& m = CT.m[i]; if (m.done || !tall || capped || !inside(P, m.x, m.z) || gm + m.top < yTop + 5) continue; m.done = true; M.color(0xd8dce0); const double ya = yTop - 1, yb = gm + m.top; const double *sn = RT + 34, *cs = RT + 43;
     for (int k = 0; k < 8; k++) { P3 q[4] = {{m.x + sn[k] * 2.2, ya, m.z + cs[k] * 2.2}, {m.x + sn[k + 1] * 2.2, ya, m.z + cs[k + 1] * 2.2}, {m.x + sn[k + 1] * 0.3, yb, m.z + cs[k + 1] * 0.3}, {m.x + sn[k] * 0.3, yb, m.z + cs[k] * 0.3}}; M.poly(q, 4, C_METAL); }
     opHead({m.x, m.z, 1, 0, 2, 2, 0}, yTop, gm + m.top, -2, 0); }
+  // ---- over a road or a track: its underside, what stands on the ground below it, platforms, columns (after the roof: the far copy takes these as they are)
+  if (ov) { auto prism = [&](Ring Q, double y0, double y1) { for (int k = 0; k < Q.n; k++) { const Pt &a = Q.p[k], &b = Q.p[k + 1 == Q.n ? 0 : k + 1]; M.wall(b.x, b.z, a.x, a.z, y0, y1, y0, C_CONCRETE, 3, 3); } };
+    M.color(0xa8a49c); M.roof(P, F.H, F.nh, yPass, C_CONCRETE, true); for (int i = 0; i < ov->nSlab; i++) { const Ring Q = ov->slab[i]; prism(Q, yPass, yPass + SLAB); M.roof(Q, 0, 0, yPass + SLAB, C_CONCRETE); M.roof(Q, 0, 0, yPass, C_CONCRETE, true); }
+    for (int i = 0; i < ov->nLeg; i++) { const Pt c = ov->leg[i]; Pt q[4] = {{c.x - COLUMN, c.z - COLUMN}, {c.x + COLUMN, c.z - COLUMN}, {c.x + COLUMN, c.z + COLUMN}, {c.x - COLUMN, c.z + COLUMN}}; Ring Q = {q, 4}; if (area(Q) < 0) flip(Q); prism(Q, ov->foot[i] - 1, yPass); }
+    for (int i = 0; i < ov->nLow; i++) { const Ring Q = ov->low[i]; for (int k = 0; k < Q.n; k++) { const Pt a = Q.p[k], b = Q.p[k + 1 == Q.n ? 0 : k + 1]; double t0, t1; const int w = alongWall(P, a, b, &t0, &t1); if (w >= 0) { M.color(st.col); M.top = topW; face(P.p[w + 1 == P.n ? 0 : w + 1], P.p[w], street && street[w], yBase, yPass, 1 - t1, 1 - t0); M.top = 0; } else { M.color(0xa8a49c); M.wall(b.x, b.z, a.x, a.z, yBase, yPass, yBase, C_CONCRETE, 3, 3); } } } }
   // ---- its far copy's numbers (farRec)
-  int far = -1; if (tall) { far = PK.n++; const double q[FNP] = {I.top, (double)curCell, (double)((cut ? 1 : 0) | (roof == RF_flat ? 2 : 0) | (F2.on ? 4 : 0) | (F2.endDoor ? 8 : 0) | (street ? 16 : 0)), (double)F2.front, (double)F2.rear, (double)st.col, st.bay, (double)st.cell, st.fl, (double)look.col, (double)look.cell, (double)M.seed, yBase, wTop, yfV, flV, yFloor, eave, topW, (double)iR0, (double)iR1, (double)M.L[0].n, (double)(PK.rings->n / 3), 1.0 + F.nh}; float* f = PK.prm->more(FNP); for (int i = 0; i < FNP; i++) f[i] = q[i]; int at = 0;
+  int far = -1; if (tall) { far = PK.n++; const double q[FNP] = {I.top, (double)curCell, (double)((cut || (split && yFloor - yBase > LY0) ? 1 : 0) | (roof == RF_flat ? 2 : 0) | (F2.on ? 4 : 0) | (F2.endDoor ? 8 : 0) | (street ? 16 : 0)), (double)F2.front, (double)F2.rear, (double)st.col, st.bay, (double)st.cell, st.fl, (double)look.col, (double)look.cell, (double)M.seed, yBase, wTop, yfV, flV, yFloor, eave, topW, (double)iR0, (double)iR1, (double)M.L[0].n, (double)(PK.rings->n / 3), 1.0 + F.nh}; float* f = PK.prm->more(FNP); for (int i = 0; i < FNP; i++) f[i] = q[i]; int at = 0;
     for (int h = 0; h <= F.nh; h++) { const Ring Q = h ? F.H[h - 1] : P; int* r = PK.rings->more(3); r[0] = Q.n; r[1] = PK.str->n; r[2] = PK.edges->n; i16* p = PK.pts->more(Q.n * 2); u8* s = PK.str->more(Q.n); for (int k = 0; k < Q.n; k++) { p[k * 2] = ti(jround((Q.p[k].x - M.cx) * PQ)); p[k * 2 + 1] = ti(jround((Q.p[k].z - M.cz) * PQ)); s[k] = !h && street && street[k]; } PK.edges->put(wI.p + at, Q.n + 1); at += Q.n + 1; } PK.t->push(-1); }
   if (!b0.ok) return;
   // ---- the collision boxes
-  Box one = boxB(b0); bool cut1 = false;
-  if (!F.through) { bool fit = false; if (tp) { tp->usedBox = true; if (tp->box) { one.x = tp->box[0]; one.z = tp->box[1]; one.hl = tp->box[2]; one.hw = tp->box[3]; fit = true; } } else { const Box f = fitBox(roads(), one); if (f.fit) { one.x = f.x; one.z = f.z; one.hl = f.hl; one.hw = f.hw; fit = true; } } cut1 = fit && 4 * one.hl * one.hw < 0.93 * A; }
-  const bool lazy = cut1 || irr(P, F.H, F.nh, b0); const int curTile = tall ? -1 : I.tile;
+  Box one = boxB(b0); bool cut1 = false; Box* own = 0; int nOwn = 0; if (ft && ft->box) { own = mk<Box>(T, 256); nOwn = fitBoxes(ft->box, tileMid(CT.t[I.tile]), own); }
+  if (!F.through && !ft) { bool fit = false; if (tp) { tp->usedBox = true; if (tp->box) { one.x = tp->box[0]; one.z = tp->box[1]; one.hl = tp->box[2]; one.hw = tp->box[3]; fit = true; } } else { const Box f = fitBox(roads(), one); if (f.fit) { one.x = f.x; one.z = f.z; one.hl = f.hl; one.hw = f.hw; fit = true; } } cut1 = fit && 4 * one.hl * one.hw < 0.93 * A; }
+  const bool mine = nOwn && !ov, lazy = !mine && (cut1 || irr(P, F.H, F.nh, b0)); const int curTile = tall ? -1 : I.tile;
   if (pass && (cut || tp)) { if (tp && tp->bp) { tp->usedBp = true; const double* q = tp->bp; const int n = ti(*q++); for (int i = 0; i < n; i++) { const int m = ti(*q++); Box* C = mk<Box>(T, m + 1); for (int k = 0; k < m; k++, q += 6) C[k] = {q[0], q[1], q[2], q[3], q[4], q[5], 0}; if (cut && m) { const Box b = m > 1 ? boundBox(C, m) : C[0]; opHead(b, R.g0 - 1, yPass, curTile, O_below | (m > 1 ? O_parts : 0)); if (m > 1) { OP->head(ARR, m); for (int k = 0; k < m; k++) partOut(C[k]); } OP->tag(TRUE_); } } }
     else { if (tp) ST.miss++; Roads& G = roads(); Ring parts[64]; const int n = besidePass(P, F.pass, F.np, parts);
       for (int i = 0; i < n; i++) { const Ring Q = parts[i]; const Obb q = obbOf(Q); if (!q.ok) continue; Boxes X; Box *C = 0, self; int m = 0; if (irr(Q, 0, 0, q)) { const bool ok = footBoxesQuick(Q, q.ux, q.uz, X); ST.irr++; if (ok) { ST.boxes += X.n; ST.max = hi(ST.max, X.n); C = X.p; m = X.n; for (int k = 0; k < m; k++) C[k] = fitBox(G, C[k]); } } if (!C) { self = fitBox(G, boxB(q)); C = &self; m = 1; }
         int c = 0; for (int k = 0; k < m; k++) { const Box f = C[k]; static const double E[4][2] = {{1, 1}, {-1, 1}, {-1, -1}, {1, -1}}; Pt w[4]; for (int e = 0; e < 4; e++) w[e] = {f.x + f.ux * f.hl * E[e][0] - f.uz * f.hw * E[e][1], f.z + f.uz * f.hl * E[e][0] + f.ux * f.hw * E[e][1]}; if (intrusion(G, {w, 4}) < 0.25) C[c++] = f; }
         if (cut && c) { const Box b = c > 1 ? boundBox(C, c) : C[0]; opHead(b, R.g0 - 1, yPass, curTile, O_below | (c > 1 ? O_parts : 0)); if (c > 1) { OP->head(ARR, c); for (int k = 0; k < c; k++) partOut(C[k]); } OP->tag(TRUE_); } } } }
-  const u32 nb = B.fw->box.n - fb, nk = B.fw->tank.n - ft; const bool fixed = pad >= 0; Box eb = one; if (lazy) { eb = boxB(b0); eb.hl = b0.hl + 1; eb.hw = b0.hw + 1; } Out& O = *OP; const u32 me = nOps;
-  opHead(eb, cut ? yPass : raised ? yBase : R.g0 - 1, yTop, curTile, (F.through ? O_through : 0) | (cut ? O_passage : 0) | (fixed ? O_fixed : O_dk | O_look | O_re | O_rng | (wt ? O_type : 0)) | (lazy ? O_lz | O_lzT : 0)); if (F.through) O.tag(TRUE_); if (cut) O.tag(TRUE_); if (fixed) O.tag(TRUE_);
+  auto boxes = [&](const Box* C, int m, double y0, double y1, int f) { opHead(m > 1 ? boundBox(C, m) : C[0], y0, y1, curTile, f | (m > 1 ? O_parts : 0)); if (m > 1) { OP->head(ARR, m); for (int k = 0; k < m; k++) partOut(C[k]); } if (f) OP->tag(TRUE_); };
+  if (ov) { auto round = [&](Ring Q, double y0, double y1, int f) { const Obb q = obbOf(Q); if (q.ok) { const Box b = boxB(q); boxes(&b, 1, y0, y1, f); } }; if (nOwn) boxes(own, nOwn, R.g0 - 1, yPass, O_below); else for (int i = 0; i < ov->nLow; i++) round(ov->low[i], R.g0 - 1, yPass, O_below);
+    for (int i = 0; i < ov->nSlab; i++) round(ov->slab[i], yPass, yPass + SLAB, 0); for (int i = 0; i < ov->nLeg; i++) { const Box b = {ov->leg[i].x, ov->leg[i].z, 1, 0, COLUMN, COLUMN, 0}; boxes(&b, 1, ov->foot[i] - 1, yPass, 0); } }
+  const u32 nb = B.fw->box.n - fb, nk = B.fw->tank.n - fk; const bool fixed = pad >= 0; Box eb = mine ? nOwn > 1 ? boundBox(own, nOwn) : own[0] : one; if (lazy) { eb = boxB(b0); eb.hl = b0.hl + 1; eb.hw = b0.hw + 1; } Out& O = *OP; const u32 me = nOps;
+  opHead(eb, cut ? yPass : raised ? yBase : R.g0 - 1, yTop, curTile, (mine && nOwn > 1 ? O_parts : 0) | (F.through ? O_through : 0) | (cut ? O_passage : 0) | (fixed ? O_fixed : O_dk | O_look | O_re | O_rng | (wt ? O_type : 0)) | (lazy ? O_lz | O_lzT : 0)); if (mine && nOwn > 1) { O.head(ARR, nOwn); for (int k = 0; k < nOwn; k++) partOut(own[k]); } if (F.through) O.tag(TRUE_); if (cut) O.tag(TRUE_); if (fixed) O.tag(TRUE_);
   else { O.head(CID, o); O.head(OBJ, k_look); O.num(st.cell); O.num(st.col); O.num(look.kind >= 0 ? look.col : 0x5c5a56); O.yes(st.glass); if (wt) O.str(S_waterTower); }
-  if (lazy) { O.head(ARR, 6); O.ring(P); if (F.nh) { O.head(ARR, F.nh); for (int h = 0; h < F.nh; h++) O.ring(F.H[h]); } else O.head(NUMS, 0); O.objn(k_q, &b0.cx, 4); O.yes(!F.through); O.head(ARR, 1); one.fit = 0; partOut(one); O.yes(A > 10000); O.str(tileStr(I.tile)); }
-  ST.n++; if (fixed) return; O.tag(TRUE_); O.head(ARR, 1 + (nb ? 1 : 0) + (nk ? 1 : 0)); auto rng = [&](int s, double from, double n) { if (s < 0) { const double q[3] = {I.ck, from, n}; O.nums(q, 3); return; } O.head(ARR, 3); O.str(s); O.num(from); O.num(n); }; rng(tall ? S_M : -1, n0, M.n - n0); if (nb) rng(tall ? S_b : S_box, fb, nb); if (nk) rng(tall ? S_t : S_tank, ft, nk);
+  if (lazy) { O.head(ARR, 6); O.ring(P); if (F.nh) { O.head(ARR, F.nh); for (int h = 0; h < F.nh; h++) O.ring(F.H[h]); } else O.head(NUMS, 0); O.objn(k_q, &b0.cx, 4); O.yes(!F.through && !ft); O.head(ARR, 1); one.fit = 0; partOut(one); O.yes(A > 10000); O.str(tileStr(I.tile)); }
+  ST.n++; if (fixed) return; O.tag(TRUE_); O.head(ARR, 1 + (nb ? 1 : 0) + (nk ? 1 : 0)); auto rng = [&](int s, double from, double n) { if (s < 0) { const double q[3] = {I.ck, from, n}; O.nums(q, 3); return; } O.head(ARR, 3); O.str(s); O.num(from); O.num(n); }; rng(tall ? S_M : -1, n0, M.n - n0); if (nb) rng(tall ? S_b : S_box, fb, nb); if (nk) rng(tall ? S_t : S_tank, fk, nk);
   if (far >= 0) PK.t->p[far] = me;
 }
 NI static void occluder(Bld& B) {
   const Item& I = *B.I; const Rec& R = I.R; const Foot& F = I.F; if (!F.ok || F.through || F.np || !(R.top > 0 || R.lv > 0)) return; const bool part = R.flags & 1; const double mh = part && B.hasBase ? B.lastBase : R.mh; if (part && mh > 0.5) return; double top = R.top > 0 ? R.top : R.lv * 3.2 + 1; if (top < 7) return;
-  if (footArea(F) < (jobTall ? 120 : LOW_A)) return; top = hi(top, mh + 2.5); const int rc = R.roof; const double H = top - (part ? mh : 0); double cut = rc == 0 || rc == 11 ? (jobTall && !part && rc == 0 && top > 70 ? hi(12, lo(45, top * 0.2)) : 0) : R.rh > 0 ? R.rh : hi(5, H * 0.6); if (top < 11.5) cut = hi(cut, 5);
+  if (footArea(F) < (jobTall ? 120 : LOW_A)) return; top = hi(top, mh + 2.5); if (I.ft && I.ft->m & FB_CAP) top = lo(top, I.ft->cap / 4.0); const int rc = R.roof; const double H = top - (part ? mh : 0); double cut = rc == 0 || rc == 11 ? (jobTall && !part && rc == 0 && top > 70 ? hi(12, lo(45, top * 0.2)) : 0) : R.rh > 0 ? R.rh : hi(5, H * 0.6); if (top < 11.5) cut = hi(cut, 5);
   const double y0 = R.g0, y1 = (R.g0 + R.g1) / 2 + top - cut - 0.5; if (y1 - y0 < 5) return; const Obb b = obbOf(F.P); if (!b.ok || b.hw - 2 < 1.5) return; Mark mk_(T); int m = F.P.n, *C = mk<int>(T, F.nh + 1); C[0] = m; for (int h = 0; h < F.nh; h++) m += C[h + 1] = F.H[h].n; Pt* q = mk<Pt>(T, m); cp_(q, F.P.p, F.P.n * 16); int at = F.P.n; for (int h = 0; h < F.nh; h++) { cp_(q + at, F.H[h].p, F.H[h].n * 16); at += F.H[h].n; }
   const double f[7] = {b.cx, b.cz, b.ux, b.uz, b.hl, b.hw, 2}; double r[4]; if (!inscribed_in((double*)q, C, F.nh + 1, f, mk<double>(T, m + 2), r)) return; const double hh = (y1 - y0) / 2; Out& O = *OC; nOcc++;
   O.head(OBJ, jobTall ? k_occT : k_occ); O.num(r[0]); O.num(y0 + hh); O.num(r[1]); O.num(b.ux); O.num(b.uz); O.num(r[2]); O.num(r[3]); O.num(hh); O.num(h3(r[2], r[3], hh)); O.num((r[2] + r[3]) * hh); O.head(CID, R.o); O.num(I.ck); O.tag(NULL_); O.num(0); const double w[7] = {b.cx, b.cz, b.ux, b.uz, b.hl + 1, b.hw + 1, (R.g0 + R.g1) / 2 + top + 1}; O.nums(w, 7); if (jobTall) O.str(tileStr(I.tile));

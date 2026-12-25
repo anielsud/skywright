@@ -10,10 +10,16 @@
      t      the squares there are ways of (t/), each one of those
      p      the squares there are placed parts of (p/), each one of those; names: the parts, as the files number them (p/names.txt); lib: the library, by a hash of
             its own, so that a new one alone makes no other file another; off: parts that are not to be there (--off: the ground still has them baked in)
+     b      the buildings fitted to these streets (buildings.gz, put there by tools/bake/fits.mjs: run that first), by a hash of its own; the game
+            wants them wherever there are squares, so without them only an index of none is written
+     far    the far layer of those buildings (farcity.bin.gz there, tools/bake/farcity.mjs nyc <folder>), by a hash of its own; none: the old streets'
      n, f   the squares, [a, c] pairs run together: a square covers x from a * 400 and z from c * 400 */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, resolve } from 'node:path';
+import { Pieces } from '../../src/gunzip.js';
+import { CityFits } from '../../src/cityFits.js';
+import { farCityKey } from './farcityKey.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--out'), dir = args[0], to = at > 0 ? args[at + 1] : dir && resolve(dirname(resolve(dir)), basename(dir) + '.json');
 if (!dir) { console.error('usage: node tools/bake/squares_index.mjs <folder> [--water] [--out <file>]'); process.exit(2); }
@@ -28,4 +34,7 @@ const only = (p, q) => { const s = new Set(); for (let i = 0; i < q.length; i +=
 if (only(out.n, out.f) || only(out.f, out.n)) { console.error(`near and far squares are not the same ones: ${only(out.n, out.f)} near only, ${only(out.f, out.n)} far only`); process.exit(1); }
 { const g = new Set(); for (let i = 0; i < out.n.length; i += 2) g.add(out.n[i] + '_' + out.n[i + 1]); const no = out.t.filter((v, i) => i % 2 === 0 && !g.has(v + '_' + out.t[i + 1])).length; if (no) { console.error(`${no} files of ways where there is no ground`); process.exit(1); } }
 if (out.p.length) { out.names = readFileSync(`${dir}/p/names.txt`, 'utf8').split('\n').filter(Boolean); H.update(out.names.join()); out.lib = createHash('sha256').update(readFileSync(`${dir}/parts.gz`)).digest('hex').slice(0, 12); const o = args.indexOf('--off'); out.off = o > 0 ? args[o + 1].split(',').filter(Boolean) : []; }
+if (out.n.length) { if (!existsSync(`${dir}/buildings.gz`)) { console.error(`no ${dir}/buildings.gz: the buildings on these streets first (tools/bake/fits.mjs)`); process.exit(1); } const z = readFileSync(`${dir}/buildings.gz`), Q = new CityFits(new Uint8Array(z)); try { Q.covers(out); } catch (e) { console.error(e.message); process.exit(1); } out.b = createHash('sha256').update(z).digest('hex').slice(0, 12);
+  if (!existsSync(`${dir}/farcity.bin.gz`)) console.log(`no ${dir}/farcity.bin.gz: the far layer stays that of the old streets (tools/bake/farcity.mjs nyc ${dir})`);
+  else { const f = readFileSync(`${dir}/farcity.bin.gz`), raw = Pieces.of(f); raw.need(0, 8); const n = new DataView(raw.out.buffer).getUint32(4, true); raw.need(0, 8 + n); const key = JSON.parse(new TextDecoder().decode(raw.out.subarray(8, 8 + n))).key; if (key !== farCityKey(readFileSync(new URL('../../assets/real/nyc/city.bin.gz', import.meta.url)), z)) { console.error(`${dir}/farcity.bin.gz is of other buildings: bake it again (tools/bake/farcity.mjs nyc ${dir})`); process.exit(1); } out.far = createHash('sha256').update(f.subarray(0, 1 << 16)).update(key).digest('hex').slice(0, 12); } }
 out.id = H.digest('hex').slice(0, 12); writeFileSync(to, JSON.stringify(out) + '\n'); console.log(`${out.n.length / 2} squares, ${out.t.length / 2} with ways, ${out.p.length / 2} with parts, ${out.id}`);
