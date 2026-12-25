@@ -180,7 +180,7 @@ export function buildRoadMeshes(w, net) {
   const paths = used.has(1) || used.has(2) ? pathMaterial(region, { lean }) : null;
   const MAT = { tarmac, shoulder, sidewalk, deck: deckTarmac, paths, skirt: skirtMat }; // (materials by the jobs' names)
   // (Low and Medium with the layout's ground map: the baked chunks' ground is the map's and the layout's: a road's segments in them
-  // aren't meshed, roadBuild.js roadMesher O.baked)
+  // aren't meshed, tools/test/ref/roadBuild.js roadMesher O.baked)
   const MAPPED = !!w.real?.mapBmp && (w.qName === 'low' || w.qName === 'medium'), KEYS = w.layout ? Int32Array.from([...w.layout.index.values()].flatMap((c) => [c.ix, c.iz])) : null;
   const tileOf = (p) => Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE), tiles = new Map();
   const tile = (key) => { let t = tiles.get(key); if (!t) { const [i, j] = key.split(',').map(Number); tiles.set(key, (t = { key, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, roads: [], built: false, meshes: [] })); } return t; };
@@ -242,7 +242,7 @@ export function buildRoadMeshes(w, net) {
   const roadBox = (rd) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, px = 0, pz = 0; const hw = rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5), C = rd._c, a = C ? C.start[rd._k] : 0, n = C ? C.start[rd._k + 1] - a : rd.pts.length;
     for (let i = 0; i < n; i++) { const x = C ? C.x[a + i] : rd.pts[i].x, z = C ? C.z[a + i] : rd.pts[i].z; if (!w.layoutBox(x, z, x, z)) return null; if (i) { const mx = (x + px) / 2, mz = (z + pz) / 2; if (!w.layoutBox(mx, mz, mx, mz)) return null; } if (x < x0) x0 = x; if (z < z0) z0 = z; if (x > x1) x1 = x; if (z > z1) z1 = z; px = x; pz = z; }
     return boxIn(x0 - hw, z0 - hw, x1 + hw, z1 + hw) ? [x0 - hw, z0 - hw, x1 + hw, z1 + hw] : null; }, boxIn = (x0, z0, x1, z1) => w.layoutBox(x0, z0, x1, z1);
-  // (a road wholly in baked chunks: its ribbons from its thinned centre line, roadBuild.js leanRoad; worked out once a road)
+  // (a road wholly in baked chunks: its ribbons from its thinned centre line, tools/test/ref/roadBuild.js leanRoad; worked out once a road)
   const leanOf = LAY ? new Int8Array(net.roads.length).fill(-1) : null, isLean = (k) => !!leanOf && (leanOf[k] < 0 ? (leanOf[k] = roadBox(net.roads[k]) ? 1 : 0) : leanOf[k]) === 1;
   const far = (b, cam) => Math.max(Math.abs(b[0] - cam.x), Math.abs(b[2] - cam.x)) ** 2 + Math.max(Math.abs(b[1] - cam.z), Math.abs(b[3] - cam.z)) ** 2; // (squared, to its farthest corner)
   // (Low, and Medium since #642 tiers, with the layout's ground map, #521: a road, junction or plaza wholly in baked chunks is never meshed at any

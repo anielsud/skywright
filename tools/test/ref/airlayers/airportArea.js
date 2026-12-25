@@ -34,7 +34,7 @@ import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { stdParams, whiteOf, bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './threeKit.js';
 import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther } from './vehicle.js';
 import { CULL2 } from '../../../../src/gfx/layers/pieces.js';
-import { Shown } from '../../../../src/gfx/layers/shown.js';
+import { Shown } from './shown.js';
 import { levelPieces } from './was.js';
 import { nameBoard, sockPole } from '../../../../src/gfx/layers/airportArea.js';
 import { AirfieldK, NEAR, PARKED, MID, FAR, NEVER, RADAR as RADAR_K, SOCK as SOCK_K, BEACON as BEACON_K, AREA as AREA_K } from './was.js';

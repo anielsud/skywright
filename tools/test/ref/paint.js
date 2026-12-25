@@ -2,7 +2,7 @@
 // makes is held against this (vehiclek.js, simplifyk.js). opts as there; opts.key: the hangar's light as a function of a place (keyOf).
 import * as THREE from 'three';
 import { simplifyJS } from '../../../src/simplified.js';
-import { LEAN } from '../../../src/gfx/layers/vehicleLean.js';
+import { LEAN } from './airlayers/vehicleLean.js';
 import { harvest, leanMap, paletteOf, real0, texMatrix, IDENT, VEH_LOD } from './airlayers/vehicle.js';
 // the hangar's light (gfx/layers/hangar.js keyFalloff's record) at a place
 export const keyOf = (K) => (x, y, z) => { const lx = K[0] - x, ly = K[1] - y, lz = K[2] - z, d2 = Math.max(lx * lx + ly * ly + lz * lz, 0.01), id = 1 / Math.sqrt(d2), t = Math.min(1, Math.max(0, (-(lx * K[3] + ly * K[4] + lz * K[5]) * id - K[6]) / Math.max(1e-6, K[7] - K[6]))); return Math.min(1.5, (((K[8] * t * t * (3 - 2 * t)) / d2) * K[9] + K[10]) / K[11]); };

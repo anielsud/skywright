@@ -1,6 +1,6 @@
 // Node suite: what the draw side sends only when it changed is sent when it did: a standard material's parameters (ref/airlayers/threeKit.js stdParams), a lamp's and a building's, the layout's water told of (layout/runtime.js wet), and what a layer shows (shown.js): nothing sent twice, each thing
 // read sent when it changes.
-export const nodeSuite = { files: ['src/layout/runtime.js', 'src/gfx/layers/shown.js', 'tools/test/sendonce.js'], headless: true };
+export const nodeSuite = { files: ['src/layout/runtime.js', 'tools/test/ref/airlayers/shown.js', 'tools/test/sendonce.js'], headless: true };
 export const cases = () => [{ id: 'materials', cost: 1 }, { id: 'water', cost: 1 }, { id: 'layers', cost: 1 }];
 export async function runCase(c) {
   const THREE = await import('three'), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
@@ -28,7 +28,7 @@ export async function runCase(c) {
   }
   /* (each number read is changed in turn: sent, once; a frame after which nothing changed sends nothing) */
   if (c.id === 'layers') {
-    const { lampParams, bldParams } = await import('./ref/airlayers/threeKit.js'), { BLD_U } = await import('../../src/buildings.js'), { Shown } = await import('../../src/gfx/layers/shown.js');
+    const { lampParams, bldParams } = await import('./ref/airlayers/threeKit.js'), { BLD_U } = await import('../../src/buildings.js'), { Shown } = await import('./ref/airlayers/shown.js');
     let sends = 0, ready = true; const sent = new Map(), was = new Map(), kit = { sentOf: () => sent, bind(mi, name, t) { if (!ready) return false; const k = t.id + ':' + t.version; if (was.get(name) !== k) { was.set(name, k); sends++; } return true; }, set(mi, L) { for (const [k, v] of L) { const q = v.join(); if (was.get(k) !== q) { was.set(k, q); sends++; } } } };
     const every = (what, each, ask) => { ask(); const idle = ask(), miss = []; for (const [k, f] of Object.entries(each)) { f(); const a = ask(), z = ask(); if (!a || z) miss.push(`${k} ${a} ${z}`); } ok(`${what}: nothing changed, nothing sent; each of ${Object.keys(each).length} changes sent, once`, !idle && !miss.length, `${idle} idle; ${miss.join(', ')}`); };
     const lamp = new THREE.PointsMaterial({ size: 4, color: 0x808080 }), extra = { dim: false }; every('lamps', { size: () => { lamp.size = 5; }, near: () => { lamp.sizeAttenuation = false; }, opacity: () => { lamp.opacity = 0.3; }, fog: () => { lamp.fog = false; }, colour: () => { lamp.color.g = 0.1; }, dim: () => { extra.dim = true; } }, () => { sends = 0; lampParams(kit, 1, lamp, extra); return sends; });

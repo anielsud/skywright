@@ -22,7 +22,7 @@ import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { airportParts } from '../../../../src/gfx/layers/airport.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, pointsItem, pointsSync } from './threeKit.js';
 import { floatsOf } from '../../../../src/threeFast.js';
-import { Shown } from '../../../../src/gfx/layers/shown.js';
+import { Shown } from './shown.js';
 import { AirfieldK, PAPI as PAPI_K, RABBIT as RABBIT_K } from './was.js';
 import { ALS } from '../../../../src/airportKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data

@@ -12,7 +12,7 @@ import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { stdParams, whiteOf, Inst } from './threeKit.js';
 import { SignsAsked } from './drawn.js';
 import { pictureOnce } from '../../../../src/pictures.js';
-import { Shown } from '../../../../src/gfx/layers/shown.js';
+import { Shown } from './shown.js';
 export const ID = 'world.towns.signs';
 const IDENT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 /* (kern/signs.h Vtx) */
