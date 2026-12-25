@@ -69,6 +69,12 @@ struct Stream {
     const int a = (int)fl(x0 / S) - i0, c = (int)fl(z0 / S) - j0; int b = (int)fl((x1 - 1e-3) / S) - i0, d = (int)fl((z1 - 1e-3) / S) - j0; if (b < a) b = a; if (d < c) d = c; if (a < 0 || c < 0 || b >= n || d >= n) return false;
     for (int j = c; j <= d; j++) for (int i = a; i <= b; i++) if (!mask[j * n + i]) return false; return true;
   }
+  // what covered() goes by in a box, as one number: 0 none of it covered; another when it may answer otherwise anywhere in it (whatever covered() comes to read is
+  // to be read here too: land.h trims the core terrain again only when this changes)
+  u32 print(double x0, double z0, double x1, double z1) const {
+    const int a = (int)fl(x0 / S) - i0, b = (int)fl(x1 / S) - i0, c = (int)fl(z0 / S) - j0, d = (int)fl(z1 / S) - j0; u32 h = 1; bool any = false;
+    for (int j = c > 0 ? c : 0; j <= d && j < n; j++) for (int i = a > 0 ? a : 0; i <= b && i < n; i++) { const u8 v = mask[j * n + i]; any |= v != 0; h = (h ^ v) * 16777619u; } return any ? h : 0;
+  }
   void drop(int k) { for (int i = q.n - 1; i >= 0; i--) if (q.p[i].k == k) q.cut(i); for (int i = 0; i < fading.n; i++) if (fading.p[i] == k) { fading.cut(i); break; } mark(k, false); const u8 is = p[k].is, need = p[k].need; memset(&p[k], 0, sizeof(Patch)); p[k].is = is; p[k].need = need; left--; }
   // (looked at a few times a second: tools and telemetry) fine meshes near still to make, and pieces near for over 2 s and not drawn fine
   void late(double t, double* o) {

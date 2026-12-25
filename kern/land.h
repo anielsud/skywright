@@ -184,8 +184,7 @@ struct Land : Kit {
   // what of a core square is drawn, the covered ground having changed
   void trim(Set& q) {
     Core& c = cores.p[q.core - 1]; Bit& t = p.p[q.first]; q.hide = s->covered(t.b[0], t.b[2], t.b[3], t.b[5]); if (q.hide) return;
-    u32 key = 1; const int a = (int)fl(t.b[0] / s->S) - s->i0, b = (int)fl(t.b[3] / s->S) - s->i0, e = (int)fl(t.b[2] / s->S) - s->j0, f = (int)fl(t.b[5] / s->S) - s->j0; bool any = false;
-    for (int j = e > 0 ? e : 0; j <= f && j < s->n; j++) for (int i = a > 0 ? a : 0; i <= b && i < s->n; i++) { const u8 v = s->mask[j * s->n + i]; any |= v != 0; key = (key ^ v) * 16777619u; } if (!any) key = 0;
+    const u32 key = s->print(t.b[0], t.b[2], t.b[3], t.b[5]); const bool any = key != 0;
     if (key == c.key) { q.hide = !c.left; return; } c.key = key; u16* I = anew<u16>((c.n - 1) * (c.m - 1) * 6); u16* o = I;
     for (int j = 0; j < c.m - 1; j++) for (int i = 0; i < c.n - 1; i++) if (!any || !s->covered(line(c.i0 + i), line(c.j0 + j), line(c.i0 + i + 1), line(c.j0 + j + 1))) o = two(o, j * c.n + i, c.n);
     const int n = (int)(o - I); c.left = n; q.hide = !n; if (n) { again(q.mesh[0], 0xff, I, (u32)n * 2); range(t.id, 0, (u32)n); }
