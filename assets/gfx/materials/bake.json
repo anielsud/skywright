@@ -2187,6 +2187,22 @@
    "hash": "47a4b93649fb7ede5fc5cd47e469086466f6c0791f74dd05946e6f651a2e6c5e",
    "source": "gfx/materials/road_low.mat"
   },
+  "sign_low": {
+   "bytes": 14095,
+   "defines": {
+    "SG_SHADOW": 0
+   },
+   "hash": "5ccbdef792066ad36d6d3cd5a8521d8f23528e170675219ccd310d06e311eab8",
+   "source": "gfx/materials/sign_low.mat"
+  },
+  "sign_low_sh": {
+   "bytes": 25567,
+   "defines": {
+    "SG_SHADOW": 1
+   },
+   "hash": "990847bc585f632ca3ec9183c30b8d4860040f2acbc904b6949b35016322f461",
+   "source": "gfx/materials/sign_low.mat"
+  },
   "sky_low": {
    "bytes": 12634,
    "defines": {

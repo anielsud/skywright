@@ -1,0 +1,95 @@
+// sign_low.mat: what is written on New York's new road signs (kern/boards.h, src/gfx/layers/parts.js): borders, letters, shields, arrows, all of those near the camera in one
+// draw. Opaque: a piece has three colours, and the picture says where the second is over the first (red) and the third over those (green), so an edge between two of them
+// is as smooth as the picture's mips make it, whatever is behind.
+//
+// Outputs: sign_low, with its shadow twin (_sh).
+//
+// VERTEX ATTRIBUTES
+//   position -> POSITION   FLOAT3, from the draw's own place
+//   uv       -> UV0        USHORT2 normalised: in the picture (src/signText.js)
+//   custom0                BYTE4: the normal * 127; w which layer it is of its sign: 0 the ground, 1 what is on it, 2 a shield's number
+//   custom1                UBYTE4: its three colours, columns of `kinds`; its panel's own shade, as parts_low.mat gives it from the same number
+// kinds: the parts' own table (parts_low.mat): the colours, and how much a sign shines at night (in the light of the cars' lamps), are the panels', so far and near match
+//
+// Light: parts_low.mat's, per vertex. A sign is flat: its light is the same all over it.
+// Shadows: only on a face the sun is on. One turned away from it has no sun to lose, and its panel is too thin to be in its own shadow: the truss behind it would show on it.
+// variables: vFogA (fog T), vFogB (fog I), vC0 (the first colour lit, how much of that light is its own), vC1, vC2 (the others lit)
+//
+// Depth: a layer is drawn nearer the eye than the panel by a share of its distance (toward the eye, so it stays where it is on the screen): 0.6 mm a metre each, which
+// at any distance is more than the depth buffer's steps and the panel's own thickness hides.
+//
+// PARAMETERS  now float4: -, the street lamps' light (0 by day), -, -
+
+material {
+    name : sign_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vC0, precision : high }, { name : vC1, precision : high }, { name : vC2, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : now, precision : high },
+        { type : sampler2d, name : map, format : float, precision : medium },
+        { type : sampler2d, name : kinds, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    ${SH_HDR}
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+#include "include/light_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 N = getCustom0(), C = getCustom1();
+        highp vec3 cam = getWorldCameraPosition(), to = cam - material.worldPosition.xyz;
+        material.worldPosition.xyz += to * (0.0006 * (N.w + 1.0));
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(cam, 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI, la, ls, n = normalize(N.xyz);
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        ivec3 k = ivec3(C.xyz + 0.5);
+        vec4 a = texelFetch(materialParams_kinds, ivec2(k.x, 0), 0);
+        vec3 b = texelFetch(materialParams_kinds, ivec2(k.y, 0), 0).rgb, c = texelFetch(materialParams_kinds, ivec2(k.z, 0), 0).rgb;
+        standardFactors(n, normalize(to), a.a, la, ls);
+        float shade = 0.92 + 0.16 * C.w / 255.0;
+        vec3 own = materialParams.now.y * (texelFetch(materialParams_kinds, ivec2(k.x, 1), 0).r + 0.1 + 0.25 * smoothstep(-0.2, 0.6, n.y)) * vec3(1.0, 0.88, 0.7), all = (la + own) * shade;
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        material.vC0 = vec4(a.rgb * all + ls, own.g / max(la.g + own.g, 1e-6));
+        material.vC1 = vec4(b * all + ls, 0.0);
+        material.vC2 = vec4(c * all + ls, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#include "include/under_keep.glsl"
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 t = texture(materialParams_map, getUV0(), -0.8).rg; /* (a finer level than is smooth: letters are read before they are smooth) */
+        vec3 lit = mix(mix(variable_vC0.rgb, variable_vC1.rgb, t.r), variable_vC2.rgb, t.g);
+#if SG_SHADOW
+        vec3 em = lit * variable_vC0.w; highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * mix(vec3(1.0), underKeep(fn), smoothstep(0.0, 0.25, dot(fn, G_SUNDIR))) + em, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
+    }
+}

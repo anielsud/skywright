@@ -20,10 +20,10 @@ Traffic must be baked against **all** squares: a folder of some leaves the sidew
 ## 2. Put in place, in this order
 
 1. Copy `<n>` to `S/n`, `<f>` to `S/f`, the traffic to `S/t` **with `.bin.gz` renamed `.gz`** (not its two `.json`). Near and far must be the same squares, and no traffic where there is no ground.
-2. `<tmp>/parts squares S O/design_els_r3 O/design_rail_c O/props` writes `S/p/*.gz` and `S/p/names.txt`; `<tmp>/parts library S/parts.gz tools/bake/parts.txt O/design_els_r3 O/design_rail_c O/props`. (Three squares and the library made again: the same bytes.)
+2. `<tmp>/parts squares S O/design_els_r3 O/design_rail_c O/props` writes `S/p/*.gz` and `S/p/names.txt`; `<tmp>/parts library S/parts.gz tools/bake/parts.txt O/design_els_r3 O/design_rail_c O/props`. The new road signs are one more such folder, last in both (the road pipeline's `plan/signs`: its `parts.bin.gz` and its squares): gantries, posts and panels are parts like the others, and what is written on the panels goes into the same `p` files (`kern/parts.h` Board, Mark). Left out, all is as before. (Three squares and the library made again: the same bytes.)
 3. `node tools/bake/fits.mjs <setbacks.bin.gz> S` writes `S/buildings.gz` (2 s).
 4. `node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc S` writes `S/farcity.bin.gz` (11 s).
-5. `node tools/bake/squares_index.mjs S --off 'pier*,parapet*,barrier*,portal*,gallery*,tunnel_lamp,sign_*'` writes `assets/real/nyc/squares.json`. Always last. `--off` names the parts the ground files still have in them (piers, railings, tunnel fronts) and the signs, which `kern/signs.h` draws. Add `--water` only once the squares have rivers of their own.
+5. `node tools/bake/squares_index.mjs S --off 'pier*,parapet*,barrier*,portal*,gallery*,tunnel_lamp,sign_*'` writes `assets/real/nyc/squares.json`. Always last. `--off` names the parts the ground files still have in them (piers, railings, tunnel fronts) and the traffic bake's own signs and posts, which `kern/signs.h` draws. The index counts the squares with road signs (`signs`): with any, `kern/signs.h` makes no gantries and no one-way arrows on the squares; street names and stop signs it always makes. `tools/bake/city_in.sh WORK TRAFFIC OUT [SIGNS]` does steps 1 to 5 into a new folder, but writes the index to `OUT/index.json`. Add `--water` only once the squares have rivers of their own.
 6. Take the line `assets/real/nyc/squares` out of `.gitignore`; `S` must be a real folder, not a link (`tools/manifest.py` follows none).
 7. Trim the old layout, now that `squares.json` says where there are squares, and make again what is keyed to its index:
    `node tools/bake/layout_trim.mjs nyc` says what would go; with `--write` it does it (1,917 of 3,021 chunks, 42.7 MB). Then, each with `node --import ./tools/test/node/setup.mjs`: `tools/bake/setbacks.mjs nyc` (16 s), `lanes.mjs nyc` (38 s), `groundmap.mjs nyc` (55 s). Delete the old `assets/real/nyc/farcity.bin.gz`.
@@ -68,7 +68,7 @@ The new roads' cars have a file of their own, `assets/traffic/far.bin.gz` (47 KB
 | `trees.bin.gz` (3.0) | not before a change in `src/flora.js`: without the file it returns early and leaves out the cells the squares' own trees are in |
 | `groundmap.png` (4.3) | stays for New Jersey; baked again on the trimmed layout it is empty over the squares: 1.55 |
 | `setbacks.bin.gz` (0.25) | stays: 2,500 buildings outside the drawing are still built the old way, and without it `src/realCity.js` works out the whole old road index at load |
-| `signs.json.gz` (0.67) | stays: the expressway gantries come from it on the new roads too |
+| `signs.json.gz` (0.67) | stays: New Jersey's signs, and the gantries on the new roads as long as the bake has no road signs |
 | `net.bin.gz`, `roads.bin.gz`, `lanes.bin.gz`, `structures.json`, `osm.json` (12.0) | stay: New Jersey's roads and traffic, rails, place names. A cut to New Jersey would need a bake of its own |
 | `city.bin.gz` (17.3) | stays, **unchanged**: a building is known by its place in it |
 | `bridges*.bin.gz`, `hi.*`, `far.*`, `fine.bin.gz`, `geo.bin`, `cover.png`, `canopy.bin.gz`, `meta.json`, `card.jpg` | stay: landmark bridges, land, photos, parks, the menu |

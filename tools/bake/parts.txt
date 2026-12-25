@@ -10,6 +10,8 @@
 #     lamp X Y Z   where its light is at night, m in the part's own frame
 #     signal       its lamps show its group's state (the tag of its place)
 #     thin F       how far off it is drawn, times F
+#     face         a road sign's panel, 1 x 1 m: its places say what is written on them (kern/boards.h). Only its front and what is behind it are kept: nothing lies close
+#                  behind the front, to flicker through it
 kind steel    #44625b .62 .25 0
 kind tie      #57483b .95 0   0
 kind rail     #8d8a86 .45 .6  0
@@ -33,6 +35,13 @@ kind green    #1f9d57 .5  0   0
 kind glassdark #23272a .4 0   0
 kind sign     #12613f .5  0   0
 kind white    #f2f2ee .6  0   0
+# (road signs: they shine back at whoever lights them, so at night they are told apart from what is round them: as bright as the old street signs)
+kind sign_green #0b6a45 .5 0  .3
+kind sign_white #f2f2ee .5 0  .3
+kind sign_yellow #f5b81c .5 0 .3
+kind sign_black #151515 .5 0  .3
+kind sign_red  #b3202a .5 0   .3
+kind sign_blue #1d3f8f .5 0   .3
 kind hydrant  #30343a .5  .2  0
 kind cap      #b9bcc0 .4  .5  0
 kind wood     #7a5b3c .85 0   0
@@ -50,7 +59,9 @@ part foot_* solid
 part girder* solid
 part stringers_* solid
 part track solid floor
-part panel* solid floor
+part panel solid floor
+part panelc* solid floor
+part panel4 solid floor
 part bed solid floor
 part walk_mid solid floor
 part walk_side solid
@@ -83,6 +94,22 @@ part sign_stop breaks
 part sign_give breaks
 part sign_post breaks
 part sign_street hangs
+# road signs. A post is drawn at least as far off as what is on it
+part panel_green face hangs
+part panel_white face hangs
+part panel_yellow face hangs
+part panel_black face hangs
+part panel_red face hangs
+part panel_diamond face hangs
+part panel_interstate face hangs
+part plate_clip hangs
+part post_small breaks thin 1.5
+part post_beam breaks thin 2.4
+part gantry_post solid thin 1.4
+part gantry_foot solid
+part gantry_cap solid
+part truss_bay solid thin 1.4
+part truss_end solid
 part hydrant breaks
 part bench breaks
 part tree_young_* tree y

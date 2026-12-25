@@ -2,7 +2,7 @@
 // billboards on roofs and walls, ads painted on brick, Times Square's screens (a group per relief cell, from its buildings'
 // descriptors and the boards the relief left room for); street names, one-way arrows, stop signs and the expressways' gantries (a
 // group per 250 m cell near the camera, from the place's survey; on the new roads a group per square, from what the square says of its junctions
-// and stop signs, ways.h, and none of the survey's there). A group is one mesh made when src/gfx/layers/signs.js asks,
+// and stop signs, ways.h, and none of the survey's there; where the bake has road signs of its own, parts.h, neither one-way arrows nor gantries). A group is one mesh made when src/gfx/layers/signs.js asks,
 // in the vertices the render core draws, sent from where it lies and kept nowhere: three runs of triangles, one a material.
 #pragma once
 #include "solids.h"
@@ -170,6 +170,7 @@ struct Signs {
     for (int s = 0; s < 2; s++) { double h = w / 2 + 1; const double end = h + 8; for (; !deck && h <= end; h += .25) { bool ok = true; for (int i = 0; i < m0 && ok; i++) ok = ab(all[i].at - m - (s ? h : -h)) > 2.5 || ab(all[i].y - y) > 5; if (ok) break; } if (h > end) return 0; foot[s] = deck ? w / 2 + 1.6 : h; } return 1;
   }
   bool gantry(const i32* v) { // (false: to be made again once the lanes there are in)
+    if (squares::ownSigns(v[0] / 10.0, v[1] / 10.0)) return true;
     Run& q = R[STREET]; double x = v[0] / 10.0, z = v[1] / 10.0, a = v[2] / 1000.0, w = v[3] / 10.0, X = fcos(a), Z = fsin(a), y = 0, foot[2] = {w / 2 + 1.6, w / 2 + 1.6}; if (squares::here(x, z)) { const int k = spanned(x, z, y, w, X, Z, foot); if (k < 1) return !k; } else y = groundAt(x, z, gridAt(x, z) + 40).h;
     const double half = (foot[0] + foot[1]) / 2, mid = (foot[1] - foot[0]) / 2, mx = x - Z * mid, mz = z + X * mid, yT = y + 6.4;
     for (int s = -1; s <= 1; s += 2) box(q, mx - Z * half * s, mz + X * half * s, X, Z, 0.18, 0.18, y, yT + 0.9, face[F_STEEL]); box(q, mx, mz, -Z, X, half, 0.12, yT, yT + 0.12, face[F_STEEL]); box(q, mx, mz, -Z, X, half, 0.12, yT + 0.78, yT + 0.9, face[F_STEEL]);
@@ -228,7 +229,7 @@ struct Signs {
       double mid = p.yaw + gap / 2; if (mid >= 360) mid -= 360; if (put) { double d = ab(mid - had); if (d > 180) d = 360 - d; if (d < 120) continue; }
       bool found = false; const double m = mid * PI / 180; const V3 o = postAt(j.x, j.z, fsin(m), -fcos(m), &found); if (!found || ab(o.y - j.y) > 3) continue; had = mid; put++; // (no corner that way, or the road's up on a bridge)
       box(R[STREET], o.x, o.z, 1, 0, 0.045, 0.045, o.y, o.y + 3.75, face[F_STEEL]); double y = o.y + 3.62, w = o.y + 2.98; for (int f = 0; f < 2; f++) { const A* s = f ? &q : &p; blade(o, y, (s->yaw - 90) * PI / 180, h.am(s->k).name); y -= 0.32; }
-      for (int f = 0; f < 2; f++) { const A* s = f ? &q : &p; const ways::Arm& r = h.am(s->k); if (!r.in != !r.out) { oneway(o, w, (s->yaw - 90) * PI / 180, r.in ? -1 : 1); w -= 0.27; } } st[ST_POST]++;
+      for (int f = 0; f < 2; f++) { const A* s = f ? &q : &p; const ways::Arm& r = h.am(s->k); if (!r.in != !r.out && !squares::ownSigns(j.x, j.z)) { oneway(o, w, (s->yaw - 90) * PI / 180, r.in ? -1 : 1); w -= 0.27; } } st[ST_POST]++;
     }
   }
   Out* square(Laid& l) {
