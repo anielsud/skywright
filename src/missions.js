@@ -29,7 +29,7 @@ export class RingRace {
   }
   get N() { return this.S.view(HEAD + RINGS * RING); }
   get idx() { return this.N[0]; } get time() { return this.N[1]; } get done() { return this.N[2] !== 0; }
-  update(dt, ac, events) { if (this.done) return; const S = this.S.in(this.world); lent(ac, S.K, (d) => S.E.rrFrame(S.p, d, dt, performance.now())); this.told(events); }
+  update(dt, ac, events) { const S = this.S.in(this.world); lent(ac, S.K, (d) => S.E.rrFrame(S.p, d, dt, performance.now())); this.told(events); }
   // what the frame came to: its events, and the rings as they are to be drawn
   told(events) {
     const N = this.N, [idx, time, , , count, through, over] = N;
@@ -52,7 +52,7 @@ export class LandingChallenge {
   get side() { return this.N[9]; } get rwyX() { return this.N[10]; }
   get done() { return this.N[0] !== 0; } get score() { return this.done ? this.N[1] : null; }
   update(dt, ac, events) {
-    if (this.done) return; const S = this.S.in(this.world), hit = ac.events.find((e) => e.type === 'landing')?.vs ?? NaN; lent(ac, S.K, (d) => S.E.apFrame(S.p, d, hit)); this.told(events, ac);
+    const S = this.S.in(this.world), hit = ac.events.find((e) => e.type === 'landing')?.vs ?? NaN; lent(ac, S.K, (d) => S.E.apFrame(S.p, d, hit)); this.told(events, ac);
   }
   // (over: in the frame it ended, and only then)
   told(events, ac) {
