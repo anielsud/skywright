@@ -16,15 +16,14 @@
 //   any             ['s', id, t, ...] (state, ~15 Hz, see remote.js), {type:'event', id, kind:'break', i},
 //                   {type:'event', id, kind:'bldg', p, E, d, s} (a building hit: point, energy J, direction, speed),
 //                   {type:'respawn', id}, {type:'ping'}, {type:'bye'}
-import { encodeDesign, decodeDesign } from './design.js';
-import { RemotePlane, SnapBuffer, packState, unpackState, PLAYER_COLORS } from './remote.js';
-import { LOCATIONS, RUNWAYS, RWY } from './world.js';
-import { REALISM } from './aircraft.js';
+// This is the talking only: connections, the messages' text, sessions, names. A page file: what another player says goes on to the game through the link, stamped with its
+// arrival, and is judged there (kern/peers.h, kern/border/online.h), which also says when our own is to be sent. this.game (main.js: peersK.js) flies and draws the others.
+import { link as pageLink } from './link.js';
 
+export const PLAYER_COLORS = ['#ff5fa2', '#4fd1ff', '#7dff6a', '#ff8a3d', '#b48cff', '#ffffff'];
 const PREFIX = 'skywright-v2-';
 export const ROOMS = 4; // sessions per location
 export const MAX_PLAYERS = 6;
-const SEND_DT = 1 / 15;
 const TIMEOUT = 15000; // ms without hearing from someone before we give up on them
 const LOAD_TIMEOUT = 45000; // ...or one who just joined and is still loading
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -32,11 +31,17 @@ const cleanName = (s) => (String(s || '').replace(/\s+/g, ' ').trim().slice(0, 1
 const roomId = (loc, n) => `${PREFIX}${loc}-${n}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const unavailableIn = (e) => /(\S+)\s*$/.exec(e?.message || '')?.[1]; // "Could not connect to peer <id>"
+const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : 1e300); // (what isn't a number crosses as one that's refused: the link takes numbers only)
+const partList = (a) => (Array.isArray(a) ? a.filter((i) => Number.isInteger(i) && i >= 0 && i < 65536).slice(0, 200) : []);
 
 export class Net {
-  // ctx: { ui, hud, audio, LS, getDesign(), getCfg(), addDebris(flight, piece) }
+  // ctx: { hud, audio, LS, design() -> our share code, partsOf(code) -> how many (throws: not one), placeName(location), getCfg(), link (tests) }
   constructor(ctx) {
-    this.ctx = ctx;
+    this.ctx = ctx; this.link = ctx.link || pageLink; this.game = null; this.asked = 0;
+    // what the game has for the others
+    this.link.on('online.own', (...s) => { if (this.role) this.send(['s', this.myId, ...s]); });
+    this.link.on('online.broke', (i) => { if (this.role) { this.myBroken.push(i); this.send({ type: 'event', id: this.myId, kind: 'break', i }); } });
+    this.link.on('online.bldg', (px, py, pz, E, dx, dy, dz, s) => { if (this.role) this.send({ type: 'event', id: this.myId, kind: 'bldg', p: [px, py, pz], E, d: [dx, dy, dz], s }); });
     this.name = cleanName(ctx.LS.get('mpName', 'Pilot'));
     this.rooms = {}; // location -> [{ n, count, max, names, cfg }] from the last scan; taken-but-unreachable rooms have count -1
     this.reset();
@@ -46,11 +51,18 @@ export class Net {
     this.role = null; this.peer = null; this.conn = null; this.room = null; this.cfg = null;
     this.myId = 0; this.hostId = 0; this.mySlot = 0; this.nextId = 2; this.myBroken = []; this.hasFlown = false;
     this.players = new Map(); // id -> { id, name, design, designCode, realism, color, slot, broken, buf, remote, conn, seen }
-    this.hostSeen = 0; this.sendT = 0;
+    this.hostSeen = 0; this.tell('reset'); this.game?.roster();
   }
+  // to the game (nothing before the page has its link: there's nobody to tell of then). A long wait with none of it heard (a World being built: no frames) is crossed now
+  tell(what, ...a) {
+    if (!this.link.way) return;
+    this.asked = this.link.do(`online.${what}`, ...a); if (this.asked - this.link.P.done > 32) this.link.frame();
+  }
+  // ...and have it see to it now, not at the next frame
+  heard() { if (this.link.way) { this.link.frame(); this.game?.take(); } }
   get active() { return !!this.role; }
   get count() { return this.players.size + (this.role ? 1 : 0); }
-  realism() { return this.F?.cfg?.realism || this.ctx.getCfg().realism; }
+  realism() { return this.game?.realism() || this.ctx.getCfg().realism; }
   setName(n) { this.name = cleanName(n); this.ctx.LS.set('mpName', this.name); }
 
   // ---------- connection setup ----------
@@ -110,7 +122,7 @@ export class Net {
       pending.set(id, fin);
       conn = peer.connect(id, { serialization: 'json', reliable: true });
       conn.on('open', () => conn.send({ type: 'peek' }));
-      conn.on('data', (m) => { if (m?.type === 'info') fin({ n, count: m.count | 0, max: m.max | 0 || MAX_PLAYERS, names: (m.names || []).map(cleanName), cfg: m.cfg || {} }); });
+      conn.on('data', (m) => { if (m?.type === 'info') fin({ n, count: m.count | 0, max: m.max | 0 || MAX_PLAYERS, names: (Array.isArray(m.names) ? m.names : []).slice(0, MAX_PLAYERS).map(cleanName), cfg: m.cfg || {} }); });
       conn.on('error', () => {});
     });
   }
@@ -138,7 +150,7 @@ export class Net {
       if (!pass && taken.has(n)) continue; // first try the ones the scan says are free
       try { return await this.host(cfg, n); } catch (e) { if (e.type !== 'unavailable-id') throw e; }
     }
-    throw new Error(`All ${ROOMS} sessions at ${LOCATIONS[cfg.location]?.name || 'this location'} are in use.`);
+    throw new Error(`All ${ROOMS} sessions at ${this.ctx.placeName(cfg.location) || 'this location'} are in use.`);
   }
   async host(c, n, keep) {
     const peer = await this.openPeer(roomId(c.location, n), (e) => this.sessionError(e));
@@ -146,7 +158,7 @@ export class Net {
     this.reset();
     Object.assign(this, { role: 'host', peer, room: { loc: c.location, n }, myId: k.myId, hostId: k.myId, nextId: k.nextId, myBroken: k.myBroken, hasFlown: k.hasFlown, mySlot: 0,
       cfg: { location: c.location, time: c.time, weather: c.weather } });
-    this.myDesign = encodeDesign(this.ctx.getDesign());
+    this.myDesign = this.ctx.design();
     peer.on('connection', (conn) => this.onClientConn(conn));
     return { ...this.cfg, mpSlot: 0, rwy: 0 };
   }
@@ -159,7 +171,7 @@ export class Net {
         this.joinReject = reject;
         const conn = peer.connect(roomId(loc, n), { serialization: 'json', reliable: true });
         const timer = setTimeout(() => reject(new Error('No answer from that session.')), timeout);
-        conn.on('open', () => conn.send({ type: 'hello', name: this.name, design: encodeDesign(this.ctx.getDesign()), realism: this.realism(), id: k.myId || undefined, broken: k.myBroken }));
+        conn.on('open', () => conn.send({ type: 'hello', name: this.name, design: this.ctx.design(), realism: this.realism(), id: k.myId || undefined, broken: k.myBroken }));
         conn.on('data', (m) => {
           if (this.conn === conn) { this.onData(m, null); return; }
           if (m?.type === 'full') { clearTimeout(timer); reject(new Error(`That session is full (${MAX_PLAYERS} pilots max).`)); }
@@ -170,21 +182,14 @@ export class Net {
       });
       this.joinReject = null;
       Object.assign(this, { role: 'client', room: { loc, n }, myId: welcome.you, hostId: welcome.host || 1, mySlot: welcome.slot, cfg: welcome.cfg, hostSeen: performance.now(), myBroken: k.myBroken, hasFlown: k.hasFlown });
-      for (const p of welcome.players) this.addPlayer(p);
+      for (const p of welcome.players.slice(0, MAX_PLAYERS)) this.addPlayer(p);
       await sleep(700); // collect everyone's positions so we can pick a free runway
       return { ...welcome.cfg, location: loc, mpSlot: welcome.slot };
     } catch (e) { this.joinReject = null; peer.destroy(); if (this.peer === peer) this.reset(); throw e; }
   }
 
-  // The runway with the fewest pilots on it (on or just above the ground), for runway starts in a session.
-  freeRunway(world) {
-    const busy = RUNWAYS.map(() => 0);
-    for (const p of this.players.values()) {
-      const s = p.buf.snaps.at(-1); if (!s) continue;
-      RUNWAYS.forEach((r, i) => { if (Math.abs(s.x.x - r.x) < 70 && Math.abs(s.x.z) < RWY.len / 2 + 300 && s.x.y < world.loc.rwyH + 25) busy[i]++; });
-    }
-    return busy.indexOf(Math.min(...busy));
-  }
+  // for runway starts in a session
+  freeRunway(world) { return this.game.freeRunway(world); }
 
   // host: a new client connected
   onClientConn(conn) {
@@ -199,14 +204,13 @@ export class Net {
       if (this.count >= MAX_PLAYERS) { conn.send({ type: 'full' }); setTimeout(() => conn.close(), 500); return; }
       const used = new Set([0, ...[...this.players.values()].map((p) => p.slot)]);
       let slot = 1; while (used.has(slot)) slot++;
-      let design;
-      try { design = decodeDesign(m.design); } catch { conn.close(); return; }
-      if (!design.parts.length) { conn.close(); return; }
+      let parts;
+      try { parts = this.ctx.partsOf(m.design); } catch { conn.close(); return; }
+      if (!parts) { conn.close(); return; }
       // after a host hand-off, pilots ask to keep their old id (and so their colour)
-      const id = Number.isInteger(m.id) && m.id > 0 && m.id !== this.myId && !this.players.has(m.id) ? m.id : this.nextId;
+      const id = Number.isInteger(m.id) && m.id > 0 && m.id < 1e9 && m.id !== this.myId && !this.players.has(m.id) ? m.id : this.nextId;
       this.nextId = Math.max(this.nextId, id + 1);
-      const broken = Array.isArray(m.broken) ? m.broken.filter(Number.isInteger).slice(0, 200) : [];
-      pl = this.addPlayer({ id, name: m.name, design: m.design, realism: REALISM[m.realism] ? m.realism : 'pilot', slot, broken });
+      pl = this.addPlayer({ id, name: m.name, design: m.design, realism: typeof m.realism === 'string' ? m.realism : 'pilot', slot, broken: partList(m.broken) });
       pl.conn = conn; pl.seen = performance.now();
       conn.send({ type: 'welcome', you: pl.id, host: this.myId, slot, cfg: this.cfg, players: [this.myInfo(), ...[...this.players.values()].filter((p) => p !== pl).map((p) => this.info(p))] });
       this.broadcast({ type: 'join', player: this.info(pl) }, pl.id);
@@ -219,45 +223,38 @@ export class Net {
   myInfo() { return { id: this.myId, name: this.name, design: this.myDesign, realism: this.realism(), slot: 0, broken: this.myBroken }; }
 
   addPlayer(p) {
+    if (!p || !Number.isSafeInteger(p.id) || p.id < 1) return null;
     if (this.players.has(p.id)) this.removePlayer(p.id, null);
-    let design; try { design = decodeDesign(p.design); } catch { design = { name: '?', parts: [] }; }
-    const pl = { id: p.id, name: cleanName(p.name), design, designCode: p.design, realism: p.realism, slot: p.slot, color: PLAYER_COLORS[(p.id - 1) % PLAYER_COLORS.length],
-      broken: [...(p.broken || [])], buf: new SnapBuffer(), remote: null, conn: null, seen: performance.now() };
+    // remote: their vehicle here (game's: peersK.js). heard: a position has come from them
+    const pl = { id: p.id, name: cleanName(p.name), designCode: p.design, realism: p.realism, slot: p.slot, color: PLAYER_COLORS[(p.id - 1) % PLAYER_COLORS.length],
+      broken: partList(p.broken), heard: false, remote: null, conn: null, seen: performance.now() };
     this.players.set(pl.id, pl);
-    if (this.F) { this.spawnRemote(pl); this.ctx.hud.toast(`${pl.name} joined`, 'good'); this.ctx.audio.play('click'); }
+    this.tell('join', pl.id, ...pl.broken); // (with what of theirs had broken before we knew them: no show of it)
+    if (this.F) { this.game.roster(); this.ctx.hud.toast(`${pl.name} joined`, 'good'); this.ctx.audio.play('click'); }
+    this.heard();
     this.renderPanel();
     return pl;
   }
   removePlayer(id, why) {
     const pl = this.players.get(id); if (!pl) return;
-    pl.remote?.dispose(); pl.remote = null;
     this.players.delete(id);
+    this.tell('left', id); this.game?.roster();
     if (why && this.F) this.ctx.hud.toast(`${pl.name} ${why === 'timeout' ? 'lost connection' : 'left'}`);
     this.renderPanel();
   }
-  spawnRemote(pl) {
-    if (!pl.design.parts.length) return;
-    try { pl.remote = new RemotePlane(pl, this.F.scene, this.labels, this.F.effects); } catch (e) { console.warn('remote plane failed', e); return; }
-    // someone else broke the sound barrier: the boom reaches us at the speed of sound
-    pl.remote.sonic.onBoom = (pos) => {
-      const d = this.lastCam ? this.lastCam.distanceTo(pos) : 0;
-      if (d > 12000) return;
-      setTimeout(() => { if (this.F) this.ctx.audio.play('sonicboom', Math.max(0.3, 1.5 - d / 6000), pos); }, Math.min(20, d / 340) * 1000);
-      this.ctx.hud.toast(`${pl.name} broke the sound barrier!`, 'good');
-    };
-  }
 
-  building(m) { if (this.role && this.F) this.send({ type: 'event', id: this.myId, kind: 'bldg', p: m.p, E: m.E, d: m.d, s: m.s }); }
+  building(m) { if (this.role && this.F) this.game.building(m); } // (comes back as online.bldg)
   send(m) { if (this.role === 'client') { if (this.conn?.open) this.conn.send(m); } else if (this.role === 'host') this.broadcast(m); }
   broadcast(m, exceptId) { for (const p of this.players.values()) if (p.id !== exceptId && p.conn?.open) p.conn.send(m); }
 
-  // a message from someone. On the host, `from` is the sender's player record (never trust ids it claims).
+  // a message from someone. On the host, `from` is the sender's player record (never trust ids it claims). What it says of them goes to the game as it came.
   onData(m, from) {
     if (this.role === 'client') this.hostSeen = performance.now();
     if (Array.isArray(m)) {
       if (m[0] !== 's' || m.length < 19) return;
       if (from) m[1] = from.id;
-      this.players.get(m[1])?.buf.push(unpackState(m));
+      const pl = this.players.get(m[1]);
+      if (pl) { pl.heard = true; this.tell('state', performance.now(), pl.id, ...m.slice(2, 19).map(num)); } // (when it came first: the game's blending goes by it)
       if (from) this.broadcast(m, from.id);
       return;
     }
@@ -265,41 +262,25 @@ export class Net {
     const id = from ? from.id : m.id, pl = this.players.get(id);
     switch (m.type) {
       case 'event':
-        if (m.kind === 'bldg') this.F?.world.destruct?.remote(m); // a building someone flew into (destruction.js)
+        if (m.kind === 'bldg') this.tell('bldg', ...[0, 1, 2].map((k) => num(m.p?.[k])), num(m.E), ...[0, 1, 2].map((k) => num(m.d?.[k]))); // (a building someone flew into)
         if (pl && m.kind === 'break' && Number.isInteger(m.i)) {
-          if (!pl.broken.includes(m.i)) pl.broken.push(m.i);
-          if (pl.remote) { pl.remote.ac.breakPart(m.i, 'impact'); this.remoteEvents(pl); }
+          if (!pl.broken.includes(m.i) && pl.broken.length < 200) pl.broken.push(m.i);
+          this.tell('broke', pl.id, m.i);
         }
+        this.heard();
         if (from) this.broadcast({ ...m, id }, id);
         break;
       case 'respawn':
-        if (pl) { pl.broken = []; pl.buf.clear(); if (pl.remote) { pl.remote.dispose(); this.spawnRemote(pl); } }
+        if (pl) { pl.broken = []; pl.heard = false; this.tell('respawn', pl.id); this.heard(); }
         if (from) this.broadcast({ type: 'respawn', id }, id);
         break;
-      case 'join': if (!from && m.player) this.addPlayer(m.player); break;
+      case 'join': if (!from && m.player && this.players.size < MAX_PLAYERS) this.addPlayer(m.player); break;
       case 'left': if (!from) this.removePlayer(m.id, 'left'); break;
       case 'bye':
         if (from) { this.removePlayer(from.id, 'left'); this.broadcast({ type: 'left', id: from.id }); from.conn?.close(); }
         else this.hostLost();
         break;
     }
-  }
-
-  // debris, sparks and sounds for a remote plane's broken parts, like main.js handleEvents does for ours
-  remoteEvents(pl) {
-    const f = this.F, ac = pl.remote.ac, { effects } = f, { audio, hud } = this.ctx;
-    for (const e of ac.events) {
-      if (e.type === 'debris') {
-        this.ctx.addDebris(f, e.debris);
-        audio.play('crack', 1, e.pos);
-        effects.sparks(e.pos, ac.v, 25);
-        effects.puff(e.pos, { x: 0, y: 1, z: 0 }, { color: [0.3, 0.3, 0.3], s0: 2, s1: 10, life: 3 });
-      } else if (e.type === 'wreck') {
-        effects.explosion(e.pos, Math.min(2, 0.6 + e.speed / 50)); audio.play('explosion', 1, e.pos);
-        hud.toast(`${pl.name} crashed!`, 'bad');
-      } else if (e.type === 'msg') hud.toast(`${pl.name}: ${e.text}`);
-    }
-    ac.events.length = 0;
   }
 
   // The host left or vanished. Keep the session going: everyone races to take over its id. The lowest player id
@@ -310,7 +291,6 @@ export class Net {
     const others = [...this.players.keys()].filter((id) => id !== this.hostId);
     const rank = others.filter((id) => id < this.myId).length;
     keep.nextId = Math.max(this.myId, ...others) + 1;
-    for (const p of this.players.values()) p.remote?.dispose();
     const peer = this.peer;
     this.reset(); // before destroy(): it fires 'close' synchronously, which would land back here
     try { peer?.destroy(); } catch { /* ignore */ }
@@ -342,7 +322,6 @@ export class Net {
     try { this.send({ type: 'bye' }); } catch { /* ignore */ }
     const peer = this.peer;
     setTimeout(() => { try { peer?.destroy(); } catch { /* ignore */ } }, 300); // let the bye go out
-    for (const p of this.players.values()) p.remote?.dispose();
     this.reset();
   }
 
@@ -355,53 +334,32 @@ export class Net {
     this.send({ type: 'ping' });
     if (this.role === 'host') {
       // a pilot who hasn't sent a position yet is probably still building their world: give them longer
-      for (const p of [...this.players.values()]) if (now - p.seen > (p.buf.snaps.length ? TIMEOUT : LOAD_TIMEOUT)) { p.conn?.close(); this.removePlayer(p.id, 'timeout'); this.broadcast({ type: 'left', id: p.id }); }
+      for (const p of [...this.players.values()]) if (now - p.seen > (p.heard ? TIMEOUT : LOAD_TIMEOUT)) { p.conn?.close(); this.removePlayer(p.id, 'timeout'); this.broadcast({ type: 'left', id: p.id }); }
     } else if (now - this.hostSeen > TIMEOUT) this.hostLost();
   }
 
-  // ---------- flight hooks (called from main.js) ----------
+  // ---------- flight hooks (called from main.js; F is the game's, passed on to it) ----------
   attach(F) {
     if (!this.role) return;
     this.F = F;
     const fui = document.getElementById('flight-ui');
-    this.labels = document.createElement('div'); this.labels.id = 'mp-labels'; fui.appendChild(this.labels);
     this.panel = document.createElement('div'); this.panel.className = 'mp-panel';
     (document.querySelector('#hud .hud-tr') || fui).appendChild(this.panel);
-    for (const p of this.players.values()) this.spawnRemote(p);
-    // tell everyone when one of our parts breaks off
-    const ac = F.ac; ac.onBreak = (i) => { if (this.role && this.F?.ac === ac) { this.myBroken.push(i); this.send({ type: 'event', id: this.myId, kind: 'break', i }); } };
+    this.game.attach(F);
     if (this.hasFlown) { this.myBroken = []; this.send({ type: 'respawn', id: this.myId }); }
     this.hasFlown = true;
     this.renderPanel();
-    const where = `${LOCATIONS[this.room.loc]?.name || ''} · Session ${this.room.n}`;
+    const where = `${this.ctx.placeName(this.room.loc) || ''} · Session ${this.room.n}`;
     if (this.count > 1) this.ctx.hud.toast(`Flying with ${this.count - 1} other pilot${this.count === 2 ? '' : 's'} · ${where}`, 'good');
     else this.ctx.hud.toast(`Online: ${where}. Anyone who flies here joins you.`, 'good');
   }
   detach() {
-    for (const p of this.players.values()) { p.remote?.dispose(); p.remote = null; }
-    this.labels?.remove(); this.panel?.remove();
-    this.labels = this.panel = this.F = null;
+    this.game?.detach();
+    this.panel?.remove();
+    this.panel = this.F = null;
   }
-  update(dt, f, camera, units) {
-    if (!this.F || f !== this.F) return;
-    if (this.role) {
-      this.sendT += dt;
-      if (this.sendT >= SEND_DT) { this.sendT %= SEND_DT; if (!f.ac.dead) this.send(packState(this.myId, f.ac)); }
-    }
-    this.lastCam = camera.position.clone();
-    for (const p of this.players.values()) {
-      const r = p.remote; if (!r) continue;
-      r.update(dt, f.env); r.effects(f.effects); r.updateLabel(camera, units);
-      r.sonic.update(dt, { world: f.world });
-    }
-  }
-  // remote planes for the minimap
-  markers() {
-    if (!this.F) return null;
-    const out = [];
-    for (const p of this.players.values()) { const ac = p.remote?.ac; if (ac && ac.root.visible && !ac.dead) { const fw = ac.forward; out.push({ x: ac.x.x, z: ac.x.z, hdg: Math.atan2(fw.x, -fw.z), color: p.color }); } }
-    return out;
-  }
+  update(dt, f, camera, units) { if (this.F && f === this.F) this.game.update(dt, f, camera, units); }
+  markers() { return this.F ? this.game.markers() : null; } // (remote planes for the minimap)
   renderPanel() {
     if (!this.panel) return;
     if (!this.role) { this.panel.style.display = this.migrating ? '' : 'none'; if (this.migrating) this.panel.innerHTML = '<div class="mp-code">Reconnecting…</div>'; return; }
@@ -412,6 +370,6 @@ export class Net {
   }
   pauseHTML() {
     if (!this.role) return '';
-    return `<div class="mp-pause">Online · ${esc(LOCATIONS[this.room.loc]?.name || '')} · <b>Session ${this.room.n}</b> · ${this.count} pilot${this.count === 1 ? '' : 's'}</div>`;
+    return `<div class="mp-pause">Online · ${esc(this.ctx.placeName(this.room.loc) || '')} · <b>Session ${this.room.n}</b> · ${this.count} pilot${this.count === 1 ? '' : 's'}</div>`;
   }
 }
