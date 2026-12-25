@@ -45,6 +45,8 @@ vertex {
 #include "include/light_lambert.glsl"
 #if LEAN_ENV
 #include "include/lean_env.glsl"
+#else
+#include "include/lean_fill.glsl"
 #endif
 
     float fNb(float L) { return max(1.0, floor(L / 3.0 + 0.5)); }
@@ -84,7 +86,7 @@ vertex {
 #if LEAN_ENV
         vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(n), G_LOOK.x);
 #else
-        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, leanFillLow(n)) * RECIPROCAL_PI;
 #endif
         E *= 0.92 + 0.16 * fract(sin(dot(vec2(fi.z, 3.7), vec2(12.9898, 78.233))) * 43758.5453);
         material.vFogA = vec4(fogT, fogI.r);

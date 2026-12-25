@@ -67,10 +67,14 @@ struct Relief {
       for (int k = 0; k < n; k++) { if (!street[k]) continue; Pt a = P[(k + 1) % n], c = P[k]; const double Lw = h2(c.x - a.x, c.z - a.z), nb = flo(Lw / (br[0] * big)); if (nb < 2) continue; const Fr F = frameOf(a, c); for (int j = 0; j <= nb; j++) { const double tt = (Lw * (j + 0.5)) / (nb + 1); wallBox(F, tt - br[1] / 2 * big, tt + br[1] / 2 * big, fo, br[2] * big, yb - br[3] * big, yb, C_TRIM, false); RS[R_rBracket]++; } } }
     M->rel(0);
   }
-  NI void stoop(const Fr& F, double Lw, double tc, double yF, double h) {
-    const double Wd = 1.9, rise = 1.7, N = 7, tr = 0.32, land = 1.2, D = land + (N - 1) * tr, cw = 0.3, rail = 0.9; if (tc - Wd / 2 - cw < 0.2 || tc + Wd / 2 + cw > Lw - 0.2) return; const double t0 = tc - Wd / 2, t1 = tc + Wd / 2; const int sc = pick(P_rStoop, h); M->color(sc);
-    for (int i = 0; i < 7; i++) { const double oo = i == 0 ? land : land + i * tr, o1 = land + (i + 1) * tr, y = yF + rise * (1 - i / N), yb = yF + rise * (1 - (i + 1) / N), oi = i == 0 ? 0 : oo; if (i < 6) q4(F.at(t0, o1, yb), F.at(t1, o1, yb), F.at(t1, o1, y - rise / N), F.at(t0, o1, y - rise / N), C_LIME); q4(F.at(t0, oi, y), F.at(t0, o1, y), F.at(t1, o1, y), F.at(t1, oi, y), C_LIME); }
-    const double yb = yF + rise / N, yL = yF - (b[D_yFloor] - b[D_yg]); /* (where the ground falls away under the door: down to it) */ q4(F.at(t0, D, yL), F.at(t1, D, yL), F.at(t1, D, yb), F.at(t0, D, yb), C_LIME);
+  // (where the ground falls away under the floor (D_yg, up to STOOP_DOWN) the flight goes on down to it, a few steps more. Further than that it
+  // would stand on the walk as a dark block of its own height, its lowest step out of reach: such a front has none, its painted door is there)
+  static constexpr double STOOP_DOWN = 0.75;
+  NI void stoop(const Fr& F, double Lw, double tc, double yFloor, double h) {
+    const double down = b[D_yFloor] - b[D_yg]; if (down > STOOP_DOWN + 1e-6) return;
+    const double Wd = 1.9, yF = yFloor - down, rise = 1.7 + down, N = 7 + cei(down / (1.7 / 7) - 0.05), tr = 0.32, land = 1.2, D = land + (N - 1) * tr, cw = 0.3, rail = 0.9; if (tc - Wd / 2 - cw < 0.2 || tc + Wd / 2 + cw > Lw - 0.2) return; const double t0 = tc - Wd / 2, t1 = tc + Wd / 2; const int sc = pick(P_rStoop, h); M->color(sc);
+    for (int i = 0; i < N; i++) { const double oo = i == 0 ? land : land + i * tr, o1 = land + (i + 1) * tr, y = yF + rise * (1 - i / N), yb = yF + rise * (1 - (i + 1) / N), oi = i == 0 ? 0 : oo; if (i < N - 1) q4(F.at(t0, o1, yb), F.at(t1, o1, yb), F.at(t1, o1, y - rise / N), F.at(t0, o1, y - rise / N), C_LIME); q4(F.at(t0, oi, y), F.at(t0, o1, y), F.at(t1, o1, y), F.at(t1, oi, y), C_LIME); }
+    const double yb = yF + rise / N, yL = yF; q4(F.at(t0, D, yL), F.at(t1, D, yL), F.at(t1, D, yb), F.at(t0, D, yb), C_LIME);
     for (int e = 0; e < 2; e++) { const double a = e ? t1 : t0 - cw, c = e ? t1 + cw : t0, oe = D + 0.15; auto yt = [&](double q) { return yF + (q <= land ? rise : rise * (1 - (q - land) / (D - land + tr))) + rail; }; const double yl = yt(land), y0 = yt(0);
       auto side = [&](double t, bool f) { P3 q[5] = {F.at(t, 0, yL), F.at(t, oe, yL), F.at(t, oe, yF + 0.95), F.at(t, land, yl), F.at(t, 0, y0)}; if (!f) { P3 w = q[0]; q[0] = q[4]; q[4] = w; w = q[1]; q[1] = q[3]; q[3] = w; } M->poly(q, 5, C_LIME); }; side(a, true); side(c, false);
       q4(F.at(a, 0, y0), F.at(a, land, yl), F.at(c, land, yl), F.at(c, 0, y0), C_LIME); q4(F.at(a, land, yl), F.at(a, oe, yF + 0.95), F.at(c, oe, yF + 0.95), F.at(c, land, yl), C_LIME); q4(F.at(a, oe, yL), F.at(c, oe, yL), F.at(c, oe, yF + 0.95), F.at(a, oe, yF + 0.95), C_LIME); }
