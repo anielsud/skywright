@@ -81,7 +81,8 @@ function mapCase(W, ok) {
 
 async function streamCase(W, ok) {
   const D = W.real, F = D.far, B = 5000, make = () => new GeoStream(D.meta, [F.x0 + B, F.z0 + B, F.x0 + F.size - B, F.z0 + F.size - B], D.edgeMeans(), carveFlatSea, D.meta.water ?? D.loc.water), S = make(), R = wasFor(D), rnd = mulberry32(9), askS = [], askR = [], toldS = [], toldR = [], c = { setRGB(r, g, b) { this.v = [r, g, b]; return this; } };
-  S.radius = R.radius = () => 150000; S.request = (k) => askS.push(k); R.request = (q) => { R.pending.set(q.k, q); askR.push(q.k); }; S.onInvalidate = (...b) => toldS.push(b); R.onInvalidate = (...b) => toldR.push(b); let tints = 0; for (const G of [S, R]) { let n = 0; G.matchTint = () => { tints++; if (++n < 3) return; G.tint = [0.8, 1.2, 1.1]; G.tintDone = true; G.invalidateAll(); }; }
+  S.radius = R.radius = () => 150000; S.request = (k) => askS.push(k); R.request = (q) => { R.pending.set(q.k, q); askR.push(q.k); }; S.onInvalidate = (...b) => toldS.push(b); R.onInvalidate = (...b) => toldR.push(b); let tints = 0, early = 0; for (const G of [S, R]) { let n = 0; G.matchTint = () => { tints++; if (++n < 3) return; G.tint = [0.8, 1.2, 1.1]; G.tintDone = true; G.invalidateAll(); }; }
+  { const ask = R.matchTint; R.matchTint = () => { if ([...R.pending.values(), ...R.queue].some((q) => q.kind === 'i' && q.Z === 6 && !R.tiles.has(q.k))) early++; else ask(); }; } /* (deliberately not as it was: the old one matched on whichever photos were in first) */
   const H = Float32Array.from({ length: 65536 }, (_, k) => 300 + 200 * Math.sin(k / 777)), C = Uint8Array.from({ length: 196608 }, (_, k) => (k * 13 + (k >> 8)) & 255); let bad = '', val = '', most = 0, gone = 0, refused = 0, came = 0, seen = new Set();
   stepping(() => { let x = F.x0 + F.size - 60000, z = F.z0 + F.size / 2, a = 0.2; // (the way out, a turn, a long way on, a jump)
     for (let k = 0; k < 1500 && !bad; k++) {

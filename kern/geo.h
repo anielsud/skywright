@@ -109,13 +109,15 @@ struct Geo {
     if (now - planned > PLAN) { planned = now; plan(x, z, now, reach); } ask();
     for (out.nTell = 0; out.nTell < TELL && told < rects.n; told++) { const double* b = rects.p[told].b; double* o = out.tell[out.nTell++]; o[0] = b[0] - MARGIN; o[1] = b[1] - MARGIN; o[2] = b[2] + MARGIN; o[3] = b[3] + MARGIN; } if (told == rects.n) rects.n = told = 0; // (a few a frame)
   }
+  // whether a photo of the coarsest level is still to come: the tint is matched on those, all of them (on whichever were in first, the far ground's colour went by the order they came in)
+  bool coarseDue() { auto is = [](i32 k) { return (k & 1) && k >> 25 == 6; }; for (int q = 0; q < nFly; q++) if (is(flying[q])) return true; for (int q = head; q < queue.n; q++) if (is(queue.p[q]) && !t.get(queue.p[q])) return true; return false; }
   void landed(i32 k) { for (int q = 0; q < nFly; q++) if (flying[q] == k) { flying[q] = flying[--nFly]; return; } }
   // it couldn't be had: again in 10 s, 20 s ... 2 min
   void refused(i32 k, double now) { landed(k); Refused* r = no.get(k); if (!r) { if (no.n > REFUSED) no.cutOldest(); r = no.add(k); } r->n++; r->at = now + (r->n > 5 ? 120000 : lo(120000, 5000 * (double)(1 << r->n))); }
   // it has come, d its own from now on; whether it's a photo and the tint isn't matched yet
   bool arrived(i32 k, void* d) {
     landed(k); GeoTile* q = t.get(k); if (!q) { if (t.n >= t.SLOTS / 2) { hfree(d); return false; } q = t.add(k); } hfree(q->d); q->d = d; q->used = clock; forget(); no.cut(k);
-    const Missed* m = miss.get(k); if (m) { Box b; memcpy(b.b, m->b, 32); miss.cut(k); rects.push(b); } return (k & 1) && !tinted;
+    const Missed* m = miss.get(k); if (m) { Box b; memcpy(b.b, m->b, 32); miss.cut(k); rects.push(b); } return (k & 1) && !tinted && !coarseDue();
   }
   void drop(i32 k) { GeoTile* q = t.get(k); if (!q) return; hfree(q->d); t.cut(k); forget(); }
   // over KEEP, those not wanted go, the longest unread first, some way below it
