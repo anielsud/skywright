@@ -63,7 +63,7 @@ function seen({ t, P, said }) {
 const NUM = /-?\d+(\.\d+)?(e-?\d+)?/g;
 function apart(a, b, at, W) {
   if (typeof a === 'number' && typeof b === 'number') { const scale = Math.max(1, Math.abs(a), /forces/.test(at) ? W : 0); return Math.abs(a - b) <= 1e-9 * scale || Object.is(a, b) ? '' : `${at}: ${b}, not ${a}`; }
-  if (typeof a === 'string' && typeof b === 'string') { if (a === b) return ''; const x = a.match(NUM), y = b.match(NUM); if (x && y && x.length === y.length && a.replace(NUM, '#') === b.replace(NUM, '#') && x.every((v, i) => Math.abs(v - y[i]) <= 1e-7 * Math.max(1, Math.abs(v)))) return ''; return `${at}: "${b}", not "${a}"`; }
+  if (typeof a === 'string' && typeof b === 'string') { const zero = (s) => s.replace(/[+-]0\.0°/g, '0.0°'); if (zero(a) === zero(b)) return ''; /* (a symmetric vehicle's sideslip of 1e-19, either side of nothing) */ const x = a.match(NUM), y = b.match(NUM); if (x && y && x.length === y.length && a.replace(NUM, '#') === b.replace(NUM, '#') && x.every((v, i) => Math.abs(v - y[i]) <= 1e-7 * Math.max(1, Math.abs(v)))) return ''; return `${at}: "${b}", not "${a}"`; }
   if (a && b && typeof a === 'object' && typeof b === 'object') { const ka = Object.keys(a), kb = Object.keys(b); if (ka.length !== kb.length) return `${at}: ${kb.length} of them, not ${ka.length} (${JSON.stringify(b).slice(0, 200)} / ${JSON.stringify(a).slice(0, 200)})`; for (const k of ka) { const d = apart(a[k], b[k], `${at}.${k}`, W); if (d) return d; } return ''; }
   return a === b ? '' : `${at}: ${b}, not ${a}`;
 }
