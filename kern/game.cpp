@@ -67,6 +67,7 @@ namespace thinning {
 #include "round.h"
 #include "picture.h"
 #include "hangar.h"
+#include "border.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
