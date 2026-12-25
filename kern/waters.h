@@ -50,18 +50,13 @@ struct Sea : Aloft {
     const u32 m = mesh(nv, V, k, B, k, I, ni, around(P, nv, 0, 0.5), w), d = draw(m, wear(kind)); has_.push({++ids, m, d, group}); seen = -1; return ids;
   }
   void let(u32 id) { for (int i = 0; i < has_.n; i++) if (has_.p[i].id == id) { drop(DRAW, has_.p[i].d); drop(MESH, has_.p[i].mesh); has_.cut(i); return; } }
-  // the water of the new ground's squares that are drawn (squares.h P_SEA): a piece a square. Its bed isn't known: deep enough all over for no surf, and
-  // deeper towards an edge or a corner with no square past it, where the open sea goes on: no edge between the two seen from the air
-  static bool rim(int k, int x, int z) {
-    const squares::Map& Q = MAP; const int a = k % Q.na, c = k / Q.na, i = x <= 0 ? -1 : x >= squares::SIDE_CM ? 1 : 0, j = z <= 0 ? -1 : z >= squares::SIDE_CM ? 1 : 0;
-    auto none = [&](int p, int q) { return p < 0 || q < 0 || p >= Q.na || q >= Q.nc || !Q.s[q * Q.na + p].is; }; return (i && none(a + i, c)) || (j && none(a, c + j)) || (i && j && none(a + i, c + j));
-  }
+  // the water of the new ground's squares that are drawn (squares.h P_SEA): a piece a square. Its bed isn't known: as deep as the open sea's (water_low.mat), but 5 m at the least, enough for no surf
   void squares_() {
     namespace Q_ = squares; const Q_::Map& Q = MAP; const int m = Q.na * Q.nc; if (of != Q.s || nwet != m) { for (int k = 0; k < nwet; k++) let(wets[k].id); hfree(wets); wets = (Wet*)halloc(m * sizeof(Wet) + 8); memset((void*)wets, 0, m * sizeof(Wet)); of = Q.s; nwet = m; }
     for (int k = 0; k < m; k++) {
       const Q_::Slot& s = Q.s[k]; const Q_::Head* h = s.shown == 2 ? s.n : s.shown == 1 ? s.f : 0; const u32 uid = h && h->part[Q_::P_SEA] < h->part[Q_::P_SEA + 1] ? h->uid : 0; if (wets[k].uid == uid) continue; if (wets[k].id) let(wets[k].id); wets[k] = {uid, 0}; if (!uid) continue;
       const int t0 = h->part[Q_::P_SEA] * 3, ni = h->part[Q_::P_SEA + 1] * 3 - t0; const u8* b = (const u8*)h; const Q_::V* v = (const Q_::V*)(b + h->pos); u32 *to = anew<u32>(h->nv), *I = anew<u32>(ni); memset(to, 0xff, h->nv * 4); float *P = anew<float>(ni * 3), *D = anew<float>(ni); int nv = 0;
-      for (int q = 0; q < ni; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[i] == ~0u) { to[i] = nv; float* p = P + nv * 3; p[0] = (float)(h->a * Q_::SIDE_M + v[i].x * .01); p[1] = (float)((v[i].y + h->y0) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[i].z * .01); D[nv++] = rim(k, v[i].x, v[i].z) ? 12 : 5; } I[q] = to[i]; }
+      for (int q = 0; q < ni; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[i] == ~0u) { to[i] = nv; float* p = P + nv * 3; p[0] = (float)(h->a * Q_::SIDE_M + v[i].x * .01); p[1] = (float)((v[i].y + h->y0) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[i].z * .01); D[nv++] = 1005; } I[q] = to[i]; }
       wets[k].id = piece(DEEP, G_SQUARES, P, D, nv, I, ni);
     }
   }

@@ -116,6 +116,12 @@ fragment {
         bool core = cf.x >= 0.0 && cf.y >= 0.0 && cf.x <= fineGrid.w && cf.y <= fineGrid.w;
 #if WATER_VDEPTH
         th = -variable_vW.w;
+        if (th < -1000.0) { /* (the water of the new ground's squares: 1000 and its least depth. As deep as the open sea beside it is held to be, so no edge shows between the two) */
+            float least = th + 1000.0; vec4 outerQ = materialParams.outer; bool wetQ = true; th = -80.0;
+            if (core) th = fineH(vW.xz, wetQ);
+            else if (outerQ.z > 1.0) { vec2 ouv = (vW.xz - outerQ.xy) / outerQ.z; if (ouv.x >= 0.0 && ouv.y >= 0.0 && ouv.x <= 1.0 && ouv.y <= 1.0) th = texture(materialParams_outerTex, ouv).r; }
+            th = min(th, least);
+        }
 #else
         if (core) th = fineH(vW.xz, wet);
 #endif

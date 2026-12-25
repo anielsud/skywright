@@ -211,7 +211,7 @@ function recolorFor(shirt, pants, skin, hair) {
 function toneOf(A) { const n = new Map(); let best = null, bn = 0; for (let i = 0; i < A.length; i += 3) { const k = `${A[i].toFixed(2)},${A[i + 1].toFixed(2)},${A[i + 2].toFixed(2)}`, c = (n.get(k) || 0) + 1; n.set(k, c); if (c > bn) { bn = c; best = [Math.max(1e-3, A[i]), Math.max(1e-3, A[i + 1]), Math.max(1e-3, A[i + 2])]; } } return best || [1, 1, 1]; }
 
 export class Crowd {
-  constructor(world) {
+  constructor(world, busy = null) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests')
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
     this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
@@ -219,7 +219,7 @@ export class Crowd {
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
-    this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
+    this.hot = [...(busy ? [busy] : []), ...HOT.map(ll)]; this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.U = { uCrT: { value: 0 }, uCrCam: { value: new THREE.Vector3() }, uCrReach: { value: this.L.reach } };
     this.mat = crowdMaterial(this.U, PEOPLE.levels[0]); this.matFar = crowdMaterial(this.U, PEOPLE.levels[1]); // (one program: the levels differ only in their pose texture)
     this.group = new THREE.Group(); this.group.name = 'crowd'; this.group.matrixAutoUpdate = false;

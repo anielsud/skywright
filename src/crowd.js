@@ -92,7 +92,7 @@ let marked = null; // (held for the session: whoever goes down is made of the sa
 function warmFallers() { marked ||= Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }); }
 
 export class Crowd {
-  constructor(world) {
+  constructor(world, busy = null) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests')
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
     this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
@@ -100,7 +100,7 @@ export class Crowd {
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
-    this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
+    this.hot = [...(busy ? [busy] : []), ...HOT.map(ll)]; this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE; this.frames = { ...PEOPLE.meta.frames, stride: PEOPLE.meta.stride }; // (near and far)

@@ -77,7 +77,7 @@ export async function runCase(c, { presets }) {
 }
 // a tall building with nothing before it for `far` metres: [its wall box, where to start, how high up it to aim]
 function tower(w, far, low) {
-  const p = new THREE.Vector3(), L = w.wallBoxes(0, 0, 900, []).filter((b) => b.y1 - b.y0 > 25 && b.e?.dk).sort((a, b) => a.x ** 2 + a.z ** 2 - b.x ** 2 - b.z ** 2 || a.x - b.x);
+  const p = new THREE.Vector3(), L = w.wallBoxes(0, 0, 900, []).filter((b) => b.y1 - b.y0 > 25 && Math.min(b.hl, b.hw) > 5 && b.e?.dk).sort((a, b) => a.x ** 2 + a.z ** 2 - b.x ** 2 - b.z ** 2 || a.x - b.x);
   for (const B of L) { const g = w.groundAt(B.x, B.z).h, up = low ? 1.5 : (B.y1 - g) * 0.5, on = (d) => w.treeHit(p.set(B.x + B.ux * d, g + up, B.z + B.uz * d), false); let first = null; for (let d = B.hl + far + 10; d > 0; d -= 1) if (on(d)) { first = d; break; } if (first !== null && first < B.hl + 2) return [B, B.x + B.ux * (B.hl + far), B.z + B.uz * (B.hl + far), up]; } throw new Error('no tower stands clear');
 }
 // a wood that stands the same for both (the game's own grows round the camera): a tree every 16 m, as Flora.hit gives them: [x, foot, z, height, radius]
