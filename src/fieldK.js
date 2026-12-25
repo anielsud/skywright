@@ -4,10 +4,15 @@
 // straight into it (geostream.js: the same instance). Without WebAssembly each function runs its JavaScript,
 // which gives the same bits (tools/test/field.js).
 import { WASM } from '../vendor/kern/field.js';
-import { KMOD, instance, putIn } from './kernMod.js';
+import { KMOD, instance, always, putIn } from './kernMod.js';
+import { STEP } from './stepClock.js';
 import { LEVEL_PARTS, LEVEL_BOX, INFIELD } from './airportGround.js';
 
 const BAND = 5000, LIFT = 100; // (realworld.js's: its text is the network bake's key, so they aren't exported from it)
+// what the module asks of the page: the time, for a frame's share of work (kern/geo.h Budget)
+export const CLOCK = { env: { clock: () => performance.now() } };
+// that share, as the module takes it: ms, or under the test stepper (stepClock.js) units of work
+export const share = (ms, units) => (STEP.on ? [0, units] : [ms, 0]);
 const PLACES = new WeakMap(); // RealData -> its Field (null: no compiled code here)
 class Field {
   constructor(D, E) {
@@ -39,7 +44,7 @@ class Field {
 }
 export function fieldOf(D) {
   if (!D?.hi?.H) return null; let F = PLACES.get(D); if (F !== undefined) return F;
-  const E = !D.stream ? instance('field', WASM) : KMOD.on ? D.stream.E : null; F = E ? new Field(D, E) : null; PLACES.set(D, F); return F;
+  const E = !D.stream ? instance('field', WASM, CLOCK) : KMOD.on ? D.stream.E : null; F = E ? new Field(D, E) : null; PLACES.set(D, F); return F;
 }
 // the ground anywhere a point at a time, for a World's own module to call (kern/outer.h Here): { E, p }, or null: no compiled code here
 const HERE = new WeakMap(); // (a World's: { E, p, t: its levelled places' table })
@@ -66,10 +71,9 @@ export function rawHeights(w, P) {
 // layout/rules.js latticeHeights: the hi grid's points of a chunk's lattice, then the measured ground's residuals between them
 export function latticeK(w, grid, lat, js) {
   const F = fieldOf(w.real); if (!F) return js(w, grid, lat);
-  const f = grid.f || 0, nf = f ? (lat.ni - 1) * f + 1 : 0, mf = f ? (lat.nj - 1) * f + 1 : 0, o = lat.ni * lat.nj, G = new Float32Array(o + nf * mf), R = w.real.fine;
-  heightGrid(w, G.subarray(0, o), { x0: grid.x0, z0: grid.z0, sx: grid.sp, i0: lat.i0, j0: lat.j0, ni: lat.ni, nj: lat.nj, snap: true });
-  if (f) { const p = F.room(nf * mf * 4), t = F.place(w); F.E.fineGrid(F.p, R.x0, R.z0, R.sp, lat.i0 * f, lat.j0 * f, nf, mf, p); F.views(); G.set(new Float32Array(F.b, p, nf * mf), o); F.E.hfree(t); F.E.hfree(p); }
-  return G;
+  const f = grid.f || 0, n = lat.ni * lat.nj + (f ? ((lat.ni - 1) * f + 1) * ((lat.nj - 1) * f + 1) : 0), R = f ? w.real.fine : null, p = F.room(n * 4), t = F.place(w);
+  F.E.latticeGrid(F.p, grid.x0, grid.z0, grid.sp, lat.i0, lat.j0, lat.ni, lat.nj, w.waterLevel, f, R?.x0 || 0, R?.z0 || 0, R?.sp || 0, p); F.views();
+  const G = new Float32Array(F.b, p, n).slice(); F.E.hfree(t); F.E.hfree(p); return G;
 }
 
 // ---- the land past the core map (kern/outer.h), of World w: a slice at a time, by tiles.js. far: the far land's reach, tiles
@@ -84,13 +88,19 @@ export class OuterK {
   look(x, z) { const n = this.E.ouLook(this.p, x, z); return n ? Array.from({ length: n }, ((a) => (_, k) => [a[k * 2], a[k * 2 + 1]])(this.i32(this.E.ouGone(this.p), n * 2))) : NONE; }
   left() { return this.E.ouLeft(this.p); }
   better(x0, z0, x1, z1, now) { this.E.ouBetter(this.p, x0, z0, x1, z1, now); }
+  // this frame's share (ms; units: the test stepper's), then slices while it lasts, up to a tile finished (2) or the sea floor's map (3); 0: none
+  budget(ms, units) { this.E.ouBudget(this.p, ...share(ms, units)); }
+  run(x, z) { const r = this.E.ouRun(this.p, x, z); this.F.views(); return r; }
   slice(x, z) { const r = this.E.ouSlice(this.p, x, z); this.F.views(); return r; }
+  // whether the trees are to be told of the tiles
+  treesDue(c) { return !!this.E.ouTrees(this.p, c.x, c.y, c.z); }
   // the tile just finished: its heights the page's own (posted to the workers, read by the physics), its maps where they lie, good till the next slice
   tile() { const [i, j, lod, segs, n, land, any, H, alb, nor] = this.i32(this.E.ouTile(this.p), 11), T = segs * 2 + 1, m = (p) => new Uint8Array(this.F.b, p >>> 0, T * T * 4); return { i, j, lod, segs, n, land: !!land, H: new Float32Array(this.F.b, H >>> 0, n * n).slice(), maps: any ? { alb: m(alb), nor: m(nor), TW: T } : null }; }
   // the sea floor's map into out: its corner and side
   sea(out) { const p = this.E.ouSea(this.p, this.at) >>> 0; out.set(new Uint16Array(this.F.b, p, out.length)); return new Float64Array(this.F.b, this.at, 3); }
   far(x, z, now) { const r = this.E.ouFar(this.p, x, z, now); this.F.views(); return r; }
   farSlice() { const r = this.E.ouFarSlice(this.p); this.F.views(); return r; }
+  farRun() { const r = this.E.ouFarRun(this.p); this.F.views(); return r; }
   // the far land's mesh, where it lies (taken: let go)
   mesh() { const [n, ni, pos, nrm, col, cel, idx, sec] = this.i32(this.E.ouFarMesh(this.p), 8), v = (T, p, k) => new T(this.F.b, p >>> 0, k); return { n, pos: v(Float32Array, pos, n * 3), nrm: v(Int8Array, nrm, n * 4), col: v(Uint8Array, col, n * 4), cell: v(Int16Array, cel, n * 2), idx: v(Uint32Array, idx, ni), sec: v(Uint8Array, sec, 64 * 56) }; }
   taken() { this.E.ouFarTaken(this.p); }
@@ -101,8 +111,28 @@ export class OuterK {
 }
 const NONE = [];
 
+// ---- the rivers', the ripples' and the cables' own shapes (kern/scenery.h; realBuildings.js), worked out once a World: an instance for each, given up with it
+const sceneE = () => { const E = always('field', WASM, CLOCK); if (!E) throw new Error('no WebAssembly here'); return E; };
+const got = (E, T, p, n) => new T(E.memory.buffer, p, n).slice(), room = (E, n) => E.halloc(n || 1) >>> 0;
+// lists: each river's points { x, z, h, w } -> { pos, uv, nrm, idx, ball: [x, y, z, r] }
+export function riverK(lists) {
+  const E = sceneE(), n = lists.reduce((s, P) => s + P.length, 0), q = lists.reduce((s, P) => s + Math.max(0, P.length - 1) * 6, 0);
+  const pts = putIn(E, Float64Array.from(lists.flatMap((P) => P.flatMap((p) => [p.x, p.z, p.h, p.w])))), counts = putIn(E, Int32Array.from(lists, (P) => P.length)), pos = room(E, n * 24), uv = room(E, n * 16), nrm = room(E, n * 24), idx = room(E, q * 4), ball = room(E, 32);
+  E.river(pts, counts, lists.length, pos, uv, nrm, idx, ball);
+  return { pos: got(E, Float32Array, pos, n * 6), uv: got(E, Float32Array, uv, n * 4), nrm: got(E, Float32Array, nrm, n * 6), idx: got(E, Uint32Array, idx, q), ball: got(E, Float64Array, ball, 4) };
+}
+// n waves [kx, ky, amplitude, phase] from the chance that starts at seed
+export function rippleK(n, seed) { const E = sceneE(), o = room(E, n * 32); E.ripple(n, seed, o); const F = got(E, Float64Array, o, n * 4); return Array.from({ length: n }, (_, k) => [...F.subarray(k * 4, k * 4 + 4)]); }
+// lines: [kind, flat x z] each; ground(x, z): the height there -> the cables' segments (x, y, z of both ends), or null: none
+export function cablesK(lines, ground) {
+  const most = lines.reduce((s, [, f]) => { for (let k = 0; k + 3 < f.length; k += 2) { const L = Math.hypot(f[k + 2] - f[k], f[k + 3] - f[k + 1]); if (L >= 5) s += 2 + 2 * (Math.max(4, Math.ceil(L / 40)) + 1); } return s; }, 0); if (!most) return null; // (most: points wanted, segments made at the most)
+  const E = sceneE(), kind = putIn(E, Int32Array.from(lines, (l) => l[0])), len = putIn(E, Int32Array.from(lines, (l) => l[1].length)), flat = putIn(E, Float64Array.from(lines.flatMap((l) => l[1]))), at = room(E, most * 16), n = E.cables(kind, len, flat, lines.length, at, 0, 0), h = new Float64Array(n);
+  { const P = got(E, Float64Array, at, n * 2); for (let k = 0; k < n; k++) h[k] = ground(P[k * 2], P[k * 2 + 1]); }
+  const H = putIn(E, h), o = room(E, most * 24), segs = E.cables(kind, len, flat, lines.length, at, H, o); return segs ? got(E, Float32Array, o, segs * 6) : null;
+}
+
 // ---- the terrain's bake: its own instance, given up with its memory after
-let B; const bakeE = () => (!KMOD.on ? null : B && B.memory.buffer.byteLength < 48e6 ? B : (B = instance('field', WASM))); // (the core's bake at High: its memory not kept for the tiles')
+let B; const bakeE = () => (!KMOD.on ? null : B && B.memory.buffer.byteLength < 48e6 ? B : (B = instance('field', WASM, CLOCK))); // (the core's bake at High: its memory not kept for the tiles')
 // world.js bakeMaps' normals and occlusion: Hp's heights, blur radii r1, r2, into nor and alb (rgba8; alb's colour black). false: not here
 export function bakeNormals(Hp, R, pad, st, r1, r2, nor, alb) {
   const E = bakeE(); if (!E) return false;
@@ -111,6 +141,6 @@ export function bakeNormals(Hp, R, pad, st, r1, r2, nor, alb) {
 }
 // world.js bakeShadowsGen's rows: a tracer over heights H (rows(j0, j1) -> their light, 0..255), or null; done() frees it
 export function shadowTracer(H, R, half, hs, SR, size, dx, dz, tanE) {
-  const E = instance('field', WASM); if (!E) return null; const h = putIn(E, H), o = E.halloc(SR * 16) >>> 0;
+  const E = instance('field', WASM, CLOCK); if (!E) return null; const h = putIn(E, H), o = E.halloc(SR * 16) >>> 0;
   return { step: 16, rows(j0, j1) { E.shadow(h, R, half, hs, SR, size, dx, dz, tanE, j0, j1, o); return new Uint8Array(E.memory.buffer, o, (j1 - j0) * SR); } };
 }

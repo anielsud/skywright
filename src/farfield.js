@@ -4,7 +4,7 @@
 // shader, by a small mask texture) wherever the core map or a streamed tile already draws that ground, so the two never overlap. Only
 // for looks: physics never samples it. Here: how far it reaches, its turn in the frame, and the mask as a picture.
 import * as THREE from 'three';
-import { now, slice } from './stepClock.js';
+import { now } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 
 export class FarField {
@@ -31,7 +31,7 @@ export class FarField {
   // (the frame's share of streaming, frameBudget.js; budget: its old fixed one, under the test stepper: 4 slices a ms)
   update(cam, budget) {
     const K = this.tiles.k; K.reach(this.R); let r = K.far(cam.x, cam.z, now());
-    if (r === 1) { const more = slice(grant('far', budget), Math.round(budget * 4)); while (r === 1 && more()) r = K.farSlice(); spent('far'); }
+    if (r === 1) { K.budget(grant('far', budget), Math.round(budget * 4)); r = K.farRun(); spent('far'); }
     if (r === 2) this.fresh = true;
     const at = K.mask(this.maskData); if (at) { this.mask.needsUpdate = true; this.U.farMaskOrigin.value.set(...at); }
   }
