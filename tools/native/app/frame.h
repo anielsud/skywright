@@ -1,0 +1,12 @@
+// What the app's frame (frame.cpp) and the game in it (game.cpp) know of each other.
+#pragma once
+#include <android/asset_manager.h>
+#include <stdint.h>
+#include <string>
+struct Touch { int id, what; float x, y; double t; }; // (what: 0 down, 1 moved, 2 up, 3 taken away; in the window's pixels; t: ms, the frames' clock)
+struct Frame { double dt, t; int w, h; const Touch* touches; int nTouches; const double* in; double* out; bool draw; }; // (s; in: the page's numbers, as it last left them, out: the ones it reads, NUMBERS each)
+static const int NUMBERS = 64;
+void gameMake(AAssetManager* files);  // there is a core now, and nothing in it
+void gameFrame(const Frame& f);       // before sg_frame, on its thread. draw: the core will draw this one
+void gameEvent(uint32_t op, const uint8_t* p, uint32_t bytes); // what the core tells (skygfx.h SG_EV_*)
+std::string gameSays();               // for the log

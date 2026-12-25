@@ -898,7 +898,9 @@ extern "C" {
 
 uint32_t sg_version(void) { return SG_VERSION; }
 #ifndef __EMSCRIPTEN__
-uint32_t sg_native_samples(void) { return C && SwapChain::isMSAASwapChainSupported(*C->engine, 4) ? 4 : 1; } /* (samples a pixel of the window, when asked to smooth edges) */
+} /* (the include has its own) */
+#include "native.inl"
+extern "C" {
 #endif
 
 int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t flags) {
@@ -924,6 +926,7 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
 #ifdef __EMSCRIPTEN__
     C->swapChain = engine->createSwapChain(nativeWindow); /* (the canvas: its context's own antialiasing) */
 #else
+    gNativeFlags = flags; sgNativeEngine(engine->getPlatform()); /* (compiled programs kept: core_native.cpp) */
     C->swapChain = engine->createSwapChain(nativeWindow, (flags & 1) && SwapChain::isMSAASwapChainSupported(*engine, 4) ? SwapChain::CONFIG_MSAA_4_SAMPLES : 0);
 #endif
     C->renderer = engine->createRenderer();

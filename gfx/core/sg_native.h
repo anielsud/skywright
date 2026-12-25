@@ -1,0 +1,22 @@
+/* sg_native.h: what a native app asks of the core besides skygfx.h (core_native.cpp, native.inl). Not in the web's build. */
+#ifndef SG_NATIVE_H
+#define SG_NATIVE_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Before sg_create: keep compiled programs in this file (shader_store.h). `materials` names what the shaders come from (a hash of the
+   material files): another name, another build of the core or another driver, and the file is begun again. Null: none kept. */
+void sg_native_shaders(const char* path, const char* materials);
+/* out[0..6] since the last sg_create: programs linked from source, programs taken from their kept binary, programs in the file now, asked for and
+   not there, 1 if the file was begun again, bytes cut off its end (a write that was killed), binary formats the driver has (0: it can keep none) */
+void sg_native_shader_counts(uint32_t out[7]);
+/* The window went away (null) or there's a new one: everything made stays. Returns once the old window isn't used any more.
+   Its size is the caller's to tell by SG_OP_VIEWPORT, as on the web. The thread that called sg_create. */
+int32_t sg_native_window(void* window, uint32_t width, uint32_t height);
+/* Samples a pixel the window has, when asked to smooth edges */
+uint32_t sg_native_samples(void);
+#ifdef __cplusplus
+}
+#endif
+#endif

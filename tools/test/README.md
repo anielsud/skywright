@@ -589,6 +589,10 @@ python3 tools/test/tunnelcheck.py --ui --only Viper --shots /tmp/tunnel
 
 Run it when you change `aircraft.js` (the aero model), `windTunnel.js`, `tunnelFlow.js` or `tunnelScene.js`.
 
+What the tunnel works out each frame is C++ (`kern/tunnelRun.h`). The `tunnelrunk` suite holds it to the JavaScript it
+was (`ref/windTunnel.js`): both opened over a page that records what is written to it, given the same sliders, buttons
+and drags.
+
 ## Rooftop helipad check
 
 New York's rooftop helipad (`src/helipad.js`), in the nyc job (#278): the Dragonfly in Pilot and in Arcade starts on

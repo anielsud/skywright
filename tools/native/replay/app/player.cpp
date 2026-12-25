@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 #include "skygfx.h"
-extern "C" uint32_t sg_native_samples(void);
+#include "sg_native.h"
 typedef std::vector<float> List;
 static double now(clockid_t c = CLOCK_MONOTONIC) { timespec t; clock_gettime(c, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
 struct Entry { uint32_t kind, bytes, count; const uint8_t* p; };
@@ -31,7 +31,8 @@ struct Run {
 };
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_skywright_replay_Main_play(JNIEnv* E, jclass, jobject surface, jstring path, jint w, jint h) {
-    ANativeWindow* win = ANativeWindow_fromSurface(E, surface); const char* file = E->GetStringUTFChars(path, 0); Reader R{gzopen(file, "rb"), {}}; E->ReleaseStringUTFChars(path, file); gzbuffer(R.f, 1 << 20);
+    ANativeWindow* win = ANativeWindow_fromSurface(E, surface); const char* file = E->GetStringUTFChars(path, 0); Reader R{gzopen(file, "rb"), {}};
+    uint32_t end[2] = {}; if (FILE* f = fopen(file, "rb")) { fseek(f, -8, SEEK_END); fread(end, 4, 2, f); fclose(f); } sg_native_shaders((std::string(file) + ".shaders").c_str(), std::to_string(end[0]).c_str()); /* (a recording's materials are in it: its gzip check stands for them) */ E->ReleaseStringUTFChars(path, file); gzbuffer(R.f, 1 << 20);
     ALooper_prepare(0); ANativeWindow_setFrameRate(win, 90, 0); errors = 0; firstError.clear();
     const double t0 = now(); int rc = sg_create(win, w, h, 1); const double made = now() - t0; if (rc) return E->NewStringUTF((std::string("{\"failed\":\"") + sg_last_error() + "\"}").c_str());
     Entry e; double load = 0; uint32_t frames = 0;
@@ -39,7 +40,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_skywright_replay_Main_play(JNIEnv*
     Run r; std::vector<size_t> off; while (R.next(e)) { off.push_back(r.data.size()); r.data.insert(r.data.end(), e.p, e.p + e.bytes); r.all.push_back(e); } gzclose(R.f); for (size_t i = 0; i < off.size(); i++) r.all[i].p = r.data.data() + off[i];
     const double t2 = now(); SgStats s{}; int still = 0; uint32_t forced = ~0u; while (still < 30 && now() - t2 < 180000) { sg_frame(nullptr, 0); sg_stats(&s); still = s.compilesPending || s.escaped != forced ? 0 : still + s.rendered; forced = s.escaped; drain(); usleep(4000); } const double settle = now() - t2;
     const double g0 = now(), p0 = now(CLOCK_PROCESS_CPUTIME_ID); AChoreographer_postFrameCallback64(AChoreographer_getInstance(), Run::vsync, &r); while (!r.done) ALooper_pollOnce(-1, 0, 0, 0); const double secs = (now() - g0) / 1e3, all = now(CLOCK_PROCESS_CPUTIME_ID) - p0;
-    char head[700]; snprintf(head, sizeof head, "{\"samples\":%u,\"createMs\":%.0f,\"loadMs\":%.0f,\"loadFrames\":%u,\"settleMs\":%.0f,\"secs\":%.2f,\"ticks\":%u,\"drawn\":%zu,\"allThreadsMs\":%.2f,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"escaped\":%u,\"error\":\"%s\"", sg_native_samples(), made, load, frames, settle, secs, r.ticks, r.core.size(), all / std::max<size_t>(1, r.core.size()), r.s.draws, r.s.triangles, errors, r.s.escaped, firstError.c_str());
+    uint32_t sh[7]; sg_native_shader_counts(sh); char head[900]; snprintf(head, sizeof head, "{\"samples\":%u,\"createMs\":%.0f,\"loadMs\":%.0f,\"loadFrames\":%u,\"settleMs\":%.0f,\"secs\":%.2f,\"ticks\":%u,\"drawn\":%zu,\"allThreadsMs\":%.2f,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"escaped\":%u,\"shadersMade\":%u,\"shadersKept\":%u,\"shaderStore\":[%u,%u,%u,%u,%u],\"error\":\"%s\"", sg_native_samples(), made, load, frames, settle, secs, r.ticks, r.core.size(), all / std::max<size_t>(1, r.core.size()), r.s.draws, r.s.triangles, errors, r.s.escaped, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], firstError.c_str());
     std::string out = head + list("gap", r.gap) + list("core", r.core) + list("cpu", r.cpu) + list("gpu", r.gpu) + "}"; usleep(300000); ANativeWindow_release(win); return E->NewStringUTF(out.c_str());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_skywright_replay_Main_close(JNIEnv*, jclass) { sg_destroy(); }

@@ -58,7 +58,7 @@ namespace thinning {
 #include "screen.h"
 #include "softShadow.h"
 #include "shed.h"
-#include "tunnel.h"
+#include "tunnelRun.h"
 #include "nightlamps.h"
 #include "heard.h"
 #include "missions.h"

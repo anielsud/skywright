@@ -23,7 +23,7 @@ public class Main extends Activity {
         try {
             String[] T = new String(new URL(host + "/tests.txt").openStream().readAllBytes()).trim().split("\n");
             for (String t : T) { String[] f = t.split(" "); fetch(f[0]); }
-            tell(""); browser();
+            tell(""); if (!getIntent().getBooleanExtra("native", false)) browser(); // (--ez native true: the app's own turns only)
             for (int go = 1; go <= 2; go++) for (String t : T) { String[] f = t.split(" "); int w = Integer.parseInt(f[1]), h = Integer.parseInt(f[2]); tell(f[0] + ", " + go + " of 2"); one(f[0], w, h, go); }
             tell("DONE. Thank you! You can delete this app now."); for (String t : T) new File(getCacheDir(), t.split(" ")[0]).delete();
         } catch (Throwable e) { tell("Failed: " + e); try { post("/failed", e.toString().getBytes()); } catch (IOException x) { } }
@@ -45,7 +45,7 @@ public class Main extends Activity {
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(f)) { byte[] b = new byte[1 << 18]; int k, last = -1; while ((k = in.read(b)) > 0) { out.write(b, 0, k); at += k; int p = (int) (at * 100 / n); if (p != last) tell("Fetching " + name + ": " + (last = p) + "%"); } }
     }
     void one(String name, int w, int h, int go) throws Exception {
-        Thread.sleep(go == 1 ? 3000 : 15000); CountDownLatch made = new CountDownLatch(1); SurfaceView[] v = new SurfaceView[1];
+        if (go == 1) new File(getCacheDir(), name + ".shaders").delete(); Thread.sleep(go == 1 ? 3000 : 15000); CountDownLatch made = new CountDownLatch(1); SurfaceView[] v = new SurfaceView[1];
         runOnUiThread(() -> { v[0] = new SurfaceView(this); v[0].getHolder().setFixedSize(w, h); v[0].getHolder().addCallback(new SurfaceHolder.Callback() {
             public void surfaceCreated(SurfaceHolder s) { } public void surfaceDestroyed(SurfaceHolder s) { } public void surfaceChanged(SurfaceHolder s, int f, int a, int b) { made.countDown(); } }); root.addView(v[0], 0, new FrameLayout.LayoutParams(-1, -1)); });
         made.await(); String r = core.submit(() -> play(v[0].getHolder().getSurface(), new File(getCacheDir(), name).getPath(), w, h)).get();

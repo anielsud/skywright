@@ -64,6 +64,7 @@ function start(at, beside = null) {
     const E = guest('game', WASM, { ids: IDS.take, line: beside ? beside.showLine : () => 0, /* (the session's lines of a frame: kern/show.h) */ chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: H ? H.hereOut : (h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: H ? H.hereRaw : (h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: H ? H.hereLand : (h, x, z) => at.w?.real?.height(x, z) ?? 0,
       edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
+      clock: () => performance.now(), /* (kern/tunnelRun.h) */
       ask, play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
       hits: (what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0 }, beside); // (hits: what the page works out of what stands about: hitsK.js)
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
