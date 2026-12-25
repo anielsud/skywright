@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.464.0', items: [
+    "Sit inside the Rocket again: its cabin is back all around you!",
+  ] },
   { v: '1.463.0', items: [
     "In the wind tunnel your plane's flaps, tail and propeller move again, you can hear the mountain train's horn, the grass doesn't have to wait for every tree any more, and the game uses less memory when you fly lots of times.",
   ] },
