@@ -46,7 +46,7 @@ export class WorldK extends GroundK {
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
-  get o() { const b = this.E.memory.buffer; return this.buf === b ? this.f : ((this.buf = b), (this.f = new Float64Array(b, this.O, 8))); }
+  get o() { const b = this.E.memory.buffer; return this.buf === b ? this.f : ((this.buf = b), (this.f = new Float64Array(b, this.O, 16))); } // (all of it: kern/flight.h O)
   ground(x, z, y) { this.E.at(x, z, y); const r = this.o; return { h: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
   ray(o, d, len) { if (!this.nShape || !this.E.ray(o.x, o.y, o.z, d.x, d.y, d.z, len)) return null; const r = this.o; return { t: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
   point(p) { if (!this.nShape || !this.E.point(p.x, p.y, p.z)) return null; const r = this.o; return { pen: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
