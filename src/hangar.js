@@ -174,7 +174,7 @@ export class Hangar {
     if (up) { this.stand = up.stand; this.scene.add(this.stand); }
     this.designGroup.updateMatrixWorld(true); const K = this.K; this.told();
     const did = K.built(B.box, B.bounds(), this.stand && new THREE.Box3().expandByObject(this.stand), up?.y, this.designGroup.rotation.x !== 0); this.designGroup.position.y = K.one('y'); this.designGroup.updateMatrixWorld(true);
-    if (did & FOOT) this.env.setPlaneFootprint(K.one('stands') ? [...K.all('foot')] : null); K.to('core', this.sphere.center); this.sphere.radius = K.one('R'); this.placeCamera(); this.placeMarkers();
+    if (did & FOOT) this.env.setPlaneFootprint(K.one('stands') ? [...K.all('foot')] : null); this.fitted(); this.placeMarkers();
     this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.craft.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.updateSelection(); this.needsRender = true;
     this.onChange();
@@ -211,7 +211,8 @@ export class Hangar {
     const K = this.K, B = this.built, o = this.selBox; K.box(this.sel >= 0 && B ? B.shop.box(B.V, this.sel) : null); o.visible = K.one('box') !== 0; if (o.visible) { K.to('bMid', o.position); K.to('bSize', o.scale); o.updateMatrixWorld(true); }
   }
   // the whole vehicle in view
-  frame() { this.K.show(this.built ? this.bounds() : null); this.placeCamera(); }
+  frame() { this.K.show(this.built ? this.bounds() : null); this.fitted(); }
+  fitted() { const K = this.K; K.to('core', this.sphere.center); this.sphere.radius = K.one('R'); this.placeCamera(); }
 
   // ---------- pointer ----------
   bindPointer() {
