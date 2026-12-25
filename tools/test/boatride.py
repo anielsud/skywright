@@ -51,7 +51,7 @@ async def session(a, origin, worlds):
                 await cdp.wait_for('__sky.F && __sky.F.ac && __sky.F.t > 0.5', 180, f'a flight at {loc}')
                 t1 = time.time()
                 # the terrain tiles around the start stream in over the first seconds: test on the ground the player gets
-                await cdp.wait_for('(() => { const t = __sky.F.world.tiles; return !t || (!t.queue.length && !t.job); })()', 120, f'the terrain tiles at {loc}')
+                await cdp.wait_for('(() => { const t = __sky.F.world.tiles; return !t || !t.busy; })()', 120, f'the terrain tiles at {loc}')
                 t2 = time.time()
                 # the rides are stepped here, synchronously, on the flight's own env (the game loop paused meanwhile), the
                 # test vehicles headless: physics only, as the Node tier proves identical (--visuals builds them whole)

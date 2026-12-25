@@ -1,172 +1,41 @@
 // Far terrain: one cheap camera-centred mesh that carries the land on from the streamed tiles out to the haze (~120 km),
-// so from high up the world fades into the sky instead of ending at a straight edge. It is built from cells aligned
-// with the tile grid, coarser further out (8 / 4 / 2 quads a side), coloured per vertex with the same ground palette
-// as the bake. A cell is hidden (collapsed in the vertex shader, via a small mask texture) wherever the core map or a
-// streamed tile already draws that ground, so the two never overlap. Only for looks: physics never samples it.
+// so from high up the world fades into the sky instead of ending at a straight edge. It is made by kern/outer.h, of cells aligned
+// with the tile grid, coarser further out, coloured per vertex with the ground's own photos. A cell is hidden (collapsed in the vertex
+// shader, by a small mask texture) wherever the core map or a streamed tile already draws that ground, so the two never overlap. Only
+// for looks: physics never samples it. Here: how far it reaches, its turn in the frame, and the mask as a picture.
 import * as THREE from 'three';
 import { now, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
-import { cellGrids } from './fieldK.js';
-
-const SEA_DROP = 100; // drowned vertices sit at least this far under the sea, so coasts can't z-fight from far away
-const BATCH = 16; // cells built at a time (a frame's share of streaming takes as many of these as fit)
-const SECTORS = 64; // the merged cells are ordered by bearing from the field's centre, in this many sectors (kern/farland.h draws the runs in view)
 
 export class FarField {
   constructor(world, tiles) {
     this.w = world; this.tiles = tiles; this.T = tiles.size;
-    this.cells = new Map(); // 'i,j,segs' -> cell data (cached across rebuilds)
     this.maxR = world.qName === 'low' ? 16 : 22; this.R = this.maxR; // radius in tiles
-    this.M = 2 * (this.maxR + 3) + 1; // mask texture size (cells)
-    this.maskData = new Uint8Array(this.M * this.M);
-    this.mask = new THREE.DataTexture(this.maskData, this.M, this.M, THREE.RedFormat, THREE.UnsignedByteType);
+    const M = (this.M = 2 * (this.maxR + 3) + 1); // mask texture size (cells)
+    this.maskData = new Uint8Array(M * M); this.mask = new THREE.DataTexture(this.maskData, M, M, THREE.RedFormat, THREE.UnsignedByteType);
     this.mask.magFilter = this.mask.minFilter = THREE.NearestFilter; this.mask.needsUpdate = true;
     // shared with the water, which skips cells that are dry land all over
     const wU = world.waterU;
     this.U = { farMask: wU.farMask, farMaskOrigin: wU.farMaskOrigin, farMaskSize: wU.farMaskSize, farCell: wU.farCell };
-    this.U.farMask.value = this.mask; this.U.farMaskSize.value = this.M; this.U.farCell.value = this.T;
-    this.sec = null;
-    this.center = null; this.job = null; this.maskDirty = true; this.dirty = 0;
-    this.templates = new Map(); this.built = false; /* (the first build done: it's part of loading, all at once) */
-    // (no three mesh or material, #642: each build's arrays for its draw side, src/gfx/layers/farfield.js, which draws
-    // the runs of its sectors in view)
-    this.draw = null;
-    this.applyRadius();
+    this.U.farMask.value = this.mask; this.U.farMaskSize.value = M; this.U.farCell.value = this.T;
+    this.fresh = false; this.applyRadius(); // (fresh: a mesh its layer hasn't taken, src/gfx/layers/farfield.js)
   }
-  // Auto quality: a smaller far field when the tablet is struggling (cached cells are reused, nothing is regenerated)
+  // Auto quality: a smaller far field when the tablet is struggling (the cells there are stay)
   setPerfLevel(level) {
     const R = level >= 2 ? Math.min(this.maxR, 15) : this.maxR;
-    if (R !== this.R) { this.R = R; this.applyRadius(); this.center = null; }
+    if (R !== this.R) { this.R = R; this.applyRadius(); }
   }
   applyRadius() { this.w.fogEnd = this.fadeEnd(); }
   fadeEnd() { return (this.R - 1) * this.T; } // everything is fully hazed by here, inside the far field's ragged rim
   viewDist() { return (this.R + 1.5) * this.T; } // camera far plane
-
-  segsFor(d) { return d <= 7.5 ? 8 : d <= 13 ? 4 : 2; }
-
+  // (the frame's share of streaming, frameBudget.js; budget: its old fixed one, under the test stepper: 4 slices a ms)
   update(cam, budget) {
-    const T = this.T, ci = Math.floor(cam.x / T), cj = Math.floor(cam.z / T);
-    if (!this.center || this.center.i !== ci || this.center.j !== cj) {
-      this.center = { i: ci, j: cj };
-      this.job = this.rebuild(cam.x / T, cam.z / T, ci, cj);
-      if (!this.built) while (!this.job.next().done); // first build: all at once (it's part of loading)
-    }
-    // cells dropped by invalidate(): one rebuild for them all, at most every 1.5 s, never cutting into one in progress
-    // (stepClock.js: under the test stepper, 1.5 s of game time and 4 cells a step per ms of budget)
-    else if (this.dirty && !this.job && now() - this.dirty > 1500) { this.dirty = 0; this.job = this.rebuild(cam.x / T, cam.z / T, ci, cj); }
-    if (this.job) { const more = slice(grant('far', budget), Math.round(budget * 4)); while (more()) if (this.job.next().done) { this.job = null; break; } spent('far'); } // (the frame's share of streaming, frameBudget.js; budget: its old fixed one, under the test stepper)
-    if (this.maskDirty && this.origin) this.writeMask();
+    const K = this.tiles.k; K.reach(this.R); let r = K.far(cam.x, cam.z, now());
+    if (r === 1) { const more = slice(grant('far', budget), Math.round(budget * 4)); while (r === 1 && more()) r = K.farSlice(); spent('far'); }
+    if (r === 2) this.fresh = true;
+    const at = K.mask(this.maskData); if (at) { this.mask.needsUpdate = true; this.U.farMaskOrigin.value.set(...at); }
   }
-
-  *rebuild(cx, cz, ci, cj) {
-    const R = this.R, want = [];
-    for (let i = Math.floor(cx - R); i <= Math.ceil(cx + R); i++) for (let j = Math.floor(cz - R); j <= Math.ceil(cz + R); j++) {
-      if (this.tiles.inCore(i, j)) continue;
-      const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cz);
-      if (d > R || d < 2.5) continue; // the nearest ring is always covered by streamed tiles
-      want.push({ i, j, d, segs: this.segsFor(d) });
-    }
-    want.sort((a, b) => a.d - b.d);
-    const key = (c) => c.i + ',' + c.j + ',' + c.segs, used = new Set(want.map(key)), todo = want.filter((c) => !this.cells.has(key(c)));
-    for (let q = 0; q < todo.length; q += BATCH) { const L = todo.slice(q, q + BATCH), G = cellGrids(this.w, L, this.T); L.forEach((c, i) => this.cells.set(key(c), this.buildCell(c, G[i]))); yield; } // (the nearest first)
-    for (const k of this.cells.keys()) if (!used.has(k)) this.cells.delete(k);
-    // merge into one geometry (one draw call)
-    let nv = 0, ni = 0;
-    // (a cell invalidate() dropped while this job was under way is built again here: a few small cells, no hitch)
-    const list = want.map((c) => { const k = c.i + ',' + c.j + ',' + c.segs; let cell = this.cells.get(k); if (!cell) this.cells.set(k, (cell = this.buildCell(c, cellGrids(this.w, [c], this.T)[0]))); return cell; });
-    const shown = new Map(); for (const c of list) shown.set(c.i + ',' + c.j, c);
-    // ordered by sector (bearing of the cell's centre from cx,cz), each sector's index range and bounding box kept
-    const secOf = (c) => Math.min(SECTORS - 1, Math.floor(((Math.atan2(c.j + 0.5 - cz, c.i + 0.5 - cx) / (2 * Math.PI)) + 1) % 1 * SECTORS));
-    for (const c of list) c.sec = secOf(c);
-    list.sort((p, q) => p.sec - q.sec);
-    const sec = { start: new Int32Array(SECTORS), count: new Int32Array(SECTORS), box: [...Array(SECTORS)].map(() => new THREE.Box3()), total: 0 };
-    for (const c of list) { nv += c.pos.length / 3; ni += this.template(c.segs).length; }
-    // compact attributes (8-bit normals and colours, 16-bit cell index): less to upload each time the field moves
-    /* (normal and colour padded to 4 bytes a vertex for the core, INTERFACE.md section 4) */
-    const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 4), col = new Uint8Array(nv * 4), cell = new Int16Array(nv * 2), idx = new Uint32Array(ni);
-    let v = 0, q = 0;
-    for (let m = 0; m < list.length; m++) {
-      const c = list[m], n = c.pos.length / 3, tpl = this.template(c.segs);
-      if (!sec.count[c.sec]) sec.start[c.sec] = q;
-      sec.count[c.sec] += tpl.length; const bx = sec.box[c.sec];
-      for (let a = 0; a < n; a++) { const y = c.pos[a * 3 + 1]; if (y < bx.min.y) bx.min.y = y; if (y > bx.max.y) bx.max.y = y; }
-      bx.min.x = Math.min(bx.min.x, c.i * this.T); bx.max.x = Math.max(bx.max.x, (c.i + 1) * this.T); bx.min.z = Math.min(bx.min.z, c.j * this.T); bx.max.z = Math.max(bx.max.z, (c.j + 1) * this.T);
-      pos.set(c.pos, v * 3); for (let a = 0; a < n; a++) for (let e = 0; e < 3; e++) { nrm[(v + a) * 4 + e] = c.nrm[a * 3 + e]; col[(v + a) * 4 + e] = c.col[a * 3 + e]; }
-      for (let a = 0; a < n; a++) { cell[(v + a) * 2] = c.i; cell[(v + a) * 2 + 1] = c.j; }
-      for (let a = 0; a < tpl.length; a++) idx[q + a] = tpl[a] + v;
-      v += n; q += tpl.length;
-      if (m % 200 === 199) yield;
-    }
-    sec.total = idx.length;
-    this.draw = { pos, nrm, col, cell, idx }; this.built = true; this.sec = sec;
-    const h = (this.M - 1) / 2;
-    this.origin = { i: Math.floor(cx) - h, j: Math.floor(cz) - h }; this.shown = shown;
-    this.writeMask();
-  }
-  // the ground under (x0,z0)-(x1,z1) has better data now (tiles.js invalidate): drop the cells there, rebuild soon
-  invalidate(x0, z0, x1, z1) {
-    const T = this.T; let any = false;
-    for (const [k, c] of this.cells) if (!(c.i * T > x1 || (c.i + 1) * T < x0 || c.j * T > z1 || (c.j + 1) * T < z0)) { this.cells.delete(k); any = true; }
-    if (any && !this.dirty) this.dirty = now();
-  }
-  // Per cell, 2 bits: is it already drawn by the core map or a streamed tile (a tile that is all sea counts: the sea
-  // covers it), and is its ground dry land all over (then the water skips it).
-  writeMask() {
-    this.maskDirty = false;
-    const M = this.M, o = this.origin, d = this.maskData, TT = this.tiles;
-    for (let b = 0; b < M; b++) for (let a = 0; a < M; a++) {
-      const i = o.i + a, j = o.j + b, key = TT.key(i, j), t = TT.tiles.get(key);
-      const hidden = TT.inCore(i, j) || !!t, land = t ? t.land : !TT.inCore(i, j) && !!this.shown.get(key)?.land;
-      d[b * M + a] = ((hidden ? 2 : 0) + (land ? 1 : 0)) * 85;
-    }
-    this.mask.needsUpdate = true;
-    this.U.farMaskOrigin.value.set(o.i, o.j);
-  }
-
-  // index list for one cell: the grid, then skirts hanging from its four edges (hide cracks against coarser/finer neighbours)
-  template(segs) {
-    let t = this.templates.get(segs); if (t) return t;
-    const n = segs + 1, idx = [];
-    for (let b = 0; b < segs; b++) for (let a = 0; a < segs; a++) { const A = b * n + a, B = (b + 1) * n + a, C = B + 1, D = A + 1; idx.push(A, B, D, B, C, D); }
-    const edges = [(m) => m, (m) => (n - 1) * n + m, (m) => m * n, (m) => m * n + n - 1];
-    edges.forEach((f, e) => {
-      const base = n * n + e * n;
-      for (let m = 0; m < n - 1; m++) { const t0 = f(m), t1 = f(m + 1), s0 = base + m, s1 = base + m + 1; idx.push(t0, s0, t1, t1, s0, s1, t0, t1, s0, t1, s1, s0); }
-    });
-    t = new Uint32Array(idx); this.templates.set(segs, t); return t;
-  }
-  // g: its heights and colours (fieldK.js cellGrids; null, or NaN at a point: worked out here)
-  buildCell({ i, j, segs }, g) {
-    const W = this.w, T = this.T, st = T / segs, n = segs + 1, P = n + 2, x0 = i * T, z0 = j * T, wl = W.waterLevel;
-    // a real place's streamed data (geostream.js): no finer than this cell needs (z8 ~ 420 m, z6 ~ 1.7 km a pixel), so
-    // the near-camera zoom arriving never rebuilds the far field
-    const RD = W.real; if (RD) RD.zMax = segs >= 4 ? 8 : 6;
-    const H = g?.H || new Float32Array(P * P).fill(NaN), C = g?.C; for (let k = 0; k < H.length; k++) if (H[k] !== H[k]) H[k] = W.height(x0 + (k % P - 1) * st, z0 + (Math.floor(k / P) - 1) * st); // one extra sample all round, for normals that continue across cells
-    const nv = n * n + 4 * n, pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3);
-    const c = new THREE.Color(), nn = new THREE.Vector3();
-    let land = true;
-    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
-      const k = b * n + a, p = (b + 1) * P + a + 1, h = H[p], x = x0 + a * st, z = z0 + b * st;
-      nn.set(H[p - 1] - H[p + 1], 2 * st, H[p - P] - H[p + P]).normalize();
-      if (C && C[k * 3] === C[k * 3]) c.setRGB(C[k * 3], C[k * 3 + 1], C[k * 3 + 2]); else W.baseColor(x, z, h, 1 - nn.y, c);
-      // the bake's bytes are read back as sRGB and brightened a touch by the terrain material; AO ~ 0.9 cancels that out
-      c.convertSRGBToLinear();
-      pos[k * 3] = x; pos[k * 3 + 1] = h < wl ? Math.min(h, wl - SEA_DROP) : h; pos[k * 3 + 2] = z;
-      if (h < wl + 20) land = false;
-      nrm[k * 3] = Math.round(nn.x * 127); nrm[k * 3 + 1] = Math.round(nn.y * 127); nrm[k * 3 + 2] = Math.round(nn.z * 127);
-      col[k * 3] = Math.min(255, Math.round(c.r * 255)); col[k * 3 + 1] = Math.min(255, Math.round(c.g * 255)); col[k * 3 + 2] = Math.min(255, Math.round(c.b * 255));
-    }
-    const drop = st * 0.5 + 100, edges = [(m) => m, (m) => (n - 1) * n + m, (m) => m * n, (m) => m * n + n - 1];
-    edges.forEach((f, e) => {
-      for (let m = 0; m < n; m++) {
-        const s = f(m), k = n * n + e * n + m;
-        pos[k * 3] = pos[s * 3]; pos[k * 3 + 1] = pos[s * 3 + 1] - drop; pos[k * 3 + 2] = pos[s * 3 + 2];
-        for (let q = 0; q < 3; q++) { nrm[k * 3 + q] = nrm[s * 3 + q]; col[k * 3 + q] = col[s * 3 + q]; }
-      }
-    });
-    if (RD) RD.zMax = 10;
-    return { i, j, segs, pos, nrm, col, land };
-  }
-  info() { return `${this.cells.size} cells, ${this.draw ? this.draw.pos.length / 3 : this.drawn ?? 0} verts, R=${this.R}`; }
-  dispose() { this.w.fogEnd = 1e9; this.mask.dispose(); this.draw = null; }
+  take() { return { ...this.tiles.K.mesh(), centre: [this.U.farMaskOrigin.value.x + (this.M - 1) / 2, this.U.farMaskOrigin.value.y + (this.M - 1) / 2] }; }
+  taken() { this.fresh = false; this.tiles.K.taken(); }
+  dispose() { this.w.fogEnd = 1e9; this.mask.dispose(); this.fresh = false; }
 }

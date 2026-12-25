@@ -19,7 +19,7 @@ function lockstep(P) {
     for (const s of sites) { s.cool?.(dt); const m = s.drive(ac, dt); if (m) was = was ? was.concat(m) : m; } const A = held(ac); back(ac, from); const now = Object.getPrototypeOf(P).drive.call(P, ac, dt), d = gap(A, held(ac)); T.steps++; if (gap(from, A) > 1e-9) T.moved++;
     for (const m of now || []) { const k = m.track ? m.track.props.outcome : m.center || m.toast?.replace(/\d[\d.]*/g, '#') || 'splash'; T.said[k] = (T.said[k] || 0) + 1; }
     if (!T.bad && !(d < 1e-9)) T.bad = `step ${T.steps}: ${d.toExponential(1)} apart`; if (!T.bad && !alike(was, now)) T.bad = `step ${T.steps}: said ${JSON.stringify(now)}, not ${JSON.stringify(was)}`;
-    if (leap) { phase = P.evel.phase; if (!T.bad && leap.st.phase !== phase) T.bad = `step ${T.steps}: ${phase}, not ${leap.st.phase}`; const m = P.evel.chute; P.K.chute(m); if (!T.bad && (m.visible !== leap.chute.visible || (m.visible && (m.position.distanceTo(leap.chute.position) > 1e-6 || Math.abs(m.scale.x - leap.chute.scale.x) > 1e-9 || 1 - Math.abs(m.quaternion.dot(leap.chute.quaternion)) > 1e-9)))) T.bad = `step ${T.steps}: its parachute hangs differently`; }
+    if (leap) { phase = P.evel.phase; if (!T.bad && leap.st.phase !== phase) T.bad = `step ${T.steps}: ${phase}, not ${leap.st.phase}`; const m = P.evel.chute; P.K.chute(m); if (!T.bad && (m.visible !== leap.chute.visible || (m.visible && (!(m.position.distanceTo(leap.chute.position) <= 1e-6) || !(Math.abs(m.scale.x - leap.chute.scale.x) <= 1e-9) || !(1 - Math.abs(m.quaternion.dot(leap.chute.quaternion)) <= 1e-9))))) T.bad = `step ${T.steps}: its parachute hangs differently`; }
     return now;
   };
   return { T, off() { delete P.drive; } };

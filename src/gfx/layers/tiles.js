@@ -1,10 +1,9 @@
 // The streamed terrain tiles' layer (#642 P1): world.tiles.group, the endless land round the core terrain (src/tiles.js),
 // drawn by C++ (kern/land.h, src/landK.js) with terrain_low_layout's lean outputs, clipped by the layout, a tile at a time.
 //
-// Build side: TerrainTiles.build meshes a tile and bakes its albedo / normal maps, time-sliced, and leaves the arrays on it
-// (tile.draw: positions with the skirts, indices, the two RGBA maps). Here they are handed over when the tile is built
-// (onTile, and the tiles already built when the layer starts), then dropped (tile.draw = null): nothing keeps a CPU copy of
-// them for drawing (its heights, tile.H, stay: physics and sampling read them). A tile wholly under drawn layout chunks
+// Build side: a tile is made by kern/outer.h, a slice at a time: its heights and its two baked maps (tile.draw). Here they are handed
+// over when it is built (onTile, and the tiles already built when the layer starts), its mesh made from the heights by land.h, and the
+// maps dropped (tile.draw = null): nothing keeps a copy of them (the heights, tile.H, stay: physics and sampling read them). A tile wholly under drawn layout chunks
 // is hidden (land.h, when what is drawn changes).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
@@ -44,5 +43,5 @@ registerLayer({
 // a built tile's arrays to the renderer, then let go (open water has nothing to draw: no tile.draw)
 function add(ctx, t) {
   const d = t.draw, k = t.i + ',' + t.j, K = ctx.K, T = ctx.T.size; if (!d || ctx.live.has(k)) return; t.draw = null; K.begin();
-  const st = K.E.laTile(K.p, ctx.skin, d.pos.length / 3, K.tmp(d.pos), K.tmp(d.idx), d.idx.length, d.idx instanceof Uint32Array ? 1 : 0, K.tmp(d.alb), K.tmp(d.nor), d.TW, K.tmp(Float32Array.of(d.orig[0], d.orig[1], d.span)), K.tmp(Float64Array.of(t.x0, t.z0, T))); K.send(); ctx.live.set(k, { t, st });
+  const st = K.E.laTile(K.p, ctx.skin, t.n, K.tmp(t.H), K.tmp(d.alb), K.tmp(d.nor), d.TW, K.tmp(Float32Array.of(d.orig[0], d.orig[1], d.span)), K.tmp(Float64Array.of(t.x0, t.z0, T))); K.send(); ctx.live.set(k, { t, st });
 }

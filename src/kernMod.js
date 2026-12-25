@@ -25,3 +25,5 @@ export const putIn = (E, A, alloc = E.halloc) => { const p = alloc(A.byteLength)
 // view of it. The records it tells of are large and stay where they are: a view of those is made as each is sent
 export const tableOf = (A, E, at, n) => { if (A?.length !== n) A = new Float64Array(n); A.set(new Float64Array(E.memory.buffer, at >>> 0, n)); return A; };
 export const outOf = (E, T, p, n) => new T(E.memory.buffer, p >>> 0, n).slice();
+// where n bytes at p of one module's memory lie for another: there, where they share it (the page's, in the renderer's: lentK.js); put in its job arena where they don't (Node)
+export const across = (E, from, p, n) => (!p || !n ? 0 : E.memory === from.memory ? p : putIn(E, new Uint8Array(from.memory.buffer, p, n), E.aalloc));

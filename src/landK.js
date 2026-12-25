@@ -3,7 +3,7 @@
 // come, and asks for a frame. Each frame the numbers behind the skins are read once each, however many pieces wear them, into the C++'s memory; what
 // changed, what is drawn with which program, shown, kept or dropped is decided there.
 import { noWorld } from './worldK.js';
-import { putIn } from './kernMod.js';
+import { putIn, across } from './kernMod.js';
 import { TUBES } from './shaders.js';
 import { wbK } from './airK.js';
 import { samplerOf, MISSING } from './gfx/layers/groundKit.js';
@@ -85,6 +85,8 @@ export class LandK {
   tmp(A) { this.bytes += A.byteLength; return putIn(this.E, A, this.E.aalloc); }
   // where A lies, if that's in the memory the renderer reads (it is, in the browser); put there if not
   lent(A) { return A.buffer === this.E.memory.buffer ? A.byteOffset : this.tmp(A); }
+  // a road tile's ribbons (q: roadsK.js fresh, in the memory of `from`), each in its skin: skins as kern/roads.h's slots, -1 one not drawn
+  roadTile(from, q, skins) { const at = across(this.E, from, q.at, q.bytes); if (at !== q.at) this.bytes += q.bytes; return this.E.laRoad(this.p, at, this.tmp(Int32Array.from(skins))); }
   // several, end to end, as numbers of type T
   cat(L, T) { let n = 0; for (const A of L) n += A.length; const p = this.E.aalloc(n * T.BYTES_PER_ELEMENT) >>> 0, V = new T(this.E.memory.buffer, p, n); let o = 0; for (const A of L) { V.set(A, o); o += A.length; } this.bytes += V.byteLength; return p; }
   begin() { this.E.penBegin(this.p); this.bytes = 0; }

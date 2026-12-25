@@ -103,14 +103,13 @@ export function groundMessage(world) {
   return { k: 'ground', type: 'ground', data: world.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [], T: TL?.size || 0, tiles: TL ? [...TL.tiles.values()].map(tileData) : [] };
 }
 
-let P; // (undefined: not made yet; null: no Worker here (Node))
+let P; // (null: no Worker here (Node))
 // (World.dispose: the pool's hold on that World let go; nothing made if there's no pool yet)
 export const poolForget = (world) => P?.forget(world);
 // (tests: does the pool still hold a World, or a worker a World's ground? tools/test/restart.js worldHolds)
 export const poolHolds = () => !!P && (P.watched != null || P.ws.some((W) => W.groundOf != null));
 export function streamPool() {
-  if (P === undefined) P = typeof Worker !== 'undefined' ? new Pool(POOL) : null;
-  return P;
+  return (P = typeof Worker === 'undefined' ? null : P || new Pool(POOL));
 }
 
 // A client's workers (the city's, the roads'): the pool's, a lane each, or (under the test stepper, and in Node) its

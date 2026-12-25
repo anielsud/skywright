@@ -49,9 +49,8 @@ export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   const WALK = [['uv', 2], ['rinfo', 3], ['rjunc', 4]], parts = { tarmac: part(40, 0, [['rid', 1]]), walk: part(48, 1, WALK), track: part(56, 2, WALK) };
   if (parts.tarmac) { const [w, h, n, t0, t1, rounds, vIn, vOut] = C.subarray(56, 64), R = new Float64Array(mem, O[22], 4); parts.tarmac.rec = { table: get(Float32Array, 38), w, h, n }; parts.tarmac.st = { tris: t0, trisOut: t1, rounds, vIn, vOut, records: n, area: { v: R[0], d: R[1], lines3: R[2], mouths2: R[3] }, ms: 0 }; }
   const water = O[53] ? { pos: get(Float32Array, 26), dep: get(Float32Array, 27), idx: idx16(28, O[55]) } : null; let rails = null;
-  if (fine) { const r = { pos: {}, nrm: {}, idx: {}, box: {}, piers: Array.from(new Float64Array(mem, O[158], O[159])) }; let any = O[159] > 0; MATS.forEach((n, q) => { const s = 64 + q * 3; if (!O[s * 2 + 1]) return; any = true; r.pos[n] = get(Float32Array, s); r.nrm[n] = get(Float32Array, s + 1); r.idx[n] = idx16(s + 2, O[s * 2 + 1] / 3); r.box[n] = box(s); }); if (any) rails = r; }
+  if (fine) { const r = { pos: {}, nrm: {}, idx: {}, piers: Array.from(new Float64Array(mem, O[158], O[159])) }; let any = O[159] > 0; MATS.forEach((n, q) => { const s = 64 + q * 3; if (!O[s * 2 + 1]) return; any = true; r.pos[n] = get(Float32Array, s); r.nrm[n] = get(Float32Array, s + 1); r.idx[n] = idx16(s + 2, O[s * 2 + 1] / 3); }); if (any) rails = r; }
   const wall = O[61] ? { pos: get(Float32Array, 30), nrm: get(Float32Array, 31), uv: get(Float32Array, 32), idx: idx16(33, O[61] / 3) } : null;
-  if (water) water.box = box(26); if (wall) wall.box = box(30);
   E.atrim(); // (its arena given back: the next job's, or the ground's or the city's)
   return { m, d: { surf, water, parts, rails, wall } };
 }

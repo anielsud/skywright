@@ -28,11 +28,23 @@ static __attribute__((noinline)) double ask(double x, double z, double t) {
 static void heightsIn(const Ground& G, bool g, int kp, int kh, int ab_) {
   RG = &G; hasG = g; asks = {}; askNew = {}; needCh = {}; const double *P = arr<double>(kp), *H = arr<double>(kh), *A = arr<double>(ab_); const int n = AL[kh]; for (int q = 0; q < n; q++) asks.push({P[q * 3], P[q * 3 + 1], P[q * 3 + 2], H[q], true}); u32 m = 256; while (m < (u32)n * 4) m *= 2; askTable(m);
   absentC = {}; if (AL[ab_]) { absentC.init(AL[ab_]); for (int q = 0; q < AL[ab_]; q++) absentC.set((i64)A[q], q); } abK = -1; }
+#ifdef IN_GAME
+namespace game { static double gridAt(double x, double z); static double outside(double x, double z); }
+#endif
+static bool atHome; // (run in the page's own module: every height is there, the layout's chunks put in as they're stood on)
 static double gH(double x, double z) {
+#ifdef IN_GAME
+  if (atHome) return game::gridAt(x, z);
+#endif
   if (hasG) { if (absentC.n) { const i64 k = ckey(fl(x / RG->lsize), fl(z / RG->lsize)); if (k != abK) { abK = k; abIs = absentC.get(k) >= 0; if (abIs) { bool have = false; for (int q = 0; q < needCh.n; q++) have |= needCh[q] == (double)k; if (!have) needCh.push((double)k); } } if (abIs) return 0; }
     const double y = sampleGrid(*RG, x, z); if (y == y) return y; }
   return ask(x, z, 0); }
-static double mH(double x, double z) { if (hasG) { const double y = meshH(*RG, x, z); if (y == y) return y; } return ask(x, z, 1); }
+static double mH(double x, double z) {
+  if (hasG) { const double y = meshH(*RG, x, z); if (y == y) return y; }
+#ifdef IN_GAME
+  if (atHome) return game::outside(x, z);
+#endif
+  return ask(x, z, 1); }
 static bool twoRoads(double x, double z) { if (hasG) return RG->rs && rQ(*RG->rs, x, z) && RG->rs->nIn > 1; return ask(x, z, 2) > 0; }
 
 // ---- a material's mesh being put together
@@ -284,7 +296,7 @@ static void outSoup(int s, Soup& S, double size, double far = 0) { const int n =
     for (int k = 0; k < 3; k++) { float* v = V + (t + k) * 6; i32* e = K + (t + k) * 6; memcpy(v, a + k * 3, 12); memcpy(v + 3, N, 12); memcpy(e, v, 12); for (int g = 0; g < 3; g++) e[3 + g] = (i32)jround((double)N[g] * 128); } }
   const Weld w = weld((const float*)K, n, 6); float *p = pick(V, w, 6, 0, 3), *m = pick(V, w, 6, 3, 3); Vec<Piece> L; if (size > 0) pieces(w.ix, p, 0, n, size, L); out(s, p, w.nv * 3); out(s + 1, m, w.nv * 3); out(s + 2, L.p, L.n * 11); out(s + 6, boundsOf(p, w.nv), 10); if (far > 0 && L.n) { Vec<u32> A; Vec<i32> R; coarse(w.ix, L, p, m, w.nv, far, A, R); if (A.n * 3 < n * 2) { out(s + 3, A.p, A.n); out(s + 4, R.p, R.n); } } outIndex(s + 5, w.ix, n, w.nv); }
 
-// the arrays (roadWork.js tileArrays): 0 numbers { flags, tier, skirts' width, chunk's size, posts' step, pieces' size, the decks' squares }, 1-6
+// the arrays (roadTiles.h tileArrays): 0 numbers { flags, tier, skirts' width, chunk's size, posts' step, pieces' size, the decks' squares }, 1-6
 // the roads, 7-9 the junction boxes near them, 10-12 those to mesh, 13-14 plazas, 15 the baked chunks, 16-18 heights
 static void tileJob(const Ground& G, bool g) {
   tN = (double*)arr<double>(0); tFlags = (int)tN[0]; tTier = (int)tN[1]; heightsIn(G, g, 16, 17, 18); if (g) tFlags = G.rs ? tFlags | T_rs : tFlags & ~T_rs; for (int q = 0; q < NMAT; q++) { MT[q] = Mat(); MT[q].order = -1; } matSeq = 0; RD = {}; MB = {};
@@ -296,10 +308,12 @@ static void tileJob(const Ground& G, bool g) {
   for (int q = 0; q <= M_skirt; q++) if (q != M_kerb) outMat(8 + q * 8, MT[q]); outSoup(64, B, tN[5], tTier < 2 ? 3 : 0); outSoup(72, T, tN[5]); outSoup(80, L, tN[5]); }
 
 // ---- the network, once a place: every road's junctions (roads.js junctionsGen), and by tile the roads its bridges and tubes ask about
-// 0 numbers { city, us, tiles }, 1 roads' first points, 2 points x z, 3 bridge or tube (a byte a point), 4 { half width, score, width } a road, 5
+// 0 numbers { city, us, tiles, see pointsIn }, 1 roads' first points, 2 points x z, 3 bridge 1, tube 4 (a byte a point), 4 { half width, score, width } a road, 5
 // flags (1 minor, 2 a town's street), 6 its tile, 7-8 its nodes { first; point, node }, 9 the boxes' nodes { node, box }, 10-11 the boxes' arms
+// (the points as whole numbers, 1 / C[3] m: 12 their x, 13 their z, and none in 2)
+static const double* pointsIn(double q) { const int n = AL[12]; if (!n) return arr<double>(2); const i32 *x = arr<i32>(12), *z = arr<i32>(13); double* X = anew<double>(n * 2); for (int i = 0; i < n; i++) { X[i * 2] = x[i] / q; X[i * 2 + 1] = z[i] / q; } return X; }
 static void netJob() {
-  const double *C = arr<double>(0), *X = arr<double>(2), *W = arr<double>(4), *AR = arr<double>(11); const i32 *st = arr<i32>(1), *tl = arr<i32>(6), *js = arr<i32>(7), *jp = arr<i32>(8), *bn = arr<i32>(9), *ba = arr<i32>(10); const u8 *F = arr<u8>(3), *fl_ = arr<u8>(5); const int nr = AL[1] - 1; const bool city = C[0] != 0, us = C[1] != 0;
+  const double *C = arr<double>(0), *X = pointsIn(C[3]), *W = arr<double>(4), *AR = arr<double>(11); const i32 *st = arr<i32>(1), *tl = arr<i32>(6), *js = arr<i32>(7), *jp = arr<i32>(8), *bn = arr<i32>(9), *ba = arr<i32>(10); const u8 *F = arr<u8>(3), *fl_ = arr<u8>(5); const int nr = AL[1] - 1; const bool city = C[0] != 0, us = C[1] != 0;
   double* S = anew<double>(st[nr] + 1); for (int k = 0; k < nr; k++) { double s = 0; for (int i = st[k]; i < st[k + 1]; i++) { if (i > st[k]) s += hyp2(X[i * 2] - X[i * 2 - 2], X[i * 2 + 1] - X[i * 2 - 1]); S[i] = s; } }
   IMap box, arm; box.init(AL[9] / 2 + 8); arm.init(AL[11] + 8); for (int q = 0; q < AL[9]; q += 2) box.set(bn[q], bn[q + 1]); auto akey = [](int b, int k, int j, int s) { return (((((i64)b << 22) | k) << 16) | j) << 1 | s; }; for (int q = 0; q < AL[11]; q++) arm.set(akey(ba[q * 4], ba[q * 4 + 1], ba[q * 4 + 2], ba[q * 4 + 3] > 0), q);
   struct At { int nd, k, j, end; }; Vec<At> A; IMap nodes; nodes.init(js[nr] + 8); Vec<i32> cnt, nd; for (int k = 0; k < nr; k++) if (!(fl_[k] & 1)) for (int q = js[k]; q < js[k + 1]; q++) { int e = nodes.get(jp[q * 2 + 1]); if (e < 0) { e = nd.n; nodes.set(jp[q * 2 + 1], e); nd.push(jp[q * 2 + 1]); cnt.push(0); } cnt[e]++; const int j = jp[q * 2]; A.push({e, k, j, j == 0 || j == st[k + 1] - st[k] - 1}); }
@@ -317,7 +331,7 @@ static void netJob() {
   out(1, o0, nr + 1); out(2, o1, m * 4);
   /* (the roads near a tile's bridges and tubes: every one with a segment through a 40 m cell one of those reaches, its own width and any other's wide) */
   const double CC = 40; double wide = 0; for (int k = 0; k < nr; k++) wide = hi(wide, W[k * 3]); IMap cell; cell.init(4096); struct Mk { int t, next; }; Vec<Mk> K; const int nt = (int)C[2];
-  for (int k = 0; k < nr; k++) for (int i = st[k]; i + 1 < st[k + 1]; i++) { if (!(F[i] | F[i + 1])) continue; const double pad = W[k * 3] + wide + 5, *a = X + i * 2, *b = a + 2; for (double x = fl((lo(a[0], b[0]) - pad) / CC); x <= fl((hi(a[0], b[0]) + pad) / CC); x++) for (double z = fl((lo(a[1], b[1]) - pad) / CC); z <= fl((hi(a[1], b[1]) + pad) / CC); z++) { const i64 c = pkey(x, z); const int h = cell.get(c); bool have = false; for (int e = h; e >= 0; e = K[e].next) have |= K[e].t == tl[k]; if (!have) { K.push({tl[k], h}); cell.set(c, K.n - 1); } } }
+  for (int k = 0; k < nr; k++) for (int i = st[k]; i + 1 < st[k + 1]; i++) { if (!((F[i] | F[i + 1]) & 5)) continue; const double pad = W[k * 3] + wide + 5, *a = X + i * 2, *b = a + 2; for (double x = fl((lo(a[0], b[0]) - pad) / CC); x <= fl((hi(a[0], b[0]) + pad) / CC); x++) for (double z = fl((lo(a[1], b[1]) - pad) / CC); z <= fl((hi(a[1], b[1]) + pad) / CC); z++) { const i64 c = pkey(x, z); const int h = cell.get(c); bool have = false; for (int e = h; e >= 0; e = K[e].next) have |= K[e].t == tl[k]; if (!have) { K.push({tl[k], h}); cell.set(c, K.n - 1); } } }
   i32 *seen = anew<i32>(nt + 1), *n0 = azero<i32>(nt + 2); memset(seen, 0xff, nt * 4 + 4); Vec<i32> pr; if (K.n) for (int k = 0; k < nr; k++) for (int i = st[k]; i + 1 < st[k + 1]; i++) { const double *a = X + i * 2, *b = a + 2; for (double x = fl(lo(a[0], b[0]) / CC); x <= fl(hi(a[0], b[0]) / CC); x++) for (double z = fl(lo(a[1], b[1]) / CC); z <= fl(hi(a[1], b[1]) / CC); z++) for (int e = cell.get(pkey(x, z)); e >= 0; e = K[e].next) if (seen[K[e].t] != k) { seen[K[e].t] = k; pr.push(K[e].t); pr.push(k); n0[K[e].t + 1]++; } }
   for (int t = 0; t < nt; t++) n0[t + 1] += n0[t]; i32 *w = anew<i32>(nt + 1), *ids = anew<i32>(pr.n / 2 + 1); memcpy(w, n0, nt * 4 + 4); for (int e = 0; e < pr.n; e += 2) ids[w[pr[e]]++] = pr[e + 1]; out(3, n0, nt + 1); out(4, ids, pr.n / 2); }
 
@@ -335,14 +349,19 @@ static void railJob(const Ground& G, bool g) {
         i0 = i1; } } }
   if (askNew.n || needCh.n) return; for (int q = 0; q < 3; q++) { Mat& M = MT[q]; if (!M.idx.n) continue; normalsFrom(M, 0, 0); M.order = q; M.split = 0; outMat(8 + q * 8, M); } }
 
-// ---- the outer sea's depths for the water shader (tiles.js updateWaterDepth): half floats, the texels of the last map kept where
-// nothing changed; 0 { side, origin x, z, texel, shift in x, z, the water's level, the tiles' size }, 1 the last map, 2 boxes changed since,
-// 3 tiles { x0, z0, step, segments, where its heights start } (the first the core, half its size at -x0), 4 heights. Answers: the
-// map, and which texels lie on neither the core nor a tile (the page's to work out)
-static u16 half16(double v) { v = hi(-65504, lo(65504, v)); const float f = (float)v; u32 b; __builtin_memcpy(&b, &f, 4); const int e = (int)((b >> 23) & 255) - 127; const u32 s = (b >> 16) & 0x8000, m = b & 0x7fffff; if (e < -27) return s; if (e < -14) return (u16)((0x400 >> (-e - 14)) | s) + (u16)(m >> (-e - 1)); if (e <= 15) return (u16)(((e + 15) << 10) | s) + (u16)(m >> 13); return s | 0x7c00; }
-static void depthJob() {
-  const double *C = arr<double>(0), *B = arr<double>(2), *D = arr<double>(3); const int R = (int)C[0], di = (int)C[4], dj = (int)C[5], nb = AL[2] / 4, nd = AL[3] / 5; const u16* W = arr<u16>(1); const float* H = arr<float>(4); const double tx = C[3], T = C[7]; u16* o = anew<u16>(R * R); Vec<i32> left; IMap at; at.init(nd + 8); for (int q = 1; q < nd; q++) at.set(pkey(jround(D[q * 5] / T), jround(D[q * 5 + 1] / T)), q);
-  i64 lk = 0; int lq = -2; for (int j = 0; j < R; j++) for (int i = 0; i < R; i++) { const double x = C[1] + (i + 0.5) * tx, z = C[2] + (j + 0.5) * tx; bool keep = AL[1] && i + di >= 0 && i + di < R && j + dj >= 0 && j + dj < R; for (int b = 0; b < nb && keep; b++) keep = !(x >= B[b * 4] && x < B[b * 4 + 2] && z >= B[b * 4 + 1] && z < B[b * 4 + 3]); if (keep) { o[j * R + i] = W[(j + dj) * R + i + di]; continue; }
-    const double hx = (x - D[0]) / D[2], hz = (z - D[1]) / D[2]; int q = 0; if (!(hx >= 0 && hz >= 0 && hx < D[3] && hz < D[3])) { const i64 k = pkey(fl(x / T), fl(z / T)); if (k != lk || lq == -2) { lk = k; lq = at.get(k); } q = lq; if (q < 0) { left.push(j * R + i); o[j * R + i] = 0; continue; } }
-    const double *d = D + q * 5, top = d[3] - 1e-6; o[j * R + i] = half16((q ? triAt(H + (int)d[4], (int)d[3] + 1, lo(top, hi(0, (x - d[0]) / d[2])), lo(top, hi(0, (z - d[1]) / d[2]))) : triAt(H + (int)d[4], (int)d[3] + 1, hx, hz)) - C[6]); }
-  out(1, o, R * R); out(2, left.p, left.n); }
+// ---- a job, or its answer, as one block of bytes: what goes between the page and a worker, and what the drawing reads a tile from
+// (roadTiles.h). First a pair for each array { where in the block, how many }, then the arrays, each at a multiple of 16
+struct Piece1 { i32 at, bytes, to; }; // (one to copy: from where, to where in the block)
+static struct { i32 bytes, n; Piece1 a[132]; i32 head[256]; } PK;
+static void packOpen(int pairs) { PK.n = 1; PK.bytes = pairs * 8; PK.a[0] = {(i32)(uptr)PK.head, PK.bytes, 0}; memset(PK.head, 0, sizeof PK.head); }
+static void packAdd(int s, const void* p, int n, int size) { if (!n) return; const i32 to = (PK.bytes + 15) & ~15; PK.head[s * 2] = to; PK.head[s * 2 + 1] = n; PK.a[PK.n++] = {(i32)(uptr)p, n * size, to}; PK.bytes = to + n * size; }
+// a job's (P, N: its arrays: netJob, tileJob)
+static void packJob(int kind, const iptr* P, const i32* N) { static const u8 Z[2][16] = {{8, 4, 8, 1, 8, 1, 4, 4, 4, 4, 4, 8, 4, 4, 0, 0}, {8, 4, 8, 8, 1, 8, 8, 4, 8, 4, 4, 8, 4, 4, 8, 4}}; packOpen(16); for (int q = 0; q < 16; q++) packAdd(q, (const void*)P[q], N[q], Z[kind][q]); }
+// its answer's (RO)
+static void packAnswer(int kind) {
+  packOpen(128); auto add = [](int s, int size) { packAdd(s, (const void*)RO[s * 2], (int)RO[s * 2 + 1], size); }; if (kind == 0) { add(1, 4); add(2, 8); add(3, 4); add(4, 4); return; }
+  for (int s = 8; s <= 80; s += 8) { const bool soup = s >= 64; for (int k = 0; k < 8; k++) add(s + k, k == 5 ? (RO[s * 2 + 1] / 3 > 65535 ? 4 : 2) : k == 6 || (soup && k == 2) ? 8 : 4); }
+}
+static void packTo(u8* B) { for (int k = 0; k < PK.n; k++) memcpy(B + PK.a[k].to, (const void*)(uptr)(u32)PK.a[k].at, PK.a[k].bytes); }
+template <class T> static const T* inBlock(const u8* B, int s) { const i32* h = (const i32*)B + s * 2; return h[1] ? (const T*)(B + h[0]) : 0; }
+static inline int countIn(const u8* B, int s) { return ((const i32*)B)[s * 2 + 1]; }

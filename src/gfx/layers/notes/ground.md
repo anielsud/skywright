@@ -35,7 +35,7 @@ Patterns that worked:
   WeakRefs so a World is never kept by it). Before readiness 3 every restart dropped the tiles and drew none until each
   was built again (0 of 40 at New York, the space view's pale patch). The far field rebuilds at each flight's start.
 - **`onBeforeRender` work** is called from `update` (the far field's sectors in view, `kern/farland.h see` -> `DRAW_RANGE`); the layout's
-  `cover` of a mesh that is no longer a three object is the same test (`Layout.drawnOver`) when `maskVer` moves.
+  ground under it is left out by `kern/land.h frame` whenever what is covered changes.
 - **Textures from three objects**: `kit.tex(t)` uploads a `DataTexture`'s array or an `ImageBitmap` (web upload) once,
   and again when `t.version` moves; three's filters, wrap and anisotropy become sampler bits (`samplerOf`). Low caps
   anisotropy at `aniso.js` `LOW_ANISO`. A texture shared by several layers is the kit's, destroyed a task after the last layer

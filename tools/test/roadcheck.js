@@ -9,10 +9,11 @@
 //   crossings: two roads crossing on the ground without a shared node are either level (0.3 m) or clearly apart (3 m).
 // Only inside the core map (200 m in from its edge: the roads stop there).
 // The roads are read from world.net, not through the code under test's own junction logic.
-export const nodeSuite = { files: ['src/roads.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
+export const nodeSuite = { files: ['src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/ref/roads/block.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
 
 import { layoutWanted } from '../../src/layout/format.js';
 import { Stage } from '../../src/place.js';
+import { ribbonsOf } from './ref/roads/block.js';
 import { carsDrawn, lampsLit, recordsOf } from './ref/airlayers/drawn.js';
 
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
@@ -85,12 +86,13 @@ async function minorCheck(w, c, ctx) {
   }
   // drawn: a ray down onto the built road meshes (ribbons and plazas), at the surface physics stands on
   const G = w.roadGroup.userData, rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+  const made = new Map(), meshOf = (r) => { if (!made.has(r)) { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); g.setIndex(new THREE.BufferAttribute(r.idx, 1)); made.set(r, new THREE.Mesh(g, r.key === 'paths' ? G.ribbonMats.path : G.ribbonMats[r.key])); } return made.get(r); };
   let drawn = 0, apart = 0, paved = 0, soft = 0; const ex = { drawn: [], apart: [], paved: [] };
   { // (a road's meshes are in the tile of its first point: the tiles nearest each spot and its road's first point)
     for (const sp of spots) { sp.lay = await layoutMeshes(w, sp.x, sp.z); if (sp.lay) { sp.meshes = sp.lay; continue; } /* (inside a baked layout chunk: what it draws, not today's ribbons, hidden there) */
       const by = (q) => G.tiles.map((t) => [Math.hypot(t.x - q.x, t.z - q.z), t]).sort((a, b) => a[0] - b[0]).map((e) => e[1]), near = [...new Set([...by(sp).slice(0, 4), ...(sp.first ? by(sp.first).slice(0, 4) : [])])];
       for (const t of near) if (!t.built) G.update({ x: t.x, y: 0, z: t.z }, 1e9, 10);
-      sp.meshes = near.flatMap((t) => t.meshes.filter((m) => m.isMesh && !m.isInstancedMesh && /^(path3|tarmac)/.test(m.material.look?.key || ''))); }
+      sp.meshes = ribbonsOf(G).filter((r) => (r.kind === 't' || r.key === 'paths') && near.some((t) => t.i === r.tile)).map(meshOf); }
     for (const sp of spots) {
       const meshes = sp.meshes;
       const g = w.groundAt(sp.x, sp.z), at = `(${Math.round(sp.x)}, ${Math.round(sp.z)}) ${sp.what}`;
@@ -181,7 +183,7 @@ function detailSpots(w, roads, lim, out) {
   }
 }
 
-// The ground never shows through the road (#228): over the road surfaces the game draws (roads.js buildRoadMeshes:
+// The ground never shows through the road (#228): over the road surfaces the game draws (kern/roads.h:
 // tarmac, gravel shoulders, a city's pavements; not bridge decks or tunnels), sampled every ~2 m, the ground each of
 // its meshes draws there may not be above them: the coarse core mesh (H, far away), the patch (the baked grid Hh,
 // round the camera) and the detail mesh (kern/closeup.h, close up: built at `spots` road points, compared over
@@ -194,11 +196,10 @@ export function bleedCheck(w, { spots = 6, stride = 1 } = {}) {
   for (const t of G.userData.tiles) if (!t.built) G.userData.update({ x: t.x, y: 0, z: t.z }, 1e9, 1e9); // (a city builds those within ROAD_D of the camera)
   // the road triangles: [x, y, z] x 3 per triangle
   const tris = [];
-  G.traverse((m) => {
-    const U = m.isMesh && !m.isInstancedMesh && m.material?.userData?.U; if (!U || m.material.userData === w.patchMat.userData || !(U.rLW || U.gTint || U.sD)) return;
-    const pos = m.geometry.attributes.position.array, idx = m.geometry.index?.array, nt = idx ? idx.length / 3 : pos.length / 9;
+  for (const { kind, pos, idx } of ribbonsOf(G.userData)) {
+    if (!kind) continue; const nt = idx.length / 3; /* (not a skirt) */
     for (let t = 0; t < nt; t += stride) { const v = []; for (let q = 0; q < 3; q++) { const k = idx ? idx[t * 3 + q] : t * 3 + q; v.push(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]); } if (v[0] !== v[3] || v[2] !== v[5]) tris.push(v); }
-  });
+  }
   // (a tunnel's tube, a bridge deck: not on the ground)
   const tube = (x, z, y) => { const C = RS.cell, ci = Math.floor((x + RS.half) / C), cj = Math.floor((z + RS.half) / C); if (ci < 0 || cj < 0 || ci >= RS.nC || cj >= RS.nC) return false; const c = cj * RS.nC + ci, S = RS.seg;
     for (let k = RS.start[c]; k < RS.start[c + 1]; k++) { const o = RS.ids[k] * 9; if (!(S[o + 7] & 8)) continue; const ax = S[o], az = S[o + 1], dx = S[o + 2] - ax, dz = S[o + 3] - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
@@ -319,13 +320,7 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
   // shaders cut out
   const G = w.roadGroup, C = 4, K = 1000, key = (a, b) => (a + 4e4) * 1e5 + (b + 4e4);
   for (const t of G.userData.tiles) if (!t.built && J.some((j) => Math.abs(j.x - t.x) < 2100 && Math.abs(j.z - t.z) < 2100)) G.userData.update({ x: t.x, y: 0, z: t.z }, 1e9, 1);
-  const meshes = [];
-  G.traverse((m) => {
-    const U = m.isMesh && !m.isInstancedMesh && m.material?.userData?.U; if (!U || m.material.userData === w.patchMat.userData) return;
-    const kind = U.rLW ? 't' : U.sD ? 'p' : U.gTint ? 's' : null; if (!kind || !m.geometry.attributes.position) return;
-    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-    const A = m.geometry.attributes; meshes.push({ kind, bb: m.geometry.boundingBox, pos: A.position.array, uv: A.uv?.array, ri: A.rinfo?.array, rj: A.rjunc?.array, idx: m.geometry.index?.array });
-  });
+  const meshes = ribbonsOf(G.userData).filter((r) => r.kind).map((r) => ({ ...r, bb: { min: { x: r.box[0], z: r.box[2] }, max: { x: r.box[3], z: r.box[5] } } }));
   const res = J.map((j) => ({ j, hole: 0, bleed: 0, apart: 0, n: 0, worst: 0, top: null }));
   const each = (r, fn) => { const H = r.j.hull; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [a, b] of H) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); z0 = Math.min(z0, b); z1 = Math.max(z1, b); }
     let q = 0; for (let sx = Math.ceil(x0 * 2) / 2 + 0.25; sx < x1; sx += 0.5) for (let sz = Math.ceil(z0 * 2) / 2 + 0.25; sz < z1; sz += 0.5) if (r.j.parts.some((A) => inHull(A, sx, sz))) fn(sx, sz, q++); return q; };
@@ -460,9 +455,8 @@ export async function pavementCheck(w, { within = null, keep = false } = {}) { /
     if (!t.built) G.userData.update({ x: t.x, y: 0, z: t.z }, 1e9, 1);
     // its pavement triangles, per 4 m cell
     const tris = [], cells = new Map();
-    for (const m of t.meshes) {
-      const U = m.isMesh && !m.isInstancedMesh && m.material?.userData?.U; if (!U || !U.sD) continue;
-      const A = m.geometry.attributes, pos = A.position.array, rj = A.rjunc?.array, uv = A.uv?.array, idx = m.geometry.index?.array, nt = idx ? idx.length / 3 : pos.length / 9;
+    for (const { pos, rj, uv, idx } of ribbonsOf(G.userData).filter((r) => r.kind === 'p' && r.tile === t.i)) {
+      const nt = idx.length / 3;
       for (let q = 0; q < nt; q++) {
         const a = idx ? idx[q * 3] : q * 3, b = idx ? idx[q * 3 + 1] : q * 3 + 1, c = idx ? idx[q * 3 + 2] : q * 3 + 2;
         const x0 = Math.min(pos[a * 3], pos[b * 3], pos[c * 3]), x1 = Math.max(pos[a * 3], pos[b * 3], pos[c * 3]), z0 = Math.min(pos[a * 3 + 2], pos[b * 3 + 2], pos[c * 3 + 2]), z1 = Math.max(pos[a * 3 + 2], pos[b * 3 + 2], pos[c * 3 + 2]);
@@ -646,16 +640,16 @@ export async function safetyCheck(w) {
 // lamps' posts round Midtown (roads.js, the tiles within 700 m built): how many stand on a road's carriageway (closer to
 // a road's centre line than its half width; bridge decks and tunnels aside: they're above or below).
 export async function postsCheck(w) {
-  const THREE = await import('three'), { RoadLanes } = await import('../../src/roadLanes.js'), { Signals } = await import('../../src/signals.js'), { toLocal } = await import('../../src/realworld.js');
+  const { RoadLanes } = await import('../../src/roadLanes.js'), { Signals } = await import('../../src/signals.js'), { toLocal } = await import('../../src/realworld.js');
   const C = 20, cells = new Map();
   for (const rd of w.net.roads) { if (rd.kind === 'rail' || rd.minor) continue; const P = rd.pts; for (let i = 0; i + 1 < P.length; i++) { if ((rd.bridge?.[i] && rd.bridge?.[i + 1]) || (rd.tube?.[i] && rd.tube?.[i + 1])) continue; const a = P[i], b = P[i + 1]; const i0 = Math.floor(Math.min(a.x, b.x) / C), i1 = Math.floor(Math.max(a.x, b.x) / C), j0 = Math.floor(Math.min(a.z, b.z) / C), j1 = Math.floor(Math.max(a.z, b.z) / C); for (let u = i0; u <= i1; u++) for (let v = j0; v <= j1; v++) { const k = u + ',' + v; let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push([a, b, rd.width / 2]); } } }
   const onRoad = (x, z) => { for (const [a, b, hw] of cells.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) { const ex = b.x - a.x, ez = b.z - a.z, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l)) : 0; if (Math.hypot(a.x + ex * t - x, a.z + ez * t - z) < hw) return true; } return false; };
   const S = new Signals(new RoadLanes(w.net), { city: !!w.loc.city }); let sig = 0, sigOn = 0; const ex = [];
   for (const n of S.nodes.values()) { S.pole(n); sig++; if (onRoad(n.px, n.pz)) { sigOn++; if (ex.length < 3) ex.push(`(${Math.round(n.x)}, ${Math.round(n.z)})`); } }
-  const [x, z] = toLocal(w.real.meta, 40.7531, -73.9810), G = w.roadGroup.userData, m4 = new THREE.Matrix4(), p = new THREE.Vector3();
+  const [x, z] = toLocal(w.real.meta, 40.7531, -73.9810), G = w.roadGroup.userData;
   G.update({ x, y: 0, z }, 0, 700);
   let lamps = 0, lampsOn = 0; const lex = [];
-  for (const t of G.tiles) if (t.built && Math.hypot(t.x - x, t.z - z) < 1000) for (const m of t.meshes) if (m.isInstancedMesh) for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, m4); p.setFromMatrixPosition(m4); lamps++; if (onRoad(p.x, p.z)) { lampsOn++; if (lex.length < 3) lex.push(`(${Math.round(p.x)}, ${Math.round(p.z)})`); } }
+  for (const t of G.tiles) if (t.built && Math.hypot(t.x - x, t.z - z) < 1000) for (let P = t.posts, i = 0; i < P.length; i += 4) { const p = { x: P[i], z: P[i + 2] }; lamps++; if (onRoad(p.x, p.z)) { lampsOn++; if (lex.length < 3) lex.push(`(${Math.round(p.x)}, ${Math.round(p.z)})`); } }
   return { sig, sigOn, lamps, lampsOn, ex, lex };
 }
 

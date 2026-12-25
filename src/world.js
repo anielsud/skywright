@@ -11,7 +11,8 @@ import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
 import { Builder, buildingMaterial, C, wallPx } from './buildings.js';
@@ -35,7 +36,7 @@ import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS, LEVEL_BOX } from './airportGround.js';
+import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
 import { STANDS, farToo } from './airportPlan.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
@@ -53,7 +54,7 @@ import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { ASK, WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
+import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals } from './waves.js';
@@ -148,7 +149,6 @@ export function tilePixels(seed, s, octs, tint, base, amp) {
   }
   return d;
 }
-const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, pixel: 1, post: false },
   medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, pixel: 1.25, post: false },
@@ -330,8 +330,7 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.terrain = this.coreChunks(mat); this.group.add(this.terrain);
-    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
+    this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
@@ -370,27 +369,6 @@ export class World {
     for (const [i, j] of ks) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
     const G = (this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }); for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1;
     return G;
-  }
-  // The core mesh cut into CORE_CHUNKS x CORE_CHUNKS meshes, each with its own bounds, so the renderer culls those off
-  // screen (as one mesh, 33 km across in New York, it was always drawn whole: its bounds always met the view). Each
-  // chunk is the very same vertices, normals and triangles as that stretch of the whole grid (the vertices along a
-  // chunk's edge are copied into both chunks, so they meet exactly), with the one material and its uniforms.
-  // (normals from the heights' central differences: the shader lights this mesh from the baked normal map)
-  coreChunks(mat) {
-    const N = this.N, W = N + 1, H = this.H, step = this.step, half = this.half, K = Math.min(CORE_CHUNKS[this.qName] ?? CORE_CHUNKS.other, N), cut = (k) => Math.round((k * N) / K), g = new Place('terrain core');
-    for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
-      const i0 = cut(ci), i1 = cut(ci + 1), j0 = cut(cj), j1 = cut(cj + 1), n = i1 - i0 + 1, m = j1 - j0 + 1, c = new THREE.BufferGeometry(), pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3), uv = new Float32Array(n * m * 2);
-      for (let j = j0, v = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, v++) {
-        const k = j * W + i, dx = H[i ? k - 1 : k] - H[i < N ? k + 1 : k], dz = H[j ? k - W : k] - H[j < N ? k + W : k], l = Math.sqrt(dx * dx + 4 * step * step + dz * dz);
-        pos[v * 3] = i * step - half; pos[v * 3 + 1] = H[k]; pos[v * 3 + 2] = j * step - half; nor[v * 3] = dx / l; nor[v * 3 + 1] = 2 * step / l; nor[v * 3 + 2] = dz / l; uv[v * 2] = i / N; uv[v * 2 + 1] = 1 - j / N;
-      }
-      c.setAttribute('position', new THREE.BufferAttribute(pos, 3)); c.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); c.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      const idx = new Uint16Array((n - 1) * (m - 1) * 6); let q = 0; // (PlaneGeometry's own triangles: a b d, b c d)
-      for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n, d = a + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = b; idx[q++] = b + 1; idx[q++] = d; }
-      c.setIndex(new THREE.BufferAttribute(idx, 1)); c.computeBoundingSphere(); c.computeBoundingBox();
-      const mesh = new THREE.Mesh(c, mat); mesh.receiveShadow = true; mesh.userData.core = { n, m }; g.add(mesh); // (core: its grid, for the layout to leave out the cells it draws over, Layout.trimCore)
-    }
-    return g;
   }
   // a city's land cover (cover.png: 0 paved, else parks, lawns and woods) for the terrain shader, which paves the open
   // ground near the camera (shaders.js cityPaved)
@@ -431,8 +409,9 @@ export class World {
     const pad = this.bakePad(st), PW = W + 2 * pad, Hp = new Float32Array(PW * PW);
     for (let j = 0; j < W; j++) Hp.set(Hh.subarray(j * W, (j + 1) * W), (j + pad) * PW + pad);
     heightGrid(this, Hp, { x0: -half, z0: -half, sx: st, i0: -pad, j0: -pad, ni: PW, nj: PW, snap: true, keep: [pad, pad + W] });
-    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) };
-    const bake = this.bakeMaps(Hp, R, pad, -half, -half, st, maps, false); while (!bake.next().done);
+    // (the normals, and the shade from the ground's hollows in the albedo's alpha: its colour is the place's photo, over it. The radii are fixed in
+    // metres, 2 and 10 of the core's texels, so the streamed tiles, baked the same way (kern/outer.h), shade like the core)
+    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) }, cs = this.size / this.coreK / this.q.bake; bakeNormals(Hp, R, pad, st, Math.max(1, Math.round(2 * cs / st)), Math.max(1, Math.round(10 * cs / st)), maps.nor, maps.alb);
     this.albedoTex = this.dataTex(maps.alb, W, true);
     this.normalTex = this.dataTex(maps.nor, W);
     const SR = Math.floor(this.q.bake / 2) + 1; // terrain self-shadow map: re-traced when the sun moves, so it keeps the tier's base size
@@ -454,39 +433,6 @@ export class World {
   bakeRes() { return Math.round((this.qName === 'ultra' && this.bake ? Math.max(this.q.bake, 1536) : this.q.bake) * this.coreK / 8) * 8; }
   // Padding (texels) a bake needs around its grid: the wider AO blur radius, plus one for normals.
   bakePad(st) { return Math.max(1, Math.round(10 * (this.size / this.coreK / this.q.bake) / st)) + 1; }
-  // Albedo (+AO in alpha) and normal maps for an (R+1)^2 grid of texels at spacing st starting at (x0,z0). Hp holds the
-  // heights with pad extra texels on every side. Shared by the core bake and the streamed outer tiles, so both look the
-  // same. AO radii are fixed in metres (the core's 2 and 10 texels), so coarser tiles shade like the core. Generator:
-  // yields every few rows so tiles can be built a few ms per frame.
-  *bakeMaps(Hp, R, pad, x0, z0, st, out, colour = true) { // (colour: false, only the normals and AO: a real place's core, its photo over it)
-    const W = R + 1, PW = W + 2 * pad, cs = this.size / this.coreK / this.q.bake, r1 = Math.max(1, Math.round(2 * cs / st)), r2 = Math.max(1, Math.round(10 * cs / st));
-    const { alb, nor } = out, c = new THREE.Color(), n = new THREE.Vector3(), done = bakeNormals(Hp, R, pad, st, r1, r2, nor, alb); // (the normals and AO in compiled code: fieldK.js; below, their JavaScript, and the colours)
-    if (done && !colour) return;
-    /* (past the airport's levelled ground, which is painted: the photos' colours a whole grid at once) */
-    const far = (a, b) => Math.max(a - LEVEL_BOX, -LEVEL_BOX - b) > 0, C = done && (far(x0, x0 + R * st) || far(z0, z0 + R * st)) ? colourGrid(this, x0, z0, st, W, W) : null;
-    if (C) { for (let k = 0, q = 0; q < C.length; k += 4, q += 3) { alb[k] = Math.min(255, C[q] * 255); alb[k + 1] = Math.min(255, C[q + 1] * 255); alb[k + 2] = Math.min(255, C[q + 2] * 255); } return; }
-    const blur = (src, r) => { // separable box blur
-      const a = new Float32Array(PW * PW), b = new Float32Array(PW * PW), M = PW - 1;
-      for (let j = 0; j < PW; j++) { let acc = 0; for (let i = -r; i <= r; i++) acc += src[j * PW + Math.min(M, Math.max(0, i))]; for (let i = 0; i < PW; i++) { a[j * PW + i] = acc / (2 * r + 1); acc += src[j * PW + Math.min(M, i + r + 1)] - src[j * PW + Math.max(0, i - r)]; } }
-      for (let i = 0; i < PW; i++) { let acc = 0; for (let j = -r; j <= r; j++) acc += a[Math.min(M, Math.max(0, j)) * PW + i]; for (let j = 0; j < PW; j++) { b[j * PW + i] = acc / (2 * r + 1); acc += a[Math.min(M, j + r + 1) * PW + i] - a[Math.max(0, j - r) * PW + i]; } }
-      return b;
-    };
-    const b1 = done ? null : blur(Hp, r1), b2 = done ? null : blur(Hp, r2);
-    yield;
-    for (let j = 0; j <= R; j++) {
-      for (let i = 0; i <= R; i++) {
-        const k = j * W + i, p = (j + pad) * PW + i + pad, h = Hp[p], x = x0 + i * st, z = z0 + j * st;
-        n.set(Hp[p - 1] - Hp[p + 1], 2 * st, Hp[p - PW] - Hp[p + PW]).normalize();
-        if (!done) { nor[k * 4] = (n.x * 0.5 + 0.5) * 255; nor[k * 4 + 1] = (n.y * 0.5 + 0.5) * 255; nor[k * 4 + 2] = (n.z * 0.5 + 0.5) * 255; nor[k * 4 + 3] = 0; } // (3: farmland, where the shader drew field parcels: none at the real places)
-        const slope = 1 - n.y;
-        if (colour) this.baseColor(x, z, h, slope, c, n); else c.setRGB(0, 0, 0);
-        // ambient occlusion from local concavity
-        const ao = done ? 0 : clamp(1 - Math.max(0, b1[p] - h) * 0.04 - Math.max(0, b2[p] - h) * 0.006, 0.35, 1);
-        alb[k * 4] = Math.min(255, c.r * 255); alb[k * 4 + 1] = Math.min(255, c.g * 255); alb[k * 4 + 2] = Math.min(255, c.b * 255); if (!done) alb[k * 4 + 3] = ao * 255;
-      }
-      if (j % 8 === 7) yield;
-    }
-  }
   // The baked colours are written as-is and read back as sRGB: that darker, richer look is the game's ground palette.
   dataTex(data, w, srgb = false) {
     const t = new THREE.DataTexture(data, w, w, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
