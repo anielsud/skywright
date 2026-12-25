@@ -80,7 +80,9 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   const committed = readJSON(committedFile), local = readJSON(timesFile), times = { ...committed, ...local };
   const knownMs = work.map((w) => times[key(w)]).filter((v) => v != null).sort((a, b) => a - b), typical = knownMs.length ? knownMs[knownMs.length >> 1] : 2000;
   const est = (w) => times[key(w)] ?? (w.c.cost != null ? w.c.cost * 1000 : typical);
-  const plan = shardPlan(work, shardN, est), queue = plan[shardK - 1].flatMap((g) => g.cases).sort((a, b) => est(b) - est(a));
+  // (the parts are planned on the committed times only: every part must see the same plan, and this machine's own times change as each part ends)
+  const listed = Object.values(committed).sort((a, b) => a - b), mid = listed.length ? listed[listed.length >> 1] : 2000, planned = (w) => committed[key(w)] ?? (w.c.cost != null ? w.c.cost * 1000 : mid);
+  const plan = shardPlan(work, shardN, planned), queue = plan[shardK - 1].flatMap((g) => g.cases).sort((a, b) => est(b) - est(a));
   if (list) {
     if (shardN === 1 && !args.includes('--shard')) { for (const w of work) console.log(`${w.suite}  ${w.c.id ?? w.i}`); process.exit(0); }
     // (dry run: each shard's estimated work, its estimated wall time on --jobs workers, and its groups)
