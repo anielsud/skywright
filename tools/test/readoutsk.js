@@ -70,7 +70,7 @@ async function fly(c, ctx, W, world, ok, tick) {
   for (const p of others) for (const [root, to] of [[labelsN, 'n'], [labelsO, 'o']]) { const el = element('div'); el.dataset.id = String(p.id); el.querySelector('small'); root.append(el); p[to] = el; }
   const V = (x, y, z) => new THREE.Vector3(x, y, z), stub = { get mapTiles() { return { update: () => { const M = world.mapTiles.V; return { c: 'sheet', x0: M.x0, z0: M.z0, span: M.span }; } }; }, heightAt: (x, z) => world.heightAt(x, z), get waterLevel() { return world.waterLevel; }, loc: world.loc };
   const land = d.name === 'Dune Buggy' || d.name === 'Fireboat', stallWarn = !ac.isCar && !ac.isBoat && !ac.isHeli, engines = ac.parts.filter((p) => p.engine), STEP = 1400, frames = [], metricAt = (i) => i % 700 >= 350, hiddenAt = (i) => !c.late && i % 500 >= 430 && i % 500 < 450;
-  const saw = {}, see = (k) => { saw[k] = (saw[k] || 0) + 1; }; let sheetBad = '', drawn = 0, pieces = 0;
+  const saw = {}, see = (k) => { saw[k] = (saw[k] || 0) + 1; }; let sheetBad = '', drawn = 0, pieces = 0, holes = '', last = null;
   link.on('readouts.sheet', () => pieces++);
   const ALT = [2, 60, 250, 340, 2000, 9999, 10500, 40000, 120000, 200000, 80], wave = (i, p, a) => Math.sin(i / p) * a;
   for (let i = 0; i < STEP; i++) {
@@ -100,6 +100,7 @@ async function fly(c, ctx, W, world, ok, tick) {
     if (O.visible === hidden) O.show(!hidden); if (O.was !== metric && O.visible && performance.now() - (O.tSlow ?? -1e9) >= 100) { O.was = metric; O.setUnits(metric ? 'metric' : 'imperial', !!(ac.isCar || ac.isBoat)); } /* (a flight's units are set as it begins: here, with the next numbers) */ O.stallLamp = stallWarn; O.land = land;
     O.update(ac, stub, mission, camera, marks); gvO.step(still ? 0 : 0.03, g, false, shows); for (const p of others) was.updateLabel(p.remote.ac, p.o, camera, metric ? 'metric' : 'imperial');
     const drop = c.late ? 'drawImage' : null; frames.push({ old: look([rootO, hostO, labelsO], drop), now: look([rootN, hostN, labelsN], drop) });
+    if (N.sheet && N.sheet !== last) { last = N.sheet; const a = last.c.px; for (let j = 3; !holes && j < a.length; j += 4) if (a[j] !== 255) holes = `frame ${i}: at ${j}`; }
     // the sheet as the page has it beside the game's own
     const M = world.mapTiles; if (N.sheet && !c.late && !hidden) { const a = N.sheet.c.px, b = M.px.data; if (!sheetBad && (a.length !== b.length || Buffer.compare(Buffer.from(a.buffer), Buffer.from(b.buffer, b.byteOffset, b.length)) && i % 7 === 0 && R.map.news[2] <= R.map.news[0])) sheetBad = `frame ${i}`; drawn++; }
     for (const [n, e] of rootN.named()) { const t = String(e.textContent); if (n === '#h-alt') { if (/AGL/.test(t)) see('agl'); if (/\./.test(t)) see('miles or km'); } if (n === '#h-mission' && t) see(t.replace(/[\d.]+/g, '#')); if (n === '#l-ab' && /ROCKET/.test(t)) see('burning'); if (n === '#h-arrow' && e.style.display === '') see('arrow'); if (n === '#h-ladder' && e.style.display === '') see('ladder'); if (n === '#h-mach' && e.style.color) see('mach colour'); if (n === '#c-thr-v' && /REV/.test(t)) see('reverse'); }
@@ -117,6 +118,7 @@ async function fly(c, ctx, W, world, ok, tick) {
   if (!c.random) ok(shift ? 'every field and canvas call as it was, three frames on' : 'every field and canvas call as it was', bad, `${n} fields, ${calls} canvas calls`); else ok('with repeats and gaps, the last of everything arrives', bad, `${n} fields`);
   if (c.late) { const M = world.mapTiles, a = N.sheet?.c.px, b = M.px.data; ok('the sheet, sent in pieces, whole', !a || a.length !== b.length || Buffer.compare(Buffer.from(a.buffer), Buffer.from(b.buffer, b.byteOffset, b.length)) || N.next ? `${a ? 'differs' : 'none'}${N.next ? ', one half put together' : ''}` : '', `${pieces} pieces`); ok('and only what was new of it', pieces > 3000 ? `${pieces} pieces in ${STEP} frames` : ''); }
   else { ok('the sheet in the page is the game\'s', sheetBad || (drawn < 100 ? `looked at ${drawn} times` : '')); ok('and it was not sent', pieces ? `${pieces} pieces` : ''); }
+  ok('no sheet is shown before it is whole', holes || (last ? '' : 'none shown'));
   ok('no faults, nothing lost', link.faults || link.P.lost ? `${link.faults} ${link.P.lost}` : '');
   const want = { 'units changed': 2, agl: 50, ...(!foot && { 'miles or km': 50 }), ...(mission && { arrow: 50 }), tags: 100, 'mach colour': 50, haze: 20, ...(c.name === 'Rocket' && { ladder: 100, burning: 30 }), ...(ac.isCar && { reverse: 10 }) }, short = Object.entries(want).filter(([k, m]) => !((saw[k] || 0) >= m));
   ok('it came by all it was to', short.length ? short.map(([k, m]) => `${k}: ${saw[k] || 0}, not ${m}`).join('; ') : '', Object.keys(saw).join(', '));
