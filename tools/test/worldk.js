@@ -42,7 +42,8 @@ export async function runCase(c) {
     let on = 0; const bad = [], n = 4000; try { for (let k = 0; k < n; k++) { const x = half + rnd() * T * 3, z = (rnd() * 2 - 1) * T * 2, t = tiles.get(Math.floor(x / T) + ',' + Math.floor(z / T)); on += t ? 1 : 0;
       [[t ? sampleTile(t, x, z) : w.height(x, z), F.hereOut(at, x, z)], [w.rawHeight(x, z), F.hereRaw(at, x, z)], [w.real.height(x, z), F.hereLand(at, x, z)]].forEach(([a, b], q) => { if (!(a === b)) bad.push(`${['as drawn', 'levelled', 'as surveyed'][q]} (${x}, ${z}): ${a}, now ${b}`); }); }
     } finally { O.free(); F.hereTiles(at, w.tiles.K?.p || 0); }
-    if (!(on > 200 && on < n - 200)) bad.push(`${on} of ${n} points on ${tiles.size} built tiles`); say('heights past the core: drawn, levelled, surveyed', bad, n * 3, `, ${on} points on ${tiles.size} built tiles`);
+    let flat = 0; for (let k = 0; k < n; k++) { const x = (rnd() * 2 - 1) * 3000, z = (rnd() * 2 - 1) * 3000, r = w.rawHeight(x, z), s = w.real.height(x, z); flat += r !== s ? 1 : 0; if (!(r === F.hereRaw(at, x, z) && s === F.hereLand(at, x, z))) bad.push(`by the airport (${x}, ${z}): ${r}, ${s}, now ${F.hereRaw(at, x, z)}, ${F.hereLand(at, x, z)}`); }
+    if (!(flat > 100)) bad.push(`${flat} of ${n} points by the airport levelled`); if (!(on > 200 && on < n - 200)) bad.push(`${on} of ${n} points on ${tiles.size} built tiles`); say('heights past the core: drawn, levelled, surveyed', bad, n * 5, `, ${on} points on ${tiles.size} built tiles, ${flat} on levelled ground`);
   }
   if (w.surfs.length) {
     const bad = [], o = new THREE.Vector3(), d = new THREE.Vector3(), v = (a) => a && [a.t ?? a.pen, ...a.n.toArray(), a.type].join(), n = { rays: 0, hits: 0, points: 0, inside: 0 }; let tops = 0;
