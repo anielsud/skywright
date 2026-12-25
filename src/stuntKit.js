@@ -5,7 +5,7 @@
 // Everything draws with five shared materials (earth, paint, signs, lamps, night light pools) and no
 // lights of its own (the light set is fixed: see main.js applyQuality), so nothing compiles mid-flight.
 import * as THREE from 'three';
-import { CollisionMesh } from './collide.js';
+import { placedMesh } from './sitesK.js';
 import { parkModel } from './placeModels.js';
 import { glowTexture } from './materials.js';
 import { picture } from './pictures.js';
@@ -69,7 +69,7 @@ export class Site {
   constructor(world, O, yaw, id) {
     this.w = world; this.O = O; this.yaw = yaw; this.cs = Math.cos(yaw); this.sn = Math.sin(yaw); this.hideAt = 9000;
     const M = (this.model = parkModel(id));
-    this.cm = CollisionMesh.placed(M.coll(), O, this.cs, this.sn);
+    this.cm = placedMesh(M.coll(), O, this.cs, this.sn);
     this.boosts = M.boosts.map((b) => ({ ...b, a: this.W(V(...b.a)), t: this.Wd(V(...b.t)), r: this.Wd(V(...b.r)) }));
   }
   // park frame <-> world

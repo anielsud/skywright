@@ -25,15 +25,7 @@ export class CollisionMesh {
     for (const v of [na, nb, nc]) if (v && v.x * nx + v.y * ny + v.z * nz > 0.2) this.raw.push(v.x, v.y, v.z); else this.raw.push(nx, ny, nz);
     this.n++;
   }
-  // a stored model's triangles (a: raw's 20 numbers each, in the model's own frame), standing at O, turned about y (c, s: its cosine and sine)
-  static placed(a, O, c, s) {
-    const m = new CollisionMesh(), r = (m.raw = Float64Array.from(a)); m.n = a.length / 20;
-    for (let i = 0; i < r.length; i += 20) {
-      for (let k = i; k < i + 9; k += 3) { const x = r[k], z = r[k + 2]; r[k] = O.x + (x * c + z * s); r[k + 1] += O.y; r[k + 2] = O.z + (-x * s + z * c); }
-      for (let k = i + 11; k < i + 20; k += 3) { const x = r[k], z = r[k + 2]; r[k] = x * c + z * s; r[k + 2] = -x * s + z * c; }
-    }
-    return m;
-  }
+  // (a stored model's triangles stood in its place: sitesK.js placedMesh)
   build() { this.raw = Float64Array.from(this.raw); return this; } // (done: its grid is made where it is asked about, kern/world.h shapeOf)
 }
 

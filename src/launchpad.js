@@ -3,7 +3,7 @@
 // sized from the vehicle about to fly, or from the stock Rocket when something else flies), lightning and flood-light
 // masts, a blockhouse, propellant spheres, gas bottles and a water tower.
 //
-// The site is found procedurally (findPadSite): flat ground in the airfield's cleared zone (no trees, no real
+// The site is found procedurally (kern/sitesBuild.h, which also makes what stands there): flat ground in the airfield's cleared zone (no trees, no real
 // buildings there), clear of the runways, the apron and the airport buildings, off roads and out of water.
 //
 // Collision is deliberately simple (flat surfaces): ground(x, z, y) answers World.groundAt on the pad, with the stand's
@@ -14,124 +14,43 @@
 // material, the stand is a handful of meshes on cached paint materials, and the lamps join the world's night lights.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { ALS, LOC_Z } from './airportKit.js';
-import { Builder, C } from './buildings.js';
 import { launchPieces } from './placeModels.js';
 import { uprightStage } from './launchStand.js';
 import { Built } from './built.js';
 import { analyze } from './design.js';
-import { inFence } from './airportGround.js';
 import { WorldK } from './worldK.js';
 import { KeptK } from './keptK.js';
-import { putIn } from './kernMod.js';
+import { launchPad, padSlab } from './sitesK.js';
 
 export const HALF = 17; // the slab: 34 m square
 const RAISE = 1.2; // slab top above the ground
 const RAMP = 11, RAMP_W = 8; // access ramp on the -z side
 const SPILL = 14; // concrete spillway beyond the trench exit (+z side)
-const PAD = { HALF, RAMP, RAMP_W }; // (the slab and ramp as something to stand on: worldK.js, kern/world.h padAt)
-const R_SITE = 56; // the whole complex fits in this radius (kern/missions.h SITE)
+const SITE = 56; // the whole complex fits in this radius (kern/missions.h SITE)
+const PAD = { HALF, RAISE, SPILL, SITE, RAMP, RAMP_W }; // (the slab and ramp: built by kern/sitesBuild.h, stood on by kern/world.h padAt)
 const PUFF = 15; // (numbers a puff of steam: Launch::Puff)
 const UP = new THREE.Vector3(0, 1, 0);
 // the stock Rocket's standFit (launchStand.js), as measured from the built one: tools/test/vehiclek.js says what to write here when it changes
 export const STOCK_FIT = { c: { x: 2.220446049250313e-16, z: 8.881784197001252e-16 }, Rf: 3.1879999399185177, yRest: -5.029999984524137, y0: -5.029999984524137, y1: 7.199999809265137, reach: 4.079059915313288 };
 
-// Where the complex goes: the flattest clear spot in the airfield's cleared zone (flora.js and realBuildings.js keep
-// trees and buildings off x -380..580, |z| < 1250 around the airport), away from the runways, apron, airport
-// buildings and roads, and out of water. Scored for flatness, then for a spot well off the runways (~330 m) and
-// beside the middle of the field.
-export function findPadSite(world) {
-  const rw = world.runways || [], P = new THREE.Vector3();
-  const clearOfAirport = (x, z, m) => {
-    for (const r of rw) if (Math.abs(x - r.x) < r.width / 2 + 140 + m && Math.abs(z) < r.len / 2 + 220 + m) return false;
-    for (const r of rw) if (Math.abs(x - r.x) < ALS.half + 10 + m && z > 0 && z < r.len / 2 + ALS.start + ALS.rows * ALS.step + 20 + m) return false; // approach lights (airportKit.js)
-    for (const r of rw) if (Math.abs(x - r.x) < 40 + m && z < 0 && z > -r.len / 2 - LOC_Z - 20 - m) return false; // localizer
-    const G = world.gate; if (G && x > 300 - m && x < G.x + 70 + m && Math.abs(z - G.z) < 30 + m) return false; // the landside road (airportGround.js)
-    if (x > 40 - m && x < 450 + m && Math.abs(z) < 270 + m) return false; // apron, terminal, hangars, tower, fuel farm
-    if (Math.hypot(x + 45, z - 600) < 30 + m) return false; // windsock
-    if (!inFence(x, z, -m)) return false; // (inside the fence: not its south-east corner, the real place's, airportGround.js)
-    return true;
-  };
-  const rings = [[0, 1], [10, 8], [20, 10], [32, 12], [44, 14], [R_SITE, 16]];
-  const test = (x, z, strict) => {
-    let lo = Infinity, hi = -Infinity, loC = Infinity, hiC = -Infinity;
-    for (const [r, n] of rings) for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + r * 0.1, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
-      const g = world.groundAt(px, pz);
-      if (g.type === 'water' || g.type === 'runway' || world.isPaved?.(px, pz)) return null;
-      if (strict && world.nearRoad(px, pz, 4)) return null;
-      if (world.treeHit(P.set(px, g.h + 2, pz))) return null;
-      lo = Math.min(lo, g.h); hi = Math.max(hi, g.h);
-      if (r <= 20) { loC = Math.min(loC, g.h); hiC = Math.max(hiC, g.h); }
-    }
-    if (strict && (hiC - loC > 1.2 || hi - lo > 3.5)) return null;
-    return { core: hiC - loC, all: hi - lo };
-  };
-  for (const strict of [true, false]) {
-    let best = null;
-    for (let x = -380 + R_SITE; x <= 580 - R_SITE; x += 20) for (let z = -1250 + R_SITE; z <= 1250 - R_SITE; z += 20) {
-      if (!clearOfAirport(x, z, R_SITE)) continue;
-      const dRwy = Math.min(...rw.map((r) => Math.abs(x - r.x)));
-      const pre = Math.abs(dRwy - 330) * 0.03 + Math.abs(Math.abs(z) - 600) * 0.01 + (z > 0 ? 0.5 : 0);
-      if (best && pre > best.score) continue; // can't win even when perfectly flat
-      const t = test(x, z, strict); if (!t) continue;
-      const score = pre + t.core * 30 + t.all * 4;
-      if (!best || score < best.score) best = { x, z, score };
-    }
-    if (best) return best;
-  }
-  return { x: 360, z: -650, score: Infinity };
-}
-
 export class LaunchPad {
+  // Where the complex goes (the flattest clear spot in the airfield's cleared zone) and what stands there, made once per world: kern/sitesBuild.h sbPad
   constructor(world) {
     this.world = world; this.dims = PAD;
-    const s = findPadSite(world);
-    this.x = s.x; this.z = s.z;
-    // the trench (local +z) points away from the airfield
-    const ax = 100, dx = s.x - ax, dz = s.z;
-    this.yaw = Math.atan2(dx, dz); this.cs = Math.cos(this.yaw); this.sn = Math.sin(this.yaw);
-    let lo = Infinity, hi = -Infinity;
-    for (let i = -HALF; i <= HALF; i += HALF / 4) for (let j = -HALF; j <= HALF + SPILL; j += HALF / 4) { const p = this.toWorld(i, j), h = world.heightAt(p.x, p.z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
-    this.lo = lo; this.g0 = hi; this.top = hi + RAISE; this.floorY = hi + 0.05;
-    this.solids = []; this.stand = null; this.info = null;
+    this.stand = null; this.info = null;
     this.group = new Place('pad'); world.group.add(this.group);
-    this.buildStatic();
-    const K = WorldK.of(world), E = K.E; this.S = new KeptK(K, E.lpSize()); E.areset(); E.lpNew(this.S.p, putIn(E, Float64Array.of(this.x, this.z, this.cs, this.sn, this.yaw, HALF, this.top, this.floorY, ...this.solids.flatMap((s) => [s.lx, s.lz, s.r, s.y0, s.y1])), E.aalloc), this.solids.length, (Math.random() * 4294967296) >>> 0);
+    const K = WorldK.of(world); this.S = new KeptK(K, K.E.lpSize());
+    const r = launchPad(world, this.S.p, PAD, launchPieces(), (Math.random() * 4294967296) >>> 0);
+    for (const k of ['x', 'z', 'yaw', 'cs', 'sn', 'lo', 'g0', 'top', 'floorY', 'solids']) this[k] = r[k]; // (the trench, local +z, points away from the airfield)
+    const shell = new THREE.Mesh(r.shell, this.mat); shell.castShadow = shell.receiveShadow = true; this.group.add(shell);
+    const [lamps, lampCol] = r.lamps; if (lamps.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(lamps, 3)); g.setAttribute('color', new THREE.BufferAttribute(lampCol, 3));
+      this.group.add(new THREE.Points(g, world.lightsMat));
+    }
   }
   toWorld(lx, lz, out = new THREE.Vector3()) { return out.set(this.x + lx * this.cs + lz * this.sn, 0, this.z - lx * this.sn + lz * this.cs); }
   toLocal(x, z) { const dx = x - this.x, dz = z - this.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
   get mat() { return this.world.windowMats[0]; } // the airport's building material (concrete, metal, windows lit at night)
-
-  // ---------- the things around the pad (built once per world) ----------
-  buildStatic() {
-    const W = this.world, A = new Builder(), lamps = [], lampCol = [];
-    const at = (lx, lz) => { const p = this.toWorld(lx, lz); p.y = W.heightAt(p.x, p.z); A.setFrame(p.x, p.y, p.z, this.yaw); return p; };
-    const solid = (lx, lz, r, y0, y1) => this.solids.push({ lx, lz, r, y0, y1 });
-    const lamp = (lx, ly, lz, c) => { const p = this.toWorld(lx, lz); lamps.push(p.x, ly, p.z); lampCol.push(...c); };
-    // the masts, the blockhouse, the tanks, the gas bottles, the water tower: stored shapes (tools/models/airport.mjs), each on the ground where it stands
-    for (const { at: [lx, lz], shape, lamps: L, solids } of launchPieces()) {
-      const p = at(lx, lz); A.append(shape); for (const [x, y, z, c] of L) lamp(x, p.y + y, z, c); for (const [x, z, r, y0, y1] of solids) solid(x, z, r, p.y + y0, p.y + y1);
-    }
-    // pipes from the tanks along the ground to the pad
-    { const p0 = this.toWorld(33, -32), p1 = this.toWorld(HALF, -6); const y = W.heightAt(p0.x, p0.z);
-      A.setFrame(0, y, 0, 0); const L = p0.distanceTo(p1), ux = (p1.x - p0.x) / L, uz = (p1.z - p0.z) / L;
-      for (const o of [-0.6, 0.6]) A.obox((p0.x + p1.x) / 2 - uz * o, (p0.z + p1.z) / 2 + ux * o, ux, uz, L / 2, 0.2, 0.1, 0.5, C.METAL, 0xc8ccd2); }
-    // spillway: concrete at the trench exit, following the ground
-    {
-      const q = (lx, lz) => { const p = this.toWorld(lx, lz); return [p.x, Math.max(W.heightAt(p.x, p.z), this.lo) + 0.06, p.z]; };
-      A.setFrame(0, 0, 0, 0);
-      const n = 4; for (let k = 0; k < n; k++) {
-        const z0 = HALF + (k / n) * SPILL, z1 = HALF + ((k + 1) / n) * SPILL, w0 = 4 + (k / n) * 6, w1 = 4 + ((k + 1) / n) * 6;
-        A.plainQuad(q(-w0, z0), q(-w1, z1), q(w1, z1), q(w0, z0), C.CONCRETE, k < 2 ? 0x55514c : 0x8a8680);
-      }
-    }
-    const shell = new THREE.Mesh(A.toGeometry(), this.mat); shell.castShadow = shell.receiveShadow = true; this.group.add(shell);
-    if (lamps.length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lamps, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3));
-      this.group.add(new THREE.Points(g, W.lightsMat));
-    }
-  }
 
   // ---------- the slab and the stand, sized for the vehicle (once per flight) ----------
   // design: the vehicle about to fly if it is a vertical launcher, else the stock rocket (so the pad is never bare; fit: its
@@ -145,8 +64,6 @@ export class LaunchPad {
     const up = uprightStage(design, v, st, { floor, fit, built }); built?.end();
     if (!up) return null;
     const I = up.info;
-    // the trench: wide enough for the deflector, narrow enough that the stand's legs stand on the slab either side
-    this.w = Math.max(I.rIn * 0.98, Math.min(I.rIn * 1.15, I.legR * Math.SQRT1_2 - 0.4));
     this.info = I; this.vehicleY = up.y; // stand frame: root.position.y for the vehicle
     this.deckY = this.top + I.H;
     // the stand: its vehicle axis (I.c) over the trench's head, at the pad's heading
@@ -154,45 +71,13 @@ export class LaunchPad {
     const o = this.toWorld(0, 0), off = new THREE.Vector3(I.c.x, 0, I.c.y).applyAxisAngle(UP, this.yaw);
     s.position.set(o.x - off.x, this.top, o.z - off.z); s.updateMatrixWorld(true);
     this.stand = s; this.arm = s.userData.arm; this.group.addMoving(s);
-    // tower, in pad coordinates
-    this.tower = { lx: I.tower.x - I.c.x, lz: I.tower.z - I.c.y, hw: I.tower.w / 2 + 0.15, top: this.top + I.tower.top }; this.stands();
-    this.slab = this.buildSlab(); this.group.add(this.slab);
+    // the slab round its trench, and the tower, in pad coordinates (told to the Launch): kern/sitesBuild.h sbSlab
+    const made = padSlab(this.world, this.S.in(this.world).p, I, this.lo, PAD); this.w = made.w; this.tower = made.tower;
+    this.slab = new THREE.Mesh(made.slab, this.mat); this.slab.castShadow = this.slab.receiveShadow = true; this.group.add(this.slab);
     return up;
   }
-  // told of the stand's tower, or that there's none (its arm across again)
-  stands() { const T = this.tower, { E, p } = this.S.in(this.world); E.lpStand(p, T ? 1 : 0, T?.lx || 0, T?.lz || 0, T?.hw || 0, T?.top || 0); }
-  buildSlab() {
-    const A = new Builder(), w = this.w, y0 = this.lo - 0.6 - this.top, F = this.floorY - this.top, conc = 0xc4c0b8, dark = 0x4a4642;
-    const o = this.toWorld(0, 0); A.setFrame(o.x, this.top, o.z, this.yaw);
-    // three blocks around the trench (it runs from under the stand out to the +z edge)
-    A.box(-(HALF + w) / 2, y0, 0, HALF - w, -y0, 2 * HALF, C.CONCRETE, conc);
-    A.box((HALF + w) / 2, y0, 0, HALF - w, -y0, 2 * HALF, C.CONCRETE, conc);
-    A.box(0, y0, -(HALF + w) / 2, 2 * w, -y0, HALF - w, C.CONCRETE, conc);
-    // trench floor and its sooty walls
-    A.plainQuad([-w, F, HALF], [w, F, HALF], [w, F, -w], [-w, F, -w], C.CONCRETE, dark);
-    A.plainQuad([-w + 0.02, F, HALF], [-w + 0.02, F, -w], [-w + 0.02, 0, -w], [-w + 0.02, 0, HALF], C.CONCRETE, 0x5a5652);
-    A.plainQuad([w - 0.02, F, -w], [w - 0.02, F, HALF], [w - 0.02, 0, HALF], [w - 0.02, 0, -w], C.CONCRETE, 0x5a5652);
-    A.plainQuad([-w, F, -w + 0.02], [w, F, -w + 0.02], [w, 0, -w + 0.02], [-w, 0, -w + 0.02], C.CONCRETE, 0x3a3632);
-    // blast-scorched ring around the trench head, and a painted ring around the stand
-    const R = Math.max(5, this.info.rOut * 2.6), seg = 24;
-    for (let k = 0; k < seg; k++) {
-      const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2, p = (a, r) => [Math.cos(a) * r, 0.02, Math.sin(a) * r];
-      const clip = (q) => (Math.abs(q[0]) < w + 0.05 && q[2] > -w - 0.05 ? null : q);
-      const q0 = clip(p(a0, R)), q1 = clip(p(a1, R)), q2 = clip(p(a1, this.info.rOut + 0.3)), q3 = clip(p(a0, this.info.rOut + 0.3));
-      if (q0 && q1 && q2 && q3) A.quad(q3, q2, q1, q0, [0, 0, 1, 0, 1, 1, 0, 1], C.CONCRETE, 0x8a8680);
-      const r0 = R + 0.1, r1 = R + 0.5, s0 = clip(p(a0, r0)), s1 = clip(p(a1, r0)), s2 = clip(p(a1, r1)), s3 = clip(p(a0, r1));
-      if (s0 && s1 && s2 && s3 && k % 2 === 0) A.quad(s0, s1, s2, s3, [0, 0, 1, 0, 1, 1, 0, 1], C.PLAIN, 0xf2b705);
-    }
-    // ramp down to the ground on the -z side
-    const g = this.lo - this.top - 0.3;
-    const rw = RAMP_W / 2, rz = -HALF - RAMP;
-    A.plainQuad([rw, g, rz], [-rw, g, rz], [-rw, 0, -HALF], [rw, 0, -HALF], C.CONCRETE, 0xb0aca4);
-    A.tri([-rw, g, rz], [-rw, g, -HALF], [-rw, 0, -HALF], [0, 0, 3, 0, 3, 0.4], C.CONCRETE, 0xb0aca4);
-    A.tri([rw, g, -HALF], [rw, g, rz], [rw, 0, -HALF], [0, 0, 3, 0, 0, 0.4], C.CONCRETE, 0xb0aca4);
-    const m = new THREE.Mesh(A.toGeometry(), this.mat); m.castShadow = m.receiveShadow = true;
-    return m;
-  }
-
+  // told that there's no stand (its arm across again)
+  stands() { const { E, p } = this.S.in(this.world); E.lpStand(p, 0, 0, 0, 0, 0); }
   // ---------- spawn ----------
   // Where the vehicle's design origin goes and how it's turned, standing on the stand as in the hangar
   spawnPose() {
