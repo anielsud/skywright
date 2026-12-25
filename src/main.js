@@ -1205,6 +1205,7 @@ async function bootViewer() {
   prewarmAtlas(wallPx(qualityTier())); preloadFoliage();
   exposeSky();
   await Promise.race([lent, gfxCore.ready]); /* (as in boot: the memory the game's module lives in) */
+  await link.open(); readouts = new ReadoutsK();
   const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)
   on.catch((e) => console.error('viewer:', e));
   requestAnimationFrame(frame);
