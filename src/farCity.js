@@ -15,6 +15,7 @@
 // frame, nearest first; freed again far away; drawn with the rest of the city (kern/cityDraw.h) as the layer 'farCity' with one
 // flat-shaded program (far_city_low), no shadows. Here: the file, and the words of it the next mesh is made of.
 import { openWords } from './gunzip.js';
+import { siteBytes } from './packs.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area. (kern/horizon.h has RES and C too)
@@ -30,9 +31,8 @@ export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); r
 // a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
 export async function loadFarCity(id, at = `assets/real/${id}/farcity.bin.gz`) { /* (at: the one of the buildings on the new streets, cityFits.js) */
   try {
-    const r = await fetch(at); if (!r.ok) return null;
-    return await decodeFarCity(await r.arrayBuffer());
-  } catch (e) { console.warn('[farCity]', e); return null; }
+    return await decodeFarCity(await siteBytes(at));
+  } catch (e) { if (!e?.gone) console.warn('[farCity]', e); return null; }
 }
 
 export class FarCity {

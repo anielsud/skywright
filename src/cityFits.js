@@ -9,6 +9,7 @@
 //   squares there without it, or with another city's or another bake's, fail the place's loading: never old streets' buildings on the new ones
 import { Pieces } from './gunzip.js';
 import { hashBytes } from './layout/setbacks.js';
+import { siteBytes } from './packs.js';
 
 export const FITS_V = 3, LOW = 1, TALL = 2;
 export class CityFits {
@@ -34,5 +35,5 @@ export class CityFits {
 // with a place's index (squares.js loadSquares' answer, or null): the squares' buildings, fetched and looked at
 export async function withFits(Q) {
   if (!Q?.index.n.length) return Q; const at = Q.dir + 'buildings.gz'; if (!Q.index.b) throw new Error(`${at}: the index names none (tools/bake/fits.mjs, then squares_index.mjs)`);
-  const r = await fetch(`${at}?v=${Q.index.b}`); if (!r.ok) throw new Error(`${at}: ${r.status}`); Q.fits = new CityFits(new Uint8Array(await r.arrayBuffer()), at).covers(Q.index); if (Q.index.far) Q.fits.far = `${Q.dir}farcity.bin.gz?v=${Q.index.far}`; return Q;
+  let z; try { z = await siteBytes(`${at}?v=${Q.index.b}`); } catch (e) { throw new Error(`${at}: ${e?.message || e}`); } Q.fits = new CityFits(new Uint8Array(z), at).covers(Q.index); if (Q.index.far) Q.fits.far = `${Q.dir}farcity.bin.gz?v=${Q.index.far}`; return Q;
 }

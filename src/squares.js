@@ -9,7 +9,7 @@
 //             a better model is a new library. names: what the files number the parts by; off: those that are not there yet (a line may end in *: the
 //             ground under them still has them baked in, or something else draws them). Whoever plants the trees (planted) is told which came
 //   what is wanted, drawn, let go    compiled code (kern/squareStream.h), in the session's module, which holds every square that is in and
-//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: files fetched, posted to a stream worker to be opened (squareWork.js),
+//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: files fetched (packs.js siteBytes: on the site they are in packs only), posted to a stream worker to be opened (squareWork.js),
 //             put in, and passed on to whatever else asks for heights: the World's module (it reads the session's, being in the same memory) and
 //             each worker that has been given the World's ground (pool.js)
 //   a file the index names that is missing or broken is an error, said once and kept in lost; its square stays bare ground, never old roads
@@ -20,6 +20,7 @@ import { Lanes, streamPool } from './pool.js';
 import { squareWorker } from './squareWork.js';
 import { STEP } from './stepClock.js';
 import { layoutWanted } from './layout/format.js';
+import { siteBytes, nearFirst } from './packs.js';
 
 export const SIDE = 400, FORMAT = 2;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
@@ -28,7 +29,7 @@ export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES
 const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] }; for (const k in REACH) REACH[k].push(DRIVEN[k] + LANES);
 const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living street', 'service', 'motorway ramp', 'trunk ramp', 'primary ramp', 'secondary ramp', 'tertiary ramp', 'busway']; // (a lane's l_class)
 const TRIES = 3, WAIT = 1500, AT_ONCE = 6, A_FRAME = 2, FIRST = 2000; // (times a fetch is tried, ms between; files on their way at once; put in a frame in flight; m of the first view)
-const fetched = async (url) => { const r = await fetch(url); if (!r.ok) { const e = new Error(`${r.status}`); e.gone = r.status === 404 || r.status === 410; throw e; } return r.arrayBuffer(); };
+
 
 // the index checked: what is wrong with it is an error of the place's loading
 export function checkIndex(ix, at = 'squares.json') { /* (p: none where a bake has no parts) */
@@ -49,7 +50,7 @@ export async function loadSquares(loc) {
 export class Squares {
   // a World's (none: what the session's module holds of the last World's let go)
   static of(w, D) { if (D?.index.n.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
-  constructor(w, { index, dir, read = fetched }) {
+  constructor(w, { index, dir, read = siteBytes }) {
     this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.lost = []; this.minds = []; this.subs = []; this.users = new Set(); this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0, t0: performance.now(), readyMs: null };
     const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
@@ -94,7 +95,7 @@ export class Squares {
   // ---- streaming
   // the camera (or where it will be, before there is one)
   update(x, y, z) {
-    if (this.gone) return; const E = this.E, t = performance.now(); const loading = !this.ready();
+    if (this.gone) return; const E = this.E, t = performance.now(); if (!this.told || Math.hypot(x - this.told[0], z - this.told[1]) > 800) { this.told = [x, z]; nearFirst(x, z); } /* (what isn't on this device yet: from here outwards) */ const loading = !this.ready();
     for (let n = 0; this.done.length && (loading || STEP.on || n < A_FRAME); n++) this.put(this.done.shift());
     if (E.squareLook(x, y, z, t)) this.dropped(); this.pump(); this.L?.drain();
   }
