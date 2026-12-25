@@ -7,7 +7,7 @@ import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';
 import { linkApp, toText, toBytes } from '../../src/linkApp.js';
 import { play } from './borderScript.js';
-const REPO = fileURLToPath(new URL('../../', import.meta.url)), SECTIONS = ['run', 'input', 'sound', 'readouts', 'online', 'log', 'try'];
+const REPO = fileURLToPath(new URL('../../', import.meta.url)), SECTIONS = ['run', 'input', 'sound', 'readouts', 'online', 'log', 'hangar', 'try'];
 export const nodeSuite = { files: ['kern/border.h', ...SECTIONS.map((s) => `kern/border/${s}.h`), 'src/link.js', 'src/linkWasm.js', 'src/linkApp.js', 'src/linkLate.js', 'tools/test/borderScript.js', 'tools/test/border.js'], headless: true };
 export const cases = () => [{ id: 'straight' }, { id: 'three frames late', n: 3 }, ...[1, 2, 3, 4, 5, 6].map((seed) => ({ id: `at random ${seed}`, n: seed % 4, seed, random: true, dies: 60 + seed * 23 })), { id: "the app's text", app: true, dies: 150 }, { id: 'tampered with' }, { id: 'refused' }, { id: 'flights and rates' }, { id: 'a full queue' }, { id: 'what the page imports' }].map((c) => ({ cost: 1, ...c }));
 
@@ -77,6 +77,6 @@ async function full(ok) {
 
 // a page's file may import other page files only: no game module (*K.js), no three, nothing that draws. PAGE: add a file as it becomes one
 function imports(ok) {
-  const PAGE = ['link.js', 'linkApp.js', 'linkLate.js', 'controls.js', 'net.js'], seen = new Set(), bad = []; const look = (f, by) => { if (seen.has(f)) return; seen.add(f); if (/K\.js$|^gfx\/|three/.test(f)) { bad.push(`${by}: ${f}`); return; } if (f === 'linkWasm.js') return; /* (the browser's way over: the one door) */ for (const [, , g] of readFileSync(`${REPO}src/${f}`, 'utf8').matchAll(/(from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) look(g.replace('./', ''), f); };
+  const PAGE = ['link.js', 'linkApp.js', 'linkLate.js', 'controls.js', 'net.js', 'yard.js'], seen = new Set(), bad = []; const look = (f, by) => { if (seen.has(f)) return; seen.add(f); if (/K\.js$|^gfx\/|three/.test(f)) { bad.push(`${by}: ${f}`); return; } if (f === 'linkWasm.js') return; /* (the browser's way over: the one door) */ for (const [, , g] of readFileSync(`${REPO}src/${f}`, 'utf8').matchAll(/(from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) look(g.replace('./', ''), f); };
   for (const f of PAGE) look(f, '-'); ok('only page files', !bad.length && seen.size >= 4, bad.join('; ') || [...seen].join()); const h = readFileSync(`${REPO}src/link.js`, 'utf8').split('\n').findIndex((l) => !l.startsWith('//')); ok('how to add a section, at the top of link.js, in under 15 lines', h < 15, h);
 }

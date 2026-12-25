@@ -67,6 +67,7 @@ export class Yard {
   flip() { this.send('flip'); }
   paint(colour) { this.send('paint', colour); }
   deleteSel() { this.send('cut'); }
+  clear() { this.send('clear'); }
   frame() { this.send('frame'); }
 
   // ---- the pointer, the wheel, the keys

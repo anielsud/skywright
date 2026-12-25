@@ -34,6 +34,7 @@ import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWate
 import { Controls } from './controls.js';
 import { ControlsK } from './controlsK.js';
 import { link } from './link.js';
+import { Yard } from './yard.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { Walker, exitSpot, reach, WALK } from './walker.js';
@@ -150,7 +151,9 @@ const presets = makePresets();
 // stand-in holding only what a flight asks of it (bootViewer))
 const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
 const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new Stage(), camera: new THREE.PerspectiveCamera(), canUndo: false, canRedo: false, onChange() {},
-  load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
+  load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer);
+const yard = VIEWER ? hangar : new Yard(renderer.domElement); // (the page's hold on it, over the link: yard.js; hangar: the game's side)
+const toHangar = () => { yard.hour(LS.get('flight', {})?.time); link.frame(); }; // (the light it's come back to in: the time of day last flown at)
 // hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
   const c = renderer.domElement;
@@ -172,8 +175,8 @@ const bakedThumbs = (COMMIT === 'dev' ? Promise.resolve(null) : fetch('assets/bo
   .then((b) => { if (b?.key === COMMIT) { baked = b.pics; thumbs = { ...b.pics, ...thumbs }; showThumbs(); } });
 let baked = {};
 // the hangar screen (page/hangarPage.js); the functions further down it is given are wrapped, as they don't exist yet
-const page = hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs: () => thumbs, state: () => state,
-  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => openTunnel() });
+const page = hangarPage({ hangar: yard, LS, settings, isTouch, audio, analytics, presets, thumbs: () => thumbs, state: () => state,
+  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => { toHangar(); openTunnel(); } });
 const { buildPalette, renderInspector, buildStats, planeLabel, planeKind } = page;
 
 // ---------- flight ----------
@@ -186,20 +189,20 @@ const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in 
 const controls = new Controls($('#touch-root'), (a) => onAction(a), { wake: () => audio.init() });
 const ctl = new ControlsK(); // (the game's side of them)
 // the door to the game, and the controls behind it (once the render core's memory is there: its module lives in it)
-async function openLink() { await link.open(); ctl.open(); controls.ready(); }
+async function openLink() { await link.open(); ctl.open(); controls.ready(); if (!VIEWER) { hangar.open(link.way); yard.open(LS.get('flight', {})?.time); link.frame(); } }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
-const net = new Net({ hud, audio, LS, design: () => encodeDesign(hangar.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
+const net = new Net({ hud, audio, LS, design: () => encodeDesign(yard.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
 net.game = new PeersK(net, { hud, audio, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
 
 // the page's other screens (page/*.js)
-const { flightModal } = flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFlight });
-const upd = updates({ hangar, LS, settings, audio, net, MSAA, returningPlayer, state: () => state });
+const { flightModal } = flightSetup({ hangar: yard, LS, flightCfg, audio, hud, net, startFlight: (cfg) => { if (!VIEWER) toHangar(); return startFlight(cfg); } });
+const upd = updates({ hangar: yard, LS, settings, audio, net, MSAA, returningPlayer, state: () => state });
 const { restartWanted, reloadFresh, autoCheckUpdate, maybeShowWhatsNew } = upd;
-const { settingsModal, helpModal } = settingsPage({ hangar, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
+const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => autoTier, state: () => state, flight: () => F, compareApi: () => compareApi() });
 const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox, hud, controls, rig, flightCam, renderer, net,
@@ -912,7 +915,7 @@ function frame(now) {
   // (Settings > Frame pacing: in a flight, this rAF let go while the GPU is behind; its time carries over to the next frame, pacer.js)
   const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
   if (!pacer.tick(now, t, flying)) return;
-  controls.poll(); link.frame(); controls.draw(); // (what the page heard goes over before the game's frame: kern/border.h)
+  controls.poll(); yard.poll?.(); link.frame(); yard.seen?.(); controls.draw(); // (what the page heard goes over before the game's frame: kern/border.h)
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(FRAME_MAX, raw / 1000), drawnMs = drawnInterval(last); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
@@ -1080,7 +1083,7 @@ async function boot() {
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
   await openLink(); // (the page's door to the game, kern/border.h: the controls and online play go through it)
   hangar.setQuality(qualityTier());
-  hangar.load(saved && saved.parts?.length ? saved : presets[0]);
+  yard.load(saved && saved.parts?.length ? saved : presets[0]); link.frame(); while (!yard.settled) { await new Promise((r) => setTimeout(r, 5)); link.frame(); }
   const ready = hangarReady(); // (lit and compiled while the menus are built)
   await bootStep('hangar', 'Opening the hangar…', 1, 800);
   buildPalette(); renderInspector();

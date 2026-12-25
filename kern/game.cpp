@@ -73,6 +73,7 @@ namespace thinning {
 #include "picture.h"
 #include "hangar.h"
 #include "yard.h"
+#include "thumb.h"
 #include "peers.h"
 #include "border.h"
 namespace game {
