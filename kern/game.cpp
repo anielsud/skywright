@@ -31,6 +31,7 @@
 #include "parks.h"
 #include "play.h"
 #include "starts.h"
+#include "seats.h"
 #include "cameras.h"
 // what bakes a vehicle's paint and thins its corners, for those drawn here (things.h): the works' own code, nothing of it for the page to call
 #pragma push_macro("EX")
