@@ -40,7 +40,7 @@ static void pushOut(const Body& B, V3& p, double r) {
 }
 
 // ---- the crowd
-struct Cell { double x, z, y; i32 p0, n, f0[3], fn[3], side; }; // (side: 1 near, 2 far, 4 its furniture drawn)
+struct Cell { double x, z, y; i32 p0, n, f0[3], fn[3], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
 struct Tile { double at, n, ver, box[6]; };
 struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[3], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: a square of the new roads, whose walks its people are on: 0, a chunk of the old layout)
 struct Met { double plot, i, x, y, z, yaw, sp, h, ph, shirt, pants, skin, hair; };
@@ -78,7 +78,7 @@ struct Crowd {
   bool okAt(double x, double z, bool foot) const { const int k = kindAt(x, z); return foot ? in(footway, k) && !inRoad(x, z) : in(walkable, k); }
   int cellOf(double x, double z, double y) { const int i = (int)fl(x / CELL), j = (int)fl(z / CELL); int at = -1; g.cells.any(i, j, [&](int e) { at = e; return true; }); if (at >= 0) return at; g.cells.put(i, j); Cell& c = g.C.add(); memset(&c, 0, sizeof c); c.x = (i + 0.5) * CELL; c.z = (j + 0.5) * CELL; c.y = y; return g.C.n - 1; }
   void person(double ax, double ay, double az, double len, double dx, double dz, double rise, double speed, double at, double sit, double yaw) {
-    const int c = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay); const bool child = g.R() < 0.06; const double r = g.R(), h = child ? 1.1 + r * 0.3 : 1.55 + r * 0.32; const double v[12] = {ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw};
+    const int c = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay); { Cell& q = g.C.p[c]; q.out = hi(q.out, hi(hi(ab(ax - q.x), ab(ax + dx * len - q.x)), hi(ab(az - q.z), ab(az + dz * len - q.z)))); } const bool child = g.R() < 0.06; const double r = g.R(), h = child ? 1.1 + r * 0.3 : 1.55 + r * 0.32; const double v[12] = {ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw};
     for (double q : v) g.P.add() = (float)q; dress(); g.Pc.add() = c;
   }
   // shirt, trousers, skin, hair: the trousers another colour than the shirt (all one dark or plain colour, a figure without folds or seams looks undressed)
@@ -228,7 +228,7 @@ struct Crowd {
   template <class Fn> void each(double t, double x, double z, double r, Fn f) {
     const double far = r + CELL * 0.71;
     for (int b = 0; b < nB; b++) { Plot& C = B[b]; if (!C.done || x < C.x0 - far - CELL || x > C.x0 + C.size + far + CELL || z < C.z0 - far - CELL || z > C.z0 + C.size + far + CELL) continue;
-      for (int c = 0; c < C.nC; c++) { const Cell& q = C.C[c]; if (ab(q.x - x) > far || ab(q.z - z) > far) continue;
+      for (int c = 0; c < C.nC; c++) { const Cell& q = C.C[c]; const double most = r + q.out + 5; /* (5: those shoved aside) */ if (ab(q.x - x) > most || ab(q.z - z) > most) continue;
         for (int i = q.p0; i < q.p0 + q.n; i++) {
           float* P = C.P + i * 16; const double h = P[10]; if (!(h > 0)) continue; // (hidden: knocked over)
           if (P[9] < 0) { double s, y, turn, go; crossing(P, t, s, y, turn, go); const double px = P[0] + P[4] * s, pz = P[2] + P[5] * s; if ((px - x) * (px - x) + (pz - z) * (pz - z) > r * r) continue; f(Met{(double)b, (double)i, px, y, pz, jatan2(P[4], P[5]) + turn, go > 0 ? P[7] : 0, h, go > 0 ? around1(go / (hi(h, 0.5) * L.stride), 1) : 0, P[12], P[13], P[14], P[15]}, P, C); continue; }

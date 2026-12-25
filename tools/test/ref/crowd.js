@@ -372,7 +372,7 @@ export class Crowd {
   // the people within r of (x, z): [{ p (their cell's array), i (their offset), x, y, z, yaw, sp, h, ph }]
   around(x, z, r, out = []) {
     out.length = 0; if (!this.on) return out;
-    const t = this.U.uCrT.value, R = r + CELL * 0.71, st = PEOPLE.meta.stride;
+    const t = this.U.uCrT.value, R = r + CELL * 0.5 + 50, st = PEOPLE.meta.stride;
     for (const e of this.chunks.values()) if (e.cells) for (const q of e.cells.values()) {
       if (Math.abs(q.x - x) > R || Math.abs(q.z - z) > R) continue;
       const P = q.p;
