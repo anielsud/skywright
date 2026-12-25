@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """🐞 report test: in a flight, F8 pauses, takes a picture of the frame and opens the report form; Send queues one
-'bug_report' event with the place, the pose, a JPEG that isn't blank and the flight recorder (blackbox.js: path samples
+'bug_report' event with the place, the pose, a JPEG that isn't blank and the flight recorder (kern/logbook.h: path samples
 and events, including a forced hit) and posts it. The post is caught in the page (window.fetch), nothing leaves.
 
 Run:  python3 tools/test/bugreport.py      (same requirements as smoke.py)
