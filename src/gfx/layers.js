@@ -302,7 +302,8 @@ export class Layers {
   get shOn() { return this.stage.out('shadows') !== 0; }
   /* what the Stage goes by (kern/stage.h In) */
   state(globals, first = false) {
-    return { view: globals.view ?? this.globals?.view, tier: globals.tier ?? globals.flight?.world?.qName ?? null, map: globals.flight?.cfg?.location ?? null, sun: first || this.stage.out('shadowed') ? this.sunLight(globals) : 1, shadows: QUALITY.shadows !== false, post: QUALITY.post !== false, smooth: this.antialias,
+    const g = this.globals; /* (what its layers were made for: between two flights they are nothing's) */
+    return { view: g.view, tier: g.tier ?? g.flight?.world?.qName ?? null, map: g.flight?.cfg?.location ?? null, sun: first || this.stage.out('shadowed') ? this.sunLight(globals) : 1, shadows: QUALITY.shadows !== false, post: QUALITY.post !== false, smooth: this.antialias,
       grade: globals.look?.grade?.uniforms, bloom: globals.look?.bloom, pace: globalThis.__skyNoWarm ? -1 : globalThis.__skyWarmPerFrame ?? WARM_PACE.perFrame }; /* (__skyNoWarm, a measurement: the warm-up off, the ledger on: what a build without it draws first in play) */
   }
   /* #642 Medium 2: the sun's (at night the moon's: world.js applyLighting moves the light to it) irradiance on an upward

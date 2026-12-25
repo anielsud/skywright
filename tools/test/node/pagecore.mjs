@@ -12,11 +12,11 @@ export default async function module() { // (what vendor/gfx/skygfx.js gives: gf
   const take = (o, n) => { if (n) { const dv = new DataView(mem.buffer, o, 16); C.apply(mem.buffer, o + 16, (n - 16) / 4, dv.getUint32(12, true)); for (const p of C.owned.splice(0)) free(p); } return 0; };
   return { get HEAPU8() { return new Uint8Array(mem.buffer); }, _malloc: malloc, _free: free, lengthBytesUTF8: () => 8, stringToUTF8() {}, UTF8ToString: () => '', _sg_web_create: () => 0, _sg_web_destroy() {}, _sg_last_error: () => 0, _sg_events: () => 0, _sg_submit: take, _sg_frame: take, _sg_tape: (o, n, k) => C.apply(mem.buffer, o, n / 4, k), _sg_web_texture_gl: () => 0, C };
 }
-export async function pageCore(pics = {}) {
+export async function pageCore(pics = {}, plain = true) {
   const gfx = await createGfx({ id: 'c', width: 960, height: 540, addEventListener() {} }, { moduleUrl: import.meta.url }), C = gfx.module.C, mats = new Map(); gfx.uploadImage = (id, src) => { gfx.flush(); Object.assign(C.tex.get(id), { src, data: true }); }; gfx.caps.maxAnisotropy = 8; gfx.warmInfo = () => null; /* (nothing waits to be warmed) */
   const material = async (name) => { let k = mats.get(name); if (!k) { mats.set(name, (k = gfx.createMaterial(new Uint8Array(4), paramsOf(name)))); C.named.set(k, name); } return k; };
   // a layer by its definition, for a flight (more: what else its ctx has: hangar, tunnel): { ctx, frame(what the camera sees) -> how many records it sent, end() }
-  const S = staged(gfx, C, { pics }); const layer = async (def, flight, { caster = false, ...more } = {}) => {
+  const S = staged(gfx, C, { pics, plain }); const layer = async (def, flight, { caster = false, ...more } = {}) => {
     S.view(flight); const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [] }, keep = (k, f) => (d) => { const id = f(d); own[k].push(id); return id; }, ctx = { gfx: Object.create(gfx, { createDrawable: { value: (d) => gfx.createDrawable({ ...d, cast: d.cast ?? caster }) } }), def, /* (layers.js: a caster's all cast) */ flight, own, on: true, casts: caster, caster, pen: null, letGo() {}, material, ...more,
       instances: keep('instances', gfx.createInstances), mesh: keep('mesh', gfx.createMesh), texture: keep('texture', gfx.createTexture), instance: keep('mi', gfx.createInstance), drawable: keep('drawable', (d) => gfx.createDrawable({ order: def.order, layers: def.bits, ...d, cast: caster })) };
     await def.create(ctx); gfx.flush(); const sent = (f) => { gfx.flush(); const n = C.records; f(); gfx.flush(); return C.records - n; };

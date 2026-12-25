@@ -41,8 +41,8 @@ export class TapeCore {
         }
       }
       else if (op === 0x0113) { const T = this.live('tex', u[p]); if (T) { if (!T.data || T.levels < 2) this.no(`texture ${u[p]}: no smaller levels to make`); T.mips = true; } used = 1; }
-      else if (op === 0x0120) { if (this.materials.has(u[p])) this.no(`material ${u[p]} made twice`); this.materials.set(u[p], (size - 1) * 4 - (flags & 3)); used = size; } /* (whoever makes it says which it is: named) */
-      else if (op === 0x0121) used = size;
+      else if (op === 0x0120) { if (this.materials.has(u[p])) this.no(`material ${u[p]} made twice`); this.materials.set(u[p], (size - 1) * 4 - (flags & 3)); this.files?.push({ id: u[p], bytes: mem.slice(at + (p + 1) * 4, at + (p + 1) * 4 + this.materials.get(u[p])), names: [] }); used = size; } /* (whoever makes it says which it is: named) */
+      else if (op === 0x0121) { this.files?.findLast((q) => q.id === u[p]).names.push([String.fromCharCode(...new Uint8Array(mem, at + (p + 3) * 4, u[p + 2])), u[p + 1]]); used = size; }
       else if (op === 0x0123) { if (!this.materials.delete(u[p])) this.no(`material ${u[p]} isn't there`); for (const [i, o] of this.mi) if (o.of === u[p]) this.no(`material ${u[p]} dropped while mi ${i} uses it`); this.named?.delete(u[p]); used = 1; }
       else if (op === 0x0124) { for (let q = 0; q < u[p]; q++) this.warm.push([u[p + 2 + q * 2], u[p + 3 + q * 2], u[p + 1]]); used = 2 + u[p] * 2; }
       else if (op === 0x0172) { this.live('target', u[p + 1]); (this.asks ||= []).push({ id: u[p], target: u[p + 1], x: u[p + 2], y: u[p + 3], w: u[p + 4], h: u[p + 5] }); used = 6; }

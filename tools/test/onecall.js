@@ -1,8 +1,11 @@
 // Node suite: what a flight's frame draws, written in one call from the list in C++ (kern/show.h, src/showK.js). The same layers over one World on two pages: one frames each by itself, as the
 // other suites do, the other has all of them say what is theirs and one call write it. What is drawn is the same, whatever order they were made in; it goes to the renderer once, in the layers' order;
 // what throws isn't drawn and the rest is, from either module; what isn't up says nothing; nothing is left behind.
-import { layerDefs } from '../../src/gfx/layers.js';
-import { Vector4 } from 'three';
+import { layerDefs, Layers } from '../../src/gfx/layers.js';
+import * as THREE from 'three';
+import * as Q from '../../src/gfx/quality.js';
+import { FILES } from '../../src/gfx/stageK.js';
+import { NavLights } from '../../src/navLights.js';
 import { TUBES } from '../../src/shaders.js';
 import { show, DRAWN } from '../../src/showK.js';
 import { begun } from '../../src/gfx/pen.js';
@@ -11,15 +14,31 @@ import { Effects } from '../../src/effects.js';
 import { mulberry32 } from '../../src/noise.js';
 import { pageCore } from './node/pagecore.mjs';
 import { drawn, beside, gone, cam, look, PAGE } from './node/beside.mjs';
-for (const f of ['airport', 'airportArea', 'terrain', 'farfield', 'water', 'fx', 'flash']) await import(`../../src/gfx/layers/${f}.js`);
-export const nodeSuite = { files: ['kern/show.h', 'kern/pen.h', 'kern/mem.h', 'kern/game.cpp', 'src/showK.js', 'src/gfx/pen.js', 'src/gfx/layers.js', 'src/gfx/gfx.js', 'src/worldK.js', 'src/thingsK.js', 'src/landK.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/onecall.js'], headless: true };
-export const cases = () => [{ id: 'one call', place: 'islands', world: 'islands', cost: 3 }];
+for (const f of ['airport', 'airportArea', 'terrain', 'farfield', 'water', 'fx', 'flash', 'sky', 'clouds', 'space', 'precip', 'flare', 'screen', 'softShadow', 'hud', 'lights']) await import(`../../src/gfx/layers/${f}.js`);
+export const nodeSuite = { files: ['kern/show.h', 'kern/stage.h', 'kern/setup.h', 'src/gfx/stageK.js', 'kern/pen.h', 'kern/mem.h', 'kern/game.cpp', 'src/showK.js', 'src/gfx/pen.js', 'src/gfx/layers.js', 'src/gfx/gfx.js', 'src/worldK.js', 'src/thingsK.js', 'src/landK.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/onecall.js'], headless: true };
+export const cases = () => [{ id: 'one call', place: 'islands', world: 'islands', cost: 3 }, { id: 'made and gone', place: 'islands', world: 'islands', whole: true, cost: 6 }];
 const IDS = ['world.terrain', 'airport.ground', 'airport.lights', 'world.papi', 'world.airportLOD', 'world.radar', 'world.beacon', 'world.sock', 'farfield', 'world.water', 'fx', 'fx.flash'];
+
+const MADE = ['world.sky', 'world.clouds.mesh', 'world.deck', 'world.space.sheet', 'world.rain', 'world.snow', 'post.flare', 'fx', 'fx.flash', 'post.screen', 'F.ac.softShadow', 'F.hud', 'F.nav'], soon = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((f) => setImmediate(f)); };
+// the layers made in C++, over the islands, by layers.js as in the game: up at every quality, a flight after a flight, a change of quality; nothing left after the last
+async function whole(c, { ok, add }) {
+  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'); W.reset(); const keep = { ...FILES }, B = await pageCore({}, false), L = new Layers(B.gfx), S = L.stage, X = new Effects({ flash: true, world: W }), err = console.error, told = []; FILES.picture = async () => ({ width: 8, height: 8, data: new Uint8Array(256) }); FILES.pixels = (im) => im.data; FILES.late = () => null; console.error = (m) => told.push(m);
+  const left = () => { B.gfx.flush(); const C = B.C; return ['draw', 'mi', 'mesh', 'tex', 'target', 'view', 'set', 'skin'].filter((k) => C[k].size).map((k) => `${C[k].size} ${k}`).join(', '); }; let up = '', gone_ = '', n = 0;
+  try {
+    for (const tier of ['low', 'medium', 'high', 'ultra', 'low', 'ultra', 'low']) { /* (low last: the light the next case's ground is drawn by is as a page begins) */
+      const root = new THREE.Object3D(), N = new NavLights(root, [{ mode: 3, pos: new THREE.Vector3(0, 0, -2), dir: new THREE.Vector3(0, -0.08, -1), color: [1, 1, 1], size: 1, power: 6, part: -1 }], { spot: true }), world = Object.create(W, { qName: { value: tier }, disposed: { value: false, writable: true } });
+      const g = { view: 'flight', flight: { world, effects: X, nav: N, ac: { root, built: { solos: [] } }, cfg: { location: 'islands' } }, scene: W.group }; for (let i = 0; i < 8; i++) { look(i * 20, 90, 0, 100, 60, 0); L.frame(cam, g); B.gfx.flush(); await soon(3); }
+      const want = MADE.filter((id) => !(id === 'post.flare' && !Q.postCfg(tier)) && !(id === 'fx.flash' && tier === 'low') && !(id === 'post.screen' && !Q.screenCfg(tier)) && !(id === 'F.ac.softShadow' && Q.shadowCfg(tier))), r = L.report(), at = MADE.filter((id) => L.live.get(id)?.ctx.C); n += at.length; if (at.join() !== want.join() || MADE.some((id) => !r[id].ready || r[id].failed)) up ||= `${tier}: ${at} | ${MADE.filter((id) => r[id].failed).map((id) => id + ' ' + r[id].failed)}`;
+      world.disposed = true; L.frame(cam, {}); await soon(); L.frame(cam, {}); const l = left(); if (l) gone_ ||= `${tier}: ${l}`;
+    }
+    add('each made at the qualities that have it', up, `${n} in all`); add('a flight over: nothing of theirs left', gone_); const S2 = S.warmed().length; ok('the materials left are the warmed ones', B.C.materials.size === S2 && S2 > 10, `${B.C.materials.size}, ${S2}`); ok('nothing refused, nothing thrown', !B.C.bad.length && !told.length, B.C.bad[0] || told[0]); ok('no table of the sky left', S.sky.size === 0, S.sky.size);
+  } finally { Object.assign(FILES, keep); console.error = err; X.dispose?.(); }
+}
 
 export async function runCase(c) {
   const get = document.getElementById, real = performance.now, out = [], ok = (name, good, why = '') => out.push({ name, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why), R = mulberry32(3); let clock = 0;
-  document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); performance.now = () => clock;
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place); W.reset(); const X = new Effects({ flash: true, world: W }), F = { world: W, effects: X, warm: false }, X2 = new Effects({ flash: true, world: W }), G = W.terrainMat, U = G.userData.U, own = (value) => ({ value }), v4 = () => new Vector4(R(), R(), R(), R());
+  document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); performance.now = () => clock; if (c.whole) { try { await whole(c, { ok, add }); } finally { document.getElementById = get; performance.now = real; } return out; }
+  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place); W.reset(); const X = new Effects({ flash: true, world: W }), F = { world: W, effects: X, warm: false }, X2 = new Effects({ flash: true, world: W }), G = W.terrainMat, U = G.userData.U, own = (value) => ({ value }), v4 = () => new THREE.Vector4(R(), R(), R(), R());
   /* (a second terrain with rock bands of its own, its tables made again whenever the first's are: what the first wrote must lie still while the second is written) */ const F2 = { ...F, effects: X2, world: Object.create(W, { terrainMat: own(Object.create(G, { userData: own({ ...G.userData, U: { ...U, rockBand: own(Array.from({ length: 10 }, v4)) } }) })) }) }, tube = TUBES.tubeA.value[0].clone();
   try {
     const A = await pageCore(), B = await pageCore(), S = show(), had = S.lines.size; idsFrom({ reserveIds(k, m) { for (;;) { const a = A.gfx.reserveIds(k, m), b = B.gfx.reserveIds(k, m); if (a === b) return a; (a < b ? A : B).gfx.reserveIds(k, Math.abs(a - b)); } } }); /* (numbers neither has) */
