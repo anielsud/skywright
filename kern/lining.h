@@ -42,8 +42,8 @@ struct Lining {
           for (int j = 0; j < 3; j++, k++) { for (int e = 0; e < 3; e++) P[k * 3 + e] = (float)V[t[j]][e]; N[k * 3] = (float)(nx / l); N[k * 3 + 1] = (float)(ny / l); N[k * 3 + 2] = (float)(nz / l); I[k] = (u32)k; } } } }
     part(x, z, L_DECK, k, P, N, 0, k, I);
   }
-  // the level a chunk is drawn at: a coarse one's walls go with its square's; its own again at once when it turns fine
-  void level(int x, int z, int k) { const int i = find(x, z); if (i < 0) { if (k) at(x, z).level = k; return; } Lined& l = c.p[i]; if (l.level == k) return; if ((l.level == 1 || k == 1) && l.p[L_WALL].nv) again(l, 1); l.level = k; if (k != 1) l.own = true; }
+  // the level a chunk is drawn at: a coarse one's walls go with its square's, and stay there till that square is joined again without them
+  void level(int x, int z, int k) { const int i = find(x, z); if (i < 0) { if (k) at(x, z).level = k; return; } Lined& l = c.p[i]; if (l.level == k) return; if ((l.level == 1 || k == 1) && l.p[L_WALL].nv) again(l, 1); l.level = k; }
   void drop(int x, int z) {
     const int i = find(x, z); if (i < 0) return; Lined l = c.p[i]; if (l.wall >= 0) gone.push(l.wall); if (l.near >= 0) gone.push(l.near); again(l, (l.p[L_WALL].nv ? 1 : 0) | (railed(l) ? 2 : 0)); for (Course& p : l.p) p.free(); c.cut(i);
   }
