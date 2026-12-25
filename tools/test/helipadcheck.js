@@ -55,7 +55,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
   const P = F.spawnPose, q0s = new T.Quaternion().fromArray(P.q), f0 = new T.Vector3(0, 0, -1).applyQuaternion(q0s), g0 = gearLow(ac);
   r.spawn = { off: off(P.x[0], P.x[2]), level: upOf(q0s), gearAboveDeck: g0.lo - pad.y, heading: Math.atan2(-f0.x, -f0.z), engines: F.eng.on, y: P.x[1] };
   // the building under the pad can't be knocked down
-  const under = W.towns.hit(new T.Vector3(pad.cx, pad.roofY - 3, pad.cz));
+  const under = W.kern.hits.building(new T.Vector3(pad.cx, pad.roofY - 3, pad.cz));
   r.building = { found: !!under, dk: under?.dk ?? null, fixed: !!under?.fixed, top: under ? under[1] + under[3] : null };
   // calm air (gusts are random; a parked helicopter creeps a little in a breeze, on any ground): the same every run.
   // Put back afterwards (the World is kept for the job's next flights).

@@ -2,6 +2,8 @@
 // frame times: the vehicle, its damage, the clock and the engines the same in every frame, the same heard, said and shaken, the flight over at the same moment for the same reason.
 import * as THREE from 'three';
 import { oldPlay } from './ref/play.js';
+import { OldHits } from './ref/hits.js';
+import { stepping } from '../../src/stepClock.js';
 import { PlayK, soundOf } from '../../src/playK.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { Effects } from '../../src/effects.js';
@@ -34,14 +36,14 @@ const HEARD = ['doppler', 'groundSpeed', 'slip', 'wheelV', 'buffet', 'rattle'], 
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), w = await worldAt(c.world), { world, env } = w, r = RUNS.find((q) => q.id === c.run), cam = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), userData: {} }, design = presets.find((p) => p.name === r.car);
   const place = (ac) => {
-    world.reset(); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); if (r.from) r.from(ac, env);
+    world.reset(); OldHits.of(world).reset(); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); if (r.from) r.from(ac, env);
     else if (r.park) { const P = world.stunts.park; ac.spawn(env, P.start.pos, P.start.heading); } else if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); }
     else if (r.pad) { world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); world.pad.N[1] = 1; /* (its arm swung clear: armT) */ }
     else if (r.tower || r.walls) { const [B, x, z, y] = tower(world, r.walls ? 6 : 200, !!r.walls); ac.spawn(env, new THREE.Vector3(x, 0, z), Math.atan2(B.ux, B.uz), r.walls ? {} : { air: true, alt: y, speed: 110 }); }
-    else if (r.trees) { plant(world); const t = wood(world); ac.spawn(env, new THREE.Vector3(t[0], 0, t[2] + 180), 0, { air: true, alt: 9, speed: 60 }); } else { const R = world.runway; ac.spawn(env, new THREE.Vector3(R.x, 0, R.len / 2 - 60), 0); }
+    else if (r.trees) { const t = (woods[r.id] ||= wood(world)); ac.spawn(env, new THREE.Vector3(t[0], 0, t[2] + 180), 0, { air: true, alt: 9, speed: 60 }); } else { const R = world.runway; ac.spawn(env, new THREE.Vector3(R.x, 0, R.len / 2 - 60), 0); }
     if (r.lift) ac.v.set(0, 1700, 0);
   };
-  const fly = (now) => {
+  const woods = {}, fly = (now) => {
     const ac = new Aircraft(structuredClone(design), REALISM[c.R]); place(ac); const q = page(), dents = [], dent = ac.deform; ac.deform = function (p, at, way, k) { if (k >= 0.01) dents.push(`${p.i} ${k.toFixed(5)}`); return dent.call(this, p, at, way, k); }; const effects = new Effects({ flash: false, world }), out = [], traffic = { vehicles: { K: { S: 0 }, contacts: () => ({ bump: 0, knocked: false }) }, birdStrikes: () => [] };
     const f = { ac, world, effects, traffic, env, debris: [], scene: { add() {} }, timeScale: 1, slowmo: 0, lastSlowmo: -99, endT: null, stallWarn: !ac.isCar && !ac.isBoat && !ac.isHeli && !ac.isRocket, eng: { on: !!r.air, hold: 0, idleT: 0 }, onFoot: false }; ac.engineRunning = !!r.air;
     const K = now ? new PlayK({ world, ac, effects, traffic, running: !!r.air, started: () => q.audio.engineStart() }) : oldPlay({ ...q, flightCam: cam }); if (r.clamp) world.pad.N[1] = 1; /* (its arm swung clear: armT) */ if (r.pad || r.clamp) { if (now) K.clamp(); else f.clamp = { x: ac.x.clone(), q: ac.q.clone() }; }
@@ -62,7 +64,7 @@ export async function runCase(c, { presets }) {
     }
     if (now) K.end(); effects.dispose(); ac.end(); return out;
   };
-  const stands = Object.hasOwn(world.flora, 'hit') ? world.flora.hit : null, A = fly(false), B = fly(true); if (r.trees) { if (stands) world.flora.hit = stands; else delete world.flora.hit; } let bad = '', at = 0; const n = Math.min(A.length, B.length), say = (what, a, b) => { if (!bad) bad = `frame ${at}: ${what} ${JSON.stringify(b)}, not ${JSON.stringify(a)}`.slice(0, 300); }, set = (L) => L.filter((s) => !/land|Firm|Nice|Butter|Ouch|Bird|sky|stars|space|Astronaut|weather|strato|SPACE/i.test(s)).sort().join('|');
+  const A = fly(false), B = fly(true); let bad = '', at = 0; const n = Math.min(A.length, B.length), say = (what, a, b) => { if (!bad) bad = `frame ${at}: ${what} ${JSON.stringify(b)}, not ${JSON.stringify(a)}`.slice(0, 300); }, set = (L) => L.filter((s) => !/land|Firm|Nice|Butter|Ouch|Bird|sky|stars|space|Astronaut|weather|strato|SPACE/i.test(s)).sort().join('|');
   for (; at < n && !bad; at++) {
     const a = A[at], b = B[at]; for (const k of ['x', 'v', 'q', 'w', 'dmg']) if (a[k].length !== b[k].length || a[k].some((v, i) => !near(v, b[k][i], 1e-5))) say(k, a[k].slice(0, 6), b[k].slice(0, 6));
     for (const k of ['t', 'scale', 'hold', 'tOff', 'turn', 'thr', 'brake', 'shake', 'shock']) if (!near(+a[k] || 0, +b[k] || 0, 1e-5)) say(k, a[k], b[k]); for (const k of ['on', 'held', 'start', 'stop', 'dents']) if (a[k] !== b[k]) say(k, a[k], b[k]); if ((a.over === null) !== (b.over === null) || (a.over && !a.over.startsWith(b.over))) say('over', a.over, b.over);
@@ -80,6 +82,8 @@ function tower(w, far, low) {
   const p = new THREE.Vector3(), L = w.wallBoxes(0, 0, 900, []).filter((b) => b.y1 - b.y0 > 25 && b.e?.dk).sort((a, b) => a.x ** 2 + a.z ** 2 - b.x ** 2 - b.z ** 2 || a.x - b.x);
   for (const B of L) { const g = w.groundAt(B.x, B.z).h, up = low ? 1.5 : (B.y1 - g) * 0.5, on = (d) => w.treeHit(p.set(B.x + B.ux * d, g + up, B.z + B.uz * d), false); let first = null; for (let d = B.hl + far + 10; d > 0; d -= 1) if (on(d)) { first = d; break; } if (first !== null && first < B.hl + 2) return [B, B.x + B.ux * (B.hl + far), B.z + B.uz * (B.hl + far), up]; } throw new Error('no tower stands clear');
 }
-// a wood that stands the same for both (the game's own grows round the camera): a tree every 16 m, as Flora.hit gives them: [x, foot, z, height, radius]
-function plant(w) { const up = new Map(); w.flora.hit = (p) => { const i = Math.round(p.x / 16), j = Math.round(p.z / 16), k = `${i},${j}`; let t = up.get(k); if (!t) up.set(k, t = [i * 16, w.heightAt(i * 16, j * 16), j * 16, 13, 3]); return t[1] > w.waterLevel && t[3] && p.y < t[1] + t[3] && Math.hypot(p.x - t[0], p.z - t[2]) < t[4] ? t : null; }; }
-function wood(w) { const R = rng(3); for (let i = 0; i < 4e5; i++) { const x = (R() - 0.5) * 6000, z = (R() - 0.5) * 6000, h = [0, 1, 2, 3, 4].map((k) => w.heightAt(x, z + k * 40)); if (Math.min(...h) > w.waterLevel + 3 && Math.max(...h) - Math.min(...h) < 5) return [x, h[0], z]; } throw new Error('no flat ground'); }
+// a wood for both: the game's own, grown there; [x, foot, z]: a tall tree of it on flat ground, with `run` metres of flat ground before it
+function wood(w, run = 180) {
+  const R = rng(3), H = w.kern.hits; for (let i = 0; i < 4e5; i++) { const x = (R() - 0.5) * 6000, z = (R() - 0.5) * 6000, h = [0, 1, 2, 3, 4].map((k) => w.heightAt(x, z + k * 40)); if (Math.min(...h) < w.waterLevel + 3 || Math.max(...h) - Math.min(...h) > 5) continue;
+    const at = new THREE.Vector3(x, h[0], z); stepping(() => { for (let k = 0; k < 60; k++) { w.flora.update(at, 100); if (!w.flora.grove.left(400)) break; } }); OldHits.of(w).again(); const t = H.trunks(x, z, 60).find((q) => q[4] > 11); if (t) return t; } throw new Error('no wood on flat ground');
+}

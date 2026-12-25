@@ -50,21 +50,20 @@ export function damage(S) {
     // half of them brought right down, the rest hit hard enough for holes and a cut
     D.damage(B, D.state(B).hp * (k % 2 ? 0.25 : 3), p, n.clone().negate());
   });
-  // trees (and any non-solid collision entry): flattened the way main.js does when a part hits one
-  const T2 = W.towns; let nt = 0;
-  for (const g of [T2.grid]) if (g) for (const a of g.values()) for (const e of a) if (!e.solid && !e.dk && e[3] > 1 && nt < 20) { touched.trees.push({ e, h: e[3] }); W.flatten(e); nt++; }
-  // and a forest tree (flora.js keeps the hit ones in its felled map)
+  // trees: flattened the way main.js does when a part hits one
+  let nt = 0;
+  // (kern/hits.h keeps the felled ones)
   for (const c of W.flora.cells.values()) {
     if (!c.data || nt >= 25) continue;
-    const d = c.data, t = W.flora.hit({ x: d[0], y: d[1] + 0.5, z: d[2] });
-    if (t && t[3] > 0) { touched.trees.push({ e: t, h: t[3] }); W.flatten(t); nt++; }
+    const d = c.data, p = { x: d[0], y: d[1] + 0.5, z: d[2] };
+    if (W.kern.hits.fell(p)) { touched.trees.push({ p }); nt++; }
   }
   return { buildings: list.length, trees: nt };
 }
 
 export function damaged(S) {
   const D = S.F.world.destruct, i = D.info();
-  return { ...i, flattened: S.F.world.flat.size, lowered: D.h0.size,
+  return { ...i, flattened: S.F.world.kern.hits.felled, lowered: S.F.world.kern.hits.lowered,
     cut: touched ? touched.ents.filter((t) => t.e[3] < t.h - 0.01).length : 0, flagged: [...D.states.values()].filter((B) => B.flag).length };
 }
 
@@ -79,7 +78,7 @@ export function whole(S) {
       for (let k = s; k < s + n; k++) if (arr[k]) { bad.push(`${e.dk} dmg byte ${arr[k]}`); break; }
     }
   }
-  for (const { e, h } of touched.trees) if (e[3] !== h) bad.push(`tree still flat (${e[3]} != ${h})`);
+  for (const { p } of touched.trees) if (S.F.world.treeHit(p) !== 1) bad.push('tree still flat');
   const d = damaged(S);
   for (const k of ['buildings', 'slots', 'anims', 'proxies', 'fires', 'flattened', 'lowered', 'flagged']) if (d[k]) bad.push(`${k}: ${d[k]}`);
   for (const k of ['chunks', 'mounds', 'shards', 'scorch', 'cav']) if (d[k] && !S.F.ac.dead) bad.push(`${k} pool in use: ${d[k]}`);

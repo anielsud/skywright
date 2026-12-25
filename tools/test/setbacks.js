@@ -303,7 +303,7 @@ function perBuilding(w) {
   for (const a of (T.city ? T.city.grid : T.grid).values()) for (const e of a) if (e.dk && !seen.has(e) && list.length < 25) { seen.add(e); if (!e.through && e.parts?.length >= 2 && e[3] > 6) list.push(e); }
   for (const e of list) {
     const n0 = D.states.size, mid = e[1] + e[3] / 2, at = (q) => `(${Math.round(q.x)}, ${Math.round(q.z)})`;
-    for (const q of e.parts) { const h = T.hit({ x: q.x, y: mid, z: q.z }); if (!h) bad.push(`${at(q)}: no hit`); else if (h !== e && h.dk === e.dk) bad.push(`${at(q)}: another entry of the same building`); }
+    for (const q of e.parts) { const h = w.kern.hits.building({ x: q.x, y: mid, z: q.z }); if (!h) bad.push(`${at(q)}: no hit`); else if (h !== e && h.dk === e.dk) bad.push(`${at(q)}: another entry of the same building`); }
     const B = D.get(e); const y0 = D.state(B).y0; D.cut(B, y0 + 2);
     for (const q of e.parts) { boxes++; const got = w.wallBoxes(q.x, q.z, 0.5).filter((b) => b.e === e); if (!got.length && e[3] > 0.3) bad.push(`${at(q)}: not a wall box`); for (const b of got) if (Math.abs(b.y1 - (y0 + 2)) > 0.05) bad.push(`${at(q)}: ${b.y1.toFixed(1)} m tall, not ${(y0 + 2).toFixed(1)}`); }
     if (D.states.size !== n0 + 1) bad.push(`${at(e.parts[0])}: ${D.states.size - n0} damage states`);

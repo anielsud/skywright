@@ -7,6 +7,7 @@
 // spin; lod1 and lod2 farther, wheels merged in). The models load in the background: until they arrive the cars
 // already drive (and sound), just unseen.
 import * as THREE from 'three';
+import { OldHits } from './hits.js';
 import { FIRE } from '../../../src/airportPlan.js';
 import { mergeGeometries } from '../../../src/shapes.js';
 import { mulberry32, clamp } from '../../../src/noise.js';
@@ -519,7 +520,7 @@ export class Vehicles {
     const na = fa - Math.sign(fa) * Math.min(Math.abs(fa), ROLL_DECEL * dt), ns = fs - Math.sign(fs) * Math.min(Math.abs(fs), SLIDE_DECEL * dt);
     o.vx = c.hx * na + sx * ns; o.vz = c.hz * na + sz * ns; o.w -= Math.sign(o.w) * Math.min(Math.abs(o.w), SPIN_DECEL * dt);
     c.px += o.vx * dt; c.pz += o.vz * dt; c.roll += na * dt;
-    const r = mdl.W * 0.5, reach = mdl.L * 0.5 - r, B = W.wallBoxes ? W.wallBoxes(c.px, c.pz, mdl.L * 0.5 + 1, (this._lw ??= [])) : [];
+    const r = mdl.W * 0.5, reach = mdl.L * 0.5 - r, B = W.towns ? OldHits.of(W).wallBoxes(c.px, c.pz, mdl.L * 0.5 + 1, (this._lw ??= [])) : [];
     for (const b of B) {
       if (b.y1 < c.py + 0.4 || b.y0 > c.py + 3) continue;
       for (const t of [-1, 0, 1]) {
@@ -527,7 +528,7 @@ export class Vehicles {
         const cu = clamp(u, -b.hl, b.hl), cv = clamp(v, -b.hw, b.hw); let nu = u - cu, nv = v - cv, d = Math.hypot(nu, nv), push;
         if (d >= r) continue;
         if (d > 1e-6) { push = r - d; nu /= d; nv /= d; } else { const pu = b.hl - Math.abs(u), pv = b.hw - Math.abs(v); if (pu < pv) { nu = Math.sign(u) || 1; nv = 0; push = pu + r; } else { nu = 0; nv = Math.sign(v) || 1; push = pv + r; } }
-        if (b.e && W.destruct?.passes(b.e, (this._wp3 ??= new THREE.Vector3()).set(qx, c.py + 1, qz))) continue; // (a hole knocked in it)
+        if (b.e && OldHits.of(W).passes(b.e, (this._wp3 ??= new THREE.Vector3()).set(qx, c.py + 1, qz))) continue; // (a hole knocked in it)
         const nx = nu * b.ux - nv * b.uz, nz = nu * b.uz + nv * b.ux, vn = o.vx * nx + o.vz * nz;
         c.px += nx * push; c.pz += nz * push;
         if (vn < 0) { o.vx -= (1 + BOUNCE) * vn * nx; o.vz -= (1 + BOUNCE) * vn * nz; o.w += t * reach * (c.hx * nz - c.hz * nx) * -vn * 0.3; }

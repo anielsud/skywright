@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
 import { stepping } from '../../src/stepClock.js';
+import { standing } from './ref/hits.js';
 
 export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
 const PLACES = ['nyc', 'canyon', 'islands'];
@@ -104,7 +105,7 @@ export async function runCase(c, { presets }) {
     }
     const all = Object.values(boxes).flat();
     const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), walls: (x, z, r, o = []) => { o.length = 0; for (const B of all) if (Math.hypot(B.x - x, B.z - z) < r + Math.hypot(B.hl, B.hw)) o.push(B); return o; } };
-    for (const [k, Bs] of Object.entries(boxes)) {
+    await standing(all); for (const [k, Bs] of Object.entries(boxes)) {
       const B = Bs[0], runs = [];
       for (const [nu, nv] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const a of [0, 35, 70]) for (const run of [false, true]) {
         const nx = nu * B.ux - nv * B.uz, nz = nu * B.uz + nv * B.ux, half = nu ? B.hl : B.hw, cx = B.x + nx * half, cz = B.z + nz * half;
@@ -119,7 +120,7 @@ export async function runCase(c, { presets }) {
       add(`stand-in ${k}: walking straight at it stops at the wall`, !far.length, far.length ? `${far.length} stopped short (gap ${far[0].gap.toFixed(2)} m)` : 'every one at the wall');
       add(`stand-in ${k}: at an angle it slides along the wall`, !stuck.length, stuck.length ? `${stuck.length} stuck (${stuck[0].along.toFixed(2)} m along)` : 'every one slid');
     }
-    return out;
+    await standing(); return out;
   }
 
   const { worldAt, skyOf } = await import('./node/world.mjs');
@@ -160,7 +161,7 @@ export async function runCase(c, { presets }) {
     }
     // trees: grown round the start (as stunts.js startAt does), then walked into, trunk by trunk, from 6 m
     if (W.flora?.update) stepping(() => { for (let i = 0; i < 60; i++) { W.flora.update(start, 100); if (!W.flora.grove?.left(400)) break; } });
-    const trunks = W.flora?.trunks ? W.flora.trunks(start.x, start.z, 300, []).filter((t, i) => i % 7 === 0).slice(0, 12) : [];
+    const trunks = W.flora ? W.kern.hits.trunks(start.x, start.z, 300).filter((t, i) => i % 7 === 0).slice(0, 12) : [];
     if (c.loc !== 'nyc') add(`${c.loc}: trees grown near the start`, trunks.length >= 3, trunks.length);
     let closest = Infinity, tried = 0;
     for (const t of trunks) {

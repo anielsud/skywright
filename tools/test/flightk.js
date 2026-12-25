@@ -5,6 +5,7 @@
 // moves and turns, its wheels, engines, damage and what came off.
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
+import { standing } from './ref/hits.js';
 import { Aircraft as Ref, REALISM as REAL } from './ref/aircraft.js';
 export const nodeSuite = { files: ['kern/flight.h', 'kern/fmath.h', 'kern/game.cpp', 'src/flightK.js', 'src/aircraft.js', 'kern/made.h', 'tools/test/ref/aircraft.js', 'tools/test/ref/bike.js', 'tools/test/ref/boat.js'], headless: true };
 export const cases = ({ presets }) => presets.map((p) => ({ id: p.name, key: p.name, cost: 2 }));
@@ -23,6 +24,7 @@ function copy(a, b) {
   if (a.bike) for (const k of ['lean', 'leanT', 'steer', 'pitch', 'tuck', 'wheelie', 'stoppie', 'shift']) b.bike[k] = a.bike[k] || 0; if (a.boat) for (const k of ['t', 'steer', 'wet', 'flipT']) b.boat[k] = a.boat[k];
 }
 export async function runCase(c, { presets }) {
+  await standing(env('land').walls(0, 0, 1e9)); /* (for the C++, what env.walls gives the old) */
   const design = presets.find((p) => p.name === c.id), out = [], rnd = Math.random; let steps = 0, tJ = 0, tC = 0;
   for (const mode of ['arcade', 'pilot', 'sim']) {
     const bad = [], worst = {}, seen = { off: 0, ground: 0, air: 0, wet: 0, walls: 0 };
@@ -50,6 +52,6 @@ export async function runCase(c, { presets }) {
     }
     out.push({ name: `${c.id}, ${mode}`, ok: !bad.length, why: bad.length ? bad.join('; ') : ` (${JSON.stringify(seen)})` });
   }
-  out.push({ name: `${c.id}: ${steps} steps`, ok: true, why: ` (${(tJ / steps * 1000).toFixed(0)} us in JavaScript, ${(tC / steps * 1000).toFixed(0)} compiled, both with what is drawn of it)` });
+  await standing(); out.push({ name: `${c.id}: ${steps} steps`, ok: true, why: ` (${(tJ / steps * 1000).toFixed(0)} us in JavaScript, ${(tC / steps * 1000).toFixed(0)} compiled, both with what is drawn of it)` });
   return out;
 }

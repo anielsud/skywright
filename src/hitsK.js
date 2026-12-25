@@ -6,7 +6,7 @@ import { putIn } from './kernMod.js';
 const F = (L) => Float64Array.from(L), NEED = 0, PARTS = 1, LOOK = 2, LAYOUT = 3, MARK = 1 << 28, TUBE = 1 << 29, PAGE = 1 << 30; // (kern/hits.h A_*, H_*)
 export const NOTHING = 0, TREE = 1, WALL = 2, BUILDING = 3; // (H_*)
 export class HitsK {
-  constructor(K) { this.K = K; this.w = K.w; this.E = K.E; this.ids = new WeakMap(); this.nId = 0; this.rows = []; this.by = new Map(); this.given = []; }
+  constructor(K) { this.K = K; this.w = K.w; this.E = K.E; this.ids = new WeakMap(); this.nId = 0; this.rows = []; this.by = null; this.given = []; }
   // the grid of buildings: a city's, or a place's villages
   get grid() { const T = this.w.towns; return (T?.city || T)?.grid; }
   // given again whatever isn't what it was (before each call into the module: worldK.js of)
@@ -27,15 +27,19 @@ export class HitsK {
     else if (what === LAYOUT) { const L = this.rows; L.length = 0; this.w.layout.wallBoxes(x, z, y, L); const n = L.length; if (!n) return 0; const o = new Float64Array(this.E.memory.buffer, this.E.hiRoom(n) >>> 0, n * 10); L.forEach((b, k) => o.set([b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1, this.idOf(b.e), b.e?.parts ? 1 : 0], k * 10)); return n; }
     return 0;
   }
-  idOf(e) { if (!e) return PAGE; let k = this.ids.get(e); if (!k) this.ids.set(e, (k = PAGE + ++this.nId)); this.by.set(k, e); return k; }
+  idOf(e) { if (!e) return PAGE; let k = this.ids.get(e); if (!k) this.ids.set(e, (k = PAGE + ++this.nId)); this.by?.set(k, e); return k; }
 
   // ---- a look from outside
   at(p, trees = true) { this.look(); return this.E.hiAt(p.x, p.y, p.z, trees ? 1 : 0); }
   // the walls' boxes (f: 1 the tunnels' too, 2 only those): { x, z, ux, uz, hl, hw, y0, y1, e: whose }
   walls(x, z, r, out = [], f = 0) {
-    this.look(); this.by.clear(); out.length = 0; const n = this.E.hiWalls(x, z, r, f), M = this.E.memory.buffer, p = this.K.o[0], D = new Float64Array(M, p, n * 9), I = new Int32Array(M, p, n * 18), G = this.grid, LM = this.w.towns?.landmarks;
-    for (let k = 0; k < n; k++) { const o = k * 9, id = I[k * 18 + 16]; out.push({ x: D[o], z: D[o + 1], ux: D[o + 2], uz: D[o + 3], hl: D[o + 4], hw: D[o + 5], y0: D[o + 6], y1: D[o + 7], id }); } for (const b of out) b.e = b.id < MARK ? G.entry(b.id) : b.id < TUBE ? LM.boxes[b.id - MARK] : b.id < PAGE ? {} : this.by.get(b.id) || null; return out;
+    this.look(); this.by = new Map(); out.length = 0; const n = this.E.hiWalls(x, z, r, f), M = this.E.memory.buffer, p = this.K.o[0], D = new Float64Array(M, p, n * 9), I = new Int32Array(M, p, n * 18);
+    for (let k = 0; k < n; k++) { const o = k * 9, id = I[k * 18 + 16]; out.push({ x: D[o], z: D[o + 1], ux: D[o + 2], uz: D[o + 3], hl: D[o + 4], hw: D[o + 5], y0: D[o + 6], y1: D[o + 7], id }); } for (const b of out) b.e = this.whose(b.id); this.by = null; return out;
   }
+  // what the page knows a wall by (its id in kern/hits.h): a building's entry, a landmark's box; null: nothing that has one
+  whose(id) { return id < 0 ? null : id < MARK ? this.grid.entry(id) : id < TUBE ? this.w.towns.landmarks.boxes[id - MARK] : id < PAGE ? {} : this.by?.get(id) || null; }
+  // the building or landmark p is in, or null
+  building(p) { return this.at(p, false) >= WALL ? this.whose(this.K.o[1]) : null; }
   // tree trunks: [x, y, z, radius, height]
   trunks(x, z, r) { this.look(); const n = this.E.hiStems(x, z, r), D = new Float64Array(this.E.memory.buffer, this.K.o[0], n * 5); return Array.from({ length: n }, (_, k) => Array.from(D.subarray(k * 5, k * 5 + 5))); }
   // the tree p is in, knocked down: whether there was one
