@@ -29,7 +29,7 @@ struct Solids {
   // a tile's gone (out: which they were); 0: none's, for good
   int drop(int tile) {
     out.n = 0; for (int e = 0; e < tiles.n; e++) if (tiles.p[e].tile == tile) { for (int k = tiles.p[e].first; k >= 0; k = s.p[k].mate) { s.p[k].on = 0; out.push(k); } tiles.cut(e); break; } count -= out.n;
-    for (int e = 0; e < out.n; e++) squares(s.p[out.p[e]], false, [&](Square& c) { int n = 0; for (int i = 0; i < c.k.n; i++) if (s.p[c.k.p[i]].on) c.k.p[n++] = c.k.p[i]; c.k.n = n; }); for (int e = 0; e < out.n; e++) { Stand& t = s.p[out.p[e]]; hfree(t.part); t.part = 0; t.np = 0; spare.push(out.p[e]); } return out.n;
+    for (int e = 0; e < out.n; e++) squares(s.p[out.p[e]], false, [&](Square& c) { int n = 0; for (int i = 0; i < c.k.n; i++) if (s.p[c.k.p[i]].on) c.k.p[n++] = c.k.p[i]; c.k.n = n; }); for (int e = 0; e < out.n; e++) { Stand& t = s.p[out.p[e]]; hfree(t.part); t.part = 0; t.np = 0; t.low = 0; spare.push(out.p[e]); } return out.n;
   }
   // the boxes (x, y, z) is in, one a call (first: from the start), in the order they came; -1: no more
   int hit(double x, double y, double z, bool first) {
