@@ -4,6 +4,7 @@
 //   the map's edge                 lanes that lead off it: cars drive on and leave there, shrunk to nothing; those that lead only to a dead end are not chosen
 //   merging, one car wide          the lane that gives way does, and still gets in; never two ways at once on a street one car wide, over a border too
 //   gone and back                  a square taken out from under its cars, and put in again; a car knocked off its lane; the World's module made again
+//   far off                        cars past 350 m decide every second or third step and roll on between: as smoothly, lights kept, none into another; at every tier each is drawn once, at the level for how far it is
 //   people                         they cross on a crossing and only while its arm is red, at the height the ground has; the shader's sum is the compiled one's
 //   lamps, signs                   what is drawn is the state the cars obey, where the posts are; names, one-way arrows and stop signs at the new corners, none on the road
 //   grass                          none on the new roads and walks, though no old road is near
@@ -15,7 +16,7 @@ import { crossroads, town, read } from './fixtures/ways.js';
 
 export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'kern/woods.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/squareWork.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
 const HERE = (p) => fileURLToPath(new URL(p, import.meta.url)), DIR = HERE('../../assets/real/nyc/squares/');
-export function cases() { return [{ id: 'signals' }, { id: 'all stop' }, { id: 'side stop' }, { id: "the map's edge" }, { id: 'merging' }, { id: 'one car wide' }, { id: 'gone and back' }, { id: 'people' }, { id: 'lamps' }, { id: 'signs' }, { id: 'gantries' }, { id: 'grass' }, ...(existsSync(DIR + 't/-8_13.gz') ? [{ id: 'Queens', cost: 6 }] : [])]; }
+export function cases() { return [{ id: 'signals' }, { id: 'all stop' }, { id: 'side stop' }, { id: "the map's edge" }, { id: 'merging' }, { id: 'one car wide' }, { id: 'gone and back' }, { id: 'far off' }, { id: 'people' }, { id: 'lamps' }, { id: 'signs' }, { id: 'gantries' }, { id: 'grass' }, ...(existsSync(DIR + 't/-8_13.gz') ? [{ id: 'Queens', cost: 6 }] : [])]; }
 const mod = (a, b) => ((a % b) + b) % b;
 // green 2, amber 1, red 0: the format's own words (TRAFFIC_FORMAT.md)
 const light = (v, j, g, T) => { const p = mod(T + v.j_offset[j] / 100 - 23 * g, v.j_groups[j] * 23); return p < 18 ? 2 : p < 21 ? 1 : 0; };
@@ -26,8 +27,8 @@ export async function runCase(c) {
   const file = new Map(), users = new Set(), index = (a0, c0, na, nc) => E.squareIndex(a0, c0, na, nc, putIn(E, new Uint8Array(na * nc).fill(3))), put = (a, q, z) => { file.set(`${a} ${q}`, read(z)); return E.wayPut(putIn(E, openWays(z, a, q))); };
   // what goes, goes as src/squares.js has it: whoever is on it leaves, then it is given back
   const take = (a, q) => { E.squareOut(a, q, 2); for (const f of users) f(); E.squareBury(); };
-  const street = (n, { first = 0, reach = 950, per = 0.05, rand = mulberry32(5) } = {}) => {
-    const types = ['sedan', 'citybus', 'cart'], K = new StreetK(null, { movers: Array.from({ length: n }, (_, k) => ({ type: k % 9 ? 'sedan' : 'citybus', color: 0xffffff })), carts: 0, types, shapes: 9, parked: [], cap: 0, birds: 0, flocks: 0, city: 1, graph: null, back: 600, drawDist: 3000, lod: [70, 320], rand, pool: { first, n, reach, per, only: {} } });
+  const street = (n, { first = 0, reach = 950, per = 0.05, rand = mulberry32(5), lod } = {}) => {
+    const types = ['sedan', 'citybus', 'cart'], K = new StreetK(null, { movers: Array.from({ length: n }, (_, k) => ({ type: k % 9 ? 'sedan' : 'citybus', color: 0xffffff })), carts: 0, types, shapes: 9, parked: [], cap: 0, birds: 0, flocks: 0, city: 1, graph: null, back: 600, drawDist: 3000, lod: [70, 320], rand, pool: { first, n, reach, per, only: {}, lod } });
     types.forEach((t, i) => K.model(t, { L: [4.6, 12, 2][i], W: 2, head: [[0, 0, 0], [0, 0, 0]], tail: [[0, 0, 0], [0, 0, 0]], wheels: [] }, 1.6)); users.add(() => K.E.trRoads(K.S, 0)); return K;
   };
   // driven for secs, watched ten times a second: see(now, was, T)
@@ -78,6 +79,18 @@ export async function runCase(c) {
     { const a = K.driven(), old = K.S; K.moved(K.W); E.trRoads(K.S, 0); const b = new Map(K.driven().map((d) => [d.i, d])); ok('made again: every car where it was', K.S !== old && a.length === b.size && a.every((d) => { const n = b.get(d.i); return n && n.a === d.a && n.line === d.line && Math.hypot(n.x - d.x, n.y - d.y, n.z - d.z) < 1e-6 && n.v === d.v; }), `${a.length}, then ${b.size}`); }
     take(1, 0); const left = K.driven(); ok('its square gone: whoever was on it is off, the rest drive on', left.length > 0 && left.every((d) => d.a === 0), `${left.length} left`); const x = watch(); was = drive(K, cam, 30, x.see, 120); ok('none drives into where nothing is', [...was.values()].every((d) => d.a === 0) && !x.jump, x.told);
     put(1, 0, F.get('1_0').z); was = drive(K, cam, 90, x.see, 150); ok('back in: driven again', [...was.values()].some((d) => d.a === 1), [...was.values()].map((d) => d.a)); K.end();
+  } else if (c.id === 'far off') {
+    const { NEW } = await import('../../src/vehicles.js'), { DRIVEN } = await import('../../src/squares.js'), { carsDrawn } = await import('./ref/airlayers/drawn.js'), z = town(crossroads({ kind: 1, far: 190 })).get('0_0').z, did = {};
+    for (const [name, x] of [['near', 200], ['far', 900], ['farther', 1300]]) {
+      index(0, 0, 1, 1); put(0, 0, z); const K = street(24, { reach: 1600 }), w = watch(), v = file.get('0 0').v; let red = 0, passed = 0; const d0 = E.trAt(K.S, 14); drive(K, { x, y: 40, z: 200 }, 200, (now, was, T) => { w.see(now, was); for (const [i, d] of now) { const p = was.get(i); if (!p || p.line === d.line || p.line >= v.l_n.length || v.l_to[p.line] < 0) continue; passed++; let bad = true; for (let t = T - 0.4 - 2 * d.half / Math.max(1, Math.min(p.v, d.v)); t <= T; t += 0.05) if (light(v, 0, v.l_group[p.line], t) > 0) bad = false; red += bad; } });
+      did[name] = (E.trAt(K.S, 14) - d0) / w.seen; ok(`${name}: without a jump, none into another`, w.seen > 5000 && !w.jump && w.touch <= w.seen * 4e-4, `${w.seen} seen, ${w.jump} jumps, ${w.touch} touch; ${w.told}`); ok(`${name}: none on red`, passed > 30 && !red, `${red} of ${passed}`); K.end(); users.clear(); take(0, 0);
+    }
+    ok('near: every step decided; far off fewer, by how far', did.near > 0.95 && did.far < 0.6 * did.near && did.farther < 0.42 * did.near && did.farther > 0.25 * did.near, JSON.stringify(did));
+    for (const q in NEW) { /* one street, looked at from farther and farther off: all its cars there, at the level its distance asks for */
+      index(0, 0, 1, 1); put(0, 0, z); const K = street(24, { reach: 2600, lod: NEW[q] }), bad = []; K.model('sedan', { L: 4.6, W: 2, head: [[0, 0, 0], [0, 0, 0]], tail: [[0, 0, 0], [0, 0, 0]], wheels: [] }, 1.6, { lod: [0, 1, 2, 3], wheels: [] }); K.model('citybus', { L: 12, W: 2, head: [[0, 0, 0], [0, 0, 0]], tail: [[0, 0, 0], [0, 0, 0]], wheels: [] }, 3, { lod: [0, 1, 2, 3], wheels: [] }); drive(K, { x: 200, y: 40, z: 200 }, 20, () => {}); const all = new Set();
+      for (let x = 200; x < DRIVEN[q] + 100; x += 25) { for (let f = 0; f < 6; f++) K.call(() => E.trStep(K.S, 0.05, 1, x, 10, 200, 20)); const L = K.driven(), o = carsDrawn(K), n = [0, 1, 2, 3].map((k) => o[k * 9 + 1]), want = [0, 0, 0, 0], sure = [0, 0, 0, 0]; if (n.reduce((a, b) => a + b) !== L.length) bad.push(`${x}: ${n.join()} drawn of ${L.length}`); for (const d of L) { const r = Math.hypot(d.x - x, d.y - 10, d.z - 200), at = (s) => { const i = NEW[q].slice(0, 3).findIndex((e) => r + s < e); return i < 0 ? 3 : i; }; for (const k of new Set([at(-4), at(4)])) want[k]++; if (at(-4) === at(4)) sure[at(0)]++; } n.forEach((m, k) => { if (m) all.add(k); if (m < sure[k] || m > want[k]) bad.push(`${x}: level ${k} ${m}, not ${sure[k]} to ${want[k]}`); }); }
+      ok(`${q}: each drawn once, at its level`, !bad.length && all.size === new Set(NEW[q].slice(0, 3)).size + 1, `${bad.slice(0, 4).join('; ')} levels ${[...all]}`); K.end(); users.clear(); take(0, 0);
+    }
   } else if (c.id === 'gantries') {
     /* an expressway going north, three lanes a side by side, 9 m west of where the survey has its sign; one the other way, beyond */
     const S = await import('../../src/signs.js'), { level } = await import('./squares.js'), sq = [0, 0], up = [180, 183.6, 187.2].map((x) => [x, 390, 10]), T0 = { lanes: [...up.map(([x], k) => ({ id: 'u' + k, sq, pts: [[x, 390], [x, 200], [x, 10]], cls: 0, end: 2 })), ...[165, 168.6].map((x, k) => ({ id: 'd' + k, sq, pts: [[x, 10], [x, 200], [x, 390]], cls: 0, end: 2 })), { id: 's', sq, pts: [[196, 390], [196, 200], [196, 10]], cls: 6, end: 2 }], names: [''] }, F = town(T0, { base: 500 });

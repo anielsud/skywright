@@ -119,13 +119,14 @@ EX(trNew) Street* trNew(const i32* n, const double* d) {
   S->ccl = c * 3; S->cla = S->keep<Claim>(S->ccl); S->hm = 64; while (S->hm < (u32)c * 6) S->hm *= 2; S->hKey = S->keep<u32>(S->hm); S->hEp = S->keep<u32>(S->hm); S->hAt = S->keep<i32>(S->hm); return S;
 }
 // the new roads (driving.h): cars rows' numbers from first on, n of them, drive there: as far as reach from the camera, so many a metre of lane
-EX(trWays) void trWays(Street* S, int first, int n, double reach, double perM) { S->pool0 = first; S->nPool = n; S->reach = reach; S->perM = perM; S->road = S->keep<Road>(ROADS); S->idle = S->keep<i32>(n + 1); S->gone = S->keep<i32>(S->nc * 2 + 1); for (int k = n - 1; k >= 0; k--) S->idle[S->nIdle++] = first + k; S->die = 2463534242u; S->roadsAt = -1; S->metres = -1; }
+EX(trWays) void trWays(Street* S, int first, int n, double reach, double perM) { S->pool0 = first; S->nPool = n; S->reach = reach; S->perM = perM; S->road = S->keep<Road>(ROADS); S->idle = S->keep<i32>(n + 1); S->gone = S->keep<i32>(S->nc * 2 + 1); for (int k = n - 1; k >= 0; k--) S->idle[S->nIdle++] = first + k; S->die = 2463534242u; S->roadsAt = -1; S->metres = -1; S->lods[0] = S->d1; S->lods[1] = S->lods[3] = S->d2; S->lods[2] = INF; }
+EX(trLods) void trLods(Street* S, double a, double b, double c, double dark) { S->lods[0] = a; S->lods[1] = b; S->lods[2] = c; S->lods[3] = dark; }
 EX(trRoads) void trRoads(Street* S, int all) { S->ways(all != 0); }
 EX(trPack) void trPack(Street* S) { S->pack(false); }
 EX(trWhere) int trWhere(Street* S, double* o) { return S->where(o); }
 EX(trEnd) void trEnd(Street* S) { S->ways(true);  for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S); }
-// where its tables are: cars, models, parked, birds, flocks, records (Out: a shape each; 13: the birds'), lamps' places and colours
-EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; case 1: return (uptr)S->M; case 2: return (uptr)S->P; case 3: return (uptr)S->B; case 4: return (uptr)S->F; case 5: return (uptr)S->out; case 13: return (uptr)&S->birds; case 6: return (uptr)S->lp; case 7: return (uptr)S->lc; case 8: return S->nLamp; case 9: return S->nLoose; case 10: return S->frame; case 11: return S->nFar + S->nNr; case 12: return S->nSel; } return 0; }
+// where its tables are: cars, models, parked, birds, flocks, records (Out: a shape each; 13: the birds'), lamps' places and colours; 14: Street::decided
+EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; case 1: return (uptr)S->M; case 2: return (uptr)S->P; case 3: return (uptr)S->B; case 4: return (uptr)S->F; case 5: return (uptr)S->out; case 13: return (uptr)&S->birds; case 6: return (uptr)S->lp; case 7: return (uptr)S->lc; case 8: return S->nLamp; case 9: return S->nLoose; case 10: return S->frame; case 11: return S->nFar + S->nNr; case 12: return S->nSel; case 14: return S->decided; } return 0; }
 EX(trShape) void trShape(Street* S, int k, double r) { S->out[k].r = r; }
 // a lane: p its points' x, y, z, the length to each and whether its height is final, 5 each; d: total, speed, circle x, z, r, the light's offset; n: points,
 // flags (1 loop, 2 a turn, 4 the apron's, 8 a railway, 16, 32 a junction at its end, its start), the light's group (-1 none), nodes from, to, the lane after a turn

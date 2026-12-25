@@ -3,7 +3,7 @@
 //
 // What moves them, and what they do to you and you to them, is compiled (kern/traffic.h, through trafficK.js): here is what
 // a place has of them, and their models. Each is drawn as its type's level of detail for its distance (lod0 near, with its
-// wheels apart, that spin; lod1 and lod2 farther, wheels merged in), many of a shape at once: the module writes where they
+// wheels apart, that spin; lod1 and lod2 farther, wheels merged in; on the new roads lod3 last), many of a shape at once: the module writes where they
 // stand straight into what the renderer takes (kern/things.h). The models load in the background: until they
 // arrive the cars already drive (and sound), just unseen.
 import * as THREE from 'three';
@@ -57,6 +57,10 @@ function picker(r, odds) { const k = Object.keys(odds), w = k.map((t) => odds[t]
 const POOL = { low: 620, medium: 1700, high: 4400, ultra: 6400 }, PER_M = { low: .010, medium: .016, high: .0255, ultra: .0255 }, ONLY = { tanker: 2, citybus: 4, firetruck: 6, garbage: 7, schoolbus: 6 };
 // distances (m) where a vehicle switches to lod1 and lod2, per quality
 const LOD = { low: [35, 150], medium: [38, 170], high: [70, 320], ultra: [110, 450] }; // (Ultra: the full model further out, #564)
+// and for the cars of the new roads, three to five times as many, by what can be told from the full model: each level from where its surface is about half a pixel off at 1080 lines (measured,
+// tools/traffic/far.mjs: 19 of 20 points of the full model lie within 2 cm of lod1's surface, 7 of lod2's, 20 of far.bin.gz's lod3); the last: how far there is a contact shadow (as LOD's lod2).
+// Low goes from lod1 to lod3 at once: no shape, and so no draw, more than before
+export const NEW = { low: [35, 220, 220, 150], medium: [38, 170, 370, 170], high: [55, 180, 420, 320], ultra: [80, 240, 520, 450] };
 const DEFAULT = { L: 4.6, W: 1.9, head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]], wheels: [] }; // (until the models arrive)
 
 // the place's baked lanes (#603 step 5, laneBake.js: assets/real/<id>/lanes.bin.gz, a place with its measured roads on), if
@@ -117,12 +121,12 @@ export class Vehicles {
     ap.len = []; let L = 0; ap.pts.forEach((q, i) => { if (i) L += q.distanceTo(ap.pts[i - 1]); ap.len.push(L); }); ap.total = L + ap.pts.at(-1).distanceTo(ap.pts[0]); ap.loop = true;
     movers.push({ type: 'tanker', color: 0xffffff }, { type: 'offroad', color: 0xf2b705 }, { type: 'tug', color: 0xffffff }); on.push([ap, 0, 6, 7], [ap, ap.total * 0.5, 6, 6], [ap, ap.total * 0.25, 4, 4.5]);
     // those of the new roads (kern/driving.h): so many rows, any of them put on a lane that it may drive on as it is needed
-    const Q = S ? { first: movers.length, n: POOL[world.qName] || POOL.medium, reach: DRIVEN[world.qName] || DRIVEN.medium, per: PER_M[world.qName] || PER_M.medium, only: ONLY } : null; if (Q) for (let k = 0; k < Q.n; k++) { const type = pickStreet(); movers.push({ type, color: color(type) }); }
+    const Q = S ? { first: movers.length, n: POOL[world.qName] || POOL.medium, reach: DRIVEN[world.qName] || DRIVEN.medium, per: PER_M[world.qName] || PER_M.medium, only: ONLY, lod: NEW[world.qName] || NEW.medium } : null; if (Q) for (let k = 0; k < Q.n; k++) { const type = pickStreet(); movers.push({ type, color: color(type) }); }
     for (const c of this.parked) c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03;
     this.drawDist = { low: 1200, medium: 1800, high: 3000 }[world.qBase] || 1800; this.lod = LOD[world.qName] || LOD[world.qBase] || LOD.medium;
     this.models = {}; // type -> meta (L, wheels, lights), once loaded
     const types = [...new Set([...movers, ...this.parked].map((c) => c.type)), 'cart'].filter((t, i, a) => a.indexOf(t) === i);
-    this.K = new StreetK(world, { movers, carts: 3, types, shapes: types.length * 11, /* (three levels of detail and up to eight wheels a type) */ parked: this.parked, cap: PARK_CAP[world.qBase] || PARK_CAP.medium, birds: birds.length * 20, flocks: birds.length, city, graph: this.graph, pool: Q,
+    this.K = new StreetK(world, { movers, carts: 3, types, shapes: types.length * 12, /* (four levels of detail and up to eight wheels a type) */ parked: this.parked, cap: PARK_CAP[world.qBase] || PARK_CAP.medium, birds: birds.length * 20, flocks: birds.length, city, graph: this.graph, pool: Q,
       back: city ? Math.min(600, this.drawDist) : this.drawDist /* (cars far off come back this far from you: a city's streets are dense) */, drawDist: this.drawDist, lod: this.lod, rand: r, light: (L) => { const q = this.signals.nodes.get(L.to), g = q ? this.signals.group[L.i] : -1; return g >= 0 ? { group: g, off: q.off } : null; } });
     for (const t of types) this.K.model(t, DEFAULT, tallOf(t)); this.all = this.K.list; this.cars = this.all.slice(0, movers.length); /* (the towed carts after them) */
     on.forEach(([p, s0, v, want], i) => { const c = this.cars[i]; c.s = s0; c.v = v; c.want = want; this.K.start(c, p); }); this.K.tows(this.cars[on.length - 1], movers.length, 3); /* (the tug, the last of those put down) */

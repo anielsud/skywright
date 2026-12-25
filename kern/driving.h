@@ -9,6 +9,8 @@
 //  - two lanes that run together: the one that gives way stops short of the stretch they share while one of the other's is in it or about to be; without one that does, one
 //    from each. A lane one car wide for both ways is entered while nobody is on it the other way, as far as it goes on so. A lane to a dead end is not chosen. Where the map
 //    ends (or the squares with ways do), cars drive on, shrinking to nothing, and come in the same way
+//  - they decide every step near the camera, every second or third one past CALM of it (rolls); in the steps between they roll on at the speed they have, as the near ones
+//    do in the frames between steps: seen from there they go as smoothly, and what is between them is measured in more than those tenths of a second
 //  - how many there are is so many a metre of lane within REACH of the camera (stream). They come and go at that distance, where they shrink to nothing over its last
 //    tenth, and never in sight; a lane that leads nowhere is only taken when there is no other, and whoever is stuck at its end goes when nobody looks
 #pragma once
@@ -16,11 +18,12 @@
 namespace game {
 using ways::P3;
 struct Road { ways::Head* H; u32 uid; i32 a, c, first, n, room; i16 nb[9]; u8 raw, edge; Lane* L; void* mem; }; // (raw: some of its lanes have never had cars put on them; edge: cars come in from beyond the map on some)
-static const int ROADS = 512, RUN = 64; static const double RIM = 0.1, STEP_M = 20, TOWED = 0.02; // (RUN: lanes' numbers are given out so many at a time)
+static const int ROADS = 512, RUN = 64; static const double CALM = 350, RIM = 0.1, STEP_M = 20, TOWED = 0.02; // (RUN: lanes' numbers are given out so many at a time)
 
 #define WAY Street::
 inline const ways::Head& WAY headOf(const Lane& L) const { return *road[L.road].H; }
 inline double WAY dice() { die ^= die << 13; die ^= die >> 17; die ^= die << 5; return die / 4294967296.0; }
+inline bool WAY stuck(int li, Car& c) { V3 p, d; point(li, c.s, p, d, &c, true); return unseen(p, 12); } // (at the end of where it can go, and nobody sees)
 inline bool WAY unseen(V3 p, double r) const { return eyed && !sees(eye, p, r); }
 inline int WAY lineId(const Road& r, int sq, int i) const { const int q = r.nb[sq]; return q < 0 || i < 0 ? -3 : road[q].first + i; }
 
@@ -38,7 +41,7 @@ void WAY enter(int k, ways::Head* h) {
   i32 seats = 0; for (int i = 0; i < r.n; i++) seats += (i32)(h->ln(i).len / 5) + 3; const u32 z = r.n * sizeof(Lane); r.mem = halloc(z + seats * 4 + 16); memset(r.mem, 0, z); r.L = (Lane*)r.mem; i32* q = (i32*)((char*)r.mem + z);
   for (int i = 0; i < r.n; i++) {
     Lane& L = r.L[i]; const ways::Line& e = h->ln(i); const P3 *p = h->of<P3>(h->pt) + e.at; i32 x0 = 1 << 20, x1 = -x0, z0 = x0, z1 = -x0; for (int j = 0; j < e.n; j++) { x0 = p[j].x < x0 ? p[j].x : x0; x1 = p[j].x > x1 ? p[j].x : x1; z0 = p[j].z < z0 ? p[j].z : z0; z1 = p[j].z > z1 ? p[j].z : z1; }
-    L.pt = p; L.n = e.n; L.total = e.len; L.speed = e.speed; L.cx = h->x + (x0 + x1) / 200.0; L.cz = h->z + (z0 + z1) / 200.0; L.r = hyp2(x1 - x0, z1 - z0) / 200 + 10; L.y0 = h->py(p[0]); L.last = NONE_H; L.group = L.from = L.to = L.then = L.lastOut = -1; L.transient = i >= h->nl; L.road = k; L.raw = i < h->nl; L.mine = -9; L.fork = -1; L.q = q; L.cq = (i32)(e.len / 5) + 3; q += L.cq; lanes[at + i] = &L;
+    L.pt = p; L.n = e.n; L.total = e.len; L.speed = e.speed; L.cx = h->x + (x0 + x1) / 200.0; L.cz = h->z + (z0 + z1) / 200.0; L.r = hyp2(x1 - x0, z1 - z0) / 200 + 10; L.y0 = h->py(p[0]); for (int j = 1; j < e.n; j++) L.rise = (float)hi(L.rise, ab(h->py(p[j]) - L.y0)); L.last = NONE_H; L.group = L.from = L.to = L.then = L.lastOut = -1; L.transient = i >= h->nl; L.road = k; L.raw = i < h->nl; L.mine = -9; L.fork = -1; L.q = q; L.cq = (i32)(e.len / 5) + 3; q += L.cq; lanes[at + i] = &L;
   }
   auto wayless = [&](int sq) { const squares::Slot* s = squares::slot(h->a + sq % 3 - 1, h->c + sq / 3 - 1); return !s || !(s->is & 2); };
   for (int i = 0; i < h->nl; i++) { const ways::Line& e = h->ln(i); const int out = e.flags >> 8 & 7, in = e.flags >> 5 & 7; bool off = out == ways::MAP_END || out == ways::SIGNS_END; if (e.nnext) { off = true; for (int k = 0; k < e.nnext; k++) if (!wayless(h->of<ways::Next>(h->next)[e.next + k].sq)) off = false; } else if (e.to >= 0) off = wayless(e.toSq); r.L[i].edge = (off ? 1 : 0) | (in == ways::MAP_END ? 2 : 0); r.edge |= r.L[i].edge & 2; }
@@ -85,7 +88,7 @@ void WAY leave(int k) {
   Road& r = road[k]; for (int i = 0; i < r.n; i++) { Lane& L = r.L[i]; while (L.nq) retire(L.q[L.nq - 1]); if (L.on) unuse(r.first + i); } auto in = [&](double v) { return v >= r.first && v < r.first + r.room; };
   for (int c = pool0; c < pool0 + nPool; c++) { Car& q = C[c]; if (in(q.next)) q.next = -2; if (q.next == -2 || in(q.nx1)) q.nx1 = -2; if (q.nx1 == -2 || in(q.nx2)) q.nx2 = -2; if (in(q.fr1)) q.fr1 = -1; if (in(q.from)) q.from = -1; if (in(q.home)) q.home = -1; q.segP = -1; }
   for (int q = 0; q < nRoad; q++) if (q != k && road[q].H) for (int i = 0; i < road[q].n; i++) if (in(road[q].L[i].before)) road[q].L[i].before = -1;
-  int n = 0; for (int i = 0; i < nNear; i++) if (!in(nearL[i])) nearL[n++] = nearL[i]; nNear = n; for (int i = 0; i < r.room; i++) lanes[r.first + i] = 0; hfree(r.mem); r = {};
+  int n = 0; for (int i = 0; i < nNear; i++) if (!in(nearL[i])) nearL[n++] = nearL[i]; nNear = n; n = 0; for (int i = 0; i < nFar; i++) if (far[i] >= 0 || !in(~far[i])) far[n++] = far[i]; nFar = n; for (int i = 0; i < r.room; i++) lanes[r.first + i] = 0; hfree(r.mem); r = {};
 }
 // a car off the roads, to be used again
 void WAY retire(int ci) { Car& c = C[ci]; if (c.path >= 0) { Lane& L = *lanes[(int)c.path]; quit((int)c.path, ci); if (L.lastOut == ci) L.lastOut = -1; } c.path = -1; c.next = c.nx1 = c.nx2 = -2; c.from = c.home = -1; c.loose = c.thin = c.jw = c.halt = c.brake = 0; idle[nIdle++] = ci; }
@@ -138,11 +141,16 @@ double WAY gate(int ci, int li, int t, double D, double dt, bool on) {
   if (!stop && t >= 0 && D < v * v / 5 + 8) { if (!hard && yields(ci, t, D, j)) stop = others = true; else if (on) { lanes[t]->mine = T; lanes[t]->whose = ci; const Road& q = road[lanes[t]->road]; const ways::Line& x = q.H->ln(t - q.first); if (const int bi = lineId(q, x.toSq, x.to); bi >= 0) narrow(ci, bi, true); } }
   if (stop) w = lo(w, safe(D - .2, 0)); if (on) { if (others && v < 1) c.jw += dt; if (c.halt > 0) c.halt += dt; } return w;
 }
+// is this one of the steps in which the cars on a lane far off only roll on? Then they have. (Not where cars leave the map or come onto it: they shrink by the metre there)
+bool WAY rolls(int li, Lane& L) {
+  if (!cam || L.edge || !(L.last == L.last)) return false; const double d = hyp2(L.cx - camx, L.cz - camz) - L.r; const int each = d < CALM ? 1 : d < CALM * 2 ? 2 : 3; if ((ticks + li) % each == 0 || T - L.last > .4) return false;
+  const double adv = hi(0, T - L.last - L.kin); L.kin += adv; for (int k = 0; k < L.nq; k++) { Car& c = C[L.q[k]]; c.s += c.v * adv; c.roll += c.v * adv; if (c.s >= L.total) moves[nMv++] = L.q[k]; } return true;
+}
 void WAY stepWay(int li, double DT) {
   Lane& L = *lanes[li]; const Road& r = road[L.road]; const ways::Head& h = *r.H; const ways::Line& e = h.ln(li - r.first); const double last = L.last == L.last ? L.last : T - DT, dt = lo(T - last, 0.5), adv = lo(0.5, hi(0, T - last - L.kin)), tot = L.total; L.last = T; L.kin = 0; if (L.nq > 1) sorted(L);
   const double dc = cam ? hyp2(L.cx - camx, L.cz - camz) : 0; const bool rim = cam && dc + L.r > reach * (1 - RIM);
   const ways::Joint* tj = L.transient && e.joint >= 0 ? &h.jt(e.joint) : 0; const int exit = tj && e.hold && e.toLeg < tj->nleg ? h.am(tj->leg + e.toLeg).cross : -1; // (and the one a turn leaves by)
-  for (int i = L.nq - 1; i >= 0; i--) {
+  decided += L.nq; for (int i = L.nq - 1; i >= 0; i--) {
     const int ci = L.q[i], ai = i + 1 < L.nq ? L.q[i + 1] : -1; Car& c = C[ci]; const double hc = half(c), v = c.v, front = c.s + hc, D = tot - front, look = v * v / 4 + 30;
     if (rim) { V3 p, d; point(li, c.s, p, d, &c, true); const double far_ = hyp2(p.x - camx, p.z - camz); c.thin = clampd((far_ / reach - (1 - RIM)) / RIM, 0, 1); if (c.thin >= 1) { gone[nGone++] = ci; continue; } } else c.thin = 0;
     if (L.edge) { static const double FADE = 25; if (L.edge & 1) c.thin = hi(c.thin, clampd(1 - D / FADE, 0, 1)); if (L.edge & 2) c.thin = hi(c.thin, clampd(1 - (c.s - hc) / FADE, 0, .98)); if ((L.edge & 1) && D < .5) { gone[nGone++] = ci; continue; } } // (off the map)
@@ -153,7 +161,7 @@ void WAY stepWay(int li, double DT) {
     if (!L.transient && e.sib < 0 && e.merge && e.nnext == 1 && D >= look) { const ways::Next& x = h.of<ways::Next>(h.next)[e.next]; const int id = lineId(r, x.sq, x.line); if (id >= 0) less(merging(ci, id, D + lanes[id]->total, dt, false)); } // (the stretch goes on in the next piece)
     if (D < look) {
       // what it comes to: slower lines, the car ahead beyond this one's end
-      double at = D; for (int k = 0; k < 3 && at < look; k++) { const int n = way(c, k); if (n < 0) { if (k || (L.edge & 1)) break; less(safe(at - .5, 0)); if (D < 4 && v < .5 && (n == -3 || unseen({c.gx, c.gy, c.gz}, 12)) && cam) gone[nGone++] = ci; break; }
+      double at = D; for (int k = 0; k < 3 && at < look; k++) { const int n = way(c, k); if (n < 0) { if (k || (L.edge & 1)) break; less(safe(at - .5, 0)); if (D < 4 && v < .5 && (n == -3 || stuck(li, c)) && cam) gone[nGone++] = ci; break; }
         const Lane& N = *lanes[n]; const double u = N.pt[0].v / 100.0 * c.want, to = hi(0, at + hc); less(sq(u * u + 3.6 * to)); { double w2 = 0; const double g = beside(N, n, -at, ci, w2); if (g < INF) less(safe(g - 1.5, w2)); } if (ai < 0 && N.nq) { const Car& o = C[N.q[0]]; if (N.q[0] != ci) less(safe(at + o.s - half(o) - 2, o.v)); break; } if (k < 2 && !N.transient) less(merging(ci, n, at + N.total, dt, false)); if (!k && !L.transient && !N.transient && !(e.flags & ways::F_NARROW) && c.jw < 40 && D < v * v / 5 + 8) { if (narrow(ci, n, true)) { less(safe(D - .3, 0)); if (v < 1) c.jw += dt; } } if (k < 2 && !N.transient) less(gate(ci, n, way(c, k + 1), at + N.total, dt, false)); at += N.total; }
       if (D > -.3 && !L.transient && e.to >= 0) less(gate(ci, li, way(c, 0), D, dt, true));
     }
