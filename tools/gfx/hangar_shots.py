@@ -48,7 +48,7 @@ window.__hs = {
   // the Vehicles window's picture of each vehicle and the palette's pictures of some parts, as data URLs, and what each cost
   // (ms from asking to the answer; a WebGL context made meanwhile: three's own renderer, which New mode must not make)
   async pictures(names, parts) {
-    const S = __sky, T = await import('/src/thumbs.js'), H = await import('/src/hangar.js'), nw = S.gfx.renderer === 'new', out = { vehicles: {}, parts: {}, ms: [], partMs: [] };
+    const S = __sky, T = await import('/src/thumbs.js'), H = await import('/src/partPictures.js'), nw = S.gfx.renderer === 'new', out = { vehicles: {}, parts: {}, ms: [], partMs: [] };
     for (const n of names) { const d = S.presets.find((p) => p.name === n), t0 = performance.now(); out.vehicles[n] = await T.renderThumb(d, { size: T.STOCK_SIZE, quality: 0.92 }); out.ms.push(performance.now() - t0); }
     const dr = H.thumbnailDrawer(96, nw ? S.gfx.core : null);
     for (const id of parts) { const t0 = performance.now(); out.parts[id] = await dr.draw(id); out.partMs.push(performance.now() - t0); }
@@ -177,7 +177,7 @@ MEASURE = r"""
   // pictures (#642 H1): the Vehicles window's (a picture asked for, to its answer, each of 6 vehicles, after one to warm up)
   // and the longest page frame while they are drawn (the hitch), and a part picture
   {
-    const T = await import('/src/thumbs.js'), H = await import('/src/hangar.js'), names = ['Kestrel', 'Jumbo', 'Dragonfly', 'Rocket', 'Centipede', 'Dune Buggy'];
+    const T = await import('/src/thumbs.js'), H = await import('/src/partPictures.js'), names = ['Kestrel', 'Jumbo', 'Dragonfly', 'Rocket', 'Centipede', 'Dune Buggy'];
     await T.renderThumb(S.presets.find((p) => p.name === 'Kestrel'), { size: T.SAVED_SIZE });
     let worst = 0, last = performance.now(), on = true; const tick = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (on) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
     const ms = [], t0 = performance.now();

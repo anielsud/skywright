@@ -132,7 +132,7 @@ async function spread(url) {
   return { range: hi - lo, opaque: a / (d.length / 4) };
 }
 async function pictures(fails) {
-  const s = S(), T = await import('/src/thumbs.js'), H = await import('/src/hangar.js'), t0 = performance.now();
+  const s = S(), T = await import('/src/thumbs.js'), H = await import('/src/partPictures.js'), t0 = performance.now();
   const v = await T.renderThumb(s.presets.find((p) => p.name === 'Kestrel'), { size: T.SAVED_SIZE }), t1 = performance.now();
   const dr = H.thumbnailDrawer(96, s.gfx.core), p = await dr.draw('w_trainer'), t2 = performance.now(); dr.dispose();
   if (!v) fails.push('the Vehicles window picture was not drawn'); else { const q = await spread(v); if (q.range < 120) fails.push(`the vehicle picture is flat (range ${q.range})`); }

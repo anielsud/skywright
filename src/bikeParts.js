@@ -63,7 +63,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // ---------- hangar: a stand to show the bike on ----------
 // Dirt frames (and any other bike) sit on a motocross box stand under the frame, the wheels just off the floor; a frame
 // that asks for paddock stands (sport) gets one under each axle's ends. Sized from the built bike. Returns
-// { stand (world space: add it to the scene), y (for root.position.y) } like hangar.uprightStage.
+// { stand (world space: add it to the scene), y (for root.position.y) } like launchStand.js uprightStage.
 export function bikeStand(design, root, built) {
   root.updateMatrixWorld(true);
   const wheels = [];

@@ -1,5 +1,5 @@
 // Launch complex: every location has one near the airfield, where vertical launchers (rockets) start their flight.
-// A raised concrete pad with a flame trench, the hangar's own launch stand and service tower (hangar.js uprightStage,
+// A raised concrete pad with a flame trench, the hangar's own launch stand and service tower (launchStand.js uprightStage,
 // sized from the vehicle about to fly, or from the stock Rocket when something else flies), lightning and flood-light
 // masts, a blockhouse, propellant spheres, gas bottles and a water tower.
 //
@@ -33,7 +33,7 @@ const PAD = { HALF, RAMP, RAMP_W }; // (the slab and ramp as something to stand 
 const R_SITE = 56; // the whole complex fits in this radius (kern/missions.h SITE)
 const PUFF = 15; // (numbers a puff of steam: Launch::Puff)
 const UP = new THREE.Vector3(0, 1, 0);
-// the stock Rocket's standFit (hangar.js), as measured from the built one: tools/test/vehiclek.js says what to write here when it changes
+// the stock Rocket's standFit (launchStand.js), as measured from the built one: tools/test/vehiclek.js says what to write here when it changes
 export const STOCK_FIT = { c: { x: 2.220446049250313e-16, z: 8.881784197001252e-16 }, Rf: 3.1879999399185177, yRest: -5.029999984524137, y0: -5.029999984524137, y1: 7.199999809265137, reach: 4.079059915313288 };
 
 // Where the complex goes: the flattest clear spot in the airfield's cleared zone (flora.js and realBuildings.js keep

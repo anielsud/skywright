@@ -23,7 +23,7 @@ import websockets  # noqa: E402
 
 OUT = os.path.join(ROOT, 'assets', 'boot')
 JS = """(async () => {
-  const S = window.__sky, { thumbnailDrawer } = await import('./src/hangar.js');
+  const S = window.__sky, { thumbnailDrawer } = await import('./src/partPictures.js');
   const crew = await import('./src/crew.js'), V = await import('./src/version.js'), { PARTS } = await import('./src/parts.js');
   const T = { t: performance.now() }, lap = (k) => { const n = performance.now(); T[k] = Math.round(n - T.t); T.t = n; };
   // Each picture is drawn in a hangar frame or four, and on CI's software graphics those are the cost: so Low, in a tiny

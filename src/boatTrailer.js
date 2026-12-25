@@ -2,7 +2,7 @@
 // bottom either side of the keel (or under each tube of a pontoon), keel rollers, a galvanised frame on one axle with
 // mudguards, an A-frame tongue with a hitch, and a winch post up to the bow. Built from the hull's own columns
 // (boat.js hullColumns), so a kid's boat of any shape and size gets a trailer that fits it.
-// Visual only, like hangar.uprightStage's launch stand: returns { stand, y } (stand in world space, y for root.position.y).
+// Visual only, like launchStand.js uprightStage's launch stand: returns { stand, y } (stand in world space, y for root.position.y).
 import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { partMatrix } from './design.js';
