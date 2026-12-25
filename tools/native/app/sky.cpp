@@ -19,7 +19,7 @@ Air* game_airNew(); double* game_airIn(Air*); const char* game_anames(); int gam
 Table* game_tableNew(); int game_tableFrame(Table*, Air*, const Weather*); uint32_t game_tableTarget(Table*, int k); int game_tableRows(Table*, Air*, const float* hz, double sa);
 Field* game_cloudsNew(int cap); int game_cloudsCount(Field*); Layer* game_domeNew(Air*, Table*); void game_domeFrame(Layer*, int on); Layer* game_cumulusNew(Air*, Field*, uint32_t atlas); void game_cumulusFrame(Layer*, int on);
 void game_penFresh(int shared); void game_penIs(void* kit, int order, int bits, int casts); void game_penMat(void* kit, int m, uint32_t id); double* game_penTape(void* kit);
-void paint_reset(); void paint_puffs(int z, const double* blobs, uint8_t* out);
+void paint_reset(); void paint_puffs(int z, const double* blobs, uint8_t* out); void kernThreadBegin();
 // what the page answers on the website and nothing here asks: the baked streets (roadTiles.h); one step of baking the roads (net.h)
 int m_edge(double, double, double) { return 0; }
 }
@@ -51,6 +51,7 @@ static struct Sky {
 } S;
 
 void gameMake(AAssetManager* files) {
+    kernThreadBegin(); /* (before any job module, paint_ here: kern/native/host.cpp) */
     // the materials it draws with, their parameters by the numbers the C++ has (names.h, made from src/gfx/matNames.js)
     uint32_t k = 0;
     for (auto& m : MATERIALS) {

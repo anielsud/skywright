@@ -4,6 +4,11 @@
 #pragma once
 #define IMPORT(n) __attribute__((import_module("env"), import_name(#n))) extern "C" /* (a call out to the page) */
 #include "common.h"
+#ifdef __wasm__
+IMPORT(clock) double p_clock(); // (the time, ms: what stops when its share of a frame is used up asks it)
+#else
+extern "C" double p_clock(); // (kern/native/host.cpp)
+#endif
 typedef int i32; typedef unsigned long long u64; typedef long long i64;
 #ifdef __wasm__
 // ("memory": reads and writes mustn't be moved past these)
