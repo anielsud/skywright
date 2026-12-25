@@ -30,6 +30,7 @@ function facts(E) {
 }
 const put = (E, A) => { const p = E.aalloc(A.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, p, A.length).set(A); return p; };
 let ready = null;
+export const partNumber = number; // (the workbench's number for a part, once anything has been asked of it)
 // (its room begun again: what's asked of it is read before the next thing is)
 function mod() { const E = noWorld().E; if (ready !== E) { facts(E); ready = E; } E.areset(); return E; }
 const nums = (E, p, n) => new Float64Array(E.memory.buffer, p >>> 0, n), ints = (E, p, n) => new Int32Array(E.memory.buffer, p >>> 0, n);
@@ -87,6 +88,7 @@ export class Bench {
   load(design) { this.design = design; const E = this.mod(); E.benchLoad(partsIn(E, design.parts), design.parts.length, design.vertical ? 1 : 0); this.read(); }
   get sel() { return this._sel; }
   set sel(i) { this.mod().benchChoose((this._sel = i ?? -1)); }
+  chose(i) { this._sel = i; } // (it was chosen in there: kern/hangar.h)
   get sym() { return this._sym; }
   set sym(n) { this.mod().benchSym((this._sym = n)); }
   // fn(E, put) -> whether it did anything

@@ -5,6 +5,8 @@ import { HW, HD, EAVE, RIDGE } from './hangarEnv.js';
 import { floatsOf } from './threeFast.js';
 import { FloorLight, embossK } from './pixelK.js';
 import { shown } from './place.js';
+import { noWorld } from './worldK.js';
+import { put } from './worksK.js';
 
 const DOOR = { x0: -20, x1: 28, h: 15 }; // (hangarEnv.js DOOR: the open part of the door wall, z = -HD)
 const SKYLIGHTS = [[-34, -30], [-14, -10], [10, 14], [30, 34]]; // (hangarEnv.js buildShell sky1: the roof's glazed strips)
@@ -61,10 +63,9 @@ const LW = 768, LH = 640;
 // (an hour's numbers for the kernel, kern/pixel.cpp: what depends on the hour only is worked out when it changes, the shadows when
 // the vehicle does, then the bytes at each change of what stands on the floor)
 export function floorHour(E) {
-  const L = HANGAR_LOOK, key = E.key, hemi = E.hemi, sun = E.sun, sd = sun.position.clone().normalize(), up = sun.visible;
-  const day = up ? Math.min(1, sun.intensity / 3.6) : 0, ff = L.floorFill * (1 - (1 - L.fillNight) * (1 - day)), ft = L.floorTint, kd = key.target.position.clone().sub(key.position).normalize();
-  return { floorSun: L.floorSkySun, sun: [sd.x, sd.y, sd.z], up, keyAt: key.position.toArray(), keyDir: kd.toArray(), outer: Math.cos(key.angle), inner: Math.cos(key.angle * (1 - key.penumbra)), keyK: L.floorKey * key.intensity,
-    amb: ['r', 'g', 'b'].map((c, i) => (hemi.color[c] * hemi.intensity + L.fill[i] * ff) * ft[i]), lamps: E.floorMat.lightMapIntensity ?? 1, sunC: ['r', 'g', 'b'].map((c) => sun.color[c] * sun.intensity * sd.y), keyC: key.color.toArray(), g: 1 / (Math.PI * L.floorGain) };
+  const L = HANGAR_LOOK, { key, sun, hemi } = E, K = noWorld().E, c = (q) => [q.r, q.g, q.b], beam = (l) => [...l.position.toArray(), ...l.target.position.toArray(), ...c(l.color), l.intensity, l.angle || 0, l.penumbra || 0], lamps = E.floorMat.lightMapIntensity ?? 1; K.areset();
+  const D = new Float64Array(K.memory.buffer, K.hgFloor(put(K, Float64Array.from([...beam(key), ...beam(sun), ...hemi.position.toArray(), ...c(hemi.color), ...c(hemi.groundColor), hemi.intensity, sun.visible ? 1 : 0, lamps, ...L.fill, L.fillNight, L.floorFill, ...L.floorTint, L.floorKey, L.floorGain]))) >>> 0, 19), at = (k) => [D[k], D[k + 1], D[k + 2]]; // (kern/hangar.h FloorAsk, FloorSun)
+  return { floorSun: L.floorSkySun, sun: at(0), up: sun.visible, keyAt: at(3), keyDir: at(6), outer: D[9], inner: D[10], keyK: D[11], amb: at(12), lamps, sunC: at(15), keyC: c(key.color), g: D[18] };
 }
 // the vehicle's (and its stand's) sun shadow on the floor, on the composite's grid: its triangles projected along the sun onto
 // y = 0 and filled (a stride over very big vehicles), blurred over 3 x 3 texels (the sun shadow map's PCF), x vehShadow.

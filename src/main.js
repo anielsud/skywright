@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
 import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
-import { Hangar, thumbnailDrawer } from './hangar.js';
+import { Hangar } from './hangar.js';
+import { thumbnailDrawer } from './partPictures.js';
 import { HangarPerf } from './hangarPerf.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { preloadFoliage } from './flora.js';
@@ -244,14 +245,13 @@ function padHTML(kind, btns, centre = '') {
   return `<div class="pad pad-${kind}">${btns.map(([k, dir, icon, name, at]) =>
     `<button class="at-${at}" data-nudge="${k},${dir}" aria-label="${name}"><i>${icon}</i><small>${name}</small></button>`).join('')}${centre}</div>`;
 }
-function padReadout(p) {
-  const e = hangar.euler(), m = (v) => `${v >= 0 ? '+' : ''}${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)}`, d = hangar.toDisplay(new THREE.Vector3(...p.pos)); // as shown (a standing rocket's Up is along it)
-  return { m: `Side ${m(d.x)} · Up ${m(d.y)} · Back ${m(d.z)} m`, r: `Nose ${Math.round(e[0])}° · Turn ${Math.round(e[1])}° · Roll ${Math.round(e[2])}°` };
+function padReadout() {
+  const [x, y, z, nose, turn, roll] = hangar.reading(), m = (v) => `${v >= 0 ? '+' : ''}${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)}`;
+  return { m: `Side ${m(x)} · Up ${m(y)} · Back ${m(z)} m`, r: `Nose ${Math.round(nose)}° · Turn ${Math.round(turn)}° · Roll ${Math.round(roll)}°` };
 }
-function wirePads(sp, sel) {
-  const L = Math.max(4, Math.ceil(Math.max(...hangar.design.parts.flatMap((q) => q.pos.map(Math.abs)))) + 2);
+function wirePads(sp) {
   let raf = 0, pending = null;
-  const show = () => { const r = padReadout(hangar.design.parts[hangar.sel]); sp.querySelector('[data-ro=m]').textContent = r.m; sp.querySelector('[data-ro=r]').textContent = r.r; };
+  const show = () => { const r = padReadout(); sp.querySelector('[data-ro=m]').textContent = r.m; sp.querySelector('[data-ro=r]').textContent = r.r; };
   const apply = (fn, first) => {
     if (first) { fn(true); show(); return; }
     pending = fn;
@@ -259,18 +259,9 @@ function wirePads(sp, sel) {
   };
   sp.querySelectorAll('[data-nudge]').forEach((b) => {
     const [k, d] = b.dataset.nudge.split(','), dir = +d, axis = +k[1];
-    let v = 0, base = null, p0 = null, u = null;
     holdRepeat(b, (first, held, ticks) => {
-      // 1 step per tick at first, ramping over ~2 s to 10 cm or 6° per tick (about 1.7 m/s or 100°/s)
-      const per = Math.min(k[0] === 'm' ? 10 : 6, 1 + (held / 0.06) ** 2 / 40) * ticks;
-      // Move works in the display frame (Up is up on screen, along a standing rocket): the pad's axis is turned into the
-      // design frame the part's position is stored in
-      if (first) { sizeDrag = true; hangar.holding = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); const p = hangar.design.parts[hangar.sel]; v = 0; p0 = [...p.pos]; u = hangar.toDesign(new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0)).toArray(); base = [...p.quat]; } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
-      if (k[0] === 'm') {
-        v += dir * 0.01 * per; const t = Math.round(v * 100) / 100, pos = p0.map((x, n) => clamp(Math.abs(u[n]) < 1e-6 ? x : x + u[n] * t, -L, L));
-        apply((un) => hangar.setPosVec(pos, un), first);
-      }
-      else { v += dir * per; const t = Math.round(v); apply((u) => hangar.rotateFrom(base, axis, t, u), first); }
+      if (first) { sizeDrag = true; hangar.holding = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
+      hangar.nudge(k[0] === 'm', axis, dir, first, held, ticks); apply((un) => hangar.nudged(un), first); // (how far a tick goes: kern/hangar.h)
     }, () => { if (raf) { cancelAnimationFrame(raf); raf = 0; pending(false); } pending = null; sizeDrag = false; hangar.holding = false; renderInspector(); });
   });
   sp.querySelector('[data-reset]').addEventListener('click', () => { audio.play('rotate'); hangar.resetRotation(); });
@@ -321,7 +312,7 @@ function renderInspector() {
       <p class="desc">${def.desc}</p>
       <label class="lbl grp">Move</label>
       ${padHTML('move', PAD_MOVE, '<span class="pad-plane" aria-hidden="true">✈</span>')}
-      <p class="pad-ro" data-ro="m">${padReadout(sel).m}</p>
+      <p class="pad-ro" data-ro="m">${padReadout().m}</p>
       <label class="lbl grp">Line up</label>
       <div class="align">
         <span>On its part</span><button data-align="0,parent" aria-label="Centre side to side on its part"><i>⇹</i><small>Side</small></button><button data-align="1,parent" aria-label="Centre up and down on its part"><i>⇳</i><small>Up/down</small></button>
@@ -329,7 +320,7 @@ function renderInspector() {
       </div>
       <label class="lbl grp">Turn</label>
       ${padHTML('rot', PAD_ROT, '<button class="at-c" data-reset aria-label="Straighten"><i>⊙</i><small>Straight</small></button>')}
-      <p class="pad-ro" data-ro="r">${padReadout(sel).r}</p>
+      <p class="pad-ro" data-ro="r">${padReadout().r}</p>
       ${ctlRows(sel).map(([group, rows]) => `<label class="lbl grp">${group}</label>` + rows.map((c) => `
         <div class="ctl"><label class="lbl">${c.name} <b data-cv="${c.k}">${c.fmt(c.v)}</b></label>
           <div class="ctl-row"><button data-fine="${c.k},-1" aria-label="${c.name} down">−</button>
@@ -343,7 +334,7 @@ function renderInspector() {
     sp.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => hangar.paint(+b.dataset.c)));
     sp.querySelector('[data-del]').addEventListener('click', () => hangar.deleteSel());
     sp.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => { const [ax, to] = b.dataset.align.split(','); if (hangar.alignSel(+ax, to)) audio.play('move'); else ui.hint('Already lined up'); }));
-    wireCtls(sp, sel); wirePads(sp, sel);
+    wireCtls(sp, sel); wirePads(sp);
   } else sp.hidden = true;
   const marginPct = clamp(s.margin, -0.5, 1);
   const balPos = clamp(50 + marginPct * 60, 4, 96);

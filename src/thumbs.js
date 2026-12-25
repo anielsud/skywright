@@ -7,7 +7,8 @@
 // Pictures are drawn one per frame from a queue; the studio only exists while there
 // is something to draw.
 import * as THREE from 'three';
-import { uprightStage, unpremultiply } from './hangar.js';
+import { uprightStage } from './launchStand.js';
+import { unpremultiply } from './partPictures.js';
 import { Built, SOLO } from './built.js';
 import { picturesReady } from './pictures.js';
 

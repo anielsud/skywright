@@ -161,7 +161,7 @@ static Part laid(int id, V3 p, V3 n) {
 struct Was { Part* p; i32 n; };
 struct Surf { V3 want; double flap, delta; };
 struct Bench {
-  List<Part> P; List<Was> undo, redo; List<Part> built, shown; List<Surf> S; i32 chosen, sym, ver, upright, flaps; double demo; V3 stick, com;
+  List<Part> P; List<Was> undo, redo; List<Part> built, shown; List<Surf> S; i32 chosen, sym, ver, upright, flaps; double demo; V3 stick, com, col; double lift, thrust, tw; /* (as last looked at) */
   static const int DEEP = 80;
   static void end(List<Was>& L) { for (int i = 0; i < L.n; i++) hfree(L.p[i].p); L.n = 0; }
   static void copy(List<Part>& L, const Part* p, int n) { L.n = 0; for (int i = 0; i < n; i++) L.add() = p[i]; }
@@ -233,7 +233,7 @@ EX(benchState) const i32* benchState() { i32* o = anew<i32>(7); o[0] = (i32)(upt
 EX(benchChoose) void benchChoose(int i) { B.chosen = i; }
 EX(benchSym) void benchSym(int s) { B.sym = s; }
 EX(benchBack) int benchBack(int fwd) { return fwd ? B.turnBack(B.redo, B.undo) : B.turnBack(B.undo, B.redo); }
-EX(benchNow) const Look* benchNow() { const Look* L = look(B.P.p, B.P.n, B.upright); B.com = L->com; return L; }
+EX(benchNow) const Look* benchNow() { const Look* L = look(B.P.p, B.P.n, B.upright); B.com = L->com; B.col = L->col; B.lift = L->wingArea; B.thrust = L->thrust; B.tw = L->tw; return L; }
 // what set part i is in: [its symmetry, how many copies, each]
 EX(benchSet) const i32* benchSet(int i) { const Bench::Set s = B.set(i); i32* o = azero<i32>(5); o[0] = s.sym; o[1] = s.n; for (int k = 0; k < s.n; k++) o[2 + k] = s.j[k]; return o; }
 EX(benchTwin) int benchTwin(int i) { return B.twin(i); }
@@ -260,9 +260,12 @@ EX(benchApply) int benchApply(int s) { if (!(s == 0 || (s >= 2 && s <= 4)) || !b
 // the vehicle was built as the design is now; since then: [how many parts moved since this was last asked, then each: which, how it has moved since it was built], or null: more than that changed. one: just that part, and nothing's noted
 EX(benchBuilt) void benchBuilt() { B.copy(B.built, B.P.p, B.P.n); B.copy(B.shown, B.P.p, B.P.n); }
 static bool moved(const Part& a, const Part& b) { const double *p = &a.at.x, *q = &b.at.x; for (int k = 0; k < 10; k++) if (p[k] != q[k]) return true; return false; } // (place, turn, size)
+static M34 between(const Part& a, const Part& b) { return after(placeOf(a), back(placeOf(b))); }
+// how part i has moved since it was built (more than that changed: not at all)
+static M34 since(int i) { const M34 none = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}}; if (B.built.n != B.P.n) return none; for (int k = 0; k < B.P.n; k++) if (apart(B.P.p[k], B.built.p[k])) return none; return between(B.P.p[i], B.built.p[i]); }
 struct Moved { double part; double m[12]; };
 EX(benchMoved) const double* benchMoved(int one) {
-  if (B.built.n != B.P.n) return 0; for (int i = 0; i < B.P.n; i++) if (apart(B.P.p[i], B.built.p[i])) return 0; Vec<Moved> L; for (int i = 0; i < B.P.n; i++) { if (one >= 0 && i != one) continue; const Part &a = B.P.p[i], &b = B.built.p[i]; if (one < 0) { if (!moved(a, B.shown.p[i])) continue; B.shown.p[i] = a; } Moved& m = *L.add(1); m.part = i; const M34 T = after(placeOf(a), back(placeOf(b))); memcpy(m.m, T.m, 96); }
+  if (B.built.n != B.P.n) return 0; for (int i = 0; i < B.P.n; i++) if (apart(B.P.p[i], B.built.p[i])) return 0; Vec<Moved> L; for (int i = 0; i < B.P.n; i++) { if (one >= 0 && i != one) continue; const Part &a = B.P.p[i], &b = B.built.p[i]; if (one < 0) { if (!moved(a, B.shown.p[i])) continue; B.shown.p[i] = a; } Moved& m = *L.add(1); m.part = i; const M34 T = between(a, b); memcpy(m.m, T.m, 96); }
   double* o = anew<double>(1 + L.n * 13); o[0] = L.n; memcpy(o + 1, L.p, L.n * sizeof(Moved)); return o;
 }
 // the control check. aim: which way each surface goes for each control; again: from rest; play: through them all once; step -> [still moving, pitch, yaw, roll, the flaps' notch, how many surfaces, each one's angle]
