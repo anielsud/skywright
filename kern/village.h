@@ -152,7 +152,7 @@ struct Span { i32 pier, at; }; // (a pier's part: a platform (at -1) or the walk
 struct Piece { i16* pos; i8* tan; u16 *uv, *ix; u8 *col, *atl; double* parts; i32 vs, nv, ni, nMain, np[2], lv; double box[6], c[3]; };
 static_assert(__builtin_offsetof(Piece, box) == 56 || sizeof(void*) > 4);
 struct Village {
-  const i16* head; const u32* start; const i32* pts; i32 nB; double chunk, wl, minA, seed0; i32 style, low; double lodge[8][3]; i32 nLodge; vil::Roads roads; Solids* S;
+  const i16* head; const u32* start; const i32* pts; i32 nB; double chunk, wl, minA, seed0; i32 style, low; double lodge[8][3]; i32 nLodge; vil::Roads roads; double* segs; Solids* S;
   Row<Pier> piers; Row<Span> spans; const double* ppts; double* mid; u8* off; Row<Block> blocks; Row<i32> order, out; Row<Rec> recs; Row<double> fps; Mesh M; i32 cur, at, rec0, st[20]; Piece P; u32 packed; u8* lvl;
   enum { S_N, S_ROOF, S_TIER = 7, S_BALC, S_PORCH, S_WALK, S_STEEP, S_CUT, S_DROP, S_THROUGH, S_FLAT, S_IRR };
   Ring ringOf(int i) { const u32 a = start[i], n = start[i + 1] - a; Ring R = {mk<Pt>(T, n + 1), (int)n}; for (u32 k = 0; k < n; k++) R.p[k] = {pts[(a + k) * 2] / 10.0, pts[(a + k) * 2 + 1] / 10.0}; return R; }
@@ -358,9 +358,33 @@ static int villageLacks(const Village* V, double x0, double z0, double x1, doubl
   const int i0 = (int)fl((x0 - REACH) / V->chunk), i1 = (int)fl((x1 + REACH) / V->chunk), j0 = (int)fl((z0 - REACH) / V->chunk), j1 = (int)fl((z1 + REACH) / V->chunk); int q = -1; for (int k = 0; k < V->blocks.n; k++) { const vil::Block& b = V->blocks.p[k]; if (b.built) continue; if (b.i >= i0 && b.i <= i1 && b.j >= j0 && b.j <= j1) return 1; q = 0; } return q;
 }
 static V3 villageMid(const Village* V, int k) { return {V->recs.p[k].x, 0, V->recs.p[k].z}; }
-EX(vlNew) Village* vlNew(const i16* head, const u32* start, const i32* pts, int nB, const double* d, const i32* n, const double* seg, int nSeg, double set, const i32* pier, const double* wide, const double* ppts, Solids* S) {
+// the clear zones of a place's streets (src/setback.js roadIndex, which the bake keeps): 10 numbers a piece in citySetback.h's order. Tubes and decks up in the
+// air left out, straight runs merged. The network's columns (src/netCols.js); half, how: a distinct set of a road's plain values each (half its clear width, or
+// < 0: moves no building; 1 closed); pi: each road's set
+static Row<double> STREETS;
+EX(vlStreets) int vlStreets(int nR, const i32* start, const double* x, const double* y, const double* z, const u8* pf, const u8* any, const i32* jStart, const i32* jj, const i32* pi, const double* half, const u8* how, double set) {
+  Row<double>& O = STREETS; O.n = 0;
+  for (int k = 0; k < nR; k++) {
+    const double r = half[pi[k]], R = r + set; const int a0 = start[k], n = start[k + 1] - a0; if (r < 0 || n < 1) continue; const bool closed = how[pi[k]]; const int last = closed ? n : n - 1; vil::WORK.index += n;
+    bool end0 = !closed, end1 = !closed; for (int q = jStart[k]; q < jStart[k + 1]; q++) { if (jj[q * 2] == 0) end0 = false; if (jj[q * 2] == n - 1) end1 = false; } // (dead ends)
+    const double *X = x + a0, *Y = y + a0, *Z = z + a0; const u8* F = pf + a0; const bool up = any[k] & 5;
+    auto off = [&](int i) { if (!up) return false; const int j = (i + 1) % n, f = F[i] & F[j]; return (f & 4) || ((f & 1) && (Y[i] + Y[j]) / 2 - m_raw((X[i] + X[j]) / 2, (Z[i] + Z[j]) / 2) > 5); };
+    // does the run from i0 carry on straight to i1 (the next point off the line through i0 and i1 - 1 by 3 cm at most)?
+    auto straight = [&](int i0, int i1) { const int m = (i1 - 1) % n, b = i1 % n; const double ex = X[m] - X[i0], ez = Z[m] - Z[i0], bx = X[b] - X[i0], bz = Z[b] - Z[i0];
+      return sq(bx * bx + bz * bz) < 80 && (X[b] - X[m]) * ex + (Z[b] - Z[m]) * ez > 0 && ab(bx * ez - bz * ex) < 0.03 * sq(ex * ex + ez * ez); };
+    bool next = last > 0 && off(0);
+    for (int i = 0, a = -1; i < last; i++) {
+      const bool now = next; next = i + 1 < last && off(i + 1); if (now) continue; if (a < 0) a = i; if (i + 1 < last && !next && straight(a, i + 2)) continue;
+      const int j = (i + 1) % n; const double s[10] = {X[a], Z[a], X[j], Z[j], r, (double)((a == 0 && end0 ? 1 : 0) | (j == n - 1 && end1 ? 2 : 0)), lo(X[a], X[j]) - R, hi(X[a], X[j]) + R, lo(Z[a], Z[j]) - R, hi(Z[a], Z[j]) + R}; for (double q : s) O.push(q); a = -1;
+    }
+  }
+  return O.n / 10;
+}
+EX(vlStreetAt) double* vlStreetAt() { return STREETS.p; }
+// (its streets: those just made, vlStreets, its own from here)
+EX(vlNew) Village* vlNew(const i16* head, const u32* start, const i32* pts, int nB, const double* d, const i32* n, double set, const i32* pier, const double* wide, const double* ppts, Solids* S) {
   vil::tables(); Village* V = (Village*)halloc(sizeof(Village)); memset(V, 0, sizeof *V); V->head = head; V->start = start; V->pts = pts; V->nB = nB; V->chunk = d[0]; V->wl = d[1]; V->minA = d[2]; V->seed0 = d[3]; V->style = n[0]; V->low = n[1]; V->M.det = n[2]; V->M.whole = n[5]; V->nLodge = n[3] < 8 ? n[3] : 8; for (int k = 0; k < V->nLodge * 3; k++) V->lodge[k / 3][k % 3] = d[4 + k]; V->S = S; S->deep = 2; V->ppts = ppts;
-  for (int k = 0; k < n[4]; k++) V->piers.push({wide[k], pier[k * 3], pier[k * 3 + 1], pier[k * 3 + 2]}); vil::RD.reset(); vil::indexSegs(vil::RD, V->roads, (double*)seg, nSeg, set); V->look(); return V;
+  for (int k = 0; k < n[4]; k++) V->piers.push({wide[k], pier[k * 3], pier[k * 3 + 1], pier[k * 3 + 2]}); vil::RD.reset(); vil::indexSegs(vil::RD, V->roads, V->segs = STREETS.p, STREETS.n / 10, set); STREETS = Row<double>(); V->look(); return V;
 }
 EX(vlMid) double* vlMid(Village* V) { return V->mid; }
 EX(vlOff) u8* vlOff(Village* V) { return V->off; }
@@ -385,5 +409,5 @@ EX(vlRest) void vlRest(Village* V) { V->M.free(); hfree(V->lvl); V->lvl = 0; } /
 // the facade programs: the page's (rows of 16) in; how many there are now, and the rows
 EX(vlFacades) double* vlFacades(int n) { if (n >= 0) { vil::facN = n; return vil::facO[0]; } for (int k = 0; k < vil::facN; k++) vil::facWords(vil::facO[k], vil::facW[k]); return 0; }
 EX(vlFacadeN) int vlFacadeN() { return vil::facFull ? -1 : vil::facN; }
-EX(vlFree) void vlFree(Village* V) { V->M.free(); hfree(V->lvl); hfree((void*)V->head); hfree((void*)V->start); hfree((void*)V->pts); hfree((void*)V->ppts); hfree(V->mid); hfree(V->off); hfree(V->piers.p); hfree(V->spans.p); hfree(V->blocks.p); hfree(V->order.p); hfree(V->out.p); hfree(V->recs.p); hfree(V->fps.p); hfree(V->dy.p); hfree(V); }
+EX(vlFree) void vlFree(Village* V) { V->M.free(); hfree(V->lvl); hfree(V->segs); hfree((void*)V->head); hfree((void*)V->start); hfree((void*)V->pts); hfree((void*)V->ppts); hfree(V->mid); hfree(V->off); hfree(V->piers.p); hfree(V->spans.p); hfree(V->blocks.p); hfree(V->order.p); hfree(V->out.p); hfree(V->recs.p); hfree(V->fps.p); hfree(V->dy.p); hfree(V); }
 }
