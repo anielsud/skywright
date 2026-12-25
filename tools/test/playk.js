@@ -66,6 +66,7 @@ export async function runCase(c, { presets }) {
     }
     if (now) K.end(); effects.dispose(); ac.end(); return out;
   };
+  if (r.world === 'nyc') fly(false); /* (which of the city's squares are in decides how high the lanes lie: the same ones in for both, whatever case came before) */
   const A = fly(false), B = fly(true); let bad = '', at = 0; const n = Math.min(A.length, B.length), say = (what, a, b) => { if (!bad) bad = `frame ${at}: ${what} ${JSON.stringify(b)}, not ${JSON.stringify(a)}`.slice(0, 300); }, set = (L) => L.filter((s) => !/land|Firm|Nice|Butter|Ouch|Bird|sky|stars|space|Astronaut|weather|strato|SPACE/i.test(s)).sort().join('|');
   for (; at < n && !bad; at++) {
     const a = A[at], b = B[at]; for (const k of ['x', 'v', 'q', 'w', 'dmg']) if (a[k].length !== b[k].length || a[k].some((v, i) => !near(v, b[k][i], 1e-5))) say(k, a[k].slice(0, 6), b[k].slice(0, 6));
