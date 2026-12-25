@@ -53,6 +53,7 @@ struct Minimap {
   }
   // a slice of what there is to do; whether there was any
   bool slice() { if (!job.on && !pick()) return false; rows(); return true; }
+  void run(double ms, int units) { Budget b; b.set(ms, units); while (b.more() && slice()) {} } // (a frame's share: stepClock.js)
   void rows() {
     const int res = job.res, e = (int)lo(res, job.row + ROWS); const bool in = inCore(job.i, job.j); const double st = T / res, X = job.i * T, Z = job.j * T; const float* H = in ? core[res == PX] + ((job.j + 2) * res * 4 + job.i + 2) * res : 0; areset();
     for (int b = job.row; b < e; b++) { const double z = Z + (b + 0.5) * st; u8* o = px + b * res * 4;
@@ -101,6 +102,9 @@ EX(mmNew) Minimap* mmNew(const Place* P, const double* d, int nWay, int nParts, 
 EX(mmFree) void mmFree(Minimap* m) { m->free(); hfree(m); }
 EX(mmLook) int mmLook(Minimap* m, double x, double z, double vx, double vz) { return m->look(x, z, vx, vz); }
 EX(mmSlice) int mmSlice(Minimap* m) { return m->slice(); }
+EX(mmRun) void mmRun(Minimap* m, double ms, int units) { m->run(ms, units); }
+// where the core's heights are wanted: the middles of res pixels a tile's side over the core's four tiles (T a tile's side), x, z each, rows of z
+EX(mmPoints) void mmPoints(double T, int res, double* o) { const int n = res * 4; const double st = T / res; auto at = [&](int k) { return (k / res - 2) * T + ((k % res) + 0.5) * st; }; for (int b = 0; b < n; b++) { const double z = at(b); for (int a = 0; a < n; a++) { *o++ = at(a); *o++ = z; } } }
 EX(mmView) int mmView(Minimap* m, double x, double z) { m->view(x, z); return m->ver; }
 EX(mmTaken) void mmTaken(Minimap* m) { memset(m->news, 0, 16); }
 EX(mmBetter) void mmBetter(Minimap* m, double x0, double z0, double x1, double z1) { m->better(x0, z0, x1, z1); }
