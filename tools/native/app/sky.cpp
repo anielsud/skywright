@@ -15,9 +15,10 @@ struct Weather; struct Air; struct Table; struct Layer; struct Field;
 extern "C" {
 Weather* game_wxNew(uint32_t seed); const char* game_wxNames(); int game_wxClouds(Weather*, Field*, uint32_t seed, double detail); void game_wxHour(Weather*, double t, double age); void game_wxLight(Weather*);
 int game_wxFrame(Weather*, double dt, double t, double x, double y, double z, double vx, double vy, double vz);
-Air* game_airNew(); double* game_airIn(Air*); const char* game_anames(); int game_airStep(Air*, Weather*); void game_airBegin(Air*); void game_airSlots(Air*, int fresh); const uint32_t* game_airTape(Air*); double* game_answer();
+Air* game_airNew(); double* game_airIn(Air*); const char* game_anames(); double* game_answer();
 Table* game_tableNew(); int game_tableFrame(Table*, Air*, const Weather*); uint32_t game_tableTarget(Table*, int k); int game_tableRows(Table*, Air*, const float* hz, double sa);
-Field* game_cloudsNew(int cap); int game_cloudsCount(Field*); Layer* game_domeNew(Air*, Table*); void game_domeFrame(Layer*, int on); Layer* game_cumulusNew(Air*, Field*, uint32_t atlas); void game_cumulusFrame(Layer*, int on);
+Field* game_cloudsNew(int cap); int game_cloudsCount(Field*); Layer* game_domeNew(Air*, Table*); Layer* game_cumulusNew(Air*, Field*, uint32_t atlas);
+double* game_showNew(); double* game_showPut(double* show, int kind, void* p, int home, double place, int id); void game_showFrame(double* show, int home, int all, const double* after);
 void game_penFresh(int shared); void game_penIs(void* kit, int order, int bits, int casts); void game_penMat(void* kit, int m, uint32_t id); double* game_penTape(void* kit);
 void paint_reset(); void paint_puffs(int z, const double* blobs, uint8_t* out); void kernThreadBegin();
 // what the page answers on the website and nothing here asks: the baked streets (roadTiles.h); one step of baking the roads (net.h)
@@ -47,6 +48,13 @@ static struct Sky {
     double* wx(const char* k) { return (double*)W + w.at(k).first; }
     void put(const char* k, const double* v) { auto c = in.at(k); memcpy(game_airIn(A) + c.first, v, size_t(c.second) * 8); }
     void put(const char* k, double v) { put(k, &v); }
+    // what the frame draws: the C++'s one list, in one call (kern/show.h; the places of its numbers: src/showK.js)
+    double *show = nullptr, *line[4] = {};
+    void list() { const std::pair<int, void*> L[4] = { { 3, A }, { 4, A }, { 5, dome }, { 6, clouds } }; show = game_showNew(); for (int k = 0; k < 4; k++) line[k] = game_showPut(show, L[k].first, L[k].second, 0, k, k + 1); } // (the air, its slots, the dome, the clouds)
+    void draw() {
+        show[0] = 1; memcpy(show + 1, at, 24); show[62] = double(uintptr_t(A)); show[63]++; for (double* l : line) { l[0] = show[63]; l[1] = 1; } line[0][2] = double(uintptr_t(W)); line[1][2] = fresh; fresh = false; game_showFrame(show, 0, 1, nullptr);
+        if (show[68] > 0) { sg_tape((const uint8_t*)uintptr_t(show[66]), uint32_t(show[67]) * 4, uint32_t(show[68])); records += uint32_t(show[68]); bytes += uint32_t(show[67]) * 4; }
+    }
     void take(void* kit) { const double* q = game_penTape(kit); if (q[2] > 0) { sg_tape((const uint8_t*)(uintptr_t)q[0], uint32_t(q[1]) * 4, uint32_t(q[2])); records += uint32_t(q[2]); bytes += uint32_t(q[1]) * 4; } }
 } S;
 
@@ -73,6 +81,7 @@ void gameMake(AAssetManager* files) {
     game_wxHour(S.W, 15, 10); game_wxClouds(S.W, S.F, 11, 0.7);
     game_penFresh(0); S.dome = game_domeNew(S.A, S.T); S.clouds = game_cumulusNew(S.A, S.F, ATLAS); game_penIs(S.T, 8, 1, 0); game_penIs(S.dome, 47, 1, 0); game_penIs(S.clouds, 40, 1, 0); // (order, bits: src/gfx/layers.js)
     k = 0; for (auto& m : MATERIALS) { k++; for (void* kit : { (void*)S.T, (void*)S.dome, (void*)S.clouds }) game_penMat(kit, m.number, k); }
+    S.list();
 }
 // the sky's table read back (skyK.js SkyTable.frame): its horizon and its zenith, for the light and the haze
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
@@ -96,8 +105,7 @@ void gameFrame(const Frame& f) {
         S.t.rec(SG_OP_CAMERA, &c, sizeof c); S.t.rec(SG_OP_CLEAR, &cl, sizeof cl); S.t.send();
         const int did = game_tableFrame(S.T, S.A, S.W); S.take(S.T);
         if (did & 1) { const double* sun = S.wx("sunDir"); S.asked++; S.read = 0; S.sa = atan2(sun[2], sun[0]); for (uint32_t z = 0; z < 2; z++) { const SgReadback r{ S.asked << 1 | z, game_tableTarget(S.T, 0), 0, rowOf(z ? 1.3 : 0.035), uint32_t(WIDE), 1 }; S.t.rec(SG_OP_READBACK, &r, sizeof r); } S.t.send(); }
-        S.put("eye", S.at); S.put("P", c.projection); S.put("V", V); game_airStep(S.A, S.W); game_airBegin(S.A); game_airSlots(S.A, S.fresh); S.fresh = false; const uint32_t* q = game_airTape(S.A); const double* o = game_answer(); if (o[1] > 0) sg_tape((const uint8_t*)q, uint32_t(o[0]) * 4, uint32_t(o[1]));
-        game_domeFrame(S.dome, 1); S.take(S.dome); game_cumulusFrame(S.clouds, 1); S.take(S.clouds);
+        S.put("eye", S.at); S.put("P", c.projection); S.put("V", V); S.draw();
     }
     f.out[0] = f.t; f.out[1] = S.hour; f.out[2] = S.at[2];
 }
