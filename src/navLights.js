@@ -43,18 +43,6 @@ function tick(renderer, scene) {
   NAV_U.fogK.value = scene?.fog?.density ? scene.fog.density * 0.6 : 0;
 }
 
-// A faint cone of light in the air in front of a landing light / searchlight (fake volumetric: brightest along the
-// axis and near the lamp, soft at the edges, gone where it would be seen end-on).
-let _beamGeo = null;
-export function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
-  if (_beamGeo) return _beamGeo;
-  const g = new THREE.CylinderGeometry(1, 0.02, 1, 20, 1, true);
-  // CylinderGeometry: uv.y 1 at the top (+y). Put the apex (top) at the origin and the open end at +z.
-  g.translate(0, -0.5, 0); g.rotateX(-Math.PI / 2);
-  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-  return (_beamGeo = g);
-}
-
 // ---------------- where the lamps go ----------------
 // pts: flat [x, y, z, tag, ...]. Returns the stats of the points passing filter f.
 function scan(pts, f) {

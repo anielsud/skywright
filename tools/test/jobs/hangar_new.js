@@ -230,7 +230,7 @@ export async function high(loc = 'islands') {
     const Q = await import('/src/gfx/quality.js'), hdrTwins = [...L.warmed.keys()].filter((u) => /_hdr\.filamat$/.test(u)).length;
     if (!hdrTwins) fails.push('no glow twin (_hdr) was loaded');
     if (!(Q.HDR.gain > 0)) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post on`);
-    if (!L.live.get('post.flare')?.ctx?.F) fails.push('the flare layer (post.flare) was not made at High');
+    if (!L.live.get('post.flare')?.ctx?.C) fails.push('the flare layer (post.flare) was not made at High');
     out.on = { hdrTwins, draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
     L.setPost(false); await frames(6);
     if (c.stats?.postOn) fails.push('Layers.setPost(false) left post-processing on');

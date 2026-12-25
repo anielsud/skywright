@@ -39,7 +39,7 @@ async function asked(c, { ok, add }) {
   Object.assign(ON, { plan, got, core: [A.C, B.C] }); layers(ids);
   const facts = [...new Set(ids.flatMap((id) => WARM.layers[id].outputs.flatMap((o) => o.needs || [])).map((n) => n.replace('!', '')))];
   for (const q of [Q, QW]) { Object.assign(q.SHADE, { on: false, fill: 0 }); Object.assign(q.LOOK, { on: false, env: 0, glass: 0 }); Object.assign(q.HDR, { on: false, gain: 0, threshold: 4 }); } /* (as a page begins) */
-  const old = new Was.Layers(A.gfx), now = new Layers(B.gfx); old.manifest = WARM; const err = console.error; let told = [0, 0], side = 0; console.error = (m) => { told[side]++; };
+  const old = new Was.Layers(A.gfx), now = new Layers(B.gfx); old.manifest = WARM; const err = console.error; console.error = () => {}; /* (what isn't declared is told: L.refused) */
   const bad = {}, fault = (k, why) => { bad[k] ||= why; }, seen = { warm: 0, night: 0, twins: 0, shade: 0, post: 0 };
   const both = (f) => { const a = f(old, QW, A), b = f(now, Q, B); return [a, b]; };
   const same = (k, at, f) => { const [a, b] = both(f).map((v) => JSON.stringify(v)); if (a !== b) { let i = 0; while (a[i] === b[i]) i++; fault(k, `${at}: ${a.slice(Math.max(0, i - 60), i + 90)} | ${b.slice(Math.max(0, i - 60), i + 90)}`); } return a; };

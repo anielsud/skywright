@@ -20,7 +20,8 @@ import { Look } from '../../src/look.js';
 import { Look as LookWas } from './ref/fxlayers/lookWas.js';
 import { postScreenOf } from './ref/fxlayers/postScreen.js';
 import { QUALITY, SCREEN } from '../../src/gfx/quality.js';
-import { puffTexture, glowTexture } from '../../src/materials.js';
+import { glowTexture } from '../../src/materials.js';
+import { picture } from '../../src/pictures.js';
 import { mulberry32 } from '../../src/noise.js';
 import { idsFrom } from '../../src/penIds.js';
 import { DEFS as WAS } from './ref/airlayers/defs.js';
@@ -42,7 +43,7 @@ const sky = () => { const U = { litColor: { value: new THREE.Color(1, 0.9, 0.8) 
 function poolsWas(X, U) {
   const own = (P, additive, tex, lit, shade) => { let sent = 0; const cap = P.look().spawns + (additive ? 1500 : 3000), starts = (at) => new Float32Array(X.E.memory.buffer, at, cap * 20);
     return { cap, additive, tex, lit, shade, fx: X, starts, look(take) { const q = P.look(), n = q.spawns - sent, a = q.head - n; if (take) sent = q.spawns; return { ...q, from: a < 0 ? 0 : a, to: a < 0 ? q.used : a + n }; } }; };
-  return { smoke: own(X.smoke, false, puffTexture(), U.litColor.value, U.shadeColor.value), fire: own(X.fire, true, glowTexture(), new THREE.Color(1, 1, 1), new THREE.Color(0.5, 0.5, 0.5)) };
+  return { smoke: own(X.smoke, false, picture('puff', { srgb: true }), U.litColor.value, U.shadeColor.value), fire: own(X.fire, true, glowTexture(), new THREE.Color(1, 1, 1), new THREE.Color(0.5, 0.5, 0.5)) };
 }
 
 // the effects on the whole picture, both ways, for a flight F: { old, look: the numbers each reads; frame(); apart(): what differs of what the renderer was told, or ''; hot(): places that shimmer }
