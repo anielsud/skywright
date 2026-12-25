@@ -31,7 +31,7 @@ export class MapTiles {
     // the composite the HUD draws: n x n tiles, enough for the widest view wherever the plane is inside its tile
     this.n = Math.ceil((2 * RANGE) / this.T) + 1;
     this.mos = document.createElement('canvas'); this.mos.width = this.mos.height = this.n * PX;
-    this.mg = this.mos.getContext('2d'); this.mosAt = null; this.mosDirty = true;
+    this.mg = this.mos.getContext('2d', { willReadFrequently: true }); /* (a cockpit's screens read it: liveGlass.js) */ this.mosAt = null; this.mosDirty = true; this.ver = 0;
     // water as the water shader draws it seen from straight above, by depth (0.5 m steps): shallow -> deep, the seabed
     // showing through the shallows with red absorbed first (gfx/materials/water_low.mat); in linear light, stored as sRGB
     const P = w.waterPal, deep = new THREE.Color(P.deep), sh = new THREE.Color(P.shallow), sand = new THREE.Color(P.sand), K = [0.38, 0.072, 0.05], sky = new THREE.Color().setRGB(0.6, 0.73, 0.84); // (sRGB-coded)
@@ -153,11 +153,11 @@ export class MapTiles {
   view(px, pz) {
     const T = this.T, n = this.n, oi = Math.floor((px - RANGE) / T), oj = Math.floor((pz - RANGE) / T);
     if (this.mosDirty || !this.mosAt || this.mosAt[0] !== oi || this.mosAt[1] !== oj) {
-      const g = this.mg; this.mosDirty = false; this.mosAt = [oi, oj];
+      const g = this.mg; this.mosDirty = false; this.mosAt = [oi, oj]; this.ver++;
       g.fillStyle = MAP_BG; g.fillRect(0, 0, n * PX, n * PX);
       for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const t = this.tiles.get(this.key(oi + a, oj + b)); if (t?.res) g.drawImage(t.c, a * PX, b * PX); }
     }
-    return { c: this.mos, x0: oi * T, z0: oj * T, span: n * T };
+    return { c: this.mos, x0: oi * T, z0: oj * T, span: n * T, ver: this.ver };
   }
   // New data for the area x0..x1, z0..z1 (world m), e.g. streamed geodata: the tiles over it are rebuilt (each keeps
   // showing its old image until the new one is done). One pixel of margin: the slopes reach into the neighbours.

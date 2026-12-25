@@ -17,7 +17,7 @@
 // (liveDisplays: seen from the cockpit).
 // Angles in degrees: az right of the nose, el up from it (in the cockpit part's frame, -Z forward, +Y up).
 import * as THREE from 'three';
-import { REST, liveStats, liveRenderer, uploadRegion } from '../../../../src/liveDisplays.js';
+import { REST, liveStats, liveRenderer, uploadRegion } from '../living/liveDisplays.js';
 import { pictureImage } from '../../../../src/pictures.js';
 
 const AZ = 8, EL0 = 0, EL = 8; // the canvas' half-width and its centre's elevation and half-height

@@ -43,7 +43,6 @@ const isData = (t) => t.isDataTexture || !!t.image?.data, mipped = (t) => t.gene
 const samplerOf = (t) => SAMPLER.make({ min: mipped(t) || isData(t) ? MIN[t.minFilter] || 'linear' : t.minFilter === THREE.NearestFilter ? 'nearest' : 'linear', mag: t.magFilter === THREE.NearestFilter ? 'nearest' : 'linear', wrapS: wrap(t.wrapS), wrapT: wrap(t.wrapT), anisotropy: Math.min(2, t.anisotropy || 1) });
 // where it lies on what wears it, its rows as the renderer has them
 const layOf = (t) => { if (t.matrixAutoUpdate) t.updateMatrix(); const m = new THREE.Matrix3().fromArray(t.matrix.elements); return (flipped(t) ? m.premultiply(FLIPV) : m).elements; };
-const scr = globalThis.document?.createElement('canvas'), scrG = scr?.getContext('2d');
 // a layer's pictures in the renderer, one each however many vehicles wear it: { id, ver, uses }
 export class Pictures {
   constructor(ctx) { this.ctx = ctx; this.of = new Map(); this.dark = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(this.dark, new Float32Array(4), { width: 1, height: 1 }); } // (dark: one still on its way)
@@ -56,9 +55,8 @@ export class Pictures {
   }
   // drawn on since (a panel's screens): those parts of it again (userData.rects), or all of it
   again(t) {
-    const e = this.of.get(t); if (!e || e.ver === t.version) return; e.ver = t.version; const g = this.ctx.gfx, im = t.image, W = im.width, H = im.height, d = im.data; if (d) { g.textureData(e.id, d instanceof Float32Array ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), { width: W, height: H }); return; }
-    const R = t.userData.rects; for (const [x, y, w, h] of R?.length ? R.splice(0) : [[0, 0, W, H]]) { if (!x && !y && w === W && h === H) { g.uploadImage(e.id, im); continue; } if (scr.width !== w || scr.height !== h) { scr.width = w; scr.height = h; } else scrG.clearRect(0, 0, w, h); /* (a canvas of just that part: some browsers take part of one wrongly) */
-      scrG.drawImage(im, x, y, w, h, 0, 0, w, h); g.uploadImage(e.id, scr, { x, y, width: w, height: h }); } if (mipped(t) && (W > 1 || H > 1)) g.generateMipmaps(e.id);
+    const e = this.of.get(t); if (!e || e.ver === t.version) return; e.ver = t.version; const g = this.ctx.gfx, im = t.image, W = im.width, H = im.height, d = im.data; if (d) { const F = d instanceof Float32Array, B = F ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), Z = t.userData.rects; if (Z?.length && !F) for (const [, y, , h] of Z.splice(0)) g.textureData(e.id, B.subarray(y * W * 4, (y + h) * W * 4), { y, width: W, height: h }); /* (whole rows) */ else g.textureData(e.id, B, { width: W, height: H }); if (Z && mipped(t)) g.generateMipmaps(e.id); return; }
+    g.uploadImage(e.id, im); if (mipped(t) && (W > 1 || H > 1)) g.generateMipmaps(e.id);
   }
   leave(t) { const e = this.of.get(t); if (e) e.uses--; }
   // how picture t is worn (kern/build/coats.h picture): its texture (a dark one till it has come), how it's read, whether its rows are the other way up, whether it changes nothing, where it lies

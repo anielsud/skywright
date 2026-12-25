@@ -56,7 +56,7 @@ import { WindTunnel } from './windTunnel.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
-import { updateLive, setLiveRenderer } from './liveDisplays.js';
+import { updateLive } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
@@ -114,7 +114,6 @@ let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; })
 const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 100), charging: battery.charging } : {});
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-setLiveRenderer(renderer); // (live cockpit screens upload only the rows they redrew)
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // Auto starts at High on a computer, Medium on a touch device, then follows how the device's flights ran (autoQuality.js nextTier)
 const gpuStr = (() => { try { const gl = gpuGL(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; } })();

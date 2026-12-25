@@ -51,7 +51,7 @@ export function texLight(t) {
   try {
     const img = t.image, w = Math.min(256, img.width || 0), h = Math.min(256, img.height || 0);
     if (w && h) {
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); let of = img; if (img.data) { of = document.createElement('canvas'); of.width = img.width; of.height = img.height; of.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0); } /* (a panel's screens: liveGlass.js) */ g.drawImage(of, 0, 0, w, h);
       const d = g.getImageData(0, 0, w, h).data, L = new Float32Array(w * h), lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
       for (let i = 0; i < w * h; i++) L[i] = 0.2126 * lin(d[i * 4]) + 0.7152 * lin(d[i * 4 + 1]) + 0.0722 * lin(d[i * 4 + 2]);
       t.updateMatrix(); const m = t.matrix.elements, wrap = (x) => (x === THREE.RepeatWrapping ? 1 : x === THREE.MirroredRepeatWrapping ? 2 : 0);

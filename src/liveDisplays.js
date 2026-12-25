@@ -1,5 +1,5 @@
 // Live cockpit instruments: the needles, cards and lamps of a cockpit's panel follow the vehicle (airspeed, altitude,
-// attitude, heading, revs, gear, stall...), and small canvas screens can be redrawn a few times a second.
+// attitude, heading, revs, gear, stall...), and small glass screens are drawn again a few times a second.
 //
 // A cockpit builder makes a LivePanel, declares its instruments on it in the panel's own frames (a face matrix whose
 // local +Z points out of the panel, as cabKit's faceM: the instrument's face in local XY), and adds it to the part:
@@ -8,18 +8,18 @@
 //   lp.lamp(faceM, { src: 'stall', w, h, color, uv });                    // a light that comes on
 //   lp.horizon(faceM, { r, ... });                                        // an attitude indicator's ball
 //   lp.part(faceM, shape, { src, xf });                                   // anything else that turns / slides
-//   lp.screen(faceM, w, h, { px: [cw, ch], hz, draw(ctx, S) });          // a canvas display (phase 2)
+//   lp.screen(faceM, w, h, { px: [cw, ch], hz, draw: 'name' });          // a glass display (kern/screens.h)
 //   lp.to(group);
 // Everything one panel declares is ONE mesh (one draw call) on a clone of the panel's own atlas material (flat
 // coloured pieces sample a white texel of it and are tinted by vertex colour; textured ones, like a heading card, sample
-// the atlas where the face is painted), plus one more for its canvas screens if it has any. The mesh is near-only
+// the atlas where the face is painted), plus one more for its screens if it has any. The mesh is near-only
 // detail (the LOD hides it at a distance) and the joining (kern/build/drawn.h) leaves it alone (userData.live).
 //
 // Per frame (main.js, after the HUD): updateLive(player's vehicle, ctx). Only the player's own vehicle is ever updated
 // and only while the camera is in the cockpit; elsewhere (other players, traffic, the hangar, the chase camera) the
 // instruments stay where they were last left, or at rest as built. One update: the signals (Signals) once, then each
 // item's damped value (a critically damped spring, like a real instrument's needle), the item's vertices rewritten
-// (a few hundred floats per cockpit) and uploaded. No textures are redrawn except the canvas screens, at their rate.
+// (a few hundred floats per cockpit) and uploaded. No textures are redrawn except the screens', at their rate.
 //
 // Angles: `at` and the dial helpers speak the canvas's angles (radians, 0 at 3 o'clock, clockwise: how the faces were
 // painted); on the face (+Y up) that is a turn of -angle.
@@ -30,7 +30,6 @@ import { KeptK } from './keptK.js';
 import { lent } from './flightK.js';
 import { putIn } from './kernMod.js';
 import { TINTED } from './materialMerge.js';
-import * as SCREENS from './liveScreens.js';
 import { lookKey, setLook } from './matLook.js';
 
 // ---------- what the instruments read ----------
@@ -61,6 +60,10 @@ export class Signals {
   // where they lie, for a module in the same memory; 0: it's in another
   lies(E) { return E.memory.buffer === this.S.E.memory.buffer ? this.S.p : 0; }
 }
+
+// what the instruments read, for a module's own use: where a vehicle's Signals lie, or a copy of them (S: those, or numbers named as REST's; what's not there is as at rest)
+export function dialsIn(E, S) { const at = S.lies?.(E); if (at) return at; const D = E.aalloc(E.cpSize()) >>> 0, names = textOf(E, E.cpNames()).trim().split(' '); E.cpBegin(D, putIn(E, Float64Array.from(names, (k) => +(S[k] ?? AWAY[k] ?? 0)), E.aalloc), names.length); return D; }
+const AWAY = { onGround: 1, agl: 1e4 };
 
 // ---------- the material ----------
 // The panel's atlas material with vertex colours: the colour tints what the map gives, and its glow (the emissive map)
@@ -200,13 +203,13 @@ export class LivePanel {
     sc.disc(0, 0, R * 0.05, zz + 0.0003, oc, uv, 10);
     return this.part(m, sc);
   }
-  // a canvas display: w x h on the face (its centre at m's origin, z above it); px: its canvas size; draw: the name in
-  // liveScreens.js of what draws it (ctx, S, w, h), called hz times a second while it is watched. All a panel's screens share one canvas and one material.
+  // a glass display: w x h on the face (its centre at m's origin, z above it); px: how many pixels; draw: the name in
+  // kern/screens.h of what draws it, looked at hz times a second while it is watched. All a panel's screens share one picture and one material.
   // (same: another screen of this panel whose picture this one shows too, as a second PFD; dark: no diffuse, the
   // picture only glows, as a real display's black glass)
-  // (key: the name there of what the picture shows, as a string of S: unchanged, it is neither redrawn nor uploaded)
+  // (key: the name there of what the picture shows: unchanged, it is neither redrawn nor uploaded)
   // (round: a disc w across, as a dial's face, not a rectangle)
-  screen(m, w, h, { px = [256, 128], hz = 10, draw, z = 0.0005, glow = 0.9, same = null, dark = false, key = null, round = false }) { const sc = { m: m.clone(), w, h, px, hz, draw, z, glow, same, key, round, last: null, y: 0, t: 1e9 }; for (const f of [draw, key]) if (f && !SCREENS[f]) throw new Error(`no screen named ${f} in liveScreens.js`); if (dark) this.dark = true; this.screens.push(sc); return sc; }
+  screen(m, w, h, { px = [256, 128], hz = 10, draw, z = 0.0005, glow = 0.9, same = null, dark = false, key = null, round = false }) { const sc = { m: m.clone(), w, h, px, hz, draw, z, glow, same, key, round, last: null, y: 0, t: 1e9 }; if (dark) this.dark = true; this.screens.push(sc); return sc; }
   // what it is, as data: LivePanel.from() makes the same one again (its base material and its meshes are the model's to
   // say: tools/models/encode.mjs, partModels.js). keep(array): how the file holds an array
   record(keep) {
@@ -251,39 +254,21 @@ export class LivePanel {
   }
   buildScreens(parent) {
     const own = this.screens.filter((s) => !s.same), cw = Math.max(...own.map((s) => s.px[0])); let ch = 0; for (const s of own) { s.y = ch; ch += s.px[1]; }
-    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.flipY = false; // (not flipped: a screen's rows go up as they are, so one can be uploaded on its own)
+const tex = new THREE.Texture(); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.flipY = false; // (its picture: liveGlass.js, for a vehicle being flown)
     const geos = [];
     for (const s of this.screens) {
       const pg = s.round ? new THREE.CircleGeometry(s.w / 2, 28) : new THREE.PlaneGeometry(s.w, s.h), uv = pg.attributes.uv;
       const r = s.same || s; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * r.px[0]) / cw, (r.y + (1 - uv.getY(i)) * r.px[1]) / ch);
       pg.translate(0, 0, s.z); pg.applyMatrix4(s.m); geos.push(pg);
-      if (!s.same) { s.ctx = cv.getContext('2d'); this.drawScreen(s, REST); }
     }
     const geo = geos.length > 1 ? mergeAll(geos) : geos[0];
     const mat = new THREE.MeshStandardMaterial({ map: this.dark ? null : tex, color: this.dark ? 0x000000 : 0xffffff, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: Math.max(...this.screens.map((s) => s.glow)), roughness: 0.6, metalness: 0 }); // (an anti-glare finish: the screen's glass gives the sheen)
     const mesh = new THREE.Mesh(geo, mat); mesh.userData.live = this; mesh.userData.near = true; mesh.userData.keepShape = true; mesh.castShadow = false; mesh.receiveShadow = true;
-    this.screenTex = tex; this.screenMesh = mesh; this.canvas = cv; tex.needsUpdate = true; parent.add(mesh);
-
+    this.screenTex = tex; this.screenMesh = mesh; parent.add(mesh);
   }
   // this panel's own screen texture and material (everything else it uses is shared): whoever drops a vehicle without
   // collecting its textures calls this (the hangar's rebuild); left behind, every rebuild leaked one texture (#213)
   dispose() { this.screenTex?.dispose(); this.screenMesh?.material.dispose(); this.screenTex = null; }
-  // redraw the screens that are due (at their rate, scaled down when frames are tight: liveStats.rate) and whose picture
-  // changed (key), and upload just those (their rows of the shared canvas: texSubImage, not the whole texture)
-  updateScreens(S, dt) {
-    const dirty = [];
-    for (const s of this.screens) {
-      if (s.same) continue; s.t += dt; if (s.t < 1 / (s.hz * liveStats.rate)) continue; s.t = 0;
-      if (s.key) { const k = SCREENS[s.key](S); if (k === s.last) continue; s.last = k; }
-      this.drawScreen(s, S); dirty.push(s);
-    }
-    if (!dirty.length) return;
-    const R = _renderer, tex = this.screenTex, cw = this.canvas.width;
-    if (R && R.properties.get(tex).__webglTexture && tex.version > 0) dirty.forEach((s, i) => uploadRegion(R, this.canvas, tex, 0, s.y, s.px[0], s.px[1], i === dirty.length - 1)); // (each screen redrawn, its own rows; the mip levels rebuilt once)
-    else { tex.needsUpdate = true; liveStats.bytes += cw * this.canvas.height * 4; liveStats.uploads++; }
-  }
-  drawScreen(s, S) { const c = s.ctx; c.save(); c.beginPath(); c.rect(0, s.y, s.px[0], s.px[1]); c.clip(); c.translate(0, s.y); SCREENS[s.draw](c, S, s.px[0], s.px[1]); c.restore(); }
-
   // one frame: damp every item towards what it shows, rewrite its vertices (snap: straight there)
   step(S, dt, snap = false) {
     const P = this.pos.array;
@@ -317,7 +302,6 @@ export class LivePanel {
     if (pa && pa !== this.pos) { if (pa.count === this.pos.count) this.pos = pa; else this.items.length = 0; } // part cut away round another's interior is left as it is)
     if (this.items.length) this.step(S, dt);
     for (const h of this.hooks) h(S, dt);
-    if (this.screens.length) this.updateScreens(S, dt);
   }
 }
 // a critically damped spring (a needle settling on its value: no overshoot, ~1/w seconds)
@@ -334,20 +318,6 @@ function mergeAll(geos) { // (PlaneGeometries: same attributes)
 // ---------- per frame ----------
 // (bytes / uploads: what the screens have sent to the GPU, for the tests; rate: how fast the screens redraw, 1 = as declared)
 export const liveStats = { ms: 0, panels: 0, frames: 0, bytes: 0, uploads: 0, rate: 1 };
-let _renderer = null; const _pos = new THREE.Vector2();
-// main.js hands over the renderer: the screens then upload only their own rows
-export function setLiveRenderer(r) { _renderer = r; }
-export const liveRenderer = () => _renderer;
-// a rectangle of a canvas into its (already uploaded, unflipped) texture: copied through a scratch canvas of just that
-// size (WebGL ignores the unpack-skip settings for a canvas source in some browsers: a region of the source itself
-// came out wrong), so the upload is the rectangle's bytes, not the whole canvas's
-const _scr = document.createElement('canvas'), _scrG = _scr.getContext('2d'), _scrT = new THREE.Texture(_scr);
-// (mips: rebuild the texture's mip levels after it: only the last of a frame's uploads to one texture needs to)
-export function uploadRegion(R, src, tex, x, y, w, h, mips = true) {
-  if (_scr.width !== w || _scr.height !== h) { _scr.width = w; _scr.height = h; } else _scrG.clearRect(0, 0, w, h);
-  _scrG.drawImage(src, x, y, w, h, 0, 0, w, h); _pos.set(x, y); const gm = tex.generateMipmaps; tex.generateMipmaps = gm && mips; R.copyTextureToTexture(_scrT, tex, null, _pos); tex.generateMipmaps = gm;
-  liveStats.bytes += w * h * 4; liveStats.uploads++;
-}
 // ac: the player's vehicle; ctx: { dt, cockpit (the camera is in the cockpit), world, wheelV (main.js drivenWheels),
 // stallWarn }. Nothing happens unless the camera is in the cockpit.
 export function updateLive(ac, ctx) {

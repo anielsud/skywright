@@ -273,8 +273,8 @@ function airlinerFlightDeck(g, bR, nbR, { SY, SZ, SEAT, FLOOR, zs, DY, DZ }) {
   const glassM = fdGlassMat(), screenAt = (cx, cy, w, h, r) => { // (the screen sunk 6 mm in its bezel, glass over it)
     const W = w / 0.87, H = h / 0.83, bz = fdBezel(W, H, w, h, 0.006, 0.044); bz.applyMatrix4(P(cx, cy, 0)); b.add(bz, A);
     const s = fdUV(new THREE.PlaneGeometry(w, h), r); s.applyMatrix4(P(cx, cy, 0.038)); b.add(s, A); const gl = new THREE.PlaneGeometry(w, h); gl.applyMatrix4(P(cx, cy, 0.0395)); nb.add(gl, glassM); };
-  // the displays are live (liveDisplays.js, liveScreens.js): the PFDs, the ND and the engine display redrawn ~12 times a
-  // second while the deck is watched, on one canvas (the first officer's PFD shows the captain's); the gear's lights
+  // the displays are live (liveDisplays.js, kern/screens.h): the PFDs, the ND and the engine display redrawn ~12 times a
+  // second while the deck is watched, on one picture (the first officer's PFD shows the captain's); the gear's lights
   const lp = new LivePanel(null), live = (cx, cy, w, h, draw, same = null, hz = 12, key = null) => lp.screen(SH.clone().multiply(P(cx, cy, 0.0382)), w, h, { px: [320, 256], hz, z: 0, dark: true, glow: 0.95, draw, same, key });
   for (const cx of [-0.51, -0.215, 0.215, 0.51]) { const W = 0.26 / 0.87, H = 0.2 / 0.83, bz = fdBezel(W, H, 0.26, 0.2, 0.006, 0.044); bz.applyMatrix4(P(cx, 0.025, 0)); b.add(bz, A);
     const gl = new THREE.PlaneGeometry(0.26, 0.2); gl.applyMatrix4(P(cx, 0.025, 0.0395)); nb.add(gl, glassM); }
