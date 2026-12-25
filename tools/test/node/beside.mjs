@@ -54,8 +54,8 @@ export function beside(A, B, o) {
 
 // ---- both, over one World
 export const PAGE = { width: 960, height: 540 }, noisy = new Map(); /* (noisy: what a layer sent though nothing had changed) */
-export async function both(ids, F, o, before = () => {}) { /* (before: ahead of each layer's making, one's and the other's) */
-  noisy.clear(); const N = await pageCore(), O = await pageCore(); idsFrom(N.gfx); const L = []; for (const id of ids) L.push({ id, now: (before(), await N.layer(now(id), F, o)), was: (before(), await O.layer(WAS.get(id), F, o)) });
+export async function both(ids, F, o, before = () => {}, was = F) { /* (before: ahead of each layer's making, one's and the other's; was: the flight of the one before, where it is another) */
+  noisy.clear(); const N = await pageCore(), O = await pageCore(); idsFrom(N.gfx); const L = []; for (const id of ids) L.push({ id, now: (before(), await N.layer(now(id), F, o)), was: (before(), await O.layer(WAS.get(id), was, o)) });
   const each = (f) => L.reduce((s, l) => s + f(l.now), 0); return { N, O, L, frame(cam) { const n = each((l) => l.frame({ camera: cam })); for (const l of L) l.was.frame({ camera: cam }); return n; }, again(cam) { const n = each((l) => { const n = l.frame({ camera: cam }); if (n) noisy.set(l.def.id, (noisy.get(l.def.id) || 0) + n); return n; }); for (const l of L) l.was.frame({ camera: cam }); return n; }, on(v) { for (const l of L) l.now.ctx.on = l.was.ctx.on = v; }, end() { for (const l of L) { l.now.end(); l.was.end(); } }, apart: (how) => beside(drawn(O), drawn(N), how) };
 }
 export const cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), look = (x, y, z, tx, ty, tz) => { cam.position.set(x, y, z); cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(); };

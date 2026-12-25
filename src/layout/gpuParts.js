@@ -83,7 +83,6 @@ export function gpuParts(m, d, level) {
   for (const name of ['tarmac', 'walk', 'track']) { const p = d.parts[name]; if (!p) continue; const ni = p.idx.length, cut = fine && name !== 'track', ks = Object.keys(p.attrs), rg = name === 'tarmac' ? [0, p.vAt, p.vAt, ni] : [0, ni]; p.vAt = name === 'tarmac' ? p.vAt : ni;
     if (cut) { const A = [[p.pos, 3], [p.nrm, 3], ...ks.map((k) => [...p.attrs[k]])], L = levels(A, p.idx, rg); p.pos = A[0][0]; p.nrm = A[1][0]; ks.forEach((k, q) => { p.attrs[k] = A[q + 2]; }); p.idx = L.idx; p.pc = L.pc; } else { const L = sq(p.idx, p.pos, rg, size); p.pc = [L[0] || [], L[1] || [], [], []]; }
     p.cut = cut; p.box = boxOf(p.pos); }
-  d.wall = fine ? wallMesh(m.walls) : null; for (const o of [d.wall, d.water]) if (o) o.box = boxOf(o.pos);
-  if (d.rails) { d.rails.box = {}; for (const k in d.rails.pos) d.rails.box[k] = boxOf(d.rails.pos[k]); }
+  d.wall = fine ? wallMesh(m.walls) : null;
   return d;
 }

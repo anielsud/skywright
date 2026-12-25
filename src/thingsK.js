@@ -23,7 +23,7 @@ import { PTS } from './gfx/quality.js';
 
 // (kern/things.h)
 export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, UNLIT = 8, TEX = 9, DET = 10, LINE = 11, CABLE = 12, POST = 13, GLOW = 14, HOLLOW = 15;
-export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15;
+export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15, LINED = 16;
 export const NEAR = 1, PARKED = 2, MID = 4, FAR = 8; // (the airport's forms: kern/airfield.h; a rig's: moversK.js)
 const WORDS = 48, STATE = 28, PICS = 36, FRAME = 42, NEAREST = 0;
 const DID = { LIVERY: 16, CABIN: 2, LAMP: 4 }; // (kern/build/coat.h)
@@ -186,12 +186,12 @@ export class ThingsK {
 
   // ---- a frame: on: whether the layer shows; of: what it is of there (trafficK.js StreetK.S, moversK.js); wind: x, y, z
   // quick: nothing but the lamps' numbers can have changed
-  frame(on, camera, { t = 0, wind = null, of = 0, quick = false } = {}) {
+  frame(on, camera, { t = 0, wind = null, of = 0, quick = false, all = false } = {}) {
     if (!this.p) return; const t0 = performance.now(), E = this.E, { pts } = this, C = CABIN, S = C.uCabinSunDir.value; on = on && !!camera; if (on && pts && pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rendererStub(), this.ctx.scene, camera, pts.geometry, pts.material, null);
     if (this.ctx.bt) bldFrame(this.ctx); this.feed(quick); E.penBegin(this.p); if (this.paints) { for (const [k, x] of this.late) if (x.image?.width > 0) this.give(k); for (const k of this.wears) this.ctx.pics.again(this.paints.pics[k]); }
     const lit = on && pts && pts.geometry.attributes.on.version !== this.lampVer ? put(E, floatsOf(pts.geometry.attributes.on, 1)) : 0, at = E.aalloc(FRAME * 8) >>> 0, D = new Float64Array(E.memory.buffer, at, FRAME); D.fill(0); D[0] = on ? 1 : 0; D[1] = t;
     if (camera) { const e = camera.position, h = canvasOf()?.height || 0; D[2] = e.x; D[3] = e.y; D[4] = e.z; D[5] = zoomOf(camera); D[6] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; if (camera.isCamera) { D.set(_pv.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix).elements, 17); D[33] = 1; } }
-    if (wind) { D[7] = wind.x; D[8] = wind.y; D[9] = wind.z; } D[10] = S.x; D[11] = S.y; D[12] = S.z; D[13] = C.uCabinSunBake.value; D[14] = C.uCabinNight.value; D[15] = PLANE_FX.navTime.value; D[16] = PLANE_FX.navNight.value; D[34] = of; D[35] = lit; D[41] = STEP.on ? 1 : 0;
+    if (wind) { D[7] = wind.x; D[8] = wind.y; D[9] = wind.z; } D[10] = S.x; D[11] = S.y; D[12] = S.z; D[13] = C.uCabinSunBake.value; D[14] = C.uCabinNight.value; D[15] = PLANE_FX.navTime.value; D[16] = PLANE_FX.navNight.value; D[34] = of; D[35] = lit; D[41] = STEP.on || all ? 1 : 0;
     if (pts) { const U = pts.material.uniforms; D[36] = U.time.value; D[37] = U.night.value; D[38] = U.vpH.value; D[39] = U.pr.value; D[40] = U.fogK.value; if (lit) this.lampVer = pts.geometry.attributes.on.version; }
     E.thingsFrame(this.p, at); this.pen.send(); this.ms += performance.now() - t0; this.frames++;
   }

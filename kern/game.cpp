@@ -434,6 +434,13 @@ EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const voi
 EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float* col, const float* lam) { t->strung(n, pos, col, lam); }
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
+// the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it
+EX(lnNew) Lining* lnNew(const u8* rail) { Lining* L = (Lining*)halloc(sizeof(Lining)); memset((void*)L, 0, sizeof(Lining)); memcpy(L->rail, rail, 8); return L; }
+EX(lnFree) void lnFree(Lining* L) { L->end(); }
+EX(lnPart) void lnPart(Lining* L, int x, int z, int what, int n, const float* pos, const float* nor, const u8* more, int k, const u32* ix) { L->part(x, z, what, n, pos, nor, more, k, ix); }
+EX(lnPiers) void lnPiers(Lining* L, int x, int z, int n, const double* R, const double* ground) { L->piers(x, z, n, R, ground); }
+EX(lnLevel) void lnLevel(Lining* L, int x, int z, int level) { L->level(x, z, level); }
+EX(lnDrop) void lnDrop(Lining* L, int x, int z) { L->drop(x, z); }
 EX(thingsFrame) void thingsFrame(Things* t, const Now* f) { t->frame(*f); }
 
 }
