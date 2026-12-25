@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { PARTS, partInfo } from '../../src/parts.js';
 import { analyze, partMatrix, sizeAxes, sizeSliders, cloneDesign } from '../../src/design.js';
-import { Bench, kindOf, placePart } from '../../src/bench.js';
+import { kindOf, placePart } from '../../src/bench.js';
+import { Bench } from './onBench.js';
 import * as old from './ref/bench.js';
 
 export const nodeSuite = { files: ['kern/bench.h', 'src/bench.js', 'src/design.js', 'src/hangar.js', 'src/controlCheck.js', 'src/boat.js', 'src/*arts.js', 'assets/models/parts.bin.gz', 'tools/models/measure.mjs', 'tools/test/ref/bench.js', 'tools/test/ref/boat.js'], headless: true };

@@ -1,14 +1,14 @@
 // The hangar screen: the parts palette, the inspector (move, line up, turn, size, paint), the buttons round the view, saving,
-// the Vehicles menu and share codes. The vehicle itself is hangar.js.
+// the Vehicles menu and share codes. What's done to the vehicle goes to the game, and is shown once it's done (yard.js).
 import { PARTS, CATEGORIES, PAINTS } from '../parts.js';
-import { encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from '../design.js';
+import { encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeAxes, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from '../design.js';
 import { trackHangar, designSummary } from '../buildStats.js';
 import { vehicleKind, words } from '../vehicleKind.js';
 import { clamp } from '../noise.js';
 import { renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from '../thumbs.js';
 import { $, esc, ui } from './ui.js';
 
-// thumbs(): the part pictures there are so far; state(): 'hangar', 'flight', ...
+// hangar: the page's hold on it (yard.js); thumbs(): the part pictures there are so far; state(): 'hangar', 'flight', ...
 export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs, state, flightModal, settingsModal, helpModal, openTunnel }) {
   let activeCat = 'fuselage';
 
@@ -19,13 +19,15 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     $('#part-list').innerHTML = list.map((p) => `<button class="part-card ${hangar.placing === p.id ? 'on' : ''}" data-id="${p.id}"><img ${thumbs()[p.id] ? `src="${thumbs()[p.id]}"` : ''} alt=""><div><b>${p.name}</b><small>${p.desc}</small><em>${p.mass.toLocaleString()} kg${p.engine ? ` · ${Math.round((p.engine.ab || p.engine.thrust) / 1000)} kN` : ''}</em></div></button>`).join('');
     $('#part-list').querySelectorAll('.part-card').forEach((b) => b.addEventListener('click', () => {
       audio.init();
-      if (hangar.placing === b.dataset.id) hangar.cancelPlacing(); else { hangar.startPlacing(b.dataset.id); if (hangar.design.parts.length > 1 || hangar.placing) ui.hint(isTouch ? 'Tap on your vehicle to attach' : 'Click on your vehicle to attach (Esc to cancel)'); }
-      buildPalette();
+      if (hangar.placing === b.dataset.id) hangar.cancelPlacing(); else { hangar.startPlacing(b.dataset.id); hangar.then(() => { if (hangar.design.parts.length > 1 || hangar.placing) ui.hint(isTouch ? 'Tap on your vehicle to attach' : 'Click on your vehicle to attach (Esc to cancel)'); }); }
+      hangar.then(buildPalette);
     }));
   }
 
   function fmt(n, d = 0) { return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }) : '—'; }
-  let sizeDrag = false; // a slider drag or button hold is in progress: don't rebuild the panel under the finger
+  let sizeDrag = false, letGo = 0; // (sizeDrag: a slider drag or button hold is in progress: don't rebuild the panel under the finger; letGo: nor till what it did is all done)
+  const held = () => { sizeDrag = true; letGo = 0; hangar.hold(true); };
+  const released = () => { sizeDrag = false; hangar.hold(false); const n = (letGo = performance.now() + 1); hangar.then(() => { if (letGo === n) { letGo = 0; renderInspector(); } }); };
   // Size sliders: an absolute slider for coarse changes and +/- buttons (tap = one fine step, hold = repeat).
   function ctlRows(p) {
     const x = (v) => `${v.toFixed(2)}×`;
@@ -43,10 +45,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
       ...(e.type === 'rocket' ? [{ k: 'tburn', name: 'Burn time', v: partBurn(p), lo: BURN_RANGE[0], hi: BURN_RANGE[1], step: 1, fine: 1, fmt: (v) => `${Math.round(v)} s`, stock: e.burn }] : []),
     ];
   }
-  function applyCtl(k, v, undo) {
-    if (k[0] === 't') { const p = hangar.design.parts[hangar.sel], e = PARTS[p.id].engine; hangar.setTune(k.slice(1), v, k === 'tburn' ? e.burn : 1, undo); }
-    else hangar.resizePart(k.slice(1), v, undo);
-  }
+  function applyCtl(id, k, v, first) { if (k[0] === 't') hangar.tune(k === 'tburn', v, first); else hangar.size(sizeAxes(id, k.slice(1)), v, first); }
   // Press-and-hold repeat for a button: tick(first, held, ticks) once on press, then every 60 ms after a short pause.
   // held = seconds since the repeat started and ticks = 60 ms periods since the last call, both from the clock,
   // so a hold moves at the same speed even when a busy tablet fires the timer late.
@@ -78,40 +77,29 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     `<button class="at-${at}" data-nudge="${k},${dir}" aria-label="${name}"><i>${icon}</i><small>${name}</small></button>`).join('')}${centre}</div>`;
   }
   function padReadout() {
-    const [x, y, z, nose, turn, roll] = hangar.reading(), m = (v) => `${v >= 0 ? '+' : ''}${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)}`;
+    const [x, y, z, nose, turn, roll] = hangar.reading, m = (v) => `${v >= 0 ? '+' : ''}${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)}`;
     return { m: `Side ${m(x)} · Up ${m(y)} · Back ${m(z)} m`, r: `Nose ${Math.round(nose)}° · Turn ${Math.round(turn)}° · Roll ${Math.round(roll)}°` };
   }
+  // where the part is by now, while its panel stays
+  function showReadout(sp) { const r = padReadout(), m = sp.querySelector('[data-ro=m]'); if (m) { m.textContent = r.m; sp.querySelector('[data-ro=r]').textContent = r.r; } }
   function wirePads(sp) {
-    let raf = 0, pending = null;
-    const show = () => { const r = padReadout(); sp.querySelector('[data-ro=m]').textContent = r.m; sp.querySelector('[data-ro=r]').textContent = r.r; };
-    const apply = (fn, first) => {
-      if (first) { fn(true); show(); return; }
-      pending = fn;
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; pending(false); show(); }); // at most one rebuild per frame
-    };
     sp.querySelectorAll('[data-nudge]').forEach((b) => {
       const [k, d] = b.dataset.nudge.split(','), dir = +d, axis = +k[1];
-      holdRepeat(b, (first, held, ticks) => {
-        if (first) { sizeDrag = true; hangar.holding = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
-        hangar.nudge(k[0] === 'm', axis, dir, first, held, ticks); apply((un) => hangar.nudged(un), first); // (how far a tick goes: kern/hangar.h)
-      }, () => { if (raf) { cancelAnimationFrame(raf); raf = 0; pending(false); } pending = null; sizeDrag = false; hangar.holding = false; renderInspector(); });
+      holdRepeat(b, (first, since, ticks) => {
+        if (first) { held(); audio.play(k[0] === 'm' ? 'move' : 'rotate'); } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
+        hangar.nudge(k[0] === 'm', axis, dir, first, since, ticks); // (how far a tick goes: kern/hangar.h)
+      }, released);
     });
     sp.querySelector('[data-reset]').addEventListener('click', () => { audio.play('rotate'); hangar.resetRotation(); });
   }
   function wireCtls(sp, sel) {
     const rows = Object.fromEntries(ctlRows(sel).flatMap(([, r]) => r).map((c) => [c.k, c]));
-    let raf = 0, pending = null;
     const show = (k, v) => { sp.querySelector(`[data-cv="${k}"]`).textContent = rows[k].fmt(v); };
-    const begin = () => { hangar.holding = true; };
-    const step = (k, v, first) => {
-      if (first) { applyCtl(k, v, true); return; }
-      pending = [k, v];
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyCtl(...pending, false); }); // at most one rebuild per frame
-    };
-    const end = (k, v) => { cancelAnimationFrame(raf); raf = 0; if (sizeDrag) { applyCtl(k, v, false); sizeDrag = false; renderInspector(); } hangar.holding = false; };
+    const step = (k, v, first) => applyCtl(sel.id, k, v, first); // (at most one a frame goes: yard.js slide)
+    const end = (k, v) => { if (!sizeDrag) return; step(k, v, false); released(); };
     sp.querySelectorAll('[data-ctl]').forEach((r) => {
       const k = r.dataset.ctl;
-      r.addEventListener('input', () => { audio.tick('slide', (r.value - r.min) / (r.max - r.min)); const first = !sizeDrag; if (first) begin(); sizeDrag = true; show(k, +r.value); step(k, +r.value, first); });
+      r.addEventListener('input', () => { audio.tick('slide', (r.value - r.min) / (r.max - r.min)); const first = !sizeDrag; if (first) held(); show(k, +r.value); step(k, +r.value, first); });
       r.addEventListener('change', () => end(k, +r.value));
     });
     sp.querySelectorAll('[data-fine]').forEach((b) => {
@@ -124,7 +112,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
       const stop = () => { if (!timer) return; clearTimeout(timer); clearInterval(timer); timer = 0; end(k, v); };
       b.addEventListener('pointerdown', (ev) => {
         ev.preventDefault(); b.setPointerCapture?.(ev.pointerId);
-        v = +slider.value; begin(); sizeDrag = true; tick(true);
+        v = +slider.value; held(); tick(true);
         timer = setTimeout(() => { timer = setInterval(() => tick(false), 60); }, 400); // hold to repeat
       });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
@@ -135,12 +123,12 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     $('#plane-name').value = d.name || '';
     const sel = hangar.sel >= 0 ? d.parts[hangar.sel] : null;
     const sp = $('#sel-panel');
-    if (sel && sizeDrag) { /* keep the slider being dragged alive: don't rebuild the panel mid-drag */ }
+    if (sel && (sizeDrag || letGo)) showReadout(sp); // (keep the slider being dragged alive: don't rebuild the panel mid-drag)
     else if (sel) {
       const def = PARTS[sel.id];
       sp.hidden = false;
-      const { sym, copies } = hangar.symSet(hangar.sel), mirrored = sym === 2;
-      sp.innerHTML = `<h3>${def.name}${copies.length ? ` <span class="pill">×${copies.length + 1} ${mirrored ? 'mirrored' : 'round'}</span>` : ''}</h3>
+      const { sym, copies } = hangar.set, mirrored = sym === 2;
+      sp.innerHTML = `<h3>${def.name}${copies ? ` <span class="pill">×${copies + 1} ${mirrored ? 'mirrored' : 'round'}</span>` : ''}</h3>
       <p class="desc">${def.desc}</p>
       <label class="lbl grp">Move</label>
       ${padHTML('move', PAD_MOVE, '<span class="pad-plane" aria-hidden="true">✈</span>')}
@@ -163,9 +151,9 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
       <div class="swatches">${PAINTS.map((c) => `<button style="background:#${c.toString(16).padStart(6, '0')}" data-c="${c}" class="${c === sel.color ? 'on' : ''}"></button>`).join('')}</div>
       <button class="danger wide" data-del>🗑 Remove part${hangar.sel === 0 ? ' (and everything)' : ''}</button>`;
       sp.querySelector('[data-flip]').addEventListener('click', () => { hangar.flip(); audio.play('flip'); });
-      sp.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => hangar.paint(+b.dataset.c)));
+      sp.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { hangar.paint(+b.dataset.c); audio.play('paint'); }));
       sp.querySelector('[data-del]').addEventListener('click', () => hangar.deleteSel());
-      sp.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => { const [ax, to] = b.dataset.align.split(','); if (hangar.alignSel(+ax, to)) audio.play('move'); else ui.hint('Already lined up'); }));
+      sp.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => { const [ax, to] = b.dataset.align.split(','); hangar.align(+ax, to !== 'parent'); }));
       wireCtls(sp, sel); wirePads(sp);
     } else sp.hidden = true;
     const marginPct = clamp(s.margin, -0.5, 1);
@@ -185,37 +173,37 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     ${s.heli || (s.car && s.wingArea < 0.5) ? '' : `<label class="lbl">Balance <small>(<span style="color:#ffd400">●</span> mass &nbsp;<span style="color:#3ab0ff">●</span> lift)</small></label>
       <div class="balance"><div class="zone"></div><div class="needle" style="left:${balPos}%"></div><span class="l">tail-heavy</span><span class="r">nose-heavy</span></div>`}
     <ul class="warnings">${s.warnings.map(([k, t]) => `<li class="${k}">${t}</li>`).join('')}</ul>`;
-    if (!hangar.symAllowed(hangar.symMode)) hangar.symMode = 2; // 3 / 4 round the body are for rockets only
     for (const b of document.querySelectorAll('#sym-seg [data-sym]')) { b.hidden = !hangar.symAllowed(+b.dataset.sym); const on = +b.dataset.sym === hangar.symMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
     $('#btn-bal').classList.toggle('on', hangar.showBalance); $('#btn-bal').setAttribute('aria-pressed', hangar.showBalance); $('#btn-bal .bal-txt').textContent = hangar.showBalance ? 'Dots on' : 'Dots off';
     $('#btn-fly').disabled = !d.parts.length; $('#btn-tunnel').disabled = !d.parts.length;
     $('#btn-fly').textContent = `${words(vehicleKind(s)).go} ▶`; // FLY, DRIVE (cars and bikes) or SAIL (boats)
     $('#placing-bar').hidden = !hangar.placing;
     if (hangar.placing) $('#placing-bar span').textContent = `Placing: ${PARTS[hangar.placing].name}`;
-    LS.set('current', hangar.design);
+    if (hangar.known) LS.set('current', hangar.design); // (never the empty one there is till the game's has come)
   }
   hangar.onChange = () => { renderInspector(); };
+  hangar.onDid = (what) => { if (what === 'placed') audio.play('place'); else if (what === 'chose') audio.play('select'); else if (what === 'cut') audio.play('remove'); else if (what === 'lined') audio.play('move'); else if (what === 'level') ui.hint('Already lined up'); else if (what === 'missed') ui.hint('Tap on your vehicle to attach the part'); };
 
-  $('#plane-name').addEventListener('input', (e) => { hangar.design.name = e.target.value; LS.set('current', hangar.design); });
+  $('#plane-name').addEventListener('input', (e) => { hangar.rename(e.target.value); LS.set('current', hangar.design); });
   const undo = () => { if (hangar.canUndo) audio.play('undo'); hangar.undo(); }, redo = () => { if (hangar.canRedo) audio.play('redo'); hangar.redo(); };
   $('#btn-undo').addEventListener('click', undo);
   $('#btn-redo').addEventListener('click', redo);
-  for (const b of document.querySelectorAll('#sym-seg [data-sym]')) b.addEventListener('click', () => { audio.play('select'); hangar.applySymmetry(+b.dataset.sym); renderInspector(); });
+  for (const b of document.querySelectorAll('#sym-seg [data-sym]')) b.addEventListener('click', () => { audio.play('select'); hangar.applySymmetry(+b.dataset.sym); });
   hangar.showBalance = LS.get('showBalance', true); // the balance dots: on unless the player switched them off (remembered)
-  $('#btn-bal').addEventListener('click', () => { hangar.showBalance = !hangar.showBalance; LS.set('showBalance', hangar.showBalance); audio.play('click'); hangar.rebuild(); ui.hint(hangar.showBalance ? 'Balance dots on: yellow = weight, blue = lift' : 'Balance dots off'); });
+  $('#btn-bal').addEventListener('click', () => { hangar.dots(!hangar.showBalance); LS.set('showBalance', hangar.showBalance); audio.play('click'); ui.hint(hangar.showBalance ? 'Balance dots on: yellow = weight, blue = lift' : 'Balance dots off'); });
   $('#btn-frame').addEventListener('click', () => hangar.frame());
-  $('#placing-bar button').addEventListener('click', () => { hangar.cancelPlacing(); buildPalette(); });
-  $('#btn-save').addEventListener('click', () => { audio.init(); saveCurrent(); });
-  $('#btn-planes').addEventListener('click', () => { audio.init(); planesModal(); });
+  $('#placing-bar button').addEventListener('click', () => { hangar.cancelPlacing(); hangar.then(buildPalette); });
+  $('#btn-save').addEventListener('click', () => { audio.init(); hangar.then(saveCurrent); }); // (then: what was done just before is in it)
+  $('#btn-planes').addEventListener('click', () => { audio.init(); hangar.then(planesModal); });
   $('#btn-settings').addEventListener('click', () => settingsModal());
   $('#btn-help').addEventListener('click', () => helpModal());
-  $('#btn-fly').addEventListener('click', () => { audio.init(); flightModal(); });
-  $('#btn-tunnel').addEventListener('click', () => openTunnel());
+  $('#btn-fly').addEventListener('click', () => { audio.init(); hangar.then(flightModal); });
+  $('#btn-tunnel').addEventListener('click', () => hangar.then(openTunnel));
   $('#btn-toggle-left').addEventListener('click', () => document.body.classList.toggle('hide-left'));
   $('#btn-toggle-right').addEventListener('click', () => document.body.classList.toggle('hide-right'));
   window.addEventListener('keydown', (e) => {
     if (state() !== 'hangar' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-    if (e.key === 'Escape') { hangar.cancelPlacing(); hangar.sel = -1; hangar.updateSelection(); buildPalette(); renderInspector(); }
+    if (e.key === 'Escape') { hangar.cancelPlacing(); hangar.choose(-1); hangar.then(buildPalette); }
     if ((e.key === 'Delete' || e.key === 'Backspace') && hangar.sel >= 0) hangar.deleteSel();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.shiftKey ? redo() : undo(); e.preventDefault(); }
   });
@@ -228,7 +216,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
   function saveCurrent() {
     if (!hangar.design.parts.length) { ui.hint('Build something first!'); return; }
     const mine = LS.get('designs', []), name = (hangar.design.name || '').trim() || 'My Vehicle';
-    hangar.design.name = name; $('#plane-name').value = name;
+    hangar.rename(name); $('#plane-name').value = name;
     const i = mine.findIndex((d) => d.name === name), c = cloneDesign(hangar.design);
     if (i >= 0) mine[i] = c; else mine.push(c);
     LS.set('designs', mine); audio.play('save');
@@ -259,7 +247,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { el.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); el.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab)); }));
     el.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => { const [k, i] = b.dataset.load.split(':'); hangar.load(k === 'preset' ? presets[+i] : mine[+i]); buildStats.setBase(k === 'preset' ? presets[+i].name : 'saved'); audio.play('load'); m.close(); analytics.capture('plane_loaded', { source: k, plane: k === 'preset' ? presets[+i].name : 'custom' }); }));
     el.querySelectorAll('[data-delp]').forEach((b) => b.addEventListener('click', () => { mine.splice(+b.dataset.delp, 1); LS.set('designs', mine); storeThumb(null, null, mine.map(designKey)); m.close(); planesModal(); }));
-    el.querySelector('[data-new]').addEventListener('click', () => { hangar.load({ name: 'My Vehicle', parts: [] }); analytics.capture('plane_loaded', { source: 'blank' }); activeCat = 'fuselage'; buildPalette(); m.close(); ui.hint('Pick a body to start'); });
+    el.querySelector('[data-new]').addEventListener('click', () => { hangar.load({ name: 'My Vehicle', parts: [] }); analytics.capture('plane_loaded', { source: 'blank' }); activeCat = 'fuselage'; hangar.then(buildPalette); m.close(); ui.hint('Pick a body to start'); });
     el.querySelector('[data-save]').addEventListener('click', () => { saveCurrent(); m.close(); });
     el.querySelector('#copy-code').addEventListener('click', () => { const t = el.querySelector('#share-code'); t.select(); navigator.clipboard?.writeText(t.value).then(() => ui.hint('Copied!'), () => document.execCommand('copy')); });
     let previewT; // a look at a pasted vehicle before loading it

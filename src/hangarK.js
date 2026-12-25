@@ -1,44 +1,47 @@
-// The hangar's own work, the page's side of kern/hangar.h: the camera, the pointer, what's being put on, the marks, when to build and when to draw.
-// What the player does goes in; what there is to show is read out of it (at, one, v3...), and what the page must do comes back as bits (DRAW...).
+// The hangar's session (kern/yard.h, border/hangar.h) for what of the game is still JavaScript: the vehicle built and drawn (hangar.js). What there is to show is read out of it (one, all, to), its frame is
+// stepped, what became of the vehicle is told it. The same session the page works through the link (yard.js); do(): the tools' way to do as the page does (window.__sky.hangar).
+import { mod, partsOut, lookOut } from './bench.js';
 import { put } from './worksK.js';
 
-export const DOWN = 0, MOVE = 1, UP = 2, LOST = 3; // (what a pointer did)
-export const DRAW = 1, RAY = 2, CATCH = 4, PLACE = 8, MISS = 16, CHOSE = 32, WHOLE = 64, FOOT = 128; // (what comes back)
-export const QUICK = 1, LIT = 2, REFIT = 4; // (how to build)
+export const BUILD = 0, MOVE = 1, RAY = 2, BOX = 3, BOUNDS = 4; // (kern/yard.h Ask)
+export const DRAW = 1, WHOLE = 64, FOOT = 128, QUICK = 1, LIT = 2, REFIT = 4; // (kern/hangar.h: what comes of a frame, of its being built; how to build)
 const IN = ['on', 'holding', 'dots', 'flies', 'posed'], OUT = { at: 3, q: 4, near: 1, aspect: 1, mid: 3, minD: 1, maxD: 1, core: 3, R: 1, y: 1, up: 1, ray: 3, along: 3, chosen: 1, ghost: 1, gAt: 3, gQ: 4, flip: 1, clear: 1, box: 1, bMid: 3, bSize: 3,
-  dots: 1, com: 3, col: 3, push: 4, lifts: 1, pushes: 1, length: 1, foot: 6, stands: 1, pitch: 1, yaw: 1, roll: 1, flaps: 1, turns: 1 }; // (kern/hangar.h In, Out)
-const FROM = {}; let nOut = 0; for (const k in OUT) { FROM[k] = nOut; nOut += OUT[k]; } const TO = Object.fromEntries(IN.map((k, i) => [k, i])), NONE = [1, 1, 1, 0, 0, 0], box6 = (b) => (b ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] : NONE);
+  dots: 1, com: 3, col: 3, push: 4, lifts: 1, pushes: 1, length: 1, foot: 6, stands: 1, pitch: 1, yaw: 1, roll: 1, flaps: 1, turns: 1, placing: 1 }; // (kern/hangar.h In, Out)
+const FROM = {}; let nOut = 0; for (const k in OUT) { FROM[k] = nOut; nOut += OUT[k]; } const TO = Object.fromEntries(IN.map((k, i) => [k, i])), NONE = [1, 1, 1, 0, 0, 0], enc = new TextEncoder(), dec = new TextDecoder();
+export const box6 = (b) => (b ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] : NONE);
 
 export class HangarK {
-  constructor(bench) { this.bench = bench; const E = this.E; this.mem = E.memory; this.p = E.hgNew() >>> 0; if (E.hgSizes(0) !== IN.length || E.hgSizes(1) !== nOut) throw new Error('kern/hangar.h and hangarK.js differ'); this.i = E.hgAt(this.p, 0) >>> 0; this.o = E.hgAt(this.p, 1) >>> 0; }
-  get E() { return this.bench.mod(); }
+  // way: the link's (link.js), once it's open
+  constructor(way) {
+    const E = (this.E = way.E); mod(); /* (what each part is, first) */ this.line = way.p; this.mem = E.memory; this.p = E.hgOf(this.line) >>> 0; if (E.hgSizes(0) !== IN.length || E.hgSizes(1) !== nOut) throw new Error('kern/hangar.h and hangarK.js differ');
+    this.i = E.hgAt(this.p, 0) >>> 0; this.o = E.hgAt(this.p, 1) >>> 0; this.does = new Map(this.text(E.hgNames() >>> 0).trim().split('|')[4].trim().split(' ').map((k, i) => [k, i + 1]));
+  }
   look() { /* (reading is no call into the module) */ const b = this.mem.buffer; if (b !== this.b) { this.b = b; this.I = new Float64Array(b, this.i, IN.length); this.O = new Float64Array(b, this.o, nOut); } return this; }
+  text(p) { const b = new Uint8Array(this.mem.buffer); let q = p; while (b[q]) q++; return dec.decode(b.slice(p, q)); }
   tell(k, v) { this.look().I[TO[k]] = +v; }
+  told(k) { return this.look().I[TO[k]]; }
   one(k) { return this.look().O[FROM[k]]; }
   all(k) { const a = FROM[k]; return this.look().O.subarray(a, a + OUT[k]); } // (not to be held on to)
   to(k, v) { return v.fromArray(this.look().O, FROM[k]); } // (into a Vector3 or a Quaternion)
+  // numbers handed over where C++ asked for them
+  give(at, A) { new Float64Array(this.mem.buffer, at, A.length).set(A); return 1; }
 
+  // the session: { parts: how many, sel, sym, back, fwd, ver, loads, names, placing }; its design (a new object); what it amounts to
+  state() { const [at, parts, sel, sym, back, fwd, ver, loads, names, placing, words, name] = new Int32Array(this.mem.buffer, this.E.hgState(this.p) >>> 0, 12); return { at, parts, sel, sym, back, fwd, ver, loads, names, placing, words, name }; }
+  design(S = this.state()) { const d = S.words ? JSON.parse(this.text(S.words >>> 0) || '{}') : { name: 'My Vehicle', parts: [] }; if (S.names) d.name = this.text(S.name >>> 0); d.parts = partsOut(this.E, S.at, S.parts); return d; }
+  stats() { const E = mod(); return lookOut(E, E.benchNow()); }
+  // what the page does, by its name (border/hangar.h)
+  do(what, nums = [], text = '') {
+    const E = this.E, n = this.does.get(what), t = enc.encode(text), p = E.halloc(nums.length * 8 + t.length + 8) >>> 0; if (!n) throw new Error(`the hangar has no ${what}`);
+    new Float64Array(this.mem.buffer, p, nums.length).set(nums); const q = p + nums.length * 8; new Uint8Array(this.mem.buffer, q, t.length).set(t); try { E.hgDo(this.line, n, p, nums.length, q, t.length); } finally { E.hfree(p); }
+  }
   open(on) { this.E.hgOpen(this.p, on ? 1 : 0); }
   aspect(a) { this.E.hgAspect(this.p, a); }
-  // what a pointer did at x, y of a canvas w x h; button: -1 a finger; other: a key held that swaps left and right
-  point(what, id, x, y, w, h, button, other, now) { return this.E.hgPoint(this.p, what, id, x, y, w, h, button, other ? 1 : 0, now); }
-  // what the ray asked about met: { point, normal, part }, or null
-  met(h) { return h ? this.E.hgMet(this.p, 1, h.part, h.point.x, h.point.y, h.point.z, h.normal.x, h.normal.y, h.normal.z) : this.E.hgMet(this.p, 0, -1, 0, 0, 0, 0, 0, 0); }
-  wheel(d) { return this.E.hgWheel(this.p, d) !== 0; }
-  key(bit, down) { this.E.hgKey(this.p, bit, down ? 1 : 0); }
-  loose() { this.E.hgLoose(this.p); }
-  play() { this.E.hgPlay(this.p); }
-  put(id) { this.E.hgPut(this.p, id); }
-  nudge(move, axis, dir, first, held, ticks) { this.E.hgNudge(this.p, move ? 1 : 0, axis, dir, first ? 1 : 0, held, ticks); }
-  // the chosen part's place and turn (degrees), as shown
-  read() { const E = this.E; return [...new Float64Array(E.memory.buffer, E.hgRead(this.p) >>> 0, 6)]; }
-  build(full, drag, tap, now) { return this.E.hgBuild(this.p, full ? 1 : 0, drag ? 1 : 0, tap ? 1 : 0, now); }
-  later(at) { this.E.hgLater(this.p, at); }
+  hour() { return this.E.hgWhen(this.p); }
+  // it was built, and stands so: its own box, the box of it all, its stand's, how high that has it, whether it's nose up
   built(own, all, stand, y, up) { const E = this.E; return E.hgBuilt(this.p, put(E, Float64Array.from([...box6(own), ...box6(all), ...box6(stand)])), y ?? NaN, up ? 1 : 0); }
+  later(at) { this.E.hgLater(this.p, at); }
   last(now) { this.E.hgLast(this.p, now); }
-  shifted(now) { this.E.hgShifted(this.p, now); }
-  box(b) { const E = this.E; E.hgBox(this.p, put(E, Float64Array.from(box6(b)))); }
-  show(b) { const E = this.E; E.hgShow(this.p, put(E, Float64Array.from(box6(b)))); }
   from(at, mid) { const E = this.E; E.hgFrom(this.p, put(E, Float64Array.from([...at, ...mid]))); }
-  step(dt, now) { return this.E.hgStep(this.p, dt, now); }
+  step(dt) { return this.E.hgStep(this.line, dt); }
 }
