@@ -337,6 +337,9 @@ its wiring in each job (`jobs/wiring.js`). The old `padcheck.py` is gone.
 
 ## Start choice test
 
+`startsk`, `seatsk`, `designk`, `actsk` (Node tier) compare the compiled start rules (`kern/starts.h`), seats and eyes (`kern/seats.h`), stock
+designs and share codes (`kern/stock.h`, `kern/share.h`) and gear / flaps / damage (`kern/acts.h`) with the JavaScript they replaced, every number.
+
 `startchoice` (Node tier) runs the start rule `buildFlight` uses (`src/startChoice.js` `chooseStart`) for every stock
 vehicle (its `analyze()` and its built Aircraft's gear and engines), every start choice the flight setup offers (start,
 mode, a car's land start, a boat's boat start) and every combination of what a place has (a rooftop helipad, a marina,

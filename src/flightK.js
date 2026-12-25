@@ -128,6 +128,9 @@ export const real = (ac, R) => { run(ac, null, false, (K, p, c) => K.E.real(p, c
 export const spawn = (ac, env, x, z, heading, pitch, air, y, speed) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; run(ac, env, false, (K, p, c) => K.E.spawn(p, c, x, z, heading, pitch, air ? 1 : 0, y, speed)); };
 export const rest = (ac, env) => { run(ac, env, false, (K, p, c) => K.E.rest(p, c)); };
 export const mend = (ac) => run(ac, null, false, (K, p, c) => K.E.mend(p, c))[1];
+// a key or a button's (kern/acts.h): the gear asked up or down -> 0 none that folds, 1 not on the ground, 2 down, 3 up; the next flap setting; anything to fix
+export const gear = (ac) => run(ac, null, false, (K, p, c) => K.E.acGear(p, c))[1], flaps = (ac) => run(ac, null, false, (K, p, c) => K.E.acFlaps(p, c))[1];
+export const damaged = (ac) => seen(ac, noWorld(), (p, c) => noWorld().E.acDamaged(p, c) !== 0);
 export const mimic = (ac, dt, env, rocket) => { run(ac, null, false, (K, p, c) => K.E.mimic(p, c, dt, rocket ? 1 : 0, env.groundHeightAtSpawn || 0)); };
 // the box of each part, its hull's and (tyres) its wheels': low and high corners, six numbers a part; none: infinite, inside out
 export const boxes = (ac, tyres) => { let o; run(ac, null, false, (K, p, c) => { const at = K.E.partBoxes(p, c, tyres ? 1 : 0) >>> 0; o = doubles(K, at, ac.counts[0] * 6).slice(); }); return o; };

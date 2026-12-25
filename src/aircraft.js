@@ -90,8 +90,8 @@ export class Aircraft {
   emit(type, data) { this.events.push({ type, ...data }); }
 
   setControls(c) { Object.assign(this.ctl, c); }
-  toggleGear() { if (!this.hasRetract) return; if (this.onGround && this.gearDown) { this.emit('msg', { text: 'Can’t raise gear on the ground!' }); return; } this.gearDown = !this.gearDown; this.emit('gear', { down: this.gearDown }); }
-  cycleFlaps() { this.flaps = (this.flaps + 1) % 4; this.emit('msg', { text: ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][this.flaps] }); }
+  toggleGear() { const r = FK.gear(this); if (r === 1) this.emit('msg', { text: 'Can’t raise gear on the ground!' }); else if (r) this.emit('gear', { down: r === 2 }); }
+  cycleFlaps() { this.emit('msg', { text: ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][FK.flaps(this)] }); }
 
   step(dtFrame, env) {
     if (this.dead) return;
@@ -150,11 +150,10 @@ export class Aircraft {
   repair() {
     if (this.dead) return 0;
     for (const p of this.parts) { if (!p.alive) { p.debris?.parts.delete(p.i); p.debris = null; } this.built?.mend(p.i); }
-    this.dented = false; this.root.updateMatrixWorld(true); const back = FK.mend(this);
-    return back;
+    this.dented = false; this.root.updateMatrixWorld(true); return FK.mend(this);
   }
   // anything to fix: a part off, damaged or dented
-  get damaged() { return !this.dead && (this.parts.some((p) => !p.alive || p.dmg > 0 || p.scorched) || !!this.dented); }
+  get damaged() { return FK.damaged(this) || (!this.dead && !!this.dented); }
 
   // a knock on part p at a point of it, that way (both in the vehicle's own space); never on its people or what they hold
   deform(p, at, way, amount) { if (amount < 0.01) return; this.built?.dent(p.i, at, way, amount); this.dented = true; }
