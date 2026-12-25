@@ -42,8 +42,8 @@ export const PAINT = {
   awning: L([0x6a1e1c, 0x1e4a2e, 0x1a2a4e, 0x1c1c1e, 0x5a1a24, 0x7a5a2a, 0x2a4a5a, 0xb03a2a]), // canvas: maroon (Viand's), green, navy, black, wine, tan, teal, red
   pier: L([0x5a3a34, 0x3a3634, 0x4a4844, 0x2a2a2c, 0x6a5a4c]), // red granite, painted cast iron (charcoal, black), grey granite
   canopy: L([0x2a2c30, 0x4a4c50, 0x8a8c90]),
-  stoop: L([0x5a3a2c, 0x4e3226, 0x664434, 0x6e5040]), // brownstone (the stoop photo's chocolate sandstone)
-  door: L([0x3a2418, 0x2a1a12, 0x1c2a22, 0x4a2a1c, 0x202020]), // parlour doors: oak, walnut, dark green, mahogany, black
+  stoop: [0x5e3426, 0x6c3e2c, 0x523024, 0x74462f], // brownstone, as the walls' (cityBuild.js PAL.brown: linear, they read as chocolate sandstone on the pale ashlar cell; a photo's colour taken as linear came out near black)
+  door: L([0x6a4430, 0x54382a, 0x2e4a3a, 0x7a4630, 0x3a3a3c]), // (lighter than the photos: the cell darkens them) parlour doors: oak, walnut, dark green, mahogany, black
   escape: L([0x1a1a1a, 0x202020, 0x1c1c1e, 0x2a3a2c, 0x4a2a20]), // fire escapes: black (most), dark green, rust
 };
 
