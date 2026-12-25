@@ -1,0 +1,22 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>frame</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:18px system-ui;color:#fff;user-select:none;touch-action:none}
+#b{position:absolute;left:20px;top:20px;padding:20px 30px;background:#0a5;border-radius:12px}#o{position:absolute;right:20px;top:20px;background:#0008;padding:10px;font-variant-numeric:tabular-nums}
+#m{position:absolute;inset:0;background:#000a;display:grid;place-items:center}#m[hidden]{display:none}</style>
+<div id="b" data-touch>Menu</div><div id="o">-</div><div id="m" data-touch hidden><div>the menu: touch to close</div></div>
+<script type="module">
+import { open, swap, mine, watch, tell, heard } from './app.js';
+const $ = (id) => document.getElementById(id), n = { downs: 0, most: 0, ups: 0, stray: 0, frames: 0, back: 0 };
+const how = await open(); watch();
+addEventListener('touchstart', (e) => { n.downs++; n.most = Math.max(n.most, e.touches.length); if (!e.target.closest('[data-touch]')) n.stray++; });
+addEventListener('touchend', () => n.ups++); $('b').addEventListener('click', () => { $('m').hidden = false; }); $('m').addEventListener('click', () => { $('m').hidden = true; });
+let blue = 0.5, seen = null; const frame = () => { n.frames++; mine[0] = blue; mine[1] = n.frames; mine[2] = Math.PI; seen = swap(); $('o').textContent = `${how} ${seen[0].toFixed(2)} s  ${seen[1].toFixed(3)} ${seen[2].toFixed(3)}`; requestAnimationFrame(frame); }; frame();
+// what a crossing costs, each way there is (test.py prints it)
+async function cost() {
+  const N = 300, r = {}, one = async (name, f) => { const t = []; for (let i = 0; i < N; i++) { const a = performance.now(); await f(i); t.push(performance.now() - a); } t.sort((a, b) => a - b); r[name] = [t[N >> 1], t[Math.floor(N * 0.95)]].map((x) => +x.toFixed(3)); };
+  await one('call, nothing', () => copied.nothing()); await one('call, 64 numbers each way', () => { swap(); });
+  const buf = new Float64Array(64).buffer; let got; const f = (m) => { if (m instanceof ArrayBuffer) got(); }; heard.add(f); if (window.ArrayBuffer) await Promise.race([one('message, 512 bytes there and back', () => new Promise((d) => { got = d; app.postMessage(buf); })), new Promise((d) => setTimeout(d, 8000))]); heard.delete(f);
+  tell({ cost: r, how, isolated: crossOriginIsolated, agent: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] });
+}
+heard.add((m) => { if (m.back) n.back++; if (m.do === 'page') tell({ page: { ...n, how, menu: !$('m').hidden, seen: Array.from(seen.slice(0, 3)), w: innerWidth, h: innerHeight } }); if (m.do === 'cost') cost(); if (m.do === 'blue') blue = 1; });
+tell({ open: how });
+</script>
