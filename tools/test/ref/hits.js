@@ -75,7 +75,7 @@ export class OldHits {
       if (!e.parts) { out.push({ x: b.x, z: b.z, ux: b.ux, uz: b.uz, hl: b.hl, hw: b.hw, y0: e[1], y1: e[1] + e[3], e }); return; }
       for (const q of e.parts) if ((q.x - x) ** 2 + (q.z - z) ** 2 <= (r + Math.hypot(q.hl, q.hw)) ** 2) out.push({ x: q.x, z: q.z, ux: q.ux, uz: q.uz, hl: q.hl, hw: q.hw, y0: e[1], y1: e[1] + e[3], e });
     };
-    this.grid?.need?.(x, z, r); for (const e of this.near(x, z, r)) add(e); for (const e of T?.landmarks?.boxes || []) add(e); this.w.layout?.wallBoxes?.(x, z, r, out); return out;
+    this.grid?.need?.(x, z, r); for (const e of this.near(x, z, r)) add(e); for (const e of T?.landmarks?.boxes || []) add(e); if (this.w.layout) laidWalls(this.w.layout, x, z, r, out); return out;
   }
   // whose the wall of a 'wall' event is (Upright.id)
   whose(id) { return id < MARK ? this.grid.entry(id) : id < TUBE ? this.w.towns.landmarks.boxes[id - MARK] : {}; }
@@ -90,4 +90,18 @@ export class OldHits {
 export async function standing(L = []) {
   const { noWorld } = await import('../../../src/worldK.js'), { E } = noWorld(), of = new Map(), id = (e) => { let k = of.get(e); if (k === undefined) of.set(e, (k = of.size)); return k; }, d = new Float64Array(L.length * 10 + 1);
   L.forEach((b, k) => d.set([b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1 - b.y0, id(b.e), b.e?.parts ? 1 : 0], k * 10)); const p = E.halloc(d.byteLength) >>> 0; new Float64Array(E.memory.buffer, p, d.length).set(d); E.hiMarks(p, L.length); E.hfree(p);
+}
+
+// the baked layout's retaining walls, as src/layout/runtime.js had them (cellsOf, wallBoxes): the chunks that are in, none brought in by asking
+const CELLS = new WeakMap(), REACH = 30, SEG_N = 13;
+function cellsOf(S) {
+  let cells = CELLS.get(S); if (cells) return cells; CELLS.set(S, (cells = new Map())); const e = { layoutWall: true };
+  for (let o = 0; o < S.length; o += SEG_N) { const ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], o0 = S[o + 10], o1 = S[o + 11], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue;
+    const mx = (ax + bx) / 2 + nx * (o0 + o1) / 2, mz = (az + bz) / 2 + nz * (o0 + o1) / 2, b = { x: mx, z: mz, ux: (bx - ax) / l, uz: (bz - az) / l, hl: l / 2 + 0.05, hw: (o1 - o0) / 2, y0: Math.min(S[o + 7], S[o + 9]), y1: Math.max(S[o + 6], S[o + 8]), e }, k = Math.floor(mx / 50) + ',' + Math.floor(mz / 50); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
+  return cells;
+}
+export function laidWalls(L, x, z, r, out) {
+  const R = r + REACH, S = L.size, near = [...L.chunks.values()].filter((c) => c.wallSeg && c.L.x0 < x + R + 50 && c.L.x0 + S > x - R - 50 && c.L.z0 < z + R + 50 && c.L.z0 + S > z - R - 50);
+  for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) for (const c of near) for (const b of cellsOf(c.wallSeg).get(i + ',' + j) || []) if ((b.x - x) ** 2 + (b.z - z) ** 2 <= (r + b.hl + b.hw) ** 2) out.push(b);
+  return out;
 }

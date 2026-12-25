@@ -10,7 +10,7 @@
 // the session's lists, or free anything of theirs: each module's heap keeps its own list of free blocks (kern/mem.h). Every one is taken away or given
 // again by the page when it is freed or made anew (HitsK.look, before each call that could ask).
 // The page is asked for what only it can work out, each once: an irregular building's own boxes (the street lines it is fitted to come with the layout), what a
-// building is made of when it is first damaged, a village's chunk that nobody has come near yet. And, for now, for the layout's retaining walls, each time.
+// building is made of when it is first damaged, a village's chunk that nobody has come near yet.
 #pragma once
 #include "solids.h"
 namespace grove { struct Grove; }
@@ -23,8 +23,8 @@ struct Fell { i32 i, j, k; }; // (a tree: its cell, its number there)
 struct Nest { double x, z, ux, uz, r2, y0, y1; i32 first, n; }; struct Nook { double u0, u1, w0, w1, y0, y1; }; // (a small place with solid things on it, a helipad or the marina: looked at within r2 (squared), y0..y1; its boxes in its own frame)
 enum { H_NONE, H_TREE, H_WALL, H_BUILDING }; // (H_BUILDING: one that can be knocked about; H_WALL: anything else solid)
 struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark or a bridge's deck; -1: none)
-enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_PAGE = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, the page's own)
-enum { A_NEED, A_PARTS, A_LOOK, A_LAYOUT }; // what the page is asked: a village's chunks within y of x, z; building a's own boxes; what building a is made of, x its number in the wreck (into d: wall, roof, cell, glass, kind); the layout's walls within y of x, z (put in hiRoom; how many)
+enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_LAID = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, a retaining wall's: its chunk's)
+enum { A_NEED, A_PARTS, A_LOOK }; // what the page is asked: a village's chunks within y of x, z; building a's own boxes; what building a is made of, x its number in the wreck (into d: wall, roof, cell, glass, kind)
 #ifdef __wasm__
 IMPORT(hits) double p_hits(int what, double a, double x, double y, double z, double* d);
 #else
@@ -38,9 +38,9 @@ static int villageLacks(const vil::Village* v, double x0, double z0, double x1, 
 static bool wreckOpen(const Wreck* w, int dk, V3 p); static bool wreckTop(const Wreck* w, V3 p); static bool padHit(const Launch* p, V3 at);
 
 struct Hits {
-  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 lay, built; // (places: town is a village's, built as something comes near; built: all of it is; lay: there is a baked layout)
-  Solids marks, decks, tubes; Row<double> deck; Row<Upright> tube; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; decks, tubes: by 30 m and 50 m square, which of deck (7 numbers: two ends and half its width) and tube)
-  Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<double> room; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
+  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
+  Solids marks, decks, tubes, laid; Row<double> deck; Row<Upright> tube; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; decks, tubes: by 30 m and 50 m square, which of deck (7 numbers: two ends and half its width) and tube; laid: the baked layout's retaining walls, dk: whose chunk's)
+  Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
   struct Met { i32 who, id; double t; } met[64]; i32 nMet, who; // (when a car last ran into a wall)
 
   // ---- buildings
@@ -93,8 +93,7 @@ struct Hits {
       ks.n = 0; marks.around(x, z, r, [&](int k, Stand& t) { if (!(t.h > 0.3) || far(x, z, t.x, t.z, r + t.r)) return; int e = ks.n; ks.push(k); for (; e && ks.p[e - 1] > k; e--) ks.p[e] = ks.p[e - 1]; ks.p[e] = k; });
       for (int e = 0; e < ks.n; e++) { const Stand& t = marks.s.p[ks.p[e]]; got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, H_MARK + t.dk, t.odd, 0}); }
     }
-    // *** THE ONE CALL TO THE PAGE LEFT HERE, each time: the baked layout's retaining walls (src/layout/runtime.js wallBoxes, out of kern/lining.h), till the layout keeps its chunks in C++ ***
-    if (lay) { const int n = (int)m_hits(A_LAYOUT, 0, x, r, z, 0); for (int e = 0; e < n; e++) { const double* d = room.p + e * 10; got.push({d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], (i32)d[8], (u8)d[9], 0}); } }
+    laid.around(x, z, r, [&](int, Stand& t) { if (!far(x, z, t.x, t.z, r + t.hl + t.hw)) got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, H_LAID + t.dk, 0, 0}); });
     return got;
   }
   // and a tunnel's (clear: not after the rest)
@@ -121,7 +120,7 @@ static bool wallOpen(double id, V3 p) { return HITS.open((int)id, p); }
 
 // ---- the page's side
 // what is the session's or the World's, each 0 when there's none
-EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* places, Wreck* w, const Launch* pad, int lay) { if (HITS.town != town) { HITS.lows.n = 0; if (town) for (int k = 0; k < town->s.n; k++) if (town->s.p[k].low) HITS.lows.push(k); } /* (lowered through this module made before: still to go back) */ HITS.grove = g; HITS.town = town; HITS.places = places; HITS.wreck = w; HITS.pad = pad; HITS.lay = lay; HITS.built = 0; }
+EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* places, Wreck* w, const Launch* pad) { if (HITS.town != town) { HITS.lows.n = 0; if (town) for (int k = 0; k < town->s.n; k++) if (town->s.p[k].low) HITS.lows.push(k); } /* (lowered through this module made before: still to go back) */ HITS.grove = g; HITS.town = town; HITS.places = places; HITS.wreck = w; HITS.pad = pad; HITS.built = 0; }
 static void emptied(Solids& S) { S.free(); memset((void*)&S, 0, sizeof S); }
 // the landmarks' boxes, instead of those there were: x, z, ux, uz, hl, hw, foot, height, whose, whether that has several
 EX(hiMarks) void hiMarks(const double* d, int n) { emptied(HITS.marks); for (int k = 0; k < n; k++, d += 10) { const int e = HITS.marks.add(d, d[6], d[6] + d[7], 0, (int)d[8], d[9] != 0, -1, 0); HITS.marks.s.p[e].h = d[7]; } }
@@ -132,7 +131,14 @@ EX(hiDecks) void hiDecks(const double* d, int n) {
 EX(hiTubes) void hiTubes(const double* d, int n) { emptied(HITS.tubes); HITS.tube.n = 0; for (int k = 0; k < n; k++, d += 8) { HITS.tube.push({d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], H_TUBE + k, 0, 0}); HITS.tubes.square((int)fl(d[0] / 50), (int)fl(d[1] / 50), true)->k.push(k); } }
 // the small places: s: x, z, ux, uz, r, y0, y1, how many boxes; b: those
 EX(hiSpots) void hiSpots(const double* s, int n, const double* b) { HITS.spot.n = HITS.nook.n = 0; for (int k = 0; k < n; k++, s += 8) { HITS.spot.push({s[0], s[1], s[2], s[3], s[4] * s[4], s[5], s[6], HITS.nook.n, (i32)s[7]}); for (int i = 0; i < (int)s[7]; i++, b += 6) HITS.nook.push({b[0], b[1], b[2], b[3], b[4], b[5]}); } }
-EX(hiRoom) double* hiRoom(int n) { Row<double>& R = HITS.room; if (R.c < n * 10) { hfree(R.p); R.c = n * 20; R.p = (double*)halloc(R.c * 8); } return R.p; }
+// a layout chunk's retaining walls, instead of those it had (S: n segments of `each` numbers, src/layout/walls.js SEG_N: its ends, its normal, its top and foot at each, how far out its faces are): a box along each, between its faces, foot to top
+EX(hiLaid) void hiLaid(int chunk, const float* S, int n, int each) {
+  HITS.laid.drop(chunk + 1); for (int k = 0; k < n; k++, S += each) {
+    const double ax = S[0], az = S[1], bx = S[2], bz = S[3], l = hyp2(bx - ax, bz - az), mid = ((double)S[10] + S[11]) / 2; if (l < 1e-3) continue;
+    const double b[6] = {(ax + bx) / 2 + S[4] * mid, (az + bz) / 2 + S[5] * mid, (bx - ax) / l, (bz - az) / l, l / 2 + 0.05, ((double)S[11] - S[10]) / 2}; HITS.laid.add(b, lo(S[7], S[9]), hi(S[6], S[8]), chunk + 1, chunk, false, -1, 0);
+  }
+}
+EX(hiLaidAll) int hiLaidAll() { return HITS.laid.count; }
 EX(hiLower) void hiLower(int k, double h) { HITS.lower(k, h); }
 EX(hiReset) void hiReset() { HITS.reset(); }
 // for a look from outside (the launch pad's place, tools and tests): O: what is there (H_*), which; a tree's cell and number. Walls: O: where; f: 1 tunnels too, 2 only those

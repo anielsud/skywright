@@ -21,7 +21,6 @@ import { ChunksK } from './chunksK.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
 import { MESH_CODE, meshKey, gHash } from './meshPack.js';
-import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { streamPool, jobStat } from '../pool.js';
 import { grant, sub, spent } from '../frameBudget.js';
@@ -35,7 +34,6 @@ import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
 import { lookKey, setLook } from '../matLook.js';
 
-const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const CLIFF_PAINT = 0.4; // (#565: the painted ledges' and the rock relief's share on chunks with cliff detail: matCliff)
 const FINE_D = 900, LOAD_D = 2500; // metres from the camera to a chunk's middle: fine within FINE_D; fetched within LOAD_D
 // (#521) a chunk turning fine in flight fades in over 2 s (kern/stream.h FADE_S;its streets, pavements and paving from the ground's own
@@ -260,8 +258,8 @@ export class Layout {
     const st = this.stats; this.ringCheck();
     if (level === 'fine' && !c.phys) { // physics starts with the fine mesh
       c.phys = m.index || physIndex(c.L, m); this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
-      sharePhys(m, c.phys); if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
-      if (B) this.ck.works(c.n, B, this.wallsOn); if (this.wallsOn && m.walls?.length) this.wallsFor(c, m.walls);
+      sharePhys(m, c.phys); if (this.wallsOn && m.walls?.length) c.wallSeg = m.walls; /* (its retaining walls, walls.js: segments of SEG_N; what runs into them: hitsK.js) */ if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
+      if (B) this.ck.works(c.n, B, this.wallsOn);
       const box = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (this.place) for (const f of this.subs) f(box); // (what stands on it re-placed: onActive)
     }
     if (!this.mats) return; // (no drawing: tools)
@@ -286,22 +284,6 @@ export class Layout {
   // each frame: the fading chunks a step on (kern/stream.h fadeOn; FADE_S s from one end to the other): drawn at that step
   // (kern/land.h); one faded out is due its coarse level
   fadeOn(now) { if (!this.gone) this.sk.fade(now); }
-  // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N), as the cars feel them (wallBoxes: as a building's)
-  wallsFor(c, S) { c.wallSeg = S; c.wallCells = null; }
-  // its walls' boxes: along each segment, between its faces, foot to top, in cells of 50 m by their middles (reach WALL_REACH); worked
-  // out when something first asks about walls there
-  cellsOf(c) {
-    const S = c.wallSeg, cells = (c.wallCells = new Map()), e = { layoutWall: true };
-    for (let o = 0; o < S.length; o += SEG_N) { const ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], o0 = S[o + 10], o1 = S[o + 11], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue;
-      const mx = (ax + bx) / 2 + nx * (o0 + o1) / 2, mz = (az + bz) / 2 + nz * (o0 + o1) / 2, b = { x: mx, z: mz, ux: (bx - ax) / l, uz: (bz - az) / l, hl: l / 2 + 0.05, hw: (o1 - o0) / 2, y0: Math.min(S[o + 7], S[o + 9]), y1: Math.max(S[o + 6], S[o + 8]), e }, k = Math.floor(mx / 50) + ',' + Math.floor(mz / 50); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
-    return cells;
-  }
-  // the retaining walls' boxes within r of (x, z), added to out (World.wallBoxes: what a car or bike meets as a building's wall)
-  wallBoxes(x, z, r, out) {
-    if (!this.on) return out; const R = r + WALL_REACH;
-    for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) { const c = this.chunkAt(Math.floor(i * 50 / this.size), Math.floor(j * 50 / this.size)); const L = c?.wallSeg && (c.wallCells || this.cellsOf(c)).get(i + ',' + j); if (L) for (const b of L) if ((b.x - x) ** 2 + (b.z - z) ** 2 <= (r + b.hl + b.hw) ** 2) out.push(b); }
-    return out;
-  }
   // the place's start, about (World's constructor, before the rest of the World is built: main.js startFlight's guess):
   // the chunks within LOAD_D of it that are in hand (pre: fetched with the place, realworld.js loadReal; only ground)
   // given to the workers now, fine within FINE_D, coarse beyond, so they're meshed while the World is built. Not those

@@ -8,7 +8,7 @@ import { rng } from './bench.js';
 import { TREE, BUILDING } from '../../src/hitsK.js';
 export const nodeSuite = { files: ['kern/hits.h', 'kern/solids.h', 'kern/village.h', 'kern/grove.h', 'kern/missions.h', 'kern/wreck.h', 'kern/game.cpp', 'src/hitsK.js', 'src/worldK.js', 'src/solidsK.js', 'src/villageK.js', 'src/realLandmarks.js', 'src/helipad.js', 'src/marina.js', 'src/launchpad.js', 'src/destruction.js', 'src/world.js', 'tools/test/ref/hits.js', 'tools/test/hitsk.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 6 }, { id: 'lauterbrunnen', world: 'lauterbrunnen', cost: 5 }, { id: 'islands', world: 'islands', cost: 3 }];
-const MARK = 1 << 28, TUBE = 1 << 29, PAGE = 1 << 30;
+const MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30;
 export async function runCase(c) {
   const out = [], add = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   const { worldAt } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { world: W } = await worldAt(c.world), H = WorldK.of(W).hits, old = OldHits.of(W), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
@@ -16,9 +16,10 @@ export async function runCase(c) {
   // ---- compared: a point; what is round one
   const seen = {}, saw = (k) => { seen[k] = (seen[k] || 0) + 1; };
   const point = (p, trees = true) => { const a = old.treeHit(p, trees), w = old.what(p, trees), n = H.at(p, trees), id = H.K.o[1]; if (n !== w) return `at ${p.x}, ${p.y}, ${p.z}: ${n}, not ${w}`; saw(`${n}`); if (n >= 2 && id >= 0) { saw('building'); if (H.whose(id) !== a) return `another one at ${p.x}, ${p.y}, ${p.z}`; } else if (n === 2) saw(a.deck ? 'deck' : LM?.boxes.includes(a) ? 'landmark' : 'small'); return ''; };
+  const laidLast = (L) => [...L.filter((b) => !b.e?.layoutWall), ...L.filter((b) => b.e?.layoutWall).sort((p, q) => p.x - q.x || p.z - q.z || p.hw - q.hw || p.y0 - q.y0)]; /* (the retaining walls: in no order of their own) */
   const round = (x, z, r) => {
-    const a = old.wallBoxes(x, z, r), b = H.walls(x, z, r); if (a.length !== b.length) return `${b.length} walls within ${r} of ${x}, ${z}, not ${a.length}`;
-    for (let i = 0; i < a.length; i++) { const p = a[i], q = b[i]; for (const k of KEYS) if (!(Math.abs(p[k] - q[k]) <= TOL)) return `wall ${i} within ${r} of ${x}, ${z}: ${k} ${q[k]}, not ${p[k]}`; if (q.id < PAGE && q.e !== p.e) return `wall ${i} within ${r} of ${x}, ${z} is another's`; saw(q.id < MARK ? 'wall' : q.id < PAGE ? 'landmark wall' : 'retaining wall'); if (q.id < MARK && p.e.parts) saw('own box'); }
+    const a = laidLast(old.wallBoxes(x, z, r)), b = laidLast(H.walls(x, z, r)); if (a.length !== b.length) return `${b.length} walls within ${r} of ${x}, ${z}, not ${a.length}`;
+    for (let i = 0; i < a.length; i++) { const p = a[i], q = b[i]; for (const k of KEYS) if (!(Math.abs(p[k] - q[k]) <= (p.e.layoutWall ? 1e-9 : TOL))) return `wall ${i} within ${r} of ${x}, ${z}: ${k} ${q[k]}, not ${p[k]}`; if ((q.id < LAID ? q.e !== p.e : !p.e.layoutWall)) return `wall ${i} within ${r} of ${x}, ${z} is another's`; saw(q.id < MARK ? 'wall' : q.id < LAID ? 'landmark wall' : 'retaining wall'); if (q.id < MARK && p.e.parts) saw('own box'); }
     const s = old.tunnelWalls(x, z, r), t = H.walls(x, z, r, [], 2); if (s.length !== t.length || s.some((p, i) => KEYS.some((k) => !(Math.abs(p[k] - t[i][k]) <= 0)))) return `${t.length} tunnel walls at ${x}, ${z}, not ${s.length}`; if (s.length) saw('tunnel wall'); return '';
   };
   const stems = (x, z, r) => { const a = old.trunks(x, z, r), b = H.trunks(x, z, r); if (a.length !== b.length) return `${b.length} trunks within ${r} of ${x}, ${z}, not ${a.length}`; for (let i = 0; i < a.length; i++) for (let k = 0; k < 5; k++) if (!(Math.abs(a[i][k] - b[i][k]) <= 1e-9 * (1 + Math.abs(a[i][k])))) return `trunk ${i} at ${x}, ${z}: ${b[i]}, not ${a[i]}`; seen.trunk = (seen.trunk || 0) + a.length; return ''; };
@@ -44,6 +45,12 @@ export async function runCase(c) {
   if (LM?.boxes.length) group('landmarks', { landmark: 100, 'landmark wall': 30 }, (say) => { for (const b of some(LM.boxes, 120)) { about({ x: b[0], z: b[2], ux: b[5], uz: b[6], hl: b[7], hw: b[8] }, b[1], b[1] + b[3], 12, (p) => say(point(p))); say(round(b[0] + b[7] * R(), b[2], 1 + 30 * R())); } });
   if (LM?.deckSegs.length) group('under the bridges\' decks', { deck: 100 }, (say) => { for (const s of some(LM.deckSegs, 200)) for (let k = 0; k < 6; k++) { const t = R() * 1.2 - 0.1, a = R() * 6.28, d = R() * 1.2 * s[6]; say(point({ x: s[0] + (s[3] - s[0]) * t + Math.cos(a) * d, y: s[1] + (s[4] - s[1]) * t - 4 * R() + 0.3, z: s[2] + (s[5] - s[2]) * t + Math.sin(a) * d })); } });
   if (W.tubeWalls?.length) group('a tunnel\'s walls', { 'tunnel wall': 50 }, (say) => { for (const b of some(W.tubeWalls, 150)) say(round(b[0] + (R() - 0.5) * 20, b[1] + (R() - 0.5) * 20, 1 + 20 * R())); });
+  // ---- the baked layout's retaining walls: a few chunks brought in, one dropped, and back
+  const LY = W.layout, spot = { nyc: [8007, 3823], lauterbrunnen: [7227, 2860] }[c.id]; if (LY?.lazy && spot) {
+    const Q = rng(12), S = LY.size, bring = () => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) W.groundAt(spot[0] + i * S, spot[1] + j * S); return [...LY.chunks.values()].filter((q) => q.wallSeg && Math.abs(q.cx - spot[0]) < 2 * S && Math.abs(q.cz - spot[1]) < 2 * S); }, L = bring(), P = []; for (const q of L) for (let k = 0; k < 60; k++) { const o = Math.floor(Q() * q.wallSeg.length / 13) * 13; P.push([q.wallSeg[o] + (Q() - 0.5) * 12, q.wallSeg[o + 1] + (Q() - 0.5) * 12]); }
+    const feel = (say) => { for (const [x, z] of P) for (const r of [0.5, 4, 30]) say(round(x, z, r)); }, count = () => P.reduce((n, [x, z]) => n + H.walls(x, z, 30).filter((b) => b.e?.layoutWall).length, 0); group('the retaining walls', { 'retaining wall': 1000 }, feel); const n0 = count(), q = [...L].sort((a, b) => b.wallSeg.length - a.wallSeg.length)[0];
+    LY.unload(q); const n1 = count(); add('...gone with their chunk', n1 < n0, `${n0}, then ${n1}`); group('...the others stand', L.length > 1 ? { 'retaining wall': 100 } : {}, feel); bring(); add('...and back', count() === n0, `${n0}, now ${count()}`); group('...as they were', { 'retaining wall': 1000 }, feel);
+  }
   // ---- the pad (and its tower), helipads, marina
   const P = W.pad, A = W.helipads, M = W.marina, v = (x, z, y) => ({ x, y, z });
   if (P?.solids.length) { const { makePresets } = await import('../../src/design.js'); for (const stand of [false, true]) { P.setStand(stand ? makePresets().find((d) => d.name === 'Rocket') : null); const S = P.solids, tw = P.stand && P.tower, at = (x, z, y) => ({ x: P.x + x * P.cs + z * P.sn, y, z: P.z - x * P.sn + z * P.cs });

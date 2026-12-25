@@ -29,7 +29,7 @@ export class WorldK extends GroundK {
     const A = this.areas; if (A?.length) { const cells = new Map(), box = [], ring = [], st = [0], K = [], L = [];
       A.forEach((a, q) => { box.push(...a.bb); for (const v of a.ring) ring.push(v); st.push(ring.length / 2); for (let j = Math.floor(a.bb[1] / 64); j <= Math.floor(a.bb[3] / 64); j++) for (let i = Math.floor(a.bb[0] / 64); i <= Math.floor(a.bb[2] / 64); i++) { const k = i + ',' + j; let c = cells.get(k); if (!c) cells.set(k, (c = [i, j, []])); c[2].push(q); } });
       for (const [i, j, c] of cells.values()) for (const q of c) { K.push(i, j); L.push(q); } E.plazasSet(p(F(...box)), p(Float64Array.from(ring)), p(I(...st)), p(Int32Array.from(A, (a) => (a.surf === 2 ? 1 : 0))), p(Int32Array.from(K)), p(Int32Array.from(L)), L.length); }
-    const LY = w.layout; if (LY) { LY.kernOf = this; if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); }); } }
+    const LY = w.layout; if (LY) { LY.kernOf = this; if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
   }
   // the pad as it stands now (its stand is made for what flies)
   padIn(P) { this.pad = P?.info; const s = P?.info, PAD = P?.dims, d = s ? new THREE.Vector3(0, PAD.RAMP, P.lo - 0.3 - P.top).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), P.yaw) : null; this.E.padSet(s ? this.in(F(P.x, P.z, P.cs, P.sn, s.rIn, s.rOut, P.deckY, P.top, P.floorY, P.lo, P.w, PAD.HALF, PAD.RAMP, PAD.RAMP_W, d.x, d.y, d.z)) : 0, s ? 1 : 0); }

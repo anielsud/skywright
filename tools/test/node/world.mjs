@@ -81,7 +81,7 @@ export function lazyLayout(world) {
   const A = new Active(L.active); L.active = A; L.lazy = true; L.on = true;
   /* (and the retaining walls' boxes, wallBoxes: what asks for them stands on the ground first, World.groundAt, which meshes
   its chunk; asking at every building in a city (walls.js registered) doesn't mesh the city) */
-  for (const f of ['placeY', 'kindAt', 'pavedAt', 'edgeAt', 'wallBoxes']) { const o = L[f].bind(L); L[f] = (...a) => { A.off++; try { return o(...a); } finally { A.off--; } }; }
+  for (const f of ['placeY', 'kindAt', 'pavedAt', 'edgeAt']) { const o = L[f].bind(L); L[f] = (...a) => { A.off++; try { return o(...a); } finally { A.off--; } }; }
   /* (today's road tiles, built about the camera (roads.js group.userData.update) on whatever ground is in: inside a
   layout chunk they don't draw, so building one doesn't mesh the chunks under it either) */
   const G = world.roadGroup?.userData; if (G?.update) { const up = G.update; G.update = (...a) => { A.off++; try { return up(...a); } finally { A.off--; } }; }
