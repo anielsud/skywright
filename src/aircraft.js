@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix } from './design.js';
 import { Built, SOLO } from './built.js';
-import { pose } from './aboard.js';
 import { heatOf } from './sonic.js';
 import * as FK from './flightK.js';
 import { SURF, noWorld } from './worldK.js';
@@ -183,7 +182,7 @@ export class Aircraft {
       if (e) for (const q of B.of(p.i, SOLO.FLAME)) { q.clear = e.flame; (q.scale ||= new THREE.Vector3()).set(1, 0.8 + 0.3 * e.flare, 1); q.seen = q.clear > 0.02; for (const c of B.of(p.i, SOLO.CORE)) { c.clear = e.core; c.seen = q.seen; } }
       if (p.light?.type === 'nav') for (const q of B.of(p.i, SOLO.BULB)) q.seen = p.light.color !== 0xffffff || (this.time % 1.2) < 0.08; // (a white one: a strobe)
     }
-    B.step(dt); pose(B, this, dt);
+    B.step(dt); B.aboard?.pose(this, dt);
   }
   // done with: its numbers in the works given back
   end() { this.built?.end(); }

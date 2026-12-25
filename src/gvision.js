@@ -6,13 +6,14 @@
 // Never a blackout: at its worst the haze covers the whole view but it can still be seen through, and the controls
 // keep working, in every mode.
 //
-// The g is what the seat pushes the pilot with along their own head-to-feet axis (aboard.js's specific force,
+// The g is what the seat pushes the pilot with along their own head-to-feet axis (kern/aboard.h's specific force,
 // the same one the crew figures sway against). Jet and rocket crews wear g-suits and tolerate more.
 //
 // Drawn as two page layers over the 3D view (under the HUD): a big radial ring whose clear middle shrinks by its
 // transform, and a flat haze for the middle. Only opacity and transform change per frame (the compositor's job, no
 // repaint), and nothing depends on post-processing, so it costs nothing on Low. How it builds and clears, and how each
 // layer looks for it: kern/cockpit.h Sight.
+import { feltIn } from './aboard.js';
 import { noWorld } from './worldK.js';
 import { KeptK } from './keptK.js';
 
@@ -47,10 +48,10 @@ export class GVision {
   get g() { return this.S ? this.N[2] : 1; }
   // its numbers, in the World's module: the flight's frame moves them on (kern/round.h)
   sight(world) { this.N; return this.S.in(world); }
-  // From the vehicle: the specific force aboard.js measures for its crew (world frame, in g) along the seat's up;
+  // From the vehicle: the specific force its crew feel (kern/aboard.h) (world frame, in g) along the seat's up;
   // st: the seat looked from (stations.js), show: in the cockpit view
   update(dt, ac, st, show) {
-    const f = ac._crewG?.f, u = st?.up, q = ac.q; let g = 1; if (f && !ac.dead) g = noWorld().E.gvAlong(f.x, f.y, f.z, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, q.x, q.y, q.z, q.w);
+    const f = feltIn(ac), u = st?.up, q = ac.q; let g = 1; if (f && !ac.dead) g = noWorld().E.gvAlong(f.x, f.y, f.z, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, q.x, q.y, q.z, q.w);
     this.step(ac.dead ? 0 : dt, g, st ? st.kind === 'jet' || st.kind === 'space' : false, show && !ac.dead);
   }
   // gUp: the g along the pilot's head-to-feet axis; gsuit: their tolerance

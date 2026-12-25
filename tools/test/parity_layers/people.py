@@ -71,7 +71,7 @@ CROWD_PREP = ("(async () => { const W = __S.F.world, C = W.crowd, LY = W.layout,
 
 CROWD_PIN = "{ const C = __S.F.world.crowd, r = window.__gotoPose || {}; if (C?.on) { C.U.uCrT.value = r.crowdT ?? 200; C.U.uCrCam.value.copy(__S.rig.cam.position); } }"
 
-# knocked over (world.crowd.fallers: crowd.js knock, a Walker in the World's group posed by ragdoll.js; Classic names each
+# knocked over (world.crowd.fallers: crowd.js knock, a figure in the World's group, posed by kern/afoot.h; Classic names each
 # such group by its .name, 'walker', the player's own being F.walker.root): after the crowd's prep, the person walking
 # nearest the pose's `faller` spot at the pinned clock is knocked over with the pose's hit and their ragdoll stepped
 # `steps` fixed 1/60 s frames (crowd.js people(), nothing else hitting anyone): idempotent (the prep runs twice: the crowd

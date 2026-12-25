@@ -2,7 +2,6 @@
 // would in flight; played through once when a vehicle is opened. Which way each surface goes, how far, and when it's still: compiled code (kern/bench.h aim, check; kern/hangar.h step).
 import { PARTS, partInfo } from './parts.js';
 import { strips } from './flightK.js';
-import { pose } from './aboard.js';
 
 const KEYS = { ArrowDown: 1, s: 1, ArrowUp: 2, w: 2, ArrowRight: 4, d: 4, ArrowLeft: 8, a: 8, e: 16, q: 32, f: 64 }, SURF = 5, DELTA = 4; // (a bit a way to go; kern/bench.h Surf, all doubles)
 export class ControlPreview {
@@ -25,6 +24,6 @@ export class ControlPreview {
   // where the check has it now, shown -> whether its people still move
   show(dt) {
     const K = this.K(), a = this.ac, at = K.one('turns') / 8, D = new Float64Array(K.b), roll = K.one('roll'), yaw = K.one('yaw'); dt = Math.min(0.1, Math.max(0, dt || 0)); this.surfs.forEach((s, i) => { s.delta = D[at + i * SURF + DELTA]; });
-    Object.assign(a.ctl, { pitch: K.one('pitch'), roll, yaw }); a.flaps = K.one('flaps'); a.crewSteer = -(roll + yaw) * 1.2; this.built.step(dt); return pose(this.built, a, dt); // (the crew follows the stick / wheel)
+    Object.assign(a.ctl, { pitch: K.one('pitch'), roll, yaw }); a.flaps = K.one('flaps'); a.crewSteer = -(roll + yaw) * 1.2; this.built.step(dt); return !!this.built.aboard?.pose(a, dt); // (the crew follows the stick / wheel)
   }
 }
