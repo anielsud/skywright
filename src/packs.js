@@ -3,11 +3,14 @@
 // one after it (packWorker.js, a thread of its own); siteBytes() is how the page reads a file that is on the site in a pack only.
 //   manifest  { v, total, files: [[path, bytes, hash, pack, place in it], ...], packs: [[path, bytes, hash, later, x, z], ...] }: later: 1 not wanted before
 //             the hangar opens; x, z: the middle (m) of the piece of a place such a pack covers
-//   caches    the ones sw.js reads (same names): assets/real/ in REAL, assets/hangar/ in HANGAR, the rest in ASSETS
+//   caches    the ones sw.js reads (same names): the squares' files in a cache a kind (SQUARES + n, f, t or p), the rest of assets/real/ in REAL,
+//             assets/hangar/ in HANGAR, all else in ASSETS. Chrome lists no cache of some 27,000 files ("Operation too large"), which the whole
+//             city's squares and REAL together were; one that can't be listed is taken to hold what was written down
 //   STATE     the hashes downloaded, kept in ASSETS: written as each pack is in, so a download cut short goes on from the next
 //   requests  with ?sky-dl=1: sw.js passes them straight to the network
 export const REAL = 'skywright-real-v1', HANGAR = 'skywright-hangar-v1', ASSETS = 'skywright-assets-v1'; // (sw.js's names)
-export const storeOf = (path) => (path.startsWith('assets/real/') ? REAL : path.startsWith('assets/hangar/') ? HANGAR : ASSETS);
+export const SQUARES = 'skywright-squares-', STORES = [REAL, HANGAR, ASSETS, ...[...'nftp'].map((k) => SQUARES + k)]; const SQ = /^assets\/real\/\w+\/squares\/([nftp])\//;
+export const storeOf = (path) => (SQ.test(path) ? SQUARES + SQ.exec(path)[1] : path.startsWith('assets/real/') ? REAL : path.startsWith('assets/hangar/') ? HANGAR : ASSETS);
 const STATE = 'predownload-state.json', TRIES = 3, AGAIN = 60000; // (ms)
 const TYPES = { json: 'application/json', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg', glb: 'model/gltf-binary', svg: 'image/svg+xml', txt: 'text/plain', gz: 'application/gzip' };
 const typeOf = (p) => TYPES[p.slice(p.lastIndexOf('.') + 1).toLowerCase()] || 'application/octet-stream';
@@ -16,11 +19,12 @@ export class Packs {
   // root: the site's address, which the manifest's paths are from
   constructor(root, man) { this.root = root; this.man = man; this.state = {}; this.C = null; }
   async open(all = true) {
-    const C = (this.C = {}); for (const k of [REAL, HANGAR, ASSETS]) C[k] = await caches.open(k); try { const s = await C[ASSETS].match(this.root + STATE); if (s) this.state = await s.json(); } catch { this.state = {}; }
-    const have = new Set(); if (all) for (const c of Object.values(C)) for (const k of await c.keys()) { const p = this.rel(k.url); if (p) have.add(p); }
+    const C = (this.C = {}); for (const k of STORES) C[k] = await caches.open(k); try { const s = await C[ASSETS].match(this.root + STATE); if (s) this.state = await s.json(); } catch { this.state = {}; }
+    const have = new Set(), dark = new Set(); if (all) for (const s of STORES) { const L = await this.list(C[s]); if (L) for (const k of L) { const p = this.rel(k.url); if (p) have.add(p); } else dark.add(s); }
     // what is still to come: pack -> its files that aren't here, or not as they are now
-    this.todo = new Map(); if (all) for (const p in this.state) if (!have.has(p)) delete this.state[p]; for (const f of this.man.files) if (this.state[f[0]] !== f[2]) { const L = this.todo.get(f[3]); if (L) L.push(f); else this.todo.set(f[3], [f]); } return this;
+    this.todo = new Map(); if (all) for (const p in this.state) if (!have.has(p) && !dark.has(storeOf(p))) delete this.state[p]; for (const f of this.man.files) if (this.state[f[0]] !== f[2]) { const L = this.todo.get(f[3]); if (L) L.push(f); else this.todo.set(f[3], [f]); } return this;
   }
+  list(c) { return c.keys().catch((e) => { console.warn(`[packs] a cache that can't be listed: ${e?.message || e}`); return null; }); }
   rel(url) { const u = new URL(url); u.search = ''; return u.href.startsWith(this.root) ? u.href.slice(this.root.length) : null; }
   // the packs with something to come: later or not
   due(later) { return [...this.todo.keys()].filter((k) => !!this.man.packs[k][3] === later).sort((a, b) => a - b); }
@@ -40,7 +44,7 @@ export class Packs {
   // what is in, written down (one writing at a time; what comes meanwhile is in the next)
   save() { return (this.saving ??= this.C[ASSETS].put(this.root + STATE, new Response(JSON.stringify(this.state), { headers: { 'Content-Type': 'application/json' } })).catch(() => {}).finally(() => { this.saving = null; })); }
   // files the manifest no longer lists: deleted, and forgotten
-  async tidy() { const want = new Set(this.man.files.map((f) => f[0])); for (const c of Object.values(this.C)) for (const k of await c.keys()) { const p = this.rel(k.url); if (p && p !== STATE && /^(assets|tex)\//.test(p) && !want.has(p)) { await c.delete(k); delete this.state[p]; } } }
+  async tidy() { const want = new Set(this.man.files.map((f) => f[0])); for (const c of Object.values(this.C)) for (const k of (await this.list(c)) || []) { const p = this.rel(k.url); if (p && p !== STATE && /^(assets|tex)\//.test(p) && !want.has(p)) { await c.delete(k); delete this.state[p]; } } }
 }
 
 // ---- the thread's side (packWorker.js): the packs that were not wanted at launch (and any it couldn't get), one after another, nearest first; and any file asked for, at once

@@ -10,7 +10,7 @@
 //    downloaded up front, the game fetches as it goes, as before.
 //  - What's needed: a file not in its cache, or whose hash isn't the one downloaded last (a release changed it). The
 //    hashes downloaded are kept in the assets cache (STATE), written as it goes, so a download cut short resumes.
-//  - Where: the caches sw.js reads (same names): assets/real/ in REAL, assets/hangar/ in HANGAR, the rest in ASSETS, all
+//  - Where: the caches sw.js reads (same names, packs.js storeOf): assets/real/ in REAL, assets/hangar/ in HANGAR, the rest in ASSETS, all
 //    kept across releases. sw.js serves these from the cache without asking the network again (they're kept current here).
 //    Fetched with ?sky-dl=1: sw.js passes that straight to the network.
 //  - Progress: the bytes of the packs as they arrive, over the sizes of the packs holding a needed file (a pack must
