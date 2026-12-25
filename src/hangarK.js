@@ -10,9 +10,9 @@ const IN = ['on', 'holding', 'dots', 'flies', 'posed'], OUT = { at: 3, q: 4, nea
 const FROM = {}; let nOut = 0; for (const k in OUT) { FROM[k] = nOut; nOut += OUT[k]; } const TO = Object.fromEntries(IN.map((k, i) => [k, i])), NONE = [1, 1, 1, 0, 0, 0], box6 = (b) => (b ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] : NONE);
 
 export class HangarK {
-  constructor(bench) { this.bench = bench; const E = this.E; this.p = E.hgNew() >>> 0; if (E.hgSizes(0) !== IN.length || E.hgSizes(1) !== nOut) throw new Error('kern/hangar.h and hangarK.js differ'); this.i = E.hgAt(this.p, 0) >>> 0; this.o = E.hgAt(this.p, 1) >>> 0; }
+  constructor(bench) { this.bench = bench; const E = this.E; this.mem = E.memory; this.p = E.hgNew() >>> 0; if (E.hgSizes(0) !== IN.length || E.hgSizes(1) !== nOut) throw new Error('kern/hangar.h and hangarK.js differ'); this.i = E.hgAt(this.p, 0) >>> 0; this.o = E.hgAt(this.p, 1) >>> 0; }
   get E() { return this.bench.mod(); }
-  look() { const b = this.E.memory.buffer; if (b !== this.b) { this.b = b; this.I = new Float64Array(b, this.i, IN.length); this.O = new Float64Array(b, this.o, nOut); } return this; }
+  look() { /* (reading is no call into the module) */ const b = this.mem.buffer; if (b !== this.b) { this.b = b; this.I = new Float64Array(b, this.i, IN.length); this.O = new Float64Array(b, this.o, nOut); } return this; }
   tell(k, v) { this.look().I[TO[k]] = +v; }
   one(k) { return this.look().O[FROM[k]]; }
   all(k) { const a = FROM[k]; return this.look().O.subarray(a, a + OUT[k]); } // (not to be held on to)
