@@ -1,13 +1,17 @@
-// A baked chunk's whole job in compiled code (kern/layout.cpp): its stored bytes in, everything the page draws and feels of it out, as
-// finished typed arrays. What it makes is, to the last bit, what the JavaScript makes in steps (mesh.js, cliff.js, draw.js,
-// roadRecords.js, gpuParts.js), which stays the bake's and the tools' (tools/test/layoutkern.js compares the two).
-//   layoutK(job) -> { m, d } or null: no WebAssembly, or a chunk whose fine points weren't baked (its outlines worked out by mesh.js)
-// job: layoutWork.js's. The arrays physics reads (m.pos, phys, idx, tk, the index) are made in shared memory where there is some.
+// A baked chunk's whole job in compiled code (kern/layout.cpp): its stored bytes in; out, what is drawn of it as one block of bytes (kern/chunkBlock.h; the page puts it into the game's
+// module, which draws from it: chunksK.js) and what physics reads of it as arrays. What it makes is, to the last bit, what the JavaScript makes in steps (mesh.js, cliff.js,
+// draw.js, roadRecords.js, gpuParts.js), which stays the bake's and the tools' (tools/test/layoutkern.js compares the two).
+//   layoutK(job) -> { m, B } or null: no WebAssembly, or a chunk whose fine points weren't baked (its outlines worked out by mesh.js)
+//   blockOf(m, d, at) -> B, the same block of what the JavaScript made (layoutWork.js layoutJs); at: [x0, z0, size]
+// job: layoutWork.js's. m: a fine chunk's, null for a coarse one (nothing feels it; all: the tests want it, and the normals). The arrays physics reads (m.pos, phys, idx, tk, the index)
+// are made in shared memory where there is some.
 import { shareable } from '../ground.js';
 import { EDGE_STEP, latticeOf } from './mesh.js';
 import { LAYOUT_V } from './format.js';
 import { build } from '../buildK.js';
 import { SPLIT_LEN, SQ_FINE, SQ_BLOCK } from './gpuParts.js';
+import { blockOut } from '../roadWork.js';
+import { putIn } from '../kernMod.js';
 
 let K; // (this thread's module, with its table of angles in)
 const dec = new TextDecoder(), MATS = ['steel', 'sleeper', 'deck', 'tube', 'ballast'], pad4 = (n) => (4 - (n % 4)) % 4;
@@ -18,7 +22,7 @@ function kern() {
 }
 export const layoutKern = () => kern()?.E ?? null;
 const head = (u8, at, n) => JSON.parse(dec.decode(u8.subarray(at, at + n)));
-export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
+export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }, all = false) {
   const k = kern(); if (!k) return null; const { E } = k, fine = level === 'fine', u8 = new Uint8Array(buf), hl = new DataView(buf).getUint32(0, true), H = head(u8, 4, hl);
   if (H.v !== LAYOUT_V) throw new Error(`layout v${H.v}, want ${LAYOUT_V}`); if (fine && !baked && (H.runs || H.na)) return null; if (!fine && !H.ne && (H.runs || H.na)) return null;
   E.areset(); const bytes = (a) => { const p = E.aalloc(a.byteLength + 16) >>> 0; new Uint8Array(E.memory.buffer, p, a.byteLength).set(a instanceof Uint8Array ? a : new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); return p; };
@@ -37,20 +41,23 @@ export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   if (cliff) put(1, cliff.x0, cliff.z0, cliff.f, cliff.I0, cliff.J0, cliff.n, bytes(cliff.R), cliff.plan ? cliff.plan[0] : 0, cliff.plan ? cliff.plan[1] : 0); else for (let q = 0; q < 10; q++) put(0);
   put(k.trig, SPLIT_LEN, SQ_FINE, SQ_BLOCK); new Float64Array(E.memory.buffer, E.layoutJob() >>> 0, i).set(J.subarray(0, i));
   if (!E.layoutRun()) return null;
-  const mem = E.memory.buffer, O = new Uint32Array(mem, E.layoutOut() >>> 0, 320), get = (T, s) => new T(new T(mem, O[s * 2], O[s * 2 + 1])), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
-  const idx16 = (s, nv) => get(nv > 65536 ? Uint32Array : Uint16Array, s), box = (s) => Array.from(new Float64Array(mem, O[24] + s * 48, 6)); // (both the module's: chunk.h putIx, putBox)
-  // (pieces: [{ offset, count, sq (its square of the ground), box }] a range)
-  const pieces = (s, counts) => { const A = new Float64Array(mem, O[s * 2], O[s * 2 + 1]); let a = 0; return counts.map((n) => { const L = []; for (let q = 0; q < n; q++, a += 11) L.push({ offset: A[a], count: A[a + 1], sq: [A[a + 2], A[a + 3]], box: Array.from(A.subarray(a + 4, a + 10)) }); return L; }); };
-  const m = { level, pos: sh(Float32Array, 0), phys: sh(Float32Array, 1), nrm: get(Float32Array, 2), idx: sh(Uint32Array, 3), tk: sh(Uint8Array, 4), walls, rib: null, stats: { points: O[1] / 3, tris: O[9], fixed: st[0], failed: st[1], softMissed: st[2], bendMissed: st[3], cliff: cliff ? { added: st[4] } : undefined } };
-  if (fine) m.index = { nc: st[5], start: sh(Uint32Array, 8), list: sh(Uint32Array, 9) };
-  const gr = Array.from(new Int32Array(mem, O[50], O[51])), groups = [], cnt = []; for (let q = 0; q < gr.length; q += 4) { groups.push(gr[q], gr[q + 1], gr[q + 2]); cnt.push(gr[q + 3]); }
-  const surf = { pos: get(Float32Array, 20), nrm: get(Float32Array, 21), ang: get(Float32Array, 22), idx: get(Uint32Array, 23), groups, pc: pieces(24, cnt) }; surf.box = box(20);
-  const part = (s, id, names) => { if (!O[(s + 6) * 2 + 1]) return null; const [n0, n1, n2, n3, vAt, nv] = C.subarray(id * 8, id * 8 + 6), cut = n2 + n3 > 0, P = { pos: get(Float32Array, s), nrm: get(Float32Array, s + 1), attrs: {}, idx: idx16(s + 6, nv), vAt, cut, pc: pieces(s + 7, [n0, n1, n2, n3]) }; names.forEach(([n, z], q) => { P.attrs[n] = [get(Float32Array, s + 2 + q), z]; }); P.box = box(s); return P; };
-  const WALK = [['uv', 2], ['rinfo', 3], ['rjunc', 4]], parts = { tarmac: part(40, 0, [['rid', 1]]), walk: part(48, 1, WALK), track: part(56, 2, WALK) };
-  if (parts.tarmac) { const [w, h, n, t0, t1, rounds, vIn, vOut] = C.subarray(56, 64), R = new Float64Array(mem, O[22], 4); parts.tarmac.rec = { table: get(Float32Array, 38), w, h, n }; parts.tarmac.st = { tris: t0, trisOut: t1, rounds, vIn, vOut, records: n, area: { v: R[0], d: R[1], lines3: R[2], mouths2: R[3] }, ms: 0 }; }
-  const water = O[53] ? { pos: get(Float32Array, 26), dep: get(Float32Array, 27), idx: idx16(28, O[55]) } : null; let rails = null;
-  if (fine) { const r = { pos: {}, nrm: {}, idx: {}, piers: Array.from(new Float64Array(mem, O[158], O[159])) }; let any = O[159] > 0; MATS.forEach((n, q) => { const s = 64 + q * 3; if (!O[s * 2 + 1]) return; any = true; r.pos[n] = get(Float32Array, s); r.nrm[n] = get(Float32Array, s + 1); r.idx[n] = idx16(s + 2, O[s * 2 + 1] / 3); }); if (any) rails = r; }
-  const wall = O[61] ? { pos: get(Float32Array, 30), nrm: get(Float32Array, 31), uv: get(Float32Array, 32), idx: idx16(33, O[61] / 3) } : null;
+  const B = blockOut(E, E.layoutPack(H.x0, H.z0, H.size)); let m = null;
+  if (fine || all) {
+    const mem = E.memory.buffer, O = new Uint32Array(mem, E.layoutOut() >>> 0, 160), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, st = new Int32Array(mem, O[14], 8);
+    m = { level, pos: sh(Float32Array, 0), phys: sh(Float32Array, 1), idx: sh(Uint32Array, 3), tk: sh(Uint8Array, 4), walls, stats: { points: O[1] / 3, tris: O[9], fixed: st[0], failed: st[1], softMissed: st[2], bendMissed: st[3], cliff: cliff ? { added: st[4] } : undefined } };
+    if (all) m.nrm = new Float32Array(mem, O[4], O[5]).slice(); if (fine) m.index = { nc: st[5], start: sh(Uint32Array, 8), list: sh(Uint32Array, 9) };
+  }
   E.atrim(); // (its arena given back: the next job's, or the ground's or the city's)
-  return { m, d: { surf, water, parts, rails, wall } };
+  return { m, B };
+}
+export function blockOf(m, d, [x0, z0, size]) {
+  const { E } = kern(), P = [], N = [], C = new Int32Array(64), box = new Float64Array(384); E.areset();
+  const at = (s, A, n = A.length) => { P[s] = A.length ? putIn(E, A, E.aalloc) : 0; N[s] = n; }, index = (s, I, nv) => at(s, nv > 65536 ? Uint32Array.from(I) : Uint16Array.from(I)), boxAt = (s, b) => box.set(b, s * 6); // (as the kernel leaves them: kern/chunk.h putIx, putBox, layout.cpp OUT)
+  const squares = (s, L) => at(s, Float64Array.from(L.flat().flatMap((q) => [q.offset, q.count, ...q.sq, ...q.box, 0])));
+  at(0, m.pos); at(2, m.nrm); const S = d.surf, G = S.groups; at(20, S.pos); at(21, S.nrm); at(22, S.ang); at(23, S.idx); squares(24, S.pc); boxAt(20, S.box); at(25, Int32Array.from({ length: G.length / 3 * 4 }, (_, k) => (k % 4 < 3 ? G[(k >> 2) * 3 + k % 4] : S.pc[k >> 2].length)));
+  ['tarmac', 'walk', 'track'].forEach((n, q) => { const p = d.parts[n], s = 40 + q * 8; if (!p) return; const nv = p.pos.length / 3; at(s, p.pos); at(s + 1, p.nrm); Object.values(p.attrs).forEach(([A], k) => at(s + 2 + k, A)); index(s + 6, p.idx, nv); squares(s + 7, p.pc); boxAt(s, p.box); C.set(p.pc.map((L) => L.length), q * 8); C[q * 8 + 5] = nv; if (p.rec) { at(38, p.rec.table); C[56] = p.rec.w; C[57] = p.rec.h; } });
+  if (d.water) { at(26, d.water.pos); at(27, d.water.dep); index(28, d.water.idx, d.water.dep.length); } if (d.wall) { const w = d.wall; at(30, w.pos); at(31, w.nrm); at(32, w.uv); index(33, w.idx, w.pos.length / 3); }
+  if (d.rails) { MATS.forEach((n, q) => { const s = 64 + q * 3, r = d.rails; if (!r.pos[n]?.length) return; at(s, r.pos[n]); at(s + 1, r.nrm[n]); index(s + 2, r.idx[n], r.pos[n].length / 3); }); at(79, Float64Array.from(d.rails.piers)); }
+  at(10, C); at(12, box); const O = new Uint32Array(E.memory.buffer, E.layoutOut() >>> 0, 160); for (let s = 0; s < 80; s++) { O[s * 2] = P[s] || 0; O[s * 2 + 1] = N[s] || 0; }
+  const B = blockOut(E, E.layoutPack(x0, z0, size)); E.atrim(); return B;
 }
