@@ -6,12 +6,6 @@
 //   on their own   the chart's points (tunChart), the smoke rake's pieces (tunRake), the camera's drags and zoom (tunDo, moved at once)
 #pragma once
 #include "tunnel.h"
-#ifdef __wasm__
-IMPORT(clock) double p_clock(); // (the page's clock, ms: the smoke's lines are traced within a frame's time)
-#else
-extern "C" double p_clock();
-extern "C" __attribute__((weak)) double p_clock() { return 0; }
-#endif
 namespace game {
 // (the numbers, by name: src/tunnelK.js finds them by these lists)
 #define TUN_IN(X) X(V) X(aoa) X(beta) X(elev) X(ail) X(rud) X(flaps) X(pivot) X(mode) X(air) X(held) X(sweeping) X(th) X(ps) X(thd) X(psd) \

@@ -69,7 +69,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Every kernel compiles; the ground made byte for byte as in the browser
+      - name: Every module in one program; the workers' jobs byte for byte as in the browser, two threads at once
         run: bash kern/native/check.sh
 
   browser:

@@ -9,14 +9,14 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
     bash gfx/build/04_android.sh                                          # once: Filament for Android
     tools/native/app/build.sh app.apk                                     # half a minute
     tools/native/emulator.sh python3 tools/native/app/test.py app.apk     # everything below, checked on the emulator
-    tools/native/emulator.sh tools/native/check_android.sh                # kern/native/check.sh's byte-for-byte check, on Android
+    tools/native/emulator.sh tools/native/check_android.sh                # kern/native/check.sh's jobs, byte for byte, on Android
 
 - **One thread** has the core, the clock and the game (`frame.cpp`). It lives as long as the process: the window or the page can go and come back and nothing is loaded again.
 - **The window.** Lost, given back, turned, resized: `sg_native_window` swaps it under the live core. Time away isn't played.
 - **The page** is a transparent web view over it. If it crashes, the picture stays and the page is opened again.
 - **Touches.** The page marks its own parts with `data-touch` and tells the app where they are. A finger belongs to whoever it came down on, till it lifts; two fingers can be one each.
 - **Shaders are kept** between starts (`gfx/core/shader_store.h`): safe if the app is killed in mid-write, begun again when the core, the materials or the graphics driver change.
-- **The game's C++** is all built in, a module an object (`kern.sh`). `sky.cpp` drives the weather, air, sky and clouds with it: C++ -> records -> core, no page involved.
+- **The game's C++** is all built in, a module an object (`kern/native/build.sh`: its names have the module's in front, `game_wxNew`; the job modules, all but `game`, `folk` and `works`, can run on any thread that has called `kernThreadBegin()` first). `sky.cpp` drives the weather, air, sky and clouds with it: C++ -> records -> core, no page involved.
 
 ### Numbers between the page and the C++
 

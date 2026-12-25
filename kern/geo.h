@@ -11,12 +11,7 @@
 #include "png.h"
 
 // a frame's share of some work: the milliseconds, by the page's clock, or (stepClock.js, the tests' stepper) a count of slices
-#ifdef __wasm__
-extern "C" __attribute__((import_module("env"), import_name("clock"))) double pageClock();
-#else
-extern "C" double pageClock();
-#endif
-struct Budget { double until; i32 n; void set(double ms, int units) { n = units; until = units ? -1 : pageClock() + ms; } bool more() { return until < 0 ? n-- > 0 : pageClock() < until; } };
+struct Budget { double until; i32 n; void set(double ms, int units) { n = units; until = units ? -1 : p_clock() + ms; } bool more() { return until < 0 ? n-- > 0 : p_clock() < until; } };
 
 // Things found by their key (never below 0), 2^B places for them; born: the order they came in
 template <class T, int B> struct Keyed {

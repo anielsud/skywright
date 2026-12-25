@@ -4,6 +4,11 @@
 #pragma once
 #define IMPORT(n) __attribute__((import_module("env"), import_name(#n))) extern "C" /* (a call out to the page) */
 #include "common.h"
+#ifdef __wasm__
+IMPORT(clock) double p_clock(); // (the time, ms: what stops when its share of a frame is used up asks it)
+#else
+extern "C" double p_clock(); // (kern/native/host.cpp)
+#endif
 typedef int i32; typedef unsigned long long u64; typedef long long i64;
 #ifdef __wasm__
 // ("memory": reads and writes mustn't be moved past these)
@@ -19,17 +24,18 @@ extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcp
 struct Blk { u32 n, free; uptr prev; }; // (n: the bytes after this header, 16 at least; prev: the block before, 0 none)
 struct Gap { uptr next, last; }; // (a free block's place in its list: in its own first bytes)
 #ifdef LENT_MEMORY
-// (its heap: pieces the host gives, each one free block with an end mark after it, never free; none given back till the module goes)
+// (its heap, or any module's outside a browser: pieces the host gives, each one free block with an end mark after it, never free; none given back till the module goes)
+#ifdef __wasm__
 extern "C" __attribute__((import_module("env"), import_name("more"))) uptr p_more(u32);
+#else
+static uptr p_more(u32 n) { return memMore(n); }
+#endif
 static uptr hTop = ~(uptr)0, hLast = 0; static u32 hAll = 0;
 #else
 static uptr hTop = 0, hLast = 0;
 #endif
-#ifdef LENT_MEMORY
-#elif defined __wasm__
+#ifndef LENT_MEMORY
 static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
-#else
-static bool roomTo(uptr e) { return memTo(e); }
 #endif
 static uptr hBin[32]; static u32 hHas = 0; // (hHas: which lists hold any)
 static inline Gap* gapOf(uptr b) { return (Gap*)(b + 16); }
@@ -63,6 +69,10 @@ static __attribute__((noinline)) void hfree(void* p) {
   if (B->prev && ((Blk*)B->prev)->free) { const uptr a = B->prev; gapOut(a); ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
   if (hLast == b) { hTop = b; hLast = B->prev; } else gapIn(b);
 }
+#ifndef __wasm__
+// (the pieces nothing is left in given back to the system)
+static void hTrim() { for (SysPiece** w = &memAll; *w;) { SysPiece* q = *w; const uptr b = (uptr)q + 16; Blk* B = (Blk*)b; if (!B->free || ((Blk*)(b + 16 + B->n))->n) { w = &q->next; continue; } gapOut(b); hAll -= B->n; *w = q->next; munmap(q, q->n); } }
+#endif
 EX(halloc) void* xhalloc(u32 n) { return halloc(n); }
 EX(hfree) void xhfree(void* p) { hfree(p); }
 
@@ -80,7 +90,11 @@ static inline void* aalloc(u32 n) { n = (n + 15) & ~15u; if (aAt + n <= aEnd && 
 EX(aalloc) void* xaalloc(u32 n) { return aalloc(n); }
 EX(areset) void xareset() { areset(); }
 // (the arena's slabs given back: a worker's largest job isn't kept for good)
-EX(atrim) void atrim() { for (Slab* s = aFirst; s;) { Slab* n = s->next; hfree(s); s = n; } aFirst = aCur = 0; aAt = aEnd = 0; }
+EX(atrim) void atrim() { for (Slab* s = aFirst; s;) { Slab* n = s->next; hfree(s); s = n; } aFirst = aCur = 0; aAt = aEnd = 0;
+#ifndef __wasm__
+  hTrim();
+#endif
+}
 template <class T> static inline T* anew(u32 n) { return (T*)aalloc(n * sizeof(T)); }
 template <class T> static inline T* azero(u32 n) { T* p = anew<T>(n); memset(p, 0, n * sizeof(T)); return p; }
 
