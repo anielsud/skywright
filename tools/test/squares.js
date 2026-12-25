@@ -116,7 +116,7 @@ export async function runCase(c) {
     return out;
   }
   // the baked ones, against another reader: three's meshopt decoder
-  const { MeshoptDecoder: M } = await import('../../vendor/addons/meshopt_decoder.module.js'); await M.ready; const E = await K(), F = readdirSync(DIR + c.lv).filter((f) => f.endsWith('.gz')), ix = JSON.parse(readFileSync(DIR + 'index.json', 'utf8')); index(E, F.map((f) => f.slice(0, -3).split('_').map(Number)));
+  const { MeshoptDecoder: M } = await import('../../vendor/addons/meshopt_decoder.module.js'); await M.ready; const E = await K(), F = readdirSync(DIR + c.lv).filter((f) => f.endsWith('.gz')), ix = JSON.parse(readFileSync(existsSync(DIR + 'index.json') ? DIR + 'index.json' : DIR + '../squares.json', 'utf8')); index(E, F.map((f) => f.slice(0, -3).split('_').map(Number)));
   let n = 0, worst = 0, off = 0, kinds = 0, ms = 0, msAsk = 0, bytes = 0, stand = 0; const why = [], hist = {}; let s = 99; const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2654435761) + 12345) >>> 0) / 4294967296);
   for (const f of F) {
     const [a, q] = f.slice(0, -3).split('_').map(Number), z = new Uint8Array(readFileSync(DIR + c.lv + '/' + f)), t0 = performance.now(), b = openSquare(z, a, q, c.lv === 'f', !ix.water); ms += performance.now() - t0; const h = new Uint32Array(b.buffer, 0, 3); bytes += h[1]; stand += h[2]; hold(E, b);

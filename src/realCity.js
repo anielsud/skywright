@@ -310,7 +310,7 @@ export class CityScenery extends CityBuilder {
     // tile being built's); anything else asking for roads (none known: ROADS.built counts it) gets today's index.
     // the buildings on the new squares (cityFits.js): each tile's part goes with its records, and nothing of today's streets is asked for a tile
     // that is all in it (noLines)
-    this.fits = null; const SQ = !BK && D.squares; if (SQ?.index.n.length) { if (!SQ.fits) throw new Error('new squares without their buildings (cityFits.js)'); this.fits = SQ.fits.of(H); }
+    this.fits = null; const SQ = BK ? null : D.squares; if (SQ?.index.n.length) { if (!SQ.fits) throw new Error('new squares without their buildings (cityFits.js)'); this.fits = SQ.fits.of(H); }
     this.lines = !BK && this.ov?.kept && W.layout ? new TileLines(this, W.layout, this.ov) : null;
     const today = () => { const t1 = performance.now(), I = roadIndex(W); this.setbacks.ms += performance.now() - t1; return I; };
     if (BK) { this.roads = BK.roads; this.tapes = []; } else if (this.lines) { let I = null; Object.defineProperty(this, 'roads', { configurable: true, enumerable: true, get: () => this.curLines || (I ||= today()) }); }

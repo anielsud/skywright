@@ -13,10 +13,11 @@ import { unpack } from '../../src/numPack.js';
 import { COLS, fitsFile, fnv } from '../bake/fits.mjs';
 import { farFits } from '../bake/farcityFits.mjs';
 import { pack } from '../bake/pieces.mjs';
+import { C as CELLS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/city.cpp', 'src/cityKern.js', 'src/cityWork.js', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
+export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'src/cityKern.js', 'src/cityWork.js', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
-export function cases() { return [{ id: 'built as the file says' }, { id: 'broken files' }, ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }] : [])]; }
+export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }] : [])]; }
 
 // ---- the plainest city: tile 0,0 of 1000 m from (0, 0), its middle (500, 500); a record: { P: corners in m from the middle, top, g0, g1, flags ... }
 const rect = (x, z, w, d) => [[x, z], [x, z + d], [x + w, z + d], [x + w, z]];
@@ -66,6 +67,16 @@ export async function runCase({ id }) {
     const half = [null, null, null, FITS[3], null], none = build(null, 'low', { segs: new Float64Array(0) }), some = build(open(half, CITY, []), 'low', { segs: new Float64Array(0) }), own = (O) => JSON.stringify(O.filter((o) => at(o.b, 110, 115, 10, 15) || at(o.b, 10, 210, 10, 10)).map((o) => [o.b, o.y0, o.y1, o.p.look]));
     put('nothing said of a building: built as without the file', own(none.ops) === own(some.ops) && JSON.parse(own(none.ops)).length === 2 && some.asked, own(some.ops)); const bare = open(Array(5).fill(null), CITY, []); put('nothing said of a tile: nothing handed over', bare.tile(0, head(CITY)[1]) === null && !bare.all(0, LOW));
     const e = build(open(half, CITY, []), 'low'); put('one that needs the old streets, and none sent: an error', /old/.test(e.r.err || ''), e.r.err || 'built');
+  }
+  if (id === 'stoops on a slope') { /* a brownstone 8 m wide whose floor is `down` over the lowest ground at its foot: the relief's stoop (kern/cityRelief.h) */
+    const w = cityWorker(); w({ type: 'init', hdr: head(CITY)[0], qn: 'high', water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true }); const at = {};
+    for (const down of [0, 0.25, 0.5, 0.75, 1, 3.5]) {
+      const rd = Float64Array.from([11, 0, 4, 0, 1, 1, 20, 34, 35, 1, 0, 20, 3, 0, 0, 15, 0, 0, 7, 20 - down, CELLS.BROWN_WIN, 0x5a3a2c, 2.6, 0, 1, 0, 1, 0, 3, 0, NaN, 0, /* its outline, its street walls */ 0, 0, 8, 0, 8, 15, 0, 15, 1, 0, 0, 0]);
+      const [r] = w({ type: 'rel', id: 1, jobs: [{ x: 0, z: 0, fe: true, signs: true, max: 2, rd, lvs: Uint8Array.of(2) }] }), o = r.outs?.[0], ys = new Set(); if (r.err || !o) { put('built', false, r.err || 'nothing'); return out; }
+      const p = o.a?.position || o.pos, st = p.length / o.n; for (let k = 0; k < p.length; k += st) { const y = p[k + 1] / 16; if (y < 21.75) ys.add(y); } at[down] = { n: r.RS.rStoop || 0, ys: [...ys].sort((a, b) => a - b) };
+    }
+    const say = JSON.stringify(at), step = (d) => { const L = at[d].ys.filter((y) => y <= 21.7); return Math.max(...L.slice(1).map((y, k) => y - L[k])); };
+    put('its steps go down to the ground, none higher than a step', [0, 0.25, 0.5, 0.75].every((d) => at[d].n === 1 && Math.abs(at[d].ys[0] - (20 - d)) < 0.07 && step(d) < 0.32), say); put('none where the ground is too far down for them', [1, 3.5].every((d) => at[d].n === 0 && !at[d].ys.length), say);
   }
   if (id === 'broken files') {
     const whole = bake(CITY, FITS), put_ = (raw, s = sq) => fitsFile(raw, CITY, s); const is = (name, f, re) => { const w = fails(f, re); put(name, !w, w); };

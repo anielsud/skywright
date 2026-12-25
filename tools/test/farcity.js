@@ -10,15 +10,16 @@ import { decodeFarCity, FAR_CITY } from '../../src/farCity.js';
 import { boxGeometry, reliefGeometry, ReliefBuild, facing } from './ref/farcity.js'; /* (kern/horizon.h makes the same: tools/test/horizonk.js) */
 import { readRec, LEVELS } from '../../src/cityBuild.js';
 import { farCityKey } from '../bake/farcityKey.mjs';
+import { FAR, FITS } from './farfile.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farcity.js'], headless: true };
+export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farfile.js', 'tools/test/farcity.js'], headless: true };
 export function cases() { return [{ id: 'far city nyc', cost: 3 }]; }
 
 export async function runCase() {
-  const dir = REPO + 'assets/real/nyc/', cityZ = readFileSync(dir + 'city.bin.gz'), F = await decodeFarCity(readFileSync(dir + 'farcity.bin.gz')), H = F.hdr, out = [];
-  const key = farCityKey(cityZ);
-  out.push({ name: 'farcity.bin.gz baked for today\'s city.bin and bake code', ok: H.key === key, why: H.key === key ? `key ${key}` : `STALE (baked ${H.key}, today ${key}): node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc` });
+  const dir = REPO + 'assets/real/nyc/', cityZ = readFileSync(dir + 'city.bin.gz'), F = await decodeFarCity(readFileSync(FAR)), H = F.hdr, out = [];
+  const key = farCityKey(cityZ, FITS && readFileSync(FITS));
+  out.push({ name: 'farcity.bin.gz baked for today\'s city.bin and bake code', ok: H.key === key, why: H.key === key ? `key ${key}` : `STALE (baked ${H.key}, today ${key}): node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc${FITS ? ' assets/real/nyc/squares' : ''}` });
   // every tile's buildings by class: city.bin's own (low, tall by its top against LEVELS) against the far city's (a big
   // irregular footprint split into several boxes: at least as many, never fewer)
   const z = gunzipSync(cityZ), hl = z.readUInt32LE(4), C = JSON.parse(z.subarray(8, 8 + hl).toString()), ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), S = new Int16Array(ab), R = {};

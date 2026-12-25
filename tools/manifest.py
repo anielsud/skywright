@@ -13,7 +13,7 @@ few dozen requests. A file's pack: its group (a real place's files, each other f
 group, a bucket by a hash of its path, so a release that changes a few files changes only the packs they're in (and a
 pack's name has its bytes' hash: a changed pack is a new file, never a stale cached one).
 
-Later: files that aren't wanted before the hangar opens (LATER: the near ground and the traffic of the new roads' squares): in packs of
+Later: files that aren't wanted before the hangar opens (LATER: the near ground, the placed parts and the traffic of the new roads' squares): in packs of
 their own, a pack a block of BLOCK x BLOCK squares (tools/bake/SQUARES.md), so that the game can fetch those near the player first; but the
 block the place's own coordinates start in, where the airfield is, comes with the rest.
 
@@ -35,7 +35,7 @@ OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
-LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[nt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
+LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
 
 
 def block_of(rel):

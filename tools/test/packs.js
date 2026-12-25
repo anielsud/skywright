@@ -3,7 +3,7 @@
 // from the caches, with no network, with a pack that fails), nearest the player first, and that a launch cut short goes on where it was.
 import { execFileSync } from 'node:child_process'; import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join, dirname } from 'node:path'; import { fileURLToPath } from 'node:url';
 export const nodeSuite = { files: ['src/packs.js', 'src/packWorker.js', 'src/predownload.js', 'tools/manifest.py', 'tools/test/packs.js'], headless: true };
-export const cases = () => [{ id: 'the site' }, { id: 'launch and after' }, { id: 'no network' }, { id: 'a square asked for' }];
+export const cases = () => [{ id: 'the site' }, { id: 'launch and after' }, { id: 'no network' }, { id: 'a square asked for' }, { id: 'the old layout trimmed' }];
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), SQ = 'assets/real/nyc/squares/';
 const text = (p, more = '') => `${p}${more} `.repeat(40);
 function site() {
@@ -23,11 +23,19 @@ export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), S = site(), was = { fetch: globalThis.fetch, caches: globalThis.caches };
   const { Packs, Later, storeOf, siteBytes } = await import('../../src/packs.js');
   try {
-    if (c.id === 'the site') {
+    if (c.id === 'the old layout trimmed') { /* tools/bake/layout_trim.mjs: what it takes is what the game passes over (src/squares.js touches, src/layout/runtime.js), and only its files */
+      const { trimLayout, SIDE } = await import('../bake/layout_trim.mjs'), Q = await import('../../src/squares.js'), ch = (ix, iz) => ({ ix, iz, file: `${ix}_${iz}.a.gz`, pm: `${ix}_${iz}.b.gz`, mg: 'x' }), all = []; for (let i = -7; i < 9; i++) for (let j = -7; j < 9; j++) all.push(ch(i, j));
+      const ix = { v: 3, size: 500, mk: 'k', chunks: all, ground: [[0, 1, 2]], lanes: 1 }, sq = { n: [0, 0, 1, 0, -3, 2] }, T = trimLayout(ix, sq), is = { a0: -3, c0: 0, na: 5, nc: 3, is: new Uint8Array(15), at: Q.Squares.prototype.at }; for (let k = 0; k < 6; k += 2) is.is[sq.n[k + 1] * 5 + sq.n[k] + 3] = 1;
+      const game = all.filter((q) => Q.Squares.prototype.touches.call(is, q.ix * 500, q.iz * 500, (q.ix + 1) * 500, (q.iz + 1) * 500)); ok('the chunks the game passes over, no others', SIDE === Q.SIDE && game.length > 3 && JSON.stringify(game) === JSON.stringify(T.gone) && T.gone.length + T.index.chunks.length === all.length, `${T.gone.length} of ${all.length}`);
+      ok('the rest of the index as it was', JSON.stringify({ ...T.index, chunks: 0 }) === JSON.stringify({ ...ix, chunks: 0 }));
+      const d = 'assets/real/nyc/', L = d + 'layout/'; S.put(L + 'index.json', JSON.stringify(ix) + '\n'); S.put(d + 'squares.json', JSON.stringify(sq)); for (const q of all) { S.put(L + q.file); S.put(L + q.pm); } const run = (...a) => execFileSync(process.execPath, [join(REPO, 'tools/bake/layout_trim.mjs'), 'nyc', '--root', S.dir, ...a], { encoding: 'utf8' }), there = (q) => existsSync(join(S.dir, L + q.file)) && existsSync(join(S.dir, L + q.pm));
+      run(); ok('nothing done without --write', all.every(there) && readFileSync(join(S.dir, L + 'index.json'), 'utf8') === JSON.stringify(ix) + '\n'); run('--write'); ok('with it: their files gone, the others there', !T.gone.some(there) && T.index.chunks.every(there) && readFileSync(join(S.dir, L + 'index.json'), 'utf8') === JSON.stringify(T.index) + '\n' && existsSync(join(S.dir, L + '0_0.bin')));
+      ok('a second time: nothing', /^nyc: 0 of/.test(run('--write'))); return out;
+    } else if (c.id === 'the site') {
       S.run(); ok('without --site nothing is taken away', existsSync(join(S.dir, SQ + 'n/0_0.gz'))); const told = S.run('--site'), M = S.man(), one = (p) => existsSync(join(S.dir, p)), packed = M.files.filter((f) => f[0].startsWith(SQ));
       ok('every file of a square in a pack, none by itself', packed.length === S.sq.length * 4 + 2 && packed.every((f) => !one(f[0])), packed.length); ok('the rest is there both ways', M.files.filter((f) => !f[0].startsWith(SQ)).every((f) => one(f[0])) && one('assets/music/m.mp3') && one('assets/gfx/x.mat'));
       const bytes = M.files.filter(([p, n, , k, o]) => dec(readFileSync(join(S.dir, M.packs[k][0])).subarray(o, o + n)) !== text(p)); ok('each file is where the manifest says', !bytes.length, bytes[0]);
-      const later = M.files.filter((f) => M.packs[f[3]][3]).map((f) => f[0]).sort(), want = S.sq.filter(([a, q]) => a < -5 || a > 4 || q < -5 || q > 4).flatMap(([a, q]) => ['n', 't'].map((k) => `${SQ}${k}/${a}_${q}.gz`)).sort(); ok('later: near ground and traffic, but round the airfield', later.length > 4 && later.join() === want.join(), later);
+      const later = M.files.filter((f) => M.packs[f[3]][3]).map((f) => f[0]).sort(), want = S.sq.filter(([a, q]) => a < -5 || a > 4 || q < -5 || q > 4).flatMap(([a, q]) => ['n', 'p', 't'].map((k) => `${SQ}${k}/${a}_${q}.gz`)).sort(); ok('later: near ground and traffic, but round the airfield', later.length > 4 && later.join() === want.join(), later);
       const P = M.packs.filter((p) => p[3]); ok('a pack a block, told where it is', P.length === 3 && P.some((p) => p[4] === 4000 && p[5] === 0) && P.some((p) => p[4] === 12000) && P.some((p) => p[4] === -16000 && p[5] === -4000), JSON.stringify(P)); ok('the sizes said', /at launch .* later/.test(told) && M.total === M.packs.reduce((n, p) => n + p[1], 0), told); return out;
     }
     S.run('--site'); const M = S.man(), B = browser(S.dir); globalThis.fetch = B.fetch; globalThis.caches = B.caches; const n = (p) => B.net.log.filter((q) => q === p).length, pack = (p) => M.packs[M.files.find((f) => f[0] === p)[3]][0];
