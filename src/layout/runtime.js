@@ -17,11 +17,10 @@ import { Place } from '../place.js';
 import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
 import { physIndex, physAt, latticeOf, EDGE_STEP } from './mesh.js';
 import { cliffFor, cliffJob, cliffLevel, meshCliff } from './cliff.js';
-import { catIndex } from '../weld.js';
+import { ChunksK } from './chunksK.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
 import { MESH_CODE, meshKey, gHash } from './meshPack.js';
-import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { streamPool, jobStat } from '../pool.js';
 import { grant, sub, spent } from '../frameBudget.js';
@@ -35,7 +34,6 @@ import { layKey } from '../laneBake.js';
 import { gunzipped } from '../gunzip.js';
 import { lookKey, setLook } from '../matLook.js';
 
-const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const CLIFF_PAINT = 0.4; // (#565: the painted ledges' and the rock relief's share on chunks with cliff detail: matCliff)
 const FINE_D = 900, LOAD_D = 2500; // metres from the camera to a chunk's middle: fine within FINE_D; fetched within LOAD_D
 // (#521) a chunk turning fine in flight fades in over 2 s (kern/stream.h FADE_S;its streets, pavements and paving from the ground's own
@@ -46,11 +44,10 @@ const FINE_D = 900, LOAD_D = 2500; // metres from the camera to a chunk's middle
 let GEN = 0;
 // how far ahead (s) the camera's track is looked along, at its speed, for what to fetch and mesh first (prefetch: a
 // chunk ahead meshed before it's in reach); and the main thread's time (ms) a frame gives arrived meshes (at least one)
-const AHEAD = 4, BUDGET = 6, REMERGE = 400, MERGE_WAIT = 1000;
+const AHEAD = 4, BUDGET = 6, MERGE_WAIT = 1000;
 // a chunk further than DROP_D from the camera is dropped (its meshes, physics and bytes; fetched and meshed again on the
 // way back, within LOAD_D: the gap between the two keeps one at the edge from coming and going)
 const DROP_D = 4000;
-const SQ_REACH = 4400; // (m round the camera within which the new ground's squares come and go: squares.js REACH, and a square)
 // (#409) the start's baked fine points and the mesh code's text, fetched with the place (main.js startFlight, beside
 // realworld.js loadReal's chunk files): the World's early() then gives the start's chunks to the worker with their points at
 // once, so they're meshed while the World is built and set up. Before, each chunk's points were fetched from early(), and the
@@ -71,36 +68,10 @@ export async function prefetchMeshes(dir, [x, z], reach = 2600) {
 }
 const loader = new THREE.TextureLoader(), texCache = new Map();
 const tex = (name) => { if (!texCache.has(name)) { const t = loader.load(`tex/roads/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; texCache.set(name, t); } return texCache.get(name); };
-const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-const NEAR_RAILS = ['sleeper', 'steel']; /* (a fine chunk's own rails and sleepers, one mesh: nearRails; in the order they were drawn as two, the sleepers' material first) */
-const BLOCK = 4; /* (chunks a side of a block, whose coarse surfaces are drawn as one mesh: blockMesh) */
-/* (#474, draws) arrays laid end to end, one geometry: L [{ pos, nrm, idx, attrs: { name: [array, size] } }], the attributes
-   the first has (all of them have the same: one kind of part) */
-function catParts(L) {
-  let nv = 0; for (const p of L) nv += p.pos.length / 3;
-  const g = new THREE.BufferGeometry(), P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), A = {}; let o = 0;
-  for (const [a, [X, size]] of Object.entries(L[0].attrs || {})) A[a] = [new X.constructor(nv * size), size];
-  for (const p of L) { P.set(p.pos, o * 3); N.set(p.nrm, o * 3); for (const [a, [X, size]] of Object.entries(p.attrs || {})) A[a]?.[0].set(X, o * size); o += p.pos.length / 3; }
-  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); for (const [a, [X, size]] of Object.entries(A)) g.setAttribute(a, new THREE.BufferAttribute(X, size));
-  g.setIndex(new THREE.BufferAttribute(catIndex(L.map((p) => [p.idx, p.pos.length / 3])), 1)); sphereOver(g, L.map((p) => p.pos)); return g;
-}
 // a chunk's fine physics (the mesh physAt reads and its index) moved into shared memory once, as it goes active: a worker
 // told of it (onChunk) reads the very arrays, nothing copied (ground.js); made in it by the worker already (layoutWork.js), but for
 // a mesh made here (Node). Never written after.
 const sharePhys = (m, P) => { const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; }; if (!canShare()) return; m.pos = sh(m.pos); m.idx = sh(m.idx); m.phys = sh(m.phys); if (m.tk) m.tk = sh(m.tk); P.start = sh(P.start); P.list = sh(P.list); };
-/* (#469: a merged mesh's bounding sphere from its parts' boxes, each worked out once for its array (BOXES), not by
-   reading every vertex of the merge again: computeBoundingSphere over a block's rails, coarse surfaces or the skirts was
-   most of a 100-230 ms merge frame on a throttled Mac, each time a chunk came, went or changed level) */
-const BOXES = new WeakMap();
-const boxOf = (P) => { let b = BOXES.get(P); if (b) return b; b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z; }
-  BOXES.set(P, b); return b; };
-/* (a part's box from the worker that made it, gpuParts.js: known already) */
-const boxed = (o) => { if (o?.box) { if (o.pos instanceof Float32Array) BOXES.set(o.pos, o.box); else for (const k in o.pos) BOXES.set(o.pos[k], o.box[k]); } };
-const sphereOver = (g, arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
-  if (!(b[3] >= b[0])) { g.computeBoundingSphere(); return; }
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2), Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2); };
 const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); /* (an active chunk's numeric key: at) */
 /* the drawn chunks the shaders read (clip): a bit a chunk over a WIN x WIN window of chunks about the camera, in uniforms,
    not a texture: a texture was one sampler more, and today's terrain at Ultra (4 cascades' shadow maps) already used all
@@ -121,12 +92,13 @@ export class Layout {
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core)
     this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? cliffFor(w.loc.id) : null; if (!this.cl) this.clv = 0;
     if (this.cl) { const have = new Set(cs.map((c) => c.ix + ',' + c.iz)); for (const k of this.cl.chunks.keys()) if (!have.has(k)) { const [ix, iz] = k.split(',').map(Number); cs.push({ ix, iz, file: null, cliff: true }); } }
-    this.cliffGroup = new Place('layoutCliff'); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.nDrawn = 0; this.workers = [];
+    this.cliffGroup = new Place('layoutCliff'); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.workers = [];
     // which chunks are wanted, the order they're made in, the levels drawn, the fades and the ground covered (streamK.js:
     // kern/stream.h); byNum: a chunk by its number there. The shaders' copy of what is covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
+    this.ck = new ChunksK(w, this.sk, !!this.cl, () => this.winSync()); /* (what is drawn of them: kern/chunks.h) */
     this.U = { layBits: { value: new Uint32Array(WIN_U) }, layWin: { value: new THREE.Vector4(0, 0, S, 0) } }; /* (layWin: the window's corner (m), its cells' size and how many a side; 0 wide until the first chunk's drawn) */
-    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.wet = new Map(); this.waterVer = 0; this.rblocks = new Map(); this.rdirty = new Set(); this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
+    this.out = [0, 0, 1, 0]; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
     this.wallsOn = !(typeof location !== 'undefined' && /[?&]laywalls=0\b/.test(location.search || '')); /* (false: no retaining walls drawn or felt (?laywalls=0, to compare shots)) */
     this.place = !(typeof location !== 'undefined' && /[?&]layplace=0\b/.test(location.search || '')); // (false: what stands on the roads placed as before this (?layplace=0, to compare shots))
   }
@@ -164,10 +136,11 @@ export class Layout {
     if (this.fades) for (const k of ['tarmac', 'alley', 'gravel', 'pavers', 'walk', 'track']) groundFade(this.mats[k], D);
     // (a railway's bed, its sleepers and rails (realBuildings.js's look), a rail bridge's deck and a rail tunnel's tube (roads.js's))
     Object.assign(this.mats, { ballast: roadMat('gravel_d', 0x4e463e), sleeper: new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.95 }), steel: new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4 }),
-      railPair: railPair(), deck: new THREE.MeshStandardMaterial({ color: 0x9a968e, roughness: 0.9 }), tube: new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }) });
+      deck: new THREE.MeshStandardMaterial({ color: 0x9a968e, roughness: 0.9 }), tube: new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }) });
     // (the retaining walls (walls.js): grey stone in the Alps, concrete elsewhere; the paving's texture, in metres along and up (uv / 3))
     const stone = REGION[loc.id] === 'ch', wt = loader.load('tex/roads/sidewalk_d.jpg'); wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.colorSpace = THREE.SRGBColorSpace; if (stone) wt.repeat.set(2, 2);
     this.mats.wall = new THREE.MeshStandardMaterial({ map: wt, color: stone ? 0xf2ece2 : 0xffffff, roughness: 0.92 }); /* (the texture is the colour: a tint under it as well left the wall's albedo about 0.1, near black in shade) */
+    this.ck.open(this.mats, !!this.matCliff);
     this.matList = [this.mats.ground, this.mats.alley, this.mats.gravel, this.mats.pavers, this.mats.ballast];
     // every material an empty stand-in (as roads.js's), so its shaders compile in the flight's warm-up, before any chunk
     // is drawn: the shadow ones too of those that cast one (a deck's, show; a retaining wall's, walls), drawn in the
@@ -190,9 +163,8 @@ export class Layout {
   lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeK(this.w, grid, latticeOf(L, grid), latticeHeights) }; }
   // a chunk held here, its number noted (how: 1, its file on the way; 2, in)
   hold1(c, how) { if (this.gone) return; c.n = this.sk.num(c.ix, c.iz); this.byNum[c.n] = c; this.sk.E.stHeld(this.sk.p, c.n, how - 1); }
-  get maskVer() { return this.sk.version; } /* (the covered ground's changes) */
   get queue() { return { size: this.sk.waiting }; } /* (meshes asked for and not sent; drawn: chunks drawn) */
-  get drawn() { return { size: this.nDrawn }; }
+  get drawn() { return { size: this.ck.drawn }; }
   // a chunk's file, fetched and decoded (once)
   load(k) {
     let c = this.chunks.get(k); if (c) return c.ready.then(() => c); const e = this.index.get(k);
@@ -265,7 +237,7 @@ export class Layout {
   liveWhy(c, B) { const e = this.index.get(c.k); return !e?.pm ? 'no_pm' : globalThis.SKY_BAKED_MESH === false || this.mk == null ? 'off' : c.bakedFail ? c.bakedFail : !B ? 'lost' : !B.pts ? 'used' : 'mg'; }
   // until the first view is in (behind the loading screen) a mesh is drawn as it arrives; then a few a frame (update)
   eager() { const st = this.stats; return !st || (st.firstViewMs == null && performance.now() - st.t0 < 10000); }
-  arrive(r) { const t = performance.now(), c = this.chunks.get(r.id); if (r.tr != null) jobStat('layout.' + r.level, 'hold', t - r.tr); if (c && c.uid === r.uid) { this.got(c, r.level, r.m, r.d); jobStat('layout.' + r.level, 'apply', performance.now() - t); } } // (not a dropped chunk's: unload. Its wait to be applied and the applying: pool.js JOBS)
+  arrive(r) { const t = performance.now(), c = this.chunks.get(r.id); if (r.tr != null) jobStat('layout.' + r.level, 'hold', t - r.tr); if (c && c.uid === r.uid) { this.got(c, r.level, r.m, r.B); jobStat('layout.' + r.level, 'apply', performance.now() - t); } } // (not a dropped chunk's: unload. Its wait to be applied and the applying: pool.js JOBS)
   // the main thread's time in layout work from t0 (a frame's update, an arrived mesh): the longest, and how many over 50 ms in flight
   note(t0) { const ms = performance.now() - t0, st = this.stats; if (!st) return; if (st.firstViewMs == null) { st.loadMainMax = Math.max(st.loadMainMax, ms); return; } st.mainMax = Math.max(st.mainMax, ms); if (ms > 50) st.long++; }
   // on each side of a chunk with no layout chunk beside it (the layout's outer edge), today's terrain there at the side's
@@ -280,169 +252,39 @@ export class Layout {
     if (cs.some((h) => h != null)) (out ||= {}).c = cs;
     return out;
   }
-  // a mesh arrived (d: what it's drawn with, draw.js; null: tools, nothing drawn)
-  got(c, level, m, d) {
+  // a mesh arrived (m: what physics reads, a fine one's, null for a coarse one; B: what is drawn of it, one block, layoutWork.js; null: tools, nothing drawn)
+  got(c, level, m, B) {
     if (this.gone) return;
-    c.m[level] = m; if (d) { (c.d ||= {})[level] = d; boxed(d.rails); boxed(d.water); boxed(d.wall); } if (c.n == null || this.byNum[c.n] !== c) this.hold1(c, 2); this.sk.E.stHave(this.sk.p, c.n, d ? (level === 'fine' ? FINE : COARSE) : 0);
+    if (m) c.m[level] = m; if (c.n == null || this.byNum[c.n] !== c) this.hold1(c, 2); if (B) this.ck.put(c.n, level === 'fine' ? FINE : COARSE, B, c.cliff); else this.sk.E.stHave(this.sk.p, c.n, 0);
     const st = this.stats; this.ringCheck();
     if (level === 'fine' && !c.phys) { // physics starts with the fine mesh
       c.phys = m.index || physIndex(c.L, m); this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
-      sharePhys(m, c.phys); if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
-      if (this.mats) this.railsFor(c, d?.rails);
-      if (this.wallsOn && m.walls?.length) this.wallsFor(c, m.walls, d?.wall);
+      sharePhys(m, c.phys); if (this.wallsOn && m.walls?.length) c.wallSeg = m.walls; /* (its retaining walls, walls.js: segments of SEG_N; what runs into them: hitsK.js) */ if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
+      if (B) this.ck.works(c.n, B, this.wallsOn);
       const box = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (this.place) for (const f of this.subs) f(box); // (what stands on it re-placed: onActive)
     }
     if (!this.mats) return; // (no drawing: tools)
     // (drawn at the level wanted, or at whatever level came first: coarse shows until fine is in, never today's roads
     // after; behind the loading screen now, in flight by update, a frame after the physics, within its budget)
-    if (this.eager()) { const want = Math.hypot(c.cx - this.cam.x, c.cz - this.cam.z) < FINE_D ? 'fine' : 'coarse'; if (level === want || !c.shown) this.show(c, c.d?.[want] ? want : level); }
+    if (this.eager()) { const want = Math.hypot(c.cx - this.cam.x, c.cz - this.cam.z) < FINE_D ? 'fine' : 'coarse'; if (level === want || !c.shown) this.show(c, want, level); }
     this.progress();
   }
   // the share of the first view in (the ring fine and drawn, the rest drawn): the loading screen's progress; 1: in, or
   // given up waiting (eager)
   progress() { const st = this.stats; if (!st || st.firstViewMs != null || !this.eager()) return 1; let n = 0; const F = this.first; for (const k of F.ring) n += this.chunks.get(k)?.m.fine && this.isDrawn(k) ? 1 : 0; for (const k of F.view) n += this.isDrawn(k) ? 1 : 0;
     if (n < st.ring + st.view) return n / (st.ring + st.view); st.firstViewMs = performance.now() - st.t0; return 1; }
-  // the skirts about a drawn chunk (m: its mesh, either level: the same edge points): on each side whose neighbour isn't
-  // drawn (and the neighbour's facing it, gone)
-  skirtsFor(c, m) {
-    for (const [dx, dz] of SIDES) { const nk = (c.ix + dx) + ',' + (c.iz + dz), back = nk + ':' + (-dx) + ',' + (-dz);
-      if (this.sk.drawn(this.sk.num(c.ix + dx, c.iz + dz))) { if (this.skirts.delete(back)) this.skirtsDirty = true; continue; }
-      const sk = this.skirt(c, m, dx, dz); if (sk) { this.skirts.set(c.k + ':' + dx + ',' + dz, sk); this.skirtsDirty = this.skirtsAdd = true; } }
-  }
-  // a wall on one side of a chunk from its edge to today's ground there: the two needn't meet, and without it the sky
-  // showed through (#297: the white sliver at Lauterbrunnen's chunk, where a road's bank met today's ground metres off)
-  skirt(c, m, dx, dz) {
-    const L = c.L, P = m.pos, n = P.length / 3, w = this.w, out = [], nrm = [], idx = [];
-    const onSide = (k) => (dx ? P[k * 3] === (dx < 0 ? L.x0 : L.x0 + L.size) : P[k * 3 + 2] === (dz < 0 ? L.z0 : L.z0 + L.size));
-    const ks = []; for (let k = 0; k < n; k++) if (onSide(k)) ks.push(k); ks.sort((a, b) => (dx ? P[a * 3 + 2] - P[b * 3 + 2] : P[a * 3] - P[b * 3]));
-    const was = this.on; this.on = false; const T = ks.map((k) => w.sampleGrid(P[k * 3], P[k * 3 + 2])); this.on = was; // (today's ground: World.sampleGrid without the layout)
-    for (let q = 0; q + 1 < ks.length; q++) { const a = ks[q], b = ks[q + 1], ya = P[a * 3 + 1], yb = P[b * 3 + 1], lo = Math.min(ya, yb, T[q], T[q + 1]) - 0.3, hi = Math.max(ya, yb, T[q], T[q + 1]);
-      if (hi - lo < 0.35) continue; const A = [P[a * 3], P[a * 3 + 2]], B = [P[b * 3], P[b * 3 + 2]];
-      const b0 = out.length / 3, Nm = this.cl ? m.nrm : null, na = Nm ? [Nm[a * 3], Nm[a * 3 + 1], Nm[a * 3 + 2]] : [dx, 0, dz], nb = Nm ? [Nm[b * 3], Nm[b * 3 + 1], Nm[b * 3 + 2]] : [dx, 0, dz]; out.push(A[0], hi, A[1], B[0], hi, B[1], B[0], lo, B[1], A[0], lo, A[1]); nrm.push(...na, ...nb, ...nb, ...na); idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3); } /* (a quad's 4 corners, indexed: #480; with cliff detail (#565) lit as the ground at its top edge: a skirt where a cliff's lifted edge meets today's terrain, at the edge of the layout's reach, reads as that ground, not as a dark line) */
-    return out.length ? { pos: out, nrm, idx } : null;
-  }
-  /* every skirt in one mesh (a draw, not one a chunk's side), made again when one comes or goes (update) */
-  skirtMesh() {
-    this.skirtsDirty = false;
-    this.sink?.skirts(); /* (#642 P3: the core's draw side merges them, src/gfx/layers/layout.js) */
-  }
-  /* a block's coarse surfaces, in one mesh: a group (a draw) per material for all of them, not per chunk (made again when one
-     comes, goes or turns fine: update) */
-  blockMesh(B) {
-    if (this.wet.delete('block ' + B.k)) this.waterVer++;
-    for (const c of B.cs) this.dropWater(c);
-    const ss = [...B.cs].map((c) => c.d.coarse.surf); if (!ss.length) { for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } this.blocks.delete(B.k); this.sink?.block(B); return; }
-    this.blockWater(B);
-    this.sink?.block(B); for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } B.ms = []; this.blockWalls(B); /* (#642 P3: the core's draw side merges the surfaces and ribbons) */
-  }
-  /* a block's retaining walls in one mesh (blockMesh) */
-  blockWalls(B) {
-    B.ms ||= []; const ws = [...B.cs].filter((c) => c.walls);
-    if (ws.length > 1) { const W = ws.map((c) => { const a = c.walls.geometry.attributes; return { pos: a.position.array, nrm: a.normal.array, idx: c.walls.geometry.index.array, attrs: { uv: [a.uv.array, 2] } }; });
-      const m = new THREE.Mesh(catParts(W), this.mats.wall); m.castShadow = m.receiveShadow = true; m.name = 'layout block ' + B.k + ' walls'; this.group.add(m); B.ms.push(m); for (const c of ws) c.walls.visible = false; }
-    else for (const c of ws) c.walls.visible = true;
-  }
-  /* the water of what is drawn (the ground's part under the water level; the sea is left out of a drawn chunk): a fine chunk's own by its key, a block's coarse chunks' together. waterVer:
-     something came or went (gfx/layers/water.js takes it up in the same frame) */
-  blockWater(B) { const parts = [...B.cs].map((c) => c.d.coarse.water).filter(Boolean); if (parts.length) { this.wet.set('block ' + B.k, { parts, cliff: false }); this.waterVer++; } }
-  dropWater(c) { if (this.wet.delete(c.k)) this.waterVer++; }
-  show(c, level) {
-    const d = c.d?.[level]; if (!d) return;
-    /* (New mode in flight, #642 readiness 2: held by the core's draw side until what it draws there is drawable, the block
-       merged with it or the fine chunk's programs and textures in, src/gfx/layers/layout.js Sink.hold; before, today's
-       ground was cut away at once and the water showed through the hole for seconds while the block waited its merge) */
-    /* (readiness 3: also while eager() still holds once the flight shows, Sink.inFlight: eager lasts till the start's first
-       view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine;
-       a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
-    if (!this.sk.drawn(c.n)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c); else this.markDrawn(c, level); }
-    if (level !== 'coarse') this.dropWater(c); /* (turning coarse, its fine water stays till its block's has it: blockMesh. The sea is cut out under the chunk all the while) */
-    // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
-    // (draw.js drawBuffers, in the worker: the main thread only wraps its arrays)
-    /* (a coarse surface goes into its block's one mesh, BLOCK chunks a side (blockMesh); a fine one is its own) */
-    const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK);
-    if (level === 'coarse') { (this.blocks.get(bk) || this.blocks.set(bk, { k: bk, cs: new Set(), mesh: null }).get(bk)).cs.add(c); this.blocksDirty.add(bk); }
-    else { if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk);
-      if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */
-    }
-    if (d.water && level !== 'coarse') { this.wet.set(c.k, { parts: [d.water], cliff: !!c.cliff }); this.waterVer++; } /* (a coarse chunk's goes into its block's: blockWater) */
-    const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
+  // a chunk drawn at a level, or at `other` where that isn't in
+  show(c, level, other = null) {
+    /* (in flight a chunk's first drawing, and today's ground cut away under it, waits till what is drawn there can be seen, its square laid together with it or its programs and textures in
+       (kern/chunks.h, land.h marks): cut away at once, the water showed through the hole for seconds, #642 readiness 2. Also while eager() still holds once the flight shows: it lasts till
+       the start's first view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine; a jump away from the start), readiness 3) */
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
-    this.sk.E.stShow(this.sk.p, c.n, level === 'fine' ? FINE : COARSE, this.fades && !this.eager() && !STEP.on ? 1 : 0);
-    this.sink?.chunk(c, level); /* (#642 P3: drawn by the core, src/gfx/layers/layout.js; a coarse one with its block) */
+    const eager = this.eager(), L = (lv) => (lv ? LEVEL.indexOf(lv) : 0); c.shown = LEVEL[this.ck.show(c.n, L(level), L(other), !eager || this.ck.inFlight(), this.fades && !eager && !STEP.on)];
   }
   isDrawn(k) { const e = this.index.get(k); return !!e && this.sk.drawn(this.sk.num(e.ix, e.iz)); }
-  /* a chunk's first drawing: the mask (today's ground and roads not drawn there) and the skirts start with it */
-  markDrawn(c, level) {
-    if (this.gone || this.sk.drawn(c.n)) return; /* (gone: the draw side lets go of what it held after the World is disposed) */
-    this.sk.E.stMark(this.sk.p, c.n, 1); this.nDrawn++; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); this.winSync();
-    this.skirtsFor(c, c.m[level]);
-  }
   // each frame: the fading chunks a step on (kern/stream.h fadeOn; FADE_S s from one end to the other): drawn at that step
   // (kern/land.h); one faded out is due its coarse level
   fadeOn(now) { if (!this.gone) this.sk.fade(now); }
-  // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (their mesh made in the worker,
-  // gpuParts.js wallMesh; null: tools, nothing drawn) and felt by the cars (wallBoxes: as a building's)
-  wallsFor(c, S, W) {
-    c.wallSeg = S; c.wallCells = null; if (!this.mats || !W) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(W.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(W.nrm, 3)); g.setAttribute('uv', new THREE.BufferAttribute(W.uv, 2)); g.setIndex(new THREE.BufferAttribute(W.idx, 1)); sphereOver(g, [W.pos]);
-    const me = new THREE.Mesh(g, this.mats.wall); me.name = 'layout walls ' + c.k; me.castShadow = me.receiveShadow = true; c.walls = me; this.group.add(me);
-  }
-  // its walls' boxes: along each segment, between its faces, foot to top, in cells of 50 m by their middles (reach WALL_REACH); worked
-  // out when something first asks about walls there
-  cellsOf(c) {
-    const S = c.wallSeg, cells = (c.wallCells = new Map()), e = { layoutWall: true };
-    for (let o = 0; o < S.length; o += SEG_N) { const ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], o0 = S[o + 10], o1 = S[o + 11], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue;
-      const mx = (ax + bx) / 2 + nx * (o0 + o1) / 2, mz = (az + bz) / 2 + nz * (o0 + o1) / 2, b = { x: mx, z: mz, ux: (bx - ax) / l, uz: (bz - az) / l, hl: l / 2 + 0.05, hw: (o1 - o0) / 2, y0: Math.min(S[o + 7], S[o + 9]), y1: Math.max(S[o + 6], S[o + 8]), e }, k = Math.floor(mx / 50) + ',' + Math.floor(mz / 50); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
-    return cells;
-  }
-  // the retaining walls' boxes within r of (x, z), added to out (World.wallBoxes: what a car or bike meets as a building's wall)
-  wallBoxes(x, z, r, out) {
-    if (!this.on) return out; const R = r + WALL_REACH;
-    for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) { const c = this.chunkAt(Math.floor(i * 50 / this.size), Math.floor(j * 50 / this.size)); const L = c?.wallSeg && (c.wallCells || this.cellsOf(c)).get(i + ',' + j); if (L) for (const b of L) if ((b.x - x) ** 2 + (b.z - z) ** 2 <= (r + b.hl + b.hw) ** 2) out.push(b); }
-    return out;
-  }
-  // a chunk's railways (draw.js railBuffers, made in the worker): their meshes, and a rail bridge's piers down to today's
-  // ground (the World's terrain: here)
-  railsFor(c, rb) {
-    if (!rb) return; const A = {}; for (const k of Object.keys(rb.pos)) A[k] = [rb.pos[k], rb.nrm[k], rb.idx[k]];
-    // (a deck's piers, where it's 3 m or more over the ground: with the deck)
-    const pr = [], pn = [], R = rb.piers, quad = (a, b, cc, d) => { for (const [p, q, r] of [[a, b, cc], [a, cc, d]]) { const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1; for (const v of [p, q, r]) { pr.push(v[0], v[1], v[2]); pn.push(nx / l, ny / l, nz / l); } } }; /* (flat normals, as computeVertexNormals gave them) */
-    for (let q = 0; q < R.length; q += 6) { const x = R[q], z = R[q + 1], top = R[q + 2], gy = this.w.sampleGrid(x, z); if (top - gy < 3) continue; const ux = R[q + 3], uz = R[q + 4], hx = 0.8, hz = R[q + 5], cx = (a, o) => [x + ux * a - uz * o, z + uz * a + ux * o];
-      for (const [a0, o0, a1, o1] of [[-hx, -hz, hx, -hz], [hx, -hz, hx, hz], [hx, hz, -hx, hz], [-hx, hz, -hx, -hz]]) { const p = cx(a0, o0), qq = cx(a1, o1); quad([p[0], gy - 1, p[1]], [qq[0], gy - 1, qq[1]], [qq[0], top, qq[1]], [p[0], top, p[1]]); } }
-    if (pr.length) { const [P0, N0, I0] = A.deck || [new Float32Array(0), new Float32Array(0), new Uint32Array(0)], P = new Float32Array(P0.length + pr.length), N = new Float32Array(P.length); P.set(P0); P.set(pr, P0.length); N.set(N0); N.set(pn, N0.length);
-      const nv0 = P0.length / 3, I = new Uint32Array(I0.length + pr.length / 3); I.set(I0); for (let i = 0; i < pr.length / 3; i++) I[I0.length + i] = nv0 + i; A.deck = [P, N, I]; } /* (the piers' triangles as they are, after the deck's) */
-    c.railArr = A; this.railsDirty(c); this.nearRails(c);
-  }
-  /* a chunk's railways changed (in, gone, or its level: the rails and sleepers drawn near only, on a fine chunk): its
-     block's drawn again (railBlock) */
-  railsDirty(c) { const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK); (this.rblocks.get(bk) || this.rblocks.set(bk, { k: bk, cs: new Set(), ms: [] }).get(bk)).cs.add(c); this.rdirty.add(bk); }
-  /* a chunk's rails and sleepers (drawn on a fine chunk only: sub-pixel further), its own meshes wrapping its arrays (#469:
-     they were in the block's merge, the block's ~10-20 MB of them copied, bounded and uploaded again in one frame each time
-     any of its chunks changed level: 100-230 ms frames on a throttled Mac, the tablet's 250-340 ms 'layout' steps). Gone
-     when it isn't fine, or is dropped (off: true) */
-  nearRails(c, off = false) {
-    const want = !off && c.shown === 'fine' && c.railArr && this.mats;
-    if (c.railNear && !want) { for (const m of c.railNear) { this.group.remove(m); m.geometry.dispose(); } c.railNear = null; }
-    if (!want || c.railNear) return; c.railNear = [];
-    /* (#474: the rails and the sleepers one mesh, one draw: each one's colour, metalness and roughness per vertex, railPair) */
-    const L = []; for (const k of NEAR_RAILS) { const a = c.railArr[k]; if (!a || !a[0].length) continue; const nv = a[0].length / 3, m = this.mats[k], col = new Float32Array(nv * 3), mr = new Float32Array(nv * 2);
-      for (let v = 0; v < nv; v++) { col[v * 3] = m.color.r; col[v * 3 + 1] = m.color.g; col[v * 3 + 2] = m.color.b; mr[v * 2] = m.metalness; mr[v * 2 + 1] = m.roughness; }
-      L.push({ pos: a[0], nrm: a[1], idx: a[2], attrs: { color: [col, 3], aMR: [mr, 2] } }); }
-    if (!L.length) return;
-    const me = new THREE.Mesh(catParts(L), this.mats.railPair); me.receiveShadow = true; me.name = 'layout rails ' + c.k + ' near'; this.group.add(me); c.railNear.push(me);
-  }
-  /* a block's railways (but the near rails and sleepers: nearRails), a mesh per material for all its chunks (a draw each,
-     not one per chunk and material): made again when one of its chunks comes or goes */
-  railBlock(B) {
-    for (const m of B.ms) { this.group.remove(m); m.geometry.dispose(); } B.ms = [];
-    for (const c of [...B.cs]) if (!c.railArr || this.chunks.get(c.k) !== c) B.cs.delete(c); if (!B.cs.size) { this.rblocks.delete(B.k); return; }
-    for (const k of ['ballast', 'deck', 'tube']) { const L = [];
-      for (const c of B.cs) { const a = c.railArr[k]; if (a && a[0].length) L.push(a); } if (!L.length) continue;
-      let n = 0; for (const [P] of L) n += P.length; const P = new Float32Array(n), N = new Float32Array(n); let o = 0; for (const [p, q] of L) { P.set(p, o); N.set(q, o); o += p.length; }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setIndex(new THREE.BufferAttribute(catIndex(L.map((a) => [a[2], a[0].length / 3])), 1));
-      if (k === 'ballast') { const nv = n / 3; g.setAttribute('aRoad', new THREE.BufferAttribute(new Float32Array(nv * 4), 4)); g.setAttribute('aLane', new THREE.BufferAttribute(new Float32Array(nv), 1)); }
-      sphereOver(g, L.map((a) => a[0])); const me = new THREE.Mesh(g, this.mats[k]); me.receiveShadow = true; me.castShadow = k === 'deck'; me.name = 'layout rails ' + B.k + ' ' + k; this.group.add(me); B.ms.push(me); }
-  }
   // the place's start, about (World's constructor, before the rest of the World is built: main.js startFlight's guess):
   // the chunks within LOAD_D of it that are in hand (pre: fetched with the place, realworld.js loadReal; only ground)
   // given to the workers now, fine within FINE_D, coarse beyond, so they're meshed while the World is built. Not those
@@ -472,16 +314,8 @@ export class Layout {
   // a chunk dropped (beyond DROP_D): its meshes, rails and skirts gone (its drawn neighbours given a skirt on that side),
   // its mask and physics off, its bytes freed; a mesh of it still on the way is let go (arrive: uid)
   unload(c) {
-    const was = this.sk.drawn(c.n); if (this.byNum[c.n] === c) { this.sk.E.stDrop(this.sk.p, c.n); this.byNum[c.n] = null; }
+    if (this.byNum[c.n] === c) { this.ck.drop(c.n); this.byNum[c.n] = null; }
     this.done = this.done.filter((r) => r.id !== c.k);
-    if (c.railArr) { this.railsDirty(c); this.nearRails(c, true); }
-    this.dropWater(c);
-    { const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK); if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk); }
-    if (c.walls) { c.walls.geometry.dispose(); this.group.remove(c.walls); }
-    this.sink?.drop(c);
-    for (const [dx, dz] of SIDES) if (this.skirts.delete(c.k + ':' + dx + ',' + dz)) this.skirtsDirty = true;
-    if (was) { this.nDrawn--; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); this.winSync();
-      for (const [dx, dz] of SIDES) { const nb = this.chunks.get((c.ix + dx) + ',' + (c.iz + dz)); if (!nb || !this.sk.drawn(nb.n) || !nb.shown) continue; const sk = this.skirt(nb, nb.m[nb.shown], -dx, -dz); if (sk) { this.skirts.set(nb.k + ':' + (-dx) + ',' + (-dz), sk); this.skirtsDirty = true; } } }
     if (c.phys && this.chunkSubs && this.act.has(akey(c.ix, c.iz))) for (const f of this.chunkSubs) f(c, false);
     this.active.delete(c.k); this.act.delete(akey(c.ix, c.iz)); this.chunks.delete(c.k); this.on = this.active.size > 0; if (this.stats) this.stats.dropped++;
   }
@@ -498,7 +332,7 @@ export class Layout {
     const t0 = performance.now(), x = cam.position.x, z = cam.position.z; this.cam.x = x; this.cam.z = z;
     if (!this.stats) this.begin(x, z);
     if (this.mats) this.fadeOn(t0); let tS = performance.now(); sub('lay.fade', tS - t0); // (#521: the chunks fading in or out a step on)
-    if (this.sq) { this.sq.update(x, cam.position.y, z); const v = this.sq.version; if (v !== this.sqVer) { this.sqVer = v; this.coverRects.push([x - SQ_REACH, z - SQ_REACH, x + SQ_REACH, z + SQ_REACH]); this.coverVer = -1; } } sub('lay.squares', performance.now() - tS); tS = performance.now();
+    if (this.sq) { this.sq.update(x, cam.position.y, z); const v = this.sq.version; if (v !== this.sqVer) { this.sqVer = v; this.winSync(); /* (which of its fine cells are covered: kern/stream.h fineWindow) */ } } sub('lay.squares', performance.now() - tS); tS = performance.now();
     if (this.sk.look(x, z, t0)) this.winSync(); // (the camera's track: its speed smoothed over about half a second)
     this.scan(); { const t = performance.now(); sub('lay.scan', t - tS); tS = t; } // (stages timed for a long frame's record, diag.js)
     // (the drawings due, the nearest first: a level wanted that's in, or a chunk's first; then the arrived meshes (their
@@ -506,7 +340,7 @@ export class Layout {
     /* (none when nothing changed: no mesh in since, the camera within 20 m of the last look, nothing held over for want of budget;
        a fine one turning coarse fades out first (#521): kern/stream.h due) */
     const due = this.mats ? this.sk.due(this.fades && !STEP.on, t0) : []; let did = 0; this.pump(); // (what it asked for)
-    const BG = due.length || this.done.length || this.blocksDirty.size || this.rdirty.size || this.skirtsDirty ? grant('layout', BUDGET) : BUDGET; // (the frame's streaming share, frameBudget.js: when there's something to draw or merge)
+    const ck = this.ck, BG = due.length || this.done.length || ck.busy ? grant('layout', BUDGET) : BUDGET; // (the frame's streaming share, frameBudget.js: when there's something to draw or merge)
     for (const q of due) { if (did && performance.now() - t0 >= BG) { this.sk.E.stLater(this.sk.p); break; } const c = this.byNum[q >> 2]; if (c) this.show(c, LEVEL[q & 3]); did++; }
     { const t = performance.now(); sub('lay.show', t - tS); tS = t; }
     for (let n = 0; this.done.length && ((!did && !n) || performance.now() - t0 < BG); n++) { let b = 0, bp = Infinity; this.done.forEach((r, q) => { const c = this.chunks.get(r.id), p = c && this.byNum[c.n] === c ? this.sk.E.stPrio(this.sk.p, c.n, r.level === 'fine' ? FINE : COARSE) : 0; if (p < bp) { bp = p; b = q; } }); this.arrive(this.done.splice(b, 1)[0]); }
@@ -515,51 +349,16 @@ export class Layout {
        frame with the arrivals before, 50-80 ms. Loading and the test stepper: all at once, as before) */
     const all = STEP.on || this.eager(), mt = performance.now(); let merges = 0; sub('lay.arrive', mt - tS); tS = mt;
     const may = () => all || (!merges && (mt - t0 < BG || mt - (this.mergeWait ??= mt) >= MERGE_WAIT)), did1 = () => { merges++; this.mergeWait = null; };
-    // (a block's merged meshes rebuilt at most every REMERGE ms: while chunks arrive one after another (the start's ring), each
-    // arrival re-merged its whole block again, #371)
+    // (which square of coarse chunks, and whether the skirts: kern/chunks.h, each at most every 400 ms)
     const now = performance.now();
-    if (this.blocksDirty.size) for (const k of [...this.blocksDirty]) { const B = this.blocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; if (B && !may()) { this.mergeWait ??= mt; break; } this.blocksDirty.delete(k); if (B) { this.blockMesh(B); B.at = now; did1(); } }
-    if (this.skirtsDirty && this.mats && (this.skirtsAdd || performance.now() - (this.skirtAt ?? -1e9) >= REMERGE)) { if (may()) { this.skirtMesh(); this.skirtAt = performance.now(); this.skirtsAdd = false; did1(); } else this.mergeWait ??= mt; } // (one gone only (a crack no longer there, its skirt hidden under the chunk drawn now): with the others at most every REMERGE ms, #469)
-    if (this.rdirty.size) for (const k of [...this.rdirty]) { const B = this.rblocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; if (B && !may()) { this.mergeWait ??= mt; break; } this.rdirty.delete(k); if (B) { this.railBlock(B); B.at = now; did1(); } }
+    for (let q; (q = ck.due(now)) >= 0;) { if (!may()) { this.mergeWait ??= mt; break; } ck.join(q, now); did1(); }
+    if (this.mats && ck.hemsDue(performance.now())) { if (may()) { ck.hems(performance.now()); did1(); } else this.mergeWait ??= mt; }
     { const t = performance.now(); sub('lay.merge', t - tS); tS = t; }
-    if (this.mats && this.coverVer !== this.maskVer) { this.cover(); sub('lay.cover', performance.now() - tS); }
     const st = this.stats; this.progress(); if ((st.firstViewMs != null || !this.eager()) && this.mats) { st.frames++; // (in flight: what's waiting, what's late; also once the start's 10 s are over without its first view all drawn (progress gives up then, firstViewMs stays null): else the stand-ins below were drawn all flight, ~15 draws)
       if (t0 - (st.lookedAt ?? -1e9) < 250) { spent('layout'); this.note(t0); return; } st.lookedAt = t0; // (what's waiting and late: looked at 4 times a second, not every frame, #469)
       const { waiting, late } = this.sk.late(t0); st.backlog = Math.max(st.backlog, waiting);
       st.coarseNear = Math.max(st.coarseNear, late); if (late) st.coarseNearFrames++; st.chunks = this.chunks.size; }
     spent('layout'); this.note(t0);
-  }
-  /* today's ground and road meshes (clip's materials: the core's terrain, the outer tiles, the road tiles' ribbons) lying
-     wholly inside drawn chunks: every pixel of them would be discarded (clip), so they're not drawn at all (out of every
-     camera's layers), nor their draw calls paid; back when a chunk under them goes.
-     Again whenever the mask changes, or a mesh is added (touch: a road tile or an outer tile built) */
-  cover() {
-    this.coverVer = this.maskVer; const w = this.w;
-    const box = (o) => { const u = o.userData; if (!u.layW) { const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); o.updateWorldMatrix(true, false); u.layW = g.boundingBox.clone().applyMatrix4(o.matrixWorld); } return u.layW; }; /* (these meshes don't move: their box once) */
-    /* (#469: the meshes listed again only when one was added (touch); looked at again only if new, or over a chunk drawn
-       or dropped since the last time (coverRects), not every one of them each time) */
-    if (!this.coverList) { const L = (this.coverList = []), visit = (o) => { if (o.isMesh && !Array.isArray(o.material) && o.material?.userData.layoutClip && o.geometry) L.push(o); for (const ch of o.children) visit(ch); }; for (const r of [w.terrain, w.roadGroup, w.tiles?.group]) if (r) visit(r); }
-    const D = this.coverRects; this.coverRects = [];
-    for (const o of this.coverList) {
-      const u = o.userData, b = box(o);
-      if (u.layBox !== undefined && !D.some((r) => b.max.x > r[0] && b.min.x < r[2] && b.max.z > r[1] && b.min.z < r[3])) continue;
-      const c = !b.isEmpty() && this.drawnOver(b.min.x, b.min.z, b.max.x, b.max.z); if (u.layBox === undefined) { u.layBox = false; u.layMask = o.layers.mask; }
-      if (c !== u.layBox) { if (c) { u.layMask = o.layers.mask; o.layers.mask = 0; } else o.layers.mask = u.layMask; u.layBox = c; }
-      if (u.core && !c && !o.castShadow) this.trimCore(o);
-    }
-  }
-  /* a core terrain chunk (World.coreChunks, 4 km across, so seldom wholly under drawn chunks): its grid cells wholly in drawn
-     chunks left out of its triangles (#480: their pixels were all shaded and then discarded by the mask, ~3 of 4 of the core's
-     over New York); a cell partly in one stays, the mask cutting it as before. Not when it casts a shadow (Medium+). */
-  trimCore(o) {
-    const g = o.geometry, C = o.userData.core, P = g.attributes.position.array, n = C.n, m = C.m, dst = g.index.array, src = (C.full ||= dst.slice());
-    let q = 0;
-    for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) {
-      const a = (j * n + i) * 3, b = ((j + 1) * n + i + 1) * 3;
-      if (this.drawnOver(Math.min(P[a], P[b]), Math.min(P[a + 2], P[b + 2]), Math.max(P[a], P[b]), Math.max(P[a + 2], P[b + 2]))) continue;
-      const k = (j * (n - 1) + i) * 6; for (let e = 0; e < 6; e++) dst[q++] = src[k + e];
-    }
-    g.setDrawRange(0, q); g.index.needsUpdate = true;
   }
   /* the shaders' window of drawn chunks (WIN) about the camera, as it is now */
   winSync() { const { i, j, n, s } = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * s, j * s, s, n); }
@@ -567,7 +366,6 @@ export class Layout {
   drawnOver(x0, z0, x1, z1) { return this.sk.covered(x0, z0, x1, z1); }
   /* cover for a square that moves (World.near's patch and detail, closeUpK.js: x0..x1, z0..z1 now) */
   coverRect(o, x0, z0, x1, z1) { if (this.mats) o.covered = this.drawnOver(x0, z0, x1, z1); }
-  touch() { this.coverVer = -1; this.coverList = null; } /* (a mesh of today's added: cover again) */
   // whether the first view is in (World.loaded: the loading screen waits for it)
   viewReady() { return this.progress() >= 1 && (!this.sq || this.sq.ready()); }
   // how much of the first view is in, 0 to 1
@@ -625,7 +423,7 @@ export class Layout {
         if (d < bd || (d === bd && best && o < bo)) { bd = d; bo = o; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
     return best;
   }
-  dispose() { this.gone = true; this.byNum.fill(null); this.sk.free(); /* (what still comes in finds nothing of it) */ if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.walls ? [c.walls] : []), ...(c.railNear || [])]) o.geometry.dispose(); for (const B of this.blocks.values()) for (const m of B.ms || []) m.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
+  dispose() { this.gone = true; this.byNum.fill(null); this.ck.free(); this.sk.free(); /* (what still comes in finds nothing of it) */ if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the
@@ -647,13 +445,6 @@ export class Layout {
    (a uniform). A real place's only (the imagery's uniforms: maps.detailU, D) */
 function groundFade(m, D) {
   setLook(m, lookKey(m) + '|groundFade', [() => Object.fromEntries(['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff', 'satWB', 'rockBand', 'rockK'].map((k) => [k, D[k]])), { uGF: { value: 1 } }], {}, m.look);
-  return m;
-}
-/* (#474) a fine chunk's rails and sleepers in one mesh (nearRails): the sleeper's and the steel's materials' colour (vertex
-   colours), metalness and roughness (aMR) per vertex */
-function railPair() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
-  setLook(m, 'layoutRailPair', []);
   return m;
 }
 function roadMat(texName, color, marks = false, yellow = 0) {

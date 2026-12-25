@@ -8,10 +8,10 @@ import { glowTexture, M } from './materials.js';
 import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
-import { makeWaterfalls } from './waterfalls.js';
-import { makeStreams } from './streams.js';
+import { makeWaterways } from './waterways.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround } from './roads.js';
+import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
 import { Builder, buildingMaterial, C, wallPx } from './buildings.js';
@@ -36,7 +36,7 @@ import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS, LEVEL_BOX } from './airportGround.js';
+import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
 import { STANDS, farToo } from './airportPlan.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
@@ -46,15 +46,14 @@ import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
-import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { netHeader, netKey } from './netBake.js';
 import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
-import { ASK, WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
+import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
+import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals } from './waves.js';
@@ -149,7 +148,6 @@ export function tilePixels(seed, s, octs, tint, base, amp) {
   }
   return d;
 }
-const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, pixel: 1, post: false },
   medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, pixel: 1.25, post: false },
@@ -199,16 +197,13 @@ export class World {
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
-    this.cliffLift = this.layout?.clv ? cliffSampler(this.layout.cl) : null; // (#597: the layout's cliff detail's lift, layout/cliff.js: the falls and streams sit on the walls drawn)
-    this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
-    this.streams = makeStreams(this); // (its rivers and streams as water ribbons: placeLook.js streams, osm.json streams)
+    Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
-    if (this.plazaAt) { const F = this.flora, bare = F.bare, P = this.plazaAt; F.setForestMask(F.mask, (x, z) => !!P(x, z) || (bare ? bare(x, z) : false)); } // (nothing grows on a plaza)
     if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
       this.stunts = new StuntParks(this, this.stuntPlan);
-      const F = this.flora, bare = F.bare, S = this.stunts; F.setForestMask(F.mask, (x, z) => S.bare(x, z) || (bare ? bare(x, z) : false));
+      this.flora.keepOff(this.stunts.sites.flatMap((x) => x.bare()));
     }
     // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
     const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
@@ -234,20 +229,16 @@ export class World {
     this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
     this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
     paintDone(); // (its pictures are painted: their module's memory let go)
-    this.flat = new Map(); // trees and other collision entries a flight flattened (flatten), with their first heights
   }
   // the inputs a World is built from: a restart with the same key keeps this World (main.js) and only reset()s it
   static key(o) { return JSON.stringify([o.location, o.quality, o.time, o.weather, o.moon ?? null]); }
-  // A tree (or any collision entry) hit hard enough to flatten: kept so reset() can stand it up again
-  flatten(t) { if (t.part) { this.squares?.strike(t); t[3] = 0; return; } if (!this.flat.has(t)) this.flat.set(t, t[3]); t[3] = 0; }
   // Back to how it was built, for the next flight in the same World (main.js restartFlight): the buildings whole, the
   // trees standing, the stunt sites, water park and launch pad idle, no space view, the clocks, gusts, lightning and
   // cloud drift from the start. What only depends on where the camera is (streamed tiles, flora cells, the minimap,
   // New York's low tiles, the detail patch) stays: it is a cache and follows the next flight's camera.
   reset() {
     this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
-    for (const [t, h] of this.flat) t[3] = h;
-    this.flat.clear(); this.flora.felled?.clear(); this.squares?.stand();
+    this.kern?.hits.reset(); // (the trees and lamps standing, the buildings as high as they were: kern/hits.h)
     this.t = 0; this.wx.reset(); // (the first update re-lights it, as in a fresh World)
     this.stunts?.K.reset(); this.waterParks?.K.reset();
     if (this.helipads) this.helipads.sway = 0;
@@ -332,8 +323,7 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.terrain = this.coreChunks(mat); this.group.add(this.terrain);
-    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
+    this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
@@ -374,27 +364,6 @@ export class World {
     const G = (this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }); for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1;
     return G;
   }
-  // The core mesh cut into CORE_CHUNKS x CORE_CHUNKS meshes, each with its own bounds, so the renderer culls those off
-  // screen (as one mesh, 33 km across in New York, it was always drawn whole: its bounds always met the view). Each
-  // chunk is the very same vertices, normals and triangles as that stretch of the whole grid (the vertices along a
-  // chunk's edge are copied into both chunks, so they meet exactly), with the one material and its uniforms.
-  // (normals from the heights' central differences: the shader lights this mesh from the baked normal map)
-  coreChunks(mat) {
-    const N = this.N, W = N + 1, H = this.H, step = this.step, half = this.half, K = Math.min(CORE_CHUNKS[this.qName] ?? CORE_CHUNKS.other, N), cut = (k) => Math.round((k * N) / K), g = new Place('terrain core');
-    for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
-      const i0 = cut(ci), i1 = cut(ci + 1), j0 = cut(cj), j1 = cut(cj + 1), n = i1 - i0 + 1, m = j1 - j0 + 1, c = new THREE.BufferGeometry(), pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3), uv = new Float32Array(n * m * 2);
-      for (let j = j0, v = 0; j <= j1; j++) for (let i = i0; i <= i1; i++, v++) {
-        const k = j * W + i, dx = H[i ? k - 1 : k] - H[i < N ? k + 1 : k], dz = H[j ? k - W : k] - H[j < N ? k + W : k], l = Math.sqrt(dx * dx + 4 * step * step + dz * dz);
-        pos[v * 3] = i * step - half; pos[v * 3 + 1] = H[k]; pos[v * 3 + 2] = j * step - half; nor[v * 3] = dx / l; nor[v * 3 + 1] = 2 * step / l; nor[v * 3 + 2] = dz / l; uv[v * 2] = i / N; uv[v * 2 + 1] = 1 - j / N;
-      }
-      c.setAttribute('position', new THREE.BufferAttribute(pos, 3)); c.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); c.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      const idx = new Uint16Array((n - 1) * (m - 1) * 6); let q = 0; // (PlaneGeometry's own triangles: a b d, b c d)
-      for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n, d = a + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = b; idx[q++] = b + 1; idx[q++] = d; }
-      c.setIndex(new THREE.BufferAttribute(idx, 1)); c.computeBoundingSphere(); c.computeBoundingBox();
-      const mesh = new THREE.Mesh(c, mat); mesh.receiveShadow = true; mesh.userData.core = { n, m }; g.add(mesh); // (core: its grid, for the layout to leave out the cells it draws over, Layout.trimCore)
-    }
-    return g;
-  }
   // a city's land cover (cover.png: 0 paved, else parks, lawns and woods) for the terrain shader, which paves the open
   // ground near the camera (shaders.js cityPaved)
   coverTex() {
@@ -423,19 +392,19 @@ export class World {
     this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
     this.roadSurf = roadSurface(this, this.net); this.net.grids = null; // from here on sampleGrid/groundAt stand on the roads and bridges
     this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
-    this.plazaAt = this.net.areas?.length ? plazaIndex(this.net.areas) : null; // the plazas (pedestrian areas, squares): paved ground (groundAt)
-    // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (tunnelWalls)
-    this.tunnelCells = new Map();
+    // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (kern/hits.h tunnels): x, z, ux, uz, hl, hw, foot, top
+    this.tubeWalls = [];
     const TA = this.net.cols?.any; for (const rd of this.net.roads) if ((!TA || TA[rd._k] & 4) && rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
       const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5;
       (this.tubeSegs ??= []).push([a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6]);
-      for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd, box = { x: cx, z: cz, ux, uz, hl: L / 2 + 0.6, hw: 0.4, y0, y1, e: {} }, k = Math.floor(cx / 50) + ',' + Math.floor(cz / 50); let c = this.tunnelCells.get(k); if (!c) this.tunnelCells.set(k, (c = [])); c.push(box); } } }
+      for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd; this.tubeWalls.push([cx, cz, ux, uz, L / 2 + 0.6, 0.4, y0, y1]); } } }
     // heights padded beyond the core edge, so AO and normals at the border match the streamed tiles next to it
     const pad = this.bakePad(st), PW = W + 2 * pad, Hp = new Float32Array(PW * PW);
     for (let j = 0; j < W; j++) Hp.set(Hh.subarray(j * W, (j + 1) * W), (j + pad) * PW + pad);
     heightGrid(this, Hp, { x0: -half, z0: -half, sx: st, i0: -pad, j0: -pad, ni: PW, nj: PW, snap: true, keep: [pad, pad + W] });
-    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) };
-    const bake = this.bakeMaps(Hp, R, pad, -half, -half, st, maps, false); while (!bake.next().done);
+    // (the normals, and the shade from the ground's hollows in the albedo's alpha: its colour is the place's photo, over it. The radii are fixed in
+    // metres, 2 and 10 of the core's texels, so the streamed tiles, baked the same way (kern/outer.h), shade like the core)
+    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) }, cs = this.size / this.coreK / this.q.bake; bakeNormals(Hp, R, pad, st, Math.max(1, Math.round(2 * cs / st)), Math.max(1, Math.round(10 * cs / st)), maps.nor, maps.alb);
     this.albedoTex = this.dataTex(maps.alb, W, true);
     this.normalTex = this.dataTex(maps.nor, W);
     const SR = Math.floor(this.q.bake / 2) + 1; // terrain self-shadow map: re-traced when the sun moves, so it keeps the tier's base size
@@ -457,39 +426,6 @@ export class World {
   bakeRes() { return Math.round((this.qName === 'ultra' && this.bake ? Math.max(this.q.bake, 1536) : this.q.bake) * this.coreK / 8) * 8; }
   // Padding (texels) a bake needs around its grid: the wider AO blur radius, plus one for normals.
   bakePad(st) { return Math.max(1, Math.round(10 * (this.size / this.coreK / this.q.bake) / st)) + 1; }
-  // Albedo (+AO in alpha) and normal maps for an (R+1)^2 grid of texels at spacing st starting at (x0,z0). Hp holds the
-  // heights with pad extra texels on every side. Shared by the core bake and the streamed outer tiles, so both look the
-  // same. AO radii are fixed in metres (the core's 2 and 10 texels), so coarser tiles shade like the core. Generator:
-  // yields every few rows so tiles can be built a few ms per frame.
-  *bakeMaps(Hp, R, pad, x0, z0, st, out, colour = true) { // (colour: false, only the normals and AO: a real place's core, its photo over it)
-    const W = R + 1, PW = W + 2 * pad, cs = this.size / this.coreK / this.q.bake, r1 = Math.max(1, Math.round(2 * cs / st)), r2 = Math.max(1, Math.round(10 * cs / st));
-    const { alb, nor } = out, c = new THREE.Color(), n = new THREE.Vector3(), done = bakeNormals(Hp, R, pad, st, r1, r2, nor, alb); // (the normals and AO in compiled code: fieldK.js; below, their JavaScript, and the colours)
-    if (done && !colour) return;
-    /* (past the airport's levelled ground, which is painted: the photos' colours a whole grid at once) */
-    const far = (a, b) => Math.max(a - LEVEL_BOX, -LEVEL_BOX - b) > 0, C = done && (far(x0, x0 + R * st) || far(z0, z0 + R * st)) ? colourGrid(this, x0, z0, st, W, W) : null;
-    if (C) { for (let k = 0, q = 0; q < C.length; k += 4, q += 3) { alb[k] = Math.min(255, C[q] * 255); alb[k + 1] = Math.min(255, C[q + 1] * 255); alb[k + 2] = Math.min(255, C[q + 2] * 255); } return; }
-    const blur = (src, r) => { // separable box blur
-      const a = new Float32Array(PW * PW), b = new Float32Array(PW * PW), M = PW - 1;
-      for (let j = 0; j < PW; j++) { let acc = 0; for (let i = -r; i <= r; i++) acc += src[j * PW + Math.min(M, Math.max(0, i))]; for (let i = 0; i < PW; i++) { a[j * PW + i] = acc / (2 * r + 1); acc += src[j * PW + Math.min(M, i + r + 1)] - src[j * PW + Math.max(0, i - r)]; } }
-      for (let i = 0; i < PW; i++) { let acc = 0; for (let j = -r; j <= r; j++) acc += a[Math.min(M, Math.max(0, j)) * PW + i]; for (let j = 0; j < PW; j++) { b[j * PW + i] = acc / (2 * r + 1); acc += a[Math.min(M, j + r + 1) * PW + i] - a[Math.max(0, j - r) * PW + i]; } }
-      return b;
-    };
-    const b1 = done ? null : blur(Hp, r1), b2 = done ? null : blur(Hp, r2);
-    yield;
-    for (let j = 0; j <= R; j++) {
-      for (let i = 0; i <= R; i++) {
-        const k = j * W + i, p = (j + pad) * PW + i + pad, h = Hp[p], x = x0 + i * st, z = z0 + j * st;
-        n.set(Hp[p - 1] - Hp[p + 1], 2 * st, Hp[p - PW] - Hp[p + PW]).normalize();
-        if (!done) { nor[k * 4] = (n.x * 0.5 + 0.5) * 255; nor[k * 4 + 1] = (n.y * 0.5 + 0.5) * 255; nor[k * 4 + 2] = (n.z * 0.5 + 0.5) * 255; nor[k * 4 + 3] = 0; } // (3: farmland, where the shader drew field parcels: none at the real places)
-        const slope = 1 - n.y;
-        if (colour) this.baseColor(x, z, h, slope, c, n); else c.setRGB(0, 0, 0);
-        // ambient occlusion from local concavity
-        const ao = done ? 0 : clamp(1 - Math.max(0, b1[p] - h) * 0.04 - Math.max(0, b2[p] - h) * 0.006, 0.35, 1);
-        alb[k * 4] = Math.min(255, c.r * 255); alb[k * 4 + 1] = Math.min(255, c.g * 255); alb[k * 4 + 2] = Math.min(255, c.b * 255); if (!done) alb[k * 4 + 3] = ao * 255;
-      }
-      if (j % 8 === 7) yield;
-    }
-  }
   // The baked colours are written as-is and read back as sRGB: that darker, richer look is the game's ground palette.
   dataTex(data, w, srgb = false) {
     const t = new THREE.DataTexture(data, w, w, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
@@ -835,38 +771,12 @@ export class World {
 
   // ---------------- vegetation ----------------
   nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
-  treeHit(p, trees = true) { return (trees && (this.flora.hit(p) || this.squares?.hit(p))) || this.towns.hit(p) || (this.destruct.tops ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
-  // Buildings within r of (x, z), as solid boxes for a car's or bike's wall contacts (aircraft.js wallContacts): every
-  // building the towns, a real place or New York has, and the landmarks, each once, with its full footprint (destruct.box:
-  // the oriented box, not the disc the part-centre test above uses) and its current height (lower once knocked down).
-  // Towns and real places file a building under its centre's 50 m cell only, so the search reaches as far as the
-  // biggest building does; New York files every box under each cell it covers. An irregular building (an L, a U, a
-  // cross, a courtyard) is a few boxes that hug its walls (e.parts, setback.js footBoxes): one each, all with the same
-  // entry e (its damage, destruction.js, is the building's; a car is never pushed out of one into another, aircraft.js).
-  // the tunnels' walls near (x, z), as wallBoxes gives buildings (what's down in a tunnel collides with these instead)
-  // down in a tunnel: under the ground and what is built on it (the new ground knows its tunnels; a road up on piers is none)
-  under(x, y, z) { return this.squares?.here(x, z) ? !!this.squares.E.squareTunnel(x, z, y) : y < this.maxGround(x, z) - 3; }
-  tunnelWalls(x, z, r, out = []) {
-    out.length = 0; if (this.squares?.here(x, z)) return out; /* (its walls are its faces: kern/world.h squareHit) */ const R = r + 12;
-    for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) for (const b of this.tunnelCells?.get(i + ',' + j) || []) if ((b.x - x) ** 2 + (b.z - z) ** 2 < (R + b.hl) ** 2) out.push(b);
-    return out;
-  }
-  wallBoxes(x, z, r, out = []) {
-    out.length = 0;
-    const seen = this._wbSeen || (this._wbSeen = new Set()), D = this.destruct, T = this.towns;
-    seen.clear();
-    const add = (e) => {
-      if (seen.has(e) || !(e[3] > 0.3)) return; seen.add(e);
-      const b = D.box(e); if ((b.x - x) ** 2 + (b.z - z) ** 2 > (r + Math.hypot(b.hl, b.hw)) ** 2) return;
-      if (!e.parts) { out.push({ x: b.x, z: b.z, ux: b.ux, uz: b.uz, hl: b.hl, hw: b.hw, y0: e[1], y1: e[1] + e[3], e }); return; }
-      // an irregular building's own boxes (setback.js footBoxes), the same entry e on each
-      for (const q of e.parts) if ((q.x - x) ** 2 + (q.z - z) ** 2 <= (r + Math.hypot(q.hl, q.hw)) ** 2) out.push({ x: q.x, z: q.z, ux: q.ux, uz: q.uz, hl: q.hl, hw: q.hw, y0: e[1], y1: e[1] + e[3], e });
-    };
-    for (const e of (T.city || T).grid?.walls(x, z, r) || []) add(e);
-    for (const e of T.landmarks?.boxes || []) add(e);
-    this.squares?.walls(x, z, r, out); this.layout?.wallBoxes(x, z, r, out); /* (the baked layout's retaining walls, layout/walls.js) */
-    return out;
-  }
+  // What is at a point (hitsK.js TREE, WALL, BUILDING; 0: nothing), and the walls within r of (x, z), for tools, tests and the launch pad's choice of a place:
+  // what flies, drives and walks asks kern/hits.h itself, in the World's module. A wall: an upright box, { x, z, ux, uz, hl, hw, y0, y1, e: whose }, an
+  // irregular building's (an L, a cross, a courtyard) a few that hug its walls, all with the same e; its height as it stands now (lower once knocked down)
+  treeHit(p, trees = true) { return WorldK.of(this).hits.at(p, trees); }
+  wallBoxes(x, z, r, out = []) { return WorldK.of(this).hits.walls(x, z, r, out); }
+  tunnelWalls(x, z, r, out = []) { return WorldK.of(this).hits.walls(x, z, r, out, 2); }
   // Auto quality (perf level 0..3): at level 2+ thin the clouds out. Rebuilds the cloud layout, but the governor only changes level every few seconds at most.
   setPerfLevel(level) {
     this.tiles?.far.setPerfLevel(level); const k = level >= 2 ? 0.6 : 1; if ((this.cloudDetail ?? 1) === k) return;
@@ -935,7 +845,6 @@ export class World {
     this.mapTiles?.invalidate(x0, z0, x1, z1);
   }
   dispose() {
-    if (ASK.wreck === this.destruct) ASK.wreck = null; // (or the page would hold the World by it)
     this.disposed = true; /* (New mode's layers free what they kept for a next flight on this World: src/gfx/layers/buildings.js, towns.js) */
     this.real?.detach();
     /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what
@@ -943,7 +852,7 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.waterU?.fineTex.value.dispose(); 

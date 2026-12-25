@@ -9,6 +9,15 @@ import { shoreJS } from '../../../../src/world.js';
 import { mulberry32 } from '../../../../src/noise.js';
 import { Streams } from './streams.js';
 import { Waterfalls } from './waterfalls.js';
+
+// the layout's cliff detail's lift at (x, z), as it was in layout/cliff.js: the falls and streams sit on the walls drawn
+export function cliffSampler(cl) {
+  if (!cl) return null;
+  const { sub, sp, f, x0, z0, K, D, q, n } = cl, cell = new Map(); for (let c = 0; c < n; c++) cell.set(K[c * 2] * 1e5 + K[c * 2 + 1], c);
+  const at = (I, J) => { const c = cell.get(Math.floor(I / sub) * 1e5 + Math.floor(J / sub)); return c === undefined ? 0 : D[c * sub * sub + (J - Math.floor(J / sub) * sub) * sub + (I - Math.floor(I / sub) * sub)] * q; };
+  return (x, z) => { const fi = (x - x0) / f, fj = (z - z0) / f, I = Math.floor(fi), J = Math.floor(fj), u = fi - I, v = fj - J;
+    return (at(I, J) * (1 - u) + at(I + 1, J) * u) * (1 - v) + (at(I, J + 1) * (1 - u) + at(I + 1, J + 1) * u) * v; };
+}
 import { Fits } from './atmosphere.js';
 
 function waterGrid() {
@@ -55,12 +64,13 @@ export function oldWorld(W, seeds = { rain: 1, snow: 2 }) {
     }
   };
   // the streams and falls: built where they stand in the World, in a group of their own
-  const place = Object.assign(Object.create(W), { group }), look = placeLook(W.loc.id), streams = W.streams ? new Streams(place, W.real.osm.streams, look.streams) : null, falls = W.falls ? new Waterfalls(place, look.falls) : null;
+  const place = Object.assign(Object.create(W), { group, cliffLift: W.layout?.clv ? cliffSampler(W.layout.cl) : null }), look = placeLook(W.loc.id), streams = W.streams ? new Streams(place, W.real.osm.streams, look.streams) : null, falls = W.falls ? new Waterfalls(place, look.falls) : null;
   own({ group, waterMat: { userData: { U }, uniforms: U }, water, shoreWater: shore, layout: lay || null, towns, sky, deck: deckOf(B.deck), deck2: deckOf(B.deck2), space: { sheet }, atmo, clouds: B.clouds, rain, snow, streams, falls, applied: 0, applyLighting() { O.applied++; B.applyLighting(); if (B.space.active) B.space.update(O.eye, 0); /* (up high the light was the ground's again till the next step) */ } });
   // the pieces that came and went (they arrive between frames too)
+  O.wet = new Map(); /* (the layout's: key -> { parts, cliff }) */
   O.streamed = () => {
     if (rain.visible) rain.color.copy(B.fogColor).multiplyScalar(1.15); // (it was a frame behind when the sky's colours had just been read back)
-    if (lay) { lay.group.visible = L.group.visible; lay.cliffGroup.visible = L.cliffGroup.visible; let ch = false; for (const [k, m] of wet) if (L.wet.get(k) !== m.of) { m.removeFromParent(); wet.delete(k); ch = true; } for (const [k, of] of L.wet) if (!wet.has(k)) { const m = new THREE.Mesh(wetGeo(of), wetMat); m.of = of; m.name = 'layout water'; (of.cliff ? lay.cliffGroup : lay.group).add(m); wet.set(k, m); ch = true; } if (ch) lay.waterVer++; }
+    if (lay) { lay.group.visible = L.group.visible; lay.cliffGroup.visible = L.cliffGroup.visible; let ch = false; for (const [k, m] of wet) if (O.wet.get(k) !== m.of) { m.removeFromParent(); wet.delete(k); ch = true; } for (const [k, of] of O.wet) if (!wet.has(k)) { const m = new THREE.Mesh(wetGeo(of), wetMat); m.of = of; m.name = 'layout water'; (of.cliff ? lay.cliffGroup : lay.group).add(m); wet.set(k, m); ch = true; } if (ch) lay.waterVer++; }
     if (towns) { townsGroup.visible = W.towns.group.visible; const k = W.towns.lakes || null; if (k !== lakesOf) { lakesOf = k; towns.lakes?.removeFromParent(); towns.lakes = undefined; if (k) { const p = k.pond, U2 = p ? { ...U, deepCol: { value: p.deep }, shallowCol: { value: p.shallow }, sandCol: { value: p.sand }, foamAmt: { value: p.foam } } : U; townsGroup.add((towns.lakes = new THREE.Mesh(wetGeo(k), p ? waterMaterial(U2, { shore: true, vdepth: true }) : wetMat))); } } }
   };
   // after the World's own update: dt s, the camera and how fast it goes

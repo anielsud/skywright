@@ -40,8 +40,6 @@ export class GroveK {
   get busy() { return !!M.E.grBusy(this.p); }
   // ---- what runs into them
   // the first tree at or after the k-th of the cell at (x, z) that (x, y, z) is in: its number; its place, height and reach into o; -1 none
-  hit(x, y, z, k, o) { const q = M.E.grHit(this.p, x, y, z, k); if (q >= 0) { const a = O(); for (let i = 0; i < 5; i++) o[i] = a[i]; } return q; }
-  trunks(x, z, r) { const n = M.E.grTrunks(this.p, x, z, r); return n ? new Float64Array(M.E.memory.buffer, O()[0], n * 8) : []; }
   stats(x = 0, z = 0, D = -1, dense = -1) { M.E.grStats(this.p, x, z, D, dense); const o = O(); return { late: o[0], thin: o[1], cells: o[2], trees: o[3], chunks: o[4], impostors: o[5] }; }
   // (the tests and the diagnostics: every cell there is, its plants copied out)
   *cells() { for (let q = 0, k; (k = M.E.grCell(this.p, q)) >= 0; q++) { const c = this.cellAt(k); M.E.grCellN(this.p, k); const o = O(); yield Object.assign(c, { wantDense: c.dense, dense: !!o[4], n: o[1], nBase: o[2], nRest: o[3], data: o[0] ? new Float32Array(M.E.memory.buffer, o[0], o[1] * STRIDE).slice() : null }); } }

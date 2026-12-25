@@ -1,5 +1,6 @@
 // Buildings knocked about as it was in JavaScript (src/destruction.js before kern/wreck.h): the reference of the suite wreckk.
 import * as THREE from 'three';
+import { OldHits } from './hits.js';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, tierCells } from '../../../src/buildings.js';
 const FOG = {}; // (the haze's values, which only three's programs read)
 
@@ -22,7 +23,7 @@ const MATERIAL = (cell) => ([C.WOOD, C.WOOD_WIN, C.WTANK, C.WOOD_DOOR, C.BOARDS,
   : [C.BRICK, C.BRICK_WIN].includes(cell) ? 'brick' : [C.STONE, C.STONE_WIN, C.LIME, C.LIME_WIN, C.BROWN_WIN, C.ADOBE, C.ADOBE_WIN, C.ADOBE_WIN2, C.ADOBE_DOOR, C.CHURCH_WIN, C.MASONRY_WIN].includes(cell) ? 'stone'
     : cell === C.GLASS ? 'glass' : [C.METAL, C.SEAM, C.HANGAR_DOOR].includes(cell) ? 'metal' : 'concrete');
 
-const high = (e, h) => { if (e.of) e.of.high(e, h); else e[3] = h; }; // (an entry's height: solidsK.js keeps a city's)
+const high = (e, h) => { e[3] = h; }; // (an entry's height: solidsK.js keeps a city's)
 export class Destruction {
   constructor(world) {
     const W = (this.w = world);
@@ -343,7 +344,7 @@ export class Destruction {
   remote(m) {
     const ok = (x) => Number.isFinite(x) && Math.abs(x) < 1e6;
     if (!m || !Array.isArray(m.p) || !Array.isArray(m.d) || !m.p.every(ok) || !m.d.every(ok) || !(m.E > 0 && m.E < 1e11)) return;
-    const p = new THREE.Vector3(...m.p), e = this.w.towns.hit(p); if (!e?.dk) return;
+    const p = new THREE.Vector3(...m.p), e = OldHits.of(this.w).townHit(p); if (!e?.dk) return;
     const B = this.get(e), dir = new THREE.Vector3(...m.d).normalize();
     this.damage(B, m.E, p, dir, this.normal(B, p, new THREE.Vector3()), m.s || 40);
   }
@@ -549,7 +550,7 @@ export class Destruction {
   near(x, z, r) {
     const out = new Set(), T = this.w.towns;
     for (const g of [T.city ? null : T.grid, T.city?.grid]) {
-      if (!g) continue; if (g.near) { for (const e of g.near(x, z, r)) out.add(e); continue; }
+      if (!g) continue; if (g.E) { for (const e of OldHits.of(this.w).near(x, z, r)) out.add(e); continue; }
       for (let i = Math.floor((x - r) / 50); i <= Math.floor((x + r) / 50); i++) for (let j = Math.floor((z - r) / 50); j <= Math.floor((z + r) / 50); j++) for (const e of g.get(i + ',' + j) || []) out.add(e);
     }
     return out;
@@ -636,7 +637,7 @@ export class Destruction {
       _v.copy(P.corners[k]).applyMatrix4(m.matrixWorld);
       const g = Math.max(W.heightAt(_v.x, _v.z), W.waterLevel ?? -1e9), d = _v.y - g;
       if (d < low) { low = d; lp = _v.clone(); }
-      if (P.phase === 1 && k % 2 === 0) { const e = W.towns.hit(_v); if (e?.dk && !P.hit.has(e.dk)) { P.hit.add(e.dk); const B2 = this.get(e); const vv = P.v.length(); this.damage(B2, Math.min(0.5 * P.mass * vv * vv * 0.4, B2.hp * 1.5), _v.clone(), P.v.clone().normalize(), this.normal(B2, _v, new THREE.Vector3()), vv, true); } }
+      if (P.phase === 1 && k % 2 === 0) { const e = OldHits.of(W).townHit(_v); if (e?.dk && !P.hit.has(e.dk)) { P.hit.add(e.dk); const B2 = this.get(e); const vv = P.v.length(); this.damage(B2, Math.min(0.5 * P.mass * vv * vv * 0.4, B2.hp * 1.5), _v.clone(), P.v.clone().normalize(), this.normal(B2, _v, new THREE.Vector3()), vv, true); } }
     }
     if ((P.phase === 1 && low < 0.3) || P.t > 14) this.shatter(P, lp || m.position);
   }
@@ -661,7 +662,7 @@ export class Destruction {
     this.events.push({ type: 'building_hit', pos: at.clone(), power: 1, glass: L.glass, material: MATERIAL(L.cell), size: P.H });
     this.events.push({ type: 'collapse', pos: at.clone(), size: P.H, phase: 'end' });
     // flattens what it lands on
-    const e = this.w.towns.hit({ x: at.x, y: gy + 3, z: at.z }); if (e?.dk && !P.hit.has(e.dk)) { const B2 = this.get(e); this.damage(B2, B2.hp * 1.2, at.clone().setY(gy + 3), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 1, 0), 30, true); }
+    const e = OldHits.of(this.w).townHit({ x: at.x, y: gy + 3, z: at.z }); if (e?.dk && !P.hit.has(e.dk)) { const B2 = this.get(e); this.damage(B2, B2.hp * 1.2, at.clone().setY(gy + 3), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 1, 0), 30, true); }
   }
 
   // ---------------- per frame ----------------

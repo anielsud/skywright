@@ -14,9 +14,9 @@
 #include "ways.h"
 namespace game {
 // what the page is asked: a lane at random (PICK), one some way from a point (NEAR), the one after lane a (NEXT), the way from a
-// onto b (TURN: put in with trMove), a random number, the walls round a point (into WB; how many), whether wall a is open there,
+// onto b (TURN: put in with trMove), a random number,
 // the walker knocked over (1: he is) or pushed
-enum { Q_PICK, Q_NEAR, Q_NEXT, Q_TURN, Q_RND, Q_WALLS, Q_OPEN, Q_KNOCK, Q_PUSH };
+enum { Q_PICK, Q_NEAR, Q_NEXT, Q_TURN, Q_RND, Q_KNOCK, Q_PUSH };
 #ifdef __wasm__
 IMPORT(street) double p_street(int what, double a, double b, double c, double d);
 #else
@@ -61,7 +61,6 @@ static bool nearLines(const double* a, int na, const double* b, int nb, double d
   return false;
 }
 
-struct Wb { double x, z, ux, uz, hl, hw, y0, y1; }; static Wb WB[64]; // (walls round a knocked car: Q_WALLS)
 // (lanes by number: the old roads' as they came, the new ones' from WAY0 on)
 static const int WAY0 = 1 << 20; struct Lanes { Lane **a, **b; Lane*& operator[](int i) const { return i < WAY0 ? a[i] : b[i - WAY0]; } };
 struct Street {
@@ -266,10 +265,10 @@ struct Street {
   void slide(Car& c, double dt) {
     const Model& m = mod(c); c.yaw += c.w * dt; c.hx = -fsin(c.yaw); c.hz = -fcos(c.yaw); const double sx = -c.hz, sz = c.hx, fa = c.vx * c.hx + c.vz * c.hz, fs = c.vx * sx + c.vz * sz;
     const double na = fa - sgn0(fa) * lo(ab(fa), ROLL_DECEL * dt), ns = fs - sgn0(fs) * lo(ab(fs), SLIDE_DECEL * dt); c.vx = c.hx * na + sx * ns; c.vz = c.hz * na + sz * ns; c.w -= sgn0(c.w) * lo(ab(c.w), SPIN_DECEL * dt);
-    c.px += c.vx * dt; c.pz += c.vz * dt; c.roll += na * dt; const double r = m.W * 0.5, reach = m.L * 0.5 - r; const int nb = (int)m_street(Q_WALLS, c.px, c.pz, m.L * 0.5 + 1, 0);
-    for (int i = 0; i < nb; i++) { const Wb& b = WB[i]; if (b.y1 < c.py + 0.4 || b.y0 > c.py + 3) continue; // (out of the walls, as three circles down its length)
+    c.px += c.vx * dt; c.pz += c.vz * dt; c.roll += na * dt; const double r = m.W * 0.5, reach = m.L * 0.5 - r; const Row<Upright>& near = HITS.walls(c.px, c.pz, m.L * 0.5 + 1); const int nb = near.n < 64 ? near.n : 64;
+    for (int i = 0; i < nb; i++) { const Upright& b = near.p[i]; if (b.y1 < c.py + 0.4 || b.y0 > c.py + 3) continue; // (out of the walls, as three circles down its length)
       for (int t = -1; t <= 1; t++) {
-        const double qx = c.px + c.hx * reach * t, qz = c.pz + c.hz * reach * t; double nx, nz, push; if (!outOf(b.x, b.z, b.ux, b.uz, b.hl, b.hw, qx, qz, r, true, nx, nz, push) || m_street(Q_OPEN, i, qx, c.py + 1, qz) > 0) continue;
+        const double qx = c.px + c.hx * reach * t, qz = c.pz + c.hz * reach * t; double nx, nz, push; if (!outOf(b.x, b.z, b.ux, b.uz, b.hl, b.hw, qx, qz, r, true, nx, nz, push) || (b.open && HITS.open(b.id, {qx, c.py + 1, qz}))) continue;
         const double vn = c.vx * nx + c.vz * nz; c.px += nx * push; c.pz += nz * push; if (vn < 0) { c.vx -= (1 + BOUNCE) * vn * nx; c.vz -= (1 + BOUNCE) * vn * nz; c.w += t * reach * (c.hx * nz - c.hz * nx) * -vn * 0.3; }
       } }
     const At g = groundAt(c.px, c.pz, c.py + 2); if (g.h == g.h) c.py = g.h + 0.02;

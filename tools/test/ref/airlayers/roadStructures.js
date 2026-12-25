@@ -23,7 +23,7 @@ import { def } from './defs.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { lampParams } from './threeKit.js';
 import { pieces, CULL2 } from '../../../../src/gfx/layers/pieces.js';
-import { STRUCT_PIECE } from '../../../../src/roadJobs.js';
+import { STRUCT_PIECE } from '../../../../src/roadsK.js';
 import { floatsOf } from '../../../../src/threeFast.js';
 import { shown } from '../../../../src/place.js';
 

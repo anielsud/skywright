@@ -1,5 +1,5 @@
 // A cockpit's live panel (liveDisplays.js: what one is, and who draws its screens' pictures): its needles, cards, lamps and attitude balls as one mesh, moved
-// here; its screens as one more, quads over the canvas the page draws them on, side by side down it.
+// here; its screens as one more, quads over the picture they are drawn on (kern/screens.h), side by side down it.
 #pragma once
 #include "fmath.h"
 namespace build {
@@ -46,7 +46,7 @@ static int needleShape(Vehicle& V, const Panel& w, Moves* m) {
     const u16* x = (const u16*)F.open[it.ix]; for (int i = 0; i < nx; i++) *X++ = x[i] + v; v += c; }
   needles(w, m, (float*)o.a[S_POS], REST, 0, true); return s;
 }
-// the canvas a panel's screens share: how wide and tall, and how far down it screen k's picture is
+// the picture a panel's screens share: how wide and tall, and how far down it screen k's picture is
 struct Canvas { int w, h; }; static Canvas canvasOf(const Panel& w, i32* down = 0) { Canvas c = {0, 0}; for (int k = 0; k < w.screens; k++) { const Screen& s = F.V[w.screen + k]; if (s.same >= 0) continue; if (down) down[k] = c.h; c.w = c.w > s.px ? c.w : s.px; c.h += s.py; } if (down) for (int k = 0; k < w.screens; k++) if (F.V[w.screen + k].same >= 0) down[k] = down[F.V[w.screen + k].same]; return c; }
 static int screenShape(Vehicle& V, const Panel& w) {
   int nv = 0, ni = 0; for (int k = 0; k < w.screens; k++) { const bool r = F.V[w.screen + k].round; nv += r ? 30 : 4; ni += r ? 84 : 6; }

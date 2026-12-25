@@ -95,16 +95,8 @@ export class Aircraft {
 
   step(dtFrame, env) {
     if (this.dead) return;
-    this.wallsNear(dtFrame, env); this.happened(FK.step(this, dtFrame, env, this.walls)); this.seen(dtFrame);
+    this.happened(FK.step(this, dtFrame, env)); this.seen(dtFrame);
   }
-  // a car's: the buildings it could meet in the next dtFrame; down in a tunnel, under them, the tunnel's walls instead (#228)
-  wallsNear(dtFrame, env) {
-    if (this.isCar && !this.dead) {
-      const R = this.radius + this.v.length() * dtFrame + 2, under = env.under ? env.under(this.x.x, this.x.y, this.x.z) : this.x.y < env.maxGround(this.x.x, this.x.z) - 3;
-      this.walls = under ? (env.tunnelWalls ? env.tunnelWalls(this.x.x, this.x.z, R, this.walls || []) : null) : env.walls ? env.walls(this.x.x, this.x.z, R, this.walls || []) : null;
-    }
-  }
-
   // Steering angle (rad, + = left) of the reference front wheel; steerAngle(w) gives one wheel its own angle.
   steerAngle(w = null) { return FK.steerAngle(this, w); }
   substep(dt, env) { this.happened(FK.substep(this, dt, env)); } // (one small step alone: tests)
@@ -126,7 +118,7 @@ export class Aircraft {
         case 'spray': this.emit('spray', { pos: at(a), speed: a[3] }); break;
         case 'skid': case 'dust': case 'scrape': case 'impact': this.emit(kind, { pos: at(a), speed: a[3], surf: SURF[a[4]] }); break;
         case 'landing': this.emit('landing', { vs: a[0], onWheels: true }); break;
-        case 'wall': { const e = this.walls[a[0]].e; if (e) this.wallT.set(e, a[8]); this.emit('wall', { e, pos: at(a, 1), speed: a[4], n: at(a, 5) }); break; }
+        case 'wall': this.emit('wall', { id: a[0], pos: at(a, 1), speed: a[4], n: at(a, 5) }); break;
         case 'collapse': msg(`Hard landing! ${p.name} collapsed`, true); break;
         case 'ignition': msg('Rocket ignition!'); this.emit('rocket', {}); break;
         case 'burnout': msg('Rocket burnt out'); break;

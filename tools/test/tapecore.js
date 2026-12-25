@@ -34,7 +34,12 @@ export class TapeCore {
           if (off <= (M.had[q] || 0)) M.had[q] = Math.max(M.had[q] || 0, end); let B = ix ? M.ix?.buffer : M.bufs[q]; if (d.byteLength === all) B = d; else { B ||= new ArrayBuffer(all); new Uint8Array(B, off).set(new Uint8Array(d)); }
           if (ix) { M.ix = new (M.wide === 4 ? Uint32Array : Uint16Array)(B); for (const v of new M.ix.constructor(d)) if (v >= M.verts) { this.no(`mesh ${u[p]}: a corner ${v} of ${M.verts}`); break; } } else M.bufs[q] = B; } } }
       else if (op === 0x0110) { this.make('tex', u[p], { w: u[p + 1], h: u[p + 2], format: u[p + 4] & 255, levels: (u[p + 4] >>> 16) & 255, usage: u[p + 4] >>> 24 }); used = 5; }
-      else if (op === 0x0111) { const T = this.live('tex', u[p]), d = data(9, u[p + 8]); if (T) { T.data = d; T.writes = (T.writes || 0) + 1; const z = { 1: 4, 2: 4, 4: 16 }[T.format]; if (u[p + 1] || u[p + 5] !== T.w || u[p + 6] !== T.h || (z && d.byteLength !== T.w * T.h * z)) this.no(`texture ${u[p]}: ${d.byteLength} bytes for ${T.w} x ${T.h}`); } }
+      else if (op === 0x0111) { /* (all of it, or a part) */
+        const T = this.live('tex', u[p]), d = data(9, u[p + 8]), [x, y] = [u[p + 2], u[p + 3]], [w, h] = [u[p + 5], u[p + 6]]; if (T) {
+          T.writes = (T.writes || 0) + 1; const z = { 1: 4, 2: 4, 4: 16, 5: 1 }[T.format], whole = !x && !y && w === T.w && h === T.h; if (u[p + 1] || x + w > T.w || y + h > T.h || (z ? d.byteLength !== w * h * z : !whole) || (!whole && !T.data)) this.no(`texture ${u[p]}: ${d.byteLength} bytes for ${w} x ${h} at ${x}, ${y} of ${T.w} x ${T.h}`);
+          else if (whole) T.data = d; else { const D = new Uint8Array(T.data.byteLength), S = new Uint8Array(d.buffer, d.byteOffset, d.byteLength); D.set(new Uint8Array(T.data.buffer, T.data.byteOffset, T.data.byteLength)); for (let k = 0; k < h; k++) D.set(S.subarray(k * w * z, (k + 1) * w * z), ((y + k) * T.w + x) * z); T.data = D; }
+        }
+      }
       else if (op === 0x0113) { const T = this.live('tex', u[p]); if (T) { if (!T.data || T.levels < 2) this.no(`texture ${u[p]}: no smaller levels to make`); T.mips = true; } used = 1; }
       else if (op === 0x0120 || op === 0x0121) used = size; /* (a material: whoever makes it says which it is: named) */
       else if (op === 0x0130) { this.make('mi', u[p], { name: this.matOf(u[p + 1]) || `material ${u[p + 1]}`, tex: {}, how: {}, par: {} }); if (!this.matOf(u[p + 1])) this.no(`material ${u[p + 1]} isn't there`); used = 2; }

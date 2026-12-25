@@ -2,13 +2,14 @@
 // whole grid a call, and the terrain's own bake from such grids (world.js bakeMaps: normals and ambient occlusion;
 // bakeShadowsGen). The place's height grids live here (fieldK.js: the page reads them as views of this memory, no second copy).
 // Every operation on doubles is the JavaScript's, in its order: the same bits (tools/test/field.js).
-#include "mem.h"
+#include "geo.h"
 
 struct Sq { double x0, z0, sp, size; const float* H; i32 n, pad; };
 struct Fine { double x0, z0, sp, q; const i16* W; const i32* ix; i32 n, B, nb, on; }; // (ix: a block's number by [bj * nb + bi], -1 none; nb: blocks a side)
 struct Pad { double x, z, c, s, hx, hz, h, blend, fill; };
 struct Lev { double rwyH, blend, box, x1, gx, gz; const double* parts; const Pad* pads; i32 nParts, nPads, gate, pad; }; // (parts: airportGround.js LEVEL_PARTS; x1: INFIELD.x1; gate: whether gx, gz are one)
-struct Place { Sq hi, far; Fine fine; Lev lev; double edge, band, liftTo; }; // (liftTo: heights under this outside hi are the page's to work out (RealData.lifted reads the imagery); -Infinity none)
+struct Photo { double x0, z0, size; const u8* d; i32 n; };
+struct Place { Sq hi, far; Fine fine; Lev lev; double edge, band, liftTo, gain, wl; Geo* geo; const Photo* ph; }; // (liftTo: heights under this outside hi are lifted off the lake unless the photos show water; -Infinity none. ph: hi's photo, far's)
 
 static inline double fineNode(const Fine& F, int I, int J) {
   if (I < 0 || J < 0 || I >= F.n || J >= F.n) return 0;
@@ -37,11 +38,33 @@ static double levelled(const Lev& L, double x, double z, double h) {
 }
 static inline double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (netWork.js shoreSnap)
 
+static Ax pxAx(double x, double x0, const Photo& P) { const double f = clampd((x - x0) / P.size * P.n - 0.5, 0, P.n - 1.001); const int i = (int)f; return { f - i, i }; }
+static inline void pixel(const Photo& P, const Ax& X, const Ax& Z, double g, double* c) {
+  const u8 *k = P.d + (Z.i * P.n + X.i) * 4, *l = k + P.n * 4; const double u = X.u, v = Z.u;
+  for (int o = 0; o < 3; o++) c[o] = lo(1, ((k[o] * (1 - u) + k[4 + o] * u) * (1 - v) + (l[o] * (1 - u) + l[4 + o] * u) * v) / 255 * g);
+}
+// what is past the detailed square: the coarse one, fading into what is streamed over its last `band` metres. ef: how far inside the coarse one
+static inline void farColour(const Place* P, double x, double z, double ef, double* c) {
+  const Photo& F = P->ph[1]; if (ef >= P->band || !P->geo) { pixel(F, pxAx(x, F.x0, F), pxAx(z, F.z0, F), P->gain, c); return; }
+  P->geo->colour(x, z, P->gain, c); if (ef <= 0) return; double p[3]; pixel(F, pxAx(x, F.x0, F), pxAx(z, F.z0, F), P->gain, p); const double t = smooth(0, P->band, ef); for (int o = 0; o < 3; o++) c[o] += (p[o] - c[o]) * t;
+}
+static inline double farHeight(const Place* P, double x, double z, double ef) { const Sq& F = P->far; if (ef >= P->band || !P->geo) return sample(F, sqAx(x, F.x0, F), sqAx(z, F.z0, F)); const double s = P->geo->height(x, z); return ef <= 0 ? s : s + (sample(F, sqAx(x, F.x0, F), sqAx(z, F.z0, F)) - s) * smooth(0, P->band, ef); }
+static inline double inside(const Sq& G, double x, double z) { return lo(lo(x - G.x0, G.x0 + G.size - x), lo(z - G.z0, G.z0 + G.size - z)); }
+// how much a colour looks like open water, and the ground by a lake lifted off its level where it doesn't (realworld.js wetness, lifted; e: outside hi, < 0)
+static double wetness(const double* c) { const double L = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return smooth(1.3, 1.5, c[2] / (c[0] + 0.01)) * smooth(0.84, 0.9, c[2] / (c[1] + 0.01)) * (1 - smooth(0.42, 0.56, L)); }
+static double lifted(const Place* P, double x, double z, double h, double e, double ef) {
+  constexpr double LIFT = 100, LEAST = 25, EDGE = 1500; const double k = LIFT - LEAST, up = P->wl + LEAST + k * fexp((h - P->wl - LIFT) / k); double c[3]; farColour(P, x, z, ef, c); return h + (up - h) * (smooth(0, EDGE, -e) * (1 - wetness(c)));
+}
+// World.height at a point: the place's ground as it lies (nothing levelled)
+static double heightAt(const Place* P, double x, double z) {
+  const Sq& H = P->hi; const Fine& R = P->fine; const double e = inside(H, x, z); auto hiAt = [&] { return sample(H, sqAx(x, H.x0, H), sqAx(z, H.z0, H)) + (R.on ? fineAt(R, fineAx(x, R.x0, R.sp), fineAx(z, R.z0, R.sp)) : 0); };
+  if (e >= P->edge) return hiAt(); const double ef = inside(P->far, x, z), f = farHeight(P, x, z, ef); return e > 0 ? f + (hiAt() - f) * smooth(0, P->edge, e) : f < P->liftTo ? lifted(P, x, z, f, e, ef) : f;
+}
+
 // heights at (gx + (i0 + i) * sx, gz + (j0 + j) * sz), rows of z, into out: level: the airport and pads levelled (rawHeight; else
-// RealData.height), wl: snapped off this water level (NaN: not). A point it can't answer (past the coarse square's fading
-// edge: streamed tiles; lifted) is NaN; returns how many. skip: with s1 > s0, columns and rows in [s0, s1) are left as they are.
-EX(grid) int grid(const Place* P, double gx, double gz, double sx, double sz, int i0, int j0, int ni, int nj, int level, double wl, int s0, int s1, float* out) {
-  areset(); int miss = 0; bool snap = wl == wl;
+// RealData.height), wl: snapped off this water level (NaN: not). skip: with s1 > s0, columns and rows in [s0, s1) are left as they are.
+EX(grid) void grid(const Place* P, double gx, double gz, double sx, double sz, int i0, int j0, int ni, int nj, int level, double wl, int s0, int s1, float* out) {
+  areset(); bool snap = wl == wl;
   double *X = anew<double>(ni), *E = anew<double>(ni), *EF = anew<double>(ni); Ax *A = anew<Ax>(ni), *B = anew<Ax>(ni); FAx* C = anew<FAx>(ni);
   const Sq &H = P->hi, &F = P->far; const Fine& R = P->fine;
   for (int i = 0; i < ni; i++) { double x = X[i] = gx + (i0 + i) * sx; E[i] = lo(x - H.x0, H.x0 + H.size - x); EF[i] = lo(x - F.x0, F.x0 + F.size - x); A[i] = sqAx(x, H.x0, H); B[i] = sqAx(x, F.x0, F); if (R.on) C[i] = fineAx(x, R.x0, R.sp); }
@@ -53,63 +76,34 @@ EX(grid) int grid(const Place* P, double gx, double gz, double sx, double sz, in
       double e = lo(E[i], ez), h;
       if (e >= P->edge) h = sample(H, A[i], a) + (R.on ? fineAt(R, C[i], c) : 0);
       else {
-        if (lo(EF[i], ef) < P->band) { o[i] = __builtin_nanf(""); miss++; continue; }
-        double f = sample(F, B[i], b);
+        const double in2 = lo(EF[i], ef), f = in2 >= P->band ? sample(F, B[i], b) : farHeight(P, X[i], z, in2);
         if (e > 0) h = f + (sample(H, A[i], a) + (R.on ? fineAt(R, C[i], c) : 0) - f) * smooth(0, P->edge, e);
-        else if (f < P->liftTo) { o[i] = __builtin_nanf(""); miss++; continue; }
-        else h = f;
+        else h = f < P->liftTo ? lifted(P, X[i], z, f, e, in2) : f;
       }
       if (level) h = levelled(P->lev, X[i], z, h);
       o[i] = (float)(snap ? shore(wl, h) : h);
     }
   }
-  return miss;
 }
-// World.rawHeight at n points (x, z pairs), each as it is worked out, on doubles; NaN where it is the page's to say. How many of those
-EX(points) int points(const Place* P, const double* p, int n, double* o) {
-  const Sq &H = P->hi, &F = P->far; const Fine& R = P->fine; int miss = 0;
-  for (int i = 0; i < n; i++) {
-    const double x = p[i * 2], z = p[i * 2 + 1], e = lo(lo(x - H.x0, H.x0 + H.size - x), lo(z - H.z0, H.z0 + H.size - z)); double h; auto hiAt = [&] { return sample(H, sqAx(x, H.x0, H), sqAx(z, H.z0, H)) + (R.on ? fineAt(R, fineAx(x, R.x0, R.sp), fineAx(z, R.z0, R.sp)) : 0); };
-    if (e >= P->edge) h = hiAt();
-    else {
-      if (lo(lo(x - F.x0, F.x0 + F.size - x), lo(z - F.z0, F.z0 + F.size - z)) < P->band) { o[i] = __builtin_nan(""); miss++; continue; }
-      const double f = sample(F, sqAx(x, F.x0, F), sqAx(z, F.z0, F));
-      if (e > 0) h = f + (hiAt() - f) * smooth(0, P->edge, e); else if (f < P->liftTo) { o[i] = __builtin_nan(""); miss++; continue; } else h = f;
-    }
-    o[i] = levelled(P->lev, x, z, h);
-  }
-  return miss;
-}
+// World.rawHeight at n points (x, z pairs), each as it is worked out, on doubles
+EX(points) void points(const Place* P, const double* p, int n, double* o) { for (int i = 0; i < n; i++) o[i] = levelled(P->lev, p[i * 2], p[i * 2 + 1], heightAt(P, p[i * 2], p[i * 2 + 1])); }
 // the fine residuals (fineGround.js fineAt) at such a grid
 EX(fineGrid) void fineGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, float* out) {
   areset(); const Fine& R = P->fine; FAx* C = anew<FAx>(ni); for (int i = 0; i < ni; i++) C[i] = fineAx(gx + (i0 + i) * sp, R.x0, R.sp);
   for (int j = 0; j < nj; j++) { FAx c = fineAx(gz + (j0 + j) * sp, R.z0, R.sp); for (int i = 0; i < ni; i++) out[j * ni + i] = (float)fineAt(R, C[i], c); }
 }
 
-// The ground's colour at such a grid (realworld.js RealData.color): the detailed photo, fading into the coarse one over its last
-// 300 m; three doubles a point, NaN where streamed photos have a part in it (the page's to work out). Returns how many of those
-struct Photo { double x0, z0, size; const u8* d; i32 n; };
-static Ax pxAx(double x, double x0, const Photo& P) { const double f = clampd((x - x0) / P.size * P.n - 0.5, 0, P.n - 1.001); const int i = (int)f; return { f - i, i }; }
-static inline void pixel(const Photo& P, const Ax& X, const Ax& Z, double g, double* c) {
-  const u8 *k = P.d + (Z.i * P.n + X.i) * 4, *l = k + P.n * 4; const double u = X.u, v = Z.u;
-  for (int o = 0; o < 3; o++) c[o] = lo(1, ((k[o] * (1 - u) + k[4 + o] * u) * (1 - v) + (l[o] * (1 - u) + l[4 + o] * u) * v) / 255 * g);
-}
-EX(colours) int colours(const Place* P, const Photo* ph, double gain, double gx, double gz, double sp, int ni, int nj, double* out) {
-  areset(); int miss = 0; const Photo &H = ph[0], &F = ph[1]; Ax *A = anew<Ax>(ni), *B = anew<Ax>(ni); double* X = anew<double>(ni); for (int i = 0; i < ni; i++) { const double x = X[i] = gx + i * sp; A[i] = pxAx(x, H.x0, H); B[i] = pxAx(x, F.x0, F); }
-  for (int j = 0; j < nj; j++) {
-    const double z = gz + j * sp, ez = lo(z - P->hi.z0, P->hi.z0 + P->hi.size - z), ef = lo(z - P->far.z0, P->far.z0 + P->far.size - z); const Ax a = pxAx(z, H.z0, H), b = pxAx(z, F.z0, F);
+// The ground's colour at such a grid (realworld.js RealData.color): the detailed photo, fading into the rest over its last 300 m; put(point, three numbers)
+template <class F> static void coloursTo(const Place* P, double gx, double gz, double sp, int ni, int j0, int j1, F put) {
+  const Photo& H = P->ph[0]; const Sq &h = P->hi, &f = P->far; Ax* A = anew<Ax>(ni); for (int i = 0; i < ni; i++) A[i] = pxAx(gx + i * sp, H.x0, H);
+  for (int j = j0; j < j1; j++) {
+    const double z = gz + j * sp, ez = lo(z - h.z0, h.z0 + h.size - z), ef = lo(z - f.z0, f.z0 + f.size - z); const Ax a = pxAx(z, H.z0, H);
     for (int i = 0; i < ni; i++) {
-      double* c = out + (j * ni + i) * 3; const double x = X[i], e = lo(lo(x - P->hi.x0, P->hi.x0 + P->hi.size - x), ez); if (e >= 300) { pixel(H, A[i], a, gain, c); continue; }
-      if (lo(lo(x - P->far.x0, P->far.x0 + P->far.size - x), ef) < P->band) { c[0] = c[1] = c[2] = __builtin_nan(""); miss++; continue; }
-      double f[3]; pixel(F, B[i], b, gain, f); if (e <= 0) { c[0] = f[0]; c[1] = f[1]; c[2] = f[2]; continue; } pixel(H, A[i], a, gain, c); const double t = 1 - e / 300; for (int o = 0; o < 3; o++) c[o] += (f[o] - c[o]) * t;
+      double c[3]; const double x = gx + i * sp, e = lo(lo(x - h.x0, h.x0 + h.size - x), ez); if (e > 0) pixel(H, A[i], a, P->gain, c);
+      if (e < 300) { double q[3]; farColour(P, x, z, lo(lo(x - f.x0, f.x0 + f.size - x), ef), q); if (e <= 0) memcpy(c, q, 24); else { const double t = 1 - e / 300; for (int o = 0; o < 3; o++) c[o] += (q[o] - c[o]) * t; } }
+      put(j * ni + i, c);
     }
   }
-  return miss;
-}
-
-// the far land's cells (farfield.js): cells: i, j, quads a side; T a cell's size: each one's heights with a point more all round, then its colours, one after another
-EX(cells) void cells(const Place* P, const Photo* ph, double gain, double T, const i32* c, int n, float* H, double* C) {
-  for (int q = 0; q < n; q++, c += 3) { const int s = c[2], k = s + 3, m = s + 1; const double st = T / s, x = c[0] * T, z = c[1] * T; grid(P, x, z, st, st, -1, -1, k, k, 0, __builtin_nan(""), 0, 0, H); H += k * k; colours(P, ph, gain, x, z, st, m, m, C); C += m * m * 3; }
 }
 
 // ---- the terrain's bake
@@ -143,3 +137,6 @@ EX(shadow) void shadow(const float* H, int R, double half, double hs, int SR, do
     out[(j - j0) * SR + i] = (u8)(clampd(sh, 0, 1) * 255);
   }
 }
+
+#include "outer.h"
+#include "minimap.h"

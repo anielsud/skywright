@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { put, attr } from './worksK.js';
 import { linear } from './vehicleK.js';
+import { across } from './kernMod.js';
 import { Paints } from './paints.js';
 import { floatsOf } from './threeFast.js';
 import { shown } from './place.js';
@@ -23,7 +24,7 @@ import { PTS } from './gfx/quality.js';
 
 // (kern/things.h)
 export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, UNLIT = 8, TEX = 9, DET = 10, LINE = 11, CABLE = 12, POST = 13, GLOW = 14, HOLLOW = 15;
-export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15;
+export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15, LINED = 16;
 export const NEAR = 1, PARKED = 2, MID = 4, FAR = 8; // (the airport's forms: kern/airfield.h; a rig's: moversK.js)
 const WORDS = 48, STATE = 28, PICS = 36, FRAME = 42, NEAREST = 0;
 const DID = { LIVERY: 16, CABIN: 2, LAMP: 4 }; // (kern/build/coat.h)
@@ -151,6 +152,11 @@ export class ThingsK {
   // a shape many stand of, and where they stand (P: x, y, z, turn), drawn within near m by the block, none past far
   shape(g, pad = 1e-3) { const E = this.E, A = g.attributes, b = box6(g); for (let k = 3; k < 6; k++) b[k] += pad - 1e-3; return E.thingsShape(this.p, this.size(g), put(E, floatsOf(A.position, 3)), put(E, floatsOf(A.normal, 3)), g.index ? put(E, g.index) : 0, f32(E, b)) >>> 0; }
   posts(m, shape, P, block, near, far, see) { const E = this.E; return this.saw(E.thingsPosts(this.p, this.skin(POST, m), shape, P.length / 4, f32(E, P), block, put(E, Float64Array.of(near, far))), see); }
+  // a road tile's structures (q: roadsK.js fresh, in the memory of `from`): bridges, tubes and their light, a [kind, material] each; far: how far off they're seen; beyond: a bridge's far form from there on; under: the tubes'
+  // order; square: the pieces'. Then its lamps: posts of a shape in blocks of `block` m, seen from `near`, the tile's from `far`; m: their heads', see: whether those show, to `glow`. Their items' numbers
+  road(from, q, L, { far, beyond, under, square }) { const E = this.E, s = L.map(([k, m]) => this.skin(k, m)), o = E.aalloc(16) >>> 0, n = E.thingsRoad(this.p, across(E, from, q.at, q.bytes), i32(E, ...s), put(E, Float64Array.of(far, beyond, under, square)), o); return this.items(o, n); }
+  roadLamps(from, q, post, shape, m, see, { block, near, far, glow }) { const E = this.E, s = [this.skin(POST, post), this.skin(LAMP, m)], o = E.aalloc(16) >>> 0; E.thingsRoadLamps(this.p, i32(E, ...s), shape, q.n, across(E, from, q.poles, q.n * 16), across(E, from, q.heads, q.n * 12), put(E, Float64Array.of(block, near, far, glow)), o); const I = this.items(o, 2); this.saw(I[1], see); this.glows.push(I[1]); return I; }
+  items(o, n) { const I = Array.from(new Int32Array(this.E.memory.buffer, o, n)); for (const i of I) this.saw(i); return I; }
   hollows(g, m) { const s = this.skin(HOLLOW, m); return this.saw(this.E.thingsHollow(this.p, s, this.shape(g))); }
   // runs of one mesh, each a shape drawn many times: [[a material, from, count], ...]
   runs(g, L, o) { const E = this.E, S = L.map(([m]) => this.skin(STD, m, o)), [n, pos, nor, uv, col, ix, box] = this.lists(g); E.thingsRuns(this.p, i32(E, ...S), L.length, i32(E, ...L.flatMap((q) => q.slice(1))), n, pos, nor, uv, col, ix, box); return L.map(() => this.saw(this.sees.length)); }
@@ -186,12 +192,12 @@ export class ThingsK {
 
   // ---- a frame: on: whether the layer shows; of: what it is of there (trafficK.js StreetK.S, moversK.js); wind: x, y, z
   // quick: nothing but the lamps' numbers can have changed
-  frame(on, camera, { t = 0, wind = null, of = 0, quick = false } = {}) {
+  frame(on, camera, { t = 0, wind = null, of = 0, quick = false, all = false } = {}) {
     if (!this.p) return; const t0 = performance.now(), E = this.E, { pts } = this, C = CABIN, S = C.uCabinSunDir.value; on = on && !!camera; if (on && pts && pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rendererStub(), this.ctx.scene, camera, pts.geometry, pts.material, null);
     if (this.ctx.bt) bldFrame(this.ctx); this.feed(quick); E.penBegin(this.p); if (this.paints) { for (const [k, x] of this.late) if (x.image?.width > 0) this.give(k); for (const k of this.wears) this.ctx.pics.again(this.paints.pics[k]); }
     const lit = on && pts && pts.geometry.attributes.on.version !== this.lampVer ? put(E, floatsOf(pts.geometry.attributes.on, 1)) : 0, at = E.aalloc(FRAME * 8) >>> 0, D = new Float64Array(E.memory.buffer, at, FRAME); D.fill(0); D[0] = on ? 1 : 0; D[1] = t;
     if (camera) { const e = camera.position, h = canvasOf()?.height || 0; D[2] = e.x; D[3] = e.y; D[4] = e.z; D[5] = zoomOf(camera); D[6] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; if (camera.isCamera) { D.set(_pv.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix).elements, 17); D[33] = 1; } }
-    if (wind) { D[7] = wind.x; D[8] = wind.y; D[9] = wind.z; } D[10] = S.x; D[11] = S.y; D[12] = S.z; D[13] = C.uCabinSunBake.value; D[14] = C.uCabinNight.value; D[15] = PLANE_FX.navTime.value; D[16] = PLANE_FX.navNight.value; D[34] = of; D[35] = lit; D[41] = STEP.on ? 1 : 0;
+    if (wind) { D[7] = wind.x; D[8] = wind.y; D[9] = wind.z; } D[10] = S.x; D[11] = S.y; D[12] = S.z; D[13] = C.uCabinSunBake.value; D[14] = C.uCabinNight.value; D[15] = PLANE_FX.navTime.value; D[16] = PLANE_FX.navNight.value; D[34] = of; D[35] = lit; D[41] = STEP.on || all ? 1 : 0;
     if (pts) { const U = pts.material.uniforms; D[36] = U.time.value; D[37] = U.night.value; D[38] = U.vpH.value; D[39] = U.pr.value; D[40] = U.fogK.value; if (lit) this.lampVer = pts.geometry.attributes.on.version; }
     E.thingsFrame(this.p, at); this.pen.send(); this.ms += performance.now() - t0; this.frames++;
   }

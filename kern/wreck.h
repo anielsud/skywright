@@ -1,32 +1,23 @@
 // Buildings knocked about (src/destruction.js is the page's side): what a blow does to one, holes, floors coming down, a tower's top toppling
 // off, and what is left: chunks, glass, mounds, scorch marks, burnt hollows, fires. A building is known here once something has touched it
-// (House); what the page alone knows (its vertices, which entry stands where) is asked for a few times a blow, never once a frame:
+// (House), found by its name (dk). Where they stand and how high is kern/hits.h's. The page is asked what one is made of when it is first touched (A_LOOK), and
+// told what only it can do as lists it reads once the frame is over (wrSay): which vertices to mark, what is to be heard, what the other pilots are to hear of:
 //  - all of the debris is stepped in one pass, on the ground in this memory; what has come to rest costs nothing
 //  - what is drawn is written as the renderer's own records, and only in a frame in which something moved
 //  - a damaged building's cut and holes are a row of D, the table its walls are cut by (buildings.js DMG)
 #pragma once
 #include "traffic.h"
 #include "stream.h"
+#include "village.h"
 #include "fx.h"
 namespace game {
-// what the page is asked: the building at x, y, z (its number here, told to us by wrAdd if new; -1 none); what stands within a of x, z (Near
-// rows: O[0] where, ours to free; how many); row a's building; building a's vertices marked x; building a no taller than up to y = x; row a the same
-enum { ASK_HIT, ASK_NEAR, ASK_ROW, ASK_FLAG, ASK_TOP, ASK_LOWER };
-#ifdef __wasm__
-IMPORT(wreck) double p_wreck(int what, double a, double x, double y, double z);
-#else
-double p_wreck(int, double, double, double, double) { return -1; }
-#endif
-PAGE_ASK(double, wreck, (int what, double a, double x, double y, double z), (what, a, x, y, z))
 static const double K_BLD = 800, K_HOLE = 9000, G_ = 9.81; // J for each m3 of a building: what brings it down; for each m3 punched out of it
-static const int SLOTS = 256, HOLES = 3, DROW = (1 + HOLES) * 4, HEAPS = 64, MARKS = 48, TOPS = 3, LATER = 32, FIRES = 96, NOTES = 64;
-struct Block { double x, z, ux, uz, hl, hw; };
-struct Near { double cx, y, cz, h; Block b; double kind, id; }; // (kind: 1 a building, 2 what only gets lower with its tower; id: -1 not known here yet)
+static const int SLOTS = 256, HOLES = 3, DROW = (1 + HOLES) * 4, HEAPS = 64, MARKS = 48, TOPS = 3, LATER = 32, FIRES = 96;
 struct Skin { i32 cell, glass; V3 wall, roof; }; // (its walls' picture, and the colours of its walls and roof)
 struct Fall { i32 on, full, quiet, heap; double from, to, T, t, acc, dacc, base, jag; V3 dir; };
 enum { K_PLAIN, K_TANK, K_FUEL, K_SILO };
 struct House {
-  i32 id, kind, slot, flag, nh, np, down, top, done, hitBy; Block b; Block* part; double y0, y1, h, V, hp, E, cut, rubble, born, lastHit, lastE, give, hole[HOLES][4]; Skin s; Fall a;
+  i32 dk, k, next, id, kind, slot, flag, nh, np, down, top, done, hitBy; Block b; Block* part; double y0, y1, h, V, hp, E, cut, rubble, born, lastHit, lastE, give, hole[HOLES][4]; Skin s; Fall a;
 };
 struct Shed { V3 p, v, w, s; Qt q; double age, life; V3 c; u8 st, cell, shade; }; // (st: 0 none, 1 flying, 2 at rest)
 struct Bits { Shed* p; i32 cap, i, used, moved; };
@@ -37,12 +28,14 @@ struct Blaze { double x, y, z, k, t, life, smoke; };
 struct Later { double t, E; i32 id; V3 p, dir; };
 struct Slab3 { double x, y, z, cu, cv, hl, hh, hw; };
 struct Top { i32 uid, id, phase, nb, nc, pad; double H, hx, hz, rad, th, om, t, release, vol, mass; V3 at, v, w, pivot, axis, c0; Qt q, q0; Slab3* b; V3 c[48]; Row<i32> hit; };
+struct Mark2 { i32 id, v; }; struct Sent { V3 p, dir; double E, speed; }; // (a building's vertices to be marked v; a vehicle's blow, for the other pilots)
 struct Note { double kind, x, y, z, power, size, id, fuel; }; // (kind: 0 a blow, 1 something starts to come down, 2 it has)
 enum { R_WALL, R_SIDE, R_PANE, R_HEAP, R_SHARD, R_MARK, RECS };
 
 struct Wreck {
-  i32 nHouse, uid, slate, concrete, gravel, cobble, seam, asphalt, hver, nFire, nLater, nNote, nTop, nCell, ringH, ringM, ringC, dChanged, hChanged, changed, nHollow, maxFire, nFree; double dust, time; Fx* fx;
-  Row<House*> H; Row<i32> falling; Bits chunk, shard; Heap heap[HEAPS]; i32 capH; Mark mark[MARKS]; Hollow hollow[MARKS]; Blaze fire[FIRES]; Later later[LATER]; Top top[TOPS]; Note note[NOTES];
+  i32 nHouse, uid, slate, concrete, gravel, cobble, seam, asphalt, hver, nFire, nLater, nTop, nCell, ringH, ringM, ringC, dChanged, hChanged, changed, nHollow, maxFire, nFree; double dust, time; Fx* fx;
+  Row<House*> H; Row<i32> falling; Bits chunk, shard; Heap heap[HEAPS]; i32 capH; Mark mark[MARKS]; Hollow hollow[MARKS]; Blaze fire[FIRES]; Later later[LATER]; Top top[TOPS]; Row<Note> note; Row<Mark2> flags; Row<Sent> sent; i32 named[256]; // (named: the first House of those whose dk ends so)
+ 
   float D[SLOTS * DROW]; i32 owner[SLOTS]; u8 spare[SLOTS]; float* look; Out out[RECS]; float hrec[MARKS * 20];
 
   static double ground(double x, double z) { double h; int k; return MAP.on && squares::land(x, z, h, k) ? h : todayAt(x, z); }
@@ -54,12 +47,28 @@ struct Wreck {
 
   // ---- all as it was at the start (the page puts the buildings' heights and vertices back)
   void clear() {
-    for (int k = 0; k < H.n; k++) { hfree(H.p[k]->part); hfree(H.p[k]); } H.n = 0; falling.n = 0; for (int k = 0; k < nTop; k++) drop(top[k]); nTop = nFire = nLater = nNote = 0; time = 0; ringH = ringM = ringC = 0;
+    for (int k = 0; k < H.n; k++) { hfree(H.p[k]->part); hfree(H.p[k]); } H.n = 0; falling.n = 0; for (int k = 0; k < nTop; k++) drop(top[k]); nTop = nFire = nLater = 0; note.n = flags.n = sent.n = 0; memset(named, 0xff, sizeof named); time = 0; ringH = ringM = ringC = 0;
     memset(chunk.p, 0, chunk.cap * sizeof(Shed)); memset(shard.p, 0, shard.cap * sizeof(Shed)); chunk.i = chunk.used = shard.i = shard.used = 0; memset(heap, 0, sizeof heap); memset(mark, 0, sizeof mark); memset(hollow, 0, sizeof hollow); for (Hollow& h : hollow) h.of = -1;
     memset(D, 0, sizeof D); for (int s = 0; s < SLOTS; s++) { D[s * DROW] = 1e9f; owner[s] = -1; } nFree = 0; for (int s = SLOTS - 2; s >= 1; s--) spare[nFree++] = (u8)s; dChanged = hChanged = changed = 1;
   }
   static void drop(Top& t) { hfree(t.b); hfree(t.hit.p); t.b = 0; t.hit = {}; }
-  void say(int kind, V3 p, double power, double size, int id, int fuel = 0) { if (nNote < NOTES) note[nNote++] = {(double)kind, p.x, p.y, p.z, power, size, (double)id, (double)fuel}; }
+  void say(int kind, V3 p, double power, double size, int id, int fuel = 0) { note.push({(double)kind, p.x, p.y, p.z, power, size, (double)id, (double)fuel}); }
+
+  // ---- the buildings touched
+  House* byName(int dk) const { for (int i = named[dk & 255]; i >= 0; i = H.p[i]->next) if (H.p[i]->dk == dk) return H.p[i]; return 0; }
+  // building k (kern/hits.h), known from now on; 0: one that can't be knocked about
+  House* house(int k) {
+    { const int dk = HITS.town->s.p[k].dk; if (dk < 0) return 0; if (House* B = byName(dk)) return B; } HITS.know(k); double d[9] = {0}; const int id = H.n; m_hits(A_LOOK, k, id, 0, 0, d); const Stand& t = HITS.town->s.p[k];
+    House* B = (House*)halloc(sizeof(House)); memset((void*)B, 0, sizeof *B); B->dk = t.dk; B->k = k; B->id = id; B->next = named[t.dk & 255]; named[t.dk & 255] = id; B->b = {t.x, t.z, t.ux, t.uz, t.hl, t.hw}; B->y0 = B->rubble = t.y; B->y1 = t.y + t.h; B->h = hi(2, t.h); B->s = {(i32)d[6], (i32)d[7], {d[0], d[1], d[2]}, {d[3], d[4], d[5]}}; B->kind = (i32)d[8]; B->cut = 1e9; B->give = 1; B->born = time; B->lastHit = -1e9;
+    double A = 4 * t.hl * t.hw; if (t.np) { shaped(*B, t); double a = 0; for (int i = 0; i < t.np; i++) a += 4 * t.part[i].hl * t.part[i].hw; A = lo(A, a); } B->V = hi(30, A * B->h); B->hp = B->V * K_BLD; H.push(B); return B;
+  }
+  static void shaped(House& B, const Stand& t) { hfree(B.part); B.np = t.np; B.part = (Block*)halloc(t.np * sizeof(Block)); memcpy(B.part, t.part, t.np * sizeof(Block)); }
+  int houseAt(V3 p) { if (!HITS.town) return -1; bool other; const int k = HITS.building(p, other); House* B = k < 0 ? 0 : house(k); return B ? B->id : -1; }
+  // it stands no higher than y from now on (its tile may have gone meanwhile: back())
+  void stands(const House& B, double y) { if (!HITS.town || B.k >= HITS.town->s.n) return; const Stand& t = HITS.town->s.p[B.k]; if (t.on && t.dk == B.dk) HITS.lower(B.k, hi(0, y - t.y)); }
+  static double height(const House& B) { return B.cut < 1e8 ? hi(B.cut - 1, B.rubble) : 0.0 / 0.0; }
+  // its tile is back (as k), whole: as it was left
+  void back(int k) { House* B = byName(HITS.town->s.p[k].dk); if (!B) return; B->k = k; HITS.know(k); const Stand& t = HITS.town->s.p[k]; if (t.np) shaped(*B, t); if (B->cut < 1e8) stands(*B, height(*B)); }
 
   // ---- debris
   Shed& piece(Bits& B, V3 p, V3 v, V3 s, int cell, V3 c, double spin) {
@@ -88,14 +97,14 @@ struct Wreck {
   void chunkOf(const Skin& s, double pRoof, V3 p, V3 v, V3 size, double spin) { const bool r = rnd() < pRoof; piece(chunk, p, v, size, r ? slate : s.cell, r ? tint(s.roof, 1.6) : s.wall, spin); }
 
   // ---- a building's row of D: its cut and holes; 255: gone altogether
-  void mark_(House& B, int v) { B.flag = v; m_wreck(ASK_FLAG, B.id, v, 0, 0); }
+  void mark_(House& B, int v) { B.flag = v; flags.push({B.id, v}); }
   void wipe(int s) { memset(D + s * DROW, 0, DROW * 4); D[s * DROW] = 1e9f; owner[s] = -1; dChanged = 1; }
   int slotFor(House& B) {
     if (B.slot) return B.slot;
     if (!nFree) { House* old = 0; for (int s = 0; s < SLOTS; s++) if (owner[s] >= 0) { House* o = H.p[owner[s]]; if (o != &B && !o->a.on && (!old || o->born < old->born)) old = o; } if (!old) return 0; const int s = old->slot; wipe(s); old->slot = 0; mark_(*old, 255); spare[nFree++] = (u8)s; } // (all taken: the one damaged longest ago is simply gone, its rubble stays)
     const int s = spare[--nFree]; B.slot = s; wipe(s); owner[s] = B.id; D[s * DROW + 2] = 1; mark_(B, s); return s; // (its power out)
   }
-  void cutAt(House& B, double y, double jag) { B.cut = y; const int s = slotFor(B); if (!s) return; D[s * DROW] = (float)y; D[s * DROW + 1] = (float)jag; dChanged = 1; m_wreck(ASK_TOP, B.id, hi(y - jag * 0.5, B.rubble), 0, 0); } // (solid down to the jagged stump, or the rubble)
+  void cutAt(House& B, double y, double jag) { B.cut = y; const int s = slotFor(B); if (!s) return; D[s * DROW] = (float)y; D[s * DROW + 1] = (float)jag; dChanged = 1; stands(B, hi(y - jag * 0.5, B.rubble)); } // (solid down to the jagged stump, or the rubble)
   int holeAt(House& B, V3 c, double r) {
     const int s = slotFor(B); if (!s) return -1; int k = B.nh;
     if (k >= HOLES) { // (full: the nearest one grows to take this in)
@@ -121,6 +130,10 @@ struct Wreck {
     O[1] = 0; const double sp = len(v); if (sp < 5) return 1; const V3 n = facing(B, p), dir = v * (1 / sp); const double vn = hi(ab(dot(v, n)), 0.35 * sp); if (light && !bound(B, x, dir, r + 8)) m = lo(m * 0.5, m2 * 4); double E = 0.5 * m * vn * vn; // (a glancing blow still digs in)
     if (B.hitBy == by && time - B.lastHit < 0.35) { if (E <= B.lastE * 1.05) return B.give; E -= B.lastE; B.lastE += E; } else { B.lastE = E; B.give = 1; }
     B.hitBy = by; B.lastHit = time; const double g = blow(B, E, p, dir, n, false); B.give = lo(B.give, g); O[1] = E; put(O + 2, dir); O[5] = sp; return B.give;
+  }
+  // part i of vehicle A in building k at p: impact's, with what the others are to hear of it
+  double strike(int k, V3 p, const Vehicle& A, int i, bool light, int by) {
+    House* B = house(k); if (!B) return 1; const Head& h = A.h; const double m = A.P[i].mass, give = impact(*B, p, V(h, v), V(h, x), h.radius != 0 ? h.radius : 6, h.mass, m != 0 ? m : 50, light, by); if (O[1] != 0) sent.push({p, get(O + 2), O[1], O[5]}); return give;
   }
   static bool bound(const House& B, V3 x, V3 d, double L) { const double t = lo(B.cut, B.y1); for (double s = 0; s <= L; s += 1) { const V3 p = x + d * s; if (!(p.y > B.y0 && p.y < t)) continue; if (!B.np) { if (in(B.b, p.x, p.z)) return true; } else for (int i = 0; i < B.np; i++) if (in(B.part[i], p.x, p.z)) return true; } return false; }
   // E joules into B at p, along dir, on a face whose way out is n; second: a knock-on, which knocks nothing on itself
@@ -154,14 +167,13 @@ struct Wreck {
     const double* q = B.hole[k]; *h = {q[0], q[1], q[2], q[3] * 0.97, B.y0 - 1, (roof ? q[1] : lo(B.cut, B.y1)) + 0.2, partAt(B, {q[0], q[1], q[2]}), B.id, k}; h->b.hl += 0.15; h->b.hw += 0.15; hChanged = 1;
   }
   void unburn(const House& B) { for (Hollow& q : hollow) if (q.of == B.id) { q.of = -1; hChanged = 1; } }
-  Near* around(double x, double z, double r, int& n) { n = (int)m_wreck(ASK_NEAR, r, x, 0, z); return n > 0 ? (Near*)(uptr)O[0] : 0; }
+  static V3 middle(int k) { const Stand& t = HITS.town->s.p[k]; return HITS.places ? villageMid(HITS.places, k) : V3{t.x, 0, t.z}; }
   // a big blow goes on into what stands round about: the hardest hit few, not the whole block
   void spread(House& B, V3 p, V3 dir, double E) {
-    if (E <= 0) return; const double R = lo(70, 10 + sq(E) / 300); int n; Near* N = around(p.x + dir.x * R * 0.3, p.z + dir.z * R * 0.3, hi(B.b.hl, B.b.hw) + R, n); if (!N) return; struct Knock { double E, d; i32 i; } best[6]; int m = 0;
-    for (int i = 0; i < n; i++) { const Near& e = N[i]; if (!((int)e.kind & 1) || e.id == B.id || e.y + e.h < p.y - 30) continue; const double d = hyp2(e.cx - p.x, e.cz - p.z) - hi(e.b.hl, e.b.hw); if (d > R) continue;
-      const Knock k = {E * 0.3 * hi(0.1, 1 - hi(0, d) / R), hi(0, d), i}; if (m == 6 && best[5].E >= k.E) continue; int j = m < 6 ? m++ : 5; while (j > 0 && best[j - 1].E < k.E) { best[j] = best[j - 1]; j--; } best[j] = k; }
-    const double t0 = time; for (int j = 0; j < m; j++) { const Near& e = N[best[j].i]; const int id = (int)m_wreck(ASK_ROW, best[j].i, 0, 0, 0); if (id < 0 || nLater == LATER) continue; const V3 q = {e.cx, lo(p.y, e.y + e.h * 0.6), e.cz}; later[nLater++] = {t0 + 0.15 + best[j].d / 45, best[j].E, id, q, unitOr({q.x - p.x, 0, q.z - p.z}, dir)}; }
-    hfree(N);
+    if (E <= 0 || !HITS.town) return; const double R = lo(70, 10 + sq(E) / 300); const Row<i32>& N = HITS.close(p.x + dir.x * R * 0.3, p.z + dir.z * R * 0.3, hi(B.b.hl, B.b.hw) + R); struct Knock { double E, d; i32 k; } best[6]; int m = 0;
+    for (int i = 0; i < N.n; i++) { const Stand& e = HITS.town->s.p[N.p[i]]; if (e.dk < 0 || e.dk == B.dk || e.y + e.h < p.y - 30) continue; const V3 c = middle(N.p[i]); const double d = hyp2(c.x - p.x, c.z - p.z) - hi(e.hl, e.hw); if (d > R) continue;
+      const Knock k = {E * 0.3 * hi(0.1, 1 - hi(0, d) / R), hi(0, d), N.p[i]}; if (m == 6 && best[5].E >= k.E) continue; int j = m < 6 ? m++ : 5; while (j > 0 && best[j - 1].E < k.E) { best[j] = best[j - 1]; j--; } best[j] = k; }
+    const double t0 = time; for (int j = 0; j < m; j++) { const House* C = house(best[j].k); if (!C || nLater == LATER) continue; const Stand& e = HITS.town->s.p[best[j].k]; const V3 c = middle(best[j].k), q = {c.x, lo(p.y, e.y + e.h * 0.6), c.z}; later[nLater++] = {t0 + 0.15 + best[j].d / 45, best[j].E, C->id, q, unitOr({q.x - p.x, 0, q.z - p.z}, dir)}; }
   }
 
   // ---- coming down
@@ -200,10 +212,11 @@ struct Wreck {
   }
   // the rest of the same building above y: New York's towers are several parts, standing on each other (and masts, no building of their own: only lowered)
   Vec<i32> stacked(const House& B, double y) {
-    Vec<i32> S; const Block o = B.b; int n; Near* N = around(o.x, o.z, hyp2(o.hl, o.hw) + 2, n); Row<i32> ids = {}; if (N) for (int i = 0; i < n; i++) {
-      const Near& e = N[i]; if (e.id == B.id || e.y + e.h < y + 1 || (!in(o, e.b.x, e.b.z, 1) && !in(e.b, o.x, o.z, 1))) continue; if (!((int)e.kind & 1)) { if ((int)e.kind & 2) m_wreck(ASK_LOWER, i, y, 0, 0); continue; }
-      const int id = (int)m_wreck(ASK_ROW, i, 0, 0, 0); if (id < 0 || id == B.id) continue; const House& C = *H.p[id]; if (!C.a.on && !C.down && C.cut > y + 1) ids.push(id); }
-    hfree(N); for (int i = 0; i < ids.n; i++) S.push(ids.p[i]); hfree(ids.p); return S;
+    Vec<i32> S; if (!HITS.town) return S; const Block o = B.b; const Row<i32>& N = HITS.close(o.x, o.z, hyp2(o.hl, o.hw) + 2);
+    for (int i = 0; i < N.n; i++) {
+      const int k = N.p[i]; const Stand& e = HITS.town->s.p[k]; const Block b = {e.x, e.z, e.ux, e.uz, e.hl, e.hw}; if (e.dk == B.dk || e.y + e.h < y + 1 || (!in(o, b.x, b.z, 1) && !in(b, o.x, o.z, 1))) continue; if (e.dk < 0) { if (!e.fixed) HITS.lower(k, hi(0, y - e.y)); continue; }
+      const House& C = *house(k); if (!C.a.on && !C.down && C.cut > y + 1) S.push(C.id); }
+    return S;
   }
   // ...which comes down with it, as fast
   void follow(House& B) { const Fall a = B.a; Vec<i32> S = stacked(B, a.to); for (int i = 0; i < S.n; i++) { House& C = *H.p[S.p[i]]; C.top = 1; unburn(C); falling.push(C.id); C.a = {1, 0, 1, -1, lo(C.cut, C.y1), hi(a.to, C.y0) - (C.y0 >= a.to - 1 ? 3 : 0), a.T, 0, 0, 0, B.y0, a.full ? 2 : a.jag, a.dir}; } }
@@ -227,7 +240,7 @@ struct Wreck {
     const Fall a = B.a; const Block& o = B.b; B.a.on = 0; for (int i = 0; i < falling.n; i++) if (falling.p[i] == B.id) { falling.cut(i); break; } if (a.heap < 0) { B.down = B.y0 >= a.to - 1; return; } // (a part that stood on another: gone with it)
     grow(a.heap, 1); pile(B, heap[a.heap]); const double g = ground(o.x, o.z), r = hi(o.hl, o.hw); scorch(o.x, g, o.z, r * 1.5 + 4); const int nf = a.full ? 1 + (B.V > 4000) + (B.V > 30000) : 1;
     for (int k = 0; k < nf; k++) light({o.x + jig(o.hl * 0.6), a.full ? B.rubble : a.to, o.z + jig(o.hw * 0.6)}, 0.8 + rnd() * 0.8, 70);
-    if (a.full) { B.down = 1; m_wreck(ASK_TOP, B.id, B.rubble, 0, 0); } else scorch(o.x, g, o.z, r + 6); say(2, {o.x, a.to, o.z}, 0, B.h, B.id);
+    if (a.full) { B.down = 1; stands(B, B.rubble); } else scorch(o.x, g, o.z, r + 6); say(2, {o.x, a.to, o.z}, 0, B.h, B.id);
   }
 
   // ---- a toppling top: the boxes above the cut, one rigid thing, in its own frame (x along the building, y up from its middle); drawn as one mesh, and what a plane meets
@@ -257,7 +270,7 @@ struct Wreck {
     P.t += dt; if (P.phase == 0) { P.om += 1.6 * G_ / hi(6, P.H) * fsin(P.th + 0.25) * dt; P.th += P.om * dt; const Qt q = turnAbout(P.axis, P.th); P.at = rot(P.c0 - P.pivot, q) + P.pivot; P.q = mul(q, P.q0); if (P.th > P.release) { P.phase = 1; P.w = P.axis * (P.om * 0.8); P.v = cross(P.w, P.at - P.pivot); } } // (off the edge: free, keeping its spin)
     else { P.v.y -= G_ * dt; P.at = P.at + P.v * dt; const double l = len(P.w); if (l > 1e-4) P.q = unit(mul(turnAbout(P.w * (1 / l), l * dt), P.q)); }
     double low = INF; V3 at = P.at; for (int k = 0; k < P.nc; k++) {
-      const V3 p = P.at + rot(P.c[k], P.q); const double d = p.y - hi(ground(p.x, p.z), sea()); if (d < low) { low = d; at = p; } if (P.phase == 0 || k & 1) continue; const int id = (int)m_wreck(ASK_HIT, 0, p.x, p.y, p.z); if (id < 0 || met(P, id)) continue;
+      const V3 p = P.at + rot(P.c[k], P.q); const double d = p.y - hi(ground(p.x, p.z), sea()); if (d < low) { low = d; at = p; } if (P.phase == 0 || k & 1) continue; const int id = houseAt(p); if (id < 0 || met(P, id)) continue;
       P.hit.push(id); House& B = *H.p[id]; const double v = len(P.v); blow(B, lo(0.5 * P.mass * v * v * 0.4, B.hp * 1.5), p, unitOr(P.v, {0, -1, 0}), facing(B, p), true); }
     if (!((P.phase == 1 && low < 0.3) || P.t > 14)) return false; shatter(P, at); return true;
   }
@@ -267,7 +280,7 @@ struct Wreck {
     if (L.glass) for (int i = 0; i < shard.cap * 0.4; i++) piece(shard, inside(P), {jig(12), rnd() * 8, jig(12)}, {0.3 + rnd() * 0.6, 0.3 + rnd() * 0.6, 1}, 0, pane(L), 10);
     const V3 c = dustOf(L); const double g = ground(at.x, at.z); for (int i = 0; i < (60 + 120 * big) * dust; i++) { const double a = rnd() * 6.28, sp = 4 + rnd() * (10 + 16 * big), cs = fcos(a), sn = fsin(a); fx->smoke.add(at.x + cs * 4, g + 1 + rnd() * 6, at.z + sn * 4, cs * sp, 1 + rnd() * 5, sn * sp, 8 + rnd() * 8, 5 + 4 * big, 20 + 30 * big, c.x, c.y, c.z, 0.8, 0.5, -0.1); }
     const Block f = {at.x, at.z, B.b.ux, B.b.uz, hi(P.hx, P.H * 0.35), hi(P.hz, P.H * 0.2)}; const double h = lo(8, 1.5 + P.H * 0.06); heapOf(f, L, g, h, 1); scorch(at.x, g, at.z, hi(f.hl, f.hw) + 5); light({at.x, g + h * 0.6, at.z}, 1.2, 90); say(0, at, 1, P.H, P.id); say(2, at, 0, P.H, P.id);
-    const V3 q = {at.x, g + 3, at.z}; const int id = (int)m_wreck(ASK_HIT, 0, q.x, q.y, q.z); if (id >= 0 && !met(P, id)) blow(*H.p[id], H.p[id]->hp * 1.2, q, {0, -1, 0}, {0, 1, 0}, true); // (flattens what it lands on)
+    const V3 q = {at.x, g + 3, at.z}; const int id = houseAt(q); if (id >= 0 && !met(P, id)) blow(*H.p[id], H.p[id]->hp * 1.2, q, {0, -1, 0}, {0, 1, 0}, true); // (flattens what it lands on)
   }
 
   // ---- a frame (x, z: the camera)
@@ -308,23 +321,22 @@ EX(wrNew) Wreck* wrNew(const i32* n, double dust) {
   Wreck* K = (Wreck*)halloc(sizeof(Wreck)); memset(K, 0, sizeof *K); K->chunk.cap = n[0]; K->chunk.p = (Shed*)halloc(n[0] * sizeof(Shed)); K->shard.cap = n[1]; K->shard.p = (Shed*)halloc(n[1] * sizeof(Shed)); K->capH = n[2] < HEAPS ? n[2] : HEAPS; K->maxFire = n[3]; K->slate = n[4]; K->concrete = n[5]; K->gravel = n[6]; K->cobble = n[7]; K->seam = n[8]; K->asphalt = n[9]; K->dust = dust;
   K->out[R_WALL].r = K->out[R_SIDE].r = K->out[R_PANE].r = K->out[R_SHARD].r = 8; K->out[R_HEAP].r = K->out[R_MARK].r = 90; K->clear(); return K;
 }
-EX(wrEnd) void wrEnd(Wreck* K) { K->clear(); hfree(K->H.p); hfree(K->falling.p); hfree(K->chunk.p); hfree(K->shard.p); hfree(K->look); for (Out& o : K->out) hfree(o.R); hfree(K); }
+EX(wrEnd) void wrEnd(Wreck* K) { K->clear(); hfree(K->H.p); hfree(K->note.p); hfree(K->flags.p); hfree(K->sent.p); hfree(K->falling.p); hfree(K->chunk.p); hfree(K->shard.p); hfree(K->look); for (Out& o : K->out) hfree(o.R); hfree(K); }
 EX(wrClear) void wrClear(Wreck* K) { K->clear(); }
 EX(wrFx) void wrFx(Wreck* K, Fx* F) { K->fx = F; }
 EX(wrLooks) void wrLooks(Wreck* K, float* L, int n) { hfree(K->look); K->look = L; K->nCell = n; K->changed = 1; } // (L: ours from here)
-// a building touched for the first time -> its number. d: its box (6), foot, height, wall's and roof's colour; n: cell, glass, K_*, a round one (its box a guess), how many boxes of its own (P)
-EX(wrAdd) int wrAdd(Wreck* K, const double* d, const i32* n, const Block* P) {
-  House* B = (House*)halloc(sizeof(House)); memset(B, 0, sizeof *B); memcpy(&B->b, d, sizeof(Block)); B->id = K->H.n; B->y0 = B->rubble = d[6]; B->y1 = d[6] + d[7]; B->h = hi(2, d[7]); B->s = {n[0], n[1], {d[8], d[9], d[10]}, {d[11], d[12], d[13]}}; B->kind = n[2]; B->cut = 1e9; B->give = 1; B->born = K->time; B->lastHit = -1e9;
-  double A = 4 * B->b.hl * B->b.hw; if (n[4]) { B->np = n[4]; B->part = (Block*)halloc(n[4] * sizeof(Block)); memcpy(B->part, P, n[4] * sizeof(Block)); double a = 0; for (int i = 0; i < n[4]; i++) a += 4 * P[i].hl * P[i].hw; A = lo(A, a); } B->V = hi(30, A * B->h * (n[3] ? 0.8 : 1)); B->hp = B->V * K_BLD; K->H.push(B); return B->id;
-}
-// it came back with boxes of its own (P); its foot moved by dy
-EX(wrParts) void wrParts(Wreck* K, int id, const Block* P, int n) { House& B = *K->H.p[id]; hfree(B.part); B.np = n; B.part = (Block*)halloc(n * sizeof(Block)); memcpy(B.part, P, n * sizeof(Block)); }
+// building k (kern/hits.h) known from now on -> its number (-1: it can't be knocked about). Back with its tile
+EX(wrHouse) int wrHouse(Wreck* K, int k) { const House* B = K->house(k); return B ? B->id : -1; }
+EX(wrBack) void wrBack(Wreck* K, int k) { K->back(k); }
+// its foot moved by dy
 EX(wrShift) void wrShift(Wreck* K, int id, double dy) { House& B = *K->H.p[id]; B.y0 += dy; B.y1 += dy; B.rubble += dy; if (B.cut < 1e8) { B.cut += dy; if (B.slot) { K->D[B.slot * DROW] += (float)dy; K->dChanged = 1; } } }
 // how high it stands now (NaN: as it was built); O: its foot, energy to bring it down, cut, slot, whether it is down, falling, how many holes, its top as built
-EX(wrTop) double wrTop(Wreck* K, int id) { const House& B = *K->H.p[id]; O[0] = B.y0; O[1] = B.hp; O[2] = B.cut; O[3] = B.slot; O[4] = B.down; O[5] = B.a.on; O[6] = B.nh; O[7] = B.y1; return B.cut < 1e8 ? hi(B.cut - 1, B.rubble) : 0.0 / 0.0; }
+EX(wrTop) double wrTop(Wreck* K, int id) { const House& B = *K->H.p[id]; O[0] = B.y0; O[1] = B.hp; O[2] = B.cut; O[3] = B.slot; O[4] = B.down; O[5] = B.a.on; O[6] = B.nh; O[7] = B.y1; return Wreck::height(B); }
 EX(wrOpen) int wrOpen(Wreck* K, int id, double x, double y, double z) { return Wreck::open(*K->H.p[id], {x, y, z}); }
 EX(wrTopHit) int wrTopHit(Wreck* K, double x, double y, double z) { return K->topHit({x, y, z}); }
-// d: the part's place, how the vehicle goes, where its middle is, its size, its mass, the part's
+static bool wreckOpen(const Wreck* w, int dk, V3 p) { const House* B = w->byName(dk); return B && Wreck::open(*B, p); }
+static bool wreckTop(const Wreck* w, V3 p) { return w->nTop && w->topHit(p); } // (kern/hits.h)
+// tests: a blow by hand (Wreck.strike). d: the part's place, how the vehicle goes, where its middle is, its size, its mass, the part's
 EX(wrImpact) double wrImpact(Wreck* K, int id, const double* d, int light, int by) { const double v[12] = {d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11]}; areset(); return K->impact(*K->H.p[id], {v[0], v[1], v[2]}, {v[3], v[4], v[5]}, {v[6], v[7], v[8]}, v[9], v[10], v[11], light, by); }
 EX(wrBlow) double wrBlow(Wreck* K, int id, double E, double x, double y, double z, double dx, double dy, double dz) { areset(); House& B = *K->H.p[id]; const V3 p = {x, y, z}; return K->blow(B, E, p, Wreck::unitOr({dx, dy, dz}, {0, -1, 0}), Wreck::facing(B, p), false); }
 // tests: a building cut down to y at once; its top off at height y (over: toppling), falling along dx, dz
@@ -332,8 +344,8 @@ EX(wrCut) void wrCut(Wreck* K, int id, double y, double jag) { areset(); K->cutA
 EX(wrBehead) void wrBehead(Wreck* K, int id, double x, double y, double z, double dx, double dz, int over) { areset(); K->behead(*K->H.p[id], {x, y, z}, {dx, 0, dz}, {-dx, 0, -dz}, over); }
 EX(wrBit) void wrBit(Wreck* K, int glass, double x, double y, double z, double s, int cell, double r, double g, double b) { K->piece(glass ? K->shard : K->chunk, {x, y, z}, {jig(2), 3, jig(2)}, {s, s * 0.7, s}, cell, {r, g, b}, 4); }
 EX(wrStep) void wrStep(Wreck* K, double dt, double x, double z) { K->frame(dt, x, z); }
-// what is to be told: O: notes (where, how many), D (where, whether it changed), tops falling
-EX(wrSay) void wrSay(Wreck* K) { O[0] = (double)(uptr)K->note; O[1] = K->nNote; O[2] = (double)(uptr)K->D; O[3] = K->dChanged; O[4] = K->nTop; K->nNote = 0; K->dChanged = 0; }
+// what is to be told: O: notes (where, how many), D (where, whether it changed), tops falling, vertices to be marked (where, how many), blows (where, how many)
+EX(wrSay) void wrSay(Wreck* K) { O[0] = (double)(uptr)K->note.p; O[1] = K->note.n; O[2] = (double)(uptr)K->D; O[3] = K->dChanged; O[4] = K->nTop; O[5] = (double)(uptr)K->flags.p; O[6] = K->flags.n; O[7] = (double)(uptr)K->sent.p; O[8] = K->sent.n; K->note.n = K->flags.n = K->sent.n = K->dChanged = 0; }
 EX(wrCount) void wrCount(Wreck* K) { int s = 0, h = 0, c = 0, g = 0, m = 0, q = 0; for (int k = 0; k < K->H.n; k++) s += K->H.p[k]->slot != 0; for (Heap& e : K->heap) h += e.on; for (int k = 0; k < K->chunk.used; k++) c += K->chunk.p[k].st != 0; for (int k = 0; k < K->shard.used; k++) g += K->shard.p[k].st != 0; for (Mark& e : K->mark) m += e.r > 0; for (Hollow& e : K->hollow) q += e.of >= 0;
   O[0] = K->H.n; O[1] = s; O[2] = c; O[3] = K->falling.n; O[4] = K->nTop; O[5] = K->nFire; O[6] = h; O[7] = g; O[8] = m; O[9] = q; O[10] = K->nFree; O[11] = K->nLater; }
 EX(wrDraw) Out* wrDraw(Wreck* K) { K->draw(); return K->out; } // (tests: what things.h draws of it)

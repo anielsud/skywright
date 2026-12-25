@@ -4,7 +4,7 @@
 // the model says "the part's colour". Opened a part at a time, when one is first asked for (gunzip.js Pieces).
 //
 // The file: 'SKPM', uint32 header length, the header (JSON, padded to 4 bytes), then the arrays. Header:
-//   parts: { id: [a tree for detail 0, 1, 2] }, trees: lists of nodes, each after its parent:
+//   parts: { id: [a tree for detail 0, 1, 2] }, cabins: { id: a tree, the inside of a part a crew rides in }, trees: lists of nodes, each after its parent:
 //     { t: 1 a mesh, 2 an Object3D, 3 a live panel's mesh (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
 //       s: scale, x: its matrix is already worked out, f: [castShadow, receiveShadow, visible] where not three's own, o: renderOrder, g: geometry, m: material (or a list), u: userData }
 //     a live panel's (liveDisplays.js LivePanel): { l: [which of the tree's panels, its 0 needles, 1 screens or 2 head-up display (g: its quad, u: its options)], L: the panel (record(), m: its base material), on the first of its meshes }
@@ -14,7 +14,7 @@
 //     as the step from the corner three before it.
 //   userData: plain, but for { $: what, v }: see tell().
 //   table, words: all but the arrays again, as the compiled code reads it (shop.js; tools/models/table.mjs): which array, and the names in it by number
-//   measures: { id: its box, the middle of its volume, points round it, its lifting surfaces }: parts.js partInfo
+//   measures: { id: its box, the middle of its volume, points round it, its lifting surfaces; a crew capsule's profile, seat, eye and cabin ends }: parts.js partInfo
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
@@ -76,7 +76,15 @@ export function geometry(F, k, E = null) {
 // part id's model in a colour (0xrrggbb), at a detail (0-2)
 export function modelOf(id, color, detail = 0, F = FILE) {
   const t = F?.H.parts[id]; if (!t) throw new Error(`no model of part ${id} in assets/models/parts.bin.gz (tools/models/bake.mjs)`);
-  const N = F.H.trees[t[detail]], obj = [], geo = new Map(), mats = new Map(), same = [], panels = [], E = works();
+  return treeOf(F, t[detail], id, color, works());
+}
+// the first-person cabin of a part a crew rides inside (src/capsule.js), in arrays of its own
+export function cabinOf(id, F = FILE) {
+  const t = F?.H.cabins?.[id]; if (t === undefined) throw new Error(`no cabin of part ${id} in assets/models/parts.bin.gz (tools/models/bake.mjs)`);
+  return treeOf(F, t, id, 0, null);
+}
+function treeOf(F, t, id, color, E) {
+  const N = F.H.trees[t], obj = [], geo = new Map(), mats = new Map(), same = [], panels = [];
   const geoOf = (k) => { let g = geo.get(k); if (!g) geo.set(k, (g = geometry(F, k, E))); return g; };
   const matOf = (k) => {
     let m = mats.get(k); if (m) return m; m = made(F.H.mats[k]); if (F.H.mats[k][3]) m = m.clone(); mats.set(k, m); return m;

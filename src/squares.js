@@ -76,10 +76,6 @@ export class Squares {
   // the land there: its height (NaN: none in) and the old layout's name for its kind (-1)
   height(x, z) { return this.E.squareLand(x, z); }
   kind(x, z) { return this.E.squareKind(x, z); }
-  // triangles over squares taken out of a mesh of the old roads that reaches into them (made nothing of, where they lie: what counts into the index stays right). True: some are left
-  cut(P, I) {
-    let left = false; for (let k = 0; k + 2 < I.length; k += 3) { const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3; if (this.here((P[a] + P[b] + P[c]) / 3, (P[a + 2] + P[b + 2] + P[c + 2]) / 3)) I[k + 1] = I[k + 2] = I[k]; else left = true; } return left;
-  }
 
   // ---- whoever else asks for heights
   // a World's own module: the session's squares themselves, or, in a memory of its own (Node), copies
@@ -133,13 +129,8 @@ export class Squares {
   // ---- what stands on them (kern/parts.h). part: is there a square with parts here (its trees are then the only street trees)
   parted(x, z) { const i = Math.floor(x / SIDE) - this.a0, j = Math.floor(z / SIDE) - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && (this.is[j * this.na + i] & 4) !== 0; }
   ask(n, f) { const E = this.minds[0] || this.E, p = E.halloc(n * 8) >>> 0, k = f(E, p), o = new Float64Array(E.memory.buffer, p, n).slice(); E.hfree(p); return [k, o]; } /* (not in the arena: whoever asks may be in the middle of something there) */
-  // the part a point, or anything within r of it, is in: an entry as the trees' are (World.treeHit): solid, or down for good once struck (strike)
-  hit(p, r = 0.6) { if (!this.lib) return null; const [k, o] = this.ask(8, (E, q) => E.partHit(p.x, p.y, p.z, r, q)); if (!k) return null; const t = [o[3], o[4], o[5], o[6]]; if (k === 2) t.solid = true; else t.part = [o[0], o[1], o[2]]; return t; }
-  strike(t) { for (const E of [this.E, ...this.minds]) E.partDown(...t.part); }
-  stand() { if (this.lib) for (const E of [this.E, ...this.minds]) E.partStand(); }
-  // solid ones as walls, posts as trunks, for who drives and walks (World.wallBoxes, peopleK.js)
-  walls(x, z, r, out) { if (!this.lib) return; const [n, o] = this.ask(128 * 8, (E, q) => E.partWalls(x, z, r, q, 128)); for (let i = 0; i < n * 8; i += 8) out.push({ x: o[i], z: o[i + 1], ux: o[i + 2], uz: o[i + 3], hl: o[i + 4], hw: o[i + 5], y0: o[i + 6], y1: o[i + 7] }); }
-  posts(x, z, r, out) { if (this.lib) { const [n, o] = this.ask(64 * 5, (E, q) => E.partPosts(x, z, r, q, 64)); for (let i = 0; i < n * 5; i += 5) out.push([o[i], o[i + 1], o[i + 2], o[i + 3], o[i + 4]]); } return out; }
+  // the part a point, or anything within r of it, is in: [x, y, z, height], solid or not (tools and tests: what flies, drives and walks asks kern/hits.h)
+  hit(p, r = 0.6) { if (!this.lib) return null; const [k, o] = this.ask(8, (E, q) => E.partHit(p.x, p.y, p.z, r, q)); if (!k) return null; const t = [o[3], o[4], o[5], o[6]]; if (k === 2) t.solid = true; return t; }
   // the trees planted over a box: [x, z, height, age (a letter's number), a number of its own] each, in one list
   trees(x0, z0, x1, z1) { if (!this.lib) return []; let most = 512; for (;;) { const [n, o] = this.ask(most * 5, (E, q) => E.partTrees(x0, z0, x1, z1, q, most)); if (n <= most) return o.slice(0, n * 5); most = n; } }
   get version() { return new Int32Array(this.E.memory.buffer, this.E.squareMap() >>> 0, 7)[5]; }

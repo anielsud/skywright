@@ -18,7 +18,7 @@
 namespace game {
 using ways::P3;
 struct Road { ways::Head* H; u32 uid; i32 a, c, first, n, room; i16 nb[9]; u8 raw, edge; Lane* L; void* mem; }; // (raw: some of its lanes have never had cars put on them; edge: cars come in from beyond the map on some)
-static const int ROADS = 512, RUN = 64; static const double CALM = 350, RIM = 0.1, STEP_M = 20, TOWED = 0.02; // (RUN: lanes' numbers are given out so many at a time)
+static const int MOST_ROADS = 512, RUN = 64; static const double CALM = 350, RIM = 0.1, STEP_M = 20, TOWED = 0.02; // (RUN: lanes' numbers are given out so many at a time)
 
 #define WAY Street::
 inline const ways::Head& WAY headOf(const Lane& L) const { return *road[L.road].H; }
@@ -31,7 +31,7 @@ inline int WAY lineId(const Road& r, int sq, int i) const { const int q = r.nb[s
 void WAY ways(bool all) {
   if (!nPool || (!all && roadsAt == MAP.wayed)) return; roadsAt = MAP.wayed; bool ch = false;
   for (int k = 0; k < nRoad; k++) { Road& r = road[k]; if (!r.H) continue; ways::Head* h = all ? 0 : ways::at(r.a, r.c); if (h != r.H || h->uid != r.uid) { leave(k); ch = true; } }
-  if (!all) for (int q = 0; q < MAP.na * MAP.nc; q++) { ways::Head* h = (ways::Head*)MAP.s[q].w; if (!h) continue; int at = -1, free = -1; for (int k = 0; k < nRoad && at < 0; k++) { if (road[k].H == h) at = k; else if (!road[k].H && free < 0) free = k; } if (at >= 0) continue; if (free < 0) { if (nRoad == ROADS) continue; free = nRoad++; } enter(free, h); ch = true; }
+  if (!all) for (int q = 0; q < MAP.na * MAP.nc; q++) { ways::Head* h = (ways::Head*)MAP.s[q].w; if (!h) continue; int at = -1, free = -1; for (int k = 0; k < nRoad && at < 0; k++) { if (road[k].H == h) at = k; else if (!road[k].H && free < 0) free = k; } if (at >= 0) continue; if (free < 0) { if (nRoad == MOST_ROADS) continue; free = nRoad++; } enter(free, h); ch = true; }
   if (!ch) return; for (int k = 0; k < nRoad; k++) if (road[k].H) for (int i = 0; i < road[k].n; i++) road[k].L[i].before = -1; for (int k = 0; k < nRoad; k++) { Road& r = road[k]; if (!r.H) continue; for (int s = 0; s < 9; s++) { r.nb[s] = -1; for (int j = 0; j < nRoad; j++) if (road[j].H && road[j].a == r.a + s % 3 - 1 && road[j].c == r.c + s / 3 - 1) r.nb[s] = (i16)j; } for (int i = 0; i < r.n; i++) { r.L[i].leads = 0; if (i >= r.H->nl) continue; const ways::Line& e = r.H->ln(i); for (int q = 0; q < e.nnext; q++) { const ways::Next& x = r.H->of<ways::Next>(r.H->next)[e.next + q]; const int id = lineId(r, x.sq, x.line); if (id >= 0) lanes[id]->before = r.first + i; } } } metres = -1;
 }
 void WAY enter(int k, ways::Head* h) {

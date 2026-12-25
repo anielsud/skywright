@@ -103,7 +103,7 @@ async function scan(ctx) {
   T.make(() => {
     for (const [o, k, band] of L) {
       S.seen.add(o); const it = { o, inS: inScene(o, S.F), m: o.matrixWorld.elements.slice() }; it.i = hand(T, o, k, () => it.inS && shown(o) && o.material.visible !== false); if (k === 'pts') S.pts.push(it); S.items.push(it);
-      if (band) T.band(it.i, band.box, band.near, band.far); /* (a LOD's level: its band, by the core) */ else if (k === 'line') { const P = floatsOf(o.geometry.attributes.position, 3); T.band(it.i, boxOfP(P)); } else T.band(it.i, boxW(o));
+      if (band) T.band(it.i, band.box, band.near, band.far); /* (a LOD's level: its band, by the core) */ else if (k === 'line') { const P = floatsOf(o.geometry.attributes.position, 3); T.band(it.i, boxOfP(P)); } else if (!S.live || k === 'pts') T.band(it.i, boxW(o)); /* (one that moves: culled by its own box, which goes with it) */
     }
     return () => { for (const [o] of L) ctx.letGo(o.geometry); }; /* (#642 keep meshes: sent and kept for the World: a mesh the build side marked lets go of its arrays, gpuFree.js coreSent: the moored boats, the stunt park) */
   }); S.fresh = true;
@@ -119,7 +119,7 @@ export const siteLayer = (id, rootOf, skip, live = false) => registerLayer({
   async create(ctx) {
     const W = ctx.flight?.world; ctx.S = null; if (!W) return;
     ctx.kit = kitFor(ctx).acquire(); ctx.T = new ThingsK(ctx, noWorld().E, FIXED, {});
-    ctx.S = { W, F: ctx.flight, id, rootOf, skip, T: ctx.T, items: [], pts: [], seen: new WeakSet(), mats: new Set(), n: 0 };
+    ctx.S = { W, F: ctx.flight, id, rootOf, skip, live, T: ctx.T, items: [], pts: [], seen: new WeakSet(), mats: new Set(), n: 0 };
     await scan(ctx);
   },
   resume(ctx) { if (ctx.S) { ctx.S.F = ctx.flight; ctx.S.fresh = true; } }, /* (#642 keep meshes: the next flight's scene looked in, at once) */
@@ -142,7 +142,7 @@ const named = (W, F, n) => [...W.group.children, ...(F?.scene?.children || [])].
 siteLayer('stuntPark', (W, F) => named(W, F, 'stuntPark'));
 siteLayer('waterPark', (W, F) => named(W, F, 'waterPark'));
 siteLayer('evelJump', (W, F) => named(W, F, 'evelJump'));
-siteLayer('evelJump-chute', (W, F) => named(W, F, 'evelJump-chute'));
+siteLayer('evelJump-chute', (W, F) => named(W, F, 'evelJump-chute'), undefined, true); // (live: it hangs from the car)
 siteLayer('world.pad.group', (W) => W.pad?.group);
 siteLayer('world.marina.group', (W) => W.marina?.group);
 siteLayer('world.helipads.group', (W) => W.helipads?.group, undefined, true); // (live: the socks turn in the wind)

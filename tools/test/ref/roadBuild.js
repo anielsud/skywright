@@ -5,10 +5,10 @@
 // World. The World through hooks (H): sampleGrid (the ground physics drives on), meshH (the baked grid's own height:
 // skirts), RS (RoadSurface: two roads' footprints, overlaps), style(rd) (its markings: roadSurface.js roadStyle), J(k)
 // (road k's junctions), add(material name, geometry). Materials by name: tarmac, shoulder, sidewalk, kerb, deck, paths, skirt.
-import { V3, plainGeometry } from './math3.js'; // (no three.js: the road worker loads this, #401)
-import { clamp } from './noise.js';
-import { along, TARMAC_LIFT } from './junctions.js';
-import { VERGE, PAVE, PAVE_RAMP } from './roadgrade.js';
+import { V3, plainGeometry } from '../../../src/math3.js'; // (no three.js: the road worker loads this, #401)
+import { clamp } from '../../../src/noise.js';
+import { along, TARMAC_LIFT } from '../../../src/junctions.js';
+import { VERGE, PAVE, PAVE_RAMP } from '../../../src/roadgrade.js';
 
 // the ways off the street network (rd.minor): metres they lie over the ground (under a street's tarmac, junctions.js
 // TARMAC_LIFT, where the two meet); a city pavement's slab: at most this over the ground at its edge

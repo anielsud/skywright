@@ -50,21 +50,20 @@ export function damage(S) {
     // half of them brought right down, the rest hit hard enough for holes and a cut
     D.damage(B, D.state(B).hp * (k % 2 ? 0.25 : 3), p, n.clone().negate());
   });
-  // trees (and any non-solid collision entry): flattened the way main.js does when a part hits one
-  const T2 = W.towns; let nt = 0;
-  for (const g of [T2.grid]) if (g) for (const a of g.values()) for (const e of a) if (!e.solid && !e.dk && e[3] > 1 && nt < 20) { touched.trees.push({ e, h: e[3] }); W.flatten(e); nt++; }
-  // and a forest tree (flora.js keeps the hit ones in its felled map)
+  // trees: flattened the way main.js does when a part hits one
+  let nt = 0;
+  // (kern/hits.h keeps the felled ones)
   for (const c of W.flora.cells.values()) {
     if (!c.data || nt >= 25) continue;
-    const d = c.data, t = W.flora.hit({ x: d[0], y: d[1] + 0.5, z: d[2] });
-    if (t && t[3] > 0) { touched.trees.push({ e: t, h: t[3] }); W.flatten(t); nt++; }
+    const d = c.data, p = { x: d[0], y: d[1] + 0.5, z: d[2] };
+    if (W.kern.hits.fell(p)) { touched.trees.push({ p }); nt++; }
   }
   return { buildings: list.length, trees: nt };
 }
 
 export function damaged(S) {
   const D = S.F.world.destruct, i = D.info();
-  return { ...i, flattened: S.F.world.flat.size, lowered: D.h0.size,
+  return { ...i, flattened: S.F.world.kern.hits.felled, lowered: S.F.world.kern.hits.lowered,
     cut: touched ? touched.ents.filter((t) => t.e[3] < t.h - 0.01).length : 0, flagged: [...D.states.values()].filter((B) => B.flag).length };
 }
 
@@ -79,7 +78,10 @@ export function whole(S) {
       for (let k = s; k < s + n; k++) if (arr[k]) { bad.push(`${e.dk} dmg byte ${arr[k]}`); break; }
     }
   }
-  for (const { e, h } of touched.trees) if (e[3] !== h) bad.push(`tree still flat (${e[3]} != ${h})`);
+  // (each at its foot as it is now: the ground under one settles as its finer chunk comes in, the tree with it)
+  const foot = new Map(), key = (x, z) => x + ',' + z; for (const c of W.flora.cells.values()) if (c.data) foot.set(key(c.data[0], c.data[2]), c.data[1]);
+  let up = 0; for (const { p } of touched.trees) { const y = foot.get(key(p.x, p.z)); if (y === undefined) continue; if (W.treeHit({ x: p.x, y: y + 0.5, z: p.z }) === 1) up++; else bad.push(`tree at ${p.x}, ${p.z} still flat`); }
+  if (up < touched.trees.length / 2) bad.push(`only ${up} of ${touched.trees.length} trees standing there`);
   const d = damaged(S);
   for (const k of ['buildings', 'slots', 'anims', 'proxies', 'fires', 'flattened', 'lowered', 'flagged']) if (d[k]) bad.push(`${k}: ${d[k]}`);
   for (const k of ['chunks', 'mounds', 'shards', 'scorch', 'cav']) if (d[k] && !S.F.ac.dead) bad.push(`${k} pool in use: ${d[k]}`);
@@ -107,9 +109,9 @@ const busyNow = (W) => {
   const L = W.layout, F = W.flora, T = W.tiles, G = W.real?.stream;
   return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) // (the baked layout's chunks)
     || !!F?.busy // (the trees)
-    || !!(T && (T.queue?.length || T.treesDirty || T.job)) // (the outer terrain tiles: queued, or one being built)
+    || !!T?.busy // (the outer terrain tiles: queued, or one being built)
     || !!W.roadGroup?.userData.busy?.() // (the road tiles, built in a worker: one landing late was a geometry more than the restart before, 721 721 722)
-    || !!(G && (G.pending?.size || G.rects?.length)); // (streamed land: fetched, then the ground built from it rebuilt)
+    || !!G?.busy; // (streamed land: fetched, then the ground built from it rebuilt)
 };
 const sceneGeometries = (S) => { const g = new Set(); S.F.scene.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; };
 export async function streamingQuiet(S, rounds = 240) {

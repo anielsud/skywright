@@ -15,6 +15,7 @@
 // vehicle's own level and out of any building or tree. None: no getting out there. Getting in (reach): within
 // WALK.reach of the vehicle's parts.
 import * as THREE from 'three';
+import { OldHits } from './hits.js';
 import { buildCrew, BONES } from './people.js';
 import { Ragdoll } from './ragdoll.js';
 import { groundUnder } from '../../../src/collide.js';
@@ -107,7 +108,7 @@ export function pushOutOfVehicle(ac, p, r) {
 function solidsNear(env, world, f, r, into) {
   into.boxes = env.walls ? env.walls(f.x, f.z, r, into.boxes || []) : [];
   into.tunnel = env.tunnelWalls ? env.tunnelWalls(f.x, f.z, r, into.tunnel || []) : [];
-  into.trunks = world?.flora?.trunks ? world.flora.trunks(f.x, f.z, r, into.trunks || []) : [];
+  into.trunks = world?.flora ? OldHits.of(world).trunks(f.x, f.z, r) : [];
   return into;
 }
 // Push a circle of radius r at feet f (xz, in place) out of an oriented box B, if it's in it at body height: the push

@@ -176,10 +176,10 @@ struct Grove {
     return V.n;
   }
 
-  // ---- what runs into them. the first at or after the k-th of the cell at (x, z) whose crown p is in: O: where it stands, its height, how wide; -1 none
-  int hit(double x, double y, double z, int k, double* o) const {
+  // ---- what runs into them. the first at or after the k-th of the cell at (x, z) whose crown p is in; -1 none
+  int hit(double x, double y, double z, int k) const {
     const Cell* c = cellAt((int)fl(x / CELL), (int)fl(z / CELL)); if (!c || !c->d) return -1;
-    for (const int n = count(*c); k < n; k++) { const float* p = c->d + k * STRIDE; const Look& l = look[(int)p[4]]; if (!l.hit) continue; const double a = x - p[0], b = z - p[2], s = p[3], r = hi(1.2, l.R * s * 0.5); if (a * a + b * b > r * r || !(y > p[1] && y < p[1] + l.H * s)) continue; o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = l.H * s; o[4] = r; return k; }
+    for (const int n = count(*c); k < n; k++) { const float* p = c->d + k * STRIDE; const Look& l = look[(int)p[4]]; if (!l.hit) continue; const double a = x - p[0], b = z - p[2], s = p[3], r = hi(1.2, l.R * s * 0.5); if (a * a + b * b > r * r || !(y > p[1] && y < p[1] + l.H * s)) continue; return k; }
     return -1;
   }
   // the trunks within r of (x, z): x, y, z, radius, height, its cell, its number there
@@ -235,8 +235,6 @@ EX(grBackAll) void grBackAll(G* g) { for (int k = 0; k < g->live.n; k++) if (g->
 EX(grPut) int grPut(G* g, int k, int job, const float* D, int n, int nBase, int nRest, int dense, int only) { return g->put(k, job, D, n, nBase, nRest, dense, only); }
 EX(grLeft) int grLeft(G* g, double d) { return g->left(d); }
 EX(grBusy) int grBusy(G* g) { return g->dirt; }
-EX(grHit) int grHit(G* g, double x, double y, double z, int k) { return g->hit(x, y, z, k, O); }
-EX(grTrunks) int grTrunks(G* g, double x, double z, double r) { areset(); Vec<double> V; g->trunks(x, z, r, V); O[0] = (double)(uptr)V.p; return V.n / 8; }
 // O: of the cells within D of (x, z) those not drawn yet, within Rd those not drawn dense; the cells with plants, their plants, the chunks drawn, what's in them
 EX(grStats) void grStats(G* g, double x, double z, double D, double Rd) {
   double n[6] = {}; for (int k = 0; k < g->live.n; k++) { const Cell& c = g->C[g->live.p[k]]; const double d = g->off(c, x, z); n[0] += d <= D && !(c.d && c.shown); n[1] += d < Rd && !(c.d && c.shown && c.dense); if (c.d) { n[2]++; n[3] += G::count(c); } }
@@ -257,4 +255,9 @@ EX(lwSent) void lwSent(N* l, int k, int job) { l->P[k].job = job; }
 EX(lwBack) void lwBack(N* l, int k, int job, int no) { Plot& c = l->P[k]; if (c.on && c.job == job) { c.job = 0; c.no = no; } }
 EX(lwBackAll) void lwBackAll(N* l) { for (Plot& c : l->P) c.job = 0; }
 EX(lwPut) int lwPut(N* l, int k, int job, const i32* n, const float* rec, const float* b) { Plot& c = l->P[k]; if (!c.on || c.have || c.job != job) return 0; l->put(c, n, rec, b); return 1; }
+}
+// (kern/hits.h: the session's, read by a World's module: these keep nothing of either's)
+namespace game {
+static int groveHit(const grove::Grove* g, V3 p, int k, i32* cell) { cell[0] = (i32)fl(p.x / woods::CELL); cell[1] = (i32)fl(p.z / woods::CELL); return g->hit(p.x, p.y, p.z, k); }
+static void groveStems(const grove::Grove* g, double x, double z, double r, Vec<double>& V) { g->trunks(x, z, r, V); }
 }

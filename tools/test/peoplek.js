@@ -57,9 +57,9 @@ export async function runCase(c, { presets }) {
     const p = refSpot(ac, env, no), q = exitSpot(ac, env, no); add('out of the buggy at the same spot', p && q && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 1e-9 && Math.abs(p.heading - q.heading) < 1e-9, `${JSON.stringify(p)}, now ${JSON.stringify(q)}`);
     let far = 0; for (let k = 0; k < 40; k++) { const f = new THREE.Vector3(s.x + Math.sin(k) * k * 0.2, ac.x.y - 0.5, s.z + Math.cos(k) * k * 0.2); far = Math.max(far, Math.abs(refReach(ac, f) - reach(ac, f))); } add('as far from it', far < 1e-9, far.toExponential(1)); return out;
   }
-  const { Ragdoll } = await import('../../src/ragdoll.js'), { Ragdoll: RefDoll } = await import('./ref/ragdoll.js'), { BONES } = await import('./ref/people.js'), wall = { x: 6, z: 0, ux: 0.8, uz: 0.6, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
+  const { Ragdoll } = await import('../../src/ragdoll.js'), { Ragdoll: RefDoll } = await import('./ref/ragdoll.js'), { BONES } = await import('./ref/people.js'), { standing } = await import('./ref/hits.js'), wall = { x: 6, z: 0, ux: 0.8, uz: 0.6, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
   for (const how of ['open ground', 'a wall', 'a buggy']) {
-    const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'runway' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), ...(how === 'a wall' ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) }, ac = how === 'a buggy' ? buggy() : null; ac?.spawn(env, new THREE.Vector3(2.5, 0, 0), 0.4);
+    const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'runway' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), ...(how === 'a wall' ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) }, ac = how === 'a buggy' ? buggy() : null; await standing(how === 'a wall' ? [wall] : []); ac?.spawn(env, new THREE.Vector3(2.5, 0, 0), 0.4);
     const [a, b] = [[Ref, (w, h) => new RefDoll(w.figure, w.rig, BONES, h, { env, ac })], [Walker, (w, h) => new Ragdoll(w.rig, h, { env, ac })]].map(([W, mk]) => { const w = new W({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); new THREE.Group().add(w.root); return { w, d: mk(w, { v: new THREE.Vector3(9, 0, 1), y: 0.6, hop: 2 }) }; });
     let early = 0, bones = 0, tJ = 0, tC = 0, n = 0, on = [true, true]; 
     for (let f = 0; f < 900 && (on[0] || on[1]); f++) { const t0 = performance.now(); if (on[0]) on[0] = a.d.update(1 / 60); const t1 = performance.now(); if (on[1]) on[1] = b.d.update(1 / 60); if (f < 60) { tJ += t1 - t0; tC += performance.now() - t1; n++; }
@@ -67,5 +67,5 @@ export async function runCase(c, { presets }) {
     add(`by ${how}: tumbles as it did`, early < 1e-5 && bones < 1e-5, `joints ${early.toExponential(1)} m apart at most in the first quarter second, bones ${bones.toExponential(1)}; ${(tJ / n).toFixed(3)} ms a frame, now ${(tC / n).toFixed(3)}`);
     const d = a.w.root.position.distanceTo(b.w.root.position); add(`by ${how}: gets up, near where it did`, !on[0] && !on[1] && d < 0.6 && Math.abs(b.w.root.position.y) < 1e-6, `${d.toFixed(2)} m apart`); /* (a tumble makes much of a last bit) */
   }
-  return out;
+  await standing(); return out;
 }

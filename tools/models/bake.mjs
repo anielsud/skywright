@@ -7,7 +7,7 @@ import { describe, digest, listen } from './encode.mjs';
 import { tableOf } from './table.mjs';
 import { axleOf, columnsOf, capsuleOf, measured } from './measure.mjs';
 listen(); /* (before any part is built: it hears what each material is called) */
-const { MODELS } = await import('./parts/index.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
+const { MODELS } = await import('./parts/index.mjs'), { capsuleLayout, capsuleCabin } = await import('./parts/capsule.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
 
 const PROBE = [0x123457, 0xfedcb9]; // two colours no part is painted with, a dark one and a light one: what differs between them is the part's colour
 // a file being filled: put(array) gives its number there, start() begins a piece that is unpacked on its own, done() is its bytes
@@ -25,21 +25,24 @@ function filling(H) {
   } };
 }
 export function bake() {
-  const H = { parts: {}, measures: {}, trees: [], geos: [], mats: [] }, F = filling(H), { put } = F, geoAt = new Map(), matAt = new Map(), treeAt = new Map();
+  const H = { parts: {}, cabins: {}, measures: {}, trees: [], geos: [], mats: [] }, F = filling(H), { put } = F, geoAt = new Map(), matAt = new Map(), treeAt = new Map();
   const once = (map, list, key, v) => { if (!map.has(key)) { map.set(key, list.length); list.push(v); } return map.get(key); };
   for (const [id, build] of Object.entries(MODELS)) {
     F.start(); H.measures[id] = { ...measured(build(PROBE[0], 0)), ...capsuleOf(build(PROBE[0], 2)), ...axleOf(build(PROBE[0], 2)), ...columnsOf(build(PROBE[0], 0)) };
-    H.parts[id] = [0, 1, 2].map((detail) => {
-      let D; try {
-        const [A, B] = PROBE.map((c) => describe(build(c, detail), c, put)), seen = new Map(), nth = (key) => { const n = seen.get(key) || 0; seen.set(key, n + 1); return `${key}#${n}`; }; /* (two alike in one part stay two: each may be changed) */
-        if (JSON.stringify([A.nodes, A.geos]) !== JSON.stringify([B.nodes, B.geos])) throw new Error('its shape changes with its colour'); D = A;
-        const mats = A.mats.map((L, i) => { const s = L.find((x) => B.mats[i].includes(x)); if (!s) throw new Error(`no one name for a material in both colours: ${L} / ${B.mats[i]}`); const m = JSON.parse(s); return m[3] ? once(matAt, H.mats, nth(s), m) : once(matAt, H.mats, s, m); });
-        const turn = (v, M, G) => { if (Array.isArray(v)) return v.map((x) => turn(x, M, G)); if (!v || typeof v !== 'object') return v; if (v.$ === 'mat') return { $: 'mat', v: M[v.v] }; if (v.$ === 'geo') return { $: 'geo', v: G[v.v] }; return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, turn(x, M, G)])); };
-        const geos = D.geos.map((g) => { const q = g.u ? { ...g, u: turn(g.u, mats, []) } : g; return once(geoAt, H.geos, nth(JSON.stringify(q)), q); });
-        const nodes = D.nodes.map((n) => { const q = { ...n }; if (n.L?.m !== undefined && n.L.m !== null) q.L = { ...n.L, m: mats[n.L.m] }; if (n.t === 3) { if (n.g !== undefined) q.g = geos[n.g]; return q; } if (n.g !== undefined) { q.g = geos[n.g]; q.m = Array.isArray(n.m) ? n.m.map((k) => mats[k]) : mats[n.m]; } if (n.u) q.u = turn(n.u, mats, geos); return q; });
-        return once(treeAt, H.trees, JSON.stringify(nodes), nodes);
-      } catch (e) { e.message = `${id}, detail ${detail}: ${e.message}`; throw e; }
-    });
+    H.parts[id] = [0, 1, 2].map((detail) => tree(`${id}, detail ${detail}`, (c) => build(c, detail)));
+    const C = H.measures[id].capsule; if (C) { const L = capsuleLayout(C.prof, C.seat); Object.assign(C, { eye: L.eye.toArray(), zNose: L.zNose, zAft: L.zAft }); H.cabins[id] = tree(`${id}, its cabin`, () => capsuleCabin(C.prof, L)); }
+  }
+  // one built thing, kept: its number in H.trees (make(colour) builds it)
+  function tree(what, make) {
+    let D; try {
+      const [A, B] = PROBE.map((c) => describe(make(c), c, put)), seen = new Map(), nth = (key) => { const n = seen.get(key) || 0; seen.set(key, n + 1); return `${key}#${n}`; }; /* (two alike in one part stay two: each may be changed) */
+      if (JSON.stringify([A.nodes, A.geos]) !== JSON.stringify([B.nodes, B.geos])) throw new Error('its shape changes with its colour'); D = A;
+      const mats = A.mats.map((L, i) => { const s = L.find((x) => B.mats[i].includes(x)); if (!s) throw new Error(`no one name for a material in both colours: ${L} / ${B.mats[i]}`); const m = JSON.parse(s); return m[3] ? once(matAt, H.mats, nth(s), m) : once(matAt, H.mats, s, m); });
+      const turn = (v, M, G) => { if (Array.isArray(v)) return v.map((x) => turn(x, M, G)); if (!v || typeof v !== 'object') return v; if (v.$ === 'mat') return { $: 'mat', v: M[v.v] }; if (v.$ === 'geo') return { $: 'geo', v: G[v.v] }; return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, turn(x, M, G)])); };
+      const geos = D.geos.map((g) => { const q = g.u ? { ...g, u: turn(g.u, mats, []) } : g; return once(geoAt, H.geos, nth(JSON.stringify(q)), q); });
+      const nodes = D.nodes.map((n) => { const q = { ...n }; if (n.L?.m !== undefined && n.L.m !== null) q.L = { ...n.L, m: mats[n.L.m] }; if (n.t === 3) { if (n.g !== undefined) q.g = geos[n.g]; return q; } if (n.g !== undefined) { q.g = geos[n.g]; q.m = Array.isArray(n.m) ? n.m.map((k) => mats[k]) : mats[n.m]; } if (n.u) q.u = turn(n.u, mats, geos); return q; });
+      return once(treeAt, H.trees, JSON.stringify(nodes), nodes);
+    } catch (e) { e.message = `${what}: ${e.message}`; throw e; }
   }
   const { bytes, words } = tableOf(H, 0, F.body()); F.start(); H.table = put(bytes); H.words = words; // (all of it but the arrays, as the compiled code reads it: src/shop.js)
   return F.done();

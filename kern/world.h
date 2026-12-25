@@ -6,9 +6,10 @@
 // How each thing is found, so that a question costs what is there and not what the place holds:
 //  - a deck or tunnel: its own list of segments a cell (most cells have none; it used to look through every road of the cell)
 //  - a chunk of the layout: put in the first time something stands there (m_chunk), its triangles in cells of 4 m
-//  - rivers and plazas: cells of 100 and 64 m listing only what reaches them
+//  - rivers and plazas: cells of 100 and 64 m listing only what reaches them (mapped.h)
 //  - a structure: outside its box at once, then its own grid of 4 m cells
 #pragma once
+#include "mapped.h"
 #include "ground.h"
 #include "vec.h"
 namespace game { /* (its own names: the ground's module holds the road builder's too) */
@@ -27,36 +28,23 @@ struct Aside {
 // the page's part, till the streaming is in here too: a layout chunk put in (1: it is now), the height past the grids, the natural ground
 #ifdef __wasm__
 IMPORT(chunk) int p_chunk(int i, int j);
-IMPORT(outside) double p_outside(double x, double z);
-IMPORT(raw) double p_raw(double x, double z);
-IMPORT(land) double p_land(double x, double z); // (the survey's height, nothing levelled)
+IMPORT(outside) double p_outside(uptr here, double x, double z);
+IMPORT(raw) double p_raw(uptr here, double x, double z);
+IMPORT(land) double p_land(uptr here, double x, double z); // (the survey's height, nothing levelled)
 #else
-extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(double, double) __attribute__((weak)); double p_raw(double, double) __attribute__((weak)); double p_land(double, double) __attribute__((weak)); }
+extern "C" { int p_chunk(int, int) __attribute__((weak)); double p_outside(uptr, double, double) __attribute__((weak)); double p_raw(uptr, double, double) __attribute__((weak)); double p_land(uptr, double, double) __attribute__((weak)); }
 int p_chunk(int, int) { return 0; }
-double p_outside(double, double) { return 0; }
-double p_raw(double, double) { return 0; }
-double p_land(double, double) { return 0; }
+double p_outside(uptr, double, double) { return 0; }
+double p_raw(uptr, double, double) { return 0; }
+double p_land(uptr, double, double) { return 0; }
 #endif
 PAGE_ASK(int, chunk, (int i, int j), (i, j))
-PAGE_ASK(double, outside, (double x, double z), (x, z))
-PAGE_ASK(double, raw, (double x, double z), (x, z))
-PAGE_ASK(double, land, (double x, double z), (x, z))
-
-// ---- cells of a map: (i, j) -> a run of a list (open addressing; the runs given in cell order)
-struct Cells {
-  double size = 0; u32 m = 0; u32* key = 0; i32* run = 0; const i32* list = 0;
-  static u32 keyOf(double i, double j) { return (u32)((i32)i + 32768) * 65536u + (u32)((i32)j + 32768); }
-  // K: a cell's i, j an entry, entries of a cell together
-  void make(double sz, const i32* K, const i32* L, int n) {
-    size = sz; list = L; int c = 0; for (int e = 0; e < n; e++) c += !e || K[e * 2] != K[e * 2 - 2] || K[e * 2 + 1] != K[e * 2 - 1]; m = 0; if (!c) return;
-    m = 16; while (m < (u32)c * 2) m *= 2; key = (u32*)halloc(m * 4); run = (i32*)halloc(m * 8); memset(run, 0xff, m * 8);
-    for (int e = 0; e < n;) { int f = e; while (f < n && K[f * 2] == K[e * 2] && K[f * 2 + 1] == K[e * 2 + 1]) f++; u32 k = keyOf(K[e * 2], K[e * 2 + 1]), h = (k * 2654435761u) & (m - 1); while (run[h * 2] >= 0) h = (h + 1) & (m - 1); key[h] = k; run[h * 2] = e; run[h * 2 + 1] = f; e = f; }
-  }
-  bool at(double x, double z, int& a, int& b) const {
-    if (!m) return false; u32 k = keyOf(fl(x / size), fl(z / size)), h = (k * 2654435761u) & (m - 1);
-    for (; run[h * 2] >= 0; h = (h + 1) & (m - 1)) if (key[h] == k) { a = run[h * 2]; b = run[h * 2 + 1]; return true; } return false;
-  }
-};
+// (the place's own module answers these three, called straight from here: outer.h Here; a stand-in for a World's, its page)
+static uptr GROUND_AT;
+PAGE_ASK(double, outside, (double x, double z), (GROUND_AT, x, z))
+PAGE_ASK(double, raw, (double x, double z), (GROUND_AT, x, z))
+PAGE_ASK(double, land, (double x, double z), (GROUND_AT, x, z))
+EX(hereIs) void hereIs(uptr h) { GROUND_AT = h; }
 
 // ---- a built structure: triangles one-sided (the normal out of the solid), each solid `depth` metres behind its face, in cells of 4 m
 struct Tri { float a[3], e1[3], e2[3], n[3], depth, vn[9]; i32 type; u32 mark; };
@@ -121,13 +109,13 @@ static bool shapePoint(Shape& S, V3 p, Hit& out) {
 // ---- the world
 struct Pad { i32 on; double x, z, cs, sn, rIn, rOut, deckY, top, floorY, lo, w, half, ramp, rampW; V3 n; }; // (launchpad.js)
 struct World {
-  double water, rwyH, snow, rwyLen, rwyW, rwy[8]; i32 nRwy, desert, real;
+  double water, rwyH, snow; i32 desert;
   double cx, cz, csize; i32 cn; const u8* cover; // (what covers a real place: 0 bare, 2.. forest)
-  Cells river, plaza; const double *rseg, *pbox, *pring; const i32 *pstart, *psand; // (rivers: x, z, height, width at both ends)
   i32 *dstart, *dids; // (the decks and tubes of each road cell)
   Pad pad; Shape* sh[512]; i32 nsh;
 };
 static World W;
+using mapped::riverAt; using mapped::plazaAt; using mapped::airfield;
 struct At { double h; V3 n; i32 type, built; double d; }; // (built: a structure's face, pushed out along n; d: groundUnder's distance)
 
 static Chunk* chunkOf(double x, double z) { // (none where the new ground is: squares.h)
@@ -160,27 +148,10 @@ static inline double cityPavedAt(double x, double z) {
 static inline int coverAt(double x, double z) { if (!W.cover) return -1; double i = fl((x - W.cx) / W.csize * W.cn), j = fl((z - W.cz) / W.csize * W.cn); return i >= 0 && j >= 0 && i < W.cn && j < W.cn ? W.cover[(int)j * W.cn + (int)i] : -1; }
 static inline bool cityLot(double x, double z) { return G.L && cityPavedAt(x, z) > 0.5 && coverAt(x, z) == 0; }
 static inline bool forested(double x, double z) { int v = coverAt(x, z); return v > 1 && (v - 1) / 254.0 > 0.45; }
-static bool airfield(double x, double z) {
-  double az = ab(z), L = W.rwyLen / 2; if (az < L + 30) for (int k = 0; k < W.nRwy; k++) if (ab(x - W.rwy[k]) < W.rwyW / 2 + 2) return true;
-  if (x > 60 && x < 100 && az < L) return true; if (x > 20 && x < 100 && (ab(z - L + 20) < 15 || ab(z + L - 20) < 15 || az < 15)) return true;
-  return (x > 100 && x < 330 && az < 200) || (x > -180 && x < -20 && (ab(z - L + 20) < 11 || ab(z + L - 20) < 11 || az < 11));
-}
-// a real river's surface at (x, z); NaN: none
-static double riverAt(double x, double z) {
-  int a, b; if (!W.river.at(x, z, a, b)) return NONE_H; double best = NONE_H, bd = INF;
-  for (; a < b; a++) { const double* s = W.rseg + W.river.list[a] * 8; double dx = s[4] - s[0], dz = s[5] - s[1], l2 = dx * dx + dz * dz; if (l2 == 0) l2 = 1; double t = clampd(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0, 1), d = hyp2(s[0] + dx * t - x, s[1] + dz * t - z); if (d < s[3] + (s[7] - s[3]) * t && d < bd) { bd = d; best = s[2] + (s[6] - s[2]) * t; } }
-  return best;
-}
 // the water over ground h, if any (dug: the layout's ground, maybe cut below the water from dry ground)
 static bool waterOver(double x, double z, double h, bool dug, At& o) {
   if (h < W.water && !(dug && m_raw(x, z) >= W.water)) { o.h = W.water; o.n = UP; o.type = T_WATER; return true; }
   double r = riverAt(x, z); if (r == r && h < r + 0.3) { o.h = r; o.n = UP; o.type = T_WATER; return true; } return false;
-}
-static int plazaAt(double x, double z) { // (-1: none; 1: sand)
-  int a, b; if (!W.plaza.at(x, z, a, b)) return -1;
-  for (; a < b; a++) { int p = W.plaza.list[a]; const double* B = W.pbox + p * 4; if (!(x >= B[0] && x <= B[2] && z >= B[1] && z <= B[3])) continue; const double* P = W.pring + W.pstart[p] * 2; int n = W.pstart[p + 1] - W.pstart[p]; bool c = false;
-    for (int i = 0, j = n - 1; i < n; j = i++) { double xi = P[i * 2], zi = P[i * 2 + 1], xj = P[j * 2], zj = P[j * 2 + 1]; if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } if (c) return W.psand[p]; }
-  return -1;
 }
 static bool padNear(double x, double z) { const Pad& P = W.pad; double dx = x - P.x, dz = z - P.z, r = P.half + P.ramp + 2; return P.on && !(dx * dx + dz * dz > r * r * 2); }
 static bool padAt(double x, double z, double y, At& o) {

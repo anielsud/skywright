@@ -21,7 +21,6 @@
 #include "throng.h"
 #include "town.h"
 #include "cityDraw.h"
-#include "solids.h"
 #include "village.h"
 #include "homes.h"
 #include "signs.h"
@@ -46,7 +45,10 @@ namespace thinning {
 #pragma pop_macro("EX")
 #include "build/coats.h"
 #include "things.h"
+#include "roadTiles.h"
+#include "chunks.h"
 #include "waters.h"
+#include "spill.h"
 #include "tracks.h"
 #include "flash.h"
 #include "effects.h"
@@ -61,16 +63,13 @@ namespace thinning {
 #include "heard.h"
 #include "missions.h"
 #include "cockpit.h"
+#include "screens.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
 static void say(const Hit& h) { O[0] = h.t; O[1] = h.n.x; O[2] = h.n.y; O[3] = h.n.z; O[4] = h.type; }
-// d: water, runway height, snowline, runways' length and width, their x's; the cover's x0, z0, size. n: runways, desert, cover's points a side
-EX(worldSet) void worldSet(const double* d, const i32* n, const u8* cover) {
-  W.water = d[0]; W.rwyH = d[1]; W.snow = d[2]; W.rwyLen = d[3]; W.rwyW = d[4]; W.nRwy = n[0]; for (int k = 0; k < n[0]; k++) W.rwy[k] = d[5 + k]; const double* c = d + 5 + n[0]; W.cx = c[0]; W.cz = c[1]; W.csize = c[2]; W.desert = n[1]; W.cn = n[2]; W.cover = cover;
-}
-EX(riversSet) void riversSet(const double* seg, const i32* K, const i32* L, int n) { W.rseg = seg; W.river.make(100, K, L, n); }
-EX(plazasSet) void plazasSet(const double* box, const double* ring, const i32* start, const i32* sand, const i32* K, const i32* L, int n) { W.pbox = box; W.pring = ring; W.pstart = start; W.psand = sand; W.plaza.make(64, K, L, n); }
+// d: water, runway height, snowline; the cover's x0, z0, size. n: desert, cover's points a side
+EX(worldSet) void worldSet(const double* d, const i32* n, const u8* cover) { W.water = d[0]; W.rwyH = d[1]; W.snow = d[2]; W.cx = d[3]; W.cz = d[4]; W.csize = d[5]; W.desert = n[0]; W.cn = n[1]; W.cover = cover; }
 EX(padSet) void padSet(const double* d, int on) { Pad& P = W.pad; P.on = on; if (on) memcpy(&P.x, d, 17 * 8); }
 EX(shapeAdd) void shapeAdd(const double* R, int n, double cell) { if (W.nsh < 512) W.sh[W.nsh++] = shapeOf(R, n, cell); }
 // the decks and tubes of the road cells, once the roads are in (roadsSet)
@@ -104,7 +103,7 @@ EX(mimic) void mimic(double* d, const i32* n, double dt, int rocket, double spaw
 // the box of each part (none: infinite), six numbers; tyres: its wheels too
 EX(partBoxes) V3* partBoxes(double* d, const i32* n, int tyres) { /* (no areset: a body falling on it may be asking, its own numbers in there) */ Vehicle A = vehicleAt(d, n); V3* o = anew<V3>(A.np * 2 + 1); for (int k = 0; k < A.np; k++) made::boxOf(A, k, tyres, o[k * 2], o[k * 2 + 1]); return o; }
 // a frame flown, and aged by it
-EX(step) int step(double* d, const i32* n, double dt, Wall* B, int nWall, double spawn) { Vehicle A = fresh(d, n); A.B = B; A.nWall = nWall; Flight F(A); F.step(dt); A.h.sTime += dt; if (!A.h.dead) F.age(dt, spawn); return nEv; }
+EX(step) int step(double* d, const i32* n, double dt, int id, double spawn) { Vehicle A = fresh(d, n); HITS.carWalls(A, dt, id); Flight F(A); F.step(dt); A.h.sTime += dt; if (!A.h.dead) F.age(dt, spawn); return nEv; }
 EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
 EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return nEv; }
 EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
@@ -118,7 +117,6 @@ EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int r
 
 // ---- the street traffic and the birds (traffic.h). tnames: a car's and a model's fields
 EX(tnames) const char* tnames() { return TNAMES; }
-EX(wb) Wb* wb() { return WB; }
 // n: cars, those that drive (the rest are towed), models, shapes (the last the contact shadow), parked cars, most of them drawn, birds, flocks, a city, a road graph;
 // d: how far the traffic comes back at, the draw distance, the two detail distances
 EX(trNew) Street* trNew(const i32* n, const double* d) {
@@ -128,7 +126,7 @@ EX(trNew) Street* trNew(const i32* n, const double* d) {
   S->ccl = c * 3; S->cla = S->keep<Claim>(S->ccl); S->hm = 64; while (S->hm < (u32)c * 6) S->hm *= 2; S->hKey = S->keep<u32>(S->hm); S->hEp = S->keep<u32>(S->hm); S->hAt = S->keep<i32>(S->hm); return S;
 }
 // the new roads (driving.h): cars rows' numbers from first on, n of them, drive there: as far as reach from the camera, so many a metre of lane
-EX(trWays) void trWays(Street* S, int first, int n, double reach, double perM) { S->pool0 = first; S->nPool = n; S->reach = reach; S->perM = perM; S->road = S->keep<Road>(ROADS); S->idle = S->keep<i32>(n + 1); S->gone = S->keep<i32>(S->nc * 2 + 1); for (int k = n - 1; k >= 0; k--) S->idle[S->nIdle++] = first + k; S->die = 2463534242u; S->roadsAt = -1; S->metres = -1; S->lods[0] = S->d1; S->lods[1] = S->lods[3] = S->d2; S->lods[2] = INF; }
+EX(trWays) void trWays(Street* S, int first, int n, double reach, double perM) { S->pool0 = first; S->nPool = n; S->reach = reach; S->perM = perM; S->road = S->keep<Road>(MOST_ROADS); S->idle = S->keep<i32>(n + 1); S->gone = S->keep<i32>(S->nc * 2 + 1); for (int k = n - 1; k >= 0; k--) S->idle[S->nIdle++] = first + k; S->die = 2463534242u; S->roadsAt = -1; S->metres = -1; S->lods[0] = S->d1; S->lods[1] = S->lods[3] = S->d2; S->lods[2] = INF; }
 EX(trLods) void trLods(Street* S, double a, double b, double c, double dark) { S->lods[0] = a; S->lods[1] = b; S->lods[2] = c; S->lods[3] = dark; }
 EX(trRoads) void trRoads(Street* S, int all) { S->ways(all != 0); }
 EX(trPack) void trPack(Street* S) { S->pack(false); }
@@ -197,16 +195,14 @@ EX(crShow) void crShow(Crowd* C, int plot, int stamp, int i, double h, const dou
   Plot& B = C->B[plot]; if (!B.done || B.stamp != stamp) return; float* P = B.P + i * 16; P[10] = (float)h; C->moved(B); if (!up) return; if (P[9] < 0) P[7] = P[9] = 0; /* (one who was crossing: stands where it got up) */ const double ux = -fsin(up[3]), uz = -fcos(up[3]), sp = P[7], len = hi(P[3], 0.001);
   P[0] = (float)up[0]; P[1] = (float)up[1]; P[2] = (float)up[2]; P[4] = (float)ux; P[5] = (float)uz; P[6] = 0; P[11] = (float)jatan2(ux, uz); if (sp > 0.001) P[8] = (float)-around1(up[4] * sp, 2 * len); // (walking on, from the start of its stretch)
 }
-// on foot: f: 1 running, 2 a jump; what is solid round them (S, T), the parked vehicle (0 none), the crowd (0 none) and its time
-EX(wkStep) void wkStep(Foot* F, double dt, double mx, double mz, int f, const Solid* S, int nS, const Trunk* T, int nT, const Body* B, Crowd* C, double t) { const Round R = {S, nS, T, nT, B}; const int n = (int)hi(1, __builtin_ceil(dt / (1.0 / 60))); for (int k = 0; k < n; k++) walk(*F, dt / n, mx, mz, f & 1, f & 2, R, C, t); }
-EX(wkExit) int wkExit(const Body* B, double x, double y, double z, const Solid* S, int nS, const Trunk* T, int nT) { return exitSpot(*B, {x, y, z}, {S, nS, T, nT, 0}); }
+// on foot: f: 1 running, 2 a jump; the parked vehicle (0 none), the crowd (0 none) and its time
+EX(wkStep) void wkStep(Foot* F, double dt, double mx, double mz, int f, const Body* B, Crowd* C, double t) { const Round R = roundAt(F->x.x, F->x.z, 1.3 + 7 * dt, B); const int n = (int)hi(1, __builtin_ceil(dt / (1.0 / 60))); for (int k = 0; k < n; k++) walk(*F, dt / n, mx, mz, f & 1, f & 2, R, C, t); }
+EX(wkExit) int wkExit(const Body* B, double x, double y, double z, double r) { return exitSpot(*B, {x, y, z}, roundAt(x, z, r, 0)); }
 EX(wkReach) double wkReach(const Body* B, double x, double y, double z) { return reach(*B, {x, y, z}); }
 EX(wkBelow) void wkBelow(double x, double z, double y) { say(below(x, z, y)); }
 // knocked over: J the body's joints, v what hit it, y how high (NaN: the hips'), hop
 EX(dlNew) Doll* dlNew(const V3* J, double vx, double vy, double vz, double y, double hop) { Doll* D = (Doll*)halloc(sizeof(Doll)); D->begin(J, {vx, vy, vz}, y, hop); return D; }
-EX(dlStep) int dlStep(Doll* D, double dt, const Solid* S, int nS, const Body* B) { return D->step(dt, {S, nS, 0, 0, B}); }
-// how far round its hips to look for walls for a frame. O: x, z, r
-EX(dlSpan) void dlSpan(Doll* D, double dt) { double r = 0, v = 0; for (int i = 0; i < NJ; i++) { r = hi(r, D->gap(PELVIS, i)); v = hi(v, len(D->x[i] - D->prev[i])); } O[0] = D->x[PELVIS].x; O[1] = D->x[PELVIS].z; O[2] = r + 1.2 + (v * 120 + 1) * lo(dt, 0.1); }
+EX(dlStep) int dlStep(Doll* D, double dt, const Body* B) { Round R = {0, 0, 0, 0, B}; if (D->state == 0) { const Row<Upright>& S = HITS.walls(D->x[PELVIS].x, D->x[PELVIS].z, D->span(dt)); R.S = S.p; R.nS = S.n; } return D->step(dt, R); }
 EX(dlRise) void dlRise(Doll* D, double turn) { D->rise(turn); }
 EX(dlPose) V3* dlPose(Doll* D, int which) { return which < 0 ? D->x : D->pose[which]; }
 EX(dlState) int dlState(Doll* D) { return D->state; }
@@ -248,6 +244,7 @@ EX(stCells) int stCells(Stream* s) { return s->squared() ? FINE_N : WIN_N; }
 EX(stCell) double stCell(Stream* s) { return s->squared() ? FINE_M : s->S; }
 EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? (s->squared() ? s->fx : s->wx) : q == 1 ? (s->squared() ? s->fz : s->wz) : s->ver; }
 EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
+EX(stPrint) u32 stPrint(Stream* s, double x0, double z0, double x1, double z1) { return s->print(x0, z0, x1, z1); } // (tests)
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
 // the ground's drawing (land.h, streets.h; src/landK.js). s: the streaming it draws, or none; n, np: how many numbers (fours) and textures its bank has; ani: log2 of the anisotropy
@@ -264,20 +261,18 @@ EX(laReach) void laReach(Land* l, double d, double walk, double kerb, double pad
 EX(laGeo) int laGeo(Land* l, int skin, int n, const float* pos, const float* nrm, const void* ix, int nix, int wide, int cull) { return l->geo(skin, n, pos, nrm, ix, nix, wide, cull); }
 EX(laGeos) Geo* laGeos(Land* l) { return l->geos.p; }
 EX(laRewrite) void laRewrite(Land* l, int i, int buf, const void* d, u32 bytes) { l->rewrite(i, buf, d, bytes); }
-EX(laTile) int laTile(Land* l, int skin, int n, const float* pos, const void* ix, int nix, int wide, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, n, pos, ix, nix, wide, alb, nor, w, own, at); }
+EX(laCore) void laCore(Land* l, int skin, const float* H, int N, double half, double step, int K) { l->core(skin, H, N, half, step, K); }
+EX(laTile) int laTile(Land* l, int skin, int s, const float* H, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, s, H, alb, nor, w, own, at); }
 EX(laRibbon) int laRibbon(Land* l, int skin, int n, const u32* a, const void* ix, int nix, int wide, const float* b, int split, int far, const float* at) { const float* A[5]; for (int k = 0; k < 5; k++) A[k] = (const float*)(uptr)a[k]; return l->ribbon(skin, n, A, ix, nix, wide, b, split, far, at); }
-EX(laFine) void laFine(Land* l, int k, int cliff, const i32* words) { fine(*l, k, cliff, words); }
-EX(laBlock) void laBlock(Land* l, int name, const i32* of, int n, const i32* words) { block(*l, name, of, n, words); }
-EX(laSkirts) void laSkirts(Land* l, int n, const float* pos, const float* nrm, u32* ix, const i32* count) { skirts(*l, n, pos, nrm, ix, count); }
+// a road tile's ribbons out of its block (roadTiles.h), in the order the tile was put together. skins: roads.h's slots' (tarmac, shoulder, pavement, -, deck, path, skirt; -1: not drawn)
+EX(laRoad) int laRoad(Land* l, const u8* B, const i32* skins) {
+  int at[7], n = 0; for (int q = 0; q < 7; q++) { if (skins[q] < 0 || !countIn(B, 8 + q * 8)) continue; int k = n++; const int o = inBlock<i32>(B, 15 + q * 8)[0]; for (; k && inBlock<i32>(B, 15 + at[k - 1] * 8)[0] > o; k--) at[k] = at[k - 1]; at[k] = q; }
+  for (int k = 0; k < n; k++) { const int s = 8 + at[k] * 8, nv = countIn(B, s) / 3; const float* A[5]; for (int e = 0; e < 5; e++) A[e] = inBlock<float>(B, s + e); const double* d = inBlock<double>(B, s + 6); float b[6]; for (int e = 0; e < 6; e++) b[e] = (float)d[e];
+    l->ribbon(skins[at[k]], nv, A, inBlock<u8>(B, s + 5), countIn(B, s + 5), nv > 65535, b, inBlock<i32>(B, s + 7)[1], true, 0, d); }
+  return n;
+}
 EX(laGone) void laGone(Land* l, int st) { l->free(st); }
 // (a chunk: drawn coarse now, its fine drawing kept till its block has it; fine again before that: whether it was still there; let go of)
-EX(laLeave) void laLeave(Land* l, int k) { if (l->fine[k] >= 0) l->g.p[l->fine[k]].leave = 1; }
-EX(laBack) int laBack(Land* l, int k) { if (l->fine[k] < 0) return 0; l->g.p[l->fine[k]].leave = 0; return 1; }
-EX(laDrop) void laDrop(Land* l, int k) { if (l->fine[k] >= 0) l->free(l->fine[k]); l->unhold(k); }
-EX(laHold) void laHold(Land* l, int k) { l->hold(k); }
-EX(laHeld) const i32* laHeld(Land* l) { l->marks.n = 0; for (int i = 0; i < l->held.n; i++) l->marks.push(l->held.p[i]); l->held.n = 0; return l->marks.p; } // (all it held, let go: laMarks of them)
-EX(laMarks) const i32* laMarks(Land* l) { return l->marks.p; }
-EX(laMarksN) int laMarksN(Land* l) { return l->marks.n; }
 EX(laRest) void laRest(Land* l) { l->rest(); }
 EX(laWake) void laWake(Land* l) { l->wake(); }
 EX(laFrame) int laFrame(Land* l, int on, int paving) { return l->frame(on, paving); }
@@ -298,16 +293,16 @@ EX(soFree) void soFree(Solids* S) { S->free(); hfree(S); }
 EX(soAdd) int soAdd(Solids* S, double x, double z, double ux, double uz, double hl, double hw, double y0, double y1, int tile, int dk, int odd) { const double b[6] = {x, z, ux, uz, hl, hw}; return S->add(b, y0, y1, tile, dk, odd, -1, 0); }
 EX(soTake) int soTake(Solids* S, double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain) { return S->take(a, tape, tiles, wide, masks, plain); }
 EX(soDrop) int soDrop(Solids* S, int tile) { return S->drop(tile); }
-EX(soHit) int soHit(Solids* S, double x, double y, double z, int first) { return S->hit(x, y, z, first); }
-EX(soNear) int soNear(Solids* S, double x, double z, double r, int walls) { return S->near(x, z, r, walls); }
 EX(soFind) int soFind(Solids* S, double x, double z, int dk) { return S->find(x, z, dk); }
-EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); return c ? c->k.n : 0; }
+EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); O[0] = c ? (double)(uptr)c->k.p : 0; return c ? c->k.n : 0; }
 EX(soOut) i32* soOut(Solids* S) { return S->out.p; }
 EX(soTape) int soTape(Solids* S, int k) { return S->s.p[k].tape; }
 EX(soPlace) int soPlace(Solids* S, int k) { return S->s.p[k].at; }
 EX(soDk) int soDk(Solids* S, int k) { return S->s.p[k].dk; }
 EX(soName) void soName(Solids* S, int k, int dk, int odd) { Stand& t = S->s.p[k]; t.dk = dk; t.odd = (u8)odd; }
-EX(soHigh) void soHigh(Solids* S, int k, double h) { S->s.p[k].h = h; }
+EX(soHigh) double soHigh(Solids* S, int k) { return S->s.p[k].h; }
+EX(soSet) void soSet(Solids* S, int k, double h) { S->s.p[k].h = h; } // (tests)
+EX(soParts) void soParts(Solids* S, int k, const Block* b, int n, int known) { S->parts(k, b, n, known); }
 EX(soCount) int soCount(Solids* S, int all) { return all ? S->s.n : S->count; }
 EX(soOn) int soOn(Solids* S, int k) { return S->s.p[k].on; }
 
@@ -420,6 +415,20 @@ EX(thingsMesh) int thingsMesh(Things* t, int skin, const i32* n, const float* po
 // a structure's mesh (Things::built). n: vertices, corners, bytes a corner, what more it has, triangles or lines
 EX(thingsBuilt) int thingsBuilt(Things* t, int skin, const i32* n, const float* pos, const float* nor, const void* more, const void* ix, const float* at, const Ways* w) { return t->built(skin, {n[0], pos, nor, 0, 0, ix, n[1], n[2], {}}, more, n[3], n[4], at, *w); }
 // a shape many things share: positions and normals; then the places it stands at
+// a road tile's structures out of its block (roadTiles.h): bridges, tubes, their strips of light, a skin each. w: how far off they're seen, how far off a bridge's far form is, the tubes' order, the squares' side. Their items' numbers in o
+EX(thingsRoad) int thingsRoad(Things* t, const u8* B, const i32* skins, const double* w, i32* o) {
+  int n = 0; for (int q = 0; q < 3; q++) {
+    const int s = 64 + q * 8, nv = countIn(B, s) / 3, wide = nv > 65535 ? 4 : 2, np = countIn(B, s + 2) / 11, nf = np ? countIn(B, s + 3) : 0; if (!nv) continue; const double* A = inBlock<double>(B, s + 2); const u32* F = inBlock<u32>(B, s + 3);
+    Stretch* P = anew<Stretch>(np + 1); for (int k = 0; k < np; k++, A += 11) { P[k].from = (u32)A[0]; P[k].count = (u32)A[1]; for (int e = 0; e < 6; e++) P[k].box[e] = (float)A[4 + e]; } const void* f = F; if (nf && wide == 2) { u16* c = anew<u16>(nf + 1); for (int k = 0; k < nf; k++) c[k] = (u16)F[k]; f = c; }
+    const Ways W = {q ? w[2] : -1, -1, 1, 0, w[0], np ? 0 : w[3], (double)np, (double)(uptr)P, (double)nf, (double)(uptr)f, (double)(uptr)inBlock<i32>(B, s + 4), w[1]}; o[n++] = t->built(skins[q], {nv, inBlock<float>(B, s), inBlock<float>(B, s + 1), 0, 0, inBlock<u8>(B, s + 5), countIn(B, s + 5), wide, {}}, 0, 0, 4, UNIT, W);
+  }
+  return n;
+}
+// its lamps: n posts of a shape (P: roadTiles.h) in blocks, and their heads. w: a block's side, how far off a block of posts is seen, a tile of them, the heads
+EX(thingsRoadLamps) void thingsRoadLamps(Things* t, const i32* skins, u32 shape, int n, const float* P, const float* H, const double* w, i32* o) {
+  o[0] = t->posts(skins[0], shape, n, P, w[0], w + 1); double b[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int i = 0; i < n * 3; i++) { const int e = i % 3; if (H[i] < b[e]) b[e] = H[i]; if (H[i] > b[e + 3]) b[e + 3] = H[i]; }
+  float r[7]; for (int e = 0; e < 6; e++) r[e] = (float)(b[e] + (e < 3 ? -3 : 3)); r[6] = (float)w[3]; o[1] = t->points(skins[1], n, H, 0, 0, 0, UNIT, r);
+}
 EX(thingsShape) u32 thingsShape(Things* t, const i32* n, const float* pos, const float* nor, const void* ix, const float* box) { static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{pos, (u32)n[0] * 12}, {nor, (u32)n[0] * 12}}; return t->mesh(n[0], A, 2, B, 2, ix, n[1], *(const Box*)box, n[2]); }
 EX(thingsPosts) int thingsPosts(Things* t, int skin, u32 shape, int n, const float* P, double block, const double* far) { return t->posts(skin, shape, n, P, block, far); }
 EX(thingsSpan) int thingsSpan(Things* t, int skin, int n, const u32* B, const float* own, const float* at, const float* round, const Span* s) { const void* L[5]; for (int k = 0; k < 5; k++) L[k] = (const void*)(uptr)B[k]; return t->span(skin, n, L, own, at, round, *s); }
@@ -446,6 +455,7 @@ EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const voi
 EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float* col, const float* lam) { t->strung(n, pos, col, lam); }
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
+// the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it
 EX(thingsFrame) void thingsFrame(Things* t, const Now* f) { t->frame(*f); }
 
 }

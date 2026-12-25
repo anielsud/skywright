@@ -8,7 +8,7 @@ import { ORDER } from '../../../../src/gfx/layers.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
 import { simplifyParts } from '../../../../src/simplified.js';
 import { MeshoptSimplifier as MS } from '../../../../vendor/addons/meshopt_simplifier.module.js';
-import { LEAN, LEAN_ATTRS } from '../../../../src/gfx/layers/vehicleLean.js';
+import { LEAN, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../../../src/vehicleK.js';
 import { lookOf, lookU } from '../../../../src/matLook.js';
 /* (#642 vertex cost: the chase view's level. From the chase camera (~20 m) a Kestrel's 60.5k triangles were 26k of its 32k

@@ -34,7 +34,7 @@ export class StreetK {
       const r = new Car(this, i, c.type, c.color), k = AT.car, at = r.o; COL.set(c.color); C[at + k.type] = this.typeOf.get(c.type); C[at + k.r] = COL.r; C[at + k.g] = COL.g; C[at + k.b] = COL.b; C[at + k.path] = C[at + k.from] = C[at + k.home] = C[at + k.segP] = -1; C[at + k.next] = -2; C[at + k.hz] = -1; C[at + k.stopFor] = Infinity; C[at + k.stopAt] = -9; return r; });
     const P = this.f64(2, o.parked.length * 9); o.parked.forEach((c, i) => { COL.set(c.color); P.set([c.p.x, c.p.y, c.p.z, Math.sin(c.yaw), Math.cos(c.yaw), this.typeOf.get(c.type), COL.r, COL.g, COL.b], i * 9); });
     const Q = o.pool; if (Q?.n) { E.trWays(this.S, Q.first, Q.n, Q.reach, Q.per); if (Q.lod) E.trLods(this.S, ...Q.lod); for (let i = Q.first; i < Q.first + Q.n; i++) C[i * SIZE.car + AT.car.nx1] = C[i * SIZE.car + AT.car.nx2] = -2; this.off ??= this.world?.squares?.join((all) => this.S && this.E.trRoads(this.S, all ? 1 : 0)); }
-    this.v = { o: new THREE.Vector3() }; this.wb = E.wb() >>> 0;
+    this.v = { o: new THREE.Vector3() };
   }
   // the World's module was made again (its grids or roads changed): all of this into the new one, the cars where they were
   moved(W) {
@@ -80,10 +80,8 @@ export class StreetK {
       case 2: { const N = G.next(this.lanes[a]); return N ? this.lane(G.ensure(N)) : -1; }
       case 3: { const M = G.move(this.lanes[a], this.lanes[b]), t = M.T ? this.lane(M.T) : -1; this.E.areset(); this.E.trMove(this.S, a, b, t, this.put(Float64Array.from(M.poly)), M.poly.length); return t; }
       case 4: return this.o.rand();
-      case 5: { const W = this.world; if (!W?.wallBoxes) return 0; const B = (this.walls = W.wallBoxes(a, b, c, this.walls || [])), n = Math.min(64, B.length), d2 = new Float64Array(this.E.memory.buffer, this.wb, n * 8); for (let i = 0; i < n; i++) { const w = B[i]; d2.set([w.x, w.z, w.ux, w.uz, w.hl, w.hw, w.y0, w.y1], i * 8); } return n; }
-      case 6: { const e = this.walls[a].e; return e && this.world.destruct?.passes(e, this.v.o.set(b, c, d)) ? 1 : 0; }
-      case 7: { const w = this.meet; return w.walker.knock({ v: new THREE.Vector3(a, 0, b).clampLength(0, 14), y: c, hop: 1 + Math.min(2.5, d * 0.12) }, w.env, this.world) ? 1 : 0; }
-      case 8: { const w = this.meet.walker, p = this.v.o.set(a, 0, b); w.x.add(p); w.slideOff(p); return 0; }
+      case 5: { const w = this.meet; return w.walker.knock({ v: new THREE.Vector3(a, 0, b).clampLength(0, 14), y: c, hop: 1 + Math.min(2.5, d * 0.12) }, w.env, this.world) ? 1 : 0; }
+      case 6: { const w = this.meet.walker, p = this.v.o.set(a, 0, b); w.x.add(p); w.slideOff(p); return 0; }
     } return 0;
   }
   // -> whether the driving was decided this frame (SIM times a second), or the cars only rolled on

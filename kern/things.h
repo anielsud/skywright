@@ -12,6 +12,7 @@
 #include "build/coats.h"
 #include "airfield.h"
 #include "movers.h"
+#include "lining.h"
 namespace game {
 struct Par { i8 at, n; i16 pid; };
 struct Wears { int m, n; Par par[7]; int pics; i16 pic[6]; int state; bool alone; }; // (a skin's material; its parameters: where in the row, how many numbers; its pictures; its state: 1 all of it, 2 only how far it's pushed back; alone: an instance each, as a set of records is an instance's)
@@ -43,7 +44,7 @@ struct Item { i32 kind, form, ver, want; u32 mesh, d; Many many; i32 own; float 
 // a frame, from the page: whether the layer shows, the clock, the camera (its place, how much nearer its field of view brings things, a pixel's size a metre off, its projection x its view); the wind; the light on a vehicle
 // (build/coats.h light); what it is of (Street, Lights, Movers); a rig's lamps: which are lit (0: as they were), their numbers; all: nothing left for a later frame
 struct Now { double on, t, eye[3], wide, pix, wind[3], sun[4], dark, flash[2], pv[16], cam, of, lampOn, lampU[5], all; };
-enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS }; // (thingsK.js)
+enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS, LINED }; // (thingsK.js)
 
 struct Things : build::Coats {
   i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F; float blink[2][3]; // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
@@ -191,7 +192,7 @@ struct Things : build::Coats {
       const int form = what == AREA ? F.forms(eye, f.wide) : 0; for (int i = 0; i < items.n; i++) { Item& t = items.p[i]; bool v = on && seen(i) && (what != AREA || t.form & form);
         if (v && !i && what == RADAR) F.turn(f.t, eye, f.wide, t.home); if (v && !i && what == SOCK) F.blow({f.wind[0], f.wind[1], f.wind[2]}, eye, f.wide, t.home); if (v && what == PAPI) run(t, F.glide(eye), 4); if (v && what == RABBIT) { const int k = Field::run(f.t, rows); if (k < rows) run(t, k, across); else v = false; } stand(t, v); }
       if (on && (what == SOCK || form & AS_PARKED || (what == FIXED && coats.n))) lights(f); end(); return; }
-    if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else debris((Wreck*)(uptr)f.of, on); end(); return; }
+    if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else if (what == DEBRIS) debris((Wreck*)(uptr)f.of, on); else lined((Lining*)(uptr)f.of, on, f); end(); return; }
     if (what == CARS) cars(*(Street*)(uptr)f.of, on, f); else if (what == SIGNALS) { Lights& L = *(Lights*)(uptr)f.of; for (int i = 0; i < items.n; i++) stock(items.p[i], L.o[i], on); }
     else if (what == BIRDS) stock(items.p[0], ((Street*)(uptr)f.of)->birds, on); else if (what == BOATS_) boats(*(Movers*)(uptr)f.of, on, f); else rig(((Movers*)(uptr)f.of)->R[which], on, f);
     end();
@@ -246,6 +247,31 @@ struct Things : build::Coats {
       for (int i = 0; i < 6; i++) { static const u8 Q[6] = {0, 1, 2, 0, 2, 3}; ix[c++] = (u16)(v + Q[i]); } for (int i = 0; i < 4; i++, v++) { const double x = f[i * 3] * s.hl, y = f[i * 3 + 1] * s.hh, z = f[i * 3 + 2] * s.hw; float* o = pos + v * 3; o[0] = (float)(s.x + x * s.cu - z * s.cv); o[1] = (float)(s.y + y); o[2] = (float)(s.z + x * s.cv + z * s.cu); for (int e = 0; e < 3; e++) { if (o[e] < b[e]) b[e] = o[e]; if (o[e] > b[e + 3]) b[e + 3] = o[e]; }
         faces((float)(f[12] * s.cu - f[14] * s.cv), f[13], (float)(f[12] * s.cv + f[14] * s.cu), nor + v * 4); uv[v * 2] = (float)(i == 1 || i == 2 ? u1 : 0); uv[v * 2 + 1] = (float)(i > 1 ? v1 : 0); u8 *g = col + v * 4, *a = atl + v * 4; g[0] = (u8)(int)(C.x * 255); g[1] = (u8)(int)(C.y * 255); g[2] = (u8)(int)(C.z * 255); g[3] = 255; a[0] = (u8)cell; a[1] = 77; a[2] = 200; a[3] = 0; } } }
     Box own = boxOf(b); for (float& h : own.h) h += 1e-3f; const int k = wall(skins.n - 1, n, pos, nor, uv, col, atl, azero<u8>(n * 4), ix, c, 2, own, UNIT); items.p[k].own = 1; return k;
+  }
+  // ---- the layout's retaining walls and railways (lining.h): a skin for each of its parts, in their order. which: the tubes' place in the order (under the ground: after it, so rejected by depth where covered)
+  static constexpr double REMERGE = 400, RAILS_FAR = 400, SQUARE = 125; // (a square's joined again at most this often, ms: chunks come one after another; the rails drawn within this, m: a sleeper is half a pixel there; the ground's squares their triangles are culled by)
+  int lay(int part, const Course& p) {
+    const void* ix = p.ix; int wide = 4; if (p.nv <= 65535) { u16* o = anew<u16>(p.ni + 1); for (int i = 0; i < p.ni; i++) o[i] = (u16)p.ix[i]; ix = o; wide = 2; }
+    return built(part, {p.nv, p.pos, p.nor, 0, 0, ix, p.ni, wide, {}}, p.more, part == L_WALL ? 1 : part == L_NEAR ? 3 : 0, 4, UNIT, {part == L_TUBE ? (double)which : -1, -1, 0.5, 0.5, part == L_NEAR ? RAILS_FAR : 0, SQUARE});
+  }
+  // several chunks' one after another
+  int joined(int part, Course* const* L, int n) {
+    if (n == 1) return lay(part, *L[0]); Course o = {}; for (int i = 0; i < n; i++) { o.nv += L[i]->nv; o.ni += L[i]->ni; } o.pos = anew<float>(o.nv * 3); o.nor = anew<float>(o.nv * 3); o.ix = anew<u32>(o.ni); if (part == L_WALL) o.more = anew<u8>(o.nv * 8); int v = 0, k = 0;
+    for (int i = 0; i < n; i++) { const Course& p = *L[i]; memcpy(o.pos + v * 3, p.pos, p.nv * 12); memcpy(o.nor + v * 3, p.nor, p.nv * 12); if (o.more) memcpy(o.more + v * 8, p.more, p.nv * 8); for (int j = 0; j < p.ni; j++) o.ix[k + j] = p.ix[j] + (u32)v; v += p.nv; k += p.ni; } return lay(part, o);
+  }
+  void join(Lining& G, Joint& q) {
+    Course** L = anew<Course*>(G.c.n + 1); for (int part = L_WALL; part < L_NEAR; part++) { if (!(q.due & (part == L_WALL ? 1 : 2))) continue; if (q.item[part] >= 0) { drop(q.item[part]); q.item[part] = -1; }
+      int n = 0; for (int i = 0; i < G.c.n; i++) { Lined& l = G.c.p[i]; if (l.p[part].nv && G.in(l, q) && (part != L_WALL || l.level == 1)) L[n++] = &l.p[part]; } if (part != L_WALL) { if (n) q.item[part] = joined(part, L, n); continue; }
+      if (n > 1) q.item[part] = joined(part, L, n); for (int i = 0; i < G.c.n; i++) { Lined& l = G.c.p[i]; if (G.in(l, q)) l.own = n < 2 || l.level != 1; } } q.due = 0;
+  }
+  // in flight one square's joined a frame, the longest waiting first
+  void lined(Lining* G, bool on, const Now& f) {
+    if (!G) { for (int i = 0; i < items.n; i++) stand(items.p[i], false); return; } const bool first = runs < 0; if (first) { runs = 0; G->afresh(); } for (int i = 0; i < G->gone.n; i++) drop(G->gone.p[i]); G->gone.n = 0;
+    for (;;) { Joint* q = 0; for (int i = 0; i < G->b.n; i++) { Joint& p = G->b.p[i]; if (p.due && f.t - p.at >= REMERGE && (!q || p.at < q->at)) q = &p; } if (!q) break; join(*G, *q); q->at = f.t; if (!first && !f.all) break; }
+    const auto there = [&](int part) { return on && ((const u32*)(now + part * WORDS))[PICS] != 0; }; const bool stone = there(L_WALL), bed = there(L_BED); // (their pictures are in)
+    for (int i = 0; i < G->c.n; i++) { Lined& l = G->c.p[i]; const Course &w = l.p[L_WALL], &r = l.p[L_NEAR]; const bool mine = w.nv && l.own, rails = r.nv && l.level == 2;
+      if (!mine != (l.wall < 0)) { if (mine) l.wall = lay(L_WALL, w); else { drop(l.wall); l.wall = -1; } } if (!rails != (l.near < 0)) { if (rails) l.near = lay(L_NEAR, r); else { drop(l.near); l.near = -1; } } if (l.wall >= 0) stand(items.p[l.wall], stone); if (l.near >= 0) stand(items.p[l.near], on); }
+    for (int i = 0; i < G->b.n;) { Joint& p = G->b.p[i]; bool any = p.due != 0; for (int k = 0; k < L_NEAR; k++) if (p.item[k] >= 0) { any = true; stand(items.p[p.item[k]], k == L_WALL ? stone : k == L_BED ? bed : on); } if (any) i++; else { p = G->b.p[G->b.n - 1]; G->b.n--; } }
   }
   void end_() { for (int k = 0; k < schemes.n; k++) hfree(schemes.p[k].lay); hfree(skins.p); hfree(worn.p); hfree(items.p); hfree(coats.p); hfree(schemes.p); hfree(spare.p); hfree(spans.p); hfree(groups.p); hfree(tops.p); hfree(now); hfree(was); hfree(lit); S = {}; noCoats(); hfree(this); }
 };

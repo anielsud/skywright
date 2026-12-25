@@ -58,7 +58,7 @@ import { WindTunnel } from './windTunnel.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
-import { updateLive, setLiveRenderer } from './liveDisplays.js';
+import { updateLive } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
@@ -116,7 +116,6 @@ let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; })
 const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 100), charging: battery.charging } : {});
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-setLiveRenderer(renderer); // (live cockpit screens upload only the rows they redrew)
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // Auto starts at High on a computer, Medium on a touch device, then follows how the device's flights ran (autoQuality.js nextTier)
 const gpuStr = (() => { try { const gl = gpuGL(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; } })();
@@ -892,8 +891,6 @@ function buildFlight(cfg, layoutAt = null) {
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
-    // buildings as solid boxes for cars and bikes (aircraft.js wallContacts); a hole knocked in one lets you through
-    walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => world.tunnelWalls(x, z, r, out), under: (x, y, z) => world.under(x, y, z), wallPass: (e, p) => !!e.dk && world.destruct.passes(e, p),
     onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
   };
   // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place

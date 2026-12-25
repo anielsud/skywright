@@ -1,5 +1,6 @@
 // The ground, the launch pad's and the built structures' answers as the page's JavaScript gave them, before they moved to C++
 // (kern/world.h): what tools/test/worldk.js holds the C++ to. refWorld(w): a World's questions, answered this way.
+import { plazaIndex } from './roads.js';
 import * as THREE from 'three';
 import { RWY, RUNWAYS } from '../../../src/world.js';
 import { physAt } from '../../../src/layout/mesh.js';
@@ -87,6 +88,7 @@ const WORLD = {
 export function refWorld(w) {
   const r = Object.assign(Object.create(w), WORLD), over = (o, F) => (o ? Object.assign(Object.create(o), F) : o); r.layout = over(w.layout, LAYOUT); r.pad = over(w.pad, PAD);
   r.surfs = w.surfs.map((s) => { const m = new CollisionMesh(s.cell); m.raw = Array.from(s.raw); m.n = s.n; return m.build(); });
+  if (w.net.areas?.length) r.plazaAt = plazaIndex(w.net.areas);
   const all = { topAt: (x, z) => r.surfs.reduce((t, m) => Math.max(t, m.topAt(x, z)), -Infinity) }; r.stunts = all; r.helipads = r.marina = r.waterParks = null; // (every structure once)
   return r;
 }

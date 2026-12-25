@@ -144,7 +144,7 @@ export function registered(W) {
   // (its base and top read from its entry after asking: on the baked layout (#294) asking can bring a chunk in (Node
   // worlds mesh them on demand, node/world.mjs), and the buildings standing on it are moved onto its surface then,
   // realBuildings.js relayout, entry and all: what wallBoxes gives must be where the building is now)
-  const has = (B0, x, z, r) => { W.wallBoxes(x, z, r); const mine = W.wallBoxes(x, z, r).filter((q) => q.e === B0.e); /* (asked twice: the first may bring the chunk in, moving what stands on it, after its boxes were listed) */ if (!mine.length) return 'missing'; const B = { ...B0, y0: B0.e[1], y1: B0.e[1] + B0.e[3] }; if (mine.some((q) => K.every((k) => Math.abs(q[k] - B[k]) <= 1e-6))) return null; const got = mine[0]; for (const k of K) if (Math.abs(got[k] - B[k]) > 1e-6) return `${k} ${got[k]} vs ${B[k]}`; return null; }; // (an irregular building: one of its boxes)
+  const has = (B0, x, z, r) => { W.wallBoxes(x, z, r); const mine = W.wallBoxes(x, z, r).filter((q) => q.e === B0.e); /* (asked twice: the first may bring the chunk in, moving what stands on it, after its boxes were listed) */ if (!mine.length) return 'missing'; const B = { ...B0, y0: B0.e[1], y1: B0.e[1] + B0.e[3] }; if (mine.some((q) => K.every((k) => Math.abs(q[k] - B[k]) <= 1e-3))) return null; const got = mine[0]; for (const k of K) if (!(Math.abs(got[k] - B[k]) <= 1e-3)) return `${k} ${got[k]} vs ${B[k]}`; return null; }; // (an irregular building: one of its boxes; a village's entry is kept in single precision, a millimetre out at most, its wall in double)
   for (const B of all) {
     n++;
     const at = [[B.x, B.z, 0.5]];
@@ -212,9 +212,9 @@ export async function runCase(c, { presets }) {
     add(`${where}: ${name} reaches the wall`, runs.length && !far.length, far.length ? `${far.length} straight-on runs stopped short` : 'every straight-on run hit it');
   };
   if (c.kind === 'contact') {
-    const { boxes, env } = await standInWorld(), Bs = boxes[c.box], S = { F: { env, world: null }, THREE, Aircraft, REALISM, presets }, runs = [];
-    for (const v of SPEEDS) for (const a of ANGLES) runs.push({ v, a, ...physicsRun(S, d, faceOf(Bs[0], STANDINS[c.box].seam), v, a, 'pilot', 2.5, Bs) });
-    judgeRuns(`stand-in ${c.box} building`, c.name, runs);
+    const { standing } = await import('./ref/hits.js'), { boxes, env } = await standInWorld(), Bs = boxes[c.box], S = { F: { env, world: null }, THREE, Aircraft, REALISM, presets }, runs = [];
+    await standing(Object.values(boxes).flat()); for (const v of SPEEDS) for (const a of ANGLES) runs.push({ v, a, ...physicsRun(S, d, faceOf(Bs[0], STANDINS[c.box].seam), v, a, 'pilot', 2.5, Bs) });
+    await standing(); judgeRuns(`stand-in ${c.box} building`, c.name, runs);
     return out;
   }
   const { worldAt, skyOf } = await import('./node/world.mjs'), w = await worldAt(c.loc), W = w.world, S = skyOf(w, presets);

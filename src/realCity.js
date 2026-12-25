@@ -205,7 +205,7 @@ function lazyBoxes(city, t, P, holes, q, fit, fallback, exact = false, tile = nu
     // invisible wall over the pavement and a courtyard's yard.)
     if (lines && tile && !(I = lines.get(tile))) { bare ||= footBoxes(un(fp), hp.map(un), q.ux, q.uz, true, null, false) || null; return LATER; }
     const t0 = performance.now(), w0 = { ...WORK }, B = parts(), FS = city.footStats, dt = performance.now() - t0, w = workSince(w0);
-    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.states.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I || city.roads, f)) : T; FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
+    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.states.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I || city.roads, f)) : T; t.of?.give(t); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
     if (dt > FS.lazy) { FS.lazy = dt; FS.lazyRedo = parts; } // (lazyRedo: the slowest one again, for tools/test/setbacks.js: info)
     if (w.cells + w.verts > (FS.lazyWork?.cells ?? 0) + (FS.lazyWork?.verts ?? 0)) FS.lazyWork = { ...w, walls: exact ? fp.length : fp.length / 2, boxes: B?.length ?? 0, big: exact }; // (the most work any one took: tools/test/setbacks.js)
     return B;
@@ -351,14 +351,14 @@ export class CityScenery extends CityBuilder {
       groups.get(k).push(t);
     }
     this.tallGroups = [];
-    const R = {}, jobs = [];
+    const jobs = [];
     for (const [k, ts] of groups) {
       // all the group's tall records, tallest first (read for every group now: each tile's low buildings start after them, lowOff)
       const recs = [];
       for (const t of ts) {
         const [cx, cz] = this.tileCentre(t.i, t.j);
         let o = t.off; this.city.need(o, o + 1); /* (a tile's tall records: a piece of their own, tools/bake/pieces.mjs) */
-        for (let r = 0; r < t.nTall; r++) { readRec(U, S, o, this.q, cx, cz, R); recs.push({ o, cx, cz, top: R.top + R.mh * 0, t, ord: t.ord0 + r }); o = R.next; } // (ord: its place in city.bin's order, the baked setbacks')
+        for (let r = 0; r < t.nTall; r++) { const w0 = U[o]; let p = o + 10 + (w0 & 4095) * 2; for (let h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2; /* (readRec's layout, its corners passed over) */ recs.push({ o, cx, cz, top: S[o + 2] / 4, t, ord: t.ord0 + r }); o = p; } // (ord: its place in city.bin's order, the baked setbacks')
         t.lowOff = o;
       }
       recs.sort((a, b) => b.top - a.top);
@@ -567,7 +567,6 @@ export class CityScenery extends CityBuilder {
     const L = this.cwL; if (!L || L.inline) return false;
     return L.lanes.length === 1 && kind !== 'far' && this.farTurn && !this.farBusy && this.farQ?.[0]?.key < 1e6; // (only far jobs drawn now go between: farStep)
   }
-  hit(p) { return this.grid.hit(p, inParts); }
   within(k, x, z) { const e = this.grid.entry(k); return !e.parts || inParts(e.parts, x, z); } // (kern/signs.h: is (x, z) in building k itself, where it's no plain box)
 
   // ---------------- low buildings: streamed by tile ----------------

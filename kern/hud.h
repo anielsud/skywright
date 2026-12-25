@@ -12,7 +12,7 @@ struct Hud : Kit {
   Row<GlassDrawn> glass; Row<double> in; u32 pic[2]; // (in: the eye, then what is seen of each glass; pic: the ladder, the heading scale)
   static const int SEEN = sizeof(GlassSeen) / 8;
   static bool news(float* had, const float* v, int n) { if (!differ(v, had, n)) return false; memcpy(had, v, (u32)n * 4); return true; }
-  // its corners, what hides its foot from the eye (three boxes: their middles, then half their sizes), its canvas of numbers
+  // its corners, what hides its foot from the eye (three boxes: their middles, then half their sizes), its picture of numbers
   void add(const float* P, int nv, const u16* ix, int nix, const float* boxes, u32 numbers) {
     static const Attr A[1] = {{POSITION, 0, F32 | 2, 0, 0, 12}}; const Buf B[1] = {{P, (u32)nv * 12}}; GlassDrawn g; memset(&g, 0, sizeof g); g.way[0] = 1; g.over = -1; g.a[1] = -1; g.eye[0] = 1e30f; g.b[0] = 1e30f; Kit::How w; w.cull = false;
     g.mesh = mesh(nv, A, 1, B, 1, ix, nix, {{0, 0, 0}, {1, 1, 1}}); g.mi = mi(mat::hud_low); g.d = draw(g.mesh, g.mi, w); using namespace par::hud_low; for (int k = 0; k < 3; k++) { put3(g.mi, bc0 + k, boxes + k * 3); put3(g.mi, bh0 + k, boxes + 9 + k * 3); }

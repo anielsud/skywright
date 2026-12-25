@@ -17,7 +17,7 @@ import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from './defs.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { bldInstance, bldParams, bldFrame, pointsItem, pointsSync } from './threeKit.js';
-import { Shown } from '../../../../src/gfx/layers/shown.js';
+import { Shown } from './shown.js';
 
 export const ID = 'world.towns.bridges', LIGHTS_ID = 'world.towns.bridgeLights';
 const HANGER = new THREE.Color(0x3a3c40).toArray(); // the suspenders' colour

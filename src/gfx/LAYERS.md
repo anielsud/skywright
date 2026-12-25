@@ -412,6 +412,6 @@ Rules the ports found that apply to every layer:
 - **Never cut away what is drawn before its replacement is drawable** (#642 readiness 2: the city's ground holes). A build
   side that hides one thing as it shows another (the layout's mask over today's ground) hands the hiding to the draw
   side in New, which does it once its own drawing is in: every drawable's program and textures bound, the merge made
-  (`layers/layout.js` `Sink.hold`, `runtime.js` `markDrawn`). A drawing being replaced stays until then.
+  (`kern/land.h` `hold` and `marks`, `kern/chunks.h` `mark`). A drawing being replaced stays until then.
 - **Blended draws go in channel 5** (`ORDER.transparent`), never with `orderOf3`'s channel 4: the sky (`ORDER.sky`,
   47) is the last opaque draw of channel 5 and paints over a blended draw in an earlier channel.

@@ -59,22 +59,17 @@ export class Marina {
       this.group.add(new THREE.Points(g, world.lightsMat));
     }
     // nothing grows on the boathouse's patch or the pier roots
-    const F = world.flora, bare = F?.bare; if (F) F.setForestMask(F.mask, (x, z) => this.bare(x, z) || (bare ? bare(x, z) : false));
+    world.flora?.keepOff([[this.x, this.z, this.cs, this.sn, ...this.foot]]);
   }
   // local (x along the shore, z out over the water) <-> world
   W(lx, lz, y = 0) { return new THREE.Vector3(this.x + lx * this.cs + lz * this.sn, y, this.z - lx * this.sn + lz * this.cs); }
   L(x, z) { const dx = x - this.x, dz = z - this.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
   ground(lx, lz) { const p = this.W(lx, lz); return this.world.heightAt(p.x, p.z); }
   water(lx, lz) { if (!this.river) return this.wl; const p = this.W(lx, lz); return this.world.real?.waterAt(p.x, p.z, 30) ?? this.wl; }
-  bare(x, z) { const [lx, lz] = this.L(x, z); return lx > this.foot[0] && lx < this.foot[1] && lz > this.foot[2] && lz < this.foot[3]; }
   // the moored boats (full stock models, ~250k triangles together) only within MOORED_D of the camera: specks past it
   update(cam) { if (this.mooredMesh) this.mooredMesh.visible = Math.hypot(cam.x - this.x, cam.z - this.z) < (MOORED_D[this.world.qName] ?? 6000); }
-  hit(p) {
-    const dx = p.x - this.x, dz = p.z - this.z; if (dx * dx + dz * dz > 120 * 120) return null;
-    const [lx, lz] = this.L(p.x, p.z);
-    for (const s of this.solids) if (Math.abs(lx - s.lx) < s.hx && Math.abs(lz - s.lz) < s.hz && p.y > s.y0 && p.y < s.y1) { const w = this.W(s.lx, s.lz), t = [w.x, s.y0, w.z, s.y1 - s.y0, Math.max(s.hx, s.hz)]; t.solid = true; return t; }
-    return null;
-  }
+  // what is solid at it, for kern/hits.h (as helipad.js gives a pad's)
+  solidsAt() { return { at: [this.x, this.z, this.cs, -this.sn, 120, -1e9, 1e9], boxes: this.solids.map((s) => [s.lx - s.hx, s.lx + s.hx, s.lz - s.hz, s.lz + s.hz, s.y0, s.y1]) }; }
 
   // ---------- what follows the ground ----------
   // a sloping ramp from (z0, y0) up to (z1, y1), x0..x1 wide (drawn and drivable)

@@ -77,6 +77,7 @@ export class Site {
   Wd(d) { const c = this.cs, s = this.sn; return V(d.x * c + d.z * s, d.y, -d.x * s + d.z * c); }
   Lp(p) { const dx = p.x - this.O.x, dz = p.z - this.O.z, c = this.cs, s = this.sn; return V(dx * c - dz * s, p.y - this.O.y, dx * s + dz * c); }
   Ld(d) { const c = this.cs, s = this.sn; return V(d.x * c - d.z * s, d.y, d.x * s + d.z * c); }
+  rect(u0, u1, v0, v1) { return [this.O.x, this.O.z, this.cs, this.sn, u0, u1, v0, v1]; } // (a rectangle of the site's own frame)
   local(x, z) { const dx = x - this.O.x, dz = z - this.O.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
   // a heading (the flight model's: 0 = -z, -pi/2 = +x) of the park frame's +x (dir 1) or -x (dir -1)
   heading(dir = 1) { return this.yaw + (dir > 0 ? -Math.PI / 2 : Math.PI / 2); }

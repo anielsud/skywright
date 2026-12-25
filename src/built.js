@@ -136,7 +136,7 @@ export class Built {
   lie() { if (!this.V || !this.off.size) return; if (this.sore.size) this.again(); this.root.updateMatrixWorld(true); const B = this.root.matrixWorld.clone().invert(), M = new THREE.Matrix4(); for (const [k, { g, m }] of this.off) { g.updateMatrixWorld(true); this.craft.put(this.tops[k], M.multiplyMatrices(B, g.matrixWorld).multiply(m), true); } this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
   // its loose pieces and its people put where the tree has them now
   place() {
-    const C = this.craft; for (const q of this.solos) { const on = C.at(q.node, q.matrix); q.visible = on && q.seen; if (q.scale) q.matrix.scale(q.scale); if (q.mesh) { q.mesh.visible = q.visible; q.mesh.matrixWorldNeedsUpdate = true; } } for (const c of this.crew) { c.root.visible = C.at(c.node, c.root.matrix) && !c.hidden; c.root.matrixWorldNeedsUpdate = true; } if (this.hung) for (const { node, mesh } of this.hung) { if (!C.at(node, mesh.matrix)) mesh.matrix.makeScale(0, 0, 0); mesh.matrixWorldNeedsUpdate = true; }
+    const C = this.craft; for (const q of this.solos) { const on = C.at(q.node, q.matrix); q.visible = on && q.seen; if (q.scale) q.matrix.scale(q.scale); if (q.mesh) { q.mesh.visible = q.visible; q.mesh.matrixWorldNeedsUpdate = true; } } for (const c of this.crew) { c.root.visible = C.at(c.node, c.root.matrix) && !c.hidden; c.root.matrixWorldNeedsUpdate = true; } if (this.hung) for (const { node, mesh } of this.hung) { if (node < 0) continue; if (!C.at(node, mesh.matrix)) mesh.matrix.makeScale(0, 0, 0); mesh.matrixWorldNeedsUpdate = true; }
   }
   // a frame on, its numbers moved (Aircraft.seen, the hangar's control check): what turns, turned; folding legs cut off at the skin
   step(dt) {
@@ -150,8 +150,8 @@ export class Built {
     const W = this.root.matrixWorld, r = ray.clone().applyMatrix4(_m.copy(W).invert()), h = this.shop.ray(this.V, r.origin.toArray(), r.direction.toArray()); let out = h && { point: h.point.applyMatrix4(W), normal: h.normal.transformDirection(W), part: h.part, d: 0 }; if (out) out.d = out.point.distanceTo(ray.origin);
     for (const q of this.crew) { if (!q.root.visible) continue; const x = q.who.ray(q.root.matrixWorld, ray.origin, ray.direction); if (x && (!out || x.t < out.d)) out = { point: ray.at(x.t, new THREE.Vector3()), normal: x.normal, part: q.part, d: x.t }; } return out;
   }
-  // a mesh of the page's own hung on a node of it, there for as long as that is (`visible` its owner's business)
-  hang(node, mesh) { mesh.matrixAutoUpdate = false; (this.hung ||= []).push({ node, mesh }); this.root.add(mesh); }
+  // a mesh of the page's own, or a group of them, hung on a node of it, there for as long as that is (`visible` its owner's business); node: -1: where it already lies in the whole
+  hang(node, mesh) { if (node >= 0) mesh.matrixAutoUpdate = false; (this.hung ||= []).push({ node, mesh }); this.root.add(mesh); }
   unhang(mesh) { this.hung = (this.hung || []).filter((h) => h.mesh !== mesh); mesh.parent?.remove(mesh); }
   // parts gone for good (their debris cleared away)
   lost(parts) { if (this.V) { for (const k of parts) if (this.off.delete(k)) { this.craft.put(this.tops[k], null); this.craft.set(this.tops[k], { on: false }); } this.craft.again(); this.place(); } }

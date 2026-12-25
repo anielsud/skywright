@@ -6,7 +6,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 
 | Layer | Classic objects | Output |
 |---|---|---|
-| [`world.roadGroup.structures`](../roadStructures.js) | part of `world.roadGroup` (src/roads.js buildRoadMeshes, per road tile): bridges (`concrete`: decks, parapets, girders and railings by tier, pier caps, 8-sided piers, abutments), tubes (`tubeMat`: walls, vault, walkways, mouth plates, portals' headwalls outside the baked layout), the tubes' light strips (`tubeLight`), the street lamps' posts (`poleMat`, an InstancedMesh a tile) and their glow (`lampMat`, additive points) | `struct_low` (concrete, tube), `struct_low_unlit` (strips), `struct_low_inst` (posts, 1-texel records), `lamp_pts_low` (glow) |
+| [`world.roadGroup.structures`](../roadStructures.js) | part of `world.roadGroup` ([src/roadsK.js](../../../roadsK.js), [kern/roadTiles.h](../../../../kern/roadTiles.h), per road tile): bridges (`concrete`: decks, parapets, girders and railings by tier, pier caps, 8-sided piers, abutments), tubes (`tubeMat`: walls, vault, walkways, mouth plates, portals' headwalls outside the baked layout), the tubes' light strips (`tubeLight`), the street lamps' posts (`poleMat`, an InstancedMesh a tile) and their glow (`lampMat`, additive points) | `struct_low` (concrete, tube), `struct_low_unlit` (strips), `struct_low_inst` (posts, 1-texel records), `lamp_pts_low` (glow) |
 | [`world.towns.bridges`](../landmarkBridges.js) | the landmark bridges and the Statue of Liberty's pedestal, stored models (src/bridges.js; baked by tools/bake/bridges.mjs, which stands them on the network's decks): a mesh a bridge with its detail levels as draw ranges, Low's suspenders as lines, the others' cables | `building_low_ddn`, `struct_low_line`, `struct_low_cable` |
 | [`world.towns.bridgeLights`](../landmarkBridges.js) | Ultra: the bridges' night lights, from the same file, with the runway lights' material once the World has it | `lamp_pts_low` (`things.h points`) |
 | [`world.layout.structures`](../layoutStructures.js) | objects of `world.layout.group` (src/layout/runtime.js): `layout walls <chunk>`, `layout block <k> walls` (retaining walls), `layout rails <chunk> near` (rails and sleepers), `layout rails <block> ballast` / `deck` / `tube` | `struct_low_tex`, `struct_low_vcol`, `struct_low_det`, `struct_low` |
@@ -39,17 +39,16 @@ each mesh over once with the kind of thing it is, and C++ makes the records, sho
   as such (read as whole numbers, the stone was one flat colour).
 - **world.layout.group's structures**: per chunk walls (shown while their block has no merged walls), per fine chunk
   rails and sleepers, per block ballast, rail decks with their piers, rail tubes; made and removed with the chunks
-  (runtime.js). NYC start: 15 + 2 wall meshes (37k triangles), rails 1 near (0.7k), 2 decks (10k), 1 tube;
+  (kern/lining.h). NYC start: 15 + 2 wall meshes (37k triangles), rails 1 near (0.7k), 2 decks (10k), 1 tube;
   Lauterbrunnen: 27 + 5 walls (24k), 6 near rails (138k), 5 decks (8.8k), 7 tubes (1.8k).
 - **Not in any of these** and still unported: the rail line (`net.rail`: no place has one today). The Statue of Liberty and the road ribbons: ported since
   ([world-rest.md](world-rest.md)).
 
 ## How they are drawn
 
-- **Static data uploaded once per streamed piece.** roadStructures.js looks at the road tiles each drawn frame (137
-  `t.built` / `t.meshes.length` / `t.lampObjs` checks), uploads a tile's structure meshes when they appear and drops what
-  roads.js swapped (relamp); layoutStructures.js listens to what the layout's Place says comes and goes (`src/place.js` `onAdd`,
-  `onRemove`), no walk of the scene; landmarkBridges.js uploads once at the flight's start, and C++ picks each bridge's level by the camera's distance from its line
+- **Static data uploaded once per streamed piece.** roadStructures.js asks the road group each drawn frame for what it hasn't had (roadsK.js `fresh`,
+  `took`): a tile's meshes as the one block its job gave, read where it lies (things.h by `thingsRoad`), or its lamps placed again, for which the old ones go; the layout's walls and railways are read from its chunks'
+  blocks as they come in (kern/chunks.h `works`, lining.h); landmarkBridges.js uploads once at the flight's start, and C++ picks each bridge's level by the camera's distance from its line
   (`Things::levels`).
 - **Draw distances in the core.** Each tile drawable has a `DRAW_BOX` with `SG_BOX_FAR` (new, gfx/core/drawbox.inl):
   culled by the frustum and past `far` m of its box horizontally, every frame, from the box sent once: D + 0.21 TILE for

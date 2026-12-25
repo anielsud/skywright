@@ -105,7 +105,7 @@ struct Heard {
   static double cityR(double agl) { return 120 + agl * 0.6; }
   static constexpr double CITY_TOP = 1500;
   void locate(V3 e, double agl, int built) { // (built: how many of the nine squares round here have buildings)
-    located = 1; const double ax = hi(hi(-120 - e.x, 0), e.x - 430), az = hi(0, ab(e.z) - (W.rwyLen > 0 ? W.rwyLen : 1800) / 2 - 60); // (the airfield: from the runway to past the terminal, only on or near the ground)
+    located = 1; const double ax = hi(hi(-120 - e.x, 0), e.x - 430), az = hi(0, ab(e.z) - (mapped::M.rwyLen > 0 ? mapped::M.rwyLen : 1800) / 2 - 60); // (the airfield: from the runway to past the terminal, only on or near the ground)
     airport = (1 - up(60, 650, hyp2(ax, az))) * (1 - up(15, 140, agl));
     townly = 0; for (int k = 0; k < nTown; k++) { const double d = hi(0, hyp2(e.x - town[k].x, e.z - town[k].z) - 260 * town[k].size); townly = hi(townly, (1 - up(0, 650, d)) * sq(town[k].size)); } townly *= 1 - up(50, 380, agl);
     double peak = 0; for (int k = 0; k < 6; k++) { const double a = k / 6.0 * TURN, h = gridAt(e.x + fcos(a) * 250, e.z + fsin(a) * 250); peak = hi(peak, up(-300, -40, h - e.y) * up(500, 1100, h - W.water)); } // (skimming close past a mountain)

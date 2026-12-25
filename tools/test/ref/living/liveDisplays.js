@@ -26,7 +26,7 @@
 import * as THREE from 'three';
 import { MOTOR, isMotor, motorRpm } from './motorSound.js';
 import { TINTED } from '../../../../src/materialMerge.js';
-import * as SCREENS from '../../../../src/liveScreens.js';
+import * as SCREENS from './liveScreens.js';
 import { lookKey, setLook } from '../../../../src/matLook.js';
 
 // ---------- what the instruments read ----------
