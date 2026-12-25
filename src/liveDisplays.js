@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { MOTORS } from './motorSound.js';
 import { noWorld } from './worldK.js';
 import { KeptK } from './keptK.js';
+import { feltIn } from './aboard.js';
 import { lent } from './flightK.js';
 import { putIn } from './kernMod.js';
 import { TINTED } from './materialMerge.js';
@@ -54,7 +55,7 @@ export class Signals {
   static get names() { return NAMES; }
   // a frame on. ctx: updateLive's
   step(ac, ctx, dt) {
-    this.env = ctx; const W = ctx.world, { E, K, p } = W ? this.S.in(W) : this.S, f = ac._crewG?.f; E.areset(); const kinds = putIn(E, this.kinds, E.aalloc);
+    this.env = ctx; const W = ctx.world, { E, K, p } = W ? this.S.in(W) : this.S, f = feltIn(ac); E.areset(); const kinds = putIn(E, this.kinds, E.aalloc);
     lent(ac, K, (d, n) => E.cpFrame(p, d, n, kinds, dt, f ? f.x : 0, f ? f.y : 1, f ? f.z : 0, ctx.wheelV ?? NaN, W?.loc?.north || 0, (ctx.stallWarn !== false ? 1 : 0) | (ctx.metric ? 2 : 0) | (W ? 4 : 0) | (f ? 8 : 0))); return this;
   }
   // where they lie, for a module in the same memory; 0: it's in another

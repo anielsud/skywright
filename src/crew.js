@@ -9,6 +9,7 @@ import { KMOD, putIn } from './kernMod.js';
 import { guest } from './lentK.js';
 import { IDS } from './penIds.js';
 import { works } from './worksK.js';
+import { noWorld, ASK } from './worldK.js';
 import { SOLVER } from './version.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), NB = 18;
@@ -32,7 +33,7 @@ function gaitOf(g) {
   return Float64Array.from(out);
 }
 // ---------- the module, with all that in it (kern/folk/body.h Files, cloth.h Helmets: addresses and counts as they lie there)
-let E = null, IN = 0, WORDS = null; const NAMES = {};
+let E = null, WORDS = null; const NAMES = {};
 const put = (A) => putIn(E, A), text = (L) => put(new TextEncoder().encode(L.join('\n') + '\n\0'));
 function bodyIn([meta, bin], tb) {
   const n = meta.verts, ni = meta.tris * 3, jn = meta.jointVerts, B = meta.bones, J = Object.keys(meta.joints), at = new Map(J.map((k, i) => [k, i])), no = new Map(B.map((b, i) => [b.name, i])), off = [0]; for (const k of J) off.push(off.at(-1) + meta.joints[k].length); let o = 0; const cut = (T, m) => { const p = put(new T(bin, o, m)); o += m * T.BYTES_PER_ELEMENT; return p; }, ints = (L) => put(Int32Array.from(L));
@@ -46,9 +47,9 @@ function helmetsIn([meta, bin]) { // (positions stored as 16-bit fractions of po
 }
 const names = (k) => { const a = E.fkNames(k) >>> 0, b = new Uint8Array(E.memory.buffer); let e = a; while (b[e]) e++; return new TextDecoder().decode(b.slice(a, e)).trim().split(' '); };
 export function folk() {
-  if (E) return E; const on = KMOD.on; KMOD.on = true; try { E = guest('folk', WASM, { ids: IDS.take }, works()); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
+  if (E) return E; const on = KMOD.on; KMOD.on = true; try { E = guest('folk', WASM, { ids: IDS.take }, noWorld().E); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly');
   if (works.shaken) for (const k in E) if (typeof E[k] === 'function') { const f = E[k]; E[k] = (...a) => { const r = f(...a); E.memory.grow(0); return r; }; }
-  if (BODY) bodyIn(BODY, TARGETS); if (HELMETS) helmetsIn(HELMETS); const g = GAIT?.[0], p = put(gaitOf(g)); E.fkGait(p, g ? g.n : 1); E.hfree(p); IN = E.halloc(32 * 8) >>> 0; NAMES.word = names(0); NAMES.outfit = names(1); take(); return E;
+  if (BODY) bodyIn(BODY, TARGETS); if (HELMETS) helmetsIn(HELMETS); const g = GAIT?.[0], p = put(gaitOf(g)); E.fkGait(p, g ? g.n : 1); E.hfree(p); ASK.folk = E; /* (the flight's module poses a crew itself: kern/aboard.h) */ NAMES.word = names(0); NAMES.outfit = names(1); take(); return E;
 }
 const doubles = (p, n) => new Float64Array(E.memory.buffer, p >>> 0, n), lay = (A) => { const p = E.aalloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 // numbers another module has: where they are, where they lie in this one's memory too (a browser), else copied (Node)
@@ -67,12 +68,12 @@ function keep() { if (SOLVER === 'dev') return; const n = doubles(E.fkKept(), 2)
 export const setRefit = (on) => { folk().fkRefit(on ? 1 : 0); };
 
 // ---------- someone. root: a group that goes where their seat, or their feet, are
-const CTL = ['none', 'stick', 'cyclic', 'yoke', 'wheel', 'bars'], ASK = { eye: 0, g: 3, now: 6, floor: 9, top: 10, seatZ: 11, seatY: 12, kind: 13, ctl: 14, seed: 15, thigh: 16, shin: 17, tris: 18, verts: 19, evals: 20, fore: 21 }, N_ASK = 22;
+const CTL = ['none', 'stick', 'cyclic', 'yoke', 'wheel', 'bars'], SAYS = { eye: 0, g: 3, now: 6, floor: 9, top: 10, seatZ: 11, seatY: 12, kind: 13, ctl: 14, seed: 15, thigh: 16, shin: 17, tris: 18, verts: 19, evals: 20, fore: 21 }, N_ASK = 22;
 const gone = new FinalizationRegistry((p) => E.fkFree(p));
 export class Crew {
   constructor(p) {
     this.p = p >>> 0; this.root = new THREE.Group(); this.root.name = 'crew'; this.root.userData.crew = this; gone.register(this, this.p, this); const a = this.ask(); keep();
-    this.kind = NAMES.word[a[ASK.kind]]; this.ctl = CTL[a[ASK.ctl]]; this.seed = a[ASK.seed]; this.eye = V().fromArray(a, ASK.eye); /* (between the eyes, sat still, the head straight) */ this.floorY = a[ASK.floor] === a[ASK.floor] ? a[ASK.floor] : null; /* (the soles' height; null: on pedals or pegs) */ this.top = a[ASK.top]; this.slid = [a[ASK.seatZ], a[ASK.seatY]]; this.legs = [a[ASK.thigh], a[ASK.shin]]; this.fore = a[ASK.fore]; this.posed = false; /* (posed: whether its last step moved it) */
+    this.kind = NAMES.word[a[SAYS.kind]]; this.ctl = CTL[a[SAYS.ctl]]; this.seed = a[SAYS.seed]; this.eye = V().fromArray(a, SAYS.eye); /* (between the eyes, sat still, the head straight) */ this.floorY = a[SAYS.floor] === a[SAYS.floor] ? a[SAYS.floor] : null; /* (the soles' height; null: on pedals or pegs) */ this.top = a[SAYS.top]; this.slid = [a[SAYS.seatZ], a[SAYS.seatY]]; this.legs = [a[SAYS.thigh], a[SAYS.shin]]; this.fore = a[SAYS.fore];
   }
   // whoever sits in the seat whose row lies at p in the works (O: that module; kern/build/seats.h sitterAt), n numbers of it
   static seated(O, p, n, words) { folk(); if (WORDS !== words) { WORDS = words; const at = new Map(NAMES.word.map((w, i) => [w, i])); E.areset(); E.fkWords(lay(Int32Array.from(words, (w) => at.get(w) ?? -1)), words.length); } E.areset(); return new Crew(E.fkSeat(from(O, Float64Array, p, n))); }
@@ -84,17 +85,11 @@ export class Crew {
   get outfit() { const a = doubles(E.fkWorn(this.p), NAMES.outfit.length); return Object.fromEntries(NAMES.outfit.map((w, i) => [w, a[i]])); }
   ask() { return doubles(E.fkAsk(this.p), N_ASK).slice(); }
   // how far the g has swung the eyes (rig space, from where they rest): the torso's swing about the hips, not the head turning to look
-  gEye(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), ASK.g); }
+  gEye(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), SAYS.g); }
   // where the eyes are now: a rider bends over the tank and leans into turns
-  eyeNow(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), ASK.now); }
+  eyeNow(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), SAYS.now); }
   // first person: the head and torso, and all they wear, aren't there to see: the camera is in the head. Hands, legs and what they hold stay
   firstPerson(on) { E.fkBlind(this.p, on ? 1 : 0); }
-  // a frame in the seat. c: { pitch, roll, yaw, throttle, steer } (stick back = +pitch, right = +roll and +yaw), gf: the specific force in the rig's frame, in g; a rider's lean, tuck, foot, bikeLean, shift
-  // (its weight: + back, - forward) and hands: where the fork has its grips now, [left, right], null: broken off; coarse: without the arms' search -> still moving
-  step(c, dt, coarse = false) {
-    const i = doubles(IN, 23), h = c.hands, g = c.gf; i[0] = c.pitch || 0; i[1] = c.roll || 0; i[2] = c.yaw || 0; i[3] = c.throttle ?? 0.4; i[4] = c.steer || 0; i[5] = c.lean || 0; i[6] = c.tuck || 0; i[7] = c.foot || 0; i[8] = c.bikeLean || 0; i[9] = c.shift || 0; i[10] = g ? 1 : 0; if (g) { i[11] = g.x; i[12] = g.y; i[13] = g.z; }
-    i[14] = h ? 1 : 0; if (h) for (let k = 0; k < 2; k++) { const a = h[k]; i[15 + k] = a ? 1 : 0; if (a) { i[17 + k * 3] = a.x; i[18 + k * 3] = a.y; i[19 + k * 3] = a.z; } } const r = E.fkStep(this.p, IN, dt || 0, coarse ? 1 : 0); this.posed = !!(r & 2); return !!(r & 1);
-  }
   // on foot, a moment of the gait: { phase (0..1 round one stride: the right foot planted at 0, the left at 0.5), speed (m/s), look (the head's turn), lean (into a turn), air (0..1: off the ground, legs tucked), sit (0..1: on a bench) }
   walk(s) { E.fkWalk(this.p, s.phase || 0, s.speed || 0, s.air || 0, s.lean || 0, s.sit || 0, s.look || 0); }
   stride(speed) { return E.fkStride(this.p, speed); } // (a whole stride's length at a speed, in the rig's units: the walker moves the phase on by distance / stride)
@@ -116,9 +111,9 @@ export class Crew {
     const to = (T, p, m) => { if (same) return p; const A = new T(E.memory.buffer, p, m).slice(), q = O.aalloc(A.byteLength + 8) >>> 0; new T(O.memory.buffer, q, m).set(A); return q; };
     return { at: [to(Float32Array, w[0], n * 3), to(Float32Array, w[1], n * 3), to(Uint32Array, w[2], ni), to(Uint16Array, w[3], n * 4), to(Float32Array, w[4], n * 4)], n, ni, nb, bones: new Float64Array(E.memory.buffer, w[5], nb * 3).slice() };
   }
-  lit(O, L, S) { const n = this.ask()[ASK.verts]; E.areset(); E.fkLit(this.p, from(O, Uint16Array, L, n * 4), from(O, Int8Array, S, n * 4)); }
+  lit(O, L, S) { const n = this.ask()[SAYS.verts]; E.areset(); E.fkLit(this.p, from(O, Uint16Array, L, n * 4), from(O, Int8Array, S, n * 4)); }
   hits() { const a = doubles(E.fkHits(this.p), 6); return { legs: a[0], torso: a[1], arms: a[2], head: a[3], held: [a[4], a[5]] }; } // (how deep a rider is in the bodywork, how far onto its grip each hand is: tools/test/riders.js)
-  get evals() { return this.ask()[ASK.evals]; }
+  get evals() { return this.ask()[SAYS.evals]; }
   end() { if (!this.p) return; gone.unregister(this); E.fkFree(this.p); this.p = 0; this.root.removeFromParent(); }
 }
 const HEADS = { none: 0, helmet: 1, bubble: 4, headset: 5, bare: 6, cap: 7, leather: 8 }; // (cloth.h H_)

@@ -1377,7 +1377,7 @@ function getOut(f) {
     const pilot = ac.built?.crew[0] || null, R = pilot?.who; // (the walker is the first aboard: the pilot or driver)
     if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? R.outfit : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
     const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
-    f.pilot = pilot; if (f.pilot) f.pilot.hidden = true; /* (Built.place shows whoever isn't hidden) */
+    f.pilot = pilot; if (pilot) ac.built.aboard.hide(pilot, true);
     f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot(); f.stepPh = w.phase;
     controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
@@ -1388,7 +1388,7 @@ function getIn(f) {
   const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || f.repairT > 0 || ac.dead) return;
   if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
   blink(f, () => {
-    f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.hidden = false;
+    f.onFoot = false; w.root.visible = false; if (f.pilot) ac.built.aboard.hide(f.pilot, false);
     controls.setVehicle(...f.ctlKind); document.body.classList.remove('onfoot');
     rig.set(f.camWas || 'chase', ac); rig.fresh();
     bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });

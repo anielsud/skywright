@@ -1,14 +1,14 @@
-// A flight's frame, the page's side of kern/round.h: fly() moves your vehicle and all else that moves; see(), once the crew have moved, the camera and all that goes by it.
+// A flight's frame, the page's side of kern/round.h: fly() moves your vehicle and all else that moves; see() its crew, the camera and all that goes by it.
 // Each is one call. What flies is told once (what it is made of: `parts`), what only the page knows goes in with each, and what happened comes back.
 import { WorldK } from './worldK.js';
 import { NAV_U } from './navLights.js';
 import { happenings, handsOf, lent, whole } from './flightK.js';
 
-const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13; // (round.h Round)
-const FLY = 10, IN = 33, OUT = 13; // (how many numbers fly() needs of In; all of In; Out)
+const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14; // (round.h Round)
+const FLY = 10, IN = 30, OUT = 13; // (how many numbers fly() needs of In; all of In; Out)
 export class RoundK {
   // f: the flight (main.js F); rig: its cameras; gvis: what the g does to the eyes
-  constructor(f, rig, gvis) { this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; }
+  constructor(f, rig, gvis) { this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; }
   with(k, p) { p ||= 0; if (this.told[k] !== p) { this.told[k] = p; this.E.rdWith(this.p, k, p); } }
   look() { const b = this.E.memory.buffer; if (b !== this.b) { this.b = b; this.in = new Float64Array(b, this.at[0], IN); this.out = new Float64Array(b, this.at[1], OUT); } return this; }
   // dt on: c, o: the controls and the rest, as PlayK.hands takes them; cam: the camera's place, as the last frame left it; deck: the launch pad's height, if it started there -> what happened: [your vehicle's, then from meeting the traffic]
@@ -22,9 +22,9 @@ export class RoundK {
   eye(at, v) { const I = this.look().in, k = FLY + 4; I[k] = at.x; I[k + 1] = at.y; I[k + 2] = at.z; if (v) { I[k + 3] = v.x; I[k + 4] = v.y; I[k + 5] = v.z; } }
   // the rest of the frame. moved: the game's time it took; dt: its real time; focus: what the camera looks at instead of the vehicle; foot: you are out of it (the camera put there already: CameraRig.updateWalk); over: the flight's over already -> what happened
   see(dt, moved, { focus = null, foot = false, over = false, rush = false } = {}) {
-    const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig, st = ac.dead || foot ? null : rig.curStation(ac), inside = rig.mode === 'cockpit' && !focus && !foot, mode = foot ? -1 : rig.before(dt, ac, world, focus, moved), S = this.gvis.sight(world), g = ac._crewG?.f, u = st?.up;
-    this.with(EYE, rig.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const wx = world.wxBefore();
-    const I = this.look().in, cam = rig.cam.position, v = rig.vel; I.set([mode, moved, dt, world.t + dt, cam.x, cam.y, cam.z, v.x, v.y, v.z, +!!g, g?.x ?? 0, g?.y ?? 1, g?.z ?? 0, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
+    const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig, st = ac.dead || foot ? null : rig.curStation(ac), inside = rig.mode === 'cockpit' && !focus && !foot, B = this.crew, sits = inside && !!st && !!B, mode = foot ? -1 : rig.before(dt, ac, world, focus, moved, sits), S = this.gvis.sight(world), u = st?.up; if (sits) B.from(st);
+    this.with(EYE, rig.p); this.with(CREW, B?.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const wx = world.wxBefore();
+    const I = this.look().in, cam = rig.cam.position, v = rig.vel; I.set([mode, moved, dt, world.t + dt, cam.x, cam.y, cam.z, v.x, v.y, v.z, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
     const n = play.call(() => lent(ac, wx, (d, c) => this.E.rdSee(this.p, d, c))), L = happenings(this, n); if (!foot) rig.after(dt, ac, focus);
     this.gvis.draw(inside && !!st && !ac.dead); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); world.told = O[12]; return L;
   }
@@ -34,5 +34,5 @@ export class RoundK {
     new Float64Array(E.memory.buffer, at, 21).set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, m[0], m[5], dt, f.t, +!!full, this.gvis.shown ? this.gvis.grey : 0, world.half, world.tiles?.far.viewDist() ?? 0, ac.x.x, ac.x.y, ac.x.z, ac.radius, +!(ac.dead || ac.wrecked), rig.mode === 'cockpit' && !ac.dead && rig.near ? rig.near : 0]);
     E.pcTake(this.pc, world.wx.p); return new Float64Array(E.memory.buffer, E.pcAt(this.pc, 1) >>> 0, 10);
   }
-  end() { if (this.p) this.E.rdEnd(this.p); if (this.pc) this.E.pcEnd(this.pc); this.p = this.pc = 0; }
+  end() { if (this.crew) this.crew.flown = false; if (this.p) this.E.rdEnd(this.p); if (this.pc) this.E.pcEnd(this.pc); this.p = this.pc = 0; }
 }

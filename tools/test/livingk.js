@@ -171,9 +171,11 @@ async function landing(K, W, presets) {
   ac.wrecked = false; ac.stats.partsLost = 0; return { crashed: 10, 'on the runway': 40, 'off it': 10, 'in bits': 10, good: 5, 'never stopped': 5 };
 }
 
+// (the g its people feel, made up here: the old ones read ac._crewG, today's its people's own)
+const feels = (ac) => { ac.built = { aboard: { get felt() { return ac._crewG?.f ?? null; } }, end() {} }; };
 // ---- what heavy g does to sight: pulls, pushes and spikes, with a suit and without, from every kind of seat, looked at and not
 async function sight(K, W, presets) {
-  const host = document.createElement('div'), [d] = some(presets, 'cessna'), ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), A = new visionRef.GVision(host), B = new GVision(host), R = dice(5);
+  const host = document.createElement('div'), [d] = some(presets, 'cessna'), ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), A = new visionRef.GVision(host), B = new GVision(host), R = dice(5); feels(ac);
   for (let g = -6; g < 12; g += 0.07) for (const suit of [false, true]) K.num(`${g} g heads for`, visionRef.gTarget(g, suit), gTarget(g, suit), 1e-12);
   const same = (w) => { K.same(`${w} shown`, A.shown, B.shown); K.num(`${w} g`, A.g, B.g, 1e-9); for (const k of ['grey', 'red']) { K.num(`${w} ${k}`, A[k], B[k], 1e-9); if (A[k] > 0.3) K.saw(k); if (A[k] > 0.75) K.saw(`${k} out`); for (const q of 'ash') K.num(`${w} ${k} ${q}`, A.layers[k][q], B.layers[k][q], 1e-9); } }; same('made');
   for (let f = 0; f < 6000; f++) {
@@ -230,7 +232,7 @@ async function pad(K, W, presets) {
 async function dials(K, W, presets) {
   const R = dice(21); K.same('what a needle can follow comes first', (new Signals({ parts: [] }), Object.keys(REST).join()), Signals.names.slice(0, Object.keys(REST).length).join());
   for (const [i, d] of presets.entries()) {
-    const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), a = { ...REST }, S = new Signals(ac), e3 = new THREE.Euler(); ac._crewG = null;
+    const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), a = { ...REST }, S = new Signals(ac), e3 = new THREE.Euler(); ac._crewG = null; feels(ac);
     for (let f = 0; f < 700; f++) {
       const t = f / 30, q = Math.floor(f / 50), dt = f % 111 === 0 ? 0 : f % 61 === 0 ? 0.1 : 0.02 + R() * 0.02, thr = [0, 1, 1, 0.5, 0.2, 1, 0][q % 7]; e3.set(Math.sin(t * 0.7) * 1.4, t * 0.9, Math.sin(t * 0.4) * 3, 'YXZ'); ac.q.setFromEuler(e3); ac.x.set(Math.sin(t) * 900, 900 + Math.sin(t * 2) * 300, t * 30); ac.v.set(Math.sin(t) * 40, Math.cos(t * 3) * 8, q % 6 === 5 ? 1 : -30).multiplyScalar(q % 6 === 5 ? 0.02 : 1); ac.airspeed = ac.v.length() * 0.9;
       ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: thr, rev: 0, hand: q % 8 === 7 ? 1 : 0 }); ac.reversing = q % 5 === 4; ac.engineRunning = !(q % 9 === 6); ac.onGround = q % 4 !== 2; ac.stalled = q % 6 === 3; ac.brake = q % 11 === 2 ? 1 : 0; ac.svcBrake = q % 11 === 5 ? 1 : 0; ac.gearT = Math.min(1, Math.max(0, Math.sin(t * 0.8) + 0.5)); ac.flaps = (q % 3) / 2; ac.g = 1 + Math.sin(t * 1.3) * 3; ac.mach = 0.3 + (q % 4) / 2; ac.rho = 1.225 - (q % 5) * 0.15;

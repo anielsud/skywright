@@ -9,9 +9,10 @@ import { Crew, Shown } from '../../src/crew.js';
 import { Pen } from '../../src/gfx/pen.js';
 import { TapeCore } from './tapecore.js';
 import { Rig as Ref, PEOPLE, updater } from './ref/crew.js';
+import { sit } from './ref/aboard.js';
 import { figureGeometry } from './ref/figure.js';
 import { OUTFITS } from './ref/people.js';
-export const nodeSuite = { files: ['kern/folk.cpp', 'kern/folk/*', 'kern/vec.h', 'kern/pen.h', 'kern/build/seats.h', 'kern/simplify.cpp', 'src/crew.js', 'src/shop.js', 'src/gfx/pen.js', 'vendor/kern/folk.js', 'assets/people/*', 'tools/test/tapecore.js', 'tools/test/ref/crew.js', 'tools/test/ref/figure.js', 'tools/test/ref/body.js', 'tools/test/ref/people.js', 'tools/test/folkk.js'], headless: false };
+export const nodeSuite = { files: ['kern/folk.cpp', 'kern/folk/*', 'kern/vec.h', 'kern/pen.h', 'kern/build/seats.h', 'kern/simplify.cpp', 'src/crew.js', 'src/shop.js', 'src/gfx/pen.js', 'vendor/kern/folk.js', 'assets/people/*', 'tools/test/tapecore.js', 'tools/test/ref/crew.js', 'tools/test/ref/aboard.js', 'kern/sitter.h', 'tools/test/ref/figure.js', 'tools/test/ref/body.js', 'tools/test/ref/people.js', 'tools/test/folkk.js'], headless: false };
 const CTL = { airline: 'yoke', heli: 'cyclic', medic: 'none', driver: 'wheel', boat: 'wheel', mx: 'none', sport: 'none' }; // (what each holds: no seat, only the controls where they usually are)
 const KINDS = Object.keys(OUTFITS), COATS = ['crew_low', 'crew_low_glass', 'crew_low_gold', 'crew_low_clear'];
 export const cases = ({ presets }) => [...presets.map((d) => ({ id: d.name, key: 'crew:' + d.name, cost: 4 })), { id: 'on foot', walk: true, cost: 2 }, ...KINDS.flatMap((k, i) => [{ id: `${k} standing`, stand: k, seed: i, cost: 2 }, { id: `${k} at the controls`, hold: k, ctl: CTL[k] || 'stick', seed: i, cost: 2 }]), { id: 'drawn', draw: true, cost: 2 }];
@@ -85,7 +86,7 @@ export async function runCase(c, { presets }) {
     const go = updater(a), sn = Math.sin, bars = ctl === 'bars', g = opts.ride?.grips?.map((v) => new THREE.Vector3(...v));
     for (let f = 0; f < 200; f++) {
       const c1 = { pitch: sn(f / 11), roll: sn(f / 17), yaw: sn(f / 23), throttle: 0.5 + 0.5 * sn(f / 31), steer: 1.2 * sn(f / 13), gf: f > 40 && f < 190 ? { x: sn(f / 7), y: 1 + 2 * sn(f / 15), z: sn(f / 9) } : undefined, ...(bars ? { lean: 0.5 * sn(f / 19), tuck: 0.5 + 0.5 * sn(f / 29), foot: f < 30 ? 1 : 0, bikeLean: 0.4 * sn(f / 19), shift: 0.5 * sn(f / 37), hands: g ? [f > 150 ? null : g[0].clone().add(new THREE.Vector3(0, 0.02 * sn(f / 13), 0)), g[1].clone()] : null } : null) };
-      const t2 = performance.now(), mv = go(c1, 1 / 60), t3 = performance.now(), w = b.step(c1, 1 / 60); tC += performance.now() - t3; tJ += t3 - t2; const [x1, y1] = apart(a, b); if (x1 > d) at = `frame ${f} of the ${ctl}'s`; d = Math.max(d, x1); t = Math.max(t, y1); n++; if (mv !== w) { add('it says when it moves', false, `frame ${f} of the ${ctl}'s: ${w}, not ${mv}`); break; }
+      const t2 = performance.now(), mv = go(c1, 1 / 60), t3 = performance.now(), w = sit(b, c1, 1 / 60); tC += performance.now() - t3; tJ += t3 - t2; const [x1, y1] = apart(a, b); if (x1 > d) at = `frame ${f} of the ${ctl}'s`; d = Math.max(d, x1); t = Math.max(t, y1); n++; if (mv !== w) { add('it says when it moves', false, `frame ${f} of the ${ctl}'s: ${w}, not ${mv}`); break; }
     }
     b.end();
   }

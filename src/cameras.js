@@ -87,9 +87,9 @@ export class CameraRig {
   take() {
     const E = this.E, cam = this.cam, L = this.look, O = new Float64Array(E.memory.buffer, E.rigOut(this.p) >>> 0, OUT); cam.position.set(O[0], O[1], O[2]); cam.quaternion.set(O[3], O[4], O[5], O[6]); cam.fov = O[7]; cam.updateProjectionMatrix(); L.yaw = O[9]; L.pitch = O[10]; this.vel.set(O[11], O[12], O[13]); this.heading = O[15]; return O;
   }
-  // round the flight's frame, which moves it (kern/round.h): before() -> which way it looks (rigLook); after(). focus: a spot to look at instead of the vehicle (the biggest piece of a wreck); gameDt: the game time the vehicle was stepped this frame
-  before(dt, ac, world, focus, gameDt = dt) {
-    const inside = this.mode === 'cockpit' && !focus, st = inside ? this.curStation(ac) : null, eye = inside ? (st ? stationEye(st, _se) : ac.com) : null; this.put(world, dt, { gameDt, focus, st, eye }); return WAYS.indexOf(this.mode);
+  // round the flight's frame, which moves it (kern/round.h): before() -> which way it looks (rigLook); after(). focus: a spot to look at instead of the vehicle (the biggest piece of a wreck); gameDt: the game time the vehicle was stepped this frame; told: the frame knows the seat itself (kern/aboard.h), and puts the eye where its sitter's are
+  before(dt, ac, world, focus, gameDt = dt, told = false) {
+    const inside = this.mode === 'cockpit' && !focus, st = inside ? this.curStation(ac) : null, eye = inside ? (st ? (told ? st.eye : stationEye(st, _se)) : ac.com) : null; this.put(world, dt, { gameDt, focus, st, eye }); return WAYS.indexOf(this.mode);
   }
   after(dt, ac, focus) {
     const inside = this.mode === 'cockpit' && !focus, st = inside ? this.curStation(ac) : null, O = this.take(); this.cam.userData.cockpit = inside; if (inside) this.near = O[8];

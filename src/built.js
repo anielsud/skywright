@@ -68,7 +68,7 @@ export class Built {
     this.aboard = full ? new Aboard(this, this.radius) : null; this.fly(ac);
   }
   // what moves it: a vehicle's numbers, or nothing
-  fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.rows.length * 2)) }) : new Still(this.shop, this.V, this.rows.length * 2); this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
+  fly(ac) { this.craft?.end(); this.craft = ac ? new Craft(this.shop, this.V, ac, { across: Math.max(1, Math.min(ACROSS, this.rows.length * 2)) }) : new Still(this.shop, this.V, this.rows.length * 2); this.aboard?.by(this.craft); this.craft.again(); this.place(); this.root.updateMatrixWorld(true); }
   material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = flagsOf(E, k) & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
   geometry(a, at, nv, ni, w, ix, names) { // (a: where each list is)
     const E = this.shop.E, g = new THREE.BufferGeometry(); names.forEach(([n, z, t], k) => { const p = a[at + k] >>> 0; if (p) g.setAttribute(n, new Lent(E, TYPES[t], p, nv * z, z, t > 0, this)); });
@@ -170,6 +170,6 @@ export class Built {
   stood() { this.root.updateWorldMatrix(true, false); const E = this.shop.E; E.areset(); const p = E.vehicleStand(this.V, this.shop.put(Float64Array.from(this.root.matrixWorld.elements))) >>> 0; if (!p) return null; const [x, y, z, Rf, yRest, y0, y1, reach] = new Float64Array(E.memory.buffer, p, 8); return { c: new THREE.Vector3(x, y, z), Rf, yRest, y0, y1, reach }; }
   // done with
   end() {
-    if (!this.V) return; gone.unregister(this); this.craft?.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.who.end(); this.shop.end(this.V); dropWorks(this.shop.E); this.V = 0; this.root?.clear();
+    if (!this.V) return; gone.unregister(this); this.craft?.end(); this.aboard?.end(); for (const p of this.panels) { this.shop.paints.pics[p.pic] = undefined; p.end(); } for (const m of this.held) m.dispose(); for (const c of this.crew) c.who.end(); this.shop.end(this.V); dropWorks(this.shop.E); this.V = 0; this.root?.clear();
   }
 }

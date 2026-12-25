@@ -1,5 +1,5 @@
 // Node suite: a flight's frame in its two calls (kern/round.h, src/roundK.js) against the same frame made of its pieces, one call each, in the order the page had them: the same scripted
-// flights flown twice from the same start. The vehicle, the traffic, the air round it, the camera, the eyes, the weather, the lamps, what is heard and said: the same in every frame.
+// flights flown twice from the same start. The vehicle, its people, the traffic, the air round it, the camera, the eyes, the weather, the lamps, what is heard and said: the same in every frame.
 import * as THREE from 'three';
 import { PlayK, soundOf } from '../../src/playK.js';
 import { RoundK } from '../../src/roundK.js';
@@ -14,7 +14,7 @@ import { Callouts } from '../../src/callouts.js';
 import { KeptK } from '../../src/keptK.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/round.h', 'kern/picture.h', 'kern/play.h', 'kern/cameras.h', 'kern/sonic.h', 'kern/movers.h', 'kern/traffic.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/heard.h', 'kern/weather.h', 'kern/wreck.h', 'src/roundK.js', 'src/playK.js', 'src/cameras.js', 'src/sonic.js', 'src/traffic.js', 'src/vehicles.js', 'src/trafficK.js', 'src/moversK.js', 'src/launchpad.js', 'src/callouts.js', 'src/navLights.js', 'src/destruction.js', 'tools/test/roundk.js'] };
+export const nodeSuite = { files: ['kern/round.h', 'kern/aboard.h', 'src/aboard.js', 'kern/picture.h', 'kern/play.h', 'kern/cameras.h', 'kern/sonic.h', 'kern/movers.h', 'kern/traffic.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/heard.h', 'kern/weather.h', 'kern/wreck.h', 'src/roundK.js', 'src/playK.js', 'src/cameras.js', 'src/sonic.js', 'src/traffic.js', 'src/vehicles.js', 'src/trafficK.js', 'src/moversK.js', 'src/launchpad.js', 'src/callouts.js', 'src/navLights.js', 'src/destruction.js', 'tools/test/roundk.js'] };
 const on = (o) => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0, gas: 0, rev: 0, hand: 0, brake: 0, ...o }), wave = (i, a, b) => Math.sin(i / a) * b, DT = [1 / 60, 1 / 60, 0.022, 0.07, 0.1, 1 / 120], V = (...a) => new THREE.Vector3(...a);
 // need: what has to have come of it, and in how many frames (or it tested nothing)
 const RUNS = [
@@ -22,6 +22,7 @@ const RUNS = [
   { id: 'a rocket off its pad', car: 'Rocket', world: 'islands', n: 700, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0 }), need: { arm: 10, steam: 10, moved: 200, air: 5 } },
   { id: 'a boat out to sea', car: 'Speedboat', world: 'islands', n: 500, water: true, c: (i) => on({ gas: 1, roll: wave(i, 50, 0.3) }), need: { moved: 300, spawns: 300 } },
   { id: 'a car down the street', car: 'Dune Buggy', world: 'nyc', n: 500, c: (i) => on({ gas: 1, roll: wave(i, 50, 0.6) }), need: { moved: 200 } },
+  { id: 'a bike ridden hard', car: 'Sport Bike', world: 'islands', n: 500, c: (i) => on({ gas: i % 170 < 110 ? 1 : 0, brake: i % 170 < 110 ? 0 : 1, roll: wave(i, 30, 1) }), need: { moved: 200 } },
   { id: 'into the ground', car: 'Kestrel', world: 'islands', n: 420, from: (ac, env) => ac.spawn(env, V(900, 0, 600), 0.6, { air: true, alt: 260, speed: 200, pitch: -1.2 }), c: () => on({ throttle: 1 }), need: { shaken: 1, over: 1 } },
 ];
 export const cases = () => [...RUNS.map((r) => ({ id: r.id, world: r.world, cost: 5 })), { id: 'the picture', world: 'islands', cost: 2 }];
@@ -47,12 +48,11 @@ export async function runCase(c, { presets }) {
         const L = play.fly(dt, C, env, o), [d, h, parts] = play.look().out, on_ = play.on, hold = play.hold; game = d; played(L, told); const t = play.look().out[5]; if (r.pad) world.pad.update(dt, on_ && !ac.dead ? t || 0 : 0, ac.x.y - world.pad.deckY, effects, hold > 0 || on_);
         f.sonic.update(d, { world }); traffic.vehicles.update(d, cam.position); traffic.vehicles.K.fly(d, cam.position); const q = traffic.movers.step(d, cam.position); if (q) for (let k = 0; k < q.length; k += 4) effects.smoke.add(q[k], world.waterLevel + 0.3, q[k + 1], q[k + 2], 0.2, q[k + 3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0);
         traffic.heli?.nav.update(d, { land: traffic.movers.land }); traffic.pattern?.nav.update(d, { land: 1 }); played(play.met(), told); f.boatFx?.update(d); effects.update(d, world.windBase.clone().add(world.gust)); for (let k = 0; k < parts; k++) world.destruct.update(h, effects, cam.position, null); ac.happened(L); /* (the page's own part of it: after, as with the two calls) */
-        rig.update(dt, ac, world, null, d); { const st = ac.dead ? null : rig.curStation(ac), g = ac._crewG?.f, u = st?.up, w = ac.q, E = S.in(world).E; E.gvStep(S.p, ac.dead ? 0 : d, g && !ac.dead ? E.gvAlong(g.x, g.y, g.z, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, w.x, w.y, w.z, w.w) : 1, st && (st.kind === 'jet' || st.kind === 'space') ? 1 : 0, inside() ? 1 : 0); }
+        const A = ac.built.aboard; if (!ac.dead) A.pose(ac, d); rig.update(dt, ac, world, null, d); { const st = ac.dead ? null : rig.curStation(ac), g = A.felt, u = st?.up, w = ac.q, E = S.in(world).E; E.gvStep(S.p, ac.dead ? 0 : d, g && !ac.dead ? E.gvAlong(g.x, g.y, g.z, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, w.x, w.y, w.z, w.w) : 1, st && (st.kind === 'jet' || st.kind === 'space') ? 1 : 0, inside() ? 1 : 0); }
         f.streaks?.update(dt, cam.position, ac, rush); world.t += dt; world.wxBefore(); world.told = world.wx.frame(dt, world.t, cam.position, rig.vel); updateAircraftLights(f.nav, dt, env); play.over(false); played(play.listen(dt, cam.position, rig.vel, inside()), told); f.callouts.update(world, dt);
       }
-      /* (the crew's g, which the page has: here, made up of the vehicle's own turning) */ ac._crewG = { f: V(wave(i, 30, 0.4), 1 + wave(i, 60, 7), 0.2) };
       const N = S.view(9), nv = (n) => (n ? [...n.lit(), n.land, n.spot?.intensity || 0, ...n.beams.map((b) => b.k)] : []), T = traffic.movers.at, pools = [effects.smoke, effects.fire].map((p) => p.look().spawns);
-      out.push({ x: ac.x.toArray(), v: ac.v.toArray(), q: ac.q.toArray(), dmg: ac.parts.map((p) => (p.alive ? p.dmg : -1)), told, said: [...said], shake: [shake, shock, booms], cam: [...cam.position.toArray(), ...cam.quaternion.toArray(), cam.fov, ...rig.vel.toArray(), rig.near || 0], eyes: Array.from(N), lamps: nv(f.nav), others: [...nv(traffic.heli?.nav), ...nv(traffic.pattern?.nav)], movers: Array.from(T).flatMap((p) => (p?.toArray ? p.toArray() : [p])), land: traffic.movers.land,
+      out.push({ x: ac.x.toArray(), v: ac.v.toArray(), q: ac.q.toArray(), dmg: ac.parts.map((p) => (p.alive ? p.dmg : -1)), told, said: [...said], shake: [shake, shock, booms], cam: [...cam.position.toArray(), ...cam.quaternion.toArray(), cam.fov, ...rig.vel.toArray(), rig.near || 0], eyes: Array.from(N), crew: [...Object.values(ac.built.aboard.felt || {}), ...ac.built.crew.flatMap((q) => Array.from(q.who.bones))], lamps: nv(f.nav), others: [...nv(traffic.heli?.nav), ...nv(traffic.pattern?.nav)], movers: Array.from(T).flatMap((p) => (p?.toArray ? p.toArray() : [p])), land: traffic.movers.land,
         cars: traffic.vehicles.cars.slice(0, 40).flatMap((q) => { traffic.vehicles.where(q, at); return at.toArray(); }), clock: [traffic.vehicles.t, traffic.vehicles.K.t, play.t, world.t], sonic: Array.from(f.sonic.out), arm: r.pad ? Array.from(world.pad.N.slice(0, 3)) : [], weather: [world.told, ...world.gust.toArray(), ...world.windBase.toArray()], pools, ended: play.ended, heard: ['doppler', 'groundSpeed', 'wheelV', 'buffet', 'rattle'].map((k) => play.sounds[k] || 0), agl: play.agl });
     }
     round?.end(); play.end(); f.sonic.dispose(); f.nav.dispose(); effects.dispose(); traffic.dispose(); rig.free(); S.end(); ac.end(); return out;

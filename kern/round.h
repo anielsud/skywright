@@ -1,7 +1,7 @@
 // A flight's frame, whole, in two calls (src/roundK.js; src/main.js stepFlight):
 //   fly   your vehicle and all it runs into (play.h), then all else that moves: the launch pad's arm and steam, the air round something fast, the traffic, birds, boats and
 //         aircraft, what of the traffic it meets in its new places, a boat's wake, the smoke and fire, falling buildings
-//   see   once its people have moved (a seat's eye is its sitter's): the camera, what the g does to the eyes, the air rushing past, the weather there, the vehicle's lamps, what there is
+//   see   its people, as the g and the controls move them, then the camera (a seat's eye is its sitter's), what the g does to the eyes, the air rushing past, the weather there, the vehicle's lamps, what there is
 //         to hear, whether the flight is over, and what the voice in the cockpit says
 // The page says once what flies (rdWith), and each frame what it alone knows (In). What it has to show, play or write comes back as numbers (Out) and as the events of play.h.
 #pragma once
@@ -11,14 +11,15 @@
 #include "heard.h"
 #include "missions.h"
 #include "cockpit.h"
+#include "aboard.h"
 namespace game {
 struct Whole {
-  enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, HOW_MANY };
+  enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, CREW, HOW_MANY };
   void* with[HOW_MANY]; template <class T> T* its(int k) const { return (T*)with[k]; }
   // built: there are built things to stand on; surf: the roads lie on the baked layout; seen: the vehicle is drawn; damp: how much the wet and the cloud hide of its shock; lamps, fog: as its lamps have them; deck: the pad's height, NaN: not started there; boat: it has a wake
   struct In { double now, built, surf, dark, seen, damp, lamps, fog, deck, boat;
-    /* at: where the camera is (as the last frame left it); see: its way (-1: the page has put it, at `at`), the game's time moved, its real time, the world's clock; feels: there's a g to feel (gx..), the seat's up; suit, shows: as cockpit.h Sight; rush: the air rushes past; over: it's over already; inside: heard from the cockpit; can: what could be said, a bit each */
-    double mode, moved, dt, t; V3 at, vel; double feels; V3 g, up; double suit, shows, rush, over, inside, can; } in;
+    /* at: where the camera is (as the last frame left it); see: its way (-1: the page has put it, at `at`), the game's time moved, its real time, the world's clock; sits: it looks out of the seat its people were told of (aboard.h Seat); up: that seat's; suit, shows: as cockpit.h Sight; rush: the air rushes past; over: it's over already; inside: heard from the cockpit; can: what could be said, a bit each */
+    double mode, moved, dt, t; V3 at, vel; double sits; V3 up; double suit, shows, rush, over, inside, can; } in;
   // met: where the events of meeting the traffic start; drove: the traffic decided its driving; heli.., plane..: where they are, land: its searchlight; lampsHeli.., own: which lamps are on has changed; told: the weather's (weather.h)
   struct Out { double met, drove; V3 heli; double land; V3 plane; double lampsHeli, lampsPlane, own, told; } out;
 
@@ -39,8 +40,9 @@ struct Whole {
   }
   int see(double* d, const i32* n) {
     Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Eye& E = *its<Eye>(EYE); Vehicle A = vehicleAt(d, n); const Head& h = A.h; const bool dead = h.dead != 0; nEv = nOff = nBits = 0; P.out.shake = P.out.shock = 0;
+    Aboard* B = its<Aboard>(CREW); if (B && !dead) { B->pose(A, 0, in.moved); if (in.sits != 0) { const V3 e = B->eye(); E.in.seat[0] = e.x; E.in.seat[1] = e.y; E.in.seat[2] = e.z; } }
     if (in.mode >= 0) { E.vehicle((int)in.mode, A); cam = E.out.at; vel = E.out.vel; } else { cam = in.at; vel = in.vel; }
-    if (Sight* S = its<Sight>(SIGHT)) { const double g = in.feels != 0 && !dead ? dot(in.g, unit(rot(in.up, {h.qx, h.qy, h.qz, h.qw}))) : 1; S->step(dead ? 0 : in.moved, g, in.suit != 0, in.shows != 0 && !dead); }
+    if (Sight* S = its<Sight>(SIGHT)) { const double g = B && B->felt && !dead ? dot(B->f, unit(rot(in.up, {h.qx, h.qy, h.qz, h.qw}))) : 1; S->step(dead ? 0 : in.moved, g, in.suit != 0, in.shows != 0 && !dead); }
     if (F.rush) F.rush->step(in.dt, cam, V(h, v), h.airFx, in.rush != 0 && !dead);
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; C->frame(h, in.dt); }

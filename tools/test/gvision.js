@@ -54,7 +54,7 @@ function pull(design) {
     if (ac.dead || ac.wrecked) break;
   }
   r.eyeEnd = +stationEye(st, e).sub(st.eye).length().toFixed(4);
-  const f = ac._crewG?.f; r.gEnd = f ? +f.clone().sub(V(0, 1, 0).applyQuaternion(ac.q)).length().toFixed(2) : 0; // (still under g at the end: a rocket burning, a plane still climbing hard)
+  const f = ac.built.aboard.felt; r.gEnd = f ? +V(f.x, f.y, f.z).sub(V(0, 1, 0).applyQuaternion(ac.q)).length().toFixed(2) : 0; // (still under g at the end: a rocket burning, a plane still climbing hard)
   gv.dispose();
   r.ok = r.finite && r.eyeMax <= r.clamp + 1e-4 && (r.gMax < 2.5 || r.eyeMax > 0.004) && (r.gEnd > 0.3 || r.eyeEnd < Math.max(0.01, r.eyeMax * 0.6));
   for (const k of ['gMax', 'eyeMax', 'eyeDown', 'clamp', 'grey']) r[k] = +r[k].toFixed(3);
@@ -91,7 +91,7 @@ export function plan(presets) { return [...model(), ...presets.flatMap(vehicle)]
 // Node tier (tools/test/node/run.mjs): the haze model in one case (it only does arithmetic on numbers: the overlay's
 // page elements are stand-ins in Node, and no check reads them back), then one case per vehicle. Not headless: the
 // cockpit eye follows the crew rig's head, which the visual pass builds and poses.
-export const nodeSuite = { files: ['src/gvision.js', 'kern/cockpit.h', 'src/stations.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'src/cameras.js', 'src/aircraft.js', 'tools/test/gvision.js'], headless: false };
+export const nodeSuite = { files: ['src/gvision.js', 'kern/cockpit.h', 'src/stations.js', 'src/crew.js', 'src/aboard.js', 'kern/aboard.h', 'kern/folk/*', 'vendor/kern/folk.js', 'src/cameras.js', 'src/aircraft.js', 'tools/test/gvision.js'], headless: false };
 export function cases({ presets }) { return [{ id: 'haze model', model: true }, ...presets.map((d) => ({ id: d.name, name: d.name, key: 'crew:' + d.name, cost: 2 }))]; } // (key: riders builds the same crews)
 const row = (r) => { const { check, ok, name, why, ...info } = r; return { name: `${check}${name ? ' ' + name : ''}`, ok, why: why || (ok ? '' : JSON.stringify(info)), info }; };
 export function runCase(c, { presets }) { return (c.model ? model() : vehicle(presets.find((d) => d.name === c.name))).map(row); }
