@@ -1,14 +1,14 @@
 // What moves on a finished vehicle, as kern/craft.h takes it: the nodes something is drawn at or that something turns, and all they're on, the vehicle itself first;
 // what drives each, in the order the parts are; the pins, links and axles of rig.h; and the rows drawn.h gathered. Only numbers: the flight module has its own copy.
 #pragma once
+#include "build/seen.h"
 namespace build {
 enum : i32 { D_SURF, D_PROP, D_FAN, D_STRUT, D_WHEEL, D_FIXED, D_SPIKE, D_SLAT, D_SPOIL, D_DOOR, D_WELL, D_MOTOR, D_FORK, D_ARM, D_AXLE }; // (kern/craft.h's)
 enum : i32 { TURN_Q, TURN_E, TURN_WHOLE, TURN_Z };
-struct DrvR { i32 kind, node, at, part, n[8]; }; static const double SPIKE_TRAVEL = 0.66; // (src/supersonicParts.js RAMJET)
+static const double SPIKE_TRAVEL = 0.66; // (src/supersonicParts.js RAMJET)
 struct Kx { double k[24]; };
 // where a part's numbers are in the flight's block (-1: it has none): its engine and how far that has turned, its wheel and which of the vehicle's it is, its aileron's deflection, its strips' (from `strips` on in a list, so many)
 struct Flown { double on, engine, angle, wheel, nth, aileron, strips, nstrips, motor; };
-struct Motion { i32 nN, nD, nP, nL, nR, nK, nDiscs, nMoves; double* d; i32* n; double* K; DrvR* D; double* PK; i32* P; double* LK; i32 *L, *R, *kids, *map, *discs, *moves; }; // (map: a node of the tree's place among these, -1 none; discs: [a prop's drive, its part]; moves: which of these something turns)
 static void anglesOf(const double* q, bool z, double* e) { // (three's Euler.setFromQuaternion: x, y, z or z, y, x)
   const Frame M = fig::frameOf(q, {0, 0, 0}); if (!z) { const double s = clampd(M.z.x, -1, 1); e[1] = fasin(s); if (ab(s) < 0.9999999) { e[0] = jatan2(-M.z.y, M.z.z); e[2] = jatan2(-M.y.x, M.x.x); } else { e[0] = jatan2(M.y.z, M.y.y); e[2] = 0; } return; }
   const double s = clampd(M.x.z, -1, 1); e[1] = fasin(-s); if (ab(s) < 0.9999999) { e[0] = jatan2(M.y.z, M.z.z); e[2] = jatan2(M.x.y, M.x.x); } else { e[0] = 0; e[2] = jatan2(-M.y.x, M.y.y); }
@@ -46,6 +46,16 @@ static Motion* motion(const Vehicle& V, const Flown* F_, const double* strips, b
   m->nR = V.W.n * 2; m->R = azero<i32>(V.W.n * 8 + 4); for (int i = 0; i < V.W.n * 2; i++) { const Row& r = V.W.p[i % V.W.n]; i32* o = m->R + i * 4; o[0] = map[r.node]; o[1] = r.flip; o[2] = i; o[3] = (r.near ? 2 : 0) | (i < V.W.n); } return m; // (every row again, for a part once it's hurt: drawn.h vehicleHurt)
 }
 }
+// all of it for what flies it (kern/vessel.h). F: a row a part (Flown), 0: it stands still; strips: where each strip's deflection is; atOnce: the controls go where they're put, not eased there (a stand-in's)
+EX(vehicleAbout) const build::About* vehicleAbout(const build::Vehicle* V, const build::Flown* F, const double* strips, int atOnce) {
+  using namespace build; About* o = azero<About>(1); o->M = F ? motion(*V, F, strips, atOnce) : 0; o->nTop = V->P.n; o->top = anew<i32>(V->P.n + 1); for (int k = 0; k < V->P.n; k++) o->top[k] = V->P.p[k].first;
+  o->nRow = V->W.n; o->row = anew<i32>(V->W.n + 1); for (int r = 0; r < V->W.n; r++) { const int n = V->W.p[r].node; o->row[r] = n < 0 ? -1 : V->N.p[n].part; }
+  o->leg = anew<i32>(V->G.n + 1); for (int g = 0; g < V->G.n; g++) { const int f = V->G.p[g].fold; bool in = !f; for (int k = 0; k < o->nLeg; k++) in |= o->leg[k] == f - 1; if (!in) o->leg[o->nLeg++] = f - 1; }
+  o->nSolo = V->O.n; o->solo = azero<Alone>(V->O.n + 1); for (int k = 0; k < V->O.n; k++) { const Solo& q = V->O.p[k]; const Nod& a = V->N.p[q.node]; Alone& w = o->solo[k]; w.node = q.node; w.what = q.what; w.part = q.part; w.near = (a.yes & Y_NEAR) != 0; memcpy(w.at, a.W, 128); if (q.what != SOLO_HUD) { const Coat& c = coat(a.paint); memcpy(w.col, c.c, 24); w.clear = c.opacity; } }
+  return o;
+}
+// what a flight does to a part: a knock (w: where, which way), its paint burnt, its lists made again since, as good as new -> a knock: how much it reached
+EX(vesselDo) int vesselDo(build::Vehicle* V, int what, int part, const double* w, double amount, u32 seed) { using namespace build; switch (what) { case W_DENT: return vehicleDent(V, part, w, amount, seed); case W_SCORCH: vehicleScorch(V, part); break; case W_HURT: vehicleHurt(V, part, 1); break; case W_MEND: vehicleMend(V, part); } return 0; }
 // F: a row a part (motion.h Flown), strips: where each strip's deflection is; atOnce: the controls go where they're put, not eased there (a stand-in's)
 EX(vehicleMotion) build::Motion* vehicleMotion(const build::Vehicle* V, const build::Flown* F, const double* strips, int atOnce) { return build::motion(*V, F, strips, atOnce); }
 // one that stands still (parked, a picture of it): its rows of the renderer's table, as kern/craft.h has them, `across` to a line, floats of it in all; far: without its small pieces

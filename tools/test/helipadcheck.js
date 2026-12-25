@@ -47,7 +47,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
   const H0 = pad.W(0, 0, 0), off = (x = ac.x.x, z = ac.x.z) => Math.hypot(x - H0.x, z - H0.z);
   const dmg = () => ac.parts.reduce((a, p) => a + p.dmg, 0), alive = () => ac.parts.filter((p) => p.alive).length;
   const rotor = () => ac.parts.filter((p) => p.engine?.type === 'rotor').reduce((a, p) => Math.max(a, p.engine.spoolT || 0), 0);
-  const rotorAngle = () => { const C = ac.built.craft; return C.k.map((p) => C.f[p >> 3]); }; // (how far each rotor drawn has turned: kern/craft.h D_PROP)
+  const rotorAngle = () => { const S = ac.vessel; return ac.parts.filter((p) => /rotor/.test(p.engine?.type)).map((p) => { const m = new T.Matrix4(); return ac.built.at(ac.built.solos.find((q) => q.part === p.i && q.what === 4)?.node ?? ac.built.tops[p.i], m) && Math.atan2(m.elements[1], m.elements[0]); }); }; // (how far each rotor drawn has turned: kern/craft.h D_PROP)
   // the building and the pad's obstacles: any part inside one (what main.js tests each frame), or a building entry with a damage key
   const hp = new T.Vector3(); let hits = 0;
   const hitCheck = () => { for (const p of ac.parts) if (p.alive && W.treeHit(ac.worldPoint(p.center, hp))) hits++; };

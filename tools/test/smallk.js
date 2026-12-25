@@ -8,10 +8,11 @@ import { Pacer as PacerRef } from './ref/pacer.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
 import { Effects } from '../../src/effects.js';
 import { SonicFX } from '../../src/sonic.js';
+import { hungOf, lenOf, tosses } from './knocks.js';
 import { SOLO } from '../../src/solo.js';
 import { shownRef, sizeRef, diamondRef } from './ref/showing.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/pacer.h', 'src/pacer.js', 'kern/craft.h', 'kern/sonic.h', 'src/craftV.js', 'src/aircraft.js', 'src/sonic.js', 'tools/test/ref/showing.js', 'tools/test/ref/pacer.js', 'tools/test/smallk.js'] };
+export const nodeSuite = { files: ['kern/pacer.h', 'src/pacer.js', 'kern/craft.h', 'kern/sonic.h', 'src/vesselK.js', 'kern/vessel.h', 'src/aircraft.js', 'src/sonic.js', 'tools/test/ref/showing.js', 'tools/test/ref/pacer.js', 'tools/test/smallk.js'] };
 const CARS = ['Kestrel', 'Kestrel, a strobe in the middle', 'Viper', 'Rocket', 'Jumbo', 'Dragonfly', 'Dune Buggy'];
 export const cases = () => [{ id: 'the pacer', cost: 1 }, ...CARS.map((n) => ({ id: `shown: ${n}`, car: n, world: 'islands', cost: 3 }))];
 
@@ -45,9 +46,9 @@ export async function runCase(c, { presets }) {
     ac.spawn(env, new THREE.Vector3(R.x, 0, 0), 0, { air: true, alt: 1500, speed: 100 });
     ac.engineRunning = true; const sonic = new SonicFX(ac, fx), B = ac.built, size = sizeRef(ac);
     // (the size as the shocks have it: the length on the glow's uniforms, the rest as the step was given them)
-    if (Math.abs(ac.heat.len.value - size[1]) > 1e-9) bad ||= `length ${ac.heat.len.value}, not ${size[1]}`;
+    if (Math.abs(ac.vessel.len - size[1]) > 1e-9) bad ||= `length ${ac.vessel.len}, not ${size[1]}`;
     { const E = fx.E, o = E.halloc(32) >>> 0, { seen } = await import('../../src/flightK.js'), { noWorld } = await import('../../src/worldK.js'), K = noWorld(); const got = seen(ac, K, (p, q) => { const at = K.E.halloc(32) >>> 0; K.E.sonicSize(p, q, ac.radius, at); const s = Array.from(new Float64Array(K.E.memory.buffer, at, 4)); K.E.hfree(at); return s; }); E.hfree(o); got.forEach((v, i) => { n++; if (Math.abs(v - size[i]) > 1e-9) bad ||= `size ${i}: ${v}, not ${size[i]}`; }); }
-    const copy = () => B.solos.map((q) => ({ what: q.what, part: q.part, seen: q.seen, clear: q.clear, scale: q.scale?.clone() }));
+    const toss = tosses(), copy = () => B.solos.map((q) => ({ what: q.what, part: q.part, seen: q.seen, clear: q.clear, scale: { y: lenOf(B, q) } }));
     for (let i = 0; i < 1800; i++) {
       const k = Math.floor(i / 300); ac.setControls({ throttle: [1, 0.2, 1, 0, 1, 0.6][k], pitch: 0.05 * Math.sin(i / 40), roll: 0, yaw: 0 });
       if (i % 300 === 0 && k) ac.spawn(env, new THREE.Vector3(R.x, 0, 0), 0, { air: true, alt: 1500 + k * 2000, speed: [100, 260, 420, 100, 800][k - 1] });
@@ -55,9 +56,9 @@ export async function runCase(c, { presets }) {
       const want = copy(); ac.happened([]); const dt = 1 / 60; ac.events.length = 0;
       ac.step(dt, env); // (flown and shown)
       shownRef(ac, want); // (as the old code would have, from the state after the frame)
-      B.solos.forEach((q, j) => { if (q.what === SOLO.DISC) return; /* (a prop's disc: the works') */ const w = want[j]; n++; if (q.seen !== w.seen || (q.clear ?? 0) !== (w.clear ?? 0) || (q.scale?.y ?? 1) !== (w.scale?.y ?? 1)) bad ||= `frame ${i}: piece ${j} (kind ${q.what} of part ${q.part}): ${q.seen} ${q.clear} ${q.scale?.y}, not ${w.seen} ${w.clear} ${w.scale?.y}`; if (q.what === SOLO.FLAME && q.seen) saw.flame++; if (q.what === SOLO.CORE && q.clear > 0.05) saw.dim++; if (q.what === SOLO.BULB && !q.seen) saw.strobe++; });
-      Math.random = () => 0.5; sonic.update(dt, { world }); Math.random = was[1];
-      for (const { p, d: m, f } of sonic.diamonds) { const [vis, op] = diamondRef(ac, p, f, 0.5); n++; if (m.visible !== vis || Math.abs(m.material.opacity - op) > 1e-12) bad ||= `frame ${i}: diamond ${m.visible} ${m.material.opacity}, not ${vis} ${op}`; if (vis) saw.diamonds++; }
+      B.solos.forEach((q, j) => { if (q.what === SOLO.DISC) return; /* (a prop's disc: the works') */ const w = want[j]; n++; if (q.seen !== w.seen || (q.clear ?? 0) !== (w.clear ?? 0) || lenOf(B, q) !== (w.scale?.y ?? 1)) bad ||= `frame ${i}: piece ${j} (kind ${q.what} of part ${q.part}): ${q.seen} ${q.clear} ${lenOf(B, q)}, not ${w.seen} ${w.clear} ${w.scale?.y}`; if (q.what === SOLO.FLAME && q.seen) saw.flame++; if (q.what === SOLO.CORE && q.clear > 0.05) saw.dim++; if (q.what === SOLO.BULB && !q.seen) saw.strobe++; });
+      sonic.update(dt, { world });
+      B.hung.forEach((h, k) => { const f = B.solos[h.flame], [vis, op] = diamondRef(ac, ac.parts[h.k], f, toss()), [v1, o1] = hungOf(B, k); n++; if (v1 !== vis || Math.abs(o1 - op) > 1e-12) bad ||= `frame ${i}: diamond ${v1} ${o1}, not ${vis} ${op}`; if (vis) saw.diamonds++; });
       if (ac.dead) break;
     }
     sonic.dispose(); fx.dispose(); ac.end();

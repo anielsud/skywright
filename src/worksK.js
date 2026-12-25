@@ -10,9 +10,11 @@ import { KMOD } from './kernMod.js';
 import { guest, finish } from './lentK.js';
 import { IDS } from './penIds.js';
 
+// it is in the memory of the game's own module, where there is one (worldK.js), and that one's vehicles ask things of the works they were made in by its number, `nth` (kern/vessel.h ask)
+let home = () => null, made = 0; const ALL = new Map(); export const homeIs = (f) => { home = f; }, doIn = (k, ...a) => { const E = ALL.get(k); E.areset(); return E.vesselDo(...a); };
 const BIG = 24 << 20, SPARE = 4 << 20; let E0 = null, look = 0, starts = 0;
 function start() {
-  const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, { ids: IDS.take }); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly'); HELD.set(E, 0);
+  const on = KMOD.on; KMOD.on = true; let E; try { E = guest('works', WASM, { ids: IDS.take }, home()); } finally { KMOD.on = on; } if (!E) throw new Error('no WebAssembly'); HELD.set(E, 0); E.nth = ++made; ALL.set(E.nth, E);
   E.turn = 0; for (const k of ['areset', 'atrim', 'paintJob', 'penBegin', 'penPark', 'penDrop']) { const f = E[k]; E[k] = (...a) => { E.turn++; return f(...a); }; }
   if (works.shaken) E.paintsMixed((++starts * 0x9e3779b1) | 1);
   if (works.shaken) for (const k in E) if (typeof E[k] === 'function') { const f = E[k]; E[k] = (...a) => { const r = f(...a); E.memory.grow(0); return r; }; } return E; // (turn: whose job the room is in now: simplifyK.js keeps its own between calls)
@@ -22,7 +24,7 @@ function start() {
 // what lies in one, or is built in it, holds it; one no longer at work goes back to the host as the last of that does. (Not left to the browser: it
 // collects by how much JavaScript there is, and sees nothing of the 100 MB behind a module's few objects.) In a task of its own, for a job may
 // be in the middle of its work there
-const HELD = new WeakMap(), idle = (E) => E !== E0 && HELD.get(E) === 0, leave = (E) => { if (idle(E)) setTimeout(() => { if (idle(E)) finish(E); }, 500).unref?.(); }; // (a works and how many hold it; no other module is in here)
+const HELD = new WeakMap(), idle = (E) => E !== E0 && HELD.get(E) === 0, leave = (E) => { if (idle(E)) setTimeout(() => { if (!idle(E)) return; ALL.delete(E.nth); finish(E); }, 500).unref?.(); }; // (a works and how many hold it; no other module is in here)
 export const holdWorks = (E) => { if (HELD.has(E)) HELD.set(E, HELD.get(E) + 1); };
 export const dropWorks = (E) => { if (HELD.has(E)) { HELD.set(E, HELD.get(E) - 1); leave(E); } };
 function retire() { const E = E0; E0 = null; leave(E); }

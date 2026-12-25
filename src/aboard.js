@@ -17,12 +17,12 @@ export class Aboard {
   // built: the vehicle; radius: half its box's diagonal
   constructor(built, radius) { this.built = built; this.on = true; this.flown = false; /* (posed by the flight's own frame: roundK.js) */ this.seat = null; const E = (this.E = noWorld().E); this.p = E.abNew(40 + radius * 1.2, radius) >>> 0; spent.register(this, { E, p: this.p }, this); }
   view(what, n) { return new Float64Array(this.E.memory.buffer, this.E.abAt(this.p, what) >>> 0, n); }
-  // what it's drawn by (craftV.js): where each of its people sits, and where a rider's grips are
-  by(craft) {
-    const { E, built: B } = this, at = (k) => craft.map[k] ?? -1; if (!craft.C) return; const D = B.crew.flatMap((c) => [c.who.p, at(c.node), +(c.ctl === 'bars'), c.grips.length, ...[0, 1].flatMap((i) => { const g = c.grips[i]; return g ? [at(g.node), at(B.tops[B.parts[g.node]]), ...g.p.toArray()] : [-1, -1, 0, 0, 0]; })]);
-    const p = E.halloc(D.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, p, D.length).set(D); E.abCrew(this.p, craft.C, p, D.length / ROW); E.hfree(p);
+  // what it's drawn by (vesselK.js): where each of its people sits, and where a rider's grips are
+  by(vessel) {
+    const { E, built: B } = this, at = (k) => vessel.map[k] ?? -1; if (!vessel.C) return; const D = B.crew.flatMap((c) => [c.who.p, at(c.node), +(c.ctl === 'bars'), c.grips.length, ...[0, 1].flatMap((i) => { const g = c.grips[i]; return g ? [at(g.node), at(B.tops[B.parts[g.node]]), ...g.p.toArray()] : [-1, -1, 0, 0, 0]; })]);
+    const p = E.halloc(D.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, p, D.length).set(D); E.abCrew(this.p, vessel.C, p, D.length / ROW); E.hfree(p);
   }
-  // someone out of it, or back (Built.place shows whoever isn't hidden)
+  // someone out of it, or back (Built.follow shows whoever isn't hidden)
   hide(c, hidden) { c.hidden = hidden; this.E.abHide(this.p, this.built.crew.indexOf(c), hidden ? 1 : 0); }
   // pose: its people posed less often far away, not at all unseen; own: the player's vehicle, whose people are whole in its cockpit views
   crewDetail({ pose = true, own = false } = {}) { this.own = own; this.E.abHow(this.p, pose ? 1 : 0, own ? 1 : 0); }
@@ -34,7 +34,7 @@ export class Aboard {
   get felt() { const p = this.E.abAt(this.p, 2) >>> 0, f = p && new Float64Array(this.E.memory.buffer, p, 3); return f ? { x: f[0], y: f[1], z: f[2] } : null; }
   // a visual frame on (once the pieces they hold are where they should be), ac: whose numbers it flies by -> any of them moving
   pose(ac, dt) {
-    if (this.flown || !this.built.craft.C) return false; const { E, p } = this; if (ac.counts) { let r; seen(ac, noWorld(), (d, n) => { r = E.abPose(p, d, n, ac.crewSteer ?? 0, dt); }); return !!r; }
+    if (this.flown || !this.built.vessel.C) return false; const { E, p } = this; if (ac.counts) { let r; seen(ac, noWorld(), (d, n) => { r = E.abPose(p, d, n, ac.crewSteer ?? 0, dt); }); return !!r; }
     E.areset(); const c = ac.ctl, a = E.aalloc(21 * 8) >>> 0; new Float64Array(E.memory.buffer, a, 21).set([c.pitch || 0, c.roll || 0, c.yaw || 0, c.throttle ?? 0.4, ac.crewSteer || 0, ...this.built.root.matrixWorld.elements]); return !!E.abStand(p, a, a + 40, dt); // (the hangar's control check: standing still)
   }
   // its people as they sit, roughly (their lightest level): [{ p: 9 numbers a triangle }] in the world, for a shadow on the floor
@@ -42,7 +42,7 @@ export class Aboard {
   // a frame drawn: what shows from here
   update(camera) {
     const p = camera.position, L = this.view(0, LOOK), e = this.built.root.matrixWorld.elements; L.set([+!!camera.isPerspectiveCamera, p.x, p.y, p.z, camera.zoom || 0, camera.fov || 0, VIEW.h, +VIEW.low, +!!camera.userData.cockpit]); L.set(camera.projectionMatrix.elements, 9); L.set(camera.matrixWorldInverse.elements, 25);
-    const on = !!this.E.abNear(this.p, e[12], e[13], e[14]); if (on !== this.on) { this.on = on; this.built.craft.near(on); for (const q of this.built.solos) if (q.near) q.seen = on; }
+    const on = !!this.E.abNear(this.p, e[12], e[13], e[14]); if (on !== this.on) { this.on = on; this.built.near(on); }
   }
   // its people for the screen (crew.js Shown), once update() has run
   people(camera, shown) { for (let o = this.built.root; shown && o; o = o.parent) shown = o.visible; const all = this.own && !!camera.userData.cockpit; return this.built.crew.map((c) => ({ crew: c.who, on: shown && this.on && c.root.visible, all })); }

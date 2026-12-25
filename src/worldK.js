@@ -11,6 +11,7 @@ import { GroundK, GRID, TODAY } from './groundK.js';
 import { HitsK } from './hitsK.js';
 import { mappedIn, mappedOf } from './mapped.js';
 import { hereOf, hereGone } from './fieldK.js';
+import { doIn, homeIs } from './worksK.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -65,7 +66,7 @@ function start(at, beside = null) {
       edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
-      ask, folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: (dials, dt) => ASK.live(dials >>> 0, dt), play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
+      ask, works: (k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: (dials, dt) => ASK.live(dials >>> 0, dt), play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
       hits: (what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0 }, beside); // (hits: what the page works out of what stands about: hitsK.js)
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }
@@ -73,4 +74,4 @@ function start(at, beside = null) {
 // (a World's lies in the memory of the session's: the trees and a city's buildings are in that one, and read from this: kern/hits.h)
 function make(w) { w.kern?.gone(); const at = { k: null, w, here: hereOf(w) }, E = start(at, noWorld().E); if (at.here) E.hereIs(at.here.p); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
-export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) });
+export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) }); homeIs(() => noWorld().E);

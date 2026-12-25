@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { Built } from '../../src/built.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
-import { Craft } from '../../src/craftV.js';
+import { Craft } from './ref/vessel/craftV.js';
 import { EXHAUST_ROUTES } from '../../src/partDetail.js';
 import { PARTS } from '../../src/parts.js';
 

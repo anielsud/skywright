@@ -107,7 +107,7 @@ export class NavLights {
     g.setAttribute('on', new THREE.BufferAttribute(this.on, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); // never culled (the lamps outshine the model's bounds)
     this.points = new THREE.Points(g, lampMaterial());
-    this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.onBeforeRender = tick;
+    this.points.userData.nav = this; this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.onBeforeRender = tick;
     root.add(this.points);
     // (their numbers there, for the tools and tests that look at them or set them)
     this.beams = land.map((_, k) => { const o = HEAD + SPOT + k * RAY, b = nums(this.S, { k: o + 4, visible: o }); Object.defineProperty(b, 'm', { get: () => new THREE.Matrix4().fromArray(this.S.view(NUMS), o + 5) }); Object.defineProperty(b, 'col', { get: () => new THREE.Color().fromArray(this.S.view(NUMS), o + 1) }); return b; });
@@ -116,6 +116,8 @@ export class NavLights {
   }
   get land() { return this.S.view(NUMS)[0]; } set land(v) { this.S.view(NUMS)[0] = v; }
   get shines() { return this.S.view(NUMS)[1] !== 0; } // (a beam, or the light on the ground)
+  // where they are said in the module (n of them): what draws them reads them there (gfx/layers/vehicleShow.js)
+  get litAt() { const { E, p } = this.S; if (this.of !== p) { this.of = p; this.where = E.nvOn(p) >>> 0; } return this.where; }
   lit() { const { E, p } = this.S; return new Float32Array(E.memory.buffer, E.nvOn(p) >>> 0, this.lights.length).slice(); }
   // which lamps are on has changed: told the points
   told(is) { if (!is) return; this.on.set(this.lit()); this.points.geometry.attributes.on.needsUpdate = true; }

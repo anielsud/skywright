@@ -16,7 +16,7 @@ export class RoundK {
   // whoever is on foot (kern/afoot.h): what they're told, before the frame; and after it, where they are. c: the stick on foot; jump: one was asked for
   walk(c, foot) {
     const f = this.f, { ac, world, walker: w } = f, C = world.crowd?.on ? world.crowd : null, k = C?.K(), now = [w?.p || 0, C?.down.p || 0, k?.p || 0], was = this.goes ||= []; if (now.some((p, i) => p !== was[i])) { this.goes = now; this.E.rdGoes(this.foot, ...now, this.seats); }
-    this.look().walks.set([c.walkX || 0, c.walkY || 0, this.rig.walkYawNow(), +!!c.run, +!!f.jump, +!!ac.dented, C ? C.t : 0]); f.jump = false; if (foot && w) { w.put(); this.f.traffic.vehicles.K.meet = { walker: w, env: f.env }; }
+    this.look().walks.set([c.walkX || 0, c.walkY || 0, this.rig.walkYawNow(), +!!c.run, +!!f.jump, 0, C ? C.t : 0]); f.jump = false; if (foot && w) { w.put(); this.f.traffic.vehicles.K.meet = { walker: w, env: f.env }; }
   }
   // dt on: c, o: the controls and the rest, as PlayK.hands takes them; cam: the camera's place, as the last frame left it; deck: the launch pad's height, if it started there -> what happened: [your vehicle's, then from meeting the traffic]
   fly(dt, c, o, cam, deck = NaN) {

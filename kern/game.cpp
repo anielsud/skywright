@@ -107,8 +107,6 @@ EX(made) made::Made* madeOf(const bench::Part* p, int n, int mode) { return made
 EX(real) void real(double* d, const i32* n, int mode) { made::real(vehicleAt(d, n).h, mode); }
 EX(spawn) void spawn(double* d, const i32* n, double x, double z, double heading, double pitch, int air, double y, double speed) { Vehicle A = vehicleAt(d, n); made::spawn(A, x, z, heading, pitch, air, y, speed); }
 EX(rest) void rest(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); made::rest(A); }
-EX(mend) int mend(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return made::mend(A); }
-EX(mimic) void mimic(double* d, const i32* n, double dt, int rocket, double spawn) { Vehicle A = fresh(d, n); Flight F(A); F.mimic(dt, rocket); F.age(dt, spawn); }
 // the box of each part (none: infinite), six numbers; tyres: its wheels too
 EX(partBoxes) V3* partBoxes(double* d, const i32* n, int tyres) { /* (no areset: a body falling on it may be asking, its own numbers in there) */ Vehicle A = vehicleAt(d, n); V3* o = anew<V3>(A.np * 2 + 1); for (int k = 0; k < A.np; k++) made::boxOf(A, k, tyres, o[k * 2], o[k * 2 + 1]); return o; }
 // a frame flown, and aged by it
@@ -121,7 +119,6 @@ EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A
 // World.windAt for the page: d and nTh as envSet's.
 EX(windOf) void windOf(double x, double y, double z, double* d, int nTh) { const Env was = EN; EN = {}; for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; const V3 w = windAt({x, y, z}); EN = was; O[0] = w.x; O[1] = w.y; O[2] = w.z; }
 EX(airAt) double airAt(double h, int sound) { return sound ? speedOfSound(h) : airDensity(h); }
-EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 
 // ---- the street traffic and the birds (traffic.h). tnames: a car's and a model's fields
 EX(tnames) const char* tnames() { return TNAMES; }

@@ -12,6 +12,7 @@
 import { folk } from '../../src/crew.js';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
+import { fling } from './knocks.js';
 
 const flat = (h = 0) => ({ groundAt: () => ({ h, n: new THREE.Vector3(0, 1, 0), type: 'runway' }), maxGround: () => h, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: h });
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -54,7 +55,7 @@ export function run(design, { T = 6, mode = 'pilot', breakFork = false, script =
       const fork = ac.parts.find((p) => p.alive && p.p.id.startsWith('b_fork'));
       if (fork) { ac.breakPart(fork.i, 'impact'); for (const e of ac.events) if (e.type === 'debris') deb = e.debris; out.broke = fork.p.id; }
     }
-    if (deb) { deb.v.set(4, 6, -25); deb.step(dt, env); deb.group.position.copy(deb.x); deb.group.quaternion.copy(deb.q); deb.group.updateMatrixWorld(true); } // (flying away fast)
+    if (deb) { deb.v.set(4, 6, -25); fling(deb, dt); } // (flying away fast)
     tm.ms = 0; tm.work = 0; ac.step(dt, env);
     for (const e of ac.events.splice(0)) if (['msg', 'wreck'].includes(e.type)) out.events.push([+t.toFixed(2), e.type, e.text || '']);
     if (f > 2) { (deb ? out.msAfter : out.msBefore).push(tm.ms); (deb ? out.workAfter : out.workBefore).push(tm.work); }
