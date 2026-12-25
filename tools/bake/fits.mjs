@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* The buildings fitted to the new streets, put in place beside the squares (src/cityFits.js reads them, kern/cityFit.h builds by them):
-     node tools/bake/fits.mjs <setbacks.bin.gz, version 3> assets/real/nyc/squares [--city assets/real/nyc/city.bin.gz]
+     node tools/bake/fits.mjs <setbacks.bin.gz, version 4> assets/real/nyc/squares [--city assets/real/nyc/city.bin.gz]
    (the bake's own file, plan/buildings' --out: one long column of each thing for the whole city) writes <squares>/buildings.gz: the same, a city
    tile's together, in pieces the game opens as it wants them, for the squares in <squares>/n. After it, tools/bake/squares_index.mjs, which puts
    its hash in the index. The order, after a new drawing of the streets: squares copied in, the buildings' bake, this, the index, farcity.mjs.
@@ -15,7 +15,7 @@ import { hashBytes } from '../../src/layout/setbacks.js';
 import { FITS_V, LOW, TALL } from '../../src/cityFits.js';
 import { pack } from './pieces.mjs';
 
-export const COLS = ['mask', 'g', 'cut', 'over', 'cap', 'floor', 'base', 'walls', 'box'], SIDE = 400, IN = 0.1; // (a building is of the square the middle of its box is in, as the bake has it; m: nearer the edge than this, either's)
+export const COLS = ['mask', 'g', 'cut', 'over', 'cap', 'floor', 'base', 'walls', 'box', 'walk'], SIDE = 400, IN = 0.1; // (a building is of the square the middle of its box is in, as the bake has it; m: nearer the edge than this, either's)
 export const fnv = (b) => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return (h >>> 0).toString(16).padStart(8, '0'); };
 const json = (b, at, n) => { try { return JSON.parse(b.subarray(at, at + n)); } catch { return null; } };
 // the bake's file: its header and where its columns lie; city: the unzipped city.bin it must be of

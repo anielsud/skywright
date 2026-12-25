@@ -7,11 +7,12 @@
 //   walls, whose number it leaves out: cityFitPack (city.cpp, for fits.mjs) puts it in front of them, so that nothing here needs a record.
 // In the middle of cityBuild.h: it needs its Tile, its records and simplify().
 #pragma once
-enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32, FB_FLOOR = 64, FB_WALLS = 128, FB_FAR = 256, FB_DENSE = 512, FB_ROOF = 1024, FB_BASE = 2048, FB_BOX = 4096 };
-enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FCN };
+enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32, FB_FLOOR = 64, FB_WALLS = 128, FB_FAR = 256, FB_DENSE = 512, FB_ROOF = 1024, FB_BASE = 2048, FB_BOX = 4096, FB_WALK = 8192 };
+enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FC_walk, FCN };
 static const double SLAB = 1.3, COLUMN = 0.65; // (a platform's thickness; half a column's side)
+SI u32 walkLen(int n);
 // g, cap, floor: quarter metres; base: cm. The rest where it lies in the file
-struct Fit { u32 m; int g0, g1, cap, floor, base, nw; const u8 *cut, *over, *walls, *box; };
+struct Fit { u32 m; int g0, g1, cap, floor, base, nw; const u8 *cut, *over, *walls, *box, *walk; };
 template <class X> SI X rd_(const u8*& p) { X v; cp_(&v, p, sizeof v); p += sizeof v; return v; }
 struct FitCols { const u8 *p[FCN], *e[FCN]; bool bad;
   // k bytes of column c, taken (0: it has not so many left)
@@ -29,6 +30,7 @@ template <class N> static bool fitNext(FitCols& C, Fit& f, N own) {
   if (m & FB_BASE) if ((q = C.take(FC_base, 4))) f.base = rd_<int>(q);
   if (m & FB_WALLS) { f.nw = own(f.nw); if (f.nw < 0) { f.nw = 0; if ((q = C.take(FC_walls, 2))) f.nw = rd_<u16>(q); } f.walls = C.take(FC_walls, (f.nw + 7) >> 3); }
   if (m & FB_BOX) { f.box = C.p[FC_box]; if ((q = C.take(FC_box, 1))) C.take(FC_box, *q * 14); }
+  if (m & FB_WALK) { f.walk = C.p[FC_walk]; if (!f.walls) C.bad = true; for (int k = 0; k < f.nw && !C.bad; k++) if (f.walls[k >> 3] >> (k & 7) & 1) if ((q = C.take(FC_walk, 1))) C.take(FC_walk, walkLen(*q)); }
   return !C.bad;
 }
 static bool fitBad = false; // (a file that isn't of this city: the job stops, cityWork.js)
@@ -44,6 +46,15 @@ static Ring fitRing(Arena& A, const u8*& p, Pt o) {
   const int n = rd_<u16>(p); Ring R = {mk<Pt>(A, n + 1), n}; const double ox = jround(o.x * 100), oz = jround(o.z * 100); int x = 0, z = 0;
   for (int k = 0; k < n; k++) { if (k) { x += rd_<i16>(p); z += rd_<i16>(p); } else { x = rd_<int>(p); z = rd_<int>(p); } R.p[k] = {(ox + x) / 100, (oz + z) / 100}; } return R;
 }
+// the ground before a street wall (FC_walk), wall by wall: u8 how many numbers; 0: at the shop fronts' floor; 1: i8, level; more: i8 at its start, u8 and i8 for each
+// corner between (where, of 255, and how high), i8 at its end. Eighths of a metre over that floor; past 15.8 m not said (NOWALK). at: t from the wall's first corner
+// (0) to its next (1); most: the highest of a stretch
+static const double NOWALK = 15.8;
+SI u32 walkLen(int n) { return n < 2 ? n : 2 * n - 2; }
+SI const u8* walkNext(const u8* q) { return q + 1 + walkLen(*q); }
+template <class F> static void walkOver(const u8* q, F f) { int n = *q++; if (!n) { f(0, 0, 1, 0); return; } double t0 = 0, y0 = (i8)*q++ / 8.0; if (n == 1) { f(0, y0, 1, y0); return; } for (n -= 2; n >= 0; n--) { const double t1 = n ? *q++ / 255.0 : 1, y1 = (i8)*q++ / 8.0; f(t0, y0, t1, y1); t0 = t1; y0 = y1; } }
+static double walkAt(const u8* q, double t) { double y = 0; walkOver(q, [&](double t0, double y0, double t1, double y1) { if (t >= t0 && t1 > t0) y = y0 + (y1 - y0) * (lo(t, t1) - t0) / (t1 - t0); }); return y; }
+static double walkMost(const u8* q, double a, double b) { double y = hi(walkAt(q, a), walkAt(q, b)); walkOver(q, [&](double, double, double t1, double y1) { if (t1 > a && t1 < b) y = hi(y, y1); }); return y; }
 // what a building over a road stands on: its underside; the outlines on the ground below that, platforms past its own outline, columns and their feet
 struct Over { double y; Ring *low, *slab; int nLow, nSlab, nLeg; Pt* leg; double* foot; };
 static Over fitOver(Arena& A, const u8* p, Pt o) {

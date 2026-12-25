@@ -11,7 +11,7 @@ import { Pieces } from './gunzip.js';
 import { hashBytes } from './layout/setbacks.js';
 import { siteBytes } from './packs.js';
 
-export const FITS_V = 3, LOW = 1, TALL = 2;
+export const FITS_V = 4, LOW = 1, TALL = 2;
 export class CityFits {
   constructor(z, at = 'buildings.gz') {
     this.name = at; const P = (this.P = Pieces.of(z)); if (!P) this.bad('not a packed file of buildings'); P.need(0, 8); const B = P.out, tag = String.fromCharCode(...B.subarray(0, 4)); if (tag !== 'SKBF') this.bad(`not a file of buildings (${tag})`);
