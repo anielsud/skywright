@@ -184,6 +184,8 @@ def bake_city(L, H, cb, out, cache, osm):
     Layout (little endian): 'SKC1', uint32 header length, JSON header (padded to 4 bytes), then int16 words.
     Header: {tile, x0, z0, nx, nz, q (coordinate units per metre), names, tiles: [[i, j, word offset, n tall, n low]]}.
     Tile (i, j) covers x0 + i*tile .. +tile (same for z); its coordinates are relative to its centre.
+    nx, nz are the detailed square's: the city's buildings past it (city_more.py) are in tiles past them, below 0 or from nx (nz) on, listed
+    after the square's. Never assume 0 <= i < nx: take the tiles there are.
     Building record (u = uint16, s = int16; heights in 1/4 m, coordinates in 1/q m):
       u n | holes << 12, u flags, s top (height tag: roof top above ground), s min_height, s ground (lowest corner),
       u ground rise to the highest corner, u kind | roof << 4 | levels << 8, s roof height (-4: none),
@@ -249,5 +251,6 @@ def bake_city(L, H, cb, out, cache, osm):
     p = os.path.join(out, 'city.bin.gz')
     with open(p, 'wb') as f: f.write(gzip.compress(raw, 9, mtime=0))
     nt = sum(t[3] for t in index); nl = sum(t[4] for t in index)
+    # (the square's buildings only: for New York then city_more.py adds the rest of the city, and packs it)
     # (written whole: then node --import ./tools/test/node/setup.mjs tools/bake/pieces.mjs packs it in pieces for the game)
     print(f'  city.bin.gz {os.path.getsize(p)} bytes ({len(raw)} raw): {len(index)} tiles, {nt} tall, {nl} low, {len(names)} names', flush=True)
