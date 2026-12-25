@@ -3,6 +3,7 @@
 // kern/geo.h, outer.h, minimap.h), and the rivers, ripples, cables and lattices (kern/scenery.h, field.cpp). Each place flown by both, the files coming late, out of
 // order, not at all, never. And the height pictures opened in C++ (kern/png.h): every value exact, a damaged file refused.
 import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import * as THREE from 'three';
 import { GeoStream } from '../../src/geostream.js';
 import { TerrainTiles } from '../../src/tiles.js';
@@ -79,6 +80,14 @@ function flightCase(W, ok) {
   ok('enough happened', a.asked < 60 || a.lost < 5 || a.never < 2 || a.late < 5 || a.tiles < 40 || a.gone < 20 || a.better < 10 || a.far < 5 || a.maps < 20 || a.trees < 5 ? JSON.stringify(a) : '');
 }
 
+// a PNG of px (256 x 256, ch a pixel), its rows filtered by each way in turn (the shipped ones don't use them all)
+function png(px, ch, level) {
+  const stride = 256 * ch, raw = Buffer.alloc((stride + 1) * 256), crc = (b) => { let c = ~0; for (const v of b) { c ^= v; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+  for (let y = 0; y < 256; y++) { const f = y % 5; raw[y * (stride + 1)] = f; for (let i = 0; i < stride; i++) { const at = y * stride + i, a = i >= ch ? px[at - ch] : 0, b = y ? px[at - stride] : 0, c = y && i >= ch ? px[at - stride - ch] : 0, q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); raw[y * (stride + 1) + 1 + i] = px[at] - [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][f]; } }
+  const chunk = (type, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(type, 4); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; }, head = Buffer.alloc(13); head.writeUInt32BE(256, 0); head.writeUInt32BE(256, 4); head[8] = 8; head[9] = [0, 0, 4, 2, 6][ch];
+  const z = deflateSync(raw, { level }); return Uint8Array.from(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', z.subarray(0, 1000)), chunk('IDAT', z.subarray(1000)), chunk('IEND', Buffer.alloc(0))]));
+}
+
 // ---- files: the height pictures shipped with the place, and damaged ones; the old scenery beside the new
 const tilesOfBin = (bin) => { const hl = bin.readUInt32LE(4), L = []; let at = 8 + hl; for (const [kind, Z, tx, ty, n] of JSON.parse(bin.subarray(8, 8 + hl)).tiles) { L.push({ kind, Z, tx, ty, bytes: Uint8Array.from(bin.subarray(at, at + n)) }); at += n; } return L; };
 async function filesCase(W, ok) {
@@ -88,6 +97,11 @@ async function filesCase(W, ok) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d'); let bad = '', n = 0;
   for (const t of L) { if (t.kind !== 'e') continue; const bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/png' })); g.drawImage(bmp, 0, 0, 256, 256); const px = g.getImageData(0, 0, 256, 256).data, want = run(key(t), new Uint8Array(px.buffer), (k, p, len, o) => (E.geoMake(k, p, wl, o), 1)), got = decode(key(t), t.bytes); n++; bad ||= !got ? `${t.Z}/${t.tx}/${t.ty}: refused` : apart(got, want) && `${t.Z}/${t.tx}/${t.ty}: ${apart(got, want)}`; }
   ok('the height files shipped, opened in C++: every value as the pictures hold them', bad || (n < 5 ? 'too few' : ''), `${n} files`);
+  { const rnd = mulberry32(21); let wrong = '';
+    for (const ch of [1, 2, 3, 4]) for (const level of [0, 1, 9]) { const px = Uint8Array.from({ length: 65536 * ch }, (_, i) => (((i / ch) >> 8) * 3 + ((i / ch) & 255) * 5 + (i % ch) * 40 + (rnd() < 0.2 ? rnd() * 9 : 0)) & 255), rgba = new Uint8Array(262144);
+      for (let q = 0; q < 65536; q++) { const s = q * ch; rgba.set([px[s], px[s + (ch > 2 ? 1 : 0)], px[s + (ch > 2 ? 2 : 0)], 255], q * 4); }
+      const k = key(L[0]) & ~1, want = run(k, rgba, (k, p, len, o) => (E.geoMake(k, p, wl, o), 1)), got = decode(k, png(px, ch, level)); wrong ||= !got ? `${ch} channels, level ${level}: refused` : apart(got, want) && `${ch} channels, level ${level}: ${apart(got, want)}`; }
+    ok('every filter, grey or colour, stored or packed: the values exact', wrong); }
   // damaged: cut short, bits turned, a chunk's length wrong, noise. Refused (or, where only what carries no data was hit, the same numbers), never a trap
   { const t = L.find((q) => q.kind === 'e'), good = decode(key(t), t.bytes), rnd = mulberry32(3); let refused = 0, same = 0, wrong = '';
     const tryIt = (b, what) => { try { const got = decode(key(t), b); if (!got) refused++; else if (!apart(got, good)) same++; else wrong ||= `${what}: other numbers taken`; } catch (e) { wrong ||= `${what}: ${e.message}`; } };
