@@ -1315,7 +1315,6 @@ function showEnd(title, extra = '') {
 }
 
 // ---------- flight event handling ----------
-const _v = new THREE.Vector3();
 // what the frame's step says happened (playK.js), once the vehicle has had its own (Aircraft.happened): what's heard, written and noted of it. Its smoke and sparks are made already (kern/play.h)
 function played(f, L) {
   const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
