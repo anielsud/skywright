@@ -32,6 +32,8 @@ import { Callouts } from './callouts.js';
 import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { Controls } from './controls.js';
+import { ControlsK } from './controlsK.js';
+import { link } from './link.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { Walker, exitSpot, reach, WALK } from './walker.js';
@@ -181,7 +183,10 @@ const flightUI = $('#flight-ui');
 const hud = new HUD($('#hud'));
 hud.onMessage = (k, t) => bbox.log(k, t);
 const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (gvision.js)
-const controls = new Controls($('#touch-root'), (a) => onAction(a));
+const controls = new Controls($('#touch-root'), (a) => onAction(a), { wake: () => audio.init() });
+const ctl = new ControlsK(); // (the game's side of them)
+// the door to the game, and the controls behind it (once the render core's memory is there: its module lives in it)
+async function openLink() { await link.open(); ctl.open(); controls.ready(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
@@ -361,15 +366,15 @@ function buildFlight(cfg, layoutAt = null) {
   if (start === 'air') { // on the extended centreline of whichever runway end has room, high enough to clear the hills ahead
     const sp = planAirStart(world, rwy, st.heli ? 120 : 450);
     ac.spawn(env, new THREE.Vector3(rwy.x + slotX, 0, sp.s * (rwy.len / 2 + 1200 + slot * 40)), sp.heading, { air: true, alt: sp.alt + slot * 30, speed: st.heli ? 0 : vApp * 1.1 });
-    controls.setThrottle(st.heli ? 0.5 : ac.hasEngine ? 0.65 : 0); } // helicopters start hovering
+    ctl.setThrottle(st.heli ? 0.5 : ac.hasEngine ? 0.65 : 0); } // helicopters start hovering
   else if (start === 'approach') {
     const ap = (F_approach = { ...planApproach(world, rwy), x: rwy.x }); F_approach.name = ap.s > 0 ? rwy.name : rwy.back || rwy.name; // a glide path that clears the terrain (real places have mountains off the runway ends)
     ac.spawn(env, new THREE.Vector3(rwy.x, 0, ap.s * (rwy.len / 2 - 380 + ap.dist)), ap.heading, { air: true, alt: ap.alt, speed: st.heli ? 20 : vApp, pitch: -0.02 });
-    ac.gearDown = true; ac.gearT = 1; ac.flaps = 1; controls.setThrottle(st.heli ? 0.45 : 0.55);
-  } else controls.setThrottle(0);
+    ac.gearDown = true; ac.gearT = 1; ac.flaps = 1; ctl.setThrottle(st.heli ? 0.45 : 0.55);
+  } else ctl.setThrottle(0);
   if (start === 'air') { ac.flaps = 0; }
   const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
-  const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; controls.setVehicle(...ctlKind); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
+  const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; controls.setVehicle(...ctlKind); ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
   if (st.bike) flightLater(() => ui.hint(touchUI ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000), 1500);
   else if (st.boat) flightLater(() => ui.hint(touchUI ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000), 1500);
   else if (st.car && !st.heli) flightLater(() => ui.hint((touchUI ? 'Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer' : 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake') + (cfg.realism === 'pilot' ? (touchUI ? ' · HANDBRAKE + steer to drift!' : ' · Space + steer to drift!') : ''), 6000), 1500);
@@ -738,7 +743,7 @@ function getOut(f) {
     const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
     f.pilot = pilot; if (f.pilot) f.pilot.hidden = true; /* (Built.place shows whoever isn't hidden) */
     f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot(); f.stepPh = w.phase;
-    controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
+    controls.setVehicle('walk'); ctl.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
     bbox.log('foot', 'out'); analytics.capture('on_foot', { ...f.track, act: 'out', kind: f.kind });
   });
@@ -748,7 +753,7 @@ function getIn(f) {
   if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
   blink(f, () => {
     f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.hidden = false;
-    controls.setVehicle(...f.ctlKind); document.body.classList.remove('onfoot');
+    controls.setVehicle(...f.ctlKind); ctl.setVehicle(f.ctlKind[0]); document.body.classList.remove('onfoot');
     rig.set(f.camWas || 'chase', ac); rig.fresh();
     bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });
   });
@@ -808,11 +813,12 @@ function meetTraffic(f, dt) {
   if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
 }
 function stepFlight(dtReal) {
-  const f = F; if (!f || f.paused) return;
+  const f = F; if (!f || f.paused) { ctl.idle(); return; }
   const { ac, world, effects, traffic } = f;
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
-  const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  const c = ctl.step(dtReal); for (const a of ctl.acts) onAction(a); // (the pad's presses; the keys' come with the link's frame)
+  const [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
   ac.happened(L); const [dt, h, parts] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion; moved on in parts of h)
   for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); meetTraffic(f, h); }
   played(f, [...L, ...M]); // (M: from meeting the traffic)
@@ -957,6 +963,7 @@ function frame(now) {
   // (Settings > Frame pacing: in a flight, this rAF let go while the GPU is behind; its time carries over to the next frame, pacer.js)
   const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
   if (!pacer.tick(now, t, flying)) return;
+  controls.poll(); link.frame(); controls.draw(); // (what the page heard goes over before the game's frame: kern/border.h)
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(FRAME_MAX, raw / 1000), drawnMs = drawnInterval(last); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
@@ -967,6 +974,7 @@ function frame(now) {
   const js0 = performance.now();
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
   const hid = F?.warm; try { frameBody(dt); } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
+  if (ctl.moved) { ctl.moved = false; link.frame(); controls.draw(); } // (held keys or a pad's trigger moved the throttle this frame: drawn in it too)
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
 // at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
@@ -1121,6 +1129,7 @@ async function boot() {
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   await picturesReady(saved && saved.parts?.length ? saved : presets[0]);
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
+  await openLink();
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
   const ready = hangarReady(); // (lit and compiled while the menus are built)
@@ -1200,6 +1209,7 @@ async function bootViewer() {
   prewarmAtlas(wallPx(qualityTier())); preloadFoliage();
   exposeSky();
   await Promise.race([lent, gfxCore.ready]); /* (as in boot: the memory the game's module lives in) */
+  await openLink();
   const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)
   on.catch((e) => console.error('viewer:', e));
   requestAnimationFrame(frame);
@@ -1218,6 +1228,6 @@ function exposeSky() {
     swapVehicle(design) { hangar.load(design); if (F) restartFlight(); },
     // fixedDt: the game seconds each drawn frame steps the flight (tests: deterministic drawn frames); null: the frame's
     // own time, as in play
-    get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls, rig, analytics, hud, onAction };
+    get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls: ctl, rig, analytics, hud, onAction };
 }
 boot();
