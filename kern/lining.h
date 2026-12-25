@@ -1,5 +1,5 @@
 // The baked layout's retaining walls and railways, as they are kept: what the layout's worker made of each chunk (walls: src/layout/walls.js; railways: draw.js railBuffers), told once as it
-// comes, kept till the chunk goes. Drawn from here by things.h (lined): nothing of it is held or joined up by the page. Told by src/layout/liningK.js.
+// comes, kept till the chunk goes. Drawn from here by things.h (lined): nothing of it is held or joined up by the page. Told by chunks.h.
 //   Course    one kind of thing a chunk has: its corners' places and normals, `more` (a wall's place in its picture, 8 bytes; a rail's colour and metalness, 4), its triangles
 //   Lined   a chunk: its parts, the level it is drawn at, what draws those that are its own
 //   Joint   a square of SIDE x SIDE chunks: what is drawn as one of all of them. The coarse chunks' walls (a chunk's own till they are in it), every chunk's bed, decks and tubes

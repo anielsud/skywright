@@ -1,5 +1,5 @@
 // The baked layout's retaining walls and railways, drawn by C++ (kern/things.h lined): which of them there are, what is joined with what and how near each is drawn is settled there, from
-// what the layout told it (src/layout/liningK.js, kern/lining.h). Here: what they wear. Notes: src/gfx/layers/notes/road-structures.md.
+// what the layout told it (kern/chunks.h, lining.h). Here: what they wear. Notes: src/gfx/layers/notes/road-structures.md.
 //
 //   world.layout.structures
 //     the walls (walls.js; the coarse chunks' joined by squares of 4 x 4)   mats.wall, the paving's picture -> struct_low_tex (light per corner, one read)
@@ -24,9 +24,9 @@ const RAIL = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, rou
 registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
-    const LY = ctx.flight?.world?.layout; if (!LY?.lining) throw new Error('no layout'); ctx.kit = kitFor(ctx).acquire(); const M = await matsOf(ctx, OUTPUTS[ID]), m = LY.mats;
+    const LY = ctx.flight?.world?.layout; if (!LY?.ck.lining) throw new Error('no layout'); ctx.kit = kitFor(ctx).acquire(); const M = await matsOf(ctx, OUTPUTS[ID]), m = LY.mats;
     ctx.LY = LY; ctx.T = new ThingsK(ctx, noWorld().E, LINED, M, { which: ORDER.ground + 1 }); for (const [kind, mat] of [[TEX, m.wall], [DET, m.ballast], [STRUCT, m.deck], [STRUCT, m.tube], [VCOL, RAIL]]) ctx.T.skin(kind, mat); /* (in the order of kern/lining.h's parts) */
   },
-  update(ctx, { camera }) { const { LY } = ctx; ctx.T.frame(ctx.on && shown(LY.group), camera, { t: now(), of: LY.lining.p, all: LY.eager() }); },
+  update(ctx, { camera }) { const { LY } = ctx; ctx.T.frame(ctx.on && shown(LY.group), camera, { t: now(), of: LY.ck.lining, all: LY.eager() }); },
   dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });

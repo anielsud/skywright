@@ -46,6 +46,7 @@ namespace thinning {
 #include "build/coats.h"
 #include "things.h"
 #include "roadTiles.h"
+#include "chunks.h"
 #include "waters.h"
 #include "tracks.h"
 #include "flash.h"
@@ -263,18 +264,8 @@ EX(laRoad) int laRoad(Land* l, const u8* B, const i32* skins) {
     l->ribbon(skins[at[k]], nv, A, inBlock<u8>(B, s + 5), countIn(B, s + 5), nv > 65535, b, inBlock<i32>(B, s + 7)[1], true, 0, d); }
   return n;
 }
-EX(laFine) void laFine(Land* l, int k, int cliff, const i32* words) { fine(*l, k, cliff, words); }
-EX(laBlock) void laBlock(Land* l, int name, const i32* of, int n, const i32* words) { block(*l, name, of, n, words); }
-EX(laSkirts) void laSkirts(Land* l, int n, const float* pos, const float* nrm, u32* ix, const i32* count) { skirts(*l, n, pos, nrm, ix, count); }
 EX(laGone) void laGone(Land* l, int st) { l->free(st); }
 // (a chunk: drawn coarse now, its fine drawing kept till its block has it; fine again before that: whether it was still there; let go of)
-EX(laLeave) void laLeave(Land* l, int k) { if (l->fine[k] >= 0) l->g.p[l->fine[k]].leave = 1; }
-EX(laBack) int laBack(Land* l, int k) { if (l->fine[k] < 0) return 0; l->g.p[l->fine[k]].leave = 0; return 1; }
-EX(laDrop) void laDrop(Land* l, int k) { if (l->fine[k] >= 0) l->free(l->fine[k]); l->unhold(k); }
-EX(laHold) void laHold(Land* l, int k) { l->hold(k); }
-EX(laHeld) const i32* laHeld(Land* l) { l->marks.n = 0; for (int i = 0; i < l->held.n; i++) l->marks.push(l->held.p[i]); l->held.n = 0; return l->marks.p; } // (all it held, let go: laMarks of them)
-EX(laMarks) const i32* laMarks(Land* l) { return l->marks.p; }
-EX(laMarksN) int laMarksN(Land* l) { return l->marks.n; }
 EX(laRest) void laRest(Land* l) { l->rest(); }
 EX(laWake) void laWake(Land* l) { l->wake(); }
 EX(laFrame) int laFrame(Land* l, int on, int paving) { return l->frame(on, paving); }
@@ -457,12 +448,6 @@ EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
 // the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it
-EX(lnNew) Lining* lnNew(const u8* rail) { Lining* L = (Lining*)halloc(sizeof(Lining)); memset((void*)L, 0, sizeof(Lining)); memcpy(L->rail, rail, 8); return L; }
-EX(lnFree) void lnFree(Lining* L) { L->end(); }
-EX(lnPart) void lnPart(Lining* L, int x, int z, int what, int n, const float* pos, const float* nor, const u8* more, int k, const u32* ix) { L->part(x, z, what, n, pos, nor, more, k, ix); }
-EX(lnPiers) void lnPiers(Lining* L, int x, int z, int n, const double* R, const double* ground) { L->piers(x, z, n, R, ground); }
-EX(lnLevel) void lnLevel(Lining* L, int x, int z, int level) { L->level(x, z, level); }
-EX(lnDrop) void lnDrop(Lining* L, int x, int z) { L->drop(x, z); }
 EX(thingsFrame) void thingsFrame(Things* t, const Now* f) { t->frame(*f); }
 
 }

@@ -2,7 +2,7 @@
 // (water_low.mat); the streams' ribbons (stream_low.mat); the waterfalls and their mist (fall_low.mat).
 #pragma once
 #include "skies.h"
-#include "stream.h"
+#include "chunks.h"
 namespace game {
 // a mesh's box, some room round it, and at least so much of it
 static Box around(const float* P, int nv, double room, double least) {
@@ -15,14 +15,14 @@ static int narrow(u32* I, int k, int nv) { if (nv > 65535) return 4; u16* o = (u
 static double litBy(const AirIn& a) { return lo(1, hi(0.05, (lumOf(a.hemiCol) * a.hemiI[0] * 1.5 + lumOf(a.sunCol) * a.sunI[0] * hi(a.sunY[0], 0)) / 4.5)); }
 
 // ---- the sea. An instance for each program and set of colours: the plane's (it leaves the core's partly wet cells out), the shore's (the core's, cut along the water
-// line), the one whose corners know their depth (the layout's water, the lakes), and that again for a city's ponds. Pieces: what the page gave, each of a group that
-// is shown or not. The light on it, the sky in it, the wind's ripples and where the plane is: the weather's (weather.h). st: the heights' grids, its own
+// line), the one whose corners know their depth (the layout's water, the lakes), and that again for a city's ponds. Pieces: what the page gave, and the layout's
+// (chunks.h), each of a group that is shown or not. The light on it, the sky in it, the wind's ripples and where the plane is: the weather's (weather.h). st: the heights' grids, its own
 // colours, how much foam and whether there's a reef, a pond's own colours and foam
 struct Sea : Aloft {
   enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { G_PLANE, G_SHORE, G_LAYOUT, G_CLIFFS, G_LAKES }; enum { FINE, NRM, OUTER, MASK, PICS };
   enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_DEEP = 11, S_WAT = 20, S_POND = 22 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, OWN = 41 };
-  struct Piece { u32 id, mesh, d; i32 group; };
-  u32 pic[PICS], none, noneF, lay, mi[KINDS_], plane; Look* L[KINDS_]; Row<Piece> has_; i32 fresh, seen; u32 ids, cut[WIN_U]; float at[4];
+  struct Piece { u32 id, mesh, d; i32 group, key; u32 stamp; }; // (key: one of the layout's, chunks.h waters, and which time; -1 the page's)
+  u32 pic[PICS], none, noneF, lay, mi[KINDS_], plane; Look* L[KINDS_]; Row<Piece> has_; i32 fresh, seen; u32 layVer, ids, cut[WIN_U]; float at[4];
   static u32 how(int k) { return k == NRM ? MIPS | REPEAT : k == OUTER ? LINEAR : NEAREST; }
   // the plane: 300 km, cells of 200 m out to 1.2 km, then each a third longer than the last: none longer than about a third of its distance from the camera
   // (which stays within 1 km of its middle), so the water's rise with the depth, worked out at the corners, holds between them
@@ -45,13 +45,27 @@ struct Sea : Aloft {
   }
   void bind(u32 i, int k) { static const int P[PICS] = {par::water_low::fineTex, par::water_low::nrm, par::water_low::outerTex, par::water_low::farMask}; const u32 t = pic[k] ? pic[k] : k == OUTER ? noneF : none; if (t) tex(i, P[k], t, how(k)); }
   // a piece of water in world metres: its corners (deep: with the ground's depth under each)
-  u32 piece(int kind, int group, const float* P, const float* deep, int nv, u32* I, int ni) {
-    static const Attr V[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32, 0, 0, 4}}; const Buf B[2] = {{P, (u32)nv * 12}, {deep, (u32)nv * 4}}; const int k = deep ? 2 : 1, w = narrow(I, ni, nv);
-    const u32 m = mesh(nv, V, k, B, k, I, ni, around(P, nv, 0, 0.5), w), d = draw(m, wear(kind)); has_.push({++ids, m, d, group}); seen = -1; return ids;
+  u32 piece(int kind, int group, const float* P, const float* deep, int nv, const void* I, int ni, int w, int key = -1, u32 stamp = 0) {
+    static const Attr V[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32, 0, 0, 4}}; const Buf B[2] = {{P, (u32)nv * 12}, {deep, (u32)nv * 4}}; const int k = deep ? 2 : 1;
+    const u32 m = mesh(nv, V, k, B, k, I, ni, around(P, nv, 0, 0.5), w), d = draw(m, wear(kind)); has_.push({++ids, m, d, group, key, stamp}); seen = -1; return ids;
+  }
+  // the layout's pieces that came and went, in the frame they did: the sea is left out under a chunk at once, and its water a frame later was a hole till then. A chunk's own from where it lies;
+  // a square's chunks' end to end
+  void layout(const Chunks& C) {
+    if (C.ver == layVer) return; layVer = C.ver; for (int i = has_.n - 1; i >= 0; i--) { const Piece q = has_.p[i]; if (q.key >= 0 && C.wet(q.key) != q.stamp) let(q.id); }
+    for (int key = 0; key < C.waters(); key++) {
+      const u32 stamp = C.wet(key); bool in = !stamp; for (int i = 0; i < has_.n && !in; i++) in = has_.p[i].key == key; if (in) continue;
+      const u8* const* B; bool cliff; const int n = C.waterOf(key, B, cliff), to = cliff ? G_CLIFFS : G_LAYOUT; auto wide = [&](int b) { return inBlock<i32>(B[b], CB_INFO)[IN_WATER] != 0; };
+      if (n == 1) { piece(DEEP, to, inBlock<float>(B[0], CB_WATER), inBlock<float>(B[0], CB_WATER + 1), countIn(B[0], CB_WATER + 1), inBlock<u8>(B[0], CB_WATER + 2), countIn(B[0], CB_WATER + 2), wide(0) ? 4 : 2, key, stamp); continue; }
+      int nv = 0, ni = 0; for (int b = 0; b < n; b++) { nv += countIn(B[b], CB_WATER + 1); ni += countIn(B[b], CB_WATER + 2); } float *P = anew<float>(nv * 3), *D = anew<float>(nv); u32* I = anew<u32>(ni); int v = 0, i = 0;
+      for (int b = 0; b < n; b++) { const int kv = countIn(B[b], CB_WATER + 1), ki = countIn(B[b], CB_WATER + 2); const void* t = inBlock<u8>(B[b], CB_WATER + 2); memcpy(P + v * 3, inBlock<float>(B[b], CB_WATER), kv * 12); memcpy(D + v, inBlock<float>(B[b], CB_WATER + 1), kv * 4); const bool w = wide(b); for (int q = 0; q < ki; q++) I[i + q] = (w ? ((const u32*)t)[q] : ((const u16*)t)[q]) + (u32)v; v += kv; i += ki; }
+      const int w = narrow(I, ni, nv); piece(DEEP, to, P, D, nv, I, ni, w, key, stamp);
+    }
   }
   void let(u32 id) { for (int i = 0; i < has_.n; i++) if (has_.p[i].id == id) { drop(DRAW, has_.p[i].d); drop(MESH, has_.p[i].mesh); has_.cut(i); return; } }
-  // groups: which are shown, a bit each; K: the layout's pieces (null: none)
-  void frame(int groups, const Stream* K) {
+  // groups: which are shown, a bit each; C: the layout's chunks (null: none, or it has gone: what is drawn of it stays)
+  void frame(int groups, const Chunks* C) {
+    const Stream* K = C ? C->s : 0; if (C) layout(*C);
     if (fresh) { for (int k = 0; k < PICS; k++) if (fresh >> k & 1) for (const u32 i : mi) if (i) bind(i, k); fresh = 0; }
     if (groups != seen) { seen = groups; show(plane, groups >> G_PLANE & 1); for (int i = 0; i < has_.n; i++) show(has_.p[i].d, groups >> has_.p[i].group & 1); }
     if (K && differ(K->bits, cut, WIN_U)) { memcpy(cut, K->bits, sizeof cut); u8* b = anew<u8>(WIN_N * WIN_N); for (int k = 0; k < WIN_N * WIN_N; k++) b[k] = cut[k >> 5] >> (k & 31) & 1 ? 255 : 0; texels(lay, WIN_N, WIN_N, b, WIN_N * WIN_N); } // (the chunks the layout draws: the sea is left out of them)
@@ -97,9 +111,9 @@ EX(seaNew) Sea* seaNew(Air* A) { return aloft<Sea>(A); }
 EX(seaFree) void seaFree(Sea* s) { hfree(s->has_.p); s->has_.p = 0; }
 EX(seaPic) void seaPic(Sea* s, int k, u32 tex) { s->pic[k] = tex; s->fresh |= 1 << k; }
 EX(seaBegin) void seaBegin(Sea* s) { s->begin(); if (!s->made) s->make(); }
-EX(seaPiece) u32 seaPiece(Sea* s, int kind, int group, const float* P, const float* deep, int nv, u32* I, int ni) { return s->piece(kind, group, P, deep, nv, I, ni); }
+EX(seaPiece) u32 seaPiece(Sea* s, int kind, int group, const float* P, const float* deep, int nv, u32* I, int ni) { const int w = narrow(I, ni, nv); return s->piece(kind, group, P, deep, nv, I, ni, w); }
 EX(seaLet) void seaLet(Sea* s, u32 id) { s->let(id); }
-EX(seaFrame) void seaFrame(Sea* s, int groups, const Stream* K) { s->frame(groups, K); s->end(); }
+EX(seaFrame) void seaFrame(Sea* s, int groups, const Chunks* C) { s->frame(groups, C); s->end(); }
 EX(ribbonsNew) Ribbons* ribbonsNew(Air* A, double wr, double wg, double wb, double br, double bg, double bb) { Ribbons* r = aloft<Ribbons>(A); r->water[0] = (float)wr; r->water[1] = (float)wg; r->water[2] = (float)wb; r->bank[0] = (float)br; r->bank[1] = (float)bg; r->bank[2] = (float)bb; return r; }
 EX(ribbonsMake) void ribbonsMake(Ribbons* r, const float* P, const float* S, const float* D, int nv, u32* I, int ni) { r->make(P, S, D, nv, I, ni); }
 EX(ribbonsFrame) void ribbonsFrame(Ribbons* r, int on) { r->frame(on); }

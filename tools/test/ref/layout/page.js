@@ -1,6 +1,6 @@
 // The page's side of the baked layout's chunks as it was in JavaScript (src/layout/runtime.js before kern/chunks.h): what is drawn at which level, the 4 x 4 squares of
-// coarse chunks, the skirts, the water, when each is joined. Word for word, over the Layout of today (its fetching, its jobs, its stream). Beside what C++ does now: tools/test/chunksk.js.
-//   Layout      its answers are arrays (block.js partsOf: { m, d }), given to arrive as { id, uid, level, m, d }; its sink a Drawing's
+// coarse chunks, the skirts, the water, when each is joined. Word for word (but for the order a square's chunks are laid in: their numbers', not that they came in), over the Layout of today (its fetching, its jobs, its stream). Beside what C++ does now: tools/test/chunksk.js.
+//   Layout      its answers are arrays (block.js partsOf: { m, d }), given to arrive as { id, uid, level, m, B: those arrays }; its sink a Drawing's
 //   Drawing     what kern/land.h does with what the sink was told, as a list: which meshes are shown (drawn: [{ kind, name, of }]), the first drawings that are in
 import { Layout as Now } from '../../../../src/layout/runtime.js';
 import { physIndex } from '../../../../src/layout/mesh.js';
@@ -70,7 +70,7 @@ export class Layout extends Now {
   }
   /* the water of what is drawn (the ground's part under the water level; the sea is left out of a drawn chunk): a fine chunk's own by its key, a block's coarse chunks' together. waterVer:
      something came or went (gfx/layers/water.js takes it up in the same frame) */
-  blockWater(B) { const parts = [...B.cs].map((c) => c.d.coarse.water).filter(Boolean); if (parts.length) { this.wet.set('block ' + B.k, { parts, cliff: false }); this.waterVer++; } }
+  blockWater(B) { const parts = [...B.cs].sort((a, b) => a.n - b.n).map((c) => c.d.coarse.water).filter(Boolean); if (parts.length) { this.wet.set('block ' + B.k, { parts, cliff: false }); this.waterVer++; } }
   dropWater(c) { if (this.wet.delete(c.k)) this.waterVer++; }
   show(c, level) {
     const d = c.d?.[level]; if (!d) return;
