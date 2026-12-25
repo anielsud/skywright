@@ -3,6 +3,7 @@
 // their bearing (kern/farland.h draws it); which squares have a tile or are dry, for the far land and the water to leave out; and the
 // sea floor's depths round the camera for the water. A tile is a quarter of the core's side, on one grid: the core is squares -2..1.
 #pragma once
+#include "tile.h"
 struct Outer {
   static constexpr int AT = 16, HAVE = AT * AT, QUEUE = 512, BOXES = 512, SEA = 512, FAR_AT = 64, FAR = FAR_AT * FAR_AT, WANT = 2048, SECTORS = 64, BATCH = 16, ROWS = 32;
   static constexpr double REACH = 4.3; // (tiles, from the camera to a tile's middle)
@@ -165,3 +166,16 @@ EX(ouFarMesh) const i32* ouFarMesh(const Outer* o) { static i32 r[8]; const i32 
 EX(ouFarTaken) void ouFarTaken(Outer* o) { hfree(o->mesh); o->mesh = 0; }
 EX(ouMask) int ouMask(Outer* o, i32* at) { const bool n = o->remask(); at[0] = o->mi; at[1] = o->mj; at[2] = o->M; at[3] = (i32)(uptr)o->mask; return n; }
 EX(ouReach) void ouReach(Outer* o, int r) { o->reach(r); }
+
+// ---- the ground anywhere, a point at a time, for the World's module: it calls these itself (src/worldK.js hands it them), when it is past its own grids
+struct Here { Place P; const Outer* o; }; // (o: the outer tiles, once there are some)
+EX(hereNew) Here* hereNew(const Place* P) { Here* h = (Here*)halloc(sizeof(Here)); h->P = *P; h->o = 0; return h; }
+EX(hereTiles) void hereTiles(Here* h, const Outer* o) { h->o = o; }
+EX(hereFree) void hereFree(Here* h) { hfree(h); }
+// a built tile's height where there is one (as it's drawn), else the place's
+EX(hereOut) double hereOut(const Here* h, double x, double z) {
+  if (h->o) { const double T = h->o->T; const int i = (int)fl(x / T), j = (int)fl(z / T); if (const Outer::Tile* t = const_cast<Outer*>(h->o)->tile(i, j)) if (t->H) return tileHeight(t->H, i * T, j * T, T / t->segs, t->segs, t->n, x, z); }
+  return heightAt(&h->P, x, z);
+}
+EX(hereLand) double hereLand(const Here* h, double x, double z) { return heightAt(&h->P, x, z); }
+EX(hereRaw) double hereRaw(const Here* h, double x, double z) { return levelled(h->P.lev, x, z, heightAt(&h->P, x, z)); }

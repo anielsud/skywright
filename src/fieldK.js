@@ -41,6 +41,13 @@ export function fieldOf(D) {
   if (!D?.hi?.H) return null; let F = PLACES.get(D); if (F !== undefined) return F;
   const E = !D.stream ? instance('field', WASM) : KMOD.on ? D.stream.E : null; F = E ? new Field(D, E) : null; PLACES.set(D, F); return F;
 }
+// the ground anywhere a point at a time, for a World's own module to call (kern/outer.h Here): { E, p }, or null: no compiled code here
+const HERE = new WeakMap(); // (a World's: { E, p, t: its levelled places' table })
+export function hereOf(w) {
+  let h = HERE.get(w); if (h) return h; const F = w.real ? fieldOf(w.real) : null; if (!F) return null; const { E } = F, t = F.place(w);
+  h = { E, t, p: E.hereNew(F.p) >>> 0 }; F.views(); HERE.set(w, h); return h;
+}
+export function hereGone(w) { const h = HERE.get(w); if (h) { HERE.delete(w); h.E.hereFree(h.p); h.E.hfree(h.t); } }
 // heights at (x0 + (i0 + i) * sx, z0 + (j0 + j) * sz), ni x nj, rows of z, into out (a Float32Array). raw: World.height's (as the
 // streamed tiles take them), else World.rawHeight's; snap: World.shoreSnap; keep [a, b): columns and rows a..b-1 left alone
 export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj, raw = false, snap = false, keep = null }) {
@@ -70,7 +77,7 @@ export class OuterK {
   constructor(w, texR, far) {
     const F = (this.F = fieldOf(w.real)), E = (this.E = F.E), G = w.ground, L = [], P = w.real.rivers || []; for (const Q of P) for (let i = 0; i + 1 < Q.length; i++) { const a = Q[i], b = Q[i + 1]; L.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); }
     this.p = E.ouNew() >>> 0; this.at = E.halloc(32) >>> 0; const t = F.place(w), H = putIn(E, G.H instanceof Float32Array ? G.H : Float32Array.from(G.H)), R = L.length ? putIn(E, Float64Array.from(L)) : 0, d = putIn(E, Float64Array.of(w.size / 4, w.waterLevel, w.size / w.coreK / w.q.bake, texR, far, G.N, G.half, G.step));
-    E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); E.hfree(t); F.views();
+    E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); E.hfree(t); this.w = w; E.hereTiles(hereOf(w).p, this.p); F.views();
   }
   i32(p, n) { return new Int32Array(this.F.b, p >>> 0, n); }
   // which tiles went ([i, j] each)
@@ -90,7 +97,7 @@ export class OuterK {
   // its mask into out, if it has changed: the corner's square
   mask(out) { if (!this.E.ouMask(this.p, this.at)) return null; const [i, j, , p] = this.i32(this.at, 4); out.set(new Uint8Array(this.F.b, p >>> 0, out.length)); return [i, j]; }
   reach(r) { this.E.ouReach(this.p, r); }
-  free() { this.E.ouFree(this.p); this.E.hfree(this.at); this.p = 0; }
+  free() { const h = HERE.get(this.w); if (h) this.E.hereTiles(h.p, 0); this.E.ouFree(this.p); this.E.hfree(this.at); this.p = 0; }
 }
 const NONE = [];
 

@@ -94,10 +94,10 @@ const LOOKS = {
         [3000, 0x8c8a86], // gneiss: the Jungfrau massif
       ],
     },
-    // the valley's big falls (waterfalls.js), from their Wikipedia (de) coordinates, snapped to the wall there. w: the
+    // the valley's big falls (kern/spill.h), from their Wikipedia (de) coordinates, snapped to the wall there. w: the
     // stream's width at the lip (m); max: the drop drawn (Trümmelbach falls inside the rock: only its outflow shows; the others their real drop: the 2 m
     // cliff detail's walls run on above some lips, #597)
-    // the rivers and streams (streams.js, osm.json streams): the glacier water's milky grey-turquoise in sun (photos of the
+    // the rivers and streams (waterways.js, osm.json streams): the glacier water's milky grey-turquoise in sun (photos of the
     // Weisse Lütschine at Lauterbrunnen and Stechelberg) and its pale gravel banks
     streams: { water: 0x5aa7a8, bank: 0xa9a79e },
     falls: [

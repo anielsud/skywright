@@ -59,14 +59,13 @@ export class Marina {
       this.group.add(new THREE.Points(g, world.lightsMat));
     }
     // nothing grows on the boathouse's patch or the pier roots
-    const F = world.flora, bare = F?.bare; if (F) F.setForestMask(F.mask, (x, z) => this.bare(x, z) || (bare ? bare(x, z) : false));
+    world.flora?.keepOff([[this.x, this.z, this.cs, this.sn, ...this.foot]]);
   }
   // local (x along the shore, z out over the water) <-> world
   W(lx, lz, y = 0) { return new THREE.Vector3(this.x + lx * this.cs + lz * this.sn, y, this.z - lx * this.sn + lz * this.cs); }
   L(x, z) { const dx = x - this.x, dz = z - this.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
   ground(lx, lz) { const p = this.W(lx, lz); return this.world.heightAt(p.x, p.z); }
   water(lx, lz) { if (!this.river) return this.wl; const p = this.W(lx, lz); return this.world.real?.waterAt(p.x, p.z, 30) ?? this.wl; }
-  bare(x, z) { const [lx, lz] = this.L(x, z); return lx > this.foot[0] && lx < this.foot[1] && lz > this.foot[2] && lz < this.foot[3]; }
   // the moored boats (full stock models, ~250k triangles together) only within MOORED_D of the camera: specks past it
   update(cam) { if (this.mooredMesh) this.mooredMesh.visible = Math.hypot(cam.x - this.x, cam.z - this.z) < (MOORED_D[this.world.qName] ?? 6000); }
   // what is solid at it, for kern/hits.h (as helipad.js gives a pad's)

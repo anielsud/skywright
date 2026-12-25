@@ -9,6 +9,8 @@ import { guest, finish } from './lentK.js';
 import { IDS } from './penIds.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 import { HitsK } from './hitsK.js';
+import { mappedIn, mappedOf } from './mapped.js';
+import { hereOf, hereGone } from './fieldK.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -22,13 +24,9 @@ export class WorldK extends GroundK {
   }
   constructor(w, E) {
     super(w.ground || NONE, E); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
-    const loc = w.loc, C = w.real?.cover, R = w.runways || [], p = (A) => putIn(E, A);
-    E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, R[0]?.len || 0, R[0]?.width || 0, ...R.map((r) => r.x), C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(R.length, loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0);
+    const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
+    E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0); mappedIn(E, mappedOf(w)); this.mapped = true; /* (woodsK.js: not again) */
     if (this.rs) E.decksSet();
-    const H = w.real?.riverHash; if (H?.size) { const at = new Map(), S = [], K = [], L = []; for (const [k, c] of H) { const i = Math.round(k / 65536), j = k - i * 65536; /* (its key: i * 65536 + j, j either sign) */ for (let q = 0; q < c.length; q += 2) { const a = c[q], b = c[q + 1]; let s = at.get(a); if (s === undefined) { at.set(a, (s = S.length / 8)); S.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); } K.push(i, j); L.push(s); } } E.riversSet(p(F(...S)), p(I(...K)), p(I(...L)), L.length); }
-    const A = this.areas; if (A?.length) { const cells = new Map(), box = [], ring = [], st = [0], K = [], L = [];
-      A.forEach((a, q) => { box.push(...a.bb); for (const v of a.ring) ring.push(v); st.push(ring.length / 2); for (let j = Math.floor(a.bb[1] / 64); j <= Math.floor(a.bb[3] / 64); j++) for (let i = Math.floor(a.bb[0] / 64); i <= Math.floor(a.bb[2] / 64); i++) { const k = i + ',' + j; let c = cells.get(k); if (!c) cells.set(k, (c = [i, j, []])); c[2].push(q); } });
-      for (const [i, j, c] of cells.values()) for (const q of c) { K.push(i, j); L.push(q); } E.plazasSet(p(F(...box)), p(Float64Array.from(ring)), p(I(...st)), p(Int32Array.from(A, (a) => (a.surf === 2 ? 1 : 0))), p(Int32Array.from(K)), p(Int32Array.from(L)), L.length); }
     const LY = w.layout; if (LY) { LY.kernOf = this; if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
   }
   // the pad as it stands now (its stand is made for what flies)
@@ -42,7 +40,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
-  end() { const E = this.E; for (const f of [...this.ends]) f(); this.gone(); finish(E); }
+  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); if (w) hereGone(w); }
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
@@ -61,9 +59,9 @@ function start(at, beside = null) {
     if (what === 0) { const g = ASK.env.groundAt(x, z, y === Infinity ? undefined : y), o = answer(); o[0] = g.h; o[1] = g.n.x; o[2] = g.n.y; o[3] = g.n.z; o[4] = Math.max(0, SURF.indexOf(g.type)); }
     else if (what === 1) { const h = ASK.env.maxGround(x, z); answer()[0] = h; } else { const w = ASK.env.windAt(_p.set(x, y, z)), o = answer(); o[0] = w.x; o[1] = w.y; o[2] = w.z; }
   };
-  const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
+  const H = at.here?.E; /* (the place's module, called from the World's with nothing between) */ const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
+    const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: H ? H.hereOut : (h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: H ? H.hereRaw : (h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: H ? H.hereLand : (h, x, z) => at.w?.real?.height(x, z) ?? 0,
       edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
       ask, play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
@@ -72,6 +70,6 @@ function start(at, beside = null) {
   } finally { KMOD.on = on; }
 }
 // (a World's lies in the memory of the session's: the trees and a city's buildings are in that one, and read from this: kern/hits.h)
-function make(w) { w.kern?.gone(); const at = { k: null, w }, k = (at.k = w.kern = new WorldK(w, start(at, noWorld().E))); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
+function make(w) { w.kern?.gone(); const at = { k: null, w, here: hereOf(w) }, E = start(at, noWorld().E); if (at.here) E.hereIs(at.here.p); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; } return k; }
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
 export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) });

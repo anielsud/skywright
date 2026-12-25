@@ -8,10 +8,9 @@ import { glowTexture, M } from './materials.js';
 import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
-import { makeWaterfalls } from './waterfalls.js';
-import { makeStreams } from './streams.js';
+import { makeWaterways } from './waterways.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
@@ -46,7 +45,6 @@ import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
-import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { netHeader, netKey } from './netBake.js';
@@ -197,16 +195,13 @@ export class World {
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
-    this.cliffLift = this.layout?.clv ? cliffSampler(this.layout.cl) : null; // (#597: the layout's cliff detail's lift, layout/cliff.js: the falls and streams sit on the walls drawn)
-    this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
-    this.streams = makeStreams(this); // (its rivers and streams as water ribbons: placeLook.js streams, osm.json streams)
+    Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
-    if (this.plazaAt) { const F = this.flora, bare = F.bare, P = this.plazaAt; F.setForestMask(F.mask, (x, z) => !!P(x, z) || (bare ? bare(x, z) : false)); } // (nothing grows on a plaza)
     if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
       this.stunts = new StuntParks(this, this.stuntPlan);
-      const F = this.flora, bare = F.bare, S = this.stunts; F.setForestMask(F.mask, (x, z) => S.bare(x, z) || (bare ? bare(x, z) : false));
+      this.flora.keepOff(this.stunts.sites.flatMap((x) => x.bare()));
     }
     // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
     const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
@@ -394,7 +389,6 @@ export class World {
     this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
     this.roadSurf = roadSurface(this, this.net); this.net.grids = null; // from here on sampleGrid/groundAt stand on the roads and bridges
     this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
-    this.plazaAt = this.net.areas?.length ? plazaIndex(this.net.areas) : null; // the plazas (pedestrian areas, squares): paved ground (groundAt)
     // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (kern/hits.h tunnels): x, z, ux, uz, hl, hw, foot, top
     this.tubeWalls = [];
     const TA = this.net.cols?.any; for (const rd of this.net.roads) if ((!TA || TA[rd._k] & 4) && rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;

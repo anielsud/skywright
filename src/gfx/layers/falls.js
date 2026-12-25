@@ -1,4 +1,4 @@
-// The rivers and streams (src/streams.js), the waterfalls and their mist (src/waterfalls.js), drawn by C++ (kern/waters.h Ribbons, Falls), which works out the light they are in
+// The rivers and streams and the waterfalls and their mist (src/waterways.js), drawn by C++ (kern/waters.h Ribbons, Falls), which works out the light they are in
 // each frame. Their arrays go over once. The streams are opaque; the falls, among what is see-through, 4 and 6: before the clouds and after.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Aloft, lay } from '../../skyK.js';

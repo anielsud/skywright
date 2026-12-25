@@ -2,7 +2,8 @@
 // (tools/test/ref/village.js): building by building (matched by footprint: the chunks file a few differently, by the mapped middle and
 // not the one after a setback), on the ground without the baked layout; then the pieces the layer uploads against the old layer's, from the
 // same vertices; what's solid; and a layout chunk coming in under some.
-import { inParts } from '../../src/setback.js';
+import { inParts, roadIndex } from '../../src/setback.js';
+import { streetsIn } from '../../src/villageK.js';
 import { WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 export const nodeSuite = { files: ['kern/village.h', 'kern/citySetback.h', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/solids.h', 'kern/game.cpp', 'kern/homes.h', 'src/villageK.js', 'src/homesK.js', 'src/solidsK.js', 'src/realBuildings.js', 'src/cityKern.js', 'tools/test/ref/village.js', 'tools/test/villagek.js'], headless: true };
@@ -17,6 +18,9 @@ export async function runCase(c) {
   const ea = new Map(), eb = new Map(); for (const a of A.grid.values()) for (const e of a) ea.set(e.src, e); for (const a of V.values()) for (const e of a) eb.set(e.src, e);
   const lost = [...ea.keys()].filter((k) => !eb.has(k)), extra = [...eb.keys()].filter((k) => !ea.has(k)); add('the same buildings stand', ea.size > 700 && !lost.length && !extra.length, `${ea.size}, now ${eb.size}; gone ${lost.slice(0, 5)}, new ${extra.slice(0, 5)}; ${Math.round(t1 - t0)} ms, now ${Math.round(t2 - t1)} (its copy for the test in it)`);
   const st = { ...A.stats, roof: String(A.stats.roof), cut: A.setbacks.cut, dropped: A.setbacks.dropped, through: A.setbacks.through, flat: A.setbacks.flat }, sv = { ...V.stats, roof: String(V.stats.roof) }, sd = Object.keys(st).filter((k) => st[k] !== sv[k]); add('as many of everything', !sd.length, sd.map((k) => `${k} ${st[k]}, now ${sv[k]}`).join('; ') || JSON.stringify(sv));
+  // ---- the streets they stand back from, piece by piece
+  { const E = V.E, n = streetsIn(E, W.net), S = new Float64Array(E.memory.buffer, E.vlStreetAt() >>> 0, n * 10).slice(), I = roadIndex(W).segs, wrong = I.findIndex((s, i) => s.some((v, k) => !(v === S[i * 10 + k]))), up = W.net.roads.filter((r) => r.bridge?.some(Boolean) || r.tube?.some(Boolean)).length;
+    add('the streets', n === I.length && n > 100 && wrong < 0, wrong < 0 ? `${I.length}, now ${n}; ${up} roads with a deck or a tube, ${I.filter((s) => s[5]).length} dead ends` : `${I.length}, now ${n}: ${wrong}: ${I[wrong]}, now ${S.subarray(wrong * 10, wrong * 10 + 10)}`); }
   // ---- each building's vertices, triangles and numbers
   const bad = { size: [], solid: [], built: [], index: [] }; for (const [k] of NAMES) bad[k] = []; let nv = 0, worst = 0; const near = (a, b, e = 2e-3) => a === b || Math.abs(a - b) <= e, tri = new Map();
   const tris = (g) => { let T = tri.get(g); if (!T) { const I = g.index.array; T = { I, at: [] }; for (let t = 0; t < I.length; t += 3) (T.at[Math.min(I[t], I[t + 1], I[t + 2])] ||= []).push(t); tri.set(g, T); } return T; }, of = (g, s, n) => { const T = tris(g), o = []; for (let v = s; v < s + n; v++) for (const t of T.at[v] || []) o.push(T.I[t] - s, T.I[t + 1] - s, T.I[t + 2] - s); return o; };

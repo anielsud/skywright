@@ -347,14 +347,14 @@ export class CityScenery extends CityBuilder {
       groups.get(k).push(t);
     }
     this.tallGroups = [];
-    const R = {}, jobs = [];
+    const jobs = [];
     for (const [k, ts] of groups) {
       // all the group's tall records, tallest first (read for every group now: each tile's low buildings start after them, lowOff)
       const recs = [];
       for (const t of ts) {
         const [cx, cz] = this.tileCentre(t.i, t.j);
         let o = t.off; this.city.need(o, o + 1); /* (a tile's tall records: a piece of their own, tools/bake/pieces.mjs) */
-        for (let r = 0; r < t.nTall; r++) { readRec(U, S, o, this.q, cx, cz, R); recs.push({ o, cx, cz, top: R.top + R.mh * 0, t, ord: t.ord0 + r }); o = R.next; } // (ord: its place in city.bin's order, the baked setbacks')
+        for (let r = 0; r < t.nTall; r++) { const w0 = U[o]; let p = o + 10 + (w0 & 4095) * 2; for (let h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2; /* (readRec's layout, its corners passed over) */ recs.push({ o, cx, cz, top: S[o + 2] / 4, t, ord: t.ord0 + r }); o = p; } // (ord: its place in city.bin's order, the baked setbacks')
         t.lowOff = o;
       }
       recs.sort((a, b) => b.top - a.top);

@@ -10,7 +10,7 @@ import { toLocal } from './realworld.js';
 import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
 import { mulberry32 } from './noise.js';
-import { roadIndex, WORK, workSince } from './setback.js';
+import { WORK, workSince } from './setback.js';
 import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
 import { FACADE_CUT } from './cityBuild.js';
@@ -56,7 +56,7 @@ export class RealScenery {
     this.group = new Place('towns'); world.group.add(this.group);
     
     this.view = VIEW[W.qName] ?? 8000; this.chunkM = CHUNK[W.qBase] ?? 2000;
-    world.flora?.setForestMask?.((x, z) => D.forest(x, z), W.loc.flora?.bare ? (x, z) => D.bare(x, z) : null); // mapped forests (OSM) instead of noise
+    world.flora?.setForestMask?.((x, z) => D.forest(x, z), !!W.loc.flora?.bare); // mapped forests (OSM) instead of noise
     const t0 = performance.now();
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
@@ -89,11 +89,11 @@ export class RealScenery {
   //    gable cut to the footprint, nothing hanging over an empty corner
   //  - set back from the roads (setback.js), or left out where one runs through; a box roof's house trimmed as its rectangle
   buildBuildings(list) {
-    const W = this.w, w0 = { ...WORK }, t0 = performance.now(), roads = roadIndex(W), style = { tropical: 1, rustic: 2 }[W.loc.osmStyle] || 0;
-    const V = (this.grid = new Villages(W, list, W.real.osm.piers || [], roads, { chunkM: this.chunkM, minA: { low: 60, medium: 25 }[W.qName] ?? 0, seed: W.loc.seed * 5 + 3, style, det: W.qBase === 'high', whole: !FACADE_CUT.on,
+    const W = this.w, w0 = { ...WORK }, t0 = performance.now(), style = { tropical: 1, rustic: 2 }[W.loc.osmStyle] || 0;
+    const V = (this.grid = new Villages(W, list, W.real.osm.piers || [], { chunkM: this.chunkM, minA: { low: 60, medium: 25 }[W.qName] ?? 0, seed: W.loc.seed * 5 + 3, style, det: W.qBase === 'high', whole: !FACADE_CUT.on,
       lodges: (W.loc.lodges || []).map(([lat, lon, r]) => [...toLocal(W.real.meta, lat, lon), r]) })), s0 = V.work, st = W.startAt; this.chunkList = V.built; this.footStats = V.footStats; this.refiner = V.refiner;
     // now: what stands near where the flight starts (World.startAt); the rest as the camera comes near it (update). Without a start (tests, bakes): all
-    if (st) V.step(st[0], st[1], NOW_R); else V.all(); const s1 = V.work, js = workSince(w0); this.loadWork = { index: js.index + s1.index - s0.index, tests: js.tests + s1.tests - s0.tests, cells: js.cells + s1.cells - s0.cells, verts: js.verts + s1.verts - s0.verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
+    if (st) V.step(st[0], st[1], NOW_R); else V.all(); const s1 = V.work, js = workSince(w0); this.loadWork = { index: js.index + V.streetWork + s1.index - s0.index, tests: js.tests + s1.tests - s0.tests, cells: js.cells + s1.cells - s0.cells, verts: js.verts + s1.verts - s0.verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
     this.roadsMs = performance.now() - t0; this.mat = buildingMaterial({ cellPx: wallPx(W.qName), interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
     (W.windowMats ||= []).push(this.mat);
   }

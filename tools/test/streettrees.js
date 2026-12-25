@@ -8,6 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { decodeStreetTrees, cellTrees } from '../../src/streetTrees.js';
 import { CELL, STRIDE, WoodsK } from '../../src/woodsK.js';
+import { mappedOf } from '../../src/mapped.js';
 import { GroundK } from '../../src/groundK.js';
 import { Ground } from '../../src/ground.js';
 
@@ -28,7 +29,7 @@ export async function runCase() {
   out.push({ name: 'nyc: a cell\'s trees as fixed trees (x, z, scale, variant)', ok: a.length === n * 4 && !bad && cellTrees(S, 'none', vars) === null, why: `${key}: ${n} trees, ${bad} bad` });
   // a fixed-only cell: its street trees, nothing else (which of them stand on a road's surface: tools/test/woodsk.js)
   const N = 4, half = 400 * CELL, G = new Ground({ half, N, step: half * 2 / N, H: new Float32Array((N + 1) ** 2).fill(5) }), at = { ci: S.ci[best], cj: S.cj[best] }, half1 = Math.ceil(n / 3);
-  const K = new WoodsK({ biome: 0, base: 40, cand: 450, seed: 1, wl: -100, snow: 1e9, off: 0, mul: 1, up: 0, keep: [], towns: [], kinds: [[0, 0, 0, 1]], roads: { C: 40, i0: 0, j0: 0, nI: 0, nJ: 0, start: new Int32Array(1), d: new Float64Array(0) } }), g = GroundK.of(G);
+  const K = new WoodsK({ biome: 0, base: 40, cand: 450, seed: 1, wl: -100, snow: 1e9, off: 0, mul: 1, up: 0, keep: [], none: [], parks: 0, mapped: mappedOf({}), towns: [], kinds: [[0, 0, 0, 1]], roads: { C: 40, i0: 0, j0: 0, nI: 0, nJ: 0, start: new Int32Array(1), d: new Float64Array(0) } }), g = GroundK.of(G);
   const r = K.cell(g, { ...at, d: 2000, only: true }, false, a, half1, null), r2 = K.cell(g, { ...at, d: 200, only: true }, true, a, half1, null);
   out.push({ name: 'nyc: a fixed-only cell has its street trees, nothing else: a third far away, all of them near', ok: r.n === half1 && r2.n === n && r2.nRest === n - half1 && r2.data[STRIDE] === Math.fround(a[4]) && Math.abs(r2.data[1] - 4.8) < 1e-6, why: `${r.n} and ${r2.n} of ${n}` });
   return out;

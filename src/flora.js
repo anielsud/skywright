@@ -26,7 +26,7 @@ import { Place } from './place.js';
 import { STEP, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { mulberry32 } from './noise.js';
-import { CELL, OPEN_C, WoodsK, woodsOf, sift, siftTufts } from './woodsK.js';
+import { CELL, OPEN_C, WoodsK, woodsOf } from './woodsK.js';
 import { GroveK, LawnK } from './groveK.js';
 import { WorldK } from './worldK.js';
 import { AT, REG, biome } from './floraBiome.js';
@@ -129,7 +129,7 @@ export class Flora {
     this.atlas = foliageAtlas(this.T.atlas); this.rockTex = W.detailU.rD.value;
     this.mask = null; this.extra = new Extra(); this.exFar = this.extra.far; this.extraN = 0;
     // species variants
-    this.keep = KEEP_PARTS; this.woods = null; // (kern/woods.h: the airport's rectangles; what makes the cells here: grown)
+    this.keep = KEEP_PARTS; this.none = []; this.parks = false; this.woods = null; // (kern/woods.h: the airport's rectangles; what makes the cells here: grown)
     // real places borrow a biome (realworld.js); a city has its own (its street trees' species)
     this.q = Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(W.qName)); this.bid = loc.city ? 'city' : loc.flora ? loc.flora.biome : loc.id;
     this.groups = biome({ ...loc, id: this.bid, snowline: loc.flora ? loc.flora.snowline : loc.snowline, q: this.q }); this.vars = [];
@@ -183,7 +183,9 @@ export class Flora {
   }
   // (sharp: a city's mask is traced tree by tree from the photo, parktrees.py: each tree reads it where it stands, not
   // from the cell's 23 m grid, so a line of trees along a path stays on the path's edge and a lawn stays open)
-  setForestMask(fn, bare = null) { this.mask = fn || null; this.bare = bare; this.sharp = !!(fn && this.w.loc.city); this.woods = null; this.reset(); } // bare(x, z): nothing grows there (a city's pavements)
+  setForestMask(fn, parks = false) { this.mask = fn || null; this.parks = parks; this.sharp = !!(fn && this.w.loc.city); this.woods = null; this.reset(); }
+  // nothing grows on these: rectangles [x, z, cos, sin, from, to (along), from, to (across)] (kern/woods.h noneAt)
+  keepOff(rects) { this.none.push(...rects); this.woods = null; this.reset(); }
   // extra trees from outside (e.g. OpenStreamMap): [{ x, z, kind?, scale? }]
   addTrees(list) {
     for (const t of list) {
@@ -202,11 +204,10 @@ export class Flora {
   // what makes cells here (woodsK.js, over the page's ground), told of the place again once its trees' mask or grass is
   grown() { return (this.woods ||= new WoodsK(woodsOf(this))); }
   // nothing grows at (x, z), as only the page can say: a plaza, a stunt site, a marina's foot (bare), or a mapped river within m; null: no such place here
-  barred(m) { const real = this.w.real, rivers = !!real?.riverHash?.size, bare = this.bare; return bare || rivers ? (x, z) => !!(bare && bare(x, z)) || (rivers && real.waterAt(x, z, m) != null) : null; }
   // c: what the grove asked for (groveK.js cellAt), made here
   genCell(c) { this.take(c.k, 0, this.grown().cell(WorldK.of(this.w), c, c.dense, this.extra.get(c.key), this.exFar.get(c.key), this.tileOf(c)), c.dense, c.only); }
   // a cell's trees as they were made, less those that can't stand there
-  take(k, job, o, dense, only) { return this.grove.put(k, job, sift(o, this.barred(16), this.T, dense), dense, only); }
+  take(k, job, o, dense, only) { return this.grove.put(k, job, o, dense, only); }
   // ---- cells in the stream pool (floraWork.js: the page's own code, kern/woods.h). At a real place, cross-
   // origin isolated, in play (under the test stepper every cell on the page, as before); a cell well inside the core
   // (the worker's ground: past it, NaN). FW_BATCH cells a job, FW_JOBS jobs at once. ?floraworker=0: all on the page.
@@ -339,16 +340,13 @@ class GroundCover {
     L.postMessage({ type: 'tufts', id, cells: list.map(({ k, ci, cj }) => { this.lawn.sent(k, id); return { k, ci, cj, ...this.genIn(ci, cj) }; }) });
   }
   fwBack(d) { for (const o of d.outs) if (o.page) this.lawn.back(o.k, d.id, true); else this.take(o.k, d.id, o); } // (past the core: on the page)
-  // a cell's tufts as they were made, less those that can't grow there
-  take(k, job, o) { this.lawn.put(k, job, siftTufts(o, this.barred(o.ci, o.cj))); }
-  // where nothing grows, as only the page can say (Flora.barred), and near the airport on what's paved
-  barred(ci, cj) { const W = this.f.w, no = this.f.barred(10), apt = Math.abs(ci * 16 - 140) < 800 && Math.abs(cj * 16) < 1500; return apt ? (x, z) => !!(no && no(x, z)) || W.groundAt(x, z).type === 'runway' : no; }
-  gen(k, ci, cj) { const o = this.genIn(ci, cj); this.take(k, 0, Object.assign(this.f.grown().tufts(WorldK.of(this.f.w), ci, cj, o.cc, o.F), { ci, cj })); }
-  // what only the page has: the ground's colour at the corners (World.baseColor: the imagery, the streamed tiles', the airport's infield), the forest at the middle
+  take(k, job, o) { this.lawn.put(k, job, o); }
+  gen(k, ci, cj) { this.take(k, 0, this.f.grown().tufts(WorldK.of(this.f.w), ci, cj, this.genIn(ci, cj).cc)); }
+  // what only the page has: the ground's colour at the corners (World.baseColor: the imagery, the streamed tiles', the airport's infield)
   genIn(ci, cj) {
     const W = this.f.w, CS = 16, x0 = ci * CS, z0 = cj * CS, cc = [], c = new THREE.Color();
     for (let k = 0; k < 4; k++) { const x = x0 + (k & 1) * CS, z = z0 + (k >> 1) * CS, h = W.sampleGrid(x, z), s = 1 - 6 / Math.hypot(W.sampleGrid(x + 6, z) - h, 6, W.sampleGrid(x, z + 6) - h); W.baseColor(x, z, h, s, c); cc.push(c.r, c.g, c.b); }
-    return { cc, F: this.f.forestAt(x0 + CS / 2, z0 + CS / 2) };
+    return { cc };
   }
   update(cam) {
     this.missed = false; if (!this.P || !this.drawn) return;

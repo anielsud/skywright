@@ -959,7 +959,7 @@ def bake_rails(L, cache, out, api=False):
     print(f'  osm.json rails: {len(rails)} ({sum(r[4] for r in rails)} in tunnels)', flush=True)
 
 def bake_streams(L, cache, out):
-    """osm.json 'streams' (#566): the place's rivers and its valley's streams as water ribbons (src/streams.js), from OSM
+    """osm.json 'streams' (#566): the place's rivers and its valley's streams as water ribbons (src/waterways.js), from OSM
     waterways (cached): every river in the hi square, and the streams (over 400 m, not in a culvert) inside L['streams']'
     box (x0, z0, x1, z1), the rivers' stretches inside L['rivers'] box. Each: [half width m, x, z, x, z, ...] along the flow, every ~10 m (rivers 8 m). Width: the
     way's width tag, else 7 m half width for a river (the Weisse Luetschine's ~12-15 m bed), 1.5 m for a stream.
