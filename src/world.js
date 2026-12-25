@@ -11,7 +11,8 @@ import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
 import { makeStreams } from './streams.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
 import { Builder, buildingMaterial, C, wallPx } from './buildings.js';
@@ -35,7 +36,7 @@ import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS, LEVEL_BOX } from './airportGround.js';
+import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
 import { STANDS, farToo } from './airportPlan.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
@@ -329,7 +330,7 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
+    this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }

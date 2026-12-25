@@ -45,6 +45,7 @@ namespace thinning {
 #pragma pop_macro("EX")
 #include "build/coats.h"
 #include "things.h"
+#include "roadTiles.h"
 #include "waters.h"
 #include "tracks.h"
 #include "flash.h"
@@ -255,6 +256,13 @@ EX(laRewrite) void laRewrite(Land* l, int i, int buf, const void* d, u32 bytes) 
 EX(laCore) void laCore(Land* l, int skin, const float* H, int N, double half, double step, int K) { l->core(skin, H, N, half, step, K); }
 EX(laTile) int laTile(Land* l, int skin, int s, const float* H, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, s, H, alb, nor, w, own, at); }
 EX(laRibbon) int laRibbon(Land* l, int skin, int n, const u32* a, const void* ix, int nix, int wide, const float* b, int split, int far, const float* at) { const float* A[5]; for (int k = 0; k < 5; k++) A[k] = (const float*)(uptr)a[k]; return l->ribbon(skin, n, A, ix, nix, wide, b, split, far, at); }
+// a road tile's ribbons out of its block (roadTiles.h), in the order the tile was put together. skins: roads.h's slots' (tarmac, shoulder, pavement, -, deck, path, skirt; -1: not drawn)
+EX(laRoad) int laRoad(Land* l, const u8* B, const i32* skins) {
+  int at[7], n = 0; for (int q = 0; q < 7; q++) { if (skins[q] < 0 || !countIn(B, 8 + q * 8)) continue; int k = n++; const int o = inBlock<i32>(B, 15 + q * 8)[0]; for (; k && inBlock<i32>(B, 15 + at[k - 1] * 8)[0] > o; k--) at[k] = at[k - 1]; at[k] = q; }
+  for (int k = 0; k < n; k++) { const int s = 8 + at[k] * 8, nv = countIn(B, s) / 3; const float* A[5]; for (int e = 0; e < 5; e++) A[e] = inBlock<float>(B, s + e); const double* d = inBlock<double>(B, s + 6); float b[6]; for (int e = 0; e < 6; e++) b[e] = (float)d[e];
+    l->ribbon(skins[at[k]], nv, A, inBlock<u8>(B, s + 5), countIn(B, s + 5), nv > 65535, b, inBlock<i32>(B, s + 7)[1], true, 0, d); }
+  return n;
+}
 EX(laFine) void laFine(Land* l, int k, int cliff, const i32* words) { fine(*l, k, cliff, words); }
 EX(laBlock) void laBlock(Land* l, int name, const i32* of, int n, const i32* words) { block(*l, name, of, n, words); }
 EX(laSkirts) void laSkirts(Land* l, int n, const float* pos, const float* nrm, u32* ix, const i32* count) { skirts(*l, n, pos, nrm, ix, count); }
@@ -408,6 +416,20 @@ EX(thingsMesh) int thingsMesh(Things* t, int skin, const i32* n, const float* po
 // a structure's mesh (Things::built). n: vertices, corners, bytes a corner, what more it has, triangles or lines
 EX(thingsBuilt) int thingsBuilt(Things* t, int skin, const i32* n, const float* pos, const float* nor, const void* more, const void* ix, const float* at, const Ways* w) { return t->built(skin, {n[0], pos, nor, 0, 0, ix, n[1], n[2], {}}, more, n[3], n[4], at, *w); }
 // a shape many things share: positions and normals; then the places it stands at
+// a road tile's structures out of its block (roadTiles.h): bridges, tubes, their strips of light, a skin each. w: how far off they're seen, how far off a bridge's far form is, the tubes' order, the squares' side. Their items' numbers in o
+EX(thingsRoad) int thingsRoad(Things* t, const u8* B, const i32* skins, const double* w, i32* o) {
+  int n = 0; for (int q = 0; q < 3; q++) {
+    const int s = 64 + q * 8, nv = countIn(B, s) / 3, wide = nv > 65535 ? 4 : 2, np = countIn(B, s + 2) / 11, nf = np ? countIn(B, s + 3) : 0; if (!nv) continue; const double* A = inBlock<double>(B, s + 2); const u32* F = inBlock<u32>(B, s + 3);
+    Stretch* P = anew<Stretch>(np + 1); for (int k = 0; k < np; k++, A += 11) { P[k].from = (u32)A[0]; P[k].count = (u32)A[1]; for (int e = 0; e < 6; e++) P[k].box[e] = (float)A[4 + e]; } const void* f = F; if (nf && wide == 2) { u16* c = anew<u16>(nf + 1); for (int k = 0; k < nf; k++) c[k] = (u16)F[k]; f = c; }
+    const Ways W = {q ? w[2] : -1, -1, 1, 0, w[0], np ? 0 : w[3], (double)np, (double)(uptr)P, (double)nf, (double)(uptr)f, (double)(uptr)inBlock<i32>(B, s + 4), w[1]}; o[n++] = t->built(skins[q], {nv, inBlock<float>(B, s), inBlock<float>(B, s + 1), 0, 0, inBlock<u8>(B, s + 5), countIn(B, s + 5), wide, {}}, 0, 0, 4, UNIT, W);
+  }
+  return n;
+}
+// its lamps: n posts of a shape (P: roadTiles.h) in blocks, and their heads. w: a block's side, how far off a block of posts is seen, a tile of them, the heads
+EX(thingsRoadLamps) void thingsRoadLamps(Things* t, const i32* skins, u32 shape, int n, const float* P, const float* H, const double* w, i32* o) {
+  o[0] = t->posts(skins[0], shape, n, P, w[0], w + 1); double b[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int i = 0; i < n * 3; i++) { const int e = i % 3; if (H[i] < b[e]) b[e] = H[i]; if (H[i] > b[e + 3]) b[e + 3] = H[i]; }
+  float r[7]; for (int e = 0; e < 6; e++) r[e] = (float)(b[e] + (e < 3 ? -3 : 3)); r[6] = (float)w[3]; o[1] = t->points(skins[1], n, H, 0, 0, 0, UNIT, r);
+}
 EX(thingsShape) u32 thingsShape(Things* t, const i32* n, const float* pos, const float* nor, const void* ix, const float* box) { static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{pos, (u32)n[0] * 12}, {nor, (u32)n[0] * 12}}; return t->mesh(n[0], A, 2, B, 2, ix, n[1], *(const Box*)box, n[2]); }
 EX(thingsPosts) int thingsPosts(Things* t, int skin, u32 shape, int n, const float* P, double block, const double* far) { return t->posts(skin, shape, n, P, block, far); }
 EX(thingsSpan) int thingsSpan(Things* t, int skin, int n, const u32* B, const float* own, const float* at, const float* round, const Span* s) { const void* L[5]; for (int k = 0; k < 5; k++) L[k] = (const void*)(uptr)B[k]; return t->span(skin, n, L, own, at, round, *s); }

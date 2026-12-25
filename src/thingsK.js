@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { put, attr } from './worksK.js';
 import { linear } from './vehicleK.js';
+import { across } from './kernMod.js';
 import { Paints } from './paints.js';
 import { floatsOf } from './threeFast.js';
 import { shown } from './place.js';
@@ -151,6 +152,11 @@ export class ThingsK {
   // a shape many stand of, and where they stand (P: x, y, z, turn), drawn within near m by the block, none past far
   shape(g, pad = 1e-3) { const E = this.E, A = g.attributes, b = box6(g); for (let k = 3; k < 6; k++) b[k] += pad - 1e-3; return E.thingsShape(this.p, this.size(g), put(E, floatsOf(A.position, 3)), put(E, floatsOf(A.normal, 3)), g.index ? put(E, g.index) : 0, f32(E, b)) >>> 0; }
   posts(m, shape, P, block, near, far, see) { const E = this.E; return this.saw(E.thingsPosts(this.p, this.skin(POST, m), shape, P.length / 4, f32(E, P), block, put(E, Float64Array.of(near, far))), see); }
+  // a road tile's structures (q: roadsK.js fresh, in the memory of `from`): bridges, tubes and their light, a [kind, material] each; far: how far off they're seen; beyond: a bridge's far form from there on; under: the tubes'
+  // order; square: the pieces'. Then its lamps: posts of a shape in blocks of `block` m, seen from `near`, the tile's from `far`; m: their heads', see: whether those show, to `glow`. Their items' numbers
+  road(from, q, L, { far, beyond, under, square }) { const E = this.E, s = L.map(([k, m]) => this.skin(k, m)), o = E.aalloc(16) >>> 0, n = E.thingsRoad(this.p, across(E, from, q.at, q.bytes), i32(E, ...s), put(E, Float64Array.of(far, beyond, under, square)), o); return this.items(o, n); }
+  roadLamps(from, q, post, shape, m, see, { block, near, far, glow }) { const E = this.E, s = [this.skin(POST, post), this.skin(LAMP, m)], o = E.aalloc(16) >>> 0; E.thingsRoadLamps(this.p, i32(E, ...s), shape, q.n, across(E, from, q.poles, q.n * 16), across(E, from, q.heads, q.n * 12), put(E, Float64Array.of(block, near, far, glow)), o); const I = this.items(o, 2); this.saw(I[1], see); this.glows.push(I[1]); return I; }
+  items(o, n) { const I = Array.from(new Int32Array(this.E.memory.buffer, o, n)); for (const i of I) this.saw(i); return I; }
   hollows(g, m) { const s = this.skin(HOLLOW, m); return this.saw(this.E.thingsHollow(this.p, s, this.shape(g))); }
   // runs of one mesh, each a shape drawn many times: [[a material, from, count], ...]
   runs(g, L, o) { const E = this.E, S = L.map(([m]) => this.skin(STD, m, o)), [n, pos, nor, uv, col, ix, box] = this.lists(g); E.thingsRuns(this.p, i32(E, ...S), L.length, i32(E, ...L.flatMap((q) => q.slice(1))), n, pos, nor, uv, col, ix, box); return L.map(() => this.saw(this.sees.length)); }

@@ -1,4 +1,4 @@
-// The road worker (roads.js buildRoadMeshes: rw): roadWork.js's handler on a thread of its own.
+// The road worker: roadWork.js's handler on a thread of its own.
 import { roadWorker } from './roadWork.js';
 
 const handle = roadWorker();

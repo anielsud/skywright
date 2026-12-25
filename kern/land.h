@@ -208,9 +208,9 @@ struct Land : Kit {
     for (int i = 0; i < p.n; i++) { Bit& q = p.p[i]; if (!q.used) continue; const Coat c = coats.p[q.coat]; if (!c.own) continue; hfree(c.l); coats.p[q.coat].used = 0; q.coat = make(q.skin, c.out, c.step, true, c.tile, c.maps, c.rec); q.id = draw(g.p[q.set].mesh[0], coats.p[q.coat].mi); }
   }
   // ---- a road's ribbon: position, normal (0: up), uv, which way it is (3), how it joins (4), any but the first missing. split: where a pavement's
-  // kerbs start in its indices (0: none); a skirt (K_CORE) has positions only; far: 0 seen from however far; at: where it stands
-  int ribbon(int skin, int n, const float* const* a, const void* ix, int nix, bool wide, const float* b, int split, bool far, const float* at) {
-    const int st = set(SET_OTHER, 0), kind = skins.p[skin].kind; static const u8 SIZE[5] = {3, 3, 2, 3, 4}, TO[5] = {POSITION, CUSTOM0, UV0, CUSTOM0 + 1, CUSTOM0 + 2}; Attr A[5]; Buf B[5]; const int nb = kind == K_CORE ? 1 : 5;
+  // kerbs start in its indices (0: none); a skirt (K_CORE) has positions only; far: 0 seen from however far; at: where it stands; laid: its box, for one not drawn while the streets drawn cover all of it (they cut it away; as a tile, frame())
+  int ribbon(int skin, int n, const float* const* a, const void* ix, int nix, bool wide, const float* b, int split, bool far, const float* at, const double* laid = 0) {
+    const int st = set(SET_OTHER, 0), kind = skins.p[skin].kind; if (laid && s) { Set& q = g.p[st]; q.b[0] = laid[0]; q.b[1] = laid[2]; q.b[2] = laid[3]; q.b[3] = laid[5]; q.hide = 2; } static const u8 SIZE[5] = {3, 3, 2, 3, 4}, TO[5] = {POSITION, CUSTOM0, UV0, CUSTOM0 + 1, CUSTOM0 + 2}; Attr A[5]; Buf B[5]; const int nb = kind == K_CORE ? 1 : 5;
     for (int k = 0; k < nb; k++) { const float* d = a[k]; if (!d) { float* z = azero<float>(n * SIZE[k]); if (k == 1) for (int i = 0; i < n; i++) z[i * 3 + 1] = 1; d = z; } A[k] = {TO[k], (u8)k, (u8)(F32 | (SIZE[k] - 1)), 0, 0, SIZE[k] * 4u}; B[k] = {d, (u32)(n * SIZE[k]) * 4}; }
     const u32 m = g.p[st].mesh[0] = mesh(n, A, nb, B, nb, ix, nix, padded(b), wide ? 4 : 2); How w; w.order = order + 1; if (at) w.at = at;
     auto put = [&](u32 from, u32 count, double d) { w.from = from; w.count = count; const int i = add(st, skin, m, b, w); within(p.p[i].id, b, far ? (float)(d + reach[3]) : 0); };

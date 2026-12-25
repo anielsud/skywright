@@ -64,6 +64,7 @@ function start(at) {
   const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
     const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: (x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: (x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: (x, z) => at.w?.real?.height(x, z) ?? 0,
+      edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
       ask, play: (what, d) => ASK.play.asked(what, d) ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0, wreck: (what, a, x, y, z) => ASK.wreck.asked(what, a, x, y, z) ?? -1, pass: (i, x, y, z) => (ASK.env.wallPass?.(ASK.walls[i].e, _p.set(x, y, z)) ? 1 : 0) });
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);

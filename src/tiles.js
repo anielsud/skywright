@@ -47,7 +47,7 @@ export class TerrainTiles {
   built(t) {
     const T = this.size, m = t.maps, h = T / (t.segs * 2) / 2; t.maps = null; t.x0 = t.i * T; t.z0 = t.j * T; t.st = T / t.segs;
     t.draw = m && { ...m, orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.fresh = true; this.tileNote(t, true);
-    if (t.draw) { t.draw.alb = m.alb.slice(); t.draw.nor = m.nor.slice(); } /* (nothing draws yet: a copy of its own till something does) */ this.w.layout?.touch();
+    if (t.draw) { t.draw.alb = m.alb.slice(); t.draw.nor = m.nor.slice(); } /* (nothing draws yet: a copy of its own till something does) */
   }
   // Ground under (x0,z0)-(x1,z1) was built from data that has since got better (a real place's streamed tiles arrived,
   // geostream.js): the tiles there are made again, nearest first, each swapped in when ready like any other (no hitch), and

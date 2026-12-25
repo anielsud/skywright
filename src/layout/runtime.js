@@ -100,7 +100,7 @@ export class Layout {
     // kern/stream.h); byNum: a chunk by its number there. The shaders' copy of what is covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
     this.U = { layBits: { value: new Uint32Array(WIN_U) }, layWin: { value: new THREE.Vector4(0, 0, S, 0) } }; /* (layWin: the window's corner (m), a chunk's size, WIN; 0 wide until the first chunk's drawn) */
-    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.wet = new Map(); this.waterVer = 0; this.coverVer = -1; this.coverRects = []; this.coverList = null; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
+    this.out = [0, 0, 1, 0]; this.skirts = new Map(); this.blocks = new Map(); this.blocksDirty = new Set(); this.wet = new Map(); this.waterVer = 0; this.warm = []; this.subs = []; this.o2 = [0, 0, 0, 0];
     this.wallsOn = !(typeof location !== 'undefined' && /[?&]laywalls=0\b/.test(location.search || '')); /* (false: no retaining walls drawn or felt (?laywalls=0, to compare shots)) */
     this.place = !(typeof location !== 'undefined' && /[?&]layplace=0\b/.test(location.search || '')); // (false: what stands on the roads placed as before this (?layplace=0, to compare shots))
   }
@@ -165,7 +165,6 @@ export class Layout {
   lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeK(this.w, grid, latticeOf(L, grid), latticeHeights) }; }
   // a chunk held here, its number noted (how: 1, its file on the way; 2, in)
   hold1(c, how) { if (this.gone) return; c.n = this.sk.num(c.ix, c.iz); this.byNum[c.n] = c; this.sk.E.stHeld(this.sk.p, c.n, how - 1); }
-  get maskVer() { return this.sk.version; } /* (the covered ground's changes) */
   get queue() { return { size: this.sk.waiting }; } /* (meshes asked for and not sent; drawn: chunks drawn) */
   get drawn() { return { size: this.nDrawn }; }
   // a chunk's file, fetched and decoded (once)
@@ -341,7 +340,7 @@ export class Layout {
   /* a chunk's first drawing: the mask (today's ground and roads not drawn there) and the skirts start with it */
   markDrawn(c, level) {
     if (this.gone || this.sk.drawn(c.n)) return; /* (gone: the draw side lets go of what it held after the World is disposed) */
-    this.sk.E.stMark(this.sk.p, c.n, 1); this.nDrawn++; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); this.winSync();
+    this.sk.E.stMark(this.sk.p, c.n, 1); this.nDrawn++; this.winSync();
     this.skirtsFor(c, c.m[level]);
   }
   // each frame: the fading chunks a step on (kern/stream.h fadeOn; FADE_S s from one end to the other): drawn at that step
@@ -400,7 +399,7 @@ export class Layout {
     { const bk = Math.floor(c.ix / BLOCK) + ',' + Math.floor(c.iz / BLOCK); if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk); }
     this.sink?.drop(c);
     for (const [dx, dz] of SIDES) if (this.skirts.delete(c.k + ':' + dx + ',' + dz)) this.skirtsDirty = true;
-    if (was) { this.nDrawn--; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); this.winSync();
+    if (was) { this.nDrawn--; this.winSync();
       for (const [dx, dz] of SIDES) { const nb = this.chunks.get((c.ix + dx) + ',' + (c.iz + dz)); if (!nb || !this.sk.drawn(nb.n) || !nb.shown) continue; const sk = this.skirt(nb, nb.m[nb.shown], -dx, -dz); if (sk) { this.skirts.set(nb.k + ':' + (-dx) + ',' + (-dz), sk); this.skirtsDirty = true; } } }
     if (c.phys && this.chunkSubs && this.act.has(akey(c.ix, c.iz))) for (const f of this.chunkSubs) f(c, false);
     this.active.delete(c.k); this.act.delete(akey(c.ix, c.iz)); this.chunks.delete(c.k); this.on = this.active.size > 0; if (this.stats) this.stats.dropped++;
@@ -440,30 +439,11 @@ export class Layout {
     if (this.blocksDirty.size) for (const k of [...this.blocksDirty]) { const B = this.blocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; if (B && !may()) { this.mergeWait ??= mt; break; } this.blocksDirty.delete(k); if (B) { this.blockMesh(B); B.at = now; did1(); } }
     if (this.skirtsDirty && this.mats && (this.skirtsAdd || performance.now() - (this.skirtAt ?? -1e9) >= REMERGE)) { if (may()) { this.skirtMesh(); this.skirtAt = performance.now(); this.skirtsAdd = false; did1(); } else this.mergeWait ??= mt; } // (one gone only (a crack no longer there, its skirt hidden under the chunk drawn now): with the others at most every REMERGE ms, #469)
     { const t = performance.now(); sub('lay.merge', t - tS); tS = t; }
-    if (this.mats && this.coverVer !== this.maskVer) { this.cover(); sub('lay.cover', performance.now() - tS); }
     const st = this.stats; this.progress(); if ((st.firstViewMs != null || !this.eager()) && this.mats) { st.frames++; // (in flight: what's waiting, what's late; also once the start's 10 s are over without its first view all drawn (progress gives up then, firstViewMs stays null): else the stand-ins below were drawn all flight, ~15 draws)
       if (t0 - (st.lookedAt ?? -1e9) < 250) { spent('layout'); this.note(t0); return; } st.lookedAt = t0; // (what's waiting and late: looked at 4 times a second, not every frame, #469)
       const { waiting, late } = this.sk.late(t0); st.backlog = Math.max(st.backlog, waiting);
       st.coarseNear = Math.max(st.coarseNear, late); if (late) st.coarseNearFrames++; st.chunks = this.chunks.size; }
     spent('layout'); this.note(t0);
-  }
-  /* today's road meshes (clip's materials: the road tiles' ribbons; the core's terrain and the outer tiles: kern/land.h) lying
-     wholly inside drawn chunks: every pixel of them would be discarded (clip), so they're not drawn at all (out of every
-     camera's layers), nor their draw calls paid; back when a chunk under them goes.
-     Again whenever the mask changes, or a mesh is added (touch: a road tile built) */
-  cover() {
-    this.coverVer = this.maskVer; const w = this.w;
-    const box = (o) => { const u = o.userData; if (!u.layW) { const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); o.updateWorldMatrix(true, false); u.layW = g.boundingBox.clone().applyMatrix4(o.matrixWorld); } return u.layW; }; /* (these meshes don't move: their box once) */
-    /* (#469: the meshes listed again only when one was added (touch); looked at again only if new, or over a chunk drawn
-       or dropped since the last time (coverRects), not every one of them each time) */
-    if (!this.coverList) { const L = (this.coverList = []), visit = (o) => { if (o.isMesh && !Array.isArray(o.material) && o.material?.userData.layoutClip && o.geometry) L.push(o); for (const ch of o.children) visit(ch); }; if (w.roadGroup) visit(w.roadGroup); }
-    const D = this.coverRects; this.coverRects = [];
-    for (const o of this.coverList) {
-      const u = o.userData, b = box(o);
-      if (u.layBox !== undefined && !D.some((r) => b.max.x > r[0] && b.min.x < r[2] && b.max.z > r[1] && b.min.z < r[3])) continue;
-      const c = !b.isEmpty() && this.drawnOver(b.min.x, b.min.z, b.max.x, b.max.z); if (u.layBox === undefined) { u.layBox = false; u.layMask = o.layers.mask; }
-      if (c !== u.layBox) { if (c) { u.layMask = o.layers.mask; o.layers.mask = 0; } else o.layers.mask = u.layMask; u.layBox = c; }
-    }
   }
   /* the shaders' window of drawn chunks (WIN) about the camera, as it is now */
   winSync() { const S = this.size, [i, j] = this.sk.window(this.U.layBits.value); this.U.layWin.value.set(i * S, j * S, S, WIN); }
@@ -471,7 +451,6 @@ export class Layout {
   drawnOver(x0, z0, x1, z1) { return this.sk.covered(x0, z0, x1, z1); }
   /* cover for a square that moves (World.near's patch and detail, closeUpK.js: x0..x1, z0..z1 now) */
   coverRect(o, x0, z0, x1, z1) { if (this.mats) o.covered = this.drawnOver(x0, z0, x1, z1); }
-  touch() { this.coverVer = -1; this.coverList = null; } /* (a mesh of today's added: cover again) */
   // whether the first view is in (World.loaded: the loading screen waits for it)
   viewReady() { return this.progress() >= 1; }
   // load and mesh (fine) every chunk within r of (x, z) now (tools and tests; the game streams them in update): how many
