@@ -51,7 +51,7 @@ export class WorldK extends GroundK {
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
-// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (playK.js asked)
+// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js)
 export const ASK = { env: null, street: null, play: null }; const _p = new THREE.Vector3();
 function start(at, beside = null) {
   const answer = () => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 16))); };
@@ -65,7 +65,7 @@ function start(at, beside = null) {
       edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
-      ask, play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
+      ask, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
       hits: (what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0 }, beside); // (hits: what the page works out of what stands about: hitsK.js)
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }

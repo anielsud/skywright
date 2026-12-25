@@ -20,6 +20,8 @@ import { streamPool, POOL } from './pool.js';
 import { Diag } from './diag.js';
 import { Pacer, PACE_MODES, FRAME_MAX } from './pacer.js';
 import { PlayK, soundOf, engineKinds } from './playK.js';
+import { Sounds } from './soundK.js';
+import { link } from './link.js';
 import { RoundK } from './roundK.js';
 import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
@@ -27,7 +29,6 @@ import { prewarmMarina } from './marina.js';
 import { Effects, BoatFX, Streaks } from './effects.js';
 import { SonicFX } from './sonic.js';
 import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
-import { WorldSound } from './worldsound.js';
 import { Callouts } from './callouts.js';
 import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
@@ -140,7 +141,7 @@ const post = new Look(); // (the picture's look, as numbers the core's layers re
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
-const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts;
+const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts; const sounds = new Sounds(); // (audio: the page's nodes; sounds: what the game tells the mixer, kern/sound.h)
 const presets = makePresets();
 
 // ---------- hangar ----------
@@ -185,7 +186,7 @@ const controls = new Controls($('#touch-root'), (a) => onAction(a));
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
-const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg, addDebris: (f, d) => addDebris(f, d, false) });
+const net = new Net({ ui, hud, audio: sounds, LS, getDesign: () => hangar.design, getCfg: () => flightCfg, addDebris: (f, d) => addDebris(f, d, false) });
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
 
@@ -324,7 +325,7 @@ function buildFlight(cfg, layoutAt = null) {
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
-    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
+    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) sounds.play('impact', sp / 40, p); },
   };
   // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place
   const gearOK = ac.parts.some((p) => p.gear && (!p.gear.float || p.gear.skid)); // skids can sit on a runway
@@ -380,11 +381,11 @@ function buildFlight(cfg, layoutAt = null) {
   else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
   sonic.onBoom = (pos) => {
     const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed
-    audio.sonicBoom(1.5, pos, ck ? 0 : Math.min(8, flightCam.position.distanceTo(pos) / 343), ck);
+    sounds.boom(1.5, pos, ck);
     hud.center('MACH 1!', 2200); if (!ac.boomed) hud.toast('You broke the sound barrier!', 'good');
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
-  sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); audio.play('ring'); };
+  sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); sounds.play('ring'); };
   F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
@@ -392,13 +393,12 @@ function buildFlight(cfg, layoutAt = null) {
   if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
   applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
   F.callouts = new Callouts(audio, ac, F.kind);
-  F.worldSound = new WorldSound(audio, world, traffic);
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
-  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach', started: (kinds) => audio.engineStart(kinds) }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
   F.round = new RoundK(F, rig, gvis);
   F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
-  ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
+  ac.engineRunning = F.eng.on; sounds.begin(audio.newFlight(F.eng.on), F.eng.on, world, traffic);
   F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
   net.attach(F);
   rig.fresh(); rig.set('chase'); rig.look.dist = 1;
@@ -612,7 +612,7 @@ function endFlight(restarting = false) {
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
   f.round.end(); f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
-  f.worldSound?.dispose();
+  sounds.end(); audio.endFlight();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
   const keep = collectGpu(hangar.scene);
@@ -664,7 +664,7 @@ function onAction(a) {
     case 'jump': if (F.onFoot) F.jump = true; break;
     case 'repair': if (F.onFoot) startRepair(F); break;
     case 'gear': ac.toggleGear(); break;
-    case 'flaps': ac.cycleFlaps(); audio.play('flaps'); break;
+    case 'flaps': ac.cycleFlaps(); sounds.play('flaps'); break;
     case 'camera': { const t = rig.next(ac); if (rig.mode === 'cockpit') hud.station(rig.stationName(ac)); else { hud.station(''); hud.toast(t); } break; } // cockpit: one view per seat, named
     case 'smoke': if (ac.hasSmoke) { ac.smokeOn = !ac.smokeOn; hud.toast(ac.smokeOn ? 'Smoke on!' : 'Smoke off'); } else hud.toast('Add a Smoke Generator in the hangar for airshow smoke'); break;
     case 'pause': togglePause(); break;
@@ -680,8 +680,9 @@ const _v = new THREE.Vector3();
 function played(f, L) {
   const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
   for (const { kind, part, a } of L) switch (kind) {
-    case 'sound': { const [name, p, at] = soundOf(a); audio.play(name, p, at); break; }
-    case 'engineoff': audio.engineStop(engineKinds(ac)); break;
+    case 'sound': { const [name, p, at] = soundOf(a); sounds.play(name, p, at); break; }
+    case 'engineoff': sounds.stop(engineKinds(ac)); break;
+      case 'engineon': sounds.start(engineKinds(ac)); break;
     case 'struck': bbox.log('hit', `${a[0] ? 'building' : 'tree'} at ${a[1].toFixed(1)} m/s`); break;
     case 'bird': hud.toast(a[0] ? `Bird strike! ${ac.parts[part].name} damaged` : 'Bird strike!', 'bad'); break;
     case 'bump': bbox.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
@@ -693,14 +694,14 @@ function played(f, L) {
 }
 function handleEvents(f) {
   for (const e of f.ac.events) switch (e.type) {
-    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) audio.play('warn'); break;
-    case 'strain': audio.strain(f.ac.x, rig.mode === 'cockpit'); break;
+    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) sounds.play('warn'); break;
+    case 'strain': sounds.strain(f.ac.x, rig.mode === 'cockpit'); break;
     case 'landing': {
       const vs = e.vs; F?.callouts?.landing(vs); const ok = vs < 1.0 ? 'Butter! ' : vs < 2 ? 'Nice landing! ' : vs < 3.2 ? 'Firm landing. ' : 'Ouch! ';
       hud.toast(`${ok}${vs.toFixed(1)} m/s`, vs < 2 ? 'good' : ''); break;
     }
-    case 'gear': audio.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
-    case 'rocket': audio.play('rocket'); break;
+    case 'gear': sounds.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
+    case 'rocket': sounds.play('rocket'); break;
     case 'debris': trackPartLost(f, e); addDebris(f, e.debris); break;
     case 'wreck': hud.center('CRASH!', 2500); break;
   }
@@ -764,7 +765,7 @@ function canRepair(f) {
 }
 function startRepair(f) {
   if (!canRepair(f)) { if (f.onFoot && f.ac.damaged) hud.toast('Walk up to it and face it to repair'); else if (f.onFoot) hud.toast('Nothing to fix!'); return; }
-  f.repairT = REPAIR_S; f.repairTick = 0; audio.play('rotate');
+  f.repairT = REPAIR_S; f.repairTick = 0; sounds.play('rotate');
   bbox.log('foot', 'repair');
 }
 function stepRepair(f, dt) {
@@ -772,12 +773,12 @@ function stepRepair(f, dt) {
   if (ac.dead || !f.onFoot) { f.repairT = 0; return; }
   f.repairT -= dt; f.repairTick -= dt;
   const fx = -Math.sin(w.heading), fz = -Math.cos(w.heading);
-  if (f.repairTick <= 0) { f.repairTick = 0.28; f.effects.sparks(_v.set(w.x.x + fx * 0.7, w.x.y + 0.9, w.x.z + fz * 0.7), ac.v, 6); audio.play(Math.random() < 0.5 ? 'rotate' : 'move'); }
+  if (f.repairTick <= 0) { f.repairTick = 0.28; f.effects.sparks(_v.set(w.x.x + fx * 0.7, w.x.y + 0.9, w.x.z + fz * 0.7), ac.v, 6); sounds.play(Math.random() < 0.5 ? 'rotate' : 'move'); }
   if (f.repairT > 0) return;
   f.repairT = 0;
   const back = ac.repair();
   for (let k = f.debris.length; k-- > 0;) if (!f.debris[k].parts.size) { f.debris[k].drop(); f.debris.splice(k, 1); f.play.drop(k); } // (debris whose every part went back on)
-  ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
+  ac.syncVisual?.(); sounds.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
   analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
 }
 // a frame on foot: the stick turned from the camera's heading into the world, the walker stepped, footsteps
@@ -790,7 +791,7 @@ function stepWalker(f, c, dt) {
   // a footstep each time a foot is planted (the gait's phase passing 0 and 0.5), and on landing
   const ph = w.phase, was = f.stepPh ?? ph; f.stepPh = ph;
   const crossed = w.onGround && w.speed > 0.4 && ((was < 0.5 && ph >= 0.5) || ph < was);
-  if (crossed || (w.onGround && f.wasAir)) { const p = w.x.clone(); p.soft = /grass|sand|snow|dirt/.test(w.ground?.type || ''); audio.play('step', f.wasAir ? 1.4 : 0.5 + w.speed / 6, p); }
+  if (crossed || (w.onGround && f.wasAir)) { const p = w.x.clone(); p.soft = /grass|sand|snow|dirt/.test(w.ground?.type || ''); sounds.play('step', f.wasAir ? 1.4 : 0.5 + w.speed / 6, p); }
   f.wasAir = !w.onGround && w.air > 0.3;
 }
 
@@ -798,21 +799,22 @@ function stepWalker(f, c, dt) {
 function stepPeople(f, c, dt) {
   const { ac, world } = f; if (f.onFoot) stepWalker(f, c, dt); if (f.repairT > 0) stepRepair(f, dt);
   if (world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env })) { // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
-    audio.play('impact', f.onFoot ? 0.15 : 0.3, (f.onFoot ? f.walker.x : ac.x).clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99);
+    sounds.play('impact', f.onFoot ? 0.15 : 0.3, f.onFoot ? f.walker.x : ac.x); if (!f.onFoot) ac.v.multiplyScalar(0.99);
   }
 }
 // the traffic cars met on foot (#625: you're knocked over by one: vehicles.js; in the vehicle: kern/play.h)
 function meetTraffic(f, dt) {
   if (!f.onFoot) return; const T = f.traffic.vehicles.contacts(dt, { ac: f.ac, walker: f.walker, env: f.env });
-  if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), f.ac.x.clone()); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
-  if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
+  if (T.bump > 1) { sounds.play('impact', Math.min(0.6, 0.1 + T.bump / 40), f.ac.x); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
+  if (T.knocked) { sounds.play('impact', 0.3, f.walker.x); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
 }
+let heard = false; // (the flight's step has been over the border this frame)
 function stepFlight(dtReal) {
   const f = F; if (!f || f.paused) return;
   const { ac, world, effects, traffic } = f;
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
-  const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
   ac.happened(L); const [dt, h, parts] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion; moved on in parts of h)
   for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); meetTraffic(f, h); }
   played(f, [...L, ...M]); // (M: from meeting the traffic)
@@ -822,15 +824,15 @@ function stepFlight(dtReal) {
   f.mission?.update(dt, ac, f.events);
   ac.events.length = 0;
   for (const e of f.events.splice(0)) {
-    if (e.type === 'count') { audio.mission(e.n ? 'count' : 'go', e.n); hud.center(e.n ? `${e.n}` : 'GO!', 800); }
-    if (e.type === 'ring') { audio.mission('checkpoint', e.n, e.total); hud.center(`${e.n} / ${e.total}`, 900); }
-    if (e.type === 'raceDone') { audio.mission('win'); analytics.capture('mission_done', { ...f.track, mission: 'rings', seconds: +e.time.toFixed(1) }); const best = LS.get('best', {}); const key = `${f.cfg.location}:${hangar.design.name}`; const pb = !best[key] || e.time < best[key]; if (pb) { best[key] = e.time; LS.set('best', best); setTimeout(() => audio.mission('record'), 2600); } setTimeout(() => showEnd(`Course complete: ${e.time.toFixed(1)} s`, pb ? '<p class="good">New personal best!</p>' : `<p>Best: ${best[key].toFixed(1)} s</p>`), 1500); }
-    if (e.type === 'landingDone') { analytics.capture('mission_done', { ...f.track, mission: 'landing', crashed: !!e.crashed, score: e.score, sink_ms: +e.vs.toFixed(2), on_runway: !!e.onRwy }); audio.mission(e.crashed || e.score < 300 ? 'fail' : e.score > 500 ? 'win' : 'ok'); const stars = '★'.repeat(Math.round(e.score / 200)) + '☆'.repeat(5 - Math.round(e.score / 200)); setTimeout(() => showEnd(e.crashed ? 'Crashed on landing' : `Landing score: ${e.score}`, e.crashed ? '' : `<p class="stars">${stars}</p><p>Sink rate ${e.vs.toFixed(1)} m/s · ${Math.abs(e.cl).toFixed(1)} m off centreline · ${Math.round(Math.abs(e.aim))} m ${e.aim > 0 ? 'short of' : 'past'} the aim point${e.onRwy ? '' : ' · missed the runway!'}</p>`), 800); }
-    if (e.type === 'thunder') setTimeout(() => audio.play('thunder', e.power), e.delay * 1000);
+    if (e.type === 'count') { sounds.mission(e.n ? 'count' : 'go', e.n); hud.center(e.n ? `${e.n}` : 'GO!', 800); }
+    if (e.type === 'ring') { sounds.mission('checkpoint', e.n, e.total); hud.center(`${e.n} / ${e.total}`, 900); }
+    if (e.type === 'raceDone') { sounds.mission('win'); analytics.capture('mission_done', { ...f.track, mission: 'rings', seconds: +e.time.toFixed(1) }); const best = LS.get('best', {}); const key = `${f.cfg.location}:${hangar.design.name}`; const pb = !best[key] || e.time < best[key]; if (pb) { best[key] = e.time; LS.set('best', best); sounds.mission('record', 1, 12, 2.6); } setTimeout(() => showEnd(`Course complete: ${e.time.toFixed(1)} s`, pb ? '<p class="good">New personal best!</p>' : `<p>Best: ${best[key].toFixed(1)} s</p>`), 1500); }
+    if (e.type === 'landingDone') { analytics.capture('mission_done', { ...f.track, mission: 'landing', crashed: !!e.crashed, score: e.score, sink_ms: +e.vs.toFixed(2), on_runway: !!e.onRwy }); sounds.mission(e.crashed || e.score < 300 ? 'fail' : e.score > 500 ? 'win' : 'ok'); const stars = '★'.repeat(Math.round(e.score / 200)) + '☆'.repeat(5 - Math.round(e.score / 200)); setTimeout(() => showEnd(e.crashed ? 'Crashed on landing' : `Landing score: ${e.score}`, e.crashed ? '' : `<p class="stars">${stars}</p><p>Sink rate ${e.vs.toFixed(1)} m/s · ${Math.abs(e.cl).toFixed(1)} m off centreline · ${Math.round(Math.abs(e.aim))} m ${e.aim > 0 ? 'short of' : 'past'} the aim point${e.onRwy ? '' : ' · missed the runway!'}</p>`), 800); }
+    if (e.type === 'thunder') sounds.play('thunder', e.power, null, e.delay);
     // buildings (destruction.js): crumble / splinter / glass on each blow, the collapse and the rubble settling (Audio.buildingHit / collapse)
     const near = e.type === 'building_hit' || e.type === 'collapse' ? Math.max(0, 1 - e.pos.distanceTo(flightCam.position) / 900) : 0; // (shake the camera only close by)
-    if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; audio.buildingHit(e); rig.shake((0.4 + e.power) * near); }
-    if (e.type === 'collapse') audio.collapse(e);
+    if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; sounds.hit(e); rig.shake((0.4 + e.power) * near); }
+    if (e.type === 'collapse') sounds.collapse(e);
     if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); }
   }
   f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
@@ -855,12 +857,9 @@ function stepFlight(dtReal) {
   // what there is to hear, and whether the flight is over (kern/play.h listen)
   const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; played(f, H);
   const S = f.play.sounds, over = f.play.ended; if (over) showEnd(over === 'pieces' ? 'Kaboom! It’s in pieces.' : over === 'crashed' ? 'Crashed!' : over === 'landing' ? 'Crash landing!' : 'Splashdown! Glub glub.');
-  const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(flightCam.quaternion), camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flightCam.quaternion);
-  audio.update({ ...S, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, cockpit, rain: world.rain.visible ? world.W.rain : 0, listener: { pos: flightCam.position, fwd: camFwd, up: camUp },
-    amb: { loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0, agl: f.play.agl, waterNear: f.play.water },
-    g: ac.dead ? 0 : ac.g, acPos: ac.x, airDensity: ac.rho ?? 1.225, // (kg/m³: wind and engines could fade in thin air)
-    music: ac.dead || ac.wrecked ? null : f.mission && !f.mission.done ? 'mission' : f.play.high ? 'cruise' : null }); // (the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash)
-  f.worldSound?.update(f, flightCam.position, dtReal, net.players?.values(), cockpit);
+  sounds.frame(f.play, flightCam, { cockpit, dt: dtReal, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, rain: world.rain.visible ? world.W.rain : 0, loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0,
+    g: ac.dead ? 0 : ac.g, at: ac.x, fwd: ac.forward, gone: ac.dead || ac.wrecked, mission: f.mission && !f.mission.done, players: net.players?.values() });
+  audio.frame(); heard = true; // (the game's numbers and one-shots over the border, into the audio's nodes)
   flightCam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit';
   hud.update(ac, world, f.mission, flightCam, net.markers());
   updateLive(ac, { dt: dtReal, cockpit, world, wheelV: S.wheelV, stallWarn: f.stallWarn, metric: settings.units === 'metric', traffic, net, rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1 }); // (rate: the screens redraw slower when frames are tight) // the cockpit's needles and lamps (liveDisplays.js: only ours, only seen from the cockpit)
@@ -871,9 +870,9 @@ function stepFlight(dtReal) {
 // Flying high: a toast (or a big moment) the first time each height is passed in a flight (kern/play.h heightsPassed: 15, 20, 30, 50, 80, 100 km)
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 function passed(f, k) {
-  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) audio.play('ring'); return; }
+  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) sounds.play('ring'); return; }
   hud.center('SPACE!', 3500); hud.toast('You flew into space! Above the Kármán line, 100 km up', 'good');
-  audio.mission('checkpoint', 12, 12); rig.shake(0.3); analytics.capture('space', { ...f.track, speed_kmh: Math.round(f.ac.v.length() * 3.6) });
+  sounds.mission('checkpoint', 12, 12); rig.shake(0.3); analytics.capture('space', { ...f.track, speed_kmh: Math.round(f.ac.v.length() * 3.6) });
 }
 
 // ---------- launch pad ----------
@@ -966,7 +965,7 @@ function frame(now) {
   if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) perfFrame(F, drawnMs); else if (!F.paused && !document.hidden) F.perfRec.undrawn++; } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now();
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
-  const hid = F?.warm; try { frameBody(dt); } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
+  const hid = F?.warm; heard = false; try { frameBody(dt); if (!heard) audio.frame(); /* (the border once a page frame, in a flight or not) */ } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
 // at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
@@ -1121,6 +1120,7 @@ async function boot() {
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   await picturesReady(saved && saved.parts?.length ? saved : presets[0]);
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
+  await link.open(); sounds.open(link.way); audio.attach(link); /* (the border: the mixer's numbers and one-shots) */
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
   const ready = hangarReady(); // (lit and compiled while the menus are built)

@@ -5,13 +5,14 @@
 #include "movers.h"
 #include "solids.h"
 #include "made.h"
+#include "engines.h"
 namespace game {
 struct Dice { u32 s; double roll() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s / 4294967296.0; } }; // (a sound's own chance: nothing else's hangs on it)
 
 // ---- the living world: a few pooled voices for the nearest cars and planes, beds for where you are, and single sounds
 struct Heard {
-  enum { AIRPORT, TOWN, CITY, HIGH, STORM, COWS, CANOPY, ROAD, FALLING, WATER, FLAPS, GULL, CROW, SIREN, SIREN2, HORN, ENGINES }; // (the clips: worldsound.js CLIPS; then an idle and a high one a kind of engine)
-  enum { PISTON, RADIAL, TURBOPROP, JET, FAN, ROCKET, ROTOR, KINDS }; enum { VALLEY = 1, ALPS, NYC }; // (audio.js SAMPLE_ENGINES; worldsound.js PLACES)
+  enum { AIRPORT, TOWN, CITY, HIGH, STORM, COWS, CANOPY, ROAD, FALLING, WATER, FLAPS, GULL, CROW, SIREN, SIREN2, HORN, ENGINES }; // (the clips: soundClips.js CLIPS; then an idle and a high one a kind of engine)
+  enum { PISTON, RADIAL, TURBOPROP, JET, FAN, ROCKET, ROTOR, KINDS }; enum { VALLEY = 1, ALPS, NYC }; // (engines.h; soundK.js PLACES)
   enum { COCKPIT = 1, NIGHT = 2, STORMY = 4 };
   static constexpr int CARS = 3, PLANES = 3, FALL = CARS + PLANES, RIVER = FALL + 1, VOICES = RIVER + 1, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
   // Linear trims (clips are normalised to about -26 dB weighted, then the master's -12 dB headroom applies). Weighted dBFS at the reference distance,
@@ -29,7 +30,7 @@ struct Heard {
   struct Other { double key, seen, kind, n, count, running; V3 p; }; // (another's plane: its loudest kind of engine, how hard it works)
   struct Fall { double x, z, h, foot; }; struct Town { double x, z, size; };
 
-  Voice v[VOICES]; Bed bed[BEDS]; double nShot; Shot shot[SHOTS]; // (what the page plays: worldsound.js)
+  Voice v[VOICES]; Bed bed[BEDS]; double nShot; Shot shot[SHOTS]; // (what the page plays: sound.h world; worldsound.js)
   Kind K[KINDS]; i32 place, real, have, nTown, nRail, nFall, nOther, car[CARS], heard; u8 heavy[64]; Dice dice; const Town* town; double* rail; Fall fall[3]; Other who[OTHERS], own[PLANES];
   double t, rankT, flockT[16], ambT, gustT, gustTo, gust, sirenT, hornT, riverT, riverOff; i32 located, hit; double airport, townly, high, cows, city; V3 riverHit, riverP;
 
@@ -153,9 +154,8 @@ struct Heard {
     have = clips; nShot = 0; t += dt; const bool rank = t - rankT > 0.25; if (rank) rankT = t; const double agl = ear.y - hi(gridAt(ear.x, ear.z), W.water);
     cars(S, ear, rank, agl); planes(M, ear, rank); if (rank) birds(S, ear); ambience(ear, dt, agl, f, wind, rain, built); spots(ear, dt, agl); river(ear, dt, agl);
   }
-  // facts: a kind of engine each (Kind)
-  void begin(int where, u32 seed, const double* facts, const u8* big, int nBig) {
-    place = where; dice.s = seed ? seed : 1; memcpy(K, facts, sizeof K); for (int k = 0; k < nBig && k < 64; k++) heavy[k] = big[k]; rankT = -1; ambT = 1; gust = gustTo = 0.5; riverT = 1; sirenT = NONE_H; hornT = 15 + dice.roll() * 25;
+  void begin(int where, u32 seed, const u8* big, int nBig) {
+    place = where; dice.s = seed ? seed : 1; for (int k = 0; k < KINDS; k++) { const EngRec& r = ENG_REC[k + (k >= 3)]; const auto &i = r.layer[0], &h = r.layer[1]; K[k] = {i.clip >= 0 ? 1.0 : 0.0, i.a, i.b, h.clip >= 0 ? 1.0 : 0.0, h.a, h.b, r.level, r.rpm1 != 0 ? r.rpm0 : __builtin_nan(""), r.rpm1 != 0 ? r.rpm1 : __builtin_nan("")}; } /* (engines.h has the electric motor, fourth, which none of these is) */ for (int k = 0; k < nBig && k < 64; k++) heavy[k] = big[k]; rankT = -1; ambT = 1; gust = gustTo = 0.5; riverT = 1; sirenT = NONE_H; hornT = 15 + dice.roll() * 25;
     static const Fall F[3] = {{8674, 4540, 297, 0}, {11170, 5977, 140, 0}, {10807, 7136, 417, 0}}; if (place == VALLEY) for (; nFall < 3; nFall++) { // (Staubbach, Trümmelbach, Mürrenbach: where they really are, and their drop)
       Fall& q = fall[nFall] = F[nFall]; q.foot = gridAt(q.x, q.z); for (int k = 0; k < 8; k++) { const double a = k / 8.0 * TURN; q.foot = lo(q.foot, gridAt(q.x + fcos(a) * 120, q.z + fsin(a) * 120)); } }
   }
@@ -166,7 +166,7 @@ struct Heard {
   }
 };
 EX(hsSize) int hsSize() { return sizeof(Heard); }
-EX(hsNew) void hsNew(Heard* H, int place, u32 seed, const double* facts, const u8* big, int nBig) { H->begin(place, seed, facts, big, nBig); }
+EX(hsNew) void hsNew(Heard* H, int place, u32 seed, const u8* big, int nBig) { H->begin(place, seed, big, nBig); }
 EX(hsAbout) void hsAbout(Heard* H, int real, const double* towns, int nt, const double* pts, const i32* of, int np) { H->real = real; H->about(towns, nt, pts, of, np); }
 EX(hsEnd) void hsEnd(Heard* H) { hfree((void*)H->town); hfree(H->rail); }
 EX(hsOther) void hsOther(Heard* H, double key, int seen, double* d, const i32* n, const i8* kinds) { H->other(key, seen, vehicleAt(d, n), kinds); }
@@ -192,7 +192,7 @@ struct Motor {
     {650, 4800, 8, 0, {}, 0, 0.8, 0.6, 0.82, {260, 1900}, {150, 550}, 0.2, 0.8, 0.6, 0.4, 0, 0, {0, 0}, 1, 0},
     {1300, 7800, 3, 0, {}, 0, 1.6, 1.2, 0.62, {600, 4200}, {700, 2200}, 0.3, 0.2, 0.3, 0.72, 0, 0, {0.55, 0.035}, 0.4, 0.5}};
   struct Pop { double hz, peak, dur, delay; };
-  struct Mix { double fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade; } m; double rpm, shift, nPop; Pop pop[8]; // (what the page's nodes are set to: motorSound.js)
+  struct Mix { double fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade; } m; double rpm, shift, nPop; Pop pop[8]; // (what the page's nodes are set to: motorSound.js setMotor)
   i32 kind, gear; double rpmS, clock, airT, shiftT, lastThr; Dice dice;
   void begin(int k, u32 seed) { *this = {}; kind = k; rpmS = KIND[k].idle; clock = NONE_H; shiftT = -INF; dice.s = seed ? seed : 1; }
 
@@ -220,7 +220,7 @@ struct Motor {
     else { const double step = span * (to > rpmS ? M.up * (0.3 + 0.7 * thr) : M.down) * dt; rpmS += hi(-step, lo(step, to - rpmS)); }
     rpm = rpmS;
   }
-  // a frame of the voice. now: the audio's clock; rpmIs: the physics' own (running or not); pitch: a misfire's or a start's (audio.js); many: how much louder for how many of them
+  // a frame of the voice. now: the audio's clock; rpmIs: the physics' own (running or not); pitch: a misfire's or a start's (sound.h); many: how much louder for how many of them
   void sound(double now, double rpmIs, double thr, double vmax, double bite, double ground, double wheelV, bool down, bool water, double pitch, double many) {
     const Kind& M = KIND[kind]; const bool running = rpmIs > 50; const double dt = clock == clock ? lo(0.1, hi(0, now - clock)) : 0; clock = now; rev(thr, vmax, bite, ground, wheelV, down, dt);
     const double r = rpm * pitch, n = smooth(0, 1, (rpm - M.idle) / (M.red - M.idle)), load = 0.35 + 0.65 * thr; const bool up_ = shift > 0; if (up_) shiftT = now; const double dip = now - shiftT < 0.14 ? 0.45 : 1; // (load: off the throttle the note thins out)
