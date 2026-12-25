@@ -47,6 +47,7 @@ namespace thinning {
 #include "roadTiles.h"
 #include "chunks.h"
 #include "waters.h"
+#include "spill.h"
 #include "tracks.h"
 #include "flash.h"
 #include "effects.h"

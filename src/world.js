@@ -8,8 +8,7 @@ import { glowTexture, M } from './materials.js';
 import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
-import { makeWaterfalls } from './waterfalls.js';
-import { makeStreams } from './streams.js';
+import { makeWaterways } from './waterways.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
 import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround } from './roads.js';
 import { roadPlace } from './roadsK.js';
@@ -46,7 +45,6 @@ import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
-import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { netHeader, netKey } from './netBake.js';
@@ -197,9 +195,7 @@ export class World {
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
-    this.cliffLift = this.layout?.clv ? cliffSampler(this.layout.cl) : null; // (#597: the layout's cliff detail's lift, layout/cliff.js: the falls and streams sit on the walls drawn)
-    this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
-    this.streams = makeStreams(this); // (its rivers and streams as water ribbons: placeLook.js streams, osm.json streams)
+    Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
