@@ -3,7 +3,7 @@ import { predownload } from './predownload.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS } from './parts.js';
-import { makePresets, cloneDesign, analyze } from './design.js';
+import { makePresets, cloneDesign, analyze, encodeDesign, decodeDesign } from './design.js';
 import { Hangar } from './hangar.js';
 import { thumbnailDrawer } from './partPictures.js';
 import { HangarPerf } from './hangarPerf.js';
@@ -45,6 +45,7 @@ import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
 import { VERSION, COMMIT } from './version.js';
 import { Net } from './net.js';
+import { PeersK } from './peersK.js';
 import { stepping, stepTick } from './stepClock.js';
 import { Analytics } from './analytics.js';
 import { Blackbox } from './blackbox.js';
@@ -189,7 +190,8 @@ async function openLink() { await link.open(); ctl.open(); controls.ready(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
-const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg, addDebris: (f, d) => addDebris(f, d, false) });
+const net = new Net({ hud, audio, LS, design: () => encodeDesign(hangar.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
+net.game = new PeersK(net, { hud, audio, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
 
@@ -850,17 +852,9 @@ function padSpawn(ac, pad, env) {
   ac.rest(env); // resting on it (in contact), not dropped onto it
 }
 // online: someone is already on a start site (or just above it): start from the runway instead
-function siteBusy(x, z, y, r) {
-  if (!net.active) return false;
-  for (const p of net.players.values()) { const s = p.buf.snaps.at(-1); if (s && Math.hypot(s.x.x - x, s.x.z - z) < r + 10 && Math.abs(s.x.y - y) < 40) return true; }
-  return false;
-}
+function siteBusy(x, z, y, r) { return net.active && net.game.near(x, z, r + 10, y, 40, false); }
 // online: someone is already on the pad (or just above it): start from the runway instead
-function padBusy(pad) {
-  if (!net.active || !pad) return false;
-  for (const p of net.players.values()) { const s = p.buf.snaps.at(-1); if (s && pad.axisDist(s.x.x, s.x.z) < 30 && s.x.y < pad.deckY + 40) return true; }
-  return false;
-}
+function padBusy(pad) { return !!(net.active && pad) && net.game.near(pad.x, pad.z, 30, pad.deckY, 40, true); }
 
 // ---------- main loop ----------
 let last = performance.now();
@@ -1084,7 +1078,7 @@ async function boot() {
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   await picturesReady(saved && saved.parts?.length ? saved : presets[0]);
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
-  await openLink();
+  await openLink(); // (the page's door to the game, kern/border.h: the controls and online play go through it)
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
   const ready = hangarReady(); // (lit and compiled while the menus are built)
