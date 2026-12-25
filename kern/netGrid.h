@@ -5,6 +5,7 @@
 #pragma once
 #include "net.h"
 #include "ground.h"
+#include "seafloor.h"
 static const double PIN = 0.05, C_REACH = 36;
 struct Boxes { int n; const i32 *H, *I; const double* D; }; static Boxes BX; // (kern/netJunc.h Junc::shape's)
 EX(boxesSet) void boxesSet(int n, const i32* H, const i32* I, const double* D) { BX = {n, H, I, D}; }
@@ -123,8 +124,7 @@ EX(surface) int surface(const float* Hh, int R, double hs, double skirt, double 
   give(0, S); give(1, cnt); give(2, ids); give(3, cs); give(4, sf); OUT[5] = cnt[nC * nC]; OUT[6] = nC; return ns;
 }
 
-// ---- the place's own heights (realworld.js decodeHeights: whole eighths of a metre over -200, the changes along each row) and the flat sea
-// carved under the water in them (carveFlatSea)
+// ---- the place's own heights (realworld.js decodeHeights: whole eighths of a metre over -200, the changes along each row); the flat sea in them: kern/seafloor.h
 HOT static void row(const u16* u, int n, float* H) {
   u16 a = 0; int i = 0; const v128_t e = wasm_f32x4_splat(0.125f), o = wasm_f32x4_splat(200);
     for (; i + 7 < n; i += 8) { v128_t v = wasm_v128_load(u + i); const v128_t z = wasm_i16x8_splat(0); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 8, 9, 10, 11, 12, 13, 14)); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 0, 8, 9, 10, 11, 12, 13)); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 0, 0, 0, 8, 9, 10, 11)); v = wasm_i16x8_add(v, wasm_i16x8_splat(a)); a = wasm_u16x8_extract_lane(v, 7);
@@ -132,27 +132,3 @@ HOT static void row(const u16* u, int n, float* H) {
     for (; i < n; i++) { a = (u16)(a + u[i]); H[i] = (float)(a / 8.0 - 200); }
 }
 EX(rows) void rows(const u16* u, int n, float* H) { for (int j = 0; j < n; j++) row(u + j * n, n, H + j * n); }
-// (a row's distances from the row before it on the way (P: the one above, then below), four at a time; then along the row. Floats all the way: a sum
-// of two floats, and the least of several, come out the same rounded before as after, but not a diagonal's, a double's step)
-static void rowDist(float* D, const float* P, int n, int dir) {
-  if (P) { const v128_t one = wasm_f32x4_splat(1), r2 = wasm_f64x2_splat(1.4142135623730951); auto diag = [&](v128_t v) { return wasm_i64x2_shuffle(wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(v), r2)), wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(v, v, 2, 3, 2, 3)), r2)), 0, 2); }; int i = 1;
-    auto one_ = [&](int q) { double d = lo(D[q], P[q] + 1.0); if (q > 0) d = lo(d, P[q - 1] + 1.4142135623730951); if (q < n - 1) d = lo(d, P[q + 1] + 1.4142135623730951); D[q] = (float)d; }; one_(0);
-    for (; i + 5 <= n; i += 4) { const v128_t d = wasm_v128_load(D + i); if (!wasm_v128_any_true(d)) continue; wasm_v128_store(D + i, wasm_f32x4_pmin(wasm_f32x4_pmin(d, wasm_f32x4_add(wasm_v128_load(P + i), one)), wasm_f32x4_pmin(diag(wasm_v128_load(P + i - 1)), diag(wasm_v128_load(P + i + 1))))); } for (; i < n; i++) one_(i); }
-  float v = 1e9f; if (dir > 0) for (int i = 0; i < n; i++) { const float d = D[i], e = v + 1; v = d < e ? d : e; D[i] = v; } else for (int i = n - 1; i >= 0; i--) { const float d = D[i], e = v + 1; v = d < e ? d : e; D[i] = v; }
-}
-EX(sea) int sea(float* H, int n, double sp, double wl, double k, double dmax, int minRun) {
-  areset(); const int NN = n * n; u8* flat = azero<u8>(NN + 8); float* D = anew<float>(NN + 4); bool any = false; auto eight = [](const u8* p) { u64 v; memcpy(&v, p, 8); return v; };
-  runs(NN, [&](int a, int b) { const v128_t w = wasm_f64x2_splat(wl), t = wasm_f64x2_splat(0.07), dry = wasm_f64x2_splat(wl + 0.07), far = wasm_f32x4_splat(1e9f); int q = a, f = 0;
-    for (; q + 4 <= b; q += 4) { const v128_t v = wasm_v128_load(H + q), l = wasm_f64x2_promote_low_f32x4(v), h = wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(v, v, 2, 3, 2, 3)); wasm_v128_store(D + q, wasm_v128_andnot(far, wasm_i32x4_shuffle(wasm_f64x2_gt(l, dry), wasm_f64x2_gt(h, dry), 0, 2, 4, 6)));
-      const v128_t m = wasm_i32x4_shuffle(wasm_f64x2_lt(wasm_f64x2_abs(wasm_f64x2_sub(l, w)), t), wasm_f64x2_lt(wasm_f64x2_abs(wasm_f64x2_sub(h, w)), t), 0, 2, 4, 6); const int g = wasm_i32x4_bitmask(m); if (g) { f = 1; for (int c = 0; c < 4; c++) flat[q + c] = g >> c & 1; } }
-    for (; q < b; q++) { D[q] = H[q] > wl + 0.07 ? 0 : 1e9f; if (ab(H[q] - wl) < 0.07) flat[q] = f = 1; } any = any || f; }); if (!any) return 0;
-  // (runs found a row's stretch at a time: the same runs, so the same sizes)
-  struct Sp { i32 a, b; }; Vec<Sp> st, run;
-  auto fill = [&](int s) { int m = 0; st.n = run.n = 0; auto grow = [&](int q) { const int r0 = q - q % n, r1 = r0 + n - 1; int a = q, b = q; while (a > r0 && flat[a - 1] == 1) a--; while (b < r1 && flat[b + 1] == 1) b++; memset(flat + a, 3, b - a + 1); m += b - a + 1; run.push({a, b}); st.push({a, b}); return b; }; grow(s);
-    while (st.n) { const Sp e = st[--st.n]; if (e.a >= n) for (int q = e.a - n; q <= e.b - n; q++) if (flat[q] == 1) q = grow(q); if (e.a < NN - n) for (int q = e.a + n; q <= e.b + n; q++) if (flat[q] == 1) q = grow(q); }
-    const u8 v = m >= minRun ? 2 : 4; for (int i = 0; i < run.n; i++) memset(flat + run[i].a, v, run[i].b - run[i].a + 1); };
-  runs(NN, [&](int a, int b) { for (int s = a; s < b; s++) { if (!(s & 7)) while (s + 8 < b && !eight(flat + s)) s += 8; if (flat[s] == 1) hot(fill, s); } });
-  // (the distance, in samples, to the nearest dry one: down the rows, then up)
-  auto down = [=](int j) { rowDist(D + j * n, j ? D + (j - 1) * n : 0, n, 1); }; for (int j = 0; j < n; j++) hot(down, j); auto up = [=](int j) { rowDist(D + j * n, j < n - 1 ? D + (j + 1) * n : 0, n, -1); }; for (int j = n - 1; j >= 0; j--) hot(up, j);
-  int c = 0; runs(NN, [&](int a, int b) { int m = 0; for (int q = a; q < b; q++) { if (!(q & 7)) while (q + 8 < b && !eight(flat + q)) q += 8; if (flat[q] == 2) { H[q] = (float)(wl - 1.2 - lo(dmax, D[q] * sp * k)); m++; } } c += m; }); return c;
-}

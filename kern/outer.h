@@ -165,10 +165,3 @@ EX(ouFarMesh) const i32* ouFarMesh(const Outer* o) { static i32 r[8]; const i32 
 EX(ouFarTaken) void ouFarTaken(Outer* o) { hfree(o->mesh); o->mesh = 0; }
 EX(ouMask) int ouMask(Outer* o, i32* at) { const bool n = o->remask(); at[0] = o->mi; at[1] = o->mj; at[2] = o->M; at[3] = (i32)(uptr)o->mask; return n; }
 EX(ouReach) void ouReach(Outer* o, int r) { o->reach(r); }
-// the streamed ground's
-EX(geoNew) Geo* geoNew() { Geo* g = (Geo*)halloc(sizeof(Geo)); g->init(); return g; }
-EX(geoPut) int geoPut(Geo* g, i32 k, const void* d) { return g->put(k, d); }
-EX(geoDrop) void geoDrop(Geo* g, i32 k) { g->drop(k); }
-EX(geoUsed) int geoUsed(const Geo* g, i32 k) { const int i = g->at(k); return i < 0 ? -1 : g->t[i].used; }
-EX(geoMissed) int geoMissed(Geo* g) { const int n = g->nMiss; g->nMiss = 0; return n; }
-EX(geoMiss) const Missed* geoMiss(const Geo* g) { return g->miss; }

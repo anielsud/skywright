@@ -4,6 +4,7 @@
 #pragma once
 #include "mem.h"
 #include "simd.h"
+#include "runs.h"
 // (the page's own tan and atan2: their last bit is the engine's, fused multiply-adds in an arm64 build's; near: src/netK.js)
 #define PAGE(n) extern "C" __attribute__((import_module("page"), import_name(#n)))
 #ifdef __wasm__
@@ -12,12 +13,6 @@ PAGE(tan) double m_tan(double x); PAGE(atan2) double m_atan2(double y, double x)
 #include <math.h>
 static double m_tan(double x) { return tan(x); } static double m_atan2(double y, double x) { return atan2(y, x); } int m_near(double y, double y0);
 #endif
-
-// A load runs each of these once, and a browser swaps its quick first build of a function for the optimised one only between calls: so the
-// long loops go through many short calls of what is in them (HOT; runs: a stretch of 2,048 at a time)
-#define HOT __attribute__((noinline))
-template <class F> HOT static void hot(const F& f, int a, int b) { f(a, b); } template <class F> HOT static void hot(const F& f, int a) { f(a); }
-template <class F> static inline void runs(int n, const F& f) { for (int a = 0; a < n; a += 2048) hot(f, a, n - a < 2048 ? n : a + 2048); }
 
 enum { P_MINOR = 1, P_NOBOX = 2, P_HIGHWAY = 4, P_BAKED = 8, P_CLOSED = 16, P_MAIN = 32, P_STREET = 64, P_RAIL = 128, P_TUNNEL = 256 }; // (src/netK.js PF; bits 9 and 10: the surface)
 struct Prop { double width, rank, pave, lift, flags, oneway; inline int f() const { return (int)flags; } }; // (a distinct set of a road's plain values; rank: NaN none)

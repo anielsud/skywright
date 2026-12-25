@@ -109,7 +109,7 @@ const busyNow = (W) => {
     || !!F?.busy // (the trees)
     || !!T?.busy // (the outer terrain tiles: queued, or one being built)
     || !!W.roadGroup?.userData.busy?.() // (the road tiles, built in a worker: one landing late was a geometry more than the restart before, 721 721 722)
-    || !!(G && (G.pending?.size || G.rects?.length)); // (streamed land: fetched, then the ground built from it rebuilt)
+    || !!G?.busy; // (streamed land: fetched, then the ground built from it rebuilt)
 };
 const sceneGeometries = (S) => { const g = new Set(); S.F.scene.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; };
 export async function streamingQuiet(S, rounds = 240) {
