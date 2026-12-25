@@ -468,7 +468,7 @@ export function buildRoadMeshes(w, net) {
       swapOut(); yield; swapIn();
     }
     if (bridgeGeos.length) { const m = new THREE.Mesh(freeOnUpload(mergeAll(bridgeGeos)), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
-    t.built = true; pending = null; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
+    t.built = true; pending = null; w.layout?.touch?.(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
   };
   let cur = null, restAt = null; // (the tile being built: { t, gen }; restAt: where the camera was when no tile had pieces to mesh again, update)
   // the ground meshes a tile left to the layout (buildTile), now the layout doesn't cover them
@@ -494,7 +494,7 @@ export function buildRoadMeshes(w, net) {
       if (split) (t.walks ??= []).push({ m, split });
       pending = null; yield; pending = mine;
     }
-    pending = null; w.layout?.touch();
+    pending = null; w.layout?.touch?.();
   };
 
   // (the rail line, if any, now: it is one long object)

@@ -1,11 +1,12 @@
 // A road tile's meshes (kern/roads.h through src/roadWork.js) come out of a worker byte for byte as they do on the page: the
-// roads of the few road tiles nearest the aircraft (up to n each, with their bridges and tubes), made on the page, every height
-// asked of World.sampleGrid, and in a road worker of the check's own (the game's has its streaming to do) that is given the
+// roads of the few road tiles nearest the aircraft (up to n each, with their bridges and tubes), made on the page, in the
+// World's own module (roadsK.js made), and in a road worker of the check's own (the game's has its streaming to do) that is given the
 // ground (#404: ground.js Ground, shared memory) and must ask for none of it. Compared material by material: every
 // attribute's bytes, the indices'. Each tile's ground (the baked layout's chunks under its roads) in first, as streaming waits
 // for it. Also: the game's road workers are there (a throw in one puts the tiles on the page for good, with only a warning)
 // and have the ground. Real time: ~1 s. (The JavaScript they replaced: tools/test/roadkern.js)
 import { hashArrays } from '../hash.js';
+import { answerOf } from '../ref/roads/block.js';
 
 const parts = (g) => [...g.attrs.map(([k, a, z]) => `${g.key}.${k} ${a.length / z}x${z} ${hashArrays([a])}`), `${g.key}.index ${g.index.length} ${hashArrays([Uint32Array.from(g.index)])}`];
 const all = (r) => [...r.geos, ...r.structs].flatMap(parts);
@@ -20,12 +21,12 @@ export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
       const ks = t.roads.slice(0, nRoads), st = ks.filter((k) => net.roads[k].bridge?.some(Boolean) || net.roads[k].tube?.some(Boolean));
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const k of ks) for (const p of net.roads[k].pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
       if (LY) await T.until(() => LY.readyIn(x0 - 80, z0 - 80, x1 + 80, z1 + 80), { what: `road tile ${t.key}'s layout ground in` });
-      const page = all(U.jobs.now('tile', U.tileArrays(ks, st)));
+      const page = all(answerOf('tile', U.made(ks, st)));
       if (shared) w.postMessage({ type: 'ground', data: W.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] }); // (the ground as the page has it now, as the game's workers are sent it and told of each chunk)
-      let r = await send({ type: 'tile', id: 1, A: U.tileArrays(ks, st) }), asked = 0, past = 0;
-      while (r.ask) { const P = r.ask, h = new Float64Array(P.length / 3); for (let k = 0; k < h.length; k++) { h[k] = U.jobs.height(P[k * 3], P[k * 3 + 1], P[k * 3 + 2]); asked++; if (Math.max(Math.abs(P[k * 3]), Math.abs(P[k * 3 + 1])) >= W.ground.half) past++; } r = await send({ type: 'heights', id: 1, h }, [h.buffer]); }
+      const B = U.packed(ks, st); let r = await send({ type: 'tile', id: 1, B }, [B]), asked = 0, past = 0;
+      while (r.ask) { const P = r.ask, h = U.jobs.heights(P); for (let k = 0; k < h.length; k++) { asked++; if (Math.max(Math.abs(P[k * 3]), Math.abs(P[k * 3 + 1])) >= W.ground.half) past++; } r = await send({ type: 'heights', id: 1, h }, [h.buffer]); }
       if (r.err) { T.check('the road worker ran', false, r.err); return; }
-      const wk = all(r), k = page.findIndex((s, i) => s !== wk[i]);
+      const wk = all(answerOf('tile', r.B)), k = page.findIndex((s, i) => s !== wk[i]);
       T.check(`road tile ${t.key} (${ks.length} roads): the worker's == the page's`, k < 0 && page.length === wk.length, k >= 0 ? `page ${page[k]} / worker ${wk[k]}` : page.length !== wk.length ? `${page.length} vs ${wk.length} parts` : '');
       if (shared) T.check(`road tile ${t.key}: the worker read its ground itself (no heights asked, but past the core)`, asked === past, asked ? `${asked} asked, ${past} of them past the core` : '');
       out.push(`${t.key} ${ks.length} roads, ${page.length} parts`);
