@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { oldPlay } from './ref/play.js';
 import { OldHits } from './ref/hits.js';
+import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { PlayK, soundOf } from '../../src/playK.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
@@ -84,6 +85,6 @@ function tower(w, far, low) {
 }
 // a wood for both: the game's own, grown there; [x, foot, z]: a tall tree of it on flat ground, with `run` metres of flat ground before it
 function wood(w, run = 180) {
-  const R = rng(3), H = w.kern.hits; for (let i = 0; i < 4e5; i++) { const x = (R() - 0.5) * 6000, z = (R() - 0.5) * 6000, h = [0, 1, 2, 3, 4].map((k) => w.heightAt(x, z + k * 40)); if (Math.min(...h) < w.waterLevel + 3 || Math.max(...h) - Math.min(...h) > 5) continue;
+  const R = rng(3), H = WorldK.of(w).hits; for (let i = 0; i < 4e5; i++) { const x = (R() - 0.5) * 6000, z = (R() - 0.5) * 6000, h = [0, 1, 2, 3, 4].map((k) => w.heightAt(x, z + k * 40)); if (Math.min(...h) < w.waterLevel + 3 || Math.max(...h) - Math.min(...h) > 5) continue;
     const at = new THREE.Vector3(x, h[0], z); stepping(() => { for (let k = 0; k < 60; k++) { w.flora.update(at, 100); if (!w.flora.grove.left(400)) break; } }); OldHits.of(w).again(); const t = H.trunks(x, z, 60).find((q) => q[4] > 11); if (t) return t; } throw new Error('no wood on flat ground');
 }

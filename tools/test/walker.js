@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
+import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { standing } from './ref/hits.js';
 
@@ -161,7 +162,7 @@ export async function runCase(c, { presets }) {
     }
     // trees: grown round the start (as stunts.js startAt does), then walked into, trunk by trunk, from 6 m
     if (W.flora?.update) stepping(() => { for (let i = 0; i < 60; i++) { W.flora.update(start, 100); if (!W.flora.grove?.left(400)) break; } });
-    const trunks = W.flora ? W.kern.hits.trunks(start.x, start.z, 300).filter((t, i) => i % 7 === 0).slice(0, 12) : [];
+    const trunks = W.flora ? WorldK.of(W).hits.trunks(start.x, start.z, 300).filter((t, i) => i % 7 === 0).slice(0, 12) : [];
     if (c.loc !== 'nyc') add(`${c.loc}: trees grown near the start`, trunks.length >= 3, trunks.length);
     let closest = Infinity, tried = 0;
     for (const t of trunks) {

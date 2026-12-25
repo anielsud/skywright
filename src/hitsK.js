@@ -40,6 +40,8 @@ export class HitsK {
   whose(id) { return id < 0 ? null : id < MARK ? this.grid.entry(id) : id < TUBE ? this.w.towns.landmarks.boxes[id - MARK] : id < PAGE ? {} : this.by?.get(id) || null; }
   // the building or landmark p is in, or null
   building(p) { return this.at(p, false) >= WALL ? this.whose(this.K.o[1]) : null; }
+  // whether p is in anything the place's own towns have standing: buildings, landmarks, bridges (not the game's pad, helipads and marina)
+  built(p) { return this.at(p, false) !== NOTHING && this.K.o[1] !== -1; }
   // tree trunks: [x, y, z, radius, height]
   trunks(x, z, r) { this.look(); const n = this.E.hiStems(x, z, r), D = new Float64Array(this.E.memory.buffer, this.K.o[0], n * 5); return Array.from({ length: n }, (_, k) => Array.from(D.subarray(k * 5, k * 5 + 5))); }
   // the tree p is in, knocked down: whether there was one

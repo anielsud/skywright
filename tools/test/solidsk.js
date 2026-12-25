@@ -1,6 +1,7 @@
 // Node suite: New York's collision boxes in C++ (kern/solids.h, src/solidsK.js) against the JavaScript grid they were ported from
 // (tools/test/ref/cityGrid.js), from the same builds' answers: the tall groups' as the World made them, and some low tiles'.
 import { inParts } from '../../src/setback.js';
+import { WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 export const nodeSuite = { files: ['kern/solids.h', 'kern/game.cpp', 'src/solidsK.js', 'src/numPack.js', 'src/cityKern.js', 'src/realCity.js', 'tools/test/ref/cityGrid.js', 'tools/test/solidsk.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 4 }];
@@ -14,7 +15,7 @@ export async function runCase(c) {
   for (const T of [...talls, ...lows]) { const t0 = performance.now(), a = A.take(T, T.of.tile), t1 = performance.now(), b = B.take(T, of(T)); tA += t1 - t0; tB += performance.now() - t1; n += a.length; a.forEach((e, i) => pairs.push([e, b[i]])); if (a.length !== b.length) add('as many boxes', false, `${a.length}, now ${b.length}`); }
   const R = mulberry32(5), some = pairs.filter(() => R() < 0.4); let bad = some.find(([a, k]) => as(a) !== as(B.entry(k)));
   add('the same entries', n > 2000 && lows.length === near.length && B.size === n && !bad, bad ? `${as(bad[0]).slice(0, 200)}, now ${as(B.entry(bad[1])).slice(0, 200)}` : `${some.length} of ${n} looked at; ${tA.toFixed(1)} ms to take them in, now ${tB.toFixed(1)}`);
-  const H = W.kern.hits, asked = () => { const n = H.at(p0, false); return n < 2 ? null : H.K.o[1]; }, p0 = { x: 0, y: 0, z: 0 }; Object.defineProperty(H, 'grid', { value: B, configurable: true }); /* (what stands in this World is these boxes, till the end of the test) */
+  const H = WorldK.of(W).hits, asked = () => { const n = H.at(p0, false); return n < 2 ? null : H.K.o[1]; }, p0 = { x: 0, y: 0, z: 0 }; Object.defineProperty(H, 'grid', { value: B, configurable: true }); /* (what stands in this World is these boxes, till the end of the test) */
   const boxes = (L, x, z, r) => L.flatMap((e) => (e.parts || [{ x: e[0], z: e[2], ux: e[5], uz: e[6], hl: e[7], hw: e[8] }]).filter((q) => !e.parts || (q.x - x) ** 2 + (q.z - z) ** 2 <= (r + Math.hypot(q.hl, q.hw)) ** 2).map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw, e[1], e[1] + e[3], as(e)].join()));
   const same = (what) => {
     let hits = 0, wrong = '', cnt = 0; const key = (e) => (e ? as(e) : null);

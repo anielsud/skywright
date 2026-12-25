@@ -22,7 +22,7 @@ struct Trunk { double x, y, z, r, h; };
 struct Fell { i32 i, j, k; }; // (a tree: its cell, its number there)
 struct Nest { double x, z, ux, uz, r2, y0, y1; i32 first, n; }; struct Nook { double u0, u1, w0, w1, y0, y1; }; // (a small place with solid things on it, a helipad or the marina: looked at within r2 (squared), y0..y1; its boxes in its own frame)
 enum { H_NONE, H_TREE, H_WALL, H_BUILDING }; // (H_BUILDING: one that can be knocked about; H_WALL: anything else solid)
-struct Found { i32 what, k; Fell tree; }; // (k: which building, or tree)
+struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark or a bridge's deck; -1: none)
 enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_PAGE = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, the page's own)
 enum { A_NEED, A_PARTS, A_LOOK, A_LAYOUT }; // what the page is asked: a village's chunks within y of x, z; building a's own boxes; what building a is made of, x its number in the wreck (into d: wall, roof, cell, glass, kind); the layout's walls within y of x, z (put in hiRoom; how many)
 #ifdef __wasm__
@@ -77,7 +77,7 @@ struct Hits {
   }
   int at(V3 p, bool trees, Found& f) {
     f = {}; if (trees && grove) for (int k = 0; (k = groveHit(grove, p, k, &f.tree.i)) >= 0; k++) { f.tree.k = k; if (!felled.n || !down(f.tree)) return f.what = H_TREE; }
-    bool other; f.k = building(p, other); if (other) return f.what = H_WALL; if (f.k >= 0) return f.what = town->s.p[f.k].dk >= 0 ? H_BUILDING : H_WALL;
+    bool other; f.k = building(p, other); if (other) { f.k = -2; return f.what = H_WALL; } if (f.k >= 0) return f.what = town->s.p[f.k].dk >= 0 ? H_BUILDING : H_WALL;
     return f.what = (wreck && wreckTop(wreck, p)) || (pad && padHit(pad, p)) || small(p) ? H_WALL : H_NONE;
   }
 
@@ -121,7 +121,7 @@ static bool wallOpen(double id, V3 p) { return HITS.open((int)id, p); }
 
 // ---- the page's side
 // what is the session's or the World's, each 0 when there's none
-EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* places, Wreck* w, const Launch* pad, int lay) { if (HITS.town != town) HITS.lows.n = 0; HITS.grove = g; HITS.town = town; HITS.places = places; HITS.wreck = w; HITS.pad = pad; HITS.lay = lay; HITS.built = 0; }
+EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* places, Wreck* w, const Launch* pad, int lay) { if (HITS.town != town) { HITS.lows.n = 0; if (town) for (int k = 0; k < town->s.n; k++) if (town->s.p[k].low) HITS.lows.push(k); } /* (lowered through this module made before: still to go back) */ HITS.grove = g; HITS.town = town; HITS.places = places; HITS.wreck = w; HITS.pad = pad; HITS.lay = lay; HITS.built = 0; }
 static void emptied(Solids& S) { S.free(); memset((void*)&S, 0, sizeof S); }
 // the landmarks' boxes, instead of those there were: x, z, ux, uz, hl, hw, foot, height, whose, whether that has several
 EX(hiMarks) void hiMarks(const double* d, int n) { emptied(HITS.marks); for (int k = 0; k < n; k++, d += 10) { const int e = HITS.marks.add(d, d[6], d[6] + d[7], 0, (int)d[8], d[9] != 0, -1, 0); HITS.marks.s.p[e].h = d[7]; } }

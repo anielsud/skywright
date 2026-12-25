@@ -2,6 +2,7 @@
 // and beside everything solid, the same walls and trunks round a point, in the same order; irregular buildings by their own boxes; the holes knocked in a building; trees felled and
 // buildings brought down, and a restart; a city's tiles dropped and brought back; a village's chunks nobody has come near yet. A city, a village place, a forest, the pad, helipads, marina.
 import { OldHits } from './ref/hits.js';
+import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
 import { TREE, BUILDING } from '../../src/hitsK.js';
@@ -10,7 +11,7 @@ export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 6 }, { id: 'lauterb
 const MARK = 1 << 28, TUBE = 1 << 29, PAGE = 1 << 30;
 export async function runCase(c) {
   const out = [], add = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { world: W } = await worldAt(c.world), H = W.kern.hits, old = OldHits.of(W), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
+  const { worldAt } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { world: W } = await worldAt(c.world), H = WorldK.of(W).hits, old = OldHits.of(W), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
   W.reset(); old.reset(); old.again(); const TOL = town ? 0 : 1.1e-3, OFF = town ? 0 : 0.01, KEYS = ['x', 'z', 'ux', 'uz', 'hl', 'hw', 'y0', 'y1']; /* (a village's entries are in single precision, a millimetre out at 16 km: its points are kept off the faces) */
   // ---- compared: a point; what is round one
   const seen = {}, saw = (k) => { seen[k] = (seen[k] || 0) + 1; };
@@ -61,7 +62,7 @@ export async function runCase(c) {
   // ---- buildings knocked about: holes, walls as high as what's left, heights back
   const D = W.destruct; D.fx = new Effects({ world: W }); const hit = some(E.filter((e) => e.dk && !e.fixed && !e.through && e[3] > 9 && e[3] < 60), 24).filter((e, i, L) => L.indexOf(e) === i), was = E.map((e) => e[3]), ev = [];
   const blows = (share) => { for (const e of hit) { const B = D.get(e), b = B.ob, s = D.state(B); D.damage(B, s.hp * share, { x: b.x + b.ux * b.hl * 0.98, y: s.y0 + (s.y1 - s.y0) * 0.5, z: b.z + b.uz * b.hl * 0.98 }, { x: -b.ux, y: 0, z: -b.uz }); } };
-  const K = W.kern.E, ways = (name, must) => { let open = 0, shut = 0, bad = ''; for (const e of [...hit, ...some(E, 30)]) for (const b of [old.box(e), { ...old.box(e), x: old.box(e).x + old.box(e).ux * old.box(e).hl * 0.95, z: old.box(e).z + old.box(e).uz * old.box(e).hl * 0.95, hl: 0.8, hw: 2 }]) about(b, e[1], e[1] + Math.max(e[3], 6), 60, (p) => { K.areset(); const a = old.passes(e, p), b = K.hiOpen(e.k, p.x, p.y, p.z) !== 0; if (a !== b) bad ||= `${b} at ${p.x}, ${p.y}, ${p.z}, not ${a}`; if (a) open++; else shut++; }); add(name, !bad && open >= must && shut > 500, bad || `${open} open, ${shut} shut`); };
+  const K = H.E, ways = (name, must) => { let open = 0, shut = 0, bad = ''; for (const e of [...hit, ...some(E, 30)]) for (const b of [old.box(e), { ...old.box(e), x: old.box(e).x + old.box(e).ux * old.box(e).hl * 0.95, z: old.box(e).z + old.box(e).uz * old.box(e).hl * 0.95, hl: 0.8, hw: 2 }]) about(b, e[1], e[1] + Math.max(e[3], 6), 60, (p) => { K.areset(); const a = old.passes(e, p), b = K.hiOpen(e.k, p.x, p.y, p.z) !== 0; if (a !== b) bad ||= `${b} at ${p.x}, ${p.y}, ${p.z}, not ${a}`; if (a) open++; else shut++; }); add(name, !bad && open >= must && shut > 500, bad || `${open} open, ${shut} shut`); };
   ways('nothing open before a blow', 0); blows(0.3); ways('through the holes', 30); blows(3); for (let f = 0; f < 400; f++) { ev.length = 0; D.update(1 / 60, D.fx, { x: hit[0][0], y: 100, z: hit[0][2] }, ev); }
   const low = hit.filter((e) => e[3] < was[E.indexOf(e)] - 1).length; add('some brought down', hit.length > 8 && low > 4 && H.lowered >= low, `${low} of ${hit.length}, ${H.lowered} lowered`);
   const ruins = (say) => { for (const e of hit) { const b = old.box(e); about(b, e[1], e[1] + e[3] + 6, 24, (p) => say(point(p))); say(round(b.x, b.z, 25)); } }; group('what is left of them', { 3: 50, wall: 50 }, ruins);
@@ -74,6 +75,7 @@ export async function runCase(c) {
       tile.buildLowStep(t, Infinity); group('...and back', { 3: 100, wall: 100 }, feel); const again = G.find(b.x, b.z, key), h = again >= 0 ? G.entry(again)[3] : NaN; add('...the ruin still one', cut < full - 1 && Math.abs(h - cut) <= 0.01, `${h} high, ${cut} before it went, ${full} whole`);
       D.reset(); add('...whole after a restart', G.entry(again)[3] === full, `${G.entry(again)[3]}, not ${full}`); tile.dropLow(t); }
   }
-  D.reset(); old.reset(); const wrong = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('all as high as they were after a restart', !wrong.length && H.lowered === 0, `${wrong.length} are not; ${H.lowered} lowered`); group('...and hit as they were', { 3: 100 }, ruins); ways('...with no holes', 0);
-  const all = { nyc: ['landmarks', 'under the', 'a tunnel', 'the launch pad', 'the helipads', 'the marina', '...and back'], lauterbrunnen: ['what stands in them', 'a forest', 'a tunnel'], islands: ['what stands in them', 'a forest', 'the marina'] }[c.id].filter((k) => !out.some((o) => o.name.startsWith(`${c.id}: ${k}`))); add('nothing left out', !all.length, all.join() || 'all there'); return out;
+  const all = { nyc: ['landmarks', 'under the', 'a tunnel', 'the launch pad', 'the helipads', 'the marina', 'what is left'], lauterbrunnen: ['what stands in them', 'a forest', 'a tunnel'], islands: ['what stands in them', 'a forest', 'the marina'] }[c.id].filter((k) => !out.some((o) => o.name.startsWith(`${c.id}: ${k}`))); add('nothing left out', !all.length, all.join() || 'all there');
+  if (c.id === 'islands') { W.kern.H = {}; const N = WorldK.of(W).hits; add('the module made again', N !== H && N.lowered > 0, `${N.lowered} lowered, as it finds them`); N.reset(); const w = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('...a restart puts back what the one before lowered', !w.length && low > 4, `${w.length} are not`); D.reset(); old.reset(); return out; }
+  D.reset(); old.reset(); const wrong = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('all as high as they were after a restart', !wrong.length && H.lowered === 0, `${wrong.length} are not; ${H.lowered} lowered`); group('...and hit as they were', { 3: 100 }, ruins); ways('...with no holes', 0); return out;
 }

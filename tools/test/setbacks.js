@@ -19,11 +19,12 @@
 //               Refiner: measured once that's done)
 //   cheap:      the boxes at load (an irregular building's are worked out when first wanted: how many were, and their
 //               work per building), and the most work any one building's took after load (counted, not timed)
-//   one bldg:   an irregular building's boxes are one building to destruction.js (towns.hit, heights, damage state)
+//   one bldg:   an irregular building's boxes are one building to destruction.js (hits.building, heights, damage state)
 //   topple:     a tall tower's toppling top (destruction.js topple) is its own boxes above the cut, moved with it: a
 //               plane hits the piece (pieceHit) and not the air beside it (New York: a few towers, while they fall)
 // Standalone (counts before and after, worst spots): node --import ./tools/test/node/setup.mjs tools/test/setbacks.js [place ...]
 import { VERGE } from '../../src/roadgrade.js';
+import { WorldK } from '../../src/worldK.js';
 import { FOOT } from '../../src/setback.js';
 const FS_MAX = FOOT.max;
 
@@ -297,13 +298,13 @@ async function topples(w, F) {
 }
 
 // An irregular building's boxes are one building to destruction.js: a point in any of them hits its entry
-// (towns.hit), cutting the building down cuts every box (World.wallBoxes heights), and it gets one damage state
+// (hits.building), cutting the building down cuts every box (World.wallBoxes heights), and it gets one damage state
 function perBuilding(w) {
   const D = w.destruct, T = w.towns, seen = new Set(), list = [], bad = []; let boxes = 0;
   for (const a of (T.city ? T.city.grid : T.grid).values()) for (const e of a) if (e.dk && !seen.has(e) && list.length < 25) { seen.add(e); if (!e.through && e.parts?.length >= 2 && e[3] > 6) list.push(e); }
   for (const e of list) {
     const n0 = D.states.size, mid = e[1] + e[3] / 2, at = (q) => `(${Math.round(q.x)}, ${Math.round(q.z)})`;
-    for (const q of e.parts) { const h = w.kern.hits.building({ x: q.x, y: mid, z: q.z }); if (!h) bad.push(`${at(q)}: no hit`); else if (h !== e && h.dk === e.dk) bad.push(`${at(q)}: another entry of the same building`); }
+    for (const q of e.parts) { const h = WorldK.of(w).hits.building({ x: q.x, y: mid, z: q.z }); if (!h) bad.push(`${at(q)}: no hit`); else if (h !== e && h.dk === e.dk) bad.push(`${at(q)}: another entry of the same building`); }
     const B = D.get(e); const y0 = D.state(B).y0; D.cut(B, y0 + 2);
     for (const q of e.parts) { boxes++; const got = w.wallBoxes(q.x, q.z, 0.5).filter((b) => b.e === e); if (!got.length && e[3] > 0.3) bad.push(`${at(q)}: not a wall box`); for (const b of got) if (Math.abs(b.y1 - (y0 + 2)) > 0.05) bad.push(`${at(q)}: ${b.y1.toFixed(1)} m tall, not ${(y0 + 2).toFixed(1)}`); }
     if (D.states.size !== n0 + 1) bad.push(`${at(e.parts[0])}: ${D.states.size - n0} damage states`);
