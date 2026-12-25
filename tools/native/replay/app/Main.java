@@ -1,13 +1,14 @@
 package com.skywright.replay;
 
 import android.app.Activity; import android.graphics.Bitmap; import android.graphics.Color; import android.opengl.*; import android.os.*; import android.view.*; import android.webkit.*; import android.widget.*;
-import java.io.*; import java.net.*; import java.nio.charset.StandardCharsets; import java.util.concurrent.CountDownLatch;
+import java.io.*; import java.net.*; import java.nio.charset.StandardCharsets; import java.util.concurrent.*;
 
 /** Fetches the recordings from the Mac, has the system's web view play each (browser), then plays each itself twice (the second finds its shaders kept) and sends back the numbers (../README.md). */
 public class Main extends Activity {
     static { System.loadLibrary("replay"); }
     static native String play(Surface s, String path, int w, int h);
     static native void close();
+    final ExecutorService core = Executors.newSingleThreadExecutor(); // (Filament's engine belongs to the thread that made it)
     TextView say; FrameLayout root; String host;
 
     @Override public void onCreate(Bundle b) {
@@ -47,10 +48,10 @@ public class Main extends Activity {
         Thread.sleep(go == 1 ? 3000 : 15000); CountDownLatch made = new CountDownLatch(1); SurfaceView[] v = new SurfaceView[1];
         runOnUiThread(() -> { v[0] = new SurfaceView(this); v[0].getHolder().setFixedSize(w, h); v[0].getHolder().addCallback(new SurfaceHolder.Callback() {
             public void surfaceCreated(SurfaceHolder s) { } public void surfaceDestroyed(SurfaceHolder s) { } public void surfaceChanged(SurfaceHolder s, int f, int a, int b) { made.countDown(); } }); root.addView(v[0], 0, new FrameLayout.LayoutParams(-1, -1)); });
-        made.await(); String[] r = new String[1]; Thread t = new Thread(() -> r[0] = play(v[0].getHolder().getSurface(), new File(getCacheDir(), name).getPath(), w, h)); t.start(); t.join();
+        made.await(); String r = core.submit(() -> play(v[0].getHolder().getSurface(), new File(getCacheDir(), name).getPath(), w, h)).get();
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); CountDownLatch got = new CountDownLatch(1); PixelCopy.request(v[0], b, x -> got.countDown(), new Handler(Looper.getMainLooper())); got.await();
-        ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 90, o); String q = "?by=app&name=" + name + "&go=" + go; post("/picture" + q, o.toByteArray()); post("/result" + q, r[0].getBytes(StandardCharsets.UTF_8));
-        Thread c = new Thread(Main::close); c.start(); c.join(); CountDownLatch gone = new CountDownLatch(1); runOnUiThread(() -> { root.removeView(v[0]); gone.countDown(); }); gone.await();
+        ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 90, o); String q = "?by=app&name=" + name + "&go=" + go; post("/picture" + q, o.toByteArray()); post("/result" + q, r.getBytes(StandardCharsets.UTF_8));
+        core.submit(Main::close).get(); CountDownLatch gone = new CountDownLatch(1); runOnUiThread(() -> { root.removeView(v[0]); gone.countDown(); }); gone.await();
     }
     void post(String path, byte[] b) throws IOException { for (int k = 0; ; k++) try { send(path, b); return; } catch (IOException e) { if (k == 20) throw e; SystemClock.sleep(3000); } } // (a minute for the network to come back)
     void send(String path, byte[] b) throws IOException { HttpURLConnection c = (HttpURLConnection) new URL(host + path).openConnection(); c.setDoOutput(true); c.setRequestMethod("POST"); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); } c.getResponseCode(); }

@@ -13,7 +13,7 @@ async function one(name, w, h) {
   const put = (e) => { const p = M._malloc(e.bytes) >>> 0; M.HEAPU8.set(e.b, p); return p; }; let e, load = 0, loadFrames = 0, big = 0; const all = [];
   while ((e = await entry()) && e.kind !== 3) { const p = e.count ? put(e) : 0, t = performance.now(); if (p) M._sg_tape(p, e.bytes, e.count); if (e.kind === 2) { M._sg_frame(0, 0); loadFrames++; } load += performance.now() - t; if (p) M._free(p); drain(); if ((big += e.bytes) > 2e7) { big = 0; await sleep(0); } }
   while ((e = await entry())) all.push({ kind: e.kind, bytes: e.bytes, count: e.count, p: e.count ? put(e) : 0 });
-  const t2 = performance.now(); for (let still = 0; still < 30 && performance.now() - t2 < 60000;) { await raf(); M._sg_frame(0, 0); stats(); still = U[56] ? 0 : still + U[1]; drain(); } const settleMs = performance.now() - t2;
+  const t2 = performance.now(); for (let still = 0, forced = -1; still < 30 && performance.now() - t2 < 180000;) { await raf(); M._sg_frame(0, 0); stats(); still = U[56] || U[71] !== forced ? 0 : still + U[1]; forced = U[71]; drain(); } const settleMs = performance.now() - t2;
   const gap = [], core = [], gpu = []; let at = 0, last = 0, ticks = 0; const g0 = performance.now();
   while (at < all.length) {
     const vsync = await raf(), t = performance.now(); ticks++;

@@ -16,7 +16,7 @@ Neither runs any of the game: what differs is the browser.
 
 - `record.js` stands in for `vendor/gfx/skygfx.js` while recording. The game is not changed. Every frame is one 60th of a second of the game,
   whatever it took to draw, so a slower player takes longer and draws the same pictures.
-- `play.js` and `app/player.cpp` take the same steps: load, draw until 30 frames in a row had no shader left to make, then the frames: at each
+- `play.js` and `app/player.cpp` take the same steps: load, draw until 30 frames in a row were drawn on time (none forced by the core's time limit: native Filament's own thread may still be busy with the load) with no shader left to make, then the frames: at each
   refresh of the screen the next one, if the core says it will draw (`sg_frame_ready`), as the game does.
 - Both smooth edges with 4 samples a pixel, or neither where a native window can't (the report's `samples`). `frames/s` and `gap` are what is seen; `core ms` is the calling thread's time in the core (native
   Filament makes its OpenGL calls on another thread; `cpu all` is every thread of the app); `start` leaves out fetching and unzipping.
