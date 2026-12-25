@@ -43,7 +43,7 @@ def({
   update(ctx) {
     const { R, K } = ctx; K.feed(); K.begin();
     for (const t of R.G.userData.tiles) { if (!t.built) continue; let r = R.tiles.get(t); if (r?.n === t.meshes.length) continue; if (!r) R.tiles.set(t, (r = { n: -1, sets: new Map() })); sync(ctx, t, r); }
-    K.frame(ctx.on && R.G.visible !== false);
+    K.send(); K.frame(ctx.on && R.G.visible !== false);
   },
   dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
 });
