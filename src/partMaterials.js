@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { PM } from './planeMaterials.js';
 import { named } from './named.js';
 import { copyLook, setLook } from './matLook.js';
+import { picture } from './pictures.js';
 
 const kind = (k, m) => { m.userData.cabKind = k; return m; }; // (cabKit.js surfaceKind)
 export const knobby = named('car.knobby', () => new THREE.MeshStandardMaterial({ color: 0x1c1c1e, metalness: 0, roughness: 0.93 }));
@@ -41,6 +42,20 @@ export const landLensMat = named('detail.landLensMat', () => { const c = PM.cano
 // coloured glass over the lamp: tinted, glossy, a little self-lit so it reads as a lit lens by day (cloned per light: the
 // assembly pass sets each one's colour)
 export const navLensMat = named('detail.navLensMat', () => new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.9, metalness: 0, roughness: 0.1, transparent: true, opacity: 0.86, depthWrite: false }));
+// ---------- a crew capsule's cabin (tools/models/parts/capsule.mjs) ----------
+// Inside a closed cabin the sky's reflection light would light every wall evenly (it reads as more sky): the cabin
+// materials take little of it, a faint glow of their own (no extra lights: the flight's light set is fixed) and
+// the sun only through the windows (the wall casts shadows).
+const cabin = (o) => Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.85, envMapIntensity: 0.2, ...o }));
+export const cabinPad = named('capsule.padMat', () => cabin({ color: 0xaeb3ba, map: picture('capsule-quilt', { srgb: true, repeat: [4, 4], anisotropy: 4 }), emissive: 0x15171a, side: THREE.BackSide })); // quilted cabin wall
+export const cabinWall = named('capsule.wallMat', () => cabin({ color: 0x8c929a, emissive: 0x111215 }));
+export const cabinRib = named('capsule.ribMat', () => cabin({ color: 0x4a4f57, roughness: 0.55, metalness: 0.4 }));
+export const cabinDeck = named('capsule.floorMat', () => cabin({ color: 0x3a3e45, roughness: 0.9 }));
+export const cabinPanel = named('capsule.panelMat', () => cabin({ color: 0x2b2f36, roughness: 0.6, metalness: 0.2, emissive: 0x0a0b0d, envMapIntensity: 0.4 }));
+export const cabinScreen = named('capsule.screenMat', (k) => { const t = picture(`capsule-screen${k}`, { srgb: true }); return new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.25, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.1 }); });
+export const cabinKnob = named('capsule.knobMat', (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, emissive: c, emissiveIntensity: 0.35 }));
+export const cabinSeat = named('capsule.seatMat', () => cabin({ color: 0x3b4450, roughness: 0.9, emissive: 0x0b0d10 }));
+export const cabinGlass = named('capsule.glassIn', () => new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, roughness: 0.05, transparent: true, opacity: 0.12, depthWrite: false }));
 // behind a capsule's windows
 export const liner = named('capsule.liner', () => new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.9, side: THREE.BackSide }));
 // flight-deck windows: the canopy glass, darker and less mirror-like (at the low angles you see them from, the bubble

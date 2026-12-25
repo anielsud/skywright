@@ -1,6 +1,7 @@
 // Cars and trucks, the heli cabin and the rocket stage. (index.mjs: how these become models.)
 import * as THREE from 'three';
-import { capsuleCouch, capsuleLayout, glassDisc, loop, profileR, revolveXY, winD } from '../../../src/capsule.js';
+import { profileR } from '../../../src/capsule.js';
+import { capsuleCouch, capsuleLayout, glassDisc, loop, revolveXY, winD } from './capsule.mjs';
 import { Rig, cornerGeometry, cornerLinks } from './carRig.mjs';
 import { M } from '../../../src/materials.js';
 import { PARTS, revolve, riseOf, smoothProfile } from '../../../src/parts.js';
