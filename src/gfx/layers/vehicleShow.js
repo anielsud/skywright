@@ -43,7 +43,6 @@ const isData = (t) => t.isDataTexture || !!t.image?.data, mipped = (t) => t.gene
 const samplerOf = (t) => SAMPLER.make({ min: mipped(t) || isData(t) ? MIN[t.minFilter] || 'linear' : t.minFilter === THREE.NearestFilter ? 'nearest' : 'linear', mag: t.magFilter === THREE.NearestFilter ? 'nearest' : 'linear', wrapS: wrap(t.wrapS), wrapT: wrap(t.wrapT), anisotropy: Math.min(2, t.anisotropy || 1) });
 // where it lies on what wears it, its rows as the renderer has them
 const layOf = (t) => { if (t.matrixAutoUpdate) t.updateMatrix(); const m = new THREE.Matrix3().fromArray(t.matrix.elements); return (flipped(t) ? m.premultiply(FLIPV) : m).elements; };
-const scr = globalThis.document?.createElement('canvas'), scrG = scr?.getContext('2d');
 // a layer's pictures in the renderer, one each however many vehicles wear it: { id, ver, uses }
 export class Pictures {
   constructor(ctx) { this.ctx = ctx; this.of = new Map(); this.dark = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(this.dark, new Float32Array(4), { width: 1, height: 1 }); } // (dark: one still on its way)
@@ -56,9 +55,8 @@ export class Pictures {
   }
   // drawn on since (a panel's screens): those parts of it again (userData.rects), or all of it
   again(t) {
-    const e = this.of.get(t); if (!e || e.ver === t.version) return; e.ver = t.version; const g = this.ctx.gfx, im = t.image, W = im.width, H = im.height, d = im.data; if (d) { g.textureData(e.id, d instanceof Float32Array ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), { width: W, height: H }); return; }
-    const R = t.userData.rects; for (const [x, y, w, h] of R?.length ? R.splice(0) : [[0, 0, W, H]]) { if (!x && !y && w === W && h === H) { g.uploadImage(e.id, im); continue; } if (scr.width !== w || scr.height !== h) { scr.width = w; scr.height = h; } else scrG.clearRect(0, 0, w, h); /* (a canvas of just that part: some browsers take part of one wrongly) */
-      scrG.drawImage(im, x, y, w, h, 0, 0, w, h); g.uploadImage(e.id, scr, { x, y, width: w, height: h }); } if (mipped(t) && (W > 1 || H > 1)) g.generateMipmaps(e.id);
+    const e = this.of.get(t); if (!e || e.ver === t.version) return; e.ver = t.version; const g = this.ctx.gfx, im = t.image, W = im.width, H = im.height, d = im.data; if (d) { const F = d instanceof Float32Array, B = F ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), Z = t.userData.rects; if (Z?.length && !F) for (const [, y, , h] of Z.splice(0)) g.textureData(e.id, B.subarray(y * W * 4, (y + h) * W * 4), { y, width: W, height: h }); /* (whole rows) */ else g.textureData(e.id, B, { width: W, height: H }); if (Z && mipped(t)) g.generateMipmaps(e.id); return; }
+    g.uploadImage(e.id, im); if (mipped(t) && (W > 1 || H > 1)) g.generateMipmaps(e.id);
   }
   leave(t) { const e = this.of.get(t); if (e) e.uses--; }
   // how picture t is worn (kern/build/coats.h picture): its texture (a dark one till it has come), how it's read, whether its rows are the other way up, whether it changes nothing, where it lies
@@ -100,7 +98,7 @@ export class Show {
   }
   // a frame of it: on: to be drawn at all; root: where it is (a vehicle's own root unless said)
   frame(on, camera) {
-    const B = this.built; if (B && !B.V) return; if (B?.hung?.some((h) => !this.hung.has(h.mesh))) { this.stale = true; } const t0 = performance.now(), E = this.E, p = this.p, root = B ? B.root : this.root, C = B?.craft; root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); if (this.lamps) this.lamps.onBeforeRender(rendererStub(), this.ctx.scene, camera, this.lamps.geometry, this.lamps.material, null);
+    const B = this.built; if (B && !B.V) return; if (B?.hung && hungOn(B).some((o) => !this.hung.has(o))) this.stale = true; const t0 = performance.now(), E = this.E, p = this.p, root = B ? B.root : this.root, C = B?.craft; root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); if (this.lamps) this.lamps.onBeforeRender(rendererStub(), this.ctx.scene, camera, this.lamps.geometry, this.lamps.material, null);
     for (const [t] of this.wears) if (t.version !== this.pics.of.get(t)?.ver) this.pics.again(t); if (this.bareArt && there(this.scheme.art) && this.scheme.art.image) this.stale = true; /* (its scheme's pictures are in: made again with them) */
     let send = !!C && (C !== this.craft || C.changed); this.craft = C; if (send) this.uploads++; on = on && shown(root);
     for (let k = 0; k < 4096; k++) { E.penBegin(p); for (const [i, t] of this.late) if (there(t)) this.give(i); const r = E.showFrame(p, this.seen(on, camera, root.matrixWorld.elements, send)); let L = null; if (r === ASKS) { const a = E.showAsks(p) >>> 0, [n] = new Int32Array(E.memory.buffer, a, 1); L = new Int32Array(E.memory.buffer, a + 4, n).slice(); }
@@ -127,7 +125,7 @@ export class Shown {
 }
 // the page's own meshes under a root, drawn by themselves (a stand, a part): not a vehicle's, nor its people, nor what another layer draws
 export const looseIn = (root, built = null) => { const out = []; const walk = (o) => { if (built && o === built.root) return; if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && (o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) && o.geometry.attributes.position?.count && o.geometry.index?.count !== 0) out.push(o); o.children.forEach(walk); }; walk(root); return out; };
-export const hungOn = (built) => (built.hung || []).map((h) => h.mesh);
+export const hungOn = (built) => { const L = []; for (const { mesh } of built.hung || []) mesh.traverse((o) => { if (o.isMesh) L.push(o); }); return L; };
 
 // ---------------- the player's ----------------
 /* the warm-up (src/gfx/LAYERS.md "Warm-up"): veh:<output> for each this vehicle can be drawn with (show.h showMats). No vehicle yet: no facts, every one warmed.

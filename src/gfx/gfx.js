@@ -30,7 +30,6 @@ export const OP = {
   DRAW_SHADOWS: 0x021d, SHADOW_CONFIG: 0x0250, /* #642 Medium: who casts; the sun's shadow map (shadows.inl) */
   POST_CONFIG: 0x0251, /* #642 Medium 2: view 1's post-processing (post.inl) */
   POST_SCREEN: 0x0252, /* #642 Ultra post: ambient occlusion, shafts, shock, shimmer (post.inl) */
-  LOD_CONFIG: 0x0240, LOD_GROUP: 0x0241, LOD_CELL: 0x0242, LOD_FURN: 0x0243, LOD_DROP: 0x0244, /* #642: the city's distance levels (citylod.inl) */
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
   SAMPLER_LIMITS: 0x0114, TARGET_CREATE: 0x0170, TARGET_DESTROY: 0x0171, READBACK: 0x0172,
@@ -611,30 +610,6 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         const ids = [], slot = []; for (let i = 0; i < n; i++) { ids.push(u[4 + 2 * i]); slot.push(u[5 + 2 * i]); }
         return { ranked: u[0], slots: u[1], overflow: u[2], ids, slot };
       } finally { M._free(ptr); }
-    },
-    /* #642: the city's distance levels in the core (gfx/core/citylod.inl, INTERFACE.md LOD_*): settings (reset: every
-       group forgotten), a group (its cells' and furniture's ids in its order), a cell, a furniture kind (group -1: a low
-       tile's), furniture gone; cityLod: the decision for the camera at (x, y, z), now (the packet so far flushed first),
-       as an Int32Array view valid until the next call into the core (sg_city_lod's answer) */
-    lodConfig({ levelD, furnD, farD, groupR, furnFar, visMove, farSet, reset = false }) {
-      P.begin(OP.LOD_CONFIG, 0, 88).u32(levelD.length).u32((farSet ? 1 : 0) | (reset ? 2 : 0)).u32(0).u32(0); for (let k = 0; k < 4; k++) P.f64(levelD[k] ?? 0); P.f64(furnD).f64(farD).f64(groupR).f64(furnFar).f64(visMove).end();
-    },
-    lodGroup(group, x, z, lv, cells, furn) {
-      P.begin(OP.LOD_GROUP, 0, 48 + 4 * (cells.length + furn.length)).u32(group).u32(cells.length).u32(furn.length).u32(0); for (let k = 0; k < 4; k++) P.i32(lv[k] | 0); P.f64(x).f64(z);
-      for (const c of cells) P.u32(c); for (const f of furn) P.u32(f); P.end();
-    },
-    lodCell(cell, { box, main, all, far = null }) {
-      P.begin(OP.LOD_CELL, 0, 168).u32(cell).u32(far ? 1 : 0).i32(main).i32(all).i32(far ? far.oE : 0).u32(0).f64s(box, 6).f64(far ? far.cx : 0).f64(far ? far.cz : 0).f64(far ? far.r : 0);
-      for (let k = 0; k < 17; k++) P.i32(far ? far.off[k] : 0); P.u32(0).end();
-    },
-    lodFurn(furn, group, bb, cx, cz) { P.begin(OP.LOD_FURN, 0, 72).u32(furn).i32(group).f64s(bb, 6).f64(cx).f64(cz).end(); },
-    lodDrop(furn) { P.begin(OP.LOD_DROP, 0, 4 + 4 * furn.length).u32(furn.length); for (const f of furn) P.u32(f); P.end(); },
-    cityLod(x, y, z, groups, shadows, force) {
-      if (dead) return null;
-      if (!P.empty) send((p, n) => M._sg_submit(p, n));
-      const n = call(() => M._sg_city_lod(x, y, z, groups >>> 0, shadows ? 1 : 0, force ? 1 : 0));
-      if (!(n > 0)) return null;
-      return new Int32Array(M.HEAPU8.buffer, call(() => M._sg_city_lod_out()), n);
     },
     /* ---- submission ---- */
     flush() { return send((p, n) => M._sg_submit(p, n)); },

@@ -1,4 +1,4 @@
-// A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (what gfx/layers/vehicleLean.js explains) and the whole program's vertex
+// A vehicle's geometry through the compiled module (kern/vehicle.cpp): the lean paint bake (what tools/test/ref/airlayers/vehicleLean.js explains) and the whole program's vertex
 // layout. three's BufferAttributes in, read where they lie; what's made is read where it lies too: views of the works' room,
 // good until it's next asked for anything, so they're sent at once and copied nowhere.
 import { works, worksIf as mod, put, nums, attr } from './worksK.js';

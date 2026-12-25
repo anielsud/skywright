@@ -151,7 +151,7 @@ The rest are the reasons for those rules, measured as they were chosen (names of
   stripe and lost the wing's panel lines; 6 mm with 0.05 shows nothing past the strobes' noise. The diagnostics' 'A / B
   vehicle full detail' rows time it on the tablet.
 - **The lean family in the game** (#642 vehicle lean adopt; `vehicle.js` leanKind / leanBuild / leanStep, the bake
-  `kern/vehicle.cpp` paint, explained in [`vehicleLean.js`](../vehicleLean.js), programs `gfx/materials/vehicle_lean.mat`, CONVENTIONS.md "A cheap vehicle
+  `kern/vehicle.cpp` paint, explained in [`vehicleLean.js`](../../../../tools/test/ref/airlayers/vehicleLean.js), programs `gfx/materials/vehicle_lean.mat`, CONVENTIONS.md "A cheap vehicle
   program"). Per batch (and per mesh drawn by itself in the hangar's way), `leanKind` picks:
   - `vehicle_lean_grime` for a panelled skin (its one panel map as AO, roughness and bump; `_skin` if its grime is 0),
     `vehicle_lean_cc` / `_px` for a plain part with / without clearcoat, `vehicle_lean_glass` for a canopy;

@@ -122,11 +122,6 @@ enum SgOp {
     SG_OP_POST_CONFIG        = 0x0251, /* [IMPL]   SgPostConfig: view 1's post-processing (grade, bloom, vignette, FXAA) on / off and its settings, at run time (#642 Medium 2, post.inl) */
     SG_OP_POST_SCREEN        = 0x0252, /* [IMPL]   SgPostScreen: view 1 drawn into the core's own colour and depth and put on the screen with ambient occlusion, sun shafts, shock, shimmer (#642 Ultra post, post.inl) */
     SG_OP_DRAW_PARTS         = 0x021C, /* [IMPL]   SgDrawParts + SgDrawPart[count]: index ranges of a ranked drawable drawn on their own near the camera (#642 near split, drawbox.inl) */
-    SG_OP_LOD_CONFIG         = 0x0240, /* [IMPL]   SgLodConfig: the city's distance levels' settings (#642, citylod.inl); flags SG_LOD_RESET forgets every group */
-    SG_OP_LOD_GROUP          = 0x0241, /* [IMPL]   SgLodGroup + u32 cells[nCells] + u32 furn[nFurn]: a tall group (replaced) */
-    SG_OP_LOD_CELL           = 0x0242, /* [IMPL]   SgLodCell: a cell of a group, its far copies' sectors (replaced: answered again) */
-    SG_OP_LOD_FURN           = 0x0243, /* [IMPL]   SgLodFurn: a roof furniture kind's box (group -1: a low tile's) */
-    SG_OP_LOD_DROP           = 0x0244, /* [IMPL]   u32 count + u32 furn[count]: roof furniture gone */
     SG_OP_GLOBALS            = 0x0220, /* [IMPL]   u32 count + SgGlobal[count]; record flags = view (0 = all): sun, fog, time... */
     SG_OP_STATS_CONFIG       = 0x0230, /* [IMPL]   SgStatsConfig: optional stats (C2h); off by default */
     SG_OP_FRAME_POLICY       = 0x0231, /* [IMPL]   SgFramePolicy: whether a frame Filament declines is drawn (G1) */
@@ -496,38 +491,6 @@ typedef struct SgOccConfig { uint32_t flags; uint32_t max; uint32_t corners; uin
    building's box (centre x, z, axis x, z, half sizes along and across, top y: the camera inside it skips it); its
    tile (ti, tj) and ord (its place in that tile's lists: the visiting order ties are broken by); dk its damage key
    (0 = none) */
-/* The city's distance levels (#642, draw-side CPU; gfx/core/citylod.inl, INTERFACE.md section 7): src/realCity.js
-   update's per-move pass over the tall groups, decided by the core from the camera the caller passes to sg_city_lod
-   (synchronous: the game reads some of the answer back at once). levelD[levels]: the group levels' distances
-   (descending); furnD the roof furniture's and the near cells' furniture indices' reach; farD a cell's far distance
-   (from its box); groupR what a group's distance is less (m); furnFar the furniture's far level; visMove the gate (m
-   moved before it is worked out again). SG_LOD_FAR_SET: two or more far cells of a group draw as its far set. */
-#define SG_LOD_SECT 16
-#define SG_LOD_FAR_SET 1u
-#define SG_LOD_RESET 2u
-#define SG_LOD_HAS_FAR 1u
-typedef struct SgLodConfig { uint32_t levels; uint32_t flags; uint32_t reserved[2]; double levelD[4]; double furnD, farD, groupR, furnFar, visMove; } SgLodConfig; /* 88 bytes */
-/* a group: its centre (x, z), lv[levels] its own far mesh's index count per level, its cells' and furniture's ids */
-typedef struct SgLodGroup { uint32_t group; uint32_t nCells; uint32_t nFurn; uint32_t reserved; int32_t lv[4]; double x, z; } SgLodGroup; /* 48 bytes */
-/* a cell: its world box; main / all its near mesh's index count without / with the roof furniture's indices; with
-   SG_LOD_HAS_FAR its far mesh: oE its first run's end, off[SECT + 1] its sectors' starts, (fcx, fcz) its middle, fr its reach */
-typedef struct SgLodCell { uint32_t cell; uint32_t flags; int32_t main, all, oE; uint32_t reserved; double box[6]; double fcx, fcz, fr; int32_t off[SG_LOD_SECT + 1]; uint32_t pad; } SgLodCell; /* 168 bytes */
-typedef struct SgLodFurn { uint32_t furn; int32_t group; double bb[6]; double cx, cz; } SgLodFurn; /* 72 bytes: bb about (cx, 0, cz) */
-/* the answer's flags (sg_city_lod) */
-#define SG_LOD_G_NEAR 1u
-#define SG_LOD_G_ONE 2u
-#define SG_LOD_G_FURN 4u
-#define SG_LOD_G_SHADOW 8u
-#define SG_LOD_G_FAR_CHANGED 16u
-#define SG_LOD_C_FAR 1u
-#define SG_LOD_C_NEAR_SHOWN 2u
-#define SG_LOD_C_FAR_SHOWN 4u
-#define SG_LOD_C_NEAR_RANGE 8u
-#define SG_LOD_C_FAR_RANGE 16u
-#define SG_LOD_C_HAS_FAR 32u
-#define SG_LOD_F_SHOWN 1u
-#define SG_LOD_F_FAR 2u
-#define SG_LOD_F_SET_SHOWN 4u
 typedef struct SgOccluder { double c[3]; double ux, uz, hl, hw, hh, r, a; double b[7]; int32_t ti, tj; uint32_t ord, dk; } SgOccluder; /* 152 bytes */
 
 /* Globals (C2, gfx/core/core_globals.inc; INTERFACE.md section 7): 32 float4 slots.
@@ -737,14 +700,6 @@ uint32_t sg_warm_info(uint32_t* out, uint32_t cap);
 /* (#642 D1) The ledger's marks, one byte per material id from 0 (bits 0-1 warmed plain / skinned, bits 4-5 drawn plain /
    skinned), at most cap. Returns how many were written. */
 uint32_t sg_warm_marks(uint8_t* out, uint32_t cap);
-/* (#642) The city's distance levels for the camera at (x, y, z) (LOD_*): groups the caller's group count, shadows its
-   shadow switch, force 1 to work them out whatever the gate says. Returns the answer's length in int32 words; the
-   answer is at sg_city_lod_out() until the next call: [moved, nGroups, nCells, nFurn], then nGroups x [group, flags
-   SG_LOD_G_*, its own far mesh's count, the far city's class 1-4], nCells x [cell, flags SG_LOD_C_*, near count, far
-   start, far count] (only cells whose answer changed), nFurn x [furn, flags SG_LOD_F_*] (only changed). Not moved:
-   [0, 0, 0, 0]. */
-int32_t sg_city_lod(double x, double y, double z, uint32_t groups, uint32_t shadows, uint32_t force);
-const int32_t* sg_city_lod_out(void);
 
 #if defined(__EMSCRIPTEN__)
 /* Web only: make a WebGL 2 context on the canvas matching the CSS selector, then sg_create.

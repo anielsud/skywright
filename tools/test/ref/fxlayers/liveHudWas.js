@@ -17,7 +17,7 @@
 // (liveDisplays: seen from the cockpit).
 // Angles in degrees: az right of the nose, el up from it (in the cockpit part's frame, -Z forward, +Y up).
 import * as THREE from 'three';
-import { REST, liveStats, liveRenderer, uploadRegion } from '../../../../src/liveDisplays.js';
+import { REST, liveStats, liveRenderer, uploadRegion } from '../living/liveDisplays.js';
 import { pictureImage } from '../../../../src/pictures.js';
 
 const AZ = 8, EL0 = 0, EL = 8; // the canvas' half-width and its centre's elevation and half-height
@@ -35,6 +35,7 @@ function r8(c, wrap = false) {
 // the pitch ladder (its horizon line, a rung every 5 degrees: by elevation, -90 at the bottom .. 90 at the top, and azimuth, -LADW .. LADW) and the heading tape (0..360 degrees across): stored
 // pictures (tools/bake/pictures/hud.js), their red alone. Nothing till they're in (the hangar builds the vehicle again then)
 const ladderTex = () => (_lad ||= red('jet-ladder')) || NONE, tapeTex = () => (_tape ||= red('jet-tape', true)) || NONE;
+export const forgetPictures = () => { _lad = _tape = null; }; // (tests: a suite before in this process may have had them made from other pictures)
 const NONE = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat, THREE.UnsignedByteType); NONE.needsUpdate = true;
 function red(name, wrap = false) {
   const im = pictureImage(name); if (!im) return null; const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0); return r8(c, wrap);

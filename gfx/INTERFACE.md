@@ -37,7 +37,6 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_warm_info(out, cap)` | The warm-up and the first-draw ledger (#642 D1): out[0..7] = loading phase on, warm draws queued, warm draws drawn, (material, variant) pairs drawn for real, of them first drawn while loading, first drawn after loading with no warm draw (must stay 0), n, warm draws skipped (already drawn); then n triples (material, variant, frame) of those un-warmed first draws. Returns n | IMPL (`prewarm.html?warm=1`) |
 | `sg_warm_marks(out, cap)` | The ledger's marks (#642 D1), one byte per material id from 0: bits 0-1 warmed plain / skinned, bits 4-5 drawn plain / skinned. Returns how many were written. For the report of what was warmed and never drawn | IMPL |
 | `sg_cull_info(out)` | The last drawn frame's cull pieces and instance blocks (#642 cull2, `DRAW_PARTS` with cull, `INSTANCES_BLOCKS`): out[0..9] = drawables drawn as cull pieces, pieces in view, runs drawn, their triangles, triangles culled by piece; instance sets with blocks drawn, blocks in view, instances drawn of them, instances culled by block, packs uploaded; out[10] (#642 lod-far) triangles of pieces in view left out by their distance level. out holds 11 words. Returns out[0]. For checks and diagnostics | IMPL (`order.html`, `instancing.html`) |
-| `sg_city_lod(x, y, z, groups, shadows, force)`, `sg_city_lod_out()` | The city's distance levels for the camera at (x, y, z) (#642, `LOD_*`, section 7), now: the caller's group count and shadow switch (the gate's inputs), force 1 to work them out whatever the gate says. Returns the answer's length in int32 words, the answer at `sg_city_lod_out()` until the next call. Synchronous because the game reads the answer back at once; flush the packet first (gfx.js `cityLod` does) | IMPL (`order.html`) |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
 | `sg_version()` | `SG_VERSION` (1) | IMPL |
@@ -144,11 +143,6 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0219 | OCC_DRAW | u32 drawable, u32 count + f64[6 * count]: the world boxes (min, max) it is tested by, replacing any it had (0 boxes: tested, never occluded) | IMPL (`order.html`) |
 | 0x021A | OCC_LIVE | u32 count + u32[count] (drawable id, bit 31 = its occluders count). Default: they do not | IMPL (`order.html`) |
 | 0x021B | OCC_DEAD | u32 count + u32[count] (damage key, bit 31 = damaged: its occluders do not count); record flags 1: none damaged first | IMPL (`order.html`) |
-| 0x0240 | LOD_CONFIG | `SgLodConfig` (88): u32 levels (1..4), flags (1 far sets, 2 reset: every group, cell and furniture forgotten), 2 reserved, f64 levelD[4] (descending), furnD, farD, groupR, furnFar, visMove. The distance levels' settings (section 7) | IMPL (`order.html`) |
-| 0x0241 | LOD_GROUP | `SgLodGroup` (48: u32 group, nCells, nFurn, reserved, i32 lv[4], f64 x, z) + u32 cells[nCells] + u32 furn[nFurn]: a tall group, its own far mesh's index count per level, its cells and furniture in its order (replaced) | IMPL (`order.html`) |
-| 0x0242 | LOD_CELL | `SgLodCell` (168: u32 cell, flags (1 has far copies), i32 main, all, oE, reserved, f64 box[6], far centre x, z, reach, i32 off[17], pad): a cell (replaced; what it was last answered forgotten) | IMPL (`order.html`) |
-| 0x0243 | LOD_FURN | `SgLodFurn` (72: u32 furn, i32 group (-1: a low tile's), f64 box[6] about (cx, 0, cz), cx, cz): a roof furniture kind | IMPL (`order.html`) |
-| 0x0244 | LOD_DROP | u32 count + u32 furn[count]: roof furniture gone | IMPL (`order.html`) |
 | 0x021D | DRAW_SHADOWS | u32 count + count x { u32 drawable, u32 flags (`SG_D_CAST_SHADOWS` 2, or 0) }: who casts into the sun's shadow map, at run time (#642 Medium; a drawable made with `SG_D_CAST_SHADOWS` casts from the start). Receiving is the material's: section 7 "Shadows" | IMPL (`shadow.html`) |
 | 0x0250 | SHADOW_CONFIG | `SgShadowConfig` (48): flags (1 on, 2 stable cascades, 4 no LiSPSM), mapSize (a power of two 8..4096), cascades (1..4), reserved; f32 shadowFar, nearHint, farHint, constantBias, normalBias, splits[3] (a float of 0 keeps Filament's default). The sun's shadow map on / off at run time (#642 Medium): section 7 "Shadows" | IMPL (`shadow.html`) |
 | 0x0251 | POST_CONFIG | `SgPostConfig` (48): flags (1 on, 2 FXAA, 4 bloom, 8 bloom threshold, 16 bloom added), bloomResolution (0 or 64..2048), bloomLevels (0..11), lutSize (0 or 16..64); f32 bloomStrength (0..1), saturation, contrast (0..4, 1 = none), warmth (-4..4, 0 = none), vignette (Filament's midPoint, 0 = off), vignetteRoundness, vignetteFeather, reserved. View 1's post-processing on / off at run time (#642 Medium 2): section 7 "Post-processing" | IMPL (`post.html`) |
@@ -513,22 +507,6 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   three's `Matrix4.invert` of the `CAMERA` model matrix: the same frames give the same occluded set, counts and
   pixels (`tools/test/occlusion_parity.py`). `sg_occ_info` (gfx.js `occInfo`) reads the last pass back for checks
   (counts, each tested drawable and whether it was occluded); nothing reads it per frame.
-- **The city's distance levels by the core** (`LOD_*`, `gfx/core/citylod.inl`, #642). Not used by the game since
-  `kern/town.h` chooses them; to go when the core is next built. `src/realCity.js levels` (what
-  Classic runs: once the camera has moved `visMove` m, or the group count or the shadows changed, or a far copy came
-  in) moved into the core for New mode: per tall group its height level (its own far mesh's count: `lv[k]` past
-  `levelD[levels - 1 - k]` from its centre less `groupR`, none while near), whether it is near (within the last level),
-  per cell whether it is far (its far copies made and its box more than `farD` from the camera), drawn near (with its
-  furniture indices, `all`, within `furnD`, else `main`), far on its own (its facing sectors only: realCity.js
-  `farRange`'s rule on its 16 sector starts) or in the group's far set (two or more far cells, with the far-sets flag),
-  the furniture's visibility (near, within `furnD`) and far level (more than `furnFar` from its box), the far city's
-  class (1 near, then 2-4 by level). The caller sends the groups, cells and furniture once (and a group again when its
-  far copies arrive), then calls `sg_city_lod` once a page frame with the camera: on a frame the gate keeps shut the
-  answer is one word; on a move it is every group's answer (the caller writes the skyline's levels and the far city's
-  classes from it and makes a far set whose cells changed) and only the cells and furniture whose answer changed. No
-  drawable is touched: the caller writes the answer into its records (buildings.js then sends only records that
-  changed). Arithmetic as realCity.js's in doubles (V8's `Math.hypot` reproduced; `atan2`, `asin`, `fmod` fdlibm's in
-  both): `tools/test/lod_parity.py` runs the JavaScript decision beside it on every frame and compares every field.
 - **Globals** (C2, IMPL; `gfx/core/core_globals.inc`). Stock Filament 1.82 has no user-defined global uniform
   block for custom materials. It has four float4 **material globals per view** (`View::setMaterialGlobal`, read in
   a material with `getMaterialGlobal0..3()`, `shaders/src/common_getters.glsl`), carried in the per-view uniform
