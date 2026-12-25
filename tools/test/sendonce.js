@@ -1,7 +1,7 @@
-// Node suite: what the draw side sends only when it changed is sent when it did: a standard material's parameters (ref/airlayers/threeKit.js stdParams), a lamp's and a building's, the layout's water told of (layout/runtime.js wet), and what a layer shows (shown.js): nothing sent twice, each thing
+// Node suite: what the draw side sends only when it changed is sent when it did: a standard material's parameters (ref/airlayers/threeKit.js stdParams), a lamp's and a building's, and what a layer shows (shown.js): nothing sent twice, each thing
 // read sent when it changes.
-export const nodeSuite = { files: ['src/layout/runtime.js', 'tools/test/ref/airlayers/shown.js', 'tools/test/sendonce.js'], headless: true };
-export const cases = () => [{ id: 'materials', cost: 1 }, { id: 'water', cost: 1 }, { id: 'layers', cost: 1 }];
+export const nodeSuite = { files: ['tools/test/ref/airlayers/shown.js', 'tools/test/sendonce.js'], headless: true };
+export const cases = () => [{ id: 'materials', cost: 1 }, { id: 'layers', cost: 1 }];
 export async function runCase(c) {
   const THREE = await import('three'), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
   if (c.id === 'materials') {
@@ -12,19 +12,6 @@ export async function runCase(c) {
     const each = { colour: () => { m.color.g = 0.9; }, opacity: () => { m.opacity = 0.4; }, glow: () => { m.emissive.r = 0.5; }, 'glow strength': () => { m.emissiveIntensity = 3; }, roughness: () => { m.roughness = 0.2; }, metalness: () => { m.metalness = 0.7; }, map: () => { m.map = tex(); }, 'map redrawn': () => { m.map.needsUpdate = true; }, 'map moved': () => { m.map.offset.x = 0.25; }, 'map scaled': () => { m.map.repeat.y = 3; },
       'roughness map': () => { m.roughnessMap = tex(); }, 'glow map': () => { m.emissiveMap = tex(); }, sides: () => { m.side = THREE.DoubleSide; }, 'depth write': () => { m.depthWrite = false; }, 'depth test': () => { m.depthTest = false; }, offset: () => { m.polygonOffset = true; m.polygonOffsetFactor = -1; }, 'offset units': () => { m.polygonOffsetUnits = -2; }, cutout: () => { m.alphaTest = 0.5; }, tone: () => { m.toneMapped = false; }, fog: () => { m.fog = false; }, 'no map': () => { m.map = null; } };
     const miss = []; for (const [k, f] of Object.entries(each)) { f(); const a = ask(), z = ask(); if (!a || z) miss.push(`${k} ${a} ${z}`); } ok(`each of ${Object.keys(each).length} changes is sent, once`, !miss.length, miss.join(', ')); ok('asked another way (a colour each): sent', ask({ instColor: true }) > 0 && ask({ instColor: true }) === 0);
-  }
-  /* (the sea is cut out under a layout chunk that is drawn: its own water must be there all the while, and the draw side told of every change) */
-  if (c.id === 'water') {
-    const { Layout } = await import('../../src/layout/runtime.js'), L = Object.create(Layout.prototype), w = () => ({ pos: new Float32Array(9), dep: new Float32Array(3), idx: new Uint16Array([0, 1, 2]) });
-    const sk = { E: { stShow() {}, stStep: () => 0, stDrop() {} }, p: 1, drawn: () => true };
-    Object.assign(L, { sk, mats: {}, group: { remove() {} }, wet: new Map(), blocks: new Map(), blocksDirty: new Set(), waterVer: 0, byNum: [], eager: () => false });
-    const C = [0, 1].map((i) => ({ n: i, k: i + ',0', ix: i, iz: 0, L: { ix: i, iz: 0 }, d: { fine: { water: w() }, coarse: { surf: {}, water: w() } } })), no = new Map(), num = (o) => no.get(o) ?? (no.set(o, no.size), no.size - 1), has = () => [...L.wet].map(([k, o]) => k + '#' + num(o)).sort().join(), own = (c) => L.wet.has(c.k), block = (c) => [...L.wet].some(([k, o]) => k.startsWith('block ') && o.parts.includes(c.d.coarse.water));
-    let seen = has(), ver = 0, untold = 0, dry = 0; const step = (f) => { f(); const s = has(); if (s !== seen && L.waterVer === ver) untold++; seen = s; ver = L.waterVer; for (const c of C) if (c.shown && !own(c) && !block(c)) dry++; };
-    const merge = () => { for (const k of L.blocksDirty) { const B = L.blocks.get(k); if (B) L.blockMesh(B); } L.blocksDirty.clear(); };
-    for (const c of C) step(() => L.show(c, 'fine')); ok('fine: each its own', C.every(own));
-    step(() => L.show(C[0], 'coarse')); ok('turning coarse, its water stays till the block has it', own(C[0])); step(merge); ok('then it is the block\'s, once', !own(C[0]) && block(C[0]) && L.wet.size === 2, seen);
-    step(() => L.show(C[1], 'coarse')); step(merge); step(() => L.show(C[0], 'fine')); step(merge); step(() => L.show(C[0], 'coarse')); step(() => L.show(C[0], 'fine')); step(merge);
-    ok('never a drawn chunk without water', !dry, dry); ok('every change told', !untold, untold);
   }
   /* (each number read is changed in turn: sent, once; a frame after which nothing changed sends nothing) */
   if (c.id === 'layers') {

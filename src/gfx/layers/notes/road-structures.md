@@ -39,7 +39,7 @@ each mesh over once with the kind of thing it is, and C++ makes the records, sho
   as such (read as whole numbers, the stone was one flat colour).
 - **world.layout.group's structures**: per chunk walls (shown while their block has no merged walls), per fine chunk
   rails and sleepers, per block ballast, rail decks with their piers, rail tubes; made and removed with the chunks
-  (runtime.js). NYC start: 15 + 2 wall meshes (37k triangles), rails 1 near (0.7k), 2 decks (10k), 1 tube;
+  (kern/lining.h). NYC start: 15 + 2 wall meshes (37k triangles), rails 1 near (0.7k), 2 decks (10k), 1 tube;
   Lauterbrunnen: 27 + 5 walls (24k), 6 near rails (138k), 5 decks (8.8k), 7 tubes (1.8k).
 - **Not in any of these** and still unported: the rail line (`net.rail`: no place has one today). The Statue of Liberty and the road ribbons: ported since
   ([world-rest.md](world-rest.md)).
@@ -47,8 +47,8 @@ each mesh over once with the kind of thing it is, and C++ makes the records, sho
 ## How they are drawn
 
 - **Static data uploaded once per streamed piece.** roadStructures.js asks the road group each drawn frame for what it hasn't had (roadsK.js `fresh`,
-  `took`): a tile's meshes as the one block its job gave, read where it lies (things.h by `thingsRoad`), or its lamps placed again, for which the old ones go; layoutStructures.js listens to what the layout's Place says comes and goes (`src/place.js` `onAdd`,
-  `onRemove`), no walk of the scene; landmarkBridges.js uploads once at the flight's start, and C++ picks each bridge's level by the camera's distance from its line
+  `took`): a tile's meshes as the one block its job gave, read where it lies (things.h by `thingsRoad`), or its lamps placed again, for which the old ones go; the layout's walls and railways are read from its chunks'
+  blocks as they come in (kern/chunks.h `works`, lining.h); landmarkBridges.js uploads once at the flight's start, and C++ picks each bridge's level by the camera's distance from its line
   (`Things::levels`).
 - **Draw distances in the core.** Each tile drawable has a `DRAW_BOX` with `SG_BOX_FAR` (new, gfx/core/drawbox.inl):
   culled by the frustum and past `far` m of its box horizontally, every frame, from the box sent once: D + 0.21 TILE for

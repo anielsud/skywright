@@ -1,5 +1,9 @@
 // What is drawn of a chunk of the baked layout as the arrays it was before it came as one block (kern/chunkBlock.h), and the block of such arrays made here: for the comparisons (layoutkern.js, chunksk.js).
+//   packed(d, [x0, z0, size], m) -> B of what there is of { surf, parts, water, rails, wall } and of the mesh m ({ pos, nrm }: its sides' points)
 //   partsOf(B) -> { surf, parts, water, rails, wall, brinks: the four sides' points }
+import { blockOf } from '../../../../src/layout/layoutK.js';
+const NO = new Float32Array(0), NONE = { pos: NO, nrm: NO, ang: NO, idx: new Uint32Array(0), groups: [], pc: [], box: [0, 0, 0, 0, 0, 0] };
+export const packed = (d, at, m = NONE) => blockOf(m, { surf: NONE, parts: {}, water: null, rails: null, wall: null, ...d }, at);
 export const SLOT = { info: 0, pos: 1, nrm: 2, ang: 3, idx: 4, groups: 5, squares: 6, box: 7, parts: 8, part: 12, water: 44, sides: 48, wall: 52, rails: 56, piers: 71, count: 72 };
 const NAMES = ['ballast', 'deck', 'tube', 'sleeper', 'steel'], WALK = [['uv', 2], ['rinfo', 3], ['rjunc', 4]];
 export function partsOf(B) {

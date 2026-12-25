@@ -4,11 +4,13 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). [`layout.js`](.
 baked layout's ground, alleys, gravel, pavers, ballast, carriageway with its markings, pavements, gravel tracks and
 skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_layers/layout.py`](../../../../tools/test/parity_layers/layout.py).
 
-- **A build side that streams and merges by itself** (runtime.js keeps each chunk's arrays, `c.d`, and draws a chunk again
-  from them when it changes level, and merges a block's coarse chunks from them): in New mode it makes no three geometry
-  for these and calls a sink instead (`Layout.sink`: `chunk(c, level)`, `block(B)`, `skirts()`, `drop(c)`), inside its own
-  budgeted stages (`lay.show`, `lay.merge`), so the core's uploads are paid where Classic's mesh making was. The layer
-  catches up with what was drawn before it existed (behind the loading screen).
+- **The chunks live with the Layout, the drawing with the flight** ([`kern/chunks.h`](../../../../kern/chunks.h), its page side
+  [`src/layout/chunksK.js`](../../../layout/chunksK.js)): a worker's answer is one block of bytes a level
+  ([`kern/chunkBlock.h`](../../../../kern/chunkBlock.h)), put into the game's module once and drawn from where it lies. Which chunks are drawn at
+  which level, the 4 x 4 squares of coarse ones and when each is laid together again, the skirts and the water follow from the
+  blocks and the stream's `shown`; runtime.js says when a frame has time for one (`lay.show`, `lay.merge`). This layer hands over its
+  Land (`meet`), which takes up at once what is drawn already, and takes it back (`leave`). The one thing asked of the page: today's
+  heights where a skirt is to stand, all of a call's in one go.
 - **Uniforms set inside an `onBeforeCompile` hook** (roadMat's `tDet` and `uYellow`, groundFade's imagery and `uGF`): call
   the hook once on an empty shader object (`uniOf`) and read the live `{ value }` objects it adds.
 - **Fades by instance swap** (`kern/land.h pick`): one shared instance per (skin, output, step), its `uGF` step / 12, and
@@ -19,7 +21,7 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
 - **Two programs for the markings, picked per triangle on the build side** (#642 "Road markings, tablet bench"): on the
   Adreno 619 form d's record-fetch branch cost 15-19 ms a full screen even where no pixel took it, so `roadRecords.js`
   orders each part's index buffer form d first and the triangles that keep every value in variables from `vAt` on, and
-  the sink draws the two ranges of one mesh with `road_low_marks` and `road_low_marks_vlp` (11.1-11.2 ms against d's
+  the layer draws the two ranges of one mesh with `road_low_marks` and `road_low_marks_vlp` (11.1-11.2 ms against d's
   26.5-30.3 and Classic's 16.6-17.1). A junction triangle with 3-4 lines, or 2 where a nearest mouth changes, is cut
   into pieces until they fit (2 rounds, not under 1 m2, neighbours cut at the same midpoints: no T-junctions); at nine
   NYC street-level poses 99.85% of the marked road on screen is `_vlp` (94.3% without the cut). A block's merge keeps
@@ -32,10 +34,10 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   it read as a shading mismatch on the roads and pavements (brighter under the sun, darker under the sky light, flatter
   slabs: the satellite colour mixed in by `uGF`). Settle such state on both sides before a shot (`prep` in the parity file).
 - **Not here**: the layout's water (`world.water`), retaining walls and railways (`world.layout.structures`,
-  [road-structures.md](road-structures.md): still three objects in New mode, drawn by that layer from them); the parity
+  [road-structures.md](road-structures.md): kern/lining.h, given them from the same blocks); the parity
   file takes them off Classic's camera for this layer's own shots so the comparison is like with like. Tunnel portals
   inside the baked chunks are part of the railway arrays (draw.js railBuffers: the `tube` meshes).
-- **The lean programs (#642 ground adopt)**: the sink picks each drawable's output by kind, fade step and state
+- **The lean programs (#642 ground adopt)**: the C++ picks each drawable's output by kind, fade step and state
   (`kern/land.h outOf`): ground / cliffs / skirts by the ladder over the mesh's box; pavements
   `street_low_walk_lean` (day), `_lean_lamp` (rLamp > 0), `_lean_fade` (a fading chunk's steps); alleys, gravel, pavers
   `road_low_vl` / `road_low_vl_fade`; ballast `road_low_vl`; tracks `path_low_fade` (now without its dead rock bands);
