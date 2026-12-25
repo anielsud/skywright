@@ -26,7 +26,7 @@ export class CapsuleView {
     const { prof, eye, zNose, zAft } = measuresOf(part.p.id).capsule, L = (this.L = { eye: new THREE.Vector3(...eye), zNose, zAft });
     this.root = cabinOf(part.p.id); this.root.visible = false;
     part.m.decompose(this.root.position, this.root.quaternion, this.root.scale);
-    ac.root.add(this.root);
+    ac.built.hang(-1, this.root); // (drawn with the vehicle: layers/vehicleShow.js)
     ac.capsuleEye = L.eye.clone().applyMatrix4(part.m); // the cockpit camera sits here (cameras.js)
     // parts tucked away inside the cabin (the stock Rocket's RCS block) would float in the middle of it: hidden too
     const inv = part.m.clone().invert(), c = new THREE.Vector3();

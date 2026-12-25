@@ -98,7 +98,7 @@ export class Show {
   }
   // a frame of it: on: to be drawn at all; root: where it is (a vehicle's own root unless said)
   frame(on, camera) {
-    const B = this.built; if (B && !B.V) return; if (B?.hung?.some((h) => !this.hung.has(h.mesh))) { this.stale = true; } const t0 = performance.now(), E = this.E, p = this.p, root = B ? B.root : this.root, C = B?.craft; root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); if (this.lamps) this.lamps.onBeforeRender(rendererStub(), this.ctx.scene, camera, this.lamps.geometry, this.lamps.material, null);
+    const B = this.built; if (B && !B.V) return; if (B?.hung && hungOn(B).some((o) => !this.hung.has(o))) this.stale = true; const t0 = performance.now(), E = this.E, p = this.p, root = B ? B.root : this.root, C = B?.craft; root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); if (this.lamps) this.lamps.onBeforeRender(rendererStub(), this.ctx.scene, camera, this.lamps.geometry, this.lamps.material, null);
     for (const [t] of this.wears) if (t.version !== this.pics.of.get(t)?.ver) this.pics.again(t); if (this.bareArt && there(this.scheme.art) && this.scheme.art.image) this.stale = true; /* (its scheme's pictures are in: made again with them) */
     let send = !!C && (C !== this.craft || C.changed); this.craft = C; if (send) this.uploads++; on = on && shown(root);
     for (let k = 0; k < 4096; k++) { E.penBegin(p); for (const [i, t] of this.late) if (there(t)) this.give(i); const r = E.showFrame(p, this.seen(on, camera, root.matrixWorld.elements, send)); let L = null; if (r === ASKS) { const a = E.showAsks(p) >>> 0, [n] = new Int32Array(E.memory.buffer, a, 1); L = new Int32Array(E.memory.buffer, a + 4, n).slice(); }
@@ -125,7 +125,7 @@ export class Shown {
 }
 // the page's own meshes under a root, drawn by themselves (a stand, a part): not a vehicle's, nor its people, nor what another layer draws
 export const looseIn = (root, built = null) => { const out = []; const walk = (o) => { if (built && o === built.root) return; if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && (o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) && o.geometry.attributes.position?.count && o.geometry.index?.count !== 0) out.push(o); o.children.forEach(walk); }; walk(root); return out; };
-export const hungOn = (built) => (built.hung || []).map((h) => h.mesh);
+export const hungOn = (built) => { const L = []; for (const { mesh } of built.hung || []) mesh.traverse((o) => { if (o.isMesh) L.push(o); }); return L; };
 
 // ---------------- the player's ----------------
 /* the warm-up (src/gfx/LAYERS.md "Warm-up"): veh:<output> for each this vehicle can be drawn with (show.h showMats). No vehicle yet: no facts, every one warmed.
