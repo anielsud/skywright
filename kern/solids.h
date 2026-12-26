@@ -15,7 +15,7 @@ struct Reply { double* a; u16* wide; i32 *masks, *codes, *own; i32 plain, left, 
 struct Solids {
   struct Square { i32 i, j; Row<i32> k; };
   struct Of { i32 tile, first; };
-  Row<Stand> s; Row<Square> q; Row<Of> tiles; Row<Reply> told; Row<i32> head, next, spare, out; i32 stamp, cur, count; u32 born; double deep; // (squares by a hash of i, j; deep: how far below its foot a building is still hit)
+  Row<Stand> s; Row<Square> q; Row<Of> tiles; Row<Reply> told; Row<i32> head, next, spare, out; i32 stamp, cur, count; u32 born; double deep; const void* homes; // (homes: the village whose houses these are, 0: a city's; squares by a hash of i, j; deep: how far below its foot a building is still hit)
   static u32 of(int i, int j) { return ((u32)i * 73856093u ^ (u32)j * 19349663u) >> 5 & 4095; }
   Square* square(int i, int j, bool make) {
     if (!head.n) { if (!make) return 0; for (int k = 0; k < 4096; k++) head.push(-1); }

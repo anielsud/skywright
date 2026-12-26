@@ -29,7 +29,7 @@ struct Towns {
 
   // (its streets: vlStreets's, its own from here)
   void make(const nature::PlaceData* D, int tier_, double wl) {
-    const nature::Houses& B = D->houses; const auto& at = D->spot; vil::tables(); memset((void*)this, 0, sizeof *this); cur = -1; tier = tier_; H = hmNew(tier); S.deep = 2;
+    const nature::Houses& B = D->houses; const auto& at = D->spot; vil::tables(); memset((void*)this, 0, sizeof *this); cur = -1; tier = tier_; H = hmNew(tier); S.deep = 2; S.homes = &V;
     V.head = B.head.p; V.start = B.start.p; V.pts = B.pts.p; V.nB = B.n(); V.chunk = CHUNK[tier]; V.wl = wl; V.minA = LEAST[tier]; V.seed0 = at.seed * 5 + 3; V.style = at.style; V.low = !tier; V.M.det = tier >= 2; V.M.whole = (TOWN_HOW & TOWN_WHOLE) != 0; V.S = &S; V.ppts = B.ends.p;
     V.nLodge = at.nLodge; for (int k = 0; k < at.nLodge; k++) { nature::localOf(*D, at.lodge[k], V.lodge[k]); V.lodge[k][2] = at.lodge[k][2]; }
     for (int k = 0; k < B.wide.n; k++) { const i32* p = B.pier.p + k * 3; bool off = p[2] < 2; for (int i = p[1]; i < p[1] + p[2]; i++) off = off || field(B.ends.p[i * 2], B.ends.p[i * 2 + 1]); if (!off) V.piers.push({B.wide.p[k], p[0], p[1], p[2]}); }

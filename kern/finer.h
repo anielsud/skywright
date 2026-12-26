@@ -50,8 +50,8 @@ struct Finer {
   // what building k's boxes are to be made of, wherever it is written. false: it is as it is
   static bool outline(const Solids* S, int k, Outline& o) {
     using namespace vil; const Stand& t = S->s.p[k]; memset((void*)&o, 0, sizeof o); o.tile = -1;
-    if (t.tape < 0) { const Village* V = HITS.places; if (!V || k >= V->recs.n) return false; const vil::Rec& R = V->recs.p[k]; if (!(R.flags & RF_IRR)) return false; const double* p = V->fps.p + R.fp; o.P = {(Pt*)p, (int)R.nfp}; o.ux = p[R.nfp * 2]; o.uz = p[R.nfp * 2 + 1]; o.fit = !(R.flags & RF_THROUGH); const float* b = R.cb; o.one = {b[0], b[1], b[2], b[3], b[4], b[5], 0}; return true; }
-    const u16* W = S->told.p[t.tape].wide; if (const double* a = S->says(t, 0)) { o.n = (int)a[1]; o.parts = mk<game::Block>(vil::T, (u32)o.n + 1); a += 2; for (int q = 0; q < o.n; q++) { boxAt(a, o.parts[q]); a = Solids::past(a, W); } return true; }
+    if (const Village* V = (const Village*)S->homes) { const vil::Rec& R = V->recs.p[k]; if (!(R.flags & RF_IRR)) return false; const double* p = V->fps.p + R.fp; o.P = {(Pt*)p, (int)R.nfp}; o.ux = p[R.nfp * 2]; o.uz = p[R.nfp * 2 + 1]; o.fit = !(R.flags & RF_THROUGH); const float* b = R.cb; o.one = {b[0], b[1], b[2], b[3], b[4], b[5], 0}; return true; }
+    if (t.tape < 0) return false; const u16* W = S->told.p[t.tape].wide; if (const double* a = S->says(t, 0)) { o.n = (int)a[1]; o.parts = mk<game::Block>(vil::T, (u32)o.n + 1); a += 2; for (int q = 0; q < o.n; q++) { boxAt(a, o.parts[q]); a = Solids::past(a, W); } return true; }
     const double* a = S->says(t, 8); if (!a || (int)a[0] != Solids::ARR) return false; a += 2; const auto ring = [&](const double*& r) { Ring q = {(Pt*)(r + 2), (int)r[0] == Solids::PAIRS ? (int)r[1] : 0}; r = Solids::past(r, W); return q; };
     o.P = ring(a); const double* h = a; a = Solids::past(a, W); if ((int)h[0] == Solids::ARR) { o.nh = (int)h[1]; o.H = mk<Ring>(vil::T, (u32)o.nh + 1); h += 2; for (int q = 0; q < o.nh; q++) o.H[q] = ring(h); }
     o.ux = a[4]; o.uz = a[5]; a = Solids::past(a, W); o.fit = (int)a[0] == nyc_TRUE; a++; game::Block b; boxAt(a + 2, b); o.one = {b.x, b.z, b.ux, b.uz, b.hl, b.hw, 0}; const double* l = S->says(t, 9); o.tile = l ? S->told.p[t.tape].own[(int)l[1]] : -1; return true;
@@ -61,11 +61,11 @@ struct Finer {
   static void boxAt(const double* a, game::Block& b) { double* o = &b.x; if ((int)a[0] == Solids::OBJN) { for (int q = 0; q < 6; q++) o[q] = a[2 + q]; return; } for (int q = 0; q < 6; q++) o[q] = a[3 + q * 2]; }
   // the lines about a city's tile, as fitBox asks them (in the scratch arena), or a village's roads. false: they aren't in yet
   static bool roadsOf(const Solids* S, const Outline& o, vil::Roads*& I) {
-    I = 0; if (!o.fit) return true; if (o.tile < 0) { if (HITS.places) I = &((vil::Village*)HITS.places)->roads; return true; } citystream::Stream* C = cityOf(S); if (!C) return true;
+    I = 0; if (!o.fit) return true; if (o.tile < 0) { if (S->homes) I = &((vil::Village*)S->homes)->roads; return true; } citystream::Stream* C = cityOf(S); if (!C) return true;
     const int n = C->linesOf(o.tile); if (n < 0) return false; I = vil::mk0<vil::Roads>(vil::T, 1); vil::indexSegs(vil::T, *I, C->t[o.tile].line, n, C->setS); return true;
   }
   // handed over: in the memory the solids are in (a city's: the session's)
-  static void give(Solids* S, int k, const vil::Box* L, int n, int known) { const auto put = [&] { game::Block* b = anew<game::Block>((u32)n + 1); for (int q = 0; q < n; q++) b[q] = {L[q].x, L[q].z, L[q].ux, L[q].uz, L[q].hl, L[q].hw}; S->parts(k, b, n, known); }; if (S->s.p[k].tape >= 0) { AtHome h; put(); } else put(); }
+  static void give(Solids* S, int k, const vil::Box* L, int n, int known) { const auto put = [&] { game::Block* b = anew<game::Block>((u32)n + 1); for (int q = 0; q < n; q++) b[q] = {L[q].x, L[q].z, L[q].ux, L[q].uz, L[q].hl, L[q].hw}; S->parts(k, b, n, known); }; if (S->homes) put(); else { AtHome h; put(); } }
   void know(Solids* S, int k) {
     if (S->s.p[k].known == 1) return; Aside aside; areset(); vil::Mark m(vil::T); Outline o; if (!outline(S, k, o)) { S->s.p[k].known = 1; return; } if (o.parts) { AtHome h; S->parts(k, o.parts, o.n, 1); return; }
     using namespace vil; Roads* I; const auto w0 = vil::WORK; Boxes B; bool refine; if (!roadsOf(S, o, I)) { if (S->s.p[k].known == 2) return; const bool any = footBoxes(o.P, o.H, o.nh, o.ux, o.uz, true, B, refine); give(S, k, any ? B.p : 0, any ? B.n : 0, 2); return; }
