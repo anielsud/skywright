@@ -7,7 +7,6 @@ import { Place } from './place.js';
 import { FB } from './frameBudget.js';
 import { buildingMaterial, updateBuildingLights, useSolid, wallPx } from './buildings.js';
 import { toLocal } from './realworld.js';
-import { waveNormals } from './waves.js';
 import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
 import { WORK, workSince } from './setback.js';
@@ -18,7 +17,7 @@ import { RoadJobs } from './roadJobs.js';
 import { TracksK } from './tracksK.js';
 import { WorldK } from './worldK.js';
 import { lakesK, lakeSurfaceK } from './paintK.js';
-import { riverK, rippleK, cablesK } from './fieldK.js';
+import { riverK, cablesK } from './fieldK.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
 // a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
@@ -131,22 +130,13 @@ export class RealScenery {
     const R = riverK(list), g = new THREE.BufferGeometry(); // (kern/scenery.h)
     g.setAttribute('position', new THREE.BufferAttribute(R.pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(R.uv, 2)); g.setIndex(new THREE.BufferAttribute(R.idx, 1));
     g.setAttribute('normal', new THREE.BufferAttribute(R.nrm, 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(R.ball[0], R.ball[1], R.ball[2]), R.ball[3]);
-    // ripples: a tileable normal map from a few plane waves, drifting downstream (update)
-    const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
-    const cx = c.getContext('2d'), img = cx.createImageData(s, s);
-    waveNormals(img.data, s, rippleK(24, 17), 0.05);
-    cx.putImageData(img, 0, 0);
-    const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
-    const mat = new THREE.MeshStandardMaterial({ color: this.w.loc.river?.color ?? 0x3a5a50, roughness: 0.3, metalness: 0, normalMap: nt, normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 0.5 });
-    const m = new THREE.Mesh(g, mat); m.receiveShadow = true;
-    this.river = m; this.group.add(m);
+    this.river = { geometry: g, visible: true }; // (its colour, its ripples and their drift: kern/townFrames.h river)
   }
 
   update(dt, t, fx, cam) {
     if (this.railGen?.next().done) this.railGen = null; // (the railways: a square's meshes as its worker has them)
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
-    if (this.river) this.river.material.normalMap.offset.y = -(t || 0) * 0.06; // flowing downstream
     if (this.city) { this.city.update(dt, cam); this.landmarks.update(); return; }
     if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
     if (cam) this.villages(cam);

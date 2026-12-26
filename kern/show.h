@@ -7,7 +7,7 @@
 //   kept     a layer's struct starts by clearing its tape and the arena (Kit::begin), but what the lines before it wrote must lie still till the renderer has read it: each
 //            line's records go to the end of one tape, and the arena starts again after what is used of it (Held)
 #pragma once
-#include "stood.h"
+#include "townFrames.h"
 namespace game {
 enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER, D_STOOD }; // (showK.js DRAWN)
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
@@ -35,8 +35,6 @@ static Tape SHOWN;
 static void join(Tape& t, const Tape& o) { if (!o.n) return; const int c = t.count; u32* p = t.rec(0, o.n - 2) - 2; memcpy(p, o.w, o.n * 4); t.count = c + o.count; } // (a line's records after those before it)
 
 static bool differ4(const double* a, double* was) { bool d = false; for (int k = 0; k < 4; k++) if (!(a[k] == was[k])) { d = true; was[k] = a[k]; } return d; }
-// the streets' window (stream.h) as this frame's chunks left it, if that is another than the page has told (its version): the ground that comes after them is cut, or whole again, in the same frame as they come and go
-static const Stream* newer(const double* v) { const Stream* s = (const Stream*)(uptr)v[0]; return s && (double)s->ver != v[1] ? s : 0; }
 static void drawLine(Shown& l, const Common& c) {
   const bool on = l.on != 0; const double* v = l.v; void* const p = l.p; const bool seen = on && c.cam;
   switch (l.kind) {
@@ -67,10 +65,9 @@ static void drawLine(Shown& l, const Common& c) {
     case D_HUD: l.kit->begin(); ((Hud*)p)->frame(); break;
     case D_LADDER: ((Ladder*)p)->frame(on, *(const LadderIn*)v); break; // v: LadderIn
     case D_BEAMS: l.kit->begin(); ((Beams*)p)->frame(*(const Nav*)(uptr)v[0], on, v + 1); break; // v: the lamps, where they are carried (16)
-    case D_CITY: ((City*)p)->frame(v, 1); break;
-    case D_HOMES: ((Homes*)p)->frame(v, 1); break;
-    case D_TRACKS: { double a[7]; memcpy(a, v, sizeof a); const u32* B = (const u32*)(uptr)v[7]; if (const Stream* s = newer(v + 9)) { B = s->bits; a[3] = s->wx * s->S; a[4] = s->wz * s->S; a[5] = s->S; a[6] = WIN_N; } l.kit->begin(); ((Tracks*)p)->frame(a, B, (int)v[8], true); break; } // v: the camera (2), on, the streets' window (4), its bits and how many words of them, their stream and its version
-    case D_RIVER: { const float t[4] = {(float)v[0], (float)v[1], (float)v[2], (float)v[3]}; l.kit->begin(); ((River*)p)->frame(on, t); break; }
+    case D_CITY: towns::city(*(City*)p, v, c.at, true); break; // v: townFrames.h
+    case D_HOMES: towns::homes(*(Homes*)p, v, c.at, true); break;
+    case D_TRACKS: towns::rails(*(Tracks*)p, v, c.at, true); break; case D_RIVER: towns::river(*(River*)p, on); break;
   }
 }
 
@@ -93,4 +90,6 @@ EX(showFrame) void showFrame(Show* S, const Shown* after) {
   }
   for (int b = 0; b < been.n; b++) { turnTo(been.p[b]); HELD.close(); } turnTo(from);
 }
+// what of a line streams and isn't drawing (the towns' and the city's meshes sent, the railways'): a page frame the renderer skips, the camera at x, y, z. Its records are on its pen
+EX(showStream) void showStream(Shown* l, double x, double y, double z) { const double eye[3] = {x, y, z}; switch (l->kind) { case D_CITY: towns::city(*(City*)l->p, l->v, eye, false); break; case D_HOMES: towns::homes(*(Homes*)l->p, l->v, eye, false); break; case D_TRACKS: towns::rails(*(Tracks*)l->p, l->v, eye, false); break; default: PEN.t.clear(); } }
 }

@@ -1,5 +1,6 @@
-// The two pictures the sky's layers have painted when they are set up (kern/stage.h), the same each time. The clouds' puffs: 2 x 2 of them, 128 texels each: the way its surface faces
+// The pictures the sky's layers have painted when they are set up (kern/stage.h), the same each time. The clouds' puffs: 2 x 2 of them, 128 texels each: the way its surface faces
 // (red, green), how thick it is (blue), how much of it there is. The sky's noise, which repeats: broad billows (red), fine ones (green), cells (blue): the overcast and the sea of cloud.
+// And a river's ripples (the canyon's: tracks.h), a normal map.
 // To the byte what the page's JavaScript painted (tools/test/ref/sky/pictures.js; suite stagek).
 #pragma once
 #include "mem.h"
@@ -39,5 +40,14 @@ static void noise(u8* out) {
     for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { const int cx = xi + i, cy = yi + j; const double *p = pt[((cy + C) % C) * C + (cx + C) % C], dx = cx + p[0] - X, dy = cy + p[1] - Y; best = lo(best, dx * dx + dy * dy); }
     out[0] = byte(128 + fbm(0, 4) * 300); out[1] = byte(128 + fbm(2, 3) * 300); out[2] = byte((1 - __builtin_sqrt(best)) * 255); out[3] = 255;
   }
+}
+// a river's ripples, which repeat: the slope of 24 plane waves, each a whole number of times across it
+static void ripples(u8* out) {
+  const int s = 128; ::Rnd r{17}; double *X = (double*)aalloc(s * s * 16), *Y = X + s * s, T[128]; for (int i = 0; i < s * s * 2; i++) X[i] = 0;
+  for (int k = 0; k < 24; k++) {
+    const double f = 1 + fl(fpow(r(), 1.5) * 12), a = (r() - 0.5) * 2.2, x = jround(fsin(a) * f); const int kx = x ? (int)x : 1, ky = (int)jround(fcos(a) * f * 1.6); const double ph = r() * 6.28; for (int m = 0; m < s; m++) T[m] = fcos(2 * 3.141592653589793 * m / s + ph) / f;
+    for (int y = 0, i = 0; y < s; y++) for (int q = 0; q < s; q++, i++) { const double v = T[(kx * q + ky * y) & (s - 1)]; X[i] += v * kx; Y[i] += v * ky; }
+  }
+  for (int i = 0; i < s * s; i++, out += 4) { const double a = -X[i] * 0.05, b = -Y[i] * 0.05, l = 1 / __builtin_sqrt(a * a + b * b + 1); out[0] = (u8)__builtin_rint((a * l * 0.5 + 0.5) * 255); out[1] = (u8)__builtin_rint((b * l * 0.5 + 0.5) * 255); out[2] = (u8)__builtin_rint((l * 0.5 + 0.5) * 255); out[3] = 255; }
 }
 }

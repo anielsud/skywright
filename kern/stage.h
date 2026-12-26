@@ -22,14 +22,17 @@
 #include "outputs.h"
 #include "quality.h"
 #include "skypics.h"
+#include "facade.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, COUNT }; }
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, walls_low, walls_medium, walls_high, walls_ultra, ripples, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
   {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
   {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS},
-  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS}}; // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
+  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS},
+  {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}}; // (walls: a set each, facade.h; the river's ripples: painted)
+// (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
 enum { W_PLAIN = 1, W_SKINNED = 2, W_SHADOW = 4, W_CASTER = 8, W_CASTER_SKINNED = 16 };
@@ -44,14 +47,14 @@ struct Stage : Kit {
   // as it reads it. Whether there are shadows here at all, and now; the same of the passes; which effects on the whole picture; the numbers quality.js keeps (SHADE, LOOK, GROUND_LOOK, HDR, PTS); what is being warmed; asked: how many files are in the list; busy: warmed ones still to come
   struct Out { double shadowed, shadows, posted, post, screen, shadeOn, fill, lookOn, env, glass, pave, hemi, envK, hdrOn, gain, threshold, pts, outputs, programs, asked, busy; } out;
   i8 fact[fact::COUNT]; // (0, 1; 2: nobody said, which holds either way)
-  Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; u32 posted[12]; Row<SkyTable*> tables;
+  Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; u32 posted[12]; Row<SkyTable*> tables; facade::Sheet wall[quality::TIERS];
   u8* px; i32 pw, ph;
 
   // ---- files
   const Kept& file(int f) const { return k[f]; }
   static int levelsOf(int w, int h) { return Kit::levels(w > h ? w : h); }
   void ask(int f) { Kept& q = k[f]; q.users++; if (q.state != NOT) return; q.state = ASKED; if (f >= PICTURES && !PICT[f - PICTURES].file) paint(f); else { want.push(f); out.asked = want.n; } }
-  void let(int f) { Kept& q = k[f]; if (--q.users > 0) return; q.users = 0; if (q.state == ASKED) return; if (q.id) drop(f < PICTURES ? MATERIAL : TEX, q.id); q.id = 0; q.state = NOT; q.warm = q.due = 0; }
+  void let(int f) { Kept& q = k[f]; if (--q.users > 0) return; q.users = 0; if (q.state == ASKED) return; if (wallsOf(f) >= 0) bare(f); else if (q.id) drop(f < PICTURES ? MATERIAL : TEX, q.id); q.id = 0; q.state = NOT; q.warm = q.due = 0; }
   bool landed(int f) { Kept& q = k[f]; if (q.state != ASKED) return false; if (q.users) return true; q.state = NOT; return false; } // (nobody waits for it any more)
   // where n bytes of a material go, or a picture's w x h pixels (red, green, blue, how solid); 0: not wanted now
   u8* room(int f, int w, int h) {
@@ -78,9 +81,17 @@ struct Stage : Kit {
   }
   // a texture for the host to put a picture straight into (then its smaller levels: mips)
   u32 place(int f, int w, int h) { if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; return q.id = texture(w, h, PICT[f - PICTURES].format, levelsOf(w, h), 2); }
-  void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
+  // the building walls of a quality (facade.h): their textures, for the host to put what it has baked into: a cell px texels, the lean ones' layers n, in so many levels. The full walls' relief is baked into the lean ones
+  static int wallsOf(int f) { const int t = f - PICTURES - pic::walls_low; return t >= 0 && t < quality::TIERS ? t : -1; }
+  facade::Sheet* walls(int f, int px, int n, int levels) {
+    if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; facade::Sheet& W = wall[wallsOf(f)]; memset((void*)&W, 0, sizeof W); u32* p = W.pic; const int w = px * 8, m = levelsOf(w, w); using X = Walled;
+    p[X::COLOURS] = texture(w, w, SRGBA8, m); p[X::DATA] = texture(w, w, RGBA8, m); if (wallsOf(f) >= quality::HIGH) p[X::SOLID] = texture(w, w, SRGBA8, m); p[X::MEAN] = texture(cells::CELLS, cells::MEANS, RGBA8); p[X::HOLES] = texture(1 + HOLES, SLOTS, RGBA32F); p[X::FACADES] = texture(2, cells::PROGRAMS, RGBA32F); p[X::CODES] = texture(cells::CELLS, 2, RGBA32F); p[X::LCODES] = texture(cells::CELLS, 2, RGBA32F);
+    q.id = p[X::LEAN] = own(TEX); u32* r = PEN.t.rec(R_TEX, 5); r[0] = q.id; r[1] = r[2] = (u32)n; r[3] = cells::LAYERS; r[4] = (u32)SRGBA8 | 1 << 8 | (u32)levels << 16; this->n[N_TEXTURES]++; return &W;
+  }
+  void bare(int f) { for (u32& t : wall[wallsOf(f)].pic) { if (t) drop(TEX, t); t = 0; } }
+  void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES && wallsOf(f) < 0) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
   u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
-  void paint(int f) { Kept& q = k[f]; const int s = 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
+  void paint(int f) { Kept& q = k[f]; const int s = f - PICTURES == pic::ripples ? 128 : 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }
   bool has(int p) const { return k[PICTURES + p].state == HERE; }
@@ -163,6 +174,9 @@ EX(stageLet) void stageLet(Stage* S, int f) { S->begin(); S->let(f); }
 EX(stageWants) const i32* stageWants(Stage* S) { S->given.n = 0; S->given.push(S->want.n); for (int i = 0; i < S->want.n; i++) S->given.push(S->want.p[i]); S->want.n = 0; S->out.asked = 0; return S->given.p; }
 EX(stageRoom) u8* stageRoom(Stage* S, int f, int w, int h) { S->begin(); return S->room(f, w, h); }
 EX(stageCame) u32 stageCame(Stage* S, int f) { S->came(f); return S->k[f].id; }
+// the building walls of a quality, baked by the host from what is stored: their textures (0: nobody wants them now), by walls.h Pic, for it to fill; after them where the cells' averages go. And the ways a wall is put together, 16 bytes each, as whoever adds one writes them
+EX(stageWalls) u32* stageWalls(Stage* S, int f, int px, int n, int levels) { S->begin(); facade::Sheet* W = S->walls(f, px, n, levels); return W ? W->pic : 0; }
+EX(stageWords) u8* stageWords() { return facade::WORDS.b; }
 EX(stagePlace) u32 stagePlace(Stage* S, int f, int w, int h) { S->begin(); return S->place(f, w, h); }
 EX(stageLost) void stageLost(Stage* S, int f) { S->begin(); S->lost(f); }
 EX(stageReady) int stageReady(const Stage* S, const Hold* h) { return S->ready(*h); }

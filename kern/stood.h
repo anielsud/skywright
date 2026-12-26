@@ -10,31 +10,43 @@ struct Lit { i32 tile, item[2]; }; struct Burn { i32 item, skin; }; // (a road t
 struct Stood : Things { Stage* S; Soil* of; i32 layer; Row<i32> looks; Row<Burn> burning; Row<Lit> lit_; u32 post; double side; };
 // a shape as the host has it: its corners, indices, whether those are 32 bits wide; its lists (0: none); its box (its middle, its half: 6 floats); how far it reaches from its place
 struct Given { double corners, indices, wide, pos, nor, uv, col, ix, box, reach; };
+// a landmark bridge's models as the host has them (src/bridges.js): the towers and girders, each its vertices, its five lists (u32), its own box, where it stands, its box in the world, its levels (things.h Span), and how near
+// each level is drawn from (pairs); the cables, rods with a colour and a radius a corner; Low's suspenders, lines; Ultra's lights
+struct Arch { double n, lists, own, at, round, span; }; struct Arches { double n, arch, reaches, reach, cables, cable, line; };
 
 namespace stood {
-enum : int { CONCRETE, TUBE, TUBE_LIGHT, LAMP_POSTS, LAMP_HEADS, MASONRY, GRAVEL_BED, RAIL_DECK, RAILWAY, BENCHES, SHOP_SIGNS, STREET_SIGNS, SCREENS };
-// skin: its program (things.h SK_*); a structure's: its colour, metalness, light, roughness; a point's: size; pic: its picture (a kind of Soil's; -1 none)
+enum : int { CONCRETE, TUBE, TUBE_LIGHT, LAMP_POSTS, LAMP_HEADS, MASONRY, GRAVEL_BED, RAIL_DECK, RAILWAY, BENCHES, SHOP_SIGNS, STREET_SIGNS, SCREENS, BRIDGES, CABLES, HANGERS, NECKLACE };
+// skin: its program (things.h SK_*); a structure's: its colour, metalness, light, roughness; a line's or a rod's: its colour, how solid (rough); a point's: how it is seen (Lamp); a wall's: how much its
+// windows shine (metal); pic: its picture (a kind of Soil's; -1 none), which quality's walls (-1: this one's)
 struct Look { i32 skin; u32 rgb; float metal; u32 glow; float rough; i32 pic; };
 static const Look LOOKS[] = {
   {SK_STRUCT, 0x9a978f, 0, 0, 0.8f, -1}, {SK_STRUCT, 0x6e6c66, 0, 0x2a2924, 0.9f, -1}, {SK_UNLIT, 0xffffff, 0, 0, 1, -1}, {SK_POST, 0x8a8e94, 0.6f, 0, 0.45f, -1}, {SK_LAMP, 0, 0, 0, 0, -1},
   {SK_TEX, 0xffffff, 0, 0, 0.92f, soil::SLABS}, {SK_DET, 0x4e463e, 0, 0, 0.92f, soil::GRAVEL}, {SK_STRUCT, 0x9a968e, 0, 0, 0.9f, -1}, {SK_VCOL, 0xffffff, 0, 0, 0.7f, -1},
-  {SK_STD, 0xffffff, 0.1f, 0, 0.7f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}};
-static constexpr float STRIP[3] = {2.2f, 1.9f, 1.3f}, SODIUM[3] = {3.2f, 2.2f, 1.1f}; // (a tube's strip of light; the street lamps')
+  {SK_STD, 0xffffff, 0.1f, 0, 0.7f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1},
+  {SK_BLD, 0xffffff, 0, 0, 0, quality::LOW}, {SK_CABLE, 0, 0, 0, 0, -1}, {SK_LINE, 0x3a3c40, 0, 0, 0.7f, -1}, {SK_LAMP, 1, 0, 0, 0, -1}};
+// a kind of lamps: how big (m; or, sharp, pixels of the page's, the same however far off), dimmed by distance, seen through the haze, the colour over their own; field: lit with the airfield's
+struct Lamp { float size; bool sharp, dim, haze, field; float rgb[3]; };
+static const Lamp LAMPS[] = {{3, false, false, true, false, {3.2f, 2.2f, 1.1f}}, {4.5f, true, true, false, true, {3, 3, 3}}}; // (the street's: sodium; the airfield's own, a bridge's with them: a few pixels across, like the point sources they are)
+static constexpr float STRIP[3] = {2.2f, 1.9f, 1.3f}; // (a tube's strip of light)
 static constexpr u32 ALPINE = 0xf2ece2; // (the walls' grey stone in the Alps; concrete, the picture's own colour, elsewhere)
 static constexpr double SCREEN_GLOW[quality::TIERS] = {0, 1, 1.8, 2.2}; // (Times Square's by night, over what they have by day)
 static void rgb(float* q, u32 c) { q[0] = ground::Skins::linear(c >> 16); q[1] = ground::Skins::linear(c >> 8); q[2] = ground::Skins::linear(c); }
-static const WeatherNums* sky(const Stood& T) { const Weather* w = (const Weather*)(uptr)T.of->weather; return w ? &w->s : 0; }
+static const WeatherNums* sky(const Stood& T) { return skyOf(T.of); }
 static int tier(const Stood& T) { return (int)T.S->in.tier < 0 ? 0 : (int)T.S->in.tier; }
 // how much the street lamps burn; the signs' light, on early in the dusk
 static double lamps(const Stood& T) { const WeatherNums* w = sky(T); return !w ? 0 : hi(w->lampsOn, w->dark > 0.6 ? 1 : 0); }
-static double signs(const Stood& T) { const WeatherNums* w = sky(T); return !w ? 0 : lo(1, w->lightsK / 0.12); }
+static double signs(const Stood& T) { return facade::lit(sky(T)); }
+static double windows(const Stood& T) { const WeatherNums* w = sky(T); return w ? 3.5 * w->windows : 0; } // (a lit window's shine)
 
 static void picture(float* q, int k, u32 id, u32 how) { u32* p = (u32*)q + PICS + k * 2; p[0] = id; p[1] = id ? how : 0; }
 static void row(const Stood& T, int look, float* q) {
   const Look& L = LOOKS[look]; const Soil& s = *T.of; memset(q, 0, WORDS * 4);
   switch (L.skin) {
-    case SK_LAMP: q[0] = (float)(3 * T.S->out.pts); q[1] = 1; q[2] = (float)lamps(T); q[3] = 1; q[4] = (float)(s.high / 2); q[5] = (float)s.ratio; memcpy(q + 8, SODIUM, 12); picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return;
+    case SK_LAMP: { const Lamp& P = LAMPS[L.rgb]; const WeatherNums* w = sky(T); q[0] = (float)(P.size * T.S->out.pts); q[1] = !P.sharp; q[2] = (float)(P.field ? w ? w->lights : 0 : lamps(T)); q[3] = P.haze; q[4] = (float)(s.high / 2); q[5] = (float)s.ratio; q[6] = P.dim; memcpy(q + 8, P.rgb, 12); } picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return;
     case SK_UNLIT: q[0] = q[1] = q[2] = 1; memcpy(q + 4, STRIP, 12); q[7] = 1; return;
+    case SK_CABLE: case SK_LINE: q[0] = q[1] = q[2] = 1; q[3] = L.rough; rgb(q + 4, L.rgb); q[7] = 1; if (L.skin == SK_CABLE) q[STATE + 2] = 1; return;
+    case SK_BLD: { double h[11]; facade::hour(sky(T), (int)s.folk, s.awnings, L.metal * windows(T), h); q[0] = q[1] = q[2] = 1; q[4] = q[5] = q[6] = (float)h[0]; q[8] = (float)h[1]; q[9] = (float)h[2]; q[10] = 0.5f; q[11] = 1; for (int k = 0; k < 8; k++) q[12 + k] = (float)h[3 + k];
+      const u32 *p = T.S->wall[L.pic < 0 ? tier(T) : L.pic].pic, how = MIPS | aniso(lo(3, T.S->sharp())); picture(q, 0, p[Walled::COLOURS], how); picture(q, 1, p[Walled::DATA], how); picture(q, 2, p[Walled::MEAN], NEAREST); picture(q, 3, p[Walled::FACADES], NEAREST); picture(q, 4, p[Walled::CODES], NEAREST); picture(q, 5, p[Walled::HOLES], NEAREST); return; }
     case SK_STD: { // (its numbers: things.h; its state: drawn from both sides, or not; writes and tests depth)
       rgb(q, L.rgb); q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[20] = q[24] = q[25] = 1; q[STATE + 1] = q[STATE + 2] = 1; if (look == BENCHES) { q[26] = 1; return; }
       const double k = signs(T), glow = look == SHOP_SIGNS ? 1.1 * k : look == STREET_SIGNS ? 0.3 * k : 0.5 + SCREEN_GLOW[tier(T)] * k; q[4] = q[5] = q[6] = (float)glow; q[16] = q[21] = 1; const u32 id = T.S->pic(pic::signs), how = T.S->read(pic::signs); picture(q, 0, id, how); picture(q, 2, id, how); return; }
@@ -96,7 +108,17 @@ static int roads(Stood& T, RoadTiles* g) {
 // ---- shapes of the host's
 static void many(Stood& T, int look, const Given& f) { auto at = [](double p) { return (const float*)(uptr)p; }; const int s = wear(T, look); T.many(s, T.plainMesh({(i32)f.corners, at(f.pos), at(f.nor), at(f.uv), at(f.col), at(f.ix), (i32)f.indices, f.wide != 0 ? 4 : 2, *(const Box*)at(f.box)}), 0, 0xffffffffu, f.reach); }
 
+// ---- New York's landmark bridges: every tower and girder (its walls Low's at every quality), then its cables, or Low's lines for them; see-through, so after what isn't. A metre and more of room round them: they are widened far off
+static void bridges(Stood& T, const Arches& A) {
+  auto at = [](double p) { return (const float*)(uptr)p; }; T.nReach = (i32)A.reaches; memcpy(T.reach, at(A.reach), (u32)T.nReach * 16);
+  for (int k = 0; k < (int)A.n; k++) { const Arch& a = ((const Arch*)(uptr)A.arch)[k]; const u32* q = (const u32*)(uptr)a.lists; const void* L[5]; for (int e = 0; e < 5; e++) L[e] = (const void*)(uptr)q[e]; T.span(wear(T, BRIDGES), (int)a.n, L, at(a.own), at(a.at), at(a.round), *(const Span*)(uptr)a.span); }
+  Ways w = {40, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0}; auto thin = [&](int look, const Given& f, int kind, int prim) { T.built(wear(T, look), {(i32)f.corners, at(f.pos), at(f.nor), 0, 0, at(f.ix), (i32)f.indices, f.wide != 0 ? 4 : 2, {}}, at(f.col), kind, prim, UNIT, w); };
+  for (int k = 0; k < (int)A.cables; k++) thin(CABLES, ((const Given*)(uptr)A.cable)[k], 2, 4); if (A.line) { w.round = 1; thin(HANGERS, *(const Given*)(uptr)A.line, 0, 1); }
+}
+// lamps where the host says: n points and their colours
+static void lights(Stood& T, int look, int n, const float* pos, const float* col) { const int s = wear(T, look), i = T.points(s, n, pos, col, 0, 0, UNIT); T.burning.push({i, s}); }
+
 // ---- a frame. of: what it is of now (the roads' tiles, the crowd, the signs, the lining)
-static void frame(Stood& T, const Now& f, double* out) { if (T.layer == lays::world_roadGroup_structures) out[1] = roads(T, (RoadTiles*)(uptr)f.of); dress(T); T.frame(f); }
+static void frame(Stood& T, const Now& f, double* out) { if (T.layer == lays::world_roadGroup_structures) out[1] = roads(T, (RoadTiles*)(uptr)f.of); dress(T); T.frame(f); for (int k = 0; k < T.looks.n; k++) if (LOOKS[T.looks.p[k]].skin == SK_BLD) { const int p = LOOKS[T.looks.p[k]].pic; T.S->wall[p < 0 ? tier(T) : p].sync(T, (const Wreck*)(uptr)T.of->wreck); } }
 }
 }

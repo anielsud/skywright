@@ -24,10 +24,12 @@ struct Soil {
   double lamp, close, seen, photo, region, city, desert, layout; // (the street lamps; the shadow drawn on what isn't the core or the patch; the World is to be seen; there are photographs, 2: but the near one is no more; where it is)
   double stream, air, home, stays; // (the streets that are in, 0 none; the frame's air; the World's place, here.h; it outlives the flight)
   double weather, high, ratio; // (its weather, weather.h: the lamps by the hour, 0 none; the picture's height and how many of its pixels are one of the page's: points)
+  double wreck, folk, awnings; // (what has been knocked down there, wreck.h, 0 nothing yet; its people's habits and how far off, squared, a city's awnings are painted: facade.h)
   u32 pic[soil::PICS][2]; // (each: the texture, how it is read; 0: not there yet)
   // its own: the tiles, by which their meshes and maps are kept while no layer draws them (rest: that layer's Land)
   Row<Tiled> tiles; Ground* rest;
 };
+static const WeatherNums* skyOf(const Soil* s) { const Weather* w = s ? (const Weather*)(uptr)s->weather : 0; return w ? &w->s : 0; }
 struct Ground : land::Land { Stage* S; Soil* of; Chunks* streets; CloseUp* near; i32 which, seen, layer; u8 paves; }; // (near: the square round the camera it draws, which of the two; seen: as it was put there last; paves: the lots' paving is had)
 
 namespace ground {

@@ -10,6 +10,8 @@ import { MOON } from '../moon.js';
 import { EARTH } from '../globe.js';
 import { pictureIn, pictureOnce } from '../pictures.js';
 import { registerLayer } from './layers.js';
+import { wallsOf, bakeWalls } from './walls.js';
+import { FACADES, FAC_DATA } from '../facades.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK, PTS } from './quality.js';
 
 export const MATERIAL_DIR = new URL('../../assets/gfx/materials/', import.meta.url).href;
@@ -27,9 +29,9 @@ const turned = (im) => { const c = new OffscreenCanvas(im.width, im.height), x =
 const pixels = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height).data; };
 const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob()); };
 const ONCE = new Set(['pictures/signs.webp']); // (big, and only the renderer's: decoded the right way up for it, and let go of)
-export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: true }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels }; // (tests give their own)
+export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: true }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
 
-const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
+const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/', WALLS = 'walls/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
 export const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy'.split(' ').map((k, i) => [k, IN + i]));
 let NAMES = null; // (outputs.h's names, by their numbers)
@@ -41,7 +43,7 @@ function names(E) {
 export class StageK {
   constructor(gfx) {
     const E = (this.E = noWorld().E); this.gfx = gfx; this.N = names(E); this.p = E.stageNew() >>> 0; this.at = E.stageIn(this.p) >>> 0; this.kept = E.stageKept(this.p) >>> 0; this.said = E.stageFacts(this.p) >>> 0; this.pen = new Pen({ def: { order: 0, bits: 1 }, casts: false, gfx }, E, this.p);
-    this.nm = this.N.mats.length; this.waits = new Map(); this.holds = new Set(); this.late = new Map(); this.sky = new Map(); this.chain = Promise.resolve(); this.last = null; gfx.onRead = (r) => this.read(r); // (waits: a file -> who asked; late: pictures looked for; sky: a World's weather -> it)
+    this.nm = this.N.mats.length; this.waits = new Map(); this.holds = new Set(); this.late = new Map(); this.sky = new Map(); this.chain = Promise.resolve(); this.last = null; gfx.onRead = (r) => this.read(r); this.words = E.stageWords() >>> 0; FACADES.listen.push(() => this.told_()); this.told_(); // (waits: a file -> who asked; late: pictures looked for; sky: a World's weather -> it)
   }
   get v() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.f = new Float64Array(b, this.at, IN + OUT); this.k = new Uint32Array(b, this.kept, (KEPT / 4) * (this.nm * 3 + this.N.pics.length)); this.kb = new Uint8Array(b, this.kept, KEPT * (this.nm * 3 + this.N.pics.length)); } return this.f; }
   out(name) { return this.v[O[name]]; }
@@ -55,7 +57,7 @@ export class StageK {
   serve() {
     this.pen.send(); if (!this.v[O.asked]) return; const E = this.E, a = E.stageWants(this.p) >>> 0, L = new Int32Array(E.memory.buffer, a, new Int32Array(E.memory.buffer, a, 1)[0] + 1).slice(1);
     for (const f of L) if (f < this.nm * 3) { const bytes = FILES.material(this.nameOf(f)); bytes.catch(() => {}); this.chain = this.chain.then(() => bytes).then((b) => this.came(f, b), (e) => this.lost(f, e)); } /* (in the order asked for, the downloads side by side) */
-    else { const file = this.nameOf(f); if (!(file in LATE)) Promise.resolve().then(() => FILES.picture(file)).then((im) => this.picture(f, im), (e) => this.lost(f, e)); else this.late.set(f, file); }
+    else { const file = this.nameOf(f); if (file.startsWith(WALLS)) Promise.resolve().then(() => FILES.walls(file.slice(WALLS.length))).then((P) => this.walls(f, P)).catch((e) => this.lost(f, e)); else if (!(file in LATE)) Promise.resolve().then(() => FILES.picture(file)).then((im) => this.picture(f, im), (e) => this.lost(f, e)); else this.late.set(f, file); }
   }
   came(f, b) {
     if (this.gfx.dead) return; const E = this.E, a = E.stageRoom(this.p, f, b.byteLength, 0) >>> 0; if (!a) return; /* (nobody wants it now) */ new Uint8Array(E.memory.buffer, a, b.byteLength).set(b); const id = E.stageCame(this.p, f) >>> 0, n = this.nameOf(f); this.gfx.adopt(id, paramsOf(n), n); this.serve(); this.settle(f);
@@ -65,6 +67,14 @@ export class StageK {
     if (READ.has(file)) { const d = FILES.pixels(im), a = E.stageRoom(this.p, f, w, h) >>> 0; if (!a) return; new Uint8Array(E.memory.buffer, a, d.length).set(d); E.stageCame(this.p, f); this.serve(); }
     else { const id = E.stagePlace(this.p, f, w, h) >>> 0; if (!id) return; this.serve(); g.flush(); /* (there before its pixels go straight into it) */ g.uploadImage(id, file.startsWith(DAY) ? FILES.turned(im) : im); if (Math.max(w, h) > 1) g.generateMipmaps(id); if (ONCE.has(file)) im.close?.(); }
     this.settle(f);
+  }
+  // the ways the building walls are put together (kern/facade.h), as the page has them
+  told_() { new Uint8Array(this.E.memory.buffer, this.words, FAC_DATA.length).set(FAC_DATA); }
+  // the building walls of a quality: baked, and put into the textures they are given (kern/walls.h Pic: their order; the averages after them)
+  walls(f, P) {
+    if (this.gfx.dead) return; const B = bakeWalls(P), E = this.E, g = this.gfx, a = E.stageWalls(this.p, f, P.px, B.n, B.levels) >>> 0; if (!a) return; this.serve(); g.flush(); const [solid, colours, data, , mean, , codes, lean, lcodes] = new Uint32Array(E.memory.buffer, a, 9).slice(), all = { width: B.w, height: B.w }; new Uint8Array(E.memory.buffer, a + 36, P.avg.length).set(P.avg);
+    for (const [id, d] of [[solid, B.packed], [colours, P.map], [data, P.data]]) if (id) { g.textureData(id, d, all); g.generateMipmaps(id); } g.textureData(mean, P.avg, { width: 64, height: P.avg.length / 256 }); for (const [id, d] of [[codes, B.table], [lcodes, B.codes]]) g.textureData(id, d, { width: 64, height: 2 });
+    g.textureData(lean, B.lean, { width: B.n, height: B.n, depth: B.layers }); B.mips.forEach((m, i) => g.textureData(lean, m.data, { level: i + 1, width: m.size, height: m.size, depth: B.layers })); this.settle(f);
   }
   lost(f, e) { if (this.gfx.dead) return; this.why = e; if (f >= this.nm * 3) console.warn(`${this.nameOf(f)}: ${e?.message || e}: drawn without it`); this.E.stageLost(this.p, f); this.serve(); this.settle(f, e); }
   settle(f, e = null) {
@@ -102,12 +112,13 @@ const STAGES = new WeakMap(); export const stageOf = (gfx) => { const g = gfx.ra
 
 // ---- a layer set up and drawn in C++ (kern/setup.h): registered as any other (layers.js), its materials and pictures held from its making to its end, its struct one line of the frame's
 // (src/showK.js). of(ctx) -> what it is of: { E: the module whose it is, a: its addresses (setup.h layerNew), wx: the weather it reads }, null: none yet (asked again each frame), false: not on this flight. feed(ctx, v, frame):
-// its numbers for a frame -> to be seen; null: not a line of this frame at all. a may be a function: what it puts in the module's arena lies there till the layer is made. over(ctx, C): it is gone. still(ctx, C) -> false: what it is of is another one now, it is made again
-export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = null, over = null, ...def }) {
+// its numbers for a frame -> to be seen (streams: also asked in a page frame the renderer skips, for what it sends meanwhile); null: not a line of this frame at all. a may be a function: what it puts in the module's arena lies there till the layer is made. over(ctx, C): it is gone. still(ctx, C) -> false: what it is of is another one now, it is made again
+export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = null, over = null, streams = false, ...def }) {
   registerLayer({
     id, views: ['flight'], ...def,
     async create(ctx) { ctx.C = null; if (of(ctx) === false) return; const S = (ctx.stage = stageOf(ctx.gfx)); if (!(ctx.hold = S.hold(id))) return; await ctx.hold.ready; ctx.held = true; make(ctx); },
     update(ctx, frame) { if (!ctx.held) return; if (ctx.C && still && !still(ctx, ctx.C)) end(ctx); if (!ctx.C && !make(ctx)) return; const on = feed(ctx, ctx.C.line.v, frame); if (on != null) ctx.C.line.go(on); },
+    ...(streams ? { stream(ctx, frame) { const C = ctx.C; if (frame.draw || !C || !frame.camera || (still && !still(ctx, C)) || feed(ctx, C.line.v, frame) == null) return; const p = frame.camera.position; C.E.showStream(C.line.at, p.x, p.y, p.z); C.pen.send(); } } : {}),
     dispose(ctx) { end(ctx); if (ctx.hold) ctx.stage.let(ctx.hold); ctx.hold = null; },
   });
   function end(ctx) {

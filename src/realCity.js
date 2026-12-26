@@ -5,7 +5,6 @@
 // the boxes of an irregular building, worked out when something first touches it (setback.js: the one thing still made in JavaScript).
 // The files it stands on must be there and be this game's: the baked setbacks and the far city, or the place doesn't load (withFar: farCity.js)
 import { STEP } from './stepClock.js';
-import { buildingAtlas, packAtlas, wallPx } from './buildings.js';
 import { FACADES, facadeSync, facRow, facOpts } from './facades.js';
 import { streamPool } from './pool.js';
 import { Runner, CITY, LOW, TALL, FAR, RELIEF, ASKS, CANT, BAD } from './jobsK.js';
@@ -29,13 +28,9 @@ const STATS = ['meshes', 'drawables', 'twins', 'uploads', 'uploadBytes', 'ranges
 
 // what is drawn of it (kern/cityDraw.h), had by the city and by the layer that draws it (gfx/layers/buildings.js)
 export class CityK extends Lasting {
-  constructor(tier, H) { super('city'); const E = (this.E = noWorld().E); this.emissiveK = 0; this.t = E.halloc(256) >>> 0; this.p = E.csCity(tier, H.tile, H.x0, H.z0, CULL2.on ? 1 : 0) >>> 0; }
-  end() { this.E.ctFree(this.p); this.E.hfree(this.t); }
-  left(over) { this.E.ctLeave(this.p, over); }
-  casts(on) { this.E.ctCast(this.p, on ? 1 : 0); } // (its layer casts shadows on this tier)
-  pic(k, id) { this.E.ctPic(this.p, k, id); } // (a picture: gfx/layers/wallPics.js)
-  // a frame of it asked for (drawn; else only what streams, now)
-  frame(numbers, drawn) { if (drawn) { this.line.v.set(numbers); this.line.go(true); return; } const { E } = this; new Float64Array(E.memory.buffer, this.t, 32).set(numbers); E.ctFrame(this.p, this.t, 0); this.pen.send(); }
+  constructor(tier, H) { super(); const E = (this.E = noWorld().E); this.p = E.csCity(tier, H.tile, H.x0, H.z0, CULL2.on ? 1 : 0) >>> 0; }
+  end() { this.E.ctFree(this.p); }
+  left() { this.E.ctLeave(this.p, 1); }
   // a building damaged (its key, 'c' and its record in city.bin; another place's: none of this city's), or null: all as they were
   hurt(dk) { if (this.live && (dk == null || dk[0] === 'c')) this.E.ctHurt(this.p, dk == null ? -1 : +dk.slice(1)); }
   // (tools, tests: what there is and was sent; pre, preTris: shown, by kind, before the renderer's own tests; mem: the meshes sent, by layout)
@@ -74,8 +69,7 @@ export class CityScenery {
     this.foot = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner(); // (the collision boxes: ms in footBoxes, whenever; lazy: the slowest worked out after load)
     this.grid = new SolidsK({ parts: (e, lz, tile) => lazyBoxes(this, e, ...lz, tile), restore: (e) => W.destruct?.restore(e), damaged: () => W.destruct?.states.values() || [], copies: (e) => [this.copies(+e.dk.slice(1)), 0, 1] });
     this.core = new CityK(tier, H); const E = (this.E = WorldK.of(W).E), I = (A) => { const p = E.halloc(A.byteLength + 8) >>> 0; new Uint8Array(E.memory.buffer, p, A.byteLength).set(new Uint8Array(A.buffer, A.byteOffset, A.byteLength)); return p; };
-    this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, D.meta, W.qName, this.grid) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, buildings.js updateBuildingLights)
-    this.atlas = buildingAtlas(wallPx(W.qName)); if (!this.atlas.packTex) packAtlas(this.atlas);
+    this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, D.meta, W.qName, this.grid) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
     // the buildings on the new squares (cityFits.js): each tile's part goes with its records, and nothing of today's streets is asked for a tile that is all in it
     const SQ = D.squares; this.fits = null; if (SQ?.index.n.length) { if (!SQ.fits) throw new Error('new squares without their buildings (cityFits.js)'); this.fits = SQ.fits.of(H); }
     // ---- the page's end: its workers and their answers (pool.js: a client of it), what it is known by
@@ -151,7 +145,7 @@ export class CityScenery {
     if (this.signs?.on) this.signs.update(); if (this.far) this.far.group.visible = FAR_ON.on; if (this.held && !E.csView(S, performance.now())) { this.held = false; w.layout.pump(); } /* (the groups in view built: the layout's far meshes go on) */
     this.mem(Float64Array, this.a, 9).set([cam.x, cam.y, cam.z, q ? -2 * (q.x * q.z + q.w * q.y) : 0, q ? 2 * (q.x * q.x + q.y * q.y) - 1 : 0, performance.now(), ms, STEP.on ? 1 : 0, FAR_ON.on ? 1 : 0]);
     const r = E.csFrame(S, this.a); if (r & 8) this.roofs(); if (r & 4 && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
-    if (work) spent('city'); const k = w.lightsK ?? (w.night ? 1 : 0); this.core.emissiveK = 1.6 * Math.min(1, k / 0.12); // (buildings.js updateBuildingLights: which windows, by hour)
+    if (work) spent('city');
   }
   // the low tiles with buildings nearer than D m to (x, z) not built yet (logK.js)
   lateLow(x, z, D) { return this.S ? this.E.csLate(this.S, x, z, D) : 0; }

@@ -92,7 +92,6 @@ export function riverK(lists) {
   return { pos: got(E, Float32Array, pos, n * 6), uv: got(E, Float32Array, uv, n * 4), nrm: got(E, Float32Array, nrm, n * 6), idx: got(E, Uint32Array, idx, q), ball: got(E, Float64Array, ball, 4) };
 }
 // n waves [kx, ky, amplitude, phase] from the chance that starts at seed
-export function rippleK(n, seed) { const E = sceneE(), o = room(E, n * 32); E.ripple(n, seed, o); const F = got(E, Float64Array, o, n * 4); return Array.from({ length: n }, (_, k) => [...F.subarray(k * 4, k * 4 + 4)]); }
 // lines: [kind, flat x z] each; ground(x, z): the height there -> the cables' segments (x, y, z of both ends), or null: none
 export function cablesK(lines, ground) {
   const most = lines.reduce((s, [, f]) => { for (let k = 0; k + 3 < f.length; k += 2) { const L = Math.hypot(f[k + 2] - f[k], f[k + 3] - f[k + 1]); if (L >= 5) s += 2 + 2 * (Math.max(4, Math.ceil(L / 40)) + 1); } return s; }, 0); if (!most) return null; // (most: points wanted, segments made at the most)
