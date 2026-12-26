@@ -67,8 +67,8 @@ struct Sea : Aloft {
   void squares_() {
     namespace Q_ = squares; const Q_::Map& Q = MAP; const int m = Q.na * Q.nc; if (of != Q.s || nwet != m) { for (int k = 0; k < nwet; k++) let(wets[k].id); hfree(wets); wets = (Wet*)halloc(m * sizeof(Wet) + 8); memset((void*)wets, 0, m * sizeof(Wet)); of = Q.s; nwet = m; }
     for (int k = 0; k < m; k++) {
-      const Q_::Slot& s = Q.s[k]; const Q_::Head* h = s.shown == 2 ? s.n : s.shown == 1 ? s.f : 0; const u32 uid = h && h->part[Q_::P_SEA] < h->part[Q_::P_SEA + 1] ? h->uid : 0; if (wets[k].uid == uid) continue; if (wets[k].id) let(wets[k].id); wets[k] = {uid, 0}; if (!uid) continue;
-      const int t0 = h->part[Q_::P_SEA] * 3, ni = h->part[Q_::P_SEA + 1] * 3 - t0; const u8* b = (const u8*)h; const Q_::V* v = (const Q_::V*)(b + h->pos); u32 *to = anew<u32>(h->nv), *I = anew<u32>(ni); memset(to, 0xff, h->nv * 4); float *P = anew<float>(ni * 3), *D = anew<float>(ni); int nv = 0;
+      const Q_::Drawn D_ = Q_::drawn(Q.s[k]); const Q_::Head* h = D_.h; const Q_::Tris L = h ? Q_::trisOf(*h, D_.far) : Q_::Tris(); const u32 uid = h && L.part[Q_::P_SEA] < L.part[Q_::P_SEA + 1] ? h->uid * 2 + (D_.far && !h->far) : 0; if (wets[k].uid == uid) continue; if (wets[k].id) let(wets[k].id); wets[k] = {uid, 0}; if (!uid) continue;
+      const int t0 = (L.from + L.part[Q_::P_SEA]) * 3, ni = (L.from + L.part[Q_::P_SEA + 1]) * 3 - t0; const u8* b = (const u8*)h; const Q_::V* v = (const Q_::V*)(b + h->pos); u32 *to = anew<u32>(h->nv), *I = anew<u32>(ni); memset(to, 0xff, h->nv * 4); float *P = anew<float>(ni * 3), *D = anew<float>(ni); int nv = 0;
       for (int q = 0; q < ni; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[i] == ~0u) { to[i] = nv; float* p = P + nv * 3; p[0] = (float)(h->a * Q_::SIDE_M + v[i].x * .01); p[1] = (float)((v[i].y + h->y0) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[i].z * .01); D[nv++] = 1005; } I[q] = to[i]; }
       const int w = narrow(I, ni, nv); wets[k].id = piece(DEEP, G_SQUARES, P, D, nv, I, ni, w);
     }

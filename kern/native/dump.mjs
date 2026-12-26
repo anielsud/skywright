@@ -18,7 +18,7 @@ const bytes=(a)=>(a?new Uint8Array(a.buffer||a,a.byteOffset||0,a.byteLength):new
 open('jobs_laid');
 for(const place of ['nyc','lauterbrunnen','canyon','islands']){const {dir,ix,list:L}=chunksOf(place,6),H=hiGrid(place);for(const level of ['fine','coarse'])for(const e of L){if(level==='fine'&&e.file&&!e.pm)continue;LK.layoutK(jobOf(place,dir,ix,e,level,H));}}
 const SQ=R+'assets/real/nyc/squares/',index=JSON.parse(fs.readFileSync(R+'assets/real/nyc/squares.json','utf8')),names=index.names?.length||0,file=(d,a,c)=>new Uint8Array(fs.readFileSync(`${SQ}${d}/${a}_${c}.gz`));
-for(const [far,d] of ['n','f','t','p'].entries()){const L=index[d];for(let k=0;k<L.length;k+=2*Math.ceil(L.length/12)){const z=file(d,L[k],L[k+1]);J.inPlace('square')({z,a:L[k],c:L[k+1],far,sea:!index.water,names});}}
+for(const [far,d] of ['n','f','t','p'].entries()){const L=index[d];for(let k=0;k<L.length;k+=2*Math.ceil(L.length/12)){const z=file(d,L[k],L[k+1]);J.inPlace('square')({z,a:L[k],c:L[k+1],far,sea:!index.water,names,held:far?null:J.openSquare(file('f',L[k],L[k+1]),L[k],L[k+1],1,!index.water)});}}
 J.inPlace('square')({z:new Uint8Array(40),a:0,c:0,far:0,sea:0,names});shut(); // (and one that is no file)
 
 // ---- New York, on one worker's module
@@ -26,7 +26,7 @@ const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await i
 const {C,js}=await groupsOf(),{world:w}=await worldAt('nyc'),run=new J.Runner(),told=(o)=>{const r=run.run(J.GROUND,o.b,o.ext);if(r.end)throw Error(r.why);};open('jobs_nyc');
 const U=w.roadGroup.userData,net=w.net,road=J.inPlace('road',run),flora=J.inPlace('flora',run),struct=(k)=>net.roads[k].bridge?.some(Boolean)||net.roads[k].tube?.some(Boolean);
 const S=400,busy=[...U.tiles].sort((a,b)=>b.roads.length-a.roads.length),T0=busy[60],near=[];for(let k=0;k<index.n.length;k+=2)near.push([Math.hypot((index.n[k]+.5)*S-T0.x,(index.n[k+1]+.5)*S-T0.z),index.n[k],index.n[k+1]]);near.sort((p,q)=>p[0]-q[0]);
-const opened=near.slice(0,9).map(([,a,c])=>{const b=J.openSquare(file('n',a,c),a,c,0,!index.water);return {a,c,b:b.slice(0,new Uint32Array(b.buffer,b.byteOffset,3)[2])};}),a0=Math.min(...opened.map((q)=>q.a)),c0=Math.min(...opened.map((q)=>q.c)),na=Math.max(...opened.map((q)=>q.a))-a0+1,nc=Math.max(...opened.map((q)=>q.c))-c0+1,is=new Uint8Array(na*nc);for(const q of opened)is[(q.c-c0)*na+q.a-a0]=1;
+const opened=near.slice(0,9).map(([,a,c])=>{const b=J.openSquare(file('n',a,c),a,c,0,!index.water,J.openSquare(file('f',a,c),a,c,1,!index.water));return {a,c,b:b.slice(0,new Uint32Array(b.buffer,b.byteOffset,3)[2])};}),a0=Math.min(...opened.map((q)=>q.a)),c0=Math.min(...opened.map((q)=>q.c)),na=Math.max(...opened.map((q)=>q.a))-a0+1,nc=Math.max(...opened.map((q)=>q.c))-c0+1,is=new Uint8Array(na*nc);for(const q of opened)is[(q.c-c0)*na+q.a-a0]=1;
 const LY=w.layout,laid=[];if(LY)for(const t of [T0,busy[61]])for(const [dx,dz] of [[0,0],[1,0],[0,1],[-1,0],[0,-1]]){const c=LY.chunkAt(Math.floor(t.x/LY.size)+dx,Math.floor(t.z/LY.size)+dz);if(c?.phys&&!laid.includes(c))laid.push(c);}
 const chunks=laid.map((c)=>LY.physData(c)),oneTile=(i,j)=>{const n=17,H=new Float32Array(n*n);for(let k=0;k<n*n;k++)H[k]=20+Math.sin(k*.7)*6;const Z=2000;return {i,j,x0:i*Z,z0:j*Z,st:Z/16,segs:16,n,H};},half=w.ground.half,ti=Math.floor(half/2000)+1;
 const tile=(t)=>{const r=road({type:'tile',id:1,B:U.packed(t.roads.slice(0,90),t.roads.slice(0,90).filter(struct))})[0];if(r.err)throw Error(r.err);return r;};
