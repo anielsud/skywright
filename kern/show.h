@@ -7,10 +7,11 @@
 //   kept     a layer's struct starts by clearing its tape and the arena (Kit::begin), but what the lines before it wrote must lie still till the renderer has read it: each
 //            line's records go to the end of one tape, and the arena starts again after what is used of it (Held)
 #pragma once
+#include "scene.h"
 namespace game {
-enum Drawn { D_THINGS, D_LAND, D_CHUNKS, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER }; // (showK.js DRAWN)
+enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER }; // (showK.js DRAWN)
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
-// all: nothing left for a later frame; air: the frame's air (its white balance: LAND, CANOPY)
+// all: nothing left for a later frame; air: the frame's air (its white balance: CANOPY)
 struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air; };
 struct Shown { double run, on, v[32], out[6], place; void* p; Kit* kit; i32 kind, id; OnePlace* home; }; // (home: whose; the first 42 as the page writes and reads them: showK.js)
 struct Account { double id, end, n[9], draws, meshes; }; // (a line that wrote or made something: where on the tape it ends, in words, and the page's counts: Kit)
@@ -42,9 +43,8 @@ static void drawLine(Shown& l, const Common& c) {
     case D_THINGS: { // v: its clock, the wind (3), what it is of, a rig's lamps (which are lit, or 0: as they were; 5 numbers), nothing left for later
       Now f; f.on = seen; f.t = v[0]; memcpy(f.eye, c.at, 24); f.wide = c.wide; f.pix = c.pix; memcpy(f.wind, v + 1, 24); memcpy(f.sun, c.sun, 32); f.dark = c.dark; memcpy(f.flash, c.flash, 16); memcpy(f.pv, c.pv, 128); f.cam = c.cam > 1; f.of = v[4]; f.lampOn = v[5]; memcpy(f.lampU, v + 6, 40); f.all = v[11] != 0 || c.all != 0;
       l.kit->begin(); ((Things*)p)->frame(f); l.out[0] = (double)(uptr)((Things*)p)->now; break; }
-    case D_LAND: case D_CHUNKS: { // v: the paving now, the photos' white balances as the World has them (how many, where: which four of the bank, then its numbers), told as the light is drawn; the streets' stream, its version as the page has it, which four of the bank their window is (-1 none); out: how many heights the skirts want (chunks.h), the stream's version
-      land::Land* L = (land::Land*)l.kit; const double *b = (const double*)(uptr)v[2], *wb = ((const Air*)(uptr)c.air)->wb; for (int k = 0; k < (int)v[1]; k++, b += 5) { float* q = L->now + (int)b[0]; for (int e = 0; e < 3; e++) q[e] = (float)(b[1 + e] * wb[e]); q[3] = (float)b[4]; } if (const Stream* s = l.kind == D_LAND ? newer(v + 3) : 0) { float* q = L->now + land::BITS_AT * 4; for (int w = 0; w < WIN_U; w++) { *q++ = (float)(s->bits[w] & 0xffff); *q++ = (float)(s->bits[w] >> 16); } if (v[5] >= 0) { q = L->now + (int)v[5]; q[0] = (float)(s->wx * s->S); q[1] = (float)(s->wz * s->S); q[2] = (float)s->S; q[3] = WIN_N; } }
-      L->begin(); if (l.kind == D_LAND) L->frame(on, (int)v[0]); else { Chunks* C = (Chunks*)p; C->frame(on, (int)v[0]); l.out[0] = C->pts.n / 2; l.out[1] = C->s->ver; } break; }
+    case D_GROUND: ground::frame(*(Ground*)p, on, v, l.out); break; // v: where what it draws is now (scene.h)
+    case D_SQUARES: { Sheets* H = (Sheets*)p; Soil& s = *(Soil*)(uptr)v[0]; const Stage& S = *(const Stage*)(uptr)v[1]; soilTo(*H, s, H->mat[mat::squares_pave] ? S.pic(pic::lots) : 0, S.read(pic::lots) | aniso(S.sharp())); rims(*H, s); H->frame(on); break; } // v: the World's ground, the Stage
     case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); if (a->tables) for (int k = 0; k < a->tables->n; k++) if (a->tables->p[k]->w == a->w) a->tables->p[k]->give(a); a->step(); l.out[0] = a->up; break; }
     case D_SLOTS: { Air* a = (Air*)p; a->t.clear(); if (v[0]) a->told = 0; a->globals(); PEN.t.clear(); join(PEN.t, a->t); break; }
     case D_DOME: ((Dome*)p)->frame(on); break;
@@ -75,17 +75,10 @@ static void drawLine(Shown& l, const Common& c) {
 }
 
 // ---- the places the lines are of (here.h): each has its own arena and pen, made ready as the frame first comes to one of its lines, and the arena put back at its end
-#ifdef __wasm__
-IMPORT(now) void p_now(OnePlace* p); // (the page is told, 0 the session: what it is asked from here is asked for that place)
-#else
-static void p_now(OnePlace*) {}
-#endif
-static void goTo(OnePlace* p); static OnePlace* placeNow(); static OnePlace* placeId(OnePlace* p);
-static void turnTo(OnePlace* p) { if (placeNow() == p) return; goTo(p); p_now(placeId(p)); }
 EX(showNew) Show* showNew() { AtHome s; Show* S = (Show*)halloc(sizeof(Show)); memset((void*)S, 0, sizeof *S); return S; }
 // a line, put in at its place, and taken out
 EX(showPut) Shown* showPut(Show* S, int kind, void* p, OnePlace* home, double place, int id) {
-  AtHome s; Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = kind == D_CHUNKS ? (Kit*)((Chunks*)p)->L : (Kit*)p; l->kind = kind; l->home = home ? home : placeNow(); /* (none: the session) */ l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
+  AtHome s; Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = (Kit*)p; l->kind = kind; l->home = home ? home : placeNow(); /* (none: the session) */ l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
 }
 EX(showOut) void showOut(Show* S, Shown* l) { int k = 0; while (k < S->L.n && S->L.p[k] != l) k++; if (k == S->L.n) return; for (; k < S->L.n - 1; k++) S->L.p[k] = S->L.p[k + 1]; S->L.n--; hfree(l); }
 // a frame: the lines that were asked for in it, each in its place, on one tape. after: from the line after that one on (the page's: what threw is left out, the rest drawn)

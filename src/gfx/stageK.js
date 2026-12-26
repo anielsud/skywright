@@ -25,9 +25,10 @@ export async function materialFile(name, dir = MATERIAL_DIR) {
 const LATE = { 'moon/moon_256.jpg': () => { const im = MOON.face?.image; return im?.complete && im.naturalWidth ? im : null; }, 'earth/earth_day.jpg': () => EARTH.day?.image, 'earth/earth_lights.jpg': () => EARTH.lights?.image }; // (moon.js, globe.js: asked for when they are to be seen; looked for each frame till then)
 const turned = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d'); x.translate(0, im.height); x.scale(1, -1); x.drawImage(im, 0, 0); return c; };
 const pixels = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height).data; };
-export const FILES = { material: materialFile, picture: (file) => pictureIn(file.replace(/^pictures\/|\.webp$/g, '')), late: (file) => LATE[file](), turned, pixels }; // (tests give their own)
+const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob()); };
+export const FILES = { material: materialFile, picture: (file) => (file.startsWith('pictures/') ? pictureIn(file.replace(/^pictures\/|\.webp$/g, '')) : fetched(file)), late: (file) => LATE[file](), turned, pixels }; // (tests give their own)
 
-const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, GREY = new Set(['jet-ladder', 'jet-tape'].map((n) => `pictures/${n}.webp`)), DAY = 'earth/'; // (Stage's In, Out, Kept; one channel; stored top row first, read the other way up)
+const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
 export const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy'.split(' ').map((k, i) => [k, IN + i]));
 let NAMES = null; // (outputs.h's names, by their numbers)
@@ -53,18 +54,18 @@ export class StageK {
   serve() {
     this.pen.send(); if (!this.v[O.asked]) return; const E = this.E, a = E.stageWants(this.p) >>> 0, L = new Int32Array(E.memory.buffer, a, new Int32Array(E.memory.buffer, a, 1)[0] + 1).slice(1);
     for (const f of L) if (f < this.nm * 3) { const bytes = FILES.material(this.nameOf(f)); bytes.catch(() => {}); this.chain = this.chain.then(() => bytes).then((b) => this.came(f, b), (e) => this.lost(f, e)); } /* (in the order asked for, the downloads side by side) */
-    else { const file = this.nameOf(f); if (file.startsWith('pictures/')) Promise.resolve().then(() => FILES.picture(file)).then((im) => this.picture(f, im), (e) => this.lost(f, e)); else this.late.set(f, file); }
+    else { const file = this.nameOf(f); if (!(file in LATE)) Promise.resolve().then(() => FILES.picture(file)).then((im) => this.picture(f, im), (e) => this.lost(f, e)); else this.late.set(f, file); }
   }
   came(f, b) {
     if (this.gfx.dead) return; const E = this.E, a = E.stageRoom(this.p, f, b.byteLength, 0) >>> 0; if (!a) return; /* (nobody wants it now) */ new Uint8Array(E.memory.buffer, a, b.byteLength).set(b); const id = E.stageCame(this.p, f) >>> 0, n = this.nameOf(f); this.gfx.adopt(id, paramsOf(n), n); this.serve(); this.settle(f);
   }
   picture(f, im) {
     if (this.gfx.dead) return; if (!im) return this.lost(f, new Error('no picture')); const E = this.E, g = this.gfx, file = this.nameOf(f), w = im.width, h = im.height;
-    if (GREY.has(file)) { const d = FILES.pixels(im), a = E.stageRoom(this.p, f, w, h) >>> 0; if (!a) return; new Uint8Array(E.memory.buffer, a, d.length).set(d); E.stageCame(this.p, f); this.serve(); }
+    if (READ.has(file)) { const d = FILES.pixels(im), a = E.stageRoom(this.p, f, w, h) >>> 0; if (!a) return; new Uint8Array(E.memory.buffer, a, d.length).set(d); E.stageCame(this.p, f); this.serve(); }
     else { const id = E.stagePlace(this.p, f, w, h) >>> 0; if (!id) return; this.serve(); g.flush(); /* (there before its pixels go straight into it) */ g.uploadImage(id, file.startsWith(DAY) ? FILES.turned(im) : im); if (Math.max(w, h) > 1) g.generateMipmaps(id); }
     this.settle(f);
   }
-  lost(f, e) { if (this.gfx.dead) return; this.why = e; this.E.stageLost(this.p, f); this.serve(); this.settle(f, e); }
+  lost(f, e) { if (this.gfx.dead) return; this.why = e; if (f >= this.nm * 3) console.warn(`${this.nameOf(f)}: ${e?.message || e}: drawn without it`); this.E.stageLost(this.p, f); this.serve(); this.settle(f, e); }
   settle(f, e = null) {
     const W = this.waits.get(f); this.waits.delete(f); if (W) for (const [yes, no] of W) if (e) no(e); else yes(this.idOf(f));
     for (const h of [...this.holds]) { const r = this.E.stageReady(this.p, h.p); if (r) { this.holds.delete(h); if (r > 0) h.yes(); else h.fail(e || this.why || new Error('no material')); } }

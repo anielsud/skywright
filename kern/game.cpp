@@ -228,33 +228,13 @@ EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
 // the ground's drawing (land.h, streets.h; src/landK.js). s: the streaming it draws, or none; n, np: how many numbers (fours) and textures its bank has; ani: log2 of the anisotropy
 }
 namespace land {
-EX(laNew) Land* laNew(Stream* s, int n, int np, int ani) { Land* l = (Land*)halloc(sizeof(Land)); memset((void*)l, 0, sizeof *l); l->open(s, n, np, ani); return l; }
-EX(laFree) void laFree(Land* l) { l->end(); hfree(l); }
-EX(laBank) float* laBank(Land* l) { return l->now; }
-EX(laSkin) int laSkin(Land* l, const Skin* k) { l->skins.push(*k); return l->skins.n - 1; }
-EX(laStreet) void laStreet(Land* l, const i32* of) { memcpy(l->street, of, sizeof l->street); }
-EX(laPave) void laPave(Land* l, u32 tex) { l->paveTex = tex; } // (the lots' paving, where there is any)
-EX(laReach) void laReach(Land* l, double d, double walk, double kerb, double pad) { l->reach[0] = d; l->reach[1] = walk; l->reach[2] = kerb; l->reach[3] = pad; }
-// (what is handed over: in a pen's records, begun by the page, its arrays in the arena)
-EX(laGeo) int laGeo(Land* l, int skin, int n, const float* pos, const float* nrm, const void* ix, int nix, int wide, int cull) { return l->geo(skin, n, pos, nrm, ix, nix, wide, cull); }
-EX(laGeos) Geo* laGeos(Land* l) { return l->geos.p; }
-EX(laRewrite) void laRewrite(Land* l, int i, int buf, const void* d, u32 bytes) { l->rewrite(i, buf, d, bytes); }
-EX(laCore) void laCore(Land* l, int skin, const float* H, int N, double half, double step, int K) { l->core(skin, H, N, half, step, K); }
-EX(laTile) int laTile(Land* l, int skin, int s, const float* H, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, s, H, alb, nor, w, own, at); }
-EX(laRibbon) int laRibbon(Land* l, int skin, int n, const u32* a, const void* ix, int nix, int wide, const float* b, int split, int far, const float* at) { const float* A[5]; for (int k = 0; k < 5; k++) A[k] = (const float*)(uptr)a[k]; return l->ribbon(skin, n, A, ix, nix, wide, b, split, far, at); }
 // a road tile's ribbons out of its block (roadTiles.h), in the order the tile was put together. skins: roads.h's slots' (tarmac, shoulder, pavement, -, deck, path, skirt; -1: not drawn)
-EX(laRoad) int laRoad(Land* l, const u8* B, const i32* skins) {
+static int laRoad(Land* l, const u8* B, const i32* skins) {
   int at[7], n = 0; for (int q = 0; q < 7; q++) { if (skins[q] < 0 || !countIn(B, 8 + q * 8)) continue; int k = n++; const int o = inBlock<i32>(B, 15 + q * 8)[0]; for (; k && inBlock<i32>(B, 15 + at[k - 1] * 8)[0] > o; k--) at[k] = at[k - 1]; at[k] = q; }
   for (int k = 0; k < n; k++) { const int s = 8 + at[k] * 8, nv = countIn(B, s) / 3; const float* A[5]; for (int e = 0; e < 5; e++) A[e] = inBlock<float>(B, s + e); const double* d = inBlock<double>(B, s + 6); float b[6]; for (int e = 0; e < 6; e++) b[e] = (float)d[e];
     l->ribbon(skins[at[k]], nv, A, inBlock<u8>(B, s + 5), countIn(B, s + 5), nv > 65535, b, inBlock<i32>(B, s + 7)[1], true, 0, d); }
   return n;
 }
-EX(laGone) void laGone(Land* l, int st) { l->free(st); }
-// (a chunk: drawn coarse now, its fine drawing kept till its block has it; fine again before that: whether it was still there; let go of)
-EX(laRest) void laRest(Land* l) { l->rest(); }
-EX(laWake) void laWake(Land* l) { l->wake(); }
-EX(laCount) int laCount(Land* l, int kind) { int n = 0; for (int i = 0; i < l->g.n; i++) n += l->g.p[i].used && l->g.p[i].kind == kind && !l->g.p[i].old; return n; } // (tools: sets of a kind)
-EX(laNeed) int laNeed(Land* l, int skin, const float* b) { return l->need(skin, b); } // (tests)
 }
 namespace game {
 // the far terrain (farland.h; src/gfx/layers/farfield.js)

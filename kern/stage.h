@@ -23,17 +23,18 @@
 #include "quality.h"
 #include "skypics.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, COUNT }; }
-// a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
-struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; };
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, COUNT }; }
+// a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
+struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
   {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
-  {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS}};
+  {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS},
+  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}}; // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
 enum { W_PLAIN = 1, W_SKINNED = 2, W_SHADOW = 4, W_CASTER = 8, W_CASTER_SKINNED = 16 };
 struct Kept { u32 id; i32 users; u8 state, warm, due, pinned; i32 pace; }; // (warm: the variants asked to be warmed so far; due: those still to be, once it is here; pinned: kept as long as the page)
-struct Hold { i32 layer, n; i32 f[16]; };
+enum { MOST_FILES = 64 }; struct Hold { i32 layer, n; i32 f[MOST_FILES]; };
 struct SkyTable; struct Weather;
 
 struct Stage : Kit {
@@ -56,28 +57,36 @@ struct Stage : Kit {
   u8* room(int f, int w, int h) {
     px = 0; if (!landed(f)) return 0; Kept& q = k[f];
     if (f < PICTURES) { q.id = own(MATERIAL); u32* p = PEN.t.rec(R_MAT | (u32)(-w & 3) << 16, 1 + (w + 3) / 4); p[0] = q.id; if (w) p[(w + 3) / 4] = 0; return (u8*)(p + 1); }
-    const Pic& P = PICT[f - PICTURES]; q.id = texture(w, h, P.format, levelsOf(w, h)); pw = w; ph = h; if (P.format == R8) return px = anew<u8>(w * h * 4);
+    const Pic& P = PICT[f - PICTURES]; pw = w; ph = h; if (P.layers) return px = anew<u8>(w * h * 4); q.id = texture(w, h, P.format, levelsOf(w, h)); if (P.format == R8) return px = anew<u8>(w * h * 4);
     u32* p = PEN.t.rec(R_TEX_DATA, 9 + w * h); p[0] = q.id; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = (u32)(w * h * 4); n[B_TEX] += w * h * 4; return px = (u8*)(p + 9);
   }
   // it is in the room it was given
   void came(int f) {
     Kept& q = k[f]; q.state = HERE;
-    if (f >= PICTURES) { const Pic& P = PICT[f - PICTURES]; const u32 row = (u32)pw * 4;
+    if (f >= PICTURES) { const Pic& P = PICT[f - PICTURES]; const u32 row = (u32)pw * 4; if (P.layers) { stack(q, P.layers); px = 0; return; }
       if (P.format == R8) { u8* o = anew<u8>(pw * ph); for (int y = 0; y < ph; y++) { const u8* s = px + (u32)(P.flip ? ph - 1 - y : y) * row; for (int x = 0; x < pw; x++) o[y * pw + x] = s[x * 4]; } texels(q.id, pw, ph, o, (u32)(pw * ph)); }
       else if (P.flip) { u8* t = anew<u8>((int)row); for (int y = 0; y < ph / 2; y++) { u8 *a = px + (u32)y * row, *b = px + (u32)(ph - 1 - y) * row; memcpy(t, a, row); memcpy(a, b, row); memcpy(b, t, row); } }
       if (levelsOf(pw, ph) > 1) mips(q.id); px = 0; return; }
     const int m = f % mat::COUNT, at = outputs::PAR_AT[outputs::SOURCE[m]]; for (int i = 0; i < 64; i++) if (outputs::HAS[m] >> i & 1) { const char* s = outputs::PAR[at + i]; int z = 0; for (; s[z]; z++) __asm__ volatile(""); /* (else it becomes a call to strlen, which there is none of here) */ u32* p = PEN.t.rec(R_MAT_PARAM, 3 + (z + 3) / 4); p[0] = q.id; p[1] = (u32)i; p[2] = (u32)z; p[2 + (z + 3) / 4] = 0; memcpy(p + 3, s, (u32)z); }
     if (q.pinned) out.busy--; if (q.due) { warmed(q.id, q.due, q.pace); q.due = 0; }
   }
+  // the pictures one under the other, `m` of them, to an array's layers; the one after them how solid they are (stored encoded, as a picture is; in the texture it is linear)
+  void stack(Kept& q, int m) {
+    const int s = pw, one = s * s * 4; u8 T[256]; for (int i = 0; i < 256; i++) { const double x = i / 255.0; T[i] = (u8)jround(255 * (x <= 0.04045 ? x / 12.92 : fpow((x + 0.055) / 1.055, 2.4))); } const u8* a = px + one * m; for (int l = 0; l < m; l++) for (int i = 0; i < one; i += 4) px[l * one + i + 3] = T[a[i]];
+    q.id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = q.id; p[1] = p[2] = (u32)s; p[3] = (u32)m; p[4] = (u32)SRGBA8 | 1 << 8 | (u32)levels(s) << 16; n[N_TEXTURES]++;
+    for (int l = 0; l < m; l++) { u32* d = PEN.with(R_TEX_DATA, 9, px + l * one, (u32)one); d[0] = q.id; d[1] = d[2] = d[3] = 0; d[4] = (u32)l; d[5] = d[6] = (u32)s; d[7] = 1; d[8] = (u32)one; n[B_TEX] += one; } if (levels(s) > 1) mips(q.id);
+  }
   // a texture for the host to put a picture straight into (then its smaller levels: mips)
   u32 place(int f, int w, int h) { if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; return q.id = texture(w, h, PICT[f - PICTURES].format, levelsOf(w, h), 2); }
-  void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES) { q.state = LOST; q.id = clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
+  void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
   u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
   void paint(int f) { Kept& q = k[f]; const int s = 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }
   bool has(int p) const { return k[PICTURES + p].state == HERE; }
   u32 read(int p) const { const Pic& P = PICT[p]; int s = in.slant < P.slant ? (int)in.slant : P.slant; if ((int)in.tier == quality::LOW && s > 1) s = 1; return P.read | aniso(s); } // (Low: src/aniso.js LOW_ANISO)
+
+  int sharp() const { return (int)in.tier == quality::LOW && in.slant > 1 ? 1 : (int)in.slant; } // (the most a picture is sharpened at a slant here, a power of 2)
 
   // ---- what a layer takes (setup.h), held for as long as it is there. -> 1 all of it is here, 0 not yet, -1 it can't be made
   Hold* hold(int layer, const int* f, int n) { Hold* h = (Hold*)halloc(sizeof(Hold)); h->layer = layer; h->n = n; for (int i = 0; i < n; i++) ask(h->f[i] = f[i]); return h; }
