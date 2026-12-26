@@ -10,15 +10,17 @@ const num = (v) => (Number.isFinite(v) ? +v.toFixed(5) : String(v)), nums = (L) 
 // what a list has that the other hasn't, both ways
 export function apart(a, b) { const n = new Map(); for (const x of a) n.set(x, (n.get(x) || 0) + 1); const more = []; for (const x of b) { const k = n.get(x) || 0; if (k) n.set(x, k - 1); else more.push(x); } return { gone: [...n].flatMap(([x, k]) => Array(k).fill(x)), more }; }
 
+const blow = (w, s, n, v) => { if (w.geo) w.geo.flag(s, n, v); else (w.dmgW ||= []).push([s, n, v]); }; // (as src/destruction.js)
+
 // one of the two, with a renderer of its own
 export class Side {
   constructor(name, make, W, D, group, q, { leanTier, wallTier }, { Pen }) {
     this.name = name; this.w = W; this.city = make(W, D, group); this.C = new TapeCore(); const K = (this.K = this.city.core), lr = leanTier(q), wr = wallTier(q), light = q === 'low' || q === 'medium';
     const names = ['building_low_dd', 'building_low_fdd', 'far_city_low' + lr, ...(light ? ['furn_lean' + lr, 'furn_lean_cut' + lr] : ['building_low_f']), ...['', '_p', '_gf', '_cut', '_fu'].map((k) => 'facade_lean' + k + wr)];
-    K.casts(q === 'high' || q === 'ultra'); this.pen = new Pen(this.C.ctx({ order: 5, bits: 1 }, true), K.E, K.p); K.hold(this.pen); this.pen.mats(TapeCore.mats(names)); for (let k = 0; k < 9; k++) K.pic(k, this.C.give('tex', 900 + k)); this.kept = new Map();
+    K.casts(q === 'high' || q === 'ultra'); this.pen = new Pen(this.C.ctx({ order: 5, bits: 1 }, true), K.E, K.p); K.hold(this.pen); this.pen.mats(TapeCore.mats(names)); for (let k = 0; k < 9; k++) K.pic(k, this.C.give('tex', 900 + k)); this.kept = new WeakMap(); this.hit = new Set(); /* (the buildings damaged: destruction.js ents) */
   }
   frame(show, cam, drawn = true) { this.K.frame([cam.x, cam.y, cam.z, 0, 15, 3, 250, 0, 1e12, 1, 900, 32, 3, 400, ...HOUR], drawn); show().frame(this.pen.ctx.gfx); }
-  meshOf(id) { const M = this.C.mesh.get(id), k = M.writes; let e = this.kept.get(id); if (e?.k !== k) this.kept.set(id, (e = { k, h: `${M.verts} ${M.nix} ${M.wide} ${hash(...M.bufs)} ${hash(M.ix)}` })); return e.h; }
+  meshOf(id) { const M = this.C.mesh.get(id), k = M.writes; let e = this.kept.get(M); if (e?.k !== k) this.kept.set(M, (e = { k, h: `${M.verts} ${M.nix} ${M.wide} ${hash(...M.bufs)} ${hash(M.ix)}` })); return e.h; }
   // every drawable, as a line
   drawn() {
     const { C } = this, set = new Map([...C.set.values()].map((s) => [s.draw, s])), recs = (s) => { const w = s.texels * 4, L = []; for (let k = 0; k < s.count; k++) L.push(hash(s.rec.subarray(k * w, k * w + w))); return L.sort().join(''); };
@@ -32,28 +34,29 @@ export async function runCase(c) {
   const { nodeWorld } = await import('./node/world.mjs'), { CityScenery: Old } = await import('./ref/realCity.js'), { CityScenery: New } = await import('../../src/realCity.js'), { show } = await import('../../src/showK.js'), pics = await import('../../src/gfx/layers/wallPics.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick, STEP } = await import('../../src/stepClock.js');
   const out = [], q = c.id, bad = new Map(), no = (k, why) => { (bad.get(k) || bad.set(k, []).get(k)).push(why); }, ok = (name, k, more = '', and = true) => { const L = bad.get(k) || []; out.push({ name: `${q}: ${name}`, ok: !L.length && !!and, detail: `${L.length} wrong${L.length ? ': ' + L.slice(0, 4).join(' | ').slice(0, 1800) : ''} ${more}` }); };
   const { world: W0 } = await nodeWorld('nyc', q), was = W0.towns.city, D = W0.real, sees = { position: null, quaternion: { x: 0, y: 0, z: 0, w: 1 } }; was.free();
-  const states = new Map(), at = [-1500, 2500], mk = () => Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees), destruct: own({ states, restore(e) { const s = states.get(e.dk); if (s) for (const [w, a, n] of e.rng || []) w.geo.flag(a, n, s.flag); } }) });
+  const states = new Map(), at = [-1500, 2500], mk = () => Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees), destruct: own({ states, restore(e) { const s = states.get(e.dk); if (s) for (const x of S) if (x.city.grid === e.of) { x.hit.forEach((o) => o.dk === e.dk && x.hit.delete(o)); x.hit.add(e); } if (s) for (const [w, a, n] of e.rng || []) (w.dmgW ||= []).push([a, n, s.flag]); } }) });
   const A = new Side('old', (w) => new Old(w, D, W0.group), mk(), D, null, q, pics, pen), B = new Side('new', (w) => new New(w, D, W0.group), mk(), D, null, q, pics, pen), S = [A, B];
   const say = (k, where, a, b) => { const { gone, more } = apart(a, b); if (gone.length || more.length) no(k, `${where}: ${gone.length} missing, ${more.length} too many of ${a.length}: ${gone[0] ?? '-'} <> ${more[0] ?? '-'}`); return a.length; };
   const cam = { x: at[0], y: 300, z: at[1] }, step = (dt = 1 / 30) => stepping(() => { sees.position = cam; stepTick(dt); for (const s of S) s.city.update(dt, cam); });
   const idleOld = () => { const o = A.city; return !o.tallQ?.length && !o.tallJob && !o.tallArr?.length && o.ready && !o.cwTiles?.size && !o.farQ?.length && !o.farBusy && !o.farDone?.length && !o.relJob && !o.core.late; }, idleNew = () => { const w = B.city.waiting; return !w.tall && !w.low && !w.far && !w.relief; };
-  const rest = async (where) => { let n = 0; for (; n < 6000; n++) { step(); if (n % 8 === 7) await new Promise((f) => setTimeout(f, 0)); if (n > 12 && idleOld() && idleNew()) break; } if (n === 6000) no('rest', `${where}: ${idleOld()} ${idleNew()} ${JSON.stringify(B.city.waiting)}`); for (let k = 0; k < 40; k++) { for (const s of S) s.frame(show, cam); const w = B.city.waiting; if (k > 2 && !w.fed && !A.city.core.queue.length && !A.city.core.stats.up && !B.city.core.stats.up) break; } return n; };
-  const look = (where) => { const a = A.drawn(), n = say('draw', where, a, B.drawn()), m = say('solid', where, A.solid(), B.solid()); return `${n} ${m}`; }, seen = [];
+  const rest = async (where) => { let n = 0; for (let still = 0; n < 6000; n++) { step(); if (n % 8 === 7) await new Promise((f) => setTimeout(f, 0)); if (!idleOld() || !idleNew()) still = 0; else if (++still > 12) break; } if (n === 6000) no('rest', `${where}: ${idleOld()} ${idleNew()} ${JSON.stringify(B.city.waiting)}`); for (let k = 0; k < 40; k++) { for (const s of S) s.frame(show, cam); const w = B.city.waiting; if (k > 2 && !w.fed && !A.city.core.queue.length && !A.city.core.stats.up && !B.city.core.stats.up) break; } return n; };
+  const look = (where) => { c.look?.(where, A, B); const a = A.drawn(), n = say('draw', where, a, B.drawn()), m = say('solid', where, A.solid(), B.solid()); return `${n} ${m}`; }, seen = [];
   // the start: only the groups near it; the rest after
-  for (const s of S) s.frame(show, cam); const early = B.city.read(0)[0]; seen.push(look('at the start')); for (const s of S) while (s.w.later.length) s.w.later.shift()();
+  for (const s of S) s.frame(show, cam); const foot = (s) => { const F = s.city.footStats; return [`n ${F.n}`, `irr ${F.irr}`, `boxes ${F.boxes}`, `max ${F.max}`]; }; say('known', 'foot', foot(A), foot(B)); const early = B.city.read(0)[0]; seen.push(look('at the start')); for (const s of S) while (s.w.later.length) s.w.later.shift()();
   const STOPS = [[-1500, 300, 2500], [-1200, 200, 1500], [-5200, 90, 6800], [-5200, 2500, 6800], [2500, 150, -7000], [-1500, 60, 2500]]; let steps = 0;
   for (const [k, [x, y, z]] of STOPS.entries()) {
     const [x0, y0, z0] = [cam.x, cam.y, cam.z]; for (let i = 1; i <= 40; i++) { const t = i / 40; cam.x = x0 + (x - x0) * t; cam.y = y0 + (y - y0) * t; cam.z = z0 + (z - z0) * t; step(); if (i % 5 === 0) { for (const s of S) s.frame(show, cam, i % 10 === 0); await new Promise((f) => setTimeout(f, 0)); } }
+    /* (away and back: a tile stays a way past where it's wanted, so what is there hangs on how fast each made it on the way) */ const y1 = cam.x; cam.x += 60000; step(); cam.x = y1; step();
     steps += await rest(`stop ${k}`); seen.push(look(`stop ${k}`));
     if (k === 0 || k === 2 || k === 4) { /* a few buildings near damaged, one gone; at the last put back */
-      if (k === 4) { for (const s of S) { for (const [dk, st] of states) { const g = s.city.grid, i = g.find(st.ob.x, st.ob.z, dk); if (i >= 0) for (const [w, a, n] of g.entry(i).rng || []) w.geo.flag(a, n, 0); } s.K.hurt(null); } states.clear(); }
+      if (k === 4) { for (const s of S) { for (const e of s.hit) for (const [w, a, n] of e.rng || []) blow(w, a, n, 0); s.hit.clear(); s.K.hurt(null); } states.clear(); }
       else { const [L] = A.city.grid.values(), near = L.filter((e) => e.dk?.[0] === 'c' && e.rng).sort((e, f) => Math.hypot(e[0] - x, e[2] - z) - Math.hypot(f[0] - x, f[2] - z) || (e.dk < f.dk ? -1 : 1)), dks = [...new Set(near.map((e) => e.dk))].filter((_, i) => i % 7 === 0).slice(0, 6); if (dks.length < 6) no('draw', 'nothing to damage');
-        dks.forEach((dk, i) => { const e0 = near.find((e) => e.dk === dk), flag = i % 3 === 2 ? 255 : 1 + i; states.set(dk, { ob: { x: e0[0], z: e0[2] }, dk, flag }); for (const s of S) { for (const e of s.city.grid.values().next().value) if (e.dk === dk) for (const [w, a, n] of e.rng || []) w.geo.flag(a, n, flag); s.K.hurt(dk); } }); }
+        dks.forEach((dk, i) => { const e0 = near.find((e) => e.dk === dk), flag = i % 3 === 2 ? 255 : 1 + i; states.set(dk, { ob: { x: e0[0], z: e0[2] }, dk, flag }); for (const s of S) { for (const e of s.city.grid.values().next().value) if (e.dk === dk) { s.hit.add(e); for (const [w, a, n] of e.rng || []) blow(w, a, n, flag); } s.K.hurt(dk); } }); }
       steps += await rest(`damage ${k}`); seen.push(look(`damage ${k}`));
     }
   }
   const h = (s) => s.city.helipads.map((p) => (p.roof ? [num(p.roof.y), JSON.stringify(p.roof.box, (_, v) => (typeof v === 'number' ? num(v) : v)), nums(p.roof.P.flat()), p.roof.g].join(' ') : '-')); say('known', 'helipads', h(A), h(B));
-  const f = (s) => { const F = s.city.footStats; return [`n ${F.n}`, `irr ${F.irr}`, `boxes ${F.boxes}`, `max ${F.max}`]; }; say('known', 'foot', f(A), f(B)); const c0 = B.city.read(0), cs = A.city.stats; say('known', 'stats', [cs.tall, cs.tris].map(String), [c0[0], c0[1]].map(String));
+  const c0 = B.city.read(0), cs = A.city.stats; say('known', 'stats', [cs.tall, cs.tris].map(String), [c0[0], c0[1]].map(String));
   ok('all of it made', 'rest', `${steps} steps`); ok('the same drawables, of the same bytes', 'draw', seen.join(', ')); ok('the same solids', 'solid'); ok('the same known of it', 'known'); ok('the rest of the skyline after the start', 'later', `${early} buildings, then ${c0[0]}`, early > 0 && early < c0[0]);
   for (const s of S) if (s.C.bad.length) no('refused', `${s.name}: ${s.C.bad.slice(0, 3)}`); ok('nothing refused', 'refused');
   /* (the World first, then the layer; the other way about) */ B.city.free(); B.pen.drop(); B.K.leave(true); A.pen.drop(); A.K.leave(false); A.city.free(); if (B.C.left().length) no('gone', B.C.left().slice(0, 4)); ok('nothing left', 'gone'); W0.towns.city = null; return out;
