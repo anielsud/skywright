@@ -60,9 +60,9 @@ static double ready(double r) {
   if (!MAP.on) return 1; if (!SQS.EYE.on) return 0; int n = 0, k = 0; for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) { const Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const double d = away(MAP.a0 + i, MAP.c0 + j, SQS.EYE.x, SQS.EYE.y, SQS.EYE.z, topOf(s)), g = away(MAP.a0 + i, MAP.c0 + j, SQS.EYE.x, SQS.EYE.y, SQS.EYE.z, topOf(s), .33); if (d < SQS.R.near) { n++; k += s.n || s.lost & 2; } if (g < r && g < SQS.R.far) { n++; k += s.f || s.n || s.lost & 1; } if (s.is & 2 && g < r && g < SQS.R.ways) { n++; k += s.w || s.lost & 4; } if (s.is & 4 && placed::has() && g < r && g < SQS.R.far) { n++; k += s.p || s.lost & 8; } }
   return n ? (double)k / n : 1;
 }
-// everything over a box that is going to be in is in (or lost)
+// everything over a box that is going to be in is in (or lost). Once next has found nothing to fetch, what isn't in isn't coming: a camera that has crept on since, less than look counts as going on, would wait for ever
 static bool inAll(double x0, double z0, double x1, double z1) {
-  if (!MAP.on) return true; for (double c = fl(z0 / SIDE_M); c * SIDE_M <= z1; c++) for (double a = fl(x0 / SIDE_M); a * SIDE_M <= x1; a++) { const Slot* s = slot(a, c); if (!s || !s->is || s->n || s->f || (s->lost & 3) == 3) continue; if (s->asked || !SQS.EYE.on || away((int)a, (int)c, SQS.EYE.x, SQS.EYE.y, SQS.EYE.z, 20, .33) < SQS.R.far) return false; } return true;
+  if (!MAP.on) return true; const bool none = SQS.EYE.on && SQS.IDLE == idleNow(); for (double c = fl(z0 / SIDE_M); c * SIDE_M <= z1; c++) for (double a = fl(x0 / SIDE_M); a * SIDE_M <= x1; a++) { const Slot* s = slot(a, c); if (!s || !s->is || s->n || s->f || (s->lost & 3) == 3) continue; if (s->asked || !SQS.EYE.on) return false; if (!none && away((int)a, (int)c, SQS.EYE.x, SQS.EYE.y, SQS.EYE.z, 20, .33) < SQS.R.far) return false; } return true;
 }
 }
 EX(squareReach) void squareReach(double near, double load, double drop, double far, double gone, double ways) { SQS.R = {near, load, drop, far, gone, ways, 4}; SQS.EYE = {}; SQS.IDLE = {}; }

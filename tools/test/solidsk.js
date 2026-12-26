@@ -1,16 +1,16 @@
-// Node suite: New York's collision boxes in C++ (kern/solids.h, src/solidsK.js), from real builds' answers: the tall groups' as the World made them, and some low tiles'. A point in a
+// Node suite: New York's collision boxes in C++ (kern/solids.h, tools/bake/takenSolids.js), from real builds' answers: the tall groups' as the World made them, and some low tiles'. A point in a
 // box hits it, a box cut down is no longer hit above its new top, a tile dropped takes its boxes with it, and one taken again has the damage put back on it.
 import { WorldK } from '../../src/worldK.js';
 import { oldCity } from './cityLook.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/solids.h', 'kern/game.cpp', 'src/solidsK.js', 'src/numPack.js', 'tools/test/cityLook.js', 'tools/test/ref/realCity.js', 'tools/test/solidsk.js'], headless: true };
+export const nodeSuite = { files: ['kern/solids.h', 'kern/game.cpp', 'src/solidsK.js', 'tools/bake/takenSolids.js', 'src/numPack.js', 'tools/test/cityLook.js', 'tools/test/ref/realCity.js', 'tools/test/solidsk.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 4 }];
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { SolidsK } = await import('../../src/solidsK.js'), { world: W } = await worldAt('nyc'), city = await oldCity(W);
+  const { worldAt } = await import('./node/world.mjs'), { TakenSolids } = await import('../bake/takenSolids.js'), { world: W } = await worldAt('nyc'), city = await oldCity(W);
   const near = [...city.tiles.values()].filter((t) => !t.low && t.nLow > 100).sort((a, b) => Math.hypot(a.i - 20, a.j - 20) - Math.hypot(b.i - 20, b.j - 20)).slice(0, 4), had = new Set(city.grid.tapes);
   for (const t of near) city.buildLowStep(t, Infinity); const lows = city.grid.tapes.filter((T) => T && !had.has(T)), talls = city.grid.tapes.filter((T) => T && T.of.tile === null);
-  const states = new Map(), back = []; const B = new SolidsK({ parts: (e, lz, t) => { e.lz = lz; e.lzT = t; }, back: (t) => { for (const s of states.values()) { const k = B.find(s.ob.x, s.ob.z, s.dk); if (k >= 0 && B.E.soTape(B.p, k) === t) back.push(s.dk); } } }), of = (T) => ({ id: 7, tile: T.of.tile });
+  const states = new Map(), back = []; const B = new TakenSolids({ parts: (e, lz, t) => { e.lz = lz; e.lzT = t; }, back: (t) => { for (const s of states.values()) { const k = B.find(s.ob.x, s.ob.z, s.dk); if (k >= 0 && B.E.soTape(B.p, k) === t) back.push(s.dk); } } }), of = (T) => ({ id: 7, tile: T.of.tile });
   const all = []; for (const T of [...talls, ...lows]) all.push(...B.take(T, of(T)).map((k) => B.entry(k)));
   add('every box taken in, finite', all.length > 2000 && lows.length === near.length && B.size === all.length && all.every((e) => [e[0], e[1], e[2], e[3]].every(Number.isFinite) && e[3] >= 0), `${all.length} boxes, ${B.size} held`);
   const H = WorldK.of(W).hits, p = { x: 0, y: 0, z: 0 }; Object.defineProperty(H, 'grid', { value: B, configurable: true }); /* (what stands in this World is these boxes, till the end of the test) */

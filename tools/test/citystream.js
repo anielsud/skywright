@@ -35,7 +35,7 @@ export class Side {
   }
   // every solid, as a line
   solid() { const G = this.city.grid, [L] = G.values(); return L.map((e) => [nums(e.slice(0, 9)), e.tile, e.dk, e.below, e.through ? 'through' : '', JSON.stringify(e.passage ?? 0), e.fixed, JSON.stringify(e.look ?? 0), e.type].join(' ')); }
-  // some irregular buildings' boxes, worked out as something touches them (src/realCity.js lazyBoxes), once the building lines about their tiles are in; as a line each. but: not those damaged on the way (a wreck asks for its buildings' boxes, so on one side they are worked out by now)
+  // some irregular buildings' boxes, worked out as something touches them (kern/finer.h), once the building lines about their tiles are in; as a line each. but: not those damaged on the way (a wreck asks for its buildings' boxes, so on one side they are worked out by now)
   async boxes(prime, but) {
     const [L] = this.city.grid.values(), K = L.filter((e) => e.dk && !but.has(e.dk) && Object.getOwnPropertyDescriptor(e, 'parts')?.get).map((e) => [e.dk + ' ' + nums(e.slice(0, 4)), e]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).filter((_, i) => i % 40 === 0); await prime([...new Set(K.map(([, e]) => e.tile).filter(Boolean))]);
     return K.map(([k, e]) => `${k} ${JSON.stringify(e.parts?.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) ?? 0)}`);
@@ -63,7 +63,7 @@ export async function runCase(c) {
   for (const [k, [x, y, z]] of STOPS.entries()) {
     const [x0, y0, z0] = [cam.x, cam.y, cam.z]; for (let i = 1; i <= 40; i++) { const t = i / 40; here = work && i % 13 > 9; if (work && i === 20 && k % 2) { B.city.tallFlush(); B.city.farFlush(); } cam.x = x0 + (x - x0) * t; cam.y = y0 + (y - y0) * t; cam.z = z0 + (z - z0) * t; step(); if (i % 5 === 0) { B.frame(show, cam, i % 10 === 0); await new Promise((f) => setTimeout(f, 0)); } }
     if (work && k === 3) { /* (a worker lost while it has jobs) */ cam.x += 3000; let h; for (let i = 0; i < 60 && !h; i++) { step(); h = Hand.all.find((v) => v.inbox.length); } if (!h) no('work', 'none had a job to lose'); h ||= Hand.all[0]; h.dead = true; h.inbox = []; h.out = []; const { warn } = console; console.warn = () => {}; h.onerror({ message: 'lost' }); console.warn = warn; cam.x -= 3000; step(); }
-    here = false; const y1 = cam.x; cam.x += 60000; step(); cam.x = y1; step(); steps += await rest(`stop ${k}`); seen.push(look(`stop ${k}`));
+    here = false; const y1 = cam.x; const n0 = B.solid().length; cam.x += 60000; step(); const n1 = B.solid().length; if (!(n1 < n0)) no('leave', `stop ${k}: ${n0} solids, ${n1} far away`); cam.x = y1; step(); steps += await rest(`stop ${k}`); seen.push(look(`stop ${k}`));
     if (k === 2) { /* a few buildings near damaged, one gone; at the last put back */
       const [L] = B.city.grid.values(), near = L.filter((e) => e.dk?.[0] === 'c').sort((e, f) => Math.hypot(e[0] - x, e[2] - z) - Math.hypot(f[0] - x, f[2] - z) || (e.dk < f.dk ? -1 : 1)), dks = [...new Set(near.map((e) => e.dk))].filter((_, i) => i % 7 === 0).slice(0, 6);
       dks.forEach((dk, i) => { const e0 = near.find((e) => e.dk === dk), E = wreck.here(), j = B.city.grid.find(e0[0], e0[2], dk); if (j < 0) no('draw', `${dk} not found`); else { E.wrMark(wreck.p, E.wrHouse(wreck.p, j), i % 3 === 2 ? 255 : 1 + i); B.K.hurt(dk); damaged++; } }); wreck.here().wrNotes(wreck.p, 0); steps += await rest('damaged'); seen.push(look('damaged')); }
@@ -71,6 +71,7 @@ export async function runCase(c) {
   }
   const boxes = await B.boxes(async (T) => { const n = B.city; for (const t of T) for (let i = 0; !n.linesOf(n.tiles.get(t)); i++) { if (i > 3000) { no('boxes', `tile ${t}'s lines never came`); break; } await new Promise((f) => setTimeout(f, 1)); } }, new Set());
   ok('irregular buildings\' boxes worked out', 'boxes', `${boxes.length} looked at`, boxes.length > 40 && !boxes.some((b) => /NaN|Infinity/.test(b)));
+  const { finerSay } = await import('../../src/solidsK.js'), F = finerSay(B.city.E); if (!fitted) ok('some of them kept off a road', 'moved', `${F.moved} of ${F.boxes} moved`, F.moved > 0); ok('far away, the low buildings\' boxes are gone', 'leave');
   const c0 = B.city.read(0); if (fitted && !B.city.far?.info().shown) no('rest', 'no far city'); ok('all of it made', 'rest', `${steps} steps`); ok('buildings drawn and solid at every stop', 'draw', seen.join(', '), damaged > 3 && c0[1] > 1000);
   if (work) { const n = c0[26]; ok('made in the workers', 'work', `${Hand.all.length} of them, ${n} tall groups`, n > 10); } ok('the rest of the skyline after the start', 'later', `${early} buildings, then ${c0[0]}`, early > 0 && early < c0[0]);
   if (B.C.bad.length) no('refused', B.C.bad.slice(0, 3).join()); ok('nothing refused', 'refused');

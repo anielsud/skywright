@@ -32,6 +32,7 @@ void Making::tiles() {
 
 // ---- over, with no page to have taken any of it: what it has in the session's memory and in the places' goes back; the rest goes with its place (worldEnd)
 static void makingEnd(Making& M) {
+  if (M.streets_) { crew::There h(&NOWHERE); sqEnd(M.streets_); M.streets_ = 0; squareForget(); }
   models::rest(); // (pieces of the models' file still open, if it was given up half-way)
   if (M.ours & Making::CLOUDS) { AtHome h; cloudsFree(M.sky); M.sky = 0; } if (M.ours & Making::WEATHER) { AtHome h; wxFree(M.wx); M.wx = 0; } if (M.ours & Making::ROADS) { worldEnd(M.net); M.net = 0; } M.ours = 0;
   if (M.outer) { nature::hereTiles((nature::Here*)M.here, 0); nature::InLand s; nature::ouFree(M.outer); M.outer = 0; } if (M.sky_) { skylineEnd(M.sky_, true); M.sky_ = 0; } if (M.towns) { AtHome h; if (M.towns->H) hmFree(M.towns->H); M.towns->H = 0; } if (M.grown) { growthEnd(M.grown); M.grown = 0; }
@@ -48,11 +49,12 @@ namespace squares {
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; squareStream.h Reach: as far as cars are, and 300 m more), by tier
 static constexpr double REACHES[4][6] = {{700, 950, 1250, 3000, 3300, 1250}, {800, 1050, 1350, 3400, 3650, 1450}, {1000, 1250, 1550, 3450, 3700, 1750}, {1200, 1450, 1750, 3450, 3700, 2050}};
 }
-// a World's squares begun, by the place's own index (placeExtra.h SquaresIndex). who, q: sqNew's; then sqLibrary, where parts stand on them. 0: the place has none
+// a World's squares begun, by the place's own index (placeExtra.h SquaresIndex). who, q: sqNew's. 0: the place has none
 EX(sqPlace) Going* sqPlace(const nature::PlaceData* P, int tier, int who, game::queue::JobQueue* q) {
-  const nature::SquaresIndex& I = P->more->squares; if (!I.on || !I.n) return 0; bool signs = false, parts = false; int sea = 1, nNames = 0; game::Row<u8> names = {}, off = {}; AtHome h; ::Json J(I.text, I.len);
+  const nature::SquaresIndex& I = P->more->squares; if (!I.on || !I.n) return 0; bool signs = false, parts = false; int sea = 1, nNames = 0; game::Row<u8> names = {}, off = {}, id = {}, lib = {}; AtHome h; ::Json J(I.text, I.len);
   const auto list = [&](game::Row<u8>& o, int* n) { if (J.null()) return; J.arr([&] { const ::Json::Str s = J.str(); for (u32 i = 0; i < s.n; i++) o.push(s.p[i]); o.push('\n'); if (n) ++*n; }); o.push(0); };
-  J.obj([&](::Json::Str k) { if (k.is("water")) sea = J.yes() ? 0 : 1; else if (k.is("signs")) signs = J.num() > 0; else if (k.is("names")) list(names, &nNames); else if (k.is("off")) list(off, 0); else if (k.is("p")) { if (!J.null()) J.arr([&] { J.num(); parts = true; }); } else J.skip(); });
+  J.obj([&](::Json::Str k) { if (k.is("water")) sea = J.yes() ? 0 : 1; else if (k.is("signs")) signs = J.num() > 0; else if (k.is("id") || k.is("lib")) { game::Row<u8>& o = k.is("id") ? id : lib; if (J.at() != '"') { J.skip(); return; } const ::Json::Str s = J.str(); for (u32 i = 0; i < s.n; i++) o.push(s.p[i]); } else if (k.is("names")) list(names, &nNames); else if (k.is("off")) list(off, 0); else if (k.is("p")) { if (!J.null()) J.arr([&] { J.num(); parts = true; }); } else J.skip(); });
   const int n = I.na * I.nc; u8* is = (u8*)halloc((u32)n + 1); for (int k = 0; k < n; k++) is[k] = I.is[k] ? (u8)(I.is[k] | (signs ? 8 : 0)) : 0; squareIndex(I.a0, I.c0, I.na, I.nc, is); hfree(is); const double* r = squares::REACHES[tier]; squareReach(r[0], r[1], r[2], r[3], r[4], r[5]);
-  if (!parts) { hfree(names.p); hfree(off.p); names.p = off.p = 0; } Going* G = sqNew(who, q, sea, nNames, (const char*)names.p, (const char*)off.p); return G;
+  if (!parts) { hfree(names.p); hfree(off.p); names.p = off.p = 0; } game::Row<u8> at = {}; const auto line = [&](const char* t) { while (*t) at.push((u8)*t++); };
+  line("assets/real/"); line(P->id); line("/"); line(I.dir); const game::Row<u8>* const two[2] = {&id, &lib}; for (const game::Row<u8>* r : two) { at.push('\n'); for (int k = 0; k < r->n; k++) at.push(r->p[k]); } at.push(0); hfree(id.p); hfree(lib.p); return sqNew(who, q, sea, nNames, (const char*)names.p, (const char*)off.p, (char*)at.p);
 }

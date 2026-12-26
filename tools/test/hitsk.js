@@ -26,6 +26,7 @@ export async function runCase(c) {
   const E = [...G.values()].flat(), picked = some(E.filter((e) => e[3] > 4), 500);
   { let in_ = 0, over = 0, walls = 0; for (const e of picked) { const b = box(e), top = e[1] + e[3]; in_ += +(H.at({ x: b.x, y: e[1] + e[3] / 2, z: b.z }, false) >= WALL); over += +(H.at({ x: b.x, y: top + 60, z: b.z }, false) === NOTHING); walls += +H.walls(b.x, b.z, Math.hypot(b.hl, b.hw)).length > 0 ? 1 : 0; }
     const n = picked.length; add('solid inside, nothing well over them, walls round them', n > 100 && in_ > n * 0.9 && over > n * 0.9 && walls > n * 0.95, `of ${n}: ${in_} solid, ${over} clear above, ${walls} with walls`); }
+  if (W.loc.city) add('the bridges\' towers and the Statue of Liberty stand', LM.boxes.length === W.real.bridges.boxes.length + 3 && LM.boxes.length > 20, `${LM.boxes.length} boxes`); // (kern/landmarks.h)
   if (LM?.boxes.length) { let k = 0; const L = some(LM.boxes, 100); for (const b of L) k += +(H.at({ x: b[0], y: b[1] + b[3] / 2, z: b[2] }, false) !== NOTHING); add('landmarks are solid', k > L.length * 0.9, `${k} of ${L.length}`); }
   // a few of the baked layout's retaining walls: a chunk dropped, and back
   const LY = W.layout, spot = { nyc: [-11250, 9750] /* (New Jersey: the old roads left at New York) */, lauterbrunnen: [7227, 2860] }[c.id]; if (LY?.lazy && spot) {

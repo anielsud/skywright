@@ -34,7 +34,7 @@ const same = (a, b) => a.length === b.length && a.every((q, i) => q.equals(b[i])
 export function bridgesOf(world, low) {
   const LM = world.towns.landmarks, osm = world.real.osm, H = { pq: PQ, meshes: [], cables: [], boxes: [] }, parts = [], cuts = []; let len = 0;
   const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), at = len; parts.push(b, Buffer.alloc((4 - (b.length % 4)) % 4)); len += b.length + ((4 - (b.length % 4)) % 4); cuts.push(at); return at; };
-  const lmAt = (boxes) => ({ w: world, boxes, obox: LM.obox, deckAt: (x, z, y) => LM.deckAt(x, z, y) });
+  const lmAt = (boxes) => ({ w: world, boxes, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: (x, z, y) => LM.deckAt(x, z, y) });
   // levels: lists of quads, each drawn with those before it. The file has a stream's levels one after another: a tier opens, and sends, the first few of each
   const mesh = (name, c, levels, more = {}) => {
     const n = []; let k = 0; for (const L of levels) n.push((k += L.length)); const all = levels.flat(), at = {}; let o = 0;

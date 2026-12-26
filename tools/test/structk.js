@@ -10,7 +10,7 @@ import { mulberry32 } from '../../src/noise.js';
 import { idsFrom } from '../../src/penIds.js';
 import { WorldK } from '../../src/worldK.js';
 import { STEP } from '../../src/stepClock.js';
-import { SolidsK } from '../../src/solidsK.js';
+import { TakenSolids } from '../bake/takenSolids.js';
 import { CrowdK } from '../../src/peopleK.js';
 import { Effects } from '../../src/effects.js';
 import { NavLights } from '../../src/navLights.js';
@@ -123,7 +123,7 @@ const CASES = {
   },
   // the signs: relief cells asked for and dropped, the streets' about the camera; as many a frame as there is time for; those there gone and there again
   async signs({ W, ok, add }) {
-    const at = Object.create(W, { loc: { value: {} } }), meta = { north: 0, lat0: 40.758, lon0: -73.9855 }, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url)))), K = WorldK.of(W), session = noWorld().E, near = new SolidsK({ E: session }); /* (as in the game: made in the session's heap, drawn from the World's) */
+    const at = Object.create(W, { loc: { value: {} } }), meta = { north: 0, lat0: 40.758, lon0: -73.9855 }, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url)))), K = WorldK.of(W), session = noWorld().E, near = new TakenSolids({ E: session }); /* (as in the game: made in the session's heap, drawn from the World's) */
     const signs = () => { const S = new Signs(at, meta, 'ultra', near); S.w = W; S.survey(SD); return S; }, A = signs(), F = { world: Object.create(W, { towns: { value: { city: { signs: A } } }, qName: { value: 'ultra' } }) }, ids = ['world.towns.signs'], live = [];
     const cell = () => { const x = jig(800), z = jig(800), L = [], sb = []; for (let i = 0; i < 9; i++) { const n = 4, bx = x + jig(200), bz = z + jig(200), w = 6 + R() * 20, y = 5, h = 6 + R() * 40, a0 = R() * 6, P = Array.from({ length: n }, (_, j) => [bx + Math.cos(a0 - j / n * 6.2831853) * w, bz + Math.sin(a0 - j / n * 6.2831853) * w]), D = new Float64Array(32 + 3 * n); D[0] = Math.floor(R() * 1e6); D[2] = n; D[4] = 1; D[6] = y; D[7] = y + h; D[8] = y + h + 1; P.forEach((p, j) => { D.set(p, 32 + j * 2); D[32 + 2 * n + j] = 1; }); L.push(...D); sb.push(...P[1], ...P[0], R() * 2, 3 + R() * (w - 2), y + 3, y + 3.5, R()); } const b = R() < 0.8 ? Float64Array.from(sb) : null, D = Float64Array.from(L); live.push(A.cell(x, z, D, b)); };
     const sheet = { width: 64, height: 32, close() {} }; globalThis.createImageBitmap = async () => sheet; STEP.on = true; look(0, 80, 0, 100, 0, 100); const B = await both(ids, F, { caster: true });

@@ -10,14 +10,7 @@
 #include "town.h"
 #include "ways.h"
 #include "fmath.h"
-#ifdef __wasm__
-IMPORT(within) int p_within(int k, double x, double z);
-#else
-extern "C" int p_within(int, double, double);
-__attribute__((weak)) int p_within(int, double, double) { return 0; }
-#endif
 namespace game {
-PAGE_ASK(int, within, (int k, double x, double z), (k, x, z)) // (is (x, z) in one of building k's own boxes?)
 struct Signs {
   enum { SHOPS, STREET, SCREENS }; // (runs: lit at night; catching the street light: street signs and painted ads; bright by day too)
   enum { N_SHOP = 80, N_NEON = 24, N_BLADE = 24, N_BB = 16, N_BU = 8, N_PO = 12, N_PAINT = 4, N_TS = 8 }; // (signs.js: how many faces of each kind)
@@ -92,7 +85,7 @@ struct Signs {
   bool clear(const double* p, const Frame& F, double t0, double t1, const double (&ys)[2], const double* ds, int nd) {
     if (!S) return true; Solids& q = *(Solids*)S;
     for (int a = 0; a < nd; a++) for (int i = 0; i < 3; i++) for (double y : ys) { const double t = t0 + (t1 - t0) * i / 2, x = p[0] + F.along.x * t + F.out.x * ds[a], z = p[1] + F.along.z * t + F.out.z * ds[a];
-      for (int k = q.hit(x, y, z, true); k >= 0; k = q.hit(x, y, z, false)) if (!q.s.p[k].odd || m_within(k, x, z)) return false; }
+      for (int k = q.hit(x, y, z, true); k >= 0; k = q.hit(x, y, z, false)) if (inOwn(q, k, x, z)) return false; }
     return true;
   }
   int longest(const Bld& b, bool side, double least) { int m = -1; for (int k = 0; k < b.n; k++) { if ((b.street[k] != 0) == side) continue; const double *q = b.p(k), *s = b.p(k + 1), L = hyp2(s[0] - q[0], s[1] - q[1]); if (L > least) { least = L; m = k; } } return m; }

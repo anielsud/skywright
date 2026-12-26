@@ -9,8 +9,7 @@
 // lie in the memory both share; a village's, the wreck (kern/wreck.h) and the launch pad (kern/missions.h) are the World's own. So nothing here may add to
 // the session's lists, or free anything of theirs: each module's heap keeps its own list of free blocks (kern/mem.h). Every one is taken away or given
 // again by the page when it is freed or made anew (HitsK.look, before each call that could ask).
-// The page is asked for what only it can work out, once: an irregular building's own boxes (the street lines it is fitted to come with the layout). (A village's chunk that nobody has come near yet is made
-// here: kern/placeTowns.h need.)
+// Worked out as something comes near: an irregular building's own boxes (finer.h), a village's chunk that nobody has come near yet (placeTowns.h need).
 #pragma once
 #include "solids.h"
 namespace grove { struct Grove; }
@@ -24,33 +23,24 @@ struct Nest { double x, z, ux, uz, r2, y0, y1; i32 first, n; }; struct Nook { do
 enum { H_NONE, H_TREE, H_WALL, H_BUILDING }; // (H_BUILDING: one that can be knocked about; H_WALL: anything else solid)
 struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark or a bridge's deck; -1: none)
 enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_PART = 3 << 28, H_LAID = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, a placed part's (parts.h: by where it stands), a retaining wall's: its chunk's)
-enum { A_PARTS = 1 }; // what the page is asked: building a's own boxes
-#ifdef __wasm__
-IMPORT(hits) double p_hits(int what, double a, double x, double y, double z, double* d);
-#else
-extern "C" double p_hits(int, double, double, double, double, double*);
-__attribute__((weak)) double p_hits(int, double, double, double, double, double*) { return 0; }
-#endif
-PAGE_ASK(double, hits, (int what, double a, double x, double y, double z, double* d), (what, a, x, y, z, d))
 // (each in the header of what it asks)
 static int groveHit(const grove::Grove* g, V3 p, int k, i32* cell); static void groveStems(const grove::Grove* g, double x, double z, double r, Vec<double>& V);
 static int villageLacks(const vil::Village* v, double x0, double z0, double x1, double z1); static void villageNeed(const vil::Village* v, double x, double z, double r); static V3 villageMid(const vil::Village* v, int k);
 static bool wreckOpen(const Wreck* w, int dk, V3 p); static bool wreckTop(const Wreck* w, V3 p); static bool padHit(const Launch* p, V3 at);
 
 struct Hits {
-  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built, alone; // (alone: no page to ask: placeWhole.h; places: town is a village's, built as something comes near; built: all of it is)
+  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
   Solids marks, decks, tubes, laid; Row<double> deck; Row<Upright> tube; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; decks, tubes: by 30 m and 50 m square, which of deck (7 numbers: two ends and half its width) and tube; laid: the baked layout's retaining walls, dk: whose chunk's)
   Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
   struct Met { i32 who, id; double t; } met[64]; i32 nMet, who; // (when a car last ran into a wall)
 
   // ---- buildings
   void need(double x0, double z0, double x1, double z1) { if (!places || built) return; const int q = villageLacks(places, x0, z0, x1, z1); if (!q) { return; } if (q < 0) { built = 1; return; } villageNeed(places, (x0 + x1) / 2, (z0 + z1) / 2, hi(x1 - x0, z1 - z0) / 2); }
-  void know(int k) { const Stand& t = town->s.p[k]; if (t.odd && !t.known && !alone) m_hits(A_PARTS, k, 0, 0, 0, 0); } // (its own boxes in, if it has any)
-  static bool within(const Stand& t, double x, double z) { if (!t.np) return true; for (int i = 0; i < t.np; i++) if (inBlock2(t.part[i], x, z)) return true; return false; }
+  void know(int k) { const Stand& t = town->s.p[k]; if (t.odd && t.known != 1) finer(town, k); } // (its own boxes in, if it has any)
   // the building p is in (-1: none, or a landmark is in the way: which: 1)
   int building(V3 p, bool& other) {
     other = marks.hit(p.x, p.y, p.z, true) >= 0 || under(p); if (other || !town) return -1; need(p.x, p.z, p.x, p.z);
-    for (int k = town->hit(p.x, p.y, p.z, true); k >= 0; k = town->hit(p.x, p.y, p.z, false)) { if (!town->s.p[k].odd) return k; const int at = town->cur; know(k); town->cur = at; if (within(town->s.p[k], p.x, p.z)) return k; } return -1;
+    for (int k = town->hit(p.x, p.y, p.z, true); k >= 0; k = town->hit(p.x, p.y, p.z, false)) if (inOwn(*town, k, p.x, p.z)) return k; return -1;
   }
   // the underside of a bridge's deck
   bool under(V3 p) {
