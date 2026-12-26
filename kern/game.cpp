@@ -59,6 +59,7 @@ namespace thinning {
 #include "flash.h"
 #include "effects.h"
 #include "hud.h"
+#include "ladder.h"
 #include "screen.h"
 #include "softShadow.h"
 #include "shed.h"
@@ -83,6 +84,7 @@ namespace thinning {
 #include "border.h"
 #include "readouts.h"
 #include "sound.h"
+#include "run.h"
 namespace game {
 EX(answer) double* answer() { return FL.O; }
 static void say(const At& a) { FL.O[0] = a.h; FL.O[1] = a.n.x; FL.O[2] = a.n.y; FL.O[3] = a.n.z; FL.O[4] = a.type; FL.O[5] = a.built; FL.O[6] = a.d; }

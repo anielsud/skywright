@@ -21,8 +21,13 @@ Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ 
 there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
 Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network) nor NOT_AHEAD.
 
+The page's own files (index.html, src/, vendor/, the core's materials) and those of NOT_AHEAD are named too, in a list of their own that only the Android app reads
+(tools/native/app/store.h: it keeps the whole site): in no pack, nor in the total. The browser's are sw.js's work. Last in the file:
+src/predownload.js compares what is before it, so a release that changes only code has no player look through what they have.
+
 manifest.json: { v: 2, total (all files' bytes), files: [[path, size, hash, pack, offset], ...],
-                 packs: [[path, size, hash, later (0, 1), x, z (the middle of a pack's block, m; 0, 0: none)], ...] }
+                 packs: [[path, size, hash, later (0, 1), x, z (the middle of a pack's block, m; 0, 0: none)], ...],
+                 page: [[path, size, hash], ...] }
 """
 import hashlib, json, os, re, shutil, sys
 
@@ -31,6 +36,7 @@ ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), '..'))
 DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
+PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
@@ -52,20 +58,32 @@ def group_of(rel):
     return '/'.join(p[:3]) if rel.startswith('assets/real/') else '/'.join(p[:2]) if rel.startswith('assets/') else p[0]
 
 
-def main():
+def read(dirs, skip=()):
+    """[path, size, hash, bytes] of every file under dirs"""
     files = []
-    for d in DIRS:
+    for d in dirs:
         for dp, dns, fns in os.walk(os.path.join(ROOT, d)):
             dns.sort()
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
                 rel = os.path.relpath(p, ROOT).replace(os.sep, '/')
-                if rel.startswith(SKIP) or NOT_AHEAD.match(rel) or fn.startswith('.'):
+                if rel.startswith(skip) or fn.startswith('.'):
                     continue
-                with open(p, 'rb') as f:
-                    b = f.read()
-                files.append([rel, len(b), hashlib.sha1(b).hexdigest()[:12], b])
-    files.sort(key=lambda f: f[0])
+                files.append(one(rel))
+    return sorted(files, key=lambda f: f[0])
+
+
+def one(rel):
+    with open(os.path.join(ROOT, rel), 'rb') as f:
+        b = f.read()
+    return [rel, len(b), hashlib.sha1(b).hexdigest()[:12], b]
+
+
+def main():
+    files, alone = [], []
+    for f in read(DIRS, SKIP):
+        (alone if NOT_AHEAD.match(f[0]) else files).append(f)
+    page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md')] + alone
     groups, blocks = {}, {}
     for f in files:
         b = block_of(f[0])
@@ -98,7 +116,7 @@ def main():
         pack(f"{g.replace('/', '_')}.{i}_{j}", fs, 1, i * BLOCK * SIDE, j * BLOCK * SIDE)
     total = sum(f[1] for f in files)
     with open(OUT, 'w') as f:
-        json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs}, f, separators=(',', ':'))
+        json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs, 'page': [f[:3] for f in page]}, f, separators=(',', ':'))
     if SITE:
         alone = [f for f in files if ONLY_PACKED.match(f[0])]
         for f in alone:
@@ -106,6 +124,7 @@ def main():
         print(f'by themselves no more: {len(alone)} files, {sum(f[1] for f in alone) / 1e6:.1f} MB')
     first = sum(p[1] for p in packs if not p[3])
     print(f'at launch {first / 1e6:.1f} MB in {sum(not p[3] for p in packs)} packs, later {(total - first) / 1e6:.1f} MB in {sum(p[3] for p in packs)}')
+    print(f'the page: {len(page)} files, {sum(f[1] for f in page) / 1e6:.1f} MB')
     print(f'manifest: {len(files)} files, {total / 1e6:.1f} MB, in {len(packs)} packs (largest {max(p[1] for p in packs) / 1e6:.1f} MB) -> {os.path.relpath(OUT, ROOT)}')
 
 

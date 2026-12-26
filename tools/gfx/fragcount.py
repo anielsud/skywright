@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Shaded fragments per family and per material, Classic against New, at the renderer diagnostics' poses (#642 G1).
+"""Shaded fragments per family and per material, Classic against New, at the poses of tools/gfx/route.js (#642 G1).
 Deterministic counts on this machine (no timings): what each renderer shades at the same pose.
 
   python3 tools/gfx/fragcount.py --out DIR [--size 1920x1021] [--early] [--settle 20]
 
-For each mode: the game at Low (resolution 1x, Smooth edges off, pacing Off), the renderer comparison's flight
-(New York, noon, clear, from the air) held on the comparison route (src/gfxCompare.js makeRoute / pose) at pose A
+For each mode: the game at Low (resolution 1x, Smooth edges off, pacing Off), a flight over Midtown
+(New York, noon, clear, from the air) held on the route (tools/gfx/route.js makeRoute / pose) at pose A
 (20 s along: 150 m up the avenue) and pose B (0.3 s: 35 m over Sixth Avenue at 42nd Street), Classic restricted to
-New's layers as the comparison does (restrictClassic). The scene is let finish loading first: the tall building groups
-all built (src/gfxDiag.js cityLoaded) and --settle s more. --early: pose A is also counted as soon as the flight
+New's layers (restrictClassic). The scene is let finish loading first: the tall building groups
+all built (tools/gfx/route.js cityLoaded) and --settle s more. --early: pose A is also counted as soon as the flight
 flies, before the tall groups are in (the 'step' question).
 Per pose: the main scene target's fragments that passed the depth test (tools/gfx/fragcount.js: additive counting
 frames) in all and per key, the pixels each key owns at the end of the frame ('win' frames), the depth-complexity
 histogram, and the order keys are first drawn in. Keys: Classic, top-level owner / material; New, GL program (named by
-its material's parameters). Families as src/gfxDiag.js GROUPS. Writes DIR/<mode>.json and prints the tables.
+its material's parameters). Families: GROUPS below. Writes DIR/<mode>.json and prints the tables.
 """
 import argparse, asyncio, json, os, re, shutil, sys, tempfile, time
 from collections import defaultdict
@@ -28,7 +28,7 @@ POSES = {'A': 20, 'B': 0.3}
 ATS = {}  # (--at: poses off the route, NAME -> [x, y, z, heading])
 
 SETUP = r"""(async () => {
-  const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('src/gfxCompare.js', location.href).href);
+  const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('tools/gfx/route.js', location.href).href);
   const Lm = await import(new URL('src/gfx/layers.js', location.href).href); await import(new URL('src/gfx/layers/index.js', location.href).href);
   const ids = Lm.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id);
   const route = M.makeRoute(F.world), ac = F.ac;
@@ -41,7 +41,7 @@ SETUP = r"""(async () => {
   if (isNew) S.gfx.core.loop.gfx.framePolicy('always');
   return { renderer: S.gfx.renderer, ids, route: route.info }; })()"""
 
-TALL = r"""(async () => { const D = await import(new URL('src/gfxDiag.js', location.href).href); return { ...D.cityLoaded(window.__sky.F), t: Math.round(window.__sky.F.t) }; })()"""
+TALL = r"""(async () => { const D = await import(new URL('tools/gfx/route.js', location.href).href); return { ...D.cityLoaded(window.__sky.F), t: Math.round(window.__sky.F.t) }; })()"""
 
 COUNT = r"""(async (opts) => {
   const S = window.__sky, F = S.F, P = window.__fc, isNew = S.gfx.renderer === 'new', gl = isNew ? S.gfx.core.gl : S.renderer.getContext();
@@ -97,7 +97,7 @@ def new_material(p):
 
 
 def new_family(p):
-    """A New program's family (src/gfxDiag.js GROUPS) from its samplers: building_low* read the cell codes, the far
+    """A New program's family (GROUPS) from its samplers: building_low* read the cell codes, the far
     city's boxes (far_city_low) and a few others have none"""
     j = ' '.join(p.get('samplers', []))
     if 'codes' in j: return 'city'
@@ -230,7 +230,7 @@ if __name__ == '__main__':
     ap.add_argument('--location', default='nyc', help="the place (default nyc; another place's poses are --at poses: the route is New York's)")
     ap.add_argument('--at', default='', help='poses off the route: NAME=x:y:z:heading (the vehicle held there, level, heading in degrees from north, -z), comma separated; name them in --poses (e.g. --at BR=-4330:120:12500:330 --poses A,B,BR)')
     ap.add_argument('--at-settle', type=float, default=15, help='s the world streams in round an --at pose before it is counted')
-    ap.add_argument('--route-times', default='', help='more poses: NAME=SECONDS along the comparison route, comma separated (e.g. C=3,D=60: lower down than A)')
+    ap.add_argument('--route-times', default='', help='more poses: NAME=SECONDS along the route, comma separated (e.g. C=3,D=60: lower down than A)')
     ap.add_argument('--centre', action='store_true', help="New: each pose counted again with the buildings in Filament's own order (NEAR_FIRST off)")
     ap.add_argument('--split', help='keys matching this regex counted per draw (their place in the frame)')
     ap.add_argument('--profile')

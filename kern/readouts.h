@@ -1,7 +1,7 @@
 // Readouts, the game's side (src/readoutsK.js; the page: src/hud.js, src/gvision.js): the units, which fields show, the warnings, distances and markers, written into the border
 // (kern/border/readouts.h) for the page to draw. No words here: the page has them. And the minimap's sheet, for a page that can't see the game's memory: in pieces, only what has changed.
-// As often as the page wrote them when it worked them out itself (#469): numbers, lamps and map 10 times a second; attitude ball, stick and target arrow 20; the rocket's ladder, the haze and
-// the name tags every frame.
+// As often as the page wrote them when it worked them out itself (#469): numbers, lamps and map 10 times a second; attitude ball, stick and target arrow 20; the haze and
+// the name tags every frame. (The rocket's pitch ladder is drawn in the picture itself: ladder.h.)
 #pragma once
 #include "border.h"
 #include "fmath.h"
@@ -9,7 +9,7 @@
 namespace game {
 // what it is given, all doubles (X: one, R: a row), by name (roNames)
 #define RO_IN(X, R) X(metric) X(tagsMetric) X(isCar) X(isBoat) X(isHeli) X(speed) R(at, 3) R(v, 3) R(q, 4) X(ground) X(north) X(airFx) X(mach) X(skin) X(hasRetract) X(gearDown) X(gearT) X(gearParts) X(land) X(flaps) X(brake) X(svcBrake) X(hand) \
-  X(hasSmoke) X(smokeOn) X(stalled) X(stallLamp) X(abOn) X(burning) X(burnMin) X(dead) X(g) X(throttle) X(reversing) X(rev) X(roll) X(pitch) X(yaw) X(rocket) R(camAt, 3) R(camQ, 4) R(proj, 16) X(camLadder) X(inside) \
+  X(hasSmoke) X(smokeOn) X(stalled) X(stallLamp) X(abOn) X(burning) X(burnMin) X(dead) X(g) X(throttle) X(reversing) X(rev) X(roll) X(pitch) X(yaw) R(camAt, 3) R(camQ, 4) R(proj, 16) \
   X(mission) X(mDone) X(mTime) X(mIdx) X(mScore) X(mVs) R(rwy, 8) X(hasTarget) R(target, 3) X(nRings) R(rings, 36) X(nOthers) R(others, 20) X(nTags) R(tags, 30) R(look, 6)
 struct RoIn {
 #define X_(n) double n;
@@ -44,10 +44,6 @@ static void roFrame(border::Border& B, RoState& St, int due) {
   S.nTags = nt;
   if (due & RoState::HIDDEN) return;
   const V3 v = {in.v[0], in.v[1], in.v[2]}, f = rot({0, 0, -1}, q);
-  // the rocket's pitch ladder: only in the views that fly it, and the page draws it from the camera's turn and lens
-  const bool ladder = in.rocket > 0.5 && in.dead == 0 && in.camLadder != 0; S.ladder = ladder; S.inside = ladder && in.inside != 0;
-  for (int k = 0; k < 4; k++) S.camQ[k] = ladder ? in.camQ[k] : 0; for (int k = 0; k < 16; k++) S.proj[k] = ladder ? in.proj[k] : 0;
-  const V3 lf = ladder ? f : V3{0, 0, 0}, lv = ladder ? v : V3{0, 0, 0}; S.fwd[0] = lf.x; S.fwd[1] = lf.y; S.fwd[2] = lf.z; S.vel[0] = lv.x; S.vel[1] = lv.y; S.vel[2] = lv.z;
   if (!(due & (RoState::SLOW | RoState::MID))) return;
   // the attitude ball, the controls as they are, the arrow to what's aimed at
   { const V3 up = rot({0, 1, 0}, q), right = cross(f, up); S.pitch = fasin(clampd(f.y, -1, 1)); S.bank = jatan2(-right.y, up.y); }

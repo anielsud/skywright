@@ -8,8 +8,6 @@ const MAP_BG = '#1d3b4a'; // where no tile is built yet (kern/minimap.h)
 const RINGS = 12, FLAPS = [0, 10, 20, 35], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rad = Math.PI / 180;
 // a number sent as whole tenths or hundredths, as toFixed wrote it (-0: it was under 0)
 const fixed = (n, d) => (Object.is(n, -0) ? '-' : '') + (n / 10 ** d).toFixed(d);
-// v turned by the quaternion x y z w (as three's applyQuaternion)
-const turn = ([x, y, z], qx, qy, qz, qw) => { const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x); return [x + qw * tx + qy * tz - qz * ty, y + qw * ty + qz * tx - qx * tz, z + qw * tz + qx * ty - qy * tx]; };
 
 export class HUD {
   // way: the link to the game (the tests give their own)
@@ -17,7 +15,6 @@ export class HUD {
     this.root = root; this.link = way; this.visible = true; this.code = -1; this.slowNo = this.midNo = this.sheetNo = 0; this.sheet = this.next = null;
     way.on('readouts.sheet', (...a) => this.piece(...a));
     root.innerHTML = `
-      <canvas id="h-ladder" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none"></canvas>
       <div class="hud-tl">
         <div class="hud-big"><span id="h-spd">0</span><small id="h-spdu">kt</small></div>
         <div class="hud-row"><label>ALT</label><span id="h-alt">0</span><small id="h-altu">ft</small></div>
@@ -80,10 +77,9 @@ export class HUD {
     this.takeSheet(R); this.tags(R);
     if (!this.visible) return;
     // Not every frame (#469: the numbers, lamps and the map 10 times a second, the attitude ball, the stick and the
-    // target arrow 20; the rocket's pitch ladder, drawn over the moving view, every frame)
+    // target arrow 20)
     const slow = R.slowNo !== this.slowNo, mid = R.midNo !== this.midNo; this.slowNo = R.slowNo; this.midNo = R.midNo;
     if (slow) this.numbers(R);
-    this.drawLadder(R);
     if (slow || mid) { this.drawADI(R); this.updateControls(R); this.arrowTo(R); }
     if (slow) this.drawMap(R);
   }
@@ -172,62 +168,6 @@ export class HUD {
     g.restore();
     g.strokeStyle = '#ffcc00'; g.lineWidth = 3; g.beginPath(); g.moveTo(c - 30, c); g.lineTo(c - 10, c); g.lineTo(c, c + 6); g.lineTo(c + 10, c); g.lineTo(c + 30, c); g.stroke();
     g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 2; g.beginPath(); g.arc(c, c, c - 2, 0, Math.PI * 2); g.stroke();
-  }
-  // Rocket mode: a frame of reference drawn over the view, all of it fixed to the world and projected through the camera
-  // (a rocket climbing sees only sky, so without it a turn looks like nothing happened once the camera has swung round
-  // behind it): a pitch ladder every 10° with the horizon, the straight-up point (UP star), the flight-path marker
-  // (where you are going) and the nose cross (where you are pointing).
-  drawLadder(R) {
-    // only in the views that fly the rocket (chase and cockpit); the orbit, tower and fly-by cameras are for watching
-    const cv = this.$('h-ladder'), on = !!R.ladder, inside = !!R.inside; // (inside: the cockpit view (just the horizon, UP and the flight path over the cabin))
-    if (on !== this.ladderOn) { this.ladderOn = on; cv.style.display = on ? '' : 'none'; }
-    if (!on) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
-    if (!W || !H) return;
-    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const [qx, qy, qz, qw] = R.camQ, e = R.proj, cf = turn([0, 0, -1], qx, qy, qz, qw);
-    // a world direction -> screen px, or null when it is behind the camera (from the camera: where it stands drops out)
-    const P = ([dx, dy, dz]) => { if (dx * cf[0] + dy * cf[1] + dz * cf[2] < 0.05) return null; const [x, y, z] = turn([dx * 1000, dy * 1000, dz * 1000], -qx, -qy, -qz, qw), w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]); return [((e[0] * x + e[4] * y + e[8] * z + e[12]) * w + 1) * W / 2, (1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) * w) * H / 2]; };
-    const dir = (el, az) => [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
-    const line = (pts, dash) => { // a polyline, drawn twice (dark halo, then bright) so it reads on cloud and on sky
-      for (const [w, c] of [[4, 'rgba(0,0,0,0.45)'], [2, this.ladderCol]]) {
-        g.setLineDash(dash ? [7, 5] : []); g.lineWidth = w; g.strokeStyle = c; g.beginPath(); let pen = false;
-        for (const p of pts) { if (!p) { pen = false; continue; } if (pen) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); pen = true; }
-        g.stroke();
-      }
-      g.setLineDash([]);
-    };
-    const text = (s, p, align) => { g.textAlign = align; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(s, p[0], p[1]); g.fillStyle = this.ladderCol; g.fillText(s, p[0], p[1]); };
-    this.ladderCol = '#8dffb0'; g.font = 'bold 13px system-ui, sans-serif'; g.textBaseline = 'middle';
-    const az = Math.atan2(cf[0], -cf[2]), D = rad;
-    // horizon: a long line all the way round (in pieces, so it bends with the lens)
-    const hz = []; for (let a = -90; a <= 90; a += 6) hz.push(P(dir(0, az + a * D)));
-    line(hz, false);
-    // rungs every 10° (dashed below the horizon), centred on where the camera looks, with a gap in the middle
-    for (let el = -80; el <= 80 && !inside; el += 10) {
-      if (!el) continue;
-      const e = el * D, wHalf = 9 * D / Math.max(0.2, Math.cos(e)), gap = 3 * D / Math.max(0.2, Math.cos(e));
-      for (const s of [-1, 1]) {
-        const a = P(dir(e, az + s * gap)), b = P(dir(e, az + s * wHalf));
-        if (!a || !b) continue;
-        const tip = P(dir(e - Math.sign(el) * 1.2 * D, az + s * wHalf)); // little end ticks point at the horizon
-        line([a, b, tip], el < 0);
-        if (s > 0) text(String(Math.abs(el)), [b[0] + 8, b[1]], 'left'); else text(String(Math.abs(el)), [b[0] - 8, b[1]], 'right');
-      }
-    }
-    // straight up: a star with UP under it
-    const up = P([0, 1, 0]);
-    if (up) { g.save(); g.translate(up[0], up[1]); for (const [w, c] of [[4, 'rgba(0,0,0,0.45)'], [2, '#ffd400']]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); for (let k = 0; k <= 10; k++) { const r = k % 2 ? 6 : 14, a = (k / 10) * Math.PI * 2 - Math.PI / 2; if (k) g.lineTo(Math.cos(a) * r, Math.sin(a) * r); else g.moveTo(Math.cos(a) * r, Math.sin(a) * r); } g.stroke(); } g.restore(); this.ladderCol = '#ffd400'; text('UP', [up[0], up[1] + 24], 'center'); this.ladderCol = '#8dffb0'; }
-    // flight-path marker: a circle with wings and a fin, where the rocket is actually going
-    const [vx, vy, vz] = R.vel, v2 = vx * vx + vy * vy + vz * vz;
-    if (v2 > 25) {
-      const s = 1 / Math.sqrt(v2), fp = P([vx * s, vy * s, vz * s]);
-      if (fp) { const [x, y] = fp; for (const [w, c] of [[4, 'rgba(0,0,0,0.5)'], [2, '#8dffb0']]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.moveTo(x - 8, y); g.lineTo(x - 20, y); g.moveTo(x + 8, y); g.lineTo(x + 20, y); g.moveTo(x, y - 8); g.lineTo(x, y - 15); g.stroke(); } }
-    }
-    // nose cross: where the nose points (steer this onto the UP star to go straight up)
-    const nz = !inside && P(R.fwd);
-    if (nz) { const [x, y] = nz; for (const [w, c] of [[5, 'rgba(0,0,0,0.5)'], [2.5, '#ffd400']]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(x - 12, y); g.lineTo(x - 4, y); g.moveTo(x + 4, y); g.lineTo(x + 12, y); g.moveTo(x, y - 12); g.lineTo(x, y - 4); g.moveTo(x, y + 4); g.lineTo(x, y + 12); g.stroke(); } }
   }
   // the minimap's sheet: where the game and the page are in one, read where it lies and only what's new put in the canvas
   takeSheet(R) {

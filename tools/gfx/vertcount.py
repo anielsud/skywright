@@ -6,8 +6,8 @@ timings ranked): what the GPU's vertex stage is given and what of it reaches the
   python3 tools/gfx/vertcount.py --out DIR --location islands --poses S0,S120   (#642 cull2: another place, from the air)
 
 The game at Low (resolution 1x, Smooth edges off, pacing Off), the renderer comparison's flight (New York, noon,
-clear, from the air) held on its route (src/gfxCompare.js makeRoute / pose: A = 20 s, B = 0.3 s, C = 2 s), New's frame
-policy 'always', the city let finish loading (src/gfxDiag.js cityLoaded) and --settle s more. Per pose
+clear, from the air) held on its route (tools/gfx/route.js makeRoute / pose: A = 20 s, B = 0.3 s, C = 2 s), New's frame
+policy 'always', the city let finish loading (tools/gfx/route.js cityLoaded) and --settle s more. Per pose
 (tools/gfx/vertcount.js, injected):
   - one frame with every draw call recorded and its triangles replayed through its own vertex shader (transform
     feedback): per draw its triangles, indices, unique vertices (vertex-shader invocations with index reuse counted

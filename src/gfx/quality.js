@@ -75,7 +75,7 @@ export const POST = {
    numbers main.js sets on look.js: ao, ambient occlusion from the depth; shafts, the sun's; shock, a crash's colours pulled
    apart; shimmer, the air behind hot engines. While none is wanted on a frame nothing is drawn for them; while one is, one
    full-screen pass, plus ao's two at half resolution and the shafts' two at a quarter. No tier has ao on; the shock
-   and shimmer come and go, so Medium and High have them too. Run-time switches: QUALITY.screen (Layers.setScreen) */
+   and shimmer come and go, so Medium and High have them too. Run-time switches: QUALITY.screen */
 export const SCREEN = {
   low: null,
   medium: null,
@@ -106,7 +106,7 @@ export const lookCfg = (tier) => (tier && LOOKS[tier]) || null;
    plain lean ladder. sky: how much of its colour the sky light keeps (1: as World gives it, as at Low; 0: grey of the same
    luminance): hemi, the hemisphere's sky and the lean fill made of it; env, the environment's horizon and zenith (the walls'
    fill, the pavement's). The ground photo's white balance follows, so flat sunlit ground keeps its colour (kern/air.h, src/airK.js wbK).
-   A tier takes a part by its entry here (and its name in layout.js OUTPUTS `tiers` for pave); run-time switches: Layers.setGround */
+   A tier takes a part by its entry here (and its name in layout.js OUTPUTS `tiers` for pave); run-time values: GROUND_LOOK */
 export const GROUNDS = { low: null, medium: { pave: 1, hemi: 0.4, env: 0.5 }, high: { pave: 1, hemi: 0.4, env: 0.5 }, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
 export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1 };
 export const groundCfg = (tier) => (tier && GROUNDS[tier]) || null;

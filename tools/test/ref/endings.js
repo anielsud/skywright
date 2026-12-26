@@ -1,7 +1,7 @@
-// Over a flight: the 🐞 report, the pause menu and the end screen.
+// As it was before kern/run.h (the page's side now: src/page/flightPage.js). Over a flight: the 🐞 report, the pause menu and the end screen.
 import * as THREE from 'three';
-import { words } from '../vehicleKind.js';
-import { $, esc, ui } from './ui.js';
+import { words } from '../../../src/vehicleKind.js';
+import { $, esc, ui } from '../../../src/page/ui.js';
 
 // flight(): the flight there is now, or null; state(): 'hangar', 'flight', ...
 export function endings({ settings, analytics, audio, bbox, hud, controls, rig, flightCam, renderer, net, qualityTier, state, flight, startFlight, endFlight, settingsModal, helpModal }) {

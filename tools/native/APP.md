@@ -8,10 +8,12 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 
     bash gfx/build/04_android.sh                                          # once: Filament for Android
     tools/native/app/build.sh app.apk                                     # half a minute
+    # (the store alone, on the Mac, a second: see the top of app/store_test.cpp)
     tools/native/emulator.sh python3 tools/native/app/test.py app.apk     # everything below, checked on the emulator
     tools/native/emulator.sh tools/native/check_android.sh                # kern/native/check.sh's jobs, byte for byte, on Android
 
 - **One thread** has the core, the clock and the game (`frame.cpp`). It lives as long as the process: the window or the page can go and come back and nothing is loaded again.
+- **The files** come from the app's own store (below), the page's too.
 - **The window.** Lost, given back, turned, resized: `sg_native_window` swaps it under the live core. Time away isn't played.
 - **The page** is a transparent web view over it. If it crashes, the picture stays and the page is opened again.
 - **Touches.** The page marks its own parts with `data-touch` and tells the app where they are. A finger belongs to whoever it came down on, till it lifts; two fingers can be one each.
@@ -19,6 +21,18 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 - **The game's C++** is all built in, a module an object (`kern/native/build.sh`: its names have the module's in front, `game_wxNew`; the job modules, all but `game`, `folk` and `works`, can run on any thread that has called `kernThreadBegin()` first). `sky.cpp` drives the weather, air, sky, clouds, rain and snow with it: C++ -> records -> core, no page involved.
 - **Layers are set up by the website's own C++** (`kern/stage.h`, `setup.h`). What the app does for it is what `src/gfx/stageK.js` does on the page: read the files asked for (a material straight into the
   record it is sent in), have Android's `AImageDecoder` decode the pictures, say what the view is. All the materials are in the APK (7 MB), and the pictures those layers may ask for.
+
+### The store: the site's files, kept by the app
+
+`app/store.h` + `store.cpp` decide, check and keep (portable: the Mac, later the iPad); `store_app.cpp` and `Main.java` are Android's side. Java's only share of the work is the network and serving the page.
+
+- **The game** asks `fileAsk(id, path, urgency)` and is answered on its own thread, `placeFile(id, state, ptr, n)`: came / gone (the set has no such file) / failed (why, as text). A higher urgency comes first. `placeFile` only logs for now (`store_app.cpp`): the loader (`kern/place.h`) is to take it over.
+- **Fetched** by the site's own packs (`assets/manifest.json`, `tools/manifest.py`): a pack is one request, its other files are kept too. A file is checked against its hash, written to a temporary name, flushed, renamed; checked again when read. 3 requests at once; 4 tries, 0.5, 1, 2 s apart. A pack gone from the site (a newer deploy): each file by its own path.
+- **On disk**, `files/site/`: `o/<2>/<hash>-<size>` (so an unchanged file is kept by itself), `set.json` the set in use, `next.json` a newer one. A newer set is looked for at a start and on coming back (at most every 10 minutes), and **taken up at a later start**, once every file of it outside `assets/` and `tex/` (the page) is here. Then what neither names is deleted. A running app never changes sets.
+- **Room**: at most 1.5 GB (`StoreSetup::limit`); over it, or with the disk full, the answer is failed. Nothing is evicted to make room, and a newer set's files take room beside the old until it is taken up.
+- **The page** is shown at the site's own address and answered from the store (`shouldInterceptRequest`); a file the set doesn't name goes to the network (music). `sw.js` and `assets/manifest.json` are answered "not found": no service worker, and `src/predownload.js` downloads nothing a second time. Any other address opens in the browser.
+- **In the APK**, `assets/seed/`: a copy of the site's files with its own `assets/manifest.json`, for a first start with no network. What it has is not fetched.
+- **The test app only**: `assets/site.txt` or `--es site URL` says where the site is (none: nothing is fetched); `--el limit`, `--es hold PATH` (stops in the middle of writing it). The real app has the site's address built in and none of these.
 
 ### The border between the page and the game
 
@@ -39,10 +53,12 @@ copies, under a short lock: neither side waits for the other's work. The test pl
 
 1. **The game's own loop in place of `sky.cpp`.** Needs the remaining page-side code in C++ (loading, the world's making, what the modules still ask the page: `p_*`, `m_edge`, `m_near`), and the
    layers' JavaScript (materials, textures) as `sky.cpp` has it for five materials. Pictures the page decodes (PNG, JPEG, WebP) need a decoder: Android's own `AImageDecoder`.
-2. **Places on the device.** Today the web view's cache has them, where C++ can't read them. Needs: the files in the app's own folder, fetched by the app from the site using `assets/manifest.json` (it has each file's hash);
-   write to a temporary name, check the hash, rename. About 240 MB for all real places. Once this works, the page must stop downloading the same files (`src/predownload.js`).
-3. **Offline.** The page's files come from the app's folder too, answered at the site's own address (`shouldInterceptRequest`, as the test app does). The service worker must then be off in the app, or there are two caches
-   that disagree. A copy inside the APK covers a first start with no network.
+2. **Before the store can serve the real site** (its parts are built: "The store"):
+   - done: `tools/manifest.py` lists the page's files too (`page`: `index.html`, `src/`, `vendor/`, `assets/gfx/`...), each by itself;
+   - the real app builds in the site's address, and packs as `assets/seed/` the page's files and the build's manifest;
+   - `kern/place.h` takes over `placeFile`;
+   - not tried: the real site's manifest and packs (only this test's small ones, made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).
+3. **Saves from the web view's service worker.** The installed app has one, and its caches: unregister it and delete them once the store serves the page, keeping `localStorage`.
 4. **Self-update.** Today a release reaches the app by itself because it is a web page. C++ can't be fetched like that safely, so there are two kinds of update:
    - page, places and materials: fetched as now, as one set with a version the C++ checks (the records and materials must match the core);
    - the C++: a new APK. The app can fetch it from the GitHub release and hand it to Android's `PackageInstaller`. Expect one "Update?" tap; Android may allow later ones without, which has to be tried on the tablet.
@@ -54,7 +70,7 @@ copies, under a short lock: neither side waits for the other's work. The test pl
 
    Before the first real build is installed: copy those entries to a file in the app's folder at every start, so there is a second copy. Try the update on the emulator first: today's APK, a saved vehicle, the new APK over it,
    vehicle still there. That needs a build signed with the release key (or both signed with one test key), which is the owner's to do.
-6. **The bridge, closed to others.** The page may only be the site's own address; anything else opens in the browser. Online play talks to other players from inside the page, so what the page passes on is checked in C++ like any input.
+6. **The bridge, closed to others.** Done for the page's address (above). Still to do: online play talks to other players from inside the page, so what the page passes on is checked in C++ like any input.
 
 ## Worth knowing
 

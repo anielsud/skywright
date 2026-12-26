@@ -4,7 +4,7 @@
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="Skywright frame test" android:extractNativeLibs="false" android:hardwareAccelerated="true" android:allowBackup="false">
+    <application android:label="Skywright frame test" android:extractNativeLibs="false" android:hardwareAccelerated="true" android:allowBackup="false" android:usesCleartextTraffic="true"><!-- (cleartext: the test's own server on the loopback) -->
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode|density|locale" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>

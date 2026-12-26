@@ -43,7 +43,7 @@ export function trafficModels(quality = 'high') {
     if (far) for (const id in far) if (geo[id]) geo[id].lod[3] = far[id];
     const meta = orient(gltf.scene.userData, geo);
     return { meta, geo, material: material(colour, data) };
-  })().catch((e) => { console.warn('[traffic] models did not load', e); return null; }).then((M) => (loaded = M));
+  })().catch((e) => { console.warn('[traffic] models did not load', e); return null; }).then((M) => { loaded = M; if (!M) loading = null; /* (asked for again by the next flight: there may be a network then) */ return M; });
   return loading;
 }
 // Models a given build of vehicles.glb (tools/traffic/build.mjs REV, in the file; none: 1) has facing backwards (+Z),

@@ -27,7 +27,7 @@ export async function startCore(canvas, { antialias = true, onDead = null } = {}
   /* (the view draws every layer bit. The vendored core counts with a view mask of 0xFF but leaves Filament's View at
      its default, bit 1 only, until a VIEW_LAYERS record: without this, a drawable on any other bit is counted in the
      stats and never drawn. Harmless once the core sets the mask at create) */
-  gfx.viewLayers(0xff & ~(BITS.offscreen | BITS.offscreenHigh)); /* (every bit but the offscreen passes': layers.js BITS) */
+  gfx.viewLayers(0xff & ~(BITS.offscreen | BITS.offscreenHigh | BITS.hud)); /* (every bit but the offscreen passes' and the screen marks' own view's: layers.js BITS) */
   const loop = new CoreLoop(canvas, gfx);
   loop.layers.antialias = !!antialias; /* (#642 Medium 2: Smooth edges: FXAA where post-processing is on, quality.js POST) */
   return loop;

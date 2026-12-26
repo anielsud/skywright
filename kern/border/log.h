@@ -8,7 +8,7 @@
 #define LOG_HEARS(X, F) X(report)
 SECTION(Log, LOG, 5, 0)
 // the logbook there is: made the first time it's asked for, and kept as long as the game is
-static ::game::Logbook* bookOf(Border& B) { ::game::Logbook* L = B.its<::game::Logbook>(Log::NO); if (!L) { L = (::game::Logbook*)halloc(sizeof(::game::Logbook)); memset((void*)L, 0, sizeof *L); L->fpsLow = INF; B.with[Log::NO] = L; } return L; }
+static ::game::Logbook* bookOf(Border& B) { ::game::Logbook* L = B.its<::game::Logbook>(Log::NO); if (!L) { AtHome s; L = (::game::Logbook*)halloc(sizeof(::game::Logbook)); memset((void*)L, 0, sizeof *L); L->fpsLow = INF; B.with[Log::NO] = L; } return L; }
 static void hear(Border& B, Log::Hear what, const Rec& r) {
   if (what != Log::Hear::report) return; ::game::Logbook& L = *bookOf(B); L.dump(); if (!B.answerText(r.no, r.flight, L.out)) B.answer(r.no, r.flight);
 }

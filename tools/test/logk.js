@@ -9,7 +9,7 @@ import { Pacer, PACE_MODES } from '../../src/pacer.js';
 import { Pacer as PacerRef } from './ref/pacer.js';
 import { Blackbox } from './ref/blackbox.js';
 import { oldLog } from './ref/logbook.js';
-import { TIERS, nextTier } from '../../src/autoQuality.js';
+import { TIERS, nextTier } from './ref/autoQuality.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { mulberry32 } from '../../src/noise.js';
 

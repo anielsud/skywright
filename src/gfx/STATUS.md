@@ -23,7 +23,7 @@ Medium now is Low plus what is nearly free:
   8 x 8, so each stand-in showed a piece of another variant. The grid is a parameter now (`views`). High and Ultra also keep the
   alpha-tested stand-in at every distance, and their full models reach 500 / 700 m (270 / 380 before), fewer where a forest has more
   trees than `models` (flora.js modelReach), only those in view drawn (vegBlocks).
-- **Auto** (`src/autoQuality.js`, Node suite `autoquality`): the governor's idea of slow follows the frame pacing (Steady 30 on touch had read
+- **Auto** (`kern/run.h` Govern, Node suite `autoquality`): the governor's idea of slow follows the frame pacing (Steady 30 on touch had read
   as slow for ever), its last step turns the shadow map off, and the next flight's quality follows how the last one ran.
 - **Shorter reaches**: low buildings 1,100 m, relief 250 m, rooftops 1,300 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
 - **A painted shadow** under the vehicle, at Low too (`layers/softShadow.js`, `kern/softShadow.h`): its own blurred outline on a small patch of ground, placed by the
@@ -36,9 +36,9 @@ The diagnostics fly only Low and Medium on a tablet, with Medium's own prices.
 
 ## What each feature costs (#642, 2026-12-21; the numbers Medium and High are to be made from)
 
-Settings > Developer > **Renderer diagnostics** (`src/gfxDiag.js`; about 8 minutes) now flies every quality in turn at one picture
-size, then changes one Ultra feature at a time. Read it: `python3 tools/analytics/gfx_diag.py --device <id>`; run it here:
-`python3 tools/test/gfxdiag.py --out r.json`, then `--file r.json`.
+Measured with Settings > Developer > Renderer diagnostics, which was removed on 2026-12-26 (with its tools; the notes
+below that name it are history, and its route lives on in `tools/gfx/route.js`). It flew every quality in turn at one picture
+size, then changed one Ultra feature at a time.
 
 MacBook, M1 Pro, 1512x860, New York at noon, the city loaded; GPU timer, ms a frame. Two runs; A: 150 m up, B: street level.
 

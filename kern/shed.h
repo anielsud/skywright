@@ -13,14 +13,16 @@ enum { BATCH, GLASS, FLOOR, SKY, HILLS, FLAT, OVER }; // (shedK.js. FLAT: seen t
 struct Beam { double at[3], to[3], col[3], k, angle, soft; }; // (a lamp: where, at what, its colour and strength, its cone and how much of that is its soft edge)
 struct Overhead { double up[3], sky[3], ground[3], k; };
 // a frame, from the page: whether it shows, the exposure, the fog (its colour, from, to; from -1: none), the vehicle's middle; the lamps (key: the hangar's over the vehicle, the tunnel's fill); the sky outside; the floor's light picture and how it's read;
-// the shafts' and the dust's colours, its clock, whether each shows; whether the floor reflects, the canvas, the camera; the smoke
-struct ShedNow { double on, exposure, fog[5], mid[3]; Beam key, sun; Overhead dome; double zenith[3], horizon[3], disc[3], night, to[3], pic, how, tint[2][3], clock, sees[2], fine, wide, high, cam[16], proj[16], near, far, smoke; };
+// the shafts' and the dust's colours, its clock, whether each shows; whether the floor reflects, the canvas, the camera; the smoke and what moves (RoomMoves), of the tunnel
+struct ShedNow { double on, exposure, fog[5], mid[3]; Beam key, sun; Overhead dome; double zenith[3], horizon[3], disc[3], night, to[3], pic, how, tint[2][3], clock, sees[2], fine, wide, high, cam[16], proj[16], near, far, smoke, movers; };
+// what moves in the tunnel (tunnelRun.h): the arrows (twelve numbers each: there, its turn, the shaft's length, the head's place and size, where it stands), how high they stand, the fan's turn, the desk's needles'
+struct RoomMoves { double arrow[48], y0, fan, needle[3]; };
 struct Line { float see, m[16], col[3], clear, metal, lit, nofog, uv[4], gain; u32 pic, how; }; // (lit: by itself; pic: its picture, 0 none, SOON on its way)
 struct ShedLook { double hw, hd, eave, ridge, fill[3], fillNight, floorGain, keyAsSun; };
 
 struct Room : Kit {
   enum { TINT, UVT, KA, KB, ENV, KEYP, KEYD, KEYC, SUND, SUNC, NPAR }; static constexpr u32 SOON = 0xffffffff; static constexpr int MIRRORED = 16, WORLD_ = 1, THROUGH_ = 40, SKY_ = 47, OVER_ = 63, SLOTS = 27; // (bits and orders: layers.js)
-  struct Piece { i32 kind, n, told; u32 mesh, mi, d, pic, how; float at[16], par[NPAR][4]; };
+  struct Piece { i32 kind, n, told, role; u32 mesh, mi, d, pic, how; float at[16], par[NPAR][4], base[16]; }; // (role: which of the tunnel's movers it is: 1..4 an arrow's shaft, 5..8 its head, 9 the fan, 10..12 a needle; base: where it was put)
   i32 tunnel, cap; ShedLook K; Row<Piece> L; Row<i32> spare; Line* rows; float slot[SLOTS][4]; i32 asks; u32 plain; u8 said[SLOTS]; float P[NPAR][4]; // (P: the light on everything; asks: materials it would draw with that aren't there)
   Line* bank() { if (L.n > cap) { const int c = L.n * 2; Line* q = (Line*)halloc(c * sizeof(Line)); memset((void*)q, 0, c * sizeof(Line)); if (cap) memcpy(q, rows, cap * sizeof(Line)); hfree(rows); rows = q; cap = c; } return rows; }
 
@@ -86,9 +88,21 @@ struct Room : Kit {
     p.told = 1;
   }
 
+  // ---- what moves in the tunnel: its rows, from how it runs
+  void role(int i, int what) { L.p[i].role = what; memcpy(L.p[i].base, L.p[i].at, 64); }
+  void stir(const RoomMoves& M) {
+    for (int i = 0; i < L.n; i++) {
+      Piece& p = L.p[i]; if (!p.role) continue; Line& r = rows[i]; const int w = p.role - 1; if (w >= 8) { // (turned about its own z)
+        const double a = w == 8 ? M.fan : M.needle[w - 9], c = fcos(a), s = fsin(a); memcpy(r.m, p.base, 64); for (int k = 0; k < 3; k++) { const double x = p.base[k], y = p.base[4 + k]; r.m[k] = (float)(x * c + y * s); r.m[4 + k] = (float)(y * c - x * s); } continue;
+      }
+      const double* o = M.arrow + (w & 3) * 12; r.see = o[0] != 0; if (!o[0]) continue; const Qt q = {o[1], o[2], o[3], o[4]}; const bool head = w >= 4; const V3 x = rot({1, 0, 0}, q), y = rot({0, 1, 0}, q), z = rot({0, 0, 1}, q), at = V3{o[8], M.y0, 0} + y * (head ? o[6] : 0); const double k = head ? o[7] : 1, long_ = head ? o[7] : o[5];
+      const double v[16] = {x.x * k, x.y * k, x.z * k, 0, y.x * long_, y.y * long_, y.z * long_, 0, z.x * k, z.y * k, z.z * k, 0, at.x, at.y, at.z, 1}; for (int j = 0; j < 16; j++) r.m[j] = (float)v[j];
+    }
+  }
+
   // ---- a frame
   void frame(const ShedNow& f) {
-    const bool on = f.on != 0; bank(); asks = 0; light(f);
+    const bool on = f.on != 0; bank(); asks = 0; light(f); if (tunnel && f.movers != 0) stir(*(const RoomMoves*)(uptr)f.movers);
     for (int i = 0; i < L.n; i++) {
       Piece& p = L.p[i]; if (!p.d) continue; const Line& r = rows[i]; dress(p, r, f); if (p.kind == FLOOR) floorPic(p, (u32)f.pic, (u32)f.how); if (differ(p.at, r.m, 16)) { memcpy(p.at, r.m, 64); place(p.d, r.m); } show(p.d, on && r.see != 0);
     }
@@ -157,6 +171,7 @@ EX(shedGone) void shedGone(Room* r, int i) { r->remove(i); }
 EX(shedMoved) void shedMoved(Room* r, int i, const float* pos) { r->moved(i, pos); }
 EX(shedSun) void shedSun(Room* r, int k, int n, const float* pos, const float* own) { r->sun(k, n, pos, own); }
 EX(shedShocks) void shedShocks(Room* r, const i32* n, const float* pos, const float* nor, const float* uv, const void* ix, const float* box) { r->shocks(n, pos, nor, uv, ix, *(const Box*)box); }
+EX(shedRole) void shedRole(Room* r, int i, int what) { r->role(i, what); }
 EX(shedRows) Line* shedRows(Room* r) { return r->bank(); }
 EX(shedFrame) int shedFrame(Room* r, const ShedNow* f) { r->frame(*f); return r->asks; }
 EX(shedFree) void shedFree(Room* r) { r->end_(); hfree(r); }

@@ -10,3 +10,7 @@ void gameMake(AAssetManager* files);  // there is a core now, and nothing in it
 void gameFrame(const Frame& f);       // before sg_frame, on its thread. draw: the core will draw this one
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t bytes); // what the core tells (skygfx.h SG_EV_*)
 std::string gameSays();               // for the log
+// files of the site (store_app.cpp, store.h)
+void fileAsk(uint32_t id, const char* path, double urgency);        // the answer comes later, to placeFile. A higher urgency comes first
+void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n); // on the game's thread. state: 0 came (its bytes), 1 gone (the site has no such file), 2 failed (why, as text)
+void filesDeliver();                                                // the frame's, once a frame

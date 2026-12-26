@@ -14,7 +14,7 @@ namespace game {
   X(rpm) X(fan) X(gain) X(rate) X(L) X(D) X(W) X(Y) X(liftSays) X(liftLooks) X(liftBar) X(dragOver) X(ld) X(ldSays) X(ldLooks) X(pitchSays) X(yawSays) X(boom) X(labelSays) X(ntips) X(studied) \
   X(maxV) X(maxMach) X(aoaMin) X(aoaMax) X(logPivot) X(logStalled) X(sweeps) X(logControls) X(logFlaps) \
   X(ema) X(slowT) X(fastT) X(frac) X(frames) X(msSum) X(worst) X(timed)
-#define TUN_ARRAY(X) X(F, 3) X(T, 3) X(Fw, 3) X(q, 4) X(tips, 3) X(dial, 3) X(arrow, 48) X(label, 12) X(camPos, 3) X(camQ, 4)
+#define TUN_ARRAY(X) X(F, 3) X(T, 3) X(Fw, 3) X(q, 4) X(tips, 3) X(dial, 3) X(arrow, 48) X(label, 12) X(camPos, 3) X(camQ, 4) X(needle, 3) X(fanAt, 1)
 
 struct TunRun {
   Tunnel t; // (first: the smoke is told from it, tunSmoke)
@@ -24,6 +24,7 @@ struct TunRun {
 #undef TUN_N
 #undef TUN_A
   double seen[7], curveKey[8], curve[91], anaT, ui2T; i32 has, hasCurve, fewer; // (seen: what the analysis was last made for; curve: lift in kg each half degree, NaN: none yet)
+  RoomMoves mv; double mass, chartW, chartH; // (what moves in the room, for shed.h; the vehicle's mass, and the chart's canvas as it was last told for: border/tunnel.h)
   V3 target, pan; double dTheta, dPhi, zoom; // (the orbit camera's: what it looks at, and what is still to be turned, shifted and zoomed)
   V3 eye; Qt facing; // (the camera that labels and pans go by: as the last frame drew with it; moved by a drag since, its new place and the way it looked before that)
 
@@ -176,14 +177,15 @@ struct TunRun {
   void frame(Flight& f, Flow* flow, double dt, double now, double budget) {
     d.events = 0; if (fewer && flow) flow->fewer(d.frac); fewer = 0;
     analyse(f, now); physics(f, dt);
-    if (flow) { t.smoke(*flow); if (flow->tick(dt, d.V)) { const double B = budget * (d.frac < 1 ? 0.6 : 1), t0 = p_clock(); while (flow->more() && p_clock() - t0 <= B); } }
+    if (flow) { flow->mode = (i32)d.mode; t.smoke(*flow); if (flow->tick(dt, d.V)) { const double B = budget * (d.frac < 1 ? 0.6 : 1), t0 = p_clock(); while (flow->more() && p_clock() - t0 <= B); } }
     d.rpm = lo(40, d.V / 4) * 60 / (2 * PI); d.fan = dt * (0.6 + lo(d.V, 400) / 18); // (props windmill; the fan turns)
     arrows(f.h.mass); labels(); record(); read(f);
-    ui2T += dt; if (ui2T > 0.12) { ui2T = 0; d.events = (i32)d.events | E_SHOW; if (d.pivot || d.sweeping) { d.events = (i32)d.events | E_VALUES; } }
+    ui2T += dt; if (ui2T > 0.12) { ui2T = 0; d.events = (i32)d.events | E_SHOW; memcpy(d.needle, d.dial, 24); if (d.pivot || d.sweeping) { d.events = (i32)d.events | E_VALUES; } }
     const double sp = d.V; d.gain = lo(0.5, fpow(lo(sp, 340) / 120, 1.4) * 0.3 + 0.02) * 2.2; d.rate = 0.7 + lo(1.2, sp / 250);
     d.maxV = hi(d.maxV, d.V); d.maxMach = hi(d.maxMach, d.mach); d.logStalled = d.logStalled || d.stalled; const double a = shownAoa(); d.aoaMin = lo(d.aoaMin, a); d.aoaMax = hi(d.aoaMax, a);
     orbit(); d.camPos[0] = clampd(d.camPos[0], -40, 40); d.camPos[1] = clampd(d.camPos[1], 0.6, 23); d.camPos[2] = clampd(d.camPos[2], -48, 50); // (kept in the hall, above the floor)
     eye = get(d.camPos); facing = {d.camQ[0], d.camQ[1], d.camQ[2], d.camQ[3]};
+    d.fanAt[0] -= d.fan; mass = f.h.mass; memcpy(mv.arrow, d.arrow, sizeof mv.arrow); mv.y0 = d.y0; mv.fan = d.fanAt[0]; memcpy(mv.needle, d.needle, 24);
     govern(dt);
   }
   // keep the frame rate: fewer smoke lines when it struggles, back up when there's room (told the smoke at the next frame's start)
@@ -219,6 +221,7 @@ static const char TUN_NAMES[] = TUN_IN(TUN_S) TUN_OUT(TUN_S) TUN_ARRAY(TUN_T);
 EX(tunNames) const char* tunNames() { return TUN_NAMES; }
 EX(tunNew) TunRun* tunNew() { TunRun* R = (TunRun*)halloc(sizeof(TunRun)); memset((void*)R, 0, sizeof *R); R->begin(); return R; }
 EX(tunFree) void tunFree(TunRun* R) { hfree(R->t.strips); hfree(R); }
+EX(tunMovers) RoomMoves* tunMovers(TunRun* R) { return &R->mv; }
 EX(tunNums) double* tunNums(TunRun* R) { return (double*)&R->d; }
 EX(tunDo) void tunDo(TunRun* R, int op, double a, double b, double c) { R->act(op, a, b, c); }
 EX(tunFrame) void tunFrame(TunRun* R, double* d, const i32* n, Flow* flow, double dt, double now, double budget) { Vehicle A = fresh(d, n); Flight f(A); R->frame(f, flow, dt, now, budget); }

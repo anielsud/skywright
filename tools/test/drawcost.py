@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """New mode's draw-side CPU per drawn frame (#642): each layer's update and stream hook, the packet bytes each writes,
 the rest of coreLoop's frame, gfx.js's send, and the core's frame call (sg_frame: apply / render / execute / stats), at
-the renderer diagnostics' poses A and B (src/gfxDiag.js) and along its route (src/gfxCompare.js makeRoute), NYC Low.
-One game, kept warm: the city loaded first (gfxDiag.js cityLoaded), then the phases measured in turn, --reps times.
+poses A and B and along the route of tools/gfx/route.js (makeRoute, A_T), NYC Low.
+One game, kept warm: the city loaded first (tools/gfx/route.js cityLoaded), then the phases measured in turn, --reps times.
 
   python3 tools/test/drawcost.py [--out cost.json] [--throttle 4] [--secs 6] [--reps 2] [--root DIR] [--port 9230]
 
@@ -19,9 +19,9 @@ from launch import launch  # noqa: E402
 
 INSTALL = r"""(async () => {
   const S = __S, F = S.F, ac = F.ac, C = S.gfx.core, L = C.layers, loop = C.loop, g = loop.gfx, P = g.packet;
-  const GC = await import(new URL('src/gfxCompare.js', location.href).href), DG = await import(new URL('src/gfxDiag.js', location.href).href);
+  const GC = await import(new URL('tools/gfx/route.js', location.href).href);
   F.paused = false; S.pacer && (S.pacer.mode = 'off');
-  const route = GC.makeRoute(F.world), fly = (window.__dc = { mode: 'hold', holdT: DG.A_T, t0: 0, phase: null, route });
+  const route = GC.makeRoute(F.world), fly = (window.__dc = { mode: 'hold', holdT: GC.A_T, t0: 0, phase: null, route });
   F.steer = () => { GC.pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT, fly.mode !== 'run'); };
   const acc = (fly.acc = {});
   const rec = (k) => (acc[fly.phase] ||= { layers: {}, frames: [] }, acc[fly.phase]);
@@ -87,9 +87,9 @@ async def main(a):
             await start_flight(cdp, 'nyc', 'low', 12.0, 'clear', None, 'air')
             await cdp.wait_for(f'{S}.gfx.core.layers && Object.values({S}.gfx.core.layers.report()).every((r) => r.ready || r.failed)', 120, 'the layers made')
             info = await cdp.js(INSTALL.replace('__S', S), timeout=60)
-            # the city loaded at pose A (unthrottled), as the diagnostics' warm-up
-            await cdp.js(f"(async () => {{ const DG = await import(new URL('src/gfxDiag.js', location.href).href), t = performance.now(); while (performance.now() - t < {a.warm * 1000} && !DG.cityLoaded({S}.F).loaded) await new Promise((r) => setTimeout(r, 250)); return DG.cityLoaded({S}.F); }})()", timeout=a.warm + 30)
-            loaded = await cdp.js(f"(async () => (await import(new URL('src/gfxDiag.js', location.href).href)).cityLoaded({S}.F))()")
+            # the city loaded at pose A (unthrottled), before anything is measured
+            await cdp.js(f"(async () => {{ const GC = await import(new URL('tools/gfx/route.js', location.href).href), t = performance.now(); while (performance.now() - t < {a.warm * 1000} && !GC.cityLoaded({S}.F).loaded) await new Promise((r) => setTimeout(r, 250)); return GC.cityLoaded({S}.F); }})()", timeout=a.warm + 30)
+            loaded = await cdp.js(f"(async () => (await import(new URL('tools/gfx/route.js', location.href).href)).cityLoaded({S}.F))()")
             logs = {}  # (console lines while measuring, by their first 120 characters: a warning printed every frame costs)
             cdp.handlers.append(lambda m, p: m == 'Runtime.consoleAPICalled' and logs.__setitem__(k := (p.get('type', '') + ': ' + ' '.join(str(x.get('value', x.get('description', ''))) for x in p.get('args', [])))[:120], logs.get(k, 0) + 1))
             if a.throttle > 1: await cdp.send('Emulation.setCPUThrottlingRate', rate=a.throttle)

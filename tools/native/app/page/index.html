@@ -40,6 +40,12 @@ async function script(long) {
   const r = await play(link, { turn, n: long ? 1e6 : 300, seed: long ? 21 : 22, stop: long ? (i, seen) => { first ||= seen[0]; if (i % 10 === 9) tell({ long: [i, first || 0, seen.at(-1) || 0] }); return false; } : null });
   playing = false; tell({ script: r.checks, first: r.said[0], how: border.how });
 }
-heard.add((m) => { if (m.do === 'long') script(true); if (m.do === 'script') script(false); if (m.do === 'close') $('p').hidden = true; if (m.back) n.back++; if (m.do === 'page') tell({ page: { ...n, how, menu: !$('m').hidden, seen: Array.from(seen.slice(0, 3)), w: innerWidth, h: innerHeight } }); if (m.do === 'cost') cost(); if (m.do === 'night') hour = 22; if (m.do === 'day') hour = 15; });
+heard.add((m) => { if (m.do === 'long') script(true); if (m.do === 'script') script(false); if (m.do === 'close') $('p').hidden = true; if (m.back) n.back++; if (m.do === 'page') tell({ page: { ...n, how, menu: !$('m').hidden, seen: Array.from(seen.slice(0, 3)), title: document.title, w: innerWidth, h: innerHeight } }); if (m.do === 'cost') cost(); if (m.do === 'night') hour = 22; if (m.do === 'day') hour = 15; });
+// for the store's checks: a file fetched as the game's page would, a service worker asked for, a link followed
+heard.add(async (m) => {
+  if (m.do === 'get') { try { const r = await fetch(m.a, { cache: 'no-store' }), t = await r.text(); tell({ got: [m.a, r.status, t.length, t.slice(0, 40)] }); } catch (e) { tell({ got: [m.a, 0, 0, String(e)] }); } }
+  if (m.do === 'sw') { let r = 'registered'; try { await navigator.serviceWorker.register('sw.js'); } catch (e) { r = 'refused: ' + e.message; } tell({ sw: r }); }
+  if (m.do === 'follow') location.href = m.a;
+});
 tell({ open: how });
 </script>

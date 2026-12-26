@@ -26,11 +26,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url)), REPO = fileURLToPath(new URL('../../../', import.meta.url));
-export const SUITES = ['autoquality', 'kern', 'bench', 'squares', 'packs', 'fits', 'ways', 'parts', 'newroads', 'yardk', 'made', 'gunzipkern', 'paintkern', 'airpaint', 'pixelk', 'netkern', 'roadkern', 'roadtilesk', 'layoutkern', 'citykern', 'field', 'worldk', 'places', 'closeupk', 'outland', 'mapsk', 'farportk', 'chunksk', 'tunnelk', 'tunnelrunk', 'worksend', 'screenk', 'flightk', 'traffick', 'moversk', 'thingsk', 'shedk', 'fxdraw', 'onecall', 'stagek', 'livingk', 'structk', 'airk', 'weatherk', 'camerask', 'hangark', 'parksk', 'sitesk', 'playk', 'soundk', 'airdraw', 'landk', 'sendonce', 'horizonk', 'townk', 'citydraw', 'peoplek', 'streamk', 'solidsk', 'hitsk', 'villagek', 'signsk', 'bridges', 'wreckk', 'woodsk', 'grovek', 'vehiclek', 'simplifyk', 'threefast', 'atlask', 'wallpics', 'storedpics', 'photos', 'folkk', 'netcols', 'packetk', 'buildk', 'wholek', 'roundk', 'smallk', 'border', 'readoutsk', 'peersk', 'controlsk', 'logk', 'showk', 'vesselk', 'alikek', 'mergeverts', 'drawn', 'partmodels', 'shapes', 'bikeride', 'drivecheck', 'rocketcheck', 'riders', 'gvision', 'boatride', 'stunts', 'waterpark', 'walls', 'meshcheck', 'cockpitcheck', 'gearcheck', 'tunnelcheck', 'startsk', 'seatsk', 'designk', 'actsk', 'startchoice', 'presets', 'roadcheck', 'airportcheck', 'bldcheck', 'setbacks', 'layoutcheck', 'wallcheck', 'bakekeys', 'netbake', 'onepath', 'ground', 'farcity', 'canopy', 'streettrees', 'telemetry', 'roadharness', 'walker', 'crowd', 'traffichits', 'warmmanifest']; // (tools/test/<name>.js; add a suite here once it exports nodeSuite)
+export const SUITES = ['autoquality', 'kern', 'bench', 'squares', 'packs', 'fits', 'ways', 'parts', 'newroads', 'yardk', 'runk', 'made', 'gunzipkern', 'paintkern', 'airpaint', 'pixelk', 'netkern', 'roadkern', 'roadtilesk', 'layoutkern', 'citykern', 'field', 'worldk', 'places', 'closeupk', 'outland', 'mapsk', 'farportk', 'chunksk', 'tunnelk', 'tunnelrunk', 'worksend', 'screenk', 'flightk', 'traffick', 'moversk', 'thingsk', 'shedk', 'fxdraw', 'onecall', 'stagek', 'livingk', 'structk', 'airk', 'weatherk', 'camerask', 'hangark', 'parksk', 'sitesk', 'playk', 'soundk', 'airdraw', 'landk', 'sendonce', 'horizonk', 'townk', 'citydraw', 'peoplek', 'streamk', 'solidsk', 'hitsk', 'villagek', 'signsk', 'bridges', 'wreckk', 'woodsk', 'grovek', 'vehiclek', 'simplifyk', 'threefast', 'atlask', 'wallpics', 'storedpics', 'photos', 'folkk', 'netcols', 'packetk', 'buildk', 'wholek', 'roundk', 'smallk', 'border', 'readoutsk', 'peersk', 'controlsk', 'logk', 'showk', 'vesselk', 'alikek', 'mergeverts', 'drawn', 'partmodels', 'shapes', 'bikeride', 'drivecheck', 'rocketcheck', 'riders', 'gvision', 'boatride', 'stunts', 'waterpark', 'walls', 'meshcheck', 'cockpitcheck', 'gearcheck', 'tunnelcheck', 'startsk', 'seatsk', 'designk', 'actsk', 'startchoice', 'presets', 'roadcheck', 'airportcheck', 'bldcheck', 'setbacks', 'layoutcheck', 'wallcheck', 'bakekeys', 'netbake', 'onepath', 'ground', 'farcity', 'canopy', 'streettrees', 'telemetry', 'roadharness', 'walker', 'crowd', 'traffichits', 'warmmanifest']; // (tools/test/<name>.js; add a suite here once it exports nodeSuite)
 // what building a place's World costs (ms: node/world.mjs worldAt on a quiet Mac, 2026-11; New York's also ~1.2 GB): pick
 const BUILD_MS = { nyc: 13000, lauterbrunnen: 4000, islands: 2500, canyon: 2000 }; for (const k of Object.keys(BUILD_MS)) BUILD_MS[k + ' composed'] = BUILD_MS[k], BUILD_MS[k + ' sites'] = 1; // (world.mjs worldAt: composed; sitesk.js: each its own)
 // how many workers may hold a World of New York at once: 5 to 6.5 GB each (its roads, squares and layout, the kernel's memory; 2026-12), and the others up to 3 GB: one on CI's 16 GB. More, and the machine died.
-const STUCK = (+process.env.TEST_STUCK_S || 300) * 1000; // (how long a case may take: the longest is under a minute here)
+const STUCK = (+process.env.TEST_STUCK_S || 300) * 1000; // (how long a case may take at least: limitOf gives a long one more)
 const HOLD_NYC = Math.max(1, Math.floor((+process.env.TEST_MEM_GB || totalmem() / 2 ** 30) / 11)), ofNYC = (a) => /^nyc/.test(a), holds = (world) => (ofNYC(world) ? HOLD_NYC : Infinity), some = (mine) => [...mine].some(ofNYC);
 const modUrl = (name) => pathToFileURL(`${REPO}tools/test/${name}.js`).href;
 
@@ -84,6 +84,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   const committed = readJSON(committedFile), local = readJSON(timesFile), times = { ...committed, ...local };
   const knownMs = work.map((w) => times[key(w)]).filter((v) => v != null).sort((a, b) => a - b), typical = knownMs.length ? knownMs[knownMs.length >> 1] : 2000;
   const est = (w) => times[key(w)] ?? (w.c.cost != null ? w.c.cost * 1000 : typical);
+  const limitOf = (w) => Math.max(STUCK, 8 * (committed[key(w)] ?? 0)); // (eight times what it is written down for: New York's roads, 163 s here alone, took over 5 minutes on a busy Mac)
   // (the parts are planned on the committed times only: every part must see the same plan, and this machine's own times change as each part ends)
   const listed = Object.values(committed).sort((a, b) => a - b), mid = listed.length ? listed[listed.length >> 1] : 2000, planned = (w) => committed[key(w)] ?? (w.c.cost != null ? w.c.cost * 1000 : mid);
   const plan = shardPlan(work, shardN, planned), queue = plan[shardK - 1].flatMap((g) => g.cases).sort((a, b) => est(b) - est(a));
@@ -109,9 +110,9 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   await Promise.all(Array.from({ length: n }, () => new Promise((resolve) => {
     let w, mine, first = null, place = null, late = 0;
     // (done with a place: a new worker for the rest. The World and all that was read for it stayed to the end else, 3 GB a worker and more, through cases that need none)
-    const next = () => { const job = first || pick(queue, mine, started, est, n, hold.size); if (job && !first && place != null && job.c.world !== place) { first = job; const was = w; was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); start(); }); return; } first = null; if (job) { place = job.c.world ?? null; if (ofNYC(aff(job))) hold.add(resolve); const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); clearTimeout(late); late = setTimeout(stuck, STUCK, job, w.performance.eventLoopUtilization()); } else { w.terminate(); hold.delete(resolve); resolve(); } };
+    const next = () => { const job = first || pick(queue, mine, started, est, n, hold.size); if (job && !first && place != null && job.c.world !== place) { first = job; const was = w; was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); start(); }); return; } first = null; if (job) { place = job.c.world ?? null; if (ofNYC(aff(job))) hold.add(resolve); const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); clearTimeout(late); late = setTimeout(stuck, limitOf(job), job, w.performance.eventLoopUtilization()); } else { w.terminate(); hold.delete(resolve); resolve(); } };
     // (one that never ends: named, failed, and the rest goes to a new worker. Without this a run ends at its time limit with nothing said)
-    const stuck = (job, from) => { const u = w.performance.eventLoopUtilization(from).utilization, was = w; results.push({ suite: job.suite, i: job.i, ms: STUCK, checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${STUCK / 60000} minutes, ${u > 0.5 ? 'at work all the while' : 'waiting for something'}` }] }); console.log(`FAIL  ${job.suite}: ${job.c.id ?? job.i}: never ended, ${u > 0.5 ? 'at work' : 'waiting'} (${u.toFixed(2)})`); was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); place = null; start(); }); };
+    const stuck = (job, from) => { const u = w.performance.eventLoopUtilization(from).utilization, was = w; results.push({ suite: job.suite, i: job.i, ms: limitOf(job), checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${Math.round(limitOf(job) / 6000) / 10} minutes, ${u > 0.5 ? 'at work all the while' : 'waiting for something'}` }] }); console.log(`FAIL  ${job.suite}: ${job.c.id ?? job.i}: never ended, ${u > 0.5 ? 'at work' : 'waiting'} (${u.toFixed(2)})`); was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); place = null; start(); }); };
     const start = () => { w = new Worker(fileURLToPath(import.meta.url)); mine = new Set(); w.on('message', (m) => {
       if (m.ready) return next();
       clearTimeout(late); results.push(m);
@@ -128,7 +129,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   if (retryable.length) console.log(`retry  ${retryable.length} failed case(s), once each in a fresh worker`);
   for (const r of retryable) {
     const job = work.find((x) => x.suite === r.suite && x.i === r.i); if (!job) continue;
-    const again = await runFresh(job);
+    const again = await runFresh(job, limitOf(job));
     if (!failing(again)) {
       const first = r.checks.filter((c) => !c.ok && !knownFails[r.suite]?.[c.name]);
       flaky.push({ suite: r.suite, id: job.c.id ?? job.i, first }); results[results.indexOf(r)] = { ...again, ms: r.ms };
@@ -160,12 +161,12 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
 }
 
 // one case run alone in a new worker (the retry net): resolves with its result message
-function runFresh(job) {
+function runFresh(job, most = STUCK) {
   return new Promise((resolve) => {
     const w = new Worker(fileURLToPath(import.meta.url)), done = (m) => { clearTimeout(late); w.terminate(); resolve(m); };
     w.on('message', (m) => { if (m.ready) w.postMessage(job); else done(m); });
     w.on('error', (e) => done({ suite: job.suite, i: job.i, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }));
-    const late = setTimeout(() => done({ suite: job.suite, i: job.i, ms: STUCK, checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${STUCK / 60000} minutes` }] }), STUCK);
+    const late = setTimeout(() => done({ suite: job.suite, i: job.i, ms: most, checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${Math.round(most / 6000) / 10} minutes` }] }), most);
   });
 }
 // a worker told to end; one that doesn't in 20 s is said, and left behind (the process ends with exit())

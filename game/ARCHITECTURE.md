@@ -137,7 +137,7 @@ Order, each one shipped by itself:
    and moved on by `kern/flight.h`; `src/flightK.js` shows the page one block of them, `src/aircraft.js` plays out what happened. A flight's frame is one call, `kern/play.h` (`src/playK.js`): the clock and slow motion,
    the engines' switch, the parts a long frame is cut into, the clamp on the launch pad, trees, buildings, birds and cars met, the stunt and water parks (`kern/parks.h`, `src/parksK.js`),
    broken-off pieces, the smoke and sparks, what there is to hear, heights passed and the flight's end. The page is told what to play, show and log. What stands at a point is still asked of
-   the page (`World.treeHit`). The diagnostics and tests steer a flight through `F.steer`, called after each step; nothing breaks while it is set. The cameras are `kern/cameras.h` (`src/cameras.js`). The wind tunnel still turns its few hinges and
+   the page (`World.treeHit`). The measuring tools and tests steer a flight through `F.steer`, called after each step; nothing breaks while it is set. The cameras are `kern/cameras.h` (`src/cameras.js`). The wind tunnel still turns its few hinges and
    propellers as three.js objects, its vehicle unbatched.
    The vehicle build, whole (branch `native/vehicle-whole`; nothing of it is wired into the game until all of it is there, then the
    JavaScript goes in the same change; no copies kept in step in between). `kern/build/`:

@@ -4,14 +4,13 @@
   python3 tools/test/parity_specs.py            (writes tools/test/parity_layers/specs.json)
   python3 tools/test/parity_specs.py --print    (prints it instead)
 
-The renderer comparison in the game (src/gfxCompare.js, Settings > Developer) restricts Classic to the things New mode
+A tool that reads the specs in the running game (tools/gfx/readiness.py) restricts Classic to the things New mode
 draws, with the same knowledge parity.py uses: which Classic owner a layer is part of and what of it to keep (owner,
 keep), what switches Classic to what the port draws so far (before), a New-only layer's Classic stand-in
 (classic_side), and the per-pose preparation (prep). The game cannot read Python, so this writes the same dicts out
 as JSON. Nothing in it is written by hand: the layer files stay the only place that knowledge lives.
 
-The file is not committed (.gitignore): the deploy makes it (.github/workflows/deploy.yml) and
-tools/test/gfxcompare.py makes it before a local run. Needs nothing beyond Python 3.
+The file is not committed (.gitignore): run this first. Needs nothing beyond Python 3.
 """
 import argparse, importlib.util, json, os, sys
 

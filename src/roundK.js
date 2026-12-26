@@ -12,6 +12,7 @@ const FLY = 15, IN = 29, OUT = 14; // (how many numbers fly() needs of In; all o
 export class RoundK {
   // f: the flight (main.js F); rig: its cameras; gvis: what the g does to the eyes
   constructor(f, rig, gvis) { this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.shown = Displays.of(f.ac, f.world); const N = noWorld().E; this.foot = N.rdAfoot() >>> 0; this.seats = seatsIn(N, f.ac, N.halloc) >>> 0; this.with(AFOOT, this.foot); /* (there: it outlives a World) */ this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; }
+  get run() { return this.f.run || 0; } // (the run of the game, which hears what came of it: kern/run.h; the tests' flights have none)
   with(k, p) { p ||= 0; if (this.told[k] !== p) { this.told[k] = p; this.E.rdWith(this.p, k, p); } }
   look() { const b = this.E.memory.buffer; if (b !== this.b) { this.b = b; this.in = new Float64Array(b, this.at[0], IN); this.walks = new Float64Array(b, this.E.rdFoot(this.foot, 0) >>> 0, 7); this.offers = new Float64Array(b, this.E.rdFoot(this.foot, 1) >>> 0, 3); this.out = new Float64Array(b, this.at[1], OUT); } return this; }
   // whoever is on foot (kern/afoot.h): what they're told, before the frame; and after it, where they are. c: the stick on foot; jump: one was asked for
@@ -21,7 +22,7 @@ export class RoundK {
   }
   // dt on: c, o: the controls and the rest, as PlayK.hands takes them; cam: the camera's place, as the last frame left it; deck: the launch pad's height, if it started there -> what happened: [your vehicle's, then from meeting the traffic]
   fly(dt, c, o, cam, deck = NaN) {
-    const { ac, env, play } = this.f; this.flies(dt, c, o, cam, deck); const n = play.call(() => whole(ac, env, (E, d, n, id) => E.rdFly(this.p, d, n, id))); handsOf(ac); const L = happenings(this, n), met = this.look().out[0]; this.flown(o); return [L.slice(0, met), L.slice(met)];
+    const { ac, env, play } = this.f; this.flies(dt, c, o, cam, deck); const n = play.call(() => whole(ac, env, (E, d, n, id) => this.run ? E.rnFly(this.p, d, n, id, this.run) : E.rdFly(this.p, d, n, id))); handsOf(ac); const L = happenings(this, n), met = this.look().out[0]; this.flown(o); return [L.slice(0, met), L.slice(met)];
   }
   flies(dt, c, o, cam, deck) {
     const f = this.f, { ac, world, effects: fx, traffic: tr, play, sonic, env } = f, W = world.W; play.hands(dt, c, env, o); tr.ready(); const nav = (n) => n && n.nav.S.in(world).p;
@@ -31,11 +32,11 @@ export class RoundK {
   flown(o) { const { world, traffic: tr, sonic, walker } = this.f; tr.moved(this.look().out); tr.vehicles.K.meet = null; if (o.foot) walker?.look(); world.crowd?.down?.look(); sonic.shown(); world.pad?.swung(); }
   // the rest of the frame. moved: the game's time it took; dt: its real time; focus: what the camera looks at instead of the vehicle; foot: you are out of it; over: the flight's over already; shows: { rate, metric, players }, as Displays.before takes them -> what happened
   see(dt, moved, o = {}) {
-    const f = this.f, wx = this.sees(dt, moved, o), n = f.play.call(() => lent(f.ac, wx, (d, c, id) => this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); this.saw(dt, o); return L;
+    const f = this.f, wx = this.sees(dt, moved, o), n = f.play.call(() => lent(f.ac, wx, (d, c, id) => this.run ? this.E.rnSee(this.p, d, c, id, this.run) : this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); this.saw(dt, o); return L;
   }
   // both in one: c, o, cam, deck: as fly takes them; s: as see does (but focus: the frame finds that itself) -> what happened: [your vehicle's, from meeting the traffic, the rest]
   frame(dt, c, o, cam, deck, s) {
-    const f = this.f, { ac, env, play } = f, rig = this.rig, { mode } = rig; this.flies(dt, c, o, cam, deck); this.sees(dt, dt, s); const n = play.call(() => whole(ac, env, (E, d, n, id) => E.rdFrame(this.p, d, n, id))); handsOf(ac);
+    const f = this.f, { ac, env, play } = f, rig = this.rig, { mode } = rig; this.flies(dt, c, o, cam, deck); this.sees(dt, dt, s); const n = play.call(() => whole(ac, env, (E, d, n, id) => this.run ? E.rnFrame(this.p, d, n, id, this.run) : E.rdFrame(this.p, d, n, id))); handsOf(ac);
     const L = happenings(this, n), O = this.look().out, met = O[0], looked = O[13]; this.flown(o); if (mode === 'cockpit' && (ac.dead || ac.wrecked)) rig.mode = 'orbit'; /* (there's nobody left to see out of it) */ this.saw(dt, s); return [L.slice(0, met), L.slice(met, looked), L.slice(looked)];
   }
   sees(dt, moved, { focus = null, foot = false, over = false, rush = false, shows = {} } = {}) {

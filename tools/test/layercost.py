@@ -7,8 +7,7 @@ camera moves (55 m/s) and while it is still (the vehicle held at the end of the 
   python3 tools/test/layercost.py [--out cost.json] [--move 20] [--still 10] [--port 9200] [--profile DIR]
 
 Check the machine's load first (uptime): timings under a 1-minute load over about 20 are not usable. The flight is
-the game's own (unpaused): the vehicle's physics step runs, then the pose along the route is written over it, as
-src/gfxCompare.js does. Each live layer's update is wrapped (Layers.live: def replaced by one whose update is timed;
+the game's own (unpaused): the vehicle's physics step runs, then the pose along the route is written over it (tools/gfx/route.js). Each live layer's update is wrapped (Layers.live: def replaced by one whose update is timed;
 bytes = the packet's write position after minus before, a flush inside an update counted as 0).
 """
 import argparse, asyncio, json, os, shutil, sys, tempfile, time

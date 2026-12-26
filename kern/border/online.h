@@ -5,7 +5,7 @@
 #define ONLINE_TAKES(X, R)
 #define ONLINE_HEARS(X, F) X(join) X(left) X(reset) X(state) X(broke) X(respawn) X(bldg)
 SECTION(Online, ONLINE, 4, 0)
-static ::game::Peers* peersOf(Border& B) { ::game::Peers* S = B.its<::game::Peers>(Online::NO); if (!S) { S = (::game::Peers*)halloc(sizeof(::game::Peers)); memset((void*)S, 0, sizeof *S); B.with[Online::NO] = S; } return S; } // (made at the first need of it)
+static ::game::Peers* peersOf(Border& B) { ::game::Peers* S = B.its<::game::Peers>(Online::NO); if (!S) { AtHome s; S = (::game::Peers*)halloc(sizeof(::game::Peers)); memset((void*)S, 0, sizeof *S); B.with[Online::NO] = S; } return S; } // (made at the first need of it)
 static void hear(Border& B, Online::Hear what, const Rec& r) {
   using H = Online::Hear; ::game::Peers& S = *peersOf(B);
   switch (what) {

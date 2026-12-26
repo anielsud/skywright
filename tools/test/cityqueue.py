@@ -7,7 +7,7 @@ York, Low, as the tablet's (touch, one background thread, the page's CPU throttl
 
 Measured from the flight start (the loading screen lifting): every job the stream pool's worker ran (kind, posted, started,
 done: the pool stamps them, pool.js JOBS), every World.later job on the main thread (ms), the groups queued over time
-(gfxDiag.js cityLoaded's tall_q), when each tall group arrived, the longest frames, and "boxes in view": the tall groups
+(tools/gfx/route.js cityLoaded's tall_q), when each tall group arrived, the longest frames, and "boxes in view": the tall groups
 not built yet inside the start view (within --view-km of the camera and --cone degrees of where it looks).
 Nothing is sent to analytics (a local page). Same requirements as smoke.py. Chrome's profile is deleted at the end.
 """

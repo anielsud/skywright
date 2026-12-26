@@ -95,8 +95,7 @@ LAYERS = {
         # (Classic's owner name: gpuBench ownerLabels names the walker's group after its F path, F.walker.root, not
         #  after its .name; without this the Classic side showed nothing at all, the first port's "empty sky")
         'owner': 'F.walker.root', 'keep': '(() => true)',
-        # (only for a pose that asks for the walker, and the pause put back as it was: the game's renderer comparison,
-        #  src/gfxCompare.js, runs every prep in a flying game, where getting out mid-route would change the route)
+        # (only for a pose that asks for the walker, and the pause put back as it was)
         'prep': "(async () => { const F = __S.F; if (!window.__gotoPose?.walker) return 'no walker pose'; if (!F.onFoot) { const was = F.paused; F.paused = false; __S.onAction('exit'); for (let i = 0; i < 40 && !(F.onFoot && !F.blink); i++) await new Promise((r) => setTimeout(r, 100)); F.paused = was; } return !!F.walker; })()",
         'shot': WALKER_PIN,
     },

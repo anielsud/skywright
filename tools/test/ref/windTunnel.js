@@ -5,7 +5,7 @@ import { Stage } from '../../../src/place.js';
 import { OrbitControls } from '../../../vendor/addons/OrbitControls.js';
 import { Aircraft, REALISM, speedOfSound } from '../../../src/aircraft.js';
 import { analyze } from '../../../src/design.js';
-import { buildTunnelSet, Y0, SECTION } from '../../../src/tunnelScene.js';
+import { buildTunnelSet, Y0, SECTION } from './tunnelScene.js';
 import { TunnelFlow, FLOW_TIERS } from '../../../src/tunnelFlow.js';
 import { SUMS } from './tunnel.js';
 import { Aircraft as Was, REALISM as REAL } from './aircraft.js';

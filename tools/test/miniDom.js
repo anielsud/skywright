@@ -15,6 +15,7 @@ export class El {
   get textContent() { return this.kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join(''); } set textContent(t) { for (const k of this.kids) if (k.parent) k.parent = null; this.kids = [String(t)]; }
   get innerHTML() { return this.kids.map((k) => (typeof k === 'string' ? k : k.outerHTML)).join(''); } set innerHTML(h) { for (const k of this.kids) if (k.parent) k.parent = null; this.kids = []; parse(h, this); }
   get outerHTML() { return `<${this.tag}${Object.entries(this.at).map(([k, v]) => ` ${k}="${v}"`).join('')}${this.held === undefined ? '' : ` =${this.held}`}>${this.innerHTML}</${this.tag}>`; }
+  get children() { return this.kids.filter((k) => typeof k !== 'string'); }
   get firstChild() { return this.kids[0] ?? null; }
   get isConnected() { let p = this; while (p.parent) p = p.parent; return p.tag === '#page'; }
   replaceChildren(...k) { this.kids = k; } remove() { if (this.parent) { this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; } }

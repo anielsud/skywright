@@ -9,10 +9,9 @@ import { CHANGELOG } from '../changelog.js';
 import { vehicleKind, isLand } from '../vehicleKind.js';
 import { ui } from './ui.js';
 
-const GFX_DIAG_MIN = 8; /* (src/gfxCompare.js DIAG_MINUTES) */
 
-// autoTier(), state(), flight(): as they are now; compareApi(): what the renderer diagnostics need of the game
-export function settingsPage({ hangar, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector, buildInfo, updateNow, whatsNewModal, restartForSettings, autoTier, state, flight, compareApi }) {
+// autoTier(), state(), flight(): as they are now
+export function settingsPage({ hangar, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector, buildInfo, updateNow, whatsNewModal, restartForSettings, autoTier, state, flight }) {
   function settingsModal(onClose = null) {
     const m = ui.modal(`
     <h2>Settings</h2>
@@ -41,9 +40,6 @@ export function settingsPage({ hangar, LS, settings, analytics, audio, perf, pac
       `<label>${n}</label><input type="range" min="0" max="1" step="0.02" value="${settings.mix[k]}" data-mix="${k}"><b data-mixv="${k}">${Math.round(settings.mix[k] * 100)}</b>`).join('')}</div>
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
-    <details class="dev"><summary class="lbl">Developer</summary>
-      <div class="update-row"><button id="gfxdiag"${state() === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York at each quality in turn (the game restarts between them), times the view, and some features by themselves, then shows the numbers and sends them. Your settings are put back after.${state() === 'hangar' ? '' : ' From the hangar only.'}</span></div>
-    </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
     ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
@@ -58,7 +54,6 @@ export function settingsPage({ hangar, LS, settings, analytics, audio, perf, pac
     el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
       applyQuality(); restartForSettings('smooth edges'); });
     pick('th', 'threads', () => restartForSettings('background threads'));
-    el.querySelector('#gfxdiag')?.addEventListener('click', () => { if (state() !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi())).catch((e) => ui.hint('Renderer diagnostics: ' + e.message)); }); /* (#642 G1: src/gfxDiag.js, through gfxCompare.js's run) */
     pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
     pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
     pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)

@@ -16,13 +16,7 @@ export function acKind(ac, st) {
 }
 export const isLand = (k) => k === 'car' || k === 'bike';
 
-// The words for each kind. go: the big button; again / restart: the end and pause menus; time: the stats' clock;
-// ready: the setup's title; verb / ing: "you'll fly alone", "you're flying alone"; landings: what the stats count.
-const FLY = { go: 'FLY', verb: 'fly', ing: 'flying', again: 'Fly again', restart: 'Restart flight', time: 'Flight time', ready: 'Ready for take-off', check: 'Flight check', landings: 'Landings' };
-const DRIVE_W = { go: 'DRIVE', verb: 'drive', ing: 'driving', again: 'Drive again', restart: 'Restart drive', time: 'Drive time', ready: 'Ready to drive', check: 'Drive check', landings: 'Jumps landed' };
-const SAIL = { go: 'SAIL', verb: 'sail', ing: 'sailing', again: 'Sail again', restart: 'Restart voyage', time: 'Sailing time', ready: 'Ready to sail', check: 'Sea check', landings: 'Landings' };
-export const WORDS = { plane: FLY, heli: FLY, rocket: FLY, car: DRIVE_W, bike: DRIVE_W, boat: SAIL };
-export const words = (k) => WORDS[k] || FLY;
+export { WORDS, words } from './page/words.js';
 
 // The realism choice in the flight setup: planes, helicopters and rockets see the realism levels; land vehicles see
 // the driving modes (drive.js), which fill the same three slots (arcade / pilot / sim), so saved settings, online
