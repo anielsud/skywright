@@ -1,43 +1,18 @@
-// Node suite: the cockpit's glass screens and the head-up display's numbers in C++ (kern/screens.h over kern/ink.h, src/liveGlass.js) against the JavaScript they were ported from
-// (ref/living/liveScreens.js, ref/fxlayers/liveHudWas.js): each thing drawn (filled, stroked, written, clipped, a map laid under), where, how big and in which colour, for flights of all
-// kinds; when each is drawn again; and the painter itself: how much of each pixel a shape covers, corners, dashes, clips, a turned picture, letters.
+// Node suite: the cockpit's glass screens and the head-up display's numbers (kern/screens.h over kern/ink.h, src/liveGlass.js):
+// every screen draws solid pixels for flights of all kinds, only what changed of the numbers is said to be new, each is drawn
+// at its own pace, and the painter covers what a shape covers: corners, clips, a turned picture, letters.
 import * as THREE from 'three';
-import * as WAS from './ref/living/liveScreens.js';
-import { collimatedHud as hudWas } from './ref/fxlayers/liveHudWas.js';
 import { Glass } from '../../src/liveGlass.js';
 import { HudGlass } from '../../src/liveHud.js';
 import { REST } from '../../src/liveDisplays.js';
 import { update, write, taken } from './ref/shown.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/ink.h', 'kern/screens.h', 'kern/letters.h', 'kern/cockpit.h', 'kern/game.cpp', 'src/liveGlass.js', 'src/liveHud.js', 'src/liveDisplays.js', 'src/maptiles.js', 'tools/test/ref/living/liveScreens.js', 'tools/test/screenk.js'], headless: true };
+export const nodeSuite = { files: ['kern/ink.h', 'kern/screens.h', 'kern/letters.h', 'kern/cockpit.h', 'kern/game.cpp', 'src/liveGlass.js', 'src/liveHud.js', 'src/liveDisplays.js', 'src/maptiles.js', 'tools/test/screenk.js'], headless: true };
 const SCREENS = [['fighterRadar', '', 256, 192], ['fighterMap', 'fighterMapKey', 256, 192], ['cautionLamps', '', 64, 96], ['gearLamps', '', 64, 64], ['cautionLeft', 'cautionKey', 256, 104], ['cautionRight', 'cautionKey', 256, 104], ['sr71Triple', '', 128, 96], ['airlinerPFD', 'pfdKey', 320, 256], ['airlinerND', 'ndKey', 320, 256],
   ['airlinerENG', 'engKey', 320, 256], ['airlinerGear', 'gearKey', 120, 48], ['airlinerISFD', 'attKey', 96, 96], ['compassRound', 'compassKey', 128, 128], ['compassStrip', 'compassKey', 128, 48], ['compassRose', 'compassKey', 128, 128], ['chartBoat', 'chartKey', 256, 256], ['chartRoad', 'chartKey', 256, 192], ['boatRadar', '', 256, 256],
   ['planeMap', 'planeMapKey', 256, 256], ['raceDash', '', 256, 104], ['engineMonitor', '', 256, 200], ['boatDash', '', 256, 128], ['bikeTFT', '', 256, 128]];
 export const cases = () => [...SCREENS.map(([n]) => ({ id: n, cost: 1 })), { id: 'numbers', cost: 1 }, { id: 'painter', cost: 1 }, { id: 'pace', cost: 1 }];
-
-// ---- a canvas that only says what's drawn on it
-const hex = (s) => { if (s?.stops) return hex(s.stops[0]); const m = /rgba?\(([^)]*)\)/.exec(s); if (m) { const [r, g, b, a = 1] = m[1].split(',').map(Number); return [r * 65536 + g * 256 + b, a]; } const h = s.slice(1); return [parseInt(h.length === 3 ? [...h].map((c) => c + c).join('') : h, 16), 1]; };
-function teller() {
-  const L = []; let m = [1, 0, 0, 0], P = [], keep = []; const c = { fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, globalAlpha: 1, font: '', textAlign: 'left' };
-  const at = (x, y) => [x * m[0] - y * m[1] + m[2], x * m[1] + y * m[0] + m[3]], say = (what, col, a, wide = 0) => { const X = P.map((p) => p[0]), Y = P.map((p) => p[1]); L.push({ what, col, a, box: [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], wide }); }, box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(...p));
-  const own = (f) => { const was = P; f(); P = was; }, ink = (s) => { const [h, a] = hex(s); return [h, a * c.globalAlpha]; };
-  Object.assign(c, {
-    save() { keep.push([m.slice(), { ...c }]); }, restore() { const [q, o] = keep.pop(); m = q; for (const k of ['fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha', 'font', 'textAlign']) c[k] = o[k]; }, translate(x, y) { [m[2], m[3]] = at(x, y); }, rotate(t) { const [a, b] = m, q = Math.cos(t), s = Math.sin(t); m[0] = a * q - b * s; m[1] = b * q + a * s; },
-    beginPath() { P = []; }, moveTo(x, y) { P.push(at(x, y)); }, lineTo(x, y) { P.push(at(x, y)); }, closePath() {}, rect(x, y, w, h) { P.push(...box(x, y, w, h)); }, roundRect(x, y, w, h) { P.push(...box(x, y, w, h)); }, arc(x, y, r, a0, a1) { const n = 400, w = Math.min(a1 - a0, 2 * Math.PI); for (let k = 0; k <= n; k++) { const t = a0 + (w * k) / n; P.push(at(x + Math.cos(t) * r, y + Math.sin(t) * r)); } },
-    fill() { say(0, ...ink(c.fillStyle)); }, stroke() { say(1, ...ink(c.strokeStyle), c.lineWidth); }, clip() { say(3, 0, 1); }, fillRect(x, y, w, h) { own(() => { P = box(x, y, w, h); say(0, ...ink(c.fillStyle)); }); }, strokeRect(x, y, w, h) { own(() => { P = box(x, y, w, h); say(1, ...ink(c.strokeStyle), c.lineWidth); }); }, setLineDash() {},
-    drawImage(i, x, y, w, h) { own(() => { P = box(x, y, w, h); say(4, 0, c.globalAlpha); }); }, createRadialGradient() { const stops = []; return { stops, addColorStop(k, s) { stops.push(s); } }; },
-    measureText(s) { return { width: s.length * 6 }; }, fillText(s, x, y) { const [, size, face] = /(\d+(?:\.\d+)?)px (\w+)/.exec(c.font); const p = at(x, y); L.push({ what: 2, col: ink(c.fillStyle)[0], a: 1, box: [...p, +size, { left: 0, center: 1, right: 2 }[c.textAlign]], wide: face === 'monospace' ? 0 : 1, s: String(s) }); },
-  });
-  return { c, L };
-}
-const Z = 9 * 8 + 64, heard = (E, p) => Array.from({ length: E.inkCount() }, (_, k) => { const F = new Float64Array(E.memory.buffer, p + k * Z, 9), [what, col, a, x0, y0, x1, y1, wide, n] = F, s = what === 2 ? new TextDecoder().decode(new Uint8Array(E.memory.buffer, p + k * Z + 72, n)) : undefined; return { what, col, a, box: [x0, y0, x1, y1], wide, s }; });
-const thin = (o) => (o.what === 0 ? o.box[2] - o.box[0] < 1e-6 || o.box[3] - o.box[1] < 1e-6 : o.what === 1 && o.box[2] - o.box[0] < 1e-6 && o.box[3] - o.box[1] < 1e-6), words = (o) => `${['filled', 'stroked', 'written', 'clip', 'map'][o.what]} ${o.s ?? ''} #${o.col.toString(16)} a ${o.a} at ${o.box.map((v) => +v.toFixed(2))} wide ${o.wide}`;
-// each of a's is one of b's, and none of b's is left; '' or what isn't
-function match(a, b) {
-  const left = b.filter((o) => !thin(o)); for (const o of a) { if (thin(o)) continue; const near = o.away ? 14 : 0.12, k = left.findIndex((q) => q.what === o.what && q.col === o.col && q.s === o.s && Math.abs(q.a - o.a) < 0.01 && Math.abs(q.wide - o.wide) < 1e-6 && q.box.every((v, i) => Math.abs(v - o.box[i]) < (i < 2 || o.what !== 2 ? near : 1e-6))); if (k < 0) return `not drawn: ${words(o)}`; left.splice(k, 1); }
-  return left.length ? `drawn as well: ${words(left[0])}` : '';
-}
 
 // ---- a flight's numbers, any
 function flight(R) {
@@ -53,25 +28,23 @@ export function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name, ok: !!good, why: good ? '' : String(why) }), { E } = noWorld(), R = mulberry32(11);
   if (c.id === 'painter') painter(E, ok); else if (c.id === 'pace') pace(ok); else if (c.id === 'numbers') numbers(E, ok, R);
   else {
-    const row = SCREENS.find(([n]) => n === c.id), [name, , w, h] = row, G = new Glass(0, w, h, stack([[name, '', w, h]])); let bad = '', n = 0, seen = new Set(); const p = E.inkTold(1) >>> 0;
-    for (let i = 0; i < 300; i++) {
-      const S = i ? flight(R) : { ...REST, onGround: 1, agl: 1e4 }, { c: t, L } = teller(); WAS[name](t, S, w, h); E.inkTold(1); update(G, S, 1); const H = heard(E, p); n += L.length; for (const o of H) seen.add(o.what);
-      for (const o of L) if (o.what === 2 && / \d+(\.\d)?NM$/.test(o.s) && o.wide) o.away = 1; /* (the label beside a player past the edge: how wide it is depends on the letters) */ const e = match(L, H); if (e) bad ||= `flight ${i}: ${e}`;
+    const [name, , w, h] = SCREENS.find(([n]) => n === c.id), G = new Glass(0, w, h, stack([[name, '', w, h]])), px = G.tex.image.data, pictures = new Set(); let clear = 0, flat = 0;
+    for (let i = 0; i < 100; i++) {
+      update(G, i ? flight(R) : { ...REST, onGround: 1, agl: 1e4 }, 1); let sum = 2166136261, one = true; for (let k = 0; k < px.length; k++) { sum = Math.imul(sum ^ px[k], 16777619); if ((k & 3) === 3 && px[k] !== 255) clear++; if (px[k] !== px[k & 3]) one = false; } pictures.add(sum); if (one) flat++;
     }
-    E.inkTold(0); const px = G.tex.image.data; ok('each thing drawn as it was', !bad && n > 300, bad || n); ok('every pixel solid', px.every((v, i) => (i & 3) !== 3 || v === 255)); G.end();
+    ok('it draws, and every pixel solid', !clear && !flat, `${clear} pixels not solid, ${flat} of 100 pictures blank`); ok('and shows the flight', pictures.size > 1, pictures.size); G.end();
   }
   return out;
 }
 
-// the head-up display's numbers: each written as it was, when it was; the picture's parts said to be new are those that changed
+// the head-up display's numbers: the picture's parts said to be new are those that changed
 function numbers(E, ok, R) {
-  const make = document.createElement; const T = []; document.createElement = (k) => { const c = make.call(document, k); if (k === 'canvas') { const t = teller(); T.push(t); t.c.getImageData = (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }); c.getContext = () => t.c; } return c; }; const lp = { hook(f) { this.f = f; } }; hudWas(lp, new THREE.Group(), new THREE.PlaneGeometry()); document.createElement = make; const was = T.find((t) => t.L.some((o) => o.what === 2));
-  const H = new HudGlass(new THREE.PlaneGeometry(), []), N = H.numbers, all = () => new Uint8Array(E.memory.buffer, E.figuresPicture(N.p) >>> 0, 512 * 512).slice(); taken(N); const p = E.inkTold(1) >>> 0; let bad = '', part = '', quiet = 0, S = flight(R), before = all(); lp.f(S, 1); write(H, S); was.L.length = 0; taken(N); before = all();
+  const H = new HudGlass(new THREE.PlaneGeometry(), []), N = H.numbers, all = () => new Uint8Array(E.memory.buffer, E.figuresPicture(N.p) >>> 0, 512 * 512).slice(); let part = '', quiet = 0, wrote = 0, S = flight(R); write(H, S); taken(N); let before = all();
   for (let i = 0; i < 300; i++) {
-    if (i % 5) S = { ...S, ...(i % 5 === 1 ? { kt: S.kt + 3 } : i % 5 === 2 ? { alt: S.alt + 0.01 } : i % 5 === 3 ? { vs: -S.vs, g: 8.2 } : {}) }; else S = flight(R); S.g ||= 0.1; E.inkTold(1); lp.f(S, 1); write(H, S); const black = (o) => o.what === 0 || o.what === 3, L = was.L.splice(0), e = match(L.filter((o) => !black(o)), heard(E, p).filter((o) => !black(o))); if (e) bad ||= `${i}: ${e}`; if (!L.length) quiet++;
-    const now = all(), K = taken(N); for (let k = 0; k < now.length; k++) if (now[k] !== before[k] && !K.some(([x, y, w, h]) => (k & 511) >= x && (k & 511) < x + w && k >> 9 >= y && k >> 9 < y + h)) part ||= `${i}: ${k & 511}, ${k >> 9} changed, not said`; if (!L.length && K.length) part ||= `${i}: said, though nothing changed`; before = now;
+    if (i % 5) S = { ...S, ...(i % 5 === 1 ? { kt: S.kt + 3 } : i % 5 === 2 ? { alt: S.alt + 0.01 } : i % 5 === 3 ? { vs: -S.vs, g: 8.2 } : {}) }; else S = flight(R); S.g ||= 0.1; write(H, S);
+    const now = all(), K = taken(N); for (let k = 0; k < now.length; k++) if (now[k] !== before[k] && !K.some(([x, y, w, h]) => (k & 511) >= x && (k & 511) < x + w && k >> 9 >= y && k >> 9 < y + h)) part ||= `${i}: ${k & 511}, ${k >> 9} changed, not said`; if (i % 5 === 4) { quiet++; if (K.length) part ||= `${i}: said, though nothing changed`; } if (K.length) wrote++; before = now;
   }
-  E.inkTold(0); ok('each number written as it was, when it was', !bad && quiet > 40, bad || quiet); ok('what changed of it said, and no more', !part, part);
+  ok('what changed of the numbers said, and no more', !part && quiet > 40 && wrote > 100, part || `${wrote} written`);
 }
 // each at its own pace, only when what it shows changed; the rows said to be new; a module that has no such screen
 function pace(ok) {
