@@ -8,10 +8,9 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The ground laye
 **Who does what.** These layers, the roads' ribbons (`roads.js`) and the layout's streets (`layout.js`) are drawn by C++ in a
 pen's records (`LAYERS.md`): `kern/land.h` (every piece of ground: its program, parameters, textures, whether it is shown),
 `kern/streets.h` (the layout's chunks and blocks made into meshes), `kern/farland.h` (the far field and which of its sectors
-are in view). `src/landK.js` is the page's side: a *skin* names where a kind of ground's numbers and pictures come from (the
-three materials' uniforms); once a frame `feed()` reads each of them once into the C++'s bank and one call draws the frame.
-Nothing in the bank changed: no piece is looked at again. The layer files fetch materials, hand arrays over once as they
-come and take them back. Tests: `tools/test/landk.js` (against the JavaScript it was ported from, `tools/test/ref/land.js`).
+are in view). `kern/scene.h` sets them up: a *skin* says which rows
+of a bank of numbers and which pictures a kind of ground is drawn with; the page (`src/soilK.js`) tells it once a frame what is
+the World's (its photographs, its rock, where its maps lie, the tunnels near, the light), and hands the outer tiles over as they come. Tests: `tools/test/landk.js` (against the JavaScript it was ported from, `tools/test/ref/land.js`).
 
 Patterns that worked:
 

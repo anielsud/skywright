@@ -1,4 +1,4 @@
-// The ground's drawing (game/ARCHITECTURE.md "Draw layers"; src/landK.js is the page's side): the terrain, the outer tiles, the roads' ribbons and
+// The ground's drawing (game/ARCHITECTURE.md "Draw layers"; set up by scene.h): the terrain, the outer tiles, the roads' ribbons and
 // the baked streets, each layer a Land with its own skins and pieces.
 //   skins    what a kind of ground is made of: which numbers its parameters are, which textures. The numbers of a layer lie in one bank the page
 //            writes each frame from the uniforms they come from; a frame nothing in it changed costs one comparison, and sends nothing
@@ -30,7 +30,7 @@ static const Ladder LADDERS[] = {
 #undef HAS_M
 #undef HAS_S
 
-// ---- the parameters of a source, in the order the page gives a skin's (landK.js FAMILIES)
+// ---- the parameters of a source, in the order scene.h gives a skin's
 enum { TERRAIN, STREET, PATH, ROAD };
 struct Par { i16 pid, words; };
 struct Family { int n; Par p[24]; int pics; i16 pic[6], tables, bits; int fade; }; // (fade: which is uGF, how far a fading chunk is its own look)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The city lots' paving, baked (#642 ultra ground): tex/lots_d.webp, five square tiles one under the other (1024 px, 12 m
-of ground each, sRGB, seamless), read by src/gfx/layers/lotPaving.js into the array the terrain_low_rot_pave outputs read:
+of ground each, sRGB, seamless), read by kern/stage.h (stack) into the array the terrain_low_rot_pave outputs read:
 
   0 concrete slabs   1.5 m, as the pavement's (street_low.mat): a joint, a tone a slab, stains
   1 cast concrete    3 m panels, older: more stain, a few replaced panels

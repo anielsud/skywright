@@ -45,7 +45,7 @@ export function roadStyle(region, rd, city) {
 }
 
 const loader = new THREE.TextureLoader(), cache = new Map();
-function tex(name, srgb) {
+export function tex(name, srgb) {
   if (cache.has(name)) return cache.get(name);
   const t = loader.load(`tex/roads/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   cache.set(name, t); return t;

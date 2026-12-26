@@ -11,7 +11,7 @@
 // the roofs. Collisions: an oriented box per building.
 import * as THREE from 'three';
 import { STEP, slice } from '../../../src/stepClock.js';
-import { dmgAttr, buildingAtlas, packAtlas, wallPx } from '../../../src/buildings.js';
+import { dmgAttr, wallPx } from '../../../src/buildings.js';
 import { LAYOUT, CityK, posBox } from './cityDraw.js';
 import { C, NCELL, facadeSync, facadeTable } from '../../../src/facades.js';
 import { Lanes } from '../../../src/pool.js';
@@ -299,7 +299,6 @@ export class CityScenery extends CityBuilder {
     // cityDraw.js; the layer src/gfx/layers/buildings.js) and the facade atlas as data (its packed Low form, buildings.js packAtlas)
     this.core = new CityK({ levelD: this.levelD, furnD: this.furnD, groupR: H.tile * GROUP * 0.7, furnFar: FURN_FAR, lowR: this.lowR, tileR: H.tile * 0.7, relD: this.relD, casts: this.relSh, tier: W.qName, grid: [H.tile, H.x0, H.z0] });
     this.coreCut = !CityScenery.bake && FACADE_CUT.on; FACADE_CUT.lean = this.coreCut; /* (New mode's wall cut: cityBuild.js MeshW.cutWall, here and in the city worker, cwInit; lean: its far copies' writers, farRun) */
-    this.atlas = buildingAtlas(mo.cellPx); if (!this.atlas.packTex) packAtlas(this.atlas);
     // (lit windows: set in update, dimmer than a village's; thousands of them in view)
     const t0 = performance.now(), w0 = { ...WORK };
     this.stats = { tall: 0, low: 0, tris: 0 };

@@ -6,7 +6,6 @@
 // blinds; lit at night with varied colour temperatures), sky reflections on the glass, normal + roughness maps,
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
-import { packK } from './atlasK.js';
 import { cutCells } from './cityShared.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
 import { setLook } from './matLook.js';
@@ -74,31 +73,12 @@ export function buildingAtlas(cellPx = 256) {
   if (typeof createImageBitmap === 'undefined') return A; /* (Node) */
   const keys = ['map', 'data', 'nrm'].filter((k) => A[k]), avg = async () => { const r = await fetch('assets/walls/averages.bin'); if (!r.ok) throw new Error(`averages.bin: ${r.status}`); const n = NCELL * 4 * AVG_ROWS; return new Uint8Array(await r.arrayBuffer(), at * n, n); };
   A.ready = Promise.all([avg(), ...keys.map((k) => pixels(`assets/walls/${name}-${FILES[k]}.webp`, W))]).then(([a, ...P]) => {
-    A.avg.image.data.set(a); keys.forEach((k, i) => { A[k].image.data = P[i]; }); for (const t of [A.avg, ...keys.map((k) => A[k])]) t.needsUpdate = true; if (A.packTex) packAtlas(A); return true;
+    A.avg.image.data.set(a); keys.forEach((k, i) => { A[k].image.data = P[i]; }); for (const t of [A.avg, ...keys.map((k) => A[k])]) t.needsUpdate = true; return true;
   }).catch((e) => { console.warn('walls:', e.message); _atlases.delete(cellPx); return false; }); /* (plain walls; asked for again with the next place) */
   return A;
 }
 // the pictures of one size on their way, before a World wants them -> when they're in (never rejects)
 export const prewarmAtlas = (cellPx) => buildingAtlas(cellPx).ready;
-
-
-// Low (#480): the colour atlas with the window and tint masks (tData's r, g) in its alpha, for the lean walls that cut
-// nothing out (one texture read a pixel instead of two). a = 0.5 + 0.5 * tint - 0.5 * window: the two never overlap in
-// a cell (a window's glass is never tinted), and a filtered mix of a window and a tinted wall reads as a frame (neither)
-export function packAtlas(A) {
-  const { data: col, width: W, height: H } = A.map.image, d = A.data.image.data;
-  const out = A.packTex ? A.packTex.image.data : new Uint8Array(W * H * 4);
-  if (!packK(col, d, W, H, out)) for (let i = 0; i < out.length; i += 4) { out[i] = col[i]; out[i + 1] = col[i + 1]; out[i + 2] = col[i + 2]; out[i + 3] = Math.max(0, Math.min(255, Math.round(127.5 + 0.5 * d[i + 1] - 0.5 * d[i]))); } // (compiled: atlasK.js)
-  if (!A.packTex) {
-    const t = (A.packTex = new THREE.DataTexture(out, W, H, THREE.RGBAFormat, THREE.UnsignedByteType));
-    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-    t.wrapS = A.map.wrapS; t.wrapT = A.map.wrapT; t.anisotropy = LEAN_ANISO;
-  }
-  A.packTex.needsUpdate = true;
-  return A.packTex;
-}
-const LEAN_ANISO = 2; // (the full atlas: 8. Lean walls seen edge-on from the air blur sooner: each anisotropic tap is another read)
-
 
 
 // Shared uniforms (updateBuildingLights, every frame): uDay daylight 0..1 (the rooms behind the glass by day); uLit
@@ -185,13 +165,6 @@ export function codeTable() { const out = new Float32Array(NCELL * 2 * 4); [rect
 // Lean walls also come solid (mat.solidTwin, #480): no discard at all (no cut-outs, no damage holes), so a tiled GPU
 // can reject hidden walls before shading them (a discard anywhere in a program turns that off for its every draw: the
 // buildings behind buildings were all shaded). useSolid() gives it to the meshes with neither (nearly all of them).
-// Lean v2 (#480 round 5: towns were 56% of a tablet's pixel time at Resolution Full): the facade program's four reads
-// per pixel are made per vertex instead (flat varyings: a wall face is one program), and walls with nothing cut out
-// read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2.
-function leanV2(m) {
-  m.defines.BLD_FV = ''; if (m._pack) m.defines.BLD_PACK = '';
-  m.map = m._pack ? (m._A.packTex || packAtlas(m._A)) : m._A.map;
-}
 export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false, solid = false } = {}) {
   const A = buildingAtlas(cellPx);
   if (lean) interiors = false;
@@ -203,8 +176,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   const U = { tData: { value: A.data }, tAvg: { value: A.avg }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   setLook(mat, () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean ? '2' : ''), [U, BLD_U, DMG.U]);
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
-  if (lean) { mat._A = A; mat._pack = solid || ground; leanV2(mat); }
-  else mat._A = A; /* (#642 Medium: New mode's layers find a town building material and its atlas by _A at every tier and draw it lean; Classic reads _A on lean materials only, leanV2) */
+  mat._A = A; /* (#642 Medium: New mode's layers find a town building material and its atlas by _A at every tier and draw it lean; Classic reads _A on lean materials only, leanV2) */
   if (lean && !ground && !solid) twin(mat, buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }));
   return mat;
 }

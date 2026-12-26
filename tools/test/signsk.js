@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'src/solidsK.js', 'src/worldK.js', 'tools/test/ref/cityKern.js', 'src/realCity.js', 'tools/test/ref/signs.js', 'tools/test/signsk.js'] };
+export const nodeSuite = { files: ['kern/stood.h', 'kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'src/solidsK.js', 'src/worldK.js', 'tools/test/ref/cityKern.js', 'src/realCity.js', 'tools/test/ref/signs.js', 'tools/test/signsk.js'] };
 export const cases = () => ['medium', 'high', 'ultra'].map((q) => ({ id: 'nyc ' + q, world: 'nyc', q, cost: 2 }));
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });

@@ -15,17 +15,18 @@
 // Every output lights per vertex (light_vertex.glsl) and keeps Classic's layout cut (layout.clip: inside a baked chunk the
 // layout draws the road): one texel fetch where the layout window is, none outside it. The patterns (markings, slabs,
 // pavers, gravel) stay per pixel, as Classic's lean programs have them.
-// Drawn by C++ (kern/land.h, src/landK.js): what a ribbon wears (the lamps on or off), its parameters, what is shown, how far
+// Drawn by C++ (kern/land.h, kern/scene.h): what a ribbon wears (the lamps on or off), its parameters, what is shown, how far
 // off (from its own box: a tile's ribbons within D, its pavements within WALK_D, their kerbs within KERB_D). Here: a tile
 // built, or its ribbons meshed again (what the layout covered, once the camera has left), handed over as the
 // block the job gave, and the group hidden (high up).
 // The embankment skirts off a city (`skirt`: the terrain patch's material, where the baked grid is too coarse; 21k
 // triangles at Lauterbrunnen) -> terrain_low_layout's lean outputs, per mesh by its box as the patch's own.
 // Also here: airport.road (below), the airport's landside road. Not here: the rail line (no place has one today).
-import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor } from './groundKit.js';
-import { LandK, KIND, LADDER } from '../../landK.js';
+import { ORDER, BITS } from '../layers.js';
+import { drawn } from '../stageK.js';
+import { onSoil } from '../../soilK.js';
 import { RIBBONS } from '../../roadsK.js';
+import { putIn } from '../../kernMod.js';
 import { floatsOf } from '../../threeFast.js';
 import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
@@ -36,59 +37,19 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.roadGroup.ribbons';
-const LAY = BITS.world | BITS.ground;
-const OUT = { tarmac: ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'], deck: ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'], walk: ['street_low_walk_lean_cut', 'street_low_walk_lean_lamp_cut'], shoulder: ['street_low_shoulder_vl'], path: ['path_low_vl'] };
-const KINDS = Object.keys(OUT);
-const materials = async (ctx, names) => Object.fromEntries(await Promise.all([...new Set(names)].map(async (n) => [n, await ctx.material(n)])));
-
-// a kind's skin from its three material (roadSurface.js: userData.U). The shoulder's gravel is its surfTex, its tint its rTint. rough.x is the light's
-// roughness per vertex: the tarmac's per-pixel one is 0.96 off the wheel tracks, 0.84 on them
-function skinOf(K, kind, m, cut = true) {
-  const U = m.userData?.U || {}, o = { em: K.own(m, 'emissive', 3), cut, slope: m.polygonOffset ? m.polygonOffsetFactor : 0, step: m.polygonOffset ? m.polygonOffsetUnits : 0 };
-  if (kind === 'path') return K.path(KIND.path, U, o);
-  if (kind === 'shoulder') return K.street(KIND.shoulder, U, { ...o, tint: 'gTint', surf: 'gD', rough: [1, 0] });
-  if (kind === 'walk') return K.street(KIND.walkCut, U, { ...o, surf: 'sD', rough: [m.roughness ?? 0.85, 0] });
-  return K.street(KIND.tarmac, U, { ...o, surf: 'rD', rough: [0.93, 0] });
-}
-/* (the ribbons' vertex layout, street_low.mat / path_low.mat, in kern/land.h ribbon's order) */
-const SLOTS = ['position', 'normal', 'uv', 'rinfo', 'rjunc'];
-const idxOf = (g, n) => { const a = g.index?.array, T = n > 65535 || a instanceof Uint32Array ? Uint32Array : Uint16Array; return a ? (a instanceof T ? a : T.from(a)) : T.from({ length: n }, (_, i) => i); };
-const boxOf = (g) => { if (!g.boundingBox) g.computeBoundingBox(); const { min, max } = g.boundingBox; return Float32Array.of(min.x, min.y, min.z, max.x, max.y, max.z); };
-// a mesh handed over, at where it stands: its set's number
-function ribbon(K, skin, geo, at) {
-  const n = geo.attributes.position.count, A = SLOTS.map((k) => { const a = geo.attributes[k]; return a ? K.tmp(floatsOf(a)) : 0; }), ix = idxOf(geo, n);
-  return K.E.laRibbon(K.p, skin, n, K.tmp(Uint32Array.from(A)), K.tmp(ix), ix.length, ix instanceof Uint32Array ? 1 : 0, K.tmp(boxOf(geo)), 0, 0, K.tmp(Float32Array.from(at)));
-}
-
-registerLayer({
-  id: ID, views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
-  async create(ctx) {
-    const W = ctx.flight?.world, G = W?.roadGroup, S = G?.userData.structs, RB = G?.userData.ribbonMats; if (!S || !RB) throw new Error('no road group ribbon materials');
-    ctx.kit = kitFor(ctx).acquire(); const kinds = KINDS.filter((k) => RB[k]), skirt = RB.skirt && !W.loc.city ? RB.skirt : null, M = await materials(ctx, [...kinds.flatMap((k) => OUT[k]), ...(skirt ? LADDER.core : [])]);
-    const K = (ctx.K = new LandK(ctx.kit, W.layout?.mats ? W.layout.sk : null)), skins = {}; for (const k of kinds) skins[k] = skinOf(K, k, RB[k]); /* (the streets' chunks: a ribbon wholly under drawn ones isn't, kern/land.h frame) */
-    if (skirt) skins.skirt = K.terrain(KIND.core, skirt.userData.U, skirt, { slope: skirt.polygonOffsetFactor ?? -1, step: skirt.polygonOffsetUnits ?? -1 });
-    K.open(ctx, M); K.E.laReach(K.p, S.D, RB.WALK_D, RB.KERB_D, 0.21 * S.TILE); /* (from the tile's circle to its box's nearest point) */
-    ctx.R = { G, skins: ['tarmac', 'shoulder', 'walk', '', 'deck', 'path', 'skirt'].map((k) => skins[k] ?? -1), tiles: new Set() };
-  },
-  update(ctx) {
-    const { R, K } = ctx, U = R.G.userData, L = U.fresh(RIBBONS); if (L.length) { K.feed(); K.begin(); for (const q of L) { K.roadTile(U.E, q, R.skins); R.tiles.add(q.tile); } K.send(); U.took(RIBBONS); }
-    K.frame(ctx.on && R.G.visible !== false);
-  },
-  dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
-});
+const LAY = { order: ORDER.ground, bits: BITS.world | BITS.ground };
+drawn(ID, { ...LAY, ...onSoil({
+  there(ctx, W) { if (!W.roadGroup?.userData.structs) throw new Error('no road group'); return true; }, a: (ctx, W) => [W.loc.roads?.chunk || 2000],
+  made(ctx, C, W) { const U = (ctx.R = W.roadGroup.userData); ctx.tiles = new Set(); C.line.done = (out) => { if (!out[0]) return; for (const q of U.fresh(RIBBONS)) ctx.tiles.add(q.tile); U.took(RIBBONS); }; },
+  feed(ctx, v) { v[0] = ctx.R.p; }, on: (ctx) => ctx.on && ctx.world.roadGroup.visible !== false }) });
 
 // what's drawn, for tools
-export function ribbonStats(layers) { const c = layers?.live?.get(ID)?.ctx; return c?.R && c.pen ? { tiles: c.R.tiles.size, meshes: c.pen.meshes, draws: c.pen.drawables } : null; }
+export function ribbonStats(layers) { const c = layers?.live?.get(ID)?.ctx; return c?.tiles && c.pen ? { tiles: c.tiles.size, meshes: c.pen.meshes, draws: c.pen.drawables } : null; }
 
-// airport.road: the airport's landside road (airportGround.js 'landside road': the network's tarmac, tarmacMaterial
-// without lean: its noise is the lean program's constant here), one ribbon with the same outputs, not clipped by the layout
-registerLayer({
-  id: 'airport.road', views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
-  async create(ctx) {
-    const o = ctx.flight?.world?.airportGround?.meshes.find((m) => m.name === 'landside road'); if (!o?.geometry) return;
-    ctx.kit = kitFor(ctx).acquire(); const M = await materials(ctx, OUT.tarmac), K = (ctx.K = new LandK(ctx.kit)), skin = skinOf(K, 'tarmac', o.material, false); K.open(ctx, M);
-    o.updateMatrixWorld(); K.begin(); ribbon(K, skin, o.geometry, o.matrixWorld.elements); K.send(); ctx.o = o;
-  },
-  update(ctx) { if (ctx.o) ctx.K.frame(ctx.on && shown(ctx.o)); },
-  dispose(ctx) { ctx.K?.free(); ctx.kit?.release(); },
-});
+// airport.road: the airport's landside road (kern/airport.h, airportGround.js 'landside road'), one ribbon of the same tarmac, not clipped by the layout
+const SLOTS = ['position', 'normal', 'uv', 'rinfo', 'rjunc'], road = (W) => W.airportGround?.meshes.find((m) => m.name === 'landside road'); // (kern/land.h ribbon)
+drawn('airport.road', { ...LAY, ...onSoil({ there: (ctx, W) => !!road(W)?.geometry, on: (ctx) => ctx.on && shown(road(ctx.world)),
+  a(ctx, W, E) {
+    const o = road(W), g = o.geometry, n = g.attributes.position.count, ix = g.index?.array || Uint32Array.from({ length: n }, (_, i) => i), wide = n > 65535, put = (A) => putIn(E, A, E.aalloc); if (!g.boundingBox) g.computeBoundingBox(); const { min, max } = g.boundingBox; o.updateMatrixWorld();
+    return [n, ...SLOTS.map((k) => { const a = g.attributes[k]; return a ? put(floatsOf(a)) : 0; }), put((wide ? Uint32Array : Uint16Array).from(ix)), ix.length, +wide, put(Float32Array.of(min.x, min.y, min.z, max.x, max.y, max.z)), put(Float32Array.from(o.matrixWorld.elements))];
+  } }) });

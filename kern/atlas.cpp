@@ -1,10 +1,20 @@
-// The lean facade atlas baked from the packed one (src/gfx/layers/leanAtlas.js says what and why): a layer in
-// three passes, `base` (its texels at level 0), `rooms` (behind its windows, where a tier has them) and `rest` (the dark edges and
-// the mips). The same bytes as the JavaScript it was (tools/test/atlask.js).
+// The building walls' pictures as the renderer has them, baked from the stored ones (assets/walls: colour, masks, relief; 8 x 8 cells, cells.h) while a place loads. The game's page has an
+// instance of this for a bake and lets it go, memory and all (src/gfx/walls.js); the app calls the same.
+//   packed   the colour, a cell's window and tint masks in its alpha: 0.5 + tint / 2 - window / 2 (the two never overlap; a filtered mix of a window and a tinted wall reads as a frame, neither)
+//   lean     what the lean walls read (gfx/materials/facade_lean.mat): a layer a cell, its content without the gutter, as the full program would shade it: the wall darkened by its metal, a window's
+//            dark room, or the glass with a hard edge (alpha 0 inside, 128 on the pane's rim); the cells with holes keep those in alpha (0 cut away, at least 128 kept). Then the layers with a
+//            moulding or an awning on them. Low: 112 texels, read one for one; above it every texel of the cell's content, up to 224, with the relief lit by a fixed light from above and a little
+//            left (a flat texel as it is), and a room seen straight on painted behind each window (its panes joined across their mullions)
+//   mips     made here, not by the GPU: a plain average turns a window's dark room into the wall's colour and its mask into the wall's tint, and a tower goes pale a few hundred metres off. Each
+//            texel is decided from the texels of level 0 under it: a window from winT of them on, with a dark edge a texel wide, else wall; never on a bar between panes. The last level is the
+//            plain average, where the program's far blend is complete. The rooms fade level by level (FAR) to the facade's average
+//   codes    a cell's kind and metal, its tint's and window's shares; its mean colour, and which layer has its awning
+// A layer in three passes: `base` (its texels at level 0), `rooms`, `rest` (the dark edges and the mips). The same bytes as the JavaScript it was (tools/test/atlask.js).
 #include "mem.h"
 #include "fmath.h"
+#include "cells.h"
 
-struct Atlas { // (doubles first; fieldwise from atlasK.js)
+struct Atlas { 
   double rs, bandV, reliefK, reliefUp, reliefLeft, winT; const double* s2l; const u8 *l2s, *src, *cutA, *nrm; const float* codes; u8* arr; float* lc; u8** mip; const i32* size; const double* far; const i32* f0;
   float *bl, *wl, *M, *T, *A; u8 *win, *cls, *cur, *nx; i32* out; struct Cell* cell; i32 *cellAt, *edge; i32 w, n, cp, pd, nmip, ncell, cells, rim0, rim0g, rimMin, edgeA, awn;
 };
@@ -13,20 +23,18 @@ struct Alpha { double m, t, k; }; // (what a texel's alpha says, with its code: 
 // a level's texel's sums over the level-0 texels under it: its walls' (mask 0.01 at most) and its windows' apart
 struct Cell { double sm, st, sa, wall[3], b[3], win[3]; i32 cn, sw; inline void add(const Cell& c) { sm += c.sm; st += c.st; sa += c.sa; for (int j = 0; j < 3; j++) { wall[j] += c.wall[j]; b[j] += c.b[j]; win[j] += c.win[j]; } cn += c.cn; sw += c.sw; } };
 static inline double sqw(double x, double d) { return x - fl(x) >= d ? 1 : 0; }
-static double detail(int kind, double u, double v) { // (leanAtlas.js DETAIL: 1 band, 2 corn)
+static double detail(int kind, double u, double v) { // (as factors on a texel's colour)
   if (kind == 1) return v < 0.22 ? 0.62 : v > 0.78 ? 1.18 : 1;
   return v < 0.06 ? (0.72 + 0.28 * sqw(u * 12, 0.5)) * 0.85 : v < 0.2 ? 1 - 0.35 * (1 - sqw(u * 4, 0.14)) : v < 0.23 ? 0.55 : 1.08;
 }
 static inline double shade(const Atlas& S, int i) { const u8* a = S.nrm + i; double nx = (a[0] - 128) / 127.0, ny = (a[1] - 128) / 127.0, nz = hi(0.3, (a[2] - 128) / 127.0); return hi(0.35, 1 + S.reliefK * (S.reliefUp * ny - S.reliefLeft * nx) / nz); }
 
-EX(atlas) Atlas* atlas(int bytes) { areset(); (void)bytes; return azero<Atlas>(1); }
-EX(sizes) int sizes() { return sizeof(Atlas); }
-EX(begin) void begin(Atlas* S) { int n = S->n * S->n; S->bl = anew<float>(n * 3); S->wl = anew<float>(n * 3); S->M = anew<float>(n); S->T = anew<float>(n); S->A = anew<float>(n); S->win = anew<u8>(n); S->cls = anew<u8>(n); S->cur = anew<u8>(n); S->nx = anew<u8>(n); S->out = anew<i32>(n * 2);
+static void begin(Atlas* S) { int n = S->n * S->n; S->bl = anew<float>(n * 3); S->wl = anew<float>(n * 3); S->M = anew<float>(n); S->T = anew<float>(n); S->A = anew<float>(n); S->win = anew<u8>(n); S->cls = anew<u8>(n); S->cur = anew<u8>(n); S->nx = anew<u8>(n); S->out = anew<i32>(n * 2);
   i32* f = anew<i32>(S->n + 1); for (int x = 0; x <= S->n; x++) f[x] = (int)fl(x * S->rs + 1e-6); S->f0 = f;
   S->cellAt = anew<i32>(S->nmip); S->edge = anew<i32>(S->nmip * (S->n + 1)); int k = 0; for (int i = 0; i < S->nmip; i++) { S->cellAt[i] = k; k += S->size[i] * S->size[i]; } S->cell = anew<Cell>(k); }
 
 // layer L (kind: 0 a code's own, 1 band, 2 corn, 3 awn; c its code; cut: a cut-out cell). Returns 1 when it has window texels
-EX(base) int base(Atlas* Sp, int L, int kind, int c, int cut) {
+static int base(Atlas* Sp, int L, int kind, int c, int cut) {
   const Atlas& S = *Sp; const int N = S.n, NN = N * N, w = S.w, x0 = (c % 8) * S.cp + S.pd, y0 = (7 - (c >> 3)) * S.cp + S.pd, *F0 = S.f0; const float* q = S.codes + (S.ncell + c) * 4; const double cz = q[2], cw = q[3];
   const bool selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, RK = S.nrm != 0; double tw = 0, wm = 0, mean[3] = { 0, 0, 0 }; int any = 0;
   Alpha AT[256]; for (int i = 0; i < 256; i++) { const double a = i / 255.0, m = lo(1, hi(0, 1 - 2 * a)); AT[i] = { m, lo(1, hi(0, 2 * a - 1)), (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)) }; }
@@ -72,7 +80,7 @@ static void room(double u, double v, double h, bool shop, double* out) {
   else if (sel < 0.65 && v > 1 - (0.2 + 0.7 * hsh(H, 12))) { static const double B[3] = {0.86, 0.84, 0.8}; const double g = 0.85 + 0.15 * ((int)(v * 18) % 2); for (int j = 0; j < 3; j++) out[j] = B[j] * DAY * CURTAIN * g; }
 }
 // into layer L of code c: its window texels in patches (4-neighbours), those within b texels of each other one window (its panes, across their mullions)
-EX(rooms) void rooms(Atlas* Sp, int L, int c, int shop) {
+static void rooms(Atlas* Sp, int L, int c, int shop) {
   const Atlas& S = *Sp; const int N = S.n, NN = N * N, b = (int)__builtin_ceil(4.0 * N / 112); struct Patch { i32 x0, y0, x1, y1, in; }; i32 *lab = anew<i32>(NN), *st = anew<i32>(NN); Vec<Patch> P; for (int p = 0; p < NN; p++) lab[p] = -1;
   for (int p0 = 0; p0 < NN; p0++) {
     if (!(S.M[p0] > 0.01f) || lab[p0] >= 0) continue; const int l = P.n; Patch B = {N, N, -1, -1, l}; int n = 0; st[n++] = p0; lab[p0] = l;
@@ -93,7 +101,7 @@ static int rim(const Atlas& S, const u8* cls, int s, int r) {
   return n;
 }
 static bool bar(const u8* w, int s, int p, int b) { int X = p % s, Y = p / s; auto hit = [&](int dx, int dy) { for (int k = 1; k <= b; k++) if (w[((Y + dy * k + s) % s) * s + (X + dx * k + s) % s]) return true; return false; }; return (hit(1, 0) && hit(-1, 0)) || (hit(0, 1) && hit(0, -1)); }
-EX(rest) void rest(Atlas* Sp, int L, int c, int cut) {
+static void rest(Atlas* Sp, int L, int c, int cut) {
   const Atlas& S = *Sp; const int N = S.n, NN = N * N; const double cz = S.codes[(S.ncell + c) * 4 + 2]; const bool selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, RK = S.nrm != 0; const u8 dark = enc(S, 0.015);
   if (!selfLit && !cut) {
     for (int p = 0; p < NN; p++) { S.win[p] = S.M[p] > 0.01; S.cls[p] = glass ? S.M[p] > 0.5 : !S.win[p]; }
@@ -124,6 +132,20 @@ EX(rest) void rest(Atlas* Sp, int L, int c, int cut) {
   }
 }
 // ---- the packed atlas (src/buildings.js packAtlas): the colour with the window and tint masks in its alpha
-EX(pack) void pack(const u8* col, const u8* d, int W, int H, u8* out) {
+static void pack(const u8* col, const u8* d, int W, int H, u8* out) {
   for (int y = 0; y < H; y++) { const u8 *c = col + y * W * 4, *e = d + y * W * 4; u8* o = out + y * W * 4; for (int x = 0; x < W * 4; x += 4) { o[x] = c[x]; o[x + 1] = c[x + 1]; o[x + 2] = c[x + 2]; o[x + 3] = (u8)hi(0, lo(255, jround(127.5 + 0.5 * e[x + 1] - 0.5 * e[x]))); } }
+}
+
+// ---- all of it, from the stored pictures px texels a cell (nrm: the relief; 0: Low's have none), bottom row first. -> where each lies, in the arena: the packed atlas, the layers, the codes, the
+// cells' table (as the full program reads it: a row of windows, a row of the rest), how wide a layer is, how many levels with the first, then the smaller levels
+struct Baked { double packed, lean, codes, table, n, levels, mip[12]; };
+EX(walls) Baked* walls(const u8* col, const u8* masks, const u8* nrm, int px) {
+  static const double FAR[5] = {1, 0.55, 0.25, 0.1, 0.05}; Baked* B = azero<Baked>(1); const int w = px * 8, pad = (int)jround(px / 16.0), n = px == 128 ? 112 : px - 2 * pad > 224 ? 224 : px - 2 * pad; int levels = 1; while (n >> levels) levels++;
+  u8* packed = anew<u8>(w * w * 4); pack(col, masks, w, w, packed); float* table = anew<float>(cells::CELLS * 8); for (int c = 0; c < cells::CELLS; c++) for (int k = 0; k < 8; k++) table[((k >> 2) * cells::CELLS + c) * 4 + (k & 3)] = cells::CELL[c][k];
+  double* s2l = anew<double>(256); for (int i = 0; i < 256; i++) { const double x = i / 255.0; s2l[i] = x <= 0.04045 ? x / 12.92 : fpow((x + 0.055) / 1.055, 2.4); } u8* l2s = anew<u8>(4096); for (int i = 0; i < 4096; i++) { const double x = i / 4095.0; l2s[i] = (u8)jround(255 * (x <= 0.0031308 ? x * 12.92 : 1.055 * fpow(x, 1 / 2.4) - 0.055)); }
+  const int NL = cells::LAYERS, m = levels - 1; i32* size = anew<i32>(m); double* far = anew<double>(m); u8** mip = anew<u8*>(m); for (int k = 0; k < m; k++) { size[k] = n >> (k + 1); far[k] = FAR[k < 5 ? k : 4]; mip[k] = anew<u8>(size[k] * size[k] * NL * 4); B->mip[k] = (double)(uptr)mip[k]; }
+  Atlas S = {}; S.rs = (double)(px - 2 * pad) / n; S.bandV = 0.15; S.reliefK = 0.7; S.reliefUp = 0.85; S.reliefLeft = 0.4; S.winT = 0.4; S.s2l = s2l; S.l2s = l2s; S.src = packed; S.cutA = col; S.nrm = px == 128 ? 0 : nrm; S.codes = table; S.arr = anew<u8>(n * n * NL * 4); S.lc = azero<float>(cells::CELLS * 8); S.mip = mip; S.size = size; S.far = far; /* (bandV: a band's piece reads this share of a floor, about its height) */
+  S.w = w; S.n = n; S.cp = px; S.pd = pad; S.nmip = m; S.ncell = S.cells = cells::CELLS; S.rim0 = 1; S.rim0g = 2; S.rimMin = 7; S.edgeA = 96; S.awn = 0; begin(&S); /* (rims: a texel wide, a pane's two; none on levels under 7 texels; 96: a quarter of a window's light) */
+  for (int l = 0; l < NL; l++) { const bool own = l < cells::CELLS; const int c = own ? l : cells::EXTRAS[l - cells::CELLS].cell; const float kind = table[(cells::CELLS + c) * 4 + 2]; const bool cut = own && (c == cells::FRAME || c == cells::RAIL_WOOD || c == cells::RAIL_IRON); const int any = base(&S, l, own ? 0 : cells::EXTRAS[l - cells::CELLS].kind, c, cut); if (any && S.nrm && !cut && kind <= 1.5) rooms(&S, l, c, kind > 0.5); rest(&S, l, c, cut); }
+  B->packed = (double)(uptr)packed; B->lean = (double)(uptr)S.arr; B->codes = (double)(uptr)S.lc; B->table = (double)(uptr)table; B->n = n; B->levels = levels; return B;
 }

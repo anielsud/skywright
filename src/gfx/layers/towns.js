@@ -1,23 +1,13 @@
-// The towns outside a city in New mode (#642 towns): the draw side of src/realBuildings.js RealScenery's buildings
-// (buildBuildings: every building of a place with no city, its piers, porches, balconies, steeples, written by
-// kern/village.h (src/villageK.js) a 1 km chunk at a time) and its railways (buildRails: ballast and steel per
-// 2 km square), the parts of Classic's world.towns.group the city, landmark, bridge and site layers leave.
-// Notes: src/gfx/layers/notes/towns.md.
-//
-//   world.towns.chunks  the houses, drawn by C++ (kern/homes.h; src/homesK.js), one call a frame; here the materials, the pictures (wallPics.js)
-//                       and the frame's numbers
-//   world.towns.rails   the railway squares, world.towns.river the canyon's river: drawn by C++ (kern/tracks.h; src/tracksK.js)
-// The houses are on BITS.world | BITS.city (the buildings' stats class).
-import { registerLayer, ORDER, BITS } from '../layers.js';
-import { Pen } from '../pen.js';
-import { buildingAtlas, packAtlas, wallPx, TOWN_FAR } from '../../buildings.js';
-import { LOW_ANISO } from '../../aniso.js';
-import { SAMPLER } from '../gfx.js';
-import { RiverK } from '../../tracksK.js';
-import { matsOf } from '../../thingsK.js';
-import { castersOf, shadowCfg } from '../quality.js';
+// The towns outside a city, their railways and the canyon's river, set up and drawn by C++ (kern/townFrames.h). Notes: src/gfx/layers/notes/towns.md.
+//   world.towns.chunks  the houses of a place with no city, their piers, porches, balconies, steeples (kern/homes.h, written by kern/village.h a 1 km chunk at a time)
+//   world.towns.rails   the railways, ballast and steel per 2 km square (kern/tracks.h)
+//   world.towns.river   the river above the World's water, a ribbon, its ripples painted there
+// Here: whose they are (realBuildings.js), and whether they show.
+import { ORDER, BITS } from '../layers.js';
+import { drawn } from '../stageK.js';
+import { onSoil, kept, lists } from '../../soilK.js';
+import { floatsOf } from '../../threeFast.js';
 import { NEAR_FIRST } from './buildings.js';
-import { WallPics, wallTier, hourOf } from './wallPics.js';
 
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data */
@@ -26,42 +16,8 @@ export const OUTPUTS = {
   'world.towns.rails': ['struct_low'],
   'world.towns.river': [{ output: 'river_low', maps: ['canyon'] }],
 };
-const UPLOAD = 6 << 20; /* (bytes of houses a frame) */
-registerLayer({
-  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.city,
-  async create(ctx) {
-    const W = ctx.flight?.world, T = W?.towns, K = T?.grid?.homes; if (!K?.live || T.city) return; /* (a city's place: no towns of their own, the city layer's) */
-    const A = buildingAtlas(wallPx(W.qName)), q = wallTier(W.qName), names = ['facade_lean' + q, 'facade_lean_cut' + q, 'building_low_dd'], ids = await Promise.all(names.map((n) => ctx.material(n))); if (!A.packTex) packAtlas(A); if (!K.live) return;
-    const pen = new Pen(ctx, K.E, K.p); K.hold(pen); K.casts(castersOf(W.qName).has(ID) && !!shadowCfg(W.qName)); pen.mats(Object.fromEntries(names.map((n, i) => [n, ids[i]]))); ctx.S = { W, T, K, A, pics: new WallPics(ctx, A, false, (k, id) => K.pic(k, id)), ms: 0 };
-  },
-  /* (every page frame, drawn or not: what's sent keeps its pace while the GPU is behind; a drawn one's call is update's) */
-  stream(ctx, { camera, draw }) { if (!draw) homes(ctx, camera, false); },
-  update(ctx, { camera }) { homes(ctx, camera, true); },
-  dispose(ctx) { ctx.S?.K.leave(!!ctx.flight?.world?.disposed); }, /* (its meshes stay in the core as long as the World: a layer made again on it draws them) */
-});
-function homes(ctx, camera, drawn) {
-  const S = ctx.S; if (!S?.K.live || !camera) return; const t0 = performance.now(), { W, T, K } = S, e = camera.matrixWorld.elements; S.pics.sync();
-  const on = ctx.on && T.group.visible !== false && W.group?.visible !== false && !W.high; /* (World.highHide: not drawn from high up) */
-  K.frame([e[12], e[14], on ? 1 : 0, NEAR_FIRST.on ? 1 : 0, T.view, TOWN_FAR.d, UPLOAD, ...hourOf(T.mat?.emissiveIntensity ?? 0)], drawn); S.ms += performance.now() - t0;
-}
-// ---------------- the railways and the river ----------------
-const on_ = (ctx, W) => ctx.on && W.towns.group.visible !== false && W.group?.visible !== false && !W.high;
-registerLayer({
-  id: RAILS, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
-  async create(ctx) {
-    const W = ctx.flight?.world, T = W?.towns; if (!T?.rails) return; const M = await matsOf(ctx, OUTPUTS[RAILS]), K = T.rails; if (!K.live) return; const pen = new Pen(ctx, K.E, K.p); pen.mats(M); K.hold(pen); ctx.K = K;
-  },
-  stream(ctx, { camera, draw }) { if (!draw) rails(ctx, camera, false); },
-  update(ctx, { camera }) { rails(ctx, camera, true); },
-  dispose(ctx) { ctx.K?.leave(!!ctx.flight?.world?.disposed); },
-});
-function rails(ctx, camera, drawn) { const K = ctx.K; if (!K?.live || !camera) return; const W = ctx.flight.world, e = camera.matrixWorld.elements; K.frame(e[12], e[14], on_(ctx, W), W.layout, drawn); }
-registerLayer({
-  id: RIVER, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
-  async create(ctx) {
-    const o = ctx.flight?.world?.towns?.river; if (!o?.geometry) return; const M = await matsOf(ctx, ['river_low']), g = ctx.gfx, nm = o.material.normalMap, c = nm.image, tex = ctx.texture({ width: c.width, height: c.height, format: 'rgba8', levels: Math.floor(Math.log2(c.width)) + 1, webUpload: true });
-    g.uploadImage(tex, c); g.generateMipmaps(tex); ctx.K = new RiverK(ctx, M, o, tex, SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: LOW_ANISO }));
-  },
-  update(ctx) { if (ctx.K) ctx.K.frame(on_(ctx, ctx.flight.world)); },
-  dispose(ctx) { ctx.K?.end(); },
-});
+const on = (ctx) => { const W = ctx.world; return ctx.on && W.towns.group.visible !== false && W.group?.visible !== false && !W.high; }; /* (World.highHide: not drawn from high up) */
+drawn(ID, { order: ORDER.world, bits: BITS.world | BITS.city, streams: true, ...onSoil({ ...kept((W) => (W.towns?.city ? null : W.towns?.grid?.homes)), feed(ctx, v, W) { v[0] = on(ctx) ? 1 : 0; v[1] = NEAR_FIRST.on ? 0 : 2; v[2] = W.towns.view; }, on: () => true }) });
+drawn(RAILS, { order: ORDER.world, bits: BITS.world, streams: true, ...onSoil({ ...kept((W) => W.towns?.rails), feed(ctx, v) { v[0] = on(ctx) ? 1 : 0; }, on: () => true }) });
+drawn(RIVER, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx, W) => !!W.towns?.river?.geometry, on: (ctx) => on(ctx) && ctx.world.towns.river.visible !== false,
+  a(ctx, W, E) { const g = W.towns.river.geometry, A = g.attributes; g.boundingBox || g.computeBoundingBox(); const { min, max } = g.boundingBox, n = A.position.count; return [lists(E, [{ n, pos: floatsOf(A.position, 3), nor: floatsOf(A.normal, 3), uv: floatsOf(A.uv, 2), ix: n > 65535 ? Uint32Array.from(g.index.array) : Uint16Array.from(g.index.array), box: Float32Array.of(...min, ...max) }])[1], W.loc.river?.color ?? 0x3a5a50]; } }) });
