@@ -47,7 +47,8 @@ struct Pen {
     u32* p = t.rec(op, words + n); if (n) p[words + n - 1] = 0; memcpy(p + words, d, bytes); return p;
   }
 };
-static Pen PEN;
+OF_PLACE(Pen, thePen)
+#define PEN ::game::thePen()
 
 struct Kit {
   Row<u32> has[KINDS]; u32 mat[mat::COUNT]; i32 order, bits, casts, parked, age; Row<u32> vis; double n[9]; // (casts: the flight has shadows; n: for the page's count of what a layer sends: Count)

@@ -106,10 +106,10 @@ struct Heard {
   static double cityR(double agl) { return 120 + agl * 0.6; }
   static constexpr double CITY_TOP = 1500;
   void locate(V3 e, double agl, int built) { // (built: how many of the nine squares round here have buildings)
-    located = 1; const double ax = hi(hi(-120 - e.x, 0), e.x - 430), az = hi(0, ab(e.z) - (mapped::M.rwyLen > 0 ? mapped::M.rwyLen : 1800) / 2 - 60); // (the airfield: from the runway to past the terminal, only on or near the ground)
+    located = 1; const double ax = hi(hi(-120 - e.x, 0), e.x - 430), az = hi(0, ab(e.z) - (MAPD.rwyLen > 0 ? MAPD.rwyLen : 1800) / 2 - 60); // (the airfield: from the runway to past the terminal, only on or near the ground)
     airport = (1 - up(60, 650, hyp2(ax, az))) * (1 - up(15, 140, agl));
     townly = 0; for (int k = 0; k < nTown; k++) { const double d = hi(0, hyp2(e.x - town[k].x, e.z - town[k].z) - 260 * town[k].size); townly = hi(townly, (1 - up(0, 650, d)) * sq(town[k].size)); } townly *= 1 - up(50, 380, agl);
-    double peak = 0; for (int k = 0; k < 6; k++) { const double a = k / 6.0 * TURN, h = gridAt(e.x + fcos(a) * 250, e.z + fsin(a) * 250); peak = hi(peak, up(-300, -40, h - e.y) * up(500, 1100, h - W.water)); } // (skimming close past a mountain)
+    double peak = 0; for (int k = 0; k < 6; k++) { const double a = k / 6.0 * TURN, h = gridAt(e.x + fcos(a) * 250, e.z + fsin(a) * 250); peak = hi(peak, up(-300, -40, h - e.y) * up(500, 1100, h - WLD.water)); } // (skimming close past a mountain)
     high = hi(up(600, 2000, agl), peak);
     cows = 0; if ((place == VALLEY || place == ALPS) && agl < 300) { // (open grass round you, no wood, no village, low enough to hear the herd)
       double open = 0; for (int k = 0; k < 5; k++) { const double a = k / 4.0 * TURN, r = k ? 120 : 0, x = e.x + fcos(a) * r, z = e.z + fsin(a) * r; if (groundAt(x, z, INF).type != T_GRASS) continue; const int c = coverAt(x, z); open += 1 - lo(1, (c > 1 ? (c - 1) / 254.0 : 0) * 1.5); }
@@ -134,7 +134,7 @@ struct Heard {
     int b = -1; double bd = FALL_R; V3 at = {0, 0, 0}; for (int k = 0; k < nFall; k++) { const Fall& q = fall[k]; const V3 p = {q.x, lo(q.foot + q.h, hi(q.foot, ear.y)), q.z}; const double d = len(p - ear); if (d < bd) { bd = d; b = k; at = p; } } // (a line from its foot to its lip, heard from the point of it nearest you)
     Voice& o = v[FALL]; if (b >= 0) { if (o.on == 0 && has(FALLING)) start(o, FALLING, -1); put(o, at, ear); o.level = L_FALL * (1 - up(FALL_R * 0.6, FALL_R, bd)); o.ease = 0.4; } else o.on = 0;
     if (located && city > 0.3) { if (sirenT != sirenT) sirenT = 10 + dice.roll() * 15; sirenT -= dt; if (sirenT < 0) {
-      sirenT = 30 + dice.roll() * 45; const double a = dice.roll() * TURN, d = 400 + dice.roll() * 700, x = ear.x + fcos(a) * d, z = ear.z + fsin(a) * d; const int which = dice.roll() < 0.5 ? SIREN2 : SIREN; once(which, {x, hi(gridAt(x, z), W.water) + 3, z}, ear, L_SIREN, 120, 0, 0.95 + dice.roll() * 0.1); } }
+      sirenT = 30 + dice.roll() * 45; const double a = dice.roll() * TURN, d = 400 + dice.roll() * 700, x = ear.x + fcos(a) * d, z = ear.z + fsin(a) * d; const int which = dice.roll() < 0.5 ? SIREN2 : SIREN; once(which, {x, hi(gridAt(x, z), WLD.water) + 3, z}, ear, L_SIREN, 120, 0, 0.95 + dice.roll() * 0.1); } }
     if (!nRail) return; hornT -= dt; if (hornT > 0) return; hornT = 40 + dice.roll() * 50; if (agl > 900) return;
     int r = -1; double d2 = RAIL_R * RAIL_R; for (int k = 0; k < nRail; k++) { const double x = rail[k * 2] - ear.x, z = rail[k * 2 + 1] - ear.z, d = x * x + z * z; if (d < d2 && d > 250 * 250) { d2 = d; r = k; } } if (r < 0) return;
     const double x = rail[r * 2], z = rail[r * 2 + 1]; const V3 p = {x, gridAt(x, z) + 4, z}; const double d = len(p - ear); const int n = dice.roll() < 0.5 ? 1 : 2; const double echo = 1.6 + dice.roll() * 1.6, rate = 1.02 + dice.roll() * 0.08;
@@ -151,7 +151,7 @@ struct Heard {
   }
 
   void frame(double dt, V3 ear, int f, double wind, double rain, int clips, int built, Street* S, Movers* M) {
-    have = clips; nShot = 0; t += dt; const bool rank = t - rankT > 0.25; if (rank) rankT = t; const double agl = ear.y - hi(gridAt(ear.x, ear.z), W.water);
+    have = clips; nShot = 0; t += dt; const bool rank = t - rankT > 0.25; if (rank) rankT = t; const double agl = ear.y - hi(gridAt(ear.x, ear.z), WLD.water);
     cars(S, ear, rank, agl); planes(M, ear, rank); if (rank) birds(S, ear); ambience(ear, dt, agl, f, wind, rain, built); spots(ear, dt, agl); river(ear, dt, agl);
   }
   void begin(int where, u32 seed, const u8* big, int nBig) {
@@ -171,7 +171,7 @@ EX(hsAbout) void hsAbout(Heard* H, int real, const double* towns, int nt, const 
 EX(hsEnd) void hsEnd(Heard* H) { hfree((void*)H->town); hfree(H->rail); }
 EX(hsOther) void hsOther(Heard* H, double key, int seen, double* d, const i32* n, const i8* kinds) { H->other(key, seen, vehicleAt(d, n), kinds); }
 // how far out the city is looked for in this frame, 0: it isn't
-EX(hsLooks) double hsLooks(Heard* H, double dt, double x, double y, double z) { if (!H->looks(dt)) return 0; const double agl = y - hi(gridAt(x, z), W.water); return agl < Heard::CITY_TOP ? Heard::cityR(agl) : 0; }
+EX(hsLooks) double hsLooks(Heard* H, double dt, double x, double y, double z) { if (!H->looks(dt)) return 0; const double agl = y - hi(gridAt(x, z), WLD.water); return agl < Heard::CITY_TOP ? Heard::cityR(agl) : 0; }
 EX(hsFrame) void hsFrame(Heard* H, double dt, double x, double y, double z, int flags, double wind, double rain, int clips, int built, Street* S, Movers* M) { H->frame(dt, {x, y, z}, flags, wind, rain, clips, built, S, M); }
 // how many of the nine 50 m squares round a point, r apart, have something solid in them (kern/solids.h)
 EX(soAround) int soAround(Solids* S, double x, double z, double r) { int n = 0; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { const auto* c = S->square((int)fl((x + a * r) / 50), (int)fl((z + b * r) / 50), false); n += c && c->k.n; } return n; }
@@ -252,7 +252,7 @@ struct Caller {
   }
   void landing(double vs) { if (vs < 2) say(SMOOTH); else if (vs < 3.2) say(FIRM); }
   void frame(const Head& h, double dt) {
-    t += dt; if (h.dead != 0 || h.wrecked != 0 || !allow) return; const double agl = h.xy + low - hi(gridAt(h.xx, h.xz), W.water), vy = h.vy, V = h.airspeed; const bool ground = h.onGround != 0;
+    t += dt; if (h.dead != 0 || h.wrecked != 0 || !allow) return; const double agl = h.xy + low - hi(gridAt(h.xx, h.xz), WLD.water), vy = h.vy, V = h.airspeed; const bool ground = h.onGround != 0;
     // take-off: "Rotate" at its speed on the ground, "Positive rate" once climbing away
     if (ground) { if (!rolled && V > vr && h.throttle > 0.5) { rolled = 1; say(ROTATE); } if (V < 5) rolled = 0; liftT = NONE_H; } else if (wasGround) liftT = t;
     if (t - liftT < 12 && vy > 1.5 && agl > 10 * FT && agl < 300 * FT && rolled) { say(POSRATE); liftT = NONE_H; } wasGround = ground; if (ground) { armed = 0; return; }

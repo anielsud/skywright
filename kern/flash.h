@@ -8,7 +8,7 @@ namespace game {
 struct Flash : Kit {
   static constexpr int N = 24, V = N + 1, PX = 64; static constexpr double R = 90, DAY = 0.45, NIGHT = 0.9; // (N: cells a side; R: m from its middle to a side)
   u32 sheet, m, d; V3 at; double up; float was; // (up: how high over the ground it went off)
-  static double ground(double x, double z) { return hi(gridAt(x, z), W.water); }
+  static double ground(double x, double z) { return hi(gridAt(x, z), WLD.water); }
   void make() {
     u8* g = anew<u8>(PX * PX * 4); for (int y = 0; y < PX; y++) for (int x = 0; x < PX; x++) { const double r = lo(1, hyp2((x + 0.5) / PX - 0.5, (y + 0.5) / PX - 0.5) * 2), e = 1 - r * r; u8* o = g + (y * PX + x) * 4; o[0] = o[1] = o[2] = 255; o[3] = (u8)jround(255 * (0.75 * e * e * e * e + 0.25 * e * e)); }
     const u32 t = texture(PX, PX, RGBA8); texels(t, PX, PX, g, PX * PX * 4); float *pos = azero<float>(V * V * 3), *one = anew<float>(V * V * 3), *uv = anew<float>(V * V * 2); u16 *ix = anew<u16>(N * N * 6), *q = ix; for (int i = 0; i < V * V * 3; i++) one[i] = 1;

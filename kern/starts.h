@@ -51,10 +51,10 @@ static Choice choose(const Veh& v, const Cfg& c, const Place& w) {
 
 // open water to start on: a place's own seaplane spot, else a river (the page knows where: `river`), else the nearest open stretch -> 0 none, 1 at (x, z), 2 the river
 static int water(bool spot, double wx, double wz, bool river, double& x, double& z) {
-  if (spot && gridAt(wx, wz) < W.water - 2) { x = wx; z = wz; return 1; }
+  if (spot && gridAt(wx, wz) < WLD.water - 2) { x = wx; z = wz; return 1; }
   if (river) return 2;
   for (int r = 300; r < 6000; r += 150) for (double a = 0; a < PI * 2; a += 0.25) {
-    const double px = fcos(a) * r, pz = fsin(a) * r; bool ok = true; for (int k = -6; k <= 6; k++) if (gridAt(px, pz + k * 60) > W.water - 2) { ok = false; break; }
+    const double px = fcos(a) * r, pz = fsin(a) * r; bool ok = true; for (int k = -6; k <= 6; k++) if (gridAt(px, pz + k * 60) > WLD.water - 2) { ok = false; break; }
     if (ok) { x = px; z = pz + 200; return 1; }
   }
   return 0;
@@ -63,7 +63,7 @@ static int water(bool spot, double wx, double wz, bool river, double& x, double&
 // ---- starts in the air: the terrain sampled, and a runway end, glide angle and distance picked that clear it
 static const double MARGIN = 30;
 static double groundMax(double x, double z, double r) {
-  double m = W.water; const double d[5][2] = {{0, 0}, {r, 0}, {-r, 0}, {0, r}, {0, -r}}; for (int i = 0; i < 5; i++) m = hi(m, gridAt(x + d[i][0], z + d[i][1])); return m;
+  double m = WLD.water; const double d[5][2] = {{0, 0}, {r, 0}, {-r, 0}, {0, r}, {0, -r}}; for (int i = 0; i < 5; i++) m = hi(m, gridAt(x + d[i][0], z + d[i][1])); return m;
 }
 struct Plan { double s, dist, deg, worst, heading, alt; };
 // s = +1 approaches over +z flying towards -z (heading 0), s = -1 from -z (heading pi)

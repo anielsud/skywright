@@ -96,7 +96,7 @@ static inline Head* at(int a, int c) { const squares::Slot* s = squares::slot(a,
 static inline Head* over(double x, double z) { const squares::Slot* s = squares::slotAt(x, z); return s ? (Head*)s->p : 0; }
 // is what stands there told by parts? (whether they are in yet or not)
 static inline bool here(int a, int c) { const squares::Slot* s = squares::slot(a, c); return s && s->is & 4 && !(s->lost & 8) && has(); }
-static void forget() { if (squares::AT || !MAP.lib) return; for (int k = 0; k < MAP.na * MAP.nc; k++) { Head* h = (Head*)MAP.s[k].p; drop(h); MAP.s[k].p = 0; } Store& S = store(); hfree(S.lib); hfree(S.num); hfree(MAP.lib); MAP.lib = 0; }
+static void forget() { if (SQM.AT || !MAP.lib) return; for (int k = 0; k < MAP.na * MAP.nc; k++) { Head* h = (Head*)MAP.s[k].p; drop(h); MAP.s[k].p = 0; } Store& S = store(); hfree(S.lib); hfree(S.num); hfree(MAP.lib); MAP.lib = 0; }
 // the library (its bytes, the heap's: kept), and the index's names (one a line); off: those not to be drawn, a line each, which may end in *. False: err says why
 static bool library(Lib* L, u32 n, const char* names, const char* off) {
   err = OK; static_assert(sizeof(Board) == 12 && sizeof(Mark) == 16 && sizeof(Lib) == 32 && sizeof(Kind) == 40 && sizeof(Part) == 96 && sizeof(Vtx) == 12 && sizeof(Place) == 28, "tools/bake/parts.cpp writes these"); if (n < sizeof(Lib) || L->mark != LIB || L->quads != QUADS || L->kindZ != sizeof(Kind) || L->partZ != sizeof(Part) || L->kinds > 256 || L->parts > 4096 || L->clusters > 4096 || L->bytes() != n) { err = BAD_LIB; return false; }

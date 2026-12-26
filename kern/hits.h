@@ -119,7 +119,8 @@ struct Hits {
   double since(int by, int id) const { for (const Met& m : met) if (m.who == by && m.id == id) return m.t; return -1; }
   void meet(int id, double t) { for (Met& m : met) if (m.who == who && m.id == id) { m.t = t; return; } met[nMet] = {who, id, t}; nMet = (nMet + 1) & 63; } // (it counts for 0.3 s: far fewer than these)
 };
-static Hits HITS;
+OF_PLACE(Hits, theHits)
+#define HITS ::game::theHits()
 static bool wallOpen(double id, V3 p) { return HITS.open((int)id, p); }
 
 // ---- the page's side
@@ -146,10 +147,10 @@ EX(hiLaidAll) int hiLaidAll() { return HITS.laid.count; }
 EX(hiLower) void hiLower(int k, double h) { HITS.lower(k, h); }
 EX(hiReset) void hiReset() { HITS.reset(); }
 // for a look from outside (the launch pad's place, tools and tests): O: what is there (H_*), which; a tree's cell and number. Walls: O: where; f: 1 tunnels too, 2 only those
-EX(hiAt) int hiAt(double x, double y, double z, int trees) { Found f; HITS.at({x, y, z}, trees, f); O[0] = f.what; O[1] = f.k; O[2] = f.tree.i; O[3] = f.tree.j; O[4] = f.tree.k; return f.what; }
+EX(hiAt) int hiAt(double x, double y, double z, int trees) { Found f; HITS.at({x, y, z}, trees, f); FL.O[0] = f.what; FL.O[1] = f.k; FL.O[2] = f.tree.i; FL.O[3] = f.tree.j; FL.O[4] = f.tree.k; return f.what; }
 EX(hiOpen) int hiOpen(int k, double x, double y, double z) { return HITS.open(k, {x, y, z}); }
-EX(hiWalls) int hiWalls(double x, double z, double r, int f) { if (f != 2) HITS.walls(x, z, r); if (f) HITS.tunnels(x, z, r, f == 2); O[0] = (double)(uptr)HITS.got.p; return HITS.got.n; }
-EX(hiStems) int hiStems(double x, double z, double r) { areset(); HITS.stems(x, z, r); O[0] = (double)(uptr)HITS.stem.p; return HITS.stem.n; }
+EX(hiWalls) int hiWalls(double x, double z, double r, int f) { if (f != 2) HITS.walls(x, z, r); if (f) HITS.tunnels(x, z, r, f == 2); FL.O[0] = (double)(uptr)HITS.got.p; return HITS.got.n; }
+EX(hiStems) int hiStems(double x, double z, double r) { areset(); HITS.stems(x, z, r); FL.O[0] = (double)(uptr)HITS.stem.p; return HITS.stem.n; }
 EX(hiFell) int hiFell(int i, int j, int k) { return HITS.fell({i, j, k}); }
 EX(hiCount) int hiCount(int q) { return q ? HITS.lowered() : HITS.felled.n; }
 static_assert(sizeof(Upright) == 72);

@@ -16,7 +16,7 @@
 //              picture, the looks, which twins are drawn (twin), and what is warmed: each (material, variant) the layers there can draw on this map, at this quality, given the flight's
 //              facts, is loaded, kept, and drawn once behind the loading screen. Another quality is another view: the layers are made again (a World's own are kept if it is), what both
 //              draw with stays where it is. Within one view the switches (now) turn shadows and the passes off and on with nothing made again
-//   where      one Stage a renderer, in the module that outlives the Worlds. A World's module may read it (one memory), and only that: what it allocates is its own
+//   where      one Stage a renderer, in the module that outlives the Worlds (works.cpp). The game's module may read it (one memory), and only that: what it allocates is its own
 #pragma once
 #include "pen.h"
 #include "outputs.h"

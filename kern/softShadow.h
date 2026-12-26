@@ -2,7 +2,7 @@
 // it, darkened by the vehicle's own outline from above, blurred (kern/build/solid.h vehicleOutline: a picture the page hands over, again when parts come off). N x N cells of the
 // outline's plane, placed as the vehicle is turned and slid along the light down to the ground, so it turns and narrows with a bank and lies on slopes, decks and water. A corner of
 // it past an edge (a bridge's, a cliff's) isn't drawn: its height is another ground's. Only near the ground, and weaker under cloud and at night, where it falls straight down.
-// It lies on the ground only: nothing falls on roofs or walls. In the World's module, whose ground it asks. Material: gfx/materials/soft_shadow.mat.
+// It lies on the ground only: nothing falls on roofs or walls. In the World's place (here.h), whose ground it asks. Material: gfx/materials/soft_shadow.mat.
 #pragma once
 #include "pen.h"
 #include "world.h"

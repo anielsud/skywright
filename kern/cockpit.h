@@ -34,7 +34,7 @@ struct Dials {
     oilP = run ? 0.32 + 0.4 * clampd(rpmK, 0, 1) : hi(0, oilP - dt * 0.5); warm(oilT, run ? 0.5 + 0.12 * thr : 0.1, dt, 60); warm(cht, run ? 0.38 + 0.35 * thr : 0.1, dt, 25); warm(egt, run ? 0.35 + 0.4 * thr : 0.1, dt, 4);
     fuelP = run ? 0.46 + 0.04 * thr : 0; hydP = run ? 0.62 + 0.03 * rpmK : 0.04; xmsnP = 0.34 * lo(1, rpmK * 1.4) + (run ? 0.06 : 0); amp = run ? 0.58 + 0.06 * thr : 0.35; // (a helicopter's fuel, hydraulic and main gearbox oil pressures)
     gearDown = h.gearT > 0.98; gearMove = h.gearT > 0.02 && h.gearT < 0.98; stall = h.stalled != 0 && how & STALLWARN; brake = h.brake > 0.5 || h.svcBrake > 0.5 || h.hand > 0.5; metric = how & METRIC ? 1 : 0; hasRetract = h.hasRetract != 0; onGround = h.onGround != 0;
-    x = h.xx; y = h.xy; z = h.xz; agl = how & WORLD ? y - hi(gridAt(x, z), W.water) : 1e4; mach = h.mach; north = compass; flaps = h.flaps;
+    x = h.xx; y = h.xy; z = h.xz; agl = how & WORLD ? y - hi(gridAt(x, z), WLD.water) : 1e4; mach = h.mach; north = compass; flaps = h.flaps;
     const V3 way = rot(v, inv(q)); fpmAz = fast > 3 ? jatan2(way.x, -way.z) * DEG : 0; fpmEl = fast > 3 ? jatan2(way.y, hyp2(way.x, way.z)) * DEG : 0; // the flight path in the aircraft's frame (degrees off the nose)
     n1 = jets ? (run ? 0.2 + 0.8 * spin / jets : hi(0, n1 - dt * 0.1)) : rpmK; egtJ = jets ? (run ? 0.3 + 0.55 * spin / jets + (ab != 0 ? 0.12 : 0) : 0.05) : egt; // (jets: N1 and EGT follow the spool)
   }

@@ -19,9 +19,9 @@ static const V3 UP = {0, 1, 0};
 // Calls out to the page. It can call back in for work of its own (a chunk put in lays the lanes over it again), which starts the arena
 // afresh: the job that asked has its own set aside meanwhile, and the page's gets another.
 struct Aside {
-  static inline Slab* spare = 0; Slab *f, *c; uptr a, e;
-  Aside() : f(aFirst), c(aCur), a(aAt), e(aEnd) { aFirst = aCur = spare; spare = 0; aAt = aEnd = 0; if (aFirst) aOpen(aFirst); }
-  ~Aside() { if (spare) atrim(); else spare = aFirst; aFirst = f; aCur = c; aAt = a; aEnd = e; }
+  Slab *f, *c; uptr a, e;
+  Aside() : f(aFirst), c(aCur), a(aAt), e(aEnd) { aFirst = aCur = aSpare; aSpare = 0; aAt = aEnd = 0; if (aFirst) aOpen(aFirst); }
+  ~Aside() { if (aSpare) atrim(); else aSpare = aFirst; aFirst = f; aCur = c; aAt = a; aEnd = e; }
 };
 #define PAGE_ASK(T, n, P, A) static inline T m_##n P { Aside s; return p_##n A; }
 
@@ -40,11 +40,13 @@ double p_land(uptr, double, double) { return 0; }
 #endif
 PAGE_ASK(int, chunk, (int i, int j), (i, j))
 // (the place's own module answers these three, called straight from here: outer.h Here; a stand-in for a World's, its page)
-static uptr GROUND_AT;
-PAGE_ASK(double, outside, (double x, double z), (GROUND_AT, x, z))
-PAGE_ASK(double, raw, (double x, double z), (GROUND_AT, x, z))
-PAGE_ASK(double, land, (double x, double z), (GROUND_AT, x, z))
-EX(hereIs) void hereIs(uptr h) { GROUND_AT = h; }
+typedef double (*Natural)(uptr here, double x, double z); struct Naturals { uptr at = 0; Natural outside = 0, raw = 0, land = 0; }; OF_PLACE(Naturals, theNaturals)
+#define NAT ::game::theNaturals()
+#define NATURAL(n) static inline double m_##n(double x, double z) { Aside s; const Naturals& N = NAT; return N.n ? N.n(N.at, x, z) : p_##n(N.at, x, z); }
+NATURAL(outside)
+NATURAL(raw)
+NATURAL(land)
+EX(hereIs) void hereIs(uptr h, Natural outside, Natural raw, Natural land) { NAT = {h, outside, raw, land}; }
 
 // ---- a built structure: triangles one-sided (the normal out of the solid), each solid `depth` metres behind its face, in cells of 4 m
 struct Tri { float a[3], e1[3], e2[3], n[3], depth, vn[9]; i32 type; u32 mark; };
@@ -114,26 +116,27 @@ struct World {
   i32 *dstart, *dids; // (the decks and tubes of each road cell)
   Pad pad; Shape* sh[512]; i32 nsh;
 };
-static World W;
+OF_PLACE(World, theWorld)
+#define WLD ::game::theWorld()
 using mapped::riverAt; using mapped::plazaAt; using mapped::airfield;
 struct At { double h; V3 n; i32 type, built; double d; }; // (built: a structure's face, pushed out along n; d: groundUnder's distance)
 
 static Chunk* chunkOf(double x, double z) { // (none where the new ground is: squares.h)
   if (squares::here(x, z)) return 0;
-  if (!(G.lsize > 1)) return 0; double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i == gI && j == gJ && gLast) return gLast;
-  for (int t = 0;; t++) { for (int q = 0; q < G.nch; q++) if (G.cix[q] == i && G.ciz[q] == j) { gI = i; gJ = j; return gLast = G.ch[q]; } if (t || !(ab(i) < 32768 && ab(j) < 32768) || !m_chunk((int)i, (int)j)) return 0; }
+  if (!(GND.lsize > 1)) return 0; double i = fl(x / GND.lsize), j = fl(z / GND.lsize); if (i == GND.li && j == GND.lj && GND.last) return GND.last;
+  for (int t = 0;; t++) { for (int q = 0; q < GND.nch; q++) if (GND.cix[q] == i && GND.ciz[q] == j) { GND.li = i; GND.lj = j; return GND.last = GND.ch[q]; } if (t || !(ab(i) < 32768 && ab(j) < 32768) || !m_chunk((int)i, (int)j)) return 0; }
 }
-static double todayAt(double x, double z) { double h = sampleToday(G, x, z); return h == h ? h : m_outside(x, z); }
+static double todayAt(double x, double z) { double h = sampleToday(GND, x, z); return h == h ? h : m_outside(x, z); }
 // the baked surface here, the new ground's or a layout chunk's: its height, its kind (layout/format.js KIND). False: neither
 static bool laidAt(double x, double z, double& h, int& kind) { if (squares::here(x, z)) return squares::land(x, z, h, kind); Chunk* C = chunkOf(x, z); if (!C || !physAt(*C, x, z, h)) return false; kind = C->tk ? C->tk[C->lq] : -1; return true; }
 static double gridAt(double x, double z) { double q; int k; if (MAP.on && squares::land(x, z, q, k)) return q; Chunk* C = chunkOf(x, z); double h; return C && physAt(*C, x, z, h) ? h : todayAt(x, z); }
 // a deck (a bridge, where they cross the highest not over y + 2) or a tunnel's floor (for what is down in it): RoadSurface.q's decks
 static bool deckAt(double x, double z, double y) {
   if (squares::in(x, z)) return false; // (the new ground has its own)
-  Roads* R = G.rs; if (!R || !W.dstart) return false; double fi = fl((x + R->half) / R->cell), fj = fl((z + R->half) / R->cell); int nC = R->nC; if (!(fi >= 0 && fj >= 0 && fi < nC && fj < nC)) return false;
+  Roads* R = GND.rs; if (!R || !WLD.dstart) return false; double fi = fl((x + R->half) / R->cell), fj = fl((z + R->half) / R->cell); int nC = R->nC; if (!(fi >= 0 && fj >= 0 && fi < nC && fj < nC)) return false;
   int c = (int)fj * nC + (int)fi; double best = 0.5, top = -INF; bool hit = false;
-  for (int k = W.dstart[c]; k < W.dstart[c + 1]; k++) {
-    const float* S = R->seg + W.dids[k] * 9; int f = (int)S[7]; double ax = S[0], az = S[1], dx = (double)S[2] - ax, dz = (double)S[3] - az, L2 = dx * dx + dz * dz; if (L2 == 0) L2 = 1;
+  for (int k = WLD.dstart[c]; k < WLD.dstart[c + 1]; k++) {
+    const float* S = R->seg + WLD.dids[k] * 9; int f = (int)S[7]; double ax = S[0], az = S[1], dx = (double)S[2] - ax, dz = (double)S[3] - az, L2 = dx * dx + dz * dz; if (L2 == 0) L2 = 1;
     double t0 = ((x - ax) * dx + (z - az) * dz) / L2; if ((t0 < -0.01 && !(f & 2)) || (t0 > 1.01 && !(f & 4))) continue;
     double t = clampd(t0, 0, 1), px = ax + dx * t - x, pz = az + dz * t - z, e = sq(px * px + pz * pz) - S[6], dy = (double)S[5] - (double)S[4], yy = S[4] + dy * t;
     if ((f & 8) && !(yy > y - 7)) continue;
@@ -142,20 +145,20 @@ static bool deckAt(double x, double z, double y) {
   return hit;
 }
 static inline double cityPavedAt(double x, double z) {
-  if (!G.L) return 0; double fx = (x + G.half) / G.cst, fz = (z + G.half) / G.cst; if (!(fx >= 0 && fz >= 0 && fx < G.cR && fz < G.cR)) return 0;
-  double fi = fl(fx), fj = fl(fz), u = fx - fi, v = fz - fj; int w = G.cR + 1; const float* T = G.t + (int)fj * w + (int)fi; return (T[0] * (1 - u) + T[1] * u) * (1 - v) + (T[w] * (1 - u) + T[w + 1] * u) * v;
+  if (!GND.L) return 0; double fx = (x + GND.half) / GND.cst, fz = (z + GND.half) / GND.cst; if (!(fx >= 0 && fz >= 0 && fx < GND.cR && fz < GND.cR)) return 0;
+  double fi = fl(fx), fj = fl(fz), u = fx - fi, v = fz - fj; int w = GND.cR + 1; const float* T = GND.t + (int)fj * w + (int)fi; return (T[0] * (1 - u) + T[1] * u) * (1 - v) + (T[w] * (1 - u) + T[w + 1] * u) * v;
 }
-static inline int coverAt(double x, double z) { if (!W.cover) return -1; double i = fl((x - W.cx) / W.csize * W.cn), j = fl((z - W.cz) / W.csize * W.cn); return i >= 0 && j >= 0 && i < W.cn && j < W.cn ? W.cover[(int)j * W.cn + (int)i] : -1; }
-static inline bool cityLot(double x, double z) { return G.L && cityPavedAt(x, z) > 0.5 && coverAt(x, z) == 0; }
+static inline int coverAt(double x, double z) { if (!WLD.cover) return -1; double i = fl((x - WLD.cx) / WLD.csize * WLD.cn), j = fl((z - WLD.cz) / WLD.csize * WLD.cn); return i >= 0 && j >= 0 && i < WLD.cn && j < WLD.cn ? WLD.cover[(int)j * WLD.cn + (int)i] : -1; }
+static inline bool cityLot(double x, double z) { return GND.L && cityPavedAt(x, z) > 0.5 && coverAt(x, z) == 0; }
 static inline bool forested(double x, double z) { int v = coverAt(x, z); return v > 1 && (v - 1) / 254.0 > 0.45; }
 // the water over ground h, if any (dug: the layout's ground, maybe cut below the water from dry ground)
 static bool waterOver(double x, double z, double h, bool dug, At& o) {
-  if (h < W.water && !(dug && m_raw(x, z) >= W.water)) { o.h = W.water; o.n = UP; o.type = T_WATER; return true; }
+  if (h < WLD.water && !(dug && m_raw(x, z) >= WLD.water)) { o.h = WLD.water; o.n = UP; o.type = T_WATER; return true; }
   double r = riverAt(x, z); if (r == r && h < r + 0.3) { o.h = r; o.n = UP; o.type = T_WATER; return true; } return false;
 }
-static bool padNear(double x, double z) { const Pad& P = W.pad; double dx = x - P.x, dz = z - P.z, r = P.half + P.ramp + 2; return P.on && !(dx * dx + dz * dz > r * r * 2); }
+static bool padNear(double x, double z) { const Pad& P = WLD.pad; double dx = x - P.x, dz = z - P.z, r = P.half + P.ramp + 2; return P.on && !(dx * dx + dz * dz > r * r * 2); }
 static bool padAt(double x, double z, double y, At& o) {
-  if (!padNear(x, z)) return false; const Pad& P = W.pad; double dx = x - P.x, dz = z - P.z, lx = dx * P.cs - dz * P.sn, lz = dx * P.sn + dz * P.cs, r = hyp2(lx, lz); o.n = UP; o.type = T_RUNWAY;
+  if (!padNear(x, z)) return false; const Pad& P = WLD.pad; double dx = x - P.x, dz = z - P.z, lx = dx * P.cs - dz * P.sn, lz = dx * P.sn + dz * P.cs, r = hyp2(lx, lz); o.n = UP; o.type = T_RUNWAY;
   if (r > P.rIn && r < P.rOut && y > P.deckY - 0.5) { o.h = P.deckY; return true; }
   if (ab(lx) <= P.half && ab(lz) <= P.half) { o.h = ab(lx) < P.w && lz > -P.w ? P.floorY : P.top; return true; }
   if (ab(lx) < P.rampW / 2 && lz < -P.half && lz > -P.half - P.ramp) { double t = (-P.half - lz) / P.ramp; o.h = P.top + (P.lo - 0.3 - P.top) * t; o.n = P.n; return o.h > gridAt(x, z); }
@@ -164,49 +167,49 @@ static bool padAt(double x, double z, double y, At& o) {
 // on the new ground: what a face of it is to stand on
 static At squareAt(const squares::Face& f, double x, double z) {
   double n[3]; squares::flatN(*f.h, f.t, n); At o = {f.y, {n[0], n[1], n[2]}, squares::KINDS[f.kind].on, 0, 0}; if (squares::wet(f)) { o.type = T_WATER; o.n = UP; return o; }
-  if (f.kind == squares::GROUND) { if (airfield(x, z)) { o.h = hi(f.y, W.rwyH); o.n = UP; o.type = T_RUNWAY; } else if (cityLot(x, z)) o.type = T_RUNWAY; else if (n[1] < 0.8) o.type = T_ROCK; }
+  if (f.kind == squares::GROUND) { if (airfield(x, z)) { o.h = hi(f.y, WLD.rwyH); o.n = UP; o.type = T_RUNWAY; } else if (cityLot(x, z)) o.type = T_RUNWAY; else if (n[1] < 0.8) o.type = T_ROCK; }
   return o;
 }
 // World.groundAt. y: the height of what asks (a deck is the ground for anything not well below it)
 static At groundAt(double x, double z, double y) {
-  At o = {0, UP, T_RUNWAY, 0, 0}; if (padAt(x, z, y, o)) return o; o.type = T_RUNWAY; Roads* R = G.rs;
+  At o = {0, UP, T_RUNWAY, 0, 0}; if (padAt(x, z, y, o)) return o; o.type = T_RUNWAY; Roads* R = GND.rs;
   if (MAP.on) { squares::Face f; const bool any = squares::at(x, z, y, f); if (placed::Hit p; placed::ground(x, z, y, p) && (!any || p.t > f.y)) { o.h = p.t; o.n = {p.n[0], p.n[1], p.n[2]}; return o; } if (any) return squareAt(f, x, z); } /* (a placed part's top: parts.h) */
   if (deckAt(x, z, y)) { o.h = R->y; o.n = unit({-R->gx, 1, -R->gz}); return o; }
   double h; Chunk* C = chunkOf(x, z);
   if (C && physAt(*C, x, z, h)) {
     int k = C->tk ? C->tk[C->lq] : 0; bool soft = k <= 1; o.h = h; o.n = UP;
-    if (soft && airfield(x, z)) { o.h = hi(h, W.rwyH); return o; }
+    if (soft && airfield(x, z)) { o.h = hi(h, WLD.rwyH); return o; }
     if (k == 5 || k == 7 || k == 10) o.type = T_SAND; else if (k >= 2 || (soft && cityLot(x, z))) return o; else o.type = T_GRASS;
     const u32* I = C->idx + C->lq * 3; const float *p = C->pos + I[0] * 3, *q = C->pos + I[1] * 3, *s = C->pos + I[2] * 3; double ya = C->phys[I[0]], ux = (double)q[0] - p[0], uy = C->phys[I[1]] - ya, uz = (double)q[2] - p[2], vx = (double)s[0] - p[0], vy = C->phys[I[2]] - ya, vz = (double)s[2] - p[2];
     V3 n = {uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx}; if (n.y < 0) n = {-n.x, -n.y, -n.z}; double l = hyp3(n.x, n.y, n.z); if (l == 0) l = 1; o.n = {n.x / l, n.y / l, n.z / l};
-    if (o.type == T_GRASS) o.type = o.n.y < 0.8 ? T_ROCK : W.desert && !forested(x, z) ? T_SAND : T_GRASS;
+    if (o.type == T_GRASS) o.type = o.n.y < 0.8 ? T_ROCK : WLD.desert && !forested(x, z) ? T_SAND : T_GRASS;
     waterOver(x, z, h, true, o); return o;
   }
   h = todayAt(x, z); if (R && rQ(*R, x, z) && R->e <= 0) { o.h = h; o.n = unit({-R->gx, 1, -R->gz}); o.type = R->surf == 2 ? T_SAND : T_RUNWAY; return o; }
   if (waterOver(x, z, h, false, o)) return o;
   o.h = h; o.n = unit({h - gridAt(x + 1.5, z), 1.5, h - gridAt(x, z + 1.5)}); if (cityLot(x, z)) return o;
-  int pz = plazaAt(x, z); if (pz >= 0 && h >= W.water) { o.type = pz ? T_SAND : T_RUNWAY; return o; }
-  if (airfield(x, z)) { o.h = hi(h, W.rwyH); o.n = UP; return o; }
-  o.type = o.n.y < 0.8 ? T_ROCK : W.desert ? (forested(x, z) ? T_GRASS : T_SAND) : h > W.snow + 100 ? T_SNOW : T_GRASS; return o;
+  int pz = plazaAt(x, z); if (pz >= 0 && h >= WLD.water) { o.type = pz ? T_SAND : T_RUNWAY; return o; }
+  if (airfield(x, z)) { o.h = hi(h, WLD.rwyH); o.n = UP; return o; }
+  o.type = o.n.y < 0.8 ? T_ROCK : WLD.desert ? (forested(x, z) ? T_GRASS : T_SAND) : h > WLD.snow + 100 ? T_SNOW : T_GRASS; return o;
 }
 // the highest anything stands at (x, z), and a margin round the airport's buildings: contacts are skipped well above it
 static double maxGround(double x, double z) {
-  double m = hi(gridAt(x, z), W.water); if (MAP.on) m = hi(m, hi(squares::top(x, z), placed::top(x, z))); if (deckAt(x, z, INF)) m = hi(m, G.rs->y); if (padNear(x, z)) m = hi(m, W.pad.deckY);
-  for (int k = 0; k < W.nsh; k++) { const Shape& S = *W.sh[k]; if (!S.n) continue; double i = fl((x - S.lo[0]) / S.cell), j = fl((z - S.lo[2]) / S.cell); if (i >= 0 && j >= 0 && i < S.nx && j < S.nz) m = hi(m, S.top[(int)j * S.nx + (int)i]); }
+  double m = hi(gridAt(x, z), WLD.water); if (MAP.on) m = hi(m, hi(squares::top(x, z), placed::top(x, z))); if (deckAt(x, z, INF)) m = hi(m, GND.rs->y); if (padNear(x, z)) m = hi(m, WLD.pad.deckY);
+  for (int k = 0; k < WLD.nsh; k++) { const Shape& S = *WLD.sh[k]; if (!S.n) continue; double i = fl((x - S.lo[0]) / S.cell), j = fl((z - S.lo[2]) / S.cell); if (i >= 0 && j >= 0 && i < S.nx && j < S.nz) m = hi(m, S.top[(int)j * S.nx + (int)i]); }
   return m + (x > 150 && x < 420 && ab(z) < 260 ? 25 : 0);
 }
-static bool surfRay(V3 o, V3 d, double L, Hit& h) { bool any = false; for (int k = 0; k < W.nsh; k++) if (shapeRay(*W.sh[k], o, d, any ? h.t : L, h)) any = true; return any; }
+static bool surfRay(V3 o, V3 d, double L, Hit& h) { bool any = false; for (int k = 0; k < WLD.nsh; k++) if (shapeRay(*WLD.sh[k], o, d, any ? h.t : L, h)) any = true; return any; }
 // a wall or an underside of the new ground's, or a solid part on it, between a and b (a vehicle's middle and a point of its hull): how far b is behind it
 static bool squareHit(V3 a, V3 b, Hit& h) {
   if (!MAP.on) return false; const V3 e = b - a; const double L = len(e); if (L < 1e-6) return false; const V3 d = e * (1 / L); squares::Hit s; const bool any = squares::ray(&a.x, &d.x, L, true, s); if (placed::Hit p; placed::ray(&a.x, &d.x, any ? s.t : L, p)) { h.n = {p.n[0], p.n[1], p.n[2]}; h.t = -dot(b - (a + d * p.t), h.n); h.type = T_RUNWAY; return h.t > 0; } if (!any) return false;
   h.n = {s.n[0], s.n[1], s.n[2]}; h.t = -dot(b - (a + d * s.t), h.n); h.type = squares::KINDS[s.kind].on; return h.t > 0;
 }
-static bool surfPoint(V3 p, Hit& h) { for (int k = 0; k < W.nsh; k++) if (shapePoint(*W.sh[k], p, h)) return true; return false; }
+static bool surfPoint(V3 p, Hit& h) { for (int k = 0; k < WLD.nsh; k++) if (shapePoint(*WLD.sh[k], p, h)) return true; return false; }
 // what a wheel strut from top along down (unit) stands on within reach: the ground, or a structure's face where that is nearer (not a
 // face nearly side-on to the strut, a step's riser: the hull's points meet those). d: along the strut to it
 static const double LIFT = 0.4; // (the ray starts this far above the strut's top: a fully compressed wheel still finds its deck)
 static At groundUnder(V3 top, V3 down, double reach) {
-  At g = groundAt(top.x, top.z, top.y); g.d = (top.y - g.h) / hi(0.35, -dot(down, g.n)); if (!W.nsh) return g; double lim = lo(g.d, reach) + LIFT; Hit s;
+  At g = groundAt(top.x, top.z, top.y); g.d = (top.y - g.h) / hi(0.35, -dot(down, g.n)); if (!WLD.nsh) return g; double lim = lo(g.d, reach) + LIFT; Hit s;
   if (lim > 0 && surfRay(top + down * -LIFT, down, lim, s) && -dot(down, s.n) > 0.35) { g.d = s.t - LIFT; g.n = s.n; g.type = s.type; g.built = 1; } return g;
 }
 }

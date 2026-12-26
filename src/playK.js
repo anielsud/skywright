@@ -1,4 +1,4 @@
-// A flight's frame, the page's side of kern/play.h (in the World's module: worldK.js). fly(): the stick and pedals go in, your vehicle and all it runs into are moved on, and what happened comes
+// A flight's frame, the page's side of kern/play.h (in the World's place: worldK.js). fly(): the stick and pedals go in, your vehicle and all it runs into are moved on, and what happened comes
 // back; met(): the traffic it runs into in its new places; listen(): once the camera has moved, what there is to hear, and whether the flight is over.
 // What C++ asks of the page meanwhile: what hitsK.js answers.
 import * as THREE from 'three';

@@ -20,7 +20,7 @@ struct Eye {
   V3 pos, held_, prev, wantPrev, fly, nose, flat, spot, look, up;
   static double deg(double r) { return r * (180 / PI); }
   static V3 round(V3 v, double a) { const double s = fsin(a), c = fcos(a); return {v.x * c + v.z * s, v.y, v.z * c - v.x * s}; } // (about +y)
-  static double ground(double x, double z) { return hi(gridAt(x, z), W.water); }
+  static double ground(double x, double z) { return hi(gridAt(x, z), WLD.water); }
   // from p, looking at t
   Qt facing(V3 p, V3 t) const { V3 z = p - t; if (!(dot(z, z) > 0)) z = {0, 0, 1}; z = unit(z); V3 x = cross(up, z); if (!(dot(x, x) > 0)) { if (ab(up.z) == 1) z.x += 1e-4; else z.z += 1e-4; z = unit(z); x = cross(up, z); } x = unit(x); return turnOf(x, cross(z, x), z); }
   // is the way from a to b, and MARGIN m on, free of the new roads' decks and walls and what stands on them? else how much of it is

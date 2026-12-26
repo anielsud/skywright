@@ -9,7 +9,7 @@
 #pragma once
 #include "pen.h"
 namespace grove {
-using game::Row; using game::O; using game::MOST; using woods::CELL;
+using game::Row; using game::MOST; using woods::CELL;
 static const double MID_D = 700, NEAR_PAD = 150, NEAR_MOVE = 75, SMALL_FAR = 2500, STREET_NEAR = 700, BIG_FAR = 3000; static const float CLEAR = 1e30f;
 enum { STRIDE = 6, DRAWS = 12, CH = 6, BIG = 3, RINGS = 48, L1 = 32, L2 = 16, TN = 32}; static const int AGAIN = 30; // (CH cells a chunk's side, BIG chunks a block's; MOST: records a draw; L1, L2, TN: sides of the tables below, places by remainder; AGAIN: frames between two makings of a chunk, three times that for a block; less while much of it is new: due)
 struct Look { float R, H, bR, bY; i32 hit, small; }; // (a variant: its crown, height, bounding ball's radius and middle; something to run into; gone past SMALL_FAR)
@@ -227,7 +227,7 @@ EX(grPlan) void grPlan(G* g, double x, double z, double Rd, double Rf, double Rs
 EX(grRedo) void grRedo(G* g, double x0, double z0, double x1, double z1) { g->redo(x0, z0, x1, z1); }
 EX(grClear) void grClear(G* g) { g->clear(); }
 EX(grFresh) void grFresh(G* g) { g->fresh(); }
-static void tell(const Cell& c) { O[0] = c.ci; O[1] = c.cj; O[2] = c.dist; O[3] = c.want; O[4] = c.only; O[5] = c.no; O[6] = c.tile; }
+static void tell(const Cell& c) { FL.O[0] = c.ci; FL.O[1] = c.cj; FL.O[2] = c.dist; FL.O[3] = c.want; FL.O[4] = c.only; FL.O[5] = c.no; FL.O[6] = c.tile; }
 EX(grNext) int grNext(G* g) { const int k = g->next(); if (k >= 0) tell(g->C[k]); return k; } // (O: where, how far, dense, only its fixed ones, a worker couldn't)
 EX(grSent) void grSent(G* g, int k, int job) { g->sent(k, job); }
 EX(grBack) void grBack(G* g, int k, int job, int no) { Cell& c = g->C[k]; if (!c.on || c.job != job) return; if (no) c.no = 1; g->back(k); }
@@ -238,10 +238,10 @@ EX(grBusy) int grBusy(G* g) { return g->dirt; }
 // O: of the cells within D of (x, z) those not drawn yet, within Rd those not drawn dense; the cells with plants, their plants, the chunks drawn, what's in them
 EX(grStats) void grStats(G* g, double x, double z, double D, double Rd) {
   double n[6] = {}; for (int k = 0; k < g->live.n; k++) { const Cell& c = g->C[g->live.p[k]]; const double d = g->off(c, x, z); n[0] += d <= D && !(c.d && c.shown); n[1] += d < Rd && !(c.d && c.shown && c.dense); if (c.d) { n[2]++; n[3] += G::count(c); } }
-  for (int k = 0; k < L1 * L1 + L2 * L2; k++) { const Lump& L = g->lumpNo(k); if (L.on) { n[4]++; n[5] += L.n; } } memcpy(O, n, 48); }
+  for (int k = 0; k < L1 * L1 + L2 * L2; k++) { const Lump& L = g->lumpNo(k); if (L.on) { n[4]++; n[5] += L.n; } } memcpy(FL.O, n, 48); }
 // (for the tests and the diagnostics) the k-th cell there is: its slot, O: as grNext's, then grCellN: how many plants, of them in the far layer, near-only, dense; where they are; -1 none
 EX(grCell) int grCell(G* g, int k) { if (k >= g->live.n) return -1; tell(g->C[g->live.p[k]]); return g->live.p[k]; }
-EX(grCellN) void grCellN(G* g, int k) { const Cell& c = g->C[k]; O[0] = (double)(uptr)c.d; O[1] = c.n; O[2] = c.nBase; O[3] = c.nRest; O[4] = c.dense; }
+EX(grCellN) void grCellN(G* g, int k) { const Cell& c = g->C[k]; FL.O[0] = (double)(uptr)c.d; FL.O[1] = c.n; FL.O[2] = c.nBase; FL.O[3] = c.nRest; FL.O[4] = c.dense; }
 
 typedef Lawn N;
 EX(lwNew) N* lwNew(const i32* size, const i32* subs) { N* l = fresh<N>(); memcpy(l->size, size, 12); memcpy(l->subs, subs, 12); l->ai = 1 << 30; return l; }
@@ -249,8 +249,8 @@ EX(lwFree) void lwFree(N* l) { for (auto& p : l->pg) hfree(p.p); hfree(l->out.p)
 EX(lwClear) void lwClear(N* l) { for (Plot& c : l->P) if (c.on) l->drop(c); l->unsent(); }
 // new ground is in over a box: what grew there is let go, to be made again
 EX(lwRedo) void lwRedo(N* l, double x0, double z0, double x1, double z1) { for (Plot& c : l->P) if (c.on && c.ci * 16 < x1 + 1 && c.ci * 16 + 16 > x0 - 1 && c.cj * 16 < z1 + 1 && c.cj * 16 + 16 > z0 - 1) l->drop(c); }
-EX(lwLook) int lwLook(N* l, double x, double z, double R) { const int n = l->look(x, z, R); O[0] = (double)(uptr)l->out.p; O[1] = l->dirty; return n; }
-EX(lwCell) void lwCell(N* l, int k) { const Plot& c = l->P[k]; O[0] = c.ci; O[1] = c.cj; O[2] = c.no; }
+EX(lwLook) int lwLook(N* l, double x, double z, double R) { const int n = l->look(x, z, R); FL.O[0] = (double)(uptr)l->out.p; FL.O[1] = l->dirty; return n; }
+EX(lwCell) void lwCell(N* l, int k) { const Plot& c = l->P[k]; FL.O[0] = c.ci; FL.O[1] = c.cj; FL.O[2] = c.no; }
 EX(lwSent) void lwSent(N* l, int k, int job) { l->P[k].job = job; }
 EX(lwBack) void lwBack(N* l, int k, int job, int no) { Plot& c = l->P[k]; if (c.on && c.job == job) { c.job = 0; c.no = no; } }
 EX(lwBackAll) void lwBackAll(N* l) { for (Plot& c : l->P) c.job = 0; }

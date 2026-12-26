@@ -73,7 +73,7 @@ EX(mvStep) int mvStep(Movers* M, double dt, double now, int cam, double x, doubl
 // puffs, the boats, and for the tests what is drawn (things.h): the boats' rows, the sails (Out), the helicopter's and the plane's matrices; O: where the helicopter (0..2) and the plane (4..6) are, whether the helicopter's light is on (3)
 EX(mvPlace) void mvPlace(Movers* M) { M->place(); }
 EX(mvDraw) int mvDraw(Movers* M, int k, double x, double y, double z, double wide) { M->R[k].draw({x, y, z}, wide); return M->R[k].far; }
-EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff; case 1: return (uptr)M->B; case 2: return (uptr)M->T; case 3: return (uptr)&M->sails; case 4: return (uptr)M->R[HELI].M; case 5: return (uptr)M->R[PLANE].M; } put(O, M->R[HELI].p); O[3] = M->H.land; put(O + 4, M->R[PLANE].p); return 0; }
+EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff; case 1: return (uptr)M->B; case 2: return (uptr)M->T; case 3: return (uptr)&M->sails; case 4: return (uptr)M->R[HELI].M; case 5: return (uptr)M->R[PLANE].M; } put(FL.O, M->R[HELI].p); FL.O[3] = M->H.land; put(FL.O + 4, M->R[PLANE].p); return 0; }
 
 // ---- a city's traffic lights: a pole on a corner of each crossroads near the camera, over each way in an arm and a head of three lamps
 static const double GO = 18, AMBER = 3, ALL_RED = 2, CYCLE = 2 * (GO + AMBER + ALL_RED), LIGHTS_R = 450, REDEAL = 60;
@@ -110,7 +110,7 @@ struct Lights {
 EX(sgNew) Lights* sgNew(const double* d, int n) { Lights* L = (Lights*)halloc(sizeof(Lights)); memset(L, 0, sizeof *L); L->n = n; L->C = (Cross*)halloc(n * sizeof(Cross) + 16); memset(L->C, 0, n * sizeof(Cross)); for (int i = 0; i < n; i++) { L->C[i].x = d[i * 3]; L->C[i].z = d[i * 3 + 1]; L->C[i].off = d[i * 3 + 2]; } return L; }
 EX(sgEnd) void sgEnd(Lights* L) { for (Out& o : L->o) hfree(o.R); hfree(L->C); hfree(L); }
 // the camera's place -> how many crossroads near it have no pole placed yet (their numbers at sgOut); -1: none to deal
-EX(sgPick) int sgPick(Lights* L, double x, double z) { const int n = L->pick(x, z); if (n < 0) return -1; Vec<i32> V; for (int k = 0; k < n; k++) if (!L->at(k).placed) V.push(L->near[k]); O[0] = (double)(uptr)V.p; return V.n; }
+EX(sgPick) int sgPick(Lights* L, double x, double z) { const int n = L->pick(x, z); if (n < 0) return -1; Vec<i32> V; for (int k = 0; k < n; k++) if (!L->at(k).placed) V.push(L->near[k]); FL.O[0] = (double)(uptr)V.p; return V.n; }
 // a crossroads' pole, and which way each way in faces and its group of lights (yaw, group: 2 each)
 EX(sgPole) void sgPole(Lights* L, int i, double x, double y, double z, const double* h, int n) { Cross& c = L->C[i]; c.px = x; c.py = y; c.pz = z; c.placed = 1; c.n = n < LEGS ? n : LEGS; for (int k = 0; k < c.n; k++) { c.yaw[k] = (float)h[k * 2]; c.group[k] = (u8)h[k * 2 + 1]; } }
 // the poles in a box are to be placed again

@@ -30,7 +30,7 @@ struct Displays {
   // dt on. f: the g its people feel, 0: nobody is there to; wheelV: how fast the driven wheels turn, NaN: none; M: the traffic's own aircraft
   void frame(const Vehicle& A, double dt, const V3* f, double wheelV, const Movers* M) {
     nNew = 0; dt = clampd(dt, 0, 0.1); const V3 g = f ? *f : V3{0, 1, 0}; D.frame(A, kinds, dt, g, wheelV, north, (int)in.how | Dials::WORLD | (f ? Dials::CREW : 0)); m_live(&D.spd, dt);
-    Around R = {}; R.map = (const u8*)(uptr)in.map; R.n = (i32)in.n; R.x0 = in.x0; R.z0 = in.z0; R.span = in.span; R.deep = looks & AFLOAT ? W.water - gridAt(D.x, D.z) : __builtin_nan("");
+    Around R = {}; R.map = (const u8*)(uptr)in.map; R.n = (i32)in.n; R.x0 = in.x0; R.z0 = in.z0; R.span = in.span; R.deep = looks & AFLOAT ? WLD.water - gridAt(D.x, D.z) : __builtin_nan("");
     if (looks & ROUND) { int k = 2; for (int q = HELI; q <= PLANE; q++) if (M && M->R[q].on) { const V3 p = M->R[q].p; who[--k] = {p.x, p.y, p.z, q == HELI ? 1. : 0., 0, 0, 0, 0}; } R.who = who + k; R.many = 2 - k + (i32)in.many; R.names = names; }
     for (int k = 0; k < nGlass; k++) { Panes& P = *glass[k]; i32* out = anew<i32>(P.n + 1); const int m = P.step(D, R, dt, in.rate, out); for (int i = 0; i < m; i++) { const Panes::Pane& q = P.p[out[i]]; drew(k, 0, q.y, P.w, q.h); } }
     if (!nHud) return; says[0] = north; says[1] = D.fpmAz; says[2] = D.fpmEl; says[3] = D.gearDown != 0 && D.gearMove == 0 && D.hasRetract != 0;

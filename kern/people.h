@@ -310,7 +310,7 @@ static bool exitSpot(const Body& B, V3 seat, const Round& R) {
   const double base = below(B.x.x, B.x.z, B.x.y).h; const Round S = {R.S, R.nS, R.T, R.nT, 0};
   for (const V3& d : dirs) for (double s = 0.6; s <= span + 2; s += 0.25) {
     const double px = seat.x + d.x * s, pz = seat.z + d.z * s; const At g = below(px, pz, hi(base, seat.y)); if (g.type == T_WATER || g.n.y < SLOPE || ab(g.h - base) > 1.5) continue; const V3 at = {px, g.h, pz}; if (reach(B, at) < WIDE + 0.1) continue;
-    Foot w = {}; w.x = at; collide(w, S, 0, 0); if (len(w.x - at) > 1e-3) continue; O[0] = px; O[1] = g.h; O[2] = pz; O[3] = jatan2(d.x, d.z); return true; // (facing back towards the seat: the camera behind sees both)
+    Foot w = {}; w.x = at; collide(w, S, 0, 0); if (len(w.x - at) > 1e-3) continue; FL.O[0] = px; FL.O[1] = g.h; FL.O[2] = pz; FL.O[3] = jatan2(d.x, d.z); return true; // (facing back towards the seat: the camera behind sees both)
   }
   return false;
 }
@@ -359,7 +359,7 @@ struct Doll {
     for (int i = 0; i < NJ; i++) { V3 p = pose[0][i]; p = p + (pose[1][i] - p) * a; P[i] = p + (pose[2][i] - p) * b; } if (u >= 1) { state = 3; return 3; } return 1;
   }
   // up where the pelvis lies, facing from it towards the head, as people get up. O: x, y, z, heading (turn: the figure's now, for a body lying head up)
-  void rise(double turn) { const V3 p = x[PELVIS], d = x[HEAD_] - p; memcpy(pose[0], x, sizeof x); const double h = below(p.x, p.z, p.y + 1).h; O[0] = p.x; O[1] = h; O[2] = p.z; O[3] = d.x * d.x + d.z * d.z > 1e-4 ? jatan2(-d.x, -d.z) : turn; state = 2; t = 0; }
+  void rise(double turn) { const V3 p = x[PELVIS], d = x[HEAD_] - p; memcpy(pose[0], x, sizeof x); const double h = below(p.x, p.z, p.y + 1).h; FL.O[0] = p.x; FL.O[1] = h; FL.O[2] = p.z; FL.O[3] = d.x * d.x + d.z * d.z > 1e-4 ? jatan2(-d.x, -d.z) : turn; state = 2; t = 0; }
 };
 static V3 by4(const double* M, V3 p) { return {M[0] * p.x + M[4] * p.y + M[8] * p.z + M[12], M[1] * p.x + M[5] * p.y + M[9] * p.z + M[13], M[2] * p.x + M[6] * p.y + M[10] * p.z + M[14]}; }
 static void jointsOf(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J) {

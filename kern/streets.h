@@ -28,14 +28,14 @@ static const void* narrow(const u32* ix, int n, int verts, bool& wide) { wide = 
 // The paving's rotation a corner, snapped: the baked mesh turns each triangle to its own nearest street, and streets a fraction of a degree apart turned
 // the pattern (round the map's origin, 10 km off) by metres from one triangle to the next: every triangle showed as a facet. Angles within SNAP of one seen
 // before take that one, so a block's ground has one pattern. SEEN: the session's, 0..90 degrees, a quarter turn the same: first the most used of the chunk that brought it
-static const double SNAP = 6 * 3.141592653589793 / 180, QUARTER = 3.141592653589793 / 2; static const int BIN = 90; static Row<double> SEEN = {};
+static const double SNAP = 6 * 3.141592653589793 / 180, QUARTER = 3.141592653589793 / 2; static const int BIN = 90; static Row<double> SEEN = {}; static void see(double a) { AtHome s; SEEN.push(a); }
 static bool turnOf(double a, double& s) { for (int i = 0; i < SEEN.n; i++) { const double d = ab(a - SEEN.p[i]); if (lo(d, QUARTER - d) < SNAP) { s = SEEN.p[i]; return true; } } return false; }
 static void snapAngles(float* ang, int n, const float* pos, const void* ix, int nix, bool wide) {
   double bins[BIN] = {}, s; auto at = [&](int i) { return wide ? ((const u32*)ix)[i] : ((const u16*)ix)[i]; }; auto bin = [](double a) { return (int)fl(a / QUARTER * BIN); };
   for (int t = 0; t + 2 < nix; t += 3) { const u32 a = at(t), b = at(t + 1), c = at(t + 2); const float *A = pos + a * 3, *B = pos + b * 3, *C = pos + c * 3; const int k = bin(ang[a]); bins[k < 0 ? 0 : k > BIN - 1 ? BIN - 1 : k] += ab(((double)B[0] - A[0]) * ((double)C[2] - A[2]) - ((double)C[0] - A[0]) * ((double)B[2] - A[2])); }
   int m = 0; for (int i = 1; i < BIN; i++) if (bins[i] > bins[m]) m = i;
-  for (int i = 0; i < n; i++) if (bin(ang[i]) == m) { if (!turnOf(ang[i], s)) SEEN.push(ang[i]); break; }
-  float was = 0, to = 0; bool any = false; for (int i = 0; i < n; i++) { const float a = ang[i]; if (!any || a != was) { if (!turnOf(a, s)) SEEN.push(s = a); was = a; to = (float)s; any = true; } ang[i] = to; }
+  for (int i = 0; i < n; i++) if (bin(ang[i]) == m) { if (!turnOf(ang[i], s)) see(ang[i]); break; }
+  float was = 0, to = 0; bool any = false; for (int i = 0; i < n; i++) { const float a = ang[i]; if (!any || a != was) { if (!turnOf(a, s)) see(s = a); was = a; to = (float)s; any = true; } ang[i] = to; }
 }
 
 struct Streets {
