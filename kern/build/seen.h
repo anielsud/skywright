@@ -10,10 +10,12 @@ struct Seen { // (a frame of it to be drawn: show.h frame)
   i32 changed, nFold, nSolo, lamps; // (changed: the table has, since it was last sent)
 };
 // what moves on it (motion.h)
+// where a part's numbers are in the flight's block (-1: it has none): its engine and how far that has turned, its wheel and which of the vehicle's it is, its aileron's deflection, its strips' (from `strips` on in a list, so many). vessel.h flown
+struct Flown { double on, engine, angle, wheel, nth, aileron, strips, nstrips, motor; };
 struct DrvR { i32 kind, node, at, part, n[8]; };
 struct Motion { i32 nN, nD, nP, nL, nR, nK, nDiscs, nMoves; double* d; i32* n; double* K; DrvR* D; double* PK; i32* P; double* LK; i32 *L, *R, *kids, *map, *discs, *moves; }; // (map: a node of the tree's place among these, -1 none; discs: [a prop's drive, its part]; moves: which of these something turns)
 // a finished vehicle, for what flies it (motion.h about): its parts' nodes, whose each row of its table is, what's drawn by itself, its legs that fold away
-struct Alone { i32 node, what, part, near; double at[16], col[3], clear; };
+struct Alone { i32 node, what, part, near; double at[16], col[3], clear; i32 nav, pad; }; // (nav: a wingtip's lamp: its colour is its side's)
 struct About { Motion* M; i32 nTop, nRow, nSolo, nLeg; i32 *top, *row, *leg; Alone* solo; }; // (M: 0: it stands still)
 enum { W_DENT, W_SCORCH, W_HURT, W_MEND }; // (what the flight's module asks of the works for a part: motion.h vesselDo)
 }

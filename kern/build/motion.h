@@ -7,8 +7,6 @@ enum : i32 { D_SURF, D_PROP, D_FAN, D_STRUT, D_WHEEL, D_FIXED, D_SPIKE, D_SLAT, 
 enum : i32 { TURN_Q, TURN_E, TURN_WHOLE, TURN_Z };
 static const double SPIKE_TRAVEL = 0.66; // (src/supersonicParts.js RAMJET)
 struct Kx { double k[24]; };
-// where a part's numbers are in the flight's block (-1: it has none): its engine and how far that has turned, its wheel and which of the vehicle's it is, its aileron's deflection, its strips' (from `strips` on in a list, so many)
-struct Flown { double on, engine, angle, wheel, nth, aileron, strips, nstrips, motor; };
 static void anglesOf(const double* q, bool z, double* e) { // (three's Euler.setFromQuaternion: x, y, z or z, y, x)
   const Frame M = fig::frameOf(q, {0, 0, 0}); if (!z) { const double s = clampd(M.z.x, -1, 1); e[1] = fasin(s); if (ab(s) < 0.9999999) { e[0] = jatan2(-M.z.y, M.z.z); e[2] = jatan2(-M.y.x, M.x.x); } else { e[0] = jatan2(M.y.z, M.y.y); e[2] = 0; } return; }
   const double s = clampd(M.x.z, -1, 1); e[1] = fasin(-s); if (ab(s) < 0.9999999) { e[0] = jatan2(M.y.z, M.z.z); e[2] = jatan2(M.x.y, M.x.x); } else { e[0] = 0; e[2] = jatan2(-M.y.x, M.y.y); }
@@ -51,7 +49,7 @@ EX(vehicleAbout) const build::About* vehicleAbout(const build::Vehicle* V, const
   using namespace build; About* o = azero<About>(1); o->M = F ? motion(*V, F, strips, atOnce) : 0; o->nTop = V->P.n; o->top = anew<i32>(V->P.n + 1); for (int k = 0; k < V->P.n; k++) o->top[k] = V->P.p[k].first;
   o->nRow = V->W.n; o->row = anew<i32>(V->W.n + 1); for (int r = 0; r < V->W.n; r++) { const int n = V->W.p[r].node; o->row[r] = n < 0 ? -1 : V->N.p[n].part; }
   o->leg = anew<i32>(V->G.n + 1); for (int g = 0; g < V->G.n; g++) { const int f = V->G.p[g].fold; bool in = !f; for (int k = 0; k < o->nLeg; k++) in |= o->leg[k] == f - 1; if (!in) o->leg[o->nLeg++] = f - 1; }
-  o->nSolo = V->O.n; o->solo = azero<Alone>(V->O.n + 1); for (int k = 0; k < V->O.n; k++) { const Solo& q = V->O.p[k]; const Nod& a = V->N.p[q.node]; Alone& w = o->solo[k]; w.node = q.node; w.what = q.what; w.part = q.part; w.near = (a.yes & Y_NEAR) != 0; memcpy(w.at, a.W, 128); if (q.what != SOLO_HUD) { const Coat& c = coat(a.paint); memcpy(w.col, c.c, 24); w.clear = c.opacity; } }
+  o->nSolo = V->O.n; o->solo = azero<Alone>(V->O.n + 1); for (int k = 0; k < V->O.n; k++) { const Solo& q = V->O.p[k]; const Nod& a = V->N.p[q.node]; Alone& w = o->solo[k]; w.node = q.node; w.what = q.what; w.part = q.part; w.near = (a.yes & Y_NEAR) != 0; w.nav = q.what == SOLO_BULB && q.part >= 0 && defOf(V->P.p[q.part].word)->light == 1; memcpy(w.at, a.W, 128); if (q.what != SOLO_HUD) { const Coat& c = coat(a.paint); memcpy(w.col, c.c, 24); w.clear = c.opacity; } }
   return o;
 }
 // what a flight does to a part: a knock (w: where, which way), its paint burnt, its lists made again since, as good as new -> a knock: how much it reached

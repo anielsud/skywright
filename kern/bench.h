@@ -11,7 +11,7 @@ static const double NIL = __builtin_nan("");
 struct Part { i32 id, mirror, colour, parent; V3 at; Qt q; V3 size; double power, burn; }; // (power, burn: NaN: as it comes. The same in src/bench.js)
 enum { ON_WING = 1, ON_FIN, ON_GEAR }; // (how it's fitted to a surface)
 enum { ENG_NONE = -1, ENG_PROP, ENG_JET, ENG_ROCKET, ENG_DRIVE, ENG_ROTOR, ENG_TAIL, ENG_MARINE }; // (src/flightK.js ENGINES)
-enum { CAT_WING = 1, CAT_ROAD, CAT_BODY }; enum { R_FLAP = 1, R_FIXED, R_CTRL };
+enum { CAT_WING = 1, CAT_ROAD, CAT_BODY }; enum { R_FLAP = 1, R_FIXED, R_CTRL, R_AILERON };
 // what a part is, all doubles, in src/bench.js FACT's order. box: all of it; solid: without flames and propellers; its lifting surfaces and hull columns: where in the lists, how many
 struct Fact {
   double cat, fits, round, colour, mass, hp, engine, thrust, ab, burn, prop[3], wing, flaps, gear, drive, steer, floats, skid, smoke, boat, rocket, box[6], mid[3], solid[6], surf, surfs, col, cols, across;
