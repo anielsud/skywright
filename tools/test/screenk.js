@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { Glass } from '../../src/liveGlass.js';
 import { HudGlass } from '../../src/liveHud.js';
 import { REST } from '../../src/liveDisplays.js';
-import { update, write, taken } from './ref/shown.js';
+import { put } from '../../src/worksK.js';
+import { putIn } from '../../src/kernMod.js';
+import { dialsIn } from '../../src/liveDisplays.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 export const nodeSuite = { files: ['kern/ink.h', 'kern/screens.h', 'kern/letters.h', 'kern/cockpit.h', 'kern/game.cpp', 'src/liveGlass.js', 'src/liveHud.js', 'src/liveDisplays.js', 'src/maptiles.js', 'tools/test/screenk.js'], headless: true };
@@ -13,6 +15,23 @@ const SCREENS = [['fighterRadar', '', 256, 192], ['fighterMap', 'fighterMapKey',
   ['airlinerENG', 'engKey', 320, 256], ['airlinerGear', 'gearKey', 120, 48], ['airlinerISFD', 'attKey', 96, 96], ['compassRound', 'compassKey', 128, 128], ['compassStrip', 'compassKey', 128, 48], ['compassRose', 'compassKey', 128, 128], ['chartBoat', 'chartKey', 256, 256], ['chartRoad', 'chartKey', 256, 192], ['boatRadar', '', 256, 256],
   ['planeMap', 'planeMapKey', 256, 256], ['raceDash', '', 256, 104], ['engineMonitor', '', 256, 200], ['boatDash', '', 256, 128], ['bikeTFT', '', 256, 128]];
 export const cases = () => [...SCREENS.map(([n]) => ({ id: n, cost: 1 })), { id: 'numbers', cost: 1 }, { id: 'painter', cost: 1 }, { id: 'pace', cost: 1 }];
+
+// ---- a panel's screens due, a frame on, and a head-up display's numbers written, with numbers of our own (S: named as REST's; S.env: what its screens look at)
+const LOOKS_DOWN = new Set(['fighterMap', 'airlinerND', 'chartBoat', 'chartRoad', 'boatRadar', 'planeMap']), LOOKS_ROUND = new Set(['fighterRadar', 'fighterMap', 'airlinerND', 'boatRadar']), letters = new TextEncoder(), hue = new THREE.Color();
+function about(env) {
+  const D = [], N = [], tr = env?.traffic, one = (p, kind, ground = 0, col = 0, name = '') => { const b = letters.encode(name); D.push(p.x, p.y, p.z, kind, ground, col, N.length, b.length); N.push(...b); };
+  if (tr?.pattern) one(tr.pattern.pos, 0); if (tr?.heli) one(tr.heli.pos, 1);
+  for (const p of env?.net?.players?.values?.() || []) { const a = p.remote?.ac; if (a && !a.dead) one(a.x, 2, a.onGround || a.isBoat ? 1 : 0, hue.set(p.color || '#ffd23a').getHex(), p.name || 'Player'); }
+  return { D, N };
+}
+function update(G, S, dt) {
+  const { E, own } = G; if (!own.p) return; const has = (L) => G.screens.some((s) => L.has(s.draw)); E.areset(); const env = S.env, W = env?.world, V = has(LOOKS_DOWN) && W?.mapTiles?.view?.(S.x, S.z), map = V ? put(E, Uint8Array.from(V.px)) : 0, who = has(LOOKS_ROUND) ? about(env) : { D: [], N: [] }, a = E.aalloc(56) >>> 0, deep = G.screens.some((s) => s.draw === 'chartBoat') && W ? W.waterLevel - W.heightAt(S.x, S.z) : NaN;
+  const dials = dialsIn(E, S), D = put(E, Float64Array.from(who.D)), N = put(E, Uint8Array.from(who.N)), out = E.aalloc(G.screens.length * 4 + 4) >>> 0, B = E.memory.buffer; new Int32Array(B, a, 3).set([map, V ? V.n : 0, who.D.length / 8]); new Float64Array(B, a + 16, 4).set([V ? V.x0 : 0, V ? V.z0 : 0, V ? V.span : 0, deep]); new Uint32Array(B, a + 48, 2).set([D, N]);
+  const n = E.panesStep(own.p, dials, a, dt, 1, out); if (!n) return; const { width } = G.tex.image; for (const k of new Int32Array(E.memory.buffer, out, n)) { const s = G.screens[k]; G.tex.userData.rects.push([0, s.y, width, s.py]); } G.tex.needsUpdate = true;
+}
+function write(g, S) { const { E, p } = g.numbers; E.areset(); E.figuresStep(p, dialsIn(E, S), E.aalloc(48)); }
+// what of the numbers is new since this was last asked (as the renderer takes it, kern/hud.h): [x, y, wide, high] each
+function taken({ E, p }) { const I = new Int32Array(E.memory.buffer, E.figuresNews(p) >>> 0, 12), L = [0, 4, 8].map((k) => [...I.subarray(k, k + 4)]).filter((r) => r[2]); I.fill(0); return L; }
 
 // ---- a flight's numbers, any
 function flight(R) {

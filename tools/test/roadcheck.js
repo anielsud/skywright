@@ -9,12 +9,12 @@
 //   crossings: two roads crossing on the ground without a shared node are either level (0.3 m) or clearly apart (3 m).
 // Only inside the core map (200 m in from its edge: the roads stop there).
 // The roads are read from world.net, not through the code under test's own junction logic.
-export const nodeSuite = { files: ['kern/motors.h', 'src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/ref/roads/block.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
+export const nodeSuite = { files: ['kern/motors.h', 'src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/node/roadblock.mjs', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
 
 import { layoutWanted } from '../../src/layout/format.js';
 import { Stage } from '../../src/place.js';
-import { ribbonsOf } from './ref/roads/block.js';
-import { carsDrawn, lampsLit, recordsOf } from './ref/airlayers/drawn.js';
+import { ribbonsOf } from './node/roadblock.mjs';
+import { carsDrawn, lampsLit, recordsOf } from './node/drawnrecs.mjs';
 
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
 const STEP = 0.35, STEEP = 0.45, JOIN = 0.3, SNAP = 3, STEP_CITY = 0.12, STEP_W = 5;
@@ -371,12 +371,14 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
       r.top = Float32Array.from(tops);
     }
   }
+  // (the under-road filter at vertex k of a grid n wide, as kern/closeup.h: under a road the lowest of it and its neighbours also under one; beside one no higher than the lowest of those plus lift)
+  const detailLow = (h0, on, k, n, lift) => { let m = Infinity; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = k + b * n + a; if (on[q] && h0[q] < m) m = h0[q]; } return m === Infinity ? h0[k] : on[k] ? Math.min(h0[k], m) : Math.min(h0[k], m + lift); };
   // the detail mesh, at Low's spacing and at Ultra's (2 m), as built round the middle of each square of junctions. Its
   // inner vertices (more than 4 cells from its edge) lie on a world-wide lattice (multiples of DS) and their heights
   // depend only on where they are (kern/closeup.h ground, then low over their neighbours), so they are read off that
   // lattice, each worked out once, instead of building the mesh per square (10,144 builds in New York). A few real
   // builds check that it is the same ground (match).
-  const { detailLow } = await import('./ref/closeup.js'), { CloseUpK } = await import('../../src/closeUpK.js');
+  const { CloseUpK } = await import('../../src/closeUpK.js');
   const lattice = (DS) => { // (I, J) -> the height the detail draws at (I * DS, J * DS) away from its edge
     const BS = 64, raw = new Map(), low = new Map(), lift = DS * (w.loc.city ? 0.05 : 0.15), h9 = new Float32Array(9), o9 = new Uint8Array(9);
     const blk = (M, I, J, mk) => { const k = key(Math.floor(I / BS), Math.floor(J / BS)); let b = M.get(k); if (!b) M.set(k, (b = mk())); return b; };

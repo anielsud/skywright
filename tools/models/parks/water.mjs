@@ -2,7 +2,7 @@
 // the boost strips, the start arch, grandstands, flags and the rubber duck, for each theme.
 import * as THREE from 'three';
 import { clamp } from '../../../src/noise.js';
-import { COURSE as C } from '../../../src/waterPark.js';
+import { COURSE as C } from './plan.mjs';
 import { Site, THEMES, V, PAINT, DIRT, col, kicker, ATLAS } from './kit.mjs';
 
 const SLICK = 4; // collide.js SURFACES: 'slick'
@@ -193,7 +193,7 @@ export class WaterPark extends Site {
     for (const e of [-1, 1]) { blob(x - 3.25 * s, 4.95 * s, z + e * 0.75 * s, 0.32 * s, 0.38 * s, 0.32 * s, wht, 8, 5); blob(x - 3.5 * s, 5.0 * s, z + e * 0.78 * s, 0.16 * s, 0.2 * s, 0.16 * s, blk, 8, 5); }
   }
   // ---- small things ----
-  boulder(p, s) { // a lava rock (stuntKit's rock, on the paint mesh)
+  boulder(p, s) { // a lava rock (kit.mjs's rock, on the paint mesh)
     const g = new THREE.IcosahedronGeometry(s, 0), pos = g.attributes.position, c = col(this.T.rocks).multiplyScalar(0.8 + this.rnd() * 0.3);
     for (let i = 0; i < pos.count; i += 3) { const v = [0, 1, 2].map((k) => V().fromBufferAttribute(pos, i + k).multiply(V(1, 0.6, 1)).add(p).add(V(0, s * 0.3, 0))); this.tri(this.G.paint, v[0], v[1], v[2], c); }
     g.dispose();

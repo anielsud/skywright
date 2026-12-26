@@ -8,10 +8,12 @@ const F = (...a) => Float64Array.from(a.flat(2));
 const BLADES = { e_turboprop: 4, e_radial: 3, e_electric: 6, r_main4: 4 }, IN = 17, EAR = 8, OUT = 13, HEARD = 19, VOICE = 16;
 // which engine voice a part uses: main rotors get the helicopter rotor voice (tail rotors are part of it)
 const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
+// what a part is to a flight's frame, whatever design it is on (kern/play.h Fact, its first seven): its engine's voice, its propeller's blades, its smoke, whether it is glass, a main wing, a skid, light
+export const partFacts = (id, d) => [d.engine ? VOICES.indexOf(engSound(d.engine)) : -1, BLADES[id] || 2, d.smoke ? (d.cannon ? 2 : 1) : 0, +/Canopy|Cockpit|Nose/.test(d.name), +!!(d.wing && d.cat === 'wing'), +!!d.gear?.skid, +/wing|tail|gear|prop|extra/.test(d.cat || '')];
 export class PlayK {
   constructor({ world, ac, effects, traffic, running }) {
     this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K;
-    const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [p.engine ? VOICES.indexOf(engSound(p.engine)) : -1, BLADES[p.p.id] || 2, s ? (p.d.cannon ? 2 : 1) : 0, /Canopy|Cockpit|Nose/.test(p.name) ? 1 : 0, p.d.wing && p.d.cat === 'wing' ? 1 : 0, p.gear?.skid ? 1 : 0, /wing|tail|gear|prop|extra/.test(p.d.cat || '') ? 1 : 0, ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0])]; }));
+    const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [...partFacts(p.p.id, p.d), ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0])]; }));
     E.areset(); const p = E.aalloc(facts.byteLength + 8) >>> 0; new Float64Array(E.memory.buffer, p, facts.length).set(facts); this.p = E.plNew(p, ac.parts.length, effects.p, running ? 1 : 0) >>> 0; this.at = [0, 1, 2, 3, 4].map((k) => E.plAt(this.p, k) >>> 0); this.look();
   }
   // its numbers in there, as the memory is now

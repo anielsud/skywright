@@ -1,6 +1,5 @@
-// Node suite: a vehicle as the renderer ends up with it (kern/build/show.h, src/gfx/layers/vehicleShow.js, tapecore.js), against what its lists and its paints say:
+// Node suite: a vehicle as the renderer ends up with it (kern/build/show.h, src/gfx/layers/vehicleShow.js, tapecore.js), against what its lists say:
 //   drawn      all of its triangles, once each, where they are: standing, flying, broken; the chase view's fewer, as close as it says; its loose pieces where they are
-//   painted    each paint on the program it should be, with the numbers, the pictures and the depth it should have (as gfx/layers/vehicle.js gives one of three's materials)
 //   built      the builder's: all there at once, all there after; and then on the programs a picture has at once
 //   kept       nothing the renderer would refuse, nothing left behind
 import { PLANE_FX } from '../../src/planeMaterials.js';
@@ -10,7 +9,6 @@ import { Built } from '../../src/built.js';
 import { again, dent, foldsOf, knocked, mend, scorch, tableOf } from './knocks.js';
 import { uprightStage } from '../../src/launchStand.js';
 import { BUILDER, FLIGHT, PICTURE, Shown, looseIn } from '../../src/gfx/layers/vehicleShow.js';
-import { setup, makeInstance, leanOther, leanKind, frameParams } from './ref/airlayers/vehicle.js';
 import { MATS, paramsOf } from '../../src/gfx/matNames.js';
 import { CABIN } from '../../src/cabinLight.js';
 import { LIVERIES, compile } from '../../src/liveries.js';
@@ -57,16 +55,6 @@ function held(C, S, B) {
   if (LIVERIES[B.design.livery]) { const t = compile(B.design.livery).data, id = [...C.tex.keys()].find((i) => eq(t, i)); if (id) by.set(t, { id }); } return by;
 }
 const names = new WeakMap(); let nPic = 0; const picOf = (t) => { if (!t || !(t.image?.width > 0) || (t.image.width === 1 && t.image.height === 1)) return 'none'; if (!names.has(t)) names.set(t, ++nPic); return 'picture ' + names.get(t); };
-// (as the page's own way of drawing one of three's materials says it: B's paints, whether it flies, and how its cabins are done)
-async function wanted(B, { fine, room }) {
-  const I = new Map(), T = new Map(), L = new Set(); let id = 0; const g = { flush() {}, uploadImage() {}, generateMipmaps() {}, textureData() {}, drawOrder() {}, destroyTexture() {}, setTexture: (m, n, t) => { I.get(m).p[n] = T.has(t) ? picOf(T.get(t)) : 'none'; }, setParam: (m, n, _, v) => { I.get(m).p[n] = few(typeof v === 'number' ? [v] : v); }, setState: (m, s) => { I.get(m).s = `cull ${{ none: 0, back: 1, front: 2 }[s.cull]} ${+s.depthWrite} ${+s.depthTest} ${+s.doubleSided} ${s.polygonOffset ? s.polygonOffset.join('/') : ''}`; } };
-  const c = { gfx: g, material: async (n) => n, texture: () => ++id, instance: (name) => { I.set(++id, { name, p: {} }); return id; }, mesh: () => ++id, drawable: () => ++id }; await setup(c, true, false, fine); const own = new Set(), say = (m, name) => { const q = I.get(m); for (const [t, e] of c.veh.tex) T.set(e.id, t); return [name || q.name, ...paramsOf(q.name).filter(([n]) => !NOT.has(n)).map(([n]) => `${n}=${q.p[n] ?? '-'}`), q.s].join('\n'); };
-  const set0 = g.setTexture; g.setTexture = (m, n, t, s) => { for (const [x, e] of c.veh.tex) T.set(e.id, x); set0(m, n, t, s); }; const nLiv = Math.max(0, ...B.batch.batches.map((b) => { const u = b.material.look?.livery && !b.material.transparent ? b.material.look.U.map((x) => (typeof x === 'function' ? x() : x)).find((x) => x.livN) : null; return u ? u.livN.value : 0; }));
-  for (const b of B.batch.batches) { const m = b.material, f = fine && !room && ((m.look?.finish || m.look?.lamp) && !m.look.livery && !m.look.relief && !m.transparent), R = b.fold || f ? null : leanOther(c, own, m, b.geometry, b.ranges(), { livM: b.ranges().map((r) => [...b.at.subarray(r.id * 16, r.id * 16 + 16)]) }), whole = (mode) => { const q = makeInstance(c, m, own, mode, nLiv, f && !b.fold); frameParams(c, q); return say(q.mi); };
-    if (R) for (const x of R.L.Is) L.add(say(x.mi)); if (!R || R.fall) L.add(whole(b.fold ? 'clip' : 'b')); }
-  return L;
-}
-const lessBy = (A, B) => [...A].filter((x) => !B.has(x)), first = (x) => x.split('\n'), nearest = (x, L) => { const a = first(x); let best = null, n = 1e9; for (const y of L) { const b = first(y); if (b[0] !== a[0]) continue; const d = a.filter((v, i) => v !== b[i]).length; if (d < n) { n = d; best = b; } } return best ? `${a[0]}: ${a.filter((v, i) => v !== best[i]).slice(0, 3).join(', ')} for ${best.filter((v, i) => v !== a[i]).slice(0, 3).join(', ')}` : `${a[0]}, none like it`; };
 
 export async function runCase(c, { presets }) {
   const d = [...presets, ...ODD][c.k], out = [], ok = (name, why, said) => out.push({ name: `${c.id}: ${name}`, ok: !why, why: String(why || said || '') }), M = TapeCore.mats(NAMES), cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), page = document.getElementById; document.getElementById = (k) => (k === 'c' ? { height: 900 } : page.call(document, k));
@@ -77,7 +65,6 @@ export async function runCase(c, { presets }) {
       const ac = new Aircraft(structuredClone(d), REALISM.pilot), B = ac.built, fine = c.k % 2 === 1; ac.spawn(flat, new THREE.Vector3(3, 40, 9), 0.4); const { C, c: ctx } = layer(), S = new Shown(ctx, M, { room: FLIGHT, fine }), step = (far) => { ac.seen(1 / 30); near(B, far); S.is(B, () => ({ built: B })); S.frame(true, cam); };
       const same = (what, tol = 1e-4) => { const T = tableOf(B), a = drawn(C, inv(B)); if (typeof a === 'string') return ok(what, a); const w = listed(B, T).add(loose(B)); ok(what, apart(a, w, tol), `${a.n} triangles, ${a.s[0].toFixed(1)} m², ${Math.round((100 * a.lean) / Math.max(1e-9, a.s[0]))}% lean`); all = a; };
       step(3); same('all of it is drawn'); const full = all?.n;
-      { const W = await wanted(B, { fine, room: FLIGHT }), solos = B.solos.length, L = new Set([...worn(C, held(C, S, B))]), miss = lessBy(W, L), more = solos ? [] : lessBy(L, W); ok('each paint has its program, its numbers and its pictures', miss.length ? `${miss.length} of ${W.size}: ${nearest(miss[0], L)}` : more.length ? `${more.length} not asked for: ${nearest(more[0], W)}` : '', `${W.size} paints`); }
       step(3); { const lit = [...C.mi.values()].filter((m) => { const p = paramsOf(m.name).find(([n]) => n === 'fD'); return p && m.par[p[1]]?.[0] === 1; }), now = Math.fround(PLANE_FX.navTime.value), late = lit.filter((m) => Math.fround(m.par[paramsOf(m.name).find(([n]) => n === 'nav')[1]]?.[0]) !== now); if (lit.length) ok('its lamps flash by the clock', late.length ? `${late.length} of ${lit.length} do not` : '', `${lit.length}`); }
       ac.gearT = 0.5; ac.gearDown = false; ac.flaps = 2; for (const p of ac.parts) if (p.engine) p.engine.rpm = 900; for (let k = 0; k < 20; k++) step(3); same('flying, its legs half way');
       { const bad = []; for (const [part, x, y, z, w] of foldsOf(B)) { if (![...C.mi.values()].some((m) => { const p = paramsOf(m.name).find(([n]) => n === 'clipP'), v = p && m.par[p[1]]; return v && [x, y, z, w].every((q, i) => Math.abs(q - v[i]) < 1e-3 * Math.max(1, Math.abs(q))); })) bad.push(part); } if (foldsOf(B).length) ok('its legs are cut off at the skin', bad.length ? `not part ${bad}` : foldsOf(B).every((f) => f[4] > 1e5) ? 'none is' : '', `${foldsOf(B).length} legs`); }

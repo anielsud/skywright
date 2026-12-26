@@ -50,7 +50,7 @@
 // Not here, and why: placecheck's canyon marina fallback (Node startchoice + the wiring check at the canyon job);
 // placecheck's "no shaders mid-flight" (every step's stall check); padcheck's/helipadcheck's spawn-everything and --ref
 // pose comparisons (the wiring check: the rule over every preset, the real starts against it).
-import { carsDrawn, recordsOf } from '../ref/airlayers/drawn.js';
+import { carsDrawn, recordsOf } from '../node/drawnrecs.mjs';
 import { heliRun, heliChecks } from '../helipadcheck.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { tour, tourChecks } from '../smoke.js';
@@ -117,8 +117,6 @@ export async function run(T) {
       const how = await begin('Dune Buggy', { landStart: 'park' });
       parkAt = T.F.ac.x.clone();
       archCheck(T, 'Dune Buggy');
-      const st = T.F.world.stunts?.stats;
-      if (st) T.log(`park: ${st.collTris} collision triangles`);
       return how;
     });
 

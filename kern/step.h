@@ -9,6 +9,7 @@
 #include "run.h"
 #include "readouts.h"
 #include "cars.h"
+#include "picture.h"
 namespace game {
 // the page's part. what: STREAM the others' vehicles, and what streams by the traffic; WORLD the World moved on, what it is now put in, and who else is about for the readouts (both at once, but for a flight something of the page's
 // leads: Going::led); LEAD that something, now; OUTS a figure for whoever gets out; BACK it is put away; SCREENS a screen in the cockpit shows the map or the others
@@ -45,15 +46,15 @@ struct Cannon { double part; V3 tip, dir; };
 
 struct Going {
   // from the page. high, arm, spawn: play.h In; crowdT: the crowd's clock; aspect, fov: the camera's; rwyH, north, place: the World's own (sound.h In::place); t: its clock; carsT: the traffic's; led: something of the page's flies it;
-  // then, by its WORLD: night, rain (falling: how hard; 0 none), dry, storm, wind. smokes, smoke: it has some, it is on; boomed: it has been through Mach 1; looks: what its screens show (displays.h)
+  // by its weather (air): night, rain (falling: how hard; 0 none), dry, storm, wind. smokes, smoke: it has some, it is on; boomed: it has been through Mach 1; looks: what its screens show (displays.h); shut: nobody can get out of it (there's no figure for them)
   // for the page: seat: whose view it is (-1: from outside); boom, shock: how hard the picture is shaken; lanes: the lanes' heights are wanted; due: which readouts were written (RoState); pieces: the map's sheet is to be sent, not lent; sees: the g shows on the eyes
-#define SP_NUMS(X) X(high) X(arm) X(spawn) X(crowdT) X(aspect) X(fov) X(rwyH) X(north) X(place) X(t) X(carsT) X(led) X(night) X(rain) X(dry) X(storm) X(wind) X(smokes) X(smoke) X(boomed) X(looks) X(ctl) \
+#define SP_NUMS(X) X(high) X(arm) X(spawn) X(crowdT) X(aspect) X(fov) X(rwyH) X(north) X(place) X(t) X(carsT) X(led) X(night) X(rain) X(dry) X(storm) X(wind) X(smokes) X(smoke) X(boomed) X(looks) X(ctl) X(shut) \
   X(seat) X(boom) X(shock) X(lanes) X(due) X(pieces) X(sees)
 #define N_(n) double n;
   SP_NUMS(N_)
 #undef N_
   enum { RIG, SEATS, READ, HEARD, TOWN, LAMPS, SCREENS_, ROUND, CANNONS, SEAT_OF, HOW_MANY }; void* with[HOW_MANY]; // (what the page says once, and again when it is another)
-  enum { IDS, SEAT_NAMES, WORDS, TRACK, RUNWAY, TEXTS }; char* text[TEXTS]; // (the parts' ids, the seats' names, the parks' boosts' words: one after another, each ending in a 0; the flight's own facts, as JSON; the runway's name)
+  enum { IDS, SEAT_NAMES, TRACK, RUNWAY, TEXTS }; char* text[TEXTS]; // (the parts' ids, the seats' names: one after another, each ending in a 0; the flight's own facts, as JSON; the runway's name)
   Sortie* S; double *d, id; i32* n; double was; V3 spot; double way; i32 sits; const double* number; i32 nCannon; // (d, n: the vehicle's block (flight.h); was: the view before getting out; number: each part's place in its design)
 
   template <class T> T* its(int k) const { return (T*)with[k]; } Whole& W() const { return *its<Whole>(ROUND); } Perch& rig() const { return *its<Perch>(RIG); } Controls& C() const { return *border::controlsOf(*S->B); }
@@ -67,7 +68,7 @@ struct Going {
     const Vehicle A = vehicleAt(d, n); const Head& h = A.h; Whole& R = W(); Afoot& K = *R.its<Afoot>(Whole::AFOOT); Play& P = *R.its<Play>(Whole::PLAY); if (j.what == Sortie::SPOT || j.what == Sortie::OUT) { FL.EN = {}; FL.EN.shapes = R.in.built != 0; }
     switch (j.what) {
       case Sortie::ACT: act((int)j.a, A); return true;
-      case Sortie::SPOT: { const bool any = outOf(A, 0, K.seats); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
+      case Sortie::SPOT: { const bool any = shut == 0 && outOf(A, 0, K.seats); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
       case Sortie::OUT: { m_step(SP_OUTS); if (K.you) K.you->place(spot.x, spot.z, way, spot.y + 1); was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode; rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); C().setVehicle(Controls::WALK); S->B->tellText(border::Run::Tell::station, "", 0, 0, 0); S->stepped(true); return true; }
       case Sortie::IN_: m_step(SP_BACK); C().setVehicle((int)ctl); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); return true;
       case Sortie::FIX: if (K.you) { K.you->fixing = FIXING; K.you->tick = 0; } return true;
@@ -85,6 +86,17 @@ struct Going {
   }
   // which of the stunt park's features it is at, o: x, z in the park, how far round the loop; 0: none
   static const char* where(const Play& P, V3 x, double* o) { static const char* AT[] = {"loop", "loop_entry", "mesa_jump", "bowl", "ramp", "track"}; if (!P.stunts || !P.stunts->stunt) return 0; P.stunts->stunt->where(x, o); return o[0] != 0 ? AT[(int)o[0] - 1] : 0; }
+
+  // ---- the World's weather, as what flies and what is heard have it: read where it lies, before the frame and again once the World has moved on. lamps, fog: as the vehicle's lamps have them (nightlamps.h)
+  void air() {
+    Whole& R = W(); const Weather* X = R.its<Weather>(Whole::WEATHER); if (!X) return; const WeatherNums& s = X->s; night = s.night != 0; rain = s.rainOn != 0 ? s.rain : 0; dry = s.rain == 0; storm = s.storm != 0; wind = s.wind;
+    R.in.dark = night != 0 || s.dark > 0.5; R.in.damp = s.rain * 0.3 + s.cover * 0.15; R.in.lamps = s.nightK; R.in.fog = s.murk * 0.6;
+  }
+  // ---- how a drawn frame's picture is taken, a paused one's too (picture.h): all that isn't the camera itself, which whoever draws has put in, with the core's half side and how far the far ground goes
+  void picture(Picture& K, double dt, bool full) const {
+    Whole& R = W(); const Vehicle A = vehicleAt(d, n); const Head& h = A.h; const Perch& Q = rig(); const Sight* G = R.its<Sight>(Whole::SIGHT); const bool whole = h.dead == 0 && h.wrecked == 0;
+    K.in.dt = dt; K.in.t = R.its<Play>(Whole::PLAY)->out.t; K.in.full = full; K.in.grey = sees != 0 && G ? G->grey : 0; K.in.ac = V(h, x); K.in.radius = h.radius; K.in.whole = whole; K.in.seat = (int)Q.mode == Eye::COCKPIT && h.dead == 0 ? Q.room : 0; if (const Weather* X = R.its<Weather>(Whole::WEATHER)) K.take(*X);
+  }
 
   // ---- the camera, before the frame that moves it and after. dt: the frame's real time; moved: the game's
   void before(double dt, double moved) {
@@ -111,7 +123,7 @@ struct Going {
   void parks(const Ev& e) {
     char s[120]; Json j; j.start(s, sizeof s); const double* a = e.a; const auto good = [&] { put(2, s); };
     switch ((int)e.kind) {
-      case P_BOOST: put(0, a[0] < 0 || !text[WORDS] ? "BOOST!" : nth(text[WORDS], (int)a[0]), 1200); break;
+      case P_BOOST: { const Play* P = W().its<Play>(Whole::PLAY); put(0, a[0] < 0 || !P || !P->stunts ? "BOOST!" : pkSays(P->stunts, (int)a[0]), 1200); break; } /* (what a pad says: kern/parks.h; the water park's strips say none) */
       case P_AIR: j.raw("BIG AIR! "); Sortie::tenths(j, a[0]); j.raw(" s"); if (a[1] >= 0) { j.raw(" · "); Sortie::tenths(j, a[1]); j.raw(" m up"); } good(); break;
       case P_LOOP: put(0, "LOOP THE LOOP!", 1200); break;
       case P_TRY: tried(a); break;
@@ -181,7 +193,7 @@ struct Going {
 
   // ---- the step. real: s -> whether it was flown (else it's paused)
   bool step(double real) {
-    if (!S->step(real)) return false; while (S->nJob && does(S->job[S->atJob & 63])) { S->atJob++; S->nJob--; } clocked(); /* (the mixer's clock: what this step sounds counts from now) */
+    if (!S->step(real)) return false; while (S->nJob && does(S->job[S->atJob & 63])) { S->atJob++; S->nJob--; } clocked(); /* (the mixer's clock: what this step sounds counts from now) */ air();
     Whole& R = W(); Play& P = *R.its<Play>(Whole::PLAY); Eye& E = *R.its<Eye>(Whole::EYE); const double* c = C().out; const bool foot = S->foot != 0, lead = led != 0; boom = shock = lanes = due = 0;
     P.in = {real, (double)foot, c[0], c[1], c[2], c[3], c[5], c[6], c[7], c[4], smoke, high, arm, S->stallWarn, spawn, led, (double)(S->M && S->M->on())}; Afoot& K = *R.its<Afoot>(Whole::AFOOT); K.in = {c[8], c[9], E.out.heading + C().look.yaw, (double)(c[10] != 0), (double)(S->jump != 0), 0, crowdT}; S->jump = 0;
     if (lead) { rnFly(&R, d, n, id, S); sonic(); m_step(SP_LEAD); Vehicle A = vehicleAt(d, n); if (P.own) { P.own->seen(A, d, n, P.out.dt); P.lie(); } } // (nothing breaks then, and nobody is out of it)
@@ -192,7 +204,7 @@ struct Going {
     if (smoke != 0 && A.h.dead == 0) { const Cannon* G = its<Cannon>(CANNONS); for (int k = 0; k < nCannon; k++) if (A.P[(int)G[k].part].alive != 0) Wake::jet(*R.its<Fx>(Whole::FX), A, G[k].tip, G[k].dir); } // (a fireboat's monitors squirt water)
     const V3 at = E.out.at; if (Street* T = R.its<Street>(Whole::STREET)) lanes = trAfter(T, its<Lights>(LAMPS), at.x, at.z, carsT + dt, R.in.clock, R.out.drove != 0);
     if (lead) { m_step(SP_STREAM); before(real, dt); R.in.rush = R.in.rush != 0 && ((Head*)d)->rocketK > 0.5; rnSee(&R, d, n, id, S); after(real); m_step(SP_WORLD); } else m_step(SP_STREAM | SP_WORLD);
-    sound(real); readouts();
+    air(); sound(real); readouts();
     if (S->debug != 0) { const Head& h = *(Head*)d; const double v[10] = {h.alpha * 57.3, h.g, h.airspeed, h.mass, h.comx, h.comy, h.comz, h.wx, h.wy, h.wz}; float* o = S->B->show<border::Run>().dbg; for (int k = 0; k < 10; k++) o[k] = (float)v[k]; }
     return true;
   }
@@ -212,6 +224,7 @@ EX(spEnd) void spEnd(Going* G) { if (G->S->going == G) G->S->going = 0; hfree((v
 EX(spWith) void spWith(Going* G, int what, void* p) { G->with[what] = p; }
 EX(spText) void spText(Going* G, int which, const char* s, int len) { AtHome x; hfree(G->text[which]); char* t = G->text[which] = (char*)halloc(len + 2); memcpy(t, s, len); t[len] = t[len + 1] = 0; }
 EX(spCannons) void spCannons(Going* G, const double* c, int k) { AtHome x; hfree(G->with[Going::CANNONS]); G->with[Going::CANNONS] = halloc(k * sizeof(Cannon) + 8); memcpy(G->with[Going::CANNONS], c, k * sizeof(Cannon)); G->nCannon = k; }
+EX(spPicture) const double* spPicture(Going* G, Picture* K, double dt, int full) { G->picture(*K, dt, full != 0); return &K->out.u; }
 EX(spStep) int spStep(Going* G, double dt) { return G->step(dt); }
 // which view, which seat, by the page's hand: the tests', the tools', the start of a flight. -> Perch::TURN, NEAR
 EX(spPerch) Perch* spPerch() { AtHome x; Perch* Q = (Perch*)halloc(sizeof(Perch)); memset((void*)Q, 0, sizeof *Q); Q->wish = -1; return Q; }
