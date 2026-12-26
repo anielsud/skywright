@@ -2,6 +2,7 @@
 //   run_test PARTS.bin check                                   the run's own test: taken off, paused, crashed, again, home; every stock design; Low and Ultra
 //   run_test PARTS.bin TIER '{the flight's words}' SECONDS     a flight begun, its state said every second
 #include "run.h"
+#include "figure.h"
 #include "frame.h"
 #include "hooks.h"
 #include "placeHost.h"
@@ -76,6 +77,6 @@ static int check(const Bytes& parts) {
 }
 int main(int argc, char** argv) {
     runDice(getenv("DICE") ? uint32_t(atoi(getenv("DICE"))) : 1);
-    if (argc < 3) return 2; Bytes parts; if (!readAll(argv[1], parts)) return 2; hookStops = [](const char* why) { printf("STOPPED: %s\n", why); fflush(stdout); }; if (!strcmp(argv[2], "check")) return check(parts); if (argc < 5) return 2;
+    if (argc < 3) return 2; Bytes parts; if (!readAll(argv[1], parts)) return 2; static Bytes made[2]; { const std::string d(argv[1], strlen(argv[1]) - strlen("parts.bin")); if (!readAll((d + "vehicles.bin").c_str(), made[0]) || !readAll((d + "models.bin").c_str(), made[1])) return 2; if (const std::string s = figOpen(made[0].data(), made[0].size(), made[1].data(), made[1].size()); !s.empty()) { puts(s.c_str()); return 2; } } hookStops = [](const char* why) { printf("STOPPED: %s\n", why); fflush(stdout); }; if (!strcmp(argv[2], "check")) return check(parts); if (argc < 5) return 2;
     Game G(parts, atoi(argv[2])); if (!G.up(argv[3])) return 1; for (int k = 0; k < atoi(argv[4]); k++) { puts(runSays().c_str()); G.fly(1); } for (auto& s : G.told) printf("  the page heard %s\n", s.c_str()); return 0;
 }

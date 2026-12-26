@@ -1,4 +1,5 @@
 #include "run.h"
+#include "figure.h"
 #include "hooks.h"
 #include "placeHost.h"
 #include <map>
@@ -19,14 +20,14 @@ const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t 
 const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_ogBegan(Flying*); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
 const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); int game_ogLeft(const Flying*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
 }
-void (*runDraws)(const Ran&, bool) = nullptr;
+void (*runDraws)(const Ran&, bool) = nullptr; void (*runUndraws)(Figure*) = nullptr;
 namespace {
 enum { MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13 }; enum { SKIP = 2, FLIES = 16 }; // (kern/run.h Job, tick)
 enum { T_LOADING = 1, T_PHASE, T_BEGAN = 5, T_SAY = 11 }; enum { P_LOAD, P_WORLD, P_SETUP, P_COMPILE, P_FRAME, P_EFFECTS, P_SETTLE }; // (border/run.h RUN_TELLS; the page's PHASES)
 enum { AT_START = 1, MORE = 1, WAITS = -1, FAILED = -2, WX = 49 }; const double SLICE = 12; // (placeWhole.h; WX: plSay's: its weather; SLICE: ms of a World's making a frame, one step at least)
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
 struct Run {
-    void* B = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; std::unique_ptr<World> W; bool building = false, stood = false; double share = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0; std::string why, last;
+    void* B = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; Figure* fig = nullptr; std::unique_ptr<World> W; bool building = false, stood = false; double share = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0; std::string why, last;
     double& n(const char* k) { return ((double*)S)[at.at(k)]; }
     void tell(int what, double a = 0, double b = 0, double c = 0, const char* s = nullptr) { game_rnTell(S, what, a, b, c, s); }
     uint32_t gDice = 0;
@@ -51,10 +52,11 @@ struct Run {
     }
     void begin() {
         const double* all = designs_stockAll(); if (!game_ogStock(all, int(words[3]))) { fail("no such design to fly"); return; } game_worldIn(W->home); F = game_ogNew(S, read); if (!F) { const std::string s = game_ogWhy(); fail(s); return; }
+        { const double* p = all + 2; for (int k = 0; k < int(words[3]); k++) p += 1 + int(*p) * 16; std::string s; fig = figMake(F, p + 1, int(*p), int(words[3]), out.weather, s); if (!fig) { game_worldIn(W->home); game_ogEnd(F); F = nullptr; fail(s); return; } game_worldIn(W->home); } // (what is seen of it: figure.cpp)
         const char* b = game_ogBegan(F); game_sndBegin(M, game_rnFlight(S), strstr(b, "\"running\":true") != nullptr); tell(T_BEGAN, 0, 0, 0, b); if (game_ogHead(F)[at_("hasEngine")] == 0) tell(T_SAY, 0, 0, 0, "glider"); n("pending") = 0; n("warmT") = p_clock(); out.flight = ++flights; out.eye = game_ogEye(F); out.head = game_ogHead(F); game_worldIn(nullptr);
     }
     static int at_(const char* k); // (a number of the vehicle's head)
-    void unmake(bool again) { ++load; if (F) { game_worldIn(W->home); game_ogEnd(F); F = nullptr; game_worldIn(nullptr); } out.eye = out.head = nullptr; out.flying = false; game_sndBegin(M, -1, 1); if (!again) { game_rnBetter(S); drop(); } }
+    void unmake(bool again) { ++load; if (F) { if (runUndraws) runUndraws(fig); figEnd(fig, F); fig = nullptr; game_worldIn(W->home); game_ogEnd(F); F = nullptr; game_worldIn(nullptr); } out.eye = out.head = nullptr; out.flying = false; game_sndBegin(M, -1, 1); if (!again) { game_rnBetter(S); drop(); } }
     void drain() {
         for (;;) {
             if (W) game_worldIn(W->home); const int d = game_rnDo(S); game_worldIn(nullptr); if (!d) return;
@@ -83,10 +85,11 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
+Figure* runFigure() { return R.fig; }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runSays() {
     char b[800]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
-    snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"wrecked\":%g,\"parts\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"}",
-        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), q("mass"), e[0], e[1], e[2], R.why.c_str()); return b;
+    snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"wrecked\":%g,\"parts\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\",\"figure\":",
+        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), q("mass"), e[0], e[1], e[2], R.why.c_str()); return b + figSays(R.fig) + "}";
 }
