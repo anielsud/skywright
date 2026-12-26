@@ -44,6 +44,7 @@ const sheet = (yb) => { const M = { V: [], I: [], yb, quad(k, ...P) { const a = 
 const up = (x0, x1, z0, z1, h) => [[x0, h(x0), z0], [x0, h(x0), z1], [x1, h(x1), z1], [x1, h(x1), z0]]; // (a level or sloping piece facing up)
 const down = (...a) => up(...a).reverse();
 const G = 0, ROAD = 1, SIDE = 4, DECK = 6, UNDER = 7, TUBE = 9, FLOOR = 10, WATER = 14;
+export { files, sheet, up, both, bits, sg, cat }; // (tools/test/squarejoin.js)
 function town() {
   const A = sheet(-300), B = sheet(-900), hump = (x) => 5 + Math.max(0, 40 - Math.abs(x - 200)) * 0.05;
   A.quad(G, ...up(0, 400, 0, 100, () => 5)); for (const [a, b] of [[0, 160], [160, 200], [200, 240], [240, 400]]) A.quad(ROAD, ...up(a, b, 100, 110, hump)); A.quad(G, ...up(0, 400, 110, 300, () => 5)).quad(WATER, ...up(0, 400, 300, 340, () => 4)).quad(WATER, ...up(0, 400, 340, 360, () => 0)).quad(G, ...up(0, 400, 360, 400, () => -2));
