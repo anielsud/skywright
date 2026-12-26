@@ -73,7 +73,7 @@ let flown = null, lastPerf = null, dlState = null; // (flown: what flies, for fl
 const about = (design, stats, code) => { flown = designSummary(design, stats, buildStats.base, code); return { plane: planeLabel(design), kind: planeKind(stats), design_hash: flown.design_hash, base: flown.base }; };
 const tellHow = () => fly.tell(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, PACES.indexOf(paceMode())), applyQuality = () => { tellHow(); link.frame(); };
 const leaveTunnel = () => { link.do('run.tunnel', 0); link.frame(); };
-const game = gameSide({ link, LS, settings, canvas, isTouch, flightCfg, analytics, audio, hud, net, onAction, firstTier: () => firstTier, view: () => [window.innerWidth, window.innerHeight], tell: tellHow, pace: paceMode, dl: () => dlState, leaveTunnel,
+const game = gameSide({ yard: () => yard, link, LS, settings, canvas, isTouch, flightCfg, analytics, audio, hud, net, onAction, firstTier: () => firstTier, view: () => [window.innerWidth, window.innerHeight], tell: tellHow, pace: paceMode, dl: () => dlState, leaveTunnel,
   stepped: () => { controls.draw(); fly.draw(); hud.draw(); gvis.draw(link.P.readouts.look); }, label: (d) => planeLabel(d), about, name: () => yard.design.name, look: () => gvis, perf: () => lastPerf });
 
 // ---------- hangar ----------

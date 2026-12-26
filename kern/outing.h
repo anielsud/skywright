@@ -69,10 +69,10 @@ struct Flying {
       bool stands = false; for (int k = 0; k < np; k++) { const bench::Fact& f = *bench::factOf(P[row[k]].id); stands |= f.gear != 0 && (f.floats == 0 || f.skid != 0); }
       const bool car = L.car != 0 && L.heli == 0, afloat = L.boat != 0 || L.floats != 0 || called(w.start, "water"); at = {}; at.slot = (int)clampd(w.slot, 0, 15); starts::Place here = {}; double sea[3] = {}, river[3] = {}; int wet = 0; const Built* B = W.built;
       if (afloat) { double own[2] = {}; const bool named = lagoon(W.data->id, own), flows = W.data->start(river); wet = water(named, own[0], own[1], flows, sea[0], sea[1]); if (wet == 2) memcpy(sea, river, 24); } here.water = wet != 0;
-      whole::Site site = {}; here.site = whole::siteOf(W, L.heli != 0, L.boat != 0, site); here.afloat = site.afloat; const sites::Park* wetPark = B && B->park[2].there ? &B->park[2] : 0; here.wpark = wetPark != 0;
+      whole::Site site = {}; here.site = whole::siteOf(W, L.heli != 0, L.boat != 0, site); here.afloat = site.afloat; Peers* others = together(); here.busy = others && here.site && others->near(site.x, site.z, site.r + 10, site.y, 40, false); /* (src/making.js siteBusy) */ const sites::Park* wetPark = B && B->park[2].there ? &B->park[2] : 0; here.wpark = wetPark != 0;
       const int land = among(w.land, STARTS, 10, PARK); const sites::Park* lot = 0; Spot on = {}; if (car) { if (land == ROAD) here.park = street(W, on); else { lot = B && land == EVEL && B->park[1].there ? &B->park[1] : B && B->park[0].there ? &B->park[0] : 0; here.park = lot != 0; } }
       const Choice c = choose({L.car != 0, L.boat != 0, L.heli != 0, L.vertical != 0, L.floats != 0, L.wingArea, stands, h.hasEngine != 0}, {among(w.start, STARTS, 10, RUNWAY), land, among(w.boat, STARTS, 10, MARINA), called(w.mode, "landing")}, here);
-      strip = (int)w.rwy == 1 ? 1 : 0; stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; const int slot = at.slot; at.spawn = c.spawn; at.site = c.site ? site.name : 0;
+      strip = (int)w.rwy == 1 ? 1 : 0; if (others) { for (int k = 0; k < 2; k++) others->rwy[k] = W.strip[k].x; strip = others->runway(2, W.strip[0].len / 2 + 300, W.data->spot.rwyH + 25); } /* (in a session: the one with the fewest pilots on it) */ stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; const int slot = at.slot; at.spawn = c.spawn; at.site = c.site ? site.name : 0;
       if (c.spawn == SPAWN_WATERPARK) { const V3 q = waits(*wetPark, WATERPARK, slot); at.x = q.x; at.z = q.z; at.heading = facing(*wetPark); }
       else if (c.spawn == SPAWN_AFLOAT || c.spawn == SPAWN_STAND) { at.x = site.x; at.z = site.z; at.heading = site.heading; at.over = site.y; if (site.afloat) { const V3 q = site.beside(slot); at.x = q.x; at.z = q.z; } }
       else if (c.spawn == SPAWN_WATER) { at.x = sea[0]; at.z = sea[1]; at.heading = sea[2]; }
@@ -95,6 +95,7 @@ struct Flying {
     }
     S->made(p_clock(), kind, real); if (at.says) S->later(p_clock(), 3800, Sortie::T_PARK); S->stays = going->shut != 0; return true;
   }
+  Peers* together() const { return S->B->take<border::Online>().on != 0 ? S->B->its<Peers>(border::Online::NO) : 0; } // (the others, in a session)
   // put where it starts, on the ground or the water
   void stand(Vehicle& A) const {
     double x = at.x, z = at.z, way = at.heading; if (at.road) { x -= at.fwd.x * 12 * at.slot; z -= at.fwd.z * 12 * at.slot; way = jatan2(-at.fwd.x, -at.fwd.z); } made::spawn(A, x, z, way, 0, false, 0, 0);

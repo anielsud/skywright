@@ -16,7 +16,7 @@ static void tracked(const Flying& F) {
   ::Json J(S.cfg, border::Border::len(S.cfg)); J.obj([&](::Json::Str k) {
     ::Json::Str* to = k.is("location") ? &place : k.is("realism") ? &real : k.is("mode") ? &mode : k.is("weather") ? &sky : 0; if (to && J.at() == '"') { *to = J.str(); return; } if (k.is("time") && J.at() != 'n') { hour = J.num(); return; }
     if (k.is("about") && J.at() == '{') { about = J.p; J.obj([&](::Json::Str q) { if (q.is("plane") && J.at() == '"') plane = J.str(); else J.skip(); }); end = J.p; return; } J.skip(); });
-  Json j; j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); rawText(j, "realism", real); rawText(j, "mode", mode); j.s("start", startId(F)); j.f("time_of_day", hour); rawText(j, "weather", sky); j.b("online", false); j.b("engine", h.hasEngine != 0); if (about) j.fields((const char*)about, (int)(end - about)); j.close();
+  Json j; j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); rawText(j, "realism", real); rawText(j, "mode", mode); j.s("start", startId(F)); j.f("time_of_day", hour); rawText(j, "weather", sky); j.b("online", F.together() != 0); j.b("engine", h.hasEngine != 0); if (about) j.fields((const char*)about, (int)(end - about)); j.close();
   if (j.full) { j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); j.close(); } /* (a name past all sense: what matters stays right) */
   Json w; w.start(WHERE_, sizeof WHERE_); for (u32 i = 0; i < place.n; i++) w.put((char)place.p[i]); w.raw(" · "); for (u32 i = 0; i < plane.n; i++) w.put((char)plane.p[i]);
 }

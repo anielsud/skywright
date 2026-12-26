@@ -1,6 +1,7 @@
 #include "run.h"
 #include "figure.h"
 #include "hooks.h"
+#include "others.h"
 #include "yardHost.h"
 #include "placeHost.h"
 #include <map>
@@ -62,7 +63,7 @@ struct Run {
         mark_(2); const char* b = game_rcBegan(F, kept); game_sndBegin(M, game_rnFlight(S), strstr(b, "\"running\":true") != nullptr); tell(T_BEGAN, 0, 0, 0, b); if (game_ogHead(F)[at_("hasEngine")] == 0) tell(T_SAY, 0, 0, 0, "glider"); n("pending") = 0; n("warmT") = p_clock(); out.flight = ++flights; out.eye = game_ogEye(F); out.head = game_ogHead(F); game_worldIn(nullptr);
     }
     static int at_(const char* k); // (a number of the vehicle's head)
-    void unmake(bool again) { ++load; if (F) { game_worldIn(W->home); game_rcOver(F, again); if (runUndraws) runUndraws(fig); figEnd(fig, F); fig = nullptr; game_worldIn(W->home); game_ogEnd(F);  F = nullptr; game_worldIn(nullptr); } out.eye = out.head = nullptr; out.flying = false; game_sndBegin(M, -1, 1); if (!again) { game_rnBetter(S); drop(); } }
+    void unmake(bool again) { ++load; if (F) { game_worldIn(W->home); game_rcOver(F, again); othersEnd(fig, W->home); if (runUndraws) runUndraws(fig); figEnd(fig, F); fig = nullptr; game_worldIn(W->home); game_ogEnd(F);  F = nullptr; game_worldIn(nullptr); } out.eye = out.head = nullptr; out.flying = false; game_sndBegin(M, -1, 1); if (!again) { game_rnBetter(S); drop(); } }
     void drain() {
         for (;;) {
             if (W) game_worldIn(W->home); const int d = game_rnDo(S); game_worldIn(nullptr); if (!d) return;
@@ -75,7 +76,7 @@ struct Run {
     void frame(double now, double aspect, int busy) {
         frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if (o & SKIP) return; drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
         if (F) {
-            game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; } out.flying = true; out.t += heard ? dt : 0;
+            game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; othersFrame(B, F, fig, W->home, out.weather, dt); n("players") = othersMany(B); } out.flying = true; out.t += heard ? dt : 0;
             if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); } } }
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
@@ -104,7 +105,7 @@ Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runMore() {
-    static const double NOBODY[6] = {}; const double* w = R.F ? game_ogOn(R.F) : nullptr; if (!w) w = NOBODY; char b[400]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; snprintf(b, sizeof b, "\"wrecked\":%g,\"left\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"foot\":[%.2f,%.2f,%.2f,%.3f,%.2f,%g],\"figure\":", q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), w[0], w[1], w[2], w[3], w[4], w[5]); std::string o = b + figSays(R.fig); const YardSays& Y = yardSays(); double mv = 0; for (auto& [k, m] : Y.moved) mv = std::max(mv, sqrt(m[3] * m[3] + m[7] * m[7] + m[11] * m[11])); const double* c = game_hgAt(game_hgOf(R.B), 1); const int32_t* st = game_hgState(game_hgOf(R.B));
+    static const double NOBODY[6] = {}; const double* w = R.F ? game_ogOn(R.F) : nullptr; if (!w) w = NOBODY; char b[400]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; snprintf(b, sizeof b, "\"wrecked\":%g,\"left\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"foot\":[%.2f,%.2f,%.2f,%.3f,%.2f,%g],\"figure\":", q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), w[0], w[1], w[2], w[3], w[4], w[5]); std::string o = b + figSays(R.fig) + ",\"others\":" + othersSays(); const YardSays& Y = yardSays(); double mv = 0; for (auto& [k, m] : Y.moved) mv = std::max(mv, sqrt(m[3] * m[3] + m[7] * m[7] + m[11] * m[11])); const double* c = game_hgAt(game_hgOf(R.B), 1); const int32_t* st = game_hgState(game_hgOf(R.B));
     snprintf(b, sizeof b, ",\"bench\":{\"parts\":%d,\"chosen\":%d,\"built\":%d,\"coarse\":%d,\"moves\":%d,\"moved\":%.3f,\"crew\":%d,\"round\":%.2f,\"why\":\"%s\"}", st[1], st[2], Y.built, Y.quick, Y.moves, mv, Y.crew, c[17], Y.why.c_str()); o += b; if (const double* T = R.wind ? game_waSays(R.wind) : nullptr) { snprintf(b, sizeof b, ",\"wind\":[%.2f,%.2f,%.1f,%.1f,%.2f,%d]", T[0], T[1], T[2], T[3], T[4], int(T[5])); o += b; } return o; // (moved: how far, m, from where it was built)
 }
 std::string runSays(bool all) {

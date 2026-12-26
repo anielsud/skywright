@@ -20,9 +20,9 @@ static int plantsIn() { auto& F = plants::file(); if (F.on) { asked = false; ret
 // what stands about, told to what runs into it (the page: src/hitsK.js look)
 static void solid(Making& M) { HITS.alone = 1; hiGive(M.grown ? M.grown->G : 0, M.sky_ ? M.sky_->so : M.towns ? &M.towns->S : 0, M.towns && !M.sky_ ? &M.towns->V : 0, M.wreck); hiTubes(M.walls.p, M.walls.n / 8); }
 // the place's own start for a kind of vehicle, instead of the runway: a helicopter's pad on a roof (y: its deck, which it stands on), a boat's at the marina's channel mouth, facing open water (y: the water). false: it has none
-struct Site { double x, z, y, heading; bool afloat; const char* name; /* (those who start together lie side by side: src/world.js) */ V3 beside(int slot) const { const double d = slot ? (slot % 2 ? -14. : 14.) * ((slot + 1) / 2) : 0; return {x + fcos(heading) * d, y, z - fsin(heading) * d}; } };
+struct Site { double x, z, y, heading; bool afloat; const char* name; double r; /* (those who start together lie side by side: src/world.js) */ V3 beside(int slot) const { const double d = slot ? (slot % 2 ? -14. : 14.) * ((slot + 1) / 2) : 0; return {x + fcos(heading) * d, y, z - fsin(heading) * d}; } };
 static bool siteOf(const Making& M, bool heli, bool boat, Site& s) {
-  const Built* B = M.built; if (!B) return false; if (heli) for (int k = 0; k < B->decks.n; k++) if (const sites::Deck& q = B->decks.d[k]; q.start) { s = {q.x, q.z, q.y, q.heading, false, q.name}; return true; }
+  const Built* B = M.built; if (!B) return false; if (heli) for (int k = 0; k < B->decks.n; k++) if (const sites::Deck& q = B->decks.d[k]; q.start) { s = {q.x, q.z, q.y, q.heading, false, q.name}; s.r = q.D; return true; }
   if (boat && B->quay.n > 8) { const double* q = B->quay.p; s = {q[6], q[7], q[2], q[8], true, M.data->spot.river ? "the river landing" : "the marina"}; return true; } return false;
 }
 static int more(double ms) {

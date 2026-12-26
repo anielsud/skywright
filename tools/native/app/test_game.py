@@ -6,7 +6,7 @@ import glob, json, os, sys, time, urllib.request, zipfile
 sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import websockets.sync.client
 import test_store
-REPO = test_store.REPO; ID = 'com.skywright.frame'
+REPO = test_store.REPO; ID = 'com.skywright.frame'; TOOLS = 9334 + int(os.environ.get('PORT', 5580)) - 5580 # (a port of the Mac's own for each emulator: two runs at once, each with its PORT, keep apart)
 # in the page: its own modules, a receiver in place of the statistics service, and what the game's module or picture would have been fetched as
 READY = "(async () => { const { link } = await import('./src/link.js'); return !!link.P?.run && !document.querySelector('#splash') && link.P.run.state === 0 && !!document.querySelector('#stats')?.textContent; })()"
 CATCH = """(async () => { const { Analytics } = await import('./src/analytics.js'), was = Analytics.prototype.capture; window.__told = []; window.__sent = [];
@@ -26,8 +26,8 @@ def run(apk, g):
         def page():
             pid = adb('shell', 'pidof', ID).strip()
             if not pid: return None
-            adb('forward', 'tcp:9334', f'localabstract:webview_devtools_remote_{pid}')
-            try: L = json.load(urllib.request.urlopen('http://127.0.0.1:9334/json', timeout=10))
+            adb('forward', f'tcp:{TOOLS}', f'localabstract:webview_devtools_remote_{pid}')
+            try: L = json.load(urllib.request.urlopen(f'http://127.0.0.1:{TOOLS}/json', timeout=10))
             except OSError: return None
             return next((q['webSocketDebuggerUrl'] for q in L if q['type'] == 'page' and q['url'].startswith(site.url) and '__app-boot' not in q['url']), None)
         with websockets.sync.client.connect(wait(page, 'the page', s), max_size=None, open_timeout=30) as w:
@@ -60,13 +60,25 @@ def run(apk, g):
         n0 = js("import('./src/page/lists.js').then(({ PRESETS }) => PRESETS[0].parts.length)"); press('#btn-planes'); press('[data-tab="mine"]'); seen('vehicles'); press('.row2 [data-load="mine:0"]')
         ok(until(lambda: js("document.querySelector('#plane-name').value") == 'Test Bird', 20) and P('hangar.told') > 0, 'a saved vehicle, chosen from the menu'); seen('chosen')
         # building: a part touched, held up by a button, a new one put on, taken off, a step back (kern/yard.h; what it's built of: yardHost.cpp)
-        B = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['bench']; b = B(); ok(b['parts'] == n0 + 1 and b['built'] > 0 and b['crew'] > 0 and 1 < b['round'] < 30 and not b['why'], f'it is built on the bench, somebody in it: {b}')
-        mid = lambda: js("(() => { for (const [x, y] of [[.5, .5], [.5, .55], [.45, .5], [.55, .5], [.5, .45]]) { const e = document.elementFromPoint(innerWidth * x, innerHeight * y); if (e?.tagName === 'CANVAS' || e?.id === 'hangar-ui' || e === document.body) return [innerWidth * x * devicePixelRatio, innerHeight * y * devicePixelRatio]; } return null; })()")
-        def tap(at): adb('shell', 'input', 'tap', *[str(int(v)) for v in at]); time.sleep(1)
-        at = wait(mid, 'somewhere on the picture', 30); tap(at); r = until(lambda: (lambda b: b['chosen'] >= 0 and b)(B()), 10); ok(r and not js("document.querySelector('#sel-panel').hidden"), f"a part touched is chosen: {r}"); seen('touched')
-        m = B(); x, y = spot('[data-nudge="m1,1"]'); adb('shell', 'input', 'swipe', x, y, x, y, '1500'); b = B(); ok(b['moves'] > m['moves'] + 3, f"held up, it moves: {b['moves'] - m['moves']} steps"); r = until(lambda: (lambda b: b['built'] > m['built'] and b['moved'] == 0 and b['crew'] > 0 and b)(B()), 10); ok(r, f'and is built again: {r or B()}')
-        n = B()['parts']; press('[data-cat="fuselage"]'); press('#part-list .part-card'); tap(at); r = until(lambda: (lambda b: b['parts'] > n and b)(B()), 10); ok(r, f'a part chosen from the list, put on where it was touched: {r}'); seen('put')
-        press('[data-del]'); ok(until(lambda: B()['parts'] == n, 10), 'and taken off'); press('#btn-undo'); ok(until(lambda: B()['parts'] > n, 10), 'a step back: there again'); seen('undone'); press('#btn-planes'); press('[data-tab="mine"]'); press('.row2 [data-load="mine:0"]'); ok(until(lambda: B()['parts'] == n0 + 1, 20), 'the saved one again')
+        PART = os.environ.get('PART') # (one of the slow parts by itself: build, tunnel, flight)
+        if PART in (None, 'build'):
+            B = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['bench']; b = B(); ok(b['parts'] == n0 + 1 and b['built'] > 0 and b['crew'] > 0 and 1 < b['round'] < 30 and not b['why'], f'it is built on the bench, somebody in it: {b}')
+            mid = lambda: js("(() => { for (const [x, y] of [[.5, .5], [.5, .55], [.45, .5], [.55, .5], [.5, .45]]) { const e = document.elementFromPoint(innerWidth * x, innerHeight * y); if (e?.tagName === 'CANVAS' || e?.id === 'hangar-ui' || e === document.body) return [innerWidth * x * devicePixelRatio, innerHeight * y * devicePixelRatio]; } return null; })()")
+            def tap(at): adb('shell', 'input', 'tap', *[str(int(v)) for v in at]); time.sleep(1)
+            at = wait(mid, 'somewhere on the picture', 30); tap(at); r = until(lambda: (lambda b: b['chosen'] >= 0 and b)(B()), 10); ok(r and not js("document.querySelector('#sel-panel').hidden"), f"a part touched is chosen: {r}"); seen('touched')
+            m = B(); x, y = spot('[data-nudge="m1,1"]'); adb('shell', 'input', 'swipe', x, y, x, y, '1500'); b = B(); ok(b['moves'] > m['moves'] + 3, f"held up, it moves: {b['moves'] - m['moves']} steps"); r = until(lambda: (lambda b: b['built'] > m['built'] and b['moved'] == 0 and b['crew'] > 0 and b)(B()), 10); ok(r, f'and is built again: {r or B()}')
+            n = B()['parts']; press('[data-cat="fuselage"]'); press('#part-list .part-card'); tap(at); r = until(lambda: (lambda b: b['parts'] > n and b)(B()), 10); ok(r, f'a part chosen from the list, put on where it was touched: {r}'); seen('put')
+            press('[data-del]'); ok(until(lambda: B()['parts'] == n, 10), 'and taken off'); press('#btn-undo'); ok(until(lambda: B()['parts'] > n, 10), 'a step back: there again'); seen('undone'); press('#btn-planes'); press('[data-tab="mine"]'); press('.row2 [data-load="mine:0"]'); ok(until(lambda: B()['parts'] == n0 + 1, 20), 'the saved one again')
+        if PART == 'build': return
+        # the wind tunnel: in, blown harder, out; at Low, then at High (closed and opened again at it)
+        def tunnel(q):
+            W = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1].get('wind'); press('#btn-tunnel'); r = until(lambda: (lambda w: js("!!document.querySelector('#tunnel-ui') && !document.querySelector('#tunnel-ui .wt-load')?.offsetParent") and w and w[2] > 0 and w)(W()), 120); ok(r and r[5] > 5, f'{q}: the wind tunnel: speed, angle, lift, drag, stall, smoke: {r}'); seen(f'tunnel_{q}')
+            js("(() => { const e = document.querySelector('#tunnel-ui input[data-k=\"V\"]'); e.value = 560; e.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"); b = until(lambda: (lambda w: w[0] > r[0] * 1.5 and w)(W()), 20); ok(b and b[2] > r[2] * 2, f'{q}: blown harder: {b}'); seen(f'tunnel_{q}_fast'); s = state(); ok(not s['errors'] and not s['game']['lost'], f"{q}: nothing missing, no complaint: {s['error']} {s['game']['why']}")
+            press('#tunnel-ui [data-exit]'); ok(until(lambda: run_()['state'] == 0 and not W(), 20), f'{q}: and out of it'); seen(f'untunnel_{q}'); t = js("window.__told.filter((e) => e[0] === 'wind_tunnel').map((e) => e[1])"); ok(t and t[-1]['plane'] == 'custom' and t[-1]['kind'] == 'plane' and t[-1]['design_hash'] and t[-1]['quality'] == q, f'{q}: the visit is noted: {json.dumps(t[-1:])[:300]}')
+        def at(q): js(f"localStorage.setItem('skywright.settings', JSON.stringify({{ ...JSON.parse(localStorage.getItem('skywright.settings')), quality: '{q}' }})) || 1"); time.sleep(6); start(); js(CATCH); press('#btn-planes'); press('[data-tab="mine"]'); press('.row2 [data-load="mine:0"]')
+        if PART in (None, 'tunnel'):
+            tunnel('low')
+            if PART: at('high'); tunnel('high'); return
         # a flight, by the page's buttons
         press('#btn-fly'); press('[data-loc="islands"]'); seen('setup'); press('#go'); until(lambda: run_()['state'] == 1 or run_()['state'] == 2, 20); shot('loading'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300)
         ok(r and not r['failed'] and r['place'] == 'islands' and r['parts'] == n0 + 1 and r['ground'] == 1, f"it flies that design: {r and r['parts']} parts (the stock one has {n0}), on the runway: {r and r['failed']}")
