@@ -20,7 +20,7 @@ export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow'
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
 
 export class WorldK extends GroundK {
-  // w's: made again when its grids or roads are (while it is being built)
+  // w's: the place it was built in (kern/place.h), which it keeps. (A test's World, built by the page: made again when its grids or roads are)
   static of(w) {
     const G = w.ground || NONE; let k = w.kern;
     if (!k || k.H !== G.H || k.Hh !== G.Hh || k.rs !== G.rs || k.cityD !== G.cityD || k.real !== w.real || k.areas !== w.net?.areas) k = make(w);
@@ -100,7 +100,7 @@ export function ownPlace() { noWorld(); const p = raw.worldNew() >>> 0; if (!p) 
 // the same, of one the C++ has made and given out
 export function heldPlace(p) { const at = { p, k: null, w: null, here: null }, E = functions(at); AT.set(p, new WeakRef(at)); HOLD.set(E, at); return share(raw, E, leaving(p)); }
 function make(w) {
-  const old = w.kern, B = w.building, E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
+  const old = w.kern, B = w.building; if (old && B?.E === old.E) throw new Error('a World\'s grids or roads were changed after it was built: what stands in its place would be lost'); const E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
   if (at.here) E.hereIn(at.here.p); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
   if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } w.squares?.into(k.E); return k;
 }

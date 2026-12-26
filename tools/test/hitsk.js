@@ -85,6 +85,5 @@ export async function runCase(c) {
       D.reset(); add('...whole after a restart', G.entry(again)[3] === full, `${G.entry(again)[3]}, not ${full}`); away(tile, stepping); }
   }
   const all = { nyc: ['landmarks', 'under the', 'a tunnel', 'the launch pad', 'the helipads', 'the marina', 'what is left'], lauterbrunnen: ['what stands in them', 'a forest', 'a tunnel'], islands: ['what stands in them', 'a forest', 'the marina'] }[c.id].filter((k) => !out.some((o) => o.name.startsWith(`${c.id}: ${k}`))); add('nothing left out', !all.length, all.join() || 'all there');
-  if (c.id === 'islands') { W.kern.H = {}; const N = WorldK.of(W).hits; add('the module made again', N !== H && N.lowered > 0, `${N.lowered} lowered, as it finds them`); N.reset(); const w = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('...a restart puts back what the one before lowered', !w.length && low > 4, `${w.length} are not`); D.reset(); old.reset(); return out; }
   D.reset(); old.reset(); const wrong = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('all as high as they were after a restart', !wrong.length && H.lowered === 0, `${wrong.length} are not; ${H.lowered} lowered`); group('...and hit as they were', { 3: 100 }, ruins); ways('...with no holes', 0); return out;
 }

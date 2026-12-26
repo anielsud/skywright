@@ -121,7 +121,7 @@ void Making::marinaStep() {
 void Making::finished() { models::rest(); }
 }
 // ---- for the page. 0: there is none here
-#define BT (::game::theMaking().built)
+#define BT (thePlace->making ? thePlace->making->built : 0) /* (none in a place nothing was built in) */
 EX(btAir) uptr* btAir() { return BT ? BT->air : 0; }
 EX(btPark) const game::sites::Park* btPark(int k) { return BT && BT->park[k].there ? BT->park + k : 0; } // (0 the stunt park, 1 the canyon jump, 2 the water park)
 EX(btParks) game::Parks* btParks(int water) { return !BT ? 0 : water ? BT->water : BT->stunts; }

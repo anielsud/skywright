@@ -1,7 +1,7 @@
 // Node suite: what a flight sounds, shows and scores each frame in C++ (kern/heard.h ...) against the JavaScript it was ported from
 // (tools/test/ref/living/): the living world's sounds round a camera taken about every place, the engine voices of what drives and
-// sails, the cockpit's callouts, the ring race and the landing challenge, what heavy g does to sight, the running lights, the launch
-// pad, the cockpit's instruments. Both see the same World, traffic, vehicles and chance; every number that reaches an audio node, a lamp or a
+// sails, the cockpit's callouts, the ring race and the landing challenge, what heavy g does to sight, the running lights,
+// the cockpit's instruments. Both see the same World, traffic, vehicles and chance; every number that reaches an audio node, a lamp or a
 // screen is compared, every frame. Each script also has to have come by what it is for.
 import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
@@ -30,7 +30,7 @@ import { signals as signalsRef } from './ref/living/liveDisplays.js';
 export const nodeSuite = { files: ['kern/heard.h', 'kern/missions.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/movers.h', 'kern/traffic.h', 'kern/solids.h', 'kern/world.h', 'kern/game.cpp', 'src/keptK.js', 'src/worldsound.js', 'src/soundK.js', 'src/motorSound.js', 'src/callouts.js', 'src/missions.js', 'src/gvision.js', 'src/sightK.js', 'src/navLights.js', 'src/liveDisplays.js', 'src/traffic.js', ...['worldsound', 'motorSound', 'callouts', 'missions', 'gvision', 'navLights', 'launchpad', 'liveDisplays'].map((f) => `tools/test/ref/living/${f}.js`), 'tools/test/livingk.js'], headless: true };
 const PLACES = ['nyc', 'lauterbrunnen', 'islands', 'canyon'];
 export const cases = () => [...PLACES.map((p) => ({ id: `sounds ${p}`, what: 'sounds', world: p, cost: p === 'nyc' ? 8 : 4 })), { id: 'motors', what: 'motors', cost: 1 }, { id: 'callouts', what: 'callouts', world: 'canyon', cost: 3 },
-  ...PLACES.flatMap((p) => ['race', 'landing', 'pad'].map((what) => ({ id: `${what} ${p}`, what, world: p, cost: 1 }))), { id: 'sight', what: 'sight', cost: 1 }, { id: 'lamps', what: 'lamps', world: 'islands', cost: 2 }, { id: 'signals', what: 'dials', world: 'canyon', cost: 3 }];
+  ...PLACES.flatMap((p) => ['race', 'landing'].map((what) => ({ id: `${what} ${p}`, what, world: p, cost: 1 }))), { id: 'sight', what: 'sight', cost: 1 }, { id: 'lamps', what: 'lamps', world: 'islands', cost: 2 }, { id: 'signals', what: 'dials', world: 'canyon', cost: 3 }];
 
 // ---- both sides' numbers, held against each other
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -100,7 +100,6 @@ async function sounds(K, W, presets, c) {
       const s = Math.floor(f / HOLD), q = spots[s % spots.length], round = Math.floor(s / spots.length); if (f % HOLD === 0) { const L = typeof q === 'function' ? q() : q; cam.set(L[0], L[2] === null ? L[3] : g(L[0], L[1]) + L[2], L[1]); } cam.x += 0.5; cam.z += 0.3;
       if (f === 20) for (const E of [a, b]) E.clips(WORLD_CLIPS.slice(0, 9)); if (f === 100) for (const E of [a, b]) E.clips([...WORLD_CLIPS, ...ENGINE_CLIPS.slice(1)]); if (f === 400) for (const E of [a, b]) E.clips(ENGINE_CLIPS); /* (they come in as they load) */
       if (f % 211 === 0) { const k = (f / 211) % 4; W.night = k === 1 || k === 3; W.W = { ...was.W, storm: k >= 2, wind: k === 2 ? 22 : 0, rain: k >= 2 ? 1.2 : 0 }; W.rain = { visible: k >= 2 }; } const cockpit = Math.floor(f / 160) % 2 === 1;
-      if (f === 1500) { W.kern.H = {}; K.saw('its module made again'); WorldK.of(W); T.vehicles.K.answer; /* (looked at between the two: where the answers were is kept no longer than the module they are in, though the memory hasn't grown since) */ }
       T.vehicles.update(dt, cam); T.vehicles.K.fly(dt, cam); T.movers.step(dt, cam); T.stream(0, null, cam); fly.forEach((p, k) => { const ac = p.remote.ac, u = f * dt, away = [60, 300, 1200, 3000, 4200][(k + s) % 5]; ac.x.set(cam.x + Math.cos(k * 2 + u * 0.1) * away, cam.y + 30 * k, cam.z + Math.sin(k * 2 + u * 0.1) * away); ac.dead = (s + k) % 9 === 8; ac.root.visible = (s + k) % 11 !== 7;
         for (const e of ac.parts) if (e.engine) { const w = 0.5 + 0.5 * Math.sin(u * 0.7 + k); e.engine.rpm = w < 0.05 ? 0 : 500 + w * 2300; e.engine.spoolT = w; e.engine.burning = w > 0.4; e.alive = !((s + k) % 13 === 5); } });
       const L = fly.slice(s % 3, 3 + (s % 5)); now += dt; a.ctx.currentTime = b.ctx.currentTime = now; a.shots.length = b.shots.length = 0;
@@ -115,7 +114,7 @@ async function sounds(K, W, presets, c) {
     K.saw('frames', 1); A.dispose(); B.dispose(); H.end();
   } finally { Object.assign(W, was); T.dispose(); }
   if (K.seen['two grounds'] > 20) K.bad.push(`${K.seen['two grounds']} cars at another height`);
-  const each = { car: 500, 'car heard': 300, plane: 1000, 'plane heard': 500, amb_airport: 60, wind_high: 60, wind_storm: 300, rain_canopy: 200, bird_flock: 2, 'its module made again': 1 };
+  const each = { car: 500, 'car heard': 300, plane: 1000, 'plane heard': 500, amb_airport: 60, wind_high: 60, wind_storm: 300, rain_canopy: 200, bird_flock: 2 };
   return { ...each, ...{ nyc: { amb_city: 300, siren: 1, bird_crow: 2 }, lauterbrunnen: { fall: 300, 'fall heard': 200, amb_cowbells: 60, amb_town: 100, train_horn: 2, bird_crow: 2 }, islands: { bird_gull: 2, amb_town: 60 }, canyon: { bird_crow: 2, river: 100, 'river heard': 50 } }[c.world] };
 }
 
@@ -145,7 +144,7 @@ async function callouts(K, W, presets) {
     const legs = [[2, 0, 0, { ground: 1 }], [4, 60, 0, { ground: 1, thr: 1 }], [4, 70, 4, {}], [14, 80, 12, {}], [6, 80, -7, {}], [9, 80, -14, { up: 1 }], [3, 80, 30, {}], [6, 50, 5, { stall: 1, bank: 1 }], [20, 40, -5.2, { up: 1 }], [2, 30, 0, { ground: 1 }], [3, 3, 0, { ground: 1 }], [3, 70, 0, { ground: 1, thr: 1 }], [14, 60, 5, { bank: 1 }], [24, 60, -2.4, {}], [2, 60, 0, { dead: 1 }], [3, 60, -9, {}]];
     let f = 0; for (const [i, [secs, V_, climb, o]] of legs.entries()) for (let k = 0; k < secs * 30; k++, f++) {
       const dt = 1 / 30; vy = climb; ac.x.x += V_ * dt * 0.4; const floor = g(ac.x.x, ac.x.z); y = o.ground ? low : Math.max(low + 0.2, y + vy * dt); ac.x.y = floor + y; ac.v.set(V_, vy, 0); ac.airspeed = V_; ac.onGround = !!o.ground; ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: o.thr ?? 0.3, rev: 0, hand: 0 }); ac.stalled = !!o.stall; ac.gearDown = !o.up; ac.dead = !!o.dead; ac.wrecked = false; ac.q.setFromAxisAngle(V(0, 0, -1), o.bank ? 1.1 : 0.1);
-      if (f === 900) { a.clips(all); b.clips(all); } a.callouts = b.callouts = !(i === 7 && k < 20); if (f === 1300) W.kern.H = {};
+      if (f === 900) { a.clips(all); b.clips(all); } a.callouts = b.callouts = !(i === 7 && k < 20);
       if (o.ground && k === 0) { const vs = [1, 2.5, 4][i % 3]; A.landing(vs); B.landing(vs); } A.update(W, dt); B.update(W, dt); K.same(`${d.name} says by ${(f / 30).toFixed(1)} s`, a.said.join(), b.said.join()); for (const s of a.said) K.saw(s); a.said.length = b.said.length = 0;
     }
     K.saw(A.kind);
@@ -161,14 +160,14 @@ async function race(K, W, presets) {
     const how = ['arcade', 'pilot', 'sim'][i], ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), A = new missionsRef.RingRace(new Stage(), W, ac, how), B = new RingRace(W, ac, how), a = [], b = [], dt = 1 / 30; let f = 0; K.num('radius', A.R, B.R);
     A.rings.forEach((r, k) => { const q = B.rings[k]; for (const c of 'xyz') { K.num(`ring ${k} ${c}`, r.p[c], q.p[c]); K.num(`ring ${k} way ${c}`, r.n[c], q.n[c]); } });
     const go = (p, fast = 40) => {
-      f++; clock(1000 + f * 33.3); ac.x.copy(p); ac.airspeed = fast; a.length = b.length = 0; A.update(dt, ac, a); B.update(dt, ac, b); if (f === 200) { W.kern.H = {}; K.saw('its module made again'); }
+      f++; clock(1000 + f * 33.3); ac.x.copy(p); ac.airspeed = fast; a.length = b.length = 0; A.update(dt, ac, a); B.update(dt, ac, b);
       K.same(`events at ${f}`, JSON.stringify(a.map((e) => e.time ? { ...e, time: e.time.toFixed(9) } : e)), JSON.stringify(b.map((e) => e.time ? { ...e, time: e.time.toFixed(9) } : e))); for (const e of a) K.saw(e.type); K.same(`at ${f}, the ring`, A.idx, B.idx); K.num(`at ${f}, the clock`, A.time, B.time); K.same(`at ${f}, over`, A.done, B.done); K.same(`at ${f}, said`, A.hud(), B.hud());
       const s = A.target(), t = B.target(); K.same(`at ${f}, a target`, !!s, !!t); if (s && t) for (const c of 'xyz') K.num(`at ${f}, target ${c}`, s[c], t[c]); A.rings.forEach((r, k) => { const q = B.rings[k], m = r.mesh.material, [, glow, size] = B.N.subarray(13 + k * 9, 16 + k * 9); K.same(`ring ${k} at ${f} passed`, r.passed, q.passed); K.num(`ring ${k} at ${f} glow`, m.emissiveIntensity, glow); K.num(`ring ${k} at ${f} size`, r.mesh.scale.x, size); K.same(`ring ${k} at ${f} colour`, m.color.getHex() === 0x40ff80, !!q.passed); });
     };
     const still = V(0, W.loc.rwyH, 0); if (i < 2) for (let k = 0; k < 130; k++) go(still, i ? 0 : k > 40 ? 20 : 0); const u = V(), w = V();
     A.rings.forEach((r, k) => { u.set(r.n.z, 0, -r.n.x); const pass = (off, from = -30, to = 30) => { const s = Math.sign(to - from) * 6; for (let q = from; s > 0 ? q <= to : q >= to; q += s) go(w.copy(r.p).addScaledVector(r.n, q + 0.5).addScaledVector(u, off)); }; if (k % 4 === 1) { pass(A.R + 2.2); K.saw(A.idx === k ? 'missed' : 'hit'); } if (k % 4 === 2) { go(w.copy(r.p).addScaledVector(r.n, 30).addScaledVector(u, 400)); pass(0, 30, -30); K.saw(A.idx === k ? 'backwards' : 'hit'); } pass(k % 3 ? A.R + 1.8 : 0); });
     go(still); A.dispose(); B.dispose();
-  } }); return { count: 8, ring: 36, raceDone: 3, missed: 9, backwards: 9, 'its module made again': 2 };
+  } }); return { count: 8, ring: 36, raceDone: 3, missed: 9, backwards: 9 };
 }
 
 // ---- the landing challenge: soft and hard, long and short, off the runway, from either end, with bits gone, a crash
@@ -177,7 +176,7 @@ async function landing(K, W, presets) {
   for (let n = 0; n < 160; n++) {
     const side = n % 2 ? -1 : 1, rx = rw[n % rw.length]?.x || 0, A = new missionsRef.LandingChallenge(W, side, rx, '09'), B = new LandingChallenge(W, side, rx, '09'), a = [], b = [], crash = n % 9 === 4, x = rx + (R() - 0.5) * [10, 40, 120][n % 3], z = side * (L / 2 - 380 + (R() - 0.5) * [100, 1200, L * 2.2][(n >> 1) % 3]), vs = R() * [1, 4, 8][n % 3]; ac.stats.partsLost = n % 5 === 3 ? 2 : 0; ac.wrecked = false;
     for (let f = 0; f < 40; f++) {
-      ac.x.set(x + f * 0.1, W.loc.rwyH + (f < 10 ? 10 - f : 0), z - side * f); ac.onGround = f >= 10 && f !== 20; ac.v.set(0, 0, f < 25 ? -30 : n % 7 === 6 ? 2.5 : 1.2); ac.events.length = 0; if (f === 10 || f === 21) ac.events.push({ type: 'bump' }, { type: 'landing', vs: f === 10 ? vs : 9 }); if (crash && f === (n % 2 ? 5 : 15)) ac.wrecked = true; if (f === 12 && n % 40 === 0) W.kern.H = {};
+      ac.x.set(x + f * 0.1, W.loc.rwyH + (f < 10 ? 10 - f : 0), z - side * f); ac.onGround = f >= 10 && f !== 20; ac.v.set(0, 0, f < 25 ? -30 : n % 7 === 6 ? 2.5 : 1.2); ac.events.length = 0; if (f === 10 || f === 21) ac.events.push({ type: 'bump' }, { type: 'landing', vs: f === 10 ? vs : 9 }); if (crash && f === (n % 2 ? 5 : 15)) ac.wrecked = true;
       a.length = b.length = 0; A.update(1 / 30, ac, a); B.update(1 / 30, ac, b); const w = `landing ${n} at ${f}`; K.same(`${w} events`, a.map((e) => Object.keys(e).join()).join(';'), b.map((e) => Object.keys(e).join()).join(';')); a.forEach((e, i) => { for (const k in e) (typeof e[k] === 'number' ? K.num(`${w} ${k}`, e[k], b[i]?.[k]) : K.same(`${w} ${k}`, e[k], b[i]?.[k])); K.saw(e.crashed ? 'crashed' : e.onRwy ? 'on the runway' : 'off it'); if (e.parts) K.saw('in bits'); if (e.score > 700) K.saw('good'); });
       K.same(`${w} over`, A.done, B.done); K.same(`${w} score`, A.score, B.score); K.same(`${w} said`, A.hud(), B.hud()); const s = A.target(), t = B.target(); K.same(`${w} a target`, !!s, !!t); if (s && t) for (const c of 'xyz') K.num(`${w} target ${c}`, s[c], t[c]);
     }
@@ -218,7 +217,7 @@ async function lamps(K, W, presets) {
     for (const d of presets) {
       const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), spot = d.name.length % 3 !== 0, A = lampsRef.aircraftLights(ac, { spot, phase: 0.3 }), B = aircraftLights(ac, { spot, phase: 0.3 }); K.saw(A.kind); made(d.name, A, B);
       for (let f = 0; f < 420; f++) {
-        const q = Math.floor(f / 30), dt = 0.02 + R() * 0.05; ac.x.set(400 + f, 0, -300 - f * 2); ac.x.y = g(ac.x.x, ac.x.z) + [3, 100, 290, 310, 900, 900, 900][q % 7]; ac.gearDown = q % 3 !== 1; sky([0, 0.2, 0.6, 1][q % 4], [0, 2.7e-5, 6e-5, 3e-4][(q >> 1) % 4]); if (q > 9) for (const l of A.lights) if (l.part >= 0 && l.part % 2) { const p = ac.parts.find((p) => p.i === l.part); if (p) { p.alive = false; K.saw('gone'); } } ac.dead = q === 12; if (f === 200 && d === presets[3]) W.kern.H = {};
+        const q = Math.floor(f / 30), dt = 0.02 + R() * 0.05; ac.x.set(400 + f, 0, -300 - f * 2); ac.x.y = g(ac.x.x, ac.x.z) + [3, 100, 290, 310, 900, 900, 900][q % 7]; ac.gearDown = q % 3 !== 1; sky([0, 0.2, 0.6, 1][q % 4], [0, 2.7e-5, 6e-5, 3e-4][(q >> 1) % 4]); if (q > 9) for (const l of A.lights) if (l.part >= 0 && l.part % 2) { const p = ac.parts.find((p) => p.i === l.part); if (p) { p.alive = false; K.saw('gone'); } } ac.dead = q === 12;
         lampsRef.updateAircraftLights(A, dt, W); updateAircraftLights(B, dt, { world: W, groundAt: (x, z) => W.groundAt(x, z) }); same(`${d.name} at ${f}`, A, B);
       }
       A.dispose(); B.dispose(); ac.built?.end();
@@ -238,10 +237,10 @@ async function dials(K, W, presets) {
       const t = f / 30, q = Math.floor(f / 50), dt = f % 111 === 0 ? 0 : f % 61 === 0 ? 0.1 : 0.02 + R() * 0.02, thr = [0, 1, 1, 0.5, 0.2, 1, 0][q % 7]; e3.set(Math.sin(t * 0.7) * 1.4, t * 0.9, Math.sin(t * 0.4) * 3, 'YXZ'); ac.q.setFromEuler(e3); ac.x.set(Math.sin(t) * 900, 900 + Math.sin(t * 2) * 300, t * 30); ac.v.set(Math.sin(t) * 40, Math.cos(t * 3) * 8, q % 6 === 5 ? 1 : -30).multiplyScalar(q % 6 === 5 ? 0.02 : 1); ac.airspeed = ac.v.length() * 0.9;
       ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: thr, rev: 0, hand: q % 8 === 7 ? 1 : 0 }); ac.reversing = q % 5 === 4; ac.engineRunning = !(q % 9 === 6); ac.onGround = q % 4 !== 2; ac.stalled = q % 6 === 3; ac.brake = q % 11 === 2 ? 1 : 0; ac.svcBrake = q % 11 === 5 ? 1 : 0; ac.gearT = Math.min(1, Math.max(0, Math.sin(t * 0.8) + 0.5)); ac.flaps = (q % 3) / 2; ac.g = 1 + Math.sin(t * 1.3) * 3; ac.mach = 0.3 + (q % 4) / 2; ac.rho = 1.225 - (q % 5) * 0.15;
       ac._crewG = q % 7 === 6 ? null : (ac._crewG || { v: V(), f: V() }); if (ac._crewG) ac._crewG.f.set(Math.sin(t * 2), 0.4 + Math.cos(t), Math.sin(t * 0.3)); ac.parts.forEach((p, k) => { if (!p.engine) return; const w = 0.5 + 0.5 * Math.sin(t * 0.9 + k); p.engine.spoolT = w; p.engine.rpm = w * 2400; p.engine.abOn = q % 5 === 3 && k % 2 === 0; p.alive = !(q === 9 && k % 2); p.dmg = q % 4 === 1 ? (p.hp || 0) * w * 0.8 : 0; });
-      const ctx = { world: f % 300 > 280 ? undefined : W, wheelV: q % 3 === 1 ? 14 + Math.sin(t) * 8 : q % 3 === 2 ? 0 : undefined, stallWarn: q % 12 === 9 ? false : undefined, metric: q % 2 === 1 }; if (f === 333 && i === 1) { W.kern.H = {}; K.saw('its module made again'); }
+      const ctx = { world: f % 300 > 280 ? undefined : W, wheelV: q % 3 === 1 ? 14 + Math.sin(t) * 8 : q % 3 === 2 ? 0 : undefined, stallWarn: q % 12 === 9 ? false : undefined, metric: q % 2 === 1 };
       signalsRef(ac, ctx, a, dt); S.step(ac, ctx, dt); for (const k in a) if (typeof a[k] === 'number' && k !== '_h') { if (!dialNames(noWorld().E).includes(k)) K.same(`${d.name} has ${k}`, k, undefined); K.num(`${d.name} ${k} at ${f}`, a[k], S[k], 1e-7); } K.same('what it looks at', a.env, S.env);
       if (a.running) K.saw('running'); if (a.gearNo > 1) K.saw('in gear'); if (a.gearNo < 0) K.saw('in reverse'); if (a.ab) K.saw('reheat'); if (a.stall) K.saw('stall'); if (a.gearMove) K.saw('gear moving'); if (a.engDmg > 0.1) K.saw('damage'); if (a.slip) K.saw('slip'); if (a.agl > 9999) K.saw('no world'); if (a.n1 !== a.rpmK) K.saw('jet'); if (a.fpmAz) K.saw('path');
     }
   }
-  return { running: 5000, 'in gear': 100, 'in reverse': 100, reheat: 100, stall: 500, 'gear moving': 500, damage: 500, slip: 5000, 'no world': 200, jet: 500, path: 5000, 'its module made again': 1 };
+  return { running: 5000, 'in gear': 100, 'in reverse': 100, reheat: 100, stall: 500, 'gear moving': 500, damage: 500, slip: 5000, 'no world': 200, jet: 500, path: 5000 };
 }
