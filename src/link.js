@@ -12,10 +12,14 @@ const VERSION = 1, OPEN = 1, KIND = 0xffff, BYTES = 1 << 16, MORE = 1 << 17, PAR
 const enc = new TextEncoder(), dec = new TextDecoder(), up8 = (n) => (n + 7) & ~7;
 
 // a way over: { how, cross(block or null) -> the newest packet, its bytes, or null } (linkWasm.js, linkApp.js, linkLate.js)
+const inApp = () => !!globalThis.copied?.cross; // (the game is an app of its own beside this page: tools/native/app/Main.java)
 async function wayOver() {
-  const F = globalThis.copied?.cross ? (await import('./linkApp.js')).linkApp() : (await import('./linkWasm.js')).linkWasm(), n = globalThis.SKY_LINK_LATE;
+  const F = inApp() ? (await import('./linkApp.js')).linkApp() : (await import('./linkWasm.js')).linkWasm(), n = globalThis.SKY_LINK_LATE;
   return n ? (await import('./linkLate.js')).late(F, n) : F;
 }
+
+// what holds the game for the page (main.js): { gameSide }
+export const loadGame = () => (inApp() ? import('./linkApp.js') : import('./gameHere.js'));
 
 export function makeLink() {
   const b = new ArrayBuffer(BLOCK), I = new Int32Array(b), G = new Float32Array(b), D = new Float64Array(b), U = new Uint8Array(b);

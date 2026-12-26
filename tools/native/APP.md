@@ -9,6 +9,8 @@ A test app, `tools/native/app` (the real app is built from the same sources: "Th
     bash gfx/build/04_android.sh                                          # once: Filament for Android
     tools/native/app/build.sh app.apk                                     # half a minute
     # (the store alone, on the Mac, a second: see the top of app/store_test.cpp)
+    tools/native/app/build.sh --page page.apk                             # the same app with the game's own page in it, unstamped
+    tools/native/emulator.sh python3 tools/native/app/test_game.py page.apk   # that page over the C++ game, as a player has it
     tools/native/emulator.sh python3 tools/native/app/test.py app.apk     # everything below, checked on the emulator
     tools/native/emulator.sh tools/native/check_android.sh                # kern/native/check.sh's jobs, byte for byte, on Android
 
@@ -31,12 +33,23 @@ A test app, `tools/native/app` (the real app is built from the same sources: "Th
 - **A frame** (`frame.cpp` `tick`): the page's block in and heard, the files that came, `gameFrame`, the packet out, `sg_frame`, what the core tells. `gameFrame` is `run.cpp` `runFrame`, then `game.cpp`'s drawing.
 - **The run** (`run.cpp`, portable) does what `src/runK.js` does, in its order: what `kern/run.h` says is to be done, its tick, a flight's step (`kern/step.h`), the loading screen let go. A place's files come by `placeHost`; its World is made by `kern/place.h`, 12 ms of it a frame.
 - **A flight put together** where no JavaScript is: `kern/outing.h` (the design, where it starts, its camera, its rings or landing; each from the header that has the rule). What each part is comes from `parts.bin`, written by `parts.mjs` from the parts list as the APK is built.
-  Which vehicle: `stock`, a number in the flight's words, one of the fifteen stock designs. The hangar's own comes when the hangar is C++ here.
+  Which vehicle: the design on the hangar's bench, whatever it is (`kern/records.h` `rcBench`). `stock` in the flight's words, one of the fifteen stock ones by number, is for the tests.
 - **What is drawn** (`game.cpp`): the World's sky, clouds, rain, snow, ground (core, patch, detail), sea, and the flight's smoke and flashes, by the website's own C++ layers. With no flight on: a sky to look at.
 - **What the C++ calls out for** is answered in one file, `hooks.cpp`. What nothing in the app can answer yet is on its `NOT_YET` list and stops the app with its own name. `build.sh` fails if an `IMPORT` or `CITY_PAGE` in `kern/` isn't in that file.
 - **The picture's size** goes by the resolution setting, as on the website (`kern/run.h` `ratio`): smaller than the window, the screen stretches it.
 - **The page** sends the same messages as in the browser (`link.do('run.start', best, words)`, `input.key`, `link.set.run`) through `src/link.js` and `linkApp.js`. The test page does so by `--es do say` and `set`.
-- **Not there yet**, and left out rather than made up: the vehicle's own figure, its crew, lamps and screens; buildings, trees, roads' surface, airport, parks and pads; traffic and people; the land past the core; getting out; online play; the hangar and the wind tunnel; the flight's words of welcome and its start and end statistics (still the page's JavaScript, `src/making.js`).
+- **Not there yet**, and left out rather than made up: the vehicle's own figure, its crew, lamps and screens; buildings, trees, roads' surface, airport, parks and pads; traffic and people; the land past the core; getting out; online play; the wind tunnel; the vehicle on the hangar's bench ("The game's own page").
+
+### The game's own page
+
+The website's page, unchanged, runs over the C++ game. There is one page (`src/main.js`, `src/page/`) and two things that can hold the game for it, chosen once in `src/link.js` `loadGame`: `src/gameHere.js` in a browser, `src/linkApp.js` here. So here none of the game's scripts are loaded (`tools/test/pagefiles.js` follows the page's imports; `test_game.py` looks at what was fetched).
+
+- **What the page knows of the game** without asking (the parts, places, stock designs, paints) is a generated file, `src/page/lists.js`: `node tools/page/lists.mjs` after a change to any of them, `--check` in the suite `pagefiles`. The rest it asks: what a design amounts to, its share code (`kern/border/hangar.h` `weigh`, `code`, `read`).
+- **The hangar** is a session in C++ (`kern/yard.h`), stepped by `run.cpp` while no flight is on. What needs the vehicle built is asked through `p_yard`, and `app/yardHost.cpp` answers "nothing there": loading, naming, saving, sharing, undo and everything done by a button to the whole design work; **a part can't be touched, so neither chosen, moved nor put on** (`RAY`, `BOX`, `BOUNDS`, `MOVE`, `BUILD` in `kern/yard.h`).
+- **Every touch is the page's** (`linkApp.js` tells the app the whole window is): the controls, and the finger that turns the view, go over the border as in the browser.
+- **The back button** calls the page's `skywrightBack` (closes a window, pauses, goes on). Leaving the app hides the page, which pauses the flight as a hidden tab does.
+- **Statistics** are put together as on the website: the game's side in `kern/records.h`, `step.h` and `logbook.h` (`renderer: "native"`), the page's in `main.js`. **They are sent only by a build made with `PLAYERS=1`**, which the release has to set (below). Any other says `SkywrightApp/test` in its user agent and `src/analytics.js` sends nothing, whatever the page is stamped with; and the app itself answers requests to that service with 403. Tested with receivers of the tests' own: `telemetry` (Node), `test_game.py`. Not sent at all: a `flight_end` when Android closes the app in the middle of a flight; `flight_perf`.
+- **Not offered here**, for the C++ hasn't it yet (`linkApp.js` `lacks`): the wind tunnel, online play, and the settings Smooth edges, Rock relief, Cliff detail, Whole city, Background threads. Pictures of saved vehicles and of changed parts aren't drawn (the stock ones are files); a 🐞 report has no picture.
 
 ### The store: the site's files, kept by the app
 
@@ -77,6 +90,7 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 - **Saved vehicles.** They are in the web view's `localStorage` for `https://anielsud.github.io`. An update keeps them by itself if **all** of these stay the same: the app ID, the release signing key (and a higher version code; uninstalling wipes them),
   and the page's address, `https://anielsud.github.io/skywright/`, in the web view's default profile. Besides that, `skywright.*` entries are copied to `files/saves/` at every start and when the app goes to the back (written whole or not at all, the last 5, and always
   the newest that has vehicles; `thumbs`, `analyticsQueue` and `downloaded` are left out, the game makes them again). If the web view has none, the copy is put back before the game starts. Uninstalling or "clear data" removes both.
+- **What must not change**, and where each is said: the app ID `com.anielsud.skywright` (`app/real/AndroidManifest.xml`), the address (`app/real/Cfg.java` `site`), the default profile (`Main.java` `openPage` makes the web view without naming one), the storage's names (`skywright.*`, `src/main.js` `LS`), the key (`apk.sh` takes it from the release's environment). Moving the game to C++ touches none of them: the page still keeps the vehicles itself, in the same `localStorage`, and hands the game a design when one is loaded. The test app has another ID, so it never sees them.
 - **Self-update** (`Update.java`). Page, places and materials come as one set that says which C++ it needs (`core` in the manifest, from `app/core.txt`). The app uses only a set for its own; one that needs a newer is kept back, and one stored from before an
   app update is dropped for the APK's own. A newer APK: `update.json` beside `Skywright.apk` on the GitHub release says its version code, size and SHA-256; it is fetched, checked (this app, newer, signed with the same key) and handed to `PackageInstaller` at the next start:
   "Update?", one tap (the first time Android also asks to allow Skywright to install apps). While a set is held back, a place not yet fetched can fail to load, if the site's newer files have replaced the old.
@@ -86,12 +100,11 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 1. **The rest of a flight** ("The game in the frame", what isn't there yet). The World's remaining steps (`kern/place.h` TABLE; `outing.h` `stand()` goes when `placeStand.h` stands the World itself), then their layers in `game.cpp` `open`, the vehicle's figure,
    the streaming that `hookStep` is told of (`run.cpp`: nothing yet), the hangar.
 2. **What the real build still needs:**
-   - the page says which parts of the screen are its own (`copied.mine`, as `app/page/app.js`): the game's page doesn't yet. Till the C++ runs the game (`NATIVE_GAME=1`) every touch is the page's;
    - places aren't in the APK: see "The real app";
    - not tried: the real site's manifest and packs (only small ones made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).
 3. **The release** (the owner's: not changed here). `.github/workflows/android.yml` still builds the web shell. For the C++ app it has to: build Filament for Android (`gfx/build/04_android.sh`, long: cache it) with the NDK; run
    `tools/native/app/build.sh --real Skywright.apk` with `SKYWRIGHT_KEYSTORE`, `SKYWRIGHT_KEYSTORE_PASSWORD`, `SKYWRIGHT_KEY_ALIAS` as now, `VERSION_CODE=${{ github.run_number }}` (**the same workflow**, so the number keeps rising: a new workflow
-   file starts again at 1 and nothing would install) and `NATIVE_GAME=1` when the loop is in; upload beside the APK an `update.json`:
+   file starts again at 1 and nothing would install) `NATIVE_GAME=1` when the loop is in, and `PLAYERS=1` (without it no statistics come from the app); upload beside the APK an `update.json`:
    `python3 -c 'import hashlib,json,sys; b=open("Skywright.apk","rb").read(); json.dump({"code":int(sys.argv[1]),"size":len(b),"sha256":hashlib.sha256(b).hexdigest()},open("update.json","w"))' "$GITHUB_RUN_NUMBER"`.
    The weekly rebuild would then offer a new app every week: build on changes to `kern/`, `gfx/`, `tools/native/` and `core.txt` instead. `apk.sh` and `emulator.sh` look for this Mac's SDK places by default.
 4. **When the C++'s interface changes** (records, materials, the border, the files' formats): add one to `app/core.txt`. Nothing checks that this was done.

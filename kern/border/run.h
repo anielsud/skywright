@@ -8,7 +8,7 @@
 //   given  the settings as they are (quality 0 Auto, 1 Low ..; res 0 Auto, -1 full, or a share; pace 0 off, 1 smooth, 2 steady), the window
 //   heard  start best, cfg as JSON      act n: a button's press (controls.h Act)      pause on      restart, end: from a menu      dark: it's black      reported: the report's window closed      away: the page is hidden      painted n: what phase n asked for      tunnel on
 //          note kind, text: a line for the black box      first n: the quality Auto starts at
-#define RUN_SHOWS(X, R) X(state) X(why) X(foot) X(exit) X(mend) X(warm) X(wait) X(left) X(all) X(load) X(black) X(over) X(hud) X(tier) X(fps) X(res) X(lite) X(debug) R(dbg, 10)
+#define RUN_SHOWS(X, R) X(state) X(why) X(foot) X(exit) X(mend) X(warm) X(wait) X(left) X(all) X(load) X(black) X(over) X(hud) X(tier) X(autoTier) X(fps) X(res) X(lite) X(debug) R(dbg, 10)
 #define RUN_TELLS(X, F) X(loading) X(phase) X(ready) X(failed) X(began) X(over) F(menu) F(unmenu) F(ended) F(shot) X(say) X(put) X(station) X(best) X(tier) X(record) X(tunnel)
 #define RUN_TAKES(X, R) X(quality) X(res) X(pace) X(metric) X(touch) X(dpr) X(w) X(h)
 #define RUN_HEARS(X, F) X(start) F(act) F(pause) F(restart) F(end) F(reported) X(away) X(painted) X(tunnel) X(note) X(first)

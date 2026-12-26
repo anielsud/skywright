@@ -19,7 +19,7 @@ export function partsAt(buffer, p, n) {
 export const partOver = (q) => [number(q.id), (q.mirror ? 1 : 0) | (q.power == null ? 0 : 2) | (q.burn == null ? 0 : 4), q.color ?? -1, q.parent ?? -1, ...q.pos, ...q.quat, ...(q.scale || ONE), q.power ?? 0, q.burn ?? 0];
 
 // ---- what a design amounts to
-const LOOK = ['bike', 'boat', 'marine', 'waterline', 'car', 'rocket', 'vertical', 'grip', 'motors', 'driveWheels', 'wheels', 'heli', 'hover', 'rotors', 'tailRotors', 'mass', 'com', 'col', 'margin', 'stall', 'thrust', 'tw', 'wingArea', 'finArea', 'engines', 'props', 'jets', 'rockets', 'gear', 'floats', 'smoke', 'ctrl', 'says'];
+const LOOK = ['bike', 'boat', 'marine', 'waterline', 'car', 'rocket', 'vertical', 'grip', 'motors', 'driveWheels', 'wheels', 'heli', 'hover', 'rotors', 'tailRotors', 'mass', 'com', 'col', 'margin', 'stall', 'thrust', 'tw', 'wingArea', 'finArea', 'engines', 'props', 'jets', 'rockets', 'gear', 'floats', 'smoke', 'ctrl', 'sort', 'says'];
 const TRUTHS = new Set(['car', 'rocket', 'vertical', 'heli']), POINTS = new Set(['com', 'col', 'ctrl']), HOW = ['bad', 'warn', 'info', 'good'], PUSH = ['engines', 'rockets', 'jets'];
 const SAYS = [ // (S_*)
   'Start by adding a body from the parts list.',

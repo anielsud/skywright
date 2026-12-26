@@ -14,7 +14,7 @@ def run(apk, g, wanted=(('islands', 0),)):
     def told():
         n = str(time.time()); do('told', '--es', 'a', n); m = wait(lambda: next((m for l in log() if l.startswith('said {"told"') for m in [json.loads(l[5:])] if m['n'] == n), None), 'what the page was told'); heard.extend(m['told']); return m['shows']
     def begin(place, tier, start):
-        put(run={'quality': tier + 1}); time.sleep(.5); say('run.start', 0, json.dumps(dict(location=place, time=10, weather='clear', moon='full', realism='pilot', mode='free', start=start))); there(place)
+        put(run={'quality': tier + 1}); time.sleep(.5); say('run.start', 0, json.dumps(dict(location=place, time=10, weather='clear', moon='full', realism='pilot', mode='free', start=start, stock=0))); there(place)
     def there(what):
         t = time.time()
         while not ((s := state())['game']['run']['state'] == 2 and s['game']['run']['warm'] == 0):

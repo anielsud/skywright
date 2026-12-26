@@ -1,7 +1,7 @@
 // Telemetry rules (Node suite): which pages may send analytics (analytics.js sendable, #503: test pages, the deploy's
 // start-up bake and agents' scripted runs stay out of the players' numbers), and how a long frame is classed for
 // flight_end's flight_long / flight_hitch_cls (diag.js longClass, #469: what held the frame). Plain logic, counts only.
-import { sendable } from '../../src/analytics.js';
+import { sendable, Analytics } from '../../src/analytics.js';
 import { longClass } from '../../src/diag.js';
 import { Pacer, PACE_N, FRAME_MAX, stepParts } from '../../src/pacer.js';
 
@@ -20,6 +20,12 @@ export async function runCase(c) {
     check('an automated browser does not', !sendable('9a67a7d', site, true));
     check('the app shell sends (its fallback page on localhost)', sendable('9a67a7d', 'localhost', false, true));
     check('the app shell driven by automation does not', !sendable('9a67a7d', 'localhost', true, true));
+    // a player's app and a test build of it, both of a stamped page at the site's own address, sending to a receiver of this suite's own
+    for (const [shell, n] of [['android', 1], ['test', 0]]) for (const search of ['', '?analytics=1']) {
+      const got = [], was = Object.getOwnPropertyDescriptors(globalThis), put = (o) => { for (const k in o) Object.defineProperty(globalThis, k, { value: o[k], configurable: true, writable: true }); }, keys = ['location', 'navigator', 'localStorage', 'document', 'addEventListener', 'fetch', 'setInterval', 'screen', 'matchMedia'];
+      put({ location: { hostname: site, search, origin: `https://${site}`, pathname: '/skywright/' }, navigator: { userAgent: `Mozilla/5.0 (Linux; Android 14) SkywrightApp/${shell}`, sendBeacon: (u) => got.push(u) }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: { addEventListener() {} }, addEventListener() {}, setInterval() {}, screen: {}, matchMedia: () => ({}), fetch: (u) => { got.push(u); return new Promise(() => {}); } });
+      try { const a = new Analytics({ version: '1', commit: '9a67a7d' }); a.open(); a.capture('flight_start', {}); a.flush(); a.capture('flight_end', {}); a.flush(true); check(`the app (${shell}${search}) ${n ? 'sends' : 'sends nothing'}`, n ? got.length === 3 : !got.length && !a.on); } finally { for (const k of keys) if (was[k]) Object.defineProperty(globalThis, k, was[k]); else delete globalThis[k]; }
+    }
   } else if (c.id === 'frame pacing') {
     // Settings > Frame pacing (pacer.js) on a simulated GPU-bound device: 90 Hz rAFs, 12 ms of JS a frame, the GPU
     // 25-60 ms a frame (FIFO), the browser letting at most 3 frames queue (as Chrome throttles rAF). Counts only.

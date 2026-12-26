@@ -73,6 +73,7 @@ public class Main extends Activity {
     // the site's own address, answered from the store. null: the network's (a file the set doesn't name: the music, say)
     static WebResourceResponse served(WebResourceRequest r) {
         Uri u = r.getUrl(); if (u.toString().equals(ORIGIN + "/favicon.ico") && !ROOT.equals(ORIGIN + "/")) return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), new ByteArrayInputStream(new byte[0])); // (the web view asks for this of its own accord, outside the site's folder)
+        if (!Cfg.PLAYERS && u.getHost() != null && u.getHost().endsWith("posthog.com")) { Log.i(TAG, "kept back " + u); return new WebResourceResponse("text/plain", "utf-8", 403, "Not from here", Map.of(), new ByteArrayInputStream(new byte[0])); } // (the statistics are the players': the page doesn't send any from here, src/analytics.js, and could not)
         if (!u.toString().startsWith(ROOT)) return null; String p = u.getPath().substring(PATH.length()); if (p.isEmpty() || p.endsWith("/")) p += "index.html";
         if (p.equals(Saves.BOOT)) return new WebResourceResponse("text/html", "utf-8", 200, "OK", Map.of("Document-Isolation-Policy", "isolate-and-require-corp", "Cache-Control", "no-store"), new ByteArrayInputStream(startPage.getBytes())); // (the app's own, not the site's)
         final String path = p; String type = type(path); Map<String, String> h = Map.of("Document-Isolation-Policy", "isolate-and-require-corp", "Cache-Control", "no-store");
@@ -95,7 +96,7 @@ public class Main extends Activity {
 
     // ---- the page
     void openPage() {
-        WebView w = page = new WebView(this); w.setBackgroundColor(Color.TRANSPARENT); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportZoom(false); s.setUserAgentString(s.getUserAgentString() + " SkywrightApp/android"); WebView.setWebContentsDebuggingEnabled(true); /* (chrome://inspect over USB, as the web shell) */ if (!Cfg.GAME) w.setBackgroundColor(0xff14181d); w.setOverScrollMode(View.OVER_SCROLL_NEVER); w.setVerticalScrollBarEnabled(false); w.setHorizontalScrollBarEnabled(false);
+        WebView w = page = new WebView(this); w.setBackgroundColor(Color.TRANSPARENT); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportZoom(false); s.setUserAgentString(s.getUserAgentString() + (Cfg.PLAYERS ? " SkywrightApp/android" : " SkywrightApp/test")); WebView.setWebContentsDebuggingEnabled(true); /* (chrome://inspect over USB, as the web shell) */ if (!Cfg.GAME) w.setBackgroundColor(0xff14181d); w.setOverScrollMode(View.OVER_SCROLL_NEVER); w.setVerticalScrollBarEnabled(false); w.setHorizontalScrollBarEnabled(false);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST) && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.getProfile(w).setCrossOriginIsolatedAllowlist(Set.of(ORIGIN)); // (only an isolated page may have shared memory)
         w.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return served(r); }
