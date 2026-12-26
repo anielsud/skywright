@@ -22,7 +22,7 @@ import { STEP } from '../../../../src/stepClock.js';
 import { layoutWanted } from '../../../../src/layout/format.js';
 import { siteBytes, nearFirst } from '../../../../src/packs.js';
 
-export const SIDE = 400, FORMAT = 2;
+export const SIDE = 400, FORMAT = 3;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
 export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES = 300;
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; kern/squareStream.h Reach), by tier
@@ -51,7 +51,7 @@ export class Squares {
   // a World's (none: what the session's module holds of the last World's let go)
   static of(w, D) { if (D?.index.n.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
   constructor(w, { index, dir, read = siteBytes }) {
-    this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.lost = []; this.minds = []; this.subs = []; this.users = new Set(); this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0, t0: performance.now(), readyMs: null };
+    this.w = w; this.index = index; this.dir = dir; this.read = read; this.busy = 0; this.done = []; this.held = new Map(); this.fars = new Set(); this.nears = new Map(); /* (far squares on their way; near files here before their far square is in) */ this.lost = []; this.minds = []; this.subs = []; this.users = new Set(); this.gone = false; this.stats = { opened: 0, bytes: 0, putMs: 0, t0: performance.now(), readyMs: null };
     const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
@@ -103,19 +103,24 @@ export class Squares {
     for (const f of this.users) f(); for (const E of [this.E, ...this.minds]) E.squareBury();
   }
   lanes() { const inline = STEP.on || typeof Worker === 'undefined'; if (this.L && this.L.inline !== inline) { this.L.stop(); this.L = null; } return (this.L ||= new Lanes('square', inline, (d) => this.back(d))); }
-  pump() { while (!this.gone && this.busy < AT_ONCE && this.E.squareNext()) { const [a, c, far] = new Int32Array(this.E.memory.buffer, this.E.answer() >>> 0, 3); this.busy++; this.fetch(a, c, far, 1); } }
+  pump() { while (!this.gone && this.busy < AT_ONCE && this.E.squareNext()) { const [a, c, far] = new Int32Array(this.E.memory.buffer, this.E.answer() >>> 0, 3); this.busy++; if (far === 1) this.fars.add(`${a} ${c}`); this.fetch(a, c, far, 1); } }
   path(a, c, far) { return `${this.dir}${'nftp'[far]}/${a}_${c}.gz?v=${this.index.id}`; }
   fetch(a, c, far, n) {
-    this.read(this.path(a, c, far)).then((z) => { if (this.gone) return; this.lanes().send({ type: 'square', a, c, far, sea: !this.index.water, names: this.index.names?.length, z }); this.L.drain(); },
+    this.read(this.path(a, c, far)).then((z) => { if (this.gone) return; if (!far) { this.nears.set(`${a} ${c}`, z); this.openNear(a, c); return; } this.lanes().send({ type: 'square', a, c, far, sea: !this.index.water, names: this.index.names?.length, z }); this.L.drain(); },
       (e) => { if (this.gone) return; if (e?.gone || n >= TRIES) this.fail(a, c, far, `cannot be fetched (${e?.message || e})`); else setTimeout(() => { if (!this.gone) this.fetch(a, c, far, n + 1); }, WAIT * n); });
   }
+  // a near square is opened over its far one's block (kern/squares.h): sent once that is in. Far given up meanwhile: not wanted any more either
+  openNear(a, c) {
+    const k = `${a} ${c}`, z = this.nears.get(k), h = this.held.get('1 ' + k); if (!z || (!h && this.fars.has(k))) return; this.nears.delete(k); if (!h) { this.busy--; this.E.squareCame(a, c, 0, 0); return; }
+    this.lanes().send({ type: 'square', a, c, far: 0, sea: !this.index.water, names: this.index.names?.length, z, held: this.standOf(h) }); this.L.drain();
+  }
   back(d) { if (this.gone) return; if (d.dead) { console.error(`[squares] a stream worker failed: ${d.why}`); this.busy = 0; return; } if (d.err) this.fail(d.a, d.c, d.far, d.err); else { this.busy--; this.done.push(d); this.pump(); } }
-  fail(a, c, far, why) { this.busy--; const file = this.path(a, c, far); this.lost.push({ a, c, far, why }); this.E.squareCame(a, c, far, 1); console.error(`[squares] ${file}: ${why}`); this.pump(); }
+  fail(a, c, far, why) { this.busy--; const file = this.path(a, c, far); this.lost.push({ a, c, far, why }); this.E.squareCame(a, c, far, 1); if (far === 1) { const k = `${a} ${c}`; this.fars.delete(k); if (this.nears.delete(k)) { this.busy--; this.E.squareCame(a, c, 0, 1); } } console.error(`[squares] ${file}: ${why}`); this.pump(); }
   put(d) {
-    const t = performance.now(), E = this.E, { a, c, far, b } = d, p = putIn(E, b) >>> 0, first = (E.squareState(a, c) & 3) === 0, way = far === 2; E.squareCame(a, c, far, 0); if (!this.takes(E, p, far)) { E.hfree(p); return; }
+    const t = performance.now(), E = this.E, { a, c, far, b } = d, p = putIn(E, b) >>> 0, first = (E.squareState(a, c) & 3) === 0, way = far === 2; E.squareCame(a, c, far, 0); if (far === 1) this.fars.delete(`${a} ${c}`); if (!this.takes(E, p, far)) { E.hfree(p); return; }
     if (far === 3) { this.held.set(`3 ${a} ${c}`, { a, c, far, p, b: this.minds.length ? b : null }); for (const M of this.minds) this.give(M, b, 3); this.stats.parts = (this.stats.parts || 0) + 1; this.stats.bytes += b.length; for (const f of this.planted) f(a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE); this.stats.putMs += performance.now() - t; return; }
     const h = { a, c, far, p, stand: way ? b.length : new Uint32Array(E.memory.buffer, p, 3)[2], bytes: b.length }; this.held.set(`${far} ${a} ${c}`, h); if (way) { for (const M of this.minds) this.give(M, b, 2); this.stats.ways = (this.stats.ways || 0) + 1; this.stats.bytes += b.length; return; } const s = b.subarray(0, h.stand); for (const M of this.minds) this.give(M, s); this.tell((P, g) => P.squareIn(g, s));
-    this.stats.opened++; this.stats.bytes += b.length; if (first || !far) { const box = { x0: a * SIDE, z0: c * SIDE, x1: (a + 1) * SIDE, z1: (c + 1) * SIDE, k: `s${a},${c}` }; for (const f of this.subs) f(box); } this.stats.putMs += performance.now() - t;
+    this.stats.opened++; this.stats.bytes += b.length; if (far) this.openNear(a, c); if (first || !far) { const box = { x0: a * SIDE, z0: c * SIDE, x1: (a + 1) * SIDE, z1: (c + 1) * SIDE, k: `s${a},${c}` }; for (const f of this.subs) f(box); } this.stats.putMs += performance.now() - t;
   }
   // how much of the first view is in or lost, 0 to 1; whether all that will be over a box is
   progress() { const k = this.E.squareReady(FIRST); return this.libWait ? Math.min(k, 0.95) : k; }

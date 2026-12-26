@@ -58,7 +58,7 @@ function around(said, gone = () => false) {
   return { files, mail, before, end() { for (const W of hands) W.run = null; } }; /* (end: 160 MB each, held as long as anything holds the pool they were in: 1.3 GB, 2026-12) */
 }
 // (a square that is in is told of as it lies there, with the number it was given as it was put in (kern/squares.h Head uid), where its answer was sent on before: whoever gets it gives it one of its own)
-function unnamed(a) { if (!a || a.byteLength < 128 || new Uint32Array(a.buffer || a, a.byteOffset || 0, 1)[0] !== 0x31515357) return a; const b = new Uint8Array(a.buffer || a, a.byteOffset || 0, a.byteLength).slice(); new Uint32Array(b.buffer)[30] = 0; return b; }
+function unnamed(a) { if (!a || a.byteLength < 128 || new Uint32Array(a.buffer || a, a.byteOffset || 0, 1)[0] !== 0x32515357) return a; const b = new Uint8Array(a.buffer || a, a.byteOffset || 0, a.byteLength).slice(); new Uint32Array(b.buffer)[30] = 0; return b; }
 // one more way to have the three: { L, Q, G } put in the World's place
 function placed(world, [Sq, Lay, Road], start, pre) {
   const R = world.real, index = JSON.parse(read('assets/real/nyc/squares.json')); world.squares = null; const Q = (world.squares = Sq.Squares.of(world, { index: Sq.checkIndex(index), dir: 'assets/real/nyc/squares/' })); Q.into(WorldK.of(world).E);

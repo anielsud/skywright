@@ -79,7 +79,7 @@ async function broken(ok) {
     J.Runner.prototype.run = function (kind, b, ext = []) { const L = got.get(kind) || got.set(kind, []).get(kind), j = { kind, b: b.slice(), ext: ext.map((e) => (e ? new Uint8Array(e.buffer || e, e.byteOffset || 0, e.byteLength).slice() : null)) }; if (L.length < 3) L.push(j); if ([J.CITY, J.LOW, J.TALL].includes(kind) && !ext.length) inTurn.push(j); return run.call(this, kind, b, ext); };
     try {
       const { dir, ix, list } = chunksOf('canyon', 4), H = hiGrid('canyon'); for (const level of ['fine', 'coarse']) layoutK(jobOf('canyon', dir, ix, list.find((e) => e.file && e.pm), level, H));
-      for (const [far, d] of ['n', 'f', 't', 'p'].entries()) { const z = new Uint8Array(readFileSync(`${REPO}${A}nyc/squares/${d}/-10_-1.gz`)); J.inPlace('square')({ z, a: -10, c: -1, far, sea: 0, names: 4000 }); }
+      { const file = (d) => new Uint8Array(readFileSync(`${REPO}${A}nyc/squares/${d}/-10_-1.gz`)), held = J.openSquare(file('f'), -10, -1, 1, false); for (const [far, d] of ['n', 'f', 't', 'p'].entries()) J.inPlace('square')({ z: file(d), a: -10, c: -1, far, sea: 0, names: 4000, held: far ? null : held }); }
       await fits.runCase({ id: 'built as the file says' }); await fits.runCase({ id: 'on a slope: medium' });
     } finally { J.Runner.prototype.run = run; }
     for (const L of got.values()) jobs.push(...L);

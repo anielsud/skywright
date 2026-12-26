@@ -5,7 +5,7 @@
 //   which format the render core's choice for this device (gfx/core/skygfx.h sg_picture_format); none: the JPEGs, painted on
 //                the page as before. A stored file that is missing, damaged or of another size is an error, as any other of the place's is
 //   where        in a worker (photoWorker.js); the page gets finished blocks, which gfx/stored.js sends to the chip
-// What the page itself reads of a photo (colours of far ground, grass, roofs) is 2048 across at every tier (realworld.js hiPx): hi-2k.jpg, far.jpg.
+// What the page itself reads of a photo (colours of far ground, grass, roofs) is 2048 across at every tier (realworld.js hiPx): from the same files, opened in the worker (pixels); hi-2k.jpg and far.jpg only where there are no stored ones.
 // Not in realworld.js on purpose: that file is part of the network bake's key (netBake.js NET_CODE).
 import { layoutWanted } from './layout/format.js';
 import { TEXFMT } from './gfx/gfx.js';
