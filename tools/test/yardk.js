@@ -2,7 +2,7 @@
 // screen (index.html, miniDom.js) worked by the same person at both: parts pressed, dragged, typed, put on, held buttons and sliders, every edit mirrored and not, steps back to the first and forward to the
 // last, saved, loaded, shared, left for a flight and come back to. Compared: the whole design as text, what's chosen, the camera, every panel's HTML, what's stored in the browser, letter for letter, what was heard
 // and counted. After every frame; and with the link three frames late (SKY_LINK_LATE), once each thing done has come to rest. Then the view every stock vehicle's picture is taken from (kern/thumb.h).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { Hangar } from '../../src/hangar.js';
@@ -12,6 +12,7 @@ import { hangarPage } from '../../src/page/hangarPage.js';
 import { ui } from '../../src/page/ui.js';
 import { Studio, initThumbs } from '../../src/thumbs.js';
 import { Built } from '../../src/built.js';
+import { Shop } from '../../src/shop.js';
 import { encodeDesign } from '../../src/design.js';
 import { mulberry32 } from '../../src/noise.js';
 import * as was from './ref/hangar.js';
@@ -21,15 +22,15 @@ import { makePage } from './miniDom.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), KINDS = ['Kestrel', 'Dune Buggy', 'Speedboat', 'Rocket', 'Dragonfly'];
 export const nodeSuite = { files: ['kern/yard.h', 'kern/border/hangar.h', 'kern/hangar.h', 'kern/orbit.h', 'kern/bench.h', 'kern/thumb.h', 'src/yard.js', 'src/benchWords.js', 'src/link.js', 'src/linkLate.js', 'src/hangar.js', 'src/hangarK.js', 'src/bench.js', 'src/controlCheck.js', 'src/thumbs.js', 'src/page/hangarPage.js', 'src/page/ui.js', 'src/buildStats.js', 'index.html', 'tools/test/yardk.js', 'tools/test/miniDom.js', 'tools/test/onBench.js', 'tools/test/ref/hangar.js', 'tools/test/ref/hangarPage.js', 'tools/test/ref/thumbs.js'] };
-export const cases = () => [...KINDS.flatMap((id, i) => [0, 3].map((late) => ({ id: `${id}, ${late} frames late`, key: id, late, seed: 21 + i, cost: 8 }))), { id: 'pictures', cost: 4 }];
+export const cases = () => [...KINDS.flatMap((id, i) => [0, 3].map((late) => ({ id: `${id}, ${late} frames late`, key: id, late, seed: 21 + i, cost: late ? 14 : 5 }))), { id: 'pictures', cost: 4 }];
 
 const W = 1100, HT = 700, LEFT = 12, UPPER = 8, PANELS = ['#cats', '#part-list', '#sel-panel', '#stats', '#sym-seg', '#btn-bal', '#btn-fly', '#btn-tunnel', '#placing-bar', '#modal-root'], clampd = (v, a, b) => Math.max(a, Math.min(b, v));
-const real = Object.fromEntries(['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'document', 'window', 'localStorage', 'fetch', 'SKY_LINK_LATE'].map((k) => [k, globalThis[k]])), realNow = performance.now, realRandom = Math.random, hint = ui.hint, rest = () => new Promise((r) => setImmediate(r));
+const real = Object.fromEntries(['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'document', 'window', 'localStorage', 'fetch', 'SKY_LINK_LATE'].map((k) => [k, globalThis[k]])), realNow = performance.now, realRandom = Math.random, hint = ui.hint, light = Shop.prototype.light, rest = () => new Promise((r) => setImmediate(r));
 
 // a browser with the hangar's screen open: its clock, its timers, its storage
 async function open(old, first, presets, late) {
   let clock = 5000, no = 0, timers = [], frames = []; const page = makePage(readFileSync(`${REPO}index.html`, 'utf8')), win = { on: {} }, store = new Map([['skywright.current', JSON.stringify(first)], ['skywright.flight', '{"time":15}']]), heard = [], listen = (k, f) => (win.on[k] ||= []).push(f);
-  performance.now = () => clock; Math.random = mulberry32(3); was.TIMERS.L = [];
+  performance.now = () => clock; Math.random = mulberry32(3); Shop.prototype.light = () => {}; /* (the light in its cabins, half of a build's work, is nothing asked about here) */ was.TIMERS.L = [];
   const el = { on: {}, style: {}, clientWidth: W, clientHeight: HT, width: W, height: HT, addEventListener(k, f) { (this.on[k] ||= []).push(f); }, removeEventListener(k, f) { this.on[k] = (this.on[k] || []).filter((g) => g !== f); }, setPointerCapture() {}, releasePointerCapture() {}, getBoundingClientRect: () => ({ left: LEFT, top: UPPER, width: W, height: HT }) }; el.getRootNode = () => globalThis.document;
   const set = (o) => { for (const k in o) globalThis[k] = o[k]; }; const L = makeLink(); let H, Y = null;
   const LS = { get(k, d) { const v = store.get(`skywright.${k}`); return v ? JSON.parse(v) : d; }, set(k, v) { store.set(`skywright.${k}`, JSON.stringify(v)); } }, audio = { play: (n) => heard.push(`sound ${n}`), tick: (n, v) => heard.push(`tick ${n} ${v?.toFixed(6) ?? ''}`), init() {}, music() {} };
@@ -51,7 +52,7 @@ async function open(old, first, presets, late) {
   return { old, H, hold, page, store, heard, tick, P, el: (s) => { const e = page.querySelector(s); if (!e) throw new Error(`${s} isn't there`); return e; }, press(s) { const e = this.el(s); if (!e.disabled) e.fire('click'); }, has: (s) => !!page.querySelector(s),
     point: (k, e) => { for (const f of [...(el.on[k] || [])]) f({ pointerId: 1, pointerType: 'mouse', button: 0, ctrlKey: false, metaKey: false, shiftKey: false, deltaMode: 0, preventDefault() {}, ...at(e) }); },
     key: (k, down = true, o = {}) => { for (const f of [...(win.on[down ? 'keydown' : 'keyup'] || [])]) f({ key: k, target: { tagName: 'BODY' }, metaKey: false, ctrlKey: false, shiftKey: false, preventDefault() {}, ...o }); },
-    async end() { this.hold.onChange = () => {}; H.activate(false); for (const o of H.spent || []) o.B.end(); H.built?.end(); await rest(); set(real); ui.hint = hint; performance.now = realNow; Math.random = realRandom; } };
+    async end() { this.hold.onChange = () => {}; H.activate(false); for (const o of H.spent || []) o.B.end(); H.built?.end(); await rest(); set(real); ui.hint = hint; Shop.prototype.light = light; performance.now = realNow; Math.random = realRandom; } };
 }
 let last = {};
 const same = (k, v) => (last[k] === v ? last[k] : (last[k] = v)); // (one string for all the frames that have it)
@@ -105,7 +106,6 @@ export async function runCase(c, { presets }) {
     for (const k in a) if (typeof a[k] === 'string' ? !alike(a[k], b[k], design.vertical) : !near(a[k], b[k], c.late ? 1e-4 : 1e-7)) { why = `${i}, ${a.what}: ${k}: ${typeof a[k] === 'string' ? first(a[k], b[k]) : `${b[k]}, not ${a[k]}`}`; break; }
   }
   if (!why && A.length !== B.length) why = `${Math.min(A.length, B.length)}: ${B.length} moments, not ${A.length}`;
-  if (process.env.DBG && why) { const i = +why.split(/[:,]/)[0]; let o = ''; for (let j = Math.max(0, i - 12); j < i + 3; j++) for (const [t, X] of [['old', A], ['new', B]]) if (X[j]) o += [j, t, X[j].what, X[j].chosen, X[j].cam.slice(0, 3).map((v) => v.toFixed(3)).join(), JSON.stringify(X[j].heard)].join(' ') + '\n'; writeFileSync(process.env.DBG, o); }
   const all = A.map((a) => a.heard).join('\n'), n = (s) => all.split('\n').filter((t) => t.startsWith(s)).length, want = { designs: new Set(A.map((a) => a.design)).size > 60, undone: did.undo > 40 && did.undo === did.redo, placed: n('sound place') > 1, removed: n('sound remove') > 2, 'lined up': n('sound move') > 5, kept: n('plane_saved') === 3, loaded: n('plane_loaded') === 4, flown: n('flight') === 1 && n('tunnel') === 1 };
   return [{ name: `${c.id}: the same`, ok: !why, why: why || `${A.length} moments` }, { name: `${c.id}: enough was done`, ok: !!why || Object.values(want).every(Boolean), why: `${JSON.stringify(want)} ${JSON.stringify(did)}` }];
 }
