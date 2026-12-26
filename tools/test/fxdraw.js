@@ -33,7 +33,7 @@ export async function runCase(c, ctx) {
 // a World as far as the particles' light goes
 const sky = () => { const U = { litColor: { value: new THREE.Color(1, 0.9, 0.8) }, shadeColor: { value: new THREE.Color(0.4, 0.5, 0.6) } }; return { clouds: { uniforms: U }, smoke: { lit: U.litColor.value, shade: U.shadeColor.value }, U }; };
 // -> which thing drawn has a number that is not one, or ''
-const unsound = (L) => L.find((d) => [d.m, d.box, ...Object.values(d.par), d.set?.rec].some((A) => A && !A.every(Number.isFinite)))?.mat ?? '';
+const unsound = (L) => L.find((d) => [d.m, d.box, ...Object.values(d.par), d.set?.rec, d.M.bufs[0] && FLOATS(d.M.bufs[0])].some((A) => A && !A.every(Number.isFinite)))?.mat ?? ''; /* (buffer 0: the corners) */
 
 // the effects on the whole picture, for a flight F: { look: the numbers it reads; frame(); told(): what the renderer was told; hot(): places that shimmer }
 async function screens(F, how = {}) {
@@ -163,7 +163,7 @@ const CASES = {
     for (let i = 0; i < 420; i++) {
       if (i === 220) { const b = craft('Dune Buggy'), left = (v) => v.parts.filter((p) => p.alive), n = Math.min(left(b).length, left(F.ac).length); for (const v of [b, F.ac]) for (const p of left(v).slice(n)) p.alive = false; B.frame(null); F.ac = b; } /* (another, as many parts left on it) */ const ac = F.ac, [x, z, near1 = 30] = AT[(i >> 3) % AT.length], up = i % 40 < 28 ? 1 + t() * t() * 25 : 60 + t() * 300; ac.x.set(x + (t() - 0.5) * near1, 0, z + (t() - 0.5) * near1); ac.x.y = W.groundAt(ac.x.x, ac.x.z).h + up; if (near1 < 8 && i & 1) ac.x.y = W.pad.top + 0.3; /* (under the edge of the stand it would lie on from above) */ e.set((t() - 0.5) * 1.5, t() * 6, (t() - 0.5) * 2); ac.q.setFromEuler(e); ac.root.position.copy(ac.x); ac.root.quaternion.copy(ac.q); ac.root.visible = i % 37 !== 5;
       if (i === 60 || i === 150 || i === 151) { const p = ac.parts.filter((q) => q.alive).at(-1); p.alive = false; } const day = (i >> 5) % 3; L.set(t() - 0.5, day ? t() : t() * 0.1, t() - 0.5).normalize(); sun.color.setRGB(1, 0.9, 0.7); sun.intensity = day === 1 ? 3 : day ? 0.3 : 0.05;
-      B.on(i % 31 !== 30); const n = B.frame(null), b = drawn(B.N), q = unsound(b) || (b.length && !FLOATS(b[0].M.bufs[0]).every(Number.isFinite) ? 'its corners' : ''); if (q) bad ||= `frame ${i}: ${q}`; if (b.length) { seen++; if (b[0].par.k[0] < 0.2) dim++; const K = FLOATS(b[0].M.bufs[1]); let off = 0; for (let k = 0; k < 243; k += 3) if (!K[k]) off++; if (off) edge++; } sent += n; idle += B.again(null);
+      B.on(i % 31 !== 30); const n = B.frame(null), b = drawn(B.N), q = unsound(b); if (q) bad ||= `frame ${i}: ${q}`; if (b.length) { seen++; if (b[0].par.k[0] < 0.2) dim++; const K = FLOATS(b[0].M.bufs[1]); let off = 0; for (let k = 0; k < 243; k += 3) if (!K[k]) off++; if (off) edge++; } sent += n; idle += B.again(null);
     }
     add('every number drawn is finite', bad, `420 frames, seen in ${seen}`); if (shade) ok('nothing drawn, nothing sent', !seen && !sent, `${seen} ${sent}`); else ok('seen, not seen, faint, past an edge', seen > 250 && seen < 400 && dim > 20 && edge > 10, `${seen} ${dim} ${edge}`); ok('nothing changed, nothing sent', idle === 0, idle);
     B.end(); add('nothing refused, nothing left', await gone(B.N));
