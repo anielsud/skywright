@@ -21,11 +21,12 @@ export const bridgesFile = (quality) => (quality === 'low' ? 'bridges-low.bin.gz
 export async function openBridges(z, quality) {
   const P = Pieces.of(z), B = P ? P.out : await gunzip(z); P?.need(0, 8); if (String.fromCharCode(...B.subarray(0, 4)) !== 'SKBR') throw new Error('not a file of bridges');
   const base = 8 + new DataView(B.buffer, B.byteOffset).getUint32(4, true); P?.need(0, base);
-  return new Bridges(JSON.parse(new TextDecoder().decode(B.subarray(8, base))), (T, at, n) => { const o = base + at; P?.need(o, o + n * T.BYTES_PER_ELEMENT); return new T(B.buffer, B.byteOffset + o, n); }, TIER[quality] || TIER.medium, quality === 'ultra');
+  return new Bridges(JSON.parse(new TextDecoder().decode(B.subarray(8, base))), (T, at, n) => { const o = base + at; P?.need(o, o + n * T.BYTES_PER_ELEMENT); return new T(B.buffer, B.byteOffset + o, n); }, quality);
 }
-class Bridges {
-  constructor(H, view, tier, ultra) {
-    this.H = H; this.view = view; this.tier = tier; this.ultra = ultra;
+export class Bridges {
+  // view(T, at, n): the array of n of T that starts at byte `at` past the header
+  constructor(H, view, quality) {
+    const tier = TIER[quality] || TIER.medium; this.H = H; this.view = view; this.tier = tier; this.ultra = quality === 'ultra';
     this.items = H.meshes.map((m) => ({ m, name: m.name, levels: Math.min(tier.levels, m.n.length) }));
   }
   get boxes() { return this.H.boxes.map((b) => b.slice()); }

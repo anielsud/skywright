@@ -59,7 +59,7 @@ export const LANDMARKS = 'world.towns.landmarks';
 const FORMS = [0, 450, 1600]; // (m: how far off each of the statue's forms is drawn from)
 site(LANDMARKS, { of: (W) => (W.towns?.landmarks?.scan || W.towns?.cableLines ? W.towns : null), on: (W) => W.towns.group.visible !== false, a(T, E) {
   const { model, at } = T.landmarks.scan || {}, L = model ? FORMS.map((d, i) => [model.getObjectByName('lod' + i), d]).filter(([m]) => m) : [], flame = model?.getObjectByName('flame'), all = [...L.map(([m]) => m), ...(flame ? [flame] : [])], C = T.cableLines;
-  return [L.length, forms(E, all.map((m) => ({ geometry: m.geometry })))[1], put(E, Float32Array.from(all.flatMap((m) => { m.updateMatrix(); return at.clone().multiply(m.matrix).toArray(); }))), flat(E, L.map(([, d]) => d)), flame ? 1 : 0, C ? C.length / 3 : 0, C ? put(E, C) : 0];
+  return [L.length, forms(E, all.map((m) => ({ geometry: m.geometry })))[1], put(E, Float32Array.from(all.flatMap((m) => { m.updateMatrix(); return at.clone().multiply(m.matrix).toArray(); }))), flat(E, L.map(([, d]) => d)), flame ? 1 : 0, C ? C.n : 0, C ? C.p : 0];
 } });
 
 // ---- the rings

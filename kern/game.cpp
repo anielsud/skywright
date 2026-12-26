@@ -430,8 +430,13 @@ namespace roadnet {
 #undef NF
 #undef netBad
 #include "here.h"
+#include "placeNet.h"
+#include "placeCity.h"
 #include "place.h"
 #include "waterBed.h"
 #include "squareRun.h"
 #include "laying.h"
+#include "placeSteps.h"
+#include "placeSoil.h"
+#include "placeWaters.h"
 #include "roadFlow.h"

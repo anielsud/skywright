@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { pageCore } from './node/pagecore.mjs';
 import * as REF from './ref/land.js';
 import { tileMeshRef } from './ref/outland.js';
-import { paving } from '../../src/soilK.js';
+import { paving, SoilK } from '../../src/soilK.js';
+import { soilFill } from './ref/soilFill.js';
 import { FILES } from '../../src/gfx/stageK.js';
 import { TUBES, terrainMaterial } from '../../src/shaders.js';
 import { ROAD_U, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from '../../src/roadSurface.js';
@@ -64,6 +65,7 @@ function coreWas(W, K) {
 }
 
 export async function runCase(c) {
+  SoilK.prototype.fill = soilFill; /* (stand-in Worlds, with numbers of their own) */
   R = mulberry32(5); const out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, why: String(detail) }), add = (name, bad, detail = '') => ok(name, !bad, bad || detail), back = calm(), first = () => { const o = { bad: '' }; o.see = (b) => { o.bad ||= b; }; return o; };
   try { await CASES[c.what](c, { ok, add, first }); } finally { back(); } return out;
 }

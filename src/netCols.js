@@ -33,7 +33,11 @@ export function roadCopy(rd, more) { if (!(rd instanceof Road)) return { ...rd, 
 
 /* the bytes of net.bin.gz, as they were fetched -> { key (its stamp), stats, roads, cols }; file: its name, for what is wrong with it */
 export function openNet(z, file = 'net.bin.gz') {
-  const K = NetK.open(z, file), { cols, H } = K, names = new Set(H.props.flatMap((p) => Object.keys(p))); names.forEach(name);
+  return netOf(NetK.open(z, file), file);
+}
+/* the same, of roads that are opened (netK.js) */
+export function netOf(K, file = 'net.bin.gz') {
+  const { cols, H } = K, names = new Set(H.props.flatMap((p) => Object.keys(p))); names.forEach(name);
   const sets = H.props.map((p) => { const o = {}; for (const f of names) o[f] = p[f]; return o; }), { R, pi } = cols, roads = new Array(R); cols.props = sets; /* (every set with every name: one shape) */
   for (let k = 0; k < R; k++) roads[k] = new Road(cols, k, sets[pi[k]]);
   for (const k in H.extra) { const e = H.extra[k], rd = roads[k]; if (!rd) throw new Error(`${file}: damaged`); for (const f in e) { const v = e[f]; rd[f] = f === 'skew' || f === 'mouthG' ? new Map(v) : f === 'approach' ? new Set(v) : f === 'to' ? new Vector3(...v) : v; } }

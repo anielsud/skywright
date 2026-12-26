@@ -18,6 +18,7 @@
  "src/netGrade.js",
  "src/laneGraph.js",
  "src/cityBuild.js",
+ "src/cityFits.js",
  "src/relief.js",
  "src/tallAssemble.js",
  "vendor/layout/delaunator.js",

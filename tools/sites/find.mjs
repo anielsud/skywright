@@ -1,4 +1,4 @@
-// Where a place's marina, stunt park, canyon jump and water park could go, found from its real data: prints them beside what src/sites.js has pinned. For a new
+// Where a place's marina, stunt park, canyon jump and water park could go, found from its real data: prints them beside what kern/looks.h has pinned. For a new
 // place, or one whose ground was baked again: look at what it finds in the game, then pin it there.
 //   node --import ./tools/test/node/setup.mjs tools/sites/find.mjs nyc
 // (New York's stunt park isn't found here: its tree-canopy rule reads the photo, which Node doesn't decode)

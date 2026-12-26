@@ -1,6 +1,6 @@
-// What a World paints and pours when it's made (src/paintK.js): the
-// tileable wave maps, the shore's water and the lakes. Pixel for pixel, triangle for triangle what the
-// JavaScript in world.js, waves.js and realBuildings.js makes (tools/test/paintkern.js).
+// What a World paints and pours when it's made (src/paintK.js): the tileable wave
+// maps and the shore's water. Pixel for pixel, triangle for triangle what the
+// JavaScript in world.js and waves.js made (tools/test/paintkern.js).
 #include "earfull.h"
 
 EX(room) void* room(u32 n) { return J.get(n + 8); }
@@ -25,12 +25,6 @@ EX(waves) Cx* waves(int s, const double* wv, int nw, const Cx* w) {
   return F;
 }
 EX(normals) void normals(int s, const Cx* F, double k, u8* o) { for (int i = 0; i < s * s; i++, o += 4) { const double a = -F[i].r * k, b = -F[i].i * k, l = 1 / sqr(a * a + b * b + 1); o[0] = clampB((a * l * 0.5 + 0.5) * 255); o[1] = clampB((b * l * 0.5 + 0.5) * 255); o[2] = clampB((l * 0.5 + 0.5) * 255); o[3] = 255; } }
-
-// ---- the lakes' surface (src/realBuildings.js): each lake's points at its level (lvl, by lake), a little over it, and the depth the water shader is given: murk a metre
-// of the water over the ground under each point (h: its height there, which the page knows)
-EX(lakeSurface) void lakeSurface(const double* P, const int* at, int nl, const double* lvl, const double* h, double murk, float* pos, float* dep) {
-  for (int l = 0; l < nl; l++) for (int k = at[l]; k < at[l + 1]; k++) { float* o = pos + k * 3; o[0] = (float)P[k * 2]; o[1] = (float)(lvl[l] + 0.05); o[2] = (float)P[k * 2 + 1]; dep[k] = (float)(hi(0, lvl[l] - h[k]) * murk); }
-}
 
 // ---- the shore's water (World.buildShoreWater): the fine grid H ((R + 1) squared heights, st apart from o), the cells partly under
 // wl and those next to them, their triangles cut along wl. The points made once: a grid point's or an edge's number is looked up
@@ -61,22 +55,3 @@ EX(shore) void shore(const float* H, int R, double st, double o, double wl, int 
   R_[0] = (uptr)P.p; R_[1] = P.n; R_[2] = (uptr)I; R_[3] = nt * 3; R_[4] = (uptr)Q; R_[5] = chunks;
 }
 
-// ---- the lakes (RealScenery.buildLakes): each outline's own points, then points inside it every so far apart (they carry the
-// depth), and all of them cut into triangles. ring: every lake's x, z; at[k]: where lake k starts
-EX(lakes) void lakes(const double* ring, const int* at, int nl, double step, double most) {
-  Vec<double> P(J, 4096); Vec<u32> I(J, 4096); int* n = mk<int>(J, nl + 1);
-  for (int l = 0; l < nl; l++) { T.reset(); const u32 o = P.n / 2; n[l] = o; const Pt* R = (const Pt*)ring + at[l]; int m = at[l + 1] - at[l]; if (m > 2 && R[0].x == R[m - 1].x && R[0].z == R[m - 1].z) m--; if (m < 3) continue;
-    double x0 = INF, z0 = INF, x1 = -INF, z1 = -INF; for (int k = 0; k < m; k++) { x0 = lo(x0, R[k].x); x1 = hi(x1, R[k].x); z0 = lo(z0, R[k].z); z1 = hi(z1, R[k].z); }
-    const double sp = hi(step, sqr((x1 - x0) * (z1 - z0) / most)), r = sp * 0.35; P.put((const double*)R, m * 2); double* X = mk<double>(T, m); int* E = mk<int>(T, m);
-    for (double z = z0 + sp / 2; z < z1; z += sp) { int nx = 0, ne = 0; // (this row's crossings of the outline, and the edges within r of it)
-      for (int i = 0, j = m - 1; i < m; j = i++) { const Pt &a = R[i], &b = R[j]; if ((a.z > z) != (b.z > z)) X[nx++] = ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x; if (!((a.z - z > r && b.z - z > r) || (a.z - z < -r && b.z - z < -r))) E[ne++] = i; }
-      for (double x = x0 + sp / 2; x < x1; x += sp) { bool in = false; for (int k = 0; k < nx; k++) in ^= x < X[k]; if (!in) continue;
-        for (int k = 0; k < ne; k++) { const int i = E[k]; const Pt &a = R[i ? i - 1 : m - 1], &b = R[i]; const double ax = a.x - x, az = a.z - z, bx = b.x - x, bz = b.z - z; if ((ax > r && bx > r) || (ax < -r && bx < -r)) continue;
-          const double dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz, t = hi(0, lo(1, -(ax * dx + az * dz) / (L ? L : 1))), u = ax + dx * t, v = az + dz * t; if (u * u + v * v <= r * r) { in = false; break; } }
-        if (in) { double* p = P.more(2); p[0] = x; p[1] = z; } } }
-    const int all = P.n / 2 - o; int* h = mk<int>(T, all - m + 2); for (int k = 0; k <= all - m + 1; k++) h[k] = k ? m + k - 1 : 0; Pt* D = mk<Pt>(T, all); cp_(D, &P[o * 2], all * sizeof(Pt)); // (a point inside: a hole of one)
-    Vec<u32> tr(T, 256); earcut(D, h, all - m + 1, tr);
-    for (u32 k = 0; k + 2 < tr.n; k += 3) { const u32 a = tr[k], b = tr[k + 1], c = tr[k + 2]; const bool up = (D[b].z - D[a].z) * (D[c].x - D[a].x) - (D[b].x - D[a].x) * (D[c].z - D[a].z) > 0; u32* q = I.more(3); q[0] = o + a; q[1] = o + (up ? b : c); q[2] = o + (up ? c : b); }
-  }
-  n[nl] = P.n / 2; R_[0] = (uptr)P.p; R_[1] = P.n; R_[2] = (uptr)I.p; R_[3] = I.n; R_[4] = (uptr)n;
-}
