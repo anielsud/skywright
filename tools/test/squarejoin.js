@@ -1,0 +1,78 @@
+// Node suite: the new ground's squares as they are drawn (kern/sheets.h): those far off joined, SIDE x SIDE to a mesh, and their water (kern/waters.h). A camera goes over a made-up city whose
+// squares come late and in any order, turns round, climbs and comes down; every frame, what the renderer has been told is put together again as it draws it (gfx/core/drawbox.inl cullRuns), and each
+// square that is shown must be there, near or far as it is shown, every triangle once; nothing else but the banks round the edge. No times: the steps are counted, the chances drawn from a seed.
+//   flown      all that is told of a frame is in view, and only half of it; the renderer lost on the way; how many draws it comes to, and that far squares keep no mesh of their own
+//   water      the same of the water, through the page's own layer
+import * as THREE from 'three';
+import { TapeCore } from './tapecore.js';
+import { Pen } from '../../src/gfx/pen.js';
+import { mulberry32 } from '../../src/noise.js';
+import { noWorld } from '../../src/worldK.js';
+import { putIn } from '../../src/kernMod.js';
+import { files, sheet, up, both, bits, sg, cat } from './squares.js';
+export const nodeSuite = { files: ['kern/sheets.h', 'kern/waters.h', 'kern/squares.h', 'kern/squareStream.h', 'kern/pen.h', 'kern/setup.h', 'tools/test/squares.js', 'tools/test/tapecore.js', 'src/gfx/layers/water.js'], headless: true };
+export const cases = () => [{ id: 'flown', cost: 4 }, { id: 'water', cost: 4 }];
+
+const [G, ROAD, SIDE, WATER] = [0, 1, 4, 14], A0 = -13, C0 = -6, NA = 30, NC = 13, S = 400, NAMES = ['squares_low', 'squares_strip'];
+const no = (a, c) => (c - C0) * NA + a - A0, key = (T) => T.sort().join('|');
+// a square's triangles, by hand: far, level ground in a few pieces with a road, in some a river; near, the same a metre higher with a wall. One is all water, some have no near file
+function made(a, c) {
+  const k = no(a, c), h = 10 + (k % 7), n = 1 + (k % 5), wet = k % 3 === 0, all = k === 200; const M = (y, wall) => { const F = sheet(0); if (all) return F.quad(WATER, ...up(0, 400, 0, 400, () => y)).T(); const w = 340 / n; for (let i = 0; i < n; i++) F.quad(i & 1 ? ROAD : G, ...up(i * w, (i + 1) * w, 0, 400, () => y)); F.quad(wet ? WATER : G, ...up(340, 400, 0, 400, () => y)); if (wall) F.quad(SIDE, [100, y, 150], [100, y + 3, 150], [120, y + 3, 150], [120, y, 150]); return F.T(); };
+  return { far: M(h), near: M(h + 1, true), id: 1000 + k, lines: all ? new Uint8Array(0) : cat([bits([0, 10]), bits([1000, 4000].map(sg)), bits([(h + 1) * 100, 0].map(sg)), bits([10500, 0].map(sg))]) };
+}
+const told = (T, a, c, water) => T.filter((t) => (t[0] === WATER) === water).map((t) => key(t.slice(1).map((p) => `${p[0] + a * S * 100},${p[1]},${p[2] + c * S * 100}`)));
+async function city(E) {
+  const { openSquare } = await import('../../src/jobsK.js'), L = new Map(); for (let c = C0; c < C0 + NC; c++) for (let a = A0; a < A0 + NA; a++) { if ((a === 4 && c === 2) || (a === -9 && c < -3)) continue; /* (none there) */ const T = made(a, c), b = both(openSquare, files(T), a, c); L.set(`${a} ${c}`, { a, c, ...b, T: { near: told(T.near, a, c, false), far: told(T.far, a, c, false) }, W: { near: told(T.near, a, c, true), far: told(T.far, a, c, true) }, lost: no(a, c) % 23 === 5 }); }
+  const is = new Uint8Array(NA * NC); for (const q of L.values()) is[no(q.a, q.c)] = 1; const p = putIn(E, is); E.squareIndex(A0, C0, NA, NC, p); E.hfree(p); E.squareReach(700, 950, 1250, 3000, 3300, 0); return L;
+}
+// the camera's way, a step at a time: along it, back, up where nothing is near, down again. Each square asked for comes some steps later, in any order. each(step, camera): after each step
+function* way(E, L, seed = 3) {
+  const R = mulberry32(seed), on = []; let t = 0, x = -3000, y = 60, z = 100; const legs = [[40, 0, 0, 0], [130, 45, 0, 4], [25, 0, 0, 0], [60, -70, 0, -9], [30, 0, 110, 0], [15, 0, 0, 0], [30, 0, -110, 0], [60, 30, 0, 12], [130, 0, 0, 0]];
+  const put = (q, far) => { const b = far ? q.f : q.n, p = E.halloc(b.length) >>> 0; new Uint8Array(E.memory.buffer, p, b.length).set(b); E.squarePut(p); };
+  for (const [n, dx, dy, dz] of legs) for (let k = 0; k < n; k++) {
+    x += dx; y += dy; z += dz; t += 33; E.squareLook(x, y, z, t);
+    for (let i = 0; i < 6 && on.length < 14 && E.squareNext(); i++) { const [a, c, far] = new Int32Array(E.memory.buffer, E.answer() >>> 0, 3); on.push({ q: L.get(`${a} ${c}`), a, c, far, at: 1 + Math.floor(R() * 9) }); }
+    for (let i = on.length - 1; i >= 0; i--) { const o = on[i]; if (--o.at > 0) continue; if (!o.far && !(E.squareState(o.a, o.c) & 2)) { if (on.some((p) => p.far && p.a === o.a && p.c === o.c)) continue; E.squareCame(o.a, o.c, 0, 0); on.splice(i, 1); continue; } on.splice(i, 1); const lost = !o.far && o.q.lost; E.squareCame(o.a, o.c, o.far, lost ? 1 : 0); if (!lost) put(o.q, o.far); }
+    E.squareLook(x, y, z, t); yield { t, x, y, z, over: k };
+  }
+}
+// what of a drawable is drawn, as runs of its corners: all of it, or its pieces in view, those that follow each other, or have a few out of view between, as one
+function runs(C, d, seen) {
+  const M = C.mesh.get(d.mesh), end = d.count === 0xffffffff ? M.nix : d.from + d.count; if (!d.parts?.list.length) return [[d.from, end]]; const L = []; for (const p of [...d.parts.list].sort((a, b) => a.from - b.from)) { if (!seen(p.box)) continue; const a = Math.max(p.from, d.from), e = Math.min(p.from + p.count, end); if (e <= a) continue; const was = L.at(-1); if (was && a >= was[1] && a - was[1] <= d.parts.gap * 3) was[1] = e; else L.push([a, e]); } return L;
+}
+// a mesh's corners in the world, whole cm
+function cornersOf(C, d) { const M = C.mesh.get(d.mesh); if (M.cm?.m === d.m) return M.cm.P; const A = M.attrs.find((a) => a.slot === 0), F = A.type >> 2 === 0 ? new Float32Array(M.bufs[A.buf]) : new Uint16Array(M.bufs[A.buf], 0, (M.bufs[A.buf].byteLength >> 1)), w = A.stride / F.BYTES_PER_ELEMENT, P = Array.from({ length: M.verts }, (_, i) => [0, 1, 2].map((k) => Math.round((d.m[k * 5] * F[i * w + k] + d.m[12 + k]) * 100)).join()); M.cm = { m: d.m, P }; return P; }
+function drawn(C, name, seen = () => true) { const got = new Map(); let draws = 0; for (const d of C.shown()) { if (!name(d)) continue; const P = cornersOf(C, d), I = C.mesh.get(d.mesh).ix; for (const [a, e] of runs(C, d, seen)) { draws++; for (let i = a; i < e; i += 3) { const k = key([P[I[i]], P[I[i + 1]], P[I[i + 2]]]); got.set(k, (got.get(k) || 0) + 1); } } } return { got, draws }; }
+
+export async function runCase(c) {
+  const E = noWorld().E, out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) }), world = c.id === 'water' ? (await (await import('./node/world.mjs')).worldAt('canyon')).world : null, L = await city(E) /* (after the World: its making lets go of the squares there were) */, mine = [...L.values()], part = c.id === 'water' ? 'W' : 'T';
+  const lv = (q) => { const s = E.squareState(q.a, q.c); return s < 0 ? null : s & 8 ? 'near' : s & 4 ? 'far' : null; }, all = new Set(mine.flatMap((q) => [...q[part].near, ...q[part].far])), missing = [], twice = [], odd = [];
+  const check = (n, C, name, side) => { // (side: only what is on that side of the camera is in view)
+    const seen = side ? (b) => b[3] > side : () => true, { got, draws } = drawn(C, name, seen); let bank = 0, wide = 0; for (const q of mine) { const l = lv(q); if (!l || (side && !((q.a + 1) * S > side))) continue; for (const k of q[part][l]) if (!got.get(k)) missing.push(`${n}: ${q.a} ${q.c} ${l}`); }
+    const want = new Set(mine.flatMap((q) => (lv(q) ? q[part][lv(q)] : []))); for (const [k, m] of got) { if (m > 1 && all.has(k)) twice.push(`${n}: ${k}`); if (!want.has(k)) { if (all.has(k)) odd.push(`${n}: ${k}`); else { bank++; if (m !== 2) twice.push(`${n}: a bank's ${k}`); /* (seen from both sides) */ const P = k.split('|').map((p) => p.split(',')); wide += Math.max(...[0, 2].map((e) => Math.max(...P.map((p) => +p[e])) - Math.min(...P.map((p) => +p[e])))); } } } return { draws, bank, wide };
+  };
+  try {
+    if (c.id === 'flown') {
+      const p = E.shNew() >>> 0; let C, pen; const begin = () => { E.penFresh(1); C = new TapeCore(); pen = new Pen(C.ctx(undefined, true), E, p); pen.mats(TapeCore.mats(NAMES)); const at = E.shFeed(p) >>> 0, f = new Float32Array(E.memory.buffer, at, 72), u = new Uint32Array(E.memory.buffer, at + 288, 10); f.set([-1000, -1000, 1 / 4000, 0], 16); f.set([1200, 1e-3, 490, 1 / 150], 64); for (let k = 0; k < 4; k++) u[k * 2] = C.give('tex', 1e6 + k); };
+      begin(); const ground = (d) => d.name === 'squares_low', joints = (k) => E.shJoints(p, k); let n = 0, told_ = 0, most = 0, alone = 0, laid = 0, burst = 0, strips = [], rows = 0;
+      for (const s of way(E, L)) {
+        n++; if (n === 330) begin(); /* (the renderer lost, another made) */ { const r = E.shRim(p), at = E.shRimAt(p) >>> 0; if (r) { const f = new Float32Array(E.memory.buffer, at, r * 5); for (let k = 0; k < r; k++) f[k * 5 + 3] = f[k * 5 + 2] - 2; } }
+        E.shFrame(p, 1); pen.send(); const now = joints(0); burst = Math.max(burst, now - laid); laid = now; const a = check(n, C, ground, 0), b = check(n, C, ground, s.x); const shown = mine.filter((q) => lv(q)).length, near = mine.filter((q) => lv(q) === 'near'); told_ = Math.max(told_, shown);
+        const lines = C.shown().filter((d) => d.name === 'squares_strip').length; if (lines !== near.filter((q) => no(q.a, q.c) !== 200).length) strips.push(`${n}: ${lines} of ${near.length}`);
+        const own = joints(5), nearIn = mine.filter((q) => E.squareState(q.a, q.c) & 1).length; if (own > nearIn + joints(3)) alone++; most = Math.max(most, own); rows = b.draws; s.draws = a.draws; Object.assign(way, { last: { ...s, shown, near: near.length, own, bank: joints(4), draws: a.draws, wide: a.wide / 200 } });
+      }
+      const e = way.last; for (let k = 0; k < 300; k++) { E.shFrame(p, 1); pen.send(); } /* (a square alone waits longest: kern/sheets.h WORTH) */ e.draws = check('at rest', C, ground, 0).draws; ok('every square shown is drawn, in every frame', !missing.length, `${missing.length}: ${missing.slice(0, 4).join('; ')}`); ok('none twice', !twice.length, `${twice.length}: ${twice.slice(0, 3).join('; ')}`); ok('none that is not shown', !odd.length, `${odd.length}: ${odd.slice(0, 3).join('; ')}`); ok('the kerbs and lines of the near ones, and only those', !strips.length, strips.slice(0, 4).join('; '));
+      ok('many were', told_ > 100 && n > 500, [told_, n]); ok('one joint a frame at most', burst === 1, burst); const of = new Map(); for (const q of mine) if (lv(q) === 'far') { const k = `${Math.floor(q.a / 4)} ${Math.floor(q.c / 4)}`; of.set(k, (of.get(k) || 0) + 1); } const lone = [...of.values()].filter((n) => n === 1).length; ok('at rest, no far square is on its own but one that has no other to join', joints(3) <= lone && lone < 6 && e.own <= e.near + 60 && joints(2) >= e.shown - e.near - 1 - lone, [lone, joints(3), e.own, joints(2), e.shown, e.near]); ok('a far square that is joined keeps no mesh', !alone, alone);
+      { const edges = mine.filter((q) => lv(q)).flatMap((q) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, c]) => !L.has(`${q.a + a} ${q.c + c}`))).length; ok('a bank all along the edge, once', edges > 20 && Math.abs(e.wide - edges * S) < 1, `${e.wide} m, not ${edges * S}`); } ok('few draws', e.draws < e.near * 2 + (e.shown - e.near) / 3, JSON.stringify(e)); const L0 = joints(0); for (let k = 0; k < 200; k++) { E.shFrame(p, 1); pen.send(); } ok('and nothing is laid again', joints(0) === L0, joints(0) - L0); const w = C.records; E.shFrame(p, 1); pen.send(); ok('nor anything told', C.records === w, C.records - w);
+      E.shFrame(p, 0); pen.send(); ok('hidden: nothing drawn', !C.shown().length, C.shown().length); E.shFrame(p, 1); pen.send(); check('shown again', C, ground, 0); ok('shown again, as it was', !missing.length && !twice.length && !odd.length, [missing[0], twice[0], odd[0]]);
+      E.squareForget(); E.shFrame(p, 1); pen.send(); ok('the squares gone: nothing drawn, no mesh left', !C.shown().length && !C.mesh.size, [C.shown().length, C.mesh.size]); ok('nothing the renderer would refuse', !C.bad.length, C.bad.slice(0, 4).join('; ')); pen.drop(); ok('all let go of', !C.left().length, C.left().slice(0, 4)); E.shFree(p);
+    } else {
+      const { pageCore } = await import('./node/pagecore.mjs'), { layerDefs } = await import('../../src/gfx/layers.js'); await import('../../src/gfx/layers/water.js'); const had = world.squares, pg = await pageCore(); world.squares = { on: true };
+      try {
+        const Y = await pg.layer(layerDefs().find((d) => d.id === 'world.water'), { world }), cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), own = new Set(pg.C.mesh.keys()), ours = (d) => !own.has(d.mesh); let n = 0, most = 0, wet = 0, draws = 0;
+        for (const s of way(E, L)) { n++; cam.position.set(s.x, s.y, s.z); cam.updateMatrixWorld(); Y.frame({ camera: cam, n, globals: {}, draw: true }); draws = check(n, pg.C, ours, 0).draws; const w = mine.filter((q) => lv(q) && q.W.far.length).length; if (w > wet) { wet = w; most = draws; } }
+        ok('the water of every square shown, in every frame', !missing.length, `${missing.length}: ${missing.slice(0, 4).join('; ')}`); ok('none twice', !twice.length, twice.slice(0, 3).join('; ')); ok('none that is not shown', !odd.length, odd.slice(0, 3).join('; ')); ok('joined', wet > 30 && most < wet / 2, [wet, most]); ok('nothing the renderer would refuse', !pg.C.bad.length, pg.C.bad.slice(0, 4).join('; ')); Y.end();
+      } finally { world.squares = had; }
+    }
+  } finally { E.squareForget(); } return out;
+}
