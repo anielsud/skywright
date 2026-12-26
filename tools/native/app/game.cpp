@@ -106,7 +106,14 @@ static struct Game {
         if (props > 0 && layer("hangar.props", { double(quality >= 2), double(quality == 0) })) { const uint32_t* ids = game_propsPics(L.back().kit); for (int k = 0; k < props; k++) host.read(("hangar/props_" + std::string(quality >= 2 ? "512_" : "256_") + std::to_string(k) + ".webp").c_str(), [this, id = ids[k]](int wide, int high, const uint8_t* px) { if (!px) { lost++; why = "a picture of the hangar's is not there"; return; } fill(id, 0, uint32_t(wide), uint32_t(high), px, size_t(wide) * size_t(high) * 4); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); }); host.finish(); }
         if (again) yardWhole(); again = false; /* (the one there was gave its materials back) */
     }
-    void hallOut() { if (!halls) return; halls = false; if (bench) { figHide(bench, S); bench = nullptr; again = true; } }
+    void hallOut() { if (!halls && !blown) return; halls = blown = false; if (bench) { figHide(bench, S); bench = nullptr; again = true; } }
+    // ---- the wind tunnel (run.h runWind): its room, arrows and smoke, and the bench's vehicle on its sting
+    bool blown = false;
+    void blow(int quality, const Wind& w) { close(); W = own; view({ "tunnel-set", "hangar.designGroup", "hangar.crew" }, quality, "", nullptr, 0); blown = true; yardGone = gone; layer("tunnel-set", { num(w.flow) }); if (again) yardWhole(); again = false; }
+    void blowNow(const Frame& f, const double* C) {
+        const Wind* w = runWind(); Figure* F = yardFigure(); if (F && F != bench) { figReady(F); figShow(F, S, tier, true); bench = F; } if (F && w) { figStands(F, w->root); figDraw(F, { eye, C + 6, C + 22, fov, double(f.ph), mine[1] > 0 ? mine[1] : 1, f.t, tier, true }, W); }
+        if (Layer* l = up("tunnel-set")) { double* v = l->line->v; v[0] = 1; v[1] = w ? num(w->flow) : 0; v[2] = w ? num(w->movers) : 0; } // (kern/rooms.h tunnelNow)
+    }
     // the hangar's camera; and its vehicle, floor and light, a frame
     void hallLook() { const double* o = game_hgAt(runYard(), 1); memcpy(eye, o, sizeof eye); fov = 45; lens[0] = o[7]; lens[1] = 2000; }
     void hallNow(const Frame& f, const double* C, const double* cam) {
@@ -182,7 +189,8 @@ static struct Game {
 
     // ---- a frame's
     void look(const Frame& f, int quality) {
-        const bool in = yardFigure() != nullptr; if (in != halls || (in && quality != tier)) { if (in) { if (halls) again = true; hall(quality); } else idle(quality); } if (in) { hallLook(); return; }
+        if (const Wind* w = runWind()) { if (!blown || quality != tier) blow(quality, *w); memcpy(eye, w->eye, sizeof eye); fov = 48; lens[0] = 0.1; lens[1] = 400; return; }
+        const bool in = yardFigure() != nullptr; if (in != halls || (in && quality != tier) || blown) { if (in) { if (halls) again = true; hall(quality); } else idle(quality); } if (in) { hallLook(); return; }
         // (no flight: along at 80 m/s, from the start again every 8 s, so the test finds the same clouds however long it took to get there, looking where the finger turned it)
         for (int i = 0; i < f.nTouches; i++) {
             const Touch& q = f.touches[i]; if (q.what == 0 && finger < 0) { finger = q.id; fx = q.x; fy = q.y; }
@@ -194,10 +202,10 @@ static struct Game {
     }
     void draw(const Frame& f, const Ran& r) {
         const double aspect = double(f.pw) / f.ph, *u = nullptr; const Lens* c = game_showLens(show, eye, eye + 3, fov, aspect, lens[0], lens[1], f.ph); if (r.eye) { u = runPicture(c->P, home && around[AR_OUTER] ? (around[AR_REACH] + 1.5) * around[AR_TILE] : 60000); if (u && (u[U_NEAR] != lens[0] || u[U_FAR] != lens[1])) { lens[0] = u[U_NEAR]; lens[1] = u[U_FAR]; c = game_showLens(show, eye, eye + 3, fov, aspect, lens[0], lens[1], f.ph); } }
-        SgCamera k{}; k.view = 1; memcpy(k.worldFromCamera, c->world, sizeof c->world); memcpy(k.projection, c->P, sizeof c->P); k.nearFar[0] = lens[0]; k.nearFar[1] = lens[1]; SgClear cl{ 1, 1, { 0, 0, 0, 1 } }; if (halls) game_xareset(); const double* fog = halls ? game_hgHour(game_hgWhen(runYard())) + 21 : wx("fogNow"); /* (hangar.h Daylight) */ for (int q = 0; q < 3; q++) cl.rgba[q] = float(fog[q] <= 0.0031308 ? 12.92 * fog[q] : 1.055 * pow(fog[q], 1 / 2.4) - 0.055);
+        SgCamera k{}; k.view = 1; memcpy(k.worldFromCamera, c->world, sizeof c->world); memcpy(k.projection, c->P, sizeof c->P); k.nearFar[0] = lens[0]; k.nearFar[1] = lens[1]; SgClear cl{ 1, 1, { 0, 0, 0, 1 } }; if (halls) game_xareset(); const double* fog = halls ? game_hgHour(game_hgWhen(runYard())) + 21 : wx("fogNow"); /* (hangar.h Daylight) */ for (int q = 0; q < 3; q++) cl.rgba[q] = float(fog[q] <= 0.0031308 ? 12.92 * fog[q] : 1.055 * pow(fog[q], 1 / 2.4) - 0.055); if (blown) { cl.rgba[0] = 0x0b / 255.f; cl.rgba[1] = 0x0d / 255.f; cl.rgba[2] = 0x10 / 255.f; }
         t.rec(SG_OP_CAMERA, &k, sizeof k); t.rec(SG_OP_CLEAR, &cl, sizeof cl); t.send(); double* o = game_stageIn(S);
         if (o[SHADOWED] || o[POSTED]) { const double q[8] = { game_wxSun(W), double(r.shadows), 1, mine[0], u ? 1.0 : 0.0, u ? u[U_SATURATION] : 0, u ? u[U_CONTRAST] : 0, u ? u[U_WARMTH] : 0 }, g[2] = { u ? u[U_BLOOM] : 0.5, u ? u[U_THRESHOLD] : 4 }; if (memcmp(o + 3, q, sizeof q) || memcmp(o + 11, g, sizeof g)) { memcpy(o + 3, q, sizeof q); memcpy(o + 11, g, sizeof g); game_stageNow(S); host.serve(); looks(); } } // (above Low: the sun's strength, the grade, the switches)
-        double* C = (double*)show; if (home) { smoke(r); C[62] = num(A); world(f); } put("eye", eye); put("P", C + 6); put("V", C + 22); C[62] = num(A); C[NOW]++; C[61] = 1; if (halls) hallNow(f, C, k.worldFromCamera); else { air->v[0] = num(W); slots->v[0] = fresh; fresh = false; for (Shown* l : { air, slots }) { l->run = C[NOW]; l->on = 1; } }
+        double* C = (double*)show; if (home) { smoke(r); C[62] = num(A); world(f); } put("eye", eye); put("P", C + 6); put("V", C + 22); C[62] = num(A); C[NOW]++; C[61] = 1; if (halls) hallNow(f, C, k.worldFromCamera); else if (blown) blowNow(f, C); else { air->v[0] = num(W); slots->v[0] = fresh; fresh = false; for (Shown* l : { air, slots }) { l->run = C[NOW]; l->on = 1; } }
         for (Layer& l : L) { l.line->run = C[NOW]; l.line->on = !(l.low && high); } body(f, r, C); for (const char* q : { "world.rain", "world.snow" }) if (Shown* l = line(q)) { l->v[0] = 0.25; l->v[1] = f.ph / 2.0; }
         frames++; game_showFrame(show, nullptr); give(C + TAPE); if (Layer* l = up("F.ac.softShadow"); l && l->line->out[0] != 0) { game_worldIn(l->home); figOutline(runFigure(), l->kit); game_worldIn(nullptr); }
     }
