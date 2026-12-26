@@ -14,8 +14,11 @@ export class NetK {
   // net.bin.gz's bytes -> its columns, and H, the rest of its header; a file that is broken is an error that names it
   static open(z, file) {
     const E = ownPlace(), text = (p, n) => new TextDecoder().decode(new Uint8Array(E.memory.buffer, p, n)), f = E.fileRoom(z.length) >>> 0; if (!f) throw new Error(`${file}: no memory left for it`); new Uint8Array(E.memory.buffer, f, z.length).set(z);
-    const t = E.netOpen(f, z.length) >>> 0; if (!t) { const a = E.netWhy() >>> 0; const why = text(a, new Uint8Array(E.memory.buffer).indexOf(0, a) - a); finish(E); throw new Error(`${file}: ${why}`); }
-    const [R, P, J, props, at, len, ...p] = new Uint32Array(E.memory.buffer, t, 21), K = new NetK(); K.E = E; K.H = JSON.parse(text(at, len)); K.pr = p[14]; K.nPr = props; K.cols = { R, P, K }; K.file = t;
+    const t = E.netOpen(f, z.length) >>> 0; if (!t) { const a = E.netWhy() >>> 0; const why = text(a, new Uint8Array(E.memory.buffer).indexOf(0, a) - a); finish(E); throw new Error(`${file}: ${why}`); } return NetK.of(E);
+  }
+  // those opened in the place whose functions E are
+  static of(E) {
+    const t = E.netFile() >>> 0, text = (p, n) => new TextDecoder().decode(new Uint8Array(E.memory.buffer, p, n)), [R, P, J, props, at, len, ...p] = new Uint32Array(E.memory.buffer, t, 21), K = new NetK(); K.E = E; K.H = JSON.parse(text(at, len)); K.pr = p[14]; K.nPr = props; K.cols = { R, P, K }; K.file = t;
     K.of = [['start', Int32Array, R + 1], ['jStart', Int32Array, R + 1], ['x', Float64Array, P], ['y', Float64Array, P], ['z', Float64Array, P], ['t', Float32Array, P], ['pf', Uint8Array, P], ['we', Uint8Array, P], ['rf', Uint8Array, R], ['any', Uint8Array, R], ['jj', Int32Array, J * 2], ['pi', Int32Array, R], ['bb', Float64Array, R * 4], ['lay', Uint8Array, R]].map((e, i) => [...e, p[i]]); K.at = Object.fromEntries(K.of.map(([f, , , a]) => [f, a])); K.views(); return K; // (at: where each lies, for another module: villageK.js)
   }
   // the page's views of the columns: each made when it is asked for, again whenever the memory has grown (which empties the old ones)

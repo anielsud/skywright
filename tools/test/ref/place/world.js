@@ -57,6 +57,7 @@ import { openNet as openWas } from './netCols.js';
 import { noWorld } from '../../../../src/worldK.js';
 import { putIn } from '../../../../src/kernMod.js';
 import { gunzipSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { Ground, shareable, nearRoadIn } from '../../../../src/ground.js';
 import { WorldK } from '../../../../src/worldK.js';
 import { heightGrid, rawHeight, bakeNormals, shadowTracer } from '../../../../src/fieldK.js';
@@ -341,7 +342,7 @@ export class World {
   // layout's natural ground, the ground the bake's solve keeps them to, so the decks, tubes and portals the World draws meet the layout's surface; loadReal has opened it and
   // seen that it is the one this game was built for. A World of the bakes' or the tests' that did without the file has it worked out. The junctions' shapes from it, once.
   layoutNet() {
-    const N = this.real.net, city = !!this.loc.city; let B = N ? asWas(N.z) : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
+    const N = this.real.net, city = !!this.loc.city; let B = N ? asWas(new Uint8Array(readFileSync(new URL('../../../../' + N.file, import.meta.url)))) : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
     if (!B) { const o = lent('make', this); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.packed); } // (netBytes: what the bakes store)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
     this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };

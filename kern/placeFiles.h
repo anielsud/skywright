@@ -13,14 +13,14 @@ extern "C" void p_place(u32, int, int, double) __attribute__((weak));
 void p_place(u32, int, int, double) {}
 #endif
 struct Loading {
-  enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, STATUE, NET, LAYOUT, SETBACKS, BRIDGES, FILES, WHOLE = FILES, LOAD = 32 };
+  enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, STATUE, NET, LAYOUT, SETBACKS, BRIDGES, STAMPS, FILES, WHOLE = 31, LOAD = 32 };
   enum { OPEN, SHARE, DONE, FAILED }; // (what the page is told: open file k (WHOLE: the data is whole); x of the files the bar counts are in; everything is; it ended, ldWhy)
-  enum { IS_CITY = 1, HAS_STATUE = 2, WANT_NET = 4, WANT_LAYOUT = 8, WANT_SETBACKS = 16, LATE = 32 }; // (what a file is for; LATE: asked for once meta.json has named it)
+  enum { IS_CITY = 1, HAS_STATUE = 2, WANT_NET = 4, WANT_LAYOUT = 8, WANT_SETBACKS = 16, LATE = 32, SERVED = 64 }; // (what a file is for; LATE: asked for once meta.json has named it; SERVED: there is a server to ask past the browser's store)
   struct Kind { const char* name; u8 only; bool must, bar, stamped, site; }; // (bar: the loading bar counts it; stamped: once more, straight from the server, if it won't open: a browser may have kept one from before an update; site: named from the site's address)
   static constexpr Kind FILE[FILES] = {
     {"meta.json", 0, true, true}, {"hi.bin.gz", 0, true, true}, {"far.bin.gz", 0, true, true}, {"cover.png", 0, true, true}, {"osm.json", 0, true, true}, {"roads.bin.gz", 0, true, true}, {"geo.bin", 0, false, true}, {"", LATE, true, false},
     {"hi.jpg", 0, true, true}, {"far.jpg", 0, true, true}, {"city.bin.gz", IS_CITY, true, true}, {"assets/landmarks/liberty.glb", HAS_STATUE, false, true, false, true}, {"net.bin.gz", WANT_NET, true, false, true},
-    {"layout/index.json", WANT_LAYOUT, false, false}, {"setbacks.bin.gz", WANT_SETBACKS | IS_CITY, true, false, true}, {"bridges.bin.gz", IS_CITY, false, false}};
+    {"layout/index.json", WANT_LAYOUT, false, false}, {"setbacks.bin.gz", WANT_SETBACKS | IS_CITY, true, false, true}, {"bridges.bin.gz", IS_CITY, false, false}, {"src/stamps.js", 0, true, false, false, true}};
   enum State : u8 { NO, ASKED, CAME, GIVEN, IN, NONE }; // (not of this place; on its way; here; with the page; opened; there is none and it does without)
   Loading* next; PlaceData* P; u32 num; bool over, busy, whole; u8 wants, tier; State at[FILES]; u8* b[FILES]; u32 n[FILES]; bool again[FILES]; char dir[64], photo[64], why[400], path[200];
 
@@ -43,8 +43,14 @@ struct Loading {
     if (over || busy) return; for (int k = 0; k < DATA; k++) if (at[k] == ASKED || at[k] == CAME) return; for (int k = DATA; k < FILES; k++) if (FILE[k].bar && at[k] == ASKED) return;
     if (at[PHOTO] == CAME) { busy = true; at[PHOTO] = at[PHOTO_FAR] = GIVEN; p_place(num, OPEN, PHOTO, 0); return; } // (the two together)
     if (!whole) { busy = whole = true; p_place(num, OPEN, WHOLE, 0); return; }
-    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] == CAME) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } }
+    if (at[STAMPS] == CAME) { if (!open(STAMPS)) return; } else if (at[STAMPS] == ASKED) return;
+    for (int k = CITY; k < STAMPS; k++) { if (at[k] == ASKED) return; if (at[k] != CAME) continue; if (k == STATUE) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } if (!open(k)) return; }
     over = true; p_place(num, DONE, 0, 0);
+  }
+  // one of the rest opened here (placeOpen.h); false: it won't, and the load is over, or its server asked for it once more
+  bool open(int k) {
+    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, 0, Stored::NET, Stored::LAYOUT, Stored::SETBACKS, Stored::BRIDGES, Stored::STAMPS}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
+    if (FILE[k].stamped && (wants & SERVED) && !again[k]) { again[k] = true; put(why, put(why, put(why, 0, 400, pathOf(k)), 400, ": "), 400, P->more->why); ask(k, true); return false; } char t[200]; put(t, put(t, 0, 200, pathOf(k)), 200, ": "); fail(t, P->more->why); return false;
   }
   void file(int k, int state, u8* z, u32 m) {
     if (over || k >= FILES || at[k] != ASKED) { hfree(z); return; } b[k] = z; n[k] = m;
@@ -52,10 +58,10 @@ struct Loading {
     if (FILE[k].bar) bar(); data(); give();
   }
   // (what the page is told it hears in mid-call: it shuts the load, or answers, after)
-  // s: why it wouldn't open (0: it did). anew: there is a server to ask past the browser's store
-  void opened(int k, const char* s, bool anew) {
+  // s: why it wouldn't open (0: it did)
+  void opened(int k, const char* s) {
     if (over) return; busy = false; if (k == WHOLE) { if (s) { fail(s); return; } give(); return; } drop(k); if (k == PHOTO) { drop(PHOTO_FAR); at[PHOTO_FAR] = IN; }
-    if (!s) at[k] = IN; else if (FILE[k].stamped && anew && !again[k]) { again[k] = true; put(why, 0, 400, s); ask(k, true); return; } else { fail(s); return; } give();
+    if (!s) at[k] = IN; else { fail(s); return; } give();
   }
 };
 static Loading*& loads() { static Loading* L = 0; return L; }
@@ -63,11 +69,11 @@ static Loading* loadOf(u32 num) { Loading* L = loads(); while (L && L->num != nu
 // dir: the place's folder; photo: its detailed photograph's file at this tier; wants: the bits above, but the place's own
 EX(ldOpen) u32 ldOpen(PlaceData* P, const char* dir, const char* photo, int tier, int wants) {
   InLand s; static u32 count = 0; Loading* L = (Loading*)halloc(sizeof(Loading)); memset((void*)L, 0, sizeof *L); L->P = P; L->num = ++count; L->put(L->dir, 0, 64, dir); L->put(L->photo, 0, 64, photo);
-  L->tier = (u8)tier; L->wants = (u8)((wants & (Loading::WANT_NET | Loading::WANT_LAYOUT | Loading::WANT_SETBACKS)) | (P->spot.city ? Loading::IS_CITY : 0) | (P->spot.statue ? Loading::HAS_STATUE : 0)); L->next = loads(); loads() = L; return L->num;
+  L->tier = (u8)tier; L->wants = (u8)((wants & (Loading::WANT_NET | Loading::WANT_LAYOUT | Loading::WANT_SETBACKS | Loading::SERVED)) | (P->spot.city ? Loading::IS_CITY : 0) | (P->spot.statue ? Loading::HAS_STATUE : 0)); L->next = loads(); loads() = L; return L->num;
 }
 EX(ldGo) void ldGo(u32 num) { InLand s; if (Loading* L = loadOf(num)) L->begin(); }
 EX(ldFile) void ldFile(u32 id, int state, u8* b, u32 n) { InLand s; Loading* L = loadOf(id / Loading::LOAD); if (L) L->file(id % Loading::LOAD, state, b, n); else hfree(b); }
-EX(ldOpened) void ldOpened(u32 num, int k, const char* why, int anew) { InLand s; if (Loading* L = loadOf(num)) L->opened(k, why, anew); }
+EX(ldOpened) void ldOpened(u32 num, int k, const char* why) { InLand s; if (Loading* L = loadOf(num)) L->opened(k, why); }
 EX(ldWhy) const char* ldWhy(u32 num) { Loading* L = loadOf(num); return L ? L->why : 0; }
 // a file's bytes, for who opens it (the app: the website's page keeps those it opens, and hands over none)
 EX(ldBytes) const u8* ldBytes(u32 num, int k) { Loading* L = loadOf(num); return L && k >= 0 && k < Loading::FILES ? L->b[k] : 0; }

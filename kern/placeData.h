@@ -38,13 +38,14 @@ static void heightRow(const u16* u, int n, float* H) {
       wasm_v128_store(H + i, wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(v)), e), o)); wasm_v128_store(H + i + 4, wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(v)), e), o)); }
     for (; i < n; i++) { a = (u16)(a + u[i]); H[i] = (float)(a / 8.0 - 200); }
 }
+struct Stored; static Stored* storedNew(); static void storedEnd(Stored*); // (the rest of its files: placeOpen.h)
 struct Town { double x, z, size; i32 name, len; }; // (name: where in names)
 struct PlaceData {
   enum { META, HI, FAR, COVER, OSM, ROADS, GEO, FINE, FILES, PHOTO_HI = FILES, PHOTO_FAR };
   static constexpr const char* NAME[FILES] = {"meta.json", "hi.bin.gz", "far.bin.gz", "cover.png", "osm.json", "roads.bin.gz", "geo.bin", ""}; // (the last: as meta names it)
   static constexpr double EDGE = 1500, BAND = 5000, LIFT = 100; // m: the detailed heights blend into the coarse ones over the last 1.5 km of their square; the coarse square's last 5 km fade into the streamed data; ground under this over a mountain lake's level is lifted off it (field.cpp lifted)
-  Spot spot; char why[200]; u32 has; bool fineToo, structures, riverStart; char fine[64]; // (has: a bit each file that is in; structures: whether the mapped structures' file is named: the measured roads)
-  double lat0, lon0, north, water, sun[2], rs[2]; Place land; Photo photos[2]; float *H[2]; u8* px[2]; i16* fineW; i32* fineIx; u8* cover; i32 nCover;
+  char id[32]; Stored* more; Spot spot; char why[200]; u32 has; bool fineToo, structures, riverStart; char fine[64]; // (has: a bit each file that is in; structures: whether the mapped structures' file is named: the measured roads)
+  double lat0, lon0, north, water, metaWater /* (as meta.json says; NaN: it doesn't) */, sun[2], rs[2]; Place land; Photo photos[2]; float *H[2]; u8* px[2]; i16* fineW; i32* fineIx; u8* cover; i32 nCover;
   game::Row<double> river, rail; game::Row<i32> riverEnd, railEnd; game::Row<Town> towns; game::Row<u8> names; Ways ways; game::Row<double> list; game::Row<float> rings; double out[16];
 
   bool no(const char* file, const char* what) { int n = 0; const char* L[3] = {file, ": ", what}; for (const char* s : L) while (*s && n < 198) why[n++] = *s++; why[n] = 0; return false; }
@@ -52,9 +53,9 @@ struct PlaceData {
 
   // where in the photographs' and the grids' memory a World's ground reads from (field.cpp Place): the same record for every World here, but for what each levels (level)
   bool meta(const u8* b, u32 n) {
-    double sq2[2][4]; int got = 0, squares = 0; water = spot.water; fineToo = structures = false; fine[0] = 0; north = 0; sun[0] = 150; sun[1] = 55; Json J(b, n);
+    double sq2[2][4]; int got = 0, squares = 0; water = spot.water; metaWater = __builtin_nan(""); fineToo = structures = false; fine[0] = 0; north = 0; sun[0] = 150; sun[1] = 55; Json J(b, n);
     J.obj([&](Json::Str k) {
-      if (k.is("lat0")) lat0 = J.num(), got |= 1; else if (k.is("lon0")) lon0 = J.num(), got |= 2; else if (k.is("north")) north = J.num(); else if (k.is("water")) { if (!J.null()) water = J.num(); }
+      if (k.is("lat0")) lat0 = J.num(), got |= 1; else if (k.is("lon0")) lon0 = J.num(), got |= 2; else if (k.is("north")) north = J.num(); else if (k.is("water")) { if (!J.null()) water = metaWater = J.num(); }
       else if (k.is("hi") || k.is("far")) { const int q = k.is("far"); int in = 0; double* s = sq2[q]; J.obj([&](Json::Str a) { if (a.is("x0")) s[0] = J.num(), in |= 1; else if (a.is("z0")) s[1] = J.num(), in |= 2; else if (a.is("size")) s[2] = J.num(), in |= 4; else if (a.is("n")) s[3] = J.num(), in |= 8; else J.skip(); });
         if (in == 15 && s[2] > 0 && s[2] < 1e7 && ab(s[0]) < 1e7 && ab(s[1]) < 1e7 && s[3] >= 2 && s[3] <= 8192 && s[3] == fl(s[3])) squares |= 1 << q; }
       else if (k.is("fine")) { if (J.null()) return; const Json::Str s = J.str(); if (s.n > 60) { J.fail(); return; } for (u32 i = 0; i < s.n; i++) { if (!((s.p[i] | 32) >= 'a' && (s.p[i] | 32) <= 'z') && !(s.p[i] >= '0' && s.p[i] <= '9') && s.p[i] != '.' && s.p[i] != '_' && s.p[i] != '-') { J.fail(); return; } fine[i] = (char)s.p[i]; } fine[s.n] = 0; fineToo = s.n > 0; }
@@ -137,7 +138,7 @@ struct PlaceData {
   void sunAt(double* o) const {
     constexpr double R = 3.141592653589793 / 180; const double az = sun[0] * R, el = sun[1] * R, th = north * R, E = fsin(az) * fcos(el), N = fcos(az) * fcos(el), x = E * fcos(th) - N * fsin(th), y = fsin(el), z = -(E * fsin(th) + N * fcos(th)), l = 1 / sq(x * x + y * y + z * z); o[0] = x * l; o[1] = y * l; o[2] = z * l;
   }
-  void free() { for (int q = 0; q < 2; q++) { hfree(H[q]); hfree(px[q]); } hfree(fineW); hfree(fineIx); hfree(cover); hfree(river.p); hfree(riverEnd.p); hfree(rail.p); hfree(railEnd.p); hfree(towns.p); hfree(names.p); hfree(list.p); hfree(rings.p); ways.f.free(); if (land.geo) { land.geo->free(); hfree(land.geo); } }
+  void free() { storedEnd(more); more = 0; for (int q = 0; q < 2; q++) { hfree(H[q]); hfree(px[q]); } hfree(fineW); hfree(fineIx); hfree(cover); hfree(river.p); hfree(riverEnd.p); hfree(rail.p); hfree(railEnd.p); hfree(towns.p); hfree(names.p); hfree(list.p); hfree(rings.p); ways.f.free(); if (land.geo) { land.geo->free(); hfree(land.geo); } }
 };
 constexpr const char* PlaceData::NAME[];
 
@@ -153,7 +154,7 @@ int PlaceData::plazasIn(double half, double wl, const double* cut, int nCut) {
   return n;
 }
 
-EX(pdOpen) PlaceData* pdOpen(const char* id) { InLand s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); return P; }
+EX(pdOpen) PlaceData* pdOpen(const char* id) { InLand s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); for (int i = 0; id[i] && i < 31; i++) P->id[i] = id[i]; P->more = storedNew(); return P; }
 EX(pdShut) void pdShut(PlaceData* P) { P->free(); hfree(P); }
 EX(pdWhy) const char* pdWhy(const PlaceData* P) { return P->why; }
 // the k-th file wanted (the page asks for them all at once; once meta.json is in, once more for what it names), 0: no more; and whether the place can't do without it

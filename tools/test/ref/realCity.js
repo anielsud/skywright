@@ -30,7 +30,7 @@ import { FarCity, loadFarCity } from './farCityK.js';
 import '../cityTalk.js';
 import { toLocal } from '../../../src/realworld.js';
 import { chunkLines, linesIndex } from '../../../src/layout/setbacks.js';
-import { tapeOf, tapeAt } from '../../../src/setbackTapes.js';
+import { tapeOf, tapeAt, openSetbacks } from '../../../src/setbackTapes.js';
 import { decodeLayout } from '../../../src/layout/format.js';
 import { SolidsK } from './solidsK.js';
 import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from '../../../src/setback.js';
@@ -305,7 +305,7 @@ export class CityScenery extends CityBuilder {
     // the baked setbacks (#294: layout/setbacks.js): what each tall building's road checks answered, against
     // the layout's building lines, and its ground from the layout's surface (tap); then the road index and the density
     // map are made only when something else first asks (a low tile, a lazy collision box). Recording: the bake's run.
-    const BK = CityScenery.bake; this.ov = BK ? null : D.setbacks?.n === H.tiles.reduce((n, t) => n + t[3], 0) ? D.setbacks : null;
+    const BK = CityScenery.bake; this.ov = BK ? null : D.setbacks?.n === H.tiles.reduce((n, t) => n + t[3], 0) ? openSetbacks(D.setbacks.bytes) : null;
     // Then the low buildings and the lazy collision boxes read each tile's building lines (TileLines; this.curLines: the
     // tile being built's); anything else asking for roads (none known: ROADS.built counts it) gets today's index.
     // the buildings on the new squares (cityFits.js): each tile's part goes with its records, and nothing of today's streets is asked for a tile

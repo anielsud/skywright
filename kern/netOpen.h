@@ -11,6 +11,7 @@ struct NetFile { i32 R, P, J, props; const u8* text; i32 len; i32 *start, *jStar
 static inline NetFile& nFile(); static inline const char*& nBad();
 #define NF nFile()
 #define netBad nBad()
+EX(netFile) const NetFile* netFile() { return &NF; } // (this place's, once it is opened)
 EX(netWhy) const char* netWhy() { return netBad; }
 // (a road's plain values as numbers: its pavement and how far its tarmac lies over the ground by its kind, roadgrade.js PAVE, junctions.js TARMAC_LIFT)
 static Prop propOf(Json& J) {

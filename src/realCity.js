@@ -61,9 +61,9 @@ function lazyBoxes(city, t, P, holes, q, fit, fallback, exact = false, tile = nu
 let last = 0;
 export class CityScenery {
   constructor(world, D, group) {
-    const t0 = performance.now(), w0 = { ...WORK }, W = (this.w = world), LY = W.layout, H = D.city.hdr, cfg = W.loc.city || {}, at = (o) => toLocal(D.meta, o.lat, o.lon), n = H.tiles.length, tier = Math.max(0, TIERS.indexOf(W.qName)), dir = `assets/real/${W.loc.id}/`;
+    const t0 = performance.now(), w0 = { ...WORK }, W = (this.w = world), LY = W.layout, H = D.city.hdr, cfg = W.loc.city || {}, at = (o) => toLocal(D.meta, o.lat, o.lon), tier = Math.max(0, TIERS.indexOf(W.qName)), dir = `assets/real/${W.loc.id}/`;
     const O = D.setbacks; if (!LY || O?.n !== H.tiles.reduce((s, t) => s + t[3], 0)) throw new Error(`${dir}${LY ? 'setbacks.bin.gz' : 'layout/index.json'} is missing or was not made for this game (tools/bake/all.mjs ${W.loc.id})`);
-    this.D = D; this.city = D.city; this.group = group; this.tiles = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])); this.masts = (cfg.masts || []).map((m) => { const [x, z] = at(m); return { ...m, x, z }; });
+    this.D = D; this.city = D.city; this.group = group; this.tiles = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i]));
     // (rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof: the check of sites.js HELIPAD_ROOFS))
     this.helipads = (cfg.helipads || []).map((h) => { const [x, z] = at(h), L = h.look && at(h.look); return { ...h, x, z, look: L ? { x: L[0], z: L[1] } : null, roof: null }; });
     this.foot = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner(); // (the collision boxes: ms in footBoxes, whenever; lazy: the slowest worked out after load)
@@ -74,13 +74,11 @@ export class CityScenery {
     const SQ = D.squares; this.fits = null; if (SQ?.index.n.length) { if (!SQ.fits) throw new Error('new squares without their buildings (cityFits.js)'); this.fits = SQ.fits.of(H); }
     // ---- the page's end: its workers and their answers (pool.js: a client of it), what it is known by
     const pool = (this.pool = streamPool()); this.answers = new Map(); this.runner = null; if (pool?.ws.length) { this.lanes = pool.ws.map((X) => ({ W: X, talk: { in: (o, r) => ({ o, r }) } })); pool.clients.add(this); } CITIES.set((this.id = ++last), this);
-    this.chunks = [...LY.index.values()]; const { C, v } = O.tapes, st = W.startAt, hole = cfg.statue ? at(cfg.statue) : [NaN, NaN];
-    const ints = [this.id, tier, n, this.masts.length, this.helipads.length, this.chunks.length, O.n, O.nk, (FACADE_CUT.on ? 1 : 0) | (FAR_WALLS.on ? 2 : 0)], nums = [H.x0, H.z0, H.tile, H.q, D.meta.water ?? NaN, ...hole, LY.size, O.S, ...C, ...this.masts.flatMap((m) => [m.x, m.z, m.top, m.done ? 1 : 0]), ...this.helipads.flatMap((h) => [h.x, h.z])];
-    const ps = [Int32Array.from(ints), Float64Array.from(nums), Int32Array.from([...H.tiles.flatMap((t, i) => [t[0], t[1], t[2], t[3], t[4], this.fits ? this.fits.hdr.tiles[i * 3 + 1] & 3 : 0, -1]), this.city.n]), Int32Array.from(this.chunks.flatMap((e) => [e.ix, e.iz, e.file ? 1 : 0]))].map(I);
-    this.S = E.csNew(...ps, I(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)), this.core.p, this.grid.p, this.signs?.on ? this.signs.p : 0, this.lanes ? pool.q : 0, performance.now()) >>> 0; for (const p of ps) E.hfree(p); this.a = E.halloc(72) >>> 0;
+    this.chunks = [...LY.index.values()]; const st = W.startAt, ch = I(Int32Array.from(this.chunks.flatMap((e) => [e.ix, e.iz, e.file ? 1 : 0]))), all = this.fits ? I(Uint8Array.from(H.tiles, (t, i) => this.fits.hdr.tiles[i * 3 + 1] & 3)) : 0;
+    this.S = E.csNew(this.id, tier, (FACADE_CUT.on ? 1 : 0) | (FAR_WALLS.on ? 2 : 0), D.p, all, ch, this.chunks.length, LY.size, this.core.p, this.grid.p, this.signs?.on ? this.signs.p : 0, this.lanes ? pool.q : 0, performance.now()) >>> 0; E.hfree(ch); if (all) E.hfree(all); this.a = E.halloc(72) >>> 0;
     // the tall groups near any place a flight may start (the guess at the start; every rooftop helipad and the stunt parks, whose starts are chosen after the World is built and need their
     // buildings) now, the rest once it has started, first of World.later. Without a start (Node), all now
-    const sites = st ? [st, ...(W.startHeli ? this.helipads : []).map((h) => [h.x, h.z]), ...(W.stuntPlan?.pads || []).map((P) => [P.x, P.z])] : [], q = I(Float64Array.from(sites.flat())), wait = E.csOpen(this.S, q, sites.length, st ? 1 : 0); E.hfree(q); this.roofs();
+    const sites = st ? [st, ...(W.startHeli ? this.helipads : []).map((h) => [h.x, h.z]), ...(W.stuntPlan?.pads || []).map((P) => [P.x, P.z])] : [], q = I(Float64Array.from(sites.flat())), wait = E.csOpen(this.S, q, sites.length, st ? 1 : 0); E.hfree(q); if (wait < 0) throw new Error(this.torn); this.roofs();
     if (wait) (W.later ??= []).unshift(() => { if (!this.S) return; E.csLater(this.S); LY.yieldFar = () => (this.held = !!this.S && !!E.csView(this.S, performance.now())); });
     this.far = D.farCity ? new FarCity(this, D.farCity, W.qName, H.tiles) : null; // (every building past the reach of these. In the page only: D.farCity, withFar)
     const w = this.read(5); this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; ['index', 'tests', 'cells', 'verts'].forEach((k, i) => { this.loadWork[k] += w[i]; }); // (setback.js WORK at load: tools/test/setbacks.js)
@@ -89,8 +87,8 @@ export class CityScenery {
 
   // ---- what C++ asks (kern/cityStream.h CITY_PAGE; worldK.js hands each on by the city's number). `to`: an address in the module's memory
   mem(T, at, n) { return new T(this.E.memory.buffer, at >>> 0, n); }
-  words(a, b, to) { const F = this.city; if (!b) return F.end(a); F.need(a, b); this.mem(Uint16Array, to, b - a).set(F.u.subarray(a, b)); return b - a; }
   fit(i, to) { if (!this.fits) return 0; const T = this.city.hdr.tiles; let L = this.fitted; if (L?.i !== i) { const a = T[i][2]; this.ends ||= T.map((t) => t[2]).sort((x, y) => x - y).concat(this.city.n); const b = this.ends[this.ends.findIndex((e) => e > a)]; this.city.need(a, b); L = this.fitted = { i, b: this.fits.tile(i, this.city.u.subarray(a, b)) }; } if (to && L.b) this.mem(Uint8Array, to, L.b.length).set(L.b); return L.b?.length || 0; }
+  get torn() { return `${this.city.file}: damaged`; } // (a piece of it that was opened in flight)
   // a job carried to worker i (-1: done here, now): how it ended
   job(key, i, kind, b, n, x, nx) {
     const X = this.mem(Int32Array, x, nx * 4).slice(), ext = Array.from({ length: nx }, (_, k) => { const [from, buf, at, bytes] = X.subarray(k * 4, k * 4 + 4); if (!from) return this.mem(Uint8Array, at, bytes).slice(); const B = this.answers.get(from)[buf]; return B instanceof ArrayBuffer ? new Uint8Array(B.slice(at, at + bytes)) : new Uint8Array(B, at, bytes); });
@@ -144,7 +142,7 @@ export class CityScenery {
     if (!cam || !this.S) return; const { E, S, w } = this, q = w.cam?.quaternion, work = E.csBusy(S) || this.refiner.jobs.length, fixed = w.qName === 'low' || w.qName === 'medium' ? 3 : 5, ms = work ? grant('city', fixed + 4) : fixed; // (the frame's share of streaming: frameBudget.js)
     if (this.signs?.on) this.signs.update(); if (this.far) this.far.group.visible = FAR_ON.on; if (this.held && !E.csView(S, performance.now())) { this.held = false; w.layout.pump(); } /* (the groups in view built: the layout's far meshes go on) */
     this.mem(Float64Array, this.a, 9).set([cam.x, cam.y, cam.z, q ? -2 * (q.x * q.z + q.w * q.y) : 0, q ? 2 * (q.x * q.x + q.y * q.y) - 1 : 0, performance.now(), ms, STEP.on ? 1 : 0, FAR_ON.on ? 1 : 0]);
-    const r = E.csFrame(S, this.a); if (r & 8) this.roofs(); if (r & 4 && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
+    const r = E.csFrame(S, this.a); if (!this.said && E.csBroken(S)) { this.said = true; console.error(this.torn); } if (r & 8) this.roofs(); if (r & 4 && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
     if (work) spent('city');
   }
   // the low tiles with buildings nearer than D m to (x, z) not built yet (logK.js)

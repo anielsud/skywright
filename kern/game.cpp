@@ -427,6 +427,8 @@ namespace roadnet {
 #undef NF
 #undef netBad
 #include "here.h"
+#include "placeNet.h"
+#include "placeCity.h"
 #include "place.h"
 #include "squareRun.h"
 #include "laying.h"

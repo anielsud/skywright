@@ -108,10 +108,20 @@ static const char PLACES[] = R"PLACES({
     }
   }
 })PLACES";
-// what the C++ here goes by of a place's entry
-struct Spot { double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false, city = false, statue = false; };
+// what the C++ here goes by of a place's entry. A city's: its masts (lat, lon, metres above the ground), its rooftop helipads (lat, lon, where they look), its statue (lat, lon, its bearing)
+struct Spot {
+  double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false, city = false, statue = false; struct Mast { double at[2], top; bool done; } mast[8] = {}; struct Pad { double at[2], look[2]; bool looks, start; } pad[8] = {}; int masts = 0, pads = 0; double stands[2] = {0, 0}, facing = 0;
+  static void latLon(Json& J, Json::Str k, double* o) { if (k.is("lat")) o[0] = J.num(); else if (k.is("lon")) o[1] = J.num(); else J.skip(); }
+  void cityOf(Json& J) {
+    city = true; J.obj([&](Json::Str a) {
+      if (a.is("statue")) { statue = true; J.obj([&](Json::Str k) { if (k.is("facing")) facing = J.num(); else latLon(J, k, stands); }); }
+      else if (a.is("masts")) J.arr([&] { Mast m = {}; J.obj([&](Json::Str k) { if (k.is("top")) m.top = J.num(); else if (k.is("done")) m.done = J.yes(); else latLon(J, k, m.at); }); if (masts < 8) mast[masts++] = m; else J.fail(); });
+      else if (a.is("helipads")) J.arr([&] { Pad p = {}; J.obj([&](Json::Str k) { if (k.is("look")) { p.looks = true; J.obj([&](Json::Str q) { latLon(J, q, p.look); }); } else if (k.is("start")) p.start = J.yes(); else latLon(J, k, p.at); }); if (pads < 8) pad[pads++] = p; else J.fail(); });
+      else J.skip(); });
+  }
+};
 static Spot spotOf(const char* id) {
   Spot S; Json J(PLACES); J.obj([&](Json::Str at) { if (!at.is(id)) { J.skip(); return; } S.there = true;
-    J.obj([&](Json::Str k) { if (k.is("rwyH")) S.rwyH = J.num(); else if (k.is("water")) S.water = J.num(); else if (k.is("satGain")) S.satGain = J.num(); else if (k.is("townScale")) S.townScale = J.num(); else if (k.is("city")) { S.city = true; J.obj([&](Json::Str a) { S.statue |= a.is("statue"); J.skip(); }); } else J.skip(); }); });
-  return S;
+    J.obj([&](Json::Str k) { if (k.is("rwyH")) S.rwyH = J.num(); else if (k.is("water")) S.water = J.num(); else if (k.is("satGain")) S.satGain = J.num(); else if (k.is("townScale")) S.townScale = J.num(); else if (k.is("city")) S.cityOf(J); else J.skip(); }); });
+  if (J.bad) __builtin_trap(); return S; /* (the table is this program's own) */
 }

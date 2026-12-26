@@ -167,6 +167,7 @@ struct InLand : InHeap { InLand() : InHeap(landHeap()) {} };
 struct InLand { InLand() {} };
 #endif
 #include "placeData.h"
+#include "placeOpen.h"
 #include "placeFiles.h"
 
 // what a World levels (Lev), told before its ground is asked for: its pads written first where levelPads says (12 at the most, 9 numbers each), then the runways' height, how far the airport's edge blends, whether a road leaves it, how many pads

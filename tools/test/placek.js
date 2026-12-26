@@ -15,7 +15,7 @@ import { Color } from 'three';
 import { openAnew, was, photo, fileOf, putPhoto } from './node/place.mjs';
 import { geoKey } from '../../src/geostream.js';
 
-export const nodeSuite = { files: ['kern/placeData.h', 'kern/places.h', 'kern/airportPlan.h', 'kern/json.h', 'kern/packed.h', 'kern/png.h', 'kern/decimal.h', 'kern/deflate.h', 'kern/seafloor.h', 'kern/field.cpp', 'kern/net.cpp', 'kern/netOpen.h', 'vendor/kern/game.js', 'vendor/kern/game.js', 'src/realworld.js', 'src/placeK.js', 'src/fieldK.js', 'src/netCols.js', 'src/netK.js', 'src/stamps.js', 'tools/test/placek.js', 'tools/test/node/place.mjs'] };
+export const nodeSuite = { files: ['kern/placeData.h', 'kern/placeOpen.h', 'kern/placeNet.h', 'src/storedK.js', 'kern/places.h', 'kern/airportPlan.h', 'kern/json.h', 'kern/packed.h', 'kern/png.h', 'kern/decimal.h', 'kern/deflate.h', 'kern/seafloor.h', 'kern/field.cpp', 'kern/net.cpp', 'kern/netOpen.h', 'vendor/kern/game.js', 'vendor/kern/game.js', 'src/realworld.js', 'src/placeK.js', 'src/fieldK.js', 'src/netCols.js', 'src/netK.js', 'src/stamps.js', 'tools/test/placek.js', 'tools/test/node/place.mjs'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export function cases() { return [{ id: 'the table', cost: 1 }, ...PLACES.map((id) => ({ id: `${id} data`, place: id, world: id, cost: id === 'nyc' ? 12 : 6 })), ...['islands', 'canyon', 'nyc'].map((id) => ({ id: `${id} broken files`, broken: id, cost: 8 })), { id: 'broken roads', net: 'islands', cost: 4 }, { id: 'stamps and missing files', stamps: true, cost: 6 }]; }
 const apart = (A, B) => { if (A?.length !== B?.length) return `${A?.length} numbers, not ${B?.length}`; for (let k = 0; k < A.length; k++) if (!Object.is(A[k], B[k])) return `number ${k} of ${A.length}: ${A[k]}, not ${B[k]}`; return ''; };
@@ -90,5 +90,6 @@ async function stamps(ok) {
   STAMPS[id].net = 'other'; expect('another stamp wanted of the roads', await tried(() => null), `${dir}net.bin.gz: made for other data or code (its stamp ${kept}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].net = kept;
   const sb = STAMPS[id].setbacks; STAMPS[id].setbacks = 'other'; expect('and of the setbacks', await tried(() => null), `${dir}setbacks.bin.gz: made for other data or code (its stamp ${sb}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].setbacks = sb;
   for (const f of ['net.bin.gz', 'setbacks.bin.gz', 'meta.json', 'hi.bin.gz', 'cover.png', 'roads.bin.gz', 'osm.json', 'fine.bin.gz', 'city.bin.gz']) { expect(`${f} not there`, await tried(gone(f)), `${dir}${f}: 404`); const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
+  for (const f of ['bridges.bin.gz', 'layout/index.json']) { const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
   ok('the place that was loaded before is as it was', realData(loc) === was ? '' : 'another'); { const m = await tried(cut('net.bin.gz'), '?sky-dl=1'); ok('a broken copy the browser kept, the server\'s whole: it loads', m === 'loaded' ? '' : m); }
 }
