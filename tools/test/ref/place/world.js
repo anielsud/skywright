@@ -181,7 +181,7 @@ export class World {
     this.buildRunway();
     this.windowMats = [];
     this.flora = new Flora(this);
-    this.building = drapesOf(this); Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
+    this.building = Object.assign(drapesOf(this), { stood: true }); /* (no place its build was in: worldK.js make) */ Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)

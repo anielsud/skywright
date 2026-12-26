@@ -31,7 +31,7 @@ function drive(S, ac, { z, dir, T, until = () => false, gas = 1, speed = null, s
     ac.setControls({ pitch: 0, roll, yaw: 0, throttle: g, rev: 0, hand: 0 });
     ac.brake = 0;
     ac.step(DT, S.F.env);
-    const m = P.drive(ac, DT);
+    const m = S.F.world.stunts.K.drive(ac, DT);
     if (m && msgs) msgs.push(...m);
     const q = site.Lp(ac.x), comp = []; for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) comp.push(w.contact ? 1 : 0);
     tr.push({ t: i * DT, x: q.x, y: q.y, z: q.z, up: ac.up.y, fy: fwd.y, v: ac.v.length(), vy: ac.v.y, g: ac.onGround, st: !!ac.stuntUp, w: comp.reduce((a, b) => a + b, 0), nw: comp.length, alive: ac.parts.filter((p) => p.alive).length, dead: !!ac.dead, m: m ? m.map((mm) => mm.center || mm.toast) : null });
