@@ -21,7 +21,7 @@
 //    after work but some floors stay lit, the villages earlier to bed and sparser), the lamps coming on through the dusk
 //    (not at once), floodlit programs flagged in the facade table, and New York's landmark crowns floodlit
 import { viewOf, placeOf, instCount } from './cityrec.js';
-import { known, oldCity } from './cityLook.js'; // (New York's meshes: read from the JavaScript's city, which citystream.js holds the same as C++'s byte for byte)
+import { known, oldCity } from './cityLook.js'; // (New York's meshes: read from the old JavaScript city, a copy that nothing holds to C++'s any more)
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 

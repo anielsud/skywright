@@ -212,7 +212,7 @@ export async function runCase(c, { presets }) {
     add(`${where}: ${name} reaches the wall`, runs.length && !far.length, far.length ? `${far.length} straight-on runs stopped short` : 'every straight-on run hit it');
   };
   if (c.kind === 'contact') {
-    const { standing } = await import('./ref/hits.js'), { boxes, env } = await standInWorld(), Bs = boxes[c.box], S = { F: { env, world: null }, THREE, Aircraft, REALISM, presets }, runs = [];
+    const { standing } = await import('./node/world.mjs'), { boxes, env } = await standInWorld(), Bs = boxes[c.box], S = { F: { env, world: null }, THREE, Aircraft, REALISM, presets }, runs = [];
     await standing(Object.values(boxes).flat()); for (const v of SPEEDS) for (const a of ANGLES) runs.push({ v, a, ...physicsRun(S, d, faceOf(Bs[0], STANDINS[c.box].seam), v, a, 'pilot', 2.5, Bs) });
     await standing(); judgeRuns(`stand-in ${c.box} building`, c.name, runs);
     return out;

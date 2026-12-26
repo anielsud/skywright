@@ -1,5 +1,5 @@
 // A city as the checks look at it. known: what its builds counted (kern/cityStream.h csRead), by the names the JavaScript had them under; oldCity: the JavaScript's own city
-// (ref/realCity.js) on the same World, for the checks that read its meshes, tiles and lines, or feed the builder itself: what both have built is held the same, byte for byte, by citystream.js
+// (ref/realCity.js) on the same World, for the checks that read its meshes, tiles and lines, or feed the builder itself. Nothing holds it to the C++ city any more: what is checked through it is checked of this copy
 import { WorldK } from '../../src/worldK.js';
 import { FACADE_CUT } from '../../src/cityBuild.js';
 export const RS = ['flat', 'tanks', 'bulkheads', 'plant', 'units', 'hatches', 'cake', 'screen', 'copper', 'flood', 'crownBox', 'rParapet', 'rCornice', 'rBracket', 'rLedge', 'rSill', 'rSign', 'rAwning', 'rCanopy', 'rBulk', 'rCrown', 'rStoop', 'rEscape', 'rEscBox', 'rTower'];
