@@ -93,6 +93,7 @@ window.__coi = new Promise((boot) => {
 </script>
 <noscript>Skywright needs JavaScript and WebGL.</noscript>
 <script src="vendor/peerjs.min.js" defer></script>
+<script type="module">import('./src/link.js').then((m) => m.loadGame()).catch(() => {}); /* (what holds the game starts to load beside the page, not after it) */</script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

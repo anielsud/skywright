@@ -172,12 +172,16 @@ struct Figure {
     }
 };
 extern "C" double p_clock();
-Figure* figMake(Flying* F, const double* p, int n, int stock, const Weather* W, std::string& why) {
+std::string figScheme(int stock, const char* w) {
+    char id[17] = {}; if (stock >= 0) { if (stock < T.many<char>("stock") / 16) memcpy(id, T.piece<char>("stock") + stock * 16, 16); return id; } // (its words are the page's own JSON.stringify: one level, no spaces)
+    const char* a = strstr(w ? w : "", "\"livery\":\""); if (!a) return ""; a += 10; const char* e = strchr(a, '"'); return e ? std::string(a, e) : "";
+}
+Figure* figMake(Flying* F, const double* p, int n, const std::string& id, const Weather* W, std::string& why) {
     if (!T.open) { why = "the vehicles' files are not in"; return nullptr; } const double t0 = p_clock(); game_worldIn(nullptr); Figure* f = new Figure; f->F = F; const Body B = *game_ogBody(F); const double* number = (const double*)uptr(B.number); for (int k = 0; k < int(B.np); k++) f->who.push_back(i32(number[k])); for (int i = 0; i < n; i++) f->ids.push_back(T.at((const char*)uptr(p[i * PART])));
-    char id[17] = {}; if (stock >= 0 && stock < T.many<char>("stock") / 16) memcpy(id, T.piece<char>("stock") + stock * 16, 16); const Shop::Scheme* L = T.scheme(id); if (!f->build(p, n, L, why)) { figEnd(f, nullptr); return nullptr; }
+    const Shop::Scheme* L = T.scheme(id.c_str()); if (!f->build(p, n, L, why)) { figEnd(f, nullptr); return nullptr; }
     f->screensMade(); f->crewed(); f->light(); works_xareset(); works_vehicleDrawn(f->V, 0.003, 1, 0); works_xareset(); { const double* b = works_vehicleBox(f->V, -1); const double x = b[3] - b[0], y = b[4] - b[1], z = b[5] - b[2]; f->radius = x >= 0 ? sqrt(x * x + y * y + z * z) / 2 : 2; }
     f->album = works_albumNew(); f->show = works_showNew(f->V, f->album, 0, 1, 1);
-    if (L) { int art = 0; f->nLayers = L->layers; if (L->art) { auto i = T.art.find(id); if (i == T.art.end()) { static const double FLIPPED[9] = { 1, 0, 0, 0, -1, 0, 0, 1, 1 }; const int k = works_pictureNew(0, 0); works_xareset(); works_pictureTold(k, LINEAR_MIPS | ANISO, 1, 1, 1, FLIPPED); T.named[k] = std::string("livery-") + id; i = T.art.insert({ id, k }).first; } art = i->second; } works_xareset(); works_showScheme(f->show, art, L->layers, T.piece<float>("layers") + L->floats); }
+    if (L) { int art = 0; f->nLayers = L->layers; if (L->art) { auto i = T.art.find(id); if (i == T.art.end()) { static const double FLIPPED[9] = { 1, 0, 0, 0, -1, 0, 0, 1, 1 }; const int k = works_pictureNew(0, 0); works_xareset(); works_pictureTold(k, LINEAR_MIPS | ANISO, 1, 1, 1, FLIPPED); T.named[k] = "livery-" + id; i = T.art.insert({ id, k }).first; } art = i->second; } works_xareset(); works_showScheme(f->show, art, L->layers, T.piece<float>("layers") + L->floats); }
     f->vessel(B); f->lamps(B, W); game_vsWith(f->S, 1, B.len, game_nvOn(f->nav), f->nLamps); game_xareset(); game_vsSeen(f->S, (double*)uptr(B.d), (const i32*)uptr(B.n), 0); f->shows(B); f->viewed();
     std::string names; for (auto& s : f->seats) { names += s.name; names += '\0'; } names += '\0'; hookFlown(f->V); game_xareset(); game_ogWears(F, f->S, f->nav, f->aboard, f->screens, f->looks, f->berths, names.data(), int(names.size())); f->ms = p_clock() - t0; return f;
 }

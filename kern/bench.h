@@ -63,7 +63,7 @@ enum { S_EMPTY, S_ROTOR_WEAK, S_ROTOR_SLOW, S_NO_TAIL_ROTOR, S_ROTOR_LOW, S_ROTO
   S_GLIDER, S_SINKS, S_NO_MOTOR, S_DRY, S_PADDLES, S_AMPHIBIAN, S_BOATING, S_ROCKET_PLANE, S_LAUNCH, S_NO_LAUNCH, S_NO_WINGS, S_TAIL_HEAVY, S_NOSE_HEAVY, S_NO_FIN, S_WEAK, S_CLIMBS, S_NO_GEAR, S_LOPSIDED, S_FLYABLE };
 struct Say { i32 how, what, of; };
 struct Look { // (all doubles, in src/bench.js LOOK's order; then what's to be said)
-  double bike, boat, marine, waterline, car, rocket, vertical, grip, motors, driveWheels, wheels, heli, hover, rotors, tailRotors, mass; V3 com, col; double margin, stall, thrust, tw, wingArea, finArea, engines, props, jets, rockets, gear, floats, smoke; V3 ctrl; double says;
+  double bike, boat, marine, waterline, car, rocket, vertical, grip, motors, driveWheels, wheels, heli, hover, rotors, tailRotors, mass; V3 com, col; double margin, stall, thrust, tw, wingArea, finArea, engines, props, jets, rockets, gear, floats, smoke; V3 ctrl; double sort, says; /* (sort: Sort, below) */
   Say say[1]; // (as many as there's room for)
 };
 // how much a part weighs for its size: a body by its volume, a wing by its area, an engine or wheels by its size squared, so that thrust and weight keep step
@@ -96,6 +96,11 @@ static Afloat afloat(const Vec<Hull>& H, double mass) { // (level and at rest: h
   double a = 1e30, b = -1e30, all = 0; for (int i = 0; i < H.n; i++) { const Hull& c = H[i]; const double y = c.b.y, t = y + c.a.y; a = lo(a, lo(y, t)); b = hi(b, hi(y, t)); all += c.area * c.h; }
   const double need = mass / 1000; if (need >= all) return {b, true};
   for (int k = 0; k < 40; k++) { const double m = (a + b) / 2; double v = 0; for (int i = 0; i < H.n; i++) { const Hull& c = H[i]; const double y = c.b.y, t = y + c.a.y, l = lo(y, t); v += c.area * c.h * clampd((m - l) / hi(1e-4, hi(y, t) - l), 0, 1); } if (v < need) a = m; else b = m; } return {(a + b) / 2, false};
+}
+// the player-facing kind of vehicle (src/vehicleKind.js KINDS): a car with real wings is a plane: it flies; a car or bike with a hull is an amphibian, not a boat
+enum Sort { S_PLANE, S_HELI, S_ROCKET, S_CAR, S_BIKE, S_BOAT };
+static int sortOf(bool boat, bool car, bool bike, bool heli, bool rocket, bool vertical, double wingArea) {
+  if (boat && !car) return S_BOAT; if (bike) return S_BIKE; if (heli) return S_HELI; if (car && wingArea < 0.5) return S_CAR; if (rocket && vertical) return S_ROCKET; return S_PLANE;
 }
 static Look* look(const Part* P, int n, bool upright) {
   Look& L = *(Look*)aalloc(sizeof(Look) + (n + 16) * sizeof(Say)); memset((void*)&L, 0, sizeof(Look)); int ns = 0; const auto say = [&](int how, int what, int of = 0) { L.say[ns++] = {how, what, of}; };
@@ -144,7 +149,7 @@ static Look* look(const Part* P, int n, bool upright) {
       if (!L.gear) say(INFO, S_NO_GEAR); if (ab(latLift) > L.wingArea * 0.4 || ab(latThrust) > L.thrust * 0.3) say(WARN, S_LOPSIDED); if (L.stall < 40 && L.tw > 0.2 && L.margin >= -0.02 && L.margin <= 0.6 && L.finArea >= 0.4) say(GOOD, S_FLYABLE);
     }
   }
-  L.says = ns; return &L;
+  L.sort = sortOf(L.boat != 0, L.car != 0, L.bike != 0, L.heli != 0, L.rocket != 0, L.vertical != 0, L.wingArea); L.says = ns; return &L;
 }
 
 // ---- a part put where a tap met the vehicle: at p, the surface facing n. A wing or a fin goes 4 cm in, wheels 5; anything else rests on it by its box, a tenth of it sunk. All to 5 cm, and to the middle within 15

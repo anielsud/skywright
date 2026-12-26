@@ -45,11 +45,13 @@ export function loadsOf(file) {
 }
 
 // every script reached: file -> the one that first led to it (null: an entry)
-export function reach() {
-  const from = new Map(ENTRIES.map((e) => [e, null])), q = [...ENTRIES];
-  for (let i = 0; i < q.length; i++) for (const t of loadsOf(q[i])) if (!from.has(t)) { from.set(t, q[i]); q.push(t); }
+export function reach(entries = ENTRIES, but = []) {
+  const from = new Map(entries.map((e) => [e, null])), q = [...entries];
+  for (let i = 0; i < q.length; i++) for (const t of loadsOf(q[i])) if (!from.has(t) && !but.includes(t)) { from.set(t, q[i]); q.push(t); }
   return from;
 }
+// what the page loads where the game is an app of its own (src/linkApp.js): all but what holds the game in a browser. Nothing of the game may be among it: no compiled module, no three, no render core
+const HERE = ['src/gameHere.js', 'src/linkWasm.js'], GAMES = /^vendor\/(kern|gfx|three)|^src\/(gfx|layout)\/|K\.js$/;
 // each copy in shared.js is its original still (a function's whole text, a value's)
 async function copies() {
   const S = await import(ROOT + 'src/layout/shared.js'), said = (v) => (typeof v === 'function' ? String(v) : JSON.stringify(v)), out = [];
@@ -63,11 +65,13 @@ async function copies() {
 const chain = (from, f) => { const c = [f]; while (from.get(c[0])) c.unshift(from.get(c[0])); return c.join(' -> '); };
 const size = (f) => statSync(ROOT + f).size, total = (fs) => `${fs.length} files, ${(fs.reduce((a, f) => a + size(f), 0) / 1024).toFixed(0)} KB`;
 
-export const nodeSuite = { files: ['src/main.js', 'src/streamWorker.js', 'src/layout/shared.js'], headless: true };
+export const nodeSuite = { files: ['src/main.js', 'src/gameHere.js', 'src/linkApp.js', 'src/page/lists.js', 'tools/page/lists.mjs', 'src/streamWorker.js', 'src/layout/shared.js'], headless: true };
 export function cases() { return [{ id: 'bake-only files', cost: 1 }]; }
 export async function runCase() {
   const from = reach(), checks = BAKE_ONLY.map((f) => ({ name: `the game does not load ${f}`, ok: existsSync(ROOT + f) && !from.has(f), why: existsSync(ROOT + f) ? from.has(f) && chain(from, f) : 'no such file: the list is out of date' }));
   checks.push({ name: `the walk finds the game (${total([...from.keys()])})`, ok: ['src/world.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/viewer.js', 'vendor/kern/game.js'].every((f) => from.has(f)), why: `${from.size} files` });
+  const page = reach(['src/main.js'], HERE), games = [...page.keys()].filter((f) => GAMES.test(f)); checks.push({ name: `the page alone loads nothing of the game (${total([...page.keys()])})`, ok: !games.length && HERE.every((f) => from.has(f)), why: games.map((f) => chain(page, f)).join('; ') });
+  const { upToDate } = await import('../page/lists.mjs'); checks.push({ name: "src/page/lists.js is the game's lists", ok: await upToDate(), why: 'node --import ./tools/test/node/setup.mjs tools/page/lists.mjs' });
   return [...checks, ...await copies()];
 }
 

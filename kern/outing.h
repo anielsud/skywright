@@ -1,7 +1,7 @@
 // A flight put together and taken apart again where there is no JavaScript to do it (tools/native/app/game.cpp). On the website src/making.js and src/roundK.js do this, for the World, the vehicle's figure and its crew
 // are still objects there. All the rules are elsewhere, the same for both: what a design flies by (made.h), where it starts and how it is put there (starts.h), what a step is (step.h), what ends it (run.h).
 //   the parts    what each part is, from a file made of the parts list (tools/native/app/parts.mjs), opened once
-//   the words    a flight's own (run.h Sortie::cfg, JSON), as the page sends them. `stock`: which of the stock designs flies (the hangar's own, from the bench, once the hangar runs here)
+//   the words    a flight's own (run.h Sortie::cfg, JSON), as the page sends them. `stock`: which of the stock designs flies; without it the one on the hangar's bench (records.h)
 //   the World    the place it is in now (here.h): its weather, runways and ground are its making's (place.h)
 // Missing, for others make it: the vehicle's figure and its crew (vessel.h, aboard.h), its lamps, its seats' views and screens, the traffic, what stands about. None is made up: a flight does without.
 #pragma once
@@ -27,7 +27,7 @@ static const char* parts(const u8* b, u32 n) {
 struct Words { char place[24], start[12], land[12], boat[12], mode[12], real[12], sky[16], moon[12]; double hour, stock, rwy; };
 static int among(const char* s, const char* const* L, int n, int none) { for (int k = 0; k < n; k++) if (called(s, L[k])) return k; return none; }
 static bool words(const char* cfg, Words& w) {
-  w = {}; w.hour = 10; ::Json J(cfg, border::Border::len(cfg)); J.obj([&](::Json::Str k) {
+  w = {}; w.hour = 10; w.stock = __builtin_nan(""); ::Json J(cfg, border::Border::len(cfg)); J.obj([&](::Json::Str k) {
     char* to = 0; int room = 12; double* v = 0; if (k.is("location")) { to = w.place; room = 24; } else if (k.is("start")) to = w.start; else if (k.is("landStart")) to = w.land; else if (k.is("boatStart")) to = w.boat; else if (k.is("mode")) to = w.mode; else if (k.is("realism")) to = w.real; else if (k.is("weather")) { to = w.sky; room = 16; } else if (k.is("moon")) to = w.moon; else if (k.is("time")) v = &w.hour; else if (k.is("stock")) v = &w.stock; else if (k.is("rwy")) v = &w.rwy;
     if (to && J.at() == '"') { const ::Json::Str s = J.str(); if ((int)s.n < room) { memcpy(to, s.p, s.n); to[s.n] = 0; } } else if (v && J.at() != 'n') *v = J.num(); else J.skip(); });
   return J.done() && w.place[0];
@@ -40,7 +40,7 @@ static double sited(const char* id, const char* group, const char* key, double n
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
 struct Flying {
-  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; int start, kind; double t; V3 from;
+  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; int start, kind, strip; double t, stall; V3 from; // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
 
   // P: the design, n of them; upright: it stands on its tail. In the place it is to fly in. false: it can't (why)
   bool begin(Sortie* s, RoState* read, const bench::Part* P, int nP, bool upright, const Words& w) {
@@ -52,7 +52,7 @@ struct Flying {
       bool stands = false; for (int k = 0; k < np; k++) { const bench::Fact& f = *bench::factOf(P[row[k]].id); stands |= f.gear != 0 && (f.floats == 0 || f.skid != 0); }
       double wx = 0, wz = 0; const bool afloat = L.boat != 0 || L.floats != 0 || called(w.start, "water"); const int wet = afloat ? water(false, 0, 0, false, wx, wz) : 0; starts::Place here = {}; here.water = wet != 0; whole::Site site = {}; here.site = whole::siteOf(W, L.heli != 0, L.boat != 0, site); here.afloat = site.afloat;
       const Choice c = choose({L.car != 0, L.boat != 0, L.heli != 0, L.vertical != 0, L.floats != 0, L.wingArea, stands, h.hasEngine != 0}, {among(w.start, STARTS, 10, RUNWAY), among(w.land, STARTS, 10, PARK), among(w.boat, STARTS, 10, MARINA), called(w.mode, "landing")}, here);
-      const Making::Strip& Y = W.strip[(int)w.rwy == 1 ? 1 : 0]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; if (c.spawn == SPAWN_WATER) made::spawn(A, wx, wz, 0, 0, false, 0, 0); else if (c.spawn == SPAWN_AFLOAT || c.spawn == SPAWN_STAND) { made::spawn(A, site.x, site.z, site.heading, 0, false, 0, 0); if (c.spawn == SPAWN_STAND) h.xy += site.y - groundAt(site.x, site.z, INF).h - 0.031; } /* (on a roof: just touching its deck) */ else put_ = seat(A, c.start == AIR || c.start == APPROACH ? c.start : RUNWAY, Y.x, Y.len, Y.h, L.heli != 0, L.vertical != 0, L.stall, 0);
+      strip = (int)w.rwy == 1 ? 1 : 0; stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; if (c.spawn == SPAWN_WATER) made::spawn(A, wx, wz, 0, 0, false, 0, 0); else if (c.spawn == SPAWN_AFLOAT || c.spawn == SPAWN_STAND) { made::spawn(A, site.x, site.z, site.heading, 0, false, 0, 0); if (c.spawn == SPAWN_STAND) h.xy += site.y - groundAt(site.x, site.z, INF).h - 0.031; } /* (on a roof: just touching its deck) */ else put_ = seat(A, c.start == AIR || c.start == APPROACH ? c.start : RUNWAY, Y.x, Y.len, Y.h, L.heli != 0, L.vertical != 0, L.stall, 0);
       border::game::Controls& C = *border::controlsOf(*S->B); const int ctl = (L.car != 0 || L.boat != 0) && L.heli == 0 ? 1 : L.rocket != 0 ? 2 : 0; C.setVehicle(ctl); C.setThrottle(put_.throttle); C.look.yaw = C.look.pitch = 0; C.look.dist = 1; from = V(h, x);
 
       // what it runs into and leaves behind, in the World's own memory
@@ -68,7 +68,7 @@ struct Flying {
       { AtHome z; char* t = S->names; int left = (int)sizeof S->names - 2; for (int k = 0; k < np; k++) { const char* q = nth(KIT.names, P[row[k]].id); const int m = border::Border::len(q) + 1; if (m > left) break; memcpy(t, q, (u32)m); t += m; left -= m; } *t = t[1] = 0; }
       h.engineRunning = play->out.on;
     }
-    S->made(p_clock(), kind, real); return true;
+    S->made(p_clock(), kind, real); S->stays = going->shut != 0; return true;
   }
   // what the frame knows of each part (play.h) -> whether any of them smokes
   bool facts(const bench::Part* P, const i32* row, int np, bool running) {
@@ -80,10 +80,6 @@ struct Flying {
   void texts(const bench::Part* P, const i32* row, int np) const { int m = 0; for (int k = 0; k < np; k++) m += border::Border::len(nth(KIT.ids, P[row[k]].id)) + 1; char *s = anew<char>(m + 1), *t = s; for (int k = 0; k < np; k++) { const char* q = nth(KIT.ids, P[row[k]].id); const int l = border::Border::len(q) + 1; memcpy(t, q, (u32)l); t += l; } spText(going, Going::IDS, s, m); }
   void cannons(const bench::Part* P, const i32* row, int np) const { Cannon* C = anew<Cannon>(np + 1); int m = 0; for (int k = 0; k < np; k++) { const bench::Part& p = P[row[k]]; const Facts& f = KIT.of[p.id]; if (f.smoke == 2) { const M34 T = bench::placeOf(p); C[m++] = {(double)k, craft::on(T, f.tip), bench::along(T, f.dir)}; } } if (m) spCannons(going, (const double*)C, m); }
 
-  // what the page is told of it (run.h Tell::began), as src/making.js says it. o: room for 300
-  void began(char* o) const {
-    static const char *const KINDS[] = {"plane", "heli", "rocket", "car", "bike", "boat"}, *const CTL[] = {"plane", "car", "rocket", "walk"}; const Head& h = *(const Head*)d; Json j; j.start(o, 300); j.open(); j.s("kind", KINDS[kind]); j.key("vehicle"); j.open('['); j.comma(); j.str(CTL[(int)going->ctl]); j.comma(); j.open(); j.b("bike", h.isBike != 0); j.close(); j.close(']'); j.b("running", play->out.on != 0); j.s("credit", ""); j.s("park", ""); j.f("no", S->B->flight); j.close();
-  }
   // ---- a frame's step. aspect: the picture's -> whether it was flown (else it's paused)
   bool step(double dt, double aspect) {
     Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.surf = 0; I.seen = 1; I.deck = __builtin_nan(""); I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.fresh = 0; I.at = eye->out.at; 
@@ -107,13 +103,17 @@ EX(ogStock) int ogStock(const double* all, int k) {
   for (int i = 0; i < n; i++, q += PART_IN) { const char* id = (const char*)(uptr)q[0]; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j; if (at < 0) return 0; const auto one = [](double v) { return v == v ? v : 1; }; DESIGN.push({at, q[8] != 0, (i32)q[9], (i32)q[10], game::get(q + 1), {q[4], q[5], q[6], q[7]}, {one(q[11]), one(q[12]), one(q[13])}, q[14], q[15]}); }
   UPRIGHT = KIT.upright >> k & 1; return n;
 }
-// the words of the flight asked for -> the place, the hour, the weather (looks.h WEATHERS), the moon's age (NaN: today's), the stock design; 0: they aren't right
+// the words of the flight asked for -> the place, the hour, the weather (looks.h WEATHERS), the moon's age (NaN: today's), the stock design (NaN: the bench's); 0: they aren't right
 EX(ogWords) const char* ogWords(game::Sortie* S, double* o) {
   using namespace OG; static Words w; if (!words(S->cfg, w)) return 0; int k = 0, at = 0; ::Json J(nature::WEATHERS); J.obj([&](::Json::Str id) { if (w.sky[0] && id.is(w.sky)) k = at; at++; J.skip(); });
   o[0] = w.hour; o[1] = k; o[2] = called(w.moon, "full") ? 14.77 : called(w.moon, "half") ? 7.38 : called(w.moon, "crescent") ? 3.5 : called(w.moon, "new") ? 0 : __builtin_nan(""); o[3] = w.stock; return w.place;
 }
 EX(moonAge) double moonAge(double ms) { constexpr double SYNODIC = 29.530588853, NEW_MOON_2000 = 947182440.0 / 86400; const double d = ms / 86400000 - NEW_MOON_2000; return d - SYNODIC * fl(d / SYNODIC); } // (days since the last new moon at a time (ms since 1970): from a known one, 2000-01-06 18:14 UTC, and the synodic month)
-EX(ogBegan) const char* ogBegan(Flying* F) { static char o[300]; F->began(o); return o; }
+// the one that flies next, or (bench) the one on the hangar's bench, as designs.cpp stockAll writes one: how many parts, then 16 numbers each. In the session's arena
+EX(ogDesign) const double* ogDesign(int bench) {
+  using namespace OG; const game::bench::Part* P = bench ? game::bench::B.P.p : DESIGN.p; const int n = bench ? game::bench::B.P.n : DESIGN.n; areset(); double *o = anew<double>(1 + n * PART_IN), *q = o; *q++ = n;
+  for (int i = 0; i < n; i++, q += PART_IN) { const game::bench::Part& p = P[i]; const double v[PART_IN] = {(double)(uptr)nth(KIT.ids, p.id), p.at.x, p.at.y, p.at.z, p.q.x, p.q.y, p.q.z, p.q.w, (double)(p.mirror != 0), (double)p.colour, (double)p.parent, p.size.x, p.size.y, p.size.z, p.power, p.burn}; memcpy(q, v, sizeof v); } return o;
+}
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)

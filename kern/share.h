@@ -25,6 +25,11 @@ struct Out {
     c('"');
   }
 };
+// whether `in` is as long as it says it is (it came over the border)
+static bool whole(const double* in, int n) {
+  int k = 0; const auto text = [&]() { if (k >= n || !(in[k] >= 0) || in[k] > n - k - 1) return false; k += 1 + (int)in[k]; return true; }; if (!text() || !text() || k + 2 > n) return false; k++; const double parts = in[k++];
+  for (double i = 0; i < parts; i++) { if (!text() || k + 18 > n) return false; k += 18; } return k == n;
+}
 // in: name, livery (length 0: none), stands up, parts; each: id, place 3, turn 4, mirrored, paint, parent (NaN: null), sized, size 3, power's state and value, burn's -> the code's characters
 static void encode(const double* in, Vec<u8>& code) {
   Out o; const double* p = in; const auto take = [&](int& n) { n = (int)*p++; const double* t = p; p += n; return t; };

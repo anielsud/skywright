@@ -1,18 +1,19 @@
 // The page over a flight, from the loading screen to the end screen: what the game says of its run (kern/border/run.h) is shown here, and what the player chooses goes back as commands.
 // The states: the hangar's page, the loading screen, a flight's with its menus. All the words are here. draw(), once a frame after the crossing, sets what follows the numbers; the events do the rest.
-import { words } from './words.js';
+import { words, startMessage, KINDS } from './words.js';
 import { $, esc, ui } from './ui.js';
+import { LOCATIONS } from './lists.js';
 
 const HANGAR = 0, LOADING = 1, FLIGHT = 2, MENU = 1; // (kern/run.h Sortie)
-const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'], KINDS = ['plane', 'heli', 'rocket', 'car', 'bike', 'boat'], TIERS = ['low', 'medium', 'high', 'ultra'];
+const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'], TIERS = ['low', 'medium', 'high', 'ultra'];
 const BUILDING = { nyc: 'Building the city…', lauterbrunnen: 'Raising the mountains…', canyon: 'Carving the canyon…', islands: 'Growing the islands…' };
 // what the loading screen's last wait is for: the planes parked, the layout, the ground under the start, the roads, trees, rocks, textures, the cars, the paint, else the world (runK.js WAITS)
 const SETTLING = ['', 'Parking the planes…', 'Laying out the streets…', 'Laying out the streets…', 'Paving the roads…', 'Planting the trees…', 'Placing the rocks…', 'Rolling out the ground…', 'Parking the cars…', 'Getting the paint ready…', 'Finishing the world…'];
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
-// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, onOver
-export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, onOver = () => {} }) {
+// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, onOver, onBegan(flight, touch)
+export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, onOver = () => {}, onBegan = () => {} }) {
   let flight = null, hudOn = true, onFoot = false, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
@@ -32,8 +33,10 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
 
   // ---- a flight's begun, its loading screen still up; and it's over
   link.on('run.began', (a, b, c, text) => {
-    flight = { place: flight?.place, ...JSON.parse(text) }; audio.newFlight(flight.running, flight.no); audio.music(false); controls.setVehicle(...flight.vehicle); onFoot = false; hudOn = true;
-    $('#flight-ui').style.display = ''; $('#hangar-ui').style.display = 'none'; const on = touch(); controls.showTouch(on); controls.enabled = true; document.body.classList.toggle('touch-on', on); hud.show(true); hud.setTouch(on);
+    flight = { place: flight?.place, ...JSON.parse(text) }; const on = touch(), metric = settings.units === 'metric'; onBegan(flight, on);
+    hud.center(startMessage(flight.kind, flight.start, { loc: placeName(flight.place), rwy: flight.rwy, site: flight.site, touch: on, stall: `${Math.round((flight.stall ?? Infinity) * (metric ? 3.6 : 1.944))} ${metric ? 'km/h' : 'kt'}` }), 3500); // (what to do first)
+    audio.newFlight(flight.running, flight.no); audio.music(false); controls.setVehicle(...flight.vehicle); onFoot = false; hudOn = true;
+    $('#flight-ui').style.display = ''; $('#hangar-ui').style.display = 'none'; controls.showTouch(on); controls.enabled = true; document.body.classList.toggle('touch-on', on); hud.show(true); hud.setTouch(on);
   });
   link.on('run.over', (again) => {
     if (upd.updatePending) { if (upd.isoOnly) location.reload(); else upd.reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
@@ -68,7 +71,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     overg: (a, b, of) => bad(`Over-G! ${of} snapped!`), scorch: (a, b, of) => bad(`${of} damaged!`), off: (gear, b, of) => bad(`${of} ${gear ? 'snapped' : 'broke'} off!`), wreck: () => hud.center('CRASH!', 2500), upright: () => toast('Back on your wheels!'), afloat: () => toast('Back the right way up!'),
     rocketSteer: () => toast('Rocket steering: stick points the nose'), planeSteer: () => toast('Plane steering: stick banks'),
     mach1: (first) => { hud.center('MACH 1!', 2200); if (first) good('You broke the sound barrier!'); }, mach: (n) => hud.center(`MACH ${n}!`, 1800), glider: () => toast('Glider: look for rising air under clouds and over sunny ridges.'),
-    count: (n) => hud.center(n ? `${n}` : 'GO!', 800), ring: (n, of) => hud.center(`${n} / ${of}`, 900), credit: () => { if (flight?.credit) toast(flight.credit); }, park: () => { if (flight?.park) hud.center(flight.park, 3500); }, // (real places: data attribution)
+    count: (n) => hud.center(n ? `${n}` : 'GO!', 800), ring: (n, of) => hud.center(`${n} / ${of}`, 900), credit: () => { const c = LOCATIONS[flight?.place]?.credit; if (c) toast(c); }, park: () => { if (flight?.park) hud.center(flight.park, 3500); }, // (real places: data attribution)
   };
   link.on('run.say', (a, b, c, text) => { const [what, of] = text.split('\t'), h = HINTS[what]; if (h) ui.hint(...h(a)); else SAID[what](a, b, of); });
   link.on('run.put', (how, ms, c, text) => { if (how === 0) hud.center(text, ms || undefined); else if (how === 4) ui.hint(text, ms || undefined); else toast(text, ['', '', 'good', 'bad'][how]); });
@@ -126,7 +129,10 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     m.el.querySelector('#bug-send').onclick = (e) => { const note = m.el.querySelector('#bug-note').value.slice(0, 1000); e.target.disabled = true; report().then((box) => { analytics.capture('bug_report', { ...where, note, ...box, screenshot: shot }); analytics.flush(); done(true); }); }; // (box: the black box's last two minutes, from the game)
     setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
   });
-  link.on('run.record', (a, b, c, text) => { const i = text.indexOf('\n'); analytics.capture(text.slice(0, i), JSON.parse(text.slice(i + 1))); });
+  link.on('run.record', (a, b, c, text) => {
+    const i = text.indexOf('\n'), name = text.slice(0, i), o = JSON.parse(text.slice(i + 1)); analytics.capture(name, o); if (name !== 'flight_ready') return;
+    const ms = { load: o.load_ms, world: o.world_ms, setup: o.setup_ms, compile: o.compile_ms, frame: o.first_frame_ms, effects: o.effects_ms, settle: o.settle_ms }; if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${o.location}|${o.world}`] = ms; LS.set('startMs', all); } // (the next start's loading bar: loadBar.js)
+  });
   link.on('run.tier', (n) => LS.set('autoQuality', { v: AUTO, tier: TIERS[n] }));
 
   // the settings and the window, as the game goes by them: before each crossing

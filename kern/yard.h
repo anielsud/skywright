@@ -4,6 +4,7 @@
 //   words   the design as it's saved but for its parts (JSON: its name, its livery, ..): kept as it came, for whoever builds it and for the page; name: a newer one, typed since
 #pragma once
 #include "hangar.h"
+#include "share.h"
 #ifdef __wasm__
 IMPORT(yard) int p_yard(int what, uptr at);
 #else
@@ -11,7 +12,16 @@ extern "C" int p_yard(int, uptr);
 __attribute__((weak)) int p_yard(int, uptr) { return 0; } // (till the vehicles are built here)
 #endif
 namespace game { namespace bench {
+// a design that isn't on the bench, as its numbers cross in as many pieces as it takes: a saved one weighed, one turned into the code it's shared by and back (share.h)
+struct Desk {
+  List<double> in; List<u8> code; List<Part> P;
+  static void parts(List<Part>& to, const double* d, int n, int most) { // (16 numbers a part: Yard::parts)
+    const auto whole = [](double x) { return (i32)clampd(x, -2147483648.0, 2147483647.0); };
+    for (; n >= 16 && to.n < most; n -= 16, d += 16) { const int f = whole(d[1]); Part p = {whole(d[0]), f & 1, whole(d[2]), whole(d[3]), get(d + 4), {d[7], d[8], d[9], d[10]}, get(d + 11), f & 2 ? d[14] : NIL, f & 4 ? d[15] : NIL}; to.add() = p; }
+  }
+};
 struct Yard {
+  Desk desk;
   enum Ask { BUILD, MOVE, RAY, BOX, BOUNDS }; // (built so, at: how (hangar.h); its parts moved, at: benchMoved's list; what out.ray meets first -> [part, where 3, facing 3]; part at[0]'s box as it was built; the box round it all as it stands)
   enum Did { NOTHING, PLACED, CHOSE, MISSED, CUT, LINED, LEVEL }; // (LEVEL: it was lined up already)
   static const int MOST = 1 << 14; // (parts)
@@ -36,8 +46,7 @@ struct Yard {
   void load(int n, bool upright) { coming.n = 0; want = n >= 0 && n <= MOST ? n : 0; stood = upright; }
   // parts as they cross: 16 numbers each: which, 1 mirrored + 2 has a power + 4 has a burn, paint, parent (-1: none), place, turn, size, power, burn
   void parts(const double* d, int n) {
-    const auto whole = [](double x) { return (i32)clampd(x, -2147483648.0, 2147483647.0); };
-    for (; n >= 16 && coming.n < want; n -= 16, d += 16) { const int f = whole(d[1]); Part p = {whole(d[0]), f & 1, whole(d[2]), whole(d[3]), get(d + 4), {d[7], d[8], d[9], d[10]}, get(d + 11), f & 2 ? d[14] : NIL, f & 4 ? d[15] : NIL}; coming.add() = p; }
+    Desk::parts(coming, d, n, want);
     if (coming.n < want || want < 0) return; want = -1; benchLoad(coming.p, coming.n, stood); loads++; names = 0; worded = true; rebuild(false, false, false); frame(); checkPlay(); H.moving = 1;
   }
   static void text(List<u8>& to_, const char* s, int n) { to_.n = 0; for (int i = 0; i < n; i++) to_.add() = (u8)s[i]; to_.add() = 0; }
@@ -76,6 +85,7 @@ EX(hgBuilt) int hgBuilt(Yard* Y, const double* b, double y, int up) { return Y->
 EX(hgLast) void hgLast(Yard* Y, double now) { Y->H.last = now; }
 EX(hgLater) void hgLater(Yard* Y, double at) { Y->H.due = at; }
 EX(hgFrom) void hgFrom(Yard* Y, const double* p) { Y->H.from(get(p), get(p + 3)); }
+EX(hgWords) const char* hgWords(Yard* Y) { return Y->words.n ? (const char*)Y->words.p : ""; } // (the design's own words, ended by a nought)
 EX(hgWhen) double hgWhen(Yard* Y) { return Y->hour; }
 // the session as it is, for what of the game is still JavaScript: where its parts are, how many, the chosen one, the symmetry, steps back and forward, its number, how many loads, whether it's been renamed since, what's being put on; the words, the name
 EX(hgState) const i32* hgState(Yard* Y) { const i32 s[12] = {(i32)(uptr)B.P.p, B.P.n, B.chosen, B.sym, B.undo.n, B.redo.n, B.ver, Y->loads, Y->names, Y->H.placing, (i32)(uptr)Y->words.p, (i32)(uptr)Y->name.p}; memcpy(Y->state, s, sizeof s); return Y->state; }
