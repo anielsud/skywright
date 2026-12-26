@@ -13,12 +13,13 @@ import { Waterfalls } from './waterfalls.js';
 // the layout's cliff detail's lift at (x, z), as it was in layout/cliff.js: the falls and streams sit on the walls drawn
 export function cliffSampler(cl) {
   if (!cl) return null;
-  const { sub, sp, f, x0, z0, K, D, q, n } = cl, cell = new Map(); for (let c = 0; c < n; c++) cell.set(K[c * 2] * 1e5 + K[c * 2 + 1], c);
+  let { sub, sp, f, x0, z0, K, D, q, n } = cl; if (!K.length) { const b = noWorld().E.memory.buffer; K = new Int32Array(b, K, n * 2).slice(); D = new Int16Array(b, D, n * sub * sub).slice(); } /* (where the place's lie: src/storedK.js CliffFile) */ const cell = new Map(); for (let c = 0; c < n; c++) cell.set(K[c * 2] * 1e5 + K[c * 2 + 1], c);
   const at = (I, J) => { const c = cell.get(Math.floor(I / sub) * 1e5 + Math.floor(J / sub)); return c === undefined ? 0 : D[c * sub * sub + (J - Math.floor(J / sub) * sub) * sub + (I - Math.floor(I / sub) * sub)] * q; };
   return (x, z) => { const fi = (x - x0) / f, fj = (z - z0) / f, I = Math.floor(fi), J = Math.floor(fj), u = fi - I, v = fj - J;
     return (at(I, J) * (1 - u) + at(I + 1, J) * u) * (1 - v) + (at(I, J + 1) * (1 - u) + at(I + 1, J + 1) * u) * v; };
 }
 import { Fits } from './atmosphere.js';
+import { noWorld } from '../../../../src/worldK.js';
 
 function waterGrid() {
   const c = [0]; for (let x = 200; x <= 1200; x += 200) c.push(x); while (c[c.length - 1] < 150000) c.push(Math.min(150000, c[c.length - 1] * 1.35));

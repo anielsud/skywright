@@ -15,13 +15,13 @@ import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { GeoStream } from './geostream.js';
 import { netBakeWanted } from './netBake.js';
-import { layoutWanted, indexChunks } from './layout/format.js';
+import { layoutWanted } from './layout/format.js';
 import { Field } from './fieldK.js';
 import { textAt, TABLE } from './placeK.js';
 import { landE, ASK } from './worldK.js';
 import { putIn } from './kernMod.js';
-import { gunzip } from './gunzip.js';
-import { CityFile, SetbacksFile, BridgesFile, Net, headOf } from './storedK.js';
+import { siteBytes } from './packs.js';
+import { CityFile, SetbacksFile, BridgesFile, Net, FarFile, CliffFile, squaresOf, headOf } from './storedK.js';
 import { STAMPS } from './stamps.js';
 
 const BASE = 'assets/real/', DESHADE = 0.3; // (how much of the imagery's baked-in shading to remove, shaders.js)
@@ -40,17 +40,6 @@ export function toLocal(meta, lat, lon) {
   const E = (lon - meta.lon0) * d * R * Math.cos(meta.lat0 * d), N = (lat - meta.lat0) * d * R;
   return [E * Math.cos(th) - N * Math.sin(th), -(E * Math.sin(th) + N * Math.cos(th))];
 }
-async function get(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }
-
-// the baked layout's chunk files within PRE_D of (x, z), fetched and unzipped: file -> bytes (layout/runtime.js Layout:
-// the start's chunks in hand when the World is built, their meshing begun before the rest of it; #294)
-const PRE_D = 2600;
-async function prefetchLayout(index, dir, [x, z]) {
-  const S = index.size, out = new Map();
-  await Promise.all(indexChunks(index).filter((c) => c.file && Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= PRE_D).map(async (c) => {
-    try { out.set(c.file, (await gunzip(await get(dir + c.file))).buffer); } catch { /* (fetched again when it's wanted) */ } }));
-  return out;
-}
 
 // ---- the photographs: the browser's part. hiB, farB: their files, for a World of this tier (the largest texture there; a place with loc.img has a ready-made hi file per
 // tier, no resize). Sets D.hiBmp and D.farBmp, what is drawn (uniforms), and gives C++ their pixels, for the ground's, the grass's and the roofs' colours (2048 px is plenty)
@@ -67,11 +56,13 @@ function pixels(bmp, size) {
 
 // Load (once) everything a real location needs. quality: the World's tier (smaller imagery textures on low/medium). Any file that is missing, broken or
 // made for other data or code fails it, by name; only the streamed land's backdrop, the statue's and the bridges' models can be done without.
-// startAt(meta, osm): where the flight will start, about ([x, z]; the baked layout's chunks there fetched with the rest)
-export async function loadReal(loc, quality = 'high', onProgress, startAt = null) {
-  const id = loc.id, key = id + ':' + quality;
-  if (cache.get(id)?.key === key) { cache.get(id).stream.prime(1500); return cache.get(id); } // (not awaited: see Load's WHOLE)
-  const D = new RealData(loc); try { await new Load(D, quality, onProgress, startAt).end; } catch (e) { D.free(); throw e; }
+// start: this is a start of the game's, which needs more (kern/placeFiles.h START): { at: where the flight will start, about ([x, z]; 'road': where 'On the road' does; null: not known), kept: its World is kept from
+// before, map: the streets' picture wanted (groundMap.js), ready: { models, pictures, cars, walls, blocks, shown }: what the page gets ready itself when it is told to (a promise each, or nothing;
+// blocks(D): the photographs as the chip holds them, null: the JPEGs) }. Then start.where: where it starts, for the World
+export async function loadReal(loc, quality = 'high', onProgress, start = null) {
+  const id = loc.id, key = id + ':' + quality, had = cache.get(id), held = had?.key === key ? had : null;
+  if (held) { held.stream.prime(1500); if (!start) return held; await new Load(held, quality, onProgress, start, true).end; return held; } // (prime: not awaited: see Load's WHOLE)
+  const D = new RealData(loc); try { await new Load(D, quality, onProgress, start).end; } catch (e) { D.free(); throw e; }
   D.key = key;
   cache.get(id)?.dispose();
   cache.set(id, D);
@@ -79,22 +70,24 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
 }
 
 // One load of a place: C++ has the list of its files, asks for each, opens the data's own and says when the page is to open one of the rest (kern/placeFiles.h, whose numbers these are)
-const TIERS = ['low', 'medium', 'high', 'ultra'], META = 0, OSM = 4, PHOTO = 8, PHOTO_FAR = 9, CITY = 10, STATUE = 11, NET = 12, LAYOUT = 13, SETBACKS = 14, BRIDGES = 15, STAMPED = 16, WHOLE = 31, LOAD = 32, [OPEN, SHARE, DONE] = [0, 1, 2], loads = new Map();
-const WITHOUT = { [STATUE]: '[landmarks] statue model', [BRIDGES]: '[landmarks] bridges' }; // (said when it can't be had)
-const OURS = new Set([PHOTO, PHOTO_FAR, STATUE]), KEEP = new Set([META, OSM, LAYOUT, ...OURS]); // (opened by the page; and those it reads too)
+const TIERS = ['low', 'medium', 'high', 'ultra'], META = 0, OSM = 4, PHOTO = 8, PHOTO_FAR = 9, CITY = 10, STATUE = 11, BRIDGES = 15, STAMPED = 16, FITS = 18, FARCITY = 19, MAP = 21, MODELS = 24, WHOLE = 31, NEAR = 64, LOAD = 4096, [OPEN, SHARE, DONE] = [0, 1, 2], loads = new Map();
+const WITHOUT = { [STATUE]: '[landmarks] statue model', [BRIDGES]: '[landmarks] bridges', [MAP]: '[groundmap]' }, PARTS = ['models', 'pictures', 'cars', 'walls', 'blocks', 'shown']; // (the page's own, from MODELS on) // (said when it can't be had)
+const PACKED = new Set([FITS, FARCITY]); // (on the site in a pack only: packs.js)
+const OURS = new Set([PHOTO, PHOTO_FAR, STATUE, MAP]), KEEP = new Set([META, OSM, ...OURS]); // (opened by the page; and those it reads too)
 const json = (b) => JSON.parse(new TextDecoder().decode(b));
 class Load {
-  constructor(D, quality, onProgress, startAt) {
-    const { E, loc } = D, lay = layoutWanted(), t = (s) => putIn(E, new TextEncoder().encode(s + '\0')); Object.assign(this, { D, E, quality, onProgress, startAt, dir: BASE + loc.id + '/', files: [], over: false }); this.end = new Promise((yes, no) => { this.yes = yes; this.no = no; });
-    const dir = t(this.dir), photo = t(loc.img?.[quality] || 'hi.jpg'); this.n = E.ldOpen(D.p, dir, photo, TIERS.indexOf(quality), (lay && netBakeWanted() ? 4 : 0) | (lay ? 8 : 0) | (lay && setbacksWanted() ? 16 : 0) | (typeof location === 'undefined' ? 0 : 64)) >>> 0; E.hfree(dir); E.hfree(photo); loads.set(this.n, this); E.ldGo(this.n);
+  constructor(D, quality, onProgress, start, held = false) {
+    const { E, loc } = D, lay = layoutWanted(), t = (s) => putIn(E, new TextEncoder().encode(s + '\0')); Object.assign(this, { D, E, quality, onProgress, start, dir: BASE + loc.id + '/', files: [], over: false }); this.end = new Promise((yes, no) => { this.yes = yes; this.no = no; });
+    const dir = t(this.dir), photo = t(loc.img?.[quality] || 'hi.jpg'); this.n = E.ldOpen(D.p, dir, photo, TIERS.indexOf(quality), (lay && netBakeWanted() ? 4 : 0) | (lay ? 8 : 0) | (lay && setbacksWanted() ? 16 : 0) | (typeof location === 'undefined' ? 0 : 64) | (start ? 128 | (start.map && typeof createImageBitmap !== 'undefined' && !D.mapBmp ? 256 : 0) | (start.ready?.blocks ? 512 : 0) | (start.kept ? 2048 : 0) : 0) | (held ? 1024 : 0)) >>> 0; E.hfree(dir); E.hfree(photo);
+    loads.set(this.n, this); if (start?.at) E.ldFrom(this.n, ...(start.at === 'road' ? [0, 0, 1] : [...start.at, 0])); E.ldGo(this.n);
   }
   // C++ asks for file k of it. What the page opens itself stays here (files), the rest's bytes go in. (The table of stamps this page has already, as it runs)
   ask(id, k, path) {
-    const p = (this.files[k] = (async () => { if (k === STAMPED) return new TextEncoder().encode(JSON.stringify(STAMPS)).buffer; const r = await fetch(path); if (!r.ok) throw new Error(`${path}: ${r.status}`); return k === PHOTO || k === PHOTO_FAR ? r.blob() : r.arrayBuffer(); })());
+    const p = (async () => { if (k === STAMPED) return new TextEncoder().encode(JSON.stringify(STAMPS)).buffer; if (PACKED.has(k)) return siteBytes(path).catch((e) => { throw new Error(`${path}: ${e?.message || e}`); }); const r = await fetch(path); if (!r.ok) throw new Error(`${path}: ${r.status}`); return k === PHOTO || k === PHOTO_FAR || k === MAP ? r.blob() : r.arrayBuffer(); })(); if (k < NEAR) this.files[k] = p;
     p.then((b) => this.came(id, k, path, b), (e) => { if (WITHOUT[k]) console.warn(WITHOUT[k], e); this.lost(id, e); });
   }
   came(id, k, path, b) {
-    if (this.over) return; const { E } = this; if (OURS.has(k)) { E.ldFile(id, 0, 0, 0); return; } if (!KEEP.has(k)) this.files[k] = null; const u = new Uint8Array(b), p = E.fileRoom(u.length) >>> 0; if (!p) { this.lost(id, new Error(`${path}: no memory left for it`)); return; }
+    if (this.over) return; const { E } = this; if (OURS.has(k)) { E.ldFile(id, 0, 0, 0); return; } if (k < NEAR && !KEEP.has(k)) this.files[k] = null; const u = new Uint8Array(b), p = E.fileRoom(u.length) >>> 0; if (!p) { this.lost(id, new Error(`${path}: no memory left for it`)); return; }
     new Uint8Array(E.memory.buffer, p, u.length).set(u); E.ldFile(id, 0, p, u.length);
   }
   lost(id, e) { if (this.over) return; const u = new TextEncoder().encode(e?.message ?? String(e)), p = putIn(this.E, u); this.E.ldFile(id, 2, p, u.length); }
@@ -102,18 +95,19 @@ class Load {
   does(what, k, x) {
     if (what === SHARE) { this.onProgress?.(x); return; }
     if (what === OPEN) { Promise.resolve().then(() => this.open(k)).then(() => this.opened(k), (e) => this.opened(k, e)); return; }
-    this.over = true; const why = what === DONE ? null : textAt(this.E, this.E.ldWhy(this.n)); Promise.resolve().then(async () => { this.E.ldShut(this.n); loads.delete(this.n); if (why !== null) { this.no(new Error(why)); return; } this.D.stored(this.dir, this.quality, (await this.pre) || new Map()); this.yes(this.D); });
+    this.over = true; const why = what === DONE ? null : textAt(this.E, this.E.ldWhy(this.n)); Promise.resolve().then(() => { const { E, start } = this, at = start && why === null ? E.ldAt(this.n) >>> 0 : 0; if (at) start.where = [...new Float64Array(E.memory.buffer, at, 2)]; E.ldShut(this.n); loads.delete(this.n); if (why !== null) { this.no(new Error(why)); return; } this.D.stored(this.dir, this.quality, !!start); this.yes(this.D); });
   }
   opened(k, e = null) { if (this.over) return; const { E } = this, p = e ? putIn(E, new TextEncoder().encode((e.message ?? String(e)) + '\0')) : 0; E.ldOpened(this.n, k, p); if (p) E.hfree(p); }
   async open(k) {
-    const { D, dir, quality } = this, z = await this.files[k]; if (this.over) return;
+    const { D, dir, quality } = this; if (k >= MODELS && k !== WHOLE) { await this.start.ready?.[PARTS[k - MODELS]]?.(D); return; } const z = await this.files[k]; if (this.over) return;
     switch (k) {
-      // (all of the data is in by now: the JavaScript that reads more of meta.json and osm.json than C++ does has them parsed; the start's chunks of the layout begin to come)
-      case PHOTO: D.meta = json(await this.files[META]); D.osm = json(await this.files[OSM]); this.pre = this.startAt && this.files[LAYOUT]?.then((b) => prefetchLayout(json(b), dir + 'layout/', this.startAt(D.meta, D.osm))).catch(() => null); await decodePhotos(D, z, await this.files[PHOTO_FAR], quality); return;
+      // (all of the data is in by now: the JavaScript that reads more of meta.json and osm.json than C++ does has them parsed)
+      case PHOTO: D.meta = json(await this.files[META]); D.osm = json(await this.files[OSM]); await decodePhotos(D, z, await this.files[PHOTO_FAR], quality); return;
       // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
       // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
       // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
       case WHOLE: D.ready(dir); D.stream.prime(); return;
+      case MAP: try { D.mapBmp = await createImageBitmap(z, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); } catch (e) { console.warn(WITHOUT[MAP], e?.message || e); } return; // (the layout's ground map, painted into the imagery: groundMap.js)
       case STATUE: try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(z, '')).scene; } catch (e) { console.warn(WITHOUT[STATUE], e); } return; // the Statue of Liberty scan (realLandmarks.js; tools/liberty)
     }
   }
@@ -154,10 +148,10 @@ export class RealData {
     this.view(this.hiPx, 'd', U8, 2, sq(this.hiPx) * 4); this.view(this.farPx, 'd', U8, 3, sq(this.farPx) * 4); this.view(this.cover, 'd', U8, 4, sq(this.cover));
     this.rivers = this.riversOut(T); this.F = new Field(this); return this;
   }
-  // the rest of its files, opened by C++ (kern/placeOpen.h), for the JavaScript that reads them (storedK.js): what there is none of stays unset. pre: the start's chunks of the layout
-  stored(dir, quality, pre) {
-    const { E, p } = this, at = (f) => dir + f; this.city = CityFile.of(E, p, at('city.bin.gz')); this.setbacks = SetbacksFile.of(E, p); this.bridges = BridgesFile.of(E, p, quality, at); this.net = Net.of(E, p, at('net.bin.gz'));
-    const t = headOf(E, p, 3); if (t) this.layout = { index: JSON.parse(t), dir: dir + 'layout/', pre };
+  // the rest of its files, opened by C++ (kern/placeOpen.h), for the JavaScript that reads them (storedK.js): what there is none of stays unset. start: with what a start needs besides
+  stored(dir, quality, start) {
+    const { E, p } = this, at = (f) => dir + f; if (start) { this.squares = squaresOf(E, p, dir); this.farCity = FarFile.of(E, p); this.cliffs ||= CliffFile.of(E, p); } if (this.net) return; this.city = CityFile.of(E, p, at('city.bin.gz')); this.setbacks = SetbacksFile.of(E, p); this.bridges = BridgesFile.of(E, p, quality, at); this.net = Net.of(E, p, at('net.bin.gz'));
+    const t = headOf(E, p, 3); if (t) this.layout = { index: JSON.parse(t), dir: dir + 'layout/' };
   }
   get tables() { return new Uint32Array(this.E.memory.buffer, this.E.pdTables(this.p) >>> 0, 16).slice(); } // (a copy: the memory may grow while they are in hand)
   get out() { return new Float64Array(this.E.memory.buffer, this.E.pdOut(this.p) >>> 0, 16); }
@@ -178,6 +172,8 @@ export class RealData {
   waterAt(x, z, m = 0) { if (!this.rivers.length) return null; const h = this.E.pdWater(this.p, x, z, m); return h === h ? h : null; }
   // where a seaplane starts on the river (a long straight reach, from the bake), or null
   waterStart() { if (!this.E.pdStart(this.p)) return null; const o = this.out; return { pos: new THREE.Vector3(o[0], 0, o[1]), heading: o[2] }; }
+  // where a start on the road is, about (the place's roadStart: kern/placeData.h roadHint)
+  roadHint() { this.E.pdHint(this.p); return [this.out[0], this.out[1]]; }
   // distance (m) inside the detailed square (negative outside)
   inHi(x, z) { const G = this.hi; return Math.min(x - G.x0, G.x0 + G.size - x, z - G.z0, G.z0 + G.size - z); }
   // the measured ground's fine residuals (#603; 0 without them, and at the hi grid's points)

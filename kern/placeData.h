@@ -158,6 +158,12 @@ int PlaceData::plazasIn(double half, double wl, const double* cut, int nCut) {
   return n;
 }
 
+// a lat, lon in the game's frame: metres, x, z (as tools/realworld/bake.py to_local has it)
+static void localOf(const PlaceData& P, const double* at, double* o) { constexpr double d = 3.141592653589793 / 180, R = 6371008.8; const double th = P.north * d, E = (at[1] - P.lon0) * d * R * fcos(P.lat0 * d), N = (at[0] - P.lat0) * d * R; o[0] = E * fcos(th) - N * fsin(th); o[1] = -(E * fsin(th) + N * fcos(th)); }
+// where a start on the road is, about: by the place's own word for it (places.h roadStart: a town of the map's, or a lat, lon), else the middle
+static void roadHint(const PlaceData& P, double* o) {
+  const Spot& S = P.spot; o[0] = o[1] = 0; if (S.roadBy[0]) { for (int k = 0; k < P.towns.n; k++) { const Town& t = P.towns.p[k]; int i = 0; while (i < t.len && S.roadBy[i] && (u8)S.roadBy[i] == P.names.p[t.name + i]) i++; if (i == t.len && !S.roadBy[i]) { o[0] = t.x; o[1] = t.z; return; } } } else if (S.roadNear) localOf(P, S.roadAt, o);
+}
 EX(pdOpen) PlaceData* pdOpen(const char* id) { InLand s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); for (int i = 0; id[i] && i < 31; i++) P->id[i] = id[i]; P->more = storedNew(); return P; }
 EX(pdShut) void pdShut(PlaceData* P) { P->free(); hfree(P); }
 EX(pdWhy) const char* pdWhy(const PlaceData* P) { return P->why; }
@@ -206,6 +212,7 @@ EX(pdInfield) void pdInfield(PlaceData* P, double water, double r, double g, dou
 // what the ground is there, as cover.png has it; -1: outside it
 EX(pdCover) int pdCover(const PlaceData* P, double x, double z) { const Sq& G = P->land.hi; const int n = P->nCover; const double i = fl((x - G.x0) / G.size * n), j = fl((z - G.z0) / G.size * n); return i >= 0 && j >= 0 && i < n && j < n ? P->cover[(int)j * n + (int)i] : -1; }
 EX(pdWater) double pdWater(const PlaceData* P, double x, double z, double m) { double h; return P->waterAt(x, z, m, h) ? h : __builtin_nan(""); }
+EX(pdHint) void pdHint(PlaceData* P) { roadHint(*P, P->out); }
 EX(pdStart) int pdStart(PlaceData* P) { return P->start(P->out); }
 EX(pdSun) void pdSun(PlaceData* P) { P->sunAt(P->out); }
 EX(pdTowns) int pdTowns(PlaceData* P, double half) { return P->townsIn(half); }

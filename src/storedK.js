@@ -6,7 +6,7 @@ import { netOf } from './netCols.js';
 import { heldPlace } from './worldK.js';
 import { Bridges, bridgesFile } from './bridges.js';
 
-// a file's header, as text (0 the city's, 1 the setbacks', 2 the bridges', 3 the layout's index); null: the place has none
+// a file's header, as text (0 the city's, 1 the setbacks', 2 the bridges', 3 the layout's index, 4 the squares', 5 the far city's); null: the place has none
 export function headOf(E, p, q) { E.areset(); const n = E.aalloc(8) >>> 0, a = E.poText(p, q, n) >>> 0; return a ? textAt(E, a, new Uint32Array(E.memory.buffer, n, 1)[0]) : null; }
 const spans = (E, p) => new Uint32Array(E.memory.buffer, E.poAt(p) >>> 0, 6);
 
@@ -43,4 +43,16 @@ export class Net {
   take() { const q = this.E.poRoads(this.p) >>> 0; if (!q) throw new Error(`${this.file}: ${textAt(this.E, this.E.poWhy(this.p))}`); return this.taken(q); }
   // those in place q, as objects
   taken(q) { return netOf(NetK.of(heldPlace(q)), this.file); }
+}
+// what a start has besides (kern/placeExtra.h). The new ground's squares: their index, and the folder they are in
+export function squaresOf(E, p, dir) { const t = headOf(E, p, 4); return t ? { index: { p: [], off: [], ...JSON.parse(t) }, dir: dir + textAt(E, E.poDir(p)) } : null; }
+// the far city: its file's header (its words are read where they lie, kern/cityStream.h)
+export class FarFile { static of(E, p) { const t = headOf(E, p, 5); return t ? { hdr: JSON.parse(t) } : null; } }
+// the cliffs' fine heights: their numbers, where their cells and heights lie, and the chunks (size: m a side) they reach into, by the first cell that does
+export class CliffFile {
+  static of(E, p, size = 500) { const at = E.poCliff(p) >>> 0; return at ? new CliffFile(E, new Float64Array(E.memory.buffer, at, 9), size) : null; }
+  constructor(E, [x0, z0, sp, f, q, sub, n, K, D], size) {
+    Object.assign(this, { x0, z0, sp, f, q, sub, n, K, D, size, chunks: new Set() }); const C = new Int32Array(E.memory.buffer, K, n * 2);
+    for (let c = 0; c < n; c++) { const x = x0 + C[c * 2] * sp, z = z0 + C[c * 2 + 1] * sp; for (let ix = Math.floor((x - f) / size); ix <= Math.floor((x + sp + f) / size); ix++) for (let iz = Math.floor((z - f) / size); iz <= Math.floor((z + sp + f) / size); iz++) this.chunks.add(ix + ',' + iz); }
+  }
 }

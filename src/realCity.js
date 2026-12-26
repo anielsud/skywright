@@ -17,6 +17,7 @@ import { toLocal } from './realworld.js';
 import { SolidsK } from './solidsK.js';
 import { indexSegs, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
 import { gunzipped } from './gunzip.js';
+import { textAt } from './placeK.js';
 import { Lasting } from './lastingK.js';
 import { CITIES, WorldK, noWorld } from './worldK.js';
 import { CULL2 } from './gfx/layers/pieces.js';
@@ -70,12 +71,12 @@ export class CityScenery {
     this.grid = new SolidsK({ parts: (e, lz, tile) => lazyBoxes(this, e, ...lz, tile), restore: (e) => W.destruct?.restore(e), damaged: () => W.destruct?.states.values() || [], copies: (e) => [this.copies(+e.dk.slice(1)), 0, 1] });
     this.core = new CityK(tier, H); const E = (this.E = WorldK.of(W).E), I = (A) => { const p = E.halloc(A.byteLength + 8) >>> 0; new Uint8Array(E.memory.buffer, p, A.byteLength).set(new Uint8Array(A.buffer, A.byteOffset, A.byteLength)); return p; };
     this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, D.meta, W.qName, this.grid) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
-    // the buildings on the new squares (cityFits.js): each tile's part goes with its records, and nothing of today's streets is asked for a tile that is all in it
-    const SQ = D.squares; this.fits = null; if (SQ?.index.n.length) { if (!SQ.fits) throw new Error('new squares without their buildings (cityFits.js)'); this.fits = SQ.fits.of(H); }
+    // the buildings on the new squares (kern/placeExtra.h): each tile's part goes with its records, and nothing of today's streets is asked for a tile that is all in it
+    const SQ = D.squares; this.fits = !!SQ?.index.n.length;
     // ---- the page's end: its workers and their answers (pool.js: a client of it), what it is known by
     const pool = (this.pool = streamPool()); this.answers = new Map(); this.runner = null; if (pool?.ws.length) { this.lanes = pool.ws.map((X) => ({ W: X, talk: { in: (o, r) => ({ o, r }) } })); pool.clients.add(this); } CITIES.set((this.id = ++last), this);
-    this.chunks = [...LY.index.values()]; const st = W.startAt, ch = I(Int32Array.from(this.chunks.flatMap((e) => [e.ix, e.iz, e.file ? 1 : 0]))), all = this.fits ? I(Uint8Array.from(H.tiles, (t, i) => this.fits.hdr.tiles[i * 3 + 1] & 3)) : 0;
-    this.S = E.csNew(this.id, tier, (FACADE_CUT.on ? 1 : 0) | (FAR_WALLS.on ? 2 : 0), D.p, all, ch, this.chunks.length, LY.size, this.core.p, this.grid.p, this.signs?.on ? this.signs.p : 0, this.lanes ? pool.q : 0, performance.now()) >>> 0; E.hfree(ch); if (all) E.hfree(all); this.a = E.halloc(72) >>> 0;
+    this.chunks = [...LY.index.values()]; const st = W.startAt, ch = I(Int32Array.from(this.chunks.flatMap((e) => [e.ix, e.iz, e.file ? 1 : 0])));
+    this.S = E.csNew(this.id, tier, (FACADE_CUT.on ? 1 : 0) | (FAR_WALLS.on ? 2 : 0), D.p, this.fits ? 1 : 0, ch, this.chunks.length, LY.size, this.core.p, this.grid.p, this.signs?.on ? this.signs.p : 0, this.lanes ? pool.q : 0, performance.now()) >>> 0; E.hfree(ch); this.a = E.halloc(72) >>> 0;
     // the tall groups near any place a flight may start (the guess at the start; every rooftop helipad and the stunt parks, whose starts are chosen after the World is built and need their
     // buildings) now, the rest once it has started, first of World.later. Without a start (Node), all now
     const sites = st ? [st, ...(W.startHeli ? this.helipads : []).map((h) => [h.x, h.z]), ...(W.stuntPlan?.pads || []).map((P) => [P.x, P.z])] : [], q = I(Float64Array.from(sites.flat())), wait = E.csOpen(this.S, q, sites.length, st ? 1 : 0); E.hfree(q); if (wait < 0) throw new Error(this.torn); this.roofs();
@@ -87,8 +88,7 @@ export class CityScenery {
 
   // ---- what C++ asks (kern/cityStream.h CITY_PAGE; worldK.js hands each on by the city's number). `to`: an address in the module's memory
   mem(T, at, n) { return new T(this.E.memory.buffer, at >>> 0, n); }
-  fit(i, to) { if (!this.fits) return 0; const T = this.city.hdr.tiles; let L = this.fitted; if (L?.i !== i) { const a = T[i][2]; this.ends ||= T.map((t) => t[2]).sort((x, y) => x - y).concat(this.city.n); const b = this.ends[this.ends.findIndex((e) => e > a)]; this.city.need(a, b); L = this.fitted = { i, b: this.fits.tile(i, this.city.u.subarray(a, b)) }; } if (to && L.b) this.mem(Uint8Array, to, L.b.length).set(L.b); return L.b?.length || 0; }
-  get torn() { return `${this.city.file}: damaged`; } // (a piece of it that was opened in flight)
+  get torn() { return `assets/real/${this.w.loc.id}/${textAt(this.E, this.E.poWhy(this.D.p))}`; } // (a piece of it that was opened in flight)
   // a job carried to worker i (-1: done here, now): how it ended
   job(key, i, kind, b, n, x, nx) {
     const X = this.mem(Int32Array, x, nx * 4).slice(), ext = Array.from({ length: nx }, (_, k) => { const [from, buf, at, bytes] = X.subarray(k * 4, k * 4 + 4); if (!from) return this.mem(Uint8Array, at, bytes).slice(); const B = this.answers.get(from)[buf]; return B instanceof ArrayBuffer ? new Uint8Array(B.slice(at, at + bytes)) : new Uint8Array(B, at, bytes); });
@@ -127,7 +127,6 @@ export class CityScenery {
   }
   copies(dk) { const flag = (s, n, v) => !!this.S && !!this.E.csHurt(this.S, dk, v); return { geo: { flag }, dmgW: { push: ([s, n, v]) => flag(s, n, v) } }; }
   unbox(tile) { const t = this.city.hdr.tiles[tile]; this.grid.drop(t[0] + ',' + t[1]); }
-  farWords(spans, n, to) { const L = this.mem(Int32Array, spans, n).slice(); let k = 0; for (let i = 1; i < L.length; i += 2) k += L[i]; this.far.words(L, this.mem(Int16Array, to, k)); }
   idle() { this.runner = null; } // (New York's builder is 128 MB)
 
   // ---- the page's own questions

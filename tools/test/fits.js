@@ -8,7 +8,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { CityFits, LOW, TALL, withFits } from '../../src/cityFits.js';
+import { CityFits, LOW, TALL } from '../../src/cityFits.js';
+import { withFits } from './ref/place/startFiles.js';
 import { inPlace } from '../../src/jobsK.js';
 import { reliefList } from './ref/cityKern.js';
 import './cityTalk.js';

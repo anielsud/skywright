@@ -137,7 +137,7 @@ export class World {
     { const U = this.detailU; U.landTex.value = null; U.landOn.value = U.landDry.value = 0; U.landOrig.value.set(0, 0); U.landSpan.value = 1; } // (no baked rivers or lakes: off, and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
     this.marina = this.waterParks = null; this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0;
     // (what is built, in which order, and what the page's part of it is: kern/place.h TABLE)
@@ -207,7 +207,7 @@ export class World {
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
-  layoutEdge(opts) { this.layout.early(...opts.layoutAt, this.real.layout.pre, true); } // (its edge heights are today's terrain's, built now)
+  layoutEdge(opts) { this.layout.early(...opts.layoutAt, true); } // (its edge heights are today's terrain's, built now)
   buildFlora() { this.flora = new Flora(this); }
   buildWaterways() { Object.assign(this, makeWaterways(this)); } // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
   buildTowns() { this.net.towns = this.real.towns(this); this.towns = new RealScenery(this); } // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)

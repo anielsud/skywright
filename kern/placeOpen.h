@@ -8,8 +8,10 @@
 //   net.bin.gz        (netOpen.h) kept as it came, and opened anew for each World, which changes what it took: the first time as the place loads, so that a wrong one is known then
 //   src/stamps.js     { place: { kind: stamp } } between its marks (tools/bake/stamps.mjs writes it), or that text alone
 #pragma once
+#include "placeExtra.h"
 struct Stored {
-  enum { CITY, SETBACKS, BRIDGES, LAYOUT, NET, STAMPS, KINDS };
+  enum { CITY, SETBACKS, BRIDGES, LAYOUT, NET, STAMPS, SQUARES, FITS, FAR, CLIFF, KINDS };
+  SquaresIndex squares; FitsFile fits; FarFile far; CliffFile cliff; NearChunks near; // (placeExtra.h: what a start asks for besides)
   struct Tile { i32 i, j, off, tall, low; };
   struct City { Packed f; u32 at; i32 words, n, talls, buildings; double tile, x0, z0, q; Tile* t; u32 text, len; bool on; } city; // (at: where its words start; text, len: its header)
   struct Over { u8* b; u32 n, text, len; i32 recs, kept; double S; u32 col[8]; } over; // (col: where each column starts)
@@ -74,25 +76,38 @@ struct Stored {
 };
 // the roads (placeNet.h, past here.h: each World's are in a place of their own)
 static bool roadsOf(Stored& S, const char* place, u8* z, u32 n); static void roadsEnd(void* place);
-void Stored::free() { city.f.free(); hfree(city.t); hfree(over.b); bridges.f.free(); hfree(index.text); hfree(index.chunks.p); if (net.first) roadsEnd(net.first); hfree(net.z); hfree(stamps); }
+void Stored::free() { city.f.free(); hfree(city.t); hfree(over.b); bridges.f.free(); hfree(index.text); hfree(index.chunks.p); if (net.first) roadsEnd(net.first); hfree(net.z); hfree(stamps); squares.free(); fits.free(); far.free(); cliff.free(); near.free(); }
 static Stored* storedNew() { Stored* S = (Stored*)halloc(sizeof(Stored)); memset((void*)S, 0, sizeof *S); return S; }
 static void storedEnd(Stored* S) { if (S) { S->free(); hfree(S); } }
 // file kind k of the place: its n bytes, the place's from now on. false: refused (why, in S)
 static bool openStored(PlaceData* P, int k, u8* z, u32 n) {
-  Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::SETBACKS: return S.overOf(P->id, z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::LAYOUT: return S.indexOf(z, n); case Stored::NET: return roadsOf(S, P->id, z, n); }
+  Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::SETBACKS: return S.overOf(P->id, z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::LAYOUT: return S.indexOf(z, n); case Stored::NET: return roadsOf(S, P->id, z, n);
+    case Stored::SQUARES: return S.squares.open(z, n, {S.why}); case Stored::FITS: return S.fits.open(z, n, S.squares, S.city.n, S.city.buildings, {S.why}); case Stored::CLIFF: return S.cliff.open(z, n, {S.why}); case Stored::FAR: if (!S.far.open(z, n, S.city.buildings, {S.why})) return false; if (S.stamped(P->id, "farcity", S.far.key)) return true; S.far.free(); return false; }
   hfree(S.stamps); S.stamps = z; S.nStamps = n; Json J(z, n); if (J.at() == '{') return true; const char* mark = "/* stamps */"; for (u32 i = 0; i + 12 <= n; i++) { int q = 0; while (q < 12 && z[i + q] == (u8)mark[q]) q++; if (q == 12) return true; } return S.no("no table of stamps");
 }
 
-static const u16* wordsOf(Stored* S, i32 a, i32 b) { return S->cityWords(a, b); }
+static const u16* wordsOf(Stored* S, i32 a, i32 b) { const u16* w = S->cityWords(a, b); if (!w) S->no("city.bin.gz: damaged"); return w; }
 static i32 wordsEnd(const Stored* S, i32 a) { return S->cityEnd(a); }
+// tile i's part of the buildings fitted to the new streets (its records: words a up to b): how long, and where; -1: it is broken, or made for others (why, in S)
+static int fitOf(Stored* S, int i, i32 a, i32 b, const u8*& p) { const u16* w = wordsOf(S, a, b); if (!w) return -1; if (!S->fits.on) return 0; char t[300]; const int n = S->fits.part(i, w, (u32)(b - a) * 2, p, {t}); if (n < 0) S->put(S->put(S->put(0, S->squares.dir), "buildings.gz: "), t); return n; }
+static int fitAll(const Stored* S, int i) { return S->fits.on ? S->fits.t[i].all : 0; }
+// words of the far city, L: spans of them ([first, how many] each, n numbers in all), put one after another; false: broken there
+static bool farWords(Stored* S, const i32* L, int n, u16* to) { FarFile& F = S->far; for (int k = 0; k + 1 < n; k += 2) { const i32 a = L[k], m = L[k + 1]; if (a < 0 || m < 0 || a + m > F.words || !F.f.need(F.base + (u32)a * 2, F.base + (u32)(a + m) * 2)) { S->put(S->put(0, S->squares.on && S->squares.n && S->squares.far[0] ? S->squares.dir : ""), "farcity.bin.gz: damaged"); return false; } memcpy(to, F.f.out + F.base + (u32)a * 2, (u32)m * 2); to += m; } return true; }
 
 // ---- for the page
-// a text of it: 0 the city's header, 1 the setbacks', 2 the bridges', 3 the layout's index. Where (0: none), and how long into o[0]
+// a text of it: 0 the city's header, 1 the setbacks', 2 the bridges', 3 the layout's index, 4 the squares', 5 the far city's header. Where (0: none), and how long into o[0]
 EX(poText) const u8* poText(const PlaceData* P, int q, u32* o) {
-  const Stored& S = *P->more; switch (q) { case 0: *o = S.city.len; return S.city.on ? S.city.f.out + S.city.text : 0; case 1: *o = S.over.len; return S.over.b ? S.over.b + S.over.text : 0; case 2: *o = S.bridges.len; return S.bridges.f.out ? S.bridges.f.out + 8 : 0; default: *o = S.index.len; return S.index.text; }
+  const Stored& S = *P->more; switch (q) { case 0: *o = S.city.len; return S.city.on ? S.city.f.out + S.city.text : 0; case 1: *o = S.over.len; return S.over.b ? S.over.b + S.over.text : 0; case 2: *o = S.bridges.len; return S.bridges.f.out ? S.bridges.f.out + 8 : 0; case 4: *o = S.squares.len; return S.squares.on ? S.squares.text : 0; case 5: *o = S.far.len; return S.far.on ? S.far.f.out + 8 : 0; default: *o = S.index.len; return S.index.text; }
 }
 // where the city's words, the setbacks' bytes and the bridges' arrays lie, and how many (words, bytes, bytes)
 EX(poAt) const uptr* poAt(const PlaceData* P) { static uptr o[6]; const Stored& S = *P->more; const uptr v[6] = {(uptr)(S.city.f.out + S.city.at), (uptr)S.city.words, (uptr)S.over.b, (uptr)S.over.n, (uptr)(S.bridges.f.out + S.bridges.base), (uptr)(S.bridges.f.size - S.bridges.base)}; memcpy(o, v, sizeof o); return o; }
 // words a up to b of the city (bytes, of the bridges' arrays) in from now on; 0: the file is broken there
 EX(poNeed) int poNeed(PlaceData* P, int q, u32 a, u32 b) { InLand s; Stored& S = *P->more; return q ? a <= b && b <= S.bridges.f.size - S.bridges.base && S.bridges.f.need(S.bridges.base + a, S.bridges.base + b) : S.cityWords((i32)a, (i32)b) != 0; }
 EX(poEnd) int poEnd(const PlaceData* P, int a) { return P->more->cityEnd(a); }
+// where its squares' folder and the cliffs' cells and heights lie; and the cliffs' numbers: x0, z0, sp, f, q, sub, how many cells (0: it has none)
+EX(poDir) const char* poDir(const PlaceData* P) { return P->more->squares.dir; }
+EX(poCliff) const double* poCliff(const PlaceData* P) { static double o[9]; const CliffFile& C = P->more->cliff; if (!C.on) return 0; const double v[9] = {C.x0, C.z0, C.sp, C.f, C.q, (double)C.sub, (double)C.n, (double)(uptr)C.K, (double)(uptr)C.D}; memcpy(o, v, sizeof o); return o; }
+// a chunk's file (its baked points) that came with the place, its taker's from now on (where, how long), 0: not in hand; and all of those let go
+EX(poNear) const double* poNear(PlaceData* P, int ix, int iz, int points) { static double o[2]; NearChunks::One* c = P->more->near.find(ix, iz, points); if (!c) return 0; o[0] = (double)(uptr)c->b; o[1] = c->n; c->b = 0; return o; }
+EX(poNearIn) int poNearIn(PlaceData* P, int ix, int iz) { return P->more->near.find(ix, iz, false) != 0; }
+EX(poNearLet) void poNearLet(PlaceData* P) { InLand s; P->more->near.free(); }

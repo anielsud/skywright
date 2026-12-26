@@ -19,7 +19,7 @@
 #include "cityDraw.h"
 #include "signs.h"
 #include "cityTables.h"
-namespace nature { struct Stored; static const u16* wordsOf(Stored*, i32 a, i32 b); static i32 wordsEnd(const Stored*, i32 a); } // (city.bin.gz: placeOpen.h)
+namespace nature { struct Stored; static const u16* wordsOf(Stored*, i32 a, i32 b); static i32 wordsEnd(const Stored*, i32 a); static int fitOf(Stored*, int i, i32 a, i32 b, const u8*& p); static bool farWords(Stored*, const i32* L, int n, u16* to); } // (city.bin.gz: placeOpen.h)
 namespace game { namespace citystream {
 using nyc::Tier; using nyc::CITY_TIER;
 struct Ext { i32 key, buf, at, bytes; }; // (an array sent beside a job's bytes: of an answer the page has, or (key 0) here, at `at`)
@@ -30,7 +30,6 @@ struct Ext { i32 key, buf, at, bytes; }; // (an array sent beside a job's bytes:
 #endif
 // what is asked of the page, each by the city's number there
 CITY_PAGE(int, cityWords, (int id, int a, int b, u16* to)) // (words a up to b of its file into to; b 0: none, only where the piece of the file that a is in ends)
-CITY_PAGE(int, cityFit, (int id, int tile, u8* to)) // (a tile's part of the buildings fitted to the new streets: how many bytes; to: put there)
 CITY_PAGE(int, cityJob, (int id, int key, int worker, int kind, const u8* b, u32 n, const Ext* x, int nx)) // (a job carried to a worker (-1: done now, in place: how it ended). key: the answer's name from now on)
 CITY_PAGE(int, cityBuf, (int id, int key, int k, u32 at, u32 bytes, void* to)) // (bytes of an answer's kth buffer; to 0: how long it is)
 CITY_PAGE(void, cityDrop, (int id, int key)) // (an answer done with)
@@ -42,10 +41,8 @@ CITY_PAGE(void, cityChunk, (int id, int i)) // (the bytes of a chunk of the layo
 CITY_PAGE(double, cityRaw, (int id, double x, double z)) // (the natural ground's height)
 CITY_PAGE(void, citySolids, (int id, int key, int tape, int tile, const i32* n, const i32* masks, const i32* tiles, i32* out)) // (n: the boxes' buffer, where in it, numbers, masks, tiles; out: each box's number)
 CITY_PAGE(void, cityUnbox, (int id, int tile))
-CITY_PAGE(void, cityFar, (int id, const i32* spans, int n, i16* to)) // (words of the far city's file)
 CITY_PAGE(void, cityIdle, (int id)) // (the page's own builder let go of)
 #undef CITY_PAGE
-PAGE_ASK(int, cityFit, (int id, int tile, u8* to), (id, tile, to))
 PAGE_ASK(int, cityJob, (int id, int key, int worker, int kind, const u8* b, u32 n, const Ext* x, int nx), (id, key, worker, kind, b, n, x, nx))
 PAGE_ASK(int, cityBuf, (int id, int key, int k, u32 at, u32 bytes, void* to), (id, key, k, at, bytes, to))
 PAGE_ASK(void, cityDrop, (int id, int key), (id, key))
@@ -57,7 +54,6 @@ PAGE_ASK(void, cityChunk, (int id, int i), (id, i))
 PAGE_ASK(double, cityRaw, (int id, double x, double z), (id, x, z))
 PAGE_ASK(void, citySolids, (int id, int key, int tape, int tile, const i32* n, const i32* masks, const i32* tiles, i32* out), (id, key, tape, tile, n, masks, tiles, out))
 PAGE_ASK(void, cityUnbox, (int id, int tile), (id, tile))
-PAGE_ASK(void, cityFar, (int id, const i32* spans, int n, i16* to), (id, spans, n, to))
 PAGE_ASK(void, cityIdle, (int id), (id))
 
 // ---- an answer: kern/cityOut.h's list, read where it lies; its arrays are the page's till they are asked for
@@ -115,7 +111,7 @@ struct Bytes {
 };
 
 struct Stream {
-  nature::Stored* file; bool broken; // (the place's files; whether a piece of the buildings' was: the page is told, csFrame, csOpen)
+  nature::Stored* file; bool broken, fitted; // (the place's files; whether a piece of the buildings' was: the page is told, csFrame, csOpen)
   int id, tier, nt, nMast, nPad, nGroup, nStrip; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[2], now, end, cam[3], look[2], hereAt, viewAt, stripM, setS; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
   Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; i32* dens; int nDens, nTall, hereKey, tapes, todo; Worker w[HERE + 1];
   Row<Job> jobs; Row<i32> queue, tallQ, tallAll; Row<Item> feedQ; int fed; Row<Tape> tape; Row<More> more; Row<Hurt> hurt; Row<Far*> farQ, farOut, all_; Row<Rel> rel; Row<double> padsOut; int unit[2]; i32 lod[2][4];
@@ -329,6 +325,8 @@ struct Stream {
   // ---- the old streets a building still stands back from: only where a tile's aren't all fitted to the new ones. From the layout's chunks over the tile's box, each piece
   // once, the chunks in their index's order, then those the overlay keeps where there is no chunk (src/layout/setbacks.js chunkLines, linesIndex: the bakes')
   // its words a up to b, where they lie; 0: the file is broken there
+  // a tile's part of the buildings fitted to the new streets, where the World stands on them: how many bytes (to: put there)
+  int fitIn(int k, u8* to) { if (!fitted) return 0; const u8* p = 0; const int n = nature::fitOf(file, k, t[k].off, t[k].end, p); if (n < 0) { broken = true; return 0; } if (to && n) memcpy(to, p, (u32)n); return n; }
   const u16* wordsIn(i32 a, i32 b) { const u16* U = nature::wordsOf(file, a, b); if (!U) broken = true; return U; }
   void boxOf(Tile& t_) {
     if (t_.boxed) return; t_.boxed = 1; const u16* U = wordsIn(t_.off, t_.end); const i16* S = (const i16*)U; double a0 = INF, a1 = -INF, b0 = INF, b1 = -INF; int o = 0;
@@ -389,7 +387,7 @@ struct Stream {
   }
   int programs(int from, Vec<double>& o) { const int n = m_cityFacades(id, 0, 0); if (n > from) m_cityFacades(id, from, o.add((n - from) * 16)); return n; }
   void records(int a0, int a1, int b0, int b1, u8* have, Vec<i32>& R, int& words, int& bytes) { // (those of the tiles in a square that a worker hasn't had, in the square's order)
-    for (int i = a0; i <= a1; i++) for (int j = b0; j <= b1; j++) for (int k = 0; k < nt; k++) if (t[k].i == i && t[k].j == j && !have[k]) { have[k] = 1; const int n = t[k].end - t[k].off, f = m_cityFit(id, k, 0); const i32 e[5] = {k, words, n, bytes, f}; memcpy(R.add(5), e, 20); words += n; bytes += f; }
+    for (int i = a0; i <= a1; i++) for (int j = b0; j <= b1; j++) for (int k = 0; k < nt; k++) if (t[k].i == i && t[k].j == j && !have[k]) { have[k] = 1; const int n = t[k].end - t[k].off, f = fitIn(k, 0); const i32 e[5] = {k, words, n, bytes, f}; memcpy(R.add(5), e, 20); words += n; bytes += f; }
   }
   // a low tile's bytes, or a tall group's
   void bytesOf(int kind, int k, int on, Bytes& b) {
@@ -399,7 +397,7 @@ struct Stream {
       const Group& g = G[k]; bool fitted = true; for (int r = 0; r < g.n; r++) fitted = fitted && (t[recs.p[g.r0 + r].tile].all & 2); const int by = fitted ? 0 : 1; records(g.gi * 2 - by, g.gi * 2 + 1 + by, g.gj * 2 - by, g.gj * 2 + 1 + by, W.have, R, words, bytes); D[1] = x0 + (g.gi + 0.5) * 2 * tile; D[2] = z0 + (g.gj + 0.5) * 2 * tile;
       for (int r = 0; r < g.n; r++) { const Rec& e = recs.p[g.r0 + r]; const double v[5] = {(double)e.o, (double)e.tile, (double)e.ord, t[e.tile].all & 2 ? -1.0 : (double)tapeIn(e.ord, tapes_), e.top}; memcpy(recs_.add(5), v, 40); }
     } else if (I[4]) { Tile& t_ = t[k]; boxOf(t_); records((int)fl((t_.box[0] - x0) / tile), (int)fl((t_.box[2] - x0) / tile), (int)fl((t_.box[1] - z0) / tile), (int)fl((t_.box[3] - z0) / tile), W.have, R, words, bytes); } else records(t[k].i, t[k].i, t[k].j, t[k].j, W.have, R, words, bytes);
-    b.add(I, 5); b.add(D, 11); b.add(R.p, R.n); b.add((const u16*)0, words); b.add((const u8*)0, bytes); b.add(F.p, F.n); b.add(seg, segs * 10); b.add(recs_.p, recs_.n); b.add(tapes_.p, tapes_.n); b.make(); for (int e = 0; e < R.n; e += 5) { const Tile& u = t[R[e]]; if (const u16* U = wordsIn(u.off, u.end)) memcpy((u16*)(b.at + b.o[3]) + R[e + 1], U, (u32)(u.end - u.off) * 2); else memset((u16*)(b.at + b.o[3]) + R[e + 1], 0, (u32)(u.end - u.off) * 2); if (R[e + 4]) m_cityFit(id, R[e], b.at + b.o[4] + R[e + 3]); }
+    b.add(I, 5); b.add(D, 11); b.add(R.p, R.n); b.add((const u16*)0, words); b.add((const u8*)0, bytes); b.add(F.p, F.n); b.add(seg, segs * 10); b.add(recs_.p, recs_.n); b.add(tapes_.p, tapes_.n); b.make(); for (int e = 0; e < R.n; e += 5) { const Tile& u = t[R[e]]; if (const u16* U = wordsIn(u.off, u.end)) memcpy((u16*)(b.at + b.o[3]) + R[e + 1], U, (u32)(u.end - u.off) * 2); else memset((u16*)(b.at + b.o[3]) + R[e + 1], 0, (u32)(u.end - u.off) * 2); if (R[e + 4]) fitIn(R[e], b.at + b.o[4] + R[e + 3]); }
   }
   void sent(int kind, int k, int on, int n, Bytes& b, const Ext* x, int nx) { Job j = {n, kind, k, on, on == HERE ? --hereKey : n, 0, SENT, false, 0}; jobs.push(j); if (on == HERE) hereAt = now; const int end_ = m_cityJob(id, j.key, on == HERE ? -1 : on, kind, b.at, b.len, x, nx); b.free(); if (on == HERE) { Job& e = jobs.p[jobs.n - 1]; e.end = end_; e.state = SEEN_NEXT; } }
   bool build(int kind, int k, int most) { int on; const int n = claim(kind, most, on); if (!n) return false; areset(); city(on); Bytes b; bytesOf(kind, k, on, b); if (kind == ::JOB_LOW) t[k].queued = 1; sent(kind, k, on, n, b, 0, 0); return true; }
@@ -459,7 +457,7 @@ struct Stream {
     for (int k = 0; k < m; k++) { const i32* e = W.job.p + k * 5; const i32 v[7] = {d, e[3], l, e[2], e[4], sg ? 1 : 0, T->nRel}; memcpy(J.add(7), v, 28); d += e[3]; l += e[2]; C.push(W.L.p[e[0]].x); C.push(W.L.p[e[0]].z); rj.j.push(e[0]); rj.j.push(e[1]); }
     Bytes b; b.add(J.p, J.n); b.add(C.p, C.n); b.add((const double*)W.W, d); b.add((const u8*)W.lvs, l); b.make(); rj.b = (u8*)halloc(b.len); memcpy(rj.b, b.at, b.len); sent(::JOB_RELIEF, 0, on, n, b, 0, 0);
   }
-  void horizon(double till) { const double t0 = p_clock(); for (;;) { const int n = DRAW(farStep(cam[0], cam[2])); if (n) { m_cityFar(id, c->far->span.p, c->far->span.n, c->far->W); DRAW(farMake()); count[N_FAR_MADE]++; } if (!n || p_clock() - t0 > (till - t0) * 0.5) return; } }
+  void horizon(double till) { const double t0 = p_clock(); for (;;) { const int n = DRAW(farStep(cam[0], cam[2])); if (n) { if (!nature::farWords(file, c->far->span.p, c->far->span.n, (u16*)c->far->W)) broken = true; DRAW(farMake()); count[N_FAR_MADE]++; } if (!n || p_clock() - t0 > (till - t0) * 0.5) return; } }
 
   // ---- a frame. a: the camera, where it looks on the ground (0, 0: nobody knows), the time, how long this may take (ms), under the test stepper, the far city shown
   int frame(const double* a) {

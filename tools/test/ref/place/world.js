@@ -200,12 +200,12 @@ export class World {
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
     this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
     this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0;
     this.openWeather();
     this.buildTerrain();
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
     this.buildWater();
     this.buildRunway();
     this.buildAirport();

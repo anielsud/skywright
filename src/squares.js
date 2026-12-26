@@ -20,33 +20,15 @@ import { streamPool } from './pool.js';
 import { opened, closed } from './doors.js';
 import { Postbox, landed, errand, run } from './groundDoor.js';
 import { STEP } from './stepClock.js';
-import { layoutWanted } from './layout/format.js';
 import { siteBytes, nearFirst } from './packs.js';
 
-export const SIDE = 400, FORMAT = 2;
+export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
 export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES = 300;
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; kern/squareStream.h Reach), by tier
 const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] }; for (const k in REACH) REACH[k].push(DRIVEN[k] + LANES);
 const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living street', 'service', 'motorway ramp', 'trunk ramp', 'primary ramp', 'secondary ramp', 'tertiary ramp', 'busway']; // (a lane's l_class)
 const [NEAR, LIBRARY, FETCH, POST, PUT, OUT, LEAVE, LOST] = [0, 1, 2, 3, 4, 5, 6, 7]; // (kern/squareRun.h DS_*)
-
-
-// the index checked: what is wrong with it is an error of the place's loading
-export function checkIndex(ix, at = 'squares.json') { /* (p: none where a bake has no parts) */
-  const bad = (why) => { throw new Error(`${at}: ${why}`); }; if (!ix || typeof ix !== 'object') bad('not an index'); if (ix.v !== FORMAT) bad(`format ${ix.v}, this game reads ${FORMAT}`); ix.p ??= []; ix.off ??= [];
-  for (const k of ['n', 'f', 't', 'p']) if (!Array.isArray(ix[k]) || ix[k].length % 2 || !ix[k].every(Number.isInteger)) bad(`${k} is not a list of squares`);
-  const S = (L) => { const s = new Set(); for (let i = 0; i < L.length; i += 2) s.add(L[i] + ',' + L[i + 1]); return s; }, n = S(ix.n), f = S(ix.f); if (n.size !== f.size || [...n].some((k) => !f.has(k))) bad('near and far squares are not the same ones'); for (const k of S(ix.t)) if (!n.has(k)) bad(`ways where there is no ground (${k})`); for (const k of S(ix.p)) if (!n.has(k)) bad(`parts where there is no ground (${k})`);
-  if (ix.p.length && !ix.lib) bad('parts without a library'); for (const k of ['names', 'off']) if ((ix.p.length || ix[k]) && !(Array.isArray(ix[k]) && ix[k].every((s) => typeof s === 'string' && /^[\w.~*]+$/.test(s)))) bad(`${k} is not a list of parts`); if (ix.p.length && !ix.names.length) bad('parts without names'); return ix;
-}
-
-// a place's index, fetched with it (main.js, before the World is built): { index, dir }; null: a place with none. One that should be there and
-// isn't fails the place's loading. (Not in realworld.js: that file is in the network bake's key, netBake.js NET_CODE)
-export const PLACES = new Set(['nyc']);
-export async function loadSquares(loc) {
-  if (!loc?.real || !PLACES.has(loc.id) || !layoutWanted()) return null; const dir = `assets/real/${loc.id}/`, at = dir + 'squares.json', r = await fetch(at); if (!r.ok) throw new Error(`${at}: ${r.status}`);
-  let ix; try { ix = await r.json(); } catch (e) { throw new Error(`${at}: ${e.message}`); } checkIndex(ix, at); return { index: ix, dir: dir + (ix.dir || 'squares/') };
-}
 
 const text = (E, L) => landed(E, new TextEncoder().encode(L.map((k) => k + '\n').join('') + '\0'));
 

@@ -71,7 +71,7 @@ export async function runCase(c) {
     return out;
   }
   if (c.id === 'index') {
-    const { checkIndex, loadSquares } = await import('../../src/squares.js'), good = { v: 2, id: 'x', water: false, dir: 'squares/', n: [0, 0, 1, 0], f: [1, 0, 0, 0], t: [1, 0] }, no = (name, ix) => { let e = null; try { checkIndex(ix); } catch (x) { e = x; } ok(name + ' is refused', e, 'let through'); };
+    const { checkIndex, loadSquares } = await import('./ref/place/startFiles.js'), good = { v: 2, id: 'x', water: false, dir: 'squares/', n: [0, 0, 1, 0], f: [1, 0, 0, 0], t: [1, 0] }, no = (name, ix) => { let e = null; try { checkIndex(ix); } catch (x) { e = x; } ok(name + ' is refused', e, 'let through'); };
     ok('a good one passes', checkIndex(good) === good); no('another format', { ...good, v: 1 }); no('half a square', { ...good, n: [0, 0, 1] }); no('a word for a number', { ...good, n: [0, 0, 1, 'a'] }); no('a near square with no far one', { ...good, f: [0, 0] }); no('no list', { ...good, f: null }); no('ways where there is no ground', { ...good, t: [2, 0] }); no('no word of ways', { ...good, t: undefined }); no('nothing', null);
     const was = globalThis.fetch, loc = { real: true, id: 'nyc' }, tried = async (f) => { globalThis.fetch = f; try { return await loadSquares(loc); } catch (e) { return e; } finally { globalThis.fetch = was; } }; const G = globalThis.SKY_LAYOUT; globalThis.SKY_LAYOUT = true;
     try {

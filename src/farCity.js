@@ -13,10 +13,7 @@
 //    layer's triangles).
 // What draws what, which mesh is made next and the meshes themselves: kern/horizon.h, in the render core's own layout, one or a few a
 // frame, nearest first; freed again far away; drawn with the rest of the city (kern/cityDraw.h) as the layer 'farCity' with one
-// flat-shaded program (far_city_low), no shadows. Here: the file, and the words of it the next mesh is made of.
-import { openWords } from './gunzip.js';
-import { siteBytes } from './packs.js';
-import { stamped } from './stamps.js';
+// flat-shaded program (far_city_low), no shadows. Here: the file's header handed on (the file: kern/placeExtra.h FarFile).
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area. (kern/horizon.h has RES and C too)
@@ -27,23 +24,11 @@ const SB = 4; // (relief groups a block a side)
 // Settings > Whole city to the horizon (main.js): off, none of it drawn or made
 export const FAR_ON = { on: true };
 
-// farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
-export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
-// a city's far city with the place's data (D.farCity), as its buildings are: those on the new streets, where there are any (cityFits.js). A file that isn't there, or isn't of this city: an error that names it
-const fileOf = (loc, squares) => squares?.fits?.far || `assets/real/${loc.id}/farcity.bin.gz`;
-// its bytes asked for as soon as the squares' index says which file it is (squares: a promise), beside all else a place needs; whatever goes wrong is told by withFar
-export function farBytes(loc, squares) { if (!loc?.real || !loc.city) return null; const z = squares.then((s) => siteBytes(fileOf(loc, s))); z.catch(() => {}); return z; }
-export async function withFar(D, loc, bytes = null) {
-  if (!D?.city || D.farCity) return D; const at = fileOf(loc, D.squares);
-  try { const F = await decodeFarCity(await (bytes || siteBytes(at))), n = D.city.hdr.tiles.reduce((s, t) => s + t[3] + t[4], 0); if (F.hdr.city !== n) throw new Error(`of ${F.hdr.city} buildings, this city has ${n}`); stamped(at, loc.id, 'farcity', F.hdr.key); D.farCity = F; } catch (e) { throw new Error(`${at} is missing or was not made for this game: ${e?.message || e}`); }
-  return D;
-}
-
-// The page's part: the file's header put in, and the words the next mesh is made of (which, and when: kern/cityStream.h horizon)
+// The page's part: the file's header put in (its words, and which mesh is next: kern/cityStream.h horizon)
 export class FarCity {
-  // C: { core (the city's drawing), E, S (the city's stream) }, data: decodeFarCity's, q: the tier's name
+  // C: { core (the city's drawing), E, S (the city's stream) }, data: its file's header (storedK.js FarFile), q: the tier's name
   constructor(C, data, q, tiles) {
-    const H = data.hdr, gs = FAR_CITY.G * H.tile, E = C.core.E; this.data = data; this.core = C.core;
+    const H = data.hdr, gs = FAR_CITY.G * H.tile, E = C.core.E; this.core = C.core;
     this.group = { visible: true, sink: 0 }; /* (sink: metres down, from high up: World.highHide) */
     const num = (M, k) => { let i = M.get(k); if (i === undefined) M.set(k, (i = M.size)); return i; }, R = new Map(), G = new Map(), B = new Map(), of = (n) => (t) => Math.floor(t[0] / n) + ',' + Math.floor(t[1] / n), rk = of(FAR_CITY.G), gk = of(2);
     for (const r of H.relief) { num(R, r[1] + ',' + r[2]); num(B, Math.floor(r[1] / SB) + ',' + Math.floor(r[2] / SB)); } const nb = B.size; for (const t of H.tiles) { num(R, rk(t)); num(G, gk(t)); }
@@ -55,7 +40,5 @@ export class FarCity {
     // (which of its tiles and groups are the city's: what they draw is left out here, kern/cityDraw.h tellFar)
     const N = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])), I = (A) => { const p = C.E.halloc(A.length * 4 + 8) >>> 0; new Int32Array(C.E.memory.buffer, p, A.length).set(A); return p; }, a = I(tiles.map((t) => N.get(t[0] + ',' + t[1]) ?? -1)), g = I([...G].flatMap(([k, i]) => [...at(k), i])); C.E.csHorizon(C.S, a, g, G.size); C.E.hfree(a); C.E.hfree(g);
   }
-  // L: spans of its words, [first, how many] after each other; put in to, one after another
-  words(L, to) { const S = this.data; let o = 0; for (let i = 0; i < L.length; i += 2) { S.need(L[i], L[i] + L[i + 1]); to.set(S.w.subarray(L[i], L[i] + L[i + 1]), o); o += L[i + 1]; } }
   info() { const S = this.core.stats; return { shown: S?.pre.farcity ?? 0, tris: Math.round(S?.preTris.farcity ?? 0) }; }
 }

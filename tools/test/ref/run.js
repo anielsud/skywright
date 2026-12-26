@@ -10,7 +10,6 @@ import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from '../../../src/world.js'
 import { placesReady } from '../../../src/placeModels.js';
 import { picturesReady } from '../../../src/pictures.js';
 import { STOCK_FIT } from '../../../src/launchpad.js';
-import { prefetchMeshes } from '../../../src/layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from '../../../src/traffic.js';
 import { streamPool, POOL } from '../../../src/pool.js';
 import { FRAME_MAX } from '../../../src/pacer.js';
@@ -32,10 +31,9 @@ import { clamp } from '../../../src/noise.js';
 import { CLIFF, loadCliff } from '../../../src/layout/cliff.js';
 import { designSummary } from '../../../src/buildStats.js';
 import { loadReal } from '../../../src/realworld.js';
-import { groundMapLoc, loadGroundMap } from '../../../src/groundMap.js';
-import { loadSquares } from '../../../src/squares.js';
-import { withFits } from '../../../src/cityFits.js';
-import { roadHint } from '../../../src/landStart.js';
+import { groundMapLoc } from '../../../src/groundMap.js';
+import { loadGroundMap, loadSquares, roadHint, withFits } from './place/startFiles.js';
+import { prefetchMeshes } from './ground/runtime.js';
 import { trafficModels } from '../../../src/trafficModels.js';
 import { newStart, mark, phases, gpuFamily } from '../../../src/startStats.js';
 import { aircraftLights } from '../../../src/navLights.js';
@@ -77,7 +75,7 @@ export function oldRun(D) {
     if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
     diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
     groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
+    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
     place.then(() => { rec.ld.place = performance.now(); }, () => {});
     // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
     const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
