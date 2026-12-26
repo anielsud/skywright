@@ -1,9 +1,10 @@
 // Node suite: people in C++ (kern/people.h, src/peopleK.js) against the JavaScript they were ported from (tools/test/ref/crowd.js,
 // walker.js, ragdoll.js):
-//   crowd     New York's people and street furniture worked out round Times Square at Low and at Ultra: the same people, each in
+//   crowd     New York's people and street furniture worked out round a busy corner at Low and at Ultra: the same people, each in
 //             the same place, clothes and all, and the same near and far figures drawn
 //   on foot   the same walks at the same buildings, trees, kerbs, water and a parked buggy: in the same place every step
 //   knocked   a body knocked over on flat ground, by a wall and on a buggy: its joints a quarter of a second in and where it stands up
+import { OLD_STREETS } from './crowd.js';
 import * as THREE from 'three';
 import { Pen } from '../../src/gfx/pen.js';
 import { ThrongK } from '../../src/peopleK.js';
@@ -30,14 +31,14 @@ export async function runCase(c, { presets }) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   if (c.kind === 'crowd') {
     const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'), { Crowd: Ref } = await import('./ref/crowd.js'); W.reset();
-    const was = W.qName, held = [...W.group.children]; W.qName = c.tier; const a = new Ref(W), b = new Crowd(W); W.qName = was; const [x, z] = b.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, W.layout.heightAt(x, z) + 2, z + 10);
-    const some = [...new Set([[0, 0], [-120, 0], [120, 0], [0, 400], [0, -400]].map(([i, k]) => { W.layout.heightAt(x + i, z + k); return W.layout.at(x + i, z + k); }))]; // (the chunks round Times Square, by name: the World is shared, and another suite may have loaded others first)
+    const was = W.qName, held = [...W.group.children]; W.qName = c.tier; const a = new Ref(W, OLD_STREETS), b = new Crowd(W, OLD_STREETS); W.qName = was; const [x, z] = b.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, W.layout.heightAt(x, z) + 2, z + 10);
+    const some = [...new Set([[0, 0], [-120, 0], [120, 0], [0, 400], [0, -400]].map(([i, k]) => { W.layout.heightAt(x + i, z + k); return W.layout.at(x + i, z + k); }))]; // (the chunks round there, by name: the World is shared, and another suite may have loaded others first)
     for (const L of some) { b.come(L); a.chunks.set(L.k, { c: L, cells: null }); } for (let k = 0; k < 600; k++) b.K().add({ x0: 1e6 + k, z0: 1e6, size: 500 }); /* (more chunks than any flight holds: its tables grow) */ const seed = (L) => (L.ix * 73856093) ^ (L.iz * 19349663) ^ 0x5eed, made = (C, L) => { C.K().feed(b.slots.get(L.k).n, L.L, seed(L)); while (!C.k.work()); };
     let tJ = 0, tC = 0, d = 0, n = 0; for (const L of some) { for (const _ of a.chunkGen({ c: L })); } a.stats.people = a.stats.furn = 0; for (const L of some) { made(b, L); b.go(L.k); b.come(L); const e = a.chunks.get(L.k), t0 = performance.now(); for (const _ of a.chunkGen(e)); const t1 = performance.now(); made(b, L); tJ += t1 - t0; tC += performance.now() - t1; }
     for (const k of [...a.chunks.keys()]) if (!some.some((L) => L.k === k)) a.chunks.delete(k); const only = new Set(some.map((L) => L.k)); for (const k of [...b.slots.keys()]) if (!only.has(k)) b.go(k);
     a.gather(cam.position); b.gather(cam.position); const R = b.k.runs, near = [[], []], old = [rowsOf(a.near.userData.ib.array.subarray(0, a.near.geometry.instanceCount * 16)), rowsOf(a.far.userData.ib.array.subarray(0, a.far.geometry.instanceCount * 16))];
     for (let k = 0; k < R.length / 9; k++) if (R[k * 9 + 1]) near[k & 1].push(...rowsOf(b.k.rows(R[k * 9], R[k * 9 + 1])));
-    add('as many people and pieces of furniture', b.stats.people === a.stats.people && b.stats.furn === a.stats.furn && a.stats.people > 200, `${a.stats.people} people, ${a.stats.furn} pieces, now ${b.stats.people} and ${b.stats.furn}; ${tJ.toFixed(1)} ms, now ${tC.toFixed(1)}`);
+    add('as many people and pieces of furniture', b.stats.people === a.stats.people && b.stats.furn === a.stats.furn && a.stats.people > 80, `${a.stats.people} people, ${a.stats.furn} pieces, now ${b.stats.people} and ${b.stats.furn}; ${tJ.toFixed(1)} ms, now ${tC.toFixed(1)}`);
     for (const [k, w] of [[0, 'near'], [1, 'far']]) { n = old[k].length; d = apart(old[k], near[k]); add(`the same ${w} figures drawn`, n > 5 && d < 2e-3, `${n}, now ${near[k].length}; most apart ${d.toExponential(1)}`); }
     drawn(b, near, add);
     if (c.tier === 'ultra') { const F = b.k.furniture; [0, 1, 2].forEach((k) => { const m = a.furnKinds[k], A = Array.from({ length: m.count }, (_, i) => { const e = m.instanceMatrix.array.subarray(i * 16, i * 16 + 16); return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; }), B = rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1])).map((r) => r.slice(0, 12)), e = apart(A, B); add(`the same ${['benches', 'hydrants', 'bins'][k]}`, A.length > 0 && e < 2e-3, `${A.length}, now ${B.length}; most apart ${e.toExponential(1)}`); }); }

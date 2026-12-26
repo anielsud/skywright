@@ -22,6 +22,7 @@ import { MapTiles } from './maptiles.js';
 import { terrainDetailUniforms } from './terrainTex.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
+import { Squares } from './squares.js';
 import { tileK, shoreK, paintDone } from './paintK.js';
 import { windIn } from './flightK.js';
 import { WeatherK, BOLT, RELIT } from './weatherK.js';
@@ -177,15 +178,16 @@ export class World {
     this.real = this.loc.real ? realData(this.loc) : null;
     if (this.loc.real && !this.real) throw new Error('location data not loaded');
     this.startAt = opts.layoutAt || null; this.startHeli = !!opts.heli; // (where the flight starts, about: what's built at load first, the rest after (realCity.js buildTall))
+    this.squares = Squares.of(this, this.real?.squares); // (the new ground's squares, squares.js: where there is one, none of the old layout, ground or roads)
     this.layout = this.real?.layout?.index?.chunks?.length ? new Layout(this, this.real.layout.index, this.real.layout.dir) : null; // the baked road layout (#294): its chunks stream in about the camera
     if (this.loc.city) this.infieldTint = new THREE.Color().setRGB(0.36, 0.43, 0.24, THREE.LinearSRGBColorSpace); /* (sRGB numbers kept as they are, as infieldTint's: mown grass. airportGround.js infieldTint averages the ground round the field, which in a city is roofs and streets) */
-    if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
+    if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp, this.squares, this.real.hi); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
     this.landUniforms(); // no bake on real places: rivers/lakes off (and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
     this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
     this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0;
     this.openWeather();
@@ -236,7 +238,7 @@ export class World {
   // New York's low tiles, the detail patch) stays: it is a cache and follows the next flight's camera.
   reset() {
     this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
-    this.kern?.hits.reset(); // (the trees standing, the buildings as high as they were: kern/hits.h)
+    this.kern?.hits.reset(); // (the trees and lamps standing, the buildings as high as they were: kern/hits.h)
     this.t = 0; this.wx.reset(); // (the first update re-lights it, as in a fresh World)
     this.stunts?.K.reset(); this.waterParks?.K.reset();
     if (this.helipads) this.helipads.sway = 0;
@@ -357,6 +359,7 @@ export class World {
   }
   layGrid() {
     let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; const ks = [...this.layout.index.keys()].map((k) => k.split(',').map(Number));
+    const Q = this.squares, L = this.layout.size, W = 400; if (Q) for (let j = Math.ceil(Q.c0 * W / L); (j + 1) * L <= (Q.c0 + Q.nc) * W; j++) for (let i = Math.ceil(Q.a0 * W / L); (i + 1) * L <= (Q.a0 + Q.na) * W; i++) if (Q.covers(i * L, j * L, (i + 1) * L, (j + 1) * L)) ks.push([i, j]); /* (all new ground: nothing of today's roads there either) */
     for (const [i, j] of ks) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
     const G = (this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }); for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1;
     return G;
@@ -494,6 +497,7 @@ export class World {
   // Roads: inside a road's footprint the ground is the road's own profile (the grid is too coarse to hold an 8 m
   // road exactly), and just beside it the embankment/cutting down to the grid (roads.js draws both the same way).
   sampleGrid(x, z) {
+    if (this.squares?.here(x, z)) { const y = this.squares.height(x, z); if (y === y) return y; }
     if (this.layout?.on) { const y = this.layout.heightAt(x, z); if (y === y) return y; } // (a baked layout chunk: its surface)
     return this.sampleToday(x, z);
   }
@@ -795,6 +799,7 @@ export class World {
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
     this.marina?.update(cp);
     // the tunnels' tubes near the camera, for the ground to leave out (TUBES, shaders.js): re-picked every 25 m
+    if (this.squares && this.tubeSegs && !this.tubeCut) { this.tubeCut = true; this.tubeSegs = this.tubeSegs.filter((t) => !this.squares.here((t[0] + t[3]) / 2, (t[2] + t[5]) / 2)); }
     if (this.tubeSegs && (!this.tubeAt || Math.hypot(cp.x - this.tubeAt.x, cp.z - this.tubeAt.z) > 25)) {
       this.tubeAt = { x: cp.x, z: cp.z };
       const near = this.tubeSegs.map((t) => [Math.hypot((t[0] + t[3]) / 2 - cp.x, (t[2] + t[5]) / 2 - cp.z), t]).filter((e) => e[0] < 250).sort((p, q) => p[0] - q[0]).slice(0, 24);
@@ -842,7 +847,7 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.waterU?.fineTex.value.dispose(); 

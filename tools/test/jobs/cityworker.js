@@ -15,6 +15,8 @@ import { unpack } from '../../../src/numPack.js';
 import { reliefFlat } from '../../../src/cityKern.js';
 import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
+import { TALL } from '../../../src/cityFits.js';
+import { groundMessage } from '../../../src/pool.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // streaming's own jobs in the workers (if any) done first, as the city's update would
@@ -117,18 +119,18 @@ export async function farCheck(T, n = 8) {
 }
 
 // A tall group left till after the start (realCity.js tallLater) held back for tallCheck: the first one queued on the baked
-// layout, near enough the start for its chunks to be loaded. Install
+// layout or on the new roads' squares, near enough the start for its ground to be loaded. Install
 // before the city is built.
 let held = null;
 export function tallKeep() {
   const later = CityScenery.prototype.tallLater;
-  CityScenery.prototype.tallLater = function (j) { // (the first whose middle is on the baked layout: its ground the layout's, not city.bin's)
+  CityScenery.prototype.tallLater = function (j) { // (the first whose middle is on the baked layout or a square: its ground theirs, not city.bin's)
     const LY = this.w.layout, H = this.city.hdr, [gi, gj] = j[0].split(',').map(Number), x = H.x0 + (gi + 0.5) * 2 * H.tile, z = H.z0 + (gj + 0.5) * 2 * H.tile;
-    const st = this.w.startAt, near = !st || Math.hypot(x - st[0], z - st[1]) < 3500; // (within the layout's reach of the start, 4 km: its chunks loaded, LOAD_D)
-    if (!held && near && (!LY || LY.index.has(Math.floor(x / LY.size) + ',' + Math.floor(z / LY.size)))) { held = { city: this, j }; return; }
+    const st = this.w.startAt, Q = this.w.squares, on = !!Q?.here(x, z), near = !st || Math.hypot(x - st[0], z - st[1]) < (on ? Q.reach[3] : 3500); // (within the layout's reach of the start, 4 km: its chunks loaded, LOAD_D; or the squares')
+    if (!held && near && (on || !LY || LY.index.has(Math.floor(x / LY.size) + ',' + Math.floor(z / LY.size)))) { held = { city: this, j }; return; }
     later.call(this, j); };
 }
-// The held group built in a city worker of the check's own (realCity.js tallMsg, as tallSend sends it; the ground it
+// The held group built in a stream worker of the check's own (realCity.js tallMsg, as tallSend sends it; the ground it
 // asks for answered here) and then here, for real (tallGroup), compared: its meshes as worked out (tallAssemble.js), the roof furniture, the occluders, the far pack, the collision boxes (their numbers, flags and parts; lazy
 // ones' parts by what they're worked out from). Its ground (the layout's chunks under the group) in first.
 export async function tallCheck(T) {
@@ -137,12 +139,11 @@ export async function tallCheck(T) {
   const x0 = H.x0 + gi * S, z0 = H.z0 + gj * S;
   if (LY) await T.until(() => LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40), { what: `tall group ${k}'s layout ground in`, timeout: 120 });
   city.cw(); // (its density map: the worker's init)
-  const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' }), send = (m, tr) => new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage(m, tr); });
+  const w = new Worker(new URL('../../../src/streamWorker.js', import.meta.url), { type: 'module' }), post = (m, tr) => w.postMessage({ ...m, k: 'city', g: 0 }, tr), send = (m, tr) => new Promise((res) => { w.onmessage = (e) => res(e.data); post(m, tr); });
   let r, rounds = 0, nLy = 0, nWp = 0, onLy = 0;
   try {
-    w.postMessage(city.cwInit());
-    const shared = !!crossOriginIsolated, G = T.F.world.ground; // (#404: the ground as the game's lanes are sent it, realCity.js cwPrep; then it asks for none)
-    if (shared) w.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
+    post(city.cwInit());
+    if (crossOriginIsolated) w.postMessage(groundMessage(T.F.world)); // (#404: the ground as the game's lanes are sent it, the squares too, pool.js groundTo; then it asks for none)
     const [msg, tr] = city.tallMsg(j, new Set(), []);
     r = await send(msg, tr);
     while (r.ask && rounds++ < 4) { const [m, tr2] = city.heights(r); nLy += m.hy.length; nWp += m.hw.length; for (const y of m.hy) if (y === y) onLy++; r = await send(m, tr2); }
@@ -174,7 +175,7 @@ export async function tallCheck(T) {
   const d = page.findIndex((s, i) => s !== wk[i]);
   T.check(`tall group ${k} (${recs.length} records, ${rounds} round(s)): the worker's == the page's`, d < 0, d >= 0 ? `page ${page[d].slice(0, 300)} / worker ${wk[d].slice(0, 300)}` : '');
   if (crossOriginIsolated) T.check(`tall group ${k}: the worker read its ground itself (no heights asked)`, rounds === 0, rounds ? `${rounds} round(s) of asking` : '');
-  return `${k}: ${recs.length} records, ${P.n} vertices, ${fresh.length} boxes, ${rounds} round(s) of ground (${nLy} layout points, ${onLy} on it; ${nWp} under passages; layout ${city.layoutOn() ? 'on' : 'off'})`;
+  return `${k}: ${recs.length} records${city.fits ? ` (${recs.filter((rc) => city.fits.all(rc.t.ix, TALL)).length} fitted to the new streets)` : ''}, ${P.n} vertices, ${fresh.length} boxes, ${rounds} round(s) of ground (${nLy} layout points, ${onLy} on it; ${nWp} under passages; layout ${city.layoutOn() ? 'on' : 'off'})`;
 }
 
 // The tall groups' build order and the lane's hand-over (realCity.js tallNext / tallRank / tallMine), counts and order, no timing:

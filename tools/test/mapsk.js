@@ -49,11 +49,11 @@ function mapCase(W, ok) {
   const listN = () => { const [, , p, n] = table(), I = new Int32Array(E.memory.buffer, p, n * 6); return Array.from({ length: n }, (_, k) => [I[k * 6], I[k * 6 + 1], I[k * 6 + 3]]); };
   // a frame of each, `quota` tiles finished in it (the first, or after a jump, all in view as well)
   const slices = (quota) => { let n = 0, fin = 0; while (fin < quota) { if (!E.mmSlice(N.p)) break; n++; const [on, i, j, res] = job(); if (!on) { doneN.push(`${i},${j} at ${res}`); fin++; } } return n; };
-  let frames = 0, bad = '', pic = '', cv = '', most = 0; const step = (x, z, vx, vz, quota) => {
+  const sheet = canvas(); /* (as the page puts together what's new of it) */ let frames = 0, bad = '', pic = '', cv = '', most = 0; const step = (x, z, vx, vz, quota) => {
     if (!N.p) N.make(); const had = new Set(tilesN().map((t) => `${t[0]},${t[1]}`)); O.quota = quota; const v = old(() => O.update(x, z, vx, vz)); const on = E.mmLook(N.p, x, z, vx, vz), boot = tilesN().filter((t) => !had.has(`${t[0]},${t[1]}`)).map((t) => `${t[0]},${t[1]} at ${t[2]}`); doneN.push(...boot); if (on) slices(quota); N.F.views();
     const V = N.view(x, z); frames++; most = Math.max(most, O.tiles.size); bad ||= same(doneN, doneO, 'made') || same(tilesN(), tilesO(), 'tile') || same(listN(), O.list.map((t) => [t.i, t.j, t.view ? 1 : 0]), 'wanted'); if (bad && !/frame/.test(bad)) bad = `frame ${frames}: ${bad}`; doneN = []; doneO = [];
     const p = apart(V.px, v.c.px, 0) || ([V.x0, V.z0, V.span].some((q, k) => q !== [v.x0, v.z0, v.span][k]) ? `it lies at ${V.x0}, ${V.z0}, not ${v.x0}, ${v.z0}` : ''); if (p) pic ||= `frame ${frames}: ${p}`;
-    const n = N.i.slice(8, 12); if (n[2] > n[0]) { N.g.putImageData(N.px, 0, 0, n[0], n[1], n[2] - n[0], n[3] - n[1]); E.mmTaken(N.p); } const e = apart(N.V.c.px, V.px, 0); if (e) cv ||= `frame ${frames}: ${e}`; return { boot: boot.length, news: (n[2] - n[0]) * (n[3] - n[1]) };
+    const n = N.news.slice(); if (sheet.width !== N.V.n) sheet.width = sheet.height = N.V.n; if (n[2] > n[0]) { sheet.getContext().putImageData(N.px, 0, 0, n[0], n[1], n[2] - n[0], n[3] - n[1]); N.taken(); } const e = apart(sheet.px, V.px, 0); if (e) cv ||= `frame ${frames}: ${e}`; return { boot: boot.length, news: (n[2] - n[0]) * (n[3] - n[1]) };
   };
   const told = (name, note = '') => { ok(name, bad || pic || cv, note || `${frames} frames`); bad = pic = cv = ''; frames = 0; };
   try {

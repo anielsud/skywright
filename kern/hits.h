@@ -19,11 +19,11 @@ namespace vil { struct Village; }
 struct Wreck; struct Launch;
 struct Upright { double x, z, ux, uz, hl, hw, y0, y1; i32 id; u8 own, open; }; // (a wall's box. id: whose: those of one thing are never pushed into each other; own: one of several; open: there may be a way through)
 struct Trunk { double x, y, z, r, h; };
-struct Fell { i32 i, j, k; }; // (a tree: its cell, its number there)
+struct Fell { i32 i, j, k; }; // (a tree: its cell, its number there; a lamp or a post of the new roads, parts.h: its square, -1 less its number there)
 struct Nest { double x, z, ux, uz, r2, y0, y1; i32 first, n; }; struct Nook { double u0, u1, w0, w1, y0, y1; }; // (a small place with solid things on it, a helipad or the marina: looked at within r2 (squared), y0..y1; its boxes in its own frame)
 enum { H_NONE, H_TREE, H_WALL, H_BUILDING }; // (H_BUILDING: one that can be knocked about; H_WALL: anything else solid)
 struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark or a bridge's deck; -1: none)
-enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_LAID = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, a retaining wall's: its chunk's)
+enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_PART = 3 << 28, H_LAID = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, a placed part's (parts.h: by where it stands), a retaining wall's: its chunk's)
 enum { A_NEED, A_PARTS, A_LOOK }; // what the page is asked: a village's chunks within y of x, z; building a's own boxes; what building a is made of, x its number in the wreck (into d: wall, roof, cell, glass, kind)
 #ifdef __wasm__
 IMPORT(hits) double p_hits(int what, double a, double x, double y, double z, double* d);
@@ -54,7 +54,7 @@ struct Hits {
   }
   // the underside of a bridge's deck
   bool under(V3 p) {
-    if (!deck.n) return false; const Solids::Square* c = decks.square((int)fl(p.x / 30), (int)fl(p.z / 30), false); if (!c) return false; double best = -INF;
+    if (!deck.n || squares::here(p.x, p.z)) return false; /* (the new ground has its bridges in it: squares.h) */ const Solids::Square* c = decks.square((int)fl(p.x / 30), (int)fl(p.z / 30), false); if (!c) return false; double best = -INF;
     for (int e = 0; e < c->k.n; e++) { const double* s = deck.p + c->k.p[e] * 7; const double dx = s[3] - s[0], dz = s[5] - s[2], L = dx * dx + dz * dz, t = hi(0, lo(1, ((p.x - s[0]) * dx + (p.z - s[2]) * dz) / (L != 0 ? L : 1))), px = s[0] + dx * t - p.x, pz = s[2] + dz * t - p.z; if (px * px + pz * pz > s[6] * s[6]) continue; best = hi(best, s[1] + (s[4] - s[1]) * t); }
     return p.y < best - 0.4 && p.y > best - 3;
   }
@@ -66,9 +66,9 @@ struct Hits {
 
   // ---- trees
   bool down(const Fell& t) const { for (int e = felled.n - 1; e >= 0; e--) if (felled.p[e].k == t.k && felled.p[e].i == t.i && felled.p[e].j == t.j) return true; return false; }
-  bool fell(const Fell& t) { if (down(t)) return false; felled.push(t); return true; } // (false: it was down already)
+  bool fell(const Fell& t) { if (t.k < 0) { placed::Head* h = placed::at(t.i, t.j); if (!h || -1 - t.k >= h->n || h->pl()[-1 - t.k].down) return false; placed::down(*h, h->pl()[-1 - t.k]); return true; } if (down(t)) return false; felled.push(t); return true; } // (false: it was down already)
 
-  void reset() { felled.n = 0; if (town) for (int e = 0; e < lows.n; e++) { Stand& t = town->s.p[lows.p[e]]; if (t.low) { t.h = t.was; t.low = 0; } } lows.n = 0; }
+  void reset() { felled.n = 0; placed::stand(); if (town) for (int e = 0; e < lows.n; e++) { Stand& t = town->s.p[lows.p[e]]; if (t.low) { t.h = t.was; t.low = 0; } } lows.n = 0; }
 
   // ---- what p is in (need() first: a village's chunks round it)
   bool small(V3 p) const {
@@ -77,6 +77,7 @@ struct Hits {
   }
   int at(V3 p, bool trees, Found& f) {
     f = {}; if (trees && grove) for (int k = 0; (k = groveHit(grove, p, k, &f.tree.i)) >= 0; k++) { f.tree.k = k; if (!felled.n || !down(f.tree)) return f.what = H_TREE; }
+    if (trees && placed::has()) if (placed::Hit h; placed::inside(&p.x, 0.6, h)) { if (placed::partOf(*h.p).flags & placed::SOLID) { f.k = -2; return f.what = H_WALL; } f.tree = {h.h->a, h.h->c, -1 - (i32)(h.p - h.h->pl())}; return f.what = H_TREE; } // (a pier, a railing; a lamp, a post, a hydrant)
     bool other; f.k = building(p, other); if (other) { f.k = -2; return f.what = H_WALL; } if (f.k >= 0) return f.what = town->s.p[f.k].dk >= 0 ? H_BUILDING : H_WALL;
     return f.what = (wreck && wreckTop(wreck, p)) || (pad && padHit(pad, p)) || small(p) ? H_WALL : H_NONE;
   }
@@ -93,23 +94,26 @@ struct Hits {
       ks.n = 0; marks.around(x, z, r, [&](int k, Stand& t) { if (!(t.h > 0.3) || far(x, z, t.x, t.z, r + t.r)) return; int e = ks.n; ks.push(k); for (; e && ks.p[e - 1] > k; e--) ks.p[e] = ks.p[e - 1]; ks.p[e] = k; });
       for (int e = 0; e < ks.n; e++) { const Stand& t = marks.s.p[ks.p[e]]; got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, H_MARK + t.dk, t.odd, 0}); }
     }
+    if (placed::has()) { static double d[128 * 8]; const int n = placed::walls(x, z, r, d, 128); for (int e = 0; e < n; e++) { const double* b = d + e * 8; const u32 h = ((u32)(i32)fl(b[0] * 100) * 73856093u ^ (u32)(i32)fl(b[1] * 100) * 19349663u ^ (u32)(i32)fl(b[6] * 100) * 83492791u) * 2654435761u; got.push({b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], H_PART + (i32)(h >> 4), 0, 0}); } }
     laid.around(x, z, r, [&](int, Stand& t) { if (!far(x, z, t.x, t.z, r + t.hl + t.hw)) got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, H_LAID + t.dk, 0, 0}); });
     return got;
   }
   // and a tunnel's (clear: not after the rest)
   Row<Upright>& tunnels(double x, double z, double r, bool clear) {
-    if (clear) got.n = 0; if (!tube.n) return got; const double R = r + 12;
+    if (clear) got.n = 0; if (!tube.n || squares::here(x, z)) return got; /* (the new ground's tunnels: their walls are its faces, world.h squareHit) */ const double R = r + 12;
     for (int i = (int)fl((x - R) / 50); i <= (int)fl((x + R) / 50); i++) for (int j = (int)fl((z - R) / 50); j <= (int)fl((z + R) / 50); j++) if (const Solids::Square* c = tubes.square(i, j, false)) for (int e = 0; e < c->k.n; e++) { const Upright& b = tube.p[c->k.p[e]]; if ((b.x - x) * (b.x - x) + (b.z - z) * (b.z - z) < (R + b.hl) * (R + b.hl)) got.push(b); }
     return got;
   }
   Row<Trunk>& stems(double x, double z, double r) {
-    stem.n = 0; if (!grove) return stem; Vec<double> V; groveStems(grove, x, z, r, V); for (int e = 0; e < V.n; e += 8) { const double* d = V.p + e; if (felled.n && down({(i32)d[5], (i32)d[6], (i32)d[7]})) continue; stem.push({d[0], d[1], d[2], d[3], d[4]}); } return stem;
+    stem.n = 0; if (placed::has()) { static double d[64 * 5]; const int n = placed::posts(x, z, r, d, 64); for (int e = 0; e < n; e++) stem.push({d[e * 5], d[e * 5 + 1], d[e * 5 + 2], d[e * 5 + 3], d[e * 5 + 4]}); } if (!grove) return stem; Vec<double> V; groveStems(grove, x, z, r, V); for (int e = 0; e < V.n; e += 8) { const double* d = V.p + e; if (felled.n && down({(i32)d[5], (i32)d[6], (i32)d[7]})) continue; stem.push({d[0], d[1], d[2], d[3], d[4]}); } return stem;
   }
 
+  // down in a tunnel: under the ground and what is built on it (the new ground knows its tunnels: a road up on piers is none)
+  static bool below(V3 p) { return squares::here(p.x, p.z) ? squares::tunnel(p.x, p.z, p.y) : p.y < envTop(p.x, p.z) - 3; }
   // ---- a car's: those it could meet in the next dt; down in a tunnel, under them, the tunnel's walls instead (#228). by: which vehicle
   void carWalls(Vehicle& A, double dt, int by) {
     A.B = 0; A.nWall = 0; const Head& h = A.h; if (h.isCar == 0 || h.dead != 0) return; const double r = h.radius + len(V3{h.vx, h.vy, h.vz}) * dt + 2; who = by;
-    const Row<Upright>& L = h.xy < envTop(h.xx, h.xz) - 3 ? tunnels(h.xx, h.xz, r, true) : walls(h.xx, h.xz, r); mine.n = 0;
+    const Row<Upright>& L = below({h.xx, h.xy, h.xz}) ? tunnels(h.xx, h.xz, r, true) : walls(h.xx, h.xz, r); mine.n = 0;
     for (int e = 0; e < L.n; e++) { const Upright& b = L.p[e]; mine.push({b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1, (double)b.id, (double)b.own, since(by, b.id)}); } A.B = mine.p; A.nWall = mine.n;
   }
   double since(int by, int id) const { for (const Met& m : met) if (m.who == by && m.id == id) return m.t; return -1; }

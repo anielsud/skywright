@@ -75,6 +75,8 @@ fragment {
 #include "include/output.glsl"
 #if LEAN_ENV
 #include "include/lean_env.glsl"
+#else
+#include "include/lean_fill.glsl"
 #endif
 
     void material(inout MaterialInputs material) {
@@ -89,7 +91,7 @@ fragment {
         vec3 lit = lambertDirect(diffuse, N, 1.0) + diffuse * (lambertIrradiance(N, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(N), G_LOOK.x));
 #else
         vec3 lit = lambertDirect(diffuse, N, 1.0)
-                 + lambertIrradiance(N, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * diffuse);
+                 + lambertIrradiance(N, leanFillLow(N)) * (RECIPROCAL_PI * diffuse);
 #endif
         material.baseColor = finishColor(lit, variable_vFogT.rgb, vec3(variable_vWall.w, variable_vRoof.w, variable_vFogT.w));
     }

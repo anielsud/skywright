@@ -20,7 +20,7 @@ async function wayOver() {
 export function makeLink() {
   const b = new ArrayBuffer(BLOCK), I = new Int32Array(b), G = new Float32Array(b), D = new Float64Array(b), U = new Uint8Array(b);
   const P = { tick: 0, clock: 0, flight: 0, done: 0, lost: 0 }, set = {}, tells = new Map(), hears = new Map(), kinds = new Map(), fns = new Map(), asked = new Map(), sections = []; let F = null, session = 0, block = 0, read = 0, sent = 0, mine = new Float32Array(0), left = [], pieces = null;
-  const link = { P, set, faults: 0, event: null, open, frame, do: (what, ...a) => send(what, a, 0), ask, on(what, fn) { if (tells.size && !tells.has(what)) throw Error(`no such event: ${what}`); fns.has(what) ? fns.get(what).push(fn) : fns.set(what, [fn]); } }; // (event: { at, flight } of the one being told: at, by the game's clock)
+  const link = { P, set, faults: 0, event: null, open, frame, get lends() { return !!F?.borrow; }, borrow: (name) => F?.borrow?.(name) ?? null /* (where the page and the game are in one: a picture read where it lies) */, do: (what, ...a) => send(what, a, 0), ask, on(what, fn) { if (tells.size && !tells.has(what)) throw Error(`no such event: ${what}`); fns.has(what) ? fns.get(what).push(fn) : fns.set(what, [fn]); } }; // (event: { at, flight } of the one being told: at, by the game's clock)
 
   // what the game has, by name: each section's own numbers here, the events and the commands
   function named(text) {
@@ -80,7 +80,7 @@ export function makeLink() {
   }
   // -> { version, how, state, names }: state (P) is enough to show the right screen from nothing
   async function open(way) {
-    F = link.way = way || await wayOver(); /* (way: the browser's has the game's module, for what of the game is still JavaScript: controlsK.js) */ session = 1 + Math.floor(Math.random() * 0x7ffffffe); while (!take(F.cross(pack(OPEN)))) /* (its events come with the first frame: nothing says yet that they were read) */ await new Promise((r) => setTimeout(r, 5));
+    F = link.way = link.way = way || await wayOver(); /* (way: the browser's has the game's module, for what of the game is still JavaScript: controlsK.js) */ session = 1 + Math.floor(Math.random() * 0x7ffffffe); while (!take(F.cross(pack(OPEN)))) /* (its events come with the first frame: nothing says yet that they were read) */ await new Promise((r) => setTimeout(r, 5));
     return { version: VERSION, how: F.how, state: P, names: [...tells.keys(), ...hears.keys()] };
   }
   return link;

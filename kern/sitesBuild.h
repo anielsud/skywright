@@ -23,8 +23,8 @@ static void append(Mesh& M, const Stored& s) {
   for (int i = 0; i < s.ni; i++) M.idx[M.ni + i] = s.idx[i] + o; M.n += s.n; M.ni += s.ni;
 }
 static void obox(Mesh& M, double cx, double cz, double ux, double uz, double hu, double hn, double y0, double y1, int cell, int col) {
-  const double nx = -uz, nz = ux; const auto c = [&](double a, double b) { return P3{cx + ux * a + nx * b, 0, cz + uz * a + nz * b}; }; const P3 P[4] = {c(-hu, hn), c(hu, hn), c(hu, -hn), c(-hu, -hn)};
-  for (int k = 0; k < 4; k++) { const P3 p = P[k], q = P[(k + 1) % 4]; M.plain({p.x, y0, p.z}, {q.x, y0, q.z}, {q.x, y1, q.z}, {p.x, y1, p.z}, cell, col); }
+  const double nx = -uz, nz = ux; const auto c = [&](double a, double b) { return ::game::vil::P3{cx + ux * a + nx * b, 0, cz + uz * a + nz * b}; }; const ::game::vil::P3 P[4] = {c(-hu, hn), c(hu, hn), c(hu, -hn), c(-hu, -hn)};
+  for (int k = 0; k < 4; k++) { const ::game::vil::P3 p = P[k], q = P[(k + 1) % 4]; M.plain({p.x, y0, p.z}, {q.x, y0, q.z}, {q.x, y1, q.z}, {p.x, y1, p.z}, cell, col); }
   M.plain({P[0].x, y1, P[0].z}, {P[1].x, y1, P[1].z}, {P[2].x, y1, P[2].z}, {P[3].x, y1, P[3].z}, cell, col);
 }
 // (sides and top, no bottom)
@@ -135,7 +135,7 @@ EX(sbPad) uptr* sbPad(Launch* L, const double* d, const sites::Stored* shapes, c
     for (int k = -1; k <= 1; k += 2) { const double o = k * 0.6; obox(M, (a.x + b.x) / 2 - uz * o, (a.z + b.z) / 2 + ux * o, ux, uz, len / 2, 0.2, 0.1, 0.5, CELL_METAL, 0xc8ccd2); }
   }
   { // spillway: concrete at the trench exit, following the ground
-    const auto q = [&](double lx, double lz) { const V3 w = at.at(lx, lz); return P3{w.x, hi(gridAt(w.x, w.z), low) + 0.06, w.z}; }; M.frame(0, 0, 0, 1, 0);
+    const auto q = [&](double lx, double lz) { const V3 w = at.at(lx, lz); return ::game::vil::P3{w.x, hi(gridAt(w.x, w.z), low) + 0.06, w.z}; }; M.frame(0, 0, 0, 1, 0);
     for (int k = 0; k < 4; k++) { const double z0 = half + (k / 4.0) * F.spill, z1 = half + ((k + 1) / 4.0) * F.spill, w0 = 4 + (k / 4.0) * 6, w1 = 4 + ((k + 1) / 4.0) * 6;
       M.plain(q(-w0, z0), q(-w1, z1), q(w1, z1), q(w0, z0), CELL_CONC, k < 2 ? 0x55514c : 0x8a8680); }
   }
@@ -157,10 +157,10 @@ EX(sbSlab) uptr* sbSlab(Launch* L, const double* d, double low) {
   const double R = hi(5, rOut * 2.6); // blast-scorched ring around the trench head, and a painted ring around the stand
   for (int k = 0; k < 24; k++) {
     const double a0 = (k / 24.0) * 3.141592653589793 * 2, a1 = ((k + 1) / 24.0) * 3.141592653589793 * 2; bool cut = false;
-    const auto q = [&](double a, double r) { const P3 p = {fcos(a) * r, 0.02, fsin(a) * r}; if (ab(p.x) < w + 0.05 && p.z > -w - 0.05) cut = true; return p; };
-    const auto flat = [&](P3 a, P3 b, P3 c, P3 e, int cell, int col) { M.quad(a, b, c, e, 0, 0, 1, 0, 1, 1, 0, 1, cell, col); };
-    const P3 q0 = q(a0, R), q1 = q(a1, R), q2 = q(a1, rOut + 0.3), q3 = q(a0, rOut + 0.3); if (!cut) flat(q3, q2, q1, q0, CELL_CONC, 0x8a8680);
-    cut = false; const double r0 = R + 0.1, r1 = R + 0.5; const P3 s0 = q(a0, r0), s1 = q(a1, r0), s2 = q(a1, r1), s3 = q(a0, r1); if (!cut && k % 2 == 0) flat(s0, s1, s2, s3, CELL_PLAIN, 0xf2b705);
+    const auto q = [&](double a, double r) { const ::game::vil::P3 p = {fcos(a) * r, 0.02, fsin(a) * r}; if (ab(p.x) < w + 0.05 && p.z > -w - 0.05) cut = true; return p; };
+    const auto flat = [&](::game::vil::P3 a, ::game::vil::P3 b, ::game::vil::P3 c, ::game::vil::P3 e, int cell, int col) { M.quad(a, b, c, e, 0, 0, 1, 0, 1, 1, 0, 1, cell, col); };
+    const ::game::vil::P3 q0 = q(a0, R), q1 = q(a1, R), q2 = q(a1, rOut + 0.3), q3 = q(a0, rOut + 0.3); if (!cut) flat(q3, q2, q1, q0, CELL_CONC, 0x8a8680);
+    cut = false; const double r0 = R + 0.1, r1 = R + 0.5; const ::game::vil::P3 s0 = q(a0, r0), s1 = q(a1, r0), s2 = q(a1, r1), s3 = q(a0, r1); if (!cut && k % 2 == 0) flat(s0, s1, s2, s3, CELL_PLAIN, 0xf2b705);
   }
   const double g = low - L->top - 0.3, rw = RW / 2, rz = -half - RAMP; // ramp down to the ground on the -z side
   M.plain({rw, g, rz}, {-rw, g, rz}, {-rw, 0, -half}, {rw, 0, -half}, CELL_CONC, 0xb0aca4);

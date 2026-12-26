@@ -1,4 +1,4 @@
-// The flight's cameras, as the page has them: which view, which seat (stations.js), and the fingers and mouse that turn it. Where the eye is and which way it looks: kern/cameras.h.
+// The flight's cameras, as the page has them: which view, which seat (stations.js), and which way it's been turned (kern/controls.h Look). Where the eye is and which way it looks: kern/cameras.h.
 import * as THREE from 'three';
 import { clamp } from './noise.js';
 import { stationEye } from './stations.js';
@@ -19,27 +19,11 @@ const mem = new Map();
 const CAM_NAMES = { chase: 'Chase cam', cockpit: 'Cockpit', orbit: 'Orbit (drag to look)', tower: 'Tower cam', flyby: 'Fly-by' };
 
 export class CameraRig {
-  constructor(camera, dom) {
+  // look: which way the view has been turned, and whether it's being: the controls' (controlsK.js look)
+  constructor(camera, look = { yaw: 0, pitch: 0, dist: 1, held: 0 }) {
     this.cam = camera; this.mode = 'chase';
-    this.look = { yaw: 0, pitch: 0, dist: 1 }; this.dragging = false;
+    this.look = look;
     this.vel = new THREE.Vector3(); this.K = null; this.p = 0; this.forgets = 0; this.shaken = 0; this.walkSide = 0; this.heading = 0;
-    let last = null, pinch = null;
-    const pts = new Map();
-    dom.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = { x: e.clientX, y: e.clientY }; this.dragging = true; this.lastDrag = performance.now(); });
-    dom.addEventListener('pointermove', (e) => {
-      if (!pts.has(e.pointerId)) return;
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pts.size === 2) {
-        const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) this.look.dist = clamp(this.look.dist * (pinch / d), 0.35, 6); pinch = d; return;
-      }
-      if (!last) return;
-      this.look.yaw -= (e.clientX - last.x) * 0.006; this.look.pitch = clamp(this.look.pitch + (e.clientY - last.y) * 0.005, -1.3, 1.3);
-      last = { x: e.clientX, y: e.clientY }; this.lastDrag = performance.now();
-    });
-    const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { this.dragging = false; last = null; } };
-    dom.addEventListener('pointerup', up); dom.addEventListener('pointercancel', up);
-    dom.addEventListener('wheel', (e) => { this.look.dist = clamp(this.look.dist * (1 + e.deltaY * 0.001), 0.35, 6); e.preventDefault(); }, { passive: false });
   }
   // The camera button: chase → cockpit (every station in turn, starting from the one last chosen) → orbit → …
   next(ac) {
@@ -80,7 +64,7 @@ export class CameraRig {
   put(world, dt, { gameDt = dt, focus = null, st = null, eye = null } = {}) {
     const K = world.ground ? WorldK.of(world) : noWorld(), E = K.E, cam = this.cam; if (this.K !== K) { this.free(); this.K = K; this.E = E; this.p = E.rigNew() >>> 0; }
     if (this.forgets) { E.rigForget(this.p, this.forgets); this.forgets = 0; } if (this.shaken) { E.rigShake(this.p, this.shaken); this.shaken = 0; }
-    const held = this.dragging ? 2 : performance.now() - (this.lastDrag || 0) <= 2500 ? 1 : 0, L = this.look, I = new Float64Array(E.memory.buffer, E.rigIn(this.p) >>> 0, IN);
+    const L = this.look, held = L.held, I = new Float64Array(E.memory.buffer, E.rigIn(this.p) >>> 0, IN);
     I.set([dt, gameDt, held, L.yaw, L.pitch, L.dist, focus ? 1 : 0, cam.fov, cam.aspect, this.walkSide || 0, eye?.x ?? 0, eye?.y ?? 0, eye?.z ?? 0, st?.q.x ?? 0, st?.q.y ?? 0, st?.q.z ?? 0, st?.q.w ?? 1, st ? st.near : 0.2, world.loc.rwyH, focus?.x ?? 0, focus?.y ?? 0, focus?.z ?? 0]);
   }
   // and three's camera is set from what it says

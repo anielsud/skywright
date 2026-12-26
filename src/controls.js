@@ -15,7 +15,7 @@ export class Controls {
   constructor(root, onAction, { link = theLink, wake = null } = {}) {
     this.root = root; this.onAction = onAction; this.link = link; this.wake = wake;
     this.vehicle = 'plane'; this.mode = 'stick'; this.inverted = false; // mode: stick | tilt
-    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.lying = []; this.drawn = ''; this.padSent = '0';
+    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0';
     link.on('input.act', (n) => this.onAction(ACTS[n]));
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
@@ -33,6 +33,11 @@ export class Controls {
     const walk = this.vehicle === 'walk';
     if (down && (walk ? k === 'r' || (OWN.has(k) && k !== 'g' && k !== 'v' && k !== 'l') : OWN.has(k))) { e.preventDefault(); this.wake?.(); }
     this.send('key', code, down ? 1 : 0);
+  }
+  // the picture itself: a finger or the mouse turns the view, two fingers or the wheel bring it nearer
+  view(dom) {
+    for (const [t, what] of [['pointerdown', DOWN], ['pointermove', MOVE], ['pointerup', UP], ['pointercancel', CANCEL]]) dom.addEventListener(t, (e) => { const on = this.looking; if (what === DOWN) on.add(e.pointerId); else if (!on.has(e.pointerId)) return; if (what > MOVE) on.delete(e.pointerId); this.send('finger', ROLES.length, what, e.pointerId, e.clientX, e.clientY); });
+    dom.addEventListener('wheel', (e) => { this.send('wheel', e.deltaY); e.preventDefault(); }, { passive: false });
   }
   blur() { for (const s of this.fingers) s.clear(); this.send('blur'); }
   set invert(v) { this.inverted = !!v; this.how(); } get invert() { return this.inverted; }

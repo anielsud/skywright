@@ -1,16 +1,17 @@
 // A stream pool worker (pool.js, #404 step 4): the layout's chunk meshing (layout/layoutWork.js), the city's jobs
-// (cityWork.js), the roads' (roadWork.js) and flora's cells (floraWork.js), each handler as its own worker ran it, on one thread. A message's k says
+// (cityWork.js), the roads' (roadWork.js), flora's cells (floraWork.js) and the new ground's squares (squareWork.js), each handler as its own worker ran it, on one thread. A message's k says
 // whose it is; its g (the client's generation, pool.js Lanes) comes back on the reply, with k, so the page gives a
 // reply to the client that sent the job (a flight's city, not the last flight's).
 import { layoutJob } from './layout/layoutWork.js';
 import { cityWorker } from './cityWork.js';
 import { roadWorker } from './roadWork.js';
 import { floraWorker } from './floraWork.js';
+import { squareWorker } from './squareWork.js';
 import { groundMsg } from './workerGround.js';
 import { SHARE } from './buildK.js';
 
 SHARE.on = true; // (one compiled module, one memory, for all of them)
-const H = { city: cityWorker(), road: roadWorker(), flora: floraWorker() };
+const H = { city: cityWorker(), road: roadWorker(), flora: floraWorker(), square: squareWorker() };
 let busy = 0; // (this worker's handlers' time so far, ms: each reply carries it, wb, for flight_perf's worker_busy_ms, #463)
 // the same by job kind (k.type: 'layout', 'city.build', 'city.far', 'road.tile', 'flora.cells', 'ground', ...): each reply
 // carries the running totals, wbk, for flight_perf's worker_ms_by (#475: which job the workers' time goes to)

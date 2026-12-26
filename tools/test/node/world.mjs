@@ -23,6 +23,10 @@ import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
 import { Villages } from '../../../src/villageK.js';
+import { GeoStream } from '../../../src/geostream.js';
+// the land streamed in past the baked squares never comes: World.update asks for it each frame, and what the network answered, whenever it did, changed the ground
+// for whatever case came next in this worker (2026-12: the sea floor off Hawaii). A suite that wants some gives it, or has a stream of its own
+GeoStream.prototype.here = () => new Promise(() => {});
 Villages.raw = true; // (a village chunk's vertices as they were written, for what reads them back: bldcheck.js)
 
 const worlds = new Map();

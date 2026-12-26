@@ -1,5 +1,6 @@
 // A flight's frame, the page's side of kern/round.h: fly() moves your vehicle and all else that moves; see() its crew, the camera and all that goes by it.
 // Each is one call. What flies is told once (what it is made of: `parts`), what only the page knows goes in with each, and what happened comes back.
+import { clockOf } from './trafficK.js';
 import { WorldK, noWorld } from './worldK.js';
 import { NAV_U } from './navLights.js';
 import { Displays } from './displays.js';
@@ -7,7 +8,7 @@ import { seatsIn } from './peopleK.js';
 import { happenings, handsOf, lent, whole } from './flightK.js';
 
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Round)
-const FLY = 13, IN = 27, OUT = 13; // (how many numbers fly() needs of In; all of In; Out)
+const FLY = 15, IN = 29, OUT = 13; // (how many numbers fly() needs of In; all of In; Out)
 export class RoundK {
   // f: the flight (main.js F); rig: its cameras; gvis: what the g does to the eyes
   constructor(f, rig, gvis) { this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.shown = Displays.of(f.ac, f.world); const N = noWorld().E; this.foot = N.rdAfoot() >>> 0; this.seats = seatsIn(N, f.ac, N.halloc) >>> 0; this.with(AFOOT, this.foot); /* (there: it outlives a World's module) */ this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; }
@@ -22,7 +23,7 @@ export class RoundK {
   fly(dt, c, o, cam, deck = NaN) {
     const f = this.f, { ac, world, effects: fx, traffic: tr, play, sonic, env } = f, W = world.W; play.hands(dt, c, env, o); tr.ready(); const nav = (n) => n && n.nav.S.in(world).p;
     this.with(PLAY, play.p); this.with(FX, fx.p); this.with(SONIC, sonic.live ? sonic.p : 0); this.with(STREET, tr.vehicles.K.S); this.with(MOVERS, tr.movers.p); this.with(NAV_HELI, nav(tr.heli)); this.with(NAV_PLANE, nav(tr.pattern)); this.with(WRECK, world.destruct?.p); this.with(PAD, world.pad?.S?.in(world).p); this.with(WEATHER, world.wx.p); this.walk(c, o.foot);
-    const I = this.look().in; I.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, deck, +!!f.boatFx, cam.x, cam.y, cam.z]);
+    const I = this.look().in; I.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, deck, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), cam.x, cam.y, cam.z]);
     const n = play.call(() => whole(ac, env, (E, d, n, id) => E.rdFly(this.p, d, n, id))); handsOf(ac); const L = happenings(this, n), O = this.look().out, met = O[0];
     tr.moved(O); tr.vehicles.K.meet = null; if (o.foot) f.walker?.look(); world.crowd?.down?.look(); sonic.shown(); world.pad?.swung(); return [L.slice(0, met), L.slice(met)];
   }
@@ -33,7 +34,7 @@ export class RoundK {
     const D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null; this.with(LIVE, D?.p); D?.before(ac.x.x, ac.x.z, { ...shows, warns: f.stallWarn });
     const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
     const n = play.call(() => lent(ac, wx, (d, c, id) => this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); rig.after(dt, ac, focus, foot);
-    this.gvis.draw(inside && !!st && !ac.dead); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12]; return L;
+    this.gvis.shown = inside && !!st && !ac.dead; const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12]; return L;
   }
   // what can be done from here, as see() left it: near the vehicle; it can be mended; somewhere to get out
   get near() { return this.look().offers[0] !== 0; } get mends() { return this.look().offers[1] !== 0; } get spot() { return this.look().offers[2] !== 0; }

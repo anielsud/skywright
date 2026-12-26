@@ -358,7 +358,7 @@ export class Net {
     this.panel?.remove();
     this.panel = this.F = null;
   }
-  update(dt, f, camera, units) { if (this.F && f === this.F) this.game.update(dt, f, camera, units); }
+  update(dt, f, camera) { if (this.F && f === this.F) this.game.update(dt, f, camera); }
   markers() { return this.F ? this.game.markers() : null; } // (remote planes for the minimap)
   renderPanel() {
     if (!this.panel) return;

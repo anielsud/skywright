@@ -42,12 +42,12 @@ export class PeersK {
     let design; try { design = decodeDesign(pl.designCode); } catch { return; }
     if (!design.parts.length) return;
     const E = this.K, broken = Array.from({ length: E.prBroken(this.S, pl.id) }, (_, k) => E.prBrokenAt(this.S, pl.id, k));
-    try { pl.remote = new RemotePlane({ design, realism: pl.realism, name: pl.name, color: pl.color, broken }, this.F.scene, this.labels, this.F.effects); } catch (e) { console.warn('remote plane failed', e); return; }
+    try { pl.remote = new RemotePlane({ id: pl.id, design, realism: pl.realism, name: pl.name, color: pl.color, broken }, this.F.scene, this.labels, this.F.effects); } catch (e) { console.warn('remote plane failed', e); return; }
     // someone else broke the sound barrier: the boom reaches us at the speed of sound
     pl.remote.sonic.onBoom = (pos) => {
       const d = this.lastCam ? this.lastCam.distanceTo(pos) : 0;
       if (d > 12000) return;
-      setTimeout(() => { if (this.F) this.ctx.audio.play('sonicboom', Math.max(0.3, 1.5 - d / 6000), pos); }, Math.min(20, d / 340) * 1000);
+      this.ctx.audio.play('sonicboom', Math.max(0.3, 1.5 - d / 6000), pos, Math.min(20, d / 340));
       this.ctx.hud.toast(`${pl.name} broke the sound barrier!`, 'good');
     };
   }
@@ -82,7 +82,7 @@ export class PeersK {
   }
 
   // once a frame of the flight's: the others where they are now, and ours sent when it's time
-  update(dt, f, camera, units) {
+  update(dt, f, camera) {
     const E = this.K; if (!this.F || f !== this.F || !E) return;
     if (this.net.role) {
       this.link.frame(); this.take(); // (what has come since the last frame)
@@ -98,7 +98,7 @@ export class PeersK {
     for (const p of this.net.players.values()) {
       const r = p.remote; if (!r) continue;
       if (E.prSample(this.S, p.id, now)) r.update(dt, f.env, this.nums(E.prOut(this.S), OUT));
-      r.effects(f.effects); r.updateLabel(camera, units);
+      r.effects(f.effects);
       r.sonic.update(dt, { world: f.world });
     }
   }

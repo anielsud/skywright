@@ -49,14 +49,18 @@ static __attribute__((noinline)) double offCore(double x, double z) {
 }
 static double heightAt(double x, double z) {
 #ifdef IN_GAME
-  Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(G, x, z);
+  double q; int kind; if (MAP.on && squares::land(x, z, q, kind)) return q; Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(G, x, z);
 #else
   double h = sampleGrid(G, x, z);
 #endif
   return h == h ? h : offCore(x, z);
 }
 // the baked layout's surface there (layout/format.js KIND); -1: none
-static int surfAt(double x, double z) { Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
+static int surfAt(double x, double z) { if (squares::here(x, z)) { double q; int k; return squares::land(x, z, q, k) ? k : -1; } Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
+// is there a bridge or a ramp over a tree standing here, its crown too, lower than one grows? (the new ground's: squares.h)
+static bool decked(double x, double z, double h) {
+  if (!MAP.on) return false; const double T = 20, R = 3.5, D[5][2] = {{0, 0}, {R, 0}, {-R, 0}, {0, R}, {0, -R}}; for (const double* d : D) { const double a = x + d[0], b = z + d[1]; if (squares::top(a, b) > h + 2.5 && squares::roof(a, b, h + 2) < h + T) return true; } return false;
+}
 static inline bool paved(int k) { return k >= 2 && k != 255; }
 static inline bool roadway(int k) { return k == 2 || k == 3 || k == 8 || k == 9 || k == 10; } // (tarmac, a kerb, an alley, a portal's lip, ballast: not the pavement, where a street tree's pit is)
 static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
@@ -64,6 +68,11 @@ static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
   for (int j = cz - R < 0 ? 0 : cz - R, j1 = cz + R < P.nj ? cz + R : P.nj - 1; j <= j1; j++) { const int a = cx - R < 0 ? 0 : cx - R, b = cx + R < P.ni ? cx + R : P.ni - 1; if (a > b) return false; // (a row's cells one after another)
     for (const float *p = P.d + P.start[j * P.ni + a] * 3, *e = P.d + P.start[j * P.ni + b + 1] * 3; p < e; p += 3) { const double u = p[0] - x, v = p[1] - z, r = d + p[2]; if (u * u + v * v < r * r) return true; } }
   return false;
+}
+// within d of a road's tarmac: of the new ground's own where that is, not the old net's points
+static bool byRoad(double x, double z, double d) {
+  if (!MAP.on || !squares::here(x, z)) return P.ni && P.start[P.ni * P.nj] && nearRoad(x, z, d);
+  static const double Q[13][2] = {{0, 0}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {.7071, .7071}, {-.7071, .7071}, {.7071, -.7071}, {-.7071, -.7071}, {.5, 0}, {0, .5}, {-.5, 0}, {0, -.5}}; for (const double* q : Q) if (roadway(surfAt(x + q[0] * d, z + q[1] * d))) return true; return false;
 }
 // what covers a mapped place there: 0 bare (a city: paved), 1 no trees, 2.. forest; -1: past the map, or a place without
 static int coverAt(double x, double z) { if (!S.cn) return -1; const double i = fl((x - S.cx) / S.csize * S.cn), j = fl((z - S.cz) / S.csize * S.cn); if (!(i >= 0 && j >= 0 && i < S.cn && j < S.cn)) return -1;
@@ -138,14 +147,14 @@ static u32 hash2(int i, int j, u32 s) { return (u32)i * 73856093u ^ (u32)j * 193
 static double wrap(double a) { const double b = 6.283, bh = 6.28299999237060546875, q = __builtin_trunc(a / b), r = (a - bh * q) - (b - bh) * q; return ab(r) >= b ? 0 : r; } // (a % 6.283)
 struct Out { Vec<float> d; int n, nBase, nRest; } static O;
 static inline void put(double x, double y, double z, double sc, int var, double yaw) { float* p = O.d.add(6); p[0] = x; p[1] = y; p[2] = z; p[3] = sc; p[4] = var; p[5] = yaw; O.n++; }
-// its fixed trees (x, z, scale, variant each): anywhere but on a road's surface
-static void fixedOnes(const double* X, int a, int b) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) put(p[0], heightAt(p[0], p[1]) - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1])); }
+// its fixed trees (x, z, scale, variant each): anywhere but on a road's surface or under a bridge
+static void fixedOnes(const double* X, int a, int b) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) if (const double h = heightAt(p[0], p[1]); !decked(p[0], p[1], h)) put(p[0], h - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1])); }
 static void cell(int ci, int cj, bool dense, bool only, double dist, const double* X, int nX, int nFar) {
   const double x0 = ci * CELL, z0 = cj * CELL, wl = S.wl; const int nC = only ? 0 : dense ? S.cand : S.base, nK = S.nKind; const u32 seed = hash2(ci, cj, S.seed); const Noise& N = *S.noise;
   O = {}; fixedOnes(X, 0, nFar); const int nFixed = O.n; int nBase = 0;
   if (nC) {
     double town[64 * 3]; int nT = 0; for (int t = 0; t < S.nTown && nT < 64; t++) { const double *w = S.town + t * 3, r = CELL / 2 + 360 * w[2] + 400; if (ab(w[0] - x0 - CELL / 2) < r && ab(w[1] - z0 - CELL / 2) < r) { town[nT * 3] = w[0]; town[nT * 3 + 1] = w[1]; town[nT * 3 + 2] = (360 * w[2]) * (360 * w[2]); nT++; } }
-    const bool road = P.ni && P.start[P.ni * P.nj]; bool airport = false; for (const double *p = S.keep, *e = p + S.nKeep * 4; p < e; p += 4) if (x0 + CELL > p[0] - 10 && x0 < p[1] + 10 && z0 + CELL > p[2] - 10 && z0 < p[3] + 10) airport = true;
+    bool airport = false; for (const double *p = S.keep, *e = p + S.nKeep * 4; p < e; p += 4) if (x0 + CELL > p[0] - 10 && x0 < p[1] + 10 && z0 + CELL > p[2] - 10 && z0 < p[3] + 10) airport = true;
     // the grid: height, forest, the clumps of trees and small clearings inside it (30-80 m)
     const int gn = dense || dist < FINE_R ? 12 : 4, M = gn + 1; const double st = CELL / gn; float gh[169], gF[169], gC[169];
     for (int j = 0; j < M; j++) for (int i = 0; i < M; i++) { const double x = x0 + i * st, z = z0 + j * st; const int k = j * M + i; gh[k] = heightAt(x, z); gF[k] = S.sharp ? 0 : forestAt(x, z); gC[k] = smooth(-0.45, 0.15, N.n2(x / 70 + 31, z / 70) + 0.5 * N.n2(x / 23, z / 23 + 17)); }
@@ -163,11 +172,11 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
       if (S.sharp && i >= OPEN_C) {
         const double wT = smooth(0.55, 0.85, e.F) * (trueShare(e.F) ? 1 : smooth(0.5, 0.9, e.C)), wE = smooth(0.25, 0.55, e.F); tot = 0; for (int k = 0; k < nK; k++) tot += dens[k] *= S.K[k].flags & G_UNDER ? wE : wT; }
       const double u = rndAt(seed, at + 2); if (u >= lo(1, tot)) continue;
-      if (road && nearRoad(x, z, 11)) continue;
+      if (byRoad(x, z, 11)) continue;
       const double h = heightAt(x, z); if (h < wl + 0.7) continue;
       if (paved(surfAt(x, z)) || noneAt((float)x, (float)z, 16)) continue; // (where it's drawn)
       const double u2 = rndAt(seed, at + 3), u3 = rndAt(seed, at + 4), u4 = rndAt(seed, at + 5); double yaw = rndAt(seed, at + 6) * 3.141592653589793 * 2, t = u2 * tot; int k = 0; while (k < nK - 1 && (t -= dens[k]) > 0) k++;
-      const Kind& K = S.K[k]; const int v = (int)(u3 * K.nVar);
+      const Kind& K = S.K[k]; const int v = (int)(u3 * K.nVar); if (!(K.flags & G_ROCK) && decked(x, z, h)) continue;
       if (K.flags & G_ROCK) { // (a few smaller stones round the bigger ones)
         const double sc = 1.0 + u4 * u4 * 5; put(x, h - e.s * sc * 0.6, z, sc, K.var + v, yaw);
         for (int g = 0, n = (int)(u4 * 7) % 4; g < n; g++) { const double p = g * 0.37 + u, r = u2 + g * 0.29, a = yaw * 3 + g * 2.1, l = sc * (1.2 + (p - fl(p)) * 1.4), xx = x + fcos(a) * l, zz = z + fsin(a) * l, s2 = sc * (0.25 + (r - fl(r)) * 0.3); put(xx, heightAt(xx, zz) - e.s * s2 * 0.6, zz, s2, K.var + (v + g + 1) % K.nVar, yaw + g); }
@@ -183,6 +192,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
 // ---- 16 m of grass: tufts, flowers (or scrub, in a desert) and ferns, each as the renderer's record (place, height, its turn's cos and sin by its width, colour), and a box a kind. cc: the ground's colour at its
 // corners
 struct Tufts { Vec<float> r; float box[6]; } static B[3];
+static const double SPREAD = 0.6; // (m: how far a tuft leans out over what is beside it)
 static void grass(int ci, int cj, const double* cc) {
   const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = S.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *S.noise; const bool dry = S.desert, road = P.ni && P.start[P.ni * P.nj], field = ab(x0 - 140) < 800 && ab(z0) < 1500; const double F = forestAt(x0 + CS / 2, z0 + CS / 2); for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
   for (int i = 0, n = (int)jround(CS * CS * S.per * (dry ? 0.5 : 1)); i < n; i++) {
@@ -190,7 +200,8 @@ static void grass(int ci, int cj, const double* cc) {
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > S.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
-    if ((road && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
+    if ((road && !(MAP.on && squares::here(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
+    if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (S.straw[q] - a) * sa; }
     const bool fern = !dry && F > 0.45 && u2 < 0.12 + 0.25 * F, extra = !fern && (dry ? u2 < 0.3 : F < 0.5 && u2 < 0.05 + 0.12 * smooth(0.35, 0.7, N.n2(x / 40, z / 40 + 9)));

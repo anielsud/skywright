@@ -1,5 +1,5 @@
 import './threeFast.js'; // (three's per-vertex helpers, fast: before anything builds a geometry)
-import { predownload } from './predownload.js';
+import { predownload, restLater } from './predownload.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS } from './parts.js';
@@ -20,20 +20,20 @@ import { streamPool, POOL } from './pool.js';
 import { Diag } from './diag.js';
 import { Pacer, PACE_MODES, FRAME_MAX } from './pacer.js';
 import { PlayK, soundOf, engineKinds } from './playK.js';
+import { Sounds } from './soundK.js';
+import { link } from './link.js';
 import { RoundK } from './roundK.js';
-import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
+import { Governor, nextTier, remembered, V as AUTO_V, TIERS } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
 import { Effects, BoatFX, Streaks } from './effects.js';
 import { SonicFX } from './sonic.js';
 import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
-import { WorldSound } from './worldsound.js';
 import { Callouts } from './callouts.js';
 import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { Controls } from './controls.js';
 import { ControlsK } from './controlsK.js';
-import { link } from './link.js';
 import { Yard } from './yard.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
@@ -49,19 +49,24 @@ import { Net } from './net.js';
 import { PeersK } from './peersK.js';
 import { stepping, stepTick } from './stepClock.js';
 import { Analytics } from './analytics.js';
-import { Blackbox } from './blackbox.js';
+import { LogK } from './logK.js';
+import { flightLog } from './page/flightLog.js';
 import { designSummary } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { groundMapLoc, loadGroundMap } from './groundMap.js';
+import { loadSquares } from './squares.js';
+import { withFits } from './cityFits.js';
 import { roadHint } from './landStart.js';
 import { trafficModels } from './trafficModels.js';
-import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
+import { newStart, mark, phases, gpuFamily } from './startStats.js';
 import { aircraftLights } from './navLights.js';
 import { WindTunnel } from './windTunnel.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
 import { GVision } from './gvision.js';
+import { GSight } from './sightK.js';
+import { ReadoutsK } from './readoutsK.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
@@ -91,10 +96,12 @@ CLIFF.level = settings.cliffDetail; // (Settings > Cliff detail: layout/cliff.js
 ROCK_RELIEF.level = settings.rockRelief; // (Settings > Rock relief: shaders.js rockRelief, #565/#566; read when the ground's materials are made)
 FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
-const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
-addEventListener('error', (e) => bbox.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
-addEventListener('unhandledrejection', (e) => bbox.log('js_error', String(e.reason?.message || e.reason)));
-for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { try { bbox.log('console_' + k, a.map((x) => (x instanceof Error ? x.message : typeof x === 'object' ? '[obj]' : String(x))).join(' ')); } catch { /* never break logging */ } o.apply(console, a); }; }
+// what the game keeps about a flight, for its statistics and 🐞 reports (kern/logbook.h, logK.js)
+const logbook = new LogK({ get perf() { return perf; }, get diag() { return diag; }, get pacer() { return pacer; }, get settings() { return settings; }, get renderer() { return RENDERER; }, get msaa() { return MSAA; },
+  farCity: () => FAR_ON.on, canvas: () => renderer.domElement, cockpit: () => rig.mode === 'cockpit', battery: () => batteryInfo(), hidden: () => document.hidden, now: () => performance.now() });
+addEventListener('error', (e) => logbook.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
+addEventListener('unhandledrejection', (e) => logbook.log('js_error', String(e.reason?.message || e.reason)));
+for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { try { logbook.log('console_' + k, a.map((x) => (x instanceof Error ? x.message : typeof x === 'object' ? '[obj]' : String(x))).join(' ')); } catch { /* never break logging */ } o.apply(console, a); }; }
 if ((settings.v || 1) < 2) { settings.quality = 'auto'; settings.v = 2; LS.set('settings', settings); } // move everyone onto adaptive quality once
 if ((settings.v || 1) < 3) { if (settings.pacing === 'off') settings.pacing = 'auto'; settings.v = 3; LS.set('settings', settings); } // frame pacing Off was only the default (1.362-1.363): move it to Auto once; an explicit Smooth/Steady stays
 // 'auto' = medium features on tablets / high on desktops (Ultra is opt-in for now) (set once the renderer
@@ -143,7 +150,7 @@ const post = new Look(); // (the picture's look, as numbers the core's layers re
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
-const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts;
+const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts; const sounds = new Sounds(); // (audio: the page's nodes; sounds: what the game tells the mixer, kern/sound.h)
 const presets = makePresets();
 
 // ---------- hangar ----------
@@ -184,17 +191,18 @@ let state = 'hangar';
 let F = null; // current flight
 const flightUI = $('#flight-ui');
 const hud = new HUD($('#hud'));
-hud.onMessage = (k, t) => bbox.log(k, t);
-const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (gvision.js)
+hud.onMessage = (k, t) => logbook.log(k, t);
+const gsight = new GSight(), gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (sightK.js; drawn: gvision.js)
+let readouts = null; // (kern/readouts.h: made once the link is open)
 const controls = new Controls($('#touch-root'), (a) => onAction(a), { wake: () => audio.init() });
 const ctl = new ControlsK(); // (the game's side of them)
 // the door to the game, and the controls behind it (once the render core's memory is there: its module lives in it)
-async function openLink() { await link.open(); ctl.open(); controls.ready(); if (!VIEWER) { hangar.open(link.way); yard.open(LS.get('flight', {})?.time); link.frame(); } }
+async function openLink() { await link.open(); ctl.open(); logbook.open(); sounds.open(link.way); audio.attach(link); controls.ready(); if (!VIEWER) { hangar.open(link.way); yard.open(LS.get('flight', {})?.time); link.frame(); } readouts = new ReadoutsK(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
-const rig = new CameraRig(flightCam, canvas);
-const net = new Net({ hud, audio, LS, design: () => encodeDesign(yard.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
-net.game = new PeersK(net, { hud, audio, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
+const rig = new CameraRig(flightCam, ctl.look()); controls.view(canvas);
+const net = new Net({ hud, audio: sounds, LS, design: () => encodeDesign(yard.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
+net.game = new PeersK(net, { hud, audio: sounds, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
 
@@ -205,7 +213,7 @@ const { restartWanted, reloadFresh, autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => autoTier, state: () => state, flight: () => F, compareApi: () => compareApi() });
-const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox, hud, controls, rig, flightCam, renderer, net,
+const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox: logbook, hud, controls, rig, flightCam, renderer, net,
   qualityTier, state: () => state, flight: () => F, startFlight, endFlight, settingsModal, helpModal });
 
 
@@ -230,7 +238,7 @@ function startFlight(cfgOverride) {
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
   groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design)]).then(([D, m]) => { if (D && m && !D.mapBmp) D.mapBmp = m; return D; });
+  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
   place.then(() => { rec.ld.place = performance.now(); }, () => {});
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
@@ -333,7 +341,7 @@ function buildFlight(cfg, layoutAt = null) {
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
-    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
+    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) sounds.play('impact', sp / 40, p); },
   };
   // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place
   const gearOK = ac.parts.some((p) => p.gear && (!p.gear.float || p.gear.skid)); // skids can sit on a runway
@@ -366,7 +374,7 @@ function buildFlight(cfg, layoutAt = null) {
   // no chunk changes. And only if the ground under it did change: else the vehicle stays as the warm-up's steps settled
   // it, its gear compressed as it rests. Seated again, it's a fresh seat: the gear unloaded, as Aircraft.spawn leaves a new one.)
   const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach' && world.layout
-    ? () => { if (Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
+    ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
   if (start === 'air') { // on the extended centreline of whichever runway end has room, high enough to clear the hills ahead
     const sp = planAirStart(world, rwy, st.heli ? 120 : 450);
     ac.spawn(env, new THREE.Vector3(rwy.x + slotX, 0, sp.s * (rwy.len / 2 + 1200 + slot * 40)), sp.heading, { air: true, alt: sp.alt + slot * 30, speed: st.heli ? 0 : vApp * 1.1 });
@@ -389,11 +397,11 @@ function buildFlight(cfg, layoutAt = null) {
   else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
   sonic.onBoom = (pos) => {
     const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed
-    audio.sonicBoom(1.5, pos, ck ? 0 : Math.min(8, flightCam.position.distanceTo(pos) / 343), ck);
+    sounds.boom(1.5, pos, ck);
     hud.center('MACH 1!', 2200); if (!ac.boomed) hud.toast('You broke the sound barrier!', 'good');
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
-  sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); audio.play('ring'); };
+  sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); sounds.play('ring'); };
   F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
@@ -401,17 +409,16 @@ function buildFlight(cfg, layoutAt = null) {
   if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
   applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
   F.callouts = new Callouts(audio, ac, F.kind);
-  F.worldSound = new WorldSound(audio, world, traffic);
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
-  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach', started: (kinds) => audio.engineStart(kinds) }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
-  F.round = new RoundK(F, rig, gvis);
+  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  F.round = new RoundK(F, rig, gsight);
   F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
-  ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
+  ac.engineRunning = F.eng.on; sounds.begin(audio.newFlight(F.eng.on), F.eng.on, world, traffic);
   F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
   net.attach(F);
   rig.fresh(); rig.set('chase'); rig.look.dist = 1;
-  hud.setUnits(settings.units, ac.isCar || ac.isBoat); hud.stallLamp = F.stallWarn; hud.land = isLand(F.kind) || F.kind === 'boat'; hud.show(true); // (the stall horn, buffeting and STALL lamp are for planes)
+  F.landLamps = isLand(F.kind) || F.kind === 'boat'; F.hudMetric = settings.units === 'metric'; hud.show(true); // (no gear or flaps lamps; the HUD's units are those the flight began with)
   flightUI.style.display = ''; $('#hangar-ui').style.display = 'none';
   const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
   controls.showTouch(showTouch); controls.enabled = true;
@@ -421,10 +428,10 @@ function buildFlight(cfg, layoutAt = null) {
   audio.music(false);
   state = 'flight';
   F.track = { location: cfg.location, realism: cfg.realism, mode: cfg.mode, start, time_of_day: cfg.time, weather: cfg.weather, online: !!net.active, plane: planeLabel(design), kind: planeKind(st), engine: ac.hasEngine };
-  bbox.reset(); bbox.log('start', `${cfg.location} · ${planeLabel(design)}`);
-  Object.assign(F, { t0: performance.now(), frames: 0, activeT: 0, fpsLow: Infinity, maxLevel: perf.level, playersMax: net.count });
+  F.t0 = performance.now();
   F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; // (where it started, before any step: tools/test padcheck/helipadcheck)
   const dsum = designSummary(design, st, buildStats.base); F.track.design_hash = dsum.design_hash; F.track.base = dsum.base; // flight_end carries these too
+  logbook.flight(F, `${cfg.location} · ${planeLabel(design)}`, perf.level, net.count);
   analytics.capture('flight_start', { ...F.track, isolated: !!globalThis.crossOriginIsolated, design: dsum, build: buildStats.take(), parts: design.parts.length, part_types: [...new Set(design.parts.map((p) => p.id))], quality: settings.quality, touch: showTouch, control_mode: settings.controlMode });
   // The loading screen stays up while the core draws once everything the flight's layers can draw (frameBody's 'paint')
   F.startRec = rec; mark(rec, 'setup');
@@ -490,103 +497,27 @@ function flightReady(f, frames, loaded) {
     analytics.capture('flight_ready', lastStart);
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
-    f.perfRec = newPerfRec(lastStart, 'start');
+    logbook.perfStart(f, lastStart, 'start');
     pacer.flightBegin(); diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
-// a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and
-// triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
-// the start's one-off building (streaming as you fly stays in)
-const STEADY_AT = 60;
-const newPerfRec = (rec, window) => { diag.start(); pacer.start(); return { undrawn: 0, ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
-function perfFrame(f, ms) {
-  const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
-  if (ms > 1000) { P.gaps++; return; } // (back from a tab switch)
-  const ac = f.ac; if (ac) { P.alt.push(ac.x.y); P.agl.push(ac.x.y - f.world.heightAt(ac.x.x, ac.x.z)); P.spd.push(ac.v.length()); P.x = ac.x.x; P.z = ac.x.z; } if (rig.mode === 'cockpit') P.ck++; // (where the window was flown: #463)
-  if (ac && P.sum >= P.late.at) { P.late.at = P.sum + 250; lateSample(f.world, ac.x.x, ac.x.z, P.late); } // (4 times a second of window)
-  diag.probe(); P.gap.push(Math.max(0, ms - fstat.js)); // (gap: this frame's interval less the JS of the frame it follows: the wait for anything else, paired frame by frame)
-  P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.st.push(fstat.st); P.share.push(fstat.share); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
-  if (P.sum >= PERF_WINDOW_MS) flightPerf(f, true);
-}
-// streaming's lateness about the aircraft (#475: what should be there by now and isn't), a sample: the city's low tiles
-// with buildings within LATE_CITY m not built (city: samples with any, city_late_pct; cityN: their count, summed; within lowR, the
-// tiles it wants), the layout's chunks within LATE_BARE m with nothing drawn (bare) or within LATE_FINE m not drawn fine
-// and the tree cells within LATE_TREES m with no trees drawn (flora: samples with any, flora_late_pct; floraN their count),
-// those inside the trees' dense ring not drawn dense yet (thinN, flora_thin_avg) and Flora's queue (floraQ) (flora.js lateNow)
-const LATE_CITY = 300, LATE_BARE = 900, LATE_FINE = 450, LATE_TREES = 900;
-function lateSample(w, x, z, L) {
-  L.n++; const C = w.towns?.city, LY = w.layout;
-  let late = false;
-  if (C?.lateLow) { if (C.lateLow(x, z, LATE_CITY)) { L.city++; late = true; } const n = C.lateLow(x, z, C.lowR); L.cityN += n; L.cityMax = Math.max(L.cityMax, n); }
-  if (LY?.lateNow) { if (LY.lateNow(x, z, LATE_BARE).bare) { L.bare++; late = true; } if (LY.lateNow(x, z, LATE_FINE).coarse) { L.coarse++; late = true; } }
-  const FL = w.flora; if (FL?.lateNow) { const f = FL.lateNow(x, z, LATE_TREES); if (f.late) { L.flora++; late = true; } L.floraN += f.late; L.floraMax = Math.max(L.floraMax, f.late); L.thinN += f.thin; L.floraQ += f.q; }
-  diag.poolSample(late); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
-}
-function flightPerf(f, complete) {
-  const P = f.perfRec; if (!P) return; f.perfRec = null; const D = { ...diag.finish(), ...pacer.finish() };
-  if (P.window === 'start') f.steadyAt = f.t + STEADY_AT; // (then the steady window, once: stepFlight)
-  if (!P.ms.length) return;
-  try {
-    const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
-    const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
-      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA, far_city: FAR_ON.on,
-      alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null,
-      late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
-    stats.drawn_frames = P.ms.length; stats.undrawn_frames = P.undrawn; /* (G1: ms are drawn frames' intervals; undrawn: page frames the core skipped) */
-    if (P.window === 'start') R.perf = stats; lastPerf = stats;
-    analytics.capture('flight_perf', { renderer: RENDERER, location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, cliff_detail: String(settings.cliffDetail), ...stats });
-  } catch (err) { console.warn('flight_perf', err); }
-}
-// One flight_end per flight: outcome is how it ended (crash, mission result) or why it was left (hangar, restart, closed the app)
-function trackFlightEnd(f, exit) {
-  if (f) flightPerf(f, false); // (the first 10 s's frame times, if the flight ended before they were in)
-  if (!f || f.tracked || !f.track) return; f.tracked = true;
-  const s = f.ac.stats, secs = (performance.now() - f.t0) / 1000;
-  analytics.capture('flight_end', {
-    ...f.track, renderer: RENDERER, outcome: f.outcome || exit, exit, seconds: Math.round(secs), air_seconds: Math.round(s.airTime),
-    max_speed_kmh: Math.round(s.maxSpeed * 3.6), max_alt_m: Math.round(s.maxAlt), max_mach: +(s.maxMach || 0).toFixed(2), max_g: +s.maxG.toFixed(1),
-    distance_km: +(s.distance / 1000).toFixed(1), landings: s.landings, best_landing_ms: s.bestLanding == null ? null : +s.bestLanding.toFixed(2), parts_lost: s.partsLost,
-    fps_avg: f.activeT > 1 ? Math.round(f.frames / f.activeT) : null, fps_low: Number.isFinite(f.fpsLow) ? Math.round(f.fpsLow) : null,
-    quality_level: f.maxLevel, res_scale: +perf.scale.toFixed(2), players_max: f.playersMax,
-    end_title: f.endTitle ? f.endTitle.replace(/[^\w !:.-]/g, '').trim().slice(0, 40) : null, // (outcome 'crashed' covers "Crashed!" and "Crash landing!")
-    // physics health: numeric blow-ups reset, spin clamped (substeps), deep pushes out of a ramp/loop (tunnelling), deepest
-    // penetration (m), bikes/cars set back on their wheels, gear/wheels collapsed; frames under 20 fps and the worst
-    // frame
-    diag: { ...f.ac.diag, maxPen: +f.ac.diag.maxPen.toFixed(2), slow_frames: f.slowFrames || 0, worst_frame_ms: Math.round(f.worstMs || 0) },
-    deep_pen_at: f.penAt || null, // (frames with a deep push-out, by stunt feature: where the "glitch" jolts happen)
-    loops_tried: f.loops?.tried || 0, loops_made: f.loops?.made || 0, parts_lost_events: f.partEvents || 0,
-    ...diag.flightTake(), ...pacer.flightTake(), // (flight_pace, flight_fif_*, flight_ip_*, flight_gt_pct: Settings > Frame pacing, pacer.js)
-    // (flight_hitch_n, flight_hitches: the flight's worst frames, with when (since take-off), the turn so far and why, #469)
-  });
-}
-// A part came off (aircraft.js detach -> 'debris'): why (the hit, scrape, hard landing, over-G, wall... that broke it), where
-// (the stunt park feature or the canyon jump phase, StuntSites.where), and the vehicle's state at that moment. A wreck
-// (the core destroyed) sends one event, not one per part; at most 15 a flight.
+// flight_perf's numbers, as they were sent: the next start's record keeps the start's (and the tests read them)
+function perfKept({ renderer: _, location, kind, world, quality_tier, gpu, cliff_detail, ...stats }) { if (stats.window === 'start' && lastStart) lastStart.perf = stats; lastPerf = stats; }
+flightLog(link, (name, props) => analytics.capture(name, props), perfKept);
+// A part came off (kern/logbook.h says it: why, where, and the vehicle's state at that moment)
 function trackPartLost(f, e) {
-  try { partLost(f, e); } catch (err) { console.warn('part_lost', err); } // (analytics never breaks a flight)
-}
-function partLost(f, e) {
-  if (e.why === 'wreck') { if (f.wreckSent) return; f.wreckSent = true; }
-  f.partEvents = (f.partEvents || 0) + 1; if (f.partEvents > 15) return;
-  const ac = f.ac, c = e.cause || {}, w = f.world.stunts?.where?.(ac) || null, kmh = (v) => (v == null ? null : Math.round(v * 3.6));
-  analytics.capture('part_lost', {
-    ...f.track, why: e.why, cause: c.why || 'unknown', part_ids: (e.ids || []).slice(0, 8), part_names: e.names.slice(0, 8),
-    impact_kmh: kmh(c.impact), limit_kmh: kmh(c.limit ?? c.thr), surf: c.surf ?? null, on_structure: c.stunt ?? null,
-    site: w?.site ?? null, feature: w?.feature ?? null, loop_progress: w?.loop_progress ?? null, site_x: w?.x ?? null, site_z: w?.z ?? null,
-    t: +(f.t || 0).toFixed(1), speed_kmh: kmh(ac.v.length()), g: +(ac.g || 0).toFixed(1), up_y: +(ac.up?.y ?? 1).toFixed(2), on_ground: !!ac.onGround,
-    on_ramp: !!ac.stuntUp, parts_left: ac.alive().length, fps: Math.round(perf.fps), frame_ms: Math.round((f.dtReal || 0) * 1000), slowmo: (f.timeScale ?? 1) < 1,
-  });
+  try { logbook.partLost(f, e); } catch (err) { console.warn('part_lost', err); } // (analytics never breaks a flight)
 }
 // stunt-site analytics (stuntPark.js loopTrack: loop_attempt), counted for flight_end
 function trackStunt(f, t) {
   try { stuntEvent(f, t); } catch (err) { console.warn('stunt analytics', err); }
 }
 function stuntEvent(f, t) {
-  if (t.event === 'loop_attempt') { const L = (f.loops ||= { tried: 0, made: 0 }); L.tried++; if (t.props.outcome === 'made') L.made++; if (L.tried > 30) return; }
+  if (t.event === 'loop_attempt' && !logbook.loop(t.props.outcome === 'made')) return;
   analytics.capture(t.event, { ...f.track, ...t.props, fps: Math.round(perf.fps) });
 }
-analytics.onLeave = () => { trackFlightEnd(F, 'closed'); tunnel?.track('closed'); };
+analytics.onLeave = () => { logbook.flightEnd(F, 'closed'); tunnel?.track('closed'); };
 // Geometries, materials and textures reachable from a scene (including material uniforms such as custom shader maps).
 function collectGpu(root) {
   const geo = new Set(), mat = new Set(), tex = new Set();
@@ -607,11 +538,11 @@ function collectGpu(root) {
 function endFlight(restarting = false) {
   if (!F) return;
   for (const id of flightTimers) clearTimeout(id); flightTimers.length = 0; /* (readiness 3: flightLater) */
-  trackFlightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) autoNext(F); // (Auto: the next flight's quality)
+  logbook.flightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) autoNext(); // (Auto: the next flight's quality)
   net.detach(); if (!restarting) net.leave();
   if (upd.updatePending) { if (upd.isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
   if (upd.settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
-  gvis.grey = gvis.red = 0; gvis.draw(false);
+  gsight.clear(); gvis.draw(null); readouts?.leave();
   document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
   const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
   // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
@@ -621,7 +552,7 @@ function endFlight(restarting = false) {
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
   f.round.end(); f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
-  f.worldSound?.dispose();
+  sounds.end(); audio.endFlight();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
   const keep = collectGpu(hangar.scene);
@@ -635,7 +566,6 @@ function endFlight(restarting = false) {
   }
   for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
   f.ac.end(); /* (its numbers in the works) */
-  audio.silence();
   flightUI.style.display = 'none'; $('#hangar-ui').style.display = '';
   controls.enabled = false; controls.showTouch(false);
   state = 'hangar'; hangar.activate(true); audio.music(true); audio.setSpace('hangar');
@@ -663,7 +593,7 @@ function closeTunnel() {
 }
 
 function onAction(a) {
-  bbox.log('action', a);
+  logbook.log('action', a);
   if (!F) return;
   const ac = F.ac;
   audio.init();
@@ -673,7 +603,7 @@ function onAction(a) {
     case 'jump': if (F.onFoot) F.jump = true; break;
     case 'repair': if (F.onFoot) startRepair(F); break;
     case 'gear': ac.toggleGear(); break;
-    case 'flaps': ac.cycleFlaps(); audio.play('flaps'); break;
+    case 'flaps': ac.cycleFlaps(); sounds.play('flaps'); break;
     case 'camera': { const t = rig.next(ac); if (rig.mode === 'cockpit') hud.station(rig.stationName(ac)); else { hud.station(''); hud.toast(t); } break; } // cockpit: one view per seat, named
     case 'smoke': if (ac.hasSmoke) { ac.smokeOn = !ac.smokeOn; hud.toast(ac.smokeOn ? 'Smoke on!' : 'Smoke off'); } else hud.toast('Add a Smoke Generator in the hangar for airshow smoke'); break;
     case 'pause': togglePause(); break;
@@ -688,29 +618,30 @@ function onAction(a) {
 function played(f, L) {
   const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
   for (const { kind, part, a } of L) switch (kind) {
-    case 'sound': { const [name, p, at] = soundOf(a); audio.play(name, p, at); break; }
-    case 'engineoff': audio.engineStop(engineKinds(ac)); break;
-    case 'struck': bbox.log('hit', `${a[0] ? 'building' : 'tree'} at ${a[1].toFixed(1)} m/s`); break;
+    case 'sound': { const [name, p, at] = soundOf(a); sounds.play(name, p, at); break; }
+    case 'engineoff': sounds.stop(engineKinds(ac)); break;
+    case 'engineon': sounds.start(engineKinds(ac)); break;
+    case 'struck': logbook.log('hit', `${a[0] ? 'building' : 'tree'} at ${a[1].toFixed(1)} m/s`); break;
     case 'bird': hud.toast(a[0] ? `Bird strike! ${ac.parts[part].name} damaged` : 'Bird strike!', 'bad'); break;
-    case 'bump': bbox.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
-    case 'pens': { const k = f.world.stunts?.where?.(ac)?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1; break; } // (which feature it was pushed out of, for flight_end)
+    case 'bump': logbook.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
+    case 'pens': logbook.pens(f.world.stunts?.where?.(ac)?.feature || 'other'); break; // (which feature it was pushed out of, for flight_end)
     case 'height': passed(f, a[0]); break;
     case 'fixed': repaired(f); break;
-    case 'knocked': bbox.log('foot', 'knocked over by a car'); break;
+    case 'knocked': logbook.log('foot', 'knocked over by a car'); break;
     case 'reentry': hud.toast('Re-entry! The air is squeezed so hard it glows', 'bad'); break;
   }
   for (const m of (f.world.stunts || f.world.waterParks)?.K.said(L, ac) || []) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); } // (boost pads, big air, loops, the water park's ramps)
 }
 function handleEvents(f) {
   for (const e of f.ac.events) switch (e.type) {
-    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) audio.play('warn'); break;
-    case 'strain': audio.strain(f.ac.x, rig.mode === 'cockpit'); break;
+    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) sounds.play('warn'); break;
+    case 'strain': sounds.strain(f.ac.x, rig.mode === 'cockpit'); break;
     case 'landing': {
       const vs = e.vs; const ok = vs < 1.0 ? 'Butter! ' : vs < 2 ? 'Nice landing! ' : vs < 3.2 ? 'Firm landing. ' : 'Ouch! ';
       hud.toast(`${ok}${vs.toFixed(1)} m/s`, vs < 2 ? 'good' : ''); break;
     }
-    case 'gear': audio.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
-    case 'rocket': audio.play('rocket'); break;
+    case 'gear': sounds.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
+    case 'rocket': sounds.play('rocket'); break;
     case 'debris': trackPartLost(f, e); addDebris(f, e.debris); break;
     case 'wreck': hud.center('CRASH!', 2500); break;
   }
@@ -742,7 +673,7 @@ function getOut(f) {
     f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot();
     controls.setVehicle('walk'); ctl.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
-    bbox.log('foot', 'out'); analytics.capture('on_foot', { ...f.track, act: 'out', kind: f.kind });
+    logbook.log('foot', 'out'); logbook.onFoot('out', f.kind);
   });
 }
 function getIn(f) {
@@ -752,7 +683,7 @@ function getIn(f) {
     f.onFoot = false; w.root.visible = false; if (f.pilot) ac.built.aboard.hide(f.pilot, false);
     controls.setVehicle(...f.ctlKind); ctl.setVehicle(f.ctlKind[0]); document.body.classList.remove('onfoot');
     rig.set(f.camWas || 'chase', ac); rig.fresh();
-    bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(w.walked) });
+    logbook.log('foot', 'in'); logbook.onFoot('in', f.kind, w.walked);
   });
 }
 // Repair (on foot): walk up to the vehicle while it's damaged and face it; REPAIR (R) and a moment's work with sparks
@@ -760,33 +691,33 @@ function getIn(f) {
 const canRepair = (f) => f.onFoot && !f.blink && !f.walker.down && !(f.walker.fixing > 0) && f.round.mends; // (kern/afoot.h offers, as the last frame left it)
 function startRepair(f) {
   if (!canRepair(f)) { if (f.onFoot && f.ac.damaged) hud.toast('Walk up to it and face it to repair'); else if (f.onFoot) hud.toast('Nothing to fix!'); return; }
-  f.walker.fix(); audio.play('rotate'); bbox.log('foot', 'repair');
+  f.walker.fix(); sounds.play('rotate'); logbook.log('foot', 'repair');
 }
 function repaired(f) {
   const ac = f.ac, back = ac.repair();
   for (let k = f.debris.length; k-- > 0;) if (!f.debris[k].parts.size) { f.debris[k].drop(); f.debris.splice(k, 1); f.play.drop(k); } // (debris whose every part went back on)
-  ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
-  analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
+  ac.syncVisual?.(); sounds.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
+  logbook.onFoot('repair', f.kind, -1, back);
 }
+let heard = false; // (the flight's step has been over the border this frame)
 function stepFlight(dtReal) {
-  const f = F; if (!f || f.paused) { ctl.idle(); return; }
+  const f = F; if (!f || f.paused) { ctl.idle(dtReal); return; }
   const { ac, world, effects, traffic } = f;
-  if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
-  f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
+  f.dtReal = dtReal;
   const c = ctl.step(dtReal); for (const a of ctl.acts) onAction(a); // (the pad's presses; the keys' come with the link's frame)
-  const [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  const [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
   ac.happened(L); const [dt] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion)
   played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
-  bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
+  logbook.step(f, ac, dtReal);
   handleEvents(f);
-  net.update(dtReal, f, flightCam, settings.units);
+  net.update(dtReal, f, flightCam);
   ac.events.length = 0;
   for (const e of f.events.splice(0)) {
-    if (e.type === 'thunder') setTimeout(() => audio.play('thunder', e.power), e.delay * 1000);
+    if (e.type === 'thunder') sounds.play('thunder', e.power, null, e.delay);
     // buildings (destruction.js): crumble / splinter / glass on each blow, the collapse and the rubble settling (Audio.buildingHit / collapse)
     const near = e.type === 'building_hit' || e.type === 'collapse' ? Math.max(0, 1 - e.pos.distanceTo(flightCam.position) / 900) : 0; // (shake the camera only close by)
-    if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; audio.buildingHit(e); rig.shake((0.4 + e.power) * near); }
-    if (e.type === 'collapse') audio.collapse(e);
+    if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; sounds.hit(e); rig.shake((0.4 + e.power) * near); }
+    if (e.type === 'collapse') sounds.collapse(e);
     if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); }
   }
   f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
@@ -814,32 +745,29 @@ function stepFlight(dtReal) {
   // what there is to hear, and whether the flight is over (kern/play.h listen)
   const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; played(f, H);
   const S = f.play.sounds, over = f.play.ended; if (over) showEnd(over === 'pieces' ? 'Kaboom! It’s in pieces.' : over === 'crashed' ? 'Crashed!' : over === 'landing' ? 'Crash landing!' : 'Splashdown! Glub glub.');
-  const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(flightCam.quaternion), camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flightCam.quaternion);
-  audio.update({ ...S, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, cockpit, rain: world.rain.visible ? world.W.rain : 0, listener: { pos: flightCam.position, fwd: camFwd, up: camUp },
-    amb: { loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0, agl: f.play.agl, waterNear: f.play.water },
-    g: ac.dead ? 0 : ac.g, acPos: ac.x, airDensity: ac.rho ?? 1.225, // (kg/m³: wind and engines could fade in thin air)
-    music: ac.dead || ac.wrecked ? null : f.mission && !f.mission.done ? 'mission' : f.play.high ? 'cruise' : null }); // (the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash)
-  f.worldSound?.update(f, flightCam.position, dtReal, net.players?.values(), cockpit);
+  sounds.frame(f.play, flightCam, { cockpit, dt: dtReal, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, rain: world.rain.visible ? world.W.rain : 0, loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0,
+    g: ac.dead ? 0 : ac.g, at: ac.x, fwd: ac.forward, gone: ac.dead || ac.wrecked, mission: f.mission && !f.mission.done, players: net.players?.values() });
+  audio.frame(); heard = true; // (the game's numbers and one-shots over the border, into the audio's nodes)
   flightCam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit';
-  hud.update(ac, world, f.mission, flightCam, net.markers());
+  readouts.frame(f, { camera: flightCam, metric: f.hudMetric, tagsMetric: settings.units === 'metric', land: f.landLamps, others: net.markers(), players: net.players, look: gsight.look() }); const P = link.frame(); hud.draw(); gvis.draw(P.readouts.look);
   if (f.debug) $('#debug').textContent = `α ${(ac.alpha * 57.3).toFixed(1)}° g ${ac.g.toFixed(2)} V ${ac.airspeed?.toFixed(1)} m=${Math.round(ac.mass)} com=${ac.com.toArray().map((v) => v.toFixed(2))} w=${ac.w.toArray().map((v) => v.toFixed(2))}`;
   $('#debug').style.display = f.debug ? '' : 'none';
 }
 
 // what the race or the landing challenge told of a frame (missions.js told)
 function missionSaid(f, e) {
-  if (e.type === 'count') { audio.mission(e.n ? 'count' : 'go', e.n); hud.center(e.n ? `${e.n}` : 'GO!', 800); }
-  if (e.type === 'ring') { audio.mission('checkpoint', e.n, e.total); hud.center(`${e.n} / ${e.total}`, 900); }
-  if (e.type === 'raceDone') { audio.mission('win'); analytics.capture('mission_done', { ...f.track, mission: 'rings', seconds: +e.time.toFixed(1) }); const best = LS.get('best', {}); const key = `${f.cfg.location}:${hangar.design.name}`; const pb = !best[key] || e.time < best[key]; if (pb) { best[key] = e.time; LS.set('best', best); setTimeout(() => audio.mission('record'), 2600); } setTimeout(() => showEnd(`Course complete: ${e.time.toFixed(1)} s`, pb ? '<p class="good">New personal best!</p>' : `<p>Best: ${best[key].toFixed(1)} s</p>`), 1500); }
-  if (e.type === 'landingDone') { analytics.capture('mission_done', { ...f.track, mission: 'landing', crashed: !!e.crashed, score: e.score, sink_ms: e.crashed ? null : +e.vs.toFixed(2), on_runway: !!e.onRwy }); audio.mission(e.crashed || e.score < 300 ? 'fail' : e.score > 500 ? 'win' : 'ok'); const stars = '★'.repeat(Math.round(e.score / 200)) + '☆'.repeat(5 - Math.round(e.score / 200)); setTimeout(() => showEnd(e.crashed ? 'Crashed on landing' : `Landing score: ${e.score}`, e.crashed ? '' : `<p class="stars">${stars}</p><p>Sink rate ${e.vs.toFixed(1)} m/s · ${Math.abs(e.cl).toFixed(1)} m off centreline · ${Math.round(Math.abs(e.aim))} m ${e.aim > 0 ? 'short of' : 'past'} the aim point${e.onRwy ? '' : ' · missed the runway!'}</p>`), 800); }
+  if (e.type === 'count') { sounds.mission(e.n ? 'count' : 'go', e.n); hud.center(e.n ? `${e.n}` : 'GO!', 800); }
+  if (e.type === 'ring') { sounds.mission('checkpoint', e.n, e.total); hud.center(`${e.n} / ${e.total}`, 900); }
+  if (e.type === 'raceDone') { sounds.mission('win'); logbook.mission(e); const best = LS.get('best', {}); const key = `${f.cfg.location}:${hangar.design.name}`; const pb = !best[key] || e.time < best[key]; if (pb) { best[key] = e.time; LS.set('best', best); sounds.mission('record', 1, 12, 2.6); } setTimeout(() => showEnd(`Course complete: ${e.time.toFixed(1)} s`, pb ? '<p class="good">New personal best!</p>' : `<p>Best: ${best[key].toFixed(1)} s</p>`), 1500); }
+  if (e.type === 'landingDone') { logbook.mission(e); sounds.mission(e.crashed || e.score < 300 ? 'fail' : e.score > 500 ? 'win' : 'ok'); const stars = '★'.repeat(Math.round(e.score / 200)) + '☆'.repeat(5 - Math.round(e.score / 200)); setTimeout(() => showEnd(e.crashed ? 'Crashed on landing' : `Landing score: ${e.score}`, e.crashed ? '' : `<p class="stars">${stars}</p><p>Sink rate ${e.vs.toFixed(1)} m/s · ${Math.abs(e.cl).toFixed(1)} m off centreline · ${Math.round(Math.abs(e.aim))} m ${e.aim > 0 ? 'short of' : 'past'} the aim point${e.onRwy ? '' : ' · missed the runway!'}</p>`), 800); }
 }
 
 // Flying high: a toast (or a big moment) the first time each height is passed in a flight (kern/play.h heightsPassed: 15, 20, 30, 50, 80, 100 km)
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 function passed(f, k) {
-  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) audio.play('ring'); return; }
+  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) sounds.play('ring'); return; }
   hud.center('SPACE!', 3500); hud.toast('You flew into space! Above the Kármán line, 100 km up', 'good');
-  audio.mission('checkpoint', 12, 12); rig.shake(0.3); analytics.capture('space', { ...f.track, speed_kmh: Math.round(f.ac.v.length() * 3.6) });
+  sounds.mission('checkpoint', 12, 12); rig.shake(0.3); logbook.space(f.ac.v.length());
 }
 
 // ---------- launch pad ----------
@@ -885,7 +813,7 @@ function governPerf(dt, drawnMs) {
   if (drawnMs == null) return; dt = Math.min(0.1, drawnMs / 1000); /* (per drawn frame, G1 above) */
   const ms = dt * 1000, steady = pacer.mode === 'steady' && state === 'flight'; perf.frame(ms);
   if (state === 'flight' && F && !F.paused && !F.warm && F.t > 8 && !fixedRes()) autoNote(F, dt, steady);
-  if (state === 'flight' && F?.t0) { if (ms < 1000) { F.frames++; F.activeT += dt; } if (!F.paused && performance.now() - F.t0 > 8000 && ms < 1000) F.fpsLow = Math.min(F.fpsLow, perf.fps); F.maxLevel = Math.max(F.maxLevel, perf.level); if (net.count > F.playersMax) F.playersMax = net.count; }
+  if (state === 'flight' && F?.t0) logbook.frame(F, dt, net.count);
   const fpsEl = document.getElementById('fps-meter');
   if (fpsEl) { fpsEl.style.display = settings.showFps && state === 'flight' ? '' : 'none'; if (settings.showFps) fpsEl.textContent = `${Math.round(perf.fps)} fps · ${Math.round(renderer.getPixelRatio() * 100)}% res${perf.level ? ' · lite ' + perf.level : ''}`; }
   if (state !== 'flight' && state !== 'hangar') return;
@@ -894,16 +822,12 @@ function governPerf(dt, drawnMs) {
 }
 // how a flight on Auto runs (autoQuality.js nextTier), and the quality the next one gets for it, kept on this device
 function autoNote(f, dt, steady) {
-  const A = (f.auto ??= { tier: qualityTier(), active: 0, bad: 0, full: 0, gpus: [], steady, n: 0 }); A.active += dt;
-  if (perf.struggling(steady)) A.bad += dt; if (perf.scale >= 1 && perf.level === 0) A.full += dt;
-  if (A.n++ % 15 === 0 && gfxCore.stats?.gpuMs > 0 && A.gpus.length < 4000) A.gpus.push(gfxCore.stats.gpuMs);
+  logbook.autoNote(TIERS.indexOf(qualityTier()), dt, perf.struggling(steady), perf.scale >= 1 && perf.level === 0, gfxCore.stats?.gpuMs, steady);
 }
-function autoNext(f) {
-  const A = f.auto; if (!A || settings.quality !== 'auto' || A.tier !== autoTier) return;
-  const g = A.gpus.sort((a, b) => a - b), t = nextTier({ ...A, gpu: g.length > 20 ? g[g.length >> 1] : null });
-  if (t === autoTier) return;
-  LS.set('autoQuality', { v: AUTO_V, tier: t }); analytics.capture('auto_quality', { from: autoTier, to: t, active_s: Math.round(A.active), bad_s: Math.round(A.bad), gpu_ms: g.length ? +g[g.length >> 1].toFixed(1) : null });
-  autoTier = t; perf.scale = 1; perf.level = 0;
+function autoNext() {
+  if (settings.quality !== 'auto') return;
+  const t = logbook.autoNext(TIERS, autoTier, nextTier); if (!t) return;
+  LS.set('autoQuality', { v: AUTO_V, tier: t }); autoTier = t; perf.scale = 1; perf.level = 0;
 }
 const _sun = new THREE.Vector2();
 // tests (tools/test, __sky.fixedDt): the game time each drawn frame steps, instead of the frame's own time, so what a
@@ -922,10 +846,10 @@ function frame(now) {
   governPerf(dt, drawnMs);
   if (state !== prevState) { if (state === 'hangar') hperf.arm(); else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
   if (state === 'hangar') hperf.frame(raw, hangarDrew && drew.last, fstat); hangarDrew = false; /* (G1: a frame the core skipped drew nothing) */
-  if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) perfFrame(F, drawnMs); else if (!F.paused && !document.hidden) F.perfRec.undrawn++; } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
+  if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) logbook.perfFrame(F, drawnMs, fstat); else if (!F.paused && !document.hidden) logbook.undrawn(); } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; logbook.perfStart(F, lastStart, 'steady'); } }
   const js0 = performance.now();
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
-  const hid = F?.warm; try { frameBody(dt); } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
+  const hid = F?.warm; heard = false; try { frameBody(dt); if (!heard) { sounds.now(); audio.frame(); } /* (the border once a page frame, in a flight or not; what the mixer put off goes on) */ } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
   if (ctl.moved) { ctl.moved = false; link.frame(); controls.draw(); } // (held keys or a pad's trigger moved the throttle this frame: drawn in it too)
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
@@ -974,7 +898,7 @@ function frameBody(dt) {
       if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame)
       if (warm?.n === 1) { warm.t = performance.now(); mark(warm.rec, 'effects'); }
       // ...the loading screen held until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
-      else if (warm) { const lp = F.world.layout?.progress() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
+      else if (warm) { const lp = F.world.layout?.firstView() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.firstView() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
         const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : gfxCore.warming ? 'paint' : null), ok = !wait; loadBar.text(wait === 'paint' ? `${SETTLING.paint} ${gfxCore.warmLine}` : SETTLING[wait] ?? SETTLING.world); /* (paint: the core's warm-up, #642 D1: every output the flight's layers declare drawn once) */ if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } const late = performance.now() - warm.t; if (ok || (late > (!under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000) && (!gfxCore.warming || late > 60000))) { /* (#642 D1: a give-up on the rest still waits for the core's warm-up, up to 60 s) */ F.warm = null; gfxCore.loading(false); if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
     }
   }
@@ -1060,7 +984,7 @@ async function bootStep(name, msg, to, guessMs) {
 }
 // Everything under assets/ and tex/ downloaded before the hangar opens (src/predownload.js: the owner's call, so no flight
 // fetches mid-air): the bar from where the code's download left it (0.3) to 0.8 by the bytes in, with the MB on the line
-// under it. A local server has no manifest: nothing downloaded up front.
+// under it. A local server has no manifest: nothing downloaded up front. What the manifest calls later comes after boot (restLater).
 async function downloadStep() {
   const b = bootBar, size = (v, T) => (T < 1e6 ? `${Math.max(1, Math.round(v / 1e3))} kB` : `${(v / 1e6).toFixed(T < 1e7 ? 1 : 0)} MB`); let shown = false, last = 0; // (kB for a small update)
   const r = await predownload((done, total, n, N) => {
@@ -1097,9 +1021,10 @@ async function boot() {
   setTimeout(() => $('#splash').remove(), 900);
   setTimeout(drawPartThumbs, 1200); // after the splash has faded
   setTimeout(prewarmWorld, 2500);
+  restLater(); // (New York's near ground and traffic, on a thread of their own: packs.js)
   maybeShowWhatsNew();
   analytics.open({ isolated: !!globalThis.crossOriginIsolated, quality: settings.quality, units: settings.units, control_mode: settings.controlMode, saved_planes: LS.get('designs', []).length, gpu: gpuName() });
-  if (dl && !dl.none && dl.total) analytics.capture('app_download', { files: dl.files, mb: +(dl.bytes / 1e6).toFixed(1), total_mb: +(dl.total / 1e6).toFixed(1), seconds: +(dl.ms / 1000).toFixed(1), failed: dl.failed, mbps: dl.ms ? +((dl.bytes * 8) / 1e3 / dl.ms).toFixed(1) : null }); // (what the launch downloaded: src/predownload.js)
+  if (dl && !dl.none && dl.total) analytics.capture('app_download', { files: dl.files, mb: +(dl.bytes / 1e6).toFixed(1), total_mb: +(dl.total / 1e6).toFixed(1), seconds: +(dl.ms / 1000).toFixed(1), failed: dl.failed, mbps: dl.ms ? +((dl.bytes * 8) / 1e3 / dl.ms).toFixed(1) : null, later: dl.later }); // (what the launch downloaded: src/predownload.js)
   document.addEventListener('pointerdown', () => { audio.init(); if (state === 'hangar') audio.music(true); }, { once: true });
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) {
     // The service worker is for offline play; updates are driven by autoCheckUpdate (see above).

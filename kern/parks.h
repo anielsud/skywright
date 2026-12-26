@@ -149,7 +149,7 @@ struct Leap : Place {
   enum { IDLE, RUN, AIR, LANDED, DONE, RESCUE }; enum { NONE, BRAKE, GENTLE };
   double runStart, runEnd, ramp0, gap, yB, xT, v0, HK, TH, LIP, RL, landEnd; // (its flight: planned speed v0 off a lip HK up at angle TH; down at xT; the landing ramp's curve, RL round, to landEnd)
   i32 phase, chute, peak, pad3; double open, chuteT, x0, vy, k, vt;
-  void reset() { phase = IDLE; chute = NONE; open = chuteT = 0; }
+  void reset() { phase = IDLE; chute = NONE; open = chuteT = 0; seen = 0; }
   // the flight from the lip at speed v: its height, and how steep it is, at x
   double flyY(double v, double x) const { const double c = fcos(TH), a = x - LIP; return HK + a * ftan(TH) - GR * a * a / (2 * v * v * c * c); } double slope(double v, double x) const { const double c = fcos(TH); return ftan(TH) - GR * (x - LIP) / (v * v * c * c); }
   double landY(double x) const { if (x <= xT) return flyY(v0, x) - 0.35 - 0.012 * (xT - x) * (xT - x); const double a = x - landEnd; return yB + RL - sq(hi(0, RL * RL - a * a)); } // (just under the flight to the touchdown point, then curving down to the run-out)

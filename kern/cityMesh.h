@@ -58,8 +58,8 @@ struct Idx { u32 *p, n, cap; };
 struct P3 { double x, y, z; };
 struct W {
   Arena* A; double cx, cz, yg, top; u32 n, cap; i16* pos; i8* nor; u16* uv; u8 *col, *atl, *sh; Idx L[4], F; Idx* I; int rcur, cr, cg, cb, seed; bool cut, upOnly, far;
-  u32 *cutR, nR, cR, *fq, nQ, cQ, farQuads, farVerts; double cutN[NCUT];
-  void init(Arena& a, double x, double z, u32 c, bool cutOn) { fill_(this, 0, sizeof *this); A = &a; cx = x; cz = z; cut = cutOn; I = L; grow(c); growI(I, c * 2); }
+  u32 *cutR, nR, cR, *fq, nQ, cQ, *xq, nX, cX, farQuads, farVerts; double footY; /* (footY: where the far quad of the wall being written starts, under its own foot (a wall whose ground floor is drawn elsewhere: cityBuild.h stepped); NaN: at its foot. xq: the far quads of such walls again, for the far copies: cityFar.h) */ double cutN[NCUT];
+  void init(Arena& a, double x, double z, u32 c, bool cutOn) { fill_(this, 0, sizeof *this); A = &a; cx = x; cz = z; footY = NUL; cut = cutOn; I = L; grow(c); growI(I, c * 2); }
   template <class X> void gr(X*& p, u32 c, u32 k) { X* q = mk<X>(*A, c * k + 8); if (n) cp_(q, p, n * k * sizeof(X)); p = q; }
   NI void grow(u32 need) { u32 c = cap * 2; if (c < need) c = need; gr(pos, c, 3); gr(nor, c, 3); gr(uv, c, 2); gr(col, c, 3); gr(atl, c, 4); if (cut) { u8* q = mk<u8>(*A, c); if (n) cp_(q, sh, n); fill_(q + n, 255, c - n); sh = q; } cap = c; }
   NI void growI(Idx* q, u32 k) { u32 c = q->cap * 2; if (c < q->n + k) c = q->n + k; if (c < 256) c = 256; if (q->p && A->longer(q->p, q->cap * 4, c * 4)) { q->cap = c; return; } u32* p = mk<u32>(*A, c); if (q->n) cp_(p, q->p, q->n * 4); q->p = p; q->cap = c; }
@@ -117,8 +117,8 @@ struct W {
     if (tT > bE) { double t[2] = {bE, tT}; u = piece(t, 2, up, 0, upB, 0); N[N_upper]++; }
     if (tT < 1) { double t[2] = {tT, 1}; tp = piece(t, 2, w[15], bandC, corn ? sb(w[15], true) : sb(), 0); N[N_top]++; }
     N[N_cut]++; if (!far) return;
-    const bool own = !(u.i1 > u.i0), foot = !own && g.first >= 0 && sh[g.first] == sh[u.last], up0 = !own && g.first < 0 && bE <= 0; const int pb = own ? (needT ? sb(w[15], corn) : sb()) : sh[u.last];
-    const u32 l0 = foot ? g.first : up0 ? u.first : row(yB, 0, up, 0, pb, 0); N[own ? N_farOwn : foot ? N_farFoot : up0 ? N_farUp : g.first < 0 ? N_farNoGround : N_farByte]++; u32 r1, l1; if (own) { r1 = row(yT, 1, up, 0, pb, 0, 2); l1 = row(yT, 1, up, 0, pb, 0, 1); } else { l1 = u.last; r1 = l1 + 1; }
+    const bool low = footY == footY; const double yF = low ? jround(footY * PQ) : yB; const bool own = !(u.i1 > u.i0), foot = !low && !own && g.first >= 0 && sh[g.first] == sh[u.last], up0 = !low && !own && g.first < 0 && bE <= 0; const int pb = own ? (needT ? sb(w[15], corn) : sb()) : sh[u.last];
+    const u32 l0 = foot ? g.first : up0 ? u.first : row(yF, (yF - yB) / dy, up, 0, pb, 0); N[own ? N_farOwn : foot ? N_farFoot : up0 ? N_farUp : g.first < 0 ? N_farNoGround : N_farByte]++; u32 r1, l1; if (own) { r1 = row(yT, 1, up, 0, pb, 0, 2); l1 = row(yT, 1, up, 0, pb, 0, 1); } else { l1 = u.last; r1 = l1 + 1; }
     push2(*A, cutR, nR, cR, p0); push2(*A, cutR, nR, cR, I->n); const u32 f[6] = {l0, l0 + 1, r1, l0, r1, l1}; for (int k = 0; k < 6; k++) push2(*A, fq, nQ, cQ, f[k]); if (!own) for (u32 i = tp.i0; i < tp.i1; i++) push2(*A, fq, nQ, cQ, I->p[i]); farQuads++; farVerts += own ? 4 : foot || up0 ? 0 : 2;
   }
   // any planar polygon (counter-clockwise from its front), uv in metres / s from its first point

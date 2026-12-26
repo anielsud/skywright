@@ -3,28 +3,46 @@
 launch (src/predownload.js), with its size and a hash of its bytes, so a device fetches only what it lacks or what a
 release changed; and the files themselves concatenated into packs of about PACK_MB, which is what the game downloads.
 
-  python3 tools/manifest.py [ROOT]
+  python3 tools/manifest.py [ROOT] [--site]
+
+--site (the deploy's): the files of ONLY_PACKED, which the game reads through src/packs.js, are then taken off the site by themselves:
+without it every byte is there twice, and the site has a limit of 1 GB. NEVER in a checkout: it deletes them.
 
 Why packs: ~12k files, one request each, ran into GitHub Pages' rate limits (it serves HTTP/2, not HTTP/3). Now it's a
 few dozen requests. A file's pack: its group (a real place's files, each other folder of assets/, tex/) and, within the
 group, a bucket by a hash of its path, so a release that changes a few files changes only the packs they're in (and a
 pack's name has its bytes' hash: a changed pack is a new file, never a stale cached one).
 
+Later: files that aren't wanted before the hangar opens (LATER: the near ground, the placed parts and the traffic of the new roads' squares): in packs of
+their own, a pack a block of BLOCK x BLOCK squares (tools/bake/SQUARES.md), so that the game can fetch those near the player first; but the
+block the place's own coordinates start in, where the airfield is, comes with the rest.
+
 Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ is in place (assets/boot/ is made
-there), never committed. The loose files are still served (the game's fetch for a file it lacks, a local server).
+there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
 Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network).
 
 manifest.json: { v: 2, total (all files' bytes), files: [[path, size, hash, pack, offset], ...],
-                 packs: [[path, size, hash], ...] }
+                 packs: [[path, size, hash, later (0, 1), x, z (the middle of a pack's block, m; 0, 0: none)], ...] }
 """
-import hashlib, json, os, shutil, sys
+import hashlib, json, os, re, shutil, sys
 
-ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..'))
+SITE = '--site' in sys.argv
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), '..'))
 DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
+ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
+LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
+
+
+def block_of(rel):
+    """the block of a file that comes later: (group, i, j), squares -BLOCK / 2 to BLOCK / 2 - 1 in block 0; None: it doesn't"""
+    m = LATER.match(rel)
+    b = m and (m[1], (int(m[2]) + BLOCK // 2) // BLOCK, (int(m[3]) + BLOCK // 2) // BLOCK)
+    return b if b and b[1:] != (0, 0) else None
 
 
 def group_of(rel):
@@ -46,11 +64,25 @@ def main():
                     b = f.read()
                 files.append([rel, len(b), hashlib.sha1(b).hexdigest()[:12], b])
     files.sort(key=lambda f: f[0])
-    groups = {}
+    groups, blocks = {}, {}
     for f in files:
-        groups.setdefault(group_of(f[0]), []).append(f)
+        b = block_of(f[0])
+        (blocks if b else groups).setdefault(b or group_of(f[0]), []).append(f)
     shutil.rmtree(PACKS, ignore_errors=True); os.makedirs(PACKS)
     packs, where = [], {}
+
+    def pack(name, bf, later=0, x=0, z=0):
+        blob, off = bytearray(), {}
+        for f in bf:
+            off[f[0]] = len(blob); blob += f[3]
+        h = hashlib.sha1(blob).hexdigest()[:12]
+        path = f"assets/packs/{name}.{h}.pack"
+        with open(os.path.join(ROOT, path), 'wb') as out:
+            out.write(blob)
+        for f in bf:
+            where[f[0]] = (len(packs), off[f[0]])
+        packs.append([path, len(blob), h, later, x, z])
+
     for g, fs in sorted(groups.items()):
         nb = max(1, round(sum(f[1] for f in fs) / (PACK_MB * 1e6)))
         buckets = [[] for _ in range(nb)]
@@ -59,18 +91,19 @@ def main():
         for bi, bf in enumerate(buckets):
             if not bf:
                 continue
-            blob, off = bytearray(), {}
-            for f in bf:
-                off[f[0]] = len(blob); blob += f[3]
-            name = f"assets/packs/{g.replace('/', '_')}.{bi}.{hashlib.sha1(blob).hexdigest()[:12]}.pack"
-            with open(os.path.join(ROOT, name), 'wb') as out:
-                out.write(blob)
-            for f in bf:
-                where[f[0]] = (len(packs), off[f[0]])
-            packs.append([name, len(blob), name.rsplit('.', 2)[-2]])
+            pack(f"{g.replace('/', '_')}.{bi}", bf)
+    for (g, i, j), fs in sorted(blocks.items()):
+        pack(f"{g.replace('/', '_')}.{i}_{j}", fs, 1, i * BLOCK * SIDE, j * BLOCK * SIDE)
     total = sum(f[1] for f in files)
     with open(OUT, 'w') as f:
         json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs}, f, separators=(',', ':'))
+    if SITE:
+        alone = [f for f in files if ONLY_PACKED.match(f[0])]
+        for f in alone:
+            os.remove(os.path.join(ROOT, f[0]))
+        print(f'by themselves no more: {len(alone)} files, {sum(f[1] for f in alone) / 1e6:.1f} MB')
+    first = sum(p[1] for p in packs if not p[3])
+    print(f'at launch {first / 1e6:.1f} MB in {sum(not p[3] for p in packs)} packs, later {(total - first) / 1e6:.1f} MB in {sum(p[3] for p in packs)}')
     print(f'manifest: {len(files)} files, {total / 1e6:.1f} MB, in {len(packs)} packs (largest {max(p[1] for p in packs) / 1e6:.1f} MB) -> {os.path.relpath(OUT, ROOT)}')
 
 

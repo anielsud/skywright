@@ -69,7 +69,8 @@ function corner(c, lanes, key, pieces) {
 // (a signal's junction, its heads made when it's first near the camera)
 class Node { constructor(M, q, make) { this.c = M.c[q * 2] === M.c[q * 2] ? [M.c[q * 2], M.c[q * 2 + 1]] : null; this.key = M.key[q]; this.x = M.p[q * 4]; this.y = M.p[q * 4 + 1]; this.z = M.p[q * 4 + 2]; this.off = M.p[q * 4 + 3]; this._q = q; this._make = make; } get heads() { return (this._heads ??= this._make(this._q)); } }
 export class Signals {
-  constructor(graph, { city = false, layout = null } = {}) {
+  constructor(graph, { city = false, layout = null, fresh = false } = {}) {
+    this.fresh = fresh; /* (the place has new roads: their signals are in their squares, kern/movers.h) */
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
     this.nodes = new Map(); // node key -> { key, x, y, z, off, heads: [{ yaw, group }], px, pz (the pole, once placed) }
     if (!city) { graph?.K?.done(); return; }
@@ -119,7 +120,7 @@ export class Signals {
   relayout(b) { this.K?.again(b.x0 - 40, b.z0 - 40, b.x1 + 40, b.z1 + 40); }
   // what the lights look like (parts: poles, an arm and a head over each way in, three lamps a head), and which are near the camera (kern/movers.h Lights)
   build() {
-    if (!this.nodes.size) return; const list = [...this.nodes.values()]; this.K = new LightsK(list, (k) => { const n = list[k]; n.px = undefined; return this.pole(n); });
+    if (!this.nodes.size && !this.fresh) return; const list = [...this.nodes.values()]; this.K = new LightsK(list, (k) => { const n = list[k]; n.px = undefined; return this.pole(n); });
     const pole = new THREE.CylinderGeometry(0.09, 0.11, 5.2, 6).translate(0, 2.6, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, 3.2).translate(0, 5.0, 1.6);
     const head = new THREE.BoxGeometry(0.34, 1.0, 0.28).translate(0, 4.4, 3.0);
@@ -127,6 +128,6 @@ export class Signals {
     const lamp = new THREE.CircleGeometry(0.11, 10).translate(0, 0, 0.145);
     this.parts = [[pole, metal], [arm, metal], [head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 })], [lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), true]].map(([geometry, material, lit = false]) => ({ geometry, material, lit }));
   }
-  update(cam, t) { if (cam) this.K?.update(cam.x, cam.z, t); }
+  update(cam, t, clock) { if (cam) this.K?.update(cam.x, cam.z, t, clock); } /* (clock: the new roads', trafficK.js clockOf) */
   dispose() { this.K?.end(); this.K = null; }
 }

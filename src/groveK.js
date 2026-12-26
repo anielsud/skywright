@@ -51,6 +51,7 @@ export class LawnK {
   constructor(size, subs) { const E = start(); E.areset(); this.size = size; this.subs = subs; this.p = E.lwNew(tmp(Int32Array.from(size)), tmp(Int32Array.from(subs))) >>> 0; }
   free() { if (this.p) M.E.lwFree(this.p); this.p = 0; }
   clear() { M.E.lwClear(this.p); }
+  redo(x0, z0, x1, z1) { M.E.lwRedo(this.p, x0, z0, x1, z1); }
   // the cells wanted within R of (x, z), nearest first
   look(x, z, R) { return list(M.E.lwLook(this.p, x, z, R)); }
   cell(k) { M.E.lwCell(this.p, k); const o = O(); return { k, ci: o[0], cj: o[1], no: !!o[2] }; }

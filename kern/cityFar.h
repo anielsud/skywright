@@ -10,7 +10,7 @@ static int farRing(Ring R, double tol, const u8* fr, int* out) {
   auto dev = [&](int a, int c) { const Pt &A = P[a], &B = P[c]; const double ex = B.x - A.x, ez = B.z - A.z, L2 = ex * ex + ez * ez;
     for (int i = a + 1 == n ? 0 : a + 1; i != c; i = i + 1 == n ? 0 : i + 1) { const Pt& p = P[i]; double t = L2 > 1e-9 ? ((p.x - A.x) * ex + (p.z - A.z) * ez) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; if (h2(A.x + ex * t - p.x, A.z + ez * t - p.z) > t2) return false; } return true; };
   for (int pass = 0; pass < 3; pass++) { bool ch = false;
-    for (int i = 0; i < n && kept > 3; i++) { if (!keep[i] || (fr && fr[i ? i - 1 : n - 1] != fr[i])) continue; int a = i ? i - 1 : n - 1; while (!keep[a]) a = a ? a - 1 : n - 1; int c = i + 1 == n ? 0 : i + 1; while (!keep[c]) c = c + 1 == n ? 0 : c + 1; if (dev(a, c)) { keep[i] = 0; kept--; ch = true; } }
+    for (int i = 0; i < n && kept > 3; i++) { if (!keep[i] || (fr && !fr[i ? i - 1 : n - 1] != !fr[i])) continue; int a = i ? i - 1 : n - 1; while (!keep[a]) a = a ? a - 1 : n - 1; int c = i + 1 == n ? 0 : i + 1; while (!keep[c]) c = c + 1 == n ? 0 : c + 1; if (dev(a, c)) { keep[i] = 0; kept--; ch = true; } }
     if (!ch) break; }
   if (kept == n) return 0; int m = 0; Ring Q = {mk<Pt>(T, kept), kept}; for (int i = 0; i < n; i++) if (keep[i]) { Q.p[m] = P[i]; out[m++] = i; }
   const double a0 = area(R), a1 = area(Q); return a1 * a0 > 0 && ab(a1) > ab(a0) * 0.5 ? m : 0;
@@ -24,11 +24,11 @@ static void farBuilding(const Pack& K, const void* I, int w, int r, double tol, 
   auto own = [&](int sc) { const u32 n = F.L[0].n; int* q = J.L.more(n); for (u32 j = 0; j < n; j++) q[j] = -1 - (int)F.L[0].p[j]; if (cells && n) fill_(J.S.more(n / 3), sc, n / 3); F.L[0].n = 0; };
   F.seed = ti(A[11]); F.yg = yFloor; bool same = true; const int nr = ti(A[23]); Ring Ps = {0, 0}, *Hs = mk<Ring>(T, nr + 1);
   for (int h = 0; h < nr; h++) {
-    const int *rg = K.rings + (ti(A[22]) + h) * 3, np = rg[0], *E = K.edges + rg[2]; const i16* P = K.pts + rg[1] * 2; const bool inner = h > 0; const u8* fr = !inner && (fl & 16) ? K.str + rg[1] : 0;
+    const int *rg = K.rings + (ti(A[22]) + h) * 3, np = rg[0], *E = K.edges + rg[2]; const i16* P = K.pts + rg[1] * 2; const bool inner = h > 0; const u8* fr = !inner && (fl & 16) ? K.str + rg[1] : 0; /* (2: a street wall whose ground floor goes in steps: far off a plain one of its own; 3: the one the group's far list has, after the ring's edges) */
     Ring Q = {mk<Pt>(T, np), np}; for (int k = 0; k < np; k++) Q.p[k] = {cx + P[k * 2] / PQ, cz + P[k * 2 + 1] / PQ};
     int *kp = mk<int>(T, np), m = cut || tol < 0 ? 0 : farRing(Q, tol, fr, kp); const bool K_ = m > 0; if (K_) same = false; else { m = np; for (int i = 0; i < np; i++) kp[i] = i; }
     F.color(ti(A[5])); F.top = A[18];
-    for (int q = 0; q < m; q++) { const int ka = kp[q], kb = kp[q + 1 == m ? 0 : q + 1], pi = inner ? ka : kb, ri = inner ? kb : ka, sc = sec(P + pi * 2, P + ri * 2); if (kb == (ka + 1 == np ? 0 : ka + 1)) { near(E[ka], E[ka + 1], sc); continue; }
+    for (int q = 0; q < m; q++) { const int ka = kp[q], kb = kp[q + 1 == m ? 0 : q + 1], pi = inner ? ka : kb, ri = inner ? kb : ka, sc = sec(P + pi * 2, P + ri * 2); if (kb == (ka + 1 == np ? 0 : ka + 1) && fr && fr[ka] == 3) { const int* X = E + np + 1 + ka * 2; near(X[0], X[1], sc); continue; } if (kb == (ka + 1 == np ? 0 : ka + 1) && !(fr && fr[ka] == 2 && !cut && tol >= 0)) { near(E[ka], E[ka + 1], sc); continue; }
       const Pt p = Q.p[pi], t = Q.p[ri]; const bool fw = fr && fr[ka]; const double nb = hi(1, jround(h2(t.x - p.x, t.z - p.z) / bay));
       if (F2) F.wall(p.x, p.z, t.x, t.z, yBase, wTop, yfV, ti(fw ? A[3] : A[4]), bay, flV, fw && !end ? -flo(nb / 2) : 0); else F.wall(p.x, p.z, t.x, t.z, yBase, wTop, yFloor, ti(A[7]), bay, A[8], 0); own(sc); }
     F.top = 0; if (K_) { Ring Z = {mk<Pt>(T, m), m}; for (int i = 0; i < m; i++) Z.p[i] = Q.p[kp[i]]; Q = Z; } if (inner) Hs[h - 1] = Q; else Ps = Q;

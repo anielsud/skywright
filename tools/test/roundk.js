@@ -15,6 +15,7 @@ import { KeptK } from '../../src/keptK.js';
 import { RingRace, LandingChallenge } from '../../src/missions.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
+import { Crowd } from '../../src/crowd.js';
 import { Shown, shown } from './ref/shown.js';
 import { Walker, exitSpot } from '../../src/walker.js';
 import { Walker as OldWalker, People, on as footOf } from './ref/afoot.js';
@@ -48,7 +49,12 @@ const someone = (f) => (f.walker ? nearest(f, f.walker.x) : null);
 function street(w) { const C = w.crowd, [x, z] = C.ts, o = C.around(x, z, 200).filter((q) => q.sp > 0).sort((a, b) => a.x - b.x || a.z - b.z).find((q) => { for (let s = -14; s < 14; s += 2) if (f_(w, q.x + Math.sin(q.yaw) * s, q.z + Math.cos(q.yaw) * s, q.y)) return false; return true; }); return [V(o.x - Math.sin(o.yaw) * 12, o.y, o.z - Math.cos(o.yaw) * 12), o.yaw + Math.PI]; }
 const f_ = (w, x, z, y) => w.wallBoxes(x, z, 2.5, []).length > 0 || Math.abs(w.groundAt(x, z, y + 2).h - y) > 0.6;
 function at_(f) { const x = f.ac.x, d = f.ac.forward, o = nearest(f, x, (q) => (q.x - x.x) * d.x + (q.z - x.z) * d.z > 3); if (!o) return 0; return Math.max(-1, Math.min(1, 2 * ((o.z - x.z) * d.x - (o.x - x.x) * d.z) / Math.hypot(o.x - x.x, o.z - x.z))); }
-// the people of a crowd round Times Square, all of them worked out
+// New York's streets are the new roads' squares now, whose people newroads.js tests: these cases go to a street of the old ones that are left, as busy as Times Square (crowd.js OLD_STREETS)
+const OLD = new WeakMap(); async function oldStreets(W) {
+  if (!OLD.has(W)) { const { OLD_STREETS } = await import('./crowd.js'), C = new Crowd(W, OLD_STREETS), [x, z] = C.ts; for (let a = -300; a <= 300; a += 100) for (let b = -300; b <= 300; b += 100) W.layout.heightAt(x + a, z + b); OLD.set(W, C); }
+  return OLD.get(W);
+}
+// the people of a crowd round there, all of them worked out
 function everyone(W) { const C = W.crowd, [x, z] = C.ts, p = V(x, W.layout.heightAt(x, z) + 2, z); for (const c of W.layout.active?.values?.() || []) { C.go(c.k); C.come(c); } /* (all of them afresh: whoever a flight knocked over walks on from there) */ for (let k = 0; k < 400 && C.work(p, Infinity); k++); C.gather(p); }
 export const cases = () => [...RUNS.map((r) => ({ id: r.id, world: r.world, cost: 5 })), { id: 'the picture', world: 'islands', cost: 2 }];
 const CALLS = ['pullup', 'stall', 'sinkrate', 'gear', 'bank', 'rotate', 'posrate', 'smooth', 'firm', 100, 50, 40, 30, 20, 10].map((n) => `vo_${n}`);
@@ -56,14 +62,15 @@ const CALLS = ['pullup', 'stall', 'sinkrate', 'gear', 'bank', 'rotate', 'posrate
 export async function runCase(c, { presets }) {
   if (c.id === 'the picture') return picture();
   const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt(c.world), r = RUNS.find((q) => q.id === c.id), design = presets.find((p) => p.name === r.car), real = [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night]; let clock = 0, pad = null;
+  const mine = world.crowd; if (r.world === 'nyc') world.crowd = await oldStreets(world);
   performance.now = () => clock; HEADLESS.on = false; NAV_U.night.value = r.night || 0; world.night = !!r.night;
   const fly = (whole) => {
     clock = 1000; Math.random = mulberry32(5); WorldK.of(world).E.rdChance(77); noWorld().E.rdChance(78); world.setWeather('clear'); world.setTime(12); world.night = !!r.night; world.reset(); world.t = 0; if (r.crowd || r.at === undefined ? r.crowd : world.crowd?.on) everyone(world); if (world.crowd) world.crowd.t = 0; world.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); /* (the same air whatever flew before) */ const ac = new Aircraft(structuredClone(design), REALISM.arcade); ac.heat ||= heatOf(ac);
     if (r.from) r.from(ac, env, world); else if (r.at) ac.spawn(env, ...r.at(world)); else if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); } else if (r.pad) { const D = world.pad.S.in(world), dice = () => new Uint8Array(D.E.memory.buffer, D.p, D.n); if (whole) dice().set(pad); else pad = dice().slice(); /* (its steam's own dice) */ world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); } else ac.spawn(env, V(world.runway.x, 0, world.runway.len / 2 - 60), 0);
-    const cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); cam.position.copy(ac.x).add(V(0, 6, 25)); const rig = new CameraRig(cam, { addEventListener() {} }); rig.fresh(); const said = [], audio = { ctx: {}, buffers: Object.fromEntries(CALLS.map((n) => [n, 1])), say: (n) => said.push(n) };
+    const cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); cam.position.copy(ac.x).add(V(0, 6, 25)); const rig = new CameraRig(cam); rig.fresh(); const said = [], audio = { ctx: {}, buffers: Object.fromEntries(CALLS.map((n) => [n, 1])), say: (n) => said.push(n) };
     const effects = new Effects({ flash: false, world }), traffic = new Traffic(new Stage(), world, presets), f = { ac, world, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Callouts(audio, ac), stallWarn: !!r.from };
     const mission = r.mission === 'rings' ? new RingRace(new Stage(), world, ac, 'arcade') : r.mission ? new LandingChallenge(world) : null; f.mission = mission; /* (as the page has it: its own words for what came of the frame, after the two calls) */
-    if (ac.isRocket) f.streaks = new Streaks(effects); if (ac.isBoat) f.boatFx = new BoatFX(ac, effects); const play = (f.play = new PlayK({ world, ac, effects, traffic, running: !!r.from, started: () => 0.8 })); if (r.pad) play.clamp();
+    if (ac.isRocket) f.streaks = new Streaks(effects); if (ac.isBoat) f.boatFx = new BoatFX(ac, effects); const play = (f.play = new PlayK({ world, ac, effects, traffic, running: !!r.from })); if (r.pad) play.clamp();
     const S = new KeptK(noWorld(), noWorld().E.gvSize()), gvis = { sight: (w) => S.in(w), draw() {} }, round = whole ? new RoundK(f, rig, gvis) : null, live = whole ? null : new Shown(ac, ac.built), players = new Map([[1, { name: 'Zoë', color: '#5ad1ff', remote: { ac: { x: V(900, 200, -400) } } }]]), out = [], at = V(); let shake = 0, shock = 0, booms = 0; f.sonic.onBoom = () => booms++; Object.assign(f, { rig, onFoot: false, people: whole || !world.crowd?.on ? null : new People(world.crowd, world), debris: [] }); let heard = [], told_ = null;
     const heardAs = (name, p, at) => `${/rotate|move/.test(name) ? 'ratchet' : name} ${p.toFixed(6)}${at ? ` ${at.toArray().map((v) => v.toFixed(5))}${name === 'step' ? ` ${!!at.soft}` : ''}` : ''}`, mend = () => { f.fixed = (f.fixed || 0) + 1; ac.repair(); }, old = whole ? null : footOf({ rig, audio: { play: (n, p = 1, at = null) => told_.push(heardAs(n, p, at)) }, log: (a) => { told_.push(a === 'foot' ? 'knocked -1' : 'bump -1'); if (a === 'foot') shake += 0.3; }, fixed: () => { told_.push('fixed -1'); mend(); } });
     const D = { out(far = 0) { const p = exitSpot(ac, env), w = (f.walker = new (whole ? Walker : OldWalker)({ outfit: 'light', seed: 0 })); w.vehicle = ac; w.place(env, p.x + Math.sin(p.heading) * far, p.z + Math.cos(p.heading) * far, p.heading, p.y + 1); f.onFoot = true; rig.onFoot(); f.stepPh = w.phase; }, in_() { f.onFoot = false; rig.fresh(); }, off(k) { ac.breakPart(ac.parts[k].i, 'impact'); ac.events.length = 0; }, fix() { if (whole) f.walker.fix(); else old.fix(f); },
@@ -90,7 +97,7 @@ export async function runCase(c, { presets }) {
     }
     f.walker?.dispose(); f.people?.standAllUp(); world.crowd?.standAllUp(); round?.end(); live?.end(); play.end(); mission?.dispose(); f.sonic.dispose(); f.nav.dispose(); effects.dispose(); traffic.dispose(); rig.free(); S.end(); ac.end(); return out;
   };
-  let A, B; try { if (r.at && r.world === 'nyc') fly(false); /* (which of the city's squares are in decides how high the lanes lie: the same ones in for both) */ A = fly(false); B = fly(true); } finally { [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night] = real; }
+  let A, B; try { if (r.at && r.world === 'nyc') fly(false); /* (which of the city's squares are in decides how high the lanes lie: the same ones in for both) */ A = fly(false); B = fly(true); } finally { [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night] = real; world.crowd = mine; }
   const flat = (v) => (Array.isArray(v) ? v : [v]), saw = { screens: 0, eyes: 0, lamps: 0, moved: 0, said: 0, arm: 0, steam: 0, air: 0, spawns: 0, shaken: 0, over: 0, steps: 0, walked: 0, rose: 0, fixed: 0, ratchet: 0, near: 0, mends: 0, spot: 0, hit: 0, fell: 0, upAgain: 0, knocked: 0, landed: 0, count: 0, ring: 0, done: 0 }; let bad = '', n = 0;
   for (let i = 0; i < r.n; i++) {
     const a = A[i], b = B[i], p = B[Math.max(0, i - 1)]; for (const k in a) {

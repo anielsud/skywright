@@ -31,7 +31,7 @@ for (const f of ['layout', 'water', 'layoutStructures']) await import(`../../src
 
 export const nodeSuite = { files: ['kern/chunks.h', 'kern/chunkBlock.h', 'kern/layoutPack.h', 'kern/streets.h', 'kern/land.h', 'kern/lining.h', 'kern/waters.h', 'kern/stream.h', 'kern/game.cpp', 'src/layout/chunksK.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/landK.js', 'src/streamK.js', 'src/worldK.js', 'src/frameBudget.js', ...['layout', 'water', 'layoutStructures'].map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/layout/*.js', 'tools/test/ref/lining.js', 'tools/test/ref/land.js', 'tools/test/node/cliffs.mjs', 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/chunksk.js'], headless: true };
 // (at: the chunk the flight starts over: the rim, cliffs; a rail bridge and cliffs; streets by the water)
-const PLACES = { islands: null, canyon: '-10,-22', lauterbrunnen: '-3,4', nyc: '-4,-3' }, REACH = 3;
+const PLACES = { islands: null, canyon: '-10,-22', lauterbrunnen: '-3,4', nyc: '-18,14' }, REACH = 3; /* (New York's: in New Jersey, where its old roads are left) */
 export const cases = () => Object.keys(PLACES).flatMap((loc) => ['low', 'high'].map((q) => ({ id: `${loc} ${q}`, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 12 })));
 
 const hash = (...L) => { const h = createHash('md5'); for (const b of L) h.update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); return h.digest('hex').slice(0, 16); };

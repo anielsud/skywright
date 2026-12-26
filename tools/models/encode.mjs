@@ -57,7 +57,7 @@ export function describe(root, color, put) {
   /* a live panel's mesh (liveDisplays.js): made again from the panel, which its first mesh carries */
   const liveNode = (o) => {
     const lp = o.userData.live, what = o === lp.mesh ? 0 : o === lp.screenMesh ? 1 : o === lp.hud?.mesh ? 2 : -1, d = { t: 3, h: at.get(o.parent), l: [panels.indexOf(lp), what] }, odd = Object.keys(o.userData).filter((k) => !['live', 'near', 'keepShape'].includes(k));
-    if (what < 0 || !o.parent || odd.length || o.name || o.children.length || !o.matrix.equals(new THREE.Matrix4()) || o.position.lengthSq() || o.rotation.x || o.rotation.y || o.rotation.z || !o.visible) throw new Error(`a live panel's mesh that was changed afterwards: ${odd}`); if (lp.hooks.length !== (lp.hud ? 1 : 0)) throw new Error('a live panel with a function of its own');
+    if (what < 0 || !o.parent || odd.length || o.name || o.children.length || !o.matrix.equals(new THREE.Matrix4()) || o.position.lengthSq() || o.rotation.x || o.rotation.y || o.rotation.z || !o.visible) throw new Error(`a live panel's mesh that was changed afterwards: ${odd}`); if (Object.values(lp).some((v) => typeof v === 'function')) throw new Error('a live panel with a function of its own');
     if (d.l[0] < 0) { d.l[0] = panels.length; panels.push(lp); d.L = { m: lp.base ? mat(lp.base) : null, ...lp.record(put) }; } if (what === 2) { d.g = geo(o.geometry); d.u = lp.hud.opts; } return d;
   };
   const nodes = list.map((o, i) => {

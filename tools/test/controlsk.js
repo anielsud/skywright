@@ -3,7 +3,7 @@
 // the window left, pause, restart, two fingers, settings changed in flight, the app's way in, and the link three frames late.
 import { makeLink } from '../../src/link.js';
 export const nodeSuite = { files: ['kern/controls.h', 'kern/border/input.h', 'kern/border.h', 'src/controls.js', 'src/controlsK.js', 'src/link.js', 'tools/test/ref/controls.js', 'tools/test/controlsk.js'], headless: true };
-export const cases = () => [...['plane', 'car', 'rocket', 'walk', 'mixed'].flatMap((kind) => [1, 2].map((seed) => ({ id: `${kind} ${seed}`, kind, seed }))), { id: 'traps' }, { id: "the app's way in" }, { id: 'three frames late' }].map((c) => ({ cost: 1, ...c }));
+export const cases = () => [...['plane', 'car', 'rocket', 'walk', 'mixed'].flatMap((kind) => [1, 2].map((seed) => ({ id: `${kind} ${seed}`, kind, seed }))), { id: 'traps' }, { id: 'looking round' }, { id: "the app's way in" }, { id: 'three frames late' }].map((c) => ({ cost: 1, ...c }));
 
 const dice = (q) => () => (q = (q * 16807) % 2147483647) / 2147483647;
 // ---- a page of two control sets: a window both hear, and elements of each one's own where the old one looks for them
@@ -114,6 +114,23 @@ async function traps(ok) {
   ok('no faults', !S.link.faults && !S.link.P.lost); S.restore();
 }
 
+// the view turned by fingers and the mouse, pinched and wheeled: as the old cameras heard them on the picture itself (ref/cameras.js), and whether it's held, was a moment ago, or is left alone
+async function looking(ok) {
+  const S = await both({ old: false }), { CameraRig } = await import('./ref/cameras.js'), dom = element(), R = dice(23), L = S.k.look(), real = performance.now; let t = 5000, bad = '', n = [0, 0, 0], far = 0; dom.addEventListener = dom.addEventListener.bind(dom);
+  performance.now = () => t; try {
+    const o = new CameraRig({}, dom), down = new Set(); S.n.view(dom); const id = () => [...down][Math.floor(R() * down.size)], at = (i) => ({ pointerId: i, clientX: R() * 900, clientY: R() * 700 });
+    for (let i = 0; i < 6000 && !bad; i++) {
+      for (let e = i % 500 > 250 ? 0 : Math.floor(R() * 3); e > 0; e--) { /* (then left alone for four seconds) */
+        const w = R(); if (w < 0.12 && down.size < 3) { const k = 1 + Math.floor(R() * 5); down.add(k); dom.fire('pointerdown', at(k)); } else if (w < 0.6) dom.fire('pointermove', at(down.size && R() < 0.9 ? id() : 9)); else if (w < 0.8 && down.size) { const k = id(); down.delete(k); dom.fire(R() < 0.8 ? 'pointerup' : 'pointercancel', at(k)); } else if (w < 0.85) dom.fire('wheel', { deltaY: R() * 400 - 200 });
+      }
+      if (i % 500 > 250) for (const k of [...down]) { down.delete(k); dom.fire('pointerup', at(k)); } if (i % 97 === 0) { S.link.frame(); o.look.yaw = L.yaw = 0.2; o.look.pitch = L.pitch = -0.1; } /* (the cameras ease it back) */
+      const was = o.dragging ? 2 : t - (o.lastDrag || 0) <= 2500 ? 1 : 0; S.frame(1 / 64); t += 1000 / 64; const now = o.dragging ? 2 : t - (o.lastDrag || 0) <= 2500 ? 1 : 0; n[L.held]++; far = Math.max(far, L.dist);
+      if (L.held !== now && L.held !== was) bad = `${i}: held ${L.held}, not ${now}`; for (const k of ['yaw', 'pitch', 'dist']) if (Math.abs(o.look[k] - L[k]) > 1e-9) bad = `${i}: ${k} ${L[k]}, not ${o.look[k]}`;
+    }
+  } finally { performance.now = real; S.restore(); }
+  ok('the view turns, nears and rests as it did', !bad && Math.min(...n) > 300 && far > 2, bad || n.join());
+}
+
 // a native app: no page between, the same answers
 async function app(ok) {
   const S = await both({ old: false }), { E } = S.link.way, c = E.ctlNew() >>> 0, out = (dt) => Array.from(new Float64Array(E.memory.buffer, E.ctlStep(c, dt) >>> 0, 19));
@@ -146,6 +163,6 @@ async function late(ok) {
 
 export async function runCase(c) {
   const out = [], ok = (name, v, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!v, why: String(why) });
-  if (c.kind) await run(c, ok); else await { traps, "the app's way in": app, 'three frames late': late }[c.id](ok);
+  if (c.kind) await run(c, ok); else await { traps, 'looking round': looking, "the app's way in": app, 'three frames late': late }[c.id](ok);
   return out;
 }

@@ -63,3 +63,9 @@ export class WoodsK {
     ['g', 'e', 'f'].forEach((k, q) => { const n = A[q * 3 + 2]; r[k] = n ? outOf(E, Float32Array, A[q * 3], n * TUFT) : new Float32Array(0); r.b.set(new Float32Array(E.memory.buffer, A[q * 3 + 1] >>> 0, 6), q * 6); }); return r;
   }
 }
+// a cell's trees among the new roads' decks and what stands there (els, piers): each as big as it has room for, or none (kern/squareStream.h partRoom). rh: a crown's
+// reach and a height a variant. (The far layer's come first, nBase of them, those only seen near last, nRest)
+export function fit(E, o, rh) {
+  if (!o?.n) return o; const b = o.data.byteLength, p = E.halloc(b + rh.byteLength) >>> 0; new Float32Array(E.memory.buffer, p, o.data.length).set(o.data); new Float32Array(E.memory.buffer, p + b, rh.length).set(rh); const c = E.partRoom(p, o.n, p + b), D = c ? new Float32Array(E.memory.buffer, p, o.data.length).slice() : null; E.hfree(p); if (!D) return o;
+  let k = 0, nBase = 0, nRest = 0; for (let q = 0; q < o.n; q++) if (D[q * STRIDE + 3]) { D.copyWithin(k++ * STRIDE, q * STRIDE, (q + 1) * STRIDE); if (q < o.nBase) nBase++; if (q >= o.n - o.nRest) nRest++; } return { ...o, data: D.slice(0, k * STRIDE), n: k, nBase, nRest };
+}

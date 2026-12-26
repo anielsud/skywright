@@ -52,13 +52,13 @@ function descs(rd) { // (relief.js reliefDesc, flat: kern/cityRelief.h D_*)
 }
 function cell(c) { // (a low tile's cell: realCity.js coreArrays, lowFinish)
   const M = Object.assign(Object.create(MeshW.prototype), c), I0 = indexList(M), n = c.n, I = n > 65535 ? I0.slice() : Uint16Array.from(I0), { J, np } = split(c.atl, I);
-  return { ck: c.ck, cx: c.cx, cz: c.cz, n, ni: M.ni, np, a: bufs(named(c), n), I: J, cut: cutCells(c.atl, n), box: posBox(c.pos, n), occL: Float64Array.from(binsOf(c.pos, I, I.length, 4)), rd: descs(c.rd?.map((r) => ({ ck: c.ck, ...r }))), cutN: c.cutN || null };
+  return { ck: c.ck, cx: c.cx, cz: c.cz, n, ni: M.ni, np, a: bufs(named(c), n), I: J, cut: cutCells(c.atl, n), box: posBox(c.pos, n), occL: Float64Array.from(binsOf(c.pos, I, I.length, 4)), rd: descs(c.rd?.map((r) => ({ ck: c.ck, ...r }))), cutN: c.cutN || null, pb: 0, cb: 0, foot: [] }; /* (foot: only of buildings fitted to the new streets, tools/test/fits.js) */
 }
 const F64 = (v) => (v ? Float64Array.from(v) : v), num = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([k]) => !['ms', 'lazy', 'load', 'cells', 'cols'].includes(k))) : o);
 function mesh(A) {
   if (!A) return A;
   const m1 = (m) => ({ ...m, occL: F64(m.occL), cells: m.cells.map((c) => ({ ...c, occL: F64(c.occL) })) });
-  return { ...A, map: A.map || null, meshes: A.meshes.map(m1) };
+  return { ...A, map: A.map || null, foot: A.foot || [], meshes: A.meshes.map(m1) };
 }
 const facs = (L) => L.map((o) => ({ ground: o.upper, gH: 0, door: -1, door2: -1, every: 0, band: 0, bandCell: 59, bandCol: null, groundCol: null, shop: false, metric: false, doorUp: false, top: -1, cornice: false, flood: false, ...Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && k !== 'endDoor')) }));
 const stats = (S, tall) => ({ setbacks: num(S.setbacks), footStats: num(S.footStats), roofStats: num(S.roofStats), cells: S.roofStats.cells, cols: [...S.roofStats.cols].sort((a, b) => a - b), gf: S.gf, grounded: S.grounded, nested: S.nested, kiosks: S.kiosks, passages: S.passages, ...(tall ? { ov: S.ovStats } : {}) });

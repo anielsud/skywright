@@ -28,7 +28,7 @@ export function endings({ settings, analytics, audio, bbox, hud, controls, rig, 
     <textarea id="bug-note" rows="3" style="width:100%;box-sizing:border-box" placeholder="What's wrong here? (optional)"></textarea>
     <div class="modal-actions"><button id="bug-cancel">Cancel</button><button id="bug-send" class="primary">Send</button></div>`, '', () => { if (!flight()) return; flight().reporting = false; flight().paused = flight().wasPaused; }); // (however it's closed: a tap outside too)
     m.el.querySelector('#bug-cancel').onclick = () => done(false);
-    m.el.querySelector('#bug-send').onclick = () => { analytics.capture('bug_report', { ...where, note: m.el.querySelector('#bug-note').value.slice(0, 1000), ...bbox.dump(), screenshot: shot }); analytics.flush(); done(true); };
+    m.el.querySelector('#bug-send').onclick = (e) => { const note = m.el.querySelector('#bug-note').value.slice(0, 1000); e.target.disabled = true; bbox.report().then((box) => { analytics.capture('bug_report', { ...where, note, ...box, screenshot: shot }); analytics.flush(); done(true); }); }; // (box: the black box's last two minutes, from the game)
     setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
   }
   function togglePause(force) {

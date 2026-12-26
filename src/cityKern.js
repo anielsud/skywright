@@ -12,8 +12,8 @@ import { PAINT } from './relief.js';
 const BUFS = ['position', 'normal', 'uv', 'color', 'atl', 'dmg'], CUTN = ['walls', 'trivial', 'cut', 'ground', 'band', 'upper', 'top', 'topPx', 'corn', 'flood', 'mapped', 'bandMould', 'cornMould', 'cornMiss', 'farOwn', 'farFoot', 'farUp', 'farNoGround', 'farByte'];
 const OCC = ['x', 'y', 'z', 'ux', 'uz', 'hl', 'hw', 'hh', 'r', 'a', 'dk', 'ck', 'm', 's', 'b'], TC = ['ck', 'ci', 'base', 'n', 'np', 'box', 'occL', 'parts'];
 const KEYS = [[], ['b', 'y0', 'y1', 'tile', 'p'], ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw', 'fit'], ['cell', 'col', 'rcol', 'glass'], ['cx', 'cz', 'ux', 'uz'],
-  OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], BUFS, ['ck', 'cx', 'cz', 'n', 'ni', 'np', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
-  ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
+  OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], BUFS, ['ck', 'cx', 'cz', 'n', 'ni', 'np', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN', 'pb', 'cb', 'foot'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
+  ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map', 'foot'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
   TC, [...TC, 'fb', 'fn', 'fparts'], ['n', 'off', 'box'], ['n', 'off', 'box'], ['nL', 'b0', 'h', 'K', 'off', 'oE', 'F', 'runs', 'over'], ['nL', 'b0', 'h', 'J', 'lv', 'F', 'runs', 'over'], ['n', 'a'],
   ['n', 'np', 'a', 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
   ['st', 'rs', 'cells', 'cols', 'miss', 'passages', 'crowns', 'work']];
@@ -86,7 +86,8 @@ export class CityKern {
     this.tile = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])); this.names = H.tiles.map((t) => t[0] + ',' + t[1]); this.nf = 0; this.streetsOf = null;
     this.E.cityInit(this.keep(a), this.keep(Int32Array.from(H.tiles.flatMap((t) => t.slice(0, 5)))), H.tiles.length, this.keep(Int32Array.from(dens)), dens.length / 3, this.keep(Float64Array.from((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)]))), m.masts?.length || 0, this.keep(Float64Array.from((m.helipads || []).flatMap((s) => [s.x, s.z]))), m.helipads?.length || 0);
   }
-  records(list) { for (const r of list) this.E.cityRecords(this.tile.get(r.key), this.keep(r.data), r.data.length); }
+  // (fit: the tile's part of the buildings fitted to the new streets, cityFits.js; none: as today)
+  records(list) { for (const r of list) { const i = this.tile.get(r.key); this.E.cityRecords(i, this.keep(r.data), r.data.length); if (r.fit) this.E.cityFits(i, this.keep(r.fit), r.fit.length); } }
   programs(list) { if (!list.length) return; this.E.cityReset(); const D = new Float64Array(list.length * FN); list.forEach((o, i) => facRow(o, D, i * FN)); this.nf = this.E.cityPrograms(this.x(D), list.length); }
   // the building lines (setback.js segments, flat, 10 numbers each; null: none here)
   streets(segs, set) { if (!segs) { this.E.cityNoStreets(); return; } const p = this.E.cityStreets(segs.length / 10); this.put(p, segs); this.E.cityStreetsIn(p, segs.length / 10, set); }

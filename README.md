@@ -134,6 +134,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | `src/effects.js` | Explosions, splashes, smoke |
 | `src/roads.js`, `src/vehicles.js`, `src/flora.js`, `src/towns.js` | Road/rail network, traffic, vegetation, towns and landmarks |
 | `src/layout/` | The baked road layout: roads, pavements and ground as one surface, streamed in per chunk |
+| `src/squares.js`, `src/cityFits.js` | New York's new ground and streets in 400 m squares, and its buildings fitted to them. The files are large and not in git; to put them in place, in this order: the squares into `assets/real/nyc/squares/` (`n/`, `f/`, `t/`, `p/`, `parts.gz`), the buildings' bake of those same squares, `node tools/bake/fits.mjs <its setbacks.bin.gz> assets/real/nyc/squares`, `node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc assets/real/nyc/squares` (the far layer, about 15 s), `node tools/bake/squares_index.mjs assets/real/nyc/squares`. Squares without their buildings, or with another city's or other squares', don't load. Every step from the bakes to the live game, sizes, and what old files can go: `tools/bake/SQUARES.md` |
 | `src/shaders.js`, `src/look.js` | Height fog and terrain/water/foliage shaders; the picture's look (grade, bloom, shock, shimmer) as the render core reads it |
 | `src/sky.js`, `src/clouds.js` | Physically based sky (atmosphere LUT, aerial perspective, stars, cirrus) and lit cumulus / overcast cloud layers |
 | `src/audio.js` | Synthesized sound |
