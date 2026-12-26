@@ -5,6 +5,7 @@
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <chrono>
+#include <cstring>
 #include <thread>
 #include <unistd.h>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", __VA_ARGS__)
@@ -18,9 +19,15 @@ bool seedRead(const std::string& path, sky::Bytes& out) {
 std::string str(JNIEnv* E, jstring s) { if (!s) return ""; const char* c = E->GetStringUTFChars(s, 0); std::string r = c; E->ReleaseStringUTFChars(s, c); return r; }
 }
 void fileAsk(uint32_t id, const char* path, double urgency) { gStore->ask(path, urgency, [id](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(gLock); gAnswers.push_back({ id, state, std::move(b) }); }); }
+// (an id with TEST in it is Java's, storeAsk: said in the log, for the test. The game's, LOAD * a load's number + a file's, never gets there)
+constexpr uint32_t TEST = 1u << 31; extern "C" { void* game_fileRoom(uint32_t n); void game_ldFile(uint32_t id, int state, uint8_t* b, uint32_t n); void game_xhfree(void*); }
 void filesDeliver() { std::vector<Answer> a; { std::lock_guard<std::mutex> l(gLock); a.swap(gAnswers); } for (auto& q : a) placeFile(q.id, q.state, q.bytes.data(), uint32_t(q.bytes.size())); }
-// (till there is a loader to take them, kern/place.h: said in the log, for the test)
-void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n) { if (state == sky::FILE_FAILED) LOG("file %u %d %.*s", id, state, int(n), (const char*)p); else LOG("file %u %d %u %s", id, state, n, sky::hashOf(p, n).c_str()); }
+// The game's side: the bytes go into the loader's own room, its from then on (kern/placeFiles.h ldFile). No room, or more than a file can be: it failed
+void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n) {
+    if (id & TEST) { if (state == sky::FILE_FAILED) LOG("file %u %d %.*s", id & ~TEST, state, int(n), (const char*)p); else LOG("file %u %d %u %s", id & ~TEST, state, n, sky::hashOf(p, n).c_str()); return; }
+    uint8_t* to = (uint8_t*)game_fileRoom(n); if (!to) { static const char NO[] = "no memory left for a file"; to = (uint8_t*)game_fileRoom(sizeof NO); if (!to) { game_ldFile(id, sky::FILE_FAILED, nullptr, 0); return; } p = (const uint8_t*)NO; n = sizeof NO - 1; state = sky::FILE_FAILED; }
+    memcpy(to, p, n); game_ldFile(id, state, to, n);
+}
 
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
 JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean online, jlong limit, jstring hold) {
@@ -39,6 +46,6 @@ JNI(jbyteArray, storeRead)(JNIEnv* E, jclass, jstring path) { /* for the page, o
     jbyteArray r = E->NewByteArray(jsize(w->b.size())); E->SetByteArrayRegion(r, 0, jsize(w->b.size()), (const jbyte*)w->b.data()); return r;
 }
 JNI(jboolean, storeHas)(JNIEnv* E, jclass, jstring path) { return gStore->has(str(E, path)); }
-JNI(void, storeAsk)(JNIEnv* E, jclass, jint id, jstring path, jdouble urgency) { fileAsk(uint32_t(id), str(E, path).c_str(), urgency); }
+JNI(void, storeAsk)(JNIEnv* E, jclass, jint id, jstring path, jdouble urgency) { fileAsk(uint32_t(id) | TEST, str(E, path).c_str(), urgency); }
 JNI(void, storeCheck)(JNIEnv*, jclass) { gStore->check(); }
 JNI(void, storeReport)(JNIEnv*, jclass) { gStore->call([] { LOG("store %s", gStore->report().c_str()); }); }
