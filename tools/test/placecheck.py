@@ -45,7 +45,7 @@ async def car_start(cdp, start):
     return await cdp.js(f"""(() => {{ const F = {S}.F, ac = F.ac, f = new {S}.THREE.Vector3(0, 0, -1).applyQuaternion(ac.q);
         const s = F.world.landStart({json.dumps(start)}), ax = new {S}.THREE.Vector3(-Math.sin(s.heading), 0, -Math.cos(s.heading)), g = F.world.groundAt(ac.x.x, ac.x.z);
         let hit = 0; for (const p of ac.parts) for (const h of p.hull) if (F.world.treeHit?.(ac.worldPoint(h))) hit++;
-        return {{ d: Math.hypot(ac.x.x - s.pos.x, ac.x.z - s.pos.z), fx: f.dot(ax), car: ac.isCar, bike: !!ac.isBike, stats: F.world.stunts.stats, cfgStart: F.cfgStart,
+        return {{ d: Math.hypot(ac.x.x - s.pos.x, ac.x.z - s.pos.z), fx: f.dot(ax), car: ac.isCar, bike: !!ac.isBike, cfgStart: F.cfgStart,
           ground: g.type, onRoad: F.world.nearRoad ? F.world.nearRoad(ac.x.x, ac.x.z, 2) : null, hit, road: s.id === 'road' ? {{ x: Math.round(s.pos.x), z: Math.round(s.pos.z), dist: s.dist }} : null }}; }})()""")
 
 
@@ -73,7 +73,6 @@ async def run(cdp, parts, add, warns):
         add(f'stunts: {loc}: site: dry, flat and clear', r['site']['ok'], r['site']['why'])
         for n, ok, why in r['judged']:
             add(f'stunts: {n}', ok, why)
-        print(f"park: {st['stats']['tris']} triangles drawn, {st['stats']['collTris']} collision triangles, {st['stats']['draws']} draw calls", flush=True)
     if 'waterpark' in parts:  # main.js's start path for a boat that picks the water park (every boat's pose at every place: Node)
         boats = await cdp.js(f'{S}.presets.filter((d) => {S}.analyze(d).boat).map((d) => d.name)')
         for i, boat in enumerate(boats[:2]):

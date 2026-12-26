@@ -26,7 +26,7 @@ export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
 export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES = 300;
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; kern/squareStream.h Reach), by tier
-const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] }; for (const k in REACH) REACH[k].push(DRIVEN[k] + LANES);
+const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] }; /* (kern/placeRest.h REACHES) */ for (const k in REACH) REACH[k].push(DRIVEN[k] + LANES);
 const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living street', 'service', 'motorway ramp', 'trunk ramp', 'primary ramp', 'secondary ramp', 'tertiary ramp', 'busway']; // (a lane's l_class)
 const [NEAR, LIBRARY, FETCH, POST, PUT, OUT, LEAVE, LOST] = [0, 1, 2, 3, 4, 5, 6, 7]; // (kern/squareRun.h DS_*)
 
@@ -40,9 +40,9 @@ export class Squares {
     const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
-    const E = (this.E = noWorld().E), at = putIn(E, this.is), parts = !!index.p?.length; E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(this.reach = REACH[w.qName] || REACH.medium));
+    const E = (this.E = noWorld().E), parts = !!index.p?.length, own = w.real?.p && w.real.squares?.index === index; if (!own) { const at = putIn(E, this.is); E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(REACH[w.qName] || REACH.medium)); } /* (own: the place's: read there, kern/placeRest.h sqPlace; else the tests') */
     this.post = new Postbox((o, r) => this.back(o, r), (why) => { console.error(`[squares] a stream worker failed: ${why}`); E.sqDead(this.p); }); this.who = opened((...a) => this.door(...a));
-    this.p = E.sqNew(this.who, this.post.q, index.water ? 0 : 1, index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0) >>> 0; if (parts) E.sqLibrary(this.p);
+    this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, this.post.q) >>> 0 : E.sqNew(this.who, this.post.q, index.water ? 0 : 1, index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0) >>> 0; if (parts) E.sqLibrary(this.p);
   }
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }

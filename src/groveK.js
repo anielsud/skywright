@@ -11,6 +11,8 @@ const tmp = (A) => putIn(M.E, A, M.E.aalloc);
 const list = (n) => (n > 0 ? Int32Array.from(new Int32Array(M.E.memory.buffer, O()[0], n)) : []);
 
 export class GroveK {
+  // one the World's build has made (kern/placeTrees.h), which ends it
+  static at(p, lo) { start(); return Object.assign(Object.create(GroveK.prototype), { p, cut: lo, nModels: 0 }); }
   // looks: a variant { R, H, bR, bY, hit, small } each; reach: m the cells go to; lo, near, models: flora.js TIER's; tile: an outer tile's side, 0 none
   constructor(looks, { reach, lo, near, models = 0, tile = 0 }) {
     const E = start(); let N = 64; while (N < (2 * reach * 1.05) / CELL + 4) N *= 2; const L = new ArrayBuffer(looks.length * 24), f = new Float32Array(L), i = new Int32Array(L);
@@ -47,6 +49,7 @@ export class GroveK {
 
 // The grass: 16 m cells. size: records a page of each kind; subs: pages a draw
 export class LawnK {
+  static at(p) { start(); return Object.assign(Object.create(LawnK.prototype), { p }); }
   constructor(size, subs) { const E = start(); E.areset(); this.size = size; this.subs = subs; this.p = E.lwNew(tmp(Int32Array.from(size)), tmp(Int32Array.from(subs))) >>> 0; }
   free() { if (this.p) M.E.lwFree(this.p); this.p = 0; }
   clear() { M.E.lwClear(this.p); }

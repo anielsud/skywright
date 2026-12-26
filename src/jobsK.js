@@ -8,7 +8,6 @@ import { WASM } from '../vendor/kern/build.js';
 import { always, putIn } from './kernMod.js';
 import { canShare } from './ground.js';
 import { roadArrays } from './groundK.js';
-import { placeBlock } from './woodsK.js';
 
 export const [GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY, LOW, TALL, FAR, RELIEF] = Array.from({ length: 14 }, (_, k) => k);
 export const [DONE, ASKS, CANT, BAD] = [0, 1, 2, 3];
@@ -75,7 +74,7 @@ class Road extends Asker {
 }
 // (its jobs' bytes are made, and their answers read, by what asks for them: kern/flora.h)
 class Flora {
-  out(m) { return m.type === 'init' ? { ext: [], kind: WOODS, quiet: true, b: placeBlock(m.m) } : { ext: [], n: m.id, kind: m.kind, b: m.b }; }
+  out(m) { return m.type === 'init' ? { ext: [], kind: WOODS, quiet: true, b: m.b } : { ext: [], n: m.id, kind: m.kind, b: m.b }; }
   in(o, r) { return o.kind === WOODS ? null : r.end === DONE ? { id: o.n, bufs: r.bufs } : { id: o.n, err: r.why }; }
 }
 class Square {

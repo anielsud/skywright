@@ -1,5 +1,6 @@
 // Node suite: the parts kept as models (assets/models/parts.bin.gz, src/partModels.js) are what their builders make (tools/models/parts/): every number (to a millionth: a
 // sine's last bit is not the same on every machine), name and material, at each detail, in a light, a dark and a bright colour. A builder or a helper of theirs changed: run tools/models/bake.mjs.
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
@@ -29,7 +30,7 @@ async function hangarCase() {
 }
 // the stunt and water parks and the canyon jump: their meshes, what you can drive on, their boost pads and what drives them
 async function parksCase() {
-  const { PARKS } = await import('../models/parks/index.mjs'), { parkIds, parkModel, placesReady } = await import('../../src/placeModels.js'); await placesReady();
+  const { PARKS } = await import('../models/parks/index.mjs'), { parkIds, parkModel } = await import('../models/placeModels.mjs');
   const a = parkIds().sort().join(), b = Object.keys(PARKS).sort().join(), out = [{ name: 'every park has its model', ok: a === b, why: a === b ? '' : `${a} / ${b}` }];
   for (const id of a === b ? Object.keys(PARKS) : []) {
     const { mesh, ...A } = PARKS[id]().model(), { meshes, coll, ...B } = parkModel(id), M = { ...meshes(), ...meshes('chute') }; B.coll = coll(); let w = apart(Object.keys(mesh).sort(), Object.keys(M).sort(), 'meshes');
@@ -41,7 +42,10 @@ async function parksCase() {
 // each place's trees, bushes, logs and stones, and the grass: corner by corner as the renderer gets them (a step apart is the same: a half may round either way on another machine); the
 // game finds a plant for every variant it asks for; and one out to a .glb and in again
 async function plantsCase() {
-  const { PLACES, cover, pack, plantGlb, plantsOf, readPlant } = await import('../models/plants.mjs'), { coverForms, plantModel, plantsReady } = await import('../../src/plantModels.js'), { biome } = await import('../../src/floraBiome.js'), { LOCATIONS } = await import('../../src/world.js'); await plantsReady();
+  const { PLACES, cover, pack, plantGlb, plantsOf, readPlant } = await import('../models/plants.mjs'), { openModels } = await import('../../src/partModels.js'), { noWorld } = await import('../../src/worldK.js'), { plantsReady } = await import('../../src/plantModels.js'), { biome } = await import('../../src/floraBiome.js'), { LOCATIONS } = await import('../../src/world.js'); await plantsReady();
+  const F = await openModels(readFileSync(new URL('../../assets/models/plants.bin.gz', import.meta.url))), Form = (d) => ({ ball: d.ball, arrays: Object.fromEntries(['idx', 'pos', 'uv', 'nor', 'col', 'wind'].map((k) => [k, F.array(d[k])])) }), coverForms = (desert) => ['grass', desert ? 'scrub' : 'flower', 'fern'].map((k) => Form(F.H.cover[k]));
+  const plantModel = (id, at, v, q) => { const { forms: D, ...is } = F.H.plants[id].find((p) => p.at === at && p.v === v), plain = Form(D.plain); return { ...is, near: q && !is.rock ? Form(D[q]) : plain, far: q && D.lean ? Form(D.lean) : plain }; };
+  const { E } = noWorld(), inC = (p, T, n) => new T(E.memory.buffer, p, n), cstr = (s) => { const b = new TextEncoder().encode(s + '\0'), p = E.aalloc(b.length) >>> 0; inC(p, Uint8Array, b.length).set(b); return p; };
   const SIZE = { pos: 3, uv: 2, nor: 4, col: 4, wind: 4 }, out = [];
   const far = (g, form) => {
     const a = pack(g), b = form.arrays; if (a.idx.length !== b.idx.length) return `${a.idx.length / 3} triangles / ${b.idx.length / 3}`;
@@ -52,6 +56,11 @@ async function plantsCase() {
     const loc = LOCATIONS[id], L = plantsOf(id), bid = loc.city ? 'city' : loc.flora ? loc.flora.biome : id; let w = '', n = 0, asked = 0;
     for (const P of L) for (const q of [0, 1, 2, 3]) { const M = plantModel(id, P.at, P.v, q), near = P.forms[q] || P.forms.plain; w ||= far(near, M.near) || far((q && P.forms.lean) || P.forms.plain, M.far) || apart([P.H, P.R, P.sway, P.rock, P.small, P.hit, P.age, P.name], [M.H, M.R, M.sway, M.rock, M.small, M.hit, M.age, M.name]); if (w && !w.startsWith(id)) w = `${P.name}, quality ${q}: ${w}`; n++; }
     let gone = ''; for (const q of [0, 1, 2, 3]) for (const gr of biome({ ...loc, id: bid, q })) for (let v = 0; v < gr.variants; v++) { asked++; try { if (plantModel(id, gr.at, v, q).sp !== gr.sp) gone ||= `${gr.sp}: ${plantModel(id, gr.at, v, q).name}`; } catch (e) { gone ||= e.message; } }
+    // the game's own reader (kern/placeTrees.h): the plants of each quality, in the order of the biome's groups, as the file has them
+    let own = '', read = 0; for (const q of [0, 1, 2, 3]) { E.areset(); const p = E.vgAll(cstr(id), q) >>> 0, G = biome({ ...loc, id: bid, q }).flatMap((gr) => Array.from({ length: gr.variants }, (_, v) => [gr, v])); if (!p) { own ||= `quality ${q}: none`; continue; } const n = inC(p, Float64Array, 1)[0]; if (n !== G.length) { own ||= `quality ${q}: ${n}, not ${G.length}`; continue; }
+      G.forEach(([gr, v], k) => { const D = inC(p + 8 + k * 320, Float64Array, 40).slice(), M = plantModel(id, gr.at, v, q); own ||= apart([M.R, M.H, M.sway, +M.rock, +M.small, +M.hit, (gr.denseOnly ? 1 : 0) | (gr.rock ? 2 : 0) | (gr.align ? 4 : 0) | (gr.sp === 'shrub' || gr.opts?.sapling ? 8 : 0) | (gr.street ? 16 : 0), ['conifer', 'broadleaf', 'palm', 'shrub'].indexOf(gr.kind) + 1], [...D.subarray(0, 8)]);
+        [M.near, M.far].forEach((f, e) => { const d = D.subarray(10 + e * 15, 25 + e * 15), { arrays: a } = f; read++; ['pos', 'uv', 'nor', 'col', 'wind', 'idx'].forEach((k, i) => { const y = inC(d[2 + i], a[k].constructor, a[k].length); if (a[k].some((x, j) => x !== y[j])) own ||= `${M.name}, quality ${q}: another ${k}`; }); }); }); }
+    out.push({ name: `${id}: the game reads the plants as they are stored`, ok: !own && read > 0, why: own || `${read} forms` });
     out.push({ name: `${id}'s plants: the models are what tools/models/plants.mjs makes`, ok: !w, why: w || `${L.length} plants, ${n} compared` }, { name: `${id}: a model for every plant the game asks for`, ok: !gone && asked, why: gone || `${asked}` });
   }
   const C = cover(), g = [...coverForms(false), ...coverForms(true)], w = ['grass', 'flower', 'fern', 'grass', 'scrub', 'fern'].map((k, i) => far(C[k], g[i])).find(Boolean); out.push({ name: 'the grass: the models are what tools/models/plants.mjs makes', ok: !w, why: w || '' });
@@ -67,21 +76,21 @@ const placeCase = (made) => {
   return made.map(([name, a, b, by, count]) => { const L = [], M = [], w = apart(flat(a, L), flat(b, M), name) || L.map((s, i) => near(s, M[i])).find(Boolean); return { name: `${name}: the model is what tools/models/${by}.mjs makes`, ok: !w, why: w || `${count / 3} triangles` }; });
 };
 async function airportCase() {
-  const { airport, launchPieces } = await import('../models/airport.mjs'), P = await import('../../src/placeModels.js'); await P.placesReady(); const A = airport(), L = launchPieces();
+  const { airport, launchPieces } = await import('../models/airport.mjs'), P = await import('../models/placeModels.mjs'); const A = airport(), L = launchPieces();
   return placeCase([['the airport', A, P.airportModel(), 'airport', A.near.idx.length], ['the launch complex', L, P.launchPieces(), 'airport', L.reduce((n, p) => n + p.shape.idx.length, 0)]]);
 }
 // the marinas' docks; the sites they were made for; the Colorado as the landing has it, against the real one
 async function marinaCase() {
-  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../../src/placeModels.js'), { pinnedMarina } = await import('../../src/sites.js'); await P.placesReady(); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
+  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../models/placeModels.mjs'), { pinnedMarina } = await import('../../src/sites.js'); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
   const odd = ['islands', 'lauterbrunnen', 'nyc'].map((id) => [id, pinnedMarina(id)]).filter(([, s]) => s.len !== M.harbour.pier.len || s.channel !== 450 || s.side !== -1).map(([id]) => id); out.push({ name: 'every pinned harbour has the room its docks take', ok: !odd.length, why: odd.join() });
-  const { worldAt } = await import('./node/world.mjs'), W = (await worldAt('canyon')).world, m = W.marina, water = (x, z) => { const p = m.W(x, z); return W.real.waterAt(p.x, p.z, 30) ?? m.wl; }, far = Math.max(...RIVER.map(([x, y]) => Math.abs(water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
+  const { worldAt } = await import('./node/world.mjs'), W = (await worldAt('canyon')).world, m = W.marina, { quayOf } = await import('./built.js'), quay = quayOf(W), water = (x, z) => { const p = quay.W(x, z); return W.real.waterAt(p.x, p.z, 30) ?? m.wl; }, far = Math.max(...RIVER.map(([x, y]) => Math.abs(water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
   return out;
 }
 // New York's helipads and street furniture; the roofs the pads were made for, against the ones the city has
 async function helipadCase() {
-  const { helipads, PADS } = await import('../models/helipad.mjs'), { furniture } = await import('../models/furniture.mjs'), P = await import('../../src/placeModels.js'); await P.placesReady(); const A = helipads(), B = P.helipadModels(), F = furniture(), G = P.furnitureModels();
+  const { helipads, PADS } = await import('../models/helipad.mjs'), { furniture } = await import('../models/furniture.mjs'), P = await import('../models/placeModels.mjs'); const A = helipads(), B = P.helipadModels(), F = furniture(), G = P.furnitureModels();
   const out = [], w = apart(A, B, 'helipads'), v = F.length !== G.length ? 'how many' : F.map((g, i) => apart(all(g), all(G[i]), `${i}`)).find(Boolean); out.push({ name: 'the helipads: the models are what tools/models/helipad.mjs makes', ok: !w, why: w || `${Object.keys(A.pads).length} pads` }, { name: 'the street furniture: the models are what tools/models/furniture.mjs makes', ok: !v, why: v || `${F.length} models` });
-  const { worldAt } = await import('./node/world.mjs'), city = (await worldAt('nyc')).world, pads = Object.fromEntries(city.helipads.pads.map((p) => [p.name, p])), names = [Object.keys(pads).sort().join(), Object.keys(PADS).sort().join()];
+  const { worldAt } = await import('./node/world.mjs'), city = (await worldAt('nyc')).world, { deckOf } = await import('./built.js'), pads = Object.fromEntries(city.helipads.pads.map((p) => [p.name, deckOf(city, p)])), names = [Object.keys(pads).sort().join(), Object.keys(PADS).sort().join()];
   const odd = names[0] !== names[1] ? names.join(' / ') : Object.entries(PADS).filter(([k, r]) => ['hl', 'hw', 'off', 'back'].some((n) => !(Math.abs(pads[k][n] - r[n]) < 0.01))).map(([k]) => `${k}: ${['hl', 'hw', 'off', 'back'].map((n) => pads[k][n])}`).join('; ');
   const { HELIPAD_ROOFS } = await import('../../src/sites.js'), off = city.towns.city.helipads.filter((h) => { const b = HELIPAD_ROOFS[h.name], r = h.roof; return !r || !(Math.abs(r.y - b.y) < 0.01) || ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'].some((k) => !(Math.abs(r.box[k] - b[k]) < 0.01)); }).map((h) => `${h.name}: ${JSON.stringify({ y: h.roof?.y, ...h.roof?.box })}`);
   out.push({ name: 'every helipad is on the roof it was made for', ok: !odd, why: odd }, { name: 'the pinned roofs are where the city has them', ok: !off.length, why: off.join('; ') }); return out;
@@ -116,7 +125,7 @@ async function failedCase() {
   globalThis.fetch = (u, o) => { const at = String(u?.url ?? u); if (!/places\.bin\.gz(\?|$)/.test(at)) return real(u, o); asked.push(at.endsWith('?sky-dl=1') ? 'site' : 'any'); if (old) return at.endsWith('?sky-dl=1') ? real(u, o) : Promise.resolve(new Response(old)); return bad-- > 0 ? (bad ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('', { status: 503 }))) : real(u); };
   try { got = await loadModels('places', [1, 1]); bad = 9; await loadModels('places', [1, 1]).catch((e) => { said = e.message; });
     const b = Buffer.alloc(16); b.write('SKPM'); b.writeUInt32LE(4, 4); b.write('{}  ', 8); old = (await import('node:zlib')).gzipSync(b); const n = asked.length; after = await loadModels('places', [1, 1]).catch((e) => e); after = after?.H?.airport ? asked.splice(n).join() : `${after}`; } finally { globalThis.fetch = real; }
-  const ok = !!got?.H.airport && asked.join() === 'any,site,site,any,site,site' && /^places models: /.test(said); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }, { name: 'a device with the file of the release before gets the new one', ok: after === 'any,site', why: after }];
+  const ok = !!got?.H.airport && asked.join() === 'any,site,site,any,site,site' && said.startsWith(`assets/models/places.bin.gz: `); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }, { name: 'a device with the file of the release before gets the new one', ok: after === 'any,site', why: after }];
 }
 // how arrays are packed (src/modelPack.js): each way gives back the bits that went in, odd numbers too, in both modules that open them; bytes cut short, too many or spoilt are refused, never
 // read past; and so is a file in another form

@@ -1,7 +1,7 @@
 // What the draw side takes from a three geometry (its indices, its box: src/shedK.js, src/thingsK.js, tunnel.js), and the building material's tables and what of them changes by the frame.
 import * as THREE from 'three';
 import { FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
-import { NCELL, NFAC } from '../../facades.js';
+import { NCELL, NFAC, FACADES } from '../../facades.js';
 
 export function indexOf(g) {
   const n = g.attributes.position.count;
@@ -21,6 +21,6 @@ export function bldTables(ctx) {
 // a frame: the tables again when their numbers have changed (new facade programs, damage)
 export function bldFrame(ctx) {
   const T = ctx.bt; if (!T) return;
-  if (FAC_UTEX.version !== T.facVer) { ctx.gfx.textureData(T.fac, facHalves(), { width: 2, height: NFAC }); T.facVer = FAC_UTEX.version; }
+  FACADES.pull(); if (FAC_UTEX.version !== T.facVer) { ctx.gfx.textureData(T.fac, facHalves(), { width: 2, height: NFAC }); T.facVer = FAC_UTEX.version; }
   if (DMG.tex.version !== T.dmgVer) { ctx.gfx.textureData(T.dmg, DMG.data, { width: 1 + DMG_HOLES, height: DMG_SLOTS }); T.dmgVer = DMG.tex.version; }
 }

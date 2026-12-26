@@ -7,7 +7,7 @@
 #pragma once
 #include "step.h"
 #include "starts.h"
-#include "placeSteps.h"
+#include "placeWhole.h"
 namespace game { namespace outing {
 struct Facts { double voice, blades, smoke, glass, wing, skid, light; V3 tip, dir; }; // (play.h Play::Fact's, but for the smoke's place and colour, which go by the design; tip, dir: a fireboat's cannon)
 struct Kit_ { const char *ids, *names; const Facts* of; int n; u32 upright; }; static Kit_ KIT; static char why[200];
@@ -50,16 +50,16 @@ struct Flying {
       kind = starts::kind(L.boat != 0, L.car != 0, L.bike != 0, L.heli != 0, L.rocket != 0, L.vertical != 0, L.wingArea); seats = (i32*)halloc((u32)np * 4 + 4); memset(seats, 0, (u32)np * 4 + 4);
       // where: the start asked for, as this vehicle gets it here
       bool stands = false; for (int k = 0; k < np; k++) { const bench::Fact& f = *bench::factOf(P[row[k]].id); stands |= f.gear != 0 && (f.floats == 0 || f.skid != 0); }
-      double wx = 0, wz = 0; const bool afloat = L.boat != 0 || L.floats != 0 || called(w.start, "water"); const int wet = afloat ? water(false, 0, 0, false, wx, wz) : 0; starts::Place here = {}; here.water = wet != 0;
+      double wx = 0, wz = 0; const bool afloat = L.boat != 0 || L.floats != 0 || called(w.start, "water"); const int wet = afloat ? water(false, 0, 0, false, wx, wz) : 0; starts::Place here = {}; here.water = wet != 0; whole::Site site = {}; here.site = whole::siteOf(W, L.heli != 0, L.boat != 0, site); here.afloat = site.afloat;
       const Choice c = choose({L.car != 0, L.boat != 0, L.heli != 0, L.vertical != 0, L.floats != 0, L.wingArea, stands, h.hasEngine != 0}, {among(w.start, STARTS, 10, RUNWAY), among(w.land, STARTS, 10, PARK), among(w.boat, STARTS, 10, MARINA), called(w.mode, "landing")}, here);
-      strip = (int)w.rwy == 1 ? 1 : 0; stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; if (c.spawn == SPAWN_WATER) made::spawn(A, wx, wz, 0, 0, false, 0, 0); else put_ = seat(A, c.start == AIR || c.start == APPROACH ? c.start : RUNWAY, Y.x, Y.len, Y.h, L.heli != 0, L.vertical != 0, L.stall, 0);
+      strip = (int)w.rwy == 1 ? 1 : 0; stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; if (c.spawn == SPAWN_WATER) made::spawn(A, wx, wz, 0, 0, false, 0, 0); else if (c.spawn == SPAWN_AFLOAT || c.spawn == SPAWN_STAND) { made::spawn(A, site.x, site.z, site.heading, 0, false, 0, 0); if (c.spawn == SPAWN_STAND) h.xy += site.y - groundAt(site.x, site.z, INF).h - 0.031; } /* (on a roof: just touching its deck) */ else put_ = seat(A, c.start == AIR || c.start == APPROACH ? c.start : RUNWAY, Y.x, Y.len, Y.h, L.heli != 0, L.vertical != 0, L.stall, 0);
       border::game::Controls& C = *border::controlsOf(*S->B); const int ctl = (L.car != 0 || L.boat != 0) && L.heli == 0 ? 1 : L.rocket != 0 ? 2 : 0; C.setVehicle(ctl); C.setThrottle(put_.throttle); C.look.yaw = C.look.pitch = 0; C.look.dist = 1; from = V(h, x);
 
       // what it runs into and leaves behind, in the World's own memory
       goTo(home); fx = fxNew(3000, 1500); { double o[4]; sonicSize(d, n, h.radius, o); Sonic* Z = sonicNew(fx, o[0], o[1], o[2], o[3], h.mach); round = rdNew(); round->with[Whole::SONIC] = Z; } if (h.isRocket != 0) rushNew(fx); if (h.isBoat != 0) wakeNew(fx, d, n);
       const bool running = start == AIR || start == APPROACH, smokes = facts(P, row, np, running); if (kind <= 2) { caller = (Caller*)halloc(sizeof(Caller)); memset((void*)caller, 0, sizeof *caller); coNew(caller, kind, d, n, L.stall - L.stall == 0 ? hi(18, L.stall * 1.15) : INF); }
       if (called(w.mode, "rings")) { race = (Race*)halloc(sizeof(Race)); race->begin(W.data->spot.seed, W.data->spot.cloudBase, real, h.radius); } else if (called(w.mode, "landing")) { landing = (Approach*)halloc(sizeof(Approach)); landing->begin(put_.plan.s != 0 ? put_.plan.s : 1, Y.x); }
-      eye = rigNew(); sight = (Sight*)halloc(sizeof(Sight)); memset((void*)sight, 0, sizeof *sight); pic = pcNew(); void** R = round->with; R[Whole::PLAY] = play; R[Whole::FX] = fx; R[Whole::EYE] = eye; R[Whole::SIGHT] = sight; R[Whole::WEATHER] = W.wx; R[Whole::CALLER] = caller; R[Whole::RACE] = race; R[Whole::APPROACH] = landing;
+      eye = rigNew(); sight = (Sight*)halloc(sizeof(Sight)); memset((void*)sight, 0, sizeof *sight); pic = pcNew(); void** R = round->with; R[Whole::PLAY] = play; R[Whole::FX] = fx; R[Whole::EYE] = eye; R[Whole::SIGHT] = sight; R[Whole::WEATHER] = W.wx; R[Whole::WRECK] = W.wreck; R[Whole::CALLER] = caller; R[Whole::RACE] = race; R[Whole::APPROACH] = landing;
 
       // the step's, the session's
       AtHome y; afoot = rdAfoot(); rdGoes(afoot, 0, 0, 0, seats); R[Whole::AFOOT] = afoot; rig = spPerch(); double* number = anew<double>(np + 1); for (int k = 0; k < np; k++) number[k] = row[k]; static double ids = 0; Going& G = *(going = spNew(S, round, d, n, ++ids, number, np)); G.with[Going::RIG] = rig; G.with[Going::READ] = read; texts(P, row, np);
@@ -68,7 +68,7 @@ struct Flying {
       { AtHome z; char* t = S->names; int left = (int)sizeof S->names - 2; for (int k = 0; k < np; k++) { const char* q = nth(KIT.names, P[row[k]].id); const int m = border::Border::len(q) + 1; if (m > left) break; memcpy(t, q, (u32)m); t += m; left -= m; } *t = t[1] = 0; }
       h.engineRunning = play->out.on;
     }
-    S->made(p_clock(), kind, real); return true;
+    S->made(p_clock(), kind, real); S->stays = going->shut != 0; return true;
   }
   // what the frame knows of each part (play.h) -> whether any of them smokes
   bool facts(const bench::Part* P, const i32* row, int np, bool running) {
@@ -91,12 +91,6 @@ struct Flying {
     if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
   }
 };
-// the World stood on as far as its making goes by itself, for a flight before the rest of its steps are C++ (placeStand.h then does it, roads, squares and all): its grids, its water, snow and land cover.
-// Its roads are carved into the grids; their own surface and the junctions' are not laid over them yet
-static void stand() {
-  Making& m = theMaking(); { const double d[5] = {m.half, m.step, m.st, 0, m.dSt != 0 ? m.dSt : 1}; const i32 n[3] = {m.N, m.R, m.dR}; groundSet(d, n, m.H, m.Hh, m.cityL, m.cityT); }
-  const auto& at = m.data->spot; const double d[6] = {m.wl, at.rwyH, sited(m.data->id, 0, "snowline", __builtin_nan("")), m.cx, m.cz, m.cSize}; const i32 n[2] = {at.desert, m.nCover}; worldSet(d, n, m.cover); decksSet();
-}
 enum { PART_IN = 16 }; static Row<bench::Part> DESIGN; static bool UPRIGHT; // (the one that flies next)
 } }
 using game::outing::Flying;
@@ -115,8 +109,6 @@ EX(ogWords) const char* ogWords(game::Sortie* S, double* o) {
   o[0] = w.hour; o[1] = k; o[2] = called(w.moon, "full") ? 14.77 : called(w.moon, "half") ? 7.38 : called(w.moon, "crescent") ? 3.5 : called(w.moon, "new") ? 0 : __builtin_nan(""); o[3] = w.stock; return w.place;
 }
 EX(moonAge) double moonAge(double ms) { constexpr double SYNODIC = 29.530588853, NEW_MOON_2000 = 947182440.0 / 86400; const double d = ms / 86400000 - NEW_MOON_2000; return d - SYNODIC * fl(d / SYNODIC); } // (days since the last new moon at a time (ms since 1970): from a known one, 2000-01-06 18:14 UTC, and the synodic month)
-EX(ogOpened) void ogOpened() { hereIn(hereNew(game::theMaking().land)); } // (a World's making has been begun (plOpen): its natural ground, past its grids and before there are any)
-EX(ogStand) void ogStand() { OG::stand(); }
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)

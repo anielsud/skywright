@@ -23,7 +23,7 @@ import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnW
 import { quats } from '../../../src/gfx/quats.js';
 import { unpack } from '../../../src/numPack.js';
 import { indexList, cutCells } from '../../../src/tallAssemble.js';
-import { Signs } from '../../../src/signs.js';
+import { Signs } from '../signskit.js';
 import { marinaPatch } from '../../../src/sites.js';
 import { LOW, TALL } from '../../../src/cityFits.js';
 import { FarCity, loadFarCity } from './farCityK.js';

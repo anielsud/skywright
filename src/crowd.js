@@ -20,7 +20,6 @@
 // world.crowd.furn). Program-neutral: every level draws with the same program.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { furnitureModels } from './placeModels.js';
 import { STEP } from './stepClock.js';
 import { sub } from './frameBudget.js';
 import { Crew } from './crew.js';
@@ -47,9 +46,11 @@ const PEOPLE = await (async () => {
 // millisecond a frame each on the tablet).
 const MARK = { head: 'bare', glasses: false, suit: 0xff0000, suit2: 0x00ff00, boot: 0x0000ff, trim: 0x2a2c2e };
 
+// (told before a World is built, which makes its people: kern/placeRest.h crowd; 0: no figures, or nothing to draw them on)
+export const strideOf = () => (PEOPLE && typeof document !== 'undefined' ? PEOPLE.meta.stride : 0);
 export class Crowd {
-  constructor(world, busy = null) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests')
-    this.w = world; this.busy = busy; this.level = TIER[world.qName] ?? 0;
+  constructor(world, busy = null, own = 0) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests'; own: the World's own people, made with it)
+    this.w = world; this.busy = busy; this.own = own; this.level = TIER[world.qName] ?? 0;
     this.on = !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
     this.down = null; // (those knocked over, FallersK; none where there's no crowd)
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
@@ -57,7 +58,7 @@ export class Crowd {
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE;
-    const fm = this.level >= 2 ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }) : null; this.furnKinds = fm ? furnitureModels().map((geometry) => ({ geometry, material: fm })) : [];
+    this.furnished = this.level >= 2; // (the street furniture: gfx/layers/furniture.js)
     this.down = new FallersK(world.group, () => Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }));
     this.chunks = new Map(); this.k = null; // (the layout's chunks that are in, by name)
     world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
@@ -68,8 +69,8 @@ export class Crowd {
   go(k) { const c = this.chunks.get(k); if (this.chunks.delete(k)) this.k?.go(c); }
   // its people, in the World's module as it is now (made again: all of them again, the same ones)
   K(W = WorldK.of(this.w)) {
-    if (this.k?.of === W) return this.k; this.down.clear(null); this.k = new CrowdK(W, { level: this.level, meta: this.w.real.meta, stride: PEOPLE.meta.stride, busy: this.busy }, (k) => this.chunks.get(k));
-    for (const c of this.chunks.values()) this.k.come(c); if (this.w.squares) this.k.roads(); return this.k;
+    if (this.k?.of === W) return this.k; this.down.clear(null); this.k = new CrowdK(W, { level: this.level, meta: this.w.real.meta, stride: PEOPLE.meta.stride, busy: this.busy, own: this.own }, (k) => this.chunks.get(k));
+    this.own = 0; for (const c of this.chunks.values()) this.k.come(c); if (this.w.squares) this.k.roads(); return this.k;
   }
   // (where it is busiest: x, z)
   get ts() { return this.on ? this.K().busiest : null; }

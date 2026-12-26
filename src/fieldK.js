@@ -23,10 +23,10 @@ export const fieldOf = (D) => D?.F || null;
 // the ground anywhere a point at a time, for a World's own module to call (kern/outer.h Here): { E, p }, or null: a World with no real place
 const HERE = new WeakMap(); // (a World's: { E, p })
 export function hereOf(w) {
-  let h = HERE.get(w); if (h) return h; const F = fieldOf(w.real); if (!F) return null; const { E } = F; F.place(w);
-  h = { E, p: E.hereNew(F.p) >>> 0 }; HERE.set(w, h); return h;
+  let h = HERE.get(w); if (h) return h; const F = fieldOf(w.real); if (!F) return null; const { E } = F, own = w.building?.is._here; if (!own) F.place(w);
+  h = { E, p: own || E.hereNew(F.p) >>> 0, own }; HERE.set(w, h); return h;
 }
-export function hereGone(w) { const h = HERE.get(w); if (h) { HERE.delete(w); h.E.hereFree(h.p); } }
+export function hereGone(w) { const h = HERE.get(w); if (h) { HERE.delete(w); if (!h.own) h.E.hereFree(h.p); /* (own: its build's, kern/place.h plOpen: it goes with that) */ } }
 // heights at (x0 + (i0 + i) * sx, z0 + (j0 + j) * sz), ni x nj, rows of z, into out (a Float32Array). raw: World.height's (as the
 // streamed tiles take them), else World.rawHeight's; snap: World.shoreSnap; keep [a, b): columns and rows a..b-1 left alone
 export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj, raw = false, snap = false, keep = null }) {
@@ -46,7 +46,9 @@ export function latticeK(w, grid, lat) {
 
 // ---- the land past the core map (kern/outer.h), of World w: a slice at a time, by tiles.js. far: the far land's reach, tiles
 export class OuterK {
-  constructor(w, texR, far) {
+  // own: the World's own, made with it (kern/placeRest.h tiles); 0: made here, of the page's heights
+  constructor(w, texR, far, own = 0) {
+    if (own) { const F = (this.F = fieldOf(w.real)), E = (this.E = F.E); this.p = own; this.at = E.halloc(32) >>> 0; this.w = w; this.water = E.ouWater(own) >>> 0; return; }
     const F = (this.F = fieldOf(w.real)), E = (this.E = F.E), G = w.ground, L = [], P = w.real.rivers || []; for (const Q of P) for (let i = 0; i + 1 < Q.length; i++) { const a = Q[i], b = Q[i + 1]; L.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); }
     this.p = E.ouNew() >>> 0; this.at = E.halloc(32) >>> 0; F.place(w); const H = putIn(E, G.H instanceof Float32Array ? G.H : Float32Array.from(G.H)), R = L.length ? putIn(E, Float64Array.from(L)) : 0, d = putIn(E, Float64Array.of(w.size / 4, w.waterLevel, w.size / w.coreK / w.q.bake, texR, far, G.N, G.half, G.step));
     E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); this.w = w; E.hereTiles(hereOf(w).p, this.p); this.water = E.ouWater(this.p) >>> 0;

@@ -4,6 +4,13 @@
 #include "geo.h"
 #include "looks.h"
 #include "airportPlan.h"
+#include "sitePlans.h"
 EX(pdTable) const char* pdTable(int k) { return k == 1 ? LOOKS : k == 2 ? SITES : k == 3 ? WEATHERS : PLACES; } // (as text: the places; their looks, their sites, the kinds of weather)
 // the airport's plan: LEVEL's four and KEEP's four, then the numbers by themselves
 EX(pdPlan) const double* pdPlan() { using namespace plan; static double o[32 + 24]; memcpy(o, LEVEL, sizeof LEVEL); memcpy(o + 16, KEEP, sizeof KEEP); const double v[24] = {INX0, INX1, INZ, CORNER_X, CORNER_Z, FENCE_OUT, KEEP_ROAD, KEEP_BUILDING, FX0, FX1, FZ, GATE_HALF, BOX, ROAD_X0, ROAD_W, GATE_X, GATE_Z, ALS_START, ALS_ROWS, ALS_STEP, ALS_HALF, ALS_WIDE, LOC_Z, TAXI_X0}; memcpy(o + 32, v, sizeof v); return o; }
+// the parks' plans (sitePlans.h): the numbers by themselves, in the order src/placeK.js PARKS has their names; then a look's (its ground, its worn track; k: which), its name and its boards'
+EX(pdParks) const double* pdParks() { using namespace parkPlan; static double o[35]; const double v[35] = {RT, TW, LANE, BANK, LINK, BOWL_R, BOWL_DEG, XS, PAD[0], PAD[1], FLAT, BLEND, FILL, START, HK, STEEP, THETA, LIP, RL, STRIP, SPAWN, WET[0], WET[1], WET[2], WET[3], WET_START, WET_Z, SEEN, WET_SEEN, padPlan::HALF, padPlan::RAISE, padPlan::SPILL, padPlan::SITE, padPlan::RAMP, padPlan::RAMP_W}; memcpy(o, v, sizeof v); return o; }
+EX(pdLook) const char* pdLook(int k, int what) { return k < 0 || k > 3 ? 0 : what ? parkPlan::THEMES[k].signs : parkPlan::THEMES[k].id; }
+EX(pdPaint) u32 pdPaint(int k, int worn) { return worn ? parkPlan::THEMES[k & 3].worn : parkPlan::THEMES[k & 3].dirt; }
+// the canyon jump over a gap (its width, its rims' heights): sitePlans.h Flight's numbers
+EX(pdFlight) const double* pdFlight(double gap, double hA, double hB) { static parkPlan::Flight f(1, 0, 0); f = parkPlan::Flight(gap, hA, hB); return &f.yB; }

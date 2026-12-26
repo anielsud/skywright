@@ -14,8 +14,8 @@ import { SolidsK } from '../../src/solidsK.js';
 import { CrowdK } from '../../src/peopleK.js';
 import { Effects } from '../../src/effects.js';
 import { NavLights } from '../../src/navLights.js';
-import { Signs } from '../../src/signs.js';
-import { furnitureModels } from '../../src/placeModels.js';
+import { Signs } from './signskit.js';
+import { furnitureModels } from '../models/placeModels.mjs';
 import { bridgesFile, openBridges } from '../../src/bridges.js';
 import { buildingMaterial, updateBuildingLights, DMG } from '../../src/buildings.js';
 import { pieces } from '../../src/gfx/layers/pieces.js';
@@ -137,7 +137,7 @@ const CASES = {
   // buildings knocked about: chunks, glass, mounds, marks, hollows, a falling top; and the street's furniture
   async wreck({ W, ok, add }) {
     const X = W.destruct, T = W.towns, fx = new Effects({ world: W }), E = new Map(); for (const g of [T.city ? null : T.grid, T.city?.grid]) if (g) for (const a of g.values()) for (const e of a) if (e.dk && e[3] > 3 && !e.through && !e.passage) E.set(e.dk, e); const L = [...E.values()].sort((a, b) => b[3] - a[3]), at = (e, up) => { const o = X.get(e).ob; return new THREE.Vector3(o.x + o.ux * o.hl * 0.98, e[1] + e[3] * up, o.z + o.uz * o.hl * 0.98); };
-    const fm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }), K = WorldK.of(W), k = new CrowdK(K, {}), crowd = { w: W, furnKinds: furnitureModels().map((geometry) => ({ geometry, material: fm })), group: new Place('crowd'), k: null }, ver = [0, 0, 0], furnish = (j) => { const n = Math.floor(R() * 40), p = K.E.halloc(n * 64 + 64) >>> 0; new Float32Array(K.E.memory.buffer, p, n * 16).set(Float32Array.from({ length: n * 16 }, () => jig(200))); new Float64Array(K.E.memory.buffer, k.fp, 27).set([p, n, ++ver[j], -100, -100, -100, 100, 100, 100], j * 9); };
+    const fm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }), K = WorldK.of(W), k = new CrowdK(K, {}), crowd = { w: W, furnished: true, furnKinds: furnitureModels().map((geometry) => ({ geometry, material: fm })), group: new Place('crowd'), k: null }, ver = [0, 0, 0], furnish = (j) => { const n = Math.floor(R() * 40), p = K.E.halloc(n * 64 + 64) >>> 0; new Float32Array(K.E.memory.buffer, p, n * 16).set(Float32Array.from({ length: n * 16 }, () => jig(200))); new Float64Array(K.E.memory.buffer, k.fp, 27).set([p, n, ++ver[j], -100, -100, -100, 100, 100, 100], j * 9); };
     const F = { world: Object.create(W, { crowd: { value: crowd }, qName: { value: 'high' } }) }, ids = ['world.destruct.group', 'world.crowd.furn'], seen = new Map(); X.reset(); R = mulberry32(8); const B = await both(ids, F, { caster: true }); let tops = 0, pools = 0, hol = 0; X.fx = fx; look(L[0][0] + 80, 60, L[0][2], L[0][0], 0, L[0][2]);
     const { destructStats } = await import('../../src/gfx/layers/destruct.js');
     const hour = (i) => { W.time = W.wx.heap[W.wx.at('time', 1)] = 9 + (i % 30) / 2; updateBuildingLights(W, W.t); }, was0 = W.time; const r = await run(B, 150, (i) => { hour(i);
@@ -158,7 +158,7 @@ const CASES = {
   async sites({ W, ok, add, presets }) {
     const sky = W.W, seen = new Map(), at = (k) => W.wx.at(k, 1), put = (k, v) => { W.wx.heap[at(k)] = v; }, G = W.group, was = [W.high, G.visible, W.towns.group.visible, W.windBase.clone()], casts = (q) => (id) => castersOf(shadowCfg(q) ? q : null).has(id); let bad = '', idle = 0, frames = 0, hung = 0;
     const tall = presets.filter((d) => analyze(d)?.vertical), stand = (i) => (i < 0 ? W.pad.setStand(null) : W.pad.setStand(JSON.parse(JSON.stringify(i ? tall.find((d) => d.name !== 'Rocket') || tall[0] : tall.find((d) => d.name === 'Rocket') || tall[0])), i ? null : STOCK_FIT)); if (W.marina && !W.marina.mooredMesh) W.marina.buildBoats();
-    if (W.towns.landmarks && !W.towns.landmarks.scan && c0.place === 'nyc') throw new Error('no statue'); const race = new RingRace(W, { radius: 6 }, 'pilot'), N = () => race.N, spots = [['pad', W.pad], ['marina', W.marina], ['park', W.stunts?.park.O], ['evel', W.stunts?.evel?.O], ['water', W.waterParks?.park.O], ['statue', W.towns.landmarks?.statuePos], ['helipad', W.helipads?.start && { x: W.helipads.start.cx, z: W.helipads.start.cz }]].filter(([, p]) => p);
+    if (W.towns.landmarks && !W.towns.landmarks.scan && c0.place === 'nyc') throw new Error('no statue'); const race = new RingRace(W, { radius: 6 }, 'pilot'), N = () => race.N, spots = [['pad', W.pad], ['marina', W.marina], ['park', W.stunts?.park.O], ['evel', W.stunts?.evel?.O], ['water', W.waterParks?.park.O], ['statue', W.towns.landmarks?.statuePos], ['helipad', W.helipads?.start && W.helipads.start.pos]].filter(([, p]) => p);
     const hour = () => { const n = pick([0, 0, 1]); put('night', n); { const k = pick([0, 0.4, 0.6, 1]); put('dark', k); W.W = { ...sky, dark: k }; } put('lights', pick([0, R(), 1])); put('windows', pick([0, R(), 1])); put('lightsK', pick([0, 0.31, R(), 1])); };
     stand(0);
     try {

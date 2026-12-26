@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { TapeCore } from './tapecore.js';
 import { keptLine } from './keptLine.js';
-export const nodeSuite = { files: ['kern/cityStream.h', 'kern/cityTables.h', 'kern/cityDraw.h', 'kern/town.h', 'kern/cityBuild.h', 'kern/cityJobs.h', 'kern/queue.h', 'kern/horizon.h', 'src/realCity.js', 'src/farCity.js', 'src/solidsK.js', 'src/worldK.js', 'src/jobsK.js', 'tools/test/citystream.js'], headless: true };
+export const nodeSuite = { files: ['kern/placeSkyline.h', 'kern/cityStream.h', 'kern/cityTables.h', 'kern/cityDraw.h', 'kern/town.h', 'kern/cityBuild.h', 'kern/cityJobs.h', 'kern/queue.h', 'kern/horizon.h', 'src/realCity.js', 'src/farCity.js', 'src/solidsK.js', 'src/worldK.js', 'src/jobsK.js', 'tools/test/citystream.js'], headless: true };
 export const cases = () => ['low', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 40 }));
 const HOUR = [1, 0.2, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1], own = (value) => ({ value, writable: true, configurable: true }), hash = (...L) => { const h = createHash('md5'); for (const A of L) if (A) h.update(new Uint8Array(A.buffer || A, A.byteOffset || 0, A.byteLength)); return h.digest('base64').slice(0, 12); };
 const num = String, nums = (L) => (L ? Array.prototype.join.call(L, ' ') : '-');
@@ -43,15 +43,15 @@ export class Side {
 }
 
 export async function runCase(c) {
-  const { nodeWorld } = await import('./node/world.mjs'), { CityScenery } = await import('../../src/realCity.js'), { show } = await import('../../src/showK.js'), { mulberry32 } = await import('../../src/noise.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick } = await import('../../src/stepClock.js');
+  const { nodeWorld } = await import('./node/world.mjs'), { CityScenery, skyHow } = await import('../../src/realCity.js'), { WorldK } = await import('../../src/worldK.js'), { show } = await import('../../src/showK.js'), { mulberry32 } = await import('../../src/noise.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick } = await import('../../src/stepClock.js');
   const out = [], bad = new Map(), no = (k, why) => { (bad.get(k) || bad.set(k, []).get(k)).push(why); }, ok = (name, k, more = '', and = true) => { const L = bad.get(k) || []; out.push({ name: `${c.id}: ${name}`, ok: !L.length && !!and, detail: `${L.length} wrong${L.length ? ': ' + L.slice(0, 4).join(' | ').slice(0, 1800) : ''} ${more}` }); };
   const [q, how] = c.id.split(' '), { world: W0 } = await nodeWorld('nyc', q), was = W0.towns.city, fitted = q !== 'medium', sees = { position: null, quaternion: { x: 0, y: 0, z: 0, w: 1 } }; was.free();
   let D = W0.real; /* (as the game has it: on the new streets, with the far city, as a start loads them (kern/placeOpen.h). Medium: the old streets' part of it, as a place without them) */
   if (fitted) { const { started, plain } = await import('./node/world.mjs'), { D: G } = await started('nyc', q); if (G !== D) throw new Error('another place'); const N = Object.create(D, { squares: own(G.squares), farCity: own(G.farCity) }); plain(D); D = N; }
   const at = [-1500, 2500], work = how === 'workers', { Runner } = await import('../../src/jobsK.js'), draw = mulberry32(11); if (work) globalThis.Worker = class extends Hand { constructor() { super(Runner); } };
-  const w = Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees) }), B = new Side((v) => new CityScenery(v, D, W0.group), w, D, W0.group, q, pen);
+  const w = Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees) }), B = new Side((v) => { /* (as the World's build makes its own: kern/place.h buildTowns, cityStands) */ const { E } = WorldK.of(W0), p = E.skNew(['low', 'medium', 'high', 'ultra'].indexOf(q), skyHow(D), fitted ? 1 : 0) >>> 0, C = new CityScenery(v, D, W0.group, p), a = E.halloc(16) >>> 0; new Float64Array(E.memory.buffer, a, 2).set(at); if (E.skOpen(p, a, 1) < 0) throw new Error('a piece of its file is broken'); E.hfree(a); C.stands(); return C; }, w, D, W0.group, q, pen);
   // its buildings are marked as the game marks them (kern/touch.h): a wreck of its own, and what stands in the World is its city's
-  const { Destruction } = await import('../../src/destruction.js'), { WorldK } = await import('../../src/worldK.js'), wreck = new Destruction(Object.create(W0, { towns: own({ city: B.city }), group: own({ add() {} }) })), hits = WorldK.of(W0).hits; Object.defineProperty(hits, 'grid', { value: B.city.grid, configurable: true }); w.destruct = wreck; wreck.here();
+  const { Destruction } = await import('../../src/destruction.js'), wreck = new Destruction(Object.create(W0, { towns: own({ city: B.city }), group: own({ add() {} }) })), hits = WorldK.of(W0).hits; Object.defineProperty(hits, 'grid', { value: B.city.grid, configurable: true }); w.destruct = wreck; wreck.here();
   let here = false; /* (with workers: the test stepper's clock for a while, as a browser check has it: what was asked of them is given up and made here) */
   const cam = { x: at[0], y: 300, z: at[1] }, step = (dt = 1 / 30) => stepping(() => { sees.position = cam; stepTick(dt); if (!work) B.city.update(dt, cam); }) ?? (work && (Hand.turn(draw), here ? stepping(() => B.city.update(dt, cam)) : B.city.update(dt, cam)));
   const idle = () => { const v = B.city.waiting; return !v.tall && !v.low && !v.far && !v.relief; };

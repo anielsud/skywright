@@ -10,7 +10,7 @@
 // face towards -x. Builder frames: setFrame(x, y, z, yaw) maps local +z to world (sin yaw, cos yaw).
 import { Builder, C } from '../../src/buildings.js';
 import { farToo, TERMINAL, TOWER, RADAR, HANGARS, FIRE, STANDS, APRON_MASTS } from '../../src/airportPlan.js';
-import { HALF } from '../../src/launchpad.js';
+import { N } from './parks/plan.mjs';
 
 // a Builder's arrays as they are kept
 export const shapeOf = (B) => ({ pos: B.pos.slice(0, B.n * 3), nor: B.nor.slice(0, B.n * 3), uv: B.uv.slice(0, B.n * 2), col: B.col.slice(0, B.n * 3), atl: B.atl.slice(0, B.n * 4), idx: B.idx.slice(0, B.ni) });
@@ -351,7 +351,7 @@ export function launchPieces() {
   const at = (lx, lz) => { const A = new Builder(); out.push((now = { at: [lx, lz], A, lamps: [], solids: [] })); return A; }, solid = (lx, lz, r, y0, y1) => now.solids.push([lx, lz, r, y0, y1]), lamp = (lx, ly, lz, c) => now.lamps.push([lx, ly, lz, c]);
   // lightning masts at the slab corners (tall, thin, red light on top)
   for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const lx = i * (HALF + 4), lz = j * (HALF + 4), A = at(lx, lz), h = 34;
+    const lx = i * (N.HALF + 4), lz = j * (N.HALF + 4), A = at(lx, lz), h = 34;
     A.cyl(0, 0, -0.5, 0.4, 0.9, 0.9, 8, C.CONCRETE, 0xb8b4ac, { cap: true });
     A.cyl(0, 0, 0.4, h, 0.35, 0.12, 6, C.PLAIN, 0xc8ccd0); A.cyl(0, 0, h, h + 3, 0.05, 0.05, 4, C.PLAIN, 0x9a9ea4);
     lamp(lx, h + 0.2, lz, [1, 0.12, 0.08]); solid(lx, lz, 0.6, -1, h + 3);

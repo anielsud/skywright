@@ -20,32 +20,26 @@
 // Drawn by src/gfx/layers/destruct.js: debris chunks, glass, rubble mounds, scorch marks, burnt hollows, and a toppling top.
 //
 import { Place } from './place.js';
-import { C, buildingMaterial, wallPx } from './buildings.js';
+import { buildingMaterial, wallPx } from './buildings.js';
 import { WorldK } from './worldK.js';
 import { putIn } from './kernMod.js';
 
-const TIER = {
-  low: { chunks: 110, shards: 50, dust: 0.3, fires: 3, mounds: 24 },
-  medium: { chunks: 240, shards: 120, dust: 0.5, fires: 5, mounds: 40 },
-  high: { chunks: 480, shards: 260, dust: 1, fires: 9, mounds: 64 },
-  ultra: { chunks: 720, shards: 380, dust: 1.2, fires: 12, mounds: 64 },
-};
 const NOTE = 8, STUFF = ['stone', 'fuel', 'wood', 'metal', 'glass']; // (kern/wreck.h Note; what a blow sounds of: kern/sound.h hit)
 const COUNTS = ['buildings', 'slots', 'chunks', 'anims', 'proxies', 'fires', 'mounds', 'shards', 'scorch', 'cav', 'free', 'later'], FREE = 254; // (wrCount; how many buildings can be cut or holed at once)
 const num = (dk) => +dk.slice(1); // (a building's name is a letter and its number in the place's list)
 
 export class Destruction {
   constructor(world) {
-    this.w = world; this.T = TIER[world.qName] || TIER[world.qBase] || TIER.medium;
+    this.w = world;
     this.group = new Place('destruction'); world.group.add(this.group); // (empty: whether it is to be drawn)
     this.K = null; this.p = 0; this.of = []; // (of: the city's stream and the villages' houses it was told of)
     this.bmat = buildingMaterial({ cellPx: wallPx(world.qName), interiors: false, lean: world.qName === 'low' }); // (a falling top's walls)
     this.ready = true;
   }
-  // its side in the World's module, made with the first flight in it; the module made again (never in a flight): all whole again
+  // its side in the World's module, made with it (kern/placeRest.h ruin); the module made again (never in a flight): all whole again
   here() {
     const K = WorldK.of(this.w), E = K.E; if (K !== this.K) {
-      if (this.p) { this.reset(); this.K.E.wrEnd(this.p); } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, Int32Array.of(T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.nTop = E.wrTops(this.p) >>> 0; this.of = []; this.looksIn = null; K.hits.look();
+      if (this.p) { this.reset(); this.K.E.wrEnd(this.p); } this.K = K; this.p = E.plWreck(['low', 'medium', 'high', 'ultra'].indexOf(this.w.qName)) >>> 0; this.O = E.answer() >>> 0; this.nTop = E.wrTops(this.p) >>> 0; this.of = []; this.looksIn = null; K.hits.look();
     }
     const T = this.w.towns, city = T?.city?.S || 0, H = T?.city ? null : T?.grid?.homes, homes = H?.live && H.E.memory === E.memory ? H.p : 0; if (this.of[0] !== city || this.of[1] !== homes) { this.of = [city, homes]; E.wrOf(this.p, city, homes); } return E;
   }

@@ -2,7 +2,7 @@
 // and the hour on them. A set is one file of the Stage's (stage.h pic::walls_low ..): the stored pictures (assets/walls), fetched and baked by the host (kern/atlas.cpp), put straight into
 // textures made here (Stage::walls). With them, the tables the wall programs read, which change while a place is flown over: they are sent again when they have (sync).
 //   MEAN      the cells' average colours, a row a quality's size: what a far wall is drawn in
-//   FACADES   the ways a wall is put together (a shop under flats, a band, a cornice): 16 bytes each, told by whoever adds one (Words)
+//   FACADES   the ways a wall is put together (a shop under flats, a band, a cornice): 16 bytes each (cityMesh.h facade), from number NCELL on
 //   HOLES     what has been knocked out of them: the World's (wreck.h)
 //   CODES, LCODES  what a cell is: cells.h; baked with the lean walls' layers
 #pragma once
@@ -10,14 +10,13 @@
 #include "cells.h"
 #include "wreck.h"
 namespace game { namespace facade {
-struct Words { u8 b[cells::PROGRAMS * 16]; }; static Words WORDS; // (the game's, whichever World added them)
 enum { HOLED = SLOTS * DROW };
 struct Sheet {
-  u32 pic[Walled::PICS]; u8 mean[cells::CELLS * 4 * cells::MEANS]; bool sent; u8 words[sizeof(Words)]; float holes[HOLED];
+  u32 pic[Walled::PICS]; u8 mean[cells::CELLS * 4 * cells::MEANS]; bool sent; u8 words[cells::PROGRAMS * 16]; float holes[HOLED];
   // the tables as they are now. A wall's first four numbers, half a number each: the low halves, then the high
   void sync(Kit& K, const Wreck* w) {
     const bool all = !sent; sent = true; if (!pic[Walled::FACADES]) return;
-    if (all || differ(words, WORDS.b, sizeof words / 4)) { memcpy(words, WORDS.b, sizeof words); float* o = anew<float>(cells::PROGRAMS * 8); const u16* q = (const u16*)words; for (int k = 0; k < cells::PROGRAMS; k++) for (int c = 0; c < 4; c++) { o[k * 8 + c] = q[k * 8 + c * 2]; o[k * 8 + 4 + c] = q[k * 8 + c * 2 + 1]; } K.texels(pic[Walled::FACADES], 2, cells::PROGRAMS, o, cells::PROGRAMS * 32); }
+    u8* const own = words + vil::NCELL * 16; const u32 many = sizeof words - vil::NCELL * 16; if (all || differ(own, vil::facW, many / 4)) { memcpy(own, vil::facW, many); float* o = anew<float>(cells::PROGRAMS * 8); const u16* q = (const u16*)words; for (int k = 0; k < cells::PROGRAMS; k++) for (int c = 0; c < 4; c++) { o[k * 8 + c] = q[k * 8 + c * 2]; o[k * 8 + 4 + c] = q[k * 8 + c * 2 + 1]; } K.texels(pic[Walled::FACADES], 2, cells::PROGRAMS, o, cells::PROGRAMS * 32); }
     if (!w) { bool whole = !all; for (int s = 0; whole && s < HOLED; s++) whole = holes[s] == (s % DROW ? 0 : 1e9f); if (whole) return; for (int s = 0; s < HOLED; s++) holes[s] = s % DROW ? 0 : 1e9f; } else if (!all && !differ(holes, w->D, HOLED)) return; else memcpy(holes, w->D, sizeof holes);
     K.texels(pic[Walled::HOLES], 1 + HOLES, SLOTS, holes, sizeof holes);
   }

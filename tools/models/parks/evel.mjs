@@ -1,6 +1,6 @@
-// The daredevil canyon jump (src/evelJump.js): its run-up, launch ramp, landing ramp and run-out, the signs, flags,
+// The daredevil canyon jump (plan.mjs evelFlight): its run-up, launch ramp, landing ramp and run-out, the signs, flags,
 // grandstands, TV towers and floodlights, and the parachute. Built for the gap the game found (planEvel: P).
-import { evelFlight, landing, LIP, STRIP, SPAWN, SW, OVER } from '../../../src/evelJump.js';
+import { evelFlight, landing, LIP, STRIP, SPAWN, SW, OVER } from './plan.mjs';
 import { Site, Geo, THEMES, V, Y, PAINT, col, ATLAS } from './kit.mjs';
 
 export class EvelJump extends Site {
