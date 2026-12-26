@@ -7,41 +7,20 @@ import './bikeParts.js';
 import './supersonicParts.js';
 import './boatParts.js';
 import './stockLiveries.js';
-import { LIVERIES } from './liveries.js';
-import { ROUND_EXTRAS, look } from './bench.js';
+import { look } from './bench.js';
 import { always } from './kernMod.js';
 import { WASM } from '../vendor/kern/designs.js';
+import { partScale, POWER_RANGE, BURN_RANGE } from './page/sizes.js';
+import { codeIn, codeOut } from './page/share.js';
 
-export const partScale = (p) => p.scale || [1, 1, 1];
 export function partMatrix(p, out = new THREE.Matrix4()) {
   const [sx, sy, sz] = partScale(p);
   return out.compose(new THREE.Vector3(...p.pos), new THREE.Quaternion(...p.quat), new THREE.Vector3(p.mirror ? -sx : sx, sy, sz));
 }
 
 // ---------- resizing ----------
-// Long round extras resize like bodies; wings/tails by span and chord; everything else by one uniform Size.
-const isFin = (id) => PARTS[id].attach === 'fin'; // fins are built span-up (+Y), thickness along X
-// The sliders a part offers: [key, label, min, max]
-export function sizeSliders(id) {
-  const d = PARTS[id]; if (!d) return [];
-  if (d.cat === 'fuselage' || ROUND_EXTRAS.has(id)) return [['len', 'Length', 0.5, 3], ['dia', 'Diameter', 0.5, 2.5]];
-  if (d.wing) return [['span', 'Span', 0.5, 2.5], ['chord', 'Chord', 0.5, 2]];
-  return [['size', 'Size', 0.5, 2.5]];
-}
-// Which local scale components ([x, y, z]) a slider drives. Chord also scales thickness so the airfoil keeps its shape.
-export function sizeAxes(id, key) {
-  if (key === 'len') return [2];
-  if (key === 'dia') return [0, 1];
-  if (key === 'span') return [isFin(id) ? 1 : 0];
-  if (key === 'chord') return [2, isFin(id) ? 0 : 1];
-  return [0, 1, 2];
-}
-export const sizeValue = (p, key) => partScale(p)[sizeAxes(p.id, key)[0]];
-export const thrustScale = (p) => { const [sx, sy, sz] = partScale(p); return Math.cbrt(sx * sy * sz) ** 2; }; // thrust grows with intake / prop disc area
-// Engine tuning: power multiplies stock thrust (0.25–3); rockets also carry a burn time in seconds.
-export const POWER_RANGE = [0.2, 3], BURN_RANGE = [5, 120];
-export const partPower = (p) => p.power ?? 1;
-export const partBurn = (p) => p.burn ?? PARTS[p.id].engine?.burn ?? 0;
+// (the page's: page/sizes.js)
+export { partScale, sizeSliders, sizeAxes, sizeValue, thrustScale, POWER_RANGE, BURN_RANGE, partPower, partBurn } from './page/sizes.js';
 export function mirroredOf(p) {
   const m = { ...p, pos: [-p.pos[0], p.pos[1], p.pos[2]], quat: [p.quat[0], -p.quat[1], -p.quat[2], p.quat[3]], mirror: !p.mirror };
   if (p.scale) m.scale = [...p.scale]; // don't share the array with the original
@@ -97,24 +76,12 @@ export function makePresets() {
 }
 
 // ---------- the share code ----------
-const text = (o, t) => { o.push(t.length); for (let i = 0; i < t.length; i++) o.push(t.charCodeAt(i)); };
 export function cloneDesign(d) { return JSON.parse(JSON.stringify(d)); }
 export function encodeDesign(d) {
-  const o = [], num = (v) => o.push(v ?? NaN), state = (v) => o.push(v === undefined ? 0 : v === null ? 2 : 1, v ?? NaN);
-  text(o, String(d.name ?? '')); text(o, d.livery ? String(d.livery) : ''); o.push(d.vertical ? 1 : 0, d.parts.length);
-  for (const p of d.parts) { text(o, p.id); o.push(...p.pos, ...p.quat, p.mirror ? 1 : 0); num(p.color); num(p.parent); o.push(p.scale ? 1 : 0, ...(p.scale || [0, 0, 0])); state(p.power); state(p.burn); }
-  const E = kern(), at = E.shareRoom(o.length) >>> 0; new Float64Array(E.memory.buffer, at, o.length).set(o);
+  const o = codeIn(d), E = kern(), at = E.shareRoom(o.length) >>> 0; new Float64Array(E.memory.buffer, at, o.length).set(o);
   const q = E.shareCode(at) >>> 0, n = new Int32Array(E.memory.buffer, q, 1)[0], b = new Uint8Array(E.memory.buffer, q + 4, n); let code = ''; for (let i = 0; i < n; i += 8192) code += String.fromCharCode(...b.subarray(i, i + 8192)); return code;
 }
 export function decodeDesign(s) {
   const E = kern(), code = String(s), at = E.shareRoom(code.length) >>> 0, A = new Float64Array(E.memory.buffer, at, code.length); for (let i = 0; i < code.length; i++) A[i] = code.charCodeAt(i);
-  const p = E.shareRead(at, code.length, ...POWER_RANGE, ...BURN_RANGE) >>> 0; if (!p) throw new Error('not a design’s code');
-  const D = given(E, p); let k = 0; const word = () => { let t = ''; for (let n = D[k++]; n > 0; n--) t += String.fromCharCode(D[k++]); return t; }, list = () => { const n = D[k++]; return n < 0 ? undefined : Array.from(D.subarray(k, (k += n)), (v) => (v === v ? v : null)); }, some = () => { const v = D[k++]; return v === v ? v : null; };
-  const name = word(), livery = word(), vertical = D[k++] === 1, parts = [];
-  for (let n = D[k++]; n > 0; n--) {
-    const id = word(), q = { id, pos: list(), quat: list(), mirror: D[k++] === 1 }, long = D[k++], color = some(), parent = some(), scale = list(), power = some(), burn = some();
-    q.color = long > 4 ? color : undefined; q.parent = long > 5 ? parent : undefined;
-    if (scale.length) q.scale = scale; if (power !== null) q.power = power; if (burn !== null) q.burn = burn; if (PARTS[id]) parts.push(q);
-  }
-  return { name: name || 'Imported', ...(LIVERIES[livery] ? { livery } : {}), ...(vertical ? { vertical: true } : {}), parts };
+  const p = E.shareRead(at, code.length, ...POWER_RANGE, ...BURN_RANGE) >>> 0; if (!p) throw new Error('not a design’s code'); return codeOut(given(E, p));
 }

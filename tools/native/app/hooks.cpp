@@ -2,7 +2,7 @@
 //   1. another C++ module's: called straight
 //   2. the app's own: elsewhere, listed here so that the list is whole
 //        p_clock, p_ids     kern/native/host.cpp          p_less   kern/mem.h (nothing to tell: one memory)        p_now   kern/scene.h (nothing: nobody keeps a place of its own)
-//        fileAsk            store_app.cpp                 p_place  placeHost.cpp        p_piece (job modules)   kern/jobGround.h
+//        fileAsk            store_app.cpp                 p_place  placeHost.cpp        p_piece (job modules)   kern/jobGround.h        p_yard   yardHost.cpp
 //   3. the page's: none. What the page plays and shows goes over the border as messages (kern/border.h: Sound, Readouts, Run)
 //   4. NOT PORTED YET: still JavaScript on the website. Each stops the app with its name, for a made-up answer (a flat ground, a wall that isn't there) would only be found much later
 // (build.sh compares this file with kern/'s list: one that is missing here would quietly get its weak answer, a nought)
@@ -57,7 +57,6 @@ NOT_YET(double, p_living, (int what, double, double, double, double), "src/peopl
 NOT_YET(double, p_street, (int what, double, double, double, double), "src/trafficK.js (kern/traffic.h: the old roads' points and surface, the walker knocked)")
 NOT_YET(int, p_within, (int what, double, double), "src/towns.js (kern/signs.h: is it in a building's own boxes)")
 NOT_YET(void, p_ask, (int what, double, double, double), "src/flightK.js (kern/flight.h: a world that is not a World's, tests alone)")
-NOT_YET(int, p_yard, (int what, uptr), "src/hangar.js (kern/yard.h: the vehicle on the bench built, moved, met by a ray)")
 NOT_YET(int, p_chunk, (int what, int), "src/layout/runtime.js (kern/world.h: a layout's chunk stood on)")
 NOT_YET(double, p_outside, (uptr, double what, double), "src/worldK.js (kern/world.h: the ground past the grids of a place not made here)")
 NOT_YET(double, p_raw, (uptr, double what, double), "src/worldK.js (kern/world.h: the natural ground of a place not made here)")

@@ -3,12 +3,14 @@
 //   put part (-1: nothing)      point what, id, x, y, width, height, button, other      wheel      key bit, down; loose: the control check's      hold: a button or a slider is held      dots      frame
 //   choose i      undo      redo      sym n      nudge moved, axis, way, first, held s, ticks      straight      tune burn, value, first      size axes (a bit each), value, first
 //   move x, y, z, first      align axis, whole      flip      paint colour      cut      clear      build whole
+//   questions, of a design that needn't be the one here; more: the rest follows in another, only the last is answered      weigh more, upright, parts -> what it amounts to      code more, the design as share.h encode has it -> the code it's shared by
+//   read more, the power's and the burn's range, a code -> the design in it (share.h decode), nothing: it isn't one
 //   design: the numbers (Yard::tells), then the parts and what it amounts to, after each thing that changed any of it      loaded: another design's words      named      did: what to say or sound (Yard::Did)
 //   shown: on: the hangar's open; told: how many `design`s have been told
 #define HANGAR_SHOWS(X, R) X(on) X(told)
 #define HANGAR_TELLS(X, F) X(design) X(loaded) X(named) X(did)
 #define HANGAR_TAKES(X, R)
-#define HANGAR_HEARS(X, F) X(load) X(more) X(name) X(again) X(hour) X(put) X(point) X(wheel) X(key) X(loose) X(hold) X(dots) X(frame) X(choose) X(undo) X(redo) X(sym) X(nudge) X(straight) X(tune) X(size) X(move) X(align) X(flip) X(paint) X(cut) X(clear) X(build)
+#define HANGAR_HEARS(X, F) X(load) X(more) X(name) X(again) X(hour) X(put) X(point) X(wheel) X(key) X(loose) X(hold) X(dots) X(frame) X(choose) X(undo) X(redo) X(sym) X(nudge) X(straight) X(tune) X(size) X(move) X(align) X(flip) X(paint) X(cut) X(clear) X(build) X(weigh) X(code) X(read)
 SECTION(Hangar, HANGAR, 6, 0)
 static ::game::bench::Yard* yardOf(Border& B) { auto* Y = B.its<::game::bench::Yard>(Hangar::NO); if (!Y) { AtHome s; Y = (::game::bench::Yard*)halloc(sizeof(::game::bench::Yard)); Y->begin(); B.with[Hangar::NO] = Y; } return Y; } // (made at the first need of it)
 // what came of it, told: what there's no room for now goes after the next thing done, or with the next frame
@@ -54,7 +56,14 @@ static void hangarDo(Border& B, Hangar::Hear what, const double* v, int n, const
   }
   tellHangar(B, Y);
 }
-static void hear(Border& B, Hangar::Hear what, const Rec& r) { hangarDo(B, what, r.v(), r.nums, r.text(), r.bytes, r.at * 1000); }
+static void hangarAsked(Border& B, Hangar::Hear what, const Rec& r) {
+  using H = Hangar::Hear; using namespace ::game::bench; Yard& Y = *yardOf(B); Desk& K = Y.desk; areset(); const double* v = r.v(); const int n = r.nums; const bool more = r[0] != 0;
+  if (what == H::weigh) { if (n > 2) Desk::parts(K.P, v + 2, n - 2, Yard::MOST); if (more) return; const Look* L = look(K.P.p, K.P.n, r[1] != 0); if (!B.answerBytes(r.no, r.flight, L, (u32)(__builtin_offsetof(Look, say) + (int)L->says * sizeof(Say)))) B.answer(r.no, r.flight); K.P.n = 0; return; }
+  if (what == H::code) { for (int i = 1; i < n; i++) K.in.add() = v[i] == 1e300 ? __builtin_nan("") : v[i]; /* (every number that crosses is one) */ if (more) return; K.in.add() = 0; Vec<u8> code; if (share::whole(K.in.p, K.in.n - 1)) share::encode(K.in.p, code); code.push(0); K.in.n = 0; if (!B.answerText(r.no, r.flight, (const char*)code.p)) B.answerText(r.no, r.flight, ""); return; }
+  for (int i = 0; i < r.bytes; i++) K.code.add() = (u8)r.text()[i]; if (more) return;
+  double* c = anew<double>(K.code.n + 1); for (int i = 0; i < K.code.n; i++) c[i] = K.code.p[i]; const double range[4] = {r[1], r[2], r[3], r[4]}; Vec<double> o; const bool ok = share::decode(c, K.code.n, range, o); K.code.n = 0; if (!ok || !B.answerBytes(r.no, r.flight, o.p, o.n * 8)) B.answer(r.no, r.flight);
+}
+static void hear(Border& B, Hangar::Hear what, const Rec& r) { if (what == Hangar::Hear::weigh || what == Hangar::Hear::code || what == Hangar::Hear::read) { hangarAsked(B, what, r); return; } hangarDo(B, what, r.v(), r.nums, r.text(), r.bytes, r.at * 1000); }
 // ---- the game's side of it (src/hangarK.js: what's still JavaScript, and the tools' door): the same things done, by the same way; a frame of it
 EX(hgOf) ::game::bench::Yard* hgOf(Border* B) { return yardOf(*B); }
 EX(hgNames) const char* hgNames() { return Hangar::names(); }

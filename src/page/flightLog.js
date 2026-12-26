@@ -8,3 +8,5 @@ export function flightLog(link, capture, perf) {
     try { const props = JSON.parse(text); capture(name, props); if (event === 'flightPerf') perf?.(props); } catch (err) { console.warn(name, err); } // (statistics never break a flight)
   });
 }
+// the black box's last two minutes -> { path, events }
+export function blackBox(link) { const a = link.ask('log.report'); link.frame(); return a.then(([text]) => (text ? JSON.parse(text) : {})); }

@@ -282,7 +282,7 @@ struct Sortie {
 
   // ---- what the page is shown
   void shows() {
-    auto& S = B->show<border::Run>(); S.state = state; S.why = why; S.foot = foot; S.exit = !flying() || black != 0 ? 0 : foot != 0 ? (near_ != 0 ? 2 : 0) : spot != 0; S.mend = canMend(); S.warm = warm; S.wait = waits; S.black = black; S.over = over; S.hud = hud; S.tier = tier; S.fps = jround(Q.fps); S.res = jround(ratio * 100); S.lite = Q.level; S.debug = debug;
+    auto& S = B->show<border::Run>(); S.state = state; S.why = why; S.foot = foot; S.exit = !flying() || black != 0 ? 0 : foot != 0 ? (near_ != 0 ? 2 : 0) : spot != 0; S.mend = canMend(); S.warm = warm; S.wait = waits; S.black = black; S.over = over; S.hud = hud; S.tier = tier; S.autoTier = autoTier; S.fps = jround(Q.fps); S.res = jround(ratio * 100); S.lite = Q.level; S.debug = debug;
   }
 };
 }

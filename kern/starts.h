@@ -12,10 +12,8 @@ enum { PLANE, HELI, ROCKET, CAR, BIKE, BOAT }; // (src/vehicleKind.js KINDS)
 static double said[8];
 static bool isLandStart(int s) { return s == PARK || s == ROAD || s == EVEL; }
 
-// the player-facing kind (a car with real wings is a plane: it flies; a car or bike with a hull is an amphibian, not a boat)
-static int kind(bool boat, bool car, bool bike, bool heli, bool rocket, bool vertical, double wingArea) {
-  if (boat && !car) return BOAT; if (bike) return BIKE; if (heli) return HELI; if (car && wingArea < 0.5) return CAR; if (rocket && vertical) return ROCKET; return PLANE;
-}
+// the player-facing kind (bench.h Sort, in the same order)
+static int kind(bool boat, bool car, bool bike, bool heli, bool rocket, bool vertical, double wingArea) { return bench::sortOf(boat, car, bike, heli, rocket, vertical, wingArea); }
 
 struct Veh { bool car, boat, heli, vertical, floats; double wingArea; bool gearOK, hasEngine; };
 struct Cfg { int start, landStart, boatStart; bool landing; };
