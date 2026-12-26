@@ -1,7 +1,9 @@
 // The new ground in a World: the squares (400 m, near and far) of the measured ground, roads, walls and decks, by an index that says which there are.
 // Where there is one, nothing of the old terrain, layout or road ribbons is fetched, drawn or stood on (layout/runtime.js, roads.js); round
 // them, and at the places without an index, the old goes on.
-//   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
+//   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, m, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
+//   made      squares that hold only a place's natural ground are not stored: the index says where they are (m: runs of them, [c, first a, last a ...]; r: those of the rim, bare.js), and a worker makes them of the
+//             heights the game has (bare.js, kern/bare.h). Asked for, opened, put in and let go of like the others; only what they come from is another thing (fetch)
 //   ways      what drives and walks on them (kern/ways.h: lanes, junctions, signals, walks), a third file of a square, where the index names one
 //             (t): fetched, opened, held and let go of the same way. Whoever is on them (join) is told before any is given back
 //   parts     what stands on them, one by one (kern/parts.h: elevated railways, piers, railings, lamps, signals, trees' places ...), a fourth file of a
@@ -21,6 +23,7 @@ import { opened, closed } from './doors.js';
 import { Postbox, landed, errand, run } from './groundDoor.js';
 import { STEP } from './stepClock.js';
 import { siteBytes, nearFirst } from './packs.js';
+import { recipe, outer } from './bare.js';
 
 export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
@@ -34,11 +37,15 @@ const text = (E, L) => landed(E, new TextEncoder().encode(L.map((k) => k + '\n')
 
 export class Squares {
   // a World's (none: what the session's module holds of the last World's let go)
-  static of(w, D) { if (D?.index.n.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
+  static of(w, D) { if (D?.index.n.length || D?.index.m?.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
   constructor(w, { index, dir, read = siteBytes }) {
     this.w = w; this.index = index; this.dir = dir; this.read = read; this.lost = []; this.subs = []; this.planted = []; this.users = new Set(); this.gone = false; this.why = ''; this.broken = null;
-    const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
+    const n = index.n, m = index.m || []; this.late = []; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
+    for (let i = 0; i < m.length; i += 3) { a0 = Math.min(a0, m[i + 1]); a1 = Math.max(a1, m[i + 2]); c0 = Math.min(c0, m[i]); c1 = Math.max(c1, m[i]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
+    for (let i = 0; i < m.length; i += 3) this.is.fill(33, (m[i] - c0) * this.na + m[i + 1] - a0, (m[i] - c0) * this.na + m[i + 2] - a0 + 1); /* (32: made here) */
+    this.made = (a, c) => { const i = a - a0, j = c - c0, k = i >= 0 && j >= 0 && i < this.na && j < this.nc ? this.is[j * this.na + i] : 0; return k ? (k & 32) !== 0 : undefined; };
+    const R = new Set(), r = index.r || []; for (let i = 0; i < r.length; i += 3) for (let a = r[i + 1]; a <= r[i + 2]; a++) R.add(a + ',' + r[i]); this.rim = (a, c) => R.has(a + ',' + c);
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     if (index.bed) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 16; /* (16: no city's) */
     const E = (this.E = noWorld().E), at = putIn(E, this.is), parts = !!index.p?.length; E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(this.reach = REACH[w.qName] || REACH.medium));
@@ -71,13 +78,18 @@ export class Squares {
     switch (what) {
       case NEAR: nearFirst(a, c); return; /* (what isn't on this device yet: from here outwards) */
       case LIBRARY: this.library(); return;
-      case FETCH: this.read(this.path(a, c, far)).then((z) => { if (!this.gone) this.E.sqFile(this.p, a, c, far, landed(this.E, z), z.byteLength); }, (e) => { if (this.gone) return; this.why = `cannot be fetched (${e?.message || e})`; this.E.sqMissed(this.p, a, c, far, e?.gone ? 1 : 0); }); return;
+      case FETCH: this.bytes(a, c, far).then((z) => { if (!this.gone) this.E.sqFile(this.p, a, c, far, landed(this.E, z), z.byteLength); }, (e) => { if (this.gone) return; this.why = `cannot be fetched (${e?.message || e})`; this.E.sqMissed(this.p, a, c, far, e?.gone ? 1 : 0); }); return;
       case POST: { const o = Object.assign(errand(this.E, a), { a: c, c: far, far: x }); if (o.worker < 0) this.back(o, run(o)); else this.post.post(o, 'square.square', this.E.sqGen(this.p)); return; }
       case PUT: { if (far < 2) { const g = this.w.ground, P = streamPool(); if (P && g) P.squareIn(g, this.standOf({ p: this.E.sqLast(this.p) >>> 0 })); } const box = [a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE]; if (far === 3) for (const f of this.planted) f(...box); else if (far < 2 && (x || !far)) for (const f of this.subs) f({ x0: box[0], z0: box[1], x1: box[2], z1: box[3], k: `s${a},${c}` }); return; }
       case OUT: { const g = this.w.ground, P = streamPool(); if (P && g) P.squareOut(g, a, c, far); return; }
       case LEAVE: for (const f of this.users) f(); return;
       case LOST: this.lose({ a, c, far, why: this.why }, this.path(a, c, far));
     }
+  }
+  // the bytes of a square: its file; where there is a bed, what is known of the ground on its borders before it; that alone where it is made here. One beside the old terrain waits till that is built
+  async bytes(a, c, far) {
+    const made = far < 2 && this.made(a, c), z = made ? null : await this.read(this.path(a, c, far)); if (!this.index.bed || far > 1) return z;
+    if (outer(a, c, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z; return recipe(this.w, a, c, this.made, this.rim, z);
   }
   // a file that can't be used, and why: the load is stopped by it (runK.js), till the first view is in; after that it is only said
   lose(e, at) { this.lost.push(e); const err = new Error(`${at}: ${e.why}`); console.error('[squares]', err.message); if (this.state(9) < 0) this.broken ||= err; }
@@ -93,7 +105,7 @@ export class Squares {
 
   // ---- streaming
   // the camera (or where it will be, before there is one): a frame's (the layout's own frame has this in it: kern/laying.h)
-  update(x, y, z) { if (!this.gone) this.E.sqRun(this.p, x, y, z, STEP.on ? 1 : 0, Squares.here() ? 1 : 0); }
+  update(x, y, z) { if (this.late.length && this.w?.ground?.Hh) for (const f of this.late.splice(0)) f(); if (!this.gone) this.E.sqRun(this.p, x, y, z, STEP.on ? 1 : 0, Squares.here() ? 1 : 0); }
   static here() { return STEP.on || typeof Worker === 'undefined'; } // (its files opened on the page)
   // whoever drives or walks on the ways: f is called when some are about to go: then to be off them. -> how to leave
   join(f) { this.users.add(f); return () => this.users.delete(f); }

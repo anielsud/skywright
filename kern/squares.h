@@ -47,7 +47,7 @@ static const char* const SAID[] = {"", "cut short", "its corners are broken", "i
 // a file: this, then ng pairs { part << 8 | look, how many corners }, then the pieces of B_*, each as long as `bytes` says. id: the far file's, in both. Points are numbered through both
 // files, the far one's first, in the order the triangles first name them
 enum { B_POINTS, B_OVER, B_TRIS, B_REFS, B_KERBS, B_LINES, NB }; // (points, straight ones left out; those straight over or under one before them: a bit a point, then which, then how much higher;
-//   the triangles over the points they name, in the order they name them; which of those are the far file's: a bit each, then their numbers; the kerbs' runs along points; the painted lines)
+//   the triangles over the points they name, in the order they name them; which of those are the far file's: a bit each, then their numbers; the kerbs' runs along points; the painted lines, and at a place that is no city its streets and tracks: ways)
 struct Packed { u32 mark, id; i32 base; u32 low, had, np, nover, ni, nseq, ng, bytes[NB]; }; // (base: cm, the lowest point of both files; low: whose the water is, HAS_WATER ...; had: the far file's points, np: its own, nover: those of B_OVER; ni: corners; nseq: points named)
 enum { HAS_WATER, LOW_SEA, BED }; // (whose the water is: the bake's own, kind 14; the sea, and ground a few cm over it is the sea; the place's, over ground that goes on under it)
 static const u32 PACKED = 0x31335153; // (the far file; the near one: + 1)
@@ -55,7 +55,8 @@ struct Head {
   u32 mark, bytes, stand; i32 a, c, far, nv, nt, wide, y0, lo, hi, part[NPART + 1], nc, nlist, snv, sni, swide; // (stand: the bytes a mind that draws nothing needs; heights in cm)
   u32 pos, ix, start, list, tops, nrm, spos, six; // (where each lies, from the block's start)
   u32 uid; // (given as it is put in: no two the same, though one may lie where another did)
-  i32 lot, nf, fpart[NPART + 1], flot, np, id; u32 twin; i32 bed; // (lot: where the soft part's lots begin; nf: a near one's far triangles, after its own in ix, their parts and lots. np: how many places: points 0 to np - 1 are those, each once; the others stand where point twin[i - np] does)
+  i32 lot, nf, fpart[NPART + 1], flot, np, id; u32 twin; i32 bed, up; u32 way; // (lot: where the soft part's lots begin; nf: a near one's far triangles, after its own in ix, their parts and lots. np: how many places: points 0 to np - 1 are those, each once; the others stand where point twin[i - np] does. up: cm in a step of its points' heights: 1, or 2 where it is over 655 m from its lowest to its highest. way: 0 none, or how a pavement's slabs and a track's ruts lie, a number a point: Ways)
+  double cm(u16 y) const { return (double)y * up + y0; }
 };
 static const u32 MARK = 0x32515357;
 // the triangles of one make: a far block's own, or a near one's near or far ones
@@ -70,20 +71,21 @@ struct Bits { const u8 *p, *e; bool more() const { return p < e; } u32 u() { u32
 static int lists(const u8* b, u32 n, Bits* L, int most) { int k = 0; for (u32 o = 0; o + 4 <= n;) { u32 m; memcpy(&m, b + o, 4); if (k == most || m > n - o - 4) return -1; L[k++] = {b + o + 4, b + o + 4 + m}; o += 4 + m; } return k; }
 // a strip along points: two edges, mitred at the corners
 struct Strips { Vec<SV> v; Vec<u32> i; };
-static void strip(Strips& S, const double* P, int n, double wl, double wr, double lift, int kind) {
+static void strip(Strips& S, const double* P, int n, double wl, double wr, double lift, int kind, double first = -1) { // (first: the left edge's lift, if it is another)
   const int at = S.v.n; for (int j = 0; j < n; j++) {
     const double x = P[j * 3], z = P[j * 3 + 2]; double ax = 0, az = 0, bx = 0, bz = 0;
     if (j) { ax = x - P[j * 3 - 3]; az = z - P[j * 3 - 1]; const double l = hyp2(ax, az); if (l > 0) { ax /= l; az /= l; } } if (j < n - 1) { bx = P[j * 3 + 3] - x; bz = P[j * 3 + 5] - z; const double l = hyp2(bx, bz); if (l > 0) { bx /= l; bz /= l; } }
     if (!j) { ax = bx; az = bz; } if (j == n - 1) { bx = ax; bz = az; }
     double mx = -(az + bz), mz = ax + bx; const double q = hyp2(mx, mz); if (q > 0) { mx /= q; mz /= q; } const double c = hi(.4, mx * -az + mz * ax), y = P[j * 3 + 1] + lift; const i8 k = (i8)kind, ox = (i8)jround(mx * 50 / c), oz = (i8)jround(mz * 50 / c), hw = (i8)clampd(jround((wl + wr) / 2), 1, 127);
-    S.v.push({(float)(x + mx * wl / c), (float)y, (float)(z + mz * wl / c), {ox, hw, oz, k}}); S.v.push({(float)(x - mx * wr / c), (float)y, (float)(z - mz * wr / c), {(i8)-ox, hw, (i8)-oz, k}});
+    S.v.push({(float)(x + mx * wl / c), (float)(first < 0 ? y : P[j * 3 + 1] + first), (float)(z + mz * wl / c), {ox, hw, oz, k}}); S.v.push({(float)(x - mx * wr / c), (float)y, (float)(z - mz * wr / c), {(i8)-ox, hw, (i8)-oz, k}});
     if (j) { const u32 e = at + j * 2, t[6] = {e - 2, e, e - 1, e - 1, e, e + 1}; for (u32 w : t) S.i.push(w); }
   }
 }
+static const double COUNTRY_KERB = 35;
 static bool lay(const u8* kb, u32 kn, const u8* lb, u32 ln, const V* A, i32 np, i32 y0, Strips& S, double kerb = 18) {
-  Bits L[4]; Vec<double> P; int n = lists(kb, kn, L, 2); if (n != 0 && n != 2) return false;
-  if (n) { i64 at = 0; while (L[0].more()) { const int m = (int)L[0].u() + 2; P.n = 0; if (m > 1 << 20) return false; for (int j = 0; j < m; j++) { if (!L[1].more()) return false; at += L[1].s(); if (at < 0 || at >= np) return false; const V& v = A[at]; P.push(v.x); P.push(v.y); P.push(v.z); } strip(S, P.p, m, 0, kerb, 2, KERB); } }
-  n = lists(lb, ln, L, 4); if (n != 0 && n != 4) return false; if (!n) return true;
+  Bits L[5]; Vec<double> P; int n = lists(kb, kn, L, 2); if (n != 0 && n != 2) return false;
+  if (n) { i64 at = 0; while (L[0].more()) { const int m = (int)L[0].u() + 2; P.n = 0; if (m > 1 << 20) return false; for (int j = 0; j < m; j++) { if (!L[1].more()) return false; at += L[1].s(); if (at < 0 || at >= np) return false; const V& v = A[at]; P.push(v.x); P.push(v.y); P.push(v.z); } strip(S, P.p, m, 0, kerb, 2, KERB, kerb == COUNTRY_KERB ? 0 : -1); /* (a wide one's edge lies on the kerb's own: raised, the pavement shows under it from across the street) */ } }
+  n = lists(lb, ln, L, 5); if (n != 0 && n != 4 && (n != 5 || kerb != COUNTRY_KERB)) return false; if (!n) return true;
   i64 x = 0, y = 0, z = 0; u32 was = 0; while (L[0].more()) {
     const u32 u = L[0].u(), yel = u & 1; const int m = (int)(u >> 1) + 2; if (!L[0].more() || m > 1 << 20) return false; const double w = L[0].u() / 2.0; if (yel != was) { x = y = z = 0; was = yel; } P.n = 0;
     for (int j = 0; j < m; j++) { if (!L[1].more() || !L[2].more() || !L[3].more()) return false; x += L[1].s(); y += L[2].s(); z += L[3].s(); P.push((double)x); P.push((double)(y - y0)); P.push((double)z); } strip(S, P.p, m, w, w, 2, WHITE + yel);
@@ -122,47 +124,65 @@ static bool unpack(const u8* b, u32 n, const Packed& H, const Group*& G, const u
   } else if (H.nseq != H.np) return false;
   err = OK; return true;
 }
+// How the slabs of a pavement and the ruts of a track lie: along the street or track nearest the middle of a triangle. Its file has those of a square that is no city's (the fifth list of B_LINES): how
+// many points past two, half as wide (5 cm) * 2 + is it a track, then the points, each from the one before. A corner's number: a pavement's: which way its street goes << 8 (1 - 127: x 1, z
+// (it - 64) / 63; else z 1, x (it - 192) / 63), how far from the kerb (5 cm; whole slabs, SLAB, taken off it); a track's: half as wide as it is (5 cm) << 8, how far left of its middle (5 cm, + 128). 0: neither
+static const double SLAB = 150;
+struct Ways {
+  struct Leg { double x, z, ux, uz, l, hw; bool track; }; Vec<Leg> L;
+  bool read(const u8* b, u32 n) { Bits B[5]; if (lists(b, n, B, 5) != 5) return true; i64 x = 0, z = 0; while (B[4].more()) { const int m = (int)B[4].u() + 2; const u32 w = B[4].u(); if (m > 1 << 20) return false; for (int j = 0; j < m; j++) { if (!B[4].more()) return false; const double px = (double)x, pz = (double)z; x += B[4].s(); if (!B[4].more()) return false; z += B[4].s(); if (!j) continue; const double dx = x - px, dz = z - pz, l = hyp2(dx, dz); if (l > 0) L.push({px, pz, dx / l, dz / l, l, (w >> 1) * 5., (w & 1) != 0}); } } return true; }
+  void of(const V* v, const u32* t, bool track, u16* o) const {
+    const double x = ((double)v[t[0]].x + v[t[1]].x + v[t[2]].x) / 3, z = ((double)v[t[0]].z + v[t[1]].z + v[t[2]].z) / 3; double best = track ? 50 : 1000; const Leg* g = 0; o[0] = o[1] = o[2] = 0;
+    for (int k = 0; k < L.n; k++) { const Leg& q = L.p[k]; if (q.track != track) continue; const double dx = x - q.x, dz = z - q.z, u = clampd(dx * q.ux + dz * q.uz, 0, q.l), d = hyp2(dx - q.ux * u, dz - q.uz * u) - q.hw, e = track ? d : ab(d); if (e < best) { best = e; g = &q; } } if (!g) return;
+    double w[3], least = INF; const double sg = !track && (z - g->z) * g->ux - (x - g->x) * g->uz < 0 ? -1 : 1; for (int e = 0; e < 3; e++) { w[e] = ((v[t[e]].z - g->z) * g->ux - (v[t[e]].x - g->x) * g->uz) * sg - (track ? 0 : g->hw); least = lo(least, w[e]); }
+    const int way = track ? (int)clampd(jround(g->hw / 5), 1, 255) : ab(g->ux) >= ab(g->uz) ? 64 + (int)jround(g->uz / g->ux * 63) : 192 + (int)jround(g->ux / g->uz * 63); const double off = track ? -640 : SLAB * fl(least / SLAB); for (int e = 0; e < 3; e++) o[e] = (u16)(way << 8 | (int)clampd(jround((w[e] - off) / 5), 0, 255));
+  }
+};
 // Points as the chip needs them, each with one look and one way it faces: point p is place p's first, more of a place's come after all the places
 struct Sew {
-  V* v; float* n; i32 *next, *twin; u8* look; i32 np, nv; // (next: the next of the same place, 0 none; look: 255 none yet, + LATE: made for the far triangles)
+  V* v; float* n; i32 *next, *twin; u8* look; i32 np, nv; u16* way = 0; /* (Head::way) */ // (next: the next of the same place, 0 none; look: 255 none yet, + LATE: made for the far triangles)
   enum { LATE = 64 };
   void begin(V* P, i32 places, u32 corners) { np = nv = places; const u32 m = places + corners + 1; v = anew<V>(m); memcpy(v, P, places * 8); n = anew<float>(m * 3); next = anew<i32>(m); twin = anew<i32>(corners + 1); look = anew<u8>(m); memset(look, 255, places); }
   i32 make(i32 i, i32 p, int k, bool late, const float* f) { if (i != p) { v[i] = v[p]; twin[i - np] = p; } v[i].k = (u16)(k == LOT ? GROUND : k); look[i] = (u8)(k | (late ? LATE : 0)); next[i] = 0; for (int q = 0; q < 3; q++) n[i * 3 + q] = f[q]; return i; }
   // a triangle's corner at place p, f the triangle's normal: its point. One a place on the sheet, one a side at a structure's edges
-  i32 corner(i32 p, int k, bool flat, bool late, const float* f, float ff) {
-    if (look[p] == 255) return make(p, p, k, late, f); i32 i = p; for (;;) {
-      if ((look[i] & ~LATE) == k) { float* a = n + i * 3; bool same = flat; if (!same) { const float d = a[0] * f[0] + a[1] * f[1] + a[2] * f[2]; same = d > 0 && d * d > .67f * ff * (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); } if (same) { if (late == ((look[i] & LATE) != 0)) for (int q = 0; q < 3; q++) a[q] += f[q]; return i; } }
-      if (!next[i]) break; i = next[i]; } const i32 m = nv++; make(m, p, k, late, f); next[i] = m; return m;
+  i32 corner(i32 p, int k, bool flat, bool late, const float* f, float ff, u16 to = 0) {
+    if (look[p] == 255) { if (way) way[p] = to; return make(p, p, k, late, f); } i32 i = p; for (;;) {
+      if ((look[i] & ~LATE) == k && (!way || late || way[i] == to)) { float* a = n + i * 3; bool same = flat; if (!same) { const float d = a[0] * f[0] + a[1] * f[1] + a[2] * f[2]; same = d > 0 && d * d > .67f * ff * (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); } if (same) { if (late == ((look[i] & LATE) != 0)) for (int q = 0; q < 3; q++) a[q] += f[q]; return i; } }
+      if (!next[i]) break; i = next[i]; } const i32 m = nv++; make(m, p, k, late, f); if (way) way[m] = to; next[i] = m; return m;
   }
-  void tri(u32* t, int k, bool late) { const V &A = v[t[0]], &B = v[t[1]], &C = v[t[2]]; const float ex = (float)B.x - A.x, ey = (float)B.y - A.y, ez = (float)B.z - A.z, fx = (float)C.x - A.x, fy = (float)C.y - A.y, fz = (float)C.z - A.z, f[3] = {ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx}; const bool flat = k == LOT || KINDS[k].flags & FLAT; const float ff = flat ? 0 : f[0] * f[0] + f[1] * f[1] + f[2] * f[2]; for (int e = 0; e < 3; e++) t[e] = (u32)corner((i32)t[e], k, flat, late, f, ff); }
+  void tri(u32* t, int k, bool late, const u16* to = 0) { const V &A = v[t[0]], &B = v[t[1]], &C = v[t[2]]; const float ex = (float)B.x - A.x, ey = (float)B.y - A.y, ez = (float)B.z - A.z, fx = (float)C.x - A.x, fy = (float)C.y - A.y, fz = (float)C.z - A.z, f[3] = {ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx}; const bool flat = k == LOT || KINDS[k].flags & FLAT; const float ff = flat ? 0 : f[0] * f[0] + f[1] * f[1] + f[2] * f[2]; for (int e = 0; e < 3; e++) t[e] = (u32)corner((i32)t[e], k, flat, late, f, ff, to ? to[e] : 0); }
 };
-// b: its file, unpacked. held: a near one's far square, opened (its first `stand` bytes are enough): nothing of it is pointed to by what comes out. lowSea: whose the water is, as the index says (HAS_WATER, LOW_SEA, BED),
-// which its files must have been made for. -> the block (the arena's); 0: err says why
-static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const Head* held = 0) {
-  err = OK; errAt = 0; Packed H; if (n < 4) { err = SHORT; return 0; } memcpy(&H, b, 4); if (H.mark != PACKED + (far ? 0 : 1)) { err = OLD_FORMAT; return 0; } if (n < sizeof H) { err = SHORT; return 0; } memcpy(&H, b, sizeof H); if (H.np > 1 << 20 || H.ni > 1 << 24 || H.had > 1 << 20) { err = SHORT; return 0; }
-  if (!far) { if (!held) { err = NO_FAR; return 0; } if (held->mark != MARK || !held->far || held->a != a || held->c != c || (u32)held->id != H.id || (u32)held->np != H.had || held->y0 != H.base) { err = OTHER_FAR; return 0; } } else { if (H.had) { err = SHORT; return 0; } held = 0; } if (H.low != (u32)lowSea) { err = OTHER_SEA; return 0; }
-  const u32 np = H.had + H.np, nt = H.ni / 3, nf = held ? (u32)held->nt : 0; V* P = anew<V>(np + 1); u32* I = anew<u32>((nt + nf) * 3 + 3); if (held) memcpy(P, (const u8*)held + held->pos, H.had * 8); const Group* G; const u8* at_[NB]; if (!unpack(b, n, H, G, at_, P, I)) return 0;
-  Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nt = (i32)nt; h.nf = (i32)nf; h.y0 = H.base; h.np = (i32)np; h.id = (i32)H.id; h.lot = -1; h.bed = H.low == BED;
-  Sew W; W.begin(P, (i32)np, H.ni + nf * 3); { u32 t = 0; for (u32 g = 0; g < H.ng; g++) { const int part = (int)(G[g].what >> 8), k = (int)(G[g].what & 255); if (part == P_SOFT && k == LOT) h.lot = (i32)t; for (const u32 e = t + G[g].n / 3; t < e; t++) W.tri(I + t * 3, k, false); h.part[part + 1] = (i32)t; } } for (int k = 0; k < NPART; k++) if (h.part[k + 1] < h.part[k]) h.part[k + 1] = h.part[k]; if (h.lot < 0) h.lot = h.part[P_HARD];
-  if (held) { // (the far triangles, over the near ones' points where there is one of the same look; those that aren't are the last)
-    const u8* q = (const u8*)held; const V* v = (const V*)(q + held->pos); const i32* twin = (const i32*)(q + held->twin); u32* J = I + nt * 3; for (u32 t = 0; t < nf; t++) { int k = 0; for (int e = 0; e < 3; e++) { const u32 i = held->wide ? ((const u32*)(q + held->ix))[t * 3 + e] : ((const u16*)(q + held->ix))[t * 3 + e]; if (!e) k = v[i].k; J[t * 3 + e] = i < H.had ? i : (u32)twin[i - H.had]; } W.tri(J + t * 3, k == GROUND && (i32)t >= held->lot && (i32)t < held->part[P_HARD] ? LOT : k, true); }
-    memcpy(h.fpart, held->part, sizeof h.fpart); h.flot = held->lot;
-  }
-  const u32 nv = (u32)W.nv; const V* v = W.v; for (u32 p = 0; p < np; p++) if (W.look[p] == 255) { err = BAD_TRIANGLES; return 0; } // (a point no triangle has)
-  Strips S; if (!far && !lay(at_[B_KERBS], H.bytes[B_KERBS], at_[B_LINES], H.bytes[B_LINES], P, (i32)np, H.base, S, H.low == BED ? 35 : 18)) { err = BAD_LINES; return 0; }
-  const Grid Q = grid(v, I, nt);
-  // the block
-  h.nv = (i32)nv; h.wide = nv > 65535; h.nc = Q.nc; h.nlist = (i32)Q.n; h.snv = S.v.n; h.sni = S.i.n; h.swide = S.v.n > 65535; h.lo = 1 << 30; h.hi = -(1 << 30); for (u32 k = 0; k < np; k++) { const i32 y = v[k].y + h.y0; if (y < h.lo) h.lo = y; if (y > h.hi) h.hi = y; } if (!nv) h.lo = h.hi = 0;
+// the block, of its points sewn, its triangles (h.nt, then h.nf) and its strips; what h says of itself and its parts is put in already
+static Head* block(Head& h, const Sew& W, const u32* I, const Strips& S) {
+  const u32 np = (u32)h.np, nt = (u32)h.nt, nf = (u32)h.nf, nv = (u32)W.nv; const V* v = W.v; const Grid Q = grid(v, I, nt);
+  h.nv = (i32)nv; h.wide = nv > 65535; h.nc = Q.nc; h.nlist = (i32)Q.n; h.snv = S.v.n; h.sni = S.i.n; h.swide = S.v.n > 65535; h.lo = 1 << 30; h.hi = -(1 << 30); for (u32 k = 0; k < np; k++) { const i32 y = v[k].y * h.up + h.y0; if (y < h.lo) h.lo = y; if (y > h.hi) h.hi = y; } if (!nv) h.lo = h.hi = 0;
   u32 at = (sizeof(Head) + 15) & ~15u; auto room = [&](u32 z) { const u32 p = at; at = (at + z + 15) & ~15u; return p; }; const u32 iw = h.wide ? 4 : 2, sw = h.swide ? 4 : 2, nc2 = (u32)(Q.nc * Q.nc);
-  h.pos = room(nv * 8); h.twin = room((nv - np) * 4); h.start = room((nc2 + 1) * 4); h.list = room(Q.n * 4); h.tops = room(nc2 * 2); h.ix = room(nt * 3 * iw); h.stand = at; at = room(0); at = h.ix + (nt + nf) * 3 * iw; at = (at + 15) & ~15u; h.nrm = room(nv * 4); h.spos = room(S.v.n * sizeof(SV)); h.six = room(S.i.n * sw); h.bytes = at;
-  u8* out = azero<u8>(at); /* (nothing left of the job before in the gaps between its arrays) */ memcpy(out, &h, sizeof h); memcpy(out + h.pos, v, nv * 8); memcpy(out + h.twin, W.twin, (nv - np) * 4); memcpy(out + h.start, Q.start, (nc2 + 1) * 4); memcpy(out + h.list, Q.list, Q.n * 4); memcpy(out + h.tops, Q.tops, nc2 * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
+  h.pos = room(nv * 8); h.twin = room((nv - np) * 4); h.start = room((nc2 + 1) * 4); h.list = room(Q.n * 4); h.tops = room(nc2 * 2); h.ix = room(nt * 3 * iw); h.stand = at; at = room(0); at = h.ix + (nt + nf) * 3 * iw; at = (at + 15) & ~15u; h.nrm = room(nv * 4); h.spos = room(S.v.n * sizeof(SV)); h.six = room(S.i.n * sw); if (W.way) h.way = room(nv * 2); h.bytes = at;
+  u8* out = azero<u8>(at); /* (nothing left of the job before in the gaps between its arrays) */ memcpy(out, &h, sizeof h); memcpy(out + h.pos, v, nv * 8); if (h.way) memcpy(out + h.way, W.way, nv * 2); memcpy(out + h.twin, W.twin, (nv - np) * 4); memcpy(out + h.start, Q.start, (nc2 + 1) * 4); memcpy(out + h.list, Q.list, Q.n * 4); memcpy(out + h.tops, Q.tops, nc2 * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
   auto put = [&](u32 p, const u32* I, u32 m, bool w) { if (w) memcpy(out + p, I, m * 4); else { u16* d = (u16*)(out + p); for (u32 k = 0; k < m; k++) d[k] = (u16)I[k]; } }; put(h.ix, I, (nt + nf) * 3, h.wide); put(h.six, S.i.p, S.i.n, h.swide);
   i8* N = (i8*)(out + h.nrm); for (u32 k = 0; k < nv; k++) { const float *f = W.n + k * 3, l = __builtin_sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), s = l > 0 ? 127 / l : 0; for (int q = 0; q < 3; q++) N[k * 4 + q] = (i8)(f[q] * s); if (!(l > 0)) N[k * 4 + 1] = 127; N[k * 4 + 3] = (i8)(W.look[k] & ~Sew::LATE); }
   return (Head*)out;
 }
+// b: its file, unpacked. held: a near one's far square, opened (its first `stand` bytes are enough): nothing of it is pointed to by what comes out. lowSea: whose the water is, as the index says (HAS_WATER, LOW_SEA, BED),
+// which its files must have been made for. -> the block (the arena's); 0: err says why
+static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const Head* held = 0) {
+  err = OK; errAt = 0; Packed H; if (n < 4) { err = SHORT; return 0; } memcpy(&H, b, 4); if (H.mark != PACKED + (far ? 0 : 1)) { err = OLD_FORMAT; return 0; } if (n < sizeof H) { err = SHORT; return 0; } memcpy(&H, b, sizeof H); if (H.np > 1 << 20 || H.ni > 1 << 24 || H.had > 1 << 20) { err = SHORT; return 0; }
+  if (!far) { if (!held) { err = NO_FAR; return 0; } if (held->mark != MARK || !held->far || held->a != a || held->c != c || (u32)held->id != H.id || (u32)held->np != H.had || held->y0 != H.base || held->up != 1) { err = OTHER_FAR; return 0; } } else { if (H.had) { err = SHORT; return 0; } held = 0; } if (H.low != (u32)lowSea) { err = OTHER_SEA; return 0; }
+  const u32 np = H.had + H.np, nt = H.ni / 3, nf = held ? (u32)held->nt : 0; V* P = anew<V>(np + 1); u32* I = anew<u32>((nt + nf) * 3 + 3); if (held) memcpy(P, (const u8*)held + held->pos, H.had * 8); const Group* G; const u8* at_[NB]; if (!unpack(b, n, H, G, at_, P, I)) return 0;
+  Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nt = (i32)nt; h.nf = (i32)nf; h.y0 = H.base; h.np = (i32)np; h.id = (i32)H.id; h.lot = -1; h.bed = H.low == BED; h.up = 1;
+  Sew W; W.begin(P, (i32)np, H.ni + nf * 3); Ways Y; if (h.bed && !far) { if (!Y.read(at_[B_LINES], H.bytes[B_LINES])) { err = BAD_LINES; return 0; } if (Y.L.n) W.way = azero<u16>(np + H.ni + nf * 3 + 1); }
+  { u32 t = 0; for (u32 g = 0; g < H.ng; g++) { const int part = (int)(G[g].what >> 8), k = (int)(G[g].what & 255); if (part == P_SOFT && k == LOT) h.lot = (i32)t; for (const u32 e = t + G[g].n / 3; t < e; t++) { u16 to[3]; const bool on = W.way && (k == WALK || k == GRAVEL); if (on) Y.of(P, I + t * 3, k == GRAVEL, to); W.tri(I + t * 3, k, false, on ? to : 0); } h.part[part + 1] = (i32)t; } } for (int k = 0; k < NPART; k++) if (h.part[k + 1] < h.part[k]) h.part[k + 1] = h.part[k]; if (h.lot < 0) h.lot = h.part[P_HARD];
+  if (held) { // (the far triangles, over the near ones' points where there is one of the same look; those that aren't are the last)
+    const u8* q = (const u8*)held; const V* v = (const V*)(q + held->pos); const i32* twin = (const i32*)(q + held->twin); u32* J = I + nt * 3; for (u32 t = 0; t < nf; t++) { int k = 0; for (int e = 0; e < 3; e++) { const u32 i = held->wide ? ((const u32*)(q + held->ix))[t * 3 + e] : ((const u16*)(q + held->ix))[t * 3 + e]; if (!e) k = v[i].k; J[t * 3 + e] = i < H.had ? i : (u32)twin[i - H.had]; } W.tri(J + t * 3, k == GROUND && (i32)t >= held->lot && (i32)t < held->part[P_HARD] ? LOT : k, true); }
+    memcpy(h.fpart, held->part, sizeof h.fpart); h.flot = held->lot;
+  }
+  for (u32 p = 0; p < np; p++) if (W.look[p] == 255) { err = BAD_TRIANGLES; return 0; } // (a point no triangle has)
+  Strips S; if (!far && !lay(at_[B_KERBS], H.bytes[B_KERBS], at_[B_LINES], H.bytes[B_LINES], P, (i32)np, H.base, S, H.low == BED ? COUNTRY_KERB : 18)) { err = BAD_LINES; return 0; }
+  return block(h, W, I, S);
+}
 
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
-struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's: BED; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
+struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's: BED, 32 it is made here: bare.h; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
 struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; i32 wayed; void* bye; void* lib; i32 parted, has; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in; wayed: of the ways that are; bye: ways taken out, not yet given back: a list through their first bytes; lib, parted: the parts' library, and another number each time some come, go or fall: parts.h)
 // (one the module keeps itself; a World's module, in the same memory as the session's, reads that one's: share)
 struct Maps { Map OWN; Map* AT = 0; }; OF_PLACE(Maps, theMaps)
@@ -176,7 +196,7 @@ static void let(void* p) { if (!lent) hfree(p); }
 static void unway(Slot& s) { if (!s.w) return; *(void**)s.w = MAP.bye; MAP.bye = s.w; s.w = 0; MAP.wayed++; }
 static void bury() { for (void* p = MAP.bye; p;) { void* q = *(void**)p; hfree(p); p = q; } MAP.bye = 0; }
 static void forget() { if (SQM.AT) { SQM.AT = 0; return; } placed::forget(); for (int k = 0; k < MAP.na * MAP.nc; k++) { let(MAP.s[k].n); let(MAP.s[k].f); let(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; MAP.parted = p + 1; }
-static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) { MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 31 : 0) != 0; MAP.has |= MAP.s[k].is; } }
+static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) { MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 63 : 0) != 0; MAP.has |= MAP.s[k].is; } }
 static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) let(p); p = h; const u32 id = (u32)++MAP.seen; if (!lent) h->uid = id; return true; }
 static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; let(p); p = 0; } }
 // drawn: the old ground there is not
@@ -217,7 +237,7 @@ template <class F> static void faces(const Head* h, double x, double z, F f) {
     const V &A = *corner(*h, li[e], 0), &B = *corner(*h, li[e], 1), &C = *corner(*h, li[e], 2); const double d = upOf(A, B, C); if (d == 0) continue; const double eps = -1e-7;
     const double l1 = (((double)B.z - A.z) * (px - A.x) - ((double)B.x - A.x) * (pz - A.z)) / d; if (l1 < eps) continue; // (C's share)
     const double l2 = (((double)A.z - C.z) * (px - C.x) - ((double)A.x - C.x) * (pz - C.z)) / d; if (l2 < eps || l1 + l2 > 1 - eps) continue; // (B's)
-    f(Face{h, li[e], (A.y * (1 - l1 - l2) + B.y * l2 + C.y * l1 + h->y0) / 100, l1, l2, d > 0, A.k});
+    f(Face{h, li[e], ((A.y * (1 - l1 - l2) + B.y * l2 + C.y * l1) * h->up + h->y0) / 100, l1, l2, d > 0, A.k});
   }
 }
 // what something at height y stands on: the highest face up not over y + step, unless the underside of what it is on is over y too (then y is under
@@ -233,7 +253,7 @@ static bool sheet(double x, double z, Face& o) {
   faces(h, x, z, [&](const Face& f) { if (!f.up || f.kind == LAMP) return; const bool s = KINDS[f.kind].flags & FLAT; if (!any || (s && !flat) || (s == flat && f.y > o.y)) { o = f; any = true; flat = s; } }); return any;
 }
 // the highest of anything near here (a cell of the grid); -INF: no square
-static double top(double x, double z) { const Head* h = in(x, z); if (!h || !h->nt) return -INF; const double cw = (double)SIDE_CM / h->nc; const int i = (int)clampd(fl((x - h->a * SIDE_M) * 100 / cw), 0, h->nc - 1), j = (int)clampd(fl((z - h->c * SIDE_M) * 100 / cw), 0, h->nc - 1); return (((const u16*)((const u8*)h + h->tops))[j * h->nc + i] + h->y0) / 100.0; }
+static double top(double x, double z) { const Head* h = in(x, z); if (!h || !h->nt) return -INF; const double cw = (double)SIDE_CM / h->nc; const int i = (int)clampd(fl((x - h->a * SIDE_M) * 100 / cw), 0, h->nc - 1), j = (int)clampd(fl((z - h->c * SIDE_M) * 100 / cw), 0, h->nc - 1); return h->cm(((const u16*)((const u8*)h + h->tops))[j * h->nc + i]) / 100.0; }
 // the lowest thing over a head at y; INF: the sky
 static double roof(double x, double z, double y) { const Head* h = in(x, z); double r = INF; if (h) faces(h, x, z, [&](const Face& f) { if (f.y > y && f.y < r) r = f.y; }); return r; }
 // the same for a tree beside it: out of a city a hillside's own ground is nothing over one, only what is built
@@ -241,18 +261,18 @@ static double over(double x, double z, double y) { const Head* h = in(x, z); if 
 // in a tunnel: on or over its floor, and the land or its own roof overhead
 static bool tunnel(double x, double z, double y) { Face f; if (!at(x, z, y, f) || f.kind != FLOOR || y < f.y - 2) return false; return roof(x, z, hi(y, f.y) + .5) < INF; }
 // a face's normal here: over the sheet the corners' own, blended (as it is lit); a structure's its triangle's
-static void flatN(const Head& h, u32 t, double* n) { const V &A = *corner(h, t, 0), &B = *corner(h, t, 1), &C = *corner(h, t, 2); const double ex = (double)B.x - A.x, ey = (double)B.y - A.y, ez = (double)B.z - A.z, fx = (double)C.x - A.x, fy = (double)C.y - A.y, fz = (double)C.z - A.z; n[0] = ey * fz - ez * fy; n[1] = ez * fx - ex * fz; n[2] = ex * fy - ey * fx; const double l = hyp3(n[0], n[1], n[2]); for (int k = 0; k < 3; k++) n[k] /= l > 0 ? l : 1; }
+static void flatN(const Head& h, u32 t, double* n) { const V &A = *corner(h, t, 0), &B = *corner(h, t, 1), &C = *corner(h, t, 2); const double ex = (double)B.x - A.x, ey = ((double)B.y - A.y) * h.up, ez = (double)B.z - A.z, fx = (double)C.x - A.x, fy = ((double)C.y - A.y) * h.up, fz = (double)C.z - A.z; n[0] = ey * fz - ez * fy; n[1] = ez * fx - ex * fz; n[2] = ex * fy - ey * fx; const double l = hyp3(n[0], n[1], n[2]); for (int k = 0; k < 3; k++) n[k] /= l > 0 ? l : 1; }
 
 // the faces whose boxes a box meets (world m), each maybe more than once: f(head, triangle)
 template <class F> static void facesIn(const double* a, const double* b, F f) {
   if (!MAP.on) return; for (double c = fl(a[2] / SIDE_M); c * SIDE_M <= b[2]; c++) for (double q = fl(a[0] / SIDE_M); q * SIDE_M <= b[0]; q++) {
     const Slot* s = slot(q, c); const Head* h = !s ? 0 : s->n ? s->n : s->f; if (!h || !h->nt || a[1] * 100 > h->hi || b[1] * 100 < h->lo) continue; const u8* p = (const u8*)h; const double cw = SIDE_M / h->nc, ox = q * SIDE_M, oz = c * SIDE_M; auto cl = [&](double v) { return (int)clampd(fl(v / cw), 0, h->nc - 1); };
     const u32 *st = (const u32*)(p + h->start), *li = (const u32*)(p + h->list); const u16* tp = (const u16*)(p + h->tops); const int i0 = cl(a[0] - ox), i1 = cl(b[0] - ox), j0 = cl(a[2] - oz), j1 = cl(b[2] - oz);
-    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) { const int g = j * h->nc + i; if (st[g] == st[g + 1] || (tp[g] + h->y0) / 100.0 < a[1]) continue; for (u32 e = st[g]; e < st[g + 1]; e++) f(*h, li[e]); }
+    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) { const int g = j * h->nc + i; if (st[g] == st[g + 1] || h->cm(tp[g]) / 100.0 < a[1]) continue; for (u32 e = st[g]; e < st[g + 1]; e++) f(*h, li[e]); }
   }
 }
 struct Hit { double t, n[3]; int kind; };
-static inline void metres(const Head& h, const V& v, double* o) { o[0] = v.x / 100.0 + h.a * SIDE_M; o[1] = (v.y + h.y0) / 100.0; o[2] = v.z / 100.0 + h.c * SIDE_M; }
+static inline void metres(const Head& h, const V& v, double* o) { o[0] = v.x / 100.0 + h.a * SIDE_M; o[1] = h.cm(v.y) / 100.0; o[2] = v.z / 100.0 + h.c * SIDE_M; }
 // the nearest face the segment o + d t (d unit, t in [0, L]) meets from its front. built: walls and undersides only, nothing that is stood on
 static bool ray(const double* o, const double* d, double L, bool built, Hit& r) {
   double a[3], b[3]; for (int k = 0; k < 3; k++) { const double e = o[k] + d[k] * L; a[k] = lo(o[k], e); b[k] = hi(o[k], e); } double best = L; bool any = false;

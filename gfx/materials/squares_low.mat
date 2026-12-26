@@ -7,7 +7,7 @@
 // slope, as terrain_low has it, nothing of it paved or put to grass; gravel and slabs have their own grain). Each with its shadow twin (_sh).
 //
 // VERTEX ATTRIBUTES
-//   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th unused): the drawable's matrix makes metres. Strips: FLOAT3, cm
+//   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th only read by squares_land: kern/squares.h Ways, how a pavement's slabs and a track's ruts lie): the drawable's matrix makes metres. Strips: FLOAT3, cm
 //   custom0  -> CUSTOM0    BYTE4, not normalised. The mesh: the normal * 127, the kind. Strips: x, z which way this edge faces * 50 (longer at a
 //                          corner's mitre), y half the strip's width in cm, the kind
 // kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much of the tarmac's grain shows, g 1: open land,
@@ -94,9 +94,16 @@ vertex {
         float glow = way.b + (1.0 - in_) * (way.g == 1.0 || way.g == 2.0 ? 0.0 : 1.0) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
         vec3 a = abs(n);
         highp vec2 uv = a.y > 0.6 ? wpU.xz : vec2(a.x > a.z ? wpU.z : wpU.x, wpU.y);
+        float grain = way.r;
+#if SQ_LAND
+        /* (slabs along their street, from its kerb on: uv across, along; a track: across, half its width) */
+        highp float to = getPosition().w, code = floor(to / 256.0), low = to - 256.0 * code;
+        if (kind == 2 && code > 0.5) { vec2 d = normalize(code < 128.0 ? vec2(1.0, (code - 64.0) / 63.0) : vec2((code - 192.0) / 63.0, 1.0)); uv = vec2(low * 0.05 - 0.35, dot(wpU.xz, d)); }
+        else if (kind == 16 && code > 0.5) { uv = vec2((low - 128.0) * 0.05, code * 0.05); grain += 8.0; }
+#endif
         material.vFogA = vec4(fogT, glow);
         material.vFogB = vec4(fogI, uv.x);
-        material.vLa = vec4(la, way.r);
+        material.vLa = vec4(la, grain);
         material.vLs = vec4(ls, photo);
         material.vCol = vec4(look.rgb, uv.y);
     }
@@ -151,11 +158,18 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
 #if SQ_LAND
-        /* (way.r: how much grain, + 2 the gravel's, + 4 the slabs', + 6 those laid one by one, 1.5 m) */
-        highp vec2 q = vec2(variable_vFogB.w, variable_vCol.w), dx = dFdx(q), dy = dFdy(q); float of = floor(variable_vLa.w * 0.5 + 0.001), much = variable_vLa.w - 2.0 * of;
+        /* (way.r: how much grain, + 2 the gravel's, + 4 the slabs', + 6 those laid one by one, 1.5 m; + 8 a track with ruts) */
+        highp vec2 q = vec2(variable_vFogB.w, variable_vCol.w); vec2 rut = q; float of = floor(variable_vLa.w * 0.5 + 0.001), much = variable_vLa.w - 2.0 * of; bool track = of > 4.5; if (track) { of -= 4.0; q = getUserWorldPosition().xz; } highp vec2 dx = dFdx(q), dy = dFdy(q);
         vec3 g3 = of < 0.5 ? textureGrad(materialParams_tDet, q / 3.0, dx / 3.0, dy / 3.0).rgb : of < 1.5 ? textureGrad(materialParams_tGravel, q / 1.8, dx / 1.8, dy / 1.8).rgb : textureGrad(materialParams_tSlab, q / 2.4, dx / 2.4, dy / 2.4).rgb;
         vec3 diffuse = variable_vCol.rgb * mix(1.0, 0.55 + 0.9 * dot(g3, vec3(0.333)), much);
         if (of > 2.5) { vec2 f = abs(fract(q / 1.5) - 0.5) * 1.5, w = vec2(max(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)))); vec2 j = smoothstep(vec2(0.73) - w, vec2(0.75), f); highp vec2 id = floor(q / 1.5); diffuse *= (0.9 + 0.2 * fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453)) * (1.0 - 0.35 * max(j.x, j.y)); }
+        /* (path_low.mat's: two wheel ruts, a grassy crown between them, grass in from its edges) */
+        if (track) {
+            float ax = abs(rut.x), hw = rut.y, n = dot(g3, vec3(0.333)), wild = smoothstep(0.3, 0.7, textureGrad(materialParams_tDet, q / 7.3, dx / 7.3, dy / 7.3).g);
+            diffuse *= 1.0 - 0.24 * smoothstep(0.35, 0.1, abs(ax - min(0.8, hw * 0.45)));
+            diffuse = mix(diffuse, vec3(0.16, 0.2, 0.08) * (0.8 + 0.4 * n), (1.0 - smoothstep(0.25, 0.5, ax)) * step(hw, 2.2) * (0.2 + 0.4 * wild) * 0.75);
+            diffuse = mix(diffuse, vec3(0.17, 0.2, 0.09) * (0.8 + 0.4 * n), smoothstep(hw - 0.9, hw - 0.2, ax) * (0.5 + 0.5 * wild) * 0.6);
+        }
 #else
         float det = 0.55 + 0.9 * dot(texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w) / 3.0).rgb, vec3(0.333));
         vec3 diffuse = variable_vCol.rgb * mix(1.0, det, variable_vLa.w);
