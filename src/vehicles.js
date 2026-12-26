@@ -162,10 +162,14 @@ export class Vehicles {
   place(c, L, s) { return this.K.place(c, L, s); }
   loosen(c) { return this.K.loosen(c); }
   // after the flight's frame has driven them (kern/round.h); drove: whether they decided anything in it
-  drove(dt, camPos, did) { this.t += dt; this.K.t += dt; if (did) this.signals.update(camPos, this.t); }
+  drove(dt, camPos, did) { this.older(camPos); this.t += dt; this.K.t += dt; if (did) this.signals.update(camPos, this.t, clockOf(this.world)); }
+  // an old road that is left, where there are new ones too: what is baked for it, once it is near: looked for every 400 m
+  older(at) {
+    if (!this.oldLanes || !at) return; const k = Math.floor(at.x / 400) * 65536 + Math.floor(at.z / 400); if (k === this.oldAt) return;
+    this.oldAt = k; if (this.graph.n && this.graph.left(at.x, at.z, 2000)) this.oldLanes();
+  }
   update(dt, camPos) {
-    /* (an old road that is left, where there are new ones too: what is baked for it, once it is near: looked for every 400 m) */
-    if (this.oldLanes && camPos) { const k = Math.floor(camPos.x / 400) * 65536 + Math.floor(camPos.z / 400); if (k !== this.oldAt) { this.oldAt = k; if (this.graph.n && this.graph.left(camPos.x, camPos.z, 2000)) this.oldLanes(); } }
+    this.older(camPos);
     this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t, clockOf(W));
   }
   // A frame of the traffic meeting you (main.js, after update; #625): your vehicle (ac) shoving cars aside, as if each weighed a

@@ -19,8 +19,8 @@ namespace game {
 struct Whole {
   enum { PLAY, FX, SONIC, STREET, MOVERS, NAV_HELI, NAV_PLANE, WRECK, PAD, EYE, SIGHT, WEATHER, NAV, CALLER, CREW, LIVE, AFOOT, RACE, APPROACH, HOW_MANY };
   void* with[HOW_MANY]; template <class T> T* its(int k) const { return (T*)with[k]; }
-  // built: there are built things to stand on; surf: the roads lie on the baked layout; seen: the vehicle is drawn; damp: how much the wet and the cloud hide of its shock; lamps, fog: as its lamps have them; deck: the pad's height, NaN: not started there; boat: it has a wake
-  struct In { double now, built, surf, dark, seen, damp, lamps, fog, deck, boat; V3 at; /* (where the camera is, as the last frame left it) */
+  // built: there are built things to stand on; surf: the roads lie on the baked layout; seen: the vehicle is drawn; damp: how much the wet and the cloud hide of its shock; lamps, fog: as its lamps have them; deck: the pad's height, NaN: not started there; boat: it has a wake; clock: the streets' (traffic.h: signals and all on the new roads go by it); fresh: some of the new roads near it aren't in yet
+  struct In { double now, built, surf, dark, seen, damp, lamps, fog, deck, boat, clock, fresh; V3 at; /* (where the camera is, as the last frame left it) */
     /* see: its way (cameras.h; WALK: you are on foot), the game's time moved, its real time, the world's clock; sits: it looks out of the seat its people were told of (aboard.h Seat); up: that seat's; suit, shows: as cockpit.h Sight; rush: the air rushes past; over: it's over already; inside: heard from the cockpit; can: what could be said, a bit each */
     double mode, moved, dt, t, sits; V3 up; double suit, shows, rush, over, inside, can; } in;
   // met: where the events of meeting the traffic start; drove: the traffic decided its driving; heli.., plane..: where they are, land: its searchlight; lampsHeli.., own: which lamps are on has changed; told: the weather's (weather.h)
@@ -34,7 +34,7 @@ struct Whole {
       for (int k = 0; k < L->nPuff; k++) { const Launch::Puff& q = L->puff[k]; F.smoke.add(q.at.x, q.at.y, q.at.z, q.v.x, q.v.y, q.v.z, q.life, q.s0, q.s1, q.col[0], q.col[1], q.col[2], q.a, q.drag, q.grav); }
     }
     if (Sonic* S = its<Sonic>(SONIC)) { const float c[3] = {(float)X.s.cLit.x, (float)X.s.cLit.y, (float)X.s.cLit.z}; S->step(F, A, dt, in.seen != 0, in.damp, c); }
-    Street& T = *its<Street>(STREET); T.cam = 1; T.surf = in.surf != 0; T.night = in.dark != 0; T.camx = eye.x; T.camy = eye.y; T.camz = eye.z; out.drove = T.update(dt); T.fly(dt);
+    Street& T = *its<Street>(STREET); T.fresh = in.fresh != 0; T.clock = in.clock; T.ways(false); T.cam = 1; T.surf = in.surf != 0; T.night = in.dark != 0; T.camx = eye.x; T.camy = eye.y; T.camz = eye.z; out.drove = T.update(dt); T.fly(dt);
     Movers& M = *its<Movers>(MOVERS); M.boats(dt, in.now, &eye); M.heli(dt); M.plane(dt); for (int k = 0; k < M.nPuff; k++) { const double* q = M.puff[k]; F.smoke.add(q[0], W.water + 0.3, q[1], q[2], 0.2, q[3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); } // (the boats' wakes)
     out.heli = M.R[HELI].p; out.land = M.H.land; out.plane = M.R[PLANE].p; Nav *a = its<Nav>(NAV_HELI), *b = its<Nav>(NAV_PLANE); out.lampsHeli = a ? a->frame(dt, out.land, 0, in.lamps, in.fog, 0) : 0; out.lampsPlane = b ? b->frame(dt, 1, 0, in.lamps, in.fog, 0) : 0;
     nDown = 0; out.met = nEv; P.met(A); if (F.wake && in.boat != 0) F.wake->step(F, A, dt); const V3 wind = X.s.windBase + X.s.gust; fxStep(&F, dt, wind.x, wind.z);
