@@ -127,12 +127,13 @@ static void make(Sited& T, const double* a) {
     case lays::world_helipads_group: helipads(T, a); break; case lays::world_towns_landmarks: landmarks(T, a); break; case lays::F_mission_group: T.from = (void*)(uptr)a[1]; rings(T); break;
   }
 }
-// the launch pad's slab, as it is for the stand there now (S; 0: none)
-static void slab(Sited& T, sites::Site* S) { if (T.slab == S && (!S || T.made == S->made)) return; if (T.slabItem >= 0) T.drop(T.slabItem); T.slab = S; T.made = S ? S->made : 0; T.slabItem = S ? walls(T, *S) : -1; }
+// the launch pad's slab, as it is for the stand there now (S; 0: none, and it isn't shown: kept for the next, often the same)
+static void slab(Sited& T, sites::Site* S) { if (!S || (T.slab == S && T.made == S->made)) return; if (T.slabItem >= 0) T.drop(T.slabItem); T.slab = S; T.made = S->made; T.slabItem = walls(T, *S); }
 static void end(Sited* T) { hfree(T->at.p); stood::end(T); }
 static void frame(Sited& T, const Now& f) {
   Now g = f; if (T.hide > 0 && !(hyp2(f.eye[0] - T.O[0], f.eye[2] - T.O[2]) < T.hide)) g.on = 0; if (T.layer == lays::world_pad_group) slab(T, (sites::Site*)(uptr)f.of);
-  float* B = T.bank(); for (int k = 0; k < T.looks.n; k++) row(T, T.looks.p[k], B + k * WORDS); float* F = B + T.skins.n * WORDS; for (int i = 0; i < T.items.n; i++) F[i] = 1; for (int i = 0; i < T.burning.n; i++) { const Burn& b = T.burning.p[i]; F[b.item] = B[b.skin * WORDS + 2] > 0; }
+  float* B = T.bank(); for (int k = 0; k < T.looks.n; k++) row(T, T.looks.p[k], B + k * WORDS); float* F = B + T.skins.n * WORDS; for (int i = 0; i < T.items.n; i++) F[i] = 1; if (T.slabItem >= 0 && !f.of) F[T.slabItem] = 0;
+  for (int i = 0; i < T.burning.n; i++) { const Burn& b = T.burning.p[i]; F[b.item] = B[b.skin * WORDS + 2] > 0; }
   if (T.layer == lays::evelJump_chute) { const Leap* l = ((const Parks*)T.from)->leap; F[0] = l && l->seen; if (F[0]) facing(T.items.p[0].home, l->cAt, l->cTo, l->cBig); }
   if (T.layer == lays::F_mission_group) for (int k = 0; k < Race::RINGS; k++) { const Race::Ring& r = ((const Race*)T.from)->ring[k]; facing(T.items.p[k].home, r.p, r.p + r.n, r.size); }
   if (T.layer == lays::world_helipads_group) { // (the windsocks: limp in calm air, straight out in a breeze, downwind)
