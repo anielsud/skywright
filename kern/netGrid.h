@@ -6,9 +6,13 @@
 #include "net.h"
 #include "ground.h"
 static const double PIN = 0.05, C_REACH = 36;
-struct Boxes { int n; const i32 *H, *I; const double* D; }; static Boxes BX; // (kern/netJunc.h Junc::shape's)
+struct Boxes { int n; const i32 *H, *I; const double* D; }; static inline Boxes& nBoxes();
+#define BX nBoxes()
+ // (kern/netJunc.h Junc::shape's)
 EX(boxesSet) void boxesSet(int n, const i32* H, const i32* I, const double* D) { BX = {n, H, I, D}; }
-struct Core { double half, size, wl; i32 city, pad; }; static Core CO;
+struct Core { double half, size, wl; i32 city, pad; }; static inline Core& nCore();
+#define CO nCore()
+
 EX(coreSet) void coreSet(double half, double size, double wl, int city) { CO = {half, size, wl, city, 0}; }
 static inline bool onLay(int k) { return N.lay && N.lay[k]; }
 
@@ -73,7 +77,10 @@ EX(carve) void carve(float* H, int R, double st, double bench) {
 
 // ---- a city's open ground: first the grid's vertices a street reaches (dR: its cells a side, st: their size; OUT 0: them), each to be said paved or not by the page;
 // then cityLevel, with its answers (open: one a vertex)
-struct Near { i32 k; double d, y; }; static Vec<Near> CN; static Vec<i32> CV; static i32* cIx;
+struct Near { i32 k; double d, y; }; struct Reach { Vec<Near> n; Vec<i32> v; i32* ix; }; static inline Reach& nReach();
+#define CN nReach().n
+#define CV nReach().v
+#define cIx nReach().ix
 EX(cityNear) int cityNear(int dR, double st) {
   areset(); CN = {}; CV = {}; const int W = dR + 1; cIx = azero<i32>(W * W); const double half = CO.half;
   for (int r = 0; r < N.R; r++) {

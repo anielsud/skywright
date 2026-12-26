@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { KMOD } from '../../src/kernMod.js';
 import { waveNormals, waveSum } from '../../src/waves.js';
-import { shoreJS, tilePixels } from '../../src/world.js';
+import { tilePixels } from '../../src/world.js';
+import { shoreJS } from './ref/place/world.js';
 import { lakesJS } from './ref/lakes.js';
 import { lakesK, shoreK, tileK, waveNormalsK, waveSumK } from '../../src/paintK.js';
 

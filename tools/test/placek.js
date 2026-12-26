@@ -15,7 +15,7 @@ import { Color } from 'three';
 import { openAnew, was, photo, fileOf, putPhoto } from './node/place.mjs';
 import { geoKey } from '../../src/geostream.js';
 
-export const nodeSuite = { files: ['kern/placeData.h', 'kern/places.h', 'kern/airportPlan.h', 'kern/json.h', 'kern/packed.h', 'kern/png.h', 'kern/decimal.h', 'kern/deflate.h', 'kern/seafloor.h', 'kern/field.cpp', 'kern/net.cpp', 'kern/netOpen.h', 'vendor/kern/game.js', 'vendor/kern/net.js', 'src/realworld.js', 'src/placeK.js', 'src/fieldK.js', 'src/netCols.js', 'src/netK.js', 'src/stamps.js', 'tools/test/placek.js', 'tools/test/node/place.mjs'] };
+export const nodeSuite = { files: ['kern/placeData.h', 'kern/places.h', 'kern/airportPlan.h', 'kern/json.h', 'kern/packed.h', 'kern/png.h', 'kern/decimal.h', 'kern/deflate.h', 'kern/seafloor.h', 'kern/field.cpp', 'kern/net.cpp', 'kern/netOpen.h', 'vendor/kern/game.js', 'vendor/kern/game.js', 'src/realworld.js', 'src/placeK.js', 'src/fieldK.js', 'src/netCols.js', 'src/netK.js', 'src/stamps.js', 'tools/test/placek.js', 'tools/test/node/place.mjs'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export function cases() { return [{ id: 'the table', cost: 1 }, ...PLACES.map((id) => ({ id: `${id} data`, place: id, world: id, cost: id === 'nyc' ? 12 : 6 })), ...['islands', 'canyon', 'nyc'].map((id) => ({ id: `${id} broken files`, broken: id, cost: 8 })), { id: 'broken roads', net: 'islands', cost: 4 }, { id: 'stamps and missing files', stamps: true, cost: 6 }]; }
 const apart = (A, B) => { if (A?.length !== B?.length) return `${A?.length} numbers, not ${B?.length}`; for (let k = 0; k < A.length; k++) if (!Object.is(A[k], B[k])) return `number ${k} of ${A.length}: ${A[k]}, not ${B[k]}`; return ''; };

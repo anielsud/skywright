@@ -9,7 +9,7 @@ import { roadLanes, lanesIn } from '../../src/roadLanes.js';
 import { StreetK } from '../../src/trafficK.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['src/netCols.js', 'src/roadLanes.js', 'kern/lanes.h', 'src/laneGraph.js', 'tools/bake/netFile.mjs', 'kern/netOpen.h', 'vendor/kern/net.js', 'tools/test/netcols.js'] };
+export const nodeSuite = { files: ['src/netCols.js', 'src/roadLanes.js', 'kern/lanes.h', 'src/laneGraph.js', 'tools/bake/netFile.mjs', 'kern/netOpen.h', 'vendor/kern/game.js', 'tools/test/netcols.js'] };
 const file = (p) => new URL(`../../assets/real/${p}/net.bin.gz`, import.meta.url);
 export const cases = () => ['canyon', 'islands', 'lauterbrunnen', 'nyc'].filter((p) => existsSync(file(p))).map((id) => ({ id, cost: id === 'nyc' ? 4 : 1 }));
 const flat = (v) => (v instanceof Map || v instanceof Set ? [...v] : ArrayBuffer.isView(v) ? [v.constructor.name, ...v] : v), same = (a, b) => JSON.stringify(flat(a)) === JSON.stringify(flat(b));

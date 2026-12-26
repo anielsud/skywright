@@ -12,7 +12,8 @@ struct Fine { double x0, z0, sp, q; const i16* W; const i32* ix; i32 n, B, nb, o
 struct Pad { double x, z, c, s, hx, hz, h, blend, fill; };
 struct Lev { static constexpr int MOST = 12; double rwyH, blend; i32 nPads, gate; Pad pads[MOST]; }; // (what a World levels: the airport, airportPlan.h, its landside road if it has one (gate), its stunt sites' pads)
 struct Photo { double x0, z0, size; const u8* d; i32 n; };
-struct Place { Sq hi, far; Fine fine; Lev lev; double edge, band, liftTo, gain, wl; Geo* geo; const Photo* ph; }; // (liftTo: heights under this outside hi are lifted off the lake unless the photos show water; -Infinity none. ph: hi's photo, far's)
+struct Rails { const double* p; const i32* end; i32 n; }; // (the mapped railways on the ground: x, z of every point; where each one's points end; how many)
+struct Place { Rails rails; Sq hi, far; Fine fine; Lev lev; double edge, band, liftTo, gain, wl; Geo* geo; const Photo* ph; }; // (liftTo: heights under this outside hi are lifted off the lake unless the photos show water; -Infinity none. ph: hi's photo, far's)
 
 static inline double fineNode(const Fine& F, int I, int J) {
   if (I < 0 || J < 0 || I >= F.n || J >= F.n) return 0;
@@ -30,9 +31,13 @@ static inline double sample(const Sq& G, const Ax& X, const Ax& Z) {
   int n = G.n; const float* k = G.H + Z.i * n + X.i; double u = X.u, v = Z.u;
   return (k[0] * (1 - u) + k[1] * u) * (1 - v) + (k[n] * (1 - u) + k[n + 1] * u) * v;
 }
+static double padded(const Lev& L, double x, double z, double a);
 static double levelled(const Lev& L, double x, double z, double h) {
   const double d = ab(x) < plan::BOX + L.blend && ab(z) < plan::BOX + L.blend ? plan::outside(x, z) : INF, t = smooth(0, L.blend, d); double a = L.rwyH + (h - L.rwyH) * t; // (blend: a tighter apron, an airport on a narrow reef islet)
   if (L.gate && !(x < plan::INX1 - 60 || x > plan::GATE_X + 70)) { const double w = hi(0, lo(1, (26 - ab(z - plan::GATE_Z)) / 12)) * hi(0, lo(1, (plan::GATE_X + 70 - x) / 50)), s = w * w * (3 - 2 * w); a = a + (L.rwyH - a) * s; } // (held at the runways' height along the landside road, out past the gate)
+  return padded(L, x, z, a);
+}
+static double padded(const Lev& L, double x, double z, double a) { // (a height with the stunt sites' pads in)
   for (int q = 0; q < L.nPads; q++) { const Pad& P = L.pads[q]; double ex = x - P.x, ez = z - P.z, u = ex * P.c - ez * P.s, v = ex * P.s + ez * P.c, dx = hi(0, ab(u) - P.hx), dz = hi(0, ab(v) - P.hz);
     if (dx >= P.blend || dz >= P.blend) continue; double k = 1 - smooth(0, P.blend, hyp2(dx, dz)); if (P.fill) k *= 1 - smooth(P.fill, P.fill * 2, P.h - a); a = a + (P.h - a) * k; }
   return a;

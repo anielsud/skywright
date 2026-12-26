@@ -13,6 +13,7 @@ import { mappedIn, mappedOf } from './mapped.js';
 import { hereOf, hereGone } from './fieldK.js';
 import { doIn, homeIs } from './worksK.js';
 import { asked } from './doors.js';
+import { crossing } from './netK.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -42,7 +43,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
-  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); for (const r of this.before) { const e = r.deref(); if (e) finish(e); } this.before = []; if (w) hereGone(w); }
+  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); for (const r of this.before) { const e = r.deref(); if (e) finish(e); } this.before = []; if (w) { hereGone(w); w.net?.cols?.K?.end(); /* (its roads') */ } }
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
@@ -87,7 +88,7 @@ function start() {
       within: back((at, k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0)),
       ...cityAsks(), cityRaw: back((at, id, x, z) => CITIES.get(id).w.rawHeight(x, z)),
       door: back((at, who, what, a, b, c, d) => asked(who, what, a, b, c, d)), /* (what streams the ground) */
-      clock: () => performance.now(), /* (kern/tunnelRun.h) */
+      clock: () => performance.now(), /* (kern/tunnelRun.h) */ m_tan: Math.tan, m_atan2: Math.atan2, m_near: crossing, /* (kern/netPage.h) */
       ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)
     if (!raw) throw new Error('no WebAssembly here'); return { E: share(raw, functions(BARE)) };
@@ -95,9 +96,10 @@ function start() {
 }
 // a World's place (the trees and a city's buildings are the session's, and read from it: kern/hits.h). The one it had before, if this is it made again, goes with it: what moves over still reads it (keptK.js)
 const leaving = (p) => () => { go(0); raw.worldEnd(p); AT.delete(p); };
+// a place with no World in it (yet): the module's functions as of it, till nothing holds them or they're finished with (lentK.js finish). A road network is kept in one of its own (netK.js)
+export function ownPlace() { noWorld(); const p = raw.worldNew() >>> 0; if (!p) throw new Error('too many places'); const at = { p, k: null, w: null, here: null }, E = functions(at); AT.set(p, new WeakRef(at)); HOLD.set(E, at); return share(raw, E, leaving(p)); }
 function make(w) {
-  noWorld(); const old = w.kern, p = raw.worldNew() >>> 0; if (!p) throw new Error('too many places'); const at = { p, k: null, w, here: hereOf(w) }, E = functions(at);
-  AT.set(p, new WeakRef(at)); HOLD.set(E, at); share(raw, E, leaving(p));
+  const old = w.kern, B = w.building, E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
   if (at.here) E.hereIn(at.here.p); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
   if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } w.squares?.into(k.E); return k;
 }

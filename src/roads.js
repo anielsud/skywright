@@ -1,8 +1,10 @@
+// (In the game all of this is compiled: kern/place.h roads. Here it is what the tools' and the tests' Worlds without the baked layout stand on, whose roads are plain lists: todayGround; and the bakes' own.)
 // Road networks at the real places (realworld.js maps them from OpenStreetMap): grading them (gradeReal), carving
 // them and the towns into the heightfield, painting them into the baked albedo. (Their meshes: roadsK.js.)
 import { shareable, roadsFrom } from './ground.js';
 import { smoothstep, lerp } from './noise.js';
-import { roadCopy, anyBridge, anyTube } from './netCols.js';
+import { roadCopy, roadCells, anyBridge, anyTube } from './netCols.js';
+import { padsHeight } from './stuntPark.js';
 import { carveGrid, RoadSurface, CITY_TOP } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
 // the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
@@ -37,13 +39,12 @@ export function flattenHi(w, net, Hh, R) {
     }
   };
   for (const t of net.towns) flat(t.c, 420 * t.size, t.h);
-  carve(w, net, Hh, R, st, 0.75, true);
+  carve(w, net, Hh, R, st, 0.75);
 }
-// The roads into a grid, then every height off the water level (World.shoreSnap). kept: the fine grid, which cityGround and roadSurface read after
-function carve(w, net, H, R, st, bench, kept = false) {
+// The roads into a grid, then every height off the water level (World.shoreSnap)
+function carve(w, net, H, R, st, bench) {
   // (with the baked layout, a road wholly in its baked chunks isn't carved into the fine grid: the layout draws and drives
   // there; the fine grid is seen there only before a chunk arrives. 1 s of New York's load, #371)
-  if (net.grids) return net.grids.carve(H, R, st, bench, kept);
   carveGrid(w, w.layout ? allRoads(net).filter((rd) => !inLayout(w, rd)) : allRoads(net), H, R, st, bench, net.junctions);
   for (let k = 0; k < H.length; k++) H[k] = w.shoreSnap(H[k]);
 }
@@ -74,7 +75,6 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
   const C = w.real?.cover; if (!w.loc.city || !C) return null;
   const f = Math.max(1, Math.round(40 / (w.size / R))), dR = Math.floor(R / f), st = (w.size / R) * f, W = dR + 1, HW = R + 1, half = w.half, wl = w.waterLevel, N = W * W;
   const paved = (x, z) => { const ci = Math.floor((x - C.x0) * ck), cj = Math.floor((z - C.z0) * ck); return ci >= 0 && cj >= 0 && ci < cn && cj < cn && cd[cj * cn + ci] === 0 && levelOut(x, z) >= pb && !levelled?.(x, z); }, pb = w.loc.padBlend || 700, cn = C.n, ck = cn / C.size, cd = C.d;
-  if (net.grids) return net.grids.city(f, dR, st, paved);
   // which vertices are paved ground (looked at only where a street is near): bare in the land cover (no park, lawn or
   // wood), dry, off the airport's and the stunt parks' levelled ground. 0 not yet asked, 1 paved, 2 not
   const open = new Uint8Array(N);
@@ -126,7 +126,6 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
 export const skirtWidth = (st) => Math.min(60, st * 0.75 + 10);
 // The road surface index World.sampleGrid / groundAt read (built once the fine heights are carved)
 export function roadSurface(w, net) { const M = !!w.real?.structures;
-  if (net.grids) { const S = skirtWidth(w.hStep), B = w.detailGrid()[1] * 1.45; return roadsFrom({ half: w.half, S, cell: 32, B, ...net.grids.surface(w.hStep, S, B, M), jb: net.junctions, jcell: boxCells(net.junctions, w.half, Math.ceil(w.size / 32) + 1) }); }
   return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(anyBridge(rd) || anyTube(rd)) ? [] : M ? offPieces(rd) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
 /* (as RoadSurface's constructor has the junctions' boxes: those over each cell of 32 m) */
 function boxCells(L, half, nC) { const jc = new Map(), lo = (v) => Math.max(0, Math.floor((v + half) / 32)), hi = (v) => Math.min(nC - 1, Math.floor((v + half) / 32)); L.forEach((B, b) => { const [x0, z0, x1, z1] = B.bb; for (let j = lo(z0); j <= hi(z1); j++) for (let i = lo(x0); i <= hi(x1); i++) { const c = j * nC + i, A = jc.get(c); if (A) A.push(b); else jc.set(c, [b]); } }); return jc; }
@@ -138,3 +137,18 @@ function offPieces(rd) { const P = rd.pts, n = P.length, out = [], off = (i) => 
   for (let a = 0; a + 1 < n; a++) { if (!off(a)) continue; let b = a + 1; while (b + 1 < n && off(b)) b++; const keep = []; for (let i = a; i <= b; i++) if (i === a || i === b || (Math.hypot(P[i].x - P[a].x, P[i].z - P[a].z) >= END_MIN && Math.hypot(P[i].x - P[b].x, P[i].z - P[b].z) >= END_MIN)) keep.push(i); /* (no point within END_MIN of the piece's ends: a deck's last segment 0.1 m long left the one before it a joint, its round end a disc of deck 5 m out over the approach past the deck's end, Cross Bronx ramp: cars 0.47 m under it) */
     const pk = (A) => (A ? keep.map((i) => A[i]) : A); out.push(roadCopy(rd, { pts: pk(P), bridge: pk(rd.bridge), tube: pk(rd.tube), span: pk(rd.span), closed: false, jn: [] })); a = b; }
   return out; } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
+// a RoadSurface of arrays made already (d), with the junctions' boxes J
+export const surfaceOf = (d, J, size) => roadsFrom({ ...d, jb: J, jcell: boxCells(J, d.half, Math.ceil(size / 32) + 1) });
+// A World's ground of roads worked out by the tools (World.net of plain lists): carved into its raw grids, w.H and w.Hh0, the rest made of them; and given to its build B (buildingK.js), which goes on from there
+export function todayGround(w, B) {
+  const { net } = w, { E } = B, R = w.hR, RAIL_STEP = 6, RAIL_BED = 2.5, rx = [], rz = [], rh = [], add = (x, z, h) => { rx.push(x); rz.push(z); rh.push(h); }; flattenGrid(w, net); if (net.rail) for (const p of net.rail.pts) add(p.x, p.z, net.rail.width / 2);
+  for (const [, br, f, , tun] of w.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue;
+    for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) add(ax + (bx - ax) * s / m, az + (bz - az) * s / m, RAIL_BED); }
+    add(f[f.length - 2], f[f.length - 1], RAIL_BED); }
+  w.roadHash = roadCells(net, Float64Array.from(rx), Float64Array.from(rz), Float64Array.from(rh)); flattenHi(w, net, w.Hh0, R); w.Hh = w.Hh0; Object.assign(w.ground, { Hh: w.Hh, hR: R, hStep: w.hStep });
+  w.cityD = cityGround(w, net, w.Hh, R, w.stuntPlan ? (x, z) => padsHeight(w.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); w.roadSurf = roadSurface(w, net); const walls = [], tubes = [];
+  for (const rd of net.roads) if (rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
+    const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5; tubes.push(a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6);
+    for (const sd of [-1, 1]) walls.push((a.x + b.x) / 2 - uz * hw * sd, (a.z + b.z) / 2 + ux * hw * sd, ux, uz, L / 2 + 0.6, 0.4, y0, y1); } }
+  B.view(Float32Array, B.is._Hh, w.Hh.length).set(w.Hh); const at = E.halloc((walls.length + tubes.length + 1) * 8) >>> 0; B.view(Float64Array, at, walls.length + tubes.length).set([...walls, ...tubes]); E.plTubesIn(at, walls.length / 8, tubes.length / 7); E.hfree(at);
+}

@@ -30,13 +30,13 @@ export class Landmarks {
   buildDecks() {
     this.deckSegs = []; /* (two ends and half its width, each; what flies into their undersides: kern/hits.h) */
     if (!this.w.net?.roads) return; /* (from the network's columns, netCols.js; the ground under every deck's points in one call) */
-    const net = this.w.net, { R, start, any, pf, x: X, y: Y, z: Z } = colsOf(net), wl = this.w.waterLevel, at = [], hs = [], P = []; let last = -1; /* (at: a segment's first point; hs: its half width; last: the point P ends with) */
+    const net = this.w.net, C = colsOf(net), { R, start, any, pf } = C, wl = this.w.waterLevel, at = [], hs = [], P = []; let { x: X, y: Y, z: Z } = C, last = -1; /* (at: a segment's first point; hs: its half width; last: the point P ends with) */
     for (let k = 0; k < R; k++) {
       if (!(any[k] & 1) || !net.roads[k].real) continue; const hw = net.roads[k].width / 2 + 1.2;
       for (let i = start[k] + 1, e = start[k + 1]; i < e; i++) { if (!(pf[i] & pf[i - 1] & 1) || Math.min(Y[i - 1], Y[i]) - wl < 2) continue; if (last !== i - 1) P.push(X[i - 1], Z[i - 1]); at.push(i - 1, P.length / 2 - 1); hs.push(hw); P.push(X[i], Z[i]); last = i; }
     }
     const G = this.w.ground, had = G.kern, H = G.many(P); if (!had) G.kern?.free(); /* (its copy of the grids let go: nothing else here asks for many) */
-    hs.forEach((hw, q) => {
+    ({ x: X, y: Y, z: Z } = C); /* (seen afresh: the call may have grown the memory they lie in, which empties a view) */ hs.forEach((hw, q) => {
       const a = at[q * 2], b = a + 1, h = at[q * 2 + 1], ax = X[a], az = Z[a], bx = X[b], bz = Z[b]; if (Math.min(Y[a], Y[b]) - Math.max(H[h], H[h + 1], wl) < 2) return; /* at ground level: the ground does */
       this.deckSegs.push([ax, Y[a], az, bx, Y[b], bz, hw]);
     });

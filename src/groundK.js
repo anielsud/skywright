@@ -3,6 +3,7 @@
 // that were asked about lately (CHUNKS of them), put in when a call's points are over them.
 import { buildOnce } from './buildK.js';
 import { putIn, outOf } from './kernMod.js';
+import { liesAt } from './lies.js';
 
 const CHUNKS = 48; // (chunks held: ~0.5-1 MB each)
 export const GRID = 0, TODAY = 1, MESH = 2, COARSE = 3; // (Ground.sampleGrid, sampleToday, meshH, sampleCoarse)
@@ -26,7 +27,7 @@ export class GroundK {
   }
   constructor(G, E) {
     this.G = G; this.E = E; this.H = G.H; this.Hh = G.Hh; this.rs = G.rs; this.cityD = G.cityD; this.slots = []; this.at = new Map(); this.use = 0;
-    this.P = []; if (!G.H) return; const p = (A) => { if (!A) return 0; const q = putIn(E, A); this.P.push(q); return q; }, D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
+    this.P = []; if (!G.H) return; const p = (A) => { if (!A) return 0; const l = liesAt(E, A); if (l) return l; /* (made there: no second copy) */ const q = putIn(E, A); this.P.push(q); return q; }, D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
     const g = [G.H, G.Hh, D?.L, D?.t].map(p); E.areset();
     E.groundSet(putIn(E, F(G.half, G.step, G.hStep || 1, G.lsize || 1, D?.st || 1), E.aalloc), putIn(E, I(G.N, G.hR || 0, D?.R || 0), E.aalloc), ...g);
     const R = G.rs; if (!R) return;
