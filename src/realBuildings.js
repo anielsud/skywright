@@ -104,8 +104,7 @@ export class RealScenery {
   // ---------------- cable cars / gondolas / chair lifts: sagging cables between the stations (kern/scenery.h) ----------------
   buildCables(list) {
     const pts = cablesK(list, (x, z) => this.w.sampleGrid(x, z)); if (!pts) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ this.group.add(ls);
+    this.cableLines = pts; // (drawn by kern/sited.h: src/gfx/layers/sites.js LANDMARKS)
   }
 
   // ---------------- lakes above the World's water level: flat water at their own level ----------------
@@ -137,7 +136,7 @@ export class RealScenery {
     if (this.railGen?.next().done) this.railGen = null; // (the railways: a square's meshes as its worker has them)
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
-    if (this.city) { this.city.update(dt, cam); this.landmarks.update(); return; }
+    if (this.city) { this.city.update(dt, cam); return; }
     if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
     if (cam) this.villages(cam);
   }

@@ -22,7 +22,7 @@ Air* game_airNew(); double* game_airIn(Air*); const char* game_anames(); Field* 
 void game_penFresh(int shared); double* game_penTape(void* kit);
 Stage* game_stageNew(); double* game_stageIn(Stage*); signed char* game_stageFacts(Stage*); const char* game_stageName(int what, int i); void game_stageView(Stage*, const int* layers, int n); const int* game_stageWants(Stage*);
 uint8_t* game_stageRoom(Stage*, int f, int w, int h); uint32_t game_stageCame(Stage*, int f); void game_stageLost(Stage*, int f); int game_stageReady(const Stage*, const Hold*); float* game_stageReadRoom(int bytes); Weather* game_stageRead(Stage*, uint32_t id, const float*);
-Hold* game_holdNew(Stage*, int layer); Kit* game_layerNew(Stage*, const Hold*, const double* of); int game_layerKind(int layer);
+Hold* game_holdNew(Stage*, int layer, int more); Kit* game_layerNew(Stage*, const Hold*, const double* of); int game_layerKind(int layer);
 Show* game_showNew(); Shown* game_showPut(Show*, int kind, void* p, int home, double place, int id); void game_showFrame(Show*, int home, int all, const Shown* after);
 // what the page answers on the website and nothing here asks: the baked streets (roadTiles.h); one step of baking the roads (net.h)
 int m_edge(double, double, double) { return 0; }
@@ -76,7 +76,7 @@ static struct Sky {
     int named(int what, const char* s) { for (int i = 0;; i++) { const char* n = game_stageName(what, i); if (!n) return -1; if (!strcmp(n, s)) return i; } }
     // a layer, of what it is of: made if this quality has it and its files are here
     Shown* layer(const char* name, std::initializer_list<double> of) {
-        const int no = named(0, name); Hold* h = game_holdNew(S, no); serve(); if (!h || game_stageReady(S, h) != 1) return nullptr;
+        const int no = named(0, name); Hold* h = game_holdNew(S, no, -1); serve(); if (!h || game_stageReady(S, h) != 1) return nullptr;
         Shown* l = game_showPut(show, game_layerKind(no), game_layerNew(S, h, of.begin()), 0, double(lines.size() + 2), int(lines.size() + 2)); lines.push_back(l); layers++; return l;
     }
 } S;

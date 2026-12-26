@@ -23,6 +23,6 @@ mkdir -p "$T/res"; cp -R "$D/real/res/." "$T/res/"; cp -R native/android/app/src
 export VERSION_NAME="${VERSION_NAME:-$(sed -nE "s/^export const VERSION = '(.*)';/\1/p" src/version.js)}" VERSION_CODE="${VERSION_CODE:-2}"
 fi
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
-for f in $(grep '^static const Pic PICT' -A 3 kern/stage.h | grep -o '"[^"]*"' | tr -d '"'); do mkdir -p "$T/assets/$(dirname "$f")"; cp "assets/$f" "$T/assets/$f"; done # (the pictures the layers may ask for)
+for f in $(grep '^static const Pic PICT' -A 4 kern/stage.h | grep -o '"[^"]*"' | tr -d '"'); do mkdir -p "$T/assets/$(dirname "$f")"; cp "assets/$f" "$T/assets/$f"; done # (the pictures the layers may ask for)
 cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
 INCS="${INCS:-} $DEFS" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/sky.cpp" "$D/store.cpp" "$D/store_app.cpp"

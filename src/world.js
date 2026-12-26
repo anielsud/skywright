@@ -140,7 +140,6 @@ export class World {
     this.kern?.hits.reset(); // (the trees and lamps standing, the buildings as high as they were: kern/hits.h)
     this.t = 0; this.wx.reset(); // (the first update re-lights it, as in a fresh World)
     this.stunts?.K.reset(); this.waterParks?.K.reset();
-    if (this.helipads) this.helipads.sway = 0;
     this.pad?.setStand(null); // (the next flight fits its own)
   }
 
@@ -386,7 +385,7 @@ export class World {
   highHide(camera) {
     const h = camera.position.y;
     this.high = h > HIGH_UP ? true : h < HIGH_DOWN ? false : !!this.high;
-    for (const g of [this.flora?.group, this.roadGroup, this.marina?.group, this.pad?.group, this.helipads?.group, this.destruct?.group, ...(this.highHideExtra || [])]) if (g) g.high = this.high; // (place.js shown; the towns' layers read World.high)
+    for (const g of [this.flora?.group, this.roadGroup, this.marina?.group, this.pad?.group, this.destruct?.group, ...(this.highHideExtra || [])]) if (g) g.high = this.high; // (place.js shown; the towns' layers read World.high)
     const sink = smoothstep(FAR_SINK[0], FAR_SINK[1], h); this.farGone = sink >= 1;
     for (const [g, d] of [[this.towns?.city?.far?.group, 600], [this.flora?.canopy?.group, 60]]) {
       if (g) g.sink = Math.round(sink * d); // (whole metres: sent only while it moves)
@@ -509,8 +508,6 @@ export class World {
     if (told & RELIT) this.relit();
     this.renderer.setClearColor(this.scene.fog.color);
     // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)
-    this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
-    this.helipads?.update(dt, this);
   }
 
   // false while textures the first frames need are still loading (the photo ground detail; the rock impostors are
