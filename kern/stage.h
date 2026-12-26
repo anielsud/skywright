@@ -23,13 +23,13 @@
 #include "quality.h"
 #include "skypics.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, COUNT }; }
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
   {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
   {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS},
-  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}}; // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
+  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS}}; // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
 enum { W_PLAIN = 1, W_SKINNED = 2, W_SHADOW = 4, W_CASTER = 8, W_CASTER_SKINNED = 16 };

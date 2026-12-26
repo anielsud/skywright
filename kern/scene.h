@@ -23,6 +23,7 @@ struct Soil {
   double a[24][4], b[24][4], bands[24][4], ground[14][4], far[4], cover[4], tile[4], shade[4], box[4], ys[4], under[4], inner[4];
   double lamp, close, seen, photo, region, city, desert, layout; // (the street lamps; the shadow drawn on what isn't the core or the patch; the World is to be seen; there are photographs, 2: but the near one is no more; where it is)
   double stream, air, home, stays; // (the streets that are in, 0 none; the frame's air; the World's place, here.h; it outlives the flight)
+  double weather, high, ratio; // (its weather, weather.h: the lamps by the hour, 0 none; the picture's height and how many of its pixels are one of the page's: points)
   u32 pic[soil::PICS][2]; // (each: the texture, how it is read; 0: not there yet)
   // its own: the tiles, by which their meshes and maps are kept while no layer draws them (rest: that layer's Land)
   Row<Tiled> tiles; Ground* rest;

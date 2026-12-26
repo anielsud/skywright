@@ -10,6 +10,7 @@ struct Plan { i32 layer, kind, order, bits = 1; };
 static const Plan PLANS[] = {{lays::world_sky, D_DOME, 47}, {lays::world_clouds_mesh, D_CUMULUS, 40}, {lays::world_deck, D_DECKS, 40}, {lays::world_space_sheet, D_CLOUDSEA, 40}, {lays::world_rain, D_DROPS, 40}, {lays::world_snow, D_DROPS, 40}, {lays::post_flare, D_FLARE, 63},
   {lays::fx, D_EFFECTS, 40}, {lays::fx_flash, D_FLASH, 40}, {lays::post_screen, D_SCREEN, 63}, {lays::F_ac_softShadow, D_SHADE, 40}, {lays::F_hud, D_HUD, 40}, {lays::F_ladder, D_LADDER, 40, 4}, {lays::F_nav, D_BEAMS, 40},
   {lays::world_terrain, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_patch, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_detail, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_tiles_group, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_layout_group, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_roadGroup_ribbons, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::airport_road, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_squares, D_SQUARES, GROUND_ORDER, 1 | 16},
+  {lays::world_roadGroup_structures, D_STOOD, 8}, {lays::world_layout_structures, D_STOOD, 8}, {lays::world_crowd_furn, D_STOOD, 8}, {lays::world_towns_signs, D_STOOD, 8, 1 | 32},
   {lays::farfield, D_FARLAND, 8, 1 | 16}, {lays::canopy, D_CANOPY, CANOPY_ORDER}, {lays::world_flora_group, D_TREES, TREE_ORDER}};
 static const Plan* planOf(int layer) { for (const Plan& p : PLANS) if (p.layer == layer) return &p; return 0; }
 // the files a layer takes: -> how many, -1: it isn't drawn at this quality
@@ -31,6 +32,8 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::world_roadGroup_ribbons: M(mat::street_low_tarmac_vl); M(mat::street_low_tarmac_vl_lamp); if (told(fact::city)) { M(mat::street_low_walk_lean_cut); M(mat::street_low_walk_lean_lamp_cut); } M(mat::street_low_shoulder_vl); M(mat::path_low_vl); if (S.fact[fact::city] != 1) ladder(land::L_CORE); break;
     case lays::airport_road: M(mat::street_low_tarmac_vl); M(mat::street_low_tarmac_vl_lamp); break;
     case lays::world_squares: M(mat::squares_low); M(mat::squares_strip); if (quality::GROUNDS[t].pave) { M(mat::squares_pave); P(pic::lots); } break;
+    case lays::world_roadGroup_structures: M(mat::struct_low); M(mat::struct_low_inst); M(mat::struct_low_unlit); M(mat::lamp_pts_low); P(pic::glow); break; case lays::world_layout_structures: M(mat::struct_low); M(mat::struct_low_tex); M(mat::struct_low_vcol); M(mat::struct_low_det); break;
+    case lays::world_crowd_furn: if (t < quality::HIGH || !told(fact::crowd)) return -1; M(mat::inst_std_low); break; case lays::world_towns_signs: if (t < quality::MEDIUM || !told(fact::city)) return -1; M(mat::inst_std_low); P(pic::signs); break;
     default: return -1;
   } return n;
 }
@@ -58,7 +61,7 @@ static grove::Trees* greens(Stage* S, const Greens& g) {
   u8* w = anew<u8>(4); memset(w, 255, 4); t->texels(t->pic[grove::BLANK] = t->texture(1, 1, RGBA8), 1, 1, w, 4); t->coverMat = S->k[(int)S->in.tier == quality::MEDIUM ? (int)mat::veg_low : S->twin(mat::veg_low)].id; return t;
 }
 
-// a layer made, its files here. The records it writes at once, if any, are on the tape, and what `a` points at lies still till they are sent. a: of the sky's, first the frame's air: then its World's weather (the dome, the decks, the sea of cloud), the clouds' field (the puffs), a number at random (the rain and the snow). The canopy: its blocks (canopy.h); the trees: Greens. The ground's: its World's (scene.h Soil), then the core's heights, cells a side, half its side and a cell's; a square round the camera (closeup.h); the streets' chunks (chunks.h); a road tile's side; the airport's own road (scene.h OwnRoad)
+// a layer made, its files here. The records it writes at once, if any, are on the tape, and what `a` points at lies still till they are sent. a: of the sky's, first the frame's air: then its World's weather (the dome, the decks, the sea of cloud), the clouds' field (the puffs), a number at random (the rain and the snow). The canopy: its blocks (canopy.h); the trees: Greens. The ground's: its World's (scene.h Soil), then the core's heights, cells a side, half its side and a cell's; a square round the camera (closeup.h); the streets' chunks (chunks.h); a road tile's side; the airport's own road (scene.h OwnRoad). What stands: the same, then a road tile's side; how many shapes and where they are (stood.h Given); the city's signs (signs.h)
 EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
   PEN.t.clear(); Kit* K = 0; Air* A = (Air*)(uptr)a[0]; const Plan& p = *planOf(h->layer);
   switch (h->layer) {
@@ -83,6 +86,10 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::world_roadGroup_ribbons: { Ground* g = ground::open(S, (Soil*)A, h->layer, true); dressed(S, *h, g); ground::ribbons(*g, a[1]); K = g; break; }
     case lays::airport_road: { Ground* g = ground::open(S, (Soil*)A, h->layer, false); dressed(S, *h, g); ground::ownRoad(*g, *(const ground::OwnRoad*)(a + 1)); K = g; break; }
     case lays::world_squares: K = blank<Sheets>(); break;
+    case lays::world_roadGroup_structures: { Stood* s = stood::open(S, (Soil*)A, h->layer, FIXED); s->side = a[1]; K = s; break; }
+    case lays::world_layout_structures: { Stood* s = stood::open(S, (Soil*)A, h->layer, LINED, 25); stood::wear(*s, stood::MASONRY); stood::wear(*s, stood::GRAVEL_BED); stood::wear(*s, stood::RAIL_DECK); stood::wear(*s, stood::TUBE); stood::wear(*s, stood::RAILWAY); K = s; break; } // (lining.h's parts, in their order; 25: its tubes just after the ground)
+    case lays::world_crowd_furn: { Stood* s = stood::open(S, (Soil*)A, h->layer, FURN); dressed(S, *h, s); for (int k = 0; k < (int)a[1]; k++) stood::many(*s, stood::BENCHES, ((const Given*)(uptr)a[2])[k]); K = s; break; }
+    case lays::world_towns_signs: { Stood* s = stood::open(S, (Soil*)A, h->layer, SIGNS_); ((Signs*)(uptr)a[1])->again(); stood::wear(*s, stood::SHOP_SIGNS); stood::wear(*s, stood::STREET_SIGNS); stood::wear(*s, stood::SCREENS); K = s; break; } // (signs.h's runs, in their order)
     case lays::canopy: { canopy::Canopy* c = (canopy::Canopy*)(uptr)a[0]; c->anew_(); K = c; break; }
     case lays::world_flora_group: K = greens(S, *(const Greens*)a); break;
   }
@@ -96,7 +103,7 @@ EX(layerEnd) void layerEnd(Stage* S, int layer, Kit* K) {
   switch (kind) {
     case D_DOME: case D_CUMULUS: case D_DECKS: case D_CLOUDSEA: case D_DROPS: case D_FLARE: aloftFree((Aloft*)K); return;
     case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break;
-    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
+    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: stood::end((Stood*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
     case D_TREES: ((grove::Trees*)K)->end_(); return; case D_CANOPY: return; /* (its blocks outlive the layer: the World's, src/farCanopy.js) */ default: break;
   } K->free(); hfree(K);
 }

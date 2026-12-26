@@ -1,13 +1,17 @@
-// What a World's ground is drawn by, as the C++ has it (kern/scene.h Soil): its photographs, its rock, where the maps lie, the tunnels near, the light on it, told once a frame by
+// What a World is drawn by, as the C++ has it (kern/scene.h Soil): its ground's photographs, its rock, where the maps lie, the tunnels near, the light on it, told once a frame by
 // whichever of the ground's layers comes first (src/gfx/layers/terrain.js, tiles.js, roads.js, layout.js, squares.js). What each layer makes of it is there.
 import { TUBES } from './shaders.js';
 import { WorldK, noWorld } from './worldK.js';
 import { air } from './airK.js';
 import { ROAD_U, REGION, tex } from './roadSurface.js';
+import { putIn } from './kernMod.js';
+import { floatsOf } from './threeFast.js';
+import { boxOf } from './gfx/layers/threeKit.js';
 import { kitFor, samplerOf, MISSING } from './gfx/layers/groundKit.js';
 import { Pen } from './gfx/pen.js';
+import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
 
-const NUMS = 388, PICS = 9, REGIONS = ['ch', 'us', 'fr'], GROUND = ['satSun', 'satCliff', 'satWB', 'satHiR', 'rockK', 'rockSun', 'rockRim', 'rockCliff', 'rockOpt', 'rockShd', 'rockLit', 'rockVeg', 'rockFace'];
+const NUMS = 391, PICS = 9, REGIONS = ['ch', 'us', 'fr'], GROUND = ['satSun', 'satCliff', 'satWB', 'satHiR', 'rockK', 'rockSun', 'rockRim', 'rockCliff', 'rockOpt', 'rockShd', 'rockLit', 'rockVeg', 'rockFace'];
 const four = (F, o, v) => { if (!v) { F.fill(0, o, o + 4); return; } if (v.isColor) { F[o] = v.r; F[o + 1] = v.g; F[o + 2] = v.b; F[o + 3] = 0; return; } F[o] = v.x; F[o + 1] = v.y; F[o + 2] = v.z ?? 0; F[o + 3] = v.w ?? 0; };
 let paves = null; export const paving = () => (paves ||= ['asphalt_d', 'gravel_d', 'sidewalk_d'].map((n) => ({ value: tex(n, true) }))); // (the tarmac's, the gravel's, the slabs')
 
@@ -23,13 +27,24 @@ export class SoilK {
     const F = new Float64Array(E.memory.buffer, p, NUMS); for (let k = 0; k < 24; k++) { four(F, k * 4, T.tubeA.value[k]); four(F, 96 + k * 4, T.tubeB.value[k]); four(F, 192 + k * 4, U.rockBand?.value?.[k]); } let o = 288;
     for (const k of GROUND) { four(F, o, U[k]?.value); o += 4; } const { tOrig: a, sOrig: s } = U, off = (m) => m.userData.U.shadowOn.value; F.set([U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0], o); o += 4;
     four(F, o, U.satFarR?.value); four(F, o + 4, U.coverR.value); F[o + 7] = 0; F.set([a.value.x, a.value.y, U.tSpan.value, U.shadowOn.value, s.value.x, s.value.y, U.sSpan.value, T.tubeN.value], o + 8); four(F, o + 16, T.tubeBox.value); four(F, o + 20, T.tubeY.value); four(F, o + 24, U.skipRect.value); four(F, o + 28, W.patchMat.userData.U.skipRect.value); o += 32;
-    F.set([ROAD_U.rLamp.value, off(W.detailMat), W.group.visible ? 1 : 0, U.satHi ? (U.satHi.value ? 1 : 2) : 0, Math.max(0, REGIONS.indexOf(REGION[loc.id])), loc.city ? 1 : 0, loc.desert ? 1 : 0, L?.mats ? 1 : 0, L ? L.sk.p : 0, air().p, at, W.disposed ? 0 : 1], o); new Uint32Array(E.memory.buffer, p + NUMS * 8, PICS * 2).set(pics); return p;
+    F.set([ROAD_U.rLamp.value, off(W.detailMat), W.group.visible ? 1 : 0, U.satHi ? (U.satHi.value ? 1 : 2) : 0, Math.max(0, REGIONS.indexOf(REGION[loc.id])), loc.city ? 1 : 0, loc.desert ? 1 : 0, L?.mats ? 1 : 0, L ? L.sk.p : 0, air().p, at, W.disposed ? 0 : 1, W.wx?.p || 0, canvasOf()?.height || 2, pixelRatio()], o); new Uint32Array(E.memory.buffer, p + NUMS * 8, PICS * 2).set(pics); return p;
   }
 }
 const OF = new WeakMap(); let last = null;
-// a layer of the ground (stageK.js drawn): what it is of, a(ctx, W, E) after its World's ground; null: it isn't on this flight. The kit and the ground are its own while it is there
-export const onSoil = ({ a, there = () => true, feed = () => {}, made = null, over = null, on = (ctx) => ctx.on }) => ({ life: 'world',
-  of(ctx) { const W = ctx.flight?.world; if (!W?.terrainMat || !there(ctx, W)) return false; ctx.world = W; ctx.kit = kitFor(ctx); ctx.soil = SoilK.of(W, ctx.gfx); const E = noWorld().E; return { E, a: (E_) => { const L = a ? a(ctx, W, E_) : []; return [ctx.soil.tell(ctx), ...L]; } }; },
+// a layer of the World's (stageK.js drawn): what it is of, a(ctx, W, E) after its World's ground; there: false, it isn't on this flight; null, not yet. from(ctx, W): the struct it draws, one the World's own
+// module has ({ E, p }, null: none now): the layer is made there, and again when that is another. The kit and the ground are its own while it is there
+export const onSoil = ({ a, there = () => true, from = null, feed = () => {}, made = null, over = null, on = (ctx) => ctx.on }) => ({ life: 'world',
+  of(ctx) {
+    const W = ctx.flight?.world, is = W?.terrainMat ? there(ctx, W) : false; if (!is) return is === null ? null : false; const q = from ? from(ctx, W) : { E: noWorld().E }; if (!q?.E || W.disposed) return null; ctx.world = W; ctx.from = q; ctx.kit = kitFor(ctx); ctx.soil = SoilK.of(W, ctx.gfx);
+    return { E: q.E, a: (E) => { const L = a ? a(ctx, W, E) : []; return [ctx.soil.tell(ctx), ...L]; } };
+  },
+  still: from && ((ctx) => { const q = ctx.world.disposed ? null : from(ctx, ctx.world), o = ctx.from; return !!q && q.p === o.p && q.E?.place === o.E.place; }),
   made(ctx, C) { ctx.kit.acquire(); ctx.soil.users++; made?.(ctx, C, ctx.world); },
-  over(ctx, C) { over?.(ctx, C, ctx.world); ctx.soil.users--; ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = null; },
+  over(ctx, C) { over?.(ctx, C, ctx.world); ctx.soil.users--; ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = ctx.from = null; },
   feed(ctx, v, frame) { ctx.soil.tell(ctx, frame?.n); return feed(ctx, v, ctx.world) === null ? null : on(ctx); } });
+// a three geometry's lists where the C++ reads them (kern/stood.h Given): reach: how far it goes from its place
+const put = (E, A) => putIn(E, A, E.aalloc);
+export function forms(E, G) {
+  const L = G.flatMap(({ geometry: g, reach = 0 }) => { const A = g.attributes, ix = g.index?.array, b = boxOf(g); return [A.position.count, ix ? ix.length : 0, ix?.BYTES_PER_ELEMENT === 4 ? 1 : 0, put(E, floatsOf(A.position, 3)), A.normal ? put(E, floatsOf(A.normal, 3)) : 0, A.uv ? put(E, floatsOf(A.uv, 2)) : 0, A.color ? put(E, floatsOf(A.color, 3)) : 0, ix ? put(E, ix) : 0, put(E, Float32Array.of(...b.center, ...b.half)), reach]; });
+  return [G.length, put(E, Float64Array.from(L))];
+}

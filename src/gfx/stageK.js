@@ -8,7 +8,7 @@ import { Pen } from './pen.js';
 import { paramsOf } from './matNames.js';
 import { MOON } from '../moon.js';
 import { EARTH } from '../globe.js';
-import { pictureIn } from '../pictures.js';
+import { pictureIn, pictureOnce } from '../pictures.js';
 import { registerLayer } from './layers.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK, PTS } from './quality.js';
 
@@ -26,7 +26,8 @@ const LATE = { 'moon/moon_256.jpg': () => { const im = MOON.face?.image; return 
 const turned = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d'); x.translate(0, im.height); x.scale(1, -1); x.drawImage(im, 0, 0); return c; };
 const pixels = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height).data; };
 const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob()); };
-export const FILES = { material: materialFile, picture: (file) => (file.startsWith('pictures/') ? pictureIn(file.replace(/^pictures\/|\.webp$/g, '')) : fetched(file)), late: (file) => LATE[file](), turned, pixels }; // (tests give their own)
+const ONCE = new Set(['pictures/signs.webp']); // (big, and only the renderer's: decoded the right way up for it, and let go of)
+export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: true }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels }; // (tests give their own)
 
 const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
@@ -62,7 +63,7 @@ export class StageK {
   picture(f, im) {
     if (this.gfx.dead) return; if (!im) return this.lost(f, new Error('no picture')); const E = this.E, g = this.gfx, file = this.nameOf(f), w = im.width, h = im.height;
     if (READ.has(file)) { const d = FILES.pixels(im), a = E.stageRoom(this.p, f, w, h) >>> 0; if (!a) return; new Uint8Array(E.memory.buffer, a, d.length).set(d); E.stageCame(this.p, f); this.serve(); }
-    else { const id = E.stagePlace(this.p, f, w, h) >>> 0; if (!id) return; this.serve(); g.flush(); /* (there before its pixels go straight into it) */ g.uploadImage(id, file.startsWith(DAY) ? FILES.turned(im) : im); if (Math.max(w, h) > 1) g.generateMipmaps(id); }
+    else { const id = E.stagePlace(this.p, f, w, h) >>> 0; if (!id) return; this.serve(); g.flush(); /* (there before its pixels go straight into it) */ g.uploadImage(id, file.startsWith(DAY) ? FILES.turned(im) : im); if (Math.max(w, h) > 1) g.generateMipmaps(id); if (ONCE.has(file)) im.close?.(); }
     this.settle(f);
   }
   lost(f, e) { if (this.gfx.dead) return; this.why = e; if (f >= this.nm * 3) console.warn(`${this.nameOf(f)}: ${e?.message || e}: drawn without it`); this.E.stageLost(this.p, f); this.serve(); this.settle(f, e); }
