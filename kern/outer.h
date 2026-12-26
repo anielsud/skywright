@@ -22,7 +22,7 @@ struct Outer {
   // the running of it: this frame's share, and where the trees were last told of the tiles
   Budget budget; bool fresh, told; double tx, ty, tz; // (fresh: tiles built or gone that the trees haven't been told of)
   // the sea floor
-  u16* sea; bool seaIs; double sx, sz; i32 nBox, row; bool seaJob, seaAll; double box[BOXES][4], sBox[BOXES][4]; i32 nsBox, di, dj; double ox, oz;
+  FarWater out; u16 *sea, *whole; /* (whole: the last one made, what the renderer reads while the next is on its way) */ bool seaIs; double sx, sz; i32 nBox, row; bool seaJob, seaAll; double box[BOXES][4], sBox[BOXES][4]; i32 nsBox, di, dj; double ox, oz;
   // the far land
   Cell* cell[FAR]; Far want[WANT]; i32 nWant, at, stage, built, ci, cj, centred; double cx, cz, dirty; u8 *mask, *dry; i32 mi, mj, masked, maskMoved;
   i32 nv, nix; u8* mesh; float* pos; u8 *nrm, *col; i16* cel; u32* idx; Sector sec[SECTORS];
@@ -30,9 +30,9 @@ struct Outer {
   void init() { memset((void*)this, 0, sizeof *this); centred = 0; }
   void ready() { // (once its numbers are in)
     R = maxR; M = 2 * (maxR + 3) + 1; mask = (u8*)halloc((u32)(M * M)); dry = (u8*)halloc((u32)(M * M)); memset(mask, 0, (u32)(M * M)); memset(dry, 0, (u32)(M * M));
-    int most = 0; for (int lod = 1; lod <= 4; lod *= 2) { const int r = texR / lod, w = r + 1 + 2 * padOf(T / r); if (w > most) most = w; } Hp = (float*)halloc((u32)(most * most) * 4); alb = (u8*)halloc((u32)((texR + 1) * (texR + 1)) * 4); nor = (u8*)halloc((u32)((texR + 1) * (texR + 1)) * 4); sea = (u16*)halloc(SEA * SEA * 2);
+    int most = 0; for (int lod = 1; lod <= 4; lod *= 2) { const int r = texR / lod, w = r + 1 + 2 * padOf(T / r); if (w > most) most = w; } Hp = (float*)halloc((u32)(most * most) * 4); alb = (u8*)halloc((u32)((texR + 1) * (texR + 1)) * 4); nor = (u8*)halloc((u32)((texR + 1) * (texR + 1)) * 4); sea = (u16*)halloc(SEA * SEA * 2); whole = (u16*)halloc(SEA * SEA * 2); out = {}; out.sea = whole; out.side = SEA; out.span = span(); out.mask = mask; out.T = T; out.M = M;
   }
-  void free() { for (Tile& t : have) hfree(t.H); hfree(job.t.H); for (Cell* c : cell) hfree(c); hfree(mask); hfree(dry); hfree(mesh); hfree(Hp); hfree(alb); hfree(nor); hfree(sea); hfree((void*)core); hfree((void*)riv); }
+  void free() { for (Tile& t : have) hfree(t.H); hfree(job.t.H); for (Cell* c : cell) hfree(c); hfree(mask); hfree(dry); hfree(mesh); hfree(Hp); hfree(alb); hfree(nor); hfree(sea); hfree(whole); hfree((void*)core); hfree((void*)riv); }
 
   static bool inCore(int i, int j) { return i >= -2 && i <= 1 && j >= -2 && j <= 1; }
   Tile& slot(int i, int j) { return have[(j & (AT - 1)) * AT + (i & (AT - 1))]; } // (all within reach at once: 11 a side at most)
@@ -112,7 +112,7 @@ struct Outer {
       for (int i = 0; i < SEA; i++) { if (keep[i]) continue; const double x = ox + (i + 0.5) * tx, hx = (x + half) / step, hz = (z + half) / step; double h; if (hx >= 0 && hz >= 0 && hx < N && hz < N) h = tri(core, N + 1, hx, hz);
         else { const int a = (int)fl(x / T); if (a != ti) { ti = a; t = tile(a, tj); } if (t) { const double top = t->segs - 1e-6, s = T / t->segs; h = tri(t->H, t->n, lo(top, hi(0, (x - t->i * T) / s)), lo(top, hi(0, (z - t->j * T) / s))); } else h = heightAt(P, x, z); }
         sea[row * SEA + i] = half16(h - wl); } }
-    if (row < SEA) return 1; seaJob = false; seaIs = true; sx = ox; sz = oz; return 3;
+    if (row < SEA) return 1; seaJob = false; seaIs = true; sx = ox; sz = oz; memcpy(whole, sea, SEA * SEA * 2); out.x = sx; out.z = sz; out.seaVer++; return 3;
   }
 
   // ---- the far land: cells a tile's size, 8, 4 or 2 quads a side further out, in one mesh. now: ms. Returns 1 while there's some to do, or 2: its mesh is new
@@ -151,7 +151,7 @@ struct Outer {
   }
   // each square: drawn already, by the core or a tile (one all sea counts: the sea covers it), and dry land all over (then the water leaves it out). Whether it was made again
   bool remask() {
-    if (!masked || !maskMoved) return false; maskMoved = 0;
+    if (!masked || !maskMoved) return false; maskMoved = 0; out.i = mi; out.j = mj; out.maskVer++;
     for (int b = 0; b < M; b++) for (int a = 0; a < M; a++) { const int i = mi + a, j = mj + b; const bool c = inCore(i, j); const Tile* t = c ? 0 : tile(i, j); mask[b * M + a] = (u8)(((c || t ? 2 : 0) + ((t ? t->land : !c && dry[b * M + a]) ? 1 : 0)) * 85); }
     return true;
   }
@@ -173,6 +173,7 @@ EX(ouTrees) int ouTrees(Outer* o, double x, double y, double z) { return o->tree
 EX(ouBetter) void ouBetter(Outer* o, double x0, double z0, double x1, double z1, double now) { o->better(x0, z0, x1, z1, now); }
 // the tile just finished: 0 { i, j, lod, segs, points a side, land, any, where its heights are }, its maps; the sea floor's map; the far land's mesh, mask and sectors
 EX(ouTile) const i32* ouTile(Outer* o) { static i32 r[11]; const Outer::Tile& t = o->slot(o->job.t.i, o->job.t.j); const i32 v[11] = {t.i, t.j, t.lod, t.segs, t.n, t.land, t.any, (i32)(uptr)t.H, (i32)(uptr)o->alb, (i32)(uptr)o->nor, t.stale}; memcpy(r, v, sizeof r); return r; }
+EX(ouWater) const FarWater* ouWater(const Outer* o) { return &o->out; }
 EX(ouSea) const u16* ouSea(const Outer* o, double* at) { at[0] = o->sx; at[1] = o->sz; at[2] = o->span(); return o->sea; }
 EX(ouFar) int ouFar(Outer* o, double x, double z, double now) { return o->farLook(x, z, now); }
 EX(ouFarSlice) int ouFarSlice(Outer* o) { return o->farSlice(); }

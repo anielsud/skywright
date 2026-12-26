@@ -9,7 +9,7 @@ import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterways } from './waterways.js';
-import { TUBES, terrainMaterial, waterValues } from './shaders.js';
+import { TUBES, terrainMaterial } from './shaders.js';
 import { todayGround, surfaceOf } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
@@ -359,18 +359,12 @@ export class World {
 
   // ---------------- water ----------------
   buildWater() {
-    const B = this.building, S = B.is, c = document.createElement('canvas'); c.width = c.height = 256; // the tileable ocean normal map (kern/place.h ripples)
-    const g = c.getContext('2d'), img = g.createImageData(256, 256); img.data.set(B.view(Uint8Array, S._waves, 256 * 256 * 4)); g.putImageData(img, 0, 0);
-    const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
     const pal = this.waterPal = this.loc.waterColors || (this.loc.id === 'islands' ? { deep: 0x05324a, shallow: 0x19b5b0, sand: 0xe9dcb0 } : this.loc.desert ? { deep: 0x163c38, shallow: 0x3d7a68, sand: 0x9a7a52 } : { deep: 0x0b2a35, shallow: 0x2f6f6a, sand: 0x6b6a55 }); // (kept: the minimap paints its water with it)
-    // where the water is drawn at all, shallows and foam: the fine baked grid, which the ground near the camera is drawn
-    // from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift)
-    // (one texel a vertex, relative to the water level, read texel by texel and interpolated over the mesh's own triangles)
-    const W = this.hR + 1, ht = new THREE.DataTexture(B.view(Float32Array, S._depth, W * W).slice(), W, W, THREE.RedFormat, THREE.FloatType); ht.magFilter = ht.minFilter = THREE.NearestFilter; ht.generateMipmaps = false; ht.needsUpdate = true;
-    const fine = { tex: ht, grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
-    this.waterU = waterValues({ fine, normal: nt, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0) }); // waterReef: less made-up coral where the depths are real
-    this.water = { visible: true }; // (the plane, 300 km, kept under the camera, under the whole far terrain (tiles.js / farfield.js): kern/weather.h, waters.h)
-    this.shoreWater = S.shoreI ? { visible: true, pos: B.view(Float32Array, S._shoreP, S.shoreP).slice(), index: B.view(Uint32Array, S._shoreI, S.shoreI).slice() } : null; B.E.plLet(1); // (a mesh whose edge IS the shoreline: kern/place.h shore)
+    // The rest of it C++ keeps from the making (kern/waterBed.h) and draws: the ripples (the tileable ocean normal map), and where the water is drawn at all, shallows and foam: the fine baked grid, which
+    // the ground near the camera is drawn from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift). waterReef: less made-up coral where the depths are real
+    const B = this.building, shore = B.is.shoreI, isle = this.loc.id === 'islands', p = B.E.plWater(pal.deep, pal.shallow, pal.sand, isle ? 1 : 0.6, this.loc.waterReef ?? (isle ? 1 : 0)) >>> 0;
+    this.water = { visible: true, p }; // (the plane, 300 km, kept under the camera, under the whole far terrain (tiles.js / farfield.js): kern/weather.h, waters.h)
+    this.shoreWater = shore ? { visible: true } : null; // (a mesh whose edge IS the shoreline: kern/place.h shore)
   }
 
   // From high up (#531 round 2: kids fly the Rocket to space) the near detail is sub-pixel or hazed away, so it isn't drawn:
@@ -432,9 +426,7 @@ export class World {
     this.scene.userData.nightK = f('nightK'); this.scene.environmentIntensity = f('envK'); /* (the lamps and lit windows read the night from these: navLights.js, planeMaterials.js) */ this.shadowDark = this.W.dark; this.shadowUniforms();
     if (!this.lastBakeDir) { this.lastBakeDir = new THREE.Vector3().copy(d); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; /* (FB.later: the frame's share for World.later, frameBudget.js) */ L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
     else if (this.lastBakeDir.distanceTo(d) > 0.01) { this.lastBakeDir.copy(d); this.bakeShadows(); }
-    if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lamps, this.W.dark > 0.6 ? 1 : 0); ROAD_U.rLamp.value = lamps;
-    // (#474: a light switched off (opacity 0) isn't drawn at all: by day each of its Points was a draw of nothing)
-    { const m = this.roadGroup?.userData.lampMat; if (m) m.visible = m.opacity > 0; }
+    ROAD_U.rLamp.value = lamps;
     if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * f('windows');
   }
 
@@ -528,10 +520,9 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
-    this.waterU?.fineTex.value.dispose(); 
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.fog = null; this.wx.let();
   }

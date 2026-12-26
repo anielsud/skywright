@@ -10,7 +10,8 @@ import { picturesComing } from '../../../../src/pictures.js';
 import { mergeGeometries } from '../../../../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from '../../../../src/placeLook.js';
 import { makeWaterways } from '../../../../src/waterways.js';
-import { TUBES, terrainMaterial, waterValues } from '../../../../src/shaders.js';
+import { TUBES, terrainMaterial } from '../../../../src/shaders.js';
+import { waterValues } from './waterValues.js';
 import { flattenGrid, flattenHi, roadSurface, cityGround } from '../../../../src/roads.js';
 import { roadPlace } from '../../../../src/roadsK.js';
 import { ROAD_U } from '../../../../src/roadSurface.js';
@@ -530,7 +531,7 @@ export class World {
       let kx = Math.round(Math.cos(a) * f), ky = Math.round(Math.sin(a) * f); if (!kx && !ky) kx = 1;
       waves.push([kx, ky, 1 / Math.pow(Math.hypot(kx, ky), 1.25), r() * 6.28]);
     }
-    waveNormals(img.data, s, waves, 0.09);
+    waveNormals(img.data, s, waves, 0.09); this.waves = img.data; /* (what loadk.js compares: a canvas here is a stub) */
     g.putImageData(img, 0, 0);
     const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
     const pal = this.waterPal = this.loc.waterColors || (this.loc.id === 'islands' ? { deep: 0x05324a, shallow: 0x19b5b0, sand: 0xe9dcb0 } : this.loc.desert ? { deep: 0x163c38, shallow: 0x3d7a68, sand: 0x9a7a52 } : { deep: 0x0b2a35, shallow: 0x2f6f6a, sand: 0x6b6a55 }); // (kept: the minimap paints its water with it)
@@ -612,7 +613,7 @@ export class World {
     else if (this.lastBakeDir.distanceTo(d) > 0.01) { this.lastBakeDir.copy(d); this.bakeShadows(); }
     if (this.lightsMat) this.lightsMat.opacity = on;
     if (this.rwyLightsMat) this.rwyLightsMat.opacity = this.rabbitMat.opacity = on;
-    if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lamps, this.W.dark > 0.6 ? 1 : 0); ROAD_U.rLamp.value = lamps;
+    if (this.roadGroup?.userData.lampMat) this.roadGroup.userData.lampMat.opacity = Math.max(lamps, this.W.dark > 0.6 ? 1 : 0); ROAD_U.rLamp.value = lamps;
     // (#474: a light switched off (opacity 0) isn't drawn at all: by day each of its Points was a draw of nothing)
     for (const m of [this.lightsMat, this.rwyLightsMat, this.rabbitMat, this.roadGroup?.userData.lampMat]) if (m) m.visible = m.opacity > 0;
     if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * f('windows');
@@ -667,8 +668,8 @@ export class World {
     if (told & RELIT) this.relit();
     this.renderer.setClearColor(this.scene.fog.color);
     // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)
-    this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
-    this.helipads?.update(dt, this);
+    this.stunts?.update?.(dt, this, camera.position); this.waterParks?.update?.(dt, this, camera.position);
+    this.helipads?.update?.(dt, this);
   }
 
   // false while textures the first frames need are still loading (the photo ground detail; the rock impostors are
@@ -691,7 +692,7 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose?.(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.waterU?.fineTex.value.dispose(); 

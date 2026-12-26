@@ -24,13 +24,13 @@
 #include "skypics.h"
 #include "facade.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, grime, panels, dirt, classic, graffiti, alpine, tropical, water_alpine, water_tropical, water_graffiti, walls_low, walls_medium, walls_high, walls_ultra, ripples, COUNT }; }
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, signs_text, grime, panels, dirt, classic, graffiti, alpine, tropical, water_alpine, water_tropical, water_graffiti, walls_low, walls_medium, walls_high, walls_ultra, ripples, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
   {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
   {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS},
-  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS}, {"pictures/grime.webp", RGBA8, 0, 0, 0, MIPS | REPEAT}, {"pictures/panels.webp", RGBA8, 0, 0, 1, MIPS | REPEAT},
+  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS}, {"pictures/signs-text.webp", RGBA8, 0, 0, 1, MIPS}, {"pictures/grime.webp", RGBA8, 0, 0, 0, MIPS | REPEAT}, {"pictures/panels.webp", RGBA8, 0, 0, 1, MIPS | REPEAT},
   {"pictures/stunt-dirt.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-classic.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-graffiti.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-alpine.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-tropical.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-water-alpine.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-water-tropical.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-water-graffiti.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, // (a park's ground; its signs, a style each)
   {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}}; // (walls: a set each, facade.h; the river's ripples: painted)
 // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)

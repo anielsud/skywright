@@ -10,8 +10,9 @@
 #include "townFrames.h"
 #include "airside.h"
 #include "sited.h"
+#include "partsShown.h"
 namespace game {
-enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER, D_STOOD, D_AIRSIDE, D_SITED }; // (showK.js DRAWN)
+enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER, D_STOOD, D_AIRSIDE, D_SITED, D_PARTS }; // (showK.js DRAWN)
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
 // all: nothing left for a later frame; air: the frame's air (its white balance: CANOPY)
 struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air; };
@@ -53,10 +54,10 @@ static void drawLine(Shown& l, const Common& c) {
     case D_CLOUDSEA: ((CloudSea*)p)->frame(on); break;
     case D_DROPS: memcpy(((Drops*)p)->st, v, 16); ((Drops*)p)->frame(on); break; // v: a flake's size, half the picture's height
     case D_FLARE: memcpy(((Flare*)p)->st, v, 72); ((Flare*)p)->frame(on); break; // v: post-processing is on; where the sun is on the screen (2), how much of it is seen, the picture's shape, its colour (3), how much like film
-    case D_SEA: { Sea* s = (Sea*)p; s->begin(); if (!s->made) s->make(); s->frame((int)v[0], (const Chunks*)(uptr)v[1]); s->end(); break; } // v: which groups show, the layout's chunks
-    case D_RIBBONS: ((Ribbons*)p)->frame(on); break;
+    case D_SEA: { Sea* s = (Sea*)p; s->begin(); s->frame((int)v[0], (const Chunks*)(uptr)v[1], (const FarWater*)(uptr)v[2]); s->end(); break; } // v: which groups show, the layout's chunks, the outer tiles' water
+    case D_RIBBONS: memcpy(((Ribbons*)p)->st, v, 16); ((Ribbons*)p)->frame(on); break; // v: how many corners of it, the picture's height
     case D_FALLS: ((Falls*)p)->frame(on); break;
-    case D_FARLAND: { const float o[4] = {(float)v[2], (float)v[3], (float)v[4], 0}; l.kit->begin(); ((FarLand*)p)->frame(seen, c.P, c.V, (u32)v[0], (u32)v[1], o); break; } // v: its mask and how that is read, where the mask lies (3)
+    case D_FARLAND: l.kit->begin(); ((FarLand*)p)->frame(seen, c.P, c.V, (const FarWater*)(uptr)v[0]); break; // v: the outer tiles' water, and so their squares (farWater.h; 0: none yet)
     case D_TREES: { grove::Trees* t = (grove::Trees*)p; t->frame(v, on, v[6] != 0, (int)v[7], (int)v[8]); l.out[0] = t->captured; l.out[1] = t->captured && t->stones; l.out[2] = t->g->cut; l.out[3] = t->nModels; l.out[4] = t->nGrass; break; } // v: the eye (3), how far the models reach, the wind's clock, how far the grass does, whether that's to be seen, the renderer's last frame, the pictures' layer
     case D_CANOPY: { // v: where the camera is (2), how far it is sunk, meshes a frame, the ground's white balance (4; 0 first: none); then as last told
       const double* wb = ((const Air*)(uptr)c.air)->wb; double b[4] = {v[4] * wb[0], v[5] * wb[1], v[6] * wb[2], v[7]}; if (!v[8]) b[0] = b[1] = b[2] = b[3] = 1; canopy::Canopy* q = (canopy::Canopy*)p; if (differ4(b, l.v + 9)) { for (int k = 0; k < 4; k++) q->wb[k] = (float)b[k]; q->dirty = 1; } q->frame(v[0], v[1], on, v[2], (int)v[3]); break; }
@@ -69,6 +70,7 @@ static void drawLine(Shown& l, const Common& c) {
     case D_BEAMS: l.kit->begin(); ((Beams*)p)->frame(*(const Nav*)(uptr)v[0], on, v + 1); break; // v: the lamps, where they are carried (16)
     case D_CITY: towns::city(*(City*)p, v, c.at, true); break; // v: townFrames.h
     case D_HOMES: towns::homes(*(Homes*)p, v, c.at, true); break;
+    case D_PARTS: partsShown::frame(*(PartsDraw*)p, seen, c.at, v[0]); break; // v: the clock the signals go by
     case D_TRACKS: towns::rails(*(Tracks*)p, v, c.at, true); break; case D_RIVER: towns::river(*(River*)p, on); break;
   }
 }

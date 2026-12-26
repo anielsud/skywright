@@ -16,6 +16,7 @@ import { TUBES } from '../../src/shaders.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { differ } from './netkern.js';
+import { waterWas } from './ref/sky/waterWas.js';
 export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
 export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'a file after those that need it', late: 'nyc', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
@@ -27,11 +28,12 @@ const make = (W, id, q) => { const w = new W(renderer, new Stage(), { location: 
 const plain = (A) => (A ? A.constructor.from(A) : null), pic = (t) => plain(t?.image?.data), V = (v) => (v ? [v.x, v.y, v.z] : null);
 
 // what the build made
-const made = (w) => { const S = w.roadSurf, H = w.roadHash, D = w.cityD; return {
+const made = (w) => { const S = w.roadSurf, H = w.roadHash, D = w.cityD, water = w.waterU ? { U: w.waterU, shore: w.shoreWater } : waterWas(w); return {
   coarse: plain(w.H), fine: plain(w.Hh), sizes: [w.N, w.step, w.half, w.hR, w.hStep, w.coreK, w.shadowR], city: D ? { L: plain(D.L), t: plain(D.t), R: D.R, st: D.st } : null,
   surface: { ...Object.fromEntries(['seg', 'start', 'ids', 'cs', 'sf'].map((k) => [k, plain(S[k])])), n: [S.half, S.S, S.cell, S.B, S.nC], jb: S.jb, jcell: S.jcell }, cells: { ...H, start: plain(H.start), d: plain(H.d) },
-  occlusion: pic(w.albedoTex), normals: pic(w.normalTex), shadow: plain(w.shadowData), lit: w.shadowLit, cover: pic(w.terrainMaps.city?.tex), depth: pic(w.waterU.fineTex?.value), waves: Object.values(w.waterU).map((u) => u?.value).filter((t) => t?.isCanvasTexture).map((t) => plain(t.image.getContext('2d').getImageData(0, 0, 256, 256).data)),
-  shore: w.shoreWater ? [plain(w.shoreWater.pos), plain(w.shoreWater.index)] : null }; };
+  occlusion: pic(w.albedoTex), normals: pic(w.normalTex), shadow: plain(w.shadowData), lit: w.shadowLit, cover: pic(w.terrainMaps.city?.tex), depth: pic(water.U.fineTex?.value), waves: Uint8ClampedArray.from(w.waves || water.U.nrm.value.image.data),
+  sea: [water.U.fineGrid.value.toArray(), ...['deepCol', 'shallowCol', 'sandCol'].map((k) => water.U[k].value.toArray().map((v) => +v.toFixed(7))), water.U.foamAmt.value, water.U.reef.value],
+  shore: water.shore ? [plain(water.shore.pos), plain(water.shore.index)] : null }; };
 // what stands on it, asked as the game does. core: only within the core map (past it the ground is the streamed tiles', which a restart keeps: World.reset)
 function stands(w, core = false) {
   const r = mulberry32(91), P = Array.from({ length: 4000 }, (_, k) => { const s = k % 4 ? w.half * (core ? 1.98 : 2.1) : 3000; return [(r() - 0.5) * s, (r() - 0.5) * s]; }), T = w.tubes ? Array.from(new Float64Array(noWorld().E.memory.buffer, w.tubes.p, w.tubes.n * 8)) : [], walls = (L) => L.map((b) => [b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1]), start = (s) => (s ? { h: s.heading, at: [0, 1, 2, 5].map((k) => V(s.at?.(k))) } : null);

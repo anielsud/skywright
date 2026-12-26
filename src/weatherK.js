@@ -1,6 +1,6 @@
 // The World's weather, the page's side of kern/weather.h: the hour's light, the haze, the clouds, the wind, the lightning, the rain and snow, the view from high up. Its
 // numbers stay where the C++ keeps them: what reads one here (World.sun, .windBase, .night, ...) looks there, and so does what sets one. The clouds are in the same module
-// (kern/clouds.h), and what draws all of it (src/skyK.js).
+// (kern/clouds.h), and what draws all of it (src/gfx/stageK.js).
 import * as THREE from 'three';
 import { noWorld } from './worldK.js';
 

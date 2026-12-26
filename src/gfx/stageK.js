@@ -28,8 +28,8 @@ const LATE = { 'moon/moon_256.jpg': () => { const im = MOON.face?.image; return 
 const turned = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d'); x.translate(0, im.height); x.scale(1, -1); x.drawImage(im, 0, 0); return c; };
 const pixels = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height).data; };
 const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob()); };
-const ONCE = { has: (file) => /^pictures\/(signs|stunt-)/.test(file) }; // (big, and only the renderer's: decoded the right way up for it, and let go of)
-export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: true }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
+const ONCE = { has: (file) => /^pictures\/(signs|stunt-)/.test(file), flip: (file) => !file.includes('signs-text') }; // (big, and only the renderer's: decoded the way up it wants, and let go of)
+export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: ONCE.flip(file) }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
 
 const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/', WALLS = 'walls/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
