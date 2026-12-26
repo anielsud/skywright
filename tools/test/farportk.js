@@ -16,12 +16,13 @@ import { MapTiles as MapWas } from './ref/far/maptiles.js';
 import { Was, latticeWas } from './ref/far/scenery.js';
 import { lakesJS } from './ref/lakes.js';
 import { Place } from '../../src/place.js';
-import { carveFlatSea } from '../../src/realworld.js';
+import { carveFlatSea } from './ref/place/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
 import { always, putIn } from '../../src/kernMod.js';
 import { WASM } from '../../vendor/kern/field.js';
 import { mulberry32 } from '../../src/noise.js';
 import { REPO } from './node/setup.mjs';
+import { openAnew } from './node/place.mjs';
 
 export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/paint.cpp', 'vendor/kern/paint.js', 'src/paintK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/field.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
 export function cases() { return ['islands', 'nyc', 'canyon', 'lauterbrunnen'].flatMap((id) => [{ id: `${id} flight`, world: id, cost: 10 }, { id: `${id} files and scenery`, world: id, cost: 4 }]); }
@@ -31,16 +32,14 @@ const sum = (A) => { if (!A) return 0; const u = new Uint8Array(A.buffer, A.byte
 const apart = (A, B) => { if (A.length !== B.length) return `${A.length} numbers, not ${B.length}`; for (let k = 0; k < A.length; k++) if (!Object.is(A[k], B[k]) && A[k] !== B[k]) return `number ${k} of ${A.length}: ${A[k]}, not ${B[k]}`; return ''; };
 const differ = (a, b) => { const n = Math.max(a.length, b.length); for (let k = 0; k < n; k++) if (a[k] !== b[k]) return `line ${k} of ${a.length} / ${b.length}: ${String(a[k]).slice(0, 160)}, not ${String(b[k]).slice(0, 160)}`; return ''; };
 
-// the place's data again, for a stream and a module of its own (the grids move into the module's memory, fieldK.js)
-function copy(D) {
-  const C = Object.assign(Object.create(Object.getPrototypeOf(D)), D); for (const k of ['hi', 'far', 'hiPx', 'farPx']) C[k] = { ...D[k] }; C.hi.H = D.hi.H.slice(); C.far.H = D.far.H.slice(); C.hiPx.d = D.hiPx.d.slice(); C.farPx.d = D.farPx.d.slice();
-  if (D.fine) C.fine = { ...D.fine, blocks: new Map([...D.fine.blocks].map(([k, v]) => [k, v.slice()])) }; return C;
-}
+// the place's data again, with a stream and a module of its own; was: the old stream over them
+const copy = (D) => openAnew(D.loc, { hi: D.hiPx.d.slice(), far: D.farPx.d.slice() });
+function streamWas(D) { const S = new StreamWas(D.meta, inset(D.far), D.edgeMeans(), true, D.meta.water ?? D.loc.water); S.E = D.E; S.p = D.stream.p; S.out = D.stream.out; return S; }
 const inset = (F, B = 5000) => [F.x0 + B, F.z0 + B, F.x0 + F.size - B, F.z0 + F.size - B];
 
 // ---- one flight, by the new (was: false) or the old: what each did, a line a thing
 function fly(W, was, seen) {
-  const log = [], D = copy(W.real), Stream = was ? StreamWas : GeoStream, S = (D.stream = new Stream(D.meta, inset(D.far), D.edgeMeans(), carveFlatSea, D.meta.water ?? D.loc.water));
+  const log = [], D = copy(W.real), S = was ? (D.stream = streamWas(D)) : D.stream;
   const F = (n) => ({ value: n, writable: true, configurable: true }), U = () => ({ value: { set() {} } });
   const W2 = Object.create(W, { real: F(D), group: F(new Place('w')), waterU: F({ farMask: { value: null }, farMaskOrigin: { value: new THREE.Vector2() }, farMaskSize: { value: 0 }, farCell: { value: 0 }, outerTex: { value: null }, outerOrigin: { value: new THREE.Vector2() }, outerSize: { value: 0 } }), flora: F({ tilesChanged: (t) => log.push(`trees ${t.size}`) }), fogEnd: F(0), tiles: F(null) });
   const T = new (was ? TilesWas : TerrainTiles)(W2), M = new (was ? MapWas : MapTiles)(W2, W.runways, 1800); W2.tiles = T;
@@ -139,7 +138,7 @@ async function filesCase(W, ok) {
   // the layout's lattices, one call
   if (fieldOf(W.real)) { const rnd = mulberry32(12); let off = ''; for (let k = 0; k < 6 && !off; k++) { const f = k & 1 && W.real.fine ? 4 : 0, grid = { x0: -W.size / 2, z0: -W.size / 2, sp: 20, f }, lat = { i0: Math.floor(rnd() * 400), j0: Math.floor(rnd() * 400), ni: 2 + Math.floor(rnd() * 12), nj: 2 + Math.floor(rnd() * 12) }; off = apart(latticeK(W, grid, lat), latticeWas(W, grid, lat)) && `lattice ${k} (f ${f}): ${apart(latticeK(W, grid, lat), latticeWas(W, grid, lat))}`; } ok('the layout\'s lattices', off); }
   // out of the stepper a frame's share is the page's clock, passed in: with a clock that goes 1 ms a look, a 4 ms share is a few slices and no more
-  { const D = copy(W.real); D.stream = new GeoStream(D.meta, inset(D.far), D.edgeMeans(), carveFlatSea, D.meta.water ?? D.loc.water); const F = fieldOf(D), o = F.E.ouNew() >>> 0, now = performance.now; let looks = 0; performance.now = () => ++looks;
+  { const D = copy(W.real), F = fieldOf(D), o = F.E.ouNew() >>> 0, now = performance.now; let looks = 0; performance.now = () => ++looks;
     try { F.E.ouBudget(o, 4, 0); const r = F.E.ouRun(o, 0, 0); ok('a frame\'s share in ms: by the page\'s clock', r !== 0 || looks < 1 || looks > 6 ? `answered ${r} after ${looks} looks` : '', `${looks} looks`); } finally { performance.now = now; F.E.ouFree(o); D.stream.dispose(); } }
 }
 

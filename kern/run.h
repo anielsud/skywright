@@ -99,7 +99,7 @@ struct Sortie {
     B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0;
     for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r);
   }
-  void failed(const char* s) { state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
+  void failed(const char* s) { leave(false); /* (its loading screen up: a file of the ground that can't be used) */ state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
   void leave(bool again) {
     if (!flying()) return; nTimer = 0; begun = 0; state = HANGAR; todo(UNMAKE, again); B->flight++; B->tell(Tell::over, again); why = foot = black = over = warm = pending = reporting = shot = debug = near_ = mends = spot = 0; tiers(); ratio = wanted(); low = 0; todo(SIZE);
   }

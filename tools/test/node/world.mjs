@@ -6,6 +6,8 @@
 // What matches the browser: everything found from heights, OpenStreetMap and the landcover map (the PNG decodes in
 // Node: setup.mjs). What doesn't: anything read from the imagery colours (JPEGs don't decode in Node), which only New
 // York's stunt site search uses (its tree-canopy rule): there the Node World's park is not where the game's is.
+import { loadSquares } from '../../../src/squares.js';
+import { withFits } from '../../../src/cityFits.js';
 import * as THREE from 'three';
 import { Stage } from '../../../src/place.js';
 import { World, LOCATIONS } from '../../../src/world.js';
@@ -19,7 +21,7 @@ import { gunzipSync } from 'node:zlib';
 import { FACADE_CUT } from '../../../src/cityBuild.js';
 import { fileURLToPath } from 'node:url';
 import { OldHits } from '../ref/hits.js';
-import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
+import { groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
 import { Villages } from '../../../src/villageK.js';
@@ -27,6 +29,7 @@ import { GeoStream } from '../../../src/geostream.js';
 import { WorldK, noWorld } from '../../../src/worldK.js';
 import { dropAll } from './geo.mjs';
 import { mulberry32 } from '../../../src/noise.js';
+import '../../bake/network.mjs'; // (how a World without the layout, or without its stored roads, has them worked out: src/netBake.js NET)
 // the land streamed in past the baked squares never comes: World.update asks for it each frame, and what the network answered, whenever it did, changed the ground
 // for whatever case came next in this worker (2026-12: the sea floor off Hawaii). A suite that wants some gives it, or has a stream of its own
 GeoStream.prototype.here = () => new Promise(() => {});
@@ -39,7 +42,7 @@ export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { 
 export function afresh() {
   for (const { world: w, was } of worlds.values()) {
     w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); OldHits.of(w).reset(); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
-    const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
+    const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); const K = WorldK.of(w), U = w.roadGroup?.userData; if (U?.p && U.K !== K) U.stop(); /* (a case made its module again, which the game does only as it builds a World: the roads, begun since, were still in the old, whose ground is told of nothing) */ K.E.rdChance(0x9e3779b9);
   }
   noWorld().E.rdChance(0x9e3779b9);
 }
@@ -93,9 +96,9 @@ export function bare(world) {
 export function lazyLayout(world) {
   const L = world.layout; if (!L || L.lazy || globalThis.SKY_LAYOUT_LAZY === false) return world;
   const mesh = (k) => { const e = L.index.get(k); if (!e) return undefined; let c = L.chunks.get(k);
-    if (!c) { c = { k, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * L.size, cz: (e.iz + 0.5) * L.size, m: {}, phys: null, mesh: null, shown: null }; L.chunks.set(k, c);
+    if (!c) { c = L.hold(k);
       if (!e.file) c.buf = groundBytes(e.ix, e.iz, !!world.loc.city).buffer; else { const b = gunzipSync(readFileSync(REPO + L.dir + e.file)); c.buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
-      c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); }
+      c.yes(); }
     if (!c.L) return undefined; /* (being fetched by the streaming: it meshes it) */
     if (!c.m.fine) { const { grid, G } = L.lattice(c.L); L.got(c, 'fine', meshChunk(c.L, grid, G, 'fine', L.edgeH(c)), null); }
     return Map.prototype.get.call(L.active, k); };
@@ -111,7 +114,10 @@ export function lazyLayout(world) {
   a lamp over the edge doesn't mesh the next chunk, and that one the next, across the city) */
   const quiet = (f) => (box) => { A.off++; try { return f(box); } finally { A.off--; } };
   L.subs = L.subs.map(quiet); const onActive = L.onActive.bind(L); L.onActive = (f) => onActive(quiet(f));
-  const unload = L.unload.bind(L); L.unload = (c) => { unload(c); L.on = true; }; /* (a chunk dropped far from the camera (World.update): meshed again when asked about) */
+  const left = L.left.bind(L); L.left = (c) => { left(c); L.on = true; }; /* (a chunk dropped far from the camera (World.update): meshed again when asked about) */
+  /* (what waits for a box's chunks, or asks for them, has them: the C++ knows only those that are in) */
+  const over = (x0, z0, x1, z1) => { const S = L.size; if (L.place) for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) if (L.index.has(i + ',' + j)) A.has(i + ',' + j); };
+  const ready = L.readyIn.bind(L), need = L.needIn.bind(L); L.readyIn = (...b) => { if (L.sq && !L.sq.readyIn(...b)) return false; over(...b); return ready(...b); }; L.needIn = (B) => { for (const b of B) over(...b); need(B); };
   return world;
 }
 // main.js's flight env for a World (the parts the flight model reads)
@@ -131,14 +137,20 @@ export const skyOf = (w, presets) => ({ F: { world: w.world, env: w.env, paused:
 // A World at a given quality, not cached (boatride: the Grand Canyon's river landing is also checked at High). Building
 // one logs what it can't place and three.js's notes: kept in `said`, not printed (quiet), any other error prints.
 //   const { world, env } = await nodeWorld('islands', 'low');  ...  world.dispose();
-export async function nodeWorld(location, quality = 'low', { time = 10, weather = 'clear', quiet = true } = {}) {
+// squares: on the new ground's squares, where the place has them (src/squares.js), as the game is: squaresAt has those round a point in
+export async function nodeWorld(location, quality = 'low', { time = 10, weather = 'clear', quiet = true, squares = false } = {}) {
   const loc = LOCATIONS[location]; if (!loc) throw new Error(`no location ${location}`);
   const said = [], { log, warn, error } = console, keep = (...a) => said.push(a.map((x) => (typeof x === 'string' ? x : x?.constructor?.name)).join(' '));
   if (quiet) { console.log = console.warn = keep; console.error = (...a) => (String(a[0]).startsWith('THREE.') ? keep(...a) : error(...a)); }
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
-    await loadReal(loc, quality); await placesReady(); await picturesReady();
-    const world = new World(renderer, new Stage(), { location, quality, time, weather }); while (world.later?.length) world.later.shift()(); lazyLayout(world);
+    const D = await loadReal(loc, quality); await placesReady(); await picturesReady(); if (squares) D.squares = await loadSquares(loc).then(withFits);
+    let world; try { world = new World(renderer, new Stage(), { location, quality, time, weather, ...(squares ? { layoutAt: [0, 0] } : {}) }); } finally { if (squares) D.squares = null; } while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }
+}
+// (their files read one after another, as they are asked for: which came first is the same every run)
+export async function squaresAt(world, x, z) {
+  const Q = world.squares; Q.read = async (u) => { try { const b = readFileSync(REPO + u.split('?')[0]); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } catch (e) { e.gone = true; throw e; } };
+  for (let k = 0, idle = 0; k < 3000 && idle < 5; k++) { Q.update(x, 20, z); idle = Q.state(0) || Q.state(1) ? 0 : idle + 1; /* (asked for, or in and not yet put down) */ await new Promise((r) => setTimeout(r, 5)); } if (Q.lost.length) throw new Error(`${Q.lost.length} squares lost: ${Q.lost[0].why}`); return Q;
 }

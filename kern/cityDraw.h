@@ -1,5 +1,5 @@
 // The city as it is drawn (the layer src/gfx/layers/buildings.js hands on): town.h says what shows from where the camera is, horizon.h what of the far
-// city; this makes it all in the renderer (kern/pen.h) and keeps it up to date. The page hands over what the workers built (src/cityDraw.js).
+// city; this makes it all in the renderer (kern/pen.h) and keeps it up to date. cityStream.h hands over what the workers built.
 //   meshes    (Mass) buffers as the city's builder wrote them, sent within a budget a frame, then let go of here too; a mesh's drawables are made once
 //             all of it is in. What is written into one after that (put: a tall group's far copies; flag: a building damaged) goes as runs. They
 //             outlast the layer's drawables, as long as the city does: nothing here could make them again
@@ -19,7 +19,7 @@
 #include "town.h"
 #include "horizon.h"
 namespace game {
-enum Lay { L_CITY, L_FAR, L_UNIT, LAYS }; // (src/cityDraw.js LAYOUT)
+enum Lay { L_CITY, L_FAR, L_UNIT, LAYS }; // (src/realCity.js MESHES)
 struct Hider { double x, y, z, ux, uz, hl, hw, hh, r, a, b[7]; i32 ti, tj; u32 ord; i32 dk; }; // (dk: its building's record in city.bin; sent, its number: Nums)
 static_assert(sizeof(Hider) == 152);
 struct Mass { // a mesh
@@ -47,7 +47,7 @@ struct City : Walled {
   enum Stat { ST_MESHES, ST_DRAWS, ST_TWINS, ST_UPLOADS, ST_BYTES, ST_RUNS, ST_RUN_BYTES, STATS }; enum { FEW = 300, FEW_FAR = 1200, CELLS = 7, FAR_LATE = 7 }; // (FEW: parts this many triangles apart or less are joined in one draw; more on a far list, whose runs are shorter; CELLS: x 4 numbers a roof furniture record)
   static constexpr double BLOCK = 64;
   Town near; Horizon* far; Row<Mass> M; Row<Form> D; Row<Put> puts; Row<i32> up, made, redo, turned, farRow, hurt, live; Row<u32> bin[KINDS]; Nums nums;
-  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi; i32 mask, relief, ranked, blocks, caster, told_, healed; // (grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
+  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi; i32 mask, relief, ranked, blocks, caster, told_, healed; void (*feeder)(void*); void* feeds; // (feeder: what hands over the built meshes' data, a frame's worth: kern/cityStream.h; grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
 
   // ---- meshes: made with no data yet; room: where the page puts it, buffer after buffer as LAY has them, the indices last
   int mass(int lay, int n, int ni, bool wide, bool cut, const float* b, double s, double x, double z) {
@@ -161,7 +161,7 @@ struct City : Walled {
   // frame is drawn (else only what streams)
   enum { A_CAM, A_GROUND = 3, A_SHOWN, A_HOW, A_SPLIT, A_SINK, A_BUDGET, A_OCC, A_HOUR = 14, A_N = 25 };
   void frame(const double* a_, int drawn) {
-    double a[A_N]; memcpy(a, a_, sizeof a); begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
+    double a[A_N]; memcpy(a, a_, sizeof a); if (feeds) feeder(feeds); /* (feeds, not feeder: the first function whose address is taken is number 0 here) */ begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
     static const int USERS[3] = {SET, DRAW, MI}; for (const int k : USERS) { for (int q = 0; q < bin[k].n; q++) drop(k, bin[k].p[q]); bin[k].n = 0; } for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0;
     if (!farMi) { blanks(); for (int w = 0; w < WALLS; w++) dressWall(w); farMi = mi(tier ? mat::far_city_low_r : mat::far_city_low); put3(farMi, par::far_city_low::diffuse, 1, 1, 1); }
     upload(a[A_BUDGET]); int k = 0; for (int q = 0; q < made.n; q++) { const int i = made.p[q]; if (M.p[D.p[i].mass].in && D.p[i].given) make(i); else made.p[k++] = i; } made.n = k;

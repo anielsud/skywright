@@ -1,5 +1,5 @@
 // Per-place looks of the aerial-photo ground (shaders.js realGround), kept out of realworld.js's place table: that file
-// is in the road network's bake key (netBake.js NET_CODE), so an edit there would stale every place's net bake.
+// is in the road network's bake key (tools/bake/network.mjs netData), so an edit there would stale every place's net bake.
 //   grade: { sat, gain, tint }: the photo's saturation, brightness and colour after its white balance (World.groundWB),
 //   by day. The tone curve (ACES) greys bright warm colours and turns orange to yellow: the Grand Canyon's red rock came
 //   out cream. Matched looking straight down from 3 km against the imagery itself (#565): hue 32 / saturation 0.40 /

@@ -13,6 +13,8 @@ const WHO = ['layout', 'city', 'roads', 'flora', 'tiles', 'later', 'far'], N = W
 let E = null, at = 0, V = null;
 // (in the session's module, once there is one to be had: a page's isn't begun before the render core has lent its memory, lentK.js. Till then no frame is measured)
 const on = () => { if (!at && (lentBuffer() || typeof Worker === 'undefined')) { E = noWorld().E; at = E.fbNew() >>> 0; } return at; };
+// where it is, for what runs wholly in compiled code (0: none yet)
+export const budgetAt = () => on();
 const num = () => (V?.buffer === E.memory.buffer ? V : (V = new Float64Array(E.memory.buffer, at, LAST + 2 + N)));
 export const FB = { later: 6, sub: {}, get used() { return at ? num()[USED] : 0; }, get share() { return at ? num()[SHARE] : 6; }, get rest() { const r = at ? num()[REST] : NaN; return r === r ? r : null; }, set rest(v) { if (on()) num()[REST] = v ?? NaN; }, frame: { share: 6, used: 0, sub: {} } };
 

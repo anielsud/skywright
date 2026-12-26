@@ -22,7 +22,7 @@ import { beside, drawn, PAGE } from './node/beside.mjs';
 import { DEFS as WAS } from './ref/airlayers/defs.js';
 const LAYERS = ['roads', 'roadStructures'], IDS = ['world.roadGroup.ribbons', 'world.roadGroup.structures'];
 for (const f of LAYERS) { await import(`../../src/gfx/layers/${f}.js`); await import(`./ref/airlayers/${f}.js`); }
-export const nodeSuite = { files: ['kern/roadTiles.h', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/queue.h', 'src/pool.js', 'src/roads.js', 'src/landK.js', 'src/thingsK.js', ...LAYERS.map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/roads/*.js', ...LAYERS.map((f) => `tools/test/ref/airlayers/${f}.js`), 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/roadtilesk.js'], headless: true };
+export const nodeSuite = { files: ['kern/roadTiles.h', 'kern/roadFlow.h', 'kern/door.h', 'src/groundDoor.js', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/queue.h', 'src/pool.js', 'src/roads.js', 'src/landK.js', 'src/thingsK.js', ...LAYERS.map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/roads/*.js', ...LAYERS.map((f) => `tools/test/ref/airlayers/${f}.js`), 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/roadtilesk.js'], headless: true };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
 export const cases = () => [...PLACES.flatMap((loc) => ['low', 'high'].map((q) => ['tiles', loc, q])), ['tiles', 'islands', 'low', true], ['lanes', 'islands', 'low'], ['lanes', 'nyc', 'low'], ['dropped', 'nyc', 'low']].map(([what, loc, q, bare]) => ({ id: `${what} ${loc} ${q}${bare ? ', no baked layout' : ''}`, what, loc, q, bare, world: loc, cost: loc === 'nyc' ? 30 : 8 }));
 
@@ -45,7 +45,7 @@ export async function runCase(c) {
 
 const CASES = {
   async tiles({ w, c, ok, add, chunk }) {
-    const net = w.net, O = buildRoadMeshes(w, net), N = roadPlace(w, net), o = O.userData, n = N.userData, jo = [], jn = []; listen(o.jobs, jo, (t, a) => a); listen(n.jobs, jn, (t, b) => asWas(t, jobOf(t, b))); STEP.on = true;
+    const net = w.net, O = buildRoadMeshes(w, net), N = roadPlace(w, net), o = O.userData, n = N.userData, jo = [], jn = []; listen(o.jobs, jo, (t, a) => a); n.hear((kind, b) => { const t = kind === NET ? 'net' : 'tile'; jn.push([t, asWas(t, jobOf(t, b))]); }); STEP.on = true;
     // whose is what
     const T = o.tiles, U = n.tiles, no = new Map((net.junctions || []).map((B, i) => [B, i])), na = new Map((net.areas || []).map((B, i) => [B, i])); let bad = T.length === U.length ? '' : `${U.length} tiles, not ${T.length}`;
     T.forEach((t, i) => { const u = U[i]; bad ||= u.key !== t.key || u.x !== t.x || u.z !== t.z ? `tile ${i}: ${u.key}, not ${t.key}` : !same(u.roads, t.roads) ? `${t.key}: its roads` : !same(u.juncs, (t.juncs || []).map((B) => no.get(B))) ? `${t.key}: its junctions` : !same(u.plazas, (t.plazas || []).map((B) => na.get(B))) ? `${t.key}: its plazas` : ''; });

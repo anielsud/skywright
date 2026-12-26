@@ -1,11 +1,11 @@
-// Node suite: the near city's choices in C++ (kern/town.h, src/cityDraw.js) against the JavaScript they were ported from
+// Node suite: the near city's choices in C++ (kern/town.h, ref/cityDraw.js) against the JavaScript they were ported from
 // (tools/test/ref/town.js), over a made-up city flown through at random: what each group, cell and roof furniture draws, the low
 // tiles wanted, each cell's relief by its squares with a builder that answers late. (What is then drawn: citydraw.js)
-export const nodeSuite = { files: ['kern/town.h', 'kern/game.cpp', 'kern/cityDraw.h', 'src/cityDraw.js', 'tools/test/ref/town.js', 'tools/test/townk.js'], headless: true };
+export const nodeSuite = { files: ['kern/town.h', 'kern/game.cpp', 'kern/cityDraw.h', 'tools/test/ref/cityDraw.js', 'tools/test/ref/town.js', 'tools/test/townk.js'], headless: true };
 export const cases = () => ['levels', 'tiles', 'relief'].map((id) => ({ id, cost: 1 }));
 const CFG = { levelD: [5000, 3000, 1800], furnD: 1300, groupR: 1400, furnFar: 400, lowR: 900, tileR: 700, relD: [700, 450, 180], casts: true };
 export async function runCase(c) {
-  const { CityK } = await import('../../src/cityDraw.js'), Ref = await import('./ref/town.js'), { mulberry32 } = await import('../../src/noise.js'), R = mulberry32(11), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
+  const { CityK } = await import('./ref/cityDraw.js'), Ref = await import('./ref/town.js'), { mulberry32 } = await import('../../src/noise.js'), R = mulberry32(11), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) });
   const box = (x, z, s) => { const y = R() * 20; return [x - s * R(), y, z - s * R(), x + s * R(), y + 10 + R() * 200, z + s * R()]; }, T = new CityK(CFG), U = CFG, dot = T.geo(3, { position: new Int16Array(12), normal: new Int8Array(12), uv: new Uint16Array(6), color: new Uint8Array(12), atl: new Uint8Array(12), dmg: new Uint8Array(12) }, new Uint16Array(3), [1, 0, 0], [0, 0, 0, 1, 1, 1]);
   const row = (kind, base, cap, box) => T.draw(dot, kind, base, cap, box).i, furn = (i, g, b, bn) => T.E.twFar(T.near, i, g, b, bn);
   /* (a camera: long runs, turns, a jump now and then) */
@@ -39,7 +39,7 @@ export async function runCase(c) {
     ok('the low tiles wanted, in order, and those let go: the same', !bad && n > 800 && outs > 50, `${bad} of ${n}, ${outs} let go`);
   }
   if (c.id === 'relief') {
-    const { reliefList } = await import('../../src/cityKern.js'), cells = [], dead = new Set(), live = new Set(); let o = 1;
+    const { reliefList } = await import('./ref/cityKern.js'), cells = [], dead = new Set(), live = new Set(); let o = 1;
     const make = (x, z) => { const D = [], n = 1 + (R() * 30 | 0); for (let k = 0; k < n; k++) { const m = 3 + (R() * 5 | 0), t = R() * 2 | 0, d = new Array(32 + 3 * m + 7 * t).fill(0); d[0] = o++; d[2] = m; d[3] = t; d[5] = R() < 0.8 ? 1 : 0; d[6] = R() * 20; d[8] = d[6] + 20; d[13] = R() < 0.1 ? 1 : 0; const X = x + R() * 480 - 240, Z = z + R() * 480 - 240; for (let q = 0; q < m; q++) { d[32 + q * 2] = X + R() * 15; d[33 + q * 2] = Z + R() * 15; } D.push(...d); }
       const F = Float64Array.from(D), q = { b: reliefList(F), box: [x - 260, 0, z - 260, x + 260, 60, z + 260], lv: false, x, z }; Ref.squares(q); for (const u of q.subs) u.lv = 0; q.i = T.relief(x, z, q.box, F); live.add(q); cells[q.i] = q; };
     for (let i = 0; i < 100; i++) make((i % 10) * 500, (i / 10 | 0) * 500);

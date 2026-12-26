@@ -60,7 +60,7 @@ NI static Ring simplify(Arena& A, Ring P, double tol) {
 
 #include "cityFit.h"
 
-// ---- a tall record's tape (the baked setbacks), as the page packs it (src/cityKern.js tapeFlat): how many answers of each kind it
+// ---- a tall record's tape (the baked setbacks), as cityStream.h packs it: how many answers of each kind it
 // has, then they, in this order; read as building() asks
 struct Tape { const double *g, *sb, *base, *dense, *roof, *walls, *box, *bp; int nr, nw, atr, atw; bool usedBase, usedBox, usedBp; };
 static Tape* tapeOf(const double* d) {
@@ -219,7 +219,7 @@ static bool irr(Ring Q, const Ring* H, int nh, const Obb& q) { if (nh) return tr
 
 // ---- the collision boxes as made, in order, each its own values (src/cityMsg.js OP_KEYS)
 enum { O_parts = 1, O_below = 2, O_through = 4, O_passage = 8, O_fixed = 16, O_dk = 32, O_look = 64, O_type = 128, O_lz = 256, O_lzT = 512, O_re = 1024, O_rng = 2048 };
-enum { S_waterTower, S_M, S_b, S_t, S_box, S_tank, S_TILE }; // (the names a job's lists use: cityKern.js)
+enum { S_waterTower, S_M, S_b, S_t, S_box, S_tank, S_TILE }; // (the names a job's lists use)
 static Out *OP, *OC; static u32 nOps, nOcc; static u16 maskAt[4096]; static int masks[256], nMasks; static int tileS[64], nTileS;
 static int tileStr(int t) { for (int i = 0; i < nTileS; i++) if (tileS[i] == t) return S_TILE + i; if (nTileS == 64) return S_TILE; tileS[nTileS++] = t; return S_TILE + nTileS - 1; }
 NI static void opHead(const Box& b, double y0, double y1, int tile, int mask) { // (tile: a low tile's boxes theirs; -1 none, -2 a mast's)

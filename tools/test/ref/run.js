@@ -699,7 +699,7 @@ export function oldRun(D) {
         post.look({ bloom, threshold, warmth, saturation, contrast: 1.12, vignette: 0.3 }); // (photographic rather than candy)
         if (Math.abs(near - flightCam.near) > 0.02 || far !== flightCam.far) { flightCam.near = near; flightCam.far = far; flightCam.updateProjectionMatrix(); }
         setCrewView(renderer.domElement.height, qualityTier()); // (the crews' detail by size on screen: aboard.js)
-        const warm = F.warm; if (warm) warm.n++;
+        const warm = F.warm; if (warm) warm.n++; const broke = warm && (F.world.squares?.broken || F.world.layout?.broken); if (broke) { endFlight(); loadBar.done(); loading.remove('show'); ui.hint('Something went wrong: ' + broke.message); return; }
         diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F, look: post }); /* (look: the grade's numbers, which the core's post-processing takes above Low: src/gfx/quality.js POST) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
         if (warm?.n === 1) mark(warm.rec, 'frame');
         if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)

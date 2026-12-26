@@ -12,7 +12,7 @@ import * as was_ from './ref/frameBudget.js';
 import { Claims } from './ref/claims.js';
 import { Ground, shareable } from '../../src/ground.js';
 import * as J from '../../src/jobsK.js';
-import { farJob } from '../../src/cityKern.js';
+import { farJob } from './ref/cityKern.js';
 
 const A = 'assets/real/', REPO = new URL('../../', import.meta.url).pathname;
 export const nodeSuite = { files: ['kern/queue.h', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/game.cpp', 'vendor/kern/game.js', 'vendor/kern/build.js', 'src/pool.js', 'src/jobsK.js', 'src/frameBudget.js', 'tools/test/ref/claims.js', 'tools/test/ref/frameBudget.js', 'tools/test/fits.js', 'tools/test/queue.js'], headless: true };

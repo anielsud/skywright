@@ -10,7 +10,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterways } from './waterways.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround } from './roads.js';
+import { flattenGrid, flattenHi, roadSurface, cityGround } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
@@ -35,10 +35,11 @@ import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
-import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
+import { CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
+import { infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
+import { STANDS } from './airportPlan.js';
+import { airport as buildAirport } from './sitesK.js';
 import { infieldColour } from './photos.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
-import { STANDS, farToo } from './airportPlan.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
 import { StuntParks, planStunts, padsHeight } from './stuntPark.js';
@@ -49,12 +50,11 @@ import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
-import { netHeader, netKey } from './netBake.js';
+import { lent } from './netBake.js';
 import { openNet, roadCells, roadsNear } from './netCols.js';
-import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
+import { heightGrid, rawHeight, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals } from './waves.js';
@@ -77,6 +77,7 @@ export const LOCATIONS = {
 // real places from baked geodata (src/realworld.js): loaded before the World is built
 Object.assign(LOCATIONS, REAL_LOCATIONS);
 
+const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap
 const AT = {}; // (where in the weather's numbers)
 export const WEATHER = {
   clear: { name: 'Clear', clouds: 0.25, cover: 0, fog: 0.000045, wind: 3, turb: 0.15, rain: 0, snow: 0, storm: 0, dark: 0, haze: 1 },
@@ -89,7 +90,7 @@ export const WEATHER = {
 };
 
 // the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
-// metre at 720p) only its big faces (airportPlan.js farToo), and the parked planes as a prism a part (farLod.js)
+// metre at 720p) only its big faces (kern/airport.h poly), and the parked planes as a prism a part (farLod.js)
 const AIRPORT_FAR = 2500;
 // the parked planes: their far stand-ins (farLod.js) from this far from the apron (as traffic.js PATTERN_FAR: a Kestrel's
 // stand-in error well under a pixel at 720p), the rest of the airport still near
@@ -288,8 +289,8 @@ export class World {
   // uses (core bake, coarse core mesh, streamed tiles): under water it is at least SHORE_UNDER below, dry land at least
   // SHORE_OVER above. Otherwise gentle beaches, and the edges of the Jungfrau lakes after resampling their 20 m grid,
   // leave ground and water at nearly the same height over wide areas, which no depth buffer can tell apart at a distance.
-  shoreSnap(h) { return shoreSnap(this.waterLevel, h); }
-  rawHeight(x, z) { return rawHeight(this, x, z); } // (netWork.js: in the network bake's key)
+  shoreSnap(h) { const wl = this.waterLevel; return h < wl ? Math.min(h, wl - SHORE_UNDER) : Math.max(h, wl + SHORE_OVER); }
+  rawHeight(x, z) { return rawHeight(this, x, z); } // (fieldK.js; kern/field.cpp levelled)
   buildTerrain() {
     const N = Math.round(this.q.res * this.coreK), S = this.size, half = S / 2, step = S / N;
     this.N = N; this.step = step; this.half = half;
@@ -305,7 +306,7 @@ export class World {
     // High's grid put Lauterbrunnen's decks 2-3 m off the road the layout baked at their ends; Low's, 385 points across the
     // place, blurred a cliff's foot by 35 m, -19,22)
     this.rawFine();
-    if (lay) this.layoutNet(); else gradeReal(this, (this.net = this.real.network(this)));
+    if (lay) this.layoutNet(); else this.net = lent('today', this); // (without the layout: the tools' and the tests' Worlds)
     this.dryLand(); // no-op without a terrain bake (real places)
     this.net.grids = this.net.cols?.K?.grids(this); /* (compiled: the roads into the grids and the surface below, given up after them) */
     flattenGrid(this, this.net);
@@ -328,18 +329,12 @@ export class World {
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
-  // The network the layout's roads are (#294, #358), baked (netBake.js, #371): loaded when its key is this data's and code's,
-  // else worked out: twin carriageways each narrowed to fit beside the other (twins.js); every road graded on the
-  // layout's natural ground (rules.js naturalGround: the same on every tier, the ground the bake's solve keeps them to,
-  // so the decks, tubes and portals the World draws meet the layout's surface: #358, High's grid put Lauterbrunnen's
-  // decks 2-3 m off); a road's deck carried over a railway's bed beside it (rails.js); tunnels dived under the natural
-  // ground and the streets over them (tubes.js). A network worked out goes through the bake's encoding too: loaded or
-  // worked out, the same roads. The junctions' shapes from the result, once.
+  // The network the layout's roads are (#294, #358, #371), as it is stored: worked out when the layout was baked (tools/bake/network.mjs), every road graded on the
+  // layout's natural ground, the ground the bake's solve keeps them to, so the decks, tubes and portals the World draws meet the layout's surface; loadReal has opened it and
+  // seen that it is the one this game was built for. A World of the bakes' or the tests' that did without the file has it worked out. The junctions' shapes from it, once.
   layoutNet() {
-    const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city; this.netKey = key; // (the baked lanes are this network's only if baked with this key: vehicles.js bakedLanes)
-    let B = null, areas = null;
-    if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = openNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
-    if (!B) { const o = workOutNet(this, key); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.bytes); } // (netWork.js; tools/bake/all.mjs writes netBytes: net.bin.gz)
+    const N = this.real.net, city = !!this.loc.city; let B = N ? N.take() : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
+    if (!B) { const o = lent('make', this); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.packed); } // (netBytes: what the bakes store)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
     this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
@@ -715,9 +710,8 @@ export class World {
   }
 
   buildAirport() {
-    const y = this.loc.rwyH, A = new Builder();
-    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs), and its far stand-in (AIRPORT_FAR), which what is built after it adds to
-    const TA = airportModel(), AF = farToo(A); A.setFrame(0, y, 0, 0); AF.setFrame(0, y, 0, 0); A.append(TA.near); AF.append(TA.far);
+    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in (AIRPORT_FAR); the airfield round them: kern/airport.h
+    const y = this.loc.rwyH, TA = airportModel(), AP = buildAirport(this, TA, RWY);
     const mat = buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns
     this.windowMats = [mat]; if (this.apronMat) this.windowMats.push(this.apronMat);
     this.beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), M.light(0x40ff80).clone()); this.beacon.position.fromArray(TA.beacon); this.beacon.position.y += y; this.group.add(this.beacon);
@@ -735,16 +729,14 @@ export class World {
     const fp = TA.lamps.p.map((v, i) => (i % 3 === 1 ? v + y : v)), fc = TA.lamps.c;
     const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); fg.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
     this.group.add(new THREE.Points(fg, this.lightsMat));
-    // the airfield's ground: mown infield, shoulders, blast pads, perimeter fence, landside road (src/airportGround.js)
-    this.airportGround = buildAirportGround(this, A, y, RWY); for (const m of this.airportGround.meshes) this.group.add(m);
+    // the airfield's ground: shoulders, blast pads, perimeter fence, landside road; its furniture: signs, light fixtures, approach lights, PAPI housings, the instrument landing's masts
+    this.airportGround = AP.ground; for (const m of AP.ground.meshes) this.group.add(m);
     this.apronLife = TA.apronLife; // (the ground equipment's footprints)
-    // the airfield's furniture: light fixtures, approach lights, PAPI housings, signs, ILS (src/airportKit.js)
-    const kit = buildAirfieldKit(this, A, y, TA.signs);
-    this.airfield = kit; this.windowMats.push(kit.signMat); kit.signs.receiveShadow = true; this.group.add(kit.signs);
-    { const g = new THREE.BufferGeometry(), c = new THREE.Color(); g.setAttribute('position', new THREE.Float32BufferAttribute(kit.points.flatMap((p) => p.slice(0, 3)), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(kit.points.flatMap((p) => c.set(p[3]).toArray()), 3)); this.group.add(new THREE.Points(g, this.rwyLightsMat)); }
-    const shell = new THREE.Mesh(A.toGeometry(), mat); shell.castShadow = shell.receiveShadow = true;
+    this.airfield = AP.kit; this.windowMats.push(AP.kit.signMat); AP.kit.signs.receiveShadow = true; this.group.add(AP.kit.signs);
+    { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(AP.lamps[0], 3)); g.setAttribute('color', new THREE.BufferAttribute(AP.lamps[1], 3)); this.group.add(new THREE.Points(g, this.rwyLightsMat)); }
+    const shell = new THREE.Mesh(AP.near, mat); shell.castShadow = shell.receiveShadow = true;
     const lod = (this.airportLOD = new FarLOD(AIRPORT_FAR, new THREE.Vector3(270, y + 10, 0))); lod.near.add(shell); this.group.add(lod);
-    const far = new THREE.Mesh(AF.toGeometry(), mat); far.receiveShadow = true; far.name = 'airport far'; lod.far.add(far); this.airportMat = mat;
+    const far = new THREE.Mesh(AP.far, mat); far.receiveShadow = true; far.name = 'airport far'; lod.far.add(far); this.airportMat = mat;
     // windsock
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 8, 8), M.paint(0xdddddd)); pole.position.set(-45, y + 4, 600); this.group.add(pole);
     const sockG = new THREE.ConeGeometry(0.7, 4, 12, 5, true); sockG.rotateX(-Math.PI / 2); sockG.translate(0, 0, 2);

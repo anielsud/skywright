@@ -22,15 +22,15 @@ static const double CELL = 275, OPEN_C = 450, FINE_R = 3000; // (src/floraGen.js
 enum { CITY, ALPINE, ISLANDS, RIM, DESERT };
 enum { G_DENSE = 1, G_ROCK = 2, G_ALIGN = 4, G_UNDER = 8 }; // (only in a dense cell; stones; turned along the forest's edge; a bush or sapling)
 struct Kind { i32 at, flags, var, nVar; }; // (at: its place in its biome's list; its variants: nVar from var)
+// the parts of the place's big tables (all its road points; its mapped forests) that a cell can reach, sent with it, or in the page's own module all of them: road cells ni x nj from
+// (i0, j0), their points (x, z, half width) from start[c]; the forests' values, wi x wj from (a0, b0)
+struct Part { i32 i0, j0, ni, nj, a0, b0, wi, wj; const i32* start; const float* d; const u8* cover; } static P;
 struct Set {
   double wl, snow, hOff, hMul, hWl, roadC, cx, cz, csize, per, straw[3], gSnow; u32 seed; i32 biome, sharp, base, cand, nKind, nKeep, nTown, cn, desert, nNone, parks;
-  Kind K[16]; const double *keep, *town, *none; Noise* noise; // (none: rectangles where nothing grows: x, z, cos, sin, from, to along, from, to across; parks: nothing off the cover map's green)
+  Kind K[16]; const double *keep, *town, *none; Noise* noise; Part all; const u8* own; // (all: the big tables, whole, where they have been put in: woodsTables; own: its forests, if they are not the World's. none: rectangles where nothing grows: x, z, cos, sin, from, to along, from, to across; parks: nothing off the cover map's green)
 };
 OF_PLACE(Set, theWoods) // (woodsSet)
 #define WDS ::woods::theWoods()
-// the parts of the page's big tables (all the place's road points; its mapped forests) that a cell can reach, sent with it: road cells ni x nj from
-// (i0, j0), their points (x, z, half width) from start[c]; the forests' values, wi x wj from (a0, b0)
-struct Part { i32 i0, j0, ni, nj, a0, b0, wi, wj; const i32* start; const float* d; const u8* cover; } static P;
 struct Tile { double x0, z0, st; i32 n, segs; const float* H; } static T; // (the outer tile the cell is on, when it's past the core)
 static bool missing; // (something was asked of ground this module hasn't got: the page makes the cell)
 
@@ -216,9 +216,17 @@ static void grass(int ci, int cj, const double* cc) {
 // the place's. d: water, snowline, altitude's offset, factor, above water; road cells' size; the mapped forests' x0, z0, size; grass a m2, its straw, its
 // snowline; the rectangles kept clear (x0, x1, z0, z1), the towns (x, z, size), the rectangles where nothing grows (Set.none). n: seed, biome, sharp, base, cand, kinds, rectangles, towns, forests' side, desert, bare rectangles, parks only; the kinds
 EX(woodsSet) void woodsSet(const double* d, const i32* n) {
-  hfree((void*)WDS.keep); hfree(WDS.noise); WDS = {}; double* v[] = {&WDS.wl, &WDS.snow, &WDS.hOff, &WDS.hMul, &WDS.hWl, &WDS.roadC, &WDS.cx, &WDS.cz, &WDS.csize, &WDS.per, WDS.straw, WDS.straw + 1, WDS.straw + 2, &WDS.gSnow}; for (double* p : v) *p = *d++;
+  hfree((void*)WDS.keep); hfree(WDS.noise); hfree((void*)WDS.all.start); hfree((void*)WDS.all.d); hfree((void*)WDS.own); WDS = {}; double* v[] = {&WDS.wl, &WDS.snow, &WDS.hOff, &WDS.hMul, &WDS.hWl, &WDS.roadC, &WDS.cx, &WDS.cz, &WDS.csize, &WDS.per, WDS.straw, WDS.straw + 1, WDS.straw + 2, &WDS.gSnow}; for (double* p : v) *p = *d++;
   i32* w[] = {(i32*)&WDS.seed, &WDS.biome, &WDS.sharp, &WDS.base, &WDS.cand, &WDS.nKind, &WDS.nKeep, &WDS.nTown, &WDS.cn, &WDS.desert, &WDS.nNone, &WDS.parks}; for (i32* p : w) *p = *n++; memcpy(WDS.K, n, WDS.nKind * sizeof(Kind));
   const int m = WDS.nKeep * 4 + WDS.nTown * 3 + WDS.nNone * 8; double* k = (double*)halloc(m * 8 + 8); memcpy(k, d, m * 8); WDS.keep = k; WDS.town = k + WDS.nKeep * 4; WDS.none = WDS.town + WDS.nTown * 3; WDS.noise = (Noise*)halloc(sizeof(Noise)); *WDS.noise = Noise(WDS.seed);
+}
+// its two big tables, kept (halloc's) till it is another place: n: the first road cell's i, j, cells a side; the forests as they are at the place, cn a side (woodsSet), 0: the World's own, if it has any
+EX(woodsTables) void woodsTables(const i32* n, const i32* start, const float* d, const u8* cover) {
+  WDS.own = cover;
+#ifdef IN_GAME
+  if (!cover && WDS.cn == game::theWorld().cn) cover = game::theWorld().cover;
+#endif
+  const i32 m = cover ? WDS.cn : 0; WDS.all = {n[0], n[1], n[2], n[3], 0, 0, m, m, start, d, cover};
 }
 EX(woodsKinds) int woodsKinds(int biome) { return NGROW[biome]; }
 static void begin(const i32* n, const i32* start, const float* rd, const u8* cover, const double* t, const float* H) { memcpy(&P, n, 32); P.start = start; P.d = rd; P.cover = cover; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; }
@@ -229,4 +237,8 @@ EX(woodsCell) int woodsCell(const i32* n, double dist, const double* X, const i3
   begin(n, start, rd, cover, t, H); n += 8; cell(n[0], n[1], n[2] & 1, n[2] & 2, dist, X, n[3], n[4]); at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; }
 // a grass cell: at: where each kind's records and box are, and how many. 0: it needs ground that isn't here
 EX(grassCell) int grassCell(const i32* n, const double* cc, const i32* start, const float* rd, const u8* cover, iptr* at) { begin(n, start, rd, cover, 0, 0); grass(n[8], n[9], cc); for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
+// the same over the place's own tables (woodsTables): how: 1 dense | 2 only its fixed ones
+EX(woodsMake) int woodsMake(int ci, int cj, double dist, int how, const double* X, int nX, int nFar, const double* t, const float* H, iptr* at) {
+  P = WDS.all; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; cell(ci, cj, how & 1, how & 2, dist, X, nX, nFar); P = {}; at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; } // (P: nothing here points into a place once it is done)
+EX(grassMake) int grassMake(int ci, int cj, const double* cc, iptr* at) { P = WDS.all; T = {}; missing = false; grass(ci, cj, cc); P = {}; for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
 }

@@ -566,7 +566,7 @@ def sample_grid(L, H, x, z):
     return bilinear(H, (np.asarray(x) - x0) * k + 0.5, (np.asarray(z) - z0) * k + 0.5)
 
 def bake_roadnet(L, osm, path, cover=None):
-    """roads.bin.gz: every road (all classes) and road tunnel with its real topology, for src/roadnet.js.
+    """roads.bin.gz: every road (all classes) and road tunnel with its real topology, for tools/bake/roadnet.mjs.
     Little-endian: a uint32 header length, then a JSON header {v, ways, points, nodes}, padded to 4 bytes, then:
       x, z      float32[points]  the ways' points, metres (local frame), way after way
       node      int32[points]    the junction (graph node) at that point, -1 if none: shared by every way through it
@@ -1319,7 +1319,7 @@ def main():
         old = json.load(open(os.path.join(out, 'osm.json'))) if os.path.exists(os.path.join(out, 'osm.json')) else {}
         for k in ('lakes', 'rivers', 'riverStart'):  # made with the heights
             if k not in osm['out'] and k in old: osm['out'][k] = old[k]
-        bake_roadnet(L, osm, os.path.join(out, 'roads.bin.gz'), Image.open(os.path.join(out, 'cover.png')) if L.get('city') else None)  # (every road and tunnel, with its topology: src/roadnet.js)
+        bake_roadnet(L, osm, os.path.join(out, 'roads.bin.gz'), Image.open(os.path.join(out, 'cover.png')) if L.get('city') else None)  # (every road and tunnel, with its topology: tools/bake/roadnet.mjs)
         osm['out'].pop('roads', None); osm['out'].pop('tunnels', None)  # (now in roads.bin.gz)
         with open(os.path.join(out, 'osm.json'), 'w') as f: json.dump(osm['out'], f, separators=(',', ':'))
         print('  osm.json', os.path.getsize(os.path.join(out, 'osm.json')), flush=True)

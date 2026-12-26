@@ -2,7 +2,7 @@
 // records' arrays three numbers a vertex. (geo: tools/test/farcity.js's checks of the faces, on three's geometries)
 import * as THREE from 'three';
 import { FAR_CITY } from '../../../src/farCity.js';
-import { cityMatrix, posBox, boxToWorld } from '../../../src/cityDraw.js';
+import { cityMatrix, posBox, boxToWorld } from './cityDraw.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area

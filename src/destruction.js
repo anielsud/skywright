@@ -118,7 +118,7 @@ export class Destruction {
     B.flag = val;
     for (const e of B.ents) for (const [h, s, n] of e.rng || []) {
       if (!n) continue;
-      if (h.geo?.flag) { if (h.geo.flag(s, n, val)) DMG.ver++; continue; } // (a city's: cityDraw.js CoreGeo)
+      if (h.geo?.flag) { if (h.geo.flag(s, n, val)) DMG.ver++; continue; } // (a city's: realCity.js solids)
       const a = h.geo?.attributes.dmg;
       if (val && a && !a.cut) { a.cut = true; DMG.ver++; } // (its meshes drawn by the program that cuts holes: buildings.js useSolid)
       if (!a) { (h.dmgW || (h.dmgW = [])).push([s, n, val]); continue; } // (its mesh isn't built yet: when it is)

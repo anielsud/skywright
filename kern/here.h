@@ -4,10 +4,11 @@
 // the place it is in, the one there always is, with no World in it. A call from the page is about one of them: it says which first, when that is another than the last (worldIn: src/worldK.js).
 //   the rest of the module's variables are the session's own (its vehicles, the parts' facts, the paints' tables: their memory is asked for AtHome) or a call's scratch, which keeps nothing
 #pragma once
+namespace game { struct Laying; static inline Laying*& theLaying(); }
 struct OnePlace {
   Heap* mem; Heap own; // (mem: what is made while here: its own, or HOME)
-  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site;
-  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site() {}
+  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site; game::airport::Airport air; game::Laying* laying;
+  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site(), air(), laying(0) {}
 };
 static constinit OnePlace NOWHERE(&HOME); static OnePlace* thePlace = &NOWHERE;
 static inline Ground& theGround() { return thePlace->ground; }
@@ -27,6 +28,8 @@ static inline Flown& theFlown() { return thePlace->flown; }
 static inline Pen& thePen() { return thePlace->pen; }
 static inline Held& theHeld() { return thePlace->held; }
 static inline sites::Site& sites::theSite() { return thePlace->site; }
+static inline airport::Airport& airport::theAir() { return thePlace->air; }
+static inline Laying*& theLaying() { return thePlace->laying; }
 static inline vil::Made& vil::theMade() { return thePlace->village; }
 }
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }

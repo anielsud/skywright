@@ -10,7 +10,8 @@ import { made } from '../../src/photoWorker.js';
 import { storedTexture } from '../../src/gfx/stored.js';
 import { TEXFMT } from '../../src/gfx/gfx.js';
 import { GROUND_MAPS, groundMapped } from '../../src/groundMap.js';
-import { paintInfieldImagery, LEVEL_PARTS, INFIELD } from '../../src/airportGround.js';
+import { paintInfieldImagery, LEVEL_PARTS } from '../../src/airportGround.js';
+import { PLAN } from '../../src/placeK.js';
 import { LOCATIONS } from '../../src/world.js';
 export const nodeSuite = { files: ['src/photos.js', 'src/photoWorker.js', 'src/gfx/stored.js', 'src/groundMap.js', 'src/airportGround.js', 'src/squares.js', 'gfx/photo/*', 'vendor/gfx/photo.wasm', 'tools/bake/photos.py', 'tools/test/photos.js', 'assets/real/*/*.jpg', 'assets/real/*/*.ktx2', 'assets/real/nyc/groundmap.png', 'assets/real/nyc/squares.json'] };
 const at = (f) => new URL('../../' + f, import.meta.url), read = (f) => readFileSync(at(f)), IDS = Object.keys(PHOTOS), TIERS = ['low', 'medium', 'high', 'ultra'];
@@ -18,7 +19,7 @@ const at = (f) => new URL('../../' + f, import.meta.url), read = (f) => readFile
 function key(id) {
   const h = createHash('sha256'), d = `assets/real/${id}/`; for (const f of ['hi.jpg', 'far.jpg', ...(GROUND_MAPS.has(id) ? ['groundmap.png'] : [])]) h.update(read(d + f));
   if (existsSync(at(d + 'squares.json'))) h.update(JSON.stringify(JSON.parse(read(d + 'squares.json')).n));
-  h.update(JSON.stringify([PHOTOS[id], LOCATIONS[id].satGain, LEVEL_PARTS, INFIELD]) + groundMapped + paintInfieldImagery); h.update(read('gfx/photo/encode.cpp')); return h.digest('hex').slice(0, 16);
+  h.update(JSON.stringify([PHOTOS[id], LOCATIONS[id].satGain, LEVEL_PARTS, { x0: PLAN.INX0, x1: PLAN.INX1, z: LEVEL_PARTS[0][3] }]) + groundMapped + String(paintInfieldImagery).replaceAll('PLAN.INX', 'INFIELD.x')); /* (the infield's box by the name it had when the files were made: the same numbers and the same painting) */ h.update(read('gfx/photo/encode.cpp')); return h.digest('hex').slice(0, 16);
 }
 // a .ktx2's head: { w, h, levels, from }
 function head(b) {

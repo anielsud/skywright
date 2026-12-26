@@ -21,6 +21,7 @@
 //    after work but some floors stay lit, the villages earlier to bed and sparser), the lamps coming on through the dusk
 //    (not at once), floodlit programs flagged in the facade table, and New York's landmark crowns floodlit
 import { viewOf, placeOf, instCount } from './cityrec.js';
+import { known, oldCity } from './cityLook.js'; // (New York's meshes: read from the JavaScript's city, which citystream.js holds the same as C++'s byte for byte)
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 
@@ -271,7 +272,7 @@ async function facadesNyc(c) {
   const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [];
   const n = { shop: 0, rust: 0, cornice: 0, door: 0, walls: 0 }; let clamped = 0, inf = 0, ex = '';
   const seen = new Set(); // (a group's cell meshes share its vertices: realCity.js buildTall)
-  for (const m of world.towns.city.tallMeshes) {
+  for (const m of (await oldCity(world, c.composed)).tallMeshes) {
     const g = viewOf(m.m), A = g.attributes.atl.array, U = g.attributes.uv.array, I = g.index.array;
     if (!seen.has(U)) { seen.add(U); for (let i = 0; i < U.length; i++) if ((U[i] & 0x7c00) === 0x7c00) inf++; }
     for (let k = 0; k + 5 < I.length; k += 3) {
@@ -289,7 +290,7 @@ async function facadesNyc(c) {
 
 // New York's roofs (realCity.js, Low): what the flat roofs got (CityScenery.roofStats), read back from the skyline
 async function roofsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = world.towns.city, RS = CS.roofStats, out = [];
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = await oldCity(world, c.composed), RS = known(world.towns.city).roofStats, out = [];
   const cells = RS.cells, total = Object.values(cells).reduce((a, b) => a + b, 0), share = (k) => (cells[k] || 0) / Math.max(1, total);
   out.push({ name: `${c.id}: flat roofs varied (membrane, tar, gravel, pavers; many colours)`, ok: total > 20000 && [C.ROOF_MEMBRANE, C.ROOF_TAR, C.ROOF_GRAVEL, C.PAVERS].every((k) => share(k) > 0.04) && RS.cols.size >= 12, why: `${total} roofs: ${Object.entries(cells).map(([k, n]) => `cell ${k} ${(n / total * 100).toFixed(0)}%`).join(', ')}; ${RS.cols.size} colours` });
   out.push({ name: `${c.id}: water tanks, bulkheads and plant rooms on the roofs, crowns on the towers`, ok: RS.tanks > 3000 && RS.bulkheads > 3000 && RS.plant > 2000 && RS.cake > 50 && RS.copper > 15 && RS.screen > 50, why: JSON.stringify({ tanks: RS.tanks, bulkheads: RS.bulkheads, plant: RS.plant, cake: RS.cake, copper: RS.copper, screen: RS.screen }) });
@@ -335,8 +336,8 @@ async function roofsNyc(c) {
 //  - small structures in the built-up spots (kiosks, booths) are kiosks, never clapboard houses; no wall of slates
 //    (a pitched roof steeper than a roof), a glass tower's sloped top in glass
 async function streetsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = world.towns.city, out = [];
-  const { readRec } = await import('../../src/realCity.js'), G = CS.gf;
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = await oldCity(world, c.composed), out = [];
+  const { readRec } = await import('../../src/cityBuild.js'), G = CS.gf;
   out.push({ name: `${c.id}: a ground floor on the street walls of every building but the houses (parts too)`, ok: G.front > 25000 && G.parts > 5000 && G.ground >= G.front * 0.995, why: `${G.ground} of ${G.front} buildings facing a street (${G.parts} of them parts)${G.miss.length ? ', e.g. without: ' + G.miss.map((m) => `(${m[0]}, ${m[1]}) cell ${m[2]} ${m[3]} m`).join('; ') : ''}` });
   // the low tiles round Midtown built (the kiosks, the Times Square booth), then every tile's walls read back
   for (const t of CS.tiles.values()) { const [x, z] = CS.tileCentre(t.i, t.j); if (Math.hypot(x + 6300, z - 6600) < 1300 && !t.low) while (!CS.buildLowStep(t, 1e9)); }

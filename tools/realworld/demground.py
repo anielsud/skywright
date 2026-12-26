@@ -5,7 +5,7 @@ place.mjs; off for every place today). Nothing reads the DEM at runtime: it is b
   hi.bin.gz    the hi grid (13.7 m in New York), every point the smoothed DEM there;
   fine.bin.gz  residuals on a grid 3 times finer (4.6 m), kept in 8 x 8 blocks only where they're over "tol" (the hi
                grid misses the DEM there: slopes, embankments, trench edges), zero at the hi grid's points
-               (src/fineGround.js; read where meta.json names it);
+               (kern/placeData.h; read where meta.json names it);
   meta.json    "fine": "fine.bin.gz" (and "structures": "structures.json", the mapped tunnels: tools/roads/structures.py);
   city.bin.gz  each building's ground (g0, g1: the buildings off the layout, the far city) from the two.
 Every consumer reads that one ground: the World's terrain and rawHeight (realworld.js height), the layout's natural
@@ -188,7 +188,7 @@ def measured(id_):
 def blob(C, k): return subprocess.check_output(['git', '-C', REPO, 'cat-file', 'blob', C[k]])
 
 def fine_bytes(Rq, Fc, n):
-    """fine.bin (src/fineGround.js): 'SKF1', uint32 header length, JSON header {f, B, n, q, nb} padded to 4 bytes, then
+    """fine.bin (kern/placeData.h): 'SKF1', uint32 header length, JSON header {f, B, n, q, nb} padded to 4 bytes, then
     int16 bj[nb], bi[nb] (the kept blocks, row-major order) and each block's B x B residuals (rows of z, then x), in q m"""
     import struct
     B = Fc['block']; nb_ = (n + B - 1) // B; P = np.zeros((nb_ * B, nb_ * B), np.int16); P[:n, :n] = Rq

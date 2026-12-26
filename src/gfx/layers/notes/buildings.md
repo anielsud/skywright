@@ -3,7 +3,7 @@
 From [`src/gfx/LAYERS.md`](../../LAYERS.md). The layer is C++: `kern/cityDraw.h` makes and keeps up to
 date what is drawn, `kern/town.h` says what shows of the near city, `kern/horizon.h` of the far one, `kern/walls.h` has the wall
 programs. [`buildings.js`](../buildings.js) fetches the materials, [`wallPics.js`](../wallPics.js) uploads the pictures, and `src/realCity.js`
-and `src/farCity.js` hand over what was built through `src/cityDraw.js`. How it came to be, with counts and tablet times, is
+and `src/farCity.js` hand over what was built (`kern/cityStream.h`). How it came to be, with counts and tablet times, is
 in [`src/gfx/STATUS.md`](../../STATUS.md) and this file's history.
 
 ## Meshes

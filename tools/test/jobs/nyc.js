@@ -58,7 +58,7 @@ import { sceneDrawn, eventsFired, phaseChecks } from '../shadercheck.js';
 import { siteCheck, loopRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
-import { cityWorkerCheck, farCheck, farKeep, tallKeep, tallCheck, tallOrderCheck } from './cityworker.js';
+import { cityKeep, cityWorkerCheck } from './cityworker.js';
 import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
 
@@ -75,13 +75,15 @@ export async function run(T) {
     started.push({ name, location: LOC, cfg, start: s.start });
     return `${s.how} in ${(s.ms / 1000).toFixed(1)} s (${s.frames} frames), started at ${s.start}`;
   };
-  farKeep(); tallKeep(); // (a made group's far pack kept for farCheck; a tall group held back for tallCheck)
+  const cityDone = cityKeep(); // (the first few of the city's jobs, as sent and answered: cityWorkerCheck)
   try {
     await T.step('build New York + Dragonfly (Pilot)', async () => {
       const d = await begin('Dragonfly');
       T.log(`start cost (info only, no verdict; flight_ready, src/startStats.js): ${JSON.stringify(S.lastStart)}`);
       return d;
     });
+
+    await T.step('city workers: their jobs as the page does them', () => cityWorkerCheck(T).finally(cityDone));
 
     await T.step('Dragonfly (Pilot): helipad', () => helipad(T));
 
@@ -96,10 +98,6 @@ export async function run(T) {
 
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
 
-    await T.step('city worker: low tiles as the page builds them', () => cityWorkerCheck(T));
-    await T.step('city worker: tall groups built nearest the camera first, the lane never idle behind a low tile', () => tallOrderCheck(T));
-    await T.step('city worker: far copies as the page makes them', () => farCheck(T));
-    await T.step('city worker: a tall group as the page builds it', () => tallCheck(T), { timeout: 300 });
     await T.step('road worker: ribbons as the page builds them', () => roadWorkerCheck(T));
     await T.step('flora worker: cells as the page makes them', () => floraWorkerCheck(T));
 

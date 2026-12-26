@@ -12,7 +12,8 @@ import { isShared } from '../../../src/ground.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from '../../../src/roadSurface.js';
 import { VERGE, PAVE, PAVE_ROW, PAVE_RAMP, inside as inPoly } from '../../../src/roadgrade.js';
 import { roadMesher, strip as stripTo, frame, isBr, MINOR_LIFT, SLAB_OVER } from './roadBuild.js';
-import { findJunctions, skirtWidth } from '../../../src/roads.js';
+import { skirtWidth } from '../../../src/roads.js';
+import { findJunctions } from './findJunctions.js';
 const SLAB_STEP = 2, SLAB_MISS = 0.06, SLAB_DEPTH = 4;
 export function buildRoadMeshes(w, net) {
   const group = new THREE.Group();

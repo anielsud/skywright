@@ -1,8 +1,8 @@
-// Node suite: each place's network bake (assets/real/<id>/net.bin.gz, src/netBake.js) is the network today's code works
+// Node suite: each place's network bake (assets/real/<id>/net.bin.gz, tools/bake/network.mjs) is the network today's code works
 // out, byte for byte (#405). The bake's key (NET_CODE) names only the files that work the network out, so an edit
 // elsewhere (roads.js's meshes, world.js's drawing) doesn't stale it. This check catches what the key leaves out: code
 // outside NET_CODE that changes the network (a helper it imports, the World's setup) shows here as a difference, while
-// bakekeys (which compares only keys) would pass and the game would load the old roads.
+// bakekeys (which compares only keys) would pass and the game would have the old roads.
 // A failure: re-bake (node --import ./tools/test/node/setup.mjs tools/bake/all.mjs <place>), and add the file that
 // changed the network to NET_CODE if it isn't there.
 import { readFileSync } from 'node:fs';
@@ -10,12 +10,12 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: ['src/netBake.js', 'src/netWork.js', 'src/netGrade.js', 'src/realworld.js', 'src/world.js', 'src/roads.js', 'src/roadgrade.js', 'src/junctions.js', 'src/stuntPark.js', 'tools/test/netbake.js'] };
+export const nodeSuite = { files: ['src/netBake.js', 'tools/bake/network.mjs', 'tools/bake/netFile.mjs', 'tools/bake/roadnet.mjs', 'kern/airportPlan.h', 'kern/placeData.h', 'vendor/kern/field.js', 'src/netGrade.js', 'src/realworld.js', 'src/world.js', 'src/roads.js', 'src/roadgrade.js', 'src/junctions.js', 'src/stuntPark.js', 'tools/test/netbake.js'] };
 
 export function cases() { return PLACES.map((id) => ({ id: `network bake is today's work-out: ${id}`, place: id, world: id, cost: id === 'nyc' ? 30 : 6 })); }
 
 export async function runCase(c) {
-  const id = c.place, { worldAt } = await import('./node/world.mjs'), { workOutNet } = await import('../../src/netWork.js'), { netHeader, decodeNet } = await import('../../src/netBake.js');
+  const id = c.place, { worldAt } = await import('./node/world.mjs'), { workOutNet } = await import('../bake/network.mjs'), { netHeader, decodeNet } = await import('../bake/netFile.mjs');
   const w = (await worldAt(id)).world, baked = new Uint8Array(gunzipSync(readFileSync(`${REPO}assets/real/${id}/net.bin.gz`))), key = netHeader(baked).key;
   const t = performance.now(), now = workOutNet(w, key).bytes, ms = performance.now() - t;
   let same = now.length === baked.length; for (let i = 0; same && i < now.length; i++) if (now[i] !== baked[i]) same = false;

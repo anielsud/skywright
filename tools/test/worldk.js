@@ -3,16 +3,18 @@
 // tunnels, in rivers, on plazas, the airfield and the launch pad, and round every built structure (its rays from above and from
 // the side, points in and just off its faces). Every height, normal and kind of ground the same bits; where a point lies on the
 // edge two triangles share, the other triangle's normal is as right an answer (counted, and few).
+import { pointsOf } from '../bake/points.mjs';
 import * as THREE from 'three';
 import { OuterK } from '../../src/fieldK.js';
 import { sampleTile } from '../../src/ground.js';
-export const nodeSuite = { files: ['kern/world.h', 'kern/outer.h', 'kern/tile.h', 'src/fieldK.js', 'kern/game.cpp', 'kern/ground.h', 'kern/ground.cpp', 'src/worldK.js', 'src/groundK.js', 'src/world.js', 'src/collide.js', 'src/launchpad.js', 'src/layout/runtime.js', 'tools/test/ref/ground.js', 'tools/test/ref/collide.js', 'tools/test/worldk.js'] };
+export const nodeSuite = { files: ['tools/bake/points.mjs', 'src/layout/meshPack.js', 'kern/world.h', 'kern/outer.h', 'kern/tile.h', 'src/fieldK.js', 'kern/game.cpp', 'kern/ground.h', 'kern/ground.cpp', 'src/worldK.js', 'src/groundK.js', 'src/world.js', 'src/collide.js', 'src/launchpad.js', 'src/layout/runtime.js', 'tools/test/ref/ground.js', 'tools/test/ref/collide.js', 'tools/test/worldk.js'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export function cases() { return PLACES.map((id) => ({ id, world: id, cost: id === 'nyc' ? 6 : 3 })); }
 
 export async function runCase(c) {
   const { worldAt } = await import('./node/world.mjs'), { refWorld } = await import('./ref/ground.js');
   const w = (await worldAt(c.world)).world, r = refWorld(w), half = w.half, out = [], P = [], say = (name, bad, n, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !bad.length && n > 0, why: bad.length ? `${bad.length} of ${n} differ, first ${bad[0]}` : `${n} the same${why}` });
+  { const F = pointsOf(w); say('the stored points of the layout\'s chunks are of today\'s mesh code and this ground (tools/bake/points.mjs)', F.key ? F.stale.map(({ e }) => `${e.ix},${e.iz}`) : ['the whole index'], F.n); }
   let s = 2024; const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2654435761) + 12345) >>> 0) / 4294967296), add = (x, z, y) => P.push([x, z, y]);
   for (let k = 0; k < 6000; k++) add((rnd() * 2 - 1) * half * 1.05, (rnd() * 2 - 1) * half * 1.05, undefined);
   for (let k = 0; k < 3000; k++) add(rnd() * 700 - 300, (rnd() * 2 - 1) * 1000, rnd() * 50);
