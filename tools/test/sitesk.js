@@ -22,7 +22,8 @@ import { lazyLayout } from './node/world.mjs';
 
 export const nodeSuite = { files: ['kern/sitesBuild.h', 'kern/parks.h', 'kern/missions.h', 'kern/village.h', 'kern/game.cpp', 'src/sitesK.js', 'src/launchpad.js', 'src/helipad.js', 'src/marina.js', 'src/stuntPark.js', 'src/stuntKit.js', 'src/parksK.js', 'src/world.js', ...['launchpad', 'helipad', 'marina', 'stuntPark', 'placed'].map((f) => `tools/test/ref/sites/${f}.js`), 'tools/test/sitesk.js'], headless: true };
 const PLACES = ['lauterbrunnen', 'islands', 'canyon', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
-export const cases = () => PLACES.flatMap((p) => TIERS.map((q) => ({ id: `${p} ${q}`, place: p, tier: q, world: p, cost: p === 'nyc' ? 30 : 8 })));
+// (a World of each case's own, its data loaded at its quality, which lets go of what the place's shared World reads: so not in a worker that has that one, hence a name of their own)
+export const cases = () => PLACES.flatMap((p) => TIERS.map((q) => ({ id: `${p} ${q}`, place: p, tier: q, world: `${p} sites`, cost: p === 'nyc' ? 30 : 8 })));
 
 class Check {
   constructor() { this.bad = []; this.n = 0; this.seen = {}; }
