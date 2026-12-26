@@ -9,10 +9,10 @@
 // Knocked over: 17 points at the body's joints under Verlet integration, held at their distances, 120 steps a second. What
 // is solid round a body is looked for once a frame, for all of it (kern/hits.h).
 #pragma once
+#include "noise.h"
 #include "flight.h"
 #include "ways.h"
 namespace game {
-struct Rnd { u32 a; double operator()() { a += 0x6d2b79f5u; u32 t = (a ^ (a >> 15)) * (1 | a); t = (t + (t ^ (t >> 7)) * (61 | t)) ^ t; return (double)(t ^ (t >> 14)) / 4294967296.0; } }; // (noise.js mulberry32)
 template <class T> struct List { // (stays between calls: on the heap)
   T* p; i32 n, c;
   T& add() { if (n == c) { const int k = c ? c * 2 : 32; T* q = (T*)halloc(k * sizeof(T)); if (n) memcpy(q, p, n * sizeof(T)); hfree(p); p = q; c = k; } return p[n++]; }
