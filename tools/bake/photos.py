@@ -7,7 +7,7 @@
   assets/real/<id>/hi-2k.jpg                    the photo 2048 across, for what the page reads of it (the Grand Canyon's is its own bake's)
 
   python3 tools/bake/photos.py [--all] [place ...]     the places whose files aren't of today's photos (tools/test/photos.js key), or --all
-                                                       (about 5 minutes for all four; needs gfx/build's Filament source: the encoder is made of it)
+                                                       (about 10 minutes for all four, most of it the canyon; needs gfx/build's Filament source: the encoder is made of it)
 
 After a new hi.jpg, far.jpg, ground map, or New York squares: run it, look at the place, commit the files.
 """
