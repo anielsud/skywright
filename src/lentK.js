@@ -43,5 +43,5 @@ export function guest(name, WASM, env, beside = null) {
 export function share(E, E2, give = null) { const was = GIVEN.get(E); if (!give) { GIVEN.set(E2, was); return E2; } const g = { h: was.h, P: [], give }; GIVEN.set(E2, g); left?.register(E2, { h: g.h, P: g.P, give }, g); return E2; }
 // functions of other modules a guest's C++ is to call straight: where they are in its table from now on (it takes that for their address). at: an earlier lot's places, as many; no F: emptied
 export function calls(E, F, at = -1, n = F.length) { const T = GIVEN.get(E).T; if (at < 0) at = T.grow(n); for (let k = 0; k < n; k++) T.set(at + k, F ? F[k] : null); return at; }
-// where a guest's variables are, and how many bytes (tests: tools/test/places.js)
-export const fixedOf = (E) => GIVEN.get(E).fixed;
+// where a guest's variables are, how many bytes, and how many pieces of memory it has been given, those among them (tests: tools/test/places.js)
+export const fixedOf = (E) => { const g = GIVEN.get(E); return [...g.fixed, g.P.length]; };

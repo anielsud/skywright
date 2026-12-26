@@ -772,7 +772,7 @@ export class World {
   // ---------------- vegetation ----------------
   nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
   // What is at a point (hitsK.js TREE, WALL, BUILDING; 0: nothing), and the walls within r of (x, z), for tools, tests and the launch pad's choice of a place:
-  // what flies, drives and walks asks kern/hits.h itself, in the World's module. A wall: an upright box, { x, z, ux, uz, hl, hw, y0, y1, e: whose }, an
+  // what flies, drives and walks asks kern/hits.h itself, in the game's module. A wall: an upright box, { x, z, ux, uz, hl, hw, y0, y1, e: whose }, an
   // irregular building's (an L, a cross, a courtyard) a few that hug its walls, all with the same e; its height as it stands now (lower once knocked down)
   treeHit(p, trees = true) { return WorldK.of(this).hits.at(p, trees); }
   wallBoxes(x, z, r, out = []) { return WorldK.of(this).hits.walls(x, z, r, out); }

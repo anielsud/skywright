@@ -7,7 +7,7 @@
 //   repair    as new: every part back on, dents out, soot off
 //   S         how it's to be drawn (build/seen.h Seen), kept as it goes; the works' own Show (build/show.h) reads it there
 // One that stands still has no Craft: its table is written once (vsStill). Tests of the physics alone have one with nothing to see (V: 0): it only knows what has come off.
-// All of them are in one list (Fleet), in the session's own module's room, which every World's module reads too: a piece of wreckage knows its vehicle by a number, never by where it was.
+// All of them are in one list (Fleet), in the session's own memory (mem.h AtHome), which every World's place reads too: a piece of wreckage knows its vehicle by a number, never by where it was.
 #pragma once
 #include "craft.h"
 #include "sonic.h"

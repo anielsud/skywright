@@ -1,4 +1,4 @@
-// The parks' side of what drives a vehicle through them (kern/parks.h, in the World's module: worldK.js): each park put in as its model says it stands, a call a step, and what is said
+// The parks' side of what drives a vehicle through them (kern/parks.h, in the World's place: worldK.js): each park put in as its model says it stands, a call a step, and what is said
 // of the drive. drive() gives messages as main.js shows them: { center, toast, good, slowmo, splash (where), power, track (a go at the loop, for the numbers kept of it) }.
 import * as THREE from 'three';
 import { WorldK } from './worldK.js';
