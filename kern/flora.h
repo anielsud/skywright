@@ -35,7 +35,7 @@ struct Slots { Vec<const void*> p; Vec<i32> n, bytes; void add(const void* a, in
 
 struct Flora {
   Grove* G; Lawn* L; Tier T; double wl; i32 perf, planned, begun, missed, on, planted, far; double ax, ay, az, cellMs, R;
-  i32 nV, aged; float* size; float* tall; Row<i32> kinds[3]; // (size: a variant's crown and height for who stands too close, 0 a stone; tall: its height; kinds: the street species' variants: young, grown, old; aged 0: one list for all, in the second)
+  i32 nV, aged; float* size; double* tall; Row<i32> kinds[3]; // (size: a variant's crown and height for who stands too close, 0 a stone; tall: its height; kinds: the street species' variants: young, grown, old; aged 0: one list for all, in the second)
   Street S; Row<Fixed> fixed; i32 head[1024];
   queue::JobQueue* Q; i32 gen; Row<Job> jobs; Row<Back> backs;
 
@@ -155,9 +155,9 @@ struct Flora {
 } }
 EX(gnTier) const double* gnTier(int q) { return (const double*)&game::flora::TIERS[q]; }
 // n: the picture's detail, variants, whether the squares have trees of their own, street species: how many young, grown, old, whether by age, then their variants; v: a variant's crown, its height, 1 a stone
-EX(gnNew) game::flora::Flora* gnNew(grove::Grove* G, grove::Lawn* L, const i32* n, const float* v, double water) {
+EX(gnNew) game::flora::Flora* gnNew(grove::Grove* G, grove::Lawn* L, const i32* n, const double* v, double water) {
   using namespace game; AtHome a; flora::Flora* F = (flora::Flora*)halloc(sizeof(flora::Flora)); memset((void*)F, 0, sizeof *F); F->G = G; F->L = L; F->T = flora::TIERS[n[0]]; F->nV = n[1]; F->planted = n[2]; F->aged = n[6]; F->wl = water; F->cellMs = 1; F->R = F->T.grass; memset(F->head, 255, sizeof F->head);
-  F->size = (float*)halloc(F->nV * 8 + 8); F->tall = (float*)halloc(F->nV * 4 + 4); for (int k = 0; k < F->nV; k++, v += 3) { F->tall[k] = v[1]; F->size[k * 2] = v[2] ? 0 : v[0]; F->size[k * 2 + 1] = v[2] ? 0 : v[1]; } const i32* s = n + 7; for (int q = 0; q < 3; q++) for (int k = 0; k < n[3 + q]; k++) F->kinds[q].push(*s++); return F;
+  F->size = (float*)halloc(F->nV * 8 + 8); F->tall = (double*)halloc(F->nV * 8 + 8); for (int k = 0; k < F->nV; k++, v += 3) { F->tall[k] = v[1]; F->size[k * 2] = v[2] ? 0 : (float)v[0]; F->size[k * 2 + 1] = v[2] ? 0 : (float)v[1]; } const i32* s = n + 7; for (int q = 0; q < 3; q++) for (int k = 0; k < n[3 + q]; k++) F->kinds[q].push(*s++); return F;
 }
 EX(gnEnd) void gnEnd(game::flora::Flora* F) { F->end(); }
 EX(gnSurvey) int gnSurvey(game::flora::Flora* F, u8* b, u32 n) { return F->survey(b, n); } // (b: ours now. 0: not such a file)

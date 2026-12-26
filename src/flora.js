@@ -134,7 +134,7 @@ export class Flora {
     // what makes them come (kern/flora.h), told the plants, and which are a street's, by age: young, grown, old; without such, any broadleaf
     const by = [[], [], []]; for (const gr of this.groups) if (gr.street) for (const V of gr.vars) by[V.age === 'o' ? 2 : V.age === 'y' ? 0 : 1].push(V.idx); const aged = by[1].length > 0, st = aged ? by : [[], this.kinds.broadleaf?.vars.map((V) => V.idx) || [], []], planted = !!W.squares?.index.p?.length;
     const { E } = noWorld(), tmp = (A) => putIn(E, A, E.aalloc); E.areset();
-    this.p = E.gnNew(this.grove.p, this.cover.lawn?.p || 0, tmp(Int32Array.of(QUALITY.indexOf(PICTURES[W.qName] ? W.qName : 'medium'), this.vars.length, planted ? 1 : 0, ...st.map((l) => l.length), aged ? 1 : 0, ...st.flat())), tmp(Float32Array.from(this.vars.flatMap((V) => [V.model.R, V.model.H, V.rock ? 1 : 0]))), W.waterLevel) >>> 0;
+    this.p = E.gnNew(this.grove.p, this.cover.lawn?.p || 0, tmp(Int32Array.of(QUALITY.indexOf(PICTURES[W.qName] ? W.qName : 'medium'), this.vars.length, planted ? 1 : 0, ...st.map((l) => l.length), aged ? 1 : 0, ...st.flat())), tmp(Float64Array.from(this.vars.flatMap((V) => [V.model.R, V.model.H, V.rock ? 1 : 0]))), W.waterLevel) >>> 0;
     if (planted) W.squares.planted.push((...b) => { if (!this.over) this.E.gnPlant(this.p, ...b); });
     // a city's street trees (page only, as the far canopy: the Node worlds keep their trees as they were); once in, every cell made again with them
     if (typeof process === 'undefined' && W.real && loc.id && this.kinds.broadleaf) streetFile(loc.id).then((b) => { if (b && !this.over && !this.street(b)) console.warn('[street trees] bad file'); });
