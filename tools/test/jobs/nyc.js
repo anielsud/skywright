@@ -83,6 +83,8 @@ export async function run(T) {
       return d;
     });
 
+    await T.step('city workers: their jobs as the page does them', () => cityWorkerCheck(T).finally(cityDone));
+
     await T.step('Dragonfly (Pilot): helipad', () => helipad(T));
 
     await T.step('Dragonfly: shader sweep (scene, events)', async () => {
@@ -96,7 +98,6 @@ export async function run(T) {
 
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
 
-    await T.step('city workers: their jobs as the page does them', () => cityWorkerCheck(T).finally(cityDone));
     await T.step('road worker: ribbons as the page builds them', () => roadWorkerCheck(T));
     await T.step('flora worker: cells as the page makes them', () => floraWorkerCheck(T));
 

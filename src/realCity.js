@@ -115,7 +115,7 @@ export class CityScenery {
   }
   unsent() { for (const [n, s] of this.pool?.sent || []) if (s.C === this) this.pool.sent.delete(n); }
   stop() { if (this.S) this.E.csStop(this.S); this.unsent(); }
-  buf(key, k, at, bytes, to) { const B = this.answers.get(key)?.[k]; if (!to) return B?.byteLength || 0; this.mem(Uint8Array, to, bytes).set(new Uint8Array(B, at, bytes)); return bytes; }
+  buf(key, k, at, bytes, to) { const L = this.answers.get(key), B = L?.[k]; if (!L) throw new Error(`[city] an answer read after it was let go of (${key})`); if (!to) return B?.byteLength || 0; this.mem(Uint8Array, to, bytes).set(new Uint8Array(B, at, bytes)); return bytes; }
   drop(key) { this.answers.delete(key); }
   facades(from, to) { if (to) { const L = FACADES.list(from), A = this.mem(Float64Array, to, L.length * 16); L.forEach((o, k) => facRow(o, A, k * 16)); } return FACADES.count; }
   facadesIn(rows, n, ids) { const L = facadeSync(facOpts(this.mem(Float64Array, rows, n * 16).slice())); this.mem(Int32Array, ids, n).set(L); }

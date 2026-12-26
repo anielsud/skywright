@@ -298,7 +298,7 @@ struct Stream {
   void arrive(double till, int units) {
     for (;;) {
       if (!arr.on) {
-        int k = 0; while (k < jobs.n && jobs.p[k].kind != ::JOB_LOW && jobs.p[k].kind != ::JOB_TALL) k++; if (k == jobs.n || jobs.p[k].state != BACK) return; Job j = jobs.p[k]; jobs.cut(k); if (j.kind == ::JOB_LOW) t[j.id].queued = 0;
+        int k = 0; while (k < jobs.n && jobs.p[k].kind != ::JOB_LOW && jobs.p[k].kind != ::JOB_TALL) k++; if (k == jobs.n || jobs.p[k].state != BACK) return; if (!jobs.p[k].named) names(); /* (one before it, given up since, kept it waiting for its numbers) */ Job j = jobs.p[k]; jobs.cut(k); if (j.kind == ::JOB_LOW) t[j.id].queued = 0;
         begin(j, j.A, j.on == HERE);
       }
       const bool tall_ = arr.kind == ::JOB_TALL; if (stepIn()) finish(); if (tall_ && --units <= 0) return; if (p_clock() >= till) return;
