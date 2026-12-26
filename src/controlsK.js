@@ -17,8 +17,10 @@ export class ControlsK {
   setThrottle(t) { this.E.ctlThrottle(this.p, t); this.moved = true; }
   setVehicle(kind) { this.vehicle = kind; this.E.ctlVehicle(this.p, VEHICLES.indexOf(kind)); }
   // -> the controls to fly with, this frame (acts: the presses the pad made meanwhile; moved: the throttle isn't where the page last heard it was)
-  step(dt) {
-    const c = this.c, at = this.E.ctlStep(this.p, dt) >>> 0, O = new Float64Array(this.E.memory.buffer, at, 19);
+  step(dt) { this.E.ctlStep(this.p, dt); return this.take(); }
+  // as the last step left them
+  take() {
+    const c = this.c, at = this.E.ctlOut(this.p) >>> 0, O = new Float64Array(this.E.memory.buffer, at, 19);
     c.pitch = O[0]; c.roll = O[1]; c.yaw = O[2]; c.throttle = O[3]; c.brake = O[4]; c.gas = O[5]; c.rev = O[6]; c.hand = O[7]; c.walkX = O[8]; c.walkY = O[9]; c.run = !!O[10];
     if (O[11]) this.moved = true; this.acts.length = 0; for (let i = 0; i < O[12]; i++) this.acts.push(ACTS[O[13 + i]]); return c;
   }

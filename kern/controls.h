@@ -139,6 +139,7 @@ EX(ctlArea) void ctlArea(game::Controls* c, int role, double l, double t, double
 EX(ctlPad) void ctlPad(game::Controls* c, int on, double a0, double a1, double a2, double b0, double b6, double b7, u32 pressed) { c->padIs(on, a0, a1, a2, b0, b6, b7, pressed); }
 EX(ctlTilt) void ctlTilt(game::Controls* c, double x, double y, double angle) { c->tilt(x, y, angle); }
 EX(ctlStep) double* ctlStep(game::Controls* c, double dt) { c->step(dt); return c->out; }
+EX(ctlOut) double* ctlOut(game::Controls* c) { return c->out; } // (as the last step left them)
 EX(ctlIdle) void ctlIdle(game::Controls* c, double dt) { c->idle(dt); }
 EX(ctlLook) double* ctlLook(game::Controls* c) { return &c->look.yaw; } // yaw, pitch, how near: read and set by the cameras (src/cameras.js)
 EX(ctlHeld) int ctlHeld(game::Controls* c) { return c->look.held(); } // 2: a finger on it, 1: let go a moment ago, 0: left alone

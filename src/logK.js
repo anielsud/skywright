@@ -20,7 +20,7 @@ export class LogK {
   put(...v) { const at = this.E.lgIn(this.p) >>> 0, I = new Float64Array(this.E.memory.buffer, at, v.length); for (let i = 0; i < v.length; i++) I[i] = v[i]; }
   text(...s) { const at = this.E.lgText(this.p) >>> 0, B = new Uint8Array(this.E.memory.buffer, at, TEXT); let n = 0; return s.map((x) => { const r = enc.encodeInto(x, B.subarray(n)), k = r.read === x.length ? r.written : 0; n += k; return k; }); }
   json(...o) { return this.text(...o.map((x) => JSON.stringify(x))); }
-  tell(f, ...a) { this.E[f](this.p, this.link.way.p, ...a); this.link.frame(); } // (across to the page at once)
+  tell(f, ...a) { this.E[f](this.p, this.link.way.p, ...a); if (!this.ctx.crossing?.()) this.link.frame(); } // (across to the page at once; in a crossing already: with it)
 
   // ---- the black box. A line of it: what was said or done (nothing before the game is there: a flight's start clears it)
   log(kind, detail = '') {
