@@ -15,6 +15,7 @@ import { LogK } from '../../src/logK.js';
 import { Sounds } from '../../src/soundK.js';
 import { Pacer } from '../../src/pacer.js';
 import { CameraRig } from '../../src/cameras.js';
+import { CameraRig as OldRig } from './ref/rig.js';
 import { GSight } from '../../src/sightK.js';
 import { flightPage } from '../../src/page/flightPage.js';
 import { ui } from '../../src/page/ui.js';
@@ -94,7 +95,7 @@ export async function play(old, r, late, world, presets) { // (r.eyes: what fram
   const note = (kind) => (t, how) => { if (t === undefined) return; hud.onMessage?.(kind, t); said.push(`${kind} ${t}${kind === 'toast' && how ? ` (${how})` : ''}`); seen.said++; if (/went wrong/.test(t)) seen.failed++; };
   const hud = { visible: true, toast: note('toast'), center: note('center'), station: (t) => t && said.push(`station ${t}`), show(on) { this.visible = on; }, setTouch() {}, draw() {} }, hint = ui.hint; ui.hint = note('hint');
   const controls = { enabled: false, vehicle: 'plane', showTouch() {}, setVehicle(k) { this.vehicle = k; }, setExit(v) { this.exit = v; }, setRepair(v) { this.mend = !!v; }, calibrate() {}, poll() {}, draw() {}, sync() {} };
-  const ctl = new ControlsK(L); const cam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000), rig = new CameraRig(cam, ctl.look()), gsight = new GSight(), diag = new Proxy({}, { get: (t, k) => (k === 'ext' ? null : k === 'loaf' ? false : () => ({})) }), hperf = { arm() {}, stop() {}, frame() {} }, pacer = new Pacer(null), sounds = new Sounds();
+  const ctl = new ControlsK(L); const cam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000), rig = new (old || r.eyes?.old ? OldRig : CameraRig)(cam, ctl.look()), gsight = new GSight(), diag = new Proxy({}, { get: (t, k) => (k === 'ext' ? null : k === 'loaf' ? false : () => ({})) }), hperf = { arm() {}, stop() {}, frame() {} }, pacer = new Pacer(null), sounds = new Sounds();
   const net = { count: 1, active: false, players: new Map(), markers: () => null, attach() {}, detach() {}, leave() {}, update() {}, building() {}, pauseHTML: () => '' }, upd = { updatePending: false, settingsRestart: false, reloadFresh() {}, restartWanted: () => false }, analytics = { on: true, capture: (n, p) => /* (but fif_0: the frame a pause or the end is pressed in was counted as flown; now the press is heard before) */ sent.push(`${n} ${JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(p))).filter(([k]) => !/fif_0$/.test(k)).sort(([a], [b]) => (a < b ? -1 : 1))))}`), flush() {} }; let settled = null, G = null, X = null, readouts = null;
   const settingsModal = (back) => { settled = ui.modal('<h2>Settings</h2>', '', back); }, bar = { begin: () => {}, phase() {}, text(s) { this.line = s; }, glide() {}, done() {}, armed: () => Promise.resolve() }, post = { rays: { uv: new THREE.Vector2() }, tick() {}, look(o) { this.l = o; }, shafts() {}, flare() {}, ambientOcclusion() {}, shock(v) { said.push(`shock ${v}`); } };
   const perf = old ? new Governor() : null, logbook = new LogK({ crossing: () => !old && X.inside, get perf() { return old ? perf : X.perf; }, diag, pacer, settings, renderer: 'new', msaa: false, farCity: () => false, canvas: () => renderer.domElement, cockpit: () => rig.mode === 'cockpit', battery: () => ({}), hidden: () => hidden, now: () => clock }, L);

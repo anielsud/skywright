@@ -5,11 +5,10 @@ import { KeptK } from './keptK.js';
 import { lent } from './flightK.js';
 import { putIn } from './kernMod.js';
 import { isMotor } from './motorSound.js';
-import { MISSIONS, PLAYS, SPACES, VOICES } from './soundClips.js';
+import { MISSIONS, PLAYS, VOICES } from './soundClips.js';
 
 const KINDS = ['piston', 'radial', 'turboprop', 'jet', 'fan', 'rocket', 'rotor']; // (kern/heard.h Heard::PISTON ...)
 const PLACES = { lauterbrunnen: 1, alpine: 2, nyc: 3 }, HEAVY = new Set(['tanker', 'garbage', 'citybus', 'schoolbus', 'firetruck', 'towtruck']); // (traffic model ids: vehicles.js)
-const ALL = 148, IN = 25;
 const mask = (kinds) => kinds.reduce((m, k) => (VOICES.includes(k) ? m | (1 << VOICES.indexOf(k)) : m), 0);
 
 // the living world's sounds round the camera, of one World (kern/heard.h): which there are, where, how loud
@@ -34,13 +33,6 @@ export class Hears {
       lent(ac, K, (d, n) => K.E.hsOther(p, o.id, !ac.dead && ac.root.visible ? 1 : 0, d, n, o.kinds));
     }
   }
-  // a frame, heard at lp; clips: which of the clips have loaded, a bit each -> its numbers: the voices, the beds, the single sounds (heard.h)
-  update(lp, dt, players, cockpit, clips) {
-    const w = this.world, S = this.S.in(w), { E } = S, T = this.traffic, V = T?.vehicles?.K, M = T?.movers; if (V && V.W !== S.K) V.moved(S.K); M?.here(); this.hear(players);
-    const G = w.loc.id === 'nyc' && w.towns?.city?.grid, r = G ? E.hsLooks(S.p, dt, lp.x, lp.y, lp.z) : 0, Y = w.W;
-    E.hsFrame(S.p, dt, lp.x, lp.y, lp.z, (cockpit ? 1 : 0) | (w.night ? 2 : 0) | (Y?.storm ? 4 : 0), Y?.wind || 0, w.rain?.visible ? Y.rain : 0, clips, r ? G.E.soAround(G.p, lp.x, lp.z, r) : -1, V?.S || 0, M?.p || 0);
-    return S.view(ALL + 1 + 24 * 9);
-  }
   end() { const { E, p } = this.S; for (const o of this.others.values()) if (o.kinds) E.hfree(o.kinds); this.others.clear(); E.hsEnd(p); this.S.end(); }
 }
 
@@ -62,13 +54,4 @@ export class Sounds {
   // the engines of these kinds start, or stop
   start(kinds) { if (this.now()) this.E.sndStart(this.M, mask(kinds)); }
   stop(kinds) { if (this.now()) this.E.sndStop(this.M, mask(kinds)); }
-  // once a frame of the flight's, after the camera: play: its PlayK (what there is to hear: kern/play.h); cam: the camera; s: { cockpit, airspeed, stall, rain, loc, night, day, g, at, gone, mission, fwd, players, dt }
-  frame(play, cam, s) {
-    if (!this.now()) return; const E = this.E, p = cam.position, q = cam.quaternion, I = new Float64Array(E.memory.buffer, E.sndIn(this.M) >>> 0, IN);
-    const x = q.x, Y = q.y, z = q.z, w = q.w, loc = SPACES.indexOf(s.loc);
-    I.set([p.x, p.y, p.z, -2 * (x * z + w * Y), -2 * (Y * z - w * x), 2 * (x * x + Y * Y) - 1, 2 * (x * Y - w * z), 1 - 2 * (x * x + z * z), 2 * (Y * z + w * x), // (its way and up: the quaternion's -z and y)
-      +!!s.cockpit, s.airspeed, +!!s.stall, s.rain, loc < 0 ? 0 : loc, +!!s.night, +!!s.day, s.g, s.at.x, s.at.y, s.at.z, +!!s.gone, +!!s.mission, s.fwd.x, s.fwd.y, s.fwd.z]);
-    E.sndFrame(this.M, play.p);
-    if (this.hears) { this.hears.update(p, s.dt, s.players, s.cockpit, E.sndClips(this.M)); E.sndWorld(this.M, this.hears.S.p); }
-  }
 }

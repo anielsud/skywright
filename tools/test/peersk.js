@@ -5,7 +5,7 @@ import { makeLink } from '../../src/link.js';
 import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';
 import { Net } from '../../src/net.js';
-import { PeersK } from '../../src/peersK.js';
+import { OldPeers as PeersK } from './ref/stepParts.js';
 import { encodeDesign, decodeDesign } from '../../src/design.js';
 import { HEADLESS } from '../../src/aircraft.js';
 import { RUNWAYS, RWY } from '../../src/world.js';

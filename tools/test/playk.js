@@ -5,7 +5,7 @@ import { oldPlay } from './ref/play.js';
 import { OldHits } from './ref/hits.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
-import { PlayK, soundOf } from '../../src/playK.js';
+import { OldPlay as PlayK, soundOf } from './ref/stepParts.js';
 import { VOICES } from '../../src/soundClips.js';
 import { ENG_SEQ } from './ref/sound/audio.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';

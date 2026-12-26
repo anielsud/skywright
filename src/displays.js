@@ -8,7 +8,7 @@ import { REST, dialsIn } from './liveDisplays.js';
 import { watched } from './liveHud.js';
 import { SOLO } from './solo.js';
 
-const STALLWARN = 1, METRIC = 2, ROUND = 1, DOWN = 2; // (cockpit.h Dials; displays.h Displays: what its screens show)
+const ROUND = 1, DOWN = 2; // (displays.h Displays: what its screens show)
 const letters = new TextEncoder(), hue = new THREE.Color();
 const left = new FinalizationRegistry(({ E, p }) => { if (p) E.dsEnd(p); });
 const MAP = { of: null, ver: -1, p: 0, n: 0 }; // (the one map there is: which, and where its copy lies when the ground's module has a memory of its own)
@@ -25,14 +25,14 @@ export class Displays {
     const add = (n) => { if (n < 0) throw new Error('displays: more of them than there is room for'); this.looks = n; }; for (const g of this.glasses) add(E.dsGlass(this.p, g.own.p)); for (const h of this.huds) add(E.dsHud(this.p, h.numbers.p));
     this.live = (dials, dt) => B.shop.live(B.V, dials, dt);
   }
-  // before a frame seen from the cockpit, the vehicle at x, z. rate: how fast the screens are drawn (1: as they were made to); warns: it says when it stalls; metric; players: the others flying (net.js)
-  before(x, z, { rate = 1, warns = true, metric = false, players = null } = {}) {
-    const { E, p, looks } = this; ASK.live = this.live; const V = looks & DOWN ? this.world?.mapTiles?.view(x, z) : null, map = V ? mapIn(E, V) : 0; let n = 0;
+  // a frame is to be seen from the cockpit, the vehicle at x, z, and one of its screens shows the map or who else is flying (players: net.js): those, put in
+  shows(x, z, players = null) {
+    const { E, p, looks } = this, V = looks & DOWN ? this.world?.mapTiles?.view(x, z) : null, map = V ? mapIn(E, V) : 0; let n = 0;
     if (looks & ROUND && players?.size) {
       const L = []; let m = 0; for (const q of players.values()) { const a = q.remote?.ac; if (a && !a.dead) { const b = letters.encode(q.name || 'Player'); L.push([a.x.x, a.x.y, a.x.z, 2, a.isCar || a.isBoat || a.onGround ? 1 : 0, hue.set(q.color || '#ffd23a').getHex(), m, b.length, b]); m += b.length; } }
       n = L.length; const at = E.dsPlayers(p, n, m) >>> 0, names = E.dsAt(p, 4) >>> 0, D = new Float64Array(E.memory.buffer, at, n * 8), N = new Uint8Array(E.memory.buffer, names, m); L.forEach((r, k) => { D.set(r.slice(0, 8), k * 8); N.set(r[8], r[6]); });
     }
-    new Float64Array(E.memory.buffer, E.dsAt(p, 0) >>> 0, 8).set([rate, (warns ? STALLWARN : 0) | (metric ? METRIC : 0), map, V ? V.n : 0, V ? V.x0 : 0, V ? V.z0 : 0, V ? V.span : 0, n]);
+    new Float64Array(E.memory.buffer, (E.dsAt(p, 0) >>> 0) + 16, 6).set([map, V ? V.n : 0, V ? V.x0 : 0, V ? V.z0 : 0, V ? V.span : 0, n]);
   }
   // after it: what was drawn again, for the renderer
   after() {

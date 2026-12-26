@@ -13,7 +13,7 @@ import { OldHits } from './ref/hits.js';
 import { makeLink } from '../../src/link.js';
 import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';
-import { PlayK, soundOf, engineKinds, SURFS, GEARS } from '../../src/playK.js';
+import { OldPlay as PlayK, OldSounds, soundOf, engineKinds, SURFS, GEARS } from './ref/stepParts.js';
 import { Sounds } from '../../src/soundK.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
 import { Audio } from '../../src/audio.js';
@@ -170,7 +170,7 @@ async function hear(tape, how, o = {}) {
   try {
     ac = new Aircraft(structuredClone(design), REALISM.arcade); ac.spawn({ ...(await import('./node/world.mjs').then((m) => m.worldAt(r.world))).env }, tape.start, 0); effects = new Effects({ flash: false, world }); K = new PlayK({ world, ac, effects, traffic: T, running: !!r.air });
     const old = how === 'old', cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); audio = old ? new OldAudio() : new Audio(); cam.position.copy(tape.start);
-    const link = old ? null : makeLink(); if (!old) { const straight = linkWasm(), way = how ? late(straight, how, o.rnd || (() => 0.99)) : straight; await link.open(way); sounds = new Sounds(); sounds.open(way, (SEED * 4294967296) >>> 0); audio.attach(link); }
+    const link = old ? null : makeLink(); if (!old) { const straight = linkWasm(), way = how ? late(straight, how, o.rnd || (() => 0.99)) : straight; await link.open(way); sounds = new OldSounds(); sounds.open(way, (SEED * 4294967296) >>> 0); audio.attach(link); }
     if (!o.noInit) started(audio);
     const frame = () => { audio.tell(); link.frame(); audio.frame(); }; if (!old) for (let k = 0; k < 12; k++) frame(); // (as main.js has a frame) (the menus: the game hears what's loaded)
     const begin = () => { if (old) { audio.engineReset(!!r.air); oldWorld = new OldWorld(audio, world, T); } else { const flight = audio.newFlight(!!r.air); sounds.begin(flight, !!r.air, world, T); audio.worldVoices(); /* (made now, as the old was: the page's own are made at their first frame) */ } };

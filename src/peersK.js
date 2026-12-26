@@ -79,17 +79,12 @@ export class PeersK {
     ac.events.length = 0;
   }
 
-  // once a frame of the flight's: the others where they are now, and ours sent when it's time
+  // once a frame of the flight's: the others where they are now (ours is sent by the step itself: kern/step.h ours)
   update(dt, f, camera) {
     const E = this.K; if (!this.F || f !== this.F || !E) return;
     if (this.net.role) {
-      this.link.frame(); this.take(); // (what has come since the last frame)
+      this.take(); // (what has come since the last frame)
       if (this.shown.size < this.net.players.size) this.roster();
-      if (E.prDue(this.S, dt) && !f.ac.dead) {
-        const ac = f.ac, rocket = ac.parts.some((p) => p.alive && p.engine?.burning);
-        this.nums(E.prMine(this.S), 16).set([ac.x.x, ac.x.y, ac.x.z, ac.q.x, ac.q.y, ac.q.z, ac.q.w, ac.v.x, ac.v.y, ac.v.z, ac.ctl.throttle, ac.ctl.pitch, ac.ctl.roll, ac.ctl.yaw, ac.flaps, (ac.gearDown ? 1 : 0) | (ac.smokeOn ? 2 : 0) | (rocket ? 4 : 0)]);
-        this.ours((E, p) => E.prOwn(this.S, p, performance.now()));
-      }
     }
     this.lastCam = camera.position.clone();
     const now = performance.now();

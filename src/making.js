@@ -1,7 +1,7 @@
 // Making the place a flight is in, and taking it down again: the JavaScript half of the run of the game (kern/run.h), which says when (runK.js). make(): the place's files fetched, its World built, the vehicle and
 // everything that flies with it put in, then run.made(); a load that fails: run.failed(). unmake(): all of it freed, but for a restart, which keeps the World. The C++ that will load a place stands here one day.
 // What it shows of itself goes to the page as phases of the loading bar (page/flightPage.js), some of which it waits to see painted.
-//   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, post, ctl, diag, facts (what a record of a flight's start carries)
+//   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, ctl, diag, facts (what a record of a flight's start carries)
 import * as THREE from 'three';
 import { cloneDesign, analyze } from './design.js';
 import { Stage } from './place.js';
@@ -14,7 +14,7 @@ import { PlayK } from './playK.js';
 import { RoundK } from './roundK.js';
 import { Callouts } from './callouts.js';
 import { RingRace, LandingChallenge } from './missions.js';
-import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
+import { vehicleKind, startMessage } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
@@ -60,7 +60,7 @@ function collectGpu(root) {
 }
 
 export function making(G, run) {
-  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, post, ctl, diag, pacer, gsight, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
+  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, ctl, diag, pacer, gsight, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
   const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's layout: another level, another World)
   // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
   // building atlas), a few ms at a time so the hangar never stalls for long. Later flights reuse them anyway.
@@ -220,13 +220,6 @@ export function making(G, run) {
     let mission = null;
     if (cfg.mode === 'rings') mission = new RingRace(scene, world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
-    sonic.onBoom = (pos) => {
-      const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed
-      sounds.boom(1.5, pos, ck);
-      run.say('mach1', +!ac.boomed);
-      ac.boomed = true; rig.shake(1.4); post.shock(0.45);
-    };
-    sonic.onMilestone = (n) => { run.say('mach', n); sounds.play('ring'); };
     const F = run.F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, events: [], sounds: [], cfgStart: start };
     F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
     F.reseat = reseat;
@@ -243,7 +236,6 @@ export function making(G, run) {
     F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
     net.attach(F);
     rig.fresh(); rig.set('chase'); rig.look.dist = 1;
-    F.landLamps = isLand(F.kind) || F.kind === 'boat'; F.hudMetric = settings.units === 'metric'; // (no gear or flaps lamps; the HUD's units are those the flight began with)
     const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     hangar.activate(false);
     F.track = { location: cfg.location, realism: cfg.realism, mode: cfg.mode, start, time_of_day: cfg.time, weather: cfg.weather, online: !!net.active, plane: planeLabel(design), kind: planeKind(st), engine: ac.hasEngine };

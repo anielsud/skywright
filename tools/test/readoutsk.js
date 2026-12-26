@@ -9,7 +9,7 @@ import { Stage } from '../../src/place.js';
 import { HUD } from '../../src/hud.js';
 import { GVision } from '../../src/gvision.js';
 import { GSight } from '../../src/sightK.js';
-import { ReadoutsK } from '../../src/readoutsK.js';
+import { OldReadouts as ReadoutsK } from './ref/stepParts.js';
 import { makeLink } from '../../src/link.js';
 import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';

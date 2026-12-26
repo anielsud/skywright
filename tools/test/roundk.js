@@ -1,13 +1,13 @@
 // Node suite: a flight's frame in its two calls (kern/round.h, src/roundK.js) against the same frame made of its pieces, one call each, in the order the page had them: the same scripted
 // flights flown twice from the same start. The vehicle, its people, its instruments and screens, the traffic, the air round it, the camera, the eyes, the weather, the lamps, what is heard and said: the same in every frame.
 import * as THREE from 'three';
-import { PlayK, soundOf } from '../../src/playK.js';
-import { RoundK } from '../../src/roundK.js';
+import { OldPlay as PlayK, OldBoat as BoatFX, soundOf } from './ref/stepParts.js';
+import { RoundK } from './ref/roundK.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
 import { shownNow } from './knocks.js';
-import { Effects, BoatFX, Streaks } from '../../src/effects.js';
+import { Effects, Streaks } from '../../src/effects.js';
 import { SonicFX } from '../../src/sonic.js';
-import { CameraRig } from '../../src/cameras.js';
+import { CameraRig } from './ref/rig.js';
 import { Traffic } from '../../src/traffic.js';
 import { Stage } from '../../src/place.js';
 import { NAV_U, aircraftLights, updateAircraftLights } from '../../src/navLights.js';

@@ -8,7 +8,7 @@ import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
-import { Hears } from '../../src/soundK.js';
+import { OldHears as Hears } from './ref/stepParts.js';
 import { CLIPS } from '../../src/soundClips.js';
 import { WorldSound } from '../../src/worldsound.js';
 import { MOTOR, MOTORS, makeMotor, setMotor } from '../../src/motorSound.js';

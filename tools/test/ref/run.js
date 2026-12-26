@@ -14,11 +14,11 @@ import { prefetchMeshes } from '../../../src/layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from '../../../src/traffic.js';
 import { streamPool, POOL } from '../../../src/pool.js';
 import { FRAME_MAX } from '../../../src/pacer.js';
-import { PlayK, soundOf, engineKinds } from '../../../src/playK.js';
-import { RoundK } from '../../../src/roundK.js';
+import { OldPlay as PlayK, OldBoat as BoatFX, OLD, soundOf, engineKinds } from './stepParts.js';
+import { RoundK } from './roundK.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from '../../../src/frameBudget.js';
 import { prewarmMarina } from '../../../src/marina.js';
-import { Effects, BoatFX, Streaks } from '../../../src/effects.js';
+import { Effects, Streaks } from '../../../src/effects.js';
 import { SonicFX } from '../../../src/sonic.js';
 import { Audio } from '../../../src/audio.js';
 import { Callouts } from '../../../src/callouts.js';
@@ -53,6 +53,7 @@ export function oldRun(D) {
   const sound = () => { audio.tell(); link.frame(); audio.frame(); }, loading = { add: () => D.loading(true), remove: () => D.loading(false) }, qualityTier = () => (settings.quality === 'auto' ? autoTier : settings.quality);
   let state = 'hangar', F = null, autoTier = D.autoTier, hangarDrew = false, prevState = null;
   const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox: logbook, hud, controls, rig, flightCam, renderer, net, qualityTier, state: () => state, flight: () => F, startFlight, endFlight, settingsModal: D.settingsModal, helpModal: D.settingsModal });
+  OLD(sounds); OLD(ctl); OLD(readouts);
   const RES_FIXED = { '0.5': 0.5, '0.75': 0.75, '1': 1 };
   const fixedRes = () => (settings.resolution === 'full' ? window.devicePixelRatio || 1 : RES_FIXED[settings.resolution] ?? null);
   const pixelRatio = () => { const f = fixedRes(); if (f) return f; const t = qualityTier(), dpr = window.devicePixelRatio || 1; return Math.max(0.5, Math.min(dpr, t === 'low' ? 1 : 1.25) * perf.scale); };
@@ -170,7 +171,7 @@ export function oldRun(D) {
     const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
     const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
     const sonic = new SonicFX(ac, effects);
-    const traffic = new Traffic(scene, world, presets);
+    const traffic = OLD(new Traffic(scene, world, presets));
     world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
     const st = analyze(design);
     const env = {

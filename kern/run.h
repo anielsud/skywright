@@ -61,7 +61,7 @@ struct Sortie {
   RN_NUMS(N_)
 #undef N_
   border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
-  double dead, still, ground, boat, damaged; // (of the vehicle, as the last frame left it)
+  double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
 
   // ---- small things
   void begin(border::Border* b, Mixer* m, Pace* p) { memset((void*)this, 0, sizeof *this); B = b; M = m; P = p; Q.begin(); hud = drew = seen = 1; at = __builtin_nan(""); ratio = 1; tier = autoTier = 2; still = 1; }
@@ -323,7 +323,8 @@ EX(rnGovernDown) int rnGovernDown(Govern* Q, int steady) { return Q->struggling(
 EX(rnGovernNext) int rnGovernNext(int tier, double active, double bad, double full, double gpu, int steady) { return Govern::next(tier, active, bad, full, gpu, steady != 0); }
 EX(rnText) char* rnText(Sortie* S, int which) { return which == 0 ? S->cfg : which == 1 ? S->names : which == 2 ? S->title : S->outcome; }
 // the next thing to do: what << 8 | (a, 0..255), 0: nothing
-EX(rnDo) int rnDo(Sortie* S) { if (!S->nJob) { S->shows(); return 0; } const Sortie::Job j = S->job[S->atJob++ & 63]; S->nJob--; return j.what << 8 | ((int)j.a & 255); }
+static bool stepDoes(Sortie& S, const Sortie::Job& j); // (step.h: what of it needs no page)
+EX(rnDo) int rnDo(Sortie* S) { while (S->nJob) { const Sortie::Job j = S->job[S->atJob++ & 63]; S->nJob--; if (!stepDoes(*S, j)) return j.what << 8 | ((int)j.a & 255); } S->shows(); return 0; }
 EX(rnTick) int rnTick(Sortie* S, double now, double t) { return S->tick(now, t); }
 EX(rnHangar) int rnHangar(Sortie* S, int want, int other) { return S->hangar(want != 0, other != 0); }
 EX(rnStep) int rnStep(Sortie* S, double dt) { return S->step(dt); }
