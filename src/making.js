@@ -155,7 +155,7 @@ export function making(G, run) {
       groundAt: (x, z, y) => world.groundAt(x, z, y), maxGround: (x, z) => world.maxGround(x, z), windAt: (p) => world.windAt(p),
       get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
       // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
-      ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
+      surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p),
       waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
     };
     // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place

@@ -8,7 +8,7 @@
 #include "placeSteps.h"
 namespace game {
 struct Built {
-  uptr* air; Parks *stunts, *water; sites::Site *pad, *marina; Launch* launch; sites::Park park[3]; sites::Decks decks; // (park: the stunt park, the canyon jump, the water park)
+  uptr* air; Parks *stunts, *water; sites::Site *pad, *slab, *marina; Launch* launch; sites::Park park[3]; sites::Decks decks; // (park: the stunt park, the canyon jump, the water park)
   Row<double> quay; double nest[8]; Row<double> nook; // (quay: what the page asks of the marina, btQuay; nest, nook: what is solid at it, in hits.h hiSpots' order)
 };
 static Built& builtHere(Making& m) { if (!m.built) { m.built = (Built*)halloc(sizeof(Built)); memset((void*)m.built, 0, sizeof(Built)); } return *m.built; }
@@ -128,6 +128,12 @@ EX(btParks) game::Parks* btParks(int water) { return !BT ? 0 : water ? BT->water
 EX(btDecks) const game::sites::Decks* btDecks() { return BT && BT->decks.n ? &BT->decks : 0; }
 EX(btPad) game::sites::Site* btPad() { return BT ? BT->pad : 0; }
 EX(btLaunch) game::Launch* btLaunch() { return BT ? BT->launch : 0; }
+// a stand on it for what flies now: its slab round the trench, what stands on that (world.h padAt), its tower told to the Launch. d: the stand's measures (launchStand.js uprightStage: its ring's inner and outer radius, its legs', its tower's
+// x, z, width and top, its vehicle's axis x, z, how high its deck is); 0: none stands there
+EX(btStand) game::sites::Site* btStand(const double* d) {
+  using namespace game; namespace pd = nature::padPlan; Built& B = *BT; Launch* L = B.launch; if (!d) { lpStand(L, 0, 0, 0, 0, 0); padSet(0, 0); return 0; } const double low = B.pad->nums.p[5]; double k[11]; memcpy(k, d, 72); k[9] = pd::RAMP; k[10] = pd::RAMP_W;
+  B.slab = sbSlab(L, k, low, B.slab); const double up = pd::RAMP, out = low - 0.3 - L->top, l = hyp2(up, out), p[17] = {L->x, L->z, L->cs, L->sn, d[0], d[1], L->top + d[9], L->top, L->floor, low, B.slab->nums.p[0], L->half, pd::RAMP, pd::RAMP_W, out / l * L->sn, up / l, out / l * L->cs}; padSet(p, 1); return B.slab;
+}
 EX(btMarina) const game::sites::Site* btMarina() { return BT ? BT->marina : 0; }
 EX(btQuay) const double* btQuay() { return BT && BT->marina ? BT->quay.p : 0; }
 #undef BT

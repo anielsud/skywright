@@ -26,7 +26,7 @@ export class RoundK {
   }
   flies(dt, c, o, cam, deck) {
     const f = this.f, { ac, world, effects: fx, traffic: tr, play, sonic, env } = f, W = world.W; play.hands(dt, c, env, o); tr.ready(); const nav = (n) => n && n.nav.S.in(world).p;
-    this.with(PLAY, play.p); this.with(FX, fx.p); this.with(SONIC, sonic.live ? sonic.p : 0); this.with(STREET, tr.vehicles.K.S); this.with(MOVERS, tr.movers.p); this.with(NAV_HELI, nav(tr.heli)); this.with(NAV_PLANE, nav(tr.pattern)); this.with(WRECK, world.destruct?.p); this.with(PAD, world.pad?.S?.in(world).p); this.with(WEATHER, world.wx.p); this.walk(c, o.foot);
+    this.with(PLAY, play.p); this.with(FX, fx.p); this.with(SONIC, sonic.live ? sonic.p : 0); this.with(STREET, tr.vehicles.K.S); this.with(MOVERS, tr.movers.p); this.with(NAV_HELI, nav(tr.heli)); this.with(NAV_PLANE, nav(tr.pattern)); this.with(WRECK, world.destruct?.p); this.with(PAD, world.pad?.p); this.with(WEATHER, world.wx.p); this.walk(c, o.foot);
     const I = this.look().in; I.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, deck, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), cam.x, cam.y, cam.z]);
   }
   flown(o) { const { world, traffic: tr, sonic, walker } = this.f; tr.moved(this.look().out); tr.vehicles.K.meet = null; if (o.foot) walker?.look(); world.crowd?.down?.look(); sonic.shown(); world.pad?.swung(); }
