@@ -43,7 +43,7 @@ static void back(queue::JobQueue* Q, int n, int end) {
 static void lost() { Row<Client> L = {}; { AtHome h; for (int c = 0; c < clients().n; c++) L.push(clients().p[c]); } for (int c = 0; c < L.n; c++) { There t(L.p[c].at); L.p[c].told(L.p[c].self, 0, 0); } hfree(L.p); }
 // the queue of the app's threads (0: it has none: every job is done here); what they have done since is taken in: once a frame
 #ifndef __wasm__
-static queue::JobQueue* theirs() { static queue::JobQueue* Q = 0; static int n = 0; const int m = p_crewSize(); if (m && !Q) { AtHome h; Q = jqNew(m); n = m; } return m ? Q : 0; }
+static queue::JobQueue* theirs() { static queue::JobQueue* Q = 0; const int m = p_crewSize(); if (m && !Q) { AtHome h; Q = queue::jqNew(m); } return m ? Q : 0; }
 static void takeIn() { queue::JobQueue* Q = theirs(); if (!Q) return; for (int n, end; (n = p_crewDone(&end));) back(Q, n, end); }
 #else
 static queue::JobQueue* theirs() { return 0; } // (the page gives its own as it takes a World over)
