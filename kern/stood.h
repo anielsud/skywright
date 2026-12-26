@@ -39,14 +39,18 @@ static double signs(const Stood& T) { return facade::lit(sky(T)); }
 static double windows(const Stood& T) { const WeatherNums* w = sky(T); return w ? 3.5 * w->windows : 0; } // (a lit window's shine)
 
 static void picture(float* q, int k, u32 id, u32 how) { u32* p = (u32*)q + PICS + k * 2; p[0] = id; p[1] = id ? how : 0; }
+// a building's walls, its windows shining k times as they are lit, out of a quality's pictures
+static void walls(const Stood& T, double k, int tier, float* q) {
+  double h[11]; facade::hour(sky(T), (int)T.of->folk, T.of->awnings, k * windows(T), h); q[0] = q[1] = q[2] = 1; q[4] = q[5] = q[6] = (float)h[0]; q[8] = (float)h[1]; q[9] = (float)h[2]; q[10] = 0.5f; q[11] = 1; for (int e = 0; e < 8; e++) q[12 + e] = (float)h[3 + e];
+  const u32 *p = T.S->wall[tier].pic, how = MIPS | aniso(lo(3, T.S->sharp())); picture(q, 0, p[Walled::COLOURS], how); picture(q, 1, p[Walled::DATA], how); picture(q, 2, p[Walled::MEAN], NEAREST); picture(q, 3, p[Walled::FACADES], NEAREST); picture(q, 4, p[Walled::CODES], NEAREST); picture(q, 5, p[Walled::HOLES], NEAREST);
+}
 static void row(const Stood& T, int look, float* q) {
   const Look& L = LOOKS[look]; const Soil& s = *T.of; memset(q, 0, WORDS * 4);
   switch (L.skin) {
     case SK_LAMP: { const Lamp& P = LAMPS[L.rgb]; const WeatherNums* w = sky(T); q[0] = (float)(P.size * T.S->out.pts); q[1] = !P.sharp; q[2] = (float)(P.field ? w ? w->lights : 0 : lamps(T)); q[3] = P.haze; q[4] = (float)(s.high / 2); q[5] = (float)s.ratio; q[6] = P.dim; memcpy(q + 8, P.rgb, 12); } picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return;
     case SK_UNLIT: q[0] = q[1] = q[2] = 1; memcpy(q + 4, STRIP, 12); q[7] = 1; return;
     case SK_CABLE: case SK_LINE: q[0] = q[1] = q[2] = 1; q[3] = L.rough; rgb(q + 4, L.rgb); q[7] = 1; if (L.skin == SK_CABLE) q[STATE + 2] = 1; return;
-    case SK_BLD: { double h[11]; facade::hour(sky(T), (int)s.folk, s.awnings, L.metal * windows(T), h); q[0] = q[1] = q[2] = 1; q[4] = q[5] = q[6] = (float)h[0]; q[8] = (float)h[1]; q[9] = (float)h[2]; q[10] = 0.5f; q[11] = 1; for (int k = 0; k < 8; k++) q[12 + k] = (float)h[3 + k];
-      const u32 *p = T.S->wall[L.pic < 0 ? tier(T) : L.pic].pic, how = MIPS | aniso(lo(3, T.S->sharp())); picture(q, 0, p[Walled::COLOURS], how); picture(q, 1, p[Walled::DATA], how); picture(q, 2, p[Walled::MEAN], NEAREST); picture(q, 3, p[Walled::FACADES], NEAREST); picture(q, 4, p[Walled::CODES], NEAREST); picture(q, 5, p[Walled::HOLES], NEAREST); return; }
+    case SK_BLD: walls(T, L.metal, L.pic < 0 ? tier(T) : L.pic, q); return;
     case SK_STD: { // (its numbers: things.h; its state: drawn from both sides, or not; writes and tests depth)
       rgb(q, L.rgb); q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[20] = q[24] = q[25] = 1; q[STATE + 1] = q[STATE + 2] = 1; if (look == BENCHES) { q[26] = 1; return; }
       const double k = signs(T), glow = look == SHOP_SIGNS ? 1.1 * k : look == STREET_SIGNS ? 0.3 * k : 0.5 + SCREEN_GLOW[tier(T)] * k; q[4] = q[5] = q[6] = (float)glow; q[16] = q[21] = 1; const u32 id = T.S->pic(pic::signs), how = T.S->read(pic::signs); picture(q, 0, id, how); picture(q, 2, id, how); return; }

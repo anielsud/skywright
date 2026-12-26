@@ -10,8 +10,8 @@
 // deck ring as a floor at the deck's height for anything at or above it (so a rocket rests on the ring by its fins
 // while its nozzles hang in the hole; nothing of the stand reaches above the deck), the flame trench floor below the
 // hole, and the slab and its ramp. The tower, masts, tanks and buildings are solid obstacles (kern/missions.h Launch.hit; kern/hits.h,
-// like town buildings); that, the arm's swing and the launch's steam are kern/missions.h Launch. Everything is merged: the slab, buildings and tanks are one draw call on the airport's building
-// material, the stand is a handful of meshes on cached paint materials, and the lamps join the world's night lights.
+// like town buildings); that, the arm's swing and the launch's steam are kern/missions.h Launch. The slab, buildings, tanks and lamps are drawn from what the World's
+// module keeps of them (site, slab: kern/sited.h); the stand is a handful of meshes in vehicles' paints (group, src/gfx/layers/sites.js).
 import * as THREE from 'three';
 import { Place } from './place.js';
 import { launchPieces } from './placeModels.js';
@@ -42,21 +42,16 @@ export class LaunchPad {
     const K = WorldK.of(world); this.S = new KeptK(K, K.E.lpSize());
     const r = launchPad(world, this.S.p, PAD, launchPieces(), (Math.random() * 4294967296) >>> 0);
     for (const k of ['x', 'z', 'yaw', 'cs', 'sn', 'lo', 'g0', 'top', 'floorY', 'solids']) this[k] = r[k]; // (the trench, local +z, points away from the airfield)
-    const shell = new THREE.Mesh(r.shell, this.mat); shell.castShadow = shell.receiveShadow = true; this.group.add(shell);
-    const [lamps, lampCol] = r.lamps; if (lamps.length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(lamps, 3)); g.setAttribute('color', new THREE.BufferAttribute(lampCol, 3));
-      this.group.add(new THREE.Points(g, world.lightsMat));
-    }
+    this.site = r.site; this.slab = null; this.built = null; // (its walls and lamps; the stand's slab and trench, built: none stands without its stand)
   }
   toWorld(lx, lz, out = new THREE.Vector3()) { return out.set(this.x + lx * this.cs + lz * this.sn, 0, this.z - lx * this.sn + lz * this.cs); }
   toLocal(x, z) { const dx = x - this.x, dz = z - this.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
-  get mat() { return this.world.windowMats[0]; } // the airport's building material (concrete, metal, windows lit at night)
 
   // ---------- the slab and the stand, sized for the vehicle (once per flight) ----------
   // design: the vehicle about to fly if it is a vertical launcher, else the stock rocket (so the pad is never bare; fit: its
   // measurements, STOCK_FIT, so a whole rocket isn't built to be measured)
   setStand(design, fit = null) {
-    if (this.stand) { this.group.remove(this.stand, this.slab); this.stand.traverse((o) => o.geometry?.dispose()); this.slab.geometry.dispose(); this.stand = this.slab = this.info = this.tower = null; this.stands(); }
+    if (this.stand) { this.group.remove(this.stand); this.stand.traverse((o) => o.geometry?.dispose()); this.stand = this.slab = this.info = this.tower = null; this.stands(); }
     const st = design && analyze(design);
     if (!st?.vertical) return null;
     const v = new THREE.Group(), built = fit ? null : new Built(design, { full: false, crew: false, lit: false }); if (built) v.add(built.root);
@@ -72,9 +67,9 @@ export class LaunchPad {
     s.position.set(o.x - off.x, this.top, o.z - off.z); s.updateMatrixWorld(true);
     this.stand = s; this.arm = s.userData.arm; this.group.addMoving(s);
     // the slab round its trench, and the tower, in pad coordinates (told to the Launch): kern/sitesBuild.h sbSlab
-    const made = padSlab(this.world, this.S.in(this.world).p, I, this.lo, PAD); this.w = made.w; this.tower = made.tower;
+    const made = padSlab(this.world, this.S.in(this.world).p, I, this.lo, PAD, this.built); this.w = made.w; this.tower = made.tower;
     this.info = I; // (once its trench is known: what stands on the pad is told of it with its info, worldK.js padIn)
-    this.slab = new THREE.Mesh(made.slab, this.mat); this.slab.castShadow = this.slab.receiveShadow = true; this.group.add(this.slab);
+    this.slab = this.built = made.slab;
     return up;
   }
   // told that there's no stand (its arm across again)

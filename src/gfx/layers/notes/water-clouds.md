@@ -4,8 +4,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide).
 
 Drawn by C++ through the pen, each layer a struct: `kern/waters.h` `Sea` ([`water.js`](../water.js), `world.water`: the sea plane, the core's shore, the layout's water, the lakes), `Ribbons` and
 `Falls` ([`falls.js`](../falls.js), `world.streams.group`, `world.falls.group`); `kern/skies.h` `Cumulus` and `Decks` ([`clouds.js`](../clouds.js), `world.clouds.mesh`: the puffs; `world.deck`: both
-overcast decks), `CloudSea` ([`space.js`](../space.js)), `Drops` ([`precip.js`](../precip.js), `world.rain`, `world.snow`), `Flare` ([`flare.js`](../flare.js)). The page's side of them all is
-`src/skyK.js` `Aloft`: a frame puts the few numbers a layer has of its own into the struct's `st`, makes one call and sends. The haze is read from `kern/air.h` where it lies. The suite is `tools/test/airdraw.js`.
+overcast decks), `CloudSea` ([`space.js`](../space.js)), `Drops` ([`precip.js`](../precip.js), `world.rain`, `world.snow`), `Flare` ([`flare.js`](../flare.js)). All of them are set up in one call when the place
+is ready (`kern/setup.h`), out of what C++ has already: `WaterBed` (the ripples, the depths, the shore: `kern/waterBed.h`), `Spilt` (the streams' and the falls' ribbons: `kern/spill.h`), `FarWater` (the outer tiles' depths and dry squares: `kern/farWater.h`). The page says which of it is to be seen. The haze is read from `kern/air.h` where it lies. The suite is `tools/test/airdraw.js`.
 
 - **Blended draws and the blend order.** All blended layers here are in `ORDER.transparent` with a global blend order of
   `renderOrder x 2 (+ 1)`: three sorts blended objects by renderOrder, then by the projected depth of the object's
@@ -13,7 +13,7 @@ overcast decks), `CloudSea` ([`space.js`](../space.js)), `Drops` ([`precip.js`](
   broken by hand: the two decks (one renderOrder) by their projected depth each frame, the puffs after the waterfall
   ribbons (both renderOrder 2; the falls are made first), the rain before the snow. A blended port with a renderOrder of
   its own should take a value in this scheme.
-- **One set of numbers, several programs.** The water's numbers are one set (`World.waterU`), read by an instance for each program (the plane, the shore, water whose corners know their depth), and by one more with a
+- **One set of numbers, several programs.** The water's numbers are one set (`Sea::numbers`, from `WaterBed` and `FarWater` as they are that frame), read by an instance for each program (the plane, the shore, water whose corners know their depth), and by one more with a
   city's ponds' own colours. An instance is made for the first piece that needs it.
 - **Meshes that stream.** The layout's chunks know which water is drawn (`kern/chunks.h`: a fine chunk's own, a square's coarse chunks' together) and count what comes and goes (`ver`); the sea (`kern/waters.h`) takes it up from
   there in that same frame, a lone chunk's from where it lies. Which chunks the sea is left out of, C++ reads from the layout's own window (`kern/stream.h`).

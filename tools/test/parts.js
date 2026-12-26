@@ -16,7 +16,7 @@ import { crossroads, town } from './fixtures/ways.js';
 import { TapeCore } from './tapecore.js';
 import { letters, CELLS, TW } from '../../src/signText.js';
 
-export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/boards.h', 'src/signText.js', 'src/gfx/layers/parts.js', 'gfx/materials/sign_low.mat', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/jobsK.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
+export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/partsShown.h', 'kern/boards.h', 'src/signText.js', 'src/gfx/layers/parts.js', 'gfx/materials/sign_low.mat', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/jobsK.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
 export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'drawn' }, { id: 'signs' }, ...(existsSync(DIR + 'p') ? [{ id: 'packed', cost: 8 }] : [])]; }
 
@@ -137,7 +137,7 @@ export async function runCase(c) {
     put(0, 0, square(0, 0, L)); frame(110, 5, 110); lib(); put(0, 0, square(0, 0, L)); frame(110, 5, 110); ok('a new library in its place', count('column', 0) === 3 && !C.bad.length, C.bad.slice(0, 3)); pen.drop(); ok('dropped: nothing left', !C.left().length && !C.bad.length, [...C.left(), ...C.bad].slice(0, 5)); E.pdFree(p); E.squareForget();
   }
   if (c.id === 'signs') {
-    const { Pen } = await import('../../src/gfx/pen.js'), { SEE } = await import('../../src/gfx/layers/parts.js'), names = [...NAMES, 'panel', 'signpost'], B = library([...PARTS, ['gone', SOLID, [-9, 0, -9, 9, 9, 9], [1, 1, 1], 60, 200], ['panel', HANGS | FACE, [-0.5, -0.5, -0.02, 0.5, 0.5, 0.02], [1, 1, 1], 60, 200, { kind: 6 }], ['signpost', BREAKS, [-0.03, 0, -0.03, 0.03, 3, 0.03], [1, 1, 1], 60, 200]]);
+    const { Pen } = await import('../../src/gfx/pen.js'), SEE = Object.fromEntries(['low', 'medium', 'high', 'ultra'].map((q, i) => [q, [...new Float64Array(E.memory.buffer, E.pdSee(i) >>> 0, 4)]])), names = [...NAMES, 'panel', 'signpost'], B = library([...PARTS, ['gone', SOLID, [-9, 0, -9, 9, 9, 9], [1, 1, 1], 60, 200], ['panel', HANGS | FACE, [-0.5, -0.5, -0.02, 0.5, 0.5, 0.02], [1, 1, 1], 60, 200, { kind: 6 }], ['signpost', BREAKS, [-0.03, 0, -0.03, 0.03, 3, 0.03], [1, 1, 1], 60, 200]]);
     /* a gantry's panel facing south (+z) with EXIT 4 and an arrow, a speed limit on a post of its own beside it, facing south too, and a do not enter that faces north */
     const word = (text, y, size) => ({ k: 't', text, x: 0, y, size, width: text.length * size }), F = [{ w: 400, h: 200, colour: 0, marks: [word('EXIT 4', 40, 40), { k: 'a', x: 0, y: -40, size: 40, width: 30, a: 45 }] }, { w: 60, h: 75, colour: 1, marks: [word('25', 0, 30)] }, { w: 75, h: 75, colour: 1, marks: [{ k: 'n', x: 0, y: 0, size: 75, width: 75 }] }];
     const L = [{ p: 'panel', x: 200, y: 7, z: 200, s: [4, 2, 1], tag: 0 }, { p: 'signpost', x: 210, z: 200 }, { p: 'panel', x: 210, y: 2.5, z: 200.08, s: [0.6, 0.75, 1], tag: 1 }, { p: 'panel', x: 190, y: 2.5, z: 200, t: Math.PI, s: [0.75, 0.75, 1], tag: 2 }], good = signed(0, 0, L, F, { names }), PIECES = 9 + 5 + 1; // (EXIT 4: five letters, the space none)

@@ -19,8 +19,9 @@ import { Marina as MarinaRef } from './ref/sites/marina.js';
 import { StuntPark as StuntRef } from './ref/sites/stuntPark.js';
 import { placed } from './ref/sites/placed.js';
 import { lazyLayout } from './node/world.mjs';
+import { shellOf, lotOf } from './ref/sites/was.js';
 
-export const nodeSuite = { files: ['kern/sitesBuild.h', 'kern/parks.h', 'kern/missions.h', 'kern/village.h', 'kern/game.cpp', 'src/sitesK.js', 'src/launchpad.js', 'src/helipad.js', 'src/marina.js', 'src/stuntPark.js', 'src/stuntKit.js', 'src/parksK.js', 'src/world.js', ...['launchpad', 'helipad', 'marina', 'stuntPark', 'placed'].map((f) => `tools/test/ref/sites/${f}.js`), 'tools/test/sitesk.js'], headless: true };
+export const nodeSuite = { files: ['kern/sitesBuild.h', 'kern/parks.h', 'kern/missions.h', 'kern/village.h', 'kern/game.cpp', 'src/sitesK.js', 'src/launchpad.js', 'src/helipad.js', 'src/marina.js', 'src/stuntPark.js', 'src/stuntKit.js', 'src/parksK.js', 'src/world.js', ...['launchpad', 'helipad', 'marina', 'stuntPark', 'placed'].map((f) => `tools/test/ref/sites/${f}.js`), 'tools/test/ref/sites/was.js', 'tools/test/sitesk.js'], headless: true };
 const PLACES = ['lauterbrunnen', 'islands', 'canyon', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
 // (a World of each case's own, its data loaded at its quality, which lets go of what the place's shared World reads: so not in a worker that has that one, hence a name of their own)
 export const cases = () => PLACES.flatMap((p) => TIERS.map((q) => ({ id: `${p} ${q}`, place: p, tier: q, world: `${p} sites`, cost: p === 'nyc' ? 30 : 8 })));
@@ -39,6 +40,8 @@ class Check {
   }
   // two Places' things, in order
   group(what, a, b) { this.same(`${what}: things`, a.children.length, b.children.length); a.children.forEach((m, i) => { const n = b.children[i]; if (!n) return; if (m.geometry) { this.same(`${what} ${i}: name, shadows`, `${m.type} ${m.name} ${!!m.castShadow} ${!!m.receiveShadow}`, `${n.type} ${n.name} ${!!n.castShadow} ${!!n.receiveShadow}`); this.geo(`${what} ${i} ${m.name}`, m.geometry, n.geometry); } else if (m.children?.length) this.saw('groups'); }); }
+  // a site's walls and lamps, as C++ keeps them, against the first things of the group they were
+  site(what, a, site) { const [m, l] = a.children, q = shellOf(site), L = l?.isPoints ? l : null; this.geo(`${what}, its walls`, m.geometry, q.geometry); this.same(`${what}: lamps`, !!L, !!q.lamps); if (L && q.lamps) this.geo(`${what}, its lamps`, L.geometry, q.lamps); }
   coll(what, a, b) { this.same(`${what}: triangles`, a.n, b.n); this.arr(`${what}: collision`, a.raw, b.raw); this.saw('triangles', a.n); }
 }
 
@@ -48,11 +51,11 @@ function pad(K, W, presets, at) {
   try {
     const A = new LaunchPadRef(W), B = at || new LaunchPad(W);
     for (const k of ['x', 'z', 'yaw', 'lo', 'g0', 'top', 'floorY']) K.same(`pad ${k}`, A[k], B[k]);
-    K.deep('pad solids', A.solids, B.solids); K.saw('solids', A.solids.length); K.group('pad', A.group, B.group);
+    K.deep('pad solids', A.solids, B.solids); K.saw('solids', A.solids.length); K.site('pad', A.group, B.site);
     const tall = presets.filter((d) => analyze(d)?.vertical), stock = tall.find((d) => d.name === 'Rocket') || tall[0];
     for (const [d, fit] of [[stock, STOCK_FIT], [tall[0], null], [tall.at(-1), null]]) {
       const a = A.setStand(JSON.parse(JSON.stringify(d)), fit); W.pad = B; /* (as in a flight: the World's own pad as its stand is made) */ const b = B.setStand(JSON.parse(JSON.stringify(d)), fit); W.pad = null; K.same(`${d.name}: a stand`, !!a, !!b); if (!a || !b) continue;
-      K.same(`${d.name}: trench`, A.w, B.w); K.deep(`${d.name}: tower`, A.tower, B.tower); K.arr(`${d.name}: stand at`, A.stand.position.toArray(), B.stand.position.toArray()); K.geo(`${d.name}: slab`, A.slab.geometry, B.slab.geometry); K.saw('stand');
+      K.same(`${d.name}: trench`, A.w, B.w); K.deep(`${d.name}: tower`, A.tower, B.tower); K.arr(`${d.name}: stand at`, A.stand.position.toArray(), B.stand.position.toArray()); K.geo(`${d.name}: slab`, A.slab.geometry, shellOf(B.slab).geometry); K.saw('stand');
       // what is stood on: the slab, its trench, the ramp and the stand's deck
       { const spots = []; for (let i = -20; i <= 20; i += 1.7) for (let j = -30; j <= 24; j += 1.7) { const p = B.toWorld(i, j); for (const y of [A.top - 2, A.top + 30]) spots.push([p.x, p.z, y]); }
         const stood = (q) => { W.pad = q; return spots.map(([x, z, y]) => { const g = W.groundAt(x, z, y); return `${g.h} ${g.type} ${g.n.toArray()}`; }); }, p1 = stood(B), p0 = stood(A); W.pad = null; p0.forEach((v, i) => K.same(`${d.name}: stood on at ${spots[i]}`, v, p1[i])); K.saw('stood', p0.length); }
@@ -71,7 +74,7 @@ function moved(K, W) {
   try {
     const at = was[0], C = 40, i0 = Math.floor(at.x / C), j0 = Math.floor(at.z / C);
     W.roadHash = { C, i0, j0, nI: 1, nJ: 1, start: Int32Array.of(0, 1), d: Float64Array.of(at.x, at.z, 30) };
-    const A = new LaunchPadRef(W), B = new LaunchPad(W); K.same('pad kept off a road: x', A.x, B.x); K.same('pad kept off a road: z', A.z, B.z); K.group('pad off a road', A.group, B.group); if (A.x !== at.x || A.z !== at.z) K.saw('road'); A.group.removeFromParent(); B.group.removeFromParent();
+    const A = new LaunchPadRef(W), B = new LaunchPad(W); K.same('pad kept off a road: x', A.x, B.x); K.same('pad kept off a road: z', A.z, B.z); K.site('pad off a road', A.group, B.site); if (A.x !== at.x || A.z !== at.z) K.saw('road'); A.group.removeFromParent(); B.group.removeFromParent();
     // and with what stands about: a complex left standing on the spot (its masts and buildings are solid), which both must keep off
     W.roadHash = was[3]; at.setStand(null); W.pad = at; const C2 = new LaunchPad(W); W.pad = at; const D = new LaunchPadRef(W); K.same('pad kept off what stands there: x', D.x, C2.x); K.same('pad kept off what stands there: z', D.z, C2.z); if (C2.x !== at.x || C2.z !== at.z) K.saw('kept off'); C2.group.removeFromParent(); D.group.removeFromParent();
   } finally { [W.pad, W.marina, W.waterParks, W.roadHash] = was; }
@@ -83,7 +86,7 @@ function marina(K, W, at) {
   try {
     const A = MarinaRef.create(W, cfg), B = at || Marina.create(W, cfg); K.same('a marina', !!A, !!B); if (!A || !B) return;
     for (const k of ['x', 'z', 'wl', 'yaw']) K.same(`marina ${k}`, A[k], B[k]);
-    K.deep('marina solids', A.solids, B.solids); K.saw('solids', A.solids.length); K.coll('marina', A.cm, B.cm); K.group('marina', A.group, B.group);
+    K.deep('marina solids', A.solids, B.solids); K.saw('solids', A.solids.length); K.coll('marina', A.cm, B.cm); K.site('marina', A.group, B.built);
     A.buildBoats(); if (!B.mooredMesh) B.buildBoats(); K.deep('marina moorings', A.moorings, B.moorings); K.deep('marina moored', A.moored, B.moored); K.saw('boats', A.moored.length);
     K.group('moored', A.mooredMesh || A.group, B.mooredMesh || B.group); K.deep('marina start', [A.start.pos.toArray(), A.start.heading], [B.start.pos.toArray(), B.start.heading]); K.deep('what is solid', A.solidsAt(), B.solidsAt());
     A.group.removeFromParent(); if (!at) B.group.removeFromParent(); K.saw(A.river ? 'river' : 'harbour');
@@ -92,15 +95,15 @@ function marina(K, W, at) {
 
 function helipads(K, W) {
   const H = W.helipads; if (!H) return;
-  const A = new HelipadsRef(W, W.towns.city.helipads), B = new Helipads(W, W.towns.city.helipads); K.same('pads', A.pads.length, B.pads.length); K.saw('helipads', A.pads.length);
+  const A = new HelipadsRef(Object.assign(Object.create(W), { lightsMat: new THREE.PointsMaterial() }), W.towns.city.helipads), B = new Helipads(W, W.towns.city.helipads); K.same('pads', A.pads.length, B.pads.length); K.saw('helipads', A.pads.length);
   A.pads.forEach((p, i) => { const q = B.pads[i]; for (const k of ['name', 'cx', 'cz', 'back', 'heading', 'roofY', 'y', 'off', 'D']) K.same(`${p.name} ${k}`, p[k], q[k]); K.deep(`${p.name} solids`, p.solidsAt(), q.solidsAt()); K.arr(`${p.name} sock`, p.sockAt.toArray(), q.sockAt.toArray()); K.coll(p.name, p.cm, q.cm); });
-  K.group('helipads', A.group, B.group); K.deep('stats', A.stats, B.stats); A.group.removeFromParent(); B.group.removeFromParent(); A.dispose(); B.dispose();
+  K.same('collision triangles', A.stats.collTris, B.stats.collTris); A.group.removeFromParent(); A.dispose(); /* (what is drawn of them: structk) */
 }
 
 // the stunt park's pad, and where a vehicle is said to be in it
 function stunts(K, W) {
   const S = W.stunts?.park; if (!S) return;
-  const T = W.stunts.plan.theme; K.geo('stunt pad', StuntRef.prototype.pad.call(S, T), S.pad(T)); K.saw('stunt pad');
+  const T = W.stunts.plan.theme; K.geo('stunt pad', StuntRef.prototype.pad.call(S, T), lotOf(S.ground)); K.saw('stunt pad');
   const spots = [], L = S.loopInfo, J = S.jumpAim;
   for (const f of L.guide) spots.push(f.p.clone(), f.p.clone().add(new THREE.Vector3(0.7, 0.4, -1.1)));
   if (J) for (let x = J.x1 - 15; x <= J.x0 + 15; x += 7) spots.push(new THREE.Vector3(x, 3, -30 + (x % 3) * 9));

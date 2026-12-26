@@ -6,7 +6,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 
 | Layer | Classic objects | Output |
 |---|---|---|
-| [`world.roadGroup.structures`](../roadStructures.js) | part of `world.roadGroup` ([src/roadsK.js](../../../roadsK.js), [kern/roadTiles.h](../../../../kern/roadTiles.h), per road tile): bridges (`concrete`: decks, parapets, girders and railings by tier, pier caps, 8-sided piers, abutments), tubes (`tubeMat`: walls, vault, walkways, mouth plates, portals' headwalls outside the baked layout), the tubes' light strips (`tubeLight`), the street lamps' posts (`poleMat`, an InstancedMesh a tile) and their glow (`lampMat`, additive points) | `struct_low` (concrete, tube), `struct_low_unlit` (strips), `struct_low_inst` (posts, 1-texel records), `lamp_pts_low` (glow) |
+| [`world.roadGroup.structures`](../roadStructures.js) | part of `world.roadGroup` ([src/roadsK.js](../../../roadsK.js), [kern/roadTiles.h](../../../../kern/roadTiles.h), per road tile): bridges (`concrete`: decks, parapets, girders and railings by tier, pier caps, 8-sided piers, abutments), tubes (`tubeMat`: walls, vault, walkways, mouth plates, portals' headwalls outside the baked layout), the tubes' light strips (`tubeLight`), the street lamps' posts (`poleMat`, an InstancedMesh a tile) and their glow (additive points: `kern/stood.h` `LAMPS`) | `struct_low` (concrete, tube), `struct_low_unlit` (strips), `struct_low_inst` (posts, 1-texel records), `lamp_pts_low` (glow) |
 | [`world.towns.bridges`](../landmarkBridges.js) | the landmark bridges and the Statue of Liberty's pedestal, stored models (src/bridges.js; baked by tools/bake/bridges.mjs, which stands them on the network's decks): a mesh a bridge with its detail levels as draw ranges, Low's suspenders as lines, the others' cables | `building_low_ddn`, `struct_low_line`, `struct_low_cable` |
 | [`world.towns.bridgeLights`](../landmarkBridges.js) | Ultra: the bridges' night lights, from the same file, with the runway lights' material once the World has it | `lamp_pts_low` (`things.h points`) |
 | [`world.layout.structures`](../layoutStructures.js) | objects of `world.layout.group` (src/layout/runtime.js): `layout walls <chunk>`, `layout block <k> walls` (retaining walls), `layout rails <chunk> near` (rails and sleepers), `layout rails <block> ballast` / `deck` / `tube` | `struct_low_tex`, `struct_low_vcol`, `struct_low_det`, `struct_low` |
@@ -26,7 +26,7 @@ each mesh over once with the kind of thing it is, and C++ makes the records, sho
   10,358 lamps once every tile is built. Lamps: on `main` roads (and not real-place streets, highways or mountain roads),
   every 4-6 points, placed again on a baked layout chunk's kerb when it arrives (`relamp`: the tile's lamp objects
   swapped). Per frame Classic: the tile build budget; every 20 m moved, each tile's meshes shown within D, its posts
-  within POLE_D; World.update sets `lampMat.opacity` (dusk to dawn) and hides the whole group from high up.
+  within POLE_D; the glow follows the weather's lamps (dusk to dawn); World.update hides the whole group from high up.
   Transparency: the lamp glow only (additive, no depth write). Emissive: the tubes' lining (0x2a2924) and the strips
   (MeshBasic, not tone mapped). No animation.
 - **The ribbons in the same tiles** (tarmac, shoulders, pavements and kerbs, the decks' and tubes' carriageway, paths,
@@ -59,7 +59,7 @@ each mesh over once with the kind of thing it is, and C++ makes the records, sho
   one material instance each (the core binds an instance table to its material instance: a second set on one is
   refused, `IN_USE`). A tile holds a few thousand posts at most, far under 32,767.
 - **Lamps at night are points, not lights.** The heads are `lamp_pts_low` points (the glow map, additive, sized with
-  distance as three's PointsMaterial), shown while `lampMat` is (World.update's opacity, sent as `pts.z`); the ground's
+  distance as three's PointsMaterial), shown while the lamps are lit (how much: `pts.z`); the ground's
   pools are the lean pavement program's (`street_low_walk_lean_lamp`).
 - **Lean programs** (`gfx/materials/CONVENTIONS.md`): the untextured outputs work out the whole colour per vertex
   (standard light with the albedo, tone map, encode, fog) and the fragment writes one variable: no read, no branch.
