@@ -16,7 +16,6 @@ const IMG = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/
 export const geoTileUrl = (kind, z, x, y) => (kind === 'e' ? ELEV : IMG)(z, x, y); // (tools/realworld/geotiles.mjs bakes these)
 export const GEO_CACHE = 'skywright-geo-v1'; // (sw.js keeps it across releases and leaves these requests to us)
 const CACHE_MAX = 1500; // tiles kept in the Cache API (~70 KB each)
-const R_EARTH = 6371008.8, D2R = Math.PI / 180;
 // a tile's one number (kern/geo.h keyOf), and back
 export const geoKey = (kind, Z, tx, ty) => ((Z * 4096 + ty) * 4096 + tx) * 2 + (kind === 'i' ? 1 : 0);
 export const geoTile = (k) => ({ kind: k & 1 ? 'i' : 'e', Z: k >> 25, tx: (k >> 1) & 4095, ty: (k >> 13) & 4095 });
@@ -42,11 +41,10 @@ async function pixels(file) {
   const bmp = await createImageBitmap(new Blob([file]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), g = (cv ||= typeof OffscreenCanvas === 'undefined' ? Object.assign(document.createElement('canvas'), { width: 256, height: 256 }) : new OffscreenCanvas(256, 256)).getContext('2d', { willReadFrequently: true });
   g.drawImage(bmp, 0, 0, 256, 256); bmp.close?.(); return g.getImageData(0, 0, 256, 256).data;
 }
-// (K: the module; k: the tile's number) -> its numbers, an ArrayBuffer of their own
+// (K: the module; k: the tile's number) -> its numbers, an ArrayBuffer of their own: the file (or, a photo, its pixels) through the module's tile job
 async function job(K, k, url, wl, seed) {
-  const file = seed || await fileOf(url), px = k & 1 ? await pixels(file) : new Uint8Array(file), n = k & 1 ? 196608 : 262144, p = K.halloc(px.length || 1) >>> 0, o = K.halloc(n) >>> 0;
-  new Uint8Array(K.memory.buffer, p, px.length).set(px); const ok = k & 1 ? (K.geoMake(k, p, wl, o), true) : K.geoDecode(k, p, px.length, wl, o);
-  const data = ok ? K.memory.buffer.slice(o, o + n) : null; K.hfree(p); K.hfree(o); return data;
+  const file = seed || await fileOf(url), px = k & 1 ? await pixels(file) : new Uint8Array(file), p = K.halloc(px.length || 1) >>> 0, o = K.halloc(262144) >>> 0;
+  new Uint8Array(K.memory.buffer, p, px.length).set(px); const n = K.geoJob(k, p, px.length, wl, o), data = n ? K.memory.buffer.slice(o, o + n) : null; K.hfree(p); K.hfree(o); return data;
 }
 self.onmessage = async (e) => {
   const { M, n, k, url, wl, seed } = e.data; if (M) { E = new WebAssembly.Instance(M, { env: { clock: () => 0 } }).exports; return; }
@@ -60,10 +58,10 @@ export class GeoStream {
   // themselves (no tile wholly inside it is fetched); fallback: { h, c: [r, g, b] 0..1 } for ground with no data at all;
   // carve: whether flat sea at the water level wl gets a floor (it does in realworld.js's own grids: carveFlatSea)
   constructor(meta, inset, fallback, carve, wl) {
-    const th = (meta.north || 0) * D2R, E = (this.E = always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
-    this.wl = carve ? wl : NaN; const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, Math.cos(th), Math.sin(th), 1 / (R_EARTH * Math.cos(meta.lat0 * D2R) * D2R), 1 / (R_EARTH * D2R), ...inset, fallback.h, ...fallback.c, this.wl)); // (m -> degrees)
+    const E = (this.E = always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
+    this.wl = carve ? wl : NaN; const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl));
     this.p = E.geoNew(d) >>> 0; E.hfree(d); this.out = E.geoOut(this.p) >>> 0;
-    this.onInvalidate = null; this.radius = () => 130000; this.matchTint = null; this.moved = null; // (moved: the module's memory may have grown, so views of it are stale: fieldK.js)
+    this.radius = () => 130000; this.matchTint = null; this.moved = null; // (moved: the module's memory may have grown, so views of it are stale: fieldK.js)
     try {
       if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') throw new Error('no worker decode');
       const url = URL.createObjectURL(new Blob([SRC], { type: 'text/javascript' }));
@@ -109,12 +107,14 @@ export class GeoStream {
   // a tile's numbers at o, the module's from now on, taken in at once (the tests)
   arrive(k, o) { const { E } = this, tint = E.geoArrived(this.p, k, o); this.moved?.(); if (tint) this.matchTint?.(); E.geoEvict(this.p); }
 
-  // Once a frame (World.update): re-planned now and then, the requests kept flowing, and the areas that better data has come for handed to
-  // the World to rebuild, a few per frame. All of it is small: decoding happens in the worker.
-  update(cam) {
-    this.take(); const n = this.E.geoStep(this.p, cam.x, cam.z, clock(), this.radius()); this.moved?.(); if (!n) return; this.asked();
-    for (let k = 0, m = this.i[1]; k < m; k++) { const f = this.f, q = k * 4; this.onInvalidate?.(f[q], f[q + 1], f[q + 2], f[q + 3]); }
+  // Once a frame (World.update): re-planned now and then, the requests kept flowing, and the areas that better data has come for made again, a few
+  // per frame, by what was made of the worse: the outer tiles and far land, and the map (tiles, map: the World's TerrainTiles and MapTiles, once
+  // they are). All of it is small: decoding happens in the worker.
+  update(cam, tiles, map) {
+    this.take(); const n = this.E.geoFrame(this.p, cam.x, cam.z, clock(), this.radius(), tiles?.K?.p || 0, map?.p || 0); this.moved?.(); if (n) this.asked();
   }
+  // the boxes the last step told of: [x0, z0, x1, z1] each
+  get told() { const f = this.f; return Array.from({ length: this.i[1] }, (_, k) => Array.from(f.subarray(k * 4, k * 4 + 4))); }
   // The coarse backdrop shipped with the place (assets/real/<id>/geo.bin, tools/realworld/geotiles.mjs): the tile files
   // exactly as the hosts serve them, so the first view needs no outside fetch. Requests for these tiles hand the file
   // to the same job as a fetched one; the rest still stream. A bad file is ignored.

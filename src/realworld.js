@@ -223,7 +223,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   if (geoB) D.stream.seed(geoB); // (the shipped coarse backdrop: decoded like fetched tiles, no outside fetch)
   // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
   // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
-  // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
+  // (kern/geo.h miss/rects -> geoFrame; World's attach starts that bookkeeping afresh). Never fails.
   D.stream.prime();
   { const P = Pieces.of(roadsZ); D.roadnet = P ? decodeRoadnet(P.out.buffer, (a, b) => P.need(a, b)) : decodeRoadnet((await gunzip(roadsZ)).buffer); } // every road, with its junctions (roadnet.js; opened by network() and roadList(): with the network baked only its plazas are wanted)
   // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
@@ -338,8 +338,7 @@ class RealData {
     this.stream.tintDone = true; this.stream.invalidateAll();
   }
   // the World this data is building (one at a time): streamed tiles that arrive rebuild its ground
-  attach(w) { this.stream.reset(); this.stream.onInvalidate = (x0, z0, x1, z1) => w.invalidateArea(x0, z0, x1, z1); this.stream.radius = () => w.tiles?.far.viewDist() ?? 130000; }
-  detach() { this.stream.onInvalidate = null; }
+  attach(w) { this.stream.reset(); this.stream.radius = () => w.tiles?.far.viewDist() ?? 130000; }
   // Rivers far above the World's water level (the Colorado in the Grand Canyon): the bake carved a bed under a
   // downhill water surface. Kept where the detailed heights are used unblended. Segments go in a 100 m hash.
   buildRivers(list) {

@@ -14,6 +14,7 @@ import { GeoStream as StreamWas } from './ref/far/geostream.js';
 import { TerrainTiles as TilesWas } from './ref/far/tiles.js';
 import { MapTiles as MapWas } from './ref/far/maptiles.js';
 import { Was, latticeWas } from './ref/far/scenery.js';
+import { lakesJS } from './ref/lakes.js';
 import { Place } from '../../src/place.js';
 import { carveFlatSea } from '../../src/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
@@ -22,7 +23,7 @@ import { WASM } from '../../vendor/kern/field.js';
 import { mulberry32 } from '../../src/noise.js';
 import { REPO } from './node/setup.mjs';
 
-export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/field.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
+export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/paint.cpp', 'vendor/kern/paint.js', 'src/paintK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/field.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
 export function cases() { return ['islands', 'nyc', 'canyon', 'lauterbrunnen'].flatMap((id) => [{ id: `${id} flight`, world: id, cost: 10 }, { id: `${id} files and scenery`, world: id, cost: 4 }]); }
 
 // every byte of an array, as one number
@@ -43,7 +44,7 @@ function fly(W, was, seen) {
   const F = (n) => ({ value: n, writable: true, configurable: true }), U = () => ({ value: { set() {} } });
   const W2 = Object.create(W, { real: F(D), group: F(new Place('w')), waterU: F({ farMask: { value: null }, farMaskOrigin: { value: new THREE.Vector2() }, farMaskSize: { value: 0 }, farCell: { value: 0 }, outerTex: { value: null }, outerOrigin: { value: new THREE.Vector2() }, outerSize: { value: 0 } }), flora: F({ tilesChanged: (t) => log.push(`trees ${t.size}`) }), fogEnd: F(0), tiles: F(null) });
   const T = new (was ? TilesWas : TerrainTiles)(W2), M = new (was ? MapWas : MapTiles)(W2, W.runways, 1800); W2.tiles = T;
-  S.radius = () => T.far.viewDist(); S.onInvalidate = (...b) => { log.push(`better ${b}`); T.invalidate(...b); M.invalidate(...b); };
+  S.radius = () => T.far.viewDist(); if (was) S.onInvalidate = (...b) => { log.push(`better ${b}`); T.invalidate(...b); M.invalidate(...b); }; // (the new one tells the tiles and the map itself, in C++: what it told is read after)
   let tints = 0; S.matchTint = () => { log.push('match the tint'); if (++tints === 2) { S.tint = [0.8, 1.2, 1.1]; S.tintDone = true; S.invalidateAll(); } };
   const asked = []; S.request = was ? (k) => { asked.push({ n: asked.length, k }); log.push(`ask ${k}`); } : (k, n) => { asked.push({ n: asked.length, k, job: n }); log.push(`ask ${k}`); };
   T.onTile((t, on) => log.push(on ? `tile ${t.i},${t.j} at ${t.lod}: ${t.segs} ${t.n} ${t.land} at ${t.x0} ${t.z0} ${t.st} H ${sum(t.H)} maps ${t.draw ? `${sum(t.draw.alb)} ${sum(t.draw.nor)} ${t.draw.TW} ${t.draw.orig} ${t.draw.span}` : 'none'}` : `gone ${t.i},${t.j}`));
@@ -59,7 +60,7 @@ function fly(W, was, seen) {
       for (; taken < asked.length; taken++) { const r = rnd(), e = asked[taken]; e.fate = e.n === 7 || e.n === 41 ? 'never' : f > 300 && f < 360 && r < 0.5 ? 'lost' : r < 0.1 ? 'lost' : 'came'; const slow = rnd() < 0.15; if (slow) n.late++; e.due = f + 1 + Math.floor(rnd() * (slow ? 25 : 3)); if (e.fate === 'never') n.never++; else wait.push(e); }
       const due = wait.filter((e) => e.due <= f).sort((p, q) => p.n - q.n); for (const e of due) { wait.splice(wait.indexOf(e), 1); n[e.fate]++; }
       if (was) for (const e of due) S.received(e.k, e.fate === 'came' ? data(e.k).buffer : null); else for (const e of due.reverse()) S.received(e.job, e.fate === 'came' ? data(e.k).buffer : null); /* (the new one is handed them backwards: it takes them in by their numbers) */
-      const cam = new THREE.Vector3(x, y, z); S.update(cam); T.update(cam); const V = M.update(x, z, Math.cos(a) * v, Math.sin(a) * v);
+      const cam = new THREE.Vector3(x, y, z); if (was) S.update(cam); else { S.update(cam, T, M); for (const b of S.told) log.push(`better ${b}`); } T.update(cam); const V = M.update(x, z, Math.cos(a) * v, Math.sin(a) * v);
       log.push(`frame ${f}: busy ${S.busy} ${T.busy} at ${T.sample(x, z)} ${T.far.viewDist()} ${W2.fogEnd}`);
       if (T.far.fresh) { const m = T.far.take(); far++; log.push(`far ${m.n} ${sum(m.pos)} ${sum(m.nrm)} ${sum(m.col)} ${sum(m.cell)} ${sum(m.idx)} ${sum(m.sec)} about ${m.centre}`); T.far.taken(); }
       if (T.far.mask.version !== mask) { mask = T.far.mask.version; log.push(`mask ${sum(T.far.maskData)} at ${T.far.U.farMaskOrigin.value.x},${T.far.U.farMaskOrigin.value.y}`); }
@@ -93,7 +94,7 @@ const tilesOfBin = (bin) => { const hl = bin.readUInt32LE(4), L = []; let at = 8
 async function filesCase(W, ok) {
   const id = W.loc.id, bin = readFileSync(`${REPO}assets/real/${id}/geo.bin`), L = tilesOfBin(bin), E = always('field', WASM, CLOCK), wl = W.waterLevel, key = (t) => ((t.Z * 4096 + t.ty) * 4096 + t.tx) * 2 + (t.kind === 'i' ? 1 : 0);
   const run = (k, bytes, f) => { const p = putIn(E, bytes), o = E.halloc(262144) >>> 0, r = f(k, p, bytes.length, o), out = r ? new Uint8Array(E.memory.buffer, o, 262144).slice() : null; E.hfree(p); E.hfree(o); return out; };
-  const decode = (k, bytes) => run(k, bytes, (k, p, n, o) => E.geoDecode(k, p, n, wl, o));
+  const decode = (k, bytes) => run(k, bytes, (k, p, n, o) => E.geoJob(k, p, n, wl, o));
   const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d'); let bad = '', n = 0;
   for (const t of L) { if (t.kind !== 'e') continue; const bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/png' })); g.drawImage(bmp, 0, 0, 256, 256); const px = g.getImageData(0, 0, 256, 256).data, want = run(key(t), new Uint8Array(px.buffer), (k, p, len, o) => (E.geoMake(k, p, wl, o), 1)), got = decode(key(t), t.bytes); n++; bad ||= !got ? `${t.Z}/${t.tx}/${t.ty}: refused` : apart(got, want) && `${t.Z}/${t.tx}/${t.ty}: ${apart(got, want)}`; }
   ok('the height files shipped, opened in C++: every value as the pictures hold them', bad || (n < 5 ? 'too few' : ''), `${n} files`);
@@ -109,6 +110,17 @@ async function filesCase(W, ok) {
     for (let k = 0; k < 300; k++) { const b = t.bytes.slice(), at = k < 80 ? k : Math.floor(rnd() * b.length); b[at] ^= 1 << (k & 7); tryIt(b, `a bit at ${at}`); }
     for (let k = 0; k < 100; k++) { const b = t.bytes.slice(), at = Math.floor(rnd() * b.length); for (let q = at; q < Math.min(b.length, at + 200); q++) b[q] = rnd() * 256; tryIt(b, `noise at ${at}`); }
     ok('damaged ones: refused, never a trap, never other numbers', wrong || (refused < 300 ? `only ${refused} refused` : ''), `${refused} refused, ${same} as they were`); ok('and after all that a good one still opens', apart(decode(key(t), t.bytes) || [], good)); }
+  // the tile job on a photo's pixels: the same as made straight from them, its length told; pixels short or long refused
+  { const rnd = mulberry32(17), px = Uint8Array.from({ length: 262144 }, () => (rnd() * rnd() * 256) | 0), k = key(L[0]) | 1, want = run(k, px, (k, p, n, o) => (E.geoMake(k, p, wl, o), 1)); let len = 0; const got = run(k, px, (k, p, n, o) => (len = E.geoJob(k, p, n, wl, o)));
+    ok('the tile job, a photo: the pixels in, the tile out', !got ? 'refused' : len !== 196608 ? `${len} bytes` : apart(got.subarray(0, len), want.subarray(0, len)));
+    ok('and pixels cut short or too long refused', run(k, px.subarray(0, 262140), (k, p, n, o) => E.geoJob(k, p, n, wl, o)) || run(k, new Uint8Array(262148), (k, p, n, o) => E.geoJob(k, p, n, wl, o)) ? 'taken' : ''); }
+  // the lakes' surface: every point and its depth, over the place's ground as it lies
+  { const rnd = mulberry32(23), R = () => (rnd() - 0.5) * W.size * 0.9, ring = () => { const x = R(), z = R(), r = 40 + rnd() * 400, n = 3 + Math.floor(rnd() * 14), f = []; for (let q = 0; q < n; q++) { const a = (q / n) * 6.283, d = r * (0.5 + rnd() * 0.5); f.push(x + Math.cos(a) * d, z + Math.sin(a) * d); } return f; };
+    const list = [...(W.real.osm.lakes || []), ...Array.from({ length: 8 }, () => [20 + rnd() * 400, ring()])], self = Object.assign(Object.create(RealScenery.prototype), { w: W }); self.buildLakes(list);
+    const A = lakesJS(list.map((l) => l[1]), 12, 1500), pos = new Float32Array(A.P.length / 2 * 3), dep = new Float32Array(A.P.length / 2);
+    list.forEach(([lvl], l) => { for (let k = A.at[l]; k < A.at[l + 1]; k++) { const x = A.P[k * 2], z = A.P[k * 2 + 1]; pos[k * 3] = x; pos[k * 3 + 1] = lvl + 0.05; pos[k * 3 + 2] = z; dep[k] = Math.max(0, lvl - W.heightAt(x, z)) * 3; } });
+    const got = self.lakes.parts[0]; ok('the lakes, point for point, their depths and triangles', apart(got.pos, pos) || apart(got.dep, dep) || apart(got.idx, A.index) || (dep.some((d) => d > 0) ? '' : 'none with depth'), `${list.length} lakes, ${dep.length} points`);
+    ok('no lakes: none', (() => { const s = Object.assign(Object.create(RealScenery.prototype), { w: W }); s.buildLakes([]); return s.lakes; })() ? 'some' : ''); }
   // the file of them: read as it is, a damaged one ignored whole
   { const make = () => new GeoStream(W.real.meta, inset(W.real.far), W.real.edgeMeans(), carveFlatSea, W.real.meta.water ?? W.loc.water), S = make(), rnd = mulberry32(4); let wrong = '', none = 0; const all = Uint8Array.from(bin);
     S.seed(all.buffer); ok('the shipped files handed to the stream', S.seeded !== L.length ? `${S.seeded} of ${L.length}` : '', `${S.seeded}`);

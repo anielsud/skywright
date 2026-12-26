@@ -47,6 +47,8 @@ struct Geo {
   double vx, vz, camx, camz, camT, planned; i32 clock, zMax, tinted, seen, memo[2]; // (camT: when the camera was there, ms; seen: whether it has been)
   Keyed<GeoTile, 10> t; Keyed<Missed, 12> miss; Keyed<Refused, 12> no; i32 flying[FLYING], jobs[FLYING], nFly, head, lastJob, evictDue; Done done[FLYING]; i32 nDone; u8* seeds; game::Row<Seed> seeded; game::Row<i32> want, queue; game::Row<Box> rects; i32 told; // (head, told: how far the queue and the boxes have been gone through)
 
+  // the place: its middle, its frame's turn from north (degrees), what the baked squares cover by themselves (4), the height and colour (3) where nothing has come, the sea's level (NaN: none)
+  void place(const double* d) { constexpr double R = 6371008.8; lat0 = d[0]; lon0 = d[1]; const double th = d[2] * RAD; cs = fcos(th); sn = fsin(th); kx = 1 / (R * fcos(lat0 * RAD) * RAD); kz = 1 / (R * RAD); memcpy(inset, d + 3, 32); fbh = d[7]; memcpy(fbc, d + 8, 24); wl = d[11]; }
   void init() { memset((void*)this, 0, sizeof *this); zMax = 10; tint[0] = tint[1] = tint[2] = 1; t.init(); miss.init(); no.init(); fresh(); forget(); }
   void forget() { memo[0] = memo[1] = -1; }
   // a new World: nothing it is made of has used anything yet
@@ -175,8 +177,7 @@ static void geoMade(i32 k, const u8* d, double wl, void* o) {
   }
 }
 
-// d: lat0, lon0, cos and sin of its turn, metres to degrees both ways, the inset (4), the height and colour (3) where there is nothing, the sea's level
-EX(geoNew) Geo* geoNew(const double* d) { Geo* g = (Geo*)halloc(sizeof(Geo)); g->init(); memcpy(&g->lat0, d, 15 * 8); return g; }
+EX(geoNew) Geo* geoNew(const double* d) { Geo* g = (Geo*)halloc(sizeof(Geo)); g->init(); g->place(d); return g; } // (d: Geo::place)
 EX(geoOut) const void* geoOut(const Geo* g) { return &g->out; }
 EX(geoFresh) void geoFresh(Geo* g) { g->fresh(); }
 EX(geoPlan) void geoPlan(Geo* g, double x, double z, double now, double reach) { g->plan(x, z, now, reach); }
@@ -189,8 +190,14 @@ EX(geoTake) int geoTake(Geo* g) { return g->take(); }
 EX(geoSeed) void geoSeed(Geo* g, u8* d, u32 n) { if (!geoSeeds(g, d, n)) { hfree(g->seeds); g->seeds = 0; g->seeded.n = 0; } }
 EX(geoUnseed) void geoUnseed(Geo* g) { hfree(g->seeds); g->seeds = 0; g->seeded.n = 0; }
 EX(geoSeeded) int geoSeeded(const Geo* g) { return g->seeded.n; }
-// the worker's job for a height tile: its file's bytes into what the tile keeps (geoMade); 0: not such a picture, or damaged
-EX(geoDecode) int geoDecode(i32 k, const u8* file, u32 n, double wl, void* o) { if (k & 1) return 0; u8* px = (u8*)halloc(Geo::SIDE * Geo::SIDE * 4); const bool ok = pngPixels(file, n, Geo::SIDE, Geo::SIDE, px); if (ok) geoMade(k, px, wl, o); hfree(px); return ok; }
+// THE TILE JOB (bytes in, bytes out, nothing kept: the fetch worker's today). Tile k's bytes, n of them, into what the tile keeps (geoMade), at o (room for
+// 65536 floats): heights from their PNG file as it came; a photo from its pixels, which the platform's decoder makes (256 x 256 rgba). Its length; 0: not such a
+// picture, or damaged
+EX(geoJob) int geoJob(i32 k, const u8* in, u32 n, double wl, void* o) {
+  constexpr u32 PX = Geo::SIDE * Geo::SIDE;
+  if (k & 1) { if (n != PX * 4) return 0; geoMade(k, in, wl, o); return PX * 3; }
+  u8* px = (u8*)halloc(PX * 4); const bool ok = pngPixels(in, n, Geo::SIDE, Geo::SIDE, px); if (ok) geoMade(k, px, wl, o); hfree(px); return ok ? PX * 4 : 0;
+}
 EX(geoArrived) int geoArrived(Geo* g, i32 k, void* d) { return g->arrived(k, d); }
 EX(geoEvict) void geoEvict(Geo* g) { g->evict(); }
 EX(geoDrop) void geoDrop(Geo* g, i32 k) { g->drop(k); }
