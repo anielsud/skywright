@@ -19,9 +19,15 @@ std::string figOpen(const void* vehicles, size_t nv, const void* models, size_t 
 std::string figScheme(int stock, const char* words);                    // which paint scheme a design wears: a stock one's by number, else what its own words (JSON) say
 Figure* figMake(Flying* F, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // parts: as designs_stockAll has them. The flight has it from then on
 void figEnd(Figure* f, Flying* F);                                     // before the flight ends
+// a design as it stands on the hangar's bench, no flight's: quick: no people in it (src/hangar.js build); lit: its cabins' light worked out
+Figure* figBench(const double* parts, int n, const std::string& scheme, bool quick, bool lit, std::string& why);
+bool figBox(const Figure* f, int part, double* box);                   // round a part, or all of it (-1), in its own space, as it was built; false: nothing there
+bool figMeets(const Figure* f, const double* from, const double* along, double* met); // the first thing a ray meets, in its own space: which part, where (3), its skin facing (3)
+void figStands(Figure* f, const double* root);                         // where it is, 16
+const float* figShape(const Figure* f, int& triangles);                // nine numbers each, in its own space: till the next call
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
-void figShow(Figure* f, Stage* S, int tier);
+void figShow(Figure* f, Stage* S, int tier, bool hangar = false);
 void figHide(Figure* f, Stage* S);                                    // all of it out of the picture, its materials given back; before figEnd
 void figDraw(Figure* f, const FigView& v, const Weather* W);
 const double* figRoot(const Figure* f);                                // where it is, 16

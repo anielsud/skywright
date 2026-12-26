@@ -33,7 +33,7 @@ for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
 for f in $(grep '^static const Pic PICT' -A 6 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
   g="assets/$f"; [ -f "$g" ] || g="$f"; mkdir -p "$T/assets/$(dirname "$f")"; cp "$g" "$T/assets/$f"; done
-mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/" # (the ground's own three: game.cpp paving)
+mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/"; mkdir -p "$T/assets/flora"; cp assets/flora/foliage_*.webp "$T/assets/flora/"; cp tex/{cliff_side,aerial_rocks_02}_{d,n}.jpg "$T/assets/tex/" # (the ground's own three: game.cpp paving)
 node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$T/assets/parts.bin" > /dev/null # (what each part of a vehicle is: kern/outing.h)
 mkdir -p "$T/assets/pictures"; for f in $(node --import ./tools/test/node/setup.mjs "$D/vehicles.mjs" "$T/assets"); do cp "assets/pictures/$f.webp" "$T/assets/pictures/"; done # (what vehicles are built of, and the pictures they may wear: figure.cpp)
 cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
