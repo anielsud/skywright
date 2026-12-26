@@ -404,7 +404,7 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
     }
     // the check on that: the real mesh at 4 of those squares spread over the place, vertex by vertex where the lattice was read
     if (!shown.length) continue;
-    if (D !== D0[0] || DS !== D0[1]) w.near = new CloseUpK(w, near0.size[0], [D, DS], ...near0.skips);
+    if (D !== D0[0] || DS !== D0[1]) w.near = new CloseUpK(w, [near0.size[0], D, DS], ...near0.skips);
     for (let t = 0; t < Math.min(4, shown.length); t++) {
       const cp = shown[Math.floor(((t + 0.5) * shown.length) / Math.min(4, shown.length))], n = D + 1;
       w.near.forget(); w.near.update(cp); match.squares++;
