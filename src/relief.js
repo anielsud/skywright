@@ -346,7 +346,7 @@ function awning(M, p, r, a, b, y, s, RS) {
   RS.rAwning++;
 }
 
-// A cell's relief job (the city worker's 'rel', cityWork.js; on the page without one): j { x, z (its writer's centre),
+// A cell's relief job (kern/jobs.cpp, kind RELIEF; on the page without a worker): j { x, z (its writer's centre),
 // rd (its buildings' descriptors), lvs (each one's levels: 1, or its sub-cell's 2 or 3 near the camera), fe (fire
 // escapes, water tower stands wanted), signs (the shops' boards wanted) }; MeshW, FurnK: cityBuild.js's writers (passed
 // in: cityBuild.js imports this file). Out: the mesh's arrays as drawn (positions, normals, uv, colours, atl; indices by

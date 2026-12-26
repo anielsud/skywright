@@ -36,7 +36,7 @@ import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpa
 import { gunzipped } from './gunzip.js';
 
 const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
-// low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page (under the test stepper and in Node: the same jobs in place)
+// low tiles built in the stream pool (kern/jobs.cpp); ?cityworker=0: on the page (under the test stepper and in Node: the same jobs in place)
 const CW_ON = !(typeof location !== 'undefined' && /[?&]cityworker=0\b/.test(location.search || ''));
 // (TALL_CELL: cityBuild.js) (m) one mesh per cell (by a footprint's middle): culled each on its own (a low tile's: cityBuild.js LOW_CELL)
 // roof furniture: an InstancedMesh per kind per tall group (#474; a low tile's: per tile), culled each on its own (FurnK)
@@ -483,7 +483,7 @@ export class CityScenery extends CityBuilder {
     this.farMs(performance.now() - t0, 0); this.farDrain(Infinity);
   }
   farFlush() { this.farPlan(null); this.farCancel(); this.farDrain(Infinity); while (this.farQ.length) this.farStep(Infinity, true); }
-  // ---- the far copies in the city worker (cityWorker.js 'far'): the next jobs sent, FAR_BATCH buildings or so (each
+  // ---- the far copies in the stream pool (kern/jobs.cpp, kind FAR): the next jobs sent, FAR_BATCH buildings or so (each
   // group's pack and index too, the first time this worker sees the group, at most FAR_SEND bytes of them a batch;
   // dropped there with its last job); their copies back, finished here a few a frame (farDrain). A group's room: as
   // it will be once the jobs back but not finished yet are (pend), so the next batch goes while they're finished.
@@ -572,8 +572,8 @@ export class CityScenery extends CityBuilder {
   // ---------------- low buildings: streamed by tile ----------------
   buildLowStep(t) {
     // (the page's own instance of the builder, the whole tile at once: the city worker's code, here())
-    const tr = [], J = this.noLines(t) ? null : this.lines?.get(t) || this.roads; if (J) t.lbox ||= TileLines.prototype.box.call({ city: this }, t);
-    this.lowArrive(t, this.hereIn(this.here(this.lowMsg(t, J, (this.hereW(), this.hereHave), this.hereFac(), tr)))); return true;
+    const J = this.noLines(t) ? null : this.lines?.get(t) || this.roads; if (J) t.lbox ||= TileLines.prototype.box.call({ city: this }, t);
+    this.lowArrive(t, this.hereIn(this.here(this.lowMsg(t, J, (this.hereW(), this.hereHave), this.hereFac())))); return true;
   }
   // a low tile built (on the page or by the city worker): its cells' meshes into the scene, its occluders, its roof furniture
   lowFinish(t, cells, occ, fw) {
@@ -595,7 +595,7 @@ export class CityScenery extends CityBuilder {
   // the ground floors of tile t's tall buildings (kern/city.cpp footsOf), with the rest of their building when it's damaged (destruction.js): each its run of
   // vertices, once its building is in, and what had happened to it before the tile came
   feetIn(t) { for (const f of t.feet || []) if (f.e < 0 && (f.e = this.grid.find(f.x, f.z, f.dk)) >= 0) { this.grid.more(f.e, f.r); const v = this.w?.destruct?.states.get(f.dk)?.flag; if (v) f.r[0].geo.flag(f.r[1], f.r[2], v); } }
-  // ---- low tiles in the city worker (cityWorker.js: what it's sent and sends back)
+  // ---- low tiles in the stream pool (jobsK.js TALK.city: what's sent and comes back)
   // the worker, made the first time a low tile wants it; null: none (no Worker, no building lines (the worker's
   // footprints read only those), the bake's run, ?cityworker=0, or it failed)
   cw() {
@@ -656,7 +656,7 @@ export class CityScenery extends CityBuilder {
     if (hold && !STEP.on && !r.err && !r.ask) return false; // (#469: in flight one tile's buildings made a frame (20-40 ms each at tablet speed): another reply waits for the next)
     j.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.cwStop(true); return false; }
-    if (r.ask) { this.cwJobs.set(j.id, t); const [msg, tr] = this.heights(r); j.L.postMessage(msg, tr); return false; }
+    if (r.ask) { this.cwJobs.set(j.id, t); j.L.postMessage(this.heights(r)[0]); return false; }
     t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L); this.cwRounds = (this.cwRounds || 0) + (r.one || j.L.iw ? 0 : 1); // (one: built in one round, the worker read its ground itself, cwPrep; cwRounds: tiles that asked the page for heights, tools/test/jobs/cityworker.js)
     if (STEP.on || CityScenery.bake) this.lowArrive(t, r); // (the test stepper, the bake: at once, as before)
     else { const g = this.lowArriveGen(t, r); t.arr = g; this.core.has(t.li, true); (this.lowArr ??= []).push(g); this.lowArrived(0); } // (in play: a slice now, the rest with the frame's share: lowArrived)
@@ -667,28 +667,28 @@ export class CityScenery extends CityBuilder {
   // (false: no lane free for it now)
   lowSend(t) {
     const L = this.cwL.claim('low', this.lowMax()); if (!L) return false; this.cwPrep(L);
-    const J = this.noLines(t) ? null : this.lines.get(t), tr = [], fac = facadeTable().slice(L.st.fac), msg = this.lowMsg(t, J, L.st.have, fac, tr); L.st.fac += fac.length;
-    t.job = { id: msg.id, L, reply: null }; this.cwJobs.set(msg.id, t); this.cwTiles.add(t); L.postMessage(msg, tr);
+    const J = this.noLines(t) ? null : this.lines.get(t), fac = facadeTable().slice(L.st.fac), msg = this.lowMsg(t, J, L.st.have, fac); L.st.fac += fac.length;
+    t.job = { id: msg.id, L, reply: null }; this.cwJobs.set(msg.id, t); this.cwTiles.add(t); L.postMessage(msg);
     return true;
   }
   // (J: its building lines; have: the tiles whose records it has)
-  lowMsg(t, J, have, fac, tr) {
-    const H = this.city.hdr, T = H.tile, l = J ? this.linesFlat(J, tr) : { segs: null, set: 0 }, own = [H.x0 + (t.i + 0.5) * T, H.z0 + (t.j + 0.5) * T], b = J ? t.lbox : { x0: own[0], x1: own[0], z0: own[1], z1: own[1] }; /* (none: base() looks at no neighbour either) */
-    return { type: 'foot', id: (this.cwId = (this.cwId || 0) + 1), t: { i: t.i, j: t.j, lowOff: t.lowOff }, data: this.recsMsg(Math.floor((b.x0 - H.x0) / T), Math.floor((b.x1 - H.x0) / T), Math.floor((b.z0 - H.z0) / T), Math.floor((b.z1 - H.z0) / T), have, tr), ...l, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac };
+  lowMsg(t, J, have, fac) {
+    const H = this.city.hdr, T = H.tile, l = J ? this.linesFlat(J) : { segs: null, set: 0 }, own = [H.x0 + (t.i + 0.5) * T, H.z0 + (t.j + 0.5) * T], b = J ? t.lbox : { x0: own[0], x1: own[0], z0: own[1], z1: own[1] }; /* (none: base() looks at no neighbour either) */
+    return { type: 'foot', id: (this.cwId = (this.cwId || 0) + 1), t: { i: t.i, j: t.j, lowOff: t.lowOff }, data: this.recsMsg(Math.floor((b.x0 - H.x0) / T), Math.floor((b.x1 - H.x0) / T), Math.floor((b.z0 - H.z0) / T), Math.floor((b.z1 - H.z0) / T), have), ...l, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac };
   }
   // are tile t's low buildings all fitted to the new streets: nothing of the old wanted? are its building lines in, else (TileLines)?
   noLines(t) { return !!this.fits?.all(t.ix, LOW); }
   linesIn(t) { return this.noLines(t) || !this.lines || !!this.lines.get(t); }
   // the building lines as a job takes them, flat (today's whole index, on the page only: made once)
-  linesFlat(J, tr) {
+  linesFlat(J) {
     if (J === this.todayJ) return this.todayL;
     const segs = new Float64Array(J.segs.length * 10); J.segs.forEach((s, k) => { for (let q = 0; q < 10; q++) segs[k * 10 + q] = s[q]; });
-    const l = { segs, set: J.set }; if (this.lines && J.kept !== undefined) tr.push(segs.buffer); else { this.todayJ = J; this.todayL = l; } return l;
+    const l = { segs, set: J.set }; if (!this.lines || J.kept === undefined) { this.todayJ = J; this.todayL = l; } return l;
   }
   // the records of the tiles i0..i1, j0..j1 that aren't in have yet (and now are)
-  recsMsg(i0, i1, j0, j1, have, tr) {
+  recsMsg(i0, i1, j0, j1, have) {
     const out = [];
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i + ',' + j, tt = this.tiles.get(key); if (!tt || have.has(key)) continue; have.add(key); const end = this.tileEnd(tt); this.city.need(tt.off, end); const data = this.city.u.slice(tt.off, end), fit = this.fits?.tile(tt.ix, data); out.push({ key, off: tt.off, data, fit }); tr.push(data.buffer); if (fit) tr.push(fit.buffer); }
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i + ',' + j, tt = this.tiles.get(key); if (!tt || have.has(key)) continue; have.add(key); const end = this.tileEnd(tt); this.city.need(tt.off, end); const data = this.city.u.slice(tt.off, end), fit = this.fits?.tile(tt.ix, data); out.push({ key, off: tt.off, data, fit }); }
     return out;
   }
   // (a tile's records: off up to the next tile's)
@@ -699,7 +699,7 @@ export class CityScenery extends CityBuilder {
     const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
     for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
     for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
-    return [{ type: 'build', id: r.id, hy, hw }, [hy.buffer, hw.buffer]];
+    return [{ type: 'build', id: r.id, hy, hw }];
   }
   // ---- the page's own instance of the builder, run in place: what's built at load, and whatever a lane can't take
   // (New York's is 128 MB: let go once idle HERE_IDLE ms, made again, and sent what it needs again, if ever wanted)
@@ -716,7 +716,7 @@ export class CityScenery extends CityBuilder {
     for (const k in WORK) WORK[k] += r.stats.work[k]; this.roofStats.crowns?.push(...r.stats.crowns); return r;
   }
   tallHere(j) {
-    const today = () => this.linesFlat(this.roads, []); let [m] = this.tallMsg(j, (this.hereW(), this.hereHave), this.hereFac()); if (!this.ov) Object.assign(m, today());
+    const today = () => this.linesFlat(this.roads); let [m] = this.tallMsg(j, (this.hereW(), this.hereHave), this.hereFac()); if (!this.ov) Object.assign(m, today());
     let r = this.here(m); if (r.page) { (this.tallStats.why ??= []).push(r.why); r = this.here({ ...m, data: [], fac: [], ...today() }); } // (a tape that can't be followed: today's street lines)
     const g = this.tallIn(j, this.hereIn(r)); while (!g.next().done);
   }
@@ -845,22 +845,22 @@ export class CityScenery extends CityBuilder {
     return d * (cs > 0.5 ? 1 : cs > -0.2 ? 1.6 : 3);
   }
   // the ground under its footprints, as soon as it asks (not a frame later: a group asks once or twice)
-  tallAnswer(J, r) { const t0 = performance.now(); J.L.postMessage(...this.heights(r)); this.tallStats.ms += performance.now() - t0; }
+  tallAnswer(J, r) { const t0 = performance.now(); J.L.postMessage(this.heights(r)[0]); this.tallStats.ms += performance.now() - t0; }
   // group j ([key, its records tallest first]) to the worker: the records of the tiles round it it hasn't got (base()
   // looks 60 m round a part: the tiles next to the group's too), the records' tapes
   tallSend(j, L) {
     this.cwPrep(L);
-    const t0 = performance.now(), fac = facadeTable().slice(L.st.fac), [msg, tr] = this.tallMsg(j, L.st.have, fac); L.st.fac += fac.length;
-    this.tallJob = { id: msg.id, j, L, reply: null }; L.postMessage(msg, tr);
+    const t0 = performance.now(), fac = facadeTable().slice(L.st.fac), [msg] = this.tallMsg(j, L.st.have, fac); L.st.fac += fac.length;
+    this.tallJob = { id: msg.id, j, L, reply: null }; L.postMessage(msg);
     this.tallStats.ms += performance.now() - t0;
   }
   // (have: the tiles whose records the worker has; tools/test/jobs/cityworker.js: a worker of its own)
   tallMsg(j, have, fac) {
-    const [k, recs] = j, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), tr = [], F = [], R = new Float64Array(recs.length * 5);
-    const by = this.fits && recs.every((rc) => this.fits.all(rc.t.ix, TALL)) ? 0 : 1, data = this.recsMsg(gi * GROUP - by, gi * GROUP + GROUP - 1 + by, gj * GROUP - by, gj * GROUP + GROUP - 1 + by, have, tr); /* (all fitted to the new streets: base() looks at no neighbour) */
+    const [k, recs] = j, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), F = [], R = new Float64Array(recs.length * 5);
+    const by = this.fits && recs.every((rc) => this.fits.all(rc.t.ix, TALL)) ? 0 : 1, data = this.recsMsg(gi * GROUP - by, gi * GROUP + GROUP - 1 + by, gj * GROUP - by, gj * GROUP + GROUP - 1 + by, have); /* (all fitted to the new streets: base() looks at no neighbour) */
     recs.forEach((rc, i) => { const T = this.ov && !this.fits?.all(rc.t.ix, TALL) && tapeOf(this.ov, rc.ord); let at = -1; if (T) { at = F.length; tapeFlat(T, F); } R.set([rc.o, rc.t.ix, rc.ord, at, rc.top], i * 5); });
-    const tapes = Float64Array.from(F); tr.push(R.buffer, tapes.buffer);
-    return [{ type: 'tall', id: (this.cwId = (this.cwId || 0) + 1), k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: R, tapes, data, segs: null, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
+    const tapes = Float64Array.from(F);
+    return [{ type: 'tall', id: (this.cwId = (this.cwId || 0) + 1), k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: R, tapes, data, segs: null, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }];
   }
   // group j's buildings back: its facade programs at once (the next job sent carries them), then its collision boxes,
   // far pack (its entries: the boxes'), occluders and stats made here, and its meshes, a few ms a frame
@@ -928,7 +928,7 @@ export class CityScenery extends CityBuilder {
   // comes within reach (level 1, the roofline) and made again as its 125 m sub-cells come within the street's and the
   // close-up's reach (levels 2 and 3, High up: each building's levels by its own sub-cell, so "within 180 m" means
   // 180 m, not the whole cell) or leave it (REL_HYST more); dropped past the roofline's reach. Made in the city worker
-  // (cityWork.js 'rel', relief.js reliefJob: pure), the meshes put in here a few a frame (REL_VERTS: the uploads
+  // (kern/jobs.cpp, kind RELIEF: pure), the meshes put in here a few a frame (REL_VERTS: the uploads
   // sliced); on the page only without one. Same material and programs as the buildings (the fire escapes and tank
   // stands: the roof furniture's box instances); a cell's casts its shadow only near (REL_SH).
   // In the occlusion culling (occlude). Each building's relief vertices join its damage runs (destruction.js).

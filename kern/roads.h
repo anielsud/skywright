@@ -1,4 +1,4 @@
-// A road tile's meshes in one call (src/roadWork.js hands in the tile's numbers and reads the finished arrays back): its roads'
+// A road tile's meshes in one call (jobs.cpp hands in the tile's numbers and packs the finished arrays): its roads'
 // ribbons, kerbs and pavements, junction boxes, plazas, bridges and tubes, each material's merged, with normals, index and
 // bounds, ready for the GPU. Heights from the ground in this module; a point it has none for is asked for (roadAsk) and
 // the tile made again with the answer: nothing below hangs on when the answer comes, so the last pass is the tile.

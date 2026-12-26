@@ -1,4 +1,4 @@
-// A baked layout chunk's meshing (worker.js's work, #404 step 4: hosted in the stream pool's workers, pool.js): from its stored bytes
+// A baked layout chunk's meshing (#404 step 4), on the page, and what a stream worker does in JavaScript: from its stored bytes
 // to the block of bytes it is drawn from and the arrays physics reads, all here, so a chunk's arrival is no per-vertex work on the page. In compiled
 // code (layoutK.js, kern/layout.cpp); in JavaScript, to the same arrays, where that leaves one: no WebAssembly, or a fine chunk whose
 // points weren't baked (its outlines worked out by mesh.js, a tool's or an edited mesh code's case: every chunk's are baked).
@@ -7,7 +7,8 @@
 // chunk's cliff detail) }. Out: { gen, id, uid, level, m (a fine chunk's mesh, what physics reads: pos, phys, idx, tk, walls, index (mesh.js
 // physIndex), in shared memory where there is some; null: a coarse one's, which only shows), B (what is drawn of it, one block: kern/chunkBlock.h), ms (it all, ms), st (its stages' ms:
 // kern, the compiled job; or pts, pre, con, post, draw, rec, the JavaScript's: the points, the rest of them with their heights and the
-// triangulation, the outlines fixed in it, the rest of mesh.js, draw.js and gpuParts.js, the records), at0, at1 }, transfer list].
+// triangulation, the outlines fixed in it, the rest of mesh.js, draw.js and gpuParts.js, the records) }. In a worker: layoutBare alone, for a
+// chunk the compiled job leaves (kern/jobs.cpp CHUNK is what makes the rest).
 import { decodeLayout } from './format.js';
 import { physIndex } from './mesh.js';
 import { meshCliff } from './cliff.js';

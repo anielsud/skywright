@@ -217,7 +217,7 @@ export class Flora {
   genCell(c) { this.take(c.k, 0, this.grown().cell(WorldK.of(this.w), c, c.dense, this.extra.get(c.key), this.exFar.get(c.key), this.tileOf(c)), c.dense, c.only); }
   // a cell's trees as they were made, less those that can't stand there
   take(k, job, o, dense, only) { const Q = this.w.squares; if (Q && o) o = fit(Q.E, o, (this.sizes ||= Float32Array.from(this.vars.flatMap((V) => (V.rock ? [0, 0] : [V.model.R, V.model.H]))))); return this.grove.put(k, job, o, dense, only); }
-  // ---- cells in the stream pool (floraWork.js: the page's own code, kern/woods.h). At a real place, cross-
+  // ---- cells in the stream pool (kern/jobs.cpp: the page's own code, kern/woods.h). At a real place, cross-
   // origin isolated, in play (under the test stepper every cell on the page, as before); a cell well inside the core
   // (the worker's ground: past it, NaN). FW_BATCH cells a job, FW_JOBS jobs at once. ?floraworker=0: all on the page.
   fw() {

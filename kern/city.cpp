@@ -1,4 +1,4 @@
-// New York's buildings, built (src/cityKern.js calls it; cityWork.js: which jobs there are): the module keeps the city's records, facade
+// New York's buildings, built (jobs.cpp calls it, and src/cityKern.js for what the page builds itself): the module keeps the city's records, facade
 // programs, density map and street lines, and a job's whole answer lies in its own memory as finished arrays for the page to
 // copy out. What each part does and why is written in the JavaScript it was ported from, which the bakes still run and
 // tools/test/citykern.js holds this to, bit for bit: cityBuild.js (cityBuild.h, cityMesh.h), setback.js (citySetback.h),
@@ -18,7 +18,6 @@ EX(cityJob) void* cityJob(u32 n) { return J.get(n + 8); }
 EX(cityRoom) void* cityRoom(u32 n) { return X.get(n + 8); }
 EX(cityReset) void cityReset() { X.reset(); T.reset(); }
 EX(cityJobReset) void cityJobReset() { J.reset(); T.reset(); }
-EX(cityWork) double* cityWork() { return &WORK.index; }
 
 // a build (0) or another job (1) done and its answer copied out: its memory given back, for whoever's job is next
 EX(cityDone) void cityDone(int x) { (x ? X : J).drop(); outP = 0; outN = 0; }

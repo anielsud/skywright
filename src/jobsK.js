@@ -3,7 +3,7 @@
 //   Runner      one module and its memory, that does jobs: a stream worker's (streamWorker.js), or one of the page's own
 //   talkers     TALK.city, road, flora, square, layout: out(message) -> the job (kind, b, ext, and what reading its answer needs); in(it, answer) -> the reply
 //   inPlace     a talker with a Runner of its own: message -> [reply] or null, at once: under the test stepper, in Node, and for what the page wants now
-//   groundOf..  the World's ground told to a worker (pool.js groundTo): JOB_GROUND's
+//   groundIn .. forget  the World's ground told to a worker (pool.js groundTo): JOB_GROUND's
 import { WASM } from '../vendor/kern/build.js';
 import { always, putIn } from './kernMod.js';
 import { canShare } from './ground.js';

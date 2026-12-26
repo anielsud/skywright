@@ -1,4 +1,4 @@
-// What layout.cpp's job made, of it what is drawn, as one block (chunkBlock.h): copied once, from where it lies to the message (roadWork.js blockOut). From OUT alone, so that the same job done in
+// What layout.cpp's job made, of it what is drawn, as one block (chunkBlock.h): copied once, from where it lies to the message (jobs.cpp). From OUT alone, so that the same job done in
 // JavaScript is packed here too (layoutK.js blockOf). x0, z0, size: the chunk's corner and side
 // in: build.cpp
 #pragma once
