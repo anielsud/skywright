@@ -15,7 +15,7 @@ double now() { return std::chrono::duration<double, std::milli>(std::chrono::ste
 bool seedRead(const std::string& path, sky::Bytes& out) {
     AAsset* a = AAssetManager_open(gAssets, ("seed/" + path).c_str(), AASSET_MODE_STREAMING); if (!a) return false; out.resize(size_t(AAsset_getLength64(a))); size_t n = 0; while (n < out.size()) { const int r = AAsset_read(a, out.data() + n, out.size() - n); if (r <= 0) break; n += size_t(r); } AAsset_close(a); return n == out.size();
 }
-std::string str(JNIEnv* E, jstring s) { const char* c = E->GetStringUTFChars(s, 0); std::string r = c; E->ReleaseStringUTFChars(s, c); return r; }
+std::string str(JNIEnv* E, jstring s) { if (!s) return ""; const char* c = E->GetStringUTFChars(s, 0); std::string r = c; E->ReleaseStringUTFChars(s, c); return r; }
 }
 void fileAsk(uint32_t id, const char* path, double urgency) { gStore->ask(path, urgency, [id](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(gLock); gAnswers.push_back({ id, state, std::move(b) }); }); }
 void filesDeliver() { std::vector<Answer> a; { std::lock_guard<std::mutex> l(gLock); a.swap(gAnswers); } for (auto& q : a) placeFile(q.id, q.state, q.bytes.data(), uint32_t(q.bytes.size())); }
@@ -24,8 +24,10 @@ void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n) { if (state
 
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
 JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean online, jlong limit, jstring hold) {
-    if (gStore) return; gAssets = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); sky::StoreSetup c; c.dir = str(E, dir); c.online = online; if (limit > 0) c.limit = uint64_t(limit); c.seed = seedRead;
+    if (gStore) return; gAssets = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); sky::StoreSetup c; c.dir = str(E, dir); c.online = online; if (limit > 0) c.limit = uint64_t(limit); c.seed = seedRead; c.core = SKY_CORE;
+#ifndef SKY_REAL
     const std::string h = str(E, hold); if (!h.empty()) c.midWrite = [h](const std::string& p) { if (p == h) { LOG("held in the middle of writing %s", p.c_str()); for (;;) pause(); } }; /* (the test kills the app here) */
+#endif
     gStore = new sky::Store; gStore->open(std::move(c)); std::thread([] { for (;;) { const double d = gStore->step(now()); if (d != 0) gStore->wait(d); } }).detach();
 }
 JNI(jstring, storeNext)(JNIEnv* E, jclass) { sky::Fetch f; gStore->waitFetch(f); return E->NewStringUTF((std::to_string(f.job) + "\t" + std::to_string(f.most) + "\t" + f.path).c_str()); }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own backup: saves and settings, not the site's files (hundreds of MB: over its limit, nothing would be backed up) -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="file" path="site" /><exclude domain="file" path="shaders" /><exclude domain="file" path="update" /><exclude domain="file" path="web-cleared" /></cloud-backup>
+    <device-transfer><exclude domain="file" path="site" /><exclude domain="file" path="shaders" /><exclude domain="file" path="update" /><exclude domain="file" path="web-cleared" /></device-transfer>
+</data-extraction-rules>
