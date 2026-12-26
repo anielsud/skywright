@@ -105,7 +105,7 @@ const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 1
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-// Auto starts at High on a computer, Medium on a touch device, then follows how the device's flights ran (autoQuality.js nextTier)
+// Auto starts at High on a computer, Medium on a touch device, then follows how the device's flights ran (kern/run.h Govern::next)
 const gpuStr = (() => { try { const gl = gpuGL(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; } })();
 firstTier = remembered(LS.get('autoQuality', null), firstTier);
 // Ultra also supersamples a little on 1x screens (1.5x internal resolution) and renders at 2x on high-DPI ones

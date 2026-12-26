@@ -64,7 +64,7 @@ export class LogK {
   mission(e) { if (e.type === 'raceDone') this.put(0, e.time); else this.put(1, e.crashed ? 1 : 0, e.score, e.crashed ? NaN : e.vs, e.onRwy ? 1 : 0); this.tell('lgMission'); }
   space(speed) { this.put(speed); this.tell('lgSpace'); }
 
-  // ---- Auto quality: a frame of a flight on it, and after it the quality the next one starts with, by how this one ran (autoQuality.js nextTier) -> the new one, or null
+  // ---- Auto quality: a frame of a flight on it, and after it the quality the next one starts with, by how this one ran (kern/run.h Govern::next) -> the new one, or null
   autoNote(tier, dt, struggling, full, gpuMs, steady) { this.put(tier, dt, struggling ? 1 : 0, full ? 1 : 0, gpuMs || 0, steady ? 1 : 0); this.E.lgAuto(this.p); }
   autoNext(tiers, now, next) {
     if (!this.E.lgAutoHow(this.p)) return null;
