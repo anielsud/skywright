@@ -235,7 +235,7 @@ void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
     if (op != SG_EV_READBACK) return; SgEvReadback h; memcpy(&h, p, sizeof h); if (h.format != SG_TEX_RGBA32F) return; const int n = int(h.width * h.height * 16); float* to = game_stageReadRoom(n); memcpy(to, p + sizeof h, size_t(n)); G.read++; if (Weather* w = game_stageRead(G.S, h.requestId, to)) game_wxLight(w);
 }
 void gameFrame(const Frame& f) {
-    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting()); G.mine[1] = r.ratio; G.mine[2] = r.share;
+    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting()); G.mine[0] = r.smooth; G.mine[1] = r.ratio; G.mine[2] = r.share;
     if (!G.home) G.look(f, r.tier); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; } /* (none for a frame or two between a flight and the same again: as it last was) */
     if (f.draw && (!G.home || G.seen)) G.draw(f, r); // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
     f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2];
