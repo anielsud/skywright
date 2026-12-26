@@ -24,9 +24,8 @@ const CLIFFS = new Map(); // (place id -> decoded asset, or null: none)
 export const CLIFF_PLACES = new Set(['canyon', 'lauterbrunnen']); // (#597: Lauterbrunnen's from swissALTI3D 2 m)
 export async function loadCliff(id) {
   if (CLIFFS.has(id)) return CLIFFS.get(id); if (!CLIFF_PLACES.has(id)) { CLIFFS.set(id, null); return null; }
-  let cl = null;
-  try { const r = await fetch(`assets/real/${id}/cliff.bin.gz`); if (r.ok) { cl = decodeCliff(new Uint8Array(await gunzipped(r))); } }
-  catch (e) { console.warn('[cliff]', e?.message || e); }
+  const at = `assets/real/${id}/cliff.bin.gz`; let cl; /* (missing, or not one: the load stops with its name. Not kept: the next try asks again) */
+  try { const r = await fetch(at); if (!r.ok) throw new Error(`HTTP ${r.status}`); cl = decodeCliff(new Uint8Array(await gunzipped(r))); } catch (e) { throw new Error(`${at}: ${e?.message || e}`); }
   CLIFFS.set(id, cl); return cl;
 }
 export const cliffFor = (id) => CLIFFS.get(id) ?? null;

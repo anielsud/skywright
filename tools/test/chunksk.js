@@ -35,7 +35,7 @@ for (const f of ['layout', 'water', 'layoutStructures']) await import(`../../src
 export const nodeSuite = { files: ['kern/chunks.h', 'kern/chunkBlock.h', 'kern/layoutPack.h', 'kern/streets.h', 'kern/land.h', 'kern/lining.h', 'kern/waters.h', 'kern/stream.h', 'kern/laying.h', 'kern/headJson.h', 'kern/door.h', 'kern/game.cpp', 'src/groundDoor.js', 'src/doors.js', 'tools/test/ref/ground/*.js', 'src/layout/chunksK.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/landK.js', 'src/streamK.js', 'src/worldK.js', 'src/frameBudget.js', ...['layout', 'water', 'layoutStructures'].map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/layout/*.js', 'tools/test/ref/lining.js', 'tools/test/ref/land.js', 'tools/test/node/cliffs.mjs', 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/chunksk.js'], headless: true };
 // (at: the chunk the flight starts over: the rim, cliffs; a rail bridge and cliffs; streets by the water)
 const PLACES = { islands: null, canyon: '-10,-22', lauterbrunnen: '-3,4', nyc: '-18,14' }, REACH = 3; /* (New York's: in New Jersey, where its old roads are left) */
-export const cases = () => Object.keys(PLACES).flatMap((loc) => ['low', 'high'].map((q) => ({ id: `${loc} ${q}`, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 12 })));
+export const cases = () => Object.keys(PLACES).flatMap((loc) => ['low', 'high'].map((q) => ({ id: `${loc} ${q}`, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 12 }))).concat({ id: 'the cliffs\' file', file: true, cost: 1 });
 
 const hash = (...L) => { const h = createHash('md5'); for (const b of L) h.update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); return h.digest('hex').slice(0, 16); };
 const wide = (I) => Uint32Array.from(I), f32 = (L) => L.map(Math.fround), str = JSON.stringify, REPO = new URL('../../', import.meta.url).pathname, files = new Map();
@@ -60,6 +60,7 @@ function areOf(C, cliff) {
 }
 
 export async function runCase(c) {
+  if (c.file) return cliffFile(c);
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), get = document.getElementById, now = performance.now, rest = FB.rest, was = [STEP.on, STEP.skew], undo = [];
   const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc);
   try { document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); FB.rest = null; await fly(c, world, ok, undo); }
@@ -67,6 +68,16 @@ export async function runCase(c) {
   return out;
 }
 
+// a place's cliff file missing, or not one: the load is told, with its name; the next try asks again
+async function cliffFile(c) {
+  const { CLIFF_PLACES, loadCliff } = await import('../../src/layout/cliffData.js'), id = 'canyon again', at = `assets/real/${id}/cliff.bin.gz`, net = globalThis.fetch, out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) });
+  const tried = async (f) => { globalThis.fetch = f; try { return (await loadCliff(id)) ? 'came' : 'none'; } catch (e) { return e.message; } }; CLIFF_PLACES.add(id);
+  try {
+    const gone = await tried(async () => new Response('', { status: 404 })), bad = await tried(async () => new Response(new Uint8Array(64))), down = await tried(async () => { throw new Error('the network'); }), there = await tried((u) => net(String(u).replace(id, 'canyon')));
+    ok('missing: an error with its name', gone.startsWith(at), gone); ok('another file: the same', bad.startsWith(at), bad); ok('no network: the same', down.startsWith(at), down); ok('asked for again after', there === 'came', there);
+  } finally { globalThis.fetch = net; CLIFF_PLACES.delete(id); }
+  return out;
+}
 async function fly(c, world, ok, undo) {
   const R = mulberry32(11), tick = () => new Promise((r) => setTimeout(r)), real = world.real.layout, S = real.index.size, all = indexChunks(real.index), start = world.runways?.[0] || { x: 0, z: 0 };
   const from = PLACES[c.loc]?.split(',').map(Number) || (() => { const e = all.filter((e) => e.file && e.pm).map((e) => [Math.hypot((e.ix + 0.5) * S - start.x, (e.iz + 0.5) * S - start.z), e]).sort((a, b) => a[0] - b[0])[0][1]; return [e.ix, e.iz]; })();
