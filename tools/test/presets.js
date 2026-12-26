@@ -11,9 +11,10 @@ import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { analyze } from '../../src/design.js';
 import { MOTOR, isMotor } from '../../src/motorSound.js';
 import { CameraRig } from '../../src/cameras.js';
+import { Eye } from './eye.js';
 import { FRAME_MAX, stepParts } from '../../src/pacer.js';
 
-export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: false };
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'tools/test/eye.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: false };
 
 // the engine voices audio.js plays (Audio.update: the voice kinds it starts and silences), and main.js engSound
 const VOICES = new Set(['piston', 'radial', 'turboprop', 'electric', 'jet', 'fan', 'rocket', 'rotor', ...Object.keys(MOTOR)]);
@@ -69,18 +70,18 @@ function chaseCase(ctx) {
     const d = JSON.parse(JSON.stringify(ctx.presets.find((p) => p.name === 'Kestrel'))), ac = new Aircraft(d, REALISM.pilot);
     const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'grass' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: 0 };
     ac.spawn(env, new THREE.Vector3(0, 500, 0), 0, { air: true, speed: 75, alt: 500 }); ac.engineRunning = true;
-    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new CameraRig(cam);
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new Eye(cam);
     rig.set('chase');
     const world = { heightAt: () => 0, waterLevel: -100, loc: { rwyH: 0 } }, out = [], fw = new THREE.Vector3();
     for (let t = 0, i = 0; t < 6; i++) {
       const dt = Math.min(FRAME_MAX, frameDt(i)), parts = stepParts(dt); // (main.js frame + stepFlight)
       ac.setControls({ pitch: t > 1.5 && t < 5 ? 0.35 : 0, roll: t > 1.5 && t < 2.7 ? -0.6 : 0, yaw: 0, throttle: 0.85 }); ac.brake = 0;
       for (let k = 0; k < parts; k++) ac.step(dt / parts, env); ac.events.length = 0; t += dt;
-      rig.update(dt, ac, world, null, dt);
+      rig.update(dt, ac, world);
       fw.set(0, 0, -1).applyQuaternion(cam.quaternion); const v = ac.v.clone().normalize();
       if (t > 1) out.push({ t, yaw: Math.atan2(fw.x, -fw.z) - Math.atan2(v.x, -v.z), pitch: Math.asin(fw.y) - Math.asin(v.y) });
     }
-    return out;
+    rig.free(); return out;
   };
   const hf = (r, k) => { // RMS of the residual from a local quadratic fit over +-0.2 s of game time, in degrees
     let sum = 0, n = 0; const m = new THREE.Matrix3(), y = new THREE.Vector3();

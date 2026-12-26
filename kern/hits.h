@@ -9,8 +9,8 @@
 // lie in the memory both share; a village's, the wreck (kern/wreck.h) and the launch pad (kern/missions.h) are the World's own. So nothing here may add to
 // the session's lists, or free anything of theirs: each module's heap keeps its own list of free blocks (kern/mem.h). Every one is taken away or given
 // again by the page when it is freed or made anew (HitsK.look, before each call that could ask).
-// The page is asked for what only it can work out, each once: an irregular building's own boxes (the street lines it is fitted to come with the layout), and what a
-// building is made of when it is first damaged. (A village's chunk that nobody has come near yet is made here: kern/placeTowns.h need.)
+// The page is asked for what only it can work out, once: an irregular building's own boxes (the street lines it is fitted to come with the layout). (A village's chunk that nobody has come near yet is made
+// here: kern/placeTowns.h need.)
 #pragma once
 #include "solids.h"
 namespace grove { struct Grove; }
@@ -24,7 +24,7 @@ struct Nest { double x, z, ux, uz, r2, y0, y1; i32 first, n; }; struct Nook { do
 enum { H_NONE, H_TREE, H_WALL, H_BUILDING }; // (H_BUILDING: one that can be knocked about; H_WALL: anything else solid)
 struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark or a bridge's deck; -1: none)
 enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_PART = 3 << 28, H_LAID = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, a placed part's (parts.h: by where it stands), a retaining wall's: its chunk's)
-enum { A_PARTS = 1, A_LOOK }; // what the page is asked: building a's own boxes; what building a is made of, x its number in the wreck (into d: wall, roof, cell, glass, kind)
+enum { A_PARTS = 1 }; // what the page is asked: building a's own boxes
 #ifdef __wasm__
 IMPORT(hits) double p_hits(int what, double a, double x, double y, double z, double* d);
 #else

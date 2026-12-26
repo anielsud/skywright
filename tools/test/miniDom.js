@@ -18,7 +18,7 @@ export class El {
   get children() { return this.kids.filter((k) => typeof k !== 'string'); }
   get firstChild() { return this.kids[0] ?? null; }
   get isConnected() { let p = this; while (p.parent) p = p.parent; return p.tag === '#page'; }
-  replaceChildren(...k) { this.kids = k; } remove() { if (this.parent) { this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; } }
+  replaceChildren(...k) { this.kids = k; } appendChild(e) { e.parent = this; this.kids.push(e); return e; } remove() { if (this.parent) { this.parent.kids = this.parent.kids.filter((k) => k !== this); this.parent = null; } }
   *all() { for (const k of this.kids) if (typeof k !== 'string' && k.all) { yield k; yield* k.all(); } }
   querySelectorAll(s) { const is = finder(s), L = []; for (const e of this.all()) if (is(e)) L.push(e); return L; }
   querySelector(s) { const is = finder(s); for (const e of this.all()) if (is(e)) return e; return null; }

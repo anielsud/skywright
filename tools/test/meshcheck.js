@@ -14,7 +14,7 @@ import { newPart, mirroredOf } from '../../src/design.js';
 import { partInfo, riseAt } from '../../src/parts.js';
 import { placePart } from '../../src/bench.js';
 import { objects } from './objects.js';
-import { interiorOf } from './ref/interior.js';
+import { interiorOf } from './insides.js';
 import { chunked, srcOf, floatingParts } from './meshfast.js';
 export { floatingParts };
 

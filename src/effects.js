@@ -43,14 +43,11 @@ export class Effects {
 
 // A boat's wake and spray, a rocket's rushing air (kern/trails.h): part of the flight's effects (fx), which draw them and drop them
 export class BoatFX {
-  constructor(ac, fx) { this.ac = ac; this.fx = fx; this.jets = new Map(); this.do((d, n) => fx.E.wakeNew(fx.p, d, n)); }
+  constructor(ac, fx) { this.ac = ac; this.fx = fx; this.do((d, n) => fx.E.wakeNew(fx.p, d, n)); }
   do(f) { if (this.fx.p) seen(this.ac, this.fx.K, f); }
   update(dt) { this.do((d, n) => this.fx.E.wakeStep(this.fx.p, d, n, dt)); }
-  // a fire monitor's jet (main.js, while the smoke button is on); p: its part
-  cannon(p) {
-    const C = p.d.cannon; if (!C) return; let j = this.jets.get(p); if (!j) this.jets.set(p, (j = [...new THREE.Vector3(...C.tip).applyMatrix4(p.m), ...new THREE.Vector3(...C.dir).transformDirection(p.m)]));
-    this.do((d, n) => this.fx.E.wakeJet(this.fx.p, d, n, ...j));
-  }
+  // a fire monitor's jet: where it leaves part p, and which way, the vehicle's own space (kern/step.h, while its smoke is on)
+  jet(p) { const C = p.d.cannon; return [...new THREE.Vector3(...C.tip).applyMatrix4(p.m), ...new THREE.Vector3(...C.dir).transformDirection(p.m)]; }
 }
 export class Streaks {
   constructor(fx) { this.fx = fx; if (fx.p) fx.E.rushNew(fx.p); }

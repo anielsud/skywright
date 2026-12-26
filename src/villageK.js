@@ -1,5 +1,5 @@
 // The towns outside a city, the page's side of kern/placeTowns.h, where a place's mapped buildings and piers are built and drawn: those round the start with the World, then a chunk when the camera comes
-// within reach of it or something runs into it. Here: a building's entry, what destruction.js and the walls know it by (solidsK.js), made when something first touches it, and its own boxes.
+// within reach of it or something runs into it. Here: a building's entry, what the walls and the tests know it by (solidsK.js), made when something first touches it, and its own boxes.
 import * as THREE from 'three';
 import { WorldK } from './worldK.js';
 import { SolidsK } from './solidsK.js';
@@ -27,10 +27,9 @@ export function streetsIn(E, net) {
 }
 // how the next World's are made (tools, tests): each chunk's vertices kept as they were written too (Villages.raw); no wall cut into plain pieces (cityShared.js FACADE_CUT)
 export const townsHow = () => (Villages.raw ? KEEP : 0) | (FACADE_CUT.on ? 0 : WHOLE);
-// a chunk built: { x, z: its middle, r: round it }. flag: a run of its vertices damaged (destruction.js setFlag)
+// a chunk built: { x, z: its middle, r: round it }
 class Built {
-  constructor(V, id) { this.V = V; this.id = id; this.geo = this; [this.x, this.z, this.r] = new Float64Array(V.E.memory.buffer, V.E.vlPlace(V.v, id) >>> 0, 3); }
-  flag(first, n, val) { const { V } = this; if (V.v && V.homes.live) V.E.vlFlag(V.v, this.id, first, n, val); return true; }
+  constructor(V, id) { this.id = id; this.geo = this; [this.x, this.z, this.r] = new Float64Array(V.E.memory.buffer, V.E.vlPlace(V.v, id) >>> 0, 3); }
 }
 export class Villages extends SolidsK {
   static raw = false; // (tests: each chunk's vertices as they were written too, as a geometry)
@@ -64,7 +63,7 @@ export class Villages extends SolidsK {
   // a baked layout chunk's surface came in: the buildings on it moved up or down onto it
   relayout(b) {
     if (!this.v) return; const { E } = this, n = E.vlRelay(this.v, b.x0, b.z0, b.x1, b.z1); if (!n) return; const ks = new Int32Array(E.memory.buffer, E.vlOut(this.v) >>> 0, n), dy = new Float32Array(E.memory.buffer, E.vlDy(this.v) >>> 0, n), R = new Int32Array(E.memory.buffer, E.vlRecs(this.v) >>> 0, E.vlCount(this.v, 0) * REC), D = this.W.destruct;
-    for (let i = 0; i < n; i++) { const k = ks[i], o = k * REC, e = this.at[k], P = this.of[R[o + 23]]?.attributes?.position.array; if (P) for (let v = R[o + 19]; v < R[o + 19] + R[o + 20]; v++) P[v * 3 + 1] += dy[i]; if (e) { e[1] += dy[i]; const B = D?.states.get(e.dk); if (B) D.shift(B, dy[i]); } }
+    for (let i = 0; i < n; i++) { const k = ks[i], o = k * REC, e = this.at[k], P = this.of[R[o + 23]]?.attributes?.position.array; if (P) for (let v = R[o + 19]; v < R[o + 19] + R[o + 20]; v++) P[v * 3 + 1] += dy[i]; if (e) e[1] += dy[i]; } D?.shift(ks.byteOffset, dy.byteOffset, n);
   }
   rawOf(o) {
     const { E } = this, p = E.vlRaw(this.v, o.id) >>> 0; if (!p) return; const u = new Uint32Array(E.memory.buffer, p, 20), [pos, uv, nor, col, atl, idx, n, , ni] = u, of = (T, p, k) => new T(E.memory.buffer, p, k).slice(), run = (k) => of(Uint32Array, u[k], u[k + 1]), g = new THREE.BufferGeometry(), A = (name, a, w, norm) => g.setAttribute(name, new THREE.BufferAttribute(a, w, norm));
@@ -79,7 +78,7 @@ function boxesOf(S, e, ux, uz, fit, fallback) {
     const FS = S.footStats, t0 = performance.now(), w0 = { ...WORK }, B = footBoxes(e.fp, [], ux, uz), roads = S.roads, dt = performance.now() - t0; FS.irr++; if (B) { FS.boxes += B.length; FS.max = Math.max(FS.max, B.length); } FS.ms += dt; if (dt > FS.lazy) FS.lazy = dt;
     const w = workSince(w0); if (w.cells + w.verts > (FS.lazyWork?.cells ?? 0) + (FS.lazyWork?.verts ?? 0)) FS.lazyWork = { ...w, walls: e.fp.length, boxes: B?.length ?? 0 }; // (the most work any one took: tools/test/setbacks.js)
     // (a huge one under FOOT.retry covered: these for now, then cut into squares a piece at a time, refiner)
-    if (B?.refine) S.refiner.add(e.fp, [], ux, uz, (T) => { if (S.W.destruct?.states.has(e.dk)) return; e.parts = fit ? T.map((f) => fitBox(roads, f)) : T; S.give(e); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); });
+    if (B?.refine) S.refiner.add(e.fp, [], ux, uz, (T) => { if (S.W.destruct?.has(e.dk)) return; e.parts = fit ? T.map((f) => fitBox(roads, f)) : T; S.give(e); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); });
     return B ? (fit ? fillBare(e.fp, [], ux, uz, B, (f) => fitBox(roads, f)) : B) : fallback;
   });
 }

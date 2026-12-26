@@ -3,7 +3,6 @@
 // then all red, each junction's cycle offset from its neighbours'. Cars stop at the stop line when their group isn't green (kern/traffic.h); the lights are drawn at the junctions near the
 // camera, their poles put up and their lamps lit by kern/movers.h Lights. Which junctions, their lanes' groups and headings and the corner each pole stands on: compiled code, of all of them
 // at once (kern/net.h signals); signalsOf's own, and corner(), are its twin, for a network that wasn't opened by it.
-import * as THREE from 'three';
 import { crossing } from './netK.js';
 import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
@@ -90,13 +89,6 @@ export class Signals {
   // M: signalsOf's (null: not a city); laid: the place has a baked layout; fresh: it has new roads, whose signals are in their squares (kern/movers.h)
   constructor(M, { laid = false, fresh = false } = {}) {
     this.n = M?.n || 0; if (!this.n && !fresh) return; const E = (this.E = noWorld().E), at = M ? [M.p, M.c, M.at, Float32Array.from(M.yaw), M.g].map((A) => putIn(E, A)) : [0, 0, putIn(E, new Int32Array(1)), 0, 0]; this.p = E.sgNew(this.n, ...at, laid ? 1 : 0) >>> 0; this.K = this; /* (p: the module's; K: what draws them reads that, gfx/layers/traffic.js) */
-    // what the lights look like: poles, an arm and a head over each way in, three lamps a head
-    const pole = new THREE.CylinderGeometry(0.09, 0.11, 5.2, 6).translate(0, 2.6, 0);
-    const arm = new THREE.BoxGeometry(0.08, 0.08, 3.2).translate(0, 5.0, 1.6);
-    const head = new THREE.BoxGeometry(0.34, 1.0, 0.28).translate(0, 4.4, 3.0);
-    const metal = new THREE.MeshStandardMaterial({ color: 0x2f3a34, roughness: 0.6, metalness: 0.4 });
-    const lamp = new THREE.CircleGeometry(0.11, 10).translate(0, 0, 0.145);
-    this.parts = [[pole, metal], [arm, metal], [head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 })], [lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), true]].map(([geometry, material, lit = false]) => ({ geometry, material, lit }));
   }
   dispose() { if (this.p) this.E.sgEnd(this.p); this.p = 0; this.K = null; }
 }

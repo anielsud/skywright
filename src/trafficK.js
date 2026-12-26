@@ -40,7 +40,7 @@ export const clockOf = (w) => (w?.t || 0) % 4140;
 export class StreetK {
   // S: the street in the module, with nf flocks of birds; L: the old roads' columns (roadLanes.js; null: none)
   constructor(world, S, { L = null, flocks = 0, off = null } = {}) {
-    init(); this.world = world; this.W = world ? WorldK.of(world) : noWorld(); this.E = this.W.E; this.S = S >>> 0; this.L = L; this.C = L?.C; this.t = 0; this._b = this._ab = null; this.nf = flocks; this.nb_ = flocks * 20; this.seen = new Map();
+    init(); this.world = world; this.W = world ? WorldK.of(world) : noWorld(); this.E = this.W.E; this.S = S >>> 0; this.L = L; this.C = L?.C; this.t = 0; this.drawn = false; this._b = this._ab = null; this.nf = flocks; this.nb_ = flocks * 20; this.seen = new Map();
     const { E } = this; this.at = Array.from({ length: 5 }, (_, q) => E.trAt(this.S, q) >>> 0); this.n = E.trCount(this.S, 0); this.nShapes = E.trCount(this.S, 1); this.nMove = E.trCount(this.S, 2); this.nParked = E.trCount(this.S, 3); E.areset(); const p = E.aalloc(128) >>> 0, m = E.trTypes(this.S, p); this.types = Array.from(new Int32Array(E.memory.buffer, p, m), (t) => NAMES[t]);
     this.off = world?.squares?.join((all) => this.S && this.E.trRoads(this.S, all ? 1 : 0));
   }
@@ -58,6 +58,10 @@ export class StreetK {
     M[k.on] = 1; M.set(g.lod, k.lod0); M[k.lod3] = g.lod[3] ?? g.lod[2]; const w = m.wheels.slice(0, 8); M[k.nw] = w.length; w.forEach((q, j) => M.set([q[0], q[1], q[2], q[3], g.wheels[j]], k.w0 + j * 5));
   }
   shape(k, r) { this.E.trShape(this.S, k, r); }
+  // all of them, by the files they are stored in (kern/motors.h; p: those, src/trafficModels.js); drawn: they are here
+  motors(p) { this.E.trMotors(this.S, p); this.drawn = true; }
+  // a type's: how long and wide, its lamps, its wheels (x, y, z, radius)
+  measures(type) { const M = this.f64(1, this.types.length * SIZE.model).subarray(this.types.indexOf(type) * SIZE.model), k = AT.model; const three = (o, n = 2) => Array.from({ length: n }, (_, i) => [...M.subarray(o + i * 3, o + i * 3 + 3)]); return { L: M[k.L], W: M[k.W], head: three(k.h0), tail: three(k.t0), wheels: Array.from({ length: M[k.nw] }, (_, i) => [...M.subarray(k.w0 + i * 5, k.w0 + i * 5 + 4)]) }; }
   // ---- lanes (the old roads'), for who looks at them: by its number in there; the graph's lane i; one at random; the one after
   lane(k) { let L = this.seen.get(k); if (!L) this.seen.set(k, (L = new Lane(this, k))); return L; }
   laneOf(i) { return this.lane(this.call(() => this.E.trLaneOf(this.S, i))); }

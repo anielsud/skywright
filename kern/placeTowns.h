@@ -38,7 +38,7 @@ struct Towns {
     V.sort(); open = V.blocks.n; for (int k = 0; k < open; k++) on.push(-1);
   }
   // ---- building
-  void begin(int k) { finish(); V.begin(k); on.p[k] = H->chunk(); cur = k; left = 1; open--; }
+  void begin(int k) { finish(); V.begin(k); on.p[k] = H->chunk(k); cur = k; left = 1; open--; }
   // some of the chunk being made; true: it is done
   bool some() {
     if (left) { left = V.run(SOME); if (!left && (TOWN_HOW & TOWN_KEEP)) keep(); return false; }
@@ -90,7 +90,6 @@ EX(vlNeed) void vlNeed(Towns* T, double x, double z, double r) { T->need(x, z, r
 EX(vlRelay) int vlRelay(Towns* T, double x0, double z0, double x1, double z1) { T->finish(); return T->relay(x0, z0, x1, z1); }
 EX(vlOut) const i32* vlOut(const Towns* T) { return T->V.out.p; }
 EX(vlDy) const float* vlDy(const Towns* T) { return T->V.dy.p; }
-EX(vlFlag) void vlFlag(Towns* T, int k, int first, int n, int val) { T->H->flag(T->on.p[k], first, n, val); }
 EX(vlPlace) const double* vlPlace(const Towns* T, int k) { static double o[3]; const auto& c = T->H->C.p[T->on.p[k]]; o[0] = c.x; o[1] = c.z; o[2] = c.r; return o; } // (a chunk's middle, how far round it)
 EX(vlRaw) const game::vil::Mesh* vlRaw(const Towns* T, int k) { return k < T->raw.n && T->raw.p[k].n ? T->raw.p + k : 0; }
 // over: all but what draws them (homes.h), which its layer may still have

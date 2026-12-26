@@ -8,7 +8,7 @@ import { FILES } from '../../src/gfx/stageK.js';
 import { NavLights } from '../../src/navLights.js';
 import { TUBES } from '../../src/shaders.js';
 import { SoilK } from '../../src/soilK.js';
-import { soilFill } from './ref/soilFill.js';
+import { soilFill } from './node/soilfill.mjs';
 import { show, DRAWN } from '../../src/showK.js';
 import { begun } from '../../src/gfx/pen.js';
 import { idsFrom } from '../../src/penIds.js';

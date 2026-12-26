@@ -1,5 +1,5 @@
 // The glass screens of a vehicle (kern/build/live.h has their quads), drawn by C++ (kern/screens.h) on a picture a panel, its screens side by side down it, each at its own rate and only
-// when what it shows has changed (kern/displays.h). Here: the picture as the renderer takes it (the rows drawn again: vehicleShow.js Pictures).
+// when what it shows has changed (kern/displays.h). Here: the picture as the renderer takes it (the rows drawn again: vehicleShow.js Album).
 import * as THREE from 'three';
 import { REST, dialsIn } from './liveDisplays.js';
 import { noWorld } from './worldK.js';
@@ -9,10 +9,10 @@ const left = new FinalizationRegistry(({ E, p }) => { if (p) E.panesEnd(p); });
 const letters = new TextEncoder();
 
 export class Glass {
-  // panel k of vehicle V; null: it has no screens. pics: the pictures by number (paints.js), where its own goes
-  static of(E, V, k, words, pics) {
+  // panel k of vehicle V; null: it has no screens. paints: the pictures by number (paints.js), where its own goes
+  static of(E, V, k, words, paints) {
     E.areset(); const p = E.liveGlass(V, k) >>> 0; if (!p) return null; const [pic, w, h, n] = new Float64Array(E.memory.buffer, p, 4), D = new Float64Array(E.memory.buffer, p + 32, n * 6);
-    const G = new Glass(pic, w, h, Array.from({ length: n }, (_, i) => { const [draw, key, px, py, y, hz] = D.subarray(i * 6); return { draw: words[draw], key: key > 0 ? words[key] : '', px, py, y, hz }; })); pics[pic] = G.tex; return G;
+    const G = new Glass(pic, w, h, Array.from({ length: n }, (_, i) => { const [draw, key, px, py, y, hz] = D.subarray(i * 6); return { draw: words[draw], key: key > 0 ? words[key] : '', px, py, y, hz }; })); paints.is(pic, G.tex); return G;
   }
   // screens: of each what draws it, what says it has changed ('': always drawn again), how wide and tall (pixels), how far down, how often a second
   constructor(pic, w, h, screens, E = noWorld().E) {

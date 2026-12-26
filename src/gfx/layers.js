@@ -150,7 +150,7 @@ export class Layers {
     if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
     if (this.held?.world.disposed) this.dropHeld(); /* (the held layers' World gone: back in the hangar, or another place) */
     const frame = { camera, globals, n: this.n++, draw };
-    if (this.globals && globals.tier && globals.tier !== this.globals.tier) this.globals = { ...this.globals, tier: globals.tier }; /* (the hangar's quality changed with its layers kept: outputs made from now on are warmed for the new tier) */
+    if (this.globals && globals.tier && globals.tier !== this.globals.tier) { this.globals = { ...this.globals, tier: globals.tier }; this.stage.now(this.state(globals)); } /* (the hangar's quality changed with its layers kept: outputs made from now on are warmed for the new tier) */
     this.stage.frame(); if (this.stage.out('shadowed') || this.stage.out('posted')) this.stage.now(this.state(globals)); /* (above Low: the sun's strength, the grade, the switches) */
     const P = this.gfx.packet;
     for (const L of this.live.values()) {

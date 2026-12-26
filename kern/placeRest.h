@@ -12,7 +12,7 @@ static Wreck* wreckOf(int tier) {
   const i32* m = MOST[tier]; const i32 n[10] = {m[0], m[1], m[2], m[3], SLATE, CONCRETE, GRAVEL, COBBLE, SEAM, ASPHALT}; return wrNew(n, DUST[tier]);
 }
 
-void Making::ruin() { wreck = wreckOf(tier); }
+void Making::ruin() { wreck = wreckOf(tier); wrOf(wreck, sky_ ? sky_->S : 0, towns && !sky_ ? towns->H : 0); } // (which vertices to mark: touch.h)
 
 // the land past the core: tiles of a quarter of it, on the finished heights; the far land's reach, in tiles. In the places' own memory, as all of the ground is
 void Making::tiles() {

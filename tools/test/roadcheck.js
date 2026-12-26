@@ -9,12 +9,12 @@
 //   crossings: two roads crossing on the ground without a shared node are either level (0.3 m) or clearly apart (3 m).
 // Only inside the core map (200 m in from its edge: the roads stop there).
 // The roads are read from world.net, not through the code under test's own junction logic.
-export const nodeSuite = { files: ['src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/ref/roads/block.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
+export const nodeSuite = { files: ['kern/motors.h', 'src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/node/roadblock.mjs', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
 
 import { layoutWanted } from '../../src/layout/format.js';
 import { Stage } from '../../src/place.js';
-import { ribbonsOf } from './ref/roads/block.js';
-import { carsDrawn, lampsLit, recordsOf } from './ref/airlayers/drawn.js';
+import { ribbonsOf } from './node/roadblock.mjs';
+import { carsDrawn, lampsLit, recordsOf } from './node/drawnrecs.mjs';
 
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
 const STEP = 0.35, STEEP = 0.45, JOIN = 0.3, SNAP = 3, STEP_CITY = 0.12, STEP_W = 5;
@@ -371,12 +371,14 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
       r.top = Float32Array.from(tops);
     }
   }
+  // (the under-road filter at vertex k of a grid n wide, as kern/closeup.h: under a road the lowest of it and its neighbours also under one; beside one no higher than the lowest of those plus lift)
+  const detailLow = (h0, on, k, n, lift) => { let m = Infinity; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = k + b * n + a; if (on[q] && h0[q] < m) m = h0[q]; } return m === Infinity ? h0[k] : on[k] ? Math.min(h0[k], m) : Math.min(h0[k], m + lift); };
   // the detail mesh, at Low's spacing and at Ultra's (2 m), as built round the middle of each square of junctions. Its
   // inner vertices (more than 4 cells from its edge) lie on a world-wide lattice (multiples of DS) and their heights
   // depend only on where they are (kern/closeup.h ground, then low over their neighbours), so they are read off that
   // lattice, each worked out once, instead of building the mesh per square (10,144 builds in New York). A few real
   // builds check that it is the same ground (match).
-  const { detailLow } = await import('./ref/closeup.js'), { CloseUpK } = await import('../../src/closeUpK.js');
+  const { CloseUpK } = await import('../../src/closeUpK.js');
   const lattice = (DS) => { // (I, J) -> the height the detail draws at (I * DS, J * DS) away from its edge
     const BS = 64, raw = new Map(), low = new Map(), lift = DS * (w.loc.city ? 0.05 : 0.15), h9 = new Float32Array(9), o9 = new Uint8Array(9);
     const blk = (M, I, J, mk) => { const k = key(Math.floor(I / BS), Math.floor(J / BS)); let b = M.get(k); if (!b) M.set(k, (b = mk())); return b; };
@@ -570,18 +572,18 @@ export function measure(w, { minor = false } = {}) { // (minor: the ways off the
   return out;
 }
 
-// #228: the traffic models face the way they drive. The shipped vehicles.glb, as src/trafficModels.js orient() turns it:
+// #228: the traffic models face the way they drive. The shipped vehicles.glb, as kern/motors.h turns it:
 // the taxi is the police car's body (same pack), so the two must agree (wheels and lamps where the other has them),
 // and every model's head lamps are at its front (-Z).
 export async function modelsCheck() {
-  const { readFileSync } = await import('node:fs'), { orient, BACKWARDS } = await import('../../src/trafficModels.js');
-  const b = readFileSync(new URL('../../assets/traffic/vehicles.glb', import.meta.url)), n = b.readUInt32LE(12), ex = JSON.parse(b.subarray(20, 20 + n).toString()).scenes[0].extras;
-  const m = orient(ex), P = m.police, T = m.taxi, zs = (q) => q.wheels.map((w) => w[2]).sort((a, b) => a - b);
+  const { trafficModels } = await import('../../src/trafficModels.js'), { StreetK } = await import('../../src/trafficK.js'), { noWorld } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js'), { E } = noWorld(), T0 = Array.from({ length: 23 }, (_, t) => [t, 0xffffff]).flat(), M = await trafficModels();
+  const K = new StreetK(null, E.trOf(putIn(E, Int32Array.of(23, 23, 0, 0, 0)), putIn(E, Float64Array.of(600, 3000, 70, 320, 0, 0)), putIn(E, Int32Array.from(T0)), 5, 0)); K.motors(M.p); const m = Object.fromEntries(K.types.map((t) => [t, K.measures(t)])); K.end(); /* (a street with one of each, as kern/motors.h has their files) */
+  const P = m.police, T = m.taxi, zs = (q) => q.wheels.map((w) => w[2]).sort((a, b) => a - b);
   const wz = Math.max(...zs(P).map((z, i) => Math.abs(z - zs(T)[i]))), lamp = Math.max(Math.abs(P.head[0][1] - T.head[0][1]), Math.abs(P.tail[0][1] - T.tail[0][1]));
   const front = Object.entries(m).filter(([, q]) => !(q.head[0][2] < 0 && q.tail[0][2] > 0)).map(([id]) => id);
   return [
-    { name: 'traffic: the taxi faces the way the police car (its body) does', ok: wz < 0.1 && lamp < 0.1, why: `wheels ${wz.toFixed(2)} m apart along the car, lamps ${lamp.toFixed(2)} m apart in height (file revision ${ex.rev ?? 1}: turned round ${(BACKWARDS[ex.rev ?? 1] || []).join(', ') || 'none'})` },
-    { name: 'traffic: every model has its head lamps at the front (-Z)', ok: !front.length, why: front.join(', ') },
+    { name: 'traffic: the taxi faces the way the police car (its body) does', ok: wz < 0.1 && lamp < 0.1, why: `wheels ${wz.toFixed(2)} m apart along the car, lamps ${lamp.toFixed(2)} m apart in height; ${K.types.length} types` },
+    { name: 'traffic: every model has its head lamps at the front (-Z)', ok: !front.length && K.types.length === 23, why: front.join(', ') },
   ];
 }
 
@@ -592,9 +594,8 @@ export async function modelsCheck() {
 export async function safetyCheck(w) {
   const THREE = await import('three'), { Vehicles } = await import('../../src/vehicles.js'), { toLocal } = await import('../../src/realworld.js');
   const V = new Vehicles(new Stage(), w); V.disposed = true; // (the stand-ins stay: the real models never arrive in Node, and mustn't replace them if they did)
-  const types = ['sedan', 'taxi', 'suv', 'hatch', 'compact'], meta = {}, geo = {}, box = () => new THREE.BoxGeometry(1.9, 1.4, 4.6).translate(0, 0.7, 0);
-  for (const t of types) { meta[t] = { L: 4.6, W: 1.9, H: 1.4, wheels: [], head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]] }; geo[t] = { lod: [box(), box(), box()], wheels: [] }; }
-  V.buildBatch({ meta, geo, material: new THREE.MeshBasicMaterial() });
+  const types = ['sedan', 'taxi', 'suv', 'hatch', 'compact'].filter((t) => V.K.types.includes(t)), meta = { L: 4.6, W: 1.9, wheels: [], head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]] };
+  types.forEach((t, i) => { const lod = [0, 1, 2].map((k) => i * 3 + k); V.K.model(t, meta, { lod, wheels: [] }); for (const k of lod) V.K.shape(k, 3.4); }); V.K.parkedAgain();
   const [x, z] = toLocal(w.real.meta, 40.7531, -73.9810), cam = new THREE.Vector3(x, w.sampleGrid(x, z) + 3, z), wasNight = w.night; w.night = true;
   const p = new THREE.Vector3(), d = new THREE.Vector3();
   const out = { groups: 0, ghost: 0, faced: 0, back: 0, samples: 0, pairs: 0, long: 0, worst: 0, cars: 0, still: 0, moving: 0, ex: [] }, run = new Map(), first = new Map();
@@ -606,7 +607,7 @@ export async function safetyCheck(w) {
       if (k < 30 * 8 || k % EVERY) continue;
       out.samples++;
       // bodies drawn (positions), and the moving cars' places and headings
-      const bodies = [], I = carsDrawn(V.K), lamps = { n: lampsLit(V.K).n, p: lampsLit(V.K).p.slice() /* (copied: the module's memory may grow in pathPoint below, and a view of it is then empty) */ }; for (let k = 0; k < V.blob.shape; k++) { const R = recordsOf(V.K.E, I, k); for (let i = 0; i < R.length; i += 16) bodies.push({ x: R[i + 3], z: R[i + 11] }); } // (the records the renderer takes: kern/traffic.h draw)
+      const bodies = [], I = carsDrawn(V.K), lamps = { n: lampsLit(V.K).n, p: lampsLit(V.K).p.slice() /* (copied: the module's memory may grow in pathPoint below, and a view of it is then empty) */ }; for (let k = 0; k < V.K.nShapes - 1; k++) { const R = recordsOf(V.K.E, I, k); for (let i = 0; i < R.length; i += 16) bodies.push({ x: R[i + 3], z: R[i + 11] }); } // (the records the renderer takes: kern/traffic.h draw)
       const cars = V.cars.filter((c) => c.path && !c.path.loop && c.path.pts).map((c) => { V.pathPoint(c.path, c.s, p, d); return { c, x: p.x, z: p.z, dx: d.x, dz: d.z, L: V.model(c.type).L, W: V.model(c.type).W }; });
       const near = cars.filter((q) => Math.hypot(q.x - cam.x, q.z - cam.z) < 400); out.cars += near.length; for (const q of near) { if (q.c.v < 0.3) out.still++; else out.moving++; }
       // lamps: four a car (head, head, tail, tail), packed

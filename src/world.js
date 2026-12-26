@@ -24,7 +24,7 @@ import { groundMapped } from './groundMap.js';
 import { Squares } from './squares.js';
 import { paintDone } from './paintK.js';
 import { windIn } from './flightK.js';
-import { WeatherK, BOLT, RELIT } from './weatherK.js';
+import { WeatherK, RELIT } from './weatherK.js';
 import { earthIn } from './globe.js';
 import { WEATHERS } from './placeK.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
@@ -75,7 +75,6 @@ export const LOCATIONS = {
 Object.assign(LOCATIONS, REAL_LOCATIONS);
 
 const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap (kern/field.cpp shore)
-const AT = {}; // (where in the weather's numbers)
 export { WEATHERS as WEATHER } from './placeK.js';
 
 const QUALITY = {
@@ -436,7 +435,7 @@ export class World {
 
   // the weather's asked for in the flight's one call (kern/round.h): what it needs of the page, put in; told: what it answered, for update
   wxBefore() { if (this.space.active) this.wx.set({ earth: earthIn() }); return WorldK.of(this); }
-  update(dt, camera, camVel, events) {
+  update(dt, camera, camVel) {
     this.t += dt; this.cam = camera; // (the city's build order follows where it looks: realCity.js tallRank)
     this.layout?.update(camera);
     this.crowd?.update(camera);
@@ -453,7 +452,6 @@ export class World {
     this.highHide(camera);
     // the wind, the clouds, the haze, the drops, the lightning, the view from high up
     let { told } = this; this.told = null; if (told == null) { this.wxBefore(); told = this.wx.frame(dt, this.t, cp, camVel); } // (the earth's pictures are asked for once you're high enough to see it round)
-    if (told & BOLT) events.push({ type: 'thunder', delay: this.wx.heap[AT.bolt ??= this.wx.at('boltIn', 1)], power: this.wx.heap[AT.power ??= this.wx.at('boltPower', 1)] });
     if (told & RELIT) this.relit();
     this.renderer.setClearColor(this.scene.fog.color);
     // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)

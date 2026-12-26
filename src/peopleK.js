@@ -108,12 +108,8 @@ export class CrowdK {
   hide(o) { o.stamp = this.E.crHide(this.p, o.plot, o.i); }
   show(o, up = null) { this.E.areset(); this.E.crShow(this.p, o.plot, o.stamp, o.i, o.h, up ? put(this.E, Float64Array.from(up)) : 0); }
 }
-// ---- the crowd on the screen (kern/throng.h; gfx/layers/people.js). file: assets/people/crowd.bin, meta: its .json
-export class ThrongK {
-  constructor(crowd, meta, file) {
-    const E = (this.E = crowd.E), at = E.halloc(file.byteLength + 8) >>> 0; new Uint8Array(E.memory.buffer, at, file.byteLength).set(new Uint8Array(file)); E.areset(); const f = meta.frames;
-    this.of = crowd; this.p = E.thNew(crowd.p, put(E, Int32Array.from([...meta.levels.flatMap((L) => [L.verts, L.tris, L.index, L.mat, L.vat]), f.count])), at, put(E, Float64Array.of(meta.stride, f.walk[1] - f.walk[0], f.stand, f.sit))) >>> 0;
-  }
-  frame(on) { return this.E.thFrame(this.p, on ? 1 : 0); } // (-> runs drawn)
-  free() { if (this.p) this.E.thFree(this.p); this.p = 0; }
+// what the crowd on the screen is made of (kern/throng.h, set up by kern/setup.h): crowd: a CrowdK; file: assets/people/crowd.bin, the drawing's own copy of it; meta: its .json
+export function throng(E, crowd, meta, file) {
+  const at = E.halloc(file.byteLength + 8) >>> 0, f = meta.frames; new Uint8Array(E.memory.buffer, at, file.byteLength).set(new Uint8Array(file));
+  return [crowd.p, put(E, Int32Array.from([...meta.levels.flatMap((L) => [L.verts, L.tris, L.index, L.mat, L.vat]), f.count])), at, put(E, Float64Array.of(meta.stride, f.walk[1] - f.walk[0], f.stand, f.sit))];
 }

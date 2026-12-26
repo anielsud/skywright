@@ -34,13 +34,14 @@ what differs from the last frame's goes to each that does. The suite `thingsk` c
   turned and the beacon coloured in the module, sent only when they change (past 6 km, where turning is under a pixel, not at all).
 - **Birds and sails**: a shape drawn many times (`Things::many`), its records an `Out` of the module's (`kern/traffic.h`), sent when its number
   has moved on. **The boats, the pattern plane and the helicopter** are moved in `kern/movers.h`. The boats are one drawing with a table of
-  places, a row a boat, sent when one moved; thinned past a distance by the nearest. The other two are a `Rig` each, an item a piece, in
-  the module's order. Anything else made of moving pieces can use it.
+  places, a row a boat, sent when one moved; thinned past a distance by the nearest. The other two are a `Rig` each, an item a piece,
+  stored finished (`assets/traffic/rigs.bin.gz`: meshes, paints and lamps, written by `tools/traffic/rigs.mjs`, opened by `kern/rigs.h`; the suite
+  `rigfile` says when it is out of date).
 - **Programs**, chosen by the material: the town building material -> `building_low_ddn`; plain MeshStandard /
   MeshBasic (only the shared fog hook) -> `inst_std_low` (`_mask`, `_blend`); anything else (MeshPhysical, bump or
   roughness maps, shader hooks) -> a vehicle's paint (`ThingsK.paint`: the lean programs, `vehicle_low*` for the rest).
 - **Lamps** (navLights.js, the pattern plane's and the helicopter's): as vehicle.js draws the player's (one points
-  mesh, `vehicle_lamp_low`, the Points' draw-time `onBeforeRender` tick called from `ThingsK.frame`).
+  mesh, `vehicle_lamp_low`, their numbers put in the frame's by the layer: `airWater.js`).
 
 ## Materials
 

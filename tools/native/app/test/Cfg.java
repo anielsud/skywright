@@ -28,6 +28,7 @@ final class Cfg {
         else if (d.equals("fingers")) fingers(m);
         else if (d.equals("ask")) Main.storeAsk(i.getIntExtra("id", 0), i.getStringExtra("path"), i.getFloatExtra("urgency", 0));
         else if (d.equals("store")) Main.storeReport();
+        else if (d.equals("place")) Main.place(i.getStringExtra("a"), i.getIntExtra("tier", 0));
         else if (d.equals("hide")) { m.view.setVisibility(View.GONE); m.root.postDelayed(() -> m.view.setVisibility(View.VISIBLE), 1500); }
         else { String x = i.getStringExtra("a"); m.say("{\"do\":\"" + d + "\"" + (x == null ? "" : ",\"a\":" + org.json.JSONObject.quote(x)) + "}"); }
     } }; }

@@ -7,6 +7,7 @@
 //   the border   kern/border.h, whole: the page's thread brings a block and takes the newest packet (cross), under a lock held only for that; the frame hears it at its start and puts out
 //                its own at its end. Neither waits for the other's work
 #include "frame.h"
+#include "placeHost.h"
 #include "sg_native.h"
 #include "sg_platform.h"
 #include "skygfx.h"
@@ -98,4 +99,11 @@ static jstring crossed(JNIEnv* E, jstring block, uint32_t (*f)(uint8_t* room, ui
 JNI(jstring, cross)(JNIEnv* E, jclass, jstring block) { return crossed(E, block, [](uint8_t*, uint32_t n, int, const uint8_t*& b) { game_borderTakes(gBorder, n); b = (const uint8_t*)game_borderAt(gBorder, 1); return game_borderGives(gBorder); }, 0); }
 /* the same with nothing done: what it costs by size */
 JNI(jstring, echo)(JNIEnv* E, jclass, jstring block, jint bytes) { return crossed(E, block, [](uint8_t* room, uint32_t, int k, const uint8_t*& b) { b = room; return std::min(uint32_t(k), ROOM); }, std::max(0, int(bytes))); }
+#ifndef SKY_REAL
+/* the test: a place loaded, and let go again */
+JNI(void, place)(JNIEnv* E, jclass, jstring id, jint tier) {
+    const char* c = E->GetStringUTFChars(id, 0); const std::string s = c; E->ReleaseStringUTFChars(id, c);
+    A.call([=] { placeLoad(s, tier, nullptr, [](std::unique_ptr<Place> P) { size_t n = 0; for (auto& q : P->photo) for (auto& l : q.levels) n += l.size(); LOG("place %s %d {\"ms\":%.0f,\"photos\":%.0f,\"blocks\":%zu,\"format\":%u,\"levels\":[%zu,%zu],\"why\":\"%s\"}", P->id.c_str(), P->tier, P->ms, P->photosMs, n, P->photo[0].format, P->photo[0].levels.size(), P->photo[1].levels.size(), P->why.c_str()); }); });
+}
+#endif
 JNI(void, gone)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gCross); if (gBorder) game_borderGone(gBorder); }

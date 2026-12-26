@@ -6,7 +6,7 @@ pedestrians). Materials: `gfx/materials/crew_low.mat` (outputs `crew_low`, `crew
 Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_layers/people.py).
 
 - **All of it is C++ now.** Single figures (rig, body, clothes, looks, levels, skins, drawing) are the module `folk`
-  (`kern/folk.cpp`, `kern/folk/*`), the crowd's drawing is `kern/throng.h` in the game's module; both draw through the pen
+  (`kern/folk.cpp`, `kern/folk/*`), the crowd's drawing is `kern/throng.h` in the World's module, set up by `kern/setup.h` and a line of the frame's list (`kern/show.h`); both draw through the pen
   (`kern/pen.h`, [LAYERS.md](../../LAYERS.md)). `src/crew.js` is the page's handle on one person, `people.js` says which
   people each layer shows. What follows about materials still holds; the parity notes are how the first port was checked.
 - **A figure is one core mesh with every level**: the vertices once, every level's indices after one another; a level is a
@@ -28,7 +28,7 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   by the alpha; Filament's `transparent` is three's ONE, ONE_MINUS_SRC_ALPHA) and `crew_low_gold` (the film: unlit vertex
   colour, encoded, no fog; Filament's `multiply` is three's ZERO, SRC_COLOR). three draws blended objects by renderOrder
   before distance (bubble 0, film 1, mirror 2); Filament by priority before distance, so the three go in the blended
-  channel at priorities 0, 1, 2 (`ORDER.transparent + renderOrder`). What the layer still leaves: `PEOPLE_STATS.*.left`.
+  channel at priorities 0, 1, 2 (`ORDER.transparent + renderOrder`). 
 - **The crowd: two runs a layout chunk.** `kern/people.h` gather chooses each 50 m cell's figure (near, far, neither) and
   writes a chunk's rows as two runs, near then far, only when a cell changed sides or someone was moved: a run's version
   goes up, and the layer sends it. One instanced drawable a run, culled by one box round its people's stretches. The pose

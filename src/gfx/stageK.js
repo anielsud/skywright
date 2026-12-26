@@ -9,6 +9,7 @@ import { paramsOf } from './matNames.js';
 import { MOON } from '../moon.js';
 import { EARTH } from '../globe.js';
 import { pictureIn, pictureOnce } from '../pictures.js';
+import { roomPicture } from '../roomPictures.js';
 import { registerLayer } from './layers.js';
 import { wallsOf, bakeWalls } from './walls.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK, PTS } from './quality.js';
@@ -26,9 +27,9 @@ export async function materialFile(name, dir = MATERIAL_DIR) {
 const LATE = { 'moon/moon_256.jpg': () => { const im = MOON.face?.image; return im?.complete && im.naturalWidth ? im : null; }, 'earth/earth_day.jpg': () => EARTH.day?.image, 'earth/earth_lights.jpg': () => EARTH.lights?.image }; // (moon.js, globe.js: asked for when they are to be seen; looked for each frame till then)
 const turned = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d'); x.translate(0, im.height); x.scale(1, -1); x.drawImage(im, 0, 0); return c; };
 const pixels = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height).data; };
-const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob()); };
-const ONCE = { has: (file) => /^pictures\/(signs|stunt-)/.test(file), flip: (file) => !file.includes('signs-text') }; // (big, and only the renderer's: decoded the way up it wants, and let go of)
-export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: ONCE.flip(file) }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
+const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none' }); /* (a cut-out's colours under what is clear: read between the texels at its edge) */ };
+const ONCE = { has: (file) => /^pictures\/(signs|stunt-|tunnel-sign|hangar-)/.test(file), flip: (file) => !file.includes('signs-text') }; // (big, and only the renderer's: decoded the way up it wants, and let go of)
+export const FILES = { material: materialFile, picture: (file) => { if (file.startsWith('assets/hangar/')) return roomPicture(file); if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: ONCE.flip(file) }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
 
 const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/', WALLS = 'walls/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
@@ -110,21 +111,24 @@ const STAGES = new WeakMap(); export const stageOf = (gfx) => { const g = gfx.ra
 
 // ---- a layer set up and drawn in C++ (kern/setup.h): registered as any other (layers.js), its materials and pictures held from its making to its end, its struct one line of the frame's
 // (src/showK.js). of(ctx) -> what it is of: { E: the module whose it is, a: its addresses (setup.h layerNew), wx: the weather it reads }, null: none yet (asked again each frame), false: not on this flight. feed(ctx, v, frame):
-// its numbers for a frame -> to be seen (streams: also asked in a page frame the renderer skips, for what it sends meanwhile); null: not a line of this frame at all. more(ctx): a picture it takes that only the page knows of. a may be a function: what it puts in the module's arena lies there till the layer is made. over(ctx, C): it is gone. still(ctx, C) -> false: what it is of is another one now, it is made again
-export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = null, over = null, streams = false, more = null, ...def }) {
+// its numbers for a frame -> to be seen (streams: also asked in a page frame the renderer skips, for what it sends meanwhile); null: not a line of this frame at all. more(ctx): a picture it takes that only the page knows of. a may be a function: what it puts in the module's arena lies there till the layer is made. over(ctx, C): it is gone. tiers: the quality may change while it is up (the hangar's): it is made again once what that one takes is there, drawn as it was till then. still(ctx, C) -> false: what it is of is another one now, it is made again
+export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = null, over = null, streams = false, tiers = false, more = null, ...def }) {
   registerLayer({
     id, views: ['flight'], ...def,
-    async create(ctx) { ctx.C = null; if (of(ctx) === false) return; const S = (ctx.stage = stageOf(ctx.gfx)); if (!(ctx.hold = S.hold(id, more?.(ctx) ?? null))) return; await ctx.hold.ready; ctx.held = true; make(ctx); },
-    update(ctx, frame) { if (!ctx.held) return; if (ctx.C && still && !still(ctx, ctx.C)) end(ctx); if (!ctx.C && !make(ctx)) return; const on = feed(ctx, ctx.C.line.v, frame); if (on != null) ctx.C.line.go(on); },
+    async create(ctx) { ctx.C = null; if (of(ctx) === false) return; const S = (ctx.stage = stageOf(ctx.gfx)); if (!(ctx.hold = S.hold(id, more?.(ctx) ?? null))) return; ctx.tier = S.v[1]; await ctx.hold.ready; ctx.held = true; make(ctx); },
+    update(ctx, frame) { if (!ctx.held) return; if (tiers && ctx.tier !== ctx.stage.v[1]) again(ctx); if (ctx.C && still && !still(ctx, ctx.C)) end(ctx); if (!ctx.C && !make(ctx)) return; const on = feed(ctx, ctx.C.line.v, frame); if (on != null) ctx.C.line.go(on); },
     ...(streams ? { stream(ctx, frame) { const C = ctx.C; if (frame.draw || !C || !frame.camera || (still && !still(ctx, C)) || feed(ctx, C.line.v, frame) == null) return; const p = frame.camera.position; C.E.showStream(C.line.at, p.x, p.y, p.z); C.pen.send(); } } : {}),
-    dispose(ctx) { end(ctx); if (ctx.hold) ctx.stage.let(ctx.hold); ctx.hold = null; },
+    dispose(ctx) { end(ctx); if (ctx.hold) ctx.stage.let(ctx.hold); if (ctx.next) ctx.stage.let(ctx.next); ctx.hold = ctx.next = null; },
   });
   function end(ctx) {
     const C = ctx.C, S = ctx.stage; if (!C) return; ctx.C = null; C.line.end(); C.E.layerEnd(C.E === S.E ? S.p : 0, ctx.hold.no, C.p); C.pen.p = 0; C.pen.send(); ctx.pen = null; over?.(ctx, C); if (C.E !== S.E) letGo(C.E);
     if (C.wx) { const p = C.wx.p; C.wx.let(); if (!--C.sky.n) S.sky.delete(p); }
   }
+  function again(ctx) {
+    const S = ctx.stage; if (ctx.next) S.let(ctx.next); ctx.tier = S.v[1]; const h = (ctx.next = S.hold(id)); h?.ready.then(() => { if (ctx.next !== h) return; end(ctx); S.let(ctx.hold); ctx.hold = h; ctx.next = null; make(ctx); }, () => {});
+  }
   function make(ctx) {
-    const o = of(ctx); if (!o) return false; const S = ctx.stage, { E, a = [], wx = null } = o; if (E !== S.E) keep(E); /* (its World may go first) */ begun(E); /* (before anything is made there: a place's first records for this renderer start its numbers) */ E.areset(); const L = typeof a === 'function' ? a(E) : a, at = E.aalloc(L.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, at, L.length).set(L);
+    const o = of(ctx); if (!o) return false; const S = ctx.stage, { E, a = [], wx = null } = o; if (E !== S.E) keep(E); /* (its World may go first) */ begun(E); /* (before its first records: what is made ahead of that would be another renderer's) */ E.areset(); const L = typeof a === 'function' ? a(E) : a, at = E.aalloc(L.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, at, L.length).set(L);
     const C = (ctx.C = { E, p: 0, wx, sky: null }); if (wx) { wx.hold(); C.sky = S.sky.get(wx.p); if (!C.sky) S.sky.set(wx.p, (C.sky = { n: 0, world: ctx.flight.world })); C.sky.n++; }
     ctx.pen = C.pen = new Pen(ctx, E, (C.p = E.layerNew(S.p, ctx.hold.p, at) >>> 0), null); C.pen.send(); C.line = show().line(E.layerKind(ctx.hold.no), E, C.p, C.pen, ctx.def); made?.(ctx, C); return true;
   }
