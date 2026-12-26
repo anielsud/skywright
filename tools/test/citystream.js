@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { TapeCore } from './tapecore.js';
 import { known } from './cityLook.js';
 export const nodeSuite = { files: ['kern/cityStream.h', 'kern/cityTables.h', 'kern/cityDraw.h', 'kern/town.h', 'kern/cityBuild.h', 'kern/cityJobs.h', 'kern/queue.h', 'src/realCity.js', 'src/farCity.js', 'src/solidsK.js', 'src/worldK.js', 'src/jobsK.js', 'tools/test/cityTalk.js', 'tools/test/cityLook.js', 'tools/test/ref/realCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/cityKern.js', 'tools/test/citystream.js'], headless: true };
-export const cases = () => ['low', 'medium', 'high', 'ultra', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 9 }));
+export const cases = () => ['low', 'medium', 'high', 'ultra', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 40 }));
 const HOUR = [1, 0.2, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1], own = (value) => ({ value, writable: true, configurable: true }), hash = (...L) => { const h = createHash('md5'); for (const A of L) if (A) h.update(new Uint8Array(A.buffer || A, A.byteOffset || 0, A.byteLength)); return h.digest('base64').slice(0, 12); };
 const num = String, nums = (L) => (L ? Array.prototype.join.call(L, ' ') : '-');
 // what a list has that the other hasn't, both ways
