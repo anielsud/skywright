@@ -12,12 +12,12 @@
 struct Sortie; struct Mixer; struct Pace; struct RoState;
 extern "C" {
 Sortie* game_rnNew(void* B, Mixer*, Pace*); const char* game_rnNames(); char* game_rnText(Sortie*, int which); int game_rnDo(Sortie*); int game_rnTick(Sortie*, double now, double t); int game_rnStep(Sortie*, double dt); int game_rnSettle(Sortie*, double now, int what, double first, int under, int early, int paint);
-void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
+double game_rnShare(const Sortie*); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
 Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); Pace* game_pzNew(); RoState* game_roNew(void* B); double p_clock();
 OnePlace* game_worldNew(); void game_worldIn(OnePlace*); void game_worldEnd(OnePlace*);
 void game_plOpen(PlaceData*, void* lay, const double* d, int tier, int flags, int squared); void game_plHas(uint32_t files); int game_plStep(); const char* game_plWhy(); const char* game_plName(int k); const double* game_plSay(); void game_plAgain(uint32_t dice);
 const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_ogBegan(Flying*); void game_ogOpened(); void game_ogStand(); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
-const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); void game_ogEnd(Flying*); double* designs_stockAll();
+const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
 }
 void (*runDraws)(const Ran&, bool) = nullptr;
 namespace {
@@ -57,7 +57,7 @@ struct Run {
     void drain() {
         for (;;) {
             if (W) game_worldIn(W->home); const int d = game_rnDo(S); game_worldIn(nullptr); if (!d) return;
-            switch (d >> 8) { case MAKE: make(); break; case UNMAKE: unmake(d & 255); break; case QUALITY: case SIZE: case RATIO: out.ratio = n("ratio"); break; case PAINTED: break; case TUNNEL_ON: case TUNNEL_OFF: break; }
+            switch (d >> 8) { case MAKE: make(); break; case UNMAKE: unmake(d & 255); break; case QUALITY: case SIZE: case RATIO: break; /* (looked at each frame) */ case PAINTED: break; case TUNNEL_ON: case TUNNEL_OFF: break; }
         }
     }
     void frame(double now, double aspect, int busy) {
@@ -68,7 +68,7 @@ struct Run {
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
         if (!heard) game_sndNow(M, p_clock() / 1000);
-        drain(); if (n("warm") != 0 || n("state") == 1) game_rnPaint(S, share, busy, busy); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_"));
+        drain(); if (n("warm") != 0 || n("state") == 1) game_rnPaint(S, share, busy, busy); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_")); out.ratio = n("ratio"); out.share = game_rnShare(S);
     }
 } R;
 // flight.h HEAD's names, in their order: the block's own list
@@ -82,6 +82,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
+Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 std::string runSays() {
     char b[700]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
     snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"}",

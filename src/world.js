@@ -33,7 +33,7 @@ export const HIGH_UP = 9000, HIGH_DOWN = 8000;
 export const FAR_SINK = [9000, 14000];
 import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
-import { CloseUpK } from './closeUpK.js';
+import { CloseUpK, closeSize } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
 import { airportGate } from './airportKit.js';
 import { infieldPaint, paintInfieldImagery } from './airportGround.js';
@@ -178,7 +178,7 @@ export class World {
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
     this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
-    this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
+    this.near = new CloseUpK(this, closeSize(this.qName)[0], this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
   layoutEdge(opts) { this.layout.early(...opts.layoutAt, true); } // (its edge heights are today's terrain's, built now)
@@ -298,7 +298,7 @@ export class World {
   sampleCoarse(x, z) { return this.ground.sampleCoarse(x, z); }
   // the close-up ground's size (cells) and spacing (metres), kern/closeup.h. Beside a road the ground is level for DS * 1.45 m before a cutting rises
   // (RoadSurface bench): a detail triangle that reaches into the road's footprint has no vertex up the cutting
-  detailGrid() { return this.qName === 'ultra' ? [256, 2] : this.qBase === 'high' ? [192, 2.5] : this.qName === 'low' ? [96, 4] : [128, 3]; }
+  detailGrid() { return closeSize(this.qName)[1]; }
   heightAt(x, z) { return this.sampleGrid(x, z); }
   maxGround(x, z) { return WorldK.of(this).E.top(x, z); } // (the highest anything stands there: bridge decks, the launch pad, ramps, rooftop helipads)
   // the nearest front-face hit on a built structure along o + d*t, t <= len (collide.js), or null; what a point is inside, or null

@@ -127,6 +127,17 @@ EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, 
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)
 EX(ogPicture) const double* ogPicture(Flying* F, const double* P, double dt, int full, double reach) { return F->picture(P, dt, full != 0, reach); } // (picture.h Out)
 EX(ogHead) const double* ogHead(Flying* F) { return F->d; } // (flight.h HEAD)
-EX(ogFx) game::Fx* ogFx(Flying* F) { return F->fx; }
+EX(ogFx) game::Fx* ogFx(Flying* F) { return F ? F->fx : 0; } // (none: 0)
+// ---- for what draws the World: its ground's own pictures as they were made, the numbers its layers begin with. alb, nor: W a side; shade: SR, what its hills shade; cover: nCover, a city's land cover (0: none). ogLent: they have been copied
+struct Lent { double alb, nor, W, shade, SR, cover, nCover, H, N, half, step, city, bed, field, seed; };
+EX(ogLand) const Lent* ogLand() {
+  static Lent o; game::Making& m = game::theMaking(); const auto p = [](const void* a) { return (double)(uptr)a; }; o = {p(m.alb), p(m.nor), (double)(m.R + 1), p(m.shade.map), (double)m.shade.SR, m.data->spot.city ? p(m.paving) : 0, (double)m.nCover, p(m.H), (double)m.N, m.half, m.step, m.data->spot.city ? 1.0 : 0.0, p(m.bed), p(m.sky), (double)m.data->spot.seed}; return &o;
+}
+EX(ogLent) void ogLent() { plLet(0); }
+// what is known of it for the choice of what its layers may need warmed (stage.h fact; the rest stays unsaid, and holds either way)
+EX(ogFacts) void ogFacts(i8* f) { const game::Making& m = game::theMaking(); const auto& w = m.wx->s; const bool storm = w.dark > 0 || w.storm != 0; f[fact::city] = m.data->spot.city != 0; f[fact::reef] = m.bed && m.bed->reef != 0; f[fact::shore] = m.bed && m.bed->ni != 0; f[fact::rain] = w.rain > 0; f[fact::snow] = w.snow > 0; f[fact::cover] = w.cover > 0.01; f[fact::lamps] = w.lightsK > 0.29 || storm; f[fact::unlit] = w.lightsK < 0.31 || storm; f[fact::lights] = w.night != 0 || w.dark > 0.5 || storm; }
+// what its hills shade, by the light as it is now (src/world.js relit): ms more of it, if the light has moved -> 1: all of it is there anew (ogLand's shade), to be sent
+namespace game { struct Shading { V3 at; i32 has, busy; };
+EX(ogShade) int ogShade(Shading* s, double ms) { const V3 d = theMaking().wx->s.lightDir; if (!s->has || len(d - s->at) > 0.01) { s->has = s->busy = 1; s->at = d; plShade(d.x, d.y, d.z); } if (!s->busy || plShadeRows(ms) > 0) return 0; s->busy = 0; return 1; } }
 EX(ogEnd) void ogEnd(Flying* F) { F->end(); hfree(F); }
 #undef OG

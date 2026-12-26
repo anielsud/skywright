@@ -28,10 +28,12 @@ for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
 for f in $(grep '^static const Pic PICT' -A 6 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
   g="assets/$f"; [ -f "$g" ] || g="$f"; mkdir -p "$T/assets/$(dirname "$f")"; cp "$g" "$T/assets/$f"; done
+mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/" # (the ground's own three: game.cpp paving)
+node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$T/assets/parts.bin" > /dev/null # (what each part of a vehicle is: kern/outing.h)
 cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
 # the stored photographs' opener (gfx/photo/photo.h): Basis Universal's reader, as it comes with Filament, built once; which there are (src/photos.js)
 B="$FIL_SRC/third_party/basisu"; CXX=$(ls -d "${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"/ndk/*/toolchains/llvm/prebuilt/*/bin | tail -1)/aarch64-linux-android33-clang
 [ -f "$J/basis-2.1.o" ] || { "$CXX++" -std=c++17 -O3 -w -DNDEBUG -fPIC -fno-exceptions -fno-rtti -DBASISD_SUPPORT_KTX2_ZSTD=1 -I"$B" -c "$B/transcoder/basisu_transcoder.cpp" -o "$T/basis.o"; mv "$T/basis.o" "$J/basis-2.1.o"; }
 [ -f "$J/zstddec.o" ] || { "$CXX" -O3 -w -fPIC -c "$B/zstd/zstddeclib.c" -o "$T/zstd.o"; mv "$T/zstd.o" "$J/zstddec.o"; }
 mkdir -p "$T/inc"; node -e 'const s = require("fs").readFileSync("src/photos.js", "utf8"), m = /export const PHOTOS = (\{.*?\}\s*\});/s.exec(s); for (const [k, v] of Object.entries(Function("return " + m[1])())) console.log(`{ "${k}", ${v.hi}, ${v.far}, ${v.block} },`)' > "$T/inc/photos.inc"
-INCS="${INCS:-} $DEFS -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -I$B -I$T/inc" OBJS="$J/basis-2.1.o $J/zstddec.o" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/sky.cpp" "$D/hooks.cpp" "$D/stageHost.cpp" "$D/placeHost.cpp" "$D/store.cpp" "$D/store_app.cpp"
+INCS="${INCS:-} $DEFS -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -I$B -I$T/inc" OBJS="$J/basis-2.1.o $J/zstddec.o" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/game.cpp" "$D/run.cpp" "$D/hooks.cpp" "$D/stageHost.cpp" "$D/placeHost.cpp" "$D/store.cpp" "$D/store_app.cpp"
