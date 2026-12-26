@@ -37,7 +37,12 @@ export class Side {
     return [...C.draw].map(([id, d]) => { const s = set.get(id); return [C.mi.get(d.mi).name, d.shown ? 'on' : 'off', d.cast ? 'casts' : '', nums(d.m.slice(12)), num(d.m[0]), 'mesh', this.meshOf(d.mesh), ...(d.shown ? [d.from, d.count, 'within', JSON.stringify(d.within ?? 0), 'tested', nums(d.tested?.slice(0, 6)), 'parts', d.parts ? `${d.parts.near} ${d.parts.flags} ${d.parts.levels} ${d.parts.list.length} ${hash(Buffer.from(d.parts.list.map((p) => `${p.from} ${p.count} ${p.level} ${nums(p.box)}`).join()))}` : '-', 'hides', d.hides ? `${d.live} ${d.hides.map((h) => `${num(h.x)} ${num(h.y)} ${num(h.z)} ${num(h.hl)}`).sort().join(',')}` : '-', 'set', s ? `${s.count} ${hash(Buffer.from(recs(s)))}` : '-'] : ['hidden'])].join(' '); });
   }
   // every solid, as a line
-  solid() { const G = this.city.grid, [L] = G.values(); return L.map((e) => [nums(e.slice(0, 9)), e.tile, e.dk, e.below, e.through ? 'through' : '', JSON.stringify(e.passage ?? 0), e.fixed, e.look, e.type].join(' ')); }
+  solid() { const G = this.city.grid, [L] = G.values(); return L.map((e) => [nums(e.slice(0, 9)), e.tile, e.dk, e.below, e.through ? 'through' : '', JSON.stringify(e.passage ?? 0), e.fixed, JSON.stringify(e.look ?? 0), e.type].join(' ')); }
+  // some irregular buildings' boxes, worked out as something touches them (src/realCity.js lazyBoxes), once the building lines about their tiles are in; as a line each
+  async boxes(prime) {
+    const [L] = this.city.grid.values(), K = L.filter((e) => e.dk && Object.getOwnPropertyDescriptor(e, 'parts')?.get).map((e) => [e.dk + ' ' + nums(e.slice(0, 4)), e]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).filter((_, i) => i % 40 === 0); await prime([...new Set(K.map(([, e]) => e.tile).filter(Boolean))]);
+    return K.map(([k, e]) => `${k} ${JSON.stringify(e.parts?.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) ?? 0)}`);
+  }
 }
 
 export async function runCase(c) {
@@ -71,6 +76,7 @@ export async function runCase(c) {
       steps += await rest(`damage ${k}`); seen.push(look(`damage ${k}`));
     }
   }
+  { const o = A.city, n = B.city, a = await A.boxes((T) => o.lines.prime(T.map((t) => o.tiles.get(t)))), b = await B.boxes(async (T) => { for (const t of T) for (let i = 0; !n.linesOf(n.tiles.get(t)); i++) { if (i > 3000) { no('boxes', `tile ${t}'s lines never came`); break; } await new Promise((f) => setTimeout(f, 1)); } }), k = say('boxes', 'at the end', a, b); ok("the same boxes of irregular buildings", 'boxes', `${k} looked at`, k > 40); }
   const h = (s) => s.city.helipads.map((p) => (p.roof ? [num(p.roof.y), JSON.stringify(p.roof.box, (_, v) => (typeof v === 'number' ? num(v) : v)), nums(p.roof.P.flat()), p.roof.g].join(' ') : '-')); say('known', 'helipads', h(A), h(B));
   const c0 = B.city.read(0), cs = A.city.stats; say('known', 'stats', [cs.tall, cs.tris].map(String), [c0[0], c0[1]].map(String));
   if (fitted && !(A.city.far && B.city.far && B.city.far.info().shown)) no('rest', 'no far city'); ok('all of it made', 'rest', `${steps} steps`); ok('the same drawables, of the same bytes', 'draw', seen.join(', ')); ok('the same solids', 'solid'); ok('the same known of it', 'known'); if (work) { const n = B.city.read(0)[26]; ok('made in the workers', 'work', `${Hand.all.length} of them, ${n} tall groups`, n > 10); } ok('the rest of the skyline after the start', 'later', `${early} buildings, then ${c0[0]}`, early > 0 && early < c0[0]);
