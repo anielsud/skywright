@@ -46,7 +46,7 @@ export class CityK extends Lasting {
   }
   end() { this.queue.length = 0; this.E.ctFree(this.p); this.E.hfree(this.t); }
   left() { this.E.ctLeave(this.p, 1); }
-  leave(over) { if (this.held) this.E.ctLeave(this.p, 0); super.leave(over); } // (its layer's end: kern/setup.h layerEnd)
+  leave(over) { if (this.held) { this.E.ctLeave(this.p, 0); this.pen.send(); } super.leave(over); } // (its layer's end: kern/setup.h layerEnd)
   casts(on) { this.E.ctCast(this.p, on ? 1 : 0); } // (its layer casts shadows on this tier)
   tmp(a) { new Float64Array(this.E.memory.buffer, this.t, 32).set(a); return this.t; }
   heap(A, f) { const p = putIn(this.E, A); f(p); this.E.hfree(p); }
