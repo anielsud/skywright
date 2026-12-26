@@ -6,8 +6,8 @@ release changed; and the files themselves concatenated into packs of about PACK_
   python3 tools/manifest.py [ROOT] [--site]
   python3 tools/manifest.py [ROOT] --seed DIR [--stamp COMMIT,BUILT]
 
---seed (the Android app's build, tools/native/app/build.sh --real): nothing in ROOT is written. DIR gets the manifest and the page's own files,
-the copy of the site packed with the app; --stamp puts that in src/version.js as the deploy does.
+--seed (the Android app's build, tools/native/app/build.sh --real): nothing in ROOT is written. DIR gets the manifest, the page's own files and
+those a first start needs (FIRST), the copy of the site packed with the app; --stamp puts that in src/version.js as the deploy does.
 
 --site (the deploy's): the files of ONLY_PACKED, which the game reads through src/packs.js, are then taken off the site by themselves:
 without it every byte is there twice, and the site has a limit of 1 GB. NEVER in a checkout: it deletes them.
@@ -53,6 +53,8 @@ PACK_MB = 8
 # not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|groundmap\.png)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
+# packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
+FIRST = re.compile(r'assets/(models|people|hangar|pictures)/')
 LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
 
 
@@ -138,7 +140,7 @@ def main():
     with open(OUT, 'w') as f:
         json.dump({'v': 2, 'core': CORE, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs, 'page': [f[:3] for f in page]}, f, separators=(',', ':'))
     if SEED:
-        ahead = [f for f in page if not f[0].startswith(('assets/real/', 'tex/'))]  # (NOT_AHEAD's pictures are fetched like any place file)
+        ahead = [f for f in page if not f[0].startswith(('assets/real/', 'tex/'))] + [f for f in files if FIRST.match(f[0])]  # (not NOT_AHEAD's pictures: fetched like any place file)
         for f in ahead:
             p = os.path.join(SEED, f[0]); os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, 'wb') as out:

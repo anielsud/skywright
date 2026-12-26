@@ -120,8 +120,7 @@ ok('Success' in adb('install', '-r', real), 'the real app installs over it (same
 said('web: cleared', 90); ok(any('workers and caches 1 ' in l for l in log()), said('web: cleared')); said('saves: kept'); shot('upgraded'); time.sleep(3)
 ok(js(REAL, STORAGE).get('skywright.designs') == SAVED['skywright.designs'], 'the saved vehicle is still there')
 w = js(REAL, WEB); old_caches = [c for c in w['caches'] if c != 'skywright-geo-v1']; ok(w['workers'] == 0 and not w['controlled'] and not old_caches and w['url'] == SITE + 'index.html', f"the worker and its caches are gone, at the same address ({w})")
-time.sleep(30); shot('first-offline'); seen = js(REAL, "({ splash: !!document.querySelector('#splash:not(.hide)'), message: document.querySelector('#splash .boot-msg, #loading p')?.textContent || '', agent: navigator.userAgent.includes('SkywrightApp/android') })")
-ok(seen['agent'], "the page knows it is in the app"); ok(not seen['splash'], f"first start in airplane mode: the game's page is up ({seen})")
+ok(js(REAL, "navigator.userAgent.includes('SkywrightApp/android')"), 'the page knows it is in the app')
 files = lambda: adb('shell', 'ls', f'/data/data/{REAL}/files/saves').split()
 ok(any(f.startswith('copy-') for f in files()), f'a copy in the app: {files()}')
 
@@ -145,7 +144,12 @@ start(f'{REAL}/com.skywright.frame.Main', '--es', 'site', 'http://127.0.0.1:1/',
 ok(js(REAL, 'location.href') == SITE + 'index.html' and not any('127.0.0.1:1' in l for l in log()), "and takes no address from whoever starts it")
 with zipfile.ZipFile(real) as z: names = z.namelist()
 ok('assets/site.txt' not in names and 'assets/seed/assets/manifest.json' in names and 'assets/seed/index.html' in names, 'the APK: the seed, no site.txt')
-adb('shell', 'am', 'force-stop', REAL)
+
+# ---- a tablet that never had it, in airplane mode
+adb('shell', 'am', 'force-stop', REAL); adb('shell', 'pm', 'clear', REAL); start(f'{REAL}/.MainActivity')
+UP = "({ splash: !!document.querySelector('#splash:not(.hide)'), message: document.querySelector('#splash .boot-msg')?.textContent || '' })"; t0 = time.time()
+while (seen := js(REAL, UP, 120))['splash'] and time.time() - t0 < 150: time.sleep(3)
+time.sleep(3); shot('first-offline'); ok(not seen['splash'], f"first start with no network: the game is up ({seen}, {time.time() - t0:.0f} s)"); adb('shell', 'am', 'force-stop', REAL)
 
 
 # ---- the update flow, in the test app against a server here
