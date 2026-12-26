@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef int i32; typedef unsigned long long uptr; typedef long long iptr;
@@ -49,8 +50,8 @@ static long laid(int th) {
 
 // ---- the city's jobs: the calls the page's side made (src/cityKern.js), one after another
 struct Arg { double block, v; }; struct Has { std::vector<u8*>& blocks; const Arg* a; };
-template <class T> static T argOf(Has h, int i) { if constexpr (__is_pointer(T)) { return h.a[i].block < 0 ? (T)0 : (T)h.blocks[(size_t)h.a[i].block]; } else return (T)h.a[i].v; }
-template <class R, class... A, int... I> static void callAt(R (*f)(A...), Has h, std::integer_sequence<int, I...>) { if constexpr (__is_pointer(R)) h.blocks.push_back((u8*)f(argOf<A>(h, I)...)); else f(argOf<A>(h, I)...); }
+template <class T> static T argOf(Has h, int i) { if constexpr (std::is_pointer_v<T>) { return h.a[i].block < 0 ? (T)0 : (T)h.blocks[(size_t)h.a[i].block]; } else return (T)h.a[i].v; }
+template <class R, class... A, int... I> static void callAt(R (*f)(A...), Has h, std::integer_sequence<int, I...>) { if constexpr (std::is_pointer_v<R>) h.blocks.push_back((u8*)f(argOf<A>(h, I)...)); else f(argOf<A>(h, I)...); }
 template <class R, class... A> static void call(R (*f)(A...), Has h) { callAt(f, h, std::make_integer_sequence<int, int(sizeof...(A))>()); }
 #define CITY_CALLS(X) X(cityReset) X(cityJobReset) X(cityDone) X(cityForget) X(cityKeep) X(cityJob) X(cityRoom) X(cityStreets) X(cityTables) X(cityInit) X(cityRecords) X(cityPrograms) X(cityStreetsIn) X(cityNoStreets) X(cityPatch) X(cityFootLow) X(cityFootTall) X(cityBuild)
 static void city(int th) {

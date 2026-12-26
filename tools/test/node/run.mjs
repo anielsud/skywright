@@ -30,7 +30,7 @@ export const SUITES = ['autoquality', 'kern', 'bench', 'squares', 'packs', 'fits
 // what building a place's World costs (ms: node/world.mjs worldAt on a quiet Mac, 2026-11; New York's also ~1.2 GB): pick
 const BUILD_MS = { nyc: 13000, lauterbrunnen: 4000, islands: 2500, canyon: 2000 }; for (const k of Object.keys(BUILD_MS)) BUILD_MS[k + ' composed'] = BUILD_MS[k], BUILD_MS[k + ' sites'] = 1; // (world.mjs worldAt: composed; sitesk.js: each its own)
 // how many workers may hold a World of New York at once: about 6.5 GB each at its largest (its new roads, squares and layout, the kernel's memory; 2026-12), so two on CI's 16 GB. Four ran it out of memory: the machine died, or crawled past its time limit.
-const HOLD_NYC = Math.max(1, Math.floor((+process.env.TEST_MEM_GB || totalmem() / 2 ** 30) / 7)), holds = (world) => (/^nyc/.test(world) ? HOLD_NYC : Infinity);
+const HOLD_NYC = Math.max(1, Math.floor((+process.env.TEST_MEM_GB || totalmem() / 2 ** 30) / 7)), ofNYC = (a) => /^nyc/.test(a), holds = (world) => (ofNYC(world) ? HOLD_NYC : Infinity), some = (mine) => [...mine].some(ofNYC);
 const modUrl = (name) => pathToFileURL(`${REPO}tools/test/${name}.js`).href;
 
 async function context() { (await import(pathToFileURL(REPO + 'src/worksK.js').href)).works.shaken = true; /* (code that holds on to a view of the vehicle works' memory fails) */ const { makePresets } = await import(pathToFileURL(REPO + 'src/design.js').href); await (await import(pathToFileURL(REPO + 'src/pictures.js').href)).picturesReady(); /* (as the game waits for them: a cabin's light reads its panels) */ return { presets: makePresets() }; }
@@ -100,19 +100,22 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   // Within a shard: longest first, handed out one at a time. A case may name what it shares with others, c.world (a
   // place's World, node/world.mjs keeps one per worker) or c.key (e.g. a vehicle's built crew): a worker is handed a case
   // for something it already has if there is one, else one for something no worker has started, else one needing none.
-  const started = new Map(); // (affinity -> how many workers have it)
+  const started = new Map(), hold = new Set(); // (affinity -> how many workers have it; the workers holding a New York, of any kind)
+  let most = 4; const watch = setInterval(() => { const g = process.memoryUsage().rss / 2 ** 30; if (g > most + 1) { most = g; console.log(`memory  ${g.toFixed(1)} GB`); } }, 1000); watch.unref();
   const t0 = performance.now(), results = [], n = Math.min(jobs, queue.length);
   console.log(`${queue.length} cases${shardN > 1 ? ` (part ${shardK}/${shardN} of ${work.length})` : ''} from ${suites.join(', ')} on ${n} workers`);
   await Promise.all(Array.from({ length: n }, () => new Promise((resolve) => {
-    const w = new Worker(fileURLToPath(import.meta.url)), mine = new Set();
-    const next = () => { const job = pick(queue, mine, started, est, n); if (job) { const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); } else { w.terminate(); resolve(); } };
-    w.on('message', (m) => {
+    let w, mine, first = null;
+    // (done with New York: a new worker for the rest, its memory given back)
+    const next = () => { const job = first || pick(queue, mine, started, est, n, hold.size); if (job && !first && some(mine) && !ofNYC(aff(job))) { first = job; const was = w; was.removeAllListeners(); was.terminate().then(() => { hold.delete(resolve); start(); }); return; } first = null; if (job) { if (ofNYC(aff(job))) hold.add(resolve); const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); } else { w.terminate(); hold.delete(resolve); resolve(); } };
+    const start = () => { w = new Worker(fileURLToPath(import.meta.url)); mine = new Set(); w.on('message', (m) => {
       if (m.ready) return next();
       results.push(m);
       for (const c of m.checks) if (!c.ok || c.skip) console.log(`${c.ok ? 'skip' : knownFails[m.suite]?.[c.name] ? 'known' : 'FAIL'}  ${m.suite}: ${c.name}${c.why ? '  ' + c.why : ''}`);
       next();
     });
-    w.on('error', (e) => { results.push({ suite: '?', i: -1, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }); resolve(); });
+    w.on('error', (e) => { results.push({ suite: '?', i: -1, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }); hold.delete(resolve); resolve(); }); };
+    start();
   })));
   // Retry net: a case with a failed check (not a known failure) runs once more, alone, in a fresh worker. Passing on
   // the retry it is reported FLAKY (with the first run's failure) and does not fail the run; failing again, it fails.
@@ -170,18 +173,19 @@ function aff(j) { return j.c.world ?? j.c.key; }
 // left / o over everything left / jobs, counting the builds); and at the end only if that gets its cases done sooner
 // (all finish in (rem + b) / (o + 1) instead of rem / o: while o b < rem); else this worker is done. (b is taken 1.5x:
 // a build costs more than its own time, in memory and the other workers' slowdown.) est: the cases' estimated ms.
-function pick(queue, mine, started, est, jobs = 1) {
+function pick(all, mine, started, est, jobs = 1, held = 0) {
+  const shut = held >= HOLD_NYC && !some(mine), queue = shut ? all.filter((j) => !ofNYC(aff(j))) : all; // (as many workers hold a New York as may)
   let k = queue.findIndex((j) => aff(j) != null && mine.has(aff(j)));
   if (k < 0) k = queue.findIndex((j) => aff(j) != null && !started.has(aff(j)));
   const join = (j, early) => {
     const b = BUILD_MS[j.c.world] * 1.5, o = started.get(j.c.world) || 1; if (!b || !est) return !early; if (o >= holds(j.c.world)) return false;
-    let rem = 0, all = 0; for (const q of queue) { const e = est(q); all += e; if (q.c.world === j.c.world) rem += e; }
-    return early ? rem / o > (all + b * (o + 1)) / jobs : o * b < rem;
+    let rem = 0, sum = 0; for (const q of queue) { const e = est(q); sum += e; if (q.c.world === j.c.world) rem += e; }
+    return early ? rem / o > (sum + b * (o + 1)) / jobs : o * b < rem;
   };
   if (k < 0) k = queue.findIndex((j) => j.c.world != null && join(j, true));
   if (k < 0) k = queue.findIndex((j) => aff(j) == null);
   if (k < 0) k = queue.findIndex((j) => join(j, false));
-  return k < 0 ? undefined : queue.splice(k, 1)[0];
+  return k < 0 ? undefined : all.splice(all.indexOf(queue[k]), 1)[0];
 }
 // The work split into n shards (separate CI jobs: nothing is shared between them). Cases that share a World or a key
 // (transitively: a case with both joins the two) form a group, kept in one shard so each shard builds a place's World
@@ -217,7 +221,7 @@ function keyOf(w) { return `${w.suite}|${w.c.id ?? w.i}`; }
 function simulate(cases, jobs, est) {
   const queue = [...cases].sort((a, b) => est(b) - est(a)), started = new Map(), ws = Array.from({ length: Math.min(jobs, queue.length) }, () => ({ t: 0, mine: new Set() }));
   while (queue.length) {
-    const w = ws.filter((w) => !w.done).reduce((m, w) => (w.t < m.t ? w : m)), j = pick(queue, w.mine, started, est, ws.length); if (!j) { w.done = true; continue; }
+    const w = ws.filter((w) => !w.done).reduce((m, w) => (w.t < m.t ? w : m)), j = pick(queue, w.mine, started, est, ws.length, ws.filter((v) => !v.done && some(v.mine)).length); if (!j) { w.done = true; continue; }
     const a = aff(j); if (a != null && !w.mine.has(a)) { w.mine.add(a); started.set(a, (started.get(a) || 0) + 1); w.t += BUILD_MS[j.c.world] ?? 0; } // (and its World built)
     w.t += est(j);
   }
