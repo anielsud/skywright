@@ -1,24 +1,20 @@
-// The towns outside a city, the page's side of kern/village.h: a place's mapped buildings and piers, a chunk made when the camera comes
-// within reach of it or something first asks what's solid there (need). What's solid is kept as the city's is (solidsK.js: near, walls,
-// hit, any); a building's entry, what the walls and the tests know it by, is made when something first touches it. A chunk's
-// pieces go straight to what draws them, in the same module (homes: homesK.js, kern/homes.h).
+// The towns outside a city, the page's side of kern/placeTowns.h, where a place's mapped buildings and piers are built and drawn: those round the start with the World, then a chunk when the camera comes
+// within reach of it or something runs into it. Here: a building's entry, what the walls and the tests know it by (solidsK.js), made when something first touches it, and its own boxes.
 import * as THREE from 'three';
 import { WorldK } from './worldK.js';
 import { SolidsK } from './solidsK.js';
 import { HomesK } from './homesK.js';
-import { FACADES, facade, NCELL, facRow, facOpts } from './facades.js';
+import { FACADE_CUT } from './cityShared.js';
 import { footBoxes, fitBox, fillBare, lazyParts, Refiner, SETBACK, WORK, workSince } from './setback.js';
 import { VERGE } from './roadgrade.js';
 import { colsOf } from './netCols.js';
 import { across, putIn } from './kernMod.js';
-import { inAirport, KEEP_BUILDING } from './airportGround.js';
-import { onMarina } from './marina.js';
 import { mulberry32 } from './noise.js';
+import { textAt } from './placeK.js';
 
-const REC = 40, SOME = 16; // (numbers a building's record has; buildings a go, between looks at the clock)
+const REC = 40, [KEEP, WHOLE] = [1, 2]; // (numbers a building's record has; kern/placeTowns.h TOWN_*)
 const GLASS = 1, THROUGH = 2, IRR = 4, WET = 8, CHALET = 16, STONES = 32, TAGGED = 64, PORCH = 128, STEEPLE = 256; // (kern/village.h RF_*)
-const SIDE = 100; // m: how far from its chunk's square a building may reach
-const flatKey = (i, j) => (i + 32768) * 65536 + (j + 32768), WALL0 = [0.686, 0.631, 0.552], ROOF0 = [0.144, 0.127, 0.117]; // (what one with no wall or no roof of its own is taken to be made of)
+const WALL0 = [0.686, 0.631, 0.552], ROOF0 = [0.144, 0.127, 0.117]; // (what one with no wall or no roof of its own is taken to be made of)
 // a building's own random sequence, seeded from where its middle is (to half a metre); kern/village.h rngOf
 export const buildingRng = (seed, x, z) => mulberry32((Math.imul(Math.round(x * 2), 73856093) ^ Math.imul(Math.round(z * 2), 19349663) ^ Math.imul(seed, 83492791)) >>> 0);
 
@@ -29,73 +25,49 @@ export function streetsIn(E, net) {
   const own = K ? at('pi', R) : putIn(E, pi, E.aalloc), half = putIn(E, Float64Array.from(sets, (p) => (p.kind === 'rail' || p.minor ? -1 : p.width / 2 + VERGE)), E.aalloc), how = putIn(E, Uint8Array.from(sets, (p) => (p.closed ? 1 : 0)), E.aalloc);
   return E.vlStreets(R, ...cols, own, half, how, SETBACK);
 }
-// a chunk built: { x, z: its middle, r: round it }. shift: a run of its vertices moved up by dy
+// how the next World's are made (tools, tests): each chunk's vertices kept as they were written too (Villages.raw); no wall cut into plain pieces (cityShared.js FACADE_CUT)
+export const townsHow = () => (Villages.raw ? KEEP : 0) | (FACADE_CUT.on ? 0 : WHOLE);
+// a chunk built: { x, z: its middle, r: round it }
 class Built {
-  constructor(id, homes) { this.id = id; this.homes = homes; this.c = homes.chunk(id); this.subs = []; this.x = this.z = this.r = 0; this.geo = this; }
-  shift(first, n, dy) { if (this.attributes) { const P = this.attributes.position.array; for (let v = first; v < first + n; v++) P[v * 3 + 1] += dy; } this.homes.shift(this.c, first, n, dy); }
+  constructor(V, id) { this.id = id; this.geo = this; [this.x, this.z, this.r] = new Float64Array(V.E.memory.buffer, V.E.vlPlace(V.v, id) >>> 0, 3); }
 }
 export class Villages extends SolidsK {
-  static raw = false; static piece = null; // (tests: each chunk's vertices as they were written too, as a geometry; what copies a piece out: Built.subs)
-  // list, piers: osm.json's; the streets: W.net's; o: { chunkM, minA (m2: smaller ones left out), seed, style, det, whole }
-  constructor(W, list, piers, o) {
-    super({ E: WorldK.of(W).E }); this.W = W; this.homes = new HomesK(this.E, W.qName); this.kern = W.kern; this.M = o.chunkM; this.built = []; this.todo = new Map(); this.cur = null; this.nf = -1; this.recAt = 0; const { E } = this;
-    this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner(); this.ms = 0;
-    const nB = list.length, put = (A) => { const p = E.halloc(A.byteLength + 8) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }; let np = 0; for (const b of list) np += b[6].length;
-    const H = new Int16Array(nB * 6), S = new Uint32Array(nB + 1), P = new Int32Array(np); let q = 0; list.forEach((b, i) => { for (let k = 0; k < 6; k++) H[i * 6 + k] = Math.round(b[k] * 100); const f = b[6]; for (let k = 0; k < f.length; k++) P[q++] = Math.round(f[k] * 10); S[i + 1] = q >> 1; }); // (the bake's numbers: tenths of a metre)
-    const pr = [], wide = [], pp = []; for (const [area, width, f] of piers) { let on = f.length < 4; for (let k = 0; k < f.length && !on; k += 2) on = inAirport(f[k], f[k + 1], KEEP_BUILDING); if (on) continue; pr.push(area ? 1 : 0, pp.length / 2, f.length / 2); wide.push(width); for (const v of f) pp.push(v); }
-    const w0 = this.work.index; streetsIn(E, W.net); this.streetWork = this.work.index - w0; const tmp = [put(Float64Array.of(this.M, W.waterLevel, o.minA, o.seed, ...o.lodges.flat())), put(Int32Array.of(o.style, W.qName === 'low' ? 1 : 0, o.det ? 1 : 0, o.lodges.length, wide.length, o.whole ? 1 : 0)), put(Int32Array.from(pr)), put(Float64Array.from(wide))];
-    this.v = E.vlNew(put(H), put(S), put(P), nB, tmp[0], tmp[1], SETBACK, tmp[2], tmp[3], put(Float64Array.from(pp)), this.p) >>> 0; tmp.forEach((p) => E.hfree(p));
-    // (left out: what stands on the game's own airport or on the marina's patch)
-    const nS = E.vlSpans(this.v), mid = new Float64Array(E.memory.buffer, E.vlMid(this.v) >>> 0, (nB + nS) * 2), off = new Uint8Array(E.memory.buffer, E.vlOff(this.v) >>> 0, nB + nS), m = W.marinaSite;
-    for (let i = 0; i < nB; i++) { if (off[i]) continue; const x = mid[i * 2], z = mid[i * 2 + 1]; if (inAirport(x, z, KEEP_BUILDING)) off[i] = 1; else if (m && Math.abs(x - m.x) < 1000 && Math.abs(z - m.z) < 1000) { const f = list[i][6], R = []; for (let k = 0; k < f.length; k += 2) R.push([f[k], f[k + 1]]); if (onMarina(W, R)) off[i] = 1; } }
-    const n = E.vlSort(this.v); E.vlWanted(this.v, 0, 0, 1e9); const ids = new Int32Array(E.memory.buffer, E.vlOut(this.v) >>> 0, n), at = E.vlBlocks(this.v) >>> 0, B = new Int32Array(E.memory.buffer, at, n * 5); for (const c of ids) this.todo.set(flatKey(B[c * 5], B[c * 5 + 1]), c);
+  static raw = false; // (tests: each chunk's vertices as they were written too, as a geometry)
+  // the towns the World's build has made; those of the tools' own roads are made here
+  constructor(W) {
+    const { E } = WorldK.of(W); let v = E.vlTowns(0) >>> 0; if (!v) { streetsIn(E, W.net); v = E.vlTowns(1) >>> 0; if (textAt(E, E.plWhy())) throw new Error(textAt(E, E.plWhy())); } const [S, H] = new Float64Array(E.memory.buffer, E.vlParts(v) >>> 0, 2);
+    super({ E, p: S }); this.v = v; this.W = W; this.homes = HomesK.at(E, H); this.kern = W.kern; this.of = []; this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner();
   }
-  free() { this.homes.free(); if (this.v) { this.E.vlFree(this.v); this.v = 0; } super.free(); }
+  free() { this.homes.free(); if (this.v) { this.E.vlEnd(this.v); this.v = this.p = 0; } super.free(); }
+  get parts() { const { E } = this, [, , n, at, open, ms, ...load] = new Float64Array(E.memory.buffer, E.vlParts(this.v) >>> 0, 10); return { built: Array.from(new Int32Array(E.memory.buffer, at, n)), open, ms, load }; }
+  chunk(id) { let o = this.of[id]; if (!o) { o = this.of[id] = new Built(this, id); this.rawOf(o); } return o; }
+  // those built with anything in them, in the order they were (tools, tests); m: as they were written, where that is kept
+  get built() { return this.parts.built.map((id) => this.chunk(id)); }
   get stats() { const s = new Int32Array(this.E.memory.buffer, this.E.vlStats(this.v) >>> 0, 16); return { n: s[0], roof: [...s.subarray(1, 7)], tiered: s[7], balcony: s[8], porch: s[9], walk: s[10], steeple: s[11], cut: s[12], dropped: s[13], through: s[14], flat: s[15] }; }
   get work() { const w = new Float64Array(this.E.memory.buffer, this.E.vlWork() >>> 0, 4); return { index: w[0], tests: w[1], cells: w[2], verts: w[3] }; }
   // ---- building
-  // the facade programs the page has, in; those a go made, out, under the same ids
-  programs(out) {
-    const { E } = this; if (!out) { if (this.nf === FACADES.count) return; const L = FACADES.list(), D = new Float64Array(E.memory.buffer, E.vlFacades(L.length) >>> 0, L.length * 16); L.forEach((o, i) => facRow(o, D, i * 16)); E.vlFacades(-1); this.nf = L.length; return; }
-    const n = E.vlFacadeN(); if (n === this.nf) return; if (n < 0) throw new Error('facade programs: table full'); const D = Float64Array.from(new Float64Array(E.memory.buffer, E.vlFacades(n) >>> 0, n * 16).subarray(this.nf * 16)); for (const o of facOpts(D)) if (facade(o) !== NCELL + this.nf++) throw new Error('village: a facade program out of step');
-  }
-  // some of the chunk being made: 1 done
-  some() {
-    const { E, cur } = this; if (cur.left) { this.programs(false); cur.left = E.vlRun(this.v, SOME); this.programs(true); if (!cur.left && Villages.raw) this.keepRaw(cur.o); return 0; }
-    const p = E.vlPack(this.v) >>> 0; if (p) { this.homes.take(cur.o.c, p); if (Villages.piece) cur.o.subs.push(Villages.piece(E.memory.buffer, p)); return 0; }
-    const o = cur.o, at = this.homes.done(o.c); this.cur = null; if (at) { Object.assign(o, at); this.built.push(o); }
-    const LY = this.W.layout?.active; if (LY?.size) for (const c of [...LY.values()]) { const L = c.L, S = this.M / 2 + 300; if (Math.abs(L.x0 + L.size / 2 - o.x) < S + L.size && Math.abs(L.z0 + L.size / 2 - o.z) < S + L.size) this.relayout({ x0: L.x0, z0: L.z0, x1: L.x0 + L.size, z1: L.z0 + L.size }); } // (chunks of the layout already in under it)
-    return 1;
-  }
-  begin(c) { for (const [k, id] of this.todo) if (id === c) { this.todo.delete(k); break; } this.E.vlBegin(this.v, c); this.of ||= []; this.cur = { left: 1, o: (this.of[c] = new Built(c, this.homes)) }; }
-  finish() { const t = performance.now(); while (this.cur && !this.some()); this.ms += performance.now() - t; }
-  wanted(x, z, r) { const n = this.todo.size && this.v ? this.E.vlWanted(this.v, x, z, r) : 0; return n ? new Int32Array(this.E.memory.buffer, this.E.vlOut(this.v) >>> 0, n) : []; } // (nearest first)
   // the chunks within r, up to ms of work (nearest first): whether there's more
-  step(x, z, r, ms = Infinity) {
-    if (!this.v) return false; const t = performance.now(); let L = null, k = 0; for (;;) { if (!this.cur) { L ||= Array.from(this.wanted(x, z, r)); if (k >= L.length) { this.ms += performance.now() - t; if (!this.todo.size && this.v) this.E.vlRest(this.v); return false; } this.begin(L[k++]); } this.some(); if (performance.now() - t >= ms) { this.ms += performance.now() - t; return true; } }
-  }
+  step(x, z, r, ms = Infinity) { const more = this.v ? this.E.vlStep(this.v, x, z, r, ms) : 0; if (more < 0) throw new Error('facade programs: table full'); return more > 0; }
+  wants(x, z, r) { return !!this.v && !!this.E.vlWants(this.v, x, z, r); }
   // all that could stand within r of (x, z), now: something is there
-  need(x, z, r) {
-    if (!this.v || (!this.todo.size && !this.cur)) return; r += SIDE; const M = this.M, i1 = Math.floor((x + r) / M), j1 = Math.floor((z + r) / M);
-    for (let i = Math.floor((x - r) / M); i <= i1; i++) for (let j = Math.floor((z - r) / M); j <= j1; j++) { const c = this.todo.get(flatKey(i, j)); if (c !== undefined) { this.finish(); this.begin(c); this.finish(); } } if (this.cur) this.finish();
-  }
+  need(x, z, r) { if (this.v) this.E.vlNeed(this.v, x, z, r); }
   all() { this.step(0, 0, 1e9); }
   // ---- what's solid
   entry(k) {
     let e = this.at[k]; if (e) return e; const { E } = this, at = (E.vlRecs(this.v) >>> 0) + k * REC * 4, f = new Float32Array(E.memory.buffer, at, REC), n = new Int32Array(E.memory.buffer, at, REC), box = (o) => ({ x: f[o], z: f[o + 1], ux: f[o + 2], uz: f[o + 3], hl: f[o + 4], hw: f[o + 5] }), F = n[32], ring = new Float64Array(E.memory.buffer, E.vlRing(this.v, k) >>> 0, n[22] * 2 + 2);
-    e = this.at[k] = [f[0], f[1], f[2], f[3], f[4]]; e.solid = true; e.of = this; e.k = k; e.fp = Array.from({ length: n[22] }, (_, i) => [ring[i * 2], ring[i * 2 + 1]]); if (F & THROUGH) e.through = true; e.dk = 'r' + n[24]; e.rng = [[this.of[n[23]], n[19], n[20]]]; e.ob = box(5); e.src = n[24];
+    e = this.at[k] = [f[0], f[1], f[2], f[3], f[4]]; e.solid = true; e.of = this; e.k = k; e.fp = Array.from({ length: n[22] }, (_, i) => [ring[i * 2], ring[i * 2 + 1]]); if (F & THROUGH) e.through = true; e.dk = 'r' + n[24]; e.rng = [[this.chunk(n[23]), n[19], n[20]]]; e.ob = box(5); e.src = n[24];
     if (F & IRR) boxesOf(this, e, ring[n[22] * 2], ring[n[22] * 2 + 1], !(F & THROUGH), [box(13)]);
     e.look = { cell: n[31], wall: f[25] < 0 ? WALL0 : [f[25], f[26], f[27]], roof: f[28] < 0 ? ROOF0 : [f[28], f[29], f[30]], glass: !!(F & GLASS) };
     Object.assign(e, { wet: !!(F & WET), kind: n[33], roof: n[34], rect: f[35], walls: f[36], chalet: !!(F & CHALET), pitch: f[37], rise: f[38], ridge: [f[11], f[12]], overMax: f[39], stones: !!(F & STONES), tagged: !!(F & TAGGED), porch: !!(F & PORCH), steeple: !!(F & STEEPLE) }); return this.live(e); // (what it was built as: tools/test/bldcheck.js)
   }
   // a baked layout chunk's surface came in: the buildings on it moved up or down onto it
   relayout(b) {
-    if (!this.v) return; this.finish(); const { E } = this, n = E.vlSettle(this.v, b.x0, b.z0, b.x1, b.z1); if (!n) return; const ks = new Int32Array(E.memory.buffer, E.vlOut(this.v) >>> 0, n), dy = new Float32Array(E.memory.buffer, E.vlDy(this.v) >>> 0, n), R = new Int32Array(E.memory.buffer, E.vlRecs(this.v) >>> 0, E.vlCount(this.v, 0) * REC), D = this.W.destruct;
-    for (let i = 0; i < n; i++) { const k = ks[i], o = k * REC, e = this.at[k]; this.of[R[o + 23]].shift(R[o + 19], R[o + 20], dy[i]); if (e) e[1] += dy[i]; } D?.shift(ks.byteOffset, dy.byteOffset, n);
+    if (!this.v) return; const { E } = this, n = E.vlRelay(this.v, b.x0, b.z0, b.x1, b.z1); if (!n) return; const ks = new Int32Array(E.memory.buffer, E.vlOut(this.v) >>> 0, n), dy = new Float32Array(E.memory.buffer, E.vlDy(this.v) >>> 0, n), R = new Int32Array(E.memory.buffer, E.vlRecs(this.v) >>> 0, E.vlCount(this.v, 0) * REC), D = this.W.destruct;
+    for (let i = 0; i < n; i++) { const k = ks[i], o = k * REC, e = this.at[k], P = this.of[R[o + 23]]?.attributes?.position.array; if (P) for (let v = R[o + 19]; v < R[o + 19] + R[o + 20]; v++) P[v * 3 + 1] += dy[i]; if (e) e[1] += dy[i]; } D?.shift(ks.byteOffset, dy.byteOffset, n);
   }
-  keepRaw(o) {
-    const { E } = this, u = new Uint32Array(E.memory.buffer, E.vlMesh(this.v) >>> 0, 20), [pos, uv, nor, col, atl, idx, n, , ni] = u, of = (T, p, k) => new T(E.memory.buffer, p, k).slice(), run = (k) => of(Uint32Array, u[k], u[k + 1]), g = new THREE.BufferGeometry(), A = (name, a, w, norm) => g.setAttribute(name, new THREE.BufferAttribute(a, w, norm));
-    if (!n) return; A('position', of(Float32Array, pos, n * 3), 3); A('normal', of(Int8Array, nor, n * 3), 3, true); A('uv', of(Float32Array, uv, n * 2), 2); A('color', of(Uint8Array, col, n * 3), 3, true); A('atl', of(Uint8Array, atl, n * 4), 4); A('dmg', new Uint8Array(n), 1); g.setIndex(new THREE.BufferAttribute(of(Uint32Array, idx, ni), 1)); g.userData.lv = { near: run(10), far: run(13) }; g.userData.sh = run(16);
+  rawOf(o) {
+    const { E } = this, p = E.vlRaw(this.v, o.id) >>> 0; if (!p) return; const u = new Uint32Array(E.memory.buffer, p, 20), [pos, uv, nor, col, atl, idx, n, , ni] = u, of = (T, p, k) => new T(E.memory.buffer, p, k).slice(), run = (k) => of(Uint32Array, u[k], u[k + 1]), g = new THREE.BufferGeometry(), A = (name, a, w, norm) => g.setAttribute(name, new THREE.BufferAttribute(a, w, norm));
+    A('position', of(Float32Array, pos, n * 3), 3); A('normal', of(Int8Array, nor, n * 3), 3, true); A('uv', of(Float32Array, uv, n * 2), 2); A('color', of(Uint8Array, col, n * 3), 3, true); A('atl', of(Uint8Array, atl, n * 4), 4); A('dmg', new Uint8Array(n), 1); g.setIndex(new THREE.BufferAttribute(of(Uint32Array, idx, ni), 1)); g.userData.lv = { near: run(10), far: run(13) }; g.userData.sh = run(16);
     o.attributes = g.attributes; o.index = g.index; o.userData = g.userData; o.m = { geometry: g, position: new THREE.Vector3() };
   }
 }

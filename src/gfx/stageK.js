@@ -12,7 +12,6 @@ import { pictureIn, pictureOnce } from '../pictures.js';
 import { roomPicture } from '../roomPictures.js';
 import { registerLayer } from './layers.js';
 import { wallsOf, bakeWalls } from './walls.js';
-import { FACADES, FAC_DATA } from '../facades.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK, PTS } from './quality.js';
 
 export const MATERIAL_DIR = new URL('../../assets/gfx/materials/', import.meta.url).href;
@@ -44,7 +43,7 @@ function names(E) {
 export class StageK {
   constructor(gfx) {
     const E = (this.E = noWorld().E); this.gfx = gfx; this.N = names(E); this.p = E.stageNew() >>> 0; this.at = E.stageIn(this.p) >>> 0; this.kept = E.stageKept(this.p) >>> 0; this.said = E.stageFacts(this.p) >>> 0; this.pen = new Pen({ def: { order: 0, bits: 1 }, casts: false, gfx }, E, this.p);
-    this.nm = this.N.mats.length; this.waits = new Map(); this.holds = new Set(); this.late = new Map(); this.sky = new Map(); this.chain = Promise.resolve(); this.last = null; gfx.onRead = (r) => this.read(r); this.words = E.stageWords() >>> 0; FACADES.listen.push(() => this.told_()); this.told_(); // (waits: a file -> who asked; late: pictures looked for; sky: a World's weather -> it)
+    this.nm = this.N.mats.length; this.waits = new Map(); this.holds = new Set(); this.late = new Map(); this.sky = new Map(); this.chain = Promise.resolve(); this.last = null; gfx.onRead = (r) => this.read(r); // (waits: a file -> who asked; late: pictures looked for; sky: a World's weather -> it)
   }
   get v() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.f = new Float64Array(b, this.at, IN + OUT); this.k = new Uint32Array(b, this.kept, (KEPT / 4) * (this.nm * 3 + this.N.pics.length)); this.kb = new Uint8Array(b, this.kept, KEPT * (this.nm * 3 + this.N.pics.length)); } return this.f; }
   out(name) { return this.v[O[name]]; }
@@ -70,7 +69,6 @@ export class StageK {
     this.settle(f);
   }
   // the ways the building walls are put together (kern/facade.h), as the page has them
-  told_() { new Uint8Array(this.E.memory.buffer, this.words, FAC_DATA.length).set(FAC_DATA); }
   // the building walls of a quality: baked, and put into the textures they are given (kern/walls.h Pic: their order; the averages after them)
   walls(f, P) {
     if (this.gfx.dead) return; const B = bakeWalls(P), E = this.E, g = this.gfx, a = E.stageWalls(this.p, f, P.px, B.n, B.levels) >>> 0; if (!a) return; this.serve(); g.flush(); const [solid, colours, data, , mean, , codes, lean, lcodes] = new Uint32Array(E.memory.buffer, a, 9).slice(), all = { width: B.w, height: B.w }; new Uint8Array(E.memory.buffer, a + 36, P.avg.length).set(P.avg);

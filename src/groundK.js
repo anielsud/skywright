@@ -25,9 +25,10 @@ export class GroundK {
     const k = G.kern; /* (the page's: worldK.js's, with the rest of the world in) */ if (k && k.Hh === G.Hh && k.rs === G.rs && k.cityD === G.cityD && k.H === G.H) return k;
     k?.free?.(); const E = buildOnce(); return (G.kern = E ? new GroundK(G, E) : null);
   }
-  constructor(G, E) {
+  // (stands: the module has all of it already: a World's own, kern/placeStand.h)
+  constructor(G, E, stands = false) {
     this.G = G; this.E = E; this.H = G.H; this.Hh = G.Hh; this.rs = G.rs; this.cityD = G.cityD; this.slots = []; this.at = new Map(); this.use = 0;
-    this.P = []; if (!G.H) return; const p = (A) => { if (!A) return 0; const l = liesAt(E, A); if (l) return l; /* (made there: no second copy) */ const q = putIn(E, A); this.P.push(q); return q; }, D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
+    this.P = []; if (!G.H || stands) return; const p = (A) => { if (!A) return 0; const l = liesAt(E, A); if (l) return l; /* (made there: no second copy) */ const q = putIn(E, A); this.P.push(q); return q; }, D = G.cityD, F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v);
     const g = [G.H, G.Hh, D?.L, D?.t].map(p); E.areset();
     E.groundSet(putIn(E, F(G.half, G.step, G.hStep || 1, G.lsize || 1, D?.st || 1), E.aalloc), putIn(E, I(G.N, G.hR || 0, D?.R || 0), E.aalloc), ...g);
     const R = G.rs; if (!R) return;

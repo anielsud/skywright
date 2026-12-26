@@ -6,7 +6,7 @@ import { putIn } from '../../src/kernMod.js';
 const answer = (E, n) => new Float64Array(E.memory.buffer, E.answer() >>> 0, n);
 // ks: the cells' numbers in the grove (cellAt's k), or with cc (12 numbers a cell: their corners' colours) in the lawn
 export function jobOf(F, ks, cc = null, id = 1) {
-  const E = F.grown().on(F.w.kern), p = putIn(E, Int32Array.from(ks), E.halloc), c = cc ? putIn(E, Float64Array.from(cc), E.halloc) : 0; E.gnJob(F.p, p, ks.length, c); const [at, n] = answer(E, 2), b = new Uint8Array(E.memory.buffer, at, n).slice(); E.hfree(p); if (c) E.hfree(c); return { id, kind: cc ? TUFTS : CELLS, b };
+  const { E } = F, p = putIn(E, Int32Array.from(ks), E.halloc), c = cc ? putIn(E, Float64Array.from(cc), E.halloc) : 0; E.gnJob(F.p, p, ks.length, c); const [at, n] = answer(E, 2), b = new Uint8Array(E.memory.buffer, at, n).slice(); E.hfree(p); if (c) E.hfree(c); return { id, kind: cc ? TUFTS : CELLS, b };
 }
 // null: it stands on ground the worker hasn't got
 export const cellsOf = (n, [t, f]) => { const T = new Int32Array(t); return Array.from({ length: n }, (_, k) => { const [n, nBase, nRest, at] = T.subarray(k * 5); return n < 0 ? null : { data: new Float32Array(f, at * 4, n * STRIDE), n, nBase, nRest }; }); };

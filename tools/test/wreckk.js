@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { putIn } from '../../src/kernMod.js';
 import { Effects } from '../../src/effects.js';
 import { debrisDrawn, debrisOf } from './records.js';
-export const nodeSuite = { files: ['kern/wreck.h', 'kern/fx.h', 'kern/game.cpp', 'src/destruction.js', 'src/effects.js', 'src/solidsK.js', 'tools/test/records.js', 'tools/test/wreckk.js'], headless: true };
+export const nodeSuite = { files: ['kern/wreck.h', 'kern/touch.h', 'kern/homes.h', 'kern/placeTowns.h', 'kern/fx.h', 'kern/game.cpp', 'src/destruction.js', 'src/effects.js', 'src/solidsK.js', 'tools/test/records.js', 'tools/test/wreckk.js'], headless: true };
 export const cases = () => ['nyc', 'lauterbrunnen', 'islands'].map((id) => ({ id, world: id, cost: id === 'nyc' ? 6 : 3 }));
 const noop = new Proxy(function () {}, { get: () => noop, apply: () => noop }), V = (x, y, z) => new THREE.Vector3(x, y, z), DT = 1 / 60;
 
@@ -40,6 +40,11 @@ export async function runCase(c) {
     for (; D.tops && f < 40; f++) { D.update(DT, fx, { x: 0, y: 0, z: 0 }, []); const F = D.falling()[0]; if (!F) break; q.fromArray(F.m); if (f % 8 === 0) for (const b2 of F.boxes) { tried++; if (D.pieceHit(V(b2.x, b2.y, b2.z).applyMatrix4(q))) hit++; } }
     add('a plane meets it where it is', tried && hit === tried, `${hit} of ${tried}`); let g = 0; while (D.tops && g++ < 1200) D.update(DT, fx, { x: 0, y: 0, z: 0 }, []); add('it lands and breaks up', !D.tops && D.info().chunks > 10, `after ${((g + f) * DT).toFixed(1)} s, ${JSON.stringify(D.info())}`);
   }
+  // a town's house: its own vertices are marked, all of them and nobody else's, and none once it is whole again (kern/touch.h paint, homes.h)
+  if (!T.city) { const E = D.K.E, H = T.grid.homes.p, m = E.halloc(32) >>> 0, marked = () => [E.hmMarked(H, m), ...new Float64Array(E.memory.buffer, m, 4)], bad = []; let some = 0;
+    for (const e of L) { D.reset(); if (marked()[0]) bad.push(`${e.dk}: marks left`); D.fx = fx; const B = D.get(e), o = B.ob; D.damage(B, D.state(B).hp * 2, V(o.x + o.ux * o.hl * 0.99, e[1] + e[3] / 2, o.z + o.uz * o.hl * 0.99), V(-o.ux, 0, -o.uz)); for (let f = 0; f < 60; f++) D.update(DT, fx, { x: e[0], y: e[1], z: e[2] }, []);
+      const [n, x0, z0, x1, z1] = marked(), want = e.rng.reduce((s, r) => s + r[2], 0), r = Math.hypot(o.hl, o.hw) + 4; if (D.states.size > 1) continue; /* (a neighbour caught it too) */ some++; if (n !== want || x0 < o.x - r || x1 > o.x + r || z0 < o.z - r || z1 > o.z + r) bad.push(`${e.dk}: ${n} marked of ${want}, ${[x0 - o.x, z0 - o.z, x1 - o.x, z1 - o.z].map(Math.round)} from its middle`); }
+    D.reset(); const [n] = marked(); E.hfree(m); add('a house\'s own vertices are marked', some > 2 && !bad.length && !n, bad.join(' | ') || `${some} houses`); }
   D.reset(); const i = D.info(), left = Object.entries(i).filter(([k, v]) => (k === 'free' ? v !== 254 : v)); add('whole again after a reset', !left.length && L.every((e, k) => Math.abs(e[3] - h0[k]) < 1e-6), `${JSON.stringify(i)}`);
   // the particles: a start is written as asked (what is sent of them: fxdraw.js)
   { const P = fx.smoke, s0 = P.look().spawns; P.add(1, 2, 3, 4, 5, 6, 7, 8, 9, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6); const k = P.look(), r = new Float32Array(fx.E.memory.buffer, k.at + ((k.head + 2999) % 3000) * 80, 20); add('a particle\'s start as asked', k.spawns === s0 + 1 && [1, 2, 3, k.t, 4, 5, 6, 7].every((v, j) => Math.abs(r[j] - v) < 1e-3) && Math.abs(r[10] - 0.5) < 1e-6 && Math.abs(r[17] - 9) < 1e-6, JSON.stringify(k));
