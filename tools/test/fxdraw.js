@@ -16,7 +16,7 @@ import { SonicFX as SonicWas } from './ref/fxlayers/sonicWas.js';
 import { collimatedHud, watched } from '../../src/liveHud.js';
 import { look } from './ref/shown.js';
 import { collimatedHud as hudWas, forgetPictures } from './ref/fxlayers/liveHudWas.js';
-import { REST, liveStats } from '../../src/liveDisplays.js';
+import { REST } from '../../src/liveDisplays.js';
 import { pictureImage, picturesReady } from '../../src/pictures.js';
 import { SOLO } from '../../src/solo.js';
 import { Look } from '../../src/look.js';
@@ -153,13 +153,13 @@ const CASES = {
     try {
       const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); if (fn === collimatedHud) lp.fns.push((S, dt) => { look(q, S, dt); watched(q); }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
       let was = [side(hudWas, 0), side(hudWas, 1)], glass = [side(collimatedHud, 0), side(collimatedHud, 1)]; const solos = () => [{ what: SOLO.DISC }, ...glass.map(({ q }) => ({ what: SOLO.HUD, mesh: q }))], ac = { root, built: { solos: solos() } }, F = { ac, effects: X }, cam = new THREE.PerspectiveCamera(), e = new THREE.Euler(), S = { ...REST, hasRetract: 1 };
-      const B = await both(['F.hud'], ['F.hud'], F, {}), had = { values: () => [...B.N.C.tex.values()].filter((T) => T.w === 512 && T.h === 512).map((T) => ({ d: new Uint8Array(T.data), n: T.writes, part: T.writes - 1 })) }; let took = 0;
+      const B = await both(['F.hud'], ['F.hud'], F, {}), had = { values: () => [...B.N.C.tex.values()].filter((T) => T.w === 512 && T.h === 512).map((T) => ({ d: new Uint8Array(T.data), n: T.writes, part: T.writes - 1 })) };
       const plain = (L) => L.map((d) => ({ ...d, tex: { ...d.tex, dyn: '' } })), sent_ = () => [...had.values()].reduce((s, h) => s + h.n, 0), as = (q) => new Uint8Array(q.numbers.E.memory.buffer, q.numbers.E.figuresPicture(q.numbers.p) >>> 0, 512 * 512); let bad = '', sent = '', idle = 0, over = 0, seen = 0, sends = 0, part = 0;
       for (let i = 0; i < 700; i++) {
         ms += 33; const inside = i % 120 < 70, gone = i % 90 > 80; if (i === 496) { for (const { q } of [...was, ...glass]) root.remove(q); was = [side(hudWas, 0)]; glass = [side(collimatedHud, 0)]; ac.built.solos = solos(); }
         e.set(i < 200 ? i / 20 : i < 300 ? Math.PI / 2 + (t() - 0.5) * 0.08 : Math.sin(i / 30), i / 25, Math.sin(i / 17) * 3); root.position.set(t() * 9000, 800, -t() * 9000); root.rotation.copy(e); root.scale.setScalar(i > 400 ? 1.3 : 1); root.updateMatrixWorld(true); cam.position.set(t() * 0.1, 1.6 + t() * 0.1, -3 + t() * 0.1).applyMatrix4(root.matrixWorld); cam.updateMatrixWorld(true); for (const { q } of [...was, ...glass]) q.visible = !gone;
         Object.assign(S, { north: i > 350 ? 29 : 0, fpmAz: (t() - 0.5) * 20, fpmEl: (t() - 0.5) * 24, gearDown: i % 60 < 30 ? 1 : 0, gearMove: i % 60 > 25 && i % 60 < 30 ? 1 : 0, kt: t() * 600, alt: t() * 30000, g: t() * 9, gMax: 5 + (i >> 6) * 0.5, mach: 0.4 + (i >> 5) * 0.1, vs: (t() - 0.5) * 9000, stall: t() < 0.2 ? 1 : 0, ab: t() < 0.5 ? 1 : 0 });
-        if (inside) for (const { lp } of [...was, ...glass]) for (const f of lp.fns) f(S, 0.033); const on = i % 31 !== 30; B.on(on); const n0 = sent_(), due = liveStats.uploads > took; B.frame(cam); if (on && !gone) took = liveStats.uploads;
+        if (inside) for (const { lp } of [...was, ...glass]) for (const f of lp.fns) f(S, 0.033); const on = i % 31 !== 30; B.on(on); const n0 = sent_(), due = glass.some(({ q: { _numbers: N } }) => N && [2, 6, 10].some((k) => new Int32Array(N.E.memory.buffer, N.E.figuresNews(N.p) >>> 0, 12)[k])); /* (some of the numbers written again, the renderer not told yet) */ B.frame(cam);
         const a = drawn(B.O), b = drawn(B.N), w = beside(plain(a), plain(b)); if (w) bad ||= `frame ${i}: ${w}`; if (b.length) seen++; if (b.some((d) => d.order === 63)) over++;
         if (on && !gone) { const n = sent_() - n0; if (n && i && i !== 496) sends += n; if (!due && n && i && i !== 496) sent ||= `frame ${i}: sent, though nothing changed`; const H = [...had.values()]; glass.forEach(({ q }, k) => { if (i % 7 === 0 || i > 690) { const A = as(q); if (!H[k] || H[k].d.some((v, j) => v !== A[j])) sent ||= `frame ${i}: glass ${k}: the renderer's isn't what's written`; } }); part = H.reduce((s, h) => s + h.part, 0); }
         idle += B.again(cam);
