@@ -4,13 +4,22 @@
 import { createHash } from 'node:crypto';
 import { TapeCore } from './tapecore.js';
 export const nodeSuite = { files: ['kern/cityStream.h', 'kern/cityTables.h', 'kern/cityDraw.h', 'kern/town.h', 'kern/cityBuild.h', 'kern/cityJobs.h', 'kern/queue.h', 'src/realCity.js', 'src/farCity.js', 'src/solidsK.js', 'src/worldK.js', 'src/jobsK.js', 'tools/test/cityTalk.js', 'tools/test/ref/realCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/cityKern.js', 'tools/test/citystream.js'], headless: true };
-export const cases = () => ['low', 'medium', 'high', 'ultra'].map((id) => ({ id, world: 'nyc ' + id, cost: 9 }));
+export const cases = () => ['low', 'medium', 'high', 'ultra', 'low workers', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 9 }));
 const HOUR = [1, 0.2, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1], own = (value) => ({ value, writable: true, configurable: true }), hash = (...L) => { const h = createHash('md5'); for (const A of L) if (A) h.update(new Uint8Array(A.buffer || A, A.byteOffset || 0, A.byteLength)); return h.digest('base64').slice(0, 12); };
 const num = (v) => (Number.isFinite(v) ? +v.toFixed(5) : String(v)), nums = (L) => (L ? [...L].map(num).join(' ') : '-');
 // what a list has that the other hasn't, both ways
 export function apart(a, b) { const n = new Map(); for (const x of a) n.set(x, (n.get(x) || 0) + 1); const more = []; for (const x of b) { const k = n.get(x) || 0; if (k) n.set(x, k - 1); else more.push(x); } return { gone: [...n].flatMap(([x, k]) => Array(k).fill(x)), more }; }
 
 const blow = (w, s, n, v) => { if (w.geo) w.geo.flag(s, n, v); else (w.dmgW ||= []).push([s, n, v]); }; // (as src/destruction.js)
+
+// the stream pool's workers, in this thread (src/streamWorker.js): each does its jobs one after another, but how many are done a frame, and whose answer comes first, is drawn by lot
+class Hand {
+  constructor(R) { this.inbox = []; this.out = []; this.run = new R(); Hand.all.push(this); }
+  postMessage(m) { if (this.dead) return; const c = (a) => (a.buffer instanceof SharedArrayBuffer ? a : a.slice()); this.inbox.push({ ...m, b: c(m.b), ext: (m.ext || []).map(c) }); }
+  one() { const m = this.inbox.shift(), r = this.run.run(m.kind, m.b, m.ext); if (m.n || r.end) this.out.push({ n: m.n, r, kd: m.kd, tq: m.tq, ts: 0, te: 0, wb: 0, wbk: {}, wbn: {}, wn: 0 }); }
+  static all = [];
+  static turn(R) { for (const h of Hand.all) { for (let k = Math.floor(R() * 4); k-- && h.inbox.length;) h.one(); } const L = Hand.all.filter((h) => h.out.length); while (L.length && R() < 0.8) { const h = L[Math.floor(R() * L.length)]; h.onmessage({ data: h.out.shift() }); if (!h.out.length) L.splice(L.indexOf(h), 1); } }
+}
 
 // one of the two, with a renderer of its own
 export class Side {
@@ -31,13 +40,14 @@ export class Side {
 }
 
 export async function runCase(c) {
-  const { nodeWorld } = await import('./node/world.mjs'), { CityScenery: Old } = await import('./ref/realCity.js'), { CityScenery: New } = await import('../../src/realCity.js'), { show } = await import('../../src/showK.js'), pics = await import('../../src/gfx/layers/wallPics.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick, STEP } = await import('../../src/stepClock.js');
-  const out = [], q = c.id, bad = new Map(), no = (k, why) => { (bad.get(k) || bad.set(k, []).get(k)).push(why); }, ok = (name, k, more = '', and = true) => { const L = bad.get(k) || []; out.push({ name: `${q}: ${name}`, ok: !L.length && !!and, detail: `${L.length} wrong${L.length ? ': ' + L.slice(0, 4).join(' | ').slice(0, 1800) : ''} ${more}` }); };
+  const { nodeWorld } = await import('./node/world.mjs'), { CityScenery: Old } = await import('./ref/realCity.js'), { CityScenery: New } = await import('../../src/realCity.js'), { show } = await import('../../src/showK.js'), { mulberry32 } = await import('../../src/noise.js'), pics = await import('../../src/gfx/layers/wallPics.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick, STEP } = await import('../../src/stepClock.js');
+  const out = [], [q, how] = c.id.split(' '), bad = new Map(), no = (k, why) => { (bad.get(k) || bad.set(k, []).get(k)).push(why); }, ok = (name, k, more = '', and = true) => { const L = bad.get(k) || []; out.push({ name: `${c.id}: ${name}`, ok: !L.length && !!and, detail: `${L.length} wrong${L.length ? ': ' + L.slice(0, 4).join(' | ').slice(0, 1800) : ''} ${more}` }); };
   const { world: W0 } = await nodeWorld('nyc', q), was = W0.towns.city, D = W0.real, sees = { position: null, quaternion: { x: 0, y: 0, z: 0, w: 1 } }; was.free();
   const states = new Map(), at = [-1500, 2500], mk = () => Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees), destruct: own({ states, restore(e) { const s = states.get(e.dk); if (s) for (const x of S) if (x.city.grid === e.of) { x.hit.forEach((o) => o.dk === e.dk && x.hit.delete(o)); x.hit.add(e); } if (s) for (const [w, a, n] of e.rng || []) (w.dmgW ||= []).push([a, n, s.flag]); } }) });
-  const A = new Side('old', (w) => new Old(w, D, W0.group), mk(), D, null, q, pics, pen), B = new Side('new', (w) => new New(w, D, W0.group), mk(), D, null, q, pics, pen), S = [A, B];
+  const A = new Side('old', (w) => new Old(w, D, W0.group), mk(), D, null, q, pics, pen), work = how === 'workers', { Runner } = await import('../../src/jobsK.js'), draw = mulberry32(11); if (work) globalThis.Worker = class extends Hand { constructor() { super(Runner); } };
+  const B = new Side('new', (w) => new New(w, D, W0.group), mk(), D, null, q, pics, pen), S = [A, B];
   const say = (k, where, a, b) => { const { gone, more } = apart(a, b); if (gone.length || more.length) no(k, `${where}: ${gone.length} missing, ${more.length} too many of ${a.length}: ${gone[0] ?? '-'} <> ${more[0] ?? '-'}`); return a.length; };
-  const cam = { x: at[0], y: 300, z: at[1] }, step = (dt = 1 / 30) => stepping(() => { sees.position = cam; stepTick(dt); for (const s of S) s.city.update(dt, cam); });
+  const cam = { x: at[0], y: 300, z: at[1] }, step = (dt = 1 / 30) => stepping(() => { sees.position = cam; stepTick(dt); for (const s of work ? [A] : S) s.city.update(dt, cam); }) ?? (work && (Hand.turn(draw), B.city.update(dt, cam)));
   const idleOld = () => { const o = A.city; return !o.tallQ?.length && !o.tallJob && !o.tallArr?.length && o.ready && !o.cwTiles?.size && !o.farQ?.length && !o.farBusy && !o.farDone?.length && !o.relJob && !o.core.late; }, idleNew = () => { const w = B.city.waiting; return !w.tall && !w.low && !w.far && !w.relief; };
   const rest = async (where) => { let n = 0; for (let still = 0; n < 6000; n++) { step(); if (n % 8 === 7) await new Promise((f) => setTimeout(f, 0)); if (!idleOld() || !idleNew()) still = 0; else if (++still > 12) break; } if (n === 6000) no('rest', `${where}: ${idleOld()} ${idleNew()} ${JSON.stringify(B.city.waiting)}`); for (let k = 0; k < 40; k++) { for (const s of S) s.frame(show, cam); const w = B.city.waiting; if (k > 2 && !w.fed && !A.city.core.queue.length && !A.city.core.stats.up && !B.city.core.stats.up) break; } return n; };
   const look = (where) => { c.look?.(where, A, B); const a = A.drawn(), n = say('draw', where, a, B.drawn()), m = say('solid', where, A.solid(), B.solid()); return `${n} ${m}`; }, seen = [];
@@ -46,6 +56,7 @@ export async function runCase(c) {
   const STOPS = [[-1500, 300, 2500], [-1200, 200, 1500], [-5200, 90, 6800], [-5200, 2500, 6800], [2500, 150, -7000], [-1500, 60, 2500]]; let steps = 0;
   for (const [k, [x, y, z]] of STOPS.entries()) {
     const [x0, y0, z0] = [cam.x, cam.y, cam.z]; for (let i = 1; i <= 40; i++) { const t = i / 40; cam.x = x0 + (x - x0) * t; cam.y = y0 + (y - y0) * t; cam.z = z0 + (z - z0) * t; step(); if (i % 5 === 0) { for (const s of S) s.frame(show, cam, i % 10 === 0); await new Promise((f) => setTimeout(f, 0)); } }
+    if (work && k === 3) { /* (a worker lost while it has jobs) */ cam.x += 3000; let h; for (let i = 0; i < 60 && !h; i++) { step(); h = Hand.all.find((x) => x.inbox.length); } if (!h) no('work', 'none had a job to lose'); h ||= Hand.all[0]; h.dead = true; h.inbox = []; h.out = []; const { warn } = console; console.warn = () => {}; h.onerror({ message: 'lost' }); console.warn = warn; cam.x -= 3000; step(); }
     /* (away and back: a tile stays a way past where it's wanted, so what is there hangs on how fast each made it on the way) */ const y1 = cam.x; cam.x += 60000; step(); cam.x = y1; step();
     steps += await rest(`stop ${k}`); seen.push(look(`stop ${k}`));
     if (k === 0 || k === 2 || k === 4) { /* a few buildings near damaged, one gone; at the last put back */
@@ -57,7 +68,7 @@ export async function runCase(c) {
   }
   const h = (s) => s.city.helipads.map((p) => (p.roof ? [num(p.roof.y), JSON.stringify(p.roof.box, (_, v) => (typeof v === 'number' ? num(v) : v)), nums(p.roof.P.flat()), p.roof.g].join(' ') : '-')); say('known', 'helipads', h(A), h(B));
   const c0 = B.city.read(0), cs = A.city.stats; say('known', 'stats', [cs.tall, cs.tris].map(String), [c0[0], c0[1]].map(String));
-  ok('all of it made', 'rest', `${steps} steps`); ok('the same drawables, of the same bytes', 'draw', seen.join(', ')); ok('the same solids', 'solid'); ok('the same known of it', 'known'); ok('the rest of the skyline after the start', 'later', `${early} buildings, then ${c0[0]}`, early > 0 && early < c0[0]);
+  ok('all of it made', 'rest', `${steps} steps`); ok('the same drawables, of the same bytes', 'draw', seen.join(', ')); ok('the same solids', 'solid'); ok('the same known of it', 'known'); if (work) { const n = B.city.read(0)[26]; ok('made in the workers', 'work', `${Hand.all.length} of them, ${n} tall groups`, n > 10); } ok('the rest of the skyline after the start', 'later', `${early} buildings, then ${c0[0]}`, early > 0 && early < c0[0]);
   for (const s of S) if (s.C.bad.length) no('refused', `${s.name}: ${s.C.bad.slice(0, 3)}`); ok('nothing refused', 'refused');
-  /* (the World first, then the layer; the other way about) */ B.city.free(); B.pen.drop(); B.K.leave(true); A.pen.drop(); A.K.leave(false); A.city.free(); if (B.C.left().length) no('gone', B.C.left().slice(0, 4)); ok('nothing left', 'gone'); W0.towns.city = null; return out;
+  /* (the World first, then the layer; the other way about) */ B.city.free(); B.pen.drop(); B.K.leave(true); A.pen.drop(); A.K.leave(false); A.city.free(); if (B.C.left().length) no('gone', B.C.left().slice(0, 4)); ok('nothing left', 'gone'); W0.towns.city = null; if (work) { delete globalThis.Worker; Hand.all.length = 0; } return out;
 }
