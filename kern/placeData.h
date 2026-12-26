@@ -187,6 +187,16 @@ EX(pdHeight) double pdHeight(const PlaceData* P, double x, double z) { return he
 EX(pdRaw) double pdRaw(const Place* P, double x, double z) { return levelled(P->lev, x, z, heightAt(P, x, z)); }
 EX(pdFine) double pdFine(const PlaceData* P, double x, double z) { const Fine& R = P->land.fine; return R.on ? fineAt(R, fineAx(x, R.x0, R.sp), fineAx(z, R.z0, R.sp)) : 0; }
 EX(pdColour) void pdColour(PlaceData* P, double x, double z) { areset(); coloursTo(&P->land, x, z, 0, 1, 0, 1, [&](int, const double* c) { memcpy(P->out, c, 24); }); } // (into out)
+// the airport's infield's colour (sRGB, into out): the mean of the ground in a ring just outside the levelled box, only plants and dry ground (no sea or lagoon, bluer than red; no concrete, shadow,
+// sand or surf), a quarter less saturated: mown grass over a whole field reads brighter than the mixed ground it's averaged from. r, g, b: the place's grass, where too little of the ring is that
+EX(pdInfield) void pdInfield(PlaceData* P, double water, double r, double g, double b) {
+  double S[3] = {0, 0, 0}, t[3] = {r, g, b}; int k = 0;
+  for (int i = 0; i < 160; i++) {
+    const double a = (i / 160.0) * 3.141592653589793 * 2, x = 100 + fcos(a) * 520, z = fsin(a) * 1320; if (heightAt(&P->land, x, z) < water + 1) continue; pdColour(P, x, z); const double *c = P->out, n = c[0] + c[1] + c[2];
+    if (c[2] > c[0] * 1.02 || c[1] < c[2] * 1.1 || n < 0.06 || n > 1.9) continue; for (int o = 0; o < 3; o++) S[o] += c[o]; k++;
+  }
+  if (k >= 12) for (int o = 0; o < 3; o++) t[o] = S[o] * (1.0 / k); const double y = 0.3 * t[0] + 0.59 * t[1] + 0.11 * t[2]; for (int o = 0; o < 3; o++) P->out[o] = t[o] + (y - t[o]) * 0.25;
+}
 // what the ground is there, as cover.png has it; -1: outside it
 EX(pdCover) int pdCover(const PlaceData* P, double x, double z) { const Sq& G = P->land.hi; const int n = P->nCover; const double i = fl((x - G.x0) / G.size * n), j = fl((z - G.z0) / G.size * n); return i >= 0 && j >= 0 && i < n && j < n ? P->cover[(int)j * n + (int)i] : -1; }
 EX(pdWater) double pdWater(const PlaceData* P, double x, double z, double m) { double h; return P->waterAt(x, z, m, h) ? h : __builtin_nan(""); }

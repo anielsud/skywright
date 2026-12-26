@@ -6,8 +6,8 @@
 #pragma once
 struct OnePlace {
   Heap* mem; Heap own; // (mem: what is made while here: its own, or HOME)
-  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site;
-  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site() {}
+  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site; game::airport::Airport air;
+  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site(), air() {}
 };
 static constinit OnePlace NOWHERE(&HOME); static OnePlace* thePlace = &NOWHERE;
 static inline Ground& theGround() { return thePlace->ground; }
@@ -27,6 +27,7 @@ static inline Flown& theFlown() { return thePlace->flown; }
 static inline Pen& thePen() { return thePlace->pen; }
 static inline Held& theHeld() { return thePlace->held; }
 static inline sites::Site& sites::theSite() { return thePlace->site; }
+static inline airport::Airport& airport::theAir() { return thePlace->air; }
 static inline vil::Made& vil::theMade() { return thePlace->village; }
 }
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }

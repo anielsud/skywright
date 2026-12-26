@@ -35,9 +35,10 @@ import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
-import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
-import { STANDS, farToo } from './airportPlan.js';
+import { CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
+import { infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
+import { STANDS } from './airportPlan.js';
+import { airport as buildAirport } from './sitesK.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
 import { StuntParks, planStunts, padsHeight } from './stuntPark.js';
@@ -88,7 +89,7 @@ export const WEATHER = {
 };
 
 // the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
-// metre at 720p) only its big faces (airportPlan.js farToo), and the parked planes as a prism a part (farLod.js)
+// metre at 720p) only its big faces (kern/airport.h poly), and the parked planes as a prism a part (farLod.js)
 const AIRPORT_FAR = 2500;
 // the parked planes: their far stand-ins (farLod.js) from this far from the apron (as traffic.js PATTERN_FAR: a Kestrel's
 // stand-in error well under a pixel at 720p), the rest of the airport still near
@@ -708,9 +709,8 @@ export class World {
   }
 
   buildAirport() {
-    const y = this.loc.rwyH, A = new Builder();
-    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs), and its far stand-in (AIRPORT_FAR), which what is built after it adds to
-    const TA = airportModel(), AF = farToo(A); A.setFrame(0, y, 0, 0); AF.setFrame(0, y, 0, 0); A.append(TA.near); AF.append(TA.far);
+    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in (AIRPORT_FAR); the airfield round them: kern/airport.h
+    const y = this.loc.rwyH, TA = airportModel(), AP = buildAirport(this, TA, RWY);
     const mat = buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns
     this.windowMats = [mat]; if (this.apronMat) this.windowMats.push(this.apronMat);
     this.beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), M.light(0x40ff80).clone()); this.beacon.position.fromArray(TA.beacon); this.beacon.position.y += y; this.group.add(this.beacon);
@@ -728,16 +728,14 @@ export class World {
     const fp = TA.lamps.p.map((v, i) => (i % 3 === 1 ? v + y : v)), fc = TA.lamps.c;
     const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); fg.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
     this.group.add(new THREE.Points(fg, this.lightsMat));
-    // the airfield's ground: mown infield, shoulders, blast pads, perimeter fence, landside road (src/airportGround.js)
-    this.airportGround = buildAirportGround(this, A, y, RWY); for (const m of this.airportGround.meshes) this.group.add(m);
+    // the airfield's ground: shoulders, blast pads, perimeter fence, landside road; its furniture: signs, light fixtures, approach lights, PAPI housings, the instrument landing's masts
+    this.airportGround = AP.ground; for (const m of AP.ground.meshes) this.group.add(m);
     this.apronLife = TA.apronLife; // (the ground equipment's footprints)
-    // the airfield's furniture: light fixtures, approach lights, PAPI housings, signs, ILS (src/airportKit.js)
-    const kit = buildAirfieldKit(this, A, y, TA.signs);
-    this.airfield = kit; this.windowMats.push(kit.signMat); kit.signs.receiveShadow = true; this.group.add(kit.signs);
-    { const g = new THREE.BufferGeometry(), c = new THREE.Color(); g.setAttribute('position', new THREE.Float32BufferAttribute(kit.points.flatMap((p) => p.slice(0, 3)), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(kit.points.flatMap((p) => c.set(p[3]).toArray()), 3)); this.group.add(new THREE.Points(g, this.rwyLightsMat)); }
-    const shell = new THREE.Mesh(A.toGeometry(), mat); shell.castShadow = shell.receiveShadow = true;
+    this.airfield = AP.kit; this.windowMats.push(AP.kit.signMat); AP.kit.signs.receiveShadow = true; this.group.add(AP.kit.signs);
+    { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(AP.lamps[0], 3)); g.setAttribute('color', new THREE.BufferAttribute(AP.lamps[1], 3)); this.group.add(new THREE.Points(g, this.rwyLightsMat)); }
+    const shell = new THREE.Mesh(AP.near, mat); shell.castShadow = shell.receiveShadow = true;
     const lod = (this.airportLOD = new FarLOD(AIRPORT_FAR, new THREE.Vector3(270, y + 10, 0))); lod.near.add(shell); this.group.add(lod);
-    const far = new THREE.Mesh(AF.toGeometry(), mat); far.receiveShadow = true; far.name = 'airport far'; lod.far.add(far); this.airportMat = mat;
+    const far = new THREE.Mesh(AP.far, mat); far.receiveShadow = true; far.name = 'airport far'; lod.far.add(far); this.airportMat = mat;
     // windsock
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 8, 8), M.paint(0xdddddd)); pole.position.set(-45, y + 4, 600); this.group.add(pole);
     const sockG = new THREE.ConeGeometry(0.7, 4, 12, 5, true); sockG.rotateX(-Math.PI / 2); sockG.translate(0, 0, 2);
