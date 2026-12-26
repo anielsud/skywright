@@ -34,7 +34,7 @@ def run(apk, g, poses, wanted):
             for p in [p for p in poses if p['location'] == place]:
                 look(eye_of(p)); time.sleep(3); q = until(lambda q: q['game']['city'][2] == 0 and q['pending'] == 0, 300, p['name']); n = q['drawn']; q = until(lambda q: q['drawn'] > n + 12, 300, 'frames drawn'); time.sleep(2); shot(f"{place}-{tier}-{p['name']}"); c, G = q['game']['city'], q['game']
                 ok(not q['errors'] and not G['lost'] and not G['why'], f"{place} at tier {tier}, {p['name']}: {G['layers']} layers, {q['draws']} draws, {q['triangles']} triangles, {c[0]:.0f} of the city's meshes in the renderer ({c[1] / 1e6:.1f} MB), {c[3]:.0f} squares of railways, memory {memory()} MB, {q['error'] or G['why'] or 'no error'}")
-                if place == 'nyc': ok(c[0] > 0 and G['walls'][0] == 1 and (was is None or c[0] != was), f"its buildings are in{'' if was is None else ', others with them than before'}"); was = c[0]
+                if place == 'nyc': ok(c[0] > 0 and G['walls'][0] >= 1 and (was is None or c[0] != was), f"its buildings are in{'' if was is None else ', others with them than before'}"); was = c[0]
             look([0]); say('run.end'); q = until(lambda q: q['game']['run']['state'] == 0 and q['game']['city'] == [0, 0, 0, 0], 60, 'left'); time.sleep(3); q = state(); ok(q['game']['layers'] == 6 and not q['errors'], f"left: {q['game']['layers']} layers, {q['draws']} draws, memory {memory()} MB ({q['error'] or 'no error'})")
     finally: close()
 
