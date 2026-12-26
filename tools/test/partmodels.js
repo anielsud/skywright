@@ -106,12 +106,14 @@ async function cabinCase() {
   }
   out.push({ name: 'the Rocket Stage has a cabin', ok: ids.includes('fus_rocket'), why: ids.join() }); return out;
 }
-// a download that fails twice is asked for a third time, past the cache; one that keeps failing says so
+// a download that fails twice is asked for a third time, straight from the network; one that keeps failing says so. And the file of the release before, which a device
+// has until the launch's download is in (sw.js answers from it, whatever the cache mode), is not the end of it: the site's is asked for
 async function failedCase() {
-  const { loadModels } = await import('../../src/partModels.js'), real = globalThis.fetch, asked = []; let bad = 2, got = null, said = '';
-  globalThis.fetch = (u, o) => { if (!String(u?.url ?? u).endsWith('hangar.bin.gz')) return real(u, o); asked.push(o?.cache || 'any'); return bad-- > 0 ? (bad ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('', { status: 503 }))) : real(u); };
-  try { got = await loadModels('hangar', [1, 1]); bad = 9; await loadModels('hangar', [1, 1]).catch((e) => { said = e.message; }); } finally { globalThis.fetch = real; }
-  const ok = !!got?.H.hangar && asked.join() === 'any,reload,reload,any,reload,reload' && /^hangar models: /.test(said); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }];
+  const { loadModels } = await import('../../src/partModels.js'), real = globalThis.fetch, asked = []; let bad = 2, got = null, said = '', old = null, after = null;
+  globalThis.fetch = (u, o) => { const at = String(u?.url ?? u); if (!/hangar\.bin\.gz(\?|$)/.test(at)) return real(u, o); asked.push(at.endsWith('?sky-dl=1') ? 'site' : 'any'); if (old) return at.endsWith('?sky-dl=1') ? real(u, o) : Promise.resolve(new Response(old)); return bad-- > 0 ? (bad ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('', { status: 503 }))) : real(u); };
+  try { got = await loadModels('hangar', [1, 1]); bad = 9; await loadModels('hangar', [1, 1]).catch((e) => { said = e.message; });
+    const b = Buffer.alloc(16); b.write('SKPM'); b.writeUInt32LE(4, 4); b.write('{}  ', 8); old = (await import('node:zlib')).gzipSync(b); const n = asked.length; after = await loadModels('hangar', [1, 1]).catch((e) => e); after = after?.H?.hangar ? asked.splice(n).join() : `${after}`; } finally { globalThis.fetch = real; }
+  const ok = !!got?.H.hangar && asked.join() === 'any,site,site,any,site,site' && /^hangar models: /.test(said); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }, { name: 'a device with the file of the release before gets the new one', ok: after === 'any,site', why: after }];
 }
 // how arrays are packed (src/modelPack.js): each way gives back the bits that went in, odd numbers too, in both modules that open them; bytes cut short, too many or spoilt are refused, never
 // read past; and so is a file in another form
