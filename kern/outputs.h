@@ -19,7 +19,7 @@ static const char* const FACT[] = {"",
   "online", "rain", "reef", "rings", "rock", "rockveg", "shore", "signs", "snow", "spot", "streaks", "streams", "unlit", "veh:vehicle_lamp_low",
   "veh:vehicle_lean_cc", "veh:vehicle_lean_decal", "veh:vehicle_lean_e1", "veh:vehicle_lean_e1_w", "veh:vehicle_lean_e2", "veh:vehicle_lean_e2_w", "veh:vehicle_lean_e3", "veh:vehicle_lean_e3_w", "veh:vehicle_lean_glass", "veh:vehicle_lean_grime", "veh:vehicle_lean_grime_w", "veh:vehicle_lean_heat", "veh:vehicle_lean_px", "veh:vehicle_lean_rmap",
   "veh:vehicle_lean_skin", "veh:vehicle_lean_skin_r", "veh:vehicle_lean_skin_w", "veh:vehicle_lean_unlit", "veh:vehicle_low", "veh:vehicle_low_a", "veh:vehicle_low_add_l0", "veh:vehicle_low_blend", "veh:vehicle_low_blend_l0", "veh:vehicle_low_clip", "veh:vehicle_low_clip_l0", "veh:vehicle_low_fin", "veh:vehicle_low_l0", "veh:vehicle_low_l8"};
-static const char* const MAP[] = {"canyon", "nyc", 0};
+static const char* const MAPS[] = {"canyon", "nyc", 0};
 static const char* const NAME[] = {"",
   "building_low", "building_low_dd", "building_low_ddn", "building_low_f", "building_low_fdd", "building_low_gtex", "building_low_cu", "building_low_dd_cu", "building_low_day", "building_low_pl",
   "building_low_pl_day", "building_low_floor", "building_low_dd_nc", "building_low_dd_nc_day", "building_low_dk", "building_low_dk_br", "building_low_dk_pt", "building_low_dk_nt", "building_low_dk_hh", "building_low_pl_dk",

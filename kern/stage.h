@@ -145,7 +145,7 @@ EX(stageIn) double* stageIn(Stage* S) { return (double*)&S->in; } // (Stage::In,
 EX(stageFacts) i8* stageFacts(Stage* S) { return S->fact; }
 EX(stageKept) const Kept* stageKept(const Stage* S) { return S->k; }
 // a name by number: what 0 a layer, 1 a fact, 2 a map, 3 a picture's file, 4 a material; 0 past the last
-EX(stageName) const char* stageName(int what, int i) { static const int N[5] = {lays::COUNT, fact::COUNT, sizeof(outputs::MAP) / sizeof(char*), pic::COUNT, mat::COUNT}; if (i >= N[what]) return 0; const char* s = what == 0 ? outputs::LAYER[i] : what == 1 ? outputs::FACT[i] : what == 2 ? outputs::MAP[i] : what == 3 ? PICT[i].file : outputs::NAME[i]; return s || what == 2 ? s : ""; }
+EX(stageName) const char* stageName(int what, int i) { static const int N[5] = {lays::COUNT, fact::COUNT, sizeof(outputs::MAPS) / sizeof(char*), pic::COUNT, mat::COUNT}; if (i >= N[what]) return 0; const char* s = what == 0 ? outputs::LAYER[i] : what == 1 ? outputs::FACT[i] : what == 2 ? outputs::MAPS[i] : what == 3 ? PICT[i].file : outputs::NAME[i]; return s || what == 2 ? s : ""; }
 EX(stageView) void stageView(Stage* S, const i32* L, int n) { S->begin(); S->view(L, n); S->end(); }
 EX(stageNow) void stageNow(Stage* S) { S->begin(); S->now(); S->end(); }
 EX(stageAsk) int stageAsk(Stage* S, int layer, int m, int twins, int sure) { S->begin(); return S->take(layer, m, twins != 0, sure != 0); }

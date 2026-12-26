@@ -29,7 +29,7 @@ static const char* const LAYER[] = {"",
 ${wrap(ids.map(S), 10)}};
 static const char* const FACT[] = {"",
 ${wrap(facts.map(S), 14)}};
-static const char* const MAP[] = {${[...maps.map(S), '0'].join(', ')}};
+static const char* const MAPS[] = {${[...maps.map(S), '0'].join(', ')}};
 static const char* const NAME[] = {"",
 ${wrap(outs.map(S), 10)}};
 // which twins a material has: 1 its shadow's, 2 its glow's
