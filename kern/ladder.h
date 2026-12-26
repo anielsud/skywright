@@ -80,12 +80,13 @@ struct MarkMesh {
     if (on) line(Q.p, Q.n, half, col, alpha);
   }
 };
+static constexpr double LAD_PX = 14; // (the letters' size: Arimo Bold at 14 px stands as the page's 13 px system bold did, which is a wider face)
 static constexpr int LAD_LABELS = 9, LAD_CW = 32, LAD_CH = 20; // (10° .. 80°, then UP: a cell each, px of the screen, one under the other)
 static void ladderMesh(const LadderList& O, MarkMesh& M, double scale) {
   const double* L = O.L.p; const int N = O.L.n;
   for (int k = 0; k < N;) {
     if (L[k] == 1) { const u32 col = (u32)L[k + 1]; const double side = L[k + 2], x = L[k + 3], y = L[k + 4]; const int what = (int)L[k + 5], cell = what < 0 ? 8 : what / 10 - 1; k += 6;
-      Say t; if (what < 0) t.s("UP"); else t.i(what); const double wide = Ink::wide(SANS, t.b, t.n, 13), mid = x + side * wide / 2;
+      Say t; if (what < 0) t.s("UP"); else t.i(what); const double wide = Ink::wide(SANS, t.b, t.n, LAD_PX), mid = x + side * wide / 2;
       // (a cell: a whole number of the screen's own pixels, and put on them, so its edges are as they were made)
       const double cw = __builtin_ceil(LAD_CW * scale), ch = __builtin_ceil(LAD_CH * scale), x0 = jround(mid * scale - cw / 2) / scale, y0 = jround(y * scale - ch / 2) / scale, x1 = x0 + cw / scale, y1 = y0 + ch / scale, v0 = (double)cell / LAD_LABELS, v1 = (double)(cell + 1) / LAD_LABELS; if (M.V.n > 65500 || !(ab(x0) < 1e6 && ab(y0) < 1e6)) continue;
       const int a = M.corner(x0, y0, 0, v0, -1, 0, col, 1); M.corner(x0, y1, 0, v1, -1, 0, col, 1); M.corner(x1, y0, 1, v0, -1, 0, col, 1); M.corner(x1, y1, 1, v1, -1, 0, col, 1); M.quad(a, a + 1, a + 2, a + 3); continue; }
@@ -105,7 +106,7 @@ struct Ladder : Kit {
   // the labels as the screen's pixels have them: red how much of a pixel the letter covers, green its dark edge (3 px wide)
   void labels(double s) {
     const int cw = (int)__builtin_ceil(LAD_CW * s), ch = (int)__builtin_ceil(LAD_CH * s), n = cw * ch * LAD_LABELS; drop(TEX, pic); u8 *fill = anew<u8>(n), *edge = anew<u8>(n), *out = anew<u8>(n * 4); memset(fill, 0, (u32)n); memset(edge, 0, (u32)n);
-    for (int k = 0; k < LAD_LABELS; k++) { Say t; if (k == 8) t.s("UP"); else t.i((k + 1) * 10); const double x = LAD_CW * s / 2, y = (k + 0.5) * ch, size = 13 * s;
+    for (int k = 0; k < LAD_LABELS; k++) { Say t; if (k == 8) t.s("UP"); else t.i((k + 1) * 10); const double x = LAD_CW * s / 2, y = (k + 0.5) * ch, size = LAD_PX * s;
       Ink F(fill, cw, ch * LAD_LABELS, 1); F.write(SANS, t.b, t.n, x, y, size, 0xffffff); Ink E(edge, cw, ch * LAD_LABELS, 1); E.write(SANS, t.b, t.n, x, y, size, 0xffffff); E.stroke(0xffffff, 3 * s); }
     for (int k = 0; k < n; k++) { out[k * 4] = fill[k]; out[k * 4 + 1] = edge[k]; out[k * 4 + 2] = 0; out[k * 4 + 3] = 255; }
     pic = texture(cw, ch * LAD_LABELS, RGBA8); texels(pic, cw, ch * LAD_LABELS, out, (u32)n * 4); tex(mi, par::mark_low::map, pic, LINEAR); scale = s;
