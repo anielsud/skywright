@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync, gunzipSync, gzipSync, constants } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { gunzip, idBytes, openWords, Pieces } from '../../src/gunzip.js';
-import { decodeRoadnet, plazas } from '../../src/roadnet.js';
+import { decodeRoadnet, plazas } from '../bake/roadnet.mjs';
 import { WASM } from '../../vendor/kern/inflate.js';
 import { instance } from '../../src/kernMod.js';
 import { cityCuts, farCuts, pack, roadCuts } from '../bake/pieces.mjs';

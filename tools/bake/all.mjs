@@ -25,8 +25,6 @@ import { gunzipSync } from 'node:zlib';
 import { serialize } from 'node:v8';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
-import { idBytes } from '../../src/gunzip.js';
 
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), LOGS = tmpdir() + '/skywright-bake/' + REPO.split('/').filter(Boolean).pop() + '/'; /* (per checkout: worktrees baking side by side don't overwrite each other's logs) */
@@ -78,17 +76,10 @@ for (const s of out) { if (s.error) { console.log(`${s.id.padEnd(14)}  FAILED: $
   if (s.cache) { const c = s.cache; console.log(`${''.padEnd(14)}  cache: solve ${c.solve ? 'hit' : 'miss'}, chunks re-checked ${c.checked}/${c.of}${'setbacks' in c ? `, setbacks ${c.setbacks ? 'hit' : 'miss'}` : ''}; World ${c.world ? 'built' : 'not built'}`); }
   if (s.lanes && !s.lanes.off) console.log(`${''.padEnd(14)}  lanes ${s.lanes.kb} KB: ${s.lanes.baked} of ${s.lanes.segments} segments baked, ${s.lanes.added} points added, worst ${s.lanes.worstCm} cm off the surface between points (${f1(s.lanes.s.all)} s)`);
   if (s.setbacks) console.log(`${''.padEnd(14)}  setbacks ${s.setbacks.kb.toFixed(0)} KB: ${s.setbacks.cut} cut, ${s.setbacks.drop} dropped, ${s.setbacks.through} with a road through (ground ${f1(s.setbacks.s.ground)} s, buildings ${f1(s.setbacks.s.buildings)} s)`); }
-// (a setbacks overlay is keyed to the layout, city.bin and the setback code it was baked with: the game ignores one whose key isn't theirs)
-for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (!existsSync(d + 'setbacks.bin.gz')) continue;
-  const k = setbacksHeader(new Uint8Array(gunzipSync(readFileSync(d + 'setbacks.bin.gz')))).key, lk = overlayKey(JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), hashBytes(idBytes(readFileSync(d + 'city.bin.gz'))), SETBACK_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
-  if (k === lk) console.log(`${id}: setbacks overlay key ${k} matches`); else { console.log(`${id}: setbacks overlay STALE: key ${k}, now ${lk} (re-bake: setbacks.mjs ${id})`); stale = true; } }
+// (every stamped file (stamps.mjs): the stamp in it, the one src/stamps.js now asks for, today's data and code; the network's last part, the stunt sites', isn't checked here)
+{ const { keep, look, said } = await import('./stamps.mjs'), { LOCATIONS } = await import('../../src/world.js'); keep(); for (const id of want) for (const r of look(LOCATIONS[id])) { console.log((r.ok ? '' : 'STALE ') + said(r)); if (!r.ok) stale = true; } }
 console.log(`(failed: chunks a check failed, kept today's roads, counted in fallback; seams: shared edges matching / compared)\nall in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
 let code = out.some((s) => s.error) || stale ? 1 : 0;
-// (and each place's network bake (src/netBake.js): baked from this data and network code; the stunt sites' part of its key isn't checked here)
-{ const { netHeader, netData, netCode, NET_CODE } = await import('../../src/netBake.js'), { LOCATIONS } = await import('../../src/world.js'), code = netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
-  for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (!existsSync(d + 'net.bin.gz')) { console.log(`${id}: no network bake (net.bin.gz)`); stale = true; continue; }
-    const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '', lk = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id], (({ fine }) => (fine ? readFileSync(d + fine) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8'))), (({ structures: f }) => (f ? JSON.parse(readFileSync(d + f, 'utf8')) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8')))) + '-' + code;
-    if (k.startsWith(lk + '-')) console.log(`${id}: network bake key ${k} matches`); else { console.log(`${id}: network bake STALE: key ${k}, now ${lk}-... (re-bake: all.mjs ${id})`); stale = true; } } }
 if (verify) { const after = owned(), diff = [];
   for (const [f, h] of after) if (before.get(f) !== h) diff.push((before.has(f) ? 'changed ' : 'new     ') + f);
   for (const f of before.keys()) if (!after.has(f)) diff.push('gone    ' + f);

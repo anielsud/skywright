@@ -3,8 +3,7 @@
 // do to you and you to them; and the records the renderer draws them from.
 // How the work is kept to what matters:
 //  - a car is a row of numbers, a lane a run of points with its cars in order along it; both stay where they are made
-//  - a lane is put in when a car first drives it (the road graph is the page's: laneGraph.js; asked where a road ends, a few dozen
-//    times a second in a city), and only lanes with cars on them are looked at
+//  - a lane of the old roads is made when a car, a turn or a choice first needs it (lanes.h: the road graph), and only lanes with cars on them are looked at
 //  - the driving is decided SIM times a second, FAR times out of sight; between, the near cars roll on at their speed
 //  - drawing is a pass of its own, once the camera is known: a car out of view costs one test, one in view is written straight
 //    into its shape's records (what the renderer takes), which say whether they changed since they were last sent
@@ -12,11 +11,11 @@
 #include "simd.h"
 #include "flight.h"
 #include "ways.h"
+#include "noise.h"
 namespace game {
-// what the page is asked: a lane at random (PICK), one some way from a point (NEAR), the one after lane a (NEXT), the way from a
-// onto b (TURN: put in with trMove), a random number,
-// the walker knocked over (1: he is) or pushed
-enum { Q_PICK, Q_NEAR, Q_NEXT, Q_TURN, Q_RND, Q_KNOCK, Q_PUSH };
+// what the page is asked: a stretch of an old road's points (POINTS: road, first point, how many, where to: x, y, z and whether it is on a deck or in a tube, 4 each), the baked layout's
+// surface at x, z where it is in (SURF: NaN, not there; KIND: what it is, -1), the walker knocked over (KNOCK: 1, he is) or pushed
+enum { Q_POINTS, Q_SURF, Q_KIND, Q_KNOCK, Q_PUSH };
 #ifdef __wasm__
 IMPORT(street) double p_street(int what, double a, double b, double c, double d);
 #else
@@ -32,12 +31,12 @@ struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 non
 struct Model { MODEL(D_) double more[39]; }; // (only: the smallest kind of new road it drives on, ways.h l_class; lod0..: its shapes' numbers, lod3 the new roads' cars' alone; h, t: its two head and tail lamps; w0..: x, y, z, radius, shape a wheel, up to 8)
 static const char TNAMES[] = CAR(S_) "|" MODEL(S_);
 
-struct Lane; struct Move { i32 A, B, T, n; double p[10]; Move* more; }; // (the way from A onto B: its turn curve's lane T (-1 none), its line through the junction)
+struct Lane; struct Graph; struct Tip; struct Move { i32 A, B, T, n; double p[10]; Move* more; }; // (the way from A onto B: its turn curve's lane T (-1 none), its line through the junction)
 struct Lane {
   double *x, *y, *z, *L; u8* fix; i32 n; double total, speed, cx, cz, r, off, last, kin, outRoll; // (L: the length to each point; fix: a point whose height is final)
   i32 group, from, to, then, lastOut; u8 loop, transient, apron, rail, jEnd, jStart, on, near; Move *mv, *moves; i32 *q, nq, cq, prev, next;
-  const ways::P3* pt; double y0, mine; i32 road, whose, fork; float apart, joined, rise; i32 before; u8 raw, leads, edge, posed; // (before: a lane that runs on into this one, -1; edge: 1 cars leave the map at its end, 2 they come onto it at its start)
-  // (q: its cars; on: in the list of lanes in use, prev, next. The new roads', driving.h: pt its points where they lie, road whose; mine, whose: when a car last had it, and which; fork: another one that starts where it does, round in a ring; apart, joined: how far along those are clear of each other, how far before its end it is in the way of one it runs together with; rise: how far its points are over or under y0; posed: far off, and where its cars are drawn is worked out since the last step (draw); raw: no cars put on it yet; leads: 1 it leads on, 2 nowhere, 0 not asked)
+  const ways::P3* pt; double y0, mine; i32 road, whose, fork; float apart, joined, rise; i32 before; u8 raw, leads, edge, posed; Tip* tip; i32 cp; // (before: a lane that runs on into this one, -1; edge: 1 cars leave the map at its end, 2 they come onto it at its start)
+  // (tip: what an old road's lane has of its place in the graph, lanes.h, 0 none; cp: the points there is room for; q: its cars; on: in the list of lanes in use, prev, next. The new roads', driving.h: pt its points where they lie, road whose; mine, whose: when a car last had it, and which; fork: another one that starts where it does, round in a ring; apart, joined: how far along those are clear of each other, how far before its end it is in the way of one it runs together with; rise: how far its points are over or under y0; posed: far off, and where its cars are drawn is worked out since the last step (draw); raw: no cars put on it yet; leads: 1 it leads on, 2 nowhere, 0 not asked)
 };
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
@@ -65,7 +64,7 @@ static bool nearLines(const double* a, int na, const double* b, int nb, double d
 static const int WAY0 = 1 << 20; struct Lanes { Lane **a, **b; Lane*& operator[](int i) const { return i < WAY0 ? a[i] : b[i - WAY0]; } };
 struct Street {
   Bump* mem; char *at, *end; // (what lasts as long as the traffic: let go together)
-  Car* C; i32 nc, nMove; Model* M; i32 nm, city, graph; double cityR, drawDist, d1, d2; // (cars: the moving ones first, then the towed carts)
+  Car* C; i32 nc, nMove; Model* M; i32 nm, city; double cityR, drawDist, d1, d2; // (cars: the moving ones first, then the towed carts)
   Lanes lanes; i32 nl, cl, nw, cw, first, tail; // (nl: the old roads' lanes; nw: numbers given to the new ones')
   double T, simAcc, camx, camy, camz, stop; double streamAcc; bool fresh; i32 frame, cam, surf, night, recycle, stepped; // (surf: the baked layout's surface is in)
   i32 *nearL, nNear, cNear, *far, nFar, *near_, nNr, *loose, nLoose, *moves, nMv, *close;
@@ -77,11 +76,13 @@ struct Street {
   // the new roads (driving.h): their squares; the rows of cars that drive there, those not in use; how far they are, how many a metre; the clock (ways.h), the last drawing's planes
   Road* road; i32 nRoad, roadsAt, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
   double lods[4]; i32 ticks, decided; // (how far off the new roads' cars go to lod1, lod2, lod3, and lose their contact shadow; steps so far; how many times one of those cars has decided: tests)
+  // (kinds: which of the types there are (cars.h) each model is) The old roads (lanes.h): their graph (0: none), the one run of chance, whether there is a baked layout; wants: 1 the lanes' baked heights are to be fetched, 2 they have been asked for
+  i32 kinds[24]; Graph* G; Rnd run; i32 laid, wants; double oldAt; bool graph() const; int row(int n); void measured(Lane& L); void circled(Lane& L); void onSurf(Lane& L); void points(int li, int i); int laneOf(int i); int pickLane(); int nearLane(double r0, double r1); int nextLane(int li); int turn(int a, int b, int t); Move* wayTo(int a, int b); void rebaked(); void relevel(double x0, double z0, double x1, double z1); void older(double x, double z);
   double dice(); bool unseen(V3 p, double r) const; int lineId(const Road& r, int sq, int i) const; void ways(bool all); void enter(int k, ways::Head* h); void leave(int k); void retire(int ci); int leadsOn(int li, int deep); int follow(int li); int way(Car& c, int k);
   double limit(const Lane& L, double s, Car* memo, int li) const; int seg(const Lane& L, double s, Car* memo, int li) const; bool yields(int ci, int t, double d, const ways::Joint& j); double gate(int ci, int li, int t, double D, double dt, bool on); void stepWay(int li, double DT); void onto(int ci); void onLine(int li, int ci); void poseOn(int li, Car& c, V3& p, V3& d); void forks(Road& r); double beside(const Lane& L, int li, double front, int ci, double& u); double merging(int ci, int li, double D, double dt, bool on); bool narrow(int ci, int li, bool take); bool rolls(int li, Lane& L); bool stuck(int li, Car& c);
-  bool spawn(int li, double s); void stream(double dt, bool fresh); static double weight(int cls); void pack(bool in); int where(double* o); bool pooled(int ci) const { return ci >= pool0 && ci < pool0 + nPool; }
+  bool spawn(int li, double s); void stream(double dt, bool fresh); static double weight(int cls); void pack(bool in); void movedOut(); void movedIn(); int where(double* o); bool pooled(int ci) const { return ci >= pool0 && ci < pool0 + nPool; }
 
-  template <class T> T* keep(int n) { const uptr z = ((uptr)n * sizeof(T) + 15) & ~(uptr)15; if (at + z > end) { const u32 s = z > (1u << 16) ? (u32)z : 1u << 16; Bump* b = (Bump*)halloc(s + 16); b->p = 0; b->more = mem; mem = b; at = (char*)b + 16; end = at + s; } T* p = (T*)at; at += z; memset(p, 0, z); return p; }
+  template <class T> T* keep(int n) { const uptr z = ((uptr)n * sizeof(T) + 15) & ~(uptr)15; if (at + z > end) { const u32 s = z > (1u << 16) ? (u32)z : 1u << 16; AtHome h; Bump* b = (Bump*)halloc(s + 16); b->p = 0; b->more = mem; mem = b; at = (char*)b + 16; end = at + s; } T* p = (T*)at; at += z; memset(p, 0, z); return p; }
   template <class T> void grow(T*& p, i32& cap, int n) { if (n <= cap) return; int k = cap ? cap * 2 : 4; if (k < n) k = n; T* q = keep<T>(k); if (cap) memcpy(q, p, cap * sizeof(T)); p = q; cap = k; }
   Model& mod(const Car& c) { return M[(int)c.type]; }
   double half(const Car& c) { return mod(c).L * 0.5; }
@@ -92,10 +93,10 @@ struct Street {
   void join(int i, int c) { Lane& L = *lanes[i]; grow(L.q, L.cq, L.nq + 1); L.q[L.nq++] = c; C[c].path = i; use(i); }
   void quit(int i, int c) { Lane& L = *lanes[i]; for (int k = 0; k < L.nq; k++) if (L.q[k] == c) { for (; k + 1 < L.nq; k++) L.q[k] = L.q[k + 1]; L.nq--; return; } }
   void sorted(Lane& L) { for (int i = 1; i < L.nq; i++) { const i32 c = L.q[i]; int j = i - 1; while (j >= 0 && C[L.q[j]].s > C[c].s) { L.q[j + 1] = L.q[j]; j--; } L.q[j + 1] = c; } }
-  Move* move(int a, int b) { for (int t = 0; t < 2; t++) { for (Move* m = lanes[a]->moves; m; m = m->more) if (m->B == b) return m; m_street(Q_TURN, a, b, 0, 0); } return 0; }
-  int after(Car& c) { if (c.next == -2) c.next = m_street(Q_NEXT, c.path, 0, 0, 0); return (int)c.next; }
+  Move* move(int a, int b) { for (Move* m = lanes[a]->moves; m; m = m->more) if (m->B == b) return m; return wayTo(a, b); }
+  int after(Car& c) { if (c.next == -2) c.next = nextLane((int)c.path); return (int)c.next; }
   const ways::Head& headOf(const Lane& L) const;
-  double rnd() { return m_street(Q_RND, 0, 0, 0, 0); }
+  double rnd() { return run(); }
 
   // the point s metres along a lane, and the way it goes (unit); rough: the lane's own heights, not the surface's
   void point(int li, double s, V3& o, V3& d, Car* memo, bool rough) {
@@ -129,7 +130,7 @@ struct Street {
   // the room ahead of a lane's first car, through the junction and on (lead: the car there)
   double beyond(int ci, int li, double h, int& lead) {
     lead = -1; Car& c = C[ci]; Lane& L = *lanes[li]; const double rest = L.total - c.s; if (rest > 60) return INF; int N = -1, T = -1;
-    if (L.transient) N = L.then; else if (!L.loop) { if (c.path == li) N = after(c); else { if (c.next == -2) c.next = m_street(Q_NEXT, li, 0, 0, 0); N = (int)c.next; } if (N >= 0) { Move* m = move(li, N); T = m ? m->T : -1; } }
+    if (L.transient) N = L.then; else if (!L.loop) { if (c.path == li) N = after(c); else { if (c.next == -2) c.next = nextLane(li); N = (int)c.next; } if (N >= 0) { Move* m = move(li, N); T = m ? m->T : -1; } }
     double gap = INF, base = rest; const int o = L.lastOut; if (o >= 0 && o != ci && (C[o].from == li || (N >= 0 && C[o].from == N))) { gap = rest + (C[o].roll - L.outRoll) - (half(C[o]) + h); lead = o; }
     for (int t = 0; t < 2; t++) { const int pi = t ? N : T; if (pi < 0) continue; Lane& P = *lanes[pi]; int m = -1; for (int k = 0; k < P.nq; k++) if (P.q[k] != ci && (m < 0 || C[P.q[k]].s < C[m].s)) m = P.q[k];
       if (m >= 0) { const double g = base + C[m].s - (half(C[m]) + h); if (g < gap) { gap = g; lead = m; } return gap; } base += P.total; }
@@ -170,7 +171,7 @@ struct Street {
     Car& c = C[ci]; const int li = (int)c.path; Lane& L = *lanes[li]; if (L.pt) return onto(ci); const double over = c.s - L.total; int d; quit(li, ci);
     if (L.transient) d = L.then;
     else {
-      const int N = after(c); if (N < 0) { c.path = -1; for (int t = 0; t < 4; t++) { const int i = (int)m_street(Q_PICK, 0, 0, 0, 0); if (place(ci, i, rnd() * lanes[i]->total)) break; } if (c.path < 0) { c.s = L.total; c.v = 0; c.next = -2; join(li, ci); } return; }
+      const int N = after(c); if (N < 0) { c.path = -1; for (int t = 0; t < 4; t++) { const int i = pickLane(); if (place(ci, i, rnd() * lanes[i]->total)) break; } if (c.path < 0) { c.s = L.total; c.v = 0; c.next = -2; join(li, ci); } return; }
       c.from = li; L.lastOut = ci; L.outRoll = c.roll - over; Move* m = move(li, N); d = m && m->T >= 0 ? m->T : N;
     }
     c.next = -2; c.jw = 0; Lane& D = *lanes[d]; if (!D.nq) { D.last = T; D.kin = 0; } if (L.near) nearBy(d); c.s = lo(over, D.total * 0.99); join(d, ci);
@@ -196,9 +197,9 @@ struct Street {
       for (int i = first, n; i >= 0; i = n) { Lane& L = *lanes[i]; n = L.next; if (!L.nq) { unuse(i); continue; } if (cam && hyp2(L.cx - camx, L.cz - camz) - L.r > drawDist && T - (L.last == L.last ? L.last : -1e9) < 1 / FAR) continue; if (L.pt && rolls(i, L)) continue; step(i, dt); }
       // traffic where it can be seen: cars far off come back on a lane at the edge of the view (a city's roads run to thousands of km)
       for (int k = 0; k < nGone; k++) if (C[gone[k]].path >= 0) retire(gone[k]);
-      if (cam && graph && !squares::covered(camx - cityR, camz - cityR, camx + cityR, camz + cityR)) for (int k = 0; k < 24; k++) {
+      if (cam && graph() && !squares::covered(camx - cityR, camz - cityR, camx + cityR, camz + cityR)) for (int k = 0; k < 24; k++) {
         recycle = (recycle + 1) % (nMove - nPool); Car& c = C[recycle]; if (c.loose) continue; Lane& L = *lanes[(int)c.path]; if (L.loop || L.transient) continue;
-        if (hyp2(L.x[0] - camx, L.z[0] - camz) < cityR * 1.5) continue; const int N = (int)m_street(Q_NEAR, camx, camz, cityR * 0.45, cityR); if (N >= 0) place(recycle, N, rnd() * lanes[N]->total);
+        if (hyp2(L.x[0] - camx, L.z[0] - camz) < cityR * 1.5) continue; const int N = nearLane(cityR * 0.45, cityR); if (N >= 0) place(recycle, N, rnd() * lanes[N]->total);
       }
     } else for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; L.kin += dt; for (int j = 0; j < L.nq; j++) { Car& c = C[L.q[j]]; c.s += c.v * dt; c.roll += c.v * dt; if (L.loop) c.s = modd(c.s, L.total); else if (c.s >= L.total) moves[nMv++] = L.q[j]; } }
     for (int k = 0; k < nMv; k++) if (C[moves[k]].path >= 0) onward(moves[k]); if (tick) stream(hi(dt, streamAcc), fresh); streamAcc = tick ? 0 : streamAcc + dt;
@@ -280,7 +281,7 @@ struct Street {
     nx = nu * ux - nv * uz; nz = nu * uz + nv * ux; return true;
   }
   bool rejoin(int ci) {
-    Car& c = C[ci]; if (pooled(ci)) { if (cam && eyed && !unseen({c.px, c.py, c.pz}, 8) && hyp2(c.px - camx, c.pz - camz) < reach) return false; c.loose = 0; retire(ci); return true; } int N = -1; if (c.home >= 0 && lanes[(int)c.home]->loop) N = (int)c.home; else if (graph) N = cam ? (int)m_street(Q_NEAR, camx, camz, cityR * 0.45, cityR) : (int)m_street(Q_PICK, 0, 0, 0, 0);
+    Car& c = C[ci]; if (pooled(ci)) { if (cam && eyed && !unseen({c.px, c.py, c.pz}, 8) && hyp2(c.px - camx, c.pz - camz) < reach) return false; c.loose = 0; retire(ci); return true; } int N = -1; if (c.home >= 0 && lanes[(int)c.home]->loop) N = (int)c.home; else if (graph()) N = cam ? nearLane(cityR * 0.45, cityR) : pickLane();
     if (N < 0 || !place(ci, N, rnd() * lanes[N]->total)) return false; c.loose = 0; c.home = -1; c.brake = 0; return true;
   }
 

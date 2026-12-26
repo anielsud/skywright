@@ -19,7 +19,7 @@ const REPO = fileURLToPath(new URL('../../', import.meta.url));
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = process.argv.slice(2), id = a.find((x) => !x.startsWith('--'));
   if (!id) { console.error(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n')); process.exit(1); }
-  const r = await bakeLanes(id, { force: a.includes('--force') }); console.log('@@lanes ' + JSON.stringify(r)); process.exit(0);
+  const r = await bakeLanes(id, { force: a.includes('--force') }); (await import('./stamps.mjs')).keep(); console.log('@@lanes ' + JSON.stringify(r)); process.exit(0);
 }
 
 export async function bakeLanes(id, { force = false } = {}) {

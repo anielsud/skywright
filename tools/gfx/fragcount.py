@@ -112,13 +112,13 @@ def new_family(p):
     return 'other'
 
 
-# (New: the city's meshes in the core now, per vertex layout (src/cityDraw.js CityK stats.mem); the wall cut's counts
-# (src/realCity.js CUT_STATS: every writer since the start); the triangles the layer submitted per kind (preTris))
+# (New: the city's meshes in the core now, per vertex layout (src/realCity.js CityK stats.mem); the wall cut's counts
+# (csRead 4: every builder's since the start, kern/cityStream.h); the triangles the layer submitted per kind (preTris))
 MEM = """(async () => { const S = window.__sky, c = S.F.world.towns?.city, R = c?.core; if (S.gfx.renderer !== 'new' || !R) return null;
   const per = {}; for (const [k, m] of Object.entries(R.stats?.mem || {})) if (m.geos) per[k] = { geos: m.geos, v: m.v, tris: m.idx / 3, vBytes: m.vBytes, iBytes: m.iBytes };
-  const rc = await import(new URL('src/realCity.js', location.href).href), pl = await import(new URL('src/pool.js', location.href).href);
+  const pl = await import(new URL('src/pool.js', location.href).href);
   const jobs = {}; for (const [k, v] of Object.entries(pl.JOBS)) if (v.work) jobs[k] = v.work;
-  return { live: per, cut: { ...rc.CUT_STATS }, jobs, tall: { ...(c.tallStats || {}) }, preTris: { ...(R.stats?.preTris || {}) }, pre: { ...(R.stats?.pre || {}) } }; })()"""
+  return { live: per, cut: [...c.read(4)], jobs, tall: [...c.read(0)], preTris: { ...(R.stats?.preTris || {}) }, pre: { ...(R.stats?.pre || {}) } }; })()"""
 
 
 async def count_pose(cdp, pose, label):

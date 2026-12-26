@@ -1,4 +1,4 @@
-// New York's buildings, built (jobs.cpp calls it, and src/cityKern.js for what the page builds itself): the module keeps the city's records, facade
+// New York's buildings, built (jobs.cpp calls it): the module keeps the city's records, facade
 // programs, density map and street lines, and a job's whole answer lies in its own memory as finished arrays for the page to
 // copy out. What each part does and why is written in the JavaScript it was ported from, which the bakes still run and
 // tools/test/citykern.js holds this to, bit for bit: cityBuild.js (cityBuild.h, cityMesh.h), setback.js (citySetback.h),

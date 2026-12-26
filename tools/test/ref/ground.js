@@ -10,7 +10,7 @@ const HALF = 17, RAMP = 11, RAMP_W = 8, UP = new THREE.Vector3(0, 1, 0); // (lau
 const LAYOUT = {
   // World.groundAt's answer inside an active chunk (null outside): height, normal, surface type
   ground(x, z) {
-    const o = this.out, c = this.at(x, z); if (!c) return null;
+    const o = (this.out ||= [0, 0, 0, 0]), c = this.at(x, z); if (!c) return null;
     const h = physAt(c.L, c.m.fine, c.phys, x, z, o); if (!(h === h)) return null;
     const k = c.m.fine.tk[o[0]], w = this.w, n = new THREE.Vector3(o[1], o[2], o[3]), lot = k <= KIND.bank && w.cityD && w.cityPaved(x, z) > 0.5 && w.real.bare(x, z); // (a city's paved lots, as World.groundAt says)
     const air = k <= KIND.bank && w.airfieldPaved?.(x, z); // (the airfield's runways, taxiways and apron: their meshes over this ground, World.groundAt's 'runway', at least runway height)

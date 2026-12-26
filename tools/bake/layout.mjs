@@ -26,6 +26,10 @@ import { dirname } from 'node:path';
 import { serialize, deserialize } from 'node:v8';
 import { worldAt } from '../test/node/world.mjs';
 import { loadReal } from '../../src/realworld.js';
+import { openNet } from '../../src/netCols.js';
+import { netToday } from './network.mjs';
+import { netHeader } from './netFile.mjs';
+import { keep as keepStamps } from './stamps.mjs';
 import { LOCATIONS } from '../../src/world.js';
 import { bakeLayout } from '../../src/layout/bake.js';
 import { CHUNK, LAYOUT_V, decodeLayout, indexChunks, withEdge } from '../../src/layout/format.js';
@@ -64,13 +68,14 @@ export function areasOf(a) {
   return out;
 }
 // a scoped bake's World: with the network bake loaded when it's keyed to today's data and network code (as the game loads
-// it: the same roads as working them out, src/netBake.js; ~9 s of New York's World instead of ~24). A full bake works it
+// it: the same roads as working them out, network.mjs; ~9 s of New York's World instead of ~24). A full bake works it
 // out (it writes net.bin.gz). SKY_NETBAKE=0: worked out here too
 export async function scopedWorld(id) {
   /* (the place's data loaded first, offline as worldAt loads it (node/world.mjs), the network bake handed to it; worldAt
      then builds the World on that same data: loadReal keeps it) */
   if (process.env.SKY_NETBAKE !== '0') { const f0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:|geo\.bin$/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : f0(u, o));
-    try { const D = await loadReal(LOCATIONS[id], 'low'), f = `assets/real/${id}/net.bin.gz`; if (D.net && !D.net.bytes && existsSync(f)) D.net.bytes = new Uint8Array(gunzipSync(readFileSync(f))); } finally { globalThis.fetch = f0; } }
+    try { const D = await loadReal(LOCATIONS[id], 'low'), f = `assets/real/${id}/net.bin.gz`, z = existsSync(f) ? new Uint8Array(readFileSync(f)) : null;
+      if (z && (netHeader(new Uint8Array(gunzipSync(z))).key || '').startsWith(netToday(LOCATIONS[id]) + '-')) D.net = { take: () => openNet(z, f) }; } finally { globalThis.fetch = f0; } }
   const { world } = await worldAt(id), prep = process.env.SKY_NETBAKE !== '0'; console.log(`${id}: network ${world.netBytes ? 'worked out' + (prep ? ' (net.bin.gz is keyed to other data or network code)' : '') : 'from net.bin.gz'}`); return world;
 }
 // one place's bake (a: 'place:all' or 'place:ix,iz[:...]'); world: its World if it's built already; asksOf(world) ->
@@ -133,9 +138,9 @@ export async function bakePlace(a, world, asksOf, cache) {
   console.log(`  fine points: ${toMesh.length} chunks, ${(meshBytes / 1e6).toFixed(1)} MB, ${mtodo.length} worked out and checked (${((performance.now() - tm) / 1000).toFixed(1)} s), the rest from the cache`);
   const all = [...keep.values()].sort((p, q) => p.iz - q.iz || p.ix - q.ix), ground = []; for (const c of all) { if (c.file) continue; const g = ground.at(-1); if (g && g[0] === c.iz && g[2] === c.ix - 1) g[2] = c.ix; else ground.push([c.iz, c.ix, c.ix]); }
   const chunksOut = all.filter((c) => c.file).sort((p, q) => p.ix - q.ix || p.iz - q.iz), fb = [...fallback].map(([k, w]) => { const [ix, iz] = k.split(',').map(Number); return { ix, iz, why: w }; }).sort((p, q) => p.ix - q.ix || p.iz - q.iz);
-  // (the World's network the layout was baked from, for the game to load instead of working it out: src/netBake.js, #371)
+  // (the World's network the layout was baked from, for the game to load as it is: #371)
   if (cs[0] === 'all') { if (!P.net) throw new Error(`${id}: the World has no network to bake (netBytes)`); writeFileSync(`assets/real/${id}/net.bin.gz`, gzipSync(P.net, { level: 9 })); }
-  const ixText = JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb, ...(placeRoadsSync(id).measured ? { lanes: 1 } : {}) }) + '\n'; writeFileSync(dir + 'index.json', ixText); if (cs[0] === 'all' && r.solved) saveRef(id, ixText, r); /* (lanes: the place's traffic lanes are baked (lanes.mjs, after this): the game fetches them, #603 step 5) */
+  const ixText = JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb, ...(placeRoadsSync(id).measured ? { lanes: 1 } : {}) }) + '\n'; writeFileSync(dir + 'index.json', ixText); if (cs[0] === 'all' && r.solved) saveRef(id, ixText, r); if (cs[0] === 'all') keepStamps(); /* (lanes: the place's traffic lanes are baked (lanes.mjs, after this): the game fetches them, #603 step 5) */
   // the extent: its chunk pairs where one side is the layout's and the other today's (a chunk that failed a check), and
   // its outer edge against today's terrain there (World.sampleGrid: the skirt's other end), each fine edge point
   let visible = 0, outerN = 0; const outer = [];

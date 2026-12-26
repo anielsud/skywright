@@ -1,5 +1,5 @@
 // What a job hands back: one flat list of numbers the page reads as plain data (src/numPack.js: tagged numbers, points, objects by
-// the number of their key list), with one tag more (TA: a typed array in the module's memory, copied out by src/cityKern.js read()).
+// the number of their key list), with one tag more (TA: a typed array in the module's memory, read by cityStream.h).
 #pragma once
 #include "cityMesh.h"
 #include "citySetback.h"
@@ -20,7 +20,7 @@ struct Out : Vec<double> {
   void ta(const i8* p, u32 c) { ta(t_i8, p, c); } void ta(const u8* p, u32 c) { ta(t_u8, p, c); } void ta(const i16* p, u32 c) { ta(t_i16, p, c); } void ta(const u16* p, u32 c) { ta(t_u16, p, c); }
   void ta(const int* p, u32 c) { ta(t_i32, p, c); } void ta(const u32* p, u32 c) { ta(t_u32, p, c); } void ta(const float* p, u32 c) { ta(t_f32, p, c); } void ta(const double* p, u32 c) { ta(t_f64, p, c); }
 };
-// the key lists (src/cityKern.js KEYS, in this order)
+// the key lists (in the order tools/test/ref/cityKern.js KEYS has them)
 enum { k_none, k_op, k_box, k_part, k_partFit, k_look, k_q, K_OPS, k_occ = K_OPS, k_occT, k_furn, k_kind, k_bufs, k_lcell, k_pad, k_pk, k_tall, k_mesh, k_tcell, k_tcellF, k_parts, k_fparts, k_far, k_farG, k_F, k_rel, k_fe, k_job, k_M, k_rd, k_stats }; // (in the boxes' own list the ids from K_OPS on are the sets of OP_KEYS its boxes had: a job's masks)
 
 // ---- boxes over a mesh, a vertex a load (a vertex's eight bytes: its x, y, z and two of the next's, left out at the end)
@@ -33,7 +33,7 @@ template <class X> static B6 boxI6(const i16* P, const X* I, u32 n) { BoxV b; fo
 static B6 boxV6(const i16* P, u32 a, u32 n) { BoxV b; for (u32 i = a; i < a + n; i++) b.add(P + i * 3); return b.get(); }
 SI B6 join(const B6& a, const B6& b) { B6 o; for (int k = 0; k < 3; k++) { o.a[k] = a.a[k] < b.a[k] ? a.a[k] : b.a[k]; o.a[k + 3] = a.a[k + 3] > b.a[k + 3] ? a.a[k + 3] : b.a[k + 3]; } return o; }
 static void boxOut(const B6& b, double* o) { bool e = b.a[0] > b.a[3]; for (int k = 0; k < 6; k++) o[k] = e ? (k < 3 ? INF : -INF) : b.a[k]; }
-// (cityDraw.js boxToWorld over cityMatrix(cx, cz, 1 / PQ))
+// (tallAssemble.js boxToWorld over cityMatrix(cx, cz, 1 / PQ))
 static void toW(const double* b, double cx, double cz, double* o) { const double s = 1 / PQ; o[0] = b[0] * s + cx; o[1] = b[1] * s + 0; o[2] = b[2] * s + cz; o[3] = b[3] * s + cx; o[4] = b[4] * s + 0; o[5] = b[5] * s + cz; }
 // occlusion.js binsOf, the list's box known; the boxes flat, 6 each: how many
 template <class X> static u32 binsK(const i16* P, const X* I, u32 n, int k, const B6& B, double* o) {

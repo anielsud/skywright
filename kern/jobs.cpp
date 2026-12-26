@@ -131,7 +131,7 @@ static int cellsJob(bool grass) {
   areset(); i32* o = anew<i32>(m * 5 + 1); memcpy(o, T_, m * 20); oB = {}; oP = {}; one(o, m * 20); one(oF, oFn * 4); return JOB_DONE;
 }
 
-// ---- New York. An answer: cityOut.h's list, an array's address in it now { which buffer * 65536 + how far in }; four numbers or cityKern.js RS_KEYS'; the arrays (the small ones many to a buffer)
+// ---- New York. An answer: cityOut.h's list, an array's address in it now { which buffer * 65536 + how far in }; four numbers or cityStream.h's counts; the arrays (the small ones many to a buffer)
 static const char* const CITY_WHY[] = {"", "it needs the street lines", "a tile's records weren't sent", "the facade programs' table is full", "a tile's fitted buildings aren't its own (cityFits.js)"};
 static int cityBad(const char* s) { return bad("city worker: ", s); }
 static void cityAnswer(const double* I, int ni) {

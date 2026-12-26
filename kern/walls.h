@@ -39,7 +39,7 @@ struct Walled : Kit {
   }
   void undress() { memset(wall, 0, sizeof wall); blank = blank8 = 0; memset(ver, 0, sizeof ver); } // (none of it made)
 };
-// the city's vertex (src/cityDraw.js LAYOUT.city), a buffer each: position i16 x 4 (16 a metre), its frame i8 x 4, uv half x 2, colour, atlas, damage u8 x 4. uv1
+// the city's vertex (cityDraw.h LAY), a buffer each: position i16 x 4 (16 a metre), its frame i8 x 4, uv half x 2, colour, atlas, damage u8 x 4. uv1
 // over uv0's bytes: the lean programs' vertex stage writes it, nothing reads it, and Filament says so of every mesh without one
 static const Attr CITY_AT[7] = {{POSITION, 0, I16 | 3, 0, 0, 8}, {TANGENTS, 1, I8 | 3, NORM, 0, 4}, {UV0, 2, F16 | 1, 0, 0, 4}, {CUSTOM0, 3, U8 | 3, NORM, 0, 4}, {CUSTOM0 + 1, 4, U8 | 3, 0, 0, 4}, {CUSTOM0 + 2, 5, U8 | 3, 0, 0, 4}, {UV1, 2, F16 | 1, 0, 0, 4}};
 enum { DAMAGE = 5, DMG_GONE = 255 }; // (its buffer; a vertex's byte there: 0 whole, a slot of the damage table, gone)

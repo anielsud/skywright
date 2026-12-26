@@ -58,7 +58,7 @@ function carsBuild(ctx, V) {
   for (const g of G) { const a = g.attributes, ix = g.index.array; A[0].set(a.position.array, v * 3); A[1].set(a.normal.array, v * 3); A[2].set(a.uv.array, v * 2); for (let k = 0; k < ix.length; k++) I[i + k] = ix[k] + v; at.push(i); i += ix.length; v += a.position.count; }
   const L = stdLayout({ attributes: { position: { array: A[0], count: nv, itemSize: 3 }, normal: { array: A[1], count: nv, itemSize: 3 }, uv: { array: A[2], count: nv, itemSize: 2 } } }, nv);
   const mesh = ctx.mesh({ vertexCount: nv, indexCount: ni, indexType: 'u32', attributes: L.attributes, buffers: L.buffers, indices: I, aabb: { center: [0, 1, 0], half: [10, 2, 10] } });
-  T.geos = G.map((g, k) => { const mi = ctx.instance(T.mask), n = g.index.count; stdParams(kit, mi, V.paint, ctx.white, { paint: true, instColor: true }); return new Held(ctx, mesh, mi, { offset: at[k], count: n, r: V.K.radii[k], tris: n / 3 }); });
+  T.geos = G.map((g, k) => { const mi = ctx.instance(T.mask), n = g.index.count; stdParams(kit, mi, V.paint, ctx.white, { paint: true, instColor: true }); return new Held(ctx, mesh, mi, { offset: at[k], count: n, r: g.boundingSphere.radius + g.boundingSphere.center.length(), tris: n / 3 }); });
   T.shapes = G; T.mesh = mesh;
   const b = V.blob, ix = indexOf(b.geometry), bm = ctx.mesh({ ...stdLayout(b.geometry), indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(b.geometry) });
   const mi = ctx.instance(T.blend); stdParams(kit, mi, b.material, ctx.white);

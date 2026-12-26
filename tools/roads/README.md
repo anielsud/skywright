@@ -161,7 +161,7 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
       the edge is within `LOT_AGREE` of the road and no steeper than `LOT_SLOPE` from it, blends to the expressway's edge,
       so `walls.js` stands no wall there. In a trench or beside a deck the measured ground is off the road and the wall stays.
   - It also switches the structures to the data (step 4): `demground.py` names `structures.json` in `meta.json`, so
-    the network bake (`src/netWork.js`, key `netData`) reads it:
+    the network bake (`tools/bake/network.mjs`, key `netData`) reads it:
     - **Tunnels** are where OpenStreetMap tags them `tunnel=yes` (or `culvert`). A building passage, or a way on a
       negative layer with no tunnel tag, is a road at grade (`realworld.js` `network`).
     - Every mapped tunnel is a tube from portal to portal (`netGrade.js`), not where 8 m of cover on the 13.7 m grid
@@ -258,7 +258,7 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
     cache key. An edit re-runs the solve, and only the chunks whose bytes change are re-checked and rewritten.
   - The bake checks that every entry matches a road. With the switch on, an entry that doesn't match fails the bake.
   - **Corrections are applied only when the switch is on**, and the stages that use them come in steps 4+. When
-    corrections start changing the network, they must also go into the network bake's key (`src/netBake.js` `netData`).
+    corrections start changing the network, they must also go into the network bake's key (`tools/bake/network.mjs` `netData`).
 
 ### Change report
 
@@ -331,6 +331,11 @@ Loop costs (New York, 3×3, measured 2026-12-08 under load 6-14; before = main 1
 For the full rebake once per PR, compare against `--base HEAD`.
 
 ### Keys and restamps
+
+The game itself works nothing out: each stored file has its stamp (key) in its header, `src/stamps.js` says which one the game
+was built for, and a file with another, a broken one or none is an error at load that names it. The bakes write that table
+(`tools/bake/stamps.mjs --write`); `stamps.mjs --check` says whether every stamp is still today's code's and data's, and
+`tools/release.py` won't release if one isn't.
 
 A bake is keyed to the code that made it: `net.bin.gz` to `NET_CODE`'s text, the layout index's `mk` to `MESH_CODE`'s, and
 `groundmap.png` to the index. `tools/test/bakekeys.js` fails CI on any key that isn't today's. So an edit the outputs never

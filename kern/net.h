@@ -44,8 +44,6 @@ template <class T> HOT static void colPart(const u8* b, int P, const i32* start,
   at = {k, v, d};
 }
 template <class T> static void column(const u8* b, int P, const i32* start, double q, T* C) { ColAt at = {0, 0, 0}; runs(P, [&](int i, int e) { colPart(b, P, start, q, C, i, e - i, at); }); }
-EX(columnD) void columnD(const u8* b, double q, double* C) { column(b, N.P, N.start, q, C); }
-EX(columnF) void columnF(const u8* b, double q, float* C) { column(b, N.P, N.start, q, C); }
 // every road's bits of its points together (any), its bounds (bb)
 EX(netScan) void netScan(u8* any, double* bb) {
   runs(N.R, [=](int k0, int k1) { for (int k = k0; k < k1; k++) { const int a = N.start[k], e = N.start[k + 1]; int b = 0; v128_t xl = wasm_f64x2_splat(INF), xh = wasm_f64x2_splat(-INF), zl = xl, zh = xh; int i = a;
@@ -130,7 +128,7 @@ EX(lanes) int lanes() {
 // ---- a city's signals (src/signals.js Signals), of the lanes just made: the junctions four or more pieces of road meet at, the headings of the
 // lanes in, and which of the two streets each is of: that of the first, or the one across it (a heading within a hair of the line between the two: the page says, by its own sin and cos).
 // A fork left out (every lane in of one street). OUT 0 a lane's group (-1 none), 1 the nodes' keys, 2 x, y, z, off each, 3 their lanes' starts,
-// 4 groups, 5 how many of those, 6 x, z each: where the junction's pole stands (NaN: no corner). The nodes' count
+// 4 groups, 5 how many of those, 6 x, z each: where the junction's pole stands (NaN: no corner), 7 the headings of the lanes in. The nodes' count
 // The corner: on a corner's pavement, KERB m past the kerbs of the two roads either side of it (two neighbouring legs, 30-170 degrees apart), clear of the carriageway of every road piece near (this
 // junction's and its neighbours' within 35 m, e.g. a divided avenue's other half); the nearest such corner, failing that the clearest.
 static void signalCorner(const Lanes& L, int key, double cx, double cz, double* out) {
@@ -162,18 +160,18 @@ static void signalCorner(const Lanes& L, int key, double cx, double cz, double* 
 }
 EX(signals) int signals() {
   const Lanes& L = LN; u8* seen = azero<u8>(L.slots);
-  i8* G = anew<i8>(L.n); memset(G, 0xff, L.n); Vec<i32> node, at; Vec<double> p, corner; Vec<u8> g; at.push(0);
+  i8* G = anew<i8>(L.n); memset(G, 0xff, L.n); Vec<i32> node, at; Vec<double> p, corner, yaw; Vec<u8> g; at.push(0);
   auto at_ = [&](int key, int s) {
     int n = 0, leg[3] = {}; bool four = false;
     for (int t = 0; t < 2; t++) { const i32 *S = t ? L.os : L.is, *A = t ? L.ol : L.il; for (int i = S[s]; i < S[s + 1] && !four; i++) { const int p = L.piece[A[i]]; int k = 0; while (k < n && leg[k] != p) k++; if (k == n) { if (n == 3) four = true; else leg[n++] = p; } } }
     if (!four) return; double x0 = 0, z0 = 0; const int y1 = g.n; int c[2] = {};
     for (int i = L.is[s]; i < L.is[s + 1]; i++) { const int e = L.il[i], o = N.start[L.road[e]], f = L.fwd[e], a = o + (f ? L.b[e] : L.a[e]), q = o + (f ? (L.a[e] > L.b[e] - 1 ? L.a[e] : L.b[e] - 1) : (L.b[e] < L.a[e] + 1 ? L.b[e] : L.a[e] + 1));
-      const double x = N.x[a] - N.x[q], z = N.z[a] - N.z[q]; if (i == L.is[s]) { x0 = x; z0 = z; } const double u = ab(x * x0 + z * z0), v = ab(x * z0 - z * x0); const int k = ab(u - v) <= 1e-9 * (u + v) ? m_near(m_atan2(x, z), m_atan2(x0, z0)) : u > v ? 0 : 1; c[k]++; g.push(k); }
-    if (!c[0] || !c[1]) { g.n = y1; return; }
+      const double x = N.x[a] - N.x[q], z = N.z[a] - N.z[q]; if (i == L.is[s]) { x0 = x; z0 = z; } const double u = ab(x * x0 + z * z0), v = ab(x * z0 - z * x0); const int k = ab(u - v) <= 1e-9 * (u + v) ? m_near(m_atan2(x, z), m_atan2(x0, z0)) : u > v ? 0 : 1; c[k]++; g.push(k); yaw.push(m_atan2(x, z)); }
+    if (!c[0] || !c[1]) { g.n = yaw.n = y1; return; }
     for (int i = y1; i < g.n; i++) G[L.il[L.is[s] + i - y1]] = g[i]; node.push(key); at.push(g.n);
     const int e = L.il[L.is[s]], o = N.start[L.road[e]] + (L.fwd[e] ? L.b[e] : L.a[e]); int dg = 1; for (int v = key; v >= 10; v /= 10) dg++; const double h = (dg + 1) * 7.13 + key * 0.6180339; p.push(N.x[o]); p.push(N.y[o]); p.push(N.z[o]); p.push((h - __builtin_trunc(h)) * 46);
     double c2[2]; signalCorner(L, key, N.x[o], N.z[o], c2); corner.push(c2[0]); corner.push(c2[1]);
   };
   for (int l = 0; l < L.n; l++) { const int key = L.to[l], s = slotOf(key); if (key >= 0 && !seen[s]) { seen[s] = 1; hot(at_, key, s); } }
-  give(0, G); give(1, node.p); give(2, p.p); give(3, at.p); give(4, g.p); OUT[5] = g.n; give(6, corner.p); return node.n;
+  give(0, G); give(1, node.p); give(2, p.p); give(3, at.p); give(4, g.p); OUT[5] = g.n; give(6, corner.p); give(7, yaw.p); return node.n;
 }

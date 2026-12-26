@@ -1,6 +1,6 @@
 // The city's drawables as the checks read them. realCity.js hands its meshes to C++ (cityDraw.js CoreDraw, geo: with no layer to draw
 // them, as here, their arrays wait there) in the game, and three's meshes only for the bakes (CityScenery.bake); both are read here the same way.
-import { LAYOUT } from '../../src/cityDraw.js';
+import { LAYOUT } from './ref/cityDraw.js';
 export const geoOf = (m) => m.geo ?? m.geometry;
 // a geo's numbers (attributes and index, as three's geometry has them), read out of the core's buffers with what was written into
 // them since (cityDraw.js CoreGeo): positions, normals and colours three a vertex, damage one

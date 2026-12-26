@@ -10,7 +10,7 @@
 //    before (a city's records, the facade programs) is the client's per worker (lane.st).
 import { isShared } from './ground.js';
 import { noWorld } from './worldK.js';
-import { TALK, inPlace, groundIn, chunkIn, chunkOut, tileIn, tileOut, squareIn, squareOut, forget, GROUND, CHUNK, ASKS, CANT } from './jobsK.js';
+import { TALK, inPlace, groundIn, chunkIn, chunkOut, tileIn, tileOut, squareIn, squareOut, forget, GROUND, ASKS } from './jobsK.js';
 
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 export const AUTO_POOL = COARSE ? 1 : Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
@@ -58,10 +58,10 @@ class Pool {
     return W;
   }
   // a job to worker W under its number (0: nothing is waited for)
-  post(W, n, o, kd) { if (n) W.sent++; W.w.postMessage({ n, kd, tq: performance.now(), kind: o.kind, b: o.b, ext: o.ext, js: o.js }, o.tr || []); }
+  post(W, n, o, kd) { if (n) W.sent++; W.w.postMessage({ n, kd, tq: performance.now(), kind: o.kind, b: o.b, ext: o.ext }, o.tr || []); }
   // an answer: to be taken in, unless nobody wants it any more; then all of its client's that are there, lowest number first
   back(d, W) {
-    const { n, r } = d; if (!n) { console.warn(`[stream pool] ${d.kd}:`, r.why); return; } const s = this.sent.get(n); if (s && s.o.kind === CHUNK && r.end === CANT) { this.post(W, n, { js: s.o.m }, d.kd); return; } // (a chunk the compiled code leaves: the same worker, in JavaScript)
+    const { n, r } = d; if (!n) { console.warn(`[stream pool] ${d.kd}:`, r.why); return; } const s = this.sent.get(n);
     if (!this.E.jqBack(this.q, n, r.end)) { this.sent.delete(n); return; } if (!s) return; if (r.end === ASKS) { s.C.told(s.C.lanes[W.i].talk.in(s.o, r), W.i); return; }
     s.r = r; for (let k; (k = this.E.jqNext(this.q, s.C.g));) { const a = this.sent.get(k); this.sent.delete(k); if (a) { const L = a.C.lanes[a.W.i]; a.C.told(L.talk.in(a.o, a.r), a.W.i); } }
   }

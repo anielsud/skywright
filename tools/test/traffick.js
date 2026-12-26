@@ -8,11 +8,16 @@ import { birdsDrawn } from './ref/airlayers/drawn.js';
 import { Vehicles } from '../../src/vehicles.js';
 import { Vehicles as Ref } from './ref/vehicles.js';
 export const nodeSuite = { files: ['kern/traffic.h', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/test/ref/vehicles.js', 'tools/test/traffick.js'], headless: true };
-export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 8 }, { id: 'islands', world: 'islands', cost: 3 }, { id: 'birds', world: 'islands', cost: 2 }];
+export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 8 }, { id: 'islands', world: 'islands', cost: 3 }, { id: 'birds', world: 'islands', cost: 2 }, { id: 'let go', world: 'islands', cost: 2 }];
 
-const lane = (L) => (!L ? 'none' : L.loop ? 'loop' : L.transient ? `turn ${L.node} to ${L.then?.i}` : `${L.i}`);
+const lane = (L) => (!L ? 'none' : L.loop ? 'loop' : L.transient ? `turn ${L.node} to ${typeof L.then === 'number' ? L.K.lane(L.then).i : L.then?.i}` : `${L.i}`);
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = []; W.reset();
+  if (c.id === 'let go') { // ground that comes in while the traffic is there, once the World's module was made again, and after the World let go of it, when it is told no more
+    const { Vehicles } = await import('../../src/vehicles.js'), { WorldK } = await import('../../src/worldK.js'), b = { x0: -9000, z0: -9000, x1: 9000, z1: 9000 }, n = W.layout.subs.length;
+    for (const [name, f] of [['as it is', () => {}], ['the module made again', () => { W.kern.H = {}; WorldK.of(W); }], ['its World gone', (V) => V.gone()]]) {
+      const V = new Vehicles(new Stage(), W); let why = ''; f(V); try { for (const q of [...W.layout.subs]) q(b); } catch (e) { why = e.message; } if (name === 'its World gone' && W.layout.subs.length !== n) why ||= 'still told of ground'; V.dispose(); out.push({ name: `new ground, ${name}`, ok: !why && W.layout.subs.length === n, why: why || `${W.layout.subs.length} told of ground after, ${n} before` }); }
+    return out; }
   if (c.id === 'birds') {
     const { Traffic } = await import('../../src/traffic.js'), T = new Traffic(new Stage(), W, presets), K = T.vehicles.K, F = T.flocks[2], cam = new THREE.Vector3(), one = () => { F.left; return F.one.clone(); };
     let low = 0, far = 0, bad = 0; const n0 = F.left, was = one(); cam.copy(F.c);
@@ -28,7 +33,7 @@ export async function runCase(c, { presets }) {
     for (let i = 0; i < a.cars.length; i++) { const p = a.cars[i], q = b.cars[i], d = Math.max(Math.abs(p.s - q.s), Math.abs(p.v - q.v)); worst = Math.max(worst, d); if (p.path !== last[i]) { last[i] = p.path; turns++; } seen++; if (p.v < 0.3) stood++;
       if (!(d <= 1e-6) || lane(p.path) !== lane(q.path)) { if (bad.length < 4) bad.push(`${t.toFixed(2)} s: car ${i} (${p.type}) lane ${lane(p.path)} s ${p.s.toFixed(4)} v ${p.v.toFixed(4)}, now lane ${lane(q.path)} s ${q.s.toFixed(4)} v ${q.v.toFixed(4)}`); } }
   }
-  const same = a.cars.length === b.cars.length && a.cars.every((q, i) => q.type === b.cars[i].type && q.color === b.cars[i].color); a.dispose(); b.dispose();
+  const same = a.cars.length === b.cars.length && a.cars.every((q, i) => { const k = new THREE.Color(q.color), o = b.cars[i]; return q.type === o.type && Math.abs(k.r - o.r) + Math.abs(k.g - o.g) + Math.abs(k.b - o.b) < 1e-9; }); a.dispose(); b.dispose();
   out.push({ name: `${c.id}: the same cars`, ok: same, why: `${a.cars.length} and ${b.cars.length}` });
   out.push({ name: `${c.id}: every car drives as it did`, ok: !bad.length && turns > 20, why: bad.join('; ') || `${a.cars.length} cars, ${turns} changes of lane, standing ${(100 * stood / seen).toFixed(0)}% of the time; most apart ${worst.toExponential(1)}; ${(tJ / N).toFixed(3)} ms a frame, now ${(tC / N).toFixed(3)}` });
   return out;

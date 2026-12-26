@@ -12,9 +12,9 @@ import { FIRE } from '../../../src/airportPlan.js';
 import { mergeGeometries } from '../../../src/shapes.js';
 import { mulberry32, clamp } from '../../../src/noise.js';
 import { glowTexture } from '../../../src/materials.js';
-import { RoadLanes } from '../../../src/roadLanes.js';
+import { RoadLanes } from './setting/roadLanes.js';
 import { decodeLanes, lanesHeader } from '../../../src/laneBake.js';
-import { Signals } from '../../../src/signals.js';
+import { Signals } from './setting/signals.js';
 import { trafficModels, trafficModelsNow } from '../../../src/trafficModels.js';
 import { gunzipped } from '../../../src/gunzip.js';
 

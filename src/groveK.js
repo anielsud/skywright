@@ -1,5 +1,5 @@
 // The trees and the grass round the camera, kept in compiled code (in the session's module: worldK.js noWorld): which cells there are and what to
-// make next (kern/grove.h; flora.js makes them), what runs into them, and what is drawn of them (kern/trees.h, set up by gfx/layers/flora.js).
+// make next (kern/grove.h; kern/flora.h has them made), what runs into them, and what is drawn of them (kern/trees.h, set up by gfx/layers/flora.js).
 import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
 import { CELL, STRIDE, TUFT } from './woodsK.js';
@@ -18,7 +18,7 @@ export class GroveK {
     this.p = E.grNew(tmp(Int32Array.of(N, looks.length, models, Math.round(tile / CELL))), tmp(new Uint8Array(L)), lo, near) >>> 0; this.cut = lo; this.nModels = 0;
   }
   free() { if (this.p) M.E.grFree(this.p); this.p = 0; }
-  // ---- the cells
+  // ---- the cells (in a flight kern/flora.h does all this but tile, by itself: the rest is for the tests)
   // at: 'i,j' of every cell with street trees
   street(at) { const K = [...at].map((k) => k.split(',').map(Number)); if (!K.length) return; let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; for (const [i, j] of K) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }
     const w = Math.max(i1 - i0, j1 - j0) + 1, A = new Uint8Array(w * w); for (const [i, j] of K) A[(i - i0) * w + j - j0] = 1; M.E.areset(); M.E.grStreet(this.p, tmp(A), i0, j0, w); }

@@ -13,6 +13,7 @@ import { offChecks } from '../bake/layout-off.mjs';
 import { KERB, latticeHeights, makeRules, latticeGround } from '../../src/layout/rules.js';
 import { World, LOCATIONS } from '../../src/world.js';
 import { airportGate } from '../../src/airportKit.js';
+import { rawHeight } from './ref/place/netWork.js';
 
 export const nodeSuite = { files: ['src/layout/format.js', 'src/layout/mesh.js', 'src/layout/rules.js', 'src/layout/outline.js', 'src/layout/bake.js', 'tools/bake/layout-off.mjs', 'tools/bake/groundcheck.mjs', 'tools/test/layoutcheck.js', 'assets/real/nyc/layout/index.json', 'assets/real/lauterbrunnen/layout/index.json', 'assets/real/canyon/layout/index.json', 'assets/real/islands/layout/index.json'] };
 const PLACES = ['nyc', 'lauterbrunnen', 'canyon', 'islands'], SHORE = new Set(PLACES.filter((p) => LOCATIONS[p]?.shore)); // (SHORE: the places on the sea, realworld.js loc.shore: the layout's shore rules at meta.json's water level)
@@ -22,7 +23,7 @@ export function hiGrid(id) { // the hi grid as realworld.js decodes it: uint16 (
   const m = JSON.parse(readFileSync(`assets/real/${id}/meta.json`)), { x0, z0, size, n } = m.hi, b = gunzipSync(readFileSync(`assets/real/${id}/hi.bin.gz`)), u = new Uint16Array(b.buffer, b.byteOffset, n * n), H = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { let v = 0; for (let i = 0; i < n; i++) { v = i ? (v + u[j * n + i]) & 65535 : u[j * n]; H[j * n + i] = v / 8 - 200; } }
   const sp = size / (n - 1), loc = LOCATIONS[id], height = (x, z) => { const fx = Math.max(0, Math.min(n - 1.0001, (x - x0) / sp)), fz = Math.max(0, Math.min(n - 1.0001, (z - z0) / sp)), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * n + i; return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + n] * (1 - u) + H[k + n + 1] * u) * v; }; // (realworld.js sampleH)
-  const w = { loc, gate: airportGate(loc), stuntPlan: null, waterLevel: loc.water, height, rawHeight: World.prototype.rawHeight, shoreSnap: World.prototype.shoreSnap }; // (a stand-in World: its terrain base)
+  const w = { loc, gate: airportGate(loc), stuntPlan: null, waterLevel: loc.water, height, rawHeight(x, z) { return rawHeight(this, x, z); }, shoreSnap: World.prototype.shoreSnap }; // (a stand-in World, with no data of a place's: its terrain base as the JavaScript had it)
   return { x0, z0, n, sp, H, water: m.water, w };
 }
 

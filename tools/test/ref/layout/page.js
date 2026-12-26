@@ -2,7 +2,7 @@
 // coarse chunks, the skirts, the water, when each is joined. Word for word (but for the order a square's chunks are laid in: their numbers', not that they came in), over the Layout of today (its fetching, its jobs, its stream). Beside what C++ does now: tools/test/chunksk.js.
 //   Layout      its answers are arrays (block.js partsOf: { m, d }), given to arrive as { id, uid, level, m, B: those arrays }; its sink a Drawing's
 //   Drawing     what kern/land.h does with what the sink was told, as a list: which meshes are shown (drawn: [{ kind, name, of }]), the first drawings that are in
-import { Layout as Now } from '../../../../src/layout/runtime.js';
+import { Layout as Now } from '../ground/runtime.js';
 import { physIndex } from '../../../../src/layout/mesh.js';
 import { COARSE, FINE, LEVEL } from '../../../../src/streamK.js';
 import { STEP } from '../../../../src/stepClock.js';

@@ -17,10 +17,10 @@ const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
 // with the ground under it where the lane is. { L, s0 } (the straight run from s0)
 function testLane(W, V, env, need) {
-  const G = V.graph, [x0, z0] = W.crowd.ts, out = [];
-  for (const L0 of G.lanes) {
-    const { rd, a, b } = L0.piece, p = rd.pts[L0.fwd ? a : b]; if (Math.hypot(p.x - x0, p.z - z0) > 500) continue;
-    const L = G.ensure(L0); if (L.loop || L.total < need + 10 || L.bridge?.some(Boolean)) continue;
+  const G = V.K, [x0, z0] = W.crowd.ts, out = [];
+  const C = G.L.col; for (let i = 0; i < G.L.n; i++) {
+    const p = W.net.roads[C.road[i]].pts[C.fwd[i] ? C.a[i] : C.b[i]]; if (Math.hypot(p.x - x0, p.z - z0) > 500) continue;
+    const L = G.laneOf(i); if (L.loop || L.total < need + 10 || L.bridge?.some(Boolean)) continue;
     out.push(L);
   }
   const at = new THREE.Vector3(), d = new THREE.Vector3(), d0 = new THREE.Vector3();
@@ -38,7 +38,7 @@ function testLane(W, V, env, need) {
 }
 // a car of V's put down on lane L at s, waiting (want 0) or driving at v; the other cars kept off that lane
 function carOn(V, L, s, v) {
-  for (const o of V.carsOn(L)) V.place(o, V.graph.ensure(V.graph.pick()));
+  for (const o of V.carsOn(L)) V.place(o, V.K.pick());
   const c = V.cars.find((o) => !o.path.loop && !o.path.transient && o.type === 'sedan') || V.cars.find((o) => !o.path.loop && !o.path.transient);
   if (!V.place(c, L, s)) return null;
   c.v = v; c.want = v; return c;
@@ -106,7 +106,7 @@ export async function runCase(c, ctx) {
     }
     add('brake: a car stops short of the walker in the road', stopped && !w.down && closest > 1, `stopped ${stopped}, bumper ${closest.toFixed(1)} m from him at the closest, knocked ${!!w.down}`);
     // knocked: the walker right in front of a car at 9 m/s (1.2 m from its bumper: too close to stop)
-    for (const o of V.carsOn(L)) V.place(o, V.graph.ensure(V.graph.pick()));
+    for (const o of V.carsOn(L)) V.place(o, V.K.pick());
     car = carOn(V, L, s0 + 6, 9); V.pathPoint(L, s0 + 6 + V.model(car.type).L / 2 + 1.2 + 0.3, p, d); w.place(env, p.x, p.z, 0, p.y + 1);
     let knockT = null, up = null, carStill = false, t = 0;
     for (; t < 16; t += DT) {

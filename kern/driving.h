@@ -211,7 +211,13 @@ void WAY stream(double dt, bool fresh) {
 }
 double WAY weight(int cls) { static const double W[16] = {1.5, 1.4, 1.35, 1.2, 1, .8, .55, .3, .25, 1, 1, 1, 1, 1, .2, .4}; return W[cls & 15]; }
 
-// ---- put into another module (the World's was made again): lines told by square and number in it, and back
+// ---- the World's place in the module was made again: what is in the old one let go of (lines told by square and number in it), and found again in the new
+void WAY movedOut() {
+  if (nPool) { pack(false); for (int i = first, n; i >= 0; i = n) { n = lanes[i]->next; if (i >= WAY0) unuse(i); } for (int k = 0; k < nRoad; k++) { hfree(road[k].mem); road[k] = {}; } nRoad = 0; memset(lanes.b, 0, nw * sizeof(Lane*)); nGone = 0; }
+  for (int k = 0; k < nNear; k++) if (nearL[k] < WAY0) lanes[nearL[k]]->near = 0; nNear = nFar = nNr = 0; stepped = 0; for (int k = 0; k < nOut; k++) { hfree(out[k].R); out[k].R = 0; out[k].cap = out[k].n = 0; out[k].ver++; } hfree(birds.R); birds.R = 0; birds.cap = birds.n = 0; birds.ver++;
+}
+void WAY movedIn() { pDirty = 1; for (int k = 0; k < nMove; k++) C[k].segP = -1; if (!nPool) return; roadsAt = -1; ways(false); pack(true); streamed = 2; }
+// lines told by square and number in it, and back
 void WAY pack(bool in) {
   for (int k = pool0; k < pool0 + nPool; k++) { Car& c = C[k]; double* f[7] = {&c.path, &c.next, &c.nx1, &c.nx2, &c.from, &c.home, &c.fr1}; for (int i = 0; i < 7; i++) { double& v = *f[i]; if (v < 0) continue;
       if (!in) { const Lane* L = v >= WAY0 && v < WAY0 + nw ? lanes[(int)v] : 0; if (!L) { v = i && i < 4 ? -2 : -1; continue; } const Road& r = road[L->road]; v = ((r.a + 2048.0) * 4096 + r.c + 2048) * 65536 + (v - r.first); }

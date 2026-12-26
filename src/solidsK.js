@@ -6,10 +6,12 @@ import { noWorld } from './worldK.js';
 import { valueAt } from './numPack.js';
 import { putIn } from './kernMod.js';
 
+const KEYS = [[], ['b', 'y0', 'y1', 'tile', 'p'], ['cx', 'cz', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw'], ['x', 'z', 'ux', 'uz', 'hl', 'hw', 'fit'], ['cell', 'col', 'rcol', 'glass'], ['cx', 'cz', 'ux', 'uz']]; // (a city's build's lists: kern/cityOut.h, the first of its k_)
+const BOX_KEYS = ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're', 'rng'], NAMES = ['waterTower', 'M', 'b:0', 't:0', 'box', 'tank']; // (a box's own: kern/cityBuild.h O_*, a bit each; the names in one, before its tiles')
 const NONE = 0, code = (key) => { if (!key) return NONE; const q = key.indexOf(','); return ((+key.slice(0, q) + 16384) << 15) + (+key.slice(q + 1) + 16384); }; // (a tile's 'i,j' as a number)
 const RE = 1024; // (kern/cityBuild.h O_re: a building damaged before is, again)
 export class SolidsK {
-  // o: { E: another module than the session's; parts(e, lz, tile): boxes of its own, worked out when first asked for; restore(e): its damage put back; damaged(): [dk's state], those that have any }
+  // o: { E: another module than the session's; copies(e): what is told of a blow to it besides its own vertices' writers; parts(e, lz, tile): boxes of its own, worked out when first asked for; restore(e): its damage put back; damaged(): [dk's state], those that have any }
   constructor(o) { this.o = o; const E = (this.E = o.E || noWorld().E); this.p = E.soNew() >>> 0; this.at = []; this.tapes = []; this.spare = []; this.late = new Map(); }
   free() { if (this.p) { this.E.soFree(this.p); this.p = 0; } this.at = []; this.tapes = []; this.late.clear(); }
   list(n) { return n > 0 ? Array.from(new Int32Array(this.E.memory.buffer, this.E.soOut(this.p) >>> 0, n)) : []; }
@@ -23,6 +25,8 @@ export class SolidsK {
     if (m.some((x) => x & RE)) for (const B of this.o.damaged()) { const i = this.find(B.ob.x, B.ob.z, B.dk); if (i >= 0 && E.soTape(this.p, i) === t) this.o.restore(this.entry(i)); }
     return ks;
   }
+  // a city's build's boxes in: its numbers, which keys each box has (masks) and its tiles' names (kern/cityStream.h solid)
+  build(n, masks, tiles, of) { return this.take({ n, s: [...NAMES, ...tiles], k: [...KEYS, ...masks.map((m) => BOX_KEYS.filter((_, i) => m & (1 << i)))], m: masks }, of); }
   // one made here (e: its entry)
   add(e, tile) { e.of = this; e.k = this.p ? this.E.soAdd(this.p, e[0], e[2], e[5], e[6], e[7], e[8], e[1], e[1] + e[3], code(tile), -1, 0) : -1; this.at[e.k] = e; return this.live(e); }
   // its building and whether it has boxes of its own, known now
@@ -32,7 +36,7 @@ export class SolidsK {
     let e = this.at[k]; if (e) return e; const T = this.tapes[this.E.soTape(this.p, k)], { b, y0, y1, tile, p } = valueAt(T, this.E.soPlace(this.p, k));
     e = this.at[k] = [b.cx, y0, b.cz, y1 - y0, Math.hypot(b.hl, b.hw), b.ux, b.uz, b.hl, b.hw]; e.solid = true; e.tile = tile; e.of = this; e.k = k;
     if (p.parts) e.parts = p.parts; if (p.lz) this.o.parts(e, p.lz, p.lzT || T.of.tile); for (const q of ['below', 'through', 'passage', 'fixed', 'dk', 'look', 'type']) if (p[q] !== undefined) e[q] = p[q];
-    if (p.rng) e.rng = p.rng.map(([w, s, n]) => [T.of.writer(w), s, n]); const L = this.late.get(k); if (L) { (e.rng ||= []).push(...L); this.late.delete(k); } return this.live(e);
+    if (p.rng) e.rng = p.rng.map(([w, s, n]) => [T.of.writer(w), s, n]); const L = this.late.get(k); if (L) { (e.rng ||= []).push(...L); this.late.delete(k); } if (this.o.copies && e.dk) (e.rng ||= []).push(this.o.copies(e)); return this.live(e);
   }
   // more of a building's vertices (r: [writer, first, how many]), and those gone again
   more(k, r) { const e = this.at[k]; if (e) (e.rng ||= []).push(r); else { const L = this.late.get(k); if (L) L.push(r); else this.late.set(k, [r]); } }

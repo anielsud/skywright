@@ -4,3 +4,4 @@
 #include "net.h"
 #include "netJunc.h"
 #include "netGrid.h"
+#include "netOpen.h"

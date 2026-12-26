@@ -6,7 +6,7 @@ import { inParts, roadIndex } from '../../src/setback.js';
 import { streetsIn } from '../../src/villageK.js';
 import { WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/village.h', 'kern/citySetback.h', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/solids.h', 'kern/game.cpp', 'kern/homes.h', 'src/villageK.js', 'src/homesK.js', 'src/solidsK.js', 'src/realBuildings.js', 'src/cityKern.js', 'tools/test/ref/village.js', 'tools/test/villagek.js'], headless: true };
+export const nodeSuite = { files: ['kern/village.h', 'kern/citySetback.h', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/solids.h', 'kern/game.cpp', 'kern/homes.h', 'src/villageK.js', 'src/homesK.js', 'src/solidsK.js', 'src/realBuildings.js', 'tools/test/ref/village.js', 'tools/test/villagek.js'], headless: true };
 export const cases = () => [{ id: 'islands', world: 'islands', cost: 3 }, { id: 'islands high', world: 'islands', q: 'high', cost: 3 }, { id: 'canyon', world: 'canyon', cost: 2 }, { id: 'canyon high', world: 'canyon', q: 'high', cost: 2 }, { id: 'lauterbrunnen', world: 'lauterbrunnen', cost: 12 }];
 const NAMES = [['position', 3, 2e-3], ['normal', 3, 1], ['uv', 2, 2e-3], ['color', 3, 0], ['atl', 4, 0]];
 export async function runCase(c) {
