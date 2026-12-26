@@ -2,16 +2,12 @@
 // they start. Where they go is compiled (kern/traffic.h, kern/movers.h).
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { PARTS } from './parts.js';
 import { mulberry32 } from './noise.js';
-import { M } from './materials.js';
-import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
 import { MoversK, HELI, PLANE } from './moversK.js';
-import { scenery, sceneryGen } from './scenery.js';
+import { sceneryGen } from './scenery.js';
 import { kitMaterial, kitSlot, kitSpot } from './partDetail.js';
-import { NavLights, lightLayout, heliLamps } from './navLights.js';
-import { FarLOD, standIn, standInMesh } from './farLod.js';
+import { NavLights, storedLamps } from './navLights.js';
 import { FB } from './frameBudget.js';
 import { simplifyGeometry } from './meshSimplify.js';
 import { gather, same } from './gather.js';
@@ -53,8 +49,6 @@ export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, s
 // A design as one mesh per material, standing on the ground (the airport's parked planes). Each design is built once per session
 // and later flights get a clone sharing its geometry and materials (World.dispose may dispose that geometry: three.js
 // uploads it again when it is next drawn). Keyed by the whole design, so an edited copy of a stock design gets its own.
-const HELI_FAR = 800; // m: the shuttle helicopter's stand-in from here (its rotor 11 m across, as the Kestrel's span)
-const PATTERN_FAR = 800; // m: where the Kestrel (11 m span) is ~8 px across at 720p, its stand-in's error well under one
 const _parked = new Map();
 // (each design's pieces simplified to within PARKED_ERR m as they're merged, meshSimplify.js: a parked plane is seen from the apron, a
 // few metres off at the nearest, where 5 mm is well under a pixel; its parts' detail builds were 27-46k triangles a plane,
@@ -79,12 +73,12 @@ class Flock {
   get left() { return this.T.vehicles.K.left(this.k, this.one); }
 }
 export class Traffic {
-  constructor(scene, world, presets) {
+  constructor(scene, world) {
     this.scene = scene; this.world = world; this.group = new Place('traffic'); scene.add(this.group);
     this.r = mulberry32(world.loc.seed + 5);
     const flocks = this.buildBirds(); this.vehicles = new Vehicles(scene, world, flocks); flocks.forEach((f, k) => this.vehicles.K.flock(k, f, f.birds)); this.movers = new MoversK(world); this.buildHeli();
     if (world.loc.boats) this.buildBoats();
-    this.buildPatternPlane(presets);
+    this.buildPatternPlane();
   }
   // ---------- birds ----------
   // (flocks that wander, each bird steering for its flock's middle: kern/traffic.h fly, in the traffic's module; what they look
@@ -110,43 +104,20 @@ export class Traffic {
     }
   }
   // ---------- pattern plane ----------
-  buildPatternPlane(presets) {
-    const d = presets.find((p) => p.name === 'Kestrel'); if (!d) return;
-    const design = JSON.parse(JSON.stringify(d)); design.parts.forEach((p, i) => { if (p.id === 'fus_light') p.color = 0x1d4e89; });
-    const S = scenery(design, { spins: true, far: 0.4, lamps: (B) => lightLayout(B, design.parts.map((p, i) => ({ d: PARTS[p.id], i })), 'plane') });
-    // from PATTERN_FAR on, a stand-in of a few hundred triangles instead (farLod.js); the lights stay on either way
-    const lod = new FarLOD(PATTERN_FAR); lod.near.add(S.group); lod.far.add(standInMesh(S.far, this.world.windowMats[0]));
+  // (what they look like, and their lamps: assets/traffic/rigs.bin.gz, kern/rigs.h; how they fly: kern/movers.h)
+  lampsOf(k) { const L = storedLamps(this.movers.E, k); return L && new NavLights(null, L.lights, { phase: L.phase }); } // (running lights; the plane's landing lights on in the circuit)
+  buildPatternPlane() {
     const h = this.world.loc.rwyH + 320;
     const pts = [[-700, -1400], [-700, 1400], [-450, 1900], [0, 2050], [450, 1900], [700, 1400], [700, -1400], [450, -1900], [0, -2050], [-450, -1900]].map(([x, z]) => new THREE.Vector3(x - 600, h, z));
-    this.movers.circuit(new THREE.CatmullRomCurve3(pts, true)); this.pattern = { obj: lod, pos: this.movers.at[PLANE], spins: S.hubs.slice(0, 1).map((o) => ({ o, axis: 2 })) };
-    this.pattern.nav = new NavLights(lod, S.lamps, { phase: 0.5 }); // running lights, landing lights on in the circuit
-    this.group.addMoving(lod);
+    this.movers.circuit(new THREE.CatmullRomCurve3(pts, true)); this.pattern = { pos: this.movers.at[PLANE], nav: this.lampsOf(PLANE) };
   }
   // ---------- helicopter shuttling between town and airport ----------
   buildHeli() {
-    const W = this.world, t = W.net.towns[0]; if (!t) return;
-    const g = new THREE.Group(), paint = M.paint(0xc8102e), dark = M.darkMetal();
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), paint); body.scale.set(1, 1, 1.6); g.add(body);
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2.2), M.glass()); glass.rotation.x = -Math.PI / 2.4; glass.position.set(0, 0.2, -1.2); g.add(glass);
-    const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 6, 8), paint); boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.3, 4.4); g.add(boom);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 0.9), paint); fin.position.set(0, 1, 7.2); g.add(fin);
-    for (const s2 of [-0.9, 0.9]) { const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.6, 6), dark); skid.rotation.x = Math.PI / 2; skid.position.set(s2, -1.6, 0); g.add(skid); }
-    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    // (one draw a material: the body's pieces merged, the rotor's blades too; past HELI_FAR a stand-in of a few hundred
-    // triangles instead, one draw, as the circuit's Kestrel has: a draw is the cost on a tablet, #474. Lights stay on.)
-    const lod = new FarLOD(HELI_FAR); lod.near.add(mergeByMaterial(g)); lod.far.add(standInMesh(standIn(g.children, g, 0.4), this.world.windowMats[0]));
-    const blades = new THREE.Group(); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 11), dark); b.rotation.y = k * Math.PI / 2; blades.add(b); }
-    const rotor = mergeByMaterial(blades); rotor.position.y = 1.7; lod.near.add(rotor);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(5.5, 32), M.propDisc()); disc.rotation.x = -Math.PI / 2; disc.position.y = 1.72; lod.near.add(disc);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2, 0.2), dark); tail.position.set(0.3, 1, 7.3); lod.near.add(tail);
-    for (const o of [rotor, tail]) o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
-    this.group.addMoving(lod);
-    const a = new THREE.Vector3(250, W.loc.rwyH, -60), b = t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z));
-    this.movers.heli(a, b); this.heli = { obj: lod, pos: this.movers.at[HELI], spins: [{ o: rotor, axis: 1 }, { o: tail, axis: 0 }], nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
+    const W = this.world, t = W.net.towns[0]; if (!t) return; this.movers.heli(new THREE.Vector3(250, W.loc.rwyH, -60), t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z))); this.heli = { pos: this.movers.at[HELI], nav: this.lampsOf(HELI) };
   }
   // it moves in the flight's one call (kern/round.h, roundK.js): before it, all of it in the module the World has now; after it, what the page keeps of it (O: Out); then what is built round the camera
   ready() { this.vehicles.K.ready(); this.movers.here(); }
-  moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.heli?.nav.told(O[9]); this.pattern?.nav.told(O[10]); this.did = O[1] !== 0; }
+  moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.heli?.nav?.told(O[9]); this.pattern?.nav?.told(O[10]); this.did = O[1] !== 0; }
   stream(dt, fx, cam) { this.vehicles.drove(dt, cam, this.did); this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
   dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); }
 }

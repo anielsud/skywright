@@ -75,10 +75,12 @@ export function area(g) {
   for (let k = 0; k + 2 < n; k += 3) { const i = I ? I.getX(k) : k, j = I ? I.getX(k + 1) : k + 1, l = I ? I.getX(k + 2) : k + 2; s += _tri.set(_a.fromBufferAttribute(A, i), _b.fromBufferAttribute(A, j), _c.fromBufferAttribute(A, l)).getArea(); }
   return s;
 }
-// a texture's average colour (linear), from its image drawn 8 x 8 (null where there's no canvas: Node)
+// a texture's average colour (linear), from its image drawn 8 x 8 (null where there's no canvas: Node; averages: a stored picture's, by its name, where it is known)
+export const averages = {};
 const _avg = new WeakMap();
 function mapAvg(t) {
-  if (!t?.image) return null;
+  const known = averages[t?.userData.picture]; if (known) return known;
+  if (!t?.image || t.isDataTexture) return null;
   if (_avg.has(t)) return _avg.get(t);
   let c = null;
   try {

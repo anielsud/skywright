@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { HELI, PLANE } from '../../src/moversK.js';
-import { boatsDrawn, rigAll, signalsDrawn, recordsOf } from './ref/airlayers/drawn.js';
+import { boatsDrawn, rigAll, rigged, signalsDrawn, recordsOf } from './ref/airlayers/drawn.js';
 import { MoversRef, SignalsRef } from './ref/movers.js';
 export const nodeSuite = { files: ['kern/movers.h', 'kern/traffic.h', 'kern/game.cpp', 'src/moversK.js', 'src/traffic.js', 'src/signals.js', 'tools/test/ref/movers.js', 'tools/test/ref/airlayers/drawn.js', 'tools/test/moversk.js'], headless: true };
 export const cases = () => ['nyc', 'islands', 'canyon'].map((id) => ({ id, world: id, cost: id === 'nyc' ? 6 : 3 }));
@@ -18,8 +18,9 @@ export async function runCase(c, { presets }) {
   note('circuit', (curve) => { const C = new THREE.CatmullRomCurve3(curve.points.map((p) => p.clone()), true); C.arcLengthDivisions = 2000; R.pattern = { obj: new THREE.Object3D(), curve: C, t: 0, speed: 52, len: C.getLength() }; });
   let T; try { T = new Traffic(new Stage(), W, presets); } finally { Object.assign(M, was); }
   const K = T.movers, clock = performance.now, cam = new THREE.Vector3(0, 60, 0), m = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), worst = { boat: 0, turn: 0, heli: 0, plane: 0, lean: 0, bank: 0, spin: 0 }, camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5);
-  if (T.heli) K.rig(HELI, [{ o: T.heli.obj, when: 3 }, { o: T.heli.spins[0].o, when: 1 }], T.heli.spins, T.heli.obj.dist); if (T.pattern) K.rig(PLANE, [{ o: T.pattern.obj, when: 3 }], T.pattern.spins, T.pattern.obj.dist);
-  const rotorAt = T.heli?.spins[0].o.position.clone(); let puffs = 0, table = 0, forms = new Set(), wet = 0;
+  const obj = new THREE.Object3D(), rotor = new THREE.Object3D(), rotorAt = new THREE.Vector3(0, 1.7, 0); rotor.position.copy(rotorAt); obj.add(rotor); obj.updateMatrixWorld(true); /* (what stands for a rig: its body, its rotor) */
+  if (T.heli) rigged(K, HELI, [{ o: obj, when: 3 }, { o: rotor, when: 1 }], [{ o: rotor, axis: 1 }], 800); if (T.pattern) rigged(K, PLANE, [{ o: obj, when: 3 }], [], 800);
+  let puffs = 0, table = 0, forms = new Set(), wet = 0;
   try {
     for (let f = 0; f < 9000; f++) {
       const dt = 1 / 30; R.now = f * 33.3; performance.now = () => R.now; if (f % 600 === 0) { const b = R.boats[(f / 600) % 8]; if (b) cam.copy(b.position).add(v.set(60, 30, 0)); else cam.set((f / 600 - 7) * 800, 300, 500); } if (R.heli && (f / 300 | 0) % 4 === 3) camera.position.copy(R.heli.g.position).y += 40; else camera.position.copy(cam); camera.updateMatrixWorld();

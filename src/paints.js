@@ -6,6 +6,7 @@ import { letters, PLANE_FX } from './planeMaterials.js';
 import { drawnTexels, RELIEF_K } from './materialMerge.js';
 import { lookKey, setLook } from './matLook.js';
 import { picture, swatches } from './pictures.js';
+import { flipped, howOf, layOf, mipped } from './gfx/wornPicture.js';
 
 export const CATS = ['fuselage', 'cockpit', 'wing', 'tail', 'engine', 'rotor', 'gear', 'car', 'bike', 'boat', 'extra'];
 // (the paints a step asks for by itself, by number: kern/build/shop.h KITS)
@@ -23,7 +24,9 @@ const NEW = {};
 export class Paints {
   constructor(E, words) { this.E = E; this.words = words; this.pics = [null]; this.picOf = new Map(); this.kinds = new Map(); this.number('safe:skin'); this.number(lookKey(new THREE.MeshStandardMaterial())); /* (paint.h LOOK_SKIN, KIND_PLAIN) */ }
   number(what) { let k = this.kinds.get(what); if (k === undefined) this.kinds.set(what, (k = this.kinds.size + 1)); return k; }
-  picture(t) { if (!t) return 0; let k = this.picOf.get(t); if (k === undefined) { this.picOf.set(t, (k = this.E.pictureNew(t.channel || 0, t.userData.neutral ? 1 : 0) >>> 0)); this.pics[k] = t; } return k; }
+  picture(t) { if (!t) return 0; let k = this.picOf.get(t); if (k === undefined) { this.picOf.set(t, (k = this.E.pictureNew(t.channel || 0, t.userData.neutral ? 1 : 0) >>> 0)); this.is(k, t); } return k; }
+  // picture k is this one of the page's
+  is(k, t) { const E = this.E; this.pics[k] = t; if (!E.pictureTold) return; E.areset(); E.pictureTold(k, howOf(t), flipped(t) ? 1 : 0, t.colorSpace === THREE.SRGBColorSpace ? 1 : 0, mipped(t) ? 1 : 0, put(E, Float64Array.from(layOf(t)))); }
   // a few texels read as they are, where every triangle reads one (kern/build/paint.h)
   palette(m) {
     const E = this.E; let any = false; for (const k of ['map', 'roughnessMap', 'metalnessMap']) { const t = m[k]; if (!t) continue; if (t.minFilter !== THREE.NearestFilter || t.magFilter !== THREE.NearestFilter || t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x || t.offset.y || t.rotation || !t.matrixAutoUpdate) return false; const im = t.image; if (!im || im.width * im.height > 64) return false;

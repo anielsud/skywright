@@ -4,7 +4,19 @@ import * as THREE from 'three';
 import { M as SHOP, glowTexture, grimeTexture, panelTexture } from '../../../../src/materials.js';
 import { mergeGeometries } from '../../../../src/shapes.js';
 import { trafficModels } from '../trafficModels.js';
+import { buildingMaterial, wallPx } from '../../../../src/buildings.js';
 import { PICS } from '../../node/stage.mjs';
+import { plane, helicopter } from '../../../traffic/rigs.mjs';
+import { NAV_U, lampLight } from '../../../../src/navLights.js';
+
+// what a rig was: its meshes near and far under one root, what turns, its lamps as points; its pictures, for the C++ to be handed the same
+const WALLS = {}; // (the World's own as it would be at each quality)
+function rig(W, was, R) {
+  if (!was?.nav) return was; const q = W.qName, walls = (WALLS[q] ||= buildingMaterial({ cellPx: wallPx(q), interiors: false, lean: q === 'low' })), { nav } = was, g = new THREE.BufferGeometry(), of = (L, w, at, n) => L.filter((_, i) => i % w >= at && i % w < at + n), a = (k, L, n) => g.setAttribute(k, new THREE.BufferAttribute(L, n)); a('position', nav.at, 3); a('color', of(nav.col, 4, 0, 3), 3); a('lamp', of(nav.lam, 8, 0, 4), 4); a('dir', of(nav.lam, 8, 4, 3), 3); a('on', nav.on, 1); Object.defineProperty(g.attributes.on, 'version', { get: () => nav.ver });
+  const P = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: NAV_U })), obj = new THREE.Object3D(); P.renderOrder = 5; P.onBeforeRender = (r, scene) => lampLight(scene); obj.near = R.near; obj.far = R.far; obj.dist = 800; obj.add(R.near, R.far, P); nav.points = P;
+  R.far.traverse((o) => { if (o.isMesh) o.material = walls; }); R.near.traverse((o) => { const m = o.material, art = m?.look?.livery && m.look.U.find((u) => u.livArt)?.livArt.value; if (!m) return; for (const k in m) { const t = m[k]; if (t?.isTexture && t.image?.width && !t.image.data) PICS[`pictures/${t.userData.picture || 'traffic-reg'}.webp`] = t.image; } if (art) PICS['pictures/traffic-livery.webp'] = art.image; });
+  return Object.assign(was, { obj, spins: R.spins });
+}
 
 // the contact shadow's alpha (its canvas's texels, as numbers: Node draws nothing)
 function blobTexture() {
@@ -25,7 +37,7 @@ export async function dressed(T, high) {
     V.signals.parts = [[pole, metal], [arm, metal], [head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 })], [lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), true]].map(([geometry, material, lit = false]) => ({ geometry, material, lit }));
   }
   const g = new THREE.BufferGeometry(), gull = T.world.loc.id === 'islands', v = [0, 0, -0.25, 0, 0, 0.3, -1.1, 1, 0.1, 0, 0, -0.25, 1.1, 1, 0.1, 0, 0, 0.3, 0, 0, -0.35, 0, 0.05, 0.35, 0, -0.1, 0.4];
-  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); T.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) }; if (T.movers.nB) T.boats = boats(T.movers.nB); return T;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); T.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) }; if (T.movers.nB) T.boats = boats(T.movers.nB); rig(T.world, T.pattern, plane()); rig(T.world, T.heli, helicopter()); return T;
 }
 // (geometry: the kinds of boat there are, one after another, parts: each boat's stretch of it)
 function boats(n) {

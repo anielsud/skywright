@@ -40,6 +40,6 @@ static void looks(const facade::Sheet& W, float* o) {
 static void told(const Roam& T, Wreck* K) { const facade::Sheet& W = T.S->wall[roam::tier(T)]; if (!K || K->nCell || !W.pic[Walled::MEAN]) return; K->look = (float*)halloc(cells::CELLS * 32); looks(W, K->look); K->nCell = cells::CELLS; K->changed = 1; }
 
 // ---- a frame of whatever goes about (roam.h): of: what it is of now (traffic.h, movers.h, wreck.h)
-static void frame(Roam& T, const Now& f) { if (T.what == DEBRIS) told(T, (Wreck*)(uptr)f.of); roam::dress(T); T.frame(f); if (T.what == DEBRIS) T.S->wall[roam::tier(T)].sync(T, (const Wreck*)(uptr)T.of->wreck); }
+static void frame(Roam& T, const Now& f) { if (T.what == DEBRIS) told(T, (Wreck*)(uptr)f.of); roam::dress(T); T.frame(f); if (T.what == DEBRIS || T.what == RIG) T.S->wall[roam::tier(T)].sync(T, (const Wreck*)(uptr)T.of->wreck); }
 }
 }

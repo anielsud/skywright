@@ -5,7 +5,7 @@
 #include "geom.h"
 #include "motors.h"
 namespace game {
-struct Roam : Things { Stage* S; Soil* of; i32 layer; Row<i32> looks; };
+struct Roam : Things { Stage* S; Soil* of; i32 layer; Row<i32> looks; const float* own; }; // (own: where the numbers of paints that aren't of the table are, rigs.h: a look under 0 is how far on from there)
 namespace roam {
 enum : int { CARS_, BLOB, LAMPS_, METAL, SIGNAL_HEAD, SIGNAL_LAMP, BIRD, GULL, WHITE_SAIL, SLAB, PANE, ROCK, GLINT, SOOT, BURNT, TOP_WALLS };
 // a look: its program (things.h SK_*), its colour as written, its metalness, how rough, how solid; how: below; its pictures (stage.h pic; -1 none)
@@ -22,6 +22,7 @@ static constexpr double LAMP_SIZE = 1.4; static constexpr float LAMP_LIGHT = 3; 
 static int tier(const Roam& T) { return (int)T.S->in.tier < 0 ? 0 : (int)T.S->in.tier; }
 static int sized(const Roam& T, int p) { return tier(T) >= quality::HIGH ? p : p == pic::cars ? (int)pic::cars_half : p == pic::cars_data ? (int)pic::cars_data_half : p; } // (the cars' pictures: half as big below High)
 static void row(const Roam& T, int look, float* q) {
+  if (look < 0) { memset(q, 0, WORDS * 4); memcpy(q, T.own - look, PICS * 4); return; }
   const Look& L = LOOKS[look]; memset(q, 0, WORDS * 4); const int p[2] = {L.pic, L.more}; for (int k = 0; k < 2; k++) if (p[k] >= 0) { const int f = sized(T, p[k]); stood::picture(q, k, T.S->pic(f), T.S->read(f)); }
   if (L.skin == SK_LAMP) { q[0] = (float)(LAMP_SIZE * T.S->out.pts); q[1] = 1; q[2] = L.solid; q[3] = 1; q[4] = (float)(T.of->high / 2); q[5] = (float)T.of->ratio; q[8] = q[9] = q[10] = LAMP_LIGHT; return; }
   if (L.skin == SK_BLD) { stood::walls(*T.S, *T.of, tier(T), 0, q); return; }
@@ -30,6 +31,7 @@ static void row(const Roam& T, int look, float* q) {
   float* s = q + STATE; s[0] = has(BOTH_) * 2; s[1] = !(L.how & DARK_); s[2] = 1; if (L.how & OVER) s[3] = s[4] = -2; if (L.how & LAID) { s[3] = -4; s[4] = -8; } if (L.skin == SK_MASK) s[5] = 0.5f;
 }
 static int wear(Roam& T, int look) { for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == look) return k; T.looks.push(look); T.skins.push(LOOKS[look].skin); row(T, look, T.bank() + (T.skins.n - 1) * WORDS); return T.skins.n - 1; }
+static int wearOwn(Roam& T, int skin, const float* p) { const int look = -(int)(p - T.own); for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == look) return k; T.looks.push(look); T.skins.push(skin); row(T, look, T.bank() + (T.skins.n - 1) * WORDS); return T.skins.n - 1; }
 static Roam* open(Stage* S, Soil* s, int layer, int what, int which = 0) { Roam* T = (Roam*)halloc(sizeof(Roam)); memset((void*)T, 0, sizeof *T); T->S = S; T->of = s; T->layer = layer; T->what = what; T->which = T->rows = which; T->runs = what == BOATS_ ? 0 : -1; T->age = PEN.age; return T; }
 static void end(Roam* T) { hfree(T->looks.p); T->end_(); }
 static void dress(Roam& T) { float* B = T.bank(); for (int k = 0; k < T.looks.n; k++) row(T, T.looks.p[k], B + k * WORDS); for (int i = 0; i < T.items.n; i++) B[T.skins.n * WORDS + i] = 1; }

@@ -64,7 +64,7 @@ registerLayer({
     } catch (e) { console.warn('picture', e); ctx.job = null; queue.shift(); J.resolve(null); }
   },
   dispose(ctx) {
-    ctx.rest?.pen?.drop(); ctx.loose?.end(); ctx.veh?.end();
+    ctx.rest?.pen?.drop(); ctx.loose?.end(); ctx.veh?.end(); /* (last: its pictures are the other's too) */
     const T = ctx.T, g = ctx.gfx; if (T) { g.destroyView(T.view); g.destroyTarget(T.target); g.destroyTexture(T.color); g.destroyTexture(T.depth); ctx.T = null; }
     ctx.job = null; /* (a picture left half made stays first in the queue: the next scene's layer draws it again, or gives out its pixels) */
   },

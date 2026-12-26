@@ -69,7 +69,7 @@ export class Shop {
     crew.forEach((c, i) => { const [l, s] = new Uint32Array(E.memory.buffer, M + (first + i) * zm + at, 2); if (l) c.who.lit(E, l, s); }); finish(C);
   }
   // its glass screens, one a panel that has any (liveGlass.js)
-  glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints.pics)).filter(Boolean); }
+  glass(V) { return Array.from({ length: this.E.livePanels(V) }, (_, k) => Glass.of(this.E, V, k, this.F.words, this.paints)).filter(Boolean); }
   // its needles, a frame on: S: what they follow, numbers in REST's order (liveDisplays.js)
   live(V, S, dt) { const E = this.E; E.areset(); E.liveStep(V, S > 0 ? S : put(E, S), dt); }
   // what it's drawn from (kern/build/drawn.h), made: err: how far its outside may move to save triangles; fittings: small ones as plain colours
