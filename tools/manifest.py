@@ -28,6 +28,9 @@ must never keep zipped bytes as the file) their entry in files still names a pac
 really is, is in the manifest's "zip": {path: [pack, offset, size in the pack]}, which that code passes over. A .z pack no entry in files names, so
 that code never fetches one. The manifest's "total" is what is downloaded: the packs' bytes, not those of the packs that stand for a file.
 
+Early: what the page reads as its code starts, before the download does (EARLY), comes by itself then; so each is a "pack" that is the file, last of those
+of the launch, and src/packs.js keeps the copy that is there by then, if it is the file of this manifest, in place of a second download.
+
 Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ is in place (assets/boot/ is made
 there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
 Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network) nor NOT_AHEAD.
@@ -63,6 +66,8 @@ PACK_MB = 8
 ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zipped file is a request of its own to code from before)
 # not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg|groundmap\.png)$')
+# asked for by the page before its download starts: index.html (preload), src/partModels.js, hangarEnv.js, plantModels.js, placeModels.js, crew.js, crowd.js, pictures.js (the hangar's), main.js
+EARLY = re.compile(r'assets/(models/(parts|hangar|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
 FIRST = re.compile(r'assets/(models|people|hangar|pictures)/')
@@ -147,7 +152,10 @@ def main():
                     f[3] = re.sub(rf"(?m)^export const {name} = .*$".encode(), f"export const {name} = '{value}';".encode(), f[3])
                 f[1], f[2] = len(f[3]), hashlib.sha1(f[3]).hexdigest()[:12]
     groups, blocks = {}, {}
+    early = [f for f in files if EARLY.match(f[0])]
     for f in files:
+        if EARLY.match(f[0]):
+            continue
         b = block_of(f[0])
         (blocks if b else groups).setdefault(b or group_of(f[0]), []).append(f)
     if not SEED:
@@ -179,6 +187,9 @@ def main():
             pack(f"{g.replace('/', '_')}.{bi}", bf)
     for (g, i, j), fs in sorted(blocks.items()):
         pack(f"{g.replace('/', '_')}.{i}_{j}", fs, 1, i * BLOCK * SIDE, j * BLOCK * SIDE)
+    for f in early:
+        where[f[0]] = (len(packs), 0)
+        packs.append([f[0], f[1], f[2], 0, 0, 0])
     zat, total = stand_ins(files, packs, where, Z)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w') as f:
@@ -199,7 +210,7 @@ def main():
     del packs[len(packs) - len(zat):]  # (what is said below is of the real ones)
     print(f"zipped: {len(zat)} files, {sum(f[1] for f in files if f[0] in zat) / 1e6:.1f} MB as {sum(v[2] for v in zat.values()) / 1e6:.1f} MB")
     first = sum(p[1] for p in packs if not p[3])
-    print(f'at launch {first / 1e6:.1f} MB in {sum(not p[3] for p in packs)} packs, later {(total - first) / 1e6:.1f} MB in {sum(p[3] for p in packs)}')
+    print(f'at launch {first / 1e6:.1f} MB in {sum(not p[3] for p in packs)} packs ({len(early)} of them a file the page asks for first, {sum(f[1] for f in early) / 1e6:.1f} MB), later {(total - first) / 1e6:.1f} MB in {sum(p[3] for p in packs)}')
     print(f'the page: {len(page)} files, {sum(f[1] for f in page) / 1e6:.1f} MB')
     print(f'manifest: {len(files)} files, {sum(f[1] for f in files) / 1e6:.1f} MB, {total / 1e6:.1f} MB to download, in {len(packs)} packs (largest {max(p[1] for p in packs) / 1e6:.1f} MB) -> {os.path.relpath(OUT, ROOT)}')
 
