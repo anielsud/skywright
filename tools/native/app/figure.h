@@ -24,7 +24,8 @@ void figWith(Figure* own, Figure* other); void figWithout(Figure* own, Figure* o
 void figEnd(Figure* f, Flying* F);                                     // before the flight ends
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
-void figShow(Figure* f, Stage* S, int tier, bool hangar = false);
+void figShow(Figure* f, Stage* S, int tier, bool hangar = false, int only = 0); // (only: the layers' bits it is seen in, casting no shadow)
+extern void (*figAfter)(Stage* S, int tier, const Weather* W);        // after the bench's is drawn, each frame: pictures.cpp
 void figHide(Figure* f, Stage* S);                                    // all of it out of the picture, its materials given back; before figEnd
 void figDraw(Figure* f, const FigView& v, const Weather* W);
 const double* figRoot(const Figure* f);                                // where it is, 16
@@ -39,10 +40,11 @@ std::string figSays(const Figure* f);
 struct Walker; Walker* figOuts(Figure* f); void figBack(Figure* f);
 // the one on the hangar's bench: of a design (rows as designs_stockAll has them), no flight's. quick: its skins coarse, no small fittings, nobody aboard. figEnd(f, nullptr) when done with
 Figure* figBench(const double* parts, int n, const std::string& livery, bool quick, std::string& why);
+Figure* figPose(const double* parts, int n, const std::string& livery, std::string& why); // one for a picture
 void* figBody(const Figure* f);                                        // the works' vehicle
 std::vector<double> figCrew(const Figure* f);                          // its people, 18 numbers each (kern/yard.h Body::One)
 void figReady(Figure* f);                                              // that one, to be drawn from now on: its cabins lit, its paint, its own tree
 void figMoved(Figure* f, const std::map<int, std::vector<double>>& moved); // its parts where a held button has them (yardHost.h YardSays)
 void figStands(Figure* f, const double* root);                         // where it is, 16
-const float* figShape(const Figure* f, int& triangles);                // nine numbers each, in its own space: till the next call
+const float* figShape(const Figure* f, int& triangles, const uint8_t** how = nullptr);                // nine numbers each, in its own space: till the next call
 bool figCoarse(const Figure* f);                                       // built quickly, a button being held

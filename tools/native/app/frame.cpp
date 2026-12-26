@@ -7,6 +7,7 @@
 //   the border   kern/border.h, whole: the page's thread brings a block and takes the newest packet (cross), under a lock held only for that; the frame hears it at its start and puts out
 //                its own at its end. Neither waits for the other's work
 #include "frame.h"
+#include "pictures.h"
 #include "placeHost.h"
 #include "run.h"
 #include "sg_native.h"
@@ -52,7 +53,7 @@ struct App {
 
     void window(ANativeWindow* n, int nw, int nh) {
         if (n && core && n == win && nw == w && nh == h) { ANativeWindow_release(n); return; }
-        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; gameMake(files); }
+        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; gameMake(files); picturesOpen(); }
         else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
         if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
         windows++; w = nw; h = nh; pw = ph = 0; sized(); last = 0; ask();
@@ -74,7 +75,7 @@ struct App {
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
         SgStats s; sg_stats(&s); drawn += s.rendered; if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); edges(runSmooth());
     }
-    void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
+    void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); picturesEvent(h.op, &ev[a + 8]); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
     std::string says() {
         SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[960]; /* (at_: the frame drawn last, the last the GPU is done with, whether the picture has its passes on) */
         snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"picture\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"at_\":[%u,%u,%u],\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":%s}",
@@ -107,6 +108,8 @@ static jstring crossed(JNIEnv* E, jstring block, uint32_t (*f)(uint8_t* room, ui
 }
 JNI(jstring, cross)(JNIEnv* E, jclass, jstring block) { return crossed(E, block, [](uint8_t*, uint32_t n, int, const uint8_t*& b) { game_borderTakes(gBorder, n); b = (const uint8_t*)game_borderAt(gBorder, 1); return game_borderGives(gBorder); }, 0); }
 /* the same with nothing done: what it costs by size */
+/* a vehicle's picture for the menu, once it is there (pictures.cpp): a byte a character; "": not yet */
+JNI(jstring, drawn)(JNIEnv* E, jclass, jdouble id) { const std::string s = picturesTake(id); std::vector<jchar> c(s.size()); for (size_t i = 0; i < s.size(); i++) c[i] = uint8_t(s[i]); return E->NewString(c.data(), jsize(c.size())); }
 JNI(jstring, echo)(JNIEnv* E, jclass, jstring block, jint bytes) { return crossed(E, block, [](uint8_t* room, uint32_t, int k, const uint8_t*& b) { b = room; return std::min(uint32_t(k), ROOM); }, std::max(0, int(bytes))); }
 #ifndef SKY_REAL
 /* the test: a place loaded, and let go again */

@@ -27,7 +27,7 @@ NOBODY = """(() => { const codes = %s, ROOM = 'skywright-v2-islands-1', on = cod
 FETCHED = "performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\\.(js|wasm)$/.test(p))"
 
 
-def run(apk, g):
+def run(apk, g, P_=None):
     adb, log, do, ok, wait, state, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'wait', 'state', 'shot')); site = test_store.Site(apk); data = {}; run_ = lambda: state()['game']['run']
     with zipfile.ZipFile(apk) as z: data = {n[len('assets/seed/'):]: z.read(n) for n in z.namelist() if n.startswith('assets/seed/assets/') and n != 'assets/seed/assets/manifest.json'}
     for f in glob.glob(f'{REPO}/assets/real/islands/**', recursive=True) + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/thumbs/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
@@ -71,7 +71,11 @@ def run(apk, g):
         n0 = js("import('./src/page/lists.js').then(({ PRESETS }) => PRESETS[0].parts.length)"); press('#btn-planes'); press('[data-tab="mine"]'); seen('vehicles'); press('.row2 [data-load="mine:0"]')
         ok(until(lambda: js("document.querySelector('#plane-name').value") == 'Test Bird', 20) and P('hangar.told') > 0, 'a saved vehicle, chosen from the menu'); seen('chosen')
         # building: a part touched, held up by a button, a new one put on, taken off, a step back (kern/yard.h; what it's built of: yardHost.cpp)
-        PART = os.environ.get('PART') # (one of the slow parts by itself: build, tunnel, online, flight)
+        # its picture for the menu, drawn by the game and kept by the page
+        K = "JSON.parse(localStorage.getItem('skywright.thumbs') || '{}')"; ok(until(lambda: js(f"Object.values({K}).length") == 1, 60), 'the saved vehicle has its picture'); u = js(f"Object.values({K})[0]") or ','
+        if P_: open(f'{P_}/saved.webp', 'wb').write(base64.b64decode(u.split(',')[1]))
+        n = js(f"(async () => {{ const i = new Image(); i.src = Object.values({K})[0]; await i.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.width; c.height = i.height; g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let r = 0; for (let k = 0; k < d.length; k += 4) r += d[k] > d[k + 2] + 60; return [c.width, c.height, r / d.length * 4]; }})()"); ok(n[:2] == [320, 240] and n[2] > .01, f'320 by 240, its red on it: {n}')
+        PART = os.environ.get('PART') # (one of the slow parts by itself: build, tunnel, online, settings, flight)
         if PART in (None, 'build'):
             B = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['bench']; b = B(); ok(b['parts'] == n0 + 1 and b['built'] > 0 and b['crew'] > 0 and 1 < b['round'] < 30 and not b['why'], f'it is built on the bench, somebody in it: {b}')
             mid = lambda: js("(() => { for (const [x, y] of [[.5, .5], [.5, .55], [.45, .5], [.55, .5], [.5, .45]]) { const e = document.elementFromPoint(innerWidth * x, innerHeight * y); if (e?.tagName === 'CANVAS' || e?.id === 'hangar-ui' || e === document.body) return [innerWidth * x * devicePixelRatio, innerHeight * y * devicePixelRatio]; } return null; })()")
@@ -103,6 +107,16 @@ def run(apk, g):
             adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); ok(until(lambda: run_()['state'] == 0, 20) and not js("!!document.querySelector('#mp-labels')"), 'and back in the hangar'); ok(not js("performance.getEntriesByType('resource').some((r) => /peerjs\\.com/.test(r.name))"), 'the real service was never asked'); js(NOBODY % '[]')
         if PART in (None, 'online'): others()
         if PART == 'online': return
+        # two of the settings, each off and on again in a flight, at Low and at High: the edges, and the far treetops (one draw or more of them, over the islands)
+        def settings(q):
+            press('#btn-fly'); press('[data-loc="islands"]'); press('#go'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300); ok(r and not r['failed'], f'{q}: it flies'); time.sleep(12); seen(f'set_{q}'); a = state(); D = lambda: state()['draws']
+            def turn(box, on, name): adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="settings"]'); js(f"(() => {{ const e = document.querySelector('{box}'); if (e.checked !== {on}) e.click(); return 1; }})()"); time.sleep(1); adb('shell', 'input', 'keyevent', 'BACK'); ok(until(lambda: run_()['why'] == 0, 15), f'{q}: {name}: set, and on with it'); time.sleep(3); return seen(f'{name}_{q}')
+            turn('#farcity', 'false', 'far_off'); b = D(); turn('#farcity', 'true', 'far_on'); c = D(); ok(b < a['draws'] and c > b, f"{q}: the far treetops, there, off, on again: {a['draws']}, {b}, {c} draws")
+            w = state()['windows']; turn('#aa', 'false', 'edges_off'); x = state()['windows']; turn('#aa', 'true', 'edges_on'); s = state(); ok(not s['errors'] and run_()['state'] == 2 and not run_()['dead'], f"{q}: the edges, off and on again: {w}, {x}, {s['windows']} windows made, no complaint: {s['error']}")
+            p = [e[1] for e in js("window.__told.filter((e) => e[0] === 'flight_perf')")]; ok(p and q in (p[0].get('quality'), p[0].get('quality_tier')), f'{q}: flight_perf: {json.dumps(p[:1])[:900]}'); h = [e[1] for e in js("window.__told.filter((e) => e[0] === 'hangar_perf')")]; ok(h, f'{q}: hangar_perf: {json.dumps(h[:1])[:600]}'); ok(not js('window.__told.some((e) => e[2])') and js('window.__sent') == [], f'{q}: none sent')
+            adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); until(lambda: run_()['state'] == 0, 20)
+        if PART == 'settings':
+            m = js("performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => p.includes('/assets/models/'))"); ok(not m, f'no model file fetched by the page: {m[:4]}'); settings('low'); at('high'); time.sleep(12); settings('high'); return
         # a flight, by the page's buttons
         press('#btn-fly'); press('[data-loc="islands"]'); seen('setup'); press('#go'); until(lambda: run_()['state'] == 1 or run_()['state'] == 2, 20); shot('loading'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300)
         ok(r and not r['failed'] and r['place'] == 'islands' and r['parts'] == n0 + 1 and r['ground'] == 1, f"it flies that design: {r and r['parts']} parts (the stock one has {n0}), on the runway: {r and r['failed']}")
@@ -124,6 +138,8 @@ def run(apk, g):
             adb('shell', 'input', 'swipe', x, y, x, str(int(y) + 130), '1500')
             if (r := run_())['at'][1] > y0 + 12 or r['dead']: break
         ok(r['at'][1] > y0 + 5 and not r['dead'], f"a pull on the stick: {r['at'][1] - y0:.1f} m up"); seen('climb')
+        # the report's picture
+        u = js("copied.shot(960, 72)"); b = base64.b64decode(u.split(',')[1]) if ',' in u else b''; ok(b[:2] == b'\xff\xd8' and len(b) > 15000, f'a picture for a report: {len(b)} bytes'); P_ and open(f'{P_}/report.jpg', 'wb').write(b)
         # paused by the back button, and on again; by leaving the app
         adb('shell', 'input', 'keyevent', 'BACK'); m = "document.querySelector('#modal-root h2')?.textContent"; ok(until(lambda: run_()['why'] == 1, 15) and js(m) == 'Paused', 'the back button pauses, the menu is up'); a = run_(); time.sleep(2); ok(run_()['steps'] == a['steps'], 'and nothing moves'); seen('paused')
         adb('shell', 'input', 'keyevent', 'BACK'); ok(until(lambda: run_()['steps'] > a['steps'] and run_()['why'] == 0, 15) and not js(m), 'back again: on with it')
@@ -143,4 +159,4 @@ def run(apk, g):
 if __name__ == '__main__':
     A = sys.argv[1:]; P_ = A[A.index('--pictures') + 1] if '--pictures' in A else None; A = [a for a in A if a not in ('--pictures', P_)]
     sys.argv = ['test.py', A[0]] + (['--pictures', P_] if P_ else []); src = open(f'{HERE}/test.py').read(); g = {'__name__': 'x', '__file__': f'{HERE}/test.py'}; exec(src[:src.index('\nif not test_store.on_the_mac()')], g)
-    g['adb']('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); g['adb']('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); g['adb']('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); g['adb']('install', '-r', A[0]); g['adb']('logcat', '-G', '8M'); run(A[0], g); print(f"{g['count']} checks, {len(g['bad'])} failed"); sys.exit(bool(g['bad']))
+    g['adb']('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); g['adb']('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); g['adb']('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); g['adb']('install', '-r', A[0]); g['adb']('logcat', '-G', '8M'); run(A[0], g, P_); print(f"{g['count']} checks, {len(g['bad'])} failed"); sys.exit(bool(g['bad']))

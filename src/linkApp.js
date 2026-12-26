@@ -2,6 +2,8 @@
 // The way over (tools/native/app/Main.java Copied.cross): the game runs by itself, on its own thread, and this exchanges the page's block for its newest packet.
 // A call takes text only, so a byte is a character.
 import { partOver } from './benchWords.js';
+import { SAVED_SIZE } from './page/pictures.js';
+import { encode, onBackdrop, shadowOf } from './page/studio.js';
 const JOIN = 8192; // (how many a call of fromCharCode takes at once)
 export const toText = (b) => { let s = ''; for (let i = 0; i < b.length; i += JOIN) s += String.fromCharCode.apply(null, b.subarray(i, i + JOIN)); return s; };
 export const toBytes = (s) => { const n = s.length, b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = s.charCodeAt(i); return b; };
@@ -16,9 +18,24 @@ export function gameSide({ audio, hud, net, link, yard, settings }, bridge = glo
   for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (link.P?.run?.state === 0) link.do('hangar.poke', JSON.stringify({ trigger: e.type, quality: settings.quality, res_setting: String(settings.resolution), dpr: +devicePixelRatio.toFixed(2), touch: matchMedia('(pointer: coarse)').matches, cpu_cores: navigator.hardwareConcurrency || null })); }, { capture: true, passive: true }); // (hangar_perf: kern/perfAlone.h)
   /* (our own share code, asked of the game before it is said to anyone) */ let mine = ''; net.game = new Others({ hud, net, link, yard }); const connect = net.connect.bind(net); net.connect = async (...a) => { mine = await yard().code(yard().design); return connect(...a); };
   return {
-    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'farCity', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: soon, opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
-    changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: soon, partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
+    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: soon, opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
+    changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: pictures(link, bridge), shot: () => bridge.shot?.(960, 72) || '', partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
   };
+}
+
+// A vehicle's picture for the Vehicles menu, as ../thumbs.js renderThumb: asked of the game, one at a time, and taken once it has drawn it (tools/native/app/pictures.cpp: it does so while the hangar is seen).
+const EVERY = 60, PATIENCE = 20000, TONES = ['#82abc8', '#d5d9dc', '#c6cbcf']; // (ms; the backdrop: thumbs.js's three, toned as it does)
+function pictures(link, bridge) {
+  let turn = Promise.resolve(), asked = 0; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const one = async (d, { size = SAVED_SIZE, quality = 0.8, alive = null } = {}) => {
+    if (alive && !alive()) return null; const id = ++asked, L = d.parts.map(partOver); for (let i = 0; i < L.length || !i; i += PARTS_AT_ONCE) link.do('hangar.picture', id, i + PARTS_AT_ONCE < L.length ? 1 : 0, d.vertical ? 1 : 0, ...size, ...L.slice(i, i + PARTS_AT_ONCE).flat(), d.livery || '');
+    for (const t = performance.now(); performance.now() - t < PATIENCE;) {
+      await wait(EVERY); const s = bridge.drawn?.(id); if (!s) continue; if (s === 'none') return null;
+      const at = s.indexOf(';'), [W, H, w, h] = s.slice(0, at).split(',').map(Number), b = toBytes(s.slice(at + 1)), n = W * H * 4; return encode(onBackdrop(b.subarray(0, n), W, H, shadowOf(b.subarray(n, n + w * h), w, h), TONES), ...size, quality);
+    }
+    return null;
+  };
+  return (d, how) => (turn = turn.then(() => one(d, how)).catch((e) => (console.warn('a vehicle’s picture', e), null)));
 }
 
 // how many parts the design in a code has (it throws: it isn't one). Only counted: what is in it, the game judges

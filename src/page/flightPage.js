@@ -12,8 +12,8 @@ const SETTLING = ['', 'Parking the planes…', 'Laying out the streets…', 'Lay
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
-// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, onOver, onBegan(flight, touch)
-export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, onOver = () => {}, onBegan = () => {} }) {
+// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, onOver, onBegan(flight, touch)
+export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, onOver = () => {}, onBegan = () => {} }) {
   let flight = null, hudOn = true, onFoot = false, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
@@ -115,7 +115,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   // ---- 🐞 Report a problem: a picture of the screen and exactly where you are, sent (with a note) to the game's analytics as a 'bug_report' event. tools/analytics/reports.py fetches them, and puts the camera back
   // where it was to look again. (Nothing personal: the game's own picture and the place in the game.)
   function grab() {
-    if (!link.lends) return ''; const W = 960, H = Math.round((W * canvas.height) / Math.max(1, canvas.width)), c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(canvas, 0, 0, W, H); return c.toDataURL('image/jpeg', 0.72);
+    if (shot) return shot(); /* (the app's: it has the picture) */ if (!link.lends) return ''; const W = 960, H = Math.round((W * canvas.height) / Math.max(1, canvas.width)), c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(canvas, 0, 0, W, H); return c.toDataURL('image/jpeg', 0.72);
   }
   link.on('run.shot', (a, b, c, text) => {
     const shot = grab(), where = JSON.parse(text); audio.silence();

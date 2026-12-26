@@ -58,7 +58,7 @@ EX(otWho) const OtherOf* otWho(int k) { static OtherOf o; for (const auto& r : b
 // their design as designs.cpp stockAll has one's parts: 16 numbers each, in the session's arena; and the vehicle of it
 EX(otDesign) const double* otDesign(double id) {
   using namespace game::outing; const border::Rides::One* r = border::RIDES.at(id, false); if (!r) return 0; areset(); double *o = anew<double>(r->P.n * PART_IN + 1), *q = o;
-  for (int i = 0; i < r->P.n; i++, q += PART_IN) { const game::bench::Part& p = r->P.p[i]; const double v[16] = {(double)(uptr)nth(KIT.ids, p.id), p.at.x, p.at.y, p.at.z, p.q.x, p.q.y, p.q.z, p.q.w, (double)(p.mirror != 0), (double)p.colour, (double)p.parent, p.size.x, p.size.y, p.size.z, p.power, p.burn}; memcpy(q, v, sizeof v); } return o;
+  designRows(r->P.p, r->P.n, q); return o;
 }
 EX(otNew) game::Other* otNew(double id, Flying* F) {
   using namespace game; const border::Rides::One* r = border::RIDES.at(id, false); if (!r || !r->whole) return 0; Other* O; { AtHome x; O = (Other*)halloc(sizeof(Other)); memset((void*)O, 0, sizeof *O); areset(); if (!O->begin(*r)) { hfree(O); return 0; } }

@@ -24,6 +24,14 @@ struct Desk {
     for (; n >= 16 && to.n < most; n -= 16, d += 16) { const int f = whole(d[1]); Part p = {whole(d[0]), f & 1, whole(d[2]), whole(d[3]), get(d + 4), {d[7], d[8], d[9], d[10]}, get(d + 11), f & 2 ? d[14] : NIL, f & 4 ? d[15] : NIL}; to.add() = p; }
   }
 };
+// a design whose picture is wanted, for the menu: put together here, taken by whoever draws it (outing.h hgPose)
+static struct Pose {
+  List<Part> P; List<u8> scheme; double id; i32 up, w, h; bool whole, on;
+  void hears(const double* v, int n, const char* text, int bytes, bool more) {
+    if (n < 5) return; AtHome x; if (!on || v[0] != id) { P.n = 0; id = v[0]; on = true; } whole = !more; up = v[2] != 0; w = (i32)clampd(v[3], 16, 1024); h = (i32)clampd(v[4], 16, 1024); Desk::parts(P, v + 5, n - 5, 4096);
+    scheme.n = 0; for (int i = 0; i < bytes; i++) scheme.add() = (u8)text[i]; scheme.add() = 0;
+  }
+} POSE;
 // the vehicle that was built, as something solid: `works`: which of them it was made in; its people: whose part each is of, and where in the vehicle; stand: the box round what it stands on, where that is known; up: nose up
 struct Body {
   struct One { double folk, part, at[16]; }; void* V; i32 works, up; double y; Span own, stand; List<One> crew;
