@@ -250,9 +250,9 @@ struct Sortie {
   }
 
   // ---- the loading screen of a flight that's there but not all in. what: what is still waited for (0 nothing; 1 the planes parked early, 2 the streets, 3 the ground under it, .. WAITS); first: how much of the layout's first view is in;
-  // under: the ground under the start is in; paint: the core still gets its paint ready -> 0 wait, 1 all in, 2 given up on the rest (which still waits for the paint, up to a minute)
-  int settle(double now, int what, double first, bool under, bool paint) {
-    waits = what; const double late = now - warmT; if (what && !(late > (!under ? 15000 : what == 1 ? 12000 : first < 1 ? 4000 : 3000) && (!paint || late > 60000))) return 0;
+  // under: the ground under the start is in; early: planes still being parked, whatever else is waited for; paint: the core still gets its paint ready -> 0 wait, 1 all in, 2 given up on the rest (which still waits for the paint, up to a minute)
+  int settle(double now, int what, double first, bool under, bool early, bool paint) {
+    waits = what; const double late = now - warmT; if (what && !(late > (!under ? 15000 : early ? 12000 : first < 1 ? 4000 : 3000) && (!paint || late > 60000))) return 0;
     warm = 0; B->tell(Tell::ready); return what ? 2 : 1;
   }
 
@@ -313,7 +313,7 @@ EX(rnFailed) void rnFailed(Sortie* S, const char* why) { S->failed(why); }
 EX(rnActed) void rnActed(Sortie* S, int a, int r) { S->acted(a, r); }
 EX(rnSpot) void rnSpot(Sortie* S, double now, int any) { S->spotted(now, any != 0); }
 EX(rnFoot) void rnFoot(Sortie* S, int out) { S->stepped(out != 0); }
-EX(rnSettle) int rnSettle(Sortie* S, double now, int what, double first, int under, int paint) { return S->settle(now, what, first, under != 0, paint != 0); }
+EX(rnSettle) int rnSettle(Sortie* S, double now, int what, double first, int under, int early, int paint) { return S->settle(now, what, first, under != 0, early != 0, paint != 0); }
 // what a tool's or a test's hand does (window.__sky), as the page's command would
 EX(rnBid) void rnBid(Sortie* S, int what, double a, const char* text) { if (what == 0) S->start(a, text); else if (what == 1) S->restart(); else if (what == 2) S->leave(false); else if (what == 3) S->act((int)a); else if (what == 4) S->tunnel(a != 0); else if (what == 5) S->quality(); else if (what == 6) S->leave(true); }
 // something told as border/run.h has it: which of them, up to three numbers, a text
