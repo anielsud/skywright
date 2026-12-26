@@ -1,12 +1,13 @@
+// src/page/hangarPage.js as it was while the page held the hangar itself (tools/test/ref/hangar.js), for tools/test/yardk.js.
 // The hangar screen: the parts palette, the inspector (move, line up, turn, size, paint), the buttons round the view, saving,
 // the Vehicles menu and share codes. The vehicle itself is hangar.js.
-import { PARTS, CATEGORIES, PAINTS } from '../parts.js';
-import { encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from '../design.js';
-import { trackHangar, designSummary } from '../buildStats.js';
-import { vehicleKind, words } from '../vehicleKind.js';
-import { clamp } from '../noise.js';
-import { renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from '../thumbs.js';
-import { $, esc, ui } from './ui.js';
+import { PARTS, CATEGORIES, PAINTS } from '../../../src/parts.js';
+import { encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from '../../../src/design.js';
+import { trackHangar, designSummary } from '../../../src/buildStats.js';
+import { vehicleKind, words } from '../../../src/vehicleKind.js';
+import { clamp } from '../../../src/noise.js';
+import { renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from '../../../src/thumbs.js';
+import { $, esc, ui } from '../../../src/page/ui.js';
 
 // thumbs(): the part pictures there are so far; state(): 'hangar', 'flight', ...
 export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs, state, flightModal, settingsModal, helpModal, openTunnel }) {
