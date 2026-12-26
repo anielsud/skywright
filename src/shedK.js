@@ -13,7 +13,7 @@ import { HANGAR_LOOK } from './hangarFloor.js';
 import { HW, HD, EAVE, RIDGE } from './hangarEnv.js';
 
 export const BATCH = 0, GLASS = 1, FLOOR = 2, SKY = 3, HILLS = 4, FLAT = 5, OVER = 6; // (kern/shed.h)
-const FRAME = 106, ROW = 31, SOON = 0xffffffff, L = HANGAR_LOOK, WHITE = new THREE.Color(1, 1, 1);
+const FRAME = 107, ROW = 31, SOON = 0xffffffff, L = HANGAR_LOOK, WHITE = new THREE.Color(1, 1, 1);
 // a line's corners: two an edge
 const edges = (o, g, n) => (o.isLineSegments ? indexOf(g) : Uint16Array.from({ length: Math.max(0, n - 1) * 2 }, (_, i) => (i >> 1) + (i & 1)));
 
@@ -32,6 +32,18 @@ export class RoomK {
       put(E, Float32Array.of(...b.center, ...b.half, po ? m.polygonOffsetFactor : 0, po ? m.polygonOffsetUnits : 0)), put(E, Float32Array.from(o.matrixWorld.elements)));
     return (this.of[i] = { o, kind, i, n, ver: A.position.version, at: this.n });
   }
+  // one that stays as it is, but for what C++ moves of it: a piece of the tunnel's (tunnelScene.js)
+  still(q) {
+    const { E } = this, { g, kind, col } = q, A = g.attributes, n = A.position.count, ix = indexOf(g), b = boxOf(g), f = (a, k) => (a && kind < FLAT ? put(E, floatsOf(a, k)) : 0), at = q.at.elements;
+    const i = E.shedPiece(this.p, kind, put(E, Int32Array.of(n, ix.length, ix.BYTES_PER_ELEMENT, q.side, q.depth ? 1 : 0, q.order, 0)), put(E, floatsOf(A.position, 3)), f(A.normal, 3), f(A.uv, 2), f(A.color, 3), 0, put(E, ix), put(E, Float32Array.of(...b.center, ...b.half, 0, 0)), put(E, Float32Array.from(at)));
+    if (q.role) E.shedRole(this.p, i, q.role); (this.stills ||= [])[i] = q; const lit = q.basic && kind < FLAT; (this.rows_ ||= [])[i] = Float32Array.of(1, ...at, ...col, q.clear, kind < FLAT && !q.basic ? q.metal : 0, lit ? 1 : 0, 0, 1, 1, 0, 0, lit && q.plain ? 1 : 0, 0, 0);
+  }
+  // their rows, given once, and again when the bank has moved; a picture of one's, once it's there
+  stay() {
+    const { E, stills, rows_ } = this, p = E.shedRows(this.p) >>> 0; if (p !== this.bank) { this.bank = p; const F = new Float32Array(E.memory.buffer, p, stills.length * ROW); rows_.forEach((r, i) => F.set(r, i * ROW)); this.late_ = stills.flatMap((q, i) => (q.map ? [i] : [])); }
+    this.late_ = this.late_.filter((i) => { const t = stills[i].map, id = this.kit.tex(t) || 0; if (id) new Uint32Array(E.memory.buffer, p + (i * ROW + 29) * 4, 2).set([id, samplerOf(t, this.kit.aniso)]); return !id; });
+    new Float64Array(E.memory.buffer, this.t, FRAME).set(this.D);
+  }
   // what is drawn over the room now (roots: groups of three's, or null): new ones handed over, those gone dropped, their corners given again where they moved
   overlay(roots) {
     const { E } = this, take = (o) => {
@@ -47,7 +59,7 @@ export class RoomK {
     const { o, kind } = q, m = o.material, c = m.color || WHITE, basic = !!m.isMeshBasicMaterial; F[a] = shown(o) && m.visible !== false ? 1 : 0; F.set(o.matrixWorld.elements, a + 1); F[a + 17] = c.r; F[a + 18] = c.g; F[a + 19] = c.b; F[a + 20] = m.transparent ? m.opacity ?? 1 : 1; if (kind >= FLAT || kind === SKY) return;
     F[a + 21] = basic ? 0 : m.metalness ?? 0; F[a + 22] = basic ? 1 : 0; F[a + 23] = m.fog === false ? 1 : 0; F[a + 28] = basic && m.toneMapped === false ? 1 : 0;
     const { look } = this, t = look ? look(q, F, a + 17) : m.map || null; if (t) { if (t.matrixAutoUpdate) t.updateMatrix(); const e = t.matrix.elements; F[a + 24] = e[0]; F[a + 25] = e[4]; F[a + 26] = e[6]; F[a + 27] = e[7]; } else { F[a + 24] = F[a + 25] = 1; F[a + 26] = F[a + 27] = 0; }
-    const id = t ? this.kit.tex(t) || 0 : 0; U[a + 29] = id || (t && !this.tunnel ? SOON : 0); U[a + 30] = id ? samplerOf(t, this.kit.aniso) : 0; // (not here yet: the hangar's isn't drawn till it is, the tunnel's is plain)
+    const id = t ? this.kit.tex(t) || 0 : 0; U[a + 29] = id || (t ? SOON : 0); U[a + 30] = id ? samplerOf(t, this.kit.aniso) : 0; // (not here yet: not drawn till it is; the tunnel's is plain meanwhile, stay)
   }
   // (kept here and put there in one go, just before it's asked: a picture asked for meanwhile may grow the memory, and any view of it is then dead)
   rows() {
@@ -68,6 +80,8 @@ export class RoomK {
   }
   // the sun's shafts (k 0) or its dust (1), when made again
   sun(k, o, own) { const g = o.geometry, P = g.attributes.position; this.rays ||= []; if (this.rays[k] === g || !shown(o)) return; this.rays[k] = g; this.E.shedSun(this.p, k, P?.count || 0, put(this.E, P?.array), put(this.E, g.attributes[own]?.array)); }
+  // a frame of what stays (f: puts in its numbers)
+  now(f) { const { E } = this; E.penBegin(this.p); f(this); this.stay(); E.shedFrame(this.p, this.t); this.pen.send(); }
   // f: puts in what else the frame has, once the room for it is there
   frame(roots, f) { const { E } = this; this.n++; E.penBegin(this.p); this.overlay(roots); f?.first?.(); this.rows(); f.numbers(this); this.there(); const asks = E.shedFrame(this.p, this.t); this.pen.send(); return asks; }
   // a material it would draw with, loaded when first wanted, and drawn with once it has been warm-drawn (after a quality change inside the hangar it waits its turn). again: asks for another frame

@@ -38,6 +38,7 @@ import { flightLog } from './page/flightLog.js';
 import { designSummary } from './buildStats.js';
 import { gpuFamily } from './startStats.js';
 import { WindTunnel } from './windTunnel.js';
+import { tunnelPage } from './page/tunnelPage.js';
 import { Stage } from './place.js';
 import { GVision } from './gvision.js';
 import { GSight } from './sightK.js';
@@ -195,28 +196,25 @@ let dlState = null;
 let lastPerf = null; // flight_perf's numbers, as they were sent: the next start's record keeps the start's (and the tests read them)
 function perfKept({ renderer: _, location, kind, world, quality_tier, gpu, cliff_detail, ...stats }) { const S = run.make.last.start; if (stats.window === 'start' && S) S.perf = stats; lastPerf = stats; }
 flightLog(link, (name, props) => analytics.capture(name, props), perfKept);
-analytics.onLeave = () => { logbook.flightEnd(run.F, 'closed'); tunnel?.track('closed'); };
+analytics.onLeave = () => { logbook.flightEnd(run.F, 'closed'); wind.note('closed'); };
 
-// ---------- wind tunnel (windTunnel.js): tests the hangar's design; it borrows the renderer while open ----------
+// ---------- wind tunnel (windTunnel.js; its page: page/tunnelPage.js): tests the hangar's design; it borrows the renderer while open ----------
+const leaveTunnel = () => { link.do('run.tunnel', 0); link.frame(); };
+const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leaveTunnel, shown(on) { $('#hangar-ui').style.display = on ? 'none' : ''; audio.music(!on); } });
 function openTunnel() {
-  audio.init();
   const design = cloneDesign(hangar.design), st = analyze(design);
-  $('#hangar-ui').style.display = 'none'; audio.music(false);
-  tunnel = new WindTunnel({ renderer, tier: qualityTier(), audio, settings, analytics, collectGpu, keepGpu: () => collectGpu(hangar.scene), onExit: leaveTunnel,
+  tunnel = new WindTunnel({ way: link.way, tier: qualityTier(), collectGpu, keepGpu: () => collectGpu(hangar.scene), onExit: leaveTunnel,
     render: (scene, cam) => gfxCore.frame(cam, { scene, background: scene.background, fog: scene.fog, view: 'tunnel', tunnel }), // (#642: the render core)
     settle: async () => { gfxCore.loading(true); try { await gfxCore.settle(20000, 'tunnel'); } finally { gfxCore.loading(false); } }, /* (#642 D1: the tunnel's outputs warmed behind its opening screen) */
     track: { plane: planeLabel(design), kind: planeKind(st), design_hash: designSummary(design, st, buildStats.base).design_hash } });
-  tunnel.open(design).catch((e) => { console.error(e); leaveTunnel(); ui.hint('The wind tunnel broke: ' + e.message); });
+  const broke = (e) => { console.error(e); run.bid('tunnel', 0); run.put(4, 'The wind tunnel broke: ' + e.message); }; try { tunnel.open(design).catch(broke); } catch (e) { broke(e); }
 }
-const leaveTunnel = () => { link.do('run.tunnel', 0); link.frame(); };
-function closeTunnel() {
-  if (!tunnel) return; const t = tunnel; tunnel = null; t.track('hangar'); t.dispose(); $('#hangar-ui').style.display = ''; audio.music(true);
-}
+function closeTunnel() { const t = tunnel; tunnel = null; t?.dispose(); }
 
 // ---------- main loop ----------
 // one crossing a frame: what the page heard goes over, the game's whole frame happens (runK.js), and what's drawn here is that frame's
 function frame(now) {
-  requestAnimationFrame(frame); controls.poll(); yard.poll?.(); audio.tell(); tellHow(); run.due = now; const P = link.frame(); yard.seen?.(); controls.draw(); fly.draw();
+  requestAnimationFrame(frame); controls.poll(); yard.poll?.(); audio.tell(); tellHow(); wind.tell(); run.due = now; const P = link.frame(); yard.seen?.(); controls.draw(); fly.draw(); wind.draw();
   if (P.run.state === 2 && !P.run.why) { hud.draw(); gvis.draw(P.readouts.look); } audio.frame();
 }
 function onResize() { const w = window.innerWidth, h = window.innerHeight; canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; if (run.p) { tellHow(); link.frame(); } else run.resize(); }
@@ -228,7 +226,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) fly.a
 window.skywrightBack = () => {
   const m = $('#modal-root .modal');
   if (m && !m.classList.contains('sticky')) { $('#modal-root .modal-bg').dispatchEvent(new Event('pointerdown')); return; }
-  if (run.state === 'tunnel') { tunnel?.exit('back'); return; }
+  if (run.state === 'tunnel') { wind.out('back'); return; }
   if (run.state === 'flight') { fly.pause(!m); return; }
   if (!m) dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 };

@@ -1,9 +1,10 @@
 // The wind tunnel as it runs, the page's side of kern/tunnelRun.h: its numbers where they lie (in, out, by their names there), its buttons, and a frame.
 import * as FK from './flightK.js';
 import { noWorld } from './worldK.js';
+import { put } from './worksK.js';
 
 export const OP = Object.fromEntries('SETUP CAMERA SLIDE ZERO FLAPS AIR MODE SWEEP CLEAR PIVOT NUDGE ROTATE PAN DOLLY RECORD SAY AGAIN'.split(' ').map((k, i) => [k, i])); // (its O_*)
-export const EVENT = { SLIDE: 1, SWEPT: 2, SHOW: 4, VALUES: 8 }, AIR = ['sim', 'pilot', 'arcade'], SLIDERS = ['V', 'aoa', 'beta', 'elev', 'ail', 'rud'];
+export const AIR = ['sim', 'pilot', 'arcade'];
 const left = new FinalizationRegistry(({ E, p }) => E.tunFree(p));
 let AT = null, SIZE = 0; // (where each number is: its place and how many)
 function names(E) {
@@ -29,8 +30,13 @@ export class TunnelK {
   }
   get d() { const b = this.E.memory.buffer; return b === this.b ? this._d : ((this.b = b), (this._d = new Float64Array(b, this.E.tunNums(this.p) >>> 0, SIZE))); }
   do(op, a = 0, b = 0, c = 0) { this.E.tunDo(this.p, OP[op], a, b, c); }
+  get movers() { return this.E.tunMovers(this.p) >>> 0; } // (what of the room moves: kern/shed.h RoomMoves)
+  // over the border (way: the link's, link.js): it's open: text: its name and what the record of it says; a frame, and what the screen is told of it; a press by a tool's hand
+  open(way, text, flaps, mass) { const { E } = this; E.areset(); const at = put(E, new TextEncoder().encode(`${text}\0`)); this.way = way; E.wnOpen(way.p, this.p, at, flaps ? 1 : 0, mass); }
+  shut() { if (this.way) this.E.wnShut(this.way.p); this.way = null; }
+  press(op, a = 0, b = 0, c = 0) { if (this.way) this.E.wnPress(this.way.p, this.p, OP[op], a, b, c); else this.do(op, a, b, c); }
   // a frame on the vehicle ac (its flaps and controls set), flow: the smoke's (0: none)
-  frame(ac, flow, dt, now, budget) { FK.inTunnel(ac, this.st.flaps, (E, p, n) => E.tunFrame(this.p, p, n, flow, dt, now, budget)); }
+  frame(ac, flow, dt, now, budget) { FK.inTunnel(ac, this.st.flaps, (E, p, n) => (this.way ? E.wnFrame(this.way.p, this.p, p, n, flow, dt, now, budget) : E.tunFrame(this.p, p, n, flow, dt, now, budget))); }
   // parts of one, for what has no screen: what: 0 the analysis, 1 the sums dt s on, 2 the gauges, verdicts and tips
   part(ac, what, dt = 0, now = 0) { FK.inTunnel(ac, this.st.flaps, (E, p, n) => E.tunPart(this.p, p, n, what, dt, now)); }
   chart(mass, w, h) { const at = this.E.tunChart(this.p, mass, w, h) >>> 0, B = this.E.memory.buffer, n = new Float64Array(B, at, 15)[14]; return new Float64Array(B, at, 15 + n * 2); }
