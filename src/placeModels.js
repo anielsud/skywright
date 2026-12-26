@@ -15,6 +15,6 @@ async function opened(b) {
 // (and what grows there: plantModels.js, a file of its own.)
 // Asked for at once, waited for only where a World is about to be made (main.js startFlight): the hangar needs none of it.
 let coming = null;
-const fetched = () => (coming ||= (async () => { const plants = plantsReady(); plants.catch(() => {}); await loadModels('places', undefined, opened); await plants; })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
-export const placesReady = () => { ask(); return fetched(); };
+const fetched = () => (coming ||= (async () => { await loadModels('places', undefined, opened); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
+export const placesReady = () => { ask(); return Promise.all([fetched(), plantsReady()]); };
 fetched().catch((e) => console.warn(e));

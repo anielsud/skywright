@@ -1,16 +1,23 @@
 // Node suite: a city's signs as C++ makes them (kern/signs.h, src/signs.js), over New York: every tier; made-up buildings round Times Square and downtown with shops' boards
 // along them, and the streets' signs and gantries of the place's survey as the camera moves: finite, inside their boxes, every kind made, the same made twice.
 import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/stood.h', 'kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'src/solidsK.js', 'src/worldK.js', 'src/realCity.js', 'tools/test/node/drawnrecs.mjs', 'tools/test/signsk.js'] };
+export const nodeSuite = { files: ['kern/stood.h', 'kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'kern/placeSkyline.h', 'tools/test/signskit.js', 'src/solidsK.js', 'src/worldK.js', 'src/realCity.js', 'tools/test/node/drawnrecs.mjs', 'tools/test/signsk.js'] };
 export const cases = () => ['medium', 'high', 'ultra'].map((q) => ({ id: 'nyc ' + q, world: 'nyc', q, cost: 2 }));
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { SignsAsked } = await import('./node/drawnrecs.mjs'), { worldAt } = await import('./node/world.mjs'), New = await import('../../src/signs.js');
+  const { SignsAsked } = await import('./node/drawnrecs.mjs'), { worldAt } = await import('./node/world.mjs'), New = { ...(await import('../../src/signs.js')), ...(await import('./signskit.js')) };
   const { world: W } = await worldAt(c.world), city = W.towns.city, meta = city.D.meta, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url))));
   const G = { adv: New.GLYPH_ADV, idx: new Map([...New.GLYPHS].map((t, i) => [t, i])) };
   const B = Object.assign(Object.create(New.Signs.prototype), { w: W, solids: city.grid, E: city.grid.E, on: true, mats: [{}, {}, {}] }).open(meta, New.TIER[c.q], G); B.survey(SD); const Q = new SignsAsked(B);
+  { /* a World's own (kern/placeSkyline.h signsNew, signsSurvey): its numbers by tier, where Times Square is, each face in the picture and each letter's width, the survey read, as the kit works them out */
+    const { E } = B, P = await import('../../src/signs.js'), K = Object.assign(Object.create(New.Signs.prototype), { w: W, solids: city.grid, on: true, mats: [{}, {}, {}] }).open(meta, New.TIER[c.q], { adv: P.GLYPH_ADV, idx: new Map([...P.GLYPHS].map((t, i) => [t, i])) }); K.survey(SD);
+    const put = (b) => { const p = E.fileRoom(b.length) >>> 0; new Uint8Array(E.memory.buffer, p, b.length).set(b); return [p, b.length]; }, z = readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url)), S = E.snPlace(['low', 'medium', 'high', 'ultra'].indexOf(c.q)) >>> 0, read = E.snFile(S, ...put(z)), no = E.snFile(S, ...put(gzipSync('{"names":[]}')));
+    const of = (p) => { const I = new Int32Array(E.memory.buffer, p + 96, 10), [nP, nS, nG] = I.subarray(7), at = new Int32Array(E.memory.buffer, I[5] >>> 0, SD.names.length + 1), L = (T, p, n) => [...new T(E.memory.buffer, p >>> 0, n)], F = P.N_SHOP + P.N_NEON + P.N_BLADE + P.N_BB + P.N_BU + P.N_PO + P.N_TS + 8 + P.GLYPHS.length;
+      return { numbers: L(Float64Array, p, 9), faces: L(Float64Array, I[0], F * 4), letters: L(Float64Array, I[1], P.GLYPHS.length), counts: [nP, nS, nG], posts: L(Int32Array, I[2], nP * 10), stops: L(Int32Array, I[3], nS * 5), gantries: L(Int32Array, I[4], nG * 7), names: [...at], text: L(Int32Array, I[6], at.at(-1)) }; }, mine = of(S), kit = of(K.p);
+    const bad = Object.keys(kit).filter((k) => mine[k].length !== kit[k].length || mine[k].some((v, i) => Math.abs(v - kit[k][i]) > 1e-9 * Math.max(1, Math.abs(v)))); add("a World's own signs: the tier's numbers, the square, the faces, the letters, the survey", read && !bad.length && kit.posts.length > 1000, bad.join(', ') || `${kit.counts}`); add('what is no survey is refused', !no, no); E.snFree(S); K.free();
+  }
   const TS = [...new Float64Array(B.E.memory.buffer, B.p + 56, 2)], names = ['shop', 'neon', 'blade', 'bb', 'wall', 'paint', 'ts', 'post', 'stop', 'gantry'];
   let tris = 0, bad = ''; // what a cell's mesh is: its triangles, and a word on anything amiss
   const look = (id, g) => {

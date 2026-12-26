@@ -14,16 +14,16 @@ extern "C" {
 Sortie* game_rnNew(void* B, Mixer*, Pace*); const char* game_rnNames(); char* game_rnText(Sortie*, int which); int game_rnDo(Sortie*); int game_rnTick(Sortie*, double now, double t); int game_rnStep(Sortie*, double dt); int game_rnSettle(Sortie*, double now, int what, double first, int under, int early, int paint);
 double game_rnShare(const Sortie*); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
 Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); Pace* game_pzNew(); RoState* game_roNew(void* B); double p_clock();
-OnePlace* game_worldNew(); void game_worldIn(OnePlace*); void game_worldEnd(OnePlace*);
-void game_plOpen(PlaceData*, void* lay, const double* d, int tier, int flags, int squared); void game_plHas(uint32_t files); const void* game_pdSites(PlaceData*); int game_plStep(); const char* game_plWhy(); const char* game_plName(int k); const double* game_plSay(); void game_plAgain(uint32_t dice);
-const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_ogBegan(Flying*); void game_ogOpened(); void game_ogStand(); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
+void game_worldIn(OnePlace*);
+const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t seed, const double* d, int what, void* lay); int game_wmMore(OnePlace*, double ms); const char* game_wmWhy(OnePlace*); void game_wmAgain(OnePlace*, uint32_t seed); void game_wmEnd(OnePlace*); // (kern/placeWhole.h)
+const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_ogBegan(Flying*); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
 const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); int game_ogLeft(const Flying*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
 }
 void (*runDraws)(const Ran&, bool) = nullptr;
 namespace {
 enum { MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13 }; enum { SKIP = 2, FLIES = 16 }; // (kern/run.h Job, tick)
 enum { T_LOADING = 1, T_PHASE, T_BEGAN = 5, T_SAY = 11 }; enum { P_LOAD, P_WORLD, P_SETUP, P_COMPILE, P_FRAME, P_EFFECTS, P_SETTLE }; // (border/run.h RUN_TELLS; the page's PHASES)
-enum { START = 8, STORED = 128, FILES = 15, WAITS = -1, FAILED = -2, NET = 47, WX = 49 }; const double SLICE = 12; // (place.h; NET, WX: plSay's: the place its roads lie in, its weather; SLICE: ms of a World's making a frame, one step at least)
+enum { AT_START = 1, MORE = 1, WAITS = -1, FAILED = -2, WX = 49 }; const double SLICE = 12; // (placeWhole.h; WX: plSay's: its weather; SLICE: ms of a World's making a frame, one step at least)
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
 struct Run {
     void* B = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; std::unique_ptr<World> W; bool building = false, stood = false; double share = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0; std::string why, last;
@@ -32,22 +32,22 @@ struct Run {
     uint32_t gDice = 0;
     uint32_t dice() { uint32_t& s = gDice; if (!s) s = uint32_t(time(nullptr)) | 1; s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
     void fail(const std::string& s) { why = s; building = false; game_worldIn(nullptr); drop(); game_rnFailed(S, s.c_str()); }
-    void drop() { if (!W) return; if (W->home) { if (stood && runDraws) { out.home = W->home; runDraws(out, false); } game_worldIn(W->home); OnePlace* roads = (OnePlace*)uintptr_t(game_plSay()[NET]); game_worldIn(nullptr); game_worldEnd(W->home); if (roads) game_worldEnd(roads); } stood = false; W.reset(); out.home = nullptr; out.place = nullptr; out.weather = nullptr; }
+    void drop() { if (!W) return; if (W->home) { if (stood && runDraws) { out.home = W->home; runDraws(out, false); } game_worldIn(nullptr); game_wmEnd(W->home); } stood = false; W.reset(); out.home = nullptr; out.place = nullptr; out.weather = nullptr; }
 
     // the place asked for: its files, unless it is here already
     void make() {
         double o[4]; const char* p = game_ogWords(S, o); if (!p) { fail("the flight's words are not right"); return; } memcpy(words, o, sizeof words); if (words[2] != words[2]) words[2] = game_moonAge(double(time(nullptr)) * 1e3);
-        char b[120]; snprintf(b, sizeof b, "%s %g %g %.1f %d", p, words[0], words[1], words[2], int(n("tier"))); place = p; const bool kept = W && W->home && stood && W->key == b; key = b; share = 0; tell(T_LOADING, kept, 0, 0, p); if (kept) { game_worldIn(W->home); game_plAgain(dice()); game_worldIn(nullptr); begin(); return; }
+        char b[120]; snprintf(b, sizeof b, "%s %g %g %.1f %d", p, words[0], words[1], words[2], int(n("tier"))); place = p; const bool kept = W && W->home && stood && W->key == b; key = b; share = 0; tell(T_LOADING, kept, 0, 0, p); if (kept) { game_wmAgain(W->home, dice()); begin(); return; }
         drop(); const uint32_t mine = ++load; placeLoad(place, int(n("tier")), [=, this](double x) { if (mine == load) share = x; }, [=, this](std::unique_ptr<Place> P) { if (mine != load) return; if (!P->why.empty()) { fail("couldn’t load " + place + ": " + P->why); return; } raise(std::move(P)); });
     }
     void raise(std::unique_ptr<Place> P) {
-        tell(P_LOAD == 0 ? T_PHASE : 0, P_WORLD, P_SETUP); W = std::make_unique<World>(); W->files = std::move(P); W->key = key; W->t0 = p_clock(); W->home = game_worldNew(); game_worldIn(W->home);
-        const double d[4] = {words[0], words[2], words[1], double(dice())}; game_pdSites(W->files->data); /* (what of its ground is levelled: the airport, the stunt pads. Before its grids) */ game_plOpen(W->files->data, nullptr, d, int(n("tier")), START | STORED, 0); game_ogOpened(); game_plHas(FILES); building = true; game_worldIn(nullptr);
+        tell(P_LOAD == 0 ? T_PHASE : 0, P_WORLD, P_SETUP); W = std::make_unique<World>(); W->files = std::move(P); W->key = key; W->t0 = p_clock();
+        const double d[5] = {words[0], words[2], words[1]}; W->home = game_wmNew(W->files->data, int(n("tier")), dice(), d, AT_START, nullptr); if (!W->home) { fail("no room for another World"); return; } building = true;
     }
-    // more of the World made. The steps whose other half is still the page's (place.h TABLE's names) are gone past: what they would stand there is missing
+    // more of the World made (kern/placeWhole.h, which says what is not made yet)
     void more() {
-        game_worldIn(W->home); const double t = p_clock(); for (int k; building;) { k = game_plStep(); if (k == WAITS) { fail("the World asked for a file that is not in"); return; } if (k == FAILED) { fail(game_plWhy()); return; } if (!k) break; if (p_clock() - t > SLICE) { game_worldIn(nullptr); return; } }
-        game_ogStand(); building = false; stood = true; ms = p_clock() - W->t0; const double* s = game_plSay(); out.home = W->home; out.place = W->files.get(); out.made_ = s; out.weather = (Weather*)uintptr_t(s[WX]); if (runDraws) runDraws(out, true); game_worldIn(nullptr); begin();
+        const int k = game_wmMore(W->home, SLICE); if (k == FAILED) { fail(game_wmWhy(W->home)); return; } if (k == MORE || k == WAITS) return;
+        game_worldIn(W->home); building = false; stood = true; ms = p_clock() - W->t0; const double* s = game_plSay(); out.home = W->home; out.place = W->files.get(); out.made_ = s; out.weather = (Weather*)uintptr_t(s[WX]); if (runDraws) runDraws(out, true); game_worldIn(nullptr); begin();
     }
     void begin() {
         const double* all = designs_stockAll(); if (!game_ogStock(all, int(words[3]))) { fail("no such design to fly"); return; } game_worldIn(W->home); F = game_ogNew(S, read); if (!F) { const std::string s = game_ogWhy(); fail(s); return; }

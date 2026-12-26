@@ -1,5 +1,6 @@
 // Node suite: the parts kept as models (assets/models/parts.bin.gz, src/partModels.js) are what their builders make (tools/models/parts/): every number (to a millionth: a
 // sine's last bit is not the same on every machine), name and material, at each detail, in a light, a dark and a bright colour. A builder or a helper of theirs changed: run tools/models/bake.mjs.
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
@@ -41,7 +42,10 @@ async function parksCase() {
 // each place's trees, bushes, logs and stones, and the grass: corner by corner as the renderer gets them (a step apart is the same: a half may round either way on another machine); the
 // game finds a plant for every variant it asks for; and one out to a .glb and in again
 async function plantsCase() {
-  const { PLACES, cover, pack, plantGlb, plantsOf, readPlant } = await import('../models/plants.mjs'), { coverForms, plantModel, plantsReady } = await import('../../src/plantModels.js'), { biome } = await import('../../src/floraBiome.js'), { LOCATIONS } = await import('../../src/world.js'); await plantsReady();
+  const { PLACES, cover, pack, plantGlb, plantsOf, readPlant } = await import('../models/plants.mjs'), { openModels } = await import('../../src/partModels.js'), { noWorld } = await import('../../src/worldK.js'), { plantsReady } = await import('../../src/plantModels.js'), { biome } = await import('../../src/floraBiome.js'), { LOCATIONS } = await import('../../src/world.js'); await plantsReady();
+  const F = await openModels(readFileSync(new URL('../../assets/models/plants.bin.gz', import.meta.url))), Form = (d) => ({ ball: d.ball, arrays: Object.fromEntries(['idx', 'pos', 'uv', 'nor', 'col', 'wind'].map((k) => [k, F.array(d[k])])) }), coverForms = (desert) => ['grass', desert ? 'scrub' : 'flower', 'fern'].map((k) => Form(F.H.cover[k]));
+  const plantModel = (id, at, v, q) => { const { forms: D, ...is } = F.H.plants[id].find((p) => p.at === at && p.v === v), plain = Form(D.plain); return { ...is, near: q && !is.rock ? Form(D[q]) : plain, far: q && D.lean ? Form(D.lean) : plain }; };
+  const { E } = noWorld(), inC = (p, T, n) => new T(E.memory.buffer, p, n), cstr = (s) => { const b = new TextEncoder().encode(s + '\0'), p = E.aalloc(b.length) >>> 0; inC(p, Uint8Array, b.length).set(b); return p; };
   const SIZE = { pos: 3, uv: 2, nor: 4, col: 4, wind: 4 }, out = [];
   const far = (g, form) => {
     const a = pack(g), b = form.arrays; if (a.idx.length !== b.idx.length) return `${a.idx.length / 3} triangles / ${b.idx.length / 3}`;
@@ -52,6 +56,11 @@ async function plantsCase() {
     const loc = LOCATIONS[id], L = plantsOf(id), bid = loc.city ? 'city' : loc.flora ? loc.flora.biome : id; let w = '', n = 0, asked = 0;
     for (const P of L) for (const q of [0, 1, 2, 3]) { const M = plantModel(id, P.at, P.v, q), near = P.forms[q] || P.forms.plain; w ||= far(near, M.near) || far((q && P.forms.lean) || P.forms.plain, M.far) || apart([P.H, P.R, P.sway, P.rock, P.small, P.hit, P.age, P.name], [M.H, M.R, M.sway, M.rock, M.small, M.hit, M.age, M.name]); if (w && !w.startsWith(id)) w = `${P.name}, quality ${q}: ${w}`; n++; }
     let gone = ''; for (const q of [0, 1, 2, 3]) for (const gr of biome({ ...loc, id: bid, q })) for (let v = 0; v < gr.variants; v++) { asked++; try { if (plantModel(id, gr.at, v, q).sp !== gr.sp) gone ||= `${gr.sp}: ${plantModel(id, gr.at, v, q).name}`; } catch (e) { gone ||= e.message; } }
+    // the game's own reader (kern/placeTrees.h): the plants of each quality, in the order of the biome's groups, as the file has them
+    let own = '', read = 0; for (const q of [0, 1, 2, 3]) { E.areset(); const p = E.vgAll(cstr(id), q) >>> 0, G = biome({ ...loc, id: bid, q }).flatMap((gr) => Array.from({ length: gr.variants }, (_, v) => [gr, v])); if (!p) { own ||= `quality ${q}: none`; continue; } const n = inC(p, Float64Array, 1)[0]; if (n !== G.length) { own ||= `quality ${q}: ${n}, not ${G.length}`; continue; }
+      G.forEach(([gr, v], k) => { const D = inC(p + 8 + k * 320, Float64Array, 40).slice(), M = plantModel(id, gr.at, v, q); own ||= apart([M.R, M.H, M.sway, +M.rock, +M.small, +M.hit, (gr.denseOnly ? 1 : 0) | (gr.rock ? 2 : 0) | (gr.align ? 4 : 0) | (gr.sp === 'shrub' || gr.opts?.sapling ? 8 : 0) | (gr.street ? 16 : 0), ['conifer', 'broadleaf', 'palm', 'shrub'].indexOf(gr.kind) + 1], [...D.subarray(0, 8)]);
+        [M.near, M.far].forEach((f, e) => { const d = D.subarray(10 + e * 15, 25 + e * 15), { arrays: a } = f; read++; ['pos', 'uv', 'nor', 'col', 'wind', 'idx'].forEach((k, i) => { const y = inC(d[2 + i], a[k].constructor, a[k].length); if (a[k].some((x, j) => x !== y[j])) own ||= `${M.name}, quality ${q}: another ${k}`; }); }); }); }
+    out.push({ name: `${id}: the game reads the plants as they are stored`, ok: !own && read > 0, why: own || `${read} forms` });
     out.push({ name: `${id}'s plants: the models are what tools/models/plants.mjs makes`, ok: !w, why: w || `${L.length} plants, ${n} compared` }, { name: `${id}: a model for every plant the game asks for`, ok: !gone && asked, why: gone || `${asked}` });
   }
   const C = cover(), g = [...coverForms(false), ...coverForms(true)], w = ['grass', 'flower', 'fern', 'grass', 'scrub', 'fern'].map((k, i) => far(C[k], g[i])).find(Boolean); out.push({ name: 'the grass: the models are what tools/models/plants.mjs makes', ok: !w, why: w || '' });

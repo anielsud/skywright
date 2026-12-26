@@ -21,7 +21,7 @@ export class OldHits {
   flatten(t) { if (!this.flat.has(t)) this.flat.set(t, t[3]); t[3] = 0; }
   get grid() { const T = this.w.towns; return (T?.city || T)?.grid; }
   // ---- trees
-  looks() { return (this.L ||= this.w.flora.vars.map((V) => ({ R: V.model.R, H: V.model.H, hit: V.hit }))); }
+  looks() { return (this.L ||= this.w.flora.vars.map((V) => ({ R: (V.model || V).R, H: (V.model || V).H, hit: V.hit }))); }
   // the cells as they are now (again: they have been made or let go of since)
   again() { this.cells = null; }
   cell(i, j) { if (!this.cells) this.cells = new Map([...this.w.flora.grove.cells()].map((c) => [c.key, { d: c.data, n: c.dense ? c.n : c.nBase }])); const c = this.cells.get(i + ',' + j); return c?.d ? c : null; }

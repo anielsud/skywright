@@ -36,7 +36,6 @@ export class Marina {
     this.x = x; this.z = z; this.wl = wl; this.start = { pos: new THREE.Vector3(sx, 0, sz), heading }; this.boats = Array.from({ length: d[q++] }, (_, k) => { const [pick, x, y, z, yaw] = d.subarray(q + k * 5, q + k * 5 + 5); return { pick, x, y, z, yaw }; }); this.moored = [];
     this.group = new Place('marina'); world.group.add(this.group);
     { const L = (world.early ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats, a boat a frame (prewarmMarina's steps), then placed, behind the loading screen: World.early (main.js runEarly), #469; was World.later, #371)
-    world.flora?.keepOff([[x, z, cs, sn, ...marinaPatch(world.marinaSite, !!world.loc.marina.river).F]]); // (nothing grows on the boathouse's patch or the pier roots)
   }
   // the moored boats (full stock models, ~250k triangles together) only within MOORED_D of the camera: specks past it
   update(cam) { if (this.mooredMesh) this.mooredMesh.visible = Math.hypot(cam.x - this.x, cam.z - this.z) < (MOORED_D[this.world.qName] ?? 6000); }

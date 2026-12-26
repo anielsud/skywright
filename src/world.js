@@ -116,7 +116,7 @@ export class World {
     this.t = 0;
     // (what is built, in which order, and what the page's part of it is: kern/place.h TABLE)
     this.moonAge = moonAge(); /* (today's real phase: src/moon.js) */ this.time = ((this.time % 24) + 24) % 24; const lay = (this.laid = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1'));
-    const B = (this.building = new BuildingK(this, { time: this.time, moon: this.moonAge, weather: this.weatherId, start: !!opts.layoutAt, stored: !!(lay && this.real.net) })), S = B.is;
+    const B = (this.building = new BuildingK(this, { time: this.time, moon: this.moonAge, weather: this.weatherId, start: opts.layoutAt || null, heli: this.startHeli, stored: !!(lay && this.real.net) })), S = B.is;
     this.coreK = S.coreK; this.N = S.N; this.step = S.step; this.half = S.half; this.hR = S.R; this.hStep = S.st; /* (grid and bake resolutions scale with the core, so the spacing stays the same) */ this.rnd = () => B.E.plChance();
     try { for (let step; (step = B.next()); ) this[step](opts); } catch (e) { if (!this.kern) { this.wx?.let(); B.end(); } throw e; }
     paintDone(); // (its pictures are painted: their module's memory let go)
@@ -177,16 +177,17 @@ export class World {
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
     this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
-    this.near = new CloseUpK(this, closeSize(this.qName)[0], this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
+    this.near = new CloseUpK(this, this.building.is._close ? null : [closeSize(this.qName)[0], ...this.detailGrid()], mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
   layoutEdge(opts) { this.layout.early(...opts.layoutAt, true); } // (its edge heights are today's terrain's, built now)
   buildFlora() { this.flora = new Flora(this); }
   buildWaterways() { Object.assign(this, makeWaterways(this)); } // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
   buildTowns() { this.net.towns = this.real.towns(this); this.towns = new RealScenery(this); } // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
-  buildCrowd() { this.crowd = new Crowd(this); } // (people and street furniture on the layout's pavements, Medium up: crowd.js)
-  // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them; round them the island's own palms, planted (flora.js: they match the forest behind)
-  buildStunts() { const S = (this.stunts = new StuntParks(this)); if (this.flora.kinds.palm) this.flora.addTrees(S.park.palms); this.flora.keepOff(S.sites.flatMap((x) => x.bare)); }
+  cityStands() { this.towns.city?.stands(); } // (its tall buildings near the start made)
+  buildCrowd() { this.crowd = new Crowd(this, null, this.building.E.plFolk() >>> 0); } // (people and street furniture on the layout's pavements, Medium up: crowd.js)
+  // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them; round it the island's own palms (kern/placeRest.h bared)
+  buildStunts() { this.stunts = new StuntParks(this); }
   // rooftop helipads (New York): helicopters start on the first
   buildHelipads() { this.helipads = helipads(this); const P = this.helipads?.start; if (P) this.sites.push({ kind: 'helipad', name: P.name, fits: (st) => st.heli, pos: P.pos.clone(), y: P.y, heading: P.heading, r: P.D }); }
   buildDestruction() { this.destruct = new Destruction(this); } // buildings you can knock down
@@ -201,17 +202,17 @@ export class World {
   // the water park (src/waterPark.js): ramps, a boost strip and a slalom for boats on open water
   buildWaterPark() { if (this.building.E.btPark(2)) this.waterParks = new WaterParks(this); }
   buildTiles() {
-    this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
+    this.tiles = new TerrainTiles(this, this.building.E.plOuter() >>> 0); // endless land beyond the detailed core
     this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
   }
   // The network the layout's roads are (#294, #358, #371), as it is stored: worked out when the layout was baked (tools/bake/network.mjs), every road graded on the
   // layout's natural ground, the ground the bake's solve keeps them to, so the decks, tubes and portals the World draws meet the layout's surface; loadReal has opened it and
   // seen that it is the one this game was built for. A World of the bakes' or the tests' that did without the file has it worked out. The junctions' shapes from it, once.
   layoutNet() {
-    const N = this.real.net, S = this.building.is; let B = N ? N.taken(S._net) : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
+    const N = this.real.net, S = this.building.is; let B = N ? N.taken(S._net) : null; if (N) this.building.E.plTook(1); let areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
     if (!B) { const o = lent('make', this); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.packed); } // (netBytes: what the bakes store)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
-    this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
+    this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.building.plazas(this.real) };
     const { K } = B.cols; if (N) K.laid = !!this.layout; else if (this.layout) K.layout(this.layGrid());
     this.net.junctions = N ? K.shapesOf(S.junctions) : K.junctions(!!this.loc.city);
   }
@@ -358,7 +359,7 @@ export class World {
   // All worked out in C++ (kern/weather.h), its numbers read there as they are (weatherK.js). The light on everything: the sun's (or the moon's) from lightDir, the sky's
   // from above and the ground's from below
   openWeather() {
-    const K = (this.wx = new WeatherK(this.building.is._wx)), n = (k, name, flag) => K.num(this, k, name, flag);
+    const K = (this.wx = new WeatherK(this.building.is._wx)); this.building.E.plTook(2); const n = (k, name, flag) => K.num(this, k, name, flag);
     for (const k of ['windBase', 'gust', 'gustT', 'sunDir', 'moonDir', 'lightDir']) this[k] = K.vec(k);
     n('night', 'night', true); for (const k of ['sunElev', 'moonElev', 'lightsK', 'deckNight', 'nextBolt', 'flash', 'fogEnd']) n(k);
     this.sun = K.num({ color: K.colour('sunCol') }, 'intensity', 'sunI'); this.hemi = K.num({ color: K.colour('hemiCol'), groundColor: K.colour('hemiGnd') }, 'intensity', 'hemiI');
@@ -367,7 +368,7 @@ export class World {
     this.scene.fog = K.num({ color: K.colour('fogNow') }, 'density', 'murk'); loadMoonTexture(); // (the moon is drawn by the sky's dome)
     const U = this.detailU, four = (a, w) => K.three(K.num(new THREE.Vector4(), 'w', w), a); if (U.satWB) U.satWB.value = four('wb', 'wbSat'); if (U.rockSun) U.rockSun.value = four('rockSun', 'rockDay'); /* (what the ground's photo is balanced by; the walls in shade) */
   }
-  firstWeather() { this.wx.field = this.building.is._sky; this.kind = WEATHERS[this.weatherId] || WEATHERS.clear; this.relit(); }
+  firstWeather() { this.wx.field = this.building.is._sky; this.building.E.plTook(4); this.kind = WEATHERS[this.weatherId] || WEATHERS.clear; this.relit(); }
   setTime(t) { this.time = ((t % 24) + 24) % 24; this.building.E.plHour(this.time, this.moonAge); this.relit(); }
   setMoonAge(age) { this.moonAge = age; this.setTime(this.time); }
   get thermals() { return this.wx.thermals; }

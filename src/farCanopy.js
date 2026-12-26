@@ -1,38 +1,16 @@
 // The far forest canopy (#513): a real place's forests drawn past the reach of the trees' own pictures (flora.js), to the edge of its data square,
-// from a baked file (tools/realworld/canopy.py: canopy.bin.gz). Opened here; which blocks are drawn, their meshes and their drawing are C++
+// from a baked file (tools/realworld/canopy.py: canopy.bin.gz). Asked for and opened by kern/placeTrees.h; which blocks are drawn, their meshes and their drawing are C++
 // (kern/canopy.h), handed on by gfx/layers/flora.js. Settings > Whole city to the horizon (CANOPY_ON, with the far city's FAR_ON) turns it off:
 // Flora's trees then reach as far as they did before.
-import * as THREE from 'three';
 import { Place } from './place.js';
-import { placeLook } from './placeLook.js';
-import { gunzipped } from './gunzip.js';
 import { noWorld } from './worldK.js';
-import { putIn } from './kernMod.js';
 
 // Settings > Whole city and forests to the horizon (main.js sets it with farCity.js FAR_ON): off, none drawn, Flora's trees as far as before
 export const CANOPY_ON = { on: true };
 
-// canopy.bin: 'SKN1', uint32 header length, JSON header, then the blocks (canopy.py)
-export function decodeCanopy(bytes) {
-  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SKN1') throw new Error('canopy.bin: bad header');
-  const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + hl)));
-  const body = bytes.slice(8 + hl); // (own buffer: 2-byte aligned views)
-  return { hdr, body };
-}
-export async function loadCanopy(id) {
-  try {
-    const r = await fetch(`assets/real/${id}/canopy.bin.gz`); if (!r.ok) return null;
-    return decodeCanopy(new Uint8Array(await gunzipped(r)));
-  } catch (e) { console.warn('[canopy]', e); return null; }
-}
-
 export class FarCanopy {
-  // world: its group to draw in; data: decodeCanopy's; startR: the hand-off radius (m) (Flora.canopyR)
-  constructor(world, data, startR) {
-    const H = data.hdr, t = placeLook(world.loc?.id).canopy, tree = t ? [...new THREE.Color(t.tree).toArray(), t.mix] : [0, 0, 0, 0]; this.startR = startR; this.off = this.held = this.gone = false; // (off: this one hidden, whatever the setting: a test's A/B)
-    const E = (this.E = noWorld().E), tmp = (A) => putIn(E, A, E.aalloc); this.group = new Place('canopy'); world.group.add(this.group); E.areset();
-    this.p = E.cnNew(tmp(Float64Array.of(H.x0, H.z0, ...H.res, startR, world.real?.gain ?? 1, ...tree)), tmp(Int32Array.of(H.blocks.length, H.block, H.nb, H.res.length)), tmp(Int32Array.from(H.blocks.flat())), tmp(data.body), data.body.length) >>> 0;
-  }
+  // world: its group to draw in; p: where it lies (made of its file by kern/placeTrees.h canopyOf), this one's from here on; startR: how far off it begins (m)
+  constructor(world, p, startR) { this.startR = startR; this.off = this.held = this.gone = false; /* (off: this one hidden, whatever the setting: a test's A/B) */ this.E = noWorld().E; this.group = new Place('canopy'); world.group.add(this.group); this.p = p; }
   get on() { return CANOPY_ON.on && !this.off; }
   // its layer (gfx/layers/flora.js) draws it from here on; and has let it go
   hold() { this.held = true; }
