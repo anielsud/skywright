@@ -235,8 +235,6 @@ EX(plSlow) int plSlow(Play* P, double s, double after) { const double was = P->s
 EX(plOver) void plOver(Play* P, int is) { if (P->over != is) P->endT = 0; P->over = is; }
 // another pilot's piece, or one the page broke off
 EX(plPiece) void plPiece(Play* P, const double* d, const V3* hull, int n, double burning, u32 id) { P->piece(d, hull, n, burning, id); }
-EX(plBiggest) int plBiggest(Play* P) { return P->biggest(); }
 EX(plLie) void plLie(Play* P) { P->lie(); }
 EX(plBits) int plBits(const Play* P) { return P->bits.n; }
-EX(plRepair) int plRepair(Play* P, double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return P->repair(A); }
 }

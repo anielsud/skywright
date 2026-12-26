@@ -132,8 +132,6 @@ EX(vsPart) int vsPart(const Vessel* S, int k) { return (S->off[k].piece != 0) | 
 EX(vsPiece) u32 vsPiece(const Vessel* S, int k) { return S->off[S->who[k]].piece; }
 // one that stands still: its table (floats of it, the page's to fill: vehicleStill)
 EX(vsStill) float* vsStill(Vessel* S, int floats) { if (!S->S.table) S->S.table = (float*)halloc(floats * 4 + 64); S->S.changed = 1; return S->S.table; }
-// loose piece i shown or not, how it is coloured
-EX(vsShow) void vsShow(Vessel* S, int i, int on) { S->one[i].seen = on; }
 // a mesh of the page's hung on it (as rows of Show's after its own, in the order they come): on node (the tree's own, given as the craft has it, -1: at m), in a flame or not; -> which it is
 EX(vsHang) int vsHang(Vessel* S, int node, const double* m, const double* colour, int flame, int k) {
   const int n = S->nHung++, z = build::SOLO_N * 8; Vessel::Hung* h = (Vessel::Hung*)halloc((n + 1) * sizeof(Vessel::Hung)); memcpy(h, S->hung, n * sizeof(Vessel::Hung)); hfree(S->hung); S->hung = h; h[n] = {node, 0, flame, k}; double* q = (double*)halloc((S->nOne + n + 1) * z); memcpy(q, S->say, (S->nOne + n) * z); hfree(S->say); S->say = q; S->S.solo = q; S->S.nSolo = S->nOne + n + 1;
