@@ -393,7 +393,7 @@ async function bootViewer() {
 }
 function exposeSky() {
   // the tools' and the tests' door: what the page's commands do, at once
-  const start = (cfg = {}) => { run.bid('start', LS.get('best', {})[`${cfg.location ?? flightCfg.location}:${yard.design.name}`] ?? 0, JSON.stringify({ ...flightCfg, ...cfg })); }, end = (again) => run.bid(again ? 'endKept' : 'end'), restart = () => run.bid('restart');
+  const start = (cfg = {}) => { run.bid('start', LS.get('best', {})[`${cfg.location ?? flightCfg.location}:${yard.design.name}`] ?? 0, JSON.stringify({ ...flightCfg, ...cfg })); }, end = (again) => run.bid(again ? 'endKept' : 'end'), restart = () => { const c = run.F?.cfg; if (c) { end(true); start(c); } }; // (restart: as the flight's words are now: a test may have changed them, swapVehicle)
   window.__sky = { applyQuality: () => { tellHow(); link.frame(); run.bid('quality'); }, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, gfx: { renderer: RENDERER, misses: gfxMisses, core: gfxCore }, perf, hangar, get F() { return run.F; }, startFlight: start, endFlight: end, restartFlight: restart, get kept() { return run.make.kept; }, get lastStart() { return run.make.last.start; }, get lastPerf() { return lastPerf; }, hperf, diag, pacer, run,
     // tests (tools/test): advance(s) steps the flight s seconds at a fixed dt with no rendering (physics, world, effects,
     // traffic, missions: everything stepFlight does), ~50x faster than waiting for frames. Streaming that works to a
