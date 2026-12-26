@@ -20,7 +20,7 @@ export function cityKeep() {
 }
 
 export async function cityWorkerCheck(T) {
-  const C = T.F.world.towns?.city, all = () => [...kept.by.values()].flat(), some = (kind) => all().some((j) => j.kind === kind && j.got); if (!T.check('the city and its workers', !!C?.lanes && kept?.city === C, !C ? 'no city' : C.lanes ? 'its jobs were not kept (cityKeep)' : 'no workers')) return;
+  const C = T.F.world.towns?.city, all = () => [...kept.by.values()].flat(), some = (kind) => all().some((j) => j.kind === kind && j.got); if (!T.check('the city and its workers', !!C?.lanes && kept?.city === C, !C ? 'no city' : !C.lanes ? 'no workers' : kept?.city === C ? '' : 'its jobs were not kept (cityKeep)')) return;
   await T.until(() => kept.dead || (some(TALL) && some(FAR)), { what: 'a tall group and its far copies back from the workers' });
   const n = {}, bad = {}; let bytes = 0;
   for (const L of kept.by.values()) {
