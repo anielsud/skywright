@@ -188,7 +188,7 @@ static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MA
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }
 // and does this bake bring its own of these (Slot::is: 2 ways, 4 parts)? With none in it anywhere, the old lanes, street lamps and signals go on over its squares
-static bool brings(int what, double x, double z) { return (MAP.has & what) && here(x, z); }
+static bool brings(int what, double x, double z) { return (!(MAP.has & 16) || MAP.has & what) && here(x, z); }
 static bool country(double x, double z) { return (MAP.has & 16) && here(x, z); }
 static bool ownSigns(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 8; }
 // is all of a rectangle new squares'?

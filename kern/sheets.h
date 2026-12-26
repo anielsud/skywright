@@ -20,7 +20,7 @@ struct Sheets : Kit {
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one)
   struct Land { u8 kind; float rgb[3], grain; };
   static void landed(float* t, bool desert, bool coral) {
-    using namespace squares; const Land L[] = {{ROAD, {.1022f, .1022f, .1070f}, 1}, {DECK, {.1022f, .1022f, .1070f}, 1}, {WALK, {.277f, .245f, .221f}, 7}, {KERB, {.38f, .37f, .36f}, 0}, {PAVERS, {.392f, .323f, .246f}, 5}, {BALLAST, {.0762f, .0612f, .0482f}, 3},
+    using namespace squares; const Land L[] = {{ROAD, {.1022f, .1022f, .1070f}, 1}, {DECK, {.1022f, .1022f, .1070f}, 1}, {WALK, {.277f, .245f, .221f}, 7}, {KERB, {.38f, .37f, .36f}, 0}, {WHITE, {.838f, .838f, .838f}, 0}, {YELLOW, {.775f, .604f, .119f}, 0}, {PAVERS, {.392f, .323f, .246f}, 5}, {BALLAST, {.0762f, .0612f, .0482f}, 3},
       desert ? Land{SAND, {.332f, .231f, .138f}, 3} : coral ? Land{SAND, {.578f, .456f, .271f}, 3} : Land{SAND, {.352f, .305f, .231f}, 3}, {GRAVEL, {.280f, .245f, .165f}, 3}};
     for (const Land& l : L) { memcpy(t + l.kind * 4, l.rgb, 12); t[(NLOOK + l.kind) * 4] = l.grain; }
   }

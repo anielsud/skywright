@@ -65,6 +65,7 @@ export class Villages extends SolidsK {
     const p = E.vlPack(this.v) >>> 0; if (p) { this.homes.take(cur.o.c, p); if (Villages.piece) cur.o.subs.push(Villages.piece(E.memory.buffer, p)); return 0; }
     const o = cur.o, at = this.homes.done(o.c); this.cur = null; if (at) { Object.assign(o, at); this.built.push(o); }
     const LY = this.W.layout?.active; if (LY?.size) for (const c of [...LY.values()]) { const L = c.L, S = this.M / 2 + 300; if (Math.abs(L.x0 + L.size / 2 - o.x) < S + L.size && Math.abs(L.z0 + L.size / 2 - o.z) < S + L.size) this.relayout({ x0: L.x0, z0: L.z0, x1: L.x0 + L.size, z1: L.z0 + L.size }); } // (chunks of the layout already in under it)
+    const Q = this.W.squares; if (Q && o.x !== undefined) for (const h of Q.held.values()) if (h.far < 2) { const S = this.M / 2 + 300, x0 = h.a * 400, z0 = h.c * 400; if (x0 < o.x + S && x0 + 400 > o.x - S && z0 < o.z + S && z0 + 400 > o.z - S) this.relayout({ x0, z0, x1: x0 + 400, z1: z0 + 400 }); } // (and the new ground's squares)
     return 1;
   }
   begin(c) { for (const [k, id] of this.todo) if (id === c) { this.todo.delete(k); break; } this.E.vlBegin(this.v, c); this.of ||= []; this.cur = { left: 1, o: (this.of[c] = new Built(c, this.homes)) }; }

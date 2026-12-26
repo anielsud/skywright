@@ -79,3 +79,8 @@ The new roads' cars have a file of their own, `assets/traffic/far.bin.gz` (47 KB
 
 None can be deleted at the switch. New Jersey and the other three places (canyon, islands, Lauterbrunnen) still use the baked layout (`src/layout/`), the old roads (`src/roads.js`, `src/net*.js`, `src/laneGraph.js`, `src/laneBake.js`), the setbacks (`src/setback.js`, `src/layout/setbacks.js`) and their bakes. `src/layout/runtime.js` also starts the squares' own streaming, and people need `world.layout` (`src/crowd.js`), so New York keeps a layout index even if it were empty.
 Once New Jersey has squares too, only New York's own can go: `src/groundMap.js`, `src/streetTrees.js`, `src/fineGround.js`, the setbacks' tape (`src/layout/setbacks.js`) and `farcity.mjs` without a folder. `src/setback.js` stays even then: the other places' villages use it (`src/villageK.js`, `src/realBuildings.js`, `src/destruction.js`).
+
+## A place that is no city (a trial: Bora Bora)
+
+`tools/bake/layout_squares.sh islands` makes a place's squares of its old baked layout, with no data of its own (about half a minute): `layout_cut.mjs` has the game's own code mesh every chunk and its bridges, walls and paint, and cuts them at the squares' borders; `layout_squares.cpp` thins them into near and far; `squares.cpp --country` packs them; `squares_index.mjs --country` writes `squares.json` (`bed`: the ground goes on under the place's water, no ground is a paved lot).
+A square is made where there is a road, or where the layout's natural ground is more than 0.3 m from the terrain's grid. Not made yet: railways and tunnels (it stops), lanes (the cars keep the old ones), pavements' slabs along the street, the ruts of tracks, a square more than 655 m high (it stops).
