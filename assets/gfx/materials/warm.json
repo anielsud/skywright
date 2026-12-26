@@ -3644,6 +3644,7 @@
     {
      "output": "struct_low_line",
      "maps": [
+      "nyc",
       "lauterbrunnen"
      ],
      "variants": [
