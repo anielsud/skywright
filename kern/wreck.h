@@ -39,7 +39,7 @@ struct Wreck {
   float D[SLOTS * DROW]; i32 owner[SLOTS]; u8 spare[SLOTS]; float* look; Out out[RECS]; float hrec[MARKS * 20];
 
   static double ground(double x, double z) { double h; int k; return MAP.on && squares::land(x, z, h, k) ? h : todayAt(x, z); }
-  static double sea() { return W.water == W.water ? W.water : -1e9; }
+  static double sea() { return WLD.water == WLD.water ? WLD.water : -1e9; }
   static double root3(double x) { x = lo(x, 4096); if (x <= 0) return 0; double r = 16; for (int k = 0; k < 40; k++) { const double q = r - (r - x / (r * r)) / 3; if (q >= r) break; r = q; } return r; } // (up to 16: no hole is bigger)
   static V3 unitOr(V3 v, V3 e) { const double l = len(v); return l > 1e-9 ? v * (1 / l) : e; }
   static Qt anyWay() { return mul(mul(turnAbout({1, 0, 0}, rnd() * 6.3), turnAbout({0, 1, 0}, rnd() * 6.3)), turnAbout({0, 0, 1}, rnd() * 6.3)); }
@@ -127,13 +127,13 @@ struct Wreck {
   // part of a vehicle in B at p, going v; light: a wing, a wheel: its own weight m2 only, unless the vehicle itself (at x, r round) is on its way in. -> how much of the
   // blow the vehicle takes (1: all of it, as from a wall); O[1]: the energy that went in (0: none, the same touch as before), O[2..5]: which way and how fast
   double impact(House& B, V3 p, V3 v, V3 x, double r, double m, double m2, bool light, int by) {
-    O[1] = 0; const double sp = len(v); if (sp < 5) return 1; const V3 n = facing(B, p), dir = v * (1 / sp); const double vn = hi(ab(dot(v, n)), 0.35 * sp); if (light && !bound(B, x, dir, r + 8)) m = lo(m * 0.5, m2 * 4); double E = 0.5 * m * vn * vn; // (a glancing blow still digs in)
+    FL.O[1] = 0; const double sp = len(v); if (sp < 5) return 1; const V3 n = facing(B, p), dir = v * (1 / sp); const double vn = hi(ab(dot(v, n)), 0.35 * sp); if (light && !bound(B, x, dir, r + 8)) m = lo(m * 0.5, m2 * 4); double E = 0.5 * m * vn * vn; // (a glancing blow still digs in)
     if (B.hitBy == by && time - B.lastHit < 0.35) { if (E <= B.lastE * 1.05) return B.give; E -= B.lastE; B.lastE += E; } else { B.lastE = E; B.give = 1; }
-    B.hitBy = by; B.lastHit = time; const double g = blow(B, E, p, dir, n, false); B.give = lo(B.give, g); O[1] = E; put(O + 2, dir); O[5] = sp; return B.give;
+    B.hitBy = by; B.lastHit = time; const double g = blow(B, E, p, dir, n, false); B.give = lo(B.give, g); FL.O[1] = E; put(FL.O + 2, dir); FL.O[5] = sp; return B.give;
   }
   // part i of vehicle A in building k at p: impact's, with what the others are to hear of it
   double strike(int k, V3 p, const Vehicle& A, int i, bool light, int by) {
-    House* B = house(k); if (!B) return 1; const Head& h = A.h; const double m = A.P[i].mass, give = impact(*B, p, V(h, v), V(h, x), h.radius != 0 ? h.radius : 6, h.mass, m != 0 ? m : 50, light, by); if (O[1] != 0) sent.push({p, get(O + 2), O[1], O[5]}); return give;
+    House* B = house(k); if (!B) return 1; const Head& h = A.h; const double m = A.P[i].mass, give = impact(*B, p, V(h, v), V(h, x), h.radius != 0 ? h.radius : 6, h.mass, m != 0 ? m : 50, light, by); if (FL.O[1] != 0) sent.push({p, get(FL.O + 2), FL.O[1], FL.O[5]}); return give;
   }
   static bool bound(const House& B, V3 x, V3 d, double L) { const double t = lo(B.cut, B.y1); for (double s = 0; s <= L; s += 1) { const V3 p = x + d * s; if (!(p.y > B.y0 && p.y < t)) continue; if (!B.np) { if (in(B.b, p.x, p.z)) return true; } else for (int i = 0; i < B.np; i++) if (in(B.part[i], p.x, p.z)) return true; } return false; }
   // E joules into B at p, along dir, on a face whose way out is n; second: a knock-on, which knocks nothing on itself
@@ -331,7 +331,7 @@ EX(wrBack) void wrBack(Wreck* K, int k) { K->back(k); }
 // its foot moved by dy
 EX(wrShift) void wrShift(Wreck* K, int id, double dy) { House& B = *K->H.p[id]; B.y0 += dy; B.y1 += dy; B.rubble += dy; if (B.cut < 1e8) { B.cut += dy; if (B.slot) { K->D[B.slot * DROW] += (float)dy; K->dChanged = 1; } } }
 // how high it stands now (NaN: as it was built); O: its foot, energy to bring it down, cut, slot, whether it is down, falling, how many holes, its top as built
-EX(wrTop) double wrTop(Wreck* K, int id) { const House& B = *K->H.p[id]; O[0] = B.y0; O[1] = B.hp; O[2] = B.cut; O[3] = B.slot; O[4] = B.down; O[5] = B.a.on; O[6] = B.nh; O[7] = B.y1; return Wreck::height(B); }
+EX(wrTop) double wrTop(Wreck* K, int id) { const House& B = *K->H.p[id]; FL.O[0] = B.y0; FL.O[1] = B.hp; FL.O[2] = B.cut; FL.O[3] = B.slot; FL.O[4] = B.down; FL.O[5] = B.a.on; FL.O[6] = B.nh; FL.O[7] = B.y1; return Wreck::height(B); }
 EX(wrOpen) int wrOpen(Wreck* K, int id, double x, double y, double z) { return Wreck::open(*K->H.p[id], {x, y, z}); }
 EX(wrTopHit) int wrTopHit(Wreck* K, double x, double y, double z) { return K->topHit({x, y, z}); }
 static bool wreckOpen(const Wreck* w, int dk, V3 p) { const House* B = w->byName(dk); return B && Wreck::open(*B, p); }
@@ -345,11 +345,11 @@ EX(wrBehead) void wrBehead(Wreck* K, int id, double x, double y, double z, doubl
 EX(wrBit) void wrBit(Wreck* K, int glass, double x, double y, double z, double s, int cell, double r, double g, double b) { K->piece(glass ? K->shard : K->chunk, {x, y, z}, {jig(2), 3, jig(2)}, {s, s * 0.7, s}, cell, {r, g, b}, 4); }
 EX(wrStep) void wrStep(Wreck* K, double dt, double x, double z) { K->frame(dt, x, z); }
 // what is to be told: O: notes (where, how many), D (where, whether it changed), tops falling, vertices to be marked (where, how many), blows (where, how many)
-EX(wrSay) void wrSay(Wreck* K) { O[0] = (double)(uptr)K->note.p; O[1] = K->note.n; O[2] = (double)(uptr)K->D; O[3] = K->dChanged; O[4] = K->nTop; O[5] = (double)(uptr)K->flags.p; O[6] = K->flags.n; O[7] = (double)(uptr)K->sent.p; O[8] = K->sent.n; K->note.n = K->flags.n = K->sent.n = K->dChanged = 0; }
+EX(wrSay) void wrSay(Wreck* K) { FL.O[0] = (double)(uptr)K->note.p; FL.O[1] = K->note.n; FL.O[2] = (double)(uptr)K->D; FL.O[3] = K->dChanged; FL.O[4] = K->nTop; FL.O[5] = (double)(uptr)K->flags.p; FL.O[6] = K->flags.n; FL.O[7] = (double)(uptr)K->sent.p; FL.O[8] = K->sent.n; K->note.n = K->flags.n = K->sent.n = K->dChanged = 0; }
 EX(wrCount) void wrCount(Wreck* K) { int s = 0, h = 0, c = 0, g = 0, m = 0, q = 0; for (int k = 0; k < K->H.n; k++) s += K->H.p[k]->slot != 0; for (Heap& e : K->heap) h += e.on; for (int k = 0; k < K->chunk.used; k++) c += K->chunk.p[k].st != 0; for (int k = 0; k < K->shard.used; k++) g += K->shard.p[k].st != 0; for (Mark& e : K->mark) m += e.r > 0; for (Hollow& e : K->hollow) q += e.of >= 0;
-  O[0] = K->H.n; O[1] = s; O[2] = c; O[3] = K->falling.n; O[4] = K->nTop; O[5] = K->nFire; O[6] = h; O[7] = g; O[8] = m; O[9] = q; O[10] = K->nFree; O[11] = K->nLater; }
+  FL.O[0] = K->H.n; FL.O[1] = s; FL.O[2] = c; FL.O[3] = K->falling.n; FL.O[4] = K->nTop; FL.O[5] = K->nFire; FL.O[6] = h; FL.O[7] = g; FL.O[8] = m; FL.O[9] = q; FL.O[10] = K->nFree; FL.O[11] = K->nLater; }
 EX(wrDraw) Out* wrDraw(Wreck* K) { K->draw(); return K->out; } // (tests: what things.h draws of it)
-EX(wrHollows) int wrHollows(Wreck* K) { const int c = K->hollows(); O[0] = (double)(uptr)K->hrec; O[1] = K->nHollow; return c; }
+EX(wrHollows) int wrHollows(Wreck* K) { const int c = K->hollows(); FL.O[0] = (double)(uptr)K->hrec; FL.O[1] = K->nHollow; return c; }
 // a falling top: O: its name (each its own), its building, its boxes (where, how many), those it has met (where, how many), then where it is (m: 16 numbers, columns)
-EX(wrPiece) void wrPiece(Wreck* K, int k, float* m) { const Top& P = K->top[k]; O[0] = P.uid; O[1] = P.id; O[2] = (double)(uptr)P.b; O[3] = P.nb; O[4] = (double)(uptr)P.hit.p; O[5] = P.hit.n; if (m) Wreck::stands(P, m); }
+EX(wrPiece) void wrPiece(Wreck* K, int k, float* m) { const Top& P = K->top[k]; FL.O[0] = P.uid; FL.O[1] = P.id; FL.O[2] = (double)(uptr)P.b; FL.O[3] = P.nb; FL.O[4] = (double)(uptr)P.hit.p; FL.O[5] = P.hit.n; if (m) Wreck::stands(P, m); }
 }

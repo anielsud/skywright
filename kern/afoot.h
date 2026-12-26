@@ -48,7 +48,7 @@ struct Figure {
   void lie(const Doll& D) const { double M[16]; back(M); dlBones(&D, M, bones, turns()); m_figure(A_MOVED, folk, 0); }
   // a frame of a body knocked over: its physics, then lying there, then up from there: from how it lay, through a crouch, to standing. False: it stands
   bool fall(Doll& D, double dt, const Body* B) {
-    const int q = dlStep(&D, dt, B); if (q == 2) { D.rise(turn); at = {O[0], O[1], O[2]}; turn = O[3]; walk(0, 0, 0, 1); joints(D.pose[1]); walk(0, 0, 0, 0); joints(D.pose[2]); } if (q) lie(D); return q != 3; // (rise: it still lies as it did, about its new place)
+    const int q = dlStep(&D, dt, B); if (q == 2) { D.rise(turn); at = {FL.O[0], FL.O[1], FL.O[2]}; turn = FL.O[3]; walk(0, 0, 0, 1); joints(D.pose[1]); walk(0, 0, 0, 0); joints(D.pose[2]); } if (q) lie(D); return q != 3; // (rise: it still lies as it did, about its new place)
   }
 };
 
@@ -107,8 +107,8 @@ struct Fallers {
   // a frame of it: the vehicle (0: none; whole: not in pieces) hitting people, w running into them; then each that's down. t: the crowd's time -> how many were hit
   int step(Crowd* C, double t, double dt, const Vehicle* A, double id, const Walker* w) {
     int hits = 0; const bool whole = A && A->h.dead == 0; const Body* B = whole ? bodyOf(*A, id) : 0; // (B: what those it has hit may fall on)
-    if (whole && !w) { const V3 v = V(A->h, v); const double sp = len(v); if (sp > 2) { const Met* M = crHits(C, t, B, A->h.radius, 0, 0, 0); const int m = (int)O[0]; for (int k = 0; k < m; k++) hits += knock(C, M[k], sp > 20 ? v * (20 / sp) : v, M[k].y + lo(1.2, 0.5 + hi(0, A->h.xy - M[k].y) * 0.5), 1.5 + lo(3, sp * 0.15), true); } } // (a plane's 100 m/s would throw someone out of sight)
-    if (w && w->speed > 3.6) { const Met* M = crHits(C, t, 0, 0, w->F.x.x, w->F.x.y, w->F.x.z); const int m = (int)O[0]; for (int k = 0; k < m; k++) hits += knock(C, M[k], w->F.v * 0.8, M[k].y + 1.1, 1.2, false); } // (running into someone knocks them down; walking, you bump them aside: people.h collide)
+    if (whole && !w) { const V3 v = V(A->h, v); const double sp = len(v); if (sp > 2) { const Met* M = crHits(C, t, B, A->h.radius, 0, 0, 0); const int m = (int)FL.O[0]; for (int k = 0; k < m; k++) hits += knock(C, M[k], sp > 20 ? v * (20 / sp) : v, M[k].y + lo(1.2, 0.5 + hi(0, A->h.xy - M[k].y) * 0.5), 1.5 + lo(3, sp * 0.15), true); } } // (a plane's 100 m/s would throw someone out of sight)
+    if (w && w->speed > 3.6) { const Met* M = crHits(C, t, 0, 0, w->F.x.x, w->F.x.y, w->F.x.z); const int m = (int)FL.O[0]; for (int k = 0; k < m; k++) hits += knock(C, M[k], w->F.v * 0.8, M[k].y + 1.1, 1.2, false); } // (running into someone knocks them down; walking, you bump them aside: people.h collide)
     for (int i = (int)n - 1; i >= 0; i--) { One& a = one[(int)order[i]]; const bool falls = a.fig.fall(a.D, dt, a.car ? B : 0); a.at = a.fig.at; a.turn = a.fig.turn; a.state = a.D.state; if (falls) continue; const double up[5] = {a.at.x, a.at.y, a.at.z, a.turn, t}; crShow(C, (int)a.who.plot, a.stamp, (int)a.who.i, a.who.h, up); upAgain(i); } // (back into the crowd where they stood up, walking on the way they face)
     return hits;
   }
@@ -127,7 +127,7 @@ struct Afoot {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
       if (crowd && down->step(crowd, in.t, dt, &A, id, foot ? you : 0)) { Play::sound(S_IMPACT, foot ? 0.15 : 0.3, foot ? you->F.x : x); if (!foot) V(h, v) = V(h, v) * 0.99; }
       if (!foot || !P.street) continue; const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w); // (a car that hits you, or shoves you aside, says so to the page: trafficK.js asked)
-      const double b = O[0]; const bool hit = O[1] != 0; if (b > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + b / 40), x); ev(Q_BUMP).a[0] = b; } if (hit) { Play::sound(S_IMPACT, 0.3, F.x); P.shake(0.3); ev(Q_KNOCKED); }
+      const double b = FL.O[0]; const bool hit = FL.O[1] != 0; if (b > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + b / 40), x); ev(Q_BUMP).a[0] = b; } if (hit) { Play::sound(S_IMPACT, 0.3, F.x); P.shake(0.3); ev(Q_KNOCKED); }
     }
   }
   // the camera over your shoulder

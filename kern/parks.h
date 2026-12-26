@@ -248,10 +248,10 @@ EX(pkStunt) void pkStunt(Parks* P, const double* O, const double* b, int nb, con
 EX(pkLeap) void pkLeap(Parks* P, const double* O, const double* b, int nb, const double* d) { Leap* l = P->leap = placed<Leap>(O, b, nb); memcpy(&l->runStart, d, 12 * 8); l->reset(); }
 EX(pkWater) void pkWater(Parks* P, const double* O, const double* d, const i32* n) { Water* w = P->water = placed<Water>(O, 0, 0); memcpy(&w->x0, d, 32); memcpy(&w->nr, n, 20); d += 4; w->R = rows<Water::Ramp>(d, w->nr); w->S = rows<Water::Strip>(d, w->ns); w->G_ = rows<Water::Gate>(d, w->ng); w->H = rows<Water::Hoop>(d, w->nh); w->F = rows<Water::Fall>(d, w->nf); }
 EX(pkEnd) void pkEnd(Parks* P) { if (P->stunt) { hfree(P->stunt->B); hfree(P->stunt->R); hfree(P->stunt); } if (P->leap) { hfree(P->leap->B); hfree(P->leap); } if (Water* w = P->water) { hfree(w->B); hfree(w->R); hfree(w->S); hfree(w->G_); hfree(w->H); hfree(w->F); hfree(w); } hfree(P); }
-EX(pkWhere) void pkWhere(const Parks* P, double x, double y, double z) { if (P->stunt) P->stunt->where({x, y, z}, O); else O[0] = 0; }
+EX(pkWhere) void pkWhere(const Parks* P, double x, double y, double z) { if (P->stunt) P->stunt->where({x, y, z}, FL.O); else FL.O[0] = 0; }
 EX(pkPhase) void pkPhase(Parks* P, int phase) { if (P->leap) P->leap->phase = phase; }
 EX(pkReset) void pkReset(Parks* P) { P->reset(); }
-EX(pkDrive) int pkDrive(Parks* P, double* d, const i32* n, double dt, int which, double id) { nEv = nOff = nBits = 0; P->drive(vehicleAt(d, n), dt, which, id); return nEv; }
+EX(pkDrive) int pkDrive(Parks* P, double* d, const i32* n, double dt, int which, double id) { FL.nEv = FL.nOff = FL.nBits = 0; P->drive(vehicleAt(d, n), dt, which, id); return FL.nEv; }
 // what the page shows and keeps note of: the canyon jump's phase; its parachute (seen, where, looking where, how big); which of the loop's rails it's at
-EX(pkAt) void pkAt(const Parks* P) { const Leap* l = P->leap; O[0] = l ? l->phase : 0; O[1] = l && l->seen; if (l) { put(O + 2, l->cAt); put(O + 5, l->cTo); O[8] = l->cBig; } O[9] = P->stunt ? P->stunt->at : -1; }
+EX(pkAt) void pkAt(const Parks* P) { const Leap* l = P->leap; FL.O[0] = l ? l->phase : 0; FL.O[1] = l && l->seen; if (l) { put(FL.O + 2, l->cAt); put(FL.O + 5, l->cTo); FL.O[8] = l->cBig; } FL.O[9] = P->stunt ? P->stunt->at : -1; }
 }

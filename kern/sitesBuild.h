@@ -67,7 +67,7 @@ struct Keepout { // (the airfield the site keeps clear of, as the page lays it o
     return false;
   }
   static bool paved(double x, double z) { // (World.isPaved)
-    const double az = ab(z), L = mapped::M.rwyLen / 2;
+    const double az = ab(z), L = MAPD.rwyLen / 2;
     if (x > 60 && x < 100 && az < L) return true; if (x > 20 && x < 100 && (ab(z - L + 20) < 15 || ab(z + L - 20) < 15 || az < 15)) return true;
     if (x > 100 && x < 330 && az < 200) return true; return x > -180 && x < -20 && (ab(z - L + 20) < 11 || ab(z + L - 20) < 11 || az < 11);
   }
@@ -213,7 +213,7 @@ EX(sbMarina) uptr* sbMarina(const double* d, const sites::Stored* shapes) {
   const double pierZ = d[8], pierY = d[9], pierLen = d[10], dockZ = d[11], dockY = d[12], foot = d[13], hx = d[14], hz = d[15], w = d[16], dp = d[17]; const double* p = d + 18; const Frame at{x, z, cs, sn};
   const auto ground = [&](double lx, double lz) { const V3 q = at.at(lx, lz); return gridAt(q.x, q.z); };
   const auto water = [&](double lx, double lz) { if (!river) return wl; const V3 q = at.at(lx, lz); // (a real river's surface there, counting 30 m of bank: RealData.waterAt)
-    int a, b; double best = wl, bd = INF, t, e; if (mapped::M.river.at(q.x, q.z, a, b)) for (; a < b; a++) { const double* s = mapped::M.seg + mapped::M.river.list[a] * 8; if (mapped::onPiece(s, q.x, q.z, 30, t, e) && e < bd) { bd = e; best = s[2] + (s[6] - s[2]) * t; } } return best; };
+    int a, b; double best = wl, bd = INF, t, e; if (MAPD.river.at(q.x, q.z, a, b)) for (; a < b; a++) { const double* s = MAPD.seg + MAPD.river.list[a] * 8; if (mapped::onPiece(s, q.x, q.z, 30, t, e) && e < bd) { bd = e; best = s[2] + (s[6] - s[2]) * t; } } return best; };
   M.frame(x, wl, z, cs, sn); append(M, shapes[0]);
   double base = INF; for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) base = lo(base, ground(hx + i * w / 2, hz + j * dp / 2)); base = hi(base, water(hx, hz) + 0.4); // the boathouse: its floor over its highest corner's ground, clear of the water
   { const V3 q = at.at(hx, hz); M.frame(q.x, base, q.z, cs, sn); append(M, shapes[1]); } nums.push(base);

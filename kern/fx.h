@@ -55,6 +55,6 @@ EX(fxDo) void fxDo(Fx* F, int what, double x, double y, double z, double vx, dou
 }
 EX(fxStep) void fxStep(Fx* F, double dt, double wx, double wz) { Puffs* P = &F->smoke; for (int k = 0; k < 2; k++, P = &F->fire) { P->t += dt; P->wx = wx; P->wz = wz; } auto& b = F->boom; if (b.on && (b.t += dt) > Fx::FLASH) b.on = 0; }
 // a pool: O: its ring, how many of it are in use, where the next goes, its clock, when its last dies, how many there have been
-EX(fxAt) void fxAt(const Fx* F, int fire) { const Puffs& P = F->pool(fire); O[0] = (double)(uptr)P.R; O[1] = P.used; O[2] = P.head; O[3] = P.t; O[4] = P.end; O[5] = P.spawns; }
-EX(fxSeed) void fxSeed(u32 s) { seed = s; } // (tests: whose chances these are)
+EX(fxAt) void fxAt(const Fx* F, int fire) { const Puffs& P = F->pool(fire); FL.O[0] = (double)(uptr)P.R; FL.O[1] = P.used; FL.O[2] = P.head; FL.O[3] = P.t; FL.O[4] = P.end; FL.O[5] = P.spawns; }
+EX(fxSeed) void fxSeed(u32 s) { FL.seed = s; } // (tests: whose chances these are)
 }

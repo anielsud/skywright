@@ -10,12 +10,12 @@ struct Race {
   // mode: 0 Arcade, 1 Pilot, 2 Simulator; radius: the vehicle's
   void begin(double seed, double cloud, int mode, double radius) {
     *this = {}; R = hi(mode == 0 ? 32 : mode == 1 ? 26 : 22, radius * 1.6); cdNext = 3; count = -1; side = NONE_H; // 3-2-1-GO countdown; the clock starts at GO (or as soon as you move off)
-    long long s = (long long)seed * 31; const auto roll = [&] { s = s * 16807 % 2147483647; return s / 2147483647.0; }; V3 p = {0, W.rwyH + 150, -1500}; double heading = 0; // (north: -z)
+    long long s = (long long)seed * 31; const auto roll = [&] { s = s * 16807 % 2147483647; return s / 2147483647.0; }; V3 p = {0, WLD.rwyH + 150, -1500}; double heading = 0; // (north: -z)
     for (int i = 0; i < RINGS; i++) { // the lowest ground among a few headings: it follows valleys and canyons
       double best = INF, bh = 0, bg = 0; V3 bq = p; for (int c = -2; c <= 2; c++) {
-        const double h = heading + c * 0.45 + (roll() - 0.5) * 0.2; const V3 q = {p.x + fsin(h) * -700, p.y, p.z + fcos(h) * -700}; double g = 0; for (int k = 1; k <= 4; k++) { const V3 a = p + (q - p) * (k * 0.25); g = hi(g, hi(gridAt(a.x, a.z), W.water)); }
+        const double h = heading + c * 0.45 + (roll() - 0.5) * 0.2; const V3 q = {p.x + fsin(h) * -700, p.y, p.z + fcos(h) * -700}; double g = 0; for (int k = 1; k <= 4; k++) { const V3 a = p + (q - p) * (k * 0.25); g = hi(g, hi(gridAt(a.x, a.z), WLD.water)); }
         const double score = g + ab(c) * 20 + (hyp2(q.x, q.z) > 7000 ? 5000 : 0); if (score < best) { best = score; bh = h; bq = q; bg = g; } }
-      heading = bh; bq.y = clampd(bg + 90 + roll() * 80, W.rwyH + 80, cloud - 100); ring[i].p = p = bq; }
+      heading = bh; bq.y = clampd(bg + 90 + roll() * 80, WLD.rwyH + 80, cloud - 100); ring[i].p = p = bq; }
     for (int i = 0; i < RINGS; i++) { const V3 q = ring[i].p, a = i ? ring[i - 1].p : V3{0, q.y, 0}, b = i + 1 < RINGS ? ring[i + 1].p : q + (q - a); ring[i].n = unit(V3{b.x - a.x, 0, b.z - a.z}); ring[i].glow = 1.2; ring[i].size = 1; }
   }
   void frame(const Head& h, double dt, double now) {
@@ -33,8 +33,8 @@ EX(rrFrame) void rrFrame(Race* R, const double* d, double dt, double now) { R->f
 
 struct Approach {
   double done, score, vs, x, z, on, aim, crashed, over; double end, rwy; // (vs: how hard it touched down, NaN: not yet; x, z: where, as if coming from +z; on: the runway; aim: where the blocks are; over: it ended in the last frame. end: which end it comes from, +1 or -1; rwy: the runway's x)
-  void begin(double e, double r) { *this = {}; end = e; rwy = r; vs = NONE_H; aim = mapped::M.rwyLen / 2 - 380; }
-  static bool runway(double x, double z) { return ab(x) < mapped::M.rwyW / 2 && ab(z) < mapped::M.rwyLen / 2; }
+  void begin(double e, double r) { *this = {}; end = e; rwy = r; vs = NONE_H; aim = MAPD.rwyLen / 2 - 380; }
+  static bool runway(double x, double z) { return ab(x) < MAPD.rwyW / 2 && ab(z) < MAPD.rwyLen / 2; }
   // hit: this frame's touch-down's speed (NaN none)
   void frame(const Head& h, double hit) {
     over = 0; if (done != 0) return; if (hit == hit && vs != vs) { vs = hit; x = h.xx - rwy; z = h.xz * end; on = runway(x, z); }

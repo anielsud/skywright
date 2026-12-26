@@ -32,7 +32,7 @@ static void marked(const Vehicle& V, u8* moves, u8* solo) {
 }
 // a few texels' paint as its vertices' own colours; 0: a triangle of it is on two
 static painting::Dyed* dyed(const Coat& c, const Shp& s) {
-  using painting::Texels; Texels T[3]; memset(T, 0, sizeof T); static const i32 K[3] = {M_MAP, M_ROUGH, M_METAL}; int uv = 0; for (int k = 0; k < 3; k++) { const Pic& p = PX.p[c.map[K[k]]]; if (!c.map[K[k]]) continue; if (!p.px) return 0; T[k] = {p.px, p.w, p.h, p.flip, p.srgb}; uv = p.channel; }
+  using painting::Texels; Texels T[3]; memset(T, 0, sizeof T); static const i32 K[3] = {M_MAP, M_ROUGH, M_METAL}; int uv = 0; for (int k = 0; k < 3; k++) { const Pic& p = PIX.p[c.map[K[k]]]; if (!c.map[K[k]]) continue; if (!p.px) return 0; T[k] = {p.px, p.w, p.h, p.flip, p.srgb}; uv = p.channel; }
   const painting::Attr A = {s.a[uv ? S_UV1 : S_UV], 2, 0, 0}; if (!A.p) return 0; const double m[5] = {c.c[0], c.c[1], c.c[2], c.rough, c.metal}; return painting::palette(&A, s.nv, s.ix, s.w, s.ix ? s.ni : s.nv, T, LINEAR, m);
 }
 static bool palettish(const Coat& c) { if (!c.is(P_PALETTE) || c.is(P_CLEAR) || c.alphaTest > 0) return false; for (int i = 0; i < MAPS; i++) if (c.map[i] && i != M_MAP && i != M_ROUGH && i != M_METAL) return false; Coat d = c; d.map[M_MAP] = d.map[M_ROUGH] = d.map[M_METAL] = 0; return perOf(d) == PER_METAL; }

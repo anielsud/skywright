@@ -220,7 +220,7 @@ struct Bench {
 };
 static Bench B;
 static bool apart(const Part& a, const Part& b) { const auto ne = [](double x, double y) { return !(x == y || (x != x && y != y)); }; return a.id != b.id || a.mirror != b.mirror || a.colour != b.colour || a.parent != b.parent || ne(a.power, b.power) || ne(a.burn, b.burn); } // (more than where it is, how it's turned and its size)
-EX(benchFacts) int benchFacts(const double* f, int n, const double* s, int ns, const double* c, int nc) { const auto stay = [](const double* p, int k) { double* q = (double*)halloc(k * 8 + 8); memcpy(q, p, k * 8); return q; }; FACTS = (const Fact*)stay(f, n * sizeof(Fact) / 8); FACES = (const Face*)stay(s, ns * sizeof(Face) / 8); COLS = (const Col*)stay(c, nc * sizeof(Col) / 8); nFact = n; static_assert(sizeof(Part) == 112); return sizeof(Fact) | sizeof(Face) << 12 | sizeof(Col) << 20; }
+EX(benchFacts) int benchFacts(const double* f, int n, const double* s, int ns, const double* c, int nc) { AtHome home; const auto stay = [](const double* p, int k) { double* q = (double*)halloc(k * 8 + 8); memcpy(q, p, k * 8); return q; }; FACTS = (const Fact*)stay(f, n * sizeof(Fact) / 8); FACES = (const Face*)stay(s, ns * sizeof(Face) / 8); COLS = (const Col*)stay(c, nc * sizeof(Col) / 8); nFact = n; static_assert(sizeof(Part) == 112); return sizeof(Fact) | sizeof(Face) << 12 | sizeof(Col) << 20; }
 // any design looked at: its parts at P; and a part's mirror image, one's place, its columns of hull
 EX(benchLook) const Look* benchLook(const Part* P, int n, int upright) { return look(P, n, upright); }
 EX(benchKind) int benchKind(const Part* P, int n) { return rocketish(P, n) | onRoad(P, n) << 1 | winged(P, n) << 2; }

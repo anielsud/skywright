@@ -16,7 +16,8 @@ typedef Chunk LayChunk; // (ground.h's: cityNum.h has a Chunk of its own)
 namespace vil {
 #include "cityMesh.h"
 #include "citySetback.h"
-static Arena RD(1 << 16); // (the roads' index: the World's, kept)
+struct Made { Arena RD{1 << 16, true}; Row<double> STREETS; }; OF_PLACE(Made, theMade) // (RD: the roads' index, kept; STREETS: the streets asked for, till a village takes them)
+#define VL ::game::vil::theMade()
 enum { V_PLAIN = 0, V_WGREEN, V_WBLUE, V_WIN, V_DOOR, V_WOODW, V_WOOD, V_STONEW, V_ADOBEW, V_ADOBE, V_ADOBED, V_APT, V_BALC = 14, V_BOARDS, V_METAL, V_TILES = 18, V_SLATE, V_SEAM, V_SHINGLE = 22, V_DARKWOOD = 24, V_CONC, V_CHURCH, V_THATCH = 28,
   V_LOG, V_STONE, V_CLAP = 32, V_CLAPW, V_SHOP, V_DARKTILE = 38, V_FRAME = 40, V_ADOBEW2 = 42, V_SHOPD, V_TIMBERW, V_MASONW, V_RAILW, V_RAILI, V_LOGW, V_TRIM, V_MOTEL = 51, V_CLAPD = 53, V_WOODD, V_MASOND, V_STONES, V_GRAVEL = 63, V_CHALET = 64, V_LODGE }; // (facades.js C, TIER)
 static const double DECK = 1.7, FOOT_OUT = 1; // m above the water: bungalow floors and pier decks; an irregular building's box round its footprint, wider by
@@ -361,9 +362,8 @@ static V3 villageMid(const Village* V, int k) { return {V->recs.p[k].x, 0, V->re
 // the clear zones of a place's streets (src/setback.js roadIndex, which the bake keeps): 10 numbers a piece in citySetback.h's order. Tubes and decks up in the
 // air left out, straight runs merged. The network's columns (src/netCols.js); half, how: a distinct set of a road's plain values each (half its clear width, or
 // < 0: moves no building; 1 closed); pi: each road's set
-static Row<double> STREETS;
 EX(vlStreets) int vlStreets(int nR, const i32* start, const double* x, const double* y, const double* z, const u8* pf, const u8* any, const i32* jStart, const i32* jj, const i32* pi, const double* half, const u8* how, double set) {
-  Row<double>& O = STREETS; O.n = 0;
+  Row<double>& O = VL.STREETS; O.n = 0;
   for (int k = 0; k < nR; k++) {
     const double r = half[pi[k]], R = r + set; const int a0 = start[k], n = start[k + 1] - a0; if (r < 0 || n < 1) continue; const bool closed = how[pi[k]]; const int last = closed ? n : n - 1; vil::WORK.index += n;
     bool end0 = !closed, end1 = !closed; for (int q = jStart[k]; q < jStart[k + 1]; q++) { if (jj[q * 2] == 0) end0 = false; if (jj[q * 2] == n - 1) end1 = false; } // (dead ends)
@@ -380,11 +380,11 @@ EX(vlStreets) int vlStreets(int nR, const i32* start, const double* x, const dou
   }
   return O.n / 10;
 }
-EX(vlStreetAt) double* vlStreetAt() { return STREETS.p; }
+EX(vlStreetAt) double* vlStreetAt() { return VL.STREETS.p; }
 // (its streets: those just made, vlStreets, its own from here)
 EX(vlNew) Village* vlNew(const i16* head, const u32* start, const i32* pts, int nB, const double* d, const i32* n, double set, const i32* pier, const double* wide, const double* ppts, Solids* S) {
   vil::tables(); Village* V = (Village*)halloc(sizeof(Village)); memset(V, 0, sizeof *V); V->head = head; V->start = start; V->pts = pts; V->nB = nB; V->chunk = d[0]; V->wl = d[1]; V->minA = d[2]; V->seed0 = d[3]; V->style = n[0]; V->low = n[1]; V->M.det = n[2]; V->M.whole = n[5]; V->nLodge = n[3] < 8 ? n[3] : 8; for (int k = 0; k < V->nLodge * 3; k++) V->lodge[k / 3][k % 3] = d[4 + k]; V->S = S; S->deep = 2; V->ppts = ppts;
-  for (int k = 0; k < n[4]; k++) V->piers.push({wide[k], pier[k * 3], pier[k * 3 + 1], pier[k * 3 + 2]}); vil::RD.reset(); vil::indexSegs(vil::RD, V->roads, V->segs = STREETS.p, STREETS.n / 10, set); STREETS = Row<double>(); V->look(); return V;
+  for (int k = 0; k < n[4]; k++) V->piers.push({wide[k], pier[k * 3], pier[k * 3 + 1], pier[k * 3 + 2]}); VL.RD.reset(); vil::indexSegs(VL.RD, V->roads, V->segs = VL.STREETS.p, VL.STREETS.n / 10, set); VL.STREETS = Row<double>(); V->look(); return V;
 }
 EX(vlMid) double* vlMid(Village* V) { return V->mid; }
 EX(vlOff) u8* vlOff(Village* V) { return V->off; }

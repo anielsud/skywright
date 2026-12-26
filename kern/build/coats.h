@@ -4,7 +4,7 @@
 #include "pen.h"
 #include "build/coat.h"
 namespace build {
-using game::Kit; using game::PEN; namespace low = ::par::vehicle_low; namespace lean = ::par::vehicle_lean; namespace mat = ::mat;
+using game::Kit; namespace low = ::par::vehicle_low; namespace lean = ::par::vehicle_lean; namespace mat = ::mat;
 // what a paint is beyond its numbers (Coat.trait; src/paints.js): the shader's own features, and which surface a boat's relief is
 enum : i32 { TR_SKIN = 1, TR_CANOPY = 2, TR_DECAL = 4, TR_FINISH = 8, TR_RELIEF = 16, TR_TINT = 32, TR_NAV = 64 /* a lamp that flashes */, TR_BOAT = 8 /* (from this bit: its number + 1) */ };
 static const double FAR_ERR = 0.006, FAR_PX = 0.5; static const float FAR_W[5] = {0.05f, 0.05f, 0.05f, 0.05f, 0.05f}; // (m; pixels; what a normal's and a uv's change weigh)
@@ -65,7 +65,7 @@ struct Coats : Kit {
   void wearing(u32 mi, int pid, int mpid, int pic, u32 none, u32 plainHow) { const Pict* q = pic ? P.p + pic : 0; tex(mi, pid, q ? q->id : none, q ? q->how : plainHow); if (mpid >= 0) put9(mi, mpid, q ? q->m : SAME); if (pic) { Coated& w = W.add(); w.mi = mi; w.pid = pid; w.mpid = mpid; w.pic = pic; } }
   void sided(u32 mi, const Coat& c, float slope, float steps, bool writes) { state(mi, c.side == BOTH ? 0 : c.side == BACK ? 2 : 1, writes && c.is(P_WRITES), c.is(P_TESTS), slope, steps); }
   Inst& instOf(u32 mi, int prog) { Inst& q = I.add(); q.mi = mi; q.prog = prog; return q; }
-  static float chan(const Coat& c, int m) { return c.map[m] && PX.p[c.map[m]].channel == 1; }
+  static float chan(const Coat& c, int m) { return c.map[m] && PIX.p[c.map[m]].channel == 1; }
   // (a cabin's lining is seen from its back: where the skin was cut open for it, the skin has those triangles again turned in, in the same place, so the lining is pushed back a little and always loses)
   static bool lining(const Coat& c) { return c.side == BACK && !c.is(P_CLEAR); }
   u32 whole(const Coat& c, int prog, u32 at) { // (at: the table of places it reads)
@@ -123,9 +123,9 @@ struct Coats : Kit {
   }
   const painting::Out* bake(Drawn& t, const Coat& c, painting::Job& J) {
     using namespace painting; const int kind = t.kind; const bool glass = through(kind), K = skin(c), pal = flatTexels(c); for (int k = 0; k < 3; k++) J.dif[k] = c.c[k]; J.cc = c.type == PHYSICAL ? c.cc : 0; J.w = glass ? c.opacity : K ? c.grime : 0; J.r0 = c.type == BASIC ? 1 : c.rough; J.m0 = c.type == BASIC ? 0 : c.metal; J.subMin = 0.06; J.sub = J.many = cuts;
-    const int p = panelOf(c, kind), q = secondOf(c, kind); for (int k = 0; k < 9; k++) { J.T[k] = p ? P.p[p].md[k] : SAME[k]; if (q) J.T2[k] = P.p[q].md[k]; } J.ch1 = p && PX.p[p].channel == 1; J.win = q != 0; J.winCh1 = q && PX.p[q].channel == 1;
+    const int p = panelOf(c, kind), q = secondOf(c, kind); for (int k = 0; k < 9; k++) { J.T[k] = p ? P.p[p].md[k] : SAME[k]; if (q) J.T2[k] = P.p[q].md[k]; } J.ch1 = p && PIX.p[p].channel == 1; J.win = q != 0; J.winCh1 = q && PIX.p[q].channel == 1;
     if (K) for (int k = 0; k < J.nr; k++) { const double* M = places + k * 16; ((double*)J.su)[k * 2] = hyp3(M[8], M[9], M[10]); ((double*)J.su)[k * 2 + 1] = hyp3(M[0], M[1], M[2]); } // (its panels by its size)
-    if (pal) { Texels* x = azero<Texels>(3); static const i32 M[3] = {M_MAP, M_ROUGH, M_METAL}; for (int k = 2; k >= 0; k--) { const Pic& e = PX.p[c.map[M[k]]]; if (!c.map[M[k]] || !e.px) continue; x[k] = {e.px, e.w, e.h, e.flip, e.srgb}; J.txCh1 = e.channel == 1; } J.tx = x; J.lin = build::LINEAR; }
+    if (pal) { Texels* x = azero<Texels>(3); static const i32 M[3] = {M_MAP, M_ROUGH, M_METAL}; for (int k = 2; k >= 0; k--) { const Pic& e = PIX.p[c.map[M[k]]]; if (!c.map[M[k]] || !e.px) continue; x[k] = {e.px, e.w, e.h, e.flip, e.srgb}; J.txCh1 = e.channel == 1; } J.tx = x; J.lin = build::LINEAR; }
     J.livery = liveried(c); J.mask0 = J.livery ? c.mask : 0; J.lay = J.livery ? S.lay : 0; J.nLay = J.livery ? S.n : 0; J.cab = cabin(c) && (J.a[CABL].p || J.a[CABS].p); J.sun = sunWas[3] != 0;
     const painting::Out* o = paint(&J); int full = 0, far = 0; for (int k = 0; k < 4; k++) full += o->nL[k], far += J.lod ? o->nL[5 + k] : 0; leanTris += full / 3; if (!full && !far) return o; t.lmesh = low3(*o);
     for (int k = 0; k < 4; k++) { const int a = o->nL[k], b = J.lod ? o->nL[5 + k] : 0; if (!a && !b) continue; t.lmi[k] = thin(c, kind, k ? edged(kind, k) : kind, t.at); t.part[k] = bit(t.lmesh, t.lmi[k], glass, o->at[k], a, o->at[5 + k], b); }

@@ -36,17 +36,17 @@ static Vehicle vehicleAt(double* d, const i32* n) { Head* h = (Head*)d; Part* P 
 // ---- events: kind, part and up to 38 numbers; a detach's parts in a list of their own, and its hull's points in another
 enum { V_TOUCH, V_SPRAY, V_SKID, V_DUST, V_SCRAPE, V_IMPACT, V_LANDING, V_WALL, V_COLLAPSE, V_IGNITION, V_BURNOUT, V_FLAMEOUT, V_STRAIN, V_OVERG, V_DEFORM, V_SCORCH, V_DETACH, V_WRECK, V_UPRIGHT, V_AFLOAT, V_ROCKETSTEER, V_PLANESTEER };
 enum { C_NONE, C_HARD, C_SCRAPE, C_HIT, C_OVERLOAD }; enum { Y_IMPACT, Y_GEAR, Y_OVERLOAD, Y_WRECK };
-struct Ev { double kind, part, a[38]; }; static Ev EV[640]; static i32 nEv, OFF[4096], nOff;
-static struct { double why, impact, thr, surf, built; } CAUSE;
-static V3* BITS; static i32 nBits, roomBits;
-static void bit(V3 p) { if (nBits == roomBits) { roomBits = roomBits ? roomBits * 2 : 512; V3* q = (V3*)halloc(roomBits * sizeof(V3)); if (BITS) { memcpy(q, BITS, nBits * sizeof(V3)); hfree(BITS); } BITS = q; } BITS[nBits++] = p; }
-static Ev NOWHERE; static Ev& ev(int kind, int part = -1) { const bool keep = kind >= V_LANDING; if (nEv >= (keep ? 640 : 480)) return NOWHERE; Ev& e = EV[nEv++]; e.kind = kind; e.part = part; return e; }
+struct Ev { double kind, part, a[38]; };
+struct Cause { double why, impact, thr, surf, built; }; struct Env { i32 ground, wind, shapes; double base[3], gust[3], *th; i32 nTh; };
+// (O: the last answer, for the page; seed: only for which moments make a spark or a splash: never the motion; EN: a world that is not a World's (tests, a flat stand-in): ground, wind: 1 the page's own)
+struct Flown { Ev EV[640]; i32 nEv, OFF[4096], nOff; Cause CAUSE; V3* BITS; i32 nBits, roomBits; Ev NOWHERE; u32 seed = 0x9e3779b9; Env EN; double O[16]; }; OF_PLACE(Flown, theFlown)
+#define FL ::game::theFlown()
+static void bit(V3 p) { if (FL.nBits == FL.roomBits) { FL.roomBits = FL.roomBits ? FL.roomBits * 2 : 512; V3* q = (V3*)halloc(FL.roomBits * sizeof(V3)); if (FL.BITS) { memcpy(q, FL.BITS, FL.nBits * sizeof(V3)); hfree(FL.BITS); } FL.BITS = q; } FL.BITS[FL.nBits++] = p; }
+static Ev& ev(int kind, int part = -1) { const bool keep = kind >= V_LANDING; if (FL.nEv >= (keep ? 640 : 480)) return FL.NOWHERE; Ev& e = FL.EV[FL.nEv++]; e.kind = kind; e.part = part; return e; }
 static void put(double* a, V3 v) { a[0] = v.x; a[1] = v.y; a[2] = v.z; }
-static u32 seed = 0x9e3779b9; static double rnd() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed / 4294967296.0; } // (only for which moments make a spark or a splash: never the motion)
+static double rnd() { FL.seed ^= FL.seed << 13; FL.seed ^= FL.seed >> 17; FL.seed ^= FL.seed << 5; return FL.seed / 4294967296.0; }
 
-// ---- a world that is not a World's (tests, a flat stand-in): asked of the page, which leaves its answer in O
-struct Env { i32 ground, wind, shapes; double base[3], gust[3], *th; i32 nTh; }; static Env EN; // (ground, wind: 1 the page's own)
-static double O[16];
+// ---- a world that is not a World's: asked of the page, which leaves its answer in O
 #ifdef __wasm__
 IMPORT(ask) void p_ask(int what, double x, double y, double z);
 #else
@@ -54,24 +54,24 @@ extern "C" void p_ask(int, double, double, double);
 __attribute__((weak)) void p_ask(int, double, double, double) {}
 #endif
 PAGE_ASK(void, ask, (int what, double x, double y, double z), (what, x, y, z))
-static At envGround(double x, double z, double y) { if (!EN.ground) return groundAt(x, z, y); m_ask(0, x, y, z); return {O[0], {O[1], O[2], O[3]}, (i32)O[4], 0, 0}; }
-static double envTop(double x, double z) { if (!EN.ground) return maxGround(x, z); m_ask(1, x, 0, z); return O[0]; }
+static At envGround(double x, double z, double y) { if (!FL.EN.ground) return groundAt(x, z, y); m_ask(0, x, y, z); return {FL.O[0], {FL.O[1], FL.O[2], FL.O[3]}, (i32)FL.O[4], 0, 0}; }
+static double envTop(double x, double z) { if (!FL.EN.ground) return maxGround(x, z); m_ask(1, x, 0, z); return FL.O[0]; }
 }
 #include "hits.h"
 namespace game {
 static At envUnder(V3 top, V3 down, double reach) {
-  At g = envGround(top.x, top.z, top.y); g.d = (top.y - g.h) / hi(0.35, -dot(down, g.n)); if (!EN.shapes || !W.nsh) return g; const double lim = lo(g.d, reach) + LIFT; Hit s;
+  At g = envGround(top.x, top.z, top.y); g.d = (top.y - g.h) / hi(0.35, -dot(down, g.n)); if (!FL.EN.shapes || !WLD.nsh) return g; const double lim = lo(g.d, reach) + LIFT; Hit s;
   if (lim > 0 && surfRay(top + down * -LIFT, down, lim, s) && -dot(down, s.n) > 0.35) { g.d = s.t - LIFT; g.n = s.n; g.type = s.type; g.built = 1; } return g;
 }
-static At envPoint(V3 p) { At g = envGround(p.x, p.z, p.y); Hit s; if (!EN.shapes || !W.nsh || (p.y <= g.h && g.type != T_WATER) || !surfPoint(p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0}; }
+static At envPoint(V3 p) { At g = envGround(p.x, p.z, p.y); Hit s; if (!FL.EN.shapes || !WLD.nsh || (p.y <= g.h && g.type != T_WATER) || !surfPoint(p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0}; }
 // a point of a hull whose middle is at x: the ground, a structure, or a wall of the new ground's it has gone through
-static At envHull(V3 x, V3 p) { At g = envPoint(p); Hit s; if (EN.ground || g.built || !squareHit(x, p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0}; }
+static At envHull(V3 x, V3 p) { At g = envPoint(p); Hit s; if (FL.EN.ground || g.built || !squareHit(x, p, s)) return g; return {p.y + s.t, s.n, s.type, 1, 0}; }
 // World.windAt: stronger aloft, lift on the windward side of a ridge, thermals (x, z, radius, top, strength)
 static V3 windAt(V3 p) {
-  if (EN.wind) { m_ask(2, p.x, p.y, p.z); return {O[0], O[1], O[2]}; }
-  const double k = 0.6 + lo(1, hi(0, p.y - W.rwyH) / 600) * 0.6; V3 w = {(EN.base[0] + EN.gust[0]) * k, (EN.base[1] + EN.gust[1]) * k, (EN.base[2] + EN.gust[2]) * k};
-  const double h = gridAt(p.x, p.z), ag = p.y - h; if (ag < 700 && ag > 0) w.y += ((gridAt(p.x + 40, p.z) - h) / 40 * -EN.base[0] + (gridAt(p.x, p.z + 40) - h) / 40 * -EN.base[2]) * -1 * (1 - ag / 700) * 1.2;
-  for (int i = 0; i < EN.nTh; i++) { const double* t = EN.th + i * 5; const double d = hyp2(p.x - t[0], p.z - t[1]), q = d / t[2]; if (d < t[2] * 1.5 && p.y < t[3]) w.y += t[4] * hi(0, 1 - q * q) - (d > t[2] ? 0.6 : 0); }
+  if (FL.EN.wind) { m_ask(2, p.x, p.y, p.z); return {FL.O[0], FL.O[1], FL.O[2]}; }
+  const double k = 0.6 + lo(1, hi(0, p.y - WLD.rwyH) / 600) * 0.6; V3 w = {(FL.EN.base[0] + FL.EN.gust[0]) * k, (FL.EN.base[1] + FL.EN.gust[1]) * k, (FL.EN.base[2] + FL.EN.gust[2]) * k};
+  const double h = gridAt(p.x, p.z), ag = p.y - h; if (ag < 700 && ag > 0) w.y += ((gridAt(p.x + 40, p.z) - h) / 40 * -FL.EN.base[0] + (gridAt(p.x, p.z + 40) - h) / 40 * -FL.EN.base[2]) * -1 * (1 - ag / 700) * 1.2;
+  for (int i = 0; i < FL.EN.nTh; i++) { const double* t = FL.EN.th + i * 5; const double d = hyp2(p.x - t[0], p.z - t[1]), q = d / t[2]; if (d < t[2] * 1.5 && p.y < t[3]) w.y += t[4] * hi(0, 1 - q * q) - (d > t[2] ? 0.6 : 0); }
   return w;
 }
 
@@ -136,16 +136,16 @@ struct Flight {
   int able() { int n = 0; h.hasRCS = h.hasEngine = 0; for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (!p.alive) continue; n++; if (p.eng >= 0) { h.hasEngine = 1; if (A.En[(int)p.eng].type == E_ROCKET) h.hasRCS = 1; } if (p.rcs) h.hasRCS = 1; } return n; }
   // parts L in one piece as they come off: its middle, how it flies and tumbles, its mass, whether it burns, its hull's points about its middle (BITS) and how far they reach
   void piece(Ev& e, const i32* L, int n, bool wreck) {
-    double m = 0, burn = 0; V3 c = {0, 0, 0}; const int b0 = nBits; const V3 down = {0, -1, 0};
+    double m = 0, burn = 0; V3 c = {0, 0, 0}; const int b0 = FL.nBits; const V3 down = {0, -1, 0};
     for (int k = 0; k < n; k++) { const Part& p = A.P[L[k]]; m += p.mass; c = c + at(V(p, c)) * p.mass; for (int i = p.h0; i < p.h1; i++) bit(at(A.H[i])); for (int i = p.w0; i < p.w1; i++) { const Wheel& w = A.Wh[i]; bit(at(V(w, t) + down * (w.len + w.r))); bit(at(V(w, t))); }
       if (p.eng >= 0) { const Eng& g = A.En[(int)p.eng]; if (g.spoolT > 0.2 || wreck) burn = hi(burn, g.type == E_JET || g.type == E_ROCKET ? 1 : 0.6); } }
-    c = c * (1 / m); if (nBits == b0) bit(c); for (int i = b0; i < nBits; i++) BITS[i] = BITS[i] - c;
+    c = c * (1 / m); if (FL.nBits == b0) bit(c); for (int i = b0; i < FL.nBits; i++) FL.BITS[i] = FL.BITS[i] - c;
     const double r[6] = {rnd(), rnd(), rnd(), rnd(), rnd(), rnd()}; put(e.a + 24, c); put(e.a + 27, cross(wW, c - x) + v + V3{(r[0] - 0.5) * 3, r[1] * 2, (r[2] - 0.5) * 3}); put(e.a + 30, wW + V3{(r[3] - 0.5) * 4, (r[4] - 0.5) * 4, (r[5] - 0.5) * 4});
-    e.a[33] = m; e.a[34] = wreck ? burn : burn * 0.5; e.a[35] = b0; e.a[36] = nBits - b0; double far = 0.5; for (int i = b0; i < nBits; i++) far = hi(far, len(BITS[i])); e.a[37] = far;
+    e.a[33] = m; e.a[34] = wreck ? burn : burn * 0.5; e.a[35] = b0; e.a[36] = FL.nBits - b0; double far = 0.5; for (int i = b0; i < FL.nBits; i++) far = hi(far, len(FL.BITS[i])); e.a[37] = far;
   }
   void detach(const i32* L, int n, int why) {
-    Ev& e = ev(V_DETACH, n ? L[0] : -1); e.a[0] = why; e.a[1] = nOff; int m = 0; for (int k = 0; k < n && nOff < 4096; k++) if (A.P[L[k]].alive) { A.P[L[k]].alive = 0; OFF[nOff++] = L[k]; m++; }
-    if (!m) { if (&e != &NOWHERE) nEv--; return; } e.a[2] = m; put(e.a + 3, x); e.a[6] = q.x; e.a[7] = q.y; e.a[8] = q.z; e.a[9] = q.w; put(e.a + 10, v); put(e.a + 13, wW); put(e.a + 16, com); memcpy(e.a + 19, &CAUSE, 40); piece(e, OFF + (int)e.a[1], m, why == Y_WRECK); h.sLost += m;
+    Ev& e = ev(V_DETACH, n ? L[0] : -1); e.a[0] = why; e.a[1] = FL.nOff; int m = 0; for (int k = 0; k < n && FL.nOff < 4096; k++) if (A.P[L[k]].alive) { A.P[L[k]].alive = 0; FL.OFF[FL.nOff++] = L[k]; m++; }
+    if (!m) { if (&e != &FL.NOWHERE) FL.nEv--; return; } e.a[2] = m; put(e.a + 3, x); e.a[6] = q.x; e.a[7] = q.y; e.a[8] = q.z; e.a[9] = q.w; put(e.a + 10, v); put(e.a + 13, wW); put(e.a + 16, com); memcpy(e.a + 19, &FL.CAUSE, 40); piece(e, FL.OFF + (int)e.a[1], m, why == Y_WRECK); h.sLost += m;
     const int left = able(); boxed = false; if (!left) { h.dead = 1; return; } balance(false); if (h.mass < h.initialMass * 0.35 || !A.P[0].alive) h.wrecked = 1;
   }
   void breakPart(int i, int why) {
@@ -311,7 +311,7 @@ struct Flight {
       for (int k = p.w0; k < p.w1; k++) {
         Wheel& W = A.Wh[k]; W.contact = 0; if (!usable) continue; const V3 top = at(V(W, t)), dn = rot(V(W, d), q); const double L = W.len + W.r; const At g = envUnder(top, dn, L); const bool water = g.type == T_WATER; if (water && h.isBoat && !W.flt) continue; const double comp = L - g.d; W.comp = clampd(comp, 0, W.len * 0.6); if (comp <= 0) continue;
         W.contact = 1; anyWheel = true; if (!water) land = true; if (g.built) { sN = sN + g.n; nStunt++; } const V3 pt = top + dn * g.d, rr = pt - x, vp = velAt(rr); const double vn = dot(vp, g.n), limit = p.limit * h.gearMult * (water && !W.flt ? 0.5 : 1);
-        if (-vn > limit && !W.flt) { h.gearCollapses++; CAUSE = {C_HARD, -vn, limit, (double)g.type, (double)g.built}; ev(V_COLLAPSE, i); Ev& e = ev(V_IMPACT, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = g.type; breakPart(i, Y_GEAR); CAUSE = {}; break; }
+        if (-vn > limit && !W.flt) { h.gearCollapses++; FL.CAUSE = {C_HARD, -vn, limit, (double)g.type, (double)g.built}; ev(V_COLLAPSE, i); Ev& e = ev(V_IMPACT, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = g.type; breakPart(i, Y_GEAR); FL.CAUSE = {}; break; }
         if (-vn > 1.2 && !W.was) { Ev& e = ev(V_TOUCH, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = water; e.a[5] = W.flt; }
         double N = kB * lo(comp, W.len * 0.7) - cB * vn; if (comp > W.len * 0.7) N += kB * 20 * (comp - W.len * 0.7); N = hi(0, N);
         V3 f = {0, 0, -1}; if (W.steer) { const double a = steerAngle(k); f = {-fsin(a), 0, -fcos(a)}; } f = rot(f, q); f = unit(f + g.n * -dot(f, g.n)); const V3 l = unit(cross(g.n, f)); const double vf = dot(vp, f), vl = dot(vp, l); double mR = g.type == T_GRASS ? 0.05 : 0.025, mL = 0.9;
@@ -338,8 +338,8 @@ struct Flight {
       }
     }
     // (a part's scrape and its hardest hit once a step, parts in the order they are listed)
-    if (nSl) for (int i = 0; i < A.np; i++) if (HT[i].sord >= 0) { CAUSE = {C_SCRAPE, HT[i].slide, 0, 0, 0}; damage(i, HT[i].slide * dt * 2.5 / h.crashMult / (A.P[i].core ? 3 : 1)); } CAUSE = {}; if (inWater) { v = v * (1 - 0.9 * dt); wW = wW * (1 - 1.5 * dt); }
-    if (nHit) for (int i = 0; i < A.np; i++) if (HT[i].ord >= 0) { const Pt& o = HT[i]; Ev& d = ev(V_DEFORM, i); put(d.a, rot(o.pt - x, inv(q)) + com); put(d.a + 3, rot(o.n, inv(q))); d.a[6] = lo(0.5, (o.impact - o.thr * 0.4) * 0.025); if (o.impact > o.thr) { const double k = o.impact - o.thr; CAUSE = {C_HIT, o.impact, o.thr, (double)o.surf, (double)o.built}; damage(i, k * k * 22 / (A.P[i].core ? 3 : 1)); Ev& e = ev(V_IMPACT, i); put(e.a, o.pt); e.a[3] = o.impact; e.a[4] = o.surf; } } CAUSE = {};
+    if (nSl) for (int i = 0; i < A.np; i++) if (HT[i].sord >= 0) { FL.CAUSE = {C_SCRAPE, HT[i].slide, 0, 0, 0}; damage(i, HT[i].slide * dt * 2.5 / h.crashMult / (A.P[i].core ? 3 : 1)); } FL.CAUSE = {}; if (inWater) { v = v * (1 - 0.9 * dt); wW = wW * (1 - 1.5 * dt); }
+    if (nHit) for (int i = 0; i < A.np; i++) if (HT[i].ord >= 0) { const Pt& o = HT[i]; Ev& d = ev(V_DEFORM, i); put(d.a, rot(o.pt - x, inv(q)) + com); put(d.a + 3, rot(o.n, inv(q))); d.a[6] = lo(0.5, (o.impact - o.thr * 0.4) * 0.025); if (o.impact > o.thr) { const double k = o.impact - o.thr; FL.CAUSE = {C_HIT, o.impact, o.thr, (double)o.surf, (double)o.built}; damage(i, k * k * 22 / (A.P[i].core ? 3 : 1)); Ev& e = ev(V_IMPACT, i); put(e.a, o.pt); e.a[3] = o.impact; e.a[4] = o.surf; } } FL.CAUSE = {};
     if (sPen > 0.3) h.deepPens++; h.maxPen = hi(h.maxPen, hi(sPen, maxPen)); if (maxPen > 0) x.y += lo(maxPen, 0.5) * 0.3; if (sPen > 0) x = x + push * (lo(sPen, 0.5) * 0.3); h.hasStunt = nStunt > 0; if (nStunt) V(h, stunt) = unit(sN);
     const bool was = h.onGround; h.onGround = anyWheel || maxPen > 0 || sPen > 0; if (anyWheel && !was && h.airTimeNow > 3) { ev(V_LANDING).a[0] = -v.y; h.sLandings++; if (!(h.sBest <= -v.y)) h.sBest = -v.y; } if (h.onGround) h.airTimeNow = 0;
   }
@@ -406,7 +406,7 @@ struct Flight {
     x = x + v * dt; const Qt d = mul(q, {w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 0}); q = unit(Qt{q.x + d.x, q.y + d.y, q.z + d.z, q.w + d.w});
     if (h.gLimit < INF && !h.onGround) for (int i = 0; i < A.np; i++) { // the wings' strength
       Part& p = A.P[i]; if (!p.alive || !p.wing || p.s1 <= p.s0) continue; double a = 0; for (int k = p.s0; k < p.s1; k++) a += A.S[k].area * ab(A.S[k].ny); const double str = h.initialMass * GR * (a / hi(0.5, h.hArea)) * h.gLimit * 1.1 + p.hp * 2; if (p.liftS != p.liftS) p.liftS = p.lift; p.liftS += (p.lift - p.liftS) * lo(1, dt / 0.12);
-      const double r = ab(p.liftS) / str; p.overT = r > 1 ? p.overT + dt : hi(0, p.overT - dt * 2); if (p.overT > 0.25 && !p.strain) { p.strain = 1; ev(V_STRAIN, i); } if (p.overT == 0) p.strain = 0; if (p.overT > 0.75 || r > 1.8) { CAUSE = {C_OVERLOAD, h.g, 0, 0, 0}; ev(V_OVERG, i); breakPart(i, Y_OVERLOAD); CAUSE = {}; }
+      const double r = ab(p.liftS) / str; p.overT = r > 1 ? p.overT + dt : hi(0, p.overT - dt * 2); if (p.overT > 0.25 && !p.strain) { p.strain = 1; ev(V_STRAIN, i); } if (p.overT == 0) p.strain = 0; if (p.overT > 0.75 || r > 1.8) { FL.CAUSE = {C_OVERLOAD, h.g, 0, 0, 0}; ev(V_OVERG, i); breakPart(i, Y_OVERLOAD); FL.CAUSE = {}; }
     }
   }
   void upright() { V3 f = rot({0, 0, -1}, q); q = turnAbout(UP, jatan2(-f.x, -f.z)); v = w = wW = {0, 0, 0}; }

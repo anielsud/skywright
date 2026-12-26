@@ -1,8 +1,7 @@
 // What a flight's frame draws: one list, and one call that has all of it written, on one tape, which the page (src/showK.js) or a phone hands to the renderer once. A thing drawn is put
 // in the list when its layer is made (Shown: which kind of frame it has, its struct, its place among the rest) and taken out when the layer goes. What it is drawn by (its numbers v, whether it
 // is to be seen) is written where it lies, with no call; what all of them are drawn by (the camera, the light, the clocks: Common) once a frame.
-//   whose    a World's module and the session's (src/worldK.js) have a pen, an arena and a heap each, in one memory. The list is the session's; a World's module that has
-//            something drawn walks it, and has the session's lines written by a call straight into that module (lineThere). On a phone there is one module
+//   whose    each place has a pen, an arena and a heap of its own, and so has the session (here.h). The list is the session's, and so is the tape; each line is written in the place it is of
 //   order    a line's place, and between two of the same place the one put in first
 //   run      the frame a line was last asked for (its layer is up, and said so): any other isn't written
 //   kept     a layer's struct starts by clearing its tape and the arena (Kit::begin), but what the lines before it wrote must lie still till the renderer has read it: each
@@ -13,7 +12,7 @@ enum Drawn { D_THINGS, D_LAND, D_CHUNKS, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DE
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
 // all: nothing left for a later frame; air: the frame's air (its white balance: LAND, CANOPY)
 struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air; };
-struct Shown { double run, on, v[32], out[6], place; void* p; Kit* kit; i32 kind, home, id; }; // (home: whose, 0 the session's; the first 42 as the page writes and reads them: showK.js)
+struct Shown { double run, on, v[32], out[6], place; void* p; Kit* kit; i32 kind, id; OnePlace* home; }; // (home: whose; the first 42 as the page writes and reads them: showK.js)
 struct Account { double id, end, n[9], draws, meshes; }; // (a line that wrote or made something: where on the tape it ends, in words, and the page's counts: Kit)
 struct Show { Common c; double now, at, told, tape, words, count, doing; Row<Shown*> L; }; // (now: the frame's number; at, told: where the lines' accounts are, how many; tape, words, count: the records; doing: the line being written, 0 none)
 
@@ -29,7 +28,8 @@ struct Held {
   void link() { if (rest) at->next = rest->next; } // (what was opened after the rest of a slab comes after the slab)
   void close() { if (!on) return; link(); if (!first) first = aFirst; aFirst = first; rest = at = 0; on = false; aCur = 0; aAt = aEnd = 0; areset(); }
 };
-static Held HELD;
+OF_PLACE(Held, theHeld)
+#define HELD ::game::theHeld()
 static Tape SHOWN;
 static void join(Tape& t, const Tape& o) { if (!o.n) return; const int c = t.count; u32* p = t.rec(0, o.n - 2) - 2; memcpy(p, o.w, o.n * 4); t.count = c + o.count; } // (a line's records after those before it)
 
@@ -73,28 +73,30 @@ static void drawLine(Shown& l, const Common& c) {
   }
 }
 
-// ---- the session's lines for a World's module: what 0: a frame begins, 1: a line, its records left on this module's tape, 2: the frame is over
-EX(showLine) const Tape* showLine(Show* S, Shown* l, int what) { if (what == 1) { drawLine(*l, S->c); HELD.keep(); return &PEN.t; } if (what) HELD.close(); else HELD.open(); PEN.t.clear(); return 0; }
+// ---- the places the lines are of (here.h): each has its own arena and pen, made ready as the frame first comes to one of its lines, and the arena put back at its end
 #ifdef __wasm__
-IMPORT(line) const Tape* lineThere(Show* S, Shown* l, int what);
+IMPORT(now) void p_now(OnePlace* p); // (the page is told: what it is asked from here is asked for that place)
 #else
-static const Tape* lineThere(Show* S, Shown* l, int what) { return showLine(S, l, what); }
+static void p_now(OnePlace*) {}
 #endif
-EX(showNew) Show* showNew() { Show* S = (Show*)halloc(sizeof(Show)); memset((void*)S, 0, sizeof *S); return S; }
+static void goTo(OnePlace* p); static OnePlace* placeNow();
+static void turnTo(OnePlace* p) { if (placeNow() == p) return; goTo(p); p_now(p); }
+EX(showNew) Show* showNew() { AtHome s; Show* S = (Show*)halloc(sizeof(Show)); memset((void*)S, 0, sizeof *S); return S; }
 // a line, put in at its place, and taken out
-EX(showPut) Shown* showPut(Show* S, int kind, void* p, int home, double place, int id) {
-  Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = kind == D_CHUNKS ? (Kit*)((Chunks*)p)->L : (Kit*)p; l->kind = kind; l->home = home; l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
+EX(showPut) Shown* showPut(Show* S, int kind, void* p, OnePlace* home, double place, int id) {
+  AtHome s; Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = kind == D_CHUNKS ? (Kit*)((Chunks*)p)->L : (Kit*)p; l->kind = kind; l->home = home; l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
 }
 EX(showOut) void showOut(Show* S, Shown* l) { int k = 0; while (k < S->L.n && S->L.p[k] != l) k++; if (k == S->L.n) return; for (; k < S->L.n - 1; k++) S->L.p[k] = S->L.p[k + 1]; S->L.n--; hfree(l); }
-// a frame: the lines of the module this is (home) that were asked for in it, and with `all` the session's among them. after: from the line after that one on (the page's: what threw is left out, the rest drawn)
-EX(showFrame) void showFrame(Show* S, int home, int all, const Shown* after) {
-  SHOWN.clear(); HELD.open(); PEN.t.clear(); const bool there = home && all; if (there) lineThere(S, 0, 0); static Row<Account> T; T.n = 0; S->told = S->words = S->count = 0; int k = 0; if (after) { while (k < S->L.n && S->L.p[k] != after) k++; k++; }
+// a frame: the lines that were asked for in it, each in its place, on one tape. after: from the line after that one on (the page's: what threw is left out, the rest drawn)
+EX(showFrame) void showFrame(Show* S, const Shown* after) {
+  OnePlace* const from = placeNow(); SHOWN.clear(); static Row<Account> T; static Row<OnePlace*> been; been.n = 0; const auto come = [&](OnePlace* p) { turnTo(p); for (int b = 0; b < been.n; b++) if (been.p[b] == p) return; { AtHome s; been.push(p); } HELD.open(); PEN.t.clear(); }; come(from); T.n = 0; S->told = S->words = S->count = 0; int k = 0; if (after) { while (k < S->L.n && S->L.p[k] != after) k++; k++; }
   for (; k < S->L.n; k++) {
-    Shown& l = *S->L.p[k]; if (l.run != S->now || (l.home != home && !(all && !l.home))) continue; S->doing = l.id; const Tape* t = &PEN.t; if (l.home == home) { PEN.t.clear(); drawLine(l, S->c); HELD.keep(); } else t = lineThere(S, &l, 1);
+    Shown& l = *S->L.p[k]; if (l.run != S->now) continue; S->doing = l.id; come(l.home);
+    const Tape* t = &PEN.t; PEN.t.clear(); drawLine(l, S->c); HELD.keep(); AtHome s;
     const bool wrote = t->n > 0; if (wrote) join(SHOWN, *t); if (l.kind != D_AIR && l.kind != D_SLOTS) { Kit& K = *l.kit; bool made = false; for (const double x : K.n) made = made || x; if (wrote || made) { Account q; q.id = l.id; q.end = SHOWN.n; memcpy(q.n, K.n, sizeof q.n); memset(K.n, 0, sizeof K.n); q.draws = K.has[DRAW].n; q.meshes = K.has[MESH].n; T.push(q); } }
     else if (wrote) { Account q = {}; q.id = l.id; q.end = SHOWN.n; T.push(q); }
     S->told = T.n; S->words = SHOWN.n; S->count = SHOWN.count; S->tape = (double)(uptr)SHOWN.w; S->doing = 0; S->at = (double)(uptr)T.p;
   }
-  if (there) lineThere(S, 0, 2); HELD.close();
+  for (int b = 0; b < been.n; b++) { turnTo(been.p[b]); HELD.close(); } turnTo(from);
 }
 }

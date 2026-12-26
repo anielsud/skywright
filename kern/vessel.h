@@ -86,7 +86,7 @@ struct Vessel {
     else if (kind == V_SCORCH) { if (V) { ask(build::W_SCORCH, who[(int)e.part]); sores(who[(int)e.part]); } }
     else if (kind == V_DETACH) {
       const V3 c = get(e.a + 24); root(get(e.a + 3), {e.a[6], e.a[7], e.a[8], e.a[9]}, get(e.a + 16)); /* (where it was then: its parts keep their places in the world) */ M34 G = rowsOf(S.root); G.m[3] = G.m[3] - c.x; G.m[7] = G.m[7] - c.y; G.m[11] = G.m[11] - c.z;
-      for (int j = 0; j < (int)e.a[2]; j++) { const int k = who[OFF[(int)e.a[1] + j]]; Off& o = off[k]; if (!o.piece) nOff++; o.piece = id; o.x = c; o.q = {0, 0, 0, 1}; if (C && top[k] >= 0) o.m = times(G, C->N[top[k]].W); } lie(); /* (nothing on it turns from now on) */
+      for (int j = 0; j < (int)e.a[2]; j++) { const int k = who[FL.OFF[(int)e.a[1] + j]]; Off& o = off[k]; if (!o.piece) nOff++; o.piece = id; o.x = c; o.q = {0, 0, 0, 1}; if (C && top[k] >= 0) o.m = times(G, C->N[top[k]].W); } lie(); /* (nothing on it turns from now on) */
     }
   }
   // all that has come off put where it lies
@@ -108,7 +108,7 @@ static Fleet* FLEET; // (the session's module's; the rest reach it by a vessel)
 // ---- the page's calls, but for vsMimic all in the session's module. about: vehicleAbout's (0: nothing of it is seen); who: which part of the design each of the np it flies with is; nTop: how many the design has
 // g: its lamps and flames (craftGlows' four numbers each, the last: which of its loose pieces); crew: the nodes its nc people sit at; across, floats: the table's rows to a line, floats in all
 EX(vsNew) Vessel* vsNew(void* V, int works, const build::About* B, const i32* who, int np, int nTop, const i32* g, int ng, const i32* crew, int nc, int across_, int floats, u32 dice) {
-  if (!FLEET) { FLEET = (Fleet*)halloc(sizeof(Fleet)); FLEET->first = 0; FLEET->ids = 0; } const build::Motion* M = B ? B->M : 0; const int nr = B ? B->nRow : 0, no = B ? B->nSolo : 0, nl = B ? B->nLeg : 0, nk = M ? M->nK : 0, nd = M ? M->nDiscs : 0;
+  if (!FLEET) { AtHome s; FLEET = (Fleet*)halloc(sizeof(Fleet)); FLEET->first = 0; FLEET->ids = 0; } const build::Motion* M = B ? B->M : 0; const int nr = B ? B->nRow : 0, no = B ? B->nSolo : 0, nl = B ? B->nLeg : 0, nk = M ? M->nK : 0, nd = M ? M->nDiscs : 0;
   const u32 z = sizeof(Vessel) + 16 * 16 + nTop * (sizeof(Vessel::Off) + 4 + 4 + 1) + np * 4 + nr * 4 + nl * (4 + 40) + ng * 4 + nk * 4 + nd * 8 + no * sizeof(Vessel::One) + nc * sizeof(Vessel::Who); Vessel* S = (Vessel*)halloc(z); memset((void*)S, 0, z); u8* at = (u8*)(S + 1);
   const auto room = [&](auto*& p, int n) { at = (u8*)(((uptr)at + 7) & ~(uptr)7); p = (__typeof__(p))at; at += n * sizeof(*p); }; 
   room(S->off, nTop); room(S->one, no); room(S->sits, nc); room(S->fold, nl * 5); room(S->top, nTop); room(S->sore, nTop); room(S->who, np); room(S->row, nr); room(S->leg, nl); room(S->glow, ng); room(S->kids, nk); room(S->discs, nd * 2); room(S->hurt, nTop);
@@ -143,7 +143,7 @@ EX(vsAired) void vsAired(Vessel* S, double* d, const i32* n, const Sonic* X, int
 // whether it can glow (2: it can, and nobody works out the air about it any more), how long it is, and which of its lamps are lit (n of them; 0: it has none)
 EX(vsWith) void vsWith(Vessel* S, int glows, double len, const float* lampOn, int n) { if (glows != 1 || !S->S.air) S->S.air = glows ? S->still : 0; S->S.len = len; S->S.lampOn = lampOn; S->S.lamps = n; }
 // what the last call into this module said happened to it (outside a flight's frame: play.h did)
-EX(vsDid) void vsDid(Vessel* S) { for (int k = 0; k < nEv; k++) { S->did(EV[k], EV[k].kind == (double)V_DETACH ? ++S->all->ids : 0); } }
+EX(vsDid) void vsDid(Vessel* S) { for (int k = 0; k < FL.nEv; k++) { S->did(FL.EV[k], FL.EV[k].kind == (double)V_DETACH ? ++S->all->ids : 0); } }
 EX(vsSeen) void vsSeen(Vessel* S, double* d, const i32* n, double dt) { S->seen(vehicleAt(d, n), d, n, dt); }
 // moved on where it is, by its block as the page has set it (the tunnel's) or by numbers of the page's own (g: craft.h G_*; the hangar's control check)
 EX(vsTurn) void vsTurn(Vessel* S, double* d, const i32* n, const double* g, double dt) { if (g) S->turn(d, n, g, false); else S->stirred(vehicleAt(d, n), d, n, dt, false); }

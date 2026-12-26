@@ -23,7 +23,7 @@ __attribute__((weak)) double p_play(int, double*) { return 0; }
 #endif
 PAGE_ASK(double, play, (int what, double* d), (what, d))
 
-static Vehicle fresh(double* d, const i32* n) { nEv = nOff = nBits = 0; CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
+static Vehicle fresh(double* d, const i32* n) { FL.nEv = FL.nOff = FL.nBits = 0; FL.CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
 struct Play {
   static constexpr double PART = 1 / 20.0; static constexpr int KINDS = EV_KINDS;
   // from the page, a frame. foot: you're out of it; the stick and pedals; high: something to run into stands far above the ground; pad: on it, and its arm out of the way; warns: it has a stall warning; the camera: its place, how fast it moves
@@ -72,7 +72,7 @@ struct Play {
   }
   static V3 middle(const Vehicle& A, int i) { return Flight(const_cast<Vehicle&>(A)).at(V(A.P[i], c)); }
   static int nearest(const Vehicle& A, V3 p) { int b = -1; double bd = INF; for (int i = 0; i < A.np; i++) if (A.P[i].alive != 0) { const V3 d = middle(A, i) - p; const double s = dot(d, d); if (s < bd) { bd = s; b = i; } } return b; }
-  static void hurt(Vehicle& A, int i, double amount, int why, double impact, double thr) { CAUSE = {(double)why, impact, thr, 0, 0}; Flight(A).damage(i, amount); CAUSE = {}; }
+  static void hurt(Vehicle& A, int i, double amount, int why, double impact, double thr) { FL.CAUSE = {(double)why, impact, thr, 0, 0}; Flight(A).damage(i, amount); FL.CAUSE = {}; }
   // trees (only near the ground: none stands 60 m tall), buildings (a car meets those as walls: flight.h), a toppling top
   void things(Vehicle& A) {
     Head& h = A.h; if (h.dead != 0 || in.led != 0) return; const double up = h.xy - hi(gridAt(h.xx, h.xz), 0); if (up >= 30 && in.high == 0) return; if (dot(V(h, v), V(h, v)) <= 25) return;
@@ -95,12 +95,12 @@ struct Play {
     for (int k = 0; k < n; k++) { const V3 p = get(to + k * 3); fx->feathers(p); sound(S_BIRD, 1, p); const int i = nearest(A, p); if (i < 0) continue; const Part& P = A.P[i]; const bool e = P.eng >= 0; ev(Q_BIRD, i).a[0] = e; hurt(A, i, P.hp * (e ? 0.35 : 0.08), C_BIRD, 0, 0); }
   }
   // the traffic met: shoved aside. (On foot the page meets it with you: walker.js)
-  void meet(Vehicle& A) { if (!street || in.foot != 0 || in.led != 0) return; street->contacts(A.h.dead != 0 ? 0 : &A, id, 0); const double b = O[0]; if (b > 1) { sound(S_IMPACT, lo(0.6, 0.1 + b / 40), V(A.h, x)); shake(lo(0.4, b / 40)); ev(Q_BUMP).a[0] = b; } }
+  void meet(Vehicle& A) { if (!street || in.foot != 0 || in.led != 0) return; street->contacts(A.h.dead != 0 ? 0 : &A, id, 0); const double b = FL.O[0]; if (b > 1) { sound(S_IMPACT, lo(0.6, 0.1 + b / 40), V(A.h, x)); shake(lo(0.4, b / 40)); ev(Q_BUMP).a[0] = b; } }
 
   // ---- what all that did, in the order it happened; what follows from it (a wall's damage) comes after in the same list
   void heardAndSeen(Vehicle& A) {
-    Head& h = A.h; for (int k = 0; k < nEv; k++) {
-      const Ev e = EV[k]; const int kind = (int)e.kind; const u32 bit = own && kind == V_DETACH ? ++own->all->ids : 0; if (own) own->did(e, bit); const V3 p = get(e.a), v = V(h, v); const double s = e.a[3]; const int surf = (int)e.a[4];
+    Head& h = A.h; for (int k = 0; k < FL.nEv; k++) {
+      const Ev e = FL.EV[k]; const int kind = (int)e.kind; const u32 bit = own && kind == V_DETACH ? ++own->all->ids : 0; if (own) own->did(e, bit); const V3 p = get(e.a), v = V(h, v); const double s = e.a[3]; const int surf = (int)e.a[4];
       switch (kind) {
         case V_TOUCH: if (e.a[4] != 0 || e.a[5] != 0) { fx->splash(p, s * 3); sound(S_SPLASH, 0.4, p); } else { fx->tire(p); sound(S_CHIRP, lo(1.5, s / 2), p); } break;
         case V_SPRAY: fx->spray(p, s); break;
@@ -117,9 +117,9 @@ struct Play {
           put(b.a, rot(w - V(h, x), u) + V(h, com)); put(b.a + 3, rot(n, u)); b.a[6] = lo(0.5, (sp - thr * 0.4) * 0.025); if (sp > thr) hurt(A, i, (sp - thr) * (sp - thr) * 22 * give / (A.P[i].core != 0 ? 3 : 1), C_WALL, sp, thr); break;
         }
         case V_DETACH: { // (its middle, how fast it goes: flight.h detach)
-          const V3 c = get(e.a + 24), u = get(e.a + 27); bool glass = false; for (int j = 0; j < (int)e.a[2]; j++) glass |= fact.p[OFF[(int)e.a[1] + j]].glass != 0;
+          const V3 c = get(e.a + 24), u = get(e.a + 27); bool glass = false; for (int j = 0; j < (int)e.a[2]; j++) glass |= fact.p[FL.OFF[(int)e.a[1] + j]].glass != 0;
           sound(S_CRACK, 1, c); if (glass) sound(S_GLASS, 1, c); shake(1.2); fx->sparks(c, v, 25); fx->smoke.add(c.x, c.y, c.z, 0, 1, 0, 3, 2, 10, 0.3, 0.3, 0.3, 0.6, 0.6, -0.3); if (len(u) > 12) slowed(2.2, 8);
-          const double P[16] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0}; piece(P, BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
+          const double P[16] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0}; piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
         }
         case V_WRECK: out.shock += 1.2; if (s > 25 || anyEngine) { fx->explode(p, lo(2, 0.6 + s / 50)); sound(S_BOOM, 1, p); } else sound(S_IMPACT, 2, p); shake(2); slow = 2.5; lastSlow = out.t; break;
         case P_OVER: slowed(1.8, 4); break; case P_MEGA: slowed(1.3, 4); break;
@@ -205,14 +205,14 @@ struct Play {
       const Wheel& w = A.Wh[k]; if (w.contact != 0 && first) { first = false; H.rolling = h.onGround != 0; H.gear = fact.p[i].skid != 0 ? 1 : w.flt != 0 ? 2 : 0; } if (w.drive == 0 || k >= 64) continue; spin[k] += ((w.contact != 0 ? w.spinX : 0) - spin[k]) * lo(1, dt * 7); if (w.contact != 0) { nd++; sum += w.locked != 0 ? 0 : ab(w.vf) + 14 * lo(1, spin[k]); }
     } }
     if (h.isCar != 0 && !dead) { double sp = 0; if (nd > 0) { H.wheelV = sum / nd; sp = ab(H.wheelV - s); } H.slip = hyp2(dot(v, rot({1, 0, 0}, {h.qx, h.qy, h.qz, h.qw})), sp); }
-    const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), W.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; const double up = x.y - hi(g, W.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
+    const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), WLD.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; const double up = x.y - hi(g, WLD.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
     if (!dead) heightsPassed(h); H.over = ended(h, s, dt);
   }
   // how near the camera is to open water: looked for in rings, twice a second. (Its height above it counts as distance too)
   double shore() {
     if (out.t - waterT < 0.5 && out.t >= waterT) return waterNear; waterT = out.t; static const double R[7] = {0, 30, 70, 130, 220, 340, 500}; double best = -1;
-    for (int i = 0; i < 7 && best < 0; i++) for (int k = 0; k < (i ? 12 : 1); k++) { const double a = k / 12.0 * PI * 2; if (gridAt(ear.at.x + fcos(a) * R[i], ear.at.z + fsin(a) * R[i]) < W.water) { best = R[i]; break; } }
-    return waterNear = best < 0 ? 0 : hi(0, 1 - hyp2(best, hi(0, ear.at.y - W.water)) / 450);
+    for (int i = 0; i < 7 && best < 0; i++) for (int k = 0; k < (i ? 12 : 1); k++) { const double a = k / 12.0 * PI * 2; if (gridAt(ear.at.x + fcos(a) * R[i], ear.at.z + fsin(a) * R[i]) < WLD.water) { best = R[i]; break; } }
+    return waterNear = best < 0 ? 0 : hi(0, 1 - hyp2(best, hi(0, ear.at.y - WLD.water)) / 450);
   }
   // flying high: each height told the first time it's passed; and coming down through the air so fast that it glows
   void heightsPassed(const Head& h) {
@@ -220,7 +220,7 @@ struct Play {
   }
   // (on foot you've walked away from it)
   double ended(const Head& h, double s, double dt) {
-    if (over || in.foot != 0) return 0; const bool still = s < 0.6; const int how = h.dead != 0 ? 1 : h.wrecked != 0 && still ? 2 : h.onGround != 0 && still && h.sLost > 0 && h.sAir > 3 ? 3 : h.xy < W.water - 2 ? 4 : 0; if (!how) { endT = 0; return 0; } endT += dt; if (endT <= (how == 4 ? 3 : 4)) return 0; return how;
+    if (over || in.foot != 0) return 0; const bool still = s < 0.6; const int how = h.dead != 0 ? 1 : h.wrecked != 0 && still ? 2 : h.onGround != 0 && still && h.sLost > 0 && h.sAir > 3 ? 3 : h.xy < WLD.water - 2 ? 4 : 0; if (!how) { endT = 0; return 0; } endT += dt; if (endT <= (how == 4 ? 3 : 4)) return 0; return how;
   }
 };
 EX(plNew) Play* plNew(const double* facts, int np, Fx* fx, int running) {
@@ -230,9 +230,9 @@ EX(plEnd) void plEnd(Play* P) { for (int k = 0; k < P->bits.n; k++) hfree(P->bit
 EX(plAt) uptr plAt(Play* P, int what) { return what == 0 ? (uptr)&P->in : what == 1 ? (uptr)&P->ear : what == 2 ? (uptr)&P->out : what == 3 ? (uptr)&P->heard : what == 4 ? (uptr)P->voice : (uptr)P->bits.p; }
 EX(plWith) void plWith(Play* P, Parks* stunts, Parks* water, Street* street, Vessel* own) { P->own = own; P->stunts = stunts; P->water = water; P->street = street; }
 EX(plClamp) void plClamp(Play* P, double* d) { const Head& h = *(Head*)d; P->clamp = 1; P->cx = V(h, x); P->cq = {h.qx, h.qy, h.qz, h.qw}; }
-EX(plFly) int plFly(Play* P, double* d, const i32* n, double id) { Vehicle A = fresh(d, n); HITS.carWalls(A, P->in.dt, (int)id); P->id = id; P->anyEngine = A.ne > 0; P->fly(A); return nEv; }
-EX(plMeet) int plMeet(Play* P, double* d, const i32* n) { nEv = nOff = nBits = 0; Vehicle A = vehicleAt(d, n); P->out.shake = P->out.shock = 0; P->met(A); return nEv; }
-EX(plListen) int plListen(Play* P, double* d, const i32* n) { nEv = nOff = nBits = 0; Vehicle A = vehicleAt(d, n); P->out.shake = P->out.shock = 0; P->listen(A); return nEv; }
+EX(plFly) int plFly(Play* P, double* d, const i32* n, double id) { Vehicle A = fresh(d, n); HITS.carWalls(A, P->in.dt, (int)id); P->id = id; P->anyEngine = A.ne > 0; P->fly(A); return FL.nEv; }
+EX(plMeet) int plMeet(Play* P, double* d, const i32* n) { FL.nEv = FL.nOff = FL.nBits = 0; Vehicle A = vehicleAt(d, n); P->out.shake = P->out.shock = 0; P->met(A); return FL.nEv; }
+EX(plListen) int plListen(Play* P, double* d, const i32* n) { FL.nEv = FL.nOff = FL.nBits = 0; Vehicle A = vehicleAt(d, n); P->out.shake = P->out.shock = 0; P->listen(A); return FL.nEv; }
 EX(plSlow) int plSlow(Play* P, double s, double after) { const double was = P->slow; P->slowed(s, after); return P->slow != was; }
 EX(plOver) void plOver(Play* P, int is) { if (P->over != is) P->endT = 0; P->over = is; }
 // another pilot's piece, or one the page broke off

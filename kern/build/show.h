@@ -110,7 +110,7 @@ EX(showCounts) const i32* showCounts(const build::Show* s) { i32* o = azero<i32>
 EX(showFree) void showFree(build::Show* s) { s->end_(); }
 // every material a vehicle can be drawn with (the warm-up): how many, then their numbers
 EX(showMats) const i32* showMats(build::Vehicle* V, int hot, int fine, int layers) {
-  using namespace build; Show* s = (Show*)azero<u8>(sizeof(Show)); s->V = V; s->hot = hot; s->fine = fine; s->S.n = layers; u8* in = azero<u8>(mat::COUNT); s->P.p = azero<Pict>(PX.n + 1); s->P.n = PX.n; for (int k = 0; k < PX.n; k++) s->P.p[k].plain = PX.p[k].neutral;
+  using namespace build; Show* s = (Show*)azero<u8>(sizeof(Show)); s->V = V; s->hot = hot; s->fine = fine; s->S.n = layers; u8* in = azero<u8>(mat::COUNT); s->P.p = azero<Pict>(PIX.n + 1); s->P.n = PIX.n; for (int k = 0; k < PIX.n; k++) s->P.p[k].plain = PIX.p[k].neutral;
   for (int k = 0; k < V->G.n; k++) { const Lot& g = V->G.p[k]; const Coat& c = coat(g.paint); in[s->wholeOf(c, false, g.fold)] = 1; in[s->wholeOf(c, true, false)] = 1; const int q = s->leanLot(c, g.fold); if (!q) continue; in[q] = 1; if (Show::liveried(c)) for (int e = 1; e < 4; e++) in[Show::edged(q, e)] = 1; if (s->glows(c)) in[mat::vehicle_lean_heat] = 1; }
   for (int k = 0; k < V->O.n; k++) { if (!s->lone(k)) continue; const Coat& c = s->coatOf(k); in[s->wholeOf(c, true, false)] = 1; if (const int q = s->leanSolo(c)) in[q] = 1; } in[mat::vehicle_low_a] = in[mat::vehicle_lamp_low] = 1;
   i32* o = anew<i32>(mat::COUNT + 1); int n = 0; for (int k = 1; k < mat::COUNT; k++) if (in[k]) o[++n] = k; o[0] = n; return o;
