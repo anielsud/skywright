@@ -3,8 +3,8 @@
 // its photos are moved into the module's memory (the page's own arrays become views of it: no second copy); what is streamed of both comes
 // straight into it (geostream.js: the same instance). Without WebAssembly each function runs its JavaScript,
 // which gives the same bits (tools/test/field.js).
-import { WASM } from '../../../../vendor/kern/field.js';
-import { KMOD, instance, always, putIn } from '../../../../src/kernMod.js';
+import { landE } from '../../../../src/worldK.js';
+import { KMOD, putIn } from '../../../../src/kernMod.js';
 import { STEP } from '../../../../src/stepClock.js';
 import { LEVEL_PARTS, LEVEL_BOX, INFIELD } from './airportGround.js';
 
@@ -108,7 +108,7 @@ export class OuterK {
 const NONE = [];
 
 // ---- the rivers', the ripples' and the cables' own shapes (kern/scenery.h; realBuildings.js), worked out once a World: an instance for each, given up with it
-const sceneE = () => { const E = always('field', WASM, CLOCK); if (!E) throw new Error('no WebAssembly here'); return E; };
+const sceneE = () => { const E = landE(); if (!E) throw new Error('no WebAssembly here'); return E; };
 const got = (E, T, p, n) => new T(E.memory.buffer, p, n).slice(), room = (E, n) => E.halloc(n || 1) >>> 0;
 // lists: each river's points { x, z, h, w } -> { pos, uv, nrm, idx, ball: [x, y, z, r] }
 export function riverK(lists) {
@@ -128,7 +128,7 @@ export function cablesK(lines, ground) {
 }
 
 // ---- the terrain's bake: its own instance, given up with its memory after
-let B; const bakeE = () => (!KMOD.on ? null : B && B.memory.buffer.byteLength < 48e6 ? B : (B = instance('field', WASM, CLOCK))); // (the core's bake at High: its memory not kept for the tiles')
+let B; const bakeE = () => (!KMOD.on ? null : (B = landE())); // (the core's bake at High: its memory not kept for the tiles')
 // world.js bakeMaps' normals and occlusion: Hp's heights, blur radii r1, r2, into nor and alb (rgba8; alb's colour black). false: not here
 export function bakeNormals(Hp, R, pad, st, r1, r2, nor, alb) {
   const E = bakeE(); if (!E) return false;
@@ -137,6 +137,6 @@ export function bakeNormals(Hp, R, pad, st, r1, r2, nor, alb) {
 }
 // world.js bakeShadowsGen's rows: a tracer over heights H (rows(j0, j1) -> their light, 0..255), or null; done() frees it
 export function shadowTracer(H, R, half, hs, SR, size, dx, dz, tanE) {
-  const E = instance('field', WASM, CLOCK); if (!E) return null; const h = putIn(E, H), o = E.halloc(SR * 16) >>> 0;
+  const E = landE(); if (!E) return null; const h = putIn(E, H), o = E.halloc(SR * 16) >>> 0;
   return { step: 16, rows(j0, j1) { E.shadow(h, R, half, hs, SR, size, dx, dz, tanE, j0, j1, o); return new Uint8Array(E.memory.buffer, o, (j1 - j0) * SR); } };
 }

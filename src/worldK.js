@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/game.js';
 import { KMOD, putIn } from './kernMod.js';
-import { guest, finish, share, calls } from './lentK.js';
+import { guest, finish, share } from './lentK.js';
 import { IDS } from './penIds.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 import { HitsK } from './hitsK.js';
@@ -27,7 +27,7 @@ export class WorldK extends GroundK {
   constructor(w, E) {
     super(w.ground || NONE, E); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.before = []; /* (its places before, while it was being built) */ this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
     const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
-    E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0); mappedIn(E, mappedOf(w)); this.mapped = true; /* (woodsK.js: not again) */
+    E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? w.real.coverAt?.() || p(C.d) : 0); mappedIn(E, mappedOf(w)); this.mapped = true; /* (woodsK.js: not again) */
     if (this.rs) E.decksSet();
     const LY = w.layout; if (LY) { LY.kernOf = this; if (LY.p) E.lyHere(LY.p); if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
   }
@@ -59,7 +59,7 @@ const cityAsks = () => Object.fromEntries(Object.entries({ cityWords: 'words', c
 export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null }; const _p = new THREE.Vector3();
 // The module is one, for as long as the page; what it keeps of a World (kern/here.h) is one of its places, with a heap of its own. K.E are the module's functions as that place's: each says which it is
 // for first, when the last call was for another. cur: the one the module is in; back there after whatever the page does while it is asked something.
-let raw = null, cur = 0; const AT = new Map(), BARE = { p: 0, k: null, w: null, here: null }, FREE = []; // (AT: a place -> what the page has of it, held by its functions; FREE: table places given back)
+let raw = null, cur = 0; const AT = new Map(), BARE = { p: 0, k: null, w: null, here: null }; // (AT: a place -> what the page has of it, held by its functions)
 const go = (p) => { if (cur !== p) { raw.worldIn(p); cur = p; } }, whose = () => (cur && AT.get(cur)?.deref()) || BARE;
 const answer = (at) => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 16))); };
 const back = (f) => (...a) => { const was = cur; try { return f(whose(), ...a); } finally { go(was); } };
@@ -94,13 +94,15 @@ function start() {
   } finally { KMOD.on = on; }
 }
 // a World's place (the trees and a city's buildings are the session's, and read from it: kern/hits.h). The one it had before, if this is it made again, goes with it: what moves over still reads it (keptK.js)
-const leaving = (p, slots) => () => { go(0); raw.worldEnd(p); AT.delete(p); if (slots >= 0) { calls(raw, null, slots, 3); FREE.push(slots); } };
+const leaving = (p) => () => { go(0); raw.worldEnd(p); AT.delete(p); };
 function make(w) {
-  noWorld(); const old = w.kern, p = raw.worldNew() >>> 0; if (!p) throw new Error('too many places'); const at = { p, k: null, w, here: hereOf(w) }, E = functions(at), H = at.here?.E, slots = H ? calls(raw, [H.hereOut, H.hereRaw, H.hereLand], FREE.pop()) : -1;
-  AT.set(p, new WeakRef(at)); HOLD.set(E, at); share(raw, E, leaving(p, slots));
-  if (H) E.hereIs(at.here.p, slots, slots + 1, slots + 2); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
+  noWorld(); const old = w.kern, p = raw.worldNew() >>> 0; if (!p) throw new Error('too many places'); const at = { p, k: null, w, here: hereOf(w) }, E = functions(at);
+  AT.set(p, new WeakRef(at)); HOLD.set(E, at); share(raw, E, leaving(p));
+  if (at.here) E.hereIn(at.here.p); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
   if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } w.squares?.into(k.E); return k;
 }
 const HOLD = new WeakMap(); // (a place's functions -> what the page has of it)
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
 export const noWorld = () => (bare ||= start()); homeIs(() => noWorld().E);
+// what the places lie on (kern/field.cpp, placeData.h): the module's functions as in a place of their own, with a heap and an arena apart, kept for the session (kern/here.h LANDS)
+let land = null; export const landE = () => { if (!land) { noWorld(); land = functions({ p: raw.landIn() >>> 0, k: null, w: null, here: null }); } return land; };

@@ -1,3 +1,4 @@
+// in: game.cpp (its namespace nature: what a place lies on, read by the World's build (place.h), the layout's (laying.h) and what stands past the core, all in the one memory)
 // The natural ground (a place's own heights, and with the airport, its gate road and the stunt pads levelled: World.rawHeight) a
 // whole grid a call, and the terrain's own bake from such grids (world.js bakeMaps: normals and ambient occlusion;
 // bakeShadowsGen). The place's height grids live here (fieldK.js: the page reads them as views of this memory, no second copy).
@@ -153,6 +154,13 @@ EX(geoFrame) int geoFrame(Geo* g, double x, double z, double now, double reach, 
   return g->out.nAsk;
 }
 
+// (a place's own data outlives its Worlds, and is read while the game's own calls are in hand: a heap and an arena of its own, here.h LANDS)
+#ifdef MANY_HEAPS
+static Heap* landHeap();
+struct InLand : InHeap { InLand() : InHeap(landHeap()) {} };
+#else
+struct InLand { InLand() {} };
+#endif
 #include "placeData.h"
 
 // what a World levels (Lev), told before its ground is asked for: its pads written first where levelPads says (12 at the most, 9 numbers each), then the runways' height, how far the airport's edge blends, whether a road leaves it, how many pads

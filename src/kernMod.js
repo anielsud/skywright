@@ -22,7 +22,8 @@ export function burst(make, keep = 4 << 20, after = 2000) {
   return () => { if (!t) { t = setTimeout(look, after); t.unref?.(); } return (E ||= make()); };
 }
 // typed arrays into a module's heap (halloc) or its job arena (aalloc); views of its memory, made after the last call that can grow it
-export const putIn = (E, A, alloc = E.halloc) => { const p = alloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
+// (one that lies in that memory already is seen afresh: making room may have grown it, which drops every view)
+export const putIn = (E, A, alloc = E.halloc) => { const { buffer, byteOffset, length } = A, here = buffer === E.memory.buffer, p = alloc(A.byteLength) >>> 0, b = E.memory.buffer; new A.constructor(b, p, length).set(here && b !== buffer ? new A.constructor(b, byteOffset, length) : A); return p; };
 // a small table of a module's (doubles), copied into A (made when it isn't there): what goes through it may make the memory grow, which drops every
 // view of it. The records it tells of are large and stay where they are: a view of those is made as each is sent
 export const tableOf = (A, E, at, n) => { if (A?.length !== n) A = new Float64Array(n); A.set(new Float64Array(E.memory.buffer, at >>> 0, n)); return A; };

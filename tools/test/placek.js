@@ -7,7 +7,7 @@ import { REAL_LOCATIONS, RealData, loadReal, realData } from '../../src/realworl
 import { REAL_LOCATIONS as WAS } from './ref/place/realworld.js';
 import { rawHeight as rawWas } from './ref/place/netWork.js';
 import { openNet } from '../../src/netCols.js';
-import { placeE } from '../../src/placeK.js';
+import { landE } from '../../src/worldK.js';
 import { STAMPS } from '../../src/stamps.js';
 import { putIn } from '../../src/kernMod.js';
 import { mulberry32 } from '../../src/noise.js';
@@ -15,7 +15,7 @@ import { Color } from 'three';
 import { openAnew, was, photo, fileOf, putPhoto } from './node/place.mjs';
 import { geoKey } from '../../src/geostream.js';
 
-export const nodeSuite = { files: ['kern/placeData.h', 'kern/places.h', 'kern/airportPlan.h', 'kern/json.h', 'kern/packed.h', 'kern/png.h', 'kern/decimal.h', 'kern/deflate.h', 'kern/seafloor.h', 'kern/field.cpp', 'kern/net.cpp', 'kern/netOpen.h', 'vendor/kern/field.js', 'vendor/kern/net.js', 'src/realworld.js', 'src/placeK.js', 'src/fieldK.js', 'src/netCols.js', 'src/netK.js', 'src/stamps.js', 'tools/test/placek.js', 'tools/test/node/place.mjs'] };
+export const nodeSuite = { files: ['kern/placeData.h', 'kern/places.h', 'kern/airportPlan.h', 'kern/json.h', 'kern/packed.h', 'kern/png.h', 'kern/decimal.h', 'kern/deflate.h', 'kern/seafloor.h', 'kern/field.cpp', 'kern/net.cpp', 'kern/netOpen.h', 'vendor/kern/game.js', 'vendor/kern/net.js', 'src/realworld.js', 'src/placeK.js', 'src/fieldK.js', 'src/netCols.js', 'src/netK.js', 'src/stamps.js', 'tools/test/placek.js', 'tools/test/node/place.mjs'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export function cases() { return [{ id: 'the table', cost: 1 }, ...PLACES.map((id) => ({ id: `${id} data`, place: id, world: id, cost: id === 'nyc' ? 12 : 6 })), ...['islands', 'canyon', 'nyc'].map((id) => ({ id: `${id} broken files`, broken: id, cost: 8 })), { id: 'broken roads', net: 'islands', cost: 4 }, { id: 'stamps and missing files', stamps: true, cost: 6 }]; }
 const apart = (A, B) => { if (A?.length !== B?.length) return `${A?.length} numbers, not ${B?.length}`; for (let k = 0; k < A.length; k++) if (!Object.is(A[k], B[k])) return `number ${k} of ${A.length}: ${A[k]}, not ${B[k]}`; return ''; };
@@ -58,7 +58,7 @@ const merc = (m, x, z) => { const t = (m.north || 0) * Math.PI / 180, R = 637100
 // ---- files that are broken
 const spoil = (u, k, r) => { const b = u.slice(); if (k % 4 === 0) return b.subarray(0, k < 60 ? k >> 2 : Math.floor(r() * u.length)); if (k % 4 === 1) { for (let q = 0; q < 1 + (k % 9); q++) b[Math.floor(r() * Math.min(b.length, k % 8 === 1 ? 200 : b.length))] = r() * 256; return b; } if (k % 4 === 2) { const a = Math.floor(r() * b.length), m = Math.min(b.length - a, 1 + Math.floor(r() * 5000)); for (let q = a; q < a + m; q++) b[q] = r() * 256; return b; } const a = Math.floor(r() * b.length); const e = Math.min(b.length, a + 1 + Math.floor(r() * 64)); b.copyWithin(a, e); return b.subarray(0, b.length - (e - a)); };
 function broken(id, ok) {
-  const E = placeE(), loc = REAL_LOCATIONS[id], px = { hi: photo(2048, 3), far: photo(256, 4) }, r = mulberry32(77), kept = new Map(), read = (i, f) => { if (!kept.has(f)) { let b; try { b = fileOf(i, f); } catch { throw new Error(`${f}: 404`); } /* (a scrambled meta.json asks for a file that isn't there: as the page's fetch says it) */ kept.set(f, b); } return kept.get(f); }, good = openAnew(loc, px, read), names = good.wanted().filter(([, , must]) => must).map(([k, f]) => [k, f]);
+  const E = landE(), loc = REAL_LOCATIONS[id], px = { hi: photo(2048, 3), far: photo(256, 4) }, r = mulberry32(77), kept = new Map(), read = (i, f) => { if (!kept.has(f)) { let b; try { b = fileOf(i, f); } catch { throw new Error(`${f}: 404`); } /* (a scrambled meta.json asks for a file that isn't there: as the page's fetch says it) */ kept.set(f, b); } return kept.get(f); }, good = openAnew(loc, px, read), names = good.wanted().filter(([, , must]) => must).map(([k, f]) => [k, f]);
   /* (what a World and the page ask of it, all of it) */
   const use = (D) => { const c = new Color(); for (let q = 0; q < 300; q++) { const x = (r() - 0.5) * 3e5, z = (r() - 0.5) * 3e5; D.height(x, z); D.color(x / 10, z / 10, c); D.bare(x / 10, z / 10); D.fineAt(x / 10, z / 10); D.waterAt(x / 10, z / 10, 9); } D.waterStart(); D.captureSun(); D.edgeMeans(); D.towns({ half: 16500, sampleGrid: () => 0 }); for (const f of [() => D.plazaList({ half: 16500, waterLevel: 0, loc, stuntPlan: null }), () => roadList(D.roads())]) try { f(); } catch (e) { if (e instanceof WebAssembly.RuntimeError || !/roads\.bin\.gz: /.test(e.message)) throw e; } };
   for (const [k, f] of names) {

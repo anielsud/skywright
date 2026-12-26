@@ -151,25 +151,24 @@ int PlaceData::plazasIn(double half, double wl, const double* cut, int nCut) {
   return n;
 }
 
-EX(pdTable) const char* pdTable() { return PLACES; } // (the places, as text)
-EX(pdNew) PlaceData* pdNew(const char* id) { AtHome s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); return P; }
-EX(pdFree) void pdFree(PlaceData* P) { P->free(); hfree(P); }
+EX(pdOpen) PlaceData* pdOpen(const char* id) { InLand s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); return P; }
+EX(pdShut) void pdShut(PlaceData* P) { P->free(); hfree(P); }
 EX(pdWhy) const char* pdWhy(const PlaceData* P) { return P->why; }
 // the k-th file wanted (the page asks for them all at once; once meta.json is in, once more for what it names), 0: no more; and whether the place can't do without it
 EX(pdWant) const char* pdWant(const PlaceData* P, int k) { return k < 0 || k >= PlaceData::FILES || (k == PlaceData::FINE && !P->fineToo) ? 0 : P->name(k); }
 EX(pdMust) int pdMust(int k) { return k != PlaceData::GEO; }
 // file k's n bytes (fileRoom's, the place's from now on); 0: refused (pdWhy). meta.json is taken before any other
 EX(pdTake) int pdTake(PlaceData* P, int k, u8* b, u32 n) {
-  AtHome s; bool ok = false, kept = false; typedef PlaceData D; if (k < 0 || k >= D::FILES || (P->has >> k & 1) || (k != D::META && !(P->has & 1))) { hfree(b); return P->no(k >= 0 && k < D::FILES ? P->name(k) : "?", "not wanted now"); }
+  InLand s; bool ok = false, kept = false; typedef PlaceData D; if (k < 0 || k >= D::FILES || (P->has >> k & 1) || (k != D::META && !(P->has & 1))) { hfree(b); return P->no(k >= 0 && k < D::FILES ? P->name(k) : "?", "not wanted now"); }
   switch (k) { case D::META: ok = P->meta(b, n); break; case D::HI: case D::FAR: ok = P->heights(k == D::FAR, b, n); kept = true; break; case D::COVER: ok = P->ground(b, n); break; case D::OSM: ok = P->osm(b, n); break;
     case D::ROADS: ok = P->ways.open(b, n) || P->no(P->name(k), "damaged or cut short"); kept = true; break; case D::FINE: ok = (P->has >> D::HI & 1) ? P->residuals(b, n) : P->no(P->fine, "comes after the heights"); kept = P->has >> D::HI & 1; break; case D::GEO: ok = P->land.geo && geoSeeds(P->land.geo, b, n); if (!ok && P->land.geo) { P->land.geo->seeds = 0; P->land.geo->seeded.n = 0; } kept = ok; if (!ok) P->no(P->name(k), "not a backdrop"); break; }
   if (!kept) hfree(b); if (ok) P->has |= 1u << k; return ok;
 }
 // room for photograph q (0 the detailed square's, 1 the coarse), n x n rgba, as the browser decodes it
-EX(pdPhoto) u8* pdPhoto(PlaceData* P, int q, int n) { AtHome s; if (q < 0 || q > 1 || n < 2 || n > 8192) return 0; hfree(P->px[q]); P->px[q] = (u8*)halloc(n * n * 4); P->photos[q].d = P->px[q]; P->photos[q].n = n; P->has |= 1u << (PlaceData::PHOTO_HI + q); return P->px[q]; }
+EX(pdPhoto) u8* pdPhoto(PlaceData* P, int q, int n) { InLand s; if (q < 0 || q > 1 || n < 2 || n > 8192) return 0; hfree(P->px[q]); P->px[q] = (u8*)halloc(n * n * 4); P->photos[q].d = P->px[q]; P->photos[q].n = n; P->has |= 1u << (PlaceData::PHOTO_HI + q); return P->px[q]; }
 // all of it in: its ground's record, and the stream past its squares. 0: something is missing (pdWhy)
 EX(pdReady) Geo* pdReady(PlaceData* P) {
-  AtHome s; typedef PlaceData D; for (int k = 0; k < D::FILES; k++) if (k != D::GEO && !(P->has >> k & 1) && (k != D::FINE || P->fineToo)) { P->no(P->name(k), "missing"); return 0; } if (!(P->has >> D::PHOTO_HI & 1) || !(P->has >> D::PHOTO_FAR & 1)) { P->no("its photographs", "missing"); return 0; }
+  InLand s; typedef PlaceData D; for (int k = 0; k < D::FILES; k++) if (k != D::GEO && !(P->has >> k & 1) && (k != D::FINE || P->fineToo)) { P->no(P->name(k), "missing"); return 0; } if (!(P->has >> D::PHOTO_HI & 1) || !(P->has >> D::PHOTO_FAR & 1)) { P->no("its photographs", "missing"); return 0; }
   Place& L = P->land; const double wl = P->spot.water; L.edge = D::EDGE; L.band = D::BAND; L.liftTo = wl > 5 ? wl + D::LIFT : -INF; L.gain = fpow(P->spot.satGain, 1 / 2.2); L.wl = wl; L.ph = P->photos; /* (at sea level the sea is the sea: the heights have its floor) */
   double d[12] = {P->lat0, P->lon0, P->north, L.far.x0 + D::BAND, L.far.z0 + D::BAND, L.far.x0 + L.far.size - D::BAND, L.far.z0 + L.far.size - D::BAND}; P->means(d + 7); d[11] = P->water; Geo* g = (Geo*)halloc(sizeof(Geo)); g->init(); g->place(d); return L.geo = g;
 }
@@ -206,5 +205,3 @@ EX(pdTowns) int pdTowns(PlaceData* P, double half) { return P->townsIn(half); }
 EX(pdPlazas) int pdPlazas(PlaceData* P, double half, double wl, const double* cut, int nCut) { return P->plazasIn(half, wl, cut, nCut); }
 // the roads' columns, all of them in: x, z, node, y, start, count, class, width, flags, lanes, layer, surface, then how many ways, points; 0: the file is broken
 EX(pdRoads) const uptr* pdRoads(PlaceData* P) { static uptr o[14]; Ways& W = P->ways; if (!W.all()) { P->no(P->name(PlaceData::ROADS), "damaged"); return 0; } const void* p[12] = {W.x, W.z, W.node, W.y, W.start, W.count, W.cls, W.width, W.flags, W.lanes, W.layer, W.surf}; for (int k = 0; k < 12; k++) o[k] = (uptr)p[k]; o[12] = W.ways; o[13] = W.points; return o; }
-// the airport's plan, for the page: LEVEL's four and KEEP's four, then the numbers by themselves
-EX(pdPlan) const double* pdPlan() { using namespace plan; static double o[32 + 24]; memcpy(o, LEVEL, sizeof LEVEL); memcpy(o + 16, KEEP, sizeof KEEP); const double v[24] = {INX0, INX1, INZ, CORNER_X, CORNER_Z, FENCE_OUT, KEEP_ROAD, KEEP_BUILDING, FX0, FX1, FZ, GATE_HALF, BOX, ROAD_X0, ROAD_W, GATE_X, GATE_Z, ALS_START, ALS_ROWS, ALS_STEP, ALS_HALF, ALS_WIDE, LOC_Z, TAXI_X0}; memcpy(o + 32, v, sizeof v); return o; }

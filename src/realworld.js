@@ -19,7 +19,8 @@ import { layoutWanted, indexChunks } from './layout/format.js';
 import { setbacksHeader } from './layout/setbacks.js';
 import { openSetbacks } from './setbackTapes.js';
 import { Field } from './fieldK.js';
-import { placeE, textAt, TABLE } from './placeK.js';
+import { textAt, TABLE } from './placeK.js';
+import { landE } from './worldK.js';
 import { openNet } from './netCols.js';
 import { gunzip, openWords } from './gunzip.js';
 import { bridgesFile, openBridges } from './bridges.js';
@@ -127,13 +128,13 @@ const setbacksWanted = () => globalThis.SKY_SETBACKS ?? !((typeof process !== 'u
 // a place's data, once it is loaded; null before
 export function realData(loc) { return cache.get(loc.id) || null; }
 
-// A place's data as the page's JavaScript reads it: kern/placeData.h PlaceData at p, in a module of its own (E)
-const left = new FinalizationRegistry(({ E, p }) => E.pdFree(p)); // (a place's data at another tier: once no World reads it)
+// A place's data as the page's JavaScript reads it: kern/placeData.h PlaceData at p, in the game's own memory (E: landE)
+const left = new FinalizationRegistry(({ E, p }) => E.pdShut(p)); // (a place's data at another tier: once no World reads it)
 const NONE = [], V3 = (o) => new THREE.Vector3(o[0], o[1], o[2]);
 export class RealData {
-  constructor(loc, E = placeE()) {
+  constructor(loc, E = landE()) {
     this.E = E; const s = new TextEncoder().encode(loc.id + '\0'), t = E.halloc(s.length) >>> 0; new Uint8Array(E.memory.buffer, t, s.length).set(s);
-    this.loc = loc; this.p = E.pdNew(t) >>> 0; E.hfree(t); left.register(this, { E, p: this.p }, this); this.zMax = 10; // (zMax: the finest streamed zoom a sample may use)
+    this.loc = loc; this.p = E.pdOpen(t) >>> 0; E.hfree(t); left.register(this, { E, p: this.p }, this); this.zMax = 10; // (zMax: the finest streamed zoom a sample may use)
   }
   // the files C++ asks for: [its number, its name, whether the place can't do without it] each
   wanted() { const { E } = this, L = []; for (let k = 0, s; (s = E.pdWant(this.p, k)); k++) L.push([k, textAt(E, s), !!E.pdMust(k)]); return L; }
@@ -157,8 +158,9 @@ export class RealData {
     this.view(this.hiPx, 'd', U8, 2, sq(this.hiPx) * 4); this.view(this.farPx, 'd', U8, 3, sq(this.farPx) * 4); this.view(this.cover, 'd', U8, 4, sq(this.cover));
     this.rivers = this.riversOut(T); this.F = new Field(this); return this;
   }
-  get tables() { return new Uint32Array(this.E.memory.buffer, this.E.pdTables(this.p) >>> 0, 16); }
+  get tables() { return new Uint32Array(this.E.memory.buffer, this.E.pdTables(this.p) >>> 0, 16).slice(); } // (a copy: the memory may grow while they are in hand)
   get out() { return new Float64Array(this.E.memory.buffer, this.E.pdOut(this.p) >>> 0, 16); }
+  coverAt() { return this.tables[4]; } // (the land cover, where it lies: worldK.js)
   // o[f]: table q's n numbers where they lie, seen afresh when the module's memory has grown, whoever made it grow (every place's data is in the one module). Set to something else (the
   // plants' copy of the cover, shared with their workers: flora.js), it's that
   view(o, f, T, q, n) {
@@ -222,6 +224,6 @@ export class RealData {
     return Array.from({ length: n }, (_, k) => { const [x, z, size, at, len] = d.subarray(k * 5, k * 5 + 5), name = textAt(E, T[15] + at, len), h = w.sampleGrid(x, z); return { name, c: new THREE.Vector3(x, h, z), dir: new THREE.Vector3(1, 0, 0), size, h }; });
   }
   // given back now, when nothing reads it: a load that failed
-  free() { this.dispose(); if (this.p) { left.unregister(this); this.E.pdFree(this.p); this.p = 0; } }
+  free() { this.dispose(); if (this.p) { left.unregister(this); this.E.pdShut(this.p); this.p = 0; } }
   dispose() { this.tex?.hi.dispose(); this.tex?.far.dispose(); this.tex = null; this.stream?.dispose(); }
 }

@@ -433,6 +433,18 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "flora.h"
 #include "setup.h"
 #include "cityStream.h"
+#include "json.h"
+#include "packed.h"
+#include "png.h"
+#include "airportPlan.h"
+#include "simd.h"
+#include "runs.h"
+#include "seafloor.h"
+#include "row.h"
+#include "tile.h"
+namespace nature {
+#include "field.cpp"
+}
 #include "here.h"
 #include "squareRun.h"
 #include "laying.h"

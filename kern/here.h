@@ -10,7 +10,7 @@ struct OnePlace {
   Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site; game::airport::Airport air; game::Laying* laying;
   constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site(), air(), laying(0) {}
 };
-static constinit OnePlace NOWHERE(&HOME); static OnePlace* thePlace = &NOWHERE;
+static constinit OnePlace NOWHERE(&HOME), LANDS(0); static OnePlace* thePlace = &NOWHERE;
 static inline Ground& theGround() { return thePlace->ground; }
 static inline mapped::Map& mapped::theMap() { return thePlace->map; }
 static inline woods::Set& woods::theWoods() { return thePlace->woods; }
@@ -38,5 +38,10 @@ EX(worldIn) void worldIn(OnePlace* p) { goTo(p ? p : &NOWHERE); } // (0: none)
 // a new one, nothing in it; 0: there are too many
 EX(worldNew) OnePlace* worldNew() { u32 id = 1; while (id < MOST_HEAPS && WHOSE[id]) id++; if (id == MOST_HEAPS) return 0; AtHome s; OnePlace* p = new (halloc(sizeof(OnePlace))) OnePlace(0); p->own.id = id; WHOSE[id] = &p->own; return p; }
 EX(worldEnd) void worldEnd(OnePlace* p) { if (thePlace == p) goTo(&NOWHERE); hWhole(p->own); WHOSE[p->own.id] = 0; hfree(p); }
+// where the places' own data is (field.cpp, placeData.h): kept for the session, whichever World is built from it; with an arena of its own, for it is read while another's calls are in hand
+static Heap* nature::landHeap() { if (!LANDS.own.id) { u32 id = 1; while (id < MOST_HEAPS && WHOSE[id]) id++; if (id == MOST_HEAPS) __builtin_trap(); LANDS.own.id = id; WHOSE[id] = &LANDS.own; } return &LANDS.own; }
+// a World's own ground asks these of the land it lies on, past its grids (world.h NAT): h its Here (outer.h)
+EX(hereIn) void hereIn(const nature::Here* h) { game::theNaturals() = {(uptr)h, [](uptr a, double x, double z) { return nature::hereOut((const nature::Here*)a, x, z); }, [](uptr a, double x, double z) { return nature::hereRaw((const nature::Here*)a, x, z); }, [](uptr a, double x, double z) { return nature::hereLand((const nature::Here*)a, x, z); }}; }
+EX(landIn) OnePlace* landIn() { nature::landHeap(); return &LANDS; } // (as a place, for the page's calls)
 // how the heap of one stands (0: the session's): pieces, their bytes, blocks in use, their bytes; where the first piece is (each: where the next is, then from 16 bytes on its blocks, up to one of none)
 EX(worldUse) double* worldUse(const OnePlace* p) { static double o[5]; const Heap& h = p ? *p->mem : HOME; hCount(h, o); o[4] = (double)h.pieces; return o; }

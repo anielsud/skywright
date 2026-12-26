@@ -1,14 +1,12 @@
-// What C++ knows of the places, for the page: the table of them (kern/places.h) and the airport's plan (kern/airportPlan.h), read once out of the ground's module
-// (vendor/kern/field.js), and the module itself for a place's data (realworld.js).
-import { WASM } from '../vendor/kern/field.js';
+// What C++ knows of the places, for the page: the table of them (kern/places.h) and the airport's plan (kern/airportPlan.h), read once out of a small module with just those
+// (kern/places.cpp: read as the page starts, before the game's has a memory to be in).
+import { WASM } from '../vendor/kern/places.js';
 import { always } from './kernMod.js';
-import { CLOCK } from './fieldK.js';
 
-export const placeE = () => { const E = always('field', WASM, CLOCK); if (!E) throw new Error('no WebAssembly here'); return E; };
 const TEXT = new TextDecoder();
 // the text at p (it ends with a 0), or the n bytes there
 export const textAt = (E, p, n = -1) => { const m = new Uint8Array(E.memory.buffer), a = p >>> 0; return TEXT.decode(m.subarray(a, n < 0 ? m.indexOf(0, a) : a + n)); };
-const E = placeE();
+const E = always('places', WASM, { env: { clock: () => 0 } }); if (!E) throw new Error('no WebAssembly here');
 // { id: its settings }: colours as numbers, flora's heights as a function of the real ones
 export const TABLE = JSON.parse(textAt(E, E.pdTable()).replace(/\/\*[^]*?\*\//g, ''), (k, v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v) ? parseInt(v.slice(1), 16) : v));
 // LEVEL's and KEEP's rectangles [x0, x1, z0, z1], and the numbers by name (airportGround.js, airportKit.js give them out)
