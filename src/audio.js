@@ -292,7 +292,7 @@ export class Audio {
   // a new flight (its engines running already, or off: on the runway or the water) -> its number, which is all that's listened to from now
   newFlight(running) { this.endFlight(); this.flight = ++this.flights; this.engineReset(running); return this.flight; }
   // the flight is over: nothing of it sounds any more, and nothing more of it is taken
-  endFlight() { this.flight = 0; this.silence(); for (const s of this.waiting) try { s.stop(); } catch { /* gone */ } this.waiting.clear(); this.world?.dispose(); this.world = null; }
+  endFlight() { this.flight = 0; this.quiet(); for (const s of this.waiting) try { s.stop(); } catch { /* gone */ } this.waiting.clear(); this.world?.dispose(); this.world = null; }
   worldVoices() { return this.flight && this.ctx ? (this.world ||= new WorldSound(this)) : null; }
   // once a frame of the page's: what the game wants to know goes over, its events play, the newest numbers are set
   frame() {
@@ -459,7 +459,9 @@ export class Audio {
       o.start(s0); o.stop(s0 + dur + 0.05); this.keep(o, after);
     }
   }
-  silence() { this.hushes++; if (this.link) this.link.set.sound.hush = this.hushes; if (!this.ctx) return; for (const k in this.voices) this.set(this.voices[k].out.gain, 0, 0.05); if (this.surf) { this.set(this.surf.gain, 0, 0.1); this.set(this.crickets.gain, 0, 0.1); } for (const k in this.beds || {}) this.set(this.beds[k].g.gain, 0, 0.1); }
+  // all the loops fall silent (a pause, a report's picture). What the game worked out before it heard of it is not taken (hush)
+  silence() { this.hushes++; if (this.link) this.link.set.sound.hush = this.hushes; this.quiet(); }
+  quiet() { if (!this.ctx) return; for (const k in this.voices) this.set(this.voices[k].out.gain, 0, 0.05); if (this.surf) { this.set(this.surf.gain, 0, 0.1); this.set(this.crickets.gain, 0, 0.1); } for (const k in this.beds || {}) this.set(this.beds[k].g.gain, 0, 0.1); }
 
   // ---------- one-shots ----------
   dest(pos) {

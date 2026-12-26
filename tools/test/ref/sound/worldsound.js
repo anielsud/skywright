@@ -71,7 +71,7 @@ export class WorldSound {
     this.beds = []; this.others = new Map(); this.ids = 0; this.clips = 0;
     const W = WorldK.of(world), E = W.E, facts = KINDS.flatMap((k) => { const { idle, high } = SAMPLE_ENGINES[k], r = RPM_RANGE[k]; return [idle ? 1 : 0, idle?.[1] ?? 0, idle?.[2] ?? 0, high ? 1 : 0, high?.[1] ?? 0, high?.[2] ?? 0, SAMPLE_LEVEL[k] || 1, r ? r[0] : NaN, r ? r[1] : NaN]; }), types = traffic?.vehicles?.K.types || [];
     this.S = new KeptK(W, E.hsSize(), (K) => { this.about(K); for (const o of this.others.values()) o.ac = o.kinds = null; }); E.areset(); // (their engines' kinds went with the old module)
-    E.hsNew(this.S.p, PLACES[world.loc.id] || 0, (Math.random() * 4294967296) >>> 0, putIn(E, Float64Array.from(facts), E.aalloc), putIn(E, Uint8Array.from(types, (t) => (HEAVY.has(t) ? 1 : 0)), E.aalloc), types.length); this.about(W);
+    E.hsNew(this.S.p, PLACES[world.loc.id] || 0, (Math.random() * 4294967296) >>> 0, putIn(E, Uint8Array.from(types, (t) => (HEAVY.has(t) ? 1 : 0)), E.aalloc), types.length); this.about(W);
   }
   // what of the place it reads, once: the towns, and the real railways (OSM), but for their tunnels
   about(K) {

@@ -626,7 +626,6 @@ function endFlight(restarting = false) {
   }
   for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
   f.ac.end(); /* (its numbers in the works) */
-  audio.silence();
   flightUI.style.display = 'none'; $('#hangar-ui').style.display = '';
   controls.enabled = false; controls.showTouch(false);
   state = 'hangar'; hangar.activate(true); audio.music(true); audio.setSpace('hangar');
