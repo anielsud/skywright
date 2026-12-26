@@ -49,7 +49,8 @@ export class Villages extends SolidsK {
   // ---- building
   // the chunks within r, up to ms of work (nearest first): whether there's more
   step(x, z, r, ms = Infinity) { const more = this.v ? this.E.vlStep(this.v, x, z, r, ms) : 0; if (more < 0) throw new Error('facade programs: table full'); return more > 0; }
-  wants(x, z, r) { return !!this.v && !!this.E.vlWants(this.v, x, z, r); }
+  near(x, z) { return !!this.v && !!this.E.vlNear(this.v, x, z); }
+  more(ms) { const more = this.v ? this.E.vlMore(this.v, ms) : 0; if (more < 0) throw new Error('facade programs: table full'); return more > 0; }
   // all that could stand within r of (x, z), now: something is there
   need(x, z, r) { if (this.v) this.E.vlNeed(this.v, x, z, r); }
   all() { this.step(0, 0, 1e9); }
