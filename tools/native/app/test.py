@@ -59,7 +59,9 @@ do('cost'); C = wait(lambda: next((json.loads(l[5:]) for l in log() if l.startsw
 pid = adb('shell', 'pidof', ID).strip(); s = state(); adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(5); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(1.5); t = drawing('home and back'); ok(t['windows'] == s['windows'] + 1 and t['away'] == s['away'] + 1, 'the window went and came'); ok(t['time'] - s['time'] < 6.5, f"the time away wasn't played ({t['time'] - s['time']:.1f} s)")
 for to, name in ((1, 'upright'), (0, 'across')): # the screen turned
     adb('shell', 'settings', 'put', 'system', 'user_rotation', str(to)); turn(to); time.sleep(1); t = drawing(name); im = shot(name); ok((t['size'][0] < t['size'][1]) == (to == 1) and t['size'] == list(im.size), f'turned: {t["size"]}'); x, y = t['size']; tap(x * .5, y * .75); u = state(); ok(u['touches'][0] == t['touches'][0] + 1 and abs(u['at'][1] - y * .75) < 2, 'turned: touches where they are'); tap(bx, by); ok(page()['menu'], "turned: the page's button"); tap(x * .5, y * .5)
-    c = patch(shot(name)); ok(c[2] > 90, f'turned: the picture {c}')
+    t0 = time.time()
+    while sum(c := patch(shot(name))) < 30 and time.time() - t0 < 30: pass # (black: the turned screen's first frames not shown yet, as at the start)
+    ok(c[2] > 90, f'turned: the picture {c}')
 # the border (kern/border.h, src/link.js): its script (tools/test/borderScript.js), the page killed in the middle of it, and another that goes on
 n = len([1 for l in log() if '"open"' in l]); do('long'); at = wait(lambda: (lambda m: m if m and m[0] >= 60 and m[2] > 50 else None)(said('long')), 'the script', 60); do('crash'); wait(lambda: len([1 for l in log() if '"open"' in l]) > n, 'the page again'); last = said('long'); time.sleep(1)
 do('script'); r = wait(lambda: said('script'), 'the script to its end', 120); print('killed at step', last[0], 'event', last[2]); [ok(v, f'the border: {what} ({why[:120]})') for what, v, why in r]
