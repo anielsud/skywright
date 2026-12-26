@@ -17,6 +17,7 @@ def wait(f, what, s=30):
         if r: return r
         time.sleep(0.3)
     print('\n'.join(log()[-15:])); print(adb('logcat', '-d', '-s', 'AndroidRuntime', 'DEBUG', 'libc')[-3000:]); sys.exit(f'never came: {what}')
+if a.pictures: os.makedirs(a.pictures, exist_ok=True)
 def state():
     n = str(time.time()); do('state', '--es', 'n', n); return json.loads(wait(lambda: next((l for l in log() if l.startswith(f'state {n} ')), None), 'the state').split(' ', 2)[2])
 def said(key, n=0): r = [json.loads(l[5:]) for l in log() if l.startswith('said {')]; r = [m[key] for m in r if key in m]; return r[n:] and r[-1]
@@ -37,7 +38,7 @@ adb('shell', 'settings', 'put', 'global', 'angle_gl_driver_all_angle', '1'); adb
 adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); adb('install', '-r', a.apk); adb('logcat', '-c'); adb('logcat', '-G', '4M'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); wait(lambda: said('open'), 'the page'); time.sleep(2)
 s = drawing('started'); w, h = s['size']; print('numbers', said('open'), 'size', w, h); q = page(); ok(q['downs'] == 0 and abs(s['in'][2] - 3.14159) < 1e-4, "the page's numbers are in the C++"); ok(abs(page()['seen'][0] - state()['time']) < 3, "the C++'s are in the page")
 tap(w * .5, h * .75); t, q = state(), page(); ok(t['touches'][0] == 1 and t['touches'][2] == 1 and q['downs'] == 0 and abs(t['at'][0] - w * .5) < 2, 'a touch off the page is the C++\'s alone')
-im = shot('day'); day = patch(im); ok(t['game']['read'] == 2 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
+im = shot('day'); day = patch(im); ok(t['game']['read'] == 3 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); g = t['game']; ok(g['layers'] == 6 and g['materials'] >= 8 and g['pictures'] == 4 and not g['lost'], f"its layers set up as on the website: {g['layers']} layers, {g['materials']} materials, {g['pictures']} pictures, {g['lost']} lost"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
 adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '300'); time.sleep(.5); u = state(); ok(u['game']['yaw'] - t['game']['yaw'] > 0.5, f"a finger turns the C++'s camera ({u['game']['yaw'] - t['game']['yaw']:.2f})"); t = u
 k = w / q['w']; bx, by = 60 * k, 45 * k; ok(im.getpixel((int(26 * k), int(45 * k)))[1] > 150, 'the page is over the picture')
 tap(bx, by); t2, q = state(), page(); ok(q['menu'] and q['downs'] == 1 and t2['touches'] == t['touches'], "a touch on the page's button is the page's alone")

@@ -16,7 +16,9 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 - **The page** is a transparent web view over it. If it crashes, the picture stays and the page is opened again.
 - **Touches.** The page marks its own parts with `data-touch` and tells the app where they are. A finger belongs to whoever it came down on, till it lifts; two fingers can be one each.
 - **Shaders are kept** between starts (`gfx/core/shader_store.h`): safe if the app is killed in mid-write, begun again when the core, the materials or the graphics driver change.
-- **The game's C++** is all built in, a module an object (`kern.sh`). `sky.cpp` drives the weather, air, sky and clouds with it: C++ -> records -> core, no page involved.
+- **The game's C++** is all built in, a module an object (`kern.sh`). `sky.cpp` drives the weather, air, sky, clouds, rain and snow with it: C++ -> records -> core, no page involved.
+- **Layers are set up by the website's own C++** (`kern/stage.h`, `setup.h`). What the app does for it is what `src/gfx/stageK.js` does on the page: read the files asked for (a material straight into the
+  record it is sent in), have Android's `AImageDecoder` decode the pictures, say what the view is. All the materials are in the APK (7 MB), and the pictures those layers may ask for.
 
 ### Numbers between the page and the C++
 
@@ -29,7 +31,7 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 ## What is left, in the order I'd do it
 
 1. **The game's own loop in place of `sky.cpp`.** Needs the remaining page-side code in C++ (loading, the world's making, what the modules still ask the page: `p_*`, `m_edge`, `m_near`), and the
-   layers' JavaScript (materials, textures) as `sky.cpp` has it for five materials. Pictures the page decodes (PNG, JPEG, WebP) need a decoder: Android's own `AImageDecoder`.
+   set-up of the layers whose files are still JavaScript (the ground, the far land, trees, the airport, sites, the city, roads, water, vehicles, people): their shapes and pictures come from the World's making.
 2. **Places on the device.** Today the web view's cache has them, where C++ can't read them. Needs: the files in the app's own folder, fetched by the app from the site using `assets/manifest.json` (it has each file's hash);
    write to a temporary name, check the hash, rename. About 240 MB for all real places. Once this works, the page must stop downloading the same files (`src/predownload.js`).
 3. **Offline.** The page's files come from the app's folder too, answered at the site's own address (`shouldInterceptRequest`, as the test app does). The service worker must then be off in the app, or there are two caches

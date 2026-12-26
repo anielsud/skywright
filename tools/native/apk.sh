@@ -10,7 +10,7 @@ CXX=$(ls -d "$SDK"/ndk/*/toolchains/llvm/prebuilt/*/bin | tail -1)/aarch64-linux
 mkdir -p "$T/lib/arm64-v8a" "$T/classes"; P=(); for f in gfx/core/core.cpp gfx/core/core_native.cpp "$@"; do "$CXX" -std=c++20 -O3 -DNDEBUG -fPIC -fno-exceptions -fno-rtti -ffunction-sections ${INCS:-} "${INC[@]}" -c "$f" -o "$T/$(basename "$f").o" & P+=($!); done; for p in "${P[@]}"; do wait "$p"; done
 [ -z "${KERN:-}" ] || bash tools/native/kern.sh "$CXX" "$T/kern"
 # (the build id: the kept shaders are dropped when it changes, gfx/core/core_native.cpp)
-"$CXX" -shared -static-libstdc++ -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,--build-id=sha1 -s "$T"/*.o $([ -z "${KERN:-}" ] || ls "$T"/kern/*.o) -Wl,--start-group $(find "$F" -name '*.a') -Wl,--end-group -lz -landroid -lnativewindow -llog -lEGL -lGLESv3 -o "$T/lib/arm64-v8a/lib$L.so"
+"$CXX" -shared -static-libstdc++ -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,--build-id=sha1 -s "$T"/*.o $([ -z "${KERN:-}" ] || ls "$T"/kern/*.o) -Wl,--start-group $(find "$F" -name '*.a') -Wl,--end-group -lz -landroid -ljnigraphics -lnativewindow -llog -lEGL -lGLESv3 -o "$T/lib/arm64-v8a/lib$L.so"
 CP="$PL"; for j in ${JARS:-}; do CP="$CP:$j"; done; "$JAVA_HOME/bin/javac" -nowarn -source 17 -target 17 -cp "$CP" -d "$T/classes" "$A"/*.java 2>&1 | grep -v "^warning\|^Note\|warnings\?$" || true
 [ -n "$(find "$T/classes" -name '*.class')" ]; "$BT/d8" --release --min-api 33 --lib "$PL" --output "$T" $(find "$T/classes" -name '*.class') ${JARS:-} 2>&1 | grep -v '^Warning\|^  ' || true; [ -f "$T/classes.dex" ]
 "$BT/aapt2" link -o "$T/a.apk" -I "$PL" --manifest "$A/AndroidManifest.xml" -A "$AS"
