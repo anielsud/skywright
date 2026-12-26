@@ -104,15 +104,15 @@ export async function runCase(c) {
     E.squareOut(-3, 7, 0); ok('out: nothing there', at(20, 20)[1] === -1);
     return out;
   }
-  if (c.id === 'index') {
-    const { checkIndex, loadSquares } = await import('./ref/place/startFiles.js'), good = { v: 3, id: 'x', water: false, dir: 'squares/', n: [0, 0, 1, 0], f: [1, 0, 0, 0], t: [1, 0] }, no = (name, ix) => { let e = null; try { checkIndex(ix); } catch (x) { e = x; } ok(name + ' is refused', e, 'let through'); };
-    ok('a good one passes', checkIndex(good) === good); no('another format', { ...good, v: 2 }); no('half a square', { ...good, n: [0, 0, 1] }); no('a word for a number', { ...good, n: [0, 0, 1, 'a'] }); no('a near square with no far one', { ...good, f: [0, 0] }); no('no list', { ...good, f: null }); no('ways where there is no ground', { ...good, t: [2, 0] }); no('no word of ways', { ...good, t: undefined }); no('nothing', null);
-    const was = globalThis.fetch, loc = { real: true, id: 'nyc' }, tried = async (f) => { globalThis.fetch = f; try { return await loadSquares(loc); } catch (e) { return e; } finally { globalThis.fetch = was; } }; const G = globalThis.SKY_LAYOUT; globalThis.SKY_LAYOUT = true;
-    try {
-      ok('one that is missing fails the place', await tried(async () => ({ ok: false, status: 404 })) instanceof Error); ok('one that is no JSON fails the place', await tried(async () => ({ ok: true, json: async () => JSON.parse('<html>') })) instanceof Error);
-      const g = await tried(async () => ({ ok: true, json: async () => good })); ok('a good one is loaded', g.index === good && g.dir === 'assets/real/nyc/squares/', g); ok('a place without squares asks for none', await loadSquares({ real: true, id: 'canyon' }) === null);
-    } finally { if (G === undefined) delete globalThis.SKY_LAYOUT; else globalThis.SKY_LAYOUT = G; }
-    ok('the one in the game', checkIndex(JSON.parse(readFileSync(new URL('../../assets/real/nyc/squares.json', import.meta.url)))).dir === 'squares/'); return out;
+  if (c.id === 'index') { // the index as the place's loading reads it (kern/placeExtra.h SquaresIndex): a bad one fails the place, by name
+    await import('./node/world.mjs'); const { loadReal, REAL_LOCATIONS } = await import('../../src/realworld.js'), loc = { ...REAL_LOCATIONS.nyc }, f0 = globalThis.fetch;
+    const G = globalThis.SKY_LAYOUT, tried = async (body, status = 200) => { globalThis.SKY_LAYOUT = true; globalThis.fetch = (u, o) => { const s = String(u?.url ?? u); if (s.includes('squares.json')) return Promise.resolve(new Response(body, { status })); return /^https?:|geo\.bin$/.test(s) ? Promise.reject(new Error('offline')) : f0(s.replace('?sky-dl=1', ''), o); }; try { await loadReal(loc, 'low', null, {}); return 'loaded'; } catch (e) { return e.message; } finally { globalThis.fetch = f0; globalThis.SKY_LAYOUT = G; } };
+    const good = JSON.parse(readFileSync(new URL('../../assets/real/nyc/squares.json', import.meta.url))), no = async (name, body, want, status) => { const m = await tried(body, status); ok(name + ' is refused', /squares\.json/.test(m) && want.test(m), m); }, as = (o) => JSON.stringify({ ...good, ...o });
+    await no('one that is missing', '', /404/, 404); await no('one that is no JSON', '<html>', /./); await no('nothing', 'null', /./); await no('another format', as({ v: 2 }), /format 2/); await no('half a square', as({ n: [0, 0, 1] }), /list of squares/); await no('a word for a number', as({ n: [0, 0, 1, 'a'] }), /list of squares/);
+    await no('a near square with no far one', as({ f: [0, 0] }), /not the same/); await no('no list', as({ f: null }), /list of squares/); await no('ways where there is no ground', as({ t: [9999, 0] }), /no ground/); await no('no word of ways', as({ t: undefined }), /list of squares/); await no('parts where there is no ground', as({ p: [9999, 9999] }), /no ground/);
+    await no('parts without a library', as({ lib: undefined }), /library/); await no('parts without names', as({ names: [] }), /names/); await no('a name that is none', as({ off: ['a b'] }), /off/);
+    { const m = await tried(JSON.stringify(good)); ok('the one in the game loads', m === 'loaded', m); } /* (last: a place once loaded is not asked for again) */
+    return out;
   }
   if (c.id === 'streamed') {
     // a strip of 31 x 3 squares of level ground, each at a height of its own; one near file missing, one far file broken, one square lost both ways, one that comes at the second try

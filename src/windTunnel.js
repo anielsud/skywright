@@ -2,14 +2,14 @@
 //
 // The forces are the flight model's own (kern/tunnel.h asks the very function a flight's small step calls), so whatever the tunnel says is what
 // the plane will do. Free pivot swings it in pitch and yaw about its centre of mass with those moments only (the sting holds it in place and keeps
-// it from rolling). The smoke is tunnelFlow.js; the building tunnelScene.js.
-// All it works out is C++ (kern/tunnelRun.h; tunnelK.js), which hears the page and tells it what to show (kern/border/tunnel.h): here are the vehicle, the room handed over, the camera, and the frame's order.
+// it from rolling). The smoke is tunnelFlow.js; the building is C++'s (kern/rooms.h).
+// All it works out is C++ (kern/tunnelRun.h; tunnelK.js), which hears the page and tells it what to show (kern/border/tunnel.h): here are the vehicle, the camera, and the frame's order.
 import { SOLO } from './solo.js';
 import * as THREE from 'three';
 import { Stage } from './place.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { analyze } from './design.js';
-import { tunnelRoom, Y0, SECTION } from './tunnelScene.js';
+import { Y0, SECTION } from './tunnelScene.js';
 import { TunnelFlow, FLOW_TIERS } from './tunnelFlow.js';
 import { TunnelK } from './tunnelK.js';
 
@@ -51,7 +51,6 @@ export class WindTunnel {
     const ac = this.setup(design), { K } = this; this.scaleN = K.n.scaleN; this.s = 1 / this.scaleN; // (a scale model, if that's what fits)
     this.scene = new Stage(); this.scene.background = new THREE.Color(0x0b0d10); this.scene.environmentIntensity = 0.55; // (indoors: how far the lamps are lit, navLights.js, planeMaterials.js)
     this.flow = new TunnelFlow(this.tier, { x0: SECTION.x0, x1: SECTION.x1, y0: SECTION.y0, y1: SECTION.y1, zRake: -11, zEnd: SECTION.z1 + 3 }); this.flow.setModel(ac, this.s, new THREE.Vector3(0, Y0, 0)); K.n.span = this.flow.span || 0;
-    this.room = tunnelRoom(Float64Array.from(K.rake(this.flow.p)));
     ac.root.scale.setScalar(this.s); this.hang(); this.scene.add(ac.root);
     this.camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 400); K.do('CAMERA', Y0); this.eye();
     this.onResize = () => this.resize(innerWidth, innerHeight); addEventListener('resize', this.onResize);
@@ -98,6 +97,6 @@ export class WindTunnel {
   // all it had given back (what the core drew it with goes with its layers)
   dispose() {
     this.closed = true; removeEventListener('resize', this.onResize); this.K.shut(); if (!this.scene) return;
-    this.room.sign.dispose(); this.flow.dispose(); this.scene.clear(); this.scene = null; this.ac?.end();
+    this.flow.dispose(); this.scene.clear(); this.scene = null; this.ac?.end();
   }
 }

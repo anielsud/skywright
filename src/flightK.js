@@ -75,26 +75,31 @@ export function make(ac, design, R) { const { n, f, rows } = madeOf(design, mode
 const buffer = (K, key, bytes) => { const B = (K.bufs ||= {}), b = B[key]; if (b && b.n >= bytes) return b.p; if (b) K.E.hfree(b.p); const n = Math.ceil(bytes * 1.3) + 64; return (B[key] = { p: K.E.halloc(n) >>> 0, n }).p; };
 const doubles = (K, p, n) => new Float64Array(K.E.memory.buffer, p, n);
 const v3 = (f, i, v) => { f[i] = v.x; f[i + 1] = v.y; f[i + 2] = v.z; };
-// what the page may have moved goes into the block -> its place in K's memory (its counts are 32 bytes before it)
-function enter(ac, K) {
-  const b = ac._b, f = b.f, c = ac.ctl;
-  if (!b.busy++) {
-    v3(f, H.xx, ac.x); v3(f, H.vx, ac.v); v3(f, H.wx, ac.w); v3(f, H.wWx, ac.wW); if (ac.com) v3(f, H.comx, ac.com); const q = ac.q, vq = ac.viewQ || q; v3(f, H.qx, q); f[H.qw] = q.w; v3(f, H.viewx, vq); f[H.vieww] = vq.w;
-    f[H.pitch] = c.pitch || 0; f[H.roll] = c.roll || 0; f[H.yaw] = c.yaw || 0; f[H.throttle] = c.throttle || 0; f[H.rev] = c.rev || 0; f[H.hand] = c.hand || 0;
-  } // (else: one call inside another, the numbers are that one's to change)
-  return K.E.memory === b.E.memory ? b.p + 32 : copied(ac, K);
+// what the page may have moved goes into the block (inside another call it stays out: the numbers are that one's to change)
+function put(ac) {
+  const b = ac._b, f = b.f, c = ac.ctl; if (b.busy++) return;
+  v3(f, H.xx, ac.x); v3(f, H.vx, ac.v); v3(f, H.wx, ac.w); v3(f, H.wWx, ac.wW); if (ac.com) v3(f, H.comx, ac.com); const q = ac.q, vq = ac.viewQ || q; v3(f, H.qx, q); f[H.qw] = q.w; v3(f, H.viewx, vq); f[H.vieww] = vq.w;
+  f[H.pitch] = c.pitch || 0; f[H.roll] = c.roll || 0; f[H.yaw] = c.yaw || 0; f[H.throttle] = c.throttle || 0; f[H.rev] = c.rev || 0; f[H.hand] = c.hand || 0;
 }
+// and out again to what the page knows it by
+function got(ac) {
+  const b = ac._b, f = b.f; if (--b.busy) return;
+  ac.x.set(f[H.xx], f[H.xy], f[H.xz]); ac.v.set(f[H.vx], f[H.vy], f[H.vz]); ac.w.set(f[H.wx], f[H.wy], f[H.wz]); ac.wW.set(f[H.wWx], f[H.wWy], f[H.wWz]); ac.q.set(f[H.qx], f[H.qy], f[H.qz], f[H.qw]);
+  const c = ac.com; if (!c || c.x !== f[H.comx] || c.y !== f[H.comy] || c.z !== f[H.comz]) ac.com = new THREE.Vector3(f[H.comx], f[H.comy], f[H.comz]);
+}
+// -> its place in K's memory (its counts are 32 bytes before it)
+function enter(ac, K) { const b = ac._b; put(ac); return K.E.memory === b.E.memory ? b.p + 32 : copied(ac, K); }
 function copied(ac, K) {
   const b = ac._b, p = buffer(K, 'ac', 32 + b.f.length * 8), f = b.f, all = K.flying !== b || K.flyingAt !== p; /* (the view taken after: making room can grow the memory, and drop one taken before) */ new Int32Array(K.E.memory.buffer, p, 6).set(b.n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.flying = b; K.flyingAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
 }
 // read: nothing was to be changed
-function leave(ac, K, p, read = false) {
-  const b = ac._b, f = b.f; b.busy--; if (read) return; if (K.E.memory !== b.E.memory) f.set(doubles(K, p, ac.hullAt)); if (b.busy) return;
-  ac.x.set(f[H.xx], f[H.xy], f[H.xz]); ac.v.set(f[H.vx], f[H.vy], f[H.vz]); ac.w.set(f[H.wx], f[H.wy], f[H.wz]); ac.wW.set(f[H.wWx], f[H.wWy], f[H.wWz]); ac.q.set(f[H.qx], f[H.qy], f[H.qz], f[H.qw]);
-  const c = ac.com; if (!c || c.x !== f[H.comx] || c.y !== f[H.comy] || c.z !== f[H.comz]) ac.com = new THREE.Vector3(f[H.comx], f[H.comy], f[H.comz]);
-}
+function leave(ac, K, p, read = false) { const b = ac._b; if (read) { b.busy--; return; } if (K.E.memory !== b.E.memory) b.f.set(doubles(K, p, ac.hullAt)); got(ac); }
 // its controls as a frame left them (kern/play.h hands)
 export const handsOf = (ac) => { const f = ac._f, c = ac.ctl; for (const k of ['pitch', 'roll', 'yaw', 'throttle', 'rev', 'hand']) c[k] = f[H[k]]; };
+// a flight's step has it (kern/step.h, roundK.js): where its block is for as long as the flight; the page's numbers put in it for C++ to go on with (env: at the start of a step), and taken out for the page to go on with
+export const blockAt = (ac) => [ac._b.p + 32, ac._b.p];
+export const handIn = (ac, env = null) => { if (env) ac._f[H.oWave] = env.waveAmp ?? 0.08; put(ac); };
+export const handOut = (ac) => { got(ac); handsOf(ac); };
 // what happened: [{ kind, part, a: its numbers, off: the parts of a piece that came off, hull: its hull's points }]
 export function happenings(K, n) {
   if (!n) return []; const E = K.E, D = doubles(K, E.events() >>> 0, n * EVN), O = new Int32Array(E.memory.buffer, E.offs() >>> 0, 4096), out = [];
@@ -112,18 +117,14 @@ export function into(env, wind) {
 const run = (ac, env, wind, call) => { const was = ASK.env, K = env ? into(env, wind) : noWorld(), p = enter(ac, K); let r; try { r = call(K, p, p - 32); } finally { ASK.env = was; leave(ac, K, p); } return [K, r]; };
 
 // a vehicle's block lent to what else moves it (the traffic it shoves: trafficK.js contacts), in the module K: f(its block, its counts, a number of its own)
-let ids = 0; export const lent = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32, (ac.kid ||= ++ids)); } finally { leave(ac, K, p); } };
+let ids = 0; export const kidOf = (ac) => (ac.kid ||= ++ids), lent = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32, kidOf(ac)); } finally { leave(ac, K, p); } };
 
 // its block, only to read what it is doing (its effects: effects.js, sonic.js), in the module K: f(its block, its counts)
 export const seen = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32); } finally { leave(ac, K, p, true); } };
 
 // what it says happened, the vehicle told first (kern/vessel.h did), in the module it happened in
 const told = (ac, [K, n]) => { if (n && ac.vessel?.p) K.E.vsDid(ac.vessel.p); return happenings(K, n); };
-export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; return told(ac, run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, (ac.kid ||= ++ids), env.groundHeightAtSpawn || 0))); };
-// a whole frame of the flight (playK.js): f(E, its block, its counts, a number of its own) -> what happened
-export const frame = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => f(K.E, p, c, (ac.kid ||= ++ids))); return happenings(K, n); };
-// a frame of the flight in one call (roundK.js), its World's own wind and ground: f(E, its block, its counts, a number of its own) -> what f does
-export const whole = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const was = ASK.env, K = WorldK.of(env.world), p = enter(ac, K); ASK.env = env; try { return f(K.E, p, p - 32, (ac.kid ||= ++ids)); } finally { ASK.env = was; leave(ac, K, p); } };
+export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; return told(ac, run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, kidOf(ac), env.groundHeightAtSpawn || 0))); };
 export const substep = (ac, dt, env) => told(ac, run(ac, env, true, (K, p, c) => K.E.substep(p, c, dt)));
 export const damage = (ac, part, amount) => told(ac, run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)));
 export const breakOff = (ac, part, why) => told(ac, run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))));

@@ -1,7 +1,7 @@
 // Node suite: what the game stands on and runs into (kern/world.h, src/worldK.js), at every place: the ground answers a height and
 // an upward normal all over, along roads, decks, tunnels, rivers, the airfield and the launch pad; past the core the outer tiles
 // give the World's own heights; rays and points meet the built structures.
-import { placed } from './ref/sites/placed.js';
+import { placed } from './built.js';
 import { parkModel } from '../models/placeModels.mjs';
 import { pointsOf } from '../bake/points.mjs';
 import * as THREE from 'three';

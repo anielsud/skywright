@@ -18,8 +18,14 @@ import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
 import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
-import { standing } from './ref/hits.js';
+import { standing } from './node/world.mjs';
 
+const OUTFITS = ['jet', 'space', 'light', 'warbird', 'racer', 'heli', 'medic', 'driver', 'mx', 'sport', 'boat', 'airline']; // (kern/folk/outfit.h's)
+// How deep a person with feet at f is in the vehicle's parts: the most any height up the body is inside a part's box (its hull, its wheels down) widened by the body's radius, sideways. 0: clear
+function bodyOverlap(ac, f, r = 0.3) {
+  const P = new THREE.Vector3(), inv = ac.q.clone().invert(), boxes = []; for (const p of ac.parts) { if (!p.alive) continue; const b = new THREE.Box3(); for (const h of p.hull) b.expandByPoint(h); for (const w of p.gear?.wheels || []) for (const s of [-1, 1]) { b.expandByPoint(w.top); b.expandByPoint(new THREE.Vector3(0, s * w.r, s * w.r).add(w.top).addScaledVector(w.dir, w.len)); } if (!b.isEmpty()) boxes.push(b); }
+  let o = 0; for (let k = 0; k < 9; k++) { P.set(f.x, f.y + 0.3 + k * 0.18, f.z).sub(ac.x).applyQuaternion(inv); for (const b of boxes) { if (P.y < b.min.y || P.y > b.max.y) continue; o = Math.max(o, Math.min(P.x - (b.min.x - r), b.max.x + r - P.x, P.z - (b.min.z - r), b.max.z + r - P.z)); } } return o;
+}
 export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/walker.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'src/collide.js', 'src/flora.js', 'src/world.js', 'tools/test/walker.js', 'tools/test/walls.js', 'tools/test/node/world.mjs'], headless: true };
 const PLACES = ['nyc', 'canyon', 'islands'];
 export function cases() {
@@ -54,11 +60,11 @@ function walkFor(w, env, world, dir, T, { run = true, boxes = null, each = null 
 
 export async function runCase(c, { presets }) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
-  const { Walker, WALK, exitSpot, reach, groundBelow } = await import('../../src/walker.js'), { bodyOverlap } = await import('./ref/walker.js');
+  const { Walker, WALK, exitSpot, reach, groundBelow } = await import('../../src/walker.js');
 
   if (c.kind === 'gait') {
-    const { Crew } = await import('../../src/crew.js'), { OUTFITS } = await import('./ref/people.js'), bad = [];
-    for (const o of Object.keys(OUTFITS)) {
+    const { Crew } = await import('../../src/crew.js'), bad = [];
+    for (const o of OUTFITS) {
       let R; try { R = Crew.of(o, 'none', { stand: true, seed: 1 }); } catch (e) { bad.push(`${o}: ${e.message}`); continue; }
       if (!R.triangles(0, R.root.matrixWorld).length) bad.push(`${o}: no mesh`);
       for (const [sp, stride] of [[0, 0], [0.8, 1.2], [1.6, 1.6], [3, 2.2], [4.8, 2.9]]) for (let k = 0; k < 16; k++) {
@@ -66,7 +72,7 @@ export async function runCase(c, { presets }) {
         if (R.bones.some((x) => !Number.isFinite(x))) { bad.push(`${o} ${sp} m/s phase ${k}/16: not finite`); continue; }
       }
     }
-    add('every outfit\'s standing figure builds and poses', !bad.length, bad.slice(0, 4).join('; ') || `${Object.keys(OUTFITS).length} outfits x 80 poses`);
+    add('every outfit\'s standing figure builds and poses', !bad.length, bad.slice(0, 4).join('; ') || `${OUTFITS.length} outfits x 80 poses`);
     // the gait itself, through a walker on flat ground: the planted foot on the floor, the other off it while it swings
     const up = new THREE.Vector3(0, 1, 0), env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }) };
     const boneAt = (r, b, y) => { const B = r.bones, q = 54 + b * 4; return r.root.localToWorld(new THREE.Vector3(0, y, 0).applyQuaternion(new THREE.Quaternion(B[q], B[q + 1], B[q + 2], B[q + 3])).add(new THREE.Vector3(B[b * 3], B[b * 3 + 1], B[b * 3 + 2]))); }; // (a point y along a bone, in the world)

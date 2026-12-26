@@ -67,7 +67,7 @@ ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zippe
 # not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg|groundmap\.png)$')
 # asked for by the page before its download starts: index.html (preload), src/partModels.js, hangarEnv.js, plantModels.js, placeModels.js, crew.js, crowd.js, pictures.js (the hangar's), main.js
-EARLY = re.compile(r'assets/(models/(parts|hangar|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
+EARLY = re.compile(r'assets/(models/(parts|rooms|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
 FIRST = re.compile(r'assets/(models|people|hangar|pictures)/')

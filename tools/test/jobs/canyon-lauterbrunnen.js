@@ -220,11 +220,26 @@ async function memQuiet(T) {
   await T.untilFrames(() => { const k = m(); calm = k === last ? calm + 1 : 0; last = k; return calm >= 3; }, { max: 120, what: 'GPU memory to hold still after the fresh start' });
 }
 
+// How deep a person with feet at f is in the vehicle's parts (alive parts' boxes in its own frame, a wheel's whole tyre),
+// the most at any height up the body, sideways, the body of radius r. 0: clear
+function bodyOverlap(ac, f, r) {
+  const V = ac.x.constructor, q = ac.q.clone().invert(), a = new V(), P = new V(); let o = 0;
+  for (const p of ac.parts) {
+    if (!p.alive) continue;
+    const lo = new V(Infinity, Infinity, Infinity), hi = lo.clone().negate();
+    for (const h of p.hull) { lo.min(h); hi.max(h); }
+    if (p.gear) for (const w of p.gear.wheels) for (const s of [-1, 1]) { a.copy(w.top).addScaledVector(w.dir, w.len); a.y += s * w.r; a.z += s * w.r; lo.min(a); hi.max(a); lo.min(w.top); hi.max(w.top); }
+    if (!Number.isFinite(lo.x)) continue;
+    for (let i = 0; i < 9; i++) { P.set(f.x, f.y + 0.3 + i * 0.18, f.z).sub(ac.x).applyQuaternion(q); if (P.y >= lo.y && P.y <= hi.y) o = Math.max(o, Math.min(P.x - (lo.x - r), hi.x + r - P.x, P.z - (lo.z - r), hi.z + r - P.z)); }
+  }
+  return o;
+}
+
 // On foot (#620): stopped, get out (the GET OUT button showing, the pilot's seat emptied, the walker on the ground beside
 // the vehicle, the walking controls), walk away on the keys (moving, on the ground, never inside the vehicle), walk
 // back (GET IN showing within reach), get in (the pilot back, the car's controls), and drive off.
 async function onFoot(T) {
-  const S = T.S, F = T.F, ac = F.ac, { reach, groundBelow, WALK } = await import('/src/walker.js'), { bodyOverlap } = await import('/tools/test/ref/walker.js');
+  const S = T.S, F = T.F, ac = F.ac, { reach, groundBelow, WALK } = await import('/src/walker.js');
   const btn = () => document.querySelector('[data-act="exit"]'), shown = () => document.querySelector('.touch').classList.contains('can-exit');
   // (from the stunt park's start arch, on the flat: the tour before leaves the buggy wherever its 3 s ended, which on CI's
   // slower frames was up on a stunt structure, where the walk away stepped off the deck's edge)
@@ -234,12 +249,12 @@ async function onFoot(T) {
   S.onAction('exit'); await T.until(() => F.onFoot && !F.blink, { what: 'getting out', timeout: 10 });
   T.advance(1 / 30); // (a frame or two on foot: the button follows in the frame)
   const w = F.walker, g = groundBelow(F.env, w.x.x, w.x.z, w.x.y);
-  T.check('out: the walker stands on the ground beside the vehicle', Math.abs(w.x.y - g.h) < 0.05 && reach(ac, w.x) < WALK.reach && bodyOverlap(ac, w.x) === 0, `${(w.x.y - g.h).toFixed(3)} m off the ground, ${reach(ac, w.x).toFixed(2)} m from the vehicle`);
+  T.check('out: the walker stands on the ground beside the vehicle', Math.abs(w.x.y - g.h) < 0.05 && reach(ac, w.x) < WALK.reach && bodyOverlap(ac, w.x, WALK.radius) === 0, `${(w.x.y - g.h).toFixed(3)} m off the ground, ${reach(ac, w.x).toFixed(2)} m from the vehicle`);
   T.check('out: the seat is empty, the walker shows, walking controls', F.pilot && !F.pilot.root.visible && w.root.visible && S.controls.vehicle === 'walk' && btn().textContent === 'GET IN', `pilot ${F.pilot?.root.visible}, controls ${S.controls.vehicle}, button ${btn().textContent}`);
   const p0 = w.x.clone(); let inside = 0, air = 0;
   S.rig.walkYaw = w.heading + Math.PI; S.rig.look.yaw = 0; // (facing away from the vehicle: walk off)
   S.controls.keys.add('w');
-  try { for (let i = 0; i < 180; i++) { T.advance(1 / 60); if (bodyOverlap(ac, w.x) > 0.02) inside++; if (w.x.y < groundBelow(F.env, w.x.x, w.x.z, w.x.y).h - 0.02) air++; } } finally { S.controls.keys.delete('w'); }
+  try { for (let i = 0; i < 180; i++) { T.advance(1 / 60); if (bodyOverlap(ac, w.x, WALK.radius) > 0.02) inside++; if (w.x.y < groundBelow(F.env, w.x.x, w.x.z, w.x.y).h - 0.02) air++; } } finally { S.controls.keys.delete('w'); }
   const went = Math.hypot(w.x.x - p0.x, w.x.z - p0.z);
   T.check('walking: 3 s on the W key goes somewhere, never under the ground or into the vehicle', went > 3 && !inside && !air, `${went.toFixed(1)} m; ${inside} frames in the vehicle, ${air} under the ground`); // (off a kerb or a berm it drops: fine)
   T.check('walking: GET IN hides away from the vehicle', reach(ac, w.x) > WALK.reach ? !shown() : true, `${reach(ac, w.x).toFixed(1)} m away, button ${shown() ? 'shown' : 'hidden'}`);

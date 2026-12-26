@@ -89,6 +89,7 @@ namespace thinning {
 #include "readouts.h"
 #include "sound.h"
 #include "run.h"
+#include "step.h"
 namespace game {
 EX(answer) double* answer() { return FL.O; }
 static void say(const At& a) { FL.O[0] = a.h; FL.O[1] = a.n.x; FL.O[2] = a.n.y; FL.O[3] = a.n.z; FL.O[4] = a.type; FL.O[5] = a.built; FL.O[6] = a.d; }
@@ -244,7 +245,8 @@ namespace game {
 EX(soNew) Solids* soNew() { Solids* S = (Solids*)halloc(sizeof(Solids)); memset(S, 0, sizeof *S); return S; }
 EX(soFree) void soFree(Solids* S) { S->free(); hfree(S); }
 EX(soAdd) int soAdd(Solids* S, double x, double z, double ux, double uz, double hl, double hw, double y0, double y1, int tile, int dk, int odd) { const double b[6] = {x, z, ux, uz, hl, hw}; return S->add(b, y0, y1, tile, dk, odd, -1, 0); }
-EX(soTake) int soTake(Solids* S, double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain) { return S->take(a, tape, tiles, wide, masks, plain); }
+EX(soTake) int soTake(Solids* S, double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain, int nw, int nm, int name) { return S->take(a, tape, tiles, wide, masks, plain, nw, nm, name); }
+EX(soTold) const double* soTold(const Solids* S, int tape) { return S->told.p[tape].a; } // (an answer's numbers, where they lie)
 EX(soDrop) int soDrop(Solids* S, int tile) { return S->drop(tile); }
 EX(soFind) int soFind(Solids* S, double x, double z, int dk) { return S->find(x, z, dk); }
 EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); FL.O[0] = c ? (double)(uptr)c->k.p : 0; return c ? c->k.n : 0; }
@@ -386,7 +388,6 @@ EX(thingsPicture) void thingsPicture(Things* t, int k, u32 id, u32 how, int flip
 EX(thingsRows) void thingsRows(Things* t, int n, const float* M) { t->rowsOf(n, M); }
 // n: its corners' bytes, its ranges, whether it's posed as a whole; A: its lists (vehicle.cpp Attr); boxes: a range's own each, or 0; round: a box round it all, or 0; err: thinned that much for further off
 EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const void* A, const void* ix, const void* R, const double* M, const float* boxes, const float* round, double err, const float* at) { return t->vehicle(coat, (const painting::Attr*)A, ix, n[0], (const painting::Range*)R, n[1], M, boxes, (const Box*)round, err, n[2], at); }
-EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float* col, const float* lam) { t->strung(n, pos, col, lam); }
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
 // the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it
@@ -397,6 +398,7 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "flora.h"
 #include "setup.h"
 #include "cityStream.h"
+#include "touch.h"
 #include "json.h"
 #include "packed.h"
 #include "png.h"

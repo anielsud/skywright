@@ -2,15 +2,15 @@
 // taxiway, the apron (its lines where STANDS says) and the floodlights' glow, the blast pads, the fence, the signs' faces and the name board; the lettering there, its place, its way up and how wide it is.
 import { createHash } from 'node:crypto';
 import { worldAt } from './node/world.mjs';
-import { tilePixels } from './ref/airfieldWas.js';
 import { STANDS, APRON_MASTS } from '../../src/airportPlan.js';
 
-export const nodeSuite = { files: ['kern/airpaint.h', 'kern/ink.h', 'kern/airside.h', 'kern/airport.h', 'vendor/kern/game.js', 'src/sitesK.js', 'src/airportPlan.js', 'src/world.js', 'tools/test/ref/airfieldWas.js', 'tools/test/airpaint.js'], headless: true };
+export const nodeSuite = { files: ['kern/airpaint.h', 'kern/ink.h', 'kern/airside.h', 'kern/airport.h', 'vendor/kern/game.js', 'src/sitesK.js', 'src/airportPlan.js', 'src/world.js', 'tools/test/airpaint.js'], headless: true };
 export const cases = () => ['islands', 'canyon'].map((id) => ({ id: `the airfield's pictures, ${id}`, place: id, world: id, cost: 2 }));
 
 const PICS = ['stripA', 'stripB', 'taxi', 'conn', 'apron', 'glow', 'grain', 'blast', 'chain', 'signs', 'board', 'lit'], hash = (d) => createHash('md5').update(d).digest('hex');
 // (the painter's as release 579d65166 had it, with no lettering sheet: 1800 x 45 m of runway, seeds 101 and 301)
 const WAS = { stripA: '4b88d56691b6203d9d4d0c22247d0c06', stripB: '6d53b4286df1ad2b836645973d03725d', taxi: '99d4f5e631afe5afe4367737f5117bf6', conn: '87cbce8b960132d0ce6fa975584ebb40', apron: '1f8d02b5669ca155b570454f182784af', glow: 'd3b37ab3a61311a29e70723e6aae6c51' };
+const GRAIN = '81e8b3472f03a7e49abd78e37209fb24';
 // a texel as a canvas would address it (the data's bottom row is first)
 const at = ({ data, w, h }, x, y) => { const o = ((h - 1 - Math.floor(y)) * w + Math.floor(x)) * 4; return [data[o], data[o + 1], data[o + 2], data[o + 3]]; };
 const is = (p, r, g, b, e = 0) => Math.abs(p[0] - r) <= e && Math.abs(p[1] - g) <= e && Math.abs(p[2] - b) <= e;
@@ -23,7 +23,7 @@ export async function runCase(c) {
   const { world: W } = await worldAt(c.place), { E, p: A } = W.air, out = [], t = (name, bad) => out.push({ name: `${c.place}: ${name}`, ok: !bad.length, why: bad.slice(0, 6).join(', ') });
   const need = (L) => L.filter(([, ok]) => !ok).map(([n]) => n), P = (name, plain = 0) => { E.areset(); const o = E.aalloc(8) >>> 0, a = E.airPicture(A, PICS.indexOf(name), plain, o) >>> 0, [w, h] = new Int32Array(E.memory.buffer, o, 2); return { w, h, data: new Uint8Array(E.memory.buffer, a, w * h * 4).slice() }; };
   t('without their words, byte for byte as they were', Object.entries(WAS).filter(([k, h]) => hash(P(k, 1).data) !== h).map(([k]) => k));
-  { const d = P('grain').data, w = tilePixels(99, 256, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 150, 120); let n = 0; for (let y = 0; y < 256; y++) for (let k = 0; k < 1024; k++) if (d[(255 - y) * 1024 + k] !== w[y * 1024 + k]) n++; t("the tarmac's fine noise as it was", n ? [`${n} bytes`] : []); }
+  t("the tarmac's fine noise as it was", hash(P('grain').data) === GRAIN ? [] : ['other bytes']);
   const ppm = 4096 / 1800, a = P('stripA'), bare = P('stripA', 1), [R] = W.runways;
   t('a runway strip: its markings and its asphalt', need([['left edge', white(at(a, 16, 2000))], ['right edge', white(at(a, 496, 2000))], ['centreline', white(at(a, 256, 135 * ppm))], ['centreline gap', grey(at(a, 256, 160 * ppm))],
     ['threshold bar', white(at(a, 43, 40))], ['its gap', grey(at(a, 57, 40))], ['the far threshold bar', white(at(a, 43, 4096 - 40))], ['aiming point', white(at(a, 358, 900))], ['far aiming point', white(at(a, 154, 4096 - 900))], ['asphalt', grey(at(a, 100, 2000))]]));

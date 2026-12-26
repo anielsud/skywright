@@ -8,12 +8,6 @@ import { put } from './worksK.js';
 export const FLOW_TIERS = { low: [7, 4, 4, 64], medium: [9, 5, 6, 88], high: [11, 6, 8, 104], ultra: [13, 7, 10, 120] };
 const F64 = (E, L) => put(E, Float64Array.from(L)), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _c = new THREE.Vector3();
 
-// a shock: an open cone, its point at the origin, opening along +z to 1 at z = 1; v from 0 there to 1
-export function shockCone() {
-  const g = new THREE.CylinderGeometry(0, 1, 1, 64, 8, true); g.translate(0, -0.5, 0); g.rotateX(-Math.PI / 2);
-  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); return g;
-}
-
 export class TunnelFlow {
   // tier: FLOW_TIERS key. box: the tunnel's test section in world space ({ x0, x1, y0, y1, zRake, zEnd }).
   constructor(tier, box) {

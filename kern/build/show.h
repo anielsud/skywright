@@ -9,6 +9,7 @@
 //  - Hot (past Mach 1): a pass of the glow alone over the lean ones; the whole program has it in it.
 #pragma once
 #include "build/coats.h"
+#include "build/album.h"
 #include "build/seen.h"
 namespace build {
 struct Thing : Drawn { i32 lot, hurt, ver, solo, fold, todo; float col[4]; }; // (a lot of its, or of a hurt part's, or a loose piece; todo: baked later)
@@ -16,7 +17,7 @@ struct Loose { Coat c; Shp s; double M[16]; }; // (a piece of the page's own: a 
 enum { MORE = 1, ASKS = 2 };
 
 struct Show : Coats {
-  Vehicle* V; i32 sent, nRow, across, high, made, lit, drew, born, tris; double* key; List<Loose> X; List<Thing> T; List<i32> ask;
+  Vehicle* V; Album* al; List<i32> takes; i32 sent, nRow, across, high, made, lit, drew, born, tris; double* key; List<Loose> X; List<Thing> T; List<i32> ask;
 
   // a piece drawn by itself, by number: the vehicle's own (V->O), then the page's
   const Coat& coatOf(int k) const { return k < V->O.n ? coat(V->N.p[V->O.p[k].node].paint) : X.p[k - V->O.n].c; }
@@ -43,14 +44,17 @@ struct Show : Coats {
 
 
   // ---- a frame (begun by the page, penBegin: the frame's numbers are in the arena)
-  bool hasPics(const Coat& c) { bool ok = true; for (int k = 0; k < M_NORMAL; k++) { const int p = c.map[k]; if (!p || pictAt(p).got) continue; ok = false; bool in = false; for (int i = 0; i < ask.n; i++) in |= ask.p[i] == p; if (!in) ask.add() = p; } return ok; }
+  // picture p, worn as the album has it: false: it hasn't
+  bool wears(int p) { const Album::Held* e = al->worn(p); if (!e) return false; takes.add() = p; const Lies l = liesOf(p); picture(p, e->id, l.how, l.flip, PIX.p[p].neutral, l.m); return true; }
+  bool hasPic(int p) { if (!p || pictAt(p).got || wears(p)) return true; for (int i = 0; i < ask.n; i++) if (ask.p[i] == p) return false; ask.add() = p; return false; }
+  bool hasPics(const Coat& c) { bool ok = true; for (int k = 0; k < M_NORMAL; k++) ok &= hasPic(c.map[k]); return ok; }
   void start() {
-    blanks();
+    blanks(); takes.n = 0; if (S.n) { S.data = texture(6, S.n, game::RGBA32F); texels(S.data, 6, S.n, S.lay, (u32)S.n * 96); }
     nRow = V->W.n; const int n = nRow * 2; across = n < PER_ROW ? (n ? n : 1) : PER_ROW; high = (n + PER_ROW - 1) / PER_ROW; if (high < 1) high = 1; table = texture(across * 4, high, game::RGBA32F); lit = drew = wantFar = heatSent = 0; made = 1;
   }
   // everything it should be drawn with, there: made, as much as one call should -> whether that was all (or it asks for pictures first)
   bool built(const Seen& f) {
-    ask.n = 0; if (!lit) { for (int k = 0; k < V->G.n; k++) hasPics(coat(V->G.p[k].paint)); for (int k = 0; k < V->O.n + X.n; k++) if (lone(k)) hasPics(coatOf(k)); for (int h = 0; h < V->H.n; h++) for (int k = 0; k < V->H.p[h].G.n; k++) hasPics(coat(V->H.p[h].G.p[k].paint)); if (ask.n) return true;
+    ask.n = 0; if (!lit) { hasPic(S.pic); for (int k = 0; k < V->G.n; k++) hasPics(coat(V->G.p[k].paint)); for (int k = 0; k < V->O.n + X.n; k++) if (lone(k)) hasPics(coatOf(k)); for (int h = 0; h < V->H.n; h++) for (int k = 0; k < V->H.p[h].G.n; k++) hasPics(coat(V->H.p[h].G.p[k].paint)); if (ask.n) return true;
       for (int k = 0; k < V->G.n; k++) { const Lot& g = V->G.p[k]; if (!(g.ix ? g.ni : g.nv)) continue; Thing& t = T.add(); t.lot = k; t.hurt = t.solo = -1; t.fold = g.fold; t.kind = leanLot(coat(g.paint), g.fold); t.todo = -1; tris += g.ni / 3; }
       for (int k = 0; k < V->O.n + X.n; k++) { if (!lone(k)) continue; Thing& t = T.add(); t.lot = t.hurt = -1; t.solo = k; t.kind = leanSolo(coatOf(k)); t.todo = -1; } lit = 1; }
     // (a part knocked about: made again when its lists were, gone with them)
@@ -83,15 +87,15 @@ struct Show : Coats {
     if (t.lmesh && (hue || t.ver != s.ver || (clear && t.kind != mat::vehicle_lean_unlit))) { gone(t); t.ver = s.ver; Coat d = c; for (int e = 0; e < 3; e++) d.c[e] = t.col[e]; d.opacity = t.col[3]; make(t, d, 0, 0, &s, 1, false); return; } // (baked: again)
     if (clear) for (u32 m : t.lmi) if (m) coated(m, c, t.kind, t.col[3]); if ((hue || clear) && t.mi) put4(t.mi, low::diffuse, t.col); if (t.ver != s.ver) { t.ver = s.ver; if (t.mesh) again(t.mesh, 0, s.a[S_POS], (u32)s.nv * 12); }
   }
-  void end_() { for (int k = 0; k < X.n; k++) { for (const void* a : X.p[k].s.a) hfree((void*)a); hfree((void*)X.p[k].s.ix); } X.end(); T.end(); ask.end(); hfree(key); noCoats(); hfree(this); }
+  void end_() { for (int k = 0; k < X.n; k++) { for (const void* a : X.p[k].s.a) hfree((void*)a); hfree((void*)X.p[k].s.ix); } X.end(); T.end(); ask.end(); hfree(key); if (al->live()) for (int k = 0; k < takes.n; k++) al->leave(takes.p[k]); takes.end(); noCoats(); hfree(this); }
 };
 }
-// ---- what the page calls. room: 0 a flight's, 1 the builder's (its lean paint a few lots a frame), 2 a picture's (all at once); hot: it can glow; fine: its cabins have their finish
-EX(showNew) build::Show* showNew(build::Vehicle* V, int room, int hot, int fine) { using namespace build; Show* s = (Show*)halloc(sizeof(Show)); memset((void*)s, 0, sizeof(Show)); s->V = V; s->room = room; s->hot = hot; s->fine = fine; s->cuts = 2; return s; }
+// ---- what the page calls. al: its layer's pictures; room: 0 a flight's, 1 the builder's (its lean paint a few lots a frame), 2 a picture's (all at once); hot: it can glow; fine: its cabins have their finish
+EX(showNew) build::Show* showNew(build::Vehicle* V, build::Album* al, int room, int hot, int fine) { using namespace build; Show* s = (Show*)halloc(sizeof(Show)); memset((void*)s, 0, sizeof(Show)); s->V = V; s->al = al; s->room = room; s->hot = hot; s->fine = fine; s->cuts = 2; return s; }
 // a spot light's numbers (12), laid into the paint
 EX(showKey) void showKey(build::Show* s, const double* k) { if (!s->key) s->key = (double*)halloc(96); memcpy(s->key, k, 96); }
-// its scheme: its layers' numbers there and here (24 floats each), its art there
-EX(showScheme) void showScheme(build::Show* s, u32 data, u32 art, u32 how, int flip, int n, const float* lay) { build::Livery& S = s->S; hfree(S.lay); S = {data, art, how, flip, n, (float*)halloc(n * 96 + 16), 0}; memcpy(S.lay, lay, n * 96); }
+// its scheme: its layers' numbers (24 floats each), its art: a picture's number
+EX(showScheme) void showScheme(build::Show* s, int art, int n, const float* lay) { build::Livery& S = s->S; hfree(S.lay); S = {0, 0, 0, art ? build::liesOf(art).flip : 0, n, (float*)halloc(n * 96 + 16), art}; memcpy(S.lay, lay, n * 96); }
 // lamps: n of them: where (3), colour and on (4), what each does (8)
 // a piece of the page's own (before the first frame): its paint (src/paints.js record), its lists (S_*, floats but for the light's), its corners, where it is in the vehicle -> which of the frame's pieces it is
 EX(showLoose) int showLoose(build::Show* s, const double* d, const i32* w, int nv, int ni, int wide, const u32* lists, const void* ix, const double* M) {
@@ -99,9 +103,10 @@ EX(showLoose) int showLoose(build::Show* s, const double* d, const i32* w, int n
   const auto keep = [](const void* p, int n) { void* q = halloc(n); memcpy(q, p, n); return q; }; for (int k = 0; k < S_LISTS; k++) if (lists[k]) x.s.a[k] = keep((const void*)(uptr)lists[k], nv * Z[k]); if (ix) x.s.ix = keep(ix, ni * wide); return s->V->O.n + s->X.n - 1;
 }
 EX(showLamps) void showLamps(build::Show* s, int n, const float* pos, const float* col, const float* lam) { s->strung(n, pos, col, lam); }
-// picture k there: its texture, its sampler, where it lies; again: the same, changed (what wears it wears the new one: after penBegin)
-EX(showPicture) void showPicture(build::Show* s, int k, u32 id, u32 how, int flip, int plain, const double* m) { s->picture(k, id, how, flip, plain, m); }
-// a frame (after penBegin) -> MORE: again at once, there's more to make (what's written sent on first); ASKS: it needs pictures first: showAsks, their numbers after how many
+// (after penBegin) picture k, on its way: a dark one till then; in: what wears it wears it
+EX(showLate) void showLate(build::Show* s, int k) { s->picture(k, s->al->dark(), game::NEAREST, 0, PIX.p[k].neutral, build::liesOf(0).m); }
+EX(showCame) int showCame(build::Show* s, int k) { return s->wears(k); }
+// a frame (after penBegin) -> MORE: again at once, there's more to make (what's written sent on first); ASKS: it needs pictures its album hasn't: showAsks, their numbers after how many
 EX(showFrame) int showFrame(build::Show* s, build::Seen* f) { return s->frame(*f); }
 EX(showAsks) const i32* showAsks(const build::Show* s) { i32* o = anew<i32>(s->ask.n + 1); o[0] = s->ask.n; memcpy(o + 1, s->ask.p, s->ask.n * 4); return o; }
 EX(showSize) int showSize(int what) { return what ? (int)build::SOLO_N : (int)sizeof(build::Seen); }

@@ -49,7 +49,7 @@ function lightMat() {
 }
 
 
-function regTexture(text, dark) {
+export function letters(text, dark) {
   return cached('regTex' + text + dark, () => {
     const w = 1024, h = 256, c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d');
@@ -112,7 +112,7 @@ export const PM = {
   tyre: () => cached('tyre', () => { const t = tyreTexture(); return new THREE.MeshStandardMaterial({ color: 0x1b1b1c, metalness: 0, roughness: 0.92, roughnessMap: t, bumpMap: t, bumpScale: 2 }); }),
   seat: () => cached('seat', () => new THREE.MeshStandardMaterial({ color: 0x24262a, metalness: 0, roughness: 0.85 })),
   // registration letters (dark on light paint, light on dark paint) and wing roundels
-  reg: (text, paint) => { const dark = lum(paint) > 0.35; return decalMat('reg' + text + dark, regTexture(text, dark)); },
+  reg: (text, paint) => { const dark = lum(paint) > 0.35; return decalMat('reg' + text + dark, letters(text, dark)); },
   roundel: () => decalMat('roundel', roundelTexture()),
   // wingtip position lights (green right / red left, from the mirror sign, with strobe), fin beacon, landing-light lens; see lightGeometry()
   light: lightMat,

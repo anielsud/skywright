@@ -1,15 +1,12 @@
 // The boats, the helicopter, the plane in the circuit and a city's traffic lights: the page's side of their compiled code
-// (kern/movers.h). What they look like is made in traffic.js and signals.js; where they are is in there, and drawn from there (thingsK.js).
+// (kern/movers.h). What they look like is there too (kern/roam.h, rigs.h).
 import * as THREE from 'three';
 import { putIn } from './kernMod.js';
-import { WorldK, noWorld } from './worldK.js';
+import { WorldK } from './worldK.js';
 
-export const HELI = 0, PLANE = 1, LAPS = 1024, NEAR = 1, FAR = 2; // (kern/movers.h)
-const _m = new THREE.Matrix4(), IDENT = new THREE.Matrix4();
-const rows = (m, out, o) => { const e = m.elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[o + r * 4 + c] = e[c * 4 + r]; };
-
+export const HELI = 0, PLANE = 1, LAPS = 1024; // (kern/movers.h)
 export class MoversK {
-  constructor(world) { this.world = world; this.nB = 0; this.at = [new THREE.Vector3(), new THREE.Vector3()]; this.land = 0; this.n = [0, 0]; this.make(WorldK.of(world), 0); }
+  constructor(world) { this.world = world; this.nB = 0; this.at = [new THREE.Vector3(), new THREE.Vector3()]; this.land = 0; this.make(WorldK.of(world), 0); }
   make(W, was) { const E = (this.E = (this.W = W).E); this.p = E.mvNew(was, this.world.waterLevel) >>> 0; this.q = [0, 2].map((k) => E.mvAt(this.p, k) >>> 0); }
   // (the World's module was made again: all of it into the new one)
   here() { const W = WorldK.of(this.world); if (W === this.W) return; const E = this.E, b = new Uint8Array(E.memory.buffer, this.p, E.mvSize()).slice(); W.E.areset(); this.make(W, putIn(W.E, b, W.E.aalloc)); }
@@ -22,13 +19,6 @@ export class MoversK {
     for (let k = 0; k < LAPS; k++) { const u = k / LAPS, p = at(u), a = at(u + 0.004), b = at(u + 0.012); f.copy(a).sub(p).normalize(); g.copy(b).sub(a).normalize(); const turn = f.z * g.x - f.x * g.z;
       q.setFromUnitVectors(N, f).multiply(roll.setFromAxisAngle(Z, Math.max(-0.6, Math.min(0.6, turn * 25)))); d.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w], k * 7); }
     this.E.areset(); this.E.mvLap(this.p, this.tmp(d), curve.getLength());
-  }
-  // a rig's pieces: L: [{ o (a mesh under root, which stands at the origin), when }], spins: [{ o, axis }]: what turns, in the order of the rig's spins
-  rig(k, L, spins, dist) {
-    const d = new Float64Array(L.length * 24), n = new Int32Array(L.length * 3); L.forEach(({ o, when }, i) => {
-      let s = -1; for (let a = o; a && s < 0; a = a.parent) s = spins.findIndex((x) => x.o === a); const A = s < 0 ? o.matrixWorld : spins[s].o.matrixWorld;
-      rows(A, d, i * 24); rows(s < 0 ? IDENT : _m.copy(A).invert().multiply(o.matrixWorld), d, i * 24 + 12); n.set([s < 0 ? -1 : spins[s].axis, Math.max(0, s), when], i * 3); });
-    this.E.areset(); this.n[k] = L.length; this.E.mvRig(this.p, k, this.tmp(d), this.tmp(n), L.length, dist);
   }
   // where the aircraft are, as the flight's frame left them (kern/round.h Out)
   put(h, land, p) { this.at[HELI].set(...h); this.land = land; this.at[PLANE].set(...p); }

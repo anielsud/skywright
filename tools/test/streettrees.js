@@ -6,14 +6,14 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { decodeStreetTrees, cellTrees } from './ref/setting/streetTrees.js';
+import { decodeStreetTrees, cellTrees } from './node/streettrees.mjs';
 import { CELL, STRIDE, WoodsK } from '../../src/woodsK.js';
 import { mappedOf } from '../../src/mapped.js';
 import { GroundK } from '../../src/groundK.js';
 import { Ground } from '../../src/ground.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/streetTrees.js', 'kern/flora.h', 'src/woodsK.js', 'src/flora.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/realworld/streettrees.py', 'tools/test/streettrees.js'], headless: true };
+export const nodeSuite = { files: ['src/streetTrees.js', 'kern/flora.h', 'tools/test/node/streettrees.mjs', 'src/woodsK.js', 'src/flora.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/realworld/streettrees.py', 'tools/test/streettrees.js'], headless: true };
 export function cases() { return [{ id: 'street trees nyc', cost: 1 }]; }
 
 export async function runCase() {

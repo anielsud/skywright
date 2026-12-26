@@ -1,35 +1,18 @@
-// The roads' page side in C++ (kern/roadTiles.h, src/roadsK.js) against the JavaScript it replaced (ref/roads/page.js), over the same World, bit for bit:
-//  tiles     which road, junction box and plaza is whose; along a camera's way: the jobs, array by array, in the same order; the tiles built, a step at a time; what each left out to the
-//            baked layout; the lamps' posts, placed again as chunks of the layout come in; what update says
-//  drawn     the two layers that draw them beside what they were over three.js meshes (ref/airlayers/): the same shown, nothing sent while nothing changes, no block left behind; a ribbon
-//            wholly under the layout's drawn chunks hidden, and back; and the same at a place with no baked layout
+// The road tiles' page side (kern/roadTiles.h, src/roadsK.js) over a World:
 //  dropped   where New York's new ground is: no triangle, no post of the old roads; elsewhere every one there was
-//  lanes     the same in the stream pool's workers (made of handlers here, answering when told to): the same blocks, heights asked for or read there; every lane given back:
+//  lanes     made in the stream pool's workers (made of handlers here, answering when told to): the same blocks as in place, heights asked for or read there; every lane given back:
 //            done, wanted now, the worker failing, the World gone mid-job
-import * as THREE from 'three';
 import { STEP } from '../../src/stepClock.js';
 import { roadPlace, RIBBONS, STRUCTURES } from '../../src/roadsK.js';
 import { Runner, GROUND, NET, BAD } from '../../src/jobsK.js';
 import { WorldK } from '../../src/worldK.js';
 import { streamPool } from '../../src/pool.js';
 import { outOf, putIn } from '../../src/kernMod.js';
-import { layerDefs } from '../../src/gfx/layers.js';
-import { idsFrom } from '../../src/penIds.js';
-import { buildRoadMeshes } from './ref/roads/page.js';
-import { jobOf, answerOf } from './ref/roads/block.js';
-import { pageCore } from './node/pagecore.mjs';
-import { beside, drawn, PAGE } from './node/beside.mjs';
-import { DEFS as WAS } from './ref/airlayers/defs.js';
-const LAYERS = ['roads', 'roadStructures'], IDS = ['world.roadGroup.ribbons', 'world.roadGroup.structures'];
-for (const f of LAYERS) { await import(`../../src/gfx/layers/${f}.js`); await import(`./ref/airlayers/${f}.js`); }
-export const nodeSuite = { files: ['kern/stood.h', 'kern/roadTiles.h', 'kern/roadFlow.h', 'kern/door.h', 'src/groundDoor.js', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/queue.h', 'src/pool.js', 'src/roads.js', 'src/soilK.js', 'kern/scene.h', 'src/thingsK.js', ...LAYERS.map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/roads/*.js', ...LAYERS.map((f) => `tools/test/ref/airlayers/${f}.js`), 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/roadtilesk.js'], headless: true };
-const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
-export const cases = () => [...PLACES.flatMap((loc) => ['low', 'high'].map((q) => ['tiles', loc, q])), ['tiles', 'islands', 'low', true], ['lanes', 'islands', 'low'], ['lanes', 'nyc', 'low'], ['dropped', 'nyc', 'low']].map(([what, loc, q, bare]) => ({ id: `${what} ${loc} ${q}${bare ? ', no baked layout' : ''}`, what, loc, q, bare, world: loc, cost: loc === 'nyc' ? 30 : 8 }));
+import { answerOf } from './node/roadblock.mjs';
+export const nodeSuite = { files: ['kern/stood.h', 'kern/roadTiles.h', 'kern/roadFlow.h', 'kern/door.h', 'src/groundDoor.js', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/queue.h', 'src/pool.js', 'src/roads.js', 'src/soilK.js', 'kern/scene.h', 'src/thingsK.js', 'tools/test/node/roadblock.mjs', 'tools/test/roadtilesk.js'], headless: true };
+export const cases = () => [['lanes', 'islands', 'low'], ['lanes', 'nyc', 'low'], ['dropped', 'nyc', 'low']].map(([what, loc, q]) => ({ id: `${what} ${loc} ${q}`, what, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 8 }));
 
-const same = (a, b) => a.length === b.length && !a.some((v, i) => v !== b[i] && !(v !== v && b[i] !== b[i])), str = JSON.stringify;
-// a job as it was put together before: the network's points two by two as numbers, only bridges and tubes flagged
-const asWas = (type, A) => { if (type !== 'net') return A; const [C, st, X, F, ...r] = A, x = r[8], z = r[9], P = X.length ? X : new Float64Array(x.length * 2); if (!X.length) for (let i = 0; i < x.length; i++) { P[i * 2] = x[i] / C[3]; P[i * 2 + 1] = z[i] / C[3]; } return [C.slice(0, 3), st, P, F.map((f) => (f & 5 ? 1 : 0)), ...r.slice(0, 8)]; };
-const listen = (jobs, L, read) => { const run = jobs.run.bind(jobs); jobs.run = (type, make, here) => { L.push([type, read(type, make())]); return run(type, make, here); }; };
+const same = (a, b) => a.length === b.length && !a.some((v, i) => v !== b[i] && !(v !== v && b[i] !== b[i]));
 // what a place's own World (Low) gives another quality's roads: nothing here reads more of it than its tier
 const tier = (w, q) => (q === w.qName ? w : Object.create(w, { qName: { value: q } }));
 // two answers' blocks: every array of one the other's (between them, where they're lined up, there's nothing meant)
@@ -37,50 +20,13 @@ const flat = (v) => (ArrayBuffer.isView(v) ? [v] : v && typeof v === 'object' ? 
 const near = (T, x, z) => Math.hypot(T.x - x, T.z - z);
 
 export async function runCase(c) {
-  const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), get = document.getElementById; document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id));
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), w = tier(world, c.q), A = w.layout?.active, was = STEP.on, LY = world.layout; if (A && 'off' in A) A.off++; if (c.bare) { const K = WorldK.of(world); for (const [k, s] of [...K.at]) K.out(k, s); world.layout = null; } /* (its chunks out of the C++'s ground too: in again as they're asked for) */ /* (no chunk meshed but those asked for here) */
-  try { await CASES[c.what]({ w, c, ok, add: (name, bad, why = '') => ok(name, !bad, bad || why), chunk: (k) => { A.off--; try { return A.get(k); } finally { A.off++; } } }); } finally { STEP.on = was; world.layout = LY; if (A && 'off' in A) A.off--; document.getElementById = get; idsFrom(null); }
+  const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) });
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), w = tier(world, c.q), A = w.layout?.active, was = STEP.on; if (A && 'off' in A) A.off++; /* (no chunk meshed) */
+  try { await CASES[c.what]({ w, ok, add: (name, bad, why = '') => ok(name, !bad, bad || why) }); } finally { STEP.on = was; if (A && 'off' in A) A.off--; }
   return out;
 }
 
 const CASES = {
-  async tiles({ w, c, ok, add, chunk }) {
-    const net = w.net, O = buildRoadMeshes(w, net), N = roadPlace(w, net), o = O.userData, n = N.userData, jo = [], jn = []; listen(o.jobs, jo, (t, a) => a); n.hear((kind, b) => { const t = kind === NET ? 'net' : 'tile'; jn.push([t, asWas(t, jobOf(t, b))]); }); STEP.on = true;
-    // whose is what
-    const T = o.tiles, U = n.tiles, no = new Map((net.junctions || []).map((B, i) => [B, i])), na = new Map((net.areas || []).map((B, i) => [B, i])); let bad = T.length === U.length ? '' : `${U.length} tiles, not ${T.length}`;
-    T.forEach((t, i) => { const u = U[i]; bad ||= u.key !== t.key || u.x !== t.x || u.z !== t.z ? `tile ${i}: ${u.key}, not ${t.key}` : !same(u.roads, t.roads) ? `${t.key}: its roads` : !same(u.juncs, (t.juncs || []).map((B) => no.get(B))) ? `${t.key}: its junctions` : !same(u.plazas, (t.plazas || []).map((B) => na.get(B))) ? `${t.key}: its plazas` : ''; });
-    add('the tiles', bad, `${T.length} of them, ${net.roads.length} roads, ${no.size} junctions, ${na.size} plazas`);
-    // the layers over each
-    const PN = await pageCore(), PO = await pageCore(); idsFrom({ reserveIds(k, m) { const [a, b] = [PN, PO].map((q) => q.gfx.reserveIds(k, m)); if (a === b) return a; (a < b ? PN : PO).gfx.reserveIds(k, Math.abs(a - b)); PN.gfx.reserveIds(k, m); return PO.gfx.reserveIds(k, m); } }); /* (the C++ draws in both: numbers neither has) */ const def = (id) => layerDefs().find((d) => d.id === id), fly = (G) => ({ world: Object.create(w, { roadGroup: { value: G } }) }), LN = [], LO = [];
-    for (const id of IDS) { LN.push(await PN.layer(def(id), fly(N))); LO.push(await PO.layer(WAS.get(id), fly(O))); } const cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5);
-    const left = (t) => (t.skip || []).map(([k, x]) => (k === 'roads' ? [0, x] : k === 'juncs' ? [1, no.get(x)] : [2, na.get(x)])), seen = { built: 0, left: 0, again: 0, posts: 0, tiles: 0, frames: 0, kinds: new Set() }; let step = '', say = '', busy = '', lay = '', lamps = '', draw = '', idle = 0, at = 0;
-    const heard = (when) => { for (; at < Math.max(jo.length, jn.length); at++) { const [a, b] = [jo[at], jn[at]]; if (!a || !b || a[0] !== b[0]) { step ||= `${when}: job ${at} ${b?.[0] ?? 'not there'}, not ${a?.[0] ?? 'there'}`; continue; } const k = a[1].findIndex((v, q) => !same(v, b[1][q])); if (k >= 0) { const v = a[1][k], u = b[1][k], i = v.findIndex((e, q) => e !== u[q]); step ||= `${when}: job ${at} (${a[0]}), array ${k}: ${u.length} numbers, not ${v.length}; ${i}: ${u[i]}, not ${v[i]}`; } seen.kinds.add(a[0]); } };
-    const look = (when, whole = true) => {
-      heard(when); T.forEach((t, i) => { const u = U[i]; if (t.built !== u.built) step ||= `${when}: ${t.key} ${u.built ? 'built' : 'not built'}`; if (!t.built) return; if (!same(left(t).flat(), u.left.flat())) lay ||= `${when}: ${t.key} left out ${u.left.length}, not ${left(t).length}: ${str(u.left.slice(0, 3))}, not ${str(left(t).slice(0, 3))}`; seen.left = Math.max(seen.left, left(t).length);
-        const p = Float32Array.from(t.poles ? t.lampPoles : []); if (!same(p, u.posts)) { const k = p.findIndex((v, q) => v !== u.posts[q]); lamps ||= `${when}: ${t.key} ${u.posts.length / 4} posts, not ${p.length / 4}; ${k}: ${u.posts[k]}, not ${p[k]}`; } });
-      if (o.busy() !== n.busy()) busy ||= `${when}: busy ${n.busy()}, not ${o.busy()}`; if (!whole) return;
-      for (const t of T) if (t.lampPoles) t.lampPoles = Float32Array.from(t.lampPoles); /* (as they went to the drawing) */ for (const l of [...LN, ...LO]) l.frame({ camera: cam }); idle += LN.reduce((s, l) => s + l.frame({ camera: cam }), 0); const b = beside(drawn(PO), drawn(PN)); if (b) draw ||= `${when}: ${b}`; seen.frames++;
-    };
-    const go = (when, x, z, ms, within, whole) => { cam.position.set(x, 900, z); const a = o.update({ x, y: 900, z }, ms, within), b = n.update({ x, y: 900, z }, ms, within); if (!!a !== b) say ||= `${when}: ${b}, not ${a}`; look(when, whole); };
-    // a way across the busiest tiles, a tile or two a step; the layout's chunks coming in under the lamps
-    const S = o.structs.TILE, city = c.loc === 'nyc', full = [...T].sort((a, b) => b.roads.length - a.roads.length), s = full[city ? 60 : 0], far = full.slice(0, city ? 200 : 40).sort((a, b) => near(b, s.x, s.z) - near(a, s.x, s.z))[0], steps = city ? 12 : 24;
-    for (let i = 0; i < steps; i++) { const f = i / steps, x = s.x + 137 + (far.x - s.x) * f * f, z = s.z - 91 + (far.z - s.z) * f * f; go(`step ${i}`, x, z, i % 5 === 4 ? 2 : 1, 0, i % 4 === 3); }
-    // wanted now, a tile's width round; back where it began (what a tile left out: made once the layout's far off, or never)
-    STEP.on = false; go('wanted now', far.x, far.z, -1, S * 0.5); go('and again', far.x + 30, far.z, -1, S * 0.5); STEP.on = true; for (let i = 0; i < 4; i++) go(`back ${i}`, s.x, s.z + i * 21, 1, 0);
-    // chunks come in under posts: placed again at once, or a road's a frame
-    const LY = w.layout; let came = 0; if (LY?.index.size) for (const now of [true, false]) { STEP.on = now; const was = lampsOf(T); for (const t of T.filter((q) => q.built && q.poles).sort((a, b) => b.lampPoles.length - a.lampPoles.length).slice(0, 3)) for (let k = now ? 0 : 200, n1 = 0; k < t.lampPoles.length / 4 && n1 < 2; k += 40) { const e = [...LY.index].find(([, q]) => q.ix === Math.floor(t.lampPoles[k * 4] / LY.size) && q.iz === Math.floor(t.lampPoles[k * 4 + 2] / LY.size)); if (!e || LY.active.has(e[0])) continue; n1++; if (chunk(e[0])) came++; }
-      for (let i = 0; !now && i < 4000 && (i < 2 || o.busy() || n.busy()); i++) { const p = { x: s.x, y: 900, z: s.z }; o.update(p, -1, 1e-3); n.update(p, -1, 1e-3); } look(now ? 'chunks in' : 'chunks in, a road a frame'); seen.again += lampsOf(T) !== was; }
-    seen.built = T.filter((t) => t.built).length; seen.posts = T.reduce((q, t) => q + (t.poles ? t.lampPoles.length / 4 : 0), 0); const told = `${seen.built} tiles built of ${T.length}`;
-    add('the jobs: the same arrays, the same order, the same tiles a step', step || (jo.length > 2 ? '' : 'nothing made'), `${jo.length} jobs, ${told}`); add('what update says', say); add('and whether it has more to do', busy); add('what is left out to the layout', lay, `at most ${seen.left} of a tile`); add('the lamps', lamps, `${seen.posts} posts; ${came} chunks came in, ${seen.again} times others for it`);
-    const all = drawn(PN); add('drawn as it was', draw || (all.length ? '' : 'nothing drawn'), `${all.length} drawn, looked at ${seen.frames} times`); ok('nothing sent while nothing changes', !idle, idle);
-    ok('every block given and let go of', !n.fresh(RIBBONS).length && !n.fresh(STRUCTURES).length);
-    // under the layout's drawn chunks: a ribbon all of whose box they cover isn't drawn, and is again
-    if (LY?.sk && LY.index.size) { const K = LY.sk, L = [...LY.index.values()].map((e) => K.num(e.ix, e.iz)), up = () => { for (const l of LN) l.frame({ camera: cam }); return PN.C.shown().length; }, inAll = all.filter((d) => /^(street|path|terrain)/.test(d.mat) && d.within && (() => { const b = d.within.box, z = LY.size; for (let i = Math.floor(b[0] / z); i <= Math.floor(b[3] / z); i++) for (let j = Math.floor(b[2] / z); j <= Math.floor(b[5] / z); j++) if (!LY.index.has(keyOf(LY, i, j))) return false; return true; })()).length, n0 = up(); for (const i of L) K.E.stMark(K.p, i, 1); const n1 = up(); for (const i of L) K.E.stMark(K.p, i, 0); const n2 = up();
-      ok('a ribbon wholly under drawn chunks: not drawn, then drawn again', n0 - n1 === inAll && n2 === n0, `${n0} drawn, ${n0 - n1} under chunks (${inAll} by their boxes), ${n2} after`); }
-    for (const l of [...LN, ...LO]) l.end(); await new Promise((r) => setTimeout(r)); PN.gfx.flush(); add('nothing refused, nothing left', PN.C.bad[0] || PN.C.left().join()); n.dispose(); o.dispose();
-    ok('disposed: it says it has nothing to do', n.update({ x: 0, y: 0, z: 0 }, 1, 1e9) === true && !n.busy() && !n.fresh(RIBBONS).length);
-  },
-
   // where the new ground's squares are (kern/squares.h): no triangle, no post; everywhere else what there was
   async dropped({ w, ok }) {
     const net = w.net, SIDE = 400, KIND = RIBBONS | STRUCTURES; STEP.on = true; let full = null, map = null;
@@ -131,5 +77,3 @@ const CASES = {
     } finally { STEP.on = false; if (Was) globalThis.Worker = Was; else delete globalThis.Worker; streamPool(); mail.length = 0; }
   },
 };
-const lampsOf = (T) => T.map((t) => (t.poles ? Array.from(t.lampPoles).join() : '')).join('|');
-const keyOf = (LY, i, j) => { const e = LY.byIJ || (LY.byIJ = new Map([...LY.index].map(([k, q]) => [q.ix + ',' + q.iz, k]))); return e.get(i + ',' + j); };

@@ -6,15 +6,12 @@ import * as THREE from 'three';
 import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
 import { making } from './making.js';
-import { Walker, exitSpot } from './walker.js';
-import { gear, flaps } from './flightK.js';
 import { mark } from './startStats.js';
 import { setCrewView } from './aboard.js';
-import { cabinSun } from './cabinLight.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 
-const NOTHING = 0, MAKE = 1, UNMAKE = 2, ACT = 3, SPOT = 4, OUT = 5, IN = 6, FIX = 7, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13, PENS = 14; // (kern/run.h Sortie: what there is to do)
-const SKIP = 2, CAME = 4, LEFT = 8, FLIES = 16, DRAWN = 32, GEAR = 0, FLAPS = 1, CAMERA = 2, SMOKE = 3; // (tick's bits; controls.h Act)
+const NOTHING = 0, MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13; // (kern/run.h Sortie: what there is to do)
+const SKIP = 2, CAME = 4, LEFT = 8, FLIES = 16, DRAWN = 32; // (tick's bits)
 const TELLS = ['', 'loading', 'phase', 'ready', 'failed', 'began', 'over', 'menu', 'unmenu', 'ended', 'shot', 'say', 'put', 'station', 'best', 'tier', 'record', 'tunnel']; // (border/run.h RUN_TELLS)
 const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'], KINDS = ['plane', 'heli', 'rocket', 'car', 'bike', 'boat'], REAL = ['arcade', 'pilot', 'sim'];
 export const TIERS = ['low', 'medium', 'high', 'ultra'];
@@ -25,7 +22,7 @@ const enc = new TextEncoder();
 
 export class RunK {
   constructor(G) {
-    this.G = G; this.F = null; this.inside = false; this.due = null; this.fixedDt = null; this.drew = true; this.hangarDrew = false; this.shadowsOn = true; this.calls = []; this.fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's)
+    this.G = G; this.F = null; this.inside = false; this.due = null; this.fixedDt = null; this.drew = true; this.subOut = 0; this.hangarDrew = false; this.shadowsOn = true; this.calls = []; this.fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's)
     const R = this; this.make = making(G, this); this.sun = new THREE.Vector2(); this.size = new THREE.Vector2();
     // the governor's numbers, for what reads or resets them (the log, the tools)
     this.perf = Object.defineProperties({}, Object.fromEntries(['scale', 'level', 'ema', 'fps'].map((k, i) => [k, { enumerable: true, get: () => (R.p ? new Float64Array(R.E.memory.buffer, R.E.rnGovern(R.p) >>> 0, 4)[i] : [1, 0, 16.7, 60][i]), set(v) { if (R.p) new Float64Array(R.E.memory.buffer, R.E.rnGovern(R.p) >>> 0, 4)[i] = v; } }])));
@@ -56,48 +53,26 @@ export class RunK {
     E.rnMade(p, performance.now(), KINDS.indexOf(F.kind), Math.max(0, REAL.indexOf(F.cfg.realism)), +credit, +park); this.flightNo = E.rnFlight(p); F.run = p; F.wait = { rec: null };
     const warm = F.wait; Object.defineProperties(warm, { t: { get: () => n.warmT }, n: { get: () => n.warmN }, pending: { get: () => !!n.pending } }); // (what the loading screen of it waits for)
     Object.defineProperties(F, { onFoot: on('foot'), blink: on('black'), shownEnd: on('over'), debug: on('debug'), reporting: on('reporting'), jump: on('jump'), warm: { get: () => (n.warm ? warm : null), enumerable: true }, t0: { get: () => n.t0 },
-      paused: { get: () => n.why !== 0, set: (v) => { n.why = v ? n.why | 4 : 0; }, enumerable: true }, endTitle: { get: () => this.words(2) }, outcome: { get: () => this.words(3) } });
+      paused: { get: () => n.why !== 0, set: (v) => { n.why = v ? n.why | 4 : 0; }, enumerable: true }, endTitle: { get: () => this.words(2) }, outcome: { get: () => this.words(3) } }); F.round.begin(this);
   }
   words(k) { const b = new Uint8Array(this.E.memory.buffer, this.E.rnText(this.p, k) >>> 0); return new TextDecoder().decode(b.slice(0, b.indexOf(0))) || null; }
   shown() { this.n.pending = 0; this.n.warmT = performance.now(); } // (the first frame may be drawn)
   failed(why) { this.F = null; this.text(why, (at) => this.E.rnFailed(this.p, at)); this.cross(); }
 
   // ---- what C++ says is to be done, each before the next
-  drain() { for (let d; (d = this.E.rnDo(this.p)) !== NOTHING;) this.does(d >> 8, d & 255); }
+  drain() { for (let d; (d = this.F?.round?.g ? this.F.round.next() : this.E.rnDo(this.p)) !== NOTHING;) this.does(d >> 8, d & 255); } // (the flight's own it sees to itself: kern/step.h does)
   does(what, a) {
-    const { G, E, p, F } = this, { hangar, ctl, rig, core, logbook } = G;
+    const { G } = this, { hangar, core } = G;
     switch (what) {
       case MAKE: core.loading(true); /* (first draws now are behind the loading screen) */ this.make.make(JSON.parse(this.words(0))); break;
       case UNMAKE: this.unmake(!!a); break;
-      case ACT: if (F) this.act(F, F.ac, a); break;
-      case SPOT: this.spot = exitSpot(F.ac, F.env, F.world); E.rnSpot(p, performance.now(), +!!this.spot); break;
-      case OUT: if (F) this.out(F); break;
-      case IN: if (F) this.in(F); break;
-      case FIX: F?.walker.fix(); break;
       case QUALITY: this.quality(); break;
       case SIZE: this.resize(); break;
       case RATIO: G.renderer.setPixelRatio(this.n.ratio); break;
       case PAINTED: { const f = this.painted; this.painted = null; f?.(); break; }
       case TUNNEL_ON: hangar.activate(false); G.tunnel(true); break;
       case TUNNEL_OFF: G.tunnel(false); hangar.activate(true); break;
-      case PENS: if (F) logbook.pens(F.world.stunts?.where?.(F.ac)?.feature || 'other'); break; // (which feature it was pushed out of, for flight_end)
     }
-  }
-  act(F, ac, a) {
-    const { E, p } = this, { rig } = this.G;
-    if (a === GEAR) E.rnActed(p, a, gear(ac)); else if (a === FLAPS) E.rnActed(p, a, flaps(ac));
-    else if (a === SMOKE) { if (ac.hasSmoke) ac.smokeOn = !ac.smokeOn; E.rnActed(p, a, !ac.hasSmoke ? 0 : ac.smokeOn ? 2 : 1); }
-    else if (a === CAMERA) { const t = rig.next(ac), inside = rig.mode === 'cockpit'; this.tell('station', inside ? rig.stationName(ac) : ''); if (!inside) this.put(1, t); } // cockpit: one view per seat, named
-  }
-  // out of the vehicle, where there was room (spot), and back in: while the screen is black (building the walker's figure, the first time, doesn't show)
-  out(F) {
-    const { ac } = F, { rig, ctl } = this.G, spot = this.spot, pilot = ac.built?.crew[0] || null, R = pilot?.who; // (the walker is the first aboard: the pilot or driver)
-    if (!F.walker) { F.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? R.outfit : null, seed: R?.seed || 0 }); F.scene.add(F.walker.root); }
-    const w = F.walker; w.vehicle = ac; w.place(F.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true; F.pilot = pilot; if (pilot) ac.built.aboard.hide(pilot, true);
-    F.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot(); ctl.setVehicle('walk'); this.tell('station', ''); this.E.rnFoot(this.p, 1);
-  }
-  in(F) {
-    const { ac, walker: w } = F, { rig, ctl } = this.G; w.root.visible = false; if (F.pilot) ac.built.aboard.hide(F.pilot, false); ctl.setVehicle(F.ctlKind[0]); rig.set(F.camWas || 'chase', ac); rig.fresh(); this.E.rnFoot(this.p, 0);
   }
   unmake(restarting) {
     const { G, F } = this, { logbook, net, gsight, readouts, hangar } = G; if (!F) return; logbook.flightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) this.E.rnBetter(this.p); net.detach(); if (!restarting) net.leave(); // (Auto: the next flight's quality)
@@ -173,37 +148,9 @@ export class RunK {
   // a step with nothing drawn, over the border as a frame's is (tests)
   advance(dt) { this.stepBy = dt; this.G.link.frame(); this.G.stepped?.(); }
 
-  // ---- a step of the flight, nothing drawn. All of it that's worked out is kern/round.h's; what came of it, kern/run.h's; here, what of the World and the vehicle is still JavaScript
-  // (steer: something else flies it, and nothing breaks: the measuring tools' route and the tests': the two halves of it, with that in between)
-  step(dtReal) {
-    const f = this.F, { E, p, n, G } = this, { ctl, rig, cam, post, sounds, settings, net, logbook, gsight } = G; if (!E.rnStep(p, dtReal)) return; const c = ctl.take(); this.drain(); sounds.now(); /* (the mixer's clock: what this step sounds counts from now) */ const { ac, world, effects, traffic } = f, level = this.perf.level; f.dtReal = dtReal;
-    const o = { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, deck = f.cfgStart === 'pad' ? world.pad.deckY : NaN;
-    const s = { foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && (rig.mode === 'chase' || rig.mode === 'cockpit'), shows: { rate: n.tier === 0 || level >= 2 ? 0.5 : level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } }; // (rate: the cockpit's screens are drawn less often when frames are tight)
-    const [L, M] = f.steer ? f.round.fly(dtReal, c, o, cam.position, deck) : f.round.frame(dtReal, c, o, cam.position, deck, s); f.steer?.();
-    ac.happened(L); const [dt] = f.play.look().out; if (f.steer) { ac.seen(dt); f.play.lie(); } ac.after(); // (dt: the game's time, slowed by slow motion)
-    for (const m of (world.stunts || world.waterParks)?.K.said([...L, ...M], ac) || []) { if (m.track) this.stunt(f, m.track); if (m.center) this.put(0, m.center, 1200); if (m.toast) this.put(m.good ? 2 : 1, m.toast); } // (boost pads, big air, loops, the water park's ramps)
-    { const [,,,,,, shake, shock] = f.play.look().out; if (f.steer && shake > 0) rig.shake(shake); if (shock > 0) post.shock(shock); }
-    for (const e of ac.events) if (e.type === 'debris') try { logbook.partLost(f, e); } catch (err) { console.warn('part_lost', err); } // (why, where, and the vehicle's state at that moment; analytics never breaks a flight)
-    net.update(dtReal, f, cam); ac.events.length = 0; for (const e of f.events.splice(0)) this.about(f, e);
-    if (ac.smokeOn && !ac.dead && f.boatFx) for (const q of ac.parts) if (q.alive && q.smoke && q.d.cannon) f.boatFx.cannon(q); // (a fireboat's monitors squirt water)
-    { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, cam.position); const d = performance.now() - t; this.subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside not counted)
-    world.destruct.stepped(effects, f.events); if (f.steer) f.round.see(dtReal, dt, { ...s, rush: s.rush && ac.rocketK > 0.5 }); // falling buildings, debris, dust, fires
-    f.mission?.told([], ac); ac.setCockpitView(!f.onFoot && rig.mode === 'cockpit' ? rig.curStation(ac) : null); // (which rings of a race are behind you: the map; a capsule seat switches its cabin on: stations.js)
-    { const t = performance.now(), u = FB.used; world.update(dtReal, cam, rig.vel, f.events); const d = performance.now() - t; this.subOut += d; sub('f.world', d - (FB.used - u)); }
-    cabinSun(world.lightDir, world.q.shadows && level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
-    sounds.frame(f.play, cam, { cockpit: rig.mode === 'cockpit' && !ac.dead && !f.onFoot, dt: dtReal, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, rain: world.rain.visible ? world.W.rain : 0, loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0,
-      g: ac.dead ? 0 : ac.g, at: ac.x, fwd: ac.forward, gone: ac.dead || ac.wrecked, mission: f.mission && !f.mission.done, players: net.players?.values() }); this.heard = true;
-    cam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit'; G.readouts().frame(f, { camera: cam, metric: f.hudMetric, tagsMetric: settings.units === 'metric', land: f.landLamps, others: net.markers(), players: net.players, look: gsight.look() });
-    if (n.debug) new Float32Array(E.memory.buffer, E.rnDebug(p) >>> 0, 10).set([ac.alpha * 57.3, ac.g, ac.airspeed || 0, ac.mass, ...ac.com.toArray(), ...ac.w.toArray()]);
-  }
-  // what the World told of since the last step: thunder; buildings (destruction.js): crumble / splinter / glass on each blow, the collapse and the rubble settling
-  about(f, e) {
-    const { sounds, rig, cam } = this.G; if (e.type === 'thunder') sounds.play('thunder', e.power, null, e.delay); const hit = e.type === 'building_hit', falls = e.type === 'collapse', near = hit || falls ? Math.max(0, 1 - e.pos.distanceTo(cam.position) / 900) : 0; // (shake the camera only close by)
-    if (hit && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; sounds.hit(e); rig.shake((0.4 + e.power) * near); }
-    if (falls) { sounds.collapse(e); if (e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); } }
-  }
-  // stunt-site analytics (loop_attempt), counted for flight_end
-  stunt(f, t) { try { if (t.event === 'loop_attempt' && !this.G.logbook.loop(t.props.outcome === 'made')) return; this.record(t.event, { ...f.track, ...t.props, fps: Math.round(this.perf.fps) }); } catch (err) { console.warn('stunt analytics', err); } }
+  // ---- a step of the flight, nothing drawn: all of it is kern/step.h's; what of the World is still JavaScript is asked for in the middle of it (roundK.js)
+  // (F.steer: something else flies it, and nothing breaks: the measuring tools' route and the tests')
+  step(dt) { const { F, E, p } = this; if (!F?.round?.g || F.paused) { E.rnStep(p, dt); return; } this.heard = true; F.round.go(dt); }
   // where exactly you are, for a 🐞 report
   where(F) {
     const { rig, cam, settings } = this.G, { ac } = F, d = new THREE.Vector3(), r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4; cam.getWorldDirection(d);

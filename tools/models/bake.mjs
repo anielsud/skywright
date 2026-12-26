@@ -1,8 +1,8 @@
-// Writes assets/models/hangar.bin.gz, the hangar building (hangar.mjs), places.bin.gz, the airport (airport.mjs), the marinas (marina.mjs) and the stunt and water parks (parks/), plants.bin.gz, what grows there (plants.mjs), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
+// Writes assets/models/rooms.bin.gz, the hangar building (hangar.mjs) and the wind tunnel (tunnel.mjs), places.bin.gz, the airport (airport.mjs), the marinas (marina.mjs) and the stunt and water parks (parks/), plants.bin.gz, what grows there (plants.mjs), and parts.bin.gz: every part that is kept as a model (tools/models/parts/), at every detail. The suite partmodels fails while the file
 // is not what the builders make.
 //   node --import ./tools/test/node/setup.mjs tools/models/bake.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath } from 'node:url'; import { gzipSync } from 'node:zlib';
 import { describe, digest, listen } from './encode.mjs';
 import { squeezed } from './squeeze.mjs';
 import { tableOf } from './table.mjs';
@@ -50,12 +50,10 @@ export function bake() {
 }
 // a three.js geometry kept: its number in H.geos
 const shapes = (H, put) => (g) => H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array, a.itemSize, n)]), i: put(g.index.array, 3, 'index') }) - 1;
-// the hangar building (hangar.mjs): a mesh for each of its materials, what stands on its floor, its lamps; the wind tunnel's (tunnel.mjs)
-export async function bakeHangar() {
-  const { hangar } = await import('./hangar.mjs'), { mesh, feet, lamps } = hangar(), H = { geos: [], hangar: { mesh: {}, feet, lamps } }, { put, done } = filling(H), shape = shapes(H, put);
-  for (const [k, g] of Object.entries(mesh)) H.hangar.mesh[k] = shape(g);
-  const { tunnel } = await import('./tunnel.mjs'); H.tunnel = Object.fromEntries(Object.entries(tunnel()).map(([k, S]) => [k, Object.fromEntries(Object.entries(S).map(([m, g]) => [m, shape(g)]))]));
-  return done();
+// the hangar building (hangar.mjs), what stands on its floor (tools/hangar/props.mjs too) and its lamps, and the wind tunnel (tunnel.mjs), as the C++ that draws them reads them (rooms.mjs)
+export async function bakeRooms() {
+  const { hangar } = await import('./hangar.mjs'), { tunnel } = await import('./tunnel.mjs'), { roomsFile } = await import('./rooms.mjs'), { props, stood } = await import('../hangar/props.mjs'), { mesh, feet, lamps } = hangar();
+  return roomsFile([['hangar', mesh], ...Object.entries(tunnel())], [...feet, ...stood(await props(256).scene()).feet], lamps);
 }
 // what stands at a place: the airport and the launch complex (airport.mjs), the marinas' docks (marina.mjs), New York's helipads (helipad.mjs) and street furniture (furniture.mjs), and the parks (parks/index.mjs), a piece each
 export async function bakePlaces() {
@@ -85,7 +83,7 @@ export async function bakePlants() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const write = (name, { raw, cuts, H }, say) => { const f = fileURLToPath(new URL(`../../assets/models/${name}.bin.gz`, import.meta.url)), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z); console.log(`${say(H)}: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'})`); };
   write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
-  write('hangar', await bakeHangar(), (H) => `the hangar and the wind tunnel, ${H.geos.length} shapes`);
+  { const raw = await bakeRooms(), f = fileURLToPath(new URL('../../assets/models/rooms.bin.gz', import.meta.url)), z = gzipSync(raw, { level: 9 }); z[9] = 255; writeFileSync(f, z); console.log(`the hangar and the wind tunnel: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed`); }
   write('places', await bakePlaces(), (H) => `the airport, the marinas, the helipads, the street furniture, ${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
   write('plants', await bakePlants(), (H) => `the plants, ${Object.entries(H.plants).map(([k, L]) => `${k} ${L.length}`).join(', ')}`);
 }

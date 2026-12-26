@@ -94,7 +94,7 @@ export class OldHits {
   passes(e, p) { const D = this.w.destruct, B = e.dk && D?.states.get(e.dk); return !!B && D.here().wrOpen(D.p, B.id, p.x, p.y, p.z) !== 0; }
   impact(e, wp, ac, part) {
     if (!e.dk) return 1; const D = this.w.destruct, B = D.get(e), E = D.here(), v = ac.v, x = ac.x; E.areset(); const d = E.aalloc(96) >>> 0; new Float64Array(E.memory.buffer, d, 12).set([wp.x, wp.y, wp.z, v.x, v.y, v.z, x.x, x.y, x.z, ac.radius || 6, ac.mass, part?.mass || 50]);
-    const give = E.wrImpact(D.p, B.id, d, /wing|tail|gear|prop|extra/.test(part?.d?.cat || '') ? 1 : 0, (ac.wreckId ||= ++this.vehicles)); D.told(); return give;
+    const give = E.wrImpact(D.p, B.id, d, /wing|tail|gear|prop|extra/.test(part?.d?.cat || '') ? 1 : 0, (ac.wreckId ||= ++this.vehicles)); return give;
   }
 }
 // walls for a stand-in with no World (the module of worldK.js noWorld): L: the boxes env.walls gives, { x, z, ux, uz, hl, hw, y0, y1, e }; none: taken away

@@ -13,7 +13,8 @@ static const Plan PLANS[] = {{lays::world_sky, D_DOME, 47}, {lays::world_clouds_
   {lays::world_roadGroup_structures, D_STOOD, 8}, {lays::world_layout_structures, D_STOOD, 8}, {lays::world_crowd_furn, D_STOOD, 8}, {lays::world_towns_signs, D_STOOD, 8, 1 | 32},
   {lays::world_towns_bridges, D_STOOD, 8}, {lays::world_towns_bridgeLights, D_STOOD, 40}, {lays::world_towns_chunks, D_HOMES, 8, 1 | 32}, {lays::world_towns_rails, D_TRACKS, 8}, {lays::world_towns_river, D_RIVER, 8}, {lays::world_towns_city, D_CITY, 8, 1 | 32},
   {lays::airport_ground, D_AIRSIDE, 8}, {lays::airport_nameBoard, D_AIRSIDE, 8}, {lays::airport_fence, D_AIRSIDE, 8}, {lays::world_airfield_signs, D_AIRSIDE, 8}, {lays::world_airportLOD, D_AIRSIDE, 8}, {lays::world_radar, D_AIRSIDE, 8}, {lays::world_beacon, D_AIRSIDE, 8}, {lays::world_sock, D_AIRSIDE, 8}, {lays::airport_lights, D_AIRSIDE, 40}, {lays::world_papi, D_AIRSIDE, 40}, {lays::world_rabbit, D_AIRSIDE, 40},
-  {lays::farfield, D_FARLAND, 8, 1 | 16}, {lays::canopy, D_CANOPY, CANOPY_ORDER}, {lays::world_flora_group, D_TREES, TREE_ORDER},
+  {lays::traffic_cars, D_ROAM, 8}, {lays::traffic_signals, D_ROAM, 8}, {lays::traffic_birds, D_ROAM, 8}, {lays::traffic_boats, D_ROAM, 8}, {lays::traffic_pattern, D_ROAM, 8}, {lays::traffic_heli, D_ROAM, 8}, {lays::world_destruct_group, D_ROAM, 8}, {lays::world_crowd_group, D_THRONG, 8},
+  {lays::farfield, D_FARLAND, 8, 1 | 16}, {lays::canopy, D_CANOPY, CANOPY_ORDER}, {lays::world_flora_group, D_TREES, TREE_ORDER}, {lays::tunnel_set, D_TUNNEL, 8}, {lays::env_root, D_HANGAR, 8}, {lays::hangar_props, D_ROAM, 8},
   {lays::stuntPark, D_SITED, 8}, {lays::evelJump, D_SITED, 8}, {lays::evelJump_chute, D_SITED, 8}, {lays::waterPark, D_SITED, 8}, {lays::world_pad_group, D_SITED, 8}, {lays::world_marina_group, D_SITED, 8}, {lays::world_helipads_group, D_SITED, 8}, {lays::world_towns_landmarks, D_SITED, 8}, {lays::F_mission_group, D_SITED, 8}, {lays::world_parts, D_PARTS, 8}, {lays::world_water, D_SEA, 16}, {lays::world_streams_group, D_RIBBONS, 8}, {lays::world_falls_group, D_FALLS, 40}};
 static const Plan* planOf(int layer) { for (const Plan& p : PLANS) if (p.layer == layer) return &p; return 0; }
 // the files a layer takes: -> how many, -1: it isn't drawn at this quality
@@ -50,6 +51,14 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::world_towns_rails: M(mat::struct_low); break; case lays::world_towns_river: M(mat::river_low); P(pic::ripples); break;
     case lays::world_towns_city: M(mat::building_low_dd); M(mat::building_low_fdd); M(t ? mat::far_city_low_r : mat::far_city_low); if (t >= quality::HIGH) M(mat::building_low_f); else { M(t ? mat::furn_lean_r : mat::furn_lean); M(t ? mat::furn_lean_cut_r : mat::furn_lean_cut); }
       { static const int W[5] = {Walled::EITHER, Walled::PLAIN, Walled::GROUND, Walled::CUT, Walled::WHOLE}; for (const int w : W) M(Walled::wallMat(t, w)); } P(pic::walls_low + t); break;
+    case lays::traffic_cars: { const bool half = t < quality::HIGH; M(mat::inst_std_low_mask); M(mat::inst_std_low_blend); M(mat::lamp_pts_low); P(half ? pic::cars_half : pic::cars); P(half ? pic::cars_data_half : pic::cars_data); P(pic::blob); P(pic::glow); break; } case lays::traffic_signals: case lays::traffic_birds: M(mat::inst_std_low); break;
+    case lays::traffic_boats: M(mat::inst_std_low); M(mat::vehicle_low_l0); M(mat::vehicle_lean_skin_r); P(pic::grime); P(pic::panels); break;
+    case lays::traffic_pattern: case lays::traffic_heli: { static const int V[] = {mat::inst_std_low, mat::inst_std_low_blend, mat::building_low_ddn, mat::vehicle_lamp_low, mat::vehicle_low_a, mat::vehicle_low_blend_l0, mat::vehicle_low_blend, mat::vehicle_low_add_l0, mat::vehicle_lean_px, mat::vehicle_lean_cc, mat::vehicle_lean_skin, mat::vehicle_lean_grime, mat::vehicle_lean_e1, mat::vehicle_lean_e2, mat::vehicle_lean_e3, mat::vehicle_lean_glass, mat::vehicle_lean_rmap, mat::vehicle_lean_decal, mat::vehicle_lean_unlit, mat::vehicle_lean_skin_r, mat::vehicle_lean_skin_w, mat::vehicle_lean_grime_w, mat::vehicle_lean_e1_w, mat::vehicle_lean_e2_w, mat::vehicle_lean_e3_w}; for (const int m : V) M(m); int o[pic::COUNT]; const int k = rigs::pictures(layer == lays::traffic_heli ? HELI : PLANE, o); for (int i = 0; i < k; i++) P(o[i]); P(pic::walls_low + t); break; }
+    case lays::world_destruct_group: M(mat::inst_std_low); M(mat::inst_std_low_blend); M(mat::building_low_ddn); M(mat::cavity_low); P(pic::soot); P(pic::walls_low + t); break;
+    case lays::world_crowd_group: if (!told(fact::crowd)) return -1; M(mat::crowd_low); break;
+    case lays::tunnel_set: M(mat::hangar_low); M(mat::hangar_low_blend); M(mat::hangar_flat_low); M(mat::tunnel_flow_low); M(mat::tunnel_cone_low); P(pic::tunnel_sign); break;
+    case lays::hangar_props: M(mat::inst_std_low); M(mat::inst_std_low_blend); break;
+    case lays::env_root: M(mat::hangar_low); M(mat::hangar_low_floor); M(mat::hangar_low_blend); M(mat::hangar_sky_low); M(mat::hangar_flat_low); if (t >= quality::HIGH) { M(mat::hangar_floor_refl); M(mat::hangar_shaft); } if (t == quality::ULTRA) M(mat::hangar_dust); P(pic::hangar_signs); P(pic::hangar_hills); for (const rooms::Pair& p : rooms::WALLS_) { P(p.small); if (t >= quality::HIGH) P(p.big); } break; // (High, Ultra: the small ones too, there while the big come, and at the next change of quality)
     default: return -1;
   } return n;
 }
@@ -119,6 +128,16 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::world_towns_city: { City* H = (City*)(uptr)a[1]; towns::of(*H, S, (Soil*)A); H->caster = S->casts(h->layer); K = H; break; }
     case lays::world_towns_rails: { Tracks* T = (Tracks*)(uptr)a[1]; T->of = (Soil*)A; K = T; break; }
     case lays::world_towns_river: { River* r = blank<River>(); dressed(S, *h, r); towns::river(*r, S, (Soil*)A, *(const Given*)(uptr)a[1], (u32)a[2]); K = r; break; }
+    case lays::traffic_cars: { Roam* r = roam::open(S, (Soil*)A, h->layer, CARS); dressed(S, *h, r); roam::cars(*r, *(const Street*)(uptr)a[1]); K = r; break; }
+    case lays::traffic_signals: { Roam* r = roam::open(S, (Soil*)A, h->layer, SIGNALS); dressed(S, *h, r); roam::signals(*r); K = r; break; }
+    case lays::traffic_birds: { Roam* r = roam::open(S, (Soil*)A, h->layer, BIRDS); dressed(S, *h, r); roam::birds(*r, a[2] != 0); K = r; break; }
+    case lays::traffic_boats: { Roam* r = roam::open(S, (Soil*)A, h->layer, BOATS_); dressed(S, *h, r); roam::boats(*r, *(Movers*)(uptr)a[1]); K = r; break; }
+    case lays::traffic_pattern: case lays::traffic_heli: { const int k = h->layer == lays::traffic_heli ? HELI : PLANE; Roam* r = roam::open(S, (Soil*)A, h->layer, RIG, k); dressed(S, *h, r); rigs::open(*r, *(Movers*)(uptr)a[1], k); K = r; break; }
+    case lays::world_destruct_group: { Roam* r = roam::open(S, (Soil*)A, h->layer, DEBRIS); dressed(S, *h, r); debris::open(*r); K = r; break; }
+    case lays::world_crowd_group: K = throngNew((Crowd*)(uptr)a[1], (const i32*)(uptr)a[2], (u8*)(uptr)a[3], (const double*)(uptr)a[4]); break;
+    case lays::tunnel_set: { Chamber* r = blank<Chamber>(); r->S = S; dressed(S, *h, r); rooms::tunnel(*r, (const Flow*)A); K = r; break; } // (its smoke)
+    case lays::hangar_props: { const bool big = a[0] != 0, few = a[1] != 0; Roam* r = roam::open(S, 0, h->layer, FIXED); dressed(S, *h, r); props::open(*r, big, few); K = r; break; } // (its pictures: src/roomProps.js)
+    case lays::env_root: { double q[7]; memcpy(q, a, 56); Chamber* r = blank<Chamber>(); r->S = S; dressed(S, *h, r); rooms::hangar(*r, (const bench::Hangar::Out*)A, q + 1); K = r; break; } // (its session; then src/hangarFloor.js HANGAR_LOOK)
     case lays::canopy: { canopy::Canopy* c = (canopy::Canopy*)(uptr)a[0]; c->anew_(); K = c; break; }
     case lays::world_flora_group: K = greens(S, *(const Greens*)a); break;
   }
@@ -133,7 +152,7 @@ EX(layerEnd) void layerEnd(Stage* S, int layer, Kit* K) {
   switch (kind) {
     case D_DOME: case D_CUMULUS: case D_DECKS: case D_CLOUDSEA: case D_DROPS: case D_FLARE: case D_RIBBONS: case D_FALLS: aloftFree((Aloft*)K); return; case D_SEA: ((Sea*)K)->leave(); aloftFree((Aloft*)K); return;
     case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break;
-    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: case D_AIRSIDE: stood::end((Stood*)K); return; case D_SITED: sited::end((sited::Sited*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
+    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: case D_AIRSIDE: stood::end((Stood*)K); return; case D_ROAM: roam::end((Roam*)K); return; case D_THRONG: throngEnd((Throng*)K); return; case D_TUNNEL: case D_HANGAR: ((Chamber*)K)->end_(); hfree(K); return; case D_SITED: sited::end((sited::Sited*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
     case D_PARTS: pdFree((PartsDraw*)K); return; case D_TREES: ((grove::Trees*)K)->end_(); return; case D_CANOPY: return; /* (its blocks outlive the layer: the World's, src/farCanopy.js) */ default: break;
   } K->free(); hfree(K);
 }

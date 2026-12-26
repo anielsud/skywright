@@ -13,11 +13,9 @@ import { picturesReady } from '../../src/pictures.js';
 import { STOCK_FIT } from '../../src/launchpad.js';
 import { analyze } from '../../src/design.js';
 import { textAt } from '../../src/placeK.js';
-import { padOf, deckOf, quayOf, parkOf } from './built.js';
-import { placed } from './ref/sites/placed.js';
-import { shellOf, lotOf } from './ref/sites/was.js';
+import { padOf, deckOf, quayOf, parkOf, placed, shellOf, lotOf } from './built.js';
 
-export const nodeSuite = { files: ['kern/sitesBuild.h', 'kern/sitePlans.h', 'kern/placeBuilt.h', 'kern/placeModels.h', 'kern/parks.h', 'kern/missions.h', 'kern/hits.h', 'kern/world.h', 'kern/game.cpp', 'src/placeModels.js', 'src/partModels.js', 'src/launchpad.js', 'src/helipad.js', 'src/marina.js', 'src/stuntPark.js', 'src/waterPark.js', 'src/parksK.js', 'src/buildingK.js', 'src/world.js', 'assets/models/places.bin.gz', 'tools/models/placeModels.mjs', 'tools/test/ref/sites/placed.js', 'tools/test/ref/sites/was.js', 'tools/test/built.js', 'tools/test/sitesk.js'], headless: true };
+export const nodeSuite = { files: ['kern/sitesBuild.h', 'kern/sitePlans.h', 'kern/placeBuilt.h', 'kern/placeModels.h', 'kern/parks.h', 'kern/missions.h', 'kern/hits.h', 'kern/world.h', 'kern/game.cpp', 'src/placeModels.js', 'src/partModels.js', 'src/launchpad.js', 'src/helipad.js', 'src/marina.js', 'src/stuntPark.js', 'src/waterPark.js', 'src/parksK.js', 'src/buildingK.js', 'src/world.js', 'assets/models/places.bin.gz', 'tools/models/placeModels.mjs', 'tools/test/built.js', 'tools/test/sitesk.js'], headless: true };
 const PLACES = ['lauterbrunnen', 'islands', 'canyon', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
 // (a World of each case's own, its data loaded at its quality, which lets go of what the place's shared World reads: so not in a worker that has that one, hence a name of their own)
 export const cases = () => [...PLACES.flatMap((p) => TIERS.map((q) => ({ id: `${p} ${q}`, place: p, tier: q, world: `${p} sites`, cost: p === 'nyc' ? 30 : 8 }))), { id: 'the models missing or broken', broken: true, world: 'islands sites', cost: 6 }];
