@@ -88,7 +88,8 @@ function frameLog(audio, world, log) {
     PARAMS[s.kind].map((p) => (s[p].stamp === log ? s[p].calls.filter((c) => c[0] !== 'value') : null)), chain(s)]);
   const used = new Set(); for (const s of log.sources) for (let q = s; q && !(q instanceof Param) && !names.has(q); q = q.to) for (const p of PARAMS[q.kind]) used.add(q[p]);
   for (const p of log.params) { const n = names.get(p); if (n) params[n] = p.calls; else if (!used.has(p)) { const c = p.calls.filter((x) => x[0] !== 'value'); if (c.length) loose.push(c); } }
-  return { params, sources: sorted(sources), loose: sorted(loose), stops: sorted(log.stops.map((s) => [s.kind, s.buffer?.name || s.type || ''])) };
+  const set = {}; for (const [q, n] of names) if (q instanceof Node && q.kind === 'panner') set[n] = [q.refDistance, q.rolloffFactor]; // (what isn't a param, on the nodes it holds)
+  return { params, set, sources: sorted(sources), loose: sorted(loose), stops: sorted(log.stops.map((s) => [s.kind, s.buffer?.name || s.type || ''])) };
 }
 const key = (x) => JSON.stringify(x, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)), sorted = (L) => L.map((x) => [key(x), x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((x) => x[1]);
 // -> where they differ (numbers to float32's worth), or ''
