@@ -19,7 +19,7 @@ export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'creased' }
 const SIDE = 400, S = 40000, SP = 11.72, X0 = -1210.3, Z0 = -1190.7, HEAD = 1712, TOLD = 101;
 const HILLS = { gentle: (x, z) => 40 + 30 * Math.sin(x / 90) * Math.cos(z / 130) + 4 * Math.sin(x / 17 + z / 23), steep: (x, z) => 900 + 2.1 * x + 60 * Math.sin(x / 60) * Math.sin(z / 45) }, old = (f) => (x, z) => f(x, z) + 3 + Math.sin(x / 9 + z / 7);
 // what src/bare.js writes, of a function: made(a, c) as there
-function told(f, a, c, made, split = null) {
+export function told(f, a, c, made, split = null) {
   const i0 = Math.floor((a * SIDE - X0) / SP) - 2, j0 = Math.floor((c * SIDE - Z0) / SP) - 2, n = Math.ceil(SIDE / SP) + 5, b = new ArrayBuffer(HEAD + n * n * 4), H = new Float32Array(b, HEAD), E = new Float32Array(b, 96, 4 * TOLD), T = new Float32Array(b, 80, 4), o = old(f), self = made(a, c); let what = 0;
   [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([i, j], e) => { const by = made(a + i, c + j); if (by === undefined) { what |= 1 << e; for (let k = 0; k < TOLD; k++) E[e * TOLD + k] = e < 2 ? o((a + (e & 1)) * SIDE, c * SIDE + k * 4) : o(a * SIDE + k * 4, (c + (e & 1)) * SIDE); } else if (!by || !self) what |= 256 << e; });
   for (let k = 0; k < 4; k++) if ([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([p, q]) => made(a + (k & 1) + p, c + (k >> 1) + q) === undefined)) { what |= 16 << k; T[k] = o((a + (k & 1)) * SIDE, (c + (k >> 1)) * SIDE); }

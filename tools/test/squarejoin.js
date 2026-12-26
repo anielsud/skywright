@@ -3,6 +3,8 @@
 // square that is shown must be there, near or far as it is shown, every triangle once; nothing else but the banks round the edge. No times: the steps are counted, the chances drawn from a seed.
 //   flown      all that is told of a frame is in view, and only half of it; the renderer lost on the way; how many draws it comes to, and that far squares keep no mesh of their own
 //   water      the same of the water, through the page's own layer
+//   country    a place that is no city: stored squares and ones made of bare ground (tools/test/bare.js), one over 655 m high, joined: every triangle where its square has it, the banks with their
+//              third row; and the water over its ground, joined: as much of it as lies under the sea, each piece with its depth and its share of the open sea's
 import * as THREE from 'three';
 import { TapeCore } from './tapecore.js';
 import { Pen } from '../../src/gfx/pen.js';
@@ -10,8 +12,9 @@ import { mulberry32 } from '../../src/noise.js';
 import { noWorld } from '../../src/worldK.js';
 import { putIn } from '../../src/kernMod.js';
 import { files, sheet, up, both, bits, sg, cat } from './squares.js';
-export const nodeSuite = { files: ['kern/sheets.h', 'kern/waters.h', 'kern/squares.h', 'kern/squareStream.h', 'kern/pen.h', 'kern/setup.h', 'tools/test/squares.js', 'tools/test/tapecore.js', 'src/gfx/layers/water.js'], headless: true };
-export const cases = () => [{ id: 'flown', cost: 4 }, { id: 'water', cost: 4 }];
+import { told as recipeOf, read } from './bare.js';
+export const nodeSuite = { files: ['kern/sheets.h', 'kern/waters.h', 'kern/squares.h', 'kern/squareStream.h', 'kern/pen.h', 'kern/setup.h', 'kern/bare.h', 'tools/test/squares.js', 'tools/test/bare.js', 'tools/test/tapecore.js', 'src/gfx/layers/water.js'], headless: true };
+export const cases = () => [{ id: 'flown', cost: 4 }, { id: 'water', cost: 4 }, { id: 'country', cost: 3 }];
 
 const [G, ROAD, SIDE, WATER] = [0, 1, 4, 14], A0 = -13, C0 = -6, NA = 30, NC = 13, S = 400, NAMES = ['squares_low', 'squares_strip'];
 const no = (a, c) => (c - C0) * NA + a - A0, key = (T) => T.sort().join('|');
@@ -44,7 +47,34 @@ function runs(C, d, seen) {
 function cornersOf(C, d) { const M = C.mesh.get(d.mesh); if (M.cm?.m === d.m) return M.cm.P; const A = M.attrs.find((a) => a.slot === 0), F = A.type >> 2 === 0 ? new Float32Array(M.bufs[A.buf]) : new Uint16Array(M.bufs[A.buf], 0, (M.bufs[A.buf].byteLength >> 1)), w = A.stride / F.BYTES_PER_ELEMENT, P = Array.from({ length: M.verts }, (_, i) => [0, 1, 2].map((k) => Math.round((d.m[k * 5] * F[i * w + k] + d.m[12 + k]) * 100)).join()); M.cm = { m: d.m, P }; return P; }
 function drawn(C, name, seen = () => true) { const got = new Map(); let draws = 0; for (const d of C.shown()) { if (!name(d)) continue; const P = cornersOf(C, d), I = C.mesh.get(d.mesh).ix; for (const [a, e] of runs(C, d, seen)) { draws++; for (let i = a; i < e; i += 3) { const k = key([P[I[i]], P[I[i + 1]], P[I[i + 2]]]); got.set(k, (got.get(k) || 0) + 1); } } } return { got, draws }; }
 
+// 8 x 8 squares from (0, 0) on: every third is a stored one (level, a road on it, 10 m under or over the sea), the others hills made here; one is a cliff. Where the hills are low the sea is over them
+async function country(E, out) {
+  const ok = (name, good, why = '') => out.push({ name: `country: ${name}`, ok: !!good, why: good ? '' : String(why) }), { openSquare } = await import('../../src/jobsK.js'), N = 8, f = (x, z) => (x > 800 && x < 1200 && z > 400 && z < 800 ? 2.2 * (x - 800) : 12 * Math.sin(x / 150) + 9 * Math.cos(z / 190)), stored = (a, c) => (a + c * N) % 3 === 0, made = (a, c) => (a < 0 || c < 0 || a >= N || c >= N ? undefined : !stored(a, c)), L = [];
+  for (let c = 0; c < N; c++) for (let a = 0; a < N; a++) {
+    let b; if (stored(a, c)) { const F = sheet(0), y = a & 1 ? 10 : -10; F.quad(ROAD, ...up(0, 100, 0, 400, () => y)).quad(G, ...up(100, 400, 0, 400, () => y)); const Z = files({ far: F.T(), near: F.T(), id: 5000 + a + c * N }); for (const z of [Z.f, Z.n]) new DataView(z.buffer, z.byteOffset).setUint32(12, 2, true); b = both(openSquare, Z, a, c, 2).f; } else b = openSquare(recipeOf(f, a, c, made), a, c, 1, 2);
+    const B = read(b), P = (i) => [B.x(i) + a * S * 100, B.y(i), B.z(i) + c * S * 100], T = []; let wet = 0; for (let q = 0; q < B.nt * 3; q += 3) { const t = [0, 1, 2].map((k) => P(B.I[q + k])); T.push(key(t.map((p) => p.join()))); if (B.N[B.I[q] * 4 + 3] === G) wet += under(t); } /* (no road is under the sea: nothing is drawn over one) */ L.push({ a, c, b, T, wet, up: B.up }); }
+  const is = new Uint8Array(N * N).map((_, k) => (stored(k % N, Math.floor(k / N)) ? 17 : 49)), p = putIn(E, is); E.squareIndex(0, 0, N, N, p); E.hfree(p); E.squareReach(1, 2, 3, 9000, 9500, 0); for (const q of L) { const at = E.halloc(q.b.length) >>> 0; new Uint8Array(E.memory.buffer, at, q.b.length).set(q.b); E.squarePut(at); } E.squareLook(1600, 5000, 1600, 1); ok('one is told in steps of 2 cm', L.filter((q) => q.up === 2).length === 1, L.map((q) => q.up)); return { L, ok, N };
+}
+// how much of a triangle lies under 0 (m2, seen from above)
+function under(t) { const o = []; for (let i = 0; i < 3; i++) { const p = t[i], q = t[(i + 1) % 3]; if (p[1] < 0) o.push([p[0], p[2]]); if (p[1] < 0 !== q[1] < 0) { const k = p[1] / (p[1] - q[1]); o.push([p[0] + (q[0] - p[0]) * k, p[2] + (q[2] - p[2]) * k]); } } return areaOf(o); }
+function areaOf(o) { let s = 0; for (let i = 0; i < o.length; i++) { const p = o[i], q = o[(i + 1) % o.length]; s += p[0] * q[1] - p[1] * q[0]; } return Math.abs(s) / 2e4; }
+async function countryCase(E, out) {
+  const world = (await (await import('./node/world.mjs')).worldAt('islands')).world, { L, ok, N } = await country(E, out), p = E.shNew() >>> 0, C = new TapeCore(), pen = new Pen(C.ctx(undefined, true), E, p); E.penFresh(1); pen.mats(TapeCore.mats(['squares_land', 'squares_strip']));
+  const at = E.shFeed(p) >>> 0, F = new Float32Array(E.memory.buffer, at, 128), u = new Uint32Array(E.memory.buffer, at + 288, 16); F.set([-1000, -1000, 1 / 9000, 0], 16); F.set([1200, 1e-3, 490, 1 / 150], 64); F[69] = 1; for (let k = 0; k < 8; k++) u[k * 2] = C.give('tex', 1e6 + k);
+  for (let k = 0; k < 400; k++) { const r = E.shRim(p); if (r) { const R = new Float32Array(E.memory.buffer, E.shRimAt(p) >>> 0, r * 6); for (let i = 0; i < r; i++) { R[i * 6 + 3] = R[i * 6 + 2] - 2; R[i * 6 + 5] = R[i * 6 + 2] + 1; } } E.shFrame(p, 1); pen.send(); }
+  const { got } = drawn(C, (d) => d.name === 'squares_land'), want = new Set(L.flatMap((q) => q.T)), all = L.flatMap((q) => q.T), lost = all.filter((k) => got.get(k) !== 1), more = [...got.keys()].filter((k) => !want.has(k)); ok('joined, all of them', E.shJoints(p, 2) === N * N && E.shJoints(p, 1) === 4, [E.shJoints(p, 2), E.shJoints(p, 1)]); ok('every triangle where its square has it, once', all.length > 3000 && !lost.length, `${lost.length} of ${all.length}: ${lost.slice(0, 2).join('; ')}`);
+  { const Q = more.map((k) => k.split('|').map((v) => v.split(',').map(Number))), E_ = N * S * 100, out_ = Q.filter((t) => t.some((v) => v[0] < 0 || v[2] < 0 || v[0] > E_ || v[2] > E_)), flat = out_.reduce((s, t) => s + areaOf(t.map((v) => [v[0], v[2]])), 0); ok('nothing else but the banks, seen from both sides', more.every((k) => got.get(k) === 2), more.length); ok('their third row 4 m out, all round', Math.abs(flat - N * S * 4 * 4) < 40 && out_.every((t) => t.every((v) => Math.min(...[v[0], v[2]].map((e) => Math.min(e + 400, E_ + 400 - e))) >= -0.6)), flat); }
+  ok('nothing the renderer would refuse', !C.bad.length, C.bad.slice(0, 4).join('; ')); pen.drop(); E.shFree(p);
+  const { pageCore } = await import('./node/pagecore.mjs'), { layerDefs } = await import('../../src/gfx/layers.js'); await import('../../src/gfx/layers/water.js'); const had = world.squares, pg = await pageCore(); world.squares = { on: true };
+  try {
+    const Y = await pg.layer(layerDefs().find((d) => d.id === 'world.water'), { world }), cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), own = new Set(pg.C.mesh.keys()); cam.position.set(1600, 5000, 1600); cam.updateMatrixWorld(); for (let n = 1; n < 4; n++) Y.frame({ camera: cam, n, globals: {}, draw: true });
+    let area = 0, draws = 0, odd = 0; const share = [2, -1]; for (const d of pg.C.shown()) { if (own.has(d.mesh)) continue; draws++; const M = pg.C.mesh.get(d.mesh), P = cornersOf(pg.C, d).map((k) => k.split(',').map(Number)), I = M.ix, A = M.attrs.find((q) => q.slot !== 0), D = new Float32Array(M.bufs[A.buf]), w = A.stride / 4; if (w !== 2) odd++; for (let i = 0; i < I.length; i += 3) area += areaOf([0, 1, 2].map((q) => [P[I[i + q]][0], P[I[i + q]][2]])); for (let v = 0; v < P.length; v++) { if (!(D[v * w] >= 0) || P[v][1] !== 0) odd++; share[0] = Math.min(share[0], D[v * w + 1]); share[1] = Math.max(share[1], D[v * w + 1]); } }
+    const wet = L.reduce((s, q) => s + q.wet, 0); ok('the water over what of its ground is under the sea', wet > 1e5 && Math.abs(area - wet) < wet * 1e-3, [area, wet]); ok('a piece for each 4 x 4', draws === 4, draws); ok('each corner on the sea, with its depth', !odd, odd); ok('the open sea\'s share: all at the edge, none further in', share[0] === 0 && share[1] === 1, share); ok('nothing the renderer would refuse there', !pg.C.bad.length, pg.C.bad.slice(0, 4).join('; ')); Y.end();
+  } finally { world.squares = had; }
+}
+
 export async function runCase(c) {
+  if (c.id === 'country') { const E = noWorld().E, out = []; try { await countryCase(E, out); } finally { E.squareForget(); } return out; }
   const E = noWorld().E, out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) }), world = c.id === 'water' ? (await (await import('./node/world.mjs')).worldAt('canyon')).world : null, L = await city(E) /* (after the World: its making lets go of the squares there were) */, mine = [...L.values()], part = c.id === 'water' ? 'W' : 'T';
   const lv = (q) => { const s = E.squareState(q.a, q.c); return s < 0 ? null : s & 8 ? 'near' : s & 4 ? 'far' : null; }, all = new Set(mine.flatMap((q) => [...q[part].near, ...q[part].far])), missing = [], twice = [], odd = [];
   const check = (n, C, name, side) => { // (side: only what is on that side of the camera is in view)
