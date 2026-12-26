@@ -26,20 +26,21 @@ def run(apk, g, wanted=(('islands', 0),)):
         return r
     def seen(name): # (a busy emulator shows a frame seconds after it is drawn)
         n = state()['drawn']; wait(lambda: state()['drawn'] > n + 12, 'frames drawn', 180); time.sleep(1.5); return shot(name)
+    def light(im): q = list(im.convert('L').crop((0, 720, 1920, 1200)).resize((32, 8)).get_flattened_data()); return sum(q) / len(q) # (black until the first frame is out: nothing to compare with)
     def ground(im): a, b = (list(q.convert('L').crop((0, 720, 1920, 1200)).resize((32, 8)).get_flattened_data()) for q in (im, idle)); return sum(abs(x - y) for x, y in zip(a, b)) / len(a) # (how unlike the sky demo's empty lower half)
     def shown(name): # (at Ultra the emulator's processor draws a frame in many seconds, and they queue)
         t = time.time(); im = seen(name)
         while ground(im) <= 12 and time.time() - t < 240: time.sleep(5); im = shot(name)
         print(f'     {name}: seen after {time.time() - t:.0f} s, {state()["drawn"]} drawn'); return ground(im) > 12
     try:
-        idle = seen('idle'); place, tier = wanted[0]; begin(place, tier, 'runway'); wait(lambda: state()['game']['due'] == 0, 'its walls', 240); time.sleep(1.5); s = state(); G = s['game']; r = G['run']; print(json.dumps(s))
+        wait(lambda: light(seen('idle')) > 60, 'the sky', 240); idle = shot('idle'); place, tier = wanted[0]; begin(place, tier, 'runway'); wait(lambda: state()['game']['due'] == 0, 'its walls', 240); time.sleep(1.5); s = state(); G = s['game']; r = G['run']; print(json.dumps(s))
         ok(r['ground'] == 1 and r['dead'] == 0 and r['tier'] == tier, f"it stands on the runway over {place}, made in {r['making'] or r['made']} ms"); ok(not s['errors'] and not G['lost'] and not G['why'] and G['layers'] >= 10 and G['standing'] >= 11, f"its World is drawn: {G['layers']} layers, {G['standing']} of them its airport and what stands there, {s['draws']} draws, {s['triangles']} triangles, {s['error'] or G['why'] or 'no error'}")
         ok(shown('runway'), 'and is to be seen'); v = told(); ok(v['state'] == 2 and v['tier'] == tier and [x[0] for x in heard if x[0] in ('run.loading', 'run.began', 'run.ready')] == ['run.loading', 'run.began', 'run.ready'], f'the page has it: {[x[0] for x in heard]}')
         y0 = r['at'][1]; say('input.key', THROTTLE, 1); r = until(lambda r: r['speed'] >= 33, 90); ok(r['speed'] >= 33 and r['throttle'] == 1, f"held throttle: {r['speed']} m/s"); pulls = 1; tap(PULL, 1000)
         while (r := until(lambda r: r['at'][1] > y0 + 20 or r['dead'], 8))['at'][1] < y0 + 20 and not r['dead'] and pulls < 6: pulls += 1; tap(PULL, 400)
         ok(r['at'][1] > y0 + 12 and r['ground'] == 0 and not r['dead'], f"it climbs: {r['at'][1] - y0:.1f} m over the runway at {r['speed']} m/s")
         f = run_()['figure']; ok(f['drawn'] > 0 and f['tris'] > 5000 and f['crew'] == 1 and f['lamps'] > 0 and f['pictures'] > 0 and not f['dark'], f"the vehicle is drawn: {f['drawn']} drawables, {f['tris']} triangles, {f['pictures']} pictures, {f['lamps']} lamps, its pilot")
-        say('run.pause', 1); time.sleep(1); seen('climb'); a = run_(); time.sleep(1.5); b = run_(); ok(a['steps'] == b['steps'] and b['why'] == 1, 'paused, nothing moves'); say('run.pause', 0); time.sleep(1.5); ok(run_()['steps'] > b['steps'], 'and on again')
+        say('run.pause', 1); time.sleep(1); ok(shown('climb'), 'the land under it is to be seen'); a = run_(); time.sleep(1.5); b = run_(); ok(a['steps'] == b['steps'] and b['why'] == 1, 'paused, nothing moves'); say('run.pause', 0); time.sleep(1.5); ok(run_()['steps'] > b['steps'], 'and on again')
         say('input.key', CAMERA, 1); say('input.key', CAMERA, 0); r = until(lambda r: r['figure']['seat'] == 0, 20); say('run.pause', 1); ok(r['figure']['seat'] == 0 and r['figure']['drawn'] > 0, f"the camera's button: out of the {r['figure']['seats'][0]}'s seat"); seen('cockpit'); say('run.pause', 0); time.sleep(1)
         [(say('input.key', CAMERA, 1), say('input.key', CAMERA, 0), time.sleep(1)) for _ in range(4) if run_()['figure']['seat'] >= 0]
         a = run_(); adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(4); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(1.5); b = run_(); ok(b['flights'] == a['flights'] and b['t'] - a['t'] < 5 and b['place'] == place, f"the app left and come back to: the same flight ({b['t'] - a['t']:.1f} s on)"); say('run.pause', 0)
