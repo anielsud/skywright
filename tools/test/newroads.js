@@ -14,7 +14,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { crossroads, town, read } from './fixtures/ways.js';
 
-export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'kern/woods.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/jobsK.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
+export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/waysPack.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'kern/woods.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/jobsK.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
 const HERE = (p) => fileURLToPath(new URL(p, import.meta.url)), DIR = HERE('../../assets/real/nyc/squares/');
 export function cases() { return [{ id: 'signals' }, { id: 'all stop' }, { id: 'side stop' }, { id: "the map's edge" }, { id: 'merging' }, { id: 'one car wide' }, { id: 'gone and back' }, { id: 'far off' }, { id: 'people' }, { id: 'lamps' }, { id: 'signs' }, { id: 'gantries' }, { id: 'grass' }, ...(existsSync(DIR + 't/-8_13.gz') ? [{ id: 'Queens', cost: 6 }] : [])]; }
 const mod = (a, b) => ((a % b) + b) % b;

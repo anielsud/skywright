@@ -19,7 +19,7 @@ Traffic must be baked against **all** squares: a folder of some leaves the sidew
 
 ## 2. Put in place, in this order
 
-1. Copy `<n>` to `S/n`, `<f>` to `S/f`, the traffic to `S/t` **with `.bin.gz` renamed `.gz`** (not its two `.json`). Near and far must be the same squares, and no traffic where there is no ground.
+1. Copy `<n>` to `S/n`, `<f>` to `S/f`. Near and far must be the same squares. The traffic is made into the game's own format, not copied: `clang++ -std=c++20 -O2 -ffp-contract=off -Ikern tools/bake/ways.cpp -lz -o <tmp>/ways`, then `<tmp>/ways <traffic> S/t S/n` (some 10 s for the city; only the squares that have ground). The bake's files are version 1, `P/plan/TRAFFIC_FORMAT.md`, which also says what each array means; the game reads only version 2, `kern/waysPack.h`: without the arrays it has no use for, and half as big. Every file is read back and must give the very same numbers, or it fails. A file of version 1 left in `S/t` is refused by the game ("a format this game does not know").
 2. `<tmp>/parts squares S O/design_els_r3 O/design_rail_c O/props` writes `S/p/*.gz` and `S/p/names.txt`; `<tmp>/parts library S/parts.gz tools/bake/parts.txt O/design_els_r3 O/design_rail_c O/props`. The new road signs are one more such folder, last in both (the road pipeline's `plan/signs`: its `parts.bin.gz` and its squares): gantries, posts and panels are parts like the others, and what is written on the panels goes into the same `p` files (`kern/parts.h` Board, Mark). Left out, all is as before. (Three squares and the library made again: the same bytes.)
 3. `node tools/bake/fits.mjs <setbacks.bin.gz> S` writes `S/buildings.gz` (2 s).
 4. `node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc S` writes `S/farcity.bin.gz` (11 s).
@@ -41,7 +41,7 @@ Traffic must be baked against **all** squares: a folder of some leaves the sidew
 | | whole city |
 |---|---|
 | `n` near ground | 98.5 |
-| `t` traffic | 51.8 |
+| `t` traffic | 51.8 (54.3 in the bake of 1.468.0; 26.1 since it is packed as version 2: 28 less, here and in the totals below) |
 | `f` far ground | 26.7 |
 | `p` parts | 16.1 |
 | `parts.gz`, `buildings.gz`, `farcity.bin.gz` | 0.05, 2.1, 16.7 |
