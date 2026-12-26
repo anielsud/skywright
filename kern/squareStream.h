@@ -1,5 +1,5 @@
 // Which of the new ground's squares (squares.h) are fetched, which are drawn and how, and which are let go, by where the camera is and where it
-// is going. The page's side fetches, the workers open, the page puts in (src/squares.js); it asks next() what to fetch while it has room.
+// is going. squareRun.h has them fetched, opened by a worker and put in: it asks next() what to fetch while it has room.
 //   near    within R.near of the camera (to the square's nearest point, so nothing nearer than that is ever drawn far), asked for from R.load
 //   far     everything else out to R.far. A square is drawn from the first make of it in; one is swapped for the other in the same frame, and
 //           their edges are the same corners, so neighbours meet whichever each is

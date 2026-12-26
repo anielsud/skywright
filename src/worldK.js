@@ -12,6 +12,7 @@ import { HitsK } from './hitsK.js';
 import { mappedIn, mappedOf } from './mapped.js';
 import { hereOf, hereGone } from './fieldK.js';
 import { doIn, homeIs } from './worksK.js';
+import { asked } from './doors.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -83,6 +84,7 @@ function start() {
     raw = guest('game', WASM, { ids: IDS.take, now: (p) => { cur = p >>> 0; }, /* (a frame goes from place to place: kern/show.h) */ chunk: back((at, i, j) => (at.k ? at.k.chunk(i, j) : 0)), outside: back((at, h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity)), raw: back((at, h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0)), land: back((at, h, x, z) => at.w?.real?.height(x, z) ?? 0), /* (these three: a stand-in's; a World's own module is asked straight: make) */
       edge: back((at, x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(at); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }), /* (where a road's lamps stand: kern/roadTiles.h) */
       within: back((at, k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0)),
+      door: back((at, who, what, a, b, c, d) => asked(who, what, a, b, c, d)), /* (what streams the ground) */
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
       ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)

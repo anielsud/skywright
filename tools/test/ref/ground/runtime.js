@@ -14,13 +14,13 @@
 // landside road, the stunt sites' pads and the land past the core are in the natural ground (rules.js groundNode). Bridges' decks and tunnels' tubes stay today's (roads.js), the layout meeting them at their heights, a skirt closes the gap.
 import * as THREE from 'three';
 import { Place } from '../../../../src/place.js';
-import { decodeLayout, KIND, indexChunks, groundBytes } from '../../../../src/../../../src/layout/format.js';
-import { physIndex, physAt, latticeOf, EDGE_STEP } from '../../../../src/../../../src/layout/mesh.js';
-import { cliffFor, cliffJob, cliffLevel, meshCliff } from '../../../../src/../../../src/layout/cliff.js';
-import { ChunksK } from '../../../../src/../../../src/layout/chunksK.js';
-import { groundGrid, latticeHeights } from '../../../../src/../../../src/layout/rules.js';
+import { decodeLayout, KIND, indexChunks, groundBytes } from '../../../../src/layout/format.js';
+import { physIndex, physAt, latticeOf, EDGE_STEP } from '../../../../src/layout/mesh.js';
+import { cliffFor, cliffJob, cliffLevel, meshCliff } from '../../../../src/layout/cliff.js';
+import { ChunksK } from './chunksK.js';
+import { groundGrid, latticeHeights } from '../../../../src/layout/rules.js';
 import { latticeK } from '../../../../src/fieldK.js';
-import { MESH_CODE, meshKey, gHash } from '../../../../src/../../../src/layout/meshPack.js';
+import { MESH_CODE, meshKey, gHash } from '../../../../src/layout/meshPack.js';
 import { shareable, isShared, canShare } from '../../../../src/ground.js';
 import { Lanes, streamPool, jobStat } from '../../../../src/pool.js';
 import { grant, sub, spent } from '../../../../src/frameBudget.js';
@@ -224,7 +224,7 @@ export class Layout {
       const B = c.baked, baked = level === 'fine' && B?.pts && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
       if (level === 'fine') jobStat('layout.fine', 'n_' + (baked ? 'baked' : this.liveWhy(c, B)), 0); // (flight_perf jobs: how many fine meshes from the bake's points, and why not)
       if (this.workers.length) { this.busy++; this.lanes.send({ gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }, 1); } // (to the least loaded: a worker held for a city or road job counts as busy, kern/queue.h)
-      else if (this.mats) { const j = { gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }; import('../../../../src/../../../src/layout/layoutWork.js').then((W) => this.arrive(W.layoutJob(j))); } else this.got(c, level, meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), null); // (no workers: the same functions; Node, which draws nothing: the mesh alone)
+      else if (this.mats) { const j = { gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }; import('../../../../src/layout/layoutWork.js').then((W) => this.arrive(W.layoutJob(j))); } else this.got(c, level, meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), null); // (no workers: the same functions; Node, which draws nothing: the mesh alone)
     }
   }
   // (#565) a chunk's cliff detail for this mesh (cliff.js cliffJob; null: none); c.cliff: its fine mesh has some (drawn in cliffGroup)
