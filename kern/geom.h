@@ -42,10 +42,11 @@ struct Shape {
     struct Face { i8 u, v, f, su, sv, sf; }; static const Face F[6] = {{2, 1, 0, -1, -1, 1}, {2, 1, 0, 1, -1, -1}, {0, 2, 1, 1, 1, 1}, {0, 2, 1, 1, -1, -1}, {0, 1, 2, 1, -1, 1}, {0, 1, 2, -1, -1, -1}}; const double S[3] = {w, h, d};
     for (const Face& f : F) { const int a = at(); for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { double p[3], q[3] = {0, 0, 0}; p[f.u] = (x * S[f.u] - S[f.u] / 2) * f.su; p[f.v] = (y * S[f.v] - S[f.v] / 2) * f.sv; p[f.f] = S[f.f] / 2 * f.sf; q[f.f] = f.sf; corner(p[0], p[1], p[2], q[0], q[1], q[2], x, 1 - y); } tri(a, a + 2, a + 1); tri(a + 2, a + 3, a + 1); }
   }
-  // (rt: at the top; 0: a cone, with no lid there)
-  void cylinder(double rt, double rb, double h, int seg) {
-    const double lean = (rb - rt) / h, half = h / 2; const int a = at(); for (int y = 0; y < 2; y++) { const double r = y * (rb - rt) + rt; for (int x = 0; x <= seg; x++) { const double u = (double)x / seg, t = u * (PI * 2) + 0, s = fsin(t), c = fcos(t), l = 1 / sq(s * s + lean * lean + c * c); corner(r * s, -(double)y * h + half, r * c, s * l, lean * l, c * l, u, 1 - y); } }
-    for (int x = 0; x < seg; x++) { const int p = a + x, q = p + seg + 1; if (rt > 0) tri(p, q, p + 1); if (rb > 0) tri(q, q + 1, p + 1); }
+  // (rt: at the top; 0: a cone, with no lid there; hs: so many steps up its side; open: no lids)
+  void cylinder(double rt, double rb, double h, int seg, int hs = 1, bool open = false) {
+    const double lean = (rb - rt) / h, half = h / 2; const int a = at(); for (int y = 0; y <= hs; y++) { const double w = (double)y / hs, r = w * (rb - rt) + rt; for (int x = 0; x <= seg; x++) { const double u = (double)x / seg, t = u * (PI * 2) + 0, s = fsin(t), c = fcos(t), l = 1 / sq(s * s + lean * lean + c * c); corner(r * s, -w * h + half, r * c, s * l, lean * l, c * l, u, 1 - w); } }
+    for (int x = 0; x < seg; x++) for (int y = 0; y < hs; y++) { const int p = a + y * (seg + 1) + x, q = p + seg + 1; if (rt > 0 || y) tri(p, q, p + 1); if (rb > 0 || y != hs - 1) tri(q, q + 1, p + 1); }
+    if (open) return;
     for (int e = 0; e < 2; e++) { const double r = e ? rb : rt, g = e ? -1 : 1; if (!(r > 0)) continue; const int m = at(); for (int x = 1; x <= seg; x++) corner(0, half * g, 0, 0, g, 0, 0.5, 0.5); const int o = at(); for (int x = 0; x <= seg; x++) { const double t = (double)x / seg * (PI * 2) + 0, c = fcos(t), s = fsin(t); corner(r * s, half * g, r * c, 0, g, 0, c * 0.5 + 0.5, s * 0.5 * g + 0.5); } for (int x = 0; x < seg; x++) if (e) tri(o + x + 1, o + x, m + x); else tri(o + x, o + x + 1, m + x); }
   }
   void sphere(double r, int w, int h, double p0 = 0, double pl = PI * 2, double t0 = 0, double tl = PI) {

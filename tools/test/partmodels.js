@@ -19,10 +19,13 @@ const turned = (N) => N.map(({ r, ...d }) => { if (r) { const o = new THREE.Obje
 const corners = (g, k) => { const a = g.attributes[k], z = a.itemSize, o = new Float32Array(g.index.count * z); for (let i = 0; i < g.index.count; i++) for (let c = 0; c < z; c++) o[i * z + c] = a.array[g.index.array[i] * z + c]; return o; }, all = (g) => Object.fromEntries(Object.keys(g.attributes).map((k) => [k, corners(g, k)]));
 // the hangar building: every corner of every triangle, what stands on the floor, the lamps (not how the corners are shared: that hangs on the last bit)
 async function hangarCase() {
-  const { hangar } = await import('../models/hangar.mjs'), { geometry, openModels } = await import('../../src/partModels.js'), F = await openModels(await (await fetch(new URL('../../assets/models/hangar.bin.gz', import.meta.url))).arrayBuffer()), A = hangar(), B = F.H.hangar;
-  let w = apart(Object.keys(A.mesh), Object.keys(B.mesh), 'materials') || apart(A.feet, B.feet, 'feet') || apart(A.lamps, B.lamps, 'lamps'); for (const k in A.mesh) w ||= apart(all(A.mesh[k]), all(geometry(F, B.mesh[k])), k);
-  const { tunnel } = await import('../models/tunnel.mjs'), T = tunnel(), U = F.H.tunnel; let v = apart(Object.keys(T), Object.keys(U), 'sets'); for (const k in T) { v ||= apart(Object.keys(T[k]), Object.keys(U[k]), k); for (const m in T[k]) v ||= apart(all(T[k][m]), all(geometry(F, U[k][m])), `${k}.${m}`); }
-  return [{ name: 'the hangar: the model is what tools/models/hangar.mjs makes', ok: !w, why: w || `${Object.keys(A.mesh).length} meshes` }, { name: 'the wind tunnel: the model is what tools/models/tunnel.mjs makes', ok: !v, why: v || `${Object.keys(T.hall).length} meshes` }];
+  const { hangar } = await import('../models/hangar.mjs'), { roomsRead } = await import('../models/rooms.mjs'), { propsFile } = await import('../hangar/props.mjs'), { gunzipSync } = await import('node:zlib'), { readFileSync } = await import('node:fs'), at = (f) => readFileSync(new URL(`../../assets/${f}`, import.meta.url)), F = roomsRead(), P = await propsFile(), A = hangar();
+  let w = apart(Object.keys(A.mesh), Object.keys(F.mesh), 'materials') || apart([...A.feet, ...P.feet], F.feet, 'feet') || apart(A.lamps, F.lamps, 'lamps'); for (const k in A.mesh) w ||= apart(all(A.mesh[k]), all(F.mesh[k]), k);
+  const { tunnel } = await import('../models/tunnel.mjs'), T = tunnel(), U = F.tunnel; let v = apart(Object.keys(T), Object.keys(U), 'sets'); for (const k in T) { v ||= apart(Object.keys(T[k]), Object.keys(U[k]), k); for (const m in T[k]) v ||= apart(all(T[k][m]), all(U[k][m]), `${k}.${m}`); }
+  /* (what stands about: byte for byte but for the places' last bits; Low's corners are the simplifier's, the same code everywhere) */
+  const X = Uint8Array.from(P.file), Y = Uint8Array.from(gunzipSync(at('hangar/props.bin.gz'))), I = new Int32Array(X.buffer), J = new Int32Array(Y.buffer); let u = X.length !== Y.length ? `${X.length} bytes, stored ${Y.length}` : '', n = 0; const place = new Set(); for (let k = 0; k < I[2]; k++) { const r = I.subarray(I[3] / 4 + k * 21); for (let i = 0; i < r[9] * 16; i++) place.add(r[10] / 4 + i); for (let i = 14; i < 21; i++) place.add(I[3] / 4 + k * 21 + i); }
+  const f = new Float32Array(X.buffer), g = new Float32Array(Y.buffer); for (let i = 0; i < I.length && !u; i++) if (I[i] !== J[i]) { n++; if (!place.has(i) || !(Math.abs(f[i] - g[i]) <= 3e-6 * Math.max(1, Math.abs(f[i])))) u = `word ${i}`; } for (const [name, b] of [['props_256.bin', P.small], ['props_512.bin', P.big]]) if (!b.equals(at(`hangar/${name}`))) u ||= name;
+  return [{ name: 'the hangar: the model is what tools/models/hangar.mjs makes', ok: !w, why: w || `${Object.keys(A.mesh).length} meshes` }, { name: 'the wind tunnel: the model is what tools/models/tunnel.mjs makes', ok: !v, why: v || `${Object.keys(T.hall).length} meshes` }, { name: 'what stands in the hangar: the file is what tools/hangar/props.mjs makes', ok: !u, why: u || `${P.pieces.length} shapes, ${n} numbers a last bit off` }];
 }
 // the stunt and water parks and the canyon jump: their meshes, what you can drive on, their boost pads and what drives them
 async function parksCase() {
@@ -109,9 +112,9 @@ async function cabinCase() {
 // a download that fails twice is asked for a third time, past the cache; one that keeps failing says so
 async function failedCase() {
   const { loadModels } = await import('../../src/partModels.js'), real = globalThis.fetch, asked = []; let bad = 2, got = null, said = '';
-  globalThis.fetch = (u, o) => { if (!String(u?.url ?? u).endsWith('hangar.bin.gz')) return real(u, o); asked.push(o?.cache || 'any'); return bad-- > 0 ? (bad ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('', { status: 503 }))) : real(u); };
-  try { got = await loadModels('hangar', [1, 1]); bad = 9; await loadModels('hangar', [1, 1]).catch((e) => { said = e.message; }); } finally { globalThis.fetch = real; }
-  const ok = !!got?.H.hangar && asked.join() === 'any,reload,reload,any,reload,reload' && /^hangar models: /.test(said); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }];
+  globalThis.fetch = (u, o) => { if (!String(u?.url ?? u).endsWith('places.bin.gz')) return real(u, o); asked.push(o?.cache || 'any'); return bad-- > 0 ? (bad ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response('', { status: 503 }))) : real(u); };
+  try { got = await loadModels('places', [1, 1]); bad = 9; await loadModels('places', [1, 1]).catch((e) => { said = e.message; }); } finally { globalThis.fetch = real; }
+  const ok = !!got?.H.airport && asked.join() === 'any,reload,reload,any,reload,reload' && /^places models: /.test(said); return [{ name: 'a failed download is asked for again', ok, why: `asked: ${asked.join()}; then "${said}"` }];
 }
 export async function runCase(c) {
   if (c.id === 'a failed download') return failedCase(); if (c.id === 'the capsule cabin') return cabinCase();

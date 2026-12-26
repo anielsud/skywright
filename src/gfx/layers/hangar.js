@@ -1,18 +1,20 @@
 // The hangar (#642 H1). Drawn on demand (main.js hangarFrame): an update runs on drawn frames only, and catches up from the hangar's state. Notes: notes/hangar.md.
-//     env.root            the room, drawn by C++ (kern/shed.h; src/shedK.js): the building, the view outside, the floor and what it reflects, the sun's shafts and the dust, what is drawn
-//                         over it (the balance markers, the selection's box, the ghost of what is being placed), and the light everything else there reads. Here: when the pictures that
-//                         are made on the page (src/hangarFloor.js) are made again
-//     hangar.props        what stands about in it (hangarEnv.js instanceProps), drawn by C++ (kern/things.h)
+//     env.root            the room, set up and drawn by C++ (kern/rooms.h, shed.h): the building, the view outside, the floor and what it reflects, the sun's shafts and the dust, what is
+//                         drawn over it (the balance marks, the box round the chosen part), and the light everything else there reads. Here: its floor's picture, made on the page
+//                         (src/hangarFloor.js), when it's made again; and the ghost of what is being put on (src/shedK.js)
+//     hangar.props        what stands about in it set up and drawn by C++ (kern/props.h, things.h); its pictures: src/roomProps.js
 //     hangar.designGroup  the vehicle (vehicleShow.js), the lamp over it laid into its paint
 //     hangar.stand        the launch stand, bike stand or boat trailer
 //     hangar.crew         (people.js) the vehicle's crew
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor } from './groundKit.js';
 import { BUILDER, PICTURE, Shown, looseIn, vehicleMats } from './vehicleShow.js';
-import { HANGAR_LOOK, floorComposite, meanOf, reliefOf } from '../../hangarFloor.js';
+import { HANGAR_LOOK, floorComposite } from '../../hangarFloor.js';
 import { noWorld } from '../../worldK.js';
-import { RoomK, BATCH, FLOOR, SKY, HILLS } from '../../shedK.js';
-import { ThingsK, FIXED, matsOf } from '../../thingsK.js';
+import { rooms } from '../../rooms.js';
+import { GhostK } from '../../shedK.js';
+import { core } from '../mode.js';
+import { drawn } from '../stageK.js';
+import { propsIn } from '../../roomProps.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -21,35 +23,25 @@ export const OUTPUTS = {
   'hangar.designGroup': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0', 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'hangar.stand': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0', 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
 };
-const ENV = 'env.root', PROPS = 'hangar.props', VEHICLE = 'hangar.designGroup', STAND = 'hangar.stand', LATE = ['hangar_floor_refl', 'hangar_shaft', 'hangar_dust']; // (LATE: kern/shed.h Room::asks)
+const ENV = 'env.root', PROPS = 'hangar.props', VEHICLE = 'hangar.designGroup', STAND = 'hangar.stand';
 const REFLECTED = BITS.ground; // (what the floor's mirrored view sees: the hangar has no ground, so its stats bit is free there)
 
-registerLayer({
-  id: ENV, views: ['hangar'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) {
-    const H = ctx.hangar; if (!H) throw new Error('no hangar'); const E = H.env, M = await matsOf(ctx, OUTPUTS[ENV].filter((o) => !o.tiers)); ctx.kit = kitFor(ctx).acquire(); const R = (ctx.room = new RoomK(ctx, M)), F = (ctx.floor = {}); E.root.updateMatrixWorld(true);
-    R.make(() => { for (const o of E.root.children) if (o.isMesh && o !== E.shafts && o !== E.dust && o !== E.props) R.add(o, o === E.floor ? FLOOR : o === E.sky ? SKY : o.material === E.hillsMat ? HILLS : BATCH); });
-    /* (a wall's picture has its relief laid in; the floor's tile is divided by its mean: the picture over it has its colour) */
-    R.look = ({ o, kind }, C, a) => { const t = o.material.map || null; if (kind === FLOOR) { const m = meanOf(t); C[a] = m ? 1 / m[0] : 1; C[a + 1] = m ? 1 / m[1] : 1; C[a + 2] = m ? 1 / m[2] : 1; C[a + 3] = 1; } return t && kind === BATCH && o.material.normalMap ? reliefOf(t, o.material.normalMap) : t; };
-    ctx.lamps = { key: E.key, sun: E.sun, dome: E.hemi }; ctx.again = () => { H.needsRender = true; }; ctx.was = [];
-    ctx.f = { first() { R.sun(0, E.shafts, 'fade'); R.sun(1, E.dust, 'seed'); }, numbers() { R.lamps(ctx.lamps, ctx.on, H.scene.fog, H.sphere.center); R.hangar(E, F.tex, ctx.camera, H.renderer.domElement); } };
+const L = HANGAR_LOOK;
+drawn(ENV, {
+  views: ['hangar'], order: ORDER.world, bits: BITS.world, tiers: true, still: (ctx, C) => C.of === (ctx.hangar.K?.o || 0),
+  of(ctx) { const H = ctx.hangar; return H?.env.decal ? { E: rooms(noWorld().E), a: [H.K?.o || 0, ...L.fill, L.fillNight, L.floorGain, L.keyAsSun] } : null; }, // (its session's numbers: hangarK.js)
+  made(ctx, C) { const H = ctx.hangar; C.of = H.K?.o || 0; C.ghost = new GhostK(C); C.was = []; C.line.done = (out) => { if (out[0] > 0) H.needsRender = true; }; H.needsRender = true; }, // (pictures of its still to come)
+  feed(ctx, v, { camera }) {
+    const H = ctx.hangar, E = H.env, C = ctx.C, W = C.was, c = H.sphere.center, cv = H.renderer.domElement; let k = 0, moved = false; const is = (x) => { if (W[k] !== x) { W[k] = x; moved = true; } k++; };
+    is(E.hour); is(E.tier); is(E.ao.version); is(E.light.version); is(E.decal.version); is(!!H.holding); if (!H.holding) { is(H.built); is(H.stand); is(H.design?.parts.length); } /* (the vehicle: its shadow on the floor, not while a part is held) */
+    if (moved || !C.floor) { const F = (ctx.floor ||= {}); if (floorComposite(F, E, H) || !C.floor) { const im = F.canvas, g = ctx.gfx; C.E.penBegin(C.p); C.floor = C.E.roomPaint(C.p, im.width, im.height) >>> 0; C.pen.send(); g.flush(); g.uploadImage(C.floor, im); g.generateMipmaps(C.floor); } }
+    C.ghost.now(H.ghost); v[0] = core.renderer?.toneMappingExposure ?? 1; v[1] = E.hour; v[2] = E.t; v[3] = c.x; v[4] = c.y; v[5] = c.z; v[6] = cv.width; v[7] = cv.height; v[8] = camera.near; v[9] = camera.far; v.set(camera.matrixWorld.elements, 10); return ctx.on;
   },
-  update(ctx, { camera }) {
-    const H = ctx.hangar, E = H.env, fm = E.floorMat, W = ctx.was; let k = 0, moved = false; const is = (v) => { if (W[k] !== v) { W[k] = v; moved = true; } k++; };
-    is(E.hour); is(E.loading); is(E.tier); is(E.texSet); is(fm.aoMap?.version); is(fm.lightMap?.version); is(E.floorU.tDecal.value); is(!!H.holding); if (!H.holding) { is(H.built); is(H.stand); is(H.design?.parts.length); } /* (the vehicle: its shadow on the floor, not while a part is held) */
-    if (moved || !ctx.floor.tex) floorComposite(ctx.floor, E, H); ctx.camera = camera;
-    const asks = ctx.room.frame([H.markers, H.selBox, H.ghost], ctx.f); if (asks) LATE.forEach((n, i) => { if (asks >> i & 1) ctx.room.want(n, ctx.again); });
-  },
-  dispose(ctx) { ctx.room?.end(); ctx.kit?.release(); },
 });
-registerLayer({
-  id: PROPS, views: ['hangar'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); ctx.M = await matsOf(ctx, OUTPUTS[PROPS]); ctx.kit = kitFor(ctx).acquire(); },
-  update(ctx, { camera }) {
-    const P = ctx.hangar.env.props || null; if (P !== ctx.of) { /* (they come after the building, and again at a higher tier) */ ctx.T?.end(); ctx.T = null; ctx.of = P; if (P) { ctx.T = new ThingsK(ctx, noWorld().E, FIXED, ctx.M); ctx.T.make((T) => { for (const o of P.children) if (o.isInstancedMesh) T.still(o, o.material.transparent ? 2 : 0); }); } }
-    ctx.T?.frame(ctx.on, camera);
-  },
-  dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
+drawn(PROPS, {
+  views: ['hangar'], order: ORDER.world, bits: BITS.world, still: (ctx, C) => C.of === ctx.hangar.env.props, // (they come after the building, and others with another quality)
+  of(ctx) { const P = ctx.hangar?.env.props; return P ? { E: propsIn(noWorld().E), a: [P.px === 512 ? 1 : 0, P.few ? 1 : 0] } : null; },
+  made(ctx, C) { const P = (C.of = ctx.hangar.env.props), g = ctx.gfx, ids = new Uint32Array(C.E.memory.buffer, C.E.propsPics(C.p) >>> 0, P.images.length).slice(); g.flush(); P.images.forEach((im, i) => { g.uploadImage(ids[i], im); g.generateMipmaps(ids[i]); }); ctx.hangar.needsRender = true; },
 });
 
 // ---------------- the vehicle and its stand ----------------

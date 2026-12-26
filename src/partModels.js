@@ -49,10 +49,11 @@ export async function openModels(z) {
 }
 
 // assets/models/<name>.bin.gz, opened. A download that fails is asked for again, past any cache, twice: without the parts no vehicle can be made
-export async function loadModels(name, waits = [300, 1500]) {
+// (open: what is made of its bytes)
+export async function loadModels(name, waits = [300, 1500], open = openModels) {
   const url = new URL(`../assets/models/${name}.bin.gz`, import.meta.url);
   for (let k = 0; ; k++) {
-    try { const r = await fetch(url, k ? { cache: 'reload' } : undefined); if (!r.ok) throw new Error(`${r.status}`); return await openModels(await r.arrayBuffer()); }
+    try { const r = await fetch(url, k ? { cache: 'reload' } : undefined); if (!r.ok) throw new Error(`${r.status}`); return await open(await r.arrayBuffer()); }
     catch (e) { if (k >= waits.length) throw new Error(`${name} models: ${e?.message || e}`); await new Promise((f) => setTimeout(f, waits[k])); }
   }
 }

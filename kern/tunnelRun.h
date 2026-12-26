@@ -3,7 +3,7 @@
 //   the controls   speed, angles (held, swept or swinging on the free pivot), elevator, ailerons, rudder, flaps, the air, the smoke's look; the buttons (tunDo)
 //   a frame        the analysis (stall angle, balance) when something changed; the sums (tunnel.h); the smoke told and traced (flow.h); the arrows, their labels' places on the screen,
 //                  the gauges, verdicts and tips as codes; the lift curve; what the sound needs; the camera; the quality governor
-//   on their own   the chart's points (tunChart), the smoke rake's pieces (tunRake), the camera's drags and zoom (tunDo, moved at once)
+//   on their own   the chart's points (tunChart), the camera's drags and zoom (tunDo, moved at once)
 #pragma once
 #include "tunnel.h"
 namespace game {
@@ -229,7 +229,6 @@ EX(tunFrame) void tunFrame(TunRun* R, double* d, const i32* n, Flow* flow, doubl
 EX(tunPart) void tunPart(TunRun* R, double* d, const i32* n, int what, double dt, double now) { Vehicle A = fresh(d, n); Flight f(A); R->d.events = 0; if (what == 0) R->analyse(f, now); else if (what == 1) R->physics(f, dt); else R->read(f); }
 EX(tunChart) double* tunChart(TunRun* R, double mass, double w, double h) { return R->chart(mass, w, h); }
 EX(tunCurve) double* tunCurve(TunRun* R) { return R->curve; }
-EX(tunRake) double* tunRake(const Flow* F) { return tunRakeOf(*F); }
 EX(tunSmoke) void tunSmoke(TunRun* R, Flow* s) { R->t.smoke(*s); }
 EX(tunStrips) double* tunStrips(TunRun* R) { return R->t.strips; }
 }

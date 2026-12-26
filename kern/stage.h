@@ -24,7 +24,8 @@
 #include "skypics.h"
 #include "facade.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, walls_low, walls_medium, walls_high, walls_ultra, ripples, cars, cars_half, cars_data, cars_data_half, blob, grime, panels, soot, skin, tyre, stain, bubble, bubble_rough, bubble_glow, circuit_reg, circuit_livery, COUNT }; }
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, walls_low, walls_medium, walls_high, walls_ultra, ripples, cars, cars_half, cars_data, cars_data_half, blob, grime, panels, soot, skin, tyre, stain, bubble, bubble_rough, bubble_glow, circuit_reg, circuit_livery, tunnel_sign, hangar_signs, hangar_hills,
+  hangar_floor_1024, hangar_floor_2048, hangar_cladding_512, hangar_cladding_1024, hangar_door_512, hangar_door_1024, hangar_plate_256, hangar_plate_512, hangar_plywood_256, hangar_plywood_512, hangar_block_512, hangar_block_1024, hangar_apron_512, hangar_apron_1024, hangar_rubber_256, hangar_rubber_512, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
@@ -34,7 +35,12 @@ static const Pic PICT[pic::COUNT] = {
   {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}, // (walls: a set each, facade.h; the river's ripples: painted)
   {"assets/traffic/atlas.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/atlas_half.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data.webp", RGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data_half.webp", RGBA8, 0, 0, 2, MIPS}, {0, RGBA8, 0, 0, 0, MIPS}, // (the street's vehicles, half as big below High: tools/traffic/halves.py; the shadow under each: painted)
   {"pictures/grime.webp", RGBA8, 0, 0, 0, MIPS | REPEAT}, {"pictures/panels.webp", RGBA8, 0, 0, 1, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS},
-  {"pictures/skin.webp", RGBA8}, {"pictures/tyre.webp", RGBA8}, {"pictures/soot.webp", RGBA8}, {"pictures/bubble-colour.webp", SRGBA8}, {"pictures/bubble-rough.webp", RGBA8}, {"pictures/bubble-glow.webp", SRGBA8}, {"pictures/traffic-reg.webp", SRGBA8}, {"pictures/traffic-livery.webp", SRGBA8}}; // (a painted body's: how rough, its seams and rivets; a scorch mark: painted; then what the plane in the circuit wears: rigs.h, which says how each is read)
+  {"pictures/skin.webp", RGBA8}, {"pictures/tyre.webp", RGBA8}, {"pictures/soot.webp", RGBA8}, {"pictures/bubble-colour.webp", SRGBA8}, {"pictures/bubble-rough.webp", RGBA8}, {"pictures/bubble-glow.webp", SRGBA8}, {"pictures/traffic-reg.webp", SRGBA8}, {"pictures/traffic-livery.webp", SRGBA8},
+  {"pictures/tunnel-sign.webp", SRGBA8, 1, 0, 2, MIPS}, {"pictures/hangar-signs.webp", SRGBA8, 1, 0, 3, MIPS}, {"pictures/hangar-hills.webp", SRGBA8, 1, 0, 0, MIPS | 1 << 4}, // (rooms.h)
+  {"assets/hangar/floor_1024_c.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/floor_2048_c.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/cladding_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/cladding_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
+  {"assets/hangar/door_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/door_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
+  {"assets/hangar/plywood_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plywood_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/block_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/block_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
+  {"assets/hangar/apron_512_w.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/apron_1024_w.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/rubber_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/rubber_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}}; // (a painted body's: how rough, its seams and rivets; a scorch mark: painted; then what the plane in the circuit wears: rigs.h, which says how each is read)
 // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
@@ -98,9 +104,10 @@ struct Stage : Kit {
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }
   bool has(int p) const { return k[PICTURES + p].state == HERE; }
-  u32 read(int p) const { const Pic& P = PICT[p]; int s = in.slant < P.slant ? (int)in.slant : P.slant; if ((int)in.tier == quality::LOW && s > 1) s = 1; return P.read | aniso(s); } // (Low: src/aniso.js LOW_ANISO)
+  u32 read(int p) const { const Pic& P = PICT[p]; int s = in.slant < P.slant ? (int)in.slant : P.slant; if (spared() && s > 1) s = 1; return P.read | aniso(s); }
 
-  int sharp() const { return (int)in.tier == quality::LOW && in.slant > 1 ? 1 : (int)in.slant; } // (the most a picture is sharpened at a slant here, a power of 2)
+  bool spared() const { return (int)in.tier == quality::LOW && (int)in.what != HANGAR; } // (Low, but for the hangar: src/aniso.js LOW_ANISO)
+  int sharp() const { return spared() && in.slant > 1 ? 1 : (int)in.slant; } // (the most a picture is sharpened at a slant here, a power of 2)
 
   // ---- what a layer takes (setup.h), held for as long as it is there. -> 1 all of it is here, 0 not yet, -1 it can't be made
   Hold* hold(int layer, const int* f, int n) { Hold* h = (Hold*)halloc(sizeof(Hold)); h->layer = layer; h->n = n; for (int i = 0; i < n; i++) ask(h->f[i] = f[i]); return h; }

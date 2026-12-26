@@ -1,17 +1,13 @@
 // The wind tunnel (#642 H1). Notes: notes/hangar.md ("The wind tunnel").
-//     tunnel-set    the room, drawn by C++ (kern/shed.h; src/shedK.js): the building and its desk, the rake, the ball and the arrows (tunnelScene.js), the light everything
-//                   else there reads, the smoke and the shocks (kern/flow.h; src/tunnelFlow.js)
+//     tunnel-set    the room, set up and drawn by C++ (kern/rooms.h, shed.h): the building and its desk, the rake, the ball and the arrows, the light everything else there reads,
+//                   the smoke and the shocks (kern/flow.h; src/tunnelFlow.js)
 //     tunnel.model  the vehicle on its sting (vehicleShow.js), each mesh by itself
 //     tunnel.crew   (people.js) its crew
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor } from './groundKit.js';
+import { core } from '../mode.js';
+import { drawn } from '../stageK.js';
 import { PICTURE, Shown, vehicleMats } from './vehicleShow.js';
-import { put } from '../../worksK.js';
-import { floatsOf } from '../../threeFast.js';
-import { RoomK } from '../../shedK.js';
-import { shockCone } from '../../tunnelFlow.js';
-import { matsOf } from '../../thingsK.js';
-import { boxOf, indexOf } from './threeKit.js';
+import { rooms } from '../../rooms.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). The
    tunnel opens from the hangar with no loading screen: the hangar's warm-up warms the tunnel's outputs too (layers.js) */
@@ -21,15 +17,10 @@ export const OUTPUTS = {
 };
 const SET = 'tunnel-set', MODEL = 'tunnel.model';
 
-registerLayer({
-  id: SET, views: ['tunnel'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) {
-    const T = ctx.tunnel; if (!T?.room || !T.flow) throw new Error('no tunnel'); const M = await matsOf(ctx, OUTPUTS[SET]); if (!T.scene) return; ctx.kit = kitFor(ctx).acquire(); const R = (ctx.room = new RoomK(ctx, M, true)), { E } = R;
-    R.make(() => { for (const q of T.room.pieces) R.still(q); const g = shockCone(), A = g.attributes, ix = indexOf(g), b = boxOf(g); E.shedShocks(R.p, put(E, Int32Array.of(A.position.count, ix.length, ix.BYTES_PER_ELEMENT)), put(E, floatsOf(A.position, 3)), put(E, floatsOf(A.normal, 3)), put(E, floatsOf(A.uv, 2)), put(E, ix), put(E, Float32Array.of(...b.center, ...b.half))); });
-    ctx.f = () => { R.lamps(T.room.lamps, ctx.on, null, null); R.D[105] = T.flow.p; R.D[106] = T.K.movers; };
-  },
-  update(ctx) { ctx.room?.now(ctx.f); },
-  dispose(ctx) { ctx.room?.end(); ctx.kit?.release(); },
+drawn(SET, {
+  views: ['tunnel'], order: ORDER.world, bits: BITS.world, still: (ctx, C) => C.flow === ctx.tunnel.flow, made: (ctx, C) => { C.flow = ctx.tunnel.flow; },
+  of(ctx) { const T = ctx.tunnel; return T?.flow?.p ? { E: rooms(T.K.E), a: [T.flow.p] } : null; },
+  feed(ctx, v) { const T = ctx.tunnel; v[0] = core.renderer?.toneMappingExposure ?? 1; v[1] = T.flow.p; v[2] = T.K.movers; return ctx.on; },
 });
 registerLayer({
   id: MODEL, views: ['tunnel'], order: ORDER.world, bits: BITS.world,

@@ -1,5 +1,5 @@
 // Pictures the page works out texel by texel (src/pixelK.js): the light on the hangar's floor (the lamp over the bay, the sun
-// through the door and the skylights, the vehicle's shadows) and its walls' relief (src/hangarFloor.js), the aircraft
+// through the door and the skylights, the vehicle's shadows) (src/hangarFloor.js), the aircraft
 // skin's detail (src/skinTexture.js), and noise at many points for the small ones. Against the JavaScript they were
 // (tools/test/ref/pixel.js): tools/test/pixelk.js.
 #include "mem.h"
@@ -102,11 +102,6 @@ EX(light) void light(const Floor* Fp, const u8* ao, u8* out) {
   for (int c = 0; c < 3; c++) { for (int i = 0; i < 256; i++) A[c][i] = (float)((F.amb[c] + LINEAR[i] * F.lmk) * F.g * 4095 / 255); K[c] = (float)(F.keyC[c] * F.g * 4095); S[c] = (float)(F.sunC[c] * F.g * 4095); }
   for (int q = 0; q < n; q++, out += 4) { const float d = ao[q * 4], k = b ? F.key[q] * (1 - F.sh[1][q]) : F.key[q], s = a ? F.sun[q] * (1 - F.sh[0][q]) : F.sun[q]; const u8* m = F.lm + q * 3;
     for (int c = 0; c < 3; c++) { const float v = d * A[c][m[c]] + k * K[c] + s * S[c]; out[c] = ENC[v < 4095 ? (int)v : 4095]; } out[3] = 255; }
-}
-// a colour picture (rgba, changed in place) darker and lighter by its normal picture's slope, lit from above
-EX(emboss) void emboss(u8* d, const u8* nrm, int n, double k) {
-  float G[256], B[256]; for (int i = 0; i < 256; i++) { G[i] = (float)(1 + k * (i / 255.0 * 2 - 1)); B[i] = (float)(0.25 * k * (i / 255.0 * 2 - 1.8)); }
-  for (n *= 4; n; n -= 4, d += 4, nrm += 4) { float s = G[nrm[1]] + B[nrm[2]]; if (s < 0.2f) s = 0.2f; for (int c = 0; c < 3; c++) { const float v = d[c] * s; d[c] = v > 255 ? 255 : (u8)__builtin_rintf(v); } }
 }
 
 // a painted panel's grain: every texel (rgba) a random step lighter or darker, up to a / 2 levels, and its roughness (the second picture's green) up to b / 2

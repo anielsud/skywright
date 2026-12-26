@@ -5,7 +5,7 @@
 // Lights are a fixed set made here once (no light is ever added or removed while the tunnel runs: that would
 // recompile every lit shader).
 import * as THREE from 'three';
-import { tunnelModel } from '../../../src/hangarEnv.js';
+import { tunnelModel } from './shedlayers/hangarPage.js';
 
 export const Y0 = 5; // height of the model's centre (the test section is 10 high)
 export const FAN = { y: 6.6, z: 26 }; // the fan's axle: its height, and the wall it stands in

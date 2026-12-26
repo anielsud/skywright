@@ -1,6 +1,6 @@
 // The moving parts of src/hangarEnv.js as they were before kern/hangar.h: the light by the hour, the sun's shafts, the dark under the vehicle, the camera kept inside (tools/test/hangark.js).
 import * as THREE from 'three';
-import { DOOR, EAVE, HD, HW, HangarEnv as Env, rng, roofY } from '../../../src/hangarEnv.js';
+import { DOOR, EAVE, HD, HW, HangarEnv as Env, rng, roofY } from './shedlayers/hangarPage.js';
 
 const ROOM = new THREE.Box3(new THREE.Vector3(-HW + 0.8, -60, -HD + 0.8), new THREE.Vector3(HW - 0.8, EAVE + 2, HD - 0.8));
 const OBSTACLES = [new THREE.Box3(new THREE.Vector3(17.2, -1, 26.0), new THREE.Vector3(HW, 7.6, HD))];

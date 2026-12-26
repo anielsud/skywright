@@ -35,7 +35,8 @@ import { core } from '../../../../src/gfx/mode.js';
 import { REFLECTED } from './hangarFx.js';
 import { HW, HD, EAVE, RIDGE } from '../../../../src/hangarEnv.js';
 import { floatsOf } from '../../../../src/threeFast.js';
-import { FloorLight, embossK } from '../../../../src/pixelK.js';
+import { FloorLight } from '../../../../src/pixelK.js';
+import { emboss as embossK } from '../pixel.js';
 import { shown } from '../../../../src/place.js';
 
 export const GLOBALS = 'hangar.globals', ENV = 'env.root', VEHICLE = 'hangar.designGroup', STAND = 'hangar.stand', OVERLAY = 'hangar.overlay';

@@ -62,7 +62,7 @@ function seen({ t, P, said }) {
   const o = {};
   for (const [k, e] of Object.entries(P.all)) { o[k] = { text: e.textContent, html: e.innerHTML, cls: e.className, style: { ...e.style }, value: +e.value, off: e.disabled, on: [...e.classes].join(), drawn: last(e.drawn.splice(0)) }; }
   const c = t.camera; o.camera = [...c.position.toArray(), ...c.quaternion.toArray()];
-  const n = t.room && t.K.n; if (n) { o.arrows = [0, 1, 2, 3].map((i) => { const a = n.arrow.subarray(i * 12, i * 12 + 12); return a[0] ? [[a[8], Y0, 0], [...a.subarray(1, 5)], [1, a[5], 1], a[6], a[7]] : 'hidden'; }); o.room = [n.fanAt[0], ...n.needle]; } else { o.arrows = Object.values(t.arrows).map((a) => (a.g.visible ? [a.g.position.toArray(), a.g.quaternion.toArray(), a.s.scale.toArray(), a.h.position.y, a.h.scale.x] : 'hidden'));
+  const n = !t.set && t.K.n; if (n) { o.arrows = [0, 1, 2, 3].map((i) => { const a = n.arrow.subarray(i * 12, i * 12 + 12); return a[0] ? [[a[8], Y0, 0], [...a.subarray(1, 5)], [1, a[5], 1], a[6], a[7]] : 'hidden'; }); o.room = [n.fanAt[0], ...n.needle]; } else { o.arrows = Object.values(t.arrows).map((a) => (a.g.visible ? [a.g.position.toArray(), a.g.quaternion.toArray(), a.s.scale.toArray(), a.h.position.y, a.h.scale.x] : 'hidden'));
   o.room = [t.set.fan.rotation.z, ...t.set.dials.map((d) => d.rotation.z)]; }
   o.forces = [t.F.toArray(), t.T.toArray(), t.Fw.toArray(), (t.model || t.ac.root).quaternion.toArray(), t.mach, t.stalled, t.stallAt ?? null];
   o.curve = [...t.curve].sort((a, b) => a[0] - b[0]);
@@ -87,8 +87,7 @@ export async function runCase(c, { presets }) {
   try {
     const A = await open(Was, design, tier, made), B = await openNew(design, tier, made, c.late || 0), both = [A, B];
     for (const s of both) { s.P.q('[data-pivot]').textContent = '🔓 Free pivot'; s.P.q('[data-nudge]').disabled = true; } /* (as the HTML has them) */
-    const rake = (s) => { const m = []; if (s.t.room) { const { attributes: A } = s.t.room.pieces.find((q) => q.metal === 0.9).g; return [A.position.array, A.normal.array]; } s.t.scene.traverse((o) => { if (o.isMesh && o.material.metalness === 0.9 && o.geometry.type === 'BufferGeometry' && o.parent?.parent === s.t.scene) m.push(o.geometry.attributes.position.array, o.geometry.attributes.normal.array); }); return m; };
-    { const a = rake(A), b = rake(B); if (!a.length) bad ||= 'no rake'; bad ||= apart(a, b, 'rake', 1); }
+    /* (the smoke's rake, corner by corner: shedk.js, with the rest of the room) */
     bad ||= apart([A.t.scaleN, A.t.st.V, A.t.st.aoa, A.t.piv.th, A.P.q('input[data-k="V"]').sel, A.P.root.innerHTML.replace(/value="[^"]*"/g, '')], [B.t.scaleN, B.t.st.V, B.t.st.aoa, B.t.piv.th, B.P.q('input[data-k="V"]').sel, B.P.root.innerHTML.replace(/value="[^"]*"/g, '')], 'opening', 1);
     // (the old one's smoke isn't traced here: shedk.js holds that; it only says how many lines are drawn)
     { const N = A.t.flow.active; let share = 1; A.t.flow = { span: A.t.flow.span, setState() {}, update() {}, setMode() {}, dispose() {}, setActive: (s) => { share = s; }, get active() { return Math.min(N, Math.max(8, Math.round(N * share))); } }; }
