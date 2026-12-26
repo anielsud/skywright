@@ -1,5 +1,5 @@
 // The game's side of the log (kern/logbook.h), for as long as the flight is run in JavaScript (main.js): what of a flight the game knows is handed to it here, and the records it makes go to the page as
-// events (kern/border/log.h; page/flightLog.js sends them). Also the 🐞 report's question for the black box (endings.js).
+// events (kern/border/log.h; page/flightLog.js sends them). Also the 🐞 report's question for the black box (page/flightPage.js).
 //   ctx, what the flight has from elsewhere: perf (the Governor: fps, level, scale), diag (diag.js), pacer (pacer.js), settings, renderer (its name), msaa, farCity(), canvas(), cockpit(), battery(), hidden(), now()
 import { link as theLink } from './link.js';
 

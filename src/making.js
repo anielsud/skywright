@@ -334,7 +334,6 @@ export function making(G, run) {
     }
     for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
     f.ac.end(); /* (its numbers in the works) */
-
   }
 
   // ---------- launch pad ----------

@@ -10,7 +10,7 @@ const dice = (q) => () => (q = (q * 16807) % 2147483647) / 2147483647;
 let Controls, ControlsK, Old, KEYS, ROLES, connected = null; // (both modules listen for gamepads once, as they're read: on a window of ours that every case's passes on to)
 async function modules() {
   if (Old) return; const bus = listeners(), had = globalThis.window; globalThis.window = { addEventListener: bus.add };
-  try { ({ Controls, KEYS, ROLES } = await import('../../src/controls.js')); ({ ControlsK } = await import('../../src/controlsK.js')); ({ Controls: Old } = await import('./ref/controls.js')); } finally { globalThis.window = had; }
+  try { ({ Controls, KEYS, ROLES } = await import('../../src/controls.js?heard')); /* (one of our own: another suite in this worker may have read it already, on a window without a pad) */ ({ ControlsK } = await import('../../src/controlsK.js')); ({ Controls: Old } = await import('./ref/controls.js')); } finally { globalThis.window = had; }
   connected = bus;
 }
 const listeners = () => { const L = new Map(); return { add: (t, f) => (L.has(t) ? L.get(t).push(f) : L.set(t, [f])), fire: (t, e) => (L.get(t) || []).map((f) => { const ev = { ...e, prevented: false, preventDefault() { this.prevented = true; } }; f(ev); return ev.prevented; }) }; };

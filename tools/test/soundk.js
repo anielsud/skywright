@@ -172,7 +172,7 @@ async function hear(tape, how, o = {}) {
     const old = how === 'old', cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); audio = old ? new OldAudio() : new Audio(); cam.position.copy(tape.start);
     const link = old ? null : makeLink(); if (!old) { const straight = linkWasm(), way = how ? late(straight, how, o.rnd || (() => 0.99)) : straight; await link.open(way); sounds = new Sounds(); sounds.open(way, (SEED * 4294967296) >>> 0); audio.attach(link); }
     if (!o.noInit) started(audio);
-    if (!old) for (let k = 0; k < 12; k++) audio.frame(); // (the menus: the game hears what's loaded)
+    const frame = () => { audio.tell(); link.frame(); audio.frame(); }; if (!old) for (let k = 0; k < 12; k++) frame(); // (as main.js has a frame) (the menus: the game hears what's loaded)
     const begin = () => { if (old) { audio.engineReset(!!r.air); oldWorld = new OldWorld(audio, world, T); } else { const flight = audio.newFlight(!!r.air); sounds.begin(flight, !!r.air, world, T); audio.worldVoices(); /* (made now, as the old was: the page's own are made at their first frame) */ } };
     globalThis.setTimeout = (f, ms) => { const t = { at: CLOCK.now + ms / 1000, f }; timers.push(t); return t; }; globalThis.clearTimeout = (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); };
     begin();
@@ -208,7 +208,7 @@ async function hear(tape, how, o = {}) {
           oldWorld.update({}, cam.position, dt, [], cockpit);
         } else sounds.frame(K, cam, { cockpit, dt, airspeed, stall, rain, loc: world.loc.id, night, day, g, at: F.at, fwd: F.fwd, gone: dead, mission, players: [] });
       }
-      if (!old) audio.frame();
+      if (!old) frame();
       LOG = null; out.push(frameLog(audio, old ? oldWorld : null, log));
     }
     if (!old) { sounds.end(); audio.endFlight(); } else oldWorld.dispose();
