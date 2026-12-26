@@ -452,3 +452,8 @@ namespace roadnet {
 #include "roadFlow.h"
 #include "outing.h"
 #include "records.h"
+#include "around.h"
+#include "mapAlone.h"
+#include "windAlone.h"
+#include "perfAlone.h"
+#include "others.h"

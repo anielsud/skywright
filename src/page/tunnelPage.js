@@ -88,12 +88,12 @@ const CSS = `
 @media (max-width: 900px) { #tunnel-ui aside { width: 240px; } #tunnel-ui .wt-right { width: 250px; } #tunnel-ui .wt-stall { font-size: 38px; } }
 `;
 
-// o: link, audio, settings, analytics, canvas (what the drags are on), shown(on): it opens or shuts, leave(): asks to be out of it
-export function tunnelPage({ link, audio, settings, analytics, canvas, shown = () => {}, leave }) {
+// o: link, audio, settings, analytics, canvas (what the drags are on), shown(on): it opens or shuts, leave(): asks to be out of it, design: { name(), about(): a promise of plane, kind, design_hash }, where the game doesn't say them
+export function tunnelPage({ link, audio, settings, analytics, canvas, shown = () => {}, leave, design = {} }) {
   let ui = null, el = null, visit = null, tipsHTML = '', stop = null, sounding = false; const W = () => link.P.wind, op = (what, ...a) => link.do('wind.op', OP[what], ...a), slider = (k, v) => { ui.querySelector(`input[data-k="${k}"]`).value = v; };
 
   link.on('wind.opened', (sliderV, aoa, scale, flaps, text) => {
-    const { name, track } = JSON.parse(text); visit = { t0: performance.now(), modes: new Set([0]), air: new Set(['sim']), track, scale }; tipsHTML = ''; shown(true);
+    const { name = design.name?.(), track } = JSON.parse(text); if (!track.plane) design.about?.().then((a) => Object.assign(track, a), () => {}); /* (the app's game has neither: the page's own words for it) */ visit = { t0: performance.now(), modes: new Set([0]), air: new Set(['sim']), track, scale }; tipsHTML = ''; shown(true);
     if (!document.getElementById('tunnel-css')) { const s = document.createElement('style'); s.id = 'tunnel-css'; s.textContent = CSS; document.head.appendChild(s); }
     ui = document.createElement('div'); ui.id = 'tunnel-ui';
     const ctl = (k, name, lo, hi, step, v, cls = '') => `<div class="wt-ctl"><label>${name} <b data-v="${k}"></b></label>

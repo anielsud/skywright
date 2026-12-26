@@ -12,14 +12,16 @@ import { hangarPage } from '../../src/page/hangarPage.js';
 import { ui } from '../../src/page/ui.js';
 import { initThumbs } from '../../src/thumbs.js';
 import { Built } from '../../src/built.js';
+import { put } from '../../src/worksK.js';
+import { uprightStage } from '../../src/launchStand.js';
 import { Shop } from '../../src/shop.js';
 import { encodeDesign } from '../../src/design.js';
 import { mulberry32 } from '../../src/noise.js';
 import { makePage } from './miniDom.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), KINDS = ['Kestrel', 'Dune Buggy', 'Speedboat', 'Rocket', 'Dragonfly'];
-export const nodeSuite = { files: ['kern/yard.h', 'kern/border/hangar.h', 'kern/hangar.h', 'kern/orbit.h', 'kern/bench.h', 'kern/thumb.h', 'src/yard.js', 'src/benchWords.js', 'src/link.js', 'src/linkLate.js', 'src/hangar.js', 'src/hangarK.js', 'src/bench.js', 'src/controlCheck.js', 'src/thumbs.js', 'src/page/hangarPage.js', 'src/page/ui.js', 'src/buildStats.js', 'index.html', 'tools/test/yardk.js', 'tools/test/miniDom.js', 'tools/test/onBench.js', ] };
-export const cases = () => [...KINDS.map((id, i) => ({ id, key: id, late: 0, seed: 21 + i, cost: 3 })), { id: 'Kestrel, 3 frames late', key: 'Kestrel', late: 3, seed: 21, cost: 9 }];
+export const nodeSuite = { files: ['kern/yard.h', 'kern/border/hangar.h', 'kern/hangar.h', 'kern/orbit.h', 'kern/build/solid.h', 'kern/folk.cpp', 'src/launchStand.js', 'src/bikeParts.js', 'src/boatTrailer.js', 'kern/bench.h', 'kern/thumb.h', 'src/yard.js', 'src/benchWords.js', 'src/link.js', 'src/linkLate.js', 'src/hangar.js', 'src/hangarK.js', 'src/bench.js', 'src/controlCheck.js', 'src/thumbs.js', 'src/page/hangarPage.js', 'src/page/ui.js', 'src/buildStats.js', 'index.html', 'tools/test/yardk.js', 'tools/test/miniDom.js', 'tools/test/onBench.js', ] };
+export const cases = () => [...KINDS.map((id, i) => ({ id, key: id, late: 0, seed: 21 + i, cost: 3 })), { id: 'Kestrel, 3 frames late', key: 'Kestrel', late: 3, seed: 21, cost: 9 }, { id: 'met', key: '', cost: 3 }];
 
 const W = 1100, HT = 700, LEFT = 12, UPPER = 8, PANELS = ['#cats', '#part-list', '#sel-panel', '#stats', '#sym-seg', '#btn-bal', '#btn-fly', '#btn-tunnel', '#placing-bar', '#modal-root'], clampd = (v, a, b) => Math.max(a, Math.min(b, v));
 const real = Object.fromEntries(['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'document', 'window', 'localStorage', 'fetch', 'SKY_LINK_LATE'].map((k) => [k, globalThis[k]])), realNow = performance.now, realRandom = Math.random, hint = ui.hint, light = Shop.prototype.light, rest = () => new Promise((r) => setImmediate(r));
@@ -90,7 +92,22 @@ async function played(first, presets, seed, late) {
   last = {}; const S = await open(structuredClone(first), presets, late), out = []; const now = (what, rest = true) => out.push({ what, ...seen(S, rest) }); let k = 0;
   try { await S.tick(); now('opened'); for (const what of session(S, seed)) { await S.tick(); if (!late) now(what); else if (what !== 'wait') { const rest = LOOKS.has(what) || ++k % 12 === 0; for (let i = LOOKS.has(what) ? 400 : rest ? 36 : 16; i > 0; i--) await S.tick(); now(what, rest); } } } finally { await S.end(); } return out;
 }
+// every stock vehicle as the session has it: held as high as what it's drawn standing on has it, else on its lowest point; what a finger meets lies on it and in the box round it; its people are met too, and are their seat's part
+async function met(presets) {
+  const S = await open(structuredClone(presets[0]), presets, 0), K = S.H.K, E = K.E, ask = (what, a = []) => { const p = put(E, Float64Array.from([...a, 0, 0, 0, 0, 0, 0])), of = E.hgAsk(K.p, what, p); return [of, ...new Float64Array(K.mem.buffer, p >>> 0, 6)]; }, bad = [], n = { rays: 0, hits: 0, people: 0, stood: 0 };
+  try {
+    for (const d of presets) {
+      S.hold.load(structuredClone(d)); for (let i = 0; i < 40; i++) await S.tick(); const H = S.H, B = H.built, say = (t) => bad.push(`${d.name}: ${t}`), [, y, up] = ask(2), [, ...b] = ask(1), G = H.designGroup, was = [G.position.clone(), G.rotation.clone()];
+      const st = uprightStage(H.design, G, H.stats, { built: B }), low = new THREE.Box3().setFromArray(Array.from(B.shape().p)).min.y; G.position.copy(was[0]); G.rotation.copy(was[1]); G.updateMatrixWorld(true); if (st) n.stood++; if (Math.abs(st ? st.y - y : 0) > 1e-9 || (!st && Math.abs(low + y - 0.02) > 0.002) || (up !== 0) !== !!H.stats.vertical) say(`stands ${y}, ${st?.y ?? -low}`);
+      const box = new THREE.Box3(new THREE.Vector3(...b.slice(0, 3)), new THREE.Vector3(...b.slice(3))).expandByScalar(1e-6), c = new THREE.Vector3(), o = new THREE.Vector3(), P = B.shape(), tri = new THREE.Triangle(), q = new THREE.Vector3(), near = (p) => { let m = Infinity; for (let i = 0; i < P.n * 9; i += 9) { tri.a.fromArray(P.p, i); tri.b.fromArray(P.p, i + 3); tri.c.fromArray(P.p, i + 6); m = Math.min(m, tri.closestPointToPoint(p, q).distanceTo(p)); } return m; }, R = mulberry32(5);
+      for (let k = 0; k < 12; k++) { G.localToWorld(c.fromArray(H.design.parts[k % H.design.parts.length].pos)); o.set(R() * 40 - 20, 3 + R() * 20, R() * 40 - 20).add(c); const way = c.clone().sub(o).normalize(), [of, ...h] = ask(0, [...o, ...way]); n.rays++; if (!of) continue; n.hits++; const p = new THREE.Vector3(...h.slice(0, 3)), f = new THREE.Vector3(...h.slice(3)); if (of > H.design.parts.length || !box.containsPoint(p) || Math.abs(f.length() - 1) > 1e-9 || p.clone().sub(o).normalize().dot(way) < 1 - 1e-9) say(`a ray meets ${of} at ${h}`); if (!B.crew.some((w) => w.part === of - 1) && near(p) > 2e-3) say(`${near(p)} m off its skin`); }
+      for (const w of B.crew) { const e = w.who.eyeNow(new THREE.Vector3()).applyMatrix4(w.root.matrixWorld), face = new THREE.Vector3(0, 0, -1).transformDirection(w.root.matrixWorld); o.copy(e).addScaledVector(face, 0.2); const [of, ...h] = ask(0, [...o, ...face.clone().negate()]); if (of !== w.part + 1 || new THREE.Vector3(...h.slice(0, 3)).distanceTo(e) > 0.2) say(`its ${w.who.kind} isn't met: ${of} at ${h}`); else n.people++; }
+    }
+  } finally { await S.end(); }
+  return [{ name: `every stock vehicle stands right and is met where it is`, ok: !bad.length && n.hits > n.rays * 0.6 && n.people > 8 && n.stood >= 3, why: `${JSON.stringify(n)} ${bad.slice(0, 6).join('; ')}` }];
+}
 export async function runCase(c, { presets }) {
+  if (c.id === 'met') { initThumbs({ picture: async () => null, renderer: null }); return met(presets); }
   initThumbs({ picture: async () => null, renderer: null }); const design = presets.find((p) => p.name === c.key); if (!design) throw new Error(`no ${c.key}`);
   const A = await played(design, presets, c.seed, c.late), did = {}; for (const a of A) did[a.what] = (did[a.what] || 0) + 1;
   // every step back gives the first design again, every step forward the last

@@ -14,4 +14,16 @@ EX(thumbShot) const Shot* thumbShot(const double* P, int n, const double* box, d
   }
   stand(); S = {O.at, O.q, off / 50, off * 4}; return &S;
 }
+// its shadow on the floor (y = 0) from a light in direction kd: its triangles (every so many of a big one's), each put down along it, then into a picture w by h (255: in shadow). P: its corners as it stands, nine numbers a triangle;
+// how: 2, seen through; W: the lens times the world as the camera has it, 16. (src/thumbs.js contactShadow, which has the stand's too)
+EX(thumbShadow) const u8* thumbShadow(const double* P, const u8* how, int n, const double* W, const double* kd, int w, int h) {
+  u8* o = azero<u8>(w * h); const int step = (int)hi(1, -fl(-n / 40000.0));
+  for (int t = 0; t < n; t += step) {
+    if (how[t] & 2) continue; double X[3], Y[3]; for (int k = 0; k < 3; k++) { const double *p = P + t * 9 + k * 3, d = p[1] / kd[1], x = p[0] - kd[0] * d, z = p[2] - kd[2] * d, q = W[3] * x + W[11] * z + W[15]; X[k] = ((W[0] * x + W[8] * z + W[12]) / q + 1) * w / 2; Y[k] = (1 - (W[1] * x + W[9] * z + W[13]) / q) * h / 2; }
+    const double A = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (!(ab(A) > 1e-9)) continue;
+    const int x0 = (int)hi(0, fl(lo(X[0], lo(X[1], X[2])))), x1 = (int)lo(w - 1, -fl(-hi(X[0], hi(X[1], X[2])))), y0 = (int)hi(0, fl(lo(Y[0], lo(Y[1], Y[2])))), y1 = (int)lo(h - 1, -fl(-hi(Y[0], hi(Y[1], Y[2]))));
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) { bool in = true; for (int k = 0; k < 3; k++) { const int j = (k + 1) % 3; in &= ((X[j] - X[k]) * (y + 0.5 - Y[k]) - (Y[j] - Y[k]) * (x + 0.5 - X[k])) * A >= 0; } if (in) o[y * w + x] = 255; }
+  }
+  return o;
+}
 }

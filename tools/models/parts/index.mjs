@@ -4,6 +4,7 @@
 // its like; a part with no build there is one of these. After a change here, or to the helpers in src/ they use: run bake.mjs.
 //   detail 0: the plain part, which the physics reads (partInfo); 1 and 2 add what is only looked at.
 //   A material is asked for by name (M.steel(), PM.skin(colour), or one of src/named.js's) and may be copied, not changed; userData holds data, no functions.
+import '../../../src/threeFast.js'; // (three's per-vertex helpers, as the game has them: the stored parts were built with them)
 import { ensureUv1 } from '../../../src/parts.js';
 import '../../../src/design.js'; // (every part known)
 import { made } from '../made.mjs';

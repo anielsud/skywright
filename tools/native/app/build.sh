@@ -34,14 +34,20 @@ fi
 for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&/p' kern/*.h | sed -E 's/^CITY_PAGE\([a-z]+, ([a-zA-Z]+),.*/p_\1/; s/^IMPORT\([a-zA-Z]+\)[^(]* ([a-zA-Z_]+)\(.*/\1/' | grep -vxE 'idBlock|lateAsk|crew[A-Z][a-z]+|p_crew[A-Z][a-z]+'); do # (every call out of kern/ is in the app's list; lateAsk, crew.. are calls out on the website alone: placeTrees.h, crew.h)
   grep -qw "$n" "$D/hooks.cpp" || { echo "tools/native/app/hooks.cpp doesn't answer $n" >&2; exit 1; }; done
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
-for f in $(grep '^static const Pic PICT' -A 6 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
+for f in $(grep '^static const Pic PICT' -A 14 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
   g="assets/$f"; [ -f "$g" ] || g="$f"; mkdir -p "$T/assets/$(dirname "$f")"; cp "$g" "$T/assets/$f"; done
-mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/" # (the ground's own three: game.cpp paving)
+mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/"; mkdir -p "$T/assets/flora"; cp assets/flora/foliage_*.webp "$T/assets/flora/"; cp tex/{cliff_side,aerial_rocks_02}_{d,n}.jpg "$T/assets/tex/" # (the ground's own three: game.cpp paving)
 node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$T/assets/parts.bin" > /dev/null # (what each part of a vehicle is: kern/outing.h)
+mkdir -p "$T/assets/hangar"; gunzip -c assets/models/rooms.bin.gz > "$T/assets/rooms.bin"; gunzip -c assets/hangar/props.bin.gz > "$T/assets/props.bin" # (the hangar, what stands in it, and the pictures that wears, one by one: src/roomProps.js pictures)
+python3 -c 'import struct,sys
+for s in ("256","512"):
+    b=open("assets/hangar/props_"+s+".bin","rb").read(); n=struct.unpack_from("<I",b)[0]; at=4+4*n
+    for i,k in enumerate(struct.unpack_from("<%dI"%n,b,4)): open(sys.argv[1]+"/props_%s_%d.webp"%(s,i),"wb").write(b[at:at+k]); at+=k' "$T/assets/hangar"
+mkdir -p "$T/assets/pictures"; for f in $(node --import ./tools/test/node/setup.mjs "$D/vehicles.mjs" "$T/assets"); do cp "assets/pictures/$f.webp" "$T/assets/pictures/"; done # (what vehicles are built of, and the pictures they may wear: figure.cpp)
 cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
 # the stored photographs' opener (gfx/photo/photo.h): Basis Universal's reader, as it comes with Filament, built once; which there are (src/photos.js)
 B="$FIL_SRC/third_party/basisu"; CXX=$(ls -d "${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"/ndk/*/toolchains/llvm/prebuilt/*/bin | tail -1)/aarch64-linux-android33-clang
 [ -f "$J/basis-2.1.o" ] || { "$CXX++" -std=c++17 -O3 -w -DNDEBUG -fPIC -fno-exceptions -fno-rtti -DBASISD_SUPPORT_KTX2_ZSTD=1 -I"$B" -c "$B/transcoder/basisu_transcoder.cpp" -o "$T/basis.o"; mv "$T/basis.o" "$J/basis-2.1.o"; }
 [ -f "$J/zstddec.o" ] || { "$CXX" -O3 -w -fPIC -c "$B/zstd/zstddeclib.c" -o "$T/zstd.o"; mv "$T/zstd.o" "$J/zstddec.o"; }
 mkdir -p "$T/inc"; node -e 'const s = require("fs").readFileSync("src/photos.js", "utf8"), m = /export const PHOTOS = (\{.*?\}\s*\});/s.exec(s); for (const [k, v] of Object.entries(Function("return " + m[1])())) console.log(`{ "${k}", ${v.hi}, ${v.far}, ${v.block} },`)' > "$T/inc/photos.inc"
-INCS="${INCS:-} $DEFS -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -I$B -I$T/inc" OBJS="$J/basis-2.1.o $J/zstddec.o" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/game.cpp" "$D/run.cpp" "$D/hooks.cpp" "$D/yardHost.cpp" "$D/stageHost.cpp" "$D/placeHost.cpp" "$D/store.cpp" "$D/store_app.cpp"
+INCS="${INCS:-} $DEFS -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -I$B -I$T/inc" OBJS="$J/basis-2.1.o $J/zstddec.o" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/game.cpp" "$D/run.cpp" "$D/figure.cpp" "$D/others.cpp" "$D/hooks.cpp" "$D/yardHost.cpp" "$D/pictures.cpp" "$D/hall.cpp" "$D/stageHost.cpp" "$D/placeHost.cpp" "$D/store.cpp" "$D/store_app.cpp"

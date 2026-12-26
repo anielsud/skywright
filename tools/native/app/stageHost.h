@@ -29,6 +29,7 @@ struct StageHost {
     void frame();                                 // once a frame: what is in since, handed over. Needs filesDeliver() too, for the walls
     void finish();                                // waits till every picture asked for is in (not the walls: the store brings them)
     void read(const char* file, std::function<void(int w, int h, const uint8_t* px)> done); // a picture in the APK the Stage has nothing to do with, the top row first (null: there is none): from frame() or finish()
+    static bool now(AAssetManager* files, const char* file, int& w, int& h, std::vector<uint8_t>& px); // the same, at once, on whichever thread asks
     int waiting() const { return out; }           // how many pictures are still to come
     int named(int what, const char* s);           // a name's number (stageName); -1: none
 private:

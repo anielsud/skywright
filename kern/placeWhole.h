@@ -21,10 +21,10 @@ static int plantsIn() { auto& F = plants::file(); if (F.on) { asked = false; ret
 // what stands about, told to what runs into it (the page: src/hitsK.js look)
 static void solid(Making& M) { hiGive(M.grown ? M.grown->G : 0, M.sky_ ? M.sky_->so : M.towns ? &M.towns->S : 0, M.towns && !M.sky_ ? &M.towns->V : 0, M.wreck); hiTubes(M.walls.p, M.walls.n / 8); }
 // the place's own start for a kind of vehicle, instead of the runway: a helicopter's pad on a roof (y: its deck, which it stands on), a boat's at the marina's channel mouth, facing open water (y: the water). false: it has none
-struct Site { double x, z, y, heading; bool afloat; };
+struct Site { double x, z, y, heading; bool afloat; const char* name; double r; /* (those who start together lie side by side: src/world.js) */ V3 beside(int slot) const { const double d = slot ? (slot % 2 ? -14. : 14.) * ((slot + 1) / 2) : 0; return {x + fcos(heading) * d, y, z - fsin(heading) * d}; } };
 static bool siteOf(const Making& M, bool heli, bool boat, Site& s) {
-  const Built* B = M.built; if (!B) return false; if (heli) for (int k = 0; k < B->decks.n; k++) if (const sites::Deck& q = B->decks.d[k]; q.start) { s = {q.x, q.z, q.y, q.heading, false}; return true; }
-  if (boat && B->quay.n > 8) { const double* q = B->quay.p; s = {q[6], q[7], q[2], q[8], true}; return true; } return false;
+  const Built* B = M.built; if (!B) return false; if (heli) for (int k = 0; k < B->decks.n; k++) if (const sites::Deck& q = B->decks.d[k]; q.start) { s = {q.x, q.z, q.y, q.heading, false, q.name}; s.r = q.D; return true; }
+  if (boat && B->quay.n > 8) { const double* q = B->quay.p; s = {q[6], q[7], q[2], q[8], true, M.data->spot.river ? "the river landing" : "the marina"}; return true; } return false;
 }
 // its streets' squares, and what of the World they are told to: what grows is planted again on them
 static void planted(void* self, int a, int c, int far, bool first) { Making& M = *(Making*)self; if (!M.grown || !M.grown->F) return; const double S = squares::SIDE_M, x = a * S, z = c * S; if (far == 3) M.grown->F->plant(x, z, x + S, z + S); else if (far < 2 && (first || !far)) gnRedo(M.grown->F, x, z, x + S, z + S); if (M.towns && far < 2) if (const int n = vlRelay(M.towns, x, z, x + S, z + S); n && M.wreck) wrShift(M.wreck, M.towns->V.out.p, M.towns->V.dy.p, n); }
