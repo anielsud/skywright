@@ -8,11 +8,13 @@ struct Show; struct Stage; struct Weather; struct Fx; struct OnePlace; struct Pl
 struct Flying;
 struct Ran { // (what there is to draw)
     int state = 0, tier = 2, level = 0; unsigned flight = 0; bool shadows = true, flying = false; // (state: kern/run.h HANGAR ..; flight: how many have begun; flying: a flight was stepped, or stands paused)
-    OnePlace* home = nullptr; Place* place = nullptr; const double *eye = nullptr, *head = nullptr, *made_ = nullptr; Weather* weather = nullptr; double t = 0; double ratio = 1, share = 1; // (eye: cameras.h Eye::Out; head: flight.h HEAD; made_: place.h plSay; ratio: how many of the picture's pixels are one of the page's, share: one of the screen's)
+    OnePlace* home = nullptr; Place* place = nullptr; const double *eye = nullptr, *head = nullptr, *made_ = nullptr; Weather* weather = nullptr; double t = 0; double ratio = 1, share = 1; bool smooth = true, far = true; // (smooth, far: Settings > Smooth edges, Whole city and forests) (eye: cameras.h Eye::Out; head: flight.h HEAD; made_: place.h plSay; ratio: how many of the picture's pixels are one of the page's, share: one of the screen's)
 };
 void runMake(void* border, const char* parts, unsigned bytes);  // the parts' file (parts.mjs). Once
 const Ran& runFrame(double now, double aspect, int busy);       // now: ms. aspect: the window's. busy: how much of the paint isn't ready yet. Before the frame is drawn
 const double* runPicture(const double* P, double reach);        // how the picture is taken through lens P (picture.h Out); 0: no flight
+void runDrew(const double* d, double gpuMs);                     // the frame just drawn, for its pacing and the statistics: ms of ours in it, of them the core's, draws, triangles, 1: it drew (0: let go, the GPU behind)
+bool runSmooth();                                                // Settings > Smooth edges
 struct Figure; Figure* runFigure();                               // what is seen of the vehicle (figure.h; 0: no flight)
 struct Yard; Yard* runYard();                                    // the hangar's session (kern/yard.h)
 struct Wind { const double *eye, *root; void *flow, *movers; }; const Wind* runWind(); // the wind tunnel, open (0: shut): its camera (where 3, which way it is turned 4; 48 degrees, 0.1 to 400 m), where the bench's vehicle hangs in it (16), what tunnel-set takes: the smoke, what moves in the room (kern/windAlone.h)

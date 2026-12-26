@@ -54,7 +54,7 @@ struct Yard {
   enum Ask { BUILD, MOVE }; // (built so, at: how (hangar.h), and said which it is; its parts moved, at: benchMoved's list)
   enum Did { NOTHING, PLACED, CHOSE, MISSED, CUT, LINED, LEVEL }; // (LEVEL: it was lined up already)
   static const int MOST = 1 << 14; // (parts)
-  Hangar H; Span own; List<u8> words, name; List<Part> coming; i32 whose, want, stood, loads, names, hinge; bool there, changed, worded, named; Did did; double hour; i32 state[12]; // (own: part `whose`'s box; there: a vehicle's been built; changed, worded, named, did: to be told; hinge: the part a held button turns)
+  Hangar H; Span own; List<u8> words, name, poke; List<Part> coming; i32 whose, want, stood, loads, names, hinge; bool there, changed, worded, named, poked; Did did; double hour; i32 state[12]; // (own: part `whose`'s box; there: a vehicle's been built; changed, worded, named, did: to be told; hinge: the part a held button turns)
 
   void begin() { memset((void*)this, 0, sizeof *this); H.begin(); H.in.dots = 1; whose = -1; hinge = -1; hour = 10; benchNew(); }
   static Span none() { return {{1, 1, 1}, {0, 0, 0}}; }

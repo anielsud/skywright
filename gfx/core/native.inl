@@ -3,6 +3,7 @@ extern "C" {
 uint32_t sg_native_samples(void) { return C && SwapChain::isMSAASwapChainSupported(*C->engine, 4) ? 4 : 1; }
 void sgNativeEngine(void* platform); /* (core_native.cpp) */
 static uint32_t gNativeFlags;
+void sg_native_smooth(uint32_t on) { gNativeFlags = (gNativeFlags & ~1u) | (on ? 1 : 0); }
 int32_t sg_native_window(void* window, uint32_t width, uint32_t height) {
     if (!C) return fail(SG_E_STATE, 0, "sg_native_window: core not created");
     if (window && (!width || !height)) return fail(SG_E_VALUE, 0, "sg_native_window: size %ux%u", width, height);

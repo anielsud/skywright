@@ -330,6 +330,7 @@ EX(rnHangar) int rnHangar(Sortie* S, int want, int other) { return S->hangar(wan
 EX(rnStep) int rnStep(Sortie* S, double dt) { return S->step(dt); }
 EX(rnMade) void rnMade(Sortie* S, double now, double kind, double real, int credit, int park) { S->made(now, kind, real); if (credit) S->later(now, 4000, Sortie::T_CREDIT); if (park) S->later(now, 3800, Sortie::T_PARK); }
 EX(rnShare) double rnShare(const Sortie* S) { const double d = S->set().dpr; return d > 0 ? lo(1, S->ratio / d) : 1; } // (how many of the picture's pixels one of the screen's is)
+EX(rnSees) int rnSees(const Sortie* S) { const auto& T = S->set(); return !(T.dpr > 0) ? 3 : (T.edges != 0) | (T.far != 0) << 1; } // (Settings: 1 smooth edges, 2 the far city and forests; both till the page has said)
 EX(rnFlight) int rnFlight(Sortie* S) { return S->B->flight; }
 EX(rnBetter) void rnBetter(Sortie* S) { S->better(); }
 // how far the place has come (0..1), and the paint being got ready: left, of all; the debug line's numbers

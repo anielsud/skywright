@@ -5,12 +5,13 @@
 //   move x, y, z, first      align axis, whole      flip      paint colour      cut      clear      build whole
 //   questions, of a design that needn't be the one here; more: the rest follows in another, only the last is answered      weigh more, upright, parts -> what it amounts to      code more, the design as share.h encode has it -> the code it's shared by
 //   read more, the power's and the burn's range, a code -> the design in it (share.h decode), nothing: it isn't one
+//   poke, as JSON: the player did something, and what the page knows of the device: a look at how smoothly it draws may begin (../perfAlone.h: the app's)
 //   design: the numbers (Yard::tells), then the parts and what it amounts to, after each thing that changed any of it      loaded: another design's words      named      did: what to say or sound (Yard::Did)
 //   shown: on: the hangar's open; told: how many `design`s have been told
 #define HANGAR_SHOWS(X, R) X(on) X(told)
 #define HANGAR_TELLS(X, F) X(design) X(loaded) X(named) X(did)
 #define HANGAR_TAKES(X, R)
-#define HANGAR_HEARS(X, F) X(load) X(more) X(name) X(again) X(hour) X(put) X(point) X(wheel) X(key) X(loose) X(hold) X(dots) X(frame) X(choose) X(undo) X(redo) X(sym) X(nudge) X(straight) X(tune) X(size) X(move) X(align) X(flip) X(paint) X(cut) X(clear) X(build) X(weigh) X(code) X(read)
+#define HANGAR_HEARS(X, F) X(load) X(more) X(name) X(again) X(hour) X(put) X(point) X(wheel) X(key) X(loose) X(hold) X(dots) X(frame) X(choose) X(undo) X(redo) X(sym) X(nudge) X(straight) X(tune) X(size) X(move) X(align) X(flip) X(paint) X(cut) X(clear) X(build) X(weigh) X(code) X(read) X(poke)
 SECTION(Hangar, HANGAR, 6, 0)
 static ::game::bench::Yard* yardOf(Border& B) { auto* Y = B.its<::game::bench::Yard>(Hangar::NO); if (!Y) { AtHome s; Y = (::game::bench::Yard*)halloc(sizeof(::game::bench::Yard)); Y->begin(); B.with[Hangar::NO] = Y; } return Y; } // (made at the first need of it)
 // what came of it, told: what there's no room for now goes after the next thing done, or with the next frame
@@ -52,6 +53,7 @@ static void hangarDo(Border& B, Hangar::Hear what, const double* v, int n, const
     case H::cut: Y.cut(); break;
     case H::clear: Y.clear(); break;
     case H::build: Y.rebuild(is(0), false, false); break;
+    case H::poke: Yard::text(Y.poke, text, bytes); Y.poked = true; break;
     default: break;
   }
   tellHangar(B, Y);

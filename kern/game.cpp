@@ -450,4 +450,5 @@ namespace roadnet {
 #include "records.h"
 #include "around.h"
 #include "windAlone.h"
+#include "perfAlone.h"
 #include "others.h"

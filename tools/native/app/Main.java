@@ -83,12 +83,14 @@ public class Main extends Activity {
         if (!has) return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", h, new ByteArrayInputStream(new byte[0]));
         return new WebResourceResponse(type, type.startsWith("text/") || type.endsWith("json") ? "utf-8" : null, 200, "OK", h, new InputStream() { // (read when the web view wants it: one that has to be fetched doesn't hold up the others)
             InputStream in;
-            InputStream in() throws IOException { if (in == null) { byte[] b = storeRead(path); if (b == null) throw new IOException("not had: " + path); in = new ByteArrayInputStream(b); } return in; }
+            InputStream in() throws IOException { if (in == null) { byte[] b = storeRead(path); if (b == null) throw new IOException("not had: " + path); if (Cfg.GAME && path.equals("index.html")) b = unloaded(b); in = new ByteArrayInputStream(b); } return in; }
             @Override public int read() throws IOException { return in().read(); }
             @Override public int read(byte[] b, int at, int n) throws IOException { return in().read(b, at, n); }
             @Override public int available() throws IOException { return in().available(); }
         });
     }
+    // the game's page without the models it would have fetched ahead: the game here has its own, and nothing on the page opens them
+    static byte[] unloaded(byte[] page) { return new String(page, java.nio.charset.StandardCharsets.UTF_8).replaceAll("<link rel=\"preload\" href=\"assets/models/[^>]*>\\s*", "").getBytes(java.nio.charset.StandardCharsets.UTF_8); }
     static String type(String p) {
         String e = p.substring(p.lastIndexOf('.') + 1);
         return switch (e) { case "html" -> "text/html"; case "js", "mjs" -> "text/javascript"; case "css" -> "text/css"; case "json" -> "application/json"; case "webmanifest" -> "application/manifest+json"; case "wasm" -> "application/wasm"; case "svg" -> "image/svg+xml"; case "png" -> "image/png"; case "jpg", "jpeg" -> "image/jpeg"; case "webp" -> "image/webp"; case "ogg" -> "audio/ogg"; case "mp3" -> "audio/mpeg"; default -> "application/octet-stream"; };

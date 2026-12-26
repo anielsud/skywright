@@ -138,7 +138,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   // the settings and the window, as the game goes by them: before each crossing
   function tell(w, h, dpr, pace) {
     const T = link.set.run; if (!T) return; T.quality = settings.quality === 'auto' ? 0 : TIERS.indexOf(settings.quality) + 1; T.res = settings.resolution === 'full' ? -1 : { 0.5: 0.5, 0.75: 0.75, 1: 1 }[settings.resolution] ?? 0;
-    T.pace = pace; T.metric = +(settings.units === 'metric'); T.touch = +touch(); T.dpr = dpr; T.w = w; T.h = h;
+    T.pace = pace; T.metric = +(settings.units === 'metric'); T.touch = +touch(); T.dpr = dpr; T.w = w; T.h = h; T.edges = +(settings.smoothEdges !== false); T.far = +(settings.farCity !== false);
   }
   // after it: what follows the numbers
   function draw() {
