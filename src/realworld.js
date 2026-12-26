@@ -116,7 +116,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
     if (sbZ) D.setbacks = await fresh(dir + 'setbacks.bin.gz', await sbZ, (z, f) => opened(f, async () => { const b = await gunzip(z); return [b, setbacksHeader(b).key]; }).then(([b, its]) => { stamped(f, id, 'setbacks', its); return opened(f, async () => openSetbacks(b)); }));
     { const z = await brZ; if (z) D.bridges = await openBridges(z, quality); }
     { const b = await statue; if (b) try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(b, '')).scene; } catch (e) { console.warn('[landmarks] statue model', e); } }
-  } catch (e) { D.dispose(); throw e; }
+  } catch (e) { D.free(); throw e; }
   D.key = key;
   cache.get(id)?.dispose();
   cache.set(id, D);
@@ -128,11 +128,12 @@ const setbacksWanted = () => globalThis.SKY_SETBACKS ?? !((typeof process !== 'u
 export function realData(loc) { return cache.get(loc.id) || null; }
 
 // A place's data as the page's JavaScript reads it: kern/placeData.h PlaceData at p, in a module of its own (E)
+const left = new FinalizationRegistry(({ E, p }) => E.pdFree(p)); // (a place's data at another tier: once no World reads it)
 const NONE = [], V3 = (o) => new THREE.Vector3(o[0], o[1], o[2]);
 export class RealData {
   constructor(loc, E = placeE()) {
     this.E = E; const s = new TextEncoder().encode(loc.id + '\0'), t = E.halloc(s.length) >>> 0; new Uint8Array(E.memory.buffer, t, s.length).set(s);
-    this.loc = loc; this.p = E.pdNew(t) >>> 0; E.hfree(t); this.zMax = 10; // (zMax: the finest streamed zoom a sample may use)
+    this.loc = loc; this.p = E.pdNew(t) >>> 0; E.hfree(t); left.register(this, { E, p: this.p }, this); this.zMax = 10; // (zMax: the finest streamed zoom a sample may use)
   }
   // the files C++ asks for: [its number, its name, whether the place can't do without it] each
   wanted() { const { E } = this, L = []; for (let k = 0, s; (s = E.pdWant(this.p, k)); k++) L.push([k, textAt(E, s), !!E.pdMust(k)]); return L; }
@@ -148,18 +149,20 @@ export class RealData {
   // all of it in
   ready(dir = '') {
     const { E, meta } = this, g = E.pdReady(this.p) >>> 0; if (!g) throw new Error(dir + this.why()); const wl = this.loc.water;
-    this.stream = new GeoStream(meta, null, null, null, 0, { E, p: g, wl: meta.water ?? wl }); this.stream.matchTint = () => { E.pdTint(this.p); this.F.views(); }; this.stream.moved = () => this.F.views();
+    this.stream = new GeoStream(meta, null, null, null, 0, { E, p: g, wl: meta.water ?? wl }); this.stream.matchTint = () => E.pdTint(this.p);
     this.wl = wl; this.gain = this.loc.satGain ?? 1.35; this.gainS = E.pdGain(this.p); this.structures = !!this.tables[9]; // (gain: imagery brightness, linear; per place: aerial photos come brighter than Sentinel-2. structures: whether the place's roads are the measured ones, #603)
     const T = this.tables, side = (S) => S.size / (S.n - 1); this.hi = { ...meta.hi, sp: side(meta.hi) }; this.far = { ...meta.far, sp: side(meta.far) }; this.hiPx = { ...meta.hi, n: 2048 }; this.farPx = { ...meta.far, n: Math.min(2048, this.farBmp.width) };
-    this.cover = { ...meta.hi, n: T[5], d: null }; if (T[7]) this.fine = { f: T[6], B: T[8], n: T[7], x0: meta.hi.x0, z0: meta.hi.z0, sp: this.hi.sp / T[6] };
+    this.cover = { ...meta.hi, n: T[5] }; if (T[7]) this.fine = { f: T[6], B: T[8], n: T[7], x0: meta.hi.x0, z0: meta.hi.z0, sp: this.hi.sp / T[6] };
+    const F32 = Float32Array, U8 = Uint8Array, sq = (G) => G.n * G.n; this.view(this.hi, 'H', F32, 0, sq(this.hi)); this.view(this.far, 'H', F32, 1, sq(this.far));
+    this.view(this.hiPx, 'd', U8, 2, sq(this.hiPx) * 4); this.view(this.farPx, 'd', U8, 3, sq(this.farPx) * 4); this.view(this.cover, 'd', U8, 4, sq(this.cover));
     this.rivers = this.riversOut(T); this.F = new Field(this); return this;
   }
   get tables() { return new Uint32Array(this.E.memory.buffer, this.E.pdTables(this.p) >>> 0, 16); }
   get out() { return new Float64Array(this.E.memory.buffer, this.E.pdOut(this.p) >>> 0, 16); }
-  // views of the grids, made again when the module's memory has grown (fieldK.js Field.views). cover.d may be a copy the plants share with their workers (flora.js): left as it is
-  views() {
-    const b = this.E.memory.buffer, T = this.tables, n2 = (G) => G.n * G.n; this.hi.H = new Float32Array(b, T[0], n2(this.hi)); this.far.H = new Float32Array(b, T[1], n2(this.far)); this.hiPx.d = new Uint8Array(b, T[2], n2(this.hiPx) * 4); this.farPx.d = new Uint8Array(b, T[3], n2(this.farPx) * 4);
-    if (!this.cover.d?.length) this.cover.d = new Uint8Array(b, T[4], n2(this.cover));
+  // o[f]: table q's n numbers where they lie, seen afresh when the module's memory has grown, whoever made it grow (every place's data is in the one module). Set to something else (the
+  // plants' copy of the cover, shared with their workers: flora.js), it's that
+  view(o, f, T, q, n) {
+    let v, own; Object.defineProperty(o, f, { enumerable: true, configurable: true, set: (x) => { own = x; }, get: () => { if (own) return own; const b = this.E.memory.buffer; return v?.buffer === b ? v : (v = new T(b, this.tables[q], n)); } });
   }
   // the real rivers far above the World's water: each its points { x, z, h, w }
   riversOut(T) { const b = this.E.memory.buffer, n = T[12]; if (!n) return []; const end = new Int32Array(b, T[11], n), d = new Float64Array(b, T[10], end[n - 1] * 4), L = []; for (let q = 0, i = 0; q < n; q++) { const P = []; for (; i < end[q]; i++) P.push({ x: d[i * 4], z: d[i * 4 + 1], h: d[i * 4 + 2], w: d[i * 4 + 3] }); L.push(P); } return L; }
@@ -203,14 +206,14 @@ export class RealData {
   // the plazas (pedestrian areas and squares) inside the core, off the airport and the stunt sites, on dry land: [{ cls, surf, ring, bb }]
   plazaList(w) {
     const { E, F } = this, cut = w.stuntPlan?.cut || NONE; F.place(w); const c = cut.length ? E.halloc(cut.length * 48) >>> 0 : 0; if (c) new Float64Array(E.memory.buffer, c, cut.length * 6).set(cut.flatMap((R) => [R.x, R.z, R.c, R.s, R.hx, R.hz]));
-    const n = E.pdPlazas(this.p, w.half, w.waterLevel, c, cut.length); if (c) E.hfree(c); F.views(); if (n < 0) throw new Error(BASE + this.loc.id + '/' + this.why());
+    const n = E.pdPlazas(this.p, w.half, w.waterLevel, c, cut.length); if (c) E.hfree(c); if (n < 0) throw new Error(BASE + this.loc.id + '/' + this.why());
     const T = this.tables, d = new Float64Array(E.memory.buffer, T[13], n * 8), r = new Float32Array(E.memory.buffer, T[14], n ? (d[n * 8 - 2] + d[n * 8 - 1]) * 2 : 0);
     return Array.from({ length: n }, (_, k) => { const [cls, surf, x0, z0, x1, z1, at, m] = d.subarray(k * 8, k * 8 + 8); return { cls, surf, ring: r.slice(at * 2, (at + m) * 2), bb: [x0, z0, x1, z1] }; });
   }
   // the mapped roads as plain lists (landStart: where 'On the road' starts): [{ cls, width, bridge, baked, pts: [[x, z]] }],
   // and the road tunnels' centre lines ([[x, z]] each)
   roadList() {
-    const { E, F } = this, t = E.pdRoads(this.p) >>> 0; F.views(); if (!t) throw new Error(BASE + this.loc.id + '/' + this.why()); const b = E.memory.buffer, T = new Uint32Array(b, t, 14), W = T[12], P = T[13];
+    const { E, F } = this, t = E.pdRoads(this.p) >>> 0; if (!t) throw new Error(BASE + this.loc.id + '/' + this.why()); const b = E.memory.buffer, T = new Uint32Array(b, t, 14), W = T[12], P = T[13];
     const X = new Float32Array(b, T[0], P), Z = new Float32Array(b, T[1], P), Y = new Float32Array(b, T[3], P), start = new Uint32Array(b, T[4], W), count = new Uint16Array(b, T[5], W), cls = new Uint8Array(b, T[6], W), width = new Uint8Array(b, T[7], W), fl = new Uint8Array(b, T[8], W), roads = [], tunnels = [];
     for (let k = 0; k < W; k++) {
       const s = start[k], pts = []; for (let i = 0; i < count[k]; i++) pts.push([X[s + i], Z[s + i]]);
@@ -221,8 +224,10 @@ export class RealData {
   // villages and towns as World town sites (ambience, parked cars, the shuttle helicopter): set after the terrain
   // is flattened, so they don't level the real ground around them
   towns(w) {
-    const { E } = this, n = E.pdTowns(this.p, w.half); this.F.views(); const T = this.tables, d = new Float64Array(E.memory.buffer, T[13], n * 5).slice();
+    const { E } = this, n = E.pdTowns(this.p, w.half); const T = this.tables, d = new Float64Array(E.memory.buffer, T[13], n * 5).slice();
     return Array.from({ length: n }, (_, k) => { const [x, z, size, at, len] = d.subarray(k * 5, k * 5 + 5), name = textAt(E, T[15] + at, len), h = w.sampleGrid(x, z); return { name, c: new THREE.Vector3(x, h, z), dir: new THREE.Vector3(1, 0, 0), size, h }; });
   }
+  // given back now, when nothing reads it: a load that failed
+  free() { this.dispose(); if (this.p) { left.unregister(this); this.E.pdFree(this.p); this.p = 0; } }
   dispose() { this.tex?.hi.dispose(); this.tex?.far.dispose(); this.tex = null; this.stream?.dispose(); }
 }

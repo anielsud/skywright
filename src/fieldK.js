@@ -11,10 +11,10 @@ export const CLOCK = { env: { clock: () => performance.now() } };
 export const share = (ms, units) => (STEP.on ? [0, units] : [ms, 0]);
 // a place's ground, of its data D (RealData): where the module has it, what a World levels told to it first
 export class Field {
-  constructor(D) { this.D = D; this.E = D.E; this.p = D.E.pdLand(D.p) >>> 0; this.views(); }
-  // the page's views of the grids, made again when the memory has grown (which drops the old ones)
-  views() { const b = this.E.memory.buffer; if (b === this.b) return; this.b = b; this.D.views(); }
-  room(n) { const p = this.E.halloc(n) >>> 0; this.views(); return p; }
+  constructor(D) { this.D = D; this.E = D.E; this.p = D.E.pdLand(D.p) >>> 0; }
+  // the module's memory as it is now (it is another buffer whenever it has grown)
+  get b() { return this.E.memory.buffer; }
+  room(n) { const p = this.E.halloc(n) >>> 0; return p; }
   // what World w levels: the airport, its landside road, its stunt sites' pads (null: nothing)
   place(w) {
     const pads = w?.stuntPlan?.pads || [], { E } = this; if (pads.length > 12) throw new Error(`${pads.length} levelled pads: the ground has room for 12 (kern/field.cpp Lev)`);
@@ -26,14 +26,14 @@ export const fieldOf = (D) => D?.F || null;
 const HERE = new WeakMap(); // (a World's: { E, p })
 export function hereOf(w) {
   let h = HERE.get(w); if (h) return h; const F = fieldOf(w.real); if (!F) return null; const { E } = F; F.place(w);
-  h = { E, p: E.hereNew(F.p) >>> 0 }; F.views(); HERE.set(w, h); return h;
+  h = { E, p: E.hereNew(F.p) >>> 0 }; HERE.set(w, h); return h;
 }
 export function hereGone(w) { const h = HERE.get(w); if (h) { HERE.delete(w); h.E.hereFree(h.p); } }
 // heights at (x0 + (i0 + i) * sx, z0 + (j0 + j) * sz), ni x nj, rows of z, into out (a Float32Array). raw: World.height's (as the
 // streamed tiles take them), else World.rawHeight's; snap: World.shoreSnap; keep [a, b): columns and rows a..b-1 left alone
 export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj, raw = false, snap = false, keep = null }) {
   const F = fieldOf(w.real), { E } = F, n = ni * nj, o = F.room(n * 4); F.place(w); if (keep) new Float32Array(F.b, o, n).set(out);
-  E.grid(F.p, x0, z0, sx, sz, i0, j0, ni, nj, raw ? 0 : 1, snap ? w.waterLevel : NaN, keep ? keep[0] : 0, keep ? keep[1] : 0, o); F.views();
+  E.grid(F.p, x0, z0, sx, sz, i0, j0, ni, nj, raw ? 0 : 1, snap ? w.waterLevel : NaN, keep ? keep[0] : 0, keep ? keep[1] : 0, o);
   out.set(new Float32Array(F.b, o, n)); E.hfree(o); return out;
 }
 // World.rawHeight at a point: the place's height with the airport, its landside road and the stunt sites levelled
@@ -42,7 +42,7 @@ export function rawHeight(w, x, z) { const F = fieldOf(w.real); if (F.of !== w |
 export function latticeK(w, grid, lat, js) {
   const F = fieldOf(w.real); if (!F) return js(w, grid, lat);
   const f = grid.f || 0, n = lat.ni * lat.nj + (f ? ((lat.ni - 1) * f + 1) * ((lat.nj - 1) * f + 1) : 0), R = f ? w.real.fine : null, p = F.room(n * 4); F.place(w);
-  F.E.latticeGrid(F.p, grid.x0, grid.z0, grid.sp, lat.i0, lat.j0, lat.ni, lat.nj, w.waterLevel, f, R?.x0 || 0, R?.z0 || 0, R?.sp || 0, p); F.views();
+  F.E.latticeGrid(F.p, grid.x0, grid.z0, grid.sp, lat.i0, lat.j0, lat.ni, lat.nj, w.waterLevel, f, R?.x0 || 0, R?.z0 || 0, R?.sp || 0, p);
   const G = new Float32Array(F.b, p, n).slice(); F.E.hfree(p); return G;
 }
 
@@ -51,7 +51,7 @@ export class OuterK {
   constructor(w, texR, far) {
     const F = (this.F = fieldOf(w.real)), E = (this.E = F.E), G = w.ground, L = [], P = w.real.rivers || []; for (const Q of P) for (let i = 0; i + 1 < Q.length; i++) { const a = Q[i], b = Q[i + 1]; L.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); }
     this.p = E.ouNew() >>> 0; this.at = E.halloc(32) >>> 0; F.place(w); const H = putIn(E, G.H instanceof Float32Array ? G.H : Float32Array.from(G.H)), R = L.length ? putIn(E, Float64Array.from(L)) : 0, d = putIn(E, Float64Array.of(w.size / 4, w.waterLevel, w.size / w.coreK / w.q.bake, texR, far, G.N, G.half, G.step));
-    E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); this.w = w; E.hereTiles(hereOf(w).p, this.p); F.views();
+    E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); this.w = w; E.hereTiles(hereOf(w).p, this.p);
   }
   i32(p, n) { return new Int32Array(this.F.b, p >>> 0, n); }
   // which tiles went ([i, j] each)
@@ -60,17 +60,17 @@ export class OuterK {
   better(x0, z0, x1, z1, now) { this.E.ouBetter(this.p, x0, z0, x1, z1, now); }
   // this frame's share (ms; units: the test stepper's), then slices while it lasts, up to a tile finished (2) or the sea floor's map (3); 0: none
   budget(ms, units) { this.E.ouBudget(this.p, ...share(ms, units)); }
-  run(x, z) { const r = this.E.ouRun(this.p, x, z); this.F.views(); return r; }
-  slice(x, z) { const r = this.E.ouSlice(this.p, x, z); this.F.views(); return r; }
+  run(x, z) { const r = this.E.ouRun(this.p, x, z); return r; }
+  slice(x, z) { const r = this.E.ouSlice(this.p, x, z); return r; }
   // whether the trees are to be told of the tiles
   treesDue(c) { return !!this.E.ouTrees(this.p, c.x, c.y, c.z); }
   // the tile just finished: its heights the page's own (posted to the workers, read by the physics), its maps where they lie, good till the next slice
   tile() { const [i, j, lod, segs, n, land, any, H, alb, nor] = this.i32(this.E.ouTile(this.p), 11), T = segs * 2 + 1, m = (p) => new Uint8Array(this.F.b, p >>> 0, T * T * 4); return { i, j, lod, segs, n, land: !!land, H: new Float32Array(this.F.b, H >>> 0, n * n).slice(), maps: any ? { alb: m(alb), nor: m(nor), TW: T } : null }; }
   // the sea floor's map into out: its corner and side
   sea(out) { const p = this.E.ouSea(this.p, this.at) >>> 0; out.set(new Uint16Array(this.F.b, p, out.length)); return new Float64Array(this.F.b, this.at, 3); }
-  far(x, z, now) { const r = this.E.ouFar(this.p, x, z, now); this.F.views(); return r; }
-  farSlice() { const r = this.E.ouFarSlice(this.p); this.F.views(); return r; }
-  farRun() { const r = this.E.ouFarRun(this.p); this.F.views(); return r; }
+  far(x, z, now) { const r = this.E.ouFar(this.p, x, z, now); return r; }
+  farSlice() { const r = this.E.ouFarSlice(this.p); return r; }
+  farRun() { const r = this.E.ouFarRun(this.p); return r; }
   // the far land's mesh, where it lies (taken: let go)
   mesh() { const [n, ni, pos, nrm, col, cel, idx, sec] = this.i32(this.E.ouFarMesh(this.p), 8), v = (T, p, k) => new T(this.F.b, p >>> 0, k); return { n, pos: v(Float32Array, pos, n * 3), nrm: v(Int8Array, nrm, n * 4), col: v(Uint8Array, col, n * 4), cell: v(Int16Array, cel, n * 2), idx: v(Uint32Array, idx, ni), sec: v(Uint8Array, sec, 64 * 56) }; }
   taken() { this.E.ouFarTaken(this.p); }

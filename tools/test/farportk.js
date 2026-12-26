@@ -34,7 +34,7 @@ const differ = (a, b) => { const n = Math.max(a.length, b.length); for (let k = 
 
 // the place's data again, with a stream and a module of its own; was: the old stream over them
 const copy = (D) => openAnew(D.loc, { hi: D.hiPx.d.slice(), far: D.farPx.d.slice() });
-function streamWas(D) { const S = new StreamWas(D.meta, inset(D.far), D.edgeMeans(), true, D.meta.water ?? D.loc.water); S.E = D.E; S.p = D.stream.p; S.out = D.stream.out; S.moved = () => D.F.views(); return S; }
+function streamWas(D) { const S = new StreamWas(D.meta, inset(D.far), D.edgeMeans(), true, D.meta.water ?? D.loc.water); S.E = D.E; S.p = D.stream.p; S.out = D.stream.out; return S; }
 const inset = (F, B = 5000) => [F.x0 + B, F.z0 + B, F.x0 + F.size - B, F.z0 + F.size - B];
 
 // ---- one flight, by the new (was: false) or the old: what each did, a line a thing

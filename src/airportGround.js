@@ -23,7 +23,7 @@ const canvas = (w, h) => { const c = document.createElement('canvas'); c.width =
 const tex = (c, srgb = true) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 
 // the infield's colour (sRGB, as baseColor gives it): the mean of the ground just outside the levelled box (kern/placeData.h pdInfield), or the place's own grass
-function infieldTint(W) { const g = new THREE.Color(W.loc.colors?.grass?.[1] ?? 0x5f7f35).convertLinearToSRGB(), D = W.real; D.E.pdInfield(D.p, W.waterLevel, g.r, g.g, g.b); D.F.views(); const o = D.out; return new THREE.Color().setRGB(o[0], o[1], o[2]); }
+function infieldTint(W) { const g = new THREE.Color(W.loc.colors?.grass?.[1] ?? 0x5f7f35).convertLinearToSRGB(), D = W.real; D.E.pdInfield(D.p, W.waterLevel, g.r, g.g, g.b); const o = D.out; return new THREE.Color().setRGB(o[0], o[1], o[2]); }
 // World.baseColor: the infield's ground colour, faded in over the box's last 110 m (a little of the imagery's texture
 // left in, so it isn't a flat sheet)
 const FADE = 110;

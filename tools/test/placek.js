@@ -66,11 +66,14 @@ function broken(id, ok) {
       const s = how === 'file' ? spoil(u, t + 1, r) : new Uint8Array(gzipSync(inner.length > 4e6 && t % 4 === 3 ? spoil(inner, t, r) : spoil(inner, t + 1, r), { level: 1 })), D = new RealData(loc, E);
       try { for (const [q, g] of D.wanted()) if (q !== 6) D.take(q, q === k ? s : read(id, g)); for (const [q, g] of D.wanted().slice(7)) D.take(q, q === k ? s : read(id, g)); D.farBmp = { width: 256 }; putPhoto(D, 0, px.hi, 2048); putPhoto(D, 1, px.far, 256); D.ready(); use(D); taken++; }
       catch (e) { refused++; if (e instanceof WebAssembly.RuntimeError || e instanceof RangeError || !new RegExp(f.replace('.', '\\.') + ': |JSON|: 404$').test(e.message)) bad = `${how} ${t}: ${e.stack?.slice(0, 300)}`; }
-      D.dispose(); if (!bad) E.pdFree(D.p); /* (one module for them all: what one leaves behind, the next would meet) */
+      if (!bad) D.free(); /* (one module for them all: what one leaves behind, the next would meet) */
     }
     ok(`${f} cut and scrambled: refused by name or read whole, never a trap`, bad || (refused < N / 4 ? `only ${refused} refused` : ''), `${refused} refused, ${taken} read`);
   }
   { const D = new RealData(loc); let bad = ''; for (const [q, g, must] of D.wanted()) if (must && q !== 1) D.take(q, read(id, g)); putPhoto(D, 0, px.hi, 2048); putPhoto(D, 1, px.far, 256); try { D.ready('here/'); bad = 'made without its heights'; } catch (e) { if (e.message !== 'here/hi.bin.gz: missing') bad = e.message; } ok('one left out: said by name', bad); }
+  /* (every place's data lies in one module: another's coming, or anybody's asking for room there, makes the memory another buffer) */
+  { const D = openAnew(loc, px, read), was = D.hi.H, C = D.cover, h = was[77], c = C.d[99]; D.E.memory.grow(1); ok('memory grown by somebody else: the grids are read where they are', was.length ? 'the memory never moved' : D.hi.H[77] !== h || C.d[99] !== c || !D.far.H.length || !D.hiPx.d.length || !D.farPx.d.length ? 'dead views' : ''); D.free();
+    const sizes = []; for (let q = 0; q < 6; q++) { const G = openAnew(loc, px, read), { E } = G; G.free(); sizes.push(E.memory.buffer.byteLength); } ok('a place let go gives all its memory back', sizes[5] !== sizes[1] ? sizes.join(' ') : '', `${sizes[5]} bytes`); }
   { const D = openAnew(loc, px, read); ok('and after all that a good one still opens', apart(D.hi.H, good.hi.H) || apart(D.cover.d, good.cover.d)); }
 }
 function brokenNet(id, ok) {
