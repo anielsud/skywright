@@ -193,7 +193,7 @@ struct Sortie {
   // what a step came to, right after it (the events from a to b of the World's), in its module. first: the vehicle's and the traffic's, else the camera's and what's heard
   void saw(Whole& R, const Vehicle& A, int a, int b, bool first) {
     const Head& h = A.h; Play& Pl = *R.its<Play>(Whole::PLAY); const bool inside = R.in.inside != 0; const V3 x = V(h, x); time = Pl.out.t;
-    for (int i = a; i < b; i++) happened(R, A, EV[i], inside);
+    for (int i = a; i < b; i++) happened(R, A, FL.EV[i], inside);
     if (first) {
       Logbook& L = log(); int parts = 0; for (int k = 0; k < A.np; k++) parts += A.P[k].alive != 0; const double v[] = {time, x.x, x.y, x.z, len(V(h, v)), x.y - gridAt(x.x, x.z), (double)(h.onGround != 0), (double)parts, (double)(h.dead != 0), Q.level, dt}; memcpy(L.in, v, sizeof v); L.step();
       dead = h.dead != 0; still = len(V(h, v)) < 1.5; ground = h.onGround != 0; const double s[STATS] = {h.sTime, h.sSpeed, h.sAlt, h.sG, h.sLandings, h.sBest, h.sDist, h.sLost, h.sMach}; memcpy(stat, s, sizeof s);
