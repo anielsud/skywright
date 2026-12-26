@@ -62,6 +62,13 @@ export async function both(ids, F, o, before = () => {}, was = F) { /* (before: 
   noisy.clear(); const N = await pageCore(), O = await pageCore(); idsFrom(N.gfx); const L = [], of = (id) => (typeof o?.caster === 'function' ? { ...o, caster: o.caster(id) } : o); for (const id of ids) L.push({ id, now: (before(), await N.layer(now(id), F, of(id))), was: WAS.has(id) ? (before(), await O.layer(WAS.get(id), was, of(id))) : NONE });
   const each = (f) => L.reduce((s, l) => s + f(l.now), 0); return { N, O, L, frame(cam) { const n = each((l) => l.frame({ camera: cam })); for (const l of L) l.was.frame({ camera: cam }); return n; }, again(cam) { const n = each((l) => { const n = l.frame({ camera: cam }); if (n) noisy.set(l.def.id, (noisy.get(l.def.id) || 0) + n); return n; }); for (const l of L) l.was.frame({ camera: cam }); return n; }, on(v) { for (const l of L) l.now.ctx.on = l.was.ctx.on = v; }, end() { for (const l of L) { l.now.end(); l.was.end(); } }, apart: (how) => beside(drawn(O, how), drawn(N, how), how) };
 }
+// the same, one side alone
+export async function one(ids, F, o) {
+  noisy.clear(); const N = await pageCore(); idsFrom(N.gfx); const L = [], of = (id) => (typeof o?.caster === 'function' ? { ...o, caster: o.caster(id) } : o); for (const id of ids) L.push({ id, now: await N.layer(now(id), F, of(id)) });
+  const each = (f) => L.reduce((s, l) => s + f(l.now), 0); return { N, L, frame(cam) { return each((l) => l.frame({ camera: cam })); }, again(cam) { return each((l) => { const n = l.frame({ camera: cam }); if (n) noisy.set(l.def.id, (noisy.get(l.def.id) || 0) + n); return n; }); }, on(v) { for (const l of L) l.now.ctx.on = v; }, end() { for (const l of L) l.now.end(); } };
+}
+// '' or what of it isn't finite: where each thing stands, its parameters, its box where it is culled by it
+export const finite = (D) => { for (const d of D) if (![...d.m].every(Number.isFinite) || !Object.values(d.par).every((v) => [...v].every(Number.isFinite)) || (d.cull && !d.set && ![...d.box.center, ...d.box.half].every(Number.isFinite))) return `${d.mat}: not finite`; return ''; };
 export const cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), look = (x, y, z, tx, ty, tz) => { cam.position.set(x, y, z); cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(); };
 // what is changed here, put back after (the World is the worker's)
 const KEEP = ['opacity', 'emissiveIntensity', 'roughness', 'metalness', 'side', 'alphaTest', 'depthWrite', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'fog', 'toneMapped', 'visible', 'size'];
