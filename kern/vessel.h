@@ -124,9 +124,9 @@ EX(vsEnd) void vsEnd(Vessel* S) {
 }
 // how many there are (tests)
 EX(vsCount) int vsCount() { int n = 0; if (FLEET) for (Vessel* S = FLEET->first; S; S = S->next) n++; return n; }
-// what the page reads or sets of one where it lies: 0 how it's drawn (Seen), 1 its loose pieces' numbers, 2 where its people sit, 3 its craft, 4 how the air is before any is worked out, 5 the table, 6 the legs' cuts, 7 what its loose pieces are
-EX(vsAt) void* vsAt(Vessel* S, int what) { switch (what) { case 0: return &S->S; case 1: return S->say; case 2: return S->sits; case 3: return S->C; case 4: return S->still; case 5: return S->S.table; case 6: return S->fold; default: return S->one; } }
-EX(vsMany) int vsMany(const Vessel* S, int what) { switch (what) { case 0: return S->nOff; case 1: return S->nSore; case 2: return S->dented; case 3: return S->nLeg; case 4: return S->S.changed; default: return S->nHung; } }
+// what the page reads or sets of one where it lies: 0 how it's drawn (Seen), 1 its loose pieces' numbers, 2 where its people sit, 3 its craft, 4 how the air is before any is worked out, 5 the table, 6 the legs' cuts, 7 what its loose pieces are, 8 its propellers and rotors (which of the craft's drives, which part)
+EX(vsAt) void* vsAt(Vessel* S, int what) { switch (what) { case 0: return &S->S; case 1: return S->say; case 2: return S->sits; case 3: return S->C; case 4: return S->still; case 5: return S->S.table; case 6: return S->fold; case 7: return S->one; default: return S->discs; } }
+EX(vsMany) int vsMany(const Vessel* S, int what) { switch (what) { case 0: return S->nOff; case 1: return S->nSore; case 2: return S->dented; case 3: return S->nLeg; case 4: return S->S.changed; case 5: return S->nHung; default: return S->C ? S->nDiscs : 0; } } // (6: its propellers and rotors)
 // of part k of the design: 1 it has come off, 2 it's drawn as hurt; which piece it lies on
 EX(vsPart) int vsPart(const Vessel* S, int k) { return (S->off[k].piece != 0) | (S->hurt[k] != 0) << 1; }
 EX(vsPiece) u32 vsPiece(const Vessel* S, int k) { return S->off[S->who[k]].piece; }

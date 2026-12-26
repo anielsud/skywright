@@ -148,7 +148,7 @@ class Job:
 
     def line(self, ok, name, secs, frames=None, stepped=None, detail=''):
         extra = '' if frames is None else f' {frames:4d} fr {stepped:6.1f} s game'
-        print(f'{"PASS" if ok else "FAIL"}  {name:<46} {secs:6.1f} s{extra}  {detail if ok else ""}'.rstrip(), flush=True)
+        print(f'{"PASS" if ok else "FAIL"}  {name:<46} {secs:6.1f} s{extra}  {detail}'.rstrip(), flush=True)
 
     async def fail_shot(self, name):
         try:

@@ -284,11 +284,11 @@ export async function medium(loc = 'islands') {
     if (s.F?.world.qName !== 'medium') fails.push(`the flight's tier is ${s.F?.world.qName}`);
     for (const [k, v] of Object.entries(L.report())) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
     if (st.shadowOn || L.sh) fails.push('Medium has a shadow map'); if (st.postOn || L.pp) fails.push('Medium has post-processing');
-    if (L.live.get('post.screen')?.ctx?.p) fails.push('Medium made the screen effects');
+    if (L.live.get('post.screen')?.ctx?.C?.p) fails.push('Medium made the screen effects');
     if (!(Q.LOOK.on && Q.LOOK.env > 0)) fails.push("the walls' sky light is off at Medium");
     if (Q.PTS.k !== 1) fails.push(`the lamp points are sized for FXAA at Medium (${Q.PTS.k})`);
     { /* (the painted shadow, layers/softShadow.js: drawn on the runway under the vehicle, its patch the ground's height, its outline not empty) */
-      const c = L.live.get('F.ac.softShadow')?.ctx, at = c?.p ? c.E.shadeLies(c.p) >>> 0 : 0, P = at ? new Float32Array(c.E.memory.buffer, at, 243).slice(120, 123) : null, B = s.F.ac.built, O = B.shop.outline(B.V, () => 0, 96), gy = P && s.F.world.groundAt(P[0], P[2], s.F.ac.x.y).h; /* (its middle corner) */
+      const c = L.live.get('F.ac.softShadow')?.ctx?.C, at = c?.p ? c.E.shadeLies(c.p) >>> 0 : 0, P = at ? new Float32Array(c.E.memory.buffer, at, 243).slice(120, 123) : null, B = s.F.ac.built, O = B.shop.outline(B.V, () => 0, 96), gy = P && s.F.world.groundAt(P[0], P[2], s.F.ac.x.y).h; /* (its middle corner) */
       if (!P) fails.push('no painted shadow under the vehicle at Medium');
       else { if (!O?.data.some((v) => v > 200)) fails.push("the painted shadow's outline is empty"); if (Math.abs(P[1] - gy) > 0.5) fails.push(`the painted shadow is ${(P[1] - gy).toFixed(1)} m off the ground`); if (Math.hypot(P[0] - s.F.ac.x.x, P[2] - s.F.ac.x.z) > 40) fails.push('the painted shadow is not by the vehicle'); }
     }
