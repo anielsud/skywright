@@ -1,6 +1,6 @@
 // The places built into the World set up for drawing (things.h draws them): the stunt parks, the canyon jump and its parachute, the water parks, the launch complex, the marina, New York's helipads, the Statue
 // of Liberty and the cable cars' cables, and the ring race. A layer each (setup.h), made in the World's own module from what that has of it: the sites as they were built (sitesBuild.h Site), the parks and the race
-// as they are flown (parks.h, missions.h). A stored shape comes from the host as lists (stood.h Given) when its layer is made.
+// as they are flown (parks.h, missions.h). The parks' and the helipads' shapes are read from the models' file as their layer is made (placeModels.h); the landmarks' come as lists (stood.h Given).
 //   LOOKS    what a thing wears: a program, its numbers by day and by night, its picture; glowing things that are only there at night burn (stood.h Burn)
 //   far off  a park isn't drawn past `hide`; the statue has three forms, each from so far to so far (the core keeps to that)
 //   moves    the parachute, the windsocks and the rings are placed anew each frame, from the struct that says where they are
@@ -70,6 +70,14 @@ static int stand(Sited& T, int look, const Lists& s, const float* m, bool stays 
   if (stays) { float b[6]; about(s.pos, s.n, m, b); T.band(i, b, 0, 0); } return i;
 }
 static Lists listsOf(const Given& g) { return {(i32)g.corners, floats(g.pos), floats(g.nor), floats(g.uv), floats(g.col), (const void*)(uptr)g.ix, (i32)g.indices, g.wide != 0 ? 4 : 2, {}}; }
+// a stored one's (placeModels.h), unpacked into the arena: by its number among the file's shapes; or as { pos, nor, uv, col }, its corners in order
+static Lists shapeNo(models::Text t) {
+  Lists o = {}; const int k = (int)models::num(t, -1.); if (k < 0 || k >= models::STORE->geos.n) return o; const models::Text g = models::STORE->geos.p[k], ix = models::in(g, "i"); int n;
+  models::list(models::in(g, "a"), [&](int, models::Text a) { models::Text v[3] = {}; models::list(a, [&](int i, models::Text x) { if (i < 3) v[i] = x; }); ::Json J(v[0].p, v[0].n); const ::Json::Str s = J.str(); const float* p = models::take<float>(v[2], n); if (s.is("position")) { o.pos = p; o.n = n / 3; } else if (s.is("normal")) o.nor = p; else if (s.is("uv")) o.uv = p; else if (s.is("color")) o.col = p; });
+  o.wide = models::wide(ix); if (o.wide == 4) o.ix = models::take<u32>(ix, n); else o.ix = models::take<u16>(ix, n); o.ni = n; return o;
+}
+static Lists shapeBy(models::Text t) { Lists o = {}; int n; o.nor = models::take<float>(models::in(t, "nor"), n); o.uv = models::take<float>(models::in(t, "uv"), n); o.col = models::take<float>(models::in(t, "col"), n); o.pos = models::take<float>(models::in(t, "pos"), n); o.n = n / 3; return o; }
+static const float* floatsIn(models::Text t, int& n) { Vec<double> v = {}; n = models::nums(t, v); float* o = anew<float>(n + 1); for (int k = 0; k < n; k++) o[k] = (float)v.p[k]; return o; }
 static void lamps(Sited& T, int look, int n, const float* pos, const float* col) { if (!n) return; const int s = wear(T, look), i = T.points(s, n, pos, col, 0, 0, UNIT); T.burning.push({i, s}); float b[6]; about(pos, n, UNIT, b); T.band(i, b, 0, 0); }
 static int walls(Sited& T, const sites::Site& S) {
   const auto& M = S.SM; const int n = (int)M.n, ni = (int)M.ni, wide = n > 65535 ? 4 : 2; const void* ix = M.idx; if (wide == 2) { u16* o = anew<u16>(ni + 1); for (int i = 0; i < ni; i++) o[i] = (u16)M.idx[i]; ix = o; }
@@ -85,26 +93,26 @@ static void facing(float* m, V3 p, V3 to, double k) {
 
 // ---- the layers. a: as setup.h layerNew lists it
 // a park: its earth (with the lot it lies on, where the page's ground was levelled for one), paint, boards, lamps, pools of light
-static void park(Sited& T, const double* a) {
-  float m[16]; for (int k = 0; k < 3; k++) T.O[k] = a[1 + k]; T.hide = a[5]; posed(m, a[1], a[2], a[3], a[4]); const sites::Site* lot = (const sites::Site*)(uptr)a[6]; const Given* G = (const Given*)(uptr)a[8];
+static void park(Sited& T, const sites::Park& P0) {
+  static const char* const NAMES[5] = {"earth", "paint", "sign", "lamp", "pool"}; const models::Text mesh = models::in(P0.model, "mesh"); float m[16]; T.O[0] = P0.O.x; T.O[1] = P0.O.y; T.O[2] = P0.O.z; T.hide = P0.hide; posed(m, P0.O.x, P0.O.y, P0.O.z, P0.yaw); const sites::Site* lot = P0.lot;
   for (int k = EARTH; k <= POOL; k++) {
-    Lists s = listsOf(G[k]); const int l = k == EARTH && lot ? lot->lotP.n / 3 : 0; if (!s.n && !l) continue; if (!l) { stand(T, k, s, m); continue; }
+    Lists s = shapeNo(models::in(mesh, NAMES[k])); const int l = k == EARTH && lot ? lot->lotP.n / 3 : 0; if (!s.n && !l) continue; if (!l) { stand(T, k, s, m); continue; }
     const int n = l + s.n, li = lot->lotI.n, ni = li + s.ni; float *P = anew<float>(n * 3), *N = azero<float>(n * 3), *U = anew<float>(n * 2), *C = anew<float>(n * 3); u32* I = anew<u32>(ni + 1); for (int i = 0; i < l; i++) N[i * 3 + 1] = 1; memcpy(P, lot->lotP.p, l * 12); memcpy(C, lot->lotC.p, l * 12); memcpy(U, lot->lotU.p, l * 8); memcpy(I, lot->lotI.p, li * 4);
     if (s.n) { memcpy(P + l * 3, s.pos, s.n * 12); memcpy(N + l * 3, s.nor, s.n * 12); memcpy(U + l * 2, s.uv, s.n * 8); memcpy(C + l * 3, s.col, s.n * 12); } for (int i = 0; i < s.ni; i++) I[li + i] = (s.wide == 4 ? ((const u32*)s.ix)[i] : ((const u16*)s.ix)[i]) + (u32)l;
     const int wide = n > 65535 ? 4 : 2; if (wide == 2) for (int i = 0; i < ni; i++) ((u16*)I)[i] = (u16)I[i]; stand(T, k, {n, P, N, U, C, I, ni, wide, {}}, m);
   }
 }
-struct Roof { double ux, uz, cx, cz, y, sock[3]; }; // (a helipad's: its roof's long axis, the deck's middle, how high the roof is, where its windsock hangs)
-// every pad's things of a kind end to end, each stood on its roof
-static Lists roofed(const Roof* R, int n, const Given* G, int step) {
-  int nv = 0; for (int k = 0; k < n; k++) nv += (int)G[k * step].corners; Lists o = {nv, anew<float>(nv * 3 + 1), azero<float>(nv * 3 + 1), azero<float>(nv * 2 + 1), anew<float>(nv * 3 + 1), 0, 0, 0, {}}; int v = 0; o.ix = Things::corners(nv, o.wide); o.ni = nv;
-  for (int k = 0; k < n; k++) { const Lists s = listsOf(G[k * step]); const Roof& r = R[k]; for (int i = 0; i < s.n * 3; i += 3) for (int e = 0; e < (s.nor ? 2 : 1); e++) { const float* p = (e ? s.nor : s.pos) + i; float* q = (float*)(e ? o.nor : o.pos) + v * 3 + i; const double u = p[0], w = p[2]; q[0] = (float)(r.ux * u - r.uz * w + (e ? 0 : r.cx)); q[1] = (float)(p[1] + (e ? 0 : r.y)); q[2] = (float)(r.uz * u + r.ux * w + (e ? 0 : r.cz)); }
+// every pad's things of a kind end to end, each stood on its roof. of(k): the k-th's
+template <class F> static Lists roofed(const sites::Decks& D, F of) {
+  int nv = 0; Lists* L = anew<Lists>(D.n + 1); for (int k = 0; k < D.n; k++) { L[k] = of(D.d[k]); nv += L[k].n; } Lists o = {nv, anew<float>(nv * 3 + 1), azero<float>(nv * 3 + 1), azero<float>(nv * 2 + 1), anew<float>(nv * 3 + 1), 0, 0, 0, {}}; int v = 0; o.ix = Things::corners(nv, o.wide); o.ni = nv;
+  for (int k = 0; k < D.n; k++) { const Lists& s = L[k]; const sites::Deck& r = D.d[k]; for (int i = 0; i < s.n * 3; i += 3) for (int e = 0; e < (s.nor ? 2 : 1); e++) { const float* p = (e ? s.nor : s.pos) + i; float* q = (float*)(e ? o.nor : o.pos) + v * 3 + i; const double u = p[0], w = p[2]; q[0] = (float)(r.ux * u - r.uz * w + (e ? 0 : r.x)); q[1] = (float)(p[1] + (e ? 0 : r.roof)); q[2] = (float)(r.uz * u + r.ux * w + (e ? 0 : r.z)); }
     memcpy((float*)o.col + v * 3, s.col, s.n * 12); if (s.uv) memcpy((float*)o.uv + v * 2, s.uv, s.n * 8); v += s.n; } return o;
 }
-static void helipads(Sited& T, const double* a) {
-  const int n = (int)a[1]; const Roof* R = (const Roof*)(uptr)a[2]; const Given* G = (const Given*)(uptr)a[3]; static const int KIND[5] = {DECK, STEEL, NET, EDGE, LIGHT}; T.deck = painted(T, 1024, deckPicture, SRGBA8); T.net = painted(T, 64, netPicture, RGBA8);
-  for (int k = 0; k < 5; k++) stand(T, KIND[k], roofed(R, n, G + k, 7), UNIT, false); for (int k = 0; k < 2; k++) { const Lists s = roofed(R, n, G + 5 + k, 7); lamps(T, L_NIGHT + k, s.n, s.pos, s.col); }
-  int first = -1; for (int k = 0; k < n; k++) { for (const double v : R[k].sock) T.at.push(v); if (first < 0) first = stand(T, SOCKS, listsOf(G[n * 7]), UNIT, false); else { const u32 m = T.items.p[first].mesh; T.add(ONE, m, T.draw(m, T.wearing(wear(T, SOCKS)), T.how(wear(T, SOCKS), UNIT)), UNIT); } } T.rows = first;
+static void helipads(Sited& T, const sites::Decks& D) {
+  using models::in; static const int KIND[5] = {DECK, STEEL, NET, EDGE, LIGHT}; static const char *const NAMES[5] = {"deck", "paint", "net", "lamp", "pool"}, *const LIT[2] = {"lamps", "small"}; T.deck = painted(T, 1024, deckPicture, SRGBA8); T.net = painted(T, 64, netPicture, RGBA8);
+  for (int k = 0; k < 5; k++) stand(T, KIND[k], roofed(D, [&](const sites::Deck& q) { return shapeBy(in(in(q.model, "shapes"), NAMES[k])); }), UNIT, false);
+  for (int k = 0; k < 2; k++) { const Lists s = roofed(D, [&](const sites::Deck& q) { const models::Text l = in(q.model, LIT[k]); Lists o = {}; int n; o.col = floatsIn(in(l, "c"), n); o.pos = floatsIn(in(l, "p"), n); o.n = n / 3; return o; }); lamps(T, L_NIGHT + k, s.n, s.pos, s.col); }
+  const Lists sock = shapeBy(in(models::STORE->helipads, "sock")); int first = -1; for (int k = 0; k < D.n; k++) { for (const double v : D.d[k].sock) T.at.push(v); if (first < 0) first = stand(T, SOCKS, sock, UNIT, false); else { const u32 m = T.items.p[first].mesh; T.add(ONE, m, T.draw(m, T.wearing(wear(T, SOCKS)), T.how(wear(T, SOCKS), UNIT)), UNIT); } } T.rows = first;
 }
 // the statue's forms, each from its distance to the next one's, off the nearest's box; its flame; the cables
 static void landmarks(Sited& T, const double* a) {
@@ -122,9 +130,9 @@ static void rings(Sited& T) {
 static Sited* open(Stage* S, Soil* s, int layer, int picture) { Sited* T = (Sited*)halloc(sizeof(Sited)); memset((void*)T, 0, sizeof *T); T->S = S; T->of = s; T->layer = layer; T->what = FIXED; T->which = picture; T->runs = -1; T->age = PEN.age; T->slabItem = -1; return T; }
 static void make(Sited& T, const double* a) {
   switch (T.layer) {
-    case lays::stuntPark: case lays::waterPark: case lays::evelJump: park(T, a); break; case lays::evelJump_chute: T.from = (void*)(uptr)a[1]; stand(T, PAINT, listsOf(*(const Given*)(uptr)a[2]), UNIT, false); break;
+    case lays::stuntPark: case lays::waterPark: case lays::evelJump: park(T, *(const sites::Park*)(uptr)a[1]); models::rest(); break; case lays::evelJump_chute: T.from = (void*)(uptr)a[1]; stand(T, PAINT, shapeNo(models::in(((const sites::Park*)(uptr)a[2])->model, "mesh", "chute")), UNIT, false); models::rest(); break;
     case lays::world_pad_group: case lays::world_marina_group: { const sites::Site& S = *(const sites::Site*)(uptr)a[1]; walls(T, S); lamps(T, L_NIGHT, S.lampP.n / 3, S.lampP.p, S.lampC.p); break; }
-    case lays::world_helipads_group: helipads(T, a); break; case lays::world_towns_landmarks: landmarks(T, a); break; case lays::F_mission_group: T.from = (void*)(uptr)a[1]; rings(T); break;
+    case lays::world_helipads_group: helipads(T, *(const sites::Decks*)(uptr)a[1]); models::rest(); break; case lays::world_towns_landmarks: landmarks(T, a); break; case lays::F_mission_group: T.from = (void*)(uptr)a[1]; rings(T); break;
   }
 }
 // the launch pad's slab, as it is for the stand there now (S; 0: none, and it isn't shown: kept for the next, often the same)
