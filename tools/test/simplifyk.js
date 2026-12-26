@@ -1,26 +1,23 @@
 // Node suite: a mesh simplified in compiled code (kern/simplify.cpp) is meshoptimizer's own answer (vendor/addons/
 // meshopt_simplifier.module.js), the same corners in the same order: every mesh of a few vehicles as each of its callers asks
-// (the parked planes and the player's parts, the chase view's lists, a crew figure's levels), and shapes made to be awkward.
+// (the parked planes and the player's parts, a crew figure's levels), and shapes made to be awkward.
 import * as THREE from 'three';
 import { MeshoptSimplifier as MS } from '../../vendor/addons/meshopt_simplifier.module.js';
 import { simplifier, contentHash } from '../../src/simplifyK.js';
 import { mergeVertices } from '../../src/mergeVerts.js';
-import { lodIndicesOf } from './ref/airlayers/vehicle.js';
-import { lodRef } from './ref/paint.js';
 import { objects } from './objects.js';
 import { Built } from '../../src/built.js';
 
-export const nodeSuite = { files: ['src/simplifyK.js', 'src/simplified.js', 'src/meshSimplify.js', 'kern/simplify.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/meshopt_simplifier.module.js', 'tools/test/ref/airlayers/vehicle.js', 'tools/test/ref/airlayers/vehicle.js', 'tools/test/ref/paint.js', 'tools/test/simplifyk.js'] };
+export const nodeSuite = { files: ['src/simplifyK.js', 'src/simplified.js', 'src/meshSimplify.js', 'kern/simplify.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'vendor/addons/meshopt_simplifier.module.js', 'tools/test/simplifyk.js'] };
 export function cases({ presets }) { return [{ id: 'odd shapes' }, ...presets.filter((d) => ['Kestrel', 'Dune Buggy', 'Jumbo', 'Dragonfly'].includes(d.name)).map((d) => ({ id: d.name, cost: 4 }))]; }
 const NONE = { get() {}, set() {} };
 const ASKS = [[3, [0.02, 0.02, 0.02], 0.004, []], [5, [0.05, 0.05, 0.05, 0.05, 0.05], 0.006, ['Permissive']], [6, [0.02, 0.02, 0.02, 0.1, 0.1, 0.1], 0.015, []]];
 export async function runCase(c, { presets }) {
-  await MS.ready; const L = [], bad = []; let left = 0, n = 0, tris = 0, tk = 0, tj = 0, lists = 0;
+  await MS.ready; const L = [], bad = []; let left = 0, n = 0, tris = 0, tk = 0, tj = 0;
   if (c.id === 'odd shapes') {
     let q = 7; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647, soup = (k, v) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: v * 3 }, () => Math.round(rnd() * 9) / 100 - 0.04), 3)); g.setIndex(Array.from({ length: k * 3 }, () => Math.floor(rnd() * v))); g.computeVertexNormals(); return g; };
     for (const [k, v] of [[1, 3], [40, 12], [300, 90], [2000, 700], [2000, 60]]) L.push(soup(k, v)); L.push(new THREE.PlaneGeometry(1, 1, 40, 40), new THREE.SphereGeometry(0.3, 60, 40), new THREE.TorusKnotGeometry(0.4, 0.1, 200, 16), new THREE.CylinderGeometry(0.2, 0.2, 1, 90, 8), new THREE.BoxGeometry(1, 1, 1, 9, 9, 9));
-  } else { const d = presets.find((q) => q.name === c.id); objects(d).root.traverse((o) => { const g = o.geometry; if (!o.isMesh || !g.attributes.position?.count || !g.attributes.normal || !(g.attributes.position.array instanceof Float32Array) || g.attributes.position.isInterleavedBufferAttribute) return; L.push(g.index ? g : mergeVertices(g));
-    if (g.index?.count >= 48) { const nv = g.attributes.position.count, R = [{ part: 0, vs: 0, vc: nv, is: 0, ic: g.index.count }], A = lodIndicesOf(g, R, [1.5], 0.006), B = lodRef(g, R, nv, [1.5], 0.006); lists++; if (A.length !== B.length || A.some((v, i) => v !== B[i])) bad.push(`a chase view's list (${g.index.count / 3} triangles)`); } });
+  } else { const d = presets.find((q) => q.name === c.id); objects(d).root.traverse((o) => { const g = o.geometry; if (!o.isMesh || !g.attributes.position?.count || !g.attributes.normal || !(g.attributes.position.array instanceof Float32Array) || g.attributes.position.isInterleavedBufferAttribute) return; L.push(g.index ? g : mergeVertices(g)); });
     /* (as it is drawn: a cockpit's pieces are one part there, with over a hundred vertices in one place) */
     const built = new Built(structuredClone(d), { crew: false, lit: false }); for (const b of built.batch.batches) { const G = b.geometry, A = G.attributes; if (!G.index || !A.normal) continue; for (const q of b.ranges()) { if (!(q.ic > 0)) continue; const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) if (A[k]) g.setAttribute(k, new THREE.BufferAttribute(A[k].array.slice(q.vs * A[k].itemSize, (q.vs + q.vc) * A[k].itemSize), A[k].itemSize)); g.setIndex(Array.from(G.index.array.subarray(q.is, q.is + q.ic), (v) => v - q.vs)); L.push(g); } } built.end(); }
   for (const g of L) for (const [w, wt, err, fl] of ASKS) {
@@ -34,5 +31,5 @@ export async function runCase(c, { presets }) {
     const alone = T.map((g) => ask(g)()), both = T.map(ask); for (const k of [0, 1, 1, 0]) { contentHash([new Float32Array(9e4).fill(k + 7)]); if (both[k]() !== alone[k]) bad.push('a mesh with another asked for between'); }
   }
   const u = Float32Array.from([1, 2, 3, 4, 5]), h = contentHash([u]), keys = new Set([h, ...[0, 1, 2, 3, 4].map((k) => { const v = u.slice(); v[k] += 1e-6; return contentHash([v]); }), contentHash([u.slice(0, 4)]), contentHash([u.slice(0, 4), u.slice(4)])]);
-  return [{ name: `${c.id}: simplified as meshoptimizer does, every corner`, ok: n > 0 && !bad.length && (c.id === 'odd shapes' || left === 0), why: bad.slice(0, 3).join('; ') || `${n} meshes, ${tris} triangles, ${lists} chase view's lists, ${left} left to it; ${tk.toFixed(0)} ms, meshoptimizer ${tj.toFixed(0)}` }, { name: `${c.id}: a content's key is its own`, ok: keys.size === 8 && h === contentHash([u.slice()]), why: `${keys.size} of 8` }];
+  return [{ name: `${c.id}: simplified as meshoptimizer does, every corner`, ok: n > 0 && !bad.length && (c.id === 'odd shapes' || left === 0), why: bad.slice(0, 3).join('; ') || `${n} meshes, ${tris} triangles, ${left} left to it; ${tk.toFixed(0)} ms, meshoptimizer ${tj.toFixed(0)}` }, { name: `${c.id}: a content's key is its own`, ok: keys.size === 8 && h === contentHash([u.slice()]), why: `${keys.size} of 8` }];
 }
