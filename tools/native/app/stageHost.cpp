@@ -55,10 +55,10 @@ void StageHost::askWalls(int f, const std::string& quality) {
     std::vector<std::string> names = { "assets/walls/averages.bin" }; for (const char* k : { "colour", "masks", "relief" }) if (quality != "low" || strcmp(k, "relief")) names.push_back("assets/walls/" + quality + "-" + k + ".webp");
     struct All { std::vector<std::vector<uint8_t>> got; size_t left; }; auto A = std::make_shared<All>(); A->got.resize(names.size()); A->left = names.size();
     for (size_t i = 0; i < names.size(); i++) fileGet(names[i].c_str(), 5, [=, this](int state, std::vector<uint8_t>&& b) {
-        if (state == sky::FILE_CAME) A->got[i] = std::move(b); else __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "walls: %s: %.*s", names[i].c_str(), int(b.size()), (const char*)b.data()); if (!--A->left) work([=, this] { bakeWalls(f, quality, A->got); });
+        if (state == sky::FILE_CAME) A->got[i] = std::move(b); else __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "walls: %s: %.*s", names[i].c_str(), int(b.size()), (const char*)b.data()); if (!--A->left) work([=, this] { std::thread([&] { bakeWalls(f, quality, A->got); }).join(); }); /* (a thread of its own: kernThreadEnd is for one that ends, and this host's own go on to the next quality's) */
     });
 }
-// On the host's thread. What is baked lies in the module's memory, this thread's: it is let go once the game's thread has sent it on
+// On a thread that ends with it. What is baked lies in the module's memory, this thread's: it is let go once the game's thread has sent it on
 void StageHost::bakeWalls(int f, const std::string& quality, std::vector<std::vector<uint8_t>>& got) {
     static const struct { const char* name; int px; } SETS[] = { { "low", 128 }, { "medium", 192 }, { "high", 256 }, { "ultra", 384 } }; static const uint8_t PLAIN[3][4] = { { 196, 190, 180, 255 }, { 0, 0, 217, 255 }, { 128, 128, 255, 255 } };
     int at = 0; while (at < 3 && quality != SETS[at].name) at++; const int px = SETS[at].px, w = px * 8; const size_t row = size_t(w) * 4; Picture P[3]; bool all = got[0].size() >= (at + 1) * CELLS * 4 * ROWS;
