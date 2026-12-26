@@ -20,7 +20,6 @@
 // world.crowd.furn). Program-neutral: every level draws with the same program.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { furnitureModels } from './placeModels.js';
 import { STEP } from './stepClock.js';
 import { sub } from './frameBudget.js';
 import { Crew } from './crew.js';
@@ -57,7 +56,7 @@ export class Crowd {
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE;
-    const fm = this.level >= 2 ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }) : null; this.furnKinds = fm ? furnitureModels().map((geometry) => ({ geometry, material: fm })) : [];
+    this.furnished = this.level >= 2; // (the street furniture: gfx/layers/furniture.js)
     this.down = new FallersK(world.group, () => Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }));
     this.chunks = new Map(); this.k = null; // (the layout's chunks that are in, by name)
     world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });

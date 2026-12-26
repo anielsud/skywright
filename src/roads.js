@@ -5,6 +5,7 @@ import { shareable, roadsFrom } from './ground.js';
 import { smoothstep, lerp } from './noise.js';
 import { roadCopy, roadCells, anyBridge, anyTube } from './netCols.js';
 import { padsHeight } from './stuntPark.js';
+import { putIn } from './kernMod.js';
 import { carveGrid, RoadSurface, CITY_TOP } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
 
@@ -149,4 +150,5 @@ export function todayGround(w, B) {
     const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5; tubes.push(a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6);
     for (const sd of [-1, 1]) walls.push((a.x + b.x) / 2 - uz * hw * sd, (a.z + b.z) / 2 + ux * hw * sd, ux, uz, L / 2 + 0.6, 0.4, y0, y1); } }
   B.view(Float32Array, B.is._Hh, w.Hh.length).set(w.Hh); const at = E.halloc((walls.length + tubes.length + 1) * 8) >>> 0; B.view(Float64Array, at, walls.length + tubes.length).set([...walls, ...tubes]); E.plTubesIn(at, walls.length / 8, tubes.length / 7); E.hfree(at);
+  { const { i0, j0, nI, nJ, start, d } = w.roadHash, at = [Int32Array.of(i0, j0, nI, nJ, d.length / 3), Int32Array.from(start), Float64Array.from(d)].map((A) => putIn(E, A)); E.plCellsIn(...at); for (const p of at) E.hfree(p); } // (its points by cell: what looks for a place off the roads, kern/placeBuilt.h)
 }

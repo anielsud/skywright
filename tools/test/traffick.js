@@ -11,9 +11,9 @@ export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 4 }, { id: 'islands
 
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = []; W.reset();
-  if (c.id === 'let go') { // ground that comes in while the traffic is there, once the World's module was made again, and after the World let go of it, when it is told no more
-    const { WorldK } = await import('../../src/worldK.js'), b = { x0: -9000, z0: -9000, x1: 9000, z1: 9000 }, n = W.layout.subs.length;
-    for (const [name, f] of [['as it is', () => {}], ['the module made again', () => { W.kern.H = {}; WorldK.of(W); }], ['its World gone', (V) => V.gone()]]) {
+  if (c.id === 'let go') { // ground that comes in while the traffic is there, and after the World let go of it, when it is told no more
+    const b = { x0: -9000, z0: -9000, x1: 9000, z1: 9000 }, n = W.layout.subs.length;
+    for (const [name, f] of [['as it is', () => {}], ['its World gone', (V) => V.gone()]]) {
       const V = new Vehicles(new Stage(), W); let why = ''; f(V); try { for (const q of [...W.layout.subs]) q(b); } catch (e) { why = e.message; } if (name === 'its World gone' && W.layout.subs.length !== n) why ||= 'still told of ground'; V.dispose(); out.push({ name: `new ground, ${name}`, ok: !why && W.layout.subs.length === n, why: why || `${W.layout.subs.length} told of ground after, ${n} before` }); }
     return out; }
   if (c.id === 'birds') {

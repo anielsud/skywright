@@ -124,7 +124,7 @@ export function envOf(world) {
   return {
     world, groundAt: (x, z, y) => world.groundAt(x, z, y), maxGround: (x, z) => world.maxGround(x, z), windAt: (p) => world.windAt(p),
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
-    ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
+    surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p),
     waveAmp: world.loc.marina?.waves ?? 0.06,
     walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => WorldK.of(world).hits.walls(x, z, r, out, 2), wallPass: (e, p) => { const D = world.destruct, B = e.dk && D?.states.get(e.dk); return !!B && D.here().wrOpen(D.p, B.id, p.x, p.y, p.z) !== 0; }, /* (to look with: what is flown and walked asks kern/hits.h itself) */
     onDebrisHit: () => {},

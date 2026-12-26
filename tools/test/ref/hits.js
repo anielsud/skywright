@@ -1,6 +1,8 @@
 // What stands about in a World as the page found it before kern/hits.h (world.js treeHit, wallBoxes, tunnelWalls, flatten; flora.js hit, trunks; realLandmarks.js hit;
 // solidsK.js hit, walls; helipad.js, marina.js hit; destruction.js passes, impact), word for word but for where the numbers come from: the reference for hitsk.js and
 // for the other references (play.js, walker.js...). The trees and boxes are read where they are kept now, and gone through here.
+import { padOf, deckOf, quayOf, site } from '../built.js';
+import { helipadModels, marinaModel } from '../../models/placeModels.mjs';
 import { inParts } from '../../../src/setback.js';
 import { CELL, STRIDE } from '../../../src/woodsK.js';
 import { noWorld } from '../../../src/worldK.js';
@@ -9,6 +11,9 @@ import { noWorld } from '../../../src/worldK.js';
 export const wallsOf = (w) => (w.tubes ? Array.from({ length: w.tubes.n }, (_, k) => [...new Float64Array(noWorld().E.memory.buffer, w.tubes.p + k * 64, 8)]) : []);
 
 const LM_CELL = 200, all = new WeakMap(), PIECE = { solid: true, piece: true }, MARK = 1 << 28, TUBE = 1 << 29;
+// what is solid on a helipad (in its roof's frame) and at the marina (in the shore's), as the stored models say
+export const deckSolids = (q) => helipadModels().pads[q.name].solids.map((s) => ({ ...s, y0: s.y0 + q.roofY, y1: s.y1 + q.roofY }));
+export const quaySolids = (W) => { const T = marinaModel(W.loc.marina.river ? 'landing' : 'harbour'), M = W.marina, base = site(W.building.E, M.p).nums[0], up = (s, y) => ({ ...s, y0: s.y0 + y, y1: s.y1 + y }); return [...T.solids.map((s) => up(s, M.wl)), up(T.house.solid, base)]; };
 export class OldHits {
   static of(w) { let H = all.get(w); if (!H) all.set(w, (H = new OldHits(w))); return H; }
   constructor(w) { this.w = w; this.trees = new Map(); this.flat = new Map(); this.vehicles = 0; this.tubes = new Map(); this.trunkFlat = 0; }
@@ -51,16 +56,18 @@ export class OldHits {
   townHit(p) { return this.landmarkHit(p) || this.gridHit(p); }
   // ---- the small things that stand still
   padHit(p) {
-    const P = this.w.pad; if (!P) return null; const dx = p.x - P.x, dz = p.z - P.z; if (dx * dx + dz * dz > 64 * 64) return null; const lx = dx * P.cs - dz * P.sn, lz = dx * P.sn + dz * P.cs, T = P.stand && P.tower;
+    const at = this.w.pad; if (!at) return null; if (this.padAt !== at || this.slabAt !== at.slab) { this.padAt = at; this.slabAt = at.slab; this.pad = { ...padOf(this.w), x: at.x, z: at.z, cs: at.cs, sn: at.sn, top: at.top, stand: at.stand }; } const P = this.pad; const dx = p.x - P.x, dz = p.z - P.z; if (dx * dx + dz * dz > 64 * 64) return null; const lx = dx * P.cs - dz * P.sn, lz = dx * P.sn + dz * P.cs, T = P.stand && P.tower;
     if (T && Math.abs(lx - T.lx) < T.hw && Math.abs(lz - T.lz) < T.hw && p.y > P.top - 1 && p.y < T.top) return Object.assign([0, P.top, 0, T.top - P.top, T.hw], { solid: true, tower: true });
     for (const s of P.solids) if ((lx - s.lx) ** 2 + (lz - s.lz) ** 2 < s.r * s.r && p.y > s.y0 && p.y < s.y1) return Object.assign([0, s.y0, 0, s.y1 - s.y0, s.r], { solid: true }); return null;
   }
+  decks() { return (this.deckL ||= (this.w.helipads?.pads || []).map((q) => ({ pos: q.pos, roofY: q.roofY, ...deckOf(this.w, q), solids: deckSolids(q) }))); }
+  quay() { return this.w.marina && (this.quayL ||= { x: this.w.marina.x, z: this.w.marina.z, ...quayOf(this.w), solids: quaySolids(this.w) }); }
   helipadHit(p) {
-    for (const H of this.w.helipads?.pads || []) { const dx = p.x - H.cx, dz = p.z - H.cz; if (dx * dx + dz * dz > (H.hl + H.hw + 20) ** 2 || p.y < H.roofY - 2 || p.y > H.roofY + 12) continue; const [u, w] = H.local(p.x, p.z);
+    for (const H of this.decks()) { const dx = p.x - H.pos.x, dz = p.z - H.pos.z; if (dx * dx + dz * dz > (H.hl + H.hw + 20) ** 2 || p.y < H.roofY - 2 || p.y > H.roofY + 12) continue; const [u, w] = H.local(p.x, p.z);
       for (const s of H.solids) if (u > s.u0 && u < s.u1 && w > s.w0 && w < s.w1 && p.y > s.y0 && p.y < s.y1) return Object.assign([0, s.y0, 0, s.y1 - s.y0, 1], { solid: true }); } return null;
   }
   marinaHit(p) {
-    const M = this.w.marina; if (!M?.solids) return null; const dx = p.x - M.x, dz = p.z - M.z; if (dx * dx + dz * dz > 120 * 120) return null; const [lx, lz] = M.L(p.x, p.z);
+    const M = this.quay(); if (!M) return null; const dx = p.x - M.x, dz = p.z - M.z; if (dx * dx + dz * dz > 120 * 120) return null; const [lx, lz] = M.L(p.x, p.z);
     for (const s of M.solids) if (Math.abs(lx - s.lx) < s.hx && Math.abs(lz - s.lz) < s.hz && p.y > s.y0 && p.y < s.y1) return Object.assign([0, s.y0, 0, s.y1 - s.y0, 1], { solid: true }); return null;
   }
   treeHit(p, trees = true) { return (trees && this.floraHit(p)) || this.townHit(p) || (this.w.destruct?.pieceHit(p) ? PIECE : null) || this.padHit(p) || this.helipadHit(p) || this.marinaHit(p); }
