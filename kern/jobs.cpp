@@ -6,7 +6,7 @@
 //   jobAnswer() its answer: buffers, each to be copied together out of its pieces (JobOut). Asked: the points, three numbers each: x, z, which height (ASK_*)
 //   jobOver()   the answer copied: all it took given back
 // Whose the bytes are: in a browser this module's own from the call on (halloc'd by whoever puts them in), freed or kept by it. Elsewhere the sender's: never freed
-// here, ext never written to; a JOB_GROUND's and a far group's are read where they lie for as long as they stay in use (queue.h), so a ground's block isn't written to either.
+// here, ext never written to; a JOB_GROUND's are read where they lie for as long as they stay in use (queue.h), so a ground's block isn't written to either; of a far group's a copy is kept.
 // What comes in is checked for what could lead out of bounds: slots, counts, the lengths a file claims. The numbers inside a job's own arrays are the page's own work and are not.
 // in: build.cpp
 #include "jobKinds.h"
@@ -36,7 +36,7 @@ static u32 extN(int k) { return k < jM ? (u32)jX[k].n : 0; }
 // ---- JOB_GROUND. 0 { GR_*, then what it is about }, 1 numbers; the rest: beside each
 static void groundOut() { for (int q = JG.chunks.n; q--;) JG.empty(JG.chunks.p[q]); JG.chunks.n = 0; for (int q = 0; q < JG.tiles.n; q++) hfree(JG.tiles.p[q].own); JG.tiles.n = 0; groundDrop(); for (int q = 0; q < JG.own.n; q++) hfree(JG.own.p[q]); JG.own.n = 0; JG.on = false; JG.T = 0; GND.lsize = 0; }
 static void woodsOut() { hfree((void*)WDS.keep); hfree(WDS.noise); WDS = {}; woodsOn = false; }
-static void cityGone() { if (cityOn) nyc::cityForget(); cityOn = false; if (!LENT) for (int q = 0; q < farPacks.n; q++) for (uptr p : farPacks.p[q].p) hfree((void*)p); farPacks.n = 0; hfree(nyc::taAt); nyc::taAt = 0; nyc::taN = nyc::taC = 0; }
+static void cityGone() { if (cityOn) nyc::cityForget(); cityOn = false; for (int q = 0; q < farPacks.n; q++) for (uptr p : farPacks.p[q].p) hfree((void*)p); farPacks.n = 0; hfree(nyc::taAt); nyc::taAt = 0; nyc::taN = nyc::taC = 0; }
 static void own(void* p) { if (!LENT && p) JG.own.push(p); }
 EX(jobPiece) void jobPiece(i32 i, i32 j, const float* pos, const float* phys, const u32* idx, const u32* start, const u32* list, const u8* tk);
 static int groundJob() {
@@ -167,9 +167,9 @@ static int buildJob(bool tall) {
 static int farJob_() {
   if (!slots("484848") || many(0) % 3 || many(1) != many(0) / 3 || many(2) % 6 || many(3) != many(2) / 3 || many(5) % 16) return bad("far copies cut short"); if (!cityOn) return cityBad("no city here"); cityUsed = 2; const i32 *g = in<i32>(0), *j = in<i32>(2), *R = in<i32>(4); const int ng = many(0) / 3, nj = many(2) / 6; int x = 0;
   for (int k = 0; k < nj; k++) if ((u32)j[k * 6] >= (u32)ng || j[k * 6 + 4] < 0 || j[k * 6 + 5] < 0 || (i64)j[k * 6 + 4] + j[k * 6 + 5] > many(4)) return cityBad("far copies cut short");
-  auto find = [&](int gid) { for (int q = 0; q < farPacks.n; q++) if (farPacks.p[q].gid == gid) return q; return -1; }; auto drop = [&](int q) { if (!LENT) for (uptr p : farPacks.p[q].p) hfree((void*)p); farPacks.cut(q); };
+  auto find = [&](int gid) { for (int q = 0; q < farPacks.n; q++) if (farPacks.p[q].gid == gid) return q; return -1; }; auto drop = [&](int q) { for (uptr p : farPacks.p[q].p) hfree((void*)p); farPacks.cut(q); };
   nyc::cityReset(); if (many(5)) nyc::cityPrograms(in<double>(5), many(5) / 16);
-  for (int k = 0; k < ng; k++) { int q = find(g[k * 3]); if (g[k * 3 + 2]) { if (x + 6 > jM || (g[k * 3 + 2] != 2 && g[k * 3 + 2] != 4)) return cityBad("a far group cut short"); if (q >= 0) drop(q); FarPack f = {g[k * 3], g[k * 3 + 2], 0, {}}; for (int e = 0; e < 6; e++, x++) { f.p[e] = jX[x].at; xKeep[x] = true; } farPacks.push(f); q = farPacks.n - 1; } if (q < 0) return why(JOB_BAD, "city worker: far group ", "", g[k * 3], " not sent"); farPacks.p[q].base = in<double>(1)[k]; }
+  for (int k = 0; k < ng; k++) { int q = find(g[k * 3]); if (g[k * 3 + 2]) { if (x + 6 > jM || (g[k * 3 + 2] != 2 && g[k * 3 + 2] != 4)) return cityBad("a far group cut short"); if (q >= 0) drop(q); FarPack f = {g[k * 3], g[k * 3 + 2], 0, {}}; for (int e = 0; e < 6; e++, x++) { f.p[e] = jX[x].at; xKeep[x] = true; if (LENT) { void* own_ = halloc((u32)jX[x].n + 8); memcpy(own_, (const void*)jX[x].at, jX[x].n); f.p[e] = (uptr)own_; } } farPacks.push(f); q = farPacks.n - 1; } if (q < 0) return why(JOB_BAD, "city worker: far group ", "", g[k * 3], " not sent"); farPacks.p[q].base = in<double>(1)[k]; }
   nyc::cityReset(); nyc::taN = 0; nyc::cityXBegin(nj); for (int k = 0; k < nj; k++, j += 6) { const FarPack& f = farPacks.p[find(g[j[0] * 3])]; const double* c = in<double>(3) + k * 2; nyc::cityFar((const float*)f.p[0], (const int*)f.p[1], (const i16*)f.p[2], (const u8*)f.p[3], (const int*)f.p[4], (const void*)f.p[5], f.w, R + j[4], j[5], j[1], c[0], c[1], j[2], (u32)(f.base + j[3]), cityLean); }
   const double* rs = nyc::cityXEnd(); cityAnswer(rs, nyc::NRS); for (int k = 0; k < ng; k++) if (g[k * 3 + 1]) drop(find(g[k * 3])); return JOB_DONE;
 }

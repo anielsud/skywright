@@ -53,10 +53,10 @@ export class WorldK extends GroundK {
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
-// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the crowd or the trees whose frame it is (peopleK.js, flora.js: kern/living.h); step: the flight being stepped (roundK.js: kern/step.h)
+// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the crowd or the trees whose frame it is (peopleK.js, flora.js: kern/living.h); step: the flight being stepped (roundK.js: kern/step.h); squares: their files (squares.js); crew: the workers (crewK.js)
 export const CITIES = new Map(); // (a city's number -> it: what kern/cityStream.h asks of its page's end, realCity.js, even while its World is being built)
 const cityAsks = () => Object.fromEntries(Object.entries({ cityJob: 'job', cityBuf: 'buf', cityDrop: 'drop', citySite: 'site', cityGround: 'ground', cityChunk: 'chunk', citySolids: 'solids', cityUnbox: 'unbox', cityIdle: 'idle' }).map(([k, f]) => [k, back((at, id, ...a) => CITIES.get(id)[f](...a) ?? 0)]));
-export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null, step: null, files: null }; const _p = new THREE.Vector3();
+export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null, step: null, files: null, squares: null, crew: null }; const _p = new THREE.Vector3();
 async function late(id, path) {
   let b = null; try { const r = await fetch(path); if (r.ok) b = new Uint8Array(await r.arrayBuffer()); else console.warn(`${path}: ${r.status}`); } catch (e) { console.warn(path, e); }
   const { E } = noWorld(), p = b ? E.fileRoom(b.length) >>> 0 : 0; if (p) new Uint8Array(E.memory.buffer, p, b.length).set(b); if (!E.ldLate(id, p ? 0 : 1, p, b?.length || 0)) console.warn(`${path} is broken`);
@@ -92,7 +92,8 @@ function start() {
       ...cityAsks(), cityRaw: back((at, id, x, z) => CITIES.get(id).w.rawHeight(x, z)),
       door: back((at, who, what, a, b, c, d) => asked(who, what, a, b, c, d)), /* (what streams the ground) */
       clock: () => performance.now(), /* (kern/tunnelRun.h) */ m_tan: Math.tan, m_atan2: Math.atan2, m_near: crossing, /* (kern/netPage.h) */
-      fileAsk: back((at, id, path) => ASK.files.ask(id >>> 0, textAt(raw, path))), placeDoes: back((at, n, what, k, x) => ASK.files.does(n >>> 0, what, k, x)), /* (a place's files: kern/placeFiles.h, realworld.js) */
+      fileAsk: back((at, id, path) => (id >>> 30 ? ASK.squares : ASK.files).ask(id >>> 0, textAt(raw, path))), /* (from 1 << 30 on, a square's: kern/squareRun.h) */ crewPost: back((at, o) => ASK.crew.post(o >>> 0, at.w)), crewBuf: (n, k, at, bytes, to) => ASK.crew.buf(n, k, at >>> 0, bytes >>> 0, to >>> 0), crewDrop: (n) => ASK.crew.drop(n), crewIdle: (of) => ASK.crew.idle(of), /* (the workers: kern/crew.h, crewK.js) */
+      placeDoes: back((at, n, what, k, x) => ASK.files.does(n >>> 0, what, k, x)), /* (a place's files: kern/placeFiles.h, realworld.js) */
       lateAsk: (id, path) => { if (typeof process === 'undefined') late(id >>> 0, textAt(raw, path)); }, /* (a file asked for once a World stands: kern/placeTrees.h; the Node worlds do without) */
       ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), step: back((at, what) => ASK.step(what)), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)

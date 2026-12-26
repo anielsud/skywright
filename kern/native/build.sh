@@ -11,4 +11,4 @@ one() {
   "$@" -Ikern -std=c++20 -ffp-contract=off -fno-exceptions -fno-rtti -w -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=int-to-void-pointer-cast -Xclang -disable-llvm-passes -S -emit-llvm "kern/$N.cpp" -o "$O/$N.0.ll"
   python3 kern/native/module.py "$N" "$J" "$O/$N.0.ll" "$O/$N.ll"; "$@" -ffp-contract=off -w -c "$O/$N.ll" -o "$O/$N.o"; rm "$O/$N.0.ll" "$O/$N.ll"
 }
-P=(); for N in ${MODULES:-$ALL}; do one "$N" "$@" & P+=($!); done; "$@" -DJOBS="$JOBS" -c kern/native/host.cpp -o "$O/host.o"; for p in "${P[@]}"; do wait "$p"; done
+P=(); for N in ${MODULES:-$ALL}; do one "$N" "$@" & P+=($!); done; "$@" -DJOBS="$JOBS" -c kern/native/host.cpp -o "$O/host.o"; "$@" -std=c++17 -c kern/native/crew.cpp -o "$O/crew.o"; for p in "${P[@]}"; do wait "$p"; done
