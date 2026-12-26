@@ -5,7 +5,7 @@ import { FOG, PLANET, weather } from './weather.js';
 import { cloudNoiseTexture } from './pictures.js';
 import { Place } from '../../../../src/place.js';
 import { placeLook } from '../../../../src/placeLook.js';
-import { shoreJS } from '../../../../src/world.js';
+import { shoreJS } from '../place/world.js';
 import { mulberry32 } from '../../../../src/noise.js';
 import { Streams } from './streams.js';
 import { Waterfalls } from './waterfalls.js';

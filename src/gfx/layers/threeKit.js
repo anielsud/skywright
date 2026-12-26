@@ -1,6 +1,5 @@
 // What the draw side takes from a three geometry (its indices, its box: src/shedK.js, src/thingsK.js, tunnel.js), and the building material's tables and what of them changes by the frame.
 import * as THREE from 'three';
-import { facHalves } from './wallPics.js';
 import { FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
 
@@ -11,6 +10,8 @@ export function indexOf(g) {
 }
 export function boxOf(g) { g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(0.5); return { center: [c.x, c.y, c.z], half: [h.x + 1e-3, h.y + 1e-3, h.z + 1e-3] }; }
 
+// the facade programs' words (FAC_UTEX, RGBA32UI 1 x NFAC) as building_low's float table: texel 0 the low halves, 1 the high
+function facHalves() { const U = FAC_UTEX.image.data, out = new Float32Array(NFAC * 2 * 4); for (let r = 0; r < NFAC; r++) for (let c = 0; c < 4; c++) { const w = U[r * 4 + c]; out[r * 8 + c] = w & 0xffff; out[r * 8 + 4 + c] = w >>> 16; } return out; }
 // the tables building_low reads besides the atlas (per layer: the facade words, per-code constants, damage slots)
 export function bldTables(ctx) {
   if (ctx.bt) return ctx.bt;

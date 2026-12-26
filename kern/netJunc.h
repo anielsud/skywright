@@ -103,7 +103,9 @@ static double hcr(const HV& o, const HV& a, const HV& b) { return (a.p.x - o.p.x
 // ---- the plan: the nodes, their arms, the clusters
 struct NodeI { int nd, n, first, tail; bool has, info, ok; double x, z, hw; Vec<Arm> arms; }; // (its (road, point) pairs: a list; has: three road ends or more)
 template <class T> struct Kept { T* p = 0; int n = 0, c = 0; T* add(int k) { if (n + k > c) { c = c * 2 > n + k ? c * 2 : n + k + 1024; T* q = (T*)halloc(c * sizeof(T)); if (n) memcpy(q, p, n * sizeof(T)); hfree(p); p = q; } n += k; return p + n - k; } void push(T v) { *add(1) = v; } T& operator[](int i) { return p[i]; } void drop() { hfree(p); p = 0; n = c = 0; } }; // (in the heap: the arena is taken back after each junction)
-struct JOut { Kept<i32> H, I; Kept<double> D; }; static JOut JO; // (H: 16 a junction, below)
+struct JOut { Kept<i32> H, I; Kept<double> D; }; static inline JOut& nJunc();
+#define JO nJunc()
+ // (H: 16 a junction, below)
 EX(junctionsFree) void junctionsFree() { JO.H.drop(); JO.I.drop(); JO.D.drop(); }
 struct Junc {
   bool city, flat; double x, z, y; int nd; Vec<Arm> arms, inner; Vec<i32> nds; Ear ear;
@@ -182,7 +184,7 @@ bool Junc::shape() {
   Vec<double> V, Y, L; Vec<i32> T;
   if (!fan) {
     if (!flat) { double l = INF, h = -INF; for (int i = 0; i < nb; i++) { l = lo(l, W[i].p.y); h = hi(h, W[i].p.y); } if (h - l > J_WARP) return false; }
-    for (int i = 0; i < nb; i++) { V.push(W[i].p.x); V.push(W[i].p.z); Y.push(flat ? y : W[i].p.y); L.push(W[i].lift); } ear.N = {}; ear.T = {}; ear.run(V.p, nb); T = ear.T; if (T.n < 3 * (nb - 2)) return false;
+    for (int i = 0; i < nb; i++) { V.push(W[i].p.x); V.push(W[i].p.z); Y.push(flat ? y : W[i].p.y); L.push(W[i].lift); } ear.clear(); ear.run(V.p, nb); T = ear.T; if (T.n < 3 * (nb - 2)) return false;
   } else {
     const int nc = n + inner.n; Path* E = anew<Path>(nc); for (int i = 0; i < nc; i++) E[i] = (i < n ? arms[i] : inner[i - n]).edge(0); double ln = 0; for (int i = 0; i < n; i++) ln += arms[i].lift; ln /= n;
     auto hAt = [&](double px, double pz) { double sw = 0, sy = 0; for (int i = 0; i < nc; i++) { const double hw = (i < n ? arms[i] : inner[i - n]).hw; double bd = INF, by = 0; for (int q = 0; q + 1 < E[i].n; q++) { const P3 &a = E[i][q], &b = E[i][q + 1]; const double dx = b.x - a.x, dz = b.z - a.z; double L2 = dx * dx + dz * dz; if (L2 == 0) L2 = 1; const double t = hi(0, lo(1, ((px - a.x) * dx + (pz - a.z) * dz) / L2)), d = hyp2(a.x + dx * t - px, a.z + dz * t - pz); if (d < bd) { bd = d; by = a.y + (b.y - a.y) * t; } } const double g = hi(0, bd - hw) + 0.05, w = 1 / (g * g); sw += w; sy += w * by; } return sy / sw; };

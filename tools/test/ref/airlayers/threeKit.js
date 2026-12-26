@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { ORDER } from '../../../../src/gfx/layers.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
 import { quats } from '../../../../src/gfx/quats.js';
-import { facHalves } from '../../../../src/gfx/layers/wallPics.js';
+import { facHalves } from './wallPics.js';
 import { makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther } from './vehicle.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../../../src/buildings.js';
 import { NCELL, NFAC } from '../../../../src/facades.js';

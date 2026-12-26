@@ -43,8 +43,7 @@ export class TerrainTiles {
   }
   built(t) {
     const T = this.size, m = t.maps, h = T / (t.segs * 2) / 2; t.maps = null; t.x0 = t.i * T; t.z0 = t.j * T; t.st = T / t.segs;
-    t.draw = m && { ...m, orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.tileNote(t, true);
-    if (t.draw) { t.draw.alb = m.alb.slice(); t.draw.nor = m.nor.slice(); } /* (nothing draws yet: a copy of its own till something does) */
+    t.draw = m && { ...m, alb: m.alb.slice(), nor: m.nor.slice(), /* (copies: the module's own are gone once its memory grows, which putting the tile's heights in may do) */ orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.tileNote(t, true);
   }
   // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
   seaFloor() {

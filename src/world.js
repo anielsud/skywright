@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { Place } from './place.js';
 import { freeTexOnUpload } from './gpuFree.js';
 import { FB } from './frameBudget.js';
-import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
+import { makeNoise, mulberry32, clamp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterways } from './waterways.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, roadSurface, cityGround } from './roads.js';
+import { todayGround, surfaceOf } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
@@ -23,7 +23,7 @@ import { terrainDetailUniforms } from './terrainTex.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
 import { Squares } from './squares.js';
-import { tileK, shoreK, paintDone } from './paintK.js';
+import { tileK, paintDone } from './paintK.js';
 import { windIn } from './flightK.js';
 import { WeatherK, BOLT, RELIT } from './weatherK.js';
 import { globeOf, earthIn } from './globe.js';
@@ -36,28 +36,27 @@ import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
 import { CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
+import { infieldPaint, paintInfieldImagery } from './airportGround.js';
 import { STANDS } from './airportPlan.js';
 import { airport as buildAirport } from './sitesK.js';
 import { infieldColour } from './photos.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
-import { StuntParks, planStunts, padsHeight } from './stuntPark.js';
+import { StuntParks, planStunts } from './stuntPark.js';
 import { roadStart } from './landStart.js';
 import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
-import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { lent } from './netBake.js';
-import { openNet, roadCells, roadsNear } from './netCols.js';
-import { Ground, shareable, nearRoadIn } from './ground.js';
+import { openNet } from './netCols.js';
+import { Ground, nearRoadIn } from './ground.js';
 import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, rawHeight, bakeNormals, shadowTracer } from './fieldK.js';
+import { rawHeight } from './fieldK.js';
+import { BuildingK } from './buildingK.js'; // (the build itself, compiled)
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
-import { waveNormals } from './waves.js';
 import { runwayTexture, taxiTexture, apronTexture, apronGlow } from './airfieldPaint.js';
 import { copyLook, setLook } from './matLook.js';
 
@@ -77,7 +76,7 @@ export const LOCATIONS = {
 // real places from baked geodata (src/realworld.js): loaded before the World is built
 Object.assign(LOCATIONS, REAL_LOCATIONS);
 
-const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap
+const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap (kern/field.cpp shore)
 const AT = {}; // (where in the weather's numbers)
 export const WEATHER = {
   clear: { name: 'Clear', clouds: 0.25, cover: 0, fog: 0.000045, wind: 3, turb: 0.15, rain: 0, snow: 0, storm: 0, dark: 0, haze: 1 },
@@ -95,47 +94,6 @@ const AIRPORT_FAR = 2500;
 // the parked planes: their far stand-ins (farLod.js) from this far from the apron (as traffic.js PATTERN_FAR: a Kestrel's
 // stand-in error well under a pixel at 720p), the rest of the airport still near
 const PARKED_FAR = 800;
-// World.buildShoreWater's points and triangles (kern/paint.cpp makes the same): H the fine grid, (R + 1) squared, st apart from o
-export function shoreJS(H, R, st, o, wl, C) {
-  const W = R + 1;
-  const wetN = new Uint8Array(R * R); // wet corners per cell
-  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) { const k = j * W + i; wetN[j * R + i] = (H[k] < wl) + (H[k + 1] < wl) + (H[k + W] < wl) + (H[k + W + 1] < wl); }
-  const draw = new Uint8Array(R * R);
-  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-    const n = wetN[j * R + i]; if (n === 0 || n === 4) continue;
-    for (let b = Math.max(0, j - 1); b <= Math.min(R - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(R - 1, i + 1); a++) if (wetN[b * R + a]) draw[b * R + a] = 1;
-  }
-  const pos = [], ids = new Map();
-  // vertices are shared by key (grid vertex, or the crossing on a grid edge), so neighbouring cells meet watertight
-  const grid = (g) => { let v = ids.get(g); if (v === undefined) { v = pos.length / 3; ids.set(g, v); pos.push(o + (g % W) * st, wl, o + Math.floor(g / W) * st); } return v; };
-  const cross = (g0, g1) => {
-    const a = Math.min(g0, g1), b = Math.max(g0, g1), key = -1 - (a * 4 + (b - a === 1 ? 0 : b - a === W ? 1 : 2));
-    let v = ids.get(key); if (v !== undefined) return v;
-    const t = (H[a] - wl) / (H[a] - H[b]); v = pos.length / 3; ids.set(key, v);
-    pos.push(o + ((a % W) + ((b % W) - (a % W)) * t) * st, wl, o + (Math.floor(a / W) + (Math.floor(b / W) - Math.floor(a / W)) * t) * st);
-    return v;
-  };
-  const poly = [];
-  let idx = null;
-  const tri = (p, q, r) => { // the part of triangle p,q,r under water, as a fan
-    poly.length = 0;
-    for (const [g, h] of [[p, q], [q, r], [r, p]]) {
-      if (H[g] < wl) poly.push(grid(g));
-      if ((H[g] < wl) !== (H[h] < wl)) poly.push(cross(g, h));
-    }
-    for (let k = 1; k + 1 < poly.length; k++) idx.push(poly[0], poly[k], poly[k + 1]);
-  };
-  const chunks = new Map();
-  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-    if (!draw[j * R + i]) continue;
-    const key = Math.floor(i / C) + ',' + Math.floor(j / C); idx = chunks.get(key); if (!idx) chunks.set(key, (idx = []));
-    const a = j * W + i, b = a + W, c = b + 1, d = a + 1; // same split as the ground: (a,b,d) + (b,c,d)
-    tri(a, b, d); tri(b, c, d);
-  }
-  const P = new Float32Array(pos), out = [];
-  for (const ix of chunks.values()) if (ix.length) { const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const k of ix) for (let x = 0; x < 3; x++) { const v = P[k * 3 + x]; if (v < box[x]) box[x] = v; if (v > box[x + 3]) box[x + 3] = v; } out.push({ index: new Uint32Array(ix), box }); }
-  return { P, chunks: out };
-}
 // World.tileNoise's pixels (kern/paint.cpp makes the same)
 export function tilePixels(seed, s, octs, tint, base, amp) {
   const d = new Uint8ClampedArray(s * s * 4), r = mulberry32(seed);
@@ -171,8 +129,6 @@ export class World {
     // the one height function everything uses (core bake, streamed tiles, physics fallback): the place's real heights
     const base = (x, z) => this.loc.height(this.noise, x, z);
     this.height = base;
-    this.bake = null; // (the offline landscape-evolution bake was the generated valley's)
-    this.rnd = mulberry32(this.loc.seed * 7);
     this.time = opts.time ?? 10; this.weatherId = opts.weather || 'clear';
     this.waterLevel = this.loc.water;
     this.detailU = terrainDetailUniforms(this.loc.id, this.waterLevel, this.loc.snowline, this.qName);
@@ -185,51 +141,16 @@ export class World {
     if (this.loc.city) this.infieldTint = new THREE.Color().setRGB(0.36, 0.43, 0.24, THREE.LinearSRGBColorSpace); /* (sRGB numbers kept as they are, as infieldTint's: mown grass. airportGround.js infieldTint averages the ground round the field, which in a city is roofs and streets) */
     if (this.real) { this.real.paintHi = (bmp, r, gain) => { if (bmp.stored) { infieldColour(this, r, gain); return null; } const b = groundMapped(bmp, this.real.mapBmp, this.squares, this.real.hi); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
-    this.landUniforms(); // no bake on real places: rivers/lakes off (and compiled out of the terrain shader)
+    { const U = this.detailU; U.landTex.value = null; U.landOn.value = U.landDry.value = 0; U.landOrig.value.set(0, 0); U.landSpan.value = 1; } // (no baked rivers or lakes: off, and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
-    this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
-    this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
+    this.marina = this.waterParks = null; this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0;
-    this.openWeather();
-    this.buildTerrain();
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
-    this.buildWater();
-    this.buildRunway();
-    this.buildAirport();
-    this.flora = new Flora(this);
-    Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
-    if (this.real) this.net.towns = this.real.towns(this);
-    this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
-    this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
-    if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
-      this.stunts = new StuntParks(this, this.stuntPlan);
-      this.flora.keepOff(this.stunts.sites.flatMap((x) => x.bare()));
-    }
-    // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
-    const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
-    // structures the flight model stands on (collide.js CollisionMesh: World.surfRay / surfPoint)
-    this.surfs = [...(this.stunts?.sites.map((x) => x.cm) || []), ...(this.helipads?.cms || [])];
-    // a place's own starts for some kinds of vehicle, instead of the runway (startSite): fits(st) picks the vehicles
-    this.sites = [];
-    if (this.helipads?.start) { const P = this.helipads.start; this.sites.push({ kind: 'helipad', name: P.name, fits: (st) => st.heli, pos: P.W(0, 0, 0), y: P.y, heading: P.heading, r: P.D }); }
-    this.destruct = new Destruction(this); // buildings you can knock down
-    this.pad = new LaunchPad(this); // the launch complex rockets start from (after the scenery: it keeps clear of it)
-    this.marina = this.loc.marina ? Marina.create(this, this.loc.marina) : null; // where boats start (marina.js), clear of the scenery too
-    if (this.marina) this.surfs.push(this.marina.cm); // (its docks and piers are solid)
-    if (this.marina) { // boats start afloat at the marina's channel mouth, facing open water (startSite: a boat that picks 'At the marina')
-      const M = this.marina, S = M.start, right = new THREE.Vector3(Math.cos(S.heading), 0, -Math.sin(S.heading));
-      this.sites.push({ kind: 'marina', name: M.river ? 'the river landing' : 'the marina', fits: (st) => !!st.boat, afloat: true, pos: S.pos, heading: S.heading, y: M.wl, r: 30,
-        at: (slot = 0) => S.pos.clone().addScaledVector(right, slot ? (slot % 2 ? -14 : 14) * Math.ceil(slot / 2) : 0) }); // online: side by side, 14 m apart
-    }
-    // the water park (src/waterPark.js): ramps, a boost strip and a slalom for boats on open water, clear of the marina
-    this.waterParks = this.loc.waterPark ? WaterParks.create(this, this.loc.waterPark) : null;
-    if (this.waterParks) this.surfs.push(...this.waterParks.sites.map((s) => s.cm));
-    this.setWeather(this.weatherId);
-    this.setTime(this.time);
-    this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
-    this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
+    // (what is built, in which order, and what of it is the page's: kern/place.h TABLE. Its own steps are done there, between the page's)
+    const L = this.loc, B = (this.building = new BuildingK(this, (this.layout ? 1 : 0) | (L.city ? 2 : 0) | (this.stuntPlan ? 4 : 0) | (opts.layoutAt ? 8 : 0) | (this.real.structures ? 16 : 0) | (L.marina ? 32 : 0) | (L.waterPark ? 64 : 0))), S = B.is;
+    this.coreK = S.coreK; this.N = S.N; this.step = S.step; this.half = S.half; this.hR = S.R; this.hStep = S.st; /* (grid and bake resolutions scale with the core, so the spacing stays the same) */ this.rnd = () => B.E.plChance();
+    try { for (let step; (step = B.next()); ) this[step](opts); } catch (e) { if (!this.kern) B.end(); throw e; }
     paintDone(); // (its pictures are painted: their module's memory let go)
   }
   // the inputs a World is built from: a restart with the same key keeps this World (main.js) and only reset()s it
@@ -250,36 +171,6 @@ export class World {
   // Resolves once everything a World for this location loads asynchronously is in (the terrain bake). Never rejects.
 
   // ---------------- terrain ----------------
-  // The baked hydrology/land maps on the GPU: the terrain shader draws rivers, lakes and wet banks from them.
-  landUniforms() {
-    const B = this.bake, U = this.detailU;
-    if (B) {
-      const t = new THREE.DataTexture(B.land, B.nw, B.nw, THREE.RGBAFormat);
-      t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
-      this.landTex = t;
-    }
-    U.landTex.value = this.landTex || null; U.landOn.value = B ? 1 : 0; U.landDry.value = B?.dry ? 1 : 0;
-    U.landOrig.value.set(B ? B.x0 - B.lcell / 2 : 0, B ? B.x0 - B.lcell / 2 : 0); U.landSpan.value = B ? B.span + B.lcell : 1;
-  }
-  // No rivers or lakes on the airfield or in the towns (they are flattened over): clear the water map there.
-  dryLand() {
-    const B = this.bake; if (!B) return;
-    if (!B.water0) { B.water0 = new Uint8Array(B.nw * B.nw); for (let k = 0; k < B.water0.length; k++) B.water0[k] = B.land[k * 4]; } // pristine copy: towns move with quality
-    else for (let k = 0; k < B.water0.length; k++) B.land[k * 4] = B.water0[k];
-    const zones = [[levelOut, 150, 500]]; // (the airport's levelled ground, airportGround.js)
-    for (const t of this.net?.towns || []) zones.push([(x, z) => Math.hypot(x - t.c.x, z - t.c.z) - 420 * t.size, 0, 200]);
-    const n = B.nw, c = B.lcell, x0 = B.x0, land = B.land;
-    for (let j = 0; j < n; j++) {
-      const z = x0 + j * c; if (Math.abs(z) > 6000) continue;
-      for (let i = 0; i < n; i++) {
-        const k = (j * n + i) * 4; if (!land[k]) continue;
-        const x = x0 + i * c; let f = 1;
-        for (const [d, a, b] of zones) f = Math.min(f, smoothstep(a, b, d(x, z)));
-        if (f < 1) land[k] = Math.round(land[k] * f);
-      }
-    }
-    if (this.landTex) this.landTex.needsUpdate = true;
-  }
   // [water, drain, depo, wet] at (x,z), each 0..1 (zeros where there is no bake): rivers/lakes, drainage (log area),
   // scree/alluvium, wetness. Vegetation and props can use it to keep out of rivers.
   landAt(x, z, out = [0, 0, 0, 0]) { out[0] = out[1] = out[2] = out[3] = 0; return out; } // (no baked hydrology at the real places: their rivers are mapped)
@@ -291,43 +182,69 @@ export class World {
   // leave ground and water at nearly the same height over wide areas, which no depth buffer can tell apart at a distance.
   shoreSnap(h) { const wl = this.waterLevel; return h < wl ? Math.min(h, wl - SHORE_UNDER) : Math.max(h, wl + SHORE_OVER); }
   rawHeight(x, z) { return rawHeight(this, x, z); } // (fieldK.js; kern/field.cpp levelled)
-  buildTerrain() {
-    const N = Math.round(this.q.res * this.coreK), S = this.size, half = S / 2, step = S / N;
-    this.N = N; this.step = step; this.half = half;
-    const H = shareable(Float32Array, (N + 1) * (N + 1)); // (shared with the workers: ground.js)
-    heightGrid(this, H, { x0: -half, z0: -half, sx: step, ni: N + 1, nj: N + 1 }); // (rawHeight at every point: fieldK.js)
-    this.H = H;
-    this.ground = new Ground({ half, N, step, H }, (x, z) => (this.tiles ? this.tiles.sample(x, z) : this.height(x, z))); // (what sampleGrid reads below the layout: ground.js; the fine grid, city ground and road surface as they're made)
-    // road / rail network, towns and fields; flattened into the heightfield
-    const lay = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1');
-    // the fine grid's raw heights: routing and road profiles read them, then they are carved and baked. With a baked layout the
-    // roads are graded on the layout's own natural ground instead (rules.js naturalGround: the same on every tier, and the
-    // ground the bake's solve keeps them to), so the decks, tubes and portals the World draws meet the layout's surface (#358:
-    // High's grid put Lauterbrunnen's decks 2-3 m off the road the layout baked at their ends; Low's, 385 points across the
-    // place, blurred a cliff's foot by 35 m, -19,22)
-    this.rawFine();
+  // the roads, from their stored file or (the tools', the tests') worked out: then on the raw heights, which the page has only for that
+  network() {
+    this.ground = new Ground({ half: this.half, N: this.N, step: this.step, H: null }, (x, z) => (this.tiles ? this.tiles.sample(x, z) : this.height(x, z))); // (what sampleGrid reads below the layout: ground.js; the grids, city ground and road surface as they're made)
+    const lay = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1'); if (!lay || !this.real.net) this.rawGrids();
     if (lay) this.layoutNet(); else this.net = lent('today', this); // (without the layout: the tools' and the tests' Worlds)
-    this.dryLand(); // no-op without a terrain bake (real places)
-    this.net.grids = this.net.cols?.K?.grids(this); /* (compiled: the roads into the grids and the surface below, given up after them) */
-    flattenGrid(this, this.net);
+    const K = this.net.cols?.K; if (K) { this.building.E.plNet(K.E.place); K.JH = K.JI = K.JD = K.shapes = null; }
+  }
+  rawGrids() { const B = this.building, S = B.is, n = (this.N + 1) ** 2, m = (this.hR + 1) ** 2; this.H = this.ground.H = B.shared(Float32Array, S._H, n); this.Hh0 = B.shared(Float32Array, S._Hh, m); this.hR0 = this.hR; }
+  todayGround() { todayGround(this, this.building); }
+  // what the build made of the ground, for the page: its copies, shared with the workers (ground.js), and the textures; then the terrain's materials, the roads' tiles, the close-up ground, the layout
+  buildTerrain() {
+    const B = this.building, S = B.is, R = this.hR, W = R + 1, half = this.half, G = this.ground; this.Hh0 = null;
+    if (this.net.cols?.K) {
+      this.H = B.shared(Float32Array, S._H, (this.N + 1) ** 2); this.Hh = B.shared(Float32Array, S._Hh, W * W); const n = (S.dR + 1) ** 2;
+      this.cityD = S._cityL ? { L: B.shared(Float32Array, S._cityL, n), t: B.shared(Float32Array, S._cityT, n), R: S.dR, st: S.dSt } : null; // (a city's open ground at its pavements' level: cityAt)
+      this.roadSurf = surfaceOf({ half, S: S.S, cell: 32, B: S.B, nC: S.nC, seg: B.shared(Float32Array, S._seg, S.segs * 9), start: B.shared(Int32Array, S._segStart, S.nC ** 2 + 1), ids: B.shared(Int32Array, S._ids, S.nIds), cs: B.shared(Uint8Array, S._cs, S.segs), sf: B.shared(Uint8Array, S._sf, S.segs) }, this.net.junctions, this.size);
+      this.roadHash = { C: 40, i0: S.i0, j0: S.j0, nI: S.nI, nJ: S.nJ, start: B.shared(Int32Array, S._cells, S.nI * S.nJ + 1), d: B.shared(Float64Array, S._points, S.points * 3) }; // (road points by 40 m cell for nearRoad: x, z, half width a point, cell by cell)
+    }
+    Object.assign(G, { H: this.H, Hh: this.Hh, hR: R, hStep: this.hStep, cityD: this.cityD, lsize: this.layout?.size || 0 }); G.setRoads(this.roadSurf); // from here on sampleGrid/groundAt stand on the roads and bridges
     this.road = { samples: this.net.roads[0].pts, width: 9 };
-    // road points by 40 m cell for nearRoad: x, z, half width per point, cell by cell (cells over the roads' extent,
-    // start: where each cell's points begin in d)
-    // (and a real place's railways on the ground (not their bridges or tunnels): nothing grows on a rail bed (flora.js), #358;
-    // points every RAIL_STEP m along each, its bed RAIL_BED m either side)
-    const RAIL_STEP = 6, RAIL_BED = 2.5, rx = [], rz = [], rh = [], add = (x, z, h) => { rx.push(x); rz.push(z); rh.push(h); }; if (this.net.rail) for (const p of this.net.rail.pts) add(p.x, p.z, this.net.rail.width / 2);
-    for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue;
-      for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) add(ax + (bx - ax) * s / m, az + (bz - az) * s / m, RAIL_BED); }
-      add(f[f.length - 2], f[f.length - 1], RAIL_BED); }
-    this.roadHash = roadCells(this.net, Float64Array.from(rx), Float64Array.from(rz), Float64Array.from(rh));
-    this.bakeTerrain();
-    const sst = S / (this.shadowR - 1), maps = { detailU: this.detailU, albedo: this.albedoTex, normal: this.normalTex, shadow: this.shadowTex, orig: new THREE.Vector2(-half - this.hStep / 2, -half - this.hStep / 2), span: S + this.hStep, sOrig: new THREE.Vector2(-half - sst / 2, -half - sst / 2), sSpan: S + sst, city: this.cityD ? this.coverTex() : null };
+    this.tubes = S.tubes || S.walls ? { p: S._walls, n: S.walls } : null; // (tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them: hitsK.js)
+    if (this.tubes && this.squares) { const T = B.view(Float64Array, S._tubes, S.tubes * 7), keep = Uint8Array.from({ length: S.tubes }, (_, k) => (this.squares.here((T[k * 7] + T[k * 7 + 3]) / 2, (T[k * 7 + 2] + T[k * 7 + 5]) / 2) ? 0 : 1)), at = B.E.halloc(keep.length + 1) >>> 0; B.view(Uint8Array, at, keep.length).set(keep); B.E.plTubesKeep(at); B.E.hfree(at); }
+    this.albedoTex = this.dataTex(B.view(Uint8Array, S._alb, W * W * 4).slice(), W, true); this.normalTex = this.dataTex(B.view(Uint8Array, S._nor, W * W * 4).slice(), W);
+    this.shadowR = S.SR; this.shadowData = B.view(Uint8Array, S._shade, S.SR * S.SR * 4).slice(); // terrain self-shadow map: re-traced when the sun moves
+    this.shadowTex = this.dataTex(this.shadowData, S.SR); this.shadowTex.generateMipmaps = false; this.shadowTex.minFilter = THREE.LinearFilter; const city = this.cityD ? this.coverTex(B, S) : null; B.E.plLet(0);
+    const L = this.size, sst = L / (S.SR - 1), maps = { detailU: this.detailU, albedo: this.albedoTex, normal: this.normalTex, shadow: this.shadowTex, orig: new THREE.Vector2(-half - this.hStep / 2, -half - this.hStep / 2), span: L + this.hStep, sOrig: new THREE.Vector2(-half - sst / 2, -half - sst / 2), sSpan: L + sst, city };
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
     this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
+  }
+  layoutEdge(opts) { this.layout.early(...opts.layoutAt, this.real.layout.pre, true); } // (its edge heights are today's terrain's, built now)
+  buildFlora() { this.flora = new Flora(this); }
+  buildWaterways() { Object.assign(this, makeWaterways(this)); } // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
+  buildTowns() { this.net.towns = this.real.towns(this); this.towns = new RealScenery(this); } // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
+  buildCrowd() { this.crowd = new Crowd(this); } // (people and street furniture on the layout's pavements, Medium up: crowd.js)
+  buildStunts() { this.stunts = new StuntParks(this, this.stuntPlan); this.flora.keepOff(this.stunts.sites.flatMap((x) => x.bare())); } // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
+  buildHelipads() {
+    // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
+    const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
+    // structures the flight model stands on (collide.js CollisionMesh: World.surfRay / surfPoint)
+    this.surfs = [...(this.stunts?.sites.map((x) => x.cm) || []), ...(this.helipads?.cms || [])];
+    // a place's own starts for some kinds of vehicle, instead of the runway (startSite): fits(st) picks the vehicles
+    this.sites = [];
+    if (this.helipads?.start) { const P = this.helipads.start; this.sites.push({ kind: 'helipad', name: P.name, fits: (st) => st.heli, pos: P.W(0, 0, 0), y: P.y, heading: P.heading, r: P.D }); }
+  }
+  buildDestruction() { this.destruct = new Destruction(this); } // buildings you can knock down
+  buildPad() { this.pad = new LaunchPad(this); } // the launch complex rockets start from
+  // where boats start (marina.js); boats start afloat at its channel mouth, facing open water (startSite: a boat that picks 'At the marina')
+  buildMarina() {
+    const M = (this.marina = Marina.create(this, this.loc.marina)); if (!M) return; this.surfs.push(M.cm); // (its docks and piers are solid)
+    const S = M.start, right = new THREE.Vector3(Math.cos(S.heading), 0, -Math.sin(S.heading));
+    this.sites.push({ kind: 'marina', name: M.river ? 'the river landing' : 'the marina', fits: (st) => !!st.boat, afloat: true, pos: S.pos, heading: S.heading, y: M.wl, r: 30,
+      at: (slot = 0) => S.pos.clone().addScaledVector(right, slot ? (slot % 2 ? -14 : 14) * Math.ceil(slot / 2) : 0) }); // online: side by side, 14 m apart
+  }
+  // the water park (src/waterPark.js): ramps, a boost strip and a slalom for boats on open water
+  buildWaterPark() { this.waterParks = WaterParks.create(this, this.loc.waterPark); if (this.waterParks) this.surfs.push(...this.waterParks.sites.map((s) => s.cm)); }
+  firstWeather() { this.setWeather(this.weatherId); this.setTime(this.time); }
+  buildTiles() {
+    this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
+    this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
   }
   // The network the layout's roads are (#294, #358, #371), as it is stored: worked out when the layout was baked (tools/bake/network.mjs), every road graded on the
   // layout's natural ground, the ground the bake's solve keeps them to, so the decks, tubes and portals the World draws meet the layout's surface; loadReal has opened it and
@@ -340,7 +257,7 @@ export class World {
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
     // from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
     const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null, K = B.cols.K; if (K && this.layout) K.layout(this.layBaked || this.layGrid());
-    this.net.junctions = K?.junctions(city) || junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
+    this.net.junctions = K?.junctions(city); if (!this.net.junctions) throw new Error(`${this.loc.id}: no junctions can be made of assets/real/${this.loc.id}/net.bin.gz`);
   }
   // everything left till after the start done now (World.later's jobs, today's road tiles in reach): tests that measure
   // a settled World (restart.js memory, the crash's shaders), as the game is a few seconds into a flight
@@ -362,66 +279,13 @@ export class World {
   }
   // a city's land cover (cover.png: 0 paved, else parks, lawns and woods) for the terrain shader, which paves the open
   // ground near the camera (shaders.js cityPaved)
-  coverTex() {
-    const C = this.real.cover, k = C.n / C.size, d = C.d.slice(); /* (a copy: the flora plants by the place's own) */
-    /* the game's own airfield is mown grass whatever the real place has there: marked as a park, or it was paved over */
-    for (const [x0, x1, z0, z1] of LEVEL_PARTS) for (let j = Math.max(0, Math.ceil((z0 - C.z0) * k)), j1 = Math.min(C.n, (z1 - C.z0) * k); j < j1; j++) for (let i = Math.max(0, Math.ceil((x0 - C.x0) * k)), i1 = Math.min(C.n, (x1 - C.x0) * k); i < i1; i++) if (d[j * C.n + i] < 22) d[j * C.n + i] = 22;
+  coverTex(B, S) {
+    const C = this.real.cover, d = B.view(Uint8Array, S._paving, C.n * C.n).slice(); /* (the game's own airfield marked as a park: kern/place.h skin) */
     const t = new THREE.DataTexture(d, C.n, C.n, THREE.RedFormat, THREE.UnsignedByteType);
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.flipY = false; t.needsUpdate = true;
     this.coverT = freeTexOnUpload(t); /* (its pixels let go once uploaded: on the first flight at a place they are a copy, the flora making the place's own shared for its workers, flora.js; gpuFree.js) */
     return { tex: t, rect: new THREE.Vector3(C.x0, C.z0, 1 / C.size) };
   }
-  // The fine grid's heights straight from the height function (before towns and roads are carved in).
-  rawFine(R = this.bakeRes()) {
-    const half = this.half, st = this.size / R, W = R + 1, Hh = shareable(Float32Array, W * W);
-    heightGrid(this, Hh, { x0: -half, z0: -half, sx: st, ni: W, nj: W });
-    this.Hh0 = Hh; this.hR0 = R;
-  }
-  // Bake high-resolution albedo (+AO) and normal maps from the analytic height function.
-  bakeTerrain() {
-    const R = this.bakeRes(), S = this.size, half = this.half, st = S / R, W = R + 1;
-    if (this.hR0 !== R) this.rawFine();
-    const Hh = this.Hh0; this.Hh0 = null;
-    flattenHi(this, this.net, Hh, R);
-    this.Hh = Hh; this.hR = R; this.hStep = st;
-    Object.assign(this.ground, { Hh, hR: R, hStep: st });
-    this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
-    this.roadSurf = roadSurface(this, this.net); this.net.grids = null; // from here on sampleGrid/groundAt stand on the roads and bridges
-    this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
-    // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (kern/hits.h tunnels): x, z, ux, uz, hl, hw, foot, top
-    this.tubeWalls = [];
-    const TA = this.net.cols?.any; for (const rd of this.net.roads) if ((!TA || TA[rd._k] & 4) && rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
-      const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5;
-      (this.tubeSegs ??= []).push([a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6]);
-      for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd; this.tubeWalls.push([cx, cz, ux, uz, L / 2 + 0.6, 0.4, y0, y1]); } } }
-    // heights padded beyond the core edge, so AO and normals at the border match the streamed tiles next to it
-    const pad = this.bakePad(st), PW = W + 2 * pad, Hp = new Float32Array(PW * PW);
-    for (let j = 0; j < W; j++) Hp.set(Hh.subarray(j * W, (j + 1) * W), (j + pad) * PW + pad);
-    heightGrid(this, Hp, { x0: -half, z0: -half, sx: st, i0: -pad, j0: -pad, ni: PW, nj: PW, snap: true, keep: [pad, pad + W] });
-    // (the normals, and the shade from the ground's hollows in the albedo's alpha: its colour is the place's photo, over it. The radii are fixed in
-    // metres, 2 and 10 of the core's texels, so the streamed tiles, baked the same way (kern/outer.h), shade like the core)
-    const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) }, cs = this.size / this.coreK / this.q.bake; bakeNormals(Hp, R, pad, st, Math.max(1, Math.round(2 * cs / st)), Math.max(1, Math.round(10 * cs / st)), maps.nor, maps.alb);
-    this.albedoTex = this.dataTex(maps.alb, W, true);
-    this.normalTex = this.dataTex(maps.nor, W);
-    const SR = Math.floor(this.q.bake / 2) + 1; // terrain self-shadow map: re-traced when the sun moves, so it keeps the tier's base size
-    this.shadowData = new Uint8Array(SR * SR * 4).fill(255);
-    this.shadowTex = this.dataTex(this.shadowData, SR); this.shadowTex.generateMipmaps = false; this.shadowTex.minFilter = THREE.LinearFilter;
-    this.shadowR = SR;
-  }
-  // Ground heights of a grid mesh for the water shader (where water is drawn at all, shallows, foam): one texel per
-  // vertex, relative to the water level (full precision at the shore even for a lake at 561 m), read texel by texel
-  // and interpolated over the mesh's own triangles.
-  heightTex(H, W) {
-    const d = new Float32Array(W * W);
-    for (let k = 0; k < d.length; k++) d[k] = H[k] - this.waterLevel;
-    const t = new THREE.DataTexture(d, W, W, THREE.RedFormat, THREE.FloatType);
-    t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
-    return t;
-  }
-  // Core bake resolution: ultra resolves the eroded terrain's gullies (~14 m texels; ~2 s more loading than 1024)
-  bakeRes() { return Math.round((this.qName === 'ultra' && this.bake ? Math.max(this.q.bake, 1536) : this.q.bake) * this.coreK / 8) * 8; }
-  // Padding (texels) a bake needs around its grid: the wider AO blur radius, plus one for normals.
-  bakePad(st) { return Math.max(1, Math.round(10 * (this.size / this.coreK / this.q.bake) / st)) + 1; }
   // The baked colours are written as-is and read back as sRGB: that darker, richer look is the game's ground palette.
   dataTex(data, w, srgb = false) {
     const t = new THREE.DataTexture(data, w, w, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
@@ -434,34 +298,16 @@ export class World {
     return (H[j * W + i] * (1 - u) + H[j * W + i + 1] * u) * (1 - v) + (H[(j + 1) * W + i] * (1 - u) + H[(j + 1) * W + i + 1] * u) * v;
   }
   // Soft terrain self-shadowing for the current sun direction (long mountain shadows at golden hour).
-  // (bakeShadows: all at once; bakeShadowsGen: a row a step. The first, for the start's sun, is sliced on World.later:
+  // (bakeShadows: all at once; bakeShadowsGen: a few rows a step. The first, for the start's sun, is sliced on World.later:
   // at once it was the start's worst frame, ~370 ms in New York at High, 4x, #426. The texture is uploaded once, when the
   // whole map is traced; a newer bake started meanwhile (the sun moved) makes an older one's steps stop.)
   bakeShadows() { for (const g = this.bakeShadowsGen(); !g.next().done;); }
   *bakeShadowsGen() {
     if (!this.shadowData || !this.lightDir) return;
-    const my = (this.shadowGen = (this.shadowGen || 0) + 1);
-    const SR = this.shadowR, st = this.size / (SR - 1), half = this.half, d = this.lightDir.clone();
-    const hl = Math.hypot(d.x, d.z), tanE = d.y / Math.max(1e-3, hl), dx = d.x / Math.max(1e-3, hl), dz = d.z / Math.max(1e-3, hl);
-    const out = this.shadowData;
-    const K = shadowTracer(this.Hh, this.hR, half, this.hStep, SR, this.size, dx, dz, tanE); // (compiled: its rows a few at a time, fieldK.js; else below)
-    if (K) for (let j = 0; j < SR; j += K.step) { const e = Math.min(SR, j + K.step), L = K.rows(j, e); for (let k = 0, o = j * SR * 4; k < L.length; k++, o += 4) out[o] = L[k]; yield; if (this.shadowGen !== my) return; }
-    else for (let j = 0; j < SR; j++) for (let i = 0; i < SR; i++) {
-      const x = -half + i * st, z = -half + j * st, h0 = this.sampleHi(x, z) + 2;
-      let sh = 1, t = st * 0.7;
-      for (let s = 0; s < 48 && t < 9000; s++) {
-        const px = x + dx * t, pz = z + dz * t;
-        const diff = h0 + t * tanE - this.sampleHi(px, pz);
-        sh = Math.min(sh, (diff / t) * 14 + 0.5);
-        if (sh <= 0) break;
-        t += st * (0.6 + s * 0.12);
-      }
-      out[(j * SR + i) * 4] = clamp(sh, 0, 1) * 255;
-      if (i === SR - 1) { yield; if (this.shadowGen !== my) return; }
-    }
-    this.shadowTex.needsUpdate = true;
-    let lit = true; for (let k = 0; k < out.length; k += 4) if (out[k] < 254) { lit = false; break; }
-    this.shadowLit = lit; this.shadowUniforms(); // (#480: no hill shades anything (New York): the ground skips the read)
+    const my = (this.shadowGen = (this.shadowGen || 0) + 1), B = this.building, { E } = B, d = this.lightDir; E.plShade(d.x, d.y, d.z); let left;
+    do { left = E.plShadeRows(); yield; if (this.shadowGen !== my) return; } while (left > 0);
+    const S = B.is; this.shadowData.set(B.view(Uint8Array, S._shade, this.shadowData.length)); this.shadowTex.needsUpdate = true;
+    this.shadowLit = !!S.lit; this.shadowUniforms(); // (#480: no hill shades anything (New York): the ground skips the read)
   }
   // the terrain shadow's strength in every ground material: 0 when nothing is shaded (shadowLit; the shader then reads
   // nothing), else the core's and patch's dimmed at night (dark), the others' full as before
@@ -548,34 +394,18 @@ export class World {
 
   // ---------------- water ----------------
   buildWater() {
-    // tileable ocean normal map from a sum of plane waves with integer wave numbers
-    const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
-    const g = c.getContext('2d'), img = g.createImageData(s, s), r = mulberry32(5);
-    const waves = [];
-    for (let k = 0; k < 48; k++) {
-      const f = 1 + Math.floor(r() ** 1.6 * 22), a = r() * Math.PI * 2;
-      let kx = Math.round(Math.cos(a) * f), ky = Math.round(Math.sin(a) * f); if (!kx && !ky) kx = 1;
-      waves.push([kx, ky, 1 / Math.pow(Math.hypot(kx, ky), 1.25), r() * 6.28]);
-    }
-    waveNormals(img.data, s, waves, 0.09);
-    g.putImageData(img, 0, 0);
+    const B = this.building, S = B.is, c = document.createElement('canvas'); c.width = c.height = 256; // the tileable ocean normal map (kern/place.h ripples)
+    const g = c.getContext('2d'), img = g.createImageData(256, 256); img.data.set(B.view(Uint8Array, S._waves, 256 * 256 * 4)); g.putImageData(img, 0, 0);
     const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
     const pal = this.waterPal = this.loc.waterColors || (this.loc.id === 'islands' ? { deep: 0x05324a, shallow: 0x19b5b0, sand: 0xe9dcb0 } : this.loc.desert ? { deep: 0x163c38, shallow: 0x3d7a68, sand: 0x9a7a52 } : { deep: 0x0b2a35, shallow: 0x2f6f6a, sand: 0x6b6a55 }); // (kept: the minimap paints its water with it)
     // where the water is drawn at all, shallows and foam: the fine baked grid, which the ground near the camera is drawn
     // from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift)
-    const fine = { tex: this.heightTex(this.Hh, this.hR + 1), grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
+    // (one texel a vertex, relative to the water level, read texel by texel and interpolated over the mesh's own triangles)
+    const W = this.hR + 1, ht = new THREE.DataTexture(B.view(Float32Array, S._depth, W * W).slice(), W, W, THREE.RedFormat, THREE.FloatType); ht.magFilter = ht.minFilter = THREE.NearestFilter; ht.generateMipmaps = false; ht.needsUpdate = true;
+    const fine = { tex: ht, grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
     this.waterU = waterValues({ fine, normal: nt, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0) }); // waterReef: less made-up coral where the depths are real
     this.water = { visible: true }; // (the plane, 300 km, kept under the camera, under the whole far terrain (tiles.js / farfield.js): kern/weather.h, waters.h)
-    this.shoreWater = this.buildShoreWater();
-  }
-
-  // The water along the core's shores as a mesh whose edge IS the shoreline: every grid cell that is partly under water,
-  // cut along the water level through the very triangles the ground is drawn with (the fine grid: detail patch and
-  // physics), so water and land meet exactly, with no per-pixel test and antialiased like any other edge. A ring of
-  // fully wet cells around those overlaps the plane, which draws only fully wet cells in the core (no cracks between).
-  buildShoreWater() {
-    const R = this.hR, st = this.hStep, S = shoreK(this.Hh, R, st, -this.half, this.waterLevel, R) || shoreJS(this.Hh, R, st, -this.half, this.waterLevel, R); let n = 0; for (const c of S.chunks) n += c.index.length; if (!n) return null;
-    const index = new Uint32Array(n); n = 0; for (const c of S.chunks) { index.set(c.index, n); n += c.index.length; } return { visible: true, pos: S.P, index };
+    this.shoreWater = S.shoreI ? { visible: true, pos: B.view(Float32Array, S._shoreP, S.shoreP).slice(), index: B.view(Uint32Array, S._shoreI, S.shoreI).slice() } : null; B.E.plLet(1); // (a mesh whose edge IS the shoreline: kern/place.h shore)
   }
 
   // From high up (#531 round 2: kids fly the Rocket to space) the near detail is sub-pixel or hazed away, so it isn't drawn:
@@ -792,14 +622,10 @@ export class World {
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
     this.marina?.update(cp);
     // the tunnels' tubes near the camera, for the ground to leave out (TUBES, shaders.js): re-picked every 25 m
-    if (this.squares && this.tubeSegs && !this.tubeCut) { this.tubeCut = true; this.tubeSegs = this.tubeSegs.filter((t) => !this.squares.here((t[0] + t[3]) / 2, (t[2] + t[5]) / 2)); }
-    if (this.tubeSegs && (!this.tubeAt || Math.hypot(cp.x - this.tubeAt.x, cp.z - this.tubeAt.z) > 25)) {
-      this.tubeAt = { x: cp.x, z: cp.z };
-      const near = this.tubeSegs.map((t) => [Math.hypot((t[0] + t[3]) / 2 - cp.x, (t[2] + t[5]) / 2 - cp.z), t]).filter((e) => e[0] < 250).sort((p, q) => p[0] - q[0]).slice(0, 24);
-      near.forEach(([, t], i) => { TUBES.tubeA.value[i].set(t[0], t[1], t[2], t[6]); TUBES.tubeB.value[i].set(t[3], t[4], t[5], 0); });
-      TUBES.tubeN.value = near.length;
-      const B = [1e9, 1e9, -1e9, -1e9, 1e9, -1e9]; for (const [, t] of near) { const r = t[6] + 0.01; B[0] = Math.min(B[0], t[0] - r, t[3] - r); B[1] = Math.min(B[1], t[2] - r, t[5] - r); B[2] = Math.max(B[2], t[0] + r, t[3] + r); B[3] = Math.max(B[3], t[2] + r, t[5] + r); B[4] = Math.min(B[4], t[1] - 0.61, t[4] - 0.61); B[5] = Math.max(B[5], t[1] + 5.91, t[4] + 5.91); }
-      TUBES.tubeBox.value.set(B[0], B[1], B[2], B[3]); TUBES.tubeY.value.set(B[4], B[5]); // (their box: the ground's pixels outside it skip the loop)
+    const nT = this.tubes ? this.building.E.plTubes(cp.x, cp.z) : -1;
+    if (nT >= 0) {
+      const B = this.building, D = B.view(Float64Array, B.is._near, 198); for (let i = 0; i < nT; i++) { const o = i * 8; TUBES.tubeA.value[i].set(D[o], D[o + 1], D[o + 2], D[o + 3]); TUBES.tubeB.value[i].set(D[o + 4], D[o + 5], D[o + 6], 0); }
+      TUBES.tubeN.value = nT; TUBES.tubeBox.value.set(D[192], D[193], D[194], D[195]); TUBES.tubeY.value.set(D[196], D[197]); // (their box: the ground's pixels outside it skip the loop)
     } // (lazy road tiles: a few ms a frame, nearest first)
     const near = this.near; near.update(cp);
     if (this.layout) { this.layout.coverRect(near.patch, ...near.patch.box); this.layout.coverRect(near.detail, ...near.detail.box); } /* (wholly in drawn layout chunks: not drawn) */

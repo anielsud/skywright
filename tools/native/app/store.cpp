@@ -11,7 +11,7 @@
 #include <unordered_set>
 #include <zlib.h>
 namespace sky {
-static const char* MANIFEST = "assets/manifest.json"; static const uint64_t MANIFEST_MOST = 64u << 20;
+static const char* MANIFEST = "assets/manifest.json"; static const uint64_t MANIFEST_MOST = 64u << 20; static const double MOST = 4e9; /* (no file or pack is bigger) */
 
 std::string hashOf(const uint8_t* p, size_t n) {
     uint32_t h[5] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0 };
@@ -35,6 +35,7 @@ struct Json {
     void space() { while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; }
     bool eat(char c) { space(); if (p < end && *p == c) { p++; return true; } return false; }
     void need(char c) { if (!eat(c)) bad = true; }
+    double whole(double least, double most) { const double v = number(); if (!(v >= least && v <= most)) { bad = true; return 0; } return v; }
     std::string text() {
         std::string s; need('"'); while (!bad) { if (p >= end) { bad = true; break; } char c = *p++; if (c == '"') break; if (c != '\\') { s += c; continue; } if (p >= end) { bad = true; break; } c = *p++;
             if (c == 'u') { if (end - p < 4) { bad = true; break; } unsigned v = 0; for (int i = 0; i < 4; i++) { const char h = *p++; v = v * 16 + (h <= '9' ? h - '0' : (h | 32) - 'a' + 10); } if (v < 0x80) s += char(v); else if (v < 0x800) { s += char(0xc0 | v >> 6); s += char(0x80 | (v & 63)); } else { s += char(0xe0 | v >> 12); s += char(0x80 | ((v >> 6) & 63)); s += char(0x80 | (v & 63)); } }
@@ -45,6 +46,10 @@ struct Json {
     template <class F> void list(F f) { need('['); if (eat(']')) return; while (!bad) { f(); if (eat(']')) break; need(','); } }
     void skip() { space(); if (p >= end || ++depth > 32) { bad = true; return; } if (*p == '"') text(); else if (*p == '[') list([&] { skip(); }); else if (*p == '{') { p++; if (!eat('}')) while (!bad) { text(); need(':'); skip(); if (eat('}')) break; need(','); } } else if (*p == 't' || *p == 'n') p += 4; else if (*p == 'f') p += 5; else number(); if (p > end) bad = true; depth--; }
 };
+// a name the set gives a file: a plain relative path (it goes into an address and into the APK's folder)
+bool plain(const std::string& p) {
+    if (p.empty() || p.size() > 300) return false; size_t a = 0; for (size_t i = 0; i <= p.size(); i++) { if (i < p.size()) { const unsigned char c = p[i]; if (c < 32 || c == 127 || c == '\\') return false; if (c != '/') continue; } const std::string part = p.substr(a, i - a); if (part.empty() || part == "." || part == "..") return false; a = i + 1; } return true;
+}
 bool hex12(const std::string& s) { return s.size() == 12 && s.find_first_not_of("0123456789abcdef") == std::string::npos; }
 bool pagesOwn(const std::string& p) { return p.rfind("assets/", 0) != 0 && p.rfind("tex/", 0) != 0; }
 std::string forUrl(const std::string& p) { static const char* X = "0123456789ABCDEF"; std::string s; for (unsigned char c : p) if (isalnum(c) || strchr("/._~-", c)) s += char(c); else { s += '%'; s += X[c >> 4]; s += X[c & 15]; } return s; }
@@ -58,7 +63,7 @@ template <class Entry> bool zipAt(const uint8_t* data, size_t n, std::map<std::s
     while (!j.bad) {
         const std::string k = j.text(); j.need(':');
         if (k != "zip") j.skip();
-        else { j.need('{'); if (!j.eat('}')) while (!j.bad) { const std::string path = j.text(); j.need(':'); j.need('['); const int pack = int(j.number()); j.need(','); const uint64_t off = uint64_t(j.number()); j.need(','); const uint64_t size = uint64_t(j.number()); j.need(']'); const auto f = files.find(path); if (f != files.end()) f->second.pack = pack, f->second.off = off, f->second.zip = size; if (j.eat('}')) break; j.need(','); } }
+        else { j.need('{'); if (!j.eat('}')) while (!j.bad) { const std::string path = j.text(); j.need(':'); j.need('['); const int pack = int(j.whole(0, 1e6)); j.need(','); const uint64_t off = uint64_t(j.whole(0, MOST)); j.need(','); const uint64_t size = uint64_t(j.whole(1, MOST)); j.need(']'); const auto f = files.find(path); if (f != files.end()) f->second.pack = pack, f->second.off = off, f->second.zip = size; if (j.eat('}')) break; j.need(','); } }
         if (j.eat('}')) break; j.need(',');
     }
     return !j.bad;
@@ -75,9 +80,10 @@ Store::SetP Store::parse(const uint8_t* data, size_t n) {
     Json j{ (const char*)data, (const char*)data + n }; auto s = std::make_shared<Set>(); bool files = false; j.need('{');
     while (!j.bad) {
         const std::string k = j.text(); j.need(':');
-        if (k == "files") { files = true; j.list([&] { Entry e; j.need('['); const std::string path = j.text(); j.need(','); e.size = uint64_t(j.number()); j.need(','); e.hash = j.text(); j.need(','); e.pack = int(j.number()); j.need(','); e.off = uint64_t(j.number()); j.need(']'); if (!hex12(e.hash)) j.bad = true; s->files[path] = e; }); }
-        else if (k == "packs") j.list([&] { Pack q; j.need('['); q.path = j.text(); j.need(','); q.size = uint64_t(j.number()); while (!j.bad && j.eat(',')) j.skip(); j.need(']'); s->packs.push_back(q); });
-        else if (k == "page") j.list([&] { Entry e; j.need('['); const std::string path = j.text(); j.need(','); e.size = uint64_t(j.number()); j.need(','); e.hash = j.text(); j.need(']'); if (!hex12(e.hash)) j.bad = true; s->files[path] = e; }); // (in no pack: each by itself)
+        if (k == "files") { files = true; j.list([&] { Entry e; j.need('['); const std::string path = j.text(); j.need(','); e.size = uint64_t(j.whole(0, MOST)); j.need(','); e.hash = j.text(); j.need(','); e.pack = int(j.whole(-1, 1e6)); j.need(','); e.off = uint64_t(j.whole(0, MOST)); j.need(']'); if (!hex12(e.hash) || !plain(path)) j.bad = true; s->files[path] = e; }); }
+        else if (k == "packs") j.list([&] { Pack q; j.need('['); q.path = j.text(); j.need(','); q.size = uint64_t(j.whole(0, MOST)); while (!j.bad && j.eat(',')) j.skip(); j.need(']'); if (!plain(q.path)) j.bad = true; s->packs.push_back(q); });
+        else if (k == "page") j.list([&] { Entry e; j.need('['); const std::string path = j.text(); j.need(','); e.size = uint64_t(j.whole(0, MOST)); j.need(','); e.hash = j.text(); j.need(']'); if (!hex12(e.hash) || !plain(path)) j.bad = true; s->files[path] = e; }); // (in no pack: each by itself)
+        else if (k == "core") s->core = int(j.whole(0, 1e9));
         else j.skip();
         if (j.eat('}')) break; j.need(',');
     }
@@ -124,10 +130,12 @@ bool Store::put(const std::string& path, const Entry& e, const uint8_t* p, std::
 void Store::open(StoreSetup s) {
     cfg = std::move(s); scan(); Bytes t; if (cfg.seed && cfg.seed(MANIFEST, t)) seedSet = parse(t.data(), t.size());
     if (readAll(cfg.dir + "/set.json", t)) set = parse(t.data(), t.size());
+    if (set && set->core != cfg.core) { unlink((cfg.dir + "/set.json").c_str()); set = nullptr; } // (the app was updated past it)
     if (!set) set = seedSet;
     if (readAll(cfg.dir + "/next.json", t)) {
         next = parse(t.data(), t.size());
-        if (next && (!set || allOfPageHere(*next)) && rename((cfg.dir + "/next.json").c_str(), (cfg.dir + "/set.json").c_str()) == 0) { syncDir(cfg.dir); set = std::move(next); next = nullptr; }
+        if (next && next->core < cfg.core) { unlink((cfg.dir + "/next.json").c_str()); next = nullptr; }
+        if (next && next->core == cfg.core && (!set || allOfPageHere(*next)) && rename((cfg.dir + "/next.json").c_str(), (cfg.dir + "/set.json").c_str()) == 0) { syncDir(cfg.dir); set = std::move(next); next = nullptr; }
     }
     sweep(); if (next) wantPage(*next); tellCheck = cfg.online;
 }
@@ -139,6 +147,11 @@ void Store::newSet(Bytes&& t) {
     SetP s = parse(t.data(), t.size()); if (!s) return; std::string why;
     if (set && s->version == set->version) { unlink((cfg.dir + "/next.json").c_str()); next = nullptr; return; }
     if (next && s->version == next->version) { wantPage(*next); return; }
+    const bool newer = s->core > cfg.core; // (kept till the app is updated: the running app can't use it)
+    if (s->core < cfg.core || (newer && !set)) {
+        why = newer ? "the site needs a newer app" : "the site's set is older than the app"; if (newer) write(cfg.dir + "/next.json", t.data(), t.size(), MANIFEST, why);
+        std::vector<Wait> w; w.swap(noSet); for (auto& q : w) q.done(FILE_FAILED, Bytes(why.begin(), why.end())); return;
+    }
     if (!write(cfg.dir + (set ? "/next.json" : "/set.json"), t.data(), t.size(), MANIFEST, why)) { std::vector<Wait> w; w.swap(noSet); for (auto& q : w) q.done(FILE_FAILED, Bytes(why.begin(), why.end())); return; } // (no room for it: those who waited for a first set are told)
     if (set) { next = std::move(s); wantPage(*next); return; }
     use(std::move(s)); std::vector<Wait> w; w.swap(noSet); for (auto& q : w) want(std::move(q)); // (the first set there is)
@@ -233,7 +246,7 @@ void Store::wait(double ms) { std::unique_lock<std::mutex> l(lock); auto some = 
 std::string Store::report() {
     uint32_t nTmp = 0, bad = 0, n = 0; uint64_t bytes = 0; eachFile(cfg.dir + "/tmp", [&](const std::string&) { nTmp++; });
     eachFile(cfg.dir + "/o", [&](const std::string& d) { eachFile(cfg.dir + "/o/" + d, [&](const std::string& f) { Bytes b; if (!readAll(cfg.dir + "/o/" + d + "/" + f, b) || hashOf(b.data(), b.size()) + "-" + std::to_string(b.size()) != f) bad++; n++; bytes += b.size(); }); });
-    char s[400]; snprintf(s, sizeof s, "{\"files\":%u,\"bytes\":%llu,\"used\":%llu,\"limit\":%llu,\"bad\":%u,\"temps\":%u,\"set\":\"%s\",\"next\":\"%s\",\"ready\":%d,\"jobs\":%zu,\"fetches\":%u}", n, (unsigned long long)bytes, (unsigned long long)used, (unsigned long long)cfg.limit, bad, nTmp, set ? set->version.c_str() : "", next ? next->version.c_str() : "", next && allOfPageHere(*next), jobs.size(), fetches);
+    char s[400]; snprintf(s, sizeof s, "{\"files\":%u,\"bytes\":%llu,\"used\":%llu,\"limit\":%llu,\"bad\":%u,\"temps\":%u,\"set\":\"%s\",\"next\":\"%s\",\"ready\":%d,\"core\":%d,\"kept\":%d,\"jobs\":%zu,\"fetches\":%u}", n, (unsigned long long)bytes, (unsigned long long)used, (unsigned long long)cfg.limit, bad, nTmp, set ? set->version.c_str() : "", next ? next->version.c_str() : "", next && next->core == cfg.core && allOfPageHere(*next), cfg.core, next && next->core > cfg.core ? next->core : 0, jobs.size(), fetches);
     return s;
 }
 }

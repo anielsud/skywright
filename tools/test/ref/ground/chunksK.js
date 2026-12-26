@@ -5,7 +5,6 @@
 import { putIn } from '../../../../src/kernMod.js';
 import { WorldK } from '../../../../src/worldK.js';
 import { TODAY } from '../../../../src/groundK.js';
-import { show, DRAWN } from '../../../../src/showK.js';
 
 const PIERS = 71; // (kern/chunkBlock.h CB_PIERS)
 const byte = (x) => Math.max(0, Math.min(255, Math.round(x * 255))), bytes = (m) => [m.color.r, m.color.g, m.color.b, m.metalness].map(byte);
@@ -39,12 +38,11 @@ export class ChunksK {
   join(square, now) { this.after(this.E.chJoin(this.p, square, now)); }
   hemsDue(now) { return !!this.E.chHemsDue(this.p, now); }
   hems(now) { this.after(this.E.chHems(this.p, now)); }
-  // the drawing (K: landK.js), all that is drawn already with it at once; inFlight(): the flight is shown, its loading screen gone
-  meet(K, inFlight) { this.leave(this.K); if (!this.p) return; this.K = K; this.inFlight = inFlight; this.E.chMeet(this.p, K.p); this.line = show().line(DRAWN.chunks, this.E, this.p, K.pen, K.pen.ctx.def); this.line.done = (out) => this.wanted(out[0], out[1]); for (let i = 0; i >= 0;) { i = this.E.chCatch(this.p, i); this.after(true); } }
-  leave(K) { if (!K || this.K !== K) return; this.K = null; this.line?.end(); this.line = null; this.inFlight = () => false; if (this.p) { this.E.chLeave(this.p); this.after(false); } }
-  frame(on, paving) { const K = this.K; if (!K || !this.p) return; K.frame(on, paving, this.line); }
+  // the drawing (C: its layer, src/gfx/stageK.js), all that is drawn already with it at once; inFlight(): the flight is shown, its loading screen gone
+  meet(C, inFlight) { this.K = C; this.inFlight = inFlight; C.line.done = (out) => this.wanted(out[0], out[1]); for (let i = 0; i >= 0;) { i = this.E.chCatch(this.p, i); this.after(true); } }
+  leave(C) { if (this.K !== C) return; this.K = null; this.inFlight = () => false; if (this.p) this.after(false); } // (its layer is gone)
   get drawn() { return this.p ? this.E.chCount(this.p) : 0; }
   get lining() { return this.p ? this.lin : 0; } // (made by open)
-  free() { if (this.p) this.E.chFree(this.p); this.p = 0; }
+  free() { if (this.K) this.K.E.soilBare(this.K.p); if (this.p) this.E.chFree(this.p); this.p = 0; }
 }
 const kept = (B) => Math.min(B.byteLength, new Int32Array(B, new Int32Array(B, 0, 1)[0], 1)[0]);

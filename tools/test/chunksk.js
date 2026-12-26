@@ -26,6 +26,7 @@ import { Layout as Was, Drawing } from './ref/layout/page.js';
 import { partsOf } from './ref/layout/block.js';
 import { WasLining } from './ref/lining.js';
 import { joinPart, joinSurf } from './ref/land.js';
+import { paving } from '../../src/soilK.js';
 import { DEFS as WAS } from './ref/airlayers/defs.js';
 import { cliffsAs } from './node/cliffs.mjs';
 import { sinesAsBaked } from './node/sines.mjs';
@@ -33,10 +34,10 @@ import { pageCore } from './node/pagecore.mjs';
 import { beside, drawn, PAGE } from './node/beside.mjs';
 for (const f of ['layout', 'water', 'layoutStructures']) await import(`../../src/gfx/layers/${f}.js`); await import('./ref/airlayers/layoutStructures.js');
 
-export const nodeSuite = { files: ['kern/chunks.h', 'kern/chunkBlock.h', 'kern/layoutPack.h', 'kern/streets.h', 'kern/land.h', 'kern/lining.h', 'kern/waters.h', 'kern/stream.h', 'kern/laying.h', 'kern/headJson.h', 'kern/door.h', 'kern/game.cpp', 'src/groundDoor.js', 'src/doors.js', 'tools/test/ref/ground/*.js', 'src/layout/chunksK.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/landK.js', 'src/streamK.js', 'src/worldK.js', 'src/frameBudget.js', ...['layout', 'water', 'layoutStructures'].map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/layout/*.js', 'tools/test/ref/lining.js', 'tools/test/ref/land.js', 'tools/test/node/cliffs.mjs', 'tools/test/node/sines.mjs', 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/chunksk.js'], headless: true };
+export const nodeSuite = { files: ['kern/stood.h', 'kern/chunks.h', 'kern/chunkBlock.h', 'kern/layoutPack.h', 'kern/streets.h', 'kern/land.h', 'kern/lining.h', 'kern/waters.h', 'kern/stream.h', 'kern/laying.h', 'kern/headJson.h', 'kern/door.h', 'kern/game.cpp', 'src/groundDoor.js', 'src/doors.js', 'tools/test/ref/ground/*.js', 'src/layout/chunksK.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/soilK.js', 'kern/scene.h', 'src/streamK.js', 'src/worldK.js', 'src/frameBudget.js', ...['layout', 'water', 'layoutStructures'].map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/layout/*.js', 'tools/test/ref/lining.js', 'tools/test/ref/land.js', 'tools/test/node/cliffs.mjs', 'tools/test/node/sines.mjs', 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/chunksk.js'], headless: true };
 // (at: the chunk the flight starts over: the rim, cliffs; a rail bridge and cliffs; streets by the water)
 const PLACES = { islands: null, canyon: '-10,-22', lauterbrunnen: '-3,4', nyc: '-18,14' }, REACH = 3; /* (New York's: in New Jersey, where its old roads are left) */
-export const cases = () => Object.keys(PLACES).flatMap((loc) => ['low', 'high'].map((q) => ({ id: `${loc} ${q}`, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 12 })));
+export const cases = () => Object.keys(PLACES).flatMap((loc) => ['low', 'high'].map((q) => ({ id: `${loc} ${q}`, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 12 }))).concat({ id: 'the cliffs\' file', file: true, cost: 1 });
 
 const hash = (...L) => { const h = createHash('md5'); for (const b of L) h.update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); return h.digest('hex').slice(0, 16); };
 const wide = (I) => Uint32Array.from(I), f32 = (L) => L.map(Math.fround), str = JSON.stringify, REPO = new URL('../../', import.meta.url).pathname, files = new Map();
@@ -61,6 +62,7 @@ function areOf(C, cliff) {
 }
 
 export async function runCase(c) {
+  if (c.file) return cliffFile(c);
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), get = document.getElementById, now = performance.now, rest = FB.rest, was = [STEP.on, STEP.skew], undo = [];
   const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc);
   try { document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); FB.rest = null; await fly(c, world, ok, undo); }
@@ -68,6 +70,16 @@ export async function runCase(c) {
   return out;
 }
 
+// a place's cliff file missing, or not one: the load is told, with its name; the next try asks again
+async function cliffFile(c) {
+  const { CLIFF_PLACES, loadCliff } = await import('../../src/layout/cliffData.js'), id = 'canyon again', at = `assets/real/${id}/cliff.bin.gz`, net = globalThis.fetch, out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) });
+  const tried = async (f) => { globalThis.fetch = f; try { return (await loadCliff(id)) ? 'came' : 'none'; } catch (e) { return e.message; } }; CLIFF_PLACES.add(id);
+  try {
+    const gone = await tried(async () => new Response('', { status: 404 })), bad = await tried(async () => new Response(new Uint8Array(64))), down = await tried(async () => { throw new Error('the network'); }), there = await tried((u) => net(String(u).replace(id, 'canyon')));
+    ok('missing: an error with its name', gone.startsWith(at), gone); ok('another file: the same', bad.startsWith(at), bad); ok('no network: the same', down.startsWith(at), down); ok('asked for again after', there === 'came', there);
+  } finally { globalThis.fetch = net; CLIFF_PLACES.delete(id); }
+  return out;
+}
 async function fly(c, world, ok, undo) {
   { const { far, why } = sinesAsBaked(); ok('the sines and cosines are this machine\'s but for a last bit', far < 0, why); }
   const R = mulberry32(11), tick = () => new Promise((r) => setTimeout(r)), real = world.real.layout, S = real.index.size, all = indexChunks(real.index), start = world.runways?.[0] || { x: 0, z: 0 };
@@ -86,7 +98,7 @@ async function fly(c, world, ok, undo) {
   const K = WorldK.of(world), theirs = world.layout, out0 = () => { for (const [k, q] of [...K.at]) K.out(k, q); }, turn = (s, f) => { if (s === O) return f(); out0(); world.layout = N.L; try { return f(); } finally { out0(); world.layout = theirs; } };
   // the pictures of the ground and the streets: in, or not yet
   const slots = new Set(); for (const [k, m] of [...Object.entries(N.L.mats), ['cliff', N.L.matCliff]]) if (m && !['wall', 'deck', 'tube', 'sleeper', 'steel'].includes(k)) for (const u of [...Object.values(m.userData?.U || {}), ...(m.look?.U || []).flatMap((q) => Object.values(typeof q === 'function' ? q() : q))]) if (u?.value?.isTexture) slots.add(u);
-  for (const u of slots) if (!u.value.image) { u.value.image = { data: new Uint8Array(4), width: 1, height: 1 }; u.value.needsUpdate = true; } const full = new Map([...slots].map((u) => [u, u.value])), pictures = (on) => { inPics = on; for (const [u, v] of full) u.value = on ? v : null; }; undo.push(() => pictures(true));
+  for (const u of paving()) slots.add(u); for (const u of slots) if (!u.value.image) { u.value.image = { data: new Uint8Array(4), width: 1, height: 1 }; u.value.needsUpdate = true; } const full = new Map([...slots].map((u) => [u, u.value])), stone = N.L.mats.wall.map, block = stone.image || { data: new Uint8Array(4), width: 1, height: 1 }, pictures = (on) => { inPics = on; for (const [u, v] of full) u.value = on ? v : null; stone.image = on ? block : { width: 0, height: 0 }; stone.needsUpdate = true; }; /* (the walls': the slabs', of its own in the JavaScript) */ undo.push(() => pictures(true));
   // an answer to a job, made once, the same to both (each its own arrays: they are put where they are shared, and written on)
   const answers = new Map(), answer = (d) => { const k = d.id + ':' + d.level; let a = answers.get(k); if (!a) { a = layoutK(d, true); if (!a) throw new Error(`${k}: no compiled answer`); answers.set(k, a); } return a; };
   const reply = (s, key) => { const i = s.jobs.findIndex((j) => j.key === key), { d, i: wk, o } = s.jobs.splice(i, 1)[0], L = s.L, a = answer(d, key), m = { ...a.m, index: a.m.index && { ...a.m.index } };

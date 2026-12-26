@@ -8,7 +8,7 @@
 //   farcity.bin.gz beside it is the far layer (farCity.js) of these same buildings (tools/bake/farcity.mjs), where the index has its hash (far)
 //   squares there without it, or with another city's or another bake's, fail the place's loading: never old streets' buildings on the new ones
 import { Pieces } from './gunzip.js';
-import { hashBytes } from './layout/setbacks.js';
+import { hashBytes } from './layout/shared.js';
 import { siteBytes } from './packs.js';
 
 export const FITS_V = 4, LOW = 1, TALL = 2;

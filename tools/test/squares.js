@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['kern/squares.h', 'kern/meshopt.h', 'kern/ground.cpp', 'src/jobsK.js', 'src/squares.js', 'kern/squareStream.h', 'src/gunzip.js'], headless: true };
+export const nodeSuite = { files: ['src/soilK.js', 'kern/scene.h', 'kern/squares.h', 'kern/meshopt.h', 'kern/ground.cpp', 'src/jobsK.js', 'src/squares.js', 'kern/squareStream.h', 'src/gunzip.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
 export const linked = () => existsSync(DIR + 'n');
 export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'in any order' }, { id: 'index' }, ...(linked() ? [{ id: 'baked, near', lv: 'n', cost: 20 }, { id: 'baked, far', lv: 'f', cost: 8 }] : [])]; }

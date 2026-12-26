@@ -1,8 +1,8 @@
 // The pictures the houses' and the city's walls are drawn with (kern/walls.h), the page's side: made from the facade atlas (src/buildings.js
 // buildingAtlas), handed over by number, and uploaded again when their source changes (the photos in, a facade program made, a building damaged).
-import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
-import { NCELL, NFAC } from '../../facades.js';
-import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from './leanAtlas.js';
+import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../../../src/buildings.js';
+import { NCELL, NFAC } from '../../../../src/facades.js';
+import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from '../leanatlas.js';
 
 const PIC = { SOLID: 0, COLOURS: 1, DATA: 2, HOLES: 3, MEAN: 4, FACADES: 5, CODES: 6, LEAN: 7, LCODES: 8 }; // (kern/walls.h Walled::Pic)
 // a tier's outputs: above Low the _r ones (gfx/materials/facade_lean.mat LEAN_ROOMS: a lit room shows the room baked into its window); the walls' own at Medium _m, without the High looks (LEAN_NEAR)
@@ -17,9 +17,11 @@ export function facHalves() {
 export const hourOf = (glow) => [glow, BLD_U.uDay.value, BLD_U.uDark.value, ...BLD_U.uLit.value.toArray(), ...BLD_U.uProf.value.toArray()];
 
 // ctx: the layer's; A: the atlas; solid: the packed atlas too (High's roof furniture)
+// the packed atlas (its colour, the window and tint masks in its alpha)
+function packed(A) { if (A.packTex) return A.packTex; const { data: c, width, height } = A.map.image, d = A.data.image.data, o = new Uint8Array(c.length); for (let i = 0; i < c.length; i += 4) { o[i] = c[i]; o[i + 1] = c[i + 1]; o[i + 2] = c[i + 2]; o[i + 3] = Math.max(0, Math.min(255, Math.round(127.5 + 0.5 * d[i + 1] - 0.5 * d[i]))); } return (A.packTex = { version: 1, image: { data: o, width, height } }); }
 export class WallPics {
   constructor(ctx, A, solid, tell) {
-    const g = ctx.gfx, W = A.map.image.width, H = A.map.image.height, mips = Math.floor(Math.log2(Math.max(W, H))) + 1, t = (k, o) => { const id = ctx.texture(o); tell(PIC[k], id); return id; };
+    packed(A); const g = ctx.gfx, W = A.map.image.width, H = A.map.image.height, mips = Math.floor(Math.log2(Math.max(W, H))) + 1, t = (k, o) => { const id = ctx.texture(o); tell(PIC[k], id); return id; };
     const plain = (k, of, format, width, height, levels = 1) => { const id = t(k, { width, height, format, levels }); return { v: -1, of, put: () => { g.textureData(id, this.data(k), { width, height }); if (levels > 1) g.generateMipmaps(id); } }; };
     this.A = A; this.bakes = 0; this.ms = 0; const { n, levels } = leanSize(A.packTex.image.width), lean = t('LEAN', { width: n, height: n, layers: LEAN_LAYERS, format: 'srgba8', levels }), lc = t('LCODES', { width: LEAN_CELLS, height: 2, format: 'rgba32f' });
     // (each: what it is made from, whose version says when it changed)

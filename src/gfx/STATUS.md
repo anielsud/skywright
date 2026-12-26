@@ -1465,7 +1465,7 @@ buildings across the street, New does not (cause not found).
 
 | Seen | Cause | Fix |
 |---|---|---|
-| lots, plazas and yards one flat colour in big facets | `cityPave` was one grey, a tone per 3 m square, no texture; each triangle has its own street's angle (mesh.js `ang`) and turns the pattern round the map's origin, so a fraction of a degree moved it by metres from one triangle to the next | `terrain_low_rot_pave*` (`TERRAIN_PAVE`): one read of an array of four pavings (`tex/lots_d.webp`, `lotPaving.js`), one per 32 x 24 m cell; the angles snapped (`snapAngles`) |
+| lots, plazas and yards one flat colour in big facets | `cityPave` was one grey, a tone per 3 m square, no texture; each triangle has its own street's angle (mesh.js `ang`) and turns the pattern round the map's origin, so a fraction of a degree moved it by metres from one triangle to the next | `terrain_low_rot_pave*` (`TERRAIN_PAVE`): one read of an array of four pavings (`tex/lots_d.webp`, `kern/stage.h`), one per 32 x 24 m cell; the angles snapped (`snapAngles`) |
 | the same ground olive at 17.2 h | the photo's green test ran on the graded photo, whose white balance follows the hour: grey counted as green and the bare, blurred photo showed | the test on the raw photo |
 | the same ground blue at noon | the photo is divided by the game's own light (`satWB`), the paving was not: it showed the light's blue | the paving takes `satWB` too |
 | shaded walls and all shade blue at noon | the hemisphere's sky colour (0.39 0.63 1.15), then the environment's zenith in the walls' fill | above Low by tier: `skyTone.js` keeps `hemi` 0.4 and `env` 0.5 of their colour at the same luminance; the ground's and far canopy's white balance follow |

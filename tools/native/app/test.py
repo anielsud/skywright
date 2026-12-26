@@ -43,15 +43,17 @@ if not test_store.on_the_mac(): sys.exit('the store fails on the Mac: see above'
 # the emulator's own driver may keep no compiled shaders: Android's ANGLE does (the renderer is printed at the end)
 adb('shell', 'settings', 'put', 'global', 'angle_gl_driver_all_angle', '1'); adb('shell', 'settings', 'put', 'global', 'angle_debug_package', 'com.android.angle')
 adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); adb('install', '-r', a.apk); adb('logcat', '-c'); adb('logcat', '-G', '4M'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); wait(lambda: said('open'), 'the page'); time.sleep(2)
-s = drawing('started'); w, h = s['size']; print('numbers', said('open'), 'size', w, h); q = page(); ok(q['downs'] == 0 and abs(s['in'][2] - 3.14159) < 1e-4, "the page's numbers are in the C++"); ok(abs(page()['seen'][0] - state()['time']) < 3, "the C++'s are in the page")
+s = drawing('started'); w, h = s['size']; print('numbers', said('open'), 'size', w, h); q = page(); ok(q['downs'] == 0 and abs(s['in'][2] - 3.14159) < 1e-4, "the page's numbers are in the C++"); t = state()['time']; wait(lambda: page()['seen'][0] >= t, "the C++'s numbers, as new as the one just read, in the page"); ok(page()['seen'][0] <= state()['time'] + 1e-6, "the C++'s are in the page")
 tap(w * .5, h * .75); t, q = state(), page(); ok(t['touches'][0] == 1 and t['touches'][2] == 1 and q['downs'] == 0 and abs(t['at'][0] - w * .5) < 2, 'a touch off the page is the C++\'s alone')
 t0 = time.time(); early = []
 while sum(day := patch(im := shot('day'))) < 30 and time.time() - t0 < 30: early.append((round(time.time() - t0, 1), state()['drawn'])) # (a busy emulator shows the first frames seconds after they are drawn)
 if early: print('black at first, though drawn: (s, frames)', early)
 ok(t['game']['read'] == 3 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
 g = t['game']; ok(g['layers'] == 6 and g['materials'] >= 8 and g['pictures'] == 4 and not g['lost'], f"its layers set up as on the website: {g['layers']} layers, {g['materials']} materials, {g['pictures']} pictures, {g['lost']} lost")
-adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '300'); t0 = time.time()
-while (u := state())['game']['yaw'] - t['game']['yaw'] <= 0.5 and time.time() - t0 < 5: pass # (the touches may come late)
+for _ in range(4): # (a busy emulator may take a whole swipe between two frames, or late: drawn slower, and again)
+    adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '1200'); t0 = time.time()
+    while (u := state())['game']['yaw'] - t['game']['yaw'] <= 0.5 and time.time() - t0 < 8: pass
+    if u['game']['yaw'] - t['game']['yaw'] > 0.5: break
 ok(u['game']['yaw'] - t['game']['yaw'] > 0.5, f"a finger turns the C++'s camera ({u['game']['yaw'] - t['game']['yaw']:.2f})"); t = u
 k = w / q['w']; bx, by = 60 * k, 45 * k; ok(im.getpixel((int(26 * k), int(45 * k)))[1] > 150, 'the page is over the picture')
 tap(bx, by); t2, q = state(), page(); ok(q['menu'] and q['downs'] == 1 and t2['touches'] == t['touches'], "a touch on the page's button is the page's alone")

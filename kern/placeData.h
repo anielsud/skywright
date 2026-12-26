@@ -45,7 +45,7 @@ struct PlaceData {
   static constexpr double EDGE = 1500, BAND = 5000, LIFT = 100; // m: the detailed heights blend into the coarse ones over the last 1.5 km of their square; the coarse square's last 5 km fade into the streamed data; ground under this over a mountain lake's level is lifted off it (field.cpp lifted)
   Spot spot; char why[200]; u32 has; bool fineToo, structures, riverStart; char fine[64]; // (has: a bit each file that is in; structures: whether the mapped structures' file is named: the measured roads)
   double lat0, lon0, north, water, sun[2], rs[2]; Place land; Photo photos[2]; float *H[2]; u8* px[2]; i16* fineW; i32* fineIx; u8* cover; i32 nCover;
-  game::Row<double> river; game::Row<i32> riverEnd; game::Row<Town> towns; game::Row<u8> names; Ways ways; game::Row<double> list; game::Row<float> rings; double out[16];
+  game::Row<double> river, rail; game::Row<i32> riverEnd, railEnd; game::Row<Town> towns; game::Row<u8> names; Ways ways; game::Row<double> list; game::Row<float> rings; double out[16];
 
   bool no(const char* file, const char* what) { int n = 0; const char* L[3] = {file, ": ", what}; for (const char* s : L) while (*s && n < 198) why[n++] = *s++; why[n] = 0; return false; }
   const char* name(int k) const { return k == FINE ? fine : NAME[k]; }
@@ -84,16 +84,18 @@ struct PlaceData {
   // ---- OpenStreetMap's: read whole, so that a cut file is known here, whoever reads the rest of it
   static double within(const Sq& G, double x, double z) { return lo(lo(x - G.x0, G.x0 + G.size - x), lo(z - G.z0, G.z0 + G.size - z)); }
   bool osm(const u8* b, u32 n) {
-    river.n = riverEnd.n = towns.n = names.n = 0; riverStart = false; Json J(b, n); i32 from = 0;
+    river.n = riverEnd.n = towns.n = names.n = rail.n = railEnd.n = 0; riverStart = false; Json J(b, n); i32 from = 0;
     const auto flush = [&] { if (river.n / 4 - from > 2) riverEnd.push(river.n / 4); else river.n = from * 4; from = river.n / 4; };
     J.obj([&](Json::Str k) {
       /* rivers far above the World's water level (the Colorado in the Grand Canyon): the bake carved a bed under a downhill water surface. Kept where the detailed heights are used unblended: [x, z, height, half width ...] each */
       if (k.is("rivers")) J.arr([&] { double v[4]; int i = 0; J.arr([&] { v[i++] = J.num(); if (i < 4) return; i = 0; if (within(land.hi, v[0], v[1]) < EDGE + 100) { flush(); return; } for (double a : v) river.push(a); }); if (i) J.fail(); flush(); });
+      /* railways on the ground, neither on a bridge nor in a tunnel: [kind, bridge, [x, z ...], _, tunnel] each */
+      else if (k.is("rails")) J.arr([&] { int i = 0; bool off = false; const i32 was = rail.n; J.arr([&] { if (i == 1 || i == 4) { const char c = J.at(); if (c == 't' || c == 'f') off |= J.yes(); else if (c == 'n') J.null(); else off |= J.num() != 0; } else if (i == 2) { if (J.at() == 'n') J.null(); else J.arr([&] { rail.push(J.num()); }); } else J.skip(); i++; }); if (off || rail.n - was < 4) rail.n = was; else { rail.n -= rail.n - was & 1; railEnd.push(rail.n / 2); } });
       else if (k.is("riverStart")) { if (J.null()) return; int i = 0; J.arr([&] { const double a = J.num(); if (i < 2) rs[i] = a; i++; }); riverStart = i >= 2; }
       else if (k.is("places")) J.arr([&] { int i = 0; Town t = {}; Json::Str nm = {0, 0}, kind = {0, 0}; J.arr([&] { if (i == 0) nm = J.str(); else if (i == 1) t.x = J.num(); else if (i == 2) t.z = J.num(); else if (i == 3) kind = J.str(); else J.skip(); i++; }); if (i < 4 || J.bad) { J.fail(); return; }
         t.size = (kind.is("village") ? 0.35 : 0.7) * spot.townScale; t.name = names.n; for (u32 q = 0; q < nm.n; q++) names.push(0); t.len = Json::text(nm, names.p + t.name); if (t.len < 0) { J.fail(); return; } names.n = t.name + t.len; towns.push(t); });
       else J.skip(); });
-    return J.done() ? true : no(name(OSM), "not whole JSON");
+    land.rails = {rail.p, railEnd.p, railEnd.n}; return J.done() ? true : no(name(OSM), "not whole JSON");
   }
   // the river's surface at (x, z), counting m of bank: the nearest stretch's, of those within 100 m squares of it (its width and 20 m round it); false: on none
   bool waterAt(double x, double z, double m, double& h) const {
@@ -135,7 +137,7 @@ struct PlaceData {
   void sunAt(double* o) const {
     constexpr double R = 3.141592653589793 / 180; const double az = sun[0] * R, el = sun[1] * R, th = north * R, E = fsin(az) * fcos(el), N = fcos(az) * fcos(el), x = E * fcos(th) - N * fsin(th), y = fsin(el), z = -(E * fsin(th) + N * fcos(th)), l = 1 / sq(x * x + y * y + z * z); o[0] = x * l; o[1] = y * l; o[2] = z * l;
   }
-  void free() { for (int q = 0; q < 2; q++) { hfree(H[q]); hfree(px[q]); } hfree(fineW); hfree(fineIx); hfree(cover); hfree(river.p); hfree(riverEnd.p); hfree(towns.p); hfree(names.p); hfree(list.p); hfree(rings.p); ways.f.free(); if (land.geo) { land.geo->free(); hfree(land.geo); } }
+  void free() { for (int q = 0; q < 2; q++) { hfree(H[q]); hfree(px[q]); } hfree(fineW); hfree(fineIx); hfree(cover); hfree(river.p); hfree(riverEnd.p); hfree(rail.p); hfree(railEnd.p); hfree(towns.p); hfree(names.p); hfree(list.p); hfree(rings.p); ways.f.free(); if (land.geo) { land.geo->free(); hfree(land.geo); } }
 };
 constexpr const char* PlaceData::NAME[];
 
@@ -151,25 +153,24 @@ int PlaceData::plazasIn(double half, double wl, const double* cut, int nCut) {
   return n;
 }
 
-EX(pdTable) const char* pdTable() { return PLACES; } // (the places, as text)
-EX(pdNew) PlaceData* pdNew(const char* id) { AtHome s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); return P; }
-EX(pdFree) void pdFree(PlaceData* P) { P->free(); hfree(P); }
+EX(pdOpen) PlaceData* pdOpen(const char* id) { InLand s; PlaceData* P = (PlaceData*)halloc(sizeof(PlaceData)); memset((void*)P, 0, sizeof *P); P->spot = spotOf(id); return P; }
+EX(pdShut) void pdShut(PlaceData* P) { P->free(); hfree(P); }
 EX(pdWhy) const char* pdWhy(const PlaceData* P) { return P->why; }
 // the k-th file wanted (the page asks for them all at once; once meta.json is in, once more for what it names), 0: no more; and whether the place can't do without it
 EX(pdWant) const char* pdWant(const PlaceData* P, int k) { return k < 0 || k >= PlaceData::FILES || (k == PlaceData::FINE && !P->fineToo) ? 0 : P->name(k); }
 EX(pdMust) int pdMust(int k) { return k != PlaceData::GEO; }
 // file k's n bytes (fileRoom's, the place's from now on); 0: refused (pdWhy). meta.json is taken before any other
 EX(pdTake) int pdTake(PlaceData* P, int k, u8* b, u32 n) {
-  AtHome s; bool ok = false, kept = false; typedef PlaceData D; if (k < 0 || k >= D::FILES || (P->has >> k & 1) || (k != D::META && !(P->has & 1))) { hfree(b); return P->no(k >= 0 && k < D::FILES ? P->name(k) : "?", "not wanted now"); }
+  InLand s; bool ok = false, kept = false; typedef PlaceData D; if (k < 0 || k >= D::FILES || (P->has >> k & 1) || (k != D::META && !(P->has & 1))) { hfree(b); return P->no(k >= 0 && k < D::FILES ? P->name(k) : "?", "not wanted now"); }
   switch (k) { case D::META: ok = P->meta(b, n); break; case D::HI: case D::FAR: ok = P->heights(k == D::FAR, b, n); kept = true; break; case D::COVER: ok = P->ground(b, n); break; case D::OSM: ok = P->osm(b, n); break;
     case D::ROADS: ok = P->ways.open(b, n) || P->no(P->name(k), "damaged or cut short"); kept = true; break; case D::FINE: ok = (P->has >> D::HI & 1) ? P->residuals(b, n) : P->no(P->fine, "comes after the heights"); kept = P->has >> D::HI & 1; break; case D::GEO: ok = P->land.geo && geoSeeds(P->land.geo, b, n); if (!ok && P->land.geo) { P->land.geo->seeds = 0; P->land.geo->seeded.n = 0; } kept = ok; if (!ok) P->no(P->name(k), "not a backdrop"); break; }
   if (!kept) hfree(b); if (ok) P->has |= 1u << k; return ok;
 }
 // room for photograph q (0 the detailed square's, 1 the coarse), n x n rgba, as the browser decodes it
-EX(pdPhoto) u8* pdPhoto(PlaceData* P, int q, int n) { AtHome s; if (q < 0 || q > 1 || n < 2 || n > 8192) return 0; hfree(P->px[q]); P->px[q] = (u8*)halloc(n * n * 4); P->photos[q].d = P->px[q]; P->photos[q].n = n; P->has |= 1u << (PlaceData::PHOTO_HI + q); return P->px[q]; }
+EX(pdPhoto) u8* pdPhoto(PlaceData* P, int q, int n) { InLand s; if (q < 0 || q > 1 || n < 2 || n > 8192) return 0; hfree(P->px[q]); P->px[q] = (u8*)halloc(n * n * 4); P->photos[q].d = P->px[q]; P->photos[q].n = n; P->has |= 1u << (PlaceData::PHOTO_HI + q); return P->px[q]; }
 // all of it in: its ground's record, and the stream past its squares. 0: something is missing (pdWhy)
 EX(pdReady) Geo* pdReady(PlaceData* P) {
-  AtHome s; typedef PlaceData D; for (int k = 0; k < D::FILES; k++) if (k != D::GEO && !(P->has >> k & 1) && (k != D::FINE || P->fineToo)) { P->no(P->name(k), "missing"); return 0; } if (!(P->has >> D::PHOTO_HI & 1) || !(P->has >> D::PHOTO_FAR & 1)) { P->no("its photographs", "missing"); return 0; }
+  InLand s; typedef PlaceData D; for (int k = 0; k < D::FILES; k++) if (k != D::GEO && !(P->has >> k & 1) && (k != D::FINE || P->fineToo)) { P->no(P->name(k), "missing"); return 0; } if (!(P->has >> D::PHOTO_HI & 1) || !(P->has >> D::PHOTO_FAR & 1)) { P->no("its photographs", "missing"); return 0; }
   Place& L = P->land; const double wl = P->spot.water; L.edge = D::EDGE; L.band = D::BAND; L.liftTo = wl > 5 ? wl + D::LIFT : -INF; L.gain = fpow(P->spot.satGain, 1 / 2.2); L.wl = wl; L.ph = P->photos; /* (at sea level the sea is the sea: the heights have its floor) */
   double d[12] = {P->lat0, P->lon0, P->north, L.far.x0 + D::BAND, L.far.z0 + D::BAND, L.far.x0 + L.far.size - D::BAND, L.far.z0 + L.far.size - D::BAND}; P->means(d + 7); d[11] = P->water; Geo* g = (Geo*)halloc(sizeof(Geo)); g->init(); g->place(d); return L.geo = g;
 }
@@ -206,5 +207,3 @@ EX(pdTowns) int pdTowns(PlaceData* P, double half) { return P->townsIn(half); }
 EX(pdPlazas) int pdPlazas(PlaceData* P, double half, double wl, const double* cut, int nCut) { return P->plazasIn(half, wl, cut, nCut); }
 // the roads' columns, all of them in: x, z, node, y, start, count, class, width, flags, lanes, layer, surface, then how many ways, points; 0: the file is broken
 EX(pdRoads) const uptr* pdRoads(PlaceData* P) { static uptr o[14]; Ways& W = P->ways; if (!W.all()) { P->no(P->name(PlaceData::ROADS), "damaged"); return 0; } const void* p[12] = {W.x, W.z, W.node, W.y, W.start, W.count, W.cls, W.width, W.flags, W.lanes, W.layer, W.surf}; for (int k = 0; k < 12; k++) o[k] = (uptr)p[k]; o[12] = W.ways; o[13] = W.points; return o; }
-// the airport's plan, for the page: LEVEL's four and KEEP's four, then the numbers by themselves
-EX(pdPlan) const double* pdPlan() { using namespace plan; static double o[32 + 24]; memcpy(o, LEVEL, sizeof LEVEL); memcpy(o + 16, KEEP, sizeof KEEP); const double v[24] = {INX0, INX1, INZ, CORNER_X, CORNER_Z, FENCE_OUT, KEEP_ROAD, KEEP_BUILDING, FX0, FX1, FZ, GATE_HALF, BOX, ROAD_X0, ROAD_W, GATE_X, GATE_Z, ALS_START, ALS_ROWS, ALS_STEP, ALS_HALF, ALS_WIDE, LOC_Z, TAXI_X0}; memcpy(o + 32, v, sizeof v); return o; }

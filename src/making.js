@@ -19,7 +19,7 @@ import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWate
 import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
 import { prefetchMeshes } from './layout/runtime.js';
-import { CLIFF, loadCliff } from './layout/cliff.js';
+import { CLIFF, loadCliff } from './layout/cliffData.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { prewarmMarina } from './marina.js';
 import { placesReady } from './placeModels.js';
@@ -121,7 +121,7 @@ export function making(G, run) {
     const photos = photosOf(loc, qualityTier(), G.core?.loop?.gfx, loc?.real && realData(loc)); /* (the aerial photos as the chip holds them; null: the JPEGs) */
     groundMapLoc(loc); const gmap = photos ? null : loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
     const squares = loadSquares(loc).then(withFits), far = keptHere ? null : farBytes(loc, squares); // (the far city's file with the rest)
-    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), squares]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; }).then((D) => withFar(D, loc, far));
+    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null, photos?.pixels), gmap, placesReady(), picturesReady(hangar.design), squares]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; }).then((D) => withFar(D, loc, far));
     place.then(() => { rec.ld.place = performance.now(); }, () => {});
     // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
     const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });

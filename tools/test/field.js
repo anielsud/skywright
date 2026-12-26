@@ -7,7 +7,7 @@ import { bakeRef } from './ref/outland.js';
 import { rawHeight } from './ref/place/netWork.js';
 import { lent } from './node/place.mjs';
 
-export const nodeSuite = { files: ['src/fieldK.js', 'src/kernMod.js', 'kern/field.cpp', 'kern/geo.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/field.js', 'kern/placeData.h', 'kern/airportPlan.h', 'src/realworld.js', 'src/airportGround.js', 'src/stuntPark.js', 'src/world.js', 'tools/test/field.js'] };
+export const nodeSuite = { files: ['src/fieldK.js', 'src/kernMod.js', 'kern/field.cpp', 'kern/geo.h', 'kern/mem.h', 'kern/common.h', 'vendor/kern/game.js', 'kern/placeData.h', 'kern/airportPlan.h', 'src/realworld.js', 'src/airportGround.js', 'src/stuntPark.js', 'src/world.js', 'tools/test/field.js'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export function cases() { return PLACES.map((id) => ({ id, world: id, cost: id === 'nyc' ? 6 : 3 })); }
 const diff = (A, B) => { let n = 0, first = -1; for (let k = 0; k < A.length; k++) if (!Object.is(A[k], B[k])) { n++; if (first < 0) first = k; } return n ? `${n} of ${A.length} differ, first at ${first}: ${A[first]} / ${B[first]}` : ''; };

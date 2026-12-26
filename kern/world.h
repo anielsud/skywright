@@ -39,14 +39,13 @@ double p_raw(uptr, double, double) { return 0; }
 double p_land(uptr, double, double) { return 0; }
 #endif
 PAGE_ASK(int, chunk, (int i, int j), (i, j))
-// (the place's own module answers these three, called straight from here: outer.h Here; a stand-in for a World's, its page)
+// (the land it lies on answers these three: here.h hereIn; a stand-in for a World's, its page)
 typedef double (*Natural)(uptr here, double x, double z); struct Naturals { uptr at = 0; Natural outside = 0, raw = 0, land = 0; }; OF_PLACE(Naturals, theNaturals)
 #define NAT ::game::theNaturals()
 #define NATURAL(n) static inline double m_##n(double x, double z) { Aside s; const Naturals& N = NAT; return N.n ? N.n(N.at, x, z) : p_##n(N.at, x, z); }
 NATURAL(outside)
 NATURAL(raw)
 NATURAL(land)
-EX(hereIs) void hereIs(uptr h, Natural outside, Natural raw, Natural land) { NAT = {h, outside, raw, land}; }
 
 // ---- a built structure: triangles one-sided (the normal out of the solid), each solid `depth` metres behind its face, in cells of 4 m
 struct Tri { float a[3], e1[3], e2[3], n[3], depth, vn[9]; i32 type; u32 mark; };

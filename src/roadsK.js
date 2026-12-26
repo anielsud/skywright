@@ -20,7 +20,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from './roadSurface.js';
 import { colsOf } from './netCols.js';
 import { PAVE } from './roadgrade.js';
-import { TARMAC_LIFT } from './junctions.js';
+import { TARMAC_LIFT } from './layout/shared.js';
 import { copyLook } from './matLook.js';
 import { skirtWidth } from './roads.js';
 
@@ -58,7 +58,7 @@ export class RoadsK {
     E.areset(); const at = (A) => (A.length ? putIn(E, A, E.aalloc) : 0), mapped = !!w.real?.mapBmp && (q === 'low' || q === 'medium'), pave = KINDS.map((k) => PAVE[k] ?? 3.5), lift = KINDS.map((k) => TARMAC_LIFT[k] ?? 0.04); // (mapped: with the layout's ground map, #521)
     const flags = (loc.city ? T.city : T.skirts) | (this.ribbonMats.walk ? T.walk : 0) | (this.ribbonMats.deck ? T.deck : 0) | (LY && mapped ? T.mapped : 0) | (LY ? T.layout : 0) | (w.real?.structures ? T.measured : 0) | (w.roadSurf ? T.rs : 0), tier = { low: 0, medium: 1, high: 2, ultra: 2 }[q] ?? 0; // (bridges' detail, #603 step 4c: 0 Low, 1 Medium (edge girders), 2 High and Ultra (railings too))
     const p = (this.p = E.rgNew(at(f64([S.TILE, S.D, skirtWidth(w.hStep), q === 'ultra' ? 2.4 : 4, STRUCT_PIECE, chunk || 0, LY?.size || 0, city ? 1 : 0, region === 'us' ? 1 : 0, tier, flags, mapped ? 1 : 0, q === 'low' ? 1 : 0, ...pave, ...lift])), R, C.P, at(C.start), at(C.any)) >>> 0);
-    [C.x, C.y, C.z].forEach((V, c) => { const n = 1 << 16; for (let i = 0; i < C.P; i += n) { E.areset(); const A = V.subarray(i, Math.min(C.P, i + n)); E.rgPoints(p, c, i, A.length, at(A)); } }); E.areset(); if (C.P) E.rgFlags(p, at(C.pf));
+    ['x', 'y', 'z'].forEach((f, c) => { const n = 1 << 16; for (let i = 0; i < C.P; i += n) { E.areset(); const A = C[f].subarray(i, Math.min(C.P, i + n)); E.rgPoints(p, c, i, A.length, at(A)); } }); E.areset(); if (C.P) E.rgFlags(p, at(C.pf));
     const W = new Float64Array(R * 2), I = new Int32Array(R * 4), sa = [], sn = []; for (let k = 0; k < R; k++) { const rd = roads[k]; W[k * 2] = rd.width; W[k * 2 + 1] = rd.cls ?? 2; I[k * 4] = flagsOf(rd); I[k * 4 + 1] = Math.max(0, KINDS.indexOf(rd.kind)); I[k * 4 + 2] = rd.minor ? 0 : roadStyle(region, rd, city); I[k * 4 + 3] = rd.surf || 0; if (rd.skew) for (const [i, phi] of rd.skew) if (phi) { sa.push(k, i); sn.push(Math.tan(phi), Math.cos(phi), Math.sin(phi)); } }
     E.areset(); E.rgRoads(p, at(W), at(I), sa.length / 2, at(i32(sa)), at(f64(sn)));
     // (the junctions: their boxes and what they're made of, their nodes, their arms' clearances; the plazas)
