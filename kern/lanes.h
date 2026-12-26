@@ -32,7 +32,7 @@ struct Graph {
   // only the lanes that touch no square of the new roads are driven on -> how much of all there is, 0 to 1. x1, z1: where each ends (gone: each lane's answer, for a test that has no squares)
   double only(const double* x1, const double* z1, const u8* gone) {
     if (!no) { AtHome s; no = (u8*)halloc(n + 1); } double acc = 0; const double was = total;
-    for (int i = 0; i < n; i++) { no[i] = gone ? gone[i] : squares::here(sx[i], sz[i]) || squares::here(x1[i], z1[i]); if (!no[i]) acc += len[i]; cum[i] = acc; } total = acc; return was > 0 ? acc / was : 0;
+    for (int i = 0; i < n; i++) { no[i] = gone ? gone[i] : squares::brings(2, sx[i], sz[i]) || squares::brings(2, x1[i], z1[i]); if (!no[i]) acc += len[i]; cum[i] = acc; } total = acc; return was > 0 ? acc / was : 0;
   }
   // is there one of those within r of a place, to a 400 m cell?
   bool left(double x, double z, double r) const {

@@ -79,7 +79,7 @@ class Flora {
   in(o, r) { return o.kind === WOODS ? null : r.end === DONE ? { id: o.n, bufs: r.bufs } : { id: o.n, err: r.why }; }
 }
 class Square {
-  out(m) { const { a, c, far } = m, z = m.z instanceof Uint8Array ? m.z : new Uint8Array(m.z); return { a, c, far, kind: SQUARE, b: block([i32(a, c, far, m.sea ? 1 : 0, m.names || 0)]), ext: m.held ? [z, m.held] : [z] }; } /* (held: a near one's far block: kern/squares.h) */
+  out(m) { const { a, c, far } = m, z = m.z instanceof Uint8Array ? m.z : new Uint8Array(m.z); return { a, c, far, kind: SQUARE, b: block([i32(a, c, far, Number(m.sea) || 0, m.names || 0)]), ext: m.held ? [z, m.held] : [z] }; } /* (held: a near one's far block: kern/squares.h) */
   in({ a, c, far }, r) { return r.end === DONE ? { type: 'square', a, c, far, b: new Uint8Array(r.bufs[0]) } : { type: 'square', a, c, far, err: r.why }; }
 }
 export const TALK = { road: () => new Road(), flora: () => new Flora(), square: () => new Square() };

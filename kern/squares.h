@@ -80,9 +80,9 @@ static void strip(Strips& S, const double* P, int n, double wl, double wr, doubl
     if (j) { const u32 e = at + j * 2, t[6] = {e - 2, e, e - 1, e - 1, e, e + 1}; for (u32 w : t) S.i.push(w); }
   }
 }
-static bool lay(const u8* kb, u32 kn, const u8* lb, u32 ln, const V* A, i32 np, i32 y0, Strips& S) {
+static bool lay(const u8* kb, u32 kn, const u8* lb, u32 ln, const V* A, i32 np, i32 y0, Strips& S, double kerb = 18) {
   Bits L[4]; Vec<double> P; int n = lists(kb, kn, L, 2); if (n != 0 && n != 2) return false;
-  if (n) { i64 at = 0; while (L[0].more()) { const int m = (int)L[0].u() + 2; P.n = 0; if (m > 1 << 20) return false; for (int j = 0; j < m; j++) { if (!L[1].more()) return false; at += L[1].s(); if (at < 0 || at >= np) return false; const V& v = A[at]; P.push(v.x); P.push(v.y); P.push(v.z); } strip(S, P.p, m, 0, 18, 2, KERB); } }
+  if (n) { i64 at = 0; while (L[0].more()) { const int m = (int)L[0].u() + 2; P.n = 0; if (m > 1 << 20) return false; for (int j = 0; j < m; j++) { if (!L[1].more()) return false; at += L[1].s(); if (at < 0 || at >= np) return false; const V& v = A[at]; P.push(v.x); P.push(v.y); P.push(v.z); } strip(S, P.p, m, 0, kerb, 2, KERB); } }
   n = lists(lb, ln, L, 4); if (n != 0 && n != 4) return false; if (!n) return true;
   i64 x = 0, y = 0, z = 0; u32 was = 0; while (L[0].more()) {
     const u32 u = L[0].u(), yel = u & 1; const int m = (int)(u >> 1) + 2; if (!L[0].more() || m > 1 << 20) return false; const double w = L[0].u() / 2.0; if (yel != was) { x = y = z = 0; was = yel; } P.n = 0;
@@ -149,7 +149,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const H
     memcpy(h.fpart, held->part, sizeof h.fpart); h.flot = held->lot;
   }
   const u32 nv = (u32)W.nv; const V* v = W.v; for (u32 p = 0; p < np; p++) if (W.look[p] == 255) { err = BAD_TRIANGLES; return 0; } // (a point no triangle has)
-  Strips S; if (!far && !lay(at_[B_KERBS], H.bytes[B_KERBS], at_[B_LINES], H.bytes[B_LINES], P, (i32)np, H.base, S)) { err = BAD_LINES; return 0; }
+  Strips S; if (!far && !lay(at_[B_KERBS], H.bytes[B_KERBS], at_[B_LINES], H.bytes[B_LINES], P, (i32)np, H.base, S, H.low == BED ? 35 : 18)) { err = BAD_LINES; return 0; }
   const Grid Q = grid(v, I, nt);
   // the block
   h.nv = (i32)nv; h.wide = nv > 65535; h.nc = Q.nc; h.nlist = (i32)Q.n; h.snv = S.v.n; h.sni = S.i.n; h.swide = S.v.n > 65535; h.lo = 1 << 30; h.hi = -(1 << 30); for (u32 k = 0; k < np; k++) { const i32 y = v[k].y + h.y0; if (y < h.lo) h.lo = y; if (y > h.hi) h.hi = y; } if (!nv) h.lo = h.hi = 0;
@@ -162,8 +162,8 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const H
 }
 
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
-struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
-struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; i32 wayed; void* bye; void* lib; i32 parted; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in; wayed: of the ways that are; bye: ways taken out, not yet given back: a list through their first bytes; lib, parted: the parts' library, and another number each time some come, go or fall: parts.h)
+struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's: BED; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
+struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; i32 wayed; void* bye; void* lib; i32 parted, has; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in; wayed: of the ways that are; bye: ways taken out, not yet given back: a list through their first bytes; lib, parted: the parts' library, and another number each time some come, go or fall: parts.h)
 // (one the module keeps itself; a World's module, in the same memory as the session's, reads that one's: share)
 struct Maps { Map OWN; Map* AT = 0; }; OF_PLACE(Maps, theMaps)
 #define SQM ::squares::theMaps()
@@ -176,7 +176,7 @@ static void let(void* p) { if (!lent) hfree(p); }
 static void unway(Slot& s) { if (!s.w) return; *(void**)s.w = MAP.bye; MAP.bye = s.w; s.w = 0; MAP.wayed++; }
 static void bury() { for (void* p = MAP.bye; p;) { void* q = *(void**)p; hfree(p); p = q; } MAP.bye = 0; }
 static void forget() { if (SQM.AT) { SQM.AT = 0; return; } placed::forget(); for (int k = 0; k < MAP.na * MAP.nc; k++) { let(MAP.s[k].n); let(MAP.s[k].f); let(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; MAP.parted = p + 1; }
-static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 15 : 0) != 0; }
+static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) { MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 31 : 0) != 0; MAP.has |= MAP.s[k].is; } }
 static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) let(p); p = h; const u32 id = (u32)++MAP.seen; if (!lent) h->uid = id; return true; }
 static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; let(p); p = 0; } }
 // drawn: the old ground there is not
@@ -187,6 +187,9 @@ static Drawn drawn(const Slot& s) { return s.shown == 2 ? Drawn{s.n, false} : s.
 static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }
+// and does this bake bring its own of these (Slot::is: 2 ways, 4 parts)? With none in it anywhere, the old lanes, street lamps and signals go on over its squares
+static bool brings(int what, double x, double z) { return (MAP.has & what) && here(x, z); }
+static bool country(double x, double z) { return (MAP.has & 16) && here(x, z); }
 static bool ownSigns(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 8; }
 // is all of a rectangle new squares'?
 static bool covered(double x0, double z0, double x1, double z1) {
@@ -233,6 +236,8 @@ static bool sheet(double x, double z, Face& o) {
 static double top(double x, double z) { const Head* h = in(x, z); if (!h || !h->nt) return -INF; const double cw = (double)SIDE_CM / h->nc; const int i = (int)clampd(fl((x - h->a * SIDE_M) * 100 / cw), 0, h->nc - 1), j = (int)clampd(fl((z - h->c * SIDE_M) * 100 / cw), 0, h->nc - 1); return (((const u16*)((const u8*)h + h->tops))[j * h->nc + i] + h->y0) / 100.0; }
 // the lowest thing over a head at y; INF: the sky
 static double roof(double x, double z, double y) { const Head* h = in(x, z); double r = INF; if (h) faces(h, x, z, [&](const Face& f) { if (f.y > y && f.y < r) r = f.y; }); return r; }
+// the same for a tree beside it: out of a city a hillside's own ground is nothing over one, only what is built
+static double over(double x, double z, double y) { const Head* h = in(x, z); if (!h || !h->bed) return roof(x, z, y); double r = INF; faces(h, x, z, [&](const Face& f) { if ((i32)f.t >= h->part[P_BUILT] && (i32)f.t < h->part[P_SEA] && f.y > y && f.y < r) r = f.y; }); return r; }
 // in a tunnel: on or over its floor, and the land or its own roof overhead
 static bool tunnel(double x, double z, double y) { Face f; if (!at(x, z, y, f) || f.kind != FLOOR || y < f.y - 2) return false; return roof(x, z, hi(y, f.y) + .5) < INF; }
 // a face's normal here: over the sheet the corners' own, blended (as it is lit); a structure's its triangle's

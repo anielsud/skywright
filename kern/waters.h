@@ -90,13 +90,13 @@ struct Sea : Aloft {
   // corner knowing its depth (as src/layout/draw.js water has it)
   u32 over(const squares::Head& h, const squares::Tris& L, double wl) {
     namespace Q_ = squares; const u8* b = (const u8*)&h; const Q_::V* v = (const Q_::V*)(b + h.pos); const int t0 = L.from + L.part[Q_::P_SOFT], t1 = L.from + L.part[Q_::P_SOFT + 1]; const double x0 = h.a * Q_::SIDE_M, z0 = h.c * Q_::SIDE_M;
-    i32* to = anew<i32>(h.nv); memset(to, 0xff, h.nv * 4); Row<float> P = {}, D = {}; Row<u32> I = {}; auto y = [&](u32 i) { return (v[i].y + h.y0) * .01; }; auto add = [&](double x, double z, double d) { P.push((float)(x0 + x * .01)); P.push((float)wl); P.push((float)(z0 + z * .01)); D.push((float)d); return (u32)D.n - 1; };
+    i32* to = anew<i32>(h.nv); memset(to, 0xff, h.nv * 4); const u32 nt = (u32)(t1 - t0), most = (u32)h.nv + nt * 2; float *P = anew<float>(most * 3), *D = anew<float>(most); u32* I = anew<u32>(nt * 6 + 1); int nv = 0, ni = 0; auto y = [&](u32 i) { return (v[i].y + h.y0) * .01; }; auto add = [&](double x, double z, double d) { float* p = P + nv * 3; p[0] = (float)(x0 + x * .01); p[1] = (float)wl; p[2] = (float)(z0 + z * .01); D[nv] = (float)d; return (u32)nv++; };
     for (int t = t0; t < t1; t++) {
       u32 c[3], poly[4]; int n = 0; for (int e = 0; e < 3; e++) c[e] = h.wide ? ((const u32*)(b + h.ix))[t * 3 + e] : ((const u16*)(b + h.ix))[t * 3 + e]; if (y(c[0]) >= wl && y(c[1]) >= wl && y(c[2]) >= wl) continue;
       for (int e = 0; e < 3; e++) { const u32 i = c[e], j = c[(e + 1) % 3]; const double yi = y(i), yj = y(j); if (yi < wl) { if (to[i] < 0) to[i] = (i32)add(v[i].x, v[i].z, wl - yi); poly[n++] = (u32)to[i]; } if ((yi < wl) != (yj < wl)) { const double f = (yi - wl) / (yi - yj); poly[n++] = add(v[i].x + ((double)v[j].x - v[i].x) * f, v[i].z + ((double)v[j].z - v[i].z) * f, 0); } }
-      for (int k = 1; k + 1 < n; k++) { I.push(poly[0]); I.push(poly[k]); I.push(poly[k + 1]); }
+      for (int k = 1; k + 1 < n; k++) { I[ni++] = poly[0]; I[ni++] = poly[k]; I[ni++] = poly[k + 1]; }
     }
-    u32 id = 0; if (I.n) { const int w = narrow(I.p, I.n, D.n); id = piece(DEEP, G_SQUARES, P.p, D.p, D.n, I.p, I.n, w); } hfree(P.p); hfree(D.p); hfree(I.p); return id;
+    if (!ni) return 0; const int w = narrow(I, ni, nv); return piece(DEEP, G_SQUARES, P, D, nv, I, ni, w);
   }
   // the water of the new ground's squares that are drawn (squares.h P_SEA): a piece a square. Its bed isn't known: as deep as the open sea's (water_low.mat), but 5 m at the least, enough for no surf
   void squares_() {

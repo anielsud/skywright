@@ -40,6 +40,7 @@ export class Squares {
     const n = index.n; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
+    if (index.bed) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 16; /* (16: no city's) */
     const E = (this.E = noWorld().E), at = putIn(E, this.is), parts = !!index.p?.length; E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(this.reach = REACH[w.qName] || REACH.medium));
     this.post = new Postbox((o, r) => this.back(o, r), (why) => { console.error(`[squares] a stream worker failed: ${why}`); E.sqDead(this.p); }); this.who = opened((...a) => this.door(...a));
     this.p = E.sqNew(this.who, this.post.q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0) >>> 0; if (parts) E.sqLibrary(this.p);
@@ -47,6 +48,8 @@ export class Squares {
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }
   here(x, z) { return this.at(Math.floor(x / SIDE), Math.floor(z / SIDE)); }
+  // has this bake its own lanes (none: the cars keep the old ones, on its ground)
+  get driven() { return this.index.t.length > 0; }
   covers(x0, z0, x1, z1) { for (let c = Math.floor(z0 / SIDE); c * SIDE < z1; c++) for (let a = Math.floor(x0 / SIDE); a * SIDE < x1; a++) if (!this.at(a, c)) return false; return true; }
   touches(x0, z0, x1, z1) { for (let c = Math.floor(z0 / SIDE); c * SIDE < z1; c++) for (let a = Math.floor(x0 / SIDE); a * SIDE < x1; a++) if (this.at(a, c)) return true; return false; }
   // the land there: its height (NaN: none in) and the old layout's name for its kind (-1)

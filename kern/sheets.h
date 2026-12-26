@@ -11,23 +11,24 @@ namespace game {
 struct Sheets : Kit {
   // what the page fills in each frame (src/gfx/layers/squares.js, in this order): the photograph's numbers, the near picture's place and the far
   // one's, the land cover's, the light; then the pictures and how each is read
-  struct Feed { float sun[4], sat[4], cliff[4], wb[4], hiR[4], rock[9][4], farR[4], cover[4], fade[4], light[4]; u32 hi[2], far[2], land[2], grain[2], pave[2], gravel[2], slabs[2]; }; // (light: the lamps', 1 a place that is no city, 1 a desert, 1 the islands)
+  struct Feed { float sun[4], sat[4], cliff[4], wb[4], hiR[4], rock[9][4], farR[4], cover[4], fade[4], light[4]; u32 hi[2], far[2], land[2], grain[2], pave[2], gravel[2], slabs[2], shade[2]; float bands[10][4], hills[4]; }; // (bands: the rock's, by height; shade, hills: the hills' shadow, where it lies and how much of it is drawn. light: the lamps', 1 a place that is no city, 1 a desert, 1 the islands)
   struct One { u32 uid, mesh, strips, d, cast, ds, bank, db, rimmed, far, df; }; // (uid: the square's that is drawn, 0 none; rimmed: its bank is made, or it has none; far: it has the far picture; df: a near one's far triangles)
   struct Rim { i32 x, z; float h, old; i32 side; }; // (cm in the square; the new ground's height and the old's there, m)
   enum { NEAR_PIC, FAR_PIC, STRIP, NMI };
-  Feed now, was; One* at; squares::Slot* of; i32 n, ver, first, drawn, tris; u32 kinds, mis[NMI], blank; bool paved; Row<Rim> rims; i32 rimOf;
+  Feed now, was; One* at; squares::Slot* of; i32 n, ver, first, drawn, tris; u32 kinds, mis[NMI], blank, rock; bool paved; Row<Rim> rims; i32 rimOf;
 
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one)
   struct Land { u8 kind; float rgb[3], grain; };
   static void landed(float* t, bool desert, bool coral) {
-    using namespace squares; const Land L[] = {{ROAD, {.1022f, .1022f, .1070f}, 1}, {DECK, {.1022f, .1022f, .1070f}, 1}, {WALK, {.262f, .259f, .250f}, 7}, {KERB, {.38f, .37f, .36f}, 0}, {PAVERS, {.392f, .323f, .246f}, 5}, {BALLAST, {.0762f, .0612f, .0482f}, 3},
+    using namespace squares; const Land L[] = {{ROAD, {.1022f, .1022f, .1070f}, 1}, {DECK, {.1022f, .1022f, .1070f}, 1}, {WALK, {.277f, .245f, .221f}, 7}, {KERB, {.38f, .37f, .36f}, 0}, {PAVERS, {.392f, .323f, .246f}, 5}, {BALLAST, {.0762f, .0612f, .0482f}, 3},
       desert ? Land{SAND, {.332f, .231f, .138f}, 3} : coral ? Land{SAND, {.578f, .456f, .271f}, 3} : Land{SAND, {.352f, .305f, .231f}, 3}, {GRAVEL, {.280f, .245f, .165f}, 3}};
     for (const Land& l : L) { memcpy(t + l.kind * 4, l.rgb, 12); t[(NLOOK + l.kind) * 4] = l.grain; }
   }
+  void rocks() { if (!rock) rock = texture(24, 3, RGBA32F); float* t = azero<float>(24 * 3 * 4); memcpy(t + 24 * 2 * 4, now.bands, sizeof now.bands); texels(rock, 24, 3, t, 24 * 48); } // (ground_real.glsl gTables: its third row)
   void look(u32 m, bool strip, bool far) {
     namespace P = par::squares_low; const Feed& f = now; const u32* pic = far ? f.far : f.hi;
     put3(m, P::satSun, f.sun); put4(m, P::sat, f.sat); put4(m, P::satCliff, f.cliff); put4(m, P::satWB, f.wb); put4(m, P::satHiR, far ? f.farR : f.hiR); for (int k = 0; k < 9; k++) put4(m, P::rockK + k, f.rock[k]);
-    put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); put3(m, P::coverR, f.cover); tex(m, P::tDet, f.grain[0], f.grain[1]); tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (strip) return; if (f.light[1]) { tex(m, P::tGravel, f.gravel[0], f.gravel[1]); tex(m, P::tSlab, f.slabs[0], f.slabs[1]); } else if (paved) tex(m, P::paveA, f.pave[0], f.pave[1]);
+    put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); put3(m, P::coverR, f.cover); tex(m, P::tDet, f.grain[0], f.grain[1]); tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (strip) return; if (f.light[1]) { tex(m, P::tGravel, f.gravel[0], f.gravel[1]); tex(m, P::tSlab, f.slabs[0], f.slabs[1]); tex(m, P::gTables, rock, NEAREST); put4(m, P::sTile, f.hills); tex(m, P::shadowTex, f.shade[0], f.shade[1]); } else if (paved) tex(m, P::paveA, f.pave[0], f.pave[1]);
   }
   void start() {
     using namespace squares; first = 1; paved = now.pave[0] != 0; kinds = texture(NLOOK, 2, RGBA32F); float* t = anew<float>(NLOOK * 8);
@@ -69,10 +70,10 @@ struct Sheets : Kit {
     const float M[16] = {.01f, 0, 0, 0, 0, .01f, 0, 0, 0, 0, .01f, 0, (float)(a * SIDE_M), lo_, (float)(c * SIDE_M), 1}; How w; w.at = M; o.bank = mesh(m * 2, A, 2, B, 2, I, ni, box, 2); o.db = draw(o.bank, mis[o.far ? FAR_PIC : NEAR_PIC], w);
   }
   void frame(bool on) {
-    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { memset((void*)at, 0, n * sizeof(One)); kinds = 0; }
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { memset((void*)at, 0, n * sizeof(One)); kinds = rock = 0; }
     if (of != Q.s || n != m) { if (!lost) for (int k = 0; k < n; k++) clear(at[k]); hfree(at); at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m; }
-    if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && now.gravel[0] && now.slabs[0]) {
-      if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { for (int k = 0; k < NMI; k++) look(mis[k], k == STRIP, k == FAR_PIC); was = now; first = 0; }
+    if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && now.gravel[0] && now.slabs[0] && now.shade[0]) {
+      if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { if (now.light[1]) rocks(); for (int k = 0; k < NMI; k++) look(mis[k], k == STRIP, k == FAR_PIC); was = now; first = 0; }
       drawn = tris = 0; for (int k = 0; k < n; k++) {
         const squares::Slot& s = Q.s[k]; One& o = at[k]; const squares::Drawn D = s.shown == 1 && s.n && o.uid == s.n->uid ? squares::Drawn{s.n, true} : squares::drawn(s); const squares::Head* h = D.h; if (o.uid != (h ? h->uid : 0)) { if (o.uid) clear(o, !h); if (h) make(o, *h); }
         if (rims.n && k == rimOf) bank();
