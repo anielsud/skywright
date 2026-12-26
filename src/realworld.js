@@ -88,7 +88,7 @@ class Load {
   }
   came(id, k, path, b) {
     if (this.over) return; const { E } = this; if (OURS.has(k)) { E.ldFile(id, 0, 0, 0); return; } if (k < NEAR && !KEEP.has(k)) this.files[k] = null; const u = new Uint8Array(b), p = E.fileRoom(u.length) >>> 0; if (!p) { this.lost(id, new Error(`${path}: no memory left for it`)); return; }
-    new Uint8Array(E.memory.buffer, p, u.length).set(u); E.ldFile(id, 0, p, u.length);
+    new Uint8Array(E.memory.buffer, p, u.length).set(u); const n = u.length; if (!KEEP.has(k)) b.transfer?.(0); /* (the page's copy let go of now, not when it is next swept: 60 MB of New York's) */ E.ldFile(id, 0, p, n);
   }
   lost(id, e) { if (this.over) return; const u = new TextEncoder().encode(e?.message ?? String(e)), p = putIn(this.E, u); this.E.ldFile(id, 2, p, u.length); }
   // what C++ says of it, in the middle of a call: answered after it
