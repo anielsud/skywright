@@ -52,7 +52,7 @@ export async function modelFile(name, open, waits = [300, 1500]) {
   const url = new URL(`../assets/models/${name}.bin.gz`, import.meta.url);
   for (let k = 0; ; k++) {
     try { const r = await (k ? fetch(url.href + '?sky-dl=1', { cache: 'reload' }) : fetch(url)); if (!r.ok) throw new Error(`${r.status}`); return await open(await r.arrayBuffer()); }
-    catch (e) { if (k >= waits.length) throw new Error(`${name} models: ${e?.message || e}`); await new Promise((f) => setTimeout(f, waits[k])); }
+    catch (e) { if (k >= waits.length) throw new Error(`assets/models/${name}.bin.gz: ${e?.message || e}`); await new Promise((f) => setTimeout(f, waits[k])); }
   }
 }
 

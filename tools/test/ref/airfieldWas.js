@@ -96,11 +96,11 @@ class SignPicture {
 // ---- what stands, copied out of the module
 const built = (E, [pos, nor, uv, col, atl, idx, n, ni]) => { const B = new Builder(), m = E.memory.buffer; B.n = n; B.ni = ni; B.pos = new Float32Array(m, pos, n * 3); B.nor = new Int8Array(m, nor, n * 3); B.uv = new Float32Array(m, uv, n * 2); B.col = new Uint8Array(m, col, n * 3); B.atl = new Uint8Array(m, atl, n * 4); B.idx = new Uint32Array(m, idx, ni); return B.toGeometry(); };
 export function airportWas(W, A = W) {
-  const { E, p: at } = A.air, said = airportOf(A), o = new Uint32Array(E.memory.buffer, at, 49).slice(), pic = new SignPicture(), f = (q, k) => outOf(E, Float32Array, o[q], k);
+  const { E } = A.air, said = airportOf(A), { o } = said, pic = new SignPicture(), f = (q, k) => outOf(E, Float32Array, o[q], k);
   const flat = (q, more = null) => { const m = o[q + 3], g = new THREE.BufferGeometry(), set = (name, a, w) => g.setAttribute(name, new THREE.BufferAttribute(a, w)); set('position', f(q, m * 3), 3); set('normal', f(q + 1, m * 3), 3); set('uv', f(q + 2, m * 2), 2); if (more) set('rinfo', f(more, m * 3), 3); return g; };
   const quads = (q) => { const g = flat(q), I = []; for (let v = 0; v < o[q + 3]; v += 4) I.push(v, v + 2, v + 1, v + 2, v + 3, v + 1); g.setIndex(I); return g; };
   const mat = pic.paint([], o[46]), signs = new THREE.Mesh(flat(35), mat); signs.name = 'airport signs';
-  return { near: built(E, o.subarray(0, 8)), far: built(E, o.subarray(8, 16)), lamps: [f(16, o[18]), f(17, o[18])], kit: { solids: said.solids, nSigns: said.nSigns, signs, signMat: mat }, ground: { fenceSegs: said.fenceSegs, roadPts: said.roadPts, gate: said.gate, meshes: groundMeshes(W, { edge: quads(19), blast: quads(23), fence: flat(27), road: W.gate ? flat(31, 39) : null }) } };
+  return { near: built(E, o.slice(0, 8)), far: built(E, o.slice(8, 16)), lamps: [f(16, o[18]), f(17, o[18])], kit: { solids: said.solids, nSigns: said.nSigns, signs, signMat: mat }, ground: { fenceSegs: said.fenceSegs, roadPts: said.roadPts, gate: said.gate, meshes: groundMeshes(W, { edge: quads(19), blast: quads(23), fence: flat(27), road: W.gate ? flat(31, 39) : null }) } };
 }
 export function rwyLamps() { const m = new THREE.PointsMaterial({ size: 4.5, sizeAttenuation: false, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }); setLook(m, 'rwy-lights', []); return m; }
 export const FIELD = {

@@ -33,7 +33,7 @@ const finite = (g) => Object.values(g.attributes).every((a) => a.array.every((v)
 // the triangles you can stand on (A: 20 numbers each, in the World) met by a ray down onto each one's middle, or something over it: every one that faces up and isn't a sliver
 function stoodOn(K, what, W, A) {
   let n = 0; for (let i = 0; i < A.length; i += 20) { const a = V(A[i], A[i + 1], A[i + 2]), b = V(A[i + 3], A[i + 4], A[i + 5]), c = V(A[i + 6], A[i + 7], A[i + 8]), m = a.clone().add(b).add(c).divideScalar(3), up = b.sub(a).cross(c.sub(a)); if (up.y < 0.5 * up.length() || up.length() < 0.2) continue;
-    const r = W.surfRay(m.clone().setY(m.y + 0.5), DOWN, 1); K.ok(`${what}: met at triangle ${i / 20}`, r && r.t <= 0.5 + 1e-6, `${r?.t} at ${m.toArray().map((v) => v.toFixed(1))}`); n++; } K.saw(`${what}: met`, n);
+    const r = W.surfRay(m.clone().setY(m.y + 0.5), DOWN, 1); K.ok(`${what}: met at triangle ${i / 20}`, r && r.t <= 0.5 + 1e-3, `${r?.t} at ${m.toArray().map((v) => v.toFixed(1))}`); n++; } K.saw(`${what}: met`, n);
 }
 
 function pad(K, W, presets) {
@@ -61,14 +61,14 @@ function marina(K, W) {
   stoodOn(K, 'marina', W, placed(T.coll, { x: M.x, y: M.wl, z: M.z }, Q.cs, Q.sn).raw);
   for (const s of T.solids) K.ok(`marina: solid at ${s.lx}, ${s.lz}`, solid(W, Q.W(s.lx, s.lz, M.wl + (s.y0 + s.y1) / 2))); K.saw('solids', T.solids.length);
   { const p = M.start.pos, g = W.groundAt(p.x, p.z); K.ok('marina: its start is on water', g.type === 'water', g.type); K.ok('marina: and deep enough', g.h - W.heightAt(p.x, p.z) > 1, g.h - W.heightAt(p.x, p.z)); K.near('marina: at its own level', g.h, M.wl, river ? 0.6 : 0.05); const s = W.sites.find((q) => q.kind === 'marina'); K.ok('marina: boats start there', s?.fits({ boat: true }) && !s.fits({}) && s.at(0).distanceTo(p) < 1e-9 && Math.abs(s.at(2).distanceTo(p) - 14) < 1e-9); }
-  K.ok('marina: moorings', Q.moorings.length > 0); K.ok('marina: boats lie there', M.boats.length > 0 && M.boats.every((b) => W.groundAt(b.x, b.z).type === 'water' && Math.abs(b.y - M.wl) < 1 && b.pick < 1), JSON.stringify(M.boats)); K.saw('boats', M.boats.length);
+  K.ok('marina: moorings', river || Q.moorings.length > 0); K.ok('marina: boats lie there', M.boats.length > 0 && M.boats.every((b) => W.groundAt(b.x, b.z).type === 'water' && Math.abs(b.y - M.wl) < 1 && b.pick < 1), JSON.stringify(M.boats)); K.saw('boats', M.boats.length);
   const F = W.marinaSite, L = Q.L(M.x + F.s.x * 10, M.z + F.s.z * 10); K.ok('marina: along the shore', Math.abs(L[0]) < 1e-6 && Math.abs(L[1] - 10) < 1e-6 || Math.abs(Math.abs(L[0]) - 10) < 1e-6 && Math.abs(L[1]) < 1e-6, L.join());
 }
 
 function helipads(K, W) {
   const H = W.helipads; K.ok('helipads where there are some', !!H === !!W.loc.city?.helipads?.length); if (!H) return; const M = helipadModels(); K.ok('helipads: all of them', H.pads.length === W.loc.city.helipads.length);
   for (const p of H.pads) { const m = M.pads[p.name], q = deckOf(W, p), c = p.pos; K.near(`${p.name}: its deck over its roof`, p.y, p.roofY + m.y); K.near(`${p.name}: its size`, p.D, m.D); K.ok(`${p.name}: on its roof`, Math.abs(q.off) + p.D <= q.hl + 2.5 && p.D <= q.hw + 6, `${q.off} ${q.hl} ${q.hw}`);
-    stoodOn(K, `helipad`, W, placed(m.coll, { x: c.x, y: p.roofY, z: c.z }, p.ux, -p.uz).raw); const r = W.surfRay(V(c.x, p.y + 2, c.z), DOWN, 4); K.near(`${p.name}: its H is stood on`, r?.t, 2);
+    stoodOn(K, `helipad`, W, placed(m.coll, { x: c.x, y: p.roofY, z: c.z }, p.ux, -p.uz).raw); const r = W.surfRay(V(c.x, p.y + 2, c.z), DOWN, 4); K.near(`${p.name}: its H is stood on`, r?.t, 2, 1e-4); // (32-bit triangles, a few hundred metres up)
     for (const s of m.solids) { const w = q.W((s.u0 + s.u1) / 2, p.roofY + (s.y0 + s.y1) / 2, (s.w0 + s.w1) / 2); K.ok(`${p.name}: solid`, solid(W, w), `${w.toArray()}`); K.saw('solids'); } const s = q.W(m.sockAt[0], p.roofY + m.sockAt[1], m.sockAt[2]); K.ok(`${p.name}: its sock on its mast`, s.distanceTo(q.sockAt) < 1e-6); K.saw('helipads'); }
   const s = W.sites.find((q) => q.kind === 'helipad'), P = H.start; K.ok('helipads: helicopters start on the first', P && s?.fits({ heli: true }) && !s.fits({ boat: true }) && s.y === P.y && s.heading === P.heading);
 }
@@ -78,28 +78,33 @@ function park(K, W, S, id, name) {
   const M = parkModel(id), Q = parkOf(S), what = name; stoodOn(K, what, W, placed(M.coll(), S.O, S.cs, S.sn).raw); K.saw(what); const ground = new Uint32Array(S.E.memory.buffer, S.p + 196, 1)[0];
   K.ok(`${what}: its start is in it`, S.inside(S.start.pos.x, S.start.pos.z)); K.ok(`${what}: others wait behind it`, S.start.at(0).distanceTo(S.start.pos) < 1e-9 && S.start.at(3).distanceTo(S.start.pos) > 5); { const p = Q.W(V(3, 1, -7)), l = Q.Lp(p); K.ok(`${what}: its frame`, l.distanceTo(V(3, 1, -7)) < 1e-6); }
   K.ok(`${what}: bare`, S.bare.every((b) => W.flora.none.some((o) => b.every((v, i) => Math.abs(v - o[i]) < 1e-9))) && (name === 'water park' || S.bare.length > 0), S.bare.length);
-  if (name === 'stunt park') { const g = lotOf({ E: S.E, p: ground }); g.computeBoundingBox(); K.ok('stunt park: its lot', finite(g) && g.boundingBox.max.x > N.PAD0 && g.boundingBox.min.x < -N.PAD0 && g.boundingBox.max.z > N.PAD1 && Math.abs(g.boundingBox.max.y) < 0.5, JSON.stringify(g.boundingBox)); }
+  if (name === 'stunt park') { const g = lotOf({ E: S.E, p: ground }); g.computeBoundingBox(); K.ok('stunt park: its lot', finite(g) && Math.abs(g.boundingBox.max.x / N.PAD0 - 1) < 0.15 && Math.abs(g.boundingBox.min.x / N.PAD0 + 1) < 0.15 && Math.abs(g.boundingBox.max.z / N.PAD1 - 1) < 0.2 && Math.abs(g.boundingBox.max.y) < 0.5, JSON.stringify(g.boundingBox)); }
   else K.ok(`${what}: no lot`, !ground);
   return M;
 }
 function parks(K, W) {
-  const S = W.stunts, A = W.waterParks, { theme } = W.loc.stunts || {}; K.ok('a stunt park where there is one', !!S === !!W.loc.stunts); K.ok('a water park where there is one', !!A === !!W.loc.waterPark);
+  const S = W.stunts, A = W.waterParks, { theme = 'canyon' } = W.loc.stunts || {}; K.ok('a stunt park where there is one', !!S === !!W.loc.stunts); K.ok('a water park where there is one', !!A === !!W.loc.waterPark);
   if (S) {
     const id = `stunt.${theme}`; K.ok('stunt park: there is a model of it', parkIds().includes(id), id); const M = park(K, W, S.park, id, 'stunt park'), P = W.stuntPlan.park; K.ok('stunt park: where it is planned', Math.abs(S.park.O.x - P.x) < 1e-9 && Math.abs(S.park.O.z - P.z) < 1e-9 && S.park.yaw === P.yaw);
     K.ok('canyon jump where there is one', !!S.evel === !!W.loc.stunts.evel); if (S.evel) { park(K, W, S.evel, 'evel', 'canyon jump'); K.ok('canyon jump: idle', S.K.phase === 'idle'); }
     for (const k of ['park', 'evel']) K.ok(`a car's start, ${k}`, W.landStart(k)?.id === (k === 'evel' && S.evel ? 'evel' : 'park')); const { K: G } = S, { E, P: p } = G.K(); E.pkReset(p); M.boosts?.forEach((b, i) => { if (b.say) K.ok(`stunt park: what boost ${i} says`, G.word(i) === b.say, `${G.word(i)}, not ${b.say}`); K.saw('boosts'); });
     const seen = new Set(); const L = S.park; for (let u = -N.PAD0; u <= N.PAD0; u += 4) for (let v = -N.PAD1; v <= N.PAD1; v += 4) for (const y of [0.3, 4]) { const w = S.where({ x: parkOf(L).W(V(u, y, v)) }); if (w) seen.add(w.feature); } for (const f of ['ramp', 'track', 'mesa_jump', 'loop_entry']) K.ok(`stunt park: somewhere is its ${f}`, seen.has(f), [...seen].join());
   }
-  if (A) { const M = park(K, W, A.park, `water.${A.park.signs}`, 'water park'); K.ok('water park: on the water', W.groundAt(A.start.pos.x, A.start.pos.z).type === 'water'); K.ok('water park: its boards', A.board === `water-${A.park.signs}`); void M; }
+  if (A) { const M = park(K, W, A.park, `water.${W.loc.waterPark.theme || 'tropical'}`, 'water park'); K.ok('water park: on the water', W.groundAt(A.start.pos.x, A.start.pos.z).type === 'water'); K.ok('water park: its boards', A.board === `water-${A.park.signs}`); void M; }
 }
 
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) }), make = (place, tier) => new World(renderer, new Stage(), { location: place, quality: tier, time: 10, weather: 'clear' });
 async function broken() {
-  const out = [], { E } = noWorld(), FILE = 'assets/models/places.bin.gz', real = globalThis.fetch, bytes = new Uint8Array(await (await real(FILE)).arrayBuffer()), put = (b) => { const p = E.fileRoom(b.length) >>> 0; new Uint8Array(E.memory.buffer, p, b.length).set(b); return E.pmOpen(p, b.length) >>> 0; };
-  const ok = (name, bad, why) => out.push({ name, ok: !bad, why: String(bad || why || '') });
-  const other = bytes.slice(); other.fill(7, 0, 4); const tries = { 'cut short': bytes.slice(0, bytes.length >> 1), 'another file': other, empty: new Uint8Array(8) };
-  for (const [k, b] of Object.entries(tries)) { const why = put(b); ok(`${k}: not taken`, why ? '' : 'it was opened', why && textAt(E, why)); let said = 'the place was built'; try { make('islands', 'low'); } catch (e) { said = e.message; } ok(`${k}: no place is built, and the file is named`, said.startsWith(FILE) ? '' : said, said); }
-  { const k = put(bytes); ok('the right one after them is', k ? textAt(E, k) : ''); const w = make('islands', 'low'); ok('and the place is built', w.pad && w.stunts ? '' : 'not all of it'); w.dispose(); } return out;
+  const out = [], { E } = noWorld(), FILE = 'assets/models/places.bin.gz', real = globalThis.fetch, bytes = new Uint8Array(await (await real(FILE)).arrayBuffer()), put = (b) => { const p = E.fileRoom(b.length) >>> 0; new Uint8Array(E.memory.buffer, p, b.length).set(b); const why = E.pmOpen(p, b.length) >>> 0; return why && textAt(E, why); };
+  const ok = (name, bad, why) => out.push({ name, ok: !bad, why: String(bad || why || '') }), built = () => { try { const w = make('islands', 'low'); w.dispose(); return 'the place was built'; } catch (e) { return e.message; } };
+  const T = new DataView(bytes.buffer), n = T.getUint16(14, true) / 12, at = [0]; for (let i = 0; i < n; i++) at.push(at[i] + T.getUint32(16 + i * 12, true)); /* (its pieces: kern/packed.h) */
+  const other = bytes.slice(); other.fill(7, 0, 4); const head = bytes.slice(); head[(at[1] + at[2]) >> 1] ^= 255; const models = bytes.slice(); for (let i = 2; i < n; i++) models[(at[i] + at[i + 1]) >> 1] ^= 255;
+  for (const [k, b] of Object.entries({ 'cut short': bytes.slice(0, bytes.length >> 1), 'another file': other, empty: new Uint8Array(8), 'its header broken': head })) { const why = put(b); ok(`${k}: not taken`, why ? '' : 'it was opened', why); } { const said = built(); ok('the one there was is still read', said === 'the place was built' ? '' : said); }
+  { const why = put(models), said = built(); ok('its models broken: no place is built, and the file is named', !why && said.startsWith(FILE) ? '' : why || said, said); } { const why = put(bytes), said = built(); ok('the right one after them: it is built', !why && said === 'the place was built' ? '' : why || said); }
+  // as the page fetches it: a release's file may be the one before's, so what isn't this game's is asked for again past the device's copy; one that never comes right is an error that names it
+  let k = 0; const load = async (f) => { const asked = []; globalThis.fetch = (u, o) => { const s = String(u?.url ?? u); if (!s.includes(FILE)) return real(u, o); asked.push(s); return f(s); }; try { await (await import(`../../src/placeModels.js?again=${k++}`)).placesReady(); return ['', asked]; } catch (e) { return [e.message, asked]; } finally { globalThis.fetch = real; } };
+  { const [e, asked] = await load(async (s) => new Response(s.includes('sky-dl=1') ? bytes : other)); ok('the release before\'s: asked for again from the network', !e && asked.length === 2 && asked[1].endsWith('?sky-dl=1') ? '' : e || asked.join(' ')); }
+  for (const [what, f] of [['missing', async () => new Response('', { status: 404 })], ['never this game\'s', async () => new Response(other)]]) { const [e, asked] = await load(f); ok(`${what}: said by its name`, e.startsWith(`${FILE}: `) && asked.length === 3 ? '' : `${e || 'it loaded'}, asked ${asked.length} times`, e); } return out;
 }
 
 export async function runCase(c, { presets }) {

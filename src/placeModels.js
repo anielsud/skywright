@@ -7,7 +7,7 @@ import { textAt } from './placeK.js';
 
 function opened(b) {
   const { E } = noWorld(), u = new Uint8Array(b), p = E.fileRoom(u.length) >>> 0; if (!p) throw new Error('no memory left for it'); new Uint8Array(E.memory.buffer, p, u.length).set(u);
-  const why = E.pmOpen(p, u.length) >>> 0; if (why) throw new Error(`assets/models/places.bin.gz: ${textAt(E, why)}`); return true;
+  const why = E.pmOpen(p, u.length) >>> 0; if (why) throw new Error(textAt(E, why)); return true;
 }
 // (and what grows there: plantModels.js, a file of its own.)
 // Asked for at once, waited for only where a World is about to be made (main.js startFlight): the hangar needs none of it.

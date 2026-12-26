@@ -44,7 +44,7 @@ export async function runCase(c) {
     let flat = 0; for (let k = 0; k < n; k++) { const x = (rnd() * 2 - 1) * 3000, z = (rnd() * 2 - 1) * 3000, r = w.rawHeight(x, z), s = w.real.height(x, z); flat += r !== s ? 1 : 0; if (!(r === F.hereRaw(at, x, z) && s === F.hereLand(at, x, z))) bad.push(`by the airport (${x}, ${z}): ${r}, ${s}, now ${F.hereRaw(at, x, z)}, ${F.hereLand(at, x, z)}`); }
     if (!(flat > 100)) bad.push(`${flat} of ${n} points by the airport levelled`); if (!(on > 200 && on < n - 200)) bad.push(`${on} of ${n} points on ${tiles.size} built tiles`); say('heights past the core: drawn, levelled, surveyed', bad, n * 5, `, ${on} points on ${tiles.size} built tiles, ${flat} on levelled ground`);
   }
-  const surfs = [...(w.stunts?.sites || []).map((s, k) => [k ? 'evel' : `stunt.${w.loc.stunts.theme}`, s]), ...(w.waterParks ? [[`water.${w.waterParks.park.signs}`, w.waterParks.park]] : [])].map(([id, s]) => placed(parkModel(id).coll(), s.O, s.cs, s.sn)); if (surfs.length) {
+  const surfs = [...(w.stunts?.sites || []).map((s, k) => [k ? 'evel' : `stunt.${w.loc.stunts.theme || 'canyon'}`, s]), ...(w.waterParks ? [[`water.${w.loc.waterPark.theme || 'tropical'}`, w.waterParks.park]] : [])].map(([id, s]) => placed(parkModel(id).coll(), s.O, s.cs, s.sn)); if (surfs.length) {
     const o = new THREE.Vector3(), d = new THREE.Vector3(); let rays = 0, hits = 0, inside = 0; const bad = [];
     for (const m of surfs) for (let k = 0; k < Math.min(m.n, 1500); k++) {
       const q = Math.floor(rnd() * m.n) * 20, R = m.raw, u = rnd(), e = rnd() * (1 - u), at = (j) => R[q + j] * (1 - u - e) + R[q + 3 + j] * u + R[q + 6 + j] * e, x = at(0), y = at(1), z = at(2);

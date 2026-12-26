@@ -13,4 +13,4 @@ export const stuntOf = (W) => kept(W.stunts?.park, () => {
   const { link } = W.stuntPlan.park, L = layoutOf(cfg); return Object.assign(P, { L, XS: L.XS, lane: 3.5, link, jumpAim, gapAt, loopInfo: { ...loop, guide: F, frames: F.slice(loop.lead) }, site: { ...W.stuntPlan.park, atJump: !!link, fixed: cfg.x != null } });
 });
 export const leapOf = (W) => kept(W.stunts?.evel, () => Object.defineProperty(Object.assign(whole(W.stunts.evel, 'evel'), { P: evelFlight(JUMP_GAPS[W.loc.id]) }), 'phase', { get: () => W.stunts.K.phase, set(s) { W.stunts.K.phase = s; } }));
-export const waterOf = (W) => kept(W.waterParks?.park, () => { const P = whole(W.waterParks.park, `water.${W.waterParks.park.signs}`); return Object.assign(P, P.model.course, { course: COURSE, site: WATER_SITES[W.loc.id] }); });
+export const waterOf = (W) => kept(W.waterParks?.park, () => { const P = whole(W.waterParks.park, `water.${W.loc.waterPark.theme || 'tropical'}`); return Object.assign(P, P.model.course, { course: COURSE, site: WATER_SITES[W.loc.id] }); });

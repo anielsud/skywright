@@ -90,7 +90,7 @@ function stepVehicle(f, c, dt, real) {
   const { ac, world, effects, traffic } = f;
   ac.step(dt, f.env);
   if (f.clamp) holdDown(f, ac, world.pad);
-  const s1 = world.stunts?.drive(ac, dt), s2 = world.waterParks?.drive(ac, dt), stunt = s1 && s2 ? s1.concat(s2) : s1 || s2; // boost pads, big air, loops; the water park's ramps
+  const s1 = world.stunts?.K.drive(ac, dt), s2 = world.waterParks?.K.drive(ac, dt), stunt = s1 && s2 ? s1.concat(s2) : s1 || s2; // boost pads, big air, loops; the water park's ramps
   if (ac.diag.deepPens !== (f.pens ?? 0)) { // pushed out from deep inside a ramp/loop this frame (aircraft.js diag): which feature, for flight_end
     f.pens = ac.diag.deepPens; const w = world.stunts?.where?.(ac), k = w?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1;
   }
