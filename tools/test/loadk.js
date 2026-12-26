@@ -16,7 +16,7 @@ import { TUBES } from '../../src/shaders.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { differ } from './netkern.js';
-export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
+export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
 export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
 

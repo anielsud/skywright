@@ -14,6 +14,7 @@ import { hereOf, hereGone } from './fieldK.js';
 import { doIn, homeIs } from './worksK.js';
 import { asked } from './doors.js';
 import { crossing } from './netK.js';
+import { textAt } from './placeK.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -57,7 +58,7 @@ export class WorldK extends GroundK {
 // and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the crowd or the trees whose frame it is (peopleK.js, flora.js: kern/living.h)
 export const CITIES = new Map(); // (a city's number -> it: what kern/cityStream.h asks of its page's end, realCity.js, even while its World is being built)
 const cityAsks = () => Object.fromEntries(Object.entries({ cityWords: 'words', cityFit: 'fit', cityJob: 'job', cityBuf: 'buf', cityDrop: 'drop', cityFacades: 'facades', cityFacadesIn: 'facadesIn', citySite: 'site', cityGround: 'ground', cityChunk: 'chunk', citySolids: 'solids', cityUnbox: 'unbox', cityFar: 'farWords', cityIdle: 'idle' }).map(([k, f]) => [k, back((at, id, ...a) => CITIES.get(id)[f](...a) ?? 0)]));
-export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null }; const _p = new THREE.Vector3();
+export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null, files: null }; const _p = new THREE.Vector3();
 // The module is one, for as long as the page; what it keeps of a World (kern/here.h) is one of its places, with a heap of its own. K.E are the module's functions as that place's: each says which it is
 // for first, when the last call was for another. cur: the one the module is in; back there after whatever the page does while it is asked something.
 let raw = null, cur = 0; const AT = new Map(), BARE = { p: 0, k: null, w: null, here: null }; // (AT: a place -> what the page has of it, held by its functions)
@@ -89,6 +90,7 @@ function start() {
       ...cityAsks(), cityRaw: back((at, id, x, z) => CITIES.get(id).w.rawHeight(x, z)),
       door: back((at, who, what, a, b, c, d) => asked(who, what, a, b, c, d)), /* (what streams the ground) */
       clock: () => performance.now(), /* (kern/tunnelRun.h) */ m_tan: Math.tan, m_atan2: Math.atan2, m_near: crossing, /* (kern/netPage.h) */
+      fileAsk: back((at, id, path) => ASK.files.ask(id >>> 0, textAt(raw, path))), placeDoes: back((at, n, what, k, x) => ASK.files.does(n >>> 0, what, k, x)), /* (a place's files: kern/placeFiles.h, realworld.js) */
       ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)
     if (!raw) throw new Error('no WebAssembly here'); return { E: share(raw, functions(BARE)) };

@@ -109,9 +109,9 @@ static const char PLACES[] = R"PLACES({
   }
 })PLACES";
 // what the C++ here goes by of a place's entry
-struct Spot { double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false; };
+struct Spot { double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false, city = false, statue = false; };
 static Spot spotOf(const char* id) {
   Spot S; Json J(PLACES); J.obj([&](Json::Str at) { if (!at.is(id)) { J.skip(); return; } S.there = true;
-    J.obj([&](Json::Str k) { if (k.is("rwyH")) S.rwyH = J.num(); else if (k.is("water")) S.water = J.num(); else if (k.is("satGain")) S.satGain = J.num(); else if (k.is("townScale")) S.townScale = J.num(); else J.skip(); }); });
+    J.obj([&](Json::Str k) { if (k.is("rwyH")) S.rwyH = J.num(); else if (k.is("water")) S.water = J.num(); else if (k.is("satGain")) S.satGain = J.num(); else if (k.is("townScale")) S.townScale = J.num(); else if (k.is("city")) { S.city = true; J.obj([&](Json::Str a) { S.statue |= a.is("statue"); J.skip(); }); } else J.skip(); }); });
   return S;
 }

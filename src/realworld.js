@@ -20,7 +20,8 @@ import { setbacksHeader } from './layout/setbacks.js';
 import { openSetbacks } from './setbackTapes.js';
 import { Field } from './fieldK.js';
 import { textAt, TABLE } from './placeK.js';
-import { landE } from './worldK.js';
+import { landE, ASK } from './worldK.js';
+import { putIn } from './kernMod.js';
 import { openNet } from './netCols.js';
 import { gunzip, openWords } from './gunzip.js';
 import { bridgesFile, openBridges } from './bridges.js';
@@ -42,19 +43,11 @@ export function toLocal(meta, lat, lon) {
   const E = (lon - meta.lon0) * d * R * Math.cos(meta.lat0 * d), N = (lat - meta.lat0) * d * R;
   return [E * Math.cos(th) - N * Math.sin(th), -(E * Math.sin(th) + N * Math.cos(th))];
 }
-async function get(url, kind) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return kind === 'json' ? r.json() : kind === 'blob' ? r.blob() : r.arrayBuffer();
-}
+async function get(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }
 
 // a fetched file opened, or an error that names it
 async function opened(file, open) { try { return await open(); } catch (e) { throw new Error(`${file}: damaged or cut short (${e.message})`); } }
 
-// a stamped file, open(bytes, file). One the browser kept from before an update may be broken or the wrong one while the server's is right: then once more, straight from there (?sky-dl: sw.js); the server's own: the error
-async function fresh(file, z, open) {
-  try { return await open(z, file); } catch (e) { const again = typeof location === 'undefined' ? null : await get(file + '?sky-dl=1').catch(() => null); if (!again) throw e; return open(again, file); }
-}
 // a place's stored roads, opened and seen to be this game's: each World takes them once and changes what it took (its layout's), so the next has them opened again
 export class Net {
   constructor(id, file, z) { this.file = file; this.z = new Uint8Array(z); this.first = openNet(this.z, file); stamped(file, id, 'net', this.first.key); }
@@ -75,7 +68,7 @@ async function prefetchLayout(index, dir, [x, z]) {
 // tier, no resize). Sets D.hiBmp and D.farBmp, what is drawn (uniforms), and gives C++ their pixels, for the ground's, the grass's and the roofs' colours (2048 px is plenty)
 async function decodePhotos(D, hiB, farB, quality) {
   const texSize = quality === 'high' || quality === 'ultra' ? 4096 : 2048, fit = texSize < 4096 ? { resizeWidth: texSize, resizeHeight: texSize, resizeQuality: 'high' } : {};
-  [D.hiBmp, D.farBmp] = await Promise.all([createImageBitmap(hiB, D.loc.img ? {} : fit), createImageBitmap(farB, fit)]);
+  [D.hiBmp, D.farBmp] = await Promise.all([createImageBitmap(hiB, D.loc.img ? {} : fit), createImageBitmap(farB, fit)]); if (!D.p) return; /* (given up meanwhile) */
   D.photo(0, D.hiBmp, 2048); D.photo(1, D.farBmp, Math.min(2048, D.farBmp.width));
 }
 function pixels(bmp, size) {
@@ -89,40 +82,60 @@ function pixels(bmp, size) {
 // startAt(meta, osm): where the flight will start, about ([x, z]; the baked layout's chunks there fetched with the rest)
 export async function loadReal(loc, quality = 'high', onProgress, startAt = null) {
   const id = loc.id, key = id + ':' + quality;
-  if (cache.get(id)?.key === key) { cache.get(id).stream.prime(1500); return cache.get(id); } // (not awaited: see below)
-  const dir = BASE + id + '/', D = new RealData(loc), lay = layoutWanted();
-  try {
-    const want = D.wanted(), files = want.map(([, f, must]) => (must ? get(dir + f) : get(dir + f).catch(() => null))), photos = [get(dir + (loc.img?.[quality] || 'hi.jpg'), 'blob'), get(dir + 'far.jpg', 'blob')];
-    const cityZ = loc.city ? get(dir + 'city.bin.gz') : null; // a city's buildings (realCity.js)
-    const statue = loc.city?.statue ? get('assets/landmarks/liberty.glb').catch((e) => (console.warn('[landmarks] statue model', e), null)) : null; // the Statue of Liberty scan (realLandmarks.js; tools/liberty)
-    const brZ = loc.city ? get(dir + bridgesFile(quality)).catch((e) => (console.warn('[landmarks] bridges', e), null)) : null; // the landmark bridges, as models (bridges.js; tools/bake/bridges.mjs)
-    const sbZ = loc.city && lay && setbacksWanted() ? get(dir + 'setbacks.bin.gz') : null; // the baked setbacks (layout/setbacks.js)
-    const netZ = lay && netBakeWanted() ? get(dir + 'net.bin.gz') : null; // the World's roads (netCols.js)
-    const layIx = lay ? get(dir + 'layout/index.json', 'json').catch(() => null) : null; // (the baked road layout, #294: its index now, the start's chunks once meta and osm are in)
-    const all = [...files, ...photos, ...[cityZ, statue].filter(Boolean)]; for (const p of [...all, sbZ, netZ]) p?.catch(() => {}); /* (each is waited for below; one that fails before its turn is told of there) */
-    let done = 0; const tick = (p) => p.then((v) => { done++; onProgress?.(done / all.length); return v; }); await Promise.all(all.map(tick));
-    for (let k = 0; k < want.length; k++) { const b = await files[k]; if (b) D.take(want[k][0], b, dir); }
-    const layPre = layIx && startAt ? layIx.then((ix) => (ix ? prefetchLayout(ix, dir + 'layout/', startAt(D.meta, D.osm)) : null)).catch(() => null) : null;
-    for (const [k, f] of D.wanted().slice(want.length)) D.take(k, await get(dir + f), dir); // (what meta.json names: the measured ground's residuals)
-    await decodePhotos(D, await photos[0], await photos[1], quality);
-    D.ready(dir);
-    // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
-    // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
-    // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
-    D.stream.prime();
-    if (netZ) D.net = await fresh(dir + 'net.bin.gz', await netZ, async (z) => new Net(id, dir + 'net.bin.gz', z));
-    if (cityZ) D.city = await opened(dir + 'city.bin.gz', async () => openWords(await cityZ, 'SKC1')); // (tools/realworld/city.py: its header, then the building records; each tile's opened when it's first wanted)
-    // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
-    { const ix = layIx && (await layIx); if (ix) D.layout = { index: ix, dir: dir + 'layout/', pre: (await layPre) || new Map() }; } // (none baked here: null; the chunks themselves stream in: layout/runtime.js, the start's already here)
-    if (sbZ) D.setbacks = await fresh(dir + 'setbacks.bin.gz', await sbZ, (z, f) => opened(f, async () => { const b = await gunzip(z); return [b, setbacksHeader(b).key]; }).then(([b, its]) => { stamped(f, id, 'setbacks', its); return opened(f, async () => openSetbacks(b)); }));
-    { const z = await brZ; if (z) D.bridges = await openBridges(z, quality); }
-    { const b = await statue; if (b) try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(b, '')).scene; } catch (e) { console.warn('[landmarks] statue model', e); } }
-  } catch (e) { D.free(); throw e; }
+  if (cache.get(id)?.key === key) { cache.get(id).stream.prime(1500); return cache.get(id); } // (not awaited: see Load's WHOLE)
+  const D = new RealData(loc); try { await new Load(D, quality, onProgress, startAt).end; } catch (e) { D.free(); throw e; }
   D.key = key;
   cache.get(id)?.dispose();
   cache.set(id, D);
   return D;
 }
+
+// One load of a place: C++ has the list of its files, asks for each, opens the data's own and says when the page is to open one of the rest (kern/placeFiles.h, whose numbers these are)
+const TIERS = ['low', 'medium', 'high', 'ultra'], META = 0, OSM = 4, PHOTO = 8, PHOTO_FAR = 9, CITY = 10, STATUE = 11, NET = 12, LAYOUT = 13, SETBACKS = 14, BRIDGES = 15, WHOLE = 16, LOAD = 32, [OPEN, SHARE, DONE] = [0, 1, 2], loads = new Map();
+const WITHOUT = { [STATUE]: '[landmarks] statue model', [BRIDGES]: '[landmarks] bridges' }; // (said when it can't be had)
+const json = (b) => JSON.parse(new TextDecoder().decode(b));
+class Load {
+  constructor(D, quality, onProgress, startAt) {
+    const { E, loc } = D, lay = layoutWanted(), t = (s) => putIn(E, new TextEncoder().encode(s + '\0')); Object.assign(this, { D, E, quality, onProgress, startAt, dir: BASE + loc.id + '/', files: [], over: false }); this.end = new Promise((yes, no) => { this.yes = yes; this.no = no; });
+    const dir = t(this.dir), photo = t(loc.img?.[quality] || 'hi.jpg'); this.n = E.ldOpen(D.p, dir, photo, TIERS.indexOf(quality), (lay && netBakeWanted() ? 4 : 0) | (lay ? 8 : 0) | (lay && setbacksWanted() ? 16 : 0)) >>> 0; E.hfree(dir); E.hfree(photo); loads.set(this.n, this); E.ldGo(this.n);
+  }
+  // C++ asks for file k of it. What the page opens itself stays here (files), the rest's bytes go in
+  ask(id, k, path) {
+    const p = (this.files[k] = (async () => { const r = await fetch(path); if (!r.ok) throw new Error(`${path}: ${r.status}`); return k === PHOTO || k === PHOTO_FAR ? r.blob() : r.arrayBuffer(); })());
+    p.then((b) => this.came(id, k, path, b), (e) => { if (WITHOUT[k]) console.warn(WITHOUT[k], e); this.lost(id, e); });
+  }
+  came(id, k, path, b) {
+    if (this.over) return; const { E } = this; if (k >= PHOTO) { E.ldFile(id, 0, 0, 0); return; } const u = new Uint8Array(b), p = E.fileRoom(u.length) >>> 0; if (!p) { this.lost(id, new Error(`${path}: no memory left for it`)); return; }
+    new Uint8Array(E.memory.buffer, p, u.length).set(u); E.ldFile(id, 0, p, u.length);
+  }
+  lost(id, e) { if (this.over) return; const u = new TextEncoder().encode(e?.message ?? String(e)), p = putIn(this.E, u); this.E.ldFile(id, 2, p, u.length); }
+  // what C++ says of it, in the middle of a call: answered after it
+  does(what, k, x) {
+    if (what === SHARE) { this.onProgress?.(x); return; }
+    if (what === OPEN) { Promise.resolve().then(() => this.open(k)).then(() => this.opened(k), (e) => this.opened(k, e)); return; }
+    this.over = true; const why = what === DONE ? null : textAt(this.E, this.E.ldWhy(this.n)); Promise.resolve().then(() => { this.E.ldShut(this.n); loads.delete(this.n); if (why === null) this.yes(this.D); else this.no(new Error(why)); });
+  }
+  opened(k, e = null) { if (this.over) return; const { E } = this, p = e ? putIn(E, new TextEncoder().encode((e.message ?? String(e)) + '\0')) : 0; E.ldOpened(this.n, k, p, typeof location === 'undefined' ? 0 : 1); if (p) E.hfree(p); }
+  async open(k) {
+    const { D, dir, quality } = this, { id } = D.loc, z = await this.files[k], named = dir + { [CITY]: 'city.bin.gz', [NET]: 'net.bin.gz', [SETBACKS]: 'setbacks.bin.gz', [BRIDGES]: bridgesFile(quality) }[k]; if (this.over) return;
+    switch (k) {
+      // (all of the data is in by now: the JavaScript that reads more of meta.json and osm.json than C++ does has them parsed; the start's chunks of the layout begin to come)
+      case PHOTO: D.meta = json(await this.files[META]); D.osm = json(await this.files[OSM]); this.pre = this.startAt && this.files[LAYOUT]?.then((b) => prefetchLayout(json(b), dir + 'layout/', this.startAt(D.meta, D.osm))).catch(() => null); await decodePhotos(D, z, await this.files[PHOTO_FAR], quality); return;
+      // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
+      // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
+      // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
+      case WHOLE: D.ready(dir); D.stream.prime(); return;
+      case CITY: D.city = await opened(named, async () => openWords(z, 'SKC1')); return; // (tools/realworld/city.py: its header, then the building records; each tile's opened when it's first wanted)
+      case STATUE: try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(z, '')).scene; } catch (e) { console.warn(WITHOUT[STATUE], e); } return; // the Statue of Liberty scan (realLandmarks.js; tools/liberty)
+      case NET: D.net = new Net(id, named, z); return; // the World's roads (netCols.js)
+      // the baked road layout (#294; on unless ?layout=0: format.js layoutWanted): its chunks' bytes, decoded by the World; they stream in (layout/runtime.js), the start's already here
+      case LAYOUT: { let index; try { index = json(z); } catch { return; } if (index) D.layout = { index, dir: dir + 'layout/', pre: (await this.pre) || new Map() }; return; }
+      case SETBACKS: { const [b, its] = await opened(named, async () => { const u = await gunzip(z); return [u, setbacksHeader(u).key]; }); stamped(named, id, 'setbacks', its); D.setbacks = await opened(named, async () => openSetbacks(b)); return; } // the baked setbacks (layout/setbacks.js)
+      case BRIDGES: D.bridges = await opened(named, () => openBridges(z, quality)); // the landmark bridges, as models (bridges.js; tools/bake/bridges.mjs)
+    }
+  }
+}
+ASK.files = { ask: (id, path) => loads.get(Math.floor(id / LOAD))?.ask(id, id % LOAD, path), does: (n, what, k, x) => loads.get(n)?.does(what, k, x) };
 // the baked setbacks wanted (with the layout; ?setbacks=0 or SKY_SETBACKS=0: worked out at load, for comparisons)
 const setbacksWanted = () => globalThis.SKY_SETBACKS ?? !((typeof process !== 'undefined' && process.env?.SKY_SETBACKS === '0') || (typeof location !== 'undefined' && /[?&]setbacks=0\b/.test(location.search || '')));
 // a place's data, once it is loaded; null before
