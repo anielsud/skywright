@@ -11,7 +11,7 @@ export class GridsK {
     E.netSet(n, p, g[1], 0, 0, g[7], g[2], g[3], g[4], g[5], 0, putIn(E, K.props()), 0, g[6]); E.coreSet(w.half, w.size, w.waterLevel, w.loc.city ? 1 : 0);
     if (K.JH?.length) E.boxesSet(K.JH.length / 16, putIn(E, K.JH), putIn(E, K.JI), putIn(E, K.JD));
   }
-  out(q) { return new Int32Array(this.E.memory.buffer, this.E.netOut(), 32)[q]; }
+  out(q) { return new Int32Array(this.E.memory.buffer, this.E.netOut() >>> 0, 32)[q]; }
   // roads.js flattenGrid's and flattenHi's carving, then World.shoreSnap over the grid. kept: left in the module for the two below
   carve(H, R, st, bench, kept = false) { const E = this.E, p = putIn(E, H); E.carve(p, R, st, bench); H.set(new Float32Array(E.memory.buffer, p, H.length)); if (kept) { this.Hh = p; this.R = R; } else E.hfree(p); return H; }
   // roads.js cityGround: f fine cells a cell of its own; paved(x, z): whether a vertex is open ground (its height there aside)
@@ -22,7 +22,7 @@ export class GridsK {
   }
   // roadgrade.js RoadSurface's segments and their cells (roads.js roadSurface)
   segs(hs, skirt, bench, pieces) {
-    const E = this.E, ns = E.surface(this.Hh, this.R, hs, skirt, bench, pieces ? 1 : 0), nC = this.out(6), g = (q, T, n) => { const a = shareable(T, n); a.set(new T(E.memory.buffer, this.out(q), n)); return a; };
+    const E = this.E, ns = E.surface(this.Hh, this.R, hs, skirt, bench, pieces ? 1 : 0), nC = this.out(6), g = (q, T, n) => { const a = shareable(T, n); a.set(new T(E.memory.buffer, this.out(q) >>> 0, n)); return a; };
     return { nC, seg: g(0, Float32Array, ns * 9), start: g(1, Int32Array, nC * nC + 1), ids: g(2, Int32Array, this.out(5)), cs: g(3, Uint8Array, ns), sf: g(4, Uint8Array, ns) };
   }
   // roads.js cityGround's and roadSurface's, by the two above
