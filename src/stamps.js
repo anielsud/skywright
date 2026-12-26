@@ -21,7 +21,7 @@ export const STAMPS = /* stamps */ {
     "layout": "3737646:20968fa3",
     "setbacks": "087df086:bf505f84:9e4b0f27",
     "lanes": "5cc381c53200d8e64279e3d438681089:127ce35d:616a1c77 e7b46902 684506bd",
-    "farcity": "8d89b9cb"
+    "farcity": "704f575a"
   }
 } /* end */;
 export const wanted = (place, kind) => STAMPS[place]?.[kind]?.replaceAll(':', '-');
