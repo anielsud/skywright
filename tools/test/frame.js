@@ -1,11 +1,14 @@
-// A flight's frame, the page's side of kern/round.h: frame(), one call: your vehicle and all else that moves, then its crew, the camera and all that goes by it.
-// (fly() and see(): its two halves, for when something of the page's moves the vehicle in between: main.js F.steer.) What flies is told once (what it is made of: `parts`), what only the page knows goes in with each, and what happened comes back.
-import { clockOf } from '../../../src/trafficK.js';
-import { WorldK, noWorld } from '../../../src/worldK.js';
-import { NAV_U } from '../../../src/navLights.js';
-import { OldDisplays as Displays, whole } from './stepParts.js';
-import { seatsIn } from '../../../src/peopleK.js';
-import { happenings, handsOf, lent } from '../../../src/flightK.js';
+// A flight's frame by hand, for the suites that fly one (kern/round.h): frame(), one call: your vehicle and all else that moves, then its crew, the camera and all that goes by it. In the game kern/step.h has this done.
+// (fly() and see(): its two halves.) What flies is told once, what only the page knows goes in with each, and what happened comes back.
+import { clockOf } from '../../src/trafficK.js';
+import { WorldK, noWorld } from '../../src/worldK.js';
+import { NAV_U } from '../../src/navLights.js';
+import { DisplaysPart as Displays } from './pieces.js';
+import { seatsIn } from '../../src/peopleK.js';
+import { happenings, handsOf, lent, blockAt, handIn, handOut, kidOf } from '../../src/flightK.js';
+import { ASK } from '../../src/worldK.js';
+// a frame of the flight in one call, its World's own wind and ground -> what f does
+const whole = (ac, env, f) => { const was = ASK.env, K = WorldK.of(env.world); handIn(ac, env); ASK.env = env; try { return f(K.E, ...blockAt(ac), kidOf(ac)); } finally { ASK.env = was; handOut(ac); } };
 
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Round)
 const FLY = 15, IN = 29, OUT = 14; // (how many numbers fly() needs of In; all of In, the last of them kern/run.h's; Out)

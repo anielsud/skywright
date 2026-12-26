@@ -1,10 +1,10 @@
-// The flight's cameras, as the page has them: which view, which seat (stations.js), and which way it's been turned (kern/controls.h Look). Where the eye is and which way it looks: kern/cameras.h.
+// (the tests' own page side of the eye, for frame.js) The flight's cameras, as the page has them: which view, which seat (stations.js), and which way it's been turned (kern/controls.h Look). Where the eye is and which way it looks: kern/cameras.h.
 import * as THREE from 'three';
-import { clamp } from '../../../src/noise.js';
-import { stationEye } from '../../../src/stations.js';
-import { WorldK, noWorld } from '../../../src/worldK.js';
-import { lent } from '../../../src/flightK.js';
-import { walked } from '../../../src/peopleK.js';
+import { clamp } from '../../src/noise.js';
+import { stationEye } from '../../src/stations.js';
+import { WorldK, noWorld } from '../../src/worldK.js';
+import { lent } from '../../src/flightK.js';
+import { walked } from '../../src/peopleK.js';
 
 export const CAM_MODES = ['chase', 'cockpit', 'orbit', 'tower', 'flyby'];
 const _se = new THREE.Vector3(), IN = 22, OUT = 16, LIVE = 1, FLY = 2, WALKING = 32, WAYS = ['chase', 'cockpit', 'orbit', 'tower', 'flyby'], WALK = 5; // (cameras.h Eye::In, Out; what it forgets; its views)

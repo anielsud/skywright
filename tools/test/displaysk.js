@@ -18,7 +18,7 @@ const V = (...a) => new THREE.Vector3(...a);
 // all of it as it is now: what its glasses and head-up displays show, its needles, and which parts were said to be new since this was last asked
 const sum = (A) => { let h = 2166136261; const w = new Uint32Array(A.buffer, A.byteOffset, A.length >> 2); for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i], 16777619); return h >>> 0; };
 function taken({ E, p }) { const I = new Int32Array(E.memory.buffer, E.figuresNews(p) >>> 0, 12), L = [0, 4, 8].map((k) => [...I.subarray(k, k + 4)]).filter((r) => r[2]); I.fill(0); return L; }
-function shown(B, whole) {
+export function shown(B, whole) {
   const huds = B.solos.filter((q) => q.what === SOLO.HUD).map((q) => q.mesh), out = { rects: B.panels.reduce((n, g) => n + g.tex.userData.rects.splice(0).length, 0) + huds.reduce((n, h) => n + taken(h.numbers).length, 0), says: huds.flatMap((h) => [...h.says]) };
   if (whole) { out.pictures = B.panels.map((g) => sum(g.tex.image.data)); out.numbers = huds.map((h) => { const { E, p } = h.numbers; return sum(new Uint8Array(E.memory.buffer, E.figuresPicture(p) >>> 0, 512 * 512)); }); out.needles = needles(B); } return out;
 }
