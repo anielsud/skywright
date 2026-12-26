@@ -15,6 +15,7 @@
 // frame, nearest first; freed again far away; drawn with the rest of the city (kern/cityDraw.h) as the layer 'farCity' with one
 // flat-shaded program (far_city_low), no shadows. Here: the file, and the words of it the next mesh is made of.
 import { openWords } from './gunzip.js';
+import { putIn } from './kernMod.js';
 import { siteBytes } from './packs.js';
 import { stamped } from './stamps.js';
 
@@ -27,8 +28,21 @@ const SB = 4; // (relief groups a block a side)
 // Settings > Whole city to the horizon (main.js): off, none of it drawn or made
 export const FAR_ON = { on: true };
 
-// farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
-export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
+// farcity.bin: 'SKF2', uint32 header length, JSON header, then in pieces int16 words, each piece as columns (tools/bake/farPack.mjs) and made into words as it is opened (kern/farPack.h).
+// Its pieces, in order: a tile's low boxes, its tall ones; a relief group. { of: boxes a class } or { rg: the relief's row in the header }, size: bytes in the file (unzipped), words: how many come of them
+export const FAR_PACK = { v: 2, tag: 'SKF2', BOX: 21, TOP: 9, WALL: 5 };
+export function farPieces(H) {
+  const box = (of) => { const n = of.reduce((a, b) => a + b, 0); return n ? [{ of, size: n * FAR_PACK.BOX, words: n * 10 }] : []; };
+  return [...H.tiles.flatMap((t) => [...box([t[3]]), ...box(t.slice(4, 8))]), ...H.relief.map((rg) => ({ rg, size: rg[4] * FAR_PACK.TOP + rg[5] * FAR_PACK.WALL, words: rg[4] * 6 + rg[5] * 7 }))];
+}
+// (a level's cells along a group's side, and its steps of height in the file's quarter metres)
+export const reliefGrid = (H, lv) => [Math.round((FAR_CITY.G * H.tile) / FAR_CITY.RES[lv]), FAR_CITY.HQ[lv] * 4];
+function opened(H) {
+  if (H.v !== FAR_PACK.v) throw new Error(`format ${H.v}, this game reads ${FAR_PACK.v}`); const wall = Uint16Array.from(H.wall);
+  const put = (p) => (K, b, c) => { const w = putIn(K, wall), of = p.of ? putIn(K, Int32Array.from(p.of)) : 0, ok = p.of ? K.farBoxes(b, of, p.of.length, w, wall.length, c) : K.farRelief(b, p.rg[4], p.rg[5], ...reliefGrid(H, p.rg[0]), w, wall.length, c); K.hfree(w); if (of) K.hfree(of); return ok; };
+  return farPieces(H).map((p) => ({ size: p.size, bytes: p.words * 2, put: put(p) }));
+}
+export async function decodeFarCity(z) { const F = await openWords(z, FAR_PACK.tag, opened); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
 // a city's far city with the place's data (D.farCity), as its buildings are: those on the new streets, where there are any (cityFits.js). A file that isn't there, or isn't of this city: an error that names it
 const fileOf = (loc, squares) => squares?.fits?.far || `assets/real/${loc.id}/farcity.bin.gz`;
 // its bytes asked for as soon as the squares' index says which file it is (squares: a promise), beside all else a place needs; whatever goes wrong is told by withFar
