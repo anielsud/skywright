@@ -65,6 +65,7 @@ function coreWas(W, K) {
 }
 
 export async function runCase(c) {
+  (await import('../../src/worldK.js')).noWorld().E.squareForget(); /* (new squares another suite's case left in the session's module: the streets' window is then a finer one, longer than the 16 words these keep) */
   SoilK.prototype.fill = soilFill; /* (stand-in Worlds, with numbers of their own) */
   R = mulberry32(5); const out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, why: String(detail) }), add = (name, bad, detail = '') => ok(name, !bad, bad || detail), back = calm(), first = () => { const o = { bad: '' }; o.see = (b) => { o.bad ||= b; }; return o; };
   try { await CASES[c.what](c, { ok, add, first }); } finally { back(); } return out;
