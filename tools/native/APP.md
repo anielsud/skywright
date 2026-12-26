@@ -56,8 +56,8 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
     VERSION_CODE=N tools/native/app/build.sh --real Skywright.apk        # NATIVE_GAME=1: the C++ runs the game; else the page does, as in the browser
     tools/native/emulator.sh python3 tools/native/app/test_real.py       # over a stand-in for the web shell, and the update flow. Emulator only
 
-- **In the APK**, `assets/seed/`: the page's own files (about 700, 21 MB) and the whole manifest, `tools/manifest.py --seed`, stamped as a deploy is. **With no network at the very first start there is the page and no other file** (no models, textures or places): they are fetched on first use.
-- **The old web shell** (`native/`): at the first start the store can serve, its service worker is unregistered and its caches deleted, `localStorage` kept (`app/boot.html`, `Saves.java`). Its activity's name is kept, so a home screen icon still works.
+- **In the APK**, `assets/seed/`: the whole manifest, the page's own files and what a first start needs to get to the hangar (`assets/models`, `people`, `hangar`, `pictures`: `FIRST` in `tools/manifest.py`), 800 files, 56 MB (the APK: 53 MB), stamped as a deploy is (`--seed`). Seen on the emulator: with no network at the very first start the hangar is up. **Not in it:** places, `tex/`, `walls`, `sfx`, `traffic`: fetched on first use, so no flight elsewhere than what needs none of those has been tried offline.
+- **The old web shell** (`native/`): at the first start the store can serve, its service worker is unregistered and its caches deleted, `localStorage` kept (so what it had downloaded is fetched again: the first start of the new app wants a network) (`app/boot.html`, `Saves.java`). Its activity's name is kept, so a home screen icon still works.
 - **Saved vehicles.** They are in the web view's `localStorage` for `https://anielsud.github.io`. An update keeps them by itself if **all** of these stay the same: the app ID, the release signing key (and a higher version code; uninstalling wipes them),
   and the page's address, `https://anielsud.github.io/skywright/`, in the web view's default profile. Besides that, `skywright.*` entries are copied to `files/saves/` at every start and when the app goes to the back (written whole or not at all, the last 5, and always
   the newest that has vehicles; `thumbs`, `analyticsQueue` and `downloaded` are left out, the game makes them again). If the web view has none, the copy is put back before the game starts. Uninstalling or "clear data" removes both.
@@ -72,7 +72,7 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 2. **What the real build still needs:**
    - `kern/place.h` takes over `placeFile`;
    - the page says which parts of the screen are its own (`copied.mine`, as `app/page/app.js`): the game's page doesn't yet. Till the C++ runs the game (`NATIVE_GAME=1`) every touch is the page's;
-   - a first start with no network has the page and nothing else of `assets/`: see "The real app";
+   - places aren't in the APK: see "The real app";
    - not tried: the real site's manifest and packs (only small ones made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).
 3. **The release** (the owner's: not changed here). `.github/workflows/android.yml` still builds the web shell. For the C++ app it has to: build Filament for Android (`gfx/build/04_android.sh`, long: cache it) with the NDK; run
    `tools/native/app/build.sh --real Skywright.apk` with `SKYWRIGHT_KEYSTORE`, `SKYWRIGHT_KEYSTORE_PASSWORD`, `SKYWRIGHT_KEY_ALIAS` as now, `VERSION_CODE=${{ github.run_number }}` (**the same workflow**, so the number keeps rising: a new workflow
