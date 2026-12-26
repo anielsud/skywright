@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Traffic, parkedStatic } from '../../src/traffic.js';
 import { trafficModels } from '../../src/trafficModels.js';
 import { Stage } from '../../src/place.js';
-import { DMG, FAC_UTEX, updateBuildingLights } from '../../src/buildings.js';
+import { updateBuildingLights } from '../../src/buildings.js';
 import { STANDS } from '../../src/airportPlan.js';
 import { castersOf, shadowCfg } from '../../src/gfx/quality.js';
 import { oldField } from './ref/airfieldWas.js';

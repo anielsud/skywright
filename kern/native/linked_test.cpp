@@ -27,7 +27,7 @@ struct Ext { uptr at, n; }; struct Buf { i32 bytes, shared, from, n; }; struct P
 extern "C" {
 void kernThreadBegin(); void kernThreadEnd(); double p_clock();
 int build_jobRun(int, const u8*, u32, Ext*, int); const Out* build_jobAnswer(); void build_jobOver(); double* build_layoutJob();
-u32 inflate_room(); i32 inflate_gunzip(const u8*, u32, u8*, u32); void* inflate_xhalloc(u32); void inflate_xhfree(void*); void paint_reset(); void paint_tile(u32, int, const double*, int, const double*, double, double, u8*);
+u32 inflate_room(); i32 inflate_gunzip(const u8*, u32, u8*, u32); void* inflate_xhalloc(u32); void inflate_xhfree(void*); void paint_reset(); struct Cx; Cx* paint_waves(int, const double*, int, const Cx*); void paint_normals(int, const Cx*, double, u8*);
 void* game_jqNew(int); void game_jqFree(void*); int game_jqBegin(void*); void game_jqEnd(void*, int); int game_jqAsk(void*, int, int, int, int, int, int, double, double); int game_jqWorker(void*, int); int game_jqBack(void*, int, int); int game_jqNext(void*, int);
 void game_jqDone(void*, int); void game_jqSent(void*, int); void game_jqDid(void*, int); void game_jqLeaving(void*, int); int game_jqGone(void*); int game_jqJobs(void*);
 void game_worldIn(void*); void* game_worldNew(); void game_worldEnd(void*); double* game_worldUse(const void*); void* game_xhalloc(u32); void game_xhfree(void*); void* game_xaalloc(u32); void game_atrim(); double* game_events();
@@ -97,7 +97,11 @@ static void queued() {
   printf("the queue, two threads: %d jobs (%d on one, %d on the other), %d of a World gone dropped, %d pieces of ground freed, %d of them while jobs were still coming: %d differ\n", sent, w0, sent - w0, dropped, freed, soon, bad.load());
 }
 static std::vector<u8> NOISE;
-static void noise(int th) { const double oc[] = { 8, 60, 32, 30, 64, 15 }, tint[] = { 0.9, 1, 0.8 }; std::vector<u8> p(256 * 256 * 4); paint_reset(); paint_tile(7, 256, oc, 3, tint, 90, 1, p.data()); if (NOISE.empty()) NOISE = p; else same(th, "noise", "painted", p.data(), NOISE.data(), p.size()); }
+static void noise(int th) { /* (the wave picture, as src/paintK.js asks for it) */
+  const int S = 256; std::vector<double> w(S * 2), v; for (int k = 0; k < S; k++) { w[k * 2] = cos(6.283185307179586 * k / S); w[k * 2 + 1] = sin(6.283185307179586 * k / S); }
+  for (int k = 1; k < 24; k++) { const double x = k % 7 - 3, y = k % 5 + 1, a = 1.0 / k; for (double q : { x, y, a * x, a * y, cos(k * 1.7), sin(k * 1.7) }) v.push_back(q); }
+  std::vector<u8> p(S * S * 4); paint_reset(); paint_normals(S, paint_waves(S, v.data(), 23, (const Cx*)w.data()), 0.5, p.data());
+  if (NOISE.empty()) { NOISE = p; if (p[0] == p[400] && p[0] == p[4000]) wrong(th, "flat", "the waves", 0); } else same(th, "noise", "painted", p.data(), NOISE.data(), p.size()); }
 
 // the places of the game's module (kern/here.h): two at once, each with its own weather, map and memory, their calls in among each other's and the session's; left in turn and entered again,
 // round after round. What a place had is unmapped the moment it is left, so whatever still pointed there would crash. Each does what it did alone; the session's memory is as it was

@@ -7,7 +7,7 @@ import { glowTexture, M } from '../../../src/materials.js';
 import { Builder, buildingMaterial, C, wallPx } from '../../../src/buildings.js';
 import { FarLOD, standInInto } from '../../../src/farLod.js';
 import { batchParked } from '../../../src/parkedBatch.js';
-import { CONNECTORS, TAXI, ALS } from '../../../src/airportKit.js';
+import { ALS } from '../../../src/airportKit.js';
 import { STANDS } from '../../../src/airportPlan.js';
 import { RWY, RUNWAYS } from '../../../src/world.js';
 import { airportModel } from '../../../src/placeModels.js';
@@ -18,6 +18,7 @@ import { tarmacMaterial, REGION } from '../../../src/roadSurface.js';
 import { copyLook, setLook } from '../../../src/matLook.js';
 import { mulberry32 } from '../../../src/noise.js';
 
+const CONNECTORS = [{ z: 880, name: 'B' }, { z: 0, name: 'C' }, { z: -880, name: 'D' }], TAXI = { x0: 62, x1: 98 };
 const AIRPORT_FAR = 2500, PARKED_FAR = 800; let NOISE_MAP = null;
 // ---- pictures
 export function tilePixels(seed, s, octs, tint, base, amp) {
@@ -62,7 +63,7 @@ function chainTexture() {
 // what lies flat on the airfield or is seen through, as the World draws it: S, its shapes (sitesK.js airport)
 function groundMeshes(W, S) {
   const mesh = (name, geometry, material, up = 0) => { const m = new THREE.Mesh(geometry, material); m.name = name; m.position.y = up; m.receiveShadow = true; return m; }, over = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
-  const shTex = W.detailTexture(); shTex.repeat.set(2, 120);
+  const shTex = FIELD.detailTexture(); shTex.repeat.set(2, 120);
   const L = [mesh('runway shoulders', S.edge, new THREE.MeshStandardMaterial({ color: 0x77777a, map: shTex, roughness: 0.95, ...over }), 0.025), mesh('blast pads', S.blast, new THREE.MeshStandardMaterial({ map: blastTexture(), roughness: 0.9, ...over }), 0.03),
     mesh('perimeter fence', S.fence, new THREE.MeshStandardMaterial({ map: chainTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.3 }))]; // (map + alphaTest + double-sided: the same shader as flora's impostor cards, compiled anyway)
   L[2].receiveShadow = false; if (S.road) L.push(mesh('landside road', S.road, tarmacMaterial(roadRegion(W)))); return L;
