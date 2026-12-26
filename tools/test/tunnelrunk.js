@@ -42,7 +42,7 @@ function surface() {
 async function openNew(design, tier, made, late) {
   const P = page(), S = surface(), said = [], captured = [], create = document.createElement, link = makeLink(), settings = { units: 'metric' }; Object.assign(globalThis, { SKY_LINK_LATE: late }); try { await link.open(); } finally { delete globalThis.SKY_LINK_LATE; }
   const audio = { ctx: {}, airBus: 1, bedGain: (...a) => said.push(a), play() {}, tick() {} }, g = tunnelPage({ link, audio, settings, analytics: { capture: (k, p) => captured.push(p) }, canvas: S, leave() {} }); let t = null, due = null; const cross = () => { document.createElement = (k) => (k === 'div' ? P.root : create(k)); try { g.tell(); link.frame(); g.draw(); } finally { document.createElement = create; } };
-  link.way.shelf.frame = () => { if (due != null) t.frame(due); due = null; }; t = new WindTunnel({ way: link.way, tier, render: (scene, cam) => cam.updateMatrixWorld(), track: {}, collectGpu: () => ({ geo: [], tex: [] }) }); const done = t.open(JSON.parse(JSON.stringify(design))); await done; for (let i = 0; i < (late ? 20 : 1); i++) cross(); made.push(t); t.camera.updateMatrixWorld(); said.length = 0;
+  link.way.shelf.frame = () => { if (due != null) t.frame(due); due = null; }; t = new WindTunnel({ way: link.way, tier, render: (scene, cam) => cam.updateMatrixWorld(), track: {} }); const done = t.open(JSON.parse(JSON.stringify(design))); await done; for (let i = 0; i < (late ? 20 : 1); i++) cross(); made.push(t); t.camera.updateMatrixWorld(); said.length = 0;
   return { t: Object.create(t, { frame: { value: (dt) => { due = dt; cross(); } }, exit: { value: (why) => g.note(why) } }), P, S, said, captured, settings };
 }
 async function open(Class, design, tier, made) {

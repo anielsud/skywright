@@ -16,7 +16,7 @@ import { TunnelK } from './tunnelK.js';
 const AOA = [-10, 35], BUDGET = { low: 2.5, medium: 3.5, high: 5, ultra: 6 };
 
 export class WindTunnel {
-  // opts: { way (the link's: none, and nothing is told), tier, render(scene, camera, dt), collectGpu, keepGpu() (resources not to free), settle() (its materials warmed), track: { plane, kind, design_hash } }
+  // opts: { way (the link's: none, and nothing is told), tier, render(scene, camera, dt), settle() (its materials warmed), track: { plane, kind, design_hash } }
   constructor(opts) {
     this.o = opts; this.tier = FLOW_TIERS[opts.tier] ? opts.tier : 'medium'; this.ready = false; this.closed = false;
     const K = (this.K = new TunnelK()); this.st = K.st; this.piv = K.piv; this.perf = K.perf; this.budget = BUDGET[this.tier];
@@ -95,10 +95,9 @@ export class WindTunnel {
 
   // ---------- close ----------
   exit() { if (!this.closed) this.o.onExit?.(); } // (by a tool's hand)
-  // Free everything the tunnel put on the GPU (geometry, textures) except what keep has.
+  // all it had given back (what the core drew it with goes with its layers)
   dispose() {
     this.closed = true; removeEventListener('resize', this.onResize); this.K.shut(); if (!this.scene) return;
-    const res = this.o.collectGpu?.(this.scene) || { geo: [], tex: [] }, keep = this.o.keepGpu?.() || { geo: new Set(), tex: new Set() }; for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
     this.room.sign.dispose(); this.flow.dispose(); this.scene.clear(); this.scene = null; this.ac?.end();
   }
 }

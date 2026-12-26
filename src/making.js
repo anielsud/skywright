@@ -40,7 +40,7 @@ import { clamp } from './noise.js';
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 const MOON_AGE = { full: 14.77, half: 7.38, crescent: 3.5, new: 0 }; // (days; 'real' keeps today's phase)
 // Geometries, materials and textures reachable from a scene (including material uniforms such as custom shader maps).
-export function collectGpu(root) {
+function collectGpu(root) {
   const geo = new Set(), mat = new Set(), tex = new Set();
   const addTex = (v) => { if (v?.isTexture) tex.add(v); else if (Array.isArray(v)) v.forEach(addTex); };
   root.traverse((o) => {

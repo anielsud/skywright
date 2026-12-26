@@ -18,7 +18,6 @@ import { Pacer, PACE_MODES } from './pacer.js';
 import { Sounds } from './soundK.js';
 import { link } from './link.js';
 import { RunK, TIERS } from './runK.js';
-import { collectGpu } from './making.js';
 import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
 import { Controls, ACTS } from './controls.js';
 import { ControlsK } from './controlsK.js';
@@ -203,7 +202,7 @@ const leaveTunnel = () => { link.do('run.tunnel', 0); link.frame(); };
 const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leaveTunnel, shown(on) { $('#hangar-ui').style.display = on ? 'none' : ''; audio.music(!on); } });
 function openTunnel() {
   const design = cloneDesign(hangar.design), st = analyze(design);
-  tunnel = new WindTunnel({ way: link.way, tier: qualityTier(), collectGpu, keepGpu: () => collectGpu(hangar.scene), onExit: leaveTunnel,
+  tunnel = new WindTunnel({ way: link.way, tier: qualityTier(), onExit: leaveTunnel,
     render: (scene, cam) => gfxCore.frame(cam, { scene, background: scene.background, fog: scene.fog, view: 'tunnel', tunnel }), // (#642: the render core)
     settle: async () => { gfxCore.loading(true); try { await gfxCore.settle(20000, 'tunnel'); } finally { gfxCore.loading(false); } }, /* (#642 D1: the tunnel's outputs warmed behind its opening screen) */
     track: { plane: planeLabel(design), kind: planeKind(st), design_hash: designSummary(design, st, buildStats.base).design_hash } });

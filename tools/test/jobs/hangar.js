@@ -119,17 +119,6 @@ function buildHash(B) {
   return { hash: h.toString(16), meshes, mb: +(bytes / 1048576).toFixed(1) };
 }
 
-// the geometries and textures a scene draws with that another scene doesn't (the tunnel's own, not the hangar's it shares)
-function tunnelOwn(scene, other) {
-  const collect = (root) => { const out = new Set(); root?.traverse((o) => {
-    if (o.geometry) out.add(o.geometry);
-    if (o.skeleton?.boneTexture) out.add(o.skeleton.boneTexture);
-    for (const m of [].concat(o.material || [])) if (m) for (const v of Object.values(m)) { if (v?.isTexture) out.add(v); else if (Array.isArray(v)) v.forEach((x) => x?.isTexture && out.add(x)); }
-    for (const m of [].concat(o.material || [])) for (const v of [...Object.values(m?.uniforms || {}), ...Object.values(m?.userData?.U || {})]) if (v?.value?.isTexture) out.add(v.value);
-  }); return out; }; // (as main.js collectGpu, which the tunnel's dispose frees by; not the scene's environment, a render target it frees itself)
-  const keep = collect(other), own = collect(scene); for (const r of keep) own.delete(r); return own;
-}
-
 async function tunnel(T, name) {
   const S = T.S, d = S.presets.find((p) => p.name === name);
   if (!d) throw new Error(`no stock vehicle named ${name}`);
@@ -155,16 +144,15 @@ async function tunnel(T, name) {
     // (the tunnel's own work per drawn frame: information, not a verdict. Its smoke retraces to a time budget per frame
     // (tunnelFlow.js update), so neither ms nor lines per frame is a machine-independent count; no timing verdicts)
     if (perf.frames) T.log(`${name}: the tunnel's own work ${perf.cpuMs.toFixed(1)} ms a frame over ${perf.frames} timed frames (${perf.lines} smoke lines)`);
-    // what the tunnel holds that the hangar doesn't: each must be disposed when it closes. (Not a before/after count of
-    // the renderer's memory: textures the game is still loading in the background, e.g. the flight textures preloaded
-    // after boot, can arrive between the two counts and read as a leak on a busy machine.)
-    const own = tunnelOwn(t.scene, S.hangar.scene), freed = new Set();
-    for (const r of own) r.addEventListener('dispose', () => freed.add(r));
+    // what the tunnel holds that the hangar doesn't, each given back when it closes: its vehicle's shapes and its smoke (C++'s), its sign's
+    // picture, its layers in the core. (Not a before/after count of the core's memory: textures the game is still loading in the
+    // background can arrive between the two counts and read as a leak on a busy machine.)
+    const L = S.gfx.core.layers.live, layers = () => [...L.keys()].filter((k) => /^tunnel/.test(k)), B = t.ac.built, { sign } = t.room, { flow } = t, had = [layers().length > 1, !!B.V, !!flow.p, !!sign.image]; let signs = 0; sign.addEventListener('dispose', () => signs++);
     t.exit();
     await T.until(() => !S.tunnel && !document.getElementById('tunnel-ui'), { what: 'the tunnel to close', timeout: 30 });
-    const mem1 = await hangarSettled(), kept = [...own].filter((r) => !freed.has(r));
-    T.check("closing it frees what it used (everything the tunnel held that the hangar doesn't)", own.size > 0 && kept.length === 0,
-      `${own.size - kept.length} of ${own.size} geometries and textures disposed${kept.length ? `; kept: ${kept.slice(0, 5).map((r) => `${r.type} ${r.name || r.uuid.slice(0, 8)}`).join(', ')}` : ''}; the core's meshes ${mem0.meshMB} -> ${mem1.meshMB} MB, textures ${mem0.texMB} -> ${mem1.texMB} MB`);
+    const mem1 = await hangarSettled(), kept = [...layers(), ...(B.V ? ['its vehicle'] : []), ...(flow.p ? ['its smoke'] : []), ...(signs ? [] : ['its sign'])];
+    T.check("closing it frees what it used (everything the tunnel held that the hangar doesn't)", had.every(Boolean) && !kept.length,
+      `it had its layers, vehicle, smoke and sign: ${had.join()}${kept.length ? `; kept: ${kept.join(', ')}` : ''}; the core's meshes ${mem0.meshMB} -> ${mem1.meshMB} MB, textures ${mem0.texMB} -> ${mem1.texMB} MB`);
     return `${sw.points}-point sweep, pivot swung; meshes ${mem0.meshMB} -> ${mem1.meshMB} MB`;
   } finally {
     if (S.tunnel) S.tunnel.exit(); // (a failed check above: leave the hangar as the next step expects it)
