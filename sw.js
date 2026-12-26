@@ -13,6 +13,8 @@ const GEO = 'skywright-geo-v1';
 // served from them without asking the network again. A request with ?sky-dl=1 is the game's download: straight to the
 // network (a changed file must not come from the cache), stored by the game itself.
 const ASSETS = 'skywright-assets-v1';
+// the new roads' squares (some 19,000 files): a cache for each of their four kinds, as src/packs.js keeps them (one of them all can't be listed)
+const SQUARES = 'skywright-squares-', SQ = /\/assets\/real\/\w+\/squares\/([nftp])\//;
 const MANAGED = /\/(assets|tex)\//;
 const GEO_HOSTS = /^https:\/\/(s3\.amazonaws\.com\/elevation-tiles-prod|tiles\.maps\.eox\.at)\//;
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',
@@ -25,7 +27,7 @@ const precache = () => caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => 
 // The very first install takes over at once and precaches after: the page reloads into it straight away, cross-origin
 // isolated (index.html), not after the whole game has downloaded a second time.
 self.addEventListener('install', (e) => { e.waitUntil((self.registration.active ? precache() : Promise.resolve()).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== REAL && k !== HANGAR && k !== GEO && k !== ASSETS).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(() => caches.open(CACHE)).then((c) => c.match('index.html')).then((had) => (had ? null : precache().catch(() => {})))); }); // (not precached at install: now, in control already)
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== REAL && k !== HANGAR && k !== GEO && k !== ASSETS && !k.startsWith(SQUARES)).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(() => caches.open(CACHE)).then((c) => c.match('index.html')).then((had) => (had ? null : precache().catch(() => {})))); }); // (not precached at install: now, in control already)
 // Cross-origin isolation (#404: SharedArrayBuffer, the worker pool's shared ground). GitHub Pages can't send headers, so
 // every response served here gets COOP/COEP (the page, and the workers' scripts: a worker is isolated by its own
 // script's headers). Everything the game fetches from other hosts is CORS (geostream.js, analytics.js), which
@@ -69,7 +71,7 @@ self.addEventListener('fetch', (e) => {
   const isDoc = req.mode === 'navigate', url = new URL(req.url), mine = url.origin === location.origin;
   if (mine && url.searchParams.has('sky-dl')) { e.respondWith(fetch(req).then(iso)); return; } // (the game's download: src/predownload.js)
   const managed = mine && MANAGED.test(url.pathname);
-  const store = req.url.includes('/assets/real/') ? REAL : req.url.includes('/assets/hangar/') ? HANGAR : managed ? ASSETS : CACHE;
+  const store = SQ.test(url.pathname) ? SQUARES + SQ.exec(url.pathname)[1] : req.url.includes('/assets/real/') ? REAL : req.url.includes('/assets/hangar/') ? HANGAR : managed ? ASSETS : CACHE;
   const put = (resp) => { if (resp.ok) { const copy = resp.clone(); caches.open(store).then((c) => c.put(req, copy)); } return resp; };
   // a refusal (429: GitHub Pages' rate limit; 5xx) is never what the game gets if a copy is stored: the copy instead.
   // With none stored, tried again a couple of times first (Retry-After, at most 5 s)

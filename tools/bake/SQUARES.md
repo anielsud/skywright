@@ -1,0 +1,81 @@
+# From the final squares to the live game: New York's new roads
+
+Checked in the code and by running every step for the 1,129 test squares (2026-12-24). The whole switch was then run once on a copy of the site with the whole city (4,844 squares); the sizes in 3 are that copy's.
+`P` is the drawing's folder (`tools/proto` on its own branch), `O` is `P/stages/out`, `S` is `assets/real/nyc/squares`.
+
+**The switch itself is one file**: `assets/real/nyc/squares.json`. With no squares in it (as committed today) the game is the old one; with squares, the new roads are on wherever there is one.
+Squares, parts, traffic and buildings must all be made of the **same drawing**; only the buildings are checked for it (`fits.mjs`, `squares_index.mjs`, `src/cityFits.js`), and only by which squares there are.
+
+## 1. Bake, in this order
+
+| | command | gives |
+|---|---|---|
+| ground | `P/plan/bake_build.sh <tmp>`; make two empty folders; `BAKE_THREADS=3 BAKE_PACK=<n> BAKE_FAR=<f> <tmp>/bake_ground O/design_city - 15 2` (four more numbers, `a0 a1 c0 c1`: only those squares) | `<n>/<a>_<c>.gz`, `<f>/<a>_<c>.gz` |
+| traffic | `P/plan/bake_traffic.sh design_city design_city_b <folder under O>` | `<a>_<c>.bin.gz`, `check.json`, `index.json` |
+| parts | `clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o <tmp>/parts` | |
+| buildings | in P: `O/buildings/bin/buildings --city <game>/assets/real/nyc/city.bin.gz --plan O/traffic_work/plan.bin --squares O/design_city --els O/design_els_r3 --els O/design_rail_c --out <folder> --threads 3 --fronts` (`--fronts`: version 4, the ground before each street wall, which this game needs; about a minute) | `setbacks.bin.gz`, `report.json` |
+
+Traffic must be baked against **all** squares: a folder of some leaves the sidewalks out everywhere else (`traffic_x`: 7,809 walk lines on the test squares, 135,100 with all). The files in `O/traffic` (15:03) are too old for the game: no `l_merge_dm`, `l_split_dm`, which `kern/ways.h` insists on. Bake the city **in one run, without ranges** (93 s, 3.8 GB of memory): baked in ranges, squares on either side of a cut disagree by a centimetre or more, or by a whole link, and the suite `ways` fails (32 links of 169,742 with three cuts).
+
+## 2. Put in place, in this order
+
+1. Copy `<n>` to `S/n`, `<f>` to `S/f`, the traffic to `S/t` **with `.bin.gz` renamed `.gz`** (not its two `.json`). Near and far must be the same squares, and no traffic where there is no ground.
+2. `<tmp>/parts squares S O/design_els_r3 O/design_rail_c O/props` writes `S/p/*.gz` and `S/p/names.txt`; `<tmp>/parts library S/parts.gz tools/bake/parts.txt O/design_els_r3 O/design_rail_c O/props`. The new road signs are one more such folder, last in both (the road pipeline's `plan/signs`: its `parts.bin.gz` and its squares): gantries, posts and panels are parts like the others, and what is written on the panels goes into the same `p` files (`kern/parts.h` Board, Mark). Left out, all is as before. (Three squares and the library made again: the same bytes.)
+3. `node tools/bake/fits.mjs <setbacks.bin.gz> S` writes `S/buildings.gz` (2 s).
+4. `node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc S` writes `S/farcity.bin.gz` (11 s).
+5. `node tools/bake/squares_index.mjs S --off 'pier*,parapet*,barrier*,portal*,gallery*,tunnel_lamp,sign_*'` writes `assets/real/nyc/squares.json`. Always last. `--off` names the parts the ground files still have in them (piers, railings, tunnel fronts) and the traffic bake's own signs and posts, which `kern/signs.h` draws. The index counts the squares with road signs (`signs`): with any, `kern/signs.h` makes no gantries and no one-way arrows on the squares; street names and stop signs it always makes. `tools/bake/city_in.sh WORK TRAFFIC OUT [SIGNS]` does steps 1 to 5 into a new folder, but writes the index to `OUT/index.json`. Add `--water` only once the squares have rivers of their own.
+6. Take the line `assets/real/nyc/squares` out of `.gitignore`; `S` must be a real folder, not a link (`tools/manifest.py` follows none).
+7. Trim the old layout, now that `squares.json` says where there are squares, and make again what is keyed to its index:
+   `node tools/bake/layout_trim.mjs nyc` says what would go; with `--write` it does it (1,917 of 3,021 chunks, 42.7 MB). Then, each with `node --import ./tools/test/node/setup.mjs`: `tools/bake/setbacks.mjs nyc` (16 s), `lanes.mjs nyc` (38 s), `groundmap.mjs nyc` (55 s). Delete the old `assets/real/nyc/farcity.bin.gz`.
+   If the shore or the set of squares changed: `<venv python> P/plan/draw/sea_mask.py <WORK>/in assets/real/nyc/squares.json tools/bake/nyc_sea.png`, then `python3 tools/bake/sea_heights.py` (the coarse heights round the city, far.bin.gz, are sea where the squares or the photograph have sea: no false islands or shoals at the city's edge) and `node --max-old-space-size=8000 --import ./tools/test/node/setup.mjs tools/bake/net.mjs nyc` (the older roads' network stands on those heights).
+   Then `python3 tools/bake/edge_photo.py` (the aerial photographs take the squares' green where the city ends) and step 4 and 5 again, as roofs are coloured from the photographs; and `node --import ./tools/test/node/setup.mjs tools/bake/bridges.mjs nyc`, as the landmark bridges stand on the squares' ground.
+8. `node tools/test/node/run.mjs`. The suites `newroads`, `parts`, `ways` run their real-square cases only when `S` is there; `farcity`, `horizonk`, `gunzipkern` read the far city that `squares.json` names (`tools/test/farfile.js`).
+
+**On the site the squares are in packs only.** The deploy runs `tools/manifest.py --site`: everything under a `squares/` folder is put in `assets/packs/` and its single file deleted (never run `--site` in a checkout; it is meant for the deploy's own copy). The page reads such a file with `siteBytes()` (`src/packs.js`): from the device's cache; not there, its whole pack is fetched, cut up and kept; on a local server, which has no manifest, the single file. Who else reads single files: `sw.js` when a file is not in a cache, and browsers without a service worker; neither needs the squares' (`siteBytes` works without `sw.js`).
+
+**Near ground, parts and traffic (`n`, `p`, `t`) come after the launch.** Their packs are blocks of 10 x 10 squares (4 km), marked as later in the manifest; the block round the airfield comes at launch. Once the hangar stands, a thread of its own (`src/packWorker.js`) fetches them all, those nearest the player first; a square the game asks for has its pack fetched at once. After that everything is on the device, as before.
+`assets/manifest.json` (made by the deploy) has three more numbers a pack for it: `[path, size, hash, later (0 or 1), x, z]`.
+
+## 3. Sizes (MB)
+
+| | whole city |
+|---|---|
+| `n` near ground | 98.5 |
+| `t` traffic | 51.8 |
+| `f` far ground | 26.7 |
+| `p` parts | 16.1 |
+| `parts.gz`, `buildings.gz`, `farcity.bin.gz` | 0.05, 2.1, 16.7 |
+| **new** | **211.8** |
+| old files gone or smaller: layout 42.7, old far city 16.6, ground map 2.8, lanes 1.1; setbacks 0.9 bigger | -62.3 |
+
+| | today | after |
+|---|---|---|
+| download before the hangar opens | 296.8 | **282.0** |
+| in the background after it | 0 | 164.3 (81 packs, the largest 4.9) |
+| in all | 296.8 | 446.4 |
+| whole site | 642.7 | **781.4** (993.2 with the single files left in) |
+
+The start-up bake's few files (`assets/boot/`) are in neither column. What fills the 282: New York 119 (far ground 27, old layout 20, `city.bin` 17, far city 17, the rest 38), canyon 43, Lauterbrunnen 37, walls 24, models 11, pictures 10, hangar 10, sounds 6, islands 6, all else 14.
+What more there is to be had, none of it needed: the other packed files' single copies (234.5 MB of the site), at the price of the second way to a file when a pack fails; `f`, or the other places, in the background too.
+Every new bake also adds its size to the git history.
+
+The new roads' cars have a file of their own, `assets/traffic/far.bin.gz` (47 KB): each body's farthest level, about 120 triangles, made by `tools/traffic/far.mjs` from the bodies' own models (run it again when they change). Without it the level before is drawn.
+
+## 4. Old New York files
+
+| file (MB) | at the switch |
+|---|---|
+| `farcity.bin.gz` (16.6) | delete: the index's `far` names the new one, and the suites follow it |
+| `layout/`: 1,917 of its 3,021 chunks (42.7) | `tools/bake/layout_trim.mjs` deletes those that touch a square, which `src/layout/runtime.js` never fetches, and takes them out of `index.json`. The other 1,104 (20.1) are New Jersey and the rim: stay. Setbacks, lanes and ground map are keyed to that index: bake them again (2, step 7; the suites `layoutcheck` and `bakekeys` hold them to it) |
+| `trees.bin.gz` (3.0) | not before a change in `src/flora.js`: without the file it returns early and leaves out the cells the squares' own trees are in |
+| `groundmap.png` (4.3) | stays for New Jersey; baked again on the trimmed layout it is empty over the squares: 1.55 |
+| `setbacks.bin.gz` (0.25) | stays: 2,500 buildings outside the drawing are still built the old way, and without it `src/realCity.js` works out the whole old road index at load |
+| `signs.json.gz` (0.67) | stays: New Jersey's signs, and the gantries on the new roads as long as the bake has no road signs |
+| `net.bin.gz`, `roads.bin.gz`, `lanes.bin.gz`, `structures.json`, `osm.json` (12.0) | stay: New Jersey's roads and traffic, rails, place names. A cut to New Jersey would need a bake of its own |
+| `city.bin.gz` (17.3) | stays, **unchanged**: a building is known by its place in it |
+| `bridges*.bin.gz`, `hi.*`, `far.*`, `fine.bin.gz`, `geo.bin`, `cover.png`, `canopy.bin.gz`, `meta.json`, `card.jpg` | stay: landmark bridges, land, photos, parks, the menu |
+
+## 5. Old code
+
+None can be deleted at the switch. New Jersey and the other three places (canyon, islands, Lauterbrunnen) still use the baked layout (`src/layout/`), the old roads (`src/roads.js`, `src/net*.js`, `src/laneGraph.js`, `src/laneBake.js`), the setbacks (`src/setback.js`, `src/layout/setbacks.js`) and their bakes. `src/layout/runtime.js` also starts the squares' own streaming, and people need `world.layout` (`src/crowd.js`), so New York keeps a layout index even if it were empty.
+Once New Jersey has squares too, only New York's own can go: `src/groundMap.js`, `src/streetTrees.js`, `src/fineGround.js`, the setbacks' tape (`src/layout/setbacks.js`) and `farcity.mjs` without a folder. `src/setback.js` stays even then: the other places' villages use it (`src/villageK.js`, `src/realBuildings.js`, `src/destruction.js`).

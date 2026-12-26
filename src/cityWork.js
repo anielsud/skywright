@@ -5,7 +5,8 @@
 //  'foot'  a low tile: its building lines (a road index's segments, flat), whether the layout's surface is what buildings stand
 //          on, the marina's patch, the facade programs the page has made since. Out (as 'tall', 'build'): its cells' meshes
 //          finished (arrays, 16 or 32-bit indices, bounds in columns), the roof furniture's instances, the occluders, the collision
-//          boxes (as made, in order: the page makes them, CityScenery.lowArriveGen), what the stats counted, the facade programs it made.
+//          boxes (as made, in order: the page makes them, CityScenery.lowArriveGen), the ground floors in steps of its tall buildings
+//          (kern/city.cpp footsOf: the last thing in each cell's lists), what the stats counted, the facade programs it made.
 //  'tall'  a tall group (realCity.js tallMsg): its records tallest first and their baked setbacks' tapes, flat. Out: its meshes
 //          worked out (kern/cityTall.h), its far pack (its collision entries by their place in ops) and the rest as a low tile's.
 //          A tape it couldn't follow and no street lines sent (segs): page: the page builds it, with today's.
@@ -22,7 +23,7 @@ import { CityKern } from './cityKern.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
 
-const WHY = ['', 'it needs the street lines', "a tile's records weren't sent", "the facade programs' table is full"];
+const WHY = ['', 'it needs the street lines', "a tile's records weren't sent", "the facade programs' table is full", "a tile's fitted buildings aren't its own (cityFits.js)"];
 
 export function cityWorker() {
   let K = null, G = null, J = null, lines = null; // (the city, in the module; the ground, once sent; the job under way; the street lines it has)
@@ -35,6 +36,7 @@ export function cityWorker() {
     K.records(m.data); K.programs(m.fac); K.place(m.patch, m.lyOn);
     if (m.segs !== lines) { K.streets(m.segs, m.set); lines = m.segs; }
     const s = tall ? K.footTall(m) : K.footLow(m.t);
+    if (s === 1 && !tall && !m.segs) throw new Error('city worker: a tile fitted to the new streets asked for the old');
     if (s === 1) return [{ id: m.id, tall, page: true, why: `record ${K.E.cityMissed()} (a tape it can't follow)` }, []];
     if (s) throw new Error('city worker: ' + WHY[s]);
     const { ly, wp } = K.points(), GG = G || WG.G, hy = new Float64Array(ly.length / 2), hw = new Float64Array(wp.length / 2);

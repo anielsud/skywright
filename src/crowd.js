@@ -28,6 +28,7 @@ import { sub } from './frameBudget.js';
 import { Crew } from './crew.js';
 import { WorldK } from './worldK.js';
 import { CrowdK, FallersK } from './peopleK.js';
+import { clockOf } from './trafficK.js';
 
 // reach: m (3D) people are drawn to; near: m (to a 50 m cell) the detailed figure is drawn to; dens: x the people per
 // metre; walk: people walk (else they stand about); cross: people wait at the crossings; sit: people on the benches;
@@ -63,9 +64,9 @@ const PED_HOT = [
   [40.7480, -74.0048, 1400, 0.06], // the High Line
 ];
 
-// sRGB colours (packed 0xRRGGBB): what people wear
-const SHIRTS = [0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0xc9b79a, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x6f4a35, 0x9fb4c9, 0x2a2c30, 0xd4d0c4, 0xb4552d, 0x41657e];
-const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x8a7a5c, 0x2e3a5a, 0x4b3a2c, 0x5d6268, 0x13151a, 0x3a5070];
+// sRGB colours (packed 0xRRGGBB): what people wear. No tans or browns: on the plain figures they read as bare skin (kern/people.h dress keeps trousers apart from the shirt)
+const SHIRTS = [0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0x7f9a86, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x3f7f86, 0x9fb4c9, 0x2a2c30, 0xdfe3ea, 0x8a2f52, 0x41657e];
+const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x6b665a, 0x2e3a5a, 0x3a3f36, 0x5d6268, 0x13151a, 0x3a5070];
 const SKIN = [0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520];
 const HAIR = [0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a, 0x1b1b1b];
 
@@ -87,7 +88,7 @@ const PEOPLE = await (async () => {
 const MARK = { head: 'bare', glasses: false, suit: 0xff0000, suit2: 0x00ff00, boot: 0x0000ff, trim: 0x2a2c2e };
 
 export class Crowd {
-  constructor(world) {
+  constructor(world, busy = null) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests')
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
     this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
@@ -95,7 +96,7 @@ export class Crowd {
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
-    this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
+    this.hot = [...(busy ? [busy] : []), ...HOT.map(ll)]; this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE; this.frames = { ...PEOPLE.meta.frames, stride: PEOPLE.meta.stride }; // (near and far)
@@ -104,6 +105,7 @@ export class Crowd {
     this.slots = new Map(); this.k = null; this.at = null; this.lastT = -1; // (slots: a layout chunk's key -> { c, its number in there })
     world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
     for (const c of world.layout.active?.values?.() || []) this.come(c);
+    world.squares?.join((all) => this.k?.roads(all)); /* (the new roads' squares: their people are worked out from what lies in the module) */
   }
   come(c) { if (!this.slots.has(c.k)) this.slots.set(c.k, { c, n: this.k ? this.k.add(c.L) : -1 }); }
   go(k) { const s = this.slots.get(k); this.slots.delete(k); if (s && s.n >= 0) this.k?.drop(s.n); }
@@ -111,16 +113,16 @@ export class Crowd {
   K(W = WorldK.of(this.w)) {
     if (this.k?.of === W) return this.k; this.down.clear(null); const L = this.L, kinds = (...k) => k.reduce((b, n) => b | (1 << KIND[n]), 0);
     this.k = new CrowdK(W, { looks: [L.reach, L.near, L.dens, +L.walk, +L.cross, +L.sit, L.furn, L.furnR, this.frames.stride], hot: this.hot, ped: this.pedHot, cloth: [SHIRTS, PANTS, SKIN, HAIR], walkable: kinds('pave', 'pavers'), footway: kinds('pave', 'pavers', 'verge', 'gravel', 'alley', 'kerb', 'tarmac') });
-    for (const s of this.slots.values()) s.n = this.k.add(s.c.L); this.at = null; return this.k;
+    for (const s of this.slots.values()) s.n = this.k.add(s.c.L); this.at = null; if (this.w.squares) this.k.roads(); return this.k;
   }
   // the next chunk in reach begun, if none is being worked out; ms: how long to go on with it
   work(cp, ms) {
-    const K = this.K(), t0 = performance.now(); if (!K.busy) { const n = K.wanted(cp); if (n < 0) return false; let c; for (const s of this.slots.values()) if (s.n === n) c = s.c; K.feed(n, c.L, (c.ix * 73856093) ^ (c.iz * 19349663) ^ 0x5eed); }
+    const K = this.K(), t0 = performance.now(); if (!K.busy) { const n = K.wanted(cp); if (n === -1) return false; let c; if (n >= 0) for (const s of this.slots.values()) if (s.n === n) c = s.c; if (c) K.feed(n, c.L, (c.ix * 73856093) ^ (c.iz * 19349663) ^ 0x5eed); }
     while (!K.work()) if (performance.now() - t0 > ms) return true; this.stats.chunks++; return true;
   }
   update(cam) {
     if (!this.on) return;
-    const t0 = performance.now(), cp = cam.position, K = this.K(); this.t = this.w.t % 4096;
+    const t0 = performance.now(), cp = cam.position, K = this.K(); this.t = clockOf(this.w);
     if (this.work(cp, STEP.on ? Infinity : GEN_MS)) this.stats.genMax = Math.max(this.stats.genMax, performance.now() - t0);
     if (K.dirty || ((!this.at || this.at.distanceTo(cp) > 8) && (STEP.on || this.w.t - this.lastT > 0.2))) this.gather(cp);
     this.stats.ms = performance.now() - t0; sub('crowd', this.stats.ms); // (a long frame's share: diag.js)

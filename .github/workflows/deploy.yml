@@ -55,9 +55,10 @@ jobs:
         run: |
           python -m pip install websockets
           python tools/bake/boot.py
-      # the download manifest (src/predownload.js): every file under assets/ and tex/ as served, made after the start-up data above
+      # the download manifest (src/predownload.js): every file under assets/ and tex/ as served, made after the start-up data above;
+      # --site: the new roads' squares are then on the site in the packs only (src/packs.js reads them there): the site is limited to 1 GB
       - name: Download manifest
-        run: python tools/manifest.py
+        run: python tools/manifest.py --site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

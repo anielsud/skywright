@@ -46,9 +46,9 @@ export class MoversK {
 export class LightsK {
   constructor(nodes, place) { const E = (this.E = noWorld().E); E.areset(); this.place = place; this.p = E.sgNew(putIn(E, Float64Array.from(nodes.flatMap((n) => [n.x, n.z, n.off])), E.aalloc), nodes.length) >>> 0; this.O = E.answer() >>> 0; }
   again(x0, z0, x1, z1) { this.E.sgAgain(this.p, x0, z0, x1, z1); }
-  update(x, z, t) {
+  update(x, z, t, clock = 0) {
     const E = this.E, n = E.sgPick(this.p, x, z), b = E.memory.buffer; if (n > 0) for (const k of new Int32Array(b, new Float64Array(b, this.O, 1)[0], n).slice()) { const o = this.place(k); E.areset(); E.sgPole(this.p, k, o.px, o.py, o.pz, putIn(E, Float64Array.from(o.heads.flatMap((h) => [h.yaw, h.group])), E.aalloc), o.heads.length); }
-    E.sgDraw(this.p, t);
+    E.sgDraw(this.p, t, clock);
   }
   end() { if (this.p) this.E.sgEnd(this.p); this.p = 0; }
 }

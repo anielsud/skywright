@@ -8,7 +8,7 @@ namespace game {
 struct Controls {
   // (the order of these three is src/controls.js KEYS and ACTS, src/controlsK.js VEHICLES)
   enum Key { UP, DOWN, LEFT, RIGHT, W, S, A, D, Q, E_, SHIFT, R, EQUALS, PLUS, CONTROL, F, MINUS, B, SPACE, G, V, C, P, ESCAPE, H, M, L, TICK, X, ENTER, DIGIT0, KEYS = DIGIT0 + 10 };
-  enum Act { GEAR, FLAPS, CAMERA, SMOKE, PAUSE, HUD_, MAP, LIGHTS, DEBUG, JUMP, EXIT, REPAIR };
+  enum Act { GEAR, FLAPS, CAMERA, SMOKE, PAUSE, HUD_, MAP_, LIGHTS, DEBUG, JUMP, EXIT, REPAIR };
   enum Vehicle { PLANE, CAR, ROCKET, WALK };
   enum Role { STICK, THROTTLE, RUDDER, GAS, BRAKE, HANDBRAKE, ROLES, VIEW = ROLES }; // (the first three: dragged, and one finger's; the last: the view itself, anywhere else)
   enum What { DOWN_, MOVE, UP_, CANCEL };
@@ -49,7 +49,7 @@ struct Controls {
     const bool car = vehicle == CAR, walk = vehicle == WALK;
     if (key >= DIGIT0) { if (!car && !walk) { const int n = key - DIGIT0; setThrottle(n ? n / 10.0 : 1); } return -1; }
     switch (key) {
-      case G: return walk ? -1 : GEAR; case V: return walk ? -1 : FLAPS; case C: return CAMERA; case P: case ESCAPE: return PAUSE; case H: return HUD_; case M: return MAP; case L: return walk ? -1 : LIGHTS; case TICK: return DEBUG;
+      case G: return walk ? -1 : GEAR; case V: return walk ? -1 : FLAPS; case C: return CAMERA; case P: case ESCAPE: return PAUSE; case H: return HUD_; case M: return MAP_; case L: return walk ? -1 : LIGHTS; case TICK: return DEBUG;
       case SPACE: return car ? -1 : walk ? JUMP : SMOKE; /* (in a car: the handbrake) */ case X: case ENTER: return EXIT; case R: return walk ? REPAIR : -1;
       default: return -1;
     }

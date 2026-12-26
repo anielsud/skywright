@@ -125,6 +125,7 @@ export async function start(S) {
   }
   function about(x, z) {
     const kind = LY ? KIND_NAME[LY.kindAt(x, z)] ?? '–' : '–', ways = [], seen = new Set();
+    if (LY?.sq?.here(x, z)) return { kind, ways: LY.sq.lanesNear(x, z) }; /* (the new roads: src/squares.js) */
     if (LY) for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const c = LY.chunkAt(Math.floor(x / LY.size) + di, Math.floor(z / LY.size) + dj); if (!c?.L?.net) continue;
       for (const r of c.L.net.runs) { const P = r.pts; let bd = Infinity; if (!P) continue;
         for (let i = 0; i + 3 < P.length; i += 2) { const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l)) : 0; bd = Math.min(bd, Math.hypot(x - ax - ex * t, z - az - ez * t)); }

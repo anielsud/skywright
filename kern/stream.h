@@ -11,9 +11,9 @@ struct Patch { u8 is, held, asked, have, shown, drawn, wait, need; i8 fdir, fste
 struct Reach { double fine, load, drop, ahead; }; // (m, m, m, s)
 struct AskFor { i32 k; u8 lv; double t; }; // (in the order asked: the first of two as near goes first)
 struct Due { double d; i32 k, lv; };
-static const int WIN_N = 22, WIN_U = 16, FSTEPS = 12; static const double FADE_S = 2;
+static const int WIN_N = 22, WIN_U = 16, FSTEPS = 12, FINE_N = 88, FINE_U = FINE_N * FINE_N / 32; static const double FINE_M = 100; static const double FADE_S = 2;
 struct Stream {
-  double S; i32 i0, j0, n; Reach r; Patch* p; u8* mask; u32 bits[WIN_U]; i32 wx, wz, ver, dirty, left; // (ver: the mask's changes; dirty: something to look at though the camera is still; left: pieces held)
+  double S; i32 i0, j0, n; Reach r; Patch* p; u8* mask; u32 bits[WIN_U]; i32 wx, wz, ver, dirty, left; u32 fine[FINE_U]; i32 fx, fz, fv, fs; // (ver: the mask's changes; dirty: something to look at though the camera is still; left: pieces held)
   double x, z, vx, vz, vt, px, pz, sx, sz, sex, sez, dx, dz, ft; Row<i32> out, fading; Row<AskFor> q;
   int at(int i, int j) const { i -= i0; j -= j0; return i >= 0 && j >= 0 && i < n && j < n ? j * n + i : -1; }
   double cx(int k) const { return (i0 + k % n + 0.5) * S; }
@@ -63,9 +63,18 @@ struct Stream {
   }
   // the ground covered by drawn pieces: a byte a piece, and a window of bits round the camera for the shaders
   void bit(int k, bool on) { const int i = i0 + k % n - wx, j = j0 + k / n - wz; if (i < 0 || j < 0 || i >= WIN_N || j >= WIN_N) return; const int b = j * WIN_N + i; if (on) bits[b >> 5] |= 1u << (b & 31); else bits[b >> 5] &= ~(1u << (b & 31)); }
+  // where there is new ground (squares.h: 400 m squares beside pieces of 500), a window of cells of 100 m: fine, the old ground covered by a piece or a square
+  // drawn, its water with it. True: changed
+  bool squared() const { return MAP.on > 0; }
+  bool pieceAt(double X, double Z) const { const int i = (int)fl(X / S) - i0, j = (int)fl(Z / S) - j0; return i >= 0 && j >= 0 && i < n && j < n && mask[j * n + i]; }
+  bool fineWindow() {
+    const int q = (int)jround(S / FINE_M), a = (int)jround(x / S) * q - FINE_N / 2, b = (int)jround(z / S) * q - FINE_N / 2; if (fs != MAP.ver) { fs = MAP.ver; ver++; } if (a == fx && b == fz && fv == ver) return false; fx = a; fz = b; fv = ver;
+    memset(fine, 0, sizeof fine); for (int j = 0; j < FINE_N; j++) for (int i = 0; i < FINE_N; i++) { const double X = (fx + i + .5) * FINE_M, Z = (fz + j + .5) * FINE_M; const int k = j * FINE_N + i; if (pieceAt(X, Z) || squares::shown(X, Z)) fine[k >> 5] |= 1u << (k & 31); } return true;
+  }
   bool window() { const int a = (int)fl(x / S) - WIN_N / 2, b = (int)fl(z / S) - WIN_N / 2; if (a == wx && b == wz) return false; wx = a; wz = b; memset(bits, 0, sizeof bits); for (int k = 0; k < n * n; k++) if (mask[k]) bit(k, true); return true; }
   void mark(int k, bool on) { if (p[k].drawn == on) return; window(); p[k].drawn = on; mask[k] = on ? 255 : 0; bit(k, on); ver++; }
   bool covered(double x0, double z0, double x1, double z1) const {
+    if (squared()) { for (double Z = fl(z0 / FINE_M); Z * FINE_M < z1 - 1e-3; Z++) for (double X = fl(x0 / FINE_M); X * FINE_M < x1 - 1e-3; X++) if (!squares::shown((X + .5) * FINE_M, (Z + .5) * FINE_M) && !pieceAt((X + .5) * FINE_M, (Z + .5) * FINE_M)) return false; return true; }
     const int a = (int)fl(x0 / S) - i0, c = (int)fl(z0 / S) - j0; int b = (int)fl((x1 - 1e-3) / S) - i0, d = (int)fl((z1 - 1e-3) / S) - j0; if (b < a) b = a; if (d < c) d = c; if (a < 0 || c < 0 || b >= n || d >= n) return false;
     for (int j = c; j <= d; j++) for (int i = a; i <= b; i++) if (!mask[j * n + i]) return false; return true;
   }
@@ -73,7 +82,7 @@ struct Stream {
   // to be read here too: land.h trims the core terrain again only when this changes)
   u32 print(double x0, double z0, double x1, double z1) const {
     const int a = (int)fl(x0 / S) - i0, b = (int)fl(x1 / S) - i0, c = (int)fl(z0 / S) - j0, d = (int)fl(z1 / S) - j0; u32 h = 1; bool any = false;
-    for (int j = c > 0 ? c : 0; j <= d && j < n; j++) for (int i = a > 0 ? a : 0; i <= b && i < n; i++) { const u8 v = mask[j * n + i]; any |= v != 0; h = (h ^ v) * 16777619u; } return any ? h : 0;
+    for (int j = c > 0 ? c : 0; j <= d && j < n; j++) for (int i = a > 0 ? a : 0; i <= b && i < n; i++) { const u8 v = mask[j * n + i]; any |= v != 0; h = (h ^ v) * 16777619u; } if (squared()) any |= squares::print(x0, z0, x1, z1, h); return any ? h : 0;
   }
   void drop(int k) { for (int i = q.n - 1; i >= 0; i--) if (q.p[i].k == k) q.cut(i); for (int i = 0; i < fading.n; i++) if (fading.p[i] == k) { fading.cut(i); break; } mark(k, false); const u8 is = p[k].is, need = p[k].need; memset(&p[k], 0, sizeof(Patch)); p[k].is = is; p[k].need = need; left--; }
   // (looked at a few times a second: tools and telemetry) fine meshes near still to make, and pieces near for over 2 s and not drawn fine

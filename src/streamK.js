@@ -27,7 +27,8 @@ export class StreamK {
   drawn(k) { return k >= 0 && !!this.p && new Uint8Array(this.E.memory.buffer, this.E.stMask(this.p) >>> 0, this.n * this.n)[k] !== 0; }
   covered(x0, z0, x1, z1) { return !!this.p && !!this.E.stCovered(this.p, x0, z0, x1, z1); }
   // the window of covered ground the shaders read: its bits into to, its corner's piece returned
-  window(to) { to.set(new Uint32Array(this.E.memory.buffer, this.E.stBits(this.p) >>> 0, to.length)); return [this.E.stWin(this.p, 0), this.E.stWin(this.p, 1)]; }
+  // (cells n a side, s m each: finer where there is new ground, kern/stream.h fineWindow)
+  window(to) { const E = this.E, b = E.stBits(this.p) >>> 0, n = E.stCells(this.p); to.fill(0); to.set(new Uint32Array(E.memory.buffer, b, Math.ceil(n * n / 32))); return { i: E.stWin(this.p, 0), j: E.stWin(this.p, 1), n, s: E.stCell(this.p) }; }
   get version() { return !this.p ? 0 : this.E.stWin(this.p, 2); }
   get waiting() { return !this.p ? 0 : this.E.stQueue(this.p); }
   free() { if (this.p) { this.E.stFree(this.p); this.p = 0; } }

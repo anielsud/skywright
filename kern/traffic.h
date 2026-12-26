@@ -9,7 +9,9 @@
 //  - drawing is a pass of its own, once the camera is known: a car out of view costs one test, one in view is written straight
 //    into its shape's records (what the renderer takes), which say whether they changed since they were last sent
 #pragma once
+#include "simd.h"
 #include "flight.h"
+#include "ways.h"
 namespace game {
 // what the page is asked: a lane at random (PICK), one some way from a point (NEAR), the one after lane a (NEXT), the way from a
 // onto b (TURN: put in with trMove), a random number,
@@ -23,23 +25,25 @@ __attribute__((weak)) double p_street(int, double, double, double, double) { ret
 #endif
 PAGE_ASK(double, street, (int what, double a, double b, double c, double d), (what, a, b, c, d))
 
-#define CAR(X) X(s) X(v) X(want) X(brake) X(roll) X(px) X(py) X(pz) X(hx) X(hz) X(at) X(stopFor) X(stopAt) X(path) X(next) X(from) X(jw) X(tow) X(cart0) X(type) X(r) X(g) X(b) \
-  X(loose) X(vx) X(vz) X(yaw) X(w) X(t) X(still) X(home) X(seg) X(segP) X(gx) X(gy) X(gz) X(fx) X(fy) X(fz) X(lod)
-#define MODEL(X) X(L) X(W) X(tall) X(on) X(lod0) X(lod1) X(lod2) X(nw) X(h0) X(h1) X(h2) X(h3) X(h4) X(h5) X(t0) X(t1) X(t2) X(t3) X(t4) X(t5) X(w0)
-struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 none; at: the frame px.. are of; g, f: where it is drawn, and the way it faces)
-struct Model { MODEL(D_) double more[39]; }; // (lod0..: its shapes' numbers; h, t: its two head and tail lamps; w0..: x, y, z, radius, shape a wheel, up to 8)
+#define CAR(X) X(s) X(v) X(want) X(brake) X(roll) X(px) X(py) X(pz) X(hx) X(hz) X(at) X(stopFor) X(stopAt) X(path) X(next) X(nx1) X(nx2) X(from) X(fr1) X(jw) X(tow) X(cart0) X(type) X(r) X(g) X(b) \
+  X(loose) X(vx) X(vz) X(yaw) X(w) X(t) X(still) X(home) X(seg) X(segP) X(gx) X(gy) X(gz) X(fx) X(fy) X(fz) X(lod) X(thin) X(halt)
+#define MODEL(X) X(L) X(W) X(tall) X(on) X(only) X(lod0) X(lod1) X(lod2) X(lod3) X(nw) X(h0) X(h1) X(h2) X(h3) X(h4) X(h5) X(t0) X(t1) X(t2) X(t3) X(t4) X(t5) X(w0)
+struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 none; nx1, nx2: those after it, fr1: the one before from, on the new roads: driving.h; thin: 0 to 1, how much smaller it is drawn; halt: how long since it stopped at a sign; at: the frame px.. are of; g, f: where it is drawn, and the way it faces)
+struct Model { MODEL(D_) double more[39]; }; // (only: the smallest kind of new road it drives on, ways.h l_class; lod0..: its shapes' numbers, lod3 the new roads' cars' alone; h, t: its two head and tail lamps; w0..: x, y, z, radius, shape a wheel, up to 8)
 static const char TNAMES[] = CAR(S_) "|" MODEL(S_);
 
 struct Lane; struct Move { i32 A, B, T, n; double p[10]; Move* more; }; // (the way from A onto B: its turn curve's lane T (-1 none), its line through the junction)
 struct Lane {
   double *x, *y, *z, *L; u8* fix; i32 n; double total, speed, cx, cz, r, off, last, kin, outRoll; // (L: the length to each point; fix: a point whose height is final)
-  i32 group, from, to, then, lastOut; u8 loop, transient, apron, rail, jEnd, jStart, on, near; Move *mv, *moves; i32 *q, nq, cq, prev, next; // (q: its cars; on: in the list of lanes in use, prev, next)
+  i32 group, from, to, then, lastOut; u8 loop, transient, apron, rail, jEnd, jStart, on, near; Move *mv, *moves; i32 *q, nq, cq, prev, next;
+  const ways::P3* pt; double y0, mine; i32 road, whose, fork; float apart, joined, rise; i32 before; u8 raw, leads, edge, posed; // (before: a lane that runs on into this one, -1; edge: 1 cars leave the map at its end, 2 they come onto it at its start)
+  // (q: its cars; on: in the list of lanes in use, prev, next. The new roads', driving.h: pt its points where they lie, road whose; mine, whose: when a car last had it, and which; fork: another one that starts where it does, round in a ring; apart, joined: how far along those are clear of each other, how far before its end it is in the way of one it runs together with; rise: how far its points are over or under y0; posed: far off, and where its cars are drawn is worked out since the last step (draw); raw: no cars put on it yet; leads: 1 it leads on, 2 nowhere, 0 not asked)
 };
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b; };
 struct Claim { i32 car; Move* m; i32 more; };
-struct Bump { void* p; Bump* more; };
+struct Bump { void* p; Bump* more; }; struct Road;
 
 static const double SIM = 10, FAR = 4, MASS = 0.1, BOUNCE = 0.25, ROLL_DECEL = 4, SLIDE_DECEL = 8, SPIN_DECEL = 2.5, KNOCK_V = 2.5, PARK_MOVE = 10, BIRD_FAR = 2000;
 static inline double commit(double v) { return hi(0.5, v * v / 12); } // (a car this near its stop line can't stop short of it: it goes on)
@@ -57,17 +61,25 @@ static bool nearLines(const double* a, int na, const double* b, int nb, double d
   return false;
 }
 
+// (lanes by number: the old roads' as they came, the new ones' from WAY0 on)
+static const int WAY0 = 1 << 20; struct Lanes { Lane **a, **b; Lane*& operator[](int i) const { return i < WAY0 ? a[i] : b[i - WAY0]; } };
 struct Street {
   Bump* mem; char *at, *end; // (what lasts as long as the traffic: let go together)
   Car* C; i32 nc, nMove; Model* M; i32 nm, city, graph; double cityR, drawDist, d1, d2; // (cars: the moving ones first, then the towed carts)
-  Lane** lanes; i32 nl, cl, first, tail;
-  double T, simAcc, camx, camy, camz, stop; i32 frame, cam, surf, night, recycle, stepped; // (surf: the baked layout's surface is in)
+  Lanes lanes; i32 nl, cl, nw, cw, first, tail; // (nl: the old roads' lanes; nw: numbers given to the new ones')
+  double T, simAcc, camx, camy, camz, stop; double streamAcc; bool fresh; i32 frame, cam, surf, night, recycle, stepped; // (surf: the baked layout's surface is in)
   i32 *nearL, nNear, cNear, *far, nFar, *near_, nNr, *loose, nLoose, *moves, nMv, *close;
   u32 *hKey, *hEp; i32* hAt; u32 hm, ep; Claim* cla; i32 ncl, ccl; bool claimed; // (who is in each junction this step)
   Parked* P; i32 nP, *sel, *sLod, nSel, capSel, pDirty, pAny; double pax, pay, paz;
   Out* out; i32 nOut; float *lp, *lc; i32 nLamp;
   V3 box[8]; double boxId, boxN;
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
+  // the new roads (driving.h): their squares; the rows of cars that drive there, those not in use; how far they are, how many a metre; the clock (ways.h), the last drawing's planes
+  Road* road; i32 nRoad, roadsAt, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
+  double lods[4]; i32 ticks, decided; // (how far off the new roads' cars go to lod1, lod2, lod3, and lose their contact shadow; steps so far; how many times one of those cars has decided: tests)
+  double dice(); bool unseen(V3 p, double r) const; int lineId(const Road& r, int sq, int i) const; void ways(bool all); void enter(int k, ways::Head* h); void leave(int k); void retire(int ci); int leadsOn(int li, int deep); int follow(int li); int way(Car& c, int k);
+  double limit(const Lane& L, double s, Car* memo, int li) const; int seg(const Lane& L, double s, Car* memo, int li) const; bool yields(int ci, int t, double d, const ways::Joint& j); double gate(int ci, int li, int t, double D, double dt, bool on); void stepWay(int li, double DT); void onto(int ci); void onLine(int li, int ci); void poseOn(int li, Car& c, V3& p, V3& d); void forks(Road& r); double beside(const Lane& L, int li, double front, int ci, double& u); double merging(int ci, int li, double D, double dt, bool on); bool narrow(int ci, int li, bool take); bool rolls(int li, Lane& L); bool stuck(int li, Car& c);
+  bool spawn(int li, double s); void stream(double dt, bool fresh); static double weight(int cls); void pack(bool in); int where(double* o); bool pooled(int ci) const { return ci >= pool0 && ci < pool0 + nPool; }
 
   template <class T> T* keep(int n) { const uptr z = ((uptr)n * sizeof(T) + 15) & ~(uptr)15; if (at + z > end) { const u32 s = z > (1u << 16) ? (u32)z : 1u << 16; Bump* b = (Bump*)halloc(s + 16); b->p = 0; b->more = mem; mem = b; at = (char*)b + 16; end = at + s; } T* p = (T*)at; at += z; memset(p, 0, z); return p; }
   template <class T> void grow(T*& p, i32& cap, int n) { if (n <= cap) return; int k = cap ? cap * 2 : 4; if (k < n) k = n; T* q = keep<T>(k); if (cap) memcpy(q, p, cap * sizeof(T)); p = q; cap = k; }
@@ -82,11 +94,14 @@ struct Street {
   void sorted(Lane& L) { for (int i = 1; i < L.nq; i++) { const i32 c = L.q[i]; int j = i - 1; while (j >= 0 && C[L.q[j]].s > C[c].s) { L.q[j + 1] = L.q[j]; j--; } L.q[j + 1] = c; } }
   Move* move(int a, int b) { for (int t = 0; t < 2; t++) { for (Move* m = lanes[a]->moves; m; m = m->more) if (m->B == b) return m; m_street(Q_TURN, a, b, 0, 0); } return 0; }
   int after(Car& c) { if (c.next == -2) c.next = m_street(Q_NEXT, c.path, 0, 0, 0); return (int)c.next; }
+  const ways::Head& headOf(const Lane& L) const;
   double rnd() { return m_street(Q_RND, 0, 0, 0, 0); }
 
   // the point s metres along a lane, and the way it goes (unit); rough: the lane's own heights, not the surface's
   void point(int li, double s, V3& o, V3& d, Car* memo, bool rough) {
-    Lane& L = *lanes[li]; const double tot = L.total; s = modd(modd(s, tot) + tot, tot); int a = 0, b = L.n - 1;
+    Lane& L = *lanes[li]; const double tot = L.total;
+    if (L.pt) { const int k = seg(L, s, memo, li); const ways::P3 &p = L.pt[k], &q = L.pt[k + 1]; const ways::Head& h = headOf(L); const double l = q.s - p.s, t = l > 0 ? clampd((s - p.s) / l, 0, 1) : 0; o = {h.px(p) + (q.x - p.x) * t / 100, h.py(p) + (q.y - p.y) * t / 100 + 0.02, h.pz(p) + (q.z - p.z) * t / 100}; const V3 e = {(double)(q.x - p.x), (double)(q.y - p.y), (double)(q.z - p.z)}; d = l > 0 ? unit(e) : V3{0, 0, -1}; return; }
+    s = modd(modd(s, tot) + tot, tot); int a = 0, b = L.n - 1;
     const int h = memo && memo->segP == li ? (int)memo->seg : -1;
     if (h >= 0 && L.L[h] <= s && (h + 1 >= L.n || L.L[h + 1] > s)) a = b = h; else if (h >= 0 && h + 1 < L.n && L.L[h + 1] <= s && (h + 2 >= L.n || L.L[h + 2] > s)) a = b = h + 1;
     while (a < b) { const int m = (a + b + 1) >> 1; if (L.L[m] <= s) a = m; else b = m - 1; }
@@ -94,7 +109,7 @@ struct Street {
     const int e = (a + 1) % L.n; const double seg = (a + 1 < L.n ? L.L[a + 1] : tot) - L.L[a], t = seg > 0 ? (s - L.L[a]) / seg : 0;
     o.x = L.x[a] + (L.x[e] - L.x[a]) * t; o.z = L.z[a] + (L.z[e] - L.z[a]) * t; d = unit(V3{L.x[e] - L.x[a], L.y[e] - L.y[a], L.z[e] - L.z[a]});
     if (L.apron) { o.y = todayAt(o.x, o.z) + 0.25; return; } o.y = L.y[a] + (L.y[e] - L.y[a]) * t + 0.02;
-    if (rough || !surf || L.rail || L.fix[a] || L.fix[e]) return; Chunk* K = chunkOf(o.x, o.z); double y; if (K && physAt(*K, o.x, o.z, y)) o.y = y + 0.02;
+    if (rough || !surf || L.rail || L.fix[a] || L.fix[e]) return; double y; int k; if (laidAt(o.x, o.z, y, k)) o.y = y + 0.02;
   }
 
   // ---- who is in each junction: on a turn, over the stop line or too near it to stop, or not yet clear of the far side
@@ -134,7 +149,7 @@ struct Street {
 
   // ---- a lane's step: its cars decide and move on
   void step(int li, double DT) {
-    Lane& L = *lanes[li]; const double last = L.last == L.last ? L.last : T - DT, dt = lo(T - last, 0.5), adv = lo(0.5, hi(0, T - last - L.kin)), tot = L.total; L.last = T; L.kin = 0; if (L.nq > 1) sorted(L);
+    if (lanes[li]->pt) return stepWay(li, DT); Lane& L = *lanes[li]; const double last = L.last == L.last ? L.last : T - DT, dt = lo(T - last, 0.5), adv = lo(0.5, hi(0, T - last - L.kin)), tot = L.total; L.last = T; L.kin = 0; if (L.nq > 1) sorted(L);
     if (L.loop) { for (int i = 0; i < L.nq; i++) { Car& c = C[L.q[i]]; double want = lo(c.want, held(c)); if (L.nq > 1) { const Car& a = C[L.q[(i + 1) % L.nq]]; want = lo(want, hi(0, (modd(a.s - c.s + tot, tot) - half(a) - half(c) - 6) / 1.6)); } drive(c, want, dt, adv); c.s = modd(c.s, tot); } return; }
     // the lights: red, or amber with room to stop, holds the cars at the stop line, ~10 m back from the junction's middle
     const double line = hi(tot * 0.5, tot - 10); int sig = -1; if (!L.transient && L.group >= 0) { const double k = modd(modd(T, 46) + L.off + (L.group ? 23 : 0), 46); sig = k < 18 ? 0 : k < 21 ? 1 : 2; } const double stopAt = sig > 0 ? line : INF; const bool jn = !L.transient && L.jEnd;
@@ -152,7 +167,7 @@ struct Street {
   }
   // past its lane's end: onto the next one (a turn's curve first), or off a dead end to somewhere else
   void onward(int ci) {
-    Car& c = C[ci]; const int li = (int)c.path; Lane& L = *lanes[li]; const double over = c.s - L.total; int d; quit(li, ci);
+    Car& c = C[ci]; const int li = (int)c.path; Lane& L = *lanes[li]; if (L.pt) return onto(ci); const double over = c.s - L.total; int d; quit(li, ci);
     if (L.transient) d = L.then;
     else {
       const int N = after(c); if (N < 0) { c.path = -1; for (int t = 0; t < 4; t++) { const int i = (int)m_street(Q_PICK, 0, 0, 0, 0); if (place(ci, i, rnd() * lanes[i]->total)) break; } if (c.path < 0) { c.s = L.total; c.v = 0; c.next = -2; join(li, ci); } return; }
@@ -164,11 +179,11 @@ struct Street {
 
   // ---- where the cars are drawn: which of them are within the draw distance, and in what detail
   void pose(Car& c, V3 p, V3 f) { c.gx = p.x; c.gy = p.y; c.gz = p.z; c.fx = f.x; c.fy = f.y; c.fz = f.z; }
-  bool show(Car& c, V3 p) { double d = 0; if (cam) { d = (p.x - camx) * (p.x - camx) + (p.z - camz) * (p.z - camz); if (d > drawDist * drawDist) return false; d += (p.y - camy) * (p.y - camy); } if (!mod(c).on) return false; c.lod = d < d1 * d1 ? 0 : d < d2 * d2 ? 1 : 2; return true; }
+  bool show(Car& c, V3 p) { double d = 0; if (cam) { d = (p.x - camx) * (p.x - camx) + (p.z - camz) * (p.z - camz); if (d > drawDist * drawDist) return false; d += (p.y - camy) * (p.y - camy); } if (!mod(c).on) return false; if (pooled((int)(&c - C))) c.lod = d < lods[0] * lods[0] ? 0 : d < lods[1] * lods[1] ? 1 : d < lods[2] * lods[2] ? 2 : 3; else c.lod = d < d1 * d1 ? 0 : d < d2 * d2 ? 1 : 2; return true; }
   void lay(int li, bool rough, i32* to, i32& n) {
     Lane& L = *lanes[li];
     for (int k = 0; k < L.nq; k++) {
-      Car& c = C[L.q[k]]; V3 p, d; point(li, c.s, p, d, &c, rough); if (!rough) { double l = hyp2(d.x, d.z); if (l == 0) l = 1; c.px = p.x; c.py = p.y; c.pz = p.z; c.hx = d.x / l; c.hz = d.z / l; c.at = frame; }
+      Car& c = C[L.q[k]]; V3 p, d; if (L.pt && !rough) poseOn(li, c, p, d); else point(li, c.s, p, d, &c, rough); if (!rough) { double l = hyp2(d.x, d.z); if (l == 0) l = 1; c.px = p.x; c.py = p.y; c.pz = p.z; c.hx = d.x / l; c.hz = d.z / l; c.at = frame; }
       if (!show(c, p)) continue; pose(c, p, d); to[n++] = L.q[k];
       for (int j = 0; j < (int)c.tow; j++) { const int q = (int)c.cart0 + j; Car& t = C[q]; const double cl = mod(t).L; point(li, c.s - mod(c).L / 2 - 0.4 - cl * (j + 0.5) - 0.4 * j, p, d, 0, false); if (show(t, p)) { d.y = 0; pose(t, p, unit(d)); to[n++] = q; } } // (the towed carts, each on the path behind the one ahead)
     }
@@ -177,19 +192,20 @@ struct Street {
   bool update(double dt) {
     T += dt; frame++; nMv = 0; simAcc += dt; const bool tick = simAcc >= 1 / SIM || !stepped; claimed = false; stepped = 1;
     if (tick) {
-      simAcc = 0;
-      for (int i = first, n; i >= 0; i = n) { Lane& L = *lanes[i]; n = L.next; if (!L.nq) { unuse(i); continue; } if (cam && hyp2(L.cx - camx, L.cz - camz) - L.r > drawDist && T - (L.last == L.last ? L.last : -1e9) < 1 / FAR) continue; step(i, dt); }
+      simAcc = 0; nGone = 0; ticks++;
+      for (int i = first, n; i >= 0; i = n) { Lane& L = *lanes[i]; n = L.next; if (!L.nq) { unuse(i); continue; } if (cam && hyp2(L.cx - camx, L.cz - camz) - L.r > drawDist && T - (L.last == L.last ? L.last : -1e9) < 1 / FAR) continue; if (L.pt && rolls(i, L)) continue; step(i, dt); }
       // traffic where it can be seen: cars far off come back on a lane at the edge of the view (a city's roads run to thousands of km)
-      if (cam && graph) for (int k = 0; k < 24; k++) {
-        recycle = (recycle + 1) % nMove; Car& c = C[recycle]; if (c.loose) continue; Lane& L = *lanes[(int)c.path]; if (L.loop || L.transient) continue;
+      for (int k = 0; k < nGone; k++) if (C[gone[k]].path >= 0) retire(gone[k]);
+      if (cam && graph && !squares::covered(camx - cityR, camz - cityR, camx + cityR, camz + cityR)) for (int k = 0; k < 24; k++) {
+        recycle = (recycle + 1) % (nMove - nPool); Car& c = C[recycle]; if (c.loose) continue; Lane& L = *lanes[(int)c.path]; if (L.loop || L.transient) continue;
         if (hyp2(L.x[0] - camx, L.z[0] - camz) < cityR * 1.5) continue; const int N = (int)m_street(Q_NEAR, camx, camz, cityR * 0.45, cityR); if (N >= 0) place(recycle, N, rnd() * lanes[N]->total);
       }
     } else for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; L.kin += dt; for (int j = 0; j < L.nq; j++) { Car& c = C[L.q[j]]; c.s += c.v * dt; c.roll += c.v * dt; if (L.loop) c.s = modd(c.s, L.total); else if (c.s >= L.total) moves[nMv++] = L.q[j]; } }
-    for (int k = 0; k < nMv; k++) onward(moves[k]);
+    for (int k = 0; k < nMv; k++) if (C[moves[k]].path >= 0) onward(moves[k]); if (tick) stream(hi(dt, streamAcc), fresh); streamAcc = tick ? 0 : streamAcc + dt;
     // at a step every lane in sight, the near ones sorted out: those drawn every frame, the rest left as they are till the next
     if (tick) {
       for (int k = 0; k < nNear; k++) lanes[nearL[k]]->near = 0; nNear = nFar = 0; const double R = d2 + 60;
-      for (int i = first; i >= 0; i = lanes[i]->next) { Lane& L = *lanes[i]; if (!L.nq) continue; const double dh = cam ? hyp2(L.cx - camx, L.cz - camz) - L.r : 0; if (cam && dh > drawDist) continue; const double dy = cam ? camy - L.y[0] : 0, h = hi(0, dh); if (!cam || h * h + dy * dy < R * R) nearBy(i); else lay(i, true, far, nFar); }
+      for (int i = first; i >= 0; i = lanes[i]->next) { Lane& L = *lanes[i]; if (!L.nq) continue; const double dh = cam ? hyp2(L.cx - camx, L.cz - camz) - L.r : 0; if (cam && dh > drawDist) continue; const double dy = cam ? camy - (L.pt ? L.y0 : L.y[0]) : 0, h = hi(0, dh); if (!cam || h * h + dy * dy < R * R) nearBy(i); else if (L.pt) { L.posed = 0; far[nFar++] = ~i; } else lay(i, true, far, nFar); } // (far: a car, or a whole lane of the new roads: ~its number)
     }
     nNr = 0; for (int k = 0; k < nNear; k++) lay(nearL[k], false, near_, nNr);
     for (int k = nLoose - 1; k >= 0; k--) {
@@ -210,33 +226,40 @@ struct Street {
   // ---- the renderer's records
   static void put(Out& o, const float* m, float r, float g, float b) {
     if (o.n == o.cap) { const int k = o.cap ? o.cap * 2 : 16; float* q = (float*)halloc(k * 64); memset(q, 0, k * 64); if (o.R) { memcpy(q, o.R, o.cap * 64); hfree(o.R); } o.R = q; o.cap = k; o.dirty = 1; }
-    float* R = o.R + o.n++ * 16; const float v[4] = {r, g, b, 1}; int same = 1; for (int i = 0; i < 12; i++) { same &= R[i] == m[i]; R[i] = m[i]; } for (int i = 0; i < 4; i++) { same &= R[12 + i] == v[i]; R[12 + i] = v[i]; } if (!same) o.dirty = 1;
+    float* R = o.R + o.n++ * 16; const float v[4] = {r, g, b, 1}; v128_t other = wasm_i32x4_splat(0); for (int i = 0; i < 4; i++) { const v128_t w = wasm_v128_load(i < 3 ? m + i * 4 : v); other = wasm_v128_or(other, wasm_v128_xor(w, wasm_v128_load(R + i * 4))); wasm_v128_store(R + i * 4, w); } if (wasm_v128_any_true(other)) o.dirty = 1;
     for (int k = 0; k < 3; k++) { const double x = m[k * 4 + 3]; o.b[k] = lo(o.b[k], x); o.b[3 + k] = hi(o.b[3 + k], x); }
   }
   static void open(Out& o) { o.was = o.n; o.n = 0; o.dirty = 0; for (int k = 0; k < 3; k++) { o.b[k] = INF; o.b[3 + k] = -INF; } }
   // one car: X, Y, Z its axes, p where it stands
-  void body(const Model& m, int lod, V3 X, V3 Y, V3 Z, V3 p, double roll, float r, float g, float b) {
+  void body(const Model& m, int lod, bool dark, V3 X, V3 Y, V3 Z, V3 p, double roll, float r, float g, float b) {
     const float B[12] = {(float)X.x, (float)Y.x, (float)Z.x, (float)p.x, (float)X.y, (float)Y.y, (float)Z.y, (float)p.y, (float)X.z, (float)Y.z, (float)Z.z, (float)p.z}; put(out[(int)(&m.lod0)[lod]], B, r, g, b);
-    if (lod < 2) { const V3 U = X * (m.W * 1.8), V = Z * (m.L * 1.3); const float S[12] = {(float)U.x, B[1], (float)V.x, B[3], (float)U.y, B[5], (float)V.y, B[7], (float)U.z, B[9], (float)V.z, B[11]}; put(out[nOut - 1], S, 1, 1, 1); } // (its contact shadow; far: too small to matter)
+    if (dark) { const V3 U = X * (m.W * 1.8), V = Z * (m.L * 1.3); const float S[12] = {(float)U.x, B[1], (float)V.x, B[3], (float)U.y, B[5], (float)V.y, B[7], (float)U.z, B[9], (float)V.z, B[11]}; put(out[nOut - 1], S, 1, 1, 1); } // (its contact shadow; far: too small to matter)
     if (lod == 0) for (int j = 0; j < (int)m.nw; j++) { const double* w = &m.w0 + j * 5, a = -roll / w[3], s = roll == 0 ? 0 : fsin(a), k = roll == 0 ? 1 : fcos(a); const V3 y = Y * k + Z * s, z = Y * -s + Z * k, q = p + X * w[0] + Y * w[1] + Z * w[2]; const float R[12] = {B[0], (float)y.x, (float)z.x, (float)q.x, B[4], (float)y.y, (float)z.y, (float)q.y, B[8], (float)y.z, (float)z.z, (float)q.z}; put(out[(int)w[4]], R, r, g, b); }
   }
   // pl: the camera's six planes (inward normal, distance; 0: everything), what is wholly outside one left out
   static bool sees(const double* pl, V3 p, double r) { if (pl) for (int k = 0; k < 6; k++) if (pl[k * 4] * p.x + pl[k * 4 + 1] * p.y + pl[k * 4 + 2] * p.z + pl[k * 4 + 3] < -r) return false; return true; }
   void draw(const double* pl) {
+    if ((eyed = pl != 0)) memcpy(eye, pl, sizeof eye);
     for (int k = 0; k < nOut; k++) open(out[k]); nLamp = 0;
-    for (int t = 0; t < 2; t++) for (int k = 0, n = t ? nNr : nFar; k < n; k++) {
-      const Car& c = C[t ? near_[k] : far[k]]; const Model& m = mod(c); const V3 p = {c.gx, c.gy, c.gz}; const int lod = (int)c.lod; if (!sees(pl, p, out[(int)(&m.lod0)[lod]].r + 1)) continue;
-      const double h = hyp2(c.fx, c.fz), s = h > 1e-9 ? -c.fx / h : 0, k2 = h > 1e-9 ? -c.fz / h : 1; const V3 X = {k2, 0, -s}, Y = {s * c.fy, h, k2 * c.fy}, Z = {s * h, -c.fy, k2 * h}; body(m, lod, X, Y, Z, p, c.roll, (float)c.r, (float)c.g, (float)c.b);
-      const float lit = night ? 1 : 0, tl = hi(lit * 0.5, c.brake != 0 && !c.loose ? 1 : 0); if ((lit > 0 || tl > 0) && t + 1 && (int)(&c - C) < nMove && !c.loose) for (int j = 0; j < 4; j++) { const double* a = (j < 2 ? &m.h0 : &m.t0) + (j & 1) * 3; const V3 q = p + X * a[0] + Y * a[1] + Z * a[2]; float *P = lp + nLamp * 3, *K = lc + nLamp * 3; P[0] = q.x; P[1] = q.y; P[2] = q.z; const float on = j < 2 ? lit : tl; K[0] = on; K[1] = (j < 2 ? 0.95f : 0.08f) * on; K[2] = (j < 2 ? 0.8f : 0.04f) * on; nLamp++; }
-    }
-    for (int k = 0; k < nSel; k++) { const Parked& c = P[sel[k]]; const Model& m = M[(int)c.type]; const V3 p = {c.x, c.y, c.z}; if (sees(pl, p, out[(int)(&m.lod0)[sLod[k]]].r + 1)) body(m, sLod[k], {c.c, 0, -c.s}, UP, {c.s, 0, c.c}, p, 0, (float)c.r, (float)c.g, (float)c.b); }
+    auto car = [&](int ci, bool in) {
+      const Car& c = C[ci]; const Model& m = mod(c); const V3 p = {c.gx, c.gy, c.gz}; const int lod = (int)c.lod; if (!in && !sees(pl, p, out[(int)(&m.lod0)[lod]].r + 1)) return;
+      const double h = hyp2(c.fx, c.fz), s = h > 1e-9 ? -c.fx / h : 0, k2 = h > 1e-9 ? -c.fz / h : 1; const double g = 1 - c.thin; const V3 X = V3{k2, 0, -s} * g, Y = V3{s * c.fy, h, k2 * c.fy} * g, Z = V3{s * h, -c.fy, k2 * h} * g; const V3 e = p - V3{camx, camy, camz}; body(m, lod, pooled((int)(&c - C)) ? dot(e, e) < lods[3] * lods[3] : lod < 2, X, Y, Z, p, c.roll, (float)c.r, (float)c.g, (float)c.b);
+      const float lit = night ? 1 : 0, tl = hi(lit * 0.5, c.brake != 0 && !c.loose ? 1 : 0); if ((lit > 0 || tl > 0) && (int)(&c - C) < nMove && !c.loose && c.thin < .5) for (int j = 0; j < 4; j++) { const double* a = (j < 2 ? &m.h0 : &m.t0) + (j & 1) * 3; const V3 q = p + X * a[0] + Y * a[1] + Z * a[2]; float *P = lp + nLamp * 3, *K = lc + nLamp * 3; P[0] = q.x; P[1] = q.y; P[2] = q.z; const float on = j < 2 ? lit : tl; K[0] = on; K[1] = (j < 2 ? 0.95f : 0.08f) * on; K[2] = (j < 2 ? 0.8f : 0.04f) * on; nLamp++; }
+    };
+    // a lane far off: out of view, or wholly in it, one test does for all its cars; in view they are placed once a step
+    auto lane = [&](int li) {
+      Lane& L = *lanes[li]; if (L.near || !L.nq) return; const double R = L.r + L.rise + 8; double in = INF; if (pl) for (int k = 0; k < 6; k++) { const double d = pl[k * 4] * L.cx + pl[k * 4 + 1] * L.y0 + pl[k * 4 + 2] * L.cz + pl[k * 4 + 3]; if (d < -R) return; in = lo(in, d); } if (!L.posed) { L.posed = 1; for (int k = 0; k < L.nq; k++) { Car& c = C[L.q[k]]; V3 p, d; point(li, c.s, p, d, &c, true); if (show(c, p)) pose(c, p, d); else c.lod = -1; } }
+      for (int k = 0; k < L.nq; k++) if (C[L.q[k]].lod >= 0) car(L.q[k], in > R);
+    };
+    for (int k = 0; k < nFar; k++) if (far[k] < 0) lane(~far[k]); else car(far[k], false); for (int k = 0; k < nNr; k++) car(near_[k], false);
+    for (int k = 0; k < nSel; k++) { const Parked& c = P[sel[k]]; const Model& m = M[(int)c.type]; const V3 p = {c.x, c.y, c.z}; if (sees(pl, p, out[(int)(&m.lod0)[sLod[k]]].r + 1)) body(m, sLod[k], sLod[k] < 2, {c.c, 0, -c.s}, UP, {c.s, 0, c.c}, p, 0, (float)c.r, (float)c.g, (float)c.b); }
     for (int k = 0; k < nOut; k++) shut(out[k]);
   }
   static void shut(Out& o) { if (o.dirty || o.n != o.was) o.ver++; }
 
   // ---- knocked cars: off their lane with the speed they had, sliding and spinning to a stop on their tyres
   void loosen(int ci) {
-    Car& c = C[ci]; if (c.loose) return; const int li = (int)c.path; Lane& L = *lanes[li]; quit(li, ci); if (L.lastOut == ci) L.lastOut = -1; c.home = li; c.path = -1; c.next = -2; c.from = -1; c.jw = 0; c.brake = 1;
+    Car& c = C[ci]; if (c.loose) return; const int li = (int)c.path; Lane& L = *lanes[li]; quit(li, ci); if (L.lastOut == ci) L.lastOut = -1; c.home = li; c.path = -1; c.next = c.nx1 = c.nx2 = -2; c.from = -1; c.thin = c.halt = 0; c.jw = 0; c.brake = 1;
     c.loose = 1; c.vx = c.hx * c.v; c.vz = c.hz * c.v; c.yaw = jatan2(-c.hx, -c.hz); c.w = c.t = c.still = c.v = 0; loose[nLoose++] = ci;
   }
   void slide(Car& c, double dt) {
@@ -257,7 +280,7 @@ struct Street {
     nx = nu * ux - nv * uz; nz = nu * uz + nv * ux; return true;
   }
   bool rejoin(int ci) {
-    Car& c = C[ci]; int N = -1; if (c.home >= 0 && lanes[(int)c.home]->loop) N = (int)c.home; else if (graph) N = cam ? (int)m_street(Q_NEAR, camx, camz, cityR * 0.45, cityR) : (int)m_street(Q_PICK, 0, 0, 0, 0);
+    Car& c = C[ci]; if (pooled(ci)) { if (cam && eyed && !unseen({c.px, c.py, c.pz}, 8) && hyp2(c.px - camx, c.pz - camz) < reach) return false; c.loose = 0; retire(ci); return true; } int N = -1; if (c.home >= 0 && lanes[(int)c.home]->loop) N = (int)c.home; else if (graph) N = cam ? (int)m_street(Q_NEAR, camx, camz, cityR * 0.45, cityR) : (int)m_street(Q_PICK, 0, 0, 0, 0);
     if (N < 0 || !place(ci, N, rnd() * lanes[N]->total)) return false; c.loose = 0; c.home = -1; c.brake = 0; return true;
   }
 

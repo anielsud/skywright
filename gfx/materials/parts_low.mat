@@ -1,0 +1,117 @@
+// parts_low.mat: New York's placed parts (kern/partsDraw.h, src/gfx/layers/parts.js): elevated railways, piers, railings, lamps, signals, hydrants ...: every
+// kind of them, near and far, in one draw. No part has a mesh of its own: a mesh of 3 quads is drawn as often as it takes, and each time takes the corners of
+// one cluster of one part from the `lib` texture and stands them where its record says.
+//
+// Outputs: parts_low, with its shadow twin (_sh).
+//
+// VERTEX ATTRIBUTES
+//   position -> POSITION   FLOAT3: x which of the 12 corners this is
+// RECORD (2 texels)
+//   0   x, y, z in the world (m), the cluster + 4096 * a signal's phase (its group's turn in the cycle, 0 to 2047 of it, + 2048: three groups, not two)
+//   1   whole numbers of two parts, the first below 65536: the turn and a shade of its own (0 to 255); the stretch across (1/1000) and the rise's low byte;
+//       the stretch up and the rise's high byte; the stretch along and 1: a signal whose state is known
+// lib: RGBA32F, 12 texels a cluster, 128 clusters a row: x, y, z (m), the normal and the kind in one: (nx + 31) + 63 * ((ny + 31) + 63 * (nz + 31)) + 262144 * kind
+// kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much it shines at night, g the metalness,
+//   b what lamp of a signal it is: 1 red, 2 amber, 3 green, 4 the walkers' face, 5 whichever is lit (what a signal is from far)
+//
+// All light is per vertex (light_vertex.glsl), as the squares' (squares_low.mat); nothing is read per pixel.
+// variables: vFogA (fog T, light of its own), vFogB (fog I), vLa (the light there is of the sun and sky, times the colour), vLs (light added)
+//
+// PARAMETERS  now float4: the signals' clock (s, 0 to 138: two cycles of three groups, three of two), the street lamps' light (0 by day), -, -
+
+material {
+    name : parts_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    instanced : true,
+    flipUV : false,
+    variables : [
+        { name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vLa, precision : high }, { name : vLs, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : now, precision : high },
+        { type : sampler2d, name : inst, format : float, precision : high },
+        { type : sampler2d, name : lib, format : float, precision : high },
+        { type : sampler2d, name : kinds, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    ${SH_HDR}
+}
+
+vertex {
+#define SG_GLOBALS 1
+#define SG_INSTANCE_TEXELS 2
+#define SG_INSTANCES materialParams_inst
+#include "include/sg_instances.glsl"
+#include "include/fog_vertex.glsl"
+#include "include/light_vertex.glsl"
+#include "include/under_light.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 A = sgInstanceTexel(0), B = sgInstanceTexel(1);
+        highp int who = int(A.w + 0.5), cl = who & 4095, corner = int(getPosition().x + 0.5);
+        highp ivec4 W = ivec4(B + 0.5), hi_ = W >> 16; W = W & 65535;
+        highp vec4 v = texelFetch(materialParams_lib, ivec2((cl & 127) * 12 + corner, cl >> 7), 0);
+        highp int w = int(v.w + 0.5), kind = w >> 18, nn = w & 262143;
+        vec4 look = texelFetch(materialParams_kinds, ivec2(kind, 0), 0), way = texelFetch(materialParams_kinds, ivec2(kind, 1), 0);
+        /* a signal: which of its lamps is lit (1 red, 2 amber, 3 green, 0: not known) */
+        float shine = way.r * materialParams.now.y; int lamp = int(way.b + 0.5);
+        if ((hi_.w & 1) == 0) lamp = 0;
+        if (lamp > 0) {
+            highp int ph = who >> 12; highp float cyc = ph >= 2048 ? 69.0 : 46.0, p = mod(materialParams.now.x + float(ph & 2047) / 2048.0 * cyc, cyc);
+            int lit = p < 18.0 ? 3 : p < 21.0 ? 2 : 1;
+            if (lamp == 5) { v.y += lit == 1 ? 0.33 : lit == 3 ? -0.33 : 0.0; look.rgb = lit == 1 ? vec3(1.0, 0.035, 0.02) : lit == 2 ? vec3(1.0, 0.45, 0.02) : vec3(0.02, 0.9, 0.3); shine = 1.15; }
+            else if (lamp == 4) { look.rgb = lit == 3 ? vec3(0.8, 0.85, 0.9) : vec3(0.9, 0.2, 0.03); shine = 0.9; }
+            else { look.rgb = lamp == 1 ? vec3(1.0, 0.035, 0.02) : lamp == 2 ? vec3(1.0, 0.45, 0.02) : vec3(0.02, 0.9, 0.3); shine = lamp == lit ? 1.15 : 0.0; look.rgb *= lamp == lit ? 1.0 : 0.12; }
+        }
+        highp float t = float(W.x) * 9.58737992e-5, c = cos(t), s = sin(t), rise = (float(hi_.y + 256 * hi_.z) - 32768.0) / 4000.0;
+        highp vec3 k = vec3(W.yzw) * 0.001, q = v.xyz * vec3(k.x, k.y, k.z);
+        q = vec3(q.x * c + q.z * s, q.y + v.z * rise, q.z * c - q.x * s);
+        material.worldPosition = mulMat4x4Float3(getWorldFromModelMatrix(), A.xyz + q);
+        /* (its normal, stretched and leaning as it is) */
+        highp vec3 n = vec3(float(nn % 63), float((nn / 63) % 63), float(nn / 3969)) - 31.0;
+        n.xy /= k.xy; n.z = (n.z - rise * n.y) / k.z; n = normalize(vec3(n.x * c + n.z * s, n.y, n.z * c - n.x * s));
+
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI, la, ls;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls); la += underLight(n);
+        vec3 col = look.rgb * (0.92 + 0.16 * float(hi_.x) / 255.0);
+        la *= col * (1.0 - 0.6 * way.g); ls *= 1.0 + 3.0 * way.g;
+        vec3 own = col * (shine + materialParams.now.y * (0.1 + 0.25 * smoothstep(-0.2, 0.6, n.y))) * vec3(1.0, 0.88, 0.7);
+        if (lamp > 0) own = col * shine;
+        material.vFogA = vec4(fogT, own.r);
+        material.vFogB = vec4(fogI, own.g);
+        material.vLa = vec4(la, own.b);
+        material.vLs = vec4(ls, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#include "include/under_keep.glsl"
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 em = vec3(variable_vFogA.w, variable_vFogB.w, variable_vLa.w), lit = variable_vLa.rgb + variable_vLs.rgb + em;
+#if SG_SHADOW
+        highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * underKeep(fn) + em, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
+    }
+}

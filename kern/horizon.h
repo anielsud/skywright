@@ -43,8 +43,8 @@ struct Horizon {
       int has = rests && g.m[lv] >= 0 && in(g.m[lv]) ? lv : -1; // (another level while this one's not in: this fineness first, the most classes)
       if (has < 0 && rests) for (int i = 0; i < nw + no; i++) { const int l = i < nw ? want[i] : other[i - nw]; if (g.m[l] >= 0 && in(g.m[l]) && HZ_C[l] <= cap && (has < 0 || HZ_C[l] > HZ_C[has])) has = l; }
       const bool give = !ok; // (its tiles' boxes are to take its place)
-      if (g.on && !(ok && has >= 0)) { // (what it draws stays till what takes its place is in: another level, or its tiles' boxes)
-        bool w = ok; if (!ok) for (int i = 0; i < g.nt; i++) { const int m = T[g.t[i]].m; if (m < 0) ask(-1, JOB_BOXES, g.t[i], 0); if (m < 0 || !in(m)) w = true; }
+      if (g.on && !(ok && has >= 0)) { // (what it draws stays till what takes its place is in: another level, or its tiles' boxes; at once if that is nothing: no low buildings here, and its tall group draws all the others)
+        bool w = ok && !(rests && g.m[lv] == HZ_NONE); if (!ok) for (int i = 0; i < g.nt; i++) { const int m = T[g.t[i]].m; if (m < 0) ask(-1, JOB_BOXES, g.t[i], 0); if (m < 0 || !in(m)) w = true; }
         if (w) { ok = true; has = g.lv; nc = g.nc; for (int k = 0; k < nc; k++) { cg[k] = g.cg[k]; cc[k] = g.cc[k]; } }
       }
       g.on = ok && has >= 0; if (g.on) { g.nc = nc; for (int k = 0; k < nc; k++) { g.cg[k] = cg[k]; g.cc[k] = cc[k]; } g.lv = has; }

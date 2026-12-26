@@ -67,8 +67,8 @@ const PED_HOT = [
 const PLAZA = 0.004; // people per m² of plaza, x the hot spot's share (Times Square's)
 
 // sRGB colours (packed 0xRRGGBB): what people wear
-const SHIRTS = [0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0xc9b79a, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x6f4a35, 0x9fb4c9, 0x2a2c30, 0xd4d0c4, 0xb4552d, 0x41657e];
-const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x8a7a5c, 0x2e3a5a, 0x4b3a2c, 0x5d6268, 0x13151a, 0x3a5070];
+const SHIRTS = [0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0x7f9a86, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x3f7f86, 0x9fb4c9, 0x2a2c30, 0xdfe3ea, 0x8a2f52, 0x41657e];
+const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x6b665a, 0x2e3a5a, 0x3a3f36, 0x5d6268, 0x13151a, 0x3a5070];
 const SKIN = [0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520];
 const HAIR = [0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a, 0x1b1b1b];
 
@@ -117,6 +117,8 @@ function bin() {
 }
 
 const pack = (hex) => hex; // (sRGB 0xRRGGBB, exact in a float)
+const alike = (a, b) => [16, 8, 0].reduce((s, k) => s + ((a >> k & 255) - (b >> k & 255)) ** 2, 0) < 3600;
+function dress(pick) { const shirt = pick(SHIRTS); let pants = pick(PANTS); for (let n = 0; n < PANTS.length && alike(shirt, pants); n++) pants = PANTS[(PANTS.indexOf(pants) + 1) % PANTS.length]; return [shirt, pants, pick(SKIN), pick(HAIR)]; }
 const GLSL_HEAD = `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec4 iD; attribute float aMat;
 uniform float uCrT; uniform vec3 uCrCam; uniform float uCrReach;
@@ -209,7 +211,7 @@ function recolorFor(shirt, pants, skin, hair) {
 function toneOf(A) { const n = new Map(); let best = null, bn = 0; for (let i = 0; i < A.length; i += 3) { const k = `${A[i].toFixed(2)},${A[i + 1].toFixed(2)},${A[i + 2].toFixed(2)}`, c = (n.get(k) || 0) + 1; n.set(k, c); if (c > bn) { bn = c; best = [Math.max(1e-3, A[i]), Math.max(1e-3, A[i + 1]), Math.max(1e-3, A[i + 2])]; } } return best || [1, 1, 1]; }
 
 export class Crowd {
-  constructor(world) {
+  constructor(world, busy = null) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests')
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
     this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
@@ -217,7 +219,7 @@ export class Crowd {
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
-    this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
+    this.hot = [...(busy ? [busy] : []), ...HOT.map(ll)]; this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.U = { uCrT: { value: 0 }, uCrCam: { value: new THREE.Vector3() }, uCrReach: { value: this.L.reach } };
     this.mat = crowdMaterial(this.U, PEOPLE.levels[0]); this.matFar = crowdMaterial(this.U, PEOPLE.levels[1]); // (one program: the levels differ only in their pose texture)
     this.group = new THREE.Group(); this.group.name = 'crowd'; this.group.matrixAutoUpdate = false;
@@ -261,7 +263,7 @@ export class Crowd {
     const person = (ax, ay, az, len, dx, dz, rise, speed, at, sit, yaw) => {
       const q = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay);
       const h = R() < 0.06 ? 1.1 + R() * 0.3 : 1.55 + R() * 0.32; // (a few children)
-      q.p.push(ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw, pack(pick(SHIRTS)), pack(pick(PANTS)), pack(pick(SKIN)), pack(pick(HAIR))); q.n++;
+      q.p.push(ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw, ...dress(pick)); q.n++;
     };
     const furn = (kind, x, y, z, yaw) => { const q = cellOf(x, z, y); q.f[kind].push(x, y, z, yaw); };
     // a stretch of walkable line: stations [x, y, z, ok, why] -> straight pieces (turn < 20°, ≤ 90 m, heights linear within 0.12 m)

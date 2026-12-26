@@ -7,7 +7,7 @@
 // Lighting: three's standard at Low with envLite (include/light_standard.glsl); fog: FogLite per vertex.
 //
 // INSTANCE RECORD (4 texels: crowd.js's 16 floats a person, as its cells hold them)
-//   t0 iA (start x, y, z, length)  t1 iB (direction x, z, rise, speed)  t2 iC (along at t = 0, sitting, height, yaw)
+//   t0 iA (start x, y, z, length)  t1 iB (direction x, z, rise, speed)  t2 iC (along at t = 0, sitting (< 0: crosses a road), height, yaw)
 //   t3 iD (shirt, trousers, skin, hair: sRGB 0xRRGGBB, exact in a float)
 // VERTEX ATTRIBUTES
 //   aMat -> CUSTOM0 FLOAT (0 skin, 1 shirt, 2 trousers, 3 shoes, 4 hair). The position attribute is the mesh's standing pose
@@ -17,7 +17,7 @@
 // PARAMETERS
 //   vat sampler (RGBA16F: per pose a row, per vertex 2 texels: position, normal; NEAREST); vatK float4 (stride, walk
 //   frames, standing frame, sitting frame); reach float (m: crowd.js uCrReach); sgInstances (the instance table)
-//   time: global slot 7 x (crowd.js uCrT: the World's time mod 4096, written by src/gfx/layers/people.js); the camera:
+//   time: global slot 7 x (crowd.js uCrT: the World's time mod 4140, written by src/gfx/layers/people.js); the camera:
 //   Filament's own (crowd.js uCrCam is the camera position)
 //   gGlobals: the core's globals texture (fog, sun, hemisphere, envLite, exposure)
 
@@ -65,8 +65,18 @@ vertex {
         highp float crU = mod(uCrT * crSp + iC.x, 2.0 * crLen), crS = crLen - abs(crU - crLen), crBack = step(crLen, crU) * crWalk;
         highp vec3 crBase = vec3(iA.x + iB.x * crS, iA.y + iB.z * crS / crLen, iA.z + iB.y * crS);
         float crYaw = mix(iC.w, atan(iB.x, iB.y) + crBack * 3.14159265, crWalk);
-        float crSit = iC.y;
-        highp float crF = crWalk > 0.5 ? fract((uCrT * crSp + iC.x) / (max(iC.z, 0.5) * K.x)) * K.y : mix(K.z, K.w, crSit);
+        /* one who crosses a road (kern/people.h Crowd::over, crossing: the same sum): iC.y < 0, iC.w a cycle's walk */
+        float crOver = step(iC.y, -0.5);
+        highp float ovL = max(iC.w, 0.001), ovU = mod(uCrT * crSp + iC.x, 2.0 * ovL), ovS = clamp(ovL - abs(ovU - ovL) - (ovL - crLen) * 0.5, 0.0, crLen);
+        float ovBack = step(ovL, ovU), ovGo = step(0.0001, ovS) * step(ovS, crLen - 0.0001);
+        if (crOver > 0.5) {
+            highp float q = -iC.y - 1.0; float crown = floor(q / 1048576.0); q -= crown * 1048576.0; float drop = floor(q / 16384.0); q -= drop * 16384.0; float d1 = floor(q / 128.0), d0 = q - d1 * 128.0, f = ovS / crLen;
+            float ovIn = (d0 > 0.0 ? smoothstep(d0 * 0.1 - 0.12, d0 * 0.1 + 0.12, ovS) : 1.0) * (d1 > 0.0 ? smoothstep(d1 * 0.1 - 0.12, d1 * 0.1 + 0.12, crLen - ovS) : 1.0);
+            crBase = vec3(iA.x + iB.x * ovS, iA.y + iB.z * f - ovIn * (drop - crown * 4.0 * f * (1.0 - f)) * 0.01, iA.z + iB.y * ovS);
+            crYaw = atan(iB.x, iB.y) + 3.14159265 * (smoothstep(ovL - crSp, ovL, ovU) - smoothstep(2.0 * ovL - crSp, 2.0 * ovL, ovU)); crWalk = ovGo;
+        }
+        float crSit = max(iC.y, 0.0);
+        highp float crF = crWalk > 0.5 ? fract((crOver > 0.5 ? mix(ovS, crLen - ovS, ovBack) : uCrT * crSp + iC.x) / (max(iC.z, 0.5) * K.x)) * K.y : mix(K.z, K.w, crSit);
         float crF0 = floor(crF), crFu = crF - crF0, crF1 = crWalk > 0.5 ? mod(crF0 + 1.0, K.y) : crF0;
         ivec2 crT0 = ivec2(gl_VertexID * 2, int(crF0)), crT1 = ivec2(gl_VertexID * 2, int(crF1));
         highp vec3 crP = mix(texelFetch(materialParams_vat, crT0, 0).xyz, texelFetch(materialParams_vat, crT1, 0).xyz, crFu);

@@ -46,29 +46,30 @@ template <class X> static void meshOut(Arena& A, Out& O, const W& M, const Mesh&
   O.p[cntAt] = nout;
 }
 
+// (foot: the cells some of whose ground floors their low tile draws, nf of them)
 // the group: M its writer, B its nb buildings, C its nc cells in the order they came, lv / flv where each height level starts
-static void assembleTall(Arena& A, Out& O, W& M, TB* B, int nb, TCell* C, int nc, const double* lv, const double* flv, bool far) {
-  const u32 nearN = M.n, ni = M.L[0].n; const u32* I = M.L[0].p; Mark mk_(T);
+static void assembleTall(Arena& A, Out& O, W& M, TB* B, int nb, TCell* C, int nc, const double* lv, const double* flv, bool far, const double* foot, int nf) {
+  const u32 nearN = M.n, ni = M.L[0].n, nx = M.nX; const u32* I = M.L[0].p; Mark mk_(T); /* (nx: the stepped walls' far quads, after the list the far copies are made from) */
   // (a building that wrote nothing shares the next one's place in the far stream: tallAssemble.js finds the ranges by where they start)
   if (far) for (int b = nb - 2; b >= 0; b--) if (B[b].a == B[b + 1].a) { B[b].f0 = B[b + 1].f0; B[b].f1 = B[b + 1].f1; B[b].w0 = B[b + 1].w0; B[b].w1 = B[b + 1].w1; B[b].fbox = B[b + 1].fbox; }
   if (far) for (int b = 0; b < nb; b++) { if (B[b].w0 < B[b].v0) B[b].v0 = B[b].w0; if (B[b].w1 > B[b].v1) B[b].v1 = B[b].w1; }
   int* ord = mk<int>(T, nb + 1); for (int b = 0; b < nb; b++) ord[b] = b; for (int b = 0; b < nb;) { int e = b + 1; while (e < nb && B[e].a == B[b].a) e++; if (e > b + 1) sortS(ord + b, e - b, [&](int p, int q) { return B[p].cell < B[q].cell; }); b = e; }
-  double sn = 0, sr = 0; for (int c = 0; c < nc; c++) { sn += C[c].np; sr += C[c].nr; } const u32 whole = roomFor(sn, sr); const bool chunked = nearN + whole > 65535, wide = (chunked ? nearN : nearN + whole) > 65535, cut = cutCells(M.atl, nearN); const u32 lvN = lv[2];
+  double sn = 0, sr = 0; for (int c = 0; c < nc; c++) { sn += C[c].np; sr += C[c].nr; } const u32 whole = roomFor(sn, sr); const bool chunked = nearN + whole > 65535, wide = chunked /* (the far copies' own vertices are counted on from nearN, a chunk's too: 16 bits would wrap round) */, cut = cutCells(M.atl, nearN); const u32 lvN = lv[2];
   TCell** cs = mk<TCell*>(T, nc + 1); for (int c = 0; c < nc; c++) cs[c] = C + c; auto key = [](const TCell* c) { const double i = flo(c->ck / 65536), j = c->ck - i * 65536; return i * 65536 + ((int)i & 1 ? 65535 - j : j); }; sortS(cs, nc, [&](TCell* a, TCell* b) { return key(a) < key(b); });
   u8* rank = stackRanks(A, M, B, ord, nb);
-  O.head(OBJ, k_tall); O.num(ni); O.num(ni); if (wide) O.ta(I, ni); else { u16* q = mk<u16>(A, ni + 8); run(q, I, ni, 0); O.ta(q, ni); } O.yes(chunked);
+  O.head(OBJ, k_tall); O.num(ni); O.num(ni); if (wide && !nx) O.ta(I, ni); else if (wide) { u32* q = mk<u32>(A, ni + nx + 8); run(q, I, ni, 0); run(q + ni, M.xq, nx, 0); O.ta(q, ni + nx); } else { u16* q = mk<u16>(A, ni + nx + 8); run(q, I, ni, 0); run(q + ni, M.xq, nx, 0); O.ta(q, ni + nx); } O.yes(chunked);
   if (!chunked) {
     const u32 n = nearN + whole; if (M.cap < n) M.grow(n); u8* rk = 0; if (rank) { rk = mk0<u8>(A, n); cp_(rk, rank, nearN); } for (u32 i = nearN; i < n; i++) cp_(M.pos + i * 3, M.pos, 6); fill_(M.nor + nearN * 3, 0, whole * 3); fill_(M.uv + nearN * 2, 0, whole * 4); fill_(M.col + nearN * 3, 0, whole * 3); fill_(M.atl + nearN * 4, 0, whole * 4); if (M.cut) fill_(M.sh + nearN, 255, whole);
     u32 tot = lvN, fn = 0; for (int c = 0; c < nc; c++) { u32 q = 0; for (int k = 0; k < C[c].n; k++) q += B[C[c].b[k]].e - B[C[c].b[k]].a; if (!q) continue; tot += q; if (far) for (int k = 0; k < C[c].n; k++) fn += B[C[c].b[k]].f1 - B[C[c].b[k]].f0; }
-    const u32 fS = tot; tot += fn; const bool fLv = far && flv[2] <= lvN && B[0].top >= LEVELS[0]; /* (as the JavaScript had it: its far stream's levels were counted only from the first building on, so a group with none of 150 m drew its near list; kept, the picture the same) */ const Mesh m = {n, nearN, whole, M.pos, M.nor, M.uv, M.col, M.atl, M.cut ? M.sh : 0, rk}; O.tag(NULL_); O.head(ARR, 1);
+    const u32 fS = tot; tot += fn; const bool fLv = far && flv[2] <= lvN && (B[0].top >= LEVELS[0] || nx); /* (as the JavaScript had it: its far stream's levels were counted only from the first building on, so a group with none of 150 m drew its near list; kept, the picture the same) */ const Mesh m = {n, nearN, whole, M.pos, M.nor, M.uv, M.col, M.atl, M.cut ? M.sh : 0, rk}; O.tag(NULL_); O.head(ARR, 1);
     if (wide) { u32* L = mk<u32>(A, tot + 8); run(L, I, lvN, 0); if (fLv) run(L, M.F.p, flv[2], 0); meshOut(A, O, M, m, cut, B, cs, nc, L, lvN, tot, fS, fLv ? flv : lv, fLv, 0, false, far); }
     else { u16* L = mk<u16>(A, tot + 8); run(L, I, lvN, 0); if (fLv) run(L, M.F.p, flv[2], 0); meshOut(A, O, M, m, cut, B, cs, nc, L, lvN, tot, fS, fLv ? flv : lv, fLv, 0, false, far); }
-    O.num(M.farQuads); O.num(M.farVerts); if (M.cut) O.objn(k_rd, M.cutN, NCUT); else O.tag(NULL_); O.tag(NULL_); return;
+    O.num(M.farQuads); O.num(M.farVerts); if (M.cut) O.objn(k_rd, M.cutN, NCUT); else O.tag(NULL_); O.tag(NULL_); O.nums(foot, nf); return;
   }
   for (int c = 0; c < nc; c++) { u32 q = 0; for (int k = 0; k < C[c].n; k++) { const TB& b = B[C[c].b[k]]; if (b.v0 <= b.v1) q += b.v1 + 1 - b.v0; } C[c].nv = q; }
   struct Ch { int c0, c1; u32 room; }; Vec<Ch> ch(T); { u32 nv = 0; double n = 0, r = 0; for (int c = 0; c < nc; c++) { const u32 own = roomFor(cs[c]->np, cs[c]->nr); if (!ch.n || nv + cs[c]->nv + ch[ch.n - 1].room + own > 65535) { ch.push({c, c, 0}); nv = 0; n = r = 0; } Ch& h = ch[ch.n - 1]; h.c1 = c + 1; nv += cs[c]->nv; n += cs[c]->np; r += cs[c]->nr; h.room = roomFor(n, r); } }
-  int* map = mk<int>(A, nearN + 1); fill_(map, 255, nearN * 4); struct Rn { u32 a, b; }; Vec<double> parts(T, nb * 4); Vec<Rn>* runs = (Vec<Rn>*)T.get(ch.n * sizeof(Vec<Rn>));
-  for (u32 h = 0; h < ch.n; h++) { Vec<Rn>& R = runs[h]; R = Vec<Rn>(T); for (int c = ch[h].c0; c < ch[h].c1; c++) for (int k = 0; k < cs[c]->n; k++) { const TB& b = B[cs[c]->b[k]]; if (b.v0 <= b.v1) R.push({b.v0, b.v1 + 1}); } sortS(R.p, R.n, [](const Rn& a, const Rn& b) { return a.a < b.a; }); u32 o = 0; for (u32 i = 0; i < R.n; i++) { const u32 c = R[i].b - R[i].a; double* q = parts.more(4); q[0] = R[i].a; q[1] = c; q[2] = o; q[3] = h; o += c; } }
+  int* map = mk<int>(A, nearN + 1); fill_(map, 255, nearN * 4); struct Rn { u32 a, b; bool own; u32 k; }; Vec<double> parts(T, nb * 4); Vec<Rn>* runs = (Vec<Rn>*)T.get(ch.n * sizeof(Vec<Rn>));
+  for (u32 h = 0; h < ch.n; h++) { Vec<Rn>& R = runs[h]; R = Vec<Rn>(T); for (int c = ch[h].c0; c < ch[h].c1; c++) for (int k = 0; k < cs[c]->n; k++) { const TB& b = B[cs[c]->b[k]]; if (b.v0 <= b.v1) R.push({b.v0, b.v1 + 1, b.e > b.a, (u32)(cs[c]->b[k])}); } sortS(R.p, R.n, [](const Rn& a, const Rn& b) { return a.a != b.a ? a.a < b.a : a.k < b.k; }); u32 o = 0; for (u32 i = 0; i < R.n; i++) { const u32 c = R[i].b - R[i].a; double* q = parts.more(4); q[0] = R[i].a; q[1] = c; q[2] = o; q[3] = h; o += c; } }
   O.head(ARR, parts.n / 4); for (u32 i = 0; i < parts.n; i += 4) O.nums(parts.p + i, 4); O.head(ARR, ch.n);
   for (u32 h = 0; h < ch.n; h++) {
     Vec<Rn>& R = runs[h]; u32 nN = 0; for (u32 i = 0; i < R.n; i++) nN += R[i].b - R[i].a; const u32 room = ch[h].room, n = nN + room; Mesh m = {n, nN, room, mk<i16>(A, n * 3 + 4), mk<i8>(A, n * 3 + 4), mk<u16>(A, n * 2 + 4), mk<u8>(A, n * 3 + 4), mk<u8>(A, n * 4 + 4), M.cut ? mk<u8>(A, n + 4) : 0, rank ? mk0<u8>(A, n + 4) : 0}; u32 o = 0;
@@ -81,5 +82,7 @@ static void assembleTall(Arena& A, Out& O, W& M, TB* B, int nb, TCell* C, int nc
     auto go = [&](auto* L) { fill_(L, 0, g0 * sizeof(*L)); for (u32 k = 0; k < gq.n; k++) { const TB& b = B[gq[k]]; const u32 *s = far ? M.F.p + b.f0 : I + b.a, c = far ? b.f1 - b.f0 : b.e - b.a; if (far) while (li < 3 && b.top < LEVELS[li]) lvF[li++] = w; if (w < g0) run(L + w, s, w + c > g0 ? g0 - w : c, map); w += c; } while (li < 3) lvF[li++] = w; meshOut(A, O, M, m, cut, B, cs + ch[h].c0, ch[h].c1 - ch[h].c0, L, g0, tot, fS, far ? lvF : clv, far, map, true, far); };
     if (n > 65535) go(mk<u32>(A, tot + 8)); else go(mk<u16>(A, tot + 8));
   }
-  O.num(M.farQuads); O.num(M.farVerts); if (M.cut) O.objn(k_rd, M.cutN, NCUT); else O.tag(NULL_); O.ta(map, nearN);
+  // (the map the page keeps for the far copies: a building that wrote nothing has the next one's vertices too, maybe in another chunk: the building's own chunk counts)
+  for (u32 h = 0; h < ch.n; h++) { u32 o = 0; for (u32 i = 0; i < runs[h].n; i++) { const Rn& q = runs[h][i]; if (q.own) for (u32 v = q.a; v < q.b; v++) map[v] = o + v - q.a; o += q.b - q.a; } }
+  O.num(M.farQuads); O.num(M.farVerts); if (M.cut) O.objn(k_rd, M.cutN, NCUT); else O.tag(NULL_); O.ta(map, nearN); O.nums(foot, nf);
 }

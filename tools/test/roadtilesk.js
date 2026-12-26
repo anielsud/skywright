@@ -3,6 +3,7 @@
 //            baked layout; the lamps' posts, placed again as chunks of the layout come in; what update says
 //  drawn     the two layers that draw them beside what they were over three.js meshes (ref/airlayers/): the same shown, nothing sent while nothing changes, no block left behind; a ribbon
 //            wholly under the layout's drawn chunks hidden, and back; and the same at a place with no baked layout
+//  dropped   where New York's new ground is: no triangle, no post of the old roads; elsewhere every one there was
 //  lanes     the same in the stream pool's workers (made of handlers here, answering when told to): the same blocks, heights asked for or read there; every lane given back:
 //            done, wanted now, the worker failing, the World gone mid-job
 import * as THREE from 'three';
@@ -11,7 +12,7 @@ import { roadPlace, RIBBONS, STRUCTURES } from '../../src/roadsK.js';
 import { roadWorker } from '../../src/roadWork.js';
 import { WorldK } from '../../src/worldK.js';
 import { streamPool } from '../../src/pool.js';
-import { outOf } from '../../src/kernMod.js';
+import { outOf, putIn } from '../../src/kernMod.js';
 import { layerDefs } from '../../src/gfx/layers.js';
 import { idsFrom } from '../../src/penIds.js';
 import { buildRoadMeshes } from './ref/roads/page.js';
@@ -23,7 +24,7 @@ const LAYERS = ['roads', 'roadStructures'], IDS = ['world.roadGroup.ribbons', 'w
 for (const f of LAYERS) { await import(`../../src/gfx/layers/${f}.js`); await import(`./ref/airlayers/${f}.js`); }
 export const nodeSuite = { files: ['kern/roadTiles.h', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/roadWork.js', 'src/pool.js', 'src/roads.js', 'src/landK.js', 'src/thingsK.js', ...LAYERS.map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/roads/*.js', ...LAYERS.map((f) => `tools/test/ref/airlayers/${f}.js`), 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/roadtilesk.js'], headless: true };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
-export const cases = () => [...PLACES.flatMap((loc) => ['low', 'high'].map((q) => ['tiles', loc, q])), ['tiles', 'islands', 'low', true], ['lanes', 'islands', 'low'], ['lanes', 'nyc', 'low']].map(([what, loc, q, bare]) => ({ id: `${what} ${loc} ${q}${bare ? ', no baked layout' : ''}`, what, loc, q, bare, world: loc, cost: loc === 'nyc' ? 30 : 8 }));
+export const cases = () => [...PLACES.flatMap((loc) => ['low', 'high'].map((q) => ['tiles', loc, q])), ['tiles', 'islands', 'low', true], ['lanes', 'islands', 'low'], ['lanes', 'nyc', 'low'], ['dropped', 'nyc', 'low']].map(([what, loc, q, bare]) => ({ id: `${what} ${loc} ${q}${bare ? ', no baked layout' : ''}`, what, loc, q, bare, world: loc, cost: loc === 'nyc' ? 30 : 8 }));
 
 const same = (a, b) => a.length === b.length && !a.some((v, i) => v !== b[i] && !(v !== v && b[i] !== b[i])), str = JSON.stringify;
 // a job as it was put together before: the network's points two by two as numbers, only bridges and tubes flagged
@@ -78,6 +79,23 @@ const CASES = {
       ok('a ribbon wholly under drawn chunks: not drawn, then drawn again', n0 - n1 === inAll && n2 === n0, `${n0} drawn, ${n0 - n1} under chunks (${inAll} by their boxes), ${n2} after`); }
     for (const l of [...LN, ...LO]) l.end(); await new Promise((r) => setTimeout(r)); PN.gfx.flush(); add('nothing refused, nothing left', PN.C.bad[0] || PN.C.left().join()); n.dispose(); o.dispose();
     ok('disposed: it says it has nothing to do', n.update({ x: 0, y: 0, z: 0 }, 1, 1e9) === true && !n.busy() && !n.fresh(RIBBONS).length);
+  },
+
+  // where the new ground's squares are (kern/squares.h): no triangle, no post; everywhere else what there was
+  async dropped({ w, ok }) {
+    const net = w.net, SIDE = 400, KIND = RIBBONS | STRUCTURES; STEP.on = true; let full = null, map = null;
+    const make = (on) => {
+      const U = roadPlace(w, net).userData, E = WorldK.of(w).E; full ||= [...U.tiles].sort((a, b) => b.roads.length - a.roads.length)[60]; map ||= { a: Math.floor(full.x / SIDE), c: Math.floor(full.z / SIDE) - 5, na: 9, nc: 11 }; const { a, c, na, nc } = map, tri = new Map(), far = new Map(), posts = new Set(); let blocks = 0;
+      if (on) { const p = putIn(E, new Uint8Array(na * nc).fill(1)); E.squareIndex(a, c, na, nc, p); E.hfree(p); }
+      for (let i = 0; i < 8; i++) { U.update({ x: full.x, y: 500, z: full.z }, 1, 0); for (const q of U.fresh(KIND)) if (q.at) { blocks++; const B = outOf(E, Uint8Array, q.at, q.bytes), h = new Int32Array(B.buffer, 0, 256), at = (T, s) => new T(B.buffer, h[s * 2], h[s * 2 + 1]);
+        for (let s = 8; s <= 80; s += 8) { const n = h[s * 2 + 1]; if (!n) continue; const P = at(Float32Array, s), add = (I, L) => { for (let k = 0; k < I.length; k += 3) { const [x, y, z] = [I[k], I[k + 1], I[k + 2]]; if (x === y && y === z) continue; const v = [x, y, z].flatMap((e) => [P[e * 3], P[e * 3 + 1], P[e * 3 + 2]]); L.set(q.tile + ':' + s + ':' + v.join(), [(v[0] + v[3] + v[6]) / 3, (v[2] + v[5] + v[8]) / 3]); } }; add(at(n / 3 > 65535 ? Uint32Array : Uint16Array, s + 5), tri); if (s >= 64 && h[(s + 3) * 2 + 1]) add(at(Uint32Array, s + 3), far); } } U.took(KIND); }
+      U.tiles.forEach((t, i) => { if (t.built) for (let k = 0; k < t.posts.length; k += 4) posts.add([i, ...t.posts.subarray(k, k + 4)].join()); }); const built = U.tiles.flatMap((t, i) => (t.built ? [i] : [])).join(); if (on) E.squareForget(); U.dispose(); return { tri, far, posts, blocks, built };
+    };
+    const old = make(false), now = make(true), out = (x, z) => Math.max(map.a * SIDE - x, x - (map.a + map.na) * SIDE, map.c * SIDE - z, z - (map.c + map.nc) * SIDE); // (how far outside the squares)
+    const over = (M) => [...M.values()].filter(([x, z]) => out(x, z) < -1e-3).length, more = (A, B) => [...B.keys()].filter((k) => !A.has(k)).length, lost = (A, B) => { let n = 0; for (const [k, [x, z]] of A) if (out(x, z) > 40 && !B.has(k)) n++; return n; }, P = (S) => [...S].map((k) => k.split(',').map(Number)), pOver = (S) => P(S).filter((p) => out(p[1], p[3]) < 0).length;
+    ok('the same tiles are made', now.built === old.built && old.blocks > 3, `${old.built.split(',').length} tiles, ${old.blocks} blocks, then ${now.blocks}`);
+    ok('no triangle of the old roads over the squares', !over(now.tri) && !over(now.far) && over(old.tri) > 1000, `${over(now.tri)} and ${over(now.far)} far; before, ${over(old.tri)} and ${over(old.far)}`); ok('all of them elsewhere, and none that was not there', !lost(old.tri, now.tri) && !more(old.tri, now.tri) && old.tri.size - over(old.tri) > 1000, `${lost(old.tri, now.tri)} of ${old.tri.size - over(old.tri)} lost, ${more(old.tri, now.tri)} new`);
+    ok('no post over them, the rest where they were', !pOver(now.posts) && pOver(old.posts) > 5 && old.posts.size - pOver(old.posts) > 5 && now.posts.size === old.posts.size - pOver(old.posts) && [...now.posts].every((p) => old.posts.has(p)), `${now.posts.size} of ${old.posts.size}, ${pOver(old.posts)} over them before`);
   },
 
   async lanes({ w, ok, add }) {

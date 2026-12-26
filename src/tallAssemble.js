@@ -139,7 +139,7 @@ function cellList(c0, I, main, X, at, T, map) {
 // gbox, occL, map, cis (a chunk's cells' numbers), cells }.
 // M is taken apart. tr: the buffers to transfer.
 export function assembleTall(M, lv, cells, ckOf, pk, tr = null) {
-  const nearN = M.n, whole = groupRoom(pk), I0 = indexList(M), chunked = nearN + whole > 65535, IT = (chunked ? nearN : nearN + whole) > 65535 ? Uint32Array : Uint16Array;
+  const nearN = M.n, whole = groupRoom(pk), I0 = indexList(M), chunked = nearN + whole > 65535, IT = chunked ? Uint32Array : Uint16Array;
   const I = IT === Uint32Array ? I0.slice() : IT.from(I0), main = M.main, P = M.pos, lvN = lv[LAST], mx = cityMatrix(M.cx, M.cz, 1 / PQ), cut = cutCells(M.atl, nearN);
   const out = { all: M.ni, main, I, chunked, parts: null, meshes: [] }, order = cellOrder(cells);
   /* every building, cell by cell in that order (at: a cell's first): its runs of the list, its vertex run (S: with its far quads'),

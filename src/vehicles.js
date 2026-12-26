@@ -3,7 +3,7 @@
 //
 // What moves them, and what they do to you and you to them, is compiled (kern/traffic.h, through trafficK.js): here is what
 // a place has of them, and their models. Each is drawn as its type's level of detail for its distance (lod0 near, with its
-// wheels apart, that spin; lod1 and lod2 farther, wheels merged in), many of a shape at once: the module writes where they
+// wheels apart, that spin; lod1 and lod2 farther, wheels merged in; on the new roads lod3 last), many of a shape at once: the module writes where they
 // stand straight into what the renderer takes (kern/things.h). The models load in the background: until they
 // arrive the cars already drive (and sound), just unseen.
 import * as THREE from 'three';
@@ -16,7 +16,8 @@ import { decodeLanes, lanesHeader } from './laneBake.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
 import { gunzipped } from './gunzip.js';
-import { StreetK } from './trafficK.js';
+import { StreetK, clockOf } from './trafficK.js';
+import { DRIVEN } from './squares.js';
 import { lent } from './flightK.js';
 
 
@@ -52,8 +53,14 @@ const NO_STREET = new Set(['tanker']); // (town streets: no fuel tankers)
 const PAINT = [0xc8102e, 0xf2f2ee, 0x1d4e89, 0x202326, 0x8a9099, 0xd0d3d6, 0x2e6b3f, 0x6fb7e9, 0x7a2030, 0xe8a43c, 0x3b3f6b, 0xf2f2ee, 0x202326, 0xb0b4b8, 0x5a3a28, 0xe6dccb];
 const PAINTED = new Set(['sedan', 'hatch', 'compact', 'suv', 'wagon', 'minivan', 'coupe', 'sport', 'pickup', 'offroad']); // (the rest wear their own livery)
 function picker(r, odds) { const k = Object.keys(odds), w = k.map((t) => odds[t]), tot = w.reduce((a, b) => a + b, 0); return () => { let x = r() * tot; for (let i = 0; i < k.length; i++) if ((x -= w[i]) < 0) return k[i]; return k[0]; }; }
+// the new roads' cars: how many at most, how many a metre of lane, by tier; the smallest kind of street the big ones take (kern/ways.h l_class: 6 a side street)
+const POOL = { low: 620, medium: 1700, high: 4400, ultra: 6400 }, PER_M = { low: .010, medium: .016, high: .0255, ultra: .0255 }, ONLY = { tanker: 2, citybus: 4, firetruck: 6, garbage: 7, schoolbus: 6 };
 // distances (m) where a vehicle switches to lod1 and lod2, per quality
 const LOD = { low: [35, 150], medium: [38, 170], high: [70, 320], ultra: [110, 450] }; // (Ultra: the full model further out, #564)
+// and for the cars of the new roads, three to five times as many, by what can be told from the full model: each level from where its surface is about half a pixel off at 1080 lines (measured,
+// tools/traffic/far.mjs: 19 of 20 points of the full model lie within 2 cm of lod1's surface, 7 of lod2's, 20 of far.bin.gz's lod3); the last: how far there is a contact shadow (as LOD's lod2).
+// Low goes from lod1 to lod3 at once: no shape, and so no draw, more than before
+export const NEW = { low: [35, 220, 220, 150], medium: [38, 170, 370, 170], high: [55, 180, 420, 320], ultra: [80, 240, 520, 450] };
 const DEFAULT = { L: 4.6, W: 1.9, head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]], wheels: [] }; // (until the models arrive)
 
 // the place's baked lanes (#603 step 5, laneBake.js: assets/real/<id>/lanes.bin.gz, a place with its measured roads on), if
@@ -79,12 +86,14 @@ export class Vehicles {
     // (the road graph, laneGraph.js: cars go from road to road at the junctions)
     this.graph = new RoadLanes(world.net, r);
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
-    this.lanesReady = lay ? bakedLanes(world).then((B) => { const ok = !!B && !this.disposed && this.graph.useBaked(B); if (ok) this.K.again(); return ok; }) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
-    this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(); // (a city's crossroads: traffic lights)
+    this.oldLanes = () => { this.oldLanes = null; return (this.lanesReady = lay ? bakedLanes(world).then((B) => { const ok = !!B && !this.disposed && this.graph.useBaked(B); if (ok) this.K.again(); return ok; }) : Promise.resolve(false)); }; // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
+    if (world.squares) this.lanesReady = Promise.resolve(false); else this.oldLanes(); // (with new roads: not before an old one that is left comes near, update())
+    this.signals = new Signals(this.graph, { city, layout: lay, fresh: !!world.squares }); this.signals.build(); // (a city's crossroads: traffic lights)
     const movers = [], on = []; // (every car that drives: its type and paint; its lane, where along it, its speed and the speed it likes)
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
     const taken = new Map(); // (lane -> where cars are put down on it: not on top of each other)
-    if (this.graph.n) for (let k = 0; k < want; k++) {
+    const S = world.squares, some = !S || this.graph.only((x, z) => S.here(x, z)) > 0; /* (the old roads: where there are no new ones) */
+    if (this.graph.n && some) for (let k = 0; k < want; k++) {
       let p, s0, t = 0;
       do { p = this.graph.ensure(this.graph.pick()); s0 = r() * p.total; } while (t++ < 8 && taken.get(p)?.some((x) => Math.abs(x - s0) < 12));
       if (!taken.has(p)) taken.set(p, []); taken.get(p).push(s0);
@@ -111,14 +120,16 @@ export class Vehicles {
     const ap = { pts: [], speed: 7, kind: 'apron' }; for (let i = 0; i < 4; i++) { const a = apron[i], b = apron[(i + 1) % 4]; for (let t = 0; t < 1; t += 0.02) ap.pts.push(a.clone().lerp(b, t)); }
     ap.len = []; let L = 0; ap.pts.forEach((q, i) => { if (i) L += q.distanceTo(ap.pts[i - 1]); ap.len.push(L); }); ap.total = L + ap.pts.at(-1).distanceTo(ap.pts[0]); ap.loop = true;
     movers.push({ type: 'tanker', color: 0xffffff }, { type: 'offroad', color: 0xf2b705 }, { type: 'tug', color: 0xffffff }); on.push([ap, 0, 6, 7], [ap, ap.total * 0.5, 6, 6], [ap, ap.total * 0.25, 4, 4.5]);
+    // those of the new roads (kern/driving.h): so many rows, any of them put on a lane that it may drive on as it is needed
+    const Q = S ? { first: movers.length, n: POOL[world.qName] || POOL.medium, reach: DRIVEN[world.qName] || DRIVEN.medium, per: PER_M[world.qName] || PER_M.medium, only: ONLY, lod: NEW[world.qName] || NEW.medium } : null; if (Q) for (let k = 0; k < Q.n; k++) { const type = pickStreet(); movers.push({ type, color: color(type) }); }
     for (const c of this.parked) c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03;
     this.drawDist = { low: 1200, medium: 1800, high: 3000 }[world.qBase] || 1800; this.lod = LOD[world.qName] || LOD[world.qBase] || LOD.medium;
     this.models = {}; // type -> meta (L, wheels, lights), once loaded
     const types = [...new Set([...movers, ...this.parked].map((c) => c.type)), 'cart'].filter((t, i, a) => a.indexOf(t) === i);
-    this.K = new StreetK(world, { movers, carts: 3, types, shapes: types.length * 11, /* (three levels of detail and up to eight wheels a type) */ parked: this.parked, cap: PARK_CAP[world.qBase] || PARK_CAP.medium, birds: birds.length * 20, flocks: birds.length, city, graph: this.graph,
+    this.K = new StreetK(world, { movers, carts: 3, types, shapes: types.length * 12, /* (four levels of detail and up to eight wheels a type) */ parked: this.parked, cap: PARK_CAP[world.qBase] || PARK_CAP.medium, birds: birds.length * 20, flocks: birds.length, city, graph: this.graph, pool: Q,
       back: city ? Math.min(600, this.drawDist) : this.drawDist /* (cars far off come back this far from you: a city's streets are dense) */, drawDist: this.drawDist, lod: this.lod, rand: r, light: (L) => { const q = this.signals.nodes.get(L.to), g = q ? this.signals.group[L.i] : -1; return g >= 0 ? { group: g, off: q.off } : null; } });
     for (const t of types) this.K.model(t, DEFAULT, tallOf(t)); this.all = this.K.list; this.cars = this.all.slice(0, movers.length); /* (the towed carts after them) */
-    on.forEach(([p, s0, v, want], i) => { const c = this.cars[i]; c.s = s0; c.v = v; c.want = want; this.K.start(c, p); }); this.K.tows(this.cars[movers.length - 1], movers.length, 3);
+    on.forEach(([p, s0, v, want], i) => { const c = this.cars[i]; c.s = s0; c.v = v; c.want = want; this.K.start(c, p); }); this.K.tows(this.cars[on.length - 1], movers.length, 3); /* (the tug, the last of those put down) */
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
     this.offActive = lay?.onActive((b) => { this.graph.relevel(b); this.K.again(b); this.signals.relayout(b); this.parked.forEach((c, i) => { if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) this.K.parkedAt(i, (c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03)); }); });
     this.lamps = new THREE.PointsMaterial({ size: 1.4, map: glowTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }); // (the head and tail lights)
@@ -153,7 +164,9 @@ export class Vehicles {
   // after the flight's frame has driven them (kern/round.h); drove: whether they decided anything in it
   drove(dt, camPos, did) { this.t += dt; this.K.t += dt; if (did) this.signals.update(camPos, this.t); }
   update(dt, camPos) {
-    this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t);
+    /* (an old road that is left, where there are new ones too: what is baked for it, once it is near: looked for every 400 m) */
+    if (this.oldLanes && camPos) { const k = Math.floor(camPos.x / 400) * 65536 + Math.floor(camPos.z / 400); if (k !== this.oldAt) { this.oldAt = k; if (this.graph.n && this.graph.left(camPos.x, camPos.z, 2000)) this.oldLanes(); } }
+    this.t += dt; const W = this.world; if (this.K.step(dt, camPos, W.night || W.W.dark > 0.5)) this.signals.update(camPos, this.t, clockOf(W));
   }
   // A frame of the traffic meeting you (main.js, after update; #625): your vehicle (ac) shoving cars aside, as if each weighed a
   // tenth of it; cars knocking the walker over or (slow) holding him back; and every near car told how far ahead of it something

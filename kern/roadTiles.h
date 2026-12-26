@@ -79,8 +79,10 @@ struct RoadTiles {
   // What becomes of a road, junction box or plaza (kind, i) with the camera where it is: made with its tile, left out till later, or never made. The one place that says so.
   // b: its box, in: wholly in baked chunks. The layout draws what is in its chunks, within LAID of the camera; on the tiers with its ground map the imagery past that has it painted in
   enum { MAKE, LATER, NEVER };
+  // (all of it where the new ground's squares are, squares.h: nothing of the old roads there)
+  bool overAll(int kind, int i, const double* b) const { if (!MAP.on) return false; if (kind != ROADS) return squares::covered(b[0], b[1], b[2], b[3]); for (int k = start[i]; k < start[i + 1]; k++) if (!squares::here(pt(0, k), pt(2, k))) return false; return true; }
   int fate(int kind, int i, const double* b, bool in) const {
-    (void)kind; (void)i; if (!in) return MAKE; if (P.mapped) return LATER;
+    if (overAll(kind, i, b)) return NEVER; if (!in) return MAKE; if (P.mapped) return LATER;
     const double x = hi(ab(b[0] - cx), ab(b[2] - cx)), z = hi(ab(b[1] - cz), ab(b[3] - cz)); return x * x + z * z < LAID * LAID ? LATER : MAKE;
   }
 
@@ -99,7 +101,7 @@ struct RoadTiles {
   bool begin(bool over, double within) {
     while (next < todo.n && t[todo.p[next]].built) next++; if (next >= todo.n) return false; const int i = todo.p[next++]; if (over && near(i) > within) return false; Tile& s = t[i]; job(i, false); s.left.n = 0;
     for (int c = 0; c < 3; c++) for (int k = 0; k < s.n[c]; k++) { const int e = of[c][s.at[c] + k]; Left l = {c, e, {}}; const bool in = boxOf(c, e, l.b); const int f = fate(c, e, l.b, in); if (f == LATER) s.left.push(l); if (f != MAKE) continue; cur.of[c].push(e); if (c == ROADS) cur.lean.push(in); }
-    for (int k = 0; k < s.n[ROADS]; k++) { const int e = of[ROADS][s.at[ROADS] + k]; if (any[e] & 5) cur.st.push(e); } return true;
+    for (int k = 0; k < s.n[ROADS]; k++) { const int e = of[ROADS][s.at[ROADS] + k]; if (any[e] & 5 && !overAll(ROADS, e, 0)) cur.st.push(e); } return true;
   }
   // else what a tile left out and is no longer to be, the first tile with any
   bool rest() {
@@ -159,7 +161,7 @@ struct RoadTiles {
       const int u = i ? i - 1 : 0, v = i < n - 1 ? i + 1 : n - 1; double dx = X(v) - X(u), dz = Z(v) - Z(u); const double l = sq(dx * dx + dz * dz), g = 1 / (l != 0 ? l : 1), s = (i / every) % 2 ? 1 : -1; dx *= g; dz *= g;
       const bool br = pf[a + i] & 1; const double off = br ? r.w / 2 + 0.6 : r.w / 2 + 1.5; double x = X(i) - dz * off * s, z = Z(i) + dx * off * s;
       if (!br && m_edge(x, z, off + 4) && ab(O[4] - (O[5] + 1.5)) > 0.5) { x = O[0] + O[2] * (O[5] + 1.5); z = O[1] + O[3] * (O[5] + 1.5); } // (on the baked layout: 1.5 m past its kerb)
-      // (where the post would stand is settled here: one that isn't to stand is left out from this line)
+      if (squares::here(x, z)) continue; // (the new roads have their own: parts.h)
       const double y = br ? pt(1, a + i) + 1 : gridAt(x, z); const float H[3] = {(float)(x + dz * 1.2 * s), (float)(y + 7), (float)(z - dx * 1.2 * s)}, Q[4] = {(float)x, (float)y, (float)z, (float)jatan2(dz * s, -dx * s)}; for (float f : H) L.h.push(f); for (float f : Q) L.p.push(f);
     }
   }
@@ -172,11 +174,18 @@ struct RoadTiles {
   }
   enum { RIBBONS = 1, STRUCTURES = 2 }; // (who draws)
   // a tile's meshes as they came, before anything draws them: what changes them (their corners, index, far index, pieces and bounds; a slot of none isn't drawn) goes here, giving the block to keep
-  static u8* settle(u8* B) { return B; }
+  // Over the new ground's squares (squares.h) their triangles go, made nothing of where they lie, so that what counts into the index stays right
+  static u8* settle(u8* B, double x0, double z0, double x1, double z1) {
+    if (!MAP.on || !squares::touches(x0, z0, x1, z1)) return B;
+    for (int s = 8; s <= 80; s += 8) { const int nv = countIn(B, s) / 3; const float* P = inBlock<float>(B, s); if (!nv) continue; int left = 0;
+      if (const int n = countIn(B, s + 5)) left = nv > 65535 ? squares::cut(P, (u32*)inBlock<u32>(B, s + 5), n) : squares::cut(P, (u16*)inBlock<u16>(B, s + 5), n);
+      if (s >= 64) if (const int n = countIn(B, s + 3)) squares::cut(P, (u32*)inBlock<u32>(B, s + 3), n); // (a structure's far form: roads.h outSoup)
+      if (!left) ((i32*)B)[s * 2 + 1] = 0; } return B;
+  }
   // the job in hand done: B, its answer in the heap (0: it had none)
   void done(u8* B) {
     const int i = cur.tile; if (!cur.rest) { while (lamps(i, mine)) {} lit(i, mine); t[i].built = 1; } cur.tile = -1; if (!B) return;
-    B = settle(B); u8 who = 0; for (int s = 8; s <= 80; s += 8) if (countIn(B, s)) who |= s < 64 ? RIBBONS : STRUCTURES; if (who) news.push({i, seq++, B, who}); else hfree(B);
+    B = settle(B, t[i].x - P.side, t[i].z - P.side, t[i].x + P.side, t[i].z + P.side); u8 who = 0; for (int s = 8; s <= 80; s += 8) if (countIn(B, s)) who |= s < 64 ? RIBBONS : STRUCTURES; if (who) news.push({i, seq++, B, who}); else hfree(B);
   }
   // a chunk of the layout's surface came in over this square: the lamps of the tiles over it are to be placed again (8 m: one moved onto the kerb can cross into it)
   void over(double x0, double z0, double x1, double z1, bool now) {

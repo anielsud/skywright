@@ -1,0 +1,87 @@
+// The new ground's squares drawn (squares.h, squareStream.h; the page's side: src/gfx/layers/squares.js): each square that is shown is one mesh,
+// its corners the numbers it is stood on by, in one draw whatever is in it (squares_low.mat: what a kind looks like is a column of a texture made
+// from KINDS here); a near one its kerbs' and lines' strips over it. Where shadows are cast, what is built is a draw of its own, which casts.
+// Its water is drawn with the sea (waters.h). Where the squares end, the old ground starts at a height of its own: a bank between the two, from under the
+// lower to the higher (rim), so there is no gap to see through.
+#pragma once
+#include "pen.h"
+#include "squares.h"
+namespace game {
+struct Sheets : Kit {
+  // what the page fills in each frame (src/gfx/layers/squares.js, in this order): the photograph's numbers, the near picture's place and the far
+  // one's, the land cover's, the light; then the pictures and how each is read
+  struct Feed { float sun[4], sat[4], cliff[4], wb[4], hiR[4], rock[9][4], farR[4], cover[4], fade[4], light[4]; u32 hi[2], far[2], land[2], grain[2], pave[2]; };
+  struct One { u32 uid, mesh, strips, d, cast, ds, bank, db, rimmed, far; }; // (uid: the square's that is drawn, 0 none; rimmed: its bank is made, or it has none)
+  struct Rim { i32 x, z; float h, old; i32 side; }; // (cm in the square; the new ground's height and the old's there, m)
+  enum { NEAR_PIC, FAR_PIC, STRIP, NMI };
+  Feed now, was; One* at; squares::Slot* of; i32 n, ver, first, drawn, tris; u32 kinds, mis[NMI], blank; bool paved; Row<Rim> rims; i32 rimOf;
+
+  void look(u32 m, bool strip, bool far) {
+    namespace P = par::squares_low; const Feed& f = now; const u32* pic = far ? f.far : f.hi;
+    put3(m, P::satSun, f.sun); put4(m, P::sat, f.sat); put4(m, P::satCliff, f.cliff); put4(m, P::satWB, f.wb); put4(m, P::satHiR, far ? f.farR : f.hiR); for (int k = 0; k < 9; k++) put4(m, P::rockK + k, f.rock[k]);
+    put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); put3(m, P::coverR, f.cover); tex(m, P::tDet, f.grain[0], f.grain[1]); tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (paved && !strip) tex(m, P::paveA, f.pave[0], f.pave[1]);
+  }
+  void start() {
+    using namespace squares; first = 1; paved = now.pave[0] != 0; kinds = texture(NLOOK, 2, RGBA32F); float* t = anew<float>(NLOOK * 8);
+    for (int k = 0; k < NLOOK; k++) { const squares::Kind& q = squares::KINDS[k == LOT ? GROUND : k]; float *a = t + k * 4, *b = a + NLOOK * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.grain; b[1] = k == LOT ? 2 : q.flags & SOFT ? 1 : q.flags & LAID ? 3 : 0; b[2] = q.glow; b[3] = q.under; } texels(kinds, NLOOK, 2, t, NLOOK * 32);
+    for (int k = 0; k < NMI; k++) { mis[k] = mi(k == STRIP ? mat::squares_strip : paved ? mat::squares_pave : mat::squares_low); tex(mis[k], par::squares_low::kinds, kinds, NEAREST); } offset(mis[STRIP], -1, -4);
+  }
+  void clear(One& o, bool all = true) { drop(DRAW, o.ds); drop(DRAW, o.cast); drop(DRAW, o.d); drop(MESH, o.strips); drop(MESH, o.mesh); if (all) { drop(DRAW, o.db); drop(MESH, o.bank); o = {}; } else { const One w = o; o = {}; o.bank = w.bank; o.db = w.db; o.rimmed = w.rimmed; } }
+  void make(One& o, const squares::Head& h) {
+    using namespace squares; const u8* b = (const u8*)&h; o.uid = h.uid; const u32 all = (u32)h.part[P_SEA] * 3, flat = (u32)h.part[P_BUILT] * 3; if (!all) return;
+    static const Attr A[2] = {{POSITION, 0, U16 | 2, 0, 0, 8}, {CUSTOM0, 1, I8 | 3, 0, 0, 4}}; const Buf B[2] = {{b + h.pos, (u32)h.nv * 8 - 2}, {b + h.nrm, (u32)h.nv * 4}};
+    const float y0 = (float)(h.lo - h.y0), y1 = (float)(h.hi - h.y0), half = SIDE_CM / 2.f; const Box box = {{half, (y0 + y1) / 2, half}, {half, (y1 - y0) / 2 + 1, half}};
+    const float M[16] = {.01f, 0, 0, 0, 0, .01f, 0, 0, 0, 0, .01f, 0, (float)(h.a * SIDE_M), h.y0 / 100.f, (float)(h.c * SIDE_M), 1};
+    o.mesh = mesh((int)h.nv, A, 2, B, 2, b + h.ix, (int)all, box, h.wide ? 4 : 2); const double cx = (h.a + .5) * SIDE_M, cz = (h.c + .5) * SIDE_M; const Feed& f = now; const float u = (float)(cx - f.hiR[0]) * f.hiR[2], v = (float)(cz - f.hiR[1]) * f.hiR[2]; o.far = !(u > .008f && v > .008f && u < .992f && v < .992f); const u32 m = mis[o.far ? FAR_PIC : NEAR_PIC];
+    How w; w.at = M; const bool two = casts && !h.far && all > flat && flat; if (two) w.count = flat; if (casts && !h.far && !flat) w.cast = true; o.d = draw(o.mesh, m, w); if (two) { w.from = flat; w.count = all - flat; w.cast = true; o.cast = draw(o.mesh, m, w); }
+    if (h.sni) { static const Attr S[2] = {{POSITION, 0, F32 | 2, 0, 0, 16}, {CUSTOM0, 0, I8 | 3, 0, 12, 16}}; const Buf Q = {b + h.spos, (u32)h.snv * (u32)sizeof(SV)}; o.strips = mesh((int)h.snv, S, 2, &Q, 1, b + h.six, (int)h.sni, box, h.swide ? 4 : 2); How s; s.at = M; o.ds = draw(o.strips, mis[STRIP], s);
+      const float wb[6] = {(float)(h.a * SIDE_M), h.lo / 100.f, (float)(h.c * SIDE_M), (float)((h.a + 1) * SIDE_M), h.hi / 100.f, (float)((h.c + 1) * SIDE_M)}; within(o.ds, wb, f.fade[2] + 1 / f.fade[3]); }
+  }
+  // the next square drawn whose outer edges have no bank yet: points along them, 10 m apart or less, for the page to put the old ground's height to.
+  // How many (at rims); 0: none
+  int rim() {
+    using namespace squares; const Map& Q = MAP; if (of != Q.s || !live()) return 0;
+    for (int k = 0; k < n; k++) {
+      One& o = at[k]; if (!o.d || o.rimmed) continue; o.rimmed = 1; const Slot& s = Q.s[k]; const squares::Head* h = s.n ? s.n : s.f; if (!h) continue; const u8* b = (const u8*)h; const V* v = (const V*)(b + h->pos); rims.n = 0; rimOf = k; areset();
+      for (int e = 0; e < 4; e++) {
+        const Slot* by = slot(h->a + (e == 1) - (e == 0), h->c + (e == 3) - (e == 2)); if (by && by->is) continue; u8* got = azero<u8>(h->nv); struct P { i32 t, y; }; P* p = anew<P>(h->nv); int m = 0;
+        for (int t = 0; t < h->part[P_SEA + 1]; t++) { if (t >= h->part[P_BUILT] && t < h->part[P_SEA]) continue; for (int q = 0; q < 3; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t * 3 + q] : ((const u16*)(b + h->ix))[t * 3 + q]; const V& c = v[i]; if (got[i] || (e < 2 ? c.x : c.z) != (e & 1 ? SIDE_CM : 0)) continue; got[i] = 1; const P w = {e < 2 ? c.z : c.x, c.y + h->y0}; int j = m++; for (; j && p[j - 1].t > w.t; j--) p[j] = p[j - 1]; p[j] = w; } }
+        for (int i = 0; i < m; i++) { const P& A = p[i]; const bool end = i == m - 1; const P& B = p[end ? i : i + 1]; const int cut = end ? 1 : (B.t - A.t + 999) / 1000; for (int q = 0; q < cut; q++) { const double f = (double)q / cut; const i32 t = A.t + (i32)jround((B.t - A.t) * f), w = e & 1 ? SIDE_CM : 0; rims.push({e < 2 ? w : t, e < 2 ? t : w, (float)((A.y + (B.y - A.y) * f) * .01), 0, e}); } }
+      }
+      if (rims.n) return rims.n;
+    }
+    return 0;
+  }
+  // the bank, of what the page has answered
+  void bank() {
+    using namespace squares; if (!rims.n || rimOf >= n) return; One& o = at[rimOf]; const i32 a = MAP.a0 + rimOf % MAP.na, c = MAP.c0 + rimOf / MAP.na; const int m = rims.n; float lo_ = 1e9f, hi_ = -1e9f; for (int i = 0; i < m; i++) { Rim& r = rims.p[i]; if (!(r.old > r.h - 60 && r.old < r.h + 60)) r.old = r.h; lo_ = (float)lo(lo_, lo(r.old, r.h) - 3); hi_ = (float)hi(hi_, hi(r.old, r.h)); }
+    V* v = anew<V>(m * 2); i8* nn = anew<i8>(m * 8); u16* I = anew<u16>(m * 12); int ni = 0; for (int i = 0; i < m; i++) { const Rim& r = rims.p[i]; for (int q = 0; q < 2; q++) { const double y = q ? hi(r.old, r.h) : lo(r.old, r.h) - 3; v[i * 2 + q] = {(u16)r.x, (u16)jround((y - lo_) * 100), (u16)r.z, 0}; i8* d = nn + (i * 2 + q) * 4; d[0] = d[2] = 0; d[1] = 127; d[3] = GROUND; }
+      if (i + 1 < m && rims.p[i + 1].side == r.side) { const u16 p = (u16)(i * 2), T[12] = {p, (u16)(p + 1), (u16)(p + 2), (u16)(p + 1), (u16)(p + 3), (u16)(p + 2), p, (u16)(p + 2), (u16)(p + 1), (u16)(p + 1), (u16)(p + 2), (u16)(p + 3)}; for (const u16 t : T) I[ni++] = t; } } // (seen from both sides)
+    rims.n = 0; if (!ni) return; static const Attr A[2] = {{POSITION, 0, U16 | 2, 0, 0, 8}, {CUSTOM0, 1, I8 | 3, 0, 0, 4}}; const Buf B[2] = {{v, (u32)m * 16 - 2}, {nn, (u32)m * 8}}; const float half = SIDE_CM / 2.f, up = (hi_ - lo_) * 50; const Box box = {{half, up, half}, {half, up + 1, half}};
+    const float M[16] = {.01f, 0, 0, 0, 0, .01f, 0, 0, 0, 0, .01f, 0, (float)(a * SIDE_M), lo_, (float)(c * SIDE_M), 1}; How w; w.at = M; o.bank = mesh(m * 2, A, 2, B, 2, I, ni, box, 2); o.db = draw(o.bank, mis[o.far ? FAR_PIC : NEAR_PIC], w);
+  }
+  void frame(bool on) {
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { memset((void*)at, 0, n * sizeof(One)); kinds = 0; }
+    if (of != Q.s || n != m) { if (!lost) for (int k = 0; k < n; k++) clear(at[k]); hfree(at); at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m; }
+    if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0]) {
+      if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { for (int k = 0; k < NMI; k++) look(mis[k], k == STRIP, k == FAR_PIC); was = now; first = 0; }
+      drawn = tris = 0; for (int k = 0; k < n; k++) {
+        const squares::Slot& s = Q.s[k]; const squares::Head* h = s.shown == 2 ? s.n : s.shown == 1 ? s.f : 0; One& o = at[k]; if (o.uid != (h ? h->uid : 0)) { if (o.uid) clear(o, !h); if (h) make(o, *h); }
+        if (rims.n && k == rimOf) bank();
+        if (!o.d) continue; show(o.d, on); if (o.cast) show(o.cast, on); if (o.ds) show(o.ds, on); if (o.db) show(o.db, on); drawn += 1 + (o.cast != 0) + (o.ds != 0) + (o.db != 0); tris += h->part[squares::P_SEA] + (int)h->sni / 3;
+      }
+    }
+    end();
+  }
+};
+EX(shNew) Sheets* shNew() { Sheets* S = (Sheets*)halloc(sizeof(Sheets)); memset((void*)S, 0, sizeof(Sheets)); return S; }
+EX(shFeed) Sheets::Feed* shFeed(Sheets* S) { return &S->now; }
+// a bank to be made: how many points (at shRimAt, { x, z cm, height, the old ground's to be filled in, side } each), of the square shRimOf in the index's table
+EX(shRim) int shRim(Sheets* S) { return S->rim(); }
+EX(shRimOf) int shRimOf(Sheets* S) { return S->rimOf; }
+EX(shRimAt) Sheets::Rim* shRimAt(Sheets* S) { return S->rims.p; }
+EX(shFrame) void shFrame(Sheets* S, int on) { S->frame(on); }
+// what is drawn, for tools: draws, triangles
+EX(shDrawn) int shDrawn(Sheets* S, int tris) { return tris ? S->tris : S->drawn; }
+EX(shFree) void shFree(Sheets* S) { hfree(S->at); hfree(S->rims.p); S->free(); hfree(S); }
+}
