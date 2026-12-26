@@ -210,16 +210,10 @@ export class RealData {
     const T = this.tables, d = new Float64Array(E.memory.buffer, T[13], n * 8), r = new Float32Array(E.memory.buffer, T[14], n ? (d[n * 8 - 2] + d[n * 8 - 1]) * 2 : 0);
     return Array.from({ length: n }, (_, k) => { const [cls, surf, x0, z0, x1, z1, at, m] = d.subarray(k * 8, k * 8 + 8); return { cls, surf, ring: r.slice(at * 2, (at + m) * 2), bb: [x0, z0, x1, z1] }; });
   }
-  // the mapped roads as plain lists (landStart: where 'On the road' starts): [{ cls, width, bridge, baked, pts: [[x, z]] }],
-  // and the road tunnels' centre lines ([[x, z]] each)
-  roadList() {
-    const { E, F } = this, t = E.pdRoads(this.p) >>> 0; if (!t) throw new Error(BASE + this.loc.id + '/' + this.why()); const b = E.memory.buffer, T = new Uint32Array(b, t, 14), W = T[12], P = T[13];
-    const X = new Float32Array(b, T[0], P), Z = new Float32Array(b, T[1], P), Y = new Float32Array(b, T[3], P), start = new Uint32Array(b, T[4], W), count = new Uint16Array(b, T[5], W), cls = new Uint8Array(b, T[6], W), width = new Uint8Array(b, T[7], W), fl = new Uint8Array(b, T[8], W), roads = [], tunnels = [];
-    for (let k = 0; k < W; k++) {
-      const s = start[k], pts = []; for (let i = 0; i < count[k]; i++) pts.push([X[s + i], Z[s + i]]);
-      if (fl[k] & 2) tunnels.push({ pts, width: width[k] / 4 }); else roads.push({ cls: cls[k], width: width[k] / 4, bridge: !!(fl[k] & 1), baked: Y[s] === Y[s], pts });
-    }
-    return { roads, tunnels };
+  // the mapped roads' lists as they stand in the place's module (landStart.js: where 'On the road' starts): good till it is asked for anything else
+  roads() {
+    const { E } = this, t = E.pdRoads(this.p) >>> 0; if (!t) throw new Error(BASE + this.loc.id + '/' + this.why()); const b = E.memory.buffer, T = new Uint32Array(b, t, 14), W = T[12], P = T[13];
+    return { ways: W, x: new Float32Array(b, T[0], P), z: new Float32Array(b, T[1], P), y: new Float32Array(b, T[3], P), start: new Uint32Array(b, T[4], W), count: new Uint16Array(b, T[5], W), cls: new Uint8Array(b, T[6], W), width: new Uint8Array(b, T[7], W), flags: new Uint8Array(b, T[8], W) };
   }
   // villages and towns as World town sites (ambience, parked cars, the shuttle helicopter): set after the terrain
   // is flattened, so they don't level the real ground around them

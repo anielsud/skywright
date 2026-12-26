@@ -6,6 +6,8 @@
 // What matches the browser: everything found from heights, OpenStreetMap and the landcover map (the PNG decodes in
 // Node: setup.mjs). What doesn't: anything read from the imagery colours (JPEGs don't decode in Node), which only New
 // York's stunt site search uses (its tree-canopy rule): there the Node World's park is not where the game's is.
+import { loadSquares } from '../../../src/squares.js';
+import { withFits } from '../../../src/cityFits.js';
 import * as THREE from 'three';
 import { Stage } from '../../../src/place.js';
 import { World, LOCATIONS } from '../../../src/world.js';
@@ -135,14 +137,20 @@ export const skyOf = (w, presets) => ({ F: { world: w.world, env: w.env, paused:
 // A World at a given quality, not cached (boatride: the Grand Canyon's river landing is also checked at High). Building
 // one logs what it can't place and three.js's notes: kept in `said`, not printed (quiet), any other error prints.
 //   const { world, env } = await nodeWorld('islands', 'low');  ...  world.dispose();
-export async function nodeWorld(location, quality = 'low', { time = 10, weather = 'clear', quiet = true } = {}) {
+// squares: on the new ground's squares, where the place has them (src/squares.js), as the game is: squaresAt has those round a point in
+export async function nodeWorld(location, quality = 'low', { time = 10, weather = 'clear', quiet = true, squares = false } = {}) {
   const loc = LOCATIONS[location]; if (!loc) throw new Error(`no location ${location}`);
   const said = [], { log, warn, error } = console, keep = (...a) => said.push(a.map((x) => (typeof x === 'string' ? x : x?.constructor?.name)).join(' '));
   if (quiet) { console.log = console.warn = keep; console.error = (...a) => (String(a[0]).startsWith('THREE.') ? keep(...a) : error(...a)); }
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
-    await loadReal(loc, quality); await placesReady(); await picturesReady();
-    const world = new World(renderer, new Stage(), { location, quality, time, weather }); while (world.later?.length) world.later.shift()(); lazyLayout(world);
+    const D = await loadReal(loc, quality); await placesReady(); await picturesReady(); if (squares) D.squares = await loadSquares(loc).then(withFits);
+    let world; try { world = new World(renderer, new Stage(), { location, quality, time, weather, ...(squares ? { layoutAt: [0, 0] } : {}) }); } finally { if (squares) D.squares = null; } while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }
+}
+// (their files read one after another, as they are asked for: which came first is the same every run)
+export async function squaresAt(world, x, z) {
+  const Q = world.squares; Q.read = async (u) => { try { const b = readFileSync(REPO + u.split('?')[0]); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } catch (e) { e.gone = true; throw e; } };
+  for (let k = 0, idle = 0; k < 3000 && idle < 5; k++) { Q.update(x, 20, z); idle = Q.state(0) || Q.state(1) ? 0 : idle + 1; /* (asked for, or in and not yet put down) */ await new Promise((r) => setTimeout(r, 5)); } if (Q.lost.length) throw new Error(`${Q.lost.length} squares lost: ${Q.lost[0].why}`); return Q;
 }

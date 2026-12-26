@@ -3,6 +3,7 @@
 #include "common.h"
 static inline u32 mulb(u32 a) { u32 t = (a ^ (a >> 15)) * (1 | a); t = (t + (t ^ (t >> 7)) * (61 | t)) ^ t; return t ^ (t >> 14); }
 struct Rnd { u32 a; double operator()() { a += 0x6d2b79f5u; return (double)mulb(a) / 4294967296.0; } };
+namespace game { using ::Rnd; }
 // the k-th number (0 the first) after state a, without the ones before it
 static inline double rndAt(u32 a, u32 k) { return (double)mulb(a + (k + 1) * 0x6d2b79f5u) / 4294967296.0; }
 struct Noise {

@@ -1,6 +1,7 @@
 // Node suite: a real place's data opened in C++ (kern/placeData.h, places.h, json.h, packed.h; src/realworld.js its face), against the JavaScript that was (tools/test/ref/place), number for
 // number, at each place and with the photographs of each tier: the table of the places, every grid, the tables, what is asked at points, the plazas, towns and roads. And broken files: cut short,
 // scrambled, scrambled inside a packing that is right, left out: an error that names the file, never a trap, never read past.
+import { roadList } from './ref/setting/landStart.js';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { REAL_LOCATIONS, RealData, loadReal, realData } from '../../src/realworld.js';
 import { REAL_LOCATIONS as WAS } from './ref/place/realworld.js';
@@ -49,7 +50,7 @@ async function data(id, ok) {
     // what a World asks: its plazas, towns, and the roads' list
     const w = Object.create(W, { real: { value: N } }), ow = Object.create(W, { real: { value: O }, loc: { value: Object.create(W.loc, { height: { value: (n2, x, z) => O.height(x, z) } }) }, height: { value: (x, z) => O.height(x, z) } }); ow.rawHeight = (x, z) => rawWas(ow, x, z);
     const plain = (L) => L.map((A) => [A.cls, A.surf, ...A.bb, ...A.ring]); ok(at('the plazas'), apart(plain(N.plazaList(w)).flat(), plain(O.plazaList(ow)).flat()), `${N.plazaList(w).length}`);
-    ok(at('the towns, the roads as lists'), text(N.towns(W)) !== text(O.towns(W)) ? 'the towns' : text(N.roadList()) !== text(O.roadList()) ? 'the roads' : '', `${N.towns(W).length} towns, ${N.roadList().roads.length} roads`); N.dispose(); O.dispose();
+    ok(at('the towns, the roads as lists'), text(N.towns(W)) !== text(O.towns(W)) ? 'the towns' : text(roadList(N.roads())) !== text(O.roadList()) ? 'the roads' : '', `${N.towns(W).length} towns, ${roadList(N.roads()).roads.length} roads`); N.dispose(); O.dispose();
   }
 }
 const merc = (m, x, z) => { const t = (m.north || 0) * Math.PI / 180, R = 6371008.8, d = Math.PI / 180, E = x * Math.cos(t) - z * Math.sin(t), No = -x * Math.sin(t) - z * Math.cos(t), lat = m.lat0 + No / R / d, lon = m.lon0 + E / (R * Math.cos(m.lat0 * d)) / d, s = Math.sin(lat * d); return [(lon + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; };
@@ -59,7 +60,7 @@ const spoil = (u, k, r) => { const b = u.slice(); if (k % 4 === 0) return b.suba
 function broken(id, ok) {
   const E = placeE(), loc = REAL_LOCATIONS[id], px = { hi: photo(2048, 3), far: photo(256, 4) }, r = mulberry32(77), kept = new Map(), read = (i, f) => { if (!kept.has(f)) { let b; try { b = fileOf(i, f); } catch { throw new Error(`${f}: 404`); } /* (a scrambled meta.json asks for a file that isn't there: as the page's fetch says it) */ kept.set(f, b); } return kept.get(f); }, good = openAnew(loc, px, read), names = good.wanted().filter(([, , must]) => must).map(([k, f]) => [k, f]);
   /* (what a World and the page ask of it, all of it) */
-  const use = (D) => { const c = new Color(); for (let q = 0; q < 300; q++) { const x = (r() - 0.5) * 3e5, z = (r() - 0.5) * 3e5; D.height(x, z); D.color(x / 10, z / 10, c); D.bare(x / 10, z / 10); D.fineAt(x / 10, z / 10); D.waterAt(x / 10, z / 10, 9); } D.waterStart(); D.captureSun(); D.edgeMeans(); D.towns({ half: 16500, sampleGrid: () => 0 }); for (const f of [() => D.plazaList({ half: 16500, waterLevel: 0, loc, stuntPlan: null }), () => D.roadList()]) try { f(); } catch (e) { if (e instanceof WebAssembly.RuntimeError || !/roads\.bin\.gz: /.test(e.message)) throw e; } };
+  const use = (D) => { const c = new Color(); for (let q = 0; q < 300; q++) { const x = (r() - 0.5) * 3e5, z = (r() - 0.5) * 3e5; D.height(x, z); D.color(x / 10, z / 10, c); D.bare(x / 10, z / 10); D.fineAt(x / 10, z / 10); D.waterAt(x / 10, z / 10, 9); } D.waterStart(); D.captureSun(); D.edgeMeans(); D.towns({ half: 16500, sampleGrid: () => 0 }); for (const f of [() => D.plazaList({ half: 16500, waterLevel: 0, loc, stuntPlan: null }), () => roadList(D.roads())]) try { f(); } catch (e) { if (e instanceof WebAssembly.RuntimeError || !/roads\.bin\.gz: /.test(e.message)) throw e; } };
   for (const [k, f] of names) {
     const u = read(id, f), inner = f.endsWith('.gz') ? new Uint8Array(gunzipSync(u)) : null, big = u.length > 3e6; let refused = 0, taken = 0, bad = ''; const N = big ? 12 : 40;
     for (let t = 0; t < N && !bad; t++) for (const how of inner ? ['file', 'inside'] : ['file']) { // (inside: scrambled, then packed as it should be)

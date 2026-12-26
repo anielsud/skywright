@@ -15,8 +15,9 @@ import { junctionShapes } from '../../src/junctions.js';
 import { flattenGrid, flattenHi, cityGround, roadSurface, inLayout } from '../../src/roads.js';
 import { heightGrid } from '../../src/fieldK.js';
 import { padsHeight } from '../../src/stuntPark.js';
-import { RoadLanes } from '../../src/roadLanes.js';
-import { Signals } from '../../src/signals.js';
+import { roadLanes, lanesIn, lanesOnly } from '../../src/roadLanes.js';
+import { signalsOf } from '../../src/signals.js';
+import { noWorld } from '../../src/worldK.js';
 import { decodeSetbacks } from '../../src/layout/setbacks.js';
 import { openSetbacks, tapeOf } from '../../src/setbackTapes.js';
 export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/net.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'kern/netOpen.h', 'tools/test/ref/place/netCols.js', 'tools/test/netkern.js'] };
@@ -53,12 +54,12 @@ export async function runCase(c) {
   check('the surface physics stands on', () => { const S = surf(roadSurface(wa, NA)); for (const k in S) S[k] = nums(S[k]); return S; }, () => { const S = surf(roadSurface(wb, NB)); for (const k in S) S[k] = nums(S[k]); return S; }); NB.grids = null;
   const ex = Float64Array.from({ length: 500 }, (_, i) => Math.sin(i) * w.half), ez = ex.map((v, i) => Math.cos(i * 1.7) * w.half), eh = ex.map(() => 2.5), cells = (N) => { const h = roadCells(N, ex, ez, eh); return { ...h, start: Int32Array.from(h.start), d: Float64Array.from(h.d) }; };
   check('the points by cell', () => cells(NA), () => cells(NB));
-  const lanes = (G) => ({ n: G.n, top: G.top, slots: G.slots, col: G.col, cum: G.cum, totalLen: G.totalLen, grid: G.grid, out: [G.out.start, G.out.at], into: [G.into.start, G.into.at], deg: Uint16Array.from({ length: G.slots }, (_, s) => G.deg.get(s < G.top ? s : G.top - s) || 0) });
-  let GA, GB; check('the traffic\'s lanes', () => lanes((GA = new RoadLanes(NA))), () => lanes((GB = new RoadLanes(NB))));
-  const sig = (S) => ({ group: S.group, nodes: [...S.nodes.values()].map((n) => { S.pole(n); return [n.key, n.x, n.y, n.z, n.off, n.heads, Math.round(n.px * 1e6), Math.round(n.pz * 1e6)]; }) }); check('the signals', () => sig(new Signals(GA, { city: true })), () => sig(new Signals(GB, { city: true })));
+  const lanes = ({ n, top, slots, col, cum, grid, out, into, deg }) => ({ n, top, slots, col, cum, grid, out, into, deg });
+  let GA, GB; check('the traffic\'s lanes', () => lanes((GA = roadLanes(NA))), () => lanes((GB = roadLanes(NB))));
+  const sig = (S) => ({ ...S, c: Float64Array.from(S.c, (v) => Math.round(v * 1e6)), n: S.n }), order = ({ n, group, key, p, at, g, yaw, c }) => ({ n, group, key, p, at, g, yaw, c }); let SB; check('the signals', () => order(sig(signalsOf(GA))), () => order(sig((SB = signalsOf(GB)))));
   { /* the new roads' squares take the east half of the roads: only the lanes outside are left, and where some are near */
-    const G = GB, C = G.C, L = G.col, mid = Float64Array.from(C.x).sort()[C.x.length >> 1], gone = (x) => x > mid, end = (i, q) => C.x[C.start[L.road[i]] + q], k = G.only(gone), stays = (i) => !gone(end(i, L.a[i])) && !gone(end(i, L.b[i])), first = [...Array(G.n).keys()].find(stays) ?? 0, p = C.start[L.road[first]] + (L.fwd[first] ? L.a[first] : L.b[first]);
-    let bad = 0; for (let n = 0; n < 300 && G.totalLen > 0; n++) if (!stays(G.pick().i)) bad++; out.push({ name: `${c.loc}: the old lanes where new roads are: none driven, none near`, ok: k > 0 && k < 1 && !bad && G.left(C.x[p], C.z[p], 10) && !G.left(mid + 1300, 0, 500) && G.left(mid + 1300, 0, 1e6) && (G.only(() => true), !G.left(C.x[p], C.z[p], 1e6)), why: `${(k * 100).toFixed(1)} % left, ${bad} wrong` }); }
+    const { E } = noWorld(), G = lanesIn(GB, SB), C = GB.C, L = GB.col, mid = Float64Array.from(C.x).sort()[C.x.length >> 1], gone = (x) => x > mid, end = (i, q) => C.x[C.start[L.road[i]] + q], stays = (i) => !gone(end(i, L.a[i])) && !gone(end(i, L.b[i])), all = Array.from({ length: GB.n }, (_, i) => i), k = lanesOnly(E, G, GB, all.map((i) => !stays(i))), first = all.find(stays) ?? 0, p = C.start[L.road[first]] + (L.fwd[first] ? L.a[first] : L.b[first]), left = (x, z, r) => !!E.lnLeft(G, x, z, r);
+    let bad = 0; const met = new Set(); for (let n = 0; n < 300; n++) { const i = E.lnPick(G, 9, n); met.add(i); if (!stays(i)) bad++; } const near = left(C.x[p], C.z[p], 10) && !left(mid + 1300, 0, 500) && left(mid + 1300, 0, 1e6); lanesOnly(E, G, GB, all.map(() => 1)); out.push({ name: `${c.loc}: the old lanes where new roads are: none driven, none near`, ok: k > 0 && k < 1 && !bad && met.size > 20 && near && !left(C.x[p], C.z[p], 1e6), why: `${(k * 100).toFixed(1)} % left, ${bad} wrong` }); E.lnEnd(G); }
   if (existsSync(new URL('setbacks.bin.gz', dir))) { const b = file('setbacks.bin.gz'), A2 = decodeSetbacks(b), B2 = openSetbacks(b), { tapes: t1, ...h1 } = A2, { tapes: t2, ...h2 } = B2; let d = differ(h2, h1); for (let k = t1.length - 1; k >= 0 && !d; k--) d = differ(tapeOf(B2, k), t1[k], `tape ${k}`); out.push({ name: `${c.loc}: the baked setbacks, opened as asked`, ok: !d, why: d || `${t1.length} tapes` }); } /* (src/setbackTapes.js) */
   out.push({ name: `${c.loc}: the module's memory`, ok: true, why: `${(K.bytes / 1e6).toFixed(1)} MB for ${B.cols.P} points` }); return out;
 }
