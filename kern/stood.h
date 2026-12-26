@@ -112,7 +112,10 @@ static int roads(Stood& T, RoadTiles* g) {
 }
 
 // ---- shapes of the host's
-static void many(Stood& T, int look, const Given& f) { auto at = [](double p) { return (const float*)(uptr)p; }; const int s = wear(T, look); T.many(s, T.plainMesh({(i32)f.corners, at(f.pos), at(f.nor), at(f.uv), at(f.col), at(f.ix), (i32)f.indices, f.wide != 0 ? 4 : 2, *(const Box*)at(f.box)}), 0, 0xffffffffu, f.reach); }
+static void many(Stood& T, int look, Lists f) { // (its box, and how far it reaches from where it stands: that box's middle's distance and the farthest corner's from there)
+  double b[6] = {INF, INF, INF, -INF, -INF, -INF}, c[3], far = 0; for (int i = 0; i < f.n * 3; i++) { const int e = i % 3; b[e] = lo(b[e], f.pos[i]); b[e + 3] = hi(b[e + 3], f.pos[i]); } for (int e = 0; e < 3; e++) { c[e] = (b[e] + b[e + 3]) / 2; f.box.c[e] = (float)c[e]; f.box.h[e] = (float)((b[e + 3] - b[e]) / 2); }
+  for (int i = 0; i < f.n * 3; i += 3) far = hi(far, hyp3(f.pos[i] - c[0], f.pos[i + 1] - c[1], f.pos[i + 2] - c[2])); const int s = wear(T, look); T.many(s, T.plainMesh(f), 0, 0xffffffffu, far + hyp3(c[0], c[1], c[2]));
+}
 
 // ---- New York's landmark bridges: every tower and girder (its walls Low's at every quality), then its cables, or Low's lines for them; see-through, so after what isn't. A metre and more of room round them: they are widened far off
 static void bridges(Stood& T, const Arches& A) {

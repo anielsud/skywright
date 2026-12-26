@@ -2,14 +2,16 @@
 // (src/waterPark.js) with scripted inputs (full gas plus a simple lane-keeping steer) on the real flight model at a
 // fixed 60 Hz, and reports what happened. Needs a flight at a location with a water park (window.__sky.F with
 // world.waterParks). Physics only: the flight is paused and stepped from here. Positions are in the park's own frame
-// (stuntKit.js Site: x along the course, z across it, y up from the water).
+// (tools/test/parks.js: x along the course, z across it, y up from the water).
+import { waterOf } from './parks.js';
 import { WorldK } from '../../src/worldK.js';
 import { kidBoats } from './boatride.js';
 import { analyze } from '../../src/design.js';
 import { SonicFX } from '../../src/sonic.js'; // (a staged vehicle gets the heat-glow materials, like every vehicle the game shows: no extra shader variants)
 
 const DT = 1 / 60;
-const park = (S) => S.F.world.waterParks.park;
+const park = (S) => waterOf(S.F.world);
+export const at = () => park(window.__sky); // (waterpark.py)
 const r2 = (v) => Math.round(v * 100) / 100;
 
 // a fresh vehicle of a design at a park-frame spot, heading along +x (dir 1) or -x (dir -1), afloat
@@ -35,7 +37,7 @@ function drive(S, ac, { z, dir = 1, T, until = () => false, gas = () => 1, steer
     }
     ac.setControls({ pitch: 0, roll, yaw: 0, throttle: gas(lp.x), rev: 0, hand: 0 });
     ac.step(DT, S.F.env);
-    const m = S.F.world.waterParks.drive(ac, DT); if (m) msgs.push(...m.map((x) => x.center || x.toast).filter(Boolean));
+    const m = S.F.world.waterParks.K.drive(ac, DT); if (m) msgs.push(...m.map((x) => x.center || x.toast).filter(Boolean));
     const q = P.Lp(ac.x), wet = ac.boat ? ac.boat.wet : 0;
     tr.push({ t: i * DT, x: q.x, y: q.y, z: q.z, up: ac.up.y, fy: fwd.y, v: ac.v.length(), wet, g: ac.onGround, alive: ac.parts.filter((p) => p.alive).length, dead: !!ac.dead });
     if (ac.dead || until(ac, tr)) break;
@@ -96,7 +98,7 @@ export function wrongWay(S, design, realism) {
     if (lane == null) { ac = new S.Aircraft(JSON.parse(JSON.stringify(design)), S.REALISM[realism]); ac.spawn(S.F.env, P.W(new S.THREE.Vector3(x, 0, z)), P.yaw); ac.engineRunning = true; } // (heading +z, across the lane)
     else ac = place(S, design, realism, x, z, dir);
     const parts = ac.parts.length, fwd = new S.THREE.Vector3(); let minUp = 1;
-    for (let i = 0; i < 14 / DT; i++) { fwd.set(0, 0, -1).applyQuaternion(ac.q); ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1, rev: 0, hand: 0 }); ac.step(DT, S.F.env); S.F.world.waterParks.drive(ac, DT); minUp = Math.min(minUp, ac.up.y); if (ac.dead) break; }
+    for (let i = 0; i < 14 / DT; i++) { fwd.set(0, 0, -1).applyQuaternion(ac.q); ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1, rev: 0, hand: 0 }); ac.step(DT, S.F.env); S.F.world.waterParks.K.drive(ac, DT); minUp = Math.min(minUp, ac.up.y); if (ac.dead) break; }
     const lp = P.Lp(ac.x);
     out.push({ name: design.name, realism, what, parts, alive: ac.parts.filter((p) => p.alive).length, dead: !!ac.dead, past: lane == null ? lp.z > mega.z : lp.x < mega.x0, minUp: r2(minUp), endUp: r2(ac.up.y), endY: r2(lp.y) });
   }
@@ -104,7 +106,7 @@ export function wrongWay(S, design, realism) {
 }
 // The site: open, deep enough water over the course and its margin, nothing built, no bridge, clear of the marina.
 export function siteCheck(S) {
-  const F = S.F, w = F.world, WP = w.waterParks, P = WP.park, C = P.course, T = S.THREE, M = w.marina, pt = new T.Vector3();
+  const F = S.F, w = F.world, P = waterOf(w), C = P.course, T = S.THREE, M = w.marina, pt = new T.Vector3();
   let n = 0, dry = 0, shallow = 0, built = 0, bridge = 0, minD = Infinity, nearM = Infinity;
   for (let x = C.x0 - C.margin; x <= C.x1 + C.margin; x += 8) for (let z = C.z0 - C.margin; z <= C.z1 + C.margin; z += 8) {
     const p = P.W(new T.Vector3(x, 0, z)), g = w.groundAt(p.x, p.z), inner = x >= C.x0 && x <= C.x1 && z >= C.z0 && z <= C.z1; n++;
@@ -114,7 +116,7 @@ export function siteCheck(S) {
     if (w.roadSurf?.q(p.x, p.z, true)) bridge++;
     if (M) nearM = Math.min(nearM, Math.hypot(p.x - M.x, p.z - M.z));
   }
-  return { site: WP.site, n, dry, shallow, built, bridge, minDepth: r2(minD), marinaDist: Math.round(nearM), stats: { ...WP.stats, ...drawnOf(P) }, wl: r2(P.O.y) };
+  return { site: P.site, n, dry, shallow, built, bridge, minDepth: r2(minD), marinaDist: Math.round(nearM), stats: { ...P.stats, ...drawnOf(P) }, wl: r2(P.O.y) };
 }
 export function run(opts = {}) {
   const S = window.__sky, F = S.F; F.paused = true;
@@ -140,7 +142,7 @@ export function judge(r, loc) {
     add('site: open, deep water, nothing built, no bridge, clear of the marina', s.dry === 0 && s.shallow === 0 && s.built === 0 && s.bridge === 0 && s.marinaDist > 300,
       `(${s.site.x.toFixed(0)}, ${s.site.z.toFixed(0)}), ${s.n} points: ${s.dry} dry, ${s.shallow} too shallow, ${s.built} built, ${s.bridge} under a bridge; shallowest ${s.minDepth} m; marina ${s.marinaDist} m away`);
     const st = s.stats;
-    add('draw calls and triangles', st.draws <= MAX_DRAWS && st.tris <= MAX_TRIS, `${st.draws} draw calls, ${st.tris} triangles, ${st.collTris} collision triangles, built in ${st.buildMs} ms`);
+    add('draw calls and triangles', st.draws <= MAX_DRAWS && st.tris <= MAX_TRIS, `${st.draws} draw calls, ${st.tris} triangles, ${st.collTris} collision triangles`);
   }
   for (const m of r.mega || []) {
     const n = `${m.name} (${m.realism}) MEGA JUMP`;
@@ -184,7 +186,7 @@ export function startAt(S, design) {
 //             water park warnings. At the Grand Canyon (no water park): none is built, and a boat's start there is the
 //             marina (main.js falls back to it: its own path is checked in the browser, waterpark.py).
 export const LOCS = ['islands', 'nyc', 'lauterbrunnen', 'canyon'], REF = 'islands';
-export const nodeSuite = { files: ['src/waterPark.js', 'src/stuntKit.js', 'src/boat*.js', 'src/aircraft.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/marina.js', 'tools/test/waterpark.js', 'tools/test/boatride.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/parks.h', 'src/waterPark.js', 'src/parksK.js', 'tools/test/parks.js', 'src/boat*.js', 'src/aircraft.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/marina.js', 'tools/test/waterpark.js', 'tools/test/boatride.js', 'tools/test/node/world.mjs'], headless: true };
 const boatsOf = (presets) => presets.filter((d) => analyze(d).boat);
 export function cases({ presets }) {
   return [

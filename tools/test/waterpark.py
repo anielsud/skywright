@@ -35,7 +35,7 @@ async def shots(cdp, d, loc):
     os.makedirs(d, exist_ok=True)
     await cdp.js("import('/tools/test/waterpark.js').then((m) => { window.__wp = m; return 1; })")
     await cdp.js(f"""(() => {{ const F = {S}.F; F.paused = true; F.world.gust.set(0, 0, 0);
-      window.__cam = (p, t) => {{ const c = {S}.rig.cam, k = F.world.waterParks.park, V = {S}.THREE.Vector3; const a = k.W(new V(...p)), b = k.W(new V(...t)); c.position.copy(a); c.lookAt(b); c.userData.focus = c.position.clone(); F.world.update(0.016, c, new V(), []); F.world.flora?.update?.(c.position); return 1; }};
+      window.__cam = (p, t) => {{ const c = {S}.rig.cam, k = __wp.at(), V = {S}.THREE.Vector3; const a = k.W(new V(...p)), b = k.W(new V(...t)); c.position.copy(a); c.lookAt(b); c.userData.focus = c.position.clone(); F.world.update(0.016, c, new V(), []); F.world.flora?.update?.(c.position); return 1; }};
       document.getElementById('flight-ui').style.display = 'none'; return 1; }})()""")
     async def shot(name, js, settle=2.5):
         v = await cdp.js(js)
@@ -43,15 +43,15 @@ async def shots(cdp, d, loc):
         await asyncio.sleep(settle)
         await cdp.screenshot(os.path.join(d, f'{loc}-water-{name}'))
     await shot('overview.png', "__cam([-230, 95, 150], [-10, 0, 0])", 5)
-    await shot('start.png', "(() => { const k = __sky.F.world.waterParks.park, s = k.Lp(k.start.pos); return __cam([s.x - 24, 5, s.z + 4], [s.x + 60, 3, s.z - 1]); })()")
-    await shot('mega.png', "(() => { const r = __sky.F.world.waterParks.park.ramps.find((q) => q.name === 'mega'); return __cam([r.x0 - 22, 8, 26], [r.x1 + 10, 2, -2]); })()")
-    await shot('boat-in-the-air.png', "(() => { const r = __sky.F.world.waterParks.park.ramps.find((q) => q.name === 'mega'), o = __sky.F.world.waterParks.park.obstacleAt; const p = __wp.stage('Speedboat', (a, x) => x > (o.x0 + o.x1) / 2); return __cam([p[0] - 12, p[1] + 1, p[2] + 22], [p[0] + 2, p[1] - 1, p[2]]); })()")
-    await shot('fireboat-in-the-air.png', "(() => { const o = __sky.F.world.waterParks.park.obstacleAt; const p = __wp.stage('Fireboat', (a, x) => x > o.x0 + 2); return __cam([p[0] - 18, p[1] + 3, p[2] - 26], [p[0] + 2, p[1] - 1, p[2]]); })()")
-    await shot('kickers-hoop.png', "(() => { const k = __sky.F.world.waterParks.park, h = k.hoops[0]; return __cam([h.x - 55, 7, h.z - 22], [h.x - 10, 3, h.z]); })()")
-    await shot('jetski-hoop.png', "(() => { const k = __sky.F.world.waterParks.park, h = k.hoops[0], m = k.ramps.find((q) => q.name === 'small'); const p = __wp.stage('Jet Ski', (a, x) => x > h.x - 1, 40, h.z, m.x0 - 40); return __cam([h.x + 14, 4, h.z - 14], [h.x - 2, p[1], h.z]); })()")
-    await shot('slalom-waterfall.png', "(() => { const k = __sky.F.world.waterParks.park, g = k.gates, f = k.falls[0]; return __cam([g[1].x, 9, -90], [g[3].x + 10, 1, f.z]); })()")
-    await shot('island-stands.png', "(() => { const k = __sky.F.world.waterParks.park, o = k.obstacleAt; return __cam([o.x1 + 28, 7, 32], [(o.x0 + o.x1) / 2 - 8, 2, -8]); })()")
-    await shot('night.png', "(() => { __sky.F.world.setTime(21.5); const k = __sky.F.world.waterParks.park, s = k.Lp(k.start.pos); return __cam([s.x - 24, 6, s.z + 4], [s.x + 60, 3, s.z - 1]); })()", 3)
+    await shot('start.png', "(() => { const k = __wp.at(), s = k.Lp(k.start.pos); return __cam([s.x - 24, 5, s.z + 4], [s.x + 60, 3, s.z - 1]); })()")
+    await shot('mega.png', "(() => { const r = __wp.at().ramps.find((q) => q.name === 'mega'); return __cam([r.x0 - 22, 8, 26], [r.x1 + 10, 2, -2]); })()")
+    await shot('boat-in-the-air.png', "(() => { const r = __wp.at().ramps.find((q) => q.name === 'mega'), o = __wp.at().obstacleAt; const p = __wp.stage('Speedboat', (a, x) => x > (o.x0 + o.x1) / 2); return __cam([p[0] - 12, p[1] + 1, p[2] + 22], [p[0] + 2, p[1] - 1, p[2]]); })()")
+    await shot('fireboat-in-the-air.png', "(() => { const o = __wp.at().obstacleAt; const p = __wp.stage('Fireboat', (a, x) => x > o.x0 + 2); return __cam([p[0] - 18, p[1] + 3, p[2] - 26], [p[0] + 2, p[1] - 1, p[2]]); })()")
+    await shot('kickers-hoop.png', "(() => { const k = __wp.at(), h = k.hoops[0]; return __cam([h.x - 55, 7, h.z - 22], [h.x - 10, 3, h.z]); })()")
+    await shot('jetski-hoop.png', "(() => { const k = __wp.at(), h = k.hoops[0], m = k.ramps.find((q) => q.name === 'small'); const p = __wp.stage('Jet Ski', (a, x) => x > h.x - 1, 40, h.z, m.x0 - 40); return __cam([h.x + 14, 4, h.z - 14], [h.x - 2, p[1], h.z]); })()")
+    await shot('slalom-waterfall.png', "(() => { const k = __wp.at(), g = k.gates, f = k.falls[0]; return __cam([g[1].x, 9, -90], [g[3].x + 10, 1, f.z]); })()")
+    await shot('island-stands.png', "(() => { const k = __wp.at(), o = k.obstacleAt; return __cam([o.x1 + 28, 7, 32], [(o.x0 + o.x1) / 2 - 8, 2, -8]); })()")
+    await shot('night.png', "(() => { __sky.F.world.setTime(21.5); const k = __wp.at(), s = k.Lp(k.start.pos); return __cam([s.x - 24, 6, s.z + 4], [s.x + 60, 3, s.z - 1]); })()", 3)
 
 
 
