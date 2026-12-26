@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.482.0', items: [
+    "Rockets that friends share with you keep their side boosters just the way they made them.",
+  ] },
   { v: '1.481.0', items: [
     "The first launch no longer downloads some files twice.",
   ] },

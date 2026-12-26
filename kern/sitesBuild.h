@@ -36,8 +36,8 @@ static void box(Mesh& M, double cx, double y0, double cz, double w, double h, do
 }
 
 // ---- a site as it was built, kept in its World's module, where what draws it finds it (sited.h): its walls (a Mesh), its lamps' points, a lot's ground (the stunt park's pad); made: how often (a slab is built again for
-// another stand). OUT, for the page to copy before the next call: runs of numbers and of collision triangles, where each lies and how many
-struct Site { uptr OUT[4]; Mesh SM; Row<float> lampP, lampC, lotP, lotC, lotU; Row<u32> lotI; Row<double> nums, coll; u32 made; }; struct Building { Site* s; }; OF_PLACE(Building, theSite) // (the one being built)
+// another stand; was: what a slab was built from, so the same stand's isn't built again). OUT, for the page to copy before the next call: runs of numbers and of collision triangles, where each lies and how many
+struct Site { uptr OUT[4]; Mesh SM; Row<float> lampP, lampC, lotP, lotC, lotU; Row<u32> lotI; Row<double> nums, coll; u32 made; double was[12]; }; struct Building { Site* s; }; OF_PLACE(Building, theSite) // (the one being built)
 #define SITEB (*::game::sites::theSite().s)
 static void begin(Site* S) { if (!S) { S = (Site*)halloc(sizeof(Site)); memset((void*)S, 0, sizeof(Site)); } theSite().s = S; S->made++; vil::tables(); SITEB.SM.clear(); SITEB.SM.frame(0, 0, 0, 1, 0); SITEB.SM.lyOff = 0; SITEB.SM.seed = 0; SITEB.lampP.n = SITEB.lampC.n = 0; SITEB.nums.n = 0; SITEB.coll.n = 0; }
 static Site* done() { SITEB.OUT[0] = (uptr)SITEB.nums.p; SITEB.OUT[1] = (uptr)SITEB.nums.n; SITEB.OUT[2] = (uptr)SITEB.coll.p; SITEB.OUT[3] = (uptr)SITEB.coll.n; return &SITEB; }
@@ -147,10 +147,11 @@ EX(sbPad) sites::Site* sbPad(Launch* L, const double* d, const sites::Stored* sh
 // The slab and trench, sized for the stand (launchStand.js uprightStage's measures, d: its ring's inner and outer radius, its legs', its tower's x, z, width, top,
 // its vehicle's axis x, z, the ramp's length and width), the tower told to L. low: the lowest ground under the pad. nums out: the trench's half width, the tower (x, z, half width, top). S: the one before, built again, or 0
 EX(sbSlab) sites::Site* sbSlab(Launch* L, const double* d, double low, sites::Site* S) {
-  using namespace sites; begin(S); Mesh& M = SITEB.SM; const double rIn = d[0], rOut = d[1], legR = d[2], half = L->half, RAMP = d[9], RW = d[10];
+  using namespace sites; double key[12]; memcpy(key, d, 11 * sizeof(double)); key[11] = low; bool same = S != 0; for (int k = 0; same && k < 12; k++) same = key[k] == S->was[k];
+  if (!same) { begin(S); memcpy(SITEB.was, key, sizeof key); } const double rIn = d[0], rOut = d[1], legR = d[2], half = L->half, RAMP = d[9], RW = d[10];
   const double w = hi(rIn * 0.98, lo(rIn * 1.15, legR * 0.7071067811865476 - 0.4)); // (wide enough for the deflector, narrow enough that the stand's legs stand on the slab either side)
-  const double tx = d[3] - d[7], tz = d[4] - d[8], th = d[5] / 2 + 0.15, tt = L->top + d[6]; L->stands = 1; L->armT = L->turn = 0; L->tower[0] = tx; L->tower[1] = tz; L->tower[2] = th; L->tower[3] = tt;
-  SITEB.nums.push(w); SITEB.nums.push(tx); SITEB.nums.push(tz); SITEB.nums.push(th); SITEB.nums.push(tt);
+  const double tx = d[3] - d[7], tz = d[4] - d[8], th = d[5] / 2 + 0.15, tt = L->top + d[6]; L->stands = 1; L->armT = L->turn = 0; L->tower[0] = tx; L->tower[1] = tz; L->tower[2] = th; L->tower[3] = tt; if (same) return S; /* (the same stand's, as after a Fly again) */
+  Mesh& M = SITEB.SM; SITEB.nums.push(w); SITEB.nums.push(tx); SITEB.nums.push(tz); SITEB.nums.push(th); SITEB.nums.push(tt);
   const double y0 = low - 0.6 - L->top, F = L->floor - L->top; const int conc = 0xc4c0b8, dark = 0x4a4642; M.frame(L->x, L->top, L->z, L->cs, L->sn);
   box(M, -(half + w) / 2, y0, 0, half - w, -y0, 2 * half, CELL_CONC, conc); box(M, (half + w) / 2, y0, 0, half - w, -y0, 2 * half, CELL_CONC, conc); box(M, 0, y0, -(half + w) / 2, 2 * w, -y0, half - w, CELL_CONC, conc); // three blocks around the trench
   M.plain({-w, F, half}, {w, F, half}, {w, F, -w}, {-w, F, -w}, CELL_CONC, dark); // its floor and sooty walls
